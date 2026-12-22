@@ -780,6 +780,10 @@ func hashFuncBorrows(b mut []byte, p mir.Program, fi int) {
 	for x in f.BorrowedArgs {
 		bufPutBool(b, x)
 	}
+	bufPutVarU(b, uint64(f.BorrowedLocals.Len()))
+	for x in f.BorrowedLocals {
+		bufPutBool(b, x)
+	}
 	bufPutVarU(b, uint64(f.MutArgs.Len()))
 	for x in f.MutArgs {
 		bufPutBool(b, x)

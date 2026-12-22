@@ -1,5 +1,7 @@
 import compiler/nb2/interp
 import compiler/nb2/mir
+import compiler/perceus
+import option
 import slices
 
 // Borrows is p's functions, each with its read-only parameters marked in
@@ -78,7 +80,7 @@ func Borrows(p mir.Program) []mir.Func {
 	for f in fs {
 		out = out.Append(unalias(fs, f))
 	}
-	out
+	borrowInferProgram(p.Types, out)
 }
 
 // unalias is f with each local a call passes both at a mut slot and at a
@@ -193,6 +195,780 @@ func takenAt(funcs []mir.Func, f mir.Func, idx int, ins mir.Ins) []int {
 		out = out.Concat(f.EdgeB[idx])
 	}
 	out
+}
+
+// borrowUseKind classifies how a MIR instruction uses a candidate borrowed
+// projection local. Exhaustively matched with no wildcard arm so every new
+// MIR op must be classified explicitly before admission.
+type borrowUseKind = borrowRead{} | borrowMove{} | borrowCall{} | borrowSlotB{} | borrowSlotBC{} | borrowForbid{}
+
+// borrowUseMap classifies every mir.Named op for borrowed projection uses.
+// Any op whose result may share an operand's RC block without its own count
+// (notably OConv on counted types in interp/seq.ergo) is "forbid".
+let borrowUseMap = Map[uint8, string]{
+	mir.OConst:       "forbid", mir.OBin: "read", mir.OUn: "read", mir.OConv: "forbid", mir.OZero: "forbid",
+	mir.OJump:        "forbid", mir.OBranch: "forbid", mir.OLabel: "forbid", mir.ODefect: "forbid",
+	mir.OField:       "read", mir.OTag: "read", mir.OPayload: "read", mir.OIsFail: "read",
+	mir.OStr:         "forbid", mir.OIndex: "read", mir.OLen: "read", mir.OSub: "read", mir.OCap: "read",
+	mir.OFuncRef:     "forbid", mir.OTypeDesc: "forbid", mir.OGlobal: "forbid",
+	mir.OIfaceIs:     "read", mir.OIfaceData: "read", mir.OIfaceRef: "forbid",
+	mir.OMapHas:      "read", mir.OMapGet: "read", mir.OMapNext: "read", mir.OMapKeyAt: "read", mir.OMapValAt: "read",
+	mir.OSliceRepeat: "read", mir.OSliceClone: "read", mir.OSliceMake: "forbid", mir.OStringBytes: "read", mir.OBytesText: "read",
+	mir.OMove:        "move", mir.OVariant: "forbid", mir.ORec: "forbid", mir.OSlice: "forbid", mir.OMapLit: "forbid",
+	mir.OAppend:      "forbid", mir.OClosure: "forbid", mir.OIfaceMake: "forbid", mir.OMapDelete: "slotB",
+	mir.OSliceTakeAt: "slotB", mir.OBytesAppendStr: "slotB", mir.OBytesAppendFrom: "slotBC", mir.OSliceGrow: "slotB",
+	mir.OSetField:    "forbid", mir.OSetIndex: "forbid", mir.OSetGlobal: "forbid", mir.OMapPut: "forbid",
+	mir.OLocalRef:    "forbid", mir.ORefField: "forbid", mir.ORefLoad: "forbid", mir.ORefStore: "forbid",
+	mir.OCall:        "call", mir.OCallValue: "forbid", mir.OCallClo: "forbid", mir.OIfaceCall: "forbid", mir.OExt: "forbid", mir.OCCall: "forbid",
+	mir.ORet:         "forbid", mir.OFail: "forbid",
+	mir.ODup:         "forbid", mir.ODrop: "forbid", mir.OShare: "forbid", mir.OIsUnique: "forbid",
+}
+
+func borrowUseKindOf(op uint8) borrowUseKind {
+	let tag = match borrowUseMap.Get(op) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		"forbid"
+	}
+	if tag == "read" {
+		return borrowRead
+	}
+	if tag == "move" {
+		return borrowMove
+	}
+	if tag == "call" {
+		return borrowCall
+	}
+	if tag == "slotB" {
+		return borrowSlotB
+	}
+	if tag == "slotBC" {
+		return borrowSlotBC
+	}
+	borrowForbid
+}
+
+func borrowUseAllowed(funcs []mir.Func, mayPark []bool, f mir.Func, ins mir.Ins, d int, cand []bool) bool {
+	match borrowUseKindOf(ins.Op) {
+	case borrowRead:
+		true
+	case borrowMove:
+		ins.D >= 0 && ins.D < cand.Len() && cand[ins.D] && ins.D != d && f.Locals[ins.D] == f.Locals[d]
+	case borrowCall:
+		if borrowInsMayPark(funcs, mayPark, ins) {
+			return false
+		}
+		let mut ok = true
+		for i, x in ins.Xs {
+			if x == d && !mir.LentAt(funcs, ins, i) {
+				ok = false
+			}
+		}
+		ok
+	case borrowSlotB:
+		ins.A != d && ins.B == d
+	case borrowSlotBC:
+		ins.A != d && (ins.B == d || ins.C == d)
+	case borrowForbid:
+		false
+	}
+}
+
+func borrowDirectOpMayPark(ins mir.Ins) bool {
+	let op = ins.Op
+	op == mir.OExt || op == mir.OCCall || op == mir.OCallClo || op == mir.OCallValue || op == mir.OIfaceCall
+}
+
+func borrowInsMayPark(funcs []mir.Func, mayPark []bool, ins mir.Ins) bool {
+	if borrowDirectOpMayPark(ins) {
+		return true
+	}
+	ins.Op == mir.OCall && (ins.A < 0 || ins.A >= funcs.Len() || mayPark[ins.A])
+}
+
+func borrowInsMayRefWrite(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore []bool, f mir.Func, ins mir.Ins) bool {
+	if ins.Op == mir.ORefStore || borrowInsMayPark(funcs, mayPark, ins) {
+		return true
+	}
+	if ins.Op == mir.OCall {
+		if ins.A < 0 || ins.A >= funcs.Len() || mayRefStore[ins.A] {
+			return true
+		}
+		let muts = calleeMuts(funcs, ins)
+		for i, x in ins.Xs {
+			if i < muts.Len() && muts[i] {
+				return true
+			}
+			if x >= 0 && x < f.Locals.Len() && t.Types[f.Locals[x]].Kind == mir.KRef {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// borrowCallSummaries computes (mayPark, mayRefStore) across funcs by
+// reverse propagation on the direct OCall graph.
+func borrowCallSummaries(funcs []mir.Func) ([]bool, []bool) {
+	let n = funcs.Len()
+	let mut callers = [][]int{}
+	for _ in 0..n {
+		callers = callers.Append([]int{})
+	}
+	let mut mayPark = newBoolVec(n)
+	let mut mayRefStore = newBoolVec(n)
+	let mut workPark = []int{}
+	let mut workRef = []int{}
+	for i, f in funcs {
+		let mut mp = f.Code.Len() == 0
+		let mut mr = mp
+		for ins in f.Code {
+			if ins.Op == mir.OCall && ins.A >= 0 && ins.A < n && !endsWith(callers[ins.A], i) {
+				callers[ins.A] = callers[ins.A].Append(i)
+			}
+			if borrowDirectOpMayPark(ins) || ins.Op == mir.OCall && (ins.A < 0 || ins.A >= n) {
+				mp = true
+				mr = true
+			}
+			if ins.Op == mir.ORefStore {
+				mr = true
+			}
+		}
+		if mp {
+			mayPark[i] = true
+			workPark = workPark.Append(i)
+		}
+		if mr {
+			mayRefStore[i] = true
+			workRef = workRef.Append(i)
+		}
+	}
+	let mut at = 0
+	for at < workPark.Len() {
+		let g = workPark[at]
+		at = at + 1
+		for c in callers[g] {
+			if !mayPark[c] {
+				mayPark[c] = true
+				workPark = workPark.Append(c)
+			}
+		}
+	}
+	at = 0
+	for at < workRef.Len() {
+		let g = workRef[at]
+		at = at + 1
+		for c in callers[g] {
+			if !mayRefStore[c] {
+				mayRefStore[c] = true
+				workRef = workRef.Append(c)
+			}
+		}
+	}
+	(mayPark, mayRefStore)
+}
+
+type borrowBlocks {
+	starts []int,
+	ends   []int,
+	labels []int,
+	succs  [][]int,
+	reach  []bool,
+}
+
+func borrowFuncBlocks(f mir.Func) borrowBlocks {
+	if !f.SSA {
+		let g = buildCFG(f)
+		let mut starts = []int{}
+		let mut ends = []int{}
+		let mut labels = []int{}
+		let mut succs = [][]int{}
+		for b in g.blocks {
+			starts = starts.Append(b.start)
+			ends = ends.Append(b.end)
+			labels = labels.Append(b.label)
+			succs = succs.Append(b.succs)
+		}
+		return borrowBlocks{starts: starts, ends: ends, labels: labels, succs: succs, reach: g.reach}
+	}
+	let (bs, at) = mir.Blocks(f)
+	let nb = bs.Len()
+	let mut starts = []int{}
+	let mut ends = []int{}
+	let mut labels = []int{}
+	let mut succs = [][]int{}
+	for blk in bs {
+		starts = starts.Append(blk.Start)
+		ends = ends.Append(blk.End)
+		labels = labels.Append(blk.Label)
+		let mut ss = []int{}
+		if blk.End > blk.Start {
+			for l in mir.Succs(f.Code[blk.End-1]) {
+				if l >= 0 && l < at.Len() && at[l] >= 0 {
+					ss = ss.Append(at[l])
+				}
+			}
+		}
+		succs = succs.Append(ss)
+	}
+	let mut reach = newBoolVec(nb)
+	if nb > 0 {
+		reach[0] = true
+		let mut grew = true
+		for grew {
+			grew = false
+			for bi in 0..nb {
+				if !reach[bi] {
+					continue
+				}
+				for s in succs[bi] {
+					if !reach[s] {
+						reach[s] = true
+						grew = true
+					}
+				}
+			}
+		}
+	}
+	borrowBlocks{starts: starts, ends: ends, labels: labels, succs: succs, reach: reach}
+}
+
+// borrowRefOrigin resolves a KRef local r via single-def ORefField hops to
+// its task-private OLocalRef slot, or -1 if r is a KRef parameter (which
+// can alias another task via with context), an OIfaceRef, or multi-def.
+func borrowRefOrigin(f mir.Func, r int, disq []bool, defCount []int, defAt []int) int {
+	let nl = f.Locals.Len()
+	let mut cur = r
+	let mut steps = 0
+	for cur >= 0 && cur < nl && steps <= nl {
+		if cur < f.Params {
+			return -1
+		}
+		if disq[cur] || defCount[cur] != 1 {
+			return -1
+		}
+		let ins = f.Code[defAt[cur]]
+		if ins.Op == mir.OLocalRef {
+			return if ins.A >= 0 && ins.A < nl { ins.A } else { -1 }
+		}
+		if ins.Op == mir.ORefField {
+			cur = ins.A
+			steps = steps + 1
+			continue
+		}
+		return -1
+	}
+	-1
+}
+
+func borrowOnChain(candMask []bool, src []int, d int, target int) bool {
+	let nl = src.Len()
+	let mut cur = src[d]
+	let mut steps = 0
+	for cur >= 0 && cur < nl && steps <= nl {
+		if cur == target {
+			return true
+		}
+		if !candMask[cur] {
+			return false
+		}
+		cur = src[cur]
+		steps = steps + 1
+	}
+	false
+}
+
+type borrowMoveDep { anc int, dep int }
+
+func borrowSameTypeMoveToCand(f mir.Func, ins mir.Ins, candMask []bool) bool {
+	ins.Op == mir.OMove && ins.D >= 0 && ins.D < candMask.Len() && candMask[ins.D] && ins.A >= 0 && ins.A < f.Locals.Len() && f.Locals[ins.D] == f.Locals[ins.A]
+}
+
+// borrowWrittenAt is the locals ins modifies, consumes, passes at a mut
+// slot, counts, pins, or passes along an SSA edge (excluding same-type
+// OMove into a candidate borrowed local, tracked as a conditional dep).
+func borrowWrittenAt(funcs []mir.Func, f mir.Func, idx int, ins mir.Ins, candMask []bool) []int {
+	let op = ins.Op
+	let mut out = addLoc([]int{}, insDef(ins)).Concat(mir.OutsAt(f, idx))
+	if !borrowSameTypeMoveToCand(f, ins, candMask) {
+		out = out.Concat(insConsumesIn(f, funcs, ins))
+	}
+	if op == mir.OLocalRef || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique {
+		out = addLoc(out, ins.A)
+	}
+	if (op == mir.OSetField || op == mir.OSetIndex) && ins.C < 0 {
+		out = addLoc(out, ins.D)
+	}
+	if (op == mir.OCall || op == mir.OCallClo || op == mir.OIfaceCall) && ins.B >= 0 {
+		out = addLoc(out, ins.C)
+	}
+	let muts = calleeMuts(funcs, ins)
+	for i, x in ins.Xs {
+		if i < muts.Len() && muts[i] {
+			out = addLoc(out, x)
+		}
+	}
+	if idx < f.EdgeA.Len() {
+		out = out.Concat(f.EdgeA[idx])
+	}
+	if idx < f.EdgeB.Len() {
+		out = out.Concat(f.EdgeB[idx])
+	}
+	out
+}
+
+func borrowInferProgram(t mir.Table, funcs []mir.Func) []mir.Func {
+	let (mayPark, mayRefStore) = borrowCallSummaries(funcs)
+	let mut out = []mir.Func{}
+	for f in funcs {
+		let bl = borrowInferFunc(t, funcs, mayPark, mayRefStore, f)
+		out = out.Append(mir.Func{..f, BorrowedLocals: bl})
+	}
+	out
+}
+
+func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore []bool, f mir.Func) []bool {
+	let nl = f.Locals.Len()
+	if f.Code.Len() == 0 || nl <= f.Params {
+		return []bool{}
+	}
+	let mut defCount = []int{}
+	let mut defAt = []int{}
+	for _ in 0..nl {
+		defCount = defCount.Append(0)
+		defAt = defAt.Append(-1)
+	}
+	let mut disq = newBoolVec(nl)
+	let mut pinned = newBoolVec(nl)
+	let mut edgeUsed = newBoolVec(nl)
+	for p in 0..f.Params {
+		if p < nl {
+			disq[p] = true
+		}
+	}
+	for ps in f.LabelParams {
+		for q in ps {
+			if q >= 0 && q < nl {
+				disq[q] = true
+			}
+		}
+	}
+	for idx, ins in f.Code {
+		let d = insDef(ins)
+		if d >= 0 && d < nl {
+			defCount[d] = defCount[d] + 1
+			defAt[d] = idx
+		}
+		if (ins.Op == mir.OSetField || ins.Op == mir.OSetIndex) && ins.C < 0 && ins.D >= 0 && ins.D < nl {
+			defCount[ins.D] = defCount[ins.D] + 1
+		}
+		if (ins.Op == mir.OCall || ins.Op == mir.OCallClo || ins.Op == mir.OIfaceCall) && ins.B >= 0 && ins.C >= 0 && ins.C < nl {
+			disq[ins.C] = true
+		}
+		if ins.Op == mir.OLocalRef && ins.A >= 0 && ins.A < nl {
+			pinned[ins.A] = true
+			disq[ins.A] = true
+		}
+		for o in mir.OutsAt(f, idx) {
+			if o >= 0 && o < nl {
+				disq[o] = true
+			}
+		}
+		if idx < f.EdgeA.Len() {
+			for a in f.EdgeA[idx] {
+				if a >= 0 && a < nl {
+					edgeUsed[a] = true
+				}
+			}
+		}
+		if idx < f.EdgeB.Len() {
+			for a in f.EdgeB[idx] {
+				if a >= 0 && a < nl {
+					edgeUsed[a] = true
+				}
+			}
+		}
+	}
+
+	// Resolve KRef origins to task-private OLocalRef slots and mark any
+	// slot whose ref escapes anywhere in f (before or after def).
+	let mut refSlot = []int{}
+	for _ in 0..nl {
+		refSlot = refSlot.Append(-1)
+	}
+	for r in 0..nl {
+		let ty = f.Locals[r]
+		if ty >= 0 && ty < t.Types.Len() && t.Types[ty].Kind == mir.KRef {
+			refSlot[r] = borrowRefOrigin(f, r, disq, defCount, defAt)
+		}
+	}
+	let mut slotEscapes = newBoolVec(nl)
+	for idx, ins in f.Code {
+		let op = ins.Op
+		for u in insUsesIn(f, ins) {
+			if u < 0 || u >= nl {
+				continue
+			}
+			let s = refSlot[u]
+			if s >= 0 {
+				let okRefUse = op == mir.ORefField && ins.A == u || op == mir.ORefLoad && ins.A == u || op == mir.ORefStore && ins.A == u && ins.B != u || op == mir.OCall && ins.A >= 0 && ins.A < funcs.Len() && !mayPark[ins.A]
+				if !okRefUse {
+					slotEscapes[s] = true
+				}
+			}
+			if pinned[u] {
+				if op == mir.OClosure || op == mir.OIfaceMake || borrowInsMayPark(funcs, mayPark, ins) {
+					slotEscapes[u] = true
+				}
+			}
+		}
+		if idx < f.EdgeA.Len() {
+			for a in f.EdgeA[idx] {
+				if a >= 0 && a < nl && refSlot[a] >= 0 {
+					slotEscapes[refSlot[a]] = true
+				}
+			}
+		}
+		if idx < f.EdgeB.Len() {
+			for a in f.EdgeB[idx] {
+				if a >= 0 && a < nl && refSlot[a] >= 0 {
+					slotEscapes[refSlot[a]] = true
+				}
+			}
+		}
+	}
+
+	let bb = borrowFuncBlocks(f)
+	let nb = bb.starts.Len()
+	let mut insReach = newBoolVec(f.Code.Len())
+	for bi in 0..nb {
+		if !bb.reach[bi] {
+			continue
+		}
+		for k in bb.starts[bi]..bb.ends[bi] {
+			insReach[k] = true
+		}
+	}
+
+	let mut cand = newBoolVec(nl)
+	let mut src = []int{}
+	for _ in 0..nl {
+		src = src.Append(-1)
+	}
+	let mut isRefLoad = newBoolVec(nl)
+	let mut isMove = newBoolVec(nl)
+	let mut anyCand = false
+	for d in f.Params..nl {
+		if !isCounted(t, f, d) || disq[d] || edgeUsed[d] || defCount[d] != 1 {
+			continue
+		}
+		let at = defAt[d]
+		if at < 0 || at >= insReach.Len() || !insReach[at] {
+			continue
+		}
+		let ins = f.Code[at]
+		let op = ins.Op
+		if op == mir.OField || op == mir.OPayload {
+			if ins.A >= 0 && ins.A < nl && ins.A != d {
+				cand[d] = true
+				src[d] = ins.A
+				anyCand = true
+			}
+		} else if op == mir.OIndex {
+			if ins.A >= 0 && ins.A < nl && ins.A != d {
+				let sty = f.Locals[ins.A]
+				if sty >= 0 && sty < t.Types.Len() && t.Types[sty].Kind == mir.KSlice {
+					cand[d] = true
+					src[d] = ins.A
+					anyCand = true
+				}
+			}
+		} else if op == mir.ORefLoad {
+			if ins.A >= 0 && ins.A < nl {
+				let s = refSlot[ins.A]
+				if s >= 0 && !slotEscapes[s] && s != d {
+					cand[d] = true
+					src[d] = s
+					isRefLoad[d] = true
+					anyCand = true
+				}
+			}
+		} else if op == mir.OMove {
+			if ins.A >= 0 && ins.A < nl && ins.A != d && f.Locals[d] == f.Locals[ins.A] {
+				cand[d] = true
+				src[d] = ins.A
+				isMove[d] = true
+				anyCand = true
+			}
+		}
+	}
+	if !anyCand {
+		return []bool{}
+	}
+
+	// Reject any cycle in the candidate source graph.
+	for d in f.Params..nl {
+		if !cand[d] {
+			continue
+		}
+		let mut cur = src[d]
+		let mut steps = 0
+		for cur >= 0 && cur < nl && cand[cur] && steps <= nl {
+			if cur == d {
+				cand[d] = false
+				break
+			}
+			cur = src[cur]
+			steps = steps + 1
+		}
+		if steps > nl {
+			cand[d] = false
+		}
+	}
+
+	let candMask = slices.Clone(cand)
+	let w = perceus.BitWords(nl)
+	let mut work = 0
+	let mut liveIn = zeroWords(nb*w, &work)
+	let mut liveOut = zeroWords(nb*w, &work)
+	let mut outV = zeroWords(w, &work)
+	let mut cur = zeroWords(w, &work)
+	let mut flips = []int{}
+	let mut changed = true
+	for changed {
+		changed = false
+		let mut bi = nb - 1
+		for bi >= 0 {
+			if !bb.reach[bi] {
+				bi = bi - 1
+				continue
+			}
+			perceus.BitClearRange(&outV, 0, w)
+			for s in bb.succs[bi] {
+				orWordsExcept(&outV, liveIn, s*w, w, []int{}, &work)
+			}
+			copyWords(&cur, 0, outV, 0, w, &work)
+			let mut k = bb.ends[bi] - 1
+			for k >= bb.starts[bi] {
+				let ins = f.Code[k]
+				if ins.Op != mir.OLabel {
+					let dd = insDef(ins)
+					if dd >= 0 && dd < nl && candMask[dd] {
+						let _ = clearLive(&cur, dd, &work)
+					}
+					for u in insUsesIn(f, ins) {
+						if u >= 0 && u < nl && candMask[u] {
+							let _ = setLive(&cur, u, &work)
+						}
+					}
+				}
+				k = k - 1
+			}
+			if !sameWords(outV, 0, liveOut, bi*w, w) || !sameWords(cur, 0, liveIn, bi*w, w) {
+				changed = true
+				copyWords(&liveOut, bi*w, outV, 0, w, &work)
+				copyWords(&liveIn, bi*w, cur, 0, w, &work)
+			}
+			bi = bi - 1
+		}
+	}
+
+	let mut candBadUse = newBoolVec(nl)
+	let mut candPark = newBoolVec(nl)
+	let mut candRefWrite = newBoolVec(nl)
+	let mut candBadAnc = [][]int{}
+	let mut candMoveUseDst = [][]int{}
+	let mut candMoveDep = [][]borrowMoveDep{}
+	for _ in 0..nl {
+		candBadAnc = candBadAnc.Append([]int{})
+		candMoveUseDst = candMoveUseDst.Append([]int{})
+		candMoveDep = candMoveDep.Append([]borrowMoveDep{})
+	}
+	for d in f.Params..nl {
+		if cand[d] && liveAt(liveIn, 0, d) {
+			cand[d] = false
+		}
+	}
+
+	// Single forward walk over reachable blocks to collect live-range hazards
+	// and use checks for every candidate.
+	for bi in 0..nb {
+		if !bb.reach[bi] {
+			continue
+		}
+		let st = bb.starts[bi]
+		let en = bb.ends[bi]
+		let blen = en - st
+		if blen <= 0 {
+			continue
+		}
+		if bb.labels[bi] >= 0 && bb.labels[bi] < f.LabelParams.Len() {
+			let lps = f.LabelParams[bb.labels[bi]]
+			if lps.Len() > 0 {
+				for d in liveBits(liveIn, bi*w, liveIn, bi*w, false, -1, w) {
+					for p in lps {
+						if borrowOnChain(candMask, src, d, p) && !slices.Contains(candBadAnc[d], p) {
+							candBadAnc[d] = candBadAnc[d].Append(p)
+						}
+					}
+				}
+			}
+		}
+		copyWords(&cur, 0, liveOut, bi*w, w, &work)
+		flips = []int{}
+		let mut from = []int{}
+		let mut upto = []int{}
+		for _ in 0..blen {
+			from = from.Append(0)
+			upto = upto.Append(0)
+		}
+		let mut k = en - 1
+		for k >= st {
+			from[k-st] = flips.Len()
+			let ins = f.Code[k]
+			if ins.Op != mir.OLabel {
+				let dd = insDef(ins)
+				if dd >= 0 && dd < nl && candMask[dd] && clearLive(&cur, dd, &work) {
+					flips = flips.Append(dd)
+				}
+				for u in insUsesIn(f, ins) {
+					if u >= 0 && u < nl && candMask[u] && setLive(&cur, u, &work) {
+						flips = flips.Append(u)
+					}
+				}
+			}
+			upto[k-st] = flips.Len()
+			k = k - 1
+		}
+		for j in 0..blen {
+			let idx = st + j
+			let ins = f.Code[idx]
+			for x in from[j]..upto[j] {
+				flipLive(&cur, flips[x], &work)
+			}
+			if ins.Op == mir.OLabel {
+				continue
+			}
+			let mut usedCands = []int{}
+			for u in insUsesIn(f, ins) {
+				if u >= 0 && u < nl && candMask[u] {
+					if !slices.Contains(usedCands, u) {
+						usedCands = usedCands.Append(u)
+					}
+					if ins.Op == mir.OMove {
+						if ins.D >= 0 && ins.D < nl && candMask[ins.D] && ins.D != u && f.Locals[ins.D] == f.Locals[u] {
+							if !slices.Contains(candMoveUseDst[u], ins.D) {
+								candMoveUseDst[u] = candMoveUseDst[u].Append(ins.D)
+							}
+						} else {
+							candBadUse[u] = true
+						}
+					} else if !borrowUseAllowed(funcs, mayPark, f, ins, u, candMask) {
+						candBadUse[u] = true
+					}
+				}
+			}
+			if (ins.Op == mir.OLocalRef || ins.Op == mir.ODup || ins.Op == mir.ODrop || ins.Op == mir.OShare || ins.Op == mir.OIsUnique) && ins.A >= 0 && ins.A < nl && candMask[ins.A] {
+				candBadUse[ins.A] = true
+			}
+			if (ins.Op == mir.OSetField || ins.Op == mir.OSetIndex) && ins.C < 0 && ins.D >= 0 && ins.D < nl && candMask[ins.D] {
+				candBadUse[ins.D] = true
+			}
+			let liveAfter = liveBits(cur, 0, cur, 0, false, -1, w)
+			let active = uniqueInts(liveAfter, usedCands)
+			if active.Len() == 0 {
+				continue
+			}
+			if borrowInsMayPark(funcs, mayPark, ins) {
+				for d in active {
+					candPark[d] = true
+				}
+			}
+			if borrowInsMayRefWrite(t, funcs, mayPark, mayRefStore, f, ins) {
+				for d in active {
+					candRefWrite[d] = true
+				}
+			}
+			let written = borrowWrittenAt(funcs, f, idx, ins, candMask)
+			let condMove = borrowSameTypeMoveToCand(f, ins, candMask)
+			for d in active {
+				for wloc in written {
+					if borrowOnChain(candMask, src, d, wloc) && !slices.Contains(candBadAnc[d], wloc) {
+						candBadAnc[d] = candBadAnc[d].Append(wloc)
+					}
+				}
+				if condMove && d != ins.D && borrowOnChain(candMask, src, d, ins.A) {
+					candMoveDep[d] = candMoveDep[d].Append(borrowMoveDep{anc: ins.A, dep: ins.D})
+				}
+			}
+		}
+	}
+
+	// Greatest fixpoint over candidates.
+	let mut fixChanged = true
+	for fixChanged {
+		fixChanged = false
+		for d in f.Params..nl {
+			if !cand[d] {
+				continue
+			}
+			let mut drop = candBadUse[d] || candPark[d]
+			if !drop && isMove[d] && !cand[src[d]] {
+				drop = true
+			}
+			if !drop {
+				for dst in candMoveUseDst[d] {
+					if !cand[dst] {
+						drop = true
+					}
+				}
+			}
+			if !drop {
+				let mut needsRefBarrier = isRefLoad[d]
+				let mut curAnc = src[d]
+				let mut steps = 0
+				for curAnc >= 0 && curAnc < nl && steps <= nl {
+					if pinned[curAnc] {
+						needsRefBarrier = true
+					}
+					if slices.Contains(candBadAnc[d], curAnc) {
+						drop = true
+						break
+					}
+					for md in candMoveDep[d] {
+						if md.anc == curAnc && !cand[md.dep] {
+							drop = true
+							break
+						}
+					}
+					if drop {
+						break
+					}
+					if !cand[curAnc] {
+						break
+					}
+					if isRefLoad[curAnc] {
+						needsRefBarrier = true
+					}
+					curAnc = src[curAnc]
+					steps = steps + 1
+				}
+				if !drop && needsRefBarrier && candRefWrite[d] {
+					drop = true
+				}
+			}
+			if drop {
+				cand[d] = false
+				fixChanged = true
+			}
+		}
+	}
+
+	if !slices.Contains(cand, true) {
+		return []bool{}
+	}
+	cand
 }
 
 func callIns(d int, f int, xs []int) mir.Ins { mir.Ins{..rcIns(mir.OCall, d, f, -1, -1), Xs: xs} }
@@ -342,4 +1118,1006 @@ law OnlyReadParametersAreLent() {
 	let p = takers()
 	assert lentReport(p, []interp.V{interp.V{..interp.IntV(0), S: "arg"}}) == ""
 	!slices.Any(Borrows(p), func(f mir.Func) bool { slices.Contains(f.BorrowedArgs, true) })
+}
+
+// --- Borrowed projection laws (AProjectionReadAndNotKeptIsBorrowed) ---
+
+func borrowRecType(t mut mir.Table, name string, fields []mir.Field) int {
+	mir.Intern(t, mir.Type{Kind: mir.KRecord, Name: name, Size: 0, Align: 1, Width: 0, Fields: fields, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "bp." + name})
+}
+
+func borrowUnionType(t mut mir.Table, name string, vs []int) int {
+	mir.Intern(t, mir.Type{Kind: mir.KUnion, Name: name, Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: vs, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "bp." + name})
+}
+
+func borrowIfaceType(t mut mir.Table, name string) int {
+	mir.Intern(t, mir.Type{Kind: mir.KCap, Name: name, Size: 16, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:bp." + name})
+}
+
+func borrowForceInsert(p mir.Program, fi int, loc int) mir.Program {
+	let mut lent = Borrows(p)
+	let f = lent[fi]
+	let nl = f.Locals.Len()
+	let mut bl = newBoolVec(nl)
+	for i in 0..f.BorrowedLocals.Len() {
+		if i < nl {
+			bl[i] = f.BorrowedLocals[i]
+		}
+	}
+	bl[loc] = true
+	lent[fi] = mir.Func{..f, BorrowedLocals: bl}
+	let mut fs = []mir.Func{}
+	for g in lent {
+		fs = fs.Append(InsertFuncIn(p.Types, lent, g))
+	}
+	mir.Program{..p, Funcs: fs}
+}
+
+func borrowForceErr(p mir.Program, fi int, loc int, args []interp.V) string {
+	let mut m = interp.New(p, 100000)
+	let plain = interp.Call(&m, p.Entry, args)
+	if plain.Kind != interp.RValue {
+		return "plain:" + plain.Msg
+	}
+	interp.CheckRC(borrowForceInsert(p, fi, loc), args, plain, m.Out.String())
+}
+
+// borrowCauseHasPath models CAUSE.md pattern 1:
+// for f in foreign { if f.Path == path { return true } }
+// using fromcheck's exact OIndex -> OMove -> OField -> OBin lowering.
+func borrowCauseHasPath(hit bool) mir.Program {
+	let mut t = mir.NewTable()
+	let fRec = borrowRecType(&t, "Foreign", []mir.Field{
+		mir.Field{Name: "Path", T: mir.TString, Off: 0},
+		mir.Field{Name: "Tag", T: mir.TInt, Off: 0},
+	})
+	let fSlice = mir.SliceOf(&t, fRec)
+	// hasPath(0: foreign []Foreign, 1: path string) bool
+	// 2: len, 3: i, 4: cmp, 5: x (OIndex), 6: f (OMove), 7: p (OField), 8: eq, 9: one, 10: res
+	let hasPath = mir.Func{
+		..mir.NewFunc("bp.hasPath", 2, []int{fSlice, mir.TString, mir.TInt, mir.TInt, mir.TBool, fRec, fRec, mir.TString, mir.TBool, mir.TInt, mir.TBool}, mir.TBool, []int{}, []mir.Ins{
+			rcIns(mir.OLen, 2, 0, -1, -1),
+			constIns(3, 0),
+			mkLabel(0),
+			rcIns(mir.OBin, 4, 3, 2, mir.BLt),
+			rcIns(mir.OBranch, -1, 4, 1, 4),
+			mkLabel(1),
+			rcIns(mir.OIndex, 5, 0, 3, -1),
+			mkMove(6, 5),
+			rcIns(mir.OField, 7, 6, 0, -1),
+			rcIns(mir.OBin, 8, 7, 1, mir.BEq),
+			rcIns(mir.OBranch, -1, 8, 2, 3),
+			mkLabel(2),
+			constIns(10, 1),
+			rcIns(mir.ORet, -1, 10, -1, -1),
+			mkLabel(3),
+			constIns(9, 1),
+			rcIns(mir.OBin, 3, 3, 9, mir.BAdd),
+			mkJump(0),
+			mkLabel(4),
+			constIns(10, 0),
+			rcIns(mir.ORet, -1, 10, -1, -1),
+		}, 5),
+		MutArgs: []bool{false, false},
+	}
+	let main = mir.NewFunc("bp.hasPathMain", 0, []int{
+		mir.TString, mir.TString, mir.TString, mir.TInt, fRec,
+		mir.TString, mir.TString, mir.TString, fRec, fSlice,
+		mir.TString, mir.TBool, mir.TInt,
+	}, mir.TInt, []int{}, []mir.Ins{
+		rcIns(mir.OStr, 0, 0, -1, -1),
+		rcIns(mir.OStr, 1, 1, -1, -1),
+		rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+		constIns(3, 7),
+		mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{2, 3}},
+		rcIns(mir.OStr, 5, 2, -1, -1),
+		rcIns(mir.OStr, 6, 3, -1, -1),
+		rcIns(mir.OBin, 7, 5, 6, mir.BAdd),
+		mir.Ins{..rcIns(mir.ORec, 8, -1, -1, -1), Xs: []int{7, 3}},
+		mir.Ins{..rcIns(mir.OSlice, 9, -1, -1, -1), Xs: []int{4, 8}},
+		rcIns(mir.OStr, 10, if hit { 4 } else { 5 }, -1, -1),
+		callIns(11, 1, []int{9, 10}),
+		rcIns(mir.OBranch, -1, 11, 0, 1),
+		mkLabel(0),
+		constIns(12, 1),
+		rcIns(mir.ORet, -1, 12, -1, -1),
+		mkLabel(1),
+		constIns(12, 0),
+		rcIns(mir.ORet, -1, 12, -1, -1),
+	}, 2)
+	mir.Program{Types: t, Funcs: []mir.Func{main, hasPath}, Strs: []string{"std/", "io", "std/", "fs", "std/fs", "std/net"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// borrowCauseFixed models CAUSE.md pattern 2:
+// t.extra[t.a[i] + t.b[i]]
+func borrowCauseFixed() mir.Program {
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let treeT = borrowRecType(&t, "Tree", []mir.Field{
+		mir.Field{Name: "a", T: ints, Off: 0},
+		mir.Field{Name: "b", T: ints, Off: 0},
+		mir.Field{Name: "extra", T: ints, Off: 0},
+	})
+	// fixed(0: t Tree, 1: i int) int
+	// 2: t.a, 3: a[i], 4: t.b, 5: b[i], 6: sum, 7: t.extra, 8: res
+	let fixed = mir.Func{
+		..mir.NewFunc("bp.fixed", 2, []int{treeT, mir.TInt, ints, mir.TInt, ints, mir.TInt, mir.TInt, ints, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OField, 2, 0, 0, -1),
+			rcIns(mir.OIndex, 3, 2, 1, -1),
+			rcIns(mir.OField, 4, 0, 1, -1),
+			rcIns(mir.OIndex, 5, 4, 1, -1),
+			rcIns(mir.OBin, 6, 3, 5, mir.BAdd),
+			rcIns(mir.OField, 7, 0, 2, -1),
+			rcIns(mir.OIndex, 8, 7, 6, -1),
+			rcIns(mir.ORet, -1, 8, -1, -1),
+		}, 0),
+		MutArgs: []bool{false, false},
+	}
+	let main = mir.NewFunc("bp.fixedMain", 0, []int{mir.TInt, mir.TInt, mir.TInt, ints, ints, ints, treeT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		constIns(0, 1),
+		constIns(1, 2),
+		constIns(2, 42),
+		mir.Ins{..rcIns(mir.OSlice, 3, -1, -1, -1), Xs: []int{0}},
+		mir.Ins{..rcIns(mir.OSlice, 4, -1, -1, -1), Xs: []int{1}},
+		mir.Ins{..rcIns(mir.OSlice, 5, -1, -1, -1), Xs: []int{0, 1, 2, 2}},
+		mir.Ins{..rcIns(mir.ORec, 6, -1, -1, -1), Xs: []int{3, 4, 5}},
+		constIns(0, 0),
+		callIns(7, 1, []int{6, 0}),
+		rcIns(mir.ORet, -1, 7, -1, -1),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{main, fixed}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// borrowCauseKeyOf models CAUSE.md pattern 3:
+// KindOfType(s Store, t int) int { Key(s.pool, t) }
+func borrowCauseKeyOf() mir.Program {
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let poolT = borrowRecType(&t, "Pool", []mir.Field{mir.Field{Name: "tags", T: ints, Off: 0}})
+	let storeT = borrowRecType(&t, "Store", []mir.Field{mir.Field{Name: "pool", T: poolT, Off: 0}})
+	// Key(0: p Pool, 1: id int) int -> 2: p.tags, 3: res
+	let keyFn = mir.Func{
+		..mir.NewFunc("bp.Key", 2, []int{poolT, mir.TInt, ints, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OField, 2, 0, 0, -1),
+			rcIns(mir.OIndex, 3, 2, 1, -1),
+			rcIns(mir.ORet, -1, 3, -1, -1),
+		}, 0),
+		MutArgs: []bool{false, false},
+	}
+	// KindOfType(0: s Store, 1: id int) int -> 2: s.pool, 3: res
+	let kindFn = mir.Func{
+		..mir.NewFunc("bp.KindOfType", 2, []int{storeT, mir.TInt, poolT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OField, 2, 0, 0, -1),
+			callIns(3, 2, []int{2, 1}),
+			rcIns(mir.ORet, -1, 3, -1, -1),
+		}, 0),
+		MutArgs: []bool{false, false},
+	}
+	let main = mir.NewFunc("bp.keyMain", 0, []int{mir.TInt, mir.TInt, ints, poolT, storeT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		constIns(0, 11),
+		constIns(1, 29),
+		mir.Ins{..rcIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{0, 1}},
+		mir.Ins{..rcIns(mir.ORec, 3, -1, -1, -1), Xs: []int{2}},
+		mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
+		constIns(0, 1),
+		callIns(5, 1, []int{4, 0}),
+		rcIns(mir.ORet, -1, 5, -1, -1),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{main, kindFn, keyFn}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// borrowPosForms builds a positive drawn program for kind in 0..8:
+// 0: owned-root OField deferred drop across branch
+// 1: OPayload (inline union) + chained OField
+// 2: boxed OField + boxed OPayload (recursive List)
+// 3: task-private OLocalRef + ORefField + ORefLoad
+// 4: aliasing OSub (lo==0 and lo>0) on borrowed slice + OSub on borrowed string
+// 5: aliasing OIfaceData + OMapGet/OMapKeyAt/OMapValAt on borrowed fields
+// 6: aliasing OSliceClone + OSliceRepeat + OBytesAppendStr(B) + OMapDelete(B)
+// 7: resource with exit action (ergo_exit_leave) AFTER projection's last use
+func borrowPosForms(kind int, branchTake bool) (mir.Program, int, []int) {
+	let mut t = mir.NewTable()
+	if kind == 0 {
+		let recT = borrowRecType(&t, "Box0", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+		// 0: s1, 1: s2, 2: s, 3: rec (owned), 4: p (OField borrowed), 5: cond, 6: res
+		let main = mir.NewFunc("bp.posBranch", 0, []int{mir.TString, mir.TString, mir.TString, recT, mir.TString, mir.TBool, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			mir.Ins{..rcIns(mir.ORec, 3, -1, -1, -1), Xs: []int{2}},
+			rcIns(mir.OField, 4, 3, 0, -1),
+			constIns(5, if branchTake { 1 } else { 0 }),
+			rcIns(mir.OBranch, -1, 5, 0, 1),
+			mkLabel(0),
+			rcIns(mir.OLen, 6, 4, -1, -1),
+			rcIns(mir.ORet, -1, 6, -1, -1),
+			mkLabel(1),
+			constIns(6, 99),
+			rcIns(mir.ORet, -1, 6, -1, -1),
+		}, 2)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"hel", "lo"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{4})
+	}
+	if kind == 1 {
+		let recT = borrowRecType(&t, "Wrap1", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+		let uT = borrowUnionType(&t, "U1", []int{mir.TInt, recT})
+		// 0..2: str, 3: rec, 4: u, 5: p (OPayload), 6: q (OField of p), 7: res
+		let main = mir.NewFunc("bp.posPayload", 0, []int{mir.TString, mir.TString, mir.TString, recT, uT, recT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			mir.Ins{..rcIns(mir.ORec, 3, -1, -1, -1), Xs: []int{2}},
+			rcIns(mir.OVariant, 4, 3, 1, -1),
+			rcIns(mir.OPayload, 5, 4, -1, -1),
+			rcIns(mir.OField, 6, 5, 0, -1),
+			rcIns(mir.OLen, 7, 6, -1, -1),
+			rcIns(mir.ORet, -1, 7, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"pay", "load"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{5, 6})
+	}
+	if kind == 2 {
+		let list = mir.Reserve(&t, "bp.List")
+		let nilT = borrowRecType(&t, "Nil", []mir.Field{})
+		let cons = borrowRecType(&t, "Cons", []mir.Field{
+			mir.Field{Name: "Head", T: mir.TString, Off: 0},
+			mir.Field{Name: "Tail", T: list, Off: 0},
+		})
+		mir.Fill(&t, list, mir.Type{Kind: mir.KUnion, Name: "List", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{nilT, cons}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "bp.List"})
+		// 0: nil, 1: uNil, 2..4: str, 5: c1, 6: u1, 7: c2, 8: u2, 9: pCons (boxed OPayload), 10: pTail (boxed OField), 11: pCons2 (boxed OPayload), 12: head (OField), 13: len
+		let main = mir.NewFunc("bp.posBoxed", 0, []int{nilT, list, mir.TString, mir.TString, mir.TString, cons, list, cons, list, cons, list, cons, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{..rcIns(mir.ORec, 0, -1, -1, -1), Xs: []int{}},
+			rcIns(mir.OVariant, 1, 0, 0, -1),
+			rcIns(mir.OStr, 2, 0, -1, -1),
+			rcIns(mir.OStr, 3, 1, -1, -1),
+			rcIns(mir.OBin, 4, 2, 3, mir.BAdd),
+			mir.Ins{..rcIns(mir.ORec, 5, -1, -1, -1), Xs: []int{4, 1}},
+			rcIns(mir.OVariant, 6, 5, 1, -1),
+			rcIns(mir.OStr, 2, 0, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 7, -1, -1, -1), Xs: []int{2, 6}},
+			rcIns(mir.OVariant, 8, 7, 1, -1),
+			rcIns(mir.OPayload, 9, 8, -1, -1),
+			rcIns(mir.OField, 10, 9, 1, -1),
+			rcIns(mir.OPayload, 11, 10, -1, -1),
+			rcIns(mir.OField, 12, 11, 0, -1),
+			rcIns(mir.OLen, 13, 12, -1, -1),
+			rcIns(mir.ORet, -1, 13, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"box", "ed"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{9, 10, 11, 12})
+	}
+	if kind == 3 {
+		let recT = borrowRecType(&t, "SlotRec", []mir.Field{mir.Field{Name: "A", T: mir.TString, Off: 0}, mir.Field{Name: "B", T: mir.TInt, Off: 0}})
+		let refRec = mir.RefOf(&t, recT)
+		let refStr = mir.RefOf(&t, mir.TString)
+		// 0: pinned slot (recT), 1: refRec, 2..4: str, 5: n, 6: initRec, 7: refA (ORefField), 8: loaded (ORefLoad borrowed), 9: len
+		let main = mir.NewFunc("bp.posRefLoad", 0, []int{recT, refRec, mir.TString, mir.TString, mir.TString, mir.TInt, recT, refStr, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OLocalRef, 1, 0, -1, -1),
+			rcIns(mir.OStr, 2, 0, -1, -1),
+			rcIns(mir.OStr, 3, 1, -1, -1),
+			rcIns(mir.OBin, 4, 2, 3, mir.BAdd),
+			constIns(5, 3),
+			mir.Ins{..rcIns(mir.ORec, 6, -1, -1, -1), Xs: []int{4, 5}},
+			rcIns(mir.ORefStore, -1, 1, 6, -1),
+			rcIns(mir.ORefField, 7, 1, 0, -1),
+			rcIns(mir.ORefLoad, 8, 7, -1, -1),
+			rcIns(mir.OLen, 9, 8, -1, -1),
+			rcIns(mir.ORet, -1, 9, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"ref", "load"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{8})
+	}
+	if kind == 4 {
+		let strs = mir.SliceOf(&t, mir.TString)
+		let recT = borrowRecType(&t, "SubRec", []mir.Field{mir.Field{Name: "Xs", T: strs, Off: 0}, mir.Field{Name: "S", T: mir.TString, Off: 0}})
+		// 0..2: s1, 3..5: s2, 6: xs, 7: rec, 8: pXs (OField), 9: pS (OField), 10: k0, 11: k1, 12: k2, 13: sub0 (OSub lo=0), 14: sub1 (OSub lo=1), 15: subS (OSub str), 16: l1, 17: l2, 18: l3
+		let main = mir.NewFunc("bp.posAliasSub", 0, []int{
+			mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString,
+			strs, recT, strs, mir.TString, mir.TInt, mir.TInt, mir.TInt,
+			strs, strs, mir.TString, mir.TInt, mir.TInt, mir.TInt,
+		}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			rcIns(mir.OStr, 3, 2, -1, -1),
+			rcIns(mir.OStr, 4, 3, -1, -1),
+			rcIns(mir.OBin, 5, 3, 4, mir.BAdd),
+			mir.Ins{..rcIns(mir.OSlice, 6, -1, -1, -1), Xs: []int{2, 5}},
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			mir.Ins{..rcIns(mir.ORec, 7, -1, -1, -1), Xs: []int{6, 2}},
+			rcIns(mir.OField, 8, 7, 0, -1),
+			rcIns(mir.OField, 9, 7, 1, -1),
+			constIns(10, 0),
+			constIns(11, 1),
+			constIns(12, 2),
+			rcIns(mir.OSub, 13, 8, 10, 11),
+			rcIns(mir.OSub, 14, 8, 11, 12),
+			rcIns(mir.OSub, 15, 9, 10, 12),
+			rcIns(mir.OLen, 16, 13, -1, -1),
+			rcIns(mir.OLen, 17, 14, -1, -1),
+			rcIns(mir.OLen, 18, 15, -1, -1),
+			rcIns(mir.OBin, 16, 16, 17, mir.BAdd),
+			rcIns(mir.OBin, 16, 16, 18, mir.BAdd),
+			rcIns(mir.ORet, -1, 16, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"ab", "cd", "ef", "gh"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{8, 9})
+	}
+	if kind == 5 {
+		let ifT = borrowIfaceType(&t, "Any5")
+		let mpT = mir.MapOf(&t, mir.TString, mir.TString)
+		let recT = borrowRecType(&t, "Alias5", []mir.Field{mir.Field{Name: "I", T: ifT, Off: 0}, mir.Field{Name: "M", T: mpT, Off: 0}})
+		// 0..2: s1, 3: iface, 4: k, 5: v, 6: mp, 7: rec, 8: pI (OField), 9: pM (OField), 10: unbox (OIfaceData), 11: got (OMapGet), 12: z, 13: mk (OMapKeyAt), 14: mv (OMapValAt), 15..18: lens
+		let main = mir.NewFunc("bp.posAliasIfaceMap", 0, []int{
+			mir.TString, mir.TString, mir.TString, ifT, mir.TString, mir.TString, mpT, recT,
+			ifT, mpT, mir.TString, mir.TString, mir.TInt, mir.TString, mir.TString,
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt,
+		}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			mir.Ins{..rcIns(mir.OIfaceMake, 3, 2, -1, -1), Xs: []int{}},
+			rcIns(mir.OStr, 4, 0, -1, -1),
+			rcIns(mir.OStr, 5, 1, -1, -1),
+			rcIns(mir.OBin, 5, 4, 5, mir.BAdd),
+			mir.Ins{..rcIns(mir.OMapLit, 6, -1, -1, -1), Xs: []int{4, 5}},
+			mir.Ins{..rcIns(mir.ORec, 7, -1, -1, -1), Xs: []int{3, 6}},
+			rcIns(mir.OField, 8, 7, 0, -1),
+			rcIns(mir.OField, 9, 7, 1, -1),
+			rcIns(mir.OIfaceData, 10, 8, -1, -1),
+			rcIns(mir.OStr, 4, 0, -1, -1),
+			rcIns(mir.OMapGet, 11, 9, 4, -1),
+			constIns(12, 0),
+			rcIns(mir.OMapKeyAt, 13, 9, 12, -1),
+			rcIns(mir.OMapValAt, 14, 9, 12, -1),
+			rcIns(mir.OLen, 15, 10, -1, -1),
+			rcIns(mir.OLen, 16, 11, -1, -1),
+			rcIns(mir.OLen, 17, 13, -1, -1),
+			rcIns(mir.OLen, 18, 14, -1, -1),
+			rcIns(mir.OBin, 15, 15, 16, mir.BAdd),
+			rcIns(mir.OBin, 15, 15, 17, mir.BAdd),
+			rcIns(mir.OBin, 15, 15, 18, mir.BAdd),
+			rcIns(mir.ORet, -1, 15, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"k1", "val"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{8, 9})
+	}
+	if kind == 6 {
+		let strs = mir.SliceOf(&t, mir.TString)
+		let bytes = mir.SliceOf(&t, mir.Int(&t, 1, false))
+		let mpT = mir.MapOf(&t, mir.TString, mir.TInt)
+		let recT = borrowRecType(&t, "Alias6", []mir.Field{mir.Field{Name: "Xs", T: strs, Off: 0}, mir.Field{Name: "S", T: mir.TString, Off: 0}})
+		// 0..2: str, 3: xs, 4: rec, 5: pXs, 6: pS, 7: cl (OSliceClone), 8: k2, 9: rp (OSliceRepeat), 10: bs, 11: bs2 (OBytesAppendStr), 12: mp, 13: mp2 (OMapDelete), 14..16: lens
+		let main = mir.NewFunc("bp.posAliasClone", 0, []int{
+			mir.TString, mir.TString, mir.TString, strs, recT, strs, mir.TString,
+			strs, mir.TInt, strs, bytes, bytes, mpT, mpT, mir.TInt, mir.TInt, mir.TInt,
+		}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			mir.Ins{..rcIns(mir.OSlice, 3, -1, -1, -1), Xs: []int{2}},
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3, 2}},
+			rcIns(mir.OField, 5, 4, 0, -1),
+			rcIns(mir.OField, 6, 4, 1, -1),
+			rcIns(mir.OSliceClone, 7, 5, -1, -1),
+			constIns(8, 2),
+			rcIns(mir.OSliceRepeat, 9, 5, 8, -1),
+			rcIns(mir.OStringBytes, 10, 6, -1, -1),
+			rcIns(mir.OBytesAppendStr, 11, 10, 6, -1),
+			mir.Ins{..rcIns(mir.OMapLit, 12, -1, -1, -1), Xs: []int{}},
+			rcIns(mir.OMapDelete, 13, 12, 6, -1),
+			rcIns(mir.OLen, 14, 7, -1, -1),
+			rcIns(mir.OLen, 15, 9, -1, -1),
+			rcIns(mir.OLen, 16, 11, -1, -1),
+			rcIns(mir.OBin, 14, 14, 15, mir.BAdd),
+			rcIns(mir.OBin, 14, 14, 16, mir.BAdd),
+			rcIns(mir.ORet, -1, 14, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"cl", "one"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{5, 6})
+	}
+	// kind == 7: resource with scope-end exit action AFTER projection's last use
+	let recT = borrowRecType(&t, "Res7", []mir.Field{mir.Field{Name: "Name", T: mir.TString, Off: 0}})
+	let main = mir.NewFunc("bp.posBeforeExit", 0, []int{mir.TString, mir.TString, mir.TString, recT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{..rcIns(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"},
+		rcIns(mir.OStr, 0, 0, -1, -1),
+		rcIns(mir.OStr, 1, 1, -1, -1),
+		rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+		mir.Ins{..rcIns(mir.ORec, 3, -1, -1, -1), Xs: []int{2}},
+		rcIns(mir.OField, 4, 3, 0, -1),
+		rcIns(mir.OLen, 5, 4, -1, -1),
+		mir.Ins{..rcIns(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"},
+		rcIns(mir.ORet, -1, 5, -1, -1),
+	}, 0)
+	(mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"re", "s7"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, []int{4})
+}
+
+// borrowNegForm builds a refused program for kind in 0..13, returning
+// (prog, targetFuncIdx, projLocal, forceMustFailCheckRC).
+func borrowNegForm(kind int) (mir.Program, int, int, bool) {
+	let mut t = mir.NewTable()
+	let recT = borrowRecType(&t, "RecN", []mir.Field{mir.Field{Name: "A", T: mir.TString, Off: 0}, mir.Field{Name: "B", T: mir.TString, Off: 0}})
+	// 0: write to source (overwrite rec) before last use of projection
+	if kind == 0 {
+		let main = mir.NewFunc("bp.negWrite", 0, []int{mir.TString, mir.TString, mir.TString, mir.TString, recT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			rcIns(mir.OStr, 3, 2, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{2, 3}},
+			rcIns(mir.OField, 5, 4, 0, -1),
+			rcIns(mir.OStr, 0, 2, -1, -1),
+			rcIns(mir.OStr, 1, 3, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			rcIns(mir.OStr, 3, 0, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{2, 3}},
+			rcIns(mir.OLen, 6, 5, -1, -1),
+			rcIns(mir.ORet, -1, 6, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"aa", "bb", "cc", "dd"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 5, true)
+	}
+	// 1: call taking source as mut (MutArgs) while projection is live
+	if kind == 1 {
+		let mutator = mir.Func{
+			..mir.NewFunc("bp.mutator", 1, []int{recT, mir.TString, mir.TString, mir.TString, mir.TString}, mir.TUnit, []int{}, []mir.Ins{
+				rcIns(mir.OStr, 1, 2, -1, -1),
+				rcIns(mir.OStr, 2, 3, -1, -1),
+				rcIns(mir.OBin, 3, 1, 2, mir.BAdd),
+				rcIns(mir.OStr, 4, 0, -1, -1),
+				mir.Ins{..rcIns(mir.ORec, 0, -1, -1, -1), Xs: []int{3, 4}},
+				rcIns(mir.ORet, -1, -1, -1, -1),
+			}, 0),
+			MutArgs: []bool{true},
+		}
+		let main = mir.NewFunc("bp.negMutCall", 0, []int{mir.TString, mir.TString, mir.TString, mir.TString, recT, mir.TString, mir.TUnit, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			rcIns(mir.OStr, 3, 2, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{2, 3}},
+			rcIns(mir.OField, 5, 4, 0, -1),
+			callIns(6, 1, []int{4}),
+			rcIns(mir.OLen, 7, 5, -1, -1),
+			rcIns(mir.ORet, -1, 7, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, mutator}, Strs: []string{"aa", "bb", "cc", "dd"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 5, true)
+	}
+	// 2: sibling-field ref pass (Point 3: s.a read, then f(&s.b), then use;
+	// and ORefStore overwriting the slot via ref)
+	if kind == 2 {
+		let refRec = mir.RefOf(&t, recT)
+		let refStr = mir.RefOf(&t, mir.TString)
+		let touchB = mir.Func{
+			..mir.NewFunc("bp.touchB", 1, []int{refStr, mir.TString, mir.TString, mir.TString}, mir.TUnit, []int{}, []mir.Ins{
+				rcIns(mir.OStr, 1, 2, -1, -1),
+				rcIns(mir.OStr, 2, 3, -1, -1),
+				rcIns(mir.OBin, 3, 1, 2, mir.BAdd),
+				rcIns(mir.ORefStore, -1, 0, 3, -1),
+				rcIns(mir.ORet, -1, -1, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		// 0: pinned slot, 1: refRec, 2..5: strs, 6: initRec, 7: ra, 8: rb, 9: pa (ORefLoad), 10: u, 11: len
+		let main = mir.NewFunc("bp.negSiblingRef", 0, []int{recT, refRec, mir.TString, mir.TString, mir.TString, mir.TString, recT, refStr, refStr, mir.TString, mir.TUnit, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OLocalRef, 1, 0, -1, -1),
+			rcIns(mir.OStr, 2, 0, -1, -1),
+			rcIns(mir.OStr, 3, 1, -1, -1),
+			rcIns(mir.OBin, 4, 2, 3, mir.BAdd),
+			rcIns(mir.OStr, 5, 2, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 6, -1, -1, -1), Xs: []int{4, 5}},
+			rcIns(mir.ORefStore, -1, 1, 6, -1),
+			rcIns(mir.ORefField, 7, 1, 0, -1),
+			rcIns(mir.ORefField, 8, 1, 1, -1),
+			rcIns(mir.ORefLoad, 9, 7, -1, -1),
+			callIns(10, 1, []int{8}),
+			rcIns(mir.OLen, 11, 9, -1, -1),
+			rcIns(mir.ORet, -1, 11, -1, -1),
+		}, 0)
+		// Force-check on ORefStore overwriting ra directly is in kind 12; here touchB writes rb (disjoint field, refused conservatively by Rule 9).
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, touchB}, Strs: []string{"aa", "bb", "cc", "dd"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 9, false)
+	}
+	// 3: call taking source as own while projection is passed/live
+	if kind == 3 {
+		// dropAndRead(0: p string (lent), 1: s RecN (owned -> dropped at entry!)) int
+		let dropAndRead = mir.Func{
+			..mir.NewFunc("bp.dropAndRead", 2, []int{mir.TString, recT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				// s (local 1) is unused -> dropped at function entry!
+				// Force local 1 to be owned (non-lent) by storing it into an unused local via OMove.
+				rcIns(mir.OLen, 2, 0, -1, -1),
+				rcIns(mir.ORet, -1, 2, -1, -1),
+			}, 0),
+			MutArgs: []bool{false, false},
+		}
+		// Add a dead OMove of param 1 so Borrows marks param 1 owned (not lent) while param 0 stays lent.
+		let dropAndRead2 = mir.Func{
+			..dropAndRead,
+			Locals: []int{mir.TString, recT, mir.TInt, recT},
+			Code:   []mir.Ins{
+				mkMove(3, 1),
+				rcIns(mir.OLen, 2, 0, -1, -1),
+				rcIns(mir.ORet, -1, 2, -1, -1),
+			},
+		}
+		let main = mir.NewFunc("bp.negOwnCall", 0, []int{mir.TString, mir.TString, mir.TString, mir.TString, recT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			rcIns(mir.OStr, 3, 2, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{2, 3}},
+			rcIns(mir.OField, 5, 4, 0, -1),
+			callIns(6, 1, []int{5, 4}),
+			rcIns(mir.ORet, -1, 6, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, dropAndRead2}, Strs: []string{"aa", "bb", "cc"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 5, false)
+	}
+	// 4: park via OExt while projection is live
+	if kind == 4 {
+		let main = mir.NewFunc("bp.negParkExt", 0, []int{mir.TString, mir.TString, mir.TString, mir.TString, recT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{..rcIns(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"},
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			rcIns(mir.OStr, 3, 2, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{2, 3}},
+			rcIns(mir.OField, 5, 4, 0, -1),
+			mir.Ins{..rcIns(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"},
+			rcIns(mir.OLen, 6, 5, -1, -1),
+			rcIns(mir.ORet, -1, 6, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"aa", "bb", "cc"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 5, false)
+	}
+	// 5: transitive callee park (caller -> mid -> parker)
+	if kind == 5 {
+		let parker = mir.Func{
+			..mir.NewFunc("bp.parker", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{
+				mir.Ins{..rcIns(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"},
+				mir.Ins{..rcIns(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"},
+				rcIns(mir.ORet, -1, -1, -1, -1),
+			}, 0),
+			MutArgs: []bool{},
+		}
+		let mid = mir.Func{
+			..mir.NewFunc("bp.mid", 1, []int{mir.TString, mir.TUnit, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				callIns(1, 2, []int{}),
+				rcIns(mir.OLen, 2, 0, -1, -1),
+				rcIns(mir.ORet, -1, 2, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		let main = mir.NewFunc("bp.negTransPark", 0, []int{mir.TString, mir.TString, mir.TString, mir.TString, recT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			rcIns(mir.OStr, 3, 2, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{2, 3}},
+			rcIns(mir.OField, 5, 4, 0, -1),
+			callIns(6, 1, []int{5}),
+			rcIns(mir.ORet, -1, 6, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, mid, parker}, Strs: []string{"aa", "bb", "cc"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 5, false)
+	}
+	// 6: closure capture of projection
+	if kind == 6 {
+		let cloT = mir.FuncOf(&t, []int{}, mir.TInt, false)
+		let body = mir.Func{
+			..mir.NewFunc("bp.cloBody", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				rcIns(mir.OLen, 1, 0, -1, -1),
+				rcIns(mir.ORet, -1, 1, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		let main = mir.NewFunc("bp.negClosureCap", 0, []int{mir.TString, mir.TString, mir.TString, mir.TString, recT, mir.TString, cloT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			rcIns(mir.OStr, 3, 2, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{2, 3}},
+			rcIns(mir.OField, 5, 4, 0, -1),
+			mir.Ins{..rcIns(mir.OClosure, 6, 1, -1, -1), Xs: []int{5}},
+			mir.Ins{..rcIns(mir.OCallClo, 7, 6, -1, -1), Xs: []int{}},
+			rcIns(mir.ORet, -1, 7, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, body}, Strs: []string{"aa", "bb", "cc"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 5, true)
+	}
+	// 7: return of projection from LentParam (forced bit causes UAF/double-drop in caller!)
+	if kind == 7 {
+		let getA = mir.Func{
+			..mir.NewFunc("bp.getA", 1, []int{recT, mir.TString}, mir.TString, []int{}, []mir.Ins{
+				rcIns(mir.OField, 1, 0, 0, -1),
+				rcIns(mir.ORet, -1, 1, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		let main = mir.NewFunc("bp.negRet", 0, []int{mir.TString, mir.TString, mir.TString, mir.TString, recT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			rcIns(mir.OStr, 3, 2, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{2, 3}},
+			callIns(5, 1, []int{4}),
+			rcIns(mir.OLen, 6, 5, -1, -1),
+			rcIns(mir.ORet, -1, 6, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, getA}, Strs: []string{"aa", "bb", "cc"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1, 1, true)
+	}
+	// 8: store of projection into another record (ORec)
+	if kind == 8 {
+		let boxT = borrowRecType(&t, "Box8", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+		let main = mir.NewFunc("bp.negStore", 0, []int{mir.TString, mir.TString, mir.TString, mir.TString, recT, mir.TString, boxT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			rcIns(mir.OStr, 3, 2, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{2, 3}},
+			rcIns(mir.OField, 5, 4, 0, -1),
+			mir.Ins{..rcIns(mir.ORec, 6, -1, -1, -1), Xs: []int{5}},
+			rcIns(mir.OField, 7, 6, 0, -1),
+			rcIns(mir.OLen, 8, 7, -1, -1),
+			rcIns(mir.ORet, -1, 8, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"aa", "bb", "cc"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 5, true)
+	}
+	// 9: KRef parameter root (Point 1: refused because KRef param may alias concurrent task)
+	if kind == 9 {
+		let refRec = mir.RefOf(&t, recT)
+		let refStr = mir.RefOf(&t, mir.TString)
+		let readRef = mir.Func{
+			..mir.NewFunc("bp.readRefParam", 1, []int{refRec, refStr, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				rcIns(mir.ORefField, 1, 0, 0, -1),
+				rcIns(mir.ORefLoad, 2, 1, -1, -1),
+				rcIns(mir.OLen, 3, 2, -1, -1),
+				rcIns(mir.ORet, -1, 3, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		let main = mir.NewFunc("bp.negKRefParam", 0, []int{recT, refRec, mir.TString, mir.TString, mir.TString, mir.TString, recT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OLocalRef, 1, 0, -1, -1),
+			rcIns(mir.OStr, 2, 0, -1, -1),
+			rcIns(mir.OStr, 3, 1, -1, -1),
+			rcIns(mir.OBin, 4, 2, 3, mir.BAdd),
+			rcIns(mir.OStr, 5, 2, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 6, -1, -1, -1), Xs: []int{4, 5}},
+			rcIns(mir.ORefStore, -1, 1, 6, -1),
+			callIns(7, 1, []int{1}),
+			rcIns(mir.ORet, -1, 7, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, readRef}, Strs: []string{"aa", "bb", "cc"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1, 2, false)
+	}
+	// 10: OConv aliasing without count (Point 2: counted same-kind OConv refused!)
+	if kind == 10 {
+		let boxA = borrowRecType(&t, "BoxA10", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+		let boxB = borrowRecType(&t, "BoxB10", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+		let outerT = borrowRecType(&t, "Outer10", []mir.Field{mir.Field{Name: "X", T: boxA, Off: 0}})
+		let main = mir.NewFunc("bp.negConvAlias", 0, []int{mir.TString, mir.TString, mir.TString, boxA, outerT, boxA, boxB, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			mir.Ins{..rcIns(mir.ORec, 3, -1, -1, -1), Xs: []int{2}},
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
+			rcIns(mir.OField, 5, 4, 0, -1),
+			rcIns(mir.OConv, 6, 5, -1, -1),
+			rcIns(mir.OField, 7, 6, 0, -1),
+			rcIns(mir.OLen, 8, 7, -1, -1),
+			rcIns(mir.ORet, -1, 8, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"co", "nv"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 5, true)
+	}
+	// 11: OIfaceRef root for ORefLoad (refused)
+	if kind == 11 {
+		let mSig = mir.FuncOf(&t, []int{recT}, mir.TUnit, false)
+		let ifT = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Cell11", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Touch", T: mSig, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:bp.Cell11"})
+		let refRec = mir.RefOf(&t, recT)
+		let touchFn = mir.Func{
+			..mir.NewFunc("bp.cellTouch", 1, []int{recT}, mir.TUnit, []int{}, []mir.Ins{
+				rcIns(mir.ORet, -1, -1, -1, -1),
+			}, 0),
+			MutArgs: []bool{true},
+		}
+		// 0..3: strs, 4: rec, 5: fnRef, 6: iface, 7: ref, 8: loaded (ORefLoad), 9: field, 10: len, 11: keepBool
+		let main = mir.NewFunc("bp.negIfaceRef", 0, []int{mir.TString, mir.TString, mir.TString, mir.TString, recT, mSig, ifT, refRec, recT, mir.TString, mir.TInt, mir.TBool}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 0, 0, -1, -1),
+			rcIns(mir.OStr, 1, 1, -1, -1),
+			rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			rcIns(mir.OStr, 3, 2, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{2, 3}},
+			rcIns(mir.OFuncRef, 5, 1, -1, -1),
+			mir.Ins{..rcIns(mir.OIfaceMake, 6, 4, -1, -1), Xs: []int{5}},
+			rcIns(mir.OIfaceRef, 7, 6, -1, -1),
+			rcIns(mir.ORefLoad, 8, 7, -1, -1),
+			mir.Ins{..rcIns(mir.OIfaceIs, 11, 6, -1, -1), K: recT},
+			rcIns(mir.OField, 9, 8, 0, -1),
+			rcIns(mir.OLen, 10, 9, -1, -1),
+			rcIns(mir.ORet, -1, 10, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, touchFn}, Strs: []string{"if", "rf", "cc"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 8, false)
+	}
+	// 14: Point 3 "s.a = f(&s.b, s.a)" (ORefLoad of s.a passed to call also taking &s.b)
+	if kind == 14 {
+		let refRec = mir.RefOf(&t, recT)
+		let refStr = mir.RefOf(&t, mir.TString)
+		let upd = mir.Func{
+			..mir.NewFunc("bp.updFromB", 2, []int{refStr, mir.TString, mir.TString, mir.TString}, mir.TString, []int{}, []mir.Ins{
+				rcIns(mir.OStr, 2, 2, -1, -1),
+				rcIns(mir.ORefStore, -1, 0, 2, -1),
+				rcIns(mir.OBin, 3, 1, 2, mir.BAdd),
+				rcIns(mir.ORet, -1, 3, -1, -1),
+			}, 0),
+			MutArgs: []bool{false, false},
+		}
+		let main = mir.NewFunc("bp.negStoreFromSiblingRef", 0, []int{recT, refRec, mir.TString, mir.TString, mir.TString, mir.TString, recT, refStr, refStr, mir.TString, mir.TString, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OLocalRef, 1, 0, -1, -1),
+			rcIns(mir.OStr, 2, 0, -1, -1),
+			rcIns(mir.OStr, 3, 1, -1, -1),
+			rcIns(mir.OBin, 4, 2, 3, mir.BAdd),
+			rcIns(mir.OStr, 5, 2, -1, -1),
+			mir.Ins{..rcIns(mir.ORec, 6, -1, -1, -1), Xs: []int{4, 5}},
+			rcIns(mir.ORefStore, -1, 1, 6, -1),
+			rcIns(mir.ORefField, 7, 1, 0, -1),
+			rcIns(mir.ORefField, 8, 1, 1, -1),
+			rcIns(mir.ORefLoad, 9, 7, -1, -1),
+			callIns(10, 1, []int{8, 9}),
+			rcIns(mir.ORefStore, -1, 7, 10, -1),
+			rcIns(mir.ORefLoad, 11, 7, -1, -1),
+			rcIns(mir.OLen, 12, 11, -1, -1),
+			rcIns(mir.ORet, -1, 12, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, upd}, Strs: []string{"aa", "bb", "cc"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 9, false)
+	}
+	// 12: ORefLoad across ORefStore to same pinned slot (forced bit causes UAF!)
+	if kind == 12 {
+		let refStr = mir.RefOf(&t, mir.TString)
+		let main = mir.NewFunc("bp.negRefStore", 0, []int{mir.TString, refStr, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OLocalRef, 1, 0, -1, -1),
+			rcIns(mir.OStr, 2, 0, -1, -1),
+			rcIns(mir.OStr, 3, 1, -1, -1),
+			rcIns(mir.OBin, 4, 2, 3, mir.BAdd),
+			rcIns(mir.ORefStore, -1, 1, 4, -1),
+			rcIns(mir.ORefLoad, 5, 1, -1, -1),
+			rcIns(mir.OStr, 6, 2, -1, -1),
+			rcIns(mir.ORefStore, -1, 1, 6, -1),
+			rcIns(mir.OLen, 7, 5, -1, -1),
+			rcIns(mir.ORet, -1, 7, -1, -1),
+		}, 0)
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"aa", "bb", "cc"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 5, true)
+	}
+	// 13: closure captures OLocalRef before ORefLoad (refused)
+	let refStr = mir.RefOf(&t, mir.TString)
+	let cloT = mir.FuncOf(&t, []int{}, mir.TUnit, false)
+	let writer = mir.Func{
+		..mir.NewFunc("bp.refClo", 1, []int{refStr, mir.TString}, mir.TUnit, []int{}, []mir.Ins{
+			rcIns(mir.OStr, 1, 2, -1, -1),
+			rcIns(mir.ORefStore, -1, 0, 1, -1),
+			rcIns(mir.ORet, -1, -1, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let main = mir.NewFunc("bp.negRefCloCap", 0, []int{mir.TString, refStr, mir.TString, mir.TString, mir.TString, cloT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		rcIns(mir.OLocalRef, 1, 0, -1, -1),
+		rcIns(mir.OStr, 2, 0, -1, -1),
+		rcIns(mir.OStr, 3, 1, -1, -1),
+		rcIns(mir.OBin, 4, 2, 3, mir.BAdd),
+		rcIns(mir.ORefStore, -1, 1, 4, -1),
+		mir.Ins{..rcIns(mir.OClosure, 5, 1, -1, -1), Xs: []int{1}},
+		rcIns(mir.ORefLoad, 6, 1, -1, -1),
+		rcIns(mir.OLen, 7, 6, -1, -1),
+		rcIns(mir.ORet, -1, 7, -1, -1),
+	}, 0)
+	(mir.Program{Types: t, Funcs: []mir.Func{main, writer}, Strs: []string{"aa", "bb", "cc"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 6, false)
+}
+
+// borrowUnwindProg builds a program with an owned record x, a borrowed slice
+// projection p = OField(x, 0), and two unwind sites while p is active:
+// OCall(readLen, p) and OIndex(p, 0). Used to prove UnwindSlots and
+// UnwindSites omit p and keep x.
+func borrowUnwindProg() mir.Program {
+	let mut t = mir.NewTable()
+	let strs = mir.SliceOf(&t, mir.TString)
+	let recT = borrowRecType(&t, "UnwRec", []mir.Field{mir.Field{Name: "Xs", T: strs, Off: 0}})
+	let readLen = mir.Func{
+		..mir.NewFunc("bp.readLen", 1, []int{strs, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			rcIns(mir.OLen, 1, 0, -1, -1),
+			rcIns(mir.ORet, -1, 1, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	// 0..2: str, 3: xs, 4: rec (owned), 5: p (OField borrowed), 6: n1, 7: idx0, 8: e0 (OIndex borrowed), 9: n2
+	let main = mir.NewFunc("bp.unwMain", 0, []int{mir.TString, mir.TString, mir.TString, strs, recT, strs, mir.TInt, mir.TInt, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		rcIns(mir.OStr, 0, 0, -1, -1),
+		rcIns(mir.OStr, 1, 1, -1, -1),
+		rcIns(mir.OBin, 2, 0, 1, mir.BAdd),
+		mir.Ins{..rcIns(mir.OSlice, 3, -1, -1, -1), Xs: []int{2}},
+		mir.Ins{..rcIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
+		rcIns(mir.OField, 5, 4, 0, -1),
+		callIns(6, 1, []int{5}),
+		constIns(7, 0),
+		rcIns(mir.OIndex, 8, 5, 7, -1),
+		rcIns(mir.OLen, 9, 8, -1, -1),
+		rcIns(mir.OBin, 9, 6, 9, mir.BAdd),
+		rcIns(mir.ORet, -1, 9, -1, -1),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{main, readLen}, Strs: []string{"un", "wind"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// borrowCheckUnwindForm verifies UnwindSlots and UnwindSites omit borrowed
+// projection locals and keep the owned root live, using interp.CheckRC on
+// every site's unwind witness.
+func borrowCheckUnwindForm(p mir.Program) bool {
+	let rcp = Insert(p)
+	let f = rcp.Funcs[0]
+	let mut recLoc = -1
+	let mut fieldLoc = -1
+	let mut idxLoc = -1
+	for ins in f.Code {
+		if ins.Op == mir.OField {
+			recLoc = ins.A
+			fieldLoc = ins.D
+		} else if ins.Op == mir.OIndex {
+			idxLoc = ins.D
+		}
+	}
+	if recLoc < 0 || fieldLoc < 0 || idxLoc < 0 {
+		return false
+	}
+	if !mir.LentLocal(f, fieldLoc) || !mir.LentLocal(f, idxLoc) {
+		return false
+	}
+	if slices.Contains(f.UnwindSlots, fieldLoc) || slices.Contains(f.UnwindSlots, idxLoc) {
+		return false
+	}
+	if !slices.Contains(f.UnwindSlots, recLoc) {
+		return false
+	}
+	let mut sawCallSite = false
+	for site in f.UnwindSites {
+		if slices.Contains(site.LiveLocals, fieldLoc) || slices.Contains(site.LiveLocals, idxLoc) {
+			return false
+		}
+		let op = f.Code[site.Ins].Op
+		if op == mir.OCall || op == mir.OIndex {
+			if !slices.Contains(site.LiveLocals, recLoc) {
+				return false
+			}
+			sawCallSite = true
+		}
+	}
+	if !sawCallSite {
+		return false
+	}
+	// Run unwind witness at every site of func 0 through interp.CheckRC:
+	// dropping site.LiveLocals (plus result) must balance with 0 errors and 0 live cells.
+	let counted = countedLocals(rcp.Types, f)
+	let want = interp.Result{Kind: interp.RValue, V: interp.IntV(0), Fail: -1, Msg: "", Muts: []interp.V{}}
+	for site in f.UnwindSites {
+		let ins = f.Code[site.Ins]
+		let mut locals = slices.Clone(f.Locals)
+		let ret = locals.Len()
+		locals = locals.Append(mir.TInt)
+		let mut code = []mir.Ins{}
+		let upto = if ins.Op == mir.ODefect { site.Ins } else { site.Ins + 1 }
+		for i in 0..upto {
+			code = code.Append(f.Code[i])
+		}
+		for l in site.LiveLocals {
+			code = code.Append(mkDrop(l))
+		}
+		if ins.Op != mir.ODefect {
+			let d = insDef(ins)
+			if d >= 0 && d < counted.Len() && counted[d] && !slices.Contains(site.LiveLocals, d) {
+				code = code.Append(mkDrop(d))
+			}
+			for o in mir.OutsAt(f, site.Ins) {
+				if o >= 0 && o < counted.Len() && counted[o] && !slices.Contains(site.LiveLocals, o) {
+					code = code.Append(mkDrop(o))
+				}
+			}
+		}
+		code = code.Append(constIns(ret, 0))
+		code = code.Append(rcIns(mir.ORet, -1, ret, -1, -1))
+		let mut fs = slices.Clone(rcp.Funcs)
+		fs[0] = mir.Func{..f, Locals: locals, Code: code}
+		if interp.CheckRC(mir.Program{..rcp, Funcs: fs, Entry: 0, Inits: []int{}}, []interp.V{}, want, "") != "" {
+			return false
+		}
+	}
+	true
+}
+
+// borrowOwnCallForcedErr verifies that forcing BorrowedLocals[5] on
+// dropAndRead(p, s) WITHOUT dupping s causes interp.CheckRC to catch the
+// use-after-drop when dropAndRead drops s before reading p.
+func borrowOwnCallForcedErr() string {
+	let (p, fi, loc, _) = borrowNegForm(3)
+	let mut m = interp.New(p, 100000)
+	let plain = interp.Call(&m, p.Entry, []interp.V{})
+	let rcp = borrowForceInsert(p, fi, loc)
+	// Remove the ODup(4) that root-liveness inserted before OCall(1, [5, 4])
+	// so s moves into dropAndRead un-dupped while p borrows from s.
+	let mut code = []mir.Ins{}
+	for ins in rcp.Funcs[0].Code {
+		if ins.Op == mir.ODup && ins.A == 4 {
+			continue
+		}
+		if ins.Op == mir.ODrop && ins.A == 4 {
+			continue
+		}
+		code = code.Append(ins)
+	}
+	let mut fs = slices.Clone(rcp.Funcs)
+	fs[0] = mir.Func{..fs[0], Code: code}
+	interp.CheckRC(mir.Program{..rcp, Funcs: fs}, []interp.V{}, plain, m.Out.String())
+}
+
+// AProjectionReadAndNotKeptIsBorrowed: a local defined by OField, OIndex,
+// OPayload, ORefLoad (from a non-escaping OLocalRef slot) or same-type OMove
+// of a borrowed projection whose source stays live and unwritten through its
+// last use, and whose every use is a closed-list read, is marked in
+// BorrowedLocals and counts nothing (no ODup, no ODrop, no unwind slot).
+// Refused forms stay owned (and forcing the bit fails CheckRC), the three
+// CAUSE.md patterns emit zero ODup/ODrop on read-only projections, and
+// unwind sites omit borrowed projections while keeping their owned root.
+law AProjectionReadAndNotKeptIsBorrowed(seed uint8) {
+	// 1. Closed use classifier: every mir.Named op is explicitly classified.
+	for i in 0..256 {
+		let op = uint8(i)
+		if mir.Named(op) {
+			let has = match borrowUseMap.Get(op) {
+			case option.Some:
+				true
+			case option.None:
+				false
+			}
+			assert has
+		}
+	}
+
+	// 2. Three CAUSE.md programs emit 0 ODup and 0 ODrop on read-only projections.
+	let c1 = borrowCauseHasPath(seed%uint8(2) == uint8(0))
+	let c1RC = Insert(c1)
+	assert lentReport(c1, []interp.V{}) == ""
+	assert mir.LentLocal(c1RC.Funcs[1], 5) && mir.LentLocal(c1RC.Funcs[1], 6) && mir.LentLocal(c1RC.Funcs[1], 7)
+	assert countOps(c1RC.Funcs[1], mir.ODup) == 0 && countOps(c1RC.Funcs[1], mir.ODrop) == 0
+
+	let c2 = borrowCauseFixed()
+	let c2RC = Insert(c2)
+	assert lentReport(c2, []interp.V{}) == ""
+	assert mir.LentLocal(c2RC.Funcs[1], 2) && mir.LentLocal(c2RC.Funcs[1], 4) && mir.LentLocal(c2RC.Funcs[1], 7)
+	assert countOps(c2RC.Funcs[1], mir.ODup) == 0 && countOps(c2RC.Funcs[1], mir.ODrop) == 0
+
+	let c3 = borrowCauseKeyOf()
+	let c3RC = Insert(c3)
+	assert lentReport(c3, []interp.V{}) == ""
+	assert mir.LentLocal(c3RC.Funcs[1], 2) && mir.LentLocal(c3RC.Funcs[2], 2)
+	assert countOps(c3RC.Funcs[1], mir.ODup) == 0 && countOps(c3RC.Funcs[1], mir.ODrop) == 0
+	assert countOps(c3RC.Funcs[2], mir.ODup) == 0 && countOps(c3RC.Funcs[2], mir.ODrop) == 0
+
+	// 3. Drawn positive forms (all 4 ops, boxed, aliasing ops, owned root, exit action).
+	let posKind = int(seed) % 8
+	let (posP, posFi, posLocs) = borrowPosForms(posKind, seed%uint8(2) == uint8(0))
+	let posRC = Insert(posP)
+	assert lentReport(posP, []interp.V{}) == ""
+	for loc in posLocs {
+		assert mir.LentLocal(posRC.Funcs[posFi], loc)
+	}
+
+	// 4. Drawn negative (refused) forms: refused by analysis, balanced under CheckRC,
+	//    and forcing the bit causes CheckRC to catch the early free / double drop.
+	let negKind = int(seed) % 15
+	let (negP, negFi, negLoc, forceFails) = borrowNegForm(negKind)
+	let negRC = Insert(negP)
+	let negSSA = Insert(mir.ProgramToSSA(negP))
+	assert !mir.LentLocal(negRC.Funcs[negFi], negLoc)
+	if negKind != 10 {
+		assert lentReport(negP, []interp.V{}) == ""
+	}
+	if negKind == 3 {
+		assert borrowOwnCallForcedErr() != ""
+	} else if forceFails {
+		assert borrowForceErr(negP, negFi, negLoc, []interp.V{}) != ""
+	}
+	let _ = negSSA
+
+	// 5. Unwind: borrowed locals omitted from UnwindSlots and UnwindSites,
+	//    owned root kept across call/OIndex sites, balanced in both forms.
+	let uwP = borrowUnwindProg()
+	assert borrowCheckUnwindForm(uwP)
+	assert borrowCheckUnwindForm(mir.ProgramToSSA(uwP))
+	true
 }

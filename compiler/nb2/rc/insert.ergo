@@ -39,6 +39,17 @@ func insertUnwindPinned(f mir.Func, counted []bool) []bool {
 	pinned
 }
 
+// insertUnwindCounted is which locals f's unwinder owns: counted locals
+// excluding lent parameters and borrowed projection locals.
+func insertUnwindCounted(t mir.Table, f mir.Func) []bool {
+	let nl = f.Locals.Len()
+	let mut out = newBoolVec(nl)
+	for i in 0..nl {
+		out[i] = isCounted(t, f, i) && !mir.LentParam(f, i) && !mir.LentLocal(f, i)
+	}
+	out
+}
+
 // insertUnwindSlots is the ascending list of counted local indices.
 func insertUnwindSlots(counted []bool) []int {
 	let mut out = []int{}
@@ -100,7 +111,7 @@ type insertSsaSite { Block int, Locals []int }
 // pre-RC liveness (the same block sets insertFuncSSA uses), pairing the
 // sites found in block order with the one instruction each became in the
 // post-RC code out.
-func insertSsaUnwindSites(funcs []mir.Func, f mir.Func, out mir.Func, counted []bool, pinned []bool, work mut int) []mir.UnwindSite {
+func insertSsaUnwindSites(funcs []mir.Func, f mir.Func, out mir.Func, counted []bool, uwCounted []bool, pinned []bool, work mut int) []mir.UnwindSite {
 	let (bs, at) = mir.Blocks(f)
 	let nb = bs.Len()
 	let nl = f.Locals.Len()
@@ -108,6 +119,7 @@ func insertSsaUnwindSites(funcs []mir.Func, f mir.Func, out mir.Func, counted []
 		return []mir.UnwindSite{}
 	}
 	let w = perceus.BitWords(nl)
+	let roots = livenessBorrowRoots(f, counted)
 	let mut reach = newBoolVec(nb)
 	reach[0] = true
 	let mut grew = true
@@ -169,7 +181,7 @@ func insertSsaUnwindSites(funcs []mir.Func, f mir.Func, out mir.Func, counted []
 			copyWords(&cur, 0, outV, 0, w, work)
 			let mut i = termIdx
 			for i >= blk.Start {
-				walkBackSSA(f, i, two && i == termIdx, counted, &cur, false, &flips, work)
+				walkBackSSA(f, i, two && i == termIdx, counted, roots, &cur, false, &flips, work)
 				i = i - 1
 			}
 			copyWords(&freeV, 0, cur, 0, w, work)
@@ -202,8 +214,8 @@ func insertSsaUnwindSites(funcs []mir.Func, f mir.Func, out mir.Func, counted []
 		for i >= blk.Start {
 			let ins = f.Code[i]
 			if insertUnwindSiteOp(ins) {
-				let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
-				let borrowed = movedOut(f, funcs, i, filterCounted(insBorrowsIn(f, funcs, ins), counted))
+				let consumed = filterCounted(insConsumesIn(f, funcs, ins), uwCounted)
+				let borrowed = movedOut(f, funcs, i, filterCounted(livenessWithRoots(insBorrowsIn(f, funcs, ins), roots), uwCounted))
 				let callTwo = (ins.Op == mir.OCall || ins.Op == mir.OCallClo || ins.Op == mir.OIfaceCall) && ins.B >= 0
 				let mut uninit = slices.Clone(mir.OutsAt(f, i))
 				if ins.D >= 0 {
@@ -212,10 +224,10 @@ func insertSsaUnwindSites(funcs []mir.Func, f mir.Func, out mir.Func, counted []
 				if callTwo && ins.C >= 0 {
 					uninit = uninit.Append(ins.C)
 				}
-				let lv = insertUnwindLiveAt(ins, cur, borrowed, consumed, pinned, counted, insertUnwindMutArgs(funcs, ins, counted), uninit)
+				let lv = insertUnwindLiveAt(ins, cur, borrowed, consumed, pinned, uwCounted, insertUnwindMutArgs(funcs, ins, uwCounted), uninit)
 				rev = rev.Append(insertSsaSite{Block: bi, Locals: lv})
 			}
-			walkBackSSA(f, i, two && i == termIdx, counted, &cur, false, &flips, work)
+			walkBackSSA(f, i, two && i == termIdx, counted, roots, &cur, false, &flips, work)
 			i = i - 1
 		}
 		let mut j = rev.Len() - 1
@@ -359,9 +371,10 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 	if f.SSA {
 		let out = insertFuncSSA(t, funcs, f, work)
 		let counted = countedLocals(t, f)
-		let pinned = insertUnwindPinned(f, counted)
-		let sites = insertSsaUnwindSites(funcs, f, out, counted, pinned, work)
-		let out2 = mir.Func{..out, UnwindSlots: insertUnwindSlots(counted), UnwindSites: sites}
+		let uwCounted = insertUnwindCounted(t, f)
+		let pinned = insertUnwindPinned(f, uwCounted)
+		let sites = insertSsaUnwindSites(funcs, f, out, counted, uwCounted, pinned, work)
+		let out2 = mir.Func{..out, UnwindSlots: insertUnwindSlots(uwCounted), UnwindSites: sites}
 		return markUniqueSetIndex(funcs, out2)
 	}
 	let g = buildCFG(f)
@@ -369,7 +382,9 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 	let w = lv.words
 	let nl = f.Locals.Len()
 	let counted = countedLocals(t, f)
-	let pinned = insertUnwindPinned(f, counted)
+	let roots = livenessBorrowRoots(f, counted)
+	let uwCounted = insertUnwindCounted(t, f)
+	let pinned = insertUnwindPinned(f, uwCounted)
 	let mut sites = []mir.UnwindSite{}
 	let mut cur = zeroWords(w, work)
 	let mut locals = slices.Clone(f.Locals)
@@ -406,7 +421,7 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 		let mut k = b.end - 1
 		for k >= b.start {
 			from[k-b.start] = flips.Len()
-			walkBack(f, f.Code[k], b.failCall && k == b.end-1, counted, &cur, true, &flips, work)
+			walkBack(f, f.Code[k], b.failCall && k == b.end-1, counted, roots, &cur, true, &flips, work)
 			upto[k-b.start] = flips.Len()
 			k = k - 1
 		}
@@ -426,7 +441,7 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 			// Fallible call terminator: two exits (normSucc and failSucc).
 			if b.failCall && idx == b.end-1 {
 				let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
-				let borrowed = filterCounted(insBorrowsIn(f, funcs, ins), counted)
+				let borrowed = filterCounted(livenessWithRoots(insBorrowsIn(f, funcs, ins), roots), counted)
 				let distinct = uniqueInts(consumed, borrowed)
 				for u in distinct {
 					let c = countInt(consumed, u)
@@ -499,7 +514,9 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 					if ins.C >= 0 {
 						uninit = uninit.Append(ins.C)
 					}
-					let lvSite = insertUnwindLiveAt(ins, cur, borrowed, consumed, pinned, counted, insertUnwindMutArgs(funcs, ins, counted), uninit)
+					let uwBorrowed = filterCounted(livenessWithRoots(insBorrowsIn(f, funcs, ins), roots), uwCounted)
+					let uwConsumed = filterCounted(insConsumesIn(f, funcs, ins), uwCounted)
+					let lvSite = insertUnwindLiveAt(ins, cur, uwBorrowed, uwConsumed, pinned, uwCounted, insertUnwindMutArgs(funcs, ins, uwCounted), uninit)
 					sites = sites.Append(mir.UnwindSite{Block: bi, Ins: code.Len(), LiveLocals: lvSite})
 				}
 				if failDrops.Len() > 0 || tmpC >= 0 {
@@ -610,7 +627,7 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 			let d = insDef(ins)
 			let dCounted = d >= 0 && d < nl && counted[d]
 			let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
-			let borrowed = filterCounted(insBorrowsIn(f, funcs, ins), counted)
+			let borrowed = filterCounted(livenessWithRoots(insBorrowsIn(f, funcs, ins), roots), counted)
 			let needTmp = dCounted && slices.Contains(borrowed, d)
 			let mut tmp = -1
 			let mut emitIns = ins
@@ -642,7 +659,9 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 				if ins.D >= 0 {
 					uninit = uninit.Append(ins.D)
 				}
-				let lvSite = insertUnwindLiveAt(ins, cur, borrowed, consumed, pinned, counted, insertUnwindMutArgs(funcs, ins, counted), uninit)
+				let uwBorrowed = filterCounted(livenessWithRoots(insBorrowsIn(f, funcs, ins), roots), uwCounted)
+				let uwConsumed = filterCounted(insConsumesIn(f, funcs, ins), uwCounted)
+				let lvSite = insertUnwindLiveAt(ins, cur, uwBorrowed, uwConsumed, pinned, uwCounted, insertUnwindMutArgs(funcs, ins, uwCounted), uninit)
 				sites = sites.Append(mir.UnwindSite{Block: bi, Ins: code.Len(), LiveLocals: lvSite})
 			}
 
@@ -674,7 +693,7 @@ func insertFuncWork(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir
 	}
 
 	let out0 = mir.Func{..f, Locals: locals, Code: code, Labels: labels}
-	let out = mir.Func{..out0, UnwindSlots: insertUnwindSlots(countedLocals(t, out0)), UnwindSites: sites}
+	let out = mir.Func{..out0, UnwindSlots: insertUnwindSlots(insertUnwindCounted(t, out0)), UnwindSites: sites}
 	markUniqueSetIndex(funcs, out)
 }
 

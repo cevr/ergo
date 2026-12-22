@@ -5,6 +5,7 @@ import compiler/nb2/rc
 import compiler/objfmt
 import exec
 import fs
+import fstest
 import os
 import strings
 
@@ -1089,5 +1090,478 @@ test EmitLinkedRCBoxedMapShareNullEq {
 	with onEmitHost {
 		let (st, out, err) = try runNativeRC("box_map_share_nulleql", rc.Insert(p), rt, true)
 		assert "\(st)|\(out)|\(err)" == "0|1149\n|"
+	}
+}
+
+// --- Borrowed projection emit, LinkedRC, forced-bit, and cache invalidation laws ---
+
+func rcLinkedCountDupRelocs(obj []byte, fnSub string) int {
+	let d = objfmt.DecodeELF64(obj) catch {
+	case objfmt.DecodeError:
+		return -1
+	}
+	let mut text = -1
+	for i, name in d.SecNames {
+		if name == ".text" {
+			text = i
+		}
+	}
+	if text < 0 {
+		return -1
+	}
+	let mut lo = -1
+	let mut hi = -1
+	for i, name in d.SymNames {
+		if int(d.SymShndx[i]) == text && d.SymSizes[i] > uint64(0) && strings.Contains(name, fnSub) {
+			lo = int(d.SymValues[i])
+			hi = lo + int(d.SymSizes[i])
+			break
+		}
+	}
+	if lo < 0 {
+		return -1
+	}
+	let mut n = 0
+	for j, off in d.RelocOffs {
+		if int(d.RelocSecIdx[j]) == text && int(off) >= lo && int(off) < hi {
+			let sym = d.SymNames[int(d.RelocSyms[j])]
+			if sym == "ergo_rc_dup" || sym == "ergo_desc_dup" {
+				n = n + 1
+			}
+		}
+	}
+	n
+}
+
+func rcLinkedForceInsert(p mir.Program, fi int, loc int) mir.Program {
+	let mut lent = rc.Borrows(p)
+	let f = lent[fi]
+	let nl = f.Locals.Len()
+	let mut bl = []bool{false}.Repeat(nl)
+	for i in 0..f.BorrowedLocals.Len() {
+		if i < nl {
+			bl[i] = f.BorrowedLocals[i]
+		}
+	}
+	bl[loc] = true
+	lent[fi] = mir.Func{..f, BorrowedLocals: bl}
+	let mut fs = []mir.Func{}
+	for g in lent {
+		fs = fs.Append(rc.InsertFuncIn(p.Types, lent, g))
+	}
+	mir.Program{..p, Funcs: fs}
+}
+
+// rcLinkedAllFourSitesProg exercises all four borrowed projection emit sites
+// in dedicated read-only helpers:
+//   1: bpEmitField  (OField, inline + boxed)
+//   2: bpEmitIndex  (OIndex on slice of strings)
+//   3: bpEmitPayload (OPayload, inline union)
+//   4: bpEmitRefLoad (ORefLoad from task-private OLocalRef + ORefField)
+func rcLinkedAllFourSitesProg(sel int) mir.Program {
+	let mut t = mir.NewTable()
+	let recT = mkRecType(&t, "BpRec", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+	let strs = mir.SliceOf(&t, mir.TString)
+	let uT = mkUnionType(&t, "BpUnion", []int{mir.TInt, recT})
+	let refRec = mir.RefOf(&t, recT)
+	let refStr = mir.RefOf(&t, mir.TString)
+
+	// Func 1: bpEmitField(0: r BpRec) int -> p = r.S (borrowed), return len(p)
+	let fnField = mir.Func{
+		..mir.NewFunc("bpEmitField", 1, []int{recT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OField, 1, 0, 0, -1),
+			mkIns(mir.OLen, 2, 1, -1, -1),
+			mkIns(mir.ORet, -1, 2, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	// Func 2: bpEmitIndex(0: xs []string, 1: i int) int -> e = xs[i] (borrowed), return len(e)
+	let fnIndex = mir.Func{
+		..mir.NewFunc("bpEmitIndex", 2, []int{strs, mir.TInt, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OIndex, 2, 0, 1, -1),
+			mkIns(mir.OLen, 3, 2, -1, -1),
+			mkIns(mir.ORet, -1, 3, -1, -1),
+		}, 0),
+		MutArgs: []bool{false, false},
+	}
+	// Func 3: bpEmitPayload(0: u BpUnion) int -> r = payload(u) (borrowed), s = r.S (borrowed), return len(s)
+	let fnPayload = mir.Func{
+		..mir.NewFunc("bpEmitPayload", 1, []int{uT, recT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OPayload, 1, 0, -1, -1),
+			mkIns(mir.OField, 2, 1, 0, -1),
+			mkIns(mir.OLen, 3, 2, -1, -1),
+			mkIns(mir.ORet, -1, 3, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	// Func 4: bpEmitRefLoad(0: init BpRec) int -> store into pinned slot, ORefField + ORefLoad (borrowed), return len
+	let fnRefLoad = mir.Func{
+		..mir.NewFunc("bpEmitRefLoad", 1, []int{recT, recT, refRec, refStr, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OLocalRef, 2, 1, -1, -1),
+			mkIns(mir.ORefStore, -1, 2, 0, -1),
+			mkIns(mir.ORefField, 3, 2, 0, -1),
+			mkIns(mir.ORefLoad, 4, 3, -1, -1),
+			mkIns(mir.OLen, 5, 4, -1, -1),
+			mkIns(mir.ORet, -1, 5, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	// Main(0: argc int) int
+	let main = mir.Func{
+		..mir.NewFunc("Main", 1, []int{
+			mir.TInt, mir.TString, mir.TString, mir.TString, recT, strs, uT,
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt,
+		}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OStr, 1, sel%2, -1, -1),
+			mkIns(mir.OStr, 2, 2, -1, -1),
+			mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+			mir.Ins{..mkIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
+			mir.Ins{..mkIns(mir.OSlice, 5, -1, -1, -1), Xs: []int{3}},
+			mkIns(mir.OVariant, 6, 4, 1, -1),
+			mir.Ins{..mkIns(mir.OConst, 7, -1, -1, -1), K: 0},
+			mir.Ins{..mkIns(mir.OCall, 8, 1, -1, -1), Xs: []int{4}},
+			mir.Ins{..mkIns(mir.OCall, 9, 2, -1, -1), Xs: []int{5, 7}},
+			mir.Ins{..mkIns(mir.OCall, 10, 3, -1, -1), Xs: []int{6}},
+			mir.Ins{..mkIns(mir.OCall, 11, 4, -1, -1), Xs: []int{4}},
+			mkIns(mir.OBin, 12, 8, 9, mir.BAdd),
+			mkIns(mir.OBin, 12, 12, 10, mir.BAdd),
+			mkIns(mir.OBin, 12, 12, 11, mir.BAdd),
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{main, fnField, fnIndex, fnPayload, fnRefLoad}, Strs: []string{"hel", "wor", "lo"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// rcLinkedCauseHasPathProg models CAUSE.md's loop for native emit & LinkedRC.
+func rcLinkedCauseHasPathProg() mir.Program {
+	let mut t = mir.NewTable()
+	let fRec = mkRecType(&t, "ForeignC", []mir.Field{mir.Field{Name: "Path", T: mir.TString, Off: 0}, mir.Field{Name: "Tag", T: mir.TInt, Off: 0}})
+	let fSlice = mir.SliceOf(&t, fRec)
+	let hasPath = mir.Func{
+		..mir.NewFunc("bpCauseHasPath", 2, []int{fSlice, mir.TString, mir.TInt, mir.TInt, mir.TBool, fRec, fRec, mir.TString, mir.TBool, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OLen, 2, 0, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 3, -1, -1, -1), K: 0},
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mkIns(mir.OBin, 4, 3, 2, mir.BLt),
+			mkIns(mir.OBranch, -1, 4, 1, 4),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mkIns(mir.OIndex, 5, 0, 3, -1),
+			mkIns(mir.OMove, 6, 5, -1, -1),
+			mkIns(mir.OField, 7, 6, 0, -1),
+			mkIns(mir.OBin, 8, 7, 1, mir.BEq),
+			mkIns(mir.OBranch, -1, 8, 2, 3),
+			mkIns(mir.OLabel, -1, 2, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 1},
+			mkIns(mir.ORet, -1, 10, -1, -1),
+			mkIns(mir.OLabel, -1, 3, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 9, -1, -1, -1), K: 1},
+			mkIns(mir.OBin, 3, 3, 9, mir.BAdd),
+			mkIns(mir.OJump, -1, 0, -1, -1),
+			mkIns(mir.OLabel, -1, 4, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 10, -1, -1, -1), K: 0},
+			mkIns(mir.ORet, -1, 10, -1, -1),
+		}, 5),
+		MutArgs: []bool{false, false},
+	}
+	let main = mir.Func{
+		..mir.NewFunc("Main", 1, []int{
+			mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt, fRec,
+			mir.TString, mir.TString, mir.TString, fRec, fSlice, mir.TString, mir.TInt,
+		}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OStr, 1, 0, -1, -1),
+			mkIns(mir.OStr, 2, 1, -1, -1),
+			mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+			mir.Ins{..mkIns(mir.OConst, 4, -1, -1, -1), K: 7},
+			mir.Ins{..mkIns(mir.ORec, 5, -1, -1, -1), Xs: []int{3, 4}},
+			mkIns(mir.OStr, 6, 0, -1, -1),
+			mkIns(mir.OStr, 7, 2, -1, -1),
+			mkIns(mir.OBin, 8, 6, 7, mir.BAdd),
+			mir.Ins{..mkIns(mir.ORec, 9, -1, -1, -1), Xs: []int{8, 4}},
+			mir.Ins{..mkIns(mir.OSlice, 10, -1, -1, -1), Xs: []int{5, 9}},
+			mkIns(mir.OStr, 11, 3, -1, -1),
+			mir.Ins{..mkIns(mir.OCall, 12, 1, -1, -1), Xs: []int{10, 11}},
+			mkIns(mir.ORet, -1, 12, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{main, hasPath}, Strs: []string{"std/", "io", "fs", "std/fs"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// rcLinkedCrossPkgParkProg builds a two-package program: pkgA.Caller reads
+// p = s.S (OField) and passes p to pkgB.Helper (which always lends arg 0).
+// When helperParks is true, pkgB.Helper gains an OExt (park) while its
+// signature and BorrowedArgs stay unchanged, flipping pkgA.Caller's
+// BorrowedLocals[p] from true to false.
+func rcLinkedCrossPkgParkProg(helperParks bool) mir.Program {
+	let mut t = mir.NewTable()
+	let recT = mkRecType(&t, "CrossRec", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+	let mut hCode = []mir.Ins{}
+	if helperParks {
+		hCode = hCode.Append(mir.Ins{..mkIns(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"})
+		hCode = hCode.Append(mir.Ins{..mkIns(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"})
+	}
+	hCode = hCode.Append(mkIns(mir.OLen, 1, 0, -1, -1))
+	hCode = hCode.Append(mkIns(mir.ORet, -1, 1, -1, -1))
+	let helper = mir.Func{
+		..mir.NewFunc("pkgB.Helper", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, hCode, 0),
+		MutArgs: []bool{false},
+	}
+	let caller = mir.Func{
+		..mir.NewFunc("pkgA.Caller", 1, []int{recT, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OField, 1, 0, 0, -1),
+			mir.Ins{..mkIns(mir.OCall, 2, 2, -1, -1), Xs: []int{1}},
+			mkIns(mir.ORet, -1, 2, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let main = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, mir.TString, mir.TString, recT, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OStr, 1, 0, -1, -1),
+			mkIns(mir.OStr, 2, 1, -1, -1),
+			mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+			mir.Ins{..mkIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
+			mir.Ins{..mkIns(mir.OCall, 5, 1, -1, -1), Xs: []int{4}},
+			mkIns(mir.ORet, -1, 5, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{main, caller, helper}, Strs: []string{"cr", "oss"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// rcLinkedNegNoiseProg builds a refused program with same-size heap strings
+// and a noise allocation reusing any prematurely freed slot (kind 0: write
+// to source; kind 1: return from LentParam; kind 2: store into record;
+// kind 3: ORefLoad across ORefStore).
+func rcLinkedNegNoiseProg(kind int) (mir.Program, int, int) {
+	let mut t = mir.NewTable()
+	let recT = mkRecType(&t, "NegRec", []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}})
+	if kind == 0 {
+		// Write to source: s = Rec{"aabb"}; p = s.S; s = Rec{"ccdd"}; noise = "XX"+"YY"; return p == "aabb" ? 1 : 0
+		let main = mir.Func{
+			..mir.NewFunc("Main", 1, []int{
+				mir.TInt, mir.TString, mir.TString, mir.TString, recT, mir.TString,
+				mir.TString, mir.TString, mir.TString, mir.TString, mir.TBool, mir.TInt,
+			}, mir.TInt, []int{}, []mir.Ins{
+				mkIns(mir.OStr, 1, 0, -1, -1),
+				mkIns(mir.OStr, 2, 1, -1, -1),
+				mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+				mir.Ins{..mkIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
+				mkIns(mir.OField, 5, 4, 0, -1),
+				mkIns(mir.OStr, 1, 2, -1, -1),
+				mkIns(mir.OStr, 2, 3, -1, -1),
+				mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+				mir.Ins{..mkIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
+				// Noise allocation of identical 4-byte size class reuses freed slot of "aabb"!
+				mkIns(mir.OStr, 6, 4, -1, -1),
+				mkIns(mir.OStr, 7, 5, -1, -1),
+				mkIns(mir.OBin, 8, 6, 7, mir.BAdd),
+				mkIns(mir.OStr, 9, 6, -1, -1),
+				mkIns(mir.OBin, 10, 5, 9, mir.BEq),
+				mkIns(mir.OBranch, -1, 10, 0, 1),
+				mkIns(mir.OLabel, -1, 0, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 1},
+				mkIns(mir.ORet, -1, 11, -1, -1),
+				mkIns(mir.OLabel, -1, 1, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 0},
+				mkIns(mir.ORet, -1, 11, -1, -1),
+			}, 2),
+			MutArgs: []bool{false},
+		}
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"aa", "bb", "cc", "dd", "XX", "YY", "aabb"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 5)
+	}
+	if kind == 1 {
+		// Return from LentParam: getS(r) returns r.S; caller drops r, allocates noise, compares got == "aabb"
+		let getS = mir.Func{
+			..mir.NewFunc("getS", 1, []int{recT, mir.TString}, mir.TString, []int{}, []mir.Ins{
+				mkIns(mir.OField, 1, 0, 0, -1),
+				mkIns(mir.ORet, -1, 1, -1, -1),
+			}, 0),
+			MutArgs: []bool{false},
+		}
+		let main = mir.Func{
+			..mir.NewFunc("Main", 1, []int{
+				mir.TInt, mir.TString, mir.TString, mir.TString, recT, mir.TString,
+				mir.TString, mir.TString, mir.TString, mir.TString, mir.TBool, mir.TInt,
+			}, mir.TInt, []int{}, []mir.Ins{
+				mkIns(mir.OStr, 1, 0, -1, -1),
+				mkIns(mir.OStr, 2, 1, -1, -1),
+				mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+				mir.Ins{..mkIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
+				mir.Ins{..mkIns(mir.OCall, 5, 1, -1, -1), Xs: []int{4}},
+				mkIns(mir.OStr, 6, 4, -1, -1),
+				mkIns(mir.OStr, 7, 5, -1, -1),
+				mkIns(mir.OBin, 8, 6, 7, mir.BAdd),
+				mkIns(mir.OStr, 9, 6, -1, -1),
+				mkIns(mir.OBin, 10, 5, 9, mir.BEq),
+				mkIns(mir.OBranch, -1, 10, 0, 1),
+				mkIns(mir.OLabel, -1, 0, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 1},
+				mkIns(mir.ORet, -1, 11, -1, -1),
+				mkIns(mir.OLabel, -1, 1, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 11, -1, -1, -1), K: 0},
+				mkIns(mir.ORet, -1, 11, -1, -1),
+			}, 2),
+			MutArgs: []bool{false},
+		}
+		return (mir.Program{Types: t, Funcs: []mir.Func{main, getS}, Strs: []string{"aa", "bb", "cc", "dd", "XX", "YY", "aabb"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 1, 1)
+	}
+	if kind == 2 {
+		// Store into new record: p = s.S; s2 = Rec{p}; overwrite s; allocate noise; read s2.S == "aabb"
+		let main = mir.Func{
+			..mir.NewFunc("Main", 1, []int{
+				mir.TInt, mir.TString, mir.TString, mir.TString, recT, mir.TString,
+				recT, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TBool, mir.TInt,
+			}, mir.TInt, []int{}, []mir.Ins{
+				mkIns(mir.OStr, 1, 0, -1, -1),
+				mkIns(mir.OStr, 2, 1, -1, -1),
+				mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+				mir.Ins{..mkIns(mir.ORec, 4, -1, -1, -1), Xs: []int{3}},
+				mkIns(mir.OField, 5, 4, 0, -1),
+				mir.Ins{..mkIns(mir.ORec, 6, -1, -1, -1), Xs: []int{5}},
+				mkIns(mir.OStr, 7, 4, -1, -1),
+				mkIns(mir.OStr, 8, 5, -1, -1),
+				mkIns(mir.OBin, 9, 7, 8, mir.BAdd),
+				mkIns(mir.OField, 10, 6, 0, -1),
+				mkIns(mir.OStr, 11, 6, -1, -1),
+				mkIns(mir.OBin, 12, 10, 11, mir.BEq),
+				mkIns(mir.OBranch, -1, 12, 0, 1),
+				mkIns(mir.OLabel, -1, 0, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 13, -1, -1, -1), K: 1},
+				mkIns(mir.ORet, -1, 13, -1, -1),
+				mkIns(mir.OLabel, -1, 1, -1, -1),
+				mir.Ins{..mkIns(mir.OConst, 13, -1, -1, -1), K: 0},
+				mkIns(mir.ORet, -1, 13, -1, -1),
+			}, 2),
+			MutArgs: []bool{false},
+		}
+		return (mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"aa", "bb", "cc", "dd", "XX", "YY", "aabb"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 5)
+	}
+	// kind == 3: ORefLoad across ORefStore + noise
+	let refStr = mir.RefOf(&t, mir.TString)
+	let main = mir.Func{
+		..mir.NewFunc("Main", 1, []int{
+			mir.TInt, mir.TString, refStr, mir.TString, mir.TString, mir.TString,
+			mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TString, mir.TBool, mir.TInt,
+		}, mir.TInt, []int{}, []mir.Ins{
+			mkIns(mir.OLocalRef, 2, 1, -1, -1),
+			mkIns(mir.OStr, 3, 0, -1, -1),
+			mkIns(mir.OStr, 4, 1, -1, -1),
+			mkIns(mir.OBin, 5, 3, 4, mir.BAdd),
+			mkIns(mir.ORefStore, -1, 2, 5, -1),
+			mkIns(mir.ORefLoad, 6, 2, -1, -1),
+			mkIns(mir.OStr, 7, 2, -1, -1),
+			mkIns(mir.ORefStore, -1, 2, 7, -1),
+			mkIns(mir.OStr, 8, 4, -1, -1),
+			mkIns(mir.OStr, 9, 5, -1, -1),
+			mkIns(mir.OBin, 10, 8, 9, mir.BAdd),
+			mkIns(mir.OStr, 11, 6, -1, -1),
+			mkIns(mir.OBin, 12, 6, 11, mir.BEq),
+			mkIns(mir.OBranch, -1, 12, 0, 1),
+			mkIns(mir.OLabel, -1, 0, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 13, -1, -1, -1), K: 1},
+			mkIns(mir.ORet, -1, 13, -1, -1),
+			mkIns(mir.OLabel, -1, 1, -1, -1),
+			mir.Ins{..mkIns(mir.OConst, 13, -1, -1, -1), K: 0},
+			mkIns(mir.ORet, -1, 13, -1, -1),
+		}, 2),
+		MutArgs: []bool{false},
+	}
+	(mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"aa", "bb", "cc", "dd", "XX", "YY", "aabb"}, Entry: 0, Globals: []int{}, Inits: []int{}}, 0, 6)
+}
+
+// BorrowedProjectionsEmitNoDupAndLinkClean: all four projection emit sites
+// (emitField, emitIndex, emitPayload, refLoad) and the CAUSE.md loop emit
+// zero ergo_rc_dup/ergo_desc_dup calls for borrowed projections, link
+// cleanly under LinkedRC with checkLeak, and a callee in another package
+// turning from non-parking to parking invalidates its caller's FuncCacheKey
+// and ObjectCached entry.
+law BorrowedProjectionsEmitNoDupAndLinkClean(seed uint8) {
+	let p4 = rcLinkedAllFourSitesProg(int(seed))
+	let rc4 = rc.Insert(p4)
+	let obj4 = ObjectRC(rc4, true) catch {
+	case NotEmitted:
+		return false
+	}
+	assert rcLinkedCountDupRelocs(obj4, "bpEmitField") == 0
+	assert rcLinkedCountDupRelocs(obj4, "bpEmitIndex") == 0
+	assert rcLinkedCountDupRelocs(obj4, "bpEmitPayload") == 0
+	assert rcLinkedCountDupRelocs(obj4, "bpEmitRefLoad") == 0
+
+	let pCause = rcLinkedCauseHasPathProg()
+	let rcCause = rc.Insert(pCause)
+	let objCause = ObjectRC(rcCause, true) catch {
+	case NotEmitted:
+		return false
+	}
+	assert rcLinkedCountDupRelocs(objCause, "bpCauseHasPath") == 0
+
+	// Cross-package callee turning from non-parking to parking flips
+	// pkgA.Caller's BorrowedLocals and invalidates FuncCacheKey + ObjectCached.
+	let pA = rcLinkedCrossPkgParkProg(false)
+	let pB = rcLinkedCrossPkgParkProg(true)
+	let bA = mir.Program{..pA, Funcs: rc.Borrows(pA)}
+	let bB = mir.Program{..pB, Funcs: rc.Borrows(pB)}
+	assert mir.LentLocal(bA.Funcs[1], 1) && !mir.LentLocal(bB.Funcs[1], 1)
+	let flags = FuncKeyFlags{CompilerID: "comp-bp", Target: "linux/amd64", WithRt: true, RCMode: true, CheckUnique: false, Guard: false, Steps: false}
+	assert FuncCacheKey(bA, 1, flags) != FuncCacheKey(bB, 1, flags)
+
+	let freshB = ObjectRC(rc.Insert(pB), true) catch {
+	case NotEmitted:
+		return false
+	}
+	let m = fstest.NewMemory()
+	let opts = FuncCacheOpts{Root: "/cache", CompilerID: "comp-bp", Target: "linux/amd64", MaxBytes: DefaultFuncCacheMaxBytes}
+	let mut cacheOk = false
+	with context { fs.Files: m, fs.Writes: m, fs.Entries: m, fs.Scans: m } {
+		let (_, stCold) = ObjectCached(pA, true, true, false, false, opts) catch {
+		case NotEmitted:
+			return false
+		}
+		let (afterPark, stPark) = ObjectCached(pB, true, true, false, false, opts) catch {
+		case NotEmitted:
+			return false
+		}
+		// pkgA.Caller (1) and pkgB.Helper (2) both re-emit; Main (0) may reuse.
+		cacheOk = stCold.Emitted == 3 && stPark.Emitted >= 2 && afterPark == freshB
+	}
+	cacheOk
+}
+
+// BorrowedProjectionsRunNativelyAndForcedBitFails runs the positive borrowed
+// projection programs natively under LinkedRC(..., checkLeak=true) verifying
+// exact agreement with interp and 0 leaks, and runs the refused forms BOTH
+// unforced (pass, 0 leaks) AND with BorrowedLocals forced by hand (failing
+// natively via corruption or leak/trap).
+test BorrowedProjectionsRunNativelyAndForcedBitFails {
+	let plat = os.Current()
+	let rt = nativert.PrebuiltLinuxAmd64()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		let _ = try LinkedRC(rc.Insert(rcLinkedAllFourSitesProg(0)), rt, true)
+		return
+	}
+	with onEmitHost {
+		for p in []mir.Program{rcLinkedAllFourSitesProg(0), rcLinkedAllFourSitesProg(1), rcLinkedCauseHasPathProg(), rcLinkedCrossPkgParkProg(false), rcLinkedCrossPkgParkProg(true)} {
+			let (wantRes, _) = interpRunObs(p)
+			let rcp = rc.Insert(p)
+			assert interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+			let (st, out, err) = try runNativeRC("bp_pos_run", rcp, rt, true)
+			assert "\(st)|\(out)|\(err)" == "0|\(wantRes.V.N)\n|"
+		}
+		for kind in 0..4 {
+			let (negP, fi, loc) = rcLinkedNegNoiseProg(kind)
+			let (wantRes, _) = interpRunObs(negP)
+			let rcp = rc.Insert(negP)
+			assert !mir.LentLocal(rcp.Funcs[fi], loc)
+			assert interp.CheckRC(rcp, []interp.V{interp.IntV(1)}, wantRes, "") == ""
+			let (stOk, outOk, errOk) = try runNativeRC("bp_neg_ok", rcp, rt, true)
+			assert "\(stOk)|\(outOk)|\(errOk)" == "0|1\n|"
+			// With BorrowedLocals forced on the refused local, both CheckRC and LinkedRC catch the bug!
+			let forced = rcLinkedForceInsert(negP, fi, loc)
+			assert interp.CheckRC(forced, []interp.V{interp.IntV(1)}, wantRes, "") != ""
+			let (stBad, outBad, errBad) = try runNativeRC("bp_neg_forced", forced, rt, true)
+			let caught = stBad != 0 || outBad != "1\n" || errBad != ""
+			assert caught
+		}
 	}
 }

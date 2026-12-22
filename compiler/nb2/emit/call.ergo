@@ -1377,6 +1377,9 @@ func refLoad[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 		storeFrom(*c, e, ins.D, off, t, w)
 		off = off + w
 	}
+	if mir.LentLocal(c.P.Funcs[c.fn], ins.D) {
+		return
+	}
 	if c.rcMode {
 		try rcEmitDupAt(c, e, ins.D, rt.Elem, 0)
 	}
