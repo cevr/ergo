@@ -3,6 +3,7 @@ import compiler/check/expr
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
+import compiler/check/task
 import compiler/check/types
 import compiler/cmd/ergo/stdroot
 import compiler/driver
@@ -3727,8 +3728,8 @@ law MutantExamplesKillerRunsTheRecordedCases(seed int) {
 // holds on the unmutated tree, and both invalid by its name with its own
 // failing line when it does not; its unmutated run happens once for the
 // two rows.
-law AnExamplesKillerMustHoldUnmutated(pick uint8, holds bool) {
-	let form = pick % 4
+law AnExamplesKillerMustHoldUnmutated(ofLaw bool, narrow bool, holds bool) {
+	let form = (if ofLaw { 2 } else { 0 }) + if narrow { 1 } else { 0 }
 	let b = DefaultMutantBound()
 	let scratch = MutantScratchModuleDir("/ws", "")
 	let bin = filepath.Join([]string{scratch, "examples", "demo", ".ergo-cases-bin"})
@@ -3802,30 +3803,31 @@ law AnExamplesKillerMustHoldUnmutated(pick uint8, holds bool) {
 
 // AnExampleLedgerIsStagedWithTheModulesItsModFileNames: for an example at
 // any depth of the repository whose go.mod names one or two sibling modules
-// (each a line or in a block), the staged module checks clean exactly when
-// the example does: always when the siblings declare what it calls, never
-// when one does not.
+// (each a line or in a block), the checker's loader finds from the staged
+// module exactly the imported packages it finds from the example: all of
+// them, or all but one whose folder is not there.
 law AnExampleLedgerIsStagedWithTheModulesItsModFileNames(deep bool, two bool, block bool, whole bool) {
 	let rel = if deep { "examples/app" } else { "app" }
 	let up = if deep { "../../" } else { "../" }
 	let dir = "/ws/" + rel
 	let names = if two { []string{"a", "b"} } else { []string{"a"} }
-	let mut imports = ""
-	let mut calls = "0"
+	let mut imports = []string{}
+	let mut want = []string{}
 	let mut lines = ""
-	let mut paths = []string{"/ws/std/ergo.mod", dir + "/ergo.mod"}
-	let mut texts = []string{"module " + stdroot.Module + "\n", "module app\n"}
+	let mut paths = []string{"/ws/std/ergo.mod", dir + "/ergo.mod", dir + "/main.ergo"}
+	let mut texts = []string{"module " + stdroot.Module + "\n", "module app\n", "func Sum() int { 0 }\n"}
 	for i, n in names {
-		imports = imports + "import example.com/" + n + "\n"
-		calls = calls + " + " + n + ".One()"
-		lines = lines + (if block { "\t" } else { "replace " }) + "example.com/" + n + " => " + up + "modules/" + n + "\n"
-		let decl = if whole || i+1 < names.Len() { "One" } else { "Other" }
-		paths = paths.Append("/ws/modules/" + n + "/ergo.mod").Append("/ws/modules/" + n + "/" + n + ".ergo")
-		texts = texts.Append("module example.com/" + n + "\n").Append("func " + decl + "() int { 1 }\n")
+		let path = "example.com/" + n
+		imports = imports.Append(path)
+		lines = lines + (if block { "\t" } else { "replace " }) + path + " => " + up + "modules/" + n + "\n"
+		if whole || i+1 < names.Len() {
+			want = want.Append(path)
+			paths = paths.Append("/ws/modules/" + n + "/ergo.mod").Append("/ws/modules/" + n + "/" + n + ".ergo")
+			texts = texts.Append("module " + path + "\n").Append("func One() int { 1 }\n")
+		}
 	}
-	paths = paths.Append(dir + "/go.mod").Append(dir + "/main.ergo")
+	paths = paths.Append(dir + "/go.mod")
 	texts = texts.Append("module example.com/app\n\ngo 1.27\n\n" + if block { "replace (\n" + lines + ")\n" } else { lines })
-	texts = texts.Append(imports + "\nfunc Sum() int { " + calls + " }\n")
 	let mem = fstest.NewMemory()
 	for i, path in paths {
 		mem.MkdirAll(filepath.Dir(path)) catch {
@@ -3838,14 +3840,15 @@ law AnExampleLedgerIsStagedWithTheModulesItsModFileNames(deep bool, two bool, bl
 		}
 	}
 	let scratch = MutantScratchModuleDir("/ws", rel)
-	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}}, fs.Files: mem, fs.Writes: mem } {
+	with context { fs.Files: mem, fs.Writes: mem } {
 		stageMutantModuleScratch(scratch, dir) catch {
 		case mutantsFail:
 			return false
 		}
-		let (ranHere, here) = mutantRejectFixtureDiffers(dir, "main.ergo", "/ws/std", []string{})
-		let (ranThere, there) = mutantRejectFixtureDiffers(scratch, "main.ergo", "/ws/std", []string{})
-		ranHere && ranThere && (here == "") == whole && (there == "") == whole
+		let found = func(at string) []string {
+			slices.Transform(load.Imported(imports, []string{}, load.ModuleOf(at), "/ws/std"), func(p task.Package) string { p.Path })
+		}
+		found(dir) == want && found(scratch) == want
 	}
 }
 
