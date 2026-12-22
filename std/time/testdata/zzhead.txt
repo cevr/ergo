@@ -1,5 +1,0 @@
-# Go's time answers, by runtime/v1's bindings on the Go route, recorded once while Go lived by the scratch program of unit STD-TIME-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1 (its text is in the unit's round request). Fields are separated by one tab; a text's control, non-ASCII and % bytes and a last space are %XX, and a lone % is the empty text. Nothing is normalised.
-# f SEC NSEC LAYOUT TEXT: time.Unix(SEC, NSEC) in UTC formatted by LAYOUT, a year outside 0 to 9999 in ISO 8601's expanded form. u SEC NSEC LAYOUT TEXT: the same by AppendFormat after "at ", with Go's own year.
-# p LAYOUT VALUE OUTCOME: VALUE parsed by LAYOUT: "ok SEC NSEC MONO" or "fail LAYOUT|VALUE|MESSAGE", the fields of the ParseError.
-# d NS TEXT ISO: a duration's String and ISO 8601 text. q TEXT GO ISO: TEXT read by time.ParseDuration and as an ISO 8601 duration: "ok NS" or "fail LAYOUT|VALUE|MESSAGE".
-# c NS BY COUNT QUOTIENT: NS counted in units of BY, and divided by BY. r SEC NSEC D TSEC TNSEC RSEC RNSEC: the instant's Truncate(D) and Round(D).
