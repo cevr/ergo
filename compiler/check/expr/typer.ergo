@@ -117,6 +117,10 @@ type Typer {
 	// value's node (call.ergo, machineValueConv; the Go checker's
 	// ConvMachine): the value's Entry keeps the declared type.
 	MachineConvs []Conv,
+	// RowConvs is each function value accepted where a function type of
+	// another needs row is wanted, a wider one (convs.ergo, noteRowConv;
+	// types.md, Assignability 1.5): From and To are the two signatures.
+	RowConvs []Conv,
 	// Narrows is each integer conversion that narrows, with its proof
 	// (narrow.ergo; types.md, Conversions 5).
 	Narrows []Narrow,
@@ -539,7 +543,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, MachineConvs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, WiredDecodeByNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, writeElem: option.None, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, MachineConvs: []Conv{}, RowConvs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, WiredDecodeByNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, writeElem: option.None, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
 }
 
 // ComparisonsAndLogicalsAreBool: a comparison and a logical operation
