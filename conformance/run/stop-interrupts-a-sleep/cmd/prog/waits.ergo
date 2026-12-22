@@ -1,0 +1,112 @@
+import io
+import queue
+import scope
+import sync
+import task
+import tasks
+import time
+import timeout
+
+// interrupted runs wait on a task, stops it 1ns later and prints how that
+// went: the task's exit action, which sleeps itself, runs to its end, and no
+// line comes from the code after a wait the stop interrupted.
+func interrupted(name string, wait own func() needs time.Scheduler | io.Console defects) needs time.Scheduler | io.Console {
+	let owner = task.Go(func() int needs time.Scheduler | io.Console defects {
+		let t = task.Go(func() needs time.Scheduler | io.Console defects {
+			scope.OnExit() {
+				time.Scheduler.Sleep(4ns)
+				io.Console.Println("\(name): exit action ended")
+			}
+			wait()
+			io.Console.Println("\(name): code after the wait")
+		})
+		time.Scheduler.Sleep(1ns)
+		t.Stop()
+		0
+	})
+	let end = match task.ExitOf(owner) {
+	case task.Done[int]:
+		"stopped"
+	case task.Failed:
+		"failed"
+	case task.Defected as d:
+		"defect \(d.Reason)"
+	case task.Stopped:
+		"owner stopped"
+	}
+	io.Console.Println("\(name): \(end)")
+}
+
+// asleep sleeps past every stop here; with bad set its exit action defects.
+func asleep(bad bool) needs time.Scheduler {
+	let none = []int{}
+	scope.OnExit() {
+		if bad {
+			let _ = none[none.Len()+3]
+		}
+	}
+	time.Scheduler.Sleep(100ns)
+}
+
+// joins waits for a task by Wait, or by ExitOf with exit set.
+func joins(exit bool, bad bool) needs time.Scheduler defects {
+	let t = task.Go(func() int needs time.Scheduler {
+		asleep(bad)
+		0
+	})
+	if exit {
+		let _ = task.ExitOf(t)
+	} else {
+		t.Wait()
+	}
+}
+
+// waitsForASet waits for a Set of members tasks.
+func waitsForASet(members int, bad bool) needs time.Scheduler defects {
+	let set = tasks.NewSet[recordedOdd](tasks.FailFast)
+	for _ in 0..members {
+		tasks.Go(set, func() needs time.Scheduler { asleep(bad) }) catch {
+		case tasks.Closed:
+		}
+	}
+	set.Wait() catch {
+	case recordedOdd:
+	}
+}
+
+// interruptedWaits stops a task in each of the program's waits.
+func interruptedWaits() needs time.Scheduler | io.Console {
+	interrupted("Sleep", func() needs time.Scheduler | io.Console { time.Scheduler.Sleep(100ns) })
+	let empty = queue.New[int](1)
+	interrupted("Pop", func() needs time.Scheduler | io.Console {
+		let _ = empty.Pop() catch {
+		case queue.Closed:
+			0
+		}
+	})
+	let full = queue.New[int](1)
+	interrupted("Push", func() needs time.Scheduler | io.Console {
+		for v in 1..3 {
+			full.Push(v) catch {
+			case queue.Closed:
+			}
+		}
+	})
+	io.Console.Println("queues: \(empty.Len()) and \(full.Len())")
+	interrupted("PopBefore", func() needs time.Scheduler | io.Console {
+		let dl = timeout.NewDeadline()
+		dl.Arm(50ns)
+		let _ = timeout.PopBefore(empty, dl) catch {
+		case queue.Closed | timeout.Expired:
+			0
+		}
+	})
+	let latch = sync.NewLatch()
+	interrupted("Await", func() needs time.Scheduler | io.Console { sync.Await(latch) })
+	interrupted("Wait", func() needs time.Scheduler | io.Console defects { joins(false, false) })
+	interrupted("Wait of a defect", func() needs time.Scheduler | io.Console defects { joins(false, true) })
+	interrupted("ExitOf", func() needs time.Scheduler | io.Console defects { joins(true, false) })
+	interrupted("ExitOf of a defect", func() needs time.Scheduler | io.Console defects { joins(true, true) })
+	interrupted("Set.Wait", func() needs time.Scheduler | io.Console defects { waitsForASet(2, false) })
+	interrupted("Set.Wait of a defect", func() needs time.Scheduler | io.Console defects { waitsForASet(1, true) })
+}
