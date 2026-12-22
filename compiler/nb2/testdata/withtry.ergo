@@ -1,0 +1,306 @@
+// withtry: a with owns the resources it builds and releases them at its
+// block's end, last built first, on a value, a return, a failure its own
+// catch takes, a failure that leaves the function, a defect and a stop
+// (docs/spec/resources.md, Context ownership as built 3 and 4); a failure
+// of the context a `with try` builds leaves the function before the block
+// runs, past the block's own catch (docs/spec/rows.md, With 6). A trace's
+// digit pairs: 5 the block, 6 after the with, 8 the caller, 9 a catch, 9n
+// and 7n the Close of One n and Two n, 33 an exit action.
+import queue
+import scope
+import sync
+import task
+
+type Bad { N int }
+
+type A { Get() int }
+
+type B { Read() int }
+
+type One { id int, log sync.Ref[int] } implements A, Closer
+
+func Get(o One) int { o.id }
+
+func Close(o One) { o.log.Update(func(v int) int { v*100 + 90 + o.id }) }
+
+type Two { id int, log sync.Ref[int] } implements B, Closer
+
+func Read(t Two) int { t.id }
+
+func Close(t Two) { t.log.Update(func(v int) int { v*100 + 70 + t.id }) }
+
+type Src { Log() sync.Ref[int] }
+
+type Held { c sync.Ref[int] } implements Src
+
+func Log(h Held) sync.Ref[int] { h.c }
+
+func add(n int) needs Src { Src.Log().Update(func(v int) int { v*100 + n }) }
+
+func one(n int) One needs Src { One{id: n, log: Src.Log()} }
+
+func two(n int) Two needs Src { Two{id: n, log: Src.Log()} }
+
+func open(n int) Two fails Bad needs Src {
+	add(1)
+	if n < 0 {
+		fail Bad{N: n}
+	}
+	two(n)
+}
+
+func boom(n int) int fails Bad {
+	if n < 0 {
+		fail Bad{N: n}
+	}
+	n
+}
+
+func lend(o One) int needs Src {
+	with context { A: o } {
+		add(5)
+		A.Get()
+	}
+}
+
+func lendExit(o One) int needs Src {
+	with context { A: o } {
+		let c = Src.Log()
+		scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }
+		A.Get()
+	}
+}
+
+let plain = context needs Src { A: one(1) }
+
+let both = context needs Src { A: one(1), B: two(2) }
+
+let good = context fails Bad needs Src { A: one(1), B: try open(2) }
+
+let bad = context fails Bad needs Src { A: one(1), B: try open(-3) }
+
+let outer = context fails Bad needs Src { bad }
+
+func summed(n int) int fails Bad needs Src {
+	with both {
+		add(5)
+		A.Get() + B.Read()
+	}
+}
+
+func valued(n int) int fails Bad needs Src {
+	let r = with plain {
+		add(5)
+		A.Get()
+	}
+	add(6)
+	r
+}
+
+func twice(n int) int fails Bad needs Src {
+	with plain {
+		let k = with plain { A.Get() }
+		add(6)
+		k + A.Get()
+	}
+}
+
+func returned(n int) int fails Bad needs Src {
+	with plain {
+		if A.Get() == n { return Src.Log().Get() + 5 }
+		0
+	}
+}
+
+func failed(n int) int fails Bad needs Src {
+	with both {
+		add(5)
+		boom(A.Get() - B.Read() - 3)
+	}
+}
+
+func handled(n int) int fails Bad needs Src {
+	let r = with plain {
+		add(5)
+		boom(0 - A.Get())
+	} catch {
+	case Bad as b:
+		add(9)
+		2 - b.N
+	}
+	add(6)
+	r
+}
+
+func nested(n int) int fails Bad needs Src {
+	let r = with plain {
+		let a = A.Get()
+		with context { B: two(2) } {
+			add(5)
+			let k = B.Read()
+			boom(0 - a - k)
+		}
+	} catch {
+	case Bad as b:
+		add(9)
+		2 - b.N
+	}
+	add(6)
+	r
+}
+
+func lent(n int) int fails Bad needs Src {
+	let o = one(4)
+	let r = lend(o)
+	add(6)
+	r
+}
+
+func tried(n int) int fails Bad needs Src {
+	with try good {
+		add(5)
+		A.Get() + B.Read()
+	}
+}
+
+func triedFails(n int) int fails Bad needs Src {
+	with try bad {
+		add(5)
+		A.Get() + B.Read()
+	}
+}
+
+func triedOuter(n int) int fails Bad needs Src {
+	with try outer {
+		add(5)
+		A.Get() + B.Read()
+	}
+}
+
+func triedCaught(n int) int fails Bad needs Src {
+	let r = with try bad {
+		add(5)
+		let k = A.Get() + B.Read()
+		boom(k)
+	} catch {
+	case Bad as b:
+		add(9)
+		0 - b.N
+	}
+	add(6)
+	r
+}
+
+func triedOwner(n int) int fails Bad needs Src {
+	let o = one(4)
+	let r = with try bad {
+		add(5)
+		A.Get() + B.Read()
+	}
+	r + o.id
+}
+
+func triedNested(n int) int fails Bad needs Src {
+	let o = two(5)
+	let r = with plain {
+		let k = with try bad {
+			add(5)
+			A.Get() + B.Read()
+		}
+		k + A.Get()
+	}
+	r + o.id
+}
+
+func lentExit(n int) int fails Bad needs Src {
+	let o = one(4)
+	let r = lendExit(o)
+	add(6)
+	r
+}
+
+func ownExit(n int) int fails Bad needs Src {
+	with plain {
+		let f = func() int {
+			let c = Src.Log()
+			scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }
+			4
+		}
+		f() + A.Get()
+	}
+}
+
+type Fault { N int }
+
+func dies(n int) int needs Src defects {
+	with both {
+		add(5)
+		if A.Get()+B.Read() > n {
+			die Fault{N: n}
+		}
+		n
+	}
+}
+
+func defected(n int) int needs Src {
+	let t = task.Go() { dies(n) }
+	match task.ExitOf(t) {
+	case task.Defected:
+		3
+	case _:
+		4
+	}
+}
+
+func parked(ready queue.Queue[bool], gate sync.Latch) int needs Src {
+	with both {
+		let k = A.Get() + B.Read()
+		ready.Push(true) catch { case queue.Closed: }
+		sync.Await(gate)
+		k
+	}
+}
+
+func stopped(n int) int needs Src {
+	let ready = queue.New[bool](0)
+	let gate = sync.NewLatch()
+	let t = task.Go() { parked(ready, gate) }
+	let _ = ready.Pop() catch { case queue.Closed: false }
+	t.Stop()
+	n
+}
+
+func shown(name string, n int, body func(n int) int fails Bad needs Src) string {
+	let log = sync.NewRef[int](0)
+	with context { Src: Held{c: log} } {
+		let r = body(n) catch {
+		case Bad as b:
+			10 - b.N
+		}
+		add(8)
+		"\(name) \(log.Get()*100 + r)\n"
+	}
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	out = out + shown("summed", argc, summed)
+	out = out + shown("valued", argc, valued)
+	out = out + shown("twice", argc, twice)
+	out = out + shown("returned", argc, returned)
+	out = out + shown("failed", argc, failed)
+	out = out + shown("handled", argc, handled)
+	out = out + shown("nested", argc, nested)
+	out = out + shown("lent", argc, lent)
+	out = out + shown("tried", argc, tried)
+	out = out + shown("triedFails", argc, triedFails)
+	out = out + shown("triedOuter", argc, triedOuter)
+	out = out + shown("triedCaught", argc, triedCaught)
+	out = out + shown("triedOwner", argc, triedOwner)
+	out = out + shown("triedNested", argc, triedNested)
+	out = out + shown("lentExit", argc, lentExit)
+	out = out + shown("ownExit", argc, ownExit)
+	out = out + shown("defected", argc, defected)
+	out = out + shown("stopped", argc, stopped)
+	out
+}

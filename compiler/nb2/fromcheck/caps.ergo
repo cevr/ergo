@@ -907,7 +907,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 	if syntax.Len(ce.Args) != 1 {
 		return refuse("with: \(syntax.Len(ce.Args)) contexts")
 	}
-	let arg = syntax.Item(tr, ce.Args, 0)
+	let (arg, tried) = try capsTried(pb, fb, syntax.Item(tr, ce.Args, 0))
 	let saved = fb.caps
 	match syntax.ViewOf(tr, arg) {
 	case syntax.ContextLit as cl:
@@ -950,7 +950,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 			case option.None:
 			}
 			let (file, cd) = try namedContext(pb, fb, try text(pb, fb, arg))
-			if dense.Unpack(cd.Fails) != option.None {
+			if dense.Unpack(cd.Fails) != option.None && !tried {
 				return refuse("with: a named context whose header fails")
 			}
 			try capsWithBuild(pb, fb, n, block, file, cd.Body, true)
@@ -984,6 +984,29 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 	r
 }
 
+// capsTried is the operand a of a with, and whether it is try C of a named
+// context C whose header fails: then C itself, whose entries' own trys
+// pass the build's failures on (rows.md, With 6).
+func capsTried(pb mut Pb, fb mut Fb, a dense.ID[syntax.Node]) (dense.ID[syntax.Node], bool) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, a) {
+	case syntax.TryExpr as te:
+		let x = try unparen(pb, fb, te.X)
+		if syntax.KindOf(tr, x) == syntax.KIdent {
+			match try namedContextOption(pb, fb, try text(pb, fb, x)) {
+			case option.Some as nc:
+				let (_, cd) = nc.Value
+				if dense.Unpack(cd.Fails) != option.None {
+					return (x, true)
+				}
+			case option.None:
+			}
+		}
+	case _:
+	}
+	(a, false)
+}
+
 // capsWith is a with whose providers this frame builds, in fb.withs from
 // the start of its build to its block's end, innermost last. The with is
 // the one owner of what it builds (resources.md, Context ownership as
@@ -1011,10 +1034,13 @@ type capsWith {
 
 // capsWithBuild builds the context body (of file) for the with n of
 // block, in fb.caps, and opens its entry of fb.withs, which withCall
-// ends.
+// ends. A failure of the build leaves the function (rows.md, With 6),
+// never to a catch of the with, so no handler around it sees it.
 func capsWithBuild(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], block dense.ID[syntax.Node], file int, body dense.ID[syntax.Node], named bool) fails Refused {
 	let sf = fb.file
+	let handlers = fb.handlers
 	fb.withs = fb.withs.Append(capsWith{file: sf, node: n, block: block, building: true, opened: false, owns: true, outer: fb.caps})
+	fb.handlers = []handler{}
 	fb.file = file
 	let add = provideContextBody(pb, fb, body, named, Map[string, bool]{}, []string{}) catch {
 	case Refused as e:
@@ -1022,6 +1048,7 @@ func capsWithBuild(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], block dense.ID
 		return e
 	}
 	fb.file = sf
+	fb.handlers = handlers
 	fb.caps = capsWithin(fb.caps, add)
 	let top = fb.withs.Len() - 1
 	fb.withs[top] = capsWith{..fb.withs[top], building: false}
@@ -1222,7 +1249,7 @@ func contextEntryReplacedKeys(pb mut Pb, fb mut Fb, tr syntax.Tree, entries synt
 // provideContextIncludes lowers every included named context entry in
 // entries in order, passing skip so overridden capabilities are not
 // built.
-func provideContextIncludes(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax.List, skip Map[string, bool], seen []string) Map[string, int] fails Refused {
+func provideContextIncludes(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax.List, named bool, skip Map[string, bool], seen []string) Map[string, int] fails Refused {
 	let mut add = Map[string, int]{}
 	for i in 0..syntax.Len(entries) {
 		let e = match syntax.ViewOf(tr, syntax.Item(tr, entries, i)) {
@@ -1242,7 +1269,9 @@ func provideContextIncludes(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax
 			return refuse("with: context inclusion cycle at \(name)")
 		}
 		let (file, cd) = try namedContext(pb, fb, name)
-		if dense.Unpack(cd.Fails) != option.None {
+		// A named context's header lists what the one it embeds can fail
+		// with, so its with is tried; a literal has no header to list it.
+		if dense.Unpack(cd.Fails) != option.None && !named {
 			return refuse("with: a named context whose header fails")
 		}
 		let sf = fb.file
@@ -1273,7 +1302,7 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 	}
 	let mut own = []capsEntry{}
 	let innerSkip = try contextEntryReplacedKeys(pb, fb, tr, entries, named, skip)
-	let inc = try provideContextIncludes(pb, fb, tr, entries, innerSkip, seen)
+	let inc = try provideContextIncludes(pb, fb, tr, entries, named, innerSkip, seen)
 	let mut add = Map[string, int]{}
 	for k, l in inc {
 		add = add.Put(k, l)
@@ -3809,6 +3838,26 @@ law WithReleasesItsProvidersAtItsEnd() {
 		("{ let r = with plain { add(5); boom(0 - A.Get()) } catch { case Bad as b: add(9); 2 - b.N }; add(6); r }", "59109060803"),
 		("{ let r = with plain { let a = A.Get(); with context { B: two(2) } { add(5); let k = B.Read(); boom(0 - a - k) } } catch { case Bad as b: add(9); 2 - b.N }; add(6); r }", "5729109060805"),
 		("{ let o = one(4); let r = lend(o); add(6); r }", "506940804"),
+	}
+	for c in cases {
+		let (body, want) = c
+		assert (body, capsWithRun(body)) == (body, want)
+	}
+	true
+}
+
+// WithTryLeavesBeforeItsBlock: a failure of a fallible context's build
+// leaves the function that tries it with that failure, before the block
+// runs and past the block's own catch, after the providers already built
+// and then the caller's own resources are released (rows.md, With 6).
+law WithTryLeavesBeforeItsBlock() {
+	let cases = [](string, string){
+		("{ with try good { add(5); A.Get() + B.Read() } }", "10572910803"),
+		("{ with try bad { add(5); A.Get() + B.Read() } }", "1910813"),
+		("{ with try outer { add(5); A.Get() + B.Read() } }", "1910813"),
+		("{ let r = with try bad { add(5); let k = A.Get() + B.Read(); boom(k) } catch { case Bad as b: add(9); 0 - b.N }; add(6); r }", "1910813"),
+		("{ let o = one(4); let r = with try bad { add(5); A.Get() + B.Read() }; r + o.id }", "191940813"),
+		("{ let o = two(5); let r = with plain { let k = with try bad { add(5); A.Get() + B.Read() }; k + A.Get() }; r + o.id }", "19191750813"),
 	}
 	for c in cases {
 		let (body, want) = c

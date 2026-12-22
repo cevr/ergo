@@ -2203,11 +2203,21 @@ func drainQueue(pb mut Pb, fb mut Fb, c closerCall, q int) fails Refused {
 func closeEnclosing(pb mut Pb, fb mut Fb, site dense.ID[syntax.Node]) fails Refused { try closeOutTo(pb, fb, site, -1) }
 
 // closeOutTo is closeEnclosing up to the node whose index is to, whose
-// own blocks stay (-1: out of the function).
+// own blocks stay (-1: out of the function). A site in a provider that a
+// with is building is in the context's declaration, which may be in
+// another file: from there the way out goes on at that with, which first
+// releases the providers it has built (rows.md, With 6).
 func closeOutTo(pb mut Pb, fb mut Fb, site dense.ID[syntax.Node], to int) fails Refused {
+	let sf = fb.file
+	try closeOutWalk(pb, fb, site, to)
+	fb.file = sf
+}
+
+func closeOutWalk(pb mut Pb, fb mut Fb, site dense.ID[syntax.Node], to int) fails Refused {
 	if to >= 0 && (try pnodeIx(pb, fb, site)) == to {
 		return
 	}
+	let mut w = fb.withs.Len()
 	let mut cur = try parentOf(pb, fb, site)
 	for true {
 		let p = match cur {
@@ -2219,14 +2229,28 @@ func closeOutTo(pb mut Pb, fb mut Fb, site dense.ID[syntax.Node], to int) fails 
 		if to >= 0 && (try pnodeIx(pb, fb, p)) == to {
 			return
 		}
+		let mut from = p
 		match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
 		case syntax.FuncDecl | syntax.FuncLit:
 			return
 		case syntax.BlockStmt:
 			try closeOwned(pb, fb, p)
+		case syntax.ContextLit | syntax.ContextDecl:
+			w = w - 1
+			for w >= 0 && !fb.withs[w].building {
+				w = w - 1
+			}
+			if w < 0 {
+				return
+			}
+			if fb.withs[w].opened {
+				emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"})
+			}
+			fb.file = fb.withs[w].file
+			from = fb.withs[w].node
 		case _:
 		}
-		cur = try parentOf(pb, fb, p)
+		cur = try parentOf(pb, fb, from)
 	}
 }
 
