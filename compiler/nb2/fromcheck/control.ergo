@@ -145,6 +145,13 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 			try controlFailEnding(pb, fb, v)
 			return deadLocal(fb, want)
 		}
+		if want == mir.TUnit {
+			// Nothing reads the value, and it does not fail the function:
+			// it is dropped, as a statement's is (stmt). coerce would fail
+			// the function with a value of its fails row's type.
+			let _ = try lowerExpr(pb, fb, es.X, (try discardedWant(pb, fb, es.X)))
+			return unitLocal(fb)
+		}
 		try exprTo(pb, fb, es.X, want)
 	case syntax.IfStmt as is:
 		try ifValue(pb, fb, n, is, want)
@@ -366,9 +373,15 @@ func ifValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], is syntax.IfStmt, wa
 
 // discardedWant is the type an expression statement x is lowered at: a
 // catch, or a try over one, whose value is discarded is a body with no
-// result for its arms (rows.md, Catch 3), so unit; any other, its own.
+// result for its arms (rows.md, Catch 3), so unit; so is a with, whose
+// block's last expression is a statement too (the checker gives a with in
+// statement position no value); any other, its own.
 func discardedWant(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) int fails Refused {
-	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, try unparen(pb, fb, x)) {
+	let at = try unparen(pb, fb, x)
+	if try isWithCall(pb, fb, at) {
+		return mir.TUnit
+	}
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, at) {
 	case syntax.CatchExpr:
 		mir.TUnit
 	case syntax.TryExpr as te:
