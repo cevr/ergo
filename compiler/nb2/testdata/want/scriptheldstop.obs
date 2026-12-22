@@ -1,0 +1,9 @@
+value 3 0 4 key0!
+3 2 4 key1!
+3 4 4 key2!
+0 key0 key0 0 key0 key0b
+1 key1 key1 1 key1 key1b
+2 key2 key2 2 key2 key2b
+sizes 3
+stopped calls 1 held key1, released held 0, next 2
+wait stopped
