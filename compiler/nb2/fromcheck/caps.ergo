@@ -2037,14 +2037,15 @@ func capsSigRow(s store.Store, sig dense.ID[store.TKey]) []dense.ID[store.TKey] 
 // capsOwnerLawSrc is an operation type Cell whose member laws pass Cell in
 // each way a call does: to a helper that hands it on in a function value
 // (first in a branch, then after it), to one that lists it and does not use
-// it, as a row argument, and to a function value.
-let capsOwnerLawSrc = "type Cell {\n\tLow() int,\n\tGet() int,\n\n\tlaw Handed(k int) {\n\t\tif k % 2 == 0 {\n\t\t\tif !handed(k) {\n\t\t\t\treturn false\n\t\t\t}\n\t\t}\n\t\thanded(k) && listed()\n\t},\n\tlaw Listed(k int) { listed() && Get() > k },\n\tlaw Bound(k int) { runs(func() bool needs Cell { Cell.Get() > k }) },\n\tlaw Valued(k int) {\n\t\tlet f = handed\n\t\tf(k)\n\t},\n}\n\nfunc asks(f func() bool needs Cell) bool needs Cell { f() }\n\nfunc handed(k int) bool needs Cell { asks(func() bool needs Cell { Cell.Get() > k }) }\n\nfunc listed() bool needs Cell { true }\n\nfunc runs[R](f func() bool needs R) bool needs R { f() }\n\ntype Mem { base int } implements Cell\n\nfunc Low(m Mem) int { m.base - 1000 }\n\nfunc Get(m Mem) int { m.base }\n\nfunc Main(argc int) int { argc }\n"
+// it, as a row argument (of a function here and of an import's), and to a
+// function value.
+let capsOwnerLawSrc = "import core\n\ntype Cell {\n\tLow() int,\n\tGet() int,\n\n\tlaw Handed(k int) {\n\t\tif k % 2 == 0 {\n\t\t\tif !handed(k) {\n\t\t\t\treturn false\n\t\t\t}\n\t\t}\n\t\thanded(k) && listed()\n\t},\n\tlaw Listed(k int) { listed() && Get() > k },\n\tlaw Bound(k int) { runs(func() bool needs Cell { Cell.Get() > k }) },\n\tlaw Far(k int) { core.Runs(func() bool needs Cell { Cell.Get() > k }) },\n\tlaw Valued(k int) {\n\t\tlet f = handed\n\t\tf(k)\n\t},\n}\n\nfunc asks(f func() bool needs Cell) bool needs Cell { f() }\n\nfunc handed(k int) bool needs Cell { asks(func() bool needs Cell { Cell.Get() > k }) }\n\nfunc listed() bool needs Cell { true }\n\nfunc runs[R](f func() bool needs R) bool needs R { f() }\n\ntype Mem { base int } implements Cell\n\nfunc Low(m Mem) int { m.base - 1000 }\n\nfunc Get(m Mem) int { m.base }\n\nfunc Main(argc int) int { argc }\n"
 
 // capsOwnerLawRun is Cell's law name on k for the provider Mem{base},
 // lowered as the law runner binds it, or why it does not run.
 func capsOwnerLawRun(name string, base int, k int) (int, string) {
 	let mem = fstest.NewMemory()
-	if !selfLawMount(mem, "", capsOwnerLawSrc) {
+	if !selfLawMount(mem, "func Runs[R](f func() bool needs R) bool needs R { f() }\n", capsOwnerLawSrc) {
 		return (0, "mount")
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
@@ -2081,9 +2082,9 @@ func capsOwnerLawEval(p load.Program, name string, base int, k int) (int, string
 // 'fromcheck-member-law-owner-not-in-a-row-argument' (Bound is) and
 // 'fromcheck-member-law-owner-not-in-a-function-value' (Valued is).
 law MemberLawPassesTheProviderItRunsFor(base int8, k int8) {
-	for name in []string{"Handed", "Listed", "Bound", "Valued"} {
+	for name in []string{"Handed", "Listed", "Bound", "Far", "Valued"} {
 		let (held, why) = capsOwnerLawRun(name, int(base), int(k))
-		assert why == ""
+		assert name+": "+why == name+": "
 		assert (held == 1) == (int(base) > int(k))
 	}
 	true
