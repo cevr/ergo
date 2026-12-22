@@ -1505,7 +1505,6 @@ type cloneDisk {
 	read  func(string) (string, int),
 	write func(string, string, int, int) int,
 	lstat func(string) (int, int, int, int, int),
-	mkdir func(string, int) int,
 }
 
 // cloneAgrees is CloneFileMatchesCopyOrUnsupported for clone of from,
@@ -1737,9 +1736,10 @@ type fsBodies {
 	// with from's bytes and mode, and then CloneFile(from, to) and
 	// CloneFile(from, other), a file already there, fail Exists and leave
 	// other as it was. It holds in the case's folder, with from and to
-	// confined to it as a test's Host confines them (at, atLast), and over a
-	// clone primitive that makes to and then finds no clone; a from or a to
-	// out of the folder is Denied.
+	// confined to it as a test's Host confines them (at, atLast), over a
+	// clone primitive that makes to and then finds no clone, and over one
+	// that makes to by a copy, so a file system with no clone holds the
+	// success too; a from or a to out of the folder is Denied.
 	law CloneFileMatchesCopyOrUnsupported() {
 		let d = cloneDisk{
 			ops: cloneOps{
@@ -1751,7 +1751,6 @@ type fsBodies {
 			read:  func(p string) (string, int) { rawReadFile(p) },
 			write: func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
 			lstat: func(p string) (int, int, int, int, int) { rawLstat(p) },
-			mkdir: func(p string, perm int) int { rawMkdir(p, perm) },
 		}
 		let base = fsFolder()
 		let _ = d.write(base+"/src", "clone me", 416, 1)
@@ -1776,9 +1775,23 @@ type fsBodies {
 		let unsupported = cloneAgrees(d, func(a string, b string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
 			try cloneVia(a, b, fake)
 		}, base+"/src", base+"/src", base+"/made", base+"/other")
+		let copying = cloneOps{
+			stat:  d.ops.stat,
+			clone: func(a string, b string) (int, int) {
+				let (t, _) = rawReadFile(a)
+				let e = rawWriteFile(b, t, 384, 5)
+				(e, if e == 0 { 0 } else { 1 })
+			},
+			chmod:  d.ops.chmod,
+			remove: d.ops.remove,
+		}
+		let made = cloneAgrees(d, func(a string, b string) fails NotFound | Denied | Failed | CrossDevice | Exists | Unsupported {
+			try cloneVia(a, b, copying)
+		}, base+"/src", base+"/src", base+"/copied", base+"/other")
 		let denied = cloneDenied(confined, "../out", "x") && cloneDenied(confined, "src", "/nonexistent/loop-probe-x/y")
 		assert disk
 		assert unsupported
+		assert made
 		assert denied
 		true
 	},
@@ -1798,7 +1811,6 @@ type fsBodies {
 			read:  func(p string) (string, int) { rawReadFile(p) },
 			write: func(p string, t string, perm int, how int) int { rawWriteFile(p, t, perm, how) },
 			lstat: func(p string) (int, int, int, int, int) { rawLstat(p) },
-			mkdir: func(p string, perm int) int { rawMkdir(p, perm) },
 		}
 		assert cloneIsolated(d, fsFolder())
 		true
