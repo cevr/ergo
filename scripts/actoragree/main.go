@@ -239,6 +239,7 @@ func main() {
 	ergo := flag.String("ergo", "bin/ergo", "the ergo binary")
 	bench := flag.Bool("bench", false, "build the Go route's bench program")
 	keep := flag.String("dir", "", "write the Ergo program here and keep it")
+	rec := flag.String("record", "", "")
 	flag.Parse()
 	dir := *keep
 	if dir == "" {
@@ -248,6 +249,10 @@ func main() {
 		defer os.RemoveAll(dir)
 	} else {
 		must(os.MkdirAll(dir, 0o755))
+	}
+	if *rec != "" {
+		record(dir, *ergo, *rec, *seed, *n)
+		return
 	}
 	if *bench {
 		prog, err := build(dir, *ergo, "actorbench", benchSrc, "bench")
