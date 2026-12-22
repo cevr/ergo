@@ -1808,13 +1808,16 @@ static bool run_park_exit(XRun *r) {
     }
     uint64_t tick = 50000;
     while (ergo_exec_running_exited(r) == 0) {
+        uint32_t slept = ergo_sleep(tick).status;
+        /* Before the next look: a stopped wait gives no status, though the
+           program may have ended meanwhile. */
         if (ergo_fiber_stopping != NULL && ergo_fiber_stopping()) {
             if (ergo_unwind_stop != NULL) {
                 ergo_unwind_stop(); /* returns when no boundary is open */
             }
             return false;
         }
-        if (ergo_sleep(tick).status == XR_IO_UNSUPPORTED) {
+        if (slept == XR_IO_UNSUPPORTED) {
             return false;
         }
         tick = tick < 1600000 ? tick * 2 : 2000000;

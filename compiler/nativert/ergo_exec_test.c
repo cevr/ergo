@@ -583,6 +583,17 @@ static void wait_main(void *arg) {
     ergo_handle_drop(t);
     LAW("stop-after-a-stopped-wait", ergo_exec_running_stop(h) == 137);
     ergo_rc_drop(h, ergo_exec_running_drop_payload);
+
+    /* A program that ended while the wait stood parked: the stop still
+       ends the task at the wait, and no line after it runs (this fiber
+       does not switch out between the two). */
+    h = start_sh("exec sleep 1000", false);
+    t = spawn_wait(h);
+    LAW("stop-under-a-parked-wait", ergo_exec_running_stop(h) == 137);
+    ergo_task_stop_join(t);
+    LAW("a-stopped-wait-looks-no-more", wait_at == 1);
+    ergo_handle_drop(t);
+    ergo_rc_drop(h, ergo_exec_running_drop_payload);
 }
 
 static void laws_wait_parks(void) {
