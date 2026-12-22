@@ -18,408 +18,479 @@ type Request = workapi.Request
 // Err to standard error, and the exit status).
 type Output = api.Output
 
-// Commands are the commands of work.Api, one per operation, in its order.
-func Commands() []flag.Command[Request] {
-	[]flag.Command[Request]{commandVersion(), commandInit(), commandNew(), commandAdopt(), commandAdoptRift(), commandList(), commandRm(), commandGc(), commandPin(), commandUnpin(), commandDu(), commandReady(), commandRecord(), commandSync(), commandEnv(), commandMergeFile(), commandMergeFolders(), commandDerive(), commandDeps(), commandTrust(), commandDoctor(), commandPluginTest(), commandRefresh(), commandClone(), commandBases(), commandForgetBase(), commandPruneBases(), commandShellInit(), commandImportRift()}
+// Line is a command line read: its call, and the global flags --json (the
+// answer or the failure as JSON) and --yes (every question answered yes).
+type Line { Request Request, JSON bool, Yes bool }
+
+// Commands are the commands of work.Api under the policy p, one per
+// operation, in its order.
+func Commands(p Policy) []flag.Command[Line] { commandsAfter(p, api.Front{JSON: option.None, Yes: option.None, Rest: []string{}}) }
+
+func commandsAfter(p Policy, g api.Front) []flag.Command[Line] {
+	[]flag.Command[Line]{commandVersion(p, g), commandInit(p, g), commandNew(p, g), commandAdopt(p, g), commandAdoptRift(p, g), commandList(p, g), commandRm(p, g), commandGc(p, g), commandPin(p, g), commandUnpin(p, g), commandDu(p, g), commandReady(p, g), commandRecord(p, g), commandSync(p, g), commandEnv(p, g), commandMergeFile(p, g), commandMergeFolders(p, g), commandDerive(p, g), commandDeps(p, g), commandTrust(p, g), commandDoctor(p, g), commandPluginTest(p, g), commandRefresh(p, g), commandClone(p, g), commandBases(p, g), commandForgetBase(p, g), commandPruneBases(p, g), commandShellInit(p, g), commandImportRift(p, g)}
 }
 
-func commandVersion() flag.Command[Request] {
+func globalJSON(p Policy) flag.BoolFlag { flag.Bool("json", false, "print the answer or the failure as JSON").WithShort(p.JSONShort) }
+
+func globalYes(p Policy) flag.BoolFlag { flag.Bool("yes", false, "answer every question yes").WithShort(p.YesShort) }
+
+func commandVersion(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let usage = workapi.Doc(workapi.VersionOp)
-	flag.Command[Request]{Name: "version", Usage: usage, Set: flag.Set{Name: "version", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.VersionRequest
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "version", Usage: usage, Set: flag.Set{Name: "version", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.VersionRequest, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandInit() flag.Command[Request] {
+func commandInit(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let usage = workapi.Doc(workapi.InitOp)
-	flag.Command[Request]{Name: "init", Usage: usage, Set: flag.Set{Name: "init", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.InitRequest
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "init", Usage: usage, Set: flag.Set{Name: "init", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.InitRequest, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandNew() flag.Command[Request] {
+func commandNew(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("name", "name (string)")
-	let f2 = flag.Bool("copy", false, "o.Copy (bool)")
-	let f3 = flag.OptionalString("from", "o.From (option.Option[string])")
-	let f4 = flag.OptionalString("branch", "o.Branch (option.Option[string])")
-	let f5 = flag.OptionalString("on", "o.On (option.Option[string])")
-	let f6 = flag.OptionalString("token", "o.Token (option.Option[string])")
+	let f2 = flag.Bool("copy", false, "o.Copy (bool)").WithShort(p.Flags.New.Copy)
+	let f3 = flag.OptionalString("from", "o.From (option.Option[string])").WithShort(p.Flags.New.From)
+	let f4 = flag.OptionalString("branch", "o.Branch (option.Option[string])").WithShort(p.Flags.New.Branch)
+	let f5 = flag.OptionalString("on", "o.On (option.Option[string])").WithShort(p.Flags.New.On)
+	let f6 = flag.OptionalString("token", "o.Token (option.Option[string])").WithShort(p.Flags.New.Token)
 	let usage = workapi.Doc(workapi.NewOp)
-	flag.Command[Request]{Name: "new", Usage: usage, Set: flag.Set{Name: "new", Usage: usage, Flags: []flag.Flag{f2, f3, f4, f5, f6}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "new", Usage: usage, Set: flag.Set{Name: "new", Usage: usage, Flags: []flag.Flag{f2, f3, f4, f5, f6, asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
-		workapi.NewRequest{Name: t1, O: work.NewOptions{Copy: f2.Get(v), From: f3.Get(v), Branch: f4.Get(v), On: f5.Get(v), Token: f6.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: workapi.NewRequest{Name: t1, O: work.NewOptions{Copy: f2.Get(v), From: f3.Get(v), Branch: f4.Get(v), On: f5.Get(v), Token: f6.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandAdopt() flag.Command[Request] {
+func commandAdopt(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("dir", "dir (string)")
-	let f2 = flag.OptionalString("name", "o.Name (option.Option[string])")
+	let f2 = flag.OptionalString("name", "o.Name (option.Option[string])").WithShort(p.Flags.Adopt.Name)
 	let usage = workapi.Doc(workapi.AdoptOp)
-	flag.Command[Request]{Name: "adopt", Usage: usage, Set: flag.Set{Name: "adopt", Usage: usage, Flags: []flag.Flag{f2}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "adopt", Usage: usage, Set: flag.Set{Name: "adopt", Usage: usage, Flags: []flag.Flag{f2, asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
-		workapi.AdoptRequest{Dir: t1, O: work.AdoptOptions{Name: f2.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: workapi.AdoptRequest{Dir: t1, O: work.AdoptOptions{Name: f2.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandAdoptRift() flag.Command[Request] {
-	let f0 = flag.OptionalString("registry", "o.Registry (option.Option[string])")
+func commandAdoptRift(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.OptionalString("registry", "o.Registry (option.Option[string])").WithShort(p.Flags.AdoptRift.Registry)
 	let usage = workapi.Doc(workapi.AdoptRiftOp)
-	flag.Command[Request]{Name: "adopt-rift", Usage: usage, Set: flag.Set{Name: "adopt-rift", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.AdoptRiftRequest{O: work.RiftOptions{Registry: f0.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "adopt-rift", Usage: usage, Set: flag.Set{Name: "adopt-rift", Usage: usage, Flags: []flag.Flag{f0, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.AdoptRiftRequest{O: work.RiftOptions{Registry: f0.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandList() flag.Command[Request] {
-	let f0 = flag.Bool("status", false, "o.Status (bool)")
+func commandList(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.Bool("status", false, "o.Status (bool)").WithShort(p.Flags.List.Status)
 	let usage = workapi.Doc(workapi.ListOp)
-	flag.Command[Request]{Name: "list", Usage: usage, Set: flag.Set{Name: "list", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.ListRequest{O: work.ListOptions{Status: f0.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "list", Usage: usage, Set: flag.Set{Name: "list", Usage: usage, Flags: []flag.Flag{f0, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.ListRequest{O: work.ListOptions{Status: f0.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandRm() flag.Command[Request] {
+func commandRm(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("name", "name (string)")
-	let f2 = flag.Bool("abandon", false, "o.Abandon (bool)")
-	let f3 = flag.OptionalString("expect", "o.Expect (option.Option[string])")
-	let f4 = flag.Bool("tree", false, "o.Tree (bool)")
+	let f2 = flag.Bool("abandon", false, "o.Abandon (bool)").WithShort(p.Flags.Rm.Abandon)
+	let f3 = flag.OptionalString("expect", "o.Expect (option.Option[string])").WithShort(p.Flags.Rm.Expect)
+	let f4 = flag.Bool("tree", false, "o.Tree (bool)").WithShort(p.Flags.Rm.Tree)
 	let usage = workapi.Doc(workapi.RmOp)
-	flag.Command[Request]{Name: "rm", Usage: usage, Set: flag.Set{Name: "rm", Usage: usage, Flags: []flag.Flag{f2, f3, f4}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "rm", Usage: usage, Set: flag.Set{Name: "rm", Usage: usage, Flags: []flag.Flag{f2, f3, f4, asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
-		workapi.RmRequest{Name: t1, O: work.RmOptions{Abandon: f2.Get(v), Expect: f3.Get(v), Tree: f4.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: workapi.RmRequest{Name: t1, O: work.RmOptions{Abandon: f2.Get(v), Expect: f3.Get(v), Tree: f4.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandGc() flag.Command[Request] {
-	let f0 = flag.OptionalString("older", "o.Older (option.Option[string])")
-	let f1 = flag.OptionalString("id", "o.Id (option.Option[string])")
-	let f2 = flag.OptionalString("idle", "o.Idle (option.Option[string])")
-	let f3 = flag.Bool("archive", false, "o.Archive (bool)")
-	let f4 = flag.Bool("dry", false, "o.Dry (bool)")
+func commandGc(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.OptionalString("older", "o.Older (option.Option[string])").WithShort(p.Flags.Gc.Older)
+	let f1 = flag.OptionalString("id", "o.Id (option.Option[string])").WithShort(p.Flags.Gc.Id)
+	let f2 = flag.OptionalString("idle", "o.Idle (option.Option[string])").WithShort(p.Flags.Gc.Idle)
+	let f3 = flag.Bool("archive", false, "o.Archive (bool)").WithShort(p.Flags.Gc.Archive)
+	let f4 = flag.Bool("dry", false, "o.Dry (bool)").WithShort(p.Flags.Gc.Dry)
 	let usage = workapi.Doc(workapi.GcOp)
-	flag.Command[Request]{Name: "gc", Usage: usage, Set: flag.Set{Name: "gc", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.GcRequest{O: work.GcOptions{Older: f0.Get(v), Id: f1.Get(v), Idle: f2.Get(v), Archive: f3.Get(v), Dry: f4.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "gc", Usage: usage, Set: flag.Set{Name: "gc", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.GcRequest{O: work.GcOptions{Older: f0.Get(v), Id: f1.Get(v), Idle: f2.Get(v), Archive: f3.Get(v), Dry: f4.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandPin() flag.Command[Request] {
+func commandPin(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("name", "name (string)")
 	let usage = workapi.Doc(workapi.PinOp)
-	flag.Command[Request]{Name: "pin", Usage: usage, Set: flag.Set{Name: "pin", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "pin", Usage: usage, Set: flag.Set{Name: "pin", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
-		workapi.PinRequest{Name: t1}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: workapi.PinRequest{Name: t1}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandUnpin() flag.Command[Request] {
+func commandUnpin(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("name", "name (string)")
 	let usage = workapi.Doc(workapi.UnpinOp)
-	flag.Command[Request]{Name: "unpin", Usage: usage, Set: flag.Set{Name: "unpin", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "unpin", Usage: usage, Set: flag.Set{Name: "unpin", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
-		workapi.UnpinRequest{Name: t1}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: workapi.UnpinRequest{Name: t1}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandDu() flag.Command[Request] {
+func commandDu(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let usage = workapi.Doc(workapi.DuOp)
-	flag.Command[Request]{Name: "du", Usage: usage, Set: flag.Set{Name: "du", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.DuRequest
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "du", Usage: usage, Set: flag.Set{Name: "du", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.DuRequest, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandReady() flag.Command[Request] {
-	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
-	let f1 = flag.OptionalString("request", "o.Request (option.Option[string])")
+func commandReady(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])").WithShort(p.Flags.Ready.Name)
+	let f1 = flag.OptionalString("request", "o.Request (option.Option[string])").WithShort(p.Flags.Ready.Request)
 	let usage = workapi.Doc(workapi.ReadyOp)
-	flag.Command[Request]{Name: "ready", Usage: usage, Set: flag.Set{Name: "ready", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.ReadyRequest{O: work.ReadyOptions{Name: f0.Get(v), Request: f1.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "ready", Usage: usage, Set: flag.Set{Name: "ready", Usage: usage, Flags: []flag.Flag{f0, f1, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.ReadyRequest{O: work.ReadyOptions{Name: f0.Get(v), Request: f1.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandRecord() flag.Command[Request] {
+func commandRecord(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("tip", "tip (string)")
 	let usage = workapi.Doc(workapi.RecordOp)
-	flag.Command[Request]{Name: "record", Usage: usage, Set: flag.Set{Name: "record", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "record", Usage: usage, Set: flag.Set{Name: "record", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
-		workapi.RecordRequest{Tip: t1}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: workapi.RecordRequest{Tip: t1}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandSync() flag.Command[Request] {
-	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
+func commandSync(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])").WithShort(p.Flags.Sync.Name)
 	let usage = workapi.Doc(workapi.SyncOp)
-	flag.Command[Request]{Name: "sync", Usage: usage, Set: flag.Set{Name: "sync", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.SyncRequest{O: work.SyncOptions{Name: f0.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "sync", Usage: usage, Set: flag.Set{Name: "sync", Usage: usage, Flags: []flag.Flag{f0, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.SyncRequest{O: work.SyncOptions{Name: f0.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandEnv() flag.Command[Request] {
-	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
+func commandEnv(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])").WithShort(p.Flags.Env.Name)
 	let usage = workapi.Doc(workapi.EnvOp)
-	flag.Command[Request]{Name: "env", Usage: usage, Set: flag.Set{Name: "env", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.EnvRequest{O: work.EnvOptions{Name: f0.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "env", Usage: usage, Set: flag.Set{Name: "env", Usage: usage, Flags: []flag.Flag{f0, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.EnvRequest{O: work.EnvOptions{Name: f0.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandMergeFile() flag.Command[Request] {
+func commandMergeFile(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("class", "class (string)")
 	let a2 = flag.Arg("base", "base (string)")
 	let a4 = flag.Arg("ours", "ours (string)")
 	let a6 = flag.Arg("theirs", "theirs (string)")
-	let f8 = flag.OptionalString("path", "o.Path (option.Option[string])")
+	let f8 = flag.OptionalString("path", "o.Path (option.Option[string])").WithShort(p.Flags.MergeFile.Path)
 	let usage = workapi.Doc(workapi.MergeFileOp)
-	flag.Command[Request]{Name: "merge-file", Usage: usage, Set: flag.Set{Name: "merge-file", Usage: usage, Flags: []flag.Flag{f8}, Args: []flag.ArgSpec{a0, a2, a4, a6}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "merge-file", Usage: usage, Set: flag.Set{Name: "merge-file", Usage: usage, Flags: []flag.Flag{f8, asJSON, yes}, Args: []flag.ArgSpec{a0, a2, a4, a6}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
 		let t3 = a2.Text(v)
 		let t5 = a4.Text(v)
 		let t7 = a6.Text(v)
-		workapi.MergeFileRequest{Class: t1, Base: t3, Ours: t5, Theirs: t7, O: work.MergeFileOptions{Path: f8.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: workapi.MergeFileRequest{Class: t1, Base: t3, Ours: t5, Theirs: t7, O: work.MergeFileOptions{Path: f8.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandMergeFolders() flag.Command[Request] {
+func commandMergeFolders(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("base", "base (string)")
 	let a2 = flag.Arg("ours", "ours (string)")
 	let a4 = flag.Arg("theirs", "theirs (string)")
 	let a6 = flag.Arg("out", "out (string)")
 	let usage = workapi.Doc(workapi.MergeFoldersOp)
-	flag.Command[Request]{Name: "merge-folders", Usage: usage, Set: flag.Set{Name: "merge-folders", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0, a2, a4, a6}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "merge-folders", Usage: usage, Set: flag.Set{Name: "merge-folders", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{a0, a2, a4, a6}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
 		let t3 = a2.Text(v)
 		let t5 = a4.Text(v)
 		let t7 = a6.Text(v)
-		workapi.MergeFoldersRequest{Base: t1, Ours: t3, Theirs: t5, Out: t7}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: workapi.MergeFoldersRequest{Base: t1, Ours: t3, Theirs: t5, Out: t7}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandDerive() flag.Command[Request] {
-	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
+func commandDerive(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])").WithShort(p.Flags.Derive.Name)
 	let usage = workapi.Doc(workapi.DeriveOp)
-	flag.Command[Request]{Name: "derive", Usage: usage, Set: flag.Set{Name: "derive", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.DeriveRequest{O: work.DeriveOptions{Name: f0.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "derive", Usage: usage, Set: flag.Set{Name: "derive", Usage: usage, Flags: []flag.Flag{f0, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.DeriveRequest{O: work.DeriveOptions{Name: f0.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandDeps() flag.Command[Request] {
-	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])")
+func commandDeps(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.OptionalString("name", "o.Name (option.Option[string])").WithShort(p.Flags.Deps.Name)
 	let usage = workapi.Doc(workapi.DepsOp)
-	flag.Command[Request]{Name: "deps", Usage: usage, Set: flag.Set{Name: "deps", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.DepsRequest{O: work.DepsOptions{Name: f0.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "deps", Usage: usage, Set: flag.Set{Name: "deps", Usage: usage, Flags: []flag.Flag{f0, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.DepsRequest{O: work.DepsOptions{Name: f0.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandTrust() flag.Command[Request] {
+func commandTrust(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let usage = workapi.Doc(workapi.TrustOp)
-	flag.Command[Request]{Name: "trust", Usage: usage, Set: flag.Set{Name: "trust", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.TrustRequest
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "trust", Usage: usage, Set: flag.Set{Name: "trust", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.TrustRequest, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandDoctor() flag.Command[Request] {
-	let f0 = flag.Bool("rift", false, "o.Rift (bool)")
-	let f1 = flag.OptionalString("registry", "o.Registry (option.Option[string])")
-	let f2 = flag.Bool("unguard", false, "o.Unguard (bool)")
-	let f3 = flag.Bool("fix", false, "o.Fix (bool)")
-	let f4 = flag.Bool("here", false, "o.Here (bool)")
-	let f5 = flag.Bool("repair", false, "o.Repair (bool)")
+func commandDoctor(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.Bool("rift", false, "o.Rift (bool)").WithShort(p.Flags.Doctor.Rift)
+	let f1 = flag.OptionalString("registry", "o.Registry (option.Option[string])").WithShort(p.Flags.Doctor.Registry)
+	let f2 = flag.Bool("unguard", false, "o.Unguard (bool)").WithShort(p.Flags.Doctor.Unguard)
+	let f3 = flag.Bool("fix", false, "o.Fix (bool)").WithShort(p.Flags.Doctor.Fix)
+	let f4 = flag.Bool("here", false, "o.Here (bool)").WithShort(p.Flags.Doctor.Here)
+	let f5 = flag.Bool("repair", false, "o.Repair (bool)").WithShort(p.Flags.Doctor.Repair)
 	let usage = workapi.Doc(workapi.DoctorOp)
-	flag.Command[Request]{Name: "doctor", Usage: usage, Set: flag.Set{Name: "doctor", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.DoctorRequest{O: work.DoctorOptions{Rift: f0.Get(v), Registry: f1.Get(v), Unguard: f2.Get(v), Fix: f3.Get(v), Here: f4.Get(v), Repair: f5.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "doctor", Usage: usage, Set: flag.Set{Name: "doctor", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.DoctorRequest{O: work.DoctorOptions{Rift: f0.Get(v), Registry: f1.Get(v), Unguard: f2.Get(v), Fix: f3.Get(v), Here: f4.Get(v), Repair: f5.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandPluginTest() flag.Command[Request] {
+func commandPluginTest(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("command", "command (string)")
-	let f2 = flag.OptionalString("files", "o.Files (option.Option[string])")
-	let f3 = flag.OptionalInt("max", "o.Max (option.Option[int])")
-	let f4 = flag.OptionalInt("seed", "o.Seed (option.Option[int])")
+	let f2 = flag.OptionalString("files", "o.Files (option.Option[string])").WithShort(p.Flags.PluginTest.Files)
+	let f3 = flag.OptionalInt("max", "o.Max (option.Option[int])").WithShort(p.Flags.PluginTest.Max)
+	let f4 = flag.OptionalInt("seed", "o.Seed (option.Option[int])").WithShort(p.Flags.PluginTest.Seed)
 	let usage = workapi.Doc(workapi.PluginTestOp)
-	flag.Command[Request]{Name: "plugin-test", Usage: usage, Set: flag.Set{Name: "plugin-test", Usage: usage, Flags: []flag.Flag{f2, f3, f4}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "plugin-test", Usage: usage, Set: flag.Set{Name: "plugin-test", Usage: usage, Flags: []flag.Flag{f2, f3, f4, asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
-		workapi.PluginTestRequest{Command: t1, O: work.PluginTestOptions{Files: f2.Get(v), Max: f3.Get(v), Seed: f4.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: workapi.PluginTestRequest{Command: t1, O: work.PluginTestOptions{Files: f2.Get(v), Max: f3.Get(v), Seed: f4.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandRefresh() flag.Command[Request] {
+func commandRefresh(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let usage = workapi.Doc(workapi.RefreshOp)
-	flag.Command[Request]{Name: "refresh", Usage: usage, Set: flag.Set{Name: "refresh", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.RefreshRequest
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "refresh", Usage: usage, Set: flag.Set{Name: "refresh", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.RefreshRequest, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandClone() flag.Command[Request] {
+func commandClone(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("src", "src (string)")
 	let a2 = flag.Arg("dst", "dst (string)")
-	let f4 = flag.String("leave-out", "", "o.LeaveOut ([]string)").Repeated()
+	let f4 = flag.String("leave-out", "", "o.LeaveOut ([]string)").Repeated().WithShort(p.Flags.Clone.LeaveOut)
 	let usage = workapi.Doc(workapi.CloneOp)
-	flag.Command[Request]{Name: "clone", Usage: usage, Set: flag.Set{Name: "clone", Usage: usage, Flags: []flag.Flag{f4}, Args: []flag.ArgSpec{a0, a2}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "clone", Usage: usage, Set: flag.Set{Name: "clone", Usage: usage, Flags: []flag.Flag{f4, asJSON, yes}, Args: []flag.ArgSpec{a0, a2}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
 		let t3 = a2.Text(v)
-		workapi.CloneRequest{Src: t1, Dst: t3, O: work.CloneOptions{LeaveOut: f4.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: workapi.CloneRequest{Src: t1, Dst: t3, O: work.CloneOptions{LeaveOut: f4.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandBases() flag.Command[Request] {
+func commandBases(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let usage = workapi.Doc(workapi.BasesOp)
-	flag.Command[Request]{Name: "bases", Usage: usage, Set: flag.Set{Name: "bases", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.BasesRequest
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "bases", Usage: usage, Set: flag.Set{Name: "bases", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.BasesRequest, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandForgetBase() flag.Command[Request] {
+func commandForgetBase(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("base", "base (string)")
 	let usage = workapi.Doc(workapi.ForgetBaseOp)
-	flag.Command[Request]{Name: "forget-base", Usage: usage, Set: flag.Set{Name: "forget-base", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "forget-base", Usage: usage, Set: flag.Set{Name: "forget-base", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
-		workapi.ForgetBaseRequest{Base: t1}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: workapi.ForgetBaseRequest{Base: t1}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandPruneBases() flag.Command[Request] {
+func commandPruneBases(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let usage = workapi.Doc(workapi.PruneBasesOp)
-	flag.Command[Request]{Name: "prune-bases", Usage: usage, Set: flag.Set{Name: "prune-bases", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.PruneBasesRequest
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "prune-bases", Usage: usage, Set: flag.Set{Name: "prune-bases", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.PruneBasesRequest, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandShellInit() flag.Command[Request] {
+func commandShellInit(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let usage = workapi.Doc(workapi.ShellInitOp)
-	flag.Command[Request]{Name: "shell-init", Usage: usage, Set: flag.Set{Name: "shell-init", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.ShellInitRequest
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "shell-init", Usage: usage, Set: flag.Set{Name: "shell-init", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.ShellInitRequest, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandImportRift() flag.Command[Request] {
-	let f0 = flag.OptionalString("file", "o.File (option.Option[string])")
+func commandImportRift(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.OptionalString("file", "o.File (option.Option[string])").WithShort(p.Flags.ImportRift.File)
 	let usage = workapi.Doc(workapi.ImportRiftOp)
-	flag.Command[Request]{Name: "import-rift", Usage: usage, Set: flag.Set{Name: "import-rift", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		workapi.ImportRiftRequest{O: work.ImportRiftOptions{File: f0.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "import-rift", Usage: usage, Set: flag.Set{Name: "import-rift", Usage: usage, Flags: []flag.Flag{f0, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: workapi.ImportRiftRequest{O: work.ImportRiftOptions{File: f0.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-// Parse reads args as a command line of work.Api: a command and its
-// flags and arguments. It builds only the command args[0] names; the
-// list of every command is built only for help or an unknown command.
-func Parse(args []string) Request fails flag.Failure {
-	let first = if args.Len() > 0 { args[0] } else { "" }
+// Parse reads args as a command line of work.Api under the policy p: a
+// command and its flags and arguments, with the global flags in any
+// position. It builds only the command named; the list of every command is
+// built only for help or an unknown command.
+func Parse(args []string, p Policy) Line fails flag.Failure {
+	let g = try api.FrontOf(args, globalJSON(p), globalYes(p), false)
+	let first = if g.Rest.Len() > 0 { g.Rest[0] } else { "" }
 	match first {
 	case "version":
-		let c = commandVersion()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work version"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandVersion(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " version"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "init":
-		let c = commandInit()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work init"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandInit(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " init"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "new":
-		let c = commandNew()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work new"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandNew(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " new"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "adopt":
-		let c = commandAdopt()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work adopt"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandAdopt(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " adopt"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "adopt-rift":
-		let c = commandAdoptRift()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work adopt-rift"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandAdoptRift(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " adopt-rift"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "list":
-		let c = commandList()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work list"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandList(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " list"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "rm":
-		let c = commandRm()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work rm"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandRm(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " rm"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "gc":
-		let c = commandGc()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work gc"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandGc(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " gc"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "pin":
-		let c = commandPin()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work pin"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandPin(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " pin"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "unpin":
-		let c = commandUnpin()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work unpin"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandUnpin(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " unpin"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "du":
-		let c = commandDu()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work du"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandDu(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " du"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "ready":
-		let c = commandReady()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work ready"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandReady(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " ready"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "record":
-		let c = commandRecord()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work record"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandRecord(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " record"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "sync":
-		let c = commandSync()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work sync"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandSync(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " sync"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "env":
-		let c = commandEnv()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work env"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandEnv(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " env"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "merge-file":
-		let c = commandMergeFile()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work merge-file"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandMergeFile(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " merge-file"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "merge-folders":
-		let c = commandMergeFolders()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work merge-folders"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandMergeFolders(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " merge-folders"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "derive":
-		let c = commandDerive()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work derive"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandDerive(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " derive"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "deps":
-		let c = commandDeps()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work deps"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandDeps(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " deps"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "trust":
-		let c = commandTrust()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work trust"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandTrust(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " trust"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "doctor":
-		let c = commandDoctor()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work doctor"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandDoctor(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " doctor"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "plugin-test":
-		let c = commandPluginTest()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work plugin-test"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandPluginTest(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " plugin-test"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "refresh":
-		let c = commandRefresh()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work refresh"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandRefresh(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " refresh"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "clone":
-		let c = commandClone()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work clone"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandClone(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " clone"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "bases":
-		let c = commandBases()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work bases"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandBases(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " bases"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "forget-base":
-		let c = commandForgetBase()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work forget-base"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandForgetBase(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " forget-base"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "prune-bases":
-		let c = commandPruneBases()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work prune-bases"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandPruneBases(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " prune-bases"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "shell-init":
-		let c = commandShellInit()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work shell-init"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandShellInit(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " shell-init"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "import-rift":
-		let c = commandImportRift()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "work import-rift"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandImportRift(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " import-rift"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case _:
-		try flag.ParseCommand("work", "work.Api on a command line", Commands(), args)
+		try flag.ParseCommand(p.Name, "work.Api on a command line; every command takes --json and --yes", commandsAfter(p, g), g.Rest)
 	}
 }
 
@@ -432,264 +503,454 @@ func Print(r Request) []string {
 	case workapi.InitRequest:
 		[]string{"init"}
 	case workapi.NewRequest as x:
-		let mut out = []string{"new"}
-		out = out.Append("-copy=\(x.O.Copy)")
-		match x.O.From {
-		case option.Some[string] as s:
-			out = out.Append("-from=\(s.Value)")
-		case option.None:
-		}
-		match x.O.Branch {
-		case option.Some[string] as s:
-			out = out.Append("-branch=\(s.Value)")
-		case option.None:
-		}
-		match x.O.On {
-		case option.Some[string] as s:
-			out = out.Append("-on=\(s.Value)")
-		case option.None:
-		}
-		match x.O.Token {
-		case option.Some[string] as s:
-			out = out.Append("-token=\(s.Value)")
-		case option.None:
-		}
-		out = out.Append("--")
-		out = out.Append("\(x.Name)")
-		out
+		printNew(x)
 	case workapi.AdoptRequest as x:
-		let mut out = []string{"adopt"}
-		match x.O.Name {
-		case option.Some[string] as s:
-			out = out.Append("-name=\(s.Value)")
-		case option.None:
-		}
-		out = out.Append("--")
-		out = out.Append("\(x.Dir)")
-		out
+		printAdopt(x)
 	case workapi.AdoptRiftRequest as x:
-		let mut out = []string{"adopt-rift"}
-		match x.O.Registry {
-		case option.Some[string] as s:
-			out = out.Append("-registry=\(s.Value)")
-		case option.None:
-		}
-		out
+		printAdoptRift(x)
 	case workapi.ListRequest as x:
-		let mut out = []string{"list"}
-		out = out.Append("-status=\(x.O.Status)")
-		out
+		printList(x)
 	case workapi.RmRequest as x:
-		let mut out = []string{"rm"}
-		out = out.Append("-abandon=\(x.O.Abandon)")
-		match x.O.Expect {
-		case option.Some[string] as s:
-			out = out.Append("-expect=\(s.Value)")
-		case option.None:
-		}
-		out = out.Append("-tree=\(x.O.Tree)")
-		out = out.Append("--")
-		out = out.Append("\(x.Name)")
-		out
+		printRm(x)
 	case workapi.GcRequest as x:
-		let mut out = []string{"gc"}
-		match x.O.Older {
-		case option.Some[string] as s:
-			out = out.Append("-older=\(s.Value)")
-		case option.None:
-		}
-		match x.O.Id {
-		case option.Some[string] as s:
-			out = out.Append("-id=\(s.Value)")
-		case option.None:
-		}
-		match x.O.Idle {
-		case option.Some[string] as s:
-			out = out.Append("-idle=\(s.Value)")
-		case option.None:
-		}
-		out = out.Append("-archive=\(x.O.Archive)")
-		out = out.Append("-dry=\(x.O.Dry)")
-		out
+		printGc(x)
 	case workapi.PinRequest as x:
-		let mut out = []string{"pin"}
-		out = out.Append("--")
-		out = out.Append("\(x.Name)")
-		out
+		printPin(x)
 	case workapi.UnpinRequest as x:
-		let mut out = []string{"unpin"}
-		out = out.Append("--")
-		out = out.Append("\(x.Name)")
-		out
+		printUnpin(x)
 	case workapi.DuRequest:
 		[]string{"du"}
 	case workapi.ReadyRequest as x:
-		let mut out = []string{"ready"}
-		match x.O.Name {
-		case option.Some[string] as s:
-			out = out.Append("-name=\(s.Value)")
-		case option.None:
-		}
-		match x.O.Request {
-		case option.Some[string] as s:
-			out = out.Append("-request=\(s.Value)")
-		case option.None:
-		}
-		out
+		printReady(x)
 	case workapi.RecordRequest as x:
-		let mut out = []string{"record"}
-		out = out.Append("--")
-		out = out.Append("\(x.Tip)")
-		out
+		printRecord(x)
 	case workapi.SyncRequest as x:
-		let mut out = []string{"sync"}
-		match x.O.Name {
-		case option.Some[string] as s:
-			out = out.Append("-name=\(s.Value)")
-		case option.None:
-		}
-		out
+		printSync(x)
 	case workapi.EnvRequest as x:
-		let mut out = []string{"env"}
-		match x.O.Name {
-		case option.Some[string] as s:
-			out = out.Append("-name=\(s.Value)")
-		case option.None:
-		}
-		out
+		printEnv(x)
 	case workapi.MergeFileRequest as x:
-		let mut out = []string{"merge-file"}
-		match x.O.Path {
-		case option.Some[string] as s:
-			out = out.Append("-path=\(s.Value)")
-		case option.None:
-		}
-		out = out.Append("--")
-		out = out.Append("\(x.Class)")
-		out = out.Append("\(x.Base)")
-		out = out.Append("\(x.Ours)")
-		out = out.Append("\(x.Theirs)")
-		out
+		printMergeFile(x)
 	case workapi.MergeFoldersRequest as x:
-		let mut out = []string{"merge-folders"}
-		out = out.Append("--")
-		out = out.Append("\(x.Base)")
-		out = out.Append("\(x.Ours)")
-		out = out.Append("\(x.Theirs)")
-		out = out.Append("\(x.Out)")
-		out
+		printMergeFolders(x)
 	case workapi.DeriveRequest as x:
-		let mut out = []string{"derive"}
-		match x.O.Name {
-		case option.Some[string] as s:
-			out = out.Append("-name=\(s.Value)")
-		case option.None:
-		}
-		out
+		printDerive(x)
 	case workapi.DepsRequest as x:
-		let mut out = []string{"deps"}
-		match x.O.Name {
-		case option.Some[string] as s:
-			out = out.Append("-name=\(s.Value)")
-		case option.None:
-		}
-		out
+		printDeps(x)
 	case workapi.TrustRequest:
 		[]string{"trust"}
 	case workapi.DoctorRequest as x:
-		let mut out = []string{"doctor"}
-		out = out.Append("-rift=\(x.O.Rift)")
-		match x.O.Registry {
-		case option.Some[string] as s:
-			out = out.Append("-registry=\(s.Value)")
-		case option.None:
-		}
-		out = out.Append("-unguard=\(x.O.Unguard)")
-		out = out.Append("-fix=\(x.O.Fix)")
-		out = out.Append("-here=\(x.O.Here)")
-		out = out.Append("-repair=\(x.O.Repair)")
-		out
+		printDoctor(x)
 	case workapi.PluginTestRequest as x:
-		let mut out = []string{"plugin-test"}
-		match x.O.Files {
-		case option.Some[string] as s:
-			out = out.Append("-files=\(s.Value)")
-		case option.None:
-		}
-		match x.O.Max {
-		case option.Some[int] as s:
-			out = out.Append("-max=\(s.Value)")
-		case option.None:
-		}
-		match x.O.Seed {
-		case option.Some[int] as s:
-			out = out.Append("-seed=\(s.Value)")
-		case option.None:
-		}
-		out = out.Append("--")
-		out = out.Append("\(x.Command)")
-		out
+		printPluginTest(x)
 	case workapi.RefreshRequest:
 		[]string{"refresh"}
 	case workapi.CloneRequest as x:
-		let mut out = []string{"clone"}
-		for e in x.O.LeaveOut {
-			out = out.Append("-leave-out=\(e)")
-		}
-		out = out.Append("--")
-		out = out.Append("\(x.Src)")
-		out = out.Append("\(x.Dst)")
-		out
+		printClone(x)
 	case workapi.BasesRequest:
 		[]string{"bases"}
 	case workapi.ForgetBaseRequest as x:
-		let mut out = []string{"forget-base"}
-		out = out.Append("--")
-		out = out.Append("\(x.Base)")
-		out
+		printForgetBase(x)
 	case workapi.PruneBasesRequest:
 		[]string{"prune-bases"}
 	case workapi.ShellInitRequest:
 		[]string{"shell-init"}
 	case workapi.ImportRiftRequest as x:
-		let mut out = []string{"import-rift"}
-		match x.O.File {
-		case option.Some[string] as s:
-			out = out.Append("-file=\(s.Value)")
-		case option.None:
-		}
-		out
+		printImportRift(x)
 	}
 }
 
-// RoundTrips reports whether Parse reads what Print writes of r as r.
-func RoundTrips(r Request) bool {
-	let back = Parse(Print(r)) catch {
+func printNew(x workapi.NewRequest) []string {
+	let mut out = []string{"new"}
+	out = out.Append("-copy=\(x.O.Copy)")
+	match x.O.From {
+	case option.Some[string] as s:
+		out = out.Append("-from=\(s.Value)")
+	case option.None:
+	}
+	match x.O.Branch {
+	case option.Some[string] as s:
+		out = out.Append("-branch=\(s.Value)")
+	case option.None:
+	}
+	match x.O.On {
+	case option.Some[string] as s:
+		out = out.Append("-on=\(s.Value)")
+	case option.None:
+	}
+	match x.O.Token {
+	case option.Some[string] as s:
+		out = out.Append("-token=\(s.Value)")
+	case option.None:
+	}
+	out = out.Append("--")
+	out = out.Append("\(x.Name)")
+	out
+}
+
+func printAdopt(x workapi.AdoptRequest) []string {
+	let mut out = []string{"adopt"}
+	match x.O.Name {
+	case option.Some[string] as s:
+		out = out.Append("-name=\(s.Value)")
+	case option.None:
+	}
+	out = out.Append("--")
+	out = out.Append("\(x.Dir)")
+	out
+}
+
+func printAdoptRift(x workapi.AdoptRiftRequest) []string {
+	let mut out = []string{"adopt-rift"}
+	match x.O.Registry {
+	case option.Some[string] as s:
+		out = out.Append("-registry=\(s.Value)")
+	case option.None:
+	}
+	out
+}
+
+func printList(x workapi.ListRequest) []string {
+	let mut out = []string{"list"}
+	out = out.Append("-status=\(x.O.Status)")
+	out
+}
+
+func printRm(x workapi.RmRequest) []string {
+	let mut out = []string{"rm"}
+	out = out.Append("-abandon=\(x.O.Abandon)")
+	match x.O.Expect {
+	case option.Some[string] as s:
+		out = out.Append("-expect=\(s.Value)")
+	case option.None:
+	}
+	out = out.Append("-tree=\(x.O.Tree)")
+	out = out.Append("--")
+	out = out.Append("\(x.Name)")
+	out
+}
+
+func printGc(x workapi.GcRequest) []string {
+	let mut out = []string{"gc"}
+	match x.O.Older {
+	case option.Some[string] as s:
+		out = out.Append("-older=\(s.Value)")
+	case option.None:
+	}
+	match x.O.Id {
+	case option.Some[string] as s:
+		out = out.Append("-id=\(s.Value)")
+	case option.None:
+	}
+	match x.O.Idle {
+	case option.Some[string] as s:
+		out = out.Append("-idle=\(s.Value)")
+	case option.None:
+	}
+	out = out.Append("-archive=\(x.O.Archive)")
+	out = out.Append("-dry=\(x.O.Dry)")
+	out
+}
+
+func printPin(x workapi.PinRequest) []string {
+	let mut out = []string{"pin"}
+	out = out.Append("--")
+	out = out.Append("\(x.Name)")
+	out
+}
+
+func printUnpin(x workapi.UnpinRequest) []string {
+	let mut out = []string{"unpin"}
+	out = out.Append("--")
+	out = out.Append("\(x.Name)")
+	out
+}
+
+func printReady(x workapi.ReadyRequest) []string {
+	let mut out = []string{"ready"}
+	match x.O.Name {
+	case option.Some[string] as s:
+		out = out.Append("-name=\(s.Value)")
+	case option.None:
+	}
+	match x.O.Request {
+	case option.Some[string] as s:
+		out = out.Append("-request=\(s.Value)")
+	case option.None:
+	}
+	out
+}
+
+func printRecord(x workapi.RecordRequest) []string {
+	let mut out = []string{"record"}
+	out = out.Append("--")
+	out = out.Append("\(x.Tip)")
+	out
+}
+
+func printSync(x workapi.SyncRequest) []string {
+	let mut out = []string{"sync"}
+	match x.O.Name {
+	case option.Some[string] as s:
+		out = out.Append("-name=\(s.Value)")
+	case option.None:
+	}
+	out
+}
+
+func printEnv(x workapi.EnvRequest) []string {
+	let mut out = []string{"env"}
+	match x.O.Name {
+	case option.Some[string] as s:
+		out = out.Append("-name=\(s.Value)")
+	case option.None:
+	}
+	out
+}
+
+func printMergeFile(x workapi.MergeFileRequest) []string {
+	let mut out = []string{"merge-file"}
+	match x.O.Path {
+	case option.Some[string] as s:
+		out = out.Append("-path=\(s.Value)")
+	case option.None:
+	}
+	out = out.Append("--")
+	out = out.Append("\(x.Class)")
+	out = out.Append("\(x.Base)")
+	out = out.Append("\(x.Ours)")
+	out = out.Append("\(x.Theirs)")
+	out
+}
+
+func printMergeFolders(x workapi.MergeFoldersRequest) []string {
+	let mut out = []string{"merge-folders"}
+	out = out.Append("--")
+	out = out.Append("\(x.Base)")
+	out = out.Append("\(x.Ours)")
+	out = out.Append("\(x.Theirs)")
+	out = out.Append("\(x.Out)")
+	out
+}
+
+func printDerive(x workapi.DeriveRequest) []string {
+	let mut out = []string{"derive"}
+	match x.O.Name {
+	case option.Some[string] as s:
+		out = out.Append("-name=\(s.Value)")
+	case option.None:
+	}
+	out
+}
+
+func printDeps(x workapi.DepsRequest) []string {
+	let mut out = []string{"deps"}
+	match x.O.Name {
+	case option.Some[string] as s:
+		out = out.Append("-name=\(s.Value)")
+	case option.None:
+	}
+	out
+}
+
+func printDoctor(x workapi.DoctorRequest) []string {
+	let mut out = []string{"doctor"}
+	out = out.Append("-rift=\(x.O.Rift)")
+	match x.O.Registry {
+	case option.Some[string] as s:
+		out = out.Append("-registry=\(s.Value)")
+	case option.None:
+	}
+	out = out.Append("-unguard=\(x.O.Unguard)")
+	out = out.Append("-fix=\(x.O.Fix)")
+	out = out.Append("-here=\(x.O.Here)")
+	out = out.Append("-repair=\(x.O.Repair)")
+	out
+}
+
+func printPluginTest(x workapi.PluginTestRequest) []string {
+	let mut out = []string{"plugin-test"}
+	match x.O.Files {
+	case option.Some[string] as s:
+		out = out.Append("-files=\(s.Value)")
+	case option.None:
+	}
+	match x.O.Max {
+	case option.Some[int] as s:
+		out = out.Append("-max=\(s.Value)")
+	case option.None:
+	}
+	match x.O.Seed {
+	case option.Some[int] as s:
+		out = out.Append("-seed=\(s.Value)")
+	case option.None:
+	}
+	out = out.Append("--")
+	out = out.Append("\(x.Command)")
+	out
+}
+
+func printClone(x workapi.CloneRequest) []string {
+	let mut out = []string{"clone"}
+	for e in x.O.LeaveOut {
+		out = out.Append("-leave-out=\(e)")
+	}
+	out = out.Append("--")
+	out = out.Append("\(x.Src)")
+	out = out.Append("\(x.Dst)")
+	out
+}
+
+func printForgetBase(x workapi.ForgetBaseRequest) []string {
+	let mut out = []string{"forget-base"}
+	out = out.Append("--")
+	out = out.Append("\(x.Base)")
+	out
+}
+
+func printImportRift(x workapi.ImportRiftRequest) []string {
+	let mut out = []string{"import-rift"}
+	match x.O.File {
+	case option.Some[string] as s:
+		out = out.Append("-file=\(s.Value)")
+	case option.None:
+	}
+	out
+}
+
+// RoundTrips reports whether Parse under p reads what Print writes of r as r.
+func RoundTrips(r Request, p Policy) bool {
+	let back = Parse(Print(r), p) catch {
 	case flag.Failure:
 		return false
 	}
-	back == r
+	back == Line{Request: r, JSON: false, Yes: false}
 }
 
-// ArgsRoundTrip: Parse reads what Print writes as the same Request.
-law ArgsRoundTrip(r Request) { RoundTrips(r) }
+// ArgsRoundTrip: under every sound declaration of the flags, Parse reads
+// what Print writes as the same Request.
+law ArgsRoundTrip(r Request, f Flags, j option.Option[flag.ShortName], y option.Option[flag.ShortName]) {
+	let d = Defaults()
+	let p = Policy{..d, Flags: f, JSONShort: j, YesShort: y}
+	!Sound(p) || RoundTrips(r, p)
+}
 
-// Policy is what a binary decides of its command line: Code, the exit
-// status of a typed failure (default 1); Text, the text of a value
-// without --json (default None: a basic value as its text, else its
-// JSON; --json never calls it); Confirm, the question a call asks before
-// it runs (default None: none; --yes answers it).
-type Policy { Code func(f workapi.Failure) int, Text func(r workapi.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }
+// Flags is what a binary declares of the flags of each command: a short
+// name, and for a flag that must be given the value it has when it is left
+// out.
+type Flags { New NewFlags, Adopt AdoptFlags, AdoptRift AdoptRiftFlags, List ListFlags, Rm RmFlags, Gc GcFlags, Ready ReadyFlags, Sync SyncFlags, Env EnvFlags, MergeFile MergeFileFlags, Derive DeriveFlags, Deps DepsFlags, Doctor DoctorFlags, PluginTest PluginTestFlags, Clone CloneFlags, ImportRift ImportRiftFlags }
+
+// NewFlags declares the flags of New.
+type NewFlags { Copy option.Option[flag.ShortName], From option.Option[flag.ShortName], Branch option.Option[flag.ShortName], On option.Option[flag.ShortName], Token option.Option[flag.ShortName] }
+
+func flagsNew() NewFlags { NewFlags{Copy: option.None, From: option.None, Branch: option.None, On: option.None, Token: option.None} }
+
+// AdoptFlags declares the flags of Adopt.
+type AdoptFlags { Name option.Option[flag.ShortName] }
+
+func flagsAdopt() AdoptFlags { AdoptFlags{Name: option.None} }
+
+// AdoptRiftFlags declares the flags of AdoptRift.
+type AdoptRiftFlags { Registry option.Option[flag.ShortName] }
+
+func flagsAdoptRift() AdoptRiftFlags { AdoptRiftFlags{Registry: option.None} }
+
+// ListFlags declares the flags of List.
+type ListFlags { Status option.Option[flag.ShortName] }
+
+func flagsList() ListFlags { ListFlags{Status: option.None} }
+
+// RmFlags declares the flags of Rm.
+type RmFlags { Abandon option.Option[flag.ShortName], Expect option.Option[flag.ShortName], Tree option.Option[flag.ShortName] }
+
+func flagsRm() RmFlags { RmFlags{Abandon: option.None, Expect: option.None, Tree: option.None} }
+
+// GcFlags declares the flags of Gc.
+type GcFlags { Older option.Option[flag.ShortName], Id option.Option[flag.ShortName], Idle option.Option[flag.ShortName], Archive option.Option[flag.ShortName], Dry option.Option[flag.ShortName] }
+
+func flagsGc() GcFlags { GcFlags{Older: option.None, Id: option.None, Idle: option.None, Archive: option.None, Dry: option.None} }
+
+// ReadyFlags declares the flags of Ready.
+type ReadyFlags { Name option.Option[flag.ShortName], Request option.Option[flag.ShortName] }
+
+func flagsReady() ReadyFlags { ReadyFlags{Name: option.None, Request: option.None} }
+
+// SyncFlags declares the flags of Sync.
+type SyncFlags { Name option.Option[flag.ShortName] }
+
+func flagsSync() SyncFlags { SyncFlags{Name: option.None} }
+
+// EnvFlags declares the flags of Env.
+type EnvFlags { Name option.Option[flag.ShortName] }
+
+func flagsEnv() EnvFlags { EnvFlags{Name: option.None} }
+
+// MergeFileFlags declares the flags of MergeFile.
+type MergeFileFlags { Path option.Option[flag.ShortName] }
+
+func flagsMergeFile() MergeFileFlags { MergeFileFlags{Path: option.None} }
+
+// DeriveFlags declares the flags of Derive.
+type DeriveFlags { Name option.Option[flag.ShortName] }
+
+func flagsDerive() DeriveFlags { DeriveFlags{Name: option.None} }
+
+// DepsFlags declares the flags of Deps.
+type DepsFlags { Name option.Option[flag.ShortName] }
+
+func flagsDeps() DepsFlags { DepsFlags{Name: option.None} }
+
+// DoctorFlags declares the flags of Doctor.
+type DoctorFlags { Rift option.Option[flag.ShortName], Registry option.Option[flag.ShortName], Unguard option.Option[flag.ShortName], Fix option.Option[flag.ShortName], Here option.Option[flag.ShortName], Repair option.Option[flag.ShortName] }
+
+func flagsDoctor() DoctorFlags { DoctorFlags{Rift: option.None, Registry: option.None, Unguard: option.None, Fix: option.None, Here: option.None, Repair: option.None} }
+
+// PluginTestFlags declares the flags of PluginTest.
+type PluginTestFlags { Files option.Option[flag.ShortName], Max option.Option[flag.ShortName], Seed option.Option[flag.ShortName] }
+
+func flagsPluginTest() PluginTestFlags { PluginTestFlags{Files: option.None, Max: option.None, Seed: option.None} }
+
+// CloneFlags declares the flags of Clone.
+type CloneFlags { LeaveOut option.Option[flag.ShortName] }
+
+func flagsClone() CloneFlags { CloneFlags{LeaveOut: option.None} }
+
+// ImportRiftFlags declares the flags of ImportRift.
+type ImportRiftFlags { File option.Option[flag.ShortName] }
+
+func flagsImportRift() ImportRiftFlags { ImportRiftFlags{File: option.None} }
+
+// Policy is what a binary decides of its command line. Name is the program
+// its help names. Code is the exit status of a typed failure (default 1)
+// and FailureText its text on standard error; Text is the text of a value.
+// UsageCode is the exit status of a usage error (default 2) and UsageText
+// its text; NeedsYesCode the status of a question nobody can answer
+// (default 2). A text that is None is the default: a basic value as its
+// text, any other as its JSON; a failure as its tag and its JSON;
+// flag.Describe. --json asks neither Text nor FailureText. Confirm is the
+// question a call asks before it runs (default None: none; --yes answers
+// it). JSONShort and YesShort are the short names of --json and --yes, and
+// Flags declares the commands' own flags.
+type Policy { Name string, Code func(f workapi.Failure) int, Text func(r workapi.Reply) option.Option[string], FailureText func(f workapi.Failure) option.Option[string], UsageCode int, UsageText func(f flag.Failure) option.Option[string], NeedsYesCode int, Confirm func(r Request) option.Option[string], JSONShort option.Option[flag.ShortName], YesShort option.Option[flag.ShortName], Flags Flags }
 
 // Defaults is the Policy of a binary that decides nothing.
 func Defaults() Policy {
-	Policy{Code: func(f workapi.Failure) int { 1 }, Text: func(r workapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
+	Policy{Name: "work", Code: func(f workapi.Failure) int { 1 }, Text: func(r workapi.Reply) option.Option[string] { option.None }, FailureText: func(f workapi.Failure) option.Option[string] { option.None }, UsageCode: 2, UsageText: func(f flag.Failure) option.Option[string] { option.None }, NeedsYesCode: 2, Confirm: func(r Request) option.Option[string] { option.None }, JSONShort: option.None, YesShort: option.None, Flags: Flags{New: flagsNew(), Adopt: flagsAdopt(), AdoptRift: flagsAdoptRift(), List: flagsList(), Rm: flagsRm(), Gc: flagsGc(), Ready: flagsReady(), Sync: flagsSync(), Env: flagsEnv(), MergeFile: flagsMergeFile(), Derive: flagsDerive(), Deps: flagsDeps(), Doctor: flagsDoctor(), PluginTest: flagsPluginTest(), Clone: flagsClone(), ImportRift: flagsImportRift()}}
 }
+
+// Fault is what makes the policy p unsound, one short name for two flags of
+// a command, as a sentence that names the letter and both flags; or None.
+func Fault(p Policy) option.Option[string] { api.Unsound[Line](Commands(p), []flag.Flag{globalJSON(p), globalYes(p)}) }
+
+// Sound reports whether p gives each short name to one flag of a command. A
+// binary states it as a law of its policy; Run refuses an unsound one
+// before it reads an argument.
+func Sound(p Policy) bool { Fault(p) == option.None }
 
 // Show is what Run prints of the outcome o under the policy p: the value
 // (p's Text when it has one and there is no --json; else its text when it
 // is a basic value, else its JSON; its JSON with --json), or a typed
-// failure (failed) with p's Code.
+// failure (p's FailureText when it has one and there is no --json) with
+// p's Code.
 func Show(o workapi.Outcome, asJSON bool, p Policy) Output {
 	match o {
 	case workapi.Done as done:
@@ -702,207 +963,295 @@ func Show(o workapi.Outcome, asJSON bool, p Policy) Output {
 		}
 		match done.Reply {
 		case workapi.VersionReply as reply:
-			let v = reply.Value
-			api.Answer(asJSON, "\(v)", rpc.Encode(v))
+			showVersion(reply.Value, asJSON)
 		case workapi.InitReply as reply:
-			let v = reply.Value
-			api.Answer(asJSON, "\(v)", rpc.Encode(v))
+			showInit(reply.Value, asJSON)
 		case workapi.NewReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showNew(reply.Value, asJSON)
 		case workapi.AdoptReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showAdopt(reply.Value, asJSON)
 		case workapi.AdoptRiftReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showAdoptRift(reply.Value, asJSON)
 		case workapi.ListReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showList(reply.Value, asJSON)
 		case workapi.RmReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showRm(reply.Value, asJSON)
 		case workapi.GcReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showGc(reply.Value, asJSON)
 		case workapi.PinReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showPin(reply.Value, asJSON)
 		case workapi.UnpinReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showUnpin(reply.Value, asJSON)
 		case workapi.DuReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showDu(reply.Value, asJSON)
 		case workapi.ReadyReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showReady(reply.Value, asJSON)
 		case workapi.RecordReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showRecord(reply.Value, asJSON)
 		case workapi.SyncReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showSync(reply.Value, asJSON)
 		case workapi.EnvReply as reply:
-			let v = reply.Value
-			api.Answer(asJSON, "\(v)", rpc.Encode(v))
+			showEnv(reply.Value, asJSON)
 		case workapi.MergeFileReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showMergeFile(reply.Value, asJSON)
 		case workapi.MergeFoldersReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showMergeFolders(reply.Value, asJSON)
 		case workapi.DeriveReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showDerive(reply.Value, asJSON)
 		case workapi.DepsReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showDeps(reply.Value, asJSON)
 		case workapi.TrustReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showTrust(reply.Value, asJSON)
 		case workapi.DoctorReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showDoctor(reply.Value, asJSON)
 		case workapi.PluginTestReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showPluginTest(reply.Value, asJSON)
 		case workapi.RefreshReply as reply:
-			let v = reply.Value
-			api.Answer(asJSON, "\(v)", rpc.Encode(v))
+			showRefresh(reply.Value, asJSON)
 		case workapi.CloneReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showClone(reply.Value, asJSON)
 		case workapi.BasesReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showBases(reply.Value, asJSON)
 		case workapi.ForgetBaseReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showForgetBase(reply.Value, asJSON)
 		case workapi.PruneBasesReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showPruneBases(reply.Value, asJSON)
 		case workapi.ShellInitReply as reply:
-			let v = reply.Value
-			api.Answer(asJSON, "\(v)", rpc.Encode(v))
+			showShellInit(reply.Value, asJSON)
 		case workapi.ImportRiftReply as reply:
-			let v = reply.Value
-			api.Answer(asJSON, "\(v)", rpc.Encode(v))
+			showImportRift(reply.Value, asJSON)
 		}
 	case workapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
+		let text = if asJSON { option.None } else { p.FailureText(rejected.Failure) }
 		match rejected.Failure {
-		case workapi.Unkept as failure:
-			api.Failed(asJSON, rpc.Tagged("Unkept", rpc.Encode(failure.E)), status)
 		case workapi.BadConfig as failure:
-			api.Failed(asJSON, rpc.Tagged("BadConfig", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("BadConfig", rpc.Encode(failure.E)), text, status)
+		case workapi.Unkept as failure:
+			api.FailedAs(asJSON, rpc.Tagged("Unkept", rpc.Encode(failure.E)), text, status)
 		case workapi.Denied as failure:
-			api.Failed(asJSON, rpc.Tagged("Denied", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Denied", rpc.Encode(failure.E)), text, status)
 		case workapi.Failed as failure:
-			api.Failed(asJSON, rpc.Tagged("Failed", rpc.Encode(failure.E)), status)
-		case workapi.HookFailed as failure:
-			api.Failed(asJSON, rpc.Tagged("HookFailed", rpc.Encode(failure.E)), status)
-		case workapi.Missing as failure:
-			api.Failed(asJSON, rpc.Tagged("Missing", rpc.Encode(failure.E)), status)
-		case workapi.CloneFailed as failure:
-			api.Failed(asJSON, rpc.Tagged("CloneFailed", rpc.Encode(failure.E)), status)
-		case workapi.Locked as failure:
-			api.Failed(asJSON, rpc.Tagged("Locked", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Failed", rpc.Encode(failure.E)), text, status)
 		case workapi.NoBase as failure:
-			api.Failed(asJSON, rpc.Tagged("NoBase", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NoBase", rpc.Encode(failure.E)), text, status)
 		case workapi.BadName as failure:
-			api.Failed(asJSON, rpc.Tagged("BadName", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("BadName", rpc.Encode(failure.E)), text, status)
 		case workapi.NameTaken as failure:
-			api.Failed(asJSON, rpc.Tagged("NameTaken", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NameTaken", rpc.Encode(failure.E)), text, status)
 		case workapi.NoWorkspace as failure:
-			api.Failed(asJSON, rpc.Tagged("NoWorkspace", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NoWorkspace", rpc.Encode(failure.E)), text, status)
 		case workapi.NoRevision as failure:
-			api.Failed(asJSON, rpc.Tagged("NoRevision", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NoRevision", rpc.Encode(failure.E)), text, status)
 		case workapi.Diverged as failure:
-			api.Failed(asJSON, rpc.Tagged("Diverged", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Diverged", rpc.Encode(failure.E)), text, status)
 		case workapi.CopyRefused as failure:
-			api.Failed(asJSON, rpc.Tagged("CopyRefused", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("CopyRefused", rpc.Encode(failure.E)), text, status)
 		case workapi.NotSameVolume as failure:
-			api.Failed(asJSON, rpc.Tagged("NotSameVolume", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NotSameVolume", rpc.Encode(failure.E)), text, status)
 		case workapi.Unsupported as failure:
-			api.Failed(asJSON, rpc.Tagged("Unsupported", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Unsupported", rpc.Encode(failure.E)), text, status)
 		case workapi.Exists as failure:
-			api.Failed(asJSON, rpc.Tagged("Exists", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Exists", rpc.Encode(failure.E)), text, status)
+		case workapi.Missing as failure:
+			api.FailedAs(asJSON, rpc.Tagged("Missing", rpc.Encode(failure.E)), text, status)
 		case workapi.NoSpace as failure:
-			api.Failed(asJSON, rpc.Tagged("NoSpace", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NoSpace", rpc.Encode(failure.E)), text, status)
+		case workapi.CloneFailed as failure:
+			api.FailedAs(asJSON, rpc.Tagged("CloneFailed", rpc.Encode(failure.E)), text, status)
 		case workapi.VcsFailed as failure:
-			api.Failed(asJSON, rpc.Tagged("VcsFailed", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("VcsFailed", rpc.Encode(failure.E)), text, status)
+		case workapi.HookFailed as failure:
+			api.FailedAs(asJSON, rpc.Tagged("HookFailed", rpc.Encode(failure.E)), text, status)
+		case workapi.Locked as failure:
+			api.FailedAs(asJSON, rpc.Tagged("Locked", rpc.Encode(failure.E)), text, status)
 		case workapi.Busy as failure:
-			api.Failed(asJSON, rpc.Tagged("Busy", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Busy", rpc.Encode(failure.E)), text, status)
 		case workapi.RiftUnread as failure:
-			api.Failed(asJSON, rpc.Tagged("RiftUnread", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("RiftUnread", rpc.Encode(failure.E)), text, status)
 		case workapi.NotHeld as failure:
-			api.Failed(asJSON, rpc.Tagged("NotHeld", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NotHeld", rpc.Encode(failure.E)), text, status)
 		case workapi.IdMismatch as failure:
-			api.Failed(asJSON, rpc.Tagged("IdMismatch", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("IdMismatch", rpc.Encode(failure.E)), text, status)
 		case workapi.HasDescendants as failure:
-			api.Failed(asJSON, rpc.Tagged("HasDescendants", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("HasDescendants", rpc.Encode(failure.E)), text, status)
 		case workapi.BadAge as failure:
-			api.Failed(asJSON, rpc.Tagged("BadAge", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("BadAge", rpc.Encode(failure.E)), text, status)
 		case workapi.BadRequest as failure:
-			api.Failed(asJSON, rpc.Tagged("BadRequest", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("BadRequest", rpc.Encode(failure.E)), text, status)
 		case workapi.GcFailed as failure:
-			api.Failed(asJSON, rpc.Tagged("GcFailed", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("GcFailed", rpc.Encode(failure.E)), text, status)
 		case workapi.NotHere as failure:
-			api.Failed(asJSON, rpc.Tagged("NotHere", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NotHere", rpc.Encode(failure.E)), text, status)
 		case workapi.Detached as failure:
-			api.Failed(asJSON, rpc.Tagged("Detached", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Detached", rpc.Encode(failure.E)), text, status)
 		case workapi.NotFastForward as failure:
-			api.Failed(asJSON, rpc.Tagged("NotFastForward", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NotFastForward", rpc.Encode(failure.E)), text, status)
 		case workapi.Moved as failure:
-			api.Failed(asJSON, rpc.Tagged("Moved", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Moved", rpc.Encode(failure.E)), text, status)
 		case workapi.NoRecord as failure:
-			api.Failed(asJSON, rpc.Tagged("NoRecord", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NoRecord", rpc.Encode(failure.E)), text, status)
 		case workapi.BadRecord as failure:
-			api.Failed(asJSON, rpc.Tagged("BadRecord", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("BadRecord", rpc.Encode(failure.E)), text, status)
 		case workapi.Dirty as failure:
-			api.Failed(asJSON, rpc.Tagged("Dirty", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Dirty", rpc.Encode(failure.E)), text, status)
 		case workapi.Conflicted as failure:
-			api.Failed(asJSON, rpc.Tagged("Conflicted", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Conflicted", rpc.Encode(failure.E)), text, status)
 		case workapi.BadClass as failure:
-			api.Failed(asJSON, rpc.Tagged("BadClass", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("BadClass", rpc.Encode(failure.E)), text, status)
 		case workapi.MergeConflict as failure:
-			api.Failed(asJSON, rpc.Tagged("MergeConflict", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("MergeConflict", rpc.Encode(failure.E)), text, status)
 		case workapi.NotFound as failure:
-			api.Failed(asJSON, rpc.Tagged("NotFound", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NotFound", rpc.Encode(failure.E)), text, status)
 		case workapi.Untrusted as failure:
-			api.Failed(asJSON, rpc.Tagged("Untrusted", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Untrusted", rpc.Encode(failure.E)), text, status)
 		case workapi.DeriveFailed as failure:
-			api.Failed(asJSON, rpc.Tagged("DeriveFailed", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("DeriveFailed", rpc.Encode(failure.E)), text, status)
 		case workapi.DepsFailed as failure:
-			api.Failed(asJSON, rpc.Tagged("DepsFailed", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("DepsFailed", rpc.Encode(failure.E)), text, status)
 		case workapi.PluginRefused as failure:
-			api.Failed(asJSON, rpc.Tagged("PluginRefused", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("PluginRefused", rpc.Encode(failure.E)), text, status)
 		}
 	}
+}
+
+func showVersion(v string, asJSON bool) Output {
+	api.Answer(asJSON, "\(v)", rpc.Encode(v))
+}
+
+func showInit(v string, asJSON bool) Output {
+	api.Answer(asJSON, "\(v)", rpc.Encode(v))
+}
+
+func showNew(v work.Created, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showAdopt(v work.Workspace, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showAdoptRift(v work.RiftAdopted, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showList(v []work.Listed, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showRm(v []work.Removed, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showGc(v work.Collected, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showPin(v work.Workspace, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showUnpin(v work.Workspace, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showDu(v []work.Space, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showReady(v work.Handed, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showRecord(v work.LaneRecord, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showSync(v work.Synced, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showEnv(v string, asJSON bool) Output {
+	api.Answer(asJSON, "\(v)", rpc.Encode(v))
+}
+
+func showMergeFile(v work.FileMerged, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showMergeFolders(v work.TreeMerged, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showDerive(v work.Derived, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showDeps(v work.DepsDone, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showTrust(v work.Trusted, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showDoctor(v work.Report, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showPluginTest(v work.PluginAdmitted, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showRefresh(v int, asJSON bool) Output {
+	api.Answer(asJSON, "\(v)", rpc.Encode(v))
+}
+
+func showClone(v work.TreeCloned, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showBases(v []string, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showForgetBase(v []string, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showPruneBases(v []string, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showShellInit(v string, asJSON bool) Output {
+	api.Answer(asJSON, "\(v)", rpc.Encode(v))
+}
+
+func showImportRift(v string, asJSON bool) Output {
+	api.Answer(asJSON, "\(v)", rpc.Encode(v))
 }
 
 // Read is the outcome of r that the Output of Run with --json and its
@@ -910,817 +1259,963 @@ func Show(o workapi.Outcome, asJSON bool, p Policy) Output {
 // status 0, or an admitted failure's tagged JSON with status 1. Invalid
 // or missing replies fail Transport, outside the operation's own row.
 func Read(r Request, out Output) workapi.Outcome fails rpc.Transport {
-	let text = strings.TrimSuffix(out.Out, "\n")
-	if out.Code == 0 {
-		match r {
-		case workapi.VersionRequest:
-			let v = try rpc.Decode[string]("value", text)
-			workapi.Done{Reply: workapi.VersionReply{Value: v}}
-		case workapi.InitRequest:
-			let v = try rpc.Decode[string]("value", text)
-			workapi.Done{Reply: workapi.InitReply{Value: v}}
-		case workapi.NewRequest:
-			let v = try rpc.Decode[work.Created]("value", text)
-			workapi.Done{Reply: workapi.NewReply{Value: v}}
-		case workapi.AdoptRequest:
-			let v = try rpc.Decode[work.Workspace]("value", text)
-			workapi.Done{Reply: workapi.AdoptReply{Value: v}}
-		case workapi.AdoptRiftRequest:
-			let v = try rpc.Decode[work.RiftAdopted]("value", text)
-			workapi.Done{Reply: workapi.AdoptRiftReply{Value: v}}
-		case workapi.ListRequest:
-			let v = try rpc.Decode[[]work.Listed]("value", text)
-			workapi.Done{Reply: workapi.ListReply{Value: v}}
-		case workapi.RmRequest:
-			let v = try rpc.Decode[[]work.Removed]("value", text)
-			workapi.Done{Reply: workapi.RmReply{Value: v}}
-		case workapi.GcRequest:
-			let v = try rpc.Decode[work.Collected]("value", text)
-			workapi.Done{Reply: workapi.GcReply{Value: v}}
-		case workapi.PinRequest:
-			let v = try rpc.Decode[work.Workspace]("value", text)
-			workapi.Done{Reply: workapi.PinReply{Value: v}}
-		case workapi.UnpinRequest:
-			let v = try rpc.Decode[work.Workspace]("value", text)
-			workapi.Done{Reply: workapi.UnpinReply{Value: v}}
-		case workapi.DuRequest:
-			let v = try rpc.Decode[[]work.Space]("value", text)
-			workapi.Done{Reply: workapi.DuReply{Value: v}}
-		case workapi.ReadyRequest:
-			let v = try rpc.Decode[work.Handed]("value", text)
-			workapi.Done{Reply: workapi.ReadyReply{Value: v}}
-		case workapi.RecordRequest:
-			let v = try rpc.Decode[work.LaneRecord]("value", text)
-			workapi.Done{Reply: workapi.RecordReply{Value: v}}
-		case workapi.SyncRequest:
-			let v = try rpc.Decode[work.Synced]("value", text)
-			workapi.Done{Reply: workapi.SyncReply{Value: v}}
-		case workapi.EnvRequest:
-			let v = try rpc.Decode[string]("value", text)
-			workapi.Done{Reply: workapi.EnvReply{Value: v}}
-		case workapi.MergeFileRequest:
-			let v = try rpc.Decode[work.FileMerged]("value", text)
-			workapi.Done{Reply: workapi.MergeFileReply{Value: v}}
-		case workapi.MergeFoldersRequest:
-			let v = try rpc.Decode[work.TreeMerged]("value", text)
-			workapi.Done{Reply: workapi.MergeFoldersReply{Value: v}}
-		case workapi.DeriveRequest:
-			let v = try rpc.Decode[work.Derived]("value", text)
-			workapi.Done{Reply: workapi.DeriveReply{Value: v}}
-		case workapi.DepsRequest:
-			let v = try rpc.Decode[work.DepsDone]("value", text)
-			workapi.Done{Reply: workapi.DepsReply{Value: v}}
-		case workapi.TrustRequest:
-			let v = try rpc.Decode[work.Trusted]("value", text)
-			workapi.Done{Reply: workapi.TrustReply{Value: v}}
-		case workapi.DoctorRequest:
-			let v = try rpc.Decode[work.Report]("value", text)
-			workapi.Done{Reply: workapi.DoctorReply{Value: v}}
-		case workapi.PluginTestRequest:
-			let v = try rpc.Decode[work.PluginAdmitted]("value", text)
-			workapi.Done{Reply: workapi.PluginTestReply{Value: v}}
-		case workapi.RefreshRequest:
-			let v = try rpc.Decode[int]("value", text)
-			workapi.Done{Reply: workapi.RefreshReply{Value: v}}
-		case workapi.CloneRequest:
-			let v = try rpc.Decode[work.TreeCloned]("value", text)
-			workapi.Done{Reply: workapi.CloneReply{Value: v}}
-		case workapi.BasesRequest:
-			let v = try rpc.Decode[[]string]("value", text)
-			workapi.Done{Reply: workapi.BasesReply{Value: v}}
-		case workapi.ForgetBaseRequest:
-			let v = try rpc.Decode[[]string]("value", text)
-			workapi.Done{Reply: workapi.ForgetBaseReply{Value: v}}
-		case workapi.PruneBasesRequest:
-			let v = try rpc.Decode[[]string]("value", text)
-			workapi.Done{Reply: workapi.PruneBasesReply{Value: v}}
-		case workapi.ShellInitRequest:
-			let v = try rpc.Decode[string]("value", text)
-			workapi.Done{Reply: workapi.ShellInitReply{Value: v}}
-		case workapi.ImportRiftRequest:
-			let v = try rpc.Decode[string]("value", text)
-			workapi.Done{Reply: workapi.ImportRiftReply{Value: v}}
-		}
-	} else if out.Code == 1 {
-		match r {
-		case workapi.VersionRequest:
-			return rpc.Transport{Reason: "the command line answered Version with an undeclared failure: " + text}
-		case workapi.InitRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "Denied":
-				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
-			case "Failed":
-				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Init with an undeclared failure: " + text}
-			}
-		case workapi.NewRequest:
-			match rpc.TagOf(text) {
-			case "HookFailed":
-				let e = try rpc.Decode[work.HookFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
-			case "Missing":
-				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
-			case "CloneFailed":
-				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "BadName":
-				let e = try rpc.Decode[work.BadName]("failure", text)
-				workapi.Rejected{Failure: workapi.BadName{E: e}}
-			case "NameTaken":
-				let e = try rpc.Decode[work.NameTaken]("failure", text)
-				workapi.Rejected{Failure: workapi.NameTaken{E: e}}
-			case "NoWorkspace":
-				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
-			case "NoRevision":
-				let e = try rpc.Decode[work.NoRevision]("failure", text)
-				workapi.Rejected{Failure: workapi.NoRevision{E: e}}
-			case "Diverged":
-				let e = try rpc.Decode[work.Diverged]("failure", text)
-				workapi.Rejected{Failure: workapi.Diverged{E: e}}
-			case "CopyRefused":
-				let e = try rpc.Decode[work.CopyRefused]("failure", text)
-				workapi.Rejected{Failure: workapi.CopyRefused{E: e}}
-			case "NotSameVolume":
-				let e = try rpc.Decode[work.NotSameVolume]("failure", text)
-				workapi.Rejected{Failure: workapi.NotSameVolume{E: e}}
-			case "Unsupported":
-				let e = try rpc.Decode[work.Unsupported]("failure", text)
-				workapi.Rejected{Failure: workapi.Unsupported{E: e}}
-			case "Exists":
-				let e = try rpc.Decode[work.Exists]("failure", text)
-				workapi.Rejected{Failure: workapi.Exists{E: e}}
-			case "NoSpace":
-				let e = try rpc.Decode[work.NoSpace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoSpace{E: e}}
-			case "VcsFailed":
-				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
-			case "Busy":
-				let e = try rpc.Decode[work.Busy]("failure", text)
-				workapi.Rejected{Failure: workapi.Busy{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered New with an undeclared failure: " + text}
-			}
-		case workapi.AdoptRequest:
-			match rpc.TagOf(text) {
-			case "Missing":
-				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "BadName":
-				let e = try rpc.Decode[work.BadName]("failure", text)
-				workapi.Rejected{Failure: workapi.BadName{E: e}}
-			case "NameTaken":
-				let e = try rpc.Decode[work.NameTaken]("failure", text)
-				workapi.Rejected{Failure: workapi.NameTaken{E: e}}
-			case "VcsFailed":
-				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Adopt with an undeclared failure: " + text}
-			}
-		case workapi.AdoptRiftRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "VcsFailed":
-				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
-			case "RiftUnread":
-				let e = try rpc.Decode[work.RiftUnread]("failure", text)
-				workapi.Rejected{Failure: workapi.RiftUnread{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered AdoptRift with an undeclared failure: " + text}
-			}
-		case workapi.ListRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered List with an undeclared failure: " + text}
-			}
-		case workapi.RmRequest:
-			match rpc.TagOf(text) {
-			case "HookFailed":
-				let e = try rpc.Decode[work.HookFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
-			case "Missing":
-				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
-			case "CloneFailed":
-				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "NoWorkspace":
-				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
-			case "Exists":
-				let e = try rpc.Decode[work.Exists]("failure", text)
-				workapi.Rejected{Failure: workapi.Exists{E: e}}
-			case "VcsFailed":
-				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
-			case "Busy":
-				let e = try rpc.Decode[work.Busy]("failure", text)
-				workapi.Rejected{Failure: workapi.Busy{E: e}}
-			case "NotHeld":
-				let e = try rpc.Decode[work.NotHeld]("failure", text)
-				workapi.Rejected{Failure: workapi.NotHeld{E: e}}
-			case "IdMismatch":
-				let e = try rpc.Decode[work.IdMismatch]("failure", text)
-				workapi.Rejected{Failure: workapi.IdMismatch{E: e}}
-			case "HasDescendants":
-				let e = try rpc.Decode[work.HasDescendants]("failure", text)
-				workapi.Rejected{Failure: workapi.HasDescendants{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Rm with an undeclared failure: " + text}
-			}
-		case workapi.GcRequest:
-			match rpc.TagOf(text) {
-			case "HookFailed":
-				let e = try rpc.Decode[work.HookFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
-			case "Missing":
-				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
-			case "CloneFailed":
-				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "NoWorkspace":
-				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
-			case "Exists":
-				let e = try rpc.Decode[work.Exists]("failure", text)
-				workapi.Rejected{Failure: workapi.Exists{E: e}}
-			case "VcsFailed":
-				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
-			case "BadAge":
-				let e = try rpc.Decode[work.BadAge]("failure", text)
-				workapi.Rejected{Failure: workapi.BadAge{E: e}}
-			case "BadRequest":
-				let e = try rpc.Decode[work.BadRequest]("failure", text)
-				workapi.Rejected{Failure: workapi.BadRequest{E: e}}
-			case "GcFailed":
-				let e = try rpc.Decode[work.GcFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.GcFailed{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Gc with an undeclared failure: " + text}
-			}
-		case workapi.PinRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "NoWorkspace":
-				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Pin with an undeclared failure: " + text}
-			}
-		case workapi.UnpinRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "NoWorkspace":
-				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Unpin with an undeclared failure: " + text}
-			}
-		case workapi.DuRequest:
-			match rpc.TagOf(text) {
-			case "Missing":
-				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
-			case "CloneFailed":
-				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "Unsupported":
-				let e = try rpc.Decode[work.Unsupported]("failure", text)
-				workapi.Rejected{Failure: workapi.Unsupported{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Du with an undeclared failure: " + text}
-			}
-		case workapi.ReadyRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "NoWorkspace":
-				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
-			case "VcsFailed":
-				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
-			case "Busy":
-				let e = try rpc.Decode[work.Busy]("failure", text)
-				workapi.Rejected{Failure: workapi.Busy{E: e}}
-			case "BadRequest":
-				let e = try rpc.Decode[work.BadRequest]("failure", text)
-				workapi.Rejected{Failure: workapi.BadRequest{E: e}}
-			case "NotHere":
-				let e = try rpc.Decode[work.NotHere]("failure", text)
-				workapi.Rejected{Failure: workapi.NotHere{E: e}}
-			case "Detached":
-				let e = try rpc.Decode[work.Detached]("failure", text)
-				workapi.Rejected{Failure: workapi.Detached{E: e}}
-			case "NotFastForward":
-				let e = try rpc.Decode[work.NotFastForward]("failure", text)
-				workapi.Rejected{Failure: workapi.NotFastForward{E: e}}
-			case "Moved":
-				let e = try rpc.Decode[work.Moved]("failure", text)
-				workapi.Rejected{Failure: workapi.Moved{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Ready with an undeclared failure: " + text}
-			}
-		case workapi.RecordRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "NoRevision":
-				let e = try rpc.Decode[work.NoRevision]("failure", text)
-				workapi.Rejected{Failure: workapi.NoRevision{E: e}}
-			case "VcsFailed":
-				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
-			case "NoRecord":
-				let e = try rpc.Decode[work.NoRecord]("failure", text)
-				workapi.Rejected{Failure: workapi.NoRecord{E: e}}
-			case "BadRecord":
-				let e = try rpc.Decode[work.BadRecord]("failure", text)
-				workapi.Rejected{Failure: workapi.BadRecord{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Record with an undeclared failure: " + text}
-			}
-		case workapi.SyncRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "NoWorkspace":
-				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
-			case "VcsFailed":
-				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
-			case "Busy":
-				let e = try rpc.Decode[work.Busy]("failure", text)
-				workapi.Rejected{Failure: workapi.Busy{E: e}}
-			case "NotHere":
-				let e = try rpc.Decode[work.NotHere]("failure", text)
-				workapi.Rejected{Failure: workapi.NotHere{E: e}}
-			case "Detached":
-				let e = try rpc.Decode[work.Detached]("failure", text)
-				workapi.Rejected{Failure: workapi.Detached{E: e}}
-			case "Dirty":
-				let e = try rpc.Decode[work.Dirty]("failure", text)
-				workapi.Rejected{Failure: workapi.Dirty{E: e}}
-			case "Conflicted":
-				let e = try rpc.Decode[work.Conflicted]("failure", text)
-				workapi.Rejected{Failure: workapi.Conflicted{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Sync with an undeclared failure: " + text}
-			}
-		case workapi.EnvRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "NoWorkspace":
-				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
-			case "NotHere":
-				let e = try rpc.Decode[work.NotHere]("failure", text)
-				workapi.Rejected{Failure: workapi.NotHere{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Env with an undeclared failure: " + text}
-			}
-		case workapi.MergeFileRequest:
-			match rpc.TagOf(text) {
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "Denied":
-				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
-			case "Failed":
-				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
-			case "BadClass":
-				let e = try rpc.Decode[work.BadClass]("failure", text)
-				workapi.Rejected{Failure: workapi.BadClass{E: e}}
-			case "MergeConflict":
-				let e = try rpc.Decode[work.MergeConflict]("failure", text)
-				workapi.Rejected{Failure: workapi.MergeConflict{E: e}}
-			case "NotFound":
-				let e = try rpc.Decode[fs.NotFound]("failure", text)
-				workapi.Rejected{Failure: workapi.NotFound{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered MergeFile with an undeclared failure: " + text}
-			}
-		case workapi.MergeFoldersRequest:
-			match rpc.TagOf(text) {
-			case "Untrusted":
-				let e = try rpc.Decode[work.Untrusted]("failure", text)
-				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "Denied":
-				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
-			case "Failed":
-				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
-			case "NotFound":
-				let e = try rpc.Decode[fs.NotFound]("failure", text)
-				workapi.Rejected{Failure: workapi.NotFound{E: e}}
-			case "DeriveFailed":
-				let e = try rpc.Decode[work.DeriveFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.DeriveFailed{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered MergeFolders with an undeclared failure: " + text}
-			}
-		case workapi.DeriveRequest:
-			match rpc.TagOf(text) {
-			case "Untrusted":
-				let e = try rpc.Decode[work.Untrusted]("failure", text)
-				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "NoWorkspace":
-				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
-			case "NotHere":
-				let e = try rpc.Decode[work.NotHere]("failure", text)
-				workapi.Rejected{Failure: workapi.NotHere{E: e}}
-			case "DeriveFailed":
-				let e = try rpc.Decode[work.DeriveFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.DeriveFailed{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Derive with an undeclared failure: " + text}
-			}
-		case workapi.DepsRequest:
-			match rpc.TagOf(text) {
-			case "Untrusted":
-				let e = try rpc.Decode[work.Untrusted]("failure", text)
-				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
-			case "DepsFailed":
-				let e = try rpc.Decode[work.DepsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.DepsFailed{E: e}}
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "NoWorkspace":
-				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
-			case "NotHere":
-				let e = try rpc.Decode[work.NotHere]("failure", text)
-				workapi.Rejected{Failure: workapi.NotHere{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Deps with an undeclared failure: " + text}
-			}
-		case workapi.TrustRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "Denied":
-				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
-			case "Failed":
-				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "NotFound":
-				let e = try rpc.Decode[fs.NotFound]("failure", text)
-				workapi.Rejected{Failure: workapi.NotFound{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Trust with an undeclared failure: " + text}
-			}
-		case workapi.DoctorRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "VcsFailed":
-				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
-			case "RiftUnread":
-				let e = try rpc.Decode[work.RiftUnread]("failure", text)
-				workapi.Rejected{Failure: workapi.RiftUnread{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Doctor with an undeclared failure: " + text}
-			}
-		case workapi.PluginTestRequest:
-			match rpc.TagOf(text) {
-			case "Untrusted":
-				let e = try rpc.Decode[work.Untrusted]("failure", text)
-				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "VcsFailed":
-				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
-			case "PluginRefused":
-				let e = try rpc.Decode[work.PluginRefused]("failure", text)
-				workapi.Rejected{Failure: workapi.PluginRefused{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered PluginTest with an undeclared failure: " + text}
-			}
-		case workapi.RefreshRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "NoBase":
-				let e = try rpc.Decode[work.NoBase]("failure", text)
-				workapi.Rejected{Failure: workapi.NoBase{E: e}}
-			case "VcsFailed":
-				let e = try rpc.Decode[work.VcsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Refresh with an undeclared failure: " + text}
-			}
-		case workapi.CloneRequest:
-			match rpc.TagOf(text) {
-			case "Missing":
-				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
-			case "CloneFailed":
-				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "Unsupported":
-				let e = try rpc.Decode[work.Unsupported]("failure", text)
-				workapi.Rejected{Failure: workapi.Unsupported{E: e}}
-			case "Exists":
-				let e = try rpc.Decode[work.Exists]("failure", text)
-				workapi.Rejected{Failure: workapi.Exists{E: e}}
-			case "NoSpace":
-				let e = try rpc.Decode[work.NoSpace]("failure", text)
-				workapi.Rejected{Failure: workapi.NoSpace{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Clone with an undeclared failure: " + text}
-			}
-		case workapi.BasesRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Bases with an undeclared failure: " + text}
-			}
-		case workapi.ForgetBaseRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Denied":
-				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
-			case "Failed":
-				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered ForgetBase with an undeclared failure: " + text}
-			}
-		case workapi.PruneBasesRequest:
-			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Denied":
-				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
-			case "Failed":
-				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered PruneBases with an undeclared failure: " + text}
-			}
-		case workapi.ShellInitRequest:
-			return rpc.Transport{Reason: "the command line answered ShellInit with an undeclared failure: " + text}
-		case workapi.ImportRiftRequest:
-			match rpc.TagOf(text) {
-			case "BadConfig":
-				let e = try rpc.Decode[work.BadConfig]("failure", text)
-				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
-			case "Denied":
-				let e = try rpc.Decode[fs.Denied]("failure", text)
-				workapi.Rejected{Failure: workapi.Denied{E: e}}
-			case "Failed":
-				let e = try rpc.Decode[fs.Failed]("failure", text)
-				workapi.Rejected{Failure: workapi.Failed{E: e}}
-			case "NotFound":
-				let e = try rpc.Decode[fs.NotFound]("failure", text)
-				workapi.Rejected{Failure: workapi.NotFound{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered ImportRift with an undeclared failure: " + text}
-			}
-		}
-	} else {
+	if out.Code != 0 && out.Code != 1 {
 		return rpc.Transport{Reason: "the command line answered status \(out.Code): " + out.Err}
+	}
+	let text = strings.TrimSuffix(out.Out, "\n")
+	let done = out.Code == 0
+	match r {
+	case workapi.VersionRequest:
+		try readVersion(text, done)
+	case workapi.InitRequest:
+		try readInit(text, done)
+	case workapi.NewRequest:
+		try readNew(text, done)
+	case workapi.AdoptRequest:
+		try readAdopt(text, done)
+	case workapi.AdoptRiftRequest:
+		try readAdoptRift(text, done)
+	case workapi.ListRequest:
+		try readList(text, done)
+	case workapi.RmRequest:
+		try readRm(text, done)
+	case workapi.GcRequest:
+		try readGc(text, done)
+	case workapi.PinRequest:
+		try readPin(text, done)
+	case workapi.UnpinRequest:
+		try readUnpin(text, done)
+	case workapi.DuRequest:
+		try readDu(text, done)
+	case workapi.ReadyRequest:
+		try readReady(text, done)
+	case workapi.RecordRequest:
+		try readRecord(text, done)
+	case workapi.SyncRequest:
+		try readSync(text, done)
+	case workapi.EnvRequest:
+		try readEnv(text, done)
+	case workapi.MergeFileRequest:
+		try readMergeFile(text, done)
+	case workapi.MergeFoldersRequest:
+		try readMergeFolders(text, done)
+	case workapi.DeriveRequest:
+		try readDerive(text, done)
+	case workapi.DepsRequest:
+		try readDeps(text, done)
+	case workapi.TrustRequest:
+		try readTrust(text, done)
+	case workapi.DoctorRequest:
+		try readDoctor(text, done)
+	case workapi.PluginTestRequest:
+		try readPluginTest(text, done)
+	case workapi.RefreshRequest:
+		try readRefresh(text, done)
+	case workapi.CloneRequest:
+		try readClone(text, done)
+	case workapi.BasesRequest:
+		try readBases(text, done)
+	case workapi.ForgetBaseRequest:
+		try readForgetBase(text, done)
+	case workapi.PruneBasesRequest:
+		try readPruneBases(text, done)
+	case workapi.ShellInitRequest:
+		try readShellInit(text, done)
+	case workapi.ImportRiftRequest:
+		try readImportRift(text, done)
 	}
 }
 
-type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
-
-func frontOf(args []string) front {
-	let g = api.GlobalsOf(args)
-	let r = Parse(g.Rest) catch {
-	case err:
-		return ended{O: api.Refused(err)}
+func readVersion(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[string]("value", text)
+		return workapi.Done{Reply: workapi.VersionReply{Value: v}}
 	}
-	asked{R: r, JSON: g.JSON, Yes: g.Yes}
+	return rpc.Transport{Reason: "the command line answered Version with an undeclared failure: " + text}
+}
+
+func readInit(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[string]("value", text)
+		return workapi.Done{Reply: workapi.InitReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "Denied":
+		let e = try rpc.Decode[fs.Denied]("failure", text)
+		workapi.Rejected{Failure: workapi.Denied{E: e}}
+	case "Failed":
+		let e = try rpc.Decode[fs.Failed]("failure", text)
+		workapi.Rejected{Failure: workapi.Failed{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Init with an undeclared failure: " + text}
+	}
+}
+
+func readNew(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.Created]("value", text)
+		return workapi.Done{Reply: workapi.NewReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "BadName":
+		let e = try rpc.Decode[work.BadName]("failure", text)
+		workapi.Rejected{Failure: workapi.BadName{E: e}}
+	case "NameTaken":
+		let e = try rpc.Decode[work.NameTaken]("failure", text)
+		workapi.Rejected{Failure: workapi.NameTaken{E: e}}
+	case "NoWorkspace":
+		let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+		workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+	case "NoRevision":
+		let e = try rpc.Decode[work.NoRevision]("failure", text)
+		workapi.Rejected{Failure: workapi.NoRevision{E: e}}
+	case "Diverged":
+		let e = try rpc.Decode[work.Diverged]("failure", text)
+		workapi.Rejected{Failure: workapi.Diverged{E: e}}
+	case "CopyRefused":
+		let e = try rpc.Decode[work.CopyRefused]("failure", text)
+		workapi.Rejected{Failure: workapi.CopyRefused{E: e}}
+	case "NotSameVolume":
+		let e = try rpc.Decode[work.NotSameVolume]("failure", text)
+		workapi.Rejected{Failure: workapi.NotSameVolume{E: e}}
+	case "Unsupported":
+		let e = try rpc.Decode[work.Unsupported]("failure", text)
+		workapi.Rejected{Failure: workapi.Unsupported{E: e}}
+	case "Exists":
+		let e = try rpc.Decode[work.Exists]("failure", text)
+		workapi.Rejected{Failure: workapi.Exists{E: e}}
+	case "Missing":
+		let e = try rpc.Decode[work.Missing]("failure", text)
+		workapi.Rejected{Failure: workapi.Missing{E: e}}
+	case "NoSpace":
+		let e = try rpc.Decode[work.NoSpace]("failure", text)
+		workapi.Rejected{Failure: workapi.NoSpace{E: e}}
+	case "CloneFailed":
+		let e = try rpc.Decode[work.CloneFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+	case "VcsFailed":
+		let e = try rpc.Decode[work.VcsFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+	case "HookFailed":
+		let e = try rpc.Decode[work.HookFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.HookFailed{E: e}}
+	case "Locked":
+		let e = try rpc.Decode[work.Locked]("failure", text)
+		workapi.Rejected{Failure: workapi.Locked{E: e}}
+	case "Busy":
+		let e = try rpc.Decode[work.Busy]("failure", text)
+		workapi.Rejected{Failure: workapi.Busy{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered New with an undeclared failure: " + text}
+	}
+}
+
+func readAdopt(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.Workspace]("value", text)
+		return workapi.Done{Reply: workapi.AdoptReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "BadName":
+		let e = try rpc.Decode[work.BadName]("failure", text)
+		workapi.Rejected{Failure: workapi.BadName{E: e}}
+	case "NameTaken":
+		let e = try rpc.Decode[work.NameTaken]("failure", text)
+		workapi.Rejected{Failure: workapi.NameTaken{E: e}}
+	case "Missing":
+		let e = try rpc.Decode[work.Missing]("failure", text)
+		workapi.Rejected{Failure: workapi.Missing{E: e}}
+	case "VcsFailed":
+		let e = try rpc.Decode[work.VcsFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+	case "Locked":
+		let e = try rpc.Decode[work.Locked]("failure", text)
+		workapi.Rejected{Failure: workapi.Locked{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Adopt with an undeclared failure: " + text}
+	}
+}
+
+func readAdoptRift(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.RiftAdopted]("value", text)
+		return workapi.Done{Reply: workapi.AdoptRiftReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "VcsFailed":
+		let e = try rpc.Decode[work.VcsFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+	case "Locked":
+		let e = try rpc.Decode[work.Locked]("failure", text)
+		workapi.Rejected{Failure: workapi.Locked{E: e}}
+	case "RiftUnread":
+		let e = try rpc.Decode[work.RiftUnread]("failure", text)
+		workapi.Rejected{Failure: workapi.RiftUnread{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered AdoptRift with an undeclared failure: " + text}
+	}
+}
+
+func readList(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[[]work.Listed]("value", text)
+		return workapi.Done{Reply: workapi.ListReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered List with an undeclared failure: " + text}
+	}
+}
+
+func readRm(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[[]work.Removed]("value", text)
+		return workapi.Done{Reply: workapi.RmReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "NoWorkspace":
+		let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+		workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+	case "Exists":
+		let e = try rpc.Decode[work.Exists]("failure", text)
+		workapi.Rejected{Failure: workapi.Exists{E: e}}
+	case "Missing":
+		let e = try rpc.Decode[work.Missing]("failure", text)
+		workapi.Rejected{Failure: workapi.Missing{E: e}}
+	case "CloneFailed":
+		let e = try rpc.Decode[work.CloneFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+	case "VcsFailed":
+		let e = try rpc.Decode[work.VcsFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+	case "HookFailed":
+		let e = try rpc.Decode[work.HookFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.HookFailed{E: e}}
+	case "Locked":
+		let e = try rpc.Decode[work.Locked]("failure", text)
+		workapi.Rejected{Failure: workapi.Locked{E: e}}
+	case "Busy":
+		let e = try rpc.Decode[work.Busy]("failure", text)
+		workapi.Rejected{Failure: workapi.Busy{E: e}}
+	case "NotHeld":
+		let e = try rpc.Decode[work.NotHeld]("failure", text)
+		workapi.Rejected{Failure: workapi.NotHeld{E: e}}
+	case "IdMismatch":
+		let e = try rpc.Decode[work.IdMismatch]("failure", text)
+		workapi.Rejected{Failure: workapi.IdMismatch{E: e}}
+	case "HasDescendants":
+		let e = try rpc.Decode[work.HasDescendants]("failure", text)
+		workapi.Rejected{Failure: workapi.HasDescendants{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Rm with an undeclared failure: " + text}
+	}
+}
+
+func readGc(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.Collected]("value", text)
+		return workapi.Done{Reply: workapi.GcReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "NoWorkspace":
+		let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+		workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+	case "Exists":
+		let e = try rpc.Decode[work.Exists]("failure", text)
+		workapi.Rejected{Failure: workapi.Exists{E: e}}
+	case "Missing":
+		let e = try rpc.Decode[work.Missing]("failure", text)
+		workapi.Rejected{Failure: workapi.Missing{E: e}}
+	case "CloneFailed":
+		let e = try rpc.Decode[work.CloneFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+	case "VcsFailed":
+		let e = try rpc.Decode[work.VcsFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+	case "HookFailed":
+		let e = try rpc.Decode[work.HookFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.HookFailed{E: e}}
+	case "Locked":
+		let e = try rpc.Decode[work.Locked]("failure", text)
+		workapi.Rejected{Failure: workapi.Locked{E: e}}
+	case "BadAge":
+		let e = try rpc.Decode[work.BadAge]("failure", text)
+		workapi.Rejected{Failure: workapi.BadAge{E: e}}
+	case "BadRequest":
+		let e = try rpc.Decode[work.BadRequest]("failure", text)
+		workapi.Rejected{Failure: workapi.BadRequest{E: e}}
+	case "GcFailed":
+		let e = try rpc.Decode[work.GcFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.GcFailed{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Gc with an undeclared failure: " + text}
+	}
+}
+
+func readPin(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.Workspace]("value", text)
+		return workapi.Done{Reply: workapi.PinReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "NoWorkspace":
+		let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+		workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+	case "Locked":
+		let e = try rpc.Decode[work.Locked]("failure", text)
+		workapi.Rejected{Failure: workapi.Locked{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Pin with an undeclared failure: " + text}
+	}
+}
+
+func readUnpin(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.Workspace]("value", text)
+		return workapi.Done{Reply: workapi.UnpinReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "NoWorkspace":
+		let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+		workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+	case "Locked":
+		let e = try rpc.Decode[work.Locked]("failure", text)
+		workapi.Rejected{Failure: workapi.Locked{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Unpin with an undeclared failure: " + text}
+	}
+}
+
+func readDu(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[[]work.Space]("value", text)
+		return workapi.Done{Reply: workapi.DuReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "Unsupported":
+		let e = try rpc.Decode[work.Unsupported]("failure", text)
+		workapi.Rejected{Failure: workapi.Unsupported{E: e}}
+	case "Missing":
+		let e = try rpc.Decode[work.Missing]("failure", text)
+		workapi.Rejected{Failure: workapi.Missing{E: e}}
+	case "CloneFailed":
+		let e = try rpc.Decode[work.CloneFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Du with an undeclared failure: " + text}
+	}
+}
+
+func readReady(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.Handed]("value", text)
+		return workapi.Done{Reply: workapi.ReadyReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "NoWorkspace":
+		let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+		workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+	case "VcsFailed":
+		let e = try rpc.Decode[work.VcsFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+	case "Locked":
+		let e = try rpc.Decode[work.Locked]("failure", text)
+		workapi.Rejected{Failure: workapi.Locked{E: e}}
+	case "Busy":
+		let e = try rpc.Decode[work.Busy]("failure", text)
+		workapi.Rejected{Failure: workapi.Busy{E: e}}
+	case "BadRequest":
+		let e = try rpc.Decode[work.BadRequest]("failure", text)
+		workapi.Rejected{Failure: workapi.BadRequest{E: e}}
+	case "NotHere":
+		let e = try rpc.Decode[work.NotHere]("failure", text)
+		workapi.Rejected{Failure: workapi.NotHere{E: e}}
+	case "Detached":
+		let e = try rpc.Decode[work.Detached]("failure", text)
+		workapi.Rejected{Failure: workapi.Detached{E: e}}
+	case "NotFastForward":
+		let e = try rpc.Decode[work.NotFastForward]("failure", text)
+		workapi.Rejected{Failure: workapi.NotFastForward{E: e}}
+	case "Moved":
+		let e = try rpc.Decode[work.Moved]("failure", text)
+		workapi.Rejected{Failure: workapi.Moved{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Ready with an undeclared failure: " + text}
+	}
+}
+
+func readRecord(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.LaneRecord]("value", text)
+		return workapi.Done{Reply: workapi.RecordReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "NoRevision":
+		let e = try rpc.Decode[work.NoRevision]("failure", text)
+		workapi.Rejected{Failure: workapi.NoRevision{E: e}}
+	case "VcsFailed":
+		let e = try rpc.Decode[work.VcsFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+	case "NoRecord":
+		let e = try rpc.Decode[work.NoRecord]("failure", text)
+		workapi.Rejected{Failure: workapi.NoRecord{E: e}}
+	case "BadRecord":
+		let e = try rpc.Decode[work.BadRecord]("failure", text)
+		workapi.Rejected{Failure: workapi.BadRecord{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Record with an undeclared failure: " + text}
+	}
+}
+
+func readSync(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.Synced]("value", text)
+		return workapi.Done{Reply: workapi.SyncReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "NoWorkspace":
+		let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+		workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+	case "VcsFailed":
+		let e = try rpc.Decode[work.VcsFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+	case "Locked":
+		let e = try rpc.Decode[work.Locked]("failure", text)
+		workapi.Rejected{Failure: workapi.Locked{E: e}}
+	case "Busy":
+		let e = try rpc.Decode[work.Busy]("failure", text)
+		workapi.Rejected{Failure: workapi.Busy{E: e}}
+	case "NotHere":
+		let e = try rpc.Decode[work.NotHere]("failure", text)
+		workapi.Rejected{Failure: workapi.NotHere{E: e}}
+	case "Detached":
+		let e = try rpc.Decode[work.Detached]("failure", text)
+		workapi.Rejected{Failure: workapi.Detached{E: e}}
+	case "Dirty":
+		let e = try rpc.Decode[work.Dirty]("failure", text)
+		workapi.Rejected{Failure: workapi.Dirty{E: e}}
+	case "Conflicted":
+		let e = try rpc.Decode[work.Conflicted]("failure", text)
+		workapi.Rejected{Failure: workapi.Conflicted{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Sync with an undeclared failure: " + text}
+	}
+}
+
+func readEnv(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[string]("value", text)
+		return workapi.Done{Reply: workapi.EnvReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "NoWorkspace":
+		let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+		workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+	case "NotHere":
+		let e = try rpc.Decode[work.NotHere]("failure", text)
+		workapi.Rejected{Failure: workapi.NotHere{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Env with an undeclared failure: " + text}
+	}
+}
+
+func readMergeFile(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.FileMerged]("value", text)
+		return workapi.Done{Reply: workapi.MergeFileReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Denied":
+		let e = try rpc.Decode[fs.Denied]("failure", text)
+		workapi.Rejected{Failure: workapi.Denied{E: e}}
+	case "Failed":
+		let e = try rpc.Decode[fs.Failed]("failure", text)
+		workapi.Rejected{Failure: workapi.Failed{E: e}}
+	case "BadClass":
+		let e = try rpc.Decode[work.BadClass]("failure", text)
+		workapi.Rejected{Failure: workapi.BadClass{E: e}}
+	case "MergeConflict":
+		let e = try rpc.Decode[work.MergeConflict]("failure", text)
+		workapi.Rejected{Failure: workapi.MergeConflict{E: e}}
+	case "NotFound":
+		let e = try rpc.Decode[fs.NotFound]("failure", text)
+		workapi.Rejected{Failure: workapi.NotFound{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered MergeFile with an undeclared failure: " + text}
+	}
+}
+
+func readMergeFolders(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.TreeMerged]("value", text)
+		return workapi.Done{Reply: workapi.MergeFoldersReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Denied":
+		let e = try rpc.Decode[fs.Denied]("failure", text)
+		workapi.Rejected{Failure: workapi.Denied{E: e}}
+	case "Failed":
+		let e = try rpc.Decode[fs.Failed]("failure", text)
+		workapi.Rejected{Failure: workapi.Failed{E: e}}
+	case "NotFound":
+		let e = try rpc.Decode[fs.NotFound]("failure", text)
+		workapi.Rejected{Failure: workapi.NotFound{E: e}}
+	case "Untrusted":
+		let e = try rpc.Decode[work.Untrusted]("failure", text)
+		workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+	case "DeriveFailed":
+		let e = try rpc.Decode[work.DeriveFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.DeriveFailed{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered MergeFolders with an undeclared failure: " + text}
+	}
+}
+
+func readDerive(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.Derived]("value", text)
+		return workapi.Done{Reply: workapi.DeriveReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "NoWorkspace":
+		let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+		workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+	case "NotHere":
+		let e = try rpc.Decode[work.NotHere]("failure", text)
+		workapi.Rejected{Failure: workapi.NotHere{E: e}}
+	case "Untrusted":
+		let e = try rpc.Decode[work.Untrusted]("failure", text)
+		workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+	case "DeriveFailed":
+		let e = try rpc.Decode[work.DeriveFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.DeriveFailed{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Derive with an undeclared failure: " + text}
+	}
+}
+
+func readDeps(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.DepsDone]("value", text)
+		return workapi.Done{Reply: workapi.DepsReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "NoWorkspace":
+		let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+		workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+	case "Locked":
+		let e = try rpc.Decode[work.Locked]("failure", text)
+		workapi.Rejected{Failure: workapi.Locked{E: e}}
+	case "NotHere":
+		let e = try rpc.Decode[work.NotHere]("failure", text)
+		workapi.Rejected{Failure: workapi.NotHere{E: e}}
+	case "Untrusted":
+		let e = try rpc.Decode[work.Untrusted]("failure", text)
+		workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+	case "DepsFailed":
+		let e = try rpc.Decode[work.DepsFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.DepsFailed{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Deps with an undeclared failure: " + text}
+	}
+}
+
+func readTrust(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.Trusted]("value", text)
+		return workapi.Done{Reply: workapi.TrustReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "Denied":
+		let e = try rpc.Decode[fs.Denied]("failure", text)
+		workapi.Rejected{Failure: workapi.Denied{E: e}}
+	case "Failed":
+		let e = try rpc.Decode[fs.Failed]("failure", text)
+		workapi.Rejected{Failure: workapi.Failed{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "NotFound":
+		let e = try rpc.Decode[fs.NotFound]("failure", text)
+		workapi.Rejected{Failure: workapi.NotFound{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Trust with an undeclared failure: " + text}
+	}
+}
+
+func readDoctor(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.Report]("value", text)
+		return workapi.Done{Reply: workapi.DoctorReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "VcsFailed":
+		let e = try rpc.Decode[work.VcsFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+	case "Locked":
+		let e = try rpc.Decode[work.Locked]("failure", text)
+		workapi.Rejected{Failure: workapi.Locked{E: e}}
+	case "RiftUnread":
+		let e = try rpc.Decode[work.RiftUnread]("failure", text)
+		workapi.Rejected{Failure: workapi.RiftUnread{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Doctor with an undeclared failure: " + text}
+	}
+}
+
+func readPluginTest(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.PluginAdmitted]("value", text)
+		return workapi.Done{Reply: workapi.PluginTestReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "VcsFailed":
+		let e = try rpc.Decode[work.VcsFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+	case "Untrusted":
+		let e = try rpc.Decode[work.Untrusted]("failure", text)
+		workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+	case "PluginRefused":
+		let e = try rpc.Decode[work.PluginRefused]("failure", text)
+		workapi.Rejected{Failure: workapi.PluginRefused{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered PluginTest with an undeclared failure: " + text}
+	}
+}
+
+func readRefresh(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[int]("value", text)
+		return workapi.Done{Reply: workapi.RefreshReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "NoBase":
+		let e = try rpc.Decode[work.NoBase]("failure", text)
+		workapi.Rejected{Failure: workapi.NoBase{E: e}}
+	case "VcsFailed":
+		let e = try rpc.Decode[work.VcsFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Refresh with an undeclared failure: " + text}
+	}
+}
+
+func readClone(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[work.TreeCloned]("value", text)
+		return workapi.Done{Reply: workapi.CloneReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Unsupported":
+		let e = try rpc.Decode[work.Unsupported]("failure", text)
+		workapi.Rejected{Failure: workapi.Unsupported{E: e}}
+	case "Exists":
+		let e = try rpc.Decode[work.Exists]("failure", text)
+		workapi.Rejected{Failure: workapi.Exists{E: e}}
+	case "Missing":
+		let e = try rpc.Decode[work.Missing]("failure", text)
+		workapi.Rejected{Failure: workapi.Missing{E: e}}
+	case "NoSpace":
+		let e = try rpc.Decode[work.NoSpace]("failure", text)
+		workapi.Rejected{Failure: workapi.NoSpace{E: e}}
+	case "CloneFailed":
+		let e = try rpc.Decode[work.CloneFailed]("failure", text)
+		workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Clone with an undeclared failure: " + text}
+	}
+}
+
+func readBases(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[[]string]("value", text)
+		return workapi.Done{Reply: workapi.BasesReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Bases with an undeclared failure: " + text}
+	}
+}
+
+func readForgetBase(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[[]string]("value", text)
+		return workapi.Done{Reply: workapi.ForgetBaseReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "Denied":
+		let e = try rpc.Decode[fs.Denied]("failure", text)
+		workapi.Rejected{Failure: workapi.Denied{E: e}}
+	case "Failed":
+		let e = try rpc.Decode[fs.Failed]("failure", text)
+		workapi.Rejected{Failure: workapi.Failed{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered ForgetBase with an undeclared failure: " + text}
+	}
+}
+
+func readPruneBases(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[[]string]("value", text)
+		return workapi.Done{Reply: workapi.PruneBasesReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unkept":
+		let e = try rpc.Decode[work.Unkept]("failure", text)
+		workapi.Rejected{Failure: workapi.Unkept{E: e}}
+	case "Denied":
+		let e = try rpc.Decode[fs.Denied]("failure", text)
+		workapi.Rejected{Failure: workapi.Denied{E: e}}
+	case "Failed":
+		let e = try rpc.Decode[fs.Failed]("failure", text)
+		workapi.Rejected{Failure: workapi.Failed{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered PruneBases with an undeclared failure: " + text}
+	}
+}
+
+func readShellInit(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[string]("value", text)
+		return workapi.Done{Reply: workapi.ShellInitReply{Value: v}}
+	}
+	return rpc.Transport{Reason: "the command line answered ShellInit with an undeclared failure: " + text}
+}
+
+func readImportRift(text string, done bool) workapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[string]("value", text)
+		return workapi.Done{Reply: workapi.ImportRiftReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadConfig":
+		let e = try rpc.Decode[work.BadConfig]("failure", text)
+		workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+	case "Denied":
+		let e = try rpc.Decode[fs.Denied]("failure", text)
+		workapi.Rejected{Failure: workapi.Denied{E: e}}
+	case "Failed":
+		let e = try rpc.Decode[fs.Failed]("failure", text)
+		workapi.Rejected{Failure: workapi.Failed{E: e}}
+	case "NotFound":
+		let e = try rpc.Decode[fs.NotFound]("failure", text)
+		workapi.Rejected{Failure: workapi.NotFound{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered ImportRift with an undeclared failure: " + text}
+	}
+}
+
+type front = asked{Line Line} | ended{O Output}
+
+func frontOf(args []string, p Policy) front {
+	match Fault(p) {
+	case option.Some[string] as s:
+		return ended{O: api.RefusedUnsound(s.Value)}
+	case option.None:
+	}
+	let line = Parse(args, p) catch {
+	case err:
+		return ended{O: api.RefusedAs(err, p.UsageText, p.UsageCode)}
+	}
+	asked{Line: line}
 }
 
 func runOver[R](args []string, p Policy, answer func(r Request) workapi.Outcome needs R) Output needs R {
-	match frontOf(args) {
+	match frontOf(args, p) {
 	case ended as e:
 		e.O
 	case asked as a:
-		if !a.Yes {
-			match p.Confirm(a.R) {
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
 			case option.Some[string] as q:
-				return api.NeedsYes(q.Value)
+				return api.NeedsYesAs(q.Value, p.NeedsYesCode)
 			case option.None:
 			}
 		}
-		Show(answer(a.R), a.JSON, p)
+		Show(answer(a.Line.Request), a.Line.JSON, p)
 	}
 }
 
-// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call
+// Run reads args as a command line (Parse), answers the call
 // through the hub's Call on the work.Api the caller binds, and is what to
 // print under the policy p: the value, a typed failure with p's Code, the
-// help (status 0) or a usage error (status 2). It asks nothing: a call p
-// asks a question of needs --yes (status 2 without it).
+// help (status 0) or a usage error (p's UsageCode). It asks nothing: a call p
+// asks a question of needs --yes (p's NeedsYesCode without it).
 func Run(args []string, p Policy) Output needs work.Api {
 	runOver(args, p, workapi.Call)
 }
 
 // RunOnTerminal is Run that asks p's question on the terminal (std
 // prompt) when there is no --yes: a yes runs the call, a no or a cancel
-// ends with status 1, and standard input that is not a terminal ends with
-// status 2, as Run does.
+// ends with status 1, and standard input that is not a terminal ends as
+// Run does.
 func RunOnTerminal(args []string, p Policy) Output needs work.Api | term.Terminal | io.Stderr {
-	match frontOf(args) {
+	match frontOf(args, p) {
 	case ended as e:
 		e.O
 	case asked as a:
-		if !a.Yes {
-			match p.Confirm(a.R) {
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
 			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
-					return api.NeedsYes(q.Value)
+					return api.NeedsYesAs(q.Value, p.NeedsYesCode)
 				case prompt.Cancelled:
 					return api.Declined(q.Value)
 				case io.ReadFailed:
@@ -1732,7 +2227,7 @@ func RunOnTerminal(args []string, p Policy) Output needs work.Api | term.Termina
 			case option.None:
 			}
 		}
-		Show(workapi.Call(a.R), a.JSON, p)
+		Show(workapi.Call(a.Line.Request), a.Line.JSON, p)
 	}
 }
 
@@ -1784,4 +2279,37 @@ law TextIsThePolicy(r Request, g workapi.Given, t string) {
 	case workapi.Rejected:
 		same && Show(o, false, p) == Show(o, false, d)
 	}
+}
+
+// FailureTextIsThePolicy: without --json a typed failure prints as the
+// policy's FailureText, a line on standard error; with --json every outcome
+// prints as the wire's JSON, whatever FailureText says.
+law FailureTextIsThePolicy(r Request, g workapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, FailureText: func(f workapi.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = workapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case workapi.Done:
+		same && Show(o, false, p) == Show(o, false, d)
+	case workapi.Rejected:
+		same && Show(o, false, p) == Output{Out: "", Err: api.OutLine(t), Code: 1}
+	}
+}
+
+// UsageStatusAndTextAreThePolicy: a usage error ends with the policy's
+// UsageCode and prints its UsageText, or flag.Describe's text when it has
+// none, on standard error; the help keeps status 0.
+law UsageStatusAndTextAreThePolicy(r Request, g workapi.Given, t string, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Policy{..Defaults(), UsageCode: status}
+	let p = Policy{..d, UsageText: func(f flag.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let answer = func(c Request) workapi.Outcome { workapi.OutcomeOf(r, g) }
+	let bad = []string{"--no such flag"}
+	let _ = Parse(bad, d) catch {
+	case err:
+		let help = runOver([]string{"--help"}, p, answer)
+		return runOver(bad, p, answer) == Output{Out: "", Err: api.OutLine(t), Code: status} && runOver(bad, d, answer) == Output{Out: "", Err: flag.Describe(err) + "\n", Code: status} && help.Code == 0 && help.Err == ""
+	}
+	false
 }
