@@ -1,0 +1,11 @@
+// InForce needs its row: a function that takes the providers in force and
+// does not show them in its own row is refused (rows.md, Context values,
+// InForce). Ledger row ckif-needs-dropped names this fixture as its killer.
+
+type Clock { Get() int }
+
+func take() Context[Clock] {
+	InForce[Clock]() // want S102 "this call requires Clock"
+}
+
+func main() {}

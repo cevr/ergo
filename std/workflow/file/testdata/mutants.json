@@ -1,0 +1,8 @@
+{
+  "about": "Mutants of std workflow/file, each killed by a law or test beside it, or by an example that uses it.",
+  "mutants": [
+    {"name":"wf-file-torn-line-read","origin":"wf10 DURABLE DUR-W1","file":"std/workflow/file/file.ergo","from":"\t\tif !strings.HasSuffix(raw, \"\\n\") {\n\t\t\tbreak\n\t\t}\n\t\tn = n + 1\n\t\tlet op","to":"\t\tn = n + 1\n\t\tlet op","rule":"Open drops a cut last line.","killers":["std/workflow/file:law:FileIsMemory","std/workflow/file:law:EveryCutIsAllOrNothing"]},
+    {"name":"wf-file-change-not-kept","origin":"wf10 DURABLE DUR-W1","file":"std/workflow/file/file.ergo","from":"\tif changed {\n\t\ttry write(s, lineOf(op))","to":"\tif changed && false {\n\t\ttry write(s, lineOf(op))","rule":"Each operation that changed the store is one line of the log.","killers":["std/workflow/file:law:FileIsMemory"]},
+    {"name":"paths-file-resume-tail-rewinds","origin":"wf10 MODEL-BASED-PATH-TESTS P9","file":"std/workflow/file/file.ergo","decl":"Load","from":"\tsync.Modify(s.state, func(st workflow.State) (workflow.Loaded, workflow.State) { (workflow.LoadOf(st, run, from), st) })","to":"\tlet at = if s.replayed > 0 && int(from) > 0 { workflow.Cursor(0) } else { from }\n\tsync.Modify(s.state, func(st workflow.State) (workflow.Loaded, workflow.State) { (workflow.LoadOf(st, run, at), st) })","rule":"A file store reopened from a nonempty log preserves positive-cursor suffix loads rather than rewinding to cursor zero.","killers":["examples/model-paths/durable:law:DurableSession.PathsAgree"]}
+  ]
+}

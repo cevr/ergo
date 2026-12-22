@@ -6,4 +6,4 @@
 unit file
 sizes 200 2000
 args bench {n}
-control benchmarks/fstree/testdata/control
+control benchmarks/rivals/go/fstree/control

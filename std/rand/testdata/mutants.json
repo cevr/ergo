@@ -36,7 +36,8 @@
       "to": "\tlet (nhi, _) = bits.Add64(hi, uint64(6364136223846793005), c&uint64(0))", 
       "rule": "The 128-bit add carries from lo into hi, as Go's pcg next does.",
       "killers": [
-        "std/rand:law:StreamAgreesWithGo"
+        "std/rand:law:StreamAgreesWithGo",
+        "std/rand:law:AgreesWithRecordedGo"
       ],
       "gap": "not-run-crunch"
     },
@@ -49,7 +50,8 @@
       "to": "\tx = x ^ (x >> 32)",
       "rule": "DXSM's second xorshift is by 48, as Go's pcg Uint64 does.",
       "killers": [
-        "std/rand:law:StreamAgreesWithGo"
+        "std/rand:law:StreamAgreesWithGo",
+        "std/rand:law:AgreesWithRecordedGo"
       ],
       "gap": "not-run-crunch"
     },
@@ -62,7 +64,8 @@
       "to": "\t\tfor lo < thresh&uint64(0) {",
       "rule": "uint64n rejects a low half below thresh, as Go's does.",
       "killers": [
-        "std/rand:law:StreamAgreesWithGo"
+        "std/rand:law:StreamAgreesWithGo",
+        "std/rand:law:AgreesWithRecordedGo"
       ],
       "gap": "not-run-crunch"
     },
@@ -75,7 +78,8 @@
       "to": "\t\t\tout = out.Append(byte((v >> uint64(56-8*j)) & uint64(0xff)))",
       "rule": "Bytes takes each draw low byte first, as Go's does.",
       "killers": [
-        "std/rand:law:StreamAgreesWithGo"
+        "std/rand:law:StreamAgreesWithGo",
+        "std/rand:law:AgreesWithRecordedGo"
       ],
       "gap": "not-run-crunch"
     },
@@ -118,6 +122,18 @@
           "std/rand:law:SeededSecureReplays"
         ]
       }
+    },
+    {
+      "name": "rand-recorded-intn-rejects-above-two-to-62",
+      "origin": "wf10 STD-RAND-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS",
+      "file": "std/rand/stream.ergo",
+      "decl": "intNOver",
+      "from": "\tif lo < un {",
+      "to": "\tif lo < un && un <= uint64(4611686018427387904) {",
+      "rule": "uint64n rejects for every bound, those above 2^62 too: StreamAgreesWithGo draws no bound above 2^62, and Go's recorded draws do.",
+      "killers": [
+        "std/rand:law:AgreesWithRecordedGo"
+      ]
     }
   ]
 }

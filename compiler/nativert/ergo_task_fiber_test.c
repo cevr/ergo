@@ -10,6 +10,8 @@
 
 void ergo_std_sleep(int64_t d);
 void *ergo_tasks_set_policy(const ErgoTypeDesc *fail, int64_t kind, int64_t limit, void *decide, int64_t poff);
+int64_t ergo_timeline_asleep(void *h, void *task);
+int ergo_task_fiber_under(void *task, ErgoFiber *f);
 
 static int failures;
 
@@ -1258,6 +1260,189 @@ static int64_t worker_joiner(void *clo, const void *arg, void *out) {
     return 0;
 }
 
+/* ---- Asleep's start-tree walk: self, below, and a fiber above ---- 
+   A chain of three tasks waits on one Manual timeline; ergo_task_fiber_under
+   sees a task's own waiter and those below it, and not its ancestor's
+   fiber; ergo_timeline_asleep sees each task's own sleep. */
+static void *under_tl;
+static void *under_gate;
+static void *under_sib_gate;
+static _Atomic(void *) under_task[3];
+
+static int64_t under_sib_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    int64_t v = 0;
+    ergo_queue_pop(&v, under_sib_gate, 0u);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t under_chain_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    int64_t level = ((Clo *)clo)->index;
+    if (level < 2) {
+        void *k = worker_spawn(under_chain_body, level + 1);
+        atomic_store_explicit(&under_task[level + 1], k, memory_order_release);
+    }
+    if (level == 0) {
+        /* A's own fiber waits on another thing, so Asleep(A) must see C
+           and D below it, not A's own sleep. */
+        int64_t v = 0;
+        ergo_queue_pop(&v, under_gate, 0u);
+    } else {
+        ergo_timeline_wait(under_tl, 3600LL * 1000000000LL);
+    }
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void under_chain_main(void *arg) {
+    (void)arg;
+    under_tl = ergo_timeline_new(0, 0);
+    under_gate = ergo_queue_new(&ergo_desc_int64, 1);
+    under_sib_gate = ergo_queue_new(&ergo_desc_int64, 1);
+    for (int64_t i = 0; i < 3; i++) {
+        atomic_store_explicit(&under_task[i], NULL, memory_order_relaxed);
+    }
+    void *h0 = worker_spawn(under_chain_body, 0);
+    atomic_store_explicit(&under_task[0], h0, memory_order_release);
+    void *hs = worker_spawn(under_sib_body, 0);
+    while (ergo_timeline_sleepers(under_tl) < 2) {
+        ergo_yield();
+    }
+    void *h1 = atomic_load_explicit(&under_task[1], memory_order_acquire);
+    void *h2 = atomic_load_explicit(&under_task[2], memory_order_acquire);
+    ErgoFiber *f0 = (ErgoFiber *)*ergo_task_fiber_word(h0);
+    ErgoFiber *f1 = (ErgoFiber *)*ergo_task_fiber_word(h1);
+    ErgoFiber *f2 = (ErgoFiber *)*ergo_task_fiber_word(h2);
+    LAW("UnderSeesSelf", ergo_task_fiber_under(h0, f0) == 1);
+    LAW("UnderSeesBelow", ergo_task_fiber_under(h0, f2) == 1);
+    LAW("UnderDoesNotSeeAbove", ergo_task_fiber_under(h1, f0) == 0);
+    LAW("UnderSeesMiddleSelf", ergo_task_fiber_under(h1, f1) == 1);
+    LAW("UnderSeesMiddleBelow", ergo_task_fiber_under(h1, f2) == 1);
+    LAW("UnderLeafDoesNotSeeAbove", ergo_task_fiber_under(h2, f1) == 0);
+    LAW("UnderSeesLeafSelf", ergo_task_fiber_under(h2, f2) == 1);
+    LAW("TimelineAsleepSeesRoot", ergo_timeline_asleep(under_tl, h0) == 1);
+    LAW("TimelineAsleepSeesMiddle", ergo_timeline_asleep(under_tl, h1) == 1);
+    LAW("TimelineAsleepSeesLeaf", ergo_timeline_asleep(under_tl, h2) == 1);
+    LAW("TimelineAsleepIgnoresSiblingsSleepers", ergo_timeline_asleep(under_tl, hs) == 0);
+    ergo_task_stop_join(h0);
+    ergo_task_stop_join(hs);
+    ergo_task_drain();
+    ergo_handle_drop(h0);
+    ergo_handle_drop(h1);
+    ergo_handle_drop(h2);
+    ergo_handle_drop(hs);
+    ergo_handle_drop(under_sib_gate);
+    ergo_handle_drop(under_gate);
+    ergo_handle_drop(under_tl);
+}
+
+static void under_chain_laws(void) {
+    ErgoSchedConfig c;
+    __builtin_memset(&c, 0, sizeof c);
+    c.workers = 1u;
+    LAW("UnderChainSchedRuns", ergo_sched_run(&c, under_chain_main, NULL, NULL) == 0);
+}
+
+/* ---- Asking Asleep while tasks start and end on other workers ----
+   A parent starts and stops children, some sleeping on the timeline and
+   some ending at once, while asker tasks read ergo_timeline_asleep of the
+   parent handle on other workers; TSan reports a plain word touched
+   without order. */
+enum { CONC_ASKS = 6, CONC_ROUNDS = 24 };
+static _Atomic(void *) conc_tl;
+static _Atomic(void *) conc_parent;
+static _Atomic int conc_done;
+static _Atomic int64_t conc_errors;
+
+static int64_t conc_sleep_child(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    void *tl = atomic_load_explicit(&conc_tl, memory_order_acquire);
+    ergo_timeline_wait(tl, 3600LL * 1000000000LL);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t conc_parent_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    for (int64_t r = 0; r < CONC_ROUNDS; r++) {
+        void *c = worker_spawn(conc_sleep_child, r);
+        ergo_yield();
+        ergo_task_stop_join(c);
+        ergo_handle_drop(c);
+        void *l = worker_spawn(worker_leaf, r);
+        ergo_yield();
+        ergo_task_join(l);
+        int64_t v = -1;
+        ergo_task_value(&v, l);
+        if (v != r) {
+            atomic_fetch_add_explicit(&conc_errors, 1, memory_order_relaxed);
+        }
+        ergo_handle_drop(l);
+    }
+    atomic_store_explicit(&conc_done, 1, memory_order_release);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t conc_asker_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    void *tl = atomic_load_explicit(&conc_tl, memory_order_acquire);
+    void *p = atomic_load_explicit(&conc_parent, memory_order_acquire);
+    while (atomic_load_explicit(&conc_done, memory_order_acquire) == 0) {
+        int64_t r = ergo_timeline_asleep(tl, p);
+        if (r != 0 && r != 1) {
+            atomic_fetch_add_explicit(&conc_errors, 1, memory_order_relaxed);
+        }
+        ergo_yield();
+    }
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t conc_ok;
+
+static void conc_main(void *arg) {
+    (void)arg;
+    void *tl = ergo_timeline_new(0, 0);
+    atomic_store_explicit(&conc_tl, tl, memory_order_release);
+    atomic_store_explicit(&conc_done, 0, memory_order_relaxed);
+    atomic_store_explicit(&conc_errors, 0, memory_order_relaxed);
+    void *p = worker_spawn(conc_parent_body, 0);
+    atomic_store_explicit(&conc_parent, p, memory_order_release);
+    void *asks[CONC_ASKS];
+    for (int64_t i = 0; i < CONC_ASKS; i++) {
+        asks[i] = worker_spawn(conc_asker_body, i);
+    }
+    ergo_task_join(p);
+    int64_t pv = -1;
+    ergo_task_value(&pv, p);
+    ergo_handle_drop(p);
+    for (int64_t i = 0; i < CONC_ASKS; i++) {
+        ergo_task_join(asks[i]);
+        int64_t av = -1;
+        ergo_task_value(&av, asks[i]);
+        ergo_handle_drop(asks[i]);
+    }
+    ergo_task_drain();
+    conc_ok = atomic_load_explicit(&conc_errors, memory_order_relaxed) == 0 && pv == 0 && ergo_timeline_sleepers(tl) == 0;
+    ergo_handle_drop(tl);
+}
+
+static void conc_laws(void) {
+    ErgoSchedConfig c;
+    __builtin_memset(&c, 0, sizeof c);
+    c.workers = 4u;
+    conc_ok = -1;
+    LAW("AsleepConcurrentSchedRuns", ergo_sched_run(&c, conc_main, NULL, NULL) == 0);
+    LAW("AsleepAsksWhileTasksStartAndEnd", conc_ok == 1);
+}
+
 /* ---- Each task fiber's own context head, on one worker ----
    Two tasks each set a head naming themselves, yield while the other sets
    its own, and read their own back: a head is the running fiber's, in
@@ -1336,6 +1521,7 @@ static void workers_laws(void) {
     worker_sums_ok = 0;
     LAW("WorkersSchedRuns", ergo_sched_run(&c, workers_main, NULL, NULL) == 0);
     LAW("WorkersJoinEveryTask", worker_sums_ok == WORKER_TASKS);
+    conc_laws();
 }
 
 int main(int argc, char **argv, char **envp) {
@@ -1443,6 +1629,7 @@ int main(int argc, char **argv, char **envp) {
     LAW("NoBlockOutlivesTheTasks", ergo_alloc_stats().live_blocks == live);
     LAW("AllAsleepEndsAsGo", asleep_child_ends_as_go() == 0);
     LAW("DieJoinedThroughWaitEndsAsGosPanic", die_wait_child_reports_as_go() == 0);
+    under_chain_laws();
     own_head_laws();
     workers_laws();
     return failures != 0;
