@@ -3399,7 +3399,15 @@ func compileExprBlockClosure(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 		let list = syntax.BlockStmtOf(tr, blk).List
 		let n = syntax.Len(list)
 		if n > 0 && syntax.KindOf(tr, syntax.Item(tr, list, n-1)) == syntax.KExprStmt {
-			resT = ResolveExprType(prog, ctx, fb, syntax.ExprStmtOf(tr, syntax.Item(tr, list, n-1)).X, TypeVoid)
+			let x = syntax.ExprStmtOf(tr, syntax.Item(tr, list, n-1)).X
+			// A last value the checker gives no ending fact is dropped: the
+			// block has no result.
+			resT = match compileStmtEndingFact(*ctx, fb.File, x) {
+			case option.Some:
+				ResolveExprType(prog, ctx, fb, x, TypeVoid)
+			case option.None:
+				TypeVoid
+			}
 		}
 	}
 	let capStart = uint32(prog.CapRefs.Len())
