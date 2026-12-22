@@ -38,7 +38,7 @@ type treeRecordedOps {
 func treeRecordedBodies(h Host) treeRecordedOps {
 	let pair = pairOps{
 		link:     func(p string, q string) int { rawLink(p, q) },
-		exchange: func(p string, q string) int { treeRecordedExchange(h, p, q) },
+		exchange: func(p string, q string) int { rawExchange(p, q) },
 		lstat:    func(p string) (int, int, int, int, int) { rawLstat(p) },
 	}
 	let page = func(p string, from int64, limit int) rawDirPage fails NotFound | Denied | Failed {
@@ -79,29 +79,6 @@ func treeRecordedBodies(h Host) treeRecordedOps {
 		link:     func(from string, to string) fails NotFound | Denied | Failed | CrossDevice { try linkVia(from, to, pair) },
 		exchange: func(a string, b string) fails NotFound | Denied | Failed { try exchangeVia(a, b, pair) },
 	}
-}
-
-// treeRecordedExchange is the exchange primitive's errno for a and b. A
-// host with none (ENOSYS, the interpreter's) has its exchange made by three
-// renames, so the bodies' own answers are held there too.
-func treeRecordedExchange(_ Host, a string, b string) int {
-	let e = rawExchange(a, b)
-	if e != 38 {
-		return e
-	}
-	for p in []string{a, b} {
-		let (_, _, _, _, le) = rawLstat(p)
-		if le != 0 {
-			return le
-		}
-	}
-	for step in [][]string{[]string{a, a + ".swap"}, []string{b, a}, []string{a + ".swap", b}} {
-		let re = rawRename(step[0], step[1])
-		if re != 0 {
-			return re
-		}
-	}
-	0
 }
 
 // treeRecordedEntry is the entry e of the name at path: its kind, its size
