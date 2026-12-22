@@ -74,6 +74,9 @@ type DirectClient {
 	cache       CachePolicy,
 	bound       Spend,
 	spent       sync.Ref[Spend],
+	price       option.Option[GoModel],
+	costBound   int64,
+	cost        sync.Ref[int64],
 } implements DirectProvider, llm.Model, adapter.Adapter
 
 func validateDirectClientSetup(spec DirectClientSpec) (EndpointPolicy, DirectAdapter) fails DirectProviderError {
@@ -120,19 +123,115 @@ func NewDirectClientWithNet(spec DirectClientSpec, net http.Net) DirectClient fa
 		cache:       AnthropicCachePolicy(),
 		bound:       Spend{Input: 0, Output: 0},
 		spent:       sync.NewRef(Spend{Input: 0, Output: 0}),
+		price:       PriceOf(spec.Driver, string(spec.Model)),
+		costBound:   int64(0),
+		cost:        sync.NewRef(int64(0)),
 	}
 }
 
 // WithSpendBound is c refusing every request once what it has spent reaches bound's input or output tokens (a zero side bounds nothing).
 func WithSpendBound(c DirectClient, bound Spend) DirectClient { DirectClient{..c, bound: bound} }
 
+// CostUnpriced refuses a cost bound on a model atlas has no listed price for: the bound could never fall.
+type CostUnpriced { Model string }
+
+// WithCostBound is c refusing every request once what its turns cost reaches micros micro-dollars, beside any token bound it has. A turn's tokens are known only after it ran, so c spends at most its bound plus one turn.
+func WithCostBound(c DirectClient, micros int) DirectClient fails CostUnpriced {
+	match c.price {
+	case option.Some[GoModel]:
+		DirectClient{..c, costBound: int64(micros)}
+	case option.None:
+		return CostUnpriced{Model: string(c.model)}
+	}
+}
+
+// CostSpent is what c's turns cost in micro-dollars, each at the price in force when it ran; absent when its model has no listed price.
+func CostSpent(c DirectClient) json.Optional[int] {
+	match c.price {
+	case option.Some[GoModel]:
+		json.Present[int]{Value: int(c.cost.Get())}
+	case option.None:
+		json.Absent
+	}
+}
+
 // Spent is what c's provider reported its turns spent.
 func Spent(c DirectClient) Spend { c.spent.Get() }
 
-// BoundReached reports whether c has spent its bound.
+// BoundReached reports whether c has spent its bound: the first of its input, output and cost sides to be reached.
 func BoundReached(c DirectClient) bool {
 	let s = c.spent.Get()
-	(c.bound.Input > 0 && s.Input >= c.bound.Input) || (c.bound.Output > 0 && s.Output >= c.bound.Output)
+	(c.bound.Input > 0 && s.Input >= c.bound.Input) || (c.bound.Output > 0 && s.Output >= c.bound.Output) || (c.costBound > int64(0) && c.cost.Get() >= c.costBound)
+}
+
+func clientDraw(seed int, i int, n int) int { posMod(posMod(seed, 100003)*(i*7919+13)+i*104729, n) }
+
+// clientSpend runs shapes on a client priced by m under a cost bound of micros, one turn each until it refuses, and gives the turns that ran and what they cost (-1 when the client is not made).
+func clientSpend(shapes []GoShape, m GoModel, micros int) (int, int) {
+	let made = goLawClient(shapes) catch {
+	case _:
+		return (-1, 0)
+	}
+	let c = WithCostBound(DirectClient{..made, price: option.Some[GoModel]{Value: m}}, micros) catch {
+	case CostUnpriced:
+		return (-1, 0)
+	}
+	let r = llm.Request{System: "s", Messages: []llm.Message{llm.User{Text: "hi"}}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
+	let mut ran = 0
+	for _, _ in shapes {
+		let _ = c.Generate(r) catch {
+		case _:
+			break
+		}
+		ran = ran + 1
+	}
+	(ran, int(c.cost.Get()))
+}
+
+// ABoundInCostCountsACacheReadAtItsPrice: for random usages and price lists, a client under a cost bound has spent the sum of its turns' CostMicros and stops at the first turn whose running cost reaches the bound (so it spends at most its bound plus one turn); two runs of equal cost, one all fresh input and one mostly cache reads, stop at the same turn; a turn's cost is each count at its own price, rounded up; and a model with no listed price takes no cost bound.
+law ABoundInCostCountsACacheReadAtItsPrice(seed int) {
+	let times = 2 + clientDraw(seed, 1, 30)
+	let read = 1000 * (1 + clientDraw(seed, 2, 50))
+	let m = GoModel{ID: "m", Maker: "x", Input: int64(read * times), Output: int64(1000 * (1 + clientDraw(seed, 3, 900))), CacheRead: int64(read), CacheWrite: int64(1000 * (1 + clientDraw(seed, 4, 900))), Context: 1000, MaxOutput: 1000}
+	let n = 1 + clientDraw(seed, 5, 6)
+	let mut fresh = []GoShape{}
+	let mut cached = []GoShape{}
+	let mut costs = []int{}
+	let mut total = 0
+	for i in 0..n {
+		let input = 100 + clientDraw(seed, 10+i, 5000)
+		let moved = clientDraw(seed, 20+i, input)
+		let output = 1 + clientDraw(seed, 30+i, 900)
+		fresh = fresh.Append(GoReply{Text: "a", Calls: []llm.Call{}, Input: input, Output: output, CacheRead: 0})
+		cached = cached.Append(GoReply{Text: "a", Calls: []llm.Call{}, Input: input - moved, Output: output, CacheRead: moved * times})
+		let cost = int(CostMicros(m, llm.Usage{Input: input - moved, Output: output, CacheRead: moved * times, CacheWrite: 0}))
+		costs = costs.Append(cost)
+		total = total + cost
+	}
+	let bound = 1 + clientDraw(seed, 6, total+total/4+1)
+	let mut turns = 0
+	let mut running = 0
+	for _, cost in costs {
+		if running < bound {
+			turns = turns + 1
+			running = running + cost
+		}
+	}
+	let u = llm.Usage{Input: clientDraw(seed, 7, 5000), Output: clientDraw(seed, 8, 5000), CacheRead: clientDraw(seed, 9, 50000), CacheWrite: clientDraw(seed, 40, 50000)}
+	let exact = int64(u.Input)*m.Input + int64(u.Output)*m.Output + int64(u.CacheRead)*m.CacheRead + int64(u.CacheWrite)*m.CacheWrite
+	let up = CostMicros(m, u) * int64(1000000)
+	let unpriced = goLawClient(fresh) catch {
+	case _:
+		return false
+	}
+	let mut named = ""
+	let _ = WithCostBound(DirectClient{..unpriced, price: option.None}, bound) catch {
+	case CostUnpriced as e:
+		named = e.Model
+		unpriced
+	}
+		named == "kimi-k3.1-pro" && up >= exact && up-exact < int64(1000000) &&
+		clientSpend(fresh, m, bound) == (turns, running) && clientSpend(cached, m, bound) == (turns, running)
 }
 
 func checkSpend(c DirectClient) fails llm.Refused {

@@ -150,6 +150,19 @@
       "killers": [
         "examples/qualify/s3fake:law:ListingFaultsLagOrTruncateAsSpecified"
       ]
+    },
+    {
+      "name": "qualify-server-mounts-rpc-at-the-root",
+      "origin": "wf10 MODULE-QUALIFY-API-HAS-ITS-RPC-TRANSPORT-AND-A-BINARY-FOR-EACH",
+      "file": "examples/qualify/cmd/qualify-server/main.ergo",
+      "decl": "Route",
+      "from": "\trpc.Answer(r, \"/rpc\", qualifyrpc.Handle)",
+      "to": "\trpc.Answer(r, \"/\", qualifyrpc.Handle)",
+      "rule": "qualify-server serves the Api's Effect RPC at /rpc.",
+      "killers": [
+        "examples/qualify/cmd/qualify-server:law:RouteServesTheReport",
+        "examples:qualify"
+      ]
     }
   ]
 }

@@ -99,7 +99,6 @@ scripts/scopeagree/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations,
 scripts/servercount/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/stdcount/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/stdlaws/ generated STD-LAW-LEDGER-IS-WRITTEN-WITHOUT-GO -- the Ergo CLI test command
-scripts/surface/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/vetgoos/ tool GATE-GO-RUNNER-DELETED -- ergo.work task gate run by ergo task (compiler/task)
 scripts/workcost/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 std/embed.go runtime STD-GO-FILES-DELETED -- the Ergo CLI own std (ERGO_STD); the seed carries std

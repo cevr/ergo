@@ -1,0 +1,62 @@
+// The test file of package api binds Api to a Generator over apitest's disk
+// (types.md, Laws 10).
+
+import fs
+import fstest
+import github.com/cevr/ergo/modules/clientgen/api/apitest
+import github.com/cevr/ergo/modules/clientgen/emit
+import hex
+import option
+import sha256
+import strings
+
+func over(m fstest.Memory) Generator {
+	with context { fs.Files: m, fs.Writes: m } { New() }
+}
+
+let reference = context { Api: over(apitest.Disk()) }
+
+test SliceKeepsTheClosureAndRecordsWhere {
+	let m = apitest.Disk()
+	let cut = try over(m).Slice("m.json", "s.json", "src@1", "a note", []string{"drop:x.test#tests", "t#Get"})
+	assert cut == Sliced{Out: "s.json", Kept: 2, Of: 3}
+	let written = try m.ReadFile("s.json")
+	assert strings.Contains(written, "\"clientgen.provenance\":{\"source\":\"src@1\",\"sha256\":\""+hex.Encode(sha256.Sum(apitest.Tiny))+"\",\"kept\":[\"t#Get\"],\"dropped\":[\"x.test#tests\"],\"note\":\"a note\"}")
+	assert !strings.Contains(written, "x.test#tests\":{}")
+	assert !strings.Contains(written, "t#Other")
+}
+
+test SliceRefusesWhatItCannotKeep {
+	let m = apitest.Disk()
+	let g = over(m)
+	let refusal = func(words []string) string {
+		g.Slice("m.json", "s.json", "src", "", words) catch {
+		case NotOperation as n:
+			return n.Id + " of " + n.Model
+		case NoOperation:
+			return "no operation"
+		case Unreadable, Unwritable, NotJSON, NotModel:
+			return "another failure"
+		}
+		"sliced"
+	}
+	assert refusal([]string{"t#In"}) == "t#In of m.json"
+	assert refusal([]string{}) == "no operation"
+}
+
+// A check of a folder whose file was edited names the file and leaves the
+// edit where it is.
+test CheckNamesTheDriftAndWritesNothing {
+	let m = apitest.Disk()
+	let g = over(m)
+	try g.Emit(Mode{Check: false}, "s3", "s3.json", "s3")
+	try m.WriteFile("s3/s3.ergo", "edited")
+	let mut said option.Option[Drifted] = option.None
+	g.Emit(Mode{Check: true}, "s3", "s3.json", "s3") catch {
+	case Drifted as d:
+		said = option.Some[Drifted]{Value: d}
+	case Unreadable, Unwritable, NotJSON, NotModel, NoProvider, emit.Refused:
+	}
+	assert said == option.Some[Drifted]{Value: Drifted{Path: "s3/s3.ergo", Provider: "s3", Slice: "s3.json", Dir: "s3"}}
+	assert try m.ReadFile("s3/s3.ergo") == "edited"
+}

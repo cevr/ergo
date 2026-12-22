@@ -1,0 +1,5 @@
+kind rpc
+generator ergo gen rpc
+subject github.com/cevr/ergo/modules/qualify/qualify.Qualifier
+contract sha256:ae3d941d96e642c07a7489dcaaafee326a801757f500d48ca640554a908e6810
+digest sha256:4fb0d7e3b4b03d93c47e39af78639bf3a21df2c800e89bbf4cc992853305fb11

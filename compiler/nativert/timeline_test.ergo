@@ -1,0 +1,45 @@
+import embed
+import exec
+import fs
+import os
+
+let timelineTestC = embed.File[string]("ergo_timeline_test.c")
+
+// timelineRunDriver compiles the current Headers() and Freestanding()
+// sources, links ergo_timeline_test.c with them and free_start.c, no libc,
+// and runs it under a kernel-enforced memory bound: "" when every law
+// holds, else what failed.
+func timelineRunDriver() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	for h in Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
+	}
+	let mut objs = []string{}
+	for s in Freestanding() {
+		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
+		if err != "" {
+			return err
+		}
+		objs = objs.Append(s.Name + ".o")
+	}
+	let serr = compileFreestandingUnit("free_start.c", freeStartC, dir, []string{})
+	if serr != "" {
+		return serr
+	}
+	runFreestandingDriver("ergo_timeline_test.c", timelineTestC, dir, objs.Append("free_start.c.o"), []string{}, "--as=268435456", []string{})
+}
+
+// TestAdvanceReturnsOnlyWhenEveryTaskBelowWaitsAgain builds C because the
+// prebuilt objects hide a source mutant: ergo_timeline_test.c drives the
+// runtime's own entries on one worker. A ready task reaches its Sleep
+// before the time moves; a task woken during the settle, or in a host's
+// wait, holds it off; a VirtualClock stands still meanwhile; a stopped
+// Advance ends where it waits; and Advance parks once an instant.
+test TestAdvanceReturnsOnlyWhenEveryTaskBelowWaitsAgain {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with onFreestandingHost { timelineRunDriver() }
+	assert rep == ""
+}

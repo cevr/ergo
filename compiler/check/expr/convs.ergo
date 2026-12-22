@@ -25,6 +25,7 @@ func noteConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], wa
 	if hasInvalidT(*s, uw, 0) || hasInvalidT(*s, ug, 0) || identicalType(*s, k, ug, uw) {
 		return
 	}
+	noteRowConv(s, k, t, x, uw, ug)
 	match resolveRole(*s, k, uw) {
 	case option.Some{Value: r}:
 		if !types.ConstraintOnlyRole(r) && store.KindOfType(*s, ug) != store.KParam && convsHides(s, k, t, x, uw, ug, r) {
@@ -48,6 +49,24 @@ func noteConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], wa
 		return
 	}
 	t.Convs = t.Convs.Append(Conv{At: pnode(k, t.file, x), From: ug, To: uw, Cell: cellOf(s, k, role, ug)})
+}
+
+// noteRowConv records in RowConvs the function value x, of type got,
+// accepted where the function type want is wanted, when their needs rows
+// differ: a function takes each capability of its own row in the row's
+// order, so the lowering adapts the value to want's row there.
+func noteRowConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) {
+	let gs = underType(s, k, k.facts, got)
+	let ws = underType(s, k, k.facts, want)
+	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig {
+		return
+	}
+	let gops = store.OperandsOf(*s, gs)
+	let wops = store.OperandsOf(*s, ws)
+	if gops.Len() < 3 || wops.Len() < 3 || rowSame(*s, k, gops[gops.Len()-1], wops[wops.Len()-1]) {
+		return
+	}
+	t.RowConvs = t.RowConvs.Append(Conv{At: pnode(k, t.file, x), From: gs, To: ws, Cell: false})
 }
 
 // ErrorReturnIsNoConversion: return e fails with e, an error type;
