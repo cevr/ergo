@@ -35,7 +35,8 @@
       "to": "\t\t} else if c == byte('+') {\n\t\t\tb.WriteByte(byte(' '))\n\t\t\ti = i + 1\n\t\t} else {\n\t\t\tb.WriteByte(c)\n\t\t\ti = i + 1\n\t\t}",
       "rule": "A '+' in a path stays '+': decodePathBody decodes only %XX escapes, as Go's url.PathUnescape does.",
       "killers": [
-        "std/http:law:DecodePathAgreesWithGo"
+        "std/http:law:DecodePathAgreesWithGo",
+        "std/http:law:AgreesWithRecordedGo"
       ]
     },
 {
@@ -47,7 +48,8 @@
       "to": "\t(c >= byte('0') && c <= byte('9')) || (c >= byte('a') && c <= byte('f'))",
       "rule": "A hex digit after '%' is either case, as Go's ishex admits.",
       "killers": [
-        "std/http:law:DecodePathAgreesWithGo"
+        "std/http:law:DecodePathAgreesWithGo",
+        "std/http:law:AgreesWithRecordedGo"
       ]
     },
 {
@@ -59,7 +61,8 @@
       "to": "\t\t} else {",
       "rule": "A '%' that two hex digits do not follow is BadEscape, not a copied byte.",
       "killers": [
-        "std/http:law:DecodePathAgreesWithGo"
+        "std/http:law:DecodePathAgreesWithGo",
+        "std/http:law:AgreesWithRecordedGo"
       ]
     },
 {
@@ -520,7 +523,7 @@
       "to": "\tif false && x.state.Get() == 1 {\n",
       "rule": "End writes the last chunk of a stream once: omitting it leaves the chunked body unterminated, so a raw client cannot read the body whole.",
       "killers": [
-        "std/http:law:ServeAnswersAsGoOverThePipeNetwork"
+        "std/http:law:ServeAgreesWithRecordedGo"
       ]
     },
 {
