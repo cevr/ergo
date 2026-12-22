@@ -1,0 +1,27 @@
+// Exercise the generated RPC Client over an in-process wire and a Tool
+// over the memory providers, so the Api's laws run at the Client too.
+import fstest
+import github.com/cevr/ergo/modules/work/memory
+import github.com/cevr/ergo/modules/work/work
+import rpc
+import scope
+import time
+
+func rpcOver() Client needs work.Api {
+	let held = scope.InForce[work.Api]()
+	NewClient(rpc.Loopback(func(tag string, payload string) string fails rpc.Failed {
+		with held { try Handle(tag, payload) }
+	}))
+}
+
+func rpcTool() work.Tool {
+	let trees = memory.NewCloner()
+	let vcs = memory.VcsOver(trees)
+	memory.Repo(vcs, "/w/base", "main", Map[string, string]{"main.ergo": "func main() {}\n"}, "c0")
+	let p = memory.Providers(trees, []work.Cloner{trees}, memory.NewRegistry(), vcs, fstest.NewMemory(), time.NewManual(1000), "")
+	work.NewTool("/w/base", work.Home("/w/base", ""), "/data", p, "/")
+}
+
+let overTool = context { work.Api: rpcTool() }
+
+let overWire = context { overTool, replace work.Api: rpcOver() }

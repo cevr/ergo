@@ -32,6 +32,10 @@
 
 #include "ergo_rt.h"
 
+/* ergo_task.c's, which this link does not hold: no fiber runs here, so no
+   Wait is stopped; Mach-O's ld refuses it undefined, weak or not. */
+void ergo_unwind_stop(void) {}
+
 extern int64_t ergo_exec_pty_open(int64_t *master_fd, char *slave_path, int64_t slave_cap);
 extern int64_t ergo_exec_pty_size(int64_t fd, int64_t *rows, int64_t *cols, int64_t *xpixels, int64_t *ypixels);
 extern int64_t ergo_exec_pty_resize(int64_t fd, int64_t rows, int64_t cols, int64_t xpixels, int64_t ypixels);
@@ -350,6 +354,25 @@ static void laws_start(void) {
     s = ergo_exec_start(NULL, 0, false, 5000000000, req);
     LAW("start-sleep", s.kind == 0);
     LAW("stop-ends-with-sigterm", ergo_exec_running_stop(s.h) == 128 + SIGTERM);
+    drop(s.text);
+    ergo_rc_drop(s.h, ergo_exec_running_drop_payload);
+
+    /* exited: 0 for a live program, whose bytes stay unread, and it
+       returns for one that always writes; 1 once the program ended. */
+    q.n = 0;
+    sinks(&q, "3", "", "1");
+    cmd(&q, "yes", "", "", 0, NULL);
+    req.ptr = (const uint8_t *)q.p;
+    req.len = q.n;
+    s = ergo_exec_start(NULL, 0, false, 0, req);
+    for (int k = 0; k < 1000; k++) {
+        LAW("exited-of-a-writer", ergo_exec_running_exited(s.h) == 0);
+    }
+    ErgoExecNext c = ergo_exec_running_next(s.h);
+    LAW("exited-keeps-the-unread-bytes", c.ok && !c.stderr_ && c.text.len >= 2 && memcmp(c.text.ptr, "y\n", 2) == 0);
+    drop(c.text);
+    LAW("stop-of-a-writer", ergo_exec_running_stop(s.h) == 137);
+    LAW("exited-after-stop", ergo_exec_running_exited(s.h) == 1);
     drop(s.text);
     ergo_rc_drop(s.h, ergo_exec_running_drop_payload);
 

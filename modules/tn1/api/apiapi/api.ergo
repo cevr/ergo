@@ -1,0 +1,802 @@
+import json
+import jsonschema
+import rpc
+import scope
+import sync
+import ergo.dev/tn1
+import ergo.dev/tn1/api
+import ergo.dev/tn1/suite
+
+// Request is one call of api.Api: a variant per operation, whose fields
+// are the operation's parameters. It is the request every transport carries.
+type Request = ControlRequest{} | ControlStopRequest{} | SeededRequest{Seed int, Width int, Filters int, Taps int, Hidden int} | IdRequest{Weights string} | RunRequest{Weights string, Record string} | VectorsRequest{Dir string} | ScoreRequest{Weights string, Records string, Expected string, Bar suite.Bar} | ProbeRequest{Train string, Calibration string, Holdout string}
+
+// Op is an operation of api.Api: what a policy matches on.
+type Op = ControlOp{} | ControlStopOp{} | SeededOp{} | IdOp{} | RunOp{} | VectorsOp{} | ScoreOp{} | ProbeOp{}
+
+// Reply is the value of an operation: a variant per operation.
+type Reply = ControlReply{Value string} | ControlStopReply{Value string} | SeededReply{Value string} | IdReply{Value string} | RunReply{Value []tn1.Finding} | VectorsReply{Value string} | ScoreReply{Value api.Scored} | ProbeReply{Value api.Probed}
+
+// Failure is a failure of an operation: a variant per failure type of
+// any row, named like the type (its JSON tag).
+type Failure = Unreadable{E api.Unreadable} | BadFile{E tn1.BadFile} | NoFiles{E api.NoFiles} | BelowBar{E api.BelowBar} | BadRow{E tn1.BadRow}
+
+// Outcome is what one call ends in: its operation's value or one of
+// its failures.
+type Outcome = Done{Reply Reply} | Rejected{Failure Failure}
+
+// OpOf is the operation r calls.
+func OpOf(r Request) Op {
+	match r {
+	case ControlRequest:
+		ControlOp
+	case ControlStopRequest:
+		ControlStopOp
+	case SeededRequest:
+		SeededOp
+	case IdRequest:
+		IdOp
+	case RunRequest:
+		RunOp
+	case VectorsRequest:
+		VectorsOp
+	case ScoreRequest:
+		ScoreOp
+	case ProbeRequest:
+		ProbeOp
+	}
+}
+
+// Name is op's name on every transport: the operation's, in kebab case.
+func Name(op Op) string {
+	match op {
+	case ControlOp:
+		"control"
+	case ControlStopOp:
+		"control-stop"
+	case SeededOp:
+		"seeded"
+	case IdOp:
+		"id"
+	case RunOp:
+		"run"
+	case VectorsOp:
+		"vectors"
+	case ScoreOp:
+		"score"
+	case ProbeOp:
+		"probe"
+	}
+}
+
+// Doc is what op does: its doc comment, or its signature.
+func Doc(op Op) string {
+	match op {
+	case ControlOp:
+		"Control is the weights of the narration control."
+	case ControlStopOp:
+		"ControlStop is the narration control's weights with function words left out of the comment."
+	case SeededOp:
+		"Seeded is the weights of a network drawn from seed: the embedding's width (D), the filters (F), their taps (K) and the hidden units (H)."
+	case IdOp:
+		"Id is the model id of a weights file: the SHA-256 of its packed weights."
+	case RunOp:
+		"Run is the findings of a weights file on a record file, in line order."
+	case VectorsOp:
+		"Vectors is the findings of each network of dir/nets on each record of dir/records."
+	case ScoreOp:
+		"Score holds a weights file to a labelled suite: its folder of records and the file of the lines it must flag."
+	case ProbeOp:
+		"Probe fits a network to the train rows, sets its threshold on the calibration rows and counts it on the holdout rows."
+	}
+}
+
+// Schema is the JSON schema of op's arguments: an object whose keys are
+// its parameters' JSON keys, or the fields of its one record parameter.
+func Schema(op Op) json.Value {
+	match op {
+	case ControlOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
+	case ControlStopOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
+	case SeededOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"seed\":{\"type\":\"integer\"},\"width\":{\"type\":\"integer\"},\"filters\":{\"type\":\"integer\"},\"taps\":{\"type\":\"integer\"},\"hidden\":{\"type\":\"integer\"}},\"required\":[\"seed\",\"width\",\"filters\",\"taps\",\"hidden\"]}")
+	case IdOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"weights\":{\"type\":\"string\"}},\"required\":[\"weights\"]}")
+	case RunOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"weights\":{\"type\":\"string\"},\"record\":{\"type\":\"string\"}},\"required\":[\"weights\",\"record\"]}")
+	case VectorsOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}},\"required\":[\"dir\"]}")
+	case ScoreOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"weights\":{\"type\":\"string\"},\"records\":{\"type\":\"string\"},\"expected\":{\"type\":\"string\"},\"bar\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Train\"}},\"required\":[\"_tag\"],\"description\":\"A bar: the least recall and precision a network must reach, in thousandths. A hold-out uses other wording, so its bar is lower.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Holdout\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"weights\",\"records\",\"expected\",\"bar\"]}")
+	case ProbeOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"train\":{\"type\":\"string\"},\"calibration\":{\"type\":\"string\"},\"holdout\":{\"type\":\"string\"}},\"required\":[\"train\",\"calibration\",\"holdout\"]}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case ControlOp:
+		json.Literal("{\"type\":\"string\"}")
+	case ControlStopOp:
+		json.Literal("{\"type\":\"string\"}")
+	case SeededOp:
+		json.Literal("{\"type\":\"string\"}")
+	case IdOp:
+		json.Literal("{\"type\":\"string\"}")
+	case RunOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"line\":{\"type\":\"integer\"},\"score\":{\"type\":\"integer\"},\"permille\":{\"type\":\"integer\"}},\"required\":[\"line\",\"score\",\"permille\"],\"description\":\"Finding is one flagged line: its 1-based number, its score and the probability in thousandths. The host gives it a span (the comment's).\"}}")
+	case VectorsOp:
+		json.Literal("{\"type\":\"string\"}")
+	case ScoreOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"weights\":{\"type\":\"string\",\"description\":\"Weights is the path of the weights file.\"},\"model\":{\"type\":\"string\",\"description\":\"Model is the model id: the SHA-256 of the packed weights.\"},\"d\":{\"type\":\"integer\"},\"f\":{\"type\":\"integer\"},\"k\":{\"type\":\"integer\"},\"h\":{\"type\":\"integer\"},\"packed\":{\"type\":\"integer\",\"description\":\"Packed is the length of the packed weights in bytes.\"},\"bar\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Train\"}},\"required\":[\"_tag\"],\"description\":\"A bar: the least recall and precision a network must reach, in thousandths. A hold-out uses other wording, so its bar is lower.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Holdout\"}},\"required\":[\"_tag\"]}]},\"result\":{\"type\":\"object\",\"properties\":{\"files\":{\"type\":\"integer\"},\"lines\":{\"type\":\"integer\"},\"flagged\":{\"type\":\"integer\"},\"missed\":{\"type\":\"integer\"},\"false\":{\"type\":\"integer\"},\"onCode\":{\"type\":\"integer\"},\"recall\":{\"type\":\"integer\"},\"precision\":{\"type\":\"integer\"},\"notes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"files\",\"lines\",\"flagged\",\"missed\",\"false\",\"onCode\",\"recall\",\"precision\",\"notes\"],\"description\":\"Result is what a network did on a suite. A false finding on a line that holds code (not a comment) fails the suite whatever the counts.\"}},\"required\":[\"weights\",\"model\",\"d\",\"f\",\"k\",\"h\",\"packed\",\"bar\",\"result\"],\"description\":\"Scored is what a network did on a labelled suite.\"}")
+	case ProbeOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"model\":{\"type\":\"string\",\"description\":\"Model is the fitted network's model id.\"},\"packed\":{\"type\":\"integer\",\"description\":\"Packed is the length of its packed weights in bytes.\"},\"counts\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"rule\":{\"type\":\"string\"},\"split\":{\"type\":\"string\"},\"confusion\":{\"type\":\"object\",\"properties\":{\"tp\":{\"type\":\"integer\"},\"fp\":{\"type\":\"integer\"},\"tn\":{\"type\":\"integer\"},\"fn\":{\"type\":\"integer\"},\"onCode\":{\"type\":\"integer\"},\"codeRows\":{\"type\":\"integer\"}},\"required\":[\"tp\",\"fp\",\"tn\",\"fn\",\"onCode\",\"codeRows\"],\"description\":\"Confusion is what a rule did on rows: the narration rows it flagged (TP) and missed (FN), the load-bearing rows it flagged (FP) and let be (TN), and of the CodeRows code lines, the ones it flagged (OnCode).\"}},\"required\":[\"rule\",\"split\",\"confusion\"],\"description\":\"Count is what one rule did on one split of the labelled rows.\"},\"description\":\"Counts is each rule's counts, in the report's order.\"},\"passes\":{\"type\":\"boolean\",\"description\":\"Passes reports whether the fitted network meets the probe's bar.\"},\"shortfall\":{\"type\":\"string\",\"description\":\"Shortfall names each part of the bar it misses.\"}},\"required\":[\"model\",\"packed\",\"counts\",\"passes\",\"shortfall\"],\"description\":\"Probed is the narration probe's report on a network fitted to the rows.\"}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case BadFile:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BadFile\"},\"name\":{\"type\":\"string\"},\"line\":{\"type\":\"integer\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"name\",\"line\",\"reason\"],\"description\":\"BadFile is a record or a network that does not parse.\"}")
+	case BadRow:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BadRow\"},\"line\":{\"type\":\"integer\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"line\",\"reason\"],\"description\":\"BadRow is a line of a rows file that is not a row.\"}")
+	case BelowBar:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BelowBar\"},\"scored\":{\"type\":\"object\",\"properties\":{\"weights\":{\"type\":\"string\",\"description\":\"Weights is the path of the weights file.\"},\"model\":{\"type\":\"string\",\"description\":\"Model is the model id: the SHA-256 of the packed weights.\"},\"d\":{\"type\":\"integer\"},\"f\":{\"type\":\"integer\"},\"k\":{\"type\":\"integer\"},\"h\":{\"type\":\"integer\"},\"packed\":{\"type\":\"integer\",\"description\":\"Packed is the length of the packed weights in bytes.\"},\"bar\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Train\"}},\"required\":[\"_tag\"],\"description\":\"A bar: the least recall and precision a network must reach, in thousandths. A hold-out uses other wording, so its bar is lower.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Holdout\"}},\"required\":[\"_tag\"]}]},\"result\":{\"type\":\"object\",\"properties\":{\"files\":{\"type\":\"integer\"},\"lines\":{\"type\":\"integer\"},\"flagged\":{\"type\":\"integer\"},\"missed\":{\"type\":\"integer\"},\"false\":{\"type\":\"integer\"},\"onCode\":{\"type\":\"integer\"},\"recall\":{\"type\":\"integer\"},\"precision\":{\"type\":\"integer\"},\"notes\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"files\",\"lines\",\"flagged\",\"missed\",\"false\",\"onCode\",\"recall\",\"precision\",\"notes\"],\"description\":\"Result is what a network did on a suite. A false finding on a line that holds code (not a comment) fails the suite whatever the counts.\"}},\"required\":[\"weights\",\"model\",\"d\",\"f\",\"k\",\"h\",\"packed\",\"bar\",\"result\"],\"description\":\"Scored is what a network did on a labelled suite.\"}},\"required\":[\"_tag\",\"scored\"],\"description\":\"BelowBar is a network that does not reach its suite's bar.\"}")
+	case NoFiles:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NoFiles\"},\"dir\":{\"type\":\"string\"},\"suffix\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"dir\",\"suffix\"],\"description\":\"NoFiles is a folder that holds no file whose name ends in Suffix.\"}")
+	case Unreadable:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unreadable\"},\"path\":{\"type\":\"string\"},\"folder\":{\"type\":\"boolean\"}},\"required\":[\"_tag\",\"path\",\"folder\"],\"description\":\"Unreadable is a file or a folder that cannot be read.\"}")
+	}
+}
+
+// Call answers r on the bound api.Api: the operation's value as its
+// Reply, or its typed failure as its Failure. It fails nothing.
+func Call(r Request) Outcome needs api.Api {
+	match r {
+	case ControlRequest:
+		let v = api.Api.Control()
+		Done{Reply: ControlReply{Value: v}}
+	case ControlStopRequest:
+		let v = api.Api.ControlStop()
+		Done{Reply: ControlStopReply{Value: v}}
+	case SeededRequest as x:
+		let v = api.Api.Seeded(x.Seed, x.Width, x.Filters, x.Taps, x.Hidden)
+		Done{Reply: SeededReply{Value: v}}
+	case IdRequest as x:
+		let v = api.Api.Id(x.Weights) catch {
+		case api.Unreadable as e:
+			return Rejected{Failure: Unreadable{E: e}}
+		case tn1.BadFile as e:
+			return Rejected{Failure: BadFile{E: e}}
+		}
+		Done{Reply: IdReply{Value: v}}
+	case RunRequest as x:
+		let v = api.Api.Run(x.Weights, x.Record) catch {
+		case api.Unreadable as e:
+			return Rejected{Failure: Unreadable{E: e}}
+		case tn1.BadFile as e:
+			return Rejected{Failure: BadFile{E: e}}
+		}
+		Done{Reply: RunReply{Value: v}}
+	case VectorsRequest as x:
+		let v = api.Api.Vectors(x.Dir) catch {
+		case api.Unreadable as e:
+			return Rejected{Failure: Unreadable{E: e}}
+		case tn1.BadFile as e:
+			return Rejected{Failure: BadFile{E: e}}
+		case api.NoFiles as e:
+			return Rejected{Failure: NoFiles{E: e}}
+		}
+		Done{Reply: VectorsReply{Value: v}}
+	case ScoreRequest as x:
+		let v = api.Api.Score(x.Weights, x.Records, x.Expected, x.Bar) catch {
+		case api.Unreadable as e:
+			return Rejected{Failure: Unreadable{E: e}}
+		case tn1.BadFile as e:
+			return Rejected{Failure: BadFile{E: e}}
+		case api.NoFiles as e:
+			return Rejected{Failure: NoFiles{E: e}}
+		case api.BelowBar as e:
+			return Rejected{Failure: BelowBar{E: e}}
+		}
+		Done{Reply: ScoreReply{Value: v}}
+	case ProbeRequest as x:
+		let v = api.Api.Probe(x.Train, x.Calibration, x.Holdout) catch {
+		case api.Unreadable as e:
+			return Rejected{Failure: Unreadable{E: e}}
+		case tn1.BadFile as e:
+			return Rejected{Failure: BadFile{E: e}}
+		case tn1.BadRow as e:
+			return Rejected{Failure: BadRow{E: e}}
+		}
+		Done{Reply: ProbeReply{Value: v}}
+	}
+}
+
+// Client provides api.Api by invoking typed per-operation handlers directly:
+// a direct call returns its exact value or declared failure row with no Outcome boxing.
+type Client { opControl func() string, opControlStop func() string, opSeeded func(int, int, int, int, int) string, opId func(string) string fails api.Unreadable | tn1.BadFile, opRun func(string, string) []tn1.Finding fails api.Unreadable | tn1.BadFile, opVectors func(string) string fails api.Unreadable | tn1.BadFile | api.NoFiles, opScore func(string, string, string, suite.Bar) api.Scored fails api.Unreadable | tn1.BadFile | api.NoFiles | api.BelowBar, opProbe func(string, string, string) api.Probed fails api.Unreadable | tn1.BadFile | tn1.BadRow } implements api.Api
+
+// NewClient is the api.Api that invokes inner directly per operation.
+func NewClient(inner api.Api) Client {
+	Client{
+		opControl:     func() string { inner.Control() },
+		opControlStop: func() string { inner.ControlStop() },
+		opSeeded:      func(seed int, width int, filters int, taps int, hidden int) string { inner.Seeded(seed, width, filters, taps, hidden) },
+		opId:          func(weights string) string fails api.Unreadable | tn1.BadFile { try inner.Id(weights) },
+		opRun:         func(weights string, record string) []tn1.Finding fails api.Unreadable | tn1.BadFile { try inner.Run(weights, record) },
+		opVectors:     func(dir string) string fails api.Unreadable | tn1.BadFile | api.NoFiles { try inner.Vectors(dir) },
+		opScore:       func(weights string, records string, expected string, bar suite.Bar) api.Scored fails api.Unreadable | tn1.BadFile | api.NoFiles | api.BelowBar { try inner.Score(weights, records, expected, bar) },
+		opProbe:       func(train string, calibration string, holdout string) api.Probed fails api.Unreadable | tn1.BadFile | tn1.BadRow { try inner.Probe(train, calibration, holdout) },
+	}
+}
+
+// ClientInForce is the api.Api that invokes the provider currently in force.
+func ClientInForce() Client needs api.Api {
+	let held = scope.InForce[api.Api]()
+	Client{
+		opControl:     func() string { with held { api.Api.Control() } },
+		opControlStop: func() string { with held { api.Api.ControlStop() } },
+		opSeeded:      func(seed int, width int, filters int, taps int, hidden int) string { with held { api.Api.Seeded(seed, width, filters, taps, hidden) } },
+		opId:          func(weights string) string fails api.Unreadable | tn1.BadFile { with held { try api.Api.Id(weights) } },
+		opRun:         func(weights string, record string) []tn1.Finding fails api.Unreadable | tn1.BadFile { with held { try api.Api.Run(weights, record) } },
+		opVectors:     func(dir string) string fails api.Unreadable | tn1.BadFile | api.NoFiles { with held { try api.Api.Vectors(dir) } },
+		opScore:       func(weights string, records string, expected string, bar suite.Bar) api.Scored fails api.Unreadable | tn1.BadFile | api.NoFiles | api.BelowBar { with held { try api.Api.Score(weights, records, expected, bar) } },
+		opProbe:       func(train string, calibration string, holdout string) api.Probed fails api.Unreadable | tn1.BadFile | tn1.BadRow { with held { try api.Api.Probe(train, calibration, holdout) } },
+	}
+}
+
+// Control invokes api.Api's Control directly.
+func Control(client Client) string {
+	client.opControl()
+}
+
+// ControlStop invokes api.Api's ControlStop directly.
+func ControlStop(client Client) string {
+	client.opControlStop()
+}
+
+// Seeded invokes api.Api's Seeded directly.
+func Seeded(client Client, seed int, width int, filters int, taps int, hidden int) string {
+	client.opSeeded(seed, width, filters, taps, hidden)
+}
+
+// Id invokes api.Api's Id directly.
+func Id(client Client, weights string) string fails api.Unreadable | tn1.BadFile {
+	try client.opId(weights)
+}
+
+// Run invokes api.Api's Run directly.
+func Run(client Client, weights string, record string) []tn1.Finding fails api.Unreadable | tn1.BadFile {
+	try client.opRun(weights, record)
+}
+
+// Vectors invokes api.Api's Vectors directly.
+func Vectors(client Client, dir string) string fails api.Unreadable | tn1.BadFile | api.NoFiles {
+	try client.opVectors(dir)
+}
+
+// Score invokes api.Api's Score directly.
+func Score(client Client, weights string, records string, expected string, bar suite.Bar) api.Scored fails api.Unreadable | tn1.BadFile | api.NoFiles | api.BelowBar {
+	try client.opScore(weights, records, expected, bar)
+}
+
+// Probe invokes api.Api's Probe directly.
+func Probe(client Client, train string, calibration string, holdout string) api.Probed fails api.Unreadable | tn1.BadFile | tn1.BadRow {
+	try client.opProbe(train, calibration, holdout)
+}
+
+// CheckedClient carries erased api.Api requests over send and validates each
+// Outcome against the requested operation, failing rpc.Transport on a
+// sibling reply or a failure outside the operation's row.
+type CheckedClient { send func(r Request) Outcome fails rpc.Transport }
+
+// NewCheckedClient is the CheckedClient that send answers.
+func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send: send} }
+
+// ControlChecked sends api.Api's Control over send and validates its Outcome.
+func ControlChecked(client CheckedClient) string fails rpc.Transport {
+	match try client.send(ControlRequest) {
+	case Done as done:
+		match done.Reply {
+		case ControlReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Control was answered with the value of another operation"}
+		}
+	case Rejected:
+		return rpc.Transport{Reason: "apiapi: Control was answered with a failure outside its row"}
+	}
+}
+
+// ControlStopChecked sends api.Api's ControlStop over send and validates its Outcome.
+func ControlStopChecked(client CheckedClient) string fails rpc.Transport {
+	match try client.send(ControlStopRequest) {
+	case Done as done:
+		match done.Reply {
+		case ControlStopReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: ControlStop was answered with the value of another operation"}
+		}
+	case Rejected:
+		return rpc.Transport{Reason: "apiapi: ControlStop was answered with a failure outside its row"}
+	}
+}
+
+// SeededChecked sends api.Api's Seeded over send and validates its Outcome.
+func SeededChecked(client CheckedClient, seed int, width int, filters int, taps int, hidden int) string fails rpc.Transport {
+	match try client.send(SeededRequest{Seed: seed, Width: width, Filters: filters, Taps: taps, Hidden: hidden}) {
+	case Done as done:
+		match done.Reply {
+		case SeededReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Seeded was answered with the value of another operation"}
+		}
+	case Rejected:
+		return rpc.Transport{Reason: "apiapi: Seeded was answered with a failure outside its row"}
+	}
+}
+
+// IdChecked sends api.Api's Id over send and validates its Outcome.
+func IdChecked(client CheckedClient, weights string) string fails api.Unreadable | tn1.BadFile | rpc.Transport {
+	match try client.send(IdRequest{Weights: weights}) {
+	case Done as done:
+		match done.Reply {
+		case IdReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Id was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Unreadable as failure:
+			return failure.E
+		case BadFile as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: Id was answered with a failure outside its row"}
+		}
+	}
+}
+
+// RunChecked sends api.Api's Run over send and validates its Outcome.
+func RunChecked(client CheckedClient, weights string, record string) []tn1.Finding fails api.Unreadable | tn1.BadFile | rpc.Transport {
+	match try client.send(RunRequest{Weights: weights, Record: record}) {
+	case Done as done:
+		match done.Reply {
+		case RunReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Run was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Unreadable as failure:
+			return failure.E
+		case BadFile as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: Run was answered with a failure outside its row"}
+		}
+	}
+}
+
+// VectorsChecked sends api.Api's Vectors over send and validates its Outcome.
+func VectorsChecked(client CheckedClient, dir string) string fails api.Unreadable | tn1.BadFile | api.NoFiles | rpc.Transport {
+	match try client.send(VectorsRequest{Dir: dir}) {
+	case Done as done:
+		match done.Reply {
+		case VectorsReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Vectors was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Unreadable as failure:
+			return failure.E
+		case BadFile as failure:
+			return failure.E
+		case NoFiles as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: Vectors was answered with a failure outside its row"}
+		}
+	}
+}
+
+// ScoreChecked sends api.Api's Score over send and validates its Outcome.
+func ScoreChecked(client CheckedClient, weights string, records string, expected string, bar suite.Bar) api.Scored fails api.Unreadable | tn1.BadFile | api.NoFiles | api.BelowBar | rpc.Transport {
+	match try client.send(ScoreRequest{Weights: weights, Records: records, Expected: expected, Bar: bar}) {
+	case Done as done:
+		match done.Reply {
+		case ScoreReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Score was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Unreadable as failure:
+			return failure.E
+		case BadFile as failure:
+			return failure.E
+		case NoFiles as failure:
+			return failure.E
+		case BelowBar as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: Score was answered with a failure outside its row"}
+		}
+	}
+}
+
+// ProbeChecked sends api.Api's Probe over send and validates its Outcome.
+func ProbeChecked(client CheckedClient, train string, calibration string, holdout string) api.Probed fails api.Unreadable | tn1.BadFile | tn1.BadRow | rpc.Transport {
+	match try client.send(ProbeRequest{Train: train, Calibration: calibration, Holdout: holdout}) {
+	case Done as done:
+		match done.Reply {
+		case ProbeReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Probe was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Unreadable as failure:
+			return failure.E
+		case BadFile as failure:
+			return failure.E
+		case BadRow as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: Probe was answered with a failure outside its row"}
+		}
+	}
+}
+
+// Values holds a value of each operation's value type, so a law can
+// answer any operation.
+type Values { Control string, ControlStop string, Seeded string, Id string, Run []tn1.Finding, Vectors string, Score api.Scored, Probe api.Probed }
+
+func inRow(op Op, f Failure) bool {
+	match op {
+	case IdOp:
+		match f {
+		case Unreadable, BadFile:
+			true
+		case _:
+			false
+		}
+	case RunOp:
+		match f {
+		case Unreadable, BadFile:
+			true
+		case _:
+			false
+		}
+	case VectorsOp:
+		match f {
+		case Unreadable, BadFile, NoFiles:
+			true
+		case _:
+			false
+		}
+	case ScoreOp:
+		match f {
+		case Unreadable, BadFile, NoFiles, BelowBar:
+			true
+		case _:
+			false
+		}
+	case ProbeOp:
+		match f {
+		case Unreadable, BadFile, BadRow:
+			true
+		case _:
+			false
+		}
+	case ControlOp, ControlStopOp, SeededOp:
+		false
+	}
+}
+
+// Given is what a law gives a call: a value of each operation's value
+// type, a failure, and whether the call fails with it.
+type Given { Values Values, Failure Failure, Failing bool }
+
+// OutcomeOf is the Outcome g gives r: its failure when g fails and the
+// failure is in the row of r's operation, else the operation's value
+// from g. It is always an Outcome r's operation can have.
+func OutcomeOf(r Request, g Given) Outcome {
+	if g.Failing && inRow(OpOf(r), g.Failure) {
+		return Rejected{Failure: g.Failure}
+	}
+	match r {
+	case ControlRequest:
+		Done{Reply: ControlReply{Value: g.Values.Control}}
+	case ControlStopRequest:
+		Done{Reply: ControlStopReply{Value: g.Values.ControlStop}}
+	case SeededRequest:
+		Done{Reply: SeededReply{Value: g.Values.Seeded}}
+	case IdRequest:
+		Done{Reply: IdReply{Value: g.Values.Id}}
+	case RunRequest:
+		Done{Reply: RunReply{Value: g.Values.Run}}
+	case VectorsRequest:
+		Done{Reply: VectorsReply{Value: g.Values.Vectors}}
+	case ScoreRequest:
+		Done{Reply: ScoreReply{Value: g.Values.Score}}
+	case ProbeRequest:
+		Done{Reply: ProbeReply{Value: g.Values.Probe}}
+	}
+}
+
+func scripted(g Given, sent sync.Ref[[]Request]) Client {
+	Client{
+		opControl: func() string {
+			sent.Update(func(rs []Request) []Request { rs.Append(ControlRequest) })
+			g.Values.Control
+		},
+		opControlStop: func() string {
+			sent.Update(func(rs []Request) []Request { rs.Append(ControlStopRequest) })
+			g.Values.ControlStop
+		},
+		opSeeded: func(seed int, width int, filters int, taps int, hidden int) string {
+			sent.Update(func(rs []Request) []Request { rs.Append(SeededRequest{Seed: seed, Width: width, Filters: filters, Taps: taps, Hidden: hidden}) })
+			g.Values.Seeded
+		},
+		opId: func(weights string) string fails api.Unreadable | tn1.BadFile {
+			sent.Update(func(rs []Request) []Request { rs.Append(IdRequest{Weights: weights}) })
+			if g.Failing {
+				match g.Failure {
+				case Unreadable as err:
+					return err.E
+				case BadFile as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Id
+		},
+		opRun: func(weights string, record string) []tn1.Finding fails api.Unreadable | tn1.BadFile {
+			sent.Update(func(rs []Request) []Request { rs.Append(RunRequest{Weights: weights, Record: record}) })
+			if g.Failing {
+				match g.Failure {
+				case Unreadable as err:
+					return err.E
+				case BadFile as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Run
+		},
+		opVectors: func(dir string) string fails api.Unreadable | tn1.BadFile | api.NoFiles {
+			sent.Update(func(rs []Request) []Request { rs.Append(VectorsRequest{Dir: dir}) })
+			if g.Failing {
+				match g.Failure {
+				case Unreadable as err:
+					return err.E
+				case BadFile as err:
+					return err.E
+				case NoFiles as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Vectors
+		},
+		opScore: func(weights string, records string, expected string, bar suite.Bar) api.Scored fails api.Unreadable | tn1.BadFile | api.NoFiles | api.BelowBar {
+			sent.Update(func(rs []Request) []Request { rs.Append(ScoreRequest{Weights: weights, Records: records, Expected: expected, Bar: bar}) })
+			if g.Failing {
+				match g.Failure {
+				case Unreadable as err:
+					return err.E
+				case BadFile as err:
+					return err.E
+				case NoFiles as err:
+					return err.E
+				case BelowBar as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Score
+		},
+		opProbe: func(train string, calibration string, holdout string) api.Probed fails api.Unreadable | tn1.BadFile | tn1.BadRow {
+			sent.Update(func(rs []Request) []Request { rs.Append(ProbeRequest{Train: train, Calibration: calibration, Holdout: holdout}) })
+			if g.Failing {
+				match g.Failure {
+				case Unreadable as err:
+					return err.E
+				case BadFile as err:
+					return err.E
+				case BadRow as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Probe
+		},
+	}
+}
+
+func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
+	match r {
+	case ControlRequest:
+		let v = ControlChecked(client) catch {
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: ControlReply{Value: v}}
+	case ControlStopRequest:
+		let v = ControlStopChecked(client) catch {
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: ControlStopReply{Value: v}}
+	case SeededRequest as x:
+		let v = SeededChecked(client, x.Seed, x.Width, x.Filters, x.Taps, x.Hidden) catch {
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: SeededReply{Value: v}}
+	case IdRequest as x:
+		let v = IdChecked(client, x.Weights) catch {
+		case api.Unreadable as e:
+			return Rejected{Failure: Unreadable{E: e}}
+		case tn1.BadFile as e:
+			return Rejected{Failure: BadFile{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: IdReply{Value: v}}
+	case RunRequest as x:
+		let v = RunChecked(client, x.Weights, x.Record) catch {
+		case api.Unreadable as e:
+			return Rejected{Failure: Unreadable{E: e}}
+		case tn1.BadFile as e:
+			return Rejected{Failure: BadFile{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: RunReply{Value: v}}
+	case VectorsRequest as x:
+		let v = VectorsChecked(client, x.Dir) catch {
+		case api.Unreadable as e:
+			return Rejected{Failure: Unreadable{E: e}}
+		case tn1.BadFile as e:
+			return Rejected{Failure: BadFile{E: e}}
+		case api.NoFiles as e:
+			return Rejected{Failure: NoFiles{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: VectorsReply{Value: v}}
+	case ScoreRequest as x:
+		let v = ScoreChecked(client, x.Weights, x.Records, x.Expected, x.Bar) catch {
+		case api.Unreadable as e:
+			return Rejected{Failure: Unreadable{E: e}}
+		case tn1.BadFile as e:
+			return Rejected{Failure: BadFile{E: e}}
+		case api.NoFiles as e:
+			return Rejected{Failure: NoFiles{E: e}}
+		case api.BelowBar as e:
+			return Rejected{Failure: BelowBar{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: ScoreReply{Value: v}}
+	case ProbeRequest as x:
+		let v = ProbeChecked(client, x.Train, x.Calibration, x.Holdout) catch {
+		case api.Unreadable as e:
+			return Rejected{Failure: Unreadable{E: e}}
+		case tn1.BadFile as e:
+			return Rejected{Failure: BadFile{E: e}}
+		case tn1.BadRow as e:
+			return Rejected{Failure: BadRow{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: ProbeReply{Value: v}}
+	}
+}
+
+// CallIsTheOperation: Call(r) calls r's operation once, with r's
+// arguments, and answers its value or failure as r's own Outcome.
+law CallIsTheOperation(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let got = with context { api.Api: scripted(g, sent) } { Call(r) }
+	got == want && sent.Get() == []Request{r}
+}
+
+// ClientIsCall: a direct Client and a CheckedClient over Call both
+// answer each call as the provider Call is bound to does.
+law ClientIsCall(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let inner = scripted(g, sent)
+	let outer = NewClient(inner)
+	let got = with context { api.Api: outer } { Call(r) }
+	let sentChecked = sync.NewRef[[]Request]([]Request{})
+	let innerChecked = scripted(g, sentChecked)
+	let checked = NewCheckedClient(func(q Request) Outcome fails rpc.Transport {
+		with context { api.Api: innerChecked } { Call(q) }
+	})
+	let gotChecked = callChecked(checked, r) catch {
+	case rpc.Transport:
+		return false
+	}
+	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case ControlReply as reply:
+			fitsJSON(ReplySchema(ControlOp), json.Literal(rpc.Encode(reply.Value)))
+		case ControlStopReply as reply:
+			fitsJSON(ReplySchema(ControlStopOp), json.Literal(rpc.Encode(reply.Value)))
+		case SeededReply as reply:
+			fitsJSON(ReplySchema(SeededOp), json.Literal(rpc.Encode(reply.Value)))
+		case IdReply as reply:
+			fitsJSON(ReplySchema(IdOp), json.Literal(rpc.Encode(reply.Value)))
+		case RunReply as reply:
+			fitsJSON(ReplySchema(RunOp), json.Literal(rpc.Encode(reply.Value)))
+		case VectorsReply as reply:
+			fitsJSON(ReplySchema(VectorsOp), json.Literal(rpc.Encode(reply.Value)))
+		case ScoreReply as reply:
+			fitsJSON(ReplySchema(ScoreOp), json.Literal(rpc.Encode(reply.Value)))
+		case ProbeReply as reply:
+			fitsJSON(ReplySchema(ProbeOp), json.Literal(rpc.Encode(reply.Value)))
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case BadFile as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BadFile", json.Literal(rpc.Encode(failure.E))))
+		case BadRow as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BadRow", json.Literal(rpc.Encode(failure.E))))
+		case BelowBar as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BelowBar", json.Literal(rpc.Encode(failure.E))))
+		case NoFiles as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NoFiles", json.Literal(rpc.Encode(failure.E))))
+		case Unreadable as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unreadable", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
+}
