@@ -242,14 +242,15 @@ func call(m mut Machine, fi int, args []V) Result {
 	fb.r
 }
 
-// runFiber runs fb until its last frame ends (true, its end in fb.r) or
-// it parks (false). A stop ends the wait fb parked in. When that wait is
-// masked (fiberMasked) or for a held Ref the stop reaches the tasks below fb at once and is
-// held for fb itself (fiberStopHeld). An exit action's frame ends by it
-// once its actions have run (fiberLeaveStops), as runtime/rt's ScopeExit
+// runFiber runs fb until its last frame ends (true, its end in fb.r) or it
+// parks (false). A stop ends the wait fb parked in. When that wait is masked
+// (fiberMasked) or for a held Ref the stop reaches the tasks below fb at once
+// and is held for fb itself (fiberStopHeld). An exit action's frame ends by
+// it once its actions have run (fiberLeaveStops), as runtime/rt's ScopeExit
 // lets a stop win over a value or a failure; a defect stands. After a Ref's
-// Update, or a use of a Ref fb waited for (handleRefWaits), what follows
-// runs on (late) to the next wait fb parks in, however deep. A spent budget needs no wait: it ends each unmasked frame.
+// Update, or a use of a Ref fb waited for (handleRefWaits), what follows runs
+// on (late) to the next wait fb parks in, however deep. A spent budget needs
+// no wait: it ends each unmasked frame.
 func runFiber(m mut Machine, fb mut fiber) bool {
 	let mut r = fb.r
 	let mut late = false
