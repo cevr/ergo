@@ -23,6 +23,7 @@
       "to": "\t\t\tb = b\n",
       "rule": "join puts sep between each pair of parts, as Go's Join.",
       "killers": [
+        "std/strings:law:AgreesWithRecordedGo",
         "std/strings:law:SplitAgreesWithGo"
       ]
     },
@@ -328,6 +329,18 @@
       "rule": "stdlib.md strings 6: FieldsFunc splits at the runes sep accepts. The from moved to the pure-Ergo body this unit gave FieldsFunc (it was a Go call).",
       "killers": [
         "std/strings:law:FieldsFuncAndTrimFuncAgree"
+      ]
+    },
+    {
+      "name": "strings-recorded-case-run-ignores-stride",
+      "origin": "wf10 STD-STRINGS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS",
+      "file": "std/strings/native.ergo",
+      "decl": "mapRune",
+      "from": "\t\t\tif (r-t[4*m])%t[4*m+2] == rune(0) {\n",
+      "to": "\t\t\tif (r-t[4*m])%t[4*m+2] >= rune(0) {\n",
+      "rule": "A case run of stride 2 moves every other rune, as Go's unicode.ToLower and ToUpper do.",
+      "killers": [
+        "std/strings:law:AgreesWithRecordedGo"
       ]
     }
   ]
