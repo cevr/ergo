@@ -29,6 +29,15 @@ __attribute__((weak)) void ergo_park(void);
 __attribute__((weak)) void ergo_wake(ErgoFiber *f);
 __attribute__((weak)) void ergo_yield(void);
 __attribute__((weak)) bool ergo_fiber_stopping(void);
+__attribute__((weak)) void ergo_unwind_stop(void);
+
+/* A wait its fiber's stop ended, its waiter out of the heap and no lock
+   held: the fiber unwinds here. It returns only with no boundary open. */
+__attribute__((noinline, cold)) static void timeline_stopped(void) {
+    if (ergo_unwind_stop != NULL) {
+        ergo_unwind_stop();
+    }
+}
 __attribute__((weak)) void ergo_timer_arm_idle(ErgoIoOp *op, void (*fire)(ErgoIoOp *op, bool fired));
 __attribute__((weak)) bool ergo_timer_disarm_idle(ErgoIoOp *op);
 /* ergo_tokens.c's, linked when the program arms a StopAfter alarm. */
@@ -279,8 +288,9 @@ static void timeline_arm_settle(ErgoTimeline *l) {
 /* Wait(d): a d of zero or less returns at once. On a fiber it parks on the
    timeline's min-heap until its deadline is reached by Advance (a
    VirtualClock's scheduler settle) or a stop wakes it; a stopped waiter
-   unlinks its node under the lock and returns, the caller observing the
-   stop at its next point. Off a fiber a VirtualClock moves its time by d
+   unlinks its node under the lock and unwinds here (ergo_unwind_stop), as
+   Go's Sleep raises its interruption: the caller runs no further code. It
+   returns only to a fiber with no boundary open. Off a fiber a VirtualClock moves its time by d
    (the single-task runtime's one legal schedule) and a Manual's wait is
    the would-park defect. */
 void ergo_timeline_wait(void *h, int64_t d) {
@@ -302,6 +312,7 @@ void ergo_timeline_wait(void *h, int64_t d) {
     ergo_lock(&l->lock);
     if (ergo_fiber_stopping != NULL && ergo_fiber_stopping()) {
         ergo_unlock(&l->lock);
+        timeline_stopped();
         return;
     }
     TimelineWaiter w;
@@ -339,6 +350,7 @@ void ergo_timeline_wait(void *h, int64_t d) {
                 ergo_handle_drop(gone->tl);
                 ergo_free(gone);
             }
+            timeline_stopped();
             return;
         }
         ergo_unlock(&l->lock);
