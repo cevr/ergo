@@ -1,0 +1,14 @@
+type Cell[T] {
+	Get() T,
+	Size(v T) int,
+
+	law Sized(v T) { Size(v) == Size(v) && Size(Get()) == 2 },
+}
+
+type box { n int } implements Cell[[]int]
+
+func Get(b box) []int { []int{b.n, 1} }
+
+func Size(b box, v []int) int { v.Len() + b.n }
+
+let onBox = context { Cell[[]int]: box{n: 0} }

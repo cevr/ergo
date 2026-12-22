@@ -1,0 +1,6 @@
+property zzprobe/slice.Cell.Sized/for/box tape h1:3D6dMbUDbaZV2FJdLbAzXDHZbghRtgZ5XZyaoRONvOE= 0,1
+property zzprobe/witness.Cell.Pos/for/box tape h1:XBwdV+uBiDInlyN/Ermej04fVjBDn0+R5iHBf5E/c9Y= -
+property zzprobe/witness.Cell.Pos/for/pair tape h1:wwJPuvpNRExfHNQrbDDsc9UqFjYrIzgKPL24W16W9vw= -
+property zzprobe/witness.Cell.Two/for/box tape h1:XBwdV+uBiDInlyN/Ermej04fVjBDn0+R5iHBf5E/c9Y= -
+property zzprobe/witness.Cell.Two/for/pair tape h1:wwJPuvpNRExfHNQrbDDsc9UqFjYrIzgKPL24W16W9vw= -
+property zzprobe/xpkg.basic2.Cell.Never/for/box tape h1:WPqOdbB/CQJEY1fPBWOWJVWH1gUYgp1Zl4pX9nn4jPI= 1

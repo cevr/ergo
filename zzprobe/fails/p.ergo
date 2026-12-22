@@ -1,0 +1,30 @@
+type Act { N int }
+
+type Obs { N int }
+
+type Stage[A, V comparable] {
+	Settle(),
+	Show() V,
+	Do(a A),
+	
+	law Stable() { Show() == Show() },
+}
+
+type st { base int } implements Stage[Act, Obs]
+
+func Settle(s st) { let _ = s }
+
+func Show(s st) Obs { Obs{N: s.base} }
+
+func Do(s st, a Act) { let _ = (s, a) }
+
+type Missing { At int }
+
+func open(b int) st fails Missing {
+	if b < 0 {
+		fail Missing{At: b}
+	}
+	st{base: b}
+}
+
+let onOk = context fails Missing { Stage[Act, Obs]: try open(1) }

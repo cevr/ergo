@@ -1,0 +1,20 @@
+type Cell[T comparable] {
+	Get() T,
+	Is(v T) bool,
+
+	law Good() { Is(Get()) },
+}
+
+type a { n int } implements Cell[int]
+
+func Get(x a) int { x.n }
+
+func Is(x a, v int) bool { v == x.n }
+
+type b { s string } implements Cell[string]
+
+func Get(x b) string { x.s }
+
+func Is(x b, v string) bool { v != x.s }
+
+let onBoth = context { Cell[int]: a{n: 1}, Cell[string]: b{s: "q"} }

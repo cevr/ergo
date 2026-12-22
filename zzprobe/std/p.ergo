@@ -1,0 +1,17 @@
+import testing
+
+type Act { N int }
+
+type Obs { N int }
+
+type st { base int } implements testing.Stage[Act, Obs]
+
+func Settle(s st) { let _ = s }
+
+func Show(s st) Obs { Obs{N: s.base} }
+
+func Do(s st, a Act) fails testing.Refused { let _ = (s, a) }
+
+func Advance(s st, d duration) { let _ = (s, d) }
+
+let onSt = context { testing.Stage[Act, Obs]: st{base: 3} }

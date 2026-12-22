@@ -1,0 +1,11 @@
+import zzprobe/basic2
+
+type Word { n int, pad int }
+
+type box { w basic2.Word } implements basic2.Cell[basic2.Word]
+
+func Get(b box) basic2.Word { b.w }
+
+let onBox = context { basic2.Cell[basic2.Word]: box{w: basic2.Word{Pad: "p", N: 3}} }
+
+func Use(w Word) int { w.n + w.pad }

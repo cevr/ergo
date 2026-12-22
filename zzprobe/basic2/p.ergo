@@ -1,0 +1,8 @@
+type Word { Pad string, N int }
+
+type Cell[T comparable] {
+	Get() T,
+
+	law Same(v T) { Get() == Get() && v == v },
+	law Never(v T) { Get() == v },
+}

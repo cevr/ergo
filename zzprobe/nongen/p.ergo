@@ -1,0 +1,11 @@
+type Meter {
+	Read() int,
+
+	law Pos(k int) { Read() > 0 },
+}
+
+type gauge { n int } implements Meter
+
+func Read(g gauge) int { g.n }
+
+let onMeter = context { Meter: gauge{n: 1} }

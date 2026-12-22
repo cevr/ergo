@@ -1,0 +1,30 @@
+type Sized {
+	Size() int,
+}
+
+type word { s string } implements Sized
+
+func Size(w word) int { w.s.Len() }
+
+type Cell[T Sized] {
+	Get() T,
+
+	law Pos() { Get().Size() == 1 },
+	law Two() { Get().Size() == 2 },
+}
+
+type box { n word } implements Cell[word]
+
+func Get(b box) word { b.n }
+
+let onBox = context { Cell[word]: box{n: word{s: "a"}} }
+
+type count { n int } implements Sized
+
+func Size(c count) int { c.n }
+
+type pair { c count } implements Cell[count]
+
+func Get(p pair) count { p.c }
+
+let onPair = context { Cell[count]: pair{c: count{n: 2}} }

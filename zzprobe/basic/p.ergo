@@ -1,0 +1,11 @@
+type Cell[T comparable] {
+	Get() T,
+
+	law Same(v T) { Get() == Get() && v == v },
+}
+
+type box { n string } implements Cell[string]
+
+func Get(b box) string { b.n }
+
+let onBox = context { Cell[string]: box{n: "a"} }
