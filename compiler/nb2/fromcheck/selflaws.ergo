@@ -479,10 +479,8 @@ func receiverArgs(s store.Store, p0 dense.ID[store.TKey], ctArgs []int, n int) o
 law AProviderWithRowParametersBindsItsOperations(seed int) {
 	let (lib, main, want) = selflawsRowProgram(seed)
 	let (got, why) = selflawsRowRun(lib, main)
-	if why != "" || got != want {
-		assert "\(lib)\n--- main ---\n\(main)" == "\(want), not \(got) \(why)"
-	}
-	true
+	assert why == ""
+	got == want
 }
 
 // ARowOfTwoMembersBindsNoRowParameter: of a receiver P[R], R is the
