@@ -1644,6 +1644,9 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		isOpRecv = true
 		note(k, t, se.X, o.Value)
 		t.Caps = t.Caps.Append(CapCall{Call: pnode(k, t.file, x), T: o.Value})
+		if callReleasesProvider(s, k, o.Value, name) {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(nodeText(k.Parsed[t.file], unparen(tr, fun))) releases the capability's provider, which the with that built it releases when its block ends (resources.md R24, Context ownership); a capability's Close is not called"})
+		}
 		addUse(t, o.Value)
 		o.Value
 	case option.None:
@@ -1714,6 +1717,113 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			option.None
 		}
 	}
+}
+
+// callReleasesProvider is whether name, called on the capability of
+// operation type op, is the release of the prelude's Closer that op is or
+// includes: every provider of such a capability is a resource the with
+// that built it releases when its block ends (resources.md R24), so the
+// call would release it twice and is S108 at the call, in a function, a
+// function literal or a law alike (stage 0's capabilityCloses). The
+// operation's name is read from Closer's role, not spelled here.
+func callReleasesProvider(s mut store.Store, k Pkg, op dense.ID[store.TKey], name string) bool {
+	let mut closer = dense.NoID[store.TKey]()
+	if callIsCloser(*s, k, op) {
+		closer = dense.OptOf(op)
+	} else {
+		match callRoleOf(s, k, op) {
+		case option.Some{role}:
+			for inc in role.Includes {
+				if callIsCloser(*s, k, inc) {
+					closer = dense.OptOf(inc)
+					break
+				}
+			}
+		case option.None:
+		}
+	}
+	match dense.Unpack(closer) {
+	case option.Some{c}:
+		match callRoleOf(s, k, c) {
+		case option.Some{role}:
+			for m in role.Members {
+				if m.Name == name && !m.Fallible {
+					return true
+				}
+			}
+			false
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+// ACapabilitysCloseIsRefused: a call of the Close of a capability whose
+// operation type is the prelude's Closer or includes it (type R {
+// ..Closer }, its operations read from the prelude's interface) is S108
+// at the call, in a function, a function literal and a law alike, inside
+// the with that owns the capability or not; the Close of an operation
+// type that does not include Closer is an ordinary operation.
+law ACapabilitysCloseIsRefused(form uint8, via uint8) {
+	let op = match int(via) % 3 {
+	case 0:
+		"Closer"
+	case 1:
+		"R"
+	case _:
+		"Q"
+	}
+	let call = "\(op).Close()"
+	let body = match int(form) % 3 {
+	case 0:
+		"func f() needs \(op) { \(call) }\n"
+	case 1:
+		"func f() needs \(op) {\n\tlet g = func() { \(call) }\n\tg()\n}\n"
+	case _:
+		"type First {} implements \(op)\n\nfunc Close(_ First) {}\n\nlet Releasing = context { \(op): First }\n\nlaw Twice() { with Releasing { \(call); true } }\n"
+	}
+	let src = "type R { ..Closer }\n\ntype Q { Close() }\n\n" + body
+	let want = if op == "Q" { "" } else { "\(strings.Index(src, call)) S108 \(op).Close releases the capability's provider, which the with that built it releases when its block ends (resources.md R24, Context ownership); a capability's Close is not called" }
+	callCloseDiags(src) == want
+}
+
+// callCloseDiags is the S108 lookup findings of src's package p, loaded
+// against a prelude that declares Closer, its interface after the
+// imports' as the loaders give it (load.loadPaths).
+func callCloseDiags(src string) string {
+	let preSrc = "type Closer {\n\town Close(),\n}\n"
+	let preFiles = []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preSrc)}}
+	let prePs = bind.BuildParents(preFiles)
+	let (preBound, preU) = bind.Bind(bind.Collect("prelude", preFiles), []store.Frozen{}, prePs, preFiles, 1)
+	let mut preS = preBound
+	let preK = Load(&preS, preFiles, preU, prePs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let preParsed = []syntax.Parsed{preFiles[0].Parsed}
+	let preIface = types.Interface(preBound, preParsed, preK.Kinds, preK.Ext, []types.Foreign{}, []types.Iface{})
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Closer", Arity: 0, Path: "prelude", Print: "Closer", Key: "prelude.Closer", Variants: []int{}, VarArgs: [][]int{}}}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{preIface}, false)
+	let k = WithDeps(k0, []Dep{Dep{Path: "prelude", S: preS, K: preK}})
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		if d.Code == "S108" {
+			out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+		}
+	}
+	strings.Join(out, "\n")
+}
+
+// callIsCloser is whether t is the prelude's Closer, the release
+// contract (resources.md R1), as the foreign table names it.
+func callIsCloser(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(s, t)
+	let f = if kind == store.KForeign { store.ArgOf(s, t) } else { -1 }
+	f >= 0 && f < k.Foreign.Len() && k.Foreign[f].Path == "prelude" && k.Foreign[f].Name == "Closer"
 }
 
 // MethodCallTakesWrittenTypeArguments: x.f[T]() is typed as f[T](x): the

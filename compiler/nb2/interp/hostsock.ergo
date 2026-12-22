@@ -34,6 +34,7 @@
 // The state is a field of the run's hostState: a case's sockets end with
 // its run and the next case starts with none.
 
+import compiler/nb2/mir
 import fs
 import fstest
 import option
@@ -1019,4 +1020,148 @@ law ASocketOutsideTheConfinementIsRefused(a uint8, b uint8, c uint8, d uint8, si
 	let mem = fstest.NewMemory()
 	let ip = if six { []int{int(a), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, int(d)} } else { []int{int(a), int(b), int(c), int(d)} }
 	with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } { hostsockRefuses(ip, six, int(port), leaf) }
+}
+
+// CallSockets is CallHost of a law case that runs in no test folder under
+// a context that needs TestLoopback (rows.md, Test loopback): the case
+// holds the runtime's stream sockets on 127.0.0.1 and ::1, answered by the
+// in-memory model (hostsockDo) as a case in a test folder has them, and
+// nothing else: a Unix socket, every file, process, clock and command
+// operation is refused by name (hostsockOnly). It needs no capability, so
+// no path of it reaches the host; the model's Unix names would stat the
+// files of a memory folder of its own, which no TCP call reads.
+func CallSockets(m mut Machine, fi int, args []V, inits bool) Result {
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Entries: mem } { hostsockOnlyRun(m, fi, args, inits) }
+}
+
+// hostsockOnlyRun is CallSockets in the memory folder in force: callHostIn
+// and driveHost with hostsockOnly as the host.
+func hostsockOnlyRun(m mut Machine, fi int, args []V, inits bool) Result needs fs.Files | fs.Entries {
+	m.hostWait = true
+	let mut st = newHostState()
+	if inits {
+		initHostGlobals(m)
+		for ii in m.P.Inits {
+			let mut fb = newFiber(m, ii, []V{}, false)
+			for !fb.done {
+				match stepUntilHost(m, &fb) {
+				case option.Some as req:
+					let (op, raw) = req.Value
+					let answer = hostsockOnly(&st, op, raw)
+					if answer.Op == testfolderRefusedOp {
+						return defect(answer.Str)
+					}
+					if answer.Op == hostsockWaitOp {
+						return defect(hostsockWaitWhy(op))
+					}
+					resumeHost(m, &fb, answer)
+				case option.None:
+				}
+			}
+			if fb.r.Kind != RValue {
+				return flatResult(fb.r)
+			}
+		}
+	}
+	startMain(m, fi, args)
+	let mut more = true
+	for more {
+		match schedule(m) {
+		case option.Some as req:
+			let (op, raw) = req.Value
+			let answer = hostsockOnly(&st, op, raw)
+			if answer.Op == testfolderRefusedOp {
+				m.end = defect(answer.Str)
+				m.queue = []fiber{}
+				more = false
+				continue
+			}
+			if answer.Op == hostsockWaitOp {
+				if hostsockAsleep(*m, &st) && !timelineWake(m) {
+					m.end = defect(hostsockWaitWhy(op))
+					m.queue = []fiber{}
+					more = false
+					continue
+				}
+				hostsockPark(m)
+				continue
+			}
+			m.idle = 0
+			resumeQueued(m, answer)
+		case option.None:
+			more = false
+		}
+	}
+	flatResult(m.end)
+}
+
+// hostsockOnly is the sockets-only host's answer to the host operation op
+// of raw: the model's, for a socket call (hostsockTakes) of a TCP socket,
+// and a refusal that names op for anything else (a Unix socket's socket
+// call among them).
+func hostsockOnly(st mut hostState, op string, raw []V) HostOp needs fs.Files | fs.Entries {
+	let at = hostArgsText(op, raw)
+	if op == "ergo_net_socket" && raw[0].N == 1 {
+		return HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: hostsockOnlyUnixWhy, Strs: []string{}}
+	}
+	if op != "ergo_fs_remove" && op != "ergo_fs_open_bounded" {
+		match hostsockAsk(st, op, raw, at, "") {
+		case option.Some as s:
+			return s.Value
+		case option.None:
+		}
+	}
+	HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: hostsockOnlyWhy(op), Strs: []string{}}
+}
+
+// hostsockOnlyUnixWhy is the sockets-only host's refusal of a Unix socket:
+// TestLoopback licenses loopback TCP, and a Unix name is a file.
+let hostsockOnlyUnixWhy = "nb2 interp: a Unix socket of a case in no test folder: TestLoopback licenses loopback TCP only"
+
+// hostsockOnlyWhy is the sockets-only host's refusal of op.
+func hostsockOnlyWhy(op string) string {
+	"nb2 interp: a host operation (" + op + ") of a case in no test folder: its context's TestLoopback licenses loopback sockets only"
+}
+
+// hostsockOnlyProgram is Main performing one host operation of the class
+// cls (0 a TCP socket, 1 a Unix socket, 2 a file write, 3 the process id)
+// and returning its answer (a socket call's is its descriptor and errno).
+func hostsockOnlyProgram(cls int) mir.Program {
+	let num = func(d int, k int) mir.Ins { mir.Ins{Op: mir.OConst, D: d, A: -1, B: -1, C: -1, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	let ext = func(d int, xs []int, s string) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	let str = func(d int, a int) mir.Ins { mir.Ins{Op: mir.OStr, D: d, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let ret = func(a int) mir.Ins { mir.Ins{Op: mir.ORet, D: -1, A: a, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""} }
+	let code = match cls {
+	case 0 | 1:
+		[]mir.Ins{num(0, if cls == 0 { 2 } else { 1 }), num(1, 524289), ext(2, []int{0, 1}, "ergo_net_socket"), ret(2)}
+	case 2:
+		[]mir.Ins{str(0, 0), str(1, 1), num(2, 420), num(3, 0), ext(4, []int{0, 1, 2, 3}, "ergo_fs_write_file"), ret(4)}
+	case _:
+		[]mir.Ins{ext(0, []int{}, "ergo_os_getpid"), ret(0)}
+	}
+	let f = mir.NewFunc("Main", 0, []int{mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{"f", "x"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// TheSocketsHostHoldsLoopbackTCPOnly: on CallSockets a TCP socket call is
+// the model's (descriptor 3, errno 0), and a Unix socket, a file write and
+// the process id are each refused by the name of what they asked; the
+// run records the one answer it gave on its tape and nothing else.
+//
+// Kills mutant 'interp-hostsock-the-sockets-host-admits-a-unix-socket'.
+law TheSocketsHostHoldsLoopbackTCPOnly(cls uint8) {
+	let c = int(cls % 4)
+	let mut m = New(hostsockOnlyProgram(c), 100000)
+	let r = CallSockets(&m, 0, []V{}, true)
+	match c {
+	case 0:
+		r.Kind == RValue && r.V.Xs.Len() == 2 && r.V.Xs[0].N == 3 && r.V.Xs[1].N == 0 && m.Tape.Len() == 1
+	case 1:
+		r.Kind == RDefect && r.Msg == hostsockOnlyUnixWhy && m.Tape.Len() == 0
+	case 2:
+		r.Kind == RDefect && r.Msg == hostsockOnlyWhy("ergo_fs_write_file") && m.Tape.Len() == 0
+	case _:
+		r.Kind == RDefect && r.Msg == hostsockOnlyWhy("ergo_os_getpid") && m.Tape.Len() == 0
+	}
 }

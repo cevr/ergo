@@ -104,7 +104,7 @@ About 96 more are scheduler wake-ups (futex) around the fsyncs. This round repor
 
 ### A remote call
 
-`fleet callcost STORE N` starts b and deposits 1, N times, through `accountfleet.Remote` over HTTP. Its Go floor is `testdata/netrpc`: the same Deposit between two processes, over Go's `net/rpc` (`netrpc rpc N`), and over `net/http` with `encoding/json` on the remote link's wire shape (`netrpc http N`). The method is the one above, with both processes counted (perf follows the child): `perf stat -e instructions:u`, `GOMAXPROCS=1`, a run of 2000 calls minus a run of 1000, divided by 1000, the median of three. Measured at FLEET-REMOTE-CALL r1:
+`fleet callcost STORE N` starts b and deposits 1, N times, through `accountfleet.Remote` over HTTP. Its Go floor is `benchmarks/rivals/go/fleet/netrpc`: the same Deposit between two processes, over Go's `net/rpc` (`netrpc rpc N`), and over `net/http` with `encoding/json` on the remote link's wire shape (`netrpc http N`). The method is the one above, with both processes counted (perf follows the child): `perf stat -e instructions:u`, `GOMAXPROCS=1`, a run of 2000 calls minus a run of 1000, divided by 1000, the median of three. Measured at FLEET-REMOTE-CALL r1:
 
 | Per remote call | Instructions | Over net/rpc |
 | --- | ---: | ---: |

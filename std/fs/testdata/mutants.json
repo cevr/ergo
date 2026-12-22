@@ -88,9 +88,9 @@
       "to": "src[i].Name >= src[j].Name",
       "rule": "scanDirHost sorts the children by Name ascending, as FSScanDir does; the kernel's order is not that. (law EntriesAgreeWithGo; nb2agree's fsentries.)",
       "killers": [
-        "std/fs:law:EntriesAgreeWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/fs:law:EntriesAgreeWithGo",
+        "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
+      ]
     },
     {
       "name": "fs-entries-failed-reason-errno",
@@ -101,9 +101,9 @@
       "to": "\tif e < -1 {\n\t\treturn Failed{Path: path, Reason: reason}",
       "rule": "A primitive's -1 is a failure with Go's own reason (EvalSymlinks: too many links), never an errno's text. (law EntriesAgreeWithGo; nb2agree's fsentries.)",
       "killers": [
-        "std/fs:law:EntriesAgreeWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/fs:law:EntriesAgreeWithGo",
+        "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
+      ]
     },
     {
       "name": "fs-entries-islink-dir",
@@ -114,9 +114,9 @@
       "to": "(mode & 0xF000) == 0x4000",
       "rule": "IsLink is true only for a symbolic link's mode (S_IFLNK), not a folder's. (law EntriesAgreeWithGo; nb2agree's fsentries.)",
       "killers": [
-        "std/fs:law:EntriesAgreeWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/fs:law:EntriesAgreeWithGo",
+        "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
+      ]
     },
     {
       "name": "fs-entries-fields-swapped",
@@ -127,9 +127,9 @@
       "to": "ModSec: int64(f[at+5]), ModNsec: int64(f[at+4]), AccessSec: int64(f[at+3])",
       "rule": "An entry's fields are read in FSEntry's order: the modification time is not the access time. (law EntriesAgreeWithGo; nb2agree's fsentries.)",
       "killers": [
-        "std/fs:law:EntriesAgreeWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/fs:law:EntriesAgreeWithGo",
+        "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
+      ]
     },
     {
       "name": "fs-bounded-size-before-kind",
@@ -205,9 +205,9 @@
       "to": "\tif !ok {\n\t\treturn Denied{Path: p}\n\t}\n\tp\n}",
       "rule": "Denied names the path as written, not its resolution.",
       "killers": [
-        "std/fs:law:ConfineAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/fs:law:ConfineAgreesWithGo",
+        "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
+      ]
     },
     {
       "name": "fs-clonefile-leaves-partial-on-unsupported",
@@ -254,7 +254,8 @@
      "to": "",
      "rule": "Link's missing name is from when something is at from, else to (runtime/v1 FSLink checks from's Lstat), never always to. (law LinkAndExchangeAgreeWithGo)",
      "killers": [
-      "std/fs:law:LinkAndExchangeAgreeWithGo"
+      "std/fs:law:LinkAndExchangeAgreeWithGo",
+      "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
      ]
     },
     {
@@ -266,7 +267,8 @@
      "to": "\tif e == 2 {\n\t\tlet (_, _, _, _, le) = o.lstat(a)\n\t\tif le == 0 {\n\t\t\tfail NotFound{Path: a}\n\t\t}\n\t\tfail NotFound{Path: b}\n\t}",
      "rule": "Exchange's missing name is a when nothing is at a, else b (runtime/v1 FSExchange checks a's Lstat); a swap names the present path instead. (law LinkAndExchangeAgreeWithGo)",
      "killers": [
-      "std/fs:law:LinkAndExchangeAgreeWithGo"
+      "std/fs:law:LinkAndExchangeAgreeWithGo",
+      "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
      ]
     },
     {
@@ -420,17 +422,6 @@
       "killers": [
         "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
       ]
-    },
-    {
-      "name": "fs-test-std-import-path-source",
-      "origin": "wf10 STD-FS-TESTSTD-CONFINES-LAW-HOLDS-ON-MAIN",
-      "file": "std/fs/confined.ergo",
-      "decl": "testStdAbove",
-      "from": "\tlet mut up = if strings.HasPrefix(src, \"std:\") { \".\" } else { filepath.Clean(src) }",
-      "to": "\tlet mut up = filepath.Clean(src)",
-      "rule": "A source named by import path (ergo test std:fs) is no folder: NewTestStd climbs from the work directory, so it finds std instead of falling to the case's empty folder (e987e6e849 climbed from \"std:fs\" and found none). (law TestStdConfinesToStdAndRefusesEscape as ergo test std:fs runs it)",
-      "killers": [],
-      "gap": "go-tree: internal/stage0/stdlib/pkgs:TestStdFSScanLawsRun; goes with the Go"
     },
     {
       "name": "fs2-walk-follows",
@@ -683,6 +674,7 @@
       "killers": [
         "refute:conformance/laws/refute/std/fs-entry:fs.Entries.EntryAgreesWithLstat"
       ]
-    }
+    },
+    {"name":"th1-fs-unconfined","origin":"wf10 TH1","file":"std/fs/confined.ergo","from":"string fails Denied {\n\tif h.root == \"\" {\n\t\treturn path\n\t}\n\ttry confine(h, path)","to":"string fails Denied {\n\tif true {\n\t\treturn path\n\t}\n\ttry confine(h, path)","rule":"fs.NewTestHost's Host refuses a path out of the folder.","killers":["examples:kvstore"]}
   ]
 }

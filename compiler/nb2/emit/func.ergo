@@ -104,7 +104,7 @@ func emitFunc[E objfmt.Emitter](c mut Ctx, e mut E, fi int) fails NotEmitted {
 		} else if fam == mir.FSeq {
 			try emitSeq(c, e, ins)
 		} else if fam == mir.FCall {
-			try emitCall(c, e, ins)
+			try emitCall(c, e, ins, at)
 		} else if fam == mir.FRc {
 			try emitRc(c, e, ins)
 		} else if fam == mir.FIface {

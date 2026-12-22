@@ -6,7 +6,8 @@
 // of the case to it (interp.CallHostIn), and removes it with all it holds
 // when the case ends, whatever its end: held, refuted, defected, refused
 // or out of steps (TestFolderRemove). A case under no such context runs in
-// no folder and gets no host (runnerCaseHost).
+// no folder and gets no host (runnerCaseHost), but for loopback sockets
+// when its entry holds TestLoopback (runnerSocketsHost).
 
 import compiler/check/modcheck
 import compiler/nb2/interp
@@ -29,7 +30,7 @@ let casefolderNativeWhy = "law: a case in a test folder runs on the interpreter 
 // folder function casefolderProgram appended to the program and capTy
 // the type of the case's TestAmbient (-1 both when the law's entry takes
 // none).
-type casefolderCase { fn int, capTy int }
+type casefolderCase { fn int, capTy int, loopback bool }
 
 // casefolderAmbientAt is the index of prog's entry's TestAmbient
 // parameter, its last, or -1 when it takes none.
@@ -60,7 +61,7 @@ func casefolderInputs(prog mir.Program) int {
 func casefolderProgram(prog mir.Program) (mir.Program, casefolderCase) {
 	let at = casefolderAmbientAt(prog)
 	if at < 0 {
-		return (prog, casefolderCase{fn: -1, capTy: -1})
+		return (prog, casefolderCase{fn: -1, capTy: -1, loopback: casefolderHoldsLoopback(prog)})
 	}
 	let capTy = prog.Funcs[prog.Entry].Locals[at]
 	let tdTy = prog.Types.Types[prog.Types.Types[capTy].Fields[0].T].Elem
@@ -71,7 +72,21 @@ func casefolderProgram(prog mir.Program) (mir.Program, casefolderCase) {
 	}
 	let fn = mir.Func{..mir.NewFunc("nb2laws.lawFolder", 1, []int{mir.TString, mir.TInt, tdTy}, tdTy, []int{}, code, 0), MutArgs: []bool{false}}
 	let funcs = prog.Funcs.Append(fn)
-	(mir.Program{..prog, Funcs: funcs}, casefolderCase{fn: funcs.Len() - 1, capTy: capTy})
+	(mir.Program{..prog, Funcs: funcs}, casefolderCase{fn: funcs.Len() - 1, capTy: capTy, loopback: casefolderHoldsLoopback(prog)})
+}
+
+// casefolderHoldsLoopback is whether prog's entry holds the runner's
+// TestLoopback: the case builds a context whose header row lists it, and
+// its frame mints the token in a local of its own (fromcheck's
+// capsRunnerGrant), so a case in no folder gets loopback sockets
+// (runnerSocketsHost).
+func casefolderHoldsLoopback(prog mir.Program) bool {
+	for t in prog.Funcs[prog.Entry].Locals {
+		if prog.Types.Types[t].Key == "cap:prelude.TestLoopback" {
+			return true
+		}
+	}
+	false
 }
 
 // casefolderTakesAmbient is whether c's cases run in a folder.
@@ -101,6 +116,9 @@ func casefolderArgs(c casefolderCase, args []interp.V, folder string) []interp.V
 func casefolderRun(c casefolderCase, m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int, host option.Option[LawHost], folder mut string) interp.Result {
 	if c.fn < 0 {
 		*folder = ""
+		if c.loopback {
+			return lawsHostCase(m, inited, reuseInits, args, steps, runnerSocketsHost(host), "")
+		}
 		return lawsHostCase(m, inited, reuseInits, args, steps, runnerCaseHost(runnerCase{Folder: ""}, host), "")
 	}
 	let h = match host {
@@ -203,9 +221,11 @@ func casefolderPath(kind int, op int, i int, alt bool) string {
 // member laws run under onCase, a context that needs TestAmbient. Stays
 // performs the sequence ops of host file operations (writes, mkdirs and
 // reads on generated paths: casefolderPath) by the runtime's externs
-// bare, so only the runner's confine holds them, and holds when each path
-// in the folder is performed there (0, or ENOENT for a read of a name
-// never written) and each other is Denied (EACCES); Refuted writes a file
+// bare, so only the runner's confine holds them, and holds when each
+// write or mkdir in the folder is performed there (0) and each other is
+// Denied (EACCES), and each read is answered as the Go route's bare read
+// answers it (the gate's read rule, interp's testfolderReads): ENOENT for
+// a name never written, 0 for /tmp/sentinel, which the host holds; Refuted writes a file
 // in its folder and is false; Runs runs a command in its folder; Spends
 // writes a file in its folder and then spends any step budget. Bare, a
 // top-level law under no context, writes a file.
@@ -225,7 +245,7 @@ func casefolderSource(ops []int) string {
 		let kind = v % 4
 		let op = (v / 4) % 3
 		let p = "\"" + casefolderPath(kind, op, i, (v/12)%2 == 1) + "\""
-		let want = if kind != 0 { "13" } else if op == 2 { "2" } else { "0" }
+		let want = if op == 2 { if kind == 2 { "0" } else { "2" } } else if kind != 0 { "13" } else { "0" }
 		if op == 0 {
 			b.WriteString("\t\tlet o\(i) = write(\(p), \"x\", 420, 0) == \(want)\n")
 		} else if op == 1 {
@@ -309,8 +329,9 @@ func casefolderHandOn(s Summary, label string) int {
 // the test made with a sentinel file in it). Stays performs a generated
 // sequence of host file operations on generated paths (relative, out by
 // "..", absolute elsewhere, through a link the case made that points out)
-// and holds: each path in the case's folder is performed there and each
-// other is Denied. Refuted is refuted, and Runs, which runs a command in
+// and holds: each write in the case's folder is performed there and
+// each other is Denied, and each read is answered as the Go route's bare
+// read answers it. Refuted is refuted, and Runs, which runs a command in
 // its folder, is refused by name and runs nothing (the Script answers no
 // command); Bare, under no context, runs in no folder and gets no host,
 // so its write is refused; Spends, run under a small step budget, is

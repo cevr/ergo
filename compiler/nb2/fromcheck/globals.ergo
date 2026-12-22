@@ -244,21 +244,15 @@ func SnapshotWithInits(pb mut Pb) mir.Program fails Refused {
 // skips this, and is the builder's to bracket.
 type Assembly { snap mir.Program, funcs []mir.Func } implements Closer
 
-// Assemble lowers every function pb's queue holds (LowerAllPending), takes
-// the snapshot with its Inits (SnapshotWithInits) and puts each lowered
-// body in its slot, where the snapshot holds a placeholder.
+// Assemble lowers every function pb's queue holds into its slot (drain,
+// as finishProgram's path does), then takes the snapshot with its Inits
+// (SnapshotWithInits): initOrder reads the bodies in their slots, so a
+// let's initializer runs after every let it reaches through a function,
+// as Go orders them.
 func Assemble(pb mut Pb) Assembly fails Refused {
-	let lowered = try LowerAllPending(pb)
+	try drain(pb)
 	let snap = try SnapshotWithInits(pb)
-	let mut funcs = snap.Funcs
-	for fi in 0..funcs.Len() {
-		match lowered.Get(fi) {
-		case option.Some as lf:
-			funcs[fi] = lf.Value
-		case option.None:
-		}
-	}
-	Assembly{snap: snap, funcs: funcs}
+	Assembly{snap: snap, funcs: snap.Funcs}
 }
 
 // Append adds f after a's functions and gives its index.
@@ -467,6 +461,89 @@ func snapshotProgram(src string) mir.Program fails Refused {
 	}
 }
 
+// globalsOrderSrcs is the files InitOrderSeesThroughEveryBody draws, by
+// path: g's initializer reaches k only through f, at depth 0 (f reads k),
+// 1 (f calls h, which reads k) or 2 (f calls a func literal that reads
+// k); k is m's (declared after g when late) or q's, another package of
+// the program (web's lawSheet reaching std/sha256's roundK); Main calls f
+// too when callF, so the assembled path lowers f before its Inits. Main
+// is v wherever k's initializer runs before g's, as Go orders them.
+func globalsOrderSrcs(v int, depth int, kInQ bool, late bool, callF bool) []string {
+	let kRef = if kInQ { "q.K" } else { "k" }
+	let kLet = "let k = []int{\(v), 1}\n\n"
+	let f = match depth {
+	case 0:
+		"func f() int { \(kRef)[0] }\n\n"
+	case 1:
+		"func h() int { \(kRef)[0] }\n\nfunc f() int { h() }\n\n"
+	case _:
+		"func f() int {\n\tlet r = func() int { \(kRef)[0] }\n\tr()\n}\n\n"
+	}
+	let mut src = if kInQ { "import m/q\n\n" } else { "" }
+	if !kInQ && !late {
+		src = src + kLet
+	}
+	src = src + "let g = f() + 0\n\n"
+	if !kInQ && late {
+		src = src + kLet
+	}
+	src = src + f + (if callF { "func Main(argc int) int { g*2 - f() }\n" } else { "func Main(argc int) int { g }\n" })
+	[]string{"/std/prelude.ergo", "", "/std/builtin.ergo", "", "/m/ergo.mod", "module m\n", "/m/q/q.ergo", "let K = []int{\(v), 1}\n", "/m/p.ergo", src}
+}
+
+// globalsOrderRun lowers the program of files, by Program when assembled
+// is false and else as a member law's program is made (globalsExitAssembled),
+// and runs Main: its int result as text, or what stopped it.
+func globalsOrderRun(files []string, assembled bool) string {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/m/q"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "mkdir" }
+	}
+	for i in 0..files.Len()/2 {
+		mem.WriteFile(files[2*i], files[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./q"}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: " + r.Diagnostics[0].Message
+		}
+		let prog = if assembled {
+			globalsExitAssembled(p, []nativert.Row{}) catch { case Refused as rf: return "refused: " + rf.Why }
+		} else {
+			Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return "refused: " + rf.Why }
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return "run: " + res.Msg
+		}
+		"\(res.V.N)"
+	}
+}
+
+// InitOrderSeesThroughEveryBody: a let whose initializer reaches another
+// let only through functions (one call, two, a func literal; that let in
+// its package, declared before or after it, or in another package) runs
+// after it on both ways fromcheck makes a runnable program, a program it
+// lowers whole (Program) and one a caller assembles (Assemble: a member
+// or context law's), so Main is k's first element v, the value Go's
+// initialization order gives (a let is initialized after every let its
+// initializer refers to, through the functions it calls).
+//
+// Kills 'fromcheck-assemble-snapshots-before-the-bodies-are-in-their-slots'
+// (Assemble keeps placeholders in pb's slots while initOrder reads them:
+// initOrder reads a placeholder, and the run is refused by name, where
+// before the fix g ran first and k[0] indexed an empty slice, the
+// modules/web Stage laws' "index out of range [0]").
+law InitOrderSeesThroughEveryBody(n uint8) {
+	let shape = int(n) % 24
+	let v = 3 + int(n)/24
+	let files = globalsOrderSrcs(v, shape%3, (shape/3)%2 == 1, (shape/6)%2 == 1, (shape/12)%2 == 1)
+	let want = "\(v)"
+	globalsOrderRun(files, false) == want && globalsOrderRun(files, true) == want
+}
+
 // initOrder is the slots in the order their initializers run: repeatedly
 // the first slot in package and declaration order whose reads are all
 // done.
@@ -542,7 +619,9 @@ func declBefore(a letDecl, b letDecl) bool {
 // functions it calls, names or makes a closure of (a func literal's body
 // is its own function, which Go's initialization order follows as the
 // literal's references). A placeholder reference to a provider's
-// function (slotFunc) is followed as the function it stands for.
+// function (slotFunc) is followed as the function it stands for. A
+// function whose body is still a placeholder (no code) is refused by
+// name: its reads are unknown, so no order may be guessed.
 func globalsRead(pb mut Pb, fi int) []int fails Refused {
 	let mut seen = Map[int, bool]{}
 	let mut stack = []int{fi}
@@ -555,6 +634,9 @@ func globalsRead(pb mut Pb, fi int) []int fails Refused {
 			continue
 		}
 		seen = seen.Put(f, true)
+		if pb.funcs[f].Code.Len() == 0 {
+			fail refuse("initOrder read a placeholder: " + (if f < pb.keys.Len() { pb.keys[f] } else { "func \(f)" }))
+		}
 		for i in pb.funcs[f].Code {
 			if i.Op == mir.OGlobal && got.Get(i.A) == option.None {
 				got = got.Put(i.A, true)

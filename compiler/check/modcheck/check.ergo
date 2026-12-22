@@ -7,6 +7,7 @@ import compiler/check/store
 import compiler/check/task
 import compiler/check/types
 import compiler/driver
+import compiler/front
 import compiler/nativeabi/externs
 import compiler/syntax
 import filepath
@@ -140,7 +141,7 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 	if failed.Len() > 0 {
 		return (Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}, load.EmptyProgram())
 	}
-	let d = diagnoseWith(ordered, slices.Repeat([]bool{true}, ordered.Len()), workDir, stdDir, threads, withFacts, whole)
+	let d = diagnoseWith(ordered, slices.Repeat([]bool{true}, ordered.Len()), workDir, stdDir, threads, withFacts, whole, front.NoLocks())
 	let mut all = []Finding{}
 	for found in d.Findings {
 		all = all.Concat(found)
@@ -180,13 +181,20 @@ func ParseFinding(parsed syntax.Parsed, disp string) Finding {
 // for the packages that read it. threads binds on up to that many tasks.
 // Its program holds the assets of the diagnosed packages' embed.File calls.
 func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool) Diagnosed needs fs.Files | Expander {
-	diagnoseWith(pkgs, diagnose, workDir, stdDir, threads, withFacts, false)
+	DiagnoseLocked(pkgs, diagnose, workDir, stdDir, threads, withFacts, front.NoLocks())
+}
+
+// DiagnoseLocked is Diagnose, a module of locks finding the modules its
+// ergo.lock pins in the store: an import the lock answers no package for
+// is S104, saying why (front.LockRefusal).
+func DiagnoseLocked(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool, locks front.LockedModules) Diagnosed needs fs.Files | Expander {
+	diagnoseWith(pkgs, diagnose, workDir, stdDir, threads, withFacts, false, locks)
 }
 
 // diagnoseWith is Diagnose; when whole, its program also holds the assets
 // of every package it only loaded (load.FillAssets types those whose files
 // import embed), for a caller that lowers the program.
-func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool, whole bool) Diagnosed needs fs.Files | Expander {
+func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool, whole bool, locks front.LockedModules) Diagnosed needs fs.Files | Expander {
 	// The root of the std the run resolved (builtin.ergo and prelude.ergo)
 	// is the bootstrap unit prelude, one unit whichever way the run names
 	// it, as Stage 0's prelude check types it (check.go prelude): it is
@@ -228,7 +236,7 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 	// std's extern rows are read once, before the derives and the assets
 	// run, and the program holds the same rows.
 	let (rows, table) = checkStdRows(workDir, stdDir)
-	let mapped = mapAssets(pkgs, workDir, stdDir, load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""}, rows)
+	let mapped = mapAssets(pkgs, workDir, stdDir, load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""}, rows, locks)
 	let mut expanded = []Expanded{}
 	for p in pkgs {
 		let bFiles = slices.Transform(p.Files, func(s Source) bind.File { bind.File{Name: DisplayPath(workDir, s.Path), Parsed: s.Parsed} })
@@ -244,7 +252,7 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 			Paths: slices.Transform(p.Files, func(s Source) string { s.Path }),
 			Path:  p.Path,
 			Dir:   p.Dir,
-		}, slices.Transform(p.Files, func(s Source) string { s.Text }), stdDir, mapped.units, rows)
+		}, slices.Transform(p.Files, func(s Source) string { s.Text }), stdDir, mapped.units, rows, locks)
 		expanded = expanded.Append(x)
 		units = units.Append(x.Unit)
 	}
@@ -297,10 +305,12 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 	for u in units {
 		known[u.Path] = true
 	}
-	for u in load.OutsideUnits(units, stdDir) {
+	let outsideFrom = units.Len()
+	for u in load.OutsideUnitsIn(units, stdDir, locks) {
 		units = units.Append(u)
 		known[u.Path] = true
 	}
+	let gaps = checkLockGaps(units, bootstrapCount, pkgs.Len(), outsideFrom, known, stdDir, locks)
 	// A package that imports a call derive is read by the first pass too:
 	// an instance it writes of the import's derive is refused.
 	let mut derives = []string{}
@@ -344,21 +354,7 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 			units[ui] = x.Unit
 			expanded[i] = x
 		}
-		for ui in normalAt {
-			for li, lu in first.Units {
-				if lu == ui {
-					let ty = load.TypeAt(first, li)
-					let mut s = ty.S
-					let plan = expr.NormalPlanOf(&s, ty.K, ty.T)
-					if plan.Source != "" {
-						units[ui] = withNormalFile(units[ui], plan.Source)
-						if ui-bootstrapCount < expanded.Len() {
-							expanded[ui-bootstrapCount] = withNormalPlan(expanded[ui-bootstrapCount], units[ui], plan)
-						}
-					}
-				}
-			}
-		}
+		checkNormalPasses(&units, &expanded, first, normalAt, bootstrapCount)
 		for ui in mapAt {
 			for li, lu in first.Units {
 				if lu == ui {
@@ -420,7 +416,7 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 		}
 		let pi = prog.Units[jobs[at]] - bootstrapCount
 		let remap = if pi < pkgs.Len() { option.None } else { option.Some{mapped.at[pi-pkgs.Len()]} }
-		typePkg(prog, jobs[at], units[prog.Units[jobs[at]]].Path, expanded, bootstrapCount, known, deps, withFacts, remap)
+		typePkg(prog, jobs[at], units[prog.Units[jobs[at]]].Path, expanded, bootstrapCount, known, gaps, deps, withFacts, remap)
 	})
 	let mut typeds = slices.Repeat([]option.Option[load.Typed]{option.None}, prog.Loaded.Len())
 	let mut untyped = slices.Repeat([]bool{whole}, prog.Loaded.Len())
@@ -685,14 +681,162 @@ func withCallsPlan(x Expanded, u load.Unit, plan expr.CallsPlan) Expanded {
 	out
 }
 
+// NormalSecond is x for the normal-form derive's second pass (types.md,
+// Maps 6): typed is x's unit as its first pass typed it. When the plan
+// writes pairs (expr.NormalPlanOf), x's unit holds their file after its
+// own, a generated one whose findings stand at the first provider's Hash;
+// else x is as it was. Every route that judges a claim on the prelude's
+// Hashing takes it: Check's LoadAll passes (checkNormalPasses) and
+// StepPackage.
+func NormalSecond(x Expanded, typed load.Typed) Expanded {
+	let mut s = typed.S
+	let plan = expr.NormalPlanOf(&s, typed.K, typed.T)
+	if plan.Source == "" {
+		return x
+	}
+	withNormalPlan(x, withNormalFile(x.Unit, plan.Source), plan)
+}
+
+// checkNormalPasses gives each unit of normalAt its second pass
+// (NormalSecond) over first, the program its first pass loaded: a unit
+// of the run's packages (expanded, after bootstrapCount units) keeps its
+// expansion; any other takes the file alone.
+func checkNormalPasses(units mut []load.Unit, expanded mut []Expanded, first load.Program, normalAt []int, bootstrapCount int) {
+	for ui in normalAt {
+		for li, lu in first.Units {
+			if lu == ui {
+				let own = ui >= bootstrapCount && ui-bootstrapCount < (*expanded).Len()
+				let x = NormalSecond(if own { Expanded{..(*expanded)[ui-bootstrapCount], Unit: (*units)[ui]} } else { Unexpanded((*units)[ui], []string{}) }, load.TypeAt(first, li))
+				(*units)[ui] = x.Unit
+				if own {
+					(*expanded)[ui-bootstrapCount] = x
+				}
+			}
+		}
+	}
+}
+
+// StepPackage is x checked through load.Step as Check checks it through
+// load.LoadAll: a call derive's two passes (CallsFirst, CallsSecond;
+// derives as CallsFirst reads them) and, when x's unit may hold a Hashing
+// provider that writes no NormalForm (NormalCandidate), the
+// normal-form derive's (NormalSecond), both over one first step, then x's
+// own step (keep as load.Step reads it). arts hold what it reads.
+// checkdump's corpus takes it for every package it steps.
+func StepPackage(x Expanded, arts Map[string, option.Option[load.Art]], derives []string, threads int, keep bool) (Expanded, load.Stepped) {
+	let calls = CallsFirst(x.Unit, derives)
+	let normal = NormalCandidate(x.Unit.Files)
+	let mut y = x
+	if isSome(calls) || normal {
+		let firstUnit = match calls {
+		case option.Some{fu}:
+			fu
+		case option.None:
+			x.Unit
+		}
+		let fst = load.Step(firstUnit, arts, []types.Iface{}, threads, false)
+		match calls {
+		case option.Some{fu}:
+			y = CallsSecond(y, fu, option.Some[load.Typed]{fst.T})
+		case option.None:
+		}
+		if normal {
+			y = NormalSecond(y, fst.T)
+		}
+	}
+	(y, load.Step(y.Unit, arts, []types.Iface{}, threads, keep))
+}
+
+// StepRouteAgreesWithLoadAll: over drawn small modules (a Hashing
+// provider whose NormalForm and NormalKey the checker derives, one that
+// writes its own, a package with no claim, a derived claim in a package
+// with as many NormalForms as claims; with an importer that derives
+// one too or without),
+// each package's findings by the Step route (StepPackage) equal its
+// findings by Check's LoadAll route (checkNormalPasses), as (code, file,
+// offset), and neither route refuses the provider's claim (S106).
+law StepRouteAgreesWithLoadAll(kind uint8, importer bool) {
+	let preSrc = "type Hashing[K] {\n\tHash(k K) uint64,\n\tEqual(a K, b K) bool,\n\tNormalForm() bool,\n\tNormalKey(k K) K,\n}\n"
+	let row = "- Hashing 1 prelude Hashing prelude.Hashing\n"
+	let claim = "type H {} implements Hashing[string]\n\nfunc Hash(_ H, k string) uint64 { 0 }\n\nfunc Equal(_ H, a string, b string) bool { a == b }\n"
+	let appSrc = "func F() int { 1 }\n" + match int(kind) % 4 {
+	case 0:
+		"\n" + claim
+	case 1:
+		"\n" + claim + "\nfunc NormalForm(_ H) bool { false }\n\nfunc NormalKey(_ H, k string) string { k }\n"
+	case 2:
+		""
+	case _:
+		"\n" + claim
+	}
+	let pre = load.UnitOf(load.TablesOf("", "@pkg prelude prelude 1\n"), []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preSrc)}}, []string{"std/prelude/prelude.ergo"})
+	// kind 3: a second file writes a NormalForm of a type with no claim,
+	// so the package counts as many NormalForms as claims.
+	let zSrc = "type Z {}\n\nfunc NormalForm(_ Z) bool { true }\n"
+	let two = int(kind)%4 == 3
+	let appFiles = if two { []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}, bind.File{Name: "z.ergo", Parsed: syntax.Parse(zSrc)}} } else { []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}} }
+	let appPaths = if two { []string{"m/app/app.ergo", "m/app/z.ergo"} } else { []string{"m/app/app.ergo"} }
+	let appSrcs = if two { []string{appSrc, zSrc} } else { []string{appSrc} }
+	let mut users = []Expanded{Unexpanded(load.UnitOf(load.TablesOf("Hashing type", "@pkg app m/app 1\n"+row), appFiles, appPaths), appSrcs)}
+	if importer {
+		let impSrc = "import m/app\n\nfunc G() int { app.F() }\n\ntype J {} implements Hashing[int]\n\nfunc Hash(_ J, k int) uint64 { 0 }\n\nfunc Equal(_ J, a int, b int) bool { a == b }\n"
+		users = users.Append(Unexpanded(load.UnitOf(load.TablesOf("Hashing type", "@pkg imp m/imp 1\n"+row), []bind.File{bind.File{Name: "imp.ergo", Parsed: syntax.Parse(impSrc)}}, []string{"m/imp/imp.ergo"}), []string{impSrc}))
+	}
+	// Check's route: one LoadAll, the second passes, the LoadAll typed.
+	let mut units = []load.Unit{pre}.Concat(slices.Transform(users, func(x Expanded) load.Unit { x.Unit }))
+	let mut xs = users
+	let mut normalAt = []int{}
+	for ui in 1..units.Len() {
+		if NormalCandidate(units[ui].Files) {
+			normalAt = normalAt.Append(ui)
+		}
+	}
+	checkNormalPasses(&units, &xs, load.LoadAll(units, []types.Iface{}, 1), normalAt, 1)
+	let prog = load.LoadAll(units, []types.Iface{}, 1)
+	let mut whole = slices.Repeat([]string{""}, users.Len())
+	for li, ui in prog.Units {
+		if ui >= 1 {
+			whole[ui-1] = stepRouteFindings(Diags(load.TypeAt(prog, li), xs[ui-1], []string{}, Map[string, Map[string, bool]]{}))
+		}
+	}
+	// The Step route: the prelude, then each package in order.
+	let mut arts = Map[string, option.Option[load.Art]]{}
+	let (_, ps) = StepPackage(Unexpanded(pre, []string{preSrc}), arts, []string{}, 1, true)
+	arts["prelude"] = ps.A
+	let mut ok = true
+	for j, x in users {
+		let (y, st) = StepPackage(x, arts, []string{}, 1, true)
+		arts[x.Unit.Path] = st.A
+		let got = stepRouteFindings(Diags(st.T, y, []string{}, Map[string, Map[string, bool]]{}))
+		ok = ok && got == whole[j] && !strings.Contains(got, "S106")
+	}
+	ok
+}
+
+// stepRouteFindings is ds as sorted lines of code, file and offset.
+func stepRouteFindings(ds []diag.Diag) string {
+	strings.Join(slices.Sort(slices.Transform(ds, func(d diag.Diag) string { "\(d.Code) \(d.File) \(d.Offset)" })), "\n")
+}
+
+// NormalCandidate is whether some file of files may declare a Hashing
+// provider that writes no NormalForm (expr.NormalCandidate of the file
+// alone). It reads each file by itself, so a package's answer holds
+// whatever other files a run checks with it: a package whose NormalForm
+// functions outnumber its claims (examples/ checked as one package) still
+// takes the pass for a file whose claims do not. NormalPlanOf decides on
+// the types.
+func NormalCandidate(files []bind.File) bool {
+	slices.Any(files, func(f bind.File) bool { expr.NormalCandidate([]bind.File{f}) })
+}
+
 // checkNormalAt is the index of each unit after the bootstrap ones that
-// may hold a Hashing provider writing no NormalForm (expr.NormalCandidate):
+// may hold a Hashing provider writing no NormalForm (NormalCandidate):
 // the units the normal-form derive gives a second pass; a unit with none
 // takes none.
 func checkNormalAt(units []load.Unit, bootstrapCount int) []int {
 	let mut out = []int{}
 	for ui in bootstrapCount..units.Len() {
-		if expr.NormalCandidate(units[ui].Files) {
+		if NormalCandidate(units[ui].Files) {
 			out = out.Append(ui)
 		}
 	}
@@ -917,6 +1061,60 @@ law DerivedPairIsReadByThePackageAndAnImporter(n int) {
 	}
 }
 
+// checkLockGaps is, for each of the n checked units of units after the
+// first from, by import path, why the ergo.lock of its module (locks)
+// gives the import no package: the import's own reason, or that of the
+// first package below it, read through the units after outside (the
+// packages the run only loads), that no unit is. Without the second a
+// package would type against a dependency that is not there and pass.
+// Every map is empty for a module with no lock, and with no std, where no
+// import is loaded at all.
+func checkLockGaps(units []load.Unit, from int, n int, outside int, known Map[string, bool], std string, locks front.LockedModules) []Map[string, string] needs fs.Files {
+	let mut out = slices.Repeat([]Map[string, string]{Map[string, string]{}}, n)
+	if std == "" || locks.ByDir.Len() == 0 {
+		return out
+	}
+	let mut reads = Map[string, []string]{}
+	for ui in outside..units.Len() {
+		if !strings.HasPrefix(units[ui].Dir, std+"/") {
+			reads[units[ui].Path] = bind.Imports(units[ui].Files)
+		}
+	}
+	for i in 0..n {
+		let m = match load.ModuleIn(units[from+i].Dir, locks) {
+		case option.Some[load.Module] as found:
+			found.Value
+		case option.None:
+			continue
+		}
+		for imp in bind.Imports(units[from+i].Files) {
+			let mut queue = []string{imp}
+			let mut at = 0
+			for at < queue.Len() {
+				let path = queue[at]
+				at = at + 1
+				if !isSome(known.Get(path)) && !driver.IsRelativeAssetPath(path) {
+					let why = load.LockRefusal(path, m)
+					if why != "" {
+						out[i][imp] = if path == imp { why } else { "it imports \"\(path)\": \(why)" }
+						break
+					}
+				}
+				match reads.Get(path) {
+				case option.Some[[]string] as below:
+					for q in below.Value {
+						if !slices.Contains(queue, q) {
+							queue = queue.Append(q)
+						}
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	out
+}
+
 // typedPkg is one checked package typed: its facts' lines, its findings,
 // and its typing when it contains an embed.File builtin call.
 type typedPkg { facts []string, findings []Finding, emb option.Option[load.Typed] }
@@ -925,7 +1123,7 @@ type typedPkg { facts []string, findings []Finding, emb option.Option[load.Typed
 // diagnoses it by every pass (Diags), with its facts for the lowering
 // when withFacts; path names a finding past its files. remap places
 // each finding of a mapped asset's generated package in the asset.
-func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstrapCount int, known Map[string, bool], deps Map[string, Map[string, bool]], withFacts bool, remap option.Option[func(int, int, string, string) Finding]) typedPkg {
+func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstrapCount int, known Map[string, bool], gaps []Map[string, string], deps Map[string, Map[string, bool]], withFacts bool, remap option.Option[func(int, int, string, string) Finding]) typedPkg {
 	let ui = prog.Units[i]
 	let typed = load.TypeAt(prog, i)
 	let mut facts = []string{}
@@ -947,7 +1145,8 @@ func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstr
 		lines = lines.Append(syntax.LinesOf(s))
 	}
 	let mut findings = []Finding{}
-	for g in Diags(typed, x, miss, deps) {
+	let why = if ui-bootstrapCount < gaps.Len() { gaps[ui-bootstrapCount] } else { Map[string, string]{} }
+	for g in DiagsLocked(typed, x, miss, why, deps) {
 		match remap {
 		case option.Some{at}:
 			findings = findings.Append(at(g.Offset, g.Length, g.Code, g.Message))
@@ -1023,7 +1222,7 @@ func importSites(s Source) []importSite {
 // tab's prelude: an asset discovery cannot find is an unknown package at
 // the import, and two imports of one path naming two assets a refusal.
 // Each mapper runs with rows, the program's extern rows.
-func mapAssets(pkgs []Pkg, workDir string, stdDir string, tab load.Tables, rows Map[string, load.ExternBody]) mappedAssets needs fs.Files | Expander {
+func mapAssets(pkgs []Pkg, workDir string, stdDir string, tab load.Tables, rows Map[string, load.ExternBody], locks front.LockedModules) mappedAssets needs fs.Files | Expander {
 	let mut out = mappedAssets{units: []load.Unit{}, sources: []string{}, owner: []int{}, at: []func(int, int, string, string) Finding{}, findings: slices.Repeat([][]Finding{[]Finding{}}, pkgs.Len()), broken: Map[string, bool]{}}
 	let mut canonOf = Map[string, string]{}
 	for i, p in pkgs {
@@ -1052,7 +1251,7 @@ func mapAssets(pkgs []Pkg, workDir string, stdDir string, tab load.Tables, rows 
 				case option.None:
 				}
 				canonOf[site.path] = found.CanonPath
-				let imported = load.Imported([]string{found.Rule.MapperPkg, "content", "strconv"}, []string{}, load.ModuleOf(p.Dir), stdDir)
+				let imported = load.Imported([]string{found.Rule.MapperPkg, "content", "strconv"}, []string{}, load.ModuleIn(p.Dir, locks), stdDir)
 				let asset = Asset{Found: found, Path: found.CanonPath, Import: importFile, Offset: site.offset, Length: site.length, Line: site.line, Column: site.column, Tab: tab, Rows: rows}
 				let x = Expander.MapAsset(asset, imported)
 				let shown = func(f Finding) Finding { Finding{..f, File: DisplayPath(workDir, filepath.Join([]string{m.Dir, f.File}))} }
