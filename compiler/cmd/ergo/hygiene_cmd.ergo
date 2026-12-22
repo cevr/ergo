@@ -10,7 +10,9 @@
 // folder that is no repository root exits 2. --fix first rewrites what a
 // tool can fix (a stale allow row, a lowered tag count, docs.txt's rows,
 // fast-tier.txt, the generated Status paragraphs) and reports what is
-// left.
+// left. --write first rewrites the surface block of docs/spec/README.md
+// from a fresh count, moving its counts to the Previous column, so it is
+// no part of --fix, which a second run leaves unchanged.
 
 import compiler/hygiene
 import exec
@@ -24,7 +26,7 @@ import strconv
 import strings
 
 // verifyHygieneUsage is the command's usage line.
-let verifyHygieneUsage = "verify hygiene [--root DIR] [--fix]"
+let verifyHygieneUsage = "verify hygiene [--root DIR] [--fix] [--write]"
 
 // VerifyHygieneHelp is the command's help page.
 func VerifyHygieneHelp() string {
@@ -41,6 +43,7 @@ func runVerifyHygiene(args []string, workDir string) int needs exec.Runner | fs.
 	let mut rootSet = false
 	let mut wantRoot = false
 	let mut fix = false
+	let mut write = false
 	for a in args {
 		if wantRoot {
 			root = a
@@ -58,6 +61,10 @@ func runVerifyHygiene(args []string, workDir string) int needs exec.Runner | fs.
 		}
 		if a == "--fix" {
 			fix = true
+			continue
+		}
+		if a == "--write" {
+			write = true
 			continue
 		}
 		io.Stderr.Eprintln("ergo verify hygiene: unknown argument " + a)
@@ -83,6 +90,13 @@ func runVerifyHygiene(args []string, workDir string) int needs exec.Runner | fs.
 	if !hygieneIsRepoRoot(at) {
 		io.Stderr.Eprintln("ergo verify hygiene: " + at + " is no repository root: it holds no GLOSSARY.md and docs/spec")
 		return 2
+	}
+	if write {
+		let problem = hygieneWriteSurface(at)
+		if problem != "" {
+			io.Stderr.Eprintln("ergo verify hygiene: " + problem)
+			return 2
+		}
 	}
 	let (findings, failure) = CheckRepoHygiene(at, fix)
 	if failure != "" {
@@ -471,8 +485,86 @@ func CheckRepoHygiene(root string, fix bool) ([]string, string) needs exec.Runne
 	hygieneTextScans(root, tracked, whole, fix, &findings)
 	hygieneSpecCiteRules(root, tracked, whole, &findings)
 	hygieneSpecStatusRule(root, specNames, specTexts, tracked, whole, fix, &findings)
+	hygieneSurfaceRule(root, specTexts, whole, &findings)
 
 	(findings, "")
+}
+
+// hygieneSurfaceReadme is the file that holds the surface block.
+let hygieneSurfaceReadme = "docs/spec/README.md"
+
+// hygieneSurfaceCount measures the surface of the checkout at root
+// against its README's block. Only a write counts the uses of each form:
+// they parse every Ergo file and no check compares them.
+func hygieneSurfaceCount(root string, readme string, specTexts []string, uses bool) (hygiene.SurfaceBlock, hygiene.SurfaceCount) fails hygiene.SurfaceBlockError needs fs.Files {
+	let old = try hygiene.ParseSurfaceBlock(readme)
+	let mut parser = [](string, string){}
+	for name in hygieneFiles(root, "compiler/syntax", ".ergo", true) {
+		if filepath.Dir(name) == "compiler/syntax" && !strings.HasSuffix(name, "_test.ergo") {
+			parser = parser.Append((name, hygieneRead(hygieneAt(root, name))))
+		}
+	}
+	let mut code = [](string, string){}
+	if uses {
+		for top in []string{"examples", "std", "modules"} {
+			for name in hygieneFiles(root, top, ".ergo", true) {
+				code = code.Append((name, hygieneRead(hygieneAt(root, name))))
+			}
+		}
+	}
+	let count = try hygiene.MeasureSurface(
+		hygiene.SurfaceSources{
+			Parser:      parser,
+			Grammar:     hygieneRead(hygieneAt(root, "docs/spec/grammar.md")),
+			Diagnostics: hygieneRead(hygieneAt(root, "docs/spec/diagnostics.md")),
+			Spec:        specTexts,
+			Code:        code,
+		},
+		old,
+	)
+	(old, count)
+}
+
+// hygieneSurfaceRule is the surface block's check: a measure or a form
+// the README does not have (a new contextual word, a new production, a
+// dropped keyword) is a finding.
+func hygieneSurfaceRule(root string, specTexts []string, whole bool, out mut []string) needs fs.Files {
+	match hygieneNeed(root, hygieneSurfaceReadme, whole, out) {
+	case option.None:
+	case option.Some{Value: readme}:
+		let (old, count) = hygieneSurfaceCount(root, readme, specTexts, false) catch {
+		case hygiene.SurfaceBlockError as e:
+			*out = (*out).Append(hygieneSurfaceReadme + ": " + e.Message)
+			return
+		}
+		for diff in hygiene.CompareSurface(old, count) {
+			*out = (*out).Append(hygieneSurfaceReadme + ": " + diff + " (run ergo verify hygiene --write and say why in the request)")
+		}
+	}
+}
+
+// hygieneWriteSurface rewrites the README's surface block from a fresh
+// count and returns what stopped it, "" when it is written.
+func hygieneWriteSurface(root string) string needs fs.Files | fs.Writes {
+	let (_, specTexts, failure) = hygieneSpecFiles(root)
+	if failure != "" {
+		return failure
+	}
+	let path = hygieneAt(root, hygieneSurfaceReadme)
+	let readme = hygieneRead(path)
+	let (_, count) = hygieneSurfaceCount(root, readme, specTexts, true) catch {
+	case hygiene.SurfaceBlockError as e:
+		return hygieneSurfaceReadme + ": " + e.Message
+	}
+	let text = hygiene.RewriteSurfaceBlock(readme, count) catch {
+	case hygiene.SurfaceBlockError as e:
+		return hygieneSurfaceReadme + ": " + e.Message
+	}
+	fs.Writes.WriteFile(path, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "cannot write " + path
+	}
+	""
 }
 
 // hygieneListArgs is git's list of the files a commit of the working
@@ -1604,4 +1696,58 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	assert stMissingCode == 1
 	assert strings.Contains(stMissingOut, "status.json construct \"C\": witness \"pkg:TestMissing\" is no test (want dir:TestName)")
 	cleanCode == 0 && cleanOut == "" && histCode == 1 && statusCode == 1 && wireCode == 1 && nb2Code == 1 && linkCode == 1 && docListCode == 1 && docWireCode == 1 && docBuildCode == 1 && noBuildCode == 1 && coreCode == 1 && httpImportsCode == 1 && runDirCode == 1 && stdCopyCode == 1 && ratchetCode == 1 && ptrMapCode == 1 && dodCode == 1 && movedCode == 1 && issueCode == 1 && rowCommaCode == 1 && citeCode == 1 && uncitedCode == 1 && stPresentCode == 0 && stMissingCode == 1 && hostAuthCode == 1 && termAuthCode == 1
+}
+
+// VerifyHygieneWritesTheSurfaceBlock: a README block that does not say
+// what the parser and the grammar say is a finding; --write counts the
+// surface into it, keeping the planned rows only the block names and
+// reading a clause kind the grammar leaves out from the syntax tree; the
+// next run is clean; a production the grammar then adds is a finding; and
+// a README with no block fails --write with exit 2. The fixture is fixed,
+// so the law takes no parameter and runs one case. Mutants:
+// hygiene-cmd-surface-check-dropped, hygiene-cmd-surface-write-ignored,
+// hygiene-cmd-surface-write-counts-no-use,
+// hygiene-surface-measure-readme-planned-dropped and
+// hygiene-surface-measure-tree-clause-dropped.
+law VerifyHygieneWritesTheSurfaceBlock() {
+	let grammar = "# Grammar\n\n```ebnf\nProgram = \"let\" Name .\nGivesClause = \"gives\" Expression .\n"
+	let mut ok = true
+	let mem = hygieneFixture(&ok)
+	hygienePut(mem, "/repo/compiler/syntax/parse.ergo", "let KFactClause = uint8(68)\nlet KCaseClause = uint8(22)\n\nfunc f(p int) bool {\n\tisWord(p, \"skip\")\n}\n", &ok)
+	hygienePut(mem, "/repo/docs/spec/grammar.md", grammar+"```\n", &ok)
+	hygienePut(mem, "/repo/std/a/a.ergo", "func f() {\n\tskip \"reason\"\n}\n", &ok)
+	hygienePut(mem, "/repo/docs/spec/README.md", "# Spec\n\n<!-- surface: ergo verify hygiene --write -->\n\n| Form | Kind | Uses | Names | Previous | Note |\n| --- | --- | --- | --- | --- | --- |\n| `keeps` | planned | 7 |  |  |  |\n\n<!-- surface end -->\n\nAfter.\n", &ok)
+	assert ok
+	let (staleCode, staleOut) = hygieneRun(mem, []string{"--root", "/repo"}, "/repo")
+	assert staleCode == 1
+	assert strings.Contains(staleOut, "docs/spec/README.md: no README row for the word skip (run ergo verify hygiene --write")
+
+	let (writeCode, writeOut) = hygieneRun(mem, []string{"--root", "/repo", "--write"}, "/repo")
+	assert writeOut == ""
+	assert writeCode == 0
+	let written = mem.ReadFile("/repo/docs/spec/README.md") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	assert strings.HasPrefix(written, "# Spec\n\n<!-- surface: ergo verify hygiene --write -->\n\n| Measure |")
+	assert strings.HasSuffix(written, "\n<!-- surface end -->\n\nAfter.\n")
+	assert strings.Contains(written, "| Planned words (specified, not built) | 2 | `gives`, `keeps` |\n| Productions (grammar.md) | 2 |  |\n| Signature clause kinds | 2 | `fact`, `gives` |")
+	assert strings.Contains(written, "| `skip` | word | 1 | 0 |  |  |")
+	assert strings.Contains(written, "| `keeps` | planned | 0 |  | 7 | specified, not built |")
+
+	let (cleanCode, cleanOut) = hygieneRun(mem, []string{"--root", "/repo"}, "/repo")
+	assert cleanOut == ""
+	assert cleanCode == 0
+	hygienePut(mem, "/repo/docs/spec/grammar.md", grammar+"Block = Name .\n```\n", &ok)
+	assert ok
+	let (addedCode, addedOut) = hygieneRun(mem, []string{"--root", "/repo"}, "/repo")
+	assert addedCode == 1
+	assert strings.Contains(addedOut, "docs/spec/README.md: Productions (grammar.md): the README has 2 [], the count is 3 []")
+
+	hygienePut(mem, "/repo/docs/spec/README.md", "# Spec\n", &ok)
+	assert ok
+	let (noBlockCode, noBlockOut) = hygieneRun(mem, []string{"--root", "/repo", "--write"}, "/repo")
+	assert noBlockCode == 2
+	assert strings.Contains(noBlockOut, "docs/spec/README.md: no surface block")
+	staleCode == 1 && writeCode == 0 && cleanCode == 0 && addedCode == 1 && noBlockCode == 2
 }
