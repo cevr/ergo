@@ -909,7 +909,7 @@ type externrowsWhy { Nat uint32, Reason string, RemovedBy string }
 // arguments or through its handle, or while this list says why not. An
 // entry the law can compare, or whose native is gone, fails the law.
 let externrowsNotCompared = Map[string, externrowsWhy]{
-	"tasks.Race": externrowsWhy{Nat: NatTasksRace, Reason: "its parameter blocks []func() T fails E needs R has no generator; std/tasks's laws that call Race run the native under the evaluator", RemovedBy: "a generator of a slice of callbacks with failures and needs, or deleting NatTasksRace once std ./tasks runs raceBody with the same verdicts"},
+	"tasks.Race": externrowsWhy{Nat: NatTasksRace, Reason: "its parameter blocks []func() T fails E needs R has no generator; only RaceOfOneBlockIsItsExit (natives_tasks.ergo) runs the native, on one block or none, and it does not run the row's body", RemovedBy: "deleting NatTasksRace, or a generator of a slice of callbacks with failures and needs"},
 }
 
 // externrowsGeneric is whether t names a type parameter.
