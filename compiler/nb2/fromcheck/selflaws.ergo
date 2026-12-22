@@ -724,14 +724,15 @@ let selfLawGenericSrc = "type Functor[T own] {\n\tMap[U](f func(x T) U) Self[U],
 
 // selfLawMount writes the in-memory fixture: module m's one file src, the
 // mounted std core coreSrc, and the minimal prelude the bootstrapped core
-// needs.
+// needs, with ordered as std/prelude.ergo declares it: the checker reads
+// the set from its declaration, so without one T ordered has no <.
 func selfLawMount(mem fstest.Memory, coreSrc string, src string) bool {
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
 	mem.MkdirAll("/std/core") catch { case fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
-	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n\ntype ordered {\n\t~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr | ~float32 | ~float64 | ~string | ~duration,\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/std/core/core.ergo", coreSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	true
 }
