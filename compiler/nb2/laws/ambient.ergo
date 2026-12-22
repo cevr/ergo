@@ -65,14 +65,33 @@ func ambientEntry(prog mir.Program) bool {
 	t.Params == 1 && prog.Types.Types[t.Locals[0]].Key == "cap:prelude.TestAmbient" && prog.Types.Types[t.Locals[0]].Fields.Len() == 1
 }
 
+// ambientFolder is the folder operation of a compiled TestAmbient of type
+// capTy: a function of its provider, the folder's path, returning the C
+// runtime's TestDirectory of it (ergo_testdir_open, ergo_tokens.c).
+func ambientFolder(prog mir.Program, capTy int) mir.Func {
+	let tdTy = prog.Types.Types[prog.Types.Types[capTy].Fields[0].T].Elem
+	let open = []mir.Ins{
+		mir.Ins{..wbIns(mir.OExt, 1, -1, -1, -1), Xs: []int{0}, S: "ergo_testdir_open"},
+		wbIns(mir.ORet, -1, 1, -1, -1),
+	}
+	mir.Func{..mir.NewFunc("nb2laws.caseFolder", 1, []int{mir.TString, tdTy}, tdTy, []int{}, open, 0), MutArgs: []bool{false}}
+}
+
+// ambientBind makes the TestAmbient of the folder whose path is in local
+// path into local cap, over the function fn (ambientFolder), with local op
+// for its reference: the one way a compiled case, a test's or a law's, is
+// given its folder.
+func ambientBind(fn int, path int, op int, cap int) []mir.Ins {
+	[]mir.Ins{
+		wbIns(mir.OFuncRef, op, fn, -1, -1),
+		mir.Ins{..wbIns(mir.OIfaceMake, cap, path, -1, -1), Xs: []int{op}},
+	}
+}
+
 // nativeMain is prog with the native runner's main, nb2asserts.Main, as
 // its entry: it calls the test body and returns 1. A body that needs the
-// test's ambient gets the runner's TestAmbient for the case's folder: a
-// fresh function nb2laws.caseFolder returning the C runtime's
-// TestDirectory of folder (ergo_testdir_open, ergo_tokens.c), which main
-// makes the capability's folder operation of (OIfaceMake over a unit
-// provider) and passes to the body, as caseAmbient's argument does on
-// the interpreter.
+// test's ambient gets the runner's TestAmbient for the case's folder
+// (ambientBind), as caseAmbient's argument gives it on the interpreter.
 func nativeMain(prog mir.Program, folder string) mir.Program {
 	let t = prog.Funcs[prog.Entry]
 	let mut funcs = prog.Funcs
@@ -82,21 +101,10 @@ func nativeMain(prog mir.Program, folder string) mir.Program {
 	let mut args = []int{}
 	if t.Params == 1 {
 		let capTy = t.Locals[0]
-		let opTy = prog.Types.Types[capTy].Fields[0].T
-		let tdTy = prog.Types.Types[opTy].Elem
 		strs = strs.Append(folder)
-		let open = []mir.Ins{
-			wbIns(mir.OStr, 1, strs.Len()-1, -1, -1),
-			mir.Ins{..wbIns(mir.OExt, 2, -1, -1, -1), Xs: []int{1}, S: "ergo_testdir_open"},
-			wbIns(mir.ORet, -1, 2, -1, -1),
-		}
-		funcs = funcs.Append(mir.Func{..mir.NewFunc("nb2laws.caseFolder", 1, []int{mir.TUnit, mir.TString, tdTy}, tdTy, []int{}, open, 0), MutArgs: []bool{false}})
-		locals = locals.Concat([]int{mir.TUnit, opTy, capTy})
-		code = []mir.Ins{
-			wbIns(mir.OZero, 2, -1, -1, -1),
-			wbIns(mir.OFuncRef, 3, funcs.Len()-1, -1, -1),
-			mir.Ins{..wbIns(mir.OIfaceMake, 4, 2, -1, -1), Xs: []int{3}},
-		}
+		funcs = funcs.Append(ambientFolder(prog, capTy))
+		locals = locals.Concat([]int{mir.TString, prog.Types.Types[capTy].Fields[0].T, capTy})
+		code = []mir.Ins{wbIns(mir.OStr, 2, strs.Len()-1, -1, -1)}.Concat(ambientBind(funcs.Len()-1, 2, 3, 4))
 		args = []int{4}
 	}
 	code = code.Concat([]mir.Ins{

@@ -672,10 +672,11 @@ law RateLimitHeadersParseRetryAfterAndWindows(now int64, msDelay int) {
 
 test CompletedTurnValidationRejectsDuplicateCallIDs {
 	let valid = try ValidateCompletedTurn(llm.Turn{
-		Text:  "ok",
-		Calls: []llm.Call{llm.Call{Id: "c1", Name: "read", Arguments: `{"path":"a"}`}},
-		Stop:  llm.ToolUse,
-		Usage: llm.Usage{Input: 10, Output: 5, CacheRead: 0, CacheWrite: 0},
+		Text:      "ok",
+		Calls:     []llm.Call{llm.Call{Id: "c1", Name: "read", Arguments: `{"path":"a"}`}},
+		Stop:      llm.ToolUse,
+		Usage:     llm.Usage{Input: 10, Output: 5, CacheRead: 0, CacheWrite: 0},
+		Reasoning: llm.NoReasoning,
 	})
 	assert valid.Calls.Len() == 1
 
@@ -686,8 +687,9 @@ test CompletedTurnValidationRejectsDuplicateCallIDs {
 			llm.Call{Id: "c1", Name: "read", Arguments: "{}"},
 			llm.Call{Id: "c1", Name: "glob", Arguments: "{}"},
 		},
-		Stop:  llm.ToolUse,
-		Usage: llm.Usage{Input: 1, Output: 1, CacheRead: 0, CacheWrite: 0},
+		Stop:      llm.ToolUse,
+		Usage:     llm.Usage{Input: 1, Output: 1, CacheRead: 0, CacheWrite: 0},
+		Reasoning: llm.NoReasoning,
 	}) catch {
 	case llm.InvalidResponse:
 		dupRejected = true
@@ -697,10 +699,11 @@ test CompletedTurnValidationRejectsDuplicateCallIDs {
 
 	let mut badArgsRejected = false
 	let _ = ValidateCompletedTurn(llm.Turn{
-		Text:  "",
-		Calls: []llm.Call{llm.Call{Id: "c2", Name: "read", Arguments: "{broken"}},
-		Stop:  llm.ToolUse,
-		Usage: llm.Usage{Input: 1, Output: 1, CacheRead: 0, CacheWrite: 0},
+		Text:      "",
+		Calls:     []llm.Call{llm.Call{Id: "c2", Name: "read", Arguments: "{broken"}},
+		Stop:      llm.ToolUse,
+		Usage:     llm.Usage{Input: 1, Output: 1, CacheRead: 0, CacheWrite: 0},
+		Reasoning: llm.NoReasoning,
 	}) catch {
 	case llm.InvalidResponse:
 		badArgsRejected = true

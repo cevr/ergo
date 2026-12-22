@@ -42,11 +42,11 @@ That children stop with their entry, nested ones before their parent (survey `No
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/stack-builder/cmd/stack-builder < examples/stack-builder/cases/nested/stdin
 ./bin/ergo test examples/stack-builder/stack
 ./bin/ergo test examples/stack-builder/memory
-go run ./scripts/examples stack-builder
+./bin/ergo test ./examples/stack-builder/cmd/stack-builder --cases examples/stack-builder/cases
 ```
 
 Cases: `browse` (pages, a part, a node composite), `nested` (a twin: three editors deep, a back at the third depth and at the second, a back from the top that changes nothing), `search` (a part opened from a search returns to it; close returns to the page), `full` (the cluster refuses a large plan).

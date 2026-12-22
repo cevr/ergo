@@ -1,6 +1,6 @@
 // loosebench holds std json's loose reader's counted probe (wf10 JL), with
-// a hand Go twin in ../../testdata/control and a floor in
-// ../../testdata/floor; the workload is ../../fenced (ergo record of the native-route binary on benchmarks/jsonloose/fenced).
+// a hand Go twin in benchmarks/rivals/go/jsonloose/control and a floor in
+// benchmarks/rivals/go/jsonloose/floor; the workload is ../../fenced (ergo record of the native-route binary on benchmarks/jsonloose/fenced).
 //
 //	loosebench bench KIND N
 //

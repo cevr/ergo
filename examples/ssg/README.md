@@ -39,12 +39,12 @@ A page sees `title`, `url`, `body`, `meta` (its front matter, a record) and `pag
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 cp -R examples/ssg/testdata/site /tmp/site
 ./bin/ergo build examples/ssg/cmd/ssg -o /tmp/ssg
 /tmp/ssg -print /tmp/site
 ./bin/ergo test examples/ssg/site
-go run ./scripts/examples ssg
+./bin/ergo test ./examples/ssg/cmd/ssg --cases examples/ssg/cases
 ```
 
 ## Cases

@@ -71,7 +71,7 @@ test EmitGlobalsDataBssRodataAndInitOrderExecuteNatively {
 	loadTo(c, &ae, scratch(c, 1), 1, 8, 8, true)
 	ae.Arith(objfmt.ArithAdd, scratch(c, 0), scratch(c, 1))
 	storeFrom(c, &ae, 2, 0, scratch(c, 0), 8)
-	try ret(&c, &ae, 2)
+	try ret(&c, &ae, 2, []int{})
 	try place(&c, &ae, entrySym)
 
 	let mut am = objfmt.NewAmd64Asm()

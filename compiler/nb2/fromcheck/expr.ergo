@@ -430,7 +430,20 @@ law AUnionValueWidensIntoTheUnionThatHoldsItsVariants(nv uint8, order uint8, fla
 
 // lowerExpr lowers the expression n; want is the type its context
 // expects (-1: none), read only where the checker leaves a literal to it.
+// A function value the checker accepted for a wider needs row is adapted
+// to it here, where every lowering of n passes (closuresRowConverted).
 func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
+	if fb.rowed {
+		let l = try closuresRowConverted(pb, fb, n, want)
+		if l >= 0 {
+			return l
+		}
+	}
+	try exprAsWritten(pb, fb, n, want)
+}
+
+// exprAsWritten is lowerExpr's value of n at n's own type.
+func exprAsWritten(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let np = try nodePos(pb, fb, n)
 	fb.curPos = np
@@ -1850,8 +1863,7 @@ func machineRecord(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, p
 		// Every timer's (machineViewType), so a clause's function can need
 		// less than its field says. It is taken here to the field's row:
 		// from here on a function value's own row is the row of its static
-		// type, which the walk at a call argument (rebundled) relies on; a
-		// plain widening still breaks that (closuresAdapt).
+		// type, which the walk at a call argument (rebundled) relies on.
 		xs = xs.Append(try machineEntryFunc(pb, fb, n, pkg, file, v, name, f.Name, f.T, reads[at]))
 	}
 	let d = newLocal(fb, t)
