@@ -114,7 +114,7 @@ func JudgeProgramWithSometimes(prog mir.Program, sites []SometimesSite, cases []
 		ran = ran + 1
 		let r = runInterpCase(&m, &inited, reuseInits, args, steps)
 		if isInterpDisagree(r) {
-			return (false, interpDisagreeWhy(r), tr.Hits)
+			return (false, interpDisagreeWhy(prog, r), tr.Hits)
 		}
 		if isInterpRefusal(r) {
 			return (false, r.Msg, tr.Hits)

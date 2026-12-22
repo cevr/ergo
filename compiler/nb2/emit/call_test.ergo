@@ -932,3 +932,180 @@ func rfnProgram(shape int, start []int, k int, j int) mir.Program {
 	}
 	mir.Program{Types: tab, Funcs: []mir.Func{fBody, fPlain, fVia, fTwo, fMain}, Strs: []string{}, Entry: 4, Globals: []int{}, Inits: []int{}}
 }
+
+// callMutNext is the next state of callMutDraw's linear congruence.
+func callMutNext(s int) int { (s*1103515245 + 12345) % 2147483648 }
+
+// callMutDraw is the drawn program of seed: Main (function 2) calls g
+// (function 0), whose 1 to 3 mut parameters sit at drawn positions among
+// 0 to 2 plain ones. g writes each mut parameter 0 to 2 times
+// (q = q*3 + k), with a drawn deep call first passes the first of them
+// mut to h (function 1), which writes each 0 to 2 times, then writes each
+// again 0 to 2 times; g gives 5 plus its plain parameters, or with failing
+// fails. Main passes drawn values, keeps registers busy with drawn
+// temporaries after the call, then gives the call's result plus each
+// argument times its own power of 10, so each argument's value after the
+// call shows. No code has a label: the SSA form needs no edge.
+func callMutDraw(seed int, failing bool) mir.Program {
+	let mut s = seed % 2147483648
+	if s < 0 {
+		s = s + 2147483648
+	}
+	s = callMutNext(callMutNext(s + 104729))
+	let nm = 1 + (s/7)%3
+	s = callMutNext(s)
+	let np = nm + (s/7)%3
+	let mut mask = []bool{false}.Repeat(np)
+	let mut marked = 0
+	for marked < nm {
+		s = callMutNext(s)
+		let at = (s / 7) % np
+		if !mask[at] {
+			mask[at] = true
+			marked = marked + 1
+		}
+	}
+	let mut muts = []int{}
+	let mut plains = []int{}
+	for i, m in mask {
+		if m {
+			muts = muts.Append(i)
+		} else {
+			plains = plains.Append(i)
+		}
+	}
+	s = callMutNext(s)
+	let deep = (s/7)%2 == 1
+	s = callMutNext(s)
+	let hn = 1 + (s/7)%muts.Len()
+	let mut hl = ints(hn)
+	let mut hc = []mir.Ins{}
+	for q in 0..hn {
+		s = callMutNext(s)
+		for _ in 0..(s/7)%3 {
+			s = callMutNext(s)
+			let k = hl.Len()
+			hl = hl.Concat([]int{mir.TInt, mir.TInt})
+			hc = hc.Concat([]mir.Ins{kIns(k, 3), mkIns(mir.OBin, k+1, q, k, mir.BMul), kIns(k, 1+(s/7)%9), mkIns(mir.OBin, q, k+1, k, mir.BAdd)})
+		}
+	}
+	hc = hc.Append(mkIns(mir.ORet, -1, -1, -1, -1))
+	let h = mir.Func{..fn("h", hn, hl, mir.TUnit, []int{}, 0, hc), MutArgs: []bool{true}.Repeat(hn)}
+	let mut gl = ints(np)
+	let mut gc = []mir.Ins{}
+	for phase in 0..2 {
+		if phase == 1 && deep {
+			gc = gc.Append(xsIns(mir.OCall, -1, 1, muts[0:hn]))
+		}
+		for q in muts {
+			s = callMutNext(s)
+			for _ in 0..(s/7)%3 {
+				s = callMutNext(s)
+				let k = gl.Len()
+				gl = gl.Concat([]int{mir.TInt, mir.TInt})
+				gc = gc.Concat([]mir.Ins{kIns(k, 3), mkIns(mir.OBin, k+1, q, k, mir.BMul), kIns(k, 1+(s/7)%9), mkIns(mir.OBin, q, k+1, k, mir.BAdd)})
+			}
+		}
+	}
+	let r = gl.Len()
+	gl = gl.Append(mir.TInt)
+	gc = gc.Append(kIns(r, 5))
+	for p in plains {
+		gc = gc.Append(mkIns(mir.OBin, r, r, p, mir.BAdd))
+	}
+	gc = gc.Append(if failing { mkIns(mir.OFail, -1, r, 0, -1) } else { mkIns(mir.ORet, -1, r, -1, -1) })
+	let g = mir.Func{..fn("g", np, gl, mir.TInt, if failing { []int{mir.TInt} } else { []int{} }, 0, gc), MutArgs: mask}
+	let mut ml = []int{mir.TInt}
+	let mut mc = []mir.Ins{}
+	let mut args = []int{}
+	for _ in 0..np {
+		s = callMutNext(s)
+		args = args.Append(ml.Len())
+		mc = mc.Append(kIns(ml.Len(), 1+(s/7)%9))
+		ml = ml.Append(mir.TInt)
+	}
+	let res = ml.Len()
+	ml = ml.Append(mir.TInt)
+	mc = mc.Append(xsIns(mir.OCall, res, 0, args))
+	// Temporaries live across one another after the call, before any
+	// argument is read again: they ask for the registers an Out could
+	// have been given.
+	s = callMutNext(s)
+	let nt = 2 + (s/7)%3
+	let t0 = ml.Len()
+	for j in 0..nt {
+		s = callMutNext(s)
+		mc = mc.Append(kIns(t0+j, 2+(s/7)%5))
+		ml = ml.Append(mir.TInt)
+	}
+	let acc = ml.Len()
+	ml = ml.Append(mir.TInt)
+	mc = mc.Append(mkIns(mir.OMove, acc, res, -1, -1))
+	for j in 0..nt {
+		mc = mc.Append(mkIns(mir.OBin, acc, acc, t0+j, mir.BAdd))
+	}
+	for i, a in args {
+		let w = ml.Len()
+		ml = ml.Concat([]int{mir.TInt, mir.TInt})
+		let mut pow = 1
+		for _ in 0..i {
+			pow = pow * 1000
+		}
+		mc = mc.Concat([]mir.Ins{kIns(w, pow), mkIns(mir.OBin, w+1, a, w, mir.BMul), mkIns(mir.OBin, acc, acc, w+1, mir.BAdd)})
+	}
+	mc = mc.Append(mkIns(mir.ORet, -1, acc, -1, -1))
+	let main = fn("Main", 1, ml, mir.TInt, []int{}, 0, mc)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{g, h, main}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// callMutWhy is the refusal of program p's counted object for target t
+// ("" when it emits).
+func callMutWhy[E objfmt.Emitter](t Target, p mir.Program, fresh func() E) string {
+	let o = objectWithUnique(t, rc.Insert(p), fresh, true, true, true, false) catch {
+	case NotEmitted as n:
+		return n.Why
+	}
+	if o.Len() > 64 { "" } else { "empty object" }
+}
+
+// MutParametersEmitInBothForms: for a drawn shape of mut parameters
+// (callMutDraw: drawn positions, writes, a mut callee calling a mut
+// callee, a return or a failure exit), the counted object emits for
+// linux/amd64 and linux/arm64 in the plain form; in the SSA form a
+// return's write-back emits (the return's Xs, the call's Outs) and a
+// failure exit is refused by callSsaFailWhy and nothing else. arm64 is
+// emitted, not run. Mutant emit-ssa-fail-write-back-emitted.
+law MutParametersEmitInBothForms(seed int, failing bool) {
+	let p = callMutDraw(seed, failing)
+	let ssa = mir.ProgramToSSA(p)
+	let want = if failing { callSsaFailWhy } else { "" }
+	callMutWhy(LinuxAmd64, p, objfmt.NewAmd64Asm) == "" && callMutWhy(LinuxArm64, p, objfmt.NewArm64Asm) == "" && callMutWhy(LinuxAmd64, ssa, objfmt.NewAmd64Asm) == want && callMutWhy(LinuxArm64, ssa, objfmt.NewArm64Asm) == want
+}
+
+// MutParametersRunLikeTheInterpreter: callMutDraw's returning shapes for
+// seeds 0 to 39, counted and linked with the leak check, print the
+// interpreter's value in the plain and the SSA form on linux/amd64: each
+// mut parameter's last name reaches the write-back (callMutFinals), each
+// comes back into its own Out (callMutDests) and stays there across the
+// temporaries. It builds and runs
+// executables: the write-back area lies in the caller's frame above the
+// return address, which amd64model (compiler/objfmt/amd64model) faults on
+// (FrameFault: only the open frame is memory), and its call hook gives
+// registers only, so two functions and the real call sequence need a
+// host.
+test MutParametersRunLikeTheInterpreter {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onEmitHost {
+		for seed in 0..40 {
+			let p = callMutDraw(seed, false)
+			let want = interpObs(p)
+			for fi, form in []mir.Program{p, mir.ProgramToSSA(p)} {
+				let (st, out, err) = try runNativeRC("mutparams-\(seed)-\(fi)", rc.Insert(form), nativert.PrebuiltLinuxAmd64(), true)
+				assert (seed, fi, want) == (seed, fi, nativeObs(st, out, err, false))
+			}
+		}
+	}
+}

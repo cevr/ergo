@@ -1,6 +1,7 @@
 import compiler/check/bind
 import compiler/check/load
 import compiler/check/types
+import compiler/driver
 import compiler/nb2/backend
 import compiler/nb2/laws
 import compiler/syntax
@@ -56,10 +57,11 @@ func secondTierReasons(u testexec.Undecided) Map[string, string] {
 
 // secondTierPackage is the package whose obligations the evaluator left
 // undecided (u), each judged by the second tier (testCmdSecondTier, which
-// selects them by name), as secondTierOutcome prints it.
-func secondTierPackage(label string, timingKey string, u testexec.Undecided, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64) testexec.PackageOutcome needs fs.Files | fs.Writes | exec.Runner {
+// selects them by name and writes each one's line when the tier that
+// decides it ends), as secondTierOutcome prints it.
+func secondTierPackage(label string, timingKey string, u testexec.Undecided, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64, links []driver.CLink) testexec.PackageOutcome needs fs.Files | fs.Writes | exec.Runner | testexec.VerdictSink {
 	let names = secondTierNames(u)
-	let cases = testCmdSecondTier(host, prog, root, externs, names, cacheRoot, seed) catch {
+	let cases = testCmdSecondTier(host, prog, root, externs, names, secondTierReasons(u), cacheRoot, seed, links) catch {
 	case backend.Refused as r:
 		return secondTierOutcome(label, timingKey, u, names, []backend.TestCase{}, option.Some[string]{Value: r.Why})
 	}
@@ -82,26 +84,11 @@ func secondTierOutcome(label string, timingKey string, u testexec.Undecided, nam
 	let reasons = secondTierReasons(u)
 	let mut lines = []string{}
 	for n in names {
-		let evalWhy = match reasons.Get(n) {
-		case option.Some as s:
-			s.Value
-		case option.None:
-			""
-		}
 		match whole {
 		case option.Some as w:
-			lines = lines.Append(secondTierRefusedLine(n, evalWhy, w.Value))
+			lines = lines.Append(secondTierRefusedLine(n, secondTierReasonOf(reasons, n), w.Value))
 		case option.None:
-			let mut found = false
-			for c in cases {
-				if c.Name == n || laws.MemberLabelAnswers(c.Label, n) {
-					found = true
-					lines = lines.Append(secondTierCaseLine(c, evalWhy))
-				}
-			}
-			if !found {
-				lines = lines.Append(secondTierRefusedLine(n, evalWhy, "it reports no verdict for "+n))
-			}
+			lines = lines.Append(secondTierLinesOf(n, secondTierReasonOf(reasons, n), cases))
 		}
 	}
 	let body = u.Decided + strings.Join(lines, "")
@@ -137,6 +124,58 @@ func secondTierOutcome(label string, timingKey string, u testexec.Undecided, nam
 	let exit = if failed > 0 { 1 } else if refused > 0 { 2 } else { 0 }
 	let parsed = testexec.ParseChildTestOutput(label, timingKey, body+summary, failNote+refusedNote, exit, int64(0))
 	testexec.PackageOutcome{..parsed, Passed: passed, Failed: failed, Skipped: skipped}
+}
+
+// secondTierReasonOf is the evaluator's reason for name n in reasons, ""
+// when it gives none.
+func secondTierReasonOf(reasons Map[string, string], n string) string {
+	match reasons.Get(n) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		""
+	}
+}
+
+// secondTierLinesOf is the lines the second tier prints for the obligation
+// named n: the runner's own line for each of cases whose name or label it
+// is, or that answers it as an instance of it (laws.MemberLabelAnswers), and
+// a REFUSED line, with evalWhy, when no case answers it.
+func secondTierLinesOf(n string, evalWhy string, cases []backend.TestCase) string {
+	let mut b = strings.NewBuilder()
+	let mut found = false
+	for c in cases {
+		if c.Name == n || laws.MemberLabelAnswers(c.Label, n) {
+			found = true
+			b.WriteString(secondTierCaseLine(c, evalWhy))
+		}
+	}
+	if !found {
+		return secondTierRefusedLine(n, evalWhy, "it reports no verdict for "+n)
+	}
+	b.String()
+}
+
+// secondTierWrite writes to testexec.VerdictSink the lines of each of names
+// whose cases the interpreter handed on (spent) when handed, or of each
+// whose cases it decided when not: the line of an obligation is written when
+// the tier that decides it ends.
+func secondTierWrite(names []string, reasons Map[string, string], cases []backend.TestCase, spent []string, handed bool) needs testexec.VerdictSink {
+	let mut b = strings.NewBuilder()
+	for n in names {
+		let mut on = false
+		for c in cases {
+			if (c.Name == n || laws.MemberLabelAnswers(c.Label, n)) && slices.Contains(spent, c.Name) {
+				on = true
+			}
+		}
+		if on == handed {
+			b.WriteString(secondTierLinesOf(n, secondTierReasonOf(reasons, n), cases))
+		}
+	}
+	if b.Len() > 0 {
+		testexec.VerdictSink.Verdict(b.String())
+	}
 }
 
 // secondTierCaseLine is the verdict line of the runner's case c, as
@@ -238,8 +277,10 @@ func secondTierListedSource(bits int) string {
 // prints, name by name: "law L for []T" is answered by its run "at []int";
 // a run "for P" a context builds prints no line and counts nothing, and
 // the runner names as its run the first context's (onA, the Go route's
-// order), a run that ran; where that run is refused, the run for P keeps
-// its own REFUSED line. No name is answered "reports no verdict". Two
+// order), a run that ran; where that run is refused, the run for P (a
+// function field: no generator) is not that run's but one no case can
+// feed (UnlistedUnfed, the Go route's reportUnfedProviders), again with no
+// line. No name is answered "reports no verdict". Two
 // instances of one name each print their own line, and a FAIL of one is
 // the package's FAIL.
 // Mutants: nb2-laws-generic-run-not-answered-by-its-instance,
@@ -263,7 +304,6 @@ law TheSecondTierPrintsTheGoRoutesObligationLines(bits int where 0 <= bits && bi
 	}
 	if secondTierBit(bits, 3) {
 		names = names.Append("law Slow.Spins for slowStub")
-		want = want.Append("REFUSED law Slow.Spins for slowStub")
 		if handUnder {
 			names = names.Append("law Slow.Spins under onSlow")
 			want = want.Append("REFUSED law Slow.Spins under onSlow")
@@ -277,13 +317,14 @@ law TheSecondTierPrintsTheGoRoutesObligationLines(bits int where 0 <= bits && bi
 	let unit = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
 	let prog = load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1)
 	let scratch = fstest.NewMemory()
-	let judged = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		testCmdSecondTier(option.None, prog, "p", "", names, "", uint64(1)) catch {
+	let judged = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}}, testexec.VerdictSink: testexec.NewVerdictRecorder() } {
+		testCmdSecondTier(option.None, prog, "p", "", names, Map[string, string]{}, "", uint64(1), []driver.CLink{}) catch {
 		case backend.Refused:
 			return false
 		}
 	}
 	let mut by = ""
+	let mut slowUnfed = false
 	for c in judged {
 		match c.Outcome {
 		case backend.CaseUnlisted as ul:
@@ -292,11 +333,15 @@ law TheSecondTierPrintsTheGoRoutesObligationLines(bits int where 0 <= bits && bi
 				if c.Label == "law Cell.NonNeg for stub" {
 					by = uc.By
 				}
+			case backend.UnlistedUnfed:
+				if c.Label == "law Slow.Spins for slowStub" {
+					slowUnfed = true
+				}
 			}
 		case backend.CasePass | backend.CaseFail | backend.CaseRefused | backend.CaseDisagree:
 		}
 	}
-	if by != "law Cell.NonNeg under onA" {
+	if by != "law Cell.NonNeg under onA" || slowUnfed != secondTierBit(bits, 3) {
 		return false
 	}
 	let mut others = []string{}
@@ -320,7 +365,7 @@ law TheSecondTierPrintsTheGoRoutesObligationLines(bits int where 0 <= bits && bi
 	if !slices.Equal(slices.Sort(got), slices.Sort(want)) {
 		return false
 	}
-	let refused = secondTierBit(bits, 3)
+	let refused = secondTierBit(bits, 3) && handUnder
 	let two = []backend.TestCase{
 		backend.TestCase{Name: "X[[]int]", Label: "law X for []T at []int", Outcome: backend.CasePass{""}},
 		backend.TestCase{Name: "X[[]bool]", Label: "law X for []T at []bool", Outcome: backend.CaseFail{Why: "the law is false", At: ""}},
@@ -339,7 +384,9 @@ law TheSecondTierPrintsTheGoRoutesObligationLines(bits int where 0 <= bits && bi
 // for a name it has no case for), never "bad -k pattern", and exits 1 when
 // any failed, else 2 when any is refused, else 0, counting what the lines
 // say. The runner judges only the obligations it is handed: no case of
-// another name comes back.
+// another name comes back. What the tier wrote to its VerdictSink is the
+// outcome's lines before its summary, as lines. Mutant:
+// cmd-ergo-second-tier-writes-no-line.
 law TheSecondTierKeepsEachObligationsVerdict(n int where 0 <= n && n <= 400, k int where 1 <= k && k <= 4, mask int where 0 <= mask && mask < 256, shapes int where 0 <= shapes && shapes < 256) {
 	let mut failing = []bool{}
 	let mut named = []bool{}
@@ -371,8 +418,9 @@ law TheSecondTierKeepsEachObligationsVerdict(n int where 0 <= n && n <= 400, k i
 	}
 	let u = testexec.Undecided{Package: "p", Name: names[0], Reason: "the evaluator does not run it", Others: others, Decided: ""}
 	let scratch = fstest.NewMemory()
-	let judged = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		testCmdSecondTier(option.None, secondTierProgram(k, failing), "p", "", names, "", uint64(1)) catch {
+	let rec = testexec.NewVerdictRecorder()
+	let judged = with context { fs.Files: scratch, fs.Writes: scratch, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}}, testexec.VerdictSink: rec } {
+		testCmdSecondTier(option.None, secondTierProgram(k, failing), "p", "", names, secondTierReasons(u), "", uint64(1), []driver.CLink{}) catch {
 		case backend.Refused:
 			return false
 		}
@@ -394,7 +442,19 @@ law TheSecondTierKeepsEachObligationsVerdict(n int where 0 <= n && n <= 400, k i
 			verdicts = verdicts + 1
 		}
 	}
-	if verdicts != names.Len() {
+	let mut body = []string{}
+	for line in lines {
+		if line != "" && !strings.HasPrefix(line, "PASS (") && !strings.HasPrefix(line, "FAIL (") {
+			body = body.Append(line)
+		}
+	}
+	let mut wrote = []string{}
+	for line in strings.Split(rec.Take(), "\n") {
+		if line != "" {
+			wrote = wrote.Append(line)
+		}
+	}
+	if verdicts != names.Len() || !slices.Equal(slices.Sort(wrote), slices.Sort(body)) {
 		return false
 	}
 	let mut passed = 0

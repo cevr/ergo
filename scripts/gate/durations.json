@@ -2247,9 +2247,6 @@
     "TestEveryTestPackageIsObserved": 0.2,
     "TestObserves": 0
   },
-  "github.com/cevr/ergo/internal/testport": {
-    "TestReservedAddressAdmitsOneListenerAtATime": 0
-  },
   "github.com/cevr/ergo/internal/toolchain": {
     "TestDownloadFollowsTheProxyList": 0.01,
     "TestEnsureDownloadsOnceForTwoInstallers": 0,
@@ -2607,11 +2604,6 @@
     "TestSeedIsReproducedNotTrusted": 3.57,
     "TestStagesRefuseErgoCompilerPackages": 2.52
   },
-  "github.com/cevr/ergo/scripts/budget": {
-    "TestHeavyTakesItsDeclaredWidthInItsUnit": 0,
-    "TestLightCritComesOnlyFromTheCritFile": 0.05,
-    "TestRunsGetTheirOwnScratch": 0.04
-  },
   "github.com/cevr/ergo/scripts/buildcost": {
     "TestProbeEvidenceRule": 0.03,
     "TestProbeVerdictRule": 0.05
@@ -2894,8 +2886,5 @@
     "TestApply": 0,
     "TestEnclosing": 0,
     "TestLocate": 0
-  },
-  "github.com/cevr/ergo/scripts/specrefs": {
-    "TestWrappedReferencesMove": 0
   }
 }

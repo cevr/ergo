@@ -7,17 +7,21 @@ import compiler/driver
 import compiler/evict
 import compiler/fix
 import compiler/format
+import compiler/front
 import compiler/gen
 import compiler/lint
 import compiler/lint/copystore
+import compiler/obs/host
 import compiler/report
 import compiler/syntax
+import compiler/toolchain
 import filepath
 import fstest
 import fs
 import io
 import maps
 import option
+import os
 import slices
 import strconv
 import strings
@@ -551,11 +555,12 @@ func stdFiles(dir string, out mut []string) needs fs.Files {
 
 // typeCheck is the check request of each package of store: its result
 // from the store under its key (the package's files, its imports' keys,
-// std's key, the folder findings are displayed from), else computed for
+// std's key, the folder findings are displayed from, what its module's
+// ergo.lock pins), else computed for
 // every package that missed in one load of them and the packages they
 // read. A file that does not parse makes the run's findings the parse
 // failures alone, as a check from scratch reports them.
-func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mut []src, workDir string, stdDir string, std string, counts mut CheckCounts) CheckReport fails driver.CycleError needs fs.Files {
+func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mut []src, workDir string, stdDir string, std string, locks front.LockedModules, counts mut CheckCounts) CheckReport fails driver.CycleError needs fs.Files {
 	let n = int(store.PkgCount)
 	let digests = slices.Transform(*srcs, func(s src) string { s.Digest })
 	let mut rawDeps = [][]uint32{}
@@ -601,7 +606,7 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 	let mut miss = []bool{}
 	let mut results = [][]modcheck.Finding{}
 	for oi, uid in sched.Order {
-		let mut depKeys = []string{"std:" + std, "workdir:" + workDir, checkallCLinkKey(store, uid)}
+		let mut depKeys = []string{"std:" + std, "workdir:" + workDir, checkallCLinkKey(store, uid), checkallLockKey(store, uid, locks)}
 		for d in rawDeps[int(uid)] {
 			depKeys = depKeys.Append(keyOf[int(d)])
 		}
@@ -670,7 +675,7 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 	}
 	if pkgs.Len() > 0 {
 		(*counts).Loaded = (*counts).Loaded + pkgs.Len()
-		let d = with context { modcheck.Expander: contentmap.Expanding } { modcheck.Diagnose(pkgs, diagnose, workDir, stdDir, run.Workers, false) }
+		let d = with context { modcheck.Expander: contentmap.Expanding } { modcheck.DiagnoseLocked(pkgs, diagnose, workDir, stdDir, run.Workers, false, locks) }
 		for k, oi in slot {
 			if !diagnose[k] {
 				continue
@@ -694,6 +699,108 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 // package again.
 func checkallCLinkKey(store driver.PkgStore, uid uint32) string {
 	"clinks:" + strings.Join(slices.Transform(driver.PackageRootCLinks(store, uid), driver.FormatCLink), ";")
+}
+
+// LockedModulesOf is the modules the ergo.lock of each module of store
+// pins, as the store environ names holds them: the one value a command
+// hands the checker (modcheck.DiagnoseLocked) to resolve an import of
+// another module. A lock that does not parse fails, naming its line.
+func LockedModulesOf(store driver.PkgStore, environ []string) front.LockedModules fails driver.ParseError needs fs.Files {
+	let env = envListToMap(environ)
+	let cache = host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS)
+	let mut locks = front.NoLocks()
+	for dir in store.ModDirs {
+		let path = filepath.Join([]string{dir, toolchain.LockName})
+		let text = fs.Files.ReadFile(path) catch {
+		case fs.NotFound:
+			continue
+		case fs.Denied | fs.Failed:
+			return driver.ParseError{File: path, Line: 1, Message: "ergo.lock cannot be read"}
+		}
+		let lock = toolchain.ParseLock(text) catch {
+		case toolchain.LockError as e:
+			return driver.ParseError{File: path, Line: e.Line, Message: e.Message}
+		}
+		locks.ByDir[dir] = front.LockedIn(lock, cache)
+	}
+	locks
+}
+
+// checkallLockKey is the part of package uid's check key its module's
+// ergo.lock makes: each module the lock pins, its version, its folder in
+// the store and whether that folder is there. Presence is enough: the
+// folder's name holds the h1: it was verified against and its files are
+// read-only, so it is not rehashed on every check (docs/specs/packages.md,
+// Resolution 8).
+func checkallLockKey(store driver.PkgStore, uid uint32, locks front.LockedModules) string {
+	let id = store.PkgModID[int(uid)]
+	if id == driver.NoIndex() {
+		return "lock:"
+	}
+	match locks.ByDir.Get(store.ModDirs[int(id)]) {
+	case option.Some[[]front.LockedModule] as l:
+		"lock:" + cachekey.Framed(slices.FlatMap(l.Value, func(m front.LockedModule) []string { []string{m.Path, m.Version, m.Dir, if m.Held { "held" } else { "missing" }} }))
+	case option.None:
+		"lock:"
+	}
+}
+
+// checkallLockState writes the module app.dev/m, which imports x.dev/a,
+// which imports x.dev/base, with an ergo.lock that pins both: a at v1.1.0,
+// whose folder is always in the store, when state's bit 1 is set, else at
+// v1.0.0, whose folder is there when bit 0 is; base's when bit 2 is. It
+// gives the findings ergo check has of it over store.
+func checkallLockState(state int, store CheckStore) []string {
+	let version = if state&2 != 0 { "v1.1.0" } else { "v1.0.0" }
+	let a = "import x.dev/base\n\nfunc A() int { base.B() }\n"
+	let mods = "/store/pkgs/mods/x.dev/"
+	let mut files = Map[string, string]{
+		"/ws/ergo.mod":                  "module app.dev/m\n",
+		"/ws/ergo.lock":                 "x.dev/a \(version) h1:AQID mod h1:AQID git c\nx.dev/base v1.0.0 h1:AQID mod h1:AQID git c\n",
+		"/ws/m.ergo":                    "import x.dev/a\n\nfunc M() int { a.A() }\n",
+		mods + "a@v1.1.0-010203/a.ergo": a,
+	}
+	if state&1 != 0 {
+		files[mods+"a@v1.0.0-010203/a.ergo"] = a
+	}
+	if state&4 != 0 {
+		files[mods+"base@v1.0.0-010203/base.ergo"] = "func B() int { 1 }\n"
+	}
+	let mem = memoryOf(files)
+	if !stdResolutionStd(mem, "/std", true) {
+		return []string{"no std"}
+	}
+	let opts = ParseCheckOptions([]string{}) catch { case FlagError: return []string{"options"} }
+	let run = CheckRun{Store: store, Copies: copystore.None(), Tool: "process:law", Workers: 1, Write: false, Fresh: false, Select: Selection{Format: false, Lint: false, Types: true}}
+	let out = with context { fs.Files: mem, fs.Writes: mem, io.Stderr: io.NewRecorder() } {
+		CheckAll(opts, "/ws", []string{"ERGO_STD=/std", "ERGO_CACHE=/store"}, run) catch {
+		case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed | lintConfigFail:
+			return []string{"failed"}
+		}
+	}
+	slices.Transform(out.Report.Diagnostics, func(f CheckFinding) string { f.Code + " " + f.Message })
+}
+
+// CheckForgetsALockedFolderThatGoes: whatever the lock pinned and the
+// store held when a check result was kept, the next check over the same
+// results answers for what they are now: clean when the pinned module and
+// the one below it are in the store, else one S104 at the import naming
+// the first that is not.
+law CheckForgetsALockedFolderThatGoes(before uint8, after uint8) {
+	let store = MemoryCheckStore()
+	for state in []int{int(before % 8), int(after % 8)} {
+		let want = if state&3 == 0 {
+			[]string{"S104 unknown package \"x.dev/a\": x.dev/a@v1.0.0 is not in the store: run ergo get x.dev/a@v1.0.0"}
+		} else if state&4 == 0 {
+			[]string{"S104 unknown package \"x.dev/a\": it imports \"x.dev/base\": x.dev/base@v1.0.0 is not in the store: run ergo get x.dev/base@v1.0.0"}
+		} else {
+			[]string{}
+		}
+		if checkallLockState(state, store) != want {
+			return false
+		}
+	}
+	true
 }
 
 // checkallCLinkFindings is S108 at each extern c of files, package uid of
@@ -1019,6 +1126,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, LintParsed: 0}
 	let store = try driver.Discover(workDir, opts.Paths)
 	let stdDir = stdDirOf(opts, environ, store.Root, workDir)
+	let locks = if run.Select.Types { try LockedModulesOf(store, environ) } else { front.NoLocks() }
 	let (conf, glossaries) = if run.Select.Lint {
 		try resolveLintConfiguration(workDir, opts.Paths, "", false, []string{})
 	} else {
@@ -1169,7 +1277,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 	}
 	done = Map[string, lintPackageRead]{}
 	let rep = if run.Select.Types {
-		stdMissing(try typeCheck(run, store, at, &srcs, workDir, stdDir, std, &counts), stdDir, opts.SelfExe)
+		stdMissing(try typeCheck(run, store, at, &srcs, workDir, stdDir, std, locks, &counts), stdDir, opts.SelfExe)
 	} else {
 		CheckReport{Checked: true, PolicyPassed: true, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []CheckFinding{}}
 	}

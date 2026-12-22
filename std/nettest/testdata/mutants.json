@@ -10,7 +10,8 @@
       "to": "\t\tlet mut p = 1",
       "rule": "A port 0 listener takes the next port from the monotonic counter, skipping occupied ports and not reusing a freed one, as Go's PipeNet.Listen does.",
       "killers": [
-        "std/nettest:law:PipeNetBodyAgreesWithGo"
+        "std/nettest:law:PipeNetBodyAgreesWithGo",
+        "std/nettest:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -22,7 +23,8 @@
       "to": "\tlet endId = st.Backlog[st.Backlog.Len()-1]",
       "rule": "Accept on a memory listener takes the oldest connection dialed and not accepted, as Go's PipeNet acceptOn takes backlog[0].",
       "killers": [
-        "std/nettest:law:PipeNetAgreesWithGo"
+        "std/nettest:law:PipeNetAgreesWithGo",
+        "std/nettest:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -35,6 +37,45 @@
       "rule": "A Pipe's Dial reaches the listeners of the same Pipe: copies share one network.",
       "killers": [
         "std/nettest:law:PipeTransfersTCPListenerFD"
+      ]
+    },
+    {
+      "name": "nettest-memory-dupfd-listener-takes-the-conn-table",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
+      "file": "std/nettest/native.ergo",
+      "decl": "nativeDupFD",
+      "from": "\t\t\ttry p.mem.pipeDupFDListener(h)",
+      "to": "\t\t\ttry p.mem.pipeDupFDConn(h)",
+      "rule": "DupFD on a memory listener makes an FD of that listener, numbered from the network's table, as Go's pipe does (unix.go Listener.DupFD).",
+      "killers": [
+        "std/nettest:law:MemoryDupFDAgreesWithGo",
+        "std/nettest:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "nettest-memory-fd-number-is-not-the-tables-next",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
+      "file": "std/nettest/native.ergo",
+      "decl": "pipeDupFDConn",
+      "from": "\tlet fdNum = s.FdSeq + 1",
+      "to": "\tlet fdNum = s.FdSeq + 2",
+      "rule": "A memory FD's number is the table's next (Go's nextFDLocked: ++fdSeq from 1000).",
+      "killers": [
+        "std/nettest:law:MemoryDupFDAgreesWithGo",
+        "std/nettest:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "nettest-memory-fd-close-is-not-released",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
+      "file": "std/nettest/native.ergo",
+      "decl": "nativeOps",
+      "from": "\t\t\t\tp.mem.pipeFDClose(h)",
+      "to": "\t\t\t\tlet _ = h",
+      "rule": "A memory FD's Close releases its end's reference; once every FD and the end are closed the end's references are zero.",
+      "killers": [
+        "std/nettest:law:MemoryDupFDAgreesWithGo",
+        "std/nettest:law:AgreesWithRecordedGo"
       ]
     }
   ]

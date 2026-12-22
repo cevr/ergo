@@ -20,7 +20,9 @@ import strings
 //   ergo_actor_m_drain(h) int                   0 once the queue stepped
 //   ergo_actor_m_bind(h, task)                  the runner's task
 // and, on the runner:
-//   ergo_actor_m_take(h) int     0 end, 1 a Send's signal, 2 an Ask's
+//   ergo_actor_m_take(h) int     0 end, 1 a Send's signal, 2 an Ask's,
+//                                5 a timer's, 6 a work's, 7 a feed's
+//                                start (AR-6, actor_work.ergo)
 //   ergo_actor_m_signal(h) E     the taken signal
 //   ergo_actor_m_get(h) S        the committed state
 //   ergo_actor_m_commit(h, s)    the step's next state
@@ -141,9 +143,12 @@ func actorWaitOn(m mut Machine, name string, args []V, ticket int) Result fails 
 	if actorChangesParks(name) {
 		return try actorChangesWaitOn(m, c, args)
 	}
+	if actorWorkParks(name) {
+		return try actorWorkWaitOn(m, c, phase, name, args, ticket)
+	}
 	if name == "ergo_actor_m_take" {
 		if phase == actorRunning || phase == actorDraining {
-			actorReads(m, c)
+			actorWorkHead(m, c)
 		}
 		return if phase == actorStopping || phase == actorEnded || actorInbox(m, c).Len() > 0 || phase == actorDraining { noResult() } else { parked(-1) }
 	}
@@ -276,6 +281,9 @@ func actorExtern(m mut Machine, name string, args []V) V fails Defect {
 	if actorChangesOwns(name) {
 		return try actorChangesExtern(m, c, name, args)
 	}
+	if actorWorkOwns(name) {
+		return try actorWorkExtern(m, c, phase, name, args)
+	}
 	Defect{Msg: "nb2 interp: no actor operation " + name}
 }
 
@@ -299,12 +307,14 @@ func actorTake(m mut Machine, c int) V fails Defect {
 		let env = q[0]
 		actorPut(m, c, actorKInbox, V{..unit(), Xs: q[1:q.Len()]})
 		let t = env.Xs[1].N
-		if env.N == actorRead {
+		if actorWorkDrops(m, c, env) {
+			// A left entry's timer or work signal (AR-6): never stepped.
+		} else if env.N == actorRead {
 			actorPut(m, c, actorKAnswer+t, actorGet(m, c, actorKState))
 		} else if env.N == actorLive {
 			actorPut(m, c, actorKAnswer+t, actorPair(0, actorGet(m, c, actorKState)))
 		} else {
-			if env.N == actorSend {
+			if env.N == actorSend || env.N >= actorWorkTimer {
 				// A rendezvous Send returns once its signal is taken.
 				actorPut(m, c, actorKAnswer+t, IntV(0))
 			}

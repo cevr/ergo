@@ -1,0 +1,105 @@
+// Go's answers for the JSON appenders, the number test and the cursor,
+// recorded once while Go lived (testdata/go-answers.txt; its first line
+// names the Go version) by the scratch program of unit
+// STD-JSON-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1, whose text is in
+// that unit's round request. The inputs are an authored list; the answers
+// are runtime/v1's JSON functions and Cursor on the Go route.
+
+import math
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+func recordedHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+func recordedHexText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	let mut b = MakeSlice[byte](0)
+	for i in 0..s.Len()/2 {
+		b = b.Append(byte(recordedHexDigit(s[2*i])*16 + recordedHexDigit(s[2*i+1])))
+	}
+	b.Text()
+}
+
+func recordedHexBits(s string) uint64 {
+	let mut v = uint64(0)
+	for i in 0..s.Len() {
+		v = v*uint64(16) + uint64(recordedHexDigit(s[i]))
+	}
+	v
+}
+
+// recordedSigned is the int64 of the same 64 bits as v.
+func recordedSigned(v uint64) int64 { if v>>uint64(63) == uint64(0) { int64(v) } else { -int64(^v) - 1 } }
+
+func recordedParseInt(s string) int {
+	let mut v = 0
+	for i in 0..s.Len() {
+		v = v*10 + int(s[i]-'0')
+	}
+	v
+}
+
+// recordedAfterPrefix: got is the byte x, which the appender was handed,
+// with want after it.
+func recordedAfterPrefix(got []byte, want string) bool { got.Text() == "x"+want }
+
+func recordedQuotedHolds(text string, html bool, want string) bool {
+	recordedAfterPrefix(appendQuotedBody([]byte{'x'}, text, html), want) && recordedAfterPrefix(appendQuotedBytesBody([]byte{'x'}, text.Bytes(), html), want)
+}
+
+func recordedLineHolds(f []string) bool {
+	if f[0] == "q" {
+		return recordedQuotedHolds(recordedHexText(f[2]), f[1] == "1", recordedHexText(f[3]))
+	}
+	if f[0] == "i" {
+		return recordedAfterPrefix(appendIntBody([]byte{'x'}, recordedSigned(recordedHexBits(f[1]))), f[2])
+	}
+	if f[0] == "u" {
+		return recordedAfterPrefix(appendUintBody([]byte{'x'}, recordedHexBits(f[1])), f[2])
+	}
+	if f[0] == "b" {
+		return recordedAfterPrefix(appendBoolBody([]byte{'x'}, f[1] == "1"), f[2])
+	}
+	if f[0] == "f" {
+		return recordedAfterPrefix(appendFloat([]byte{'x'}, math.Float64frombits(recordedHexBits(f[1]))), f[2])
+	}
+	if f[0] == "n" {
+		return isNumberBody(recordedHexText(f[1])) == (f[2] == "1")
+	}
+	if f[0] == "c" {
+		let mb = recordedParseInt(f[1])
+		let md = recordedParseInt(f[2])
+		let op = recordedParseInt(f[3])
+		let mode = recordedParseInt(f[4])
+		let text = recordedHexText(f[5])
+		return runOpenErgo(text, mb, md, op, mode) == recordedHexText(f[6]) && runCheckedErgo(text, mb, md, op, mode) == recordedHexText(f[7])
+	}
+	false
+}
+
+// AgreesWithRecordedGo: the appenders, isNumber and the cursor, opened
+// whole and checked as it reads, answer as Go's did on every recorded
+// input: tokens, values, paths, and each refusal's offset and reason.
+law AgreesWithRecordedGo() {
+	let lines = strings.Split(recordedAnswers, "\n")
+	let mut seen = 0
+	for line in lines {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		assert recordedLineHolds(strings.Split(line, "\t"))
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}

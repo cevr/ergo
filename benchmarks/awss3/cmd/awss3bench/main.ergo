@@ -1,6 +1,6 @@
 // awss3bench is the generated S3 client's counted probe (wf10 GEN-EMIT),
-// with a hand Go twin in ../../testdata/control and a floor in
-// ../../testdata/floor (ergo record of the native-route binary on
+// with a hand Go twin in benchmarks/rivals/go/awss3/control and a floor in
+// benchmarks/rivals/go/awss3/floor (ergo record of the native-route binary on
 // benchmarks/awss3/calls).
 //
 //	awss3bench bench calls N

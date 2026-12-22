@@ -360,11 +360,11 @@
     },
     {
       "name": "fleet-sim-unseeded-step", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS",
-      "file": "modules/fleet/sim/sim.ergo", "decl": "Run",
+      "file": "modules/fleet/sim/sim.ergo", "decl": "simulate",
       "from": "\t\tlet k = kinds[r.IntN(kinds.Len())]",
       "to": "\t\tlet k = kinds[0]",
-      "rule": "Each step is drawn from the seeded PCG, not pinned to kinds[0] (advance): an unseeded draw never claims or writes, so no write is ever acked (law SimLinearizableCommitsAcrossFaults asserts a non-zero acked count, and SimSameSeedSameTrace would pass vacuously).",
-      "anchor": {"tests": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]}, "killers": ["modules/fleet/sim:law:SimLinearizableCommitsAcrossFaults"]
+      "rule": "Each step is drawn from the seeded PCG, not pinned to kinds[0] (advance): an unseeded draw never claims or writes, so no write is ever acked under faults (law SimSomeScheduleAcksUnderFaults finds no witness, and SimSameSeedSameTrace would pass vacuously).",
+      "anchor": {"tests": ["modules/fleet/sim:law:SimSomeScheduleAcksUnderFaults"]}, "killers": ["modules/fleet/sim:law:SimSomeScheduleAcksUnderFaults"]
     },
     {
       "name": "fleet-sim-bucket-claim-ignores-stale", "origin": "wf10 W-FLEET-SIM-N-NODES-ONE-PROCESS r2",
@@ -429,6 +429,22 @@
       "to": "try deleteAlarm(store, Alarm{Cell: al.Cell, Epoch: al.Epoch + 1, DueMs: al.DueMs, Payload: al.Payload})",
       "rule": "Cancel deletes the alarm object of the next epoch's key instead of the active alarm's, so the cancelled alarm object and the active pointer stay and Due keeps listing it (law StaleEpochAlarmCannotFire).",
       "anchor": {"tests": ["modules/fleet/alarm:law:StaleEpochAlarmCannotFire"]}, "killers": ["modules/fleet/alarm:law:StaleEpochAlarmCannotFire"]
+    },
+    {
+      "name": "fleet-sim-ack-not-recorded", "origin": "wf10 NB2-NATIVE-RUN-GIVES-THE-GO-ROUTES-VERDICT-FOR-FLEET-SIMS-LINEARIZABILITY-LAW r2",
+      "file": "modules/fleet/sim/sim.ergo", "decl": "settleAt",
+      "from": "let w2 = simW{..cur2, Acked: cur2.Acked.Append(AckedWrite{Cell: cell, Id: id, Epoch: d.Epoch})}",
+      "to": "let w2 = simW{..cur2, Acked: cur2.Acked}",
+      "rule": "The simulation acknowledges nothing at all: a Done write is never recorded as acked, so the safety law holds of an empty ack list; the progress law reads the healed phase's ack of each cell from the trace and finds it missing from the acked writes (law SimHealedFleetAcksEveryCell).",
+      "anchor": {"tests": ["modules/fleet/sim:law:SimHealedFleetAcksEveryCell"]}, "killers": ["modules/fleet/sim:law:SimHealedFleetAcksEveryCell"]
+    },
+    {
+      "name": "fleet-sim-local-write-dropped", "origin": "wf10 NB2-NATIVE-RUN-GIVES-THE-GO-ROUTES-VERDICT-FOR-FLEET-SIMS-LINEARIZABILITY-LAW r2",
+      "file": "modules/fleet/sim/sim.ergo", "decl": "step",
+      "from": "case route.Local, route.Claimed:\n\t\tsettleAt(w2, i, cell)",
+      "to": "case route.Local, route.Claimed:\n\t\t(w2, \"local\")",
+      "rule": "A write routed to its live owner is dropped silently: a Local or Claimed route never settles, so no invariant falls and nothing lost is acked; once the faults heal, the write routed to each cell at its owner is not acknowledged (law SimHealedFleetAcksEveryCell).",
+      "anchor": {"tests": ["modules/fleet/sim:law:SimHealedFleetAcksEveryCell"]}, "killers": ["modules/fleet/sim:law:SimHealedFleetAcksEveryCell"]
     }
   ]
 }

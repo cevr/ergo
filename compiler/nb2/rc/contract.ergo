@@ -39,7 +39,7 @@ let opClasses = Map[uint8, string]{
 	mir.OField:       "borrow", mir.OTag: "borrow", mir.OPayload: "borrow", mir.OIsFail: "borrow",
 	mir.OStr:         "borrow", mir.OIndex: "borrow", mir.OLen: "borrow", mir.OSub: "borrow", mir.OCap: "borrow",
 	mir.OFuncRef:     "borrow", mir.OTypeDesc: "borrow", mir.OGlobal: "borrow",
-	mir.OIfaceIs:     "borrow", mir.OIfaceData: "borrow",
+	mir.OIfaceIs:     "borrow", mir.OIfaceData: "borrow", mir.OIfaceRef: "borrow",
 	mir.OMapHas:      "borrow", mir.OMapGet: "borrow", mir.OMapNext: "borrow", mir.OMapKeyAt: "borrow", mir.OMapValAt: "borrow",
 	mir.OSliceRepeat: "borrow", mir.OSliceClone: "borrow", mir.OSliceMake: "borrow", mir.OStringBytes: "borrow", mir.OBytesText: "borrow",
 	mir.OMove:        "consume", mir.OVariant: "consume", mir.ORec: "consume", mir.OSlice: "consume", mir.OMapLit: "consume",
@@ -184,6 +184,7 @@ func ContractCases() []ContractCase {
 		mir.Ins{Op: mir.OBin, D: 4, A: 2, B: 3, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
 		mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
 	}, 0)
+	let (place, placeFns) = contractIfacePlace(&t)
 	[]ContractCase{
 		one(t, "a field read returns an owned value", []mir.Func{field}, 3),
 		one(t, "an index read returns an owned value", []mir.Func{index}, 2),
@@ -191,7 +192,49 @@ func ContractCases() []ContractCase {
 		one(t, "an index store drops the value it replaces", []mir.Func{setIndex}, 3),
 		one(t, "an append consumes its operands", []mir.Func{appendS}, 2),
 		one(t, "a callee owns its parameter", []mir.Func{caller, callee}, 4),
+		one(t, "a write through an interface's place is the interface's", placeFns, place),
 	}
+}
+
+// contractIfacePlace is a provider Prov{S string, N int} whose operation
+// get takes it mut (so an interface holds it in a cell), made an
+// interface; add(r) writes N+10 through the place OIfaceRef gives, and
+// get through the interface then reads 15: the write is the cell's, the
+// interface is borrowed (read again after the call), never copied out
+// and stored back. It gives (15, Main and its two callees).
+func contractIfacePlace(t mut mir.Table) (int, []mir.Func) {
+	let prov = mir.Intern(t, mir.Type{Kind: mir.KRecord, Name: "Prov", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "S", T: mir.TString, Off: 0}, mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "contract.Prov"})
+	let opTy = mir.FuncOf(t, []int{}, mir.TInt, false)
+	let getTy = mir.FuncOf(t, []int{prov}, mir.TInt, false)
+	let capTy = mir.Intern(t, mir.Type{Kind: mir.KCap, Name: "Getter", Size: 0, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "get", T: opTy, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "contract.Getter"})
+	let ref = mir.RefOf(t, prov)
+	let refN = mir.RefOf(t, mir.TInt)
+	let ins = func(op uint8, d int, a int, b int, c int, k int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	let main = mir.NewFunc("contract.place", 0, []int{mir.TString, mir.TInt, prov, getTy, capTy, ref, mir.TUnit, mir.TBool, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		ins(mir.OStr, 0, 0, -1, -1, 0),
+		ins(mir.OConst, 1, -1, -1, -1, 5),
+		mir.Ins{..ins(mir.ORec, 2, -1, -1, -1, 0), Xs: []int{0, 1}},
+		ins(mir.OFuncRef, 3, 1, -1, -1, 0),
+		mir.Ins{..ins(mir.OIfaceMake, 4, 2, -1, -1, 0), Xs: []int{3}},
+		ins(mir.OIfaceRef, 5, 4, -1, -1, 0),
+		mir.Ins{..ins(mir.OCall, 6, 2, -1, -1, 0), Xs: []int{5}},
+		ins(mir.OIfaceIs, 7, 4, -1, -1, prov),
+		mir.Ins{..ins(mir.OIfaceCall, 8, 4, -1, -1, 0), S: "get"},
+		ins(mir.ORet, -1, 8, -1, -1, 0),
+	}, 0)
+	let get = mir.Func{..mir.NewFunc("contract.Prov.get", 1, []int{prov, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		ins(mir.OField, 1, 0, 1, -1, 0),
+		ins(mir.ORet, -1, 1, -1, -1, 0),
+	}, 0), MutArgs: []bool{true}}
+	let add = mir.NewFunc("contract.add", 1, []int{ref, refN, mir.TInt, mir.TInt, mir.TInt}, mir.TUnit, []int{}, []mir.Ins{
+		ins(mir.ORefField, 1, 0, 1, -1, 0),
+		ins(mir.ORefLoad, 2, 1, -1, -1, 0),
+		ins(mir.OConst, 3, -1, -1, -1, 10),
+		ins(mir.OBin, 4, 2, 3, mir.BAdd, 0),
+		ins(mir.ORefStore, -1, 1, 4, -1, 0),
+		ins(mir.ORet, -1, -1, -1, -1, 0),
+	}, 0)
+	(15, []mir.Func{main, get, add})
 }
 
 // listTypes is a list whose tail is boxed: List = Nil | Cons{head int,

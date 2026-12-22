@@ -34,7 +34,7 @@ let actorsNoTimer = -9223372036854775807 - 1
 // actorsFunc is whether actors.ergo lowers the extern target (its one
 // list; every other actor extern keeps its refusal by name).
 func actorsFunc(target string) bool {
-	target == actorsStart || target == actorsLive || target == actorsHalt || actorsExitFunc(target) || actorsLater(target) != "" || actorsChangesFunc(target)
+	target == actorsStart || target == actorsLive || target == actorsHalt || actorsExitFunc(target) || actorsLater(target) != "" || actorsChangesFunc(target) || actorsWorkFunc(target)
 }
 
 // actorsLater is the unit of actor-rows.md that lowers the std/actor
@@ -97,6 +97,8 @@ func actorsExternFunc(pb mut Pb, pkg int, f expr.Fn, ops []dense.ID[store.TKey],
 		actorcloHalt(pb, &fb)
 	} else if actorsChangesFunc(target) {
 		try actorsChangesExtern(pb, &fb, target, n)
+	} else if actorsWorkFunc(target) {
+		try actorsWorkFeedBody(pb, &fb, ops, pos)
 	} else if target == actorsLive {
 		if n != 1 || failset.Len() != 1 {
 			return refuse("actor: live of \(n) parameters")

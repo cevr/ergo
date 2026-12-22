@@ -384,8 +384,8 @@ func opType(pb mut Pb, at int, t dense.ID[store.TKey], sub []int) int fails Refu
 	mir.FuncFails(&pb.tab, ps, try typeIn(pb, at, ops[np], sub), try failsOf(pb, at, ops[np+1], sub))
 }
 
-// rowMembers is the members of the needs row (of package at's pool) in
-// the one order every package computes alike: by capability key (the
+// rowMembers is the members of the needs row (of package at's pool) but
+// its tokens, in the one order every package computes alike: by capability key (the
 // declaring package's import path and the name). The pool's order is its
 // interning order, which differs between packages, so a call across
 // packages would pass each capability in another's slot (NB2-LINK F2).
@@ -396,6 +396,11 @@ func rowMembers(pb mut Pb, at int, s store.Store, row dense.ID[store.TKey]) []de
 		// A member capOf refuses (wired[T] of a concrete T) is skipped by
 		// every reader; its place is any one.
 		let c = capOf(pb, at, t) catch { case Refused: capRef{key: "", at: at, name: "", args: []int{}} }
+		// A token capability (go.Foreign, c.Foreign) is passed as nothing:
+		// no reader of a row takes a slot for it (tokens.ergo).
+		if tokensIsToken(c) {
+			continue
+		}
 		let mut j = ts.Len()
 		ts = ts.Append(t)
 		keys = keys.Append(c.key)
@@ -564,6 +569,9 @@ func packRow(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store
 			continue
 		}
 		let c = try capOfIn(pb, fb.pkg, m, fb.subst)
+		if tokensIsToken(c) {
+			continue
+		}
 		let ct = try capType(pb, c)
 		if slices.Contains(ts, ct) {
 			continue

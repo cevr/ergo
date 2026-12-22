@@ -18,15 +18,20 @@ import strings
 // ArgNonNull is the pointer word at byte Off of local V, or the address
 // of symbol Zero (a static zero byte) when that word is null: an empty
 // string's or slice's pointer as C's (ptr, len) pair takes it.
-type CArg = ArgWord{V int, Off int, Width int, Signed bool} | ArgK{K int} | ArgAddr{V int} | ArgSym{Sym uint32} | ArgMem{V int, Size int} | ArgMemWords{V int, Offs []int} | ArgFloat{V int, Off int, Double bool} | ArgCopy{At int} | ArgNonNull{V int, Off int, Zero uint32}
+// ArgCString is callC's own too: the string local V's NUL-terminated copy,
+// made on the runtime heap before the call and freed after it, whose
+// pointer callC keeps in the call's stack area at its Slot (a c.CString).
+type CArg = ArgWord{V int, Off int, Width int, Signed bool} | ArgK{K int} | ArgAddr{V int} | ArgSym{Sym uint32} | ArgMem{V int, Size int} | ArgMemWords{V int, Offs []int} | ArgFloat{V int, Off int, Double bool} | ArgCopy{At int} | ArgNonNull{V int, Off int, Zero uint32} | ArgCString{V int, Slot int}
 
 // externCCallPlan is where callC puts a C call's arguments and the
 // bytes it moves the stack pointer: integer argument words in registers
 // (regArgs), float arguments in registers (floats), words on the stack
 // (stack), memory arguments copied above them (copies, on arm64), the
-// stack words' bytes, the copies' bytes and the rounded stack area. bad
-// names a refusal callC reports before emitting anything.
-type externCCallPlan { regArgs []CArg, floats []CArg, stack []CArg, copies []CArg, words int, copyBytes int, area int, bad string }
+// stack words' bytes, the copies' bytes, the c.CString copies (cstrs)
+// whose pointer slots and the 32-byte save area of the call's result
+// registers lie above the copies (cstrBytes), and the rounded stack area.
+// bad names a refusal callC reports before emitting anything.
+type externCCallPlan { regArgs []CArg, floats []CArg, stack []CArg, copies []CArg, cstrs []CArg, words int, copyBytes int, cstrBytes int, area int, bad string }
 
 // externCCallRegs is the register ABI a C call's plan reads: the target's
 // integer argument registers.
@@ -102,10 +107,11 @@ func memSize(a CArg) int {
 // externCArgsOf builds the C arguments of an OCCall's classes on its
 // argument locals: a word per CWord, a float per CFloat, a non-null
 // pointer and length word per CPtrLen, an address per COut, and an
-// address per CCString (not emitted yet). zero is the static zero byte
-// an empty (ptr, len) pair passes.
+// ArgCString per CCString, numbered in argument order. zero is the static
+// zero byte an empty (ptr, len) pair passes.
 func externCArgsOf(cc mir.CCall, xs []int, zero uint32) []CArg {
 	let mut args = []CArg{}
+	let mut slot = 0
 	for i, cls in cc.Args {
 		let x = xs[i]
 		match cls {
@@ -119,7 +125,8 @@ func externCArgsOf(cc mir.CCall, xs []int, zero uint32) []CArg {
 		case mir.COut:
 			args = args.Append(ArgAddr{V: x})
 		case mir.CCString:
-			args = args.Append(ArgAddr{V: x})
+			args = args.Append(ArgCString{V: x, Slot: slot})
+			slot = slot + 1
 		case mir.CNone:
 		}
 	}
@@ -139,6 +146,7 @@ func externCPlanOf(arch objfmt.Arch, c externCCallRegs, args []CArg, sret bool) 
 	let mut floats = []CArg{}
 	let mut stack = []CArg{}
 	let mut copies = []CArg{}
+	let mut cstrs = []CArg{}
 	let mut copyBytes = 0
 	let mut used = if sret && abi.sretInArgs { 1 } else { 0 }
 	for arg in args {
@@ -146,10 +154,12 @@ func externCPlanOf(arch objfmt.Arch, c externCCallRegs, args []CArg, sret bool) 
 		match a {
 		case ArgFloat:
 			if floats.Len() >= floatRegs {
-				return externCCallPlan{regArgs: regArgs, floats: floats, stack: stack, copies: copies, words: 0, copyBytes: copyBytes, area: 0, bad: "more than \(floatRegs) float arguments"}
+				return externCCallPlan{regArgs: regArgs, floats: floats, stack: stack, copies: copies, cstrs: cstrs, words: 0, copyBytes: copyBytes, cstrBytes: 0, area: 0, bad: "more than \(floatRegs) float arguments"}
 			}
 			floats = floats.Append(a)
 			continue
+		case ArgCString:
+			cstrs = cstrs.Append(a)
 		case _:
 		}
 		if abi.memByAddress && memSize(a) > 16 {
@@ -174,8 +184,9 @@ func externCPlanOf(arch objfmt.Arch, c externCCallRegs, args []CArg, sret bool) 
 	for a in stack {
 		words = words + stackBytes(a)
 	}
-	let area = roundTo(words+copyBytes, 16)
-	externCCallPlan{regArgs: regArgs, floats: floats, stack: stack, copies: copies, words: words, copyBytes: copyBytes, area: area, bad: ""}
+	let cstrBytes = if cstrs.Len() > 0 { 8*cstrs.Len() + 32 } else { 0 }
+	let area = roundTo(words+copyBytes+cstrBytes, 16)
+	externCCallPlan{regArgs: regArgs, floats: floats, stack: stack, copies: copies, cstrs: cstrs, words: words, copyBytes: copyBytes, cstrBytes: cstrBytes, area: area, bad: ""}
 }
 
 // callC calls the C function sym on args by the C ABI of c.arch (cAbi):
@@ -206,6 +217,8 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 		try copyToStack(c, e, t, a, copyAt)
 		copyAt = copyAt + roundTo(memSize(a), 8)
 	}
+	let cbase = plan.words + plan.copyBytes
+	externCMakeCStrings(c, e, plan.cstrs, cbase)
 	let mut at = 0
 	for a in plan.stack {
 		match a {
@@ -213,6 +226,9 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 			try copyToStack(c, e, t, a, at)
 		case ArgCopy as k:
 			e.AddrOf(t, sp, plan.words+k.At)
+			e.Store(t, sp, at, 8)
+		case ArgCString as k:
+			e.Load(t, sp, cbase+8*k.Slot, 8, false)
 			e.Store(t, sp, at, 8)
 		case _:
 			try argTo(c, e, t, a)
@@ -230,6 +246,8 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 		match a {
 		case ArgCopy as k:
 			e.AddrOf(c.regs.args[r], sp, plan.words+k.At)
+		case ArgCString as k:
+			e.Load(c.regs.args[r], sp, cbase+8*k.Slot, 8, false)
 		case _:
 			try argTo(c, e, c.regs.args[r], a)
 		}
@@ -244,6 +262,7 @@ func callC[E objfmt.Emitter](c mut Ctx, e mut E, sym uint32, args []CArg, res CR
 		}
 	}
 	e.Call(sym)
+	externCFreeCStrings(c, e, plan.cstrs.Len(), cbase)
 	if area > 0 {
 		e.ArithImm(objfmt.ArithAdd, sp, area)
 	}
@@ -457,6 +476,8 @@ func argTo[E objfmt.Emitter](c mut Ctx, e mut E, reg uint8, a CArg) fails NotEmi
 		return refuse(*c, "ext", "a MEMORY argument in a register")
 	case ArgCopy:
 		return refuse(*c, "ext", "a copy's address outside its call")
+	case ArgCString:
+		return refuse(*c, "ext", "a c.CString copy outside its call")
 	case ArgFloat:
 		return refuse(*c, "ext", "a float argument in an integer register")
 	}
@@ -696,7 +717,8 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 // word extended to 64 bits from its declared width by its sign, a float
 // in the next float register, a (ptr, len) pair as two words (an empty
 // one's null pointer the address of a static zero byte), an out slot as
-// its local's address. A word result is re-extended from its declared
+// its local's address, a c.CString as the pointer to its NUL-terminated
+// copy (externCMakeCStrings), freed when the call returns. A word result is re-extended from its declared
 // width before it is stored, so the callee's upper bits are never read;
 // a float result comes from the first float register.
 func externCCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
@@ -722,7 +744,9 @@ func externCCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 			hasPair = true
 		case mir.COut:
 		case mir.CCString:
-			return refuse(*c, "ccall", "a c.CString argument (its NUL-terminated copy) is not emitted yet")
+			if lt.Kind != mir.KString {
+				return refuse(*c, "ccall", "a c.CString argument from a local that is no string")
+			}
 		case mir.CNone:
 			return refuse(*c, "ccall", "an argument of no C class")
 		}
@@ -759,6 +783,102 @@ func externCCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	case mir.CPtrLen | mir.COut | mir.CCString:
 		return refuse(*c, "ccall", "a C result of an argument-only class")
 	}
+}
+
+// externCMakeCStrings makes the NUL-terminated copy of each c.CString
+// argument in cstrs before callC loads any argument register: every
+// pointer slot (at base, 8 bytes each, in the call's stack area) is
+// zeroed first; then per argument ergo_alloc(len+1), its len bytes copied
+// one by one from the string's pointer (none read when len is 0, so an
+// empty string's null pointer is never read) and the NUL stored after
+// them. An allocation that answers NULL frees the copies already made
+// (ergo_free of a zeroed slot does nothing) and is the out-of-memory
+// defect, so no copy outlives a call that never happens.
+func externCMakeCStrings[E objfmt.Emitter](c mut Ctx, e mut E, cstrs []CArg, base int) {
+	if cstrs.Len() == 0 {
+		return
+	}
+	let sp = stackOf(*e)
+	let a = c.regs.args
+	let r0 = c.regs.rets[0]
+	let d = a[1]
+	let s = a[2]
+	let n = a[3]
+	let b = a[4]
+	e.MoveImm(b, uint64(0))
+	for k in 0..cstrs.Len() {
+		e.Store(b, sp, base+8*k, 8)
+	}
+	for k, arg in cstrs {
+		match arg {
+		case ArgCString as x:
+			loadTo(*c, e, a[0], x.V, 8, 8, false)
+			e.ArithImm(objfmt.ArithAdd, a[0], 1)
+			e.Call(rtSym(c, "ergo_alloc"))
+			let made = e.Label()
+			e.CompareImm(r0, 0)
+			e.JumpIf(objfmt.CondNe, made)
+			externCFreeSlots(c, e, cstrs.Len(), base)
+			defect(c, e, "fatal error: runtime: out of memory (a c.CString argument's copy)")
+			e.Place(made)
+			e.Store(r0, sp, base+8*k, 8)
+			e.Move(d, r0)
+			loadTo(*c, e, s, x.V, 0, 8, false)
+			loadTo(*c, e, n, x.V, 8, 8, false)
+			let loop = e.Label()
+			let done = e.Label()
+			e.Place(loop)
+			e.CompareImm(n, 0)
+			e.JumpIf(objfmt.CondEq, done)
+			e.Load(b, s, 0, 1, false)
+			e.Store(b, d, 0, 1)
+			e.ArithImm(objfmt.ArithAdd, s, 1)
+			e.ArithImm(objfmt.ArithAdd, d, 1)
+			e.ArithImm(objfmt.ArithSub, n, 1)
+			e.Jump(loop)
+			e.Place(done)
+			e.MoveImm(b, uint64(0))
+			e.Store(b, d, 0, 1)
+		case _:
+		}
+	}
+}
+
+// externCFreeSlots frees the n c.CString copies whose pointers lie at
+// base in the call's stack area (ergo_free of a NULL slot does nothing).
+func externCFreeSlots[E objfmt.Emitter](c mut Ctx, e mut E, n int, base int) {
+	let sp = stackOf(*e)
+	let free = rtSym(c, "ergo_free")
+	for k in 0..n {
+		e.Load(c.regs.args[0], sp, base+8*k, 8, false)
+		e.Call(free)
+	}
+}
+
+// externCFreeCStrings frees a returned C call's n c.CString copies (at
+// base) and keeps its result: both result registers and the first two
+// float registers are saved in the 32 bytes above the slots around the
+// frees and restored after them, whatever the result's class.
+func externCFreeCStrings[E objfmt.Emitter](c mut Ctx, e mut E, n int, base int) {
+	if n == 0 {
+		return
+	}
+	let sp = stackOf(*e)
+	let save = base + 8*n
+	let t = scratch(*c, 0)
+	e.Store(c.regs.rets[0], sp, save, 8)
+	e.Store(c.regs.rets[1], sp, save+8, 8)
+	e.FloatToBits(t, uint8(0), true)
+	e.Store(t, sp, save+16, 8)
+	e.FloatToBits(t, uint8(1), true)
+	e.Store(t, sp, save+24, 8)
+	externCFreeSlots(c, e, n, base)
+	e.Load(t, sp, save+24, 8, false)
+	e.FloatFromBits(uint8(1), t, true)
+	e.Load(t, sp, save+16, 8, false)
+	e.FloatFromBits(uint8(0), t, true)
+	e.Load(c.regs.rets[1], sp, save+8, 8, false)
+	e.Load(c.regs.rets[0], sp, save, 8, false)
 }
 
 // externCZero is the symbol of one static zero byte in .rodata, made
@@ -999,6 +1119,10 @@ func timelineCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	}
 	if s == "ergo_timeline_sleepers" && x.Len() == 1 {
 		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}}, InRegs{D: ins.D})
+		return
+	}
+	if s == "ergo_timeline_asleep" && x.Len() == 2 {
+		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}, ArgWord{V: x[1], Off: 0, Width: 8, Signed: false}}, InRegs{D: ins.D})
 		return
 	}
 	refuse(*c, "ext", "\(s) with \(x.Len()) arguments")

@@ -139,14 +139,14 @@
       "file": "modules/sqlite/driver/driver.go",
       "from": "\tif err := tx.Commit(); err != nil {\n\t\treturn wrapError(err)\n\t}\n\treturn nil",
       "to": "\t_ = tx.Commit()\n\treturn nil",
-      "rule": "A COMMIT that fails is the transaction's failure: the provider reports it to the caller, and since database/sql and SQLite end the transaction on that failure, the next Begin succeeds and the failed transaction's row is gone. sqlitetest law FailedCommitLeavesNoTransaction.",
+      "rule": "A COMMIT that fails is the transaction's failure: the provider reports it to the caller, and since database/sql and SQLite end the transaction on that failure, the next Begin succeeds and the failed transaction's row is gone. sqlitelaw law Files.FailedCommitLeavesNoTransaction, judged for the Go provider in sqlitetest.",
       "anchor": {
         "tests": [
-          "modules/sqlite/sqlitetest:law:failedCommitChecks.FailedCommitLeavesNoTransaction"
+          "modules/sqlite/sqlitetest:law:sqlitelaw.Files.FailedCommitLeavesNoTransaction"
         ]
       },
       "killers": [
-        "modules/sqlite/sqlitetest:law:failedCommitChecks.FailedCommitLeavesNoTransaction"
+        "modules/sqlite/sqlitetest:law:sqlitelaw.Files.FailedCommitLeavesNoTransaction"
       ]
     },
     {
@@ -195,6 +195,278 @@
       },
       "killers": [
         "modules/sqlite/sqlite:law:heldFilesChecks.HeldFilesRemoveBelowTheirRoot"
+      ]
+    },
+    {
+      "name": "csqlite-column-read-short",
+      "origin": "wf10 MODULES-SQLITE-CSQLITE-BINDS-THE-C-LIBRARY",
+      "file": "modules/sqlite/csqlite/stmt.ergo",
+      "from": "\tlet n = int(cColumnBytes(s.raw, at))\n",
+      "to": "\tlet n = int(cColumnBytes(s.raw, at)) / 2\n",
+      "rule": "A text or blob column is read with its whole length (sqlite3_column_bytes), zero bytes included: csqlite law Engine.BoundValuesReadBackThroughSelect.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+      ]
+    },
+    {
+      "name": "csqlite-blob-read-as-text",
+      "origin": "wf10 MODULES-SQLITE-CSQLITE-BINDS-THE-C-LIBRARY",
+      "file": "modules/sqlite/csqlite/stmt.ergo",
+      "from": "\t\treturn Blob{s.stmtBytes(cColumnBlob(s.raw, at), at)}\n",
+      "to": "\t\treturn Text{strings.FromBytes(s.stmtBytes(cColumnBlob(s.raw, at), at))}\n",
+      "rule": "A BLOB column reads back as a Blob, not as text: csqlite law Engine.BoundValuesReadBackThroughSelect.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+      ]
+    },
+    {
+      "name": "csqlite-float-read-as-null",
+      "origin": "wf10 MODULES-SQLITE-CSQLITE-BINDS-THE-C-LIBRARY",
+      "file": "modules/sqlite/csqlite/stmt.ergo",
+      "from": "\tif kind == int32(2) {\n",
+      "to": "\tif kind == int32(-2) {\n",
+      "rule": "A FLOAT column (SQLITE_FLOAT, 2) reads back as a Float: csqlite law Engine.BoundValuesReadBackThroughSelect.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+      ]
+    },
+    {
+      "name": "csqlite-bool-bound-inverted",
+      "origin": "wf10 MODULES-SQLITE-CSQLITE-BINDS-THE-C-LIBRARY",
+      "file": "modules/sqlite/csqlite/stmt.ergo",
+      "from": "\t\tcBindInt64(s.raw, at, if b.B { int64(1) } else { int64(0) })\n",
+      "to": "\t\tcBindInt64(s.raw, at, if b.B { int64(0) } else { int64(1) })\n",
+      "rule": "A Bool binds as the integer 1 for true and 0 for false: csqlite law Engine.BoundValuesReadBackThroughSelect.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/csqlite:law:Engine.BoundValuesReadBackThroughSelect"
+      ]
+    },
+    {
+      "name": "csqlite-constraint-mapped-to-other",
+      "origin": "wf10 MODULES-SQLITE-CSQLITE-BINDS-THE-C-LIBRARY",
+      "file": "modules/sqlite/csqlite/failure.ergo",
+      "from": "\tif primary == 19 {\n",
+      "to": "\tif primary == -19 {\n",
+      "rule": "A result code whose primary code is SQLITE_CONSTRAINT (19) fails Constraint, not Other: csqlite law Engine.ConstraintViolationIsATypedFailure.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/csqlite:law:Engine.ConstraintViolationIsATypedFailure"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/csqlite:law:Engine.ConstraintViolationIsATypedFailure"
+      ]
+    },
+    {
+      "name": "sqlite-go-stamp-drops-nanoseconds",
+      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
+      "file": "modules/sqlite/sqlite/sqlite.ergo",
+      "from": "\tcase 6:\n\t\tsql.Stamp{At: time.Unix(h.Sec, h.Nsec)}",
+      "to": "\tcase 6:\n\t\tsql.Stamp{At: time.Unix(h.Sec, 0)}",
+      "rule": "A DATETIME column's time reads back as a sql.Stamp of the same instant, nanoseconds included: sqlitelaw law Statements.ValuesReadBack (Go provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.ValuesReadBack"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.ValuesReadBack"
+      ]
+    },
+    {
+      "name": "sqlite-go-affected-dropped",
+      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
+      "file": "modules/sqlite/sqlite/sqlite.ergo",
+      "from": "\t\ttry raiseStatement[driver.Result](classifyGoError(e))\n\t}\n\tsql.Result{Affected: r.Affected}\n}\n\n// Query executes a query returning rows on db.",
+      "to": "\t\ttry raiseStatement[driver.Result](classifyGoError(e))\n\t}\n\tsql.Result{Affected: r.Affected * 0}\n}\n\n// Query executes a query returning rows on db.",
+      "rule": "A DB's Exec reports the rows the statement changed: sqlitelaw law Statements.AffectedCountsChangedRows (Go provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.AffectedCountsChangedRows"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.AffectedCountsChangedRows"
+      ]
+    },
+    {
+      "name": "sqlite-native-transaction-shared",
+      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
+      "file": "modules/sqlite/native/sqlite/sqlite.ergo",
+      "from": "\tif s.tx != 0 {\n\t\treturn Some{sqliteBusyHandle()}\n\t}\n\tNone\n}",
+      "to": "\tif false && s.tx != 0 {\n\t\treturn Some{sqliteBusyHandle()}\n\t}\n\tNone\n}",
+      "rule": "A DB statement during the handle's transaction is refused, never run on the transaction's connection: native sqlite law sqliteOneConnection.OneConnectionRefusesBesideItsTransaction.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/native/sqlite:law:sqliteOneConnection.OneConnectionRefusesBesideItsTransaction"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/native/sqlite:law:sqliteOneConnection.OneConnectionRefusesBesideItsTransaction"
+      ]
+    },
+    {
+      "name": "sqlite-native-wal-omitted",
+      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
+      "file": "modules/sqlite/native/sqlite/options.ergo",
+      "from": "\tif opts.WAL && !IsMemoryPath(path) {\n",
+      "to": "\tif false && opts.WAL && !IsMemoryPath(path) {\n",
+      "rule": "A file database's pragmas ask for WAL after busy_timeout: native sqlite law DefaultFilePragmasHaveConcurrency.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/native/sqlite:law:DefaultFilePragmasHaveConcurrency"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/native/sqlite:law:DefaultFilePragmasHaveConcurrency"
+      ]
+    },
+    {
+      "name": "sqlite-go-code-folded",
+      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
+      "file": "modules/sqlite/sqlite/sqlite.ergo",
+      "from": "ClassifyCode(f.Value.Code, f.Value.Message, f.Value.Closed, f.Value.Timeout)",
+      "to": "ClassifyCode(0, f.Value.Message, f.Value.Closed, f.Value.Timeout)",
+      "rule": "A driver failure is classified by its extended code (2067, 1555, 787, 1299, 275): sqlitelaw law Statements.ConstraintFailuresAreTyped (Go provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.ConstraintFailuresAreTyped"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.ConstraintFailuresAreTyped"
+      ]
+    },
+    {
+      "name": "sqlite-go-closed-dropped",
+      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
+      "file": "modules/sqlite/sqlite/sqlite.ergo",
+      "from": "ClassifyCode(f.Value.Code, f.Value.Message, f.Value.Closed, f.Value.Timeout)",
+      "to": "ClassifyCode(f.Value.Code, f.Value.Message, false, f.Value.Timeout)",
+      "rule": "A statement on an ended transaction fails sql.Closed: sqlitelaw law Statements.EndedTransactionIsClosed (Go provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.EndedTransactionIsClosed"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.EndedTransactionIsClosed"
+      ]
+    },
+    {
+      "name": "sqlite-go-close-keeps-open",
+      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
+      "file": "modules/sqlite/sqlite/sqlite.ergo",
+      "from": "\tdb.raw.Shutdown() catch {\n\tcase go.Error as e:\n\t\tmatch classifyGoError(e) {",
+      "to": "\tlet _ = db.raw.Query(\"SELECT 1\", []driver.Arg{}) catch {\n\tcase go.Error as e:\n\t\tmatch classifyGoError(e) {",
+      "rule": "Close closes the database: its later Exec, Query and Begin fail sql.Closed: sqlitelaw law Statements.ClosedDatabaseIsClosed (Go provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.ClosedDatabaseIsClosed"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.ClosedDatabaseIsClosed"
+      ]
+    },
+    {
+      "name": "sqlite-go-rollback-commits",
+      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
+      "file": "modules/sqlite/sqlite/sqlite.ergo",
+      "from": "func Rollback(t Tx) needs go.Foreign { t.raw.TxRollback(t.id) }",
+      "to": "func Rollback(t Tx) needs go.Foreign {\n\tt.raw.TxCommit(t.id) catch {\n\tcase go.Error:\n\t}\n}",
+      "rule": "Rollback drops the transaction's rows: sqlitelaw law Statements.CommitKeepsRollbackDrops (Go provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.CommitKeepsRollbackDrops"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.CommitKeepsRollbackDrops"
+      ]
+    },
+    {
+      "name": "sqlite-go-rollback-to-releases",
+      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
+      "file": "modules/sqlite/sqlite/sqlite.ergo",
+      "from": "\tt.raw.TxRollbackTo(t.id, name) catch {",
+      "to": "\tt.raw.TxRelease(t.id, name) catch {",
+      "rule": "ROLLBACK TO drops what came after the savepoint: sqlitelaw law Statements.SavepointRollsBackToItsMark (Go provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.SavepointRollsBackToItsMark"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlitetest:law:sqlitelaw.Statements.SavepointRollsBackToItsMark"
+      ]
+    },
+    {
+      "name": "sqlite-go-busy-timeout-fixed",
+      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
+      "file": "modules/sqlite/sqlite/dsn.ergo",
+      "from": "\t\tparams = params.Append(\"_pragma=busy_timeout(\" + strconv.Itoa(opts.BusyTimeoutMs) + \")\")",
+      "to": "\t\tparams = params.Append(\"_pragma=busy_timeout(\" + strconv.Itoa(5000) + \")\")",
+      "rule": "OpenWith's busy timeout is the option's, not the default's: sqlitelaw law Files.OptionsAreThePragmas (Go provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlitetest:law:sqlitelaw.Files.OptionsAreThePragmas"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlitetest:law:sqlitelaw.Files.OptionsAreThePragmas"
+      ]
+    },
+    {
+      "name": "sqlite-go-immediate-is-deferred",
+      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
+      "file": "modules/sqlite/sqlite/sqlite.ergo",
+      "from": "\tlet id = db.raw.BeginImmediate() catch {",
+      "to": "\tlet id = db.raw.BeginDeferred() catch {",
+      "rule": "Begin takes the write lock up front: a second writer's Begin fails sql.Serialization: sqlitelaw law Files.BusyWriterIsSerialization (Go provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlitetest:law:sqlitelaw.Files.BusyWriterIsSerialization"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlitetest:law:sqlitelaw.Files.BusyWriterIsSerialization"
+      ]
+    },
+    {
+      "name": "sqlite-go-readonly-is-immediate",
+      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
+      "file": "modules/sqlite/sqlite/sqlite.ergo",
+      "from": "\t\tlet id = db.raw.BeginDeferred() catch {",
+      "to": "\t\tlet id = db.raw.BeginImmediate() catch {",
+      "rule": "A ReadOnly view's Begin is deferred and reads beside a writer: sqlitelaw law Files.ReadOnlyBeginIsDeferred (Go provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/sqlitetest:law:sqlitelaw.Files.ReadOnlyBeginIsDeferred"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/sqlitetest:law:sqlitelaw.Files.ReadOnlyBeginIsDeferred"
       ]
     }
   ]

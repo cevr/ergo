@@ -347,6 +347,7 @@ __attribute__((weak)) ErgoIoResult ergo_io_read(int32_t fd, void *buf, uint32_t 
    bytes; the next read of a stopped fiber cancels at once). Off a fiber,
    or with no reactor, the read system call, EINTR retried. */
 static int64_t in_read_once(uint8_t *buf) {
+    ergo_stdout_flush(); /* a prompt shows before the read that waits */
     if (ergo_io_read != NULL && ergo_fiber_current != NULL && ergo_fiber_current() != NULL) {
         ErgoIoResult x = ergo_io_read(0, buf, HOST_READ_CHUNK, -1);
         if (x.status != ERGO_IO_UNSUPPORTED) {
@@ -624,6 +625,7 @@ static bool term_wait(void) {
                watch): the read waits. */
             return false;
         }
+        ergo_stdout_flush();
         n = kevent(winch, NULL, 0, ev, 2, NULL);
         if (n < 0) {
             if (errno == EINTR) {

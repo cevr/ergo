@@ -71,7 +71,7 @@ func emitCore[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitte
 			e.Jump(label(*c, ins.C))
 		}
 	} else if op == mir.ORet {
-		try ret(c, e, ins.A)
+		try ret(c, e, ins.A, ins.Xs)
 	} else if op == mir.OBin {
 		try emitBin(c, e, ins)
 	} else if op == mir.OUn {
@@ -162,11 +162,11 @@ test LiteralsAreStaticBlocks {
 let staticFlag = 2
 
 // ret returns local v (-1: no value) in the result registers, a word to
-// a register, and closes the frame.
-func ret[E objfmt.Emitter](c mut Ctx, e mut E, v int) fails NotEmitted {
+// a register, and closes the frame; xs is the return's Xs (callRet).
+func ret[E objfmt.Emitter](c mut Ctx, e mut E, v int, xs []int) fails NotEmitted {
 	try dropPinned(c, e) // touched for CALL: the frame's captured slots end with it
 	if retNeedsCall(*c) {
-		try callRet(c, e, v)
+		try callRet(c, e, v, xs)
 		return
 	}
 	if v >= 0 {

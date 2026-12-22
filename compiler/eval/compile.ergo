@@ -40,6 +40,7 @@ type FnBuilder {
 	CodeStart    uint32,
 	IsLaw        bool,
 	Writebacks   []Writeback,
+	Aliases      Map[string, compileExprAlias],
 	IsSeqYield   bool,
 	SeqStateCap  uint32,
 	SeqRetCap    uint32,
@@ -419,6 +420,7 @@ func newBuilder(pkgIdx uint32, file uint32, fnIdx uint32, failsType uint32, retT
 		CodeStart:    uint32(0),
 		IsLaw:        isLaw,
 		Writebacks:   []Writeback{},
+		Aliases:      Map[string, compileExprAlias]{},
 		IsSeqYield:   false,
 		SeqStateCap:  uint32(0),
 		SeqRetCap:    uint32(0),
@@ -724,10 +726,13 @@ func registerDeclsForPkg(prog mut Program, ctx mut CompileUnitCtx) ([]uint32, []
 				let isExt = isSomeOpt(fd.Extern)
 				let mut natID = NatNone
 				if isExt {
-					natID = ResolveStdNativeID(ctx.PkgPath, fnName)
-					if natID == NatNone {
-						natID = ResolveBuiltinName(fnName)
+					let target = match externrowsTarget(p, fd.Extern) {
+					case option.Some as t:
+						t.Value
+					case option.None:
+						""
 					}
+					natID = ResolveExternNativeID(ctx.PkgPath, fnName, target)
 				}
 				prog.Fns = prog.Fns.Append(FnMeta{
 					Name:       fnName,

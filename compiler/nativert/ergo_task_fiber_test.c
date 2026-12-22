@@ -10,6 +10,8 @@
 
 void ergo_std_sleep(int64_t d);
 void *ergo_tasks_set_policy(const ErgoTypeDesc *fail, int64_t kind, int64_t limit, void *decide, int64_t poff);
+int64_t ergo_timeline_asleep(void *h, void *task);
+int ergo_task_fiber_under(void *task, ErgoFiber *f);
 
 static int failures;
 
@@ -468,6 +470,283 @@ static void stop_main(void *arg) {
     LAW("StopReachesTheChildItsTargetJoins", stop_len == 2 && stop_log[0] == 6 && stop_log[1] == 5);
     ergo_handle_drop(tk);
     ergo_handle_drop(stop_q);
+}
+
+/* ---- A stop reaches the tasks its target started (runtime/rt/task.go:
+   96, :106, :285; ergo_task_fiber.c's start tree) ----
+   Main stops task T after k of its turns while T starts n Set members
+   one at a time (a yield between two), each parked in a Pop nothing
+   pushes to. With grand each member starts a grandchild, parked so, and
+   its exit action joins it; T's exit action joins the Set. With orphan
+   T first starts a task that starts one parked so and ends: the
+   grandchild goes up to T, and T's action joins it. With shield T starts
+   Y masked (a Ref's Update), and T's action starts X, which starts X2:
+   none of the three may be stopped, each says so when it ends. With self
+   T stops itself before its last member starts, which is then born
+   stopped. A body's first step is its first interruption point (an
+   emitted body's): a body stopped then runs none of the rest. The run
+   ends (a rescuer ends the Pops when a Stop has not returned after 1024
+   of its turns: a deadlock is a broken law, not a hung test) and every
+   body that ran had its exit action run: R == 1 + RAN + RANG + RANO
+   (the interpreter's FiberStopReachesItsChildren states it as
+   1 + RAN*(grand?2:1) + orphan, where no grandchild is born stopped);
+   no body below T took a step after T's stop was taken. */
+void ergo_mask(void);
+void ergo_unmask(void);
+
+enum { ST_MEMBERS = 3 };
+static void *st_q;
+static void *st_set;
+static void *st_t;
+static ErgoFiber *st_tf;
+static void *st_g[ST_MEMBERS];
+static void *st_o2;
+static void *st_x;
+static void *st_y;
+static int64_t st_n, st_grand, st_shield, st_self, st_orphan;
+static int64_t st_r, st_ran, st_rang, st_rano, st_r2, st_early, st_rescued, st_returned, st_action_ran;
+
+/* A body's first step: its stop, if one is owed, unwinds it here; else
+   T's stop must not have been taken yet. */
+static void st_enter(void) {
+    if (ergo_fiber_stopping()) {
+        ergo_unwind_stop();
+    }
+    if (atomic_load(&st_tf->stop) != 0u) {
+        st_early++;
+    }
+}
+
+static void st_park(void) {
+    QOut o = { 7, 7 };
+    ergo_queue_pop(&o, st_q, 8u);
+}
+
+static int64_t st_count(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    st_r++;
+    return 0;
+}
+
+static void st_on_exit(BoxedFn fn, int64_t index) {
+    Clo *a = clo_new(fn, index, NULL, NULL);
+    ergo_on_exit(a);
+    ergo_closure_drop(a);
+}
+
+static void *st_spawn(BoxedFn fn, int64_t index) {
+    Clo *b = clo_new(fn, index, NULL, NULL);
+    void *k = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    return k;
+}
+
+static void st_join(void **k) {
+    if (*k != NULL) {
+        ergo_task_join(*k);
+        ergo_handle_drop(*k);
+        *k = NULL;
+    }
+}
+
+/* A grandchild (index 0: a member's, 1: the orphan). */
+static int64_t st_grand_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    st_enter();
+    if (((Clo *)clo)->index == 0) {
+        st_rang++;
+    } else {
+        st_rano++;
+    }
+    ergo_exit_enter();
+    st_on_exit(st_count, 0);
+    st_park();
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t st_member_action(void *clo, const void *arg, void *out) {
+    (void)arg;
+    (void)out;
+    st_r++;
+    st_join(&st_g[((Clo *)clo)->index]);
+    return 0;
+}
+
+static int64_t st_member(void *clo, const void *arg, void *out) {
+    (void)arg;
+    int64_t i = ((Clo *)clo)->index;
+    st_enter();
+    st_ran++;
+    ergo_exit_enter();
+    st_on_exit(st_member_action, i);
+    if (st_grand != 0) {
+        st_g[i] = st_spawn(st_grand_body, 0);
+    }
+    st_park();
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* The orphan's parent: starts the grandchild and ends. */
+static int64_t st_orphan_parent(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    st_enter();
+    st_o2 = st_spawn(st_grand_body, 1);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* A shielded task's end: whether its stop was taken. */
+static void st_shielded_end(void) {
+    if (atomic_load(&ergo_fiber_self()->stop) != 0u) {
+        st_r2++;
+    }
+}
+
+static int64_t st_shielded_leaf(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    ergo_yield();
+    ergo_yield();
+    st_shielded_end();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t st_shielded_parent(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    void *x2 = st_spawn(st_shielded_leaf, 0);
+    st_join(&x2);
+    st_shielded_end();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* Y: started masked before the stop, it waits for T's action. */
+static int64_t st_shielded_waiter(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    while (st_action_ran == 0) {
+        ergo_yield();
+    }
+    st_shielded_end();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t st_t_action(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    st_r++;
+    st_action_ran = 1;
+    if (st_shield != 0) {
+        st_x = st_spawn(st_shielded_parent, 0);
+    }
+    ergo_set_join(st_set);
+    st_join(&st_o2);
+    st_join(&st_x);
+    st_join(&st_y);
+    return 0;
+}
+
+static int64_t st_t_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    st_tf = ergo_fiber_self();
+    ergo_exit_enter();
+    st_on_exit(st_t_action, 0);
+    if (st_shield != 0) {
+        ergo_mask();
+        st_y = st_spawn(st_shielded_waiter, 0);
+        ergo_unmask();
+    }
+    if (st_orphan != 0) {
+        void *o = st_spawn(st_orphan_parent, 0);
+        st_join(&o);
+    }
+    for (int64_t i = 0; i < st_n; i++) {
+        if (st_self != 0 && i == st_n - 1) {
+            ergo_task_stop_join(st_t);
+        }
+        Clo *b = clo_new(st_member, i, NULL, NULL);
+        (void)ergo_set_spawn(st_set, b, 0u);
+        ergo_closure_drop(b);
+        ergo_yield();
+    }
+    st_park();
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void st_rescuer(void *arg) {
+    (void)arg;
+    for (int i = 0; i < 1024 && st_returned == 0; i++) {
+        ergo_yield();
+    }
+    if (st_returned == 0) {
+        st_rescued = 1;
+        ergo_queue_end(st_q);
+    }
+}
+
+static void st_main(void *arg) {
+    int64_t k = *(const int64_t *)arg;
+    st_q = ergo_queue_new(&ergo_desc_int64, 1);
+    st_set = ergo_set_new(&ergo_desc_int64, 0, -1);
+    st_t = st_spawn(st_t_body, 0);
+    for (int64_t i = 0; i < k; i++) {
+        ergo_yield();
+    }
+    ErgoFiber *rescue = ergo_spawn(st_rescuer, NULL);
+    ergo_task_stop_join(st_t);
+    st_returned = 1;
+    (void)ergo_join(rescue);
+    ergo_set_join(st_set);
+    ergo_handle_drop(st_t);
+    ergo_handle_drop(st_set);
+    ergo_handle_drop(st_q);
+}
+
+static void stop_tree_laws(void) {
+    int64_t broken_end = 0, broken_count = 0, broken_early = 0, broken_shield = 0, broken_self = 0;
+    uint64_t seed = 0;
+    for (int64_t c = 0; c < 3 * 2 * 5 * 8; c++) {
+        st_n = 1 + c % 3;
+        st_grand = (c / 3) % 2;
+        int64_t k = (c / 6) % 5;
+        st_shield = (c / 30) % 2;
+        st_self = (c / 60) % 2;
+        st_orphan = (c / 120) % 2;
+        st_r = st_ran = st_rang = st_rano = st_r2 = st_early = st_rescued = st_returned = st_action_ran = 0;
+        st_o2 = st_x = st_y = NULL;
+        st_tf = NULL;
+        for (int64_t i = 0; i < ST_MEMBERS; i++) {
+            st_g[i] = NULL;
+        }
+        ErgoSchedConfig cfg;
+        __builtin_memset(&cfg, 0, sizeof cfg);
+        cfg.deterministic = true;
+        cfg.seed = ++seed;
+        broken_end += ergo_sched_run(&cfg, st_main, &k, NULL) != 0 || st_rescued != 0;
+        broken_count += st_r != 1 + st_ran + st_rang + st_rano;
+        broken_early += st_early != 0;
+        broken_shield += st_r2 != 0;
+        broken_self += st_self != 0 && st_ran > st_n - 1;
+    }
+    LAW("StopOfATaskEndsWithoutADeadlock", broken_end == 0);
+    LAW("StopRunsTheExitActionOfEveryTaskBelowThatRan", broken_count == 0);
+    LAW("NoTaskBelowStepsAfterItsStartersStop", broken_early == 0);
+    LAW("StopDoesNotReachAShieldedTask", broken_shield == 0);
+    LAW("TaskStartedAfterItsStartersStopIsBornStopped", broken_self == 0);
 }
 
 /* The all-asleep end, as a program meets it, in a child process: the
@@ -981,6 +1260,189 @@ static int64_t worker_joiner(void *clo, const void *arg, void *out) {
     return 0;
 }
 
+/* ---- Asleep's start-tree walk: self, below, and a fiber above ---- 
+   A chain of three tasks waits on one Manual timeline; ergo_task_fiber_under
+   sees a task's own waiter and those below it, and not its ancestor's
+   fiber; ergo_timeline_asleep sees each task's own sleep. */
+static void *under_tl;
+static void *under_gate;
+static void *under_sib_gate;
+static _Atomic(void *) under_task[3];
+
+static int64_t under_sib_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    int64_t v = 0;
+    ergo_queue_pop(&v, under_sib_gate, 0u);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t under_chain_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    int64_t level = ((Clo *)clo)->index;
+    if (level < 2) {
+        void *k = worker_spawn(under_chain_body, level + 1);
+        atomic_store_explicit(&under_task[level + 1], k, memory_order_release);
+    }
+    if (level == 0) {
+        /* A's own fiber waits on another thing, so Asleep(A) must see C
+           and D below it, not A's own sleep. */
+        int64_t v = 0;
+        ergo_queue_pop(&v, under_gate, 0u);
+    } else {
+        ergo_timeline_wait(under_tl, 3600LL * 1000000000LL);
+    }
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void under_chain_main(void *arg) {
+    (void)arg;
+    under_tl = ergo_timeline_new(0, 0);
+    under_gate = ergo_queue_new(&ergo_desc_int64, 1);
+    under_sib_gate = ergo_queue_new(&ergo_desc_int64, 1);
+    for (int64_t i = 0; i < 3; i++) {
+        atomic_store_explicit(&under_task[i], NULL, memory_order_relaxed);
+    }
+    void *h0 = worker_spawn(under_chain_body, 0);
+    atomic_store_explicit(&under_task[0], h0, memory_order_release);
+    void *hs = worker_spawn(under_sib_body, 0);
+    while (ergo_timeline_sleepers(under_tl) < 2) {
+        ergo_yield();
+    }
+    void *h1 = atomic_load_explicit(&under_task[1], memory_order_acquire);
+    void *h2 = atomic_load_explicit(&under_task[2], memory_order_acquire);
+    ErgoFiber *f0 = (ErgoFiber *)*ergo_task_fiber_word(h0);
+    ErgoFiber *f1 = (ErgoFiber *)*ergo_task_fiber_word(h1);
+    ErgoFiber *f2 = (ErgoFiber *)*ergo_task_fiber_word(h2);
+    LAW("UnderSeesSelf", ergo_task_fiber_under(h0, f0) == 1);
+    LAW("UnderSeesBelow", ergo_task_fiber_under(h0, f2) == 1);
+    LAW("UnderDoesNotSeeAbove", ergo_task_fiber_under(h1, f0) == 0);
+    LAW("UnderSeesMiddleSelf", ergo_task_fiber_under(h1, f1) == 1);
+    LAW("UnderSeesMiddleBelow", ergo_task_fiber_under(h1, f2) == 1);
+    LAW("UnderLeafDoesNotSeeAbove", ergo_task_fiber_under(h2, f1) == 0);
+    LAW("UnderSeesLeafSelf", ergo_task_fiber_under(h2, f2) == 1);
+    LAW("TimelineAsleepSeesRoot", ergo_timeline_asleep(under_tl, h0) == 1);
+    LAW("TimelineAsleepSeesMiddle", ergo_timeline_asleep(under_tl, h1) == 1);
+    LAW("TimelineAsleepSeesLeaf", ergo_timeline_asleep(under_tl, h2) == 1);
+    LAW("TimelineAsleepIgnoresSiblingsSleepers", ergo_timeline_asleep(under_tl, hs) == 0);
+    ergo_task_stop_join(h0);
+    ergo_task_stop_join(hs);
+    ergo_task_drain();
+    ergo_handle_drop(h0);
+    ergo_handle_drop(h1);
+    ergo_handle_drop(h2);
+    ergo_handle_drop(hs);
+    ergo_handle_drop(under_sib_gate);
+    ergo_handle_drop(under_gate);
+    ergo_handle_drop(under_tl);
+}
+
+static void under_chain_laws(void) {
+    ErgoSchedConfig c;
+    __builtin_memset(&c, 0, sizeof c);
+    c.workers = 1u;
+    LAW("UnderChainSchedRuns", ergo_sched_run(&c, under_chain_main, NULL, NULL) == 0);
+}
+
+/* ---- Asking Asleep while tasks start and end on other workers ----
+   A parent starts and stops children, some sleeping on the timeline and
+   some ending at once, while asker tasks read ergo_timeline_asleep of the
+   parent handle on other workers; TSan reports a plain word touched
+   without order. */
+enum { CONC_ASKS = 6, CONC_ROUNDS = 24 };
+static _Atomic(void *) conc_tl;
+static _Atomic(void *) conc_parent;
+static _Atomic int conc_done;
+static _Atomic int64_t conc_errors;
+
+static int64_t conc_sleep_child(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    void *tl = atomic_load_explicit(&conc_tl, memory_order_acquire);
+    ergo_timeline_wait(tl, 3600LL * 1000000000LL);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t conc_parent_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    for (int64_t r = 0; r < CONC_ROUNDS; r++) {
+        void *c = worker_spawn(conc_sleep_child, r);
+        ergo_yield();
+        ergo_task_stop_join(c);
+        ergo_handle_drop(c);
+        void *l = worker_spawn(worker_leaf, r);
+        ergo_yield();
+        ergo_task_join(l);
+        int64_t v = -1;
+        ergo_task_value(&v, l);
+        if (v != r) {
+            atomic_fetch_add_explicit(&conc_errors, 1, memory_order_relaxed);
+        }
+        ergo_handle_drop(l);
+    }
+    atomic_store_explicit(&conc_done, 1, memory_order_release);
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t conc_asker_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    void *tl = atomic_load_explicit(&conc_tl, memory_order_acquire);
+    void *p = atomic_load_explicit(&conc_parent, memory_order_acquire);
+    while (atomic_load_explicit(&conc_done, memory_order_acquire) == 0) {
+        int64_t r = ergo_timeline_asleep(tl, p);
+        if (r != 0 && r != 1) {
+            atomic_fetch_add_explicit(&conc_errors, 1, memory_order_relaxed);
+        }
+        ergo_yield();
+    }
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static int64_t conc_ok;
+
+static void conc_main(void *arg) {
+    (void)arg;
+    void *tl = ergo_timeline_new(0, 0);
+    atomic_store_explicit(&conc_tl, tl, memory_order_release);
+    atomic_store_explicit(&conc_done, 0, memory_order_relaxed);
+    atomic_store_explicit(&conc_errors, 0, memory_order_relaxed);
+    void *p = worker_spawn(conc_parent_body, 0);
+    atomic_store_explicit(&conc_parent, p, memory_order_release);
+    void *asks[CONC_ASKS];
+    for (int64_t i = 0; i < CONC_ASKS; i++) {
+        asks[i] = worker_spawn(conc_asker_body, i);
+    }
+    ergo_task_join(p);
+    int64_t pv = -1;
+    ergo_task_value(&pv, p);
+    ergo_handle_drop(p);
+    for (int64_t i = 0; i < CONC_ASKS; i++) {
+        ergo_task_join(asks[i]);
+        int64_t av = -1;
+        ergo_task_value(&av, asks[i]);
+        ergo_handle_drop(asks[i]);
+    }
+    ergo_task_drain();
+    conc_ok = atomic_load_explicit(&conc_errors, memory_order_relaxed) == 0 && pv == 0 && ergo_timeline_sleepers(tl) == 0;
+    ergo_handle_drop(tl);
+}
+
+static void conc_laws(void) {
+    ErgoSchedConfig c;
+    __builtin_memset(&c, 0, sizeof c);
+    c.workers = 4u;
+    conc_ok = -1;
+    LAW("AsleepConcurrentSchedRuns", ergo_sched_run(&c, conc_main, NULL, NULL) == 0);
+    LAW("AsleepAsksWhileTasksStartAndEnd", conc_ok == 1);
+}
+
 /* ---- Each task fiber's own context head, on one worker ----
    Two tasks each set a head naming themselves, yield while the other sets
    its own, and read their own back: a head is the running fiber's, in
@@ -1059,6 +1521,7 @@ static void workers_laws(void) {
     worker_sums_ok = 0;
     LAW("WorkersSchedRuns", ergo_sched_run(&c, workers_main, NULL, NULL) == 0);
     LAW("WorkersJoinEveryTask", worker_sums_ok == WORKER_TASKS);
+    conc_laws();
 }
 
 int main(int argc, char **argv, char **envp) {
@@ -1160,11 +1623,13 @@ int main(int argc, char **argv, char **envp) {
         LAW("DefectSchedRuns", ergo_sched_run(&c, defect_main, NULL, NULL) == 0);
         LAW("SetRestartSchedRuns", ergo_sched_run(&c, set_restart_main, NULL, NULL) == 0);
     }
+    stop_tree_laws();
     /* The fiber's end dropped the body, its run record and its reference
        to the cell; the joins and handle drops the rest. */
     LAW("NoBlockOutlivesTheTasks", ergo_alloc_stats().live_blocks == live);
     LAW("AllAsleepEndsAsGo", asleep_child_ends_as_go() == 0);
     LAW("DieJoinedThroughWaitEndsAsGosPanic", die_wait_child_reports_as_go() == 0);
+    under_chain_laws();
     own_head_laws();
     workers_laws();
     return failures != 0;

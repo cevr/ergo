@@ -422,17 +422,6 @@
       ]
     },
     {
-      "name": "fs-test-std-import-path-source",
-      "origin": "wf10 STD-FS-TESTSTD-CONFINES-LAW-HOLDS-ON-MAIN",
-      "file": "std/fs/confined.ergo",
-      "decl": "testStdAbove",
-      "from": "\tlet mut up = if strings.HasPrefix(src, \"std:\") { \".\" } else { filepath.Clean(src) }",
-      "to": "\tlet mut up = filepath.Clean(src)",
-      "rule": "A source named by import path (ergo test std:fs) is no folder: NewTestStd climbs from the work directory, so it finds std instead of falling to the case's empty folder (e987e6e849 climbed from \"std:fs\" and found none). (law TestStdConfinesToStdAndRefusesEscape as ergo test std:fs runs it)",
-      "killers": [],
-      "gap": "go-tree: internal/stage0/stdlib/pkgs:TestStdFSScanLawsRun; goes with the Go"
-    },
-    {
       "name": "fs2-walk-follows",
       "origin": "wf10/std/CAP-FS2",
       "file": "std/fs/trees.ergo",
@@ -683,6 +672,7 @@
       "killers": [
         "refute:conformance/laws/refute/std/fs-entry:fs.Entries.EntryAgreesWithLstat"
       ]
-    }
+    },
+    {"name":"th1-fs-unconfined","origin":"wf10 TH1","file":"std/fs/confined.ergo","from":"string fails Denied {\n\tif h.root == \"\" {\n\t\treturn path\n\t}\n\ttry confine(h, path)","to":"string fails Denied {\n\tif true {\n\t\treturn path\n\t}\n\ttry confine(h, path)","rule":"fs.NewTestHost's Host refuses a path out of the folder.","killers":["examples:kvstore"]}
   ]
 }
