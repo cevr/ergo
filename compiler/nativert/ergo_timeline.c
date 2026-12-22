@@ -8,16 +8,20 @@
 
    Wait parks the running fiber on a min-heap of waiters ordered by wake_at
    (ties in the order they began to wait), with the node on the waiter's
-   own stack. Advance moves the time one deadline at a time, waking every
-   waiter due at each instant and yielding so they run at that time before
-   the clock moves on. A stopped waiter unlinks its node under the lock
+   own stack. Advance moves the time one deadline at a time. Before each
+   move, and once after the last, it settles: it parks on the scheduler's
+   idle timer until no other fiber of the run is ready, running or in an
+   operation's wait, so a ready task reaches its wait before the time
+   moves. A stopped waiter unlinks its node under the lock
    before leaving, and a Q_TAKEN-like already-due waiter keeps its wake.
    On the single-task runtime (no fiber) a Manual's Wait that would park is
    the would-park defect and a VirtualClock's Wait moves the time by d.
    A VirtualClock's parked waiters settle through the scheduler's idle
    timer (ergo_timer_arm_idle): it fires once no fiber of the run is
    ready, running or in an operation's wait, advances the clock to the
-   earliest deadline and wakes every waiter due there. */
+   earliest deadline and wakes every waiter due there. While an Advance
+   settles it moves nothing and arms itself again: the Advance's caller
+   can still go on. */
 
 #include "ergo_rt.h"
 #include "ergo_os.h"
@@ -47,7 +51,7 @@ __attribute__((weak)) int ergo_task_alarm_next(void *tl, int64_t *at);
    task; weak so a program with no task still links. */
 __attribute__((weak)) int ergo_task_fiber_under(void *task, ErgoFiber *f);
 
-enum { TIMELINE_WAITING = 0, TIMELINE_DUE = 1, TIMELINE_STOPPED = 2, TIMELINE_ADVANCE = 3 };
+enum { TIMELINE_WAITING = 0, TIMELINE_DUE = 1, TIMELINE_STOPPED = 2 };
 
 /* One parked Wait, on its own fiber's stack; index is its slot in the
    timeline's min-heap, or (uint32_t)-1 once it is not in it. sleep is 1
@@ -75,8 +79,6 @@ typedef struct ErgoTimeline {
     uint32_t nwaiters;
     uint32_t waiters_cap;
     uint64_t next_seq;
-    uint64_t settle_count;
-    uint64_t settle_target;
     TimelineTimer *settle;
 } ErgoTimeline;
 
@@ -111,8 +113,6 @@ static void *timeline_new(int64_t sec, int64_t nsec, uint32_t virtual) {
     l->nwaiters = 0u;
     l->waiters_cap = 0u;
     l->next_seq = 0u;
-    l->settle_count = 0u;
-    l->settle_target = 0u;
     l->settle = NULL;
     return l;
 }
@@ -230,9 +230,16 @@ static void timeline_heap_remove(ErgoTimeline *l, TimelineWaiter *w) {
     w->index = (uint32_t)-1;
 }
 
+/* The Advances that settle now, on any timeline of the run. */
+static _Atomic uint32_t timeline_advances;
+
 static void timeline_settle_fire(ErgoIoOp *op, bool fired) {
     TimelineTimer *ts = (TimelineTimer *)(void *)op;
     ErgoTimeline *l = ts->tl;
+    if (fired && atomic_load_explicit(&timeline_advances, memory_order_seq_cst) != 0u) {
+        ergo_timer_arm_idle(op, timeline_settle_fire);
+        return;
+    }
     if (fired && ergo_task_alarm_settle != NULL) {
         /* Every fiber waits: the task alarms due at this instant fire,
            after the sleepers it woke ran to their next wait. */
@@ -336,9 +343,6 @@ void ergo_timeline_wait(void *h, int64_t d) {
     for (;;) {
         ergo_lock(&l->lock);
         if (w.state != TIMELINE_WAITING) {
-            if (w.state == TIMELINE_ADVANCE) {
-                l->settle_count++;
-            }
             ergo_unlock(&l->lock);
             return;
         }
@@ -365,14 +369,74 @@ void ergo_timeline_wait(void *h, int64_t d) {
     }
 }
 
-/* Advance(d) moves the time by d (wrapping as Go's int64 sum does). It
-   wakes each waiter due by then at its own instant, in deadline order,
-   yielding so the woken fiber runs at that time before the clock moves
-   further; then the task alarms due at that instant fire, in arming order
-   (ergo_task_alarm_settle: an instant with only an alarm due is a step
-   too, and a yield first lets every ready task run to its next wait, as
-   AfterSettled's alarm acts after every other event of its instant).
-   It leaves the time at the full sum. A negative d is the Go route's
+/* One settle of an Advance, on its caller's stack while it is parked. op
+   is the scheduler's idle timer; done is guarded by the timeline's lock. */
+typedef struct TimelineAdvance {
+    _Alignas(16) uint8_t op[256];
+    ErgoTimeline *tl;
+    ErgoFiber *fiber;
+    uint32_t done;
+} TimelineAdvance;
+
+static void timeline_advance_fire(ErgoIoOp *op, bool fired) {
+    (void)fired;
+    TimelineAdvance *a = (TimelineAdvance *)(void *)op;
+    ErgoTimeline *l = a->tl;
+    ergo_lock(&l->lock);
+    a->done = 1u;
+    ergo_wake(a->fiber);
+    ergo_unlock(&l->lock);
+    ergo_handle_drop(l);
+}
+
+/* Parks the running fiber until every other fiber of the run waits: none
+   is ready, running or in an operation's wait. A task made ready meanwhile
+   holds it off until that task waits again. True when a stop of the
+   caller ended it, with the timer on this frame out of the scheduler. Off
+   a fiber no other task runs, so there is nothing to wait for. */
+static bool timeline_advance_settle(ErgoTimeline *l) {
+    ErgoFiber *f = ergo_fiber_self != NULL ? ergo_fiber_self() : NULL;
+    if (f == NULL || ergo_timer_arm_idle == NULL) {
+        return false;
+    }
+    TimelineAdvance a;
+    for (uint64_t i = 0; i < (uint64_t)sizeof(a.op); i++) {
+        a.op[i] = 0u;
+    }
+    a.tl = (ErgoTimeline *)ergo_rc_dup(l);
+    a.fiber = f;
+    a.done = 0u;
+    bool stopped = false;
+    atomic_fetch_add_explicit(&timeline_advances, 1u, memory_order_seq_cst);
+    ergo_timer_arm_idle((ErgoIoOp *)(void *)a.op, timeline_advance_fire);
+    for (;;) {
+        ergo_lock(&l->lock);
+        bool done = a.done != 0u;
+        ergo_unlock(&l->lock);
+        if (done) {
+            break;
+        }
+        if (ergo_fiber_stopping() && ergo_timer_disarm_idle((ErgoIoOp *)(void *)a.op)) {
+            ergo_handle_drop(l);
+            stopped = true;
+            break;
+        }
+        ergo_park();
+    }
+    atomic_fetch_sub_explicit(&timeline_advances, 1u, memory_order_seq_cst);
+    return stopped;
+}
+
+/* Advance(d) moves the time by d (wrapping as Go's int64 sum does), one
+   instant a turn, as rt.Virtual.AdvanceSettled. Each turn settles first,
+   so a task that is ready and has not reached its wait yet reaches it at
+   the time before the move. Then the time moves to the earliest instant
+   due by the sum, and every waiter due there wakes, in deadline order; an
+   instant with no waiter due fires its task alarms, in arming order, so
+   an AfterSettled alarm acts after every other event of its instant. With
+   nothing due the time is the sum. The caller parks once a turn: the
+   instants due, plus one. A stop of the caller unwinds it here, the
+   instants not reached still armed. A negative d is the Go route's
    panic. */
 void ergo_timeline_advance(void *h, int64_t d) {
     if (d < 0) {
@@ -380,11 +444,12 @@ void ergo_timeline_advance(void *h, int64_t d) {
     }
     ErgoTimeline *l = (ErgoTimeline *)h;
     int64_t target = (int64_t)((uint64_t)l->now + (uint64_t)d);
-    ErgoFiber *self = ergo_fiber_self != NULL ? ergo_fiber_self() : NULL;
-    ergo_lock(&l->lock);
-    l->settle_count = 0u;
-    l->settle_target = 0u;
     for (;;) {
+        if (timeline_advance_settle(l)) {
+            timeline_stopped();
+            return;
+        }
+        ergo_lock(&l->lock);
         bool have = l->nwaiters > 0u && l->waiters[0]->wake_at <= target;
         int64_t at = have ? l->waiters[0]->wake_at : target;
         int64_t alarm_at = 0;
@@ -393,39 +458,25 @@ void ergo_timeline_advance(void *h, int64_t d) {
             have = true;
         }
         if (!have) {
-            break;
+            l->now = target;
+            ergo_unlock(&l->lock);
+            return;
         }
         if (at > l->now) {
             l->now = at;
         }
+        bool woke = false;
         while (l->nwaiters > 0u && l->waiters[0]->wake_at <= l->now) {
             TimelineWaiter *w = timeline_heap_pop(l);
-            w->state = TIMELINE_ADVANCE;
-            l->settle_target++;
+            w->state = TIMELINE_DUE;
             ergo_wake(w->fiber);
+            woke = true;
         }
         ergo_unlock(&l->lock);
-        if (self != NULL && ergo_yield != NULL && ergo_fiber_self != NULL && ergo_fiber_self() != NULL) {
-            for (;;) {
-                ergo_yield();
-                ergo_lock(&l->lock);
-                bool settled = l->settle_count >= l->settle_target;
-                ergo_unlock(&l->lock);
-                if (settled) {
-                    break;
-                }
-            }
-        }
-        if (ergo_task_alarm_next != NULL && ergo_task_alarm_next(l, &alarm_at) && alarm_at <= l->now) {
-            if (self != NULL && ergo_yield != NULL) {
-                ergo_yield();
-            }
+        if (!woke) {
             ergo_task_alarm_settle(l, l->now);
         }
-        ergo_lock(&l->lock);
     }
-    l->now = target;
-    ergo_unlock(&l->lock);
 }
 
 /* Sleepers counts the parked Wait deadlines on the timeline. */
@@ -554,8 +605,7 @@ static int64_t timeline_pop_fired(void *ctx) {
    the queue (ergo_queue_pop_or) and a waiter in the timeline's heap at the
    fire, which Advance (a VirtualClock's settle) takes and wakes like a
    Wait's; whichever side wins, the waiter leaves the heap under the
-   timeline's lock before the frame returns, and a fire Advance took is
-   counted settled. A stopped taker takes nothing and unwinds here. Unarmed, over
+   timeline's lock before the frame returns. A stopped taker takes nothing and unwinds here. Unarmed, over
    the host's timers or off a fiber, the wait is Pop's. */
 void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off) {
     ergo_queue_poll(out, q, t_off);
@@ -600,8 +650,6 @@ void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off) {
             gone = l->settle;
             l->settle = NULL;
         }
-    } else if (pw.state == TIMELINE_ADVANCE) {
-        l->settle_count++;
     }
     ergo_unlock(&l->lock);
     if (gone != NULL) {
