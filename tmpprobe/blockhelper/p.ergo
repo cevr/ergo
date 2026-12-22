@@ -1,0 +1,10 @@
+type Cap { M() int }
+type Clock { T() int }
+func work() int needs Cap { Cap.M() }
+func keep[A, R](f func() A needs R) A needs R { f() }
+func both[A, E, R](n int, f own func() A fails E needs R) A fails E needs R | Clock {
+	_ = Clock.T() + n
+	try f()
+}
+func plain(f func() int needs Cap) int needs Cap { f() }
+func G() int { keep() { work() } }

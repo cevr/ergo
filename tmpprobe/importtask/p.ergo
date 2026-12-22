@@ -1,0 +1,13 @@
+import task
+import timeout
+
+type Cap { M() int }
+
+func G() int {
+	let t = task.Go() { Cap.M() }
+	t.Wait()
+}
+
+func K() int fails timeout.Expired {
+	timeout.After(2s) { 1 }
+}

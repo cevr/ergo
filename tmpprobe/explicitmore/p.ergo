@@ -1,0 +1,21 @@
+type Cap { M() int }
+type Clock { T() int }
+type Bad {}
+func work() int needs Cap { Cap.M() }
+func nothing() int { 1 }
+func keep[A, R](f func() A needs R) A needs R { f() }
+func same[A, B, R](g func() B needs R, f func() A needs R) A needs R {
+	_ = g()
+	f()
+}
+func pair[A, B, R, Q](g func() B needs Q, f func() A needs R) A needs R | Q {
+	_ = g()
+	f()
+}
+type Job[R] { Run func() int needs R }
+func jobbed[A, R](j Job[R], f func() A needs R) A needs R {
+	_ = j
+	f()
+}
+func part[A, R](f func() A needs R | Clock) A needs R | Clock { f() }
+func G() int { keep[int, Cap]() { Clock.T() } }
