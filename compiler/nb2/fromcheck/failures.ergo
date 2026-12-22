@@ -135,13 +135,21 @@ func isWithCall(pb mut Pb, fb mut Fb, c dense.ID[syntax.Node]) bool fails Refuse
 // with whose own handler (a try or catch around the with) is
 // fb.handlers[w]: the block's failures are the with's (rows.md, Catch 3),
 // so each failure of h goes to w's handler as the variant of w's failure
-// set it is, w's set growing by the failures it lacks.
+// set it is, w's set growing by the failures it lacks. The blocks between
+// the call and the with, the with's own included, release first, innermost
+// first: a failure the catch takes leaves them too (R5).
 func forward(pb mut Pb, fb mut Fb, h handler, w int) fails Refused {
 	let end = newLabel(fb)
 	jump(fb, end)
 	label(fb, h.label)
 	let tag = newLocal(fb, mir.TInt)
 	emit(fb, ins(mir.OTag, tag, h.local, -1, -1))
+	if h.node >= 0 {
+		let d = try typedOf(pb, fb)
+		let tr = d.K.Parsed[fb.file].Tree
+		let first = try pnodeIx(pb, fb, syntax.NodeAt(tr, 0))
+		try closeOutTo(pb, fb, syntax.NodeAt(tr, h.node-first), fb.handlers[w].node)
+	}
 	let mut set = fb.handlers[w].failset
 	for f in h.failset {
 		if !slices.Contains(set, f) {

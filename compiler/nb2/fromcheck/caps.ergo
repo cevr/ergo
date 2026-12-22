@@ -914,7 +914,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 		if dense.Unpack(cl.Fails) != option.None || dense.Unpack(cl.Needs) != option.None {
 			return refuse("with: a context literal with a header")
 		}
-		try provideAll(pb, fb, cl.Body, false)
+		try capsWithBuild(pb, fb, n, block, fb.file, cl.Body, false)
 	case syntax.Name:
 		match try localContextLit(pb, fb, arg) {
 		case option.Some as lit:
@@ -930,7 +930,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 			if dense.Unpack(cl.Fails) != option.None || dense.Unpack(cl.Needs) != option.None {
 				return refuse("with: a context literal with a header")
 			}
-			try provideAll(pb, fb, cl.Body, false)
+			try capsWithBuild(pb, fb, n, block, fb.file, cl.Body, false)
 		case option.None:
 			let t = try optType(pb, fb, arg)
 			if isCtxBundle(pb, t) {
@@ -953,14 +953,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 			if dense.Unpack(cd.Fails) != option.None {
 				return refuse("with: a named context whose header fails")
 			}
-			let sf = fb.file
-			fb.file = file
-			provideAll(pb, fb, cd.Body, true) catch {
-			case Refused as e:
-				fb.file = sf
-				return e
-			}
-			fb.file = sf
+			try capsWithBuild(pb, fb, n, block, file, cd.Body, true)
 		}
 	case _:
 		let t = try optType(pb, fb, arg)
@@ -974,9 +967,164 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 		}
 		return refuse("with: a context of kind \(try kindName(pb, fb, arg))")
 	}
+	if fb.withs[fb.withs.Len()-1].opened {
+		try capsNoExitAction(pb, fb, block)
+	}
 	let r = try valueOf(pb, fb, block, want)
+	match syntax.ViewOf(tr, block) {
+	case syntax.BlockStmt as b:
+		if syntax.Len(b.List) == 0 {
+			// An empty block runs no closeOwned: the with's scope ends here.
+			capsWithLeave(fb, block)
+		}
+	case _:
+	}
+	fb.withs = fb.withs[0 : fb.withs.Len()-1]
 	fb.caps = saved
 	r
+}
+
+// capsWith is a with whose providers this frame builds, in fb.withs from
+// the start of its build to its block's end, innermost last. The with is
+// the one owner of what it builds (resources.md, Context ownership as
+// built 3): the first resource it builds opens a segment of the exit
+// stack, each one's Close goes on it as it is built, and whatever leaves
+// the block leaves the segment, which runs them, last built first. A
+// defect or a stop unwinds it.
+type capsWith {
+	// file, node and block are the with's own: the call and its block.
+	file  int,
+	node  dense.ID[syntax.Node],
+	block dense.ID[syntax.Node],
+	// building is whether its providers are being built: the entries are
+	// lowered at the with, wherever their context is written.
+	building bool,
+	// opened is whether a resource it built opened its segment.
+	opened bool,
+	// owns is whether it releases what it builds: a context built with no
+	// with (provideAll: a conversion to a Context[R] value, a law's case)
+	// has no block to release at.
+	owns bool,
+	// outer is the capabilities around the with, where its releases run.
+	outer Map[string, int],
+}
+
+// capsWithBuild builds the context body (of file) for the with n of
+// block, in fb.caps, and opens its entry of fb.withs, which withCall
+// ends.
+func capsWithBuild(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], block dense.ID[syntax.Node], file int, body dense.ID[syntax.Node], named bool) fails Refused {
+	let sf = fb.file
+	fb.withs = fb.withs.Append(capsWith{file: sf, node: n, block: block, building: true, opened: false, owns: true, outer: fb.caps})
+	fb.file = file
+	let add = provideContextBody(pb, fb, body, named, Map[string, bool]{}, []string{}) catch {
+	case Refused as e:
+		fb.file = sf
+		return e
+	}
+	fb.file = sf
+	fb.caps = capsWithin(fb.caps, add)
+	let top = fb.withs.Len() - 1
+	fb.withs[top] = capsWith{..fb.withs[top], building: false}
+}
+
+// capsOwn registers the release of the provider prov an entry's value v
+// built, on the segment of the with being built: a value of a type with a
+// Close, or of a record whose fields hold one (its parts), unless v names
+// a place, which lends it (resources R11).
+func capsOwn(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node], prov int) fails Refused {
+	let top = fb.withs.Len() - 1
+	if top < 0 || !fb.withs[top].building || !fb.withs[top].owns || try capsLent(pb, fb, v) {
+		return
+	}
+	let t = fb.locals[prov]
+	let c = try closerClose(pb, t)
+	if c == option.None && !(pb.tab.Types[t].Kind == mir.KRecord && (try controlHoldsParts(pb, t, 0))) {
+		return
+	}
+	if !fb.withs[top].opened {
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"})
+		fb.withs[top] = capsWith{..fb.withs[top], opened: true}
+	}
+	let inner = fb.caps
+	fb.caps = fb.withs[top].outer
+	match c {
+	case option.Some as x:
+		let a = try closeAction(pb, fb, x.Value, prov)
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{a}, S: "ergo_on_exit", K: 1})
+	case option.None:
+		try controlCloseParts(pb, fb, prov)
+	}
+	fb.caps = inner
+}
+
+// capsLent is whether the provider v names a place: a local, a parameter,
+// a package let, or a field path of one. A name of a type is its unit
+// value, a new one.
+func capsLent(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) bool fails Refused {
+	let x = try unparen(pb, fb, v)
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, x) {
+	case syntax.SelectorExpr:
+		true
+	case syntax.Name:
+		let d = try typedOf(pb, fb)
+		match bind.ResolutionOf(d.K.U, d.K.Ps, try pnode(pb, fb, x)) {
+		case bind.Declared as dc:
+			fb.vars.Get(dense.Index(dc.At)) != option.None || (try localLet(pb, fb, dc.At, try text(pb, fb, x))) != option.None
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// capsNoExitAction refuses a scope.OnExit that the block of a with that
+// owns a resource registers. The action runs at the function's end
+// (runtime.md, Exit actions 2), after the with released its providers, but
+// ergo_on_exit puts it on the innermost segment, the with's own. A
+// function literal and a trailing block of any other call are frames of
+// their own.
+func capsNoExitAction(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut stack = []dense.ID[syntax.Node]{block}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let mut own = -1
+		match syntax.ViewOf(tr, x) {
+		case syntax.FuncLit:
+			continue
+		case syntax.CallExpr as ce:
+			if try controlTaskTarget(pb, fb, x) == taskV1+"OnExit" {
+				let at = try nodePos(pb, fb, x)
+				return refuse("with: an exit action in the block of a with that owns a resource (the runtime has no frame-level exit action yet), at \(at.File):\(at.Line):\(at.Col)")
+			}
+			match dense.Unpack(ce.Trailing) {
+			case option.Some as t:
+				if syntax.KindOf(tr, ce.Fun) != syntax.KIdent || (try text(pb, fb, ce.Fun)) != "with" {
+					own = dense.Index(t.Value)
+				}
+			case option.None:
+			}
+		case _:
+		}
+		for kid in syntax.Children(tr, x, []uint32{}) {
+			let k = syntax.NodeAt(tr, int(kid))
+			if dense.Index(k) != own {
+				stack = stack.Append(k)
+			}
+		}
+	}
+}
+
+// capsWithLeave leaves the segment of the with whose block is block, when
+// it opened one: its providers are released, last built first.
+func capsWithLeave(fb mut Fb, block dense.ID[syntax.Node]) {
+	for w in fb.withs {
+		if w.opened && !w.building && w.file == fb.file && w.block == block {
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"})
+		}
+	}
 }
 
 // namedContext is the package's context declaration name: its file and
@@ -1015,10 +1163,16 @@ func namedContextOption(pb mut Pb, fb mut Fb, name string) option.Option[(int, s
 // order); replace entries override the included capability without
 // building the replaced provider.
 func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fails Refused {
-	let add = try provideContextBody(pb, fb, body, named, Map[string, bool]{}, []string{})
-	for k, l in add {
-		fb.caps = fb.caps.Put(k, l)
+	let at = match try parentOf(pb, fb, body) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		body
 	}
+	fb.withs = fb.withs.Append(capsWith{file: fb.file, node: at, block: body, building: true, opened: false, owns: false, outer: fb.caps})
+	let add = try provideContextBody(pb, fb, body, named, Map[string, bool]{}, []string{})
+	fb.withs = fb.withs[0 : fb.withs.Len()-1]
+	fb.caps = capsWithin(fb.caps, add)
 }
 
 // contextEntryReplacedKeys adds to skip the capability keys bound by
@@ -1156,6 +1310,7 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 				return refuse("with: no conversion recorded at the provider (checker)")
 			}
 			let ck = ct.Key[4:ct.Key.Len()]
+			try capsOwn(pb, fb, v, c)
 			if skip.Get(ck) == option.None {
 				add = add.Put(ck, c)
 			}
@@ -1181,6 +1336,7 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 			continue
 		}
 		let prov = try lowerExpr(pb, fb, v, -1)
+		try capsOwn(pb, fb, v, prov)
 		for c in needed {
 			add = add.Put(c.key, try provide(pb, fb, c, prov))
 		}
@@ -1217,6 +1373,7 @@ func capsBuildNamed(pb mut Pb, fb mut Fb, es []capsEntry, add Map[string, int]) 
 			fb.caps = capsWithin(outer, built)
 			match try capsTryProvider(pb, fb, es[i].v, capsWaits(es, done, i)) {
 			case option.Some as p:
+				try capsOwn(pb, fb, es[i].v, p.Value)
 				for c in es[i].needed {
 					built = built.Put(c.key, try provide(pb, fb, c, p.Value))
 				}
@@ -3622,5 +3779,61 @@ law HandleCapabilityProviderAndSuppliedClosureCapLower(n int) {
 	let (g2, e2) = capHandleRun(capHandleClosureSrc, []nativert.Row{}, 0)
 	assert e2 == ""
 	assert g2 == 7
+	true
+}
+
+// capsWithHead is the head of the with-scope laws' programs: One and Two
+// are resources whose Close pushes 91 and 72 on a trace, Pair holds a One
+// in a field, and open fails for a negative argument after it pushed 1.
+let capsWithHead = "import scope\nimport sync\n\ntype Bad { N int }\n\ntype A { Get() int }\n\ntype B { Read() int }\n\ntype One { id int, log sync.Ref[int] } implements A, Closer\n\nfunc Get(o One) int { o.id }\n\nfunc Close(o One) { o.log.Update(func(v int) int { v*100 + 90 + o.id }) }\n\ntype Two { id int, log sync.Ref[int] } implements B, Closer\n\nfunc Read(t Two) int { t.id }\n\nfunc Close(t Two) { t.log.Update(func(v int) int { v*100 + 70 + t.id }) }\n\ntype Pair { one One } implements B\n\nfunc Read(p Pair) int { p.one.id }\n\ntype Src { Log() sync.Ref[int] }\n\ntype Held { c sync.Ref[int] } implements Src\n\nfunc Log(h Held) sync.Ref[int] { h.c }\n\nfunc add(n int) needs Src { Src.Log().Update(func(v int) int { v*100 + n }) }\n\nfunc one(n int) One needs Src { One{id: n, log: Src.Log()} }\n\nfunc two(n int) Two needs Src { Two{id: n, log: Src.Log()} }\n\nfunc open(n int) Two fails Bad needs Src {\n\tadd(1)\n\tif n < 0 {\n\t\tfail Bad{N: n}\n\t}\n\ttwo(n)\n}\n\nfunc boom(n int) int fails Bad {\n\tif n < 0 {\n\t\tfail Bad{N: n}\n\t}\n\tn\n}\n\nfunc lend(o One) int needs Src { with context { A: o } { add(5); A.Get() } }\n\nfunc lendExit(o One) int needs Src { with context { A: o } { let c = Src.Log(); scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }; A.Get() } }\n\nlet plain = context needs Src { A: one(1) }\n\nlet both = context needs Src { A: one(1), B: two(2) }\n\nlet good = context fails Bad needs Src { A: one(1), B: try open(2) }\n\nlet bad = context fails Bad needs Src { A: one(1), B: try open(-3) }\n\nlet outer = context fails Bad needs Src { bad }\n\nfunc Main(argc int) int {\n\tlet log = sync.NewRef[int](0)\n\twith context { Src: Held{c: log} } {\n\t\tlet r = body(argc) catch {\n\t\tcase Bad as b:\n\t\t\t10 - b.N\n\t\t}\n\t\tadd(8)\n\t\tlog.Get()*100 + r\n\t}\n}\n\n"
+
+// capsWithRun runs capsWithHead with body on the interpreter: the trace
+// the program left, then its result's two digits (a Bad{N} body fails with
+// is 10-N).
+func capsWithRun(body string) string { controlFrameRun(capsWithHead + "func body(n int) int fails Bad needs Src " + body + "\n") }
+
+// WithReleasesItsProvidersAtItsEnd: a with owns the resources it builds
+// and releases them when its block ends, last built first, on every way
+// out of the block, before what follows the with (resources.md, Context
+// ownership as built 3). A lent one it leaves (4). Each want is the Go
+// route's; testdata/withtry.ergo adds a defect and a stop, and the built
+// program.
+law WithReleasesItsProvidersAtItsEnd() {
+	let cases = [](string, string){
+		("{ with both { add(5); A.Get() + B.Read() } }", "572910803"),
+		("{ let r = with plain { add(5); A.Get() }; add(6); r }", "591060801"),
+		("{ with context { B: Pair{one: one(3)} } { add(5); B.Read() } }", "5930803"),
+		("{ with plain { let k = with plain { A.Get() }; add(6); k + A.Get() } }", "9106910802"),
+		("{ with plain { if A.Get() == n { return Src.Log().Get() + 5 }; 0 } }", "910805"),
+		("{ with both { add(5); boom(A.Get() - B.Read() - 3) } }", "572910814"),
+		("{ let r = with plain { add(5); boom(0 - A.Get()) } catch { case Bad as b: add(9); 2 - b.N }; add(6); r }", "59109060803"),
+		("{ let r = with plain { let a = A.Get(); with context { B: two(2) } { add(5); let k = B.Read(); boom(0 - a - k) } } catch { case Bad as b: add(9); 2 - b.N }; add(6); r }", "5729109060805"),
+		("{ let o = one(4); let r = lend(o); add(6); r }", "506940804"),
+	}
+	for c in cases {
+		let (body, want) = c
+		assert (body, capsWithRun(body)) == (body, want)
+	}
+	true
+}
+
+// WithRefusesAnExitActionInItsScope: a scope.OnExit runs at the function's
+// end, which the with's own segment of the exit stack ends before, so one
+// in the block of a with that owns a resource is refused by name, however
+// deep; a with that owns none and a function of its own take it.
+law WithRefusesAnExitActionInItsScope() {
+	let act = "let c = Src.Log(); scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }"
+	let no = "refused: with: an exit action in the block of a with that owns a resource"
+	for body in []string{"{ with plain { \(act); A.Get() } }", "{ with plain { if A.Get() == n { \(act) }; 0 } }", "{ with plain { with context { B: two(2) } { \(act); A.Get() + B.Read() } } }"} {
+		assert (body, strings.HasPrefix(capsWithRun(body), no)) == (body, true)
+	}
+	let cases = [](string, string){
+		("{ let o = one(4); let r = lendExit(o); add(6); r }", "3306940804"),
+		("{ with plain { let f = func() int { \(act); 4 }; f() + A.Get() } }", "33910805"),
+	}
+	for c in cases {
+		let (body, want) = c
+		assert (body, capsWithRun(body)) == (body, want)
+	}
 	true
 }
