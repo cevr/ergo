@@ -351,6 +351,13 @@ self_test() {
 	cmp -s "$fake/bin/unitjudge" "$t/want" || self_test_fail '--only-stage0 touched bin/unitjudge'
 	cmp -s "$fake/bin/landreach" "$t/want" || self_test_fail '--only-stage0 touched bin/landreach'
 
+	# A plain build reads no seed: it runs over a lock that is no lock, and
+	# makes no seed cache.
+	mkdir -p "$fake/toolchain"
+	echo 'not a lock' >"$fake/toolchain/seed.lock"
+	(ERGO_CACHE=$t/unused && export ERGO_CACHE && run) || { cat "$t/run.log" >&2; self_test_fail 'a plain build read the seed lock'; }
+	[ ! -e "$t/unused" ] || self_test_fail 'a plain build touched the seed cache'
+
 	self_test_seed
 	echo 'self-test: ok'
 }
