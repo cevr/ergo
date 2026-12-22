@@ -499,7 +499,7 @@
         "std/http:law:SendIntoDeliversTheBodyInOrderAsGo"
       ]
     },
-    {
+{
       "name": "http-fetch-rows-credential-follows-a-cross-origin-redirect",
       "origin": "wf10 STD-HTTP-FETCH-ROWS-FOLLOW-REDIRECTS-IN-ERGO",
       "file": "std/http/fetchnative.ergo",
@@ -559,7 +559,7 @@
         "std/http:law:WireChunkingDoesNotMatter"
       ]
     },
-    {
+{
       "name": "cu6b-inmemory-ignores-accept",
       "origin": "wf10 CU6b",
       "file": "std/http/client.ergo",
@@ -570,7 +570,7 @@
         "std/http:law:InMemorySendIntoIsSend"
       ]
     },
-    {
+{
       "name": "cu6b-inmemory-prefix",
       "origin": "wf10 CU6b",
       "file": "std/http/client.ergo",
@@ -581,7 +581,7 @@
         "std/http:law:InMemorySendIntoIsSend"
       ]
     },
-    {
+{
       "name": "cu6b-statuses-ignored",
       "origin": "wf10 CU6b",
       "file": "std/http/client.ergo",
@@ -592,7 +592,7 @@
         "std/http:law:InMemorySendIntoIsSend"
       ]
     },
-    {
+{
       "name": "e3b-lookup-high",
       "origin": "E3b",
       "file": "std/http/failure.ergo",
@@ -603,7 +603,7 @@
         "std/http:law:FailureUsesTable"
       ]
     },
-    {
+{
       "name": "e3b-lookup-low",
       "origin": "E3b",
       "file": "std/http/failure.ergo",
@@ -614,7 +614,7 @@
         "std/http:law:FailureUsesTable"
       ]
     },
-    {
+{
       "name": "e3b-lookup-repeat",
       "origin": "E3b",
       "file": "std/http/failure.ergo",
@@ -625,7 +625,7 @@
         "std/http:law:FailureUsesTable"
       ]
     },
-    {
+{
       "name": "e3b-lookup-tag",
       "origin": "E3b",
       "file": "std/http/failure.ergo",
@@ -636,7 +636,7 @@
         "std/http:law:FailureUsesTable"
       ]
     },
-    {
+{
       "name": "e3b-response-body",
       "origin": "E3b",
       "file": "std/http/failure.ergo",
@@ -647,7 +647,7 @@
         "std/http:law:FailureUsesTable"
       ]
     },
-    {
+{
       "name": "e3b-response-status",
       "origin": "E3b",
       "file": "std/http/failure.ergo",
@@ -658,7 +658,7 @@
         "std/http:law:FailureUsesTable"
       ]
     },
-    {
+{
       "name": "nou-http-failure-default-status",
       "origin": "wf10 NOU-TRANSPORT",
       "file": "std/http/failure.ergo",
@@ -669,7 +669,7 @@
         "std/http:law:FailureUsesTable"
       ]
     },
-    {
+{
       "name": "files-dotdot-read",
       "origin": "wf10 G1f",
       "file": "std/http/files.ergo",
@@ -680,7 +680,7 @@
         "std/http:law:FilesAsksBeneath"
       ]
     },
-    {
+{
       "name": "files-prefix-ignored",
       "origin": "wf10 G1f",
       "file": "std/http/files.ergo",
@@ -691,7 +691,7 @@
         "std/http:law:FilesAsksBeneath"
       ]
     },
-    {
+{
       "name": "e3b-response-header",
       "origin": "E3b",
       "file": "std/http/http.ergo",
@@ -702,7 +702,7 @@
         "std/http:law:JSONSaysItsType"
       ]
     },
-    {
+{
       "name": "gx9-recorder-empty",
       "origin": "wf10 GX9",
       "file": "std/http/http.ergo",
@@ -713,7 +713,7 @@
         "std/http:law:SecondAnswerFailsStarted"
       ]
     },
-    {
+{
       "name": "http-header-case",
       "origin": "wf10 G1",
       "file": "std/http/http.ergo",
@@ -724,7 +724,7 @@
         "std/http:law:JSONSaysItsType"
       ]
     },
-    {
+{
       "name": "stream-recorder-late",
       "origin": "wf10 Rm",
       "file": "std/http/http.ergo",
@@ -735,7 +735,7 @@
         "std/http:law:WriteAfterStreamFails"
       ]
     },
-    {
+{
       "name": "stream-recorder-order",
       "origin": "wf10 Rm",
       "file": "std/http/http.ergo",
@@ -746,7 +746,7 @@
         "std/http:law:StreamIsItsWrites"
       ]
     },
-    {
+{
       "name": "np4furl-origin-zone-lowered",
       "origin": "wf10 NP4f-URL (NS lane)",
       "file": "std/http/origin.ergo",
@@ -757,7 +757,7 @@
         "std/http:law:CanonicalOriginNormalizesIPv6"
       ]
     },
-    {
+{
       "name": "gx12b-query-bytes-lost",
       "origin": "wf10 GX12b",
       "file": "std/http/query.ergo",
@@ -768,7 +768,7 @@
         "std/http:law:QueryStringBytesReadsString"
       ]
     },
-    {
+{
       "name": "sm2-form-plus-literal",
       "origin": "wf10 STD-SURVEY SM2",
       "file": "std/http/query.ergo",
@@ -779,7 +779,7 @@
         "std/http:law:FormIsQuery"
       ]
     },
-    {
+{
       "name": "sq-bool",
       "origin": "S-query",
       "file": "std/http/query.ergo",
@@ -790,7 +790,7 @@
         "std/http:law:QueryDecodesByTheRule"
       ]
     },
-    {
+{
       "name": "sq-float",
       "origin": "S-query",
       "file": "std/http/query.ergo",
@@ -801,7 +801,7 @@
         "std/http:law:QueryDecodesByTheRule"
       ]
     },
-    {
+{
       "name": "files-empty-content-type",
       "origin": "wf10 G1f",
       "file": "std/http/files.ergo",
@@ -812,7 +812,7 @@
         "std/http:law:FilesAnswersByTheRule"
       ]
     },
-    {
+{
       "name": "files-escape-404",
       "origin": "wf10 G1f",
       "file": "std/http/files.ergo",
@@ -823,7 +823,7 @@
         "std/http:law:FilesAnswersByTheRule"
       ]
     },
-    {
+{
       "name": "files-extension-case",
       "origin": "wf10 G1f",
       "file": "std/http/files.ergo",
@@ -834,7 +834,7 @@
         "std/http:law:FilesAnswersByTheRule"
       ]
     },
-    {
+{
       "name": "http-serve-row",
       "origin": "wf10 G1",
       "file": "std/http/http.ergo",
@@ -846,7 +846,7 @@
       ],
       "refused": "S102 is the point: Serve calls handle, so the checker refuses a Serve row without R."
     },
-    {
+{
       "name": "np4f15-parse-unsorted",
       "origin": "wf10 NP4f-15 (NS lane)",
       "file": "std/http/query.ergo",
@@ -857,7 +857,7 @@
         "std/http:law:ParseQuerySortsKeysAndKeepsValues"
       ]
     },
-    {
+{
       "name": "np4f15-parse-unstable",
       "origin": "wf10 NP4f-15 (NS lane)",
       "file": "std/http/query.ergo",
@@ -868,7 +868,7 @@
         "std/http:law:ParseQuerySortsKeysAndKeepsValues"
       ]
     },
-    {
+{
       "name": "sm2-query-unsorted",
       "origin": "wf10 STD-SURVEY SM2",
       "file": "std/http/query.ergo",
@@ -879,7 +879,7 @@
         "std/http:law:ParseQuerySortsKeysAndKeepsValues"
       ]
     },
-    {
+{
       "name": "sq-group",
       "origin": "S-query",
       "file": "std/http/query.ergo",
@@ -895,7 +895,7 @@
         ]
       }
     },
-    {
+{
       "name": "sq-int",
       "origin": "S-query",
       "file": "std/http/query.ergo",
@@ -911,7 +911,7 @@
         ]
       }
     },
-    {
+{
       "name": "sq-list-order",
       "origin": "S-query",
       "file": "std/http/query.ergo",
@@ -927,7 +927,7 @@
         ]
       }
     },
-    {
+{
       "name": "sq-path",
       "origin": "S-query",
       "file": "std/http/query.ergo",
@@ -943,7 +943,7 @@
         ]
       }
     },
-    {
+{
       "name": "sq-repeat-first-wins",
       "origin": "S-query",
       "file": "std/http/query.ergo",
@@ -959,7 +959,7 @@
         ]
       }
     },
-    {
+{
       "name": "sq-repeat-untyped",
       "origin": "S-query",
       "file": "std/http/query.ergo",
@@ -975,7 +975,7 @@
         ]
       }
     },
-    {
+{
       "name": "sq-uint",
       "origin": "S-query",
       "file": "std/http/query.ergo",
@@ -991,7 +991,7 @@
         ]
       }
     },
-    {
+{
       "name": "e3-success-empty",
       "origin": "E3",
       "file": "std/http/router.ergo",
@@ -1007,7 +1007,7 @@
         ]
       }
     },
-    {
+{
       "name": "e3-success-status",
       "origin": "E3",
       "file": "std/http/router.ergo",
@@ -1023,7 +1023,7 @@
         ]
       }
     },
-    {
+{
       "name": "gx8-segments-name-literal",
       "origin": "wf10 GX8",
       "file": "std/http/router.ergo",
@@ -1039,7 +1039,7 @@
         ]
       }
     },
-    {
+{
       "name": "gx8-segments-skip",
       "origin": "wf10 GX8",
       "file": "std/http/router.ergo",
@@ -1055,7 +1055,7 @@
         ]
       }
     },
-    {
+{
       "name": "gx9-json-204-body",
       "origin": "wf10 GX9",
       "file": "std/http/router.ergo",
@@ -1071,7 +1071,7 @@
         ]
       }
     },
-    {
+{
       "name": "gx9-json-type-dropped",
       "origin": "wf10 GX9",
       "file": "std/http/router.ergo",
@@ -1087,7 +1087,7 @@
         ]
       }
     },
-    {
+{
       "name": "http-allow-head",
       "origin": "wf10 H2",
       "file": "std/http/router.ergo",
@@ -1103,7 +1103,7 @@
         ]
       }
     },
-    {
+{
       "name": "http-allow-once",
       "origin": "wf10 H2",
       "file": "std/http/router.ergo",
@@ -1119,7 +1119,7 @@
         ]
       }
     },
-    {
+{
       "name": "http-head-fallback",
       "origin": "wf10 G1",
       "file": "std/http/router.ergo",
@@ -1135,7 +1135,7 @@
         ]
       }
     },
-    {
+{
       "name": "http-route-parameters",
       "origin": "wf10 G1",
       "file": "std/http/router.ergo",
@@ -1151,15 +1151,19 @@
         ]
       }
     },
-    {"name":"http-imports-fstest","origin":"wf10 G1f r2","file":"std/http/client.ergo","from":"import time\n","to":"import time\nimport fstest\n\nfunc unexpectedTestDependency() fstest.Tree {\n\treturn fstest.NewTree([]fstest.Node{})\n}\n","rule":"A production http import does not depend on fstest, even through law helpers.","killers":["command:hygiene"]},
-    {"name":"http-remote-origin-text-escapes-the-host","origin":"wf10 NB2-RUNS-STD-HTTPS-LOOPBACK-DENIAL-LAW-AS-THE-GO-ROUTE","file":"std/http/fetchremotenative.ergo","from":"url.Text(url.URL{Scheme: scheme, Opaque: \"\", User: option.None, Host: host, Path: \"\", RawPath: \"\", RawQuery: \"\", Fragment: \"\", RawFragment: \"\", ForceQuery: false, OmitHost: false})","to":"scheme + \"://\" + host","rule":"The remote fetch writes an origin (Denied, RedirectLimit) as the url package writes it back, its decoded host escaped, as Go's url.URL.String does.","killers":["std/http:law:OriginTextRoundTrips"],"anchor":{"tests":["std/http:law:OriginTextRoundTrips"]}},
-    {"name":"http-remote-into-origin-text-escapes-the-host","origin":"wf10 NB2-RUNS-STD-HTTPS-LOOPBACK-DENIAL-LAW-AS-THE-GO-ROUTE","file":"std/http/fetchremoteintonative.ergo","from":"url.Text(url.URL{Scheme: u.scheme, Opaque: \"\", User: option.None, Host: u.host, Path: \"\", RawPath: \"\", RawQuery: \"\", Fragment: \"\", RawFragment: \"\", ForceQuery: false, OmitHost: false})","to":"u.scheme + \"://\" + u.host","rule":"The streamed remote fetch writes an origin (Denied, RedirectLimit, the hop's URL) as the url package writes it back, its decoded host escaped, as Go's url.URL.String does.","killers":["std/http:law:OriginTextRoundTrips"],"anchor":{"tests":["std/http:law:OriginTextRoundTrips"]}},
-    {"name":"hs-sent-drops","origin":"wf10 CASSETTE HTTP-SECRET","file":"std/http/client.ergo","from":"for c in credentials {\n\t\tout = out.Append(revealed(c))\n\t}\n\tout\n","to":"for c in credentials {\n\t\tout = out.Append(revealed(c))\n\t}\n\tlet _ = out\n\theader\n","rule":"stdlib.md http 10: a Net's transport sends the request's header and then each credential's field (law CredentialPassesUnseen).","anchor":{"tests":["std/http:law:CredentialPassesUnseen"]},"killers":["std/http:law:CredentialPassesUnseen"]},
-    {"name":"hs-handler-send-plain","origin":"wf10 CASSETTE HTTP-SECRET","file":"std/http/client.ergo","from":"Response fails RequestFailed {\n\twith context { Streaming: NewRecorder() } { answeredOnce(h.handle, Request{..r, Header: sent(r.Header, h.credentials)}) }","to":"Response fails RequestFailed {\n\twith context { Streaming: NewRecorder() } { answeredOnce(h.handle, r) }","rule":"stdlib.md http 10: InMemoryAt's Send gives handle the credentials (law CredentialPassesUnseen).","anchor":{"tests":["std/http:law:CredentialPassesUnseen"]},"killers":["std/http:law:CredentialPassesUnseen"]},
-    {"name":"hs-handler-into-plain","origin":"wf10 CASSETTE HTTP-SECRET","file":"std/http/client.ergo","from":"let response = with context { Streaming: NewRecorder() } { answeredOnce(h.handle, Request{..r, Header: sent(r.Header, h.credentials)}) }","to":"let response = with context { Streaming: NewRecorder() } { answeredOnce(h.handle, r) }","rule":"stdlib.md http 10: InMemoryAt's SendInto gives handle the credentials (law CredentialPassesUnseen, into).","anchor":{"tests":["std/http:law:CredentialPassesUnseen"]},"killers":["std/http:law:CredentialPassesUnseen"]},
-    {"name":"hs-bound-any-origin","origin":"wf10 CASSETTE HTTP-SECRET","file":"std/http/client.ergo","from":"\t\tif c.origin != own {","to":"\t\tif c.origin == \"\" && own == \"\" {","rule":"stdlib.md http 10: a Net refuses a credential of another origin where it is made (law CredentialPassesUnseen).","anchor":{"tests":["std/http:law:CredentialPassesUnseen"]},"killers":["std/http:law:CredentialPassesUnseen"]},
-    {"name":"hs-revealed-empty","origin":"wf10 CASSETTE HTTP-SECRET","file":"std/http/network.ergo","from":"Field{Name: c.name, Value: c.value.Reveal()}","to":"Field{Name: c.name, Value: \"\"}","rule":"stdlib.md http 10 and 11: the transport sends a credential's secret as its header value (law CredentialPassesUnseen).","anchor":{"tests":["std/http:law:CredentialPassesUnseen"]},"killers":["std/http:law:CredentialPassesUnseen"]},
-    {"name":"obs-auto-http-no-outbound-traceparent","origin":"OBS-3","file":"std/http/observed.ergo","decl":"Send","from":"\tlet resp = c.Inner.Send(Request{..r, Header: injectTraceparent(r.Header)}) catch {","to":"\tlet resp = c.Inner.Send(r) catch {","rule":"An observed outbound request inside a span carries the span's W3C traceparent, so the next hop continues the trace.","anchor":{"tests":["std/http:law:ObservedClientPropagatesTraceAcrossTwoHops"]},"killers":["std/http:law:ObservedClientPropagatesTraceAcrossTwoHops"]},
-    {"name":"obs-auto-http-inbound-drops-traceparent","origin":"OBS-3","file":"std/http/observed.ergo","decl":"incomingTraceContext","from":"\tmatch Header(header, \"traceparent\") {","to":"\tmatch Header(header, \"x-traceparent\") {","rule":"An observed inbound request with a valid traceparent continues its TraceID and parents its span on the caller's span.","anchor":{"tests":["std/http:law:ObservedHandlerRecordsCanonicalWideEvent"]},"killers":["std/http:law:ObservedHandlerRecordsCanonicalWideEvent"]}
+{"name":"http-imports-fstest","origin":"wf10 G1f r2","file":"std/http/client.ergo","from":"import time\n","to":"import time\nimport fstest\n\nfunc unexpectedTestDependency() fstest.Tree {\n\treturn fstest.NewTree([]fstest.Node{})\n}\n","rule":"A production http import does not depend on fstest, even through law helpers.","killers":["command:hygiene"]},
+{"name":"http-remote-origin-text-escapes-the-host","origin":"wf10 NB2-RUNS-STD-HTTPS-LOOPBACK-DENIAL-LAW-AS-THE-GO-ROUTE","file":"std/http/fetchremotenative.ergo","from":"url.Text(url.URL{Scheme: scheme, Opaque: \"\", User: option.None, Host: host, Path: \"\", RawPath: \"\", RawQuery: \"\", Fragment: \"\", RawFragment: \"\", ForceQuery: false, OmitHost: false})","to":"scheme + \"://\" + host","rule":"The remote fetch writes an origin (Denied, RedirectLimit) as the url package writes it back, its decoded host escaped, as Go's url.URL.String does.","killers":["std/http:law:OriginTextRoundTrips"],"anchor":{"tests":["std/http:law:OriginTextRoundTrips"]}},
+{"name":"http-remote-into-origin-text-escapes-the-host","origin":"wf10 NB2-RUNS-STD-HTTPS-LOOPBACK-DENIAL-LAW-AS-THE-GO-ROUTE","file":"std/http/fetchremoteintonative.ergo","from":"url.Text(url.URL{Scheme: u.scheme, Opaque: \"\", User: option.None, Host: u.host, Path: \"\", RawPath: \"\", RawQuery: \"\", Fragment: \"\", RawFragment: \"\", ForceQuery: false, OmitHost: false})","to":"u.scheme + \"://\" + u.host","rule":"The streamed remote fetch writes an origin (Denied, RedirectLimit, the hop's URL) as the url package writes it back, its decoded host escaped, as Go's url.URL.String does.","killers":["std/http:law:OriginTextRoundTrips"],"anchor":{"tests":["std/http:law:OriginTextRoundTrips"]}},
+{"name":"http-web-target-encoded-double-dot","origin":"wf10 STD-HTTP-HOLDS-THE-WEB-TARGET-CORPUS","file":"std/http/fetchlocalnative.ergo","from":"s == \"..\" || s == \".%2e\" || s == \"%2e.\" || s == \"%2e%2e\"","to":"s == \"..\" || s == \".%2e\" || s == \"%2e.\"","rule":"A path segment \"%2e%2e\" is a double-dot segment: it is removed with the segment before it.","killers":["std/http:law:WebTargetsParseAsRecorded"],"anchor":{"tests":["std/http:law:WebTargetsParseAsRecorded"]}},
+{"name":"http-web-target-into-query-set","origin":"wf10 STD-HTTP-HOLDS-THE-WEB-TARGET-CORPUS","file":"std/http/fetchlocalintonative.ergo","from":"let intoQuerySet = \" \\\"#<>'\"","to":"let intoQuerySet = \" \\\"#<>\"","rule":"A \"'\" in the query of an http(s) URL is sent as %27.","killers":["std/http:law:WebTargetsParseAsRecorded"],"anchor":{"tests":["std/http:law:WebTargetsParseAsRecorded"]}},
+{"name":"http-web-target-remote-into-relative-base","origin":"wf10 STD-HTTP-HOLDS-THE-WEB-TARGET-CORPUS","file":"std/http/fetchremoteintonative.ergo","from":"option.Some{u.path[0 : u.path.Len()-1]}","to":"option.Some{u.path}","rule":"A relative Location replaces the last segment of the path it is resolved against.","killers":["std/http:law:WebTargetsParseAsRecorded"],"anchor":{"tests":["std/http:law:WebTargetsParseAsRecorded"]}},
+{"name":"http-web-target-into-relative-base","origin":"wf10 STD-HTTP-HOLDS-THE-WEB-TARGET-CORPUS","file":"std/http/fetchlocalintonative.ergo","from":"intoWebPath(b.Value, pathText)","to":"intoWebPath(b.Value[0:b.Value.Len()-1], pathText)","rule":"intoResolve drops the last segment of the base path of a relative Location, and intoRest drops no other: from \"/a\", \"x\" is \"/x\", not a panic.","killers":["std/http:law:WebTargetsParseAsRecorded"],"anchor":{"tests":["std/http:law:WebTargetsParseAsRecorded"]}},
+{"name":"hs-sent-drops","origin":"wf10 CASSETTE HTTP-SECRET","file":"std/http/client.ergo","from":"for c in credentials {\n\t\tout = out.Append(revealed(c))\n\t}\n\tout\n","to":"for c in credentials {\n\t\tout = out.Append(revealed(c))\n\t}\n\tlet _ = out\n\theader\n","rule":"stdlib.md http 10: a Net's transport sends the request's header and then each credential's field (law CredentialPassesUnseen).","anchor":{"tests":["std/http:law:CredentialPassesUnseen"]},"killers":["std/http:law:CredentialPassesUnseen"]},
+{"name":"hs-handler-send-plain","origin":"wf10 CASSETTE HTTP-SECRET","file":"std/http/client.ergo","from":"Response fails RequestFailed {\n\twith context { Streaming: NewRecorder() } { answeredOnce(h.handle, Request{..r, Header: sent(r.Header, h.credentials)}) }","to":"Response fails RequestFailed {\n\twith context { Streaming: NewRecorder() } { answeredOnce(h.handle, r) }","rule":"stdlib.md http 10: InMemoryAt's Send gives handle the credentials (law CredentialPassesUnseen).","anchor":{"tests":["std/http:law:CredentialPassesUnseen"]},"killers":["std/http:law:CredentialPassesUnseen"]},
+{"name":"hs-handler-into-plain","origin":"wf10 CASSETTE HTTP-SECRET","file":"std/http/client.ergo","from":"let response = with context { Streaming: NewRecorder() } { answeredOnce(h.handle, Request{..r, Header: sent(r.Header, h.credentials)}) }","to":"let response = with context { Streaming: NewRecorder() } { answeredOnce(h.handle, r) }","rule":"stdlib.md http 10: InMemoryAt's SendInto gives handle the credentials (law CredentialPassesUnseen, into).","anchor":{"tests":["std/http:law:CredentialPassesUnseen"]},"killers":["std/http:law:CredentialPassesUnseen"]},
+{"name":"hs-bound-any-origin","origin":"wf10 CASSETTE HTTP-SECRET","file":"std/http/client.ergo","from":"\t\tif c.origin != own {","to":"\t\tif c.origin == \"\" && own == \"\" {","rule":"stdlib.md http 10: a Net refuses a credential of another origin where it is made (law CredentialPassesUnseen).","anchor":{"tests":["std/http:law:CredentialPassesUnseen"]},"killers":["std/http:law:CredentialPassesUnseen"]},
+{"name":"hs-revealed-empty","origin":"wf10 CASSETTE HTTP-SECRET","file":"std/http/network.ergo","from":"Field{Name: c.name, Value: c.value.Reveal()}","to":"Field{Name: c.name, Value: \"\"}","rule":"stdlib.md http 10 and 11: the transport sends a credential's secret as its header value (law CredentialPassesUnseen).","anchor":{"tests":["std/http:law:CredentialPassesUnseen"]},"killers":["std/http:law:CredentialPassesUnseen"]},
+{"name":"obs-auto-http-no-outbound-traceparent","origin":"OBS-3","file":"std/http/observed.ergo","decl":"Send","from":"\tlet resp = c.Inner.Send(Request{..r, Header: injectTraceparent(r.Header)}) catch {","to":"\tlet resp = c.Inner.Send(r) catch {","rule":"An observed outbound request inside a span carries the span's W3C traceparent, so the next hop continues the trace.","anchor":{"tests":["std/http:law:ObservedClientPropagatesTraceAcrossTwoHops"]},"killers":["std/http:law:ObservedClientPropagatesTraceAcrossTwoHops"]},
+{"name":"obs-auto-http-inbound-drops-traceparent","origin":"OBS-3","file":"std/http/observed.ergo","decl":"incomingTraceContext","from":"\tmatch Header(header, \"traceparent\") {","to":"\tmatch Header(header, \"x-traceparent\") {","rule":"An observed inbound request with a valid traceparent continues its TraceID and parents its span on the caller's span.","anchor":{"tests":["std/http:law:ObservedHandlerRecordsCanonicalWideEvent"]},"killers":["std/http:law:ObservedHandlerRecordsCanonicalWideEvent"]}
 ]
 }
