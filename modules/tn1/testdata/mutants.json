@@ -848,6 +848,146 @@
       "killers": [
         "modules/tn1/ts:StringsTemplatesRegexesUntouched"
       ]
+    },
+    {
+      "name": "tn1-parse-expected-keeps-ergo-suffix",
+      "origin": "wf10 H-EX-TN1",
+      "file": "modules/tn1/suite/score.ergo",
+      "decl": "ParseExpected",
+      "from": "out = out.Append(Labelled{Record: strings.TrimSuffix(fs[0], \".ergo\"), Line: n})",
+      "to": "out = out.Append(Labelled{Record: fs[0], Line: n})",
+      "rule": "ParseExpected strips the .ergo suffix from each record name.",
+      "killers": [
+        "modules/tn1/suite:law:ParseExpectedReadsRowsAndRejectsBadLine"
+      ]
+    },
+    {
+      "name": "tn1-parse-expected-bad-label-line-zero-based",
+      "origin": "wf10 H-EX-TN1",
+      "file": "modules/tn1/suite/score.ergo",
+      "decl": "ParseExpected",
+      "from": "return BadLabel{Line: i + 1, Reason: \"\\(strconv.Quote(fs[1])) is not a line number\"}",
+      "to": "return BadLabel{Line: i, Reason: \"\\(strconv.Quote(fs[1])) is not a line number\"}",
+      "rule": "ParseExpected reports the 1-based line number in BadLabel when a line number fails to parse.",
+      "killers": [
+        "modules/tn1/suite:law:ParseExpectedReadsRowsAndRejectsBadLine"
+      ]
+    },
+    {
+      "name": "tn1-score-inverts-oncode-check",
+      "origin": "wf10 H-EX-TN1",
+      "file": "modules/tn1/suite/score.ergo",
+      "decl": "Score",
+      "from": "\t\t\t\tif !onComment(l.Kind) {\n\t\t\t\t\tr.OnCode += 1\n\t\t\t\t}",
+      "to": "\t\t\t\tif onComment(l.Kind) {\n\t\t\t\t\tr.OnCode += 1\n\t\t\t\t}",
+      "rule": "Score counts false findings on non-comment lines (Blank and Code) in OnCode, never on comment lines.",
+      "killers": [
+        "modules/tn1/suite:law:ScoreCountsFlagsMissesAndCodeLines"
+      ]
+    },
+    {
+      "name": "tn1-score-empty-precision-zero",
+      "origin": "wf10 H-EX-TN1",
+      "file": "modules/tn1/suite/score.ergo",
+      "decl": "Score",
+      "from": "\tr.Precision = 1000",
+      "to": "\tr.Precision = 0",
+      "rule": "Score defaults Precision to 1000 when the network produces no findings.",
+      "killers": [
+        "modules/tn1/suite:law:ScoreCountsFlagsMissesAndCodeLines"
+      ]
+    },
+    {
+      "name": "tn1-passes-ignores-oncode",
+      "origin": "wf10 H-EX-TN1",
+      "file": "modules/tn1/suite/score.ergo",
+      "decl": "Passes",
+      "from": "r.Flagged+r.Missed > 0 && r.Recall >= Least(b) && r.Precision >= Least(b) && r.OnCode == 0",
+      "to": "r.Flagged+r.Missed > 0 && r.Recall >= Least(b) && r.Precision >= Least(b)",
+      "rule": "Passes rejects any result with a false finding on a code line regardless of recall and precision.",
+      "killers": [
+        "modules/tn1/suite:law:PassesHonorsBarAndCodeGate"
+      ]
+    },
+    {
+      "name": "tn1-passes-strict-recall-bar",
+      "origin": "wf10 H-EX-TN1",
+      "file": "modules/tn1/suite/score.ergo",
+      "decl": "Passes",
+      "from": "r.Recall >= Least(b)",
+      "to": "r.Recall > Least(b)",
+      "rule": "Passes accepts a result whose recall equals the bar's minimum Least(b).",
+      "killers": [
+        "modules/tn1/suite:law:PassesHonorsBarAndCodeGate"
+      ]
+    },
+    {
+      "name": "tn1-report-inverts-verdict",
+      "origin": "wf10 H-EX-TN1",
+      "file": "modules/tn1/suite/score.ergo",
+      "decl": "Report",
+      "from": "\tif Passes(r, b) {\n\t\tout.WriteString(\"PASS\\n\")\n\t} else {\n\t\tout.WriteString(\"FAIL\\n\")\n\t}",
+      "to": "\tif Passes(r, b) {\n\t\tout.WriteString(\"FAIL\\n\")\n\t} else {\n\t\tout.WriteString(\"PASS\\n\")\n\t}",
+      "rule": "Report prints PASS if and only if Passes(r, b) is true, and FAIL otherwise.",
+      "killers": [
+        "modules/tn1/suite:law:ReportMatchesVerdictAndThousandths"
+      ]
+    },
+    {
+      "name": "tn1-thousandths-unpadded-fraction",
+      "origin": "wf10 H-EX-TN1",
+      "file": "modules/tn1/suite/score.ergo",
+      "decl": "thousandths",
+      "from": "\"\\(whole).\" + strings.PadLeft(strconv.Itoa(frac), 3, '0')",
+      "to": "\"\\(whole).\" + strconv.Itoa(frac)",
+      "rule": "thousandths pads the fractional part to three digits with leading zeros.",
+      "killers": [
+        "modules/tn1/suite:law:ReportMatchesVerdictAndThousandths"
+      ]
+    },
+    {
+      "name": "tn1-api-seeded-swaps-filters-and-taps",
+      "origin": "MODULE-TN1-DECLARES-ITS-API-AND-ITS-BINARY-IS-A-PROJECTION-OF-IT r1",
+      "file": "modules/tn1/api/api.ergo",
+      "from": "tn1.Seeded(seed, width, filters, taps, hidden)",
+      "to": "tn1.Seeded(seed, width, taps, filters, hidden)",
+      "rule": "Seeded gives the network the filters and the taps asked, each its own size.",
+      "killers": [
+        "modules/tn1/api:law:Api.SeededIsTheShapeAsked"
+      ]
+    },
+    {
+      "name": "tn1-api-control-stop-is-control",
+      "origin": "MODULE-TN1-DECLARES-ITS-API-AND-ITS-BINARY-IS-A-PROJECTION-OF-IT r1",
+      "file": "modules/tn1/api/api.ergo",
+      "from": "tn1.NarrationControlStop() }",
+      "to": "tn1.NarrationControl() }",
+      "rule": "ControlStop alone of the two controls reads `words stop`.",
+      "killers": [
+        "modules/tn1/api:law:Api.OnlyControlStopLeavesWordsOut"
+      ]
+    },
+    {
+      "name": "tn1-api-score-below-the-bar-passes",
+      "origin": "MODULE-TN1-DECLARES-ITS-API-AND-ITS-BINARY-IS-A-PROJECTION-OF-IT r1",
+      "file": "modules/tn1/api/api.ergo",
+      "from": "\t\tif !suite.Passes(r, bar) {",
+      "to": "\t\tif false && !suite.Passes(r, bar) {",
+      "rule": "Score fails BelowBar when the result misses the bar asked.",
+      "killers": [
+        "modules/tn1/api:law:EngineAnswersFromItsFiles"
+      ]
+    },
+    {
+      "name": "tn1-api-run-blames-the-weights",
+      "origin": "MODULE-TN1-DECLARES-ITS-API-AND-ITS-BINARY-IS-A-PROJECTION-OF-IT r1",
+      "file": "modules/tn1/api/api.ergo",
+      "from": "return tn1.BadFile{Name: record, Line",
+      "to": "return tn1.BadFile{Name: weights, Line",
+      "rule": "A record that does not parse fails with the record's path, not the weights'.",
+      "killers": [
+        "modules/tn1/api:law:EngineAnswersFromItsFiles"
+      ]
     }
   ]
 }
