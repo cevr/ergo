@@ -18,7 +18,7 @@ The program is a module of packages (`ergo.mod`: `module extract`), in the Go la
 
 ## Re-recording after the schema changes
 
-A recording is a derived file of the document, the hand-written reply and the request the program builds. When a change to `ergo gen schema` alters that request's JSON (for example the type, variant and field `"description"` members of spec api.md), the digests in `testdata/*.rec` no longer match and the recorded cases (`ergo test --cases`, below) fail with `recorded: no exchange left for the request <digest>`. Re-record from the unchanged replies: no model, no network, deterministic. Build `bin/ergo` first (`sh scripts/build-ergo.sh` from the repository root), then:
+A recording is a derived file of the document, the hand-written reply and the request the program builds. When a change to `ergo gen schema` alters that request's JSON (for example the type, variant and field `"description"` members of spec api.md), the digests in `testdata/*.rec` no longer match and the recorded cases (`./bin/ergo test ./examples/extract/cmd/extract --cases examples/extract/cases` from the repository root) fail with `recorded: no exchange left for the request <digest>`. Re-record from the unchanged replies: no model, no network, deterministic. Build `bin/ergo` first (`sh scripts/build-ergo.sh` from the repository root), then:
 
 ```sh
 cd examples/extract
