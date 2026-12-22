@@ -8,18 +8,22 @@ import compiler/check/types
 import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/mutants
+import compiler/obs/host
 import compiler/proclimit
 import compiler/report
 import compiler/syntax
 import compiler/testexec
 import compiler/testplan
+import compiler/toolchain
 import exec
 import filepath
 import fs
 import fstest
 import io
 import json
+import maps
 import option
+import os
 import slices
 import strconv
 import strings
@@ -2394,7 +2398,7 @@ func mutantCopyWords(lp loadedMutantPackage, killer string, bound MutantBound) [
 // mutantRunCopyKiller runs killer in the copy with src as the row's file,
 // under bound; a make target's memory is bounded by mutantMakeRun instead
 // of RLIMIT_DATA.
-func mutantRunCopyKiller(copy mutantCopy, killer string, lp loadedMutantPackage, src string, origSrc string, bound MutantBound) exec.Result fails mutantsFail needs exec.Runner | fs.Writes {
+func mutantRunCopyKiller(copy mutantCopy, killer string, lp loadedMutantPackage, src string, origSrc string, bound MutantBound) exec.Result fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
 	let own = if strings.HasPrefix(killer, "make:") { MutantBound{..bound, Memory: uint64(0)} } else { bound }
 	try copy.mutantRunInCopy(lp.mutantCopyWords(killer, bound), lp.Ledger.Env, src, origSrc, own)
 }
@@ -2546,13 +2550,15 @@ func mutantEvaluateInCopy(item mutants.WorkItem, row mutants.MutantRow, lp loade
 // whose text holds BROKEN is refused hosted; one that holds OLDERR is
 // refused freestanding, mutated or not) and a killer that names a row
 // ("killer-NAME", or make's target) from Clean, or from Mutated when the
-// row's file in the copy holds MUT. A killer that runs outside the copy, or
-// whose memory nothing bounds, passes.
+// row's file in the copy holds MUT. A killer that runs outside the copy,
+// whose memory nothing bounds, or that is not given the caller's go (Go),
+// passes.
 type mutantCopyRunner {
 	Mem     fstest.Memory,
 	Clean   Map[string, exec.Result],
 	Mutated Map[string, exec.Result],
 	Files   Map[string, string],
+	Go      string,
 } implements exec.Runner
 
 func Run(r mutantCopyRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
@@ -2569,7 +2575,7 @@ func Run(r mutantCopyRunner, c exec.Command) exec.Result fails exec.NotFound | e
 	}
 	let name = strings.TrimPrefix(last, "killer-")
 	let boundedByMake = slices.Contains(c.Args, mutantMakeRun) && slices.Contains(c.Args, "8589934592")
-	if c.Dir != "/copy/tree" || (!boundedByMake && !strings.HasPrefix(c.Args[1], "ulimit -d 8388608 ")) {
+	if c.Dir != "/copy/tree" || maps.GetOr(c.Env, "ERGO_GO", "") != r.Go || (!boundedByMake && !strings.HasPrefix(c.Args[1], "ulimit -d 8388608 ")) {
 		return pass
 	}
 	let file = match r.Files.Get(name) {
@@ -2591,7 +2597,7 @@ func Start(_ mutantCopyRunner, c exec.Command, _ exec.Streams) exec.Running fail
 	exec.NotFound{Name: c.Name}
 }
 
-func Env(_ mutantCopyRunner) Map[string, string] { Map[string, string]{} }
+func Env(_ mutantCopyRunner) Map[string, string] { Map[string, string]{"ERGO_CACHE": "/cache"} }
 
 // mutantCopyStatus is the status of the row name in text, a --json report,
 // or "" when it has none.
@@ -2684,10 +2690,14 @@ law MutantsARowOfAnotherFileIsJudgedInTheCopyByItsCommandKiller(seed uint64, bro
 		})
 	}
 	mem.WriteFile("/ws/tool/testdata/mutants.json", mutants.EncodeLedger(mutants.LedgerData{About: "tool", Env: []string{}, Commands: commands, Rows: rows[0:5]})) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	let here = os.Current()
+	let (release, _) = toolchain.Status("", "/cache", here.OS, here.Arch, false)
+	mem.MkdirAll(filepath.Dir(release.Go)) catch { case fs.Denied | fs.Failed: }
+	mem.WriteFile(release.Go, "go") catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	let said = io.NewRecorder()
 	let applied = io.NewRecorder()
 	let code = with context {
-		exec.Runner: mutantCopyRunner{Mem: mem, Clean: clean, Mutated: mutated, Files: files},
+		exec.Runner: mutantCopyRunner{Mem: mem, Clean: clean, Mutated: mutated, Files: files, Go: release.Go},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   said,
@@ -3221,7 +3231,7 @@ printf '%s\n%s\n%s\n' "$dst" "$bin" "$rel"
 // bound; the copy's file is restored after the run. A copy that cannot be
 // staged fails the run exit 2; a command that cannot start is a result
 // with a negative status, which judges nothing.
-func mutantRunCommandKiller(workDir string, pkgDir string, realFile string, words []string, env []string, mutatedSrc string, origSrc string, bound MutantBound) exec.Result fails mutantsFail needs exec.Runner | fs.Writes {
+func mutantRunCommandKiller(workDir string, pkgDir string, realFile string, words []string, env []string, mutatedSrc string, origSrc string, bound MutantBound) exec.Result fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
 	let copy = try mutantStageCopy(workDir, pkgDir, realFile, words.Concat(env), bound)
 	try copy.mutantRunInCopy(words, env, mutatedSrc, origSrc, bound)
 }
@@ -3253,9 +3263,28 @@ func mutantStageCopy(workDir string, pkgDir string, realFile string, words []str
 	mutantCopy{Tree: tree, Bin: lines[lines.Len()-2], File: filepath.Join([]string{tree, lines[lines.Len()-1]})}
 }
 
+// mutantCallersGo is the go command of the managed release in the caller's
+// cache, or "" when none is installed there or the caller names ERGO_GO
+// itself. The copy's own ERGO_CACHE holds no release: left to choose, the
+// ergo a killer starts would download one for each run, and a failed
+// download is a red killer (scripts/mutants' callerToolchainGo).
+func mutantCallersGo() string needs exec.Runner | fs.Files {
+	let env = exec.Runner.Env()
+	let here = os.Current()
+	let cache = host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), here.OS)
+	if cache == "" || maps.GetOr(env, "ERGO_GO", "") != "" {
+		return ""
+	}
+	let (release, _) = toolchain.Status("", cache, here.OS, here.Arch, false)
+	let _ = fs.Files.Stat(release.Go) catch { case fs.NotFound | fs.Denied | fs.Failed: return "" }
+	release.Go
+}
+
 // mutantRunInCopy runs words in the copy under bound, with mutatedSrc
-// written at the row's file there and origSrc restored after the run.
-func mutantRunInCopy(copy mutantCopy, words []string, env []string, mutatedSrc string, origSrc string, bound MutantBound) exec.Result fails mutantsFail needs exec.Runner | fs.Writes {
+// written at the row's file there and origSrc restored after the run. The
+// ledger's env wins over the copy's ERGO_CACHE and the caller's ERGO_GO
+// (mutantCallersGo).
+func mutantRunInCopy(copy mutantCopy, words []string, env []string, mutatedSrc string, origSrc string, bound MutantBound) exec.Result fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
 	let tree = copy.Tree
 	let bin = copy.Bin
 	let file = copy.File
@@ -3268,17 +3297,17 @@ func mutantRunInCopy(copy mutantCopy, words []string, env []string, mutatedSrc s
 		args = args.Append(mutantCommandExpand(w, tree, bin))
 	}
 	let mut c = exec.New(mutantCommandExpand(words[0], tree, bin), args).WithDir(tree)
-	let mut ownCache = false
+	c = c.WithEnv("ERGO_CACHE", filepath.Join([]string{filepath.Dir(tree), "cache"}))
+	let callersGo = mutantCallersGo()
+	if callersGo != "" {
+		c = c.WithEnv("ERGO_GO", callersGo)
+	}
 	for kv in env {
 		match strings.Cut(kv, "=") {
 		case option.Some[strings.Halves] as cut:
-			ownCache = ownCache || cut.Value.Before == "ERGO_CACHE"
 			c = c.WithEnv(cut.Value.Before, mutantCommandExpand(cut.Value.After, tree, bin))
 		case option.None:
 		}
-	}
-	if !ownCache {
-		c = c.WithEnv("ERGO_CACHE", filepath.Join([]string{filepath.Dir(tree), "cache"}))
 	}
 	let res = exec.Runner.Run(bound.Wrap(c)) catch {
 	case exec.NotFound as nf:
