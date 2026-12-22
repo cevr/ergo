@@ -8,6 +8,7 @@
    once it holds. */
 
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
@@ -70,7 +71,7 @@ static int64_t num(void *w) {
 
 /* A message's number says what the step decides: below 1000 a Stay that
    adds it; the others below. */
-enum { OP_REJECT = 1000, OP_FAIL = 1001, OP_DONE = 1002, OP_SAME = 1003, OP_TELL = 1004, OP_REFUSE = 1005, OP_KIND = 1006 };
+enum { OP_REJECT = 1000, OP_FAIL = 1001, OP_DONE = 1002, OP_SAME = 1003, OP_TELL = 1004, OP_REFUSE = 1005, OP_KIND = 1006, OP_GATE = 1007, OP_LATE = 1008 };
 
 /* The text of OP_REFUSE's refusal (kind 7). */
 #define REFUSAL "a drawn refusal"
@@ -84,14 +85,46 @@ static bool text_is(void *box, const char *want) {
     return s->len == (int64_t)strlen(want) && memcmp(s->ptr, want, (size_t)s->len) == 0;
 }
 
+/* What the actor's end did, in order: L and the state for the end probe,
+   the action's letter for an OnEnd action; bad when it was seen ended or
+   its queue dropped before that. */
+static char end_log[64];
+static _Atomic int end_len, end_bad, late_live, gate_open;
+static void *end_handle;
+
+static void end_note(char c) {
+    int i = atomic_fetch_add(&end_len, 1);
+    if (i < (int)sizeof end_log - 1) {
+        end_log[i] = c;
+    }
+    if (end_handle != NULL && (ergo_actor_clo_ended(end_handle) || atomic_load(&late_live) != atomic_load(&gate_open))) {
+        atomic_fetch_add(&end_bad, 1);
+    }
+}
+
 static int64_t step_entry(void *clo, const void *arg, void *out) {
     (void)clo;
     ErgoActorTurn t = *(const ErgoActorTurn *)arg;
     int64_t s = num(t.state);
+    if (t.msg == NULL) {
+        /* The end probe. */
+        ergo_actor_box_drop(t.state);
+        end_note('L');
+        end_note((char)('0' + s % 10));
+        *(ErgoActorTurnOut *)out = (ErgoActorTurnOut){3, NULL, NULL};
+        return 0;
+    }
     int64_t m = num(t.msg);
     ergo_actor_box_drop(t.msg);
     ErgoActorTurnOut *r = (ErgoActorTurnOut *)out;
     switch (m) {
+    case OP_GATE:
+        /* Holds the runner until the test queued what follows. */
+        while (atomic_load(&gate_open) == 0) {
+            ergo_yield();
+        }
+        *r = (ErgoActorTurnOut){1, t.state, NULL};
+        return 0;
     case OP_REJECT:
         /* A different word as next: the form must not commit it. */
         ergo_actor_box_drop(t.state);
@@ -319,6 +352,426 @@ static void refusal_main(void *arg) {
     stop_and_drop(h);
 }
 
+/* ---- the end (testdata/tla/ActorCloEnd.tla) ---- */
+
+static bool ends_held, crash_held, onend_held, exit_held, changes_held, stream_held, stopped_held;
+
+/* A message that counts itself while it is queued. */
+static void late_free(void *payload) {
+    atomic_fetch_sub(&late_live, 1);
+    probe_free(payload);
+}
+
+static void *late(void) {
+    Probe *p = (Probe *)ergo_rc_alloc(sizeof(Probe), 0u, ERGO_RC_FLAG_SHARED);
+    p->drop = late_free;
+    atomic_fetch_add(&probe_live, 1);
+    atomic_fetch_add(&late_live, 1);
+    Val v = {p, OP_LATE};
+    return ergo_actor_box_new(&val_desc, &v);
+}
+
+static int64_t act_a(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    end_note('a');
+    return 0;
+}
+
+static int64_t act_b(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    end_note('b');
+    return 0;
+}
+
+static void *act_clo(void *boxed) {
+    Clo *c = (Clo *)ergo_rc_alloc(sizeof(Clo), 0u, ERGO_RC_FLAG_SHARED);
+    c->thunk = NULL;
+    c->boxed = boxed;
+    c->desc = &cap_desc;
+    c->probe = probe_new();
+    return c;
+}
+
+/* An action that adds another: refused, the end took its actions. */
+static _Atomic uint32_t nested_status;
+
+static int64_t act_nested(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    atomic_store(&nested_status, ergo_actor_clo_onend(end_handle, act_clo((void *)act_b)));
+    end_note('n');
+    return 0;
+}
+
+static void end_reset(void) {
+    memset(end_log, 0, sizeof end_log);
+    atomic_store(&end_len, 0);
+    atomic_store(&end_bad, 0);
+    atomic_store(&late_live, 0);
+    atomic_store(&gate_open, 0);
+    end_handle = NULL;
+}
+
+/* Every way an actor ends (a Done, a Send's failed step, a defect, a Stop,
+   a drained queue) runs the end probe with the last committed state, then
+   the actions in order, each once, before what is queued behind is dropped
+   and before the end is seen. */
+static void ends_main(void *arg) {
+    (void)arg;
+    static const struct {
+        int64_t op;
+        int64_t kind;
+        const char *log;
+    } ends[] = {{OP_DONE, 0, "L5ab"}, {OP_FAIL, 2, "L5ab"}, {OP_KIND, 3, "L5ab"}, {0, 1, "L5ab"}, {-1, 1, "L5ab"}};
+    bool ok = true;
+    for (size_t i = 0; i < sizeof ends / sizeof ends[0]; i++) {
+        end_reset();
+        void *h = start(2, 8u);
+        end_handle = h;
+        ok = ok && ergo_actor_clo_onend(h, act_clo((void *)act_a)) == ERGO_SEND_OK;
+        ok = ok && ergo_actor_clo_onend(h, act_clo((void *)act_b)) == ERGO_SEND_OK;
+        ok = ok && ergo_actor_clo_send(h, word(3)) == ERGO_SEND_OK;
+        void *f = NULL;
+        if (ends[i].op > 0) {
+            ok = ok && ergo_actor_clo_send(h, word(OP_GATE)) == ERGO_SEND_OK;
+            ok = ok && ergo_actor_clo_send(h, word(ends[i].op)) == ERGO_SEND_OK;
+            ok = ok && ergo_actor_clo_send(h, late()) == ERGO_SEND_OK;
+            atomic_store(&gate_open, 1);
+        } else {
+            ok = ok && state_of(h) == 5;
+            (void)(ends[i].op == 0 ? ergo_actor_clo_stop(h, &f) : ergo_actor_clo_drain(h, &f));
+            /* The caller's return is after the last action. */
+            ok = ok && atomic_load(&end_len) == 4;
+        }
+        ok = ok && ergo_actor_clo_exit(h) == ends[i].kind && ergo_actor_clo_ended(h);
+        ok = ok && strcmp(end_log, ends[i].log) == 0 && atomic_load(&end_bad) == 0 && atomic_load(&late_live) == 0;
+        if (!ok) {
+            fprintf(stderr, "actor_clo_test: end %zu: log \"%s\" bad %d late %d\n", i, end_log, atomic_load(&end_bad), atomic_load(&late_live));
+        }
+        ergo_actor_box_drop(f);
+        end_handle = NULL;
+        ergo_handle_drop(h);
+        if (!ok) {
+            break;
+        }
+    }
+    ends_held = ok;
+}
+
+/* The hooks of a supervised actor (no closure form makes one yet): each
+   crash leaves its entry once, with its state, and a restart that fails, or
+   an actor stopped after it, leaves no entry twice. */
+static char crash_log[64];
+static size_t crash_len;
+static int crash_fresh_bad;
+
+static uint32_t crash_step(ErgoActor *self, uint64_t *state, void *msg, void **out) {
+    (void)self;
+    (void)out;
+    uint64_t m = (uint64_t)(uintptr_t)msg;
+    if (m == 9u) {
+        return ERGO_STEP_DEFECTED;
+    }
+    state[0] += m;
+    return ERGO_STEP_CONTINUE;
+}
+
+static void crash_note(char c, uint64_t s) {
+    if (crash_len + 2u < sizeof crash_log) {
+        crash_log[crash_len++] = c;
+        crash_log[crash_len++] = (char)('0' + (int)(s % 10u));
+    }
+}
+
+static void crash_leave(ErgoActor *self, const uint64_t state[2]) {
+    (void)self;
+    crash_note('L', state[0]);
+}
+
+static void crash_ending(ErgoActor *self, const uint64_t state[2]) {
+    (void)self;
+    crash_note('E', state[0]);
+}
+
+static uint32_t crash_fresh(ErgoActor *self, uint64_t state[2]) {
+    (void)self;
+    state[0] = 6u;
+    return crash_fresh_bad != 0 ? ERGO_STEP_DEFECTED : 0u;
+}
+
+static int64_t crash_decide(void *ctx, ErgoActor *self) {
+    (void)self;
+    int *left = (int *)ctx;
+    return (*left)-- > 0 ? 0 : -1;
+}
+
+static bool crash_run(int fresh_bad, int restarts, bool twice, const char *want) {
+    static ErgoActorSpec spec;
+    spec = (ErgoActorSpec){.step = crash_step, .capacity = 8u, .fresh = crash_fresh, .decide = crash_decide, .leave = crash_leave, .ending = crash_ending};
+    memset(crash_log, 0, sizeof crash_log);
+    crash_len = 0;
+    crash_fresh_bad = fresh_bad;
+    ErgoActor *a = ergo_actor_supervise(&spec, 1u, 0u, &restarts);
+    CHECK(ergo_actor_send(a, (void *)2) == ERGO_SEND_OK);
+    CHECK(ergo_actor_send(a, (void *)9) == ERGO_SEND_OK);
+    uint64_t w[2];
+    while (fresh_bad == 0 && ergo_actor_restarts(a) == 0u) {
+        ergo_yield();
+    }
+    if (fresh_bad == 0) {
+        if (twice) {
+            CHECK(ergo_actor_send(a, (void *)9) == ERGO_SEND_OK);
+        } else {
+            (void)ergo_actor_live_state(a, w);
+            ergo_actor_stop(a);
+        }
+    }
+    (void)ergo_actor_wait(a, NULL);
+    ergo_actor_release(a);
+    bool ok = strcmp(crash_log, want) == 0;
+    if (!ok) {
+        fprintf(stderr, "actor_clo_test: crash: log \"%s\", want \"%s\"\n", crash_log, want);
+    }
+    return ok;
+}
+
+static void crash_main(void *arg) {
+    (void)arg;
+    /* A crash, the fresh entry, a Stop. */
+    bool ok = crash_run(0, 1, false, "L3L6E6");
+    /* A crash, the fresh entry, a crash decide gives up on. */
+    ok = crash_run(0, 1, true, "L3L6E6") && ok;
+    /* A crash whose fresh fails: no entry opened after the one left. */
+    ok = crash_run(1, 1, false, "L3E6") && ok;
+    crash_held = ok;
+}
+
+/* An OnEnd from an action or after the end is Stopped, its closure
+   dropped, and never runs. */
+static void onend_main(void *arg) {
+    (void)arg;
+    end_reset();
+    atomic_store(&nested_status, 99u);
+    void *h = start(4, 0u);
+    end_handle = h;
+    bool ok = ergo_actor_clo_onend(h, act_clo((void *)act_nested)) == ERGO_SEND_OK;
+    ok = ok && ergo_actor_clo_onend(h, act_clo((void *)act_a)) == ERGO_SEND_OK;
+    void *f = NULL;
+    ok = ok && ergo_actor_clo_stop(h, &f) == ERGO_SEND_OK;
+    ok = ok && atomic_load(&nested_status) == ERGO_SEND_STOPPED;
+    ok = ok && ergo_actor_clo_onend(h, act_clo((void *)act_b)) == ERGO_SEND_STOPPED;
+    ok = ok && strcmp(end_log, "L4na") == 0;
+    end_handle = NULL;
+    ergo_handle_drop(h);
+    onend_held = ok;
+}
+
+/* The exit is one record: each reader gets its own copy, any number of
+   times. */
+static void exit_main(void *arg) {
+    (void)arg;
+    bool ok = true;
+    void *h = start(3, 4u);
+    ok = ok && !ergo_actor_clo_ended(h);
+    CHECK(ergo_actor_clo_send(h, word(OP_DONE)) == ERGO_SEND_OK);
+    for (int i = 0; i < 2; i++) {
+        Val v = {NULL, 0};
+        ok = ok && ergo_actor_clo_exit(h) == 0 && ergo_actor_clo_ended(h);
+        ergo_actor_clo_final(&v, h, sizeof v);
+        ok = ok && v.n == 3 && v.probe != NULL && ergo_actor_clo_failure(h) == NULL;
+        ergo_handle_drop(v.probe);
+    }
+    stop_and_drop(h);
+    h = start(7, 4u);
+    CHECK(ergo_actor_clo_send(h, word(OP_FAIL)) == ERGO_SEND_OK);
+    for (int i = 0; i < 2; i++) {
+        ok = ok && ergo_actor_clo_exit(h) == 2;
+        void *f = ergo_actor_clo_failure(h);
+        ok = ok && f != NULL && num(f) == -7;
+        ergo_actor_box_drop(f);
+        Val v = {h, 1};
+        ergo_actor_clo_final(&v, h, sizeof v);
+        ok = ok && v.probe == NULL && v.n == 0;
+    }
+    stop_and_drop(h);
+    h = start(7, 4u);
+    CHECK(ergo_actor_clo_send(h, word(OP_KIND)) == ERGO_SEND_OK);
+    static const char why[] = "actor: the turn answered kind 9";
+    ok = ok && ergo_actor_clo_exit(h) == 3;
+    ErgoStr s;
+    ergo_actor_clo_defect_text(&s, h);
+    ok = ok && s.len == (int64_t)strlen(why) && memcmp(s.ptr, why, strlen(why)) == 0;
+    ergo_desc_drop(&ergo_desc_string, &s);
+    void *d = ergo_actor_clo_defect(h);
+    s = ergo_defect_text(d);
+    ok = ok && s.len == (int64_t)strlen(why) && memcmp(s.ptr, why, strlen(why)) == 0;
+    ergo_desc_drop(&ergo_desc_string, &s);
+    ergo_handle_drop(d);
+    stop_and_drop(h);
+    exit_held = ok;
+}
+
+/* ---- Changes ---- */
+
+/* changes_next's out: the status, the state, the count missed. */
+typedef struct Next {
+    int64_t over;
+    Val s;
+    int64_t missed;
+} Next;
+
+/* The next state's number (-1 at the end), its value dropped. */
+static int64_t next_of(void *h, void *r, int64_t *missed) {
+    Next x;
+    memset(&x, 0xff, sizeof x);
+    ergo_actor_clo_changes_next(&x, h, r, offsetof(Next, s), sizeof x.s, offsetof(Next, missed));
+    *missed = x.missed;
+    if (x.over != 0) {
+        CHECK(x.over == 1 && x.s.probe == NULL && x.s.n == 0 && x.missed == 0);
+        return -1;
+    }
+    ergo_handle_drop(x.s.probe);
+    return x.s.n;
+}
+
+typedef struct Shown {
+    Val s;
+    int64_t version;
+} Shown;
+
+static bool shows(void *h, int64_t n, int64_t version) {
+    Shown x;
+    ergo_actor_clo_shown(&x, h, offsetof(Shown, version));
+    bool ok = x.s.n == n && x.version == version;
+    ergo_handle_drop(x.s.probe);
+    return ok;
+}
+
+/* A reader of room 2 against the list by hand: the state it opened with,
+   each commit, the full reader's states dropped and counted, and what it
+   holds at the end given before the end. */
+static void changes_main(void *arg) {
+    (void)arg;
+    void *h = start(10, 8u);
+    int64_t missed = 0;
+    bool ok = shows(h, 10, 1);
+    void *r = ergo_actor_clo_changes_open(h, 2);
+    void *left_open = ergo_actor_clo_changes_open(h, 0);
+    ok = ok && left_open != NULL && ergo_actor_clo_held(h) == 2;
+    for (int64_t m = 1; m <= 3; m++) {
+        CHECK(ergo_actor_clo_send(h, word(m)) == ERGO_SEND_OK);
+    }
+    /* No commit: neither the version nor a reader moves. */
+    CHECK(ergo_actor_clo_send(h, word(OP_REJECT)) == ERGO_SEND_OK);
+    ok = ok && state_of(h) == 16 && shows(h, 16, 4) && ergo_actor_clo_held(h) == 3;
+    ok = ok && next_of(h, r, &missed) == 13 && missed == 2;
+    ok = ok && next_of(h, r, &missed) == 16 && missed == 0;
+    CHECK(ergo_actor_clo_send(h, word(OP_SAME)) == ERGO_SEND_OK);
+    ok = ok && state_of(h) == 16 && shows(h, 16, 5);
+    void *f = NULL;
+    ok = ok && ergo_actor_clo_stop(h, &f) == ERGO_SEND_OK;
+    ok = ok && next_of(h, r, &missed) == 16 && missed == 0;
+    ok = ok && next_of(h, r, &missed) == -1 && next_of(h, r, &missed) == -1;
+    ergo_actor_clo_changes_close(h, r);
+    ok = ok && ergo_actor_clo_held(h) == 1 && shows(h, 16, 5);
+    /* left_open's loop never closed it: it goes with the handle. */
+    ergo_handle_drop(h);
+    changes_held = ok;
+}
+
+enum { STREAM = 400 };
+
+typedef struct Stream {
+    void *h;
+    int64_t seen, last;
+    bool rising;
+} Stream;
+
+static void stream_reader(void *arg) {
+    Stream *s = (Stream *)arg;
+    void *r = ergo_actor_clo_changes_open(s->h, 8);
+    s->rising = true;
+    s->last = -1;
+    for (;;) {
+        int64_t missed = 0;
+        int64_t n = next_of(s->h, r, &missed);
+        if (n < 0) {
+            break;
+        }
+        s->rising = s->rising && (s->last < 0 || n == s->last + missed + 1);
+        s->seen += missed + 1;
+        s->last = n;
+    }
+    ergo_actor_clo_changes_close(s->h, r);
+}
+
+/* A reader on its own fiber beside the runner: each state is one more than
+   the last plus the count it missed, up to the last commit. */
+static void stream_main(void *arg) {
+    (void)arg;
+    void *h = start(0, 4u);
+    Stream s = {h, 0, 0, false};
+    ErgoFiber *f = ergo_spawn(stream_reader, &s);
+    for (int i = 0; i < STREAM; i++) {
+        CHECK(ergo_actor_clo_send(h, word(1)) == ERGO_SEND_OK);
+    }
+    void *e = NULL;
+    (void)ergo_actor_clo_drain(h, &e);
+    (void)ergo_join(f);
+    stream_held = s.rising && s.last == STREAM && s.seen <= STREAM + 1 && s.seen >= 1;
+    ergo_handle_drop(h);
+}
+
+typedef struct Waits {
+    void *h;
+    _Atomic int at;
+    int64_t got, kind;
+} Waits;
+
+static void stopped_reader(void *arg) {
+    Waits *w = (Waits *)arg;
+    int64_t missed = 0;
+    void *r = ergo_actor_clo_changes_open(w->h, 1);
+    w->got = next_of(w->h, r, &missed);
+    atomic_store(&w->at, 1);
+    w->got = w->got * 100 + next_of(w->h, r, &missed);
+    ergo_actor_clo_changes_close(w->h, r);
+}
+
+static void stopped_waiter(void *arg) {
+    Waits *w = (Waits *)arg;
+    atomic_store(&w->at, 1);
+    w->kind = ergo_actor_clo_exit(w->h);
+}
+
+/* A stop ends a reader's wait and an exit's, and the actor runs on. */
+static void stopped_main(void *arg) {
+    (void)arg;
+    void *h = start(5, 4u);
+    bool ok = true;
+    ErgoFiberFn fns[2] = {stopped_reader, stopped_waiter};
+    for (int i = 0; i < 2; i++) {
+        Waits w;
+        memset(&w, 0, sizeof w);
+        w.h = h;
+        ErgoFiber *f = ergo_spawn(fns[i], &w);
+        while (atomic_load(&w.at) == 0) {
+            ergo_yield();
+        }
+        ergo_fiber_stop(f);
+        (void)ergo_join(f);
+        ok = ok && (i == 0 ? w.got == 499 : w.kind == 1);
+    }
+    ok = ok && !ergo_actor_clo_ended(h) && state_of(h) == 5;
+    stop_and_drop(h);
+    stopped_held = ok;
+}
+
 static size_t read_all(int fd, char *buf, size_t cap) {
     size_t n = 0;
     while (n + 1u < cap) {
@@ -398,6 +851,13 @@ int main(void) {
         {drops_main, &drops_held, "closure_form_drops_state_message_and_output_once"},
         {read_main, &read_held, "closure_form_state_read_is_owned"},
         {kind_main, &kind_held, "closure_form_unknown_kind_defects_with_its_text"},
+        {ends_main, &ends_held, "closure_form_every_end_runs_the_probe_then_the_actions_first"},
+        {crash_main, &crash_held, "actor_hooks_leave_each_entry_once_over_a_crash"},
+        {onend_main, &onend_held, "closure_form_onend_is_stopped_once_the_end_took_its_actions"},
+        {exit_main, &exit_held, "closure_form_exit_is_one_record"},
+        {changes_main, &changes_held, "closure_form_changes_count_what_their_room_drops"},
+        {stream_main, &stream_held, "closure_form_changes_give_every_commit_or_its_count"},
+        {stopped_main, &stopped_held, "closure_form_a_stop_ends_a_wait"},
     };
     for (size_t i = 0; i < sizeof laws / sizeof laws[0]; i++) {
         /* On one worker, then on four. */
