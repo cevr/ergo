@@ -293,7 +293,7 @@ func scoreModelCall(f mir.Func, name string) option.Option[Refusal] {
 //
 // Kills nb2-backend-score-ignores-a-model-externs-call.
 law GapCountsAModelRowsCallersAsRefused(n uint8) {
-	let k = int(n) % 3 + 1
+	let k = int(n)%3 + 1
 	let mut lines = []string{"func Main(argc int) int { argc }"}
 	let mut rows = ""
 	for i in 0..k {
