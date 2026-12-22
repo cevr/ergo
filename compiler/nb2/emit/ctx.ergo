@@ -31,32 +31,32 @@ type NotEmitted { Func string, Op string, Why string }
 // target: a helper emitted as an object function of its own takes the
 // assembler of arch.
 type Ctx {
-	P           mir.Program,
-	Obj         objfmt.Object,
-	GlobalSyms  []uint32,
-	fnSyms      []uint32,
-	strSyms     []int,
-	rtSyms      Map[string, uint32],
-	tdSyms      Map[string, int],
-	probing     bool,
-	rcMode      bool, // touched for NB2-RC-NATIVE
-	checkUnique bool, // checked mode: verify statically unique sites at runtime and trap if shared
-	defectAt    uint32,
-	fn          int,
-	homes       []Home,
-	shape       objfmt.FrameShape,
-	labels      []uint32,
-	regs        Regs,
-	pinned      []int,  // touched for CALL: the locals OLocalRef names (frame slots a ref reaches)
-	guard       bool,   // NB2-MAIN-STACK: routines compare their stack use against the runtime's limit
-	steps       bool,   // q12: back-edges and non-leaf prologues count reductions (the program spawns)
-	placed      []bool, // the function's labels placed so far: a jump to one is a back-edge
-	arch        objfmt.Arch,
-	target      Target, // the build target: darwin/arm64 reads the thread block through its TSD slot, never TPIDR_EL0
-	hosted      bool,   // a hosted Linux image (HostedObjectFor): libc owns the thread pointer, the block is behind the published slot offset
-	recActive   bool,
-	recDepth    int,
-	recPoison   bool,
+	P                 mir.Program,
+	Obj               objfmt.Object,
+	GlobalSyms        []uint32,
+	fnSyms            []uint32,
+	strSyms           []int,
+	rtSyms            Map[string, uint32],
+	tdSyms            Map[string, int],
+	probing           bool,
+	rcMode            bool, // touched for NB2-RC-NATIVE
+	checkUnique       bool, // checked mode: verify statically unique sites at runtime and trap if shared
+	defectAt          uint32,
+	fn                int,
+	homes             []Home,
+	shape             objfmt.FrameShape,
+	labels            []uint32,
+	regs              Regs,
+	pinned            []int,  // touched for CALL: the locals OLocalRef names (frame slots a ref reaches)
+	guard             bool,   // NB2-MAIN-STACK: routines compare their stack use against the runtime's limit
+	steps             bool,   // q12: back-edges and non-leaf prologues count reductions (the program spawns)
+	placed            []bool, // the function's labels placed so far: a jump to one is a back-edge
+	arch              objfmt.Arch,
+	target            Target, // the build target: darwin/arm64 reads the thread block through its TSD slot, never TPIDR_EL0
+	hosted            bool,   // a hosted Linux image (HostedObjectFor): libc owns the thread pointer, the block is behind the published slot offset
+	recActive         bool,
+	recDepth          int,
+	recPoison         bool,
 	recActions        []cacheAction,
 	recSyms           []uint32,
 	calleeArea        []int, // precomputed internal-call stack areas per function in P, built once in newCtx
