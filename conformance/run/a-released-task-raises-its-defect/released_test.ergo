@@ -112,7 +112,7 @@ func givenOnce(child string, end string, log sync.Ref[string]) int needs time.Sc
 // read reads its task's exit, which consumes it.
 func read(child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
 	let t = start(child, log)
-	say(log, exitText(task.ExitOf(t)) + ", ")
+	say(log, exitText(task.ExitOf(t))+", ")
 	if end == "return" {
 		return 6
 	}
