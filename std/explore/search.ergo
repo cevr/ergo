@@ -287,18 +287,27 @@ func pushKept[S](kept []option.Option[S], held int, s S, words int) ([]option.Op
 // RunTo is the run to the node i of r.
 func RunTo(r Result, i int) Run { reconstructRun(r.parent, r.sig, i) }
 
-// ReplayRun is the state at the end of run, stepped from its start. A step
-// that ends the run keeps the state.
-func ReplayRun[S, E](g Graph[S, E], run Run) S {
-	let mut s = g.Starts[run.Start]
+// ReplayRunWith is ReplayRun whose step borrows ctx mut C and may fail
+// with F: ctx is handed to every step call and to nothing else; at the
+// first failure of step the replay ends and fails with that F, with no
+// further call. A step that ends the run keeps the state.
+func ReplayRunWith[S, E, C, F](starts []S, signals []E, ctx mut C, step func(c mut C, s S, e E) option.Option[S] fails F, run Run) S fails F {
+	let mut s = starts[run.Start]
 	for e in run.Signals {
-		match g.Step(s, g.Signals[e]) {
+		match try step(ctx, s, signals[e]) {
 		case option.Some[S] as t:
 			s = t.Value
 		case option.None:
 		}
 	}
 	s
+}
+
+// ReplayRun is the state at the end of run, stepped from its start. A step
+// that ends the run keeps the state.
+func ReplayRun[S, E](g Graph[S, E], run Run) S {
+	let mut noCtx = 0
+	ReplayRunWith(g.Starts, g.Signals, &noCtx, func(_ mut int, s S, e E) option.Option[S] { g.Step(s, e) }, run)
 }
 
 func larger(a int, b int) int { if a > b { a } else { b } }
@@ -309,10 +318,13 @@ func larger(a int, b int) int { if a > b { a } else { b } }
 // ran out of memory at 5 M states).
 let SmallWords = 16
 
-// Search explores g breadth first from its starts, the starts included,
+// SearchWith explores starts by signals breadth first, the starts included,
 // until it meets a state for which target holds or it has seen budget
-// states. The first target it meets has a shortest run.
-func Search[S wire, E](g Graph[S, E], target func(s S) bool, budget int) Result needs wired[S] {
+// states. ctx is handed to every step and target call and to nothing else;
+// at the first failure of step or target the search ends and fails with
+// that F, with no partial verdict and no further call. The first target it
+// meets has a shortest run.
+func SearchWith[S wire, E, C, F](starts []S, signals []E, ctx mut C, step func(c mut C, s S, e E) option.Option[S] fails F, target func(c mut C, s S) bool fails F, budget int) Result fails F needs wired[S] {
 	let mut seen = dense.NewKeys()
 	let mut parent = []int32{}
 	let mut sig = []int32{}
@@ -320,8 +332,8 @@ func Search[S wire, E](g Graph[S, E], target func(s S) bool, budget int) Result 
 	let mut ids = []int{}
 	let mut kept = []option.Option[S]{}
 	let mut held = 0
-	for i in 0..g.Starts.Len() {
-		let s = g.Starts[i]
+	for i in 0..starts.Len() {
+		let s = starts[i]
 		let (k, words) = KeyOf(s)
 		if !dense.AddKey(&seen, k.Hi, k.Lo) {
 			continue
@@ -333,7 +345,7 @@ func Search[S wire, E](g Graph[S, E], target func(s S) bool, budget int) Result 
 		parent = parent.Append(int32(-1))
 		sig = sig.Append(int32(i))
 		st.States = st.States + 1
-		if target(s) {
+		if try target(ctx, s) {
 			return Result{Found: parent.Len() - 1, Stats: st, parent: parent, sig: sig}
 		}
 		let (k2, h2) = pushKept(kept, held, s, words)
@@ -348,9 +360,9 @@ func Search[S wire, E](g Graph[S, E], target func(s S) bool, budget int) Result 
 		let mut nextKept = []option.Option[S]{}
 		let mut nextHeld = 0
 		for f in 0..ids.Len() {
-			let s = frontierState(g, parent, sig, kept[f], ids[f])
-			for e in 0..g.Signals.Len() {
-				match g.Step(s, g.Signals[e]) {
+			let s = try searchFrontierStateWith(starts, signals, ctx, step, parent, sig, kept[f], ids[f])
+			for e in 0..signals.Len() {
+				match try step(ctx, s, signals[e]) {
 				case option.None:
 				case option.Some[S] as stepped:
 					let t = stepped.Value
@@ -365,7 +377,7 @@ func Search[S wire, E](g Graph[S, E], target func(s S) bool, budget int) Result 
 						sig = sig.Append(int32(e))
 						st.States = st.States + 1
 						st.Depth = depth
-						if target(t) {
+						if try target(ctx, t) {
 							return Result{Found: parent.Len() - 1, Stats: st, parent: parent, sig: sig}
 						}
 						let (nk2, nh2) = pushKept(nextKept, nextHeld, t, words)
@@ -387,23 +399,34 @@ func Search[S wire, E](g Graph[S, E], target func(s S) bool, budget int) Result 
 	Result{Found: -1, Stats: st, parent: parent, sig: sig}
 }
 
-// frontierState is the state of the node id: the kept one, or the one its
-// run replays to.
-func frontierState[S, E](g Graph[S, E], parent []int32, sig []int32, kept option.Option[S], id int) S {
+// Search explores g breadth first from its starts, the starts included,
+// until it meets a state for which target holds or it has seen budget
+// states. The first target it meets has a shortest run.
+func Search[S wire, E](g Graph[S, E], target func(s S) bool, budget int) Result needs wired[S] {
+	let mut noCtx = 0
+	SearchWith(g.Starts, g.Signals, &noCtx, func(_ mut int, s S, e E) option.Option[S] { g.Step(s, e) }, func(_ mut int, s S) bool { target(s) }, budget)
+}
+
+// searchFrontierStateWith is the state of the node id: the kept one, or the
+// one its run replays to through step with ctx.
+func searchFrontierStateWith[S, E, C, F](starts []S, signals []E, ctx mut C, step func(c mut C, s S, e E) option.Option[S] fails F, parent []int32, sig []int32, kept option.Option[S], id int) S fails F {
 	match kept {
 	case option.Some[S] as s:
 		s.Value
 	case option.None:
-		ReplayRun(g, reconstructRun(parent, sig, id))
+		try ReplayRunWith(starts, signals, ctx, step, reconstructRun(parent, sig, id))
 	}
 }
 
-// PathSearch looks for a run whose first len(targets) states meet targets
-// in order: layer k holds the distinct states that a run meeting
+// PathSearchWith looks for a run whose first len(targets) states meet
+// targets in order: layer k holds the distinct states that a run meeting
 // targets[0] to targets[k] reaches. It stops at budget states over all
-// layers. Found is a node of the last layer, or -1; Complete is true when
-// the search ended within the budget.
-func PathSearch[S wire, E](g Graph[S, E], targets []func(s S) bool, budget int) Result needs wired[S] {
+// layers. ctx is handed to every step and target call and to nothing else;
+// at the first failure of step or target the search ends and fails with
+// that F, with no partial verdict and no further call. Found is a node of
+// the last layer, or -1; Complete is true when the search ended within the
+// budget.
+func PathSearchWith[S wire, E, C, F](starts []S, signals []E, ctx mut C, step func(c mut C, s S, e E) option.Option[S] fails F, targets []func(c mut C, s S) bool fails F, budget int) Result fails F needs wired[S] {
 	let mut layer = dense.NewKeys()
 	let mut parent = []int32{}
 	let mut sig = []int32{}
@@ -415,9 +438,9 @@ func PathSearch[S wire, E](g Graph[S, E], targets []func(s S) bool, budget int) 
 		st.Complete = true
 		return Result{Found: -1, Stats: st, parent: parent, sig: sig}
 	}
-	for i in 0..g.Starts.Len() {
-		let s = g.Starts[i]
-		if targets[0](s) {
+	for i in 0..starts.Len() {
+		let s = starts[i]
+		if try targets[0](ctx, s) {
 			let (k, words) = KeyOf(s)
 			if dense.AddKey(&layer, k.Hi, k.Lo) {
 				if parent.Len() == budget {
@@ -441,14 +464,14 @@ func PathSearch[S wire, E](g Graph[S, E], targets []func(s S) bool, budget int) 
 		let mut nextKept = []option.Option[S]{}
 		let mut nextHeld = 0
 		for f in 0..ids.Len() {
-			let s = frontierState(g, parent, sig, kept[f], ids[f])
-			for e in 0..g.Signals.Len() {
-				match g.Step(s, g.Signals[e]) {
+			let s = try searchFrontierStateWith(starts, signals, ctx, step, parent, sig, kept[f], ids[f])
+			for e in 0..signals.Len() {
+				match try step(ctx, s, signals[e]) {
 				case option.None:
 				case option.Some[S] as stepped:
 					let t = stepped.Value
 					st.Edges = st.Edges + 1
-					if targets[d](t) {
+					if try targets[d](ctx, t) {
 						let (k, words) = KeyOf(t)
 						if dense.AddKey(&layer, k.Hi, k.Lo) {
 							if parent.Len() == budget {
@@ -478,6 +501,181 @@ func PathSearch[S wire, E](g Graph[S, E], targets []func(s S) bool, budget int) 
 	st.Complete = true
 	let found = if ids.Len() > 0 { ids[0] } else { -1 }
 	Result{Found: found, Stats: st, parent: parent, sig: sig}
+}
+
+// PathSearch looks for a run whose first len(targets) states meet targets
+// in order: layer k holds the distinct states that a run meeting
+// targets[0] to targets[k] reaches. It stops at budget states over all
+// layers. Found is a node of the last layer, or -1; Complete is true when
+// the search ended within the budget.
+func PathSearch[S wire, E](g Graph[S, E], targets []func(s S) bool, budget int) Result needs wired[S] {
+	let mut noCtx = 0
+	let mut ts = []func(c mut int, s S) bool{}
+	for fn in targets {
+		let f = fn
+		ts = ts.Append(func(_ mut int, s S) bool { f(s) })
+	}
+	PathSearchWith(g.Starts, g.Signals, &noCtx, func(_ mut int, s S, e E) option.Option[S] { g.Step(s, e) }, ts, budget)
+}
+
+type searchWithFail { At int }
+
+type searchWithCtx { Calls int, FailAt int }
+
+func searchWithTick(c mut searchWithCtx) fails searchWithFail {
+	c.Calls = c.Calls + 1
+	if c.FailAt > 0 && c.Calls == c.FailAt {
+		return searchWithFail{c.Calls}
+	}
+}
+
+func searchWithNext(seed uint64, n int, s int, e int) option.Option[int] {
+	let bit = uint64(((s*2 + e) * 7) % 53)
+	let raw = int((seed >> bit) & uint64(15))
+	if raw == 0 {
+		return option.None
+	}
+	option.Some[int]{(s + e + raw) % n}
+}
+
+func searchWithResultEqual(a Result, b Result) bool {
+	if a.Found != b.Found || a.Stats != b.Stats {
+		return false
+	}
+	if a.Found < 0 {
+		return true
+	}
+	RunTo(a, a.Found) == RunTo(b, b.Found)
+}
+
+// ReplayRunWithAgreesAndStopsAtFirstFailure: ReplayRunWith agrees with
+// ReplayRun when step never fails and hands ctx to every step call; when
+// step fails on the k-th call, ReplayRunWith returns that failure after
+// exactly k calls.
+law ReplayRunWithAgreesAndStopsAtFirstFailure(seed uint64, lenRaw uint8, failRaw uint8) {
+	let n = 6
+	let sigs = []int{0, 1}
+	let starts = []int{int(seed % uint64(n))}
+	let l = int(lenRaw)%8 + 1
+	let mut runSigs = []int{}
+	for i in 0..l {
+		runSigs = runSigs.Append(int((seed >> uint64(i%56)) & uint64(1)))
+	}
+	let run = Run{Start: 0, Signals: runSigs}
+	let g = Graph[int, int]{
+		Starts:  starts,
+		Signals: sigs,
+		Step:    func(s int, e int) option.Option[int] { searchWithNext(seed, n, s, e) },
+	}
+	let pureEnd = ReplayRun(g, run)
+	let mut okCtx = searchWithCtx{Calls: 0, FailAt: 0}
+	let withEnd = ReplayRunWith(starts, sigs, &okCtx, func(c mut searchWithCtx, s int, e int) option.Option[int] fails searchWithFail {
+		try c.searchWithTick()
+		searchWithNext(seed, n, s, e)
+	}, run) catch { case searchWithFail: return false }
+	if withEnd != pureEnd || okCtx.Calls != l {
+		return false
+	}
+	let k = int(failRaw)%l + 1
+	let mut failCtx = searchWithCtx{Calls: 0, FailAt: k}
+	let failed = ReplayRunWith(starts, sigs, &failCtx, func(c mut searchWithCtx, s int, e int) option.Option[int] fails searchWithFail {
+		try c.searchWithTick()
+		searchWithNext(seed, n, s, e)
+	}, run) catch { case searchWithFail as f: return f.At == k && failCtx.Calls == k }
+	let _ = failed
+	false
+}
+
+// SearchWithAgreesAndStopsAtFirstFailure: SearchWith agrees with Search on
+// drawn graphs when step and target never fail, handing ctx to every call;
+// when the k-th call fails (whether a step or a target), SearchWith ends
+// immediately with that failure after exactly k calls.
+law SearchWithAgreesAndStopsAtFirstFailure(seed uint64, budgetRaw uint8, failRaw uint8) {
+	let n = int(seed%uint64(5)) + 3
+	let starts = []int{0}
+	let sigs = []int{0, 1}
+	let goal = int((seed >> uint64(8)) % uint64(n))
+	let budget = int(budgetRaw)%10 + 1
+	let g = Graph[int, int]{
+		Starts:  starts,
+		Signals: sigs,
+		Step:    func(s int, e int) option.Option[int] { searchWithNext(seed, n, s, e) },
+	}
+	let pureRes = Search(g, func(s int) bool { s == goal }, budget)
+	let mut okCtx = searchWithCtx{Calls: 0, FailAt: 0}
+	let withRes = SearchWith(starts, sigs, &okCtx, func(c mut searchWithCtx, s int, e int) option.Option[int] fails searchWithFail {
+		try c.searchWithTick()
+		searchWithNext(seed, n, s, e)
+	}, func(c mut searchWithCtx, s int) bool fails searchWithFail {
+		try c.searchWithTick()
+		s == goal
+	}, budget) catch { case searchWithFail: return false }
+	if !withRes.searchWithResultEqual(pureRes) || okCtx.Calls == 0 {
+		return false
+	}
+	let k = int(failRaw)%okCtx.Calls + 1
+	let mut failCtx = searchWithCtx{Calls: 0, FailAt: k}
+	let _ = SearchWith(starts, sigs, &failCtx, func(c mut searchWithCtx, s int, e int) option.Option[int] fails searchWithFail {
+		try c.searchWithTick()
+		searchWithNext(seed, n, s, e)
+	}, func(c mut searchWithCtx, s int) bool fails searchWithFail {
+		try c.searchWithTick()
+		s == goal
+	}, budget) catch { case searchWithFail as f: return f.At == k && failCtx.Calls == k }
+	false
+}
+
+// PathSearchWithAgreesAndStopsAtFirstFailure: PathSearchWith agrees with
+// PathSearch on drawn graphs when step and targets never fail, handing ctx
+// to every call; when the k-th call fails (whether a step or a target),
+// PathSearchWith ends immediately with that failure after exactly k calls.
+law PathSearchWithAgreesAndStopsAtFirstFailure(seed uint64, budgetRaw uint8, failRaw uint8) {
+	let n = int(seed%uint64(4)) + 3
+	let starts = []int{0}
+	let sigs = []int{0, 1}
+	let t1 = int((seed >> uint64(4)) % uint64(n))
+	let t2 = int((seed >> uint64(12)) % uint64(n))
+	let budget = int(budgetRaw)%10 + 1
+	let g = Graph[int, int]{
+		Starts:  starts,
+		Signals: sigs,
+		Step:    func(s int, e int) option.Option[int] { searchWithNext(seed, n, s, e) },
+	}
+	let pureTargets = []func(s int) bool{
+		func(s int) bool { s == 0 },
+		func(s int) bool { s == t1 || s != 0 },
+		func(s int) bool { s == t2 },
+	}
+	let pureRes = PathSearch(g, pureTargets, budget)
+	let mut okCtx = searchWithCtx{Calls: 0, FailAt: 0}
+	let withTargets = []func(c mut searchWithCtx, s int) bool fails searchWithFail{
+		func(c mut searchWithCtx, s int) bool fails searchWithFail {
+			try c.searchWithTick()
+			s == 0
+		},
+		func(c mut searchWithCtx, s int) bool fails searchWithFail {
+			try c.searchWithTick()
+			s == t1 || s != 0
+		},
+		func(c mut searchWithCtx, s int) bool fails searchWithFail {
+			try c.searchWithTick()
+			s == t2
+		},
+	}
+	let withRes = PathSearchWith(starts, sigs, &okCtx, func(c mut searchWithCtx, s int, e int) option.Option[int] fails searchWithFail {
+		try c.searchWithTick()
+		searchWithNext(seed, n, s, e)
+	}, withTargets, budget) catch { case searchWithFail: return false }
+	if !withRes.searchWithResultEqual(pureRes) || okCtx.Calls == 0 {
+		return false
+	}
+	let k = int(failRaw)%okCtx.Calls + 1
+	let mut failCtx = searchWithCtx{Calls: 0, FailAt: k}
+	let _ = PathSearchWith(starts, sigs, &failCtx, func(c mut searchWithCtx, s int, e int) option.Option[int] fails searchWithFail {
+		try c.searchWithTick()
+		searchWithNext(seed, n, s, e)
+	}, withTargets, budget) catch { case searchWithFail as f: return f.At == k && failCtx.Calls == k }
+	false
 }
 
 // Moves is the indexes of the signals whose step from s does not end the

@@ -335,11 +335,71 @@
       "name": "mc-start-unchecked",
       "origin": "wf10/mc/E1",
       "file": "std/explore/search.ergo",
-      "decl": "Search",
-      "from": "\t\tst.States = st.States + 1\n\t\tif target(s) {",
-      "to": "\t\tst.States = st.States + 1\n\t\tif false && target(s) {",
+      "decl": "SearchWith",
+      "from": "\t\tst.States = st.States + 1\n\t\tif try target(ctx, s) {",
+      "to": "\t\tst.States = st.States + 1\n\t\tif false {",
       "rule": "A search checks its starts: a start that is a target is a run of length 0.",
       "killers": ["std/explore:law:AlwaysAgreesWithReference"]
+    },
+    {
+      "name": "mc-searchwith-continues-after-failure",
+      "origin": "EVAL-RUNS-BOARD-EVENTLOGS-DELIVERAGAIN-BREAKS-WITHOUT-HOLDING-EVERY-STATE-IT-VISITED-WHOLE r1",
+      "file": "std/explore/search.ergo",
+      "decl": "SearchWith",
+      "from": "\t\t\t\tmatch try step(ctx, s, signals[e]) {\n\t\t\t\tcase option.None:\n\t\t\t\tcase option.Some[S] as stepped:\n\t\t\t\t\tlet t = stepped.Value\n\t\t\t\t\tst.Edges = st.Edges + 1\n\t\t\t\t\tlet (k, words) = KeyOf(t)",
+      "to": "\t\t\t\tmatch step(ctx, s, signals[e]) catch { case _: option.None } {\n\t\t\t\tcase option.None:\n\t\t\t\tcase option.Some[S] as stepped:\n\t\t\t\t\tlet t = stepped.Value\n\t\t\t\t\tst.Edges = st.Edges + 1\n\t\t\t\t\tlet (k, words) = KeyOf(t)",
+      "rule": "SearchWith ends at the first failure of step or target and fails with that F, making no further call; swallowing a step failure as None lets the search continue.",
+      "killers": ["std/explore:law:SearchWithAgreesAndStopsAtFirstFailure"]
+    },
+    {
+      "name": "mc-searchwith-failure-as-not-found",
+      "origin": "EVAL-RUNS-BOARD-EVENTLOGS-DELIVERAGAIN-BREAKS-WITHOUT-HOLDING-EVERY-STATE-IT-VISITED-WHOLE r1",
+      "file": "std/explore/search.ergo",
+      "decl": "SearchWith",
+      "from": "\t\t\t\t\t\tif try target(ctx, t) {\n\t\t\t\t\t\t\treturn Result{Found: parent.Len() - 1, Stats: st, parent: parent, sig: sig}\n\t\t\t\t\t\t}",
+      "to": "\t\t\t\t\t\tif target(ctx, t) catch { case _: return Result{Found: -1, Stats: st, parent: parent, sig: sig} } {\n\t\t\t\t\t\t\treturn Result{Found: parent.Len() - 1, Stats: st, parent: parent, sig: sig}\n\t\t\t\t\t\t}",
+      "rule": "SearchWith propagates a target failure as F instead of turning it into a Found: -1 partial verdict.",
+      "killers": ["std/explore:law:SearchWithAgreesAndStopsAtFirstFailure"]
+    },
+    {
+      "name": "mc-pathsearchwith-continues-after-failure",
+      "origin": "EVAL-RUNS-BOARD-EVENTLOGS-DELIVERAGAIN-BREAKS-WITHOUT-HOLDING-EVERY-STATE-IT-VISITED-WHOLE r1",
+      "file": "std/explore/search.ergo",
+      "decl": "PathSearchWith",
+      "from": "\t\t\t\t\tif try targets[d](ctx, t) {",
+      "to": "\t\t\t\t\tif targets[d](ctx, t) catch { case _: false } {",
+      "rule": "PathSearchWith ends at the first failure of a target and fails with that F, making no further call; swallowing the failure as false lets the search continue.",
+      "killers": ["std/explore:law:PathSearchWithAgreesAndStopsAtFirstFailure"]
+    },
+    {
+      "name": "mc-replayrunwith-continues-after-failure",
+      "origin": "EVAL-RUNS-BOARD-EVENTLOGS-DELIVERAGAIN-BREAKS-WITHOUT-HOLDING-EVERY-STATE-IT-VISITED-WHOLE r1",
+      "file": "std/explore/search.ergo",
+      "decl": "ReplayRunWith",
+      "from": "\t\tmatch try step(ctx, s, signals[e]) {",
+      "to": "\t\tmatch step(ctx, s, signals[e]) catch { case _: option.None } {",
+      "rule": "ReplayRunWith ends at the first failure of step and fails with that F, making no further call; swallowing the failure as None keeps stepping.",
+      "killers": ["std/explore:law:ReplayRunWithAgreesAndStopsAtFirstFailure"]
+    },
+    {
+      "name": "mc-search-wrapper-changes-budget",
+      "origin": "EVAL-RUNS-BOARD-EVENTLOGS-DELIVERAGAIN-BREAKS-WITHOUT-HOLDING-EVERY-STATE-IT-VISITED-WHOLE r1",
+      "file": "std/explore/search.ergo",
+      "decl": "Search",
+      "from": "\tSearchWith(g.Starts, g.Signals, &noCtx, func(_ mut int, s S, e E) option.Option[S] { g.Step(s, e) }, func(_ mut int, s S) bool { target(s) }, budget)",
+      "to": "\tSearchWith(g.Starts, g.Signals, &noCtx, func(_ mut int, s S, e E) option.Option[S] { g.Step(s, e) }, func(_ mut int, s S) bool { target(s) }, budget-1)",
+      "rule": "Search passes its budget and starts unchanged to SearchWith so both forms give the same Result.",
+      "killers": ["std/explore:law:SearchWithAgreesAndStopsAtFirstFailure"]
+    },
+    {
+      "name": "mc-pathsearch-wrapper-changes-budget",
+      "origin": "EVAL-RUNS-BOARD-EVENTLOGS-DELIVERAGAIN-BREAKS-WITHOUT-HOLDING-EVERY-STATE-IT-VISITED-WHOLE r1",
+      "file": "std/explore/search.ergo",
+      "decl": "PathSearch",
+      "from": "\tPathSearchWith(g.Starts, g.Signals, &noCtx, func(_ mut int, s S, e E) option.Option[S] { g.Step(s, e) }, ts, budget)",
+      "to": "\tPathSearchWith(g.Starts, g.Signals, &noCtx, func(_ mut int, s S, e E) option.Option[S] { g.Step(s, e) }, ts, budget-1)",
+      "rule": "PathSearch passes its budget and starts unchanged to PathSearchWith so both forms give the same Result.",
+      "killers": ["std/explore:law:PathSearchWithAgreesAndStopsAtFirstFailure"]
     },
     {
       "name": "mc-budget-says-proved",
