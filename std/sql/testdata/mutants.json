@@ -212,7 +212,8 @@
         ]
       },
       "killers": [
-        "std/sql:law:HostRowsAgreeWithGoOnAScriptedEngine"
+        "std/sql:law:HostRowsAgreeWithGoOnAScriptedEngine",
+        "std/sql:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -225,6 +226,22 @@
       "rule": "std sql's Tx, which only Transaction binds, declares a private operation, so no program value stands in for it and fakes a transaction boundary.",
       "killers": [
         "fixture:conformance/check/reject/std/sql-tx-is-sealed.ergo"
+      ]
+    },
+    {
+      "name": "sql-recorded-stamp-drops-nanos",
+      "origin": "wf10 STD-SQL-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS",
+      "file": "std/sql/host.ergo",
+      "from": "h = hostArg{..h, Kind: 6, Sec: v.At.UnixSeconds(), Nsec: v.At.Nanosecond()}",
+      "to": "h = hostArg{..h, Kind: 6, Sec: v.At.UnixSeconds(), Nsec: 0}",
+      "rule": "stdlib.md, sql: a Stamp crosses the host with its nanoseconds, as Go's cell gives them (law AgreesWithRecordedGo).",
+      "anchor": {
+        "tests": [
+          "std/sql:law:AgreesWithRecordedGo"
+        ]
+      },
+      "killers": [
+        "std/sql:law:AgreesWithRecordedGo"
       ]
     }
   ]
