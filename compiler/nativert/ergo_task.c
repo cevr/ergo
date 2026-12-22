@@ -64,6 +64,10 @@ typedef struct ErgoSet {
     int64_t running;
     void *waiters;
     void *members;
+    /* 1 when the last join of the Set parked (ergo_set_join writes it at
+       its end, so each Wait reads its own join's): only a Wait that parked
+       is ended by its fiber's stop. */
+    uint32_t waited;
 } ErgoSet;
 
 #define SET_FAIL ((sizeof(ErgoSet) + 15u) & ~(size_t)15u)
@@ -216,6 +220,7 @@ static void *set_make(const ErgoTypeDesc *fail, int64_t kind, int64_t poff, void
     s->running = 0;
     s->waiters = NULL;
     s->members = NULL;
+    s->waited = 0u;
     return s;
 }
 
@@ -299,6 +304,9 @@ void **ergo_set_waiters_word(void *h) { return &((ErgoSet *)h)->waiters; }
 
 void **ergo_set_members_word(void *h) { return &((ErgoSet *)h)->members; }
 
+uint32_t *ergo_set_waited_word(void *h);
+uint32_t *ergo_set_waited_word(void *h) { return &((ErgoSet *)h)->waited; }
+
 void ergo_set_wait(void *out, void *h, uint64_t e_off) {
     ErgoSet *s = (ErgoSet *)h;
     uint8_t *o = (uint8_t *)out;
@@ -311,6 +319,11 @@ void ergo_set_wait(void *out, void *h, uint64_t e_off) {
             d->cause_count += 1;
         }
         ergo_raise_recorded_defect(d);
+    }
+    if (s->waited != 0u) {
+        /* The waiter was stopped while it waited (Go's Set.Wait checks its
+           stop after each park, and only then). */
+        ergo_unwind_stop();
     }
     if (s->failed == 0u) {
         if (s->fail != NULL) {
@@ -506,11 +519,18 @@ void ergo_task_exit(void *out, void *h, uint64_t e_off) {
         k->observed = 1u;
         ergo_raise_recorded_defect(ergo_defect_cell_dup(k->defect));
     }
+    /* A stopped waiter takes no result, even of a task that ended first
+       (runtime/rt's WaitBy): the task's defect, else the interruption. */
+    ergo_unwind_stop();
     task_exit_pair(out, h, e_off);
 }
 
 void ergo_task_exit_contained(void *out, void *h, uint64_t e_off) {
     ErgoTask *k = (ErgoTask *)h;
+    if (exit_stop_pending() && exits_now()->boundary != NULL) {
+        /* ExitOf of a stopped waiter ends as Wait does. */
+        ergo_task_exit(out, h, e_off);
+    }
     if (k->defect != NULL) {
         k->observed = 1u;
     }

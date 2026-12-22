@@ -1089,14 +1089,13 @@ static int die_wait_child_reports_as_go(void) {
 /* A Set under Restart: member A defects on every run; its decide closure
    restarts it once (wait 0) and then gives up (-1), which ends the Set:
    the sibling B, asleep for an hour, is stopped (its sleep wakes at once
-   on the scheduler's clock, it sees the stop, and its stop unwinds it to
-   its member boundary, running its exit action), and the Set's Wait
+   on the scheduler's clock and unwinds it to its member boundary, running
+   its exit action), and the Set's Wait
    raises A's defect in the owner, a task of its own. */
 static int64_t restart_runs;
 static int64_t decide_calls;
-static int64_t sibling_saw_stopping;
 static int64_t sibling_went_on;
-static uint64_t sibling_slept;
+static uint64_t sibling_slept_at;
 
 static int64_t restarting_member(void *clo, const void *arg, void *out) {
     (void)clo;
@@ -1121,11 +1120,8 @@ static int64_t sleeping_member(void *clo, const void *arg, void *out) {
     (void)out;
     ergo_exit_enter();
     defer_action(log_action, 9);
-    uint64_t t0 = ergo_now();
+    sibling_slept_at = ergo_now();
     ergo_std_sleep(3600LL * 1000000000LL);
-    sibling_slept = ergo_now() - t0;
-    sibling_saw_stopping = ergo_fiber_stopping() ? 1 : 0;
-    ergo_unwind_stop();
     sibling_went_on = 1;
     ergo_exit_leave();
     return 0;
@@ -1156,9 +1152,8 @@ static void set_restart_main(void *arg) {
     (void)arg;
     restart_runs = 0;
     decide_calls = 0;
-    sibling_saw_stopping = 0;
     sibling_went_on = 0;
-    sibling_slept = 0;
+    sibling_slept_at = 0;
     dlen = 0;
     Clo *o = clo_new(set_owner_body, 0, NULL, NULL);
     void *k = ergo_task_spawn(o, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
@@ -1169,10 +1164,210 @@ static void set_restart_main(void *arg) {
     void *d = ergo_task_defect(k);
     LAW("RestartRunsAgainUntilDecideGivesUp", restart_runs == 2 && decide_calls == 2);
     LAW("SetWaitRaisesItsMembersDefect", ex.st == 2 && defect_msg_is(d, "member") && held_handle == NULL);
-    LAW("GiveUpStopsTheSiblings", sibling_saw_stopping == 1 && sibling_slept < 3600ull * 1000000000ull);
+    LAW("GiveUpStopsTheSiblings", sibling_slept_at != 0 && ergo_now() - sibling_slept_at < 3600ull * 1000000000ull);
     LAW("StoppedMemberUnwindsToItsBoundary", sibling_went_on == 0 && dlen == 1 && dlog[0] == 9);
     ergo_defect_drop(d);
     ergo_handle_drop(k);
+}
+
+/* ---- A stopped wait gives its caller nothing (runtime.md I1) ----
+   Task T waits in one of the runtime's waits and Main stops it there.
+   What stands after the wait (iw_after) never runs, whichever wait it is
+   and whether the stop came while it waited or before it (iw_early: T
+   yields until it is stopped, then waits). T's exit action runs once and
+   to its end though it waits itself, by a sleep and by a Pop a helper
+   answers once the action began (a stop never ends a masked wait, I2). T
+   ends Stopped, or Defected when the task or Set it waited for ends with
+   a defect. No element moved: a stopped Pop leaves the queue without its
+   taker, a stopped Push leaves its value out. A Wait of an empty Set does
+   not park, so a stop does not end it (IW_SET_EMPTY; Go's Set.Wait). */
+enum { IW_LINE, IW_SLEEP, IW_POP, IW_PUSH, IW_BEFORE, IW_WAIT, IW_EXIT, IW_SET, IW_WAIT_DEFECT, IW_EXIT_DEFECT, IW_SET_DEFECT, IW_SET_EMPTY, IW_KINDS };
+
+static const char *const iw_law[IW_KINDS] = {
+    "ergo_task_fiber_test: StoppedWaitGivesNothing timeline wait\n",
+    "ergo_task_fiber_test: StoppedWaitGivesNothing sleep\n",
+    "ergo_task_fiber_test: StoppedWaitGivesNothing Pop\n",
+    "ergo_task_fiber_test: StoppedWaitGivesNothing Push\n",
+    "ergo_task_fiber_test: StoppedWaitGivesNothing PopBefore\n",
+    "ergo_task_fiber_test: StoppedWaitGivesNothing Wait\n",
+    "ergo_task_fiber_test: StoppedWaitGivesNothing ExitOf\n",
+    "ergo_task_fiber_test: StoppedWaitGivesNothing Set.Wait\n",
+    "ergo_task_fiber_test: StoppedWaitKeepsTheDefect Wait\n",
+    "ergo_task_fiber_test: StoppedWaitKeepsTheDefect ExitOf\n",
+    "ergo_task_fiber_test: StoppedWaitKeepsTheDefect Set.Wait\n",
+    "ergo_task_fiber_test: SetWaitThatDidNotParkReturns\n",
+};
+
+static void *iw_line, *iw_alarms, *iw_deadline, *iw_q, *iw_never, *iw_answer, *iw_child, *iw_set;
+static int64_t iw_kind, iw_early, iw_after, iw_acting, iw_acted, iw_answered;
+
+static int64_t iw_action(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    iw_acting = 1;
+    ergo_std_sleep(5);
+    QOut o = { 7, 7 };
+    ergo_queue_pop(&o, iw_answer, 8u);
+    iw_answered = o.v;
+    iw_acted++;
+    return 0;
+}
+
+/* What T waits for: parked until its stop, which its exit action answers
+   with a defect in the kinds that keep one. */
+static int64_t iw_child_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    ergo_exit_enter();
+    if (iw_kind >= IW_WAIT_DEFECT) {
+        defer_action(defect_action, 2);
+    }
+    QOut o = { 7, 7 };
+    ergo_queue_pop(&o, iw_never, 8u);
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void iw_wait(void) {
+    int64_t two = 2;
+    QOut o = { 7, 7 };
+    ExitOut ex = { 7, 7 };
+    switch (iw_kind) {
+    case IW_LINE:
+        ergo_timeline_wait(iw_line, 9);
+        break;
+    case IW_SLEEP:
+        ergo_std_sleep(3600LL * 1000000000LL);
+        break;
+    case IW_POP:
+        ergo_queue_pop(&o, iw_q, 8u);
+        break;
+    case IW_PUSH:
+        (void)ergo_queue_push(iw_q, &two);
+        break;
+    case IW_BEFORE:
+        ergo_deadline_pop(&o, iw_deadline, iw_q, 8u);
+        break;
+    case IW_WAIT:
+    case IW_WAIT_DEFECT:
+        ergo_task_join(iw_child);
+        ergo_task_exit(&ex, iw_child, 8u);
+        break;
+    case IW_EXIT:
+    case IW_EXIT_DEFECT:
+        ergo_task_join(iw_child);
+        ergo_task_exit_contained(&ex, iw_child, 8u);
+        break;
+    default:
+        ergo_set_join(iw_set);
+        ergo_set_wait(&ex, iw_set, 8u);
+        break;
+    }
+}
+
+static int64_t iw_body(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    ergo_exit_enter();
+    defer_action(iw_action, 0);
+    Clo *b = clo_new(iw_child_body, 0, NULL, NULL);
+    if (iw_kind == IW_WAIT || iw_kind == IW_EXIT || iw_kind == IW_WAIT_DEFECT || iw_kind == IW_EXIT_DEFECT) {
+        iw_child = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    } else if (iw_kind == IW_SET || iw_kind == IW_SET_DEFECT) {
+        (void)ergo_set_spawn(iw_set, b, 0u);
+    }
+    ergo_closure_drop(b);
+    while (iw_early != 0 && !ergo_fiber_stopping()) {
+        ergo_yield();
+    }
+    iw_wait();
+    iw_after = 1;
+    ergo_exit_leave();
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void iw_helper(void *arg) {
+    (void)arg;
+    while (iw_acting == 0) {
+        ergo_yield();
+    }
+    int64_t v = 9;
+    (void)ergo_queue_push(iw_answer, &v);
+}
+
+static void iw_main(void *arg) {
+    (void)arg;
+    int64_t one = 1;
+    iw_after = iw_acting = iw_acted = iw_answered = dlen = 0;
+    iw_child = NULL;
+    iw_line = ergo_timeline_new(0, 0);
+    iw_alarms = ergo_timeline_alarms(iw_line);
+    iw_deadline = ergo_deadline_new(iw_alarms);
+    ergo_deadline_arm(iw_deadline, 9);
+    iw_q = ergo_queue_new(&ergo_desc_int64, 1);
+    iw_never = ergo_queue_new(&ergo_desc_int64, 1);
+    iw_answer = ergo_queue_new(&ergo_desc_int64, 1);
+    iw_set = ergo_set_new(&ergo_desc_int64, 0, -1);
+    if (iw_kind == IW_PUSH) {
+        (void)ergo_queue_push(iw_q, &one);
+    }
+    Clo *b = clo_new(iw_body, 0, NULL, NULL);
+    void *t = ergo_task_spawn(b, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(b);
+    ErgoFiber *helper = ergo_spawn(iw_helper, NULL);
+    for (int64_t i = 0; i < 8; i++) {
+        ergo_yield();
+    }
+    ergo_task_stop_join(t);
+    (void)ergo_join(helper);
+    ExitOut ex = { 7, 7 };
+    ergo_task_exit_contained(&ex, t, 8u);
+    /* The queue as a wait that moved nothing leaves it. */
+    QOut first = { 7, 7 }, second = { 7, 7 };
+    if (iw_kind != IW_PUSH) {
+        (void)ergo_queue_offer(iw_q, &one);
+    }
+    ergo_queue_poll(&first, iw_q, 8u);
+    ergo_queue_poll(&second, iw_q, 8u);
+    bool keeps = iw_kind == IW_WAIT_DEFECT || iw_kind == IW_EXIT_DEFECT || iw_kind == IW_SET_DEFECT;
+    bool ok = iw_after == (iw_kind == IW_SET_EMPTY ? 1 : 0) && iw_acted == 1 && iw_answered == 9 &&
+              first.st == 0 && first.v == 1 && second.st == 1 && ergo_timeline_sleepers(iw_line) == 0 &&
+              ex.st == (keeps ? 2 : iw_kind == IW_SET_EMPTY ? 0 : 3);
+    if (keeps) {
+        void *d = ergo_task_defect(t);
+        ok = ok && defect_msg_is(d, "second");
+        ergo_defect_drop(d);
+    }
+    if (!ok) {
+        say(iw_law[iw_kind]);
+        failures++;
+    }
+    if (iw_child != NULL) {
+        ergo_handle_drop(iw_child);
+    }
+    ergo_handle_drop(t);
+    ergo_handle_drop(iw_set);
+    ergo_handle_drop(iw_answer);
+    ergo_handle_drop(iw_never);
+    ergo_handle_drop(iw_q);
+    ergo_handle_drop(iw_deadline);
+    ergo_handle_drop(iw_alarms);
+    ergo_handle_drop(iw_line);
+}
+
+static void interrupted_wait_laws(void) {
+    for (int64_t c = 0; c < IW_KINDS * 2 * 4; c++) {
+        iw_kind = c % IW_KINDS;
+        iw_early = (c / IW_KINDS) % 2;
+        ErgoSchedConfig cfg;
+        __builtin_memset(&cfg, 0, sizeof cfg);
+        cfg.deterministic = true;
+        cfg.seed = 1u + (uint64_t)c;
+        LAW("InterruptedWaitSchedRuns", ergo_sched_run(&cfg, iw_main, NULL, NULL) == 0);
+    }
 }
 
 /* ---- On four workers: joins, stops and the drain at once ----
@@ -1438,6 +1633,7 @@ int main(int argc, char **argv, char **envp) {
         LAW("SetRestartSchedRuns", ergo_sched_run(&c, set_restart_main, NULL, NULL) == 0);
     }
     stop_tree_laws();
+    interrupted_wait_laws();
     /* The fiber's end dropped the body, its run record and its reference
        to the cell; the joins and handle drops the rest. */
     LAW("NoBlockOutlivesTheTasks", ergo_alloc_stats().live_blocks == live);

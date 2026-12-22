@@ -1,0 +1,290 @@
+import io
+import queue
+import scope
+import strings
+import sync
+import task
+import testing
+import time
+
+// recordedOdd is the failure a recorded block fails with, carrying the
+// block's index.
+type recordedOdd { N int }
+
+// recordedLinger is how long the exit action of an 's' block runs.
+let recordedLinger = 50ns
+
+// recordedEnds is n ends, each "-": no exit action has run.
+func recordedEnds(n int) []string {
+	let mut out = []string{}
+	for _ in 0..n {
+		out = out.Append("-")
+	}
+	out
+}
+
+// recordedBlocks is the race's blocks: block i sleeps sleeps[i], then ends
+// as the letter kinds[i] says (testdata/go-answers.txt). Each writes the
+// virtual time its exit action ended at in ends.
+func recordedBlocks(kinds string, sleeps []int, start time.Time, ends sync.Ref[[]string]) []func() int fails recordedOdd needs time.Scheduler | time.Clock {
+	let mut blocks = []func() int fails recordedOdd needs time.Scheduler | time.Clock{}
+	for i in 0..sleeps.Len() {
+		let idx = i
+		let kind = kinds[idx]
+		let d = duration(int64(sleeps[idx]))
+		blocks = blocks.Append(func() int fails recordedOdd needs time.Scheduler | time.Clock {
+			scope.OnExit() {
+				if kind == 's' {
+					time.Scheduler.Sleep(recordedLinger)
+				}
+				let at = int64(time.Clock.Now().Sub(start))
+				ends.Update(func(es []string) []string {
+					let mut out = es
+					out[idx] = "\(at)"
+					out
+				})
+				if kind == 'x' {
+					let _ = sleeps[sleeps.Len()*2+idx]
+				}
+			}
+			time.Scheduler.Sleep(d)
+			if kind == 'f' {
+				fail recordedOdd{N: idx}
+			}
+			if kind == 'd' {
+				let _ = sleeps[sleeps.Len()+idx]
+			}
+			idx + 100
+		})
+	}
+	blocks
+}
+
+// recordedRace runs the race of the blocks on a task of its own under a
+// fresh virtual clock and gives its outcome, each block's exit time and the
+// time the race took, tab separated as the recorded file writes them.
+func recordedRace(kinds string, sleeps []int) string {
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let start = time.Clock.Now()
+		let ends = sync.NewRef[[]string](recordedEnds(sleeps.Len()))
+		let blocks = recordedBlocks(kinds, sleeps, start, ends)
+		let t = task.Go(func() int fails recordedOdd needs time.Scheduler | time.Clock defects { raceBody(blocks) })
+		let outcome = match task.ExitOf(t) {
+		case task.Done[int] as d:
+			"value \(d.Value)"
+		case task.Failed[recordedOdd] as f:
+			"fail \(f.Error.N)"
+		case task.Defected as d:
+			"defect \(d.Reason)"
+		case task.Stopped:
+			"stopped"
+		}
+		let took = int64(time.Clock.Now().Sub(start))
+		"\(outcome)\t\(strings.Join(ends.Get(), ","))\t\(took)"
+	}
+}
+
+// recordedSleeps reads a comma separated list of decimal sleeps; "-" is
+// the empty list.
+func recordedSleeps(s string) []int {
+	let mut out = []int{}
+	if s == "-" {
+		return out
+	}
+	for part in strings.Split(s, ",") {
+		let mut v = 0
+		for i in 0..part.Len() {
+			v = v*10 + int(part[i]-'0')
+		}
+		out = out.Append(v)
+	}
+	out
+}
+
+func main() needs io.Console {
+	let kinds = []string{"-", "v", "f", "d", "x", "s", "vv", "vv", "vf", "vf", "fv", "fv", "ff", "ff", "dv", "dv", "vd", "vd", "df", "df", "dd", "dd", "xv", "xv", "vx", "vx", "fx", "xf", "sv", "sv", "vs", "vs", "sf", "sd", "vvv", "vvv", "vvv", "fvd", "dfv", "vdf", "svv", "svv", "sfv", "svf", "sdv", "ssv", "vss", "sxv", "vfvfv", "vfvfv", "vfvfv", "vfvfv", "fsdxv", "sfvdv"}
+	let sleeps = []string{"-", "7", "7", "7", "7", "7", "3,9", "9,3", "3,9", "9,3", "3,9", "9,3", "3,9", "9,3", "3,9", "9,3", "3,9", "9,3", "3,9", "9,3", "3,9", "9,3", "3,9", "9,3", "3,9", "9,3", "3,9", "9,3", "3,9", "9,3", "3,9", "9,3", "9,3", "9,3", "1,2,3", "2,1,3", "3,2,1", "5,6,4", "6,4,5", "4,5,6", "90,20,10", "90,10,20", "90,20,10", "90,20,10", "90,20,10", "90,95,10", "10,90,95", "90,95,10", "10,20,30,40,50", "50,40,30,20,10", "30,20,10,50,40", "30,10,50,20,40", "30,40,50,60,10", "900,300,200,100,500"}
+	for i in 0..kinds.Len() {
+		io.Console.Println("r\t\(kinds[i])\t\(sleeps[i])\t\(recordedRace(kinds[i], recordedSleeps(sleeps[i])))")
+	}
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		interruptedWaits()
+	}
+}
+
+// raceSignal is one block task's end: the only message the inbox queue
+// carries. Its capacity is the number of blocks, so an Offer never waits.
+type raceSignal {}
+
+// raceDone, raceFailed and raceNone are what raceChain hands up: the
+// lowest index whose block ended with its own exit, or none.
+type raceDone[T own] { Value T }
+type raceFailed[E] { Error E }
+type raceNone {}
+type raceEnd[T own, E] = raceDone[T] | raceFailed[E] | raceNone
+
+// raceBody is Race over task.Go and one inbox queue: each block runs on a
+// task of its own, the first to end decides, and every other block is
+// stopped at once and joined before raceBody returns, its exit actions
+// included, so no task outlives the call, a loser whose exit action runs
+// long delays no other loser's stop, and a loser's owned value is released. Blocks
+// that end at the same instant, each with its own exit before the stop
+// reaches it, tie, and the earliest of them in blocks wins. A loser's
+// failure is dropped; a defect in any block is raised. A stop of the calling
+// task stops every block. Race of no blocks is a defect, as it would never
+// end.
+//
+// A generic body cannot hold a container of Tasks yet (#197 Gap 42), so the
+// frames of raceChain are the container: one Task of T per frame. Every
+// block announces its own end in the inbox queue. The frames unwind in the
+// order of blocks, so a frame's own stop would reach its task only after
+// every lower task had been joined. Each frame therefore starts a second
+// task, the stopper, that waits for one shared gate and stops the frame's
+// block: the innermost frame opens the gate at the first end, and every
+// loser is stopped then. The shared per-block state says which came first,
+// the block's own end or its stop, so the lowest index whose block ended
+// with its own exit wins a tie, and only that frame takes its task's value.
+func raceBody[T own, E, R](blocks []func() T fails E needs R) T fails E needs R defects {
+	if blocks.Len() == 0 {
+		die "tasks.Race: no blocks to race"
+	}
+	let n = blocks.Len()
+	let signals = queue.New[raceSignal](n)
+	let flags = sync.NewRef[[]int](raceZeroFlags(n))
+	let gate = sync.NewLatch()
+	match raceChain[T, E, R](blocks, n-1, signals, flags, gate) {
+	case raceDone[T]{Value: v}:
+		return v
+	case raceFailed[E] as f:
+		fail f.Error
+	case raceNone:
+		die "tasks.Race: no block ended"
+	}
+}
+
+// raceZeroFlags is n zero flags.
+func raceZeroFlags(n int) []int {
+	let mut out = []int{}
+	for _ in 0..n {
+		out = out.Append(0)
+	}
+	out
+}
+
+// raceFlag records in flags what ended block idx: 1 its own value, 2 its own
+// failure, 3 the stop. The first record stands, and raceFlag reports
+// whether this one is it.
+func raceFlag(flags sync.Ref[[]int], idx int, kind int) bool {
+	sync.Modify(flags, func(fs []int) (bool, []int) {
+		if fs[idx] != 0 {
+			return (false, fs)
+		}
+		let mut out = fs
+		out[idx] = kind
+		(true, out)
+	})
+}
+
+// raceAnnounce posts the inbox signal that wakes the frame waiting for the
+// first end. It never waits: the queue holds one signal per block.
+func raceAnnounce(signals queue.Queue[raceSignal]) {
+	signals.Offer(raceSignal) catch {
+	case queue.Full:
+	case queue.Closed:
+	}
+}
+
+// raceStart starts block idx on a task of its own. The wrapper records the
+// block's own end (a value or a failure) in the shared state before the
+// task ends, so a stop that arrives after the block returned still leaves
+// the record. A block that defects or is interrupted before returning
+// leaves its flag 0; its OnExit action still announces the end.
+func raceStart[T own, E, R](blocks []func() T fails E needs R, idx int, signals queue.Queue[raceSignal], flags sync.Ref[[]int]) Task[T, E] needs R {
+	task.Go(func() T fails E needs R defects {
+		let mut said = false
+		scope.OnExit() {
+			if !said {
+				raceAnnounce(signals)
+			}
+		}
+		let v = blocks[idx]() catch {
+		case e:
+			said = true
+			let _ = raceFlag(flags, idx, 2)
+			raceAnnounce(signals)
+			fail e
+		}
+		said = true
+		let _ = raceFlag(flags, idx, 1)
+		raceAnnounce(signals)
+		v
+	})
+}
+
+// raceTake consumes a task whose block ended with its own exit and gives
+// its result: ExitOf moves the value out of Done[T] or the failure out of
+// Failed[E], so no private runtime binding is needed to read it.
+func raceTake[T own, E](t own Task[T, E]) raceEnd[T, E] defects {
+	match task.ExitOf(t) {
+	case task.Done[T]{Value: v}:
+		raceDone[T]{Value: v}
+	case task.Failed[E] as f:
+		raceFailed[E]{Error: f.Error}
+	case task.Defected as d:
+		die d.Reason
+	case task.Stopped:
+		raceNone
+	}
+}
+
+// raceChain starts block at on a task of its own, then the blocks before
+// it, one frame each, so every task has started before the innermost frame
+// waits for the first end and opens gate. Every frame's stopper then stops
+// the frame's block, unless the block's own end came first. The frames
+// unwind in the order of blocks: each joins its stopper, then either hands
+// up the winner a lower frame found or, when none did and its own block
+// ended with its own exit, takes its value or failure. A block still
+// running when its stop reaches it has flag 3 and loses. A task's defects
+// raise in its stopper, whose Wait raises them here.
+func raceChain[T own, E, R](blocks []func() T fails E needs R, at int, signals queue.Queue[raceSignal], flags sync.Ref[[]int], gate sync.Latch) raceEnd[T, E] needs R defects {
+	if at < 0 {
+		let _ = signals.Pop() catch {
+		case queue.Closed:
+			raceSignal
+		}
+		let _ = sync.Open(gate)
+		return raceNone
+	}
+	let idx = at
+	let mine = raceStart[T, E, R](blocks, idx, signals, flags)
+	let stopper = task.Go(func() {
+		sync.Await(gate)
+		if raceFlag(flags, idx, 3) {
+			mine.Stop()
+		}
+	})
+	let end = raceChain[T, E, R](blocks, at-1, signals, flags, gate)
+	stopper.Wait()
+	let flag = flags.Get()[idx]
+	match end {
+	case raceDone[T]{Value: v}:
+		mine.Stop()
+		mine.Close()
+		raceDone[T]{Value: v}
+	case raceFailed[E] as f:
+		mine.Stop()
+		mine.Close()
+		raceFailed[E]{Error: f.Error}
+	case raceNone:
+		if flag == 1 || flag == 2 {
+			raceTake[T, E](mine)
+		} else {
+			mine.Stop()
+			mine.Close()
+			raceNone
+		}
+	}
+}
+
