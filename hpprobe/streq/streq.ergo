@@ -1,0 +1,5 @@
+type A { S string }
+
+func same(a A) string { a.S }
+
+test PlainStringAssert { assert same(A{S: "s"}) == "s" }

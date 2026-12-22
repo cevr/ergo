@@ -1,0 +1,8 @@
+type Acc { N int }
+
+func Add(a Acc, b int) int { a.N + b }
+
+func main() needs Console {
+	let hs = []func(b int) int{Acc{N: 1}.Add, Acc{N: 2}.Add}
+	Console.Println("\(hs[0](5)) \(hs[1](5))")
+}

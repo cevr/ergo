@@ -1,0 +1,10 @@
+type Acc { N int }
+
+func Add(a Acc, b int) int { a.N + b }
+
+func main() needs Console {
+	let mut f = Acc{N: 1}.Add
+	Console.Println("\(f(1))")
+	f = Acc{N: 5}.Add
+	Console.Println("\(f(1))")
+}

@@ -1,0 +1,13 @@
+import io
+import os
+
+type Acc { N int }
+
+func Say(a Acc, b int) needs io.Console { io.Console.Println("\(a.N + b)") }
+
+func main() needs os.Ambient {
+	with context { io.Console: io.NewHost() } {
+		let f = Acc{N: 3}.Say
+		f(4)
+	}
+}

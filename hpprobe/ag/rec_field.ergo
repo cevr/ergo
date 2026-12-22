@@ -1,0 +1,20 @@
+import io
+import os
+
+type Acc { N int }
+
+func Add(a Acc, b int) int { a.N + b }
+
+type Ops { run func(b int) int }
+
+func pick(a Acc) func(b int) int { a.Add }
+
+func main() needs os.Ambient {
+	with context { io.Console: io.NewHost() } {
+		let a = Acc{N: 3}
+		let o = Ops{run: a.Add}
+		let g = pick(Acc{N: 9})
+		let hs = []func(b int) int{a.Add, g}
+		io.Console.Println("\(o.run(4)) \(g(1)) \(hs[0](2)) \(hs[1](2))")
+	}
+}

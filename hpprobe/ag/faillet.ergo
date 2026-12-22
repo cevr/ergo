@@ -1,0 +1,22 @@
+import io
+import os
+
+type Bad { n int }
+
+type Acc { N int }
+
+func Take(a Acc, b int) int fails Bad {
+	if b > a.N { fail Bad{n: b} }
+	a.N - b
+}
+
+func main() needs os.Ambient {
+	with context { io.Console: io.NewHost() } {
+		let f = Acc{N: 3}.Take
+		let r = f(7) catch {
+		case Bad as e:
+			e.n * 100
+		}
+		io.Console.Println("\(r)")
+	}
+}

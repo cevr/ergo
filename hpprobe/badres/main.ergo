@@ -1,0 +1,12 @@
+type File { N int } implements Closer
+
+func Close(_ File) {}
+
+func Name(f File) int { f.N }
+
+func run(f func() int) int { f() }
+
+func main() needs Console {
+	let f = File{N: 4}
+	Console.Println("\(run(f.Name))")
+}

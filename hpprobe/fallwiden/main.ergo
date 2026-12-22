@@ -1,0 +1,24 @@
+type Bad { n int }
+
+type Worse { n int }
+
+type Acc { N int }
+
+func Take(a Acc, b int) int fails Bad {
+	if b > a.N { fail Bad{n: b} }
+	a.N - b
+}
+
+func run(f func(b int) int fails Bad | Worse, k int) int {
+	f(k) catch {
+	case Bad as e:
+		e.n * 100
+	case Worse:
+		-1
+	}
+}
+
+func main() needs Console {
+	let a = Acc{N: 3}
+	Console.Println("\(run(a.Take, 1)) \(run(a.Take, 7))")
+}

@@ -1,0 +1,10 @@
+import io
+
+type Acc { N int }
+
+func Say(a Acc, b int) needs io.Console { io.Console.Println("\(a.N + b)") }
+
+func main() needs io.Console {
+	let f = Acc{N: 3}.Say
+	f(4)
+}

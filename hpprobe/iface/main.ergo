@@ -1,0 +1,11 @@
+type Counter { Add(n int) int }
+
+type Mem { N int } implements Counter
+
+func Add(m Mem, n int) int { m.N + n }
+
+func apply(f func(b int) int, x int) int { f(x) }
+
+func via(c Counter) int { apply(c.Add, 4) }
+
+func main() needs Console { Console.Println("\(via(Mem{N: 5}))") }

@@ -1,0 +1,15 @@
+import io
+import os
+
+type Box[T] { V T }
+
+func Get[T](b Box[T], k int) T { b.V }
+
+func apply(f func(k int) string) string { f(1) }
+
+func main() needs os.Ambient {
+	with context { io.Console: io.NewHost() } {
+		let b = Box[string]{V: "s"}
+		io.Console.Println(apply(b.Get))
+	}
+}

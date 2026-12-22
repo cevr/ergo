@@ -1,0 +1,20 @@
+import io
+import os
+
+type Acc { N int }
+
+func Fill(a Acc, xs mut []int) { *xs = (*xs).Append(a.N) }
+
+func run(f func(xs mut []int)) int {
+	let mut ys = []int{1}
+	f(&ys)
+	f(&ys)
+	ys[1] + ys.Len()
+}
+
+func main() needs os.Ambient {
+	with context { io.Console: io.NewHost() } {
+		let a = Acc{N: 3}
+		io.Console.Println("\(run(a.Fill))")
+	}
+}

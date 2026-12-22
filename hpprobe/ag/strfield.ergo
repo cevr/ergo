@@ -1,0 +1,17 @@
+import io
+import os
+
+type Tag { S string, Xs []int }
+
+func Label(t Tag, k int) string { t.S + "\(t.Xs[0] + k)" }
+
+func run(f func(k int) string) string { f(1) + f(2) }
+
+func main() needs os.Ambient {
+	with context { io.Console: io.NewHost() } {
+		let mut t = Tag{S: "ab" + "c", Xs: []int{4, 5}}
+		let r = run(t.Label)
+		t.Xs[0] = 70
+		io.Console.Println(r + run(t.Label))
+	}
+}
