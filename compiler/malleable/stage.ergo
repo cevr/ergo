@@ -1,0 +1,59 @@
+import compiler/nb2
+import compiler/nb2/fromcheck
+import exec
+import fs
+import option
+
+// Stage does one road's work for the k-th change of the script (1 to 3)
+// over the one before it, up to the stage named, for a counter outside the
+// process: none (the changes read), check, lower, turn (the road (a) take-over), judge (all of them and the laws); image and
+// start for the native road. It reports whether the stage ended well.
+func Stage(h Here, stage string, k int) bool {
+	let changes = Changes()
+	let new = changes[k-1].New
+	let was = if k == 1 { option.Option[Sources](option.None) } else { option.Some[Sources]{Value: changes[k-2].New} }
+	let text = if k == 1 { "" } else { "4" }
+	if stage == "none" {
+		return new.Counter != ""
+	}
+	if stage == "judge" {
+		return match judge(h.Std, h.At, was, new) {
+		case Fits:
+			true
+		case Refused | Held:
+			false
+		}
+	}
+	if stage == "image" || stage == "start" {
+		let image = imageOf(h.Std, h.At, was, new) catch {
+		case NotStarted:
+			return false
+		}
+		if stage == "image" {
+			return true
+		}
+		with context { fs.Writes: h.Writes, exec.Runner: h.Runner } {
+			let _ = started(image, h.Dir, text, []string{}) catch {
+			case NotStarted:
+				return false
+			}
+		}
+		return true
+	}
+	let (p, rows) = checked(h.Std, h.At, was, new, []string{if stage == "check-native" { "./successor" } else { "./seam" }}) catch {
+	case nb2.CheckFailed | fromcheck.Refused:
+		return false
+	}
+	if stage == "check" || stage == "check-native" {
+		return true
+	}
+	let turn = fromcheck.Program(p, "m/seam", "Turn", rows) catch {
+	case fromcheck.Refused:
+		return false
+	}
+	if stage == "lower" {
+		return true
+	}
+	let (told, _) = turned(turn, text, "")
+	told != option.None
+}

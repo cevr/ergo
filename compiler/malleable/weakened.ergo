@@ -1,0 +1,76 @@
+import compiler/check/bind
+import compiler/semhash
+import compiler/syntax
+import slices
+
+// vocabulary is the names the host's seam calls: a version may change what
+// they do, since the laws are what they are held to. Every other function a
+// law reaches is part of the law.
+let vocabulary = []string{"State", "Signal", "Unread", "Start", "Step", "Count", "Read", "Write", "Counter"}
+
+func filesOf(text string) []bind.File { []bind.File{bind.File{Name: "counter.ergo", Parsed: syntax.Parse(text)}} }
+
+func named(decls []semhash.Decl, name string) []semhash.Decl { slices.Filter(decls, func(d semhash.Decl) bool { d.Name == name }) }
+
+// sameText is whether the declarations of name are written alike in was and
+// now, the declarations they use compared by name (semhash's Open): layout
+// and comments aside.
+func sameText(was []semhash.Decl, now []semhash.Decl, name string) bool {
+	let a = named(was, name)
+	let b = named(now, name)
+	a.Len() == b.Len() && slices.Map(a, func(d semhash.Decl) string { d.Open }) == slices.Map(b, func(d semhash.Decl) string { d.Open })
+}
+
+// sameMeaning is whether the type name is the same type in both texts, the
+// declarations it uses included (semhash's Exact).
+func sameMeaning(was string, now string, name string) bool {
+	let a = named(semhash.Of(filesOf(was)).Decls, name)
+	let b = named(semhash.Of(filesOf(now)).Decls, name)
+	a.Len() == 1 && b.Len() == 1 && a[0].Exact == b[0].Exact
+}
+
+// lawNames is the laws of a text, each by its owner (a machine) and name.
+func lawNames(text string) []string {
+	slices.Map(slices.Filter(semhash.Laws(filesOf(text)), func(l semhash.Law) bool { l.Kind == "law" }), func(l semhash.Law) string {
+		if l.Owner == "" { l.Name } else { l.Owner + "." + l.Name }
+	})
+}
+
+// weakened is how the text now weakens the laws of was, a reason for each: a
+// law that is gone, one that is written otherwise, or one that reaches a
+// function outside vocabulary that is. It reads text, not strength: a
+// stronger law is a reason too, and it cannot see a law made emptier by what
+// a vocabulary name now means.
+func weakened(was string, now string) []string {
+	let old = semhash.Of(filesOf(was)).Decls
+	let new = semhash.Of(filesOf(now)).Decls
+	let left = lawNames(now)
+	let mut out = []string{}
+	for l in semhash.Laws(filesOf(was)) {
+		if l.Kind != "law" {
+			continue
+		}
+		let label = if l.Owner == "" { l.Name } else { l.Owner + "." + l.Name }
+		if !slices.Contains(left, label) {
+			out = out.Append("law " + label + " is gone")
+			continue
+		}
+		let mut reached = []string{if l.Owner == "" { l.Name } else { l.Owner }}
+		let mut at = 0
+		for at < reached.Len() {
+			let name = reached[at]
+			if !sameText(old, new, name) {
+				out = out.Append(if at == 0 { "law " + label + " is changed" } else { "law " + label + " reaches " + name + ", which is changed" })
+			}
+			for d in named(old, name) {
+				for s in d.Spots {
+					if s.Kind == semhash.Sibling && !slices.Contains(vocabulary, s.Text) && !slices.Contains(reached, s.Text) {
+						reached = reached.Append(s.Text)
+					}
+				}
+			}
+			at = at + 1
+		}
+	}
+	out
+}

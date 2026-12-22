@@ -1,0 +1,4 @@
+import m/running
+
+// Migrate is the count of the state before, going on.
+func Migrate(s running.State) State { Counting{N: s.N} }

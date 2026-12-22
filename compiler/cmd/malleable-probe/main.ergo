@@ -1,0 +1,82 @@
+// malleable-probe runs compiler/malleable's script and prints each change,
+// its answer and what the counter then says, on both roads:
+//
+//	malleable-probe STD DIR
+//	malleable-probe STD DIR STAGE K
+//
+// STD is std's folder and DIR one it may write the successor in. The second
+// form does one stage (malleable.Stage) of the K-th change (1 to 3) and prints
+// nothing, for a counter outside it (perf stat).
+
+import compiler/malleable
+import exec
+import fs
+import io
+import option
+import os
+
+func say(a malleable.Answer) string {
+	match a {
+	case malleable.Accepted as x:
+		"accepted as revision \(x.Number)"
+	case malleable.Refused as r:
+		"refused: " + r.Why
+	case malleable.Held as h:
+		"held: " + h.Why
+	}
+}
+
+func send(w mut malleable.World, signals []string) needs io.Stdout {
+	for s in signals {
+		malleable.Send(w, s)
+		let live = malleable.Live(*w)
+		io.Stdout.Println("  \(s) -> revision \(w.Revisions.Len()): \"\(live.Text)\", count \(live.Count)")
+	}
+}
+
+func transcript() needs io.Stdout | malleable.Roads {
+	let mut w = malleable.NewWorld()
+	for k, c in malleable.Changes() {
+		io.Stdout.Println("change \(c.Name): \(c.What)\n  " + say(malleable.Propose(&w, c.New)))
+		let live = malleable.Live(w)
+		io.Stdout.Println("  live: \"\(live.Text)\", count \(live.Count)")
+		send(&w, malleable.Signals(k))
+	}
+	io.Stdout.Println("rollback to revision 2\n  " + say(malleable.Rollback(&w, 2)))
+	send(&w, []string{"tick"})
+	io.Stdout.Println("\nthe native road")
+	let mut before = option.Option[malleable.Sources](option.None)
+	let mut text = ""
+	for r in w.Revisions {
+		let h = malleable.Roads.Successor(before, r.New, text, r.Sent) catch {
+		case malleable.NotStarted as n:
+			io.Stdout.Println("revision \(r.Number): not started: " + n.Why)
+			return
+		}
+		io.Stdout.Println("revision \(r.Number) took over \"\(text)\": agrees \(h.Said == r.Said)")
+		for t in h.Said {
+			io.Stdout.Println("  \"\(t.Text)\", count \(t.Count)")
+		}
+		io.Stdout.Println("  work (a): \(r.Lowered) instructions lowered, \(r.Cases) law cases, \(r.Adopted) steps to take over, \(r.Steps) steps for \(r.Sent.Len()) signals")
+		io.Stdout.Println("  work (c): \(h.Lowered) instructions lowered, all emitted; an image of \(h.Bytes) bytes, one process")
+		text = h.Said[h.Said.Len()-1].Text
+		before = option.Some[malleable.Sources]{Value: r.New}
+	}
+	io.Stdout.Println("\n" + malleable.Keep(w))
+}
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let args = os.NewHost().Args()
+	if args.Len() != 2 && args.Len() != 4 {
+		return os.Exit{Code: 2, Message: "usage: malleable-probe STD DIR [STAGE K]"}
+	}
+	let here = malleable.Here{Std: fs.NewHost(), At: args[0], Dir: args[1], Writes: fs.NewHost(), Runner: exec.NewHost()}
+	if args.Len() == 2 {
+		with context { malleable.Roads: here } { transcript() }
+		return
+	}
+	let k = if args[3] == "1" { 1 } else if args[3] == "2" { 2 } else { 3 }
+	if !here.Stage(args[2], k) {
+		return os.Exit{Code: 1, Message: "malleable-probe: the stage failed"}
+	}
+}

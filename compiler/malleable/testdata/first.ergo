@@ -1,0 +1,76 @@
+// Package counter is a counter that runs while it is changed.
+
+import machines
+import strconv
+
+// State is the count.
+type State { N int }
+
+type Signal = Tick{} | Pause{}
+
+// Unread is a text no Write made.
+type Unread {}
+
+let Start = State{N: 0}
+
+// Step counts a tick; there is nothing to pause yet.
+func Step(s State, e Signal) machines.Decision[State, Never] {
+	match e {
+	case Tick:
+		machines.Enter[State]{Next: State{N: s.N + 1}}
+	case Pause:
+		machines.Ignore
+	}
+}
+
+type Counter machine[State, Signal] {
+	initial: Start,
+	step:    Step,
+}
+
+func Count(s State) int { s.N }
+
+func Write(s State) string { strconv.Itoa(s.N) }
+
+func Read(text string) State fails Unread {
+	let n = strconv.Atoi(text) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return Unread{}
+	}
+	State{N: n}
+}
+
+// after is the states signals lead through, from Start.
+func after(signals []Signal) []State {
+	let mut out = []State{Start}
+	for e in signals {
+		let s = out[out.Len()-1]
+		out = out.Append(machines.Next(s, Step(s, e)))
+	}
+	out
+}
+
+// NeverGoesBack: no signal lowers the count.
+law NeverGoesBack(signals []Signal) {
+	let states = after(signals)
+	for i in 1..states.Len() {
+		if Count(states[i]) < Count(states[i-1]) {
+			return false
+		}
+	}
+	true
+}
+
+// WriteReadsBack: a state is read back from its text.
+law WriteReadsBack(signals []Signal) {
+	for s in after(signals) {
+		let back = Read(Write(s)) catch {
+		case Unread:
+			return false
+		}
+		if back != s {
+			return false
+		}
+	}
+	true
+}

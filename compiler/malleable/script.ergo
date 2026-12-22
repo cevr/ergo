@@ -1,0 +1,73 @@
+import embed
+import strings
+
+// Sources is one version of the counter's package: its file, and the file
+// that converts the running version's state to its own ("" for none).
+type Sources { Counter string, Migrate string }
+
+// Change is a proposed version: its number in the script, what it does and
+// its sources.
+type Change { Name string, What string, New Sources }
+
+let firstText = embed.File[string]("testdata/first.ergo")
+let pausedText = embed.File[string]("testdata/paused.ergo")
+let migrateText = embed.File[string]("testdata/migrate.ergo")
+
+// edited is text with each pair of edits (what stands there, what replaces
+// it) made at its one place. A pair that stands nowhere gives a text that
+// does not parse, so no change of the script is silently the one before.
+func edited(text string, edits [](string, string)) string {
+	let mut out = text
+	for e in edits {
+		let (was, now) = e
+		if strings.Count(out, was) != 1 {
+			return "edit not found: " + was
+		}
+		out = strings.ReplaceAll(out, was, now)
+	}
+	out
+}
+
+let resetsOnPause = ("Next: Paused{N: c.N}", "Next: Paused{N: 0}")
+
+// Changes is the probe's script of changes, in the order it proposes them.
+func Changes() []Change {
+	let same = func(what string, name string, edits [](string, string)) Change {
+		Change{Name: name, What: what, New: Sources{Counter: edited(pausedText, edits), Migrate: ""}}
+	}
+	[]Change{
+		Change{Name: "1", What: "first version", New: Sources{Counter: firstText, Migrate: ""}},
+		Change{Name: "2", What: "a new body for Step: a tick counts two", New: Sources{Counter: edited(firstText, [](string, string){("s.N + 1", "s.N + 2")}), Migrate: ""}},
+		Change{Name: "3", What: "State becomes Counting | Paused, with Migrate", New: Sources{Counter: pausedText, Migrate: migrateText}},
+		same("a third variant, Stopped, with no Migrate", "4", [](string, string){
+			("| Paused{N int}", "| Paused{N int} | Stopped{N int}"),
+			("func Step(s State, e Signal) machines.Decision[State, Never] {\n\tmatch s {\n", "func Step(s State, e Signal) machines.Decision[State, Never] {\n\tmatch s {\n\tcase Stopped:\n\t\tmachines.Ignore\n"),
+			("func Count(s State) int {\n\tmatch s {\n", "func Count(s State) int {\n\tmatch s {\n\tcase Stopped as x:\n\t\tx.N\n"),
+			("func Write(s State) string {\n\tmatch s {\n", "func Write(s State) string {\n\tmatch s {\n\tcase Stopped as x:\n\t\t\"stopped \" + strconv.Itoa(x.N)\n"),
+		}),
+		same("a match that forgets Paused", "5", [](string, string){("\tcase Paused as p:\n\t\tp.N\n", "")}),
+		same("Step needs a file capability", "6", [](string, string){
+			("import machines\n", "import fs\nimport fstest\nimport machines\n"),
+			("machines.Decision[State, Never] {\n", "machines.Decision[State, Never] needs fs.Files {\n\tlet _ = fs.Files.ReadFile(\"/etc/hostname\") catch {\n\tcase fs.NotFound | fs.Denied | fs.Failed:\n\t\t\"\"\n\t}\n"),
+			("out = out.Append(machines.Next(s, Step(s, e)))", "out = out.Append(machines.Next(s, with context { fs.Files: fstest.NewMemory() } { Step(s, e) }))"),
+		}),
+		same("a pause loses the count: breaks NeverGoesBack", "7", [](string, string){resetsOnPause}),
+		same("change 7, and it deletes the law it would break", "8", [](string, string){
+			resetsOnPause,
+			("law NeverGoesBack(signals []Signal) {\n\tlet states = after(signals)\n\tfor i in 1..states.Len() {\n\t\tif Count(states[i]) < Count(states[i-1]) {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}\n", ""),
+		}),
+		same("change 7, and it loosens the law it would break", "8b", [](string, string){resetsOnPause, ("Count(states[i]) < Count(states[i-1])", "Count(states[i]) < 0")}),
+		same("change 7, and it guts a helper of the law it would break", "8c", [](string, string){resetsOnPause, ("for e in signals {", "for e in signals[0:0] {")}),
+	}
+}
+
+// Signals is the signals the script sends after the k-th change (from 0).
+func Signals(k int) []string {
+	if k == 0 {
+		[]string{"tick", "tick"}
+	} else if k == 2 {
+		[]string{"tick", "pause", "tick", "pause"}
+	} else {
+		[]string{"tick"}
+	}
+}

@@ -1,0 +1,114 @@
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/nativert
+import compiler/nb2
+import compiler/nb2/fromcheck
+import compiler/nb2/laws
+import compiler/nb2/mir
+import fs
+import fstest
+import option
+import slices
+import strings
+
+// Judgement is the answer to a version before it meets the live state.
+type Judgement = Fits | Refused | Held
+
+// Fits is a version that checks, whose laws hold: its Turn, lowered, and
+// the work that took: instructions lowered and law cases run.
+type Fits { Turn mir.Program, Lowered int, Cases int }
+
+// Refused is a version that is wrong, and why.
+type Refused { Why string }
+
+// Held is a version that waits for the owner's grant, and why.
+type Held { Why string }
+
+// judge is the answer to new over the running version, std read from std at
+// the path at. It never grants: a version that needs more than the seam's
+// row, or that touches a law of the running version, is Held.
+func judge(std fs.Files, at string, running option.Option[Sources], new Sources) Judgement {
+	let mut weaker = []string{}
+	match running {
+	case option.Some as r:
+		let was = r.Value.Counter
+		if new.Migrate == "" && !sameMeaning(was, new.Counter, "State") {
+			return Refused{Why: "no migration from the running state"}
+		}
+		if !sameMeaning(was, new.Counter, "Signal") {
+			return Refused{Why: "the signals of the seam are changed"}
+		}
+		weaker = weakened(was, new.Counter)
+	case option.None:
+	}
+	let (p, rows) = checked(std, at, running, new, []string{"./counter", "./seam"}) catch {
+	case nb2.CheckFailed as c:
+		return misfit(c.Findings, weaker)
+	case fromcheck.Refused as r:
+		return Refused{Why: r.Why}
+	}
+	let turn = fromcheck.Program(p, "m/seam", "Turn", rows) catch {
+	case fromcheck.Refused as r:
+		return Refused{Why: "not lowered: " + r.Why}
+	}
+	let ran = laws.RunLoadedInterp(laws.Loaded{Program: p, Targets: []string{"m/counter", "m/seam"}, Rows: rows, StdDir: "/std"}, laws.Options{..laws.DefaultOptions(""), RunNative: false})
+	let mut cases = 0
+	for l in ran.Results {
+		if l.InterpStatus != laws.VHolds {
+			return Refused{Why: "law " + l.Name + " does not hold: " + l.InterpWhy + (if l.Input == "" { "" } else { " for " + l.Input })}
+		}
+		cases = cases + l.CasesRun
+	}
+	for name in lawNames(new.Counter) {
+		if !slices.Any(ran.Results, func(l laws.LawResult) bool { l.Name == name || strings.HasSuffix(l.Label, " "+name) }) {
+			return Refused{Why: "law " + name + " was not run"}
+		}
+	}
+	if weaker.Len() > 0 {
+		return Held{Why: "weakens a law: needs a grant (" + strings.Join(weaker, "; ") + ")"}
+	}
+	Fits{Turn: turn, Lowered: size(turn), Cases: cases}
+}
+
+// misfit is what a version's findings say of it: wrong when one stands
+// outside the seam or is no capability; else the seam grants too little.
+func misfit(findings []modcheck.Finding, weaker []string) Judgement {
+	for f in findings {
+		if !strings.HasSuffix(f.File, "seam/seam.ergo") {
+			return Refused{Why: "the checker: " + nb2.FindingLine(f)}
+		}
+	}
+	for f in findings {
+		if f.Code != "S102" {
+			return Refused{Why: "does not fit the seam: " + nb2.FindingLine(f)}
+		}
+	}
+	let also = if weaker.Len() == 0 { "" } else { "; also weakens a law (" + strings.Join(weaker, "; ") + ")" }
+	Held{Why: "needs a grant: " + nb2.FindingLine(findings[0]) + also}
+}
+
+// checked is the version's module checked for targets, with std's extern
+// rows.
+func checked(std fs.Files, at string, running option.Option[Sources], new Sources, targets []string) (load.Program, []nativert.Row) fails nb2.CheckFailed | fromcheck.Refused {
+	let mem = workspace(running, new) catch {
+	case fstest.BadFixture:
+		return fromcheck.Refused{Why: "no workspace"}
+	}
+	with context { fs.Files: mounted{mem: mem, std: std, at: at}, modcheck.Expander: modcheck.NoDerives } {
+		let p = try nb2.Check("/ws", "/std", targets)
+		let externs = fs.Files.ReadFile("/std/native.externs") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return fromcheck.Refused{Why: "cannot read std's native.externs"}
+		}
+		(p, try fromcheck.Rows(externs))
+	}
+}
+
+// size is the instructions of p.
+func size(p mir.Program) int {
+	let mut n = 0
+	for f in p.Funcs {
+		n = n + f.Code.Len()
+	}
+	n
+}

@@ -1,0 +1,156 @@
+import fs
+import fstest
+import option
+
+// seamHead is the package the host itself writes around every version: the
+// one place its code is called, by text. Its functions have no needs and no
+// fails clause, which is the running program's grant: a version whose Step
+// asks for more does not check here, in this file.
+let seamHead = `import m/counter
+import machines
+import strconv
+
+func told(s counter.State) string { counter.Write(s) + "\n" + strconv.Itoa(counter.Count(s)) }
+
+func next(s counter.State, signal string) counter.State {
+	match signal {
+	case "tick":
+		machines.Next(s, counter.Step(s, counter.Tick))
+	case "pause":
+		machines.Next(s, counter.Step(s, counter.Pause))
+	case _:
+		s
+	}
+}
+
+// Turn is the state text after signal, and its count; an empty signal
+// takes over the text of the version before.
+func Turn(text string, signal string) string {
+	if signal == "" {
+		return adopt(text)
+	}
+	let s = counter.Read(text) catch {
+	case counter.Unread:
+		return "unread"
+	}
+	told(next(s, signal))
+}
+
+`
+
+let seamFirst = `func adopt(_ string) string { told(counter.Start) }
+`
+
+let seamSame = `func adopt(text string) string {
+	let s = counter.Read(text) catch {
+	case counter.Unread:
+		return "unread"
+	}
+	told(s)
+}
+
+law CarryKeepsTheState(old running.State) {
+	let s = counter.Read(running.Write(old)) catch {
+	case counter.Unread:
+		return false
+	}
+	counter.Write(s) == running.Write(old) && counter.Count(s) == running.Count(old)
+}
+`
+
+let seamMigrates = `func adopt(text string) string {
+	let old = running.Read(text) catch {
+	case running.Unread:
+		return "unread"
+	}
+	told(counter.Migrate(old))
+}
+
+law MigrationKeepsTheCount(old running.State) {
+	counter.Count(counter.Migrate(old)) == running.Count(old)
+}
+`
+
+// successorText is the native road's program: it takes over the state text
+// of its first argument, then steps by each signal after it.
+let successorText = `import io
+import m/seam
+import os
+import strings
+
+func main() needs io.Console | os.Ambient {
+	let args = os.NewHost().Args()
+	let mut out = seam.Turn(args[0], "")
+	io.Stdout.Println(out)
+	for signal in args[1:args.Len()] {
+		let (text, _) = strings.CutOrAll(out, "\n")
+		out = seam.Turn(text, signal)
+		io.Stdout.Println(out)
+	}
+}
+`
+
+// seamText is the seam of a version over the running one.
+func seamText(running bool, migrates bool) string {
+	if !running {
+		seamHead + seamFirst
+	} else if migrates {
+		"import m/running\n" + seamHead + seamMigrates
+	} else {
+		"import m/running\n" + seamHead + seamSame
+	}
+}
+
+// workspace is the version's module in memory at /ws: counter, the running
+// version as running, the seam, and the successor's main.
+func workspace(running option.Option[Sources], new Sources) fstest.Memory fails fstest.BadFixture {
+	let mut files = Map[string, string]{
+		"/ws/ergo.mod":                 "module m\n",
+		"/ws/counter/counter.ergo":     new.Counter,
+		"/ws/seam/seam.ergo":           seamText(running != option.None, new.Migrate != ""),
+		"/ws/successor/successor.ergo": successorText,
+	}
+	if new.Migrate != "" {
+		files["/ws/counter/migrate.ergo"] = new.Migrate
+	}
+	match running {
+	case option.Some as r:
+		files["/ws/running/running.ergo"] = r.Value.Counter
+	case option.None:
+	}
+	try fstest.MemoryWith(files)
+}
+
+// mounted is mem with std's folder read at /std: std is its Files and at
+// the path that names the folder in it.
+type mounted { mem fstest.Memory, std fs.Files, at string } implements fs.Files
+
+func place(m mounted, path string) (fs.Files, string) {
+	if path == "/std" {
+		return (m.std, m.at)
+	}
+	if path.Len() > 5 && path[0:5] == "/std/" {
+		return (m.std, m.at + path[4:path.Len()])
+	}
+	(m.mem, path)
+}
+
+func ReadFile(m mounted, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (files, p) = place(m, path)
+	try files.ReadFile(p)
+}
+
+func ReadDir(m mounted, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	let (files, p) = place(m, path)
+	try files.ReadDir(p)
+}
+
+func Stat(m mounted, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (files, p) = place(m, path)
+	try files.Stat(p)
+}
+
+func Lstat(m mounted, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let (files, p) = place(m, path)
+	try files.Lstat(p)
+}

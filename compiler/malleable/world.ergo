@@ -1,0 +1,298 @@
+// Package malleable is a prototype of a program that changes while it runs
+// (tmp/orchestrate/wf10/research/MALLEABLE-1222): a host that holds a
+// counter's state as text and the versions it accepted as source, and takes
+// a new version only between two signals.
+
+import compiler/nb2/interp
+import compiler/nb2/mir
+import exec
+import fs
+import option
+import os
+import strings
+
+// Told is what a version says of a state: its text and its count.
+type Told { Text string, Count string }
+
+// Revision is an accepted version: its number, its source, its code, what
+// it was sent and what it said (first of the state it took over), and the
+// interpreter's steps so far, of the take-over and of the signals.
+type Revision { Number int, New Sources, Turn mir.Program, Sent []string, Said []Told, Lowered int, Cases int, Adopted int, Steps int }
+
+// World is the running program: its private list of revisions, the last of
+// which is current. The live state is the last thing the current one said.
+type World { Revisions []Revision }
+
+type Answer = Accepted | Refused | Held
+
+// Accepted is a version that is now current, as revision Number.
+type Accepted { Number int }
+
+func NewWorld() World { World{Revisions: []Revision{}} }
+
+// turnBudget bounds the steps of one turn: a version or a migration that
+// does not end is refused.
+let turnBudget = 1000000
+
+// turned is the turn of code on the state text by signal, and its steps.
+func turned(code mir.Program, text string, signal string) (option.Option[Told], int) {
+	let mut m = interp.New(code, turnBudget)
+	let r = interp.Run(&m, []interp.V{interp.V{..interp.IntV(0), S: text}, interp.V{..interp.IntV(0), S: signal}})
+	let steps = turnBudget - m.Steps
+	if r.Kind != interp.RValue || !strings.Contains(r.V.S, "\n") {
+		return (option.None, steps)
+	}
+	let (next, count) = strings.CutOrAll(r.V.S, "\n")
+	(option.Some[Told]{Value: Told{Text: next, Count: count}}, steps)
+}
+
+func current(w World) Revision { w.Revisions[w.Revisions.Len()-1] }
+
+// Live is the live state as the current revision last said it.
+func Live(w World) Told {
+	let said = current(w).Said
+	said[said.Len()-1]
+}
+
+// Send is one signal to the current revision; a turn that fails leaves the
+// state as it was.
+func Send(w mut World, signal string) {
+	let r = current(*w)
+	let (told, steps) = turned(r.Turn, Live(*w).Text, signal)
+	let now = match told {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		Live(*w)
+	}
+	w.Revisions[w.Revisions.Len()-1] = Revision{..r, Sent: r.Sent.Append(signal), Said: r.Said.Append(now), Steps: r.Steps + steps}
+}
+
+// running is the source of the current revision, none before the first.
+func running(w World) option.Option[Sources] {
+	if w.Revisions.Len() == 0 { option.None } else { option.Some[Sources]{Value: current(w).New} }
+}
+
+// Take gives w the version new as it was judged: a version that fits takes
+// over the live state, on a copy, and becomes current when the count it
+// reads is the count that was there. Any other answer leaves w alone.
+func Take(w mut World, new Sources, j Judgement) Answer {
+	match j {
+	case Refused as r:
+		r
+	case Held as h:
+		h
+	case Fits as f:
+		let first = w.Revisions.Len() == 0
+		let (told, steps) = turned(f.Turn, if first { "" } else { Live(*w).Text }, "")
+		match told {
+		case option.None:
+			Refused{Why: "the live state is not carried over"}
+		case option.Some as t:
+			if !first && t.Value.Count != Live(*w).Count {
+				return Refused{Why: "the live count changes from " + Live(*w).Count + " to " + t.Value.Count}
+			}
+			let number = w.Revisions.Len() + 1
+			w.Revisions = w.Revisions.Append(Revision{Number: number, New: new, Turn: f.Turn, Sent: []string{}, Said: []Told{t.Value}, Lowered: f.Lowered, Cases: f.Cases, Adopted: steps, Steps: 0})
+			Accepted{Number: number}
+		}
+	}
+}
+
+// Propose is Take of new as Roads judges it over the current revision.
+func Propose(w mut World, new Sources) Answer needs Roads { Take(w, new, Roads.Judge(running(*w), new)) }
+
+// Rollback proposes the source of revision number again, as a new one: a
+// state it cannot read needs a conversion back, and there is none.
+func Rollback(w mut World, number int) Answer needs Roads {
+	let back = Sources{Counter: w.Revisions[number-1].New.Counter, Migrate: ""}
+	match Propose(w, back) {
+	case Accepted as a:
+		a
+	case Refused as r:
+		Refused{Why: "rollback to revision \(number): no conversion back from \(current(*w).Number): " + r.Why}
+	case Held as h:
+		Held{Why: "rollback to revision \(number): " + h.Why}
+	}
+}
+
+// Keep is the source of the current revision, as the commit it would be.
+func Keep(w World) string {
+	let r = current(w)
+	let migrate = if r.New.Migrate == "" { "" } else { "--- counter/migrate.ergo\n" + r.New.Migrate }
+	"keep revision \(r.Number)\n--- counter/counter.ergo\n" + r.New.Counter + migrate
+}
+
+// Roads is how a version is judged and how it runs as a native successor.
+type Roads {
+	Judge(running option.Option[Sources], new Sources) Judgement,
+
+	// Successor is the native road: new over running as an executable that
+	// takes over text and answers signals.
+	Successor(running option.Option[Sources], new Sources, text string, signals []string) Handed fails NotStarted,
+
+	// RefusedChangesNothing: over seeded orders of the script's changes and
+	// signals, a refused or a held change leaves the state, the revision and
+	// what each has said as they were, and both kinds of answer happen.
+	law RefusedChangesNothing() {
+		let changes = Changes()
+		let mut known = Map[string, Judgement]{}
+		let mut taken = 0
+		let mut left = 0
+		for seed in 1..41 {
+			let mut w = NewWorld()
+			let mut draw = seed
+			let _ = judgedOnce(&known, &w, changes[0].New)
+			for _ in 0..16 {
+				draw = (draw*1103515245 + 12345) % 2147483648
+				let pick = draw / 65536
+				if pick%3 == 0 {
+					Send(&w, if pick%2 == 0 { "tick" } else { "pause" })
+					continue
+				}
+				let before = seen(w)
+				match judgedOnce(&known, &w, changes[pick/3%changes.Len()].New) {
+				case Accepted:
+					taken = taken + 1
+				case Refused | Held:
+					left = left + 1
+					if seen(w) != before {
+						return false
+					}
+				}
+			}
+		}
+		taken > 0 && left > 0
+	},
+
+	// RoadsAgree: every revision the script makes, started as a native
+	// successor with the state text its predecessor there ended with, says
+	// of that state and after each signal what the interpreter said.
+	law RoadsAgree() {
+		let w = scripted()
+		let mut before = option.Option[Sources](option.None)
+		let mut text = ""
+		for r in w.Revisions {
+			let handed = Roads.Successor(before, r.New, text, r.Sent) catch {
+			case NotStarted:
+				return false
+			}
+			if handed.Said != r.Said {
+				return false
+			}
+			text = handed.Said[handed.Said.Len()-1].Text
+			before = option.Some[Sources]{Value: r.New}
+		}
+		w.Revisions.Len() == 3 && text == Live(w).Text
+	},
+
+	// MigrateKeepsMeaning: whatever the count before change 3, it is the
+	// count after it, and the state's text is another.
+	law MigrateKeepsMeaning() {
+		let changes = Changes()
+		let mut known = Map[string, Judgement]{}
+		for ticks in 0..20 {
+			let mut w = NewWorld()
+			let _ = judgedOnce(&known, &w, changes[0].New)
+			let _ = judgedOnce(&known, &w, changes[1].New)
+			for _ in 0..ticks {
+				Send(&w, "tick")
+			}
+			let before = Live(w)
+			match judgedOnce(&known, &w, changes[2].New) {
+			case Accepted:
+			case Refused | Held:
+				return false
+			}
+			if Live(w).Count != before.Count || Live(w).Text == before.Text {
+				return false
+			}
+		}
+		true
+	},
+
+	// AWiderRowOrAWeakerLawIsHeld: change 6 and each form of change 8 are
+	// held over the revision they are written for, each for its own reason.
+	law AWiderRowOrAWeakerLawIsHeld() {
+		let changes = Changes()
+		let mut w = NewWorld()
+		for k in 0..3 {
+			let _ = Propose(&w, changes[k].New)
+		}
+		for k in []int{5, 7, 8, 9} {
+			match Propose(&w, changes[k].New) {
+			case Accepted | Refused:
+				return false
+			case Held as h:
+				if !strings.HasPrefix(h.Why, if k == 5 { "needs a grant" } else { "weakens a law: needs a grant" }) {
+					return false
+				}
+			}
+		}
+		w.Revisions.Len() == 3
+	},
+}
+
+// judgedOnce is Propose with each judgement asked of Roads once: it depends
+// on the running source and the new one only.
+func judgedOnce(known mut Map[string, Judgement], w mut World, new Sources) Answer needs Roads {
+	let was = match running(*w) {
+	case option.Some as r:
+		r.Value.Counter
+	case option.None:
+		""
+	}
+	let key = was + "\n===\n" + new.Counter + "\n===\n" + new.Migrate
+	let j = match known.Get(key) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		Roads.Judge(running(*w), new)
+	}
+	known[key] = j
+	Take(w, new, j)
+}
+
+// seen is what a watcher sees of w: each revision's number and all it said.
+func seen(w World) string {
+	let mut out = ""
+	for r in w.Revisions {
+		out = out + "\(r.Number):"
+		for t in r.Said {
+			out = out + t.Text + "=" + t.Count + ","
+		}
+	}
+	out
+}
+
+// scripted is the world after the whole script.
+func scripted() World needs Roads {
+	let mut w = NewWorld()
+	for k, c in Changes() {
+		let _ = Propose(&w, c.New)
+		for s in Signals(k) {
+			Send(&w, s)
+		}
+	}
+	w
+}
+
+// Here is Roads in this process: std's files and the path that names its
+// folder in them, and the folder and the capabilities a successor is
+// written and started with.
+type Here { Std fs.Files, At string, Dir string, Writes fs.Writes, Runner exec.Runner } implements Roads
+
+func Judge(h Here, running option.Option[Sources], new Sources) Judgement { judge(h.Std, h.At, running, new) }
+
+func Successor(h Here, running option.Option[Sources], new Sources, text string, signals []string) Handed fails NotStarted {
+	let image = try imageOf(h.Std, h.At, running, new)
+	with context { fs.Writes: h.Writes, exec.Runner: h.Runner } { try started(image, h.Dir, text, signals) }
+}
+
+// inTestFolder is Here for a law case: its folder, and std read only. A
+// case starts programs because the native road is one.
+func inTestFolder() Here needs os.TestAmbient {
+	Here{Std: fs.NewTestStd(), At: ".", Dir: TestFolder(), Writes: fs.NewTestHost(), Runner: exec.NewTestHost()}
+}
+
+let onTestHost = context needs os.TestAmbient { Roads: inTestFolder() }

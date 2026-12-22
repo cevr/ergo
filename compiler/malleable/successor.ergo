@@ -1,0 +1,71 @@
+import compiler/nb2
+import compiler/nb2/backend
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import exec
+import fs
+import option
+import strings
+
+// NotStarted is a successor that did not run, and where it stopped.
+type NotStarted { Why string }
+
+// Image is a version as a native executable: its bytes and the
+// instructions it was emitted from.
+type Image { Bytes string, Lowered int }
+
+// Handed is what a successor said, a state text and its count for the state
+// it took over and each signal after it, and its image's size and
+// instructions.
+type Handed { Said []Told, Bytes int, Lowered int }
+
+let successorMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute}
+
+// imageOf is new over the running version as a native executable.
+func imageOf(std fs.Files, at string, running option.Option[Sources], new Sources) Image fails NotStarted {
+	let (p, rows) = checked(std, at, running, new, []string{"./successor"}) catch {
+	case nb2.CheckFailed as c:
+		return NotStarted{Why: "check: " + nb2.FindingLine(c.Findings[0])}
+	case fromcheck.Refused as r:
+		return NotStarted{Why: r.Why}
+	}
+	let program = fromcheck.Program(p, "m/successor", "main", rows) catch {
+	case fromcheck.Refused as r:
+		return NotStarted{Why: "lower: " + r.Why}
+	}
+	let runtime = backend.PrebuiltFor(emit.LinuxAmd64) catch {
+	case backend.Refused as r:
+		return NotStarted{Why: "runtime: " + r.Why}
+	}
+	let image = emit.NativeFor(emit.LinuxAmd64, program, runtime) catch {
+	case emit.NotEmitted as n:
+		return NotStarted{Why: "emit: " + n.Op + ": " + n.Why}
+	}
+	Image{Bytes: image.Text(), Lowered: size(program)}
+}
+
+// started is image run in dir on the state text and signals, in at most 1 GB
+// of address space (the kernel's limit, set by prlimit).
+func started(image Image, dir string, text string, signals []string) Handed fails NotStarted needs fs.Writes | exec.Runner {
+	let path = dir + "/successor"
+	fs.Writes.WriteFileMode(path, image.Bytes, successorMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return NotStarted{Why: "cannot write " + path}
+	}
+	let ran = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=1073741824", "--", path, text}.Concat(signals))) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return NotStarted{Why: "cannot run " + path}
+	}
+	if ran.Status != 0 {
+		return NotStarted{Why: "exit \(ran.Status): " + ran.Stderr}
+	}
+	let lines = strings.Split(strings.TrimSpace(ran.Stdout), "\n")
+	if lines.Len() != 2*(signals.Len()+1) {
+		return NotStarted{Why: "said " + ran.Stdout}
+	}
+	let mut said = []Told{}
+	for i in 0..signals.Len()+1 {
+		said = said.Append(Told{Text: lines[2*i], Count: lines[2*i+1]})
+	}
+	Handed{Said: said, Bytes: image.Bytes.Len(), Lowered: image.Lowered}
+}
