@@ -1,0 +1,15 @@
+// SCRATCH: writes the recorder's lines to its one argument.
+import fs
+import io
+import net
+import os
+import rpc
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Writes: fs.NewHost() } {
+		fs.Writes.WriteFile(os.Process.Args()[0], rpc.ScratchRecord(net.NewHost())) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 1, Message: "not written"}
+		}
+	}
+}
