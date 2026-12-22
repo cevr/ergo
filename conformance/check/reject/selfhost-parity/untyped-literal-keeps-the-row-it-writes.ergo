@@ -1,0 +1,43 @@
+// A function literal with untyped parameters keeps the rows it writes: its
+// parameters are its context's, its fails and needs clauses are its own, so
+// it is refused where a function that cannot fail, or that needs nothing, is
+// taken (call.go funcLit: the literal's signature, then the assignment). The
+// callee is generic or not, and the literal stands before or after the
+// argument that fixes the type. A row the parameter takes is no finding.
+
+type NotFound { ID int }
+
+type Clock {
+	Now() int,
+}
+
+func hold(v func(n int) int, n int) int { v(n) }
+
+func holdLast(n int, v func(n int) int) int { v(n) }
+
+func holdAny[S](v func(s S) int, s S) int { v(s) }
+
+func holdAnyLast[S](s S, v func(s S) int) int { v(s) }
+
+func holdFails(v func(n int) int fails NotFound, n int) int fails NotFound { try v(n) }
+
+func holdAnyFails[S, F](v func(s S) int fails F, s S) int fails F { try v(s) }
+
+func holdAnyNeeds[S, R](v func(s S) int needs R, s S) int needs R { v(s) }
+
+func taken(n int) int fails NotFound {
+	try holdFails(func(x) int fails NotFound { x }, n) + try holdAnyFails(func(x) int fails NotFound { x }, n)
+}
+
+func timed(n int) int needs Clock { holdAnyNeeds(func(x) int needs Clock { x + Clock.Now() }, n) }
+
+func main() {
+	_ = hold(func(x) int fails NotFound { x }, 1)                   // want S108 "as func(int) int in argument: its error row {NotFound} is wider than {}"
+	_ = holdLast(1, func(x) int fails NotFound { x })               // want S108 "as func(int) int in argument: its error row {NotFound} is wider than {}"
+	_ = holdAny(func(x) int fails NotFound { x }, 1)                // want S108 "this function literal cannot be func(int) int: its error row {NotFound} is wider than {}"
+	_ = holdAnyLast(1, func(x) int fails NotFound { x })            // want S108 "this function literal cannot be func(int) int: its error row {NotFound} is wider than {}"
+	_ = hold(func(x) int needs Clock { x + Clock.Now() }, 1)        // want S108 "as func(int) int in argument: its capability row {Clock} is wider than {}"
+	_ = holdLast(1, func(x) int needs Clock { x + Clock.Now() })    // want S108 "as func(int) int in argument: its capability row {Clock} is wider than {}"
+	_ = holdAny(func(x) int needs Clock { x + Clock.Now() }, 1)     // want S108 "this function literal cannot be func(int) int: its capability row {Clock} is wider than {}"
+	_ = holdAnyLast(1, func(x) int needs Clock { x + Clock.Now() }) // want S108 "this function literal cannot be func(int) int: its capability row {Clock} is wider than {}"
+}
