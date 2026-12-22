@@ -1,0 +1,355 @@
+# go1.27.4
+# Go's answers for std/exec's detached processes, terminals, pipes and interactive runs, recorded once while Go lived by the scratch program of unit STD-EXEC-DETACHED-PTY-AND-MEMORY-BODIES-HOLD-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1.
+# A line is STEP ARGS, a tab, and Go's answer; "=" starts a section on fresh tables that know the programs cat and worker. In an argument "-" is empty and \n, \s and \t are a line feed, a space and a tab; in an answer \n and \t are.
+# Nothing is normalised: the memory tables number pids from 1000 and descriptors from 100, and no step starts a host process.
+# An outcome is KIND STATUS SIGNAL NOTCHILD [REASON], kind 0 running, 1 exited, 2 unavailable; a sink is 0 inherit, 1 discard, 2 a file, 3 the caller, 4 standard output.
+# hostpoll, hostwait PID START: ExecPollDetached and ExecWaitDetached.
+# replay STATUS CALLER o:TEXT|e:TEXT...: ExecReplay's Running read to its end.
+# spawn NAME OUT ERR; alive, poll, wait, kill, notchild PID START; complete, waitend PID START STATUS SIGNAL: MemSessions' detached processes; waitend parks a wait, then completes.
+# pty; repty, ptysize, ptyread, ptyclose FD; ptyresize FD ROWS COLS X Y; ptywrite FD TEXT: its terminals. pipe, repipe, piperead, pipewrite, pipeclose: its pipes.
+# tpty, tclose, twrite, tread, tstart NAME STDIN FD, tspawn NAME STDIN FD, tcomplete, tkill, tpoll: its processes on a terminal.
+# istart NAME STDIN OUT ERR; iwrite, ieof, istatus, iclose, idetach, itakein, itakeout, itakeerr, ifree, iinto PID; ipipewrite, ipiperead, ipipeclose FD: its interactive runs and their detached runs.
+# hbegin OUT ERR TEXT: Detach of a cat given TEXT; hinfo, hout, herr, htakein, htakeout, htakeerr, hclose, hinto: its DetachedRun; hopen FD: whether the descriptor is still open.
+= host: polls and waits of pids no Spawn gave
+hostpoll 0 0	2 0 0 true [invalid pid]
+hostpoll 0 4	2 0 0 true [invalid pid]
+hostpoll -1 0	2 0 0 true [invalid pid]
+hostpoll -7 3	2 0 0 true [invalid pid]
+hostpoll 1 -1	2 0 0 true [process exited or start time mismatch]
+hostwait 0 0	2 0 0 true [invalid pid]
+hostwait 0 4	2 0 0 true [invalid pid]
+hostwait -1 0	2 0 0 true [invalid pid]
+hostwait -7 3	2 0 0 true [invalid pid]
+= replays: a recorded run read back
+replay 0 true	pid 0 wait 0 stop 0
+replay 3 false	pid 0 wait 3 stop 3
+replay 0 true o:-	pid 0 wait 0 stop 0
+replay 0 true o:one\n	pid 0 false:3:one wait 0 stop 0
+replay 0 true e:one\n	pid 0 true:3:one wait 0 stop 0
+replay 7 true o:one e:two\n o:- e:-	pid 0 true:3:two false:3:one wait 7 stop 7
+replay 7 false o:one e:two\n o:- e:-	pid 0 wait 7 stop 7
+replay 0 true o:a\nb e:c\nd o:e\n o:- e:-	pid 0 false:1:a true:1:c false:2:be true:1:d wait 0 stop 0
+replay 0 true o:a\nb e:c\nd o:e\n e:f o:- e:-	pid 0 false:1:a true:1:c false:2:be true:2:df wait 0 stop 0
+replay 137 true o:\n\n e:\n o:- e:-	pid 0 false:0: false:0: true:0: wait 137 stop 137
+replay 255 true o:h\sé\t世 e:- o:-	pid 0 false:8:h é\t世 wait 255 stop 255
+replay -1 true o:x\n e:y\n o:- e:-	pid 0 false:1:x true:1:y wait -1 stop -1
+replay 1 true e:first\n o:second\n e:third\n o:fourth\n	pid 0 true:5:first false:6:second true:5:third false:6:fourth wait 1 stop 1
+= detached: a spawn's sinks and programs
+spawn cat 1 1	ok 1000 1000 cat
+spawn worker 0 0	ok 1001 1001 worker
+spawn cat 2 2	ok 1002 1002 cat
+spawn cat 1 4	ok 1003 1003 cat
+spawn nope 1 1	NotFound [nope]
+spawn - 1 1	NotFound []
+spawn cat 3 1	Failed cat: a detached program has no caller to read it (ToCaller)
+spawn cat 1 3	Failed cat: a detached program has no caller to read it (ToCaller)
+spawn cat 4 1	Failed cat: stdout: ToStdout is a sink of standard error, and standard output cannot go to itself
+spawn cat 4 3	Failed cat: a detached program has no caller to read it (ToCaller)
+spawn nope 3 4	NotFound [nope]
+spawn worker 1 1	ok 1004 1004 worker
+= detached: outcomes
+spawn cat 1 1	ok 1000 1000 cat
+spawn worker 1 1	ok 1001 1001 worker
+spawn cat 1 1	ok 1002 1002 cat
+spawn cat 1 1	ok 1003 1003 cat
+poll 1000 1000	0 0 0 false []
+alive 1000 1000	true
+poll 1000 1001	2 0 0 true [start time mismatch]
+alive 1000 1001	false
+wait 1000 1001	2 0 0 true [start time mismatch]
+poll 0 0	2 0 0 true [invalid pid]
+poll -3 1000	2 0 0 true [invalid pid]
+wait -3 1000	2 0 0 true [invalid pid]
+alive 0 0	false
+alive -3 1000	false
+poll 424242 1	2 0 0 true [unknown detached process]
+wait 424242 1	2 0 0 true [unknown detached process]
+alive 424242 1	false
+complete 1000 1001 5 0	ok
+poll 1000 1000	0 0 0 false []
+complete 1000 1000 5 0	ok
+poll 1000 1000	1 5 0 false []
+wait 1000 1000	1 5 0 false []
+alive 1000 1000	false
+complete 1000 1000 6 1	ok
+kill 1000 1000	ok
+poll 1000 1000	1 5 0 false []
+poll 1000 1001	2 0 0 true [start time mismatch]
+kill 1001 1000	ok
+poll 1001 1001	0 0 0 false []
+kill 1001 1001	ok
+poll 1001 1001	1 137 9 false []
+wait 1001 1001	1 137 9 false []
+alive 1001 1001	false
+complete 1001 1001 0 0	ok
+poll 1001 1001	1 137 9 false []
+notchild 1002 1000	ok
+poll 1002 1002	0 0 0 false []
+notchild 1002 1002	ok
+poll 1002 1002	2 0 0 true [detached process exited outside this process]
+wait 1002 1002	2 0 0 true [detached process exited outside this process]
+alive 1002 1002	false
+kill 1002 1002	ok
+complete 1002 1002 4 0	ok
+poll 1002 1002	2 0 0 true [detached process exited outside this process]
+waitend 1003 1003 9 0	1 9 0 false []
+poll 1003 1003	1 9 0 false []
+notchild 1003 1003	ok
+poll 1003 1003	2 0 0 true [detached process exited outside this process]
+complete 0 0 1 1	ok
+kill 424242 1	ok
+notchild 424242 1	ok
+spawn cat 1 1	ok 1004 1004 cat
+complete 1004 1004 -60 15	ok
+poll 1004 1004	1 -60 15 false []
+spawn cat 1 1	ok 1005 1005 cat
+waitend 1005 1005 143 15	1 143 15 false []
+= terminals: size, bytes, duplicates and closes
+pty	100 [/dev/mempty/100]
+ptysize 100	24 80 0 0
+ptyresize 100 40 120 0 0	ok
+ptysize 100	40 120 0 0
+ptyresize 100 50 132 800 600	ok
+ptysize 100	50 132 800 600
+ptyresize 100 0 80 0 0	Failed pty: invalid terminal window size
+ptyresize 100 24 0 0 0	Failed pty: invalid terminal window size
+ptyresize 100 -1 80 0 0	Failed pty: invalid terminal window size
+ptyresize 100 70000 80 0 0	Failed pty: invalid terminal window size
+ptyresize 100 24 80 -1 0	Failed pty: invalid terminal window size
+ptysize 100	50 132 800 600
+ptywrite 100 one\n	ok
+ptywrite 100 two	ok
+ptyread 100	read [one\ntwo]
+ptywrite 100 -	ok
+repty 100	101 []
+ptywrite 101 through\sa\sduplicate	ok
+ptyread 100	read [through a duplicate]
+ptyresize 101 10 20 30 40	ok
+ptysize 100	10 20 30 40
+ptyclose 100	ok -1
+ptyclose 100	ok -1
+ptysize 100	Failed pty: PTY is closed
+ptyresize 100 24 80 0 0	Failed pty: PTY is closed
+ptywrite 100 x	Failed pty: PTY is closed
+ptyread 100	Failed pty: PTY is closed
+repty 100	Failed pty: invalid or closed PTY descriptor
+ptysize 101	10 20 30 40
+ptywrite 101 still\sopen	ok
+ptyread 101	read [still open]
+ptyclose 101	ok -1
+repty 101	Failed pty: invalid or closed PTY descriptor
+repty 999	Failed pty: invalid or closed PTY descriptor
+repty -1	Failed pty: invalid or closed PTY descriptor
+pty	102 [/dev/mempty/102]
+ptysize 102	24 80 0 0
+repipe 102	Failed pipe: invalid or closed pipe descriptor
+= pipes: ends, duplicates and closes
+pipe	100 101
+pipewrite 101 one\n	ok
+pipewrite 101 two	ok
+piperead 100	read [one\ntwo]
+pipewrite 100 x	Failed pipe: pipe descriptor is read-only
+piperead 101	Failed pipe: pipe descriptor is write-only
+repipe 101	102
+repipe 100	103
+pipewrite 102 through\sa\sduplicate	ok
+piperead 103	read [through a duplicate]
+pipeclose 101	ok -1
+pipeclose 101	ok -1
+pipewrite 101 x	Failed pipe: pipe is closed
+repipe 101	Failed pipe: invalid or closed pipe descriptor
+pipewrite 102 last	ok
+pipeclose 102	ok -1
+piperead 100	read [last]
+piperead 100	read []
+piperead 103	read []
+pipeclose 100	ok -1
+piperead 100	Failed pipe: pipe is closed
+piperead 103	read []
+pipeclose 103	ok -1
+repipe 103	Failed pipe: invalid or closed pipe descriptor
+repipe 999	Failed pipe: invalid or closed pipe descriptor
+repty 100	Failed pty: invalid or closed PTY descriptor
+pipe	104 105
+pipeclose 104	ok -1
+pipewrite 105 broken	Failed pipe: broken pipe
+pty	106 [/dev/mempty/106]
+pipe	107 108
+repipe 106	Failed pipe: invalid or closed pipe descriptor
+repty 107	Failed pty: invalid or closed PTY descriptor
+= terminal processes: starts, spawns, echo and ends
+tpty	100
+tstart nope - 100	NotFound [nope]
+tstart - - 100	NotFound []
+tstart cat text 100	Failed cat: PTY command cannot specify buffered Stdin; write to PTY directly
+tspawn nope text 100	NotFound [nope]
+tspawn worker text 100	Failed worker: PTY command cannot specify buffered Stdin; write to PTY directly
+tstart cat - 999	Failed cat: PTY does not belong to this provider or is closed
+tspawn cat - 999	Failed cat: PTY does not belong to this provider or is closed
+twrite 100 before\n	ok
+tread 100	read [before\n]
+tstart cat - 100	ok 1000
+tpoll 1000 1000	0 0 0 false []
+twrite 100 echoed\n	ok
+tread 100	read [echoed\n]
+tpoll 1000 999	2 0 0 true [start time mismatch]
+tpoll 0 0	2 0 0 true [invalid pid]
+tpoll 4242 4242	2 0 0 true [unknown detached process]
+tcomplete 1000 999 3 0	ok
+tpoll 1000 1000	0 0 0 false []
+twrite 100 unread	ok
+tcomplete 1000 1000 3 0	ok
+tpoll 1000 1000	1 3 0 false []
+tread 100	read [unread]
+tread 100	read []
+twrite 100 late	Failed pty: PTY slave has closed
+tcomplete 1000 1000 4 1	ok
+tkill 1000 1000	ok
+tpoll 1000 1000	1 3 0 false []
+tpty	101
+tspawn worker - 101	ok 1001 1001 worker
+tkill 1001 1000	ok
+tpoll 1001 1001	0 0 0 false []
+tkill 1001 1001	ok
+tpoll 1001 1001	1 137 9 false []
+twrite 101 late	Failed pty: PTY slave has closed
+tread 101	read []
+tclose 101	ok
+tclose 101	ok
+twrite 101 x	Failed pty: PTY is closed
+tread 101	Failed pty: PTY is closed
+tspawn cat - 101	Failed cat: PTY does not belong to this provider or is closed
+tpty	102
+tspawn cat - 102	ok 1002 1002 cat
+tspawn cat - 102	ok 1003 1003 cat
+tclose 102	ok
+tpoll 1002 1002	0 0 0 false []
+tpoll 1003 1003	0 0 0 false []
+tcomplete 1002 1002 0 0	ok
+tkill 1003 1003	ok
+tpoll 1003 1003	1 137 9 false []
+= interactive: refusals
+istart nope - 3 3	NotFound [nope]
+istart - - 3 3	NotFound []
+istart cat text 3 3	Failed cat: interactive start cannot specify buffered Stdin; use WriteStdin
+istart cat - 4 1	Failed cat: stdout: ToStdout is a sink of standard error, and standard output cannot go to itself
+istart nope text 4 1	NotFound [nope]
+istart cat text 4 1	Failed cat: interactive start cannot specify buffered Stdin; use WriteStdin
+istart cat - 1 1	ok 1000
+= interactive: a detach hands the buffered bytes and the pipes
+istart cat - 3 3	ok 1000
+iwrite 1000 one\n	ok
+iwrite 1000 two	ok
+istatus 1000	false 0 0
+idetach 1000	ok 1000 1000 cat out [one\ntwo] err []
+idetach 1000	Failed cat: process has already finished or detached
+iwrite 1000 x	Failed cat: process has no writable stdin pipe
+ieof 1000	Failed cat: process has no open stdin pipe
+itakein 1000	fd 100
+itakein 1000	none
+itakeout 1000	fd 101
+itakeout 1000	none
+itakeerr 1000	fd 102
+ipipewrite 100 three\n	ok
+ipiperead 101	read [three\n]
+ipiperead 100	Failed pipe: pipe descriptor is write-only
+ipipewrite 101 x	Failed pipe: pipe descriptor is read-only
+istatus 1000	false 0 0
+ipipewrite 100 four	ok
+ipipeclose 100	ok
+istatus 1000	true 0 0
+ipipewrite 100 x	Failed pipe: pipe is closed
+ipiperead 101	read [four]
+ipiperead 101	read []
+ipiperead 102	read []
+ipipeclose 101	ok
+ipiperead 101	Failed pipe: pipe is closed
+ifree 1000	ok
+iinto 1000	ok 1000 1000 cat
+= interactive: a detach frees the pipes not taken
+istart cat - 3 1	ok 1000
+iwrite 1000 kept	ok
+idetach 1000	ok 1000 1000 cat out [kept] err []
+itakeout 1000	fd 101
+ifree 1000	ok
+istatus 1000	true 0 0
+itakein 1000	none
+itakeerr 1000	none
+istart worker - 1 3	ok 1001
+idetach 1001	ok 1001 1001 worker out [] err []
+itakeout 1001	none
+itakeerr 1001	fd 103
+iinto 1001	ok 1001 1001 worker
+istatus 1001	true 0 0
+itakein 1001	none
+= interactive: an end of input ends the run
+istart cat - 3 4	ok 1000
+iwrite 1000 a\n	ok
+ieof 1000	ok
+istatus 1000	true 0 0
+ieof 1000	Failed cat: process has no open stdin pipe
+iwrite 1000 x	Failed cat: process has no writable stdin pipe
+idetach 1000	Failed cat: process has already exited
+istart cat - 1 1	ok 1001
+iwrite 1001 lost	ok
+idetach 1001	ok 1001 1001 cat out [] err []
+itakein 1001	fd 100
+itakeout 1001	none
+itakeerr 1001	none
+ipipeclose 100	ok
+istatus 1001	true 0 0
+istart cat - 3 3	ok 1002
+iclose 1002	ok
+istatus 1002	true 137 9
+= detached run: a taken pipe outlives the close
+hbegin 3 3 pre\n	ok
+hinfo	ok 1000 1000 cat
+hout	out [pre\n]
+herr	err []
+htakeout	fd 101
+htakeout	none
+hopen 100	true
+hopen 101	true
+hopen 102	true
+hclose	ok
+hopen 100	false
+hopen 101	true
+hopen 102	false
+htakein	none
+htakeout	none
+htakeerr	none
+hinfo	ok 1000 1000 cat
+hout	out [pre\n]
+herr	err []
+hclose	ok
+= detached run: into a detached process
+hbegin 3 1 text	ok
+htakein	fd 100
+htakeerr	none
+hinto	ok 1000 1000 cat
+hopen 100	true
+hopen 101	false
+hinto	ok 1000 1000 cat
+htakeout	none
+= detached run: no output pipe
+hbegin 1 3 lost	ok
+hout	out []
+htakeout	none
+htakeerr	fd 101
+htakein	fd 100
+hclose	ok
+hopen 100	true
+hopen 101	true
+= detached run: every pipe untaken
+hbegin 3 3 -	ok
+hout	out []
+hclose	ok
+hopen 100	false
+hopen 101	false
+hopen 102	false
+= detached run: stdin alone
+hbegin 1 1 lost	ok
+htakeout	none
+htakeerr	none
+hinto	ok 1000 1000 cat
+hopen 100	false

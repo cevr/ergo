@@ -76,10 +76,10 @@ The program is a module of packages (`ergo.mod`: `module idletimer`), in the Go 
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/idle-timer/cmd/idle-timer < examples/idle-timer/cases/lobby/stdin
 ./bin/ergo test examples/idle-timer/display
-go run ./scripts/examples idle-timer
+./bin/ergo test ./examples/idle-timer/cmd/idle-timer --cases examples/idle-timer/cases
 ```
 
 ## Cases

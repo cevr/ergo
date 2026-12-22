@@ -40,6 +40,9 @@ extern int64_t ergo_exec_fd_write(int64_t fd, const uint8_t *buf, int64_t len, i
 extern int64_t ergo_exec_fd_dup(int64_t fd, int64_t *new_fd);
 extern int64_t ergo_exec_fd_close(int64_t fd);
 
+/* ergo_exec_darwin_bound_child.c, built beside this test. */
+#define BOUND_CHILD "./ergo_exec_darwin_bound_child_bin"
+
 static int failures;
 
 #define LAW(name, cond)                                                                        \
@@ -202,10 +205,18 @@ static void laws_wrapper(void) {
     drop_run(r);
 
     q.n = 0;
-    const char *a3[] = {"-c", "try:\n    bytearray(256*1024*1024)\nexcept MemoryError:\n    raise SystemExit(7)"};
-    cmd(&q, "sh", "", "", 2, a3);
+    cmd(&q, "sh", "", "", 0, NULL);
     add(&q, "__ERGO_PROCESS_WRAP=1");
-    add(&q, "__ERGO_PROCESS_TARGET=python3");
+    add(&q, "__ERGO_PROCESS_TARGET=" BOUND_CHILD);
+    r = ergo_exec_run((const uint8_t *)q.p, q.n);
+    LAW("wrapper-without-a-bound-allocates",
+        r.kind == 0 && r.status == 0 && text_is(r.out, "") && text_is(r.err, ""));
+    drop_run(r);
+
+    q.n = 0;
+    cmd(&q, "sh", "", "", 0, NULL);
+    add(&q, "__ERGO_PROCESS_WRAP=1");
+    add(&q, "__ERGO_PROCESS_TARGET=" BOUND_CHILD);
     add(&q, "__ERGO_PROCESS_BYTES=134217728");
     alarm(20);
     r = ergo_exec_run((const uint8_t *)q.p, q.n);
