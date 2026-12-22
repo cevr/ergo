@@ -1000,15 +1000,18 @@ func mutantsCheckTouchedChanges(root string, base string) Map[string, bool] fail
 // testdata/mutants.json and no .ergo file as that ledger's packages, as
 // stage 0's discoverMutantLedgers selects such a folder's ledger: the
 // folders of its .ergo rows' files, each found from the nearest folder at
-// or above the target that holds the row's file. Every other target,
-// and a ledger with no such row, stays as it is.
+// or above the target that holds the row's file. A folder that is a
+// ledger alone (mutantBareLedger) with no such row names no package
+// (mutantBareInputs reads it). Every other target stays as it is.
 func mutantLedgerTargets(workDir string, targets []string) []string needs fs.Files {
 	let mut out = []string{}
 	for t in targets {
 		let dir = if filepath.IsAbs(t) { t } else { filepath.Join([]string{workDir, t}) }
 		let pkgs = mutantLedgerPackages(dir)
 		if pkgs.Len() == 0 {
-			out = out.Append(t)
+			if mutantBareLedger(dir) == "" {
+				out = out.Append(t)
+			}
 			continue
 		}
 		for p in pkgs {
@@ -1065,6 +1068,22 @@ func mutantLedgerPackages(dir string) []string needs fs.Files {
 	out
 }
 
+// mutantsDiscover is driver.Discover of targets, or a store with no package
+// when there is none (every target is a ledger alone): Discover would read
+// no target as the default one.
+func mutantsDiscover(workDir string, targets []string) driver.PkgStore fails driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	if targets.Len() > 0 {
+		return try driver.Discover(workDir, targets)
+	}
+	let root = match driver.FindWorkRoot(workDir) {
+	case option.Some{Value: r}:
+		r
+	case option.None:
+		workDir
+	}
+	driver.NewPkgStore(root, workDir)
+}
+
 // RunMutants executes `ergo mutants` with an empty scripted runner context.
 func RunMutants(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
@@ -1083,12 +1102,9 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		io.Stdout.Print(WorkspaceSubHelp("mutants", "mutants [PATH...] [--list] [--derived] [--strict] [--json] [-k PATTERN] [--skip PATTERN] [--check-touched REV] [--memory SIZE] [--deadline DURATION]", "Verify mutant ledgers and derived mutations against tests and laws."))
 		return 0
 	}
-	let effTargets = mutantLedgerTargets(workDir, if opts.Paths.Len() == 0 {
-		[]string{driver.ResolveTargetDefault(workDir)}
-	} else {
-		opts.Paths
-	})
-	let store = driver.Discover(workDir, effTargets) catch {
+	let targets = if opts.Paths.Len() == 0 { []string{driver.ResolveTargetDefault(workDir)} } else { opts.Paths }
+	let effTargets = mutantLedgerTargets(workDir, targets)
+	let store = mutantsDiscover(workDir, effTargets) catch {
 	case driver.DiscoverError as de:
 		emitMutantsError(opts.Json, de.Path+": "+de.Reason)
 		return 2
@@ -1121,11 +1137,18 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 	}
 
 	let stdDir = stdroot.Find(opts.StdDir, envListToMap(environ), exe, store.Root, workDir)
-	let (pkgInputs, loadedPkgs, oblSpecs) = prepareMutantInputs(store, obStore, workDir, stdDir, opts.Derived && opts.CheckTouched == "") catch {
+	let (srcInputs, srcPkgs, oblSpecs) = prepareMutantInputs(store, obStore, workDir, stdDir, opts.Derived && opts.CheckTouched == "") catch {
 	case mutantsFail as mf:
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
 	}
+	let (bareInputs, barePkgs) = mutantBareInputs(targets, store.Root, workDir, srcPkgs) catch {
+	case mutantsFail as mf:
+		emitMutantsError(opts.Json, mf.Message)
+		return mf.Code
+	}
+	let pkgInputs = srcInputs.Concat(bareInputs)
+	let loadedPkgs = srcPkgs.Concat(barePkgs)
 	if opts.CheckApply {
 		let issues = mutantCheckApply(store.Root, workDir, loadedPkgs, opts.Filter, opts.Skip) catch {
 		case testplan.PatternError as pe:
@@ -1163,53 +1186,56 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		return 0
 	}
 
-	let checkRep = executeCheck(
-		CheckOptions{
-			Paths:     effTargets,
-			Strict:    false,
-			Json:      opts.Json,
-			Fresh:     opts.Fresh,
-			Jobs:      opts.Jobs,
-			JobsSet:   true,
-			Seed:      opts.Seed,
-			StdDir:    stdDir,
-			SelfExe:   exe,
-			EvalSteps: 0,
-			EvalBytes: 0,
-			Help:      false,
-			HelpAll:   false,
-		},
-		workDir,
-		environ,
-	) catch {
-	case driver.DiscoverError as de:
-		emitMutantsError(opts.Json, de.Path+": "+de.Reason)
-		return 2
-	case driver.ParseError as pe:
-		emitMutantsError(opts.Json, driver.FormatParseError(pe))
-		return 1
-	case driver.CycleError as ce:
-		emitMutantsError(opts.Json, driver.FormatCycle(ce))
-		return 1
-	case fs.NotFound as nf:
-		emitMutantsError(opts.Json, nf.Path+": not found")
-		return 2
-	case fs.Denied as dn:
-		emitMutantsError(opts.Json, dn.Path+": permission denied")
-		return 2
-	case fs.Failed as ff:
-		emitMutantsError(opts.Json, ff.Path+": "+ff.Reason)
-		return 2
-	}
-	if !checkRep.Checked {
-		if opts.Json {
-			emitCheckReport(checkRep, true)
-		} else {
-			for d in checkRep.Diagnostics {
-				io.Stderr.Eprintln(d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + d.Code + ": " + d.Message)
-			}
+	// A ledger alone has no package to check.
+	if effTargets.Len() > 0 {
+		let checkRep = executeCheck(
+			CheckOptions{
+				Paths:     effTargets,
+				Strict:    false,
+				Json:      opts.Json,
+				Fresh:     opts.Fresh,
+				Jobs:      opts.Jobs,
+				JobsSet:   true,
+				Seed:      opts.Seed,
+				StdDir:    stdDir,
+				SelfExe:   exe,
+				EvalSteps: 0,
+				EvalBytes: 0,
+				Help:      false,
+				HelpAll:   false,
+			},
+			workDir,
+			environ,
+		) catch {
+		case driver.DiscoverError as de:
+			emitMutantsError(opts.Json, de.Path+": "+de.Reason)
+			return 2
+		case driver.ParseError as pe:
+			emitMutantsError(opts.Json, driver.FormatParseError(pe))
+			return 1
+		case driver.CycleError as ce:
+			emitMutantsError(opts.Json, driver.FormatCycle(ce))
+			return 1
+		case fs.NotFound as nf:
+			emitMutantsError(opts.Json, nf.Path+": not found")
+			return 2
+		case fs.Denied as dn:
+			emitMutantsError(opts.Json, dn.Path+": permission denied")
+			return 2
+		case fs.Failed as ff:
+			emitMutantsError(opts.Json, ff.Path+": "+ff.Reason)
+			return 2
 		}
-		return 1
+		if !checkRep.Checked {
+			if opts.Json {
+				emitCheckReport(checkRep, true)
+			} else {
+				for d in checkRep.Diagnostics {
+					io.Stderr.Eprintln(d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + d.Code + ": " + d.Message)
+				}
+			}
+			return 1
+		}
 	}
 
 	let evals = executeMutantPlan(plan, loadedPkgs, store.Root, workDir, environ, exe, namedOnly, opts.Bound) catch {
@@ -1222,6 +1248,10 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		io.Stdout.Println(mutants.FormatReportJSON(summary))
 	} else {
 		io.Stdout.Print(mutants.FormatReportText(summary))
+	}
+	let left = slices.Filter(evals, func(ev mutants.MutantEvaluation) bool { ev.SkippedReason == mutantsLeftToGo }).Len()
+	if left > 0 && !opts.Json {
+		io.Stderr.Eprintln("mutants: " + strconv.Itoa(left) + " rows " + mutantsLeftToGo)
 	}
 	let mut unjudged = 0
 	for ev in evals {
@@ -1443,19 +1473,41 @@ func mergeSharedOrFail(ledgerPath string, ledger mutants.LedgerData, shared []mu
 }
 
 // mutantRowIsErgo reports whether row names a .ergo file: the Ergo runner
-// judges it. Every other row (C, C++, shell, TypeScript) is the Go runner's
-// (go run ./scripts/mutants).
+// judges it, whatever its killers.
 func mutantRowIsErgo(row mutants.MutantRow) bool {
 	strings.HasSuffix(row.File, ".ergo")
 }
 
-// splitMutantRows keeps the ledger rows this runner judges (.ergo files)
-// and the rows left to the Go runner, in ledger order.
+// mutantKillerIsCommand reports whether killer is a command run in the
+// repository copy and judged by its status: command:NAME, a command of the
+// row's ledger or the shared table, or make:DIR:TARGET, a make target.
+func mutantKillerIsCommand(killer string) bool {
+	strings.HasPrefix(killer, "command:") || strings.HasPrefix(killer, "make:")
+}
+
+// mutantKillersAreCommands reports whether killers names one and each is a
+// command (mutantKillerIsCommand).
+func mutantKillersAreCommands(killers []string) bool {
+	killers.Len() > 0 && slices.All(killers, mutantKillerIsCommand)
+}
+
+// mutantRowIsJudgedHere reports whether this runner judges row: its file is
+// .ergo, or it is a file of another kind (shell, C, a make file, a text)
+// and every killer it names is a command. A row of a .go file, and one of
+// another kind that names a law or a test, or nothing, is the Go runner's
+// (go run ./scripts/mutants).
+func mutantRowIsJudgedHere(row mutants.MutantRow) bool {
+	mutantRowIsErgo(row) || (!strings.HasSuffix(row.File, ".go") && mutantKillersAreCommands(row.Killers))
+}
+
+// splitMutantRows keeps the ledger rows this runner judges
+// (mutantRowIsJudgedHere) and the rows left to the Go runner, in ledger
+// order.
 func splitMutantRows(rows []mutants.MutantRow) ([]mutants.MutantRow, []mutants.MutantRow) {
 	let mut own = []mutants.MutantRow{}
 	let mut left = []mutants.MutantRow{}
 	for r in rows {
-		if mutantRowIsErgo(r) {
+		if mutantRowIsJudgedHere(r) {
 			own = own.Append(r)
 		} else {
 			left = left.Append(r)
@@ -1464,9 +1516,11 @@ func splitMutantRows(rows []mutants.MutantRow) ([]mutants.MutantRow, []mutants.M
 	(own, left)
 }
 
-// skippedGoMutantEval is the skipped verdict of a ledger row whose file is
-// not .ergo: the Go runner judges it, so this runner counts it skipped with
-// a reason naming that runner, never invalid.
+let mutantsLeftToGo = "judged by the Go runner: go run ./scripts/mutants"
+
+// skippedGoMutantEval is the skipped verdict of a ledger row this runner
+// does not judge (mutantRowIsJudgedHere): the Go runner does, so this
+// runner counts it skipped with a reason naming that runner, never invalid.
 func skippedGoMutantEval(row mutants.MutantRow) mutants.MutantEvaluation {
 	mutants.MutantEvaluation{
 		Name:          row.Name,
@@ -1479,13 +1533,13 @@ func skippedGoMutantEval(row mutants.MutantRow) mutants.MutantEvaluation {
 		NamedKillers:  row.Killers,
 		Cached:        false,
 		InvalidReason: "",
-		SkippedReason: "judged by the Go runner: go run ./scripts/mutants",
+		SkippedReason: mutantsLeftToGo,
 		Attempts:      []mutants.AttemptOutcome{},
 	}
 }
 
 // MutantsNonErgoRowsAreSkippedForTheGoRunner: a ledger row whose file is
-// not .ergo (C, C++, shell, TypeScript) is the Go runner's: --list omits
+// not .ergo and that names no command killer is the Go runner's: --list omits
 // it, --check-apply and --check-touched leave it out, and a run counts it
 // skipped with a reason naming the Go runner (a ledger of only such rows
 // exits 0 with that count). Mutant: mutants-cmd-non-ergo-row-counted-as-invalid.
@@ -1598,6 +1652,103 @@ func mutantFindEnclosingLedger(dir string) string needs fs.Files {
 	""
 }
 
+// mutantsParseLedgerFile parses text, the ledger at ledgerPath, failing
+// exit 2 with the file's name.
+func mutantsParseLedgerFile(ledgerPath string, text string) mutants.LedgerData fails mutantsFail {
+	mutants.ParseLedger(text) catch {
+	case mutants.MalformedJSON as mj:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": " + mj.Reason}
+	case mutants.UnknownField as uf:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": unknown field " + uf.Field}
+	case mutants.WrongFieldType as wt:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": wrong type for " + wt.Path + ": want " + wt.Want}
+	case mutants.DuplicateRow as dr:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": duplicate row " + dr.Name}
+	case mutants.InvalidField as iv:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": " + iv.Field + ": " + iv.Reason}
+	}
+}
+
+// mutantBareLedger is the text of the ledger of dir, a folder with its own
+// testdata/mutants.json and no .ergo file, when one of its rows runs in the
+// repository copy (mutantRowRunsInTheCopy) and its file is not .ergo, else
+// "": the folder is then a ledger alone, no package. A ledger whose rows
+// are all another runner's stays "no .ergo files in directory".
+func mutantBareLedger(dir string) string needs fs.Files {
+	let names = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ""
+	}
+	if slices.Any(names, func(name string) bool { strings.HasSuffix(name, ".ergo") }) {
+		return ""
+	}
+	let text = fs.Files.ReadFile(filepath.Join([]string{dir, "testdata", "mutants.json"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ""
+	}
+	// A ledger that does not parse is the ledger's error, never a folder
+	// without one.
+	let ledger = mutants.ParseLedger(text) catch {
+	case mutants.MalformedJSON | mutants.UnknownField | mutants.WrongFieldType | mutants.DuplicateRow | mutants.InvalidField:
+		return text
+	}
+	if slices.Any(ledger.Rows, func(r mutants.MutantRow) bool { !mutantRowIsErgo(r) && mutantRowIsJudgedHere(r) }) { text } else { "" }
+}
+
+// mutantBareInputs is each target folder that is a ledger alone
+// (mutantBareLedger) as a package with no source file, holding the
+// ledger's rows whose file is not .ergo: its .ergo rows are judged in the
+// packages of their files (mutantLedgerTargets), and so is a row that a
+// package of loaded already took from the same ledger.
+func mutantBareInputs(targets []string, root string, workDir string, loaded []loadedMutantPackage) ([]mutants.PackageInput, []loadedMutantPackage) fails mutantsFail needs fs.Files {
+	let mut inputs = []mutants.PackageInput{}
+	let mut pkgs = []loadedMutantPackage{}
+	let mut seen = []string{}
+	for t in targets {
+		let dir = filepath.Clean(filepath.AbsFrom(workDir, t))
+		let text = mutantBareLedger(dir)
+		if text == "" || slices.Contains(seen, dir) {
+			continue
+		}
+		seen = seen.Append(dir)
+		let ledgerPath = filepath.Join([]string{dir, "testdata", "mutants.json"})
+		let ledger = try mergeSharedOrFail(ledgerPath, try mutantsParseLedgerFile(ledgerPath, text), try loadSharedMutantCommands(workDir, root))
+		let mut taken = Map[string, bool]{}
+		for lp in loaded {
+			if filepath.Clean(lp.LedgerPath) == ledgerPath {
+				for r in lp.Ledger.Rows {
+					taken[r.Name] = true
+				}
+			}
+		}
+		let rows = slices.Filter(ledger.Rows, func(r mutants.MutantRow) bool { !mutantRowIsErgo(r) && taken.Get(r.Name) == option.None })
+		let (scheduled, _) = splitMutantRows(rows)
+		let rel = mutantsPkgRel(root, workDir, dir)
+		let hash = report.Revision(text)
+		inputs = inputs.Append(mutants.PackageInput{
+			Pkg:            rel,
+			SourceTreeHash: hash,
+			RunnerDigest:   "ergo-selfhost",
+			HasLedger:      true,
+			Ledger:         mutants.LedgerData{About: ledger.About, Env: ledger.Env, Commands: ledger.Commands, Rows: scheduled},
+			Derived:        []mutants.DerivedMutant{},
+		})
+		pkgs = pkgs.Append(loadedMutantPackage{
+			PkgRel:         rel,
+			PkgDir:         dir,
+			LedgerPath:     ledgerPath,
+			HasLedger:      true,
+			Ledger:         mutants.LedgerData{About: ledger.About, Env: ledger.Env, Commands: ledger.Commands, Rows: rows},
+			Derived:        []mutants.DerivedMutant{},
+			FilePaths:      []string{},
+			FileRels:       []string{},
+			FileSrcs:       []string{},
+			SourceTreeHash: hash,
+		})
+	}
+	(inputs, pkgs)
+}
+
 func prepareMutantInputs(
 	store driver.PkgStore,
 	obStore testexec.ObligationStore,
@@ -1667,18 +1818,7 @@ func prepareMutantInputs(
 				return mutantsFail{Code: 2, Message: ledgerPath + ": " + ff.Reason}
 			}
 			if lTxt != "" {
-				ledger = mutants.ParseLedger(lTxt) catch {
-				case mutants.MalformedJSON as mj:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": " + mj.Reason}
-				case mutants.UnknownField as uf:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": unknown field " + uf.Field}
-				case mutants.WrongFieldType as wt:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": wrong type for " + wt.Path + ": want " + wt.Want}
-				case mutants.DuplicateRow as dr:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": duplicate row " + dr.Name}
-				case mutants.InvalidField as iv:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": " + iv.Field + ": " + iv.Reason}
-				}
+				ledger = try mutantsParseLedgerFile(ledgerPath, lTxt)
 				ledger = try mergeSharedOrFail(ledgerPath, ledger, shared)
 				hasLedger = true
 				if filepath.Clean(ledgerPath) != filepath.Clean(ownLedgerPath) {
@@ -1896,7 +2036,7 @@ func mutantCheckApply(root string, workDir string, pkgs []loadedMutantPackage, f
 		let ledgerPath = if lp.LedgerPath != "" { lp.LedgerPath } else { ownLedger }
 		let ledgerRel = mutantsFileRel(root, workDir, ledgerPath)
 		for r in lp.Ledger.Rows {
-			if !mutantRowIsErgo(r) {
+			if !mutantRowIsJudgedHere(r) {
 				continue
 			}
 			let hay = lp.PkgRel + ":" + r.Name + " " + r.File + " " + r.Decl + " " + r.Rule
@@ -2037,7 +2177,8 @@ func executeMutantPlan(
 		}
 		let moduleDirRel = mutantRelToBase(storeRoot, workDir, moduleAbs)
 		let scratchModuleDir = MutantScratchModuleDir(workDir, moduleDirRel)
-		if stagedModules.Get(moduleAbs) == option.None {
+		let inModule = slices.Any(grp.Items, func(it mutants.WorkItem) bool { !lp.mutantRowRunsInTheCopy(it.File, it.Killers) })
+		if inModule && stagedModules.Get(moduleAbs) == option.None {
 			stageMutantModuleScratch(scratchModuleDir, moduleAbs) catch {
 			case mutantsFail as mf:
 				for sd in stagedDirs {
@@ -2064,6 +2205,17 @@ func executeMutantPlan(
 			if item.Origin == mutants.OriginHand {
 				match handRows.Get(item.ID) {
 				case option.Some{Value: row}:
+					if lp.mutantRowRunsInTheCopy(row.File, row.Killers) {
+						let ev = mutantEvaluateInCopy(item, row, lp, workDir, bound, &baselines) catch {
+						case mutantsFail as mf:
+							for sd in stagedDirs {
+								cleanupMutantScratch(sd)
+							}
+							return mf
+						}
+						evals = evals.Append(ev)
+						continue
+					}
 					let ev = evaluateOneMutation(
 						item,
 						"hand",
@@ -2137,13 +2289,397 @@ func executeMutantPlan(
 	if !namedOnly {
 		for lp in loadedPkgs {
 			for r in lp.Ledger.Rows {
-				if !mutantRowIsErgo(r) {
+				if !mutantRowIsJudgedHere(r) {
 					evals = evals.Append(skippedGoMutantEval(r))
 				}
 			}
 		}
 	}
 	evals
+}
+
+// mutantRowRunsInTheCopy reports whether a row of lp's ledger that names
+// file and killers is judged in the repository copy alone, with no scratch
+// module: every killer is a command, and the file is no source of lp's
+// packages (a file of another kind than .ergo or .go, or an .ergo fixture
+// of a module of its own).
+func mutantRowRunsInTheCopy(lp loadedMutantPackage, file string, killers []string) bool {
+	if !mutantKillersAreCommands(killers) || strings.HasSuffix(file, ".go") {
+		return false
+	}
+	!strings.HasSuffix(file, ".ergo") || findMutantFileIndex(lp.FileRels, file) == option.None
+}
+
+// mutantRowOnDisk is the file relFile of a row of the ledger of pkgDir: the
+// one below the nearest folder at or above pkgDir that holds it, or "".
+func mutantRowOnDisk(pkgDir string, relFile string) string needs fs.Files {
+	let mut base = filepath.Clean(pkgDir)
+	for true {
+		let full = filepath.Join([]string{base, relFile})
+		if mutantRegularFile(full) {
+			return full
+		}
+		let parent = filepath.Dir(base)
+		if parent == base {
+			break
+		}
+		base = parent
+	}
+	""
+}
+
+// mutantMakeRun runs a make target ($3, below the copy's root $1, target
+// $4) under the memory bound $2 in bytes (0 for none, --memory none). The
+// bound is scripts/bound/bound.sh's, as the Go runner's is: a scope of the
+// user manager, else a child cgroup of the caller's own, whose memory.max
+// the kernel enforces. RLIMIT_DATA cannot be it: the address sanitizer
+// reserves terabytes. Where bound.sh has no such route (darwin's
+// "unbounded", or a Linux that lacks both) nothing runs: exit 126 with the
+// reason, so the killer does not hold and its row is invalid by name.
+let mutantMakeRun = `if [ "$2" = 0 ]; then exec make -C "$1/$3" "$4"; fi
+b=$1/scripts/bound/bound.sh
+r=$(sh "$b" route) || { echo "no kernel-enforced memory bound for a make killer here" >&2; exit 126; }
+if [ "$r" = unbounded ]; then echo "no kernel-enforced memory bound for a make killer on $(uname -s)" >&2; exit 126; fi
+exec sh "$b" run "$2" -- make -C "$1/$3" "$4"
+`
+
+// mutantMakeWords are the words that run killer, make:DIR:TARGET, in the
+// copy under memory bytes, or none when it is not of that form.
+func mutantMakeWords(killer string, memory uint64) []string {
+	match strings.Cut(strings.TrimPrefix(killer, "make:"), ":") {
+	case option.Some[strings.Halves] as cut:
+		if cut.Value.Before == "" || cut.Value.After == "" || strings.IndexAny(cut.Value.After, ": \t\n") >= 0 || filepath.IsAbs(cut.Value.Before) || slices.Contains(strings.Split(cut.Value.Before, "/"), "..") {
+			return []string{}
+		}
+		[]string{"sh", "-c", mutantMakeRun, "make-killer", "{root}", strconv.Itoa(int(memory)), cut.Value.Before, cut.Value.After}
+	case option.None:
+		[]string{}
+	}
+}
+
+// mutantCopyWords are the words of killer, a command of lp's ledger or a
+// make target, or none when it names neither.
+func mutantCopyWords(lp loadedMutantPackage, killer string, bound MutantBound) []string {
+	if strings.HasPrefix(killer, "make:") {
+		return mutantMakeWords(killer, bound.Memory)
+	}
+	mutantCommandWords(lp.Ledger.Commands, strings.TrimPrefix(killer, "command:"))
+}
+
+// mutantRunCopyKiller runs killer in the copy with src as the row's file,
+// under bound; a make target's memory is bounded by mutantMakeRun instead
+// of RLIMIT_DATA.
+func mutantRunCopyKiller(copy mutantCopy, killer string, lp loadedMutantPackage, src string, origSrc string, bound MutantBound) exec.Result fails mutantsFail needs exec.Runner | fs.Writes {
+	let own = if strings.HasPrefix(killer, "make:") { MutantBound{..bound, Memory: uint64(0)} } else { bound }
+	try copy.mutantRunInCopy(lp.mutantCopyWords(killer, bound), lp.Ledger.Env, src, origSrc, own)
+}
+
+// mutantCompileC prints one line, "WAY UNIT<tab>first error", for each C
+// file that the C file or header $1 reaches and that the compiler refuses,
+// as scripts/mutants compiles a C row: the file, or the .c files of its
+// folder that include the header, directly or through another header there,
+// each with the folder's Makefile's own $(CC) $(CFLAGS) -fsyntax-only,
+// hosted and with $(FREE_FLAGS). A folder without a Makefile has no flags
+// to compile with, and prints nothing.
+let mutantCompileC = `set -u
+cd "$(dirname "$1")" || exit 1
+f=$(basename "$1")
+mk=
+for n in GNUmakefile makefile Makefile; do
+	if [ -f "$n" ]; then mk=$n; break; fi
+done
+[ -n "$mk" ] || exit 0
+rules=$(mktemp) || exit 1
+trap 'rm -f "$rules"' EXIT
+printf 'ergo-mutants-hosted:\n\t$(CC) $(CFLAGS) -fsyntax-only $(ERGO_MUTANTS_C)\nergo-mutants-free:\n\t$(CC) $(CFLAGS) $(FREE_FLAGS) -fsyntax-only $(ERGO_MUTANTS_C)\n' > "$rules" || exit 1
+reached=" $f "
+grew=1
+while [ $grew = 1 ]; do
+	grew=0
+	for n in *.c *.h; do
+		[ -f "$n" ] || continue
+		case $reached in *" $n "*) continue ;; esac
+		for h in $reached; do
+			case $h in *.h) ;; *) continue ;; esac
+			if grep -qF "#include \"$h\"" "$n"; then reached="$reached$n "; grew=1; break; fi
+		done
+	done
+done
+for u in $reached; do
+	case $u in *.c) ;; *) continue ;; esac
+	for way in hosted free; do
+		said=$(LC_ALL=C make -s -f "$mk" -f "$rules" "ergo-mutants-$way" "ERGO_MUTANTS_C=$u" 2>&1) && continue
+		line=$(printf '%s\n' "$said" | grep -m 1 'error: ' || printf '%s\n' "$said" | head -n 1)
+		printf '%s %s\t%s\n' "$way" "$u" "$line"
+	done
+done
+`
+
+// mutantAddedRefusal is the first line of mutated (mutantCompileC's output
+// under the mutant) whose way and file the unmutated output lacks, as the
+// reason the mutant does not compile, or "": a file the unmutated tree
+// cannot compile either is that tree's, not the mutant's.
+func mutantAddedRefusal(mutated string, unmutated string) string {
+	let keyOf = func(line string) string {
+		match strings.Cut(line, "\t") {
+		case option.Some[strings.Halves] as cut:
+			cut.Value.Before
+		case option.None:
+			line
+		}
+	}
+	let mut before = []string{}
+	for line in strings.Split(unmutated, "\n") {
+		before = before.Append(keyOf(line))
+	}
+	for line in strings.Split(mutated, "\n") {
+		if strings.TrimSpace(line) != "" && !slices.Contains(before, keyOf(line)) {
+			return "does not compile (" + strings.ReplaceAll(line, "\t", "): ")
+		}
+	}
+	""
+}
+
+// mutantEvaluateInCopy judges row, one mutantRowRunsInTheCopy admits, by
+// its command and make killers in the repository copy; the checkout's own
+// file is only read. A mutant that no longer compiles (C) or parses (.ergo)
+// where the unmutated file does is invalid. Each killer runs once
+// unmutated, in the same copy under the same bound, before the first row of
+// the ledger that names it, and judges only when it exits 0 there.
+func mutantEvaluateInCopy(item mutants.WorkItem, row mutants.MutantRow, lp loadedMutantPackage, workDir string, bound MutantBound, baselines mut Map[string, string]) mutants.MutantEvaluation fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
+	let invalid = func(why string) mutants.MutantEvaluation { invalidMutantEval(item, "hand", row.File, row.Decl, row.Gap, why) }
+	let skipped = func(why string) mutants.MutantEvaluation { mutants.MutantEvaluation{..invalid(""), SkippedReason: why} }
+	let realFile = mutantRowOnDisk(lp.PkgDir, row.File)
+	if realFile == "" {
+		return invalid("target file not found: " + row.File)
+	}
+	let origSrc = fs.Files.ReadFile(realFile) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return invalid("target file cannot be read: " + row.File)
+	}
+	let mutatedSrc = mutants.Apply(row.File, origSrc, row.Decl, row.From, row.To) catch {
+	case mutants.AnchorError:
+		return invalid("the edit does not apply: " + mutantCheckApplyWhyIn(row.File, origSrc, row))
+	}
+	if strings.HasSuffix(row.File, ".ergo") && !syntax.Parse(origSrc).Failed {
+		let parsed = syntax.Parse(mutatedSrc)
+		if parsed.Failed {
+			return if row.Refused != "" { skipped("refused") } else { invalid("syntax error after mutation: " + parsed.Message) }
+		}
+	}
+	if row.Refused != "" {
+		return skipped("refused")
+	}
+	let env = lp.Ledger.Env
+	let mut tools = env
+	for killer in row.Killers {
+		let words = lp.mutantCopyWords(killer, bound)
+		if words.Len() == 0 {
+			return invalid(if strings.HasPrefix(killer, "make:") { "want make:DIR:TARGET: " + killer } else { "unknown command: " + strings.TrimPrefix(killer, "command:") })
+		}
+		let badTool = mutantCommandBadTool(words.Concat(env))
+		if badTool != "" {
+			return invalid("command " + killer + " names an unknown tool: " + badTool)
+		}
+		tools = tools.Concat(words)
+	}
+	let copy = try mutantStageCopy(workDir, lp.PkgDir, realFile, tools, bound)
+	let prefix = "copy\n" + lp.LedgerPath + "\n"
+	for killer in row.Killers {
+		if (*baselines).Get(prefix+killer) == option.None {
+			let res = try copy.mutantRunCopyKiller(killer, lp, origSrc, origSrc, bound)
+			*baselines = (*baselines).Put(prefix+killer, mutantsKillerBaseline(killer, "", res))
+		}
+	}
+	let (held, notHeld) = mutantsHoldingKillers(row.Killers, prefix, *baselines)
+	if notHeld != "" {
+		return invalid(notHeld)
+	}
+	if strings.HasSuffix(row.File, ".c") || strings.HasSuffix(row.File, ".h") {
+		let words = []string{"sh", "-c", mutantCompileC, "compile-c", copy.File}
+		let mutated = try copy.mutantRunInCopy(words, env, mutatedSrc, origSrc, bound)
+		if mutated.Status != 0 {
+			return skipped("unjudged: the compile check ended with status " + strconv.Itoa(mutated.Status) + ": " + mutantsLastLine(mutated))
+		}
+		if strings.TrimSpace(mutated.Stdout) != "" {
+			let unmutated = try copy.mutantRunInCopy(words, env, origSrc, origSrc, bound)
+			let why = mutantAddedRefusal(mutated.Stdout, unmutated.Stdout)
+			if why != "" {
+				return invalid(why)
+			}
+		}
+	}
+	let mut attempts = []mutants.AttemptOutcome{}
+	for killer in held {
+		attempts = attempts.Append(bound.mutantKillerAttempt(killer, "", try copy.mutantRunCopyKiller(killer, lp, mutatedSrc, origSrc, bound)))
+	}
+	mutants.MutantEvaluation{..invalid(""), Attempts: attempts}
+}
+
+// mutantCopyRunner is the law's exec.Runner for rows judged in the copy
+// /copy/tree of /ws: it answers the staging script, mutantCompileC (a file
+// whose text holds BROKEN is refused hosted; one that holds OLDERR is
+// refused freestanding, mutated or not) and a killer that names a row
+// ("killer-NAME", or make's target) from Clean, or from Mutated when the
+// row's file in the copy holds MUT. A killer that runs outside the copy, or
+// whose memory nothing bounds, passes.
+type mutantCopyRunner {
+	Mem     fstest.Memory,
+	Clean   Map[string, exec.Result],
+	Mutated Map[string, exec.Result],
+	Files   Map[string, string],
+} implements exec.Runner
+
+func Run(r mutantCopyRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	let pass = exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	let last = c.Args[c.Args.Len()-1]
+	if slices.Contains(c.Args, mutantCommandStage) {
+		return exec.Result{Status: 0, Stdout: "/copy/tree\n/copy/bin\n" + strings.TrimPrefix(last, "/ws/") + "\n", Stderr: ""}
+	}
+	if slices.Contains(c.Args, mutantCompileC) {
+		let text = mutantsScratchRead(r.Mem, last)
+		let hosted = if strings.Contains(text, "BROKEN") { "hosted add.c\tadd.c:1:1: error: broken\n" } else { "" }
+		let free = if strings.Contains(text, "OLDERR") { "free add.c\tadd.c:2:1: error: old\n" } else { "" }
+		return exec.Result{Status: 0, Stdout: free + hosted, Stderr: ""}
+	}
+	let name = strings.TrimPrefix(last, "killer-")
+	let boundedByMake = slices.Contains(c.Args, mutantMakeRun) && slices.Contains(c.Args, "8589934592")
+	if c.Dir != "/copy/tree" || (!boundedByMake && !strings.HasPrefix(c.Args[1], "ulimit -d 8388608 ")) {
+		return pass
+	}
+	let file = match r.Files.Get(name) {
+	case option.Some{Value: f}:
+		f
+	case option.None:
+		return exec.NotFound{Name: name}
+	}
+	let answers = if strings.Contains(mutantsScratchRead(r.Mem, "/copy/tree/"+file), "MUT") { r.Mutated } else { r.Clean }
+	match answers.Get(name) {
+	case option.Some{Value: res}:
+		res
+	case option.None:
+		pass
+	}
+}
+
+func Start(_ mutantCopyRunner, c exec.Command, _ exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.NotFound{Name: c.Name}
+}
+
+func Env(_ mutantCopyRunner) Map[string, string] { Map[string, string]{} }
+
+// mutantCopyStatus is the status of the row name in text, a --json report,
+// or "" when it has none.
+func mutantCopyStatus(text string, name string) string {
+	match strings.Cut(text, "\"name\":\""+name+"\"") {
+	case option.Some[strings.Halves] as row:
+		match strings.Cut(row.Value.After, "\"status\":\"") {
+		case option.Some[strings.Halves] as status:
+			status.Value.After[0:strings.IndexByte(status.Value.After, '"')]
+		case option.None:
+			""
+		}
+	case option.None:
+		""
+	}
+}
+
+// MutantsARowOfAnotherFileIsJudgedInTheCopyByItsCommandKiller: over drawn
+// ledgers of mixed rows, one of a folder with no .ergo file and one of a
+// package, each row is judged by its killers in the repository copy or left
+// by name. A script with a command killer, a C file with a make killer and
+// a package's .ergo fixture with a command killer are invalid when the
+// killer fails unmutated or the C mutant alone does not compile, killed
+// when the killer then fails under the mutant, survived when it passes, and
+// unjudged when memory, a signal or the deadline ended it. A .go file, and
+// a script that names a law, are skipped. The checkout's files keep their
+// text, and --check-apply names the edited rows that do not apply.
+law MutantsARowOfAnotherFileIsJudgedInTheCopyByItsCommandKiller(seed uint32, broken bool, applies bool) {
+	let cleans = []exec.Result{
+		exec.Result{Status: 0, Stdout: "ok\n", Stderr: ""},
+		exec.Result{Status: 0, Stdout: "", Stderr: ""},
+		exec.Result{Status: 1, Stdout: "", Stderr: "red\n"},
+		exec.Result{Status: 126, Stdout: "", Stderr: "no kernel-enforced memory bound for a make killer here\n"},
+	}
+	let runs = []exec.Result{
+		exec.Result{Status: 0, Stdout: "ok\n", Stderr: ""},
+		exec.Result{Status: 1, Stdout: "", Stderr: "FAIL\n"},
+		exec.Result{Status: 2, Stdout: "", Stderr: "make: *** [Makefile:9: test] Error 1\n"},
+		exec.Result{Status: 2, Stdout: "", Stderr: "make: *** [Makefile:9: test] Killed\n"},
+		exec.Result{Status: 2, Stdout: "", Stderr: "fatal error: runtime: out of memory\n"},
+		exec.Result{Status: 124, Stdout: "", Stderr: ""},
+		exec.Result{Status: 137, Stdout: "", Stderr: ""},
+	}
+	let to = if broken { "MUT BROKEN" } else { "MUT" }
+	let rows = []mutants.MutantRow{
+		mutantsCheckTouchedRow("script", "tool/a.sh", "", if applies { "one" } else { "gone" }, "MUT", []string{"command:script"}),
+		mutantsCheckTouchedRow("c", "tool/add.c", "", "one", to, []string{"make:tool:c"}),
+		mutantsCheckTouchedRow("go", "tool/a.go", "", "one", "MUT", []string{"command:go"}),
+		mutantsCheckTouchedRow("lawful", "tool/a.sh", "", "one", "MUT", []string{"command:script", "pkg:law:L"}),
+		mutantsCheckTouchedRow("fixture", "pkg/testdata/diag/site.ergo", "", if applies { "1" } else { "gone" }, "MUT", []string{"command:fixture"}),
+	}
+	let commands = []mutants.NamedCommand{
+		mutants.NamedCommand{Name: "script", Words: []string{"sh", "killer-script"}},
+		mutants.NamedCommand{Name: "go", Words: []string{"sh", "killer-go"}},
+		mutants.NamedCommand{Name: "fixture", Words: []string{"sh", "killer-fixture"}},
+	}
+	let mem = sharedCmdFixture("", mutants.EncodeLedger(mutants.LedgerData{About: "package", Env: []string{}, Commands: commands, Rows: rows[4:5]}))
+	for d in []string{"/ws/tool/testdata", "/ws/pkg/testdata/diag", "/copy/tree/tool", "/copy/tree/pkg/testdata/diag"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: }
+	}
+	let texts = []string{"one\n", "one OLDERR\n", "one\n", "one\n", "func F() int { 1 }\n"}
+	let mut files = Map[string, string]{}
+	let mut clean = Map[string, exec.Result]{}
+	let mut mutated = Map[string, exec.Result]{}
+	let mut want = []string{}
+	let mut n = seed
+	for i, row in rows {
+		mem.WriteFile("/ws/"+row.File, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+		mem.WriteFile("/copy/tree/"+row.File, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+		let (u, m) = (int(n % uint32(4)), int(n / uint32(4) % uint32(7)))
+		n = n / uint32(28)
+		files[row.Name] = row.File
+		clean[row.Name] = cleans[u]
+		mutated[row.Name] = runs[m]
+		want = want.Append(if row.Name == "go" || row.Name == "lawful" {
+			"skipped"
+		} else if u >= 2 || (row.Name == "c" && broken) || (slices.Contains([]string{"script", "fixture"}, row.Name) && !applies) {
+			"invalid"
+		} else if m == 0 {
+			"survived"
+		} else if m <= 2 {
+			"killed"
+		} else {
+			"unjudged"
+		})
+	}
+	mem.WriteFile("/ws/tool/testdata/mutants.json", mutants.EncodeLedger(mutants.LedgerData{About: "tool", Env: []string{}, Commands: commands, Rows: rows[0:4]})) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	let said = io.NewRecorder()
+	let applied = io.NewRecorder()
+	let code = with context {
+		exec.Runner: mutantCopyRunner{Mem: mem, Clean: clean, Mutated: mutated, Files: files},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   said,
+		io.Stderr:   io.NewRecorder(),
+	} {
+		let _ = RunMutantsExec([]string{"--json", "./tool", "./pkg"}, "/ws", []string{}, "")
+		with context { io.Stdout: applied } { RunMutantsExec([]string{"--check-apply", "./tool", "./pkg"}, "/ws", []string{}, "") }
+	}
+	let mut got = []string{}
+	let mut kept = true
+	for i, row in rows {
+		got = got.Append(mutantCopyStatus(said.Text(), row.Name))
+		kept = kept && mutantsScratchRead(mem, "/ws/"+row.File) == texts[i] && mutantsScratchRead(mem, "/copy/tree/"+row.File) == texts[i]
+	}
+	let lines = applied.Text()
+	assert got == want
+	assert kept
+	assert code == (if applies { 0 } else { 1 })
+	for name in []string{"script", "fixture"} {
+		assert strings.Contains(lines, "\t" + name + "\t") == !applies
+	}
+	true
 }
 
 func evaluateOneMutation(
@@ -2453,7 +2989,7 @@ func evaluateOneMutation(
 func mutantKillerAttempt(b MutantBound, killer string, filterPat string, res exec.Result) mutants.AttemptOutcome {
 	let name = strings.TrimSuffix(strings.TrimPrefix(filterPat, "^"), "$")
 	let killed = (res.Status == 1 || res.Status == 2) && mutantKillerFailedIn(name, res.Stdout)
-	let isCommand = strings.HasPrefix(killer, "command:")
+	let isCommand = mutantKillerIsCommand(killer)
 	let failed = if isCommand { b.mutantCommandFailed(res) } else { killed }
 	let why = if failed || res.Status == 0 {
 		""
@@ -2467,11 +3003,27 @@ func mutantKillerAttempt(b MutantBound, killer string, filterPat string, res exe
 	mutants.AttemptOutcome{Killer: killer, Failed: failed, TimedOut: res.Status == 124, Skipped: false, DurationMs: int64(0), Why: why}
 }
 
+// mutantCommandWasStopped reports whether the output of a failing command
+// shows that memory, not a verdict, ended a program it ran: make's line for
+// a recipe the kernel killed ("make: *** [Makefile:9: test] Killed", make
+// itself exits 2), or a report scripts/mutants reads as the
+// infrastructure's (infraTail).
+func mutantCommandWasStopped(res exec.Result) bool {
+	let said = res.Stdout + "\n" + res.Stderr
+	if slices.Any([]string{"signal: killed", "exceeded its memory limit", "cannot allocate memory", "fatal error: out of memory"}, func(line string) bool { strings.Contains(said, line) }) {
+		return true
+	}
+	slices.Any(strings.Split(said, "\n"), func(line string) bool { strings.HasPrefix(line, "make") && strings.HasSuffix(line, "] Killed") })
+}
+
 // mutantCommandFailed reports whether a command killer's run res kills:
-// it ended with a failing status below 124 or at 125, and its stderr
-// holds no report of the memory bound refusing it.
+// it ended with a failing status below 124 or at 125, and it holds no
+// report of the memory bound refusing it.
 func mutantCommandFailed(b MutantBound, res exec.Result) bool {
 	if res.Status <= 0 || res.Status == 124 || res.Status >= 126 {
+		return false
+	}
+	if mutantCommandWasStopped(res) {
 		return false
 	}
 	if b.Memory == uint64(0) {
@@ -2639,9 +3191,24 @@ printf '%s\n%s\n%s\n' "$dst" "$bin" "$rel"
 // staged fails the run exit 2; a command that cannot start is a result
 // with a negative status, which judges nothing.
 func mutantRunCommandKiller(workDir string, pkgDir string, realFile string, words []string, env []string, mutatedSrc string, origSrc string, bound MutantBound) exec.Result fails mutantsFail needs exec.Runner | fs.Writes {
+	let copy = try mutantStageCopy(workDir, pkgDir, realFile, words.Concat(env), bound)
+	try copy.mutantRunInCopy(words, env, mutatedSrc, origSrc, bound)
+}
+
+// mutantCopy is the repository copy: its root Tree, its tools' folder Bin,
+// and File, the row's file in it (absolute paths).
+type mutantCopy {
+	Tree string,
+	Bin  string,
+	File string,
+}
+
+// mutantStageCopy is the run's repository copy, made on its first use, with
+// the tools words name built, for the row file realFile of the checkout.
+func mutantStageCopy(workDir string, pkgDir string, realFile string, words []string, bound MutantBound) mutantCopy fails mutantsFail needs exec.Runner {
 	let repo = mutantCommandRepoDir(workDir)
 	let stageArgs = []string{"-c", mutantCommandStage, "sh", pkgDir, filepath.Join([]string{repo, "tree"}), filepath.Join([]string{repo, "bin"}), realFile}
-	let staged = exec.Runner.Run(bound.Wrap(exec.New("/bin/sh", stageArgs.Concat(mutantCommandTools(words.Concat(env)))))) catch {
+	let staged = exec.Runner.Run(bound.Wrap(exec.New("/bin/sh", stageArgs.Concat(mutantCommandTools(words))))) catch {
 	case exec.NotFound | exec.Denied:
 		return mutantsFail{Code: 2, Message: "/bin/sh: cannot run to stage the repository copy for a command killer"}
 	case exec.Failed as ff:
@@ -2652,8 +3219,15 @@ func mutantRunCommandKiller(workDir string, pkgDir string, realFile string, word
 		return mutantsFail{Code: 2, Message: "staging the repository copy for a command killer failed (status " + strconv.Itoa(staged.Status) + "): " + mutantRefusalReason(staged.Stderr)}
 	}
 	let tree = lines[lines.Len()-3]
-	let bin = lines[lines.Len()-2]
-	let file = filepath.Join([]string{tree, lines[lines.Len()-1]})
+	mutantCopy{Tree: tree, Bin: lines[lines.Len()-2], File: filepath.Join([]string{tree, lines[lines.Len()-1]})}
+}
+
+// mutantRunInCopy runs words in the copy under bound, with mutatedSrc
+// written at the row's file there and origSrc restored after the run.
+func mutantRunInCopy(copy mutantCopy, words []string, env []string, mutatedSrc string, origSrc string, bound MutantBound) exec.Result fails mutantsFail needs exec.Runner | fs.Writes {
+	let tree = copy.Tree
+	let bin = copy.Bin
+	let file = copy.File
 	fs.Writes.WriteFile(file, mutatedSrc) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return mutantsFail{Code: 2, Message: file + ": cannot write mutant source"}
@@ -2769,11 +3343,12 @@ func mutantsLastLine(res exec.Result) string {
 // exactly when it exits 0; an ergo test killer when it exits 0 with its
 // own ok line (filterPat is "^NAME$").
 func mutantsKillerBaseline(killer string, filterPat string, res exec.Result) string {
-	if strings.HasPrefix(killer, "command:") {
+	if mutantKillerIsCommand(killer) {
 		if res.Status == 0 {
 			return ""
 		}
-		return "command " + killer[8:killer.Len()] + " does not hold unmutated: exit " + strconv.Itoa(res.Status) + ": " + mutantsLastLine(res)
+		let name = if strings.HasPrefix(killer, "command:") { "command " + killer[8:killer.Len()] } else { killer }
+		return name + " does not hold unmutated: exit " + strconv.Itoa(res.Status) + ": " + mutantsLastLine(res)
 	}
 	let name = strings.TrimSuffix(strings.TrimPrefix(filterPat, "^"), "$")
 	let mut held = false
