@@ -917,9 +917,8 @@ func selflawsUnlistedAs(sum Summary, label string, byContext bool, why string) b
 // the run for P is listed and holds, each case calling NewP on the Q its
 // builder NewR builds (builders.go rule 2, selflawsCapBuilder) and P's Put
 // calling the Q's Get, as the Go route's generator builds it. The run under
-// the context holds. The runs are the ones discovery lists, one for each (the
-// line of a law with no provider is no run): a listed run this tier leaves
-// out has no line and no count, a silent PASS.
+// the context holds. The runs are the ones discovery lists, one for each: a
+// listed run this tier leaves out has no line and no count, a silent PASS.
 //
 // Kills mutant 'laws-ctor-taking-an-unbuilt-operation-keeps-its-run' (the
 // runner keeps a candidate for P that discovery, by
@@ -937,15 +936,11 @@ law AConstructorTakingAnOperationIsTheGoRoutes() {
 			case option.None:
 				return false
 			}
-			let mut ran = []string{}
 			let mut got = []string{}
 			for r in run.sum.Results {
 				got = got.Append(r.Label)
 				let forP = r.Label == "law Ops.Holds for P"
 				let unprovided = r.Label == "law Ops.Holds"
-				if !unprovided {
-					ran = ran.Append(r.Label)
-				}
 				if forP && (r.InterpStatus != VHolds || r.CasesRun == 0) {
 					return false
 				}
@@ -956,7 +951,7 @@ law AConstructorTakingAnOperationIsTheGoRoutes() {
 					return false
 				}
 			}
-			if !slices.Equal(slices.Sort(got), selflawsOpCtorWant(kind, ctxs)) || !slices.Equal(slices.Sort(ran), slices.Sort(selflawsCtorListed(kind, ctxs))) {
+			if !slices.Equal(slices.Sort(got), selflawsOpCtorWant(kind, ctxs)) || !slices.Equal(slices.Sort(got), slices.Sort(selflawsCtorListed(kind, ctxs))) {
 				return false
 			}
 		}
