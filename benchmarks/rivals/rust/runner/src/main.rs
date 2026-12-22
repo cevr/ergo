@@ -150,19 +150,19 @@ fn case(i: usize, pkg: &'static str, name: &'static str, n: u64, rust_bin: &'sta
 fn cases() -> Vec<Case> {
     vec![
         case(0, "prelude", "Map Get (string key)", CHEAP, "rival-prelude", "get-string", false,
-            "Rust: HashMap<&str, i64> (std, SipHash-1-3); half the lookups miss"),
+            "half the lookups miss. Different work: Rust's std map hashes with SipHash-1-3 (DoS-resistant); Go's and Ergo's map with the runtime's AES hash"),
         case(1, "prelude", "Map Put (string key, present)", CHEAP, "rival-prelude", "put-string", false,
-            "Rust: insert of a present key, an update in place"),
+            "every key is present, an update in place. Different work: SipHash-1-3 against the AES hash, as above"),
         case(2, "prelude", "Map build (16 small-int keys)", MID, "rival-prelude", "build-16", true,
-            "Rust: HashMap::with_capacity(16) per op, as a Rust programmer sizes it; Go and Ergo start empty"),
+            "a new map of 16 inserts per op. Different work: Rust's map is made with_capacity(16), as a Rust programmer sizes it, where the Go and Ergo forms start empty and grow; SipHash-1-3 against the AES hash"),
         case(3, "prelude", "Map Get (small-int key)", CHEAP, "rival-prelude", "get-small-int", true,
-            "Rust: HashMap<i64, i64> (std, SipHash-1-3); every lookup hits"),
+            "every lookup hits. Different work: SipHash-1-3 against the AES hash"),
         case(4, "base64", "Encode (1 KiB)", HEAVY, "rival-base64", "encode", false,
-            "Rust: base64 0.22.1 STANDARD.encode of the bytes; no string-to-bytes copy, which Go's []byte(x) makes"),
+            "Rust: the base64 crate 0.22.1, a scalar encoder as Go's and Ergo's are. Different work: the Rust input is bytes, so it makes no copy where Go's []byte(x) does; Ergo's body checks its slice bounds, the crate's loop mostly does not"),
         case(5, "crc32", "Checksum (1 KiB)", HEAVY, "rival-crc32", "checksum", false,
-            "Rust: crc32fast 1.4.2 (runtime-detected PCLMULQDQ, as Go's hash/crc32); no copy of the input"),
-        case(6, "bits", "RotateLeft32", CHEAP, "rival-bits", "rotl32", false, "Rust: u32::rotate_left"),
-        case(7, "cmp", "Compare (int)", CHEAP, "rival-cmp", "compare", false, "Rust: Ord::cmp to -1, 0, 1"),
+            "Different work: Rust's crc32fast 1.4.2 and Go's hash/crc32 both fold with carry-less multiply (PCLMULQDQ, picked at run time); Ergo's std body is a scalar loop over a 256-entry table, one byte a step, with a bounds check on each read. Rust makes no copy of the input; Go and Ergo copy the string to bytes"),
+        case(6, "bits", "RotateLeft32", CHEAP, "rival-bits", "rotl32", false, "Different work: Ergo checks the narrowing conversion uint32(...) of the case's own expression for overflow, Go and Rust (overflow checks off in release) do not; the rotate is one ROL instruction on all three"),
+        case(7, "cmp", "Compare (int)", CHEAP, "rival-cmp", "compare", false, "the same work; Rust's loop is LLVM's, Go's and Ergo's the Go compiler's"),
     ]
 }
 
@@ -309,8 +309,16 @@ fn verdict(e: (Sample, f64), r: (Sample, f64)) -> &'static str {
 }
 
 fn receipt(cs: &[Case], per: &[Vec<(Sample, f64)>], rounds: usize, repo: &str, machine: &str, lb: &str, la: &str) -> String {
-    let head = sh("git", &["-C", repo, "rev-parse", "HEAD"]);
-    let dirty = if sh("git", &["-C", repo, "status", "--porcelain", "--untracked-files=no"]).is_empty() { "clean" } else { "with changes" };
+    // In a unit VM the tree arrives as a snapshot commit ("vmrun: …") on
+    // top of the lane's head: name that head, and call the tree clean
+    // only when the snapshot changes nothing but this receipt.
+    let mut head = sh("git", &["-C", repo, "rev-parse", "HEAD"]);
+    let mut changed = sh("git", &["-C", repo, "status", "--porcelain", "--untracked-files=no", "--", ".", ":!docs/receipts/rust-rivals.md"]);
+    if sh("git", &["-C", repo, "log", "-1", "--format=%s"]).starts_with("vmrun:") {
+        head = sh("git", &["-C", repo, "rev-parse", "HEAD^"]);
+        changed.push_str(&sh("git", &["-C", repo, "diff", "--name-only", "HEAD^", "HEAD", "--", ".", ":!docs/receipts/rust-rivals.md"]));
+    }
+    let dirty = if changed.is_empty() { "clean" } else { "with changes" };
     let mut b = String::new();
     b.push_str("# Rust rivals: Ergo's std against Go's and Rust's, in counted instructions and allocations\n\n");
     b.push_str("Written by `sh benchmarks/rivals/rust/count.sh` (`rival-runner`, [README](../../benchmarks/rivals/rust/README.md)). Do not edit by hand: run it again.\n\n");
