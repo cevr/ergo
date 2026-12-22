@@ -10,6 +10,7 @@
       "to": "\t\tif false {",
       "rule": "A port is a 16-bit value: 65536 and above are not an address.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:LoopbackAddressAgreesWithGo"
       ]
     },
@@ -22,6 +23,7 @@
       "to": "\t\tlet (h, p) = strings.CutOrAll(addr.Slice(1, addr.Len()), \":\")",
       "rule": "A bracketed host ends at ']:', not at ':' when the bracket was never closed.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:LoopbackAddressAgreesWithGo"
       ]
     },
@@ -34,6 +36,7 @@
       "to": "\tif false {",
       "rule": "An empty port is not a port.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:LoopbackAddressAgreesWithGo"
       ]
     },
@@ -46,6 +49,7 @@
       "to": "\tconnOf(l.fd, o)",
       "rule": "Accept gives the accepted connection's socket, not the listener's.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -58,6 +62,7 @@
       "to": "\tlet wild = false",
       "rule": "An unspecified address is Go's dual-stack [::], not an IPv4 socket on 0.0.0.0.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -70,6 +75,7 @@
       "to": "\t\tif false {",
       "rule": "An unbracketed host with a colon is Go's 'too many colons in address'.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -82,6 +88,7 @@
       "to": "\tif port < 0 {",
       "rule": "A port past 65535 is Go's 'invalid port', never bound.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -94,6 +101,7 @@
       "to": "\t\t\tfirst = step + \" \" + os.ErrnoText(errno)",
       "rule": "A failed dial's reason is the system call, ': ' and the errno's text, as Go's os.SyscallError: 'connect: connection refused'.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -106,6 +114,7 @@
       "to": "\t\tif false {",
       "rule": "An IPv6 address prints its longest zero run as '::' (RFC 5952, Go's netip): [::], not [0:0:0:0:0:0:0:0].",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -118,6 +127,7 @@
       "to": "\t\tlet fd = o.adopt(c.fd) catch {",
       "rule": "A descriptor received is the one the message carried, not the socket it came over.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo"
       ]
     },
@@ -130,6 +140,7 @@
       "to": "\tif false && unlink && local != \"\" && !strings.HasPrefix(local, \"@\") {",
       "rule": "A listener NetListenUnix made unlinks its path at its first Close, as Go's does.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo"
       ]
     },
@@ -154,6 +165,7 @@
       "to": "\tif false && (strings.HasPrefix(path, \"@\") || strings.IndexByte(path, 0) >= 0) {",
       "rule": "NetConfineUnix refuses a Unix socket path in the abstract namespace, written with a leading @.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:confineUnixCase.ConfineUnixAgreesWithGo"
       ]
     },

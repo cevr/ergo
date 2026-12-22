@@ -388,6 +388,7 @@ func CheckRepoHygiene(root string, fix bool) ([]string, string) needs exec.Runne
 	}
 	hygieneAppendAll(&findings, hygiene.GoLeftFindings(goTracked, hygieneRead(hygieneAt(root, "compiler/hygiene/testdata/go-left.txt")), hygieneRead(hygieneAt(root, "compiler/hygiene/testdata/go-frozen.txt"))))
 	hygieneAppendAll(&findings, hygiene.RunDirFindings(tracked))
+	hygieneAppendAll(&findings, hygiene.TsLoaderCopyFindings(tracked, func(name string) string { hygieneRead(hygieneAt(root, name)) }))
 	let mut genMarkers = [](string, string){}
 	for name in tracked {
 		if strings.HasPrefix(name, "modules/") && strings.HasSuffix(name, "/ergo.gen") {

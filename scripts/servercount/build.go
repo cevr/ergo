@@ -168,8 +168,11 @@ func (b builder) run(dir string, cmd *exec.Cmd) error {
 	return nil
 }
 
-// sides builds the program at bench/cmd/NAME (NAME: bench's last
-// element), bench/control and bench/floor.
+// rivalsRoot is the folder of the hand Go rivals (benchmarks/rivals/README.md).
+const rivalsRoot = "benchmarks/rivals/go/"
+
+// sides builds the program at bench/cmd/NAME (NAME: bench's last element)
+// and its rivals, rivalsRoot's NAME/control and NAME/floor.
 func (b builder) sides(bench string) ([]side, error) {
 	name := filepath.Base(bench)
 	program, goLine, err := b.program(filepath.Join(bench, "cmd", name))
@@ -178,7 +181,7 @@ func (b builder) sides(bench string) ([]side, error) {
 	}
 	out := []side{{"program", program}}
 	for _, role := range []string{"control", "floor"} {
-		bin, err := b.goPackage(filepath.ToSlash(filepath.Join(bench, role)), role, goLine)
+		bin, err := b.goPackage(rivalsRoot+name+"/"+role, role, goLine)
 		if err != nil {
 			return nil, err
 		}

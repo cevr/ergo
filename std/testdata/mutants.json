@@ -2,6 +2,28 @@
   "about": "Mutants of std's prelude, each killed by a program the checker must judge as its // want lines say.",
   "mutants": [
     {
+      "name": "std1a-seal-task",
+      "origin": "STD1a",
+      "file": "std/prelude.ergo",
+      "from": "type Task[T own, E] {\n\truntimeOnly(),",
+      "to": "type Task[T own, E] {",
+      "rule": "A runtime Task cannot be forged by a program provider.",
+      "killers": [
+        "fixture:conformance/check/reject/std-seal-and-needs/task-is-sealed.ergo"
+      ]
+    },
+    {
+      "name": "ckif-needs-dropped",
+      "origin": "wf10 CK CK-rowarg part 3 (InForce)",
+      "file": "std/prelude.ergo",
+      "from": "func InForce[R]() Context[R] needs R\n",
+      "to": "func InForce[R]() Context[R]\n",
+      "rule": "InForce needs its row: a function that takes the providers in force shows them in its own row, and a call where no with and no row provides them is S102 (rows.md, Context values, InForce; Q16).",
+      "killers": [
+        "fixture:conformance/check/reject/std-seal-and-needs/inforce-needs-its-row.ergo"
+      ]
+    },
+    {
       "name": "c1-prelude-ordered-drifts",
       "origin": "wf10 CONSTRAINTS C1",
       "file": "std/prelude.ergo",

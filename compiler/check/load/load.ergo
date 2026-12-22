@@ -1,7 +1,7 @@
 // Package load finds a program's packages on disk and computes the
 // interfaces their importers read (S3d12): the module a folder is in, the
 // folder an import path names (the module's folders, its go.mod's local
-// replaces, then std), the packages a set of imports reaches, transitively,
+// replaces, its ergo.lock's modules in the store, then std), the packages a set of imports reaches, transitively,
 // and each one's types.Iface in import order. typedump and exprdump read
 // their imports through it, so an Ergo import's types are always XRefs
 // into an interface computed from its source.
@@ -10,6 +10,7 @@ import compiler/check/bind
 import compiler/check/store
 import compiler/check/task
 import compiler/check/types
+import compiler/front
 import compiler/syntax
 import fs
 import option
@@ -18,11 +19,9 @@ import strings
 
 // Module is the module a folder is in: its path and folder, and the
 // modules it requires from a local folder (its go.mod's replace lines
-// whose target is a path).
-type Module { Path string, Dir string, Replaces []Replace }
-
-// Replace is a required module read from a folder.
-type Replace { Path string, Dir string }
+// whose target is a path), and the modules its ergo.lock pins, none when
+// it has no lock or the caller reads none.
+type Module { Path string, Dir string, Replaces []front.LocalReplaceEntry, Locked option.Option[[]front.LockedModule] }
 
 // Dir is the folder of the file path.
 func Dir(path string) string {
@@ -30,12 +29,12 @@ func Dir(path string) string {
 	if i < 0 { "." } else if i == 0 { "/" } else { path[0:i] }
 }
 
-func replacesOf(d string) []Replace needs fs.Files {
+func replacesOf(d string) []front.LocalReplaceEntry needs fs.Files {
 	let text = fs.Files.ReadFile(d + "/go.mod") catch {
 	case _:
 		""
 	}
-	let mut out = []Replace{}
+	let mut out = []front.LocalReplaceEntry{}
 	for line in strings.Split(text, "\n") {
 		let l = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "replace "))
 		let i = strings.Index(l, "=>")
@@ -48,14 +47,19 @@ func replacesOf(d string) []Replace needs fs.Files {
 			continue
 		}
 		let target = strings.Fields(to)[0]
-		out = out.Append(Replace{Path: from[0], Dir: if strings.HasPrefix(target, "/") { target } else { d + "/" + target }})
+		out = out.Append(front.LocalReplaceEntry{OldPath: from[0], Dir: if strings.HasPrefix(target, "/") { target } else { d + "/" + target }})
 	}
 	out
 }
 
 // ModuleOf is the module of the nearest ergo.mod in d or a folder above
-// it; none when there is none.
+// it; none when there is none. It reads no ergo.lock (ModuleIn).
 func ModuleOf(d string) option.Option[Module] needs fs.Files {
+	ModuleIn(d, front.NoLocks())
+}
+
+// ModuleIn is ModuleOf with the modules locks says its ergo.lock pins.
+func ModuleIn(d string, locks front.LockedModules) option.Option[Module] needs fs.Files {
 	let mut at = d
 	for {
 		let text = fs.Files.ReadFile(at + "/ergo.mod") catch {
@@ -65,7 +69,7 @@ func ModuleOf(d string) option.Option[Module] needs fs.Files {
 		for line in strings.Split(text, "\n") {
 			let l = strings.TrimSpace(line)
 			if strings.HasPrefix(l, "module ") {
-				return option.Some[Module]{Value: Module{Path: strings.TrimSpace(l[7:l.Len()]), Dir: at, Replaces: replacesOf(at)}}
+				return option.Some[Module]{Value: Module{Path: strings.TrimSpace(l[7:l.Len()]), Dir: at, Replaces: replacesOf(at), Locked: locks.ByDir.Get(at)}}
 			}
 		}
 		if at == "/" || at == "." || at == "" {
@@ -76,11 +80,18 @@ func ModuleOf(d string) option.Option[Module] needs fs.Files {
 }
 
 // FolderOf is the folder of the package at import path: in the module m,
-// in one of its replaces, else under std (the prelude is std's own
-// folder: its builtin.ergo and prelude.ergo).
+// in one of its replaces or, when it has an ergo.lock, where
+// front.ResolveLocked says (a folder that is not there when the store
+// lacks the module), else under std (the prelude is std's own folder: its
+// builtin.ergo and prelude.ergo).
 func FolderOf(path string, m option.Option[Module], std string) string {
 	match m {
 	case option.Some[Module] as mod:
+		match lockedFolderOf(path, mod.Value) {
+		case option.Some[string] as at:
+			return at.Value
+		case option.None:
+		}
 		if path == mod.Value.Path {
 			return mod.Value.Dir
 		}
@@ -88,11 +99,11 @@ func FolderOf(path string, m option.Option[Module], std string) string {
 			return mod.Value.Dir + path[mod.Value.Path.Len():path.Len()]
 		}
 		for r in mod.Value.Replaces {
-			if path == r.Path {
+			if path == r.OldPath {
 				return r.Dir
 			}
-			if strings.HasPrefix(path, r.Path+"/") {
-				return r.Dir + path[r.Path.Len():path.Len()]
+			if strings.HasPrefix(path, r.OldPath+"/") {
+				return r.Dir + path[r.OldPath.Len():path.Len()]
 			}
 		}
 	case option.None:
@@ -103,12 +114,66 @@ func FolderOf(path string, m option.Option[Module], std string) string {
 	std + "/" + path
 }
 
+// lockAnswerOf is what the ergo.lock of m answers for import path; none
+// when m has no lock or path is m's own (no longer module path holds it).
+func lockAnswerOf(path string, m Module) option.Option[front.LockAnswer] {
+	let locked = match m.Locked {
+	case option.Some[[]front.LockedModule] as l:
+		l.Value
+	case option.None:
+		return option.None
+	}
+	let answer = front.ResolveLocked(locked, m.Replaces, path)
+	let module = match answer {
+	case front.LockFolder as f:
+		f.Module
+	case front.LockUnstored as u:
+		u.Module
+	case front.LockUnknown:
+		""
+	}
+	if module.Len() <= m.Path.Len() && (path == m.Path || strings.HasPrefix(path, m.Path+"/")) {
+		return option.None
+	}
+	option.Some{answer}
+}
+
+// lockedFolderOf is the folder the ergo.lock of m gives the package at
+// import path; none when it answers none.
+func lockedFolderOf(path string, m Module) option.Option[string] {
+	match lockAnswerOf(path, m) {
+	case option.Some[front.LockAnswer] as a:
+		match a.Value {
+		case front.LockFolder as f:
+			option.Some{f.Dir + path[f.Module.Len():path.Len()]}
+		case front.LockUnstored as u:
+			option.Some{u.Dir + path[u.Module.Len():path.Len()]}
+		case front.LockUnknown:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// LockRefusal is why the ergo.lock of m gives no folder for import path
+// (front.LockRefusal), "" when it gives one, when path is m's own or when
+// m has no lock.
+func LockRefusal(path string, m Module) string {
+	match lockAnswerOf(path, m) {
+	case option.Some[front.LockAnswer] as a:
+		front.LockRefusal(a.Value, m.Path)
+	case option.None:
+		""
+	}
+}
+
 // FolderOfPreludeIsStd: the prelude is std's own folder (builtin.ergo and
 // prelude.ergo there), whether or not a module is in hand, so a manifest
 // naming no prelude still reads its names (types.md,
 // Methods 7).
 law FolderOfPreludeIsStd() {
-	FolderOf("prelude", option.None, "stdroot") == "stdroot" && FolderOf("prelude", option.Some[Module]{Value: Module{Path: "m", Dir: "mdir", Replaces: []Replace{}}}, "stdroot") == "stdroot"
+	FolderOf("prelude", option.None, "stdroot") == "stdroot" && FolderOf("prelude", option.Some[Module]{Value: Module{Path: "m", Dir: "mdir", Replaces: []front.LocalReplaceEntry{}, Locked: option.None}}, "stdroot") == "stdroot"
 }
 
 // LoadDir is the package at import path in folder d, its .ergo files in
