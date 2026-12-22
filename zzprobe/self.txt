@@ -1,0 +1,52 @@
+bare-call-on-type: 0 sites under the ratchet (ceiling 2170, /data/home/ergo/bare-call-on-type.ratchet); ergo fix converts them
+case-commas: 0 sites under the ratchet (ceiling 4000, /data/home/ergo/case-commas.ratchet); ergo fix converts them
+compact-catch: 54 sites under the ratchet (ceiling 2941, /data/home/ergo/compact-catch.ratchet); ergo fix converts them
+concept-file-names: 0 sites under the ratchet (ceiling 4, /data/home/ergo/concept-file-names.ratchet); ergo fix converts them
+domain-imports-implementation: 0 sites under the ratchet (ceiling 5, /data/home/ergo/domain-imports-implementation.ratchet); ergo fix converts them
+foreign-outside-adapter: 0 sites under the ratchet (ceiling 7, /data/home/ergo/foreign-outside-adapter.ratchet); ergo fix converts them
+law-ignores-parameter: 0 sites under the ratchet (ceiling 20, /data/home/ergo/law-ignores-parameter.ratchet); ergo fix converts them
+law-names-test-decl: 0 sites under the ratchet (ceiling 0, /data/home/ergo/law-names-test-decl.ratchet); ergo fix converts them
+one-field-key: 11 sites under the ratchet (ceiling 16637, /data/home/ergo/one-field-key.ratchet); ergo fix converts them
+orphan-package: 1 sites under the ratchet (ceiling 85, /data/home/ergo/orphan-package.ratchet); ergo fix converts them
+redundant-type-args: 0 sites under the ratchet (ceiling 911, /data/home/ergo/redundant-type-args.ratchet); ergo fix converts them
+with-at-entry: 0 sites under the ratchet (ceiling 113, /data/home/ergo/with-at-entry.ratchet); ergo fix converts them
+zzprobe/probe.ergo:1:1: FMT: not formatted (CI is set, so ergo check reports instead of rewriting)
+zzprobe/probe.ergo:35:2: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:44:2: error S108: u holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:53:2: error S108: b holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:71:2: error S108: b.set cannot be handed off: it is a field of b; a field cannot be moved out of its record (resources R39); move b whole, lend the field, or bind it where the record is matched: case Box{set: name}
+zzprobe/probe.ergo:79:2: error S108: b holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:95:15: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:124:2: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:134:2: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:174:9: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:184:3: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:205:2: error S108: u holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:258:2: error S108: out holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:268:8: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:276:3: error S108: t holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:297:7: error S108: t holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:302:2: error S108: b holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:316:6: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:325:2: error S108: p holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:333:20: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:342:2: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:350:2: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:358:27: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:369:2: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:369:2: error S108: set holds a structured lend of other; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:379:2: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:387:16: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:398:3: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:404:42: error S108: t holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:443:19: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:451:2: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:490:21: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:498:10: error S108: set holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:506:22: error S108: t holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:543:2: error S108: b holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:550:23: error S108: t holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:562:2: error S108: s holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:568:2: error S108: t holds a structured lend of inner; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+zzprobe/probe.ergo:573:2: error S108: t holds a structured lend of b; this hand-off would outlive that borrow (resources R27, R31); drain it here instead
+ergo check: 1 packages, 791 files read, 0 rewritten, 51 remaining; 0 from the store, 3 computed (1 parsed, 1 checked)
