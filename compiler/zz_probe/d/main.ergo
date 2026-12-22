@@ -1,0 +1,24 @@
+import io
+
+type P { Load func(k int) int }
+
+func Load(p P, k int) int { 100 + k }
+
+func m(p mut P) int { p.Load(1) }
+
+type R { N int, Load func(k int) []int }
+
+type Out { In R }
+
+func val(r R) int { r.Load(1)[1] }
+
+func fof(o mut Out) int { o.In.Load(1)[1] }
+
+func main() needs io.Console {
+	let mut p = P{Load: func(k int) int { k }}
+	p.Load = func(k int) int { k + 1 }
+	let r = R{N: 1, Load: func(k int) []int { []int{k, k * 7} }}
+	let mut o = Out{In: r}
+	o.In.N = 2
+	io.Console.Println("\(m(&p)) \(p.Load(1)) \(val(r)) \(fof(&o))")
+}
