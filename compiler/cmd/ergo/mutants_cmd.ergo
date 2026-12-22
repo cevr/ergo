@@ -2677,7 +2677,7 @@ law MutantsARowOfAnotherFileIsJudgedInTheCopyByItsCommandKiller(seed uint32, bro
 	assert kept
 	assert code == (if applies { 0 } else { 1 })
 	for name in []string{"script", "fixture"} {
-		assert strings.Contains(lines, "\t" + name + "\t") == !applies
+		assert strings.Contains(lines, "\t"+name+"\t") == !applies
 	}
 	true
 }
