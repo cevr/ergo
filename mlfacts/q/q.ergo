@@ -1,4 +1,4 @@
-func joined(a string, b string) string { a + "\n" + b }
+func joined(a string, b string) string { b + "\n" + a }
 
 func spun(n int) int {
 	let mut t = 0
@@ -9,6 +9,6 @@ func spun(n int) int {
 }
 
 test JoinedIsTwoLines {
-	assert spun(KKK000) >= 0
+	assert spun(100000) >= 0
 	assert joined("a", "b") == "a\nb"
 }
