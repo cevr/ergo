@@ -310,22 +310,6 @@
       ]
     },
     {
-      "name": "sqlite-native-transaction-shared",
-      "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
-      "file": "modules/sqlite/native/sqlite/sqlite.ergo",
-      "from": "\tif s.tx != 0 {\n\t\treturn Some{sqliteBusyHandle()}\n\t}\n\tNone\n}",
-      "to": "\tif false && s.tx != 0 {\n\t\treturn Some{sqliteBusyHandle()}\n\t}\n\tNone\n}",
-      "rule": "A DB statement during the handle's transaction is refused, never run on the transaction's connection: native sqlite law sqliteOneConnection.OneConnectionRefusesBesideItsTransaction.",
-      "anchor": {
-        "tests": [
-          "modules/sqlite/native/sqlite:law:sqliteOneConnection.OneConnectionRefusesBesideItsTransaction"
-        ]
-      },
-      "killers": [
-        "modules/sqlite/native/sqlite:law:sqliteOneConnection.OneConnectionRefusesBesideItsTransaction"
-      ]
-    },
-    {
       "name": "sqlite-native-wal-omitted",
       "origin": "wf10 MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER",
       "file": "modules/sqlite/native/sqlite/options.ergo",
@@ -467,6 +451,118 @@
       },
       "killers": [
         "modules/sqlite/sqlitetest:law:sqlitelaw.Files.ReadOnlyBeginIsDeferred"
+      ]
+    },
+    {
+      "name": "sqlite-native-second-task-refused",
+      "origin": "wf10 MODULES-SQLITE-C-PROVIDER-MAKES-ANOTHER-TASK-WAIT-FOR-AN-OPEN-TRANSACTION-AS-THE-GO-PROVIDER",
+      "file": "modules/sqlite/native/sqlite/sqlite.ergo",
+      "from": "\tlet (rows, f) = sqliteHold(db.turn) { sqliteHold(db.gate) { db.sqliteQuery(stmt, args) } }",
+      "to": "\tif db.state.Get().tx != 0 {\n\t\treturn try sqliteRaise[[]sql.Row](sql.Other{Code: \"\", Message: \"in a transaction\"})\n\t}\n\tlet (rows, f) = sqliteHold(db.turn) { sqliteHold(db.gate) { db.sqliteQuery(stmt, args) } }",
+      "rule": "A second task's use during a transaction is refused; it waits, and ends with an answer: sqlitelaw law Concurrent.AnotherTaskWaitsForTheTransaction (C provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/native/sqlite:law:sqlitelaw.Concurrent.AnotherTaskWaitsForTheTransaction"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/native/sqlite:law:sqlitelaw.Concurrent.AnotherTaskWaitsForTheTransaction"
+      ]
+    },
+    {
+      "name": "sqlite-native-second-task-runs-early",
+      "origin": "wf10 MODULES-SQLITE-C-PROVIDER-MAKES-ANOTHER-TASK-WAIT-FOR-AN-OPEN-TRANSACTION-AS-THE-GO-PROVIDER",
+      "file": "modules/sqlite/native/sqlite/sqlite.ergo",
+      "from": "\tlet (rows, f) = sqliteHold(db.turn) { sqliteHold(db.gate) { db.sqliteQuery(stmt, args) } }",
+      "to": "\tlet (rows, f) = sqliteHold(queue.NewOpen[bool](1)) { sqliteHold(db.gate) { db.sqliteQuery(stmt, args) } }",
+      "rule": "The waiting task runs before the transaction ends, on the transaction's connection; it waits for the end: native sqlite law sqliteOneConnection.AnotherTaskRunsAfterTheTransaction.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/native/sqlite:law:sqliteOneConnection.AnotherTaskRunsAfterTheTransaction"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/native/sqlite:law:sqliteOneConnection.AnotherTaskRunsAfterTheTransaction"
+      ]
+    },
+    {
+      "name": "sqlite-native-waiter-never-woken",
+      "origin": "wf10 MODULES-SQLITE-C-PROVIDER-MAKES-ANOTHER-TASK-WAIT-FOR-AN-OPEN-TRANSACTION-AS-THE-GO-PROVIDER",
+      "file": "modules/sqlite/native/sqlite/sqlite.ergo",
+      "from": "\tt.sqliteLeave()\n\tf\n}",
+      "to": "\tf\n}",
+      "rule": "The waiting task is never woken after a Commit; Commit gives the turn to the next task: native sqlite law sqliteOneConnection.AnotherTaskRunsAfterTheTransaction.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/native/sqlite:law:sqliteOneConnection.AnotherTaskRunsAfterTheTransaction"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/native/sqlite:law:sqliteOneConnection.AnotherTaskRunsAfterTheTransaction"
+      ]
+    },
+    {
+      "name": "sqlite-native-abandoned-transaction-keeps-the-turn",
+      "origin": "wf10 MODULES-SQLITE-C-PROVIDER-MAKES-ANOTHER-TASK-WAIT-FOR-AN-OPEN-TRANSACTION-AS-THE-GO-PROVIDER",
+      "file": "modules/sqlite/native/sqlite/sqlite.ergo",
+      "from": "\t\t\tlet _ = sqliteTry(t.conn, \"ROLLBACK\")\n\t\t\tt.sqliteLeave()",
+      "to": "\t\t\tlet _ = sqliteTry(t.conn, \"ROLLBACK\")",
+      "rule": "The gate is not released when the transaction's block fails or its task is stopped, and the next user waits for ever: sqlitelaw law Concurrent.EndedBlockFreesTheHandle (C provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/native/sqlite:law:sqlitelaw.Concurrent.EndedBlockFreesTheHandle"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/native/sqlite:law:sqlitelaw.Concurrent.EndedBlockFreesTheHandle"
+      ]
+    },
+    {
+      "name": "sqlite-native-stopped-waiter-frees-the-turn",
+      "origin": "wf10 MODULES-SQLITE-C-PROVIDER-MAKES-ANOTHER-TASK-WAIT-FOR-AN-OPEN-TRANSACTION-AS-THE-GO-PROVIDER",
+      "file": "modules/sqlite/native/sqlite/sqlite.ergo",
+      "from": "\t\tif held {\n",
+      "to": "\t\tif held || true {\n",
+      "rule": "A task stopped while it waits gives back a turn it never had, so the next one runs inside the transaction: native sqlite law sqliteOneConnection.AnotherTaskRunsAfterTheTransaction.",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/native/sqlite:law:sqliteOneConnection.AnotherTaskRunsAfterTheTransaction"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/native/sqlite:law:sqliteOneConnection.AnotherTaskRunsAfterTheTransaction"
+      ]
+    },
+    {
+      "name": "sqlite-native-close-keeps-the-waiters",
+      "origin": "wf10 MODULES-SQLITE-C-PROVIDER-MAKES-ANOTHER-TASK-WAIT-FOR-AN-OPEN-TRANSACTION-AS-THE-GO-PROVIDER",
+      "file": "modules/sqlite/native/sqlite/sqlite.ergo",
+      "from": "\t\tdb.conn.Shutdown()\n\t\treturn\n\t}\n\tlet _ = db.turn.Poll()\n}",
+      "to": "\t\tdb.conn.Shutdown()\n\t\treturn\n\t}\n}",
+      "rule": "A Close during a transaction ends the wait of the waiting tasks, before the transaction's end: sqlitelaw law Concurrent.CloseEndsTheWaitAsClosed (C provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/native/sqlite:law:sqlitelaw.Concurrent.CloseEndsTheWaitAsClosed"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/native/sqlite:law:sqlitelaw.Concurrent.CloseEndsTheWaitAsClosed"
+      ]
+    },
+    {
+      "name": "sqlite-native-read-view-does-not-wait",
+      "origin": "wf10 MODULES-SQLITE-C-PROVIDER-MAKES-ANOTHER-TASK-WAIT-FOR-AN-OPEN-TRANSACTION-AS-THE-GO-PROVIDER",
+      "file": "modules/sqlite/native/sqlite/sqlite.ergo",
+      "from": "\tdb.turn.Push(true)\n\tmine = true\n",
+      "to": "\tif !db.deferred {\n\t\tdb.turn.Push(true)\n\t\tmine = true\n\t}\n",
+      "rule": "A ReadOnly view's Begin waits for the open transaction as the handle's uses do: sqlitelaw law Concurrent.AnotherTaskWaitsForTheTransaction (C provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/native/sqlite:law:sqlitelaw.Concurrent.AnotherTaskWaitsForTheTransaction"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/native/sqlite:law:sqlitelaw.Concurrent.AnotherTaskWaitsForTheTransaction"
       ]
     }
   ]

@@ -1,0 +1,12 @@
+// The test file of package api binds Api to the Engine over an empty
+// in-memory file system, so its laws run against the provider the binary
+// builds (types.md, Laws 10).
+
+import fs
+import fstest
+
+func overMemory() Engine {
+	with context { fs.Files: fstest.NewMemory() } { New() }
+}
+
+let reference = context { Api: overMemory() }
