@@ -1,7 +1,7 @@
 # go1.27.4
 # Go's answers for civil's buffer and calendar, recorded once while Go lived by the scratch program of unit STD-CIVIL-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1 on the Go route of bin/ergo. Fields are tab separated; '-' alone is empty or refused.
 # b SIZE LEN TEXT APPENDED: the length and text of CivilBuffer(SIZE), and its text once 'A' is appended.
-# d DAY TEXT: day DAY from 1970-01-01 as time.Format writes it in 2006-01-02 Mon January 002, read back from CivilBuffer(32).
+# d DAY TEXT: day DAY from 1970-01-01 as Go's Time.Format writes it in 2006-01-02 Mon January 002, read back from CivilBuffer(32).
 # p TEXT DAY: the day time.Parse(DateOnly, TEXT) names, '-' when it refuses TEXT.
 b	0	0	-	A
 b	1	0	-	A
@@ -23,15 +23,15 @@ b	1024	0	-	A
 b	1025	0	-	A
 b	4096	0	-	A
 b	65536	0	-	A
-d	-719893	9997-12-31 Wed December 365
-d	-719835	9998-02-27 Fri February 058
-d	-719834	9998-02-28 Sat February 059
-d	-719529	9998-12-30 Wed December 364
-d	-719528	9998-12-31 Thu December 365
-d	-719470	9999-02-27 Sat February 058
-d	-719469	9999-02-28 Sun February 059
-d	-719468	9999-03-01 Mon March 060
-d	-719163	9999-12-31 Fri December 365
+d	-719893	-000001-01-01 Fri January 001
+d	-719835	-000001-02-28 Sun February 059
+d	-719834	-000001-03-01 Mon March 060
+d	-719529	-000001-12-31 Fri December 365
+d	-719528	0000-01-01 Sat January 001
+d	-719470	0000-02-28 Mon February 059
+d	-719469	0000-02-29 Tue February 060
+d	-719468	0000-03-01 Wed March 061
+d	-719163	0000-12-31 Sun December 366
 d	-719162	0001-01-01 Mon January 001
 d	-719104	0001-02-28 Wed February 059
 d	-719103	0001-03-01 Thu March 060
@@ -553,11 +553,11 @@ d	2896373	9900-01-01 Mon January 001
 d	2896431	9900-02-28 Wed February 059
 d	2896432	9900-03-01 Thu March 060
 d	2896737	9900-12-31 Mon December 365
-d	2932897	0001-01-01 Mon January 001
-d	2932955	0001-02-28 Wed February 059
-d	2932956	0001-03-01 Thu March 060
-d	2932957	0001-03-02 Fri March 061
-d	2933262	0002-01-01 Tue January 001
+d	2932897	+010000-01-01 Sat January 001
+d	2932955	+010000-02-28 Mon February 059
+d	2932956	+010000-02-29 Tue February 060
+d	2932957	+010000-03-01 Wed March 061
+d	2933262	+010000-12-31 Sun December 366
 p	-0001-01-01	-
 p	-0001-02-28	-
 p	-0001-02-29	-
