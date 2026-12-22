@@ -1,0 +1,3 @@
+selfmain=zprobe/selfmain/prog.ergo
+selfgetmain=zprobe/selfgetmain/prog.ergo
+selfgetfiber=zprobe/selfgetfiber/prog.ergo

@@ -1,0 +1,27 @@
+import sync
+import task
+
+func spin(n int) int {
+	let mut x = 1
+	for i in 0..n {
+	x = (x*31 + i) % 1000003
+	}
+	x
+}
+
+func Main(argc int) string {
+	let r = sync.NewRef(0)
+	let other = sync.NewRef(0)
+	let t = task.Go() { r.Get() }
+	for i in 0..20 {
+		let _ = sync.Modify(r, func(v int) (int, int) {
+			let mut x = v
+			for j in 0..2000 {
+				x = (x + spin(200) + j + i) % 1000003
+			}
+			(x, x)
+		})
+	}
+	let got = t.Wait()
+	"done \(got >= 0) \(other.Get())\n"
+}
