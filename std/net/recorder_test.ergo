@@ -1,0 +1,213 @@
+import fs
+import os
+import slices
+import strings
+
+func recorderListen(a string) string {
+	let l = hostListen(a) catch {
+	case ListenFailed as f:
+		return "ListenFailed \(f.Addr) \(f.Reason)"
+	}
+	let t = "ok " + hostPart(l.Addr())
+	l.Close()
+	t
+}
+
+func recorderDial(a string) string {
+	let c = hostDial(a) catch {
+	case DialFailed as f:
+		return "DialFailed \(f.Addr) \(f.Reason)"
+	}
+	c.Close()
+	"ok"
+}
+
+func recorderUnixListen(p string) string {
+	let l = hostListenUnix(p) catch {
+	case ListenFailed as f:
+		return "ListenFailed \(f.Addr) \(f.Reason)"
+	case Unsupported:
+		return "Unsupported"
+	}
+	let t = "ok " + l.Addr()
+	l.Close()
+	t
+}
+
+func recorderUnixDial(p string) string {
+	let c = hostDialUnix(p) catch {
+	case DialFailed as f:
+		return "DialFailed \(f.Addr) \(f.Reason)"
+	case Unsupported:
+		return "Unsupported"
+	}
+	c.Close()
+	"ok"
+}
+
+func recorderTCP(data string, reply string) string {
+	let l = hostListen("127.0.0.1:0") catch {
+	case ListenFailed as f:
+		return "no listener: " + f.Reason
+	}
+	let addr = l.Addr()
+	let c = hostDial(addr) catch {
+	case DialFailed as f:
+		return "no dialer: " + f.Reason
+	}
+	let s = l.Accept() catch {
+	case Failed as f:
+		return "not accepted: " + f.Reason
+	}
+	let dialer = c.LocalAddr()
+	let names = "listener \(addr) dialer \(c.LocalAddr()) to \(c.RemoteAddr()) accepted \(s.LocalAddr()) to \(s.RemoteAddr())"
+	c.Write(data) catch {
+	case Failed as f:
+		return "data not written: " + f.Reason
+	}
+	let there = s.goRead(data.Len())
+	s.Write(reply) catch {
+	case Failed as f:
+		return "reply not written: " + f.Reason
+	}
+	let back = c.goRead(reply.Len())
+	c.Close()
+	let end = s.goRead(1)
+	s.Close()
+	let taken = recorderListen(addr)
+	l.Close()
+	let gone = recorderDial(addr)
+	let text = "\(names); data \(recordedRuns(there)); reply \(recordedRuns(back)); closed \(recordedRuns(end)); taken \(taken); gone \(gone)"
+	strings.ReplaceAll(strings.ReplaceAll(text, addr, "127.0.0.1:L"), dialer, "127.0.0.1:D")
+}
+
+func recorderUnix(folder string, data string, files fs.Host) string {
+	let p = folder + "/recorded.sock"
+	let q = folder + "/recorded-fd.sock"
+	let l = hostListenUnix(p) catch {
+	case ListenFailed, Unsupported:
+		return "no listener"
+	}
+	let c = hostDialUnix(p) catch {
+	case DialFailed, Unsupported:
+		return "no dialer"
+	}
+	let s = l.Accept() catch {
+	case Failed, Unsupported:
+		return "not accepted"
+	}
+	let names = "listener \(l.Addr()) dialer \(c.LocalAddr()) to \(c.RemoteAddr()) accepted \(s.LocalAddr()) to \(s.RemoteAddr())"
+	c.Write(data) catch {
+	case Failed, Unsupported:
+		return "data not written"
+	}
+	let there = s.unixGoRead(data.Len())
+	s.Write(data) catch {
+	case Failed, Unsupported:
+		return "reply not written"
+	}
+	let back = c.unixGoRead(data.Len())
+	let ql = hostListenUnix(q) catch {
+	case ListenFailed, Unsupported:
+		return "no second listener"
+	}
+	ql.SetUnlinkOnClose(false)
+	let one = ql.DupFD() catch {
+	case Failed, Unsupported:
+		return "no descriptor"
+	}
+	ql.Close()
+	c.SendFDs(data, []FD{one}) catch {
+	case Failed, Unsupported:
+		return "descriptor not sent"
+	}
+	let r = s.RecvFDs(4) catch {
+	case Failed, Unsupported:
+		return "descriptor not received"
+	}
+	let passed = r.recorderServes(q)
+	removeOn(files, q)
+	let a = l.DupFD() catch {
+	case Failed, Unsupported:
+		return "no descriptor"
+	}
+	let b = l.DupFD() catch {
+	case Failed, Unsupported:
+		return "no descriptor"
+	}
+	c.SendFDs("two", []FD{a, b}) catch {
+	case Failed, Unsupported:
+		return "descriptors not sent"
+	}
+	let over = s.goRecv(1)
+	let left = s.unixGoRead(3)
+	c.Close()
+	let end = s.unixGoRead(1)
+	let ended = s.goRecv(1)
+	s.Close()
+	let taken = recorderUnixListen(p)
+	l.Close()
+	let gone = recorderUnixDial(p)
+	"\(names); data \(recordedRuns(there)); reply \(recordedRuns(back)); passed \(passed); over \(over) leaves \(left); closed \(recordedRuns(end)) and \(ended); taken \(taken); gone \(gone)"
+}
+
+func recorderServes(r own ReceivedFDs, path string) string {
+	match r {
+	case ReceivedFDs{Data: d, FDs: fds}:
+		let got = "\(recordedRuns(d)) with \(fds.Len())"
+		if fds.Len() != 1 {
+			CloseAll(fds)
+			return got
+		}
+		let (fd, rest) = slices.Take(fds, 0)
+		CloseAll(rest)
+		"\(got) serves \(fd.goServes(true, path, "served"))"
+	}
+}
+
+// recorderCase writes Go's answers to descriptor 2, one line each.
+type recorderCase {
+	recorderFolder() string,
+	recorderFiles() fs.Host,
+
+	law RecorderWritesGo() {
+		let folder = recorderCase.recorderFolder()
+		let files = recorderCase.recorderFiles()
+		if !confineUnixTree(files, folder+"/r", folder+"/out") {
+			return false
+		}
+		let ops = recordedOps{
+			loopback: func(a string) bool { loopbackAddress(a) },
+			confine:  func(root string, path string) string {
+				confineUnixOutcome(func() string fails Denied { try confineUnix(root, path) })
+			},
+			listen:     recorderListen,
+			listenAny:  recorderListen,
+			dial:       recorderDial,
+			dialAny:    recorderDial,
+			unixListen: recorderUnixListen,
+			unixDial:   recorderUnixDial,
+			tcp:        recorderTCP,
+			unix:       func(data string) string { recorderUnix(folder, data, files) },
+		}
+		for ask in strings.Split(recorderInputs, "\n") {
+			if ask != "" {
+				let (n, _) = rawWrite(2, "\nREC "+ask+"\t"+ops.recordedAnswer(folder, ask)+"\n")
+				if n <= 0 {
+					return false
+				}
+			}
+		}
+		true
+	},
+}
+
+type recorderHost { folder string, files fs.Host } implements recorderCase
+
+func recorderFolder(c recorderHost) string { c.folder }
+
+func recorderFiles(c recorderHost) fs.Host { c.files }
+
+let recorderOnCase = context needs os.TestAmbient { recorderCase: recorderHost{folder: os.TestFolder(), files: fs.NewTestHost()} }
+
+let recorderInputs = embedded[string]("testdata/recorder-inputs.txt")

@@ -1,0 +1,186 @@
+REC loopback	-	no
+REC loopback	127.0.0.1:	no
+REC loopback	[::1]:	no
+REC loopback	127.0.0.1:0	yes
+REC loopback	127.0.0.1:1	yes
+REC loopback	127.0.0.1:80	yes
+REC loopback	127.0.0.1:65535	yes
+REC loopback	[::1]:0	yes
+REC loopback	[::1]:65535	yes
+REC loopback	127.0.0.1:65536	no
+REC loopback	[::1]:65536	no
+REC loopback	127.0.0.1:70000	no
+REC loopback	127.0.0.1:99999999999999999999	no
+REC loopback	127.0.0.1:00080	yes
+REC loopback	127.0.0.1:0000000000000000000000000000000000000001	yes
+REC loopback	127.0.0.1:065536	no
+REC loopback	127.0.0.1:-1	no
+REC loopback	127.0.0.1:+1	no
+REC loopback	127.0.0.1: 1	no
+REC loopback	127.0.0.1:1 	no
+REC loopback	127.0.0.1:0x50	no
+REC loopback	127.0.0.1:1_0	no
+REC loopback	127.0.0.1:http	no
+REC loopback	127.0.0.1:80:90	no
+REC loopback	127.0.0.1:٣	no
+REC loopback	127.0.0.1	no
+REC loopback	[::1]	no
+REC loopback	::1	no
+REC loopback	::1:80	no
+REC loopback	[::1:80	no
+REC loopback	[::1]80	no
+REC loopback	[::2]:80	no
+REC loopback	[127.0.0.1]:80	no
+REC loopback	[::1]:80:90	no
+REC loopback	[0:0:0:0:0:0:0:1]:80	no
+REC loopback	[::1%lo]:80	no
+REC loopback	127.0.0.2:80	no
+REC loopback	127.1:80	no
+REC loopback	127.0.0.01:80	no
+REC loopback	 127.0.0.1:80	no
+REC loopback	0.0.0.0:80	no
+REC loopback	localhost:80	no
+REC loopback	LOCALHOST:80	no
+REC loopback	example.com:80	no
+REC loopback	:80	no
+REC loopback	[]:80	no
+REC confine	FOLDER/r	-	ok 
+REC confine	FOLDER/r	@	Denied @
+REC confine	FOLDER/r	@abstract	Denied @abstract
+REC confine	FOLDER/r	bad\0.sock	Denied bad\0.sock
+REC confine	FOLDER/r	\0	Denied \0
+REC confine	FOLDER/r	..	Denied ..
+REC confine	FOLDER/r	../out.sock	Denied ../out.sock
+REC confine	FOLDER/r	FOLDER/out/s.sock	Denied FOLDER/out/s.sock
+REC confine	FOLDER/r	escape/s.sock	Denied escape/s.sock
+REC confine	FOLDER/r	abs-escape/s.sock	Denied abs-escape/s.sock
+REC confine	FOLDER/r	far/s.sock	Denied far/s.sock
+REC confine	FOLDER/r	in/s.sock	ok FOLDER/r/sub/s.sock
+REC confine	FOLDER/r	in/new.sock	ok FOLDER/r/sub/new.sock
+REC confine	FOLDER/r	in/..	ok FOLDER/r
+REC confine	FOLDER/r	chain/s.sock	ok FOLDER/r/sub/s.sock
+REC confine	FOLDER/r	dang/s.sock	ok FOLDER/r/dang/s.sock
+REC confine	FOLDER/r	dang	ok FOLDER/r/dang
+REC confine	FOLDER/r	loop/s.sock	ok FOLDER/r/loop/s.sock
+REC confine	FOLDER/r	loop	ok FOLDER/r/loop
+REC confine	FOLDER/r	leaf-link	ok FOLDER/r/leaf-link
+REC confine	FOLDER/r	leaf-link/	ok FOLDER/r/leaf-link
+REC confine	FOLDER/r	escape	ok FOLDER/r/escape
+REC confine	FOLDER/r	in	ok FOLDER/r/in
+REC confine	FOLDER/r	a@b.sock	ok FOLDER/r/a@b.sock
+REC confine	FOLDER/r	.	ok FOLDER/r
+REC confine	FOLDER/r	./s.sock	ok FOLDER/r/s.sock
+REC confine	FOLDER/r	/	Denied /
+REC confine	FOLDER/r	s.sock	ok FOLDER/r/s.sock
+REC confine	FOLDER/r	é.sock	ok FOLDER/r/é.sock
+REC confine	FOLDER/r	a b.sock	ok FOLDER/r/a b.sock
+REC confine	FOLDER/r	sub	ok FOLDER/r/sub
+REC confine	FOLDER/r	sub/	ok FOLDER/r/sub
+REC confine	FOLDER/r	sub/s.sock	ok FOLDER/r/sub/s.sock
+REC confine	FOLDER/r	sub//s.sock	ok FOLDER/r/sub/s.sock
+REC confine	FOLDER/r	sub/./s.sock	ok FOLDER/r/sub/s.sock
+REC confine	FOLDER/r	sub/new.sock	ok FOLDER/r/sub/new.sock
+REC confine	FOLDER/r	sub/@s.sock	ok FOLDER/r/sub/@s.sock
+REC confine	FOLDER/r	missing/dir/s.sock	ok FOLDER/r/missing/dir/s.sock
+REC confine	FOLDER/r	missing/../s.sock	ok FOLDER/r/s.sock
+REC confine	FOLDER/r	missing/../../out/s.sock	Denied missing/../../out/s.sock
+REC confine	FOLDER/r	sub/../../out/s.sock	Denied sub/../../out/s.sock
+REC confine	FOLDER/r	sub/../s.sock	ok FOLDER/r/s.sock
+REC confine	FOLDER/r	r-x/s.sock	ok FOLDER/r/r-x/s.sock
+REC confine	FOLDER/r	FOLDER/r	ok FOLDER/r
+REC confine	FOLDER/r	FOLDER/r/	ok FOLDER/r
+REC confine	FOLDER/r	FOLDER/r/abs.sock	ok FOLDER/r/abs.sock
+REC confine	FOLDER/r	FOLDER/r/..	Denied FOLDER/r/..
+REC confine	FOLDER/r	FOLDER/r/../r/s.sock	ok FOLDER/r/s.sock
+REC confine	FOLDER/r	FOLDER/r-x/s.sock	Denied FOLDER/r-x/s.sock
+REC confine	FOLDER/r	FOLDER	Denied FOLDER
+REC confine	FOLDER/r/sub	-	ok 
+REC confine	FOLDER/r/sub	@a	Denied @a
+REC confine	FOLDER/r/sub	s.sock	ok FOLDER/r/sub/s.sock
+REC confine	FOLDER/r/sub	../s.sock	Denied ../s.sock
+REC confine	FOLDER/r/sub	../sub/s.sock	ok FOLDER/r/sub/s.sock
+REC confine	FOLDER/r/sub	../in/s.sock	ok FOLDER/r/sub/s.sock
+REC confine	FOLDER/r/sub	FOLDER/r/sub	ok FOLDER/r/sub
+REC confine	FOLDER/r/sub	FOLDER/r/in/s.sock	ok FOLDER/r/sub/s.sock
+REC confine	FOLDER/r/in	s.sock	Denied s.sock
+REC confine	FOLDER/r/in	../sub/s.sock	Denied ../sub/s.sock
+REC confine	FOLDER/r/in	FOLDER/r/sub/s.sock	Denied FOLDER/r/sub/s.sock
+REC confine	FOLDER/missing	s.sock	ok FOLDER/missing/s.sock
+REC confine	FOLDER/missing	dir/s.sock	ok FOLDER/missing/dir/s.sock
+REC confine	FOLDER/missing	../r/s.sock	Denied ../r/s.sock
+REC listen	-	ok [::]
+REC listen	127.0.0.1	ListenFailed 127.0.0.1 address 127.0.0.1: missing port in address
+REC listen	::1:0	ListenFailed ::1:0 address ::1:0: too many colons in address
+REC listen	[::1:0	ListenFailed [::1:0 address [::1:0: missing ']' in address
+REC listen	[::1]	ListenFailed [::1] address [::1]: missing port in address
+REC listen	[::1]x:0	ListenFailed [::1]x:0 address [::1]x:0: missing port in address
+REC listen	[::1]:0:	ListenFailed [::1]:0: address [::1]:0:: too many colons in address
+REC listen	a[b:0	ListenFailed a[b:0 address a[b:0: unexpected '[' in address
+REC listen	a]b:0	ListenFailed a]b:0 address a]b:0: unexpected ']' in address
+REC listen	127.0.0.1:99999	ListenFailed 127.0.0.1:99999 address 99999: invalid port
+REC listen	127.0.0.1:65536	ListenFailed 127.0.0.1:65536 address 65536: invalid port
+REC listen	127.0.0.1:99999999999999999999	ListenFailed 127.0.0.1:99999999999999999999 address 99999999999999999999: invalid port
+REC listen	127.0.0.1:-1	ListenFailed 127.0.0.1:-1 address -1: invalid port
+REC listen	127.0.0.1:x	ListenFailed 127.0.0.1:x lookup tcp/x: unknown port
+REC listen	127.0.0.1:0	ok 127.0.0.1
+REC listen	127.0.0.1:+0	ok 127.0.0.1
+REC listen	127.0.0.1:000	ok 127.0.0.1
+REC listen	127.0.0.1:	ok 127.0.0.1
+REC listen	0.0.0.0:0	ok [::]
+REC listen	:0	ok [::]
+REC listen	[::]:0	ok [::]
+REC listen	[::1]:0	ok [::1]
+REC listen	[0:0:0:0:0:0:0:1]:0	ok [::1]
+REC listen	[::ffff:127.0.0.1]:0	ok 127.0.0.1
+REC listen	[127.0.0.1]:0	ok 127.0.0.1
+REC listen	localhost:0	ok 127.0.0.1
+REC listen	LocalHost:0	ok 127.0.0.1
+REC dial	-	DialFailed  missing address
+REC dial	127.0.0.1	DialFailed 127.0.0.1 address 127.0.0.1: missing port in address
+REC dial	::1:0	DialFailed ::1:0 address ::1:0: too many colons in address
+REC dial	[::1:0	DialFailed [::1:0 address [::1:0: missing ']' in address
+REC dial	[::1]	DialFailed [::1] address [::1]: missing port in address
+REC dial	[::1]x:0	DialFailed [::1]x:0 address [::1]x:0: missing port in address
+REC dial	[::1]:0:	DialFailed [::1]:0: address [::1]:0:: too many colons in address
+REC dial	a[b:0	DialFailed a[b:0 address a[b:0: unexpected '[' in address
+REC dial	a]b:0	DialFailed a]b:0 address a]b:0: unexpected ']' in address
+REC dial	127.0.0.1:99999	DialFailed 127.0.0.1:99999 address 99999: invalid port
+REC dial	127.0.0.1:65536	DialFailed 127.0.0.1:65536 address 65536: invalid port
+REC dial	127.0.0.1:99999999999999999999	DialFailed 127.0.0.1:99999999999999999999 address 99999999999999999999: invalid port
+REC dial	127.0.0.1:-1	DialFailed 127.0.0.1:-1 address -1: invalid port
+REC dial	127.0.0.1:x	DialFailed 127.0.0.1:x lookup tcp/x: unknown port
+REC dial	127.0.0.1:0	DialFailed 127.0.0.1:0 connect: connection refused
+REC dial	127.0.0.1:+0	DialFailed 127.0.0.1:+0 connect: connection refused
+REC dial	127.0.0.1:000	DialFailed 127.0.0.1:000 connect: connection refused
+REC dial	127.0.0.1:	DialFailed 127.0.0.1: connect: connection refused
+REC dial	0.0.0.0:0	DialFailed 0.0.0.0:0 connect: connection refused
+REC dial	:0	DialFailed :0 connect: connection refused
+REC dial	[::]:0	DialFailed [::]:0 connect: connection refused
+REC dial	[::1]:0	DialFailed [::1]:0 connect: connection refused
+REC dial	[0:0:0:0:0:0:0:1]:0	DialFailed [0:0:0:0:0:0:0:1]:0 connect: connection refused
+REC dial	[::ffff:127.0.0.1]:0	DialFailed [::ffff:127.0.0.1]:0 connect: connection refused
+REC dial	[127.0.0.1]:0	DialFailed [127.0.0.1]:0 connect: connection refused
+REC dial	localhost:0	DialFailed localhost:0 connect: connection refused
+REC dial	LocalHost:0	DialFailed LocalHost:0 connect: connection refused
+REC unix-listen	-	ListenFailed  missing address
+REC unix-dial	-	DialFailed  missing address
+REC unix-listen	FOLDER/plain.sock	ok FOLDER/plain.sock
+REC unix-dial	FOLDER/plain.sock	DialFailed FOLDER/plain.sock connect: no such file or directory
+REC unix-listen	FOLDER/no/x.sock	ListenFailed FOLDER/no/x.sock bind: no such file or directory
+REC unix-dial	FOLDER/no/x.sock	DialFailed FOLDER/no/x.sock connect: no such file or directory
+REC unix-listen	FOLDER/r/sub	ListenFailed FOLDER/r/sub bind: address already in use
+REC unix-dial	FOLDER/r/sub	DialFailed FOLDER/r/sub connect: connection refused
+REC unix-listen	FOLDER/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	ListenFailed FOLDER/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx bind: invalid argument
+REC unix-dial	FOLDER/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	DialFailed FOLDER/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx connect: invalid argument
+REC tcp	-	-	listener 127.0.0.1:L dialer 127.0.0.1:D to 127.0.0.1:L accepted 127.0.0.1:L to 127.0.0.1:D; data -; reply -; closed -; taken ListenFailed 127.0.0.1:L bind: address already in use; gone DialFailed 127.0.0.1:L connect: connection refused
+REC tcp	61	-	listener 127.0.0.1:L dialer 127.0.0.1:D to 127.0.0.1:L accepted 127.0.0.1:L to 127.0.0.1:D; data 61; reply -; closed -; taken ListenFailed 127.0.0.1:L bind: address already in use; gone DialFailed 127.0.0.1:L connect: connection refused
+REC tcp	-	62	listener 127.0.0.1:L dialer 127.0.0.1:D to 127.0.0.1:L accepted 127.0.0.1:L to 127.0.0.1:D; data -; reply 62; closed -; taken ListenFailed 127.0.0.1:L bind: address already in use; gone DialFailed 127.0.0.1:L connect: connection refused
+REC tcp	68,65,6c*2,6f,0d,0a	77,6f,72,6c,64	listener 127.0.0.1:L dialer 127.0.0.1:D to 127.0.0.1:L accepted 127.0.0.1:L to 127.0.0.1:D; data 68,65,6c*2,6f,0d,0a; reply 77,6f,72,6c,64; closed -; taken ListenFailed 127.0.0.1:L bind: address already in use; gone DialFailed 127.0.0.1:L connect: connection refused
+REC tcp	6e,61,c3,af,76,65,20,e2,98,83	00	listener 127.0.0.1:L dialer 127.0.0.1:D to 127.0.0.1:L accepted 127.0.0.1:L to 127.0.0.1:D; data 6e,61,c3,af,76,65,20,e2,98,83; reply 00; closed -; taken ListenFailed 127.0.0.1:L bind: address already in use; gone DialFailed 127.0.0.1:L connect: connection refused
+REC tcp	00,01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,16,17,18,19,1a,1b,1c,1d,1e,1f,20,21,22,23,24,25,26,27,28,29,2a,2b,2c,2d,2e,2f,30,31,32,33,34,35,36,37,38,39,3a,3b,3c,3d,3e,3f,40,41,42,43,44,45,46,47,48,49,4a,4b,4c,4d,4e,4f,50,51,52,53,54,55,56,57,58,59,5a,5b,5c,5d,5e,5f,60,61,62,63,64,65,66,67,68,69,6a,6b,6c,6d,6e,6f,70,71,72,73,74,75,76,77,78,79,7a,7b,7c,7d,7e,7f,80,81,82,83,84,85,86,87,88,89,8a,8b,8c,8d,8e,8f,90,91,92,93,94,95,96,97,98,99,9a,9b,9c,9d,9e,9f,a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,aa,ab,ac,ad,ae,af,b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,ba,bb,bc,bd,be,bf,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,ca,cb,cc,cd,ce,cf,d0,d1,d2,d3,d4,d5,d6,d7,d8,d9,da,db,dc,dd,de,df,e0,e1,e2,e3,e4,e5,e6,e7,e8,e9,ea,eb,ec,ed,ee,ef,f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,fa,fb,fc,fd,fe,ff	00*3,ff*2	listener 127.0.0.1:L dialer 127.0.0.1:D to 127.0.0.1:L accepted 127.0.0.1:L to 127.0.0.1:D; data 00,01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,16,17,18,19,1a,1b,1c,1d,1e,1f,20,21,22,23,24,25,26,27,28,29,2a,2b,2c,2d,2e,2f,30,31,32,33,34,35,36,37,38,39,3a,3b,3c,3d,3e,3f,40,41,42,43,44,45,46,47,48,49,4a,4b,4c,4d,4e,4f,50,51,52,53,54,55,56,57,58,59,5a,5b,5c,5d,5e,5f,60,61,62,63,64,65,66,67,68,69,6a,6b,6c,6d,6e,6f,70,71,72,73,74,75,76,77,78,79,7a,7b,7c,7d,7e,7f,80,81,82,83,84,85,86,87,88,89,8a,8b,8c,8d,8e,8f,90,91,92,93,94,95,96,97,98,99,9a,9b,9c,9d,9e,9f,a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,aa,ab,ac,ad,ae,af,b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,ba,bb,bc,bd,be,bf,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,ca,cb,cc,cd,ce,cf,d0,d1,d2,d3,d4,d5,d6,d7,d8,d9,da,db,dc,dd,de,df,e0,e1,e2,e3,e4,e5,e6,e7,e8,e9,ea,eb,ec,ed,ee,ef,f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,fa,fb,fc,fd,fe,ff; reply 00*3,ff*2; closed -; taken ListenFailed 127.0.0.1:L bind: address already in use; gone DialFailed 127.0.0.1:L connect: connection refused
+REC tcp	61*40000,62*29999,63	64*65536,65	listener 127.0.0.1:L dialer 127.0.0.1:D to 127.0.0.1:L accepted 127.0.0.1:L to 127.0.0.1:D; data 61*40000,62*29999,63; reply 64*65536,65; closed -; taken ListenFailed 127.0.0.1:L bind: address already in use; gone DialFailed 127.0.0.1:L connect: connection refused
+REC unix	-	listener FOLDER/recorded.sock dialer @ to FOLDER/recorded.sock accepted FOLDER/recorded.sock to @; data -; reply -; passed - with 1 serves ok FOLDER/recorded-fd.sock; over Failed received FDs exceeded maxFDs leaves two; closed - and Failed EOF; taken ListenFailed FOLDER/recorded.sock bind: address already in use; gone DialFailed FOLDER/recorded.sock connect: no such file or directory
+REC unix	61	listener FOLDER/recorded.sock dialer @ to FOLDER/recorded.sock accepted FOLDER/recorded.sock to @; data 61; reply 61; passed 61 with 1 serves ok FOLDER/recorded-fd.sock; over Failed received FDs exceeded maxFDs leaves two; closed - and Failed EOF; taken ListenFailed FOLDER/recorded.sock bind: address already in use; gone DialFailed FOLDER/recorded.sock connect: no such file or directory
+REC unix	6e,61,c3,af,76,65,20,e2,98,83,0a	listener FOLDER/recorded.sock dialer @ to FOLDER/recorded.sock accepted FOLDER/recorded.sock to @; data 6e,61,c3,af,76,65,20,e2,98,83,0a; reply 6e,61,c3,af,76,65,20,e2,98,83,0a; passed 6e,61,c3,af,76,65,20,e2,98,83,0a with 1 serves ok FOLDER/recorded-fd.sock; over Failed received FDs exceeded maxFDs leaves two; closed - and Failed EOF; taken ListenFailed FOLDER/recorded.sock bind: address already in use; gone DialFailed FOLDER/recorded.sock connect: no such file or directory
+REC unix	00,01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,16,17,18,19,1a,1b,1c,1d,1e,1f,20,21,22,23,24,25,26,27,28,29,2a,2b,2c,2d,2e,2f,30,31,32,33,34,35,36,37,38,39,3a,3b,3c,3d,3e,3f,40,41,42,43,44,45,46,47,48,49,4a,4b,4c,4d,4e,4f,50,51,52,53,54,55,56,57,58,59,5a,5b,5c,5d,5e,5f,60,61,62,63,64,65,66,67,68,69,6a,6b,6c,6d,6e,6f,70,71,72,73,74,75,76,77,78,79,7a,7b,7c,7d,7e,7f,80,81,82,83,84,85,86,87,88,89,8a,8b,8c,8d,8e,8f,90,91,92,93,94,95,96,97,98,99,9a,9b,9c,9d,9e,9f,a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,aa,ab,ac,ad,ae,af,b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,ba,bb,bc,bd,be,bf,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,ca,cb,cc,cd,ce,cf,d0,d1,d2,d3,d4,d5,d6,d7,d8,d9,da,db,dc,dd,de,df,e0,e1,e2,e3,e4,e5,e6,e7,e8,e9,ea,eb,ec,ed,ee,ef,f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,fa,fb,fc,fd,fe,ff	listener FOLDER/recorded.sock dialer @ to FOLDER/recorded.sock accepted FOLDER/recorded.sock to @; data 00,01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,16,17,18,19,1a,1b,1c,1d,1e,1f,20,21,22,23,24,25,26,27,28,29,2a,2b,2c,2d,2e,2f,30,31,32,33,34,35,36,37,38,39,3a,3b,3c,3d,3e,3f,40,41,42,43,44,45,46,47,48,49,4a,4b,4c,4d,4e,4f,50,51,52,53,54,55,56,57,58,59,5a,5b,5c,5d,5e,5f,60,61,62,63,64,65,66,67,68,69,6a,6b,6c,6d,6e,6f,70,71,72,73,74,75,76,77,78,79,7a,7b,7c,7d,7e,7f,80,81,82,83,84,85,86,87,88,89,8a,8b,8c,8d,8e,8f,90,91,92,93,94,95,96,97,98,99,9a,9b,9c,9d,9e,9f,a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,aa,ab,ac,ad,ae,af,b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,ba,bb,bc,bd,be,bf,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,ca,cb,cc,cd,ce,cf,d0,d1,d2,d3,d4,d5,d6,d7,d8,d9,da,db,dc,dd,de,df,e0,e1,e2,e3,e4,e5,e6,e7,e8,e9,ea,eb,ec,ed,ee,ef,f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,fa,fb,fc,fd,fe,ff; reply 00,01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,16,17,18,19,1a,1b,1c,1d,1e,1f,20,21,22,23,24,25,26,27,28,29,2a,2b,2c,2d,2e,2f,30,31,32,33,34,35,36,37,38,39,3a,3b,3c,3d,3e,3f,40,41,42,43,44,45,46,47,48,49,4a,4b,4c,4d,4e,4f,50,51,52,53,54,55,56,57,58,59,5a,5b,5c,5d,5e,5f,60,61,62,63,64,65,66,67,68,69,6a,6b,6c,6d,6e,6f,70,71,72,73,74,75,76,77,78,79,7a,7b,7c,7d,7e,7f,80,81,82,83,84,85,86,87,88,89,8a,8b,8c,8d,8e,8f,90,91,92,93,94,95,96,97,98,99,9a,9b,9c,9d,9e,9f,a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,aa,ab,ac,ad,ae,af,b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,ba,bb,bc,bd,be,bf,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,ca,cb,cc,cd,ce,cf,d0,d1,d2,d3,d4,d5,d6,d7,d8,d9,da,db,dc,dd,de,df,e0,e1,e2,e3,e4,e5,e6,e7,e8,e9,ea,eb,ec,ed,ee,ef,f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,fa,fb,fc,fd,fe,ff; passed 00,01,02,03,04,05,06,07,08,09,0a,0b,0c,0d,0e,0f,10,11,12,13,14,15,16,17,18,19,1a,1b,1c,1d,1e,1f,20,21,22,23,24,25,26,27,28,29,2a,2b,2c,2d,2e,2f,30,31,32,33,34,35,36,37,38,39,3a,3b,3c,3d,3e,3f,40,41,42,43,44,45,46,47,48,49,4a,4b,4c,4d,4e,4f,50,51,52,53,54,55,56,57,58,59,5a,5b,5c,5d,5e,5f,60,61,62,63,64,65,66,67,68,69,6a,6b,6c,6d,6e,6f,70,71,72,73,74,75,76,77,78,79,7a,7b,7c,7d,7e,7f,80,81,82,83,84,85,86,87,88,89,8a,8b,8c,8d,8e,8f,90,91,92,93,94,95,96,97,98,99,9a,9b,9c,9d,9e,9f,a0,a1,a2,a3,a4,a5,a6,a7,a8,a9,aa,ab,ac,ad,ae,af,b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,ba,bb,bc,bd,be,bf,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,ca,cb,cc,cd,ce,cf,d0,d1,d2,d3,d4,d5,d6,d7,d8,d9,da,db,dc,dd,de,df,e0,e1,e2,e3,e4,e5,e6,e7,e8,e9,ea,eb,ec,ed,ee,ef,f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,fa,fb,fc,fd,fe,ff with 1 serves ok FOLDER/recorded-fd.sock; over Failed received FDs exceeded maxFDs leaves two; closed - and Failed EOF; taken ListenFailed FOLDER/recorded.sock bind: address already in use; gone DialFailed FOLDER/recorded.sock connect: no such file or directory
+REC unix	61*3000,62*1095,63	listener FOLDER/recorded.sock dialer @ to FOLDER/recorded.sock accepted FOLDER/recorded.sock to @; data 61*3000,62*1095,63; reply 61*3000,62*1095,63; passed 61*3000,62*1095,63 with 1 serves ok FOLDER/recorded-fd.sock; over Failed received FDs exceeded maxFDs leaves two; closed - and Failed EOF; taken ListenFailed FOLDER/recorded.sock bind: address already in use; gone DialFailed FOLDER/recorded.sock connect: no such file or directory

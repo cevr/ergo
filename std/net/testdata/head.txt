@@ -1,0 +1,12 @@
+# go1.27.4
+# Go net's answers, recorded once while Go lived, written by the scratch program of unit STD-NET-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1 on Linux with IPv6. Fields are tab separated: a kind, its inputs, Go's answer.
+# In a text input '-' is empty, FOLDER is the case's folder and \0 a NUL; an answer writes them the same way. Data is runs of hex bytes, 61*3,0a for "aaa" and a newline; '-' is empty.
+# Normalised: the case's folder (FOLDER), and in a tcp line the listener's port (L) and the dialer's (D). A listen's answer drops the port it bound.
+# A kind that ends in -linux is a system call's failure that another system answers with another errno; it holds on Linux only.
+# loopback ADDR: whether LoopbackAddress admits ADDR.
+# confine ROOT PATH: NetConfineUnix(ROOT, PATH), over the tree of confineUnixTree with r and out in FOLDER.
+# listen ADDR, dial ADDR: NetListen's bound host or failure, NetDial's.
+# listen-any ADDR, dial-any ADDR: listen and dial, for an ADDR that is every address of the host.
+# unix-listen PATH, unix-dial PATH: NetListenUnix's bound path or failure, NetDialUnix's.
+# tcp DATA REPLY: two ends over 127.0.0.1, as recordedTCP tells it.
+# unix DATA: two ends over a path, descriptors sent, as recordedUnix tells it.
