@@ -1,0 +1,5 @@
+ok law CountWhere (100 cases) (evaluated)
+FAIL law NeverNegative (case 23 of 100, seed 1, size 5: count = Count(0), op = Dec): law refuted at counter.ergo:20:2: the law is false (evaluated)
+	law declared at counter.ergo:19:1
+	replay: ergo test counter.ergo --law NeverNegative --seed 1
+FAIL (1 of 2 tests)

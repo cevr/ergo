@@ -19,14 +19,6 @@ func mkIns(op uint8, d int, a int, b int, c int) mir.Ins {
 	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""}
 }
 
-func mkRecType(t mut mir.Table, name string, fs []mir.Field) int {
-	mir.Intern(t, mir.Type{Kind: mir.KRecord, Name: name, Size: 0, Align: 1, Width: 0, Fields: fs, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t." + name})
-}
-
-func mkUnionType(t mut mir.Table, name string, vs []int) int {
-	mir.Intern(t, mir.Type{Kind: mir.KUnion, Name: name, Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: vs, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t." + name})
-}
-
 func runNativeInt(name string, p mir.Program) string fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
 	let img = try Executable(p)
 	try fs.Writes.WriteFileMode(name, img.Text(), testExeMode)

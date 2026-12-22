@@ -4510,8 +4510,55 @@ func funcLitParamTypes(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax
 	case option.None:
 		store.TTuple(s, []dense.ID[store.TKey]{})
 	}
-	let emptyRow = store.TRow(s, []dense.ID[store.TKey]{})
-	(option.Some{Value: store.TSigWith(s, paramTypes, resT, emptyRow, emptyRow, ft.Defects >= 0)}, true)
+	// The rows are the ones the literal writes: an unwritten parameter type
+	// leaves its fails and needs clauses as they stand (call.go funcLit).
+	let written = store.OperandsOf(*s, types.Resolve(s, env, fl.Type))
+	let nw = written.Len()
+	(option.Some{Value: store.TSigWith(s, paramTypes, resT, written[nw-2], written[nw-1], ft.Defects >= 0)}, true)
+}
+
+// UntypedLiteralKeepsTheRowsItWrites: a function literal whose parameter
+// types are unwritten is refused where the same literal with them written
+// is, at the same place with the same text, and only when the failure or
+// capability row it writes holds an element its parameter's row lacks: for
+// a generic callee and one that is not, with the literal before or after
+// the argument that fixes the type, and for a row parameter, which takes
+// any row (call.go funcLit: the signature is the literal's own, its
+// parameters the context's). Its body may use the capabilities it writes.
+// A refused literal in parentheses is reported once.
+law UntypedLiteralKeepsTheRowsItWrites(drawn int) {
+	let n = (drawn%160 + 160) % 160
+	let got = n % 4
+	let want = (n / 4) % 5
+	let caps = (n/20)%2 == 1
+	let generic = (n/40)%2 == 1
+	let last = n/80 == 1
+	let rows = []string{"", "A", "B", "A | B", "R"}
+	let word = if caps { "needs" } else { "fails" }
+	let clause = func(m int) string { if m == 0 { "" } else { " \(word) \(rows[m])" } }
+	let decls = if caps { "type A { Amt() int }\n\ntype B { Bmt() int }\n" } else { "type A { Code int }\n\ntype B { Code int }\n" }
+	let ty = if generic { "S" } else { "int" }
+	let tparams = if generic && want == 4 {
+		"[S, R]"
+	} else if generic {
+		"[S]"
+	} else if want == 4 {
+		"[R]"
+	} else {
+		""
+	}
+	let fn = "v func(s \(ty)) int\(clause(want))"
+	let ps = if last { "s \(ty), \(fn)" } else { "\(fn), s \(ty)" }
+	let uses = []string{"x", "x + A.Amt()", "x + B.Bmt()", "x + A.Amt() + B.Bmt()"}
+	let run = func(open string, param string, end string) string {
+		let lit = "\(open)func(\(param)) int\(clause(got)) { \(if caps { uses[got] } else { "x" }) }\(end)"
+		let args = if last { "n, \(lit)" } else { "\(lit), n" }
+		typerDiags("\(decls)\nfunc hold\(tparams)(\(ps)) int { 0 }\n\nfunc use(n int) int { hold(\(args)) }\n")
+	}
+	let untyped = run("", "x", "")
+	let fits = got == 0 || want >= 3 || got == want
+	let kind = if caps { "capability" } else { "error" }
+	untyped == run("", "x int", "") && if fits { untyped == "" } else { strings.Count(untyped, "S108") == 1 && strings.HasSuffix(untyped, "its \(kind) row {\(rows[got])} is wider than {\(rows[want])}") && strings.Count(run("(", "x", ")"), "S108") == 1 }
 }
 
 func genericTypeConstraints(s mut store.Store, k Pkg, facts typeFacts, p syntax.Parsed, x dense.ID[syntax.Node]) ([]paramCons, string) {
