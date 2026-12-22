@@ -212,6 +212,9 @@ func emitIfaceCallWithFail[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceL
 	let recvReg = c.regs.args[0]
 	loadTo(*c, e, recvReg, ifaceLocal, 8, 8, false)
 	e.CallReg(fnReg)
+	if c.rcMode && !c.probing {
+		unwindRecordClo(c, e.Pc())
+	}
 	let first = if s.Fails { 1 } else { 0 }
 	let mut failAt = uint32(0)
 	if s.Fails {
