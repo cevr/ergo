@@ -1466,13 +1466,13 @@ func linkedRCCached(p mir.Program, rt [][]byte, checkLeak bool, checkUnique bool
 		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
 	}
 	let t = try funccacheTarget(cache)
-	let (prog, stats) = try objectWithCached(p, rt.Len() > 0, true, checkLeak, checkUnique, cache)
+	let (prog, stats) = try funccacheObject(p, rt.Len() > 0, true, checkLeak, checkUnique, cache)
 	(try entryLinked(t, p, prog, rt), stats)
 }
 
 // ObjectCached emits p as cache's Target's relocatable object using the function cache.
 func ObjectCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, checkUnique bool, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
-	try objectWithCached(p, withRt, rcMode, checkLeak, checkUnique, cache)
+	try funccacheObject(p, withRt, rcMode, checkLeak, checkUnique, cache)
 }
 
 // funccacheTarget is the Target cache names: the one value the key hashes
@@ -1487,15 +1487,15 @@ func funccacheTarget(cache FuncCacheOpts) Target fails NotEmitted {
 	}
 }
 
-// objectWithCached dispatches once on cache's Target: its assembler emits
+// funccacheObject dispatches once on cache's Target: its assembler emits
 // p's object, as linkedWithUnique's does for a fresh build.
-func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, checkUnique bool, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
+func funccacheObject(p mir.Program, withRt bool, rcMode bool, checkLeak bool, checkUnique bool, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
 	let t = try funccacheTarget(cache)
 	match t {
 	case LinuxAmd64:
-		try funccacheObject(t, p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, checkUnique, cache)
+		try objectWithCached(t, p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, checkUnique, cache)
 	case LinuxArm64, DarwinArm64:
-		try funccacheObject(t, p, objfmt.NewArm64Asm, withRt, rcMode, checkLeak, checkUnique, cache)
+		try objectWithCached(t, p, objfmt.NewArm64Asm, withRt, rcMode, checkLeak, checkUnique, cache)
 	}
 }
 
@@ -1511,9 +1511,9 @@ func funccacheFinished[E objfmt.Emitter](c Ctx, e mut E) ([]byte, []objfmt.AsmRe
 	(code, rels, e.Debug())
 }
 
-// funccacheObject is entryObject through the function cache: a function
+// objectWithCached is entryObject through the function cache: a function
 // whose key is on disk is replayed, any other is emitted for t and stored.
-func funccacheObject[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool, checkLeak bool, checkUnique bool, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
+func objectWithCached[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool, checkLeak bool, checkUnique bool, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
 	let pWork = if rcMode { mir.Program{..p, Funcs: rc.Borrows(p)} } else { p }
 	let (c0, caps) = try initEmitCtxWith(t, pWork, fresh, withRt, rcMode, false)
 	let mut c = c0
