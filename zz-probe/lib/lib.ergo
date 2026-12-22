@@ -1,0 +1,17 @@
+// Package lib declares types a main reaches.
+
+type Rect { X int }
+
+type Tone = Dark{} | Light{At Rect}
+
+type Box[T] { V T }
+
+type Opt[T] = Gone{} | Has[T]
+
+type Has[T] { V T }
+
+type Port int where 1 <= it && it <= 65535
+
+type ID string
+
+type Tones []Tone

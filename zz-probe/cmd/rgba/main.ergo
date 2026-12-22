@@ -1,0 +1,21 @@
+// rgba decodes a color.RGBA and encodes it again, and refuses a text that is none.
+
+import color
+import io
+import os
+import rpc
+
+func again(text string) string {
+	let v = rpc.Decode[color.RGBA]("value", text) catch {
+	case rpc.Transport as t:
+		return t.Reason
+	}
+	rpc.Encode(v)
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print(again("\"#010203\"") + "\n")
+		io.Stdout.Print(again("{\"Z\":1}") + "\n")
+	}
+}

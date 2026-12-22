@@ -1,0 +1,21 @@
+// Package mid holds lib's types.
+
+import color
+import probe/lib
+import time
+
+type Dot { C color.RGBA }
+
+type Shown { At lib.Rect }
+
+type Drawn { Tone lib.Tone }
+
+type Boxed { B lib.Box[int] }
+
+type Maybe { O lib.Opt[int] }
+
+type Bound { P lib.Port }
+
+type Stamp { At time.Time }
+
+type Named { I lib.ID, T lib.Tones }

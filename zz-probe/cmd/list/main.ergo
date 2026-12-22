@@ -1,0 +1,21 @@
+// list decodes a []mid.Shown and encodes it again, and refuses a text that is none.
+
+import io
+import os
+import probe/mid
+import rpc
+
+func again(text string) string {
+	let v = rpc.Decode[[]mid.Shown]("value", text) catch {
+	case rpc.Transport as t:
+		return t.Reason
+	}
+	rpc.Encode(v)
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print(again("[{\"at\":{\"x\":4}}]") + "\n")
+		io.Stdout.Print(again("{\"Z\":1}") + "\n")
+	}
+}
