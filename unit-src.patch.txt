@@ -1,0 +1,93 @@
+diff --git a/compiler/nb2/interp/fiber.ergo b/compiler/nb2/interp/fiber.ergo
+index 1dd4c3b37d..7ed8f76e6e 100644
+--- a/compiler/nb2/interp/fiber.ergo
++++ b/compiler/nb2/interp/fiber.ergo
+@@ -1752,6 +1752,9 @@ func waits(name string) bool {
+ 	if actorParks(name) {
+ 		return true
+ 	}
++	if execmemWaits(name, 1) {
++		return true
++	}
+ 	name == fiberExploreGet || name == fiberExploreSet || name == "ergo_task_join" || name == "ergo_task_stop_join" || name == "ergo_set_join" || name == "ergo_timeline_wait" || name == "ergo_timeline_advance" || name == "ergo_queue_push" || name == "ergo_queue_pop" || name == "ergo_deadline_pop" || name == "ergo_script_call" || name == "ergo_script_wait_call"
+ }
+ 
+@@ -1783,6 +1786,9 @@ func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defec
+ 	if name == "ergo_deadline_pop" {
+ 		return try timelinePopWaitOn(m, args, ticket)
+ 	}
++	if execmemWaits(name, 1) {
++		return execmemWaitOn(m, args, ticket)
++	}
+ 	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
+ 	let c = try handleRefCell(m, args[0], name)
+ 	if name == "ergo_task_join" {
+diff --git a/compiler/nb2/interp/interp.ergo b/compiler/nb2/interp/interp.ergo
+index fefba9a630..24866ea1cb 100644
+--- a/compiler/nb2/interp/interp.ergo
++++ b/compiler/nb2/interp/interp.ergo
+@@ -720,9 +720,11 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int,
+ 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: at, mark: mark, em: em, k: then{..thenOf(kRetry), c: -1}})
+ 				return kindOnly(rParked)
+ 			}
+-			if isHostOp(ins.S) && m.hostWait && !m.tapeCur.hosttapeHas(m.Tape, fb.path) {
+-				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kHost), args: vs, name: ins.S}})
+-				return kindOnly(rParked)
++			if !execmemTakes(ins.S, vs) {
++				if isHostOp(ins.S) && m.hostWait && !m.tapeCur.hosttapeHas(m.Tape, fb.path) {
++					push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kHost), args: vs, name: ins.S}})
++					return kindOnly(rParked)
++				}
+ 			}
+ 			if fb.sched && (kx == kTaskGo || kx == kSetGo) && ins.S != "ergo_task_go" && ins.S != "ergo_set_go" {
+ 				// The body runs first, on a fiber of its own; this
+@@ -1539,6 +1541,9 @@ func external(m mut Machine, name string, args []V) V fails Defect {
+ 	if strings.HasPrefix(name, "ergo_actor_m_") {
+ 		return try actorExtern(m, name, args)
+ 	}
++	if execmemTakes(name, args) {
++		return try execmemExtern(m, name, args)
++	}
+ 	if strings.HasPrefix(name, "ergo_") {
+ 		return try runtimeExtern(m, name, args)
+ 	}
+diff --git a/compiler/nb2/interp/seq.ergo b/compiler/nb2/interp/seq.ergo
+index 5492c2ca0c..35767a2c86 100644
+--- a/compiler/nb2/interp/seq.ergo
++++ b/compiler/nb2/interp/seq.ergo
+@@ -1516,6 +1516,9 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
+ 	if strings.HasPrefix(name, "ergo_script_") {
+ 		return try scriptExternRC(h, name, args, resTy)
+ 	}
++	if execmemTakesRC(h, name, args) {
++		return try execmemExternRC(h, name, args)
++	}
+ 	if name == "print" {
+ 		h.out.WriteString(strOfRC(h, args[0], "ext:print"))
+ 		return rvZero()
+diff --git a/std/native.externs b/std/native.externs
+index ecbe7f5446..89bbfeddfe 100644
+--- a/std/native.externs
++++ b/std/native.externs
+@@ -629,7 +629,7 @@ github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	c	ergo_exec_pty_spawn	int,
+ github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	c	ergo_exec_detached_into_detached	h	int,int64,string,string,string,int,int,int
+ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	c	ergo_exec_detached_new	int,int,int64,string,bool,bool	h,int
+ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	c	ergo_exec_alive	int,int,int64,string	bool
+-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	c	ergo_exec_running_pid	h	int
++github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	c	ergo_exec_detached_take_stdout	h	int
+ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	c	ergo_exec_detached_buffered_stdout	h	string
+ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	c	ergo_exec_detached_take_stdin	h	bool
+ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	c	ergo_exec_detached_close	int,int,int64,int,int	
+diff --git a/std/native.laws b/std/native.laws
+index 1fa092862a..3f06d3aa6a 100644
+--- a/std/native.laws
++++ b/std/native.laws
+@@ -592,7 +592,7 @@ github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	exec.PTYStartAndSpawnViaAg
+ github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	exec.DetachAndReattachPTYPreservesSession	ergo_exec_detached_into_detached
+ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	exec.MemoryInteractiveRunEchoesItsStdin	ergo_exec_detached_new
+ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	exec.MemoryInteractiveRunEchoesItsStdin	ergo_exec_alive
+-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_running_pid
++github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_take_stdout
+ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_buffered_stdout
+ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_take_stdin
+ github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_close
