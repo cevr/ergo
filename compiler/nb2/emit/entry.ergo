@@ -222,12 +222,25 @@ func LinkedRCCheckedFor(t Target, p mir.Program, rt [][]byte, checkLeak bool, ch
 }
 
 // linkedWithUnique dispatches once on t: its assembler emits p's object,
-// and its start object and linker make the image.
+// and entryLinked makes the image of it.
 func linkedWithUnique(t Target, p mir.Program, rt [][]byte, rcMode bool, checkLeak bool, checkUnique bool) []byte fails NotEmitted {
+	let withRt = rt.Len() > 0
+	let prog = match t {
+	case LinuxAmd64:
+		try objectWithUnique(t, p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, checkUnique)
+	case LinuxArm64, DarwinArm64:
+		try objectWithUnique(t, p, objfmt.NewArm64Asm, withRt, rcMode, checkLeak, checkUnique)
+	}
+	try entryLinked(t, p, prog, rt)
+}
+
+// entryLinked is the executable of prog, p's object for t, linked with t's
+// start object and rt by t's linker: the one link of a fresh build
+// (linkedWithUnique) and of a cached one (linkedRCCached).
+func entryLinked(t Target, p mir.Program, prog []byte, rt [][]byte) []byte fails NotEmitted {
 	let withRt = rt.Len() > 0
 	match t {
 	case LinuxAmd64:
-		let prog = try objectWithUnique(t, p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, checkUnique)
 		let start = objfmt.WriteELF64(if withRt { objfmt.RuntimeStartX64("main", "ergo_rt_init") } else { objfmt.DevStartX64("main") }) catch {
 		case objfmt.ObjError as o:
 			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
@@ -238,7 +251,6 @@ func linkedWithUnique(t Target, p mir.Program, rt [][]byte, rcMode bool, checkLe
 		}
 		l.Image
 	case LinuxArm64:
-		let prog = try objectWithUnique(t, p, objfmt.NewArm64Asm, withRt, rcMode, checkLeak, checkUnique)
 		let startObj = startArm64(withRt) catch {
 		case objfmt.UndefinedLabel:
 			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", "the arm64 start object jumps to a label never placed")
@@ -255,7 +267,6 @@ func linkedWithUnique(t Target, p mir.Program, rt [][]byte, rcMode bool, checkLe
 		}
 		image
 	case DarwinArm64:
-		let prog = try objectWithUnique(t, p, objfmt.NewArm64Asm, withRt, rcMode, checkLeak, checkUnique)
 		let startObj = objfmt.MachOStartArm64("main", if withRt { "ergo_rt_init" } else { "" }) catch {
 		case objfmt.UndefinedLabel:
 			return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", "the darwin/arm64 start object jumps to a label never placed")
@@ -471,6 +482,13 @@ func entryObject[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, with
 		try place(&c, &a, mainAt)
 	}
 	let obs = ObsTable(c.Obj, p.Funcs, p.Entry, c.fnSyms, caps, mainAt, bodyAt)
+	try entryWritten(t, c, obs)
+}
+
+// entryWritten is c's finished object in t's file format with the sections
+// t's linker takes: the one write of a fresh emission (entryObject) and of
+// a cached one (objectWithCached).
+func entryWritten(t Target, c Ctx, obs debug.Obs) []byte fails NotEmitted {
 	match t {
 	case LinuxAmd64, LinuxArm64:
 		objfmt.WriteELF64With(c.Obj, sectionsFor(c.Obj, obs)) catch {
