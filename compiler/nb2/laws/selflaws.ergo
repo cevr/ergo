@@ -607,23 +607,8 @@ func resultMatchesNamed(s store.Store, t dense.ID[store.TKey], typeName string) 
 	store.KindOfType(s, u) == store.KNamed && store.TypeNameText(s, store.ArgOf(s, u)) == typeName
 }
 
-// selflawsCtorName is the name of the constructor of the type typeName as
-// the Go route names it (syntax.ConstructorName,
-// internal/stage0/syntax/refine.go:92): NewP for P, newP for p (std
-// profile's newTally builds its tally, gen's newSource its source).
-func selflawsCtorName(typeName string) string {
-	if typeName.Len() == 0 {
-		return "New"
-	}
-	let first = typeName[0:1]
-	if strings.ToUpper(first) == first && strings.ToLower(first) != first {
-		return "New" + typeName
-	}
-	"new" + strings.ToUpper(first) + typeName[1:typeName.Len()]
-}
-
 func findProviderCtor(loaded Loaded, byPath Map[string, int], refs Map[string, RefinedType], d load.Typed, pkgPath string, typeName string) option.Option[providerCtor] {
-	let ctorName = selflawsCtorName(typeName)
+	let ctorName = testexec.ConstructorName(typeName)
 	for i, f in d.K.Fns {
 		if !expr.IsOwn(f) || f.SelfArity > 0 {
 			continue
@@ -715,11 +700,11 @@ func selflawsCtorLeaves(ctor option.Option[providerCtor]) bool {
 // int and writes nothing; kind 2 no NewP; kind 3 a NewP that needs a
 // capability (as std/os's NewHost needs Ambient) and writes nothing, and
 // its onTest builds P by a call (as std/os's onTestHost calls NewTestHost).
-// Kinds 4 to 6 give P a NewP that takes a Q, an operation type of ctorp
+// Kinds 4 to 7 give P a NewP that takes a Q, an operation type of ctorp
 // (as llm's NewMetered takes a Model): Q has no New<X> in kind 4, its
-// builder NewR in kind 5, and in kind 6 only NewW, which wraps a Q and is
-// no builder. Bit 0 of ctxs adds onPure, a
-// context that builds a P that writes nothing; bit 1 onTest, a context that
+// builder NewR in kind 5, in kind 6 only NewW, which wraps a Q and is no
+// builder, and in kind 7 its builder newR, of a lower-case r. Bit 0 of ctxs
+// adds onPure, a context that builds a P that writes nothing; bit 1 onTest, a context that
 // needs TestAmbient and builds a P that writes in the case's folder.
 func selflawsCtorSource(kind int, ctxs int) string {
 	let mut b = strings.NewBuilder()
@@ -737,6 +722,8 @@ func selflawsCtorSource(kind int, ctxs int) string {
 			b.WriteString("type R { n int } implements Q\n\nfunc Get(r R) bool { r.n == r.n }\n\nfunc NewR() R { R{n: 0} }\n\n")
 		} else if kind == 6 {
 			b.WriteString("type W { q Q } implements Q\n\nfunc Get(_ W) bool { true }\n\nfunc NewW(q Q) W { W{q: q} }\n\n")
+		} else if kind == 7 {
+			b.WriteString("type r { n int } implements Q\n\nfunc Get(d r) bool { d.n == d.n }\n\nfunc newR() r { r{n: 0} }\n\n")
 		}
 	}
 	if ctxs&1 != 0 {
@@ -921,7 +908,8 @@ func selflawsUnlistedAs(sum Summary, label string, byContext bool, why string) b
 
 // AConstructorTakingAnOperationIsTheGoRoutes: over a provider P with a
 // private field whose NewP takes an operation type Q (with no New<X>, with
-// its builder NewR, with only NewW that wraps a Q), with and without a
+// its builder NewR, with only NewW that wraps a Q, with its builder newR of
+// a lower-case r), with and without a
 // context that builds P, the runs of P's member law are the Go route's
 // (selflawsOpCtorWant): where Q has no builder, NewP is no constructor and
 // P, built only by it, has no run of its own in a package of a module
@@ -929,15 +917,19 @@ func selflawsUnlistedAs(sum Summary, label string, byContext bool, why string) b
 // the run for P is listed and holds, each case calling NewP on the Q its
 // builder NewR builds (builders.go rule 2, selflawsCapBuilder) and P's Put
 // calling the Q's Get, as the Go route's generator builds it. The run under
-// the context holds.
+// the context holds. The runs are the ones discovery lists, one for each (the
+// line of a law with no provider is no run): a listed run this tier leaves
+// out has no line and no count, a silent PASS.
 //
 // Kills mutant 'laws-ctor-taking-an-unbuilt-operation-keeps-its-run' (the
 // runner keeps a candidate for P that discovery, by
 // testexec.UnbuiltConstructor, does not list) and
 // 'nb2-laws-capability-input-is-drawn' (an operation-typed input with a
-// builder is drawn, and the run for P is refused).
+// builder is drawn, and the run for P is refused) and
+// 'nb2-laws-listed-run-with-a-lower-case-builder-dropped' (newR is no
+// builder of Q, and the run for P that discovery lists is left out).
 law AConstructorTakingAnOperationIsTheGoRoutes() {
-	for kind in 4..7 {
+	for kind in 4..8 {
 		for ctxs in 0..2 {
 			let run = match selflawsCtorRuns(kind, ctxs) {
 			case option.Some as got:
@@ -945,11 +937,15 @@ law AConstructorTakingAnOperationIsTheGoRoutes() {
 			case option.None:
 				return false
 			}
+			let mut ran = []string{}
 			let mut got = []string{}
 			for r in run.sum.Results {
 				got = got.Append(r.Label)
 				let forP = r.Label == "law Ops.Holds for P"
 				let unprovided = r.Label == "law Ops.Holds"
+				if !unprovided {
+					ran = ran.Append(r.Label)
+				}
 				if forP && (r.InterpStatus != VHolds || r.CasesRun == 0) {
 					return false
 				}
@@ -960,7 +956,7 @@ law AConstructorTakingAnOperationIsTheGoRoutes() {
 					return false
 				}
 			}
-			if !slices.Equal(slices.Sort(got), selflawsOpCtorWant(kind, ctxs)) {
+			if !slices.Equal(slices.Sort(got), selflawsOpCtorWant(kind, ctxs)) || !slices.Equal(slices.Sort(ran), slices.Sort(selflawsCtorListed(kind, ctxs))) {
 				return false
 			}
 		}
@@ -968,14 +964,28 @@ law AConstructorTakingAnOperationIsTheGoRoutes() {
 	true
 }
 
+// selflawsCtorListed is the runs discovery lists for ctorp
+// (selflawsCtorSource of kind and ctxs); none when it does not parse.
+func selflawsCtorListed(kind int, ctxs int) []string {
+	let st = testexec.DiscoverObligations([]testexec.SourcePackage{testexec.SourcePackage{Label: "ctorp", Path: "ctorp", Dir: "/std/ctorp", Files: []testexec.SourceFile{testexec.SourceFile{Path: "ctorp/ctorp.ergo", Content: selflawsCtorSource(kind, ctxs)}}}}) catch {
+	case testexec.ParseFailure:
+		return []string{}
+	}
+	let mut labels = []string{}
+	for id in testexec.PackageObligationIDs(st, uint32(0)) {
+		labels = labels.Append(testexec.LabelAt(st, id))
+	}
+	labels
+}
+
 // selflawsOpCtorWant is the Go route's runs of Ops.Holds for ctorp of
-// kind 4 to 6: the run for P only where Q has a builder (kind 5), the
+// kind 4 to 7: the run for P only where Q has a builder (kinds 5, 7), the
 // run under onPure where ctxs builds one, and where neither is listed the
 // Go route's line "law Ops.Holds runs where Ops has a provider: none is in
 // this package or its imports".
 func selflawsOpCtorWant(kind int, ctxs int) []string {
 	let mut want = []string{}
-	if kind == 5 {
+	if kind == 5 || kind == 7 {
 		want = want.Append("law Ops.Holds for P")
 	} else if ctxs&1 == 0 {
 		want = want.Append("law Ops.Holds")
@@ -2071,7 +2081,7 @@ func selflawsCapCands(trimmed load.Program, trimByPath Map[string, int], tab mir
 			}
 			let n = ops.Len() - 3
 			let x = selflawsNamedText(dep.S, ops[n])
-			if x == "" || syntax.NameText(dep.K.Parsed[f.File], f.Name) != "New"+x {
+			if x == "" || syntax.NameText(dep.K.Parsed[f.File], f.Name) != testexec.ConstructorName(x) {
 				continue
 			}
 			if pp == key[0:dot] && x == name {
@@ -2137,7 +2147,7 @@ func selflawsNamedText(s store.Store, t dense.ID[store.TKey]) string {
 func selflawsHandleBuilder(trimmed load.Program, pb mut fromcheck.Pb, ty int) option.Option[mir.Func] {
 	let tab = fromcheck.TableOf(*pb)
 	let t = tab.Types[ty]
-	let name = "New" + t.Name[strings.LastIndex(t.Name, ".")+1:t.Name.Len()]
+	let name = testexec.ConstructorName(t.Name[strings.LastIndex(t.Name, ".")+1 : t.Name.Len()])
 	for pi, dep in trimmed.Loaded {
 		for fi, f in dep.K.Fns {
 			if !expr.IsOwn(f) || f.SelfArity > 0 || f.File < 0 || f.File >= dep.K.Parsed.Len() || dep.K.Parsed[f.File].Failed {
@@ -2185,7 +2195,7 @@ func selflawsRecordCtor(trimmed load.Program, trimByPath Map[string, int], pb mu
 		if !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() > 0 || f.File < 0 || f.File >= dep.K.Parsed.Len() || dep.K.Parsed[f.File].Failed {
 			continue
 		}
-		if syntax.NameText(dep.K.Parsed[f.File], f.Name) != selflawsCtorName(t.Name) || store.KindOfType(dep.S, f.Sig) != store.KSig {
+		if syntax.NameText(dep.K.Parsed[f.File], f.Name) != testexec.ConstructorName(t.Name) || store.KindOfType(dep.S, f.Sig) != store.KSig {
 			continue
 		}
 		let ops = store.OperandsOf(dep.S, f.Sig)
@@ -2351,9 +2361,9 @@ func selflawsWrapBuilt(tab mut mir.Table, b selflawsBuilds, outer []int, fnBase 
 // included: a field of an operation type with a builder is no "no
 // generator" (selflawsNoGenerator), and l1, a provider of a lower-case
 // name, is built by newL1, the constructor the Go route names
-// (selflawsCtorName), as the run's provider and as the law's Self input.
+// (testexec.ConstructorName), as the run's provider and as the law's Self input.
 // A provider that holds no handle is built by its constructor alike: l2,
-// D2, I2 (a defined int) and R2, whose NewR2 takes a refined value where
+// D2, é2 (by newÉ2), É2, I2 (a defined int) and R2, whose NewR2 takes a refined value where
 // R2's first field is a string (its parameter is drawn inside its own
 // refinement), hold; D3, which has none, and S2, whose NewS2 takes an S2
 // and so is no constructor, are drawn, and disagree with an input.
@@ -2361,8 +2371,10 @@ func selflawsWrapBuilt(tab mut mir.Table, b selflawsBuilds, outer []int, fnBase 
 // 'nb2-laws-lower-case-provider-constructor-unnamed',
 // 'nb2-laws-lower-case-record-constructor-unnamed',
 // 'nb2-laws-self-with-no-handle-drawn',
-// 'nb2-laws-self-built-from-its-fields-refinements' and
-// 'nb2-laws-constructor-that-takes-its-provider'.
+// 'nb2-laws-self-built-from-its-fields-refinements',
+// 'nb2-laws-constructor-that-takes-its-provider',
+// 'testexec-constructor-name-reads-one-byte' and
+// 'testexec-constructor-name-upper-is-ascii'.
 law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <= 3) {
 	let mem = fstest.NewMemory()
 	if !MountFixtureStd(mem) {
@@ -2387,7 +2399,7 @@ law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <=
 		ops = ops + "type Counter\(p) {\n\tValue\(p)() int,\n\n\tlaw StartsAt(c Self) { c.Value\(p)() == \(k) },\n}\n\ntype Bare\(p) {\n\tRead\(p)() int,\n\n\tlaw BareStartsAt() { Read\(p)() == \(k) },\n}\n\n"
 	}
 	// The providers that hold no handle.
-	let plain = []string{"l2", "D2", "I2", "R2", "D3", "S2"}
+	let plain = []string{"l2", "D2", "I2", "R2", "D3", "S2", "é2", "É2"}
 	for p in plain {
 		ops = ops + "type Counter\(p) {\n\tValue\(p)() int,\n\n\tlaw StartsAt(c Self) { c.Value\(p)() == \(k) },\n}\n\ntype Bare\(p) {\n\tRead\(p)() int,\n\n\tlaw BareStartsAt() { Read\(p)() == \(k) },\n}\n\n"
 	}
@@ -2399,6 +2411,8 @@ law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <=
 		"R2 { s string, n int }",
 		"D3 { n int }",
 		"S2 { n int }",
+		"é2 { n int }",
+		"É2 { n int }",
 	}
 	let news = []string{
 		"func newL2() l2 { l2{n: \(k)} }",
@@ -2407,6 +2421,8 @@ law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <=
 		"func NewR2(n small) R2 { R2{s: \"\", n: if int(n) >= 0 && int(n) <= 3 { \(k) } else { -1 }} }",
 		"",
 		"func NewS2(_ S2) S2 { S2{n: \(k)} }",
+		"func newÉ2() é2 { é2{n: \(k)} }",
+		"func NewÉ2() É2 { É2{n: \(k)} }",
 	}
 	for i, p in plain {
 		let read = if p == "I2" { "int(d)" } else { "d.n" }
@@ -2463,7 +2479,7 @@ law AProviderThatHoldsARefIsBuiltAsTheGoRouteBuildsIt(k int where 0 <= k && k <=
 			}
 		}
 	}
-	seen == 26
+	seen == 30
 }
 
 // MemberAndContextLawsVerifyALayoutSharedBody: a member law "for Box",
