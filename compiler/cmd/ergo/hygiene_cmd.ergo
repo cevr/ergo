@@ -448,6 +448,18 @@ func CheckRepoHygiene(root string, fix bool) ([]string, string) needs exec.Runne
 	for name in hygiene.DocLinkCheckedFiles(tracked) {
 		hygieneAppendAll(&findings, hygiene.DocLinkFindings(name, hygieneRead(hygieneAt(root, name)), present))
 	}
+	if whole {
+		// README.md also shows consoles and receipts, which other markers
+		// hold; every block of the domain page is a quote of an example.
+		for doc in [](string, string){("README.md", ""), ("docs/domain.md", "examples/")} {
+			let (name, within) = doc
+			match hygieneNeed(root, name, whole, &findings) {
+			case option.None:
+			case option.Some{Value: text}:
+				hygieneAppendAll(&findings, hygiene.DocQuoteFindings(name, text, within, func(path string) option.Option[string] { hygieneMaybe(hygieneAt(root, path)) }))
+			}
+		}
+	}
 	if fix {
 		hygieneDocList(root, tracked, &findings)
 	} else {

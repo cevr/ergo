@@ -1,0 +1,282 @@
+// One file per rule (see prose.ergo): this file is the quoted-block rule.
+// A marker comment above a fenced block, `<!-- quote FILE PARTS -->`, says
+// the block is text of FILE: PARTS are line ranges (README.md) or the names
+// of top-level declarations (docs/domain.md), and no PARTS is all of FILE.
+// The block is that text now, so a document cannot drift from the program
+// it teaches.
+
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// docQuotesOpen starts a quote marker.
+let docQuotesOpen = "<!-- quote"
+
+// DocQuoteFindings reports each quoted block of one document that is not
+// the text its marker names, by line. read gives a repository file's text,
+// none when there is no such file. With within, every fenced block of the
+// document is a quote, and of a file under that folder; "" leaves a block
+// with another marker, or none, to its own rule. A document that quotes
+// nothing is a finding too: the rule would hold nothing.
+func DocQuoteFindings[R](file string, text string, within string, read func(path string) option.Option[string] needs R) []string needs R {
+	let mut out = []string{}
+	let lines = strings.Split(text, "\n")
+	let mut quotes = 0
+	let mut i = 0
+	for i < lines.Len() {
+		let start = i
+		i = i + 1
+		if !strings.HasPrefix(lines[start], "```") {
+			if strings.HasPrefix(lines[start], docQuotesOpen) && (i == lines.Len() || !strings.HasPrefix(lines[i], "```")) {
+				out = out.Append("\(file):\(start + 1): a quote marker with no code block right below it")
+			}
+			continue
+		}
+		for i < lines.Len() && lines[i] != "```" {
+			i = i + 1
+		}
+		let body = strings.Join(slices.Slice(lines, start+1, i), "\n")
+		i = i + 1
+		let marker = if start > 0 { lines[start-1] } else { "" }
+		if !strings.HasPrefix(marker, docQuotesOpen) {
+			if within != "" {
+				out = out.Append("\(file):\(start + 1): a code block that is no quote; write <!-- quote FILE NAME... --> above it")
+			}
+			continue
+		}
+		quotes = quotes + 1
+		let words = strings.Fields(strings.TrimSuffix(strings.TrimPrefix(marker, docQuotesOpen), "-->"))
+		if words.Len() == 0 || !strings.HasSuffix(marker, " -->") {
+			out = out.Append("\(file):\(start): \(strconv.Quote(marker)) is no quote marker; write <!-- quote FILE RANGES --> or <!-- quote FILE NAME... -->")
+			continue
+		}
+		let source = words[0]
+		if !strings.HasPrefix(source, within) {
+			out = out.Append("\(file):\(start): a quote comes from \(within), not \(source)")
+			continue
+		}
+		match read(source) {
+		case option.None:
+			out = out.Append("\(file):\(start): cannot read \(source)")
+		case option.Some{Value: src}:
+			let (want, problem) = docQuotesText(src, slices.Drop(words, 1))
+			if problem != "" {
+				out = out.Append("\(file):\(start): \(source) \(problem)")
+			} else if body != want {
+				out = out.Append("\(file):\(start + 1): the block is not \(strings.Join(words, " ")) now; the source says:\n\(want)")
+			}
+		}
+	}
+	if quotes == 0 {
+		out = out.Append("\(file): quotes nothing; the rule that holds its quotes checks nothing")
+	}
+	out
+}
+
+// docQuotesText is the text parts name in src, and what is wrong with
+// them ("" when nothing is). A part that starts with a digit makes them
+// line ranges: no declaration's name does.
+func docQuotesText(src string, parts []string) (string, string) {
+	let lines = strings.Split(strings.TrimSuffix(src, "\n"), "\n")
+	if parts.Len() == 0 {
+		return (strings.Join(lines, "\n"), "")
+	}
+	if isDigitByte(parts[0][0]) {
+		return docQuotesRanges(lines, strings.Split(strings.Join(parts, ","), ","))
+	}
+	let mut decls = []string{}
+	for name in parts {
+		match docQuotesDeclaration(lines, name) {
+		case option.None:
+			return ("", "declares no \(name)")
+		case option.Some{Value: d}:
+			decls = decls.Append(d)
+		}
+	}
+	(strings.Join(decls, "\n\n"), "")
+}
+
+// docQuotesRanges is the lines ranges select (N, N-M, N< or N-M<), joined
+// by a line "…" indented as the next range's first line. A range that ends
+// in "<" loses the indent its lines share.
+func docQuotesRanges(lines []string, ranges []string) (string, string) {
+	let mut out = []string{}
+	for i, spec in ranges {
+		let (first, last) = strings.CutOrAll(strings.TrimSuffix(spec, "<"), "-")
+		let from = docQuotesNumber(first)
+		let to = if strings.Contains(spec, "-") { docQuotesNumber(last) } else { from }
+		if from < 1 || to < from || to > lines.Len() {
+			return ("", "has \(lines.Len()) lines and no range \(strconv.Quote(spec)) (N, N-M, N< or N-M<)")
+		}
+		let mut part = slices.Slice(lines, from-1, to)
+		if strings.HasSuffix(spec, "<") {
+			part = docQuotesDedent(part)
+		}
+		if i > 0 {
+			out = out.Append(docQuotesIndent(part[0]) + "…")
+		}
+		out = slices.Concat(out, part)
+	}
+	(strings.Join(out, "\n"), "")
+}
+
+// docQuotesNumber is the line number s spells in digits, 0 (no line) when
+// it spells none.
+func docQuotesNumber(s string) int {
+	if s == "" || !isDigitByte(s[0]) {
+		return 0
+	}
+	strconv.Atoi(s) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		0
+	}
+}
+
+// docQuotesIndent is the spaces and tabs line starts with.
+func docQuotesIndent(line string) string {
+	line[0 : line.Len()-strings.TrimLeft(line, " \t").Len()]
+}
+
+// docQuotesDedent is lines without the indent their non-blank lines share.
+func docQuotesDedent(lines []string) []string {
+	let mut common = ""
+	let mut first = true
+	for line in lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		let indent = docQuotesIndent(line)
+		if first {
+			common = indent
+			first = false
+			continue
+		}
+		let mut n = 0
+		for n < common.Len() && n < indent.Len() && common[n] == indent[n] {
+			n = n + 1
+		}
+		common = common[0:n]
+	}
+	slices.Transform(lines, func(line string) string { strings.TrimPrefix(line, common) })
+}
+
+// docQuotesDeclaration is the top-level declaration name of lines with the
+// comment lines just above it: its first line and, when that line opens a
+// brace, every line up to the closing brace at the start of a line.
+func docQuotesDeclaration(lines []string, name string) option.Option[string] {
+	for i, line in lines {
+		let (keyword, rest) = strings.CutOrAll(line, " ")
+		if !slices.Contains([]string{"func", "type", "law", "let"}, keyword) || !strings.HasPrefix(rest, name) {
+			continue
+		}
+		if rest.Len() > name.Len() && isWordByte(rest[name.Len()]) {
+			continue
+		}
+		let mut from = i
+		for from > 0 && strings.HasPrefix(lines[from-1], "//") {
+			from = from - 1
+		}
+		let mut to = i
+		if strings.HasSuffix(line, "{") {
+			for to < lines.Len() && lines[to] != "}" {
+				to = to + 1
+			}
+		}
+		if to == lines.Len() {
+			return option.None
+		}
+		return option.Some[string]{Value: strings.Join(slices.Slice(lines, from, to+1), "\n")}
+	}
+	option.None
+}
+
+// docQuotesCase is one document over one source, built together: the
+// source, each marker's parts and the block they name. ranges says which
+// form the marker takes. Every block quotes the text "first 0".
+func docQuotesCase(seed uint64, ranges bool) (string, string, string) {
+	let r = rand.Seeded(seed)
+	// A name that starts with a quoted one is another declaration.
+	let mut source = []string{"func Name0Longer() int { 1 }", ""}
+	let mut parts = []string{}
+	let mut block = []string{}
+	let n = r.IntN(3) + 1
+	for k in 0..n {
+		let at = source.Len() + 1
+		if ranges {
+			let outer = strings.Repeat("\t", r.IntN(3))
+			let dedent = r.IntN(2) == 0
+			let kept = if dedent { "" } else { outer }
+			// The second line is deeper, so the shared indent is the first's.
+			source = slices.Concat(source, []string{outer + "first \(k)", outer + "\tsecond \(k)", "", "not quoted \(k)"})
+			parts = parts.Append("\(at)-\(at + 2)" + if dedent { "<" } else { "" })
+			if k > 0 {
+				block = block.Append(kept + "…")
+			}
+			block = slices.Concat(block, []string{kept + "first \(k)", kept + "\tsecond \(k)", ""})
+		} else {
+			let keyword = []string{"func", "type", "law", "let"}[r.IntN(4)]
+			let mut decl = []string{"// Name\(k) is quoted with", "// its comment: first \(k)."}
+			if r.IntN(2) == 0 {
+				decl = decl.Append("\(keyword) Name\(k) { one line }")
+			} else {
+				decl = slices.Concat(decl, []string{"\(keyword) Name\(k)() {", "\tif so {", "\t}", "}"})
+			}
+			source = slices.Concat(source, decl).Append("")
+			parts = parts.Append("Name\(k)")
+			if k > 0 {
+				block = block.Append("")
+			}
+			block = slices.Concat(block, decl)
+		}
+	}
+	let glue = if ranges && r.IntN(2) == 0 { "," } else { " " }
+	(strings.Join(source, "\n"), strings.Join(parts, glue), strings.Join(block, "\n"))
+}
+
+// DocQuotesAreTheirSources: a block that is the text its marker names, by
+// ranges or by declarations, is no finding, and one whose source line
+// changed is exactly one, at the block. Mutants:
+// hygiene-doc-quotes-name-prefix-matches,
+// hygiene-doc-quotes-comment-dropped and
+// hygiene-doc-quotes-elision-unindented.
+law DocQuotesAreTheirSources(seed uint64, ranges bool) {
+	let (source, parts, block) = docQuotesCase(seed, ranges)
+	let doc = "# Doc\n\n<!-- quote examples/a.ergo \(parts) -->\n```go\n\(block)\n```\n"
+	let drifted = strings.ReplaceAll(source, "first 0", "first zero")
+	let clean = DocQuoteFindings("d.md", doc, "", func(_ string) option.Option[string] { option.Some[string]{Value: source} })
+	let found = DocQuoteFindings("d.md", doc, "", func(_ string) option.Option[string] { option.Some[string]{Value: drifted} })
+	clean.Len() == 0 && found.Len() == 1 && strings.HasPrefix(found[0], "d.md:4: the block is not examples/a.ergo \(strings.Join(strings.Fields(parts), " ")) now")
+}
+
+// DocQuoteMarkersHoldTheirBlocks: a marker that names no text (no such
+// file, declaration or range, no block below it), a block with no marker
+// or from another folder where every block is a quote, and a document that
+// quotes nothing are each a finding; another marker's block and a quote of
+// a whole file are none. Mutants: hygiene-doc-quotes-unmarked-block-admitted,
+// hygiene-doc-quotes-other-folder-admitted and
+// hygiene-doc-quotes-range-past-the-end-admitted.
+law DocQuoteMarkersHoldTheirBlocks() {
+	let read = func(path string) option.Option[string] {
+		if path == "examples/a.ergo" || path == "site/a.ergo" {
+			return option.Some[string]{Value: "let A = 1\nlet B = 2\n"}
+		}
+		option.None
+	}
+	let whole = "<!-- quote examples/a.ergo -->\n```go\nlet A = 1\nlet B = 2\n```\n"
+	let one = func(marker string) []string {
+		DocQuoteFindings("d.md", whole+marker+"\n```go\nlet A = 1\n```", "examples/", read)
+	}
+	let own = "d.md:7: a code block that is no quote; write <!-- quote FILE NAME... --> above it"
+		slices.Equal(one("<!-- quote examples/a.ergo A -->"), []string{}) &&
+		slices.Equal(one("<!-- quote examples/a.ergo 1 -->"), []string{}) &&
+		slices.Equal(one("<!-- shows examples/a -->"), []string{own}) &&
+		slices.Equal(one("<!-- quote site/a.ergo A -->"), []string{"d.md:6: a quote comes from examples/, not site/a.ergo"}) &&
+		slices.Equal(one("<!-- quote examples/b.ergo A -->"), []string{"d.md:6: cannot read examples/b.ergo"}) &&
+		slices.Equal(one("<!-- quote examples/a.ergo C -->"), []string{"d.md:6: examples/a.ergo declares no C"}) &&
+		slices.Equal(one("<!-- quote examples/a.ergo 1-3 -->"), []string{"d.md:6: examples/a.ergo has 2 lines and no range \"1-3\" (N, N-M, N< or N-M<)"}) &&
+		slices.Equal(DocQuoteFindings("d.md", whole+"<!-- shows examples/a -->\n```go\nx\n```\n", "", read), []string{}) &&
+		slices.Equal(DocQuoteFindings("d.md", whole+"<!-- quote examples/a.ergo A -->\n\nprose", "", read), []string{"d.md:6: a quote marker with no code block right below it"}) &&
+		slices.Equal(DocQuoteFindings("d.md", "prose", "", read), []string{"d.md: quotes nothing; the rule that holds its quotes checks nothing"})
+}
