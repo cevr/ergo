@@ -81,6 +81,9 @@ let execmemRows = []execmemRow{
 // own rows and is a key of the host tape (testsandbox.ergo), 1 or more,
 // where a carrier's handle is negative: its calls stay the tape's.
 func execmemTakes(name string, args []V) bool {
+	if execreplayTakes(name, args) {
+		return true
+	}
 	let op = execmemOpOf(name, args.Len())
 	op >= 0 && (execmemKeyed(op) || op == execmemOpToken || args[0].N < 0)
 }
@@ -88,6 +91,9 @@ func execmemTakes(name string, args []V) bool {
 // execmemTakesRC is execmemTakes in the counted interpreter, whose
 // carrier's handle is its cell.
 func execmemTakesRC(h mut rcHeap, name string, args []rv) bool {
+	if execreplayTakesRC(h, name, args) {
+		return true
+	}
 	let op = execmemOpOf(name, args.Len())
 	if op < 0 {
 		return false
@@ -219,6 +225,9 @@ func execmemStep(c execmemCarrier, op int, ns []int, s string) (execmemCarrier, 
 // execmemExtern runs the carrier operation name on args in the plain
 // interpreter.
 func execmemExtern(m mut Machine, name string, args []V) V fails Defect {
+	if execreplayHolds(m, name, args) {
+		return try execreplayExtern(m, name, args)
+	}
 	let op = execmemOpOf(name, args.Len())
 	if op >= 0 && execmemKeyed(op) {
 		if op == execmemOpNew {
@@ -315,6 +324,9 @@ func execmemFromV(v V) execmemCarrier {
 // execmemExternRC is execmemExtern in the counted interpreter, which
 // runs no fibers: a Wait on a live carrier would park.
 func execmemExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if execreplayTakesRC(h, name, args) {
+		return try execreplayExternRC(h, name, args)
+	}
 	let op = execmemOpOf(name, args.Len())
 	if op >= 0 && execmemKeyed(op) {
 		if op == execmemOpNew {

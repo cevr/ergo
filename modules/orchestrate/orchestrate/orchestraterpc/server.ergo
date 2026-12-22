@@ -1,0 +1,1086 @@
+import api
+import rpc
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestrateapi
+
+// Handle runs one call of orchestrate.Api on the provider the caller binds,
+// through the hub's Call: tag names the operation and payload is its
+// Request's JSON. Its value is the result's JSON; a typed failure is
+// Failed with the failure's tagged JSON. A request the contract does not
+// hold and an int the wire cannot carry are defects, which the server
+// answers as Die.
+func Handle(tag string, payload string) string fails rpc.Failed needs orchestrate.Api {
+	try handle(tag, payload, orchestrateapi.Call)
+}
+
+func handle[R](tag string, payload string, answer func(r Request) orchestrateapi.Outcome needs R) string fails rpc.Failed needs R {
+	let req = rpc.Decode[Request]("request", rpc.Tagged(tag+"Request", payload)) catch {
+	case rpc.Transport as t:
+		return rpc.Die[string]("RpcError", t.Reason)
+	}
+	match req {
+	case UnitOpenRequest:
+	case ReceiptRecordRequest as r:
+		exactReceiptRecordRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case UnitStateRequest:
+	case UnitAcceptRequest:
+	case UnitLandRequest:
+	case UnitCloseRequest:
+	case PlanningOpenRequest:
+	case DockRequest:
+	case VerifyRecordRequest as r:
+		exactVerifyRecordRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case HandBackRecordRequest as r:
+		exactHandBackRecordRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case HandBackRouteRequest as r:
+		exactHandBackRouteRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case StartRecordRequest:
+	case ReviewSetRequest:
+	case RunCloseRequest:
+	case LaneReportRequest as r:
+		exactLaneReportRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case LaneListRequest:
+	case LeftoverRequest:
+	case RunReceiptRequest as r:
+		exactRunReceiptRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case UnitResultRequest:
+	case CommitmentAddRequest:
+	case CommitmentAssignRequest:
+	case CommitmentLandRequest:
+	case CommitmentDecideRequest:
+	case CommitmentSetRequest:
+	case CommitmentReleaseRequest:
+	case CommitmentReopenRequest:
+	case CommitmentListRequest:
+	case ProjectSetRequest:
+	case UnknownRowsRequest:
+	case ProjectListRequest:
+	case ProjectResolveRequest:
+	case DocPutRequest:
+	case DocGetRequest as r:
+		exactDocGetRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case DocListRequest:
+	case LandQueueAddRequest:
+	case LandQueueListRequest:
+	case LandQueueSetRequest as r:
+		exactLandQueueSetRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case QueueUpsertRequest as r:
+		exactQueueUpsertRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case QueueRemoveRequest:
+	case QueueListRequest:
+	case QueueReplaceRequest as r:
+		exactQueueReplaceRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case QueueGetRequest:
+	case QuestionAskRequest as r:
+		exactQuestionAskRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case QuestionAnswerRequest as r:
+		exactQuestionAnswerRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case QuestionListRequest:
+	case UnitTransferRequest:
+	case LandingBeginRequest as r:
+		exactLandingBeginRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case LandingEndRequest:
+	case RunSummaryRequest as r:
+		exactRunSummaryRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case UnitListRequest as r:
+		exactUnitListRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case DecisionRecordRequest:
+	case DecisionListRequest as r:
+		exactDecisionListRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case LandingRecordRequest as r:
+		exactLandingRecordRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case LandingListRequest as r:
+		exactLandingListRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case EventRecordRequest:
+	case EventLogRequest as r:
+		exactEventLogRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case ImportPlanRequest:
+	case HostStatusRequest:
+	case HostProcessesRequest as r:
+		exactHostProcessesRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case HostReadinessRequest:
+	case EventsSinceRequest as r:
+		exactEventsSinceRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case QueryRequest as r:
+		exactQueryRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case SessionReportRequest as r:
+		exactSessionReportRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case UnitPlanRequest as r:
+		exactUnitPlanRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case RunSetRequest:
+	case RunPlanRequest:
+	case EdgeAddRequest:
+	case EdgeMeetRequest:
+	case EdgeListRequest:
+	case UnitLandedObservedRequest:
+	case ReconcileRequest:
+	}
+	match answer(req) {
+	case orchestrateapi.Done as done:
+		match done.Reply {
+		case orchestrateapi.UnitOpenReply as reply:
+			let v = reply.Value
+			exactOrchestrateUnit(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.ReceiptRecordReply as reply:
+			let v = reply.Value
+			exactOrchestrateReceipt(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.UnitStateReply as reply:
+			let v = reply.Value
+			exactOrchestrateUnitView(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.UnitAcceptReply as reply:
+			let v = reply.Value
+			exactOrchestrateUnit(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.UnitLandReply as reply:
+			let v = reply.Value
+			exactOrchestrateUnit(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.UnitCloseReply as reply:
+			let v = reply.Value
+			exactOrchestrateUnit(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.PlanningOpenReply as reply:
+			let v = reply.Value
+			exactOrchestrateUnit(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.DockReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.VerifyRecordReply as reply:
+			let v = reply.Value
+			exactOrchestrateVerification(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.HandBackRecordReply as reply:
+			let v = reply.Value
+			exactOrchestrateHandBack(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.HandBackRouteReply as reply:
+			let v = reply.Value
+			exactOrchestrateHandBack(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.StartRecordReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.ReviewSetReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.RunCloseReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.LaneReportReply as reply:
+			let v = reply.Value
+			exactOrchestrateLane(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.LaneListReply as reply:
+			let v = reply.Value
+			exactSliceOrchestrateLane(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.LeftoverReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.RunReceiptReply as reply:
+			let v = reply.Value
+			exactOrchestrateReceipt(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.UnitResultReply as reply:
+			let v = reply.Value
+			exactOrchestrateUnit(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.CommitmentAddReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.CommitmentAssignReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.CommitmentLandReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.CommitmentDecideReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.CommitmentSetReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.CommitmentReleaseReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.CommitmentReopenReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.CommitmentListReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.ProjectSetReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.UnknownRowsReply as reply:
+			let v = reply.Value
+			exactOrchestrateSkippedRows(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.ProjectListReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.ProjectResolveReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.DocPutReply as reply:
+			let v = reply.Value
+			exactOrchestrateDocRevision(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.DocGetReply as reply:
+			let v = reply.Value
+			exactOrchestrateDocument(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.DocListReply as reply:
+			let v = reply.Value
+			exactSliceOrchestrateDocumentEntry(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.LandQueueAddReply as reply:
+			let v = reply.Value
+			exactOrchestrateQueuedHead(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.LandQueueListReply as reply:
+			let v = reply.Value
+			exactSliceOrchestrateQueuedHead(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.LandQueueSetReply as reply:
+			let v = reply.Value
+			exactOrchestrateQueuedHead(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.QueueUpsertReply as reply:
+			let v = reply.Value
+			exactOrchestrateQueueItem(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.QueueRemoveReply:
+			"null"
+		case orchestrateapi.QueueListReply as reply:
+			let v = reply.Value
+			exactSliceOrchestrateQueueItem(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.QueueReplaceReply as reply:
+			let v = reply.Value
+			exactOrchestrateSessionQueue(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.QueueGetReply as reply:
+			let v = reply.Value
+			exactOrchestrateSessionQueue(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.QuestionAskReply as reply:
+			let v = reply.Value
+			exactOrchestrateQuestion(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.QuestionAnswerReply as reply:
+			let v = reply.Value
+			exactOrchestrateQuestion(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.QuestionListReply as reply:
+			let v = reply.Value
+			exactSliceOrchestrateQuestion(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.UnitTransferReply as reply:
+			let v = reply.Value
+			exactOrchestrateUnit(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.LandingBeginReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.LandingEndReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.RunSummaryReply as reply:
+			let v = reply.Value
+			exactOrchestrateRunOverview(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.UnitListReply as reply:
+			let v = reply.Value
+			exactOrchestrateUnitPage(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.DecisionRecordReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.DecisionListReply as reply:
+			let v = reply.Value
+			exactOrchestrateDecisionPage(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.LandingRecordReply as reply:
+			let v = reply.Value
+			exactOrchestrateLanding(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.LandingListReply as reply:
+			let v = reply.Value
+			exactOrchestrateLandingPage(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.EventRecordReply as reply:
+			let v = reply.Value
+			exactOrchestrateLedgerEvent(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.EventLogReply as reply:
+			let v = reply.Value
+			exactOrchestrateEventPage(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.ImportPlanReply as reply:
+			let v = reply.Value
+			exactOrchestrateImportReport(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.HostStatusReply as reply:
+			let v = reply.Value
+			exactOrchestrateHostStatusReport(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.HostProcessesReply as reply:
+			let v = reply.Value
+			exactOrchestrateHostProcessList(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.HostReadinessReply as reply:
+			let v = reply.Value
+			exactOrchestrateHostReadinessReport(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.EventsSinceReply as reply:
+			let v = reply.Value
+			exactOrchestrateEventStreamPage(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.QueryReply as reply:
+			let v = reply.Value
+			exactOrchestrateQueryResult(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.SessionReportReply as reply:
+			let v = reply.Value
+			exactOrchestrateSession(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.UnitPlanReply as reply:
+			let v = reply.Value
+			exactOrchestrateUnit(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.RunSetReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.RunPlanReply as reply:
+			let v = reply.Value
+			exactOrchestrateRunPlanView(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.EdgeAddReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.EdgeMeetReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.EdgeListReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case orchestrateapi.UnitLandedObservedReply as reply:
+			let v = reply.Value
+			exactOrchestrateUnit(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case orchestrateapi.ReconcileReply as reply:
+			let v = reply.Value
+			exactOrchestrateReconcileReport(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		}
+	case orchestrateapi.Rejected as rejected:
+		match rejected.Failure {
+		case orchestrateapi.NotFound as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NotFound", rpc.Encode(e))}
+		case orchestrateapi.AlreadyExists as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("AlreadyExists", rpc.Encode(e))}
+		case orchestrateapi.InvalidTransition as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("InvalidTransition", rpc.Encode(e))}
+		case orchestrateapi.CommandReused as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("CommandReused", rpc.Encode(e))}
+		case orchestrateapi.InvalidInput as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("InvalidInput", rpc.Encode(e))}
+		case orchestrateapi.Unverified as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Unverified", rpc.Encode(e))}
+		case orchestrateapi.NotAcceptedHead as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NotAcceptedHead", rpc.Encode(e))}
+		case orchestrateapi.LaneHeld as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("LaneHeld", rpc.Encode(e))}
+		case orchestrateapi.NotOwner as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NotOwner", rpc.Encode(e))}
+		case orchestrateapi.LandingBusy as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("LandingBusy", rpc.Encode(e))}
+		case orchestrateapi.StaleHead as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("StaleHead", rpc.Encode(e))}
+		case orchestrateapi.NoLease as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NoLease", rpc.Encode(e))}
+		case orchestrateapi.NoProject as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NoProject", rpc.Encode(e))}
+		case orchestrateapi.StoreFailed as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("StoreFailed", rpc.Encode(e))}
+		case orchestrateapi.Unavailable as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Unavailable", rpc.Encode(e))}
+		case orchestrateapi.Malformed as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Malformed", rpc.Encode(e))}
+		case orchestrateapi.QueryUnsupported as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("QueryUnsupported", rpc.Encode(e))}
+		case orchestrateapi.GitFailed as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("GitFailed", rpc.Encode(e))}
+		}
+	}
+}
+
+func carry(c Request, answer own func(c Request) orchestrateapi.Outcome) orchestrateapi.Outcome {
+	let client = NewClient(rpc.Loopback(func(tag string, payload string) string fails rpc.Failed {
+		try handle(tag, payload, answer)
+	}))
+	with context { orchestrate.Api: client } { orchestrateapi.Call(c) }
+}
+
+// Wire is Effect RPC as a transport of the hub's calls.
+type Wire {} implements api.Transport[Request, orchestrateapi.Outcome]
+
+// Carry is carry.
+func Carry(w Wire, c Request, answer own func(c Request) orchestrateapi.Outcome) orchestrateapi.Outcome { carry(c, answer) }
+
+// Fits reports whether r and o hold only ints the wire carries exactly
+// (an int beyond 2^53-1 is Unrepresentable, a defect on either side).
+func Fits(r Request, o orchestrateapi.Outcome) bool {
+	match r {
+	case orchestrateapi.ReceiptRecordRequest as x:
+		exactReceiptRecordRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.VerifyRecordRequest as x:
+		exactVerifyRecordRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.HandBackRecordRequest as x:
+		exactHandBackRecordRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.HandBackRouteRequest as x:
+		exactHandBackRouteRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.LaneReportRequest as x:
+		exactLaneReportRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.RunReceiptRequest as x:
+		exactRunReceiptRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.DocGetRequest as x:
+		exactDocGetRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.LandQueueSetRequest as x:
+		exactLandQueueSetRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.QueueUpsertRequest as x:
+		exactQueueUpsertRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.QueueReplaceRequest as x:
+		exactQueueReplaceRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.QuestionAskRequest as x:
+		exactQuestionAskRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.QuestionAnswerRequest as x:
+		exactQuestionAnswerRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.LandingBeginRequest as x:
+		exactLandingBeginRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.RunSummaryRequest as x:
+		exactRunSummaryRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.UnitListRequest as x:
+		exactUnitListRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.DecisionListRequest as x:
+		exactDecisionListRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.LandingRecordRequest as x:
+		exactLandingRecordRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.LandingListRequest as x:
+		exactLandingListRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.EventLogRequest as x:
+		exactEventLogRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.HostProcessesRequest as x:
+		exactHostProcessesRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.EventsSinceRequest as x:
+		exactEventsSinceRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.QueryRequest as x:
+		exactQueryRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.SessionReportRequest as x:
+		exactSessionReportRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case orchestrateapi.UnitPlanRequest as x:
+		exactUnitPlanRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case _:
+	}
+	match o {
+	case orchestrateapi.Done as done:
+		match done.Reply {
+		case orchestrateapi.UnitOpenReply as reply:
+			exactOrchestrateUnit(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.ReceiptRecordReply as reply:
+			exactOrchestrateReceipt(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.UnitStateReply as reply:
+			exactOrchestrateUnitView(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.UnitAcceptReply as reply:
+			exactOrchestrateUnit(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.UnitLandReply as reply:
+			exactOrchestrateUnit(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.UnitCloseReply as reply:
+			exactOrchestrateUnit(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.PlanningOpenReply as reply:
+			exactOrchestrateUnit(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.DockReply:
+		case orchestrateapi.VerifyRecordReply as reply:
+			exactOrchestrateVerification(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.HandBackRecordReply as reply:
+			exactOrchestrateHandBack(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.HandBackRouteReply as reply:
+			exactOrchestrateHandBack(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.StartRecordReply:
+		case orchestrateapi.ReviewSetReply:
+		case orchestrateapi.RunCloseReply:
+		case orchestrateapi.LaneReportReply as reply:
+			exactOrchestrateLane(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.LaneListReply as reply:
+			exactSliceOrchestrateLane(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.LeftoverReply:
+		case orchestrateapi.RunReceiptReply as reply:
+			exactOrchestrateReceipt(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.UnitResultReply as reply:
+			exactOrchestrateUnit(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.CommitmentAddReply:
+		case orchestrateapi.CommitmentAssignReply:
+		case orchestrateapi.CommitmentLandReply:
+		case orchestrateapi.CommitmentDecideReply:
+		case orchestrateapi.CommitmentSetReply:
+		case orchestrateapi.CommitmentReleaseReply:
+		case orchestrateapi.CommitmentReopenReply:
+		case orchestrateapi.CommitmentListReply:
+		case orchestrateapi.ProjectSetReply:
+		case orchestrateapi.UnknownRowsReply as reply:
+			exactOrchestrateSkippedRows(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.ProjectListReply:
+		case orchestrateapi.ProjectResolveReply:
+		case orchestrateapi.DocPutReply as reply:
+			exactOrchestrateDocRevision(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.DocGetReply as reply:
+			exactOrchestrateDocument(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.DocListReply as reply:
+			exactSliceOrchestrateDocumentEntry(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.LandQueueAddReply as reply:
+			exactOrchestrateQueuedHead(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.LandQueueListReply as reply:
+			exactSliceOrchestrateQueuedHead(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.LandQueueSetReply as reply:
+			exactOrchestrateQueuedHead(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.QueueUpsertReply as reply:
+			exactOrchestrateQueueItem(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.QueueRemoveReply:
+		case orchestrateapi.QueueListReply as reply:
+			exactSliceOrchestrateQueueItem(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.QueueReplaceReply as reply:
+			exactOrchestrateSessionQueue(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.QueueGetReply as reply:
+			exactOrchestrateSessionQueue(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.QuestionAskReply as reply:
+			exactOrchestrateQuestion(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.QuestionAnswerReply as reply:
+			exactOrchestrateQuestion(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.QuestionListReply as reply:
+			exactSliceOrchestrateQuestion(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.UnitTransferReply as reply:
+			exactOrchestrateUnit(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.LandingBeginReply:
+		case orchestrateapi.LandingEndReply:
+		case orchestrateapi.RunSummaryReply as reply:
+			exactOrchestrateRunOverview(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.UnitListReply as reply:
+			exactOrchestrateUnitPage(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.DecisionRecordReply:
+		case orchestrateapi.DecisionListReply as reply:
+			exactOrchestrateDecisionPage(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.LandingRecordReply as reply:
+			exactOrchestrateLanding(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.LandingListReply as reply:
+			exactOrchestrateLandingPage(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.EventRecordReply as reply:
+			exactOrchestrateLedgerEvent(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.EventLogReply as reply:
+			exactOrchestrateEventPage(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.ImportPlanReply as reply:
+			exactOrchestrateImportReport(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.HostStatusReply as reply:
+			exactOrchestrateHostStatusReport(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.HostProcessesReply as reply:
+			exactOrchestrateHostProcessList(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.HostReadinessReply as reply:
+			exactOrchestrateHostReadinessReport(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.EventsSinceReply as reply:
+			exactOrchestrateEventStreamPage(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.QueryReply as reply:
+			exactOrchestrateQueryResult(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.SessionReportReply as reply:
+			exactOrchestrateSession(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.UnitPlanReply as reply:
+			exactOrchestrateUnit(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.RunSetReply:
+		case orchestrateapi.RunPlanReply as reply:
+			exactOrchestrateRunPlanView(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.EdgeAddReply:
+		case orchestrateapi.EdgeMeetReply:
+		case orchestrateapi.EdgeListReply:
+		case orchestrateapi.UnitLandedObservedReply as reply:
+			exactOrchestrateUnit(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case orchestrateapi.ReconcileReply as reply:
+			exactOrchestrateReconcileReport(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		}
+	case orchestrateapi.Rejected as rejected:
+		match rejected.Failure {
+		case orchestrateapi.NotFound:
+		case orchestrateapi.AlreadyExists:
+		case orchestrateapi.InvalidTransition:
+		case orchestrateapi.CommandReused:
+		case orchestrateapi.InvalidInput:
+		case orchestrateapi.Unverified:
+		case orchestrateapi.NotAcceptedHead:
+		case orchestrateapi.LaneHeld:
+		case orchestrateapi.NotOwner:
+		case orchestrateapi.LandingBusy:
+		case orchestrateapi.StaleHead:
+		case orchestrateapi.NoLease:
+		case orchestrateapi.NoProject:
+		case orchestrateapi.StoreFailed:
+		case orchestrateapi.Unavailable:
+		case orchestrateapi.Malformed:
+		case orchestrateapi.QueryUnsupported:
+		case orchestrateapi.GitFailed:
+		}
+	}
+	true
+}
+
+// Agrees: the wire carries every call and every outcome the call can
+// have unchanged, when they hold only ints it carries exactly (Fits).
+law Agrees(r Request, g orchestrateapi.Given) {
+	let o = orchestrateapi.OutcomeOf(r, g)
+	!Fits(r, o) || api.Agrees(Wire, r, o)
+}

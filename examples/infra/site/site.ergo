@@ -1,0 +1,74 @@
+// Package site is the stack this example deploys: a site's directory and
+// the page in it, as objects of module infra-local under a home directory.
+// A stage lives in HOME/STAGE; its rows and ledgers are in its .infra, and
+// its lock and its outputs sit beside it.
+
+import fs
+import fstest
+import github.com/cevr/ergo/modules/infra
+import github.com/cevr/ergo/modules/infra/api
+import github.com/cevr/ergo/modules/infra-local/local
+import json
+
+// Outputs is what an apply writes for the site's clients: its page's path.
+type Outputs { Page string }
+
+// Stack ensures the site of a stage: its directory and its page.
+func Stack(stage string) Outputs fails infra.Failed needs infra.Kind[local.DirProps, local.Dir] | infra.Kind[local.FileProps, local.File] {
+	try infra.Kind[local.DirProps, local.Dir].Ensure("public", local.DirProps{Path: "public"})
+	let page = try infra.Kind[local.FileProps, local.File].Ensure("page", local.FileProps{Dir: "public", Name: "index.html", Text: "<h1>\(stage)</h1>\n", Mode: fs.Shared()})
+	Outputs{Page: page.Path}
+}
+
+// Deployment is the site on a file system, its stages under home.
+func Deployment(files fs.Files, writes fs.Writes, home string) infra.Deployment[Outputs] {
+	infra.Deployment[Outputs]{
+		Name:   "infra",
+		Holder: "infra",
+		Lock:   func(stage string) infra.Lock { local.LockOn(files, writes, home+"/"+stage+".lock") },
+		Bind:   func(stage string, pass infra.Pass) infra.Bound[Outputs] {
+			let base = home + "/" + stage
+			let state = base + "/.infra"
+			let dirs = infra.Engine[local.DirProps, local.Dir]{Kind: "dir", Driver: local.DirsOn(files, writes, base, state+"/dirs"), State: local.DirRowsOn(files, writes, state+"/rows/dir"), Pass: pass}
+			let pages = infra.Engine[local.FileProps, local.File]{Kind: "file", Driver: local.FilesOn(files, writes, base, state+"/files"), State: local.FileRowsOn(files, writes, state+"/rows/file"), Pass: pass}
+			infra.Bound[Outputs]{Engines: []infra.Sweeper{dirs, pages}, Stack: func() Outputs fails infra.Failed {
+				with context { infra.Kind[local.DirProps, local.Dir]: dirs, infra.Kind[local.FileProps, local.File]: pages } {
+					try Stack(stage)
+				}
+			}}
+		},
+		Writes:  writes,
+		Outputs: func(stage string) string { home + "/" + stage + ".outputs.json" },
+	}
+}
+
+// SiteAppliesAndGoes: an apply makes the directory and the page and writes
+// the page's path, and a destroy leaves neither the page nor the outputs.
+test SiteAppliesAndGoes {
+	let disk = fstest.NewMemory()
+	let s = New(disk, disk, "/home")
+	let _ = s.Apply("dev", "me") catch {
+	case infra.Held, infra.Failed, infra.Unwritten:
+		infra.Applied{Steps: []infra.Step{}, Outputs: ""}
+	}
+	assert textAt(disk, "/home/dev/public/index.html") == "<h1>dev</h1>\n"
+	assert textAt(disk, "/home/dev.outputs.json") == "{\"page\":\"/home/dev/public/index.html\"}\n"
+	let _ = s.Destroy("dev", "me") catch {
+	case infra.Held, infra.Failed, infra.Unremoved:
+		[]infra.Step{}
+	}
+	assert textAt(disk, "/home/dev/public/index.html") == "" && textAt(disk, "/home/dev.outputs.json") == ""
+}
+
+// textAt is the text of the file at path, "" when there is none.
+func textAt(disk fstest.Memory, path string) string {
+	disk.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		""
+	}
+}
+
+// New is the Api of the site on a file system, its stages under home.
+func New(files fs.Files, writes fs.Writes, home string) api.Stack {
+	api.New(Deployment(files, writes, home), func(o Outputs) string { json.Encode(json.Codec[Outputs]{MaxBytes: 0, MaxDepth: 0}, o) })
+}

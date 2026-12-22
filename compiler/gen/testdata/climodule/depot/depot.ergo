@@ -1,0 +1,113 @@
+// Package depot is a cache of package sources: the contract whose generated
+// command line (depotcli) compiler/gen's laws hold to the generator, and
+// cmd/depot's laws run.
+
+import option
+
+// Order is how List orders the cached packages.
+type Order = Date{} | Size{} | Name{}
+
+// Registry is where a package comes from. Its word is its wire word on
+// every surface: github, not git-hub.
+type Registry = GitHub{} | Npm{}
+
+// NoRegistry is a word that names no registry.
+type NoRegistry { Text string }
+
+// Wire is the word of r.
+func Wire(r Registry) string {
+	match r {
+	case GitHub:
+		"github"
+	case Npm:
+		"npm"
+	}
+}
+
+// ParseRegistry is the registry s names.
+func ParseRegistry(s string) Registry fails NoRegistry {
+	match s {
+	case "github":
+		GitHub
+	case "npm":
+		Npm
+	case _:
+		return NoRegistry{Text: s}
+	}
+}
+
+// Channel is a release channel.
+type Channel string
+
+// FetchHow is how a fetch treats a cached copy.
+type FetchHow {
+	// Force re-fetches: the cached copy is removed first.
+	Force bool,
+}
+
+// ListHow narrows and orders a list.
+type ListHow {
+	// Registry keeps one registry's packages; none keeps all.
+	Registry option.Option[Registry],
+	// Sort orders the list.
+	Sort Order,
+	Kind option.Option[Order],
+}
+
+// CleanHow picks the cached packages a clean removes.
+type CleanHow {
+	// All removes every cached package.
+	All bool,
+	// Days removes those not used in that many days.
+	Days    option.Option[int],
+	MaxSize option.Option[string],
+	// DryRun removes nothing and answers what would go.
+	DryRun bool,
+}
+
+// Limit is a size and the unit it is in.
+type Limit { Size int, Unit string }
+
+// TuneHow has a field of every other form a flag takes, and a json and a
+// yes of its own.
+type TuneHow {
+	JSON    bool,
+	Yes     string,
+	From    Registry,
+	Channel Channel,
+	Tries   int,
+	Weight  int64,
+	Ratio   []Limit,
+	Only    option.Option[Channel],
+	Until   option.Option[int64],
+	Limit   option.Option[Limit],
+	Tags    []string,
+}
+
+// Entry is a cached package.
+type Entry { Spec string, Path string }
+
+// BadSpec is a text that names no package.
+type BadSpec { Spec string }
+
+// NotCached is a package the cache does not hold.
+type NotCached { Spec string }
+
+// NothingChosen is a clean that chooses nothing.
+type NothingChosen {}
+
+// Depot is the cache of package sources.
+type Depot {
+	// Fetch caches the source of a package and answers where it is.
+	Fetch(spec string, how FetchHow) Entry fails BadSpec,
+	// List is the cached packages.
+	List(how ListHow) []Entry,
+	// Remove drops a package from the cache and answers what it was.
+	Remove(spec string) Entry fails BadSpec | NotCached,
+	// Clean drops the cached packages chosen by age, size or all.
+	Clean(how CleanHow) []Entry fails NothingChosen,
+	// Path is where a cached package is.
+	Path(spec string) string fails BadSpec | NotCached,
+	// Tune sets the cache's knobs.
+	Tune(how TuneHow, order Order, at option.Option[Order]) int,
+}

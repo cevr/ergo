@@ -1,0 +1,190 @@
+import fs
+import strings
+
+// The host calls std fs makes, asked bare: a Host of the test folder
+// confines and cleans a path before it asks them, so only a bare call
+// shows what the kernel answers a path as it is written.
+extern go github.com/cevr/ergo/runtime/v1.FSHostReadlink func rawReadlink(path string) (string, int, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostSymlink func rawSymlink(target string, path string) (int, string)
+extern go github.com/cevr/ergo/runtime/v1.FSHostLink func rawLink(from string, to string) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostWriteFile func rawWriteFile(path string, text string, perm int, how int) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostReadFile func rawReadFile(path string) (string, int)
+extern go github.com/cevr/ergo/runtime/v1.FSHostStat func rawStat(path string) (int, int, int, int, int)
+extern go github.com/cevr/ergo/runtime/v1.FSHostLstat func rawLstat(path string) (int, int, int, int, int)
+extern go github.com/cevr/ergo/runtime/v1.FSHostMkdir func rawMkdir(path string, perm int) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostRemove func rawRemove(path string) int
+extern go github.com/cevr/ergo/runtime/v1.FSHostRename func rawRename(from string, to string) int
+
+// call is a host call on a path.
+type call = readlink{} | symlink{} | linkFrom{} | linkTo{} | writeNew{} | write{} | read{} | stat{} | lstat{} | mkdir{} | remove{} | renameFrom{}
+
+// place is the path the call is asked at: d is a folder, ld a link to it,
+// f a file, lf a link to it, dang a link to no name, loop a link to
+// itself.
+type place = empty{} | folderSlash{} | linkedFolderSlash{} | fileSlash{} | linkedFileSlash{} | missingSlash{} | danglingSlash{} | throughLinkSlash{} | belowLoop{} | loop{} | linkedFile{} | dangling{}
+
+let places = []place{empty, folderSlash, linkedFolderSlash, fileSlash, linkedFileSlash, missingSlash, danglingSlash, throughLinkSlash, belowLoop, loop, linkedFile, dangling}
+
+// kernelPaths is the subject: what a call answers at each place.
+type kernelPaths {
+	Answers(c call) []string,
+	// PathsAnswerAsTheKernel: in a test folder each call answers a path as
+	// the kernel does, as written: one ending in "/" follows a link there
+	// and must be a folder, the empty path names nothing, and a path below
+	// a link loop is the loop's failure.
+	law PathsAnswerAsTheKernel(c call) {
+		assert kernelPaths.Answers(c) == want(c)
+		true
+	},
+}
+
+// want is what Go's own calls answered at each of places, in its order,
+// recorded once on linux/amd64: the errno (-1 with a reason), then what was
+// read, or the kind bits of the mode.
+func want(c call) []string {
+	match c {
+	case readlink:
+		[]string{"2 ", "-1 invalid argument", "-1 invalid argument", "-1 not a directory", "-1 not a directory", "2 ", "2 ", "-1 not a directory", "-1 too many levels of symbolic links", "0 loop", "0 f", "0 nowhere"}
+	case symlink:
+		[]string{"2 ", "-1 file exists", "-1 file exists", "-1 file exists", "-1 file exists", "2 ", "-1 file exists", "-1 file exists", "-1 too many levels of symbolic links", "-1 file exists", "-1 file exists", "-1 file exists"}
+	case linkFrom:
+		[]string{"2", "13", "13", "20", "20", "2", "2", "20", "40", "0", "0", "0"}
+	case linkTo:
+		[]string{"2", "17", "17", "17", "17", "2", "17", "17", "40", "17", "17", "17"}
+	case writeNew:
+		[]string{"2", "21", "21", "21", "21", "21", "21", "21", "40", "17", "17", "17"}
+	case write:
+		[]string{"2", "21", "21", "20", "20", "2", "2", "20", "40", "40", "0", "0"}
+	case read:
+		[]string{"2 ", "21 ", "21 ", "20 ", "20 ", "2 ", "2 ", "20 ", "40 ", "40 ", "0 f", "2 "}
+	case stat:
+		[]string{"2 0", "0 16384", "0 16384", "20 0", "20 0", "2 0", "2 0", "20 0", "40 0", "40 0", "0 32768", "2 0"}
+	case lstat:
+		[]string{"2 0", "0 16384", "0 16384", "20 0", "20 0", "2 0", "2 0", "20 0", "40 0", "0 40960", "0 40960", "0 40960"}
+	case mkdir:
+		[]string{"2", "17", "17", "17", "17", "0", "17", "17", "40", "17", "17", "17"}
+	case remove:
+		[]string{"2", "39", "20", "20", "20", "2", "20", "20", "40", "0", "0", "0"}
+	case renameFrom:
+		[]string{"2", "0", "20", "20", "20", "2", "20", "20", "40", "0", "0", "0"}
+	}
+}
+
+// disk answers in folder, the case's own.
+type disk { host fs.Host, folder string } implements kernelPaths
+
+let onDisk = context needs TestAmbient { kernelPaths: newDisk() }
+
+func newDisk() disk needs TestAmbient {
+	disk{host: fs.NewTestHost(), folder: TestFolder()}
+}
+
+// Answers asks c at each place of a tree of its own, so no answer
+// depends on the one before.
+func Answers(d disk, c call) []string {
+	let mut out = []string{}
+	for i, p in places {
+		out = out.Append(asked(d, c, p, i))
+	}
+	out
+}
+
+// asked is c at p of a new tree. A runner may ask a failing case twice in
+// one folder, so the tree's folder is the first name not taken.
+func asked(d disk, c call, p place, i int) string {
+	let mut folder = d.folder + "/\(i)"
+	for rawMkdir(folder, 448) == 17 {
+		folder = folder + "x"
+	}
+	let made = planted(d.host, folder)
+	if made != "" {
+		return "setup failed: " + made
+	}
+	answer(folder, c, p)
+}
+
+// planted makes the tree the places name in folder: "", or that it failed.
+func planted(h fs.Host, folder string) string {
+	let made = func() fails fs.NotFound | fs.Denied | fs.Failed {
+		try h.MkdirAll(folder + "/d")
+		try h.WriteFile(folder+"/d/g", "g")
+		try h.WriteFile(folder+"/f", "f")
+		for link in [][]string{[]string{"d", "ld"}, []string{"f", "lf"}, []string{"nowhere", "dang"}, []string{"loop", "loop"}} {
+			try fs.Symlink(h, link[0], folder+"/"+link[1])
+		}
+	}
+	made() catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return "the tree"
+	}
+	""
+}
+
+func nameOf(p place) string {
+	match p {
+	case empty:
+		""
+	case folderSlash:
+		"/d/"
+	case linkedFolderSlash:
+		"/ld/"
+	case fileSlash:
+		"/f/"
+	case linkedFileSlash:
+		"/lf/"
+	case missingSlash:
+		"/new/"
+	case danglingSlash:
+		"/dang/"
+	case throughLinkSlash:
+		"/ld/g/"
+	case belowLoop:
+		"/loop/x"
+	case loop:
+		"/loop"
+	case linkedFile:
+		"/lf"
+	case dangling:
+		"/dang"
+	}
+}
+
+func answer(folder string, c call, p place) string {
+	let name = nameOf(p)
+	let at = if name == "" { "" } else { folder + name }
+	let got = match c {
+	case readlink:
+		let (t, e, reason) = rawReadlink(at)
+		"\(e) \(t)\(reason)"
+	case symlink:
+		let (e, reason) = rawSymlink("t", at)
+		"\(e) \(reason)"
+	case linkFrom:
+		// A link of a folder is EPERM from the kernel and EACCES from the
+		// interpreter: std fs names both Denied.
+		let e = rawLink(at, folder+"/made")
+		"\(if e == 1 { 13 } else { e })"
+	case linkTo:
+		"\(rawLink(folder+"/f", at))"
+	case writeNew:
+		"\(rawWriteFile(at, "w", 384, 5))"
+	case write:
+		"\(rawWriteFile(at, "w", 384, 0))"
+	case read:
+		let (t, e) = rawReadFile(at)
+		"\(e) \(t)"
+	case stat:
+		let (_, mode, _, _, e) = rawStat(at)
+		"\(e) \(mode & 61440)"
+	case lstat:
+		let (_, mode, _, _, e) = rawLstat(at)
+		"\(e) \(mode & 61440)"
+	case mkdir:
+		"\(rawMkdir(at, 448))"
+	case remove:
+		"\(rawRemove(at))"
+	case renameFrom:
+		"\(rawRename(at, folder+"/made"))"
+	}
+	strings.ReplaceAll(got, folder, "$")
+}
