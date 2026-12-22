@@ -223,6 +223,71 @@ static void alarms_main(void *arg) {
     alarms_rounds_ok = ok;
 }
 
+/* ---- A deadline while every task waits (one worker, as a program nb2
+   builds): the target parks, so only its alarm's own timer can wake the
+   run. With no timer every fiber is parked with nothing ahead, and the
+   scheduler says so (alarms_asleep names the step). */
+static const char *alarms_step = "";
+
+static void alarms_asleep(void) {
+    say("ergo_task_alarms_test: every task waits past its deadline: ");
+    say(alarms_step);
+    say("\n");
+    ergo_sys_exit(1);
+}
+
+static int64_t alarms_parked(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    while (!ergo_fiber_stopping()) {
+        ergo_park();
+    }
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+/* A settle on another worker while the owner starts its join, the two moved
+   against each other a step a round: the stop reaches the target whichever
+   comes first (testdata/tla/TaskAlarms.tla, FireReachesUntilJoined). A
+   round it misses leaves every fiber parked. */
+enum { ALARMS_MEET_ROUNDS = 4000, ALARMS_MEET_SWEEP = 64 };
+
+static _Atomic uint32_t alarms_meet_ready;
+static _Atomic uint32_t alarms_meet_go;
+static uint32_t alarms_meet_settle_spin;
+
+static void alarms_meet_settler(void *arg) {
+    (void)arg;
+    atomic_store(&alarms_meet_ready, 1u);
+    while (atomic_load(&alarms_meet_go) == 0u) {
+    }
+    for (volatile uint32_t i = 0; i < alarms_meet_settle_spin; i++) {
+    }
+    (void)ergo_task_alarm_settle(NULL, ergo_time_host_mono() + 7200ll * 1000000000ll);
+}
+
+static void alarms_meet_main(void *arg) {
+    (void)arg;
+    void *host = ergo_alarms_host();
+    alarms_step = "a settle as its join starts";
+    for (uint32_t r = 0; r < ALARMS_MEET_ROUNDS; r++) {
+        void *k = alarms_spawn(alarms_parked, 0);
+        void *a = ergo_task_alarm_arm(host, k, 3600ll * 1000000000ll);
+        atomic_store(&alarms_meet_ready, 0u);
+        atomic_store(&alarms_meet_go, 0u);
+        alarms_meet_settle_spin = r % ALARMS_MEET_SWEEP;
+        ErgoFiber *s = ergo_spawn(alarms_meet_settler, NULL);
+        while (atomic_load(&alarms_meet_ready) == 0u) {
+        }
+        atomic_store(&alarms_meet_go, 1u);
+        ergo_task_join(k);
+        ergo_join(s);
+        ergo_handle_drop(a);
+        ergo_handle_drop(k);
+    }
+    ergo_handle_drop(host);
+}
+
 int main(int argc, char **argv, char **envp) {
     ergo_rt_init(argc, argv, envp);
     /* The host mono's origin is made at its first read with no order
@@ -244,5 +309,7 @@ int main(int argc, char **argv, char **envp) {
        the Cancel itself. */
     LAW("EveryCancelAnswersAsGo", alarms_rounds_ok == ALARMS_TASKS * ALARMS_ROUNDS);
     LAW("AnAlarmStopsItsTask", alarms_target_stopped == 1);
+    c.all_asleep = alarms_asleep;
+    LAW("MeetSchedRuns", ergo_sched_run(&c, alarms_meet_main, NULL, NULL) == 0);
     return failures != 0;
 }
