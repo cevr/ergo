@@ -40,6 +40,11 @@ property compiler/nb2/backend.CauseKeyKeepsAnExternNameWhole tape h1:1ZAxGiBLkui
 property compiler/nb2/emit.NativeForLinuxArm64IsAWellFormedImage tape h1:qKHr1asg6kwQH0esEVCHCQh8G9EMYGOf99letattsRs= -
 property compiler/nb2/fromcheck.AMatchOnASubUnionRunsAsTheGoRoute tape h1:lCaF2OY+x1XfgvCz1Jv9YYzJZ7VyatOQ4EU4JwOrNUY= -
 property compiler/nb2/fromcheck.ActorExitRunsOncePerEntryAtItsLastState tape h1:CmTZaCrpKm8huwRtbUc4mjx4Qk3YVxM/bHDzNI5GLzc= 0,0,2
+property compiler/nb2/fromcheck.ActorExitRunsOncePerEntryAtItsLastState tape h1:gdbRLToX2Yx2ZM3XStGldFZ0vGEAyQokCGBfhx0+Q9Q= -
+property compiler/nb2/fromcheck.ActorExitRunsOncePerEntryAtItsLastState tape h1:76fJi92QvE9PlUj6TQRwrKOSRnSM8S0gqmTdVeeh/Tg= 0,0,2
+property compiler/nb2/fromcheck.ActorExitRunsOncePerEntryAtItsLastState tape h1:sqcQZzLHGhyL13a8TLP7sf+qFDLJBo5L6dhFng6ue4M= -
+property compiler/nb2/fromcheck.ActorExitRunsOncePerEntryAtItsLastState tape h1:n3s9R0qJEYABJ0qJbIJDp5MeNS9LGZEsQVq4vF8rey0= 0,0,2
+property compiler/nb2/fromcheck.ActorExitRunsOncePerEntryAtItsLastState tape h1:b4+HyR76BuTupR3phndiP4nVPJhxm3an0tLdvZLuid4= 0,931f7,1
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:Y3m0YKuqkYIbF3vzJrjIheQGoa6oqhu4fGQU5uLSkAw= -
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:pn3N3qUi8ELi8YdShRymk5t+3DiYqOGCS+HI34EDgNE= -
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:8iecQbJZ8uSglTJHWu9mrvHhCfLPrWZSJHBhvrJlzfQ= -
@@ -59,6 +64,10 @@ property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:g
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:lUuNOnvBd/fES1z9G7pZyik1bJ0mF3LsrMoHdveVhH4= -
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:MlUPPFzr0J/uF8ukvzFSDimuc80uUldOh3B/LfwgKZw= -
 property compiler/nb2/interp.ActorLeaveOwedIsTheLastMark tape h1:E4u68s+lUc6/wH66ICqOL4I3/xnj42f08hlPkE1Tx2U= 1,1
+property compiler/nb2/interp.ActorLeaveOwedIsTheLastMark tape h1:G8uUnPEaEsB4+pYi25IcXhJaQdY6xQ1pwhYzxyCJ8To= 1,1
+property compiler/nb2/interp.ActorWorkTakesInOrder tape h1:Kfsa9WvS4gkAStxJRiFy5FYPA6ouYOlfGPaq1mid5XM= 3,2,70
+property compiler/nb2/interp.ActorWorkTakesInOrder tape h1:+VVXsuendoMcoaFgMhdU5jcQRZNQMXAhw2uGk9qvaWQ= 3,0,3
+property compiler/nb2/interp.ActorWorkTakesInOrder tape h1:pmEI6N83lk56wnrq5myFKFIQaHDLhWzC5PdaFySj52c= 2,0,31
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:nd3tau8e9ymGLFUrXtVy8HAJUsu1NAFZ9NlGrdrG4F8= -
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:Fd6pFwRqpxyV/p6ZE4UZ1jS+Qc2ZIoThSujvVbG8mG4= -
 property compiler/nb2/laws.APatternRefinementsLawRunsAsTheGoRoute tape h1:03alEMzoNotXeA18w9dqQI+CPYa3suM9VmJ+GPyj0Q8= 0,215cf5d05bb31dd8
