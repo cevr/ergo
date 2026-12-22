@@ -233,6 +233,7 @@ internal/stage0/check/extern_guard_test.go
 internal/stage0/check/extern_level2_test.go
 internal/stage0/check/extern_test.go
 internal/stage0/check/extern.go
+internal/stage0/check/externc_nativeonly_test.go
 internal/stage0/check/externrow_test.go
 internal/stage0/check/externrow.go
 internal/stage0/check/factguard_test.go
@@ -1854,6 +1855,8 @@ internal/stage0front/modsnapshot_test.go
 internal/stage0front/modules_test.go
 internal/stage0front/modules.go
 internal/stage0front/named_rows_test.go
+internal/stage0front/nativeonly_test.go
+internal/stage0front/nativeonly.go
 internal/stage0front/overlay_std_test.go
 internal/stage0front/overlay.go
 internal/stage0front/packages.go

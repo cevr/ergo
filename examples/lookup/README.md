@@ -1,6 +1,6 @@
 # lookup
 
-This program is the opening program of the repository's README: its first two go blocks are `hosts/hosts.ergo` and `cmd/lookup/main.ergo`, byte for byte. `TestReadmeSmoke` (cmd/ergo) fails when they differ. A lookup asks a resolver service for the address of a host name, inside a two-second timeout, and recovers from both of its expected failures.
+This program is the one the repository's README runs under "Try it". A lookup asks a resolver service for the address of a host name, inside a two-second timeout, and recovers from both of its expected failures.
 
 Tag: `default`. It is an original program, not a port. Its golden is written by hand: `main` looks up `example.org` through the static provider, so it prints `192.0.2.1` (an address of TEST-NET-1, RFC 5737, kept for documentation).
 
@@ -24,9 +24,9 @@ Tag: `default`. It is an original program, not a port. Its golden is written by 
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/lookup/cmd/lookup   # prints: 192.0.2.1
 ./bin/ergo test examples/lookup/cmd/lookup  # prints: ok ResolveAnswers, ok NotFoundIsHandled, the law Answered under Memory and under Missing, PASS (4 tests)
 ./bin/ergo test examples/lookup/memory      # prints: ok law hosts.Resolver.Answered for Static and for Empty, PASS (2 tests)
-go run ./scripts/examples lookup
+./bin/ergo test ./examples/lookup/cmd/lookup --cases examples/lookup/cases
 ```

@@ -1,6 +1,6 @@
 // readerbench holds the counted probe of the decoders on the prelude's
 // Reader interface (PORT-WIRE-READERS R1), with a hand Go twin in
-// ../../testdata/control; the workloads are ../../record and ../../list
+// benchmarks/rivals/go/wirereaders/control; the workloads are ../../record and ../../list
 // (ergo record of the native-route binary on benchmarks/wirereaders/record).
 //
 //	readerbench bench KIND N

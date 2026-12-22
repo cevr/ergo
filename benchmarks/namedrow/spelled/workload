@@ -5,4 +5,4 @@
 unit call
 sizes 409600 2457600
 args bench spelled {n}
-control benchmarks/namedrow/testdata/control
+control benchmarks/rivals/go/namedrow/control
