@@ -1,0 +1,21 @@
+// Task is sealed by its private operation runtimeOnly: a type that declares
+// every other operation of a task and says it implements the type is still
+// no task. Ledger row std1a-seal-task names this fixture as its killer.
+
+type Fault {}
+
+type Mine {} implements Task[int, Fault] // want S106 "does not implement Task[int, Fault]"
+
+func drain(_ own Mine) []int { []int{} }
+
+func Wait(_ own Mine) int fails Fault { 0 }
+
+func Stop(_ Mine) {}
+
+func Close(_ own Mine) {}
+
+func use(t Task[int, Fault]) { t.Stop() }
+
+func main() {
+	use(Mine)
+}

@@ -39,11 +39,11 @@ The laws of `cli` and `file` run as they are; the `Board` laws run in `memory` a
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/tasks-cli/cmd/tasks-cli -- create write the spec
 ./bin/ergo run examples/tasks-cli/cmd/tasks-cli -- list --json
 for p in tasks memory file cli cmd/tasks-cli; do ./bin/ergo test examples/tasks-cli/$p; done
-go run ./scripts/examples tasks-cli
+./bin/ergo test ./examples/tasks-cli/cmd/tasks-cli --cases examples/tasks-cli/cases
 ```
 
 ## Cases

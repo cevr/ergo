@@ -39,9 +39,66 @@ type ResponseFormat = Prose{} | JSON{Schema string}
 type Request { System string, Messages []Message, Tools []ToolSpec, Choice Choice, Format ResponseFormat, MaxTokens int }
 
 // Message is one entry of a transcript: what the person said; a reply of
-// the model, its text and its tool calls; or the result of one call, by
-// the call's id, and whether the tool failed.
-type Message = User{Text string} | Assistant{Text string, Calls []Call} | Result{CallId string, Text string, Failed bool}
+// the model, its text, its tool calls and the reasoning it came with
+// (Transcribe makes it from a Turn); or the result of one call, by the
+// call's id, and whether the tool failed.
+type Message = User{Text string} | Assistant{Text string, Calls []Call, Reasoning ReplyReasoning} | Result{CallId string, Text string, Failed bool}
+
+// ReplyReasoning is the reasoning a reply came with, as its vendor gave
+// it: none (NoReasoning), or its parts in order (WithReasoning). It is
+// the Reasoning of a Turn and of an Assistant message, the word the
+// Reasoning delta and Draft.Reasoning already use. The absent case is a
+// variant, not an empty list, because a codec has no default value
+// (types.md, Codecs 8): with WireForm WireOmittable a turn or a message
+// with no reasoning leaves the key out, so it writes the bytes it wrote
+// before reasoning had a place, and a recording written then reads back
+// as NoReasoning. ReasoningOf builds it, so no parts is NoReasoning.
+type ReplyReasoning = NoReasoning{} | WithReasoning{Parts []ReasoningPart}
+
+// WireForm makes ReplyReasoning an omittable field: NoReasoning has no key.
+func WireForm(r ReplyReasoning) WireOmittable { WireOmittable }
+
+// ReasoningPart is one part of a reply's reasoning: its kind; its text,
+// the Reasoning deltas of the part joined; and Opaque, what the vendor
+// gave beside the text, which a provider sends back unmodified and no
+// code of this package reads (a signature, a hidden part's data, or the
+// name the text came under). TextBefore is how many bytes of the reply's
+// text came before the part's end, so a provider that must send a reply back in
+// its own order can put the part where it was.
+type ReasoningPart { Kind ReasoningKind, Text string, Opaque string, TextBefore int }
+
+// ReasoningKind is what a part of reasoning is: text the vendor did not
+// seal (Plain); text the vendor sealed with its Opaque value (Signed); or
+// reasoning the vendor hid, held only as its Opaque value (Redacted). A
+// Signed or Redacted part is valid only after the exact messages it was
+// produced after: a transcript whose earlier messages were cut or
+// rewritten must not carry it.
+type ReasoningKind = Plain{} | Signed{} | Redacted{}
+
+// ReasoningOf is the reasoning of parts, in their order: NoReasoning when
+// there are none.
+func ReasoningOf(parts []ReasoningPart) ReplyReasoning {
+	if parts.Len() == 0 {
+		return NoReasoning
+	}
+	WithReasoning{Parts: parts}
+}
+
+// Parts is the parts of r in order; none for NoReasoning.
+func Parts(r ReplyReasoning) []ReasoningPart {
+	match r {
+	case NoReasoning:
+		[]ReasoningPart{}
+	case WithReasoning as w:
+		w.Parts
+	}
+}
+
+// Transcribe is the transcript's message of a reply: the Assistant with
+// the turn's text, its calls and its reasoning. A caller adds a reply to
+// a transcript by it, never by copying the turn's fields, so what a
+// stream gave reaches the next request.
+func Transcribe(t Turn) Message { Assistant{Text: t.Text, Calls: t.Calls, Reasoning: t.Reasoning} }
 
 // Call is one tool call the model wrote: its id, the tool's name, and the
 // arguments as the JSON text the model wrote.
@@ -54,14 +111,18 @@ type Stop = Ended{} | ToolUse{} | Length{} | Blocked{}
 // Usage is the tokens one ask used.
 type Usage { Input int, Output int, CacheRead int, CacheWrite int }
 
-// Turn is a whole reply: its text, its calls in order, why it stopped and
-// what it used.
-type Turn { Text string, Calls []Call, Stop Stop, Usage Usage }
+// Turn is a whole reply: its text, its calls in order, why it stopped,
+// what it used and the reasoning it came with. Settle makes it from the
+// Fold of a stream.
+type Turn { Text string, Calls []Call, Stop Stop, Usage Usage, Reasoning ReplyReasoning }
 
-// Delta is one piece of a streamed reply: text; reasoning text; the start
-// of a tool call (Index names the call within the turn); a piece of a
-// call's argument text; the end of a call.
-type Delta = Text{Text string} | Reasoning{Text string} | CallStart{Index int, Id string, Name string} | CallArgs{Index int, Text string} | CallEnd{Index int}
+// Delta is one piece of a streamed reply: text; reasoning text; the end
+// of one part of the reasoning, with the part's kind and what the vendor
+// gave beside its text (Fold: the Reasoning pieces since the last end
+// are the part's text; pieces after the last end are one Plain part with
+// no Opaque value); the start of a tool call (Index names the call
+// within the turn); a piece of a call's argument text; the end of a call.
+type Delta = Text{Text string} | Reasoning{Text string} | ReasoningEnd{Kind ReasoningKind, Opaque string} | CallStart{Index int, Id string, Name string} | CallArgs{Index int, Text string} | CallEnd{Index int}
 
 // The failures of an ask.
 
@@ -181,7 +242,7 @@ func returnsItsFold(r Request) bool needs Model {
 	match stream(r) {
 	case gotTurn as s:
 		let d = Fold(s.Deltas)
-		d.Text == s.Turn.Text && d.Calls == s.Turn.Calls
+		d.Text == s.Turn.Text && d.Calls == s.Turn.Calls && ReasoningOf(d.ReasoningParts) == s.Turn.Reasoning
 	case gotFailure:
 		true
 	case sinkFailed:
@@ -231,8 +292,43 @@ func distinct(calls []Call) bool {
 }
 
 // Draft is a reply so far: its text, its reasoning text, the calls whose
-// end came (in the order they started), and the calls still open.
-type Draft { Text string, Reasoning string, Calls []Call, Open []Call }
+// end came (in the order they started), the calls still open, and the
+// reasoning as its parts, whose texts join to Reasoning.
+type Draft { Text string, Reasoning string, Calls []Call, Open []Call, ReasoningParts []ReasoningPart }
+
+// Settle is the turn of a finished draft: its text, its calls, and its
+// reasoning parts in order, with why it stopped and what it used. A
+// provider makes its turn by it, so the turn keeps what the stream gave.
+func Settle(d Draft, stop Stop, usage Usage) Turn {
+	Turn{Text: d.Text, Calls: d.Calls, Stop: stop, Usage: usage, Reasoning: ReasoningOf(d.ReasoningParts)}
+}
+
+// ASettledTurnKeepsTheDraftsReasoning: the turn of a draft holds each
+// reasoning part the deltas gave, in order, with its kind, its Opaque
+// value and its place in the text; the parts' texts join to Draft.Reasoning; and the message
+// Transcribe makes of the turn holds the same reasoning, text and calls.
+// Two parts always come before the drawn ones, so a turn holds several.
+law ASettledTurnKeepsTheDraftsReasoning(texts []string, opaques []string, tail string) {
+	let mut ds = []Delta{Reasoning{Text: "a"}, ReasoningEnd{Kind: Signed, Opaque: "s"}, ReasoningEnd{Kind: Redacted, Opaque: "h"}, Text{Text: "t"}}
+	let mut want = []ReasoningPart{ReasoningPart{Kind: Signed, Text: "a", Opaque: "s", TextBefore: 0}, ReasoningPart{Kind: Redacted, Text: "", Opaque: "h", TextBefore: 0}}
+	for i, x in texts {
+		let o = if i < opaques.Len() { opaques[i] } else { "" }
+		let k ReasoningKind = if o == "" { Plain } else { Signed }
+		ds = ds.Append(Reasoning{Text: x}).Append(ReasoningEnd{Kind: k, Opaque: o})
+		want = want.Append(ReasoningPart{Kind: k, Text: x, Opaque: o, TextBefore: 1})
+	}
+	if tail != "" {
+		ds = ds.Append(Reasoning{Text: tail})
+		want = want.Append(ReasoningPart{Kind: Plain, Text: tail, Opaque: "", TextBefore: 1})
+	}
+	let d = Fold(ds)
+	let t = d.Settle(ToolUse, Usage{Input: 1, Output: 2, CacheRead: 0, CacheWrite: 0})
+	let mut joined = []string{}
+	for p in t.Reasoning.Parts() {
+		joined = joined.Append(p.Text)
+	}
+	t.Reasoning == WithReasoning{Parts: want} && strings.Join(joined, "") == d.Reasoning && t.Transcribe() == Assistant{Text: "t", Calls: []Call{}, Reasoning: t.Reasoning}
+}
 
 // Fold joins deltas into the reply so far: the text pieces in order, the
 // reasoning pieces in order, and each call's argument pieces in order,
@@ -244,6 +340,9 @@ type Draft { Text string, Reasoning string, Calls []Call, Open []Call }
 func Fold(ds []Delta) Draft {
 	let mut text = []string{}
 	let mut reasoning = []string{}
+	let mut part = []string{}
+	let mut parts = []ReasoningPart{}
+	let mut textLen = 0
 	let mut index = []int{}
 	let mut ids = []string{}
 	let mut names = []string{}
@@ -253,8 +352,13 @@ func Fold(ds []Delta) Draft {
 		match d {
 		case Text as t:
 			text = text.Append(t.Text)
+			textLen = textLen + t.Text.Len()
 		case Reasoning as t:
 			reasoning = reasoning.Append(t.Text)
+			part = part.Append(t.Text)
+		case ReasoningEnd as e:
+			parts = parts.Append(ReasoningPart{Kind: e.Kind, Text: strings.Join(part, ""), Opaque: e.Opaque, TextBefore: textLen})
+			part = []string{}
 		case CallStart as s:
 			let k = slot(index, s.Index)
 			if k < 0 {
@@ -295,7 +399,11 @@ func Fold(ds []Delta) Draft {
 			open = open.Append(c)
 		}
 	}
-	Draft{Text: strings.Join(text, ""), Reasoning: strings.Join(reasoning, ""), Calls: calls, Open: open}
+	let rest = strings.Join(part, "")
+	if rest != "" {
+		parts = parts.Append(ReasoningPart{Kind: Plain, Text: rest, Opaque: "", TextBefore: textLen})
+	}
+	Draft{Text: strings.Join(text, ""), Reasoning: strings.Join(reasoning, ""), Calls: calls, Open: open, ReasoningParts: parts}
 }
 
 // slot is the position of i in index, or -1.
@@ -446,14 +554,14 @@ law AnsweredCallsAreValid(text string, names []string) {
 		calls = calls.Append(Call{Id: "call-\(i)", Name: n, Arguments: "{}"})
 		results = results.Append(Result{CallId: "call-\(i)", Text: n, Failed: false})
 	}
-	let asked = []Message{User{Text: text}, Assistant{Text: text, Calls: calls}}
+	let asked = []Message{User{Text: text}, Assistant{Text: text, Calls: calls, Reasoning: NoReasoning}}
 	if !Valid(asked.Concat(results).Append(User{Text: text})) {
 		return false
 	}
 	if names.Len() == 0 {
 		return true
 	}
-	let early = []Message{User{Text: text}, results[0], Assistant{Text: text, Calls: calls}}.Concat(results[1:])
+	let early = []Message{User{Text: text}, results[0], Assistant{Text: text, Calls: calls, Reasoning: NoReasoning}}.Concat(results[1:])
 	let missing = asked.Concat(results[1:])
 	let twice = asked.Concat(results).Append(results[0])
 	!Valid(early) && !Valid(missing) && !Valid(twice)

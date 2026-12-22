@@ -1,0 +1,139 @@
+// Go's runtime/v1/process answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-PROCESS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an authored
+// list of children: what they read, write and exit with, their environment,
+// and the starts that fail. The file keeps Go's answers for two children under
+// a memory bound as "# bound" lines, which the law does not read: the bound is
+// applied by the test process's own executable, and under ergo-self's law
+// runner that is ergo-self, which has no such entry.
+
+import exec
+import hex
+import os
+import strconv
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each field.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedHex is s in hex, "-" when it is empty.
+func recordedHex(s string) string { if s == "" { "-" } else { hex.Encode(s) } }
+
+// recordedList is a list of texts in one field, "." when it has none.
+func recordedList(texts []string) string {
+	if texts.Len() == 0 {
+		return "."
+	}
+	let mut out = []string{}
+	for t in texts {
+		out = out.Append(recordedHex(t))
+	}
+	strings.Join(out, ",")
+}
+
+// recordedLong is a standard error text: whole up to 64 bytes, else its
+// length, its first 16 bytes, the 64 bytes around the cap's cut at 16384 and
+// its last 16 bytes. (A digest of the whole costs more steps than ergo-self's
+// law runner gives a case.)
+func recordedLong(s string) string {
+	if s.Len() <= 64 {
+		return recordedHex(s)
+	}
+	let to = if s.Len() < 16432 { s.Len() } else { 16432 }
+	strings.Join([]string{strconv.Itoa(s.Len()), hex.Encode(s.Slice(0, 16)), hex.Encode(s.Slice(16368, to)), hex.Encode(s.Slice(s.Len()-16, s.Len()))}, ":")
+}
+
+func recordedBit(b bool) string { if b { "1" } else { "0" } }
+
+// recordedText is the text recordedHex wrote.
+func recordedText(field string) string fails hex.Malformed {
+	if field == "-" { "" } else { try hex.Decode(field) }
+}
+
+// recordedTexts is the list recordedList wrote.
+func recordedTexts(field string) []string fails hex.Malformed {
+	let mut out = []string{}
+	if field != "." {
+		for item in strings.Split(field, ",") {
+			out = out.Append(try recordedText(item))
+		}
+	}
+	out
+}
+
+func recordedCount(digits string) int {
+	let mut n = 0
+	for i in 0..digits.Len() {
+		n = n*10 + int(digits[i]-'0')
+	}
+	n
+}
+
+// recordedChild is one recorded input: the program, its arguments, its
+// environment, its memory bound (0 for none) and the lines fed to it.
+type recordedChild { Binary string, Args []string, Env Map[string, string], Bytes int, Input []string }
+
+// recordedInput reads the input fields of a recorded line.
+func recordedInput(f []string) recordedChild fails hex.Malformed {
+	let pairs = try recordedTexts(f[3])
+	let mut env = Map[string, string]{}
+	for i in 0..pairs.Len()/2 {
+		env[pairs[2*i]] = pairs[2*i+1]
+	}
+	recordedChild{Binary: try recordedText(f[1]), Args: try recordedTexts(f[2]), Env: env, Bytes: recordedCount(f[4]), Input: try recordedTexts(f[5])}
+}
+
+// recordedPlayer runs one recorded child to its end and gives its answer
+// as the recorded file writes it.
+type recordedPlayer {
+	recordedPlay(c recordedChild) string,
+
+	// AgreesWithRecordedGo: ProcessStart's Ergo body gives Go's recorded
+	// answer for every recorded child: whether the start failed and why,
+	// else whether each stdin line was taken, the stdout lines, the end of
+	// the stream, the exit status and signal, the capped stderr, and
+	// whether a kill failed.
+	law AgreesWithRecordedGo() {
+		let mut seen = 0
+		for line in strings.Split(recordedAnswers, "\n") {
+			if line.Len() == 0 || line[0] == '#' {
+				continue
+			}
+			let f = strings.Split(line, "\t")
+			let c = try recordedInput(f)
+			let want = strings.Join(f[6:], "\t")
+			assert f[0]+"\t"+recordedPlay(c) == f[0]+"\t"+want
+			seen = seen + 1
+		}
+		assert seen > 0
+		true
+	},
+}
+
+// recordedBody plays a child with nativeStartReal over a test's confined
+// host and the test process's own executable.
+type recordedBody { h exec.Host, self os.Host } implements recordedPlayer
+
+func recordedPlay(p recordedBody, c recordedChild) string {
+	let x = nativeExec{
+		start: func(cmd exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+			try p.h.StartInteractive(cmd, s)
+		},
+		exe:          func() string fails os.NoDir { try os.Executable(p.self) },
+		detached:     false,
+		killDetached: func(_ exec.Detached, _ duration) {},
+		waitDetached: func(_ exec.Detached) (int, int) { (0, 0) },
+	}
+	let body = nativeStartReal(c.Binary, c.Args, c.Env, "", c.Bytes, 0s, x) catch {
+	case StartFailed as f:
+		return "failed\t" + recordedHex(f.Reason)
+	}
+	let r = nativeDrainChild(body, c.Input)
+	let st = r.status
+	strings.Join([]string{"ran", recordedBit(r.wrote), recordedList(r.lines), recordedBit(r.endOpen), recordedBit(st.Pid > 0), strconv.Itoa(st.Status), strconv.Itoa(st.Signal), recordedLong(st.Stderr), recordedBit(st.KillFailed)}, "\t")
+}
+
+// recordedOnTest is the context recordedPlayer's law runs under, with the
+// test runner's TestAmbient.
+let recordedOnTest = context needs os.TestAmbient { recordedPlayer: recordedBody{h: exec.NewTestHost(), self: os.NewTestHost()} }
