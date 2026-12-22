@@ -28,7 +28,7 @@ func site() web.Site[home, string, gone | locked] {
 		Load:   load,
 		View:   func(p string) html.Node { html.Text(p) },
 		Status: func(f) web.Reply {
-			match f {
+			match f { // want S103 "this match is not total: no case handles locked; name every variant or add case _"
 			case gone as g:
 				web.Reply{Status: 410, Page: html.Text(g.Slug)}
 			}
