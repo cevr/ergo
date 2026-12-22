@@ -1,0 +1,153 @@
+import filepath
+import fs
+import fstest
+import os
+import sql
+
+// HeldFiles is the file authority of a database's folder, held by the
+// value: a Root and a RootWrites on the folder, for looking up and
+// removing below it, and Writes, for making a temporary folder in it.
+// Its paths are below the folder ("a/law.db"); Path is a path's host
+// name, for Open. A path is resolved element by element from the folder,
+// so a link or a ".." never leads a removal out of it (Escapes). Whoever
+// builds one holds the authority (NewTestFiles under the test's ambient,
+// WithHostFiles under the host's); whoever is given one needs none.
+type HeldFiles { dir string, root fs.Root, removes fs.RootWrites, writes fs.Writes }
+
+// NewHeldFiles holds the folder dir: root and removes opened on it, and
+// writes, which names it dir.
+func NewHeldFiles(dir string, root fs.Root, removes fs.RootWrites, writes fs.Writes) HeldFiles {
+	HeldFiles{dir: dir, root: root, removes: removes, writes: writes}
+}
+
+// NewTestFiles holds the case's own folder, which the test runner
+// removes when the case ends.
+func NewTestFiles() HeldFiles fails fs.NotFound | fs.Denied | fs.Failed needs os.TestAmbient {
+	let r = try fs.OpenTestRoot(fs.TestRootFolder(), ".")
+	NewHeldFiles(os.TestFolder(), r, r, fs.NewTestHost())
+}
+
+// WithHostFiles runs body with the host folder dir held. The root is
+// open while body runs and closed when it returns.
+func WithHostFiles(dir string, body func(HeldFiles)) fails fs.NotFound | fs.Denied | fs.Failed needs os.Ambient {
+	let r = try fs.OpenRoot(dir)
+	body(NewHeldFiles(dir, r, r, fs.NewHost()))
+}
+
+// Path is the host name of path below the folder.
+func Path(h HeldFiles, path string) string { filepath.Join([]string{h.dir, path}) }
+
+// TempDir makes a new folder below the held one, named prefix and the
+// least number from 1 up that no folder there has (fs.MkdirTemp), and is
+// its path below the held folder. A failure comes back as sql.Other with
+// code "mkdirtemp".
+func TempDir(h HeldFiles, prefix string) string fails sql.Other {
+	let made = with context { fs.Writes: h.writes } { fs.MkdirTemp(h.dir, prefix) } catch {
+	case fs.NotFound as e:
+		return sql.Other{Code: "mkdirtemp", Message: "\(e.Path): not found"}
+	case fs.Denied as e:
+		return sql.Other{Code: "mkdirtemp", Message: "\(e.Path): permission denied"}
+	case fs.Failed as e:
+		return sql.Other{Code: "mkdirtemp", Message: "\(e.Path): \(e.Reason)"}
+	}
+	filepath.Base(made)
+}
+
+// RemoveDatabase removes the database file name in dir and the files
+// SQLite keeps beside it (name-wal, name-shm, name-journal). A file that
+// is not there, or cannot be removed, is skipped: it leaves a fresh path
+// for Open.
+func RemoveDatabase(h HeldFiles, dir string, name string) {
+	for f in []string{name, name + "-wal", name + "-shm", name + "-journal"} {
+		h.removes.Remove(filepath.Join([]string{dir, f})) catch {
+		case fs.NotFound, fs.Denied, fs.Failed, fs.Escapes:
+		}
+	}
+}
+
+// RemoveTempDir removes dir and everything in it, as a TempDir's owner
+// does when it is done. A dir that cannot be reached is skipped.
+func RemoveTempDir(h HeldFiles, dir string) {
+	h.removes.RemoveAll(dir) catch {
+	case fs.Denied, fs.Failed, fs.Escapes:
+	}
+}
+
+// TempDirMissing reports whether nothing is at dir: true when looking it
+// up, not following a link at its end, fails NotFound, and false when it
+// is there or the look-up fails for any other reason.
+func TempDirMissing(h HeldFiles, dir string) bool {
+	let _ = h.root.Lstat(dir) catch {
+	case fs.NotFound:
+		return true
+	case fs.Denied, fs.Failed, fs.Escapes:
+		return false
+	}
+	false
+}
+
+// heldFilesChecks is HeldFiles' law over a memory tree: a law holds no
+// provider of fs, so the check builds its own (fstest).
+type heldFilesChecks {
+	RemovesBelowRoot(name string) bool,
+
+	// HeldFilesRemoveBelowTheirRoot: on a folder r of a memory tree,
+	// RemoveDatabase removes a database's four files (name, -wal, -shm,
+	// -journal) and nothing beside them; RemoveDatabase and RemoveTempDir
+	// of a path out of the folder remove nothing there; RemoveTempDir
+	// removes a folder and all below it; TempDirMissing is true only for a
+	// look-up that fails NotFound (false for a file, a file taken as a
+	// folder, and a path out of the folder); and two TempDir are two new
+	// folders.
+	law HeldFilesRemoveBelowTheirRoot(name string) {
+		heldFilesChecks.RemovesBelowRoot(name)
+	},
+}
+
+type memoryHeldFiles {} implements heldFilesChecks
+
+func RemovesBelowRoot(_ memoryHeldFiles, name string) bool {
+	let n = if plainName(name) { name } else { "law.db" }
+	let four = []string{n, n + "-wal", n + "-shm", n + "-journal"}
+	let mut tree = Map[string, string]{"r/db/keep": "k", "r/t/x/y": "deep", "r/keep": "k"}
+	for f in four {
+		tree["r/db/"+f] = f
+		tree["outside/"+f] = f
+	}
+	let m = fstest.MemoryWith(tree) catch { case fstest.BadFixture: return false }
+	let r = m.OpenRoot("r") catch { case fs.NotFound, fs.Denied, fs.Failed: return false }
+	let h = NewHeldFiles("r", r, r, m)
+	h.RemoveDatabase("db", n)
+	h.RemoveDatabase("../outside", n)
+	h.RemoveTempDir("../outside")
+	for f in four {
+		if !h.TempDirMissing("db/" + f) {
+			return false
+		}
+		let _ = m.ReadFile("outside/" + f) catch { case fs.NotFound, fs.Denied, fs.Failed: return false }
+	}
+	if h.TempDirMissing("db/keep") || h.TempDirMissing("db/keep/x") || h.TempDirMissing("../outside") {
+		return false
+	}
+	h.RemoveTempDir("t")
+	if !h.TempDirMissing("t") || h.TempDirMissing("keep") {
+		return false
+	}
+	let a = h.TempDir("p-") catch { case sql.Other: return false }
+	let b = h.TempDir("p-") catch { case sql.Other: return false }
+	a != b && !h.TempDirMissing(a) && !h.TempDirMissing(b)
+}
+
+// plainName reports whether name is one file name of letters, digits,
+// ".", "-" and "_", and not "." or "..".
+func plainName(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	for c in name {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	true
+}

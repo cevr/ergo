@@ -1,9 +1,10 @@
 // A law's pin, over and needs clauses parse and format, and the checker
 // refuses a clause at its word until the unit that checks and runs it
-// lands (grammar.md, Declarations 11). A member law's pin is refused on
-// both routes (its laws run per provider on a tier that runs no pin yet);
-// a top-level law's pin is checked and run on the self-hosted route
-// (types.md, Laws 16) and refused on the Go route until Go is out.
+// lands (grammar.md, Declarations 11). A member law's pin or over is
+// refused on both routes (its laws run per provider on a tier that runs
+// neither yet); a top-level law's pin or over is checked and run on the
+// self-hosted route (types.md, Laws 16) and refused on the Go route until
+// Go is out.
 
 let rows = []int{1, 2}
 
@@ -19,8 +20,8 @@ type Doubler {
 	law DoublePinsTwo(x int) { Double(x) == x+x } pin { // want S108
 		(2),
 	},
-}
 
-law DoubleOverRows(v int) over rows source "two small rows" { double(v) == v+v } // want S108
+	law DoubleOverRows(v int) over rows source "two small rows" { Double(v) == v+v }, // want S108
+}
 
 law DoubleOfZero() needs Console { double(0) == 0 } // want S108

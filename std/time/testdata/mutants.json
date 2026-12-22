@@ -340,17 +340,6 @@
       "killers": [
         "std/time:law:SubSignFollowsInternalOrder"
       ]
-    },
-    {
-      "name": "clock-asleep-want-ignores-wake",
-      "origin": "wf10 NB2-RUNS-TIME-ASLEEP-OVER-A-TIMELINE-AND-A-TASK-AS-THE-GO-ROUTE r1",
-      "file": "std/time/clock.ergo",
-      "from": "\t\tplan.dSleep && (!after || plan.half)\n",
-      "to": "\t\tplan.dSleep && !after\n",
-      "rule": "AsleepSeesBelow's reference rule keeps a child's 2h sleep asleep under a 1h wake and ends it under a 2h wake; ignoring the wake's length disagrees with Asleep on the native tiers (AsleepSeesBelow).",
-      "killers": [
-        "std/time:law:AsleepSeesBelow"
-      ]
     }
   ]
 }

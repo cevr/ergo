@@ -125,6 +125,14 @@ func kernelLifeRun(link workerproc.Link, sessions exec.Host) string {
 	""
 }
 
+// workerFlag reads `--worker PATH` at rest[at], the kernel worker's program
+// as kernel-cell and serve take it, and gives the path and where the
+// arguments go on; without the flag, or without a path after it, it gives
+// beside and at.
+func workerFlag(rest []string, at int, beside string) (string, int) {
+	if at+1 < rest.Len() && rest[at] == "--worker" && rest[at+1] != "" { (rest[at+1], at + 2) } else { (beside, at) }
+}
+
 // runKernelCell binds the hosted kernel port over a worker process whose
 // cells' calls Atlas's tools answer on the files under cwd, on a task of
 // their own, under each cell's waiting clock on the host's Scheduler (this
@@ -143,12 +151,8 @@ func kernelLifeRun(link workerproc.Link, sessions exec.Host) string {
 // is beside (the atlas-kernel next to this atlas).
 func runKernelCell(rest []string, cwd string, beside string) fails os.Exit needs os.Ambient | io.Console {
 	let usage = "usage: atlas kernel-cell [--worker PATH] [--wait-ms N] CODE..."
-	let mut first = 0
-	let mut path = beside
-	if rest.Len() >= 2 && rest[0] == "--worker" {
-		path = rest[1]
-		first = 2
-	}
+	let (path, after) = workerFlag(rest, 0, beside)
+	let mut first = after
 	let mut waitMs = 0
 	if rest.Len() > first && rest[first] == "--wait-ms" {
 		if rest.Len() < first+3 {

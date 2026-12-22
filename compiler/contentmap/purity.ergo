@@ -684,6 +684,68 @@ law CheckInputOutputBudgetsRejectOversize(extra uint32) {
 	false
 }
 
+// purityLawVerdict is the kind the walk with rows refuses the declaration
+// at row of the package at pkg of g with (EvalErrorKindName), "" when it
+// admits it: the walk of a mapper that reaches it, with every package's
+// initializers taken as walked.
+func purityLawVerdict(g PackageGraph, rows Map[string, load.ExternBody], pkg uint32, row uint32) string {
+	let mut w = purityWalker{
+		Graph:       g,
+		Rows:        rows,
+		Label:       "Map",
+		Visited:     dense.NewStrings(),
+		SeenPkgs:    slices.Repeat([]bool{true}, g.Pkgs.Len()),
+		ChildrenBuf: slices.WithCapacity[uint32](32),
+	}
+	validatePurityDecl(&w, pkg, row) catch {
+	case EvalError as e:
+		return EvalErrorKindName(e.Kind)
+	}
+	""
+}
+
+// PurityWalkNativeExternsFollowTheirContract: of two externs of the std
+// package strings that the evaluator has a native for (Contains and
+// HasPrefix, drawn ones first), the one with no needs row is admitted and
+// the one that declares needs is refused as a purity violation, whatever
+// its drawn parameter list and result.
+// Mutants: contentmap-purity-native-extern-refused,
+// contentmap-purity-native-extern-skips-needs.
+law PurityWalkNativeExternsFollowTheirContract(flip bool) {
+	let first = if flip { "Contains" } else { "HasPrefix" }
+	let second = if flip { "HasPrefix" } else { "Contains" }
+	let cap = if flip { "os.Ambient" } else { "Clock" }
+	let pty = if flip { "s string, sub string" } else { "s string" }
+	let rty = if flip { "int" } else { "bool" }
+	let src = "extern go strings." + first + " func " + first + "(" + pty + ") " + rty + "\n\nextern go strings." + second + " func " + second + "(" + pty + ") " + rty + " needs " + cap + "\n"
+	let pkg = BuildParsedPackage("strings", []SourceFile{SourceFile{Name: "s.ergo", Src: src}})
+	let g = BuildPackageGraph([]ParsedPackage{pkg})
+	let admitted = purityLawVerdict(g, Map[string, load.ExternBody]{}, uint32(0), uint32(0))
+	let refused = purityLawVerdict(g, Map[string, load.ExternBody]{}, uint32(0), uint32(1))
+	admitted == "" && refused == "purity"
+}
+
+// PurityWalkRowOnlyExternsWalkTheirBodies: a std package rowx whose
+// externs Plain and Twice have no native and whose rows (drawn bodies,
+// plainBody computing twice n and twiceBody calling raw, which has
+// neither) admit Plain but not Twice: Twice's row body is walked and its
+// refusal of raw is Twice's.
+// Mutants: contentmap-purity-row-admitted-unwalked,
+// contentmap-purity-row-body-refusal-dropped.
+law PurityWalkRowOnlyExternsWalkTheirBodies(partner bool) {
+	let pure = if partner { "n + n" } else { "n * 3 + 1" }
+	let bad = if partner { "raw(n) + raw(n)" } else { "raw(n)" }
+	let src = "extern go example.com/rowx.Plain func Plain(n int) int\n\nextern go example.com/rowx.Twice func Twice(n int) int\n\nextern go example.com/rowx.Raw func raw(n int) int\n\nfunc plainBody(n int) int { " + pure + " }\n\nfunc twiceBody(n int) int { " + bad + " }\n"
+	let pkg = BuildParsedPackage("rowx", []SourceFile{SourceFile{Name: "x.ergo", Src: src}})
+	let g = BuildPackageGraph([]ParsedPackage{pkg})
+	let mut rows = Map[string, load.ExternBody]{}
+	rows["example.com/rowx.Plain"] = load.ExternBody{Package: "rowx", Function: "plainBody"}
+	rows["example.com/rowx.Twice"] = load.ExternBody{Package: "rowx", Function: "twiceBody"}
+	let plain = purityLawVerdict(g, rows, uint32(0), uint32(0))
+	let twice = purityLawVerdict(g, rows, uint32(0), uint32(1))
+	plain == "" && twice == "ffi"
+}
+
 // purityClosureVerdict is the kind the walk refuses the mapper Map of a
 // package with body as Map's first statement with (EvalErrorKindName),
 // "" when it admits it. Beside Map the package declares stamp, which needs
