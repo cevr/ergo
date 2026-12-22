@@ -1,0 +1,20 @@
+type Bad { At int }
+
+type R { N int }
+
+func f(v int) int fails Bad {
+	if v < 0 {
+		return Bad{At: v}
+	}
+	v
+}
+
+func r(v int) R fails Bad { R{N: try f(v)} }
+
+test Open {
+	assert (try r(2)).N == 5
+}
+
+test Bare {
+	assert try r(2).N == 5
+}
