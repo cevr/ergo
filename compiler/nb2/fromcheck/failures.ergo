@@ -202,7 +202,7 @@ func tryExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TryExpr, w
 		// fallible call in it that no inner try or catch handles passes
 		// its failures on by itself (fallibleCall), which is what this
 		// try asks of them.
-		return try lowerExpr(pb, fb, te.X, want)
+		return refuse("try: of no call")
 	}
 	let (v, h) = try guarded(pb, fb, te.X, want)
 	if h.local < 0 {
