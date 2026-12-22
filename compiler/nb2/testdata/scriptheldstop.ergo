@@ -2,7 +2,10 @@
 // route (stdlib.md, Testing 7 to 10). An operation's call takes its
 // arguments by address, of every kind: none, an int, a string, two, a
 // record with counted fields; the Script keeps them past the call.
+import sync
+import task
 import testing
+import time
 
 type note { Name string, Tags []string }
 
@@ -39,4 +42,26 @@ func kinds(n int) string {
 	out + "sizes \(s.Size.Calls().Len())\n"
 }
 
-func Main(argc int) string { kinds(argc + 2) }
+// heldStop: a stop of a held caller ends its task at the call and not the
+// hold: the call stays in Held until a Release takes it, which answers no
+// one, and the Release after that answers the next call.
+func heldStop(n int) string {
+	let s = testing.Script[probe]{}
+	let log = sync.NewRef[string]("")
+	s.Get.Hold()
+	with context { probe: s, time.Scheduler: testing.NewVirtualClock(0) } {
+		let t = task.Go() {
+			let got = probe.Get("key\(n)")
+			log.Update(func(l string) string { l + "CODE AFTER \(got)\n" })
+		}
+		time.Scheduler.Sleep(1ns)
+		t.Stop()
+		let at = "stopped calls \(s.Get.Calls().Len()) held \(s.Get.Held()[0])"
+		s.Get.Release(func(_ string) int { 1 })
+		let freed = s.Get.Held().Len()
+		s.Get.Release(func(_ string) int { 2 })
+		"\(log.Get())\(at), released held \(freed), next \(probe.Get("next"))\n"
+	}
+}
+
+func Main(argc int) string { kinds(argc+2) + heldStop(argc) }

@@ -31,18 +31,22 @@ typedef struct ErgoFiber ErgoFiber;
 __attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
 __attribute__((weak)) void ergo_park(void);
 __attribute__((weak)) void ergo_wake(ErgoFiber *f);
+__attribute__((weak)) bool ergo_fiber_stopping(void);
+__attribute__((weak)) void ergo_unwind_stop(void);
 
 typedef struct ScriptHeldCall ScriptHeldCall;
 typedef struct ScriptWaiter ScriptWaiter;
 
 /* A held call: its arguments (past the header, 16-aligned) and, once a
-   Release answered it, its answer closure. done is set under op->lock. */
+   Release answered it, its answer closure. done is set under op->lock.
+   left is set there when a stop ended its caller: the call stays held, as
+   Go's does, and the Release that takes it answers no one and frees it. */
 struct ScriptHeldCall {
     ScriptHeldCall *prev;
     ScriptHeldCall *next;
     void *answer;
     uint32_t done;
-    uint32_t _pad;
+    uint32_t left;
 };
 
 /* A parked fiber (a held Call or WaitCall), on its fiber's stack. */
@@ -159,6 +163,19 @@ static void script_value_drop(const ErgoTypeDesc *desc, uint8_t *v) {
 /* The running fiber, NULL off a scheduler (or with none linked). */
 static ErgoFiber *script_fiber(void) {
     return ergo_fiber_self != NULL ? ergo_fiber_self() : NULL;
+}
+
+static bool script_stopping(void) {
+    return ergo_fiber_stopping != NULL && ergo_fiber_stopping();
+}
+
+/* A wait its fiber's stop ended, its waiter off the list and the lock
+   released: the fiber unwinds here as Go's raises rt.Interrupted. It
+   returns only with no boundary open. */
+__attribute__((noinline, cold)) static void script_stopped(void) {
+    if (ergo_unwind_stop != NULL) {
+        ergo_unwind_stop();
+    }
 }
 
 static const char script_deadlock_text[] = "fatal error: all goroutines are asleep - deadlock!\n";
@@ -390,6 +407,12 @@ void ergo_script_release(void *h, void *f) {
     e->prev = NULL;
     e->next = NULL;
     op->held_count--;
+    if (e->left != 0u) {
+        ergo_unlock(&op->lock);
+        script_value_drop(op->desc, script_held_args(e));
+        ergo_free(e);
+        return;
+    }
     e->answer = script_closure_dup(f);
     e->done = 1u;
     script_signal(op);
@@ -477,6 +500,7 @@ ErgoScriptCall ergo_script_call(void *h, const void *a) {
     e->next = NULL;
     e->answer = NULL;
     e->done = 0u;
+    e->left = 0u;
     if (op->held_tail != NULL) {
         op->held_tail->next = e;
     } else {
@@ -492,6 +516,12 @@ ErgoScriptCall ergo_script_call(void *h, const void *a) {
     w.fiber = fiber;
     w.linked = 0u;
     while (e->done == 0u) {
+        if (script_stopping()) {
+            e->left = 1u;
+            ergo_unlock(&op->lock);
+            script_stopped();
+            return out;
+        }
         script_waiter_put(op, &w);
         ergo_unlock(&op->lock);
         ergo_park();

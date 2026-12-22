@@ -5,3 +5,4 @@ value 3 0 4 key0!
 1 key1 key1 1 key1 key1b
 2 key2 key2 2 key2 key2b
 sizes 3
+stopped calls 1 held key1, released held 0, next 2
