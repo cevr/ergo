@@ -717,7 +717,7 @@ func GenerateCLI(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 			places = places.Append(c.opName + " " + c.opName + "Flags")
 		}
 		let placeText = strings.Join(places, ", ")
-		let flagsLit = if opDefaults.Len() == 0 { "Flags{}" } else { "Flags{" + strings.Join(opDefaults, ", ") + "}" }
+		let flagsLit = if opDefaults.Len() == 0 { "Flags" } else { "Flags{" + strings.Join(opDefaults, ", ") + "}" }
 		let nameLit = Quote(pkgName)
 		(*b).WriteString("\n// Flags is what a binary declares of the flags of each command: a short\n// name, and for a flag that must be given the value it has when it is left\n// out.\ntype Flags { " + placeText + " }\n" + opFlags + "")
 		(*b).WriteString("\n// Policy is what a binary decides of its command line. Name is the program\n// its help names. Code is the exit status of a typed failure (default 1)\n// and FailureText its text on standard error; Text is the text of a value.\n// UsageCode is the exit status of a usage error (default 2) and UsageText\n// its text; NeedsYesCode the status of a question nobody can answer\n// (default 2). A text that is None is the default: a basic value as its\n// text, any other as its JSON; a failure as its tag and its JSON;\n// flag.Describe. --json asks neither Text nor FailureText. Confirm is the\n// question a call asks before it runs (default None: none; --yes answers\n// it). JSONShort and YesShort are the short names of --json and --yes, and\n// Flags declares the commands' own flags.\ntype Policy { Name string, Code func(f " + api + ".Failure) int, Text func(r " + api + ".Reply) option.Option[string], FailureText func(f " + api + ".Failure) option.Option[string], UsageCode int, UsageText func(f flag.Failure) option.Option[string], NeedsYesCode int, Confirm func(r Request) option.Option[string], JSONShort option.Option[flag.ShortName], YesShort option.Option[flag.ShortName], Flags Flags }\n")
@@ -1019,6 +1019,8 @@ law CliGeneratesSingleAndMultiOp(seed bool) {
 	}
 	assert g.Dir == "svccli" && strings.Contains(g.FileTexts[0], "let c = commandPing(p, g)")
 	assert strings.Contains(g.FileTexts[0], "out = out.Append(\"--\")")
+	// No flag to declare: a record with no fields is written bare.
+	assert strings.Contains(g.FileTexts[0], "Flags: Flags}")
 	seed == seed
 }
 
@@ -1047,7 +1049,7 @@ func cliGenerated(dir string, op string, contract string) string {
 		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: return "" }
 		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return "" }
 	}
-	let (made, _) = with context { fs.Files: mem } { GenDir("cli", "/ws/" + dir, op, "/std") } catch { case GenError as e: return e.Reason }
+	let (made, _) = with context { fs.Files: mem } { GenDir("cli", "/ws/"+dir, op, "/std") } catch { case GenError as e: return e.Reason }
 	made[1].FileTexts[0]
 }
 
@@ -1063,5 +1065,5 @@ law CliModuleIsWhatTheGeneratorWrites(several bool) {
 // remaining words is refused, naming both, wherever it stands before them.
 law CliRefusesTwoRemainingWords(between bool) {
 	let params = if between { "first []string, n int, rest []string" } else { "first []string, rest []string" }
-	strings.HasPrefix(cliGenerated("two", "Two", "type Two {\n\tBoth(" + params + ") string,\n}\n"), "Two.Both: first and rest are both []string")
+	strings.HasPrefix(cliGenerated("two", "Two", "type Two {\n\tBoth("+params+") string,\n}\n"), "Two.Both: first and rest are both []string")
 }
