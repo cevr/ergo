@@ -40,7 +40,7 @@ PRIOR_ART.md, [Bootstrapping a self-hosted compiler](../../PRIOR_ART.md#bootstra
 3. **The lock.** `toolchain/seed.lock` keeps its line format and gains one key; a native lock reads:
 
        seed seed-<n>
-       kind native
+       built-by native
        source <40-hex commit>
        package ./cmd/ergo
        dir compiler
@@ -51,7 +51,7 @@ PRIOR_ART.md, [Bootstrapping a self-hosted compiler](../../PRIOR_ART.md#bootstra
 
    `kind native` says the seed is built by `ergo build` in `dir` (not by `go build` with a `go` release); a lock with `kind go` or no `kind` is today's Go seed, read by `scripts/bootstrap` as now. `go RELEASE` is absent from a native lock. Every platform has a digest; a platform without one has no Go-free bootstrap.
 
-4. **The driver has no Go.** `scripts/seed/seed.sh` is POSIX `sh` with `curl`, `shasum -a 256` (or `sha256sum`), `tar` and `git`, as `compiler/nb2/nb2fixpoint.sh` is. **The spec's choice**: the driver must run before any `ergo` exists, so it cannot be Ergo, and the riff's rule forbids it being Go. It takes the seed from `<cache>/seed/<seed>.<os>-<arch>/ergo`, else downloads the lock's `url` and keeps it only when its digest is the lock's (a different digest is refused with both digests named; it is never replaced, because a published binary that differs from its source is a finding). `<cache>` is the folder `ergo` already uses (`compiler/obs/host`'s `Root`: `ERGO_CACHE`, else `XDG_CACHE_HOME/ergo`, else the user's cache folder), computed the same way in `sh`.
+4. **The driver has no Go.** `scripts/build-ergo.sh --seed` is POSIX `sh` with `curl`, `shasum -a 256` (or `sha256sum`), `tar` and `git`, as `compiler/nb2/nb2fixpoint.sh` is. **The spec's choice**: the driver must run before any `ergo` exists, so it cannot be Ergo, and the riff's rule forbids it being Go. It takes the seed from `<cache>/seed/<sha256>`, else from the file `ERGO_SEED_FILE` names, else downloads the lock's `url` and keeps it only when its digest is the lock's (a different digest is refused with both digests named; it is never replaced, because a published binary that differs from its source is a finding). `<cache>` is the folder `ergo` already uses (`compiler/obs/host`'s `Root`: `ERGO_CACHE`, else `XDG_CACHE_HOME/ergo`, else the user's cache folder), computed the same way in `sh`.
 
 5. **The chain.** From the seed, the driver builds stage 1, stage 2 and stage 3 of `compiler/cmd/ergo`, each in `compiler/` with `ERGO_STD=<tree>/std`, each with the stage before it, and requires stage 2 and stage 3 to be the same bytes. This is `compiler/nb2/nb2fixpoint.sh`'s rule ("stage 2 equals stage 3"), and the driver is that script's generalisation from `./cmd/ergo-nb2` to `./cmd/ergo`: `NB2FIXPOINT_ERGO=<seed> NB2FIXPOINT_PKG=./cmd/ergo` is its first form. Stage 3 is the build's output. The build directory and package are the same for all stages, so no path in an image can differ between them.
 

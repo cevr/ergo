@@ -3777,7 +3777,8 @@ func selflawsTypeOf(d load.Typed, file int, n dense.ID[syntax.Node]) option.Opti
 
 // selflawsContextProgram is the program of a member law's case under the
 // named context mb.underCtx of package mb.ctxPkg: the law lowered with its
-// owner a capability parameter (no BindSelf), and as the entry
+// owner a capability parameter (no BindSelf), a generic owner's law at the
+// instance the context binds (fromcheck.ContextLawTargs), and as the entry
 // fromcheck.ContextLawFunc, a with of the context around the law's call.
 func selflawsContextProgram(trimmed load.Program, rows []nativert.Row, mb memberBinding) mir.Program fails fromcheck.Refused {
 	let mut lawPkg = -1
@@ -3795,7 +3796,7 @@ func selflawsContextProgram(trimmed load.Program, rows []nativert.Row, mb member
 	}
 	let mut pb = fromcheck.NewPb(trimmed, true)
 	fromcheck.SetRows(&pb, rows)
-	let lawFn = try fromcheck.Func(&pb, lawPkg, mb.lawFnIdx, []int{})
+	let lawFn = try fromcheck.Func(&pb, lawPkg, mb.lawFnIdx, try fromcheck.ContextLawTargs(&pb, runPkg, mb.underCtx, lawPkg, mb.lawFnIdx))
 	let entryFn = try fromcheck.ContextLawFunc(&pb, runPkg, mb.underCtx, lawPkg, mb.lawFnIdx, lawFn.Fails)
 	let mut asm = try fromcheck.Assemble(&pb)
 	let entryIdx = asm.Append(entryFn)

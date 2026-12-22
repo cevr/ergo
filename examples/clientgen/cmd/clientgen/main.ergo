@@ -1,221 +1,125 @@
-// clientgen cuts committed model slices and writes provider clients from
-// them:
+// clientgen is the command line of modules/clientgen's Api, generated from
+// it (modules/clientgen/api/apicli): it cuts committed model slices and
+// writes provider clients from them.
 //
 //	clientgen slice <model.json> <out.json> <source> <note> [drop:<trait id>]... <operation id>...
 //	clientgen emit [--check] <provider> <slice.json> <dir>
 //
-// slice reads a provider's whole Smithy model, prunes it to the operations
-// named (smithy.Prune) with the drop: traits left out, and writes the
-// slice with its provenance in the metadata: the source address, the
-// sha256 of the model text, the operations kept, the traits dropped and
-// the note. The corpus under modules/clientgen/testdata/models is made by
-// this binary and no other tool (orchestrator, q11: one path).
+// The corpus under modules/clientgen/testdata/models is made by this binary
+// and no other tool (orchestrator, q11: one path). emit --check is the
+// drift guard until a gen line can run an Ergo program (GEN-TASK).
 //
-// emit writes the client package of a provider this binary names (s3
-// through Emit's restXml target; r2 and dns through EmitCloudflare's v4Json
-// one) from its slice into dir; with --check it writes nothing and fails
-// when dir's files are not what the target writes, the drift guard until a
-// gen line can run an Ergo program (GEN-TASK). A module is a library with
-// no cmd/, so the binary lives here.
+// What stays here is the binary's policy: the exit code and the sentence of
+// each failure, the text of each answer, and the context that chooses the
+// host's files. --json before the command answers as data.
 
-import github.com/cevr/ergo/modules/clientgen/emit
-import github.com/cevr/ergo/modules/clientgen/smithy
+import ergoapi api
+import flag
 import fs
 import fstest
-import hex
+import github.com/cevr/ergo/modules/clientgen/api
+import github.com/cevr/ergo/modules/clientgen/api/apiapi
+import github.com/cevr/ergo/modules/clientgen/api/apicli
 import io
-import json
 import option
 import os
-import sha256
-import strings
 
 let usage = "usage: clientgen slice <model.json> <out.json> <source> <note> [drop:<trait id>]... <operation id>...\n       clientgen emit [--check] <provider> <slice.json> <dir>"
 
-// provider is what this binary writes for one name: the model facts the
-// target does not read, and whether the client is Cloudflare's REST-JSON
-// (EmitCloudflare) rather than AWS's restXml (Emit).
-type provider {
-	Provider   emit.Provider,
-	Cloudflare bool,
-}
-
-// providers are the clients this binary writes: what the model does not
-// say about each.
-let providers = Map[string, provider]{
-	"s3": provider{
-		Provider: emit.Provider{
-			Package:     "s3",
-			Runtime:     "github.com/cevr/ergo/modules/aws/aws",
-			RuntimeName: "aws",
-			Service:     "S3",
-			Operations:  []string{"com.amazonaws.s3#HeadObject", "com.amazonaws.s3#GetObject", "com.amazonaws.s3#PutObject", "com.amazonaws.s3#DeleteObject", "com.amazonaws.s3#ListObjectsV2"},
-		},
-		Cloudflare: false,
-	},
-	"r2": provider{
-		Provider: emit.Provider{
-			Package:     "r2",
-			Runtime:     "github.com/cevr/ergo/modules/cloudflare/cf",
-			RuntimeName: "cf",
-			Service:     "R2",
-			Operations:  []string{"com.cloudflare.r2#CreateBucket", "com.cloudflare.r2#GetBucket", "com.cloudflare.r2#DeleteBucket", "com.cloudflare.r2#ListBuckets"},
-		},
-		Cloudflare: true,
-	},
-	"dns": provider{
-		Provider: emit.Provider{
-			Package:     "dns",
-			Runtime:     "github.com/cevr/ergo/modules/cloudflare/cf",
-			RuntimeName: "cf",
-			Service:     "DNS",
-			Operations:  []string{"com.cloudflare.dns#CreateRecord", "com.cloudflare.dns#ListRecords", "com.cloudflare.dns#DeleteRecord"},
-		},
-		Cloudflare: true,
-	},
-}
-
-// filesOf is the client files of the named provider: EmitCloudflare's
-// v4Json target for Cloudflare's services, Emit's restXml one otherwise.
-func filesOf(m smithy.Model, spec provider) []emit.File fails emit.Refused {
-	if spec.Cloudflare {
-		return try emit.EmitCloudflare(m, spec.Provider)
-	}
-	try emit.Emit(m, spec.Provider)
-}
-
-func run(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
-	if args.Len() == 0 {
-		return os.Exit{Code: 2, Message: usage}
-	}
-	if args[0] == "slice" {
-		try slice(args[1:])
-	} else if args[0] == "emit" {
-		try write(args[1:])
-	} else {
-		return os.Exit{Code: 2, Message: usage}
-	}
-}
-
-func readModel(path string) (smithy.Model, string) fails os.Exit needs fs.Files {
-	let text = fs.Files.ReadFile(path) catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		return os.Exit{Code: 1, Message: "clientgen: cannot read \(path)"}
-	}
-	let m = smithy.Read(text) catch {
-	case json.Malformed:
-		return os.Exit{Code: 1, Message: "clientgen: \(path) is not JSON"}
-	case smithy.NotSmithy as e:
-		return os.Exit{Code: 1, Message: "clientgen: \(path): \(e.Path): \(e.Reason)"}
-	}
-	(m, text)
-}
-
-func slice(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
-	if args.Len() < 5 {
-		return os.Exit{Code: 2, Message: usage}
-	}
-	let mut drop = []string{}
-	let mut keep = []string{}
-	for a in args[4:] {
-		if strings.HasPrefix(a, "drop:") {
-			drop = drop.Append(strings.TrimPrefix(a, "drop:"))
-		} else {
-			keep = keep.Append(a)
+// policy is the command line's: a call that asks for what no run can give
+// (no operation, an unknown provider) ends with status 2, as a usage error
+// does.
+func policy() apicli.Policy {
+	apicli.Policy{..apicli.Defaults(), Code: func(f apiapi.Failure) int {
+		match f {
+		case apiapi.NoOperation, apiapi.NoProvider:
+			2
+		case apiapi.Unreadable, apiapi.Unwritable, apiapi.NotJSON, apiapi.NotModel, apiapi.NotOperation, apiapi.Drifted, apiapi.Refused:
+			1
 		}
-	}
-	let (m, text) = try readModel(args[0])
-	let cut = smithy.Prune(m, keep, drop) catch {
-	case smithy.Unknown as u:
-		return os.Exit{Code: 1, Message: "clientgen: \(u.Id) is not an operation of \(args[0])"}
-	}
-	let p = smithy.Provenance{Source: args[2], Sha256: hex.Encode(sha256.Sum(text)), Kept: keep, Dropped: drop, Note: args[3]}
-	let out = smithy.Write(smithy.WithProvenance(cut, p))
-	fs.Writes.WriteFile(args[1], out+"\n") catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		return os.Exit{Code: 1, Message: "clientgen: cannot write \(args[1])"}
-	}
-	io.Stdout.Println("\(args[1]): \(cut.Shapes.Len()) of \(m.Shapes.Len()) shapes")
-}
-
-func write(args []string) fails os.Exit needs io.Stdout | fs.Files | fs.Writes {
-	let check = args.Len() > 0 && args[0] == "--check"
-	let rest = if check { args[1:] } else { args }
-	if rest.Len() != 3 {
-		return os.Exit{Code: 2, Message: usage}
-	}
-	let spec = match providers.Get(rest[0]) {
-	case option.Some{v}:
-		v
-	case option.None:
-		return os.Exit{Code: 2, Message: "clientgen: no provider \(rest[0]); this binary writes s3, r2 and dns"}
-	}
-	let (m, _) = try readModel(rest[1])
-	let files = filesOf(m, spec) catch {
-	case emit.Refused as r:
-		return os.Exit{Code: 1, Message: "clientgen: refused \(r.Operation): \(r.Reason)"}
-	}
-	let dir = rest[2]
-	for f in files {
-		let path = dir + "/" + f.Path
-		if check {
-			let have = fs.Files.ReadFile(path) catch {
-			case fs.NotFound | fs.Denied | fs.Failed:
-				""
-			}
-			if have != f.Text {
-				return os.Exit{Code: 1, Message: "clientgen: \(path) is not what emit writes; run clientgen emit \(rest[0]) \(rest[1]) \(dir)"}
-			}
-		} else {
-			fs.Writes.WriteFile(path, f.Text) catch {
-			case fs.NotFound | fs.Denied | fs.Failed:
-				return os.Exit{Code: 1, Message: "clientgen: cannot write \(path)"}
-			}
+	}, Text: func(r apiapi.Reply) option.Option[string] {
+		match r {
+		case apiapi.SliceReply as s:
+			option.Some[string]{Value: "\(s.Value.Out): \(s.Value.Kept) of \(s.Value.Of) shapes"}
+		case apiapi.EmitReply as e:
+			let verb = if e.Value.Checked { "matches" } else { "wrote" }
+			option.Some[string]{Value: "\(e.Value.Dir): \(verb) \(e.Value.Files) files"}
 		}
-	}
-	let verb = if check { "matches" } else { "wrote" }
-	io.Stdout.Println("\(dir): \(verb) \(files.Len()) files")
+	}}
 }
 
-func main() fails os.Exit needs os.Ambient {
-	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost() } {
-		try run(os.Process.Args())
+// sentence is what the binary says of a failure on standard error.
+func sentence(f apiapi.Failure) string {
+	match f {
+	case apiapi.Unreadable as e:
+		"clientgen: cannot read \(e.E.Path)"
+	case apiapi.Unwritable as e:
+		"clientgen: cannot write \(e.E.Path)"
+	case apiapi.NotJSON as e:
+		"clientgen: \(e.E.Path) is not JSON"
+	case apiapi.NotModel as e:
+		"clientgen: \(e.E.Path): \(e.E.At): \(e.E.Reason)"
+	case apiapi.NotOperation as e:
+		"clientgen: \(e.E.Id) is not an operation of \(e.E.Model)"
+	case apiapi.NoOperation:
+		usage
+	case apiapi.NoProvider as e:
+		"clientgen: no provider \(e.E.Name); this binary writes s3, r2 and dns"
+	case apiapi.Drifted as e:
+		"clientgen: \(e.E.Path) is not what emit writes; run clientgen emit \(e.E.Provider) \(e.E.Slice) \(e.E.Dir)"
+	case apiapi.Refused as e:
+		"clientgen: refused \(e.E.Operation): \(e.E.Reason)"
 	}
 }
 
-// The test runs run over an fstest.Memory holding a three-shape model.
+// answer is the Output of args: a call's failure as its sentence and a
+// usage error as the usage; --json, --yes and help are the generated
+// command line's.
+func answer(args []string) apicli.Output needs api.Api {
+	if args.Len() > 0 && (args[0] == "--json" || args[0] == "--yes") {
+		return apicli.Run(args, policy())
+	}
+	let r = apicli.Parse(args) catch {
+	case flag.Help:
+		return apicli.Run(args, policy())
+	case flag.Unknown, flag.NeedsValue, flag.Invalid, flag.Missing, flag.Extra, flag.UnknownCommand:
+		return apicli.Output{Out: "", Err: usage, Code: 2}
+	}
+	let o = apiapi.Call(r)
+	match o {
+	case apiapi.Done:
+		apicli.Show(o, false, policy())
+	case apiapi.Rejected as e:
+		apicli.Output{Out: "", Err: sentence(e.Failure), Code: policy().Code(e.Failure)}
+	}
+}
 
-let tiny = "{\"smithy\":\"2.0\",\"shapes\":{\"t#Get\":{\"type\":\"operation\",\"input\":{\"target\":\"t#In\"},\"traits\":{\"smithy.api#http\":{\"method\":\"GET\",\"uri\":\"/x\"}}},\"t#In\":{\"type\":\"structure\",\"members\":{\"a\":{\"target\":\"smithy.api#String\",\"traits\":{\"smithy.api#documentation\":\"a\",\"x.test#tests\":{}}}}},\"t#Other\":{\"type\":\"string\"}}}"
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	let generator = with context { fs.Files: fs.NewHost(), fs.Writes: fs.NewHost() } { api.New() }
+	with context { api.Api: generator } {
+		try ergoapi.Exit(answer(args))
+	}
+}
 
-// ran is what run prints for args over a disk holding m.json = tiny, or
-// "exit <code>: <message>", and the slice it wrote ("" when none).
-func ran(args []string) (string, string) fails fs.NotFound | fs.Denied | fs.Failed {
+// said is what the binary prints for args over a disk holding no file but
+// m.json, and the status it ends with.
+func said(args []string) (string, int) fails fs.NotFound | fs.Denied | fs.Failed {
 	let disk = fstest.NewMemory()
-	try disk.WriteFile("m.json", tiny)
-	let out = io.NewRecorder()
-	with context { io.Stdout: out, fs.Files: disk, fs.Writes: disk } {
-		run(args) catch {
-		case os.Exit as e:
-			out.Println("exit \(e.Code): \(e.Message)")
-		}
-	}
-	let written = disk.ReadFile("s.json") catch {
-	case fs.NotFound | fs.Denied | fs.Failed:
-		""
-	}
-	(out.Text(), written)
-}
-
-test SliceKeepsTheClosureAndRecordsWhere {
-	let (said, written) = try ran([]string{"slice", "m.json", "s.json", "src@1", "a note", "drop:x.test#tests", "t#Get"})
-	assert said == "s.json: 2 of 3 shapes\n"
-	assert strings.Contains(written, "\"clientgen.provenance\":{\"source\":\"src@1\",\"sha256\":\""+hex.Encode(sha256.Sum(tiny))+"\",\"kept\":[\"t#Get\"],\"dropped\":[\"x.test#tests\"],\"note\":\"a note\"}")
-	assert !strings.Contains(written, "x.test#tests\":{}")
-	assert !strings.Contains(written, "t#Other")
+	try disk.WriteFile("m.json", "{\"smithy\":\"2.0\",\"shapes\":{\"t#In\":{\"type\":\"string\"}}}")
+	let generator = with context { fs.Files: disk, fs.Writes: disk } { api.New() }
+	let o = with context { api.Api: generator } { answer(args) }
+	(o.Out + o.Err, o.Code)
 }
 
 test UnknownOperationExits {
-	let (said, written) = try ran([]string{"slice", "m.json", "s.json", "src", "", "t#In"})
-	assert said == "exit 1: clientgen: t#In is not an operation of m.json\n"
-	assert written == ""
+	let (text, code) = try said([]string{"slice", "m.json", "s.json", "src", "", "t#In"})
+	assert code == 1
+	assert text == "clientgen: t#In is not an operation of m.json"
+}
+
+test AnUnknownProviderIsAUsageError {
+	let (text, code) = try said([]string{"emit", "gcs", "m.json", "gcs"})
+	assert code == 2
+	assert text == "clientgen: no provider gcs; this binary writes s3, r2 and dns"
 }

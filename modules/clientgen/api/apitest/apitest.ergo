@@ -1,0 +1,36 @@
+// Package apitest is the disk the Api's laws run over, in memory: a small
+// model to slice, and slices each client is written from. Package api and
+// its generated surfaces bind the Api over it.
+
+import fstest
+
+// Tiny is the text of m.json: an operation, the structure it reads, whose
+// member holds a trait no emitter reads, and a shape it does not reach.
+let Tiny = "{\"smithy\":\"2.0\",\"shapes\":{\"t#Get\":{\"type\":\"operation\",\"input\":{\"target\":\"t#In\"},\"traits\":{\"smithy.api#http\":{\"method\":\"GET\",\"uri\":\"/x\"}}},\"t#In\":{\"type\":\"structure\",\"members\":{\"a\":{\"target\":\"smithy.api#String\",\"traits\":{\"smithy.api#documentation\":\"a\",\"x.test#tests\":{}}}}},\"t#Other\":{\"type\":\"string\"}}}"
+
+// served is a slice of the operations ops of namespace ns, each a GET with
+// one query member and an empty output.
+func served(ns string, ops []string) string {
+	let mut out = "{\"smithy\":\"2.0\",\"shapes\":{\"\(ns)#Text\":{\"type\":\"string\"}"
+	for op in ops {
+		out = out + ",\"\(ns)#\(op)\":{\"type\":\"operation\",\"input\":{\"target\":\"\(ns)#\(op)In\"},\"output\":{\"target\":\"\(ns)#\(op)Out\"},\"traits\":{\"smithy.api#http\":{\"method\":\"GET\",\"uri\":\"/x\"}}}"
+		out = out + ",\"\(ns)#\(op)In\":{\"type\":\"structure\",\"members\":{\"a\":{\"target\":\"\(ns)#Text\",\"traits\":{\"smithy.api#httpQuery\":\"a\"}}}},\"\(ns)#\(op)Out\":{\"type\":\"structure\",\"members\":{}}"
+	}
+	out + "}}"
+}
+
+// Disk is files in memory: Tiny as m.json, the slices s3.json and r2.json,
+// and the folders s3 and r2. A fixture that is refused is an empty disk, on
+// which no client is written: the Api's law refuses that by its sometimes.
+func Disk() fstest.Memory {
+	fstest.MemoryWith(Map[string, string]{
+		"m.json":       Tiny,
+		"s3.json":      served("com.amazonaws.s3", []string{"HeadObject", "GetObject", "PutObject", "DeleteObject", "ListObjectsV2"}),
+		"r2.json":      served("com.cloudflare.r2", []string{"CreateBucket", "GetBucket", "DeleteBucket", "ListBuckets"}),
+		"s3/README.md": "",
+		"r2/README.md": "",
+	}) catch {
+	case fstest.BadFixture:
+		fstest.NewMemory()
+	}
+}
