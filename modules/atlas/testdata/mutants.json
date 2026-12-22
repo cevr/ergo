@@ -7594,8 +7594,8 @@
       "name": "atlas-gateway-input-cache-subtracted-twice",
       "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
       "file": "modules/atlas/providers/direct/meter.ergo",
-      "from": "\tlet uncached = if driver == adapter.AnthropicDirect || seen.InputApart {\n",
-      "to": "\tlet uncached = if driver == adapter.AnthropicDirect {\n",
+      "from": "\t\treading(seen.Input, u.Input, \"input count\")\n",
+      "to": "\t\treading(seen.Input, u.Input-u.CacheRead, \"input count\")\n",
       "rule": "An OpenCode gateway's plain input (usage.opencode.tokens.input) is metered as billed; its cache reads are not taken from it a second time.",
       "anchor": {
         "tests": [
@@ -8521,6 +8521,78 @@
       "rule": "With no cut the transcript is the one given, part for part.",
       "killers": [
         "modules/atlas/direct:law:AKeptTurnKeepsOnlyTheReasoningACutLeavesValid"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-chat-input-keeps-cached-tokens",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "parseOpenAIChatUsage",
+      "from": "Input: inputApart(total, cached+prev.CacheWrite)",
+      "to": "Input: total",
+      "rule": "A Chat Completions reply's Input is the input not served from cache when the reply reports cached tokens; its cached tokens are not counted again in what the turn spends.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-chat-later-chunk-forgets-the-cached-count",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "parseOpenAIChatUsage",
+      "from": "\t\tcase option.None:\n\t\t\tprev.CacheRead\n\t\t}\n\tcase option.None:\n\t\tprev.CacheRead\n",
+      "to": "\t\tcase option.None:\n\t\t\tprev.CacheRead\n\t\t}\n\tcase option.None:\n\t\t0\n",
+      "rule": "A later usage object that repeats prompt_tokens alone keeps the cached count an earlier one gave, taken from the input once.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-chat-later-chunk-loses-the-cached-input",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "parseOpenAIChatUsage",
+      "from": "\t\tSpendOf(prev).Input\n",
+      "to": "\t\tprev.Input\n",
+      "rule": "A later usage object without prompt_tokens leaves the input as the earlier one gave it; the cached tokens are not taken from it again.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-cached-above-input-goes-negative",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "inputApart",
+      "from": "if cached > total { 0 } else { total - cached }",
+      "to": "total - cached",
+      "rule": "A reply that counts more cached tokens than input leaves no input, never a negative count.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-codex-input-keeps-cached-tokens",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_codex.ergo",
+      "decl": "parseCodexUsage",
+      "from": "Input: inputApart(inTok, cachedTok)",
+      "to": "Input: inTok",
+      "rule": "A Codex reply's Input is the input not served from cache; input_tokens holds its cached tokens.",
+      "killers": [
+        "modules/atlas/providers/direct:law:EveryWiresInputLeavesItsCacheOut"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-usage-subtracts-the-cache-for-one-wire",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/meter.ergo",
+      "decl": "UsageOf",
+      "from": "reading(seen.Input, u.Input, \"input count\")",
+      "to": "reading(seen.Input, if driver == adapter.CodexDirect { u.Input - u.CacheRead } else { u.Input }, \"input count\")",
+      "rule": "The meter gives Input as the uncached count on every wire; it takes nothing from it for one.",
+      "killers": [
+        "modules/atlas/providers/direct:law:EveryWiresInputLeavesItsCacheOut"
       ]
     }
   ]
