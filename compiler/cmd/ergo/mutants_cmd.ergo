@@ -3,6 +3,7 @@ import compiler/check/expr
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
+import compiler/check/task
 import compiler/check/types
 import compiler/cmd/ergo/stdroot
 import compiler/driver
@@ -806,12 +807,22 @@ func mutantExamplesProgramDir(scratchModuleDir string, moduleDirRel string, prog
 	if inside == "" { scratchModuleDir } else { filepath.Join([]string{scratchModuleDir, inside}) }
 }
 
+// mutantsExamplesPackage is the program and the package folder below it
+// ("." for its own) that pkg, a path under examples/, names.
+func mutantsExamplesPackage(pkg string) (string, string) {
+	let rest = strings.TrimPrefix(pkg, "examples/")
+	let slash = strings.IndexByte(rest, '/')
+	if slash < 0 { (rest, ".") } else { (rest[0:slash], rest[slash+1 : rest.Len()]) }
+}
+
 // mutantExploredOutcome is one explored search's run for a killer: Killed
-// when the search failed with a replay line, Why when the run judged
-// nothing (a refused explored file or search, a deadline, a signal).
+// when the search failed with a replay line, Said that run's own failing
+// line, Why when the run judged nothing (a refused explored file or search,
+// a deadline, a signal).
 type mutantExploredOutcome {
 	Killed bool,
 	Why    string,
+	Said   string,
 }
 
 // mutantRunExplored runs the searches of examples/PROGRAM's explored file
@@ -836,7 +847,7 @@ func mutantRunExplored(
 	case fs.NotFound:
 		return []mutantExploredOutcome{}
 	case fs.Denied | fs.Failed:
-		return []mutantExploredOutcome{mutantExploredOutcome{Killed: false, Why: "refused: " + path + ": cannot read"}}
+		return []mutantExploredOutcome{mutantExploredOutcome{Killed: false, Why: "refused: " + path + ": cannot read", Said: ""}}
 	}
 	let (lines, problems) = mutants.ParseExplored(text)
 	let programDir = mutantExamplesProgramDir(scratchModuleDir, moduleDirRel, program)
@@ -851,7 +862,7 @@ func mutantRunExplored(
 		return []mutantExploredOutcome{}
 	}
 	if refused.Len() > 0 {
-		return []mutantExploredOutcome{mutantExploredOutcome{Killed: false, Why: "refused: examples/" + program + "/" + refused[0]}}
+		return []mutantExploredOutcome{mutantExploredOutcome{Killed: false, Why: "refused: examples/" + program + "/" + refused[0], Said: ""}}
 	}
 	let ergo = if exe == "" { "ergo" } else { exe }
 	let mut out = []mutantExploredOutcome{}
@@ -867,13 +878,13 @@ func mutantRunExplored(
 		}
 		let replays = strings.Contains(res.Stdout, "replay:") || strings.Contains(res.Stderr, "replay:")
 		if res.Status == 1 && replays {
-			out = out.Append(mutantExploredOutcome{Killed: true, Why: ""})
+			out = out.Append(mutantExploredOutcome{Killed: true, Why: "", Said: "explore " + l.Pkg + " " + l.Name + ": " + mutantsExamplesFailLine(res.Stdout, res.Stderr)})
 		} else if res.Status == 0 {
-			out = out.Append(mutantExploredOutcome{Killed: false, Why: ""})
+			out = out.Append(mutantExploredOutcome{Killed: false, Why: "", Said: ""})
 		} else if res.Status == 1 {
-			out = out.Append(mutantExploredOutcome{Killed: false, Why: "explore " + l.Pkg + " " + l.Name + " failed with no replay line: " + mutantRefusalReason(res.Stdout+res.Stderr)})
+			out = out.Append(mutantExploredOutcome{Killed: false, Why: "explore " + l.Pkg + " " + l.Name + " failed with no replay line: " + mutantRefusalReason(res.Stdout+res.Stderr), Said: ""})
 		} else {
-			out = out.Append(mutantExploredOutcome{Killed: false, Why: "explore " + l.Pkg + " " + l.Name + ": " + bound.mutantUnjudgedWhy(res.Status, res.Stderr)})
+			out = out.Append(mutantExploredOutcome{Killed: false, Why: "explore " + l.Pkg + " " + l.Name + ": " + bound.mutantUnjudgedWhy(res.Status, res.Stderr), Said: ""})
 		}
 	}
 	out
@@ -904,6 +915,9 @@ func mutantExploredAttempts(killer string, outcomes []mutantExploredOutcome) []m
 	out
 }
 
+// mutantRunExamplesKiller runs examples/PROGRAM's recorded cases (or its one
+// case onlyCase) on the staged module: the status, what the run said on
+// stderr (a refused build), and its verdict lines.
 func mutantRunExamplesKiller(
 	workDir string,
 	scratchModuleDir string,
@@ -913,19 +927,38 @@ func mutantRunExamplesKiller(
 	environ []string,
 	exe string,
 	bound MutantBound,
-) (int, string) needs exec.Runner | fs.Files | fs.Writes {
+) (int, string, string) needs exec.Runner | fs.Files | fs.Writes {
 	let programDir = mutantExamplesProgramDir(scratchModuleDir, moduleDirRel, program)
 	let cmdMain = filepath.Join([]string{programDir, "cmd", program, "main.ergo"})
 	let target = if mutantFileExists(cmdMain) { "./cmd/" + program } else { "./main.ergo" }
 	let casesDir = filepath.Join([]string{workDir, "examples", program, "cases"})
 	let said = io.NewRecorder()
+	let verdicts = io.NewRecorder()
 	let code = with context {
-		io.Stdout: io.NewRecorder(),
+		io.Stdout: verdicts,
 		io.Stderr: said,
 	} {
 		runVerifyCases([]string{"--cases", casesDir, target}, programDir, environ, exe, onlyCase, bound)
 	}
-	(code, said.Text())
+	(code, said.Text(), verdicts.Text())
+}
+
+// mutantsExamplesFailLine is the line a failing examples run gives as its
+// reason: its first verdict line that fails, else the first line it said.
+func mutantsExamplesFailLine(stdout string, stderr string) string {
+	let line = mutantsKillerVerdictLine(stdout)
+	if line != "" { line } else { mutantRefusalReason(strings.TrimSpace(stderr + "\n" + stdout)) }
+}
+
+// mutantsExploredBaseline is "" when each of killer's searches ran
+// unmutated and found nothing, else why killer does not hold there.
+func mutantsExploredBaseline(killer string, outcomes []mutantExploredOutcome) string {
+	for o in outcomes {
+		if o.Killed || o.Why != "" {
+			return "killer " + killer + " does not hold unmutated: " + if o.Killed { o.Said } else { o.Why }
+		}
+	}
+	""
 }
 
 // mutantsCheckTouchedChanges lists the production files changed from base
@@ -2232,7 +2265,7 @@ func evaluateOneMutation(
 	let baseKey = scratchModuleDir + "\n"
 	for killer in killersToRun {
 		if (*baselines).Get(baseKey+killer) == option.None {
-			let why = mutantsKillerHoldsUnmutated(killer, lp, relFile, origSrc, scratchModuleDir, moduleDirRel, workDir, exe, bound) catch {
+			let why = mutantsKillerHoldsUnmutated(killer, lp, relFile, origSrc, scratchModuleDir, moduleDirRel, workDir, environ, exe, bound) catch {
 			case mutantsFail as mf:
 				return mf
 			}
@@ -2312,7 +2345,7 @@ func evaluateOneMutation(
 		}
 		if killerSpec.Form == mutantKillerExamplesProgram || killerSpec.Form == mutantKillerExamplesCase {
 			let onlyCase = if killerSpec.Form == mutantKillerExamplesCase { killerSpec.Case } else { "" }
-			let (runCode, said) = mutantRunExamplesKiller(workDir, scratchModuleDir, moduleDirRel, killerSpec.Program, onlyCase, environ, exe, bound)
+			let (runCode, said, _) = mutantRunExamplesKiller(workDir, scratchModuleDir, moduleDirRel, killerSpec.Program, onlyCase, environ, exe, bound)
 			if runCode != 0 && runCode != 1 {
 				attempts = attempts.Append(mutants.AttemptOutcome{
 					Killer:     killer,
@@ -2343,10 +2376,7 @@ func evaluateOneMutation(
 			continue
 		}
 		if strings.HasPrefix(killerSpec.Pkg, "examples/") {
-			let rest = killerSpec.Pkg[9:killerSpec.Pkg.Len()]
-			let slash = strings.IndexByte(rest, '/')
-			let program = if slash < 0 { rest } else { rest[0:slash] }
-			let sub = if slash < 0 { "." } else { rest[slash+1 : rest.Len()] }
+			let (program, sub) = mutantsExamplesPackage(killerSpec.Pkg)
 			let outcomes = mutantRunExplored(workDir, scratchModuleDir, moduleDirRel, program, sub, killerSpec.Name, exe, bound) catch {
 			case mutantsFail as mf:
 				restoreMutantScratchFile(scratchFile, origSrc)
@@ -2790,10 +2820,12 @@ func mutantsHoldingKillers(killers []string, prefix string, whys Map[string, str
 // mutantsKillerHoldsUnmutated runs killer once on the staged module as it
 // is (unmutated) and is mutantsKillerBaseline of that run: "" when it
 // holds. A command runs as mutantRunCommandKiller runs it, with the row's
-// file unmutated; an ergo test or law killer as ergo test -k runs it. Any
-// other killer (a fixture, which checks its own unmutated run, an examples
-// program, an unknown command) is "" here and judged as before.
-func mutantsKillerHoldsUnmutated(killer string, lp loadedMutantPackage, relFile string, origSrc string, scratchModuleDir string, moduleDirRel string, workDir string, exe string, bound MutantBound) string fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
+// file unmutated; an examples program or case runs its recorded cases and,
+// for a program, its explored searches; a test or law of an example with
+// an explored line runs under that search; any other ergo test or law
+// killer runs as ergo test -k runs it. A fixture, which checks its own
+// unmutated run, and an unknown command, which is invalid, are "" here.
+func mutantsKillerHoldsUnmutated(killer string, lp loadedMutantPackage, relFile string, origSrc string, scratchModuleDir string, moduleDirRel string, workDir string, environ []string, exe string, bound MutantBound) string fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
 	let spec = mutantParseKiller(scratchModuleDir, moduleDirRel, killer)
 	if spec.Form == mutantKillerCommand {
 		let words = mutantCommandWords(lp.Ledger.Commands, spec.Name)
@@ -2807,8 +2839,33 @@ func mutantsKillerHoldsUnmutated(killer string, lp loadedMutantPackage, relFile 
 		}
 		return mutantsKillerBaseline(killer, "", res)
 	}
-	if (spec.Form != mutantKillerErgoTest && spec.Form != mutantKillerErgoLaw) || strings.HasPrefix(spec.Pkg, "examples/") {
+	if spec.Form == mutantKillerExamplesProgram || spec.Form == mutantKillerExamplesCase {
+		let (code, said, verdicts) = mutantRunExamplesKiller(workDir, scratchModuleDir, moduleDirRel, spec.Program, spec.Case, environ, exe, bound)
+		if code != 0 {
+			let why = if code == 1 { "exit 1: " + mutantsExamplesFailLine(verdicts, said) } else { bound.mutantUnjudgedWhy(code, said) }
+			return "killer " + killer + " does not hold unmutated: " + why
+		}
+		if spec.Form == mutantKillerExamplesCase {
+			return ""
+		}
+		let outcomes = mutantRunExplored(workDir, scratchModuleDir, moduleDirRel, spec.Program, "", "", exe, bound) catch {
+		case mutantsFail as mf:
+			return mf
+		}
+		return mutantsExploredBaseline(killer, outcomes)
+	}
+	if spec.Form != mutantKillerErgoTest && spec.Form != mutantKillerErgoLaw {
 		return ""
+	}
+	if strings.HasPrefix(spec.Pkg, "examples/") {
+		let (program, sub) = mutantsExamplesPackage(spec.Pkg)
+		let outcomes = mutantRunExplored(workDir, scratchModuleDir, moduleDirRel, program, sub, spec.Name, exe, bound) catch {
+		case mutantsFail as mf:
+			return mf
+		}
+		if outcomes.Len() > 0 {
+			return mutantsExploredBaseline(killer, outcomes)
+		}
 	}
 	let (pkgArg, filterPat, inModule) = mutants.ResolveKillerInModule(moduleDirRel, killer)
 	if !inModule {
@@ -2976,33 +3033,44 @@ func restoreMutantScratchFile(scratchFile string, origSrc string) needs fs.Write
 }
 
 // stageMutantModuleScratch copies the module at moduleRoot into
-// scratchModuleDir once per run: ergo.mod and ergo.laws (and std's
-// native.externs and native.laws, which a run reading the staged std as std
-// lowers its host calls with) when present and
-// every package .ergo file at its module-relative path, skipping hidden
-// folders, testdata and folders holding their own module.
+// scratchModuleDir once per run: every package .ergo file at its
+// module-relative path and each package's testdata, skipping hidden
+// folders and folders holding their own module. A module with an ergo.mod
+// is staged whole: its mod files, std's native.externs and native.laws (a
+// run reading the staged std as std lowers its host calls with them) and
+// every other file, such as an asset a package embeds. The repository
+// root, which has none, gives its .ergo files and testdata alone.
 func stageMutantModuleScratch(scratchModuleDir string, moduleRoot string) fails mutantsFail needs fs.Files | fs.Writes {
 	fs.Writes.MkdirAll(scratchModuleDir) catch {
 	case fs.Denied | fs.Failed:
 		return mutantsFail{Code: 2, Message: scratchModuleDir + ": cannot create scratch directory"}
 	}
-	for name in []string{"ergo.mod", "ergo.laws", "native.externs", "native.laws"} {
-		let srcPath = filepath.Join([]string{moduleRoot, name})
-		let txt = fs.Files.ReadFile(srcPath) catch {
-		case fs.NotFound | fs.Denied | fs.Failed:
-			""
-		}
-		if txt != "" {
-			fs.Writes.WriteFile(filepath.Join([]string{scratchModuleDir, name}), txt) catch {
-			case fs.NotFound | fs.Denied | fs.Failed:
-				return mutantsFail{Code: 2, Message: scratchModuleDir + "/" + name + ": cannot write mutant source"}
-			}
-		}
-	}
-	try stageMutantModuleDir(scratchModuleDir, moduleRoot, moduleRoot)
+	let whole = mutantRegularFile(filepath.Join([]string{moduleRoot, "ergo.mod"}))
+	try stageMutantModuleDir(scratchModuleDir, moduleRoot, moduleRoot, whole)
 }
 
-func stageMutantModuleDir(scratchModuleDir string, moduleRoot string, dir string) fails mutantsFail needs fs.Files | fs.Writes {
+// mutantsGoModInPlace is text, the go.mod of the module folder dir, with
+// the relative folder of each replace line written as the absolute one, so
+// a copy of the module anywhere reads the sibling modules it names where
+// they stand.
+func mutantsGoModInPlace(text string, dir string) string {
+	let mut out = []string{}
+	for line in strings.Split(text, "\n") {
+		let at = strings.Index(line, "=>")
+		let words = if at < 0 { []string{} } else { strings.Fields(line[at+2 : line.Len()]) }
+		if words.Len() == 0 || filepath.IsAbs(words[0]) || !driver.IsLocalPath(words[0]) {
+			out = out.Append(line)
+			continue
+		}
+		out = out.Append(line[0:at] + "=> " + filepath.Join([]string{dir, words[0]}))
+	}
+	strings.Join(out, "\n")
+}
+
+// stageMutantModuleDir stages the files of dir, a folder of the module at
+// moduleRoot, and of the folders below it: the .ergo files, and every other
+// file when whole.
+func stageMutantModuleDir(scratchModuleDir string, moduleRoot string, dir string, whole bool) fails mutantsFail needs fs.Files | fs.Writes {
 	let names = fs.Files.ReadDir(dir) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return mutantsFail{Code: 2, Message: dir + ": cannot read module directory"}
@@ -3016,7 +3084,7 @@ func stageMutantModuleDir(scratchModuleDir string, moduleRoot string, dir string
 			try mutantsStageTestdata(scratchModuleDir, moduleRoot, full)
 			continue
 		}
-		if strings.HasSuffix(name, ".ergo") {
+		if strings.HasSuffix(name, ".ergo") || (whole && mutantRegularFile(full)) {
 			let txt = fs.Files.ReadFile(full) catch {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				return mutantsFail{Code: 2, Message: full + ": cannot read mutant source"}
@@ -3026,7 +3094,7 @@ func stageMutantModuleDir(scratchModuleDir string, moduleRoot string, dir string
 			case fs.Denied | fs.Failed:
 				return mutantsFail{Code: 2, Message: dst + ": cannot write mutant source"}
 			}
-			fs.Writes.WriteFile(dst, txt) catch {
+			fs.Writes.WriteFile(dst, if name == "go.mod" { mutantsGoModInPlace(txt, dir) } else { txt }) catch {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				return mutantsFail{Code: 2, Message: dst + ": cannot write mutant source"}
 			}
@@ -3040,7 +3108,7 @@ func stageMutantModuleDir(scratchModuleDir string, moduleRoot string, dir string
 			if mutantRegularFile(filepath.Join([]string{full, "ergo.mod"})) {
 				continue
 			}
-			try stageMutantModuleDir(scratchModuleDir, moduleRoot, full)
+			try stageMutantModuleDir(scratchModuleDir, moduleRoot, full, whole)
 		}
 	}
 }
@@ -3093,13 +3161,14 @@ func mutantsStageTestdata(scratchModuleDir string, moduleRoot string, dir string
 
 // MutantScratchStagesTheTestdataOfItsPackages: the scratch module a row's
 // killers run in holds every file of each package's testdata folder as is
-// (the asset an embed reads, a fixture module's ergo.mod in it), besides
-// the package's sources, so the package checks there as in the tree; dot
-// names and nested modules stay out.
+// (the asset an embed reads, a fixture module's ergo.mod in it), and the
+// module's other files (an asset outside testdata), besides its sources, so
+// the package checks there as in the tree; dot names and nested modules
+// stay out.
 law MutantScratchStagesTheTestdataOfItsPackages(asset string) {
 	let mem = fstest.NewMemory()
-	let paths = []string{"/ws/ergo.mod", "/ws/p/a.ergo", "/ws/p/testdata/asset.txt", "/ws/p/testdata/fix/ergo.mod", "/ws/p/testdata/fix/main.ergo", "/ws/p/.hidden/x.ergo", "/ws/sub/ergo.mod", "/ws/sub/b.ergo"}
-	let texts = []string{"module sample\n", "func A() int { 1 }\n", asset, "module fix\n", "func main() {}\n", "func X() {}\n", "module sub\n", "func B() {}\n"}
+	let paths = []string{"/ws/ergo.mod", "/ws/p/a.ergo", "/ws/p/testdata/asset.txt", "/ws/p/help/usage.txt", "/ws/p/testdata/fix/ergo.mod", "/ws/p/testdata/fix/main.ergo", "/ws/p/.hidden/x.ergo", "/ws/sub/ergo.mod", "/ws/sub/b.ergo"}
+	let texts = []string{"module sample\n", "func A() int { 1 }\n", asset, asset, "module fix\n", "func main() {}\n", "func X() {}\n", "module sub\n", "func B() {}\n"}
 	for i, path in paths {
 		mem.MkdirAll(filepath.Dir(path)) catch {
 		case fs.Denied | fs.Failed:
@@ -3117,7 +3186,7 @@ law MutantScratchStagesTheTestdataOfItsPackages(asset string) {
 			return false
 		}
 	}
-	mutantsScratchRead(mem, scratch+"/p/a.ergo") == "func A() int { 1 }\n" && mutantsScratchRead(mem, scratch+"/p/testdata/asset.txt") == asset && mutantsScratchRead(mem, scratch+"/p/testdata/fix/ergo.mod") == "module fix\n" && mutantsScratchRead(mem, scratch+"/p/testdata/fix/main.ergo") == "func main() {}\n" && mutantsScratchRead(mem, scratch+"/p/.hidden/x.ergo") == "<missing>" && mutantsScratchRead(mem, scratch+"/sub/b.ergo") == "<missing>"
+	mutantsScratchRead(mem, scratch+"/p/a.ergo") == "func A() int { 1 }\n" && mutantsScratchRead(mem, scratch+"/p/testdata/asset.txt") == asset && mutantsScratchRead(mem, scratch+"/p/help/usage.txt") == asset && mutantsScratchRead(mem, scratch+"/p/testdata/fix/ergo.mod") == "module fix\n" && mutantsScratchRead(mem, scratch+"/p/testdata/fix/main.ergo") == "func main() {}\n" && mutantsScratchRead(mem, scratch+"/p/.hidden/x.ergo") == "<missing>" && mutantsScratchRead(mem, scratch+"/sub/b.ergo") == "<missing>"
 }
 
 // mutantsScratchRead is path's text in mem, or "<missing>".
@@ -3665,6 +3734,13 @@ law MutantExamplesKillerRunsTheRecordedCases(seed int) {
 		killer = "make:compiler/nativert:test-host"
 		wantKind = "unjudged"
 	}
+	if wantKind == "killed" {
+		results = results.Put("unmutated\x00"+buildKey, passBuild).Put("unmutated\x00"+goodKey, passGood).Put("unmutated\x00"+badKey, passBad)
+		for name in []string{"CheckDemo", "PositiveLaw"} {
+			let run = DefaultMutantBound().Wrap(MutantExecCommand("", scratchRoot, "./examples/demo", "^"+name+"$"))
+			results = results.Put(mutantsUnmutatedKey(run), exec.Result{Status: 0, Stdout: "ok " + name + "\nPASS (1 tests)\n", Stderr: ""})
+		}
+	}
 	let mem = mutantExamplesKillerFixture(killer)
 	if variant == 11 {
 		let rec = io.NewRecorder()
@@ -3714,6 +3790,136 @@ law MutantExamplesKillerRunsTheRecordedCases(seed int) {
 		} else {
 			ok && ev.SkippedReason == "unjudged: not an Ergo killer: "+killer && ev.Attempts.Len() == 0 && mutants.JudgeEvaluation(ev).Status == mutants.StatusUnjudged && !mutants.AggregateReport([]mutants.MutantEvaluation{ev}, false).OK
 		}
+	}
+}
+
+// AnExamplesKillerMustHoldUnmutated: over the forms of an examples killer (a
+// program, one case, a law, a law with an explored line), two rows naming
+// the same killer, which fails under each mutant, are both killed when it
+// holds on the unmutated tree, and both invalid by its name with its own
+// failing line when it does not; its unmutated run happens once for the
+// two rows.
+law AnExamplesKillerMustHoldUnmutated(ofLaw bool, narrow bool, holds bool) {
+	let form = (if ofLaw { 2 } else { 0 }) + if narrow { 1 } else { 0 }
+	let b = DefaultMutantBound()
+	let scratch = MutantScratchModuleDir("/ws", "")
+	let bin = filepath.Join([]string{scratch, "examples", "demo", ".ergo-cases-bin"})
+	let build = b.Wrap(exec.New("ergo", []string{"build", "-o", bin, "./main.ergo"}))
+	let good = b.Wrap(exec.New(bin, []string{"good"}))
+	let bad = b.Wrap(exec.New(bin, []string{"bad"}))
+	let explored = mutants.ExploredLine{Line: 1, Pkg: ".", Name: "PositiveLaw", Mode: "dfs", Flags: []string{}}
+	let law1 = if form == 3 { b.Wrap(exec.New("ergo", explored.ExploredArgs())) } else { b.Wrap(MutantExecCommand("", scratch, "./examples/demo", "^PositiveLaw$")) }
+	let killer = if form == 0 { "examples:demo" } else if form == 1 { "examples:demo:case:bad" } else { "examples/demo:law:PositiveLaw" }
+	let pass = exec.Result{Status: 0, Stdout: "ok\n", Stderr: ""}
+	let wrong = exec.Result{Status: 0, Stdout: "wrong\n", Stderr: ""}
+	let lawOk = exec.Result{Status: 0, Stdout: "ok law PositiveLaw (100 cases)\nPASS (1 tests)\n", Stderr: ""}
+	let lawFail = exec.Result{Status: 1, Stdout: "FAIL law PositiveLaw (case 3 of 100): false\n\treplay: ergo test . --law PositiveLaw --seed 1\nFAIL (1 of 1 tests)\n", Stderr: ""}
+	let results = Map[string, exec.Result]{}.
+		Put(exec.Key(build), exec.Result{Status: 0, Stdout: "", Stderr: ""}).
+		Put(exec.Key(good), pass).
+		Put(exec.Key(bad), wrong).
+		Put(mutantsUnmutatedKey(bad), if holds { pass } else { wrong }).
+		Put(exec.Key(law1), lawFail).
+		Put(mutantsUnmutatedKey(law1), if holds { lawOk } else { lawFail })
+	let mem = mutantExamplesKillerFixture(killer)
+	let origSrc = mutantsScratchRead(mem, "/ws/examples/demo/main.ergo")
+	if form == 3 {
+		mem.WriteFile("/ws/examples/demo/"+mutants.ExploredFile, ". PositiveLaw --explore dfs\n") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	with context { fs.Files: mem, fs.Writes: mem } {
+		stageMutantModuleScratch(scratch, "/ws") catch {
+		case mutantsFail:
+			return false
+		}
+	}
+	let lp = loadedMutantPackage{
+		PkgRel:         "examples/demo",
+		PkgDir:         "/ws/examples/demo",
+		LedgerPath:     "/ws/examples/demo/testdata/mutants.json",
+		HasLedger:      true,
+		Ledger:         mutants.LedgerData{About: "", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{}},
+		Derived:        []mutants.DerivedMutant{},
+		FilePaths:      []string{"/ws/examples/demo/main.ergo"},
+		FileRels:       []string{"examples/demo/main.ergo"},
+		FileSrcs:       []string{origSrc},
+		SourceTreeHash: "",
+	}
+	let runner = mutantRecordingRunner{Mem: mem, Results: results, ProbePath: scratch + "/examples/demo/main.ergo", LogPath: "/ws/.log"}
+	let failLine = if form < 2 { "FAIL bad: stdout differs" } else { "FAIL law PositiveLaw (case 3 of 100): false" }
+	let mut baselines = Map[string, string]{}
+	let mut judged = true
+	for id in []string{"first", "second"} {
+		let item = mutants.WorkItem{ID: id, Origin: mutants.OriginHand, Pkg: "examples/demo", File: "examples/demo/main.ergo", Decl: "Positive", Rule: "must stay strict", Line: 0, Op: "", CacheKey: "", Killers: []string{killer}}
+		let ev = with context { exec.Runner: runner, fs.Files: mem, fs.Writes: mem } {
+			evaluateOneMutation(item, "hand", item.File, item.Decl, "n > 0", "n >= 0", "", false, lp, scratch, "", "/ws", []string{}, "", false, b, &baselines) catch {
+			case mutantsFail:
+				return false
+			}
+		}
+		let row = mutants.JudgeEvaluation(ev)
+		let right = if holds {
+			row.Status == mutants.StatusKilled
+		} else {
+			row.Status == mutants.StatusInvalid && strings.HasPrefix(row.Note, "killer "+killer+" does not hold unmutated: ") && strings.Contains(row.Note, failLine)
+		}
+		judged = judged && right
+	}
+	let unmutatedRuns = strings.Count(mutantsScratchRead(mem, "/ws/.log"), "\x00seen="+origSrc)
+	let once = if form == 0 { 3 } else if form == 1 { 2 } else { 1 }
+	judged && unmutatedRuns == once
+}
+
+// AnExampleLedgerIsStagedWithTheModulesItsModFileNames: for an example at
+// any depth of the repository whose go.mod names one or two sibling modules
+// (each a line or in a block), the checker's loader finds from the staged
+// module exactly the imported packages it finds from the example: all of
+// them, or all but one whose folder is not there.
+law AnExampleLedgerIsStagedWithTheModulesItsModFileNames(deep bool, two bool, block bool, whole bool) {
+	let rel = if deep { "examples/app" } else { "app" }
+	let up = if deep { "../../" } else { "../" }
+	let dir = "/ws/" + rel
+	let names = if two { []string{"a", "b"} } else { []string{"a"} }
+	let mut imports = []string{}
+	let mut want = []string{}
+	let mut lines = ""
+	let mut paths = []string{"/ws/std/ergo.mod", dir + "/ergo.mod", dir + "/main.ergo"}
+	let mut texts = []string{"module " + stdroot.Module + "\n", "module app\n", "func Sum() int { 0 }\n"}
+	for i, n in names {
+		let path = "example.com/" + n
+		imports = imports.Append(path)
+		lines = lines + (if block { "\t" } else { "replace " }) + path + " => " + up + "modules/" + n + "\n"
+		if whole || i+1 < names.Len() {
+			want = want.Append(path)
+			paths = paths.Append("/ws/modules/" + n + "/ergo.mod").Append("/ws/modules/" + n + "/" + n + ".ergo")
+			texts = texts.Append("module " + path + "\n").Append("func One() int { 1 }\n")
+		}
+	}
+	paths = paths.Append(dir + "/go.mod")
+	texts = texts.Append("module example.com/app\n\ngo 1.27\n\n" + if block { "replace (\n" + lines + ")\n" } else { lines })
+	let mem = fstest.NewMemory()
+	for i, path in paths {
+		mem.MkdirAll(filepath.Dir(path)) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+		mem.WriteFile(path, texts[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let scratch = MutantScratchModuleDir("/ws", rel)
+	with context { fs.Files: mem, fs.Writes: mem } {
+		stageMutantModuleScratch(scratch, dir) catch {
+		case mutantsFail:
+			return false
+		}
+		let found = func(at string) []string {
+			slices.Transform(load.Imported(imports, []string{}, load.ModuleOf(at), "/ws/std"), func(p task.Package) string { p.Path })
+		}
+		found(dir) == want && found(scratch) == want
 	}
 }
 

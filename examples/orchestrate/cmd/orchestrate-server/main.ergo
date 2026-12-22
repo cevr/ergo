@@ -1,0 +1,114 @@
+// orchestrate-server serves modules/orchestrate's Api over HTTP: Effect
+// RPC at /rpc (the generated server, orchestrate/orchestraterpc) and a
+// health answer at /health, on one listener whose address it prints first.
+// This binary is the only place that chooses the providers: the Service
+// over the SQLite ledger --store names, the live clock, this host and git.
+// A caller has no directory here, so a call that needs a project names its
+// repo.
+
+import exec
+import flag
+import github.com/cevr/ergo/modules/orchestrate/git
+import github.com/cevr/ergo/modules/orchestrate/memory
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestraterpc
+import github.com/cevr/ergo/modules/orchestrate/sqlite
+import http
+import io
+import json
+import os
+import os/host
+import rpc
+import strings
+import time
+
+let addrFlag = flag.String("addr", "127.0.0.1:0", "the address to listen on (port 0 picks a free one)")
+
+let storeFlag = flag.RequiredString("store", "the SQLite ledger's path (:memory: for one that ends with the server)")
+
+let set = flag.Set{
+	Name:  "orchestrate-server",
+	Usage: "orchestrate-server serves the orchestrate Api: Effect RPC at /rpc, a health answer at /health.",
+	Flags: []flag.Flag{addrFlag, storeFlag},
+	Args:  []flag.ArgSpec{},
+}
+
+// limits are the server's budgets: a document or a plan is up to some
+// hundred kilobytes.
+let limits = http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 1m, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
+
+// Route answers r: /health with 200 "ok", and every other path as the
+// Effect RPC server mounted at /rpc.
+func Route(r http.Request) http.Response fails http.Started needs orchestrate.Api | http.Streaming {
+	if r.Path == "/health" {
+		return http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "text/plain; charset=utf-8"}}, Body: "ok\n"}
+	}
+	rpc.Answer(r, "/rpc", orchestraterpc.Handle)
+}
+
+// RouteServesTheProject: a ProjectSet call posted to /rpc answers 200 with
+// the project the Api in process gives, as Effect RPC's Success.
+law RouteServesTheProject(n int) {
+	let input = orchestrate.ProjectSetInput{
+		CommandID: orchestrate.CommandID("set-\(n)"),
+		Actor:     "root",
+		Key:       "p\(n)",
+		Remote:    json.Present[string]{"git@example.com:p\(n).git"},
+		Host:      json.Absent,
+		Path:      json.Absent,
+	}
+	let want = with context { orchestrate.Api: orchestrate.NewService(memory.New(), time.NewManual(0)) } {
+		orchestrate.Api.ProjectSet(input) catch {
+		case _:
+			return false
+		}
+	}
+	let body = "{\"_tag\":\"Request\",\"id\":\"0\",\"tag\":\"ProjectSet\",\"payload\":{\"input\":" + rpc.Encode(input) + "},\"headers\":[]}"
+	let r = http.Request{Method: "POST", Path: "/rpc", RawPath: "/rpc", Query: []http.Field{}, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}}, Body: http.Buffered{Text: body}}
+	let answer = with context { orchestrate.Api: orchestrate.NewService(memory.New(), time.NewManual(0)), http.Streaming: http.NewRecorder() } {
+		Route(r) catch {
+		case http.Started:
+			return false
+		}
+	}
+	answer.Status == 200 && strings.Contains(answer.Body, "\"_tag\":\"Success\"") && strings.Contains(answer.Body, rpc.Encode(want))
+}
+
+func openStore(path string) sqlite.Store fails os.Exit needs go.Foreign {
+	if path == ":memory:" {
+		return sqlite.OpenMemory() catch {
+		case orchestrate.StoreFailed as e:
+			return os.Exit{Code: 1, Message: "orchestrate-server: open :memory: failed: \(e.Reason)"}
+		}
+	}
+	sqlite.Open(path) catch {
+	case orchestrate.StoreFailed as e:
+		return os.Exit{Code: 1, Message: "orchestrate-server: open \(path) failed: \(e.Reason)"}
+	}
+}
+
+func main() fails os.Exit needs os.Ambient | go.Foreign {
+	let process = os.NewHost()
+	let v = with context { os.Process: process, io.Stdout: io.NewHost(), io.Stderr: io.NewErrors() } {
+		flag.Parse(set, os.Process.Args()) catch {
+		case err:
+			try flag.Exit(err, flag.UsageText(set))
+			return
+		}
+	}
+	let store = try openStore(storeFlag.Get(v))
+	let l = http.Listen(addrFlag.Get(v)) catch {
+	case http.ListenFailed as f:
+		return os.Exit{Code: 1, Message: "orchestrate-server: cannot listen on \(f.Addr): \(f.Reason)"}
+	}
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Println("listening \(l.Addr())")
+	}
+	let service = orchestrate.WithGit(orchestrate.NewServiceWithHost(store, time.NewHost(), host.NewHost()), git.New(exec.NewHost().InheritEnv(process.Environ())))
+	with context { orchestrate.Api: service, time.Scheduler: time.NewLiveScheduler() } {
+		http.Serve(l, limits, Route) catch {
+		case http.InvalidLimits:
+			return os.Exit{Code: 2, Message: "orchestrate-server: the server's limits are not positive"}
+		}
+	}
+}

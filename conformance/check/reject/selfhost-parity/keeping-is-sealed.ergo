@@ -1,0 +1,16 @@
+// Keeping is sealed by its private operation drain (resources R13): only
+// the release calls it. Mine also declares Drain, so were the operation
+// exported under that name, nothing here would be refused. Ledger row
+// keeping-drain-exported names this fixture as its killer.
+
+type Mine {} implements Keeping[int] // want S106 "drain is an unexported operation of prelude.Keeping"
+
+func drain(_ own Mine) []int { []int{} }
+
+func Drain(_ own Mine) []int { []int{} }
+
+func use(k own Keeping[int]) {}
+
+func main() {
+	use(Mine)
+}
