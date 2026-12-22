@@ -767,21 +767,21 @@ func releaseOwnBinding(prog mut Program, fb mut FnBuilder, pat uint32, node dens
 // with none) leaves the subject to its owner, which closes it once. The
 // names a let binds by several names or by a pattern (a tuple of a call's
 // result, with a name written _, of a local, or of a match's keyed field
-// bindings, and a let of a match's positional field binding; with one name
-// handed back or not) are
+// bindings, a let of a match's positional field binding, and a tuple
+// nested in a tuple; with one name handed back or not) are
 // owned as a single let's are: each one that is not handed back is closed
 // once. The count is read right after the call
 // returns.
 // Mutants: eval-pattern-binding-gets-no-own, eval-tuple-let-names-get-no-own,
 // eval-pattern-let-gets-no-own.
 law PatternBindingsReleaseAsTheGoRoute(f uint8, k bool, u uint8) {
-	let fi = int(f % 6)
+	let fi = int(f % 7)
 	let ui = int(u % 4)
-	let subjects = []string{"MyOpt[C]", "MyOpt[C]", "MyOpt[Box]", "MyOpt[C]", "MyOpt[C]", "MyOpt[C]"}
-	let patterns = []string{"MySome[C]{Value: v}", "MySome[C]{Value: _}", "MySome[Box]{Value: Box{c: v, n: _}}", "MyNone", "MySome[C] as v", "MyNone"}
-	let others = []string{"MyNone", "MyNone", "MyNone", "_", "MyNone", "_"}
-	let makes = []string{"MySome[C]{Value: C{name: \"a\", log: log}}", "MySome[C]{Value: C{name: \"a\", log: log}}", "MySome[Box]{Value: Box{c: C{name: \"a\", log: log}, n: 1}}", "MySome[C]{Value: C{name: \"a\", log: log}}", "MySome[C]{Value: C{name: \"a\", log: log}}", "MyNone"}
-	let wraps = []string{"MySome[C]{Value: v}", "", "MySome[Box]{Value: Box{c: v, n: 1}}", "", "v", ""}
+	let subjects = []string{"MyOpt[C]", "MyOpt[C]", "MyOpt[Box]", "MyOpt[C]", "MyOpt[C]", "MyOpt[C]", "MyOpt[C]"}
+	let patterns = []string{"MySome[C]{Value: v}", "MySome[C]{Value: _}", "MySome[Box]{Value: Box{c: v, n: _}}", "MyNone", "MySome[C] as v", "MyNone", "MyNone"}
+	let others = []string{"MyNone", "MyNone", "MyNone", "_", "MyNone", "_", "_"}
+	let makes = []string{"MySome[C]{Value: C{name: \"a\", log: log}}", "MySome[C]{Value: C{name: \"a\", log: log}}", "MySome[Box]{Value: Box{c: C{name: \"a\", log: log}, n: 1}}", "MySome[C]{Value: C{name: \"a\", log: log}}", "MySome[C]{Value: C{name: \"a\", log: log}}", "MyNone", "MyNone"}
+	let wraps = []string{"MySome[C]{Value: v}", "", "MySome[Box]{Value: Box{c: v, n: 1}}", "", "v", "", ""}
 	let binds = fi == 0 || fi == 2 || fi == 4
 	let ret = binds && ui == 3
 	let use = if !binds {
@@ -805,17 +805,18 @@ law PatternBindingsReleaseAsTheGoRoute(f uint8, k bool, u uint8) {
 	let mut arg = if k { "log" } else { makes[fi] }
 	let mut want = if ret { 0 } else { 1 }
 	let mut back = ret
-	if fi == 5 {
+	if fi >= 5 {
 		let tuples = []string{"\tlet (a, b) = two(log)\n\tlet w = a\n\tlendT(w)\n\tlendT(b)\n", "\tlet (a, _) = pair(log)\n\tlendT(a)\n", "\tlet a, b = two(log)\n\tlendT(a)\n\tlendT(b)\n", "\tlet (a, b) = two(log)\n\tlendT(b)\n\ta\n"}
 		let records = []string{"\tlet p = mkPair(log)\n\tlet (a, b) = match p {\n\tcase Pair{a: g, b: h}:\n\t\t(g, h)\n\t}\n\tlendT(a)\n\tlendT(b)\n", "\tlet o = MySome[C]{Value: C{name: \"a\", log: log}}\n\tlet a = match o {\n\tcase MySome[C]{v}:\n\t\tv\n\tcase MyNone:\n\t\tC{name: \"b\", log: log}\n\t}\n\tlendT(a)\n\tlet (c, d) = two(log)\n\tlendT(c)\n\tlendT(d)\n", "\tlet t = two(log)\n\tlet (a, b) = t\n\tlendT(a)\n\tlendT(b)\n", "\tlet p = mkPair(log)\n\tlet (a, b) = match p {\n\tcase Pair{a: g, b: h}:\n\t\t(g, h)\n\t}\n\tlendT(b)\n\ta\n"}
+		let nested = []string{"\tlet (a, (b, _)) = nest(log)\n\tlendT(a)\n\tlendT(b)\n", "\tlet t = nest(log)\n\tlet (a, (b, _)) = t\n\tlendT(a)\n\tlendT(b)\n", "\tlet (a, (b, _)) = nest(log)\n\tlet w = b\n\tlendT(a)\n\tlendT(w)\n", "\tlet (a, (b, _)) = nest(log)\n\tlendT(b)\n\ta\n"}
 		back = ui == 3
-		fn = "func f(log sync.Ref[[]string])" + (if back { " C" } else { "" }) + " {\n" + (if k { records[ui] } else { tuples[ui] }) + "}\n"
+		fn = "func f(log sync.Ref[[]string])" + (if back { " C" } else { "" }) + " {\n" + (if fi == 6 { nested[ui] } else if k { records[ui] } else { tuples[ui] }) + "}\n"
 		arg = "log"
-		want = if ui == 1 && !k || ui == 3 { 1 } else if ui == 1 { 3 } else { 2 }
+		want = if ui == 3 { 1 } else if fi == 6 || ui != 1 { 2 } else if k { 3 } else { 1 }
 	}
 	let call = if back { "\tlet back = f(" + arg + ")\n" } else { "\tf(" + arg + ")\n" }
 	let after = if back { "\tlendT(back)\n" } else { "" }
-	let src = "import core\nimport sync\n\ntype C { name string, log sync.Ref[[]string] } implements core.Closer\n\nfunc Close(c C) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\ntype MySome[T own] { Value T }\n\ntype MyNone {}\n\ntype MyOpt[T own] = MySome[T] | MyNone\n\ntype Box { c C, n int }\n\nfunc lendT[T own](x T) {}\n\nfunc two(log sync.Ref[[]string]) (C, C) { (C{name: \"a\", log: log}, C{name: \"b\", log: log}) }\n\nfunc pair(log sync.Ref[[]string]) (C, int) { (C{name: \"a\", log: log}, 1) }\n\ntype Pair { a C, b C }\n\nfunc mkPair(log sync.Ref[[]string]) Pair { Pair{a: C{name: \"a\", log: log}, b: C{name: \"b\", log: log}} }\n\n" + fn + "\ntest Releases {\n\tlet log = sync.NewRef[[]string]([]string{})\n" + call + "\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n" + after + "\tassert got.Len() == \(want)\n}\n"
+	let src = "import core\nimport sync\n\ntype C { name string, log sync.Ref[[]string] } implements core.Closer\n\nfunc Close(c C) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\ntype MySome[T own] { Value T }\n\ntype MyNone {}\n\ntype MyOpt[T own] = MySome[T] | MyNone\n\ntype Box { c C, n int }\n\nfunc lendT[T own](x T) {}\n\nfunc two(log sync.Ref[[]string]) (C, C) { (C{name: \"a\", log: log}, C{name: \"b\", log: log}) }\n\nfunc pair(log sync.Ref[[]string]) (C, int) { (C{name: \"a\", log: log}, 1) }\n\nfunc nest(log sync.Ref[[]string]) (C, (C, int)) { (C{name: \"a\", log: log}, (C{name: \"b\", log: log}, 1)) }\n\ntype Pair { a C, b C }\n\nfunc mkPair(log sync.Ref[[]string]) Pair { Pair{a: C{name: \"a\", log: log}, b: C{name: \"b\", log: log}} }\n\n" + fn + "\ntest Releases {\n\tlet log = sync.NewRef[[]string]([]string{})\n" + call + "\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n" + after + "\tassert got.Len() == \(want)\n}\n"
 	let (lines, _) = releaseVerdicts(src)
 	lines == []string{"ok Releases"}
 }
