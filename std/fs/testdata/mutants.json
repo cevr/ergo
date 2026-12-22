@@ -47,10 +47,9 @@
       "decl": "lockOf",
       "from": "if gate { path + \".gate\" } else { path }",
       "to": "path",
-      "rule": "A lock's failure at the gate is at path + \".gate\", as FSLockFile names it. (law LocksAgreeWithGo; nb2agree's fslocks.)",
+      "rule": "A lock's failure at the gate is at path + \".gate\", as FSLockFile names it. (law WriteAgreesWithRecordedGo; nb2agree's fslocks.)",
       "killers": [
-        "std/fs:law:writeRecordedCheck.WriteAgreesWithRecordedGo",
-        "std/fs:law:LocksAgreeWithGo"
+        "std/fs:law:writeRecordedCheck.WriteAgreesWithRecordedGo"
       ]
     },
     {
@@ -60,10 +59,9 @@
       "decl": "sameFileOf",
       "from": "adev == bdev && aino == bino",
       "to": "adev == bdev || aino == bino",
-      "rule": "SameFile is one device AND one inode, as os.SameFile: two files of one folder share a device. (law LocksAgreeWithGo; nb2agree's fslocks.)",
+      "rule": "SameFile is one device AND one inode, as os.SameFile: two files of one folder share a device. (law WriteAgreesWithRecordedGo; nb2agree's fslocks.)",
       "killers": [
-        "std/fs:law:writeRecordedCheck.WriteAgreesWithRecordedGo",
-        "std/fs:law:LocksAgreeWithGo"
+        "std/fs:law:writeRecordedCheck.WriteAgreesWithRecordedGo"
       ]
     },
     {
@@ -73,10 +71,9 @@
       "decl": "sameFileOf",
       "from": "\ttry errnoFails(a, ae)\n\ttry errnoFails(b, be)\n",
       "to": "\ttry errnoFails(b, be)\n\ttry errnoFails(a, ae)\n",
-      "rule": "SameFile fails at a before b when both fail, as FSSameFile stats a first. (law LocksAgreeWithGo; nb2agree's fslocks.)",
+      "rule": "SameFile fails at a before b when both fail, as FSSameFile stats a first. (law WriteAgreesWithRecordedGo; nb2agree's fslocks.)",
       "killers": [
-        "std/fs:law:writeRecordedCheck.WriteAgreesWithRecordedGo",
-        "std/fs:law:LocksAgreeWithGo"
+        "std/fs:law:writeRecordedCheck.WriteAgreesWithRecordedGo"
       ]
     },
     {
@@ -88,7 +85,7 @@
       "to": "src[i].Name >= src[j].Name",
       "rule": "scanDirHost sorts the children by Name ascending, as FSScanDir does; the kernel's order is not that. (law EntriesAgreeWithGo; nb2agree's fsentries.)",
       "killers": [
-        "std/fs:law:EntriesAgreeWithGo",
+        "std/fs:law:entriesBodies.EntriesAgreeWithGo",
         "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
       ]
     },
@@ -101,7 +98,7 @@
       "to": "\tif e < -1 {\n\t\treturn Failed{Path: path, Reason: reason}",
       "rule": "A primitive's -1 is a failure with Go's own reason (EvalSymlinks: too many links), never an errno's text. (law EntriesAgreeWithGo; nb2agree's fsentries.)",
       "killers": [
-        "std/fs:law:EntriesAgreeWithGo",
+        "std/fs:law:entriesBodies.EntriesAgreeWithGo",
         "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
       ]
     },
@@ -114,7 +111,7 @@
       "to": "(mode & 0xF000) == 0x4000",
       "rule": "IsLink is true only for a symbolic link's mode (S_IFLNK), not a folder's. (law EntriesAgreeWithGo; nb2agree's fsentries.)",
       "killers": [
-        "std/fs:law:EntriesAgreeWithGo",
+        "std/fs:law:entriesBodies.EntriesAgreeWithGo",
         "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
       ]
     },
@@ -127,7 +124,7 @@
       "to": "ModSec: int64(f[at+5]), ModNsec: int64(f[at+4]), AccessSec: int64(f[at+3])",
       "rule": "An entry's fields are read in FSEntry's order: the modification time is not the access time. (law EntriesAgreeWithGo; nb2agree's fsentries.)",
       "killers": [
-        "std/fs:law:EntriesAgreeWithGo",
+        "std/fs:law:entriesBodies.EntriesAgreeWithGo",
         "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
       ]
     },
@@ -141,7 +138,7 @@
       "rule": "mapBoundedHost checks a file's kind before its size, as FSMapBounded does: a directory over the limit is NotRegular, not TooLarge (law MapBoundedAgreesWithGo at /, limit 0; nb2agree's mapbounded).",
       "killers": [
         "std/fs:law:writeRecordedCheck.WriteAgreesWithRecordedGo",
-        "std/fs:law:MapBoundedAgreesWithGo"
+        "std/fs:law:fsBodies.MapBoundedAgreesWithGo"
       ]
     },
     {
@@ -180,7 +177,7 @@
       "rule": "Info's Name is Go's os basename: the root's is \"/\", found by its own law run (a real bug of round 1's first body).",
       "killers": [
         "std/fs:law:writeRecordedCheck.WriteAgreesWithRecordedGo",
-        "std/fs:law:HostBodiesAgreeWithGo"
+        "std/fs:law:fsBodies.HostBodiesAgreeWithGo"
       ]
     },
     {
@@ -193,7 +190,7 @@
       "rule": "ENOENT is NotFound, as Go's errors.Is(err, fs.ErrNotExist).",
       "killers": [
         "std/fs:law:writeRecordedCheck.WriteAgreesWithRecordedGo",
-        "std/fs:law:HostBodiesAgreeWithGo"
+        "std/fs:law:fsBodies.HostBodiesAgreeWithGo"
       ]
     },
     {
@@ -205,7 +202,6 @@
       "to": "\tif !ok {\n\t\treturn Denied{Path: p}\n\t}\n\tp\n}",
       "rule": "Denied names the path as written, not its resolution.",
       "killers": [
-        "std/fs:law:ConfineAgreesWithGo",
         "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
       ]
     },
@@ -218,7 +214,7 @@
       "to": "\t\tif stage == 2 {",
       "rule": "A to the primitive made is removed when the file system has no clone (stage 3), so Unsupported leaves no empty file behind.",
       "killers": [
-        "std/fs:law:CloneFileMatchesCopyOrUnsupported"
+        "std/fs:law:fsBodies.CloneFileMatchesCopyOrUnsupported"
       ]
     },
     {
@@ -230,7 +226,7 @@
       "to": "\tlet ce = o.chmod(to, 384)",
       "rule": "A clone gets from's permission bits exactly, not the 0600 it was made with.",
       "killers": [
-        "std/fs:law:CloneFileMatchesCopyOrUnsupported"
+        "std/fs:law:fsBodies.CloneFileMatchesCopyOrUnsupported"
       ]
     },
     {
@@ -242,7 +238,7 @@
       "to": "\tlet _ = o.remove(to)\n\tlet (e, stage) = o.clone(from, to)",
       "rule": "CloneFile never replaces: anything at to is Exists and stays as it was.",
       "killers": [
-        "std/fs:law:CloneFileMatchesCopyOrUnsupported"
+        "std/fs:law:fsBodies.CloneFileMatchesCopyOrUnsupported"
       ]
     },
     {
@@ -252,9 +248,8 @@
      "decl": "linkVia",
      "from": "\tif e == 2 {\n\t\tlet (_, _, _, _, le) = o.lstat(from)\n\t\tif le == 0 {\n\t\t\tfail NotFound{Path: to}\n\t\t}\n\t\tfail NotFound{Path: from}\n\t}",
      "to": "",
-     "rule": "Link's missing name is from when something is at from, else to (runtime/v1 FSLink checks from's Lstat), never always to. (law LinkAndExchangeAgreeWithGo)",
+     "rule": "Link's missing name is from when something is at from, else to (runtime/v1 FSLink checks from's Lstat), never always to. (law TreeAgreesWithRecordedGo)",
      "killers": [
-      "std/fs:law:LinkAndExchangeAgreeWithGo",
       "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
      ]
     },
@@ -265,9 +260,8 @@
      "decl": "exchangeVia",
      "from": "\tif e == 2 {\n\t\tlet (_, _, _, _, le) = o.lstat(a)\n\t\tif le == 0 {\n\t\t\tfail NotFound{Path: b}\n\t\t}\n\t\tfail NotFound{Path: a}\n\t}",
      "to": "\tif e == 2 {\n\t\tlet (_, _, _, _, le) = o.lstat(a)\n\t\tif le == 0 {\n\t\t\tfail NotFound{Path: a}\n\t\t}\n\t\tfail NotFound{Path: b}\n\t}",
-     "rule": "Exchange's missing name is a when nothing is at a, else b (runtime/v1 FSExchange checks a's Lstat); a swap names the present path instead. (law LinkAndExchangeAgreeWithGo)",
+     "rule": "Exchange's missing name is a when nothing is at a, else b (runtime/v1 FSExchange checks a's Lstat); a swap names the present path instead. (law TreeAgreesWithRecordedGo)",
      "killers": [
-      "std/fs:law:LinkAndExchangeAgreeWithGo",
       "std/fs:law:treeRecordedCheck.TreeAgreesWithRecordedGo"
      ]
     },
@@ -281,7 +275,7 @@
       "rule": "A directory, symlink or non-regular entry is Unmeasured (Measured false), never Measured true. (law OwnershipAgreesWithGo)",
       "killers": [
         "std/fs:law:writeRecordedCheck.WriteAgreesWithRecordedGo",
-        "std/fs:law:OwnershipAgreesWithGo"
+        "std/fs:law:ownershipBodies.OwnershipAgreesWithGo"
       ]
     },
     {
@@ -294,7 +288,7 @@
       "rule": "A missing path (ENOENT) fails NotFound via errnoFails, never Failed. (law OwnershipAgreesWithGo)",
       "killers": [
         "std/fs:law:writeRecordedCheck.WriteAgreesWithRecordedGo",
-        "std/fs:law:OwnershipAgreesWithGo"
+        "std/fs:law:ownershipBodies.OwnershipAgreesWithGo"
       ]
     },
     {

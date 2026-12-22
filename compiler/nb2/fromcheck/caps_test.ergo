@@ -94,6 +94,24 @@ test AuthoritiesCrossPackagesInOneOrder {
 	assert packagesRunTo([]string{".", "./q"}, []string{sameMain, sameQ}, 12)
 }
 
+// capsInstanceOps declares generic operation types with one and two type
+// parameters.
+let capsInstanceOps = "type Kind[P comparable, A comparable] {\n\tEnsure(p P) A,\n}\n\ntype Store[T comparable] {\n\tGet(v T) T,\n}\n"
+
+// capsInstanceMain needs two instances of each imported type (Kind's with
+// its arguments swapped) and one of its own, each provider giving a digit
+// of its own.
+let capsInstanceMain = "import m/q\n\ntype Loc[T comparable] {\n\tLput(v T) T,\n}\n\ntype IB {} implements q.Kind[int, bool]\n\nfunc Ensure(_ IB, p int) bool { p == 3 }\n\ntype BI {} implements q.Kind[bool, int]\n\nfunc Ensure(_ BI, p bool) int { if p { 4 } else { 9 } }\n\ntype SI { by int } implements q.Store[int]\n\nfunc Get(s SI, v int) int { v + s.by }\n\ntype SB {} implements q.Store[bool]\n\nfunc Get(_ SB, v bool) bool { !v }\n\ntype LI {} implements Loc[int]\n\nfunc Lput(_ LI, v int) int { v * 7 }\n\nfunc run() int needs q.Kind[int, bool] | q.Kind[bool, int] | q.Store[int] | q.Store[bool] | Loc[int] {\n\tlet a = q.Kind[bool, int].Ensure(q.Kind[int, bool].Ensure(3))\n\tlet b = (q.Store[int]).Get(1)\n\tlet c = if q.Store[bool].Get(false) { 5 } else { 8 }\n\ta*1000 + b*100 + c*10 + Loc[int].Lput(1)\n}\n\nfunc Main(argc int) int {\n\twith context { q.Store[int]: SI{1}, q.Store[bool]: SB, q.Kind[bool, int]: BI, q.Kind[int, bool]: IB, Loc[int]: LI } { run() }\n}\n"
+
+// AnOperationOnAnInstanceReachesItsOwnProvider: the lowered call of an
+// operation on an instance of a generic operation type runs the provider
+// bound to that instance, among several of one type
+// (modules/infra/memory's infra.Kind[DirProps, Dir].Ensure was refused
+// "call: unresolved selector Ensure"; the Go route gives 4257).
+test AnOperationOnAnInstanceReachesItsOwnProvider {
+	assert packagesRunTo([]string{".", "./q"}, []string{capsInstanceMain, capsInstanceOps}, 4257)
+}
+
 // derivedCapsStd is derivedProviderStd whose NewFaultOp needs two
 // capabilities of two packages (Tape, its own, and aux.Bias), and whose
 // Draw adds the bias NewFaultOp read from aux.Bias to its draw.

@@ -54,7 +54,9 @@ func runPlanFrom(rest []string) fails os.Exit needs os.Ambient | io.Console | go
 	}
 	let dir = rest[0]
 	let outPath = rest[1]
-	let mut o = planfrom.Options{Plan: "run", Repo: ".", Units: []string{}, AsOf: "", Family: "anthropic", Model: "", VerifierFam: "codex", VerifierMod: "", Spend: unitrun.SpendBound{Input: 2000000, Output: 200000}, Max: 1}
+	let mut o = planfrom.Options{Plan: "run", Repo: ".", Units: []string{}, AsOf: "", Family: "anthropic", Model: "", VerifierFam: "codex", VerifierMod: "", Spend: unitrun.SpendBound{Input: 2000000, Output: 200000, CostMicros: json.Absent}, Max: 1}
+	let mut cost = 0
+	let mut inTokens = false
 	for _, a in rest.Slice(2, rest.Len()) {
 		let i = strings.Index(a, "=")
 		if i < 0 {
@@ -78,12 +80,22 @@ func runPlanFrom(rest []string) fails os.Exit needs os.Ambient | io.Console | go
 			o = planfrom.Options{..o, VerifierFam: f, VerifierMod: m}
 		case "spend":
 			let (i2, o2) = familyModel(v)
-			o = planfrom.Options{..o, Spend: unitrun.SpendBound{Input: intOr(i2, 0), Output: intOr(o2, 0)}}
+			o = planfrom.Options{..o, Spend: unitrun.SpendBound{Input: intOr(i2, 0), Output: intOr(o2, 0), CostMicros: json.Absent}}
+			inTokens = true
+		case "cost":
+			cost = intOr(v, 0)
+			if cost <= 0 {
+				return failExit(2, "atlas plan-from: cost is a unit's bound in micro-dollars, above 0 (600000 is $0.60)")
+			}
 		case "max":
 			o = planfrom.Options{..o, Max: intOr(v, 1)}
 		case _:
 			return failExit(2, "atlas plan-from: no option \(k)")
 		}
+	}
+	if cost > 0 {
+		let tokens = if inTokens { o.Spend } else { unitrun.SpendBound{Input: 0, Output: 0, CostMicros: json.Absent} }
+		o = planfrom.Options{..o, Spend: unitrun.SpendBound{..tokens, CostMicros: json.Present[int]{Value: cost}}}
 	}
 	if o.Units.Len() == 0 {
 		return failExit(2, "atlas plan-from: name at least one unit")

@@ -1,0 +1,20 @@
+# The commands compiler/nb2/nb2cli.sh runs with the Go-built and with the
+# natively built ergo: what the gate, the lander and the sweeps ask of
+# bin/ergo-self. One shell line each, run from the root of a copy of the tree.
+# None needs the network or the Go tool (no go is on the PATH they get).
+# CI=1 keeps check from writing its fixes; the module's check may write them.
+ergo task --list
+ergo fmt --check ./compiler/... ./examples/... ./std/... ./modules/...
+cd examples/domain-search && ergo gen rpc --check domains.Registry
+cd compiler && ergo verify mutants --check-apply ./mutants
+cd examples/lookup && ergo build -o lookup.image ./cmd/lookup
+cd std && ergo test --fresh ./hex
+cd std && ergo test --fresh ./semver
+cd compiler && ergo test --fresh ./source
+cd compiler && ergo test --fresh ./report
+cd std && ergo lint ./...
+cd modules/sqlmap && ergo check ./...
+cd std && CI=1 ergo check ./...
+cd compiler && CI=1 ergo check ./...
+e=$(sh scripts/land/check-want-entries.sh) && ergo check --want conformance/check/reject $e
+ergo verify hygiene --root .

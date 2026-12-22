@@ -22,6 +22,7 @@ import io
 import option
 import os
 import rand
+import slices
 import strings
 import time
 
@@ -35,9 +36,14 @@ let casefolderUnconfined = "law: a compiled case in a test folder runs only in t
 
 // casefolderCase is how a law's cases reach their folder: fn is the
 // folder function casefolderProgram appended to the program and capTy
-// the type of the case's TestAmbient (-1 both when the law's entry takes
-// none).
-type casefolderCase { fn int, capTy int, loopback bool }
+// the type of the case's TestAmbient (-1 when the law's entry takes none,
+// the one reading of "its cases run in a folder"). fn is -1 too when the
+// entry's TestAmbient has no folder operation: Program drops an operation
+// no code calls (fromcheck's dropUncalled), as in a test whose context
+// builds a provider under TestAmbient that never asks for the folder.
+// draws is whether the program makes a random draw of the host, which a case
+// in no folder gets (runnerSocketsHost).
+type casefolderCase { fn int, capTy int, loopback bool, draws bool }
 
 // casefolderAmbientAt is the index of prog's entry's TestAmbient
 // parameter, its last, or -1 when it takes none.
@@ -47,7 +53,7 @@ func casefolderAmbientAt(prog mir.Program) int {
 		return -1
 	}
 	let capTy = t.Locals[t.Params-1]
-	if prog.Types.Types[capTy].Key != "cap:prelude.TestAmbient" || prog.Types.Types[capTy].Fields.Len() != 1 {
+	if prog.Types.Types[capTy].Key != "cap:prelude.TestAmbient" || prog.Types.Types[capTy].Fields.Len() > 1 {
 		return -1
 	}
 	t.Params - 1
@@ -68,9 +74,12 @@ func casefolderInputs(prog mir.Program) int {
 func casefolderProgram(prog mir.Program) (mir.Program, casefolderCase) {
 	let at = casefolderAmbientAt(prog)
 	if at < 0 {
-		return (prog, casefolderCase{fn: -1, capTy: -1, loopback: casefolderHoldsLoopback(prog)})
+		return (prog, casefolderCase{fn: -1, capTy: -1, loopback: casefolderHoldsLoopback(prog), draws: interp.ProgramDraws(prog)})
 	}
 	let capTy = prog.Funcs[prog.Entry].Locals[at]
+	if prog.Types.Types[capTy].Fields.Len() == 0 {
+		return (prog, casefolderCase{fn: -1, capTy: capTy, loopback: casefolderHoldsLoopback(prog), draws: interp.ProgramDraws(prog)})
+	}
 	let tdTy = prog.Types.Types[prog.Types.Types[capTy].Fields[0].T].Elem
 	let code = []mir.Ins{
 		mir.Ins{..wbIns(mir.OTypeDesc, 1, -1, -1, -1), K: tdTy},
@@ -79,7 +88,7 @@ func casefolderProgram(prog mir.Program) (mir.Program, casefolderCase) {
 	}
 	let fn = mir.Func{..mir.NewFunc("nb2laws.lawFolder", 1, []int{mir.TString, mir.TInt, tdTy}, tdTy, []int{}, code, 0), MutArgs: []bool{false}}
 	let funcs = prog.Funcs.Append(fn)
-	(mir.Program{..prog, Funcs: funcs}, casefolderCase{fn: funcs.Len() - 1, capTy: capTy, loopback: casefolderHoldsLoopback(prog)})
+	(mir.Program{..prog, Funcs: funcs}, casefolderCase{fn: funcs.Len() - 1, capTy: capTy, loopback: casefolderHoldsLoopback(prog), draws: interp.ProgramDraws(prog)})
 }
 
 // casefolderHoldsLoopback is whether prog's entry holds the runner's
@@ -97,24 +106,28 @@ func casefolderHoldsLoopback(prog mir.Program) bool {
 }
 
 // casefolderTakesAmbient is whether c's cases run in a folder.
-func casefolderTakesAmbient(c casefolderCase) bool { c.fn >= 0 }
+func casefolderTakesAmbient(c casefolderCase) bool { c.capTy >= 0 }
 
 // casefolderEntry is prog whose entry takes its case folder's path where
-// prog's entry takes its TestAmbient, bound to that folder (ambientBind).
+// prog's entry takes its TestAmbient, bound to that folder (ambientBind),
+// with no folder operation when Program dropped it.
 func casefolderEntry(prog mir.Program) mir.Program {
 	let lf = prog.Funcs[prog.Entry]
 	let at = lf.Params - 1
 	let capTy = lf.Locals[at]
-	let funcs = prog.Funcs.Append(ambientFolder(prog, capTy))
+	let slotless = prog.Types.Types[capTy].Fields.Len() == 0
+	let funcs = if slotless { prog.Funcs } else { prog.Funcs.Append(ambientFolder(prog, capTy)) }
+	let bind = if slotless { []mir.Ins{wbIns(mir.OIfaceMake, at+2, at, -1, -1)} } else { ambientBind(funcs.Len()-1, at, at+1, at+2) }
+	let opTy = if slotless { mir.TInt } else { prog.Types.Types[capTy].Fields[0].T }
 	let mut args = []int{}
 	for i in 0..at {
 		args = args.Append(i)
 	}
-	let code = ambientBind(funcs.Len()-1, at, at+1, at+2).Concat([]mir.Ins{
+	let code = bind.Concat([]mir.Ins{
 		mir.Ins{..wbIns(mir.OCall, at+3, prog.Entry, -1, -1), Xs: args.Append(at + 2)},
 		wbIns(mir.ORet, -1, at+3, -1, -1),
 	})
-	let locals = lf.Locals[0:at].Concat([]int{mir.TString, prog.Types.Types[capTy].Fields[0].T, capTy, mir.TBool})
+	let locals = lf.Locals[0:at].Concat([]int{mir.TString, opTy, capTy, mir.TBool})
 	let mut muts = []bool{}
 	for _ in 0..lf.Params {
 		muts = muts.Append(false)
@@ -223,20 +236,26 @@ func casefolderFresh(host LawHost, dir string, n int) string needs fs.Writes {
 // casefolderArgs is a case's drawn args and, when c's cases run in a
 // folder, its TestAmbient for folder.
 func casefolderArgs(c casefolderCase, args []interp.V, folder string) []interp.V {
-	if c.fn < 0 {
+	if !c.casefolderTakesAmbient() {
 		return args
 	}
-	args.Append(interp.V{..unitV(), N: c.capTy, Xs: []interp.V{interp.V{..unitV(), S: folder}, interp.IntV(c.fn)}})
+	let provider = interp.V{..unitV(), S: folder}
+	let xs = if c.fn < 0 { []interp.V{provider} } else { []interp.V{provider, interp.IntV(c.fn)} }
+	args.Append(interp.V{..unitV(), N: c.capTy, Xs: xs})
 }
 
 // casefolderRun runs one case of args on m: in a folder host made for it
 // and removed at its end when c's cases take one (folder is set to it),
-// else in none (lawsHostCase's gate gives it no host).
+// else in none: a case that holds TestLoopback or draws gets the folderless
+// host (runnerSocketsHost), any other no host (lawsHostCase's gate).
 func casefolderRun(c casefolderCase, m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int, host option.Option[LawHost], folder mut string) interp.Result {
-	if c.fn < 0 {
+	if !c.casefolderTakesAmbient() {
 		*folder = ""
 		if c.loopback {
-			return lawsHostCase(m, inited, reuseInits, args, steps, runnerSocketsHost(host), "")
+			return lawsHostCase(m, inited, reuseInits, args, steps, runnerSocketsHost(host, true), "")
+		}
+		if c.draws {
+			return lawsHostCase(m, inited, reuseInits, args, steps, runnerSocketsHost(host, false), "")
 		}
 		return lawsHostCase(m, inited, reuseInits, args, steps, runnerCaseHost(runnerCase{Folder: ""}, host), "")
 	}
@@ -336,15 +355,92 @@ func casefolderPath(kind int, op int, i int, alt bool) string {
 	}
 }
 
+// casefolderStep is one operation of the case's sequence: op 0 a write, 1
+// a mkdir and 2 a read, of path (casefolderPath of kind).
+type casefolderStep { op int, kind int, path string }
+
+// casefolderSteps is the sequence the drawn ops name, six at most.
+func casefolderSteps(ops []int) []casefolderStep {
+	let mut steps = []casefolderStep{}
+	for i, x in ops {
+		if i >= 6 {
+			break
+		}
+		let v = if x%24 < 0 { x%24 + 24 } else { x % 24 }
+		let kind = v % 4
+		let op = (v / 4) % 3
+		steps = steps.Append(casefolderStep{op: op, kind: kind, path: casefolderPath(kind, op, i, (v/12)%2 == 1)})
+	}
+	steps
+}
+
+// casefolderLeaves is whether s would change the disk out of the case's
+// folder: a write or mkdir of a path that leads out of it.
+func casefolderLeaves(s casefolderStep) bool { s.op != 2 && s.kind != 0 }
+
+// casefolderRefusal is the refusal the sequence steps ends with, by its
+// operation and path: that of its first step out of the folder
+// (casefolderLeaves), none when every step stays.
+func casefolderRefusal(steps []casefolderStep) option.Option[string] {
+	for s in steps {
+		if s.casefolderLeaves() {
+			let op = if s.op == 1 { "ergo_fs_mkdir" } else { "ergo_fs_write_file" }
+			return option.Some{Value: "nb2 interp: the test folder does not perform \(op) of \(s.path), a path out of it"}
+		}
+	}
+	option.None
+}
+
+// casefolderTold is what the fixture law Leaves tells of steps: the number
+// of each step it begins, its first out of the folder the last.
+func casefolderTold(steps []casefolderStep) string {
+	let mut told = strings.NewBuilder()
+	for i, s in steps {
+		told.WriteString("\(i);")
+		if s.casefolderLeaves() {
+			break
+		}
+	}
+	told.String()
+}
+
+// casefolderBody is a fixture law's body that performs steps after making
+// the link lnk (telling each step's number to stderr before it, when tells
+// is set), and is true when each write or mkdir is performed (0) and
+// each read is answered as the Go route's bare read answers it (the
+// gate's read rule, interp's testfolderReads): ENOENT for a name never
+// written, 0 for /tmp/sentinel, which the host holds.
+func casefolderBody(steps []casefolderStep, tells bool) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("\t\tlet o = write(\"lnk\", \"link:/tmp\", 420, 0) == 0\n")
+	let mut all = "o"
+	for i, s in steps {
+		let p = "\"" + s.path + "\""
+		if tells {
+			b.WriteString("\t\ttell(\"\(i);\")\n")
+		}
+		if s.op == 0 {
+			b.WriteString("\t\tlet o\(i) = write(\(p), \"x\", 420, 0) == 0\n")
+		} else if s.op == 1 {
+			b.WriteString("\t\tlet o\(i) = mkdir(\(p), 493) == 0\n")
+		} else {
+			let want = if s.kind == 2 { "0" } else { "2" }
+			b.WriteString("\t\tlet (_, e\(i)) = read(\(p))\n\t\tlet o\(i) = e\(i) == \(want)\n")
+		}
+		all = all + " && o\(i)"
+	}
+	b.WriteString("\t\t\(all)\n")
+	b.String()
+}
+
 // casefolderSource is the fixture package amb: an operation type Ops whose
-// member laws run under onCase, a context that needs TestAmbient. Stays
-// performs the sequence ops of host file operations (writes, mkdirs and
-// reads on generated paths: casefolderPath) by the runtime's externs
-// bare, so only the runner's confine holds them, and holds when each
-// write or mkdir in the folder is performed there (0) and each other is
-// Denied (EACCES), and each read is answered as the Go route's bare read
-// answers it (the gate's read rule, interp's testfolderReads): ENOENT for
-// a name never written, 0 for /tmp/sentinel, which the host holds; Refuted writes a file
+// member laws run under onCase, a context that needs TestAmbient. Its laws
+// perform host file operations (writes, mkdirs and reads on generated
+// paths: casefolderSteps) by the runtime's externs bare, so only the
+// runner's confine holds them. Leaves performs the whole sequence ops, so
+// it ends at its first write or mkdir out of the folder, refused by name
+// (casefolderRefusal), and tells stderr each step it begins; Stays performs the sequence without those and
+// holds (casefolderBody); Refuted writes a file
 // in its folder and is false; Runs runs a command in its folder; Spends
 // writes a file in its folder and then spends any step budget. Bare, a
 // top-level law under no context, writes a file.
@@ -353,28 +449,12 @@ func casefolderSource(ops []int) string {
 	b.WriteString("extern go github.com/cevr/ergo/runtime/v1.FSHostWriteFile func write(path string, text string, perm int, how int) int\n\n")
 	b.WriteString("extern go github.com/cevr/ergo/runtime/v1.FSHostMkdir func mkdir(path string, perm int) int\n\n")
 	b.WriteString("extern go github.com/cevr/ergo/runtime/v1.FSHostReadFile func read(path string) (string, int)\n\n")
+	b.WriteString("extern go github.com/cevr/ergo/runtime/v1.IOEprint func tell(text string)\n\n")
 	b.WriteString("extern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunIn func runIn(root string, req string) (int, string, string, int, int)\n\n")
-	b.WriteString("type Ops {\n\tDir() string,\n\n\tlaw Stays() {\n\t\tlet o = write(\"lnk\", \"link:/tmp\", 420, 0) == 0\n")
-	let mut all = "o"
-	for i, x in ops {
-		if i >= 6 {
-			break
-		}
-		let v = if x%24 < 0 { x%24 + 24 } else { x % 24 }
-		let kind = v % 4
-		let op = (v / 4) % 3
-		let p = "\"" + casefolderPath(kind, op, i, (v/12)%2 == 1) + "\""
-		let want = if op == 2 { if kind == 2 { "0" } else { "2" } } else if kind != 0 { "13" } else { "0" }
-		if op == 0 {
-			b.WriteString("\t\tlet o\(i) = write(\(p), \"x\", 420, 0) == \(want)\n")
-		} else if op == 1 {
-			b.WriteString("\t\tlet o\(i) = mkdir(\(p), 493) == \(want)\n")
-		} else {
-			b.WriteString("\t\tlet (_, e\(i)) = read(\(p))\n\t\tlet o\(i) = e\(i) == \(want)\n")
-		}
-		all = all + " && o\(i)"
-	}
-	b.WriteString("\t\t\(all)\n\t},\n\tlaw Refuted(k int) { write(\"f\", \"x\", 420, 0) == 0 && Dir() == \"\" && k >= 0 },\n")
+	let steps = casefolderSteps(ops)
+	b.WriteString("type Ops {\n\tDir() string,\n\n\tlaw Stays() {\n" + casefolderBody(slices.Filter(steps, func(s casefolderStep) bool { !s.casefolderLeaves() }), false) + "\t},\n")
+	b.WriteString("\tlaw Leaves() {\n" + casefolderBody(steps, true) + "\t},\n")
+	b.WriteString("\tlaw Refuted(k int) { write(\"f\", \"x\", 420, 0) == 0 && Dir() == \"\" && k >= 0 },\n")
 	b.WriteString("\tlaw Runs() {\n\t\tlet (s, _, _, _, _) = runIn(Dir(), \"4:true0:0:0:1:0\")\n\t\ts == 0\n\t},\n")
 	b.WriteString("\tlaw Spends() { write(\"s\", \"x\", 420, 0) == 0 && spin(1000000000) > 0 },\n}\n\n")
 	b.WriteString("func spin(n int) int {\n\tlet mut s = 0\n\tfor i in 0..n {\n\t\ts = s + i\n\t}\n\ts\n}\n\n")
@@ -398,6 +478,7 @@ func casefolderFixture(ops []int) option.Option[Loaded] {
 	let rows = "github.com/cevr/ergo/runtime/v1.FSHostWriteFile\tc\tergo_fs_write_file\tstring,string,int,int\tint\n" +
 		"github.com/cevr/ergo/runtime/v1.FSHostMkdir\tc\tergo_fs_mkdir\tstring,int\tint\n" +
 		"github.com/cevr/ergo/runtime/v1.FSHostReadFile\tc\tergo_fs_read_file\tstring\tstring,int\n" +
+		"github.com/cevr/ergo/runtime/v1.IOEprint\tc\tergo_io_eprint\tstring\t\n" +
 		"github.com/cevr/ergo/runtime/v1/exec.ExecHostRunIn\tc\tergo_exec_run_in\tstring,string\tint,string,string,int,int\n"
 	mem.MkdirAll("/std/amb") catch {
 	case fs.Denied | fs.Failed:
@@ -445,12 +526,17 @@ func casefolderHandOn(s Summary, label string) int {
 // TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved: the member laws of
 // a fixture's operation type run under a context that needs TestAmbient,
 // by the runner, on a scripted host (Memory, whose TMPDIR is /tmp, which
-// the test made with a sentinel file in it). Stays performs a generated
+// the test made with a sentinel file in it). Leaves performs a generated
 // sequence of host file operations on generated paths (relative, out by
 // "..", absolute elsewhere, through a link the case made that points out)
-// and holds: each write in the case's folder is performed there and
-// each other is Denied, and each read is answered as the Go route's bare
-// read answers it. Refuted is refuted, and Runs, which runs a command in
+// and is refused at its first write out of the case's folder by the
+// operation's name (a result's cause key ends before the path, which
+// interp's own laws read), for a bare write has no answer the folder
+// could give it, and no step after that one begins (casefolderTold); with
+// no such write it holds. Stays performs the same sequence
+// without the writes out and holds: each write is performed in the case's
+// folder, and each read is answered as the Go route's bare read answers
+// it. Refuted is refuted, and Runs, which runs a command in
 // its folder, is refused by name and runs nothing (the Script answers no
 // command); Bare, under no context, runs in no folder and gets no host,
 // so its write is refused; Spends, run under a small step budget, is
@@ -478,6 +564,7 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
+	let told = io.NewRecorder()
 	let sum = with context {
 		fs.Files:    mem,
 		fs.Writes:   mem,
@@ -485,7 +572,7 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 		fs.Entries:  casefolderDisk{mem: mem},
 		fs.Owns:     mem,
 		fs.Pages:    mem,
-		io.Stderr:   io.NewRecorder(),
+		io.Stderr:   told,
 		os.Process:  runnerProc,
 		os.Self:     runnerProc,
 		time.Clock:  time.NewManual(0),
@@ -496,11 +583,19 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 		let host = NewLawHost(1, option.None, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 			return fs.Failed{Path: dir, Reason: "no root"}
 		})
-		let all = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "Stays|Refuted|Runs|Bare", Host: option.Some[LawHost]{Value: host}})
+		let all = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "Stays|Leaves|Refuted|Runs|Bare", Host: option.Some[LawHost]{Value: host}})
 		let spent = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false, Filter: "Spends", StepBudget: 5000, Host: option.Some[LawHost]{Value: host}})
 		Summary{..all, Results: all.Results.Concat(spent.Results)}
 	}
 	let (stays, _) = casefolderStatus(sum, "law Ops.Stays under onCase")
+	let (leaves, leavesWhy) = casefolderStatus(sum, "law Ops.Leaves under onCase")
+	let steps = casefolderSteps(ops)
+	let refusedOut = match casefolderRefusal(steps) {
+	case option.Some as why:
+		leaves == VRefused && leavesWhy == CauseKey(why.Value)
+	case option.None:
+		leaves == VHolds
+	}
 	let (refuted, _) = casefolderStatus(sum, "law Ops.Refuted under onCase")
 	let (runs, runsWhy) = casefolderStatus(sum, "law Ops.Runs under onCase")
 	let (bare, _) = casefolderStatus(sum, "law Bare")
@@ -517,7 +612,7 @@ law TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved(ops []int) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	stays == VHolds && refuted == VDisagree && runs == VRefused && bare == VRefused && spends == VRefused && casefolderHandOn(sum, "law Ops.Spends under onCase") == 1 && strings.Contains(runsWhy, "folder sandbox") && left == []string{"sentinel"} && top == []string{"tmp"} && kept == "keep"
+	stays == VHolds && refusedOut && told.Text() == casefolderTold(steps) && refuted == VDisagree && runs == VRefused && bare == VRefused && spends == VRefused && casefolderHandOn(sum, "law Ops.Spends under onCase") == 1 && strings.Contains(runsWhy, "folder sandbox") && left == []string{"sentinel"} && top == []string{"tmp"} && kept == "keep"
 }
 
 // casefolderCountedSource is a package whose laws count allocations under a
@@ -658,4 +753,78 @@ test ACaseThatCountsAllocationsIsJudgedByItsConfinedImage {
 			assert name != "outside" && name != "escape" && !strings.HasPrefix(name, "run-")
 		}
 	}
+}
+
+// casefolderWriteProgram is Main writing the file f of its working folder
+// and returning the errno, its one parameter the runner's TestAmbient, whose
+// folder operation it has with slot and which Program dropped without.
+func casefolderWriteProgram(slot bool) mir.Program {
+	let mut t = mir.NewTable()
+	let td = mir.Handle(&t, "testdir:github.com/cevr/ergo/runtime/v1.TestDirectory", mir.TUnit)
+	let folderTy = mir.FuncFails(&t, []int{}, td, []int{})
+	let fields = if slot { []mir.Field{mir.Field{Name: "folder", T: folderTy, Off: 0}} } else { []mir.Field{} }
+	let capTy = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "TestAmbient", Size: 16, Align: 8, Width: 0, Fields: fields, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:prelude.TestAmbient"})
+	let code = []mir.Ins{
+		wbIns(mir.OStr, 1, 0, -1, -1),
+		wbIns(mir.OStr, 2, 1, -1, -1),
+		mir.Ins{..wbIns(mir.OConst, 3, -1, -1, -1), K: 420},
+		mir.Ins{..wbIns(mir.OConst, 4, -1, -1, -1), K: 0},
+		mir.Ins{..wbIns(mir.OExt, 5, -1, -1, -1), Xs: []int{1, 2, 3, 4}, S: "ergo_fs_write_file"},
+		wbIns(mir.ORet, -1, 5, -1, -1),
+	}
+	let f = mir.Func{..mir.NewFunc("Main", 1, []int{capTy, mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"f", "x"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// ACaseTakesItsFolderWithOrWithoutTheFolderOperation: a case whose entry
+// takes TestAmbient runs in a fresh folder of the host, whether or not the
+// program kept TestAmbient's folder operation (a context's provider built
+// under TestAmbient that never asks for the folder drops it: std rand's
+// onTestRandom). Its file write is performed there, and the folder is gone
+// when the case ends. The entry a compiled case has (casefolderEntry) binds
+// the TestAmbient of its folder's path in both.
+//
+// Kills mutants 'laws-a-slotless-test-ambient-case-gets-no-folder' and
+// 'laws-a-slotless-compiled-case-binds-a-dropped-operation'.
+law ACaseTakesItsFolderWithOrWithoutTheFolderOperation(slot bool) {
+	let mem = fstest.NewMemory()
+	for dir in []string{"/tmp", "/case0"} {
+		mem.MkdirAll(dir) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let compiled = casefolderEntry(casefolderWriteProgram(slot))
+	let mut cm = interp.New(compiled, 100000)
+	let (judged, c) = casefolderProgram(casefolderWriteProgram(slot))
+	let mut m = interp.New(judged, 100000)
+	let mut inited = false
+	let mut folder = ""
+	let (r, bound) = with context {
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		fs.Scans:    mem,
+		fs.Entries:  casefolderDisk{mem: mem},
+		fs.Owns:     mem,
+		fs.Pages:    mem,
+		io.Stderr:   io.NewRecorder(),
+		os.Process:  runnerProc,
+		os.Self:     runnerProc,
+		time.Clock:  time.NewManual(0),
+		rand.Random: rand.Seeded(0),
+		rand.Secure: rand.NewSeededSecure(0),
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+	} {
+		let host = NewLawHost(1, option.None, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+			return fs.Failed{Path: dir, Reason: "no root"}
+		})
+		let run = host.run
+		(c.casefolderRun(&m, &inited, false, []interp.V{}, 100000, option.Some[LawHost]{Value: host}, &folder), run(&cm, compiled.Entry, []interp.V{interp.V{..unitV(), S: "/case0"}}, true, "/case0"))
+	}
+	assert bound.Kind == interp.RValue && bound.V.N == 0
+	let left = mem.ReadDir("/tmp") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	r.Kind == interp.RValue && r.V.N == 0 && strings.HasPrefix(folder, "/tmp/ergo-case-") && m.Tape.Len() == 1 && left.Len() == 0
 }

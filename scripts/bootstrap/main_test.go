@@ -225,6 +225,22 @@ func TestSeedDownloadIsCheckedAgainstTheLock(t *testing.T) {
 	}
 }
 
+// TestSeedLockKeepsTheNativeStanza: a lock with a native seed's stanza reads
+// as the Go-built seed's, and seed-lock prints the native stanza as it was,
+// so a bump of the Go-built seed never drops it. It is a Go test because the
+// reader is this driver; it goes with the driver.
+func TestSeedLockKeepsTheNativeStanza(t *testing.T) {
+	native := "# The native seed.\nseed seed-n\nsource " + strings.Repeat("b", 40) + "\npackage ./compiler/cmd/ergo\nbuilt-by native\nsha256 linux/amd64 " + strings.Repeat("c", 64) + "\n"
+	want := seedLock{Seed: "seed-g", Source: strings.Repeat("a", 40), Go: "go1.27.4", Package: "./cmd/ergo", Platforms: []string{"linux/amd64"}, Sums: map[string]string{"linux/amd64": strings.Repeat("d", 64)}, Native: native}
+	got, err := parseLock(want.format())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Seed != want.Seed || got.Source != want.Source || got.format() != want.format() || !strings.HasSuffix(got.format(), "\n"+native) {
+		t.Errorf("a lock with a native stanza reads as\n%s\nwant\n%s", got.format(), want.format())
+	}
+}
+
 // TestStagesRefuseErgoCompilerPackages: the stages build the tree after the
 // seed, and a tree with Ergo compiler packages is refused until the
 // mixed-binary step exists, never built without them.
