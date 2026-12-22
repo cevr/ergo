@@ -1,5 +1,6 @@
 #include "actor.h"
 #include "ergo_os.h"
+#include "ergo_unwind.h"
 
 /* The closure form of an actor (docs/specs/native-backend/actor-rows.md,
    Spec and State Layout; the ruling of 2026-12-21): the compiled tier's
@@ -417,7 +418,7 @@ uint32_t ergo_actor_clo_drain(void *h, void **failure) {
     return clo_ended(k, v, failure);
 }
 
-/* ---- the end's actions ---- */
+/* ---- the end's actions and the exit ---- */
 
 int64_t ergo_actor_clo_onend(void *h, void *f) {
     CloEnv *env = clo_env(h);
@@ -441,4 +442,129 @@ int64_t ergo_actor_clo_onend(void *h, void *f) {
         return ERGO_SEND_STOPPED;
     }
     return ERGO_SEND_OK;
+}
+
+bool ergo_actor_clo_ended(void *h) {
+    return ergo_actor_exit_of(clo_actor(h), NULL, NULL) != ERGO_EXIT_NONE;
+}
+
+/* A wait for the end that a stop of its fiber ends too. */
+typedef struct CloWait {
+    ErgoLock lock;
+    ErgoFiber *f;
+    bool told;
+} CloWait;
+
+static void clo_wait_told(void *ctx, ErgoActor *ended, uint32_t kind, void *value) {
+    (void)ended;
+    (void)kind;
+    (void)value;
+    CloWait *w = (CloWait *)ctx;
+    ergo_lock(&w->lock);
+    w->told = true;
+    if (w->f != ergo_fiber_self()) {
+        ergo_wake(w->f);
+    }
+    ergo_unlock(&w->lock);
+}
+
+/* The exit's kind once the actor ended, or ERGO_EXIT_NONE when the waiting
+   fiber was stopped first. */
+static uint32_t clo_wait(ErgoActor *a) {
+    uint32_t k = ergo_actor_exit_of(a, NULL, NULL);
+    if (k != ERGO_EXIT_NONE) {
+        return k;
+    }
+    CloWait w;
+    ergo_lock_init(&w.lock);
+    w.f = ergo_fiber_self();
+    w.told = false;
+    ErgoActorMonitor *m = ergo_actor_monitor(a, clo_wait_told, &w);
+    ergo_lock(&w.lock);
+    while (!w.told) {
+        ergo_unlock(&w.lock);
+        /* A monitor no longer listed is being told: w stays until it is. */
+        if (m != NULL && ergo_fiber_stopping() && ergo_actor_demonitor(a, m)) {
+            ergo_lock_destroy(&w.lock);
+            return ERGO_EXIT_NONE;
+        }
+        ergo_park();
+        ergo_lock(&w.lock);
+    }
+    ergo_unlock(&w.lock);
+    ergo_lock_destroy(&w.lock);
+    return ergo_actor_exit_of(a, NULL, NULL);
+}
+
+int64_t ergo_actor_clo_exit(void *h) {
+    /* actor.h's kinds are std's exitKind plus one. */
+    uint32_t k = clo_wait(clo_actor(h));
+    return (int64_t)(k == ERGO_EXIT_NONE ? ERGO_EXIT_HALTED : k) - (int64_t)ERGO_EXIT_FINISHED;
+}
+
+/* The exit's value when it ended as kind, borrowed from the record. */
+static void *clo_exit_value(void *h, uint32_t kind) {
+    void *v = NULL;
+    return ergo_actor_exit_of(clo_actor(h), &v, NULL) == kind ? v : NULL;
+}
+
+/* A copy of box's value at out, the caller's. */
+static void clo_value_out(void *out, void *box) {
+    const ErgoTypeDesc *desc = *(const ErgoTypeDesc **)box;
+    if (desc != NULL && desc->size != 0u) {
+        memcpy(out, ergo_actor_box_value(box), desc->size);
+        if (desc->nrefs != 0u) {
+            ergo_desc_dup(desc, out);
+        }
+    }
+}
+
+void ergo_actor_clo_final(void *out, void *h, uint64_t size) {
+    void *v = clo_exit_value(h, ERGO_EXIT_FINISHED);
+    if (v == NULL) {
+        memset(out, 0, size);
+        return;
+    }
+    clo_value_out(out, v);
+}
+
+void *ergo_actor_clo_failure(void *h) {
+    void *v = clo_exit_value(h, ERGO_EXIT_FAILED);
+    ergo_actor_box_dup(v);
+    return v;
+}
+
+/* A Defected exit's text, borrowed: its value is a string's box. */
+static ErgoStr clo_defect_str(void *h) {
+    void *v = clo_exit_value(h, ERGO_EXIT_DEFECTED);
+    if (v != NULL && *(const ErgoTypeDesc **)v == &ergo_desc_string) {
+        return *(const ErgoStr *)ergo_actor_box_value(v);
+    }
+    ErgoStr none;
+    memset(&none, 0, sizeof none);
+    return none;
+}
+
+void ergo_actor_clo_defect_text(ErgoStr *out, void *h) {
+    ErgoStr s = clo_defect_str(h);
+    *out = ergo_host_text(s.ptr, s.len);
+}
+
+/* std/task's Defect handle as ergo_task.c's DefectView lays it out: its
+   drop, then one reference to the defect cell. */
+typedef struct CloDefect {
+    ErgoDropFn drop;
+    ErgoDefectCell *cell;
+} CloDefect;
+
+static void clo_defect_free(void *p) {
+    ergo_defect_cell_drop(((CloDefect *)p)->cell);
+}
+
+void *ergo_actor_clo_defect(void *h) {
+    ErgoStr s = clo_defect_str(h);
+    CloDefect *d = (CloDefect *)ergo_rc_alloc(sizeof *d, 0u, ERGO_RC_FLAG_SHARED);
+    d->drop = clo_defect_free;
+    d->cell = ergo_defect_cell_create(s.ptr, s.len, NULL, 0, NULL, 0, 0);
+    return d;
 }
