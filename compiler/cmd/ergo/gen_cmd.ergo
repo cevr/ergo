@@ -23,10 +23,12 @@ type GenOptions {
 	Dir     string,
 	Name    string,
 	Target  string,
+	// Accept holds the declarations --keep and --take name.
+	Accept gen.SurfaceAccept,
 }
 
 func emptyGenOptions() GenOptions {
-	GenOptions{Kind: "", Check: false, Help: false, HelpAll: false, Dir: "", Name: "", Target: ""}
+	GenOptions{Kind: "", Check: false, Help: false, HelpAll: false, Dir: "", Name: "", Target: "", Accept: gen.SurfaceAccept{Keep: []string{}, Take: []string{}}}
 }
 
 func isGenKind(kind string) bool {
@@ -74,6 +76,18 @@ func ParseGenOptions(args []string) GenOptions fails FlagError {
 				i = i + 1
 				continue
 			}
+			if arg == "--keep" || arg == "--take" {
+				if i+1 == args.Len() {
+					return FlagError{Code: 2, Message: arg + " names a declaration, as the finding does"}
+				}
+				if arg == "--keep" {
+					opts.Accept.Keep = opts.Accept.Keep.Append(args[i+1])
+				} else {
+					opts.Accept.Take = opts.Accept.Take.Append(args[i+1])
+				}
+				i = i + 2
+				continue
+			}
 			return FlagError{Code: 2, Message: "unknown option " + arg}
 		}
 		positional = positional.Append(arg)
@@ -82,7 +96,10 @@ func ParseGenOptions(args []string) GenOptions fails FlagError {
 	}
 	let what = if opts.Kind == "schema" { "DIR.TYPE" } else { "DIR.OPTYPE" }
 	if positional.Len() != 1 {
-		return FlagError{Code: 2, Message: "usage: ergo gen " + opts.Kind + " [--check] " + what}
+		return FlagError{Code: 2, Message: "usage: ergo gen " + opts.Kind + " [--check] [--keep DECL] [--take DECL] " + what}
+	}
+	if opts.Check && opts.Accept.Keep.Len()+opts.Accept.Take.Len() > 0 {
+		return FlagError{Code: 2, Message: "ergo gen " + opts.Kind + ": --check writes nothing, so it accepts nothing: run --keep or --take without it"}
 	}
 	let arg = positional[0]
 	let dot = strings.LastIndex(arg, ".")
@@ -98,10 +115,13 @@ func ParseGenOptions(args []string) GenOptions fails FlagError {
 	opts
 }
 
-// RunGen executes `ergo gen KIND [--check] DIR.TYPEOrOp` over compiler/gen:
-// without --check it writes the packages GenDir generates and removes the
-// files it no longer generates; with --check it writes nothing, passes when
-// every file is current and otherwise names each stale file and exits 1.
+// RunGen executes `ergo gen KIND [--check] DIR.TYPEOrOp` over compiler/gen.
+// Without --check it brings the packages GenDir generates up to date and
+// keeps each declaration a hand changed or added. A declaration it cannot
+// settle is a finding: it names every one, writes nothing and exits 1;
+// --keep and --take accept a side by the declaration's name. With --check
+// it writes nothing, admits hand work, and exits 1 naming each finding and
+// each stale file.
 func RunGen(args []string, workDir string, environ []string, exe string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let opts = ParseGenOptions(args) catch {
 	case FlagError as fe:
@@ -122,15 +142,27 @@ func RunGen(args []string, workDir string, environ []string, exe string) int nee
 		io.Stderr.Eprintln(name + ": " + e.Reason)
 		return 1
 	}
+	let work = gen.PlanPackages(opts.Dir, pkgs, opts.Accept) catch {
+	case gen.MarkerIOError as e:
+		io.Stderr.Eprintln(name + ": " + e.Reason)
+		return 1
+	}
+	for f in work.Findings {
+		io.Stderr.Eprintln(name + ": " + f.Text())
+	}
 	if opts.Check {
-		let stale = gen.StalePackageFiles(opts.Dir, pkgs)
+		let stale = work.Stale
 		if stale.Len() > 0 {
 			io.Stderr.Eprintln(name + ": " + strings.Join(stale, ", ") + " is stale; run " + name + " " + opts.Target)
 			return 1
 		}
-		return 0
+		return if work.Findings.Len() > 0 { 1 } else { 0 }
 	}
-	gen.WriteGeneratedPackages(opts.Dir, pkgs) catch {
+	if work.Findings.Len() > 0 {
+		io.Stderr.Eprintln(name + ": nothing is written; accept the hand's text with --keep DECL, or the generator's with --take DECL")
+		return 1
+	}
+	gen.WriteRegeneration(work) catch {
 	case gen.MarkerIOError as e:
 		io.Stderr.Eprintln(name + ": " + e.Reason)
 		return 1
@@ -149,8 +181,11 @@ func genLawRun(args []string) (int, string) needs fs.Files | fs.Writes {
 }
 
 // GenWritesWhatGenDirGenerates: `ergo gen api DIR.OPTYPE` writes exactly the
-// packages compiler/gen's GenDir generates, a second run with --check passes
-// them, and after one generated file is edited --check names it and exits 1.
+// packages compiler/gen's GenDir generates and a second run with --check
+// passes them. After the contract gains an operation --check names the file
+// that lacks it and exits 1, and the next run writes it. A declaration a
+// hand changed passes --check; once its operations change the run names it,
+// writes nothing and exits 1, until --keep names it.
 law GenWritesWhatGenDirGenerates(check bool) {
 	let mem = fstest.NewMemory()
 	with context { fs.Files: mem, fs.Writes: mem } {
@@ -183,17 +218,39 @@ law GenWritesWhatGenDirGenerates(check bool) {
 			if current != 0 {
 				return false
 			}
-			let edited = filepath.Join([]string{dir, pkgs[0].Dir, pkgs[0].FileNames[0]})
-			let text = mem.ReadFile(edited) catch {
-			case fs.NotFound | fs.Denied | fs.Failed:
-				return false
-			}
-			mem.WriteFile(edited, text+"// edited\n") catch {
+			let lacking = filepath.Join([]string{dir, pkgs[0].Dir, pkgs[0].FileNames[0]})
+			mem.WriteFile("/ws/mod/api/api.ergo", "type Item { Count int }\ntype API { Read(key string) Item, Peek() Item }\n") catch {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				return false
 			}
 			let (staleCode, staleText) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
-			return staleCode == 1 && strings.Contains(staleText, edited)
+			let (again, _) = genLawRun([]string{"gen", "api", "/ws/mod/api.API"})
+			let (settled, _) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
+			if staleCode != 1 || !strings.Contains(staleText, lacking) || again != 0 || settled != 0 {
+				return false
+			}
+			let written = mem.ReadFile(lacking) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				return false
+			}
+			let improved = strings.ReplaceAll(written, "func Name(op Op) string {\n", "func Name(op Op) string {\n\tlet improved = 1\n")
+			mem.WriteFile(lacking, improved) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				return false
+			}
+			let (admitted, _) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
+			mem.WriteFile("/ws/mod/api/api.ergo", "type Item { Count int }\ntype API { Read(key string) Item }\n") catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				return false
+			}
+			let (named, namedText) = genLawRun([]string{"gen", "api", "/ws/mod/api.API"})
+			let untouched = mem.ReadFile(lacking) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				return false
+			}
+			let (kept, _) = genLawRun([]string{"gen", "api", "--keep", "Op.Name", "/ws/mod/api.API"})
+			let (after, _) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
+			return admitted == 0 && named == 1 && strings.Contains(namedText, lacking+":Op.Name: changed by hand") && untouched == improved && kept == 0 && after == 0
 		}
 		let mut same = true
 		for pkg in pkgs {

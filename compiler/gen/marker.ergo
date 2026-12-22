@@ -1,6 +1,10 @@
+import compiler/format
+import compiler/syntax
+import dense
 import fs
 import fstest
 import hex
+import option
 import sha256
 import slices
 import strconv
@@ -73,6 +77,8 @@ func ParseMarker(text string) GenMarker fails BadMarker {
 				return BadMarker{Reason: "duplicate key digest"}
 			}
 			out.Digest = val
+		} else if key == markerDeclKey {
+			continue
 		} else {
 			return BadMarker{Reason: "unknown key " + strconv.Quote(key)}
 		}
@@ -327,6 +333,612 @@ func WriteGeneratedDir(dir string, fileNames []string, fileTexts []string, m Gen
 	case fs.Failed as e:
 		return MarkerIOError{Reason: "write " + mp + ": " + e.Reason}
 	}
+}
+
+// markerDeclKey starts a marker line that records one declaration.
+let markerDeclKey = "decl"
+
+// markerAbsent is MarkerDecl.Accepted of a declaration a person took out.
+let markerAbsent = "absent"
+
+// MarkerDecl is one declaration the generator wrote into a folder: its Key
+// (markerKeyOf), the digest of the text the generator gave it, and what a
+// person accepted in its place by name: the digest of a changed law, or
+// "absent"; "" when nothing was.
+type MarkerDecl { Key string, Digest string, Accepted string }
+
+// ParseMarkerDecls reads the declarations a marker text records; a marker
+// written before declarations were recorded has none.
+func ParseMarkerDecls(text string) []MarkerDecl fails BadMarker {
+	let mut out = []MarkerDecl{}
+	for line in strings.Split(text, "\n") {
+		let f = strings.Fields(line)
+		if f.Len() == 0 || f[0] != markerDeclKey {
+			continue
+		}
+		if f.Len() != 3 && f.Len() != 4 {
+			return BadMarker{Reason: "malformed line " + strconv.Quote(line)}
+		}
+		out = out.Append(MarkerDecl{Key: f[1], Digest: f[2], Accepted: if f.Len() == 4 { f[3] } else { "" }})
+	}
+	out
+}
+
+// FormatMarkerDecls is the marker lines of decls, sorted by key.
+func FormatMarkerDecls(decls []MarkerDecl) string {
+	let mut lines = []string{}
+	for d in decls {
+		lines = lines.Append(markerDeclKey + " " + d.Key + " " + d.Digest + (if d.Accepted == "" { "" } else { " " + d.Accepted }) + "\n")
+	}
+	strings.Join(slices.Sort(lines), "")
+}
+
+// markerImport is one import of a file: its line, the name its package has
+// in the file, and the line without comments.
+type markerImport { text string, name string, path string }
+
+// markerPiece is one top-level declaration of a file with the comments
+// above it: raw is its span from the end of the declaration before it, text
+// the same without the blank space around it.
+type markerPiece {
+	key    string,
+	name   string,
+	recv   string,
+	file   string,
+	raw    string,
+	text   string,
+	digest string,
+	proof  bool,
+	words  Map[string, bool],
+	quals  Map[string, bool],
+}
+
+// markerFile is a source file cut into its declarations.
+type markerFile { name string, preamble string, imports []markerImport, pieces []markerPiece }
+
+func markerHas(m Map[string, bool], k string) bool { option.IsSome(m.Get(k)) }
+
+// markerTextDigest digests a declaration as the formatter prints it, so a
+// formatter's change is no change. 128 bits tell two texts apart.
+func markerTextDigest(text string) string {
+	let printed = format.Source(text, 0) catch {
+	case format.SyntaxFailure, format.OutputLimit:
+		text
+	}
+	let h = sha256.New()
+	h.Write(strings.TrimSpace(printed))
+	let sum = h.Digest()
+	h.Close()
+	hex.Encode(sum)[0:32]
+}
+
+func markerLineEnd(text string, at int) int {
+	let mut i = at
+	for i < text.Len() && text[i] != '\n' {
+		i = i + 1
+	}
+	i
+}
+
+// markerReceiver is the plain type a function's first parameter names, or
+// "": the type whose methods the function is one of.
+func markerReceiver(p syntax.Parsed, ft dense.ID[syntax.Node]) string {
+	let types = syntax.ParamTypeNodes(p, ft)
+	if types.Len() == 0 {
+		return ""
+	}
+	let written = nodeText(p, types[0])
+	let open = strings.Index(written, "[")
+	let name = if open > 0 { written[0:open] } else { written }
+	for i in 0..name.Len() {
+		if !isWordByte(name[i]) || name[i] == '.' {
+			return ""
+		}
+	}
+	if slices.Contains([]string{"string", "bool", "byte", "rune", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "float32", "float64", "duration", "any", "error", "func", "Map"}, name) {
+		return ""
+	}
+	name
+}
+
+// markerNamed is the name of declaration d, the plain type it is a method
+// of ("" for none) and whether it is a law or a test.
+func markerNamed(p syntax.Parsed, d dense.ID[syntax.Node]) (string, string, bool) {
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.FuncDecl as fd:
+		(nodeText(p, fd.Name), markerReceiver(p, fd.Type), false)
+	case syntax.TypeDecl as td:
+		(nodeText(p, td.Name), "", false)
+	case syntax.ContextDecl as cd:
+		(nodeText(p, cd.Name), "", false)
+	case syntax.TestDecl as t:
+		(nodeText(p, t.Name), "", true)
+	case syntax.LawDecl as l:
+		(nodeText(p, l.Name), "", true)
+	case syntax.VarDecl as vd:
+		match syntax.ViewOf(p.Tree, vd.Spec) {
+		case syntax.VarSpec as vs:
+			let mut names = []string{}
+			for i in 0..syntax.Len(vs.Names) {
+				names = names.Append(nodeText(p, syntax.Item(p.Tree, vs.Names, i)))
+			}
+			match dense.Unpack(vs.Pattern) {
+			case option.Some{Value: pattern}:
+				names = names.Append(strings.Join(strings.Fields(nodeText(p, pattern)), ""))
+			case option.None:
+			}
+			(strings.Join(names, ","), "", false)
+		case _:
+			("let", "", false)
+		}
+	case _:
+		("declaration", "", false)
+	}
+}
+
+// markerWords are the names the declaration at from..to uses, without a
+// name another package's qualifier selects, and those qualifiers.
+func markerWords(p syntax.Parsed, from int, to int, imports []markerImport) (Map[string, bool], Map[string, bool]) {
+	let mut words = Map[string, bool]{}
+	let mut quals = Map[string, bool]{}
+	let mut before = ""
+	let mut dotted = false
+	let mut j = syntax.TokAtOrAfter(p, from)
+	for syntax.TokKind(p, j) != syntax.EOF && syntax.TokPos(p, j) < to {
+		let kind = syntax.TokKind(p, j)
+		if kind == syntax.Period {
+			dotted = true
+		} else if kind == syntax.Ident {
+			let word = syntax.TokText(p, j)
+			let selects = !dotted && syntax.TokKind(p, j+1) == syntax.Period && slices.Any(imports, func(m markerImport) bool { m.name == word })
+			if selects {
+				quals = quals.Put(word, true)
+				before = word
+			} else {
+				if !(dotted && before != "") {
+					words = words.Put(word, true)
+				}
+				before = ""
+			}
+			dotted = false
+		} else {
+			before = ""
+			dotted = false
+		}
+		j = j + 1
+	}
+	(words, quals)
+}
+
+// markerFileOf cuts a source file into its declarations.
+func markerFileOf(name string, text string) markerFile fails BadMarker {
+	let p = syntax.Parse(text)
+	if p.Failed {
+		return BadMarker{Reason: name + " does not parse: " + p.Message}
+	}
+	let mut out = markerFile{name: name, preamble: "", imports: []markerImport{}, pieces: []markerPiece{}}
+	let decls = syntax.TopDecls(p)
+	let mut at = 0
+	for i, d in decls {
+		let pos = syntax.NodePos(p, d)
+		let last = i == decls.Len()-1
+		let end = if last && syntax.KindOf(p.Tree, d) != syntax.KImportDecl { text.Len() } else { markerLineEnd(text, syntax.NodeEnd(p, d)) }
+		if syntax.KindOf(p.Tree, d) == syntax.KImportDecl {
+			if out.imports.Len() == 0 {
+				out.preamble = strings.TrimSpace(text[0:pos])
+				at = pos
+			}
+			let words = strings.Fields(text[pos:syntax.NodeEnd(p, d)])
+			let path = words[words.Len()-1]
+			let qualifier = if words.Len() == 3 && words[1] != "go" { words[1] } else { LastElem(path) }
+			out.imports = out.imports.Append(markerImport{text: strings.TrimSpace(text[at:end]), name: qualifier, path: strings.Join(words, " ")})
+			at = end
+			continue
+		}
+		let (declared, recv, proof) = markerNamed(p, d)
+		let (words, quals) = markerWords(p, pos, syntax.NodeEnd(p, d), out.imports)
+		let raw = text[at:end]
+		let trimmed = strings.TrimSpace(raw)
+		out.pieces = out.pieces.Append(markerPiece{
+			key:    if recv == "" { declared } else { recv + "." + declared },
+			name:   declared,
+			recv:   recv,
+			file:   name,
+			raw:    raw,
+			text:   trimmed,
+			digest: markerTextDigest(trimmed),
+			proof:  proof,
+			words:  words,
+			quals:  quals,
+		})
+		at = end
+	}
+	out
+}
+
+// markerFilesOf cuts each Ergo file; a second declaration of one key in the
+// folder gets a numbered key, so no declaration hides another.
+func markerFilesOf(names []string, texts []string) []markerFile fails BadMarker {
+	let mut out = []markerFile{}
+	let mut seen = Map[string, bool]{}
+	for i, name in names {
+		if !strings.HasSuffix(name, ".ergo") {
+			continue
+		}
+		let mut f = try markerFileOf(name, texts[i])
+		for j in 0..f.pieces.Len() {
+			let plain = f.pieces[j].key
+			let mut n = 2
+			for markerHas(seen, f.pieces[j].key) {
+				f.pieces[j].key = "\(plain)#\(n)"
+				n = n + 1
+			}
+			seen = seen.Put(f.pieces[j].key, true)
+		}
+		out = out.Append(f)
+	}
+	out
+}
+
+func markerPiecesOf(files []markerFile) Map[string, markerPiece] {
+	let mut out = Map[string, markerPiece]{}
+	for f in files {
+		for d in f.pieces {
+			out = out.Put(d.key, d)
+		}
+	}
+	out
+}
+
+// markerPromises are the declarations that hold a surface to its contract:
+// each law and test the generator writes, and each declaration that only
+// those use (a law's RoundTrips, its Wire and the Wire's methods), since a
+// helper that answers true empties its law.
+func markerPromises(files []markerFile) Map[string, bool] {
+	let mut all = []markerPiece{}
+	let mut users = Map[string, []string]{}
+	let mut declared = Map[string, []string]{}
+	let mut out = Map[string, bool]{}
+	for f in files {
+		for d in f.pieces {
+			all = all.Append(d)
+			declared = declared.Put(d.name, option.GetOr(declared.Get(d.name), []string{}).Append(d.key))
+			if d.proof {
+				out = out.Put(d.key, true)
+			}
+		}
+	}
+	for target in all {
+		let mut by = []string{}
+		for d in all {
+			if d.name != target.name && d.recv != target.name && markerHas(d.words, target.name) {
+				by = by.Append(d.key)
+			}
+		}
+		users = users.Put(target.key, by)
+	}
+	let mut grew = true
+	for grew {
+		grew = false
+		for d in all {
+			if markerHas(out, d.key) {
+				continue
+			}
+			let by = option.GetOr(users.Get(d.key), []string{})
+			let owner = option.GetOr(declared.Get(d.recv), []string{})
+			let promised = if by.Len() > 0 { slices.All(by, func(k string) bool { markerHas(out, k) }) } else { owner.Len() > 0 && slices.All(owner, func(k string) bool { markerHas(out, k) }) }
+			if promised {
+				out = out.Put(d.key, true)
+				grew = true
+			}
+		}
+	}
+	out
+}
+
+// SurfaceFinding is a declaration a regeneration cannot settle: Decl in the
+// file Path, and Why.
+type SurfaceFinding { Path string, Decl string, Why string }
+
+// Text is the finding as a person reads it: <file>:<declaration>: why.
+func Text(f SurfaceFinding) string { f.Path + ":" + f.Decl + ": " + f.Why }
+
+// SurfaceAccept is what a person accepted by name: Keep holds the
+// declarations whose text on disk stays, Take those the generator writes
+// again. A name is a declaration's key, or <file>:<key>.
+type SurfaceAccept { Keep []string, Take []string }
+
+// SurfacePlan is what regenerating the folder Dir does: the files to write
+// (the marker last) and to remove, what is stale (each file and the
+// declarations it lacks or holds in an older form), the findings, and the
+// accepted names it used. A plan with a finding is not written.
+type SurfacePlan { Dir string, Names []string, Texts []string, Removed []string, Stale []string, Findings []SurfaceFinding, Used []string }
+
+// markerBase is what a marker says the generator wrote: the declarations by
+// key, and whether it says so at all.
+type markerBase { decls Map[string, MarkerDecl], known bool }
+
+func markerBaseOf(markerText string, fresh []markerFile, freshNames []string, freshTexts []string, disk []markerFile, diskNames []string, diskTexts []string) markerBase fails BadMarker {
+	let mut out = markerBase{decls: Map[string, MarkerDecl]{}, known: false}
+	if markerText == "" {
+		return out
+	}
+	let written = try ParseMarker(markerText)
+	for d in try ParseMarkerDecls(markerText) {
+		out.decls = out.decls.Put(d.Key, d)
+		out.known = true
+	}
+	if out.known {
+		return out
+	}
+	// A marker from before declarations were recorded: its digest of the
+	// files says whether they are still the generator's.
+	let mut ownNames = []string{}
+	let mut ownTexts = []string{}
+	for i, name in diskNames {
+		if slices.Contains(freshNames, name) {
+			ownNames = ownNames.Append(name)
+			ownTexts = ownTexts.Append(diskTexts[i])
+		}
+	}
+	let whole = written.Digest == MarkerDigest(diskNames, diskTexts)
+	let from = if whole || written.Digest == MarkerDigest(ownNames, ownTexts) {
+		slices.Filter(disk, func(f markerFile) bool { whole || slices.Contains(freshNames, f.name) })
+	} else if written.Digest == MarkerDigest(freshNames, freshTexts) {
+		fresh
+	} else {
+		return out
+	}
+	for f in from {
+		for d in f.pieces {
+			out.decls = out.decls.Put(d.key, MarkerDecl{Key: d.key, Digest: d.digest, Accepted: ""})
+		}
+	}
+	out.known = true
+	out
+}
+
+// PlanSurface plans the regeneration of dir, which holds the files
+// diskNames and the marker markerText ("" for none), to the generated files
+// freshNames of m. A declaration that still has the text the generator gave
+// it is the generator's: it is rewritten, or removed when the contract no
+// longer has it. Any other declaration is a hand's and stays; one the
+// generator would now write differently is a finding.
+func PlanSurface(dir string, m GenMarker, freshNames []string, freshTexts []string, diskNames []string, diskTexts []string, markerText string, accept SurfaceAccept) SurfacePlan fails BadMarker {
+	let fresh = try markerFilesOf(freshNames, freshTexts)
+	let disk = try markerFilesOf(diskNames, diskTexts)
+	let base = try markerBaseOf(markerText, fresh, freshNames, freshTexts, disk, diskNames, diskTexts)
+	let freshAt = markerPiecesOf(fresh)
+	let diskAt = markerPiecesOf(disk)
+	let promises = markerPromises(fresh)
+	let mut findings = []SurfaceFinding{}
+	let mut used = []string{}
+	let chosen = func(names []string, path string, key string) bool {
+		for name in names {
+			if name == key || name == path+":"+key {
+				used = used.Append(name)
+				return true
+			}
+		}
+		false
+	}
+	// write holds the generator's text for a declaration in place, drop what
+	// goes, hand what stays a person's, added what no file has.
+	let mut write = Map[string, bool]{}
+	let mut drop = Map[string, bool]{}
+	let mut hand = Map[string, bool]{}
+	let mut added = Map[string, bool]{}
+	let mut records = []MarkerDecl{}
+	for f in fresh {
+		for want in f.pieces {
+			let was = base.decls.Get(want.key)
+			let old = option.GetOr(was, MarkerDecl{Key: want.key, Digest: "", Accepted: ""})
+			let wasDigest = old.Digest
+			let accepted = old.Accepted
+			let mut record = MarkerDecl{Key: want.key, Digest: want.digest, Accepted: ""}
+			match diskAt.Get(want.key) {
+			case option.None:
+				let path = dir + "/" + f.name
+				if wasDigest == "" {
+					added = added.Put(want.key, true)
+				} else if accepted == markerAbsent && wasDigest == want.digest {
+					record.Accepted = markerAbsent
+				} else if chosen(accept.Take, path, want.key) {
+					added = added.Put(want.key, true)
+				} else if chosen(accept.Keep, path, want.key) {
+					record.Accepted = markerAbsent
+				} else {
+					findings = findings.Append(SurfaceFinding{Path: path, Decl: want.key, Why: "the surface lacks it, and the contract has it"})
+				}
+			case option.Some{Value: have}:
+				let path = dir + "/" + have.file
+				let promise = markerHas(promises, want.key)
+				if have.digest == want.digest {
+					records = records.Append(record)
+					continue
+				}
+				if have.digest == wasDigest {
+					write = write.Put(want.key, true)
+				} else if wasDigest == want.digest && (!promise || accepted == have.digest) {
+					hand = hand.Put(want.key, true)
+					record.Accepted = accepted
+				} else if chosen(accept.Take, path, want.key) {
+					write = write.Put(want.key, true)
+				} else if chosen(accept.Keep, path, want.key) {
+					hand = hand.Put(want.key, true)
+					record.Accepted = if promise { have.digest } else { "" }
+				} else {
+					let why = if wasDigest == want.digest {
+						"a law's text (or a helper only laws use) differs from the generated one and is not accepted by name"
+					} else if wasDigest != "" {
+						"changed by hand and its operation changed: was " + wasDigest + ", would be\n" + want.text
+					} else if base.known {
+						"written by hand, and the generator now writes a declaration of this name: would be\n" + want.text
+					} else {
+						"differs from the generated text, and " + MarkerFileName + " does not record which side changed it: would be\n" + want.text
+					}
+					findings = findings.Append(SurfaceFinding{Path: path, Decl: want.key, Why: why})
+				}
+			}
+			records = records.Append(record)
+		}
+	}
+	for f in disk {
+		for have in f.pieces {
+			if option.IsSome(freshAt.Get(have.key)) {
+				continue
+			}
+			let path = dir + "/" + f.name
+			match base.decls.Get(have.key) {
+			case option.None:
+				hand = hand.Put(have.key, true)
+			case option.Some{Value: was}:
+				if was.Digest == have.digest || chosen(accept.Take, path, have.key) {
+					drop = drop.Put(have.key, true)
+				} else if chosen(accept.Keep, path, have.key) {
+					hand = hand.Put(have.key, true)
+				} else {
+					findings = findings.Append(SurfaceFinding{Path: path, Decl: have.key, Why: "changed by hand and its operation is gone: was " + was.Digest + ", would be removed"})
+				}
+			}
+		}
+	}
+	let mut plan = SurfacePlan{Dir: dir, Names: []string{}, Texts: []string{}, Removed: []string{}, Stale: []string{}, Findings: findings, Used: used}
+	let mut names = []string{}
+	for f in disk {
+		names = names.Append(f.name)
+	}
+	for f in fresh {
+		names = slices.AppendUnique(names, f.name)
+	}
+	for name in slices.Sort(names) {
+		let have = option.GetOr(slices.Find(disk, func(f markerFile) bool { f.name == name }), markerFile{name: name, preamble: "", imports: []markerImport{}, pieces: []markerPiece{}})
+		let want = option.GetOr(slices.Find(fresh, func(f markerFile) bool { f.name == name }), markerFile{name: name, preamble: "", imports: []markerImport{}, pieces: []markerPiece{}})
+		let mut changed = []string{}
+		let mut pieces = []markerPiece{}
+		let mut plain = true
+		for d in have.pieces {
+			if markerHas(drop, d.key) {
+				changed = changed.Append(d.key)
+				continue
+			}
+			match freshAt.Get(d.key) {
+			case option.Some{Value: w}:
+				if markerHas(write, d.key) {
+					changed = changed.Append(d.key)
+					pieces = pieces.Append(markerPiece{..w, raw: "\n\n" + w.text})
+				} else {
+					pieces = pieces.Append(markerPiece{..d, quals: if markerHas(hand, d.key) { d.quals } else { w.quals }})
+				}
+				plain = plain && w.file == name
+			case option.None:
+				pieces = pieces.Append(d)
+			}
+			plain = plain && !markerHas(hand, d.key)
+		}
+		for i, w in want.pieces {
+			if !markerHas(added, w.key) {
+				continue
+			}
+			changed = changed.Append(w.key)
+			let mut at = pieces.Len()
+			let mut before = i - 1
+			for before >= 0 {
+				let k = slices.IndexFunc(pieces, func(d markerPiece) bool { d.key == want.pieces[before].key })
+				if k >= 0 {
+					at = k + 1
+					break
+				}
+				before = before - 1
+			}
+			pieces = pieces.Slice(0, at).Append(markerPiece{..w, raw: "\n\n" + w.text}).Concat(pieces.Slice(at, pieces.Len()))
+		}
+		// The imports the generator's declarations in this file need, by the
+		// file each was generated in.
+		let mut needed = []markerImport{}
+		for d in pieces {
+			if markerHas(hand, d.key) {
+				continue
+			}
+			match freshAt.Get(d.key) {
+			case option.Some{Value: w}:
+				for f in fresh {
+					if f.name == w.file {
+						for use in f.imports {
+							if markerHas(w.quals, use.name) && !slices.Any(needed, func(n markerImport) bool { n.name == use.name }) {
+								needed = needed.Append(use)
+							}
+						}
+					}
+				}
+			case option.None:
+			}
+		}
+		let mut moved = false
+		for use in needed {
+			let had = slices.Find(have.imports, func(h markerImport) bool { h.name == use.name })
+			match had {
+			case option.None:
+				moved = true
+			case option.Some{Value: h}:
+				if h.path != use.path {
+					moved = true
+					for d in pieces {
+						let path = dir + "/" + name
+						if markerHas(hand, d.key) && markerHas(d.quals, use.name) && !chosen(accept.Keep, path, d.key) {
+							plan.Findings = plan.Findings.Append(SurfaceFinding{Path: path, Decl: d.key, Why: "changed by hand, and the name " + use.name + " it uses is now \"" + use.path + "\", was \"" + h.path + "\""})
+						}
+					}
+				}
+			}
+		}
+		if changed.Len() == 0 && !moved && slices.Contains(diskNames, name) {
+			continue
+		}
+		plan.Stale = plan.Stale.Append(dir + "/" + name + (if changed.Len() == 0 { "" } else { " (" + strings.Join(changed, ", ") + ")" }))
+		if pieces.Len() == 0 && !slices.Contains(freshNames, name) {
+			plan.Removed = plan.Removed.Append(name)
+			continue
+		}
+		plan.Names = plan.Names.Append(name)
+		if plain && pieces.Len() == want.pieces.Len() {
+			plan.Texts = plan.Texts.Append(freshTexts[slices.Index(freshNames, name)])
+			continue
+		}
+		// The generator's imports come in its order, then what only the
+		// hand's declarations use.
+		let mut imports = []string{}
+		for n in want.imports.Concat(needed) {
+			if slices.Any(needed, func(u markerImport) bool { u.name == n.name && u.path == n.path }) {
+				let had = slices.Find(have.imports, func(h markerImport) bool { h.name == n.name && h.path == n.path })
+				imports = slices.AppendUnique(imports, option.GetOr(had, n).text)
+			}
+		}
+		for h in have.imports {
+			if !slices.Any(needed, func(n markerImport) bool { n.name == h.name }) && slices.Any(pieces, func(d markerPiece) bool { markerHas(d.quals, h.name) }) {
+				imports = imports.Append(h.text)
+			}
+		}
+		let mut body = (if have.preamble == "" { "" } else { have.preamble + "\n\n" }) + strings.Join(imports, "\n") + "\n"
+		for d in pieces {
+			body = body + d.raw
+		}
+		let printed = format.Source(body+"\n", 0) catch {
+		case format.SyntaxFailure as e:
+			return BadMarker{Reason: dir + "/" + name + ": the regenerated file does not parse: " + e.Message}
+		case format.OutputLimit:
+			return BadMarker{Reason: dir + "/" + name + ": the regenerated file exceeds the formatter's limit"}
+		}
+		plan.Texts = plan.Texts.Append(printed)
+	}
+	let next = FormatMarker(Stamp(m, freshNames, freshTexts)) + FormatMarkerDecls(records)
+	if next != markerText {
+		plan.Names = plan.Names.Append(MarkerFileName)
+		plan.Texts = plan.Texts.Append(next)
+		plan.Stale = plan.Stale.Append(dir + "/" + MarkerFileName)
+	}
+	plan.Used = used
+	plan
 }
 
 // MarkerRoundTrips: ParseMarker(FormatMarker(Stamp(...))) preserves every
