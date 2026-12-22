@@ -1,0 +1,121 @@
+import embed
+import exec
+import fs
+import os
+import strings
+
+// The loaders of tools/ts, each as its committed copy: embed.File reads
+// nothing out of its package. hygiene.TsLoaderCopyFindings holds the copies
+// equal to their sources, and the four r3 rows of the ledger copy the
+// mutated source over them before the law runs.
+let loadersProject = embed.File[string]("testdata/loaders/ts/project.mjs")
+let loadersBun = embed.File[string]("testdata/loaders/ts/bun.mjs")
+let loadersNode = embed.File[string]("testdata/loaders/ts/node.mjs")
+let loadersVite = embed.File[string]("testdata/loaders/ts/vite.mjs")
+let loadersEsbuild = embed.File[string]("testdata/loaders/ts/esbuild.mjs")
+
+// What runs them: the module that prints a contract, the stand-in for
+// effect, and the hosts of the two plugins.
+let loadersPrint = embed.File[string]("testdata/loaders/print.mjs")
+let loadersEffect = embed.File[string]("testdata/loaders/effect.mjs")
+let loadersViteHost = embed.File[string]("testdata/loaders/vite-host.mjs")
+let loadersEsbuildHost = embed.File[string]("testdata/loaders/esbuild-host.mjs")
+
+// loadersErgo is the ergo the loaders start: it answers the one command
+// tools/ts/project.mjs may give for the contract, with its projection.
+let loadersErgo = "#!/bin/sh\n[ \"$#\" = 3 ] && [ \"$1 $2\" = 'tsmap --emit-js' ] && [ \"$3\" = \"$PWD/contract.ergo\" ] || { echo \"unexpected: $*\" >&2; exit 2; }\ncat projection.mjs\n"
+
+// loadersSuite runs the TypeScript loaders on the host's bun and node.
+type loadersSuite {
+	// loadersRun is "" when every loader gives the contract the
+	// projection itself gives, else what differed or what is missing.
+	loadersRun(swap bool) string,
+
+	// LoadersGiveTheProjection: the bun, node, vite and esbuild adapters of
+	// tools/ts, each run by its host on one Ergo contract, give the schemas
+	// Project's JavaScript gives when it is imported with no loader. It
+	// starts programs because only bun and node run a loader; a host
+	// without one of them fails the law by its name.
+	law LoadersGiveTheProjection(swap bool) {
+		assert loadersRun(swap) == ""
+		true
+	},
+}
+
+type loadersHost { env Map[string, string], writes fs.Host, runner exec.Host } implements loadersSuite
+
+func loadersRun(h loadersHost, swap bool) string {
+	let (pkg, _, _) = drawnPackage(1, 1, swap)
+	let projection = Project(pkg, "", Options{JavaScript: true, Encoding: ""}) catch {
+	case ProjectionFailure as f:
+		return f.Message
+	}
+	let files = [](string, string){
+		("contract.ergo", "type Rec0 { Alpha string, Beta int }\n"),
+		("projection.mjs", projection.Text),
+		("ergo", loadersErgo),
+		("print.mjs", loadersPrint),
+		("vite-host.mjs", loadersViteHost),
+		("esbuild-host.mjs", loadersEsbuildHost),
+		("ts/project.mjs", loadersProject),
+		("ts/bun.mjs", loadersBun),
+		("ts/node.mjs", loadersNode),
+		("ts/vite.mjs", loadersVite),
+		("ts/esbuild.mjs", loadersEsbuild),
+		("node_modules/effect/package.json", "{\"name\":\"effect\",\"exports\":{\".\":\"./effect.mjs\",\"./rpc\":\"./effect.mjs\"}}\n"),
+		("node_modules/effect/effect.mjs", loadersEffect),
+	}
+	for dir in []string{"ts", "node_modules/effect"} {
+		h.writes.MkdirAll(dir) catch {
+		case fs.Denied, fs.Failed:
+			return "cannot make " + dir
+		}
+	}
+	for file in files {
+		let (name, text) = file
+		h.writes.WriteFile(name, text) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return "cannot write " + name
+		}
+	}
+	let _ = loadersOutput(h, "chmod", []string{"+x", "ergo"})
+	let want = loadersOutput(h, "node", []string{"--input-type=module", "--eval", "import * as c from './projection.mjs'; console.log(JSON.stringify({ ...c }))"})
+	if !strings.HasPrefix(want, "{\"Rec0\":") {
+		return "the projection itself: " + want
+	}
+	let mut problems = []string{}
+	for run in [](string, string, []string){
+		("bun", "bun", []string{"--preload", "./ts/bun.mjs", "print.mjs"}),
+		("node", "node", []string{"--import", "./ts/node.mjs", "print.mjs"}),
+		("vite", "node", []string{"vite-host.mjs"}),
+		("esbuild", "bun", []string{"esbuild-host.mjs"}),
+	} {
+		let (loader, program, args) = run
+		let got = loadersOutput(h, program, args)
+		if got != want {
+			problems = problems.Append(loader + " gave " + got + " for " + want)
+		}
+	}
+	strings.Join(problems, "\n")
+}
+
+// loadersOutput is what program prints when it exits 0, else why it did not.
+func loadersOutput(h loadersHost, program string, args []string) string {
+	let r = h.runner.Run(exec.New(program, args).WithEnvFrom(h.env).WithEnv("ERGO", "./ergo")) catch {
+	case exec.NotFound:
+		return "the TypeScript loaders need " + program + ", which is not on the PATH"
+	case exec.Denied:
+		return program + " may not run"
+	case exec.Failed as f:
+		return program + ": " + f.Reason
+	}
+	if r.Status == 0 { r.Stdout } else { "exit \(r.Status): " + r.Stderr }
+}
+
+let loadersOnHost = context needs os.TestAmbient {
+	loadersSuite: loadersHost{
+		env:    os.NewTestHost().Environ(),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+	},
+}

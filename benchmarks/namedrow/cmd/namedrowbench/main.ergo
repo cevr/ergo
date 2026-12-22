@@ -2,7 +2,7 @@
 // a call that fails one of sql's six transaction failures, caught and
 // matched, with the row named (`Lost`, Go's error since NR1) and spelled, and
 // caught whole as the name (match),
-// each against its hand Go twin in ../../testdata/control, which tests the
+// each against its hand Go twin in benchmarks/rivals/go/namedrow/control, which tests the
 // error with a type switch (the floor); a workload per kind in ../../KIND (ergo record of the native-route binary on benchmarks/namedrow/KIND).
 //
 //	namedrowbench bench KIND N

@@ -108,6 +108,30 @@
       "killers": [
         "std/llm/recorded:law:FileIsTheRecording"
       ]
+    },
+    {
+      "name": "llm-digest-forgets-the-reasoning-text",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "std/llm/recorded/recorded.ergo",
+      "decl": "form",
+      "from": "piece(p.Text)).Append(piece(p.Opaque))",
+      "to": "piece(\"\")).Append(piece(p.Opaque))",
+      "rule": "Two requests that differ in a reply's reasoning alone have two digests.",
+      "killers": [
+        "std/llm/recorded:law:DigestNamesAReplysReasoning"
+      ]
+    },
+    {
+      "name": "llm-digest-moves-for-a-reply-with-no-reasoning",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "std/llm/recorded/recorded.ergo",
+      "decl": "form",
+      "from": "if ps.Len() == 0 {",
+      "to": "if false && ps.Len() == 0 {",
+      "rule": "A reply with no reasoning keeps the digest it had before reasoning had a place.",
+      "killers": [
+        "std/llm/recorded:law:DigestNamesAReplysReasoning"
+      ]
     }
   ]
 }

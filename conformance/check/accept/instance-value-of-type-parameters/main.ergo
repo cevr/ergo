@@ -1,0 +1,17 @@
+// An instance value written at the enclosing function's own type and row
+// parameters (std/ui/session.ergo: noExit[S, E, D, F]) has a type, as its
+// closed instance has: the self-hosted checker left every instance value
+// of a function with a row parameter untyped, and the native route then
+// refused the program that passed one.
+type Held[S, F] { Exit func(s S, g func() int fails F) int fails F }
+
+func pick[S, F](s S, g func() int fails F) int fails F { try g() }
+
+func outer[S, F](s S, g func() int fails F) int fails F {
+	let h = Held[S, F]{Exit: pick[S, F]}
+	try h.Exit(s, g)
+}
+
+law AnInstanceValueRunsAtTheEnclosingParameters(n int) {
+	outer("s", func() int { n }) == n
+}

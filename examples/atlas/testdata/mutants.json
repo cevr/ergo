@@ -11,6 +11,51 @@
       "killers": [
         "examples/atlas/settings:law:ConfigParsingAndStaticHost"
       ]
+    },
+    {
+      "name": "atlas-daemon-tree-report-prints-on-a-terminal",
+      "origin": "wf10 ATLAS-REX-TERMINAL-REPORTS-CASE-ENDS-WITH-ITS-EXPECTED-LINES r1",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "decl": "daemonTreeReport",
+      "from": "\tif !errs.IsTerminal() {\n",
+      "to": "\tif true {\n",
+      "rule": "On a terminal the daemon speaks through its board: the supervision tree's log lines go only to a standard error that is a pipe or a file.",
+      "killers": [
+        "examples/atlas:case:rex-terminal-reports"
+      ]
+    },
+    {
+      "name": "atlas-daemon-binds-the-scripted-kernel-port",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-FROM-A-SCRIPTED-TURN-IN-A-DRILL-CASE",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "from": "\t\twith context { tools.KernelPort: served.Port } {\n",
+      "to": "\t\twith context { tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})} } {\n",
+      "rule": "atlas serve runs the cells of the threads it serves on its served kernel port, in a worker under the daemon's handle-kernel-sup (cases/served-cell-runs-in-a-worker-under-the-tree: the worker's line and the mark only the worker process holds).",
+      "killers": [
+        "examples/atlas:case:served-cell-runs-in-a-worker-under-the-tree"
+      ]
+    },
+    {
+      "name": "atlas-daemon-quiesce-drops-the-drain",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-FROM-A-SCRIPTED-TURN-IN-A-DRILL-CASE",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "from": "\t\t\tserved.Cells.Drain()\n",
+      "to": "",
+      "rule": "A cutover's quiesce drains the daemon's kernel cells: handle-kernel-sup runs no worker when the sockets are handed over (cases/served-cell-runs-in-a-worker-under-the-tree: the drained line).",
+      "killers": [
+        "examples/atlas:case:served-cell-runs-in-a-worker-under-the-tree"
+      ]
+    },
+    {
+      "name": "atlas-served-cell-drill-waits-past-a-failed-pass",
+      "origin": "ATLAS-A-SERVED-CELL-RUNS-FROM-A-SCRIPTED-TURN-IN-A-DRILL-CASE",
+      "file": "examples/atlas/drill/served_cell.ergo",
+      "from": "\tservedCellStuck{Why: line}\n",
+      "to": "\tservedCellNothing\n",
+      "rule": "The drill's wait for its unit run ends at the daemon worker's first line, also one that says the run failed or was left standing (law TheDrillsWaitEndsAtTheWorkersFirstLine).",
+      "killers": [
+        "examples/atlas/drill:law:TheDrillsWaitEndsAtTheWorkersFirstLine"
+      ]
     }
   ]
 }

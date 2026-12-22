@@ -1,0 +1,10 @@
+// Exercise the hub's generated Client over Call and a Stack over the
+// memory providers, so the Api's laws run at the Client too.
+import github.com/cevr/ergo/modules/infra/api
+import github.com/cevr/ergo/modules/infra/memory
+
+let onMemory = context { api.Api: api.New(memory.NewSites().Deployment(), memory.SiteText) }
+
+let overHub = context { onMemory, replace api.Api: apiOver() }
+
+func apiOver() Client needs api.Api { ClientInForce() }
