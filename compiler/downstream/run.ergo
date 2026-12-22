@@ -336,7 +336,7 @@ func dsCheckPin(ergoBin string, cache string, tempDir string, p Pin) bool needs 
 	let src = dsEntry(cache, p)
 	let present = dsIsDir(src)
 	if !present {
-		io.Stdout.Println("FAIL " + p.Name + " " + short + ": not in the cache (" + src + "); run go run ./scripts/downstream fetch")
+		io.Stdout.Println("FAIL " + p.Name + " " + short + ": not in the cache (" + src + "); run bin/ergo run ./compiler/cmd/downstream fetch")
 		return false
 	}
 	let scratch = fs.MkdirTemp(tempDir, "ergo-downstream-") catch {
@@ -714,7 +714,7 @@ law DownstreamRunnerHoldsCacheAndLegsLaw(seed uint64) {
 		return false
 	}
 	let (missingCode, missingOut) = dsRun(checkArgs, env, missing, dsLegScript(ergoBin, binDir, "skip fx slow\n", 0, ""))
-	let missingWant = "FAIL fx " + short + ": not in the cache (/cache/fx@" + commit + "); run go run ./scripts/downstream fetch\ndownstream: FAIL (1 of 1 pins)\n"
+	let missingWant = "FAIL fx " + short + ": not in the cache (/cache/fx@" + commit + "); run bin/ergo run ./compiler/cmd/downstream fetch\ndownstream: FAIL (1 of 1 pins)\n"
 	if missingCode != 1 || missingOut != missingWant {
 		return false
 	}

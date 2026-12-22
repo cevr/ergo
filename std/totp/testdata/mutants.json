@@ -10,7 +10,8 @@
       "to": "let off = int(tag[0] & byte(15))",
       "rule": "RFC 4226 5.3 takes the truncation offset from the tag's last byte's low four bits; the first byte's give another offset and another number.",
       "killers": [
-        "std/totp:law:HotpAgreesWithGo"
+        "std/totp:law:HotpAgreesWithGo",
+        "std/totp:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -95,6 +96,18 @@
       "rule": "stdlib.md totp 2: Verify hashes every step of the window whether or not one matched, so its work, and so its time, says nothing of which step matched.",
       "killers": [
         "std/totp:law:SameWorkForEveryCode"
+      ]
+    },
+    {
+      "name": "totp-recorded-counter-high-half-dropped",
+      "origin": "STD-TOTP-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/totp/native.ergo",
+      "decl": "hotpNumberBody",
+      "from": "msg = msg.Append(byte((counter >> int64(56-8*i)) & 0xff))",
+      "to": "msg = msg.Append(byte(((counter & 0xffffffff) >> int64(56-8*i)) & 0xff))",
+      "rule": "RFC 4226 5.2 hashes the counter as eight bytes; RFC 6238's test times all fit the low four, so only a recorded counter past 32 bits shows the high four dropped.",
+      "killers": [
+        "std/totp:law:AgreesWithRecordedGo"
       ]
     }
   ]

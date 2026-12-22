@@ -937,6 +937,7 @@ static ErgoExecRun run_cmd(XCmd *c, const XSandbox *sb) {
         /* No pidfd (a kernel before 5.3): the leader's end is the streams'. */
         deadline = INT64_MAX;
     }
+    ergo_stdout_flush();
     while (out_open || err_open || !exited) {
         XPoll fds[4];
         int64_t nf = 0;
@@ -1486,6 +1487,9 @@ static bool try_reap(int64_t pid, int64_t start, bool wait, int64_t *status, int
     }
     int32_t st = 0;
     int64_t r;
+    if (wait) {
+        ergo_stdout_flush();
+    }
     do {
         r = sys(X_WAIT4, pid, (int64_t)(uintptr_t)&st, wait ? 0 : XE_WNOHANG, 0, 0);
     } while (r == -XE_EINTR);
@@ -1546,6 +1550,7 @@ ErgoExecOutcome ergo_exec_wait_detached(int64_t pid, int64_t start) {
         return outcome(2, 0, 0, true, "process exited or start time mismatch");
     }
     /* Not this process's child: its pidfd tells its end. */
+    ergo_stdout_flush();
     int64_t pidfd = sys(X_PIDFD_OPEN, pid, 0, 0, 0, 0);
     if (pidfd >= 0) {
         if (start != 0 && !running(pid, start)) {
@@ -1791,6 +1796,9 @@ static bool run_await_exit(XRun *r, int64_t ns) {
             t.sec = left / 1000000000;
             t.nsec = left % 1000000000;
             tp = &t;
+        }
+        if (ns != 0) {
+            ergo_stdout_flush();
         }
         int64_t got = sys(X_PPOLL, (int64_t)(uintptr_t)fds, nf, (int64_t)(uintptr_t)tp, 0, 8);
         if (got == -XE_EINTR) {
@@ -2297,6 +2305,7 @@ ErgoExecNext ergo_exec_running_next(void *h) {
                 fds[nf++].revents = 0;
             }
         }
+        ergo_stdout_flush();
         int64_t got = sys(X_PPOLL, (int64_t)(uintptr_t)fds, nf, 0, 0, 8);
         if (got == -XE_EINTR || got == 0) {
             continue;
@@ -2534,6 +2543,7 @@ int64_t ergo_exec_fd_read(int64_t fd, uint8_t *buf, int64_t cap, int64_t *nread)
     uint8_t dummy = 0;
     uintptr_t ptr = buf != NULL ? (uintptr_t)buf : (uintptr_t)&dummy;
     int64_t r;
+    ergo_stdout_flush();
     do {
         r = sys(X_READ, fd, (int64_t)ptr, cap, 0, 0);
     } while (r == -XE_EINTR);
