@@ -1,0 +1,372 @@
+// Go's tasks.Race answers, rowT once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-TASKS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an authored
+// list of schedules in which no two blocks end at the same instant: a tie is
+// decided by the host's scheduling, so it has no one answer to record.
+
+import scope
+import strings
+import sync
+import task
+import testing
+import time
+
+
+// rowTOdd is the failure a rowT block fails with, carrying the
+// block's index.
+type rowTOdd { N int }
+
+// rowTLinger is how long the exit action of an 's' block runs.
+let rowTLinger = 50ns
+
+// rowTEnds is n ends, each "-": no exit action has run.
+func rowTEnds(n int) []string {
+	let mut out = []string{}
+	for _ in 0..n {
+		out = out.Append("-")
+	}
+	out
+}
+
+// rowTBlocks is the race's blocks: block i sleeps sleeps[i], then ends
+// as the letter kinds[i] says (testdata/go-answers.txt). Each writes the
+// virtual time its exit action ended at in ends.
+func rowTBlocks(kinds string, sleeps []int, start time.Time, ends sync.Ref[[]string]) []func() int fails rowTOdd needs time.Scheduler | time.Clock {
+	let mut blocks = []func() int fails rowTOdd needs time.Scheduler | time.Clock{}
+	for i in 0..sleeps.Len() {
+		let idx = i
+		let kind = kinds[idx]
+		let d = duration(int64(sleeps[idx]))
+		blocks = blocks.Append(func() int fails rowTOdd needs time.Scheduler | time.Clock {
+			scope.OnExit() {
+				if kind == 's' {
+					time.Scheduler.Sleep(rowTLinger)
+				}
+				let at = int64(time.Clock.Now().Sub(start))
+				ends.Update(func(es []string) []string {
+					let mut out = es
+					out[idx] = "\(at)"
+					out
+				})
+				if kind == 'x' {
+					let _ = sleeps[sleeps.Len()*2+idx]
+				}
+			}
+			time.Scheduler.Sleep(d)
+			if kind == 'f' {
+				fail rowTOdd{N: idx}
+			}
+			if kind == 'd' {
+				let _ = sleeps[sleeps.Len()+idx]
+			}
+			idx + 100
+		})
+	}
+	blocks
+}
+
+// rowTReason is a defect's reason without the "die at FILE:L:C: " a die
+// of Ergo source begins with: Go's own body had no such position to record.
+func rowTReason(reason string) string {
+	if !strings.HasPrefix(reason, "die at ") {
+		return reason
+	}
+	let parts = strings.Split(reason, ": ")
+	strings.Join(parts[1:], ": ")
+}
+
+// rowTRace runs the race of the blocks on a task of its own under a
+// fresh virtual clock and gives its outcome, each block's exit time and the
+// time the race took, tab separated as the rowT file writes them.
+func rowTRace(kinds string, sleeps []int) string {
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let start = time.Clock.Now()
+		let ends = sync.NewRef[[]string](rowTEnds(sleeps.Len()))
+		let blocks = rowTBlocks(kinds, sleeps, start, ends)
+		let t = task.Go(func() int fails rowTOdd needs time.Scheduler | time.Clock defects { raceBody(blocks) })
+		let outcome = match task.ExitOf(t) {
+		case task.Done[int] as d:
+			"value \(d.Value)"
+		case task.Failed[rowTOdd] as f:
+			"fail \(f.Error.N)"
+		case task.Defected as d:
+			"defect \(rowTReason(d.Reason))"
+		case task.Stopped:
+			"stopped"
+		}
+		let took = int64(time.Clock.Now().Sub(start))
+		"\(outcome)\t\(strings.Join(ends.Get(), ","))\t\(took)"
+	}
+}
+
+// rowTSleeps reads a comma separated list of decimal sleeps; "-" is
+// the empty list.
+func rowTSleeps(s string) []int {
+	let mut out = []int{}
+	if s == "-" {
+		return out
+	}
+	for part in strings.Split(s, ",") {
+		let mut v = 0
+		for i in 0..part.Len() {
+			v = v*10 + int(part[i]-'0')
+		}
+		out = out.Append(v)
+	}
+	out
+}
+
+test Row00 {
+	assert rowTRace("", rowTSleeps("-")) == "defect tasks.Race: no blocks to race\t\t0"
+}
+
+test Row01 {
+	assert rowTRace("v", rowTSleeps("7")) == "value 100\t7\t7"
+}
+
+test Row02 {
+	assert rowTRace("f", rowTSleeps("7")) == "fail 0\t7\t7"
+}
+
+test Row03 {
+	assert rowTRace("d", rowTSleeps("7")) == "defect runtime error: index out of range [1] with length 1\t7\t7"
+}
+
+test Row04 {
+	assert rowTRace("x", rowTSleeps("7")) == "defect runtime error: index out of range [2] with length 1\t7\t7"
+}
+
+test Row05 {
+	assert rowTRace("s", rowTSleeps("7")) == "value 100\t57\t57"
+}
+
+test Row06 {
+	assert rowTRace("vv", rowTSleeps("3,9")) == "value 100\t3,3\t3"
+}
+
+test Row07 {
+	assert rowTRace("vv", rowTSleeps("9,3")) == "value 101\t3,3\t3"
+}
+
+test Row08 {
+	assert rowTRace("vf", rowTSleeps("3,9")) == "value 100\t3,3\t3"
+}
+
+test Row09 {
+	assert rowTRace("vf", rowTSleeps("9,3")) == "fail 1\t3,3\t3"
+}
+
+test Row10 {
+	assert rowTRace("fv", rowTSleeps("3,9")) == "fail 0\t3,3\t3"
+}
+
+test Row11 {
+	assert rowTRace("fv", rowTSleeps("9,3")) == "value 101\t3,3\t3"
+}
+
+test Row12 {
+	assert rowTRace("ff", rowTSleeps("3,9")) == "fail 0\t3,3\t3"
+}
+
+test Row13 {
+	assert rowTRace("ff", rowTSleeps("9,3")) == "fail 1\t3,3\t3"
+}
+
+test Row14 {
+	assert rowTRace("dv", rowTSleeps("3,9")) == "defect runtime error: index out of range [2] with length 2\t3,3\t3"
+}
+
+test Row15 {
+	assert rowTRace("dv", rowTSleeps("9,3")) == "value 101\t3,3\t3"
+}
+
+test Row16 {
+	assert rowTRace("vd", rowTSleeps("3,9")) == "value 100\t3,3\t3"
+}
+
+test Row17 {
+	assert rowTRace("vd", rowTSleeps("9,3")) == "defect runtime error: index out of range [3] with length 2\t3,3\t3"
+}
+
+test Row18 {
+	assert rowTRace("df", rowTSleeps("3,9")) == "defect runtime error: index out of range [2] with length 2\t3,3\t3"
+}
+
+test Row19 {
+	assert rowTRace("df", rowTSleeps("9,3")) == "fail 1\t3,3\t3"
+}
+
+test Row20 {
+	assert rowTRace("dd", rowTSleeps("3,9")) == "defect runtime error: index out of range [2] with length 2\t3,3\t3"
+}
+
+test Row21 {
+	assert rowTRace("dd", rowTSleeps("9,3")) == "defect runtime error: index out of range [3] with length 2\t3,3\t3"
+}
+
+test Row22 {
+	assert rowTRace("xv", rowTSleeps("3,9")) == "defect runtime error: index out of range [4] with length 2\t3,3\t3"
+}
+
+test Row23 {
+	assert rowTRace("xv", rowTSleeps("9,3")) == "defect runtime error: index out of range [4] with length 2\t3,3\t3"
+}
+
+test Row24 {
+	assert rowTRace("vx", rowTSleeps("3,9")) == "defect runtime error: index out of range [5] with length 2\t3,3\t3"
+}
+
+test Row25 {
+	assert rowTRace("vx", rowTSleeps("9,3")) == "defect runtime error: index out of range [5] with length 2\t3,3\t3"
+}
+
+test Row26 {
+	assert rowTRace("fx", rowTSleeps("3,9")) == "defect runtime error: index out of range [5] with length 2\t3,3\t3"
+}
+
+test Row27 {
+	assert rowTRace("xf", rowTSleeps("9,3")) == "defect runtime error: index out of range [4] with length 2\t3,3\t3"
+}
+
+test Row28 {
+	assert rowTRace("sv", rowTSleeps("3,9")) == "value 101\t53,9\t53"
+}
+
+test Row29 {
+	assert rowTRace("sv", rowTSleeps("9,3")) == "value 101\t53,3\t53"
+}
+
+test Row30 {
+	assert rowTRace("vs", rowTSleeps("3,9")) == "value 100\t3,53\t53"
+}
+
+test Row31 {
+	assert rowTRace("vs", rowTSleeps("9,3")) == "value 100\t9,53\t53"
+}
+
+test Row32 {
+	assert rowTRace("sf", rowTSleeps("9,3")) == "fail 1\t53,3\t53"
+}
+
+test Row33 {
+	assert rowTRace("sd", rowTSleeps("9,3")) == "defect runtime error: index out of range [3] with length 2\t53,3\t53"
+}
+
+test Row34 {
+	assert rowTRace("vvv", rowTSleeps("1,2,3")) == "value 100\t1,1,1\t1"
+}
+
+test Row35 {
+	assert rowTRace("vvv", rowTSleeps("2,1,3")) == "value 101\t1,1,1\t1"
+}
+
+test Row36 {
+	assert rowTRace("vvv", rowTSleeps("3,2,1")) == "value 102\t1,1,1\t1"
+}
+
+test Row37 {
+	assert rowTRace("fvd", rowTSleeps("5,6,4")) == "defect runtime error: index out of range [5] with length 3\t4,4,4\t4"
+}
+
+test Row38 {
+	assert rowTRace("dfv", rowTSleeps("6,4,5")) == "fail 1\t4,4,4\t4"
+}
+
+test Row39 {
+	assert rowTRace("vdf", rowTSleeps("4,5,6")) == "value 100\t4,4,4\t4"
+}
+
+test Row40 {
+	assert rowTRace("svv", rowTSleeps("90,20,10")) == "value 102\t60,10,10\t60"
+}
+
+test Row41 {
+	assert rowTRace("svv", rowTSleeps("90,10,20")) == "value 101\t60,10,10\t60"
+}
+
+test Row42 {
+	assert rowTRace("sfv", rowTSleeps("90,20,10")) == "value 102\t60,10,10\t60"
+}
+
+test Row43 {
+	assert rowTRace("svf", rowTSleeps("90,20,10")) == "fail 2\t60,10,10\t60"
+}
+
+test Row44 {
+	assert rowTRace("sdv", rowTSleeps("90,20,10")) == "value 102\t60,10,10\t60"
+}
+
+test Row45 {
+	assert rowTRace("ssv", rowTSleeps("90,95,10")) == "value 102\t60,60,10\t60"
+}
+
+test Row46 {
+	assert rowTRace("vss", rowTSleeps("10,90,95")) == "value 100\t10,60,60\t60"
+}
+
+test Row47 {
+	assert rowTRace("sxv", rowTSleeps("90,95,10")) == "defect runtime error: index out of range [7] with length 3\t60,10,10\t60"
+}
+
+test Row48 {
+	assert rowTRace("vfvfv", rowTSleeps("10,20,30,40,50")) == "value 100\t10,10,10,10,10\t10"
+}
+
+test Row49 {
+	assert rowTRace("vfvfv", rowTSleeps("50,40,30,20,10")) == "value 104\t10,10,10,10,10\t10"
+}
+
+test Row50 {
+	assert rowTRace("vfvfv", rowTSleeps("30,20,10,50,40")) == "value 102\t10,10,10,10,10\t10"
+}
+
+test Row51 {
+	assert rowTRace("vfvfv", rowTSleeps("30,10,50,20,40")) == "fail 1\t10,10,10,10,10\t10"
+}
+
+test Row52 {
+	assert rowTRace("fsdxv", rowTSleeps("30,40,50,60,10")) == "defect runtime error: index out of range [13] with length 5\t10,60,10,10,10\t60"
+}
+
+test Row53 {
+	assert rowTRace("sfvdv", rowTSleeps("900,300,200,100,500")) == "defect runtime error: index out of range [8] with length 5\t150,100,100,100,100\t150"
+}
+
+func stopRaises(early bool) string {
+	let xs = []int{1}
+	let t = task.Go(func() int defects {
+		let bad = task.Go(func() { let _ = xs[xs.Len()] })
+		bad.Stop()
+		7
+	})
+	match task.ExitOf(t) {
+	case task.Done[int]: "done"
+	case task.Defected as d: d.Reason
+	case _: "other"
+	}
+}
+
+law StopRaisesDefect() { stopRaises(true) == "runtime error: index out of range [1] with length 1" }
+
+func stopAfterSleep(wait bool) string {
+	let clock = testing.NewVirtualClock(0)
+	let xs = []int{1}
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let t = task.Go(func() int needs time.Scheduler defects {
+			let bad = task.Go(func() { let _ = xs[xs.Len()] })
+			time.Scheduler.Sleep(5ns)
+			if wait { bad.Wait() } else { bad.Stop() }
+			7
+		})
+		match task.ExitOf(t) {
+		case task.Done[int]: "done"
+		case task.Defected as d: d.Reason
+		case _: "other"
+		}
+	}
+}
+law EndedStopRaisesDefect() { stopAfterSleep(false) == "runtime error: index out of range [1] with length 1" }
+
+law EndedWaitRaisesDefect() { stopAfterSleep(true) == "runtime error: index out of range [1] with length 1" }
