@@ -1,0 +1,17 @@
+// afterlive: a deadline on the LiveScheduler stops a sleep that outlasts it.
+import io
+import time
+import timeout
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let r = timeout.After(200ms) {
+			time.Scheduler.Sleep(2s)
+			0
+		} catch {
+		case timeout.Expired:
+			-1
+		}
+		io.Stdout.Print("after \(r)\n")
+	}
+}
