@@ -2323,13 +2323,14 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			}
 			continue
 		}
+		let argMark = t.LookupDiags.Len()
 		let mut partialWant = false
 		let want = if ok {
 			match infer.Expected(s, t.frame, frame, renamed[i+m]) {
 			case option.Some{Value: p}:
 				Exactly{T: infer.Unmarked(*s, p)}
 			case option.None:
-				if syntax.KindOf(tr, unparen(tr, a)) == syntax.KFuncLit && !hasOmittedFuncParams(tr, unparen(tr, a)) && !all && i+m < params.Len() {
+				if syntax.KindOf(tr, a) == syntax.KFuncLit && !hasOmittedFuncParams(tr, a) && !all && i+m < params.Len() {
 					match infer.PartialExpected(s, t.frame, frame, renamed[i+m]) {
 					case option.Some{Value: p}:
 						partialWant = true
@@ -2342,7 +2343,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 				}
 			}
 		} else {
-			if syntax.KindOf(tr, unparen(tr, a)) == syntax.KFuncLit && !hasOmittedFuncParams(tr, unparen(tr, a)) && !all && i+m < params.Len() {
+			if syntax.KindOf(tr, a) == syntax.KFuncLit && !hasOmittedFuncParams(tr, a) && !all && i+m < params.Len() {
 				match infer.PartialExpected(s, t.frame, frame, renamed[i+m]) {
 				case option.Some{Value: p}:
 					partialWant = true
@@ -2376,7 +2377,13 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		if fixedLit {
 			t.inferring = option.Some{false}
 		}
-		let atRes = if litArg || partialWant || fixedLit && !all {
+		// A function named where the arguments before it fixed the type is
+		// typed and unified, then assigned with the loose ones (call.go
+		// infer, callGeneric): assigned here too, one refusal reads twice.
+		let named = !isFree(want) && callNamesFunction(*s, *t, frame, tr, a, renamed, i+m, all)
+		let atRes = if named {
+			typed(s, k, t, a, if syntax.KindOf(tr, a) == syntax.KParenExpr { Free } else { want })
+		} else if litArg || partialWant || fixedLit && !all {
 			let deferHere = t.deferBranchHint
 			t.deferBranchHint = false
 			let litRes = typed(s, k, t, a, if litArg && isFree(want) { Exactly{T: infer.Unmarked(*s, renamed[i+m])} } else { want })
@@ -2393,7 +2400,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			argOk = argOk.Append(true)
 			argTypes = argTypes.Append(at.Value)
 			gotArgs = gotArgs.Append(some(at.Value))
-			if litArg || isFree(want) {
+			if litArg || named || isFree(want) {
 				loose = loose.Append(callLoose{Arg: i, T: at.Value})
 			}
 			if fixedLit && !all && syntax.KindOf(tr, a) == syntax.KFuncLit {
@@ -2417,8 +2424,15 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 					ok = false
 				case option.None:
 					ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], argForInfer, all)
-					if !ok && !t.deferLitDiag && i+m < params.Len() {
+					if !ok && !t.deferLitDiag && i+m < params.Len() && !callRefusedAt(*t, tr, a, argMark) {
 						argMismatch(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value)
+						if named && !callRefusedAt(*t, tr, a, argMark) {
+							match want {
+							case Exactly as e:
+								checkExprExpect(s, k, t, a, e.T, some(at.Value))
+							case _:
+							}
+						}
 					}
 				}
 			}
@@ -2639,15 +2653,57 @@ func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.N
 	if t.deferLitDiag || store.KindOfType(*s, underW) != store.KSig || store.KindOfType(*s, underG) != store.KSig {
 		return false
 	}
+	let takes = assignTakesWhy(s, k, *t, a, underG, w)
 	let g = callMarkedAs(s, k, underG, underW)
-	if assignRefusal(s, k, *t, a, w, g) == "" {
+	if takes == "" && assignRefusal(s, k, *t, a, w, g) == "" {
 		return false
 	}
 	let isLit = syntax.KindOf(tree(k, t.file), a) == syntax.KFuncLit
 	let shown = typePrint(*s, k, *t, w)
 	let head = if isLit { "this function literal cannot be \(shown)" } else { "cannot use \(typePrint(*s, k, *t, got)) as \(shown) in argument" }
-	misfit(k, t, a, a, "\(head): \(sigAssignWhy(*s, k, *t, g, underW, shown))")
+	misfit(k, t, a, a, "\(head): \(if takes != "" { takes } else { sigAssignWhy(*s, k, *t, g, underW, shown) })")
 	isLit
+}
+
+// callNamesFunction is whether a, the argument of the parameter at i of
+// params, is a name, in parentheses or not, given to a function type that
+// inference reads.
+func callNamesFunction(s store.Store, t Typer, frame infer.Call, tr syntax.Tree, a dense.ID[syntax.Node], params []dense.ID[store.TKey], i int, all bool) bool {
+	let kind = syntax.KindOf(tr, unparen(tr, a))
+	!all && i < params.Len() && (kind == syntax.KIdent || kind == syntax.KSelectorExpr) && store.KindOfType(s, infer.Unmarked(s, params[i])) == store.KSig && infer.Mentions(s, t.frame, frame, params[i])
+}
+
+// callRefusedAt is whether the argument a has a type refusal among the
+// findings of t from mark on.
+func callRefusedAt(t Typer, tr syntax.Tree, a dense.ID[syntax.Node], mark int) bool {
+	for i in mark..t.LookupDiags.Len() {
+		let d = t.LookupDiags[i]
+		if d.File == t.file && d.Code == "S108" && (d.At == a || d.At == unparen(tr, a)) {
+			return true
+		}
+	}
+	false
+}
+
+// FunctionArgumentFormsAreTypedAsTheirFunction: a function argument
+// written with its parameter types, in parentheses or not, a literal or a
+// name, is accepted where the arguments fix its parameter to its own type
+// and refused once where they do not or where it may defect and its
+// parameter may not: for the argument that fixes the type before it or
+// after (call.go infer, callGeneric).
+law FunctionArgumentFormsAreTypedAsTheirFunction(drawn uint8) {
+	let n = int(drawn)
+	let ty = if n%3 == 2 { "string" } else { "int" }
+	let defects = n%3 == 1
+	let lit = (n/3)%2 == 1
+	let depth = (n / 6) % 3
+	let last = (n/18)%2 == 1
+	let sig = "(x \(ty)) int\(if defects { " defects" } else { "" })"
+	let form = if lit { "func\(sig) { 1 }" } else { "named" }
+	let arg = "\(strings.Repeat("(", depth))\(form)\(strings.Repeat(")", depth))"
+	let (ps, args) = if last { ("s S, v func(x S) int", "1, \(arg)") } else { ("v func(x S) int, s S", "\(arg), 1") }
+	let ds = typerDiags("func named\(sig) { 1 }\n\nfunc hold[S](\(ps)) int { 0 }\n\nfunc use() { _ = hold(\(args)) }\n")
+	if ty == "int" && !defects { ds == "" } else { strings.Count(ds, "S108") == 1 }
 }
 
 // callMarkedAs is the signature got with want's own and entry marks on the

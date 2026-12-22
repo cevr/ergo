@@ -1,0 +1,47 @@
+// A function argument is typed and compared as stage 0 does in three forms.
+// A function literal in parentheses is the literal: its own text types it
+// before the arguments fix the type. A parameter of a function type written
+// own is a difference only where its type may hold a resource, so own on
+// plain data is none, whichever side writes it (typeops.go assignability,
+// takesEffect). A refused argument is reported once, wherever it stands.
+
+type Res { ID int } implements Closer
+
+func (r *Res) Close() {}
+
+func total(n int) int { n }
+
+func keeps(n own int) int { n }
+
+func dies(n int) int defects { n / n }
+
+func drop(r own Res) {}
+
+func hold(v func(s own int) int) int { v(1) }
+
+func holdPlain(v func(s int) int) int { v(1) }
+
+func holdRes(v func(r own Res)) {}
+
+func holdFirst[S](v func(s S) int, s S) int { v(s) }
+
+func holdLast[S](s S, v func(s S) int) int { v(s) }
+
+func holdOwn[S](v func(s own S) int, s S) int { v(s) }
+
+func main() {
+	_ = holdFirst((func(x int) int { x }), 1)
+	_ = holdLast(1, (func(x int) int { x }))
+	_ = holdFirst(((func(x int) int { x })), 1)
+	_ = hold(total)
+	_ = hold(keeps)
+	_ = hold(func(x int) int { x })
+	_ = hold(func(x own int) int { x })
+	_ = holdPlain(keeps)
+	_ = holdOwn(total, 1)
+	_ = holdOwn(keeps, 1)
+	holdRes(drop)
+	_ = holdFirst(dies, 1)
+	_ = holdLast(1, dies)
+	_ = holdLast(1, (dies))
+}
