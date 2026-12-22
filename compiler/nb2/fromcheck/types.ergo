@@ -815,9 +815,9 @@ func rowElems(pb mut Pb, t int) []int {
 // or three failures and writes it in a drawn order at each place it is
 // written: two functions that fail with it, the parameter that reads the
 // generic record, and the alias of a record's field. The caller matches
-// the field by one of four drawn forms: a binder per member, an
-// or-pattern, a field pattern with a rest, and the alias. The model
-// computes the result from the same draws.
+// the field by one of three drawn forms (a binder per member, an
+// or-pattern, a field pattern with a rest) and the alias's field by its
+// members. The model computes the result from the same draws.
 //
 // Kills 'fromcheck-types-row-arg-no-value' (a row argument is a bundle, no
 // value's type), 'fromcheck-types-row-arg-site-order' (its variants follow
