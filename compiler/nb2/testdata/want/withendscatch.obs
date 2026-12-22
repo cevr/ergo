@@ -1,0 +1,18 @@
+value literal 10
+named 10
+local 10
+nested 9
+loop 18
+ifs 9
+match 9
+failure value 9
+if failure value 9
+plain if 9
+plain match 9
+catch arm 9
+if else 9
+loop if 9
+tail with if 4
+tail if 104
+read 9
+read nested 9
