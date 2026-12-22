@@ -15,7 +15,6 @@ internal/apigen/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name u
 internal/bindc/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 internal/budget/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
 internal/cases/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
-internal/cligen/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
 internal/closure/ tool GATE-GO-RUNNER-DELETED -- ergo.work task gate run by ergo task (compiler/task)
 internal/ergobuild/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 internal/ergoversion/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
