@@ -1,0 +1,2450 @@
+import bits
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import option
+import slices
+import strconv
+import strings
+import utf8
+
+// exprTo is the local holding n's value as a want: a variant record
+// widened to its union where want is one.
+func exprTo(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
+	let l = try lowerExpr(pb, fb, n, want)
+	try coerce(pb, fb, l, want)
+}
+
+// coerce is l as a value of type want: itself when its type is want, a
+// union value when its type is a variant of want, a sub-union value widened
+// into a union that holds each of its variants (the Go route's ConvWiden).
+func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
+	let have = fb.locals[l]
+	if have == want || want < 0 {
+		return l
+	}
+	let ht = pb.tab.Types[have]
+	let wt = pb.tab.Types[want]
+	if wt.Kind == mir.KUnion {
+		for i, v in wt.Variants {
+			if v == have {
+				let d = newLocal(fb, want)
+				emit(fb, ins(mir.OVariant, d, l, i, -1))
+				return d
+			}
+		}
+		if ht.Kind == mir.KUnion {
+			if exprUnionWidens(pb, have, want, 0) {
+				return try exprWidenUnion(pb, fb, l, have, want)
+			}
+		} else {
+			let path = exprVariantPath(pb, want, have, 0)
+			if path.Len() > 0 {
+				return exprCoercePath(pb, fb, l, want, path)
+			}
+		}
+	}
+	if ht.Kind == wt.Kind && (ht.Kind == mir.KInt || ht.Kind == mir.KUint) && ht.Width == wt.Width {
+		return l
+	}
+	if ht.Key == wt.Key {
+		return l
+	}
+	if ht.Kind == mir.KParam || wt.Kind == mir.KParam {
+		return l
+	}
+	if wt.Kind == mir.KCap {
+		return try toIface(pb, fb, l, want)
+	}
+	if mir.FailsWithin(pb.tab, have, want) {
+		// A function value whose failset is within want's: the same value
+		// (a call maps its failure by type).
+		let d = newLocal(fb, want)
+		emit(fb, ins(mir.OMove, d, l, -1, -1))
+		return d
+	}
+	// A failure of the function's fails row where a value is wanted (the
+	// tail of a body or arm, refuse(…) in an int function): the function
+	// fails with it; the value after it is never read.
+	for i, f in fb.failset {
+		if have == f {
+			emit(fb, ins(mir.OFail, -1, l, i, -1))
+			label(fb, newLabel(fb))
+			let d = newLocal(fb, want)
+			emit(fb, ins(mir.OZero, d, -1, -1, -1))
+			return d
+		}
+	}
+	// A value where nothing is wanted (the tail call of a unit body or
+	// arm, whose result the checker lets the statement drop): dropped.
+	if want == mir.TUnit {
+		return unitLocal(fb)
+	}
+	// A failure no fails row lists where a law's or a test's result is
+	// wanted (return c in a catch arm of a bool law, the checker leaving
+	// its rows to the runner: types.md Laws 7): it joins the open row and
+	// the function fails with it, as the Go route's error result carries
+	// any failure out of the body (internal/stage0/lower/tests.go, "a
+	// failure escaped the test").
+	if fb.open && ht.Kind == mir.KRecord && want == fb.result && ht.Name != wt.Name {
+		fb.failset = fb.failset.Append(have)
+		emit(fb, ins(mir.OFail, -1, l, fb.failset.Len()-1, -1))
+		label(fb, newLabel(fb))
+		let d = newLocal(fb, want)
+		emit(fb, ins(mir.OZero, d, -1, -1, -1))
+		return d
+	}
+	if ht.Name == wt.Name {
+		fail refuse("coerce: \(ht.Key) to \(wt.Key)")
+	}
+	refuse("coerce: \(ht.Name) to \(wt.Name)")
+}
+
+// exprVariantPath is the chain of variant indices by which have is a
+// variant of want: want's own index when want lists it, else the index of
+// a sub-union variant that holds it (a generic union keeps a listed
+// sub-union as one variant, not its variants flat). Empty when want does
+// not hold have.
+func exprVariantPath(pb mut Pb, want int, have int, depth int) []int {
+	if depth > 8 {
+		return []int{}
+	}
+	let wt = pb.tab.Types[want]
+	if wt.Kind != mir.KUnion {
+		return []int{}
+	}
+	for i, v in wt.Variants {
+		if v == have {
+			return []int{i}
+		}
+	}
+	for i, v in wt.Variants {
+		if pb.tab.Types[v].Kind == mir.KUnion {
+			let sub = exprVariantPath(pb, v, have, depth+1)
+			if sub.Len() > 0 {
+				return []int{i}.Concat(sub)
+			}
+		}
+	}
+	[]int{}
+}
+
+// exprUnionWidens reports whether every variant of the union have is a
+// variant of want (directly or through a sub-union variant): the
+// checker's ConvWiden condition, as the Go route's subUnionHolds reads it.
+func exprUnionWidens(pb mut Pb, have int, want int, depth int) bool {
+	if depth > 8 {
+		return false
+	}
+	let ht = pb.tab.Types[have]
+	if ht.Kind != mir.KUnion || ht.Variants.Len() == 0 {
+		return false
+	}
+	for _, v in ht.Variants {
+		if exprVariantPath(pb, want, v, 0).Len() > 0 {
+			continue
+		}
+		if pb.tab.Types[v].Kind == mir.KUnion && exprUnionWidens(pb, v, want, depth+1) {
+			continue
+		}
+		return false
+	}
+	true
+}
+
+// exprCoercePath is l as a value of type want along path, the chain
+// exprVariantPath gives: each variant's payload is re-tagged under the
+// wanted union's index, innermost first, as the Go route's flatInto does
+// by the value's tag (internal/stage0/lower/ir_flatconv.go).
+func exprCoercePath(pb mut Pb, fb mut Fb, l int, want int, path []int) int {
+	let mut types = []int{want}
+	let mut u = want
+	for i in 0..path.Len()-1 {
+		u = pb.tab.Types[u].Variants[path[i]]
+		types = types.Append(u)
+	}
+	let mut cur = l
+	let mut k = path.Len()
+	for k > 0 {
+		k = k - 1
+		let d = newLocal(fb, types[k])
+		emit(fb, ins(mir.OVariant, d, cur, path[k], -1))
+		cur = d
+	}
+	cur
+}
+
+// exprWidenUnion is l, a value of the union have every variant of which
+// want holds, as a value of want: switch on l's tag, take each variant's
+// payload and re-tag it under want's index (or the path through a
+// sub-union variant), joining at one label. The last variant is the
+// default, as the Go route's flatInto has it (a union value always holds
+// one of its variants).
+func exprWidenUnion(pb mut Pb, fb mut Fb, l int, have int, want int) int fails Refused {
+	let ht = pb.tab.Types[have]
+	let d = newLocal(fb, want)
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, l, -1, -1))
+	let end = newLabel(fb)
+	let n = ht.Variants.Len()
+	for i, v in ht.Variants {
+		let miss = newLabel(fb)
+		if i < n-1 {
+			try tagIs(fb, tag, i, miss)
+		}
+		let pl = newLocal(fb, v)
+		emit(fb, ins(mir.OPayload, pl, l, -1, -1))
+		let path = exprVariantPath(pb, want, v, 0)
+		let into = if path.Len() > 0 {
+			exprCoercePath(pb, fb, pl, want, path)
+		} else if pb.tab.Types[v].Kind == mir.KUnion && exprUnionWidens(pb, v, want, 0) {
+			try exprWidenUnion(pb, fb, pl, v, want)
+		} else {
+			return refuse("coerce: no path")
+		}
+		emit(fb, ins(mir.OMove, d, into, -1, -1))
+		jump(fb, end)
+		if i < n-1 {
+			label(fb, miss)
+		}
+	}
+	label(fb, end)
+	d
+}
+
+// exprUnionPow2 is 2 to the i.
+func exprUnionPow2(i int) int { if i <= 0 { 1 } else { 2 * exprUnionPow2(i-1) } }
+
+// exprUnionKQ is the variant count of the law's Q: 2 to 4, four when deep
+// keeps room for S a sub-union of T a sub-union of Q.
+func exprUnionKQ(nv uint8, deep bool) int {
+	if deep {
+		4
+	} else {
+		2 + int(nv)%3
+	}
+}
+
+// exprUnionMS is the variant count of the law's S: 2 to Q's count.
+func exprUnionMS(nv uint8, order uint8, deep bool) int {
+	let kq = exprUnionKQ(nv, deep)
+	if deep {
+		2
+	} else {
+		2 + (int(nv)/3+int(order))%(kq-1)
+	}
+}
+
+// exprUnionHasField is whether variant i has a payload: the first always
+// does, the second never, and the later ones by flags.
+func exprUnionHasField(i int, flags uint8) bool {
+	if i == 0 {
+		true
+	} else if i == 1 {
+		false
+	} else {
+		(int(flags)/exprUnionPow2(i))%2 == 1
+	}
+}
+
+// exprUnionSOder is the order S lists its variants 0..ms-1 in, rotated by
+// order so that its order can differ from Q's.
+func exprUnionSOder(ms int, order uint8) []int {
+	let mut out = []int{}
+	for i in 0..ms {
+		out = out.Append(i)
+	}
+	let rot = int(order) % ms
+	if rot > 0 {
+		let mut rotated = []int{}
+		for i in rot..ms {
+			rotated = rotated.Append(out[i])
+		}
+		for i in 0..rot {
+			rotated = rotated.Append(out[i])
+		}
+		out = rotated
+	}
+	out
+}
+
+// exprUnionLit is variant i's literal with payload k.
+func exprUnionLit(i int, flags uint8) string {
+	if exprUnionHasField(i, flags) {
+		"R\(i){N: k}"
+	} else {
+		"R\(i)"
+	}
+}
+
+// exprUnionWidenSrc is the law's program: Q holds S's variants flat in an
+// order (and, when nested, through T) that puts them at other indices than
+// S's; variant err is an error type of a fails row (a failure variant); a
+// variant has a payload and another has none; Main v k builds S's v-th
+// variant with payload k, widens it to Q and matches it.
+func exprUnionWidenSrc(nv uint8, order uint8, flags uint8, deep bool) string {
+	let kq = exprUnionKQ(nv, deep)
+	let ms = exprUnionMS(nv, order, deep)
+	let s = exprUnionSOder(ms, order)
+	let errIdx = int(flags) / 8 % kq
+	let form = int(flags) / 2 % 2
+	let mut b = strings.NewBuilder()
+	for i in 0..kq {
+		if exprUnionHasField(i, flags) {
+			b.WriteString("type R\(i) { N int }\n")
+		} else {
+			b.WriteString("type R\(i) {}\n")
+		}
+	}
+	b.WriteString("\n")
+	b.WriteString("type S = ")
+	for i in 0..ms {
+		if i > 0 {
+			b.WriteString(" | ")
+		}
+		b.WriteString("R\(s[i])")
+	}
+	b.WriteString("\n\n")
+	if deep {
+		let r2 = ms
+		let r3 = ms + 1
+		if form == 0 {
+			b.WriteString("type T = S | R\(r2)\n")
+		} else {
+			b.WriteString("type T = ")
+			for i in 0..ms {
+				if i > 0 {
+					b.WriteString(" | ")
+				}
+				b.WriteString("R\(s[(i+1)%ms])")
+			}
+			b.WriteString(" | R\(r2)\n")
+		}
+		b.WriteString("type Q = R\(r3) | T\n\n")
+	} else if kq > ms && form == 1 {
+		b.WriteString("type Q = R\(ms) | S")
+		for i in ms+1..kq {
+			b.WriteString(" | R\(i)")
+		}
+		b.WriteString("\n\n")
+	} else {
+		b.WriteString("type Q = ")
+		for i in 0..ms {
+			if i > 0 {
+				b.WriteString(" | ")
+			}
+			b.WriteString("R\(s[(i+1)%ms])")
+		}
+		for i in ms..kq {
+			b.WriteString(" | R\(i)")
+		}
+		b.WriteString("\n\n")
+	}
+	b.WriteString("func probe(k int) int fails R\(errIdx) { k }\n\n")
+	b.WriteString("func widen(s S) Q { s }\n\n")
+	b.WriteString("func mkS(v int, k int) S {\n")
+	for i in 0..ms-1 {
+		b.WriteString("\tif v == \(i) {\n\t\treturn \(exprUnionLit(s[i], flags))\n\t}\n")
+	}
+	b.WriteString("\treturn \(exprUnionLit(s[ms-1], flags))\n}\n\n")
+	b.WriteString("func show(q Q) int {\n\tmatch q {\n")
+	for i in 0..kq {
+		if exprUnionHasField(i, flags) {
+			b.WriteString("\tcase R\(i) as x:\n\t\t\(i * 100) + x.N\n")
+		} else {
+			b.WriteString("\tcase R\(i):\n\t\t\(i*100 + 7)\n")
+		}
+	}
+	b.WriteString("\t}\n}\n\n")
+	b.WriteString("func Main(v int, k int) int {\n\tshow(widen(mkS(v, k)))\n}\n")
+	b.String()
+}
+
+// exprUnionWidenTag lowers and runs src's Main(v, k) on the interpreter:
+// show(widen(mkS(v, k))).
+func exprUnionWidenTag(src string, v int, k int) int fails Refused {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return refuse("mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return refuse("mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return refuse("src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return refuse("discover")
+		}
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return refuse("check")
+		}
+		if !r.Checked {
+			return refuse("diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return refuse("lower: " + rf.Why)
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(v), interp.IntV(k)})
+		if res.Kind != interp.RValue {
+			return refuse("interp kind \(res.Kind): \(res.Msg)")
+		}
+		res.V.N
+	}
+}
+
+// AUnionValueWidensIntoTheUnionThatHoldsItsVariants: widening a value of a
+// sub-union S into a union Q that holds each of S's variants flat (an
+// order that puts them at other indices, listed directly or through S/T)
+// re-tags its variant under Q's index and keeps its payload, as the Go
+// route's ConvWiden does (internal/stage0/lower/subunion.go unionInto,
+// ir_flatconv.go flatInto): matching the result gives the variant and
+// payload of the value of S drawn. Drawn over Q's 2 to 4 variants, with
+// and without a payload, S's variants in another order than Q's, an error
+// type variant, and S a sub-union of T a sub-union of Q.
+law AUnionValueWidensIntoTheUnionThatHoldsItsVariants(nv uint8, order uint8, flags uint8, deep bool, n int) {
+	let k = 1 + (((n % 50) + 50) % 50)
+	let ms = exprUnionMS(nv, order, deep)
+	let s = exprUnionSOder(ms, order)
+	let src = exprUnionWidenSrc(nv, order, flags, deep)
+	for v in 0..ms {
+		let vi = s[v]
+		let want = if exprUnionHasField(vi, flags) { vi*100 + k } else { vi*100 + 7 }
+		let got = exprUnionWidenTag(src, v, k) catch {
+		case Refused as rf:
+			assert rf.Why == ""
+			return false
+		}
+		assert got == want
+	}
+	true
+}
+
+// lowerExpr lowers the expression n; want is the type its context
+// expects (-1: none), read only where the checker leaves a literal to it.
+// A function value the checker accepted for a wider needs row is adapted
+// to it here, where every lowering of n passes (closuresRowConverted).
+func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
+	if fb.rowed {
+		let l = try closuresRowConverted(pb, fb, n, want)
+		if l >= 0 {
+			return l
+		}
+	}
+	try exprAsWritten(pb, fb, n, want)
+}
+
+// exprAsWritten is lowerExpr's value of n at n's own type.
+func exprAsWritten(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let np = try nodePos(pb, fb, n)
+	fb.curPos = np
+	if fb.take.node == dense.Index(n) {
+		return readTaken(pb, fb)
+	}
+	match syntax.ViewOf(tr, n) {
+	case syntax.ParenExpr as pe:
+		try lowerExpr(pb, fb, pe.X, want)
+	case syntax.StarExpr as st:
+		try lowerExpr(pb, fb, st.X, want)
+	case syntax.BasicLit as bl:
+		try basicLit(pb, fb, n, bl, want)
+	case syntax.Name as nm:
+		let name = syntax.TokText(try parsedOf(pb, fb), nm.Tok)
+		if isCtxBundle(pb, want) {
+			// Where a Context[R] is expected a local context converts to
+			// a value: its literal's providers, built now (rows.md,
+			// Context 10).
+			match try localContextLit(pb, fb, n) {
+			case option.Some as lit:
+				let cl = match syntax.ViewOf(tr, lit.Value) {
+				case syntax.ContextLit as c:
+					c
+				case _:
+					return refuse("context: a local context of kind \(try kindName(pb, fb, lit.Value))")
+				}
+				return try contextValue(pb, fb, cl, want)
+			case option.None:
+			}
+		}
+		nameExpr(pb, fb, n, name, want) catch {
+		case Refused as e:
+			// A name no local of the body binds is a named context of the
+			// package where a Context[R] is expected: its declaration's
+			// providers, built now (rows.md, Context 10).
+			if isCtxBundle(pb, want) {
+				match try namedContextValue(pb, fb, name, want) {
+				case option.Some as v:
+					return v.Value
+				case option.None:
+				}
+			}
+			return e
+		}
+	case syntax.UnaryExpr as u:
+		try unary(pb, fb, n, u, want)
+	case syntax.BinaryExpr as b:
+		try binary(pb, fb, n, b, want)
+	case syntax.CallExpr as ce:
+		match dense.Unpack(ce.Trailing) {
+		case option.Some as b:
+			try noPlaceCapture(pb, fb, b.Value)
+		case option.None:
+		}
+		for i in 0..syntax.Len(ce.Args) {
+			let an = try unparen(pb, fb, syntax.Item(tr, ce.Args, i))
+			match syntax.ViewOf(tr, an) {
+			case syntax.FuncLit as fl:
+				try noPlaceCapture(pb, fb, fl.Body)
+			case _:
+			}
+		}
+		try call(pb, fb, n, ce, want)
+	case syntax.SelectorExpr as se:
+		try selector(pb, fb, n, se, want)
+	case syntax.CompositeLit as cl:
+		try composite(pb, fb, n, cl, want)
+	case syntax.ContextLit as cl:
+		// Where a Context[R] is expected a context literal is a value
+		// (rows.md, Context 10); anywhere else the checker refuses it,
+		// and so does contextValue.
+		try contextValue(pb, fb, cl, want)
+	case syntax.IndexExpr as ie:
+		try index(pb, fb, n, ie)
+	case syntax.SliceExpr as se:
+		try sliceExpr(pb, fb, n, se)
+	case syntax.InterpolatedString as is:
+		try interpolated(pb, fb, is)
+	case syntax.TupleExpr as te:
+		for i in 0..syntax.Len(te.Elts) {
+			try noBarePlace(pb, fb, syntax.Item(tr, te.Elts, i))
+		}
+		try tuple(pb, fb, n, te, want)
+	case syntax.TryExpr as te:
+		try tryExpr(pb, fb, n, te, want)
+	case syntax.CatchExpr as ce:
+		try catchExpr(pb, fb, n, ce, want)
+	case syntax.IfStmt:
+		try valueOf(pb, fb, n, want)
+	case syntax.TypeSwitchStmt:
+		try valueOf(pb, fb, n, want)
+	case syntax.SwitchStmt:
+		try valueOf(pb, fb, n, want)
+	case syntax.BlockStmt:
+		try valueOf(pb, fb, n, want)
+	case syntax.FuncLit as fl:
+		try noPlaceCapture(pb, fb, fl.Body)
+		try funcLit(pb, fb, n, want)
+	case _:
+		refuse("expression: kind \(syntax.KindOf(tr, n))")
+	}
+}
+
+func constInt(fb mut Fb, t int, k int) int {
+	let d = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.OConst, d, -1, -1, -1), K: k})
+	d
+}
+
+func constStr(pb mut Pb, fb mut Fb, s string) int {
+	let d = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OStr, d, strIndex(pb, s), -1, -1))
+	d
+}
+
+// litType is the literal n's type: the checker's, else want, else dflt.
+func litType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int, dflt int) int fails Refused {
+	match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		return try typeIn(pb, fb.pkg, t.Value, fb.subst)
+	case option.None:
+	}
+	if want >= 0 {
+		let k = pb.tab.Types[want].Kind
+		if k == mir.KInt || k == mir.KUint || k == mir.KFloat {
+			return want
+		}
+	}
+	dflt
+}
+
+func basicLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], bl syntax.BasicLit, want int) int fails Refused {
+	let tk = syntax.TokKind(try parsedOf(pb, fb), bl.Tok)
+	let raw = syntax.TokText(try parsedOf(pb, fb), bl.Tok)
+	if tk == syntax.Int {
+		let t = try litType(pb, fb, n, want, mir.TInt)
+		let v = try parseInt(raw)
+		if pb.tab.Types[t].Kind == mir.KFloat {
+			let d = newLocal(fb, t)
+			emit(fb, mir.Ins{..ins(mir.OConst, d, -1, -1, -1), F: float64(v)})
+			return d
+		}
+		return constInt(fb, t, v)
+	}
+	if tk == syntax.Float {
+		let t = try litType(pb, fb, n, want, mir.Float(&pb.tab, 8))
+		let f = strconv.ParseFloat(stripUnderscores(raw)) catch {
+		case _:
+			return refuse("literal: float \(raw)")
+		}
+		let d = newLocal(fb, t)
+		emit(fb, mir.Ins{..ins(mir.OConst, d, -1, -1, -1), F: f})
+		return d
+	}
+	if tk == syntax.String {
+		let s = strconv.Unquote(raw) catch {
+		case _:
+			return refuse("literal: string \(raw)")
+		}
+		return constStr(pb, fb, s)
+	}
+	if tk == syntax.Rune {
+		let s = strconv.Unquote("\"" + runeBody(raw[1:raw.Len()-1]) + "\"") catch {
+		case _:
+			return refuse("literal: rune \(raw)")
+		}
+		let t = try litType(pb, fb, n, want, mir.Int(&pb.tab, 4, true))
+		return constInt(fb, t, int(utf8.DecodeRuneInString(s).Rune))
+	}
+	if tk == syntax.Duration {
+		let t = try litType(pb, fb, n, want, durationType(pb))
+		let mut i = 0
+		for i < raw.Len() && (raw[i] >= '0' && raw[i] <= '9' || raw[i] == '_') {
+			i = i + 1
+		}
+		let u = raw[i:raw.Len()]
+		let scale = if u == "ns" { 1 } else if u == "us" { 1000 } else if u == "ms" { 1000000 } else if u == "s" { 1000000000 } else if u == "m" { 60000000000 } else if u == "h" { 3600000000000 } else { 0 }
+		if scale == 0 {
+			return refuse("literal: duration unit \(u)")
+		}
+		return constInt(fb, t, (try parseInt(raw[0:i]))*scale)
+	}
+	refuse("literal: token kind \(tk)")
+}
+
+// durationType is the basic type duration: an int64 of nanoseconds that
+// prints as Go's time.Duration does, so a type of its own.
+func durationType(pb mut Pb) int {
+	mir.Intern(&pb.tab, mir.Type{..pb.tab.Types[mir.TInt], Name: "duration", Key: "duration"})
+}
+
+// runeBody is a rune literal's body as the body of a string literal: a
+// double quote escaped, an escaped single quote plain.
+func runeBody(body string) string {
+	if body == "\"" {
+		return "\\\""
+	}
+	if body == "\\'" {
+		return "'"
+	}
+	body
+}
+
+func stripUnderscores(s string) string {
+	let mut out = ""
+	for i in 0..s.Len() {
+		if s[i] != '_' {
+			out = out + s[i:i+1]
+		}
+	}
+	out
+}
+
+func parseInt(raw string) int fails Refused {
+	let s = stripUnderscores(raw)
+	let mut base = 10
+	let mut body = s
+	if s.Len() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+		base = 16
+		body = s[2:s.Len()]
+	} else if s.Len() > 2 && s[0] == '0' && (s[1] == 'b' || s[1] == 'B') {
+		base = 2
+		body = s[2:s.Len()]
+	} else if s.Len() > 2 && s[0] == '0' && (s[1] == 'o' || s[1] == 'O') {
+		base = 8
+		body = s[2:s.Len()]
+	} else if s.Len() > 1 && s[0] == '0' {
+		base = 8
+		body = s[1:s.Len()]
+	}
+	let mut v = 0
+	for i in 0..body.Len() {
+		let c = body[i]
+		let dg = if c >= '0' && c <= '9' { int(c - '0') } else if c >= 'a' && c <= 'f' { int(c-'a') + 10 } else if c >= 'A' && c <= 'F' { int(c-'A') + 10 } else { 99 }
+		if dg >= base {
+			return refuse("literal: integer \(raw)")
+		}
+		v = v*base + dg
+	}
+	v
+}
+
+// nameExpr is a name's value: a local, true or false, a function, or a
+// variant of no fields.
+func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want int) int fails Refused {
+	if name == "true" || name == "false" {
+		return constInt(fb, mir.TBool, if name == "true" { 1 } else { 0 })
+	}
+	let pn = try pnode(pb, fb, n)
+	match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, pn) {
+	case bind.Declared as dc:
+		match fb.vars.Get(dense.Index(dc.At)) {
+		case option.Some as l:
+			if l.Value < 0 {
+				return try lowerExpr(pb, fb, syntax.NodeAt((try parsedOf(pb, fb)).Tree, -1-l.Value), want)
+			}
+			match fb.refs.Get(dense.Index(dc.At)) {
+			case option.Some as e:
+				let d = newLocal(fb, e.Value)
+				emit(fb, ins(mir.ORefLoad, d, l.Value, -1, -1))
+				return d
+			case option.None:
+			}
+			return l.Value
+		case option.None:
+		}
+		match try localLet(pb, fb, dc.At, name) {
+		case option.Some as g:
+			return try globalOf(pb, fb, g.Value)
+		case option.None:
+		}
+		let fi = expr.FnAt((try typedOf(pb, fb)).K, dc.At)
+		if fi >= 0 {
+			return try funcValue(pb, fb, n, fb.pkg, fi, try typeOf(pb, fb, n))
+		}
+		match try machineDeclValue(pb, fb, n, name) {
+		case option.Some as m:
+			return m.Value
+		case option.None:
+		}
+	case _:
+	}
+	try unitValue(pb, fb, n, name, want)
+}
+
+// unitValue is a name that is a value of a record of no fields (a variant
+// such as None), by its checked type.
+func unitValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want int) int fails Refused {
+	let t = typeOf(pb, fb, n) catch {
+	case Refused:
+		match try qualifiedBareUnitVariant(pb, fb, n, name, want) {
+		case option.Some as v:
+			return v.Value
+		case option.None:
+		}
+		return refuse("name: \(name) is no local, function or value the checker typed")
+	}
+	let tt = pb.tab.Types[t]
+	if tt.Kind == mir.KRecord && tt.Fields.Len() == 0 {
+		let d = newLocal(fb, t)
+		emit(fb, ins(mir.ORec, d, -1, -1, -1))
+		return d
+	}
+	if tt.Kind == mir.KUnion {
+		for i, v in tt.Variants {
+			if pb.tab.Types[v].Name == name && pb.tab.Types[v].Fields.Len() == 0 {
+				let r = newLocal(fb, v)
+				emit(fb, ins(mir.ORec, r, -1, -1, -1))
+				let d = newLocal(fb, t)
+				emit(fb, ins(mir.OVariant, d, r, i, -1))
+				return d
+			}
+		}
+	}
+	refuse("name: \(name) of type \(tt.Name) is no local or function (global?)")
+}
+
+// qualifiedBareUnitVariant is a qualified name's variant of no fields that
+// its package re-exports by an "// ergo:alias" directive (machines.Ignore,
+// codec.WireNull): the re-export declares nothing the name resolves to, so
+// the checker leaves the selector untyped (bind.Missing), and its interface
+// names the prelude's target (Reexports). The value is that target's
+// variant of no fields of want, wrapped in want, as pkg.Name{} takes
+// (composite: variantLit).
+func qualifiedBareUnitVariant(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want int) option.Option[int] fails Refused {
+	if want < 0 {
+		return option.None
+	}
+	let se = match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
+	case syntax.SelectorExpr as s:
+		s
+	case _:
+		return option.None
+	}
+	let at = try pnode(pb, fb, se.Sel)
+	let d = try typedOf(pb, fb)
+	for m in d.K.U.Missing {
+		if m.At != at || m.Name != name || m.Import < 1 || m.Import > d.K.Ifaces.Len() {
+			continue
+		}
+		for r in d.K.Ifaces[m.Import-1].Reexports {
+			if r.Name == name {
+				return try bareUnitVariantOf(pb, fb, want, r.Target)
+			}
+		}
+	}
+	option.None
+}
+
+// bareUnitVariantOf is the variant of no fields named target as a value of
+// want: want is the variant's own record (json.WireForm returns
+// stdcodec.WireBare) or a union it is a variant of (json.kind returns
+// stdcodec.WireKind); none when want holds no such variant.
+func bareUnitVariantOf(pb mut Pb, fb mut Fb, want int, target string) option.Option[int] fails Refused {
+	let wt = pb.tab.Types[want]
+	if wt.Kind == mir.KRecord && wt.Fields.Len() == 0 && wt.Name == target {
+		let out = newLocal(fb, want)
+		emit(fb, ins(mir.ORec, out, -1, -1, -1))
+		return option.Some{Value: out}
+	}
+	if wt.Kind == mir.KUnion {
+		for i, v in wt.Variants {
+			if pb.tab.Types[v].Name == target && pb.tab.Types[v].Fields.Len() == 0 {
+				let rec = newLocal(fb, v)
+				emit(fb, ins(mir.ORec, rec, -1, -1, -1))
+				let out = newLocal(fb, want)
+				emit(fb, ins(mir.OVariant, out, rec, i, -1))
+				return option.Some{Value: out}
+			}
+		}
+	}
+	option.None
+}
+
+// bareUnitVariantPrelude is the law's prelude: Decision, the union a
+// machine's step gives, as std/prelude.ergo declares it.
+let bareUnitVariantPrelude = "type Stay[S] { Next S }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Decision[S, O] = Stay[S] | Ignore | Reject\n"
+
+// bareUnitVariantMachines is the package that re-exports each prelude name
+// by an "// ergo:alias" directive, as std/machines/types.ergo does.
+let bareUnitVariantMachines = "// ergo:alias Stay\ntype Stay {}\n\n// ergo:alias Ignore\ntype Ignore {}\n\n// ergo:alias Reject\ntype Reject {}\n\n// ergo:alias Decision\ntype Decision {}\n"
+
+// bareUnitVariantSrc is the law's program: the import's variant of no
+// fields written bare (braced: written with its braces) in a return, a
+// tail and an argument, and the variant's own record as a result.
+func bareUnitVariantSrc(braced bool) string {
+	let b = if braced { "{}" } else { "" }
+	"import machines\n\nfunc viaReturn(k int) machines.Decision[int, int] {\n\tif k == 0 {\n\t\treturn machines.Ignore\(b)\n\t}\n\tif k == 1 {\n\t\treturn machines.Reject\(b)\n\t}\n\tmachines.Stay[int]{Next: k}\n}\n\nfunc viaTail(k int) machines.Decision[int, int] {\n\tif k == 0 {\n\t\tmachines.Ignore\(b)\n\t} else if k == 1 {\n\t\tmachines.Reject\(b)\n\t} else {\n\t\tmachines.Stay[int]{Next: k}\n\t}\n}\n\nfunc code(d machines.Decision[int, int]) int {\n\tmatch d {\n\tcase machines.Ignore:\n\t\t1\n\tcase machines.Reject:\n\t\t2\n\tcase machines.Stay[int] as s:\n\t\t100 + s.Next\n\t}\n}\n\nfunc apply(d machines.Decision[int, int]) int { code(d) }\n\nfunc argCode(k int) int {\n\tif k == 0 {\n\t\treturn apply(machines.Reject\(b))\n\t}\n\tapply(machines.Ignore\(b))\n}\n\nfunc record() machines.Ignore {\n\tmachines.Ignore\(b)\n}\n\nfunc Rec(k int) int {\n\tlet _ = record()\n\tlet _ = k\n\t7\n}\n\nfunc Main(k int) int {\n\tcode(viaReturn(k))*100 + code(viaTail(k))*10 + argCode(k)\n}\n"
+}
+
+// bareUnitVariantTag is the law's program lowered and run at k, -9999 when
+// it does not check, lower or run.
+func bareUnitVariantTag(entry string, braced bool, k int) int {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/m/p.ergo", bareUnitVariantSrc(braced)) catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	mem.MkdirAll("/std/machines") catch { case fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/std/prelude.ergo", bareUnitVariantPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	mem.WriteFile("/std/machines/machines.ergo", bareUnitVariantMachines) catch { case fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return -9999 }
+		if !r.Checked {
+			return -9999
+		}
+		let prog = Program(p, "m", entry, []nativert.Row{}) catch {
+		case Refused:
+			return -9999
+		}
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k)})
+		if res.Kind != interp.RValue {
+			return -9999
+		}
+		res.V.N
+	}
+}
+
+// QualifiedBareUnitVariantIsAValue: a variant of no fields that a package
+// re-exports by an "// ergo:alias" directive, written through that package
+// without braces (machines.Ignore, codec.WireNull), is the value pkg.Name{}
+// is: the target's variant of no fields of the union the context wants (a
+// return, a tail, an argument), or the target's own record when the result
+// is that record's type. It was one of the self-build's refusals ("name:
+// Ignore is no local, function or value the checker typed": std/json,
+// std/http, std/config, std/prompt, examples/todo-shell).
+law QualifiedBareUnitVariantIsAValue(k int) {
+	let m = ((k % 1000) + 1000) % 1000
+	let n = m % 3
+	let want = if n == 0 { 112 } else if n == 1 { 221 } else { 11221 }
+	assert bareUnitVariantTag("Main", false, n) == want
+	assert bareUnitVariantTag("Main", true, n) == want
+	assert bareUnitVariantTag("Rec", false, n) == 7
+	assert bareUnitVariantTag("Rec", true, n) == 7
+	true
+}
+
+func binOp(tk uint8) int {
+	if tk == syntax.Add || tk == syntax.AddAssign {
+		return mir.BAdd
+	}
+	if tk == syntax.Sub || tk == syntax.SubAssign {
+		return mir.BSub
+	}
+	if tk == syntax.Mul || tk == syntax.MulAssign {
+		return mir.BMul
+	}
+	if tk == syntax.Quo || tk == syntax.QuoAssign {
+		return mir.BDiv
+	}
+	if tk == syntax.Rem || tk == syntax.RemAssign {
+		return mir.BRem
+	}
+	if tk == syntax.And || tk == syntax.AndAssign {
+		return mir.BAnd
+	}
+	if tk == syntax.Or || tk == syntax.OrAssign {
+		return mir.BOr
+	}
+	if tk == syntax.Xor || tk == syntax.XorAssign {
+		return mir.BXor
+	}
+	if tk == syntax.Shl || tk == syntax.ShlAssign {
+		return mir.BShl
+	}
+	if tk == syntax.Shr || tk == syntax.ShrAssign {
+		return mir.BShr
+	}
+	if tk == syntax.AndNot || tk == syntax.AndNotAssign {
+		return mir.BAndNot
+	}
+	if tk == syntax.Eql {
+		return mir.BEq
+	}
+	if tk == syntax.Neq {
+		return mir.BNe
+	}
+	if tk == syntax.Lss {
+		return mir.BLt
+	}
+	if tk == syntax.Leq {
+		return mir.BLe
+	}
+	if tk == syntax.Gtr {
+		return mir.BGt
+	}
+	if tk == syntax.Geq {
+		return mir.BGe
+	}
+	0
+}
+
+func unary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], u syntax.UnaryExpr, want int) int fails Refused {
+	let tk = syntax.TokKind(try parsedOf(pb, fb), u.Op)
+	if tk == syntax.And {
+		return try localPlace(pb, fb, u.X)
+	}
+	let t = try litType(pb, fb, n, want, -1)
+	if tk == syntax.Sub {
+		match syntax.ViewOf((try parsedOf(pb, fb)).Tree, u.X) {
+		case syntax.BasicLit as bl:
+			if syntax.TokKind(try parsedOf(pb, fb), bl.Tok) == syntax.Int && t >= 0 && pb.tab.Types[t].Kind != mir.KFloat {
+				return constInt(fb, t, 0-(try parseInt(syntax.TokText(try parsedOf(pb, fb), bl.Tok))))
+			}
+		case _:
+		}
+	}
+	let x = try lowerExpr(pb, fb, u.X, t)
+	// A negated float literal is a constant, negated exactly as Go's
+	// constants are: -0.0 is zero, never negative zero.
+	let k = fb.code.Len()
+	if tk == syntax.Sub && syntax.KindOf((try parsedOf(pb, fb)).Tree, u.X) == syntax.KBasicLit && pb.tab.Types[fb.locals[x]].Kind == mir.KFloat && k > 0 && fb.code[k-1].Op == mir.OConst && fb.code[k-1].D == x {
+		fb.code[k-1] = mir.Ins{..fb.code[k-1], F: 0.0 - fb.code[k-1].F}
+		return x
+	}
+	let rt = if t >= 0 { t } else { fb.locals[x] }
+	let op = if tk == syntax.Sub { mir.UNeg } else if tk == syntax.Not { mir.UNot } else if tk == syntax.Xor { mir.UCompl } else if tk == syntax.Add { 0 } else { -1 }
+	if op == 0 {
+		return x
+	}
+	if op < 0 {
+		return refuse("unary: operator \(tk)")
+	}
+	let d = newLocal(fb, rt)
+	emit(fb, ins(mir.OUn, d, x, -1, op))
+	d
+}
+
+func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, want int) int fails Refused {
+	let tk = syntax.TokKind(try parsedOf(pb, fb), b.Op)
+	if tk == syntax.Land || tk == syntax.Lor {
+		let d = newLocal(fb, mir.TBool)
+		let x = try exprTo(pb, fb, b.X, mir.TBool)
+		emit(fb, ins(mir.OMove, d, x, -1, -1))
+		let rhs = newLabel(fb)
+		let end = newLabel(fb)
+		if tk == syntax.Land {
+			emit(fb, ins(mir.OBranch, -1, d, rhs, end))
+		} else {
+			emit(fb, ins(mir.OBranch, -1, d, end, rhs))
+		}
+		label(fb, rhs)
+		let y = try exprTo(pb, fb, b.Y, mir.TBool)
+		emit(fb, ins(mir.OMove, d, y, -1, -1))
+		label(fb, end)
+		return d
+	}
+	let op = binOp(tk)
+	if op == 0 {
+		return refuse("binary: operator \(tk)")
+	}
+	let rt = try litType(pb, fb, n, want, -1)
+	let cmp = op >= mir.BEq
+	// An operand's type: the checker's for each side; a constant side
+	// takes the other side's.
+	let mut xt0 = try optType(pb, fb, b.X)
+	let mut yt0 = try optType(pb, fb, b.Y)
+	let shift = op == mir.BShl || op == mir.BShr
+	// A comparison with a variant may have one side whose type only
+	// lowering knows (m.Get(k) == option.None): that side is lowered
+	// here, left to right, so the union it belongs to is known before
+	// widening, instead of being coerced to the variant.
+	let mut xl = -1
+	let mut yl = -1
+	if cmp && !shift && xt0 < 0 && yt0 >= 0 && pb.tab.Types[yt0].Kind == mir.KRecord {
+		xl = try lowerExpr(pb, fb, b.X, -1)
+		xt0 = fb.locals[xl]
+	} else if cmp && !shift && yt0 < 0 && xt0 >= 0 && pb.tab.Types[xt0].Kind == mir.KRecord {
+		xl = try exprTo(pb, fb, b.X, xt0)
+		yl = try lowerExpr(pb, fb, b.Y, -1)
+		yt0 = fb.locals[yl]
+	}
+	let xt1 = if xt0 >= 0 { xt0 } else if !cmp && !shift { if yt0 >= 0 { yt0 } else { rt } } else { yt0 }
+	let yt1 = if shift { if yt0 >= 0 { yt0 } else { mir.TInt } } else if yt0 >= 0 { yt0 } else { xt1 }
+	// A comparison of a union value with one of its variants compares
+	// union values: the variant side is widened to the union first.
+	let wide = if cmp { widerOf(pb, xt1, yt1) } else { -1 }
+	let xt = if wide >= 0 { wide } else { xt1 }
+	let yt = if wide >= 0 { wide } else { yt1 }
+	// Against a variant with no fields, equality is its tag's: the other
+	// side's payload is never compared (a payload may hold a Map, which
+	// has no native equality), and the variant side is not widened.
+	let vi = if (op == mir.BEq || op == mir.BNe) && wide >= 0 { bareVariant(pb, wide, if xt1 == wide { yt1 } else { xt1 }) } else { -1 }
+	let x = if xl >= 0 {
+		try coerce(pb, fb, xl, if vi >= 0 { xt1 } else { xt })
+	} else {
+		try exprTo(pb, fb, b.X, if vi >= 0 { xt1 } else { xt })
+	}
+	let y = if yl >= 0 {
+		try coerce(pb, fb, yl, if vi >= 0 { yt1 } else { yt })
+	} else {
+		try exprTo(pb, fb, b.Y, if vi >= 0 { yt1 } else if !cmp && !shift && yt < 0 { fb.locals[x] } else { yt })
+	}
+	if vi >= 0 {
+		let tag = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OTag, tag, if xt1 == wide { x } else { y }, -1, -1))
+		let at = constInt(fb, mir.TInt, vi)
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, tag, at, op))
+		return c
+	}
+	let d = newLocal(fb, if cmp { mir.TBool } else if xt0 >= 0 || yt0 >= 0 { fb.locals[x] } else if rt >= 0 { rt } else { fb.locals[x] })
+	emit(fb, ins(mir.OBin, d, x, y, op))
+	d
+}
+
+// bareVariant is v's index among union u's variants when v has no
+// fields, else -1.
+func bareVariant(pb mut Pb, u int, v int) int {
+	let vt = pb.tab.Types[v]
+	if vt.Kind != mir.KRecord || vt.Fields.Len() != 0 {
+		return -1
+	}
+	for i, w in pb.tab.Types[u].Variants {
+		if w == v {
+			return i
+		}
+	}
+	-1
+}
+
+// widerOf is the union of a and b when one is a union and the other one
+// of its variants, else -1.
+func widerOf(pb mut Pb, a int, b int) int {
+	if a < 0 || b < 0 || a == b {
+		return -1
+	}
+	if pb.tab.Types[a].Kind == mir.KUnion && slices.Contains(pb.tab.Types[a].Variants, b) {
+		return a
+	}
+	if pb.tab.Types[b].Kind == mir.KUnion && slices.Contains(pb.tab.Types[b].Variants, a) {
+		return b
+	}
+	-1
+}
+
+// optType is n's checked mir type, -1 when untyped.
+func optType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		let ct = typeIn(pb, fb.pkg, t.Value, fb.subst) catch {
+		case Refused:
+			-1
+		}
+		if ct < 0 {
+			return -1
+		}
+		ct
+	case option.None:
+		let lt = localType(pb, fb, n) catch {
+		case Refused:
+			-1
+		}
+		if lt >= 0 {
+			return lt
+		}
+		-1
+	}
+}
+
+// localType is n's type when the checker recorded none for it (checker
+// ask 10; Types the checker owes, fromcheck.ergo): a local a pattern or a
+// let of a match expression bound (its own mir type), a field of one, or
+// a call of a method whose declaration fixes its result as the receiver's
+// own type (a slice's Append, a slice's or string's Slice), a slice's,
+// string's or map's Len, or an interface
+// value's operation's (its signature's result); a refusal by
+// name for any other method on such a receiver, -1 for any other node.
+// Each type it gives counts in Owed.
+func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
+	case syntax.Name:
+		let pl = try placeBinding(pb, fb, n)
+		if pl < 0 {
+			return try optType(pb, fb, syntax.NodeAt((try parsedOf(pb, fb)).Tree, -1-pl))
+		}
+		match bind.ResolutionOf((try typedOf(pb, fb)).K.U, (try typedOf(pb, fb)).K.Ps, try pnode(pb, fb, n)) {
+		case bind.Declared as dc:
+			let t = match fb.vars.Get(dense.Index(dc.At)) {
+			case option.Some as l:
+				pb.owed = pb.owed + 1
+				fb.locals[l.Value]
+			case option.None:
+				-1
+			}
+			// A name in a slot is bound to its ref: its type is the slot's.
+			if t >= 0 && pb.tab.Types[t].Kind == mir.KRef { pb.tab.Types[t].Elem } else { t }
+		case _:
+			-1
+		}
+	case syntax.SelectorExpr as se:
+		let rt = try optType(pb, fb, se.X)
+		if rt < 0 {
+			return -1
+		}
+		let name = try text(pb, fb, se.Sel)
+		for fl in pb.tab.Types[rt].Fields {
+			if fl.Name == name {
+				pb.owed = pb.owed + 1
+				return fl.T
+			}
+		}
+		-1
+	case syntax.IndexExpr as ie:
+		// An index expression the checker left untyped with its base (a
+		// local bound from a handle's operation, whose type lowering owes
+		// already: st.Data[idx] of s.env.state.Get()): the base type's
+		// element, a slice's or an array's (arrays lower as slices) or a
+		// map's value. Any other base, or none, stays untyped.
+		let bt = try optType(pb, fb, ie.X)
+		if bt < 0 {
+			return -1
+		}
+		let k = pb.tab.Types[bt].Kind
+		if k == mir.KSlice {
+			pb.owed = pb.owed + 1
+			return pb.tab.Types[bt].Elem
+		}
+		if k == mir.KMap {
+			pb.owed = pb.owed + 1
+			return pb.tab.Types[bt].Value
+		}
+		-1
+	case syntax.CallExpr as ce:
+		let fs = match syntax.ViewOf((try parsedOf(pb, fb)).Tree, ce.Fun) {
+		case syntax.SelectorExpr as s:
+			s
+		case _:
+			return -1
+		}
+		let rt = try optType(pb, fb, fs.X)
+		if rt < 0 {
+			return -1
+		}
+		let k = pb.tab.Types[rt].Kind
+		let name = try text(pb, fb, fs.Sel)
+		if (k == mir.KSlice && name == "Append") || ((k == mir.KSlice || k == mir.KString) && name == "Slice") {
+			pb.owed = pb.owed + 1
+			return rt
+		}
+		if (k == mir.KSlice || k == mir.KString || k == mir.KMap) && name == "Len" {
+			pb.owed = pb.owed + 1
+			return mir.TInt
+		}
+		// An operation of an interface value (a generic operation type's
+		// instance, whose calls the checker leaves untyped): its result in
+		// the instance's signature.
+		if k == mir.KCap {
+			for fl in pb.tab.Types[rt].Fields {
+				if fl.Name == name {
+					pb.owed = pb.owed + 1
+					return pb.tab.Types[fl.T].Elem
+				}
+			}
+		}
+		refuse("untyped: the checker left \(name)(…) on a pattern-bound receiver untyped (checker ask 10), and its declaration does not fix its result")
+	case _:
+		-1
+	}
+}
+
+// owedIndexStd is the std the laws mount: core's Lengthed (the Len of a
+// slice, a Map and a string, as std/core declares it) and sync's Ref, cut
+// to the declarations the programs use (blockexit_test's recipe: a checked
+// program binds only the runtime's real Go types).
+let owedIndexStdCore = "type Lengthed {\n\tLen() int,\n}\n\nextern go len func Len[T own](xs []T) int implements Lengthed\n\nextern go len func Len[K comparable, V own](m Map[K, V]) int implements Lengthed\n\nextern go len func Len(s string) int implements Lengthed\n"
+
+let owedIndexStdSync = "extern go github.com/cevr/ergo/runtime/v1.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tSet(v T),\n\tUpdate(f func(v T) T),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.NewRef func NewRef[T](v T) Ref[T]\n"
+
+// owedIndexSrc is a function whose .Len() receivers are index expressions
+// the checker left untyped with their bases: Get() is a handle's
+// operation, so the local bound to it, a field of it and that field's
+// element are untyped too (checker ask 13 and 10), and no type is recorded
+// at st.data[n]. FromMut borrows its slice: a Go pointer receiver's
+// nearest Ergo form.
+let owedIndexSrc = "import sync\n\ntype rec {\n\tdata [][]byte,\n}\n\nfunc FromCell(n int) int {\n\tlet c = sync.NewRef(rec{data: [][]byte{[]byte{1, 2, 3}, []byte{9}}})\n\tlet st = c.Get()\n\tst.data[n].Len()\n}\n\nfunc FromMut(xs mut [][]byte, i int) int {\n\t(*xs)[i].Len()\n}\n\nfunc Words() [][]byte {\n\t[][]byte{[]byte{1, 2}, []byte{7}}\n}\n\nfunc Main(n int) int {\n\tlet mut xs [][]byte = Words()\n\tFromCell(n) + FromMut(&xs, n)\n}\n"
+
+// owedIndexMapSrc is the same over a map base, and its .Len() call sits
+// beside a rune literal in an unannotated let: the call's own type comes
+// from localType (a map's Len is int), so the untyped rune takes int, as
+// Go's untyped constant takes the other operand's type; with no type at
+// the call the literal defaults to int32 and the add is refused. The
+// checker refuses a Map read (S108), so the program is lowered as gap
+// lowers a refused package, past the diagnostic and with no recorded type
+// at the call, the one place localType types the .Len() itself.
+let owedIndexMapSrc = "import sync\n\nfunc Main() int {\n\tlet c = sync.NewRef(Map[string, []byte]{\"a\": []byte{1, 2, 3}})\n\tlet m = c.Get()\n\tlet w = 'a' + m[\"a\"].Len()\n\tw - 97\n}\n"
+
+// owedIndexRows is sync.Ref's extern table, as std/native.externs has it.
+let owedIndexRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\ngithub.com/cevr/ergo/runtime/v1.NewRef\tc\tergo_ref_new\tdesc,T\th\ngithub.com/cevr/ergo/runtime/v1.Ref.Get\tc\tergo_ref_get\th\tT\n"
+
+func owedIndexProg(src string, mustCheck bool) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/core") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir core") }
+	mem.MkdirAll("/std/sync") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir sync") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/core/core.ergo", owedIndexStdCore) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write core") }
+	mem.WriteFile("/std/sync/sync.ergo", owedIndexStdSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write sync") }
+	let rows = Rows(owedIndexRows) catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if mustCheck && !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// LenOnAnIndexReceiver: a .Len() whose receiver is an index expression the
+// checker left untyped with its base is the sequence's length: localType
+// gives the base type's element, and the interpreter gives Go's value (5
+// for data[0] + xs[0], 2 for data[1] + xs[1], 3 for a map's value). Its
+// bases are a handle operation's result (so a field of it and that field's
+// element are untyped too: compiler/build's Stat and ReadDir,
+// st.Data[idx].Len()), a borrowed slice, and a map (which the checker
+// refuses to read: S108). The map's call is typed by localType as a value
+// of its own, not by an outer want: in an unannotated let beside a rune
+// literal it is the int the rune takes. It was one of the self-build's
+// "call: unresolved selector Len" refusals.
+law LenOnAnIndexReceiver() {
+	let (mp, err) = owedIndexProg(owedIndexSrc, true)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let r0 = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(0)})
+	assert r0.Kind == interp.RValue
+	assert r0.V.N == 5
+	let r1 = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(1)})
+	assert r1.Kind == interp.RValue
+	assert r1.V.N == 2
+	let (mm, merr) = owedIndexProg(owedIndexMapSrc, false)
+	assert merr == ""
+	let mprog = match mm {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut mm2 = interp.New(mprog, 100000)
+	let mr = interp.Call(&mm2, mprog.Entry, []interp.V{})
+	assert mr.Kind == interp.RValue
+	assert mr.V.N == 3
+	true
+}
+
+func interpolated(pb mut Pb, fb mut Fb, is syntax.InterpolatedString) int fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut acc = constStr(pb, fb, "")
+	for i in 0..syntax.Len(is.Parts) {
+		let part = syntax.Item(tr, is.Parts, i)
+		let piece = match syntax.ViewOf(tr, part) {
+		case syntax.BasicLit as bl:
+			let tk = syntax.TokKind(try parsedOf(pb, fb), bl.Tok)
+			if tk == syntax.StringHead || tk == syntax.StringMid || tk == syntax.StringTail || tk == syntax.String {
+				constStr(pb, fb, unescapeSegment(tk, syntax.TokText(try parsedOf(pb, fb), bl.Tok)))
+			} else {
+				try textOf(pb, fb, try lowerExpr(pb, fb, part, -1))
+			}
+		case _:
+			try textOf(pb, fb, try lowerExpr(pb, fb, part, -1))
+		}
+		let d = newLocal(fb, mir.TString)
+		emit(fb, ins(mir.OBin, d, acc, piece, mir.BAdd))
+		acc = d
+	}
+	acc
+}
+
+// textOf is the value l as a string interpolation writes it.
+func textOf(pb mut Pb, fb mut Fb, l int) int fails Refused {
+	let t = pb.tab.Types[fb.locals[l]]
+	if t.Kind == mir.KString {
+		return l
+	}
+	if t.Name == "duration" {
+		return try durationText(pb, fb, l)
+	}
+	if t.Kind == mir.KInt || t.Kind == mir.KUint {
+		let d = newLocal(fb, mir.TString)
+		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{l}, S: if t.Kind == mir.KUint { "utoa" } else { "itoa" }})
+		return d
+	}
+	if t.Kind == mir.KBool {
+		let d = newLocal(fb, mir.TString)
+		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{l}, S: "btoa"})
+		return d
+	}
+	if t.Kind == mir.KFloat {
+		return try floatText(pb, fb, l, t.Width)
+	}
+	refuse("interpolation: a value of \(t.Name)")
+}
+
+// floatText is the float l as interpolation writes it: the Go route's
+// strconv.FormatFloat(f, 'g', -1, bits), lowered through that call's
+// native.externs row to the std function it names (one algorithm, in
+// Ergo, on every tier). A program that loads no std/strconv is refused by
+// name.
+func floatText(pb mut Pb, fb mut Fb, l int, width int) int fails Refused {
+	let target = "strconv.FormatFloat"
+	let row = try rowFor(pb, target)
+	if row.Package == "" {
+		return refuse("interpolation: the \(target) row names no std function")
+	}
+	if pb.index.Get(row.Package) == option.None {
+		return refuse("interpolation: a float's text is \(row.Package).\(row.Function) (the \(target) row), and the program loads no \(row.Package): import it")
+	}
+	let (at, name) = try rowOf(pb, row)
+	let fi = try fnNamed(pb, at, name)
+	let f64 = mir.Float(&pb.tab, 8)
+	let x = if fb.locals[l] == f64 {
+		l
+	} else {
+		let c = newLocal(fb, f64)
+		emit(fb, ins(mir.OConv, c, l, -1, -1))
+		c
+	}
+	let g = constInt(fb, mir.Int(&pb.tab, 1, false), 103)
+	let prec = constInt(fb, mir.TInt, -1)
+	let bits = constInt(fb, mir.TInt, width*8)
+	let r = try funcRef(pb, at, fi, []int{})
+	let d = newLocal(fb, mir.TString)
+	emit(fb, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: []int{x, g, prec, bits}})
+	d
+}
+
+func unescapeSegment(tk uint8, raw string) string {
+	let mut quoted = raw
+	if tk == syntax.StringHead && raw.Len() >= 2 {
+		quoted = raw[0:raw.Len()-2] + "\""
+	} else if tk == syntax.StringMid && raw.Len() >= 3 {
+		quoted = "\"" + raw[1:raw.Len()-2] + "\""
+	} else if tk == syntax.StringTail && raw.Len() >= 2 {
+		quoted = "\"" + raw[1:raw.Len()]
+	}
+	strconv.Unquote(quoted) catch {
+	case strconv.Malformed:
+		quoted
+	}
+}
+
+// durationText lowers a duration value l in string interpolation by calling a
+// per-program MIR helper implementing Go's exact time.Duration.String().
+func durationText(pb mut Pb, fb mut Fb, l int) int fails Refused {
+	let r = try durationTextFunc(pb, fb.pos, fb.pkg, fb.file)
+	let d = newLocal(fb, mir.TString)
+	emit(fb, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: []int{l}})
+	d
+}
+
+func durationTextFunc(pb mut Pb, pos mir.Pos, pkg int, file int) int fails Refused {
+	let key = "nb2.durationText"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let durT = durationType(pb)
+	let u64 = mir.Int(&pb.tab, 8, false)
+	let mut df = try newFb(pb, pkg, file, []int{}, 1)
+	df.pos = pos
+	let d = newLocal(&df, durT)
+	let zeroI = constInt(&df, durT, 0)
+	let isZero = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, isZero, d, zeroI, mir.BEq))
+	let lZero = newLabel(&df)
+	let lNonZero = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, isZero, lZero, lNonZero))
+	label(&df, lZero)
+	let retZero = constStr(pb, &df, "0s")
+	emit(&df, ins(mir.ORet, -1, retZero, -1, -1))
+	label(&df, lNonZero)
+	let zeroU = constInt(&df, u64, 0)
+	let tenU = constInt(&df, u64, 10)
+	let c1e3 = constInt(&df, u64, 1000)
+	let c1e6 = constInt(&df, u64, 1000000)
+	let c1e9 = constInt(&df, u64, 1000000000)
+	let sixty = constInt(&df, u64, 60)
+	let oneI = constInt(&df, mir.TInt, 1)
+	let sEmpty = constStr(pb, &df, "")
+	let sMinus = constStr(pb, &df, "-")
+	let sNs = constStr(pb, &df, "ns")
+	let sUs = constStr(pb, &df, "\u00b5s")
+	let sMs = constStr(pb, &df, "ms")
+	let sS = constStr(pb, &df, "s")
+	let sM = constStr(pb, &df, "m")
+	let sH = constStr(pb, &df, "h")
+	let sDot = constStr(pb, &df, ".")
+	let neg = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, neg, d, zeroI, mir.BLt))
+	let uRaw = newLocal(&df, u64)
+	emit(&df, mir.Ins{..ins(mir.OConv, uRaw, d, -1, -1), B: -1})
+	let u = newLocal(&df, u64)
+	let prefix = newLocal(&df, mir.TString)
+	let lNeg = newLabel(&df)
+	let lPos = newLabel(&df)
+	let lGotU = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, neg, lNeg, lPos))
+	label(&df, lNeg)
+	let negU = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, negU, zeroU, uRaw, mir.BSub))
+	emit(&df, ins(mir.OMove, u, negU, -1, -1))
+	emit(&df, ins(mir.OMove, prefix, sMinus, -1, -1))
+	jump(&df, lGotU)
+	label(&df, lPos)
+	emit(&df, ins(mir.OMove, u, uRaw, -1, -1))
+	emit(&df, ins(mir.OMove, prefix, sEmpty, -1, -1))
+	label(&df, lGotU)
+	let lt1s = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, lt1s, u, c1e9, mir.BLt))
+	let lSubSec = newLabel(&df)
+	let lSecOrMore = newLabel(&df)
+	let lTail = newLabel(&df)
+	let out = newLocal(&df, mir.TString)
+	let fracRem = newLocal(&df, u64)
+	let fracUnit = newLocal(&df, u64)
+	let tailSuffix = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBranch, -1, lt1s, lSubSec, lSecOrMore))
+	label(&df, lSubSec)
+	let lt1us = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, lt1us, u, c1e3, mir.BLt))
+	let lNs = newLabel(&df)
+	let lUsOrMs = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, lt1us, lNs, lUsOrMs))
+	label(&df, lNs)
+	let uTxt = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, uTxt, -1, -1, -1), Xs: []int{u}, S: "utoa"})
+	let ns0 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, ns0, prefix, uTxt, mir.BAdd))
+	let ns1 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, ns1, ns0, sNs, mir.BAdd))
+	emit(&df, ins(mir.ORet, -1, ns1, -1, -1))
+	label(&df, lUsOrMs)
+	let lt1ms = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, lt1ms, u, c1e6, mir.BLt))
+	let unit = newLocal(&df, u64)
+	let lUs = newLabel(&df)
+	let lMs = newLabel(&df)
+	let lFmtSub = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, lt1ms, lUs, lMs))
+	label(&df, lUs)
+	emit(&df, ins(mir.OMove, unit, c1e3, -1, -1))
+	emit(&df, ins(mir.OMove, tailSuffix, sUs, -1, -1))
+	jump(&df, lFmtSub)
+	label(&df, lMs)
+	emit(&df, ins(mir.OMove, unit, c1e6, -1, -1))
+	emit(&df, ins(mir.OMove, tailSuffix, sMs, -1, -1))
+	label(&df, lFmtSub)
+	let whole = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, whole, u, unit, mir.BDiv))
+	emit(&df, ins(mir.OBin, fracRem, u, unit, mir.BRem))
+	emit(&df, ins(mir.OMove, fracUnit, unit, -1, -1))
+	let wTxt = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, wTxt, -1, -1, -1), Xs: []int{whole}, S: "utoa"})
+	let outSub = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, outSub, prefix, wTxt, mir.BAdd))
+	emit(&df, ins(mir.OMove, out, outSub, -1, -1))
+	jump(&df, lTail)
+	label(&df, lSecOrMore)
+	let sec = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, sec, u, c1e9, mir.BDiv))
+	emit(&df, ins(mir.OBin, fracRem, u, c1e9, mir.BRem))
+	emit(&df, ins(mir.OMove, fracUnit, c1e9, -1, -1))
+	emit(&df, ins(mir.OMove, tailSuffix, sS, -1, -1))
+	let mins = newLocal(&df, u64)
+	let s = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, mins, sec, sixty, mir.BDiv))
+	emit(&df, ins(mir.OBin, s, sec, sixty, mir.BRem))
+	let h = newLocal(&df, u64)
+	let m = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, h, mins, sixty, mir.BDiv))
+	emit(&df, ins(mir.OBin, m, mins, sixty, mir.BRem))
+	emit(&df, ins(mir.OMove, out, prefix, -1, -1))
+	let hasH = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, hasH, h, zeroU, mir.BGt))
+	let lHasH = newLabel(&df)
+	let lCheckM = newLabel(&df)
+	let lHasM = newLabel(&df)
+	let lDoS = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, hasH, lHasH, lCheckM))
+	label(&df, lHasH)
+	let hTxt = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, hTxt, -1, -1, -1), Xs: []int{h}, S: "utoa"})
+	let mTxt1 = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, mTxt1, -1, -1, -1), Xs: []int{m}, S: "utoa"})
+	let oh1 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, oh1, out, hTxt, mir.BAdd))
+	let oh2 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, oh2, oh1, sH, mir.BAdd))
+	let oh3 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, oh3, oh2, mTxt1, mir.BAdd))
+	let oh4 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, oh4, oh3, sM, mir.BAdd))
+	emit(&df, ins(mir.OMove, out, oh4, -1, -1))
+	jump(&df, lDoS)
+	label(&df, lCheckM)
+	let hasM = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, hasM, m, zeroU, mir.BGt))
+	emit(&df, ins(mir.OBranch, -1, hasM, lHasM, lDoS))
+	label(&df, lHasM)
+	let mTxt2 = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, mTxt2, -1, -1, -1), Xs: []int{m}, S: "utoa"})
+	let om1 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, om1, out, mTxt2, mir.BAdd))
+	let om2 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, om2, om1, sM, mir.BAdd))
+	emit(&df, ins(mir.OMove, out, om2, -1, -1))
+	label(&df, lDoS)
+	let sTxt = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, sTxt, -1, -1, -1), Xs: []int{s}, S: "utoa"})
+	let os1 = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, os1, out, sTxt, mir.BAdd))
+	emit(&df, ins(mir.OMove, out, os1, -1, -1))
+	jump(&df, lTail)
+	label(&df, lTail)
+	let hasFrac = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, hasFrac, fracRem, zeroU, mir.BGt))
+	let lFracLoop = newLabel(&df)
+	let lFracBody = newLabel(&df)
+	let lFracDone = newLabel(&df)
+	let lNoFrac = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, hasFrac, lFracLoop, lNoFrac))
+	label(&df, lFracLoop)
+	let mod10 = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, mod10, fracRem, tenU, mir.BRem))
+	let isZ = newLocal(&df, mir.TBool)
+	emit(&df, ins(mir.OBin, isZ, mod10, zeroU, mir.BEq))
+	emit(&df, ins(mir.OBranch, -1, isZ, lFracBody, lFracDone))
+	label(&df, lFracBody)
+	let nextRem = newLocal(&df, u64)
+	let nextUnit = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, nextRem, fracRem, tenU, mir.BDiv))
+	emit(&df, ins(mir.OBin, nextUnit, fracUnit, tenU, mir.BDiv))
+	emit(&df, ins(mir.OMove, fracRem, nextRem, -1, -1))
+	emit(&df, ins(mir.OMove, fracUnit, nextUnit, -1, -1))
+	jump(&df, lFracLoop)
+	label(&df, lFracDone)
+	let sumU = newLocal(&df, u64)
+	emit(&df, ins(mir.OBin, sumU, fracRem, fracUnit, mir.BAdd))
+	let padded = newLocal(&df, mir.TString)
+	emit(&df, mir.Ins{..ins(mir.OExt, padded, -1, -1, -1), Xs: []int{sumU}, S: "utoa"})
+	let fracStr = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OSub, fracStr, padded, oneI, -1))
+	let withDot = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, withDot, out, sDot, mir.BAdd))
+	let withFrac = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, withFrac, withDot, fracStr, mir.BAdd))
+	emit(&df, ins(mir.OMove, out, withFrac, -1, -1))
+	label(&df, lNoFrac)
+	let finalStr = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OBin, finalStr, out, tailSuffix, mir.BAdd))
+	emit(&df, ins(mir.ORet, -1, finalStr, -1, -1))
+	let at = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, df.locals, mir.TString, []int{}, df.code, df.labels), MutArgs: []bool{false}, Pos: pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, at)
+	at
+}
+
+let durInterpSrc = "func Twice(d duration) string { \"\\(d)|\\(d)\" }\n\nfunc Main(d duration) string { let _ = Twice(d)\n\"\\(d)\" }\n"
+
+func buildDurInterpProg() (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", durInterpSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// DurationInterpolatesAsGoString: interpolating a duration formats it as
+// Go's time.Duration.String() via one synthesized MIR helper per program
+// (no strconv import required), matching across 0s, ns, µs, ms, s, m, h,
+// negatives, and MinInt64 (-1 << 63), with zero RC errors.
+law DurationInterpolatesAsGoString() {
+	let (mp, err) = buildDurInterpProg()
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut count = 0
+	for fn in prog.Funcs {
+		if fn.Name == "nb2.durationText" {
+			count = count + 1
+		}
+	}
+	if count != 1 {
+		return false
+	}
+	let minDur = duration(int64(-9223372036854775807)) - 1ns
+	let maxDur = duration(int64(9223372036854775807))
+	let mut cases = []duration{0ns, 1ns, -1ns, 999ns, 1000ns, -1000ns, 1500ns, 1005ns, 1050ns, 1000000ns, 1500000ns, 1000001ns, 1000000000ns, 60000000000ns, 3600000000000ns, 3665250000000ns, -3665250000000ns, minDur, maxDur}
+	let mut rng uint64 = 0x9e3779b97f4a7c15
+	for _ in 0..4 {
+		rng = rng ^ (rng << uint64(13))
+		rng = rng ^ (rng >> uint64(7))
+		rng = rng ^ (rng << uint64(17))
+		cases = cases.Append(duration(bits.Signed64(rng)))
+	}
+	let mut m = interp.New(prog, 100000)
+	for x in cases {
+		let arg = []interp.V{interp.IntV(int(int64(x)))}
+		let r = interp.Call(&m, prog.Entry, arg)
+		let want = "\(x)"
+		assert r.Kind == interp.RValue
+		assert r.Msg == ""
+		assert r.V.S == want
+	}
+	true
+}
+
+// machineDeclValue (MachineDeclarationValueLowers) is the name n of a
+// machine declaration of this package, used as a value, as the prelude
+// Machine or InputMachine record the checker typed it as
+// (MachineConvs): the conversion Go's lowering makes (ConvMachine).
+// Initial is the initial clause's value, Start its function; Step, and
+// After, Work and Exit when the declaration has them, are its functions'
+// values; an omitted After, Work or Exit gives every state None. None when
+// n names no machine declaration.
+func machineDeclValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string) option.Option[int] fails Refused {
+	let k = (try typedOf(pb, fb)).K
+	let at = match bind.ResolutionOf(k.U, k.Ps, try pnode(pb, fb, n)) {
+	case bind.Declared as dc:
+		dc.At
+	case _:
+		return option.None
+	}
+	let up = match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+	case option.Some as u:
+		u.Value
+	case option.None:
+		return option.None
+	}
+	let (file, row) = bind.RowOf(k.Ps, up)
+	let p = k.Parsed[file]
+	let decl = syntax.NodeAt(p.Tree, row)
+	if syntax.KindOf(p.Tree, decl) != syntax.KTypeDecl {
+		return option.None
+	}
+	let spec = match dense.Unpack(syntax.TypeDeclOf(p.Tree, decl).Spec) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return option.None
+	}
+	if syntax.KindOf(p.Tree, spec) != syntax.KMachineType {
+		return option.None
+	}
+	option.Some{Value: try machineRecord(pb, fb, n, name, fb.pkg, file, spec)}
+}
+
+// importedMachineValue (MachineDeclarationValueLowers) is machineDeclValue
+// for the machine declaration ref of another package, named pkg.M: None
+// when ref names no machine declaration.
+func importedMachineValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ref store.XRef, name string) option.Option[int] fails Refused {
+	let imp = int(ref.Import)
+	if imp < 1 || imp > (try typedOf(pb, fb)).K.Ifaces.Len() {
+		return option.None
+	}
+	let ifc = (try typedOf(pb, fb)).K.Ifaces[imp-1]
+	let di = int(ref.Decl)
+	if di < 0 || di >= ifc.Decls.Len() || !ifc.Decls[di].Type {
+		return option.None
+	}
+	let at = match pb.index.Get(ifc.Path) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		return option.None
+	}
+	let d = try typedAt(pb, at)
+	for file, p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		for node in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, node) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, node)
+			if syntax.NameText(p, td.Name) != ifc.Decls[di].Name {
+				continue
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some as s:
+				if syntax.KindOf(p.Tree, s.Value) == syntax.KMachineType {
+					return option.Some{Value: try machineRecord(pb, fb, n, name, at, file, s.Value)}
+				}
+			case option.None:
+			}
+			return option.None
+		}
+	}
+	option.None
+}
+
+// machineConv is the Machine or InputMachine the checker converted the
+// machine declaration value n to (its MachineConvs row at n), None when
+// it converted n to none.
+func machineConv(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] fails Refused {
+	let at = try pnode(pb, fb, n)
+	for c in (try typedOf(pb, fb)).T.MachineConvs {
+		if c.At == at {
+			return option.Some{Value: c.To}
+		}
+	}
+	option.None
+}
+
+// machineConvTo is machineConv's view as a mir type, refused when the
+// checker converted n to none.
+func machineConvTo(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string) int fails Refused {
+	match try machineConv(pb, fb, n) {
+	case option.Some as v:
+		return try typeIn(pb, fb.pkg, v.Value, fb.subst)
+	case option.None:
+	}
+	refuse("machine: \(name) is a machine declaration's value the checker converted to no Machine (only an argument of a generic call is)")
+}
+
+// machineRecord is the record the value n of the machine declaration
+// whose machine type is spec (in file of package pkg) converts to.
+func machineRecord(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, pkg int, file int, spec dense.ID[syntax.Node]) int fails Refused {
+	let p = (try typedAt(pb, pkg)).K.Parsed[file]
+	let t = try machineConvTo(pb, fb, n, name)
+	let tt = pb.tab.Types[t]
+	if tt.Kind != mir.KRecord {
+		return refuse("machine: \(name) is typed \(tt.Name), no Machine or InputMachine")
+	}
+	let members = syntax.MachineTypeOf(p.Tree, spec).Members
+	let mut xs = []int{}
+	for f in tt.Fields {
+		let clause = if f.Name == "Start" { "initial" } else { strings.ToLower(f.Name) }
+		let mut value = -1
+		for j in 0..syntax.Len(members) {
+			let it = syntax.Item(p.Tree, members, j)
+			if syntax.KindOf(p.Tree, it) == syntax.KMachineEntry && syntax.TokText(p, syntax.MachineEntryOf(p.Tree, it).Name) == clause {
+				value = j
+			}
+		}
+		if value < 0 {
+			if f.Name == "Initial" || f.Name == "Start" || f.Name == "Step" {
+				return refuse("machine: \(name) has no \(clause) clause")
+			}
+			xs = xs.Append(try machineNoneFunc(pb, fb, f.T))
+			continue
+		}
+		let v = syntax.MachineEntryOf(p.Tree, syntax.Item(p.Tree, members, value)).Value
+		if f.Name == "Initial" {
+			let prevPkg = fb.pkg
+			let prevFile = fb.file
+			let prevSubst = fb.subst
+			fb.pkg = pkg
+			fb.file = file
+			fb.subst = []int{}
+			let l = exprMachineInitial(pb, fb, v, f.T) catch {
+			case Refused as r:
+				fb.pkg = prevPkg
+				fb.file = prevFile
+				fb.subst = prevSubst
+				return refuse(r.Why)
+			}
+			fb.pkg = prevPkg
+			fb.file = prevFile
+			fb.subst = prevSubst
+			xs = xs.Append(l)
+			continue
+		}
+		xs = xs.Append(try machineEntryFunc(pb, fb, n, pkg, file, v, name, f.Name, f.T))
+	}
+	let d = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
+	d
+}
+
+// exprMachineInitial (MachineInitialBareVariantLowers) is the initial
+// clause v of a machine declaration as a value of want, its state type.
+// The checker types no node of a machine declaration (its sides are a
+// function body's), so a bare variant of no fields (initial: Draft) is
+// that variant of want, as a qualified one is (qualifiedBareUnitVariant);
+// any other clause lowers as an expression of want.
+func exprMachineInitial(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node], want int) int fails Refused {
+	if syntax.KindOf((try parsedOf(pb, fb)).Tree, v) == syntax.KIdent {
+		match try bareUnitVariantOf(pb, fb, want, try text(pb, fb, v)) {
+		case option.Some as u:
+			return u.Value
+		case option.None:
+		}
+	}
+	try exprTo(pb, fb, v, want)
+}
+
+// machineEntryFunc is the value of the function a machine clause names
+// (the node v of file), as the Machine field field of type ft: the
+// function as it is when its type is the field's.
+func machineEntryFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], pkg int, file int, v dense.ID[syntax.Node], name string, field string, ft int) int fails Refused {
+	let k = (try typedAt(pb, pkg)).K
+	let tr = k.Parsed[file].Tree
+	if syntax.KindOf(tr, v) != syntax.KIdent {
+		return refuse("machine: \(name)'s \(field) clause names no function")
+	}
+	let fi = match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, v)) {
+	case bind.Declared as dc:
+		expr.FnAt(k, dc.At)
+	case _:
+		-1
+	}
+	if fi < 0 {
+		return refuse("machine: \(name)'s \(field) clause names no function of its package")
+	}
+	let r = try funcRef(pb, pkg, fi, []int{})
+	let own = try typeIn(pb, pkg, k.Fns[fi].Sig, if pkg == fb.pkg { fb.subst } else { []int{} })
+	if own != ft && field == "After" {
+		return try machineEveryAfter(pb, fb, n, r, own, ft, name)
+	}
+	if own != ft && field == "Work" {
+		return try exprMachineWork(pb, fb, r, own, ft, name)
+	}
+	if own != ft {
+		return refuse("machine: \(name)'s \(field) is \(pb.tab.Types[own].Key), not the field's \(pb.tab.Types[ft].Key)")
+	}
+	let d = newLocal(fb, ft)
+	emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
+	d
+}
+
+// exprMachineWork (AMachinesWorkFunctionIsTakenAsItsFieldsFunction) is
+// the Work of a machine whose work function r (of type own) gives an
+// Option of a work record, as Go's lowering makes it (machineWork): a
+// function of the field's type ft that calls r and gives the Start of its
+// record, the record's one field (std machines.Work's, or that of a
+// program's record of its shape), or None. A needs row is no part of a
+// lowered function type, so the record's Start is the field's function
+// whatever the rows the checker matched.
+func exprMachineWork(pb mut Pb, fb mut Fb, r int, own int, ft int, name string) int fails Refused {
+	let ot = pb.tab.Types[own]
+	let f = pb.tab.Types[ft]
+	let whole = "machine: \(name)'s Work is \(ot.Key), neither the field's \(f.Key) nor a function giving an Option of its work record"
+	if ot.Kind != mir.KFunc || f.Kind != mir.KFunc || ot.Params.Len() != 1 || f.Params.Len() != 1 || ot.Params[0] != f.Params[0] || ot.Variants.Len() > 0 {
+		return refuse(whole)
+	}
+	let mut some = -1
+	let mut rec = -1
+	for i, v in pb.tab.Types[ot.Elem].Variants {
+		if pb.tab.Types[v].Name == "Some" && pb.tab.Types[v].Fields.Len() == 1 {
+			some = i
+			rec = pb.tab.Types[v].Fields[0].T
+		}
+	}
+	let mut start = -1
+	for v in pb.tab.Types[f.Elem].Variants {
+		if pb.tab.Types[v].Name == "Some" && pb.tab.Types[v].Fields.Len() == 1 {
+			start = pb.tab.Types[v].Fields[0].T
+		}
+	}
+	if some < 0 || start < 0 || pb.tab.Types[rec].Kind != mir.KRecord || pb.tab.Types[rec].Fields.Len() != 1 || pb.tab.Types[rec].Fields[0].T != start {
+		return refuse(whole)
+	}
+	let key = "nb2.machine.work[" + pb.keys[r] + "|" + f.Key + "]"
+	let a = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, 1)
+		af.pos = fb.pos
+		let s = newLocal(&af, f.Params[0])
+		af.result = f.Elem
+		af.failset = f.Variants
+		let o = newLocal(&af, ot.Elem)
+		emit(&af, mir.Ins{..ins(mir.OCall, o, r, -1, -1), Xs: []int{s}})
+		let tag = newLocal(&af, mir.TInt)
+		emit(&af, ins(mir.OTag, tag, o, -1, -1))
+		let none = newLabel(&af)
+		statusIs(&af, tag, some, none)
+		let p = newLocal(&af, pb.tab.Types[ot.Elem].Variants[some])
+		emit(&af, ins(mir.OPayload, p, o, -1, -1))
+		let w = newLocal(&af, rec)
+		emit(&af, ins(mir.OField, w, p, 0, -1))
+		let st = newLocal(&af, start)
+		emit(&af, ins(mir.OField, st, w, 0, -1))
+		emit(&af, ins(mir.ORet, -1, try optionOf(pb, &af, f.Elem, "Some", st), -1, -1))
+		label(&af, none)
+		emit(&af, ins(mir.ORet, -1, try optionOf(pb, &af, f.Elem, "None", -1), -1, -1))
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, af.locals, f.Elem, f.Variants, af.code, af.labels), MutArgs: []bool{false}, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let d = newLocal(fb, ft)
+	emit(fb, ins(mir.OFuncRef, d, a, -1, -1))
+	d
+}
+
+// machineNoneFunc is the function of the type ft, func(S) Option[…], that
+// gives every state None: an omitted after, work or exit clause's field.
+func machineNoneFunc(pb mut Pb, fb mut Fb, ft int) int fails Refused {
+	let f = pb.tab.Types[ft]
+	if f.Kind != mir.KFunc || f.Params.Len() != 1 {
+		return refuse("machine: an omitted clause's field is \(f.Name), no func(S) Option")
+	}
+	let key = "nb2.machine.none[" + f.Key + "]"
+	let a = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, 1)
+		af.pos = fb.pos
+		let _ = newLocal(&af, f.Params[0])
+		af.result = f.Elem
+		af.failset = f.Variants
+		emit(&af, ins(mir.ORet, -1, try optionOf(pb, &af, f.Elem, "None", -1), -1, -1))
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, af.locals, f.Elem, f.Variants, af.code, af.labels), MutArgs: []bool{false}, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let d = newLocal(fb, ft)
+	emit(fb, ins(mir.OFuncRef, d, a, -1, -1))
+	d
+}
+
+// machineEveryAfter is the After of a machine whose after function r (of
+// type own) gives an Option[machines.Every[E]] (FKG1), as Go's lowering
+// makes it (everyTimers): a closure over the converting site's time.Clock
+// that calls r and gives its Every as a Timeout whose Signal is made from
+// the clock's reading when the runner calls it for a firing timer (the
+// firing mark, ergo_machine_firing_now), and from the zero time otherwise,
+// where the runner reads only In.
+func machineEveryAfter(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], r int, own int, ft int, name string) int fails Refused {
+	let ot = pb.tab.Types[own]
+	let f = pb.tab.Types[ft]
+	if ot.Kind != mir.KFunc || f.Kind != mir.KFunc || ot.Params.Len() != 1 || f.Params.Len() != 1 || ot.Params[0] != f.Params[0] || ot.Variants.Len() > 0 {
+		return refuse("machine: \(name)'s after is \(ot.Name), neither the field's \(f.Name) nor an Every timer's")
+	}
+	let everyT = try machineSomePayload(pb, ot.Elem, name)
+	let timeoutT = try machineSomePayload(pb, f.Elem, name)
+	let et = pb.tab.Types[everyT]
+	let tt = pb.tab.Types[timeoutT]
+	let inAt = try fieldIndex(pb, fb, everyT, "In")
+	let sigAt = try fieldIndex(pb, fb, everyT, "Signal")
+	let sigT = pb.tab.Types[et.Fields[sigAt].T]
+	if sigT.Kind != mir.KFunc || sigT.Params.Len() != 1 || tt.Fields.Len() != 2 {
+		return refuse("machine: \(name)'s after gives \(et.Name), no Every timer")
+	}
+	// The clock is the capability the checker charged to the machine's
+	// runner row W for the Every timer (machineViewType appends it last).
+	let viewT = match try machineConv(pb, fb, n) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		return refuse("machine: \(name) is a machine declaration's value the checker converted to no Machine")
+	}
+	let st = (try typedOf(pb, fb)).S
+	let view = store.OperandsOf(st, viewT)
+	if view.Len() == 0 || store.KindOfType(st, view[view.Len()-1]) != store.KRow || store.OperandsOf(st, view[view.Len()-1]).Len() == 0 {
+		return refuse("machine: \(name)'s Every timer charges no clock to its runner row")
+	}
+	let charged = store.OperandsOf(st, view[view.Len()-1])
+	let c = try capOf(pb, fb.pkg, charged[charged.Len()-1])
+	let clock = match fb.caps.Get(c.key) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		return refuse("machine: \(name)'s Every timer reads \(c.key), which is not in scope where it converts")
+	}
+	let key = "nb2.machine.every[" + pb.keys[r] + "|" + f.Key + "]"
+	let a = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		// The reading is the clock's operation of no parameters that gives
+		// the Signal's parameter type.
+		let mut now = -1
+		for i, o in try capOps(pb, c) {
+			let ot2 = pb.tab.Types[try typeIn(pb, o.at, o.T, o.sub)]
+			if ot2.Kind == mir.KFunc && ot2.Params.Len() == 0 && ot2.Elem == sigT.Params[0] {
+				now = i
+			}
+		}
+		if now < 0 {
+			return refuse("machine: \(c.key) has no reading of \(pb.tab.Types[sigT.Params[0]].Name)")
+		}
+		let op = (try capOps(pb, c))[now]
+		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, 2)
+		af.pos = fb.pos
+		let clk = newLocal(&af, fb.locals[clock])
+		let s = newLocal(&af, f.Params[0])
+		af.caps = af.caps.Put(c.key, clk)
+		af.result = f.Elem
+		af.failset = f.Variants
+		let o = newLocal(&af, ot.Elem)
+		emit(&af, mir.Ins{..ins(mir.OCall, o, r, -1, -1), Xs: []int{s}})
+		let tag = newLocal(&af, mir.TInt)
+		emit(&af, ins(mir.OTag, tag, o, -1, -1))
+		let mut some = -1
+		for i, v in pb.tab.Types[ot.Elem].Variants {
+			if pb.tab.Types[v].Name == "Some" {
+				some = i
+			}
+		}
+		let none = newLabel(&af)
+		statusIs(&af, tag, some, none)
+		let p = newLocal(&af, pb.tab.Types[ot.Elem].Variants[some])
+		emit(&af, ins(mir.OPayload, p, o, -1, -1))
+		let ev = newLocal(&af, everyT)
+		emit(&af, ins(mir.OField, ev, p, 0, -1))
+		let wait = newLocal(&af, et.Fields[inAt].T)
+		emit(&af, ins(mir.OField, wait, ev, inAt, -1))
+		let sg = newLocal(&af, et.Fields[sigAt].T)
+		emit(&af, ins(mir.OField, sg, ev, sigAt, -1))
+		let at = newLocal(&af, sigT.Params[0])
+		emit(&af, ins(mir.OZero, at, -1, -1, -1))
+		let firing = newLocal(&af, mir.TInt)
+		emit(&af, mir.Ins{..ins(mir.OExt, firing, -1, -1, -1), S: "ergo_machine_firing_now"})
+		let read = newLabel(&af)
+		let made = newLabel(&af)
+		let zero = constInt(&af, mir.TInt, 0)
+		let fires = newLocal(&af, mir.TBool)
+		emit(&af, ins(mir.OBin, fires, firing, zero, mir.BNe))
+		emit(&af, ins(mir.OBranch, -1, fires, read, made))
+		label(&af, read)
+		let reading = try callSig(pb, &af, n, clk, op.Name, op.at, op.T, op.sub, []dense.ID[syntax.Node]{})
+		emit(&af, ins(mir.OMove, at, reading, -1, -1))
+		jump(&af, made)
+		label(&af, made)
+		let e = newLocal(&af, sigT.Elem)
+		emit(&af, mir.Ins{..ins(mir.OCallClo, e, sg, -1, -1), Xs: []int{at}})
+		let tv = newLocal(&af, timeoutT)
+		emit(&af, mir.Ins{..ins(mir.ORec, tv, -1, -1, -1), Xs: []int{wait, e}})
+		emit(&af, ins(mir.ORet, -1, try optionOf(pb, &af, f.Elem, "Some", tv), -1, -1))
+		label(&af, none)
+		emit(&af, ins(mir.ORet, -1, try optionOf(pb, &af, f.Elem, "None", -1), -1, -1))
+		let i = pb.funcs.Len()
+		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 2, af.locals, f.Elem, f.Variants, af.code, af.labels), MutArgs: []bool{false, false}, Pos: af.pos})
+		pb.keys = pb.keys.Append(key)
+		pb.byKey = pb.byKey.Put(key, i)
+		i
+	}
+	let d = newLocal(fb, ft)
+	emit(fb, mir.Ins{..ins(mir.OClosure, d, a, -1, -1), Xs: []int{clock}})
+	d
+}
+
+// machineSomePayload is the type of the Value of the Some of the option
+// type t.
+func machineSomePayload(pb mut Pb, t int, name string) int fails Refused {
+	for v in pb.tab.Types[t].Variants {
+		if pb.tab.Types[v].Name == "Some" && pb.tab.Types[v].Fields.Len() == 1 {
+			return pb.tab.Types[v].Fields[0].T
+		}
+	}
+	refuse("machine: \(name)'s after gives \(pb.tab.Types[t].Name), no Option")
+}
+
+let bitwisePeerSrc = "import sync\n\ntype pair { u64 uint64, u32 uint32 }\n\nfunc takeU64(v uint64) uint64 { v }\n\nfunc takeU32(v uint32) uint32 { v }\n\nfunc Main(x uint64, y uint32) (uint64, uint64, uint32, uint64, uint32, uint64, uint64, uint32, uint64, uint32) {\n\tlet ref = sync.NewRef(pair{u64: x, u32: y})\n\tlet st = ref.Get()\n\tlet a = x & 0xffffffff\n\tlet b = 0xffffffff & x\n\tlet c = y | 0xff\n\tlet d = x ^ 0xdeadbeef\n\tlet k = y &^ 0xff\n\tlet e0 = st.u64 & 0xffffffff\n\tlet f0 = 0xffffffff & st.u64\n\tlet g0 = st.u32 | 0xff\n\tlet h0 = st.u64 ^ 0xdeadbeef\n\tlet m0 = st.u32 &^ 0xff\n\tlet e = takeU64(e0)\n\tlet f = takeU64(f0)\n\tlet g = takeU32(g0)\n\tlet h = takeU64(h0)\n\tlet m = takeU32(m0)\n\t(a, b, c, d, k, e, f, g, h, m)\n}\n"
+
+func buildBitwisePeerProg(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/core") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir core") }
+	mem.MkdirAll("/std/sync") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir sync") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", "type Closer {\n\town Close(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/core/core.ergo", owedIndexStdCore) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write core") }
+	mem.WriteFile("/std/sync/sync.ergo", owedIndexStdSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write sync") }
+	let rows = Rows(owedIndexRows) catch {
+	case Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "m", "Main", rows) catch {
+		case Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (option.None, "verify: " + errs[0])
+			}
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+law BitwiseWithUntypedLiteralMatchesPeerWidth(x uint64, y uint32) {
+	let (mp, err) = buildBitwisePeerProg(bitwisePeerSrc)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mainFn = prog.Funcs[prog.Entry]
+	let mut bins = 0
+	for ins in mainFn.Code {
+		if ins.Op == mir.OBin {
+			bins = bins + 1
+			let dt = mainFn.Locals[ins.D]
+			assert mainFn.Locals[ins.A] == dt
+			assert mainFn.Locals[ins.B] == dt
+			assert prog.Types.Types[dt].Kind == mir.KUint
+		}
+	}
+	assert bins == 10
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(int(bits.Signed64(x))), interp.IntV(int(y))})
+	assert r.Kind == interp.RValue
+	assert r.Msg == ""
+	assert r.V.Xs.Len() == 10
+	let w0 = x & uint64(0xffffffff)
+	let w1 = uint64(0xffffffff) & x
+	let w2 = y | uint32(0xff)
+	let w3 = x ^ uint64(0xdeadbeef)
+	let w4 = y &^ uint32(0xff)
+	assert r.V.Xs[0].N == int(bits.Signed64(w0))
+	assert r.V.Xs[1].N == int(bits.Signed64(w1))
+	assert r.V.Xs[2].N == int(w2)
+	assert r.V.Xs[3].N == int(bits.Signed64(w3))
+	assert r.V.Xs[4].N == int(w4)
+	assert r.V.Xs[5].N == int(bits.Signed64(w0))
+	assert r.V.Xs[6].N == int(bits.Signed64(w1))
+	assert r.V.Xs[7].N == int(w2)
+	assert r.V.Xs[8].N == int(bits.Signed64(w3))
+	assert r.V.Xs[9].N == int(w4)
+	true
+}
+
+// importedMachineInitialPrelude is the prelude machineValuePrelude declares
+// in types_test.ergo, copied here because the linked check does not
+// compile test files into the package the law sits in.
+let importedMachineInitialPrelude = "type Closer {\n\town Close(),\n}\n\ntype Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n\ntype Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n\ntype Timeout[E] { In duration, Signal E }\n\ntype Machine[S, E, O, F, R, W] {\n\tInitial S,\n\tStep    func(s S, e E) Decision[S, O] fails F needs R,\n\tAfter   func(s S) Option[Timeout[E]],\n\tWork    func(s S) Option[func(send func(e E)) needs W],\n\tExit    func(s S) Option[func() needs W],\n}\n\ntype InputMachine[I, S, E, O, F, R, W] {\n\tStart func(input I) S,\n\tStep  func(s S, e E) Decision[S, O] fails F needs R,\n\tAfter func(s S) Option[Timeout[E]],\n\tWork  func(s S) Option[func(send func(e E)) needs W],\n\tExit  func(s S) Option[func() needs W],\n}\n"
+
+// ImportedMachineInitialValueLowersAndRuns: passing an imported stateful
+// machine (dep.Counter) to a generic runner lowers its initial value in
+// its own package: Idle{At: k} names dep's Idle, so lowering it in the
+// caller's package would refuse. The program runs on the interpreter to
+// k + Tick.Add.
+//
+// Kills mutant 'fromcheck-imported-machine-initial-pkg-unswitched' (the
+// initial value is lowered in the caller's package, where Idle does not
+// resolve).
+law ImportedMachineInitialValueLowersAndRuns(n int) {
+	let k = ((n % 50) + 50) % 50
+	assert importedMachineInitialReport(k) == ""
+	true
+}
+
+// importedMachineInitialReport is "" when the two-package program lowers
+// and runs to 2k, else why it did not.
+func importedMachineInitialReport(k int) string {
+	let depSrc = "type Idle { At int }\n\ntype Finished { At int }\n\ntype State = Idle | Finished\n\ntype Tick { Add int }\n\nfunc stepCounter(s State, e Tick) Decision[State, int] {\n\tmatch s {\n\tcase Idle{At: a}:\n\t\tEnter[State]{Next: Idle{At: a + e.Add}}\n\tcase Finished{At: a}:\n\t\tEnter[State]{Next: Finished{At: a}}\n\t}\n}\n\ntype Counter machine[State, Tick] {\n\tinitial: Idle{At: \(k)},\n\tstep:    stepCounter,\n}\n"
+	let mainSrc = "import m/dep\n\nfunc runMachine[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], e E) S fails F needs R {\n\tmatch try m.Step(m.Initial, e) {\n\tcase Enter[S] as x:\n\t\tx.Next\n\tcase _:\n\t\tm.Initial\n\t}\n}\n\nfunc Main(argc int) int {\n\tmatch runMachine(dep.Counter, dep.Tick{Add: argc}) {\n\tcase dep.Idle{At: a}:\n\t\ta\n\tcase dep.Finished{At: a}:\n\t\t-a\n\t}\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.MkdirAll("/m/dep") catch { case fs.Denied | fs.Failed: return "mkdir dep" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write mod" }
+	mem.WriteFile("/m/dep/dep.ergo", depSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write dep" }
+	mem.WriteFile("/m/p.ergo", mainSrc) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write src" }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return "mkdir std" }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write builtin" }
+	mem.WriteFile("/std/prelude.ergo", importedMachineInitialPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write prelude" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./dep"}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: \(r.Diagnostics[0].Message)\n--- dep ---\n\(depSrc)\n--- main ---\n\(mainSrc)"
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return "refused: \(rf.Why)\n--- dep ---\n\(depSrc)\n--- main ---\n\(mainSrc)" }
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(k)})
+		if res.Kind != interp.RValue {
+			return "interp: \(res.Msg)"
+		}
+		if res.V.N != 2*k {
+			return "got \(res.V.N), want \(2 * k)\n--- dep ---\n\(depSrc)\n--- main ---\n\(mainSrc)"
+		}
+		""
+	}
+}
+
+// AMachinesWorkFunctionIsTakenAsItsFieldsFunction: a machine whose work
+// clause names a function giving an Option of a work record (std
+// machines.Work, or a program's record of its shape, as here) lowers as
+// Go's lowering converts it (machineWork): its Machine's Work calls the
+// function and gives the record's Start, so a state with work runs Start
+// with the runner's send and one with none gives None. The program runs on
+// the interpreter to the value Go gives for any state.
+// 2026-12-20: fromcheck refused every such machine ("machine: Gallerist's
+// Work is func, not the field's func"), 11 laws of five example programs.
+//
+// Kills mutant 'nb2-fromcheck-machine-work-start-unwrapped' (the work
+// function is taken as the field's function as it is).
+law AMachinesWorkFunctionIsTakenAsItsFieldsFunction(n int, m uint8) {
+	let k = ((n % 1000) + 1000) % 1000
+	let mul = int(m%7) + 1
+	let want = if k%2 == 1 { 1000000 + mul*k } else { 0 }
+	assert exprMachineWorkReport(k, mul, want) == ""
+	true
+}
+
+// exprMachineWorkReport is "" when the machine of work entry mul*s.N for
+// an odd s.N lowers and Main(k) runs to want, else why it did not.
+func exprMachineWorkReport(k int, mul int, want int) string {
+	let src = "type St { N int }\n\ntype Op { N int }\n\ntype Job { Start func(send entry func(e Op)) }\n\nfunc step(s St, e Op) Decision[St, int] { Enter[St]{Next: St{N: s.N + e.N}} }\n\nfunc jobs(s St) Option[Job] {\n\tif s.N%2 == 0 {\n\t\treturn None{}\n\t}\n\tSome[Job]{Value: Job{Start: func(send entry func(e Op)) { send(Op{N: s.N * \(mul)}) }}}\n}\n\ntype M machine[St, Op] {\n\tinitial: St{N: 1},\n\tstep:    step,\n\twork:    jobs,\n}\n\nfunc worked[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], s S, send func(e E)) int needs W {\n\tmatch m.Work(s) {\n\tcase Some[func(send func(e E)) needs W] as w:\n\t\tw.Value(send)\n\t\t1\n\tcase None:\n\t\t0\n\t}\n}\n\nfunc Main(argc int) int {\n\tlet mut got = 0\n\tlet ran = worked(M, St{N: argc}, func(e Op) { got = e.N })\n\tran*1000000 + got\n}\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return "mkdir" }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write mod" }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write src" }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return "mkdir std" }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return "write builtin" }
+	mem.WriteFile("/std/prelude.ergo", importedMachineInitialPrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write prelude" }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: \(r.Diagnostics[0].Message)\n\(src)"
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return "refused: \(rf.Why)\n\(src)" }
+		let mut im = interp.New(prog, 1000000)
+		let res = interp.Run(&im, []interp.V{interp.IntV(k)})
+		if res.Kind != interp.RValue {
+			return "interp: \(res.Msg)"
+		}
+		if res.V.N != want {
+			return "Main(\(k)) gave \(res.V.N), want \(want)\n\(src)"
+		}
+		""
+	}
+}
+
+// ACatchArmReturnsAFailureNoRowLists: in a member law whose row holds
+// only F0 (try Base()), a catch over Get's one to four failures, the
+// catch's value a bool, an int or a record, each arm drawn to yield a
+// value, return a bool, return its failure or (F0's) fail again: under
+// the context whose provider raises failure r (none when r is k) the law
+// is the arm's or the success's value, or fails with that failure (an
+// arm's return of a failure no row lists fails the law, as the Go
+// route's error result carries it out; types.md Laws 7).
+//
+// Kills mutant 'fromcheck-coerce-open-failure-refused' (coerce refuses
+// "coerce: F1 to bool") and 'fromcheck-coerce-open-failure-not-failed'
+// (the arm's failure is a zero bool, the law's value).
+law ACatchArmReturnsAFailureNoRowLists(picks []uint8, x int) {
+	let pick = func(i int) int { if i < picks.Len() { int(picks[i]) } else { i } }
+	let k = 1 + pick(0)%4
+	let t = pick(1) % 3
+	let r = pick(2) % (k + 1)
+	let xv = (x%9 + 9) % 9
+	let mut acts = []int{}
+	for i in 0..k {
+		acts = acts.Append(pick(3+i) % 4)
+	}
+	// acts: 0 yields, 1 returns a bool, 2 returns the failure, 3 fails
+	// again (F0, the row's; any other arm returns its failure).
+	let (kind, fname) = exprCatchArmRun(exprCatchArmSrc(k, t, acts), "on\(r)", xv) catch { case Refused: return false }
+	if r == k {
+		return kind == interp.RValue+(if xv == 7 { 10 } else { 0 })
+	}
+	let a = if acts[r] == 3 && r != 0 { 2 } else { acts[r] }
+	if a == 0 {
+		return kind == interp.RValue+(if xv+r == 7 { 10 } else { 0 })
+	}
+	if a == 1 {
+		return kind == interp.RValue+(if xv+r != 7 { 10 } else { 0 })
+	}
+	kind == interp.RFail && fname == "F\(r)"
+}
+
+// exprCatchArmSrc is the program of the law above: k failures, the
+// catch's type t (0 bool, 1 int, 2 the record R), arm i doing acts[i].
+func exprCatchArmSrc(k int, t int, acts []int) string {
+	let ty = []string{"bool", "int", "R"}[t]
+	let mut b = strings.NewBuilder()
+	for i in 0..k {
+		b.WriteString("type F\(i) { N int }\n\n")
+	}
+	b.WriteString("type R { N int }\n\ntype Op {\n\tBase() int fails F0,\n\tGet(x int) \(ty) fails ")
+	for i in 0..k {
+		b.WriteString(if i == 0 { "F0" } else { " | F\(i)" })
+	}
+	b.WriteString(",\n\n\tlaw Above(k int) {\n\t\tlet b = try Base()\n\t\tlet v = Get(k + b) catch {\n")
+	for i in 0..k {
+		let yield = []string{"f.N + \(i) == 7", "f.N + \(i)", "R{N: f.N + \(i)}"}[t]
+		let a = if acts[i] == 3 && i != 0 { 2 } else { acts[i] }
+		let arm = []string{yield, "return f.N + \(i) != 7", "return f", "fail f"}[a]
+		b.WriteString("\t\tcase F\(i) as f:\n\t\t\t\(arm)\n")
+	}
+	let tail = []string{"v", "v == 7", "v.N == 7"}[t]
+	b.WriteString("\t\t}\n\t\t\(tail)\n\t},\n}\n\ntype P { r int } implements Op\n\nfunc Base(p P) int fails F0 { 0 }\n\nfunc Get(p P, x int) \(ty) fails ")
+	for i in 0..k {
+		b.WriteString(if i == 0 { "F0" } else { " | F\(i)" })
+	}
+	b.WriteString(" {\n")
+	for i in 0..k {
+		b.WriteString("\tif p.r == \(i) {\n\t\treturn F\(i){N: x}\n\t}\n")
+	}
+	let ok = []string{"x == 7", "x", "R{N: x}"}[t]
+	b.WriteString("\t\(ok)\n}\n\n")
+	for i in 0..k+1 {
+		b.WriteString("let on\(i) = context { Op: P{r: \(i)} }\n\n")
+	}
+	b.WriteString("func Main(argc int) int { argc }\n")
+	b.String()
+}
+
+// exprCatchArmRun runs law Above of src under its context ctx on x: the
+// result's kind (plus 10 for a true value) and, for a failure, the name of
+// the failure the law failed with.
+func exprCatchArmRun(src string, ctx string, x int) (int, string) fails Refused {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return refuse("mkdir") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return refuse("builtin") }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return refuse("prelude") }
+	let parsed = syntax.Parse(src)
+	if parsed.Failed {
+		return refuse("parse")
+	}
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: parsed}}}}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let res = modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false)
+		let mut pb = NewPb(res.Prog, true)
+		SetRows(&pb, []nativert.Row{})
+		let at = try pkgIndex(&pb, "m")
+		let lawFn = try selfLawFn(&pb, at, "Above")
+		let lf = try Func(&pb, at, lawFn, []int{})
+		let cf = try ContextLawFunc(&pb, at, ctx, at, lawFn, lf.Fails)
+		let lowered = try LowerAllPending(&pb)
+		let snap = try SnapshotWithInits(&pb)
+		let mut funcs = snap.Funcs
+		for fi in 0..funcs.Len() {
+			match lowered.Get(fi) {
+			case option.Some as lw:
+				funcs[fi] = lw.Value
+			case option.None:
+			}
+		}
+		let entry = funcs.Len()
+		funcs = funcs.Append(cf)
+		let mut m = interp.New(mir.Program{..snap, Funcs: funcs, Entry: entry}, 100000)
+		let got = interp.Call(&m, entry, []interp.V{interp.IntV(x)})
+		if got.Kind == interp.RFail && got.Fail >= 0 && got.Fail < lf.Fails.Len() {
+			let name = pb.tab.Types[lf.Fails[got.Fail]].Name
+			return (got.Kind, name[strings.LastIndex(name, ".")+1:])
+		}
+		(got.Kind + (if got.Kind == interp.RValue && got.V.N != 0 { 10 } else { 0 }), "")
+	}
+}

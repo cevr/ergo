@@ -1,0 +1,47 @@
+type Bad { n int }
+type Acc { N int }
+func Add(a Acc, b int) int { a.N + b }
+func Take(a Acc, b int) int fails Bad {
+	if b > a.N { fail Bad{n: b} }
+	a.N - b
+}
+func make(n int) Acc { Acc{N: n} }
+type Score int
+func Scale(s Score, k int) int { int(s) * k }
+type Box[T] { V T }
+func Get[T](b Box[T]) T { b.V }
+type Counter { Up(k int) int }
+type Mem { N int } implements Counter
+func Up(m Mem, k int) int { m.N * k }
+type Clock { Now() int }
+type Fixed { Base int } implements Clock
+func Now(f Fixed) int { f.Base }
+func At(a Acc, b int) int needs Clock { a.N + b + Clock.Now() }
+type Ops { run func(b int) int }
+func apply(f func(b int) int, x int) int { f(x) }
+func text(f func() string) string { f() }
+func taken(f func(b int) int fails Bad, x int) int { f(x) catch { case Bad as e: 0 - e.n } }
+func applyAt(f func(b int) int needs Clock, x int) int needs Clock { f(x) }
+func via(c Counter, x int) int { apply(c.Up, x) }
+test CallReceiver { assert apply(make(3).Add, 4) == 7 }
+test LetBound {
+	let mut a = Acc{N: 3}
+	let f = a.Add
+	a = Acc{N: 90}
+	assert f(4) == 7 && a.N == 90
+}
+test RecordField {
+	let o = Ops{run: Acc{N: 3}.Add}
+	assert o.run(4) == 7
+}
+test SliceLiteral {
+	let hs = []func(b int) int{Acc{N: 3}.Add, Acc{N: 5}.Add}
+	assert hs[1](4) == 9
+}
+test Fails { assert taken(Acc{N: 3}.Take, 9) == -9 && taken(Acc{N: 3}.Take, 1) == 2 }
+test Needs {
+	with context { Clock: Fixed{Base: 7} } { assert applyAt(Acc{N: 3}.At, 4) == 14 }
+}
+test DefinedInt { assert apply(Score(5).Scale, 3) == 15 }
+test GenericRecord { assert text(Box[string]{V: "s"}.Get) == "s" }
+test OperationValue { assert via(Mem{N: 3}, 3) == 9 }

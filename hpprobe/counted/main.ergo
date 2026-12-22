@@ -1,0 +1,33 @@
+type Acc { S string, N int }
+
+func Add(a Acc, b int) int { a.S.Len()*1000 + a.N + b }
+
+type Box[T] { V T }
+
+func Get[T](b Box[T]) T { b.V }
+
+type Ops { run func(b int) int }
+
+func twice(f func(b int) int, x int) int { f(x) + f(x+1) }
+
+func unused(_ func(b int) int) {}
+
+func made(c mut int, n int) Acc {
+	*c = *c + 1
+	Acc{S: "m\(n)", N: n}
+}
+
+func main() needs Console {
+	let mut c = 0
+	let mut a = made(&c, 12)
+	let never = a.Add
+	unused(never)
+	unused(a.Add)
+	let f = a.Add
+	let o = Ops{run: a.Add}
+	let hs = []func(b int) int{a.Add, o.run}
+	a = Acc{S: "", N: 1}
+	let g = made(&c, 7).Add
+	let t = Box[string]{V: "v\(c)"}.Get
+	Console.Println("\(f(1)) \(f(2)) \(twice(o.run, 3)) \(twice(hs[0], 4)) \(g(1) + g(2)) \(c) \(t())\(t()) \(a.N)")
+}

@@ -1,0 +1,10 @@
+type Box { N int }
+
+func Pick[T](_ Box, x T) T { x }
+
+func run(f func(x int) int) int { f(3) }
+
+func main() needs Console {
+	let b = Box{N: 1}
+	Console.Println("\(run(b.Pick))")
+}

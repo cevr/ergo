@@ -1,0 +1,15 @@
+import io
+import os
+
+type Acc { N int }
+
+func Say(a Acc, b int) needs io.Stdout { io.Stdout.Println("\(a.N + b)") }
+
+func run(f func(b int) needs io.Stdout) needs io.Stdout { f(4) }
+
+func main() needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let a = Acc{N: 3}
+		run(a.Say)
+	}
+}

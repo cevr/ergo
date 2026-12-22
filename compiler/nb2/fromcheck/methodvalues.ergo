@@ -457,17 +457,16 @@ law MethodValueBindsItsReceiverWhereItIsTaken(nSeed uint8, bSeed uint8) {
 // too. Kills fromcheck-mval-mut-receiver-accepted,
 // fromcheck-mval-resource-receiver-accepted and
 // fromcheck-mval-call-arity-unread.
-test MethodValueRefusalsAreNamed {
+law MethodValueRefusalsAreNamed(form uint8) {
 	let rows = []methodvaluesRefused{
 		methodvaluesRefused{decls: "type A { N int }\n\nfunc Bump(a mut A, b int) { a.N = a.N + b }\n\nfunc run(f func(b int)) { f(2) }\n", body: "\tlet a = A{N: argc}\n\trun(a.Bump)\n\ta.N", why: "takes its receiver mut"},
 		methodvaluesRefused{decls: "type A { N int } implements Closer\n\nfunc Close(_ A) {}\n\nfunc Name(a A) int { a.N }\n\nfunc run(f func() int) int { f() }\n", body: "\tlet a = A{N: argc}\n\trun(a.Name)", why: "a resource, which has one owner"},
 		methodvaluesRefused{decls: "type A { N int }\n\nfunc Pick[T](_ A, x T) T { x }\n\nfunc run(f func(x int) int) int { f(3) }\n", body: "\tlet a = A{N: argc}\n\trun(a.Pick)", why: "leaves a type parameter its receiver does not bind"},
 		methodvaluesRefused{decls: "type A { N int }\n\nfunc Add(a A, b int) int { a.N + b }\n", body: "\tlet f = A{N: argc}.Add\n\tf(1, 2)", why: "2 arguments for 1 parameters of a method value"},
 	}
-	for r in rows {
-		let got = closuresRunIn(r.decls+"\nfunc Main(argc int) int {\n"+r.body+"\n}\n", methodvaluesPrelude)
-		assert strings.HasPrefix(got, "refused: ") && strings.Contains(got, r.why)
-	}
+	let r = rows[int(form)%rows.Len()]
+	let got = closuresRunIn(r.decls+"\nfunc Main(argc int) int {\n"+r.body+"\n}\n", methodvaluesPrelude)
+	strings.HasPrefix(got, "refused: ") && strings.Contains(got, r.why)
 }
 
 // methodvaluesRefused is a program of decls and Main's body, and the text

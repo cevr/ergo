@@ -1,0 +1,8 @@
+func Count(xs []int, k int) int { xs[0] * k }
+
+func apply(f func(b int) int, x int) int { f(x) }
+
+func main() needs Console {
+	let xs = []int{7, 2, 3}
+	Console.Println("\(apply(xs.Count, 4))")
+}

@@ -1,0 +1,11 @@
+type Acc { N int }
+
+func Add(a Acc, b int) int { a.N + b }
+
+func run(f func(b int) int) int { f(1) }
+
+func main() needs Console {
+	let a = Acc{N: 3}
+	let g = Add
+	Console.Println("\(run(a.Add)) \(g(a, 7))")
+}

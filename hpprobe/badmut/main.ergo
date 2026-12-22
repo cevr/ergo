@@ -1,0 +1,11 @@
+type Acc { N int }
+
+func Bump(a mut Acc, b int) { a.N = a.N + b }
+
+func run(f func(b int)) { f(2) }
+
+func main() needs Console {
+	let a = Acc{N: 1}
+	run(a.Bump)
+	Console.Println("\(a.N)")
+}

@@ -1,0 +1,16 @@
+type Acc { N int }
+
+func Add(a Acc, b int) int { a.N + b }
+
+func apply(f func(b int) int, x int) int { f(x) }
+
+func via(a mut Acc) int {
+	let r = apply(a.Add, 4)
+	a.N = 50
+	r + a.N
+}
+
+func main() needs Console {
+	let mut a = Acc{N: 3}
+	Console.Println("\(via(&a))")
+}

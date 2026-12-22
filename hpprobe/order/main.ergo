@@ -1,0 +1,22 @@
+type Acc { N int }
+
+func Add(a Acc, b int) int { a.N + b }
+
+func applyAfter(f func(b int) int, k int, x int) int { f(x) + k }
+
+func bump(a mut Acc) int {
+	a.N = a.N + 1
+	0
+}
+
+func make() Acc needs Console {
+	Console.Println("made")
+	Acc{N: 5}
+}
+
+func twice(f func(b int) int) int { f(1) + f(2) }
+
+func main() needs Console {
+	let mut a = Acc{N: 3}
+	Console.Println("\(applyAfter(a.Add, bump(&a), 4)) \(a.N) \(twice(make().Add))")
+}

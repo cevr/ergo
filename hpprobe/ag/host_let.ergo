@@ -1,0 +1,7 @@
+import io
+import os
+
+func main() needs os.Ambient {
+	let out = io.NewHost().Println
+	out("a")
+}
