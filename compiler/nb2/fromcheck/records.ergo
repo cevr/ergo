@@ -216,7 +216,11 @@ func recordsRcUsedAfter(code []mir.Ins, from int, x int) bool {
 // recordsRcProgram inserts Perceus ODup/ODrop for the DAG (straight-line
 // and early-return match) functions of RefFieldReadAvoidsWholeRecordLoad,
 // so interp.CheckRC checks exact reference-count balance without importing
-// compiler/nb2/rc (whose tests import fromcheck).
+// compiler/nb2/rc (whose tests import fromcheck). A call that fails owns at
+// its failure label what it owned before the call, and the failure. Unlike
+// rc.Insert it reads no liveness across a loop or a join: a label takes what
+// the last jump, branch or call to it owned, and a local is dropped at the
+// function's end, not at its last use.
 func recordsRcProgram(p mir.Program) mir.Program {
 	let mut fs = []mir.Func{}
 	for f in p.Funcs {
@@ -252,6 +256,12 @@ func recordsRcProgram(p mir.Program) mir.Program {
 				code = code.Append(insx)
 				continue
 			}
+			if ended {
+				// No path reaches it (the jump after a catch arm's return):
+				// its owned set is no label's.
+				code = code.Append(insx)
+				continue
+			}
 			if insx.Op == mir.OBranch {
 				labelOwned = labelOwned.Put(insx.B, slices.Clone(owned))
 				labelOwned = labelOwned.Put(insx.C, slices.Clone(owned))
@@ -270,7 +280,7 @@ func recordsRcProgram(p mir.Program) mir.Program {
 				ended = true
 				continue
 			}
-			if insx.Op == mir.ORet {
+			if insx.Op == mir.ORet || insx.Op == mir.OFail {
 				if insx.A >= 0 && insx.A < nl && counted[insx.A] && !pinned[insx.A] {
 					owned[insx.A] = false
 				}
@@ -304,6 +314,13 @@ func recordsRcProgram(p mir.Program) mir.Program {
 			if d >= 0 && d < nl && counted[d] && !pinned[d] && owned[d] {
 				code = code.Append(ins(mir.ODrop, -1, d, -1, -1))
 				owned[d] = false
+			}
+			if (insx.Op == mir.OCall || insx.Op == mir.OCallClo) && insx.B >= 0 && insx.C >= 0 {
+				let mut failed = slices.Clone(owned)
+				if counted[insx.C] && !pinned[insx.C] {
+					failed[insx.C] = true
+				}
+				labelOwned = labelOwned.Put(insx.B, failed)
 			}
 			code = code.Append(insx)
 			if d >= 0 && d < nl && counted[d] && !pinned[d] {

@@ -1006,7 +1006,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 		adapt = adapt.Append(a)
 		paramMut = paramMut.Append(store.KindOfType(rd.S, fops[i]) == store.KPointer)
 	}
-	let wrapRes = isErgoHandle(pb, result) && !sameLayout(pb, rt, result) && sameLayout(pb, rt, pb.tab.Types[result].Elem)
+	let wrapRes = !sameLayout(pb, rt, result) && externsWraps(pb, rt, result)
 	if !wrapRes && !sameLayout(pb, rt, result) {
 		return refuse("extern: \(pb.paths[at]).\(name) returns \(pb.tab.Types[rt].Name), \(target) \(pb.tab.Types[result].Name)")
 	}
@@ -1055,13 +1055,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 				emit(&fb, mir.Ins{..ins(mir.OExt, unitLocal(&fb), -1, -1, -1), Xs: []int{args[i], callArgs[i]}, S: "ergo_ref_set"})
 			}
 		}
-		let mut v = rres
-		if wrapRes {
-			let desc = newLocal(&fb, mir.TInt)
-			emit(&fb, mir.Ins{..ins(mir.OTypeDesc, desc, -1, -1, -1), K: pb.tab.Types[result].Elem})
-			v = newLocal(&fb, result)
-			emit(&fb, mir.Ins{..ins(mir.OExt, v, -1, -1, -1), Xs: []int{desc, rres}, S: "ergo_ref_new"})
-		}
+		let v = externsWrapped(pb, &fb, rres, result)
 		if row.Acquire != "" {
 			// An acquire row: once the handle is had, its release goes on
 			// the caller's exit, as Go's binding registers it on its
@@ -1109,6 +1103,183 @@ func externsAdapts(pb mut Pb, from int, to int) bool {
 // type b: the same layout, or an Ergo handle of b.
 func externsPassesAs(pb mut Pb, a int, b int) bool {
 	sameLayout(pb, b, a) || (isErgoHandle(pb, a) && sameLayout(pb, b, pb.tab.Types[a].Elem))
+}
+
+// externsWraps is whether a row function's result of type from stands for
+// the extern's result type to: the same layout, an Ergo handle of from, or
+// a tuple of as many elements each of which stands for to's (exec's
+// ExecOpenPipe gives two Pipes, its row function two pipe bodies).
+func externsWraps(pb mut Pb, from int, to int) bool {
+	if externsPassesAs(pb, to, from) {
+		return true
+	}
+	let a = pb.tab.Types[from]
+	let b = pb.tab.Types[to]
+	if a.Kind != mir.KTuple || b.Kind != mir.KTuple || a.Fields.Len() != b.Fields.Len() {
+		return false
+	}
+	for i, f in a.Fields {
+		if !externsWraps(pb, f.T, b.Fields[i].T) {
+			return false
+		}
+	}
+	true
+}
+
+// externsWrapped is the value v of a row function's result as one of the
+// extern's result type to (externsWraps holds): v itself, a new handle over
+// it, or a new tuple of its elements, each wrapped in its place.
+func externsWrapped(pb mut Pb, fb mut Fb, v int, to int) int {
+	if sameLayout(pb, fb.locals[v], to) {
+		return v
+	}
+	if !isErgoHandle(pb, to) {
+		let mut xs = []int{}
+		for i, f in pb.tab.Types[fb.locals[v]].Fields {
+			let e = newLocal(fb, f.T)
+			emit(fb, ins(mir.OField, e, v, i, -1))
+			xs = xs.Append(externsWrapped(pb, fb, e, pb.tab.Types[to].Fields[i].T))
+		}
+		let t = newLocal(fb, to)
+		emit(fb, mir.Ins{..ins(mir.ORec, t, -1, -1, -1), Xs: xs})
+		return t
+	}
+	let desc = newLocal(fb, mir.TInt)
+	emit(fb, mir.Ins{..ins(mir.OTypeDesc, desc, -1, -1, -1), K: pb.tab.Types[to].Elem})
+	let h = newLocal(fb, to)
+	emit(fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{desc, v}, S: "ergo_ref_new"})
+	h
+}
+
+// externsTupleSrc is a program whose extern Make gives the tuple drawn from
+// seed and its row function makeBody the same tuple over the rows' types,
+// and what its Main(1) gives. An element is a handle H, a handle G of
+// another layout, an int, a string, (H, int) or (G, (int, H)); one is always
+// a handle, and each holds a value of its own, so an element in another's
+// place shows. miss 1: makeBody fails Miss when k < 0, before it makes
+// anything; miss 2: when k < 0 it fails in making a last handle, once the
+// elements before it are made. bad 1: the row's last element is a string where Make's is an
+// int; bad 2: the row gives one element more.
+func externsTupleSrc(seed int, k int, miss int, bad int) (string, string) {
+	let n = 2 + seed%3
+	let at = (seed / 3) % n
+	let mut draw = seed / 12
+	let mut sig = []string{}
+	let mut row = []string{}
+	let mut made = []string{}
+	let mut names = []string{}
+	let mut reads = []string{}
+	let mut want = []string{}
+	let mut parts = ""
+	for i in 0..n {
+		let kind = if i == at { draw % 2 } else { draw % 6 }
+		draw = draw / 6
+		let v = k + 100*i
+		names = names.Append("e\(i)")
+		let (s, r, m, read, w) = match kind {
+		case 0:
+			("H", "hb", "hb{n: \(v)}", "\\(e\(i).Get())", "\(v)")
+		case 1:
+			("G", "gb", "gb{s: \"g\\(\(v))\", n: 7}", "\\(e\(i).Name())", "g\(v)")
+		case 2:
+			("int", "int", "\(v)", "\\(e\(i))", "\(v)")
+		case 3:
+			("string", "string", "\"s\\(\(v))\"", "\\(e\(i))", "s\(v)")
+		case 4:
+			parts = parts + "\tlet (h\(i), j\(i)) = e\(i)\n"
+			("(H, int)", "(hb, int)", "(hb{n: \(v)}, \(v + 1))", "\\(h\(i).Get()),\\(j\(i))", "\(v),\(v + 1)")
+		case _:
+			parts = parts + "\tlet (g\(i), r\(i)) = e\(i)\n\tlet (j\(i), h\(i)) = r\(i)\n"
+			("(G, (int, H))", "(gb, (int, hb))", "(gb{s: \"g\\(\(v))\", n: 7}, (\(v + 1), hb{n: \(v + 2)}))", "\\(g\(i).Name()),\\(j\(i)),\\(h\(i).Get())", "g\(v),\(v + 1),\(v + 2)")
+		}
+		sig = sig.Append(s)
+		row = row.Append(r)
+		made = made.Append(m)
+		reads = reads.Append(read)
+		want = want.Append(w)
+	}
+	if miss == 2 {
+		sig = sig.Append("H")
+		row = row.Append("hb")
+		made = made.Append("try late(\(k))")
+		names = names.Append("made")
+		reads = reads.Append("\\(made.Get())")
+		want = want.Append("\(k)")
+	}
+	if bad == 1 {
+		sig = sig.Append("int")
+		names = names.Append("last")
+		reads = reads.Append("\\(last)")
+	}
+	if bad != 0 {
+		row = row.Append("string")
+		made = made.Append("\"x\"")
+	}
+	let ft = if miss != 0 { " fails Miss" } else { "" }
+	let guard = if miss == 1 { "\tif k < 0 {\n\t\treturn Miss{N: k}\n\t}\n" } else { "" }
+	let caught = if miss != 0 { " catch {\n\tcase Miss as m:\n\t\treturn \"miss \\(m.N)\"\n\t}" } else { "" }
+	let types = "extern go example.com/ext.H type H {\n\truntimeOnly(),\n\tGet() int,\n}\n\nextern go example.com/ext.G type G {\n\truntimeOnly(),\n\tName() string,\n}\n\ntype Miss { N int }\n\ntype hb { n int }\n\nfunc get(h hb) int { h.n }\n\ntype gb { s string, n int }\n\nfunc name(g gb) string { g.s }\n\nfunc late(k int) hb fails Miss {\n\tif k < 0 {\n\t\treturn Miss{N: k}\n\t}\n\thb{n: k}\n}\n\n"
+	let make = "extern go example.com/ext.Make func Make(k int) (" + strings.Join(sig, ", ") + ")" + ft + "\n\nfunc makeBody(k int) (" + strings.Join(row, ", ") + ")" + ft + " {\n" + guard + "\t(" + strings.Join(made, ", ") + ")\n}\n\n"
+	let main = "func Main(argc int) string {\n\tlet (" + strings.Join(names, ", ") + ") = Make(\(k))" + caught + "\n" + parts + "\t\"" + strings.Join(reads, "|") + "\"\n}\n"
+	(types + make + main, if miss != 0 && k < 0 { "miss \(k)" } else { strings.Join(want, "|") })
+}
+
+let externsTupleRows = "example.com/ext.H\tm\thb\nexample.com/ext.G\tm\tgb\nexample.com/ext.Make\tm\tmakeBody\n"
+
+// externsTupleRun lowers src over externsTupleRows and gives what Main(1)
+// gives on the interpreter, or what stopped it: a refusal, mir.Verify, or
+// the counted run (interp.CheckRC: a cell never dropped, or dropped twice).
+func externsTupleRun(src string) string {
+	let (lowered, why) = handleSlotsLower(src, externsTupleRows)
+	let prog = match lowered {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return "refused: " + why
+	}
+	let ssa = mir.ProgramToSSA(prog)
+	for fi in 0..ssa.Funcs.Len() {
+		let errs = mir.Verify(ssa, fi)
+		if errs.Len() > 0 {
+			return "verify: " + errs[0]
+		}
+	}
+	let mut m = interp.New(prog, 1000000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+	if res.Kind != interp.RValue {
+		return "run: " + res.Msg
+	}
+	let counted = interp.CheckRC(recordsRcProgram(prog), []interp.V{interp.IntV(1)}, res, "")
+	if counted != "" { "counted: " + counted } else { res.V.S }
+}
+
+// ExternTupleResultWrapsEachHandle: an extern whose result is a tuple with
+// Ergo handles in it, at any depth, is bound to a row function that gives
+// the same tuple over the rows' types (exec's ExecOpenPipe: two Pipes over
+// two pipe bodies). Each handle holds its own element's value, the other
+// elements pass as they are, the row's failure is the extern's, and every
+// cell made is dropped once, also when the row function fails, before it
+// makes an element or after. A tuple
+// that parts from the row's in an element that is no handle, or in its
+// length, is refused by both functions' names.
+//
+// Kills mutants 'fromcheck-extern-tuple-elements-swapped' (the silent one:
+// each handle holds another element of its type),
+// 'fromcheck-extern-tuple-handle-not-wrapped' (the row's value stands where
+// the handle is read), 'fromcheck-extern-tuple-other-element-bound' (an
+// element that differs and is no handle is bound) and
+// 'fromcheck-extern-tuple-longer-row-bound' (a row with one element more
+// is not refused).
+law ExternTupleResultWrapsEachHandle(seed0 uint16, k0 int8, miss int where 0 <= miss && miss <= 2) {
+	let seed = int(seed0)
+	let k = int(k0)
+	let (src, want) = externsTupleSrc(seed, k, miss, 0)
+	assert externsTupleRun(src) == want
+	for bad in 1..3 {
+		let (parted, _) = externsTupleSrc(seed, k, miss, bad)
+		assert externsTupleRun(parted) == "refused: extern: m.makeBody returns tuple, example.com/ext.Make tuple"
+	}
+	true
 }
 
 // externsShown is type t as a refusal names it: a function type with its
