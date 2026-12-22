@@ -1,0 +1,28 @@
+// refcross: two tasks each hold one Ref and use the other's, so no task can
+// run again: the run ends with Go's deadlock report.
+import sync
+import task
+
+func Main(argc int) string {
+	let r = sync.NewRef[int](argc)
+	let s = sync.NewRef[int](argc)
+	let inR = sync.NewLatch()
+	let inS = sync.NewLatch()
+	let a = task.Go() {
+		r.Update(func(v int) int {
+			inR.Open()
+			inS.Await()
+			v + s.Get()
+		})
+	}
+	let b = task.Go() {
+		s.Update(func(v int) int {
+			inS.Open()
+			inR.Await()
+			v + r.Get()
+		})
+	}
+	a.Wait()
+	b.Wait()
+	"\(r.Get()) \(s.Get())\n"
+}
