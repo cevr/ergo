@@ -1,0 +1,159 @@
+import os
+import testing
+
+// treeTestCheckRecModel checks rec's extra words, node count, stack mark and
+// outer stack preservation against a plain slice reference model across drawn
+// record widths (including empty records) and nested stack depths.
+func treeTestCheckRecModel(widths []int, baseDepth int, preAlloc bool) bool {
+	let mut totalWords = 0
+	for w in widths {
+		totalWords = totalWords + w
+	}
+	let mut t = if preAlloc { NewTree(widths.Len(), totalWords) } else { NewTree(0, 0) }
+	for d in 0..baseDepth {
+		pushW(&t, uint32(900000+d))
+	}
+	let mut rows = []uint32{}
+	let mut expected = []uint32{}
+	let mut nextWord = uint32(1)
+	for rIdx, w in widths {
+		let m = mark(t)
+		for _ in 0..w {
+			pushW(&t, nextWord)
+			expected = expected.Append(nextWord)
+			nextWord = nextWord + uint32(1)
+		}
+		let r = rec(&t, KOrPattern, uint32(rIdx), m)
+		rows = rows.Append(r)
+		if mark(t) != baseDepth {
+			return false
+		}
+	}
+	if NumNodes(t) != widths.Len() || ExtraWords(t) != totalWords || t.extra.Len() != totalWords {
+		return false
+	}
+	let mut off = 0
+	for rIdx, w in widths {
+		let r = rows[rIdx]
+		if items(t, r, 0) != w {
+			return false
+		}
+		for j in 0..w {
+			if item(t, r, j) != expected[off+j] {
+				return false
+			}
+		}
+		off = off + w
+	}
+	for d in 0..baseDepth {
+		if t.stack[d] != uint32(900000+d) {
+			return false
+		}
+	}
+	true
+}
+
+// treeTestBuildRecords appends n records whose widths cycle through widths on a
+// tree with baseDepth outer stack words held beneath every record, returning
+// the final ExtraWords count.
+func treeTestBuildRecords(n int, preAlloc bool, baseDepth int, widths []int) int {
+	let k = widths.Len()
+	let mut wordsPerCycle = 0
+	for w in widths {
+		wordsPerCycle = wordsPerCycle + w
+	}
+	let preRows = if preAlloc { n } else { 0 }
+	let preWords = if preAlloc { (n/k+1)*wordsPerCycle } else { 0 }
+	let mut t = NewTree(preRows, preWords)
+	for d in 0..baseDepth {
+		pushW(&t, uint32(d+1))
+	}
+	for i in 0..n {
+		let m = mark(t)
+		let w = widths[i%k]
+		for j in 0..w {
+			pushW(&t, uint32(i*8+j+1))
+		}
+		let _ = rec(&t, KOrPattern, uint32(i), m)
+	}
+	ExtraWords(t)
+}
+
+// treeTestAllocs provides the host's heap allocation counter (std testing
+// Allocs.PerRun) to allocation-growth laws under os.TestAmbient.
+type treeTestAllocs {
+	treeTestPerRun(runs int, f func()) int,
+
+	// TreeRecCopiesABoundedNumberOfWords: building a syntax tree of N records
+	// via rec copies each word a bounded number of times and allocates O(log N)
+	// buffers (O(1) when pre-sized as NewTree(rows, words) in Parse), never
+	// O(N) buffers copying t.extra per record. Draws n in {48, 64, 80, 96},
+	// baseDepth in {0, 1, 2, 3}, and 4..8 non-empty record widths in 1..6.
+	// Going from n to 4*n adds 3*n (144..288) non-empty rec calls: geometric
+	// growth across Tree's 6 columns adds at most a small constant number of
+	// reallocations (bounded by +48 growing from empty and +16 pre-sized,
+	// with no pinned totals), whereas copying t.extra per record adds >= 3*n
+	// (>= 144) allocations. Also checks record order, ExtraWords, mark rewind
+	// and preserved outer stack words against a plain reference model across
+	// drawn widths including empty records.
+	law TreeRecCopiesABoundedNumberOfWords(rawWidths []uint8, countPick uint8, depthPick uint8) {
+		let n = 48 + int(countPick%uint8(4))*16
+		let baseDepth = int(depthPick % uint8(4))
+		let numW = if rawWidths.Len() >= 4 && rawWidths.Len() <= 8 {
+			rawWidths.Len()
+		} else if rawWidths.Len() > 8 {
+			8
+		} else {
+			4
+		}
+		let mut widths = []int{}
+		let mut modelWidths = []int{0}
+		for i in 0..numW {
+			let raw = if i < rawWidths.Len() { int(rawWidths[i]) } else { i + 1 }
+			let w = 1 + (raw % 6)
+			widths = widths.Append(w)
+			modelWidths = modelWidths.Append(w)
+			if i%2 == 1 {
+				modelWidths = modelWidths.Append(0)
+			}
+		}
+		if !treeTestCheckRecModel(modelWidths, baseDepth, false) {
+			return false
+		}
+		if !treeTestCheckRecModel(modelWidths, baseDepth, true) {
+			return false
+		}
+		let mut sink = 0
+		let smallGrow = treeTestPerRun(1, func() {
+			sink = treeTestBuildRecords(n, false, baseDepth, widths)
+		})
+		let bigGrow = treeTestPerRun(1, func() {
+			sink = treeTestBuildRecords(4*n, false, baseDepth, widths)
+		})
+		if sink <= 0 || bigGrow > smallGrow+48 {
+			return false
+		}
+		let smallPre = treeTestPerRun(1, func() {
+			sink = treeTestBuildRecords(n, true, baseDepth, widths)
+		})
+		let bigPre = treeTestPerRun(1, func() {
+			sink = treeTestBuildRecords(4*n, true, baseDepth, widths)
+		})
+		sink > 0 && bigPre <= smallPre+16
+	},
+}
+
+// treeTestAllocHost provides treeTestAllocs via testing.Allocs.
+type treeTestAllocHost { allocs testing.Allocs } implements treeTestAllocs
+
+func treeTestNewAllocHost() treeTestAllocHost needs os.TestAmbient {
+	treeTestAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+func treeTestPerRun(h treeTestAllocHost, runs int, f func()) int {
+	h.allocs.PerRun(runs, f)
+}
+
+let treeTestOnAllocHost = context needs os.TestAmbient {
+	treeTestAllocs: treeTestNewAllocHost(),
+}
