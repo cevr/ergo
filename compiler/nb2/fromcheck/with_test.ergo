@@ -72,8 +72,8 @@ func mk(r mut int) E {
 }
 `
 
-// withTail is a body of "g(r mut int) fails E" and what Main gives: r after
-// the call, and 100 more when g failed.
+// withTail is a body of "g(r mut int) fails E" and its value: r after the
+// call, and 100 more when g failed.
 type withTail { body string, want int }
 
 // withTails is the positions a value nothing reads can end, each with the
@@ -104,11 +104,19 @@ let withTails = []withTail{
 // unit arms, and a call there whose value is an E does not fail the
 // function. A value that is read, or that ends the function as its failure,
 // is not dropped. Until 2026-12-22 the first seven were refused ("coerce:
-// unit to int") and the next eight failed g or were refused. A test, not a law: the table is
-// its whole domain.
-test DiscardedTailIsAStatement {
-	for t in withTails {
-		let src = withTailDecls + "\nfunc g(r mut int) fails E {\n\t" + t.body + "\n}\n\nfunc Main(argc int) int {\n\tlet mut r = 0\n\tg(&r) catch { case E: r = r + 100 }\n\tr\n}\n"
-		assert (t.body, ctxRunsTo(src, t.want)) == (t.body, true)
+// unit to int") and the next eight failed g or were refused. The
+// bools are the bits of the form's place in the table: a law over a finite
+// domain runs each value once (types.md, Laws), so every form is judged, one
+// program a case. A place past the table's end holds nothing.
+law DiscardedTailIsAStatement(a bool, b bool, c bool, d bool, e bool) {
+	let mut at = 0
+	for bit in []bool{a, b, c, d, e} {
+		at = at*2 + (if bit { 1 } else { 0 })
 	}
+	if at >= withTails.Len() {
+		return true
+	}
+	let t = withTails[at]
+	let src = withTailDecls + "\nfunc g(r mut int) fails E {\n\t" + t.body + "\n}\n\nfunc Main(argc int) int {\n\tlet mut r = 0\n\tg(&r) catch { case E: r = r + 100 }\n\tr\n}\n"
+	ctxRunsTo(src, t.want)
 }
