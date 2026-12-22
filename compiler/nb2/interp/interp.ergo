@@ -438,8 +438,9 @@ let RDefect = 2
 // advances holds the Advances in flight on scheduled fibers
 // (timelineAdvancing). refused is the run's refusal (fiberUnmodelled):
 // the first operation this tier does not perform, as a defect naming it,
-// noResult while there is none; once set the run ends with it.
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeCur hosttapeReplay, fiberNames hosttapeFibers, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, refused Result }
+// noResult while there is none; once set the run ends with it. tapeTurn
+// is whose entry of a replayed tape is next (hosttapeGivesWay).
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeCur hosttapeReplay, fiberNames hosttapeFibers, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, refused Result, tapeTurn hosttapeTurn }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -461,7 +462,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, refused: noResult()}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, refused: noResult(), tapeTurn: hosttapeFirstTurn(hosttapeNewReplay())}
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
@@ -713,8 +714,9 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: thenOf(kYield)})
 				return kindOnly(rParked)
 			}
-			if isHostOp(ins.S) && !m.hostWait && fb.sched && hosttapeWaits(m, ins.S, fb.path) {
-				// A socket call the recording left waiting waits here too.
+			if isHostOp(ins.S) && !m.hostWait && fb.sched && (hosttapeWaits(m, ins.S, fb.path) || hosttapeGivesWay(m, fb.path)) {
+				// A socket call the recording left waiting waits here too,
+				// and a call answered after another fiber's waits for it.
 				m.Steps = m.Steps + 1
 				m.waited = true
 				push(&fb.st, frame{fi: fi, ls: ls, pins: pins, pc: at, mark: mark, em: em, k: then{..thenOf(kRetry), c: -1}})
@@ -1543,6 +1545,9 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	}
 	if execmemTakes(name, args) {
 		return try execmemExtern(m, name, args)
+	}
+	if signalmodelTakes(name) {
+		return try signalmodelExtern(m, name, args)
 	}
 	if strings.HasPrefix(name, "ergo_") {
 		return try runtimeExtern(m, name, args)

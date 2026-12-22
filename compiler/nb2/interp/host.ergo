@@ -262,13 +262,14 @@ func hostTake(m mut Machine, name string, args []V) HostOp fails Defect {
 	let path = (*m).fiberNames.hosttapeRunning()
 	// A call the tape does not hold is the interpreter's disagreement,
 	// never the program's defect: no task contains it (as fiberUnmodelled).
-	let entry = m.tapeCur.hosttapeTake((*m).Tape, path, name, hostArgsText(name, args)) catch {
+	let c = hosttapeTakeOn(m, path, name, hostArgsText(name, args)) catch {
 	case Defect as d:
 		if (*m).refused.Kind == rNone {
 			(*m).refused = defect(d.Msg)
 		}
 		return d
 	}
+	let entry = (*m).Tape[c.at]
 	if entry.Op == "ergo_io_eprint" {
 		(*m).Err.WriteString(entry.Str)
 	}
@@ -381,7 +382,7 @@ func resumeHost(m mut Machine, fb mut fiber, entry HostOp) {
 	if entry.Op == "ergo_io_eprint" {
 		(*m).Err.WriteString(entry.Str)
 	}
-	(*m).Tape = m.tapeCur.hosttapeRecord((*m).Tape, (*fb).path, entry)
+	hosttapeRecordOn(m, (*fb).path, entry)
 	(*fb).r = if hostPanics(entry) { defect(makesliceRange) } else { valueOf(hostValueIn(m, entry)) }
 }
 
@@ -1486,7 +1487,8 @@ func openBoundedHost(path string, limit int, at string, cwd string) HostOp needs
 	case fs.Failed as f:
 		return HostOp{..none, Ints: []int{s[0], s[1], s[2], s[3], errnoOf(f.Reason)}}
 	}
-	HostOp{..none, Str: t, Strs: []string{absUnder(cwd, path)}}
+	// Go reads the stat's size of it, whatever the file holds since.
+	HostOp{..none, Str: if t.Len() > s[0] { t[0:s[0]] } else { t }, Strs: []string{absUnder(cwd, path)}}
 }
 
 // execHostOp is ergo_exec_run or ergo_exec_run_in of args on the

@@ -40,10 +40,10 @@ The program is a module of packages (`ergo.mod`: `module calc`), in the Go layou
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 printf '1 + 2\n' | ./bin/ergo run examples/calc/cmd/calc -- -fold
 ./bin/ergo test examples/calc/opt
-go run ./scripts/examples calc
+./bin/ergo test ./examples/calc/cmd/calc --cases examples/calc/cases
 ```
 
 ## Cases

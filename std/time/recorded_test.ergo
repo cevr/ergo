@@ -1,0 +1,109 @@
+// Go's answers for time's durations and layouts, recorded once while Go
+// lived (testdata/go-answers.txt; its first line names the Go version) by
+// the scratch program of unit
+// STD-TIME-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1, whose text is in that
+// unit's round request. The inputs are authored lists; the answers are
+// Go's, by runtime/v1's bindings on the Go route.
+
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedKinds is every kind of line the file must hold.
+let recordedKinds = []string{"f", "u", "p", "d", "q", "c", "r"}
+
+func recordedHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+// recordedText is the text a field writes: %XX is a byte, a lone % the
+// empty text.
+func recordedText(s string) string {
+	if s == "%" {
+		return ""
+	}
+	let mut b = MakeSlice[byte](0)
+	let mut i = 0
+	for i < s.Len() {
+		if s[i] == '%' {
+			b = b.Append(byte(recordedHexDigit(s[i+1])*16 + recordedHexDigit(s[i+2])))
+			i = i + 3
+		} else {
+			b = b.Append(s[i])
+			i = i + 1
+		}
+	}
+	b.Text()
+}
+
+// recordedInt is a decimal field, the least int64 too: it counts below
+// zero.
+func recordedInt(s string) int64 {
+	let neg = s[0] == '-'
+	let mut v = int64(0)
+	for i in (if neg { 1 } else { 0 })..s.Len() {
+		v = v*10 - int64(s[i]-'0')
+	}
+	if neg { v } else { -v }
+}
+
+// recordedLineHolds: time's Ergo bodies, never a binding, give the line's
+// recorded answer on its input.
+func recordedLineHolds(f []string) bool {
+	if f[0] == "f" {
+		return formatBody(recordedInt(f[1]), recordedInt(f[2]), recordedText(f[3])) == recordedText(f[4])
+	}
+	if f[0] == "u" {
+		return appendUTCBody("at ".Bytes(), recordedInt(f[1]), recordedInt(f[2]), recordedText(f[3])).Text() == recordedText(f[4])
+	}
+	if f[0] == "p" {
+		return readText(func() Reading fails ParseError { try parseBody(recordedText(f[1]), recordedText(f[2])) }) == recordedText(f[3])
+	}
+	if f[0] == "d" {
+		let d = duration(recordedInt(f[1]))
+		return durationText(d) == recordedText(f[2]) && durationISO(d) == f[3]
+	}
+	if f[0] == "q" {
+		let s = recordedText(f[1])
+		return durationOutcome(func() duration fails ParseError { try parseDuration(s) }) == recordedText(f[2]) && durationOutcome(func() duration fails ParseError { try parseDurationISO(s) }) == recordedText(f[3])
+	}
+	if f[0] == "c" {
+		let d = duration(recordedInt(f[1]))
+		let by = recordedInt(f[2])
+		return int64(count(d, duration(by))) == recordedInt(f[3]) && int64(divideBody(d, int(by))) == recordedInt(f[4])
+	}
+	if f[0] == "r" {
+		let sec = recordedInt(f[1])
+		let nsec = recordedInt(f[2])
+		let d = duration(recordedInt(f[3]))
+		return truncateBody(sec, nsec, d) == Reading{Sec: recordedInt(f[4]), Nsec: recordedInt(f[5]), Mono: 0} && roundBody(sec, nsec, d) == Reading{Sec: recordedInt(f[6]), Nsec: recordedInt(f[7]), Mono: 0}
+	}
+	false
+}
+
+// AgreesWithRecordedGo: the bodies of format, appendUTC, parse, truncate,
+// round, and of a duration's text, ISO text, parses, count and quotient
+// answer as Go did on every recorded input, a refusal with every field of
+// Go's ParseError; the file holds each kind of line.
+law AgreesWithRecordedGo() {
+	let mut kinds = ""
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		assert recordedLineHolds(f)
+		if !strings.Contains(kinds, f[0]) {
+			kinds = kinds + f[0]
+		}
+	}
+	for kind in recordedKinds {
+		assert strings.Contains(kinds, kind)
+	}
+	true
+}
