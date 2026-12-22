@@ -1,7 +1,7 @@
 // A function literal with untyped parameters keeps the rows it writes: its
 // parameters are its context's, its fails and needs clauses are its own, so
-// it is refused where a function that cannot fail, or that needs nothing, is
-// taken (call.go funcLit: the literal's signature, then the assignment). The
+// it is refused where a function that cannot fail, or one with no capability
+// row, is taken (call.go funcLit: the literal's signature, then the assignment). The
 // callee is generic or not, and the literal stands before or after the
 // argument that fixes the type. A row the parameter takes is no finding.
 
