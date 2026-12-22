@@ -800,7 +800,9 @@ func fsFailedHost(op string, at string, e int) HostOp {
 // (cloneHost); where h is none no clone is made. What the capabilities do
 // not give is answered as a host without it answers:
 //   - link has no capability: ENOSYS (Failed "function not implemented");
-//   - exchange: ENOSYS, std fs's Failed "no atomic exchange on this host";
+//   - exchange is std fs's Exchange on h, one host call (hostExchangeErrno);
+//     where h is none it is ENOSYS, std fs's Failed "no atomic exchange on
+//     this host";
 //   - a link on a path being confined is not followed (std fs gives no
 //     readlink): confine answers not ok (Denied), never a path a link
 //     could lead out of the root;
@@ -835,7 +837,7 @@ func performHostFsOp(op string, args []V, at string, cwd string, h option.Option
 	case "ergo_fs_link":
 		hostlinkAnswer(args[0].S, args[1].S, at, h)
 	case "ergo_fs_exchange":
-		HostOp{..none, Ints: []int{enosys}}
+		HostOp{..none, Ints: []int{hostExchangeErrno(h, args[0].S, args[1].S)}}
 	case "ergo_fs_clone":
 		match h {
 		case option.Some as host:
@@ -872,6 +874,86 @@ func cloneHost(h fs.Host, from string, to string) []int {
 		return []int{errnoOf(u.Reason), 3}
 	}
 	[]int{0, 0}
+}
+
+// hostExchangeErrno is the errno of ergo_fs_exchange of a and b: h's
+// Exchange, the function the Go route runs, on the paths the test folder
+// confined (testfolderGate). A run that holds no Host, and a Host or a
+// file system with no atomic exchange, is ENOSYS, never an exchange done
+// by renames.
+func hostExchangeErrno(h option.Option[fs.Host], a string, b string) int {
+	let host = match h {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return enosys
+	}
+	host.Exchange(a, b) catch {
+	case fs.NotFound:
+		return 2
+	case fs.Denied:
+		return 13
+	case fs.Failed as f:
+		return if f.Reason == "no atomic exchange on this host" { enosys } else { errnoOf(f.Reason) }
+	}
+	0
+}
+
+// hostExchangeProbe is ExchangeAnswersAsTheRuntime's verdict: what
+// performHostFsOp answers for ergo_fs_exchange on a test's Host.
+type hostExchangeProbe {
+	Traded(k int, x string, y string) []string,
+	// ExchangeAnswersAsTheRuntime: on a test's Host, ergo_fs_exchange
+	// answers as runtime/v1.FSHostExchange does: two files trade their
+	// texts, and an exchange with a missing file is ENOENT and leaves the
+	// other as it was.
+	law ExchangeAnswersAsTheRuntime(k int, x string, y string) {
+		assert hostExchangeProbe.Traded(k, x, y) == []string{"0", y, x, "2", y}
+		true
+	},
+}
+
+// hostExchangeDisk holds the steps its maker built over the test's Host.
+type hostExchangeDisk { steps func(int, string, string) []string } implements hostExchangeProbe
+
+let hostExchangeOnDisk = context needs TestAmbient { hostExchangeProbe: hostExchangeNewDisk() }
+
+func hostExchangeNewDisk() hostExchangeDisk needs TestAmbient {
+	let h = fs.NewTestHost()
+	let dir = TestFolder()
+	hostExchangeDisk{steps: func(k int, x string, y string) []string { hostExchangeSteps(h, dir, k, x, y) }}
+}
+
+func Traded(d hostExchangeDisk, k int, x string, y string) []string { d.steps(k, x, y) }
+
+// hostExchangeSteps exchanges a file of x and a file of y in dir, the
+// folder of h, then the first with a missing one, and answers each errno
+// and text read back in ExchangeAnswersAsTheRuntime's order.
+func hostExchangeSteps(h fs.Host, dir string, k int, x string, y string) []string {
+	let n = ((k % 4) + 4) % 4
+	let a = dir + "/xa\(n)"
+	let b = dir + "/xb\(n)"
+	let mem = fstest.NewMemory()
+	let ask = func(p string, q string) string {
+		let op = with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } {
+			performHostFsOp("ergo_fs_exchange", []V{V{..unit(), S: p}, V{..unit(), S: q}}, "", "/", option.Some[fs.Host]{Value: h})
+		}
+		"\(op.Ints[0])"
+	}
+	let read = func(p string) string {
+		let got = h.ReadFile(p) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return "unread"
+		}
+		got
+	}
+	for i, p in []string{a, b} {
+		h.WriteFile(p, if i == 0 { x } else { y }) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return []string{"unwritten"}
+		}
+	}
+	[]string{ask(a, b), read(a), read(b), ask(a, dir+"/missing\(n)"), read(a)}
 }
 
 // rootArgs is args of host operation op with a HostRoot argument (its
