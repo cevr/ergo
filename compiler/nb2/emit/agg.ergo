@@ -103,6 +103,13 @@ func emitReadBox[E objfmt.Emitter](c mut Ctx, e mut E, dst int, src int, srcOff 
 	e.CompareImm(ptr, 0)
 	e.JumpIf(objfmt.CondEq, isNull)
 	copyPtrToLocal(*c, e, dst, ptr, et.Size)
+	if mir.LentLocal(c.P.Funcs[c.fn], dst) {
+		e.Jump(done)
+		e.Place(isNull)
+		zeroRange(*c, e, dst, 0, et.Size)
+		e.Place(done)
+		return
+	}
 	if c.rcMode {
 		try rcEmitDupAt(c, e, dst, eTy, 0)
 	}
@@ -169,6 +176,9 @@ func emitField[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 		return
 	}
 	copyLocalSlice(*c, e, ins.D, 0, ins.A, f.Off, ft.Size)
+	if mir.LentLocal(c.P.Funcs[c.fn], ins.D) {
+		return
+	}
 	if c.rcMode {
 		try rcEmitDupAt(c, e, ins.D, f.T, 0)
 	}
@@ -329,6 +339,9 @@ func emitPayload[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 		return refuse(*c, "payload", "payload \(dt.Name) (\(dt.Size) B) exceeds union \(at.Name) (\(at.Size) B)")
 	}
 	copyLocalSlice(*c, e, ins.D, 0, ins.A, at.PayloadOff, dt.Size)
+	if mir.LentLocal(c.P.Funcs[c.fn], ins.D) {
+		return
+	}
 	if c.rcMode {
 		try rcEmitDupAt(c, e, ins.D, dTy, 0)
 	}
@@ -347,6 +360,13 @@ func emitPayloadMixed[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, at mir.
 		e.JumpIf(objfmt.CondEq, readBoxed)
 	}
 	copyLocalSlice(*c, e, ins.D, 0, ins.A, at.PayloadOff, dt.Size)
+	if mir.LentLocal(c.P.Funcs[c.fn], ins.D) {
+		e.Jump(done)
+		e.Place(readBoxed)
+		try emitReadBox(c, e, ins.D, ins.A, at.PayloadOff, dTy)
+		e.Place(done)
+		return
+	}
 	if c.rcMode {
 		try rcEmitDupAt(c, e, ins.D, dTy, 0)
 	}

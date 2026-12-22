@@ -1726,6 +1726,8 @@ func enterRC(h mut rcHeap, f mir.Func, ls mut []rv, counted []bool, lrefs mut []
 					(*lrefs)[a] = -1
 				}
 			}
+		} else if mir.LentLocal(f, a) || mir.LentParam(f, a) {
+			checkValLive(h, f.Locals[a], (*ls)[a], ctx)
 		}
 		vs = vs.Append((*ls)[a])
 	}
@@ -1815,8 +1817,8 @@ func countsOf(p mir.Program) [][]bool {
 	for f in p.Funcs {
 		let mut c = []bool{}
 		for i, ty in f.Locals {
-			// A lent parameter is its caller's: counted there.
-			c = c.Append(ty >= 0 && ty < p.Types.Types.Len() && p.Types.Types[ty].Desc.Drop && !mir.LentParam(f, i))
+			// A lent parameter or borrowed projection local is counted at its owner.
+			c = c.Append(ty >= 0 && ty < p.Types.Types.Len() && p.Types.Types[ty].Desc.Drop && !mir.LentParam(f, i) && !mir.LentLocal(f, i))
 		}
 		out = out.Append(c)
 	}
@@ -2017,6 +2019,85 @@ func resumeRC(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, pin
 	callRCFrame(h, fb, fi, ls, lrefs, pinned, pc, mark, em)
 }
 
+func seqCheckLentLoc(h mut rcHeap, f mir.Func, ls []rv, u int, ctx string) {
+	if u >= 0 && u < ls.Len() && (mir.LentLocal(f, u) || mir.LentParam(f, u)) {
+		checkValLive(h, f.Locals[u], ls[u], ctx)
+	}
+}
+
+// seqCheckLentReads verifies that every borrowed local or lent parameter read
+// by ins still points to live cells before ins executes.
+func seqCheckLentReads(h mut rcHeap, f mir.Func, ins mir.Ins, ls []rv, ctx string) {
+	let op = ins.Op
+	if op == mir.OLabel || op == mir.OJump || op == mir.ODefect || op == mir.OConst || op == mir.OStr || op == mir.OFuncRef || op == mir.OZero || op == mir.OTypeDesc || op == mir.OGlobal || op == mir.OLocalRef || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique {
+		return
+	}
+	if op == mir.ORet || op == mir.OFail {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		for x in ins.Xs {
+			seqCheckLentLoc(h, f, ls, x, ctx)
+		}
+		return
+	}
+	if op == mir.OSetGlobal {
+		seqCheckLentLoc(h, f, ls, ins.B, ctx)
+		return
+	}
+	if op == mir.ORefLoad || op == mir.ORefField {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		return
+	}
+	if op == mir.ORefStore {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		seqCheckLentLoc(h, f, ls, ins.B, ctx)
+		return
+	}
+	if op == mir.OBranch || op == mir.OMove || op == mir.OUn || op == mir.OConv || op == mir.OField || op == mir.OVariant || op == mir.OTag || op == mir.OPayload || op == mir.OLen || op == mir.OCap || op == mir.OSliceClone || op == mir.OSliceMake || op == mir.OStringBytes || op == mir.OBytesText || op == mir.OIsFail || op == mir.OIfaceIs || op == mir.OIfaceData || op == mir.OIfaceRef {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		return
+	}
+	if op == mir.OBin || op == mir.OIndex || op == mir.OAppend || op == mir.OMapHas || op == mir.OMapGet || op == mir.OMapDelete || op == mir.OMapNext || op == mir.OMapKeyAt || op == mir.OMapValAt || op == mir.OSliceRepeat || op == mir.OSliceTakeAt || op == mir.OBytesAppendStr || op == mir.OSliceGrow {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		seqCheckLentLoc(h, f, ls, ins.B, ctx)
+		return
+	}
+	if op == mir.OSub || op == mir.OMapPut || op == mir.OBytesAppendFrom {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		seqCheckLentLoc(h, f, ls, ins.B, ctx)
+		seqCheckLentLoc(h, f, ls, ins.C, ctx)
+		return
+	}
+	if op == mir.OSetField {
+		seqCheckLentLoc(h, f, ls, if ins.C >= 0 { ins.C } else { ins.D }, ctx)
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		return
+	}
+	if op == mir.OSetIndex {
+		seqCheckLentLoc(h, f, ls, if ins.C >= 0 { ins.C } else { ins.D }, ctx)
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		seqCheckLentLoc(h, f, ls, ins.B, ctx)
+		return
+	}
+	if op == mir.OCall || op == mir.OExt || op == mir.ORec || op == mir.OSlice || op == mir.OMapLit || op == mir.OClosure {
+		for x in ins.Xs {
+			seqCheckLentLoc(h, f, ls, x, ctx)
+		}
+		return
+	}
+	if op == mir.OCallValue || op == mir.OCallClo || op == mir.OIfaceMake || op == mir.OIfaceCall {
+		seqCheckLentLoc(h, f, ls, ins.A, ctx)
+		for x in ins.Xs {
+			seqCheckLentLoc(h, f, ls, x, ctx)
+		}
+		return
+	}
+	if op == mir.OCCall {
+		for x in mir.CCallArgLocals(ins) {
+			seqCheckLentLoc(h, f, ls, x, ctx)
+		}
+	}
+}
+
 // callRCFrame runs frame fi of rcFiber fb from pc at0 (its locals, their
 // counts and its pinned slots handed over): its end, or rPushed when
 // control left for the trampoline. A call runs inline up to HostDepth
@@ -2039,6 +2120,7 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 		pc = pc + 1
 		let op = ins.Op
 		let ctx = "\(f.Name)@\(at)"
+		seqCheckLentReads(h, f, ins, ls, ctx)
 
 		if op == mir.OLabel {
 			continue
@@ -2055,6 +2137,9 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 		}
 		if op == mir.ODup {
 			let a = ins.A
+			if mir.LentLocal(f, a) {
+				rcErr(h, "dup of lent local \(a) in \(ctx)")
+			}
 			if a >= 0 && a < nl && counted[a] {
 				if lrefs[a] < 0 {
 					rcErr(h, "dup-after-drop local \(a) in \(ctx)")
@@ -2069,6 +2154,9 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			let a = ins.A
 			if mir.LentParam(f, a) {
 				rcErr(h, "drop of lent parameter \(a) in \(ctx)")
+			}
+			if mir.LentLocal(f, a) {
+				rcErr(h, "drop of lent local \(a) in \(ctx)")
 			}
 			if a >= 0 && a < nl && counted[a] {
 				if lrefs[a] < 0 {
@@ -2158,6 +2246,10 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			let rty = if rc >= 0 { h.cells[rc].elemTy } else { h.slotTys[r.n] }
 			let rheld = if rc >= 0 { h.cells[rc].elems[0] } else { h.slots[r.n] }
 			if op == mir.ORefLoad {
+				if mir.LentLocal(f, ins.D) {
+					ls[ins.D] = rcPartAt(h.p.Types, rty, rheld, r.xs, 0)
+					continue
+				}
 				if counted[ins.D] && lrefs[ins.D] > 0 {
 					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
 				}
@@ -2390,6 +2482,10 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 				if lrefs[ins.A] < 0 { rcErr(h, "field-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let held = if mir.Boxed(h.p.Types, f.Locals[ins.A], ins.B) { boxHeld(h, f.Locals[ins.D], ls[ins.A].xs[ins.B], ctx) } else { ls[ins.A].xs[ins.B] }
+			if mir.LentLocal(f, ins.D) {
+				ls[ins.D] = held
+				continue
+			}
 			let fv = dupVal(h, f.Locals[ins.D], held, ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -2495,6 +2591,10 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 				if lrefs[ins.A] < 0 { rcErr(h, "payload-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let held = if mir.VariantBoxed(h.p.Types, f.Locals[ins.A], ls[ins.A].n) { boxHeld(h, f.Locals[ins.D], ls[ins.A].xs[0], ctx) } else { ls[ins.A].xs[0] }
+			if mir.LentLocal(f, ins.D) {
+				ls[ins.D] = held
+				continue
+			}
 			let pv = dupVal(h, f.Locals[ins.D], held, ctx)
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
@@ -2547,6 +2647,10 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			} else {
 				if i < 0 || i >= x.slen {
 					return rcDefect(indexDefect(i, x.slen))
+				}
+				if mir.LentLocal(f, ins.D) {
+					ls[ins.D] = h.cells[x.cell].elems[i]
+					continue
 				}
 				let ev = dupVal(h, f.Locals[ins.D], h.cells[x.cell].elems[i], ctx)
 				if counted[ins.D] && lrefs[ins.D] > 0 {
