@@ -46,8 +46,9 @@ reads it through the content mapper (`tools/ts`), so there is no generated
   route's fiber, which interrupts the RPC call, which stops the Ergo Hold. `ts/main.ts` is the case's driver: it starts the built limiter,
   serves the gateway on a loopback port and sends a fixed script.
 
-Cases (tag `ts`: `go run ./scripts/examples -tags ts`; needs Bun and a
-warmed Bun cache, see `tools/ts/README.md`):
+Cases (tag `ts`: each runs Bun, not the program, so `ergo test --cases`
+does not run them; they need a warmed Bun cache, see
+`tools/ts/README.md`):
 
 - `gateway`: the script, through both servers; then a Hold whose client
   hangs up (the limiter prints that the Hold waits, then that its release

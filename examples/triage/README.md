@@ -20,5 +20,5 @@ printf 'info web-2\nerror db-1\nwarn web-2\n' | triage
 
 - `entry/`: the entry, its parser and generator (`entry.ergo`), its orders with their laws (`order.ergo`), and the host equality and per-host count (`host.ergo`).
 - `cmd/triage/main.ergo`: the binary. It reads the flags and the log, and it is the only place that chooses the providers.
-- `workload`, `testdata/control/`: the counted receipt (`go run ./scripts/opcount -control triage`). The control is the same parse, the same sort algorithm with a concrete compare, and the same print, in hand Go.
+- `workload`, `testdata/control/`: the counted receipt's sizes, input and control. The control is the same parse, the same sort algorithm with a concrete compare, and the same print, in hand Go.
 - `testdata/mutants.json`: the example's mutants, each killed by its laws or cases.
