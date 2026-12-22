@@ -273,6 +273,11 @@
       "killers": [
         "std/strconv:law:QuotesAndFloatsAgreeWithRecordedGo"
       ]
-    }
+    },
+    {"name":"sen-format-two-digits-swapped","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/strconv/native.ergo","decl":"appendBits","from":"\t\t\to[i] = smalls[k+1]\n\t\t\to[i-1] = smalls[k]\n","to":"\t\t\to[i] = smalls[k]\n\t\t\to[i-1] = smalls[k+1]\n","rule":"The base-10 path writes each pair of digits low digit last, as Go's FormatInt.","killers":["std/strconv:law:FormatAgreesWithGo"],"gap":"not-run-crunch"},
+    {"name":"sen-quote-backslash-unescaped","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/strconv/native.ergo","decl":"quote","from":"c < byte(0x7F) && c != '\"' && c != '\\\\' {","to":"c < byte(0x7F) && c != '\"' {","rule":"Quote escapes a backslash on its ASCII path, as Go's Quote.","killers":["std/strconv:law:QuoteAgreesWithGo"],"gap":"not-run-crunch"},
+    {"name":"sen-parse-cutoff-off-by-one","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/strconv/native.ergo","decl":"parseDecimal","from":"let cutoff = maxUint64/uint64(10) + uint64(1)","to":"let cutoff = maxUint64 / uint64(10)","rule":"ParseInt's cutoff is MaxUint64/10 + 1, so a digit that cannot overflow is still read and a non-digit after it is Malformed, as Go reads it, not OutOfRange.","killers":["std/strconv:law:ParseCutoffAgreesWithGo"]},
+    {"name":"sen-parse-overflow-clamps","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/strconv/native.ergo","decl":"parseInt","from":"\t\t((uint64(1) << uint64(bits-1)) << uint64(1)) - uint64(1)\n\t}","to":"\t\tuint64(1) << uint64(63)\n\t}","rule":"ParseInt reads an unsigned overflow as the largest bits-bit value before the sign check, as Go's.","killers":["std/strconv:ParseIntOneBitNegativeOverflowClamps"]},
+    {"name":"sen-format-eight-digits","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/strconv/native.ergo","decl":"formatDecimal","from":"a[(i-7)&31] = smalls[x3+1]","to":"a[(i-7)&31] = smalls[x3]","rule":"formatDecimal writes eight digits per step, each pair low digit last.","killers":["std/strconv:law:FormatAgreesWithGo"],"gap":"not-run-crunch"}
   ]
 }

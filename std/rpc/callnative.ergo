@@ -185,37 +185,46 @@ func callLine(r mut callWire, read func() string fails Transport) (string, bool)
 type callResponse { status int, statusText string, contentType string, body string }
 
 // readCallResponse reads one HTTP/1.1 response head and its body through
-// r.
+// r. An interim answer (a 1xx but 101, such as 100 Continue) is a head
+// alone, dropped for the answer after it; a 101 has no body.
 func readCallResponse(r mut callWire, read func() string fails Transport) callResponse fails Transport {
-	let (statusLine, ok) = try callLine(r, read)
-	if !ok {
-		fail Transport{Reason: "malformed response: no status line"}
-	}
-	let parts = strings.SplitN(statusLine, " ", 3)
-	if parts.Len() < 2 || !isCallHTTPVersion(parts[0]) || parts[1].Len() != 3 {
-		fail Transport{Reason: "malformed response: status line"}
-	}
-	let status = strconv.Atoi(parts[1]) catch {
-	case strconv.Malformed, strconv.OutOfRange:
-		fail Transport{Reason: "malformed response: status code"}
-	}
-	let statusText = if parts.Len() >= 3 && parts[2] != "" { parts[1] + " " + parts[2] } else { parts[1] }
+	let mut status = 0
+	let mut statusText = ""
 	let mut fields = []http.Field{}
 	for {
-		let (line, lineOk) = try callLine(r, read)
-		if !lineOk {
-			fail Transport{Reason: "malformed response: the head ended"}
+		let (statusLine, ok) = try callLine(r, read)
+		if !ok {
+			fail Transport{Reason: "malformed response: no status line"}
 		}
-		if line == "" {
+		let parts = strings.SplitN(statusLine, " ", 3)
+		if parts.Len() < 2 || !isCallHTTPVersion(parts[0]) || parts[1].Len() != 3 {
+			fail Transport{Reason: "malformed response: status line"}
+		}
+		status = strconv.Atoi(parts[1]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			fail Transport{Reason: "malformed response: status code"}
+		}
+		statusText = if parts.Len() >= 3 && parts[2] != "" { parts[1] + " " + parts[2] } else { parts[1] }
+		fields = []http.Field{}
+		for {
+			let (line, lineOk) = try callLine(r, read)
+			if !lineOk {
+				fail Transport{Reason: "malformed response: the head ended"}
+			}
+			if line == "" {
+				break
+			}
+			let colon = strings.IndexByte(line, byte(':'))
+			if colon <= 0 {
+				fail Transport{Reason: "malformed response: header line"}
+			}
+			let name = line.Slice(0, colon)
+			let value = strings.TrimSpace(line.Slice(colon+1, line.Len()))
+			fields = fields.Append(http.Field{Name: name, Value: value})
+		}
+		if status < 100 || status > 199 || status == 101 {
 			break
 		}
-		let colon = strings.IndexByte(line, byte(':'))
-		if colon <= 0 {
-			fail Transport{Reason: "malformed response: header line"}
-		}
-		let name = line.Slice(0, colon)
-		let value = strings.TrimSpace(line.Slice(colon+1, line.Len()))
-		fields = fields.Append(http.Field{Name: name, Value: value})
 	}
 	let contentType = match http.Header(fields, "Content-Type") {
 	case option.Some as c:
@@ -229,7 +238,7 @@ func readCallResponse(r mut callWire, read func() string fails Transport) callRe
 	case option.None:
 		false
 	}
-	let body = try readCallBody(r, read, fields, chunked)
+	let body = if status == 101 { "" } else { try readCallBody(r, read, fields, chunked) }
 	callResponse{status: status, statusText: statusText, contentType: contentType, body: body}
 }
 

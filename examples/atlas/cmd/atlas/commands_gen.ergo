@@ -28,6 +28,7 @@ func Commands() []Command {
 		runRemovalsCommand(),
 		serveCommand(),
 		serveDrillCommand(),
+		servedCellDrillCommand(),
 		spillDrillCommand(),
 		steerDrillCommand(),
 		unitDrillCommand(),

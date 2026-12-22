@@ -506,10 +506,19 @@ ErgoFiber *ergo_spawn(ErgoFiberFn fn, void *arg) {
 
 _Atomic(void (*)(ErgoFiber *f)) ergo_sched_park_hook;
 
+/* Standard output's flush point (ergo_io.c), weak: a program that prints
+   nothing links no buffer. */
+__attribute__((weak)) void ergo_stdout_flush(void);
+
 void ergo_park(void) {
     ErgoFiber *f = tls_now()->fiber;
     if (atomic_exchange_explicit(&f->permit, 0u, memory_order_seq_cst) != 0u) {
         return;
+    }
+    /* The fiber waits: what was printed is written first. A wake that
+       lands meanwhile leaves its permit, which the switch below sees. */
+    if (ergo_stdout_flush != NULL) {
+        ergo_stdout_flush();
     }
     void (*hook)(ErgoFiber *) = atomic_load_explicit(&ergo_sched_park_hook, memory_order_relaxed);
     if (hook != NULL) {

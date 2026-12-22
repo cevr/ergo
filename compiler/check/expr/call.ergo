@@ -1045,11 +1045,8 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		let env = types.NewEnv(*s, k.Parsed, k.Parsed[t.file], mine, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
 		let frame = infer.Begin(&t.frame, f.Rows, base)
 		let all = written.Len() == f.Rows.Len()
-		let fops = store.OperandsOf(*s, f.Sig)
-		let useRow = if fops.Len() >= 3 { fops[fops.Len()-1] } else { store.TRow(s, []dense.ID[store.TKey]{}) }
 		for i, w in written {
-			let isRow = i < f.Rows.Len() && f.Rows[i]
-			let isUses = isRow && fops.Len() >= 3 && rowSlot(*s, useRow, i)
+			let (isRow, isUses) = writtenSlot(f, i)
 			infer.Bind(&t.frame, frame, i, types.ResolveArg(s, env, w, isRow, isUses))
 		}
 		let mut ok = true
@@ -2111,6 +2108,16 @@ func shadowsMember(k Pkg, t Typer, name dense.ID[syntax.Node]) bool {
 	}
 }
 
+// writtenSlot is what the argument written for type parameter i of f is
+// read as, by types.ResolveArg, at a call and at an instance value alike:
+// whether the parameter is a row, and whether that row is of capabilities.
+// The kind is the declaration's, solved over the types its signature
+// names, so a row that stands only in a named type has it too.
+func writtenSlot(f Fn, i int) (bool, bool) {
+	let kind = if i < f.Kinds.Len() { f.Kinds[i] } else { types.KindType }
+	(kind != types.KindType, kind == types.KindUses)
+}
+
 func rowSlot(s store.Store, typ dense.ID[store.TKey], slot int) bool {
 	let row = store.KindOfType(s, typ) == store.KRow
 	for o in store.OperandsOf(s, typ) {
@@ -2263,11 +2270,8 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	let all = written.Len() == f.Rows.Len()
 	let mut ok = n+m == params.Len() && written.Len() <= f.Rows.Len()
 	if ok {
-		let fops = store.OperandsOf(*s, f.Sig)
-		let useRow = if fops.Len() >= 3 { fops[fops.Len()-1] } else { store.TRow(s, []dense.ID[store.TKey]{}) }
 		for i, w in written {
-			let isRow = i < f.Rows.Len() && f.Rows[i]
-			let isUses = isRow && fops.Len() >= 3 && rowSlot(*s, useRow, i)
+			let (isRow, isUses) = writtenSlot(f, i)
 			infer.Bind(&t.frame, frame, i, types.ResolveArg(s, env, w, isRow, isUses))
 		}
 	}

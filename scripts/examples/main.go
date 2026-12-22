@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -127,6 +128,9 @@ type program struct {
 	main   string
 	others []string
 	tests  []string
+	// nativeOnly is why main is native only (leaveNativeOnly), so that the
+	// Go route builds no binary for the cases; "" when it builds one.
+	nativeOnly string
 	// checked holds, while a program of packages or a module loads, the
 	// layout summary of each of its package folders by absolute path,
 	// from one load of them all (checkPackageFolders); checkedDir adds a
@@ -303,7 +307,8 @@ func (r *runner) runOne(p *program, pr *programRun) {
 	defer close(pr.ended)
 	defer func() { pr.panicked = recover() }()
 	one := &runner{cfg: r.cfg, out: &pr.out, scratch: r.scratch, live: r.live, install: r.install, toolEnv: r.toolEnv, cache: r.cache}
-	if _, picked := r.cfg.only[p.name]; picked {
+	if _, picked := r.cfg.only[p.name]; picked || p.nativeOnly != "" {
+		// A program with no Go build has no key either (legKey).
 		one.runProgram(p)
 	} else if len(p.findings) != 0 {
 		one.runRedByRecord(p)
@@ -445,7 +450,8 @@ func loadLayout(root string, record bool) (programs, modules []*program, problem
 }
 
 // loadLayoutNotes is loadLayout with the expected findings (findings.go)
-// it excused, as the lines that report them red by record.
+// it excused, as the lines that report them red by record, and the line of
+// each native-only package it leaves out (leaveNativeOnly).
 func loadLayoutNotes(root string, record bool) (programs, modules []*program, problems, notes []string) {
 	root, err := filepath.Abs(root)
 	if err != nil {
@@ -455,7 +461,15 @@ func loadLayoutNotes(root string, record bool) (programs, modules []*program, pr
 	programs, programProblems, programNotes := loadExamples(root, record, expected)
 	modules, moduleProblems, moduleNotes := loadModules(root, expected)
 	problems = append(append(append(problems, programProblems...), moduleProblems...), expected.stale()...)
-	return programs, modules, problems, append(programNotes, moduleNotes...)
+	notes = append(programNotes, moduleNotes...)
+	for _, p := range slices.Concat(programs, modules) {
+		for _, line := range leaveNativeOnly(p) {
+			if !slices.Contains(notes, line) {
+				notes = append(notes, line)
+			}
+		}
+	}
+	return programs, modules, problems, notes
 }
 
 func loadExamples(root string, record bool, expected *findings) ([]*program, []string, []string) {
@@ -756,25 +770,114 @@ func checkPackageFolders(dir string, entries []os.DirEntry) map[string]*folderCh
 		return nil
 	}
 	platform := gobind.Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
+	// A native-only package is not checked: its summary names only the
+	// files of its C binding, which no check here selects.
+	checked := make(map[string]*folderCheck, len(dirs))
+	left := nativeOnlyFolders(dirs)
+	for folder := range left {
+		checked[folder] = &folderCheck{embedded: cBindingFiles(folder)}
+	}
+	dirs = slices.DeleteFunc(dirs, func(folder string) bool { return checked[folder] != nil })
+	if len(dirs) == 0 {
+		return checked
+	}
 	analyses, err := stage0front.CheckPackages(dirs, platform)
 	if err != nil {
 		// No load to share (a diagnostic, a binding, an asset import):
 		// check each folder alone, as checkedDir would, once each, and
 		// keep only the summary strings so each Analysis is collected
 		// before the next folder runs.
-		checked := make(map[string]*folderCheck, len(dirs))
 		for _, folder := range dirs {
 			a, cerr := stage0front.CheckDir(folder)
 			checked[folder] = summarizeFolderCheck(folder, dir, a, cerr)
 		}
 		return checked
 	}
-	checked := make(map[string]*folderCheck, len(dirs))
 	for i, folder := range dirs {
 		checked[folder] = summarizeFolderCheck(folder, dir, analyses[i], nil)
 		analyses[i] = stage0front.Analysis{}
 	}
 	return checked
+}
+
+// nativeOnlyFolders is the packages among folders, absolute package
+// folders of any modules, that the Go route leaves out of a load
+// (stage0front.NativeOnlyWalk, the walk of the ergo command), by folder. A
+// folder of no module is not among them.
+func nativeOnlyFolders(folders []string) map[string]stage0front.NativeOnlyPackage {
+	var packages []stage0front.PackageTarget
+	for _, folder := range folders {
+		root := folder
+		for {
+			if info, err := os.Stat(filepath.Join(root, "ergo.mod")); err == nil && info.Mode().IsRegular() {
+				break
+			}
+			if root == filepath.Dir(root) {
+				root = ""
+				break
+			}
+			root = filepath.Dir(root)
+		}
+		if root == "" {
+			continue
+		}
+		module, err := moduleName(filepath.Join(root, "ergo.mod"))
+		if err != nil {
+			continue // the layout reports it
+		}
+		rel, _ := filepath.Rel(root, folder)
+		packages = append(packages, stage0front.PackageTarget{Path: path.Join(module, filepath.ToSlash(rel)), Dir: folder, Root: root})
+	}
+	_, left := stage0front.NativeOnlyWalk(nil, packages)
+	out := make(map[string]stage0front.NativeOnlyPackage, len(left))
+	for _, n := range left {
+		out[n.Dir] = n
+	}
+	return out
+}
+
+// cBindingFiles is the files a native-only package folder holds for its C
+// binding: the header its extern c declarations are written from and the
+// binding's description, NAME.h and NAME.bind.json.
+func cBindingFiles(folder string) []string {
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil
+	}
+	var files []string
+	for _, e := range entries {
+		if e.Type().IsRegular() && (strings.HasSuffix(e.Name(), ".h") || strings.HasSuffix(e.Name(), ".bind.json")) {
+			files = append(files, filepath.Join(folder, e.Name()))
+		}
+	}
+	return files
+}
+
+// leaveNativeOnly takes the native-only packages out of what the runner
+// checks, tests and builds of p, and returns the line of each. With its
+// main package among them p has no Go build: runProgram names its cases
+// and runs none.
+func leaveNativeOnly(p *program) []string {
+	if !p.module {
+		return nil
+	}
+	folders := slices.Concat(p.tests, p.heavy, p.others)
+	slices.Sort(folders)
+	left := nativeOnlyFolders(slices.Compact(folders))
+	if len(left) == 0 {
+		return nil
+	}
+	out := func(folder string) bool { _, ok := left[folder]; return ok }
+	p.tests = slices.DeleteFunc(p.tests, out)
+	p.heavy = slices.DeleteFunc(p.heavy, out)
+	p.others = slices.DeleteFunc(p.others, out)
+	p.explored = slices.DeleteFunc(p.explored, func(e explored) bool { return out(e.target) })
+	p.nativeOnly = left[p.main].Why
+	var lines []string
+	for _, folder := range slices.Sorted(maps.Keys(left)) {
+		lines = append(lines, left[folder].Line())
+	}
+	return lines
 }
 
 // loadPackageFolders is checkPackageFolders; a test sets it to load
@@ -1209,9 +1312,11 @@ func (r *runner) runProgram(p *program) {
 		return
 	}
 	binary := filepath.Join(dir, p.name)
-	if o, err := r.tool(0, r.buildArgs(p.main, "-o", binary)...); err != nil || !o.Passed() {
-		r.toolFailed(p, "build", o, err)
-		return
+	if p.nativeOnly == "" {
+		if o, err := r.tool(0, r.buildArgs(p.main, "-o", binary)...); err != nil || !o.Passed() {
+			r.toolFailed(p, "build", o, err)
+			return
+		}
 	}
 	for _, other := range p.others {
 		leg := "build cmd/" + filepath.Base(other)
@@ -1223,6 +1328,12 @@ func (r *runner) runProgram(p *program) {
 	if !picked {
 		r.testProgram(p)
 		r.exploreProgram(p)
+	}
+	if p.nativeOnly != "" {
+		for _, c := range cases {
+			fmt.Fprintf(r.out, "native only: %s/%s (%s)\n", p.name, c.Name, p.nativeOnly)
+		}
+		return
 	}
 	command := []string{binary}
 	if p.tagged("ts") {

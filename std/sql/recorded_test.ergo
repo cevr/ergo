@@ -1,0 +1,198 @@
+// Go's database/sql answers through runtime/v1/sql, recorded once while Go
+// lived (testdata/go-answers.txt; its first line names the Go version) by
+// the scratch program of unit STD-SQL-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an
+// authored list; the law calls the Ergo bodies only, never the binding.
+
+import hex
+import math
+import strconv
+import strings
+import sync
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedHex is s in hex digits, "-" when it is empty.
+func recordedHex(s string) string {
+	if s.Len() == 0 {
+		return "-"
+	}
+	hex.Encode(s)
+}
+
+// recordedText is the text recordedHex writes as s.
+func recordedText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	hex.Decode(s) catch {
+	case hex.Malformed:
+		"not hex: " + s
+	}
+}
+
+func recordedInt(s string) int64 {
+	strconv.ParseInt(s, 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		0
+	}
+}
+
+// recordedCell is a cell with every field of its record:
+// KIND:N:FLOATBITS:BOOL:TEXTHEX:DATAHEX:SEC:NSEC.
+func recordedCell(c hostArg) string {
+	"\(c.Kind):\(c.N):\(strconv.FormatUint(math.Float64bits(c.F), 16)):\(c.B):\(recordedHex(c.S)):\(recordedHex(c.Data.Text())):\(c.Sec):\(c.Nsec)"
+}
+
+// recordedBits is the float whose IEEE 754 bits are the hex digits s.
+func recordedBits(s string) float64 {
+	let mut v = uint64(0)
+	for i in 0..s.Len() {
+		v = v*16 + uint64(hex.Digit(s[i]))
+	}
+	math.Float64frombits(v)
+}
+
+// recordedArg is the cell recordedCell writes as s.
+func recordedArg(s string) hostArg {
+	let f = strings.Split(s, ":")
+	hostArg{Kind: int(recordedInt(f[0])), N: recordedInt(f[1]), F: recordedBits(f[2]), B: f[3] == "true", S: recordedText(f[4]), Data: strings.Bytes(recordedText(f[5])), Sec: recordedInt(f[6]), Nsec: recordedInt(f[7])}
+}
+
+func recordedArgs(s string) []hostArg {
+	let mut out = []hostArg{}
+	if s == "-" {
+		return out
+	}
+	for a in strings.Split(s, " ") {
+		out = out.Append(recordedArg(a))
+	}
+	out
+}
+
+// recordedResult is r with every field of its cells.
+func recordedResult(r hostResult) string {
+	let mut out = "affected \(r.Affected) columns " + strings.Join(r.Columns, " ") + " cells"
+	for c in r.Cells {
+		out = out + " " + recordedCell(c)
+	}
+	out
+}
+
+// recordedEcho is an Engine whose one session answers a query with one
+// row, the statement then its arguments, and an exec with their count.
+type recordedEcho {} implements Engine, Session
+
+func Connect(e recordedEcho, _ string) Session fails Fault { e }
+
+func Exec(_ recordedEcho, _ string, args []Value) Result fails Fault { Result{Affected: int64(args.Len())} }
+
+func Query(_ recordedEcho, stmt string, args []Value) []Row fails Fault {
+	let mut columns = []string{"c0"}
+	for i in 0..args.Len() {
+		columns = columns.Append("c\(i + 1)")
+	}
+	[]Row{Row{Columns: columns, Values: []Value{Text{S: stmt}}.Concat(args)}}
+}
+
+func Begin(_ recordedEcho) fails Fault {}
+
+func Commit(_ recordedEcho) fails Fault {}
+
+func Rollback(_ recordedEcho) {}
+
+func Alive(_ recordedEcho) bool { true }
+
+func Close(_ recordedEcho) {}
+
+// recordedRefusal is an Engine that connects no session.
+type recordedRefusal {} implements Engine
+
+func Connect(_ recordedRefusal, _ string) Session fails Fault {
+	Fault{Error: HostError{Code: "08006", Constraint: "", Message: "no route"}, Closed: false, Broken: true}
+}
+
+func recordedRefusalShown() string {
+	let _ = hostnativeOver(recordedRefusal, "") catch {
+	case hostFailure as f:
+		return hostnativeShownFailure(f)
+	}
+	"connected"
+}
+
+// recordedScriptHolds: the steps of ops over a scripted engine give
+// answers, one each.
+func recordedScriptHolds(ops []uint8, answers []string) bool {
+	let p = hostnativeOver(hostnativeScript{ops: ops, step: sync.NewRef[int](0)}, "script") catch {
+	case hostFailure:
+		return false
+	}
+	if answers.Len() != ops.Len() {
+		return false
+	}
+	for i in 0..ops.Len() {
+		let b = int(ops[i])
+		if p.bodyStep(b%7, int64(b/7%4), "s", []hostArg{}) != answers[i] {
+			return false
+		}
+	}
+	true
+}
+
+// recordedValuesHold: args reach the engine and come back as Go's did.
+func recordedValuesHold(stmt string, args []hostArg, query string, exec string) bool {
+	let p = hostnativeOver(recordedEcho, "echo") catch {
+	case hostFailure:
+		return false
+	}
+	let q = p.queryBody(stmt, args) catch {
+	case hostFailure:
+		return false
+	}
+	let x = p.execBody(stmt, args) catch {
+	case hostFailure:
+		return false
+	}
+	recordedResult(q) == query && recordedResult(x) == exec
+}
+
+// AgreesWithRecordedGo: the bodies answer as Go's database/sql did on
+// every recorded line: a driver no import registered, a refused
+// connection, each step of each script (pool, transactions by id, driver
+// faults), and each kind of value sent as an argument and read as a cell.
+law AgreesWithRecordedGo() {
+	let lines = strings.Split(recordedAnswers, "\n")
+	let mut names = 0
+	let mut refusals = 0
+	let mut scripts = 0
+	let mut values = 0
+	for i in 0..lines.Len() {
+		let f = strings.Split(lines[i], "\t")
+		match f[0] {
+		case "u":
+			assert hostnativeShownFailure(hostnativeUnknown(recordedText(f[1]))) == f[2]
+			names = names + 1
+		case "r":
+			assert recordedRefusalShown() == f[1]
+			refusals = refusals + 1
+		case "s":
+			let mut answers = []string{}
+			let mut k = i + 1
+			for k < lines.Len() && strings.HasPrefix(lines[k], "a\t") {
+				answers = answers.Append(strings.TrimPrefix(lines[k], "a\t"))
+				k = k + 1
+			}
+			assert recordedScriptHolds(strings.Bytes(recordedText(f[1])), answers)
+			scripts = scripts + 1
+		case "v":
+			assert recordedValuesHold(recordedText(f[1]), recordedArgs(f[2]), f[3], f[4])
+			values = values + 1
+		case _:
+			assert f[0] == "a" || f[0] == "" || strings.HasPrefix(f[0], "#")
+		}
+	}
+	assert names > 0 && refusals > 0 && scripts > 0 && values > 0
+	true
+}

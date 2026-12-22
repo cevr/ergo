@@ -52,10 +52,10 @@ The program is a module of packages (`ergo.mod`: `module keypad`), in the Go lay
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/keypad/cmd/keypad < examples/keypad/cases/alarm/stdin
 ./bin/ergo test examples/keypad/keypad
-go run ./scripts/examples keypad
+./bin/ergo test ./examples/keypad/cmd/keypad --cases examples/keypad/cases
 ```
 
 ## Cases

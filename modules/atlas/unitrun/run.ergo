@@ -164,7 +164,58 @@ func stepsOf(replies []ScriptReply) []scripted.ScriptStep {
 	out
 }
 
-// ScriptedTurn runs one thread turn on a scripted provider: the round's replies of its script, through the direct loop with its tools in the workspace, each reply spending 10 input and 5 output tokens. It never calls a live provider.
+// scriptedQuotes is text with each `{{result ID}}` in it replaced by what results holds for the call ID, so a scripted reply can say what a tool answered, as a model that read the result would; the text of a result is never read for more, and a text with none is given back as it is. A quote of a call with no result fails the turn by the call's name.
+func scriptedQuotes(text string, results Map[string, string]) string fails UnitFailed {
+	let open = "{{result "
+	let mut out = ""
+	let mut rest = text
+	for {
+		let at = strings.Index(rest, open)
+		if at < 0 {
+			return out + rest
+		}
+		let after = rest.Slice(at+open.Len(), rest.Len())
+		let end = strings.Index(after, "}}")
+		if end < 0 {
+			return out + rest
+		}
+		let id = after.Slice(0, end)
+		match results.Get(id) {
+		case option.Some[string] as r:
+			out = out + rest.Slice(0, at) + r.Value
+		case option.None:
+			return UnitFailed{Reason: "a scripted reply quotes the result of the call \(id), which has none in this turn"}
+		}
+		rest = after.Slice(end+2, after.Len())
+	}
+}
+
+// AScriptedReplyQuotesItsOwnCallsResults: over calls results and a reply whose quotes name them in a drawn order, each quote gives its own call's result and the words between stand; a reply with no quote is itself; and one more quote, of a call with no result, fails the turn by that call's name.
+law AScriptedReplyQuotesItsOwnCallsResults(calls int where 0 <= calls && calls <= 3, turn int where 0 <= turn && turn <= 2, before bool) {
+	let mut results = Map[string, string]{}
+	for i in 0..calls {
+		results["k\(i)"] = "r\(i) {{result k9}}"
+	}
+	let mut text = "said {{ }} "
+	let mut want = "said {{ }} "
+	for i in 0..calls {
+		let k = (i + turn) % calls
+		text = text + "{{result k\(k)}}, "
+		want = want + "r\(k) {{result k9}}, "
+	}
+	let whole = scriptedQuotes(text, results) catch {
+	case UnitFailed:
+		return false
+	}
+	let unknown = if before { "{{result nobody}}" + text } else { text + "{{result nobody}}" }
+	let _ = scriptedQuotes(unknown, results) catch {
+	case UnitFailed as f:
+		return whole == want && strings.Contains(f.Reason, "nobody")
+	}
+	false
+}
+
+// ScriptedTurn runs one thread turn on a scripted provider: the round's replies of its script, through the direct loop with its tools in the workspace, each reply spending 10 input and 5 output tokens; its last reply may quote a call's result (`{{result ID}}`). It never calls a live provider.
 func ScriptedTurn(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort | time.Clock {
 	let script = try readScript(ask.Script)
 	if ask.Round < 1 || ask.Round > script.Rounds.Len() {
@@ -181,12 +232,17 @@ func ScriptedTurn(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Wri
 			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) failed in the direct loop"}
 		}
 	}
+	let mut results = Map[string, string]{}
+	for _, r in res.ToolResults {
+		results[r.CallID] = r.Delivered
+	}
+	let text = try scriptedQuotes(res.FinalText, results)
 	let seen = providers.UsageSeen{Input: true, Output: true, CacheRead: true, CacheWrite: true, InputApart: true}
 	let mut reports = []meter.ProviderUsage{}
 	for _, _ in replies {
 		reports = reports.Append(providers.UsageOf(driver, llm.Usage{Input: 10, Output: 5, CacheRead: 0, CacheWrite: 0}, seen, ""))
 	}
-	TurnDone{Text: res.FinalText, Input: 10 * replies.Len(), Output: 5 * replies.Len(), Bounded: false, Asked: res.ToolState.Questions, Meter: providers.MeterOfUsages(ask.Unit, ask.Session, ask.Model, driver, reports, 0, res)}
+	TurnDone{Text: text, Input: 10 * replies.Len(), Output: 5 * replies.Len(), Bounded: false, Asked: res.ToolState.Questions, Meter: providers.MeterOfUsages(ask.Unit, ask.Session, ask.Model, driver, reports, 0, res)}
 }
 
 // LiveNet is one family's live gateway: a Net that already holds the family's key (made where the process may dial, from atlas's credential store) and the key's redacted form the client validates; a turn never reads the key.

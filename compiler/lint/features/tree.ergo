@@ -1,0 +1,492 @@
+import compiler/syntax
+import dense
+import option
+
+// treeNode is one node of the walked tree. Kind is its name in the shape
+// hash. Pos and End are its bytes, and Mark is the byte its line's start
+// bit is read at (the func of an extern function, the catch of a catch).
+// Doc is its doc comment's group, -1 for none.
+//
+// Lead splits Kids where a kind has two lists: the patterns of an arm or a
+// clause, before its body; the type and the base of a literal, before its
+// elements; a let's pattern (1, else 0). Body is the block of a function,
+// a test or a law, or a let's value: a node, -1 for none. Text is the name
+// of a declaration or an identifier, and Params counts the parameters.
+type treeNode {
+	Kind   string,
+	Pos    int,
+	End    int,
+	Mark   int,
+	Doc    int,
+	Lead   int,
+	Body   int,
+	Params int,
+	Text   string,
+	Kids   []int,
+}
+
+// tree is the syntax tree a record is read from: a file's rows in the walk
+// order of the record (a call's callee before its arguments), with an
+// or-pattern written out as the alternatives it means. A node is an index,
+// and nodes may share a child: a walk then meets it once under each.
+//
+// A let whose pattern holds alternatives is the match it means, with the
+// statements after it as that match's one body; a for whose pattern holds
+// them matches its element. A declaration derived from another (the parse
+// function and law of a refined type, the round-trip law of a codec pair)
+// has no source text and no node.
+type tree { p syntax.Parsed, nodes []treeNode, root int }
+
+// treeOf is the tree of a parse that did not fail.
+func treeOf(p syntax.Parsed) tree {
+	let mut t = tree{p: p, nodes: []treeNode{}, root: 0}
+	let root = t.treeRow(syntax.Root(p.Tree))
+	t.root = root
+	t
+}
+
+func treeAdd(t mut tree, n treeNode) int {
+	t.nodes = t.nodes.Append(n)
+	t.nodes.Len() - 1
+}
+
+// treeBare is a node of kind from pos to end with children kids.
+func treeBare(kind string, pos int, end int, kids []int) treeNode {
+	treeNode{Kind: kind, Pos: pos, End: end, Mark: pos, Doc: -1, Lead: 0, Body: -1, Params: 0, Text: "", Kids: kids}
+}
+
+func treeRows(t mut tree, l syntax.List) []int {
+	let mut out = []int{}
+	for i in 0..syntax.Len(l) {
+		out = out.Append(t.treeRow(syntax.Item(t.p.Tree, l, i)))
+	}
+	out
+}
+
+// treeOpt is the node of o as a list: empty for none.
+func treeOpt(t mut tree, o dense.Opt[syntax.Node]) []int {
+	match dense.Unpack(o) {
+	case option.Some{Value: id}:
+		[]int{t.treeRow(id)}
+	case option.None:
+		[]int{}
+	}
+}
+
+// treeOnly is the one node of kids, -1 for none.
+func treeOnly(kids []int) int { if kids.Len() > 0 { kids[0] } else { -1 } }
+
+func treeName(t mut tree, id dense.ID[syntax.Node]) string { syntax.NameText(t.p, id) }
+
+// treeParams is the number of parameters of a parameter list: a field with
+// no name is one.
+func treeParams(t mut tree, list dense.ID[syntax.Node]) int {
+	let fields = syntax.FieldListOf(t.p.Tree, list).List
+	let mut n = 0
+	for i in 0..syntax.Len(fields) {
+		let names = syntax.Len(syntax.FieldOf(t.p.Tree, syntax.Item(t.p.Tree, fields, i)).Names)
+		n = n + (if names > 1 { names } else { 1 })
+	}
+	n
+}
+
+// treeOptParams is treeParams of an optional list: 0 for none.
+func treeOptParams(t mut tree, o dense.Opt[syntax.Node]) int {
+	match dense.Unpack(o) {
+	case option.Some{Value: list}:
+		t.treeParams(list)
+	case option.None:
+		0
+	}
+}
+
+// treeRow is the node of row id, with every node under it.
+func treeRow(t mut tree, id dense.ID[syntax.Node]) int {
+	let pos = syntax.NodePos(t.p, id)
+	let end = syntax.NodeEnd(t.p, id)
+	let n = match syntax.ViewOf(t.p.Tree, id) {
+	case syntax.File as x:
+		treeBare("File", 0, end, t.treeRows(x.Decls))
+	case syntax.ImportDecl as x:
+		treeNode{..treeBare("ImportDecl", pos, end, []int{t.treeRow(x.Spec)}), Doc: x.Doc}
+	case syntax.ImportSpec as x:
+		treeBare("ImportSpec", pos, end, t.treeOpt(x.Name).Append(t.treeRow(x.Path)))
+	case syntax.VarDecl as x:
+		treeNode{..treeBare("VarDecl", pos, end, t.treeOpt(x.Extern).Append(t.treeRow(x.Spec))), Doc: x.Doc}
+	case syntax.VarSpec as x:
+		let names = t.treeRows(x.Names)
+		let pattern = t.treeOpt(x.Pattern)
+		let typ = t.treeOpt(x.Type)
+		let value = t.treeOpt(x.Value)
+		let kids = pattern.Concat(names).Concat(typ).Concat(value)
+		treeNode{..treeBare("VarSpec", pos, end, kids), Lead: pattern.Len(), Body: treeOnly(value)}
+	case syntax.TypeDecl as x:
+		let kids = t.treeOpt(x.Extern).Append(t.treeRow(x.Name)).Concat(t.treeOpt(x.TypeParams)).Concat(t.treeOpt(x.Spec)).Concat(t.treeOpt(x.Where)).Concat(t.treeOpt(x.Derive)).Concat(t.treeRows(x.Implements))
+		treeNode{..treeBare("TypeDecl", pos, end, kids), Doc: x.Doc, Text: t.treeName(x.Name)}
+	case syntax.FuncDecl as x:
+		let head = t.treeOpt(x.Extern).Concat(t.treeOpt(x.Recv)).Append(t.treeRow(x.Name)).Concat(t.treeOpt(x.TypeParams)).Append(t.treeRow(x.Type)).Concat(t.treeOpt(x.Implements))
+		let body = t.treeOpt(x.Body)
+		let params = t.treeParams(syntax.FuncTypeOf(t.p.Tree, x.Type).Params)
+		treeNode{..treeBare("FuncDecl", pos, end, head.Concat(body)), Mark: syntax.TokPos(t.p, x.Func), Doc: x.Doc, Body: treeOnly(body), Params: params, Text: t.treeName(x.Name)}
+	case syntax.ContextDecl as x:
+		let kids = []int{t.treeRow(x.Name)}.Concat(t.treeOpt(x.Fails)).Concat(t.treeOpt(x.Needs)).Append(t.treeRow(x.Body))
+		treeNode{..treeBare("ContextDecl", pos, end, kids), Doc: x.Doc}
+	case syntax.TestDecl as x:
+		let head = []int{t.treeRow(x.Name)}.Concat(t.treeOpt(x.Params))
+		let body = t.treeOpt(x.Body)
+		treeNode{..treeBare("TestDecl", pos, end, head.Concat(body)), Doc: x.Doc, Body: treeOnly(body), Params: t.treeOptParams(x.Params), Text: t.treeName(x.Name)}
+	case syntax.LawDecl as x:
+		let head = []int{t.treeRow(x.Name)}.Concat(t.treeOpt(x.TypeParams)).Concat(t.treeOpt(x.Params))
+		let written = t.treeOpt(x.Body)
+		let body = if x.Equation { []int{t.treeEquation(written[0])} } else { written }
+		let kids = head.Concat(body).Concat(t.treeOpt(x.Reach)).Concat(t.treeOpt(x.Table)).Concat(t.treeOpt(x.Source)).Concat(t.treeRows(x.Pins))
+		treeNode{..treeBare("LawDecl", pos, end, kids), Doc: x.Doc, Body: treeOnly(body), Params: t.treeOptParams(x.Params), Text: t.treeName(x.Name)}
+	case syntax.LawReach as x:
+		let targets = t.treeRows(x.Targets)
+		let pred = t.treeOpt(x.Pred)
+		// leadsto p q holds q as its one target, after p.
+		let kids = if syntax.TokText(t.p, x.Word) == "leadsto" { pred.Concat(targets) } else { targets.Concat(pred) }
+		treeBare("LawReach", pos, end, kids)
+	case syntax.ExternSpec as x:
+		treeBare("ExternSpec", pos, end, []int{t.treeRow(x.Target)})
+	case syntax.ContextBody as x:
+		treeBare("ContextBody", pos, end, t.treeRows(x.Entries))
+	case syntax.ContextEntry as x:
+		let kids = []int{t.treeRow(x.Key)}.Concat(t.treeRows(x.Keys)).Concat(t.treeOpt(x.Value))
+		treeNode{..treeBare("ContextEntry", pos, end, kids), Doc: x.Doc}
+	case syntax.Field as x:
+		let kids = t.treeRows(x.Names).Concat(t.treeOpt(x.Type)).Concat(t.treeOpt(x.Key)).Concat(t.treeOpt(x.Where))
+		treeNode{..treeBare("Field", pos, end, kids), Doc: x.Doc}
+	case syntax.FieldList as x:
+		treeBare("FieldList", pos, end, t.treeRows(x.List))
+	case syntax.NeedsClause as x:
+		treeBare("NeedsClause", pos, end, t.treeRows(x.Names))
+	case syntax.FactClause as x:
+		treeBare("FactClause", pos, end, []int{t.treeRow(x.Cond)}.Concat(t.treeOpt(x.When)))
+	case syntax.MachineEntry as x:
+		treeNode{..treeBare("MachineEntry", pos, end, []int{t.treeRow(x.Value)}), Doc: x.Doc, Text: syntax.TokText(t.p, x.Name)}
+	case syntax.CatchArm as x:
+		t.treeArm("CatchArm", pos, end, x.Types, x.Body)
+	case syntax.CaseClause as x:
+		t.treeArm("CaseClause", pos, end, x.List, x.Body)
+	case syntax.VariantSpec as x:
+		treeBare("VariantSpec", pos, end, []int{t.treeRow(x.Name)}.Concat(t.treeOpt(x.TypeArgs)).Append(t.treeRow(x.Fields)))
+	case syntax.Name as x:
+		treeNode{..treeBare("Ident", pos, end, []int{}), Text: syntax.TokText(t.p, x.Tok)}
+	case syntax.BasicLit:
+		treeBare("BasicLit", pos, end, []int{})
+	case syntax.CompositeLit as x:
+		let lead = t.treeOpt(x.Type).Concat(t.treeOpt(x.Base))
+		treeNode{..treeBare("CompositeLit", pos, end, lead.Concat(t.treeRows(x.Elts))), Lead: lead.Len()}
+	case syntax.KeyValueExpr as x:
+		treeBare("KeyValueExpr", pos, end, t.treePair(x.Key, x.Value))
+	case syntax.FuncLit as x:
+		treeBare("FuncLit", pos, end, t.treePair(x.Type, x.Body))
+	case syntax.ParenExpr as x:
+		treeBare("ParenExpr", pos, end, []int{t.treeRow(x.X)})
+	case syntax.SelectorExpr as x:
+		treeBare("SelectorExpr", pos, end, t.treePair(x.X, x.Sel))
+	case syntax.IndexExpr as x:
+		treeBare("IndexExpr", pos, end, []int{t.treeRow(x.X)}.Concat(t.treeRows(x.Indices)))
+	case syntax.SliceExpr as x:
+		treeBare("SliceExpr", pos, end, []int{t.treeRow(x.X)}.Concat(t.treeOpt(x.Low)).Concat(t.treeOpt(x.High)).Concat(t.treeOpt(x.Max)))
+	case syntax.CallExpr as x:
+		treeBare("CallExpr", pos, end, []int{t.treeRow(x.Fun)}.Concat(t.treeRows(x.Args)).Concat(t.treeOpt(x.Trailing)))
+	case syntax.StarExpr as x:
+		treeBare("StarExpr", pos, end, []int{t.treeRow(x.X)})
+	case syntax.UnaryExpr as x:
+		treeBare("UnaryExpr", pos, end, []int{t.treeRow(x.X)})
+	case syntax.BinaryExpr as x:
+		treeBare("BinaryExpr", pos, end, t.treePair(x.X, x.Y))
+	case syntax.TryExpr as x:
+		treeBare("TryExpr", pos, end, []int{t.treeRow(x.X)})
+	case syntax.CatchExpr as x:
+		let kids = []int{t.treeRow(x.X)}.Concat(t.treeRows(x.Arms))
+		treeNode{..treeBare("CatchExpr", pos, end, kids), Mark: syntax.TokPos(t.p, x.Catch)}
+	case syntax.ContextLit as x:
+		treeBare("ContextLit", pos, end, t.treeOpt(x.Fails).Concat(t.treeOpt(x.Needs)).Append(t.treeRow(x.Body)))
+	case syntax.ArrayType as x:
+		treeBare("ArrayType", pos, end, []int{t.treeRow(x.Elt)})
+	case syntax.MapType as x:
+		treeBare("MapType", pos, end, t.treePair(x.Key, x.Value).Concat(t.treeOpt(x.Hashing)))
+	case syntax.FuncType as x:
+		let kids = t.treeOpt(x.TypeParams).Append(t.treeRow(x.Params)).Concat(t.treeOpt(x.Results)).Concat(t.treeOpt(x.Needs)).Concat(t.treeRows(x.Facts))
+		treeBare("FuncType", pos, end, kids)
+	case syntax.StructType as x:
+		treeBare("StructType", pos, end, []int{t.treeRow(x.Fields)})
+	case syntax.InterfaceType as x:
+		let kids = if x.Lbrace < 0 { t.treeRows(x.Members) } else { t.treeMembers(x.Members) }
+		treeBare("InterfaceType", pos, end, kids)
+	case syntax.ErrorRow as x:
+		treeBare("ErrorRow", pos, end, t.treeRows(x.Types))
+	case syntax.MachineType as x:
+		let head = t.treePair(x.State, x.Signal)
+		treeBare("MachineType", pos, end, head.Concat(t.treeMachine(x.Members)))
+	case syntax.TupleExpr as x:
+		treeBare("TupleExpr", pos, end, t.treeRows(x.Elts))
+	case syntax.AsPattern as x:
+		treeNode{..treeBare("AsPattern", pos, end, t.treePair(x.X, x.Name)), Text: t.treeName(x.Name)}
+	case syntax.OrPattern as x:
+		treeBare("OrPattern", pos, end, t.treeRows(x.Alts))
+	case syntax.InterpolatedString as x:
+		treeBare("InterpolatedString", pos, end, t.treeRows(x.Parts))
+	case syntax.DeclStmt as x:
+		treeBare("DeclStmt", pos, end, []int{t.treeRow(x.Decl)})
+	case syntax.ExprStmt as x:
+		treeBare("ExprStmt", pos, end, []int{t.treeRow(x.X)})
+	case syntax.AssignStmt as x:
+		treeBare("AssignStmt", pos, end, t.treePair(x.Lhs, x.Rhs))
+	case syntax.ReturnStmt as x:
+		treeBare("ReturnStmt", pos, end, t.treeOpt(x.Result))
+	case syntax.BranchStmt:
+		treeBare("BranchStmt", pos, end, []int{})
+	case syntax.BlockStmt as x:
+		let body = t.treeRows(x.List)
+		treeBare("BlockStmt", pos, end, t.treeLets(body))
+	case syntax.IfStmt as x:
+		treeBare("IfStmt", pos, end, t.treePair(x.Cond, x.Body).Concat(t.treeOpt(x.Else)))
+	case syntax.SwitchStmt as x:
+		treeBare("SwitchStmt", pos, end, []int{t.treeRow(x.Tag)}.Concat(t.treeRows(x.Clauses)))
+	case syntax.TypeSwitchStmt as x:
+		treeBare("TypeSwitchStmt", pos, end, t.treeSubjects(x.Subject).Concat(t.treeRows(x.Clauses)))
+	case syntax.ForStmt as x:
+		treeBare("ForStmt", pos, end, t.treeOpt(x.Cond).Append(t.treeRow(x.Body)))
+	case syntax.RangeStmt as x:
+		let key = t.treeOpt(x.Key)
+		let value = t.treeRow(x.Value)
+		let over = t.treeRow(x.X)
+		let body = t.treeRow(x.Body)
+		treeBare("RangeStmt", pos, end, key.Concat(t.treeFor(pos, value, over, body)))
+	case syntax.AssertStmt as x:
+		treeBare("AssertStmt", pos, end, []int{t.treeRow(x.X)})
+	case syntax.SkipStmt:
+		treeBare("SkipStmt", pos, end, []int{})
+	case syntax.DieStmt as x:
+		treeBare("DieStmt", pos, end, []int{t.treeRow(x.X)})
+	case syntax.AlwaysStmt as x:
+		treeBare("AlwaysStmt", pos, end, []int{t.treeRow(x.X)})
+	case syntax.SometimesStmt as x:
+		treeBare("SometimesStmt", pos, end, []int{t.treeRow(x.X)})
+	}
+	t.treeAdd(n)
+}
+
+func treePair(t mut tree, a dense.ID[syntax.Node], b dense.ID[syntax.Node]) []int {
+	let first = t.treeRow(a)
+	[]int{first, t.treeRow(b)}
+}
+
+// treeEquation is the block of a law written as two blocks of one
+// expression each, lhs then rhs: the property lhs == rhs.
+func treeEquation(t mut tree, written int) int {
+	let sides = t.nodes[written].Kids
+	let l = t.nodes[sides[0]]
+	let r = t.nodes[sides[1]]
+	let lhs = t.nodes[l.Kids[0]].Kids[0]
+	let rhs = t.nodes[r.Kids[0]].Kids[0]
+	let pos = t.nodes[lhs].Pos
+	let end = t.nodes[rhs].End
+	let equal = t.treeAdd(treeBare("BinaryExpr", pos, end, []int{lhs, rhs}))
+	let held = t.treeAdd(treeBare("ExprStmt", pos, end, []int{equal}))
+	t.treeAdd(treeBare("BlockStmt", l.Pos, r.End, []int{held}))
+}
+
+// treeMembers is the members of an operation type by kind: what it
+// includes, its operations, its laws, its harnesses and its type terms.
+func treeMembers(t mut tree, l syntax.List) []int {
+	let mut includes = []int{}
+	let mut methods = []int{}
+	let mut laws = []int{}
+	let mut harnesses = []int{}
+	let mut terms = []int{}
+	for i in 0..syntax.Len(l) {
+		let id = syntax.Item(t.p.Tree, l, i)
+		let at = t.treeRow(id)
+		let n = t.nodes[at]
+		if n.Kind == "Field" {
+			if syntax.FieldOf(t.p.Tree, id).Dots >= 0 {
+				includes = includes.Append(at)
+			} else {
+				methods = methods.Append(at)
+			}
+		} else if n.Kind == "LawDecl" {
+			laws = laws.Append(at)
+		} else if n.Kind == "TestDecl" {
+			harnesses = harnesses.Append(t.treeAdd(treeNode{..n, Kind: "Harness", Kids: n.Kids[:1]}))
+		} else {
+			// ~T is a term of T, as T is.
+			let typ = if n.Kind == "UnaryExpr" { n.Kids[0] } else { at }
+			terms = terms.Append(t.treeAdd(treeBare("TypeTerm", n.Pos, n.End, []int{typ})))
+		}
+	}
+	includes.Concat(methods).Concat(laws).Concat(harnesses).Concat(terms)
+}
+
+// treeMachine is the members of a machine: its entries, its fairness
+// entries, then its laws.
+func treeMachine(t mut tree, l syntax.List) []int {
+	let mut entries = []int{}
+	let mut fair = []int{}
+	let mut laws = []int{}
+	for m in t.treeRows(l) {
+		if t.nodes[m].Kind == "LawDecl" {
+			laws = laws.Append(m)
+		} else if t.nodes[m].Text == "fair" {
+			fair = fair.Append(m)
+		} else {
+			entries = entries.Append(m)
+		}
+	}
+	entries.Concat(fair).Concat(laws)
+}
+
+// treeSubjects is a match's subjects: the elements of a tuple, else one.
+func treeSubjects(t mut tree, id dense.ID[syntax.Node]) []int {
+	let at = t.treeRow(id)
+	let n = t.nodes[at]
+	let subjects = if n.Kind == "TupleExpr" { n.Kids } else { []int{at} }
+	let mut out = []int{}
+	for s in subjects {
+		out = out.Append(t.treeGuard(s))
+	}
+	out
+}
+
+func treeGuard(t mut tree, x int) int {
+	let n = t.nodes[x]
+	t.treeAdd(treeBare("TypeGuard", n.Pos, n.End, []int{x}))
+}
+
+func treeArm(t mut tree, kind string, pos int, end int, patterns syntax.List, body syntax.List) treeNode {
+	let mut alts = []int{}
+	for x in t.treeRows(patterns) {
+		alts = alts.Concat(t.treeAlternatives(x))
+	}
+	let stmts = t.treeRows(body)
+	treeNode{..treeBare(kind, pos, end, alts.Concat(t.treeLets(stmts))), Lead: alts.Len()}
+}
+
+// ---------------------------------------------------------------- or-patterns
+
+// treeHoldsOr reports an or-pattern at or under x.
+func treeHoldsOr(t mut tree, x int) bool {
+	if t.nodes[x].Kind == "OrPattern" {
+		return true
+	}
+	for k in t.nodes[x].Kids {
+		if t.treeHoldsOr(k) {
+			return true
+		}
+	}
+	false
+}
+
+// treeAlternatives is the patterns x means, one per combination of its
+// alternatives, the first varying slowest; x alone when it holds none.
+func treeAlternatives(t mut tree, x int) []int {
+	if !t.treeHoldsOr(x) {
+		return []int{x}
+	}
+	let n = t.nodes[x]
+	if n.Kind == "OrPattern" {
+		let mut out = []int{}
+		for alt in n.Kids {
+			out = out.Concat(t.treeAlternatives(alt))
+		}
+		return out
+	}
+	// The children of a pattern that are patterns.
+	let mut from = n.Kids.Len()
+	let mut to = n.Kids.Len()
+	if n.Kind == "TupleExpr" || n.Kind == "CompositeLit" {
+		from = n.Lead
+	} else if n.Kind == "KeyValueExpr" {
+		from = 1
+	} else if n.Kind == "AsPattern" || n.Kind == "ParenExpr" {
+		from = 0
+		to = 1
+	} else {
+		return []int{x}
+	}
+	let mut combos = [][]int{n.Kids[:from]}
+	for i in from..n.Kids.Len() {
+		let alts = if i < to { t.treeAlternatives(n.Kids[i]) } else { []int{n.Kids[i]} }
+		let mut next = [][]int{}
+		for c in combos {
+			for a in alts {
+				next = next.Append(c.Append(a))
+			}
+		}
+		combos = next
+	}
+	let mut out = []int{}
+	for c in combos {
+		out = out.Append(t.treeAdd(treeNode{..n, Kids: c}))
+	}
+	out
+}
+
+// treeLets is stmts with each let whose pattern holds alternatives made
+// the match it means, over the statements after it.
+func treeLets(t mut tree, stmts []int) []int {
+	let mut out = stmts
+	for k in 0..stmts.Len() {
+		let i = stmts.Len() - 1 - k
+		let s = t.nodes[stmts[i]]
+		if s.Kind != "DeclStmt" {
+			continue
+		}
+		let decl = t.nodes[s.Kids[0]]
+		let spec = t.nodes[decl.Kids[decl.Kids.Len()-1]]
+		if spec.Lead == 0 || spec.Body < 0 || !t.treeHoldsOr(spec.Kids[0]) {
+			continue
+		}
+		let m = t.treeMatch(decl.Mark, spec.Body, spec.Kids[0], out[i+1:])
+		out = out[:i].Append(m)
+	}
+	out
+}
+
+// treeFor is the element, the subject and the body of a for: when the
+// element's pattern holds alternatives, a name, the subject and a body
+// that matches that name.
+func treeFor(t mut tree, pos int, value int, over int, body int) []int {
+	if !t.treeHoldsOr(value) {
+		return []int{value, over, body}
+	}
+	let v = t.nodes[value]
+	let b = t.nodes[body]
+	let elem = t.treeAdd(treeBare("Ident", v.Pos, v.Pos, []int{}))
+	let m = t.treeMatch(pos, elem, value, b.Kids)
+	[]int{elem, over, t.treeAdd(treeNode{..b, Kids: []int{m}})}
+}
+
+// treeMatch is `match subject { case alternatives of pattern: body }` at
+// pos.
+func treeMatch(t mut tree, pos int, subject int, pattern int, body []int) int {
+	let p = t.nodes[pattern]
+	let last = if body.Len() > 0 { t.nodes[body[body.Len()-1]].End } else { p.End }
+	let alts = t.treeAlternatives(pattern)
+	let end = if body.Len() > 0 { last } else { p.End + 1 }
+	let clause = t.treeAdd(treeNode{..treeBare("CaseClause", p.Pos, end, alts.Concat(body)), Lead: alts.Len()})
+	let guard = t.treeGuard(subject)
+	t.treeAdd(treeBare("TypeSwitchStmt", pos, last, []int{guard, clause}))
+}
+
+// ---------------------------------------------------------------- walks
+
+// treeWalk is the nodes at and under x, each before its children.
+func treeWalk(t tree, x int) []int {
+	let mut out = []int{}
+	let mut stack = []int{x}
+	for stack.Len() > 0 {
+		let at = stack[stack.Len()-1]
+		stack = stack[:stack.Len()-1]
+		out = out.Append(at)
+		let kids = t.nodes[at].Kids
+		for i in 0..kids.Len() {
+			stack = stack.Append(kids[kids.Len()-1-i])
+		}
+	}
+	out
+}
