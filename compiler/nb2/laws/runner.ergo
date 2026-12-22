@@ -22,6 +22,7 @@ import io
 import option
 import os
 import rand
+import slices
 import strings
 import time
 
@@ -39,8 +40,8 @@ func Judge(n NativeRunner, prog load.Program, root string, externs string, filte
 // label is one of names, each matched as a whole string (Options.Names): ergo
 // test's second tier hands on the obligations the evaluator left undecided
 // as a set, never as one -k pattern, which the pattern's size can refuse.
-// With the cases it returns the names of the laws the interpreter hands on
-// to the compiled tier (LawResult.HandOn: a spent step budget, a C call),
+// With the cases it returns the names of the tests and laws the interpreter
+// hands on to the compiled tier (lawsHandOnOf: a spent step budget, a C call),
 // for JudgeNative to judge next.
 func JudgeNames(prog load.Program, root string, externs string, names []string) ([]backend.TestCase, []string) fails backend.Refused {
 	let (cases, _, handOn) = try runnerJudgeOn(prog, root, externs, "", names, option.None)
@@ -422,7 +423,8 @@ func runnerJudgeCounted(prog load.Program, root string, externs string, filter s
 // runnerJudgeOn is runnerJudgeCounted whose laws ask host, when there is
 // one, for the host operations their cases reach, keeping the obligations
 // filter (a -k pattern) and names (Options.Names) both select, and the
-// names of the laws it hands on (runnerHandOnNames).
+// names of the tests and laws it hands on (runnerHandOnTests,
+// runnerHandOnNames).
 func runnerJudgeOn(prog load.Program, root string, externs string, filter string, names []string, host option.Option[LawHost]) ([]backend.TestCase, int, []string) fails backend.Refused {
 	let _ = testplan.CompileRegex("-k", filter) catch {
 	case testplan.PatternError as e:
@@ -443,12 +445,15 @@ func runnerJudgeOn(prog load.Program, root string, externs string, filter string
 		RunAsserts(loaded, opts)
 	}
 	let mut out = []backend.TestCase{}
+	let spent = runnerHandOnTests(asserts.Results)
 	for r in asserts.Results {
 		let outcome = match r.Status {
 		case AssertPass:
 			backend.CasePass{""}
 		case AssertFail:
-			backend.CaseFail{Why: r.Msg, At: ""}
+			// The interpreter reports a C call as the body's defect: a tier
+			// boundary, so a refusal until the compiled tier has judged it.
+			if slices.Contains(spent, r.Name) { backend.CaseRefused{r.Msg} } else { backend.CaseFail{Why: r.Msg, At: ""} }
 		case AssertRefused:
 			backend.CaseRefused{r.Msg}
 		case AssertDisagree:
@@ -461,7 +466,44 @@ func runnerJudgeOn(prog load.Program, root string, externs string, filter string
 		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawOutcome(r)})
 	}
 	out = out.Concat(runnerUnlistedCases(lawSum))
-	(out, asserts.Judged + lawSum.Judged, runnerHandOnNames(lawSum.Results))
+	(out, asserts.Judged + lawSum.Judged, spent.Concat(runnerHandOnNames(lawSum.Results)))
+}
+
+// runnerHandOnTests is the name of each test of results the interpreter
+// handed on to the compiled tier, in order: one whose end is a kind
+// lawsHandOnOf reads as a hand-on. Any other refusal is the test's answer.
+func runnerHandOnTests(results []AssertResult) []string {
+	let mut out = []string{}
+	for r in results {
+		if r.Status == AssertPass {
+			continue
+		}
+		match lawsHandOnOf(interp.Result{Kind: interp.RDefect, V: interp.IntV(0), Fail: -1, Msg: r.Msg, Muts: []interp.V{}}) {
+		case option.Some:
+			out = out.Append(r.Name)
+		case option.None:
+		}
+	}
+	out
+}
+
+// OnlyATierBoundaryHandsATestOn: of a test the interpreter ended as drawn
+// (lawsHandOnDrawn) and one it refused for any other reason, the names handed
+// on are the first's exactly when its end is a hand-on kind.
+law OnlyATierBoundaryHandsATestOn(kind uint8, suffix string) {
+	let (end, want) = lawsHandOnDrawn(kind, suffix)
+	if end.Kind == interp.RFail {
+		return true
+	}
+	let at = assertCandidate{pkg: "p", name: "Drawn"}
+	let other = AssertResult{Pkg: "p", Name: "Other", Status: AssertRefused, Msg: "nb2: " + suffix, Folder: ""}
+	let names = runnerHandOnTests([]AssertResult{other, assertsVerdict(at, ambientBody(), end, "")})
+	match want {
+	case option.Some:
+		slices.Equal(names, []string{"Drawn"})
+	case option.None:
+		names.Len() == 0
+	}
 }
 
 // runnerHandOnNames is the name of each law of results the interpreter
@@ -601,13 +643,19 @@ type NativeImageRunner {
 	Links []driver.CLink,
 }
 
-// JudgeNative is Judge on the native route: tests through
-// RunAssertsNative and laws through RunLoaded (the path nb2 laws runs, its
-// native and counted tiers). A verdict the native path refuses keeps the
-// interpreter's verdict, as RunAssertsNative documents. It judges the
-// obligations whose name or label is one of names (Options.Names; none
-// names judges all).
+// JudgeNative is Judge on the native route: every selected test and law of
+// the package root is judged by the package's one linked image alone
+// (pkgimageJudge), with no interpreter's run. It judges the obligations
+// whose name or label is one of names (Options.Names; none names judges
+// all).
 func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs string, names []string) []backend.TestCase fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
+	try JudgeNativeEach(n, prog, root, externs, names, "", func(_ backend.TestCase) {})
+}
+
+// JudgeNativeEach is JudgeNative that hands said each case when it is
+// decided, before the next one's process starts; the cases read source as
+// their package's source (os.TestSource).
+func JudgeNativeEach(n NativeImageRunner, prog load.Program, root string, externs string, names []string, source string, said func(backend.TestCase)) []backend.TestCase fails backend.Refused needs fs.Files | fs.Writes | exec.Runner {
 	let rows = if externs != "" {
 		fromcheck.Rows(externs) catch {
 		case fromcheck.Refused as r:
@@ -617,26 +665,7 @@ func JudgeNative(n NativeImageRunner, prog load.Program, root string, externs st
 		[]nativert.Row{}
 	}
 	let loaded = Loaded{Program: prog, Targets: []string{root}, Rows: rows, StdDir: ""}
-	let opts = runnerNativeOptions(n, names)
-	let mut out = []backend.TestCase{}
-	for r in RunAssertsNative(loaded, opts).Results {
-		let outcome = match r.Status {
-		case AssertPass:
-			backend.CasePass{""}
-		case AssertFail:
-			backend.CaseFail{Why: r.Msg, At: ""}
-		case AssertRefused:
-			backend.CaseRefused{r.Msg}
-		case AssertDisagree:
-			backend.CaseDisagree{r.Msg}
-		}
-		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Name, Outcome: outcome})
-	}
-	let lawSum = RunLoaded(loaded, opts)
-	for r in lawSum.Results {
-		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawNativeOutcome(r)})
-	}
-	out.Concat(runnerUnlistedCases(lawSum))
+	pkgimageJudge(loaded, runnerNativeOptions(n, names), source, said).Cases
 }
 
 // runnerNativeOptions is the options JudgeNative judges the obligations

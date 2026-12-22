@@ -1,0 +1,322 @@
+// Many entries of one package in one lowering: each function is lowered
+// once, however many entries reach it, and each entry still gets the
+// program ProgramOn gives it (BodyProgram): its own functions and the
+// initialisers of the package lets it reads. A function the lowering
+// refuses refuses the entries that reach it, and no other.
+
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import fs
+import fstest
+import option
+import strings
+
+// Bodies is the entries of one package lowered together. Lowered counts the
+// functions lowered from the queue, each once. inits and order are the
+// global slots' initialisers and the slots in the order they run; bad is the
+// functions the lowering refused, each with its reason; at is each entry's
+// function, and why its reason when it has none.
+type Bodies {
+	Lowered int,
+	prog    mir.Program,
+	inits   []int,
+	order   []int,
+	bad     Map[int, string],
+	at      []int,
+	why     []string,
+}
+
+// bodiesRun is a lowering under way: the functions refused and the count of
+// those lowered so far.
+type bodiesRun { bad Map[int, string], lowered int }
+
+// BodiesOn lowers the functions, tests and laws of root that entries names,
+// with everything they reach, on pb's cached typings (ProgramOn). It is
+// refused only when root is no package of pb's program.
+func BodiesOn(pb mut Pb, root string, entries []string) Bodies fails Refused {
+	let mut own = Pb{..NewPb(pb.prog, true), lazy: true, typed: pb.typed, sides: pb.sides, lets: pb.lets, rows: pb.rows, targets: pb.targets, depPaths: pb.depPaths, lines: pb.lines}
+	let b = try bodiesLower(&own, root, entries)
+	pb.typed = own.typed
+	pb.sides = own.sides
+	pb.lets = own.lets
+	pb.targets = own.targets
+	pb.depPaths = own.depPaths
+	pb.lines = own.lines
+	b
+}
+
+func bodiesLower(pb mut Pb, root string, entries []string) Bodies fails Refused {
+	let pkg = try pkgIndex(pb, root)
+	let d = try typedAt(pb, pkg)
+	let mut fns = Map[string, int]{}
+	for i, f in d.K.Fns {
+		fns = fns.Put(syntax.NameText(d.K.Parsed[f.File], f.Name), i)
+	}
+	let mut run = bodiesRun{bad: Map[int, string]{}, lowered: 0}
+	let mut at = []int{}
+	let mut why = []string{}
+	for name in entries {
+		let mut no = ""
+		let e = match fns.Get(name) {
+		case option.Some as fn:
+			run.bodiesEntry(pb, pkg, fn.Value) catch {
+			case Refused as rf:
+				no = rf.Why
+				-1
+			}
+		case option.None:
+			no = "no func \(name) in \(root)"
+			-1
+		}
+		at = at.Append(e)
+		why = why.Append(no)
+	}
+	let mut inits = []int{}
+	let mut s = 0
+	for s < pb.gdecls.Len() {
+		let fi = bodiesInit(pb, s) catch {
+		case Refused as rf:
+			pb.funcs = pb.funcs.Append(bodiesNone(pb, "init"))
+			pb.keys = pb.keys.Append("init")
+			run.bad = run.bad.Put(pb.funcs.Len()-1, rf.Why)
+			pb.funcs.Len() - 1
+		}
+		inits = inits.Append(fi)
+		run.bodiesDrain(pb)
+		s = s + 1
+	}
+	// A function whose refusal came between its slot and its body (a
+	// literal's, a twin's) holds no code: it is refused with it.
+	for fi in 0..pb.funcs.Len() {
+		if pb.funcs[fi].Code.Len() == 0 {
+			run.bad = run.bad.Put(fi, "func: \(pb.keys[fi]) was not lowered")
+			pb.funcs[fi] = bodiesNone(pb, pb.keys[fi])
+		}
+	}
+	let order = if inits.Len() == 0 { []int{} } else { try initOrder(pb, inits) }
+	try dropUncalled(pb)
+	Bodies{Lowered: run.lowered, prog: finishProgram(pb, -1, []int{}), inits: inits, order: order, bad: run.bad, at: at, why: why}
+}
+
+// bodiesEntry lowers function fn of package pkg as an entry and is its
+// function: the harness's call of it for a test under a harness
+// (drainEntry).
+func bodiesEntry(run mut bodiesRun, pb mut Pb, pkg int, fn int) int fails Refused {
+	let e = try funcRef(pb, pkg, fn, []int{})
+	run.bodiesDrain(pb)
+	if run.bad.Get(e) != option.None {
+		return e
+	}
+	let h = try harnessEntry(pb, e)
+	run.bodiesDrain(pb)
+	h
+}
+
+// bodiesDrain is drain with each refusal kept to the function refused.
+func bodiesDrain(run mut bodiesRun, pb mut Pb) {
+	for pb.pending.Len() > 0 {
+		let w = pb.pending[pb.pending.Len()-1]
+		pb.pending = pb.pending[0 : pb.pending.Len()-1]
+		run.lowered = run.lowered + 1
+		let f = LowerPending(pb, Pending{Pkg: w.pkg, Fn: w.fn, Targs: w.targs, Key: "", At: w.at}) catch {
+		case Refused as rf:
+			run.bad = run.bad.Put(w.at, rf.Why)
+			bodiesNone(pb, pb.keys[w.at])
+		}
+		pb.funcs[w.at] = f
+	}
+}
+
+// bodiesNone stands in for a function the lowering refused: no body's
+// program holds it (BodyProgram).
+func bodiesNone(pb mut Pb, name string) mir.Func {
+	let at = strIndex(pb, "nb2: a refused function ran")
+	mir.NewFunc(name, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{ins(mir.ODefect, -1, at, -1, -1)}, 0)
+}
+
+// bodiesInit lowers the initialiser of the global slot s as a function of
+// its own, as initFuncs does, and is that function.
+func bodiesInit(pb mut Pb, s int) int fails Refused {
+	if isContextChainSlot(pb, s) {
+		return try contextChainInit(pb)
+	}
+	if isWideSlot(pb, s) {
+		return try wideSlotInit(pb, s)
+	}
+	let g = pb.gdecls[s]
+	let mut gfb = try letFb(pb, g)
+	gfb.result = pb.gtypes[s]
+	let v = try exprTo(pb, &gfb, g.value, pb.gtypes[s])
+	emit(&gfb, ins(mir.ORet, -1, v, -1, -1))
+	let key = pb.paths[g.pkg] + "." + syntax.NameText(try parsedOf(pb, &gfb), g.name) + "$init"
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 0, gfb.locals, gfb.result, []int{}, gfb.code, gfb.labels), Pos: gfb.pos})
+	pb.keys = pb.keys.Append(key)
+	pb.funcs.Len() - 1
+}
+
+// BodyProgram is the program of entry k of b: the functions it reaches and
+// one initialiser that fills the slots they read, in b's order. It is
+// refused when the entry reaches a function the lowering refused.
+func BodyProgram(b Bodies, k int) mir.Program fails Refused {
+	if b.why[k] != "" {
+		fail refuse(b.why[k])
+	}
+	let funcs = b.prog.Funcs
+	let mut to = []int{}
+	for _ in 0..funcs.Len() {
+		to = to.Append(-1)
+	}
+	let mut read = Map[int, bool]{}
+	let mut todo = []int{b.at[k]}
+	for todo.Len() > 0 {
+		let f = todo[todo.Len()-1]
+		todo = todo[0 : todo.Len()-1]
+		if to[f] >= 0 {
+			continue
+		}
+		match b.bad.Get(f) {
+		case option.Some as no:
+			fail refuse(no.Value)
+		case option.None:
+		}
+		to[f] = 0
+		for x in funcs[f].Code {
+			if x.Op == mir.OCall || x.Op == mir.OFuncRef || x.Op == mir.OClosure {
+				todo = todo.Append(x.A)
+			} else if x.Op == mir.OGlobal || x.Op == mir.OSetGlobal {
+				read = read.Put(x.A, true)
+				todo = todo.Append(b.inits[x.A])
+			}
+		}
+	}
+	let mut kept = []mir.Func{}
+	for i, f in funcs {
+		if to[i] >= 0 {
+			to[i] = kept.Len()
+			kept = kept.Append(f)
+		}
+	}
+	for i, f in kept {
+		let mut code = f.Code
+		for j, x in f.Code {
+			if x.Op == mir.OCall || x.Op == mir.OFuncRef || x.Op == mir.OClosure {
+				code[j] = mir.Ins{..x, A: to[x.A]}
+			}
+		}
+		kept[i] = mir.Func{..f, Code: code}
+	}
+	let mut locals = []int{}
+	let mut code = []mir.Ins{}
+	for s in b.order {
+		if read.Get(s) != option.None {
+			code = code.Append(mir.Ins{..ins(mir.OCall, locals.Len(), to[b.inits[s]], -1, -1), Xs: []int{}}).Append(ins(mir.OSetGlobal, -1, s, locals.Len(), -1))
+			locals = locals.Append(b.prog.Globals[s])
+		}
+	}
+	let mut runs = []int{}
+	if code.Len() > 0 {
+		runs = []int{kept.Len()}
+		kept = kept.Append(mir.NewFunc("init", 0, locals, mir.TUnit, []int{}, code.Append(ins(mir.ORet, -1, -1, -1, -1)), 0))
+	}
+	mir.Program{..b.prog, Funcs: kept, Entry: to[b.at[k]], Inits: runs}
+}
+
+// bodiesSrc is the package BodiesEndAsTheyEndAlone draws its entries over:
+// two operations of one provider, a let that is read, one whose initialiser
+// stops the run, one the lowering refuses, and an extern of no row (nope),
+// which it refuses too.
+let bodiesSrc = "type Clock {\n\tNow() int,\n\tLate() int,\n}\n\ntype Fixed { n int } implements Clock\n\nfunc Now(f Fixed) int { f.n }\n\nfunc Late(f Fixed) int { twice(f.n) + 1 }\n\nextern go m.nope func nope(n int) int\n\nfunc twice(n int) int { n + n }\n\nfunc fill(n int) []int { []int{n, n, n} }\n\nlet seen = fill(4)\n\nlet boom = fill(1)[seen[1]]\n\nlet gone = nope(3)\n\nfunc now() int needs Clock { Clock.Now() }\n\nfunc late() int needs Clock { Clock.Late() }\n\nfunc asks(n int) int { nope(n) + 1 }\n"
+
+// bodiesText is an entry of kind k.
+func bodiesText(k int) string {
+	match k {
+	case 0:
+		"twice(n) + 1"
+	case 1:
+		"seen[0] + n"
+	case 2:
+		"boom + n"
+	case 3:
+		"with context { Clock: Fixed{n: n} } { now() }"
+	case 4:
+		"with context { Clock: Fixed{n: n} } { late() }"
+	case 5:
+		"asks(n)"
+	case 6:
+		"gone + n"
+	case _:
+		"twice(asks(n))"
+	}
+}
+
+// bodiesEnd is how prog's entry ends at 5: its value, or what stopped it.
+func bodiesEnd(prog mir.Program) string {
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Run(&m, []interp.V{interp.IntV(5)})
+	if r.Kind == interp.RValue { "\(r.V.N)" } else { "stopped: " + r.Msg }
+}
+
+// bodiesPair is the ends of entries of the kinds ks lowered together, their
+// ends each lowered alone, and the names of the functions lowered together.
+func bodiesPair(ks []int) ([]string, []string, []string) {
+	let mut src = bodiesSrc
+	let mut names = []string{}
+	for i, k in ks {
+		names = names.Append("Body\(i)")
+		src = src + "\nfunc Body\(i)(n int) int { " + bodiesText(k) + " }\n"
+	}
+	let none = []string{}
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (none, none, none) }
+	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (none, none, none) }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (none, none, none) }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (none, none, none) }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (none, none, none) }
+		if !r.Checked {
+			return (none.Append(r.Diagnostics[0].Message), none, none)
+		}
+		let mut pb = NewPb(p, true)
+		SetRows(&pb, []nativert.Row{})
+		let b = BodiesOn(&pb, "m", names) catch { case Refused as rf: return (none.Append(rf.Why), none, none) }
+		let mut together = []string{}
+		let mut alone = []string{}
+		for i, name in names {
+			let mut no = ""
+			let one = b.BodyProgram(i) catch { case Refused as rf:
+				no = rf.Why
+				b.prog
+			}
+			together = together.Append(if no == "" { bodiesEnd(one) } else { "refused: " + no })
+			no = ""
+			let own = ProgramOn(&pb, "m", name) catch { case Refused as rf:
+				no = rf.Why
+				b.prog
+			}
+			alone = alone.Append(if no == "" { bodiesEnd(own) } else { "refused: " + no })
+		}
+		let mut fns = []string{}
+		for f in b.prog.Funcs {
+			fns = fns.Append(f.Name)
+		}
+		(together, alone, fns)
+	}
+}
+
+// BodiesEndAsTheyEndAlone: each entry of BodiesOn gives the end its own
+// ProgramOn gives it, the same refusal for an entry that reaches a refused
+// function, and a function more than one entry reaches is lowered once.
+law BodiesEndAsTheyEndAlone(a uint8, b uint8, c uint8) {
+	let (together, alone, fns) = bodiesPair([]int{int(a) % 8, int(b) % 8, int(c) % 8})
+	assert strings.Join(together, "\n") == strings.Join(alone, "\n")
+	let mut met = Map[string, bool]{}
+	for f in fns {
+		assert met.Get(f) == option.None
+		met = met.Put(f, true)
+	}
+	together.Len() == 3
+}
