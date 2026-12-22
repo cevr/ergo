@@ -1,0 +1,1066 @@
+// The runtime's spawn, replace, pipe and terminal calls (std exec's Spawn,
+// WaitDetached, Replace, OpenPipe, OpenPTY and SpawnWithPTY over
+// ergo_exec.c and ergo_exec_pipe.c) of a run in a test folder. The
+// interpreter performs none of them in its own process: a keeper, one
+// process a run, performs each as the system call itself, inside the
+// folder's sandbox (exec.Confine of the Host the law runner holds), and
+// its answer goes on the tape as any host operation's. std exec's own
+// Running cannot stand in: it gives a program killed by a signal n and one
+// that exits with 128+n the same status, and a confined Host opens no pipe
+// and no terminal.
+//
+// The keeper blocks in no call of one task while another task may run: a
+// read, a write or a wait that would block answers hostsockWaitOp, and the
+// fiber asks again after the others ran (hostsockPark). When every fiber
+// waits and a program of the run is alive, the interpreter asks the keeper
+// to sleep until one of those waits can be answered or a program ends
+// (execspawnTurn): no loop of asks, no step charged for one, and no virtual
+// clock moved, as Go's clock waits for a wait it does not see
+// (runtime/rt/idle.go).
+//
+// Refused by name, never guessed: a replace that would succeed (it would
+// end the interpreter), a program on the interpreter's own standard output
+// (exec.Inherit), a descriptor another model holds, and every call of a run
+// with no test folder, no Host, no user namespace or no keeper.
+//
+// Nothing outlives the run: the keeper ends every program it started when
+// its input closes (testsandboxEnd, or the interpreter's own death), and
+// the kernel ends them if the keeper itself is killed.
+
+import exec
+import fs
+import fstest
+import io
+import compiler/nb2/mir
+import option
+import os
+import rand
+import slices
+import strings
+import time
+
+// execspawnState is an entry of hostState.runs that these calls made: the
+// keeper itself (kind execspawnKeeper), or a program started on a terminal
+// (ergo_exec_spawn_pty: execspawnProgram), its pid, start, grace and name,
+// and whether it was released (over) with status. Of the keeper: how many
+// programs are alive (live), what each waiting fiber asked (waiting, by its
+// id), what the last ask waits for (spec), and the fibers that waited since
+// any fiber took a step (round, specs theirs; base the steps left then).
+type execspawnState { kind int, pid int, start int, grace int, name string, over bool, status int, live int, waiting Map[int, string], spec string, round []int, specs []string, base int }
+
+let execspawnNone = 0
+let execspawnKeeper = 1
+let execspawnProgram = 2
+
+func execspawnStateOf(kind int) execspawnState {
+	execspawnState{kind: kind, pid: 0, start: 0, grace: 0, name: "", over: false, status: 0, live: 0, waiting: Map[int, string]{}, spec: "", round: []int{}, specs: []string{}, base: -1}
+}
+
+// execspawnPath is where the keeper's program is looked for.
+let execspawnPath = "/usr/bin:/bin"
+
+// execspawnScript is the keeper: it reads a request (one length-framed
+// text of length-framed fields: the operation and its arguments), performs
+// it and writes its answer in the same form: ok, wait or refused, how many
+// programs are alive, the answer's ints and its text. It is a bridge until
+// the keeper is a natively built Ergo program that calls ergo_exec.c.
+let execspawnScript = `use strict;
+use Fcntl;
+use POSIX ();
+$SIG{PIPE} = 'IGNORE';
+my %calls = (x86_64 => [59, 157, 434], aarch64 => [221, 167, 434]);
+my $machine = (POSIX::uname())[4];
+my ($execve, $prctl, $pidfd) = @{$calls{$machine} || []};
+my (%h, %pts, %p, %writer, %foreign, %part);
+my $in = '';
+
+sub put { my ($s) = @_; my $at = 0; while ($at < length $s) { my $n = syswrite(STDOUT, $s, length($s) - $at, $at); defined $n ? ($at += $n) : $! == 4 || quit(); } }
+sub frame { join '', map { length($_) . ':' . $_ } @_ }
+sub fill { my $n = sysread(STDIN, $in, 65536, length $in); defined $n ? $n || quit() : $! == 4 || quit(); }
+sub fields { my ($s) = @_; my ($at, @f) = (0); while ($at < length $s) { my $c = index($s, ':', $at); return if $c < 0; my $n = substr($s, $at, $c - $at); return if $n !~ /^[0-9]+$/ || $c + 1 + $n > length $s; push @f, substr($s, $c + 1, $n); $at = $c + 1 + $n; } \@f }
+sub asked { for (;;) { if ($in =~ /^([0-9]+):/ && length($in) >= $+[0] + $1) { my $s = substr($in, $+[0], $1); $in = substr($in, $+[0] + $1); return $s; } fill(); } }
+sub gave { my ($s, @n) = @_; ('ok', "@n", $s) }
+sub refuse { ('refused', '', $_[0]) }
+
+sub proc { open(my $f, '<', "/proc/$_[0]/stat") or return ('', 0); my $s = do { local $/; <$f> }; defined $s or return ('', 0); my @f = split ' ', substr($s, rindex($s, ')') + 1); ($f[0], $f[19]) }
+sub running { my ($s, $t) = proc($_[0]); $s ne '' && $s ne 'Z' && $s ne 'X' && $t == $_[1] }
+sub ended { my ($c, $st) = @_; my $g = $st & 127; @$c{qw(done sig status)} = (1, $g, $g ? 128 + $g : ($st >> 8) & 255); delete $c->{fd}; }
+sub sweep { for my $c (values %p) { ended($c, $?) if !$c->{done} && waitpid($c->{pid}, POSIX::WNOHANG()) > 0; $c->{group} = 0 if $c->{done} && $c->{group} && !kill(0, -$c->{pid}); } for (keys %writer) { delete $writer{$_} if waitpid($_, POSIX::WNOHANG()) != 0; } }
+sub alive { scalar grep { !$_->{done} || $_->{group} } values %p }
+sub reap { my ($c) = @_; while (!$c->{done}) { my $r = waitpid($c->{pid}, 0); $r > 0 ? ended($c, $?) : $! == 4 || ended($c, 0); } }
+sub finish { my ($c) = @_; kill 'KILL', -$c->{pid} if !$c->{done} || $c->{group}; reap($c); while (kill(0, -$c->{pid})) { select(undef, undef, undef, 0.002); } $c->{group} = 0; }
+sub quit { finish($_) for values %p; for (keys %writer) { kill 'KILL', $_; waitpid($_, 0); } POSIX::_exit(0); }
+
+sub keep { my ($f, $mode) = @_; my $n = fileno($f) + 256; my $fl = fcntl($f, F_GETFL, 0); fcntl($f, F_SETFL, $fl | O_NONBLOCK); $h{$n} = [$f, $mode]; $n }
+sub twin { my ($fd) = @_; my $o = $h{$fd} or return (-1, 9); open(my $f, "$o->[1]&", $o->[0]) or return (-1, $! + 0); (keep($f, $o->[1]), 0) }
+sub text { my ($path) = @_; $path =~ /\0/ ? 22 : length($path) >= 4096 ? 36 : 0 }
+sub opened { my ($path, $flags) = @_; my $e = text($path); return (undef, $e) if $e; sysopen(my $f, $path, $flags, 0644) or return (undef, $! + 0); ($f, 0) }
+
+sub decode {
+  my ($f) = @_;
+  return (4, 22) if !$f || @$f < 5;
+  my ($name, $dir, $input, $path, $argc, @rest) = @$f;
+  if (length $dir) { my $e = text($dir); return (3, $e) if $e; my @s = stat $dir; return (3, $! + 0) if !@s; return (3, 0) if !POSIX::S_ISDIR($s[2]); }
+  my $prog;
+  if ($name =~ m{/}) { my $e = text($name); return (4, $e) if $e; $prog = $name; }
+  else {
+    my $denied = 1;
+    for my $d (split /:/, $path, -1) { next if $d !~ m{^/}; my $file = "$d/$name"; my @s = stat $file; next if !@s || !POSIX::S_ISREG($s[2]); if (POSIX::access($file, POSIX::X_OK())) { $prog = $file; last; } $denied = 2; }
+    return ($denied, 0) if !defined $prog;
+  }
+  return (4, 22) if @rest < $argc;
+  my @args = splice @rest, 0, $argc;
+  (0, 0, {name => $name, dir => $dir, input => $input, prog => $prog, args => \@args, env => \@rest, nul => scalar(grep { /\0/ } $name, @args, @rest), wraps => scalar(grep { /^__ERGO_PROCESS_/ } @rest)});
+}
+my $wraps = 'a program under the process wrapper (__ERGO_PROCESS_WRAP)';
+
+sub launch {
+  my ($c, $tty, @fds) = @_;
+  pipe(my $r, my $w) or return (0, 0, $! + 0);
+  my @argv = ($c->{name}, @{$c->{args}});
+  my @envp = @{$c->{env}};
+  my ($argv, $envp) = (pack('p*', @argv, undef), pack('p*', @envp, undef));
+  my $me = $$;
+  my $pid = fork;
+  return (0, 0, $! + 0) if !defined $pid;
+  if ($pid == 0) {
+    $SIG{PIPE} = 'DEFAULT';
+    syscall($prctl, 1, 9, 0, 0, 0);
+    POSIX::_exit(127) if getppid() != $me;
+    my $ok = POSIX::setsid();
+    for my $i (0 .. 2) { $ok &&= POSIX::dup2(fileno($fds[$i]), $i); }
+    $ok &&= ioctl(STDIN, 0x540E, 0) if $tty;
+    $ok &&= chdir($c->{dir}) if length $c->{dir};
+    syscall($execve, $c->{prog}, $argv, $envp) if $ok;
+    syswrite($w, pack('i', $! + 0));
+    POSIX::_exit(127);
+  }
+  close $w;
+  my $n; do { $n = sysread($r, my $b, 4); if ($n) { waitpid($pid, 0); return (0, 0, unpack('i', $b)); } } while (!defined $n && $! == 4);
+  my $start = (proc($pid))[1];
+  my $fd = syscall($pidfd, $pid, 0);
+  my $f; open($f, "<&=$fd") if $fd >= 0;
+  $p{"$pid $start"} = {pid => $pid, fd => $f, done => 0, group => 1, sig => 0, status => 0};
+  ($pid, $start, 0);
+}
+
+sub feed {
+  my ($r, $w, $text) = @_;
+  my $me = $$;
+  my $pid = fork;
+  if (defined $pid && $pid == 0) {
+    $SIG{PIPE} = 'DEFAULT';
+    syscall($prctl, 1, 9, 0, 0, 0);
+    POSIX::_exit(0) if getppid() != $me;
+    close $_->[0] for values %h; close $r; close STDIN; close STDOUT;
+    my $at = 0; while ($at < length $text) { my $n = syswrite($w, $text, length($text) - $at, $at); defined $n ? ($at += $n) : $! == 4 || last; }
+    POSIX::_exit(0);
+  }
+  $writer{$pid} = 1 if $pid;
+}
+
+sub spawn {
+  my ($req) = @_;
+  my $f = fields($req);
+  return gave('', 0, 0, 4, 22, 0) if !$f || @$f < 6;
+  my @s = splice @$f, 0, 6;
+  my ($k, $e, $c) = decode($f);
+  return gave('', 0, 0, $k, $e, 0) if $k;
+  my @out;
+  for my $i (0, 1) {
+    my ($kind, $path, $append) = @s[3 * $i .. 3 * $i + 2];
+    if ($kind eq '1' || $kind eq '2') { my ($o, $er) = $kind eq '1' ? opened('/dev/null', O_WRONLY) : opened($path, O_WRONLY | O_CREAT | ($append eq '1' ? O_APPEND : O_TRUNC)); return gave('', 0, 0, 5, $er, $i) if !$o; push @out, $o; }
+    elsif ($kind eq '3') { return gave('', 0, 0, 6, 0, $i); }
+    elsif ($kind eq '4') { return gave('', 0, 0, 7, 0, 0) if $i == 0; push @out, $out[0]; }
+    elsif ($kind eq '0') { return refuse("a program on the interpreter's own standard output (exec.Inherit)"); }
+    else { return gave('', 0, 0, 4, 22, $i); }
+  }
+  return gave('', 0, 0, 4, 22, 0) if $c->{nul};
+  return refuse($wraps) if $c->{wraps};
+  my ($r, $w);
+  if (length $c->{input}) { pipe($r, $w) or return gave('', 0, 0, 4, $! + 0, 0); }
+  else { ($r, $e) = opened('/dev/null', O_RDONLY); return gave('', 0, 0, 4, $e, 0) if !$r; }
+  my ($pid, $start, $er) = launch($c, 0, $r, @out);
+  return gave('', 0, 0, 4, $er, 0) if $er;
+  feed($r, $w, $c->{input}) if $w;
+  gave('', $pid, $start, 0, 0, 0);
+}
+
+sub terminal {
+  my ($fd, $path, $req) = @_;
+  my ($k, $e, $c) = decode(fields($req));
+  return gave('', 0, 0, $k, $e) if $k;
+  return gave('', 0, 0, 4, 9) if $fd < 0;
+  return gave('', 0, 0, 4, 22) if $c->{nul} || length $c->{input};
+  return refuse($wraps) if $c->{wraps};
+  return refuse("a program on $path, a terminal this run did not open") if -e $path && !$pts{$path};
+  my ($s, $er) = opened($path, O_RDWR | O_NOCTTY);
+  return gave('', 0, 0, 4, $er) if !$s;
+  my ($pid, $start, $no) = launch($c, 1, $s, $s, $s);
+  return gave('', 0, 0, 4, $no) if $no;
+  gave($c->{name}, $pid, $start, 0, 0);
+}
+
+sub replace {
+  my ($k, $e, $c) = decode(fields($_[0]));
+  return gave('', $k, $e) if $k;
+  if (length $c->{dir}) { my $back = POSIX::getcwd(); return gave('', 5, $! + 0) if !defined $back; my $ok = chdir $c->{dir}; $e = $! + 0; chdir $back; return gave('', 6, $e) if !$ok; }
+  return gave('', 4, 22) if $c->{nul};
+  my $here = length $c->{dir} && $c->{prog} !~ m{^/} ? "$c->{dir}/$c->{prog}" : $c->{prog};
+  my @s = stat $here;
+  return gave('', 4, $! + 0) if !@s;
+  return gave('', 4, 13) if !POSIX::S_ISREG($s[2]) || !POSIX::access($here, POSIX::X_OK());
+  refuse("the program $c->{prog} in the interpreter's own place (its exec would end the run)");
+}
+
+sub end { my ($pid, $start) = @_; $p{"$pid $start"} }
+my %do = (
+  spawn => \&spawn, terminal => \&terminal, replace => \&replace,
+  wait => sub {
+    my ($pid, $start) = @_;
+    return gave('invalid pid', 2, 0, 0, 1) if $pid <= 0;
+    my $c = end($pid, $start);
+    return $c->{done} ? gave('', 1, $c->{status}, $c->{sig}, 0) : ('wait', '', "p $pid $start") if $c;
+    return ('wait', '', "p $pid $start") if running($pid, $start) && ($foreign{"$pid $start"} = 1);
+    gave(delete $foreign{"$pid $start"} ? 'detached process exited outside this process (not a child / already reaped)' : 'process exited or start time mismatch', 2, 0, 0, 1);
+  },
+  ended => sub { my $c = end(@_); gave('', $c->{done}) },
+  join => sub { my $c = end(@_); return ('wait', '', "p $_[0] $_[1]") if !$c->{done}; finish($c); gave('', $c->{status}) },
+  stop => sub {
+    my ($pid, $start, $grace) = @_; my $c = end($pid, $start);
+    if (!$c->{done} && $grace > 0) { kill 'TERM', -$pid; my $until = $grace / 1e9; if ($c->{fd}) { my $v = ''; vec($v, fileno($c->{fd}), 1) = 1; select($v, undef, undef, $until); } sweep(); }
+    finish($c); gave('', $c->{status});
+  },
+  pipe => sub { pipe(my $r, my $w) or return gave('', -1, -1, $! + 0); gave('', keep($r, '<'), keep($w, '>'), 0) },
+  pty => sub {
+    sysopen(my $m, '/dev/ptmx', O_RDWR | O_NOCTTY) or return gave('', -1, -1, $! + 0);
+    my ($z, $n) = (pack('i', 0), pack('I', 0));
+    ioctl($m, 0x40045431, $z) && ioctl($m, 0x80045430, $n) or return gave('', -1, -1, $! + 0);
+    my $path = '/dev/pts/' . unpack('I', $n);
+    my ($s, $e) = opened($path, O_RDWR | O_NOCTTY); return gave('', -1, -1, $e) if !$s;
+    $pts{$path} = 1; gave($path, keep($m, '+<'), keep($s, '+<'), 0);
+  },
+  dup => sub { gave('', twin($_[0])) },
+  close => sub { my $o = delete $h{$_[0]} or return gave('', 9); gave('', close($o->[0]) ? 0 : $! + 0) },
+  read => sub {
+    my ($fd, $max) = @_; my $o = $h{$fd} or return gave('', 9); return gave('', 22) if $max < 0;
+    for (;;) { my $n = sysread($o->[0], my $b, $max > 1048576 ? 1048576 : $max); return gave($b, 0) if defined $n; next if $! == 4; return $! == 11 ? ('wait', '', "r $fd") : gave('', $! + 0); }
+  },
+  write => sub {
+    my ($fd, $text) = @_; my $o = $h{$fd} or return gave('', 9); my $key = "$fd $text"; my $at = delete $part{$key} || 0;
+    do { my $n = syswrite($o->[0], $text, length($text) - $at, $at); if (defined $n) { $at += $n; } elsif ($! == 11) { $part{$key} = $at; return ('wait', '', "w $fd"); } elsif ($! != 4) { return gave('', $! + 0); } } while ($at < length $text);
+    gave('', 0);
+  },
+  size => sub { my $o = $h{$_[0]} or return gave('', 0, 0, 0, 0, 9); my $w = pack('S4', 0, 0, 0, 0); ioctl($o->[0], 0x5413, $w) or return gave('', 0, 0, 0, 0, $! + 0); gave('', unpack('S4', $w), 0) },
+  resize => sub { my ($fd, @n) = @_; return gave('', 9) if $fd < 0; return gave('', 22) if $n[0] <= 0 || $n[1] <= 0 || grep { $_ < 0 || $_ > 65535 } @n; my $o = $h{$fd} or return gave('', 9); my $w = pack('S4', @n); gave('', ioctl($o->[0], 0x5414, $w) ? 0 : $! + 0) },
+  block => sub {
+    return refuse('a wait on programs that have all ended') if !alive();
+    my $was = alive();
+    for (;;) {
+      my ($r, $w, $poll, @held) = ('', '', 0);
+      for (@_) {
+        my ($k, $n, $start) = split / /;
+        if ($k eq 'p') {
+          my $c = end($n, $start);
+          return gave('', 1) if $c ? $c->{done} : !running($n, $start);
+          if (!$c) { my $fd = syscall($pidfd, $n, 0); if ($fd >= 0) { open(my $f, "<&=$fd"); push @held, $f; vec($r, $fd, 1) = 1; } else { $poll = 1; } }
+        } else { my $o = $h{$n} or return gave('', 1); vec($k eq 'r' ? $r : $w, fileno($o->[0]), 1) = 1; }
+      }
+      for (values %p) { if (!$_->{done} && $_->{fd}) { vec($r, fileno($_->{fd}), 1) = 1; } elsif (!$_->{done} || $_->{group}) { $poll = 1; } }
+      vec($r, 0, 1) = 1;
+      my $n = select($r, $w, undef, $poll ? 0.01 : undef);
+      fill() if $n > 0 && vec($r, 0, 1);
+      sweep();
+      return gave('', 1) if $n > 0 || alive() != $was;
+    }
+  },
+);
+for (;;) {
+  my ($op, @a) = @{fields(asked())};
+  sweep();
+  my ($word, $n, $s) = $execve ? $do{$op}->(@a) : refuse("a program on the machine $machine, whose system call numbers the keeper does not know");
+  my $body = frame($word, alive(), $n, $s);
+  put(length($body) . ':' . $body);
+}
+`
+
+// execspawnRow is a call of the model: its arguments (hostArgShape), its
+// results in order (i an int, s the text, parentheses a record's) and the
+// keeper's operation that performs it.
+type execspawnRow { shape string, gives string, asks string }
+
+func execspawnRowOf(name string) option.Option[execspawnRow] {
+	let row = func(shape string, gives string, asks string) option.Option[execspawnRow] { option.Some{execspawnRow{shape: shape, gives: gives, asks: asks}} }
+	match name {
+	case "ergo_exec_spawn":
+		row("s", "iiiii", "spawn")
+	case "ergo_exec_wait_detached":
+		row("nn", "iiiis", "wait")
+	case "ergo_exec_replace":
+		row("s", "ii", "replace")
+	case "ergo_exec_pipe_open":
+		row("", "iii", "pipe")
+	case "ergo_exec_pipe_dup" | "ergo_exec_fd_dup":
+		row("n", "ii", "dup")
+	case "ergo_exec_pipe_read" | "ergo_exec_fd_read":
+		row("nn", "si", "read")
+	case "ergo_exec_pipe_write":
+		row("ns", "ii", "write")
+	case "ergo_exec_fd_write":
+		row("ns", "i", "write")
+	case "ergo_exec_fd_close":
+		row("n", "i", "close")
+	case "ergo_exec_pty_open":
+		row("", "iisi", "pty")
+	case "ergo_exec_pty_size":
+		row("n", "iiiii", "size")
+	case "ergo_exec_pty_resize":
+		row("nnnnn", "i", "resize")
+	case "ergo_exec_spawn_pty":
+		row("nsns", "iii", "terminal")
+	case "ergo_exec_pty_spawn":
+		row("nss", "(iis)ii", "terminal")
+	case _:
+		option.None
+	}
+}
+
+// execspawnIsOp reports whether name is a call of this model.
+func execspawnIsOp(name string) bool {
+	match execspawnRowOf(name) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+// execspawnShape is hostArgShape of the call name.
+func execspawnShape(name string) string {
+	match execspawnRowOf(name) {
+	case option.Some as r:
+		r.Value.shape
+	case option.None:
+		""
+	}
+}
+
+func execspawnGives(name string) string {
+	match execspawnRowOf(name) {
+	case option.Some as r:
+		r.Value.gives
+	case option.None:
+		""
+	}
+}
+
+// execspawnValue is hostValue of a call of this model, in the layout of
+// its row (std/native.externs).
+func execspawnValue(op HostOp) V {
+	let gives = execspawnGives(op.Op)
+	if gives.Len() == 1 {
+		return IntV(op.Ints[0])
+	}
+	let mut at = 0
+	let mut outer = []V{}
+	let mut xs = []V{}
+	for i in 0..gives.Len() {
+		match gives[i:i+1] {
+		case "i":
+			xs = xs.Append(IntV(op.Ints[at]))
+			at = at + 1
+		case "(":
+			outer = xs
+			xs = []V{}
+		case ")":
+			xs = outer.Append(V{..unit(), Xs: xs})
+		case _:
+			xs = xs.Append(V{..unit(), S: op.Str})
+		}
+	}
+	V{..unit(), Xs: xs}
+}
+
+// execspawnValueRC is execspawnValue in the counted interpreter's rv.
+func execspawnValueRC(h mut rcHeap, op HostOp) rv {
+	let gives = execspawnGives(op.Op)
+	if gives.Len() == 1 {
+		return rvInt(op.Ints[0])
+	}
+	let mut at = 0
+	let mut outer = []rv{}
+	let mut xs = []rv{}
+	for i in 0..gives.Len() {
+		match gives[i:i+1] {
+		case "i":
+			xs = xs.Append(rvInt(op.Ints[at]))
+			at = at + 1
+		case "(":
+			outer = xs
+			xs = []rv{}
+		case ")":
+			xs = outer.Append(rv{..rvZero(), xs: xs})
+		case _:
+			xs = xs.Append(allocStr(h, op.Str))
+		}
+	}
+	rv{..rvZero(), xs: xs}
+}
+
+// execspawnFrame is the fields fs, each its length in decimal, ":" and its
+// bytes.
+func execspawnFrame(fs []string) string {
+	let mut out = strings.NewBuilder()
+	for f in fs {
+		out.WriteString("\(f.Len()):")
+		out.WriteString(f)
+	}
+	out.String()
+}
+
+// execspawnFields is the fields of the frame s (execspawnFrame); a field
+// cut short is left out.
+func execspawnFields(s string) []string {
+	let mut out = []string{}
+	let mut i = 0
+	for i < s.Len() {
+		let mut j = i
+		for j < s.Len() && s[j] != byte(':') {
+			j = j + 1
+		}
+		let n = decimalOf(s[i:j])
+		if j+1+n > s.Len() {
+			break
+		}
+		out = out.Append(s[j+1 : j+1+n])
+		i = j + 1 + n
+	}
+	out
+}
+
+// execspawnRefused is the refusal of the call op at its tape text at.
+func execspawnRefused(op string, at string, why string) HostOp {
+	HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: "nb2 interp: the runtime's \(op) is not performed: " + why, Strs: []string{}}
+}
+
+// execspawnKeeperAt is the index in runs of the run's keeper, -1 with none.
+func execspawnKeeperAt(runs []testsandboxRunning) int {
+	for i, r in runs {
+		if r.spawn.kind == execspawnKeeper && !r.done {
+			return i
+		}
+	}
+	-1
+}
+
+// execspawnStart starts the run's keeper in its folder's sandbox: "", or
+// why there is none.
+func execspawnStart(st mut hostState, sandbox option.Option[exec.Host]) string {
+	if (*st).folder == "" {
+		return "the run has no test folder to confine a program to"
+	}
+	let held = match sandbox {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		return testsandboxNoHost
+	}
+	let h = exec.Confine(held, (*st).folder) catch {
+	case exec.Denied:
+		return "the run's Host does not hold the test folder"
+	}
+	let c = exec.New("perl", []string{"-e", "eval $ENV{ERGO_KEEPER}; die $@ if $@"}).WithEnv("PATH", execspawnPath).WithEnv("ERGO_KEEPER", execspawnScript)
+	let p = h.StartInteractive(c, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}) catch {
+	case exec.NotFound, exec.Denied:
+		return "the keeper of the run's programs is a perl script, and no perl may run on \(execspawnPath)"
+	case exec.Failed as f:
+		return "the keeper of the run's programs (perl) did not start: " + f.Reason
+	}
+	(*st).runs = (*st).runs.Append(testsandboxRunning{back: []exec.Chunk{}, caller: false, done: false, status: 0, spawn: execspawnStateOf(execspawnKeeper)})
+	testsandboxKeep(&(*st).procs, (*st).runs.Len(), p)
+	""
+}
+
+// execspawnTell sends the keeper at index k of the run st the request req:
+// its answer's fields, [refused, 0, "", why] when it gives none.
+func execspawnTell(st mut hostState, k int, req []string) []string {
+	let gone = HostOp{Op: "", Args: "", Ints: []int{}, Str: "", Strs: []string{"refused", "0", "", "the keeper of the run's programs ended"}}
+	let body = execspawnFrame(req)
+	let answer = testsandboxLend(&(*st).procs, k+1, gone, func(p exec.Running) HostOp {
+		p.WriteStdin("\(body.Len()):" + body) catch {
+		case exec.Failed:
+			return gone
+		}
+		let mut got = strings.NewBuilder()
+		let mut whole = []string{}
+		for whole.Len() == 0 {
+			let mut text = ""
+			for c in p.Chunks() {
+				text = c.Text
+				break
+			}
+			if text == "" {
+				return gone
+			}
+			got.WriteString(text)
+			whole = execspawnFields(got.String())
+		}
+		HostOp{..gone, Strs: execspawnFields(whole[0])}
+	}).Strs
+	(*st).runs[k].spawn.live = decimalOf(answer[1])
+	answer
+}
+
+// execspawnHeldElsewhere is whether the descriptor fd is not the keeper's
+// to answer for: the interpreter's own standard streams, or a file or a
+// socket another model of the run st holds.
+func execspawnHeldElsewhere(st hostState, fd int) bool {
+	let file = match st.fds.Get(fd) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	let sock = match st.socks.fds.Get(fd) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	(fd >= 0 && fd <= 2) || file || sock
+}
+
+// execspawnAsk is the answer of the call op of args (its tape text at) in
+// the run st: the keeper's, hostsockWaitOp when it would block now, or a
+// refusal.
+func execspawnAsk(st mut hostState, sandbox option.Option[exec.Host], op string, args []V, at string) HostOp {
+	let row = match execspawnRowOf(op) {
+	case option.Some as r:
+		r.Value
+	case option.None:
+		return execspawnRefused(op, at, "it is no call of this model")
+	}
+	let ofFd = slices.Contains([]string{"dup", "read", "write", "close", "size", "resize"}, row.asks)
+	if ofFd && execspawnHeldElsewhere(*st, args[0].N) {
+		return execspawnRefused(op, at, "descriptor \(args[0].N) is not one it opened")
+	}
+	if execspawnKeeperAt((*st).runs) < 0 {
+		let why = execspawnStart(st, sandbox)
+		if why != "" {
+			return execspawnRefused(op, at, why)
+		}
+	}
+	let k = execspawnKeeperAt((*st).runs)
+	let mut req = []string{row.asks}
+	for i in 0..row.shape.Len() {
+		if op != "ergo_exec_spawn_pty" || i != 2 {
+			req = req.Append(if row.shape[i] == byte('n') { "\(args[i].N)" } else { args[i].S })
+		}
+	}
+	let got = execspawnTell(st, k, req)
+	if got[0] == "refused" {
+		return execspawnRefused(op, at, got[3])
+	}
+	if got[0] == "wait" {
+		(*st).runs[k].spawn.spec = got[3]
+		return HostOp{Op: hostsockWaitOp, Args: at, Ints: []int{}, Str: "", Strs: []string{}}
+	}
+	let mut ints = []int{}
+	for w in strings.Split(got[2], " ") {
+		ints = ints.Append(if strings.HasPrefix(w, "-") { -decimalOf(w[1:w.Len()]) } else { decimalOf(w) })
+	}
+	if op == "ergo_exec_pipe_write" {
+		ints = []int{if ints[0] == 0 { args[1].S.Len() } else { 0 }, ints[0]}
+	}
+	if op == "ergo_exec_spawn_pty" {
+		// The Running is a key of the run, as ergo_exec_start's; one that
+		// did not start is a released one, of no pid (a closed replay).
+		let made = execspawnState{..execspawnStateOf(execspawnProgram), pid: ints[0], start: ints[1], grace: args[2].N, name: got[3], over: ints[2] != 0}
+		(*st).runs = (*st).runs.Append(testsandboxRunning{back: []exec.Chunk{}, caller: false, done: true, status: 0, spawn: made})
+		ints = []int{(*st).runs.Len(), ints[2], ints[3]}
+	}
+	HostOp{Op: op, Args: at, Ints: ints, Str: got[3], Strs: []string{}}
+}
+
+// execspawnHoldsNUL reports whether the command op runs of args holds a NUL
+// in its name, an argument or an environment entry, which no program can
+// be given: the folder sandbox's own hand-over would cut it there.
+func execspawnHoldsNUL(op string, args []V) bool {
+	let spec = match op {
+	case "ergo_exec_run" | "ergo_exec_run_in":
+		args[args.Len()-1].S
+	case "ergo_exec_start":
+		let (_, rest) = testsandboxSinks(args[3].S)
+		rest
+	case _:
+		""
+	}
+	if !strings.Contains(spec, "\x00") {
+		return false
+	}
+	for i, f in execspawnFields(spec) {
+		if (i == 0 || i > 4) && strings.Contains(f, "\x00") {
+			return true
+		}
+	}
+	false
+}
+
+// execspawnOfNUL is the answer of the run or the start op of args, a
+// command that holds a NUL (execspawnHoldsNUL): the keeper's of a spawn of
+// it, which fails before any program starts, in the layout of op.
+func execspawnOfNUL(st mut hostState, sandbox option.Option[exec.Host], op string, args []V, at string) HostOp {
+	let mut sinks = []string{"1", "", "", "1", "", ""}
+	let mut spec = args[args.Len()-1].S
+	if op == "ergo_exec_start" {
+		let (given, rest) = testsandboxSinks(spec)
+		spec = rest
+		for i in 0..2 {
+			if given[3*i] == "2" {
+				sinks[3*i] = "2"
+				sinks[3*i+1] = given[3*i+1]
+				sinks[3*i+2] = given[3*i+2]
+			}
+		}
+	}
+	let a = execspawnAsk(st, sandbox, "ergo_exec_spawn", []V{V{..unit(), S: execspawnFrame(sinks) + spec}}, at)
+	if a.Op == testfolderRefusedOp {
+		return a
+	}
+	if op == "ergo_exec_start" {
+		return HostOp{..a, Op: op, Ints: []int{0, a.Ints[2], a.Ints[3], a.Ints[4]}}
+	}
+	HostOp{..a, Op: op, Ints: []int{0, a.Ints[2], a.Ints[3]}, Strs: []string{"", ""}}
+}
+
+// execspawnRunning is the operation op of the Running at index k of the run
+// st, a program ergo_exec_spawn_pty started: it has no stream to the caller
+// and no standard input pipe, and its release ends what is left of its
+// group, as ergo_exec.c's run_end and run_finish.
+func execspawnRunning(st mut hostState, k int, op string, args []V, at string) HostOp {
+	let none = HostOp{Op: op, Args: at, Ints: []int{}, Str: "", Strs: []string{}}
+	let r = (*st).runs[k].spawn
+	let who = []string{"\(r.pid)", "\(r.start)"}
+	let keeper = execspawnKeeperAt((*st).runs)
+	let mut req = []string{}
+	match op {
+	case "ergo_exec_running_reader":
+		return HostOp{..none, Ints: []int{args[0].N}}
+	case "ergo_exec_running_pid":
+		return HostOp{..none, Ints: []int{r.pid}}
+	case "ergo_exec_running_next":
+		return HostOp{..none, Ints: []int{0, 0}}
+	case "ergo_exec_running_unread":
+		return none
+	case "ergo_exec_running_write_stdin" | "ergo_exec_running_close_stdin":
+		return HostOp{..none, Ints: []int{1, 0}, Strs: []string{r.name, ""}}
+	case "ergo_exec_running_exited":
+		if r.over {
+			return HostOp{..none, Ints: []int{1}}
+		}
+		req = []string{"ended"}.Concat(who)
+	case "ergo_exec_running_wait":
+		req = []string{"join"}.Concat(who)
+	case _:
+		req = []string{"stop"}.Concat(who).Append("\(r.grace)")
+	}
+	if r.over {
+		return HostOp{..none, Ints: []int{r.status}}
+	}
+	let got = execspawnTell(st, keeper, req)
+	if got[0] == "refused" {
+		return execspawnRefused(op, at, got[3])
+	}
+	if got[0] == "wait" {
+		(*st).runs[keeper].spawn.spec = got[3]
+		return HostOp{..none, Op: hostsockWaitOp}
+	}
+	let n = decimalOf(got[2])
+	if op != "ergo_exec_running_exited" {
+		(*st).runs[k].spawn = execspawnState{..r, over: true, status: n}
+	}
+	HostOp{..none, Ints: []int{n}}
+}
+
+// execspawnTurn takes the answer answer to the operation op the head of m's
+// queue asked in the run st, and reports whether its fiber parks to ask
+// again (hostsockPark) because it waits while a program of the run is
+// alive; the wait of a run with none is the caller's to judge (its
+// deadlock). An ask made again charges no step, so a run counts the same
+// steps however long a program takes. When every fiber waited since any
+// took a step, it sleeps in the keeper until a wait can be answered or a
+// program ends; no virtual clock moves meanwhile.
+func execspawnTurn(m mut Machine, st mut hostState, op string, answer HostOp) bool {
+	let k = execspawnKeeperAt((*st).runs)
+	if k < 0 {
+		return false
+	}
+	let id = m.queue[0].id
+	let socket = hostsockIsOp(op)
+	let again = match (*st).runs[k].spawn.waiting.Get(id) {
+	case option.Some as w:
+		w.Value == op+" "+answer.Args
+	case option.None:
+		false
+	}
+	if again && !socket {
+		m.Steps = m.Steps + 1
+	}
+	let mut w = (*st).runs[k].spawn
+	if answer.Op != hostsockWaitOp {
+		if again || execspawnIsOp(op) {
+			// The answer may be what another fiber waits for.
+			w.waiting = w.waiting.Delete(id)
+			w.round = []int{}
+			m.idle = 0
+			let mut s = (*st).socks
+			s.epoch = s.epoch + 1
+			(*st).socks = s
+		}
+		(*st).runs[k].spawn = w
+		return false
+	}
+	let spec = if socket { "" } else { w.spec }
+	let quiet = again && w.round.Len() > 0 && m.Steps == w.base-if socket { 1 } else { 0 }
+	w.waiting = w.waiting.Put(id, op+" "+answer.Args)
+	w.base = m.Steps
+	let mut sleeps = []string{}
+	if quiet && !slices.Contains(w.round, id) {
+		w.round = w.round.Append(id)
+		w.specs = w.specs.Append(spec)
+	} else {
+		if quiet && w.round[0] == id && m.idle+w.round.Len() >= m.queue.Len() {
+			sleeps = w.specs
+		}
+		w.round = []int{id}
+		w.specs = []string{spec}
+		m.idle = 0
+	}
+	(*st).runs[k].spawn = w
+	if w.live == 0 {
+		return false
+	}
+	if sleeps.Len() > 0 {
+		let mut req = []string{"block"}
+		for s in sleeps {
+			if s != "" {
+				req = req.Append(s)
+			}
+		}
+		let _ = execspawnTell(st, k, req)
+	}
+	true
+}
+
+// execspawnWaitWhy is the refusal of a case whose every fiber waits on a
+// host call (op the last one asked), with no program of the run alive and
+// no timer left to end the wait.
+func execspawnWaitWhy(op string) string {
+	if !execspawnIsOp(op) {
+		return hostsockWaitWhy(op)
+	}
+	"law: every task waits: " + if op == "ergo_exec_pipe_write" || op == "ergo_exec_fd_write" { "a write to a pipe or a terminal no task or program can read" } else { "a read of a pipe or a terminal no task or program can write" }
+}
+
+// execspawnEnd ends the keeper procs holds at key, and with it every
+// program it started: its input closes, and it ends once they have.
+func execspawnEnd(procs mut Map[int, exec.Running], key int) {
+	let gone = HostOp{Op: "", Args: "", Ints: []int{0}, Str: "", Strs: []string{}}
+	let _ = testsandboxLend(procs, key, gone, func(p exec.Running) HostOp {
+		p.CloseStdin() catch {
+		case exec.Failed:
+			return gone
+		}
+		HostOp{..gone, Ints: []int{p.Wait()}}
+	})
+	let _ = testsandboxStop(procs, key, 0)
+}
+
+// execspawnCase is the test's folder and a Host the test holds of it: what
+// a run in a test folder answers the calls of this model.
+type execspawnCase {
+	execspawnFolder() string,
+	execspawnHost() exec.Host,
+	// SpawnedProgramsAnswerAsTheKernel: a program ergo_exec_spawn started
+	// reads its input, writes the file its sink names and ends as the
+	// kernel says: one that exits with 137 gives signal 0, one killed by
+	// signal 9 gives 137 and 9, and a second wait gives the same; another
+	// start time is no program of the run. A sink out of the folder is the
+	// kernel's EROFS, as the sandbox's mounts are read-only. What would run
+	// in the interpreter's own place, or on its own output, is refused by
+	// name. A command that holds a NUL is EINVAL, never cut there.
+	law SpawnedProgramsAnswerAsTheKernel(text string, killed bool) {
+		let folder = execspawnFolder()
+		let held = execspawnHost()
+		let mut st = hostState{..newHostState(), folder: folder}
+		let end = if killed { "kill -9 $$" } else { "exit 137" }
+		let made = execspawnCall(&st, held, "ergo_exec_spawn", []V{execspawnText(execspawnSinks("2", folder+"/out", "1") + execspawnSh("cat; "+end, text))})
+		if made.Op == testfolderRefusedOp && strings.Contains(made.Str, testsandboxPrefix) {
+			// A host with no user namespace runs nothing in the sandbox.
+			return true
+		}
+		assert made.Ints[0] > 0 && made.Ints[1] > 0 && made.Ints[2:5] == []int{0, 0, 0}
+		let ids = []V{IntV(made.Ints[0]), IntV(made.Ints[1])}
+		let first = execspawnCall(&st, held, "ergo_exec_wait_detached", ids)
+		assert first.Ints == []int{1, 137, if killed { 9 } else { 0 }, 0} && first.Str == ""
+		assert execspawnCall(&st, held, "ergo_exec_wait_detached", ids).Ints == first.Ints
+		let other = execspawnCall(&st, held, "ergo_exec_wait_detached", []V{ids[0], IntV(made.Ints[1] + 1)})
+		assert other.Ints == []int{2, 0, 0, 1} && other.Str == "process exited or start time mismatch"
+		let wrote = execspawnSeen(held, folder, "cat out; rm out")
+		assert wrote == text
+		let away = execspawnCall(&st, held, "ergo_exec_spawn", []V{execspawnText(execspawnSinks("2", folder[0:strings.LastIndex(folder, "/")]+"/away", "1") + execspawnSh("exit 0", ""))})
+		assert away.Ints == []int{0, 0, 5, 30, 0}
+		let cut = execspawnCall(&st, held, "ergo_exec_run", []V{execspawnText(execspawnSh("exit 0\x00 5", text))})
+		assert cut.Ints == []int{0, 4, 22}
+		assert execspawnCall(&st, held, "ergo_exec_spawn", []V{execspawnText(execspawnSinks("0", "", "1") + execspawnSh("exit 0", ""))}).Op == testfolderRefusedOp
+		assert execspawnCall(&st, held, "ergo_exec_replace", []V{execspawnText(execspawnSh("exit 0", ""))}).Op == testfolderRefusedOp
+		testsandboxEnd(&st)
+		true
+	},
+	// PipesAndTerminalsAnswerAsTheKernel: a pipe gives the bytes written
+	// to it, through a duplicate of either end too, then its end once every
+	// writer closed, and a write nobody can read any more is EPIPE; a write
+	// longer than the pipe holds waits and goes on where it stopped. A
+	// terminal has the size it was given, and a program on it writes to
+	// its master; the Running of one is stopped with its group. A closed
+	// descriptor is EBADF, and the interpreter's own is refused.
+	law PipesAndTerminalsAnswerAsTheKernel(text string, rows uint16, cols uint16) {
+		let held = execspawnHost()
+		let mut st = hostState{..newHostState(), folder: execspawnFolder()}
+		let ends = execspawnCall(&st, held, "ergo_exec_pipe_open", []V{})
+		if ends.Op == testfolderRefusedOp && strings.Contains(ends.Str, testsandboxPrefix) {
+			return true
+		}
+		let r = ends.Ints[0]
+		let w = ends.Ints[1]
+		let twin = execspawnCall(&st, held, "ergo_exec_pipe_dup", []V{IntV(w)}).Ints[0]
+		assert execspawnCall(&st, held, "ergo_exec_pipe_write", []V{IntV(twin), execspawnText(text + "x")}).Ints == []int{text.Len() + 1, 0}
+		assert execspawnCall(&st, held, "ergo_exec_pipe_read", []V{IntV(r), IntV(65536)}).Str == text + "x"
+		assert execspawnAsk(&st, option.Some{held}, "ergo_exec_pipe_read", []V{IntV(r), IntV(8)}, "").Op == hostsockWaitOp
+		let long = strings.Repeat("0123456789", 20000)
+		let mut got = 0
+		let write = func(s mut hostState) HostOp { execspawnAsk(s, option.Some{held}, "ergo_exec_pipe_write", []V{IntV(w), execspawnText(long)}, "") }
+		for write(&st).Op == hostsockWaitOp {
+			got = got + execspawnCall(&st, held, "ergo_exec_pipe_read", []V{IntV(r), IntV(65536)}).Str.Len()
+		}
+		assert execspawnCall(&st, held, "ergo_exec_fd_close", []V{IntV(w)}).Ints == []int{0} && execspawnCall(&st, held, "ergo_exec_fd_close", []V{IntV(twin)}).Ints == []int{0}
+		let mut more = true
+		for more {
+			let n = execspawnCall(&st, held, "ergo_exec_pipe_read", []V{IntV(r), IntV(65536)}).Str.Len()
+			got = got + n
+			more = n > 0
+		}
+		assert got == long.Len()
+		assert execspawnCall(&st, held, "ergo_exec_fd_close", []V{IntV(w)}).Ints == []int{9}
+		assert execspawnCall(&st, held, "ergo_exec_fd_close", []V{IntV(1)}).Op == testfolderRefusedOp
+		let broken = execspawnCall(&st, held, "ergo_exec_pipe_open", []V{})
+		let _ = execspawnCall(&st, held, "ergo_exec_fd_close", []V{IntV(broken.Ints[0])})
+		assert execspawnCall(&st, held, "ergo_exec_pipe_write", []V{IntV(broken.Ints[1]), execspawnText("x")}).Ints == []int{0, 32}
+		let tty = execspawnCall(&st, held, "ergo_exec_pty_open", []V{})
+		let master = IntV(tty.Ints[0])
+		let size = []int{1 + int(rows)%1000, 1 + int(cols)%1000, 3, 4}
+		assert execspawnCall(&st, held, "ergo_exec_pty_resize", []V{master, IntV(size[0]), IntV(size[1]), IntV(3), IntV(4)}).Ints == []int{0}
+		assert execspawnCall(&st, held, "ergo_exec_pty_size", []V{master}).Ints == size.Append(0)
+		let on = execspawnCall(&st, held, "ergo_exec_spawn_pty", []V{master, execspawnText(tty.Str), IntV(0), execspawnText(execspawnSh("stty size; exec sleep 600", ""))})
+		assert on.Ints[1:3] == []int{0, 0}
+		let want = "\(size[0]) \(size[1])\r\n"
+		let mut said = ""
+		for said.Len() < want.Len() {
+			said = said + execspawnCall(&st, held, "ergo_exec_fd_read", []V{master, IntV(64)}).Str
+		}
+		assert said == want
+		assert execspawnCall(&st, held, "ergo_exec_running_exited", []V{IntV(on.Ints[0])}).Ints == []int{0}
+		let stopped = execspawnCall(&st, held, "ergo_exec_running_stop", []V{IntV(on.Ints[0])}).Ints
+		testsandboxEnd(&st)
+		stopped == []int{137}
+	},
+	// NoProgramOutlivesTheRun: the end of a run ends its keeper and every
+	// program it started, a session of its own or not, and what those left
+	// in their groups: no such process is there afterwards.
+	law NoProgramOutlivesTheRun() {
+		let folder = execspawnFolder()
+		let held = execspawnHost()
+		let mut st = hostState{..newHostState(), folder: folder}
+		let made = execspawnCall(&st, held, "ergo_exec_spawn", []V{execspawnText(execspawnSinks("2", folder+"/pid", "1") + execspawnSh("sleep 600 & echo $!; exec sleep 600", ""))})
+		if made.Op == testfolderRefusedOp && strings.Contains(made.Str, testsandboxPrefix) {
+			return true
+		}
+		let child = execspawnSeen(held, folder, "until [ -s pid ]; do :; done; cat pid; rm pid")
+		let left = "ls -d /proc/\(made.Ints[0]) /proc/"+strings.TrimSpace(child)+" 2> /dev/null | wc -l"
+		assert strings.TrimSpace(execspawnSeen(held, folder, left)) == "2"
+		testsandboxEnd(&st)
+		strings.TrimSpace(execspawnSeen(held, folder, left)) == "0"
+	},
+	// AWaitOnAProgramLeavesTheRunGoing: a task waits for a spawned program
+	// while the entry waits for the task (or sleeps an hour on a virtual
+	// clock first): the run gives the program's status, the clock had not
+	// moved when the wait ended, as the Go route's had not (its
+	// VirtualClock stands still for a wait it does not see), and the run
+	// counts the steps of one whose wait is answered at once.
+	law AWaitOnAProgramLeavesTheRunGoing(code uint8, sleeps bool) {
+		let held = execspawnHost()
+		let mut st = hostState{..newHostState(), folder: execspawnFolder()}
+		let status = 1 + int(code)%100
+		let made = execspawnCall(&st, held, "ergo_exec_spawn", []V{execspawnText(execspawnSinks("1", "", "1") + execspawnSh("read x; sleep 0.05; exit \(status)", "go\n"))})
+		if made.Op == testfolderRefusedOp && strings.Contains(made.Str, testsandboxPrefix) {
+			return true
+		}
+		let (slow, steps) = execspawnRunOf(&st, held, execspawnWaitProgram("ergo_exec_wait_detached", made.Ints[0], made.Ints[1], 1, sleeps))
+		let (again, quick) = execspawnRunOf(&st, held, execspawnWaitProgram("ergo_exec_wait_detached", made.Ints[0], made.Ints[1], 1, sleeps))
+		testsandboxEnd(&st)
+		assert slow.Kind == RValue && slow.Msg == ""
+		assert []int{slow.V.N, again.V.N} == []int{status, status}
+		assert steps == quick
+		true
+	},
+	// AReadNobodyCanFeedIsTheDeadlock: with no program of the run alive, a
+	// read of a pipe nothing can write ends the run with the deadlock's
+	// refusal, by its text; a program that ended before is not alive.
+	law AReadNobodyCanFeedIsTheDeadlock(ran bool) {
+		let held = execspawnHost()
+		let mut st = hostState{..newHostState(), folder: execspawnFolder()}
+		let ends = execspawnCall(&st, held, "ergo_exec_pipe_open", []V{})
+		if ends.Op == testfolderRefusedOp && strings.Contains(ends.Str, testsandboxPrefix) {
+			return true
+		}
+		if ran {
+			let made = execspawnCall(&st, held, "ergo_exec_spawn", []V{execspawnText(execspawnSinks("1", "", "1") + execspawnSh("exit 0", ""))})
+			let _ = execspawnCall(&st, held, "ergo_exec_wait_detached", []V{IntV(made.Ints[0]), IntV(made.Ints[1])})
+		}
+		let (r, _) = execspawnRunOf(&st, held, execspawnReadProgram(ends.Ints[0]))
+		testsandboxEnd(&st)
+		r.Kind == RDefect && r.Msg == execspawnWaitWhy("ergo_exec_pipe_read")
+	},
+}
+
+type execspawnHere { folder string, held exec.Host } implements execspawnCase
+
+func execspawnFolder(c execspawnHere) string { c.folder }
+
+func execspawnHost(c execspawnHere) exec.Host { c.held }
+
+func execspawnHereOf() execspawnHere needs os.TestAmbient { execspawnHere{folder: os.TestFolder(), held: exec.NewTestHost()} }
+
+// execspawnOnFolder is the test's folder and its exec Host.
+let execspawnOnFolder = context needs os.TestAmbient { execspawnCase: execspawnHereOf() }
+
+func execspawnText(s string) V { V{..unit(), S: s} }
+
+// execspawnSh is std exec's host request of sh -c script with stdin as its
+// input (testsandboxRequest's fields).
+func execspawnSh(script string, stdin string) string {
+	execspawnFrame([]string{"sh", "", stdin, execspawnPath, "2", "-c", script, "PATH=" + execspawnPath})
+}
+
+// execspawnSinks is std exec's sink request: standard output to the kind
+// out at path, standard error to the kind errs.
+func execspawnSinks(out string, path string, errs string) string {
+	execspawnFrame([]string{out, path, "0", errs, "", "0"})
+}
+
+// execspawnCall is the run st's answer to the call op of args, asked again
+// once the keeper says its wait can be answered.
+func execspawnCall(st mut hostState, held exec.Host, op string, args []V) HostOp {
+	for {
+		let answer = with context { exec.Runner: held } {
+			match testsandboxAsk(st, option.Some[exec.Host]{Value: held}, op, args, hostArgsText(op, args)) {
+			case option.Some as a:
+				a.Value
+			case option.None:
+				execspawnRefused(op, "", "it is no call of a test folder")
+			}
+		}
+		if answer.Op != hostsockWaitOp {
+			return answer
+		}
+		let k = execspawnKeeperAt((*st).runs)
+		let _ = execspawnTell(st, k, []string{"block", (*st).runs[k].spawn.spec})
+	}
+}
+
+// execspawnSeen is what sh -c script prints in the folder, run by the Host
+// held itself.
+func execspawnSeen(held exec.Host, folder string, script string) string {
+	let c = exec.New("sh", []string{"-c", script}).WithEnv("PATH", execspawnPath).WithDir(folder)
+	let r = held.Run(c) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return "not run"
+	}
+	r.Stdout
+}
+
+// execspawnRunOf is the run of p's entry in st, as callHostIn runs it in a
+// test folder: its end and the steps it took.
+func execspawnRunOf(st mut hostState, held exec.Host, p mir.Program) (Result, int) {
+	let mut m = New(p, 100000)
+	m.hostWait = true
+	startMain(&m, p.Entry, []V{})
+	let disk = fstest.NewMemory()
+	with context {
+		fs.Files:    disk,
+		fs.Writes:   disk,
+		fs.Scans:    disk,
+		fs.Entries:  disk,
+		fs.Owns:     disk,
+		fs.Pages:    disk,
+		io.Stderr:   io.NewRecorder(),
+		os.Process:  hostArgsProc{args: []string{}},
+		os.Self:     hostArgsProc{args: []string{}},
+		time.Clock:  time.NewManual(0),
+		rand.Random: rand.Seeded(0),
+		rand.Secure: rand.NewSeededSecure(0),
+		exec.Runner: held,
+	} {
+		driveHost(&m, st, 1, "/", option.None, option.Some[exec.Host]{Value: held}, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+			return fs.Failed{Path: dir, Reason: "no root"}
+		})
+	}
+	(m.end, m.Steps)
+}
+
+// execspawnWaitProgram builds Main: a task calls op of (a, b), and sets a
+// Ref to its result's int at field plus the time passed on a virtual clock;
+// Main sleeps an hour on that clock (sleeps), then waits for the task and
+// gives the Ref's value.
+func execspawnWaitProgram(op string, a int, b int, field int, sleeps bool) mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let mut code = []mir.Ins{
+		tasksIns(mir.OConst, 0, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_ref_new", 1, []int{0, 0}),
+		tasksExt("ergo_vtimeline_new", 2, []int{0, 0}),
+		tasksIns(mir.OClosure, 3, 1, -1, -1, 0, []int{1, 2}),
+		tasksExt("ergo_task_spawn", 4, []int{3, 0, 0}),
+	}
+	if sleeps {
+		code = code.Append(tasksIns(mir.OConst, 5, -1, -1, -1, 3600000000000, []int{})).Append(tasksExt("ergo_timeline_wait", -1, []int{2, 5}))
+	}
+	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, code.Concat([]mir.Ins{
+		tasksExt("ergo_task_join", -1, []int{4}),
+		tasksExt("ergo_ref_get", 6, []int{1}),
+		tasksIns(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+	}), 0)
+	let waiter = mir.NewFunc("waiter", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 2, -1, -1, -1, a, []int{}),
+		tasksIns(mir.OConst, 3, -1, -1, -1, b, []int{}),
+		tasksExt(op, 4, []int{2, 3}),
+		tasksIns(mir.OField, 5, 4, field, -1, 0, []int{}),
+		tasksExt("ergo_timeline_read", 6, []int{1}),
+		tasksIns(mir.OField, 7, 6, 2, -1, 0, []int{}),
+		tasksIns(mir.OBin, 8, 5, 7, mir.BAdd, 0, []int{}),
+		tasksExt("ergo_ref_set", -1, []int{0, 8}),
+		tasksIns(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, waiter}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// execspawnReadProgram builds Main: a read of the pipe's end fd.
+func execspawnReadProgram(fd int) mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 0, -1, -1, -1, fd, []int{}),
+		tasksExt("ergo_exec_pipe_read", 1, []int{0, 0}),
+		tasksIns(mir.OField, 2, 1, 1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 2, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}

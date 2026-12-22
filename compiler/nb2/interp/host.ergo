@@ -551,6 +551,11 @@ func driveHost(m mut Machine, st mut hostState, cores int, cwd string, h option.
 					m.queue = []fiber{}
 					return
 				}
+				if execspawnTurn(m, st, op, answer) {
+					// It waits while a program of the run is alive.
+					hostsockPark(m)
+					continue
+				}
 				if answer.Op == hostsockWaitOp {
 					// The socket call waits: its fiber asks again after
 					// the others ran, unless every fiber waits on one and
@@ -558,7 +563,7 @@ func driveHost(m mut Machine, st mut hostState, cores int, cwd string, h option.
 					if hostsockAsleep(*m, st) && !timelineWake(m) {
 						// No fiber can answer it and no timer is left:
 						// the case ends refused there, the run goes on.
-						m.end = defect(hostsockWaitWhy(op))
+						m.end = defect(execspawnWaitWhy(op))
 						m.queue = []fiber{}
 						return
 					}
