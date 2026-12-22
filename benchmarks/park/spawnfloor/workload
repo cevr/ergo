@@ -1,5 +1,5 @@
 # ergo record of the native-route binary: the spawn probe against the Go runtime's floor
-# (testdata/floor: a closure-free `go` and one gopark/goready), so the
+# (benchmarks/rivals/go/park/floor: a closure-free `go` and one gopark/goready), so the
 # ratio to the floor is counted, not guessed (PARK2).
 unit join
 sizes 100000 1100000
