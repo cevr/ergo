@@ -1,0 +1,60 @@
+import os
+
+test XRetBad {
+	let mut failed = 0
+	let _ = xRet(true) catch {
+	case os.Exit:
+		failed = 1
+		0
+	}
+	assert failed == 1
+}
+
+test XRetOk {
+	let mut failed = 0
+	let _ = xRet(false) catch {
+	case os.Exit:
+		failed = 1
+		0
+	}
+	assert failed == 0
+}
+
+test XTailBad {
+	let mut failed = 0
+	let _ = xTail(true) catch {
+	case os.Exit:
+		failed = 1
+		0
+	}
+	assert failed == 1
+}
+
+test XTailOk {
+	let mut failed = 0
+	let _ = xTail(false) catch {
+	case os.Exit:
+		failed = 1
+		0
+	}
+	assert failed == 0
+}
+
+test XNoneBad {
+	let mut failed = 0
+	xNone(true) catch {
+	case os.Exit:
+		failed = 1
+	}
+	assert failed == 1
+}
+
+test XNoneOk {
+	let mut failed = 0
+	xNone(false) catch {
+	case os.Exit:
+		failed = 1
+	}
+	assert failed == 0
+}
+

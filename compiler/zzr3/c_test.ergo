@@ -1,0 +1,320 @@
+import sync
+
+test C0genLastVOk {
+	let log = sync.NewRef[[]string]([]string{})
+	let mut failed = 0
+	let _ = genLastV[X, X](log, X, X, false) catch {
+	case X:
+		failed = 1
+		X
+	}
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	assert failed == 0
+	assert got.Len() == 1
+}
+
+test C1genLastEBad {
+	let log = sync.NewRef[[]string]([]string{})
+	let mut failed = 0
+	let _ = genLastE[X, X](log, X, X, true) catch {
+	case X:
+		failed = 1
+		X
+	}
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	assert failed == 1
+	assert got.Len() == 1
+}
+
+test C2genArmOk {
+	let log = sync.NewRef[[]string]([]string{})
+	let mut failed = 0
+	let _ = genArm[X, X](log, X, X, false) catch {
+	case X:
+		failed = 1
+		X
+	}
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	assert failed == 0
+	assert got.Len() == 1
+}
+
+test C3genArmBad {
+	let log = sync.NewRef[[]string]([]string{})
+	let mut failed = 0
+	let _ = genArm[X, X](log, X, X, true) catch {
+	case X:
+		failed = 1
+		X
+	}
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	assert failed == 1
+	assert got.Len() == 1
+}
+
+test C4genIfOk {
+	let log = sync.NewRef[[]string]([]string{})
+	let mut failed = 0
+	let _ = genIf[X, X](log, X, X, false) catch {
+	case X:
+		failed = 1
+		X
+	}
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	assert failed == 0
+	assert got.Len() == 1
+}
+
+test C5genIfBad {
+	let log = sync.NewRef[[]string]([]string{})
+	let mut failed = 0
+	let _ = genIf[X, X](log, X, X, true) catch {
+	case X:
+		failed = 1
+		X
+	}
+	let got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })
+	assert failed == 1
+	assert got.Len() == 1
+}
+
+test DdFLastBad {
+	let mut failed = 0
+	let _ = dFLast(Y, X, true) catch {
+	case X:
+		failed = 1
+		Y
+	}
+	assert failed == 1
+}
+
+test DdFLastOk {
+	let mut failed = 0
+	let _ = dFLast(Y, X, false) catch {
+	case X:
+		failed = 1
+		Y
+	}
+	assert failed == 0
+}
+
+test DdGLastBad {
+	let mut failed = 0
+	let _ = dGLast(X, X, true) catch {
+	case X:
+		failed = 1
+		X
+	}
+	assert failed == 0
+}
+
+test DdGLastOk {
+	let mut failed = 0
+	let _ = dGLast(X, X, false) catch {
+	case X:
+		failed = 1
+		X
+	}
+	assert failed == 0
+}
+
+test DdFArmBad {
+	let mut failed = 0
+	let _ = dFArm(Y, X, true) catch {
+	case X:
+		failed = 1
+		Y
+	}
+	assert failed == 1
+}
+
+test DdFArmOk {
+	let mut failed = 0
+	let _ = dFArm(Y, X, false) catch {
+	case X:
+		failed = 1
+		Y
+	}
+	assert failed == 0
+}
+
+test DdGArmBad {
+	let mut failed = 0
+	let _ = dGArm(X, X, true) catch {
+	case X:
+		failed = 1
+		X
+	}
+	assert failed == 0
+}
+
+test DdGArmOk {
+	let mut failed = 0
+	let _ = dGArm(X, X, false) catch {
+	case X:
+		failed = 1
+		X
+	}
+	assert failed == 0
+}
+
+test DdFPickBad {
+	let mut failed = 0
+	let _ = dFPick(Y, X, true) catch {
+	case X:
+		failed = 1
+		Y
+	}
+	assert failed == 1
+}
+
+test DdFPickOk {
+	let mut failed = 0
+	let _ = dFPick(Y, X, false) catch {
+	case X:
+		failed = 1
+		Y
+	}
+	assert failed == 0
+}
+
+test DdGPickBad {
+	let mut failed = 0
+	let _ = dGPick(X, X, true) catch {
+	case X:
+		failed = 1
+		X
+	}
+	assert failed == 0
+}
+
+test DdGPickOk {
+	let mut failed = 0
+	let _ = dGPick(X, X, false) catch {
+	case X:
+		failed = 1
+		X
+	}
+	assert failed == 0
+}
+
+test DdFCatchBad {
+	let mut failed = 0
+	let _ = dFCatch(Y, X, true) catch {
+	case X:
+		failed = 1
+		Y
+	}
+	assert failed == 1
+}
+
+test DdFCatchOk {
+	let mut failed = 0
+	let _ = dFCatch(Y, X, false) catch {
+	case X:
+		failed = 1
+		Y
+	}
+	assert failed == 0
+}
+
+test DdGCatchBad {
+	let mut failed = 0
+	let _ = dGCatch(X, X, true) catch {
+	case X:
+		failed = 1
+		X
+	}
+	assert failed == 0
+}
+
+test DdGCatchOk {
+	let mut failed = 0
+	let _ = dGCatch(X, X, false) catch {
+	case X:
+		failed = 1
+		X
+	}
+	assert failed == 0
+}
+
+test DdFTailIfBad {
+	let mut failed = 0
+	let _ = dFTailIf(Y, X, true) catch {
+	case X:
+		failed = 1
+		Y
+	}
+	assert failed == 1
+}
+
+test DdFTailIfOk {
+	let mut failed = 0
+	let _ = dFTailIf(Y, X, false) catch {
+	case X:
+		failed = 1
+		Y
+	}
+	assert failed == 0
+}
+
+test DdGTailIfBad {
+	let mut failed = 0
+	let _ = dGTailIf(X, X, true) catch {
+	case X:
+		failed = 1
+		X
+	}
+	assert failed == 0
+}
+
+test DdGTailIfOk {
+	let mut failed = 0
+	let _ = dGTailIf(X, X, false) catch {
+	case X:
+		failed = 1
+		X
+	}
+	assert failed == 0
+}
+
+test DdFTailTryBad {
+	let mut failed = 0
+	let _ = dFTailTry(Y, X, true) catch {
+	case X:
+		failed = 1
+		Y
+	}
+	assert failed == 1
+}
+
+test DdFTailTryOk {
+	let mut failed = 0
+	let _ = dFTailTry(Y, X, false) catch {
+	case X:
+		failed = 1
+		Y
+	}
+	assert failed == 0
+}
+
+test DdGTailTryBad {
+	let mut failed = 0
+	let _ = dGTailTry(X, X, true) catch {
+	case X:
+		failed = 1
+		X
+	}
+	assert failed == 0
+}
+
+test DdGTailTryOk {
+	let mut failed = 0
+	let _ = dGTailTry(X, X, false) catch {
+	case X:
+		failed = 1
+		X
+	}
+	assert failed == 0
+}
+

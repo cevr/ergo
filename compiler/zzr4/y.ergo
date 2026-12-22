@@ -1,0 +1,194 @@
+type Op {
+	Get() int,
+}
+
+type P { n int } implements Op
+
+func Get(p P) int { p.n }
+
+type X { n int } implements Op
+
+func Get(x X) int { x.n }
+
+type Y { n int }
+
+type Q {}
+
+type U = X | Y
+
+func id(x X) X { x }
+
+func bump(r mut int) X {
+	*r = *r + 4
+	X{n: 1}
+}
+
+func may(x X, q bool) X fails Q {
+	if q {
+		fail Q
+	}
+	x
+}
+
+func wInt(w X) int fails X { with context { Op: P{n: 1} } { id(w) } }
+
+func wOp(w X) Op fails X { with context { Op: P{n: 1} } { id(w) } }
+
+func wU(w X) U fails X { with context { Op: P{n: 1} } { id(w) } }
+
+func wX(w X) X fails X { with context { Op: P{n: 1} } { id(w) } }
+
+func wNest(w X) Op fails X {
+	with context { Op: P{n: 1} } {
+		with context { Op: P{n: 2} } { id(w) }
+	}
+}
+
+func wIf(w X, c bool) Op fails X {
+	with context { Op: P{n: 1} } {
+		if c { id(w) } else { X{n: 9} }
+	}
+}
+
+func wCatch(w X, q bool) Op fails X {
+	with context { Op: P{n: 1} } {
+		may(w, q)
+	} catch {
+	case Q:
+		X{n: 8}
+	}
+}
+
+func uWith(r mut int) fails X {
+	if *r == 100 {
+		fail X{n: 5}
+	}
+	with context { Op: P{n: 1} } { bump(r) }
+}
+
+func uIf(r mut int, c bool) fails X {
+	if *r == 100 {
+		fail X{n: 5}
+	}
+	with context { Op: P{n: 1} } {
+		if c { bump(r) } else { bump(r) }
+	}
+}
+
+func uCatchArm(r mut int, q bool) fails X {
+	if *r == 100 {
+		fail X{n: 5}
+	}
+	num(q) catch {
+	case Q:
+		bump(r)
+	}
+}
+
+func num(q bool) int fails Q {
+	if q {
+		fail Q
+	}
+	3
+}
+
+func none(q bool) fails Q {
+	if q {
+		fail Q
+	}
+}
+
+func uCatchNone(r mut int, q bool) fails X {
+	if *r == 100 {
+		fail X{n: 5}
+	}
+	none(q) catch {
+	case Q:
+		bump(r)
+	}
+}
+
+func uCall(r mut int) fails X {
+	if *r == 100 {
+		fail X{n: 5}
+	}
+	bump(r)
+}
+
+func runOp(h func() Op fails X) Op fails X { try h() }
+
+func runU(h func() U fails X) U fails X { try h() }
+
+func runNone(h func() fails X) fails X { try h() }
+
+func bOp(j int) int {
+	let c = runOp() { if j == 0 { P{n: 7} } else { X{n: j} } } catch {
+	case X as e:
+		return 100 + e.n
+	}
+	c.Get()
+}
+
+func bU(j int) int {
+	let c = runU() { if j == 0 { Y{n: 7} } else { X{n: j} } } catch {
+	case X as e:
+		return 100 + e.n
+	}
+	match c {
+	case X as x:
+		x.n
+	case Y as y:
+		y.n
+	}
+}
+
+func bNone(r mut int) int {
+	let mut n = 0
+	runNone() { bump(&n) } catch {
+	case X:
+		return 100
+	}
+	*r = n
+	n
+}
+
+func apply[R, E](h func(n int) R fails E, n int) R fails E { try h(n) }
+
+func appU(h func(n int) U fails X, n int) U fails X { try h(n) }
+
+func lit(w X, u U, j int) int {
+	let c = apply(func(n) {
+		if n == 0 {
+			return id(w)
+		}
+		if n == 1 {
+			u
+		} else {
+			id(w)
+		}
+	}, j) catch {
+	case X as e:
+		return 100 + e.n
+	}
+	match c {
+	case X as x:
+		x.n
+	case Y as y:
+		y.n
+	}
+}
+
+func litFix(w X, j int) int {
+	let c = appU(func(n) {
+		if n == 0 { Y{n: 7} } else { id(w) }
+	}, j) catch {
+	case X as e:
+		return 100 + e.n
+	}
+	match c {
+	case X as x:
+		x.n
+	case Y as y:
+		y.n
+	}
+}

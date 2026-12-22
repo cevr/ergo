@@ -1,0 +1,55 @@
+test AInferredInt {
+	assert inferredInt(3) == 4
+}
+
+test AInferredX {
+	assert inferredX(3) == 71
+}
+
+test BOwnResult {
+	assert ownResult(3) == 3
+}
+
+test ENoneValue {
+	assert noneValue() == 4
+}
+
+test CNoneUnit {
+	assert noneUnit() == 4
+}
+
+test CTryUnit {
+	assert noneTry(false) == 4
+}
+
+test CTryUnitFails {
+	assert noneTry(true) == 105
+}
+
+test CTryLet {
+	assert noneTryValue(false) == 4
+}
+
+test CTryLetFails {
+	assert noneTryValue(true) == 105
+}
+
+test CTryTail {
+	assert noneTryTail(false) == 4
+}
+
+test CTryTailFails {
+	assert noneTryTail(true) == 105
+}
+
+test COuterRow {
+	assert outerRow(false) == 4
+}
+
+test COuterFails {
+	assert outerRow(true) == 202
+}
+
+test DPlain {
+	assert plainValue() == 4
+}

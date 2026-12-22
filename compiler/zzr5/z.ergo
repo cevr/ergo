@@ -1,0 +1,132 @@
+type X { n int }
+
+type Z { n int }
+
+func bump(r mut int) X {
+	*r = *r + 4
+	X{n: 1}
+}
+
+func id(x X) X { x }
+
+func unit(r mut int) { *r = *r + 4 }
+
+func may(r mut int, q bool) X fails X {
+	if q {
+		fail X{n: 5}
+	}
+	*r = *r + 4
+	X{n: 1}
+}
+
+func mayUnit(r mut int, q bool) fails X {
+	if q {
+		fail X{n: 5}
+	}
+	*r = *r + 4
+}
+
+func run[T](h func() T) T { h() }
+
+func runX(h func() X fails X) X fails X { try h() }
+
+func runNone(h func() fails X) fails X { try h() }
+
+func runPlain(h func()) { h() }
+
+func inferredInt(n int) int { run() { n + 1 } }
+
+func inferredX(k int) int {
+	let mut n = k
+	let x = run() { bump(&n) }
+	n*10 + x.n
+}
+
+func ownResult(k int) int {
+	let x = runX() { id(X{n: k}) } catch {
+	case X:
+		return 100
+	}
+	x.n
+}
+
+func noneValue() int {
+	let mut n = 0
+	runNone() { bump(&n) } catch {
+	case X:
+		return 100
+	}
+	n
+}
+
+func noneUnit() int {
+	let mut n = 0
+	runNone() { unit(&n) } catch {
+	case X:
+		return 100
+	}
+	n
+}
+
+func noneTry(q bool) int {
+	let mut n = 0
+	runNone() { try mayUnit(&n, q) } catch {
+	case X as e:
+		return 100 + e.n
+	}
+	n
+}
+
+func noneTryValue(q bool) int {
+	let mut n = 0
+	runNone() {
+		let _ = try may(&n, q)
+	} catch {
+	case X as e:
+		return 100 + e.n
+	}
+	n
+}
+
+func noneTryTail(q bool) int {
+	let mut n = 0
+	runNone() { try may(&n, q) } catch {
+	case X as e:
+		return 100 + e.n
+	}
+	n
+}
+
+func outer(r mut int, z Z, stop bool) fails Z {
+	if stop {
+		fail z
+	}
+	let mut n = 0
+	runNone() {
+		bumpZ(&n, z)
+	} catch {
+	case X:
+		n = 100
+	}
+	*r = n
+}
+
+func bumpZ(r mut int, z Z) Z {
+	*r = *r + 4
+	z
+}
+
+func outerRow(stop bool) int {
+	let mut r = 0
+	outer(&r, Z{n: 2}, stop) catch {
+	case Z as e:
+		return 200 + e.n
+	}
+	r
+}
+
+func plainValue() int {
+	let mut n = 0
+	runPlain() { bump(&n) }
+	n
+}

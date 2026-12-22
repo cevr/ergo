@@ -1,0 +1,180 @@
+test Y0wInt {
+	let mut got = 0
+	let _ = wInt(X{n: 3}) catch {
+	case X as e:
+		got = 100 + e.n
+		0
+	}
+	assert got == 103
+}
+
+test Y1wOp {
+	let mut got = 0
+	let _ = wOp(X{n: 3}) catch {
+	case X as e:
+		got = 100 + e.n
+		P{n: 1}
+	}
+	assert got == 103
+}
+
+test Y2wU {
+	let mut got = 0
+	let _ = wU(X{n: 3}) catch {
+	case X as e:
+		got = 100 + e.n
+		Y{n: 1}
+	}
+	assert got == 103
+}
+
+test Y3wNest {
+	let mut got = 0
+	let _ = wNest(X{n: 3}) catch {
+	case X as e:
+		got = 100 + e.n
+		P{n: 1}
+	}
+	assert got == 103
+}
+
+test Y4wIf {
+	let mut got = 0
+	let _ = wIf(X{n: 3}, true) catch {
+	case X as e:
+		got = 100 + e.n
+		P{n: 1}
+	}
+	assert got == 103
+}
+
+test Y5wIf {
+	let mut got = 0
+	let _ = wIf(X{n: 3}, false) catch {
+	case X as e:
+		got = 100 + e.n
+		P{n: 1}
+	}
+	assert got == 109
+}
+
+test Y6wCatch {
+	let mut got = 0
+	let _ = wCatch(X{n: 3}, false) catch {
+	case X as e:
+		got = 100 + e.n
+		P{n: 1}
+	}
+	assert got == 103
+}
+
+test Y7wCatch {
+	let mut got = 0
+	let _ = wCatch(X{n: 3}, true) catch {
+	case X as e:
+		got = 100 + e.n
+		P{n: 1}
+	}
+	assert got == 108
+}
+
+test Y8wX {
+	let mut got = 0
+	let v = wX(X{n: 3}) catch {
+	case X as e:
+		got = 100
+		e
+	}
+	assert got + v.n == 3
+}
+
+test Y9uWith {
+	let mut r = 0
+	let mut got = 0
+	uWith(&r) catch {
+	case X:
+		got = 100
+	}
+	assert got + r == 4
+}
+
+test Y10uIf {
+	let mut r = 0
+	let mut got = 0
+	uIf(&r, true) catch {
+	case X:
+		got = 100
+	}
+	assert got + r == 4
+}
+
+test Y11uCatchArm {
+	let mut r = 0
+	let mut got = 0
+	uCatchArm(&r, true) catch {
+	case X:
+		got = 100
+	}
+	assert got + r == 4
+}
+
+test Y12uCatchNone {
+	let mut r = 0
+	let mut got = 0
+	uCatchNone(&r, true) catch {
+	case X:
+		got = 100
+	}
+	assert got + r == 4
+}
+
+test Y13uCall {
+	let mut r = 0
+	let mut got = 0
+	uCall(&r) catch {
+	case X:
+		got = 100
+	}
+	assert got + r == 104
+}
+
+test Y14bOp {
+	assert bOp(0) == 7
+}
+
+test Y15bOp {
+	assert bOp(1) == 1
+}
+
+test Y16bU {
+	assert bU(0) == 7
+}
+
+test Y17bU {
+	assert bU(1) == 1
+}
+
+test Y18lit {
+	assert lit(X{n: 3}, Y{n: 7}, 0) == 103
+}
+
+test Y19lit {
+	assert lit(X{n: 3}, Y{n: 7}, 1) == 7
+}
+
+test Y20lit {
+	assert lit(X{n: 3}, Y{n: 7}, 2) == 3
+}
+
+test Y21litFix {
+	assert litFix(X{n: 3}, 0) == 7
+}
+
+test Y22litFix {
+	assert litFix(X{n: 3}, 1) == 103
+}
+
+test Y23bNone {
+	let mut r = 0
+	assert bNone(&r) == 4
+}
