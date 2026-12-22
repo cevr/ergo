@@ -1,0 +1,7 @@
+# Go's answers for std/os, recorded once on linux/amd64 while Go lived, by the scratch program of unit STD-OS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Fields are tab separated.
+# Normalised: the recorder's temporary folder is written /t in every path; a stat's device and inode are written as here (the file "." is), there (another file) or eN (errno N); - is a stat Getwd has no path for. Nothing else is.
+# errno N TEXT: syscall.Errno(N).Error() on linux.
+# environ N ENTRY... M NAME=VALUE... end: the N entries the process was started with, in order, and the M variables of os.Environ as a map, sorted.
+# home|cache|config N ENTRY... ANSWER: os.UserHomeDir, UserCacheDir or UserConfigDir, made an absolute directory, in that environment; ANSWER is ok DIR or NoDir MESSAGE.
+# getwd PWD=VALUE|unset DOT PWDSTAT CWD ERRNO CWDSTAT ANSWER: os.Getwd where stat "." is DOT, stat $PWD is PWDSTAT, getcwd gives CWD and ERRNO (CWD is the failed operation when ERRNO is not 0) and stat CWD is CWDSTAT; ANSWER is ok DIR or NoWorkdir MESSAGE.
+# exe RAW ERRNO ANSWER: os.Executable as the host gives it (RAW, ERRNO) and made absolute; ANSWER is ok PATH or NoDir MESSAGE.

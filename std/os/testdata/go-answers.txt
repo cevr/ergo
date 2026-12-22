@@ -1,0 +1,374 @@
+# go1.27.4
+# Go's answers for std/os, recorded once on linux/amd64 while Go lived, by the scratch program of unit STD-OS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Fields are tab separated.
+# Normalised: the recorder's temporary folder is written /t in every path; a stat's device and inode are written as here (the file "." is), there (another file) or eN (errno N); - is a stat Getwd has no path for. Nothing else is.
+# errno N TEXT: syscall.Errno(N).Error() on linux.
+# environ N ENTRY... M NAME=VALUE... end: the N entries the process was started with, in order, and the M variables of os.Environ as a map, sorted.
+# home|cache|config N ENTRY... ANSWER: os.UserHomeDir, UserCacheDir or UserConfigDir, made an absolute directory, in that environment; ANSWER is ok DIR or NoDir MESSAGE.
+# getwd PWD=VALUE|unset DOT PWDSTAT CWD ERRNO CWDSTAT ANSWER: os.Getwd where stat "." is DOT, stat $PWD is PWDSTAT, getcwd gives CWD and ERRNO (CWD is the failed operation when ERRNO is not 0) and stat CWD is CWDSTAT; ANSWER is ok DIR or NoWorkdir MESSAGE.
+# exe RAW ERRNO ANSWER: os.Executable as the host gives it (RAW, ERRNO) and made absolute; ANSWER is ok PATH or NoDir MESSAGE.
+errno	0	errno 0
+errno	1	operation not permitted
+errno	2	no such file or directory
+errno	3	no such process
+errno	4	interrupted system call
+errno	5	input/output error
+errno	6	no such device or address
+errno	7	argument list too long
+errno	8	exec format error
+errno	9	bad file descriptor
+errno	10	no child processes
+errno	11	resource temporarily unavailable
+errno	12	cannot allocate memory
+errno	13	permission denied
+errno	14	bad address
+errno	15	block device required
+errno	16	device or resource busy
+errno	17	file exists
+errno	18	invalid cross-device link
+errno	19	no such device
+errno	20	not a directory
+errno	21	is a directory
+errno	22	invalid argument
+errno	23	too many open files in system
+errno	24	too many open files
+errno	25	inappropriate ioctl for device
+errno	26	text file busy
+errno	27	file too large
+errno	28	no space left on device
+errno	29	illegal seek
+errno	30	read-only file system
+errno	31	too many links
+errno	32	broken pipe
+errno	33	numerical argument out of domain
+errno	34	numerical result out of range
+errno	35	resource deadlock avoided
+errno	36	file name too long
+errno	37	no locks available
+errno	38	function not implemented
+errno	39	directory not empty
+errno	40	too many levels of symbolic links
+errno	41	errno 41
+errno	42	no message of desired type
+errno	43	identifier removed
+errno	44	channel number out of range
+errno	45	level 2 not synchronized
+errno	46	level 3 halted
+errno	47	level 3 reset
+errno	48	link number out of range
+errno	49	protocol driver not attached
+errno	50	no CSI structure available
+errno	51	level 2 halted
+errno	52	invalid exchange
+errno	53	invalid request descriptor
+errno	54	exchange full
+errno	55	no anode
+errno	56	invalid request code
+errno	57	invalid slot
+errno	58	errno 58
+errno	59	bad font file format
+errno	60	device not a stream
+errno	61	no data available
+errno	62	timer expired
+errno	63	out of streams resources
+errno	64	machine is not on the network
+errno	65	package not installed
+errno	66	object is remote
+errno	67	link has been severed
+errno	68	advertise error
+errno	69	srmount error
+errno	70	communication error on send
+errno	71	protocol error
+errno	72	multihop attempted
+errno	73	RFS specific error
+errno	74	bad message
+errno	75	value too large for defined data type
+errno	76	name not unique on network
+errno	77	file descriptor in bad state
+errno	78	remote address changed
+errno	79	can not access a needed shared library
+errno	80	accessing a corrupted shared library
+errno	81	.lib section in a.out corrupted
+errno	82	attempting to link in too many shared libraries
+errno	83	cannot exec a shared library directly
+errno	84	invalid or incomplete multibyte or wide character
+errno	85	interrupted system call should be restarted
+errno	86	streams pipe error
+errno	87	too many users
+errno	88	socket operation on non-socket
+errno	89	destination address required
+errno	90	message too long
+errno	91	protocol wrong type for socket
+errno	92	protocol not available
+errno	93	protocol not supported
+errno	94	socket type not supported
+errno	95	operation not supported
+errno	96	protocol family not supported
+errno	97	address family not supported by protocol
+errno	98	address already in use
+errno	99	cannot assign requested address
+errno	100	network is down
+errno	101	network is unreachable
+errno	102	network dropped connection on reset
+errno	103	software caused connection abort
+errno	104	connection reset by peer
+errno	105	no buffer space available
+errno	106	transport endpoint is already connected
+errno	107	transport endpoint is not connected
+errno	108	cannot send after transport endpoint shutdown
+errno	109	too many references: cannot splice
+errno	110	connection timed out
+errno	111	connection refused
+errno	112	host is down
+errno	113	no route to host
+errno	114	operation already in progress
+errno	115	operation now in progress
+errno	116	stale file handle
+errno	117	structure needs cleaning
+errno	118	not a XENIX named type file
+errno	119	no XENIX semaphores available
+errno	120	is a named type file
+errno	121	remote I/O error
+errno	122	disk quota exceeded
+errno	123	no medium found
+errno	124	wrong medium type
+errno	125	operation canceled
+errno	126	required key not available
+errno	127	key has expired
+errno	128	key has been revoked
+errno	129	key was rejected by service
+errno	130	owner died
+errno	131	state not recoverable
+errno	132	operation not possible due to RF-kill
+errno	133	errno 133
+errno	134	errno 134
+errno	135	errno 135
+errno	136	errno 136
+errno	137	errno 137
+errno	138	errno 138
+errno	139	errno 139
+errno	140	errno 140
+errno	141	errno 141
+errno	142	errno 142
+errno	143	errno 143
+errno	144	errno 144
+errno	145	errno 145
+errno	146	errno 146
+errno	147	errno 147
+errno	148	errno 148
+errno	149	errno 149
+errno	150	errno 150
+errno	151	errno 151
+errno	152	errno 152
+errno	153	errno 153
+errno	154	errno 154
+errno	155	errno 155
+errno	156	errno 156
+errno	157	errno 157
+errno	158	errno 158
+errno	159	errno 159
+errno	160	errno 160
+errno	161	errno 161
+errno	162	errno 162
+errno	163	errno 163
+errno	164	errno 164
+errno	165	errno 165
+errno	166	errno 166
+errno	167	errno 167
+errno	168	errno 168
+errno	169	errno 169
+errno	170	errno 170
+errno	171	errno 171
+errno	172	errno 172
+errno	173	errno 173
+errno	174	errno 174
+errno	175	errno 175
+errno	176	errno 176
+errno	177	errno 177
+errno	178	errno 178
+errno	179	errno 179
+errno	180	errno 180
+errno	181	errno 181
+errno	182	errno 182
+errno	183	errno 183
+errno	184	errno 184
+errno	185	errno 185
+errno	186	errno 186
+errno	187	errno 187
+errno	188	errno 188
+errno	189	errno 189
+errno	190	errno 190
+errno	191	errno 191
+errno	192	errno 192
+errno	193	errno 193
+errno	194	errno 194
+errno	195	errno 195
+errno	196	errno 196
+errno	197	errno 197
+errno	198	errno 198
+errno	199	errno 199
+errno	200	errno 200
+errno	201	errno 201
+errno	202	errno 202
+errno	203	errno 203
+errno	204	errno 204
+errno	205	errno 205
+errno	206	errno 206
+errno	207	errno 207
+errno	208	errno 208
+errno	209	errno 209
+errno	210	errno 210
+errno	211	errno 211
+errno	212	errno 212
+errno	213	errno 213
+errno	214	errno 214
+errno	215	errno 215
+errno	216	errno 216
+errno	217	errno 217
+errno	218	errno 218
+errno	219	errno 219
+errno	220	errno 220
+errno	221	errno 221
+errno	222	errno 222
+errno	223	errno 223
+errno	224	errno 224
+errno	225	errno 225
+errno	226	errno 226
+errno	227	errno 227
+errno	228	errno 228
+errno	229	errno 229
+errno	230	errno 230
+errno	231	errno 231
+errno	232	errno 232
+errno	233	errno 233
+errno	234	errno 234
+errno	235	errno 235
+errno	236	errno 236
+errno	237	errno 237
+errno	238	errno 238
+errno	239	errno 239
+errno	240	errno 240
+errno	241	errno 241
+errno	242	errno 242
+errno	243	errno 243
+errno	244	errno 244
+errno	245	errno 245
+errno	246	errno 246
+errno	247	errno 247
+errno	248	errno 248
+errno	249	errno 249
+errno	250	errno 250
+errno	251	errno 251
+errno	252	errno 252
+errno	253	errno 253
+errno	254	errno 254
+errno	255	errno 255
+errno	-9223372036854775808	errno -9223372036854775808
+errno	-1000	errno -1000
+errno	-10	errno -10
+errno	-1	errno -1
+errno	256	errno 256
+errno	512	errno 512
+errno	4095	errno 4095
+errno	9223372036854775807	errno 9223372036854775807
+environ	0	0	end
+environ	1	A=1	1	A=1	end
+environ	1	A=	1	A=	end
+environ	1	A=b=c	1	A=b=c	end
+environ	1	A==	1	A==	end
+environ	2	A=1	A=2	1	A=1	end
+environ	4	A=1	B=2	A=3	B=	2	A=1	B=2	end
+environ	2	A=	A=2	1	A=	end
+environ	1	NOEQUALS	0	end
+environ	2	NOEQUALS	A=1	1	A=1	end
+environ	2	A	A=1	1	A=1	end
+environ	1	=x	0	end
+environ	1	=	0	end
+environ	2	=C:=x	A=1	1	A=1	end
+environ	2		A=1	1	A=1	end
+environ	2	a=1	A=2	2	A=2	a=1	end
+environ	1	A B=c d	1	A B=c d	end
+environ	1	 A= 1	1	 A= 1	end
+environ	2	UNICODE=héllo	É=1	2	UNICODE=héllo	É=1	end
+environ	2	BASH_FUNC_f%%=() { :; }	_=/bin/env	2	BASH_FUNC_f%%=() { :; }	_=/bin/env	end
+environ	5	Z=26	M=13	A=1	Z=0	M	3	A=1	M=13	Z=26	end
+home	0	NoDir $HOME is not defined
+cache	0	NoDir neither $XDG_CACHE_HOME nor $HOME are defined
+config	0	NoDir neither $XDG_CONFIG_HOME nor $HOME are defined
+home	1	HOME=	NoDir $HOME is not defined
+cache	1	HOME=	NoDir neither $XDG_CACHE_HOME nor $HOME are defined
+config	1	HOME=	NoDir neither $XDG_CONFIG_HOME nor $HOME are defined
+home	1	HOME=/home/ada	ok /home/ada
+cache	1	HOME=/home/ada	ok /home/ada/.cache
+config	1	HOME=/home/ada	ok /home/ada/.config
+home	1	HOME=/	ok /
+cache	1	HOME=/	ok //.cache
+config	1	HOME=/	ok //.config
+home	1	HOME=/home/ada/	ok /home/ada/
+cache	1	HOME=/home/ada/	ok /home/ada//.cache
+config	1	HOME=/home/ada/	ok /home/ada//.config
+home	1	HOME=ada	NoDir the directory ada is relative
+cache	1	HOME=ada	NoDir the directory ada/.cache is relative
+config	1	HOME=ada	NoDir the directory ada/.config is relative
+home	1	HOME=./ada	NoDir the directory ./ada is relative
+cache	1	HOME=./ada	NoDir the directory ./ada/.cache is relative
+config	1	HOME=./ada	NoDir the directory ./ada/.config is relative
+home	1	USER=ada	NoDir $HOME is not defined
+cache	1	USER=ada	NoDir neither $XDG_CACHE_HOME nor $HOME are defined
+config	1	USER=ada	NoDir neither $XDG_CONFIG_HOME nor $HOME are defined
+home	2	USER=/home/bob	HOME=/home/ada	ok /home/ada
+cache	2	USER=/home/bob	HOME=/home/ada	ok /home/ada/.cache
+config	2	USER=/home/bob	HOME=/home/ada	ok /home/ada/.config
+home	1	HOME=/home/a b	ok /home/a b
+cache	1	HOME=/home/a b	ok /home/a b/.cache
+config	1	HOME=/home/a b	ok /home/a b/.config
+home	2	HOME=/home/ada	HOME=/home/bob	ok /home/ada
+cache	2	HOME=/home/ada	HOME=/home/bob	ok /home/ada/.cache
+config	2	HOME=/home/ada	HOME=/home/bob	ok /home/ada/.config
+home	2	XDG_CACHE_HOME=/c	XDG_CONFIG_HOME=/g	NoDir $HOME is not defined
+cache	2	XDG_CACHE_HOME=/c	XDG_CONFIG_HOME=/g	ok /c
+config	2	XDG_CACHE_HOME=/c	XDG_CONFIG_HOME=/g	ok /g
+home	3	HOME=/home/ada	XDG_CACHE_HOME=/c	XDG_CONFIG_HOME=/g	ok /home/ada
+cache	3	HOME=/home/ada	XDG_CACHE_HOME=/c	XDG_CONFIG_HOME=/g	ok /c
+config	3	HOME=/home/ada	XDG_CACHE_HOME=/c	XDG_CONFIG_HOME=/g	ok /g
+home	2	HOME=/home/ada	XDG_CACHE_HOME=/c	ok /home/ada
+cache	2	HOME=/home/ada	XDG_CACHE_HOME=/c	ok /c
+config	2	HOME=/home/ada	XDG_CACHE_HOME=/c	ok /home/ada/.config
+home	2	HOME=/home/ada	XDG_CONFIG_HOME=/g	ok /home/ada
+cache	2	HOME=/home/ada	XDG_CONFIG_HOME=/g	ok /home/ada/.cache
+config	2	HOME=/home/ada	XDG_CONFIG_HOME=/g	ok /g
+home	3	HOME=/home/ada	XDG_CACHE_HOME=	XDG_CONFIG_HOME=	ok /home/ada
+cache	3	HOME=/home/ada	XDG_CACHE_HOME=	XDG_CONFIG_HOME=	ok /home/ada/.cache
+config	3	HOME=/home/ada	XDG_CACHE_HOME=	XDG_CONFIG_HOME=	ok /home/ada/.config
+home	3	HOME=/home/ada	XDG_CACHE_HOME=c	XDG_CONFIG_HOME=g	ok /home/ada
+cache	3	HOME=/home/ada	XDG_CACHE_HOME=c	XDG_CONFIG_HOME=g	NoDir path in $XDG_CACHE_HOME is relative
+config	3	HOME=/home/ada	XDG_CACHE_HOME=c	XDG_CONFIG_HOME=g	NoDir path in $XDG_CONFIG_HOME is relative
+home	3	HOME=ada	XDG_CACHE_HOME=/c/	XDG_CONFIG_HOME=/g/../h	NoDir the directory ada is relative
+cache	3	HOME=ada	XDG_CACHE_HOME=/c/	XDG_CONFIG_HOME=/g/../h	ok /c/
+config	3	HOME=ada	XDG_CACHE_HOME=/c/	XDG_CONFIG_HOME=/g/../h	ok /g/../h
+home	2	XDG_CACHE_HOME=./c	XDG_CONFIG_HOME=../g	NoDir $HOME is not defined
+cache	2	XDG_CACHE_HOME=./c	XDG_CONFIG_HOME=../g	NoDir path in $XDG_CACHE_HOME is relative
+config	2	XDG_CACHE_HOME=./c	XDG_CONFIG_HOME=../g	NoDir path in $XDG_CONFIG_HOME is relative
+getwd	PWD=/t/wd	here	here	/t/wd	0	here	ok /t/wd
+getwd	unset	here	-	/t/wd	0	here	ok /t/wd
+getwd	PWD=	here	-	/t/wd	0	here	ok /t/wd
+getwd	PWD=.	here	here	/t/wd	0	here	ok /t/wd
+getwd	PWD=wd	here	e2	/t/wd	0	here	ok /t/wd
+getwd	PWD=/t/other	here	there	/t/wd	0	here	ok /t/wd
+getwd	PWD=/t/missing	here	e2	/t/wd	0	here	ok /t/wd
+getwd	PWD=/t/link	here	here	/t/link	0	here	ok /t/link
+getwd	PWD=/t/loop	here	e40	/t/wd	0	here	ok /t/wd
+getwd	PWD=/t/file	here	there	/t/wd	0	here	ok /t/wd
+getwd	PWD=/t/file/x	here	e20	/t/wd	0	here	ok /t/wd
+getwd	PWD=/t/wd/	here	here	/t/wd/	0	here	ok /t/wd/
+getwd	PWD=/t/wd/.	here	here	/t/wd/.	0	here	ok /t/wd/.
+getwd	PWD=/t/other/../wd	here	here	/t/other/../wd	0	here	ok /t/other/../wd
+getwd	PWD=/	here	there	/t/wd	0	here	ok /t/wd
+getwd	unset	here	-	/t/a b	0	here	ok /t/a b
+getwd	unset	here	-	/	0	here	ok /
+getwd	PWD=/t/gone	here	e2	getwd	2	-	NoWorkdir getwd: no such file or directory
+getwd	unset	here	-	getwd	2	-	NoWorkdir getwd: no such file or directory
+getwd	PWD=/t/wd	here	there	getwd	2	-	NoWorkdir getwd: no such file or directory
+exe	/t/wd/prog	0	ok /t/wd/prog
+exe	/t/wd/prog	0	ok /t/wd/prog
+exe	/t/wd/prog	0	ok /t/wd/prog
+exe	/t/wd/prog	0	ok /t/wd/prog

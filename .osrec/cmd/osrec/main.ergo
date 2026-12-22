@@ -1,0 +1,114 @@
+// osrec prints Go's answers for std/os's corpus: every answer comes from
+// the Go route's runtime/v1 binding, never from an Ergo body of std/os.
+
+import io
+import maps
+import option
+import os
+import slices
+import strings
+
+extern go github.com/cevr/ergo/runtime/v1.NoWorkdir type NoWorkdir { Message string }
+extern go github.com/cevr/ergo/runtime/v1.NoDir type NoDir { Message string }
+extern go github.com/cevr/ergo/runtime/v1.OSArgs func hostArgs() []string
+extern go github.com/cevr/ergo/runtime/v1.OSErrnoGoText func goErrnoText(e int) string
+extern go github.com/cevr/ergo/runtime/v1.OSEnviron func goEnviron() Map[string, string]
+extern go github.com/cevr/ergo/runtime/v1.OSGetwd func goGetwd() string fails NoWorkdir
+extern go github.com/cevr/ergo/runtime/v1.OSGetenv func goGetenv(key string) string
+extern go github.com/cevr/ergo/runtime/v1.OSHasEnv func goHasEnv(key string) bool
+extern go github.com/cevr/ergo/runtime/v1.OSHostGetwd func goRawGetwd() (string, int)
+extern go github.com/cevr/ergo/runtime/v1.FSHostStat func goStat(path string) (int, int, int, int, int)
+extern go github.com/cevr/ergo/runtime/v1.OSHomeDir func goHomeDir() string fails NoDir
+extern go github.com/cevr/ergo/runtime/v1.OSCacheDir func goCacheDir() string fails NoDir
+extern go github.com/cevr/ergo/runtime/v1.OSConfigDir func goConfigDir() string fails NoDir
+extern go github.com/cevr/ergo/runtime/v1.OSExecutable func goExecutable() string fails NoDir
+extern go github.com/cevr/ergo/runtime/v1.OSHostExecutable func goRawExecutable() (string, int)
+
+func dirText(f func() string fails NoDir) string {
+	let d = f() catch {
+	case NoDir as n:
+		return "NoDir " + n.Message
+	}
+	"ok " + d
+}
+
+func wdText() string {
+	let d = goGetwd() catch {
+	case NoWorkdir as n:
+		return "NoWorkdir " + n.Message
+	}
+	"ok " + d
+}
+
+// named is what stat says of path beside ".": here, there or eN.
+func named(path string) string {
+	let (_, _, dd, di, _) = goStat(".")
+	let (_, _, d, i, e) = goStat(path)
+	if e != 0 { "e\(e)" } else if d == dd && i == di { "here" } else { "there" }
+}
+
+// getwdLine: cwd is the kernel's getcwd (the driver's), "" when it failed;
+// Go's own raw answer honours $PWD, so only its failure is taken.
+func getwdLine(cwd string) string {
+	let pwd = goGetenv("PWD")
+	let (dir, e) = if cwd == "" { goRawGetwd() } else { (cwd, 0) }
+	let own = if goHasEnv("PWD") { "PWD=" + pwd } else { "unset" }
+	let pwdStat = if pwd == "" { "-" } else { named(pwd) }
+	let dirStat = if e != 0 { "-" } else { named(dir) }
+	strings.Join([]string{"getwd", own, named("."), pwdStat, dir, "\(e)", dirStat, wdText()}, "\t")
+}
+
+func counted(xs []string) string {
+	let mut out = "\(xs.Len())"
+	for x in xs {
+		out = out + "\t" + x
+	}
+	out
+}
+
+func lines(kind string, given []string) []string {
+	if kind == "errno" {
+		let mut out = []string{}
+		for n in 0..256 {
+			out = out.Append("errno\t\(n)\t" + goErrnoText(n))
+		}
+		for n in []int{-9223372036854775807 - 1, -1000, -10, -1, 256, 512, 4095, 9223372036854775807} {
+			out = out.Append("errno\t\(n)\t" + goErrnoText(n))
+		}
+		return out
+	}
+	if kind == "environ" {
+		let env = goEnviron()
+		let mut vars = []string{}
+		for k in slices.Sorted(maps.Keys(env)) {
+			match env.Get(k) {
+			case option.Some[string] as v:
+				vars = vars.Append(k + "=" + v.Value)
+			case option.None:
+			}
+		}
+		return []string{"environ\t" + counted(given) + "\t" + counted(vars) + "\tend"}
+	}
+	if kind == "dirs" {
+		return []string{
+			"home\t" + counted(given) + "\t" + dirText(func() string fails NoDir { try goHomeDir() }),
+			"cache\t" + counted(given) + "\t" + dirText(func() string fails NoDir { try goCacheDir() }),
+			"config\t" + counted(given) + "\t" + dirText(func() string fails NoDir { try goConfigDir() }),
+		}
+	}
+	if kind == "exe" {
+		let (p, e) = goRawExecutable()
+		return []string{"exe\t" + p + "\t\(e)\t" + dirText(func() string fails NoDir { try goExecutable() })}
+	}
+	[]string{getwdLine(given[0])}
+}
+
+// main: ROOT KIND GIVEN...; every ROOT in a line is written /t.
+func main() needs os.Ambient {
+	let args = hostArgs()
+	with context { io.Stdout: io.NewHost() } {
+		for l in lines(args[1], args[2:args.Len()]) {
+			io.Stdout.Print(strings.ReplaceAll(l, args[0], "/t") + "\n")
+		}
+	}
+}
