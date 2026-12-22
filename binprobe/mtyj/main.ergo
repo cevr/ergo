@@ -1,0 +1,31 @@
+// mtyj is one form of wired as a row argument.
+
+import io
+import json
+
+type Tag {
+	Name() string,
+}
+
+type Fixed { n string } implements Tag
+
+func Name(f Fixed) string { f.n }
+
+type Box[A, R] { Act func(a A) string needs R, K A }
+
+func open[A, R](b Box[A, R]) string needs R { b.Act(b.K) }
+
+func shown[S wire](s S) string needs wired[S] | Tag {
+	let b = Box[int, wired[S] | Tag]{Act: func(a int) string needs wired[S] | Tag {
+		let _ = a
+		Tag.Name() + json.Encode(json.Codec[S]{MaxBytes: 0, MaxDepth: 0}, s)
+	}, K: 1}
+	open[int, wired[S] | Tag](b)
+}
+
+func main() needs io.Console {
+	with context { Tag: Fixed{n: "t"} } {
+		io.Console.Println(shown("x"))
+		io.Console.Println(shown(4))
+	}
+}

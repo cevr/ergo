@@ -1,0 +1,17 @@
+// mfnc is one form of wired as a row argument.
+
+import io
+import json
+
+func run[A, R](a A, act func(a A) string needs R) string needs R { act(a) }
+
+func shown(s string) string {
+	run[int, wired[string]](1, func(a int) string needs wired[string] {
+		let _ = a
+		json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s)
+	})
+}
+
+func main() needs io.Console {
+	io.Console.Println(shown("x"))
+}

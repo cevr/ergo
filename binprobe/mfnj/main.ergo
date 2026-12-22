@@ -1,0 +1,28 @@
+// mfnj is one form of wired as a row argument.
+
+import io
+import json
+
+type Tag {
+	Name() string,
+}
+
+type Fixed { n string } implements Tag
+
+func Name(f Fixed) string { f.n }
+
+func run[A, R](a A, act func(a A) string needs R) string needs R { act(a) }
+
+func shown[S wire](s S) string needs wired[S] | Tag {
+	run[int, wired[S] | Tag](1, func(a int) string needs wired[S] | Tag {
+		let _ = a
+		Tag.Name() + json.Encode(json.Codec[S]{MaxBytes: 0, MaxDepth: 0}, s)
+	})
+}
+
+func main() needs io.Console {
+	with context { Tag: Fixed{n: "t"} } {
+		io.Console.Println(shown("x"))
+		io.Console.Println(shown(4))
+	}
+}
