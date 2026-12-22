@@ -32,12 +32,12 @@ func taken(n int) int fails NotFound {
 func timed(n int) int needs Clock { holdAnyNeeds(func(x) int needs Clock { x + Clock.Now() }, n) }
 
 func main() {
-	_ = hold(func(x) int fails NotFound { x }, 1) // want S108 "as func(int) int in argument: its error row {NotFound} is wider than {}"
-	_ = holdLast(1, func(x) int fails NotFound { x }) // want S108 "as func(int) int in argument: its error row {NotFound} is wider than {}"
-	_ = holdAny(func(x) int fails NotFound { x }, 1) // want S108 "this function literal cannot be func(int) int: its error row {NotFound} is wider than {}"
-	_ = holdAnyLast(1, func(x) int fails NotFound { x }) // want S108 "this function literal cannot be func(int) int: its error row {NotFound} is wider than {}"
-	_ = hold(func(x) int needs Clock { x + Clock.Now() }, 1) // want S108 "as func(int) int in argument: its capability row {Clock} is wider than {}"
-	_ = holdLast(1, func(x) int needs Clock { x + Clock.Now() }) // want S108 "as func(int) int in argument: its capability row {Clock} is wider than {}"
-	_ = holdAny(func(x) int needs Clock { x + Clock.Now() }, 1) // want S108 "this function literal cannot be func(int) int: its capability row {Clock} is wider than {}"
+	_ = hold(func(x) int fails NotFound { x }, 1)                   // want S108 "as func(int) int in argument: its error row {NotFound} is wider than {}"
+	_ = holdLast(1, func(x) int fails NotFound { x })               // want S108 "as func(int) int in argument: its error row {NotFound} is wider than {}"
+	_ = holdAny(func(x) int fails NotFound { x }, 1)                // want S108 "this function literal cannot be func(int) int: its error row {NotFound} is wider than {}"
+	_ = holdAnyLast(1, func(x) int fails NotFound { x })            // want S108 "this function literal cannot be func(int) int: its error row {NotFound} is wider than {}"
+	_ = hold(func(x) int needs Clock { x + Clock.Now() }, 1)        // want S108 "as func(int) int in argument: its capability row {Clock} is wider than {}"
+	_ = holdLast(1, func(x) int needs Clock { x + Clock.Now() })    // want S108 "as func(int) int in argument: its capability row {Clock} is wider than {}"
+	_ = holdAny(func(x) int needs Clock { x + Clock.Now() }, 1)     // want S108 "this function literal cannot be func(int) int: its capability row {Clock} is wider than {}"
 	_ = holdAnyLast(1, func(x) int needs Clock { x + Clock.Now() }) // want S108 "this function literal cannot be func(int) int: its capability row {Clock} is wider than {}"
 }
