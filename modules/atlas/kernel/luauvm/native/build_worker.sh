@@ -46,13 +46,31 @@ ar rcs "$OUT/libluau_c.a" "$OUT/luau_c.o" "$OUT"/obj/*.o
 
 ERGO_SELF="${ERGO_SELF:-$ROOT/bin/ergo-self}"
 if [ ! -x "$ERGO_SELF" ]; then
-  ERGO="$ROOT/bin/ergo"
-  if [ ! -x "$ERGO" ]; then
-    (cd "$ROOT" && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$OUT/ergo" ./cmd/ergo)
-    ERGO="$OUT/ergo"
+  # A checkout with no bin/ (the mutant runner's) seeds ergo and ergo-self
+  # once per tree, in the user cache under a key of the tree's Git state
+  # outside this folder, under a lock, one go compile at a time: every test
+  # process building its own seed at once ran the box out of memory
+  # (12-22: the kernel's OOM killer, four 4-6 GB compiles).
+  SUM=sha256sum; command -v sha256sum > /dev/null 2>&1 || SUM="shasum -a 256"
+  KEY=$( { git -C "$ROOT" rev-parse HEAD && git -C "$ROOT" diff HEAD -- . ":(exclude)modules/atlas/kernel/luauvm/native" || echo "no git: $ROOT"; } 2> /dev/null | $SUM | cut -c1-24)
+  SEED="${XDG_CACHE_HOME:-$HOME/.cache}/ergo/kernelprobe/seed/$KEY"
+  mkdir -p "$SEED"
+  seed() {
+    [ -x "$SEED/ergo-self" ] && return 0
+    ERGO="$ROOT/bin/ergo"
+    if [ ! -x "$ERGO" ]; then
+      (cd "$ROOT" && CGO_ENABLED=0 GOFLAGS=-p=1 go build -trimpath -buildvcs=false -o "$SEED/ergo.new" ./cmd/ergo) && mv "$SEED/ergo.new" "$SEED/ergo"
+      ERGO="$SEED/ergo"
+    fi
+    (cd "$ROOT/compiler" && GOFLAGS=-p=1 "$ERGO" build -o "$SEED/ergo-self.new" ./cmd/ergo) && mv "$SEED/ergo-self.new" "$SEED/ergo-self"
+  }
+  if command -v flock > /dev/null 2>&1; then
+    ( flock 9; seed ) 9> "$SEED/lock"
+  else
+    until mkdir "$SEED/lock.d" 2> /dev/null; do sleep 1; done
+    if seed; then st=0; else st=1; fi; rmdir "$SEED/lock.d"; [ $st = 0 ]
   fi
-  (cd "$ROOT/compiler" && "$ERGO" build -o "$OUT/ergo-self" ./cmd/ergo)
-  ERGO_SELF="$OUT/ergo-self"
+  ERGO_SELF="$SEED/ergo-self"
 fi
 echo "==> $ERGO_SELF build ./cmd/atlas-kernel"
 cd "$ROOT/examples/atlas"
