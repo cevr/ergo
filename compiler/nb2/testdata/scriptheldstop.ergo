@@ -1,0 +1,42 @@
+// scriptheldstop: a testing.Script answered and stopped as on the Go
+// route (stdlib.md, Testing 7 to 10). An operation's call takes its
+// arguments by address, of every kind: none, an int, a string, two, a
+// record with counted fields; the Script keeps them past the call.
+import testing
+
+type note { Name string, Tags []string }
+
+type probe {
+	Size() int,
+	At(i int) int,
+	Get(k string) int,
+	Put(k string, v int),
+	Save(n note) string,
+}
+
+// kinds calls each operation with text made at run time, so a kept
+// argument is a counted cell, then reads what the Script kept.
+func kinds(n int) string {
+	let s = testing.Script[probe]{}
+	s.Size.Answer(func() int { n })
+	s.At.Answer(func(i int) int { i * 2 })
+	s.Get.Answer(func(k string) int { k.Len() })
+	s.Save.Answer(func(v note) string { v.Name + "!" })
+	let mut out = ""
+	with context { probe: s } {
+		for i in 0..n {
+			let k = "key\(i)"
+			probe.Put(k, i)
+			let saved = probe.Save(note{Name: k, Tags: []string{k + "a", k + "b"}})
+			out = out + "\(probe.Size()) \(probe.At(i)) \(probe.Get(k)) \(saved)\n"
+		}
+	}
+	for i in 0..n {
+		let (k, v) = s.Put.Calls()[i]
+		let kept = s.Save.Calls()[i]
+		out = out + "\(s.At.Calls()[i]) \(s.Get.Calls()[i]) \(k) \(v) \(kept.Name) \(kept.Tags[1])\n"
+	}
+	out + "sizes \(s.Size.Calls().Len())\n"
+}
+
+func Main(argc int) string { kinds(argc + 2) }
