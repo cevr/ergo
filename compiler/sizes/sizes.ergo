@@ -1,0 +1,143 @@
+// Package sizes holds the native binary size budget: each fixture's
+// checked-in ceiling in bytes and the comparison of a measured size with
+// it. The gate step gate-native-sizes builds the fixtures through the
+// native route and reports every problem Check finds. Ported from
+// internal/sizes' ceiling rule, which stays the Go reference until the
+// size step leaves with Go.
+
+import json
+import option
+import slices
+import strconv
+import strings
+
+// Budget is the ceiling each fixture's native executable must not exceed.
+type Budget {
+	Reason   string,
+	Ceilings Map[string, int],
+}
+
+// Measurement is one fixture's native executable size in bytes.
+type Measurement {
+	Fixture string,
+	Bytes   int,
+}
+
+// BudgetError is a native-budgets.json text that does not read as a budget.
+type BudgetError { Message string }
+
+// ParseBudget reads the native-budgets.json text: an object whose
+// ceilings object maps each fixture name to a positive byte ceiling, and
+// whose optional reason is the recorded rule. An unknown member, a
+// duplicated key, a non-number or non-positive ceiling and malformed JSON
+// are BudgetError.
+func ParseBudget(text string) Budget fails BudgetError {
+	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let root = json.Decode(codec, text) catch {
+	case json.Malformed as e:
+		return BudgetError{"malformed JSON: " + e.Reason}
+	case _:
+		return BudgetError{"malformed JSON"}
+	}
+	let obj = match root {
+	case json.Object as o:
+		o
+	case _:
+		return BudgetError{"budget must be an object"}
+	}
+	let mut reason = ""
+	let mut ceilings = Map[string, int]{}
+	let mut haveCeilings = false
+	for m in obj.Members {
+		if m.Key == "reason" {
+			match m.Value {
+			case json.Str as s:
+				reason = s.Value
+			case _:
+				return BudgetError{"reason must be a string"}
+			}
+		} else if m.Key == "ceilings" {
+			if haveCeilings {
+				return BudgetError{"duplicate ceilings member"}
+			}
+			haveCeilings = true
+			let cobj = match m.Value {
+			case json.Object as o:
+				o
+			case _:
+				return BudgetError{"ceilings must be an object"}
+			}
+			for cm in cobj.Members {
+				if ceilings.Get(cm.Key) != option.None {
+					return BudgetError{"duplicate ceiling " + cm.Key}
+				}
+				let ceiling = try sizesCeiling(cm.Key, cm.Value)
+				ceilings = ceilings.Put(cm.Key, ceiling)
+			}
+		} else {
+			return BudgetError{"unknown member " + m.Key}
+		}
+	}
+	if !haveCeilings {
+		return BudgetError{"missing ceilings"}
+	}
+	Budget{Reason: reason, Ceilings: ceilings}
+}
+
+func sizesCeiling(name string, value json.Value) int fails BudgetError {
+	let num = match value {
+	case json.Num as n:
+		n
+	case _:
+		return BudgetError{name + ": ceiling must be a number"}
+	}
+	let text = json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, num)
+	let parsed = strconv.ParseInt(text, 10, 64) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return BudgetError{name + ": ceiling is not an integer"}
+	}
+	if parsed <= 0 {
+		return BudgetError{name + ": ceiling must be positive"}
+	}
+	int(parsed)
+}
+
+// Check compares each measurement with its ceiling and reports every
+// fixture over its ceiling or with no ceiling, then every ceiling no
+// measurement covers, in the order given and then sorted by fixture name.
+// A fixture exactly at its ceiling is within budget.
+func Check(budget Budget, measurements []Measurement) []string {
+	let mut problems = []string{}
+	let mut seen = Map[string, bool]{}
+	for m in measurements {
+		seen = seen.Put(m.Fixture, true)
+		match budget.Ceilings.Get(m.Fixture) {
+		case option.Some[int] as ceiling:
+			if m.Bytes > ceiling.Value {
+				problems = problems.Append(m.Fixture + ": \(m.Bytes) bytes exceeds ceiling \(ceiling.Value)")
+			}
+		case option.None:
+			problems = problems.Append(m.Fixture + ": no ceiling")
+		}
+	}
+	let mut stale = []string{}
+	for name, _ in budget.Ceilings {
+		if seen.Get(name) == option.None {
+			stale = stale.Append(name)
+		}
+	}
+	stale = slices.Sort(stale)
+	for name in stale {
+		problems = problems.Append(name + ": no measurement")
+	}
+	problems
+}
+
+// BudgetRefusesAFixtureOverItsCeiling: a fixture at its ceiling is within
+// budget, and the same fixture one byte over it is refused.
+law BudgetRefusesAFixtureOverItsCeiling() {
+	let budget = Budget{Reason: "test", Ceilings: Map[string, int]{"hello": 100}}
+	let within = Check(budget, []Measurement{Measurement{Fixture: "hello", Bytes: 100}})
+	let over = Check(budget, []Measurement{Measurement{Fixture: "hello", Bytes: 101}})
+	within.Len() == 0 && over.Len() == 1 && strings.Contains(over[0], "101 bytes exceeds ceiling 100")
+}
