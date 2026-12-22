@@ -68,7 +68,7 @@ static void laws_open_dup_reattach(void) {
 /* The buffer is mapped, never touched but for the bytes the pipe held. */
 static void laws_count_above_int_max(void) {
     int64_t n = (int64_t)INT_MAX + 16, r = -1, w = -1;
-    uint8_t *big = mmap(NULL, (size_t)n, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE | MAP_NORESERVE, -1, 0);
+    uint8_t *big = mmap(NULL, (size_t)n, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
     LAW("BigMap", big != MAP_FAILED);
     if (big == MAP_FAILED) {
         return;
