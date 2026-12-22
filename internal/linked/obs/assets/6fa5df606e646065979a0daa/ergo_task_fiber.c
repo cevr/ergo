@@ -604,9 +604,15 @@ int64_t ergo_set_spawn(void *h, void *body, uint64_t tags) {
     return 0;
 }
 
+uint32_t *ergo_set_waited_word(void *h);
+
+/* Joins the Set for its Wait and for its Stop, so a stop of the waiter
+   ends it only after its members did, and a Wait's stop is raised where
+   the Wait reads its result (ergo_set_wait). */
 void ergo_set_join(void *h) {
     int64_t *running = ergo_set_running_word(h);
     SetWaiter me = { ergo_fiber_self(), NULL, 0 };
+    uint32_t waited = *running > 0 ? 1u : 0u;
     while (*running > 0) {
         if (me.listed == 0) {
             void **w = ergo_set_waiters_word(h);
@@ -616,6 +622,7 @@ void ergo_set_join(void *h) {
         }
         ergo_park();
     }
+    *ergo_set_waited_word(h) = waited;
 }
 
 /* A join in flight: the fiber that waits and the task fiber it waits

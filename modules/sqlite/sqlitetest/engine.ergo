@@ -5,31 +5,37 @@ import github.com/cevr/ergo/modules/sqlite/sqlitelaw
 
 // engineMemory is the Go provider's case of sqlitelaw.Statements: a law
 // holds no go.Foreign, and the test harness builds the provider with it.
-type engineMemory {} implements sqlitelaw.Statements
+type engineMemory {} implements sqlitelaw.Statements[engineDB]
 
 // engineFiles is the Go provider's case of sqlitelaw.Files; its folders
 // come from sqlite.TempDir.
-type engineFiles {} implements sqlitelaw.Files
+type engineFiles {} implements sqlitelaw.Files[engineDB]
 
-// engineClosing closes the sqlite.DB a case opened.
-type engineClosing { db sqlite.DB } implements sqlitelaw.Closing
+// engineDB is a database a case opened, and the view of it the case's
+// statements run on.
+type engineDB { db sqlite.DB, view sql.DB }
 
-func Shutdown(k engineClosing) fails sql.Closed | sql.Other needs go.Foreign { try k.db.Close() }
-
-func NewMemory(_ engineMemory) sqlitelaw.Opened fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign {
+func NewMemory(_ engineMemory) engineDB fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign {
 	let db = try sqlite.OpenMemory()
-	sqlitelaw.Opened{DB: db, Closing: engineClosing{db}}
+	engineDB{db: db, view: db}
 }
+
+func View(_ engineMemory, d engineDB) sql.DB { d.view }
+
+func Shutdown(_ engineMemory, d engineDB) fails sql.Closed | sql.Other needs go.Foreign { try d.db.Close() }
 
 func NewPath(_ engineFiles) string fails sql.Other needs go.Foreign {
 	let dir = try sqlite.TempDir("ergo-sqlitelaw-*")
 	dir + "/law.db"
 }
 
-func OpenPath(_ engineFiles, path string, s sqlitelaw.Settings) sqlitelaw.Opened fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign {
+func OpenPath(_ engineFiles, path string, s sqlitelaw.Settings) engineDB fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs go.Foreign {
 	let db = try sqlite.OpenWith(path, sqlite.Options{BusyTimeoutMs: s.BusyTimeoutMs, WAL: s.WAL, ForeignKeys: true, Synchronous: "NORMAL"})
-	let view = if s.ReadOnly { sqlite.ReadOnly(db) } else { db }
-	sqlitelaw.Opened{DB: view, Closing: engineClosing{db}}
+	engineDB{db: db, view: if s.ReadOnly { sqlite.ReadOnly(db) } else { db }}
 }
+
+func View(_ engineFiles, d engineDB) sql.DB { d.view }
+
+func Shutdown(_ engineFiles, d engineDB) fails sql.Closed | sql.Other needs go.Foreign { try d.db.Close() }
 
 func DropPath(_ engineFiles, path string) needs go.Foreign { sqlite.RemoveTempDir(filepath.Dir(path)) }
