@@ -1,3 +1,4 @@
+property compiler/check/diag.ATextIsUsedOnlyWhileItsMappedIsHeld tape h1:UiCo70UQ/QDENlLxBJTQsAN+5wAPJSeBZg1cKZRfxOY= -
 property compiler/check/diag.SealedNameIsNotVisibleOutsideItsPackage tape h1:rDtgGmSZgJyKFNapux1gmyD8EmM52DIWAjEOctBihEk= -
 property compiler/check/expr.IdenticalTypeIsAnEquivalence tape h1:xOmAOFxEJrB2vBDY6uuaGRg6ZQgyFCY1OiQJtuuDVMc= -
 property compiler/check/expr.LawFunctionParametersBindAndInferFusionCalls tape h1:BlcqT4IOVxIQ1RgSs/zeWHFKl466CQasCfcNB3qk9Ng= -
