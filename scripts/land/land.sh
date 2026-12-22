@@ -48,8 +48,8 @@
 #   LAND_BRANCH_PREFIX the hub's candidate branches (wf10/batch-)
 #   LAND_VERIFY_TIMEOUT, LAND_AGREE_TIMEOUT  seconds per Light verify command (600; nb2agree 1200)
 #   LAND_FIXPOINT_TIMEOUT seconds for nb2fixpoint, the native self-build's three
-#                     stages (3600; they took 2 m 46 s, 2 m 46 s and 6 m 52 s
-#                     at load 60, 2026-12-10)
+#                     stages of the CLI (10800; a stage took 1119 s and 1161 s in
+#                     an 8-cpu, 16 GB VM, 2026-12-22, and 2500 s in a slower one)
 #   LAND_RESIDUE      the hygiene rules' command, both of them by default: bin/ergo-self
 #                     verify hygiene (the rules of the tree in Ergo, compiler/hygiene),
 #                     then go run ./scripts/residue (the rules of its Go sources).
@@ -152,7 +152,7 @@ setup() {
   PREFIX=${LAND_BRANCH_PREFIX:-wf10/batch-}
   VERIFY_TIMEOUT=${LAND_VERIFY_TIMEOUT:-600}
   AGREE_TIMEOUT=${LAND_AGREE_TIMEOUT:-1200}
-  FIXPOINT_TIMEOUT=${LAND_FIXPOINT_TIMEOUT:-3600}
+  FIXPOINT_TIMEOUT=${LAND_FIXPOINT_TIMEOUT:-10800}
   if [ -n "${LAND_RESIDUE:-}" ]; then
     HYGIENE=
     RESIDUE=$LAND_RESIDUE
