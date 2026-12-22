@@ -1,5 +1,11 @@
 {
   "about": "Mutants of scripts/bound/bound.sh, the one body that bounds a command's memory: the route it picks (user-manager scope, own child cgroup, darwin unbounded, Linux failure) and the cgroup route's caps and stop.",
+  "commands": {
+    "self-test": [
+      "sh",
+      "{root}/scripts/bound/self_test.sh"
+    ]
+  },
   "mutants": [
     {
       "name": "bound-route-ignores-user-manager",
@@ -9,7 +15,7 @@
       "to": "if false && command -v systemd-run",
       "rule": "Where the user manager is reachable (XDG_RUNTIME_DIR set, systemd-run on PATH) the bound is its scope, the cgroup systemd owns.",
       "killers": [
-        "scripts/bound:TestSelfTests"
+        "command:self-test"
       ]
     },
     {
@@ -20,7 +26,7 @@
       "to": "\tif false && [ -w",
       "rule": "Without the user manager, a writable cgroup of the caller's own with the memory controller is the route (a gate step).",
       "killers": [
-        "scripts/bound:TestSelfTests"
+        "command:self-test"
       ]
     },
     {
@@ -31,7 +37,7 @@
       "to": "\techo unbounded\n\treturn 0\n}\n\n# enable",
       "rule": "On Linux with neither route, bound.sh fails with one line and runs nothing: no command runs unbounded there.",
       "killers": [
-        "scripts/bound:TestSelfTests"
+        "command:self-test"
       ]
     },
     {
@@ -42,7 +48,7 @@
       "to": "{ echo 1",
       "rule": "The cgroup route's child cgroup has memory.max at the run's limit.",
       "killers": [
-        "scripts/bound:TestSelfTests"
+        "command:self-test"
       ]
     },
     {
@@ -53,7 +59,7 @@
       "to": "echo max > \"$d/memory.swap.max\"",
       "rule": "The cgroup route's child cgroup has swap off, so the command cannot page out past its bound.",
       "killers": [
-        "scripts/bound:TestSelfTests"
+        "command:self-test"
       ]
     },
     {
@@ -64,7 +70,7 @@
       "to": "",
       "rule": "stop kills every process of the named cgroup (one that ignores SIGTERM included) and removes it.",
       "killers": [
-        "scripts/bound:TestSelfTests"
+        "command:self-test"
       ]
     }
   ]

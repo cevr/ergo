@@ -522,7 +522,7 @@ Each attack type-checks with no cast and no `any` unless a directive marks it re
 
 ### 3.3 Go emission, side by side
 
-(a) and (b) are measured from prototype output (§4). (c) is the hand-written control in `benchmarks/where/go/testdata/comparable/main.go`, because Effra has no such constraint; it is run with `go run .` (go1.27.0).
+(a) and (b) are measured from prototype output (§4). (c) is the hand-written control in `benchmarks/rivals/go/where/comparable/main.go`, because Effra has no such constraint; it is run with `go run .` (go1.27.0).
 
 ```go
 // (a) explicit dictionary (style a of the benchmark passes the function directly, as Effect's Order is a function)

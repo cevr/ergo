@@ -1,31 +1,14 @@
-# go-left.txt: every tracked .go file named exactly once (GLOB ROLE UNIT -- REASON).
+# go-left.txt: every tracked .go file outside benchmarks/rivals/go/ named exactly once (GLOB ROLE UNIT -- REASON).
 # Rows start as planner K section 1 (roadmap/K/planner.md): the census rule table and its deleting
 # units. A GLOB is a folder prefix ending in / or one full .go path. Roles are the brief list
-# (stage0, runtime, linked, cli, tool, test-runner, go-test, generated, control, host, module,
+# (stage0, runtime, linked, cli, tool, test-runner, go-test, generated, host, module,
 # research); planner toolchain folders take role tool here. Rows whose reason says frozen name the
-# frozen folders of 2026-12-11; go-frozen.txt lists their files. Control rows carry no retiring
-# unit: NONE above, planner K section 1 keeps them as the measured rival.
-benchmarks/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
+# frozen folders of 2026-12-11; go-frozen.txt lists their files. A Go rival has no
+# row: it lives under benchmarks/rivals/go/ (benchmarks/rivals/README.md), and no row may say NONE.
 cmd/ergo/ cli GO-DELETE-CMD-ERGO -- compiler/cmd/ergo built by the seed
 cmd/wayfinder/ tool WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO -- an Ergo port of check --snapshot
-compiler/nativert/testdata/gobench/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-compiler/nativert/testdata/gonet/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-conformance/size/controls/go/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-docs/research/overflow-bench/kernels.go research GO-RESEARCH-AND-RECEIPT-PROGRAMS-ARE-DELETED-OR-NAMED -- cited by docs/research/numeric-arithmetic.md:241
-docs/research/union-repr-bench/doc.go research GO-RESEARCH-AND-RECEIPT-PROGRAMS-ARE-DELETED-OR-NAMED -- cited by docs/research/union-repr.md:28
-examples/canvas-scenes/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-examples/domain-search/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-examples/events/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-examples/events/testdata/floor/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-examples/fleet/testdata/netrpc/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 examples/lintpack/ module LINT-GO-SDK-AND-GO-PACKS-DELETED -- Ergo rule packs (examples/lint-policy)
-examples/lru/testdata/floor/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 examples/orchestrate/ generated GO-CENSUS-HOLDS-ONLY-NAMED-CONTROLS -- deleted or a shell script (planner K census unit)
-examples/stackvm/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-examples/stackvm/testdata/floor/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-examples/station-stats/testdata/floor/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-examples/triage/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
-examples/vt/testdata/floor/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 hosts/mygo/ host HOSTS-GO-LEAVES-MAIN-BY-THE-OWNERS-DECISION -- the owner decision: leave main at a tag, or a native C ABI host first
 hosts/opentui/ host HOSTS-GO-LEAVES-MAIN-BY-THE-OWNERS-DECISION -- the owner decision: leave main at a tag, or a native C ABI host first
 internal/apigen/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
@@ -73,7 +56,6 @@ internal/toolchain/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native 
 internal/tsproj/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
 lint/ module LINT-GO-SDK-AND-GO-PACKS-DELETED -- Ergo rule packs (examples/lint-policy)
 modules/atlas/kernel/luauvm/shim/ module MODULES-ATLAS-LUAUVM-BINDS-C-WITHOUT-THE-GO-SHIM -- extern c over kp_abi.h
-modules/image/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 modules/sqlite/driver/ module MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER -- modules/sqlite/csqlite (extern c)
 plugins/go/ module LINT-GO-SDK-AND-GO-PACKS-DELETED -- Ergo rule packs (examples/lint-policy)
 runtime/core_test.go runtime GO-DELETE-GO-RUNTIME -- compiler/nativert (the C runtime) and std native rows
@@ -92,14 +74,12 @@ scripts/actoragree/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations,
 scripts/atlascmds/ generated ATLASCMDS-GENERATOR-RUNS-WITHOUT-GO -- scripts/atlascmds.sh
 scripts/bootstrap/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 scripts/bound/ test-runner MUTANTS-GO-RUNNER-AND-COVERAGE-STORE-DELETED -- scripts/bound/bound.sh called by path; the Go package only embeds its text for the Go mutants runner
-scripts/budget/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/buildcost/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/cachecost/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/checkfloor/ go-test GO-DELETE-SELFHOSTCHECK-AND-CLOSURE -- conformance/check and check --want, OFF-GO-COMPILER laws, hygiene floors
 scripts/conformance/ tool CONFORMANCE-CHECKS-RUN-IN-ERGO -- ergo verify conform
 scripts/corpuscells/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/dodfloor/ go-test GO-DELETE-SELFHOSTCHECK-AND-CLOSURE -- conformance/check and check --want, OFF-GO-COMPILER laws, hygiene floors
-scripts/dupbodies/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/ergotests/ test-runner ERGOTESTS-STEPS-RUN-ERGO-TEST -- ergo test
 scripts/examples/ test-runner EXAMPLES-GO-RUNNER-DELETED -- task gate example steps (check, test, verify cases)
 scripts/exportgen/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
@@ -114,17 +94,14 @@ scripts/mutants/ test-runner MUTANTS-GO-RUNNER-AND-COVERAGE-STORE-DELETED -- erg
 scripts/nativert-prebuilt/ generated NATIVERT-PREBUILT-GENERATOR-IS-NOT-GO -- compiler/nativert/prebuilt.sh
 scripts/nb2closure/ go-test GO-DELETE-SELFHOSTCHECK-AND-CLOSURE -- conformance/check and check --want, OFF-GO-COMPILER laws, hygiene floors
 scripts/pinsets/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
-scripts/registercheck/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/residue/ tool RESIDUE-GO-RUNNER-DELETED -- compiler/hygiene, run by ergo verify hygiene
 scripts/scopeagree/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/servercount/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/stdcount/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/stdlaws/ generated STD-LAW-LEDGER-IS-WRITTEN-WITHOUT-GO -- the Ergo CLI test command
 scripts/surface/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
-scripts/tn1record/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
 scripts/vetgoos/ tool GATE-GO-RUNNER-DELETED -- ergo.work task gate run by ergo task (compiler/task)
 scripts/workcost/ tool GO-DELETE-SCRIPTS-REST -- nothing (one-shot migrations, Go-build measurements) or a hygiene rule
-site/examples/checked/lookup/go/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 std/embed.go runtime STD-GO-FILES-DELETED -- the Ergo CLI own std (ERGO_STD); the seed carries std
 std/gostd/ runtime STD-GO-FILES-DELETED -- the Ergo CLI own std (ERGO_STD); the seed carries std
 std/main_test.go runtime STD-GO-FILES-DELETED -- the Ergo CLI own std (ERGO_STD); the seed carries std
