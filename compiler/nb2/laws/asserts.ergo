@@ -12,9 +12,13 @@ import compiler/syntax
 import exec
 import fs
 import fstest
+import io
 import option
+import os
+import rand
 import strconv
 import strings
+import time
 
 // AssertStatus classifies one test body's execution under mir-interp.
 type AssertStatus = AssertPass | AssertFail | AssertRefused | AssertDisagree
@@ -96,21 +100,20 @@ func assertFailValueText(prog mir.Program, r interp.Result) string {
 	"unexpected failure"
 }
 
-func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder string) AssertResult {
+func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder string, host option.Option[LawHost]) AssertResult {
 	let prog0 = fromcheck.ProgramOn(pb, c.pkg, c.name) catch {
 	case fromcheck.Refused as rf:
 		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: rf.Why, Folder: folder}
 	}
-	let (prog, args) = caseAmbient(prog0, folder)
-	let preR = callInterp(prog, args, steps)
+	let (prog, args, preR, dir, tape) = assertsPreRun(prog0, steps, folder, host)
 	let ssa = mir.ProgramToSSA(prog)
 	for fi in 0..ssa.Funcs.Len() {
 		let errs = mir.Verify(ssa, fi)
 		if errs.Len() > 0 {
-			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertDisagree, Msg: "ssa verify: " + errs[0], Folder: folder}
+			return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertDisagree, Msg: "ssa verify: " + errs[0], Folder: dir}
 		}
 	}
-	let ssaR = callInterp(ssa, args, steps)
+	let ssaR = assertsReplay(ssa, args, tape, steps, host)
 	let preFail = if preR.Kind == interp.RFail { assertFailValueText(prog, preR) } else { preR.Msg }
 	let ssaFail = if ssaR.Kind == interp.RFail { assertFailValueText(ssa, ssaR) } else { ssaR.Msg }
 	if ssaR.Kind != preR.Kind || ssaFail != preFail {
@@ -119,10 +122,68 @@ func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder stri
 			Name:   c.name,
 			Status: AssertDisagree,
 			Msg:    "ssa differs from pre-ssa: ssa=\(ssaFail) pre=\(preFail)",
-			Folder: folder,
+			Folder: dir,
 		}
 	}
-	assertsVerdict(c, prog, preR, folder)
+	assertsVerdict(c, prog, preR, dir)
+}
+
+// assertsPreRun runs the test program prog in the pre-SSA interpreter:
+// with no host by callInterp, as before; with one through casefolderRun
+// (casefolder.ergo), which gives a test under a context that needs
+// TestAmbient its fresh case folder, answers each host operation it
+// reaches from the host (recording the tape on the machine), and removes
+// the folder when the case ends. It returns the program run, its
+// arguments, the end, the case's folder ("" when it needs no TestAmbient)
+// and the recorded tape.
+func assertsPreRun(prog mir.Program, steps int, folder string, host option.Option[LawHost]) (mir.Program, []interp.V, interp.Result, string, []interp.HostOp) {
+	match host {
+	case option.Some:
+		let (p, folders) = casefolderProgram(prog)
+		if casefolderTakesAmbient(folders) {
+			let mut inited = false
+			let mut dir = ""
+			let mut m = interp.New(p, steps)
+			let r = folders.casefolderRun(&m, &inited, false, []interp.V{}, steps, host, &dir)
+			return (p, folders.casefolderArgs([]interp.V{}, dir), interp.Result{..r, Msg: assertsBudgetWhy(r, steps, steps-m.Steps)}, dir, m.Tape)
+		}
+	case option.None:
+	}
+	let (p, args) = caseAmbient(prog, folder)
+	let r = callInterp(p, args, steps)
+	(p, args, r, folder, []interp.HostOp{})
+}
+
+// assertsReplay runs the SSA program ssa: with no host by callInterp as
+// before; with a host it replays the pre-SSA run's tape on a machine of
+// its own bound to args (a test under a context that needs TestAmbient
+// reaches the host only where its pre-SSA run recorded it).
+func assertsReplay(ssa mir.Program, args []interp.V, tape []interp.HostOp, steps int, host option.Option[LawHost]) interp.Result {
+	let replay = match host {
+	case option.Some:
+		args.Len() > 0
+	case option.None:
+		false
+	}
+	if !replay {
+		return callInterp(ssa, args, steps)
+	}
+	let mut m = interp.New(ssa, steps)
+	m.Tape = tape
+	let mut inited = false
+	let r = runInterpCase(&m, &inited, false, args, steps)
+	interp.Result{..r, Msg: assertsBudgetWhy(r, steps, steps-m.Steps)}
+}
+
+// assertsBudgetWhy is r's message, with the steps a run that spent the
+// interpreter's step budget used: the refusal names the budget and its
+// count (the same text on the pre-SSA run and the SSA replay, which both
+// stop at steps+1 instructions), never a bare line.
+func assertsBudgetWhy(r interp.Result, steps int, used int) string {
+	if r.Kind == interp.RDefect && strings.HasPrefix(r.Msg, "nb2 interp: step budget spent") {
+		return r.Msg + " (budget " + strconv.Itoa(steps) + " steps; used " + strconv.Itoa(used) + ")"
+	}
+	r.Msg
 }
 
 // assertsVerdict is the verdict of test c whose program prog ended with preR.
@@ -205,7 +266,7 @@ func RunAsserts(loaded Loaded, opts Options) AssertSummary needs fs.Files | fs.W
 			continue
 		}
 		judged = judged + 1
-		let r = runOneAssert(&pb, c, opts.StepBudget, folder)
+		let r = runOneAssert(&pb, c, opts.StepBudget, folder, opts.Host)
 		if opts.NativeDir != "" && folderEnds(r.Status) {
 			fs.RemoveAll(folder) catch {
 			case fs.Denied:
@@ -719,3 +780,251 @@ func Run(c ExploreCase, force []string, seed uint64) ExploredRun {
 	let v = assertsVerdict(assertCandidate{pkg: c.Pkg, name: c.Name}, c.prog, x.R, "")
 	ExploredRun{Status: v.Status, Msg: v.Msg, Picks: x.Picks, Diverged: "", Points: x.Points}
 }
+
+// assertsEnvReads is the fixture source reading the environment name
+// present (hasEnv true, getenv non-empty) and the name absent (hasEnv
+// false, getenv empty), as the host provider rules.
+func assertsEnvReads(present string, absent string) string {
+	"\t\tassert hasEnv(\"" + present + "\")\n\t\tassert !hasEnv(\"" + absent + "\")\n\t\tassert getenv(\"" + present + "\") != \"\"\n\t\tassert getenv(\"" + absent + "\") == \"\"\n"
+}
+
+// assertsEnvSource is the fixture package env: the tests EnvOnce (reads
+// once), EnvTwice (reads twice), EnvTask (reads, then reads from started
+// tasks) and EnvAroundCommand (reads before and after a command), each
+// under the named context onProbe, whose declaration requires TestAmbient,
+// for the drawn present and absent environment names; and the tests Plain
+// and PlainHost, under no TestAmbient context.
+func assertsEnvSource(present string, absent string) string {
+	let reads = assertsEnvReads(present, absent)
+	let cmd = "\t\tlet (s, _, _, k, _) = runIn(Probe.Dir(), \"9:/bin/true0:0:0:1:0\")\n\t\tassert s == 0 && (k == 0 || k == 5)\n"
+	let once = "\ttest EnvOnce {\n\t\twith onProbe {\n" + reads + "\t\t}\n\t}\n\n"
+	let twice = "\ttest EnvTwice {\n\t\twith onProbe {\n" + reads + reads + "\t\t}\n\t}\n\n"
+	let around = "\ttest EnvAroundCommand {\n\t\twith onProbe {\n" + reads + cmd + reads + "\t\t}\n\t}\n\n"
+	let task = "\ttest EnvTask {\n\t\twith onProbe {\n" + reads + "\t\tlet t0 = task.Go() { hasEnv(\"" + present + "\") }\n\t\tlet t1 = task.Go() { hasEnv(\"" + absent + "\") }\n\t\tlet t2 = task.Go() { getenv(\"" + present + "\") }\n\t\tlet t3 = task.Go() { getenv(\"" + absent + "\") }\n\t\tassert t0.Wait()\n\t\tassert !t1.Wait()\n\t\tassert t2.Wait() != \"\"\n\t\tassert t3.Wait() == \"\"\n\t\t}\n\t}\n\n"
+	return "import task\n\nextern go github.com/cevr/ergo/runtime/v1.OSHasEnv func hasEnv(key string) bool\n\nextern go github.com/cevr/ergo/runtime/v1.OSGetenv func getenv(key string) string\n\nextern go github.com/cevr/ergo/runtime/v1/exec.ExecHostRunIn func runIn(root string, req string) (int, string, string, int, int)\n\ntype Probe {\n\tDir() string,\n}\n\ntype probe { dir string } implements Probe\n\nfunc Dir(p probe) string { p.dir }\n\nfunc newProbe() probe needs TestAmbient { probe{dir: TestFolder()} }\n\nlet onProbe = context needs TestAmbient { Probe: newProbe() }\n\n" + once + twice + around + task + "test Plain {\n\tassert 1 == 1\n}\n\ntest PlainHost {\n\tlet _ = hasEnv(\"ERGO_ABSENT\")\n\tassert true\n}\n"
+}
+
+// assertsEnvFixture is env (assertsEnvSource of present and absent) on
+// the mounted fixture std plus the task package and the rows of the
+// primitives its tests call.
+func assertsEnvFixture(present string, absent string) option.Option[Loaded] {
+	let mem = fstest.NewMemory()
+	if !MountFixtureStd(mem) {
+		return option.None
+	}
+	let externs = mem.ReadFile("/std/native.externs") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	let rows = "github.com/cevr/ergo/runtime/v1.OSHasEnv\tc\tergo_os_has_env\tstring\tbool\n" +
+		"github.com/cevr/ergo/runtime/v1.OSGetenv\tc\tergo_os_getenv\tstring\tstring\n" +
+		"github.com/cevr/ergo/runtime/v1/exec.ExecHostRunIn\tc\tergo_exec_run_in\tstring,string\tint,string,string,int,int\n"
+	let taskSrc = "extern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R) Task[T, E] needs R\n"
+	let prelude = mem.ReadFile("/std/prelude.ergo") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	let taskPrelude = "type Closer {\n\town Close(),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n}\n"
+	for d in []string{"/std/task", "/std/env"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			return option.None
+		}
+	}
+	mem.WriteFile("/std/native.externs", externs+rows) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/std/prelude.ergo", prelude+taskPrelude) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/std/task/task.ergo", taskSrc) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/std/env/env.ergo", assertsEnvSource(present, absent)) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let l = LoadPackages("/std", "/std", []string{"./env"}) catch {
+		case LoadError:
+			return option.None
+		}
+		option.Some[Loaded]{Value: l}
+	}
+}
+
+// assertsEnvPick is the law's drawn pair of environment names: one
+// present in a test host's environment (HOME, TMPDIR or PWD, each the
+// case's folder) and one absent from it. A finite union, so both routes
+// list its six values (the Go route's Context plan carries no where on a
+// member law's parameter).
+type assertsEnvPickHomeAbsA {}
+type assertsEnvPickHomeAbsB {}
+type assertsEnvPickTmpAbsA {}
+type assertsEnvPickTmpAbsB {}
+type assertsEnvPickPwdAbsA {}
+type assertsEnvPickPwdAbsB {}
+type assertsEnvPick = assertsEnvPickHomeAbsA | assertsEnvPickHomeAbsB | assertsEnvPickTmpAbsA | assertsEnvPickTmpAbsB | assertsEnvPickPwdAbsA | assertsEnvPickPwdAbsB
+
+// assertsEnvHost is the law's own case host: the runner's TestAmbient
+// confined providers (os, fs, exec) the law
+// ATestUnderATestAmbientContextFindsItsHostTapeEntry hands to the host
+// that answers its fixture's tests' host operations, and whose os
+// provider's Getenv is the answer the tests are compared with.
+type assertsEnvHost {
+	assertsEnvProc() os.Host,
+	assertsEnvFiles() fs.Host,
+	assertsEnvRunner() exec.Host,
+
+	// ATestUnderATestAmbientContextFindsItsHostTapeEntry: over drawn
+	// instances (pick) of a test under a named context needing
+	// TestAmbient that reads an environment name present (HOME, TMPDIR or
+	// PWD of the confined test host) and one absent (hasEnv and getenv),
+	// once, twice, from started tasks, and before and after a command
+	// runs, the native runner (pre-SSA and the SSA replay of its tape)
+	// answers each read as the Go route's provider rule does (proc's
+	// Getenv answer for the same drawn names) and gives each test a
+	// verdict in its own fresh folder under the case's folder; and a test
+	// with no TestAmbient context gets no host and opens no folder (Plain
+	// passes with an openFolder that fails, and PlainHost's host operation
+	// is refused).
+	//
+	// Kills mutant 'nb2-laws-asserts-test-ambient-context-runs-with-no-host'.
+	law ATestUnderATestAmbientContextFindsItsHostTapeEntry(pick assertsEnvPick) {
+		let (present, absent) = match pick {
+		case assertsEnvPickHomeAbsA:
+			("HOME", "ERGO_ABSENT_A")
+		case assertsEnvPickHomeAbsB:
+			("HOME", "ERGO_ABSENT_B")
+		case assertsEnvPickTmpAbsA:
+			("TMPDIR", "ERGO_ABSENT_A")
+		case assertsEnvPickTmpAbsB:
+			("TMPDIR", "ERGO_ABSENT_B")
+		case assertsEnvPickPwdAbsA:
+			("PWD", "ERGO_ABSENT_A")
+		case assertsEnvPickPwdAbsB:
+			("PWD", "ERGO_ABSENT_B")
+		}
+		let loaded = match assertsEnvFixture(present, absent) {
+		case option.Some as l:
+			l.Value
+		case option.None:
+			return false
+		}
+		let proc = assertsEnvProc()
+		let files = assertsEnvFiles()
+		let runner = assertsEnvRunner()
+		let wantPres = with context { os.Process: proc } {
+			match os.Process.Getenv(present) {
+			case option.Some as v:
+				v.Value != ""
+			case option.None:
+				false
+			}
+		}
+		let wantAbs = with context { os.Process: proc } {
+			match os.Process.Getenv(absent) {
+			case option.Some:
+				true
+			case option.None:
+				false
+			}
+		}
+		let root = with context { os.Process: proc } {
+			os.Process.Getwd() catch {
+			case os.NoWorkdir:
+				""
+			}
+		}
+		let sum = with context {
+			fs.Files:    files,
+			fs.Writes:   files,
+			fs.Scans:    files,
+			fs.Entries:  files,
+			fs.Owns:     files,
+			fs.Pages:    files,
+			io.Stderr:   io.NewRecorder(),
+			os.Process:  proc,
+			os.Self:     proc,
+			time.Clock:  time.NewManual(0),
+			rand.Random: rand.Seeded(0),
+			rand.Secure: rand.NewSeededSecure(0),
+			exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		} {
+			let host = NewLawHost(1, option.None, option.Some[exec.Host]{Value: runner}, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+				return fs.Failed{Path: dir, Reason: "no root"}
+			})
+			RunAsserts(loaded, Options{..DefaultOptions(""), RunNative: false, Names: []string{"EnvOnce", "EnvTwice", "EnvTask", "EnvAroundCommand"}, Host: option.Some[LawHost]{Value: host}})
+		}
+		let mut envOk = sum.Results.Len() == 4 && sum.Passed == 4 && sum.Failed == 0 && sum.Refused == 0 && sum.Disagree == 0
+		for r in sum.Results {
+			match r.Status {
+			case AssertPass:
+				if !(r.Name == "EnvOnce" || r.Name == "EnvTwice" || r.Name == "EnvTask" || r.Name == "EnvAroundCommand") {
+					envOk = false
+				}
+				if root == "" || r.Folder == "" || !strings.HasPrefix(r.Folder, root+"/") {
+					envOk = false
+				}
+			case AssertFail | AssertRefused | AssertDisagree:
+				envOk = false
+			}
+		}
+		let plain = with context {
+			fs.Files:    files,
+			fs.Writes:   files,
+			fs.Scans:    files,
+			fs.Entries:  files,
+			fs.Owns:     files,
+			fs.Pages:    files,
+			io.Stderr:   io.NewRecorder(),
+			os.Process:  proc,
+			os.Self:     proc,
+			time.Clock:  time.NewManual(0),
+			rand.Random: rand.Seeded(0),
+			rand.Secure: rand.NewSeededSecure(0),
+			exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		} {
+			let host = NewLawHost(1, option.None, option.Some[exec.Host]{Value: runner}, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+				return fs.Failed{Path: dir, Reason: "no root"}
+			})
+			let closed = LawHost{..host, openFolder: func() string fails fs.NotFound | fs.Denied | fs.Failed {
+				return fs.Failed{Path: root, Reason: "a test with no TestAmbient context opened a folder"}
+			}}
+			RunAsserts(loaded, Options{..DefaultOptions(""), RunNative: false, Names: []string{"Plain", "PlainHost"}, Host: option.Some[LawHost]{Value: closed}})
+		}
+		let mut plainPass = false
+		let mut plainHostRefused = false
+		for r in plain.Results {
+			match r.Status {
+			case AssertPass:
+				plainPass = r.Name == "Plain"
+			case AssertRefused:
+				if r.Name == "PlainHost" && strings.HasPrefix(r.Msg, "nb2 interp: missing host tape entry for ergo_os_has_env") {
+					plainHostRefused = true
+				}
+			case AssertFail | AssertDisagree:
+			}
+		}
+		wantPres && !wantAbs && envOk && plain.Results.Len() == 2 && plain.Passed == 1 && plain.Refused == 1 && plainPass && plainHostRefused
+	},
+}
+
+// assertsEnvHostReal is the runner's providers of the law's own case.
+type assertsEnvHostReal { proc os.Host, files fs.Host, runner exec.Host } implements assertsEnvHost
+
+func assertsEnvProc(h assertsEnvHostReal) os.Host { h.proc }
+
+func assertsEnvFiles(h assertsEnvHostReal) fs.Host { h.files }
+
+func assertsEnvRunner(h assertsEnvHostReal) exec.Host { h.runner }
+
+func assertsEnvHostRealOf() assertsEnvHostReal needs os.TestAmbient {
+	let proc = os.NewTestHost()
+	assertsEnvHostReal{proc: proc, files: fs.NewTestHost(), runner: exec.NewTestHost().InheritEnv(exec.PathOf(proc.Environ()))}
+}
+
+let assertsEnvOnTestHost = context needs os.TestAmbient { assertsEnvHost: assertsEnvHostRealOf() }

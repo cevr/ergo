@@ -33,7 +33,7 @@ func openAIMessagesJSON(systemPrompt string, msgs []llm.Message) []json.Value {
 			let mut members = []json.Member{
 				json.Member{Key: "role", Value: JSONString("assistant")},
 				json.Member{Key: "content", Value: JSONString(a.Text)},
-			}
+			}.Concat(wireOpenAIReasoningMembers(a.Reasoning))
 			if a.Calls.Len() > 0 {
 				let mut tc = []json.Value{}
 				for c in a.Calls {
@@ -59,6 +59,63 @@ func openAIMessagesJSON(systemPrompt string, msgs []llm.Message) []json.Value {
 				json.Member{Key: "tool_call_id", Value: JSONString(res.CallId)},
 				json.Member{Key: "content", Value: JSONString(res.Text)},
 			}))
+		}
+	}
+	out
+}
+
+// wireOpenAIDefaultReasoningMember is the member DeepSeek's thinking mode
+// names (https://api-docs.deepseek.com/guides/thinking_mode): the member a
+// part goes back under when the stream did not name one.
+let wireOpenAIDefaultReasoningMember = "reasoning_content"
+
+// wireOpenAIReasoningMembers is the members an assistant message's
+// reasoning goes back as: each readable part's text under the member it
+// came under (a Plain part's Opaque value, the default when none), the
+// texts of one member joined in order, as OpenCode's openai-chat.ts
+// replays the reasoning under the field it was observed in. DeepSeek asks
+// for it on every assistant message of a request with tools, with a call
+// or not, and ignores it on a request without tools ("for requests
+// carrying the tools parameter, the reasoning_content must be fully passed
+// back to the API in all subsequent requests — even for turns where the
+// model did not perform a tool call"; "if the request does not carry the
+// tools parameter ... even if passed to the API, it will be ignored"), so
+// it goes on every message that has some. A Redacted part has no text and
+// this wire no place for it; a message with no reasoning text has no
+// member.
+func wireOpenAIReasoningMembers(r llm.ReplyReasoning) []json.Member {
+	let mut keys = []string{}
+	let mut texts = [][]string{}
+	for p in r.Parts() {
+		let key = match p.Kind {
+		case llm.Plain:
+			if p.Opaque != "" { p.Opaque } else { wireOpenAIDefaultReasoningMember }
+		case llm.Signed:
+			wireOpenAIDefaultReasoningMember
+		case llm.Redacted:
+			""
+		}
+		if key == "" {
+			continue
+		}
+		let mut k = -1
+		for i, x in keys {
+			if x == key {
+				k = i
+			}
+		}
+		if k < 0 {
+			k = keys.Len()
+			keys = keys.Append(key)
+			texts = texts.Append([]string{})
+		}
+		texts[k] = texts[k].Append(p.Text)
+	}
+	let mut out = []json.Member{}
+	for i, key in keys {
+		let joined = strings.Join(texts[i], "")
+		if joined != "" {
+			out = out.Append(json.Member{Key: key, Value: JSONString(joined)})
 		}
 	}
 	out
@@ -359,7 +416,7 @@ func DecodeOpenAIChatResponseJSON(body string) llm.Turn fails llm.RateLimited | 
 		llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}
 	}
 	let stop = NormalizeFinishReason(finishRaw, calls.Len() > 0)
-	try ValidateCompletedTurn(llm.Turn{Text: textOut, Calls: calls, Stop: stop, Usage: usage})
+	try ValidateCompletedTurn(llm.Turn{Text: textOut, Calls: calls, Stop: stop, Usage: usage, Reasoning: llm.NoReasoning})
 }
 
 type openAITrackedCall {
@@ -379,6 +436,9 @@ type OpenAIChatStreamParser {
 	Usage            llm.Usage,
 	Seen             UsageSeen,
 	Failure          option.Option[llm.Failure],
+	// ReasoningVia is the member the open reasoning part came under, or
+	// "" when no part is open; the part ends at the finish reason.
+	ReasoningVia string,
 }
 
 // NewOpenAIChatStreamParser creates a fresh OpenAI Chat Completions SSE stream accumulator.
@@ -393,6 +453,7 @@ func NewOpenAIChatStreamParser() OpenAIChatStreamParser {
 		Usage:            llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0},
 		Seen:             noUsageSeen(),
 		Failure:          option.None,
+		ReasoningVia:     "",
 	}
 }
 
@@ -487,13 +548,13 @@ func onOpenAIChoiceDelta[E](st OpenAIChatStreamParser, choice json.Value, put fu
 		match JSONStringField(dVal.Value, "reasoning_content") {
 		case option.Some[string] as rc:
 			if rc.Value != "" {
-				cur = try emitOpenAIDelta(cur, llm.Reasoning{Text: rc.Value}, put)
+				cur = try emitOpenAIDelta(OpenAIChatStreamParser{..cur, ReasoningVia: "reasoning_content"}, llm.Reasoning{Text: rc.Value}, put)
 			}
 		case option.None:
 			match JSONStringField(dVal.Value, "reasoning") {
 			case option.Some[string] as rs:
 				if rs.Value != "" {
-					cur = try emitOpenAIDelta(cur, llm.Reasoning{Text: rs.Value}, put)
+					cur = try emitOpenAIDelta(OpenAIChatStreamParser{..cur, ReasoningVia: "reasoning"}, llm.Reasoning{Text: rs.Value}, put)
 				}
 			case option.None:
 			}
@@ -514,6 +575,9 @@ func onOpenAIChoiceDelta[E](st OpenAIChatStreamParser, choice json.Value, put fu
 	case option.Some[string] as fr:
 		if strings.TrimSpace(fr.Value) != "" {
 			cur = OpenAIChatStreamParser{..cur, StopHint: fr.Value, FinishReasonSeen: true}
+			if cur.ReasoningVia != "" {
+				cur = try emitOpenAIDelta(OpenAIChatStreamParser{..cur, ReasoningVia: ""}, llm.ReasoningEnd{Kind: llm.Plain, Opaque: cur.ReasoningVia}, put)
+			}
 			cur = try closeAllOpenAICalls(cur, put)
 		}
 	case option.None:
@@ -561,12 +625,7 @@ func FinishOpenAIChatStream(st OpenAIChatStreamParser) llm.Turn fails llm.RateLi
 		return llm.Truncated{Text: draft.Text}
 	}
 	let stop = NormalizeFinishReason(st.StopHint, draft.Calls.Len() > 0)
-	try ValidateCompletedTurn(llm.Turn{
-		Text:  draft.Text,
-		Calls: draft.Calls,
-		Stop:  stop,
-		Usage: st.Usage,
-	})
+	try ValidateCompletedTurn(draft.Settle(stop, st.Usage))
 }
 
 func splitOpenAISSEAndReplay(sseBody string, chunkSize int) (OpenAIChatStreamParser, []llm.Delta) fails llm.InvalidResponse {
@@ -790,4 +849,114 @@ test OpenCodeConsoleAndGoToolCallsAndErrors {
 		""
 	}
 	assert codexRejected
+}
+
+// wireOpenAIEvent is one Chat Completions chunk with delta, and the
+// finish reason when finish is not empty.
+func wireOpenAIEvent(delta []json.Member, finish string) http.ServerEvent {
+	let fr = if finish == "" { json.Null } else { JSONString(finish) }
+	let choice = JSONObject([]json.Member{
+		json.Member{Key: "index", Value: json.IntNumber(int64(0))},
+		json.Member{Key: "delta", Value: JSONObject(delta)},
+		json.Member{Key: "finish_reason", Value: fr},
+	})
+	http.ServerEvent{Event: "message", Data: EncodeJSONValue(JSONObject([]json.Member{json.Member{Key: "choices", Value: JSONArray([]json.Value{choice})}})), ID: ""}
+}
+
+// AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire: a drawn reply
+// (reasoning pieces under the member drawn, text pieces, zero to three
+// calls), streamed as the vendor's chunks, settles into a turn whose
+// message (llm.Transcribe) goes back in the next request with the
+// reasoning, the pieces joined, under the member it came under, beside
+// the reply's calls; a reply with no reasoning has no such member. After a
+// compaction that cut the message before it, the kept reply still goes
+// with its reasoning ("the reasoning_content must be fully passed back to
+// the API in all subsequent requests",
+// https://api-docs.deepseek.com/guides/thinking_mode).
+law AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire(reasoning []string, text []string, names []string, viaReasoning bool) {
+	let member = if viaReasoning { "reasoning" } else { "reasoning_content" }
+	let other = if viaReasoning { "reasoning_content" } else { "reasoning" }
+	let calls = if names.Len() > 3 { names[:3] } else { names }
+	let mut events = []http.ServerEvent{}
+	for p in reasoning {
+		events = events.Append(wireOpenAIEvent([]json.Member{json.Member{Key: member, Value: JSONString(p)}}, ""))
+	}
+	for p in text {
+		events = events.Append(wireOpenAIEvent([]json.Member{json.Member{Key: "content", Value: JSONString(p)}}, ""))
+	}
+	for i, n in calls {
+		let call = JSONObject([]json.Member{
+			json.Member{Key: "index", Value: json.IntNumber(int64(i))},
+			json.Member{Key: "id", Value: JSONString("call_\(i)")},
+			json.Member{Key: "type", Value: JSONString("function")},
+			json.Member{Key: "function", Value: JSONObject([]json.Member{json.Member{Key: "name", Value: JSONString("tool_" + n)}, json.Member{Key: "arguments", Value: JSONString("{}")}})},
+		})
+		events = events.Append(wireOpenAIEvent([]json.Member{json.Member{Key: "tool_calls", Value: JSONArray([]json.Value{call})}}, ""))
+	}
+	let finish = if calls.Len() > 0 { "tool_calls" } else { "stop" }
+	events = events.Append(wireOpenAIEvent([]json.Member{}, finish)).Append(http.ServerEvent{Event: "message", Data: "[DONE]", ID: ""})
+	let mut st = NewOpenAIChatStreamParser()
+	for ev in events {
+		st = FeedOpenAIChatSSEEvent(st, ev, func(d llm.Delta) {}) catch {
+		case _:
+			return false
+		}
+	}
+	let t = FinishOpenAIChatStream(st) catch {
+	case _:
+		return false
+	}
+	let joined = strings.Join(reasoning, "")
+	sometimes joined != "" && calls.Len() > 0
+	sometimes joined != "" && calls.Len() == 0
+	sometimes joined == ""
+	let msgs = wireReplyTranscript(t)
+	let goes = func(ms []llm.Message) bool {
+		wireOpenAISendsReasoning(ms, member, joined) && wireOpenAISendsReasoning(ms, other, "")
+	}
+	t.Text == strings.Join(text, "") && t.Calls.Len() == calls.Len() && goes(msgs) && goes(wireCutBefore(msgs))
+}
+
+// wireOpenAISendsReasoning reports whether the one assistant message of a
+// request built from msgs holds want under member, or has no such member
+// when want is empty.
+func wireOpenAISendsReasoning(msgs []llm.Message, member string, want string) bool {
+	let pol = ValidateEndpointPolicy(EndpointSpec{
+		Driver:           adapter.OpenCodeGoDirect,
+		OriginOverride:   option.None,
+		PathOverride:     option.None,
+		ExtraHeaders:     []http.Field{},
+		EnvVars:          []EnvEntry{},
+		ChatGPTAccountID: option.None,
+		Gate:             DefaultOfficialSupportGate(),
+	}) catch {
+	case _:
+		return false
+	}
+	let req = llm.Request{System: "", Messages: msgs, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 64}
+	let body = BuildOpenAIChatRequest(pol, adapter.ModelID("deepseek-v4.1-flash"), req, WireStream) catch {
+	case _:
+		return false
+	}
+	let root = DecodeJSONObject(body) catch {
+	case _:
+		return false
+	}
+	let mut seen = 0
+	for m in JSONArrayField(root, "messages") {
+		if roleOf(m) != "assistant" {
+			continue
+		}
+		seen = seen + 1
+		let holds = match JSONStringField(m, member) {
+		case option.Some[string] as v:
+			want != "" && v.Value == want
+		case option.None:
+			want == ""
+		}
+		if !holds {
+			return false
+		}
+	}
+	seen == 1
 }

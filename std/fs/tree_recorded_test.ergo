@@ -1,0 +1,358 @@
+// Go's answers for a Host's confinement, its entries and its links, recorded
+// once while Go lived (testdata/go-answers-tree.txt; its first line names
+// the Go version) by the scratch program of unit
+// STD-FS-ROOT-ENTRIES-AND-LINK-BODIES-HOLD-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an
+// authored script of steps, run in order in the case's empty folder; the
+// answers are Go's FSConfine, FSConfineLast, FSSymlink, FSReadlink,
+// FSResolve, FSIsLink, FSLstatEntry, FSScanDir, FSReadDirPage, FSLink and
+// FSExchange. The law calls none of those bindings, so it holds the bodies
+// on a route that has no Go.
+
+import bits
+import strings
+
+// treeRecordedAnswers is the recorded file; its comment lines name each
+// step, and each field normalised.
+let treeRecordedAnswers = embedded[string]("testdata/go-answers-tree.txt")
+
+// treeRecordedOps are the operations a script's steps ask: the bodies' in
+// the law, Go's bindings' in the program that recorded the file.
+type treeRecordedOps {
+	confine     func(string, string) string fails Denied,
+	confineLast func(string, string) string fails Denied,
+	symlink     func(string, string) fails NotFound | Denied | Failed,
+	readlink    func(string) string fails NotFound | Denied | Failed,
+	resolve     func(string) string fails NotFound | Denied | Failed,
+	isLink      func(string) bool fails NotFound | Denied | Failed,
+	entry       func(string) rawEntry fails NotFound | Denied | Failed,
+	scan        func(string) []rawDirEntry fails NotFound | Denied | Failed,
+	page        func(string, int64, int) rawDirPage fails NotFound | Denied | Failed,
+	link        func(string, string) fails NotFound | Denied | Failed | CrossDevice,
+	exchange    func(string, string) fails NotFound | Denied | Failed,
+}
+
+// treeRecordedBodies are the Ergo bodies over the host primitives. Each
+// helper that reaches a primitive takes the case's Host, the authority, as
+// opsOf does.
+func treeRecordedBodies(h Host) treeRecordedOps {
+	let pair = pairOps{
+		link:     func(p string, q string) int { rawLink(p, q) },
+		exchange: func(p string, q string) int { treeRecordedExchange(h, p, q) },
+		lstat:    func(p string) (int, int, int, int, int) { rawLstat(p) },
+	}
+	let page = func(p string, from int64, limit int) rawDirPage fails NotFound | Denied | Failed {
+		let (names, f, next, more, e, name, reason) = rawPageOf(p, from, limit)
+		try pageOf(p, names, f, next, more, e, name, reason)
+	}
+	treeRecordedOps{
+		confine: func(root string, p string) string fails Denied {
+			let (q, ok) = rawConfine(root, p)
+			try confinedOf(p, q, ok)
+		},
+		confineLast: func(root string, p string) string fails Denied {
+			let (q, ok) = rawConfineLast(root, p)
+			try confinedOf(p, q, ok)
+		},
+		symlink: func(target string, p string) fails NotFound | Denied | Failed {
+			let (e, reason) = rawSymlink(target, p)
+			try rawFails(p, e, reason)
+		},
+		readlink: func(p string) string fails NotFound | Denied | Failed {
+			let (t, e, reason) = rawReadlink(p)
+			try textOf(p, t, e, reason)
+		},
+		resolve: func(p string) string fails NotFound | Denied | Failed {
+			let (t, e, reason) = rawResolve(p)
+			try textOf(p, t, e, reason)
+		},
+		isLink: func(p string) bool fails NotFound | Denied | Failed {
+			let (_, mode, _, _, e) = rawLstat(p)
+			try isLinkOf(p, mode, e)
+		},
+		entry: func(p string) rawEntry fails NotFound | Denied | Failed {
+			let (f, e, reason) = rawLstatEntry(p)
+			try lstatEntryOf(p, f, e, reason)
+		},
+		scan:     func(p string) []rawDirEntry fails NotFound | Denied | Failed { byName((try page(p, int64(0), 9223372036854775807)).Children) },
+		page:     page,
+		link:     func(from string, to string) fails NotFound | Denied | Failed | CrossDevice { try linkVia(from, to, pair) },
+		exchange: func(a string, b string) fails NotFound | Denied | Failed { try exchangeVia(a, b, pair) },
+	}
+}
+
+// treeRecordedExchange is the exchange primitive's errno for a and b. A
+// host with none (ENOSYS, the interpreter's) has its exchange made by three
+// renames, so the bodies' own answers are held there too.
+func treeRecordedExchange(_ Host, a string, b string) int {
+	let e = rawExchange(a, b)
+	if e != 38 {
+		return e
+	}
+	for p in []string{a, b} {
+		let (_, _, _, _, le) = rawLstat(p)
+		if le != 0 {
+			return le
+		}
+	}
+	for step in [][]string{[]string{a, a + ".swap"}, []string{b, a}, []string{a + ".swap", b}} {
+		let re = rawRename(step[0], step[1])
+		if re != 0 {
+			return re
+		}
+	}
+	0
+}
+
+// treeRecordedEntry is the entry e of the name at path: its kind, its size
+// (a link's is its target's length) and names, whether its device and inode
+// are the ones Lstat gives, and whether its allocation is whole blocks. A
+// folder's size and names, every allocation and every time are the file
+// system's own, so they are left out.
+func treeRecordedEntry(_ Host, path string, e rawEntry) string {
+	let (_, _, dev, ino, _) = rawLstat(path)
+	let own = match e.Kind {
+	case 1:
+		"size - names -"
+	case 2:
+		let (target, _, _) = rawReadlink(path)
+		"size \(if e.Size == target.Len() { "target" } else { "other" }) names \(e.Nlink)"
+	case _:
+		"size \(e.Size) names \(e.Nlink)"
+	}
+	let id = e.Dev == bits.Unsigned64(int64(dev)) && e.Ino == bits.Unsigned64(int64(ino))
+	"kind \(e.Kind) \(own) id \(id) blocks \(e.AllocatedBytes >= 0 && e.AllocatedBytes%512 == 0)"
+}
+
+// treeRecordedAged makes and removes a folder in the folder at path until
+// the second path was modified is not the second it was last read, and says
+// which its entry gives as later. Each change moves only the first, so the
+// two part when the file system's clock turns. Between two changes it waits
+// a moment for a lock it holds itself, so the law spends few steps.
+func treeRecordedAged(_ Host, o treeRecordedOps, path string) string fails NotFound | Denied | Failed {
+	let (held, _, _, _) = rawLockFile(path+".lock", int64(0))
+	let mut e = try o.entry(path)
+	let mut turns = 0
+	for e.ModSec == e.AccessSec && turns < 1000 {
+		let (_, _, _, _) = rawLockFile(path+".lock", int64(10000000))
+		let _ = rawMkdir(path+"/x", 448)
+		let _ = rawRemove(path + "/x")
+		e = try o.entry(path)
+		turns = turns + 1
+	}
+	hostUnlockFile(held)
+	if e.ModSec > e.AccessSec { "modified after its last read" } else { "not modified after its last read" }
+}
+
+// treeRecordedPages reads the folder at path by pages of limit from the
+// start until no more: each page's count of children, then every name
+// sorted. The kernel's order and its offsets are left out.
+func treeRecordedPages(o treeRecordedOps, path string, limit int) string fails NotFound | Denied | Failed {
+	let mut counts = ""
+	let mut names = []string{}
+	let mut from = int64(0)
+	for _ in 0..100 {
+		let p = try o.page(path, from, limit)
+		counts = counts + "\(p.Children.Len()) "
+		for c in p.Children {
+			names = names.Append(c.Name)
+			let mut i = names.Len() - 1
+			for i > 0 && names[i] < names[i-1] {
+				let before = names[i-1]
+				names[i-1] = names[i]
+				names[i] = before
+				i = i - 1
+			}
+		}
+		if !p.More {
+			return counts + strings.Join(names, ",")
+		}
+		from = p.Next
+	}
+	counts + "no end"
+}
+
+// treeRecordedLook is the state at path the link and exchange steps leave:
+// a folder's names, the permission bits and the text, by the primitives.
+func treeRecordedLook(_ Host, path string) string {
+	let (names, re) = rawReadDir(path)
+	let (_, mode, _, _, se) = rawStat(path)
+	let (text, te) = rawReadFile(path)
+	"list \(re) \(strings.Join(names, ",")) mode \(se) \(mode & 4095) text \(te) \(text)"
+}
+
+// treeRecordedStep runs one step of the script by o: op on a and b, whose
+// paths are whole.
+func treeRecordedStep(h Host, o treeRecordedOps, op string, a string, b string) string {
+	match op {
+	case "mkdir":
+		"\(rawMkdir(a, 448))"
+	case "write":
+		"\(rawWriteFile(a, b, 384, 1))"
+	case "append":
+		"\(rawWriteFile(a, b, 0, 2))"
+	case "look":
+		treeRecordedLook(h, a)
+	case "confine":
+		confineOutcome(func() string fails Denied { try o.confine(a, b) })
+	case "confinelast":
+		confineOutcome(func() string fails Denied { try o.confineLast(a, b) })
+	case "symlink":
+		outcome(func() string fails NotFound | Denied | Failed {
+			try o.symlink(a, b)
+			"made"
+		})
+	case "readlink":
+		outcome(func() string fails NotFound | Denied | Failed { try o.readlink(a) })
+	case "resolve":
+		outcome(func() string fails NotFound | Denied | Failed { try o.resolve(a) })
+	case "islink":
+		outcome(func() string fails NotFound | Denied | Failed { "\(try o.isLink(a))" })
+	case "entry":
+		outcome(func() string fails NotFound | Denied | Failed { treeRecordedEntry(h, a, try o.entry(a)) })
+	case "aged":
+		outcome(func() string fails NotFound | Denied | Failed { try treeRecordedAged(h, o, a) })
+	case "scan":
+		outcome(func() string fails NotFound | Denied | Failed {
+			let mut out = []string{}
+			for c in try o.scan(a) {
+				out = out.Append(c.Name + " " + treeRecordedEntry(h, a+"/"+c.Name, c.Entry))
+			}
+			strings.Join(out, "; ")
+		})
+	case "page1":
+		outcome(func() string fails NotFound | Denied | Failed { try treeRecordedPages(o, a, 1) })
+	case "page3":
+		outcome(func() string fails NotFound | Denied | Failed { try treeRecordedPages(o, a, 3) })
+	case "link":
+		stepRn(func() string fails NotFound | Denied | Failed | CrossDevice {
+			try o.link(a, b)
+			"linked"
+		})
+	case "exchange":
+		stepOf(func() string fails NotFound | Denied | Failed {
+			try o.exchange(a, b)
+			"exchanged"
+		})
+	case _:
+		"no such step"
+	}
+}
+
+// treeRecordedPart is a part of the recorded script, run in a folder of its
+// own: the names a root keeps by their text, the tree itself, each read of
+// it, its listings, an entry's times, the tree's confinement, and links and
+// exchanges.
+type treeRecordedPart = treeRecordedNames{} | treeRecordedMake{} | treeRecordedReadlink{} | treeRecordedResolve{} | treeRecordedIsLink{} | treeRecordedEntries{} | treeRecordedList{} | treeRecordedTimes{} | treeRecordedConfine{} | treeRecordedPairs{}
+
+// treeRecordedPartName is part's name in the file, and whether its steps
+// run over the tree the part "make" leaves.
+func treeRecordedPartName(part treeRecordedPart) (string, bool) {
+	match part {
+	case treeRecordedNames:
+		("names", false)
+	case treeRecordedMake:
+		("make", false)
+	case treeRecordedReadlink:
+		("readlink", true)
+	case treeRecordedResolve:
+		("resolve", true)
+	case treeRecordedIsLink:
+		("islink", true)
+	case treeRecordedEntries:
+		("entry", true)
+	case treeRecordedList:
+		("list", true)
+	case treeRecordedTimes:
+		("times", false)
+	case treeRecordedConfine:
+		("confine", true)
+	case treeRecordedPairs:
+		("pairs", false)
+	}
+}
+
+// treeRecordedSteps are the lines of the part name: those after its "= "
+// line, up to the next.
+func treeRecordedSteps(name string) []string {
+	let head = "\n= " + name + "\n"
+	let at = strings.Index(treeRecordedAnswers, head)
+	if at < 0 {
+		return []string{}
+	}
+	let rest = strings.Slice(treeRecordedAnswers, at+head.Len(), treeRecordedAnswers.Len())
+	let end = strings.Index(rest, "\n=")
+	strings.Split(if end < 0 { rest } else { strings.Slice(rest, 0, end) }, "\n")
+}
+
+// treeRecordedRun is the steps of part answered by o in a new folder below
+// base, each line with its answer in place of its last field. A path's "$"
+// is that folder, and an answer that ends in an empty text ends in "".
+func treeRecordedRun(h Host, o treeRecordedOps, base string, part treeRecordedPart) []string {
+	let (name, overTree) = treeRecordedPartName(part)
+	let dir = base + "/" + name
+	let _ = rawMkdir(dir, 448)
+	if overTree {
+		for line in treeRecordedSteps("make") {
+			let _ = treeRecordedLine(h, o, dir, line)
+		}
+	}
+	let mut out = []string{}
+	for line in treeRecordedSteps(name) {
+		out = out.Append(treeRecordedLine(h, o, dir, line))
+	}
+	out
+}
+
+func treeRecordedLine(h Host, o treeRecordedOps, dir string, line string) string {
+	let f = strings.Split(line, "\t")
+	if f.Len() != 4 {
+		return "not a step: " + line
+	}
+	let answer = treeRecordedStep(h, o, f[0], strings.ReplaceAll(f[1], "$", dir), strings.ReplaceAll(f[2], "$", dir))
+	let end = if answer.Len() > 0 && answer[answer.Len()-1] == ' ' { "\"\"" } else { "" }
+	f[0] + "\t" + f[1] + "\t" + f[2] + "\t" + strings.ReplaceAll(answer, dir, "$") + end
+}
+
+// treeRecordedCheck is the script answered by the bodies. Its steps run
+// below the case's folder, which needs the test's ambient.
+type treeRecordedCheck {
+	Answers(part treeRecordedPart) []string,
+	// TreeAgreesWithRecordedGo: the confinement, entry, listing, link and
+	// exchange bodies answer every recorded step as Go's bindings did: the
+	// value or the failure, its path and its reason.
+	law TreeAgreesWithRecordedGo(part treeRecordedPart) {
+		let (name, _) = treeRecordedPartName(part)
+		let want = treeRecordedSteps(name)
+		let got = treeRecordedCheck.Answers(part)
+		assert want.Len() > 0
+		assert got.Len() == want.Len()
+		for i, line in want {
+			assert got[i] == line
+		}
+		true
+	},
+}
+
+// treeRecordedTree answers the steps in the case's folder. It holds them
+// as a function, so no made-up answers stand for it.
+type treeRecordedTree { answers func(treeRecordedPart) []string } implements treeRecordedCheck
+
+func Answers(t treeRecordedTree, part treeRecordedPart) []string { t.answers(part) }
+
+func newTreeRecordedTree() treeRecordedTree needs TestAmbient {
+	let h = NewTestHost()
+	let base = treeRecordedBase()
+	treeRecordedTree{answers: func(part treeRecordedPart) []string { treeRecordedRun(h, treeRecordedBodies(h), base, part) }}
+}
+
+let onTreeRecorded = context needs TestAmbient {
+	treeRecordedCheck: newTreeRecordedTree(),
+}
+
+// treeRecordedBase is the case's folder, its own links resolved, so that a
+// resolved path below it starts with it.
+func treeRecordedBase() string needs TestAmbient {
+	let (real, e, _) = rawResolve(TestFolder())
+	if e == 0 { real } else { TestFolder() }
+}
