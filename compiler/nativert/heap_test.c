@@ -20,6 +20,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__APPLE__)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 #include "scope.h"
 
@@ -192,6 +196,11 @@ static bool run_seed(uint64_t seed, uint32_t workers) {
 
 /* ---- Large-block zero-skip and bounded reuse cache laws ---- */
 
+/* Must match ergo_alloc.c's stated large-block reuse cache bounds. */
+#define HEAP_LARGE_CACHE_MAX_LEN ((size_t)2u << 20)
+#define HEAP_LARGE_CACHE_MAX_BYTES ((size_t)16u << 20)
+
+#if defined(__linux__)
 #if defined(__x86_64__)
 enum { HEAP_NR_MINCORE = 27 };
 #elif defined(__aarch64__)
@@ -200,9 +209,9 @@ enum { HEAP_NR_MINCORE = 232 };
 #error "heap_test: unsupported Linux architecture for mincore"
 #endif
 
-/* Must match ergo_alloc.c's stated large-block reuse cache bounds. */
-#define HEAP_LARGE_CACHE_MAX_LEN ((size_t)2u << 20)
-#define HEAP_LARGE_CACHE_MAX_BYTES ((size_t)16u << 20)
+static size_t residency_page_size(void) {
+    return 4096u;
+}
 
 static size_t count_resident_pages(uintptr_t page_base, size_t pages, uint8_t *vec) {
     memset(vec, 0, pages);
@@ -216,31 +225,66 @@ static size_t count_resident_pages(uintptr_t page_base, size_t pages, uint8_t *v
     }
     return n;
 }
+#elif defined(__APPLE__)
+/* Darwin has no stable system-call numbers (and no ergo_sys_call6): probe
+   page residency through libSystem's mincore(2) in host pages (16 KiB on
+   Apple silicon, 4 KiB on x86_64). ergo_alloc.c's large-block path maps
+   anonymous memory through ergo_sys_mmap (mmap MAP_PRIVATE|MAP_ANONYMOUS)
+   at CHUNK_SIZE (64 KiB) alignment with 80/160/320 KiB lengths for the
+   64/128/256 KiB test payloads, all exact multiples of the host page size. */
+static size_t residency_page_size(void) {
+    long ps = sysconf(_SC_PAGESIZE);
+    CHECK(ps > 0);
+    return ps > 0 ? (size_t)ps : 4096u;
+}
+
+static size_t count_resident_pages(uintptr_t page_base, size_t pages, uint8_t *vec) {
+    size_t page_size = residency_page_size();
+    memset(vec, 0, pages);
+    int rc = mincore((const void *)page_base, pages * page_size, (char *)vec);
+    CHECK(rc == 0);
+    size_t n = 0u;
+    for (size_t i = 0u; i < pages; i++) {
+        if ((vec[i] & 1u) != 0u) {
+            n++;
+        }
+    }
+    return n;
+}
+#else
+#error "heap_test: unsupported OS for mincore residency probe"
+#endif
 
 /* Law: a freshly mapped large RC block is not touched past its header page
    before the program writes it, yet reads back zero from the kernel. */
 static void fresh_large_block_is_not_touched(void) {
     static const size_t sizes[] = { 64u * 1024u, 256u * 1024u };
     uint8_t vec[64];
+    size_t page_size = residency_page_size();
+    CHECK(page_size >= 4096u && (page_size & (page_size - 1u)) == 0u);
     for (size_t s = 0u; s < sizeof(sizes) / sizeof(sizes[0]); s++) {
         size_t payload_size = sizes[s];
-        size_t payload_pages = payload_size / 4096u;
+        size_t payload_pages = payload_size / page_size;
+        CHECK(payload_pages > 0u && payload_pages <= sizeof(vec) && (payload_size % page_size) == 0u);
+        if (payload_pages == 0u || payload_pages > sizeof(vec)) {
+            continue;
+        }
         ergo_alloc_give_back();
         uint8_t *p = (uint8_t *)ergo_rc_alloc(payload_size, 13u, 0u);
         CHECK(p != NULL);
         if (p == NULL) {
             continue;
         }
-        uintptr_t page0 = (uintptr_t)p & ~(uintptr_t)4095u;
+        uintptr_t page0 = (uintptr_t)p & ~(uintptr_t)(page_size - 1u);
         /* Pages 1..payload_pages are pure payload past the header page:
            none may be resident before the program touches them. */
-        size_t before = count_resident_pages(page0 + 4096u, payload_pages, vec);
+        size_t before = count_resident_pages(page0 + page_size, payload_pages, vec);
         CHECK(before == 0u);
         /* Touch only the last byte: it reads zero, and after writing it only
            the last page becomes resident; every middle page stays untouched. */
         CHECK(p[payload_size - 1u] == 0u);
         p[payload_size - 1u] = 0xA5u;
-        size_t after = count_resident_pages(page0 + 4096u, payload_pages, vec);
+        size_t after = count_resident_pages(page0 + page_size, payload_pages, vec);
         CHECK((vec[payload_pages - 1u] & 1u) != 0u);
         CHECK(after == 1u);
         ergo_rc_drop(p, NULL);
@@ -288,11 +332,17 @@ static void freed_large_block_is_reused_and_zeroed(void) {
        in the same class, verify exact reuse AND full zeroing. */
     ergo_alloc_give_back();
     size_t sz = 128u * 1024u;
+    size_t page_size = residency_page_size();
+    size_t payload_pages = sz / page_size;
     uint8_t vec[32];
+    CHECK(page_size >= 4096u && (page_size & (page_size - 1u)) == 0u);
+    CHECK(payload_pages > 0u && payload_pages <= sizeof(vec) && (sz % page_size) == 0u);
     uint8_t *r1 = (uint8_t *)ergo_rc_alloc(sz, 17u, 0u);
     CHECK(r1 != NULL);
-    uintptr_t page0 = (uintptr_t)r1 & ~(uintptr_t)4095u;
-    CHECK(count_resident_pages(page0 + 4096u, sz / 4096u, vec) == 0u);
+    if (r1 != NULL && payload_pages > 0u && payload_pages <= sizeof(vec)) {
+        uintptr_t page0 = (uintptr_t)r1 & ~(uintptr_t)(page_size - 1u);
+        CHECK(count_resident_pages(page0 + page_size, payload_pages, vec) == 0u);
+    }
     memset(r1, 0xCC, sz);
     ergo_rc_drop(r1, NULL);
 

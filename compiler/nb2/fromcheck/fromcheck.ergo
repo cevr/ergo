@@ -484,6 +484,20 @@ func finishProgram(pb mut Pb, e int, inits []int) mir.Program {
 // ProgramOn lowers entry in root reusing pb's cached package typings, sides,
 // package lets, and extern rows (touched for NB2-FRONT-CORE).
 func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
+	try programOn(pb, root, entry, -1)
+}
+
+// LawProgramOn is ProgramOn entering at the function fn of root's checked
+// functions (check/expr's Fns). A law's bare name does not pick its
+// function: a machine type or an operation type of the package may declare
+// a law of the same name.
+func LawProgramOn(pb mut Pb, root string, fn int) mir.Program fails Refused {
+	try programOn(pb, root, "", fn)
+}
+
+// programOn lowers the program that enters at the function fn of root or,
+// for an fn below 0, at root's last function named entry.
+func programOn(pb mut Pb, root string, entry string, fn int) mir.Program fails Refused {
 	let savedFollow = pb.follow
 	let savedLazy = pb.lazy
 	pb.follow = true
@@ -521,10 +535,12 @@ func ProgramOn(pb mut Pb, root string, entry string) mir.Program fails Refused {
 		pb.lazy = savedLazy
 		fail rf
 	}
-	let mut fi = -1
-	for i, f in d.K.Fns {
-		if syntax.NameText(d.K.Parsed[f.File], f.Name) == entry {
-			fi = i
+	let mut fi = fn
+	if fn < 0 {
+		for i, f in d.K.Fns {
+			if syntax.NameText(d.K.Parsed[f.File], f.Name) == entry {
+				fi = i
+			}
 		}
 	}
 	if fi < 0 {

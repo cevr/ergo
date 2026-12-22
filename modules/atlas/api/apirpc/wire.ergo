@@ -1020,10 +1020,40 @@ func exactMemoryUnitOutcome(v memory.UnitOutcome) fails rpc.Unrepresentable {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("output", u)
 		}
+		exactJsonOptionalMemorySpentCost(x.Cost) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("cost", u)
+		}
 		exactJsonOptionalMemoryBoundKept(x.Kept) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("kept", u)
 		}
+	}
+}
+
+func exactJsonOptionalMemorySpentCost(v json.Optional[memory.SpentCost]) fails rpc.Unrepresentable {
+	match v {
+	case json.Absent:
+	case json.Present[memory.SpentCost] as x:
+		exactMemorySpentCost(x.Value) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("value", u)
+		}
+	}
+}
+
+func exactMemorySpentCost(v memory.SpentCost) fails rpc.Unrepresentable {
+	exactInt(v.Micros) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("micros", u)
+	}
+	exactInt(v.Bound) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("bound", u)
+	}
+	exactInt(v.Fresh) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("fresh", u)
 	}
 }
 
