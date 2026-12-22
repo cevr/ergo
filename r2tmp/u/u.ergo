@@ -1,0 +1,14 @@
+// Package r2u stores an instance of a generic function in a generic record.
+
+import option
+
+type box[S, F] { Start S, Exit func(s S) option.Option[F] }
+
+func noExit[S, F](s S) option.Option[F] { option.None }
+
+func newBox[S, F](s S) box[S, F] { box[S, F]{Start: s, Exit: noExit[S, F]} }
+
+test AnInstanceIsAFieldsValue {
+	let b = newBox[int, string](1)
+	assert b.Exit(b.Start) == option.None
+}

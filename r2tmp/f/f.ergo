@@ -1,0 +1,118 @@
+// Package r2f dials an address whose listener was dropped or closed, and serves a live peer.
+
+import http
+import net
+import os
+import task
+import time
+
+type noSock {}
+
+func addr(close bool) string fails noSock needs os.TestLoopback {
+	let l = net.NewTestHost().Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return noSock
+	}
+	let a = l.Addr()
+	if close { l.Close() }
+	a
+}
+
+func refused(a string) bool fails http.InvalidClient | http.InvalidLimits needs os.TestLoopback {
+	let n = try http.NewTestNet(http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 60s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}, http.NoRedirects)
+	let r = http.URLRequest{URL: "http://" + a + "/", Method: "GET", Header: []http.Field{}, Credentials: []http.Credential{}, Body: ""}
+	let _ = n.SendURL(r) catch {
+	case http.RequestFailed as f:
+		match f.Cause {
+		case http.Refused:
+			return true
+		case http.Transport, http.TooLarge, http.Malformed:
+			return false
+		}
+	case http.OriginRefused, http.Denied, http.RedirectLimit:
+		return false
+	}
+	false
+}
+
+func dropped() bool fails noSock | http.InvalidClient | http.InvalidLimits needs os.TestLoopback { try refused(try addr(false)) }
+
+func closed() bool fails noSock | http.InvalidClient | http.InvalidLimits needs os.TestLoopback { try refused(try addr(true)) }
+
+func served(posts int) bool fails noSock | http.InvalidClient | http.InvalidLimits needs os.TestLoopback {
+	let l = net.NewTestHost().Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return noSock
+	}
+	let n = try http.NewTestNet(http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 60s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}, http.NoRedirects)
+	let url = "http://" + l.Addr() + "/"
+	with context { time.Scheduler: time.NewManual(0) } {
+		let server = task.Go() {
+			http.Serve(l, http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 60s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}, func(_ http.Request) http.Response { http.Response{Status: 200, Header: []http.Field{}, Body: "hi"} }) catch {
+			case http.InvalidLimits:
+			}
+		}
+		let mut ok = true
+		for _ in 0..posts {
+			let r = http.URLRequest{URL: url, Method: "POST", Header: []http.Field{}, Credentials: []http.Credential{}, Body: "x"}
+			let got = n.SendURL(r) catch {
+			case http.RequestFailed, http.OriginRefused, http.Denied, http.RedirectLimit:
+				ok = false
+				break
+			}
+			ok = ok && got.Body == "hi"
+		}
+		server.Stop()
+		ok
+	}
+}
+
+type Dropped {
+	OkDropped() bool,
+	law DroppedHolds() { Dropped.OkDropped() },
+}
+type DroppedV { ok bool } implements Dropped
+
+func OkDropped(v DroppedV) bool { v.ok }
+
+let onDropped = context fails noSock | http.InvalidClient | http.InvalidLimits needs os.TestLoopback { Dropped: DroppedV{ok: try dropped()} }
+
+type Closed {
+	OkClosed() bool,
+	law ClosedHolds() { Closed.OkClosed() },
+}
+type ClosedV { ok bool } implements Closed
+
+func OkClosed(v ClosedV) bool { v.ok }
+
+let onClosed = context fails noSock | http.InvalidClient | http.InvalidLimits needs os.TestLoopback { Closed: ClosedV{ok: try closed()} }
+
+type ServeNone {
+	OkServeNone() bool,
+	law ServeNoneHolds() { ServeNone.OkServeNone() },
+}
+type ServeNoneV { ok bool } implements ServeNone
+
+func OkServeNone(v ServeNoneV) bool { v.ok }
+
+let onServeNone = context fails noSock | http.InvalidClient | http.InvalidLimits needs os.TestLoopback { ServeNone: ServeNoneV{ok: try served(0)} }
+
+type ServeOne {
+	OkServeOne() bool,
+	law ServeOneHolds() { ServeOne.OkServeOne() },
+}
+type ServeOneV { ok bool } implements ServeOne
+
+func OkServeOne(v ServeOneV) bool { v.ok }
+
+let onServeOne = context fails noSock | http.InvalidClient | http.InvalidLimits needs os.TestLoopback { ServeOne: ServeOneV{ok: try served(1)} }
+
+type ServeFour {
+	OkServeFour() bool,
+	law ServeFourHolds() { ServeFour.OkServeFour() },
+}
+type ServeFourV { ok bool } implements ServeFour
+
+func OkServeFour(v ServeFourV) bool { v.ok }
+
+let onServeFour = context fails noSock | http.InvalidClient | http.InvalidLimits needs os.TestLoopback { ServeFour: ServeFourV{ok: try served(4)} }

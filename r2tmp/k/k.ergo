@@ -1,0 +1,72 @@
+// Package r2k gives a computed duration to a sleeper on a manual clock.
+
+import bits
+import rand
+import sync
+import task
+import time
+
+type config { TTL duration, Skew duration }
+
+func tickOf(c config) duration { duration(int64(c.TTL) / 12) }
+
+func burn() bool {
+	let mut s = 0
+	for i in 0..3000000 { s = s + i%7 }
+	s > 0
+}
+
+law TickIsAQuarter() {
+	let c = config{TTL: 3s, Skew: 1s}
+	burn() && tickOf(c) == 250ms
+}
+
+func drawn(seed int) bool {
+	let c = config{TTL: 3s, Skew: 1s}
+	let tick = duration(int64(c.TTL) / 12)
+	let r = rand.Seeded(bits.Unsigned64(int64(seed)))
+	let mut ok = true
+	for _ in 0..50 {
+		let d = duration(int64(tick) * int64(1+r.IntN(20)))
+		ok = ok && d >= 250ms && d <= 5s
+	}
+	ok
+}
+
+law DrawnIsInRange() { burn() && drawn(1) }
+
+func advanced(n int) bool {
+	let c = config{TTL: 3s, Skew: 1s}
+	let m = time.NewManual(0)
+	with context { time.Clock: m, time.Scheduler: m } {
+		let tick = duration(int64(c.TTL) / 12)
+		for _ in 0..n { m.Advance(tick) }
+		time.Clock.Now().Milliseconds() == int64(250 * n)
+	}
+}
+
+law AdvancedByTicks() { burn() && advanced(8) }
+
+func slept() bool {
+	let c = config{TTL: 3s, Skew: 1s}
+	let m = time.NewManual(0)
+	with context { time.Clock: m, time.Scheduler: m } {
+		let tick = duration(int64(c.TTL) / 12)
+		let count = sync.NewRef[int](0)
+		let slow = func() int needs time.Scheduler {
+			time.Scheduler.Sleep(duration(int64(tick) * int64(2)))
+			count.Update(func(x int) int { x + 1 })
+			count.Get()
+		}
+		let side = task.Go() { loop(slow) }
+		for _ in 0..8 { m.Advance(tick) }
+		side.Stop()
+		count.Get() == 4
+	}
+}
+
+func loop(slow func() int needs time.Scheduler) bool needs time.Scheduler {
+	for { let _ = slow() }
+}
+
+law SleptByTicks() { burn() && slept() }

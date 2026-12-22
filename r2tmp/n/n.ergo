@@ -1,0 +1,95 @@
+// Package r2n dials a dropped and a closed listener, and accepts in a task that is stopped, with std/net alone.
+
+import net
+import os
+import sync
+import task
+
+type noSock {}
+
+func dialed(close bool) bool fails noSock needs os.TestLoopback {
+	let a = try addr(close)
+	let c = net.NewTestHost().Dial(a) catch {
+	case net.DialFailed, net.Denied:
+		return false
+	}
+	c.Close()
+	true
+}
+
+func addr(close bool) string fails noSock needs os.TestLoopback {
+	let l = net.NewTestHost().Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return noSock
+	}
+	let a = l.Addr()
+	if close { l.Close() }
+	a
+}
+
+func answers() bool fails noSock needs os.TestLoopback {
+	let h = net.NewTestHost()
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return noSock
+	}
+	let server = task.Go() { greet(l) }
+	let c = h.Dial(l.Addr()) catch {
+	case net.DialFailed, net.Denied:
+		return false
+	}
+	let got = net.ReadAll(c) catch {
+	case net.Failed:
+		return false
+	}
+	server.Stop()
+	got == "hi"
+}
+
+func greet(l net.Listener) bool {
+	let s = l.Accept() catch {
+	case net.Failed:
+		return false
+	}
+	s.Write("hi") catch {
+	case net.Failed:
+		return false
+	}
+	s.Close()
+	true
+}
+
+func not(b bool) bool { !b }
+
+type Dropped {
+	OkDropped() bool,
+	law DroppedHolds() { Dropped.OkDropped() },
+}
+
+type DroppedV { ok sync.Ref[bool] } implements Dropped
+
+func OkDropped(v DroppedV) bool { v.ok.Get() }
+
+let onDropped = context fails noSock needs os.TestLoopback { Dropped: DroppedV{ok: sync.NewRef[bool](not(try dialed(false)))} }
+
+type Closed {
+	OkClosed() bool,
+	law ClosedHolds() { Closed.OkClosed() },
+}
+
+type ClosedV { ok sync.Ref[bool] } implements Closed
+
+func OkClosed(v ClosedV) bool { v.ok.Get() }
+
+let onClosed = context fails noSock needs os.TestLoopback { Closed: ClosedV{ok: sync.NewRef[bool](not(try dialed(true)))} }
+
+type Answers {
+	OkAnswers() bool,
+	law AnswersHolds() { Answers.OkAnswers() },
+}
+
+type AnswersV { ok sync.Ref[bool] } implements Answers
+
+func OkAnswers(v AnswersV) bool { v.ok.Get() }
+
+let onAnswers = context fails noSock needs os.TestLoopback { Answers: AnswersV{ok: sync.NewRef[bool](try answers())} }

@@ -1,0 +1,16 @@
+// Package r2w passes wired[S] as a written row argument.
+
+import json
+
+func run[A, R](a A, act func(a A) string needs R) string needs R { act(a) }
+
+func shown[S wire](s S) string needs wired[S] {
+	run[int, wired[S]](1, func(a int) string needs wired[S] {
+		let _ = a
+		json.Encode(json.Codec[S]{MaxBytes: 0, MaxDepth: 0}, s)
+	})
+}
+
+test AWiredRowIsARowArgument {
+	assert shown("x") == "\"x\""
+}

@@ -1,0 +1,76 @@
+// Package r2c dials an address whose listener was dropped or closed, and serves a live peer.
+
+import http
+import net
+import os
+
+type noSock {}
+
+func addr(close bool) string fails noSock needs os.TestLoopback {
+	let l = net.NewTestHost().Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return noSock
+	}
+	let a = l.Addr()
+	if close { l.Close() }
+	a
+}
+
+func cause(a string) string fails http.InvalidClient | http.InvalidLimits needs os.TestLoopback {
+	let n = try http.NewTestNet(http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 60s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}, http.NoRedirects)
+	let r = http.URLRequest{URL: "http://" + a + "/", Method: "GET", Header: []http.Field{}, Credentials: []http.Credential{}, Body: ""}
+	let got = n.SendURL(r) catch {
+	case http.RequestFailed as f:
+		match f.Cause {
+		case http.Refused:
+			return "refused"
+		case http.Transport:
+			return "transport"
+		case http.TooLarge:
+			return "large"
+		case http.Malformed:
+			return "malformed"
+		}
+	case http.OriginRefused:
+		return "origin"
+	case http.Denied:
+		return "denied"
+	case http.RedirectLimit:
+		return "redirects"
+	}
+	"status \(got.Status)"
+}
+
+
+type IsRefused {
+	OkIsRefused() bool,
+	law IsRefusedHolds() { IsRefused.OkIsRefused() },
+}
+
+type IsRefusedV { ok string } implements IsRefused
+
+func OkIsRefused(v IsRefusedV) bool { v.ok == "refused" }
+
+let onIsRefused = context fails noSock | http.InvalidClient | http.InvalidLimits needs os.TestLoopback { IsRefused: IsRefusedV{ok: try cause(try addr(true))} }
+
+type IsTransport {
+	OkIsTransport() bool,
+	law IsTransportHolds() { IsTransport.OkIsTransport() },
+}
+
+type IsTransportV { ok string } implements IsTransport
+
+func OkIsTransport(v IsTransportV) bool { v.ok == "transport" }
+
+let onIsTransport = context fails noSock | http.InvalidClient | http.InvalidLimits needs os.TestLoopback { IsTransport: IsTransportV{ok: try cause(try addr(true))} }
+
+type IsDenied {
+	OkIsDenied() bool,
+	law IsDeniedHolds() { IsDenied.OkIsDenied() },
+}
+
+type IsDeniedV { ok string } implements IsDenied
+
+func OkIsDenied(v IsDeniedV) bool { v.ok == "denied" }
+
+let onIsDenied = context fails noSock | http.InvalidClient | http.InvalidLimits needs os.TestLoopback { IsDenied: IsDeniedV{ok: try cause(try addr(true))} }

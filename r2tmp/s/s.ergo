@@ -1,0 +1,28 @@
+// Package r2s gives a transport that cannot fail where the callee infers its failure row.
+
+type gone {}
+
+type carrier[C, F] { Carry(c C) C fails F }
+
+type clean {} implements carrier[int]
+
+func Carry(w clean, c int) int { let _ = w; c }
+
+type flaky {} implements carrier[int, gone]
+
+func Carry(w flaky, c int) int fails gone {
+	let _ = w
+	if c < 0 { return gone }
+	c
+}
+
+func carried[C, F](t carrier[C, F], c C) C {
+	t.Carry(c) catch {
+	case _:
+		return c
+	}
+}
+
+test ACleanCarrierInfers { assert carried(clean, 1) == 1 }
+
+test AFailingCarrierInfers { assert carried(flaky, 1) == 1 }

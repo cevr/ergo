@@ -1,0 +1,14 @@
+// Package r2g compares two maps in a law that spends the interpreter's budget.
+
+type cell { Blob string, Mode int }
+
+law MapsCompareAfterTheBudget() {
+	let mut s = 0
+	for i in 0..3000000 {
+		s = s + i%7
+	}
+	let mut a = Map[string, cell]{}
+	a = a.Put("x", cell{Blob: "b", Mode: 1})
+	let b = a
+	s > 0 && a == b
+}
