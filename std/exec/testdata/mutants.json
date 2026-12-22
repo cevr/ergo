@@ -62,6 +62,7 @@
       "to": "errs = errs.Append(0)",
       "rule": "A replayed chunk keeps the stream it came from, as Go's ExecReplay does.",
       "killers": [
+        "std/exec:law:SessionHostAgreesWithRecordedGo",
         "std/exec:law:ReplayBodyAgreesWithGo"
       ]
     },
@@ -74,7 +75,7 @@
       "to": "\t\tif e.Kind != memKindPTY || e.Pty < 0 {\n\t\t\tfail Failed{Name: \"pty\", Reason: \"invalid or closed PTY descriptor\"}",
       "rule": "Reattaching a closed PTY descriptor fails as Go's ReattachPTY does (invalid or closed PTY descriptor), instead of handing back a live descriptor on the closed terminal.",
       "killers": [
-        "std/exec:law:MemTerminalsAndPipesAgreeWithGo"
+        "std/exec:law:SessionAgreesWithRecordedGo"
       ]
     },
     {
@@ -86,11 +87,11 @@
       "to": "\t\tif e.Start == start {\n\t\t\treturn (2, 0, 0, true, \"start time mismatch\")\n\t\t}",
       "rule": "Polling or waiting on a detached pid with a Start that is not the entry's start answers StatusUnavailable (start time mismatch), as Go's PollDetached does, instead of the entry's own outcome.",
       "killers": [
-        "std/exec:law:MemDetachedOutcomesAgreeWithGo"
+        "std/exec:law:SessionAgreesWithRecordedGo"
       ],
       "anchor": {
         "tests": [
-          "std/exec:law:MemDetachedOutcomesAgreeWithGo"
+          "std/exec:law:SessionAgreesWithRecordedGo"
         ]
       }
     },
@@ -103,11 +104,11 @@
       "to": "\tif d.state.Get().Closed {\n\t\treturn option.None\n\t}\n\tmatch d.stdout.Poll() {\n\tcase option.Some[P]{Value: p}:\n\t\td.closePipe(p)\n\t\toption.None\n\tcase option.None:\n\t\toption.None\n\t}",
       "rule": "A pipe handed out by TakeStdout stays open: taking it does not close it, and Close closes only untaken pipes, as Go's DetachedRun does.",
       "killers": [
-        "std/exec:law:DetachedRunBodyAgreesWithGo"
+        "std/exec:law:SessionAgreesWithRecordedGo"
       ],
       "anchor": {
         "tests": [
-          "std/exec:law:DetachedRunBodyAgreesWithGo"
+          "std/exec:law:SessionAgreesWithRecordedGo"
         ]
       }
     },
@@ -132,11 +133,11 @@
       "to": "\t\tif false {\n\t\t\tfail Failed{Name: r.Name, Reason: \"process has already exited\"}\n\t\t}",
       "rule": "Detaching an interactive run whose stdin was closed (so the simulated process already exited) fails Failed with \"process has already exited\" as Go's Running.Detach does, instead of handing back a detached handle.",
       "killers": [
-        "std/exec:law:MemInteractiveDetachAgreesWithGo"
+        "std/exec:law:SessionAgreesWithRecordedGo"
       ],
       "anchor": {
         "tests": [
-          "std/exec:law:MemInteractiveDetachAgreesWithGo"
+          "std/exec:law:SessionAgreesWithRecordedGo"
         ]
       }
     },
@@ -161,11 +162,11 @@
       "to": "\tif s.Closed {\n\t\treturn s.Fd\n\t}",
       "rule": "Fd answers -1 once a pipeBody is closed, as Go's Pipe.Fd does, instead of leaving the descriptor number visible.",
       "killers": [
-        "std/exec:law:PipeViaAgreesWithGo"
+        "std/exec:law:SessionAgreesWithRecordedGo"
       ],
       "anchor": {
         "tests": [
-          "std/exec:law:PipeViaAgreesWithGo"
+          "std/exec:law:SessionAgreesWithRecordedGo"
         ]
       }
     },
@@ -178,7 +179,7 @@
       "to": "\tif false && c.Stdin != \"\" {\n\t\treturn Failed{Name: c.Name, Reason: \"PTY command cannot specify buffered Stdin; write to PTY directly\"}\n\t}",
       "rule": "StartWithPTY and SpawnWithPTY refuse a command with non-empty Stdin as Go's MemSessions does (PTY command cannot specify buffered Stdin; write to PTY directly), instead of accepting it and attaching the program to the terminal.",
       "killers": [
-        "std/exec:law:MemPTYProcsAgreeWithGo"
+        "std/exec:law:SessionAgreesWithRecordedGo"
       ]
     },
     {
@@ -190,7 +191,7 @@
       "to": "\t\t\tmemDetachedComplete(t, pid, start, 0, 0)",
       "rule": "Kill ends a live memory process with status 137 and signal 9, as Go's MemSessions.Kill does, so a poll after it reports Exited(137, 9), not Exited(0, 0).",
       "killers": [
-        "std/exec:law:MemDetachedOutcomesAgreeWithGo",
+        "std/exec:law:SessionAgreesWithRecordedGo",
         "std/exec:law:MemNativeSessionsAgreeWithGo"
       ]
     },
@@ -215,6 +216,7 @@
       "to": "\tlet e = p.ops.resize(s.fd, ws.Cols, ws.Rows, ws.XPixels, ws.YPixels)",
       "rule": "Resize passes rows and columns to the kernel in their own order as Go's PTY.Resize does, instead of swapping them.",
       "killers": [
+        "std/exec:law:SessionAgreesWithRecordedGo",
         "std/exec:law:PTYViaAgreesWithGo"
       ],
       "anchor": {
