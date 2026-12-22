@@ -58,14 +58,18 @@ type AssertSummary {
 	Judged   int,
 }
 
+// assertCandidate is a top-level test: its package, its name, and its index
+// among the package's checked functions (check/expr's Fns), by which its
+// program is entered: an operation type's member law may carry its name.
 type assertCandidate {
 	pkg  string,
 	name string,
+	fn   int,
 }
 
 func selectTests(d expr.Dep, pkgPath string) []assertCandidate {
 	let mut out = []assertCandidate{}
-	for f in d.K.Fns {
+	for i, f in d.K.Fns {
 		if !expr.IsOwn(f) || f.SelfArity > 0 {
 			continue
 		}
@@ -85,9 +89,33 @@ func selectTests(d expr.Dep, pkgPath string) []assertCandidate {
 		if name == "" {
 			continue
 		}
-		out = out.Append(assertCandidate{pkg: pkgPath, name: name})
+		out = out.Append(assertCandidate{pkg: pkgPath, name: name, fn: i})
 	}
 	out
+}
+
+// assertsTestAt is the index of the test name among the checked functions
+// of prog's package pkg; refused when pkg has no such test.
+func assertsTestAt(prog load.Program, pkg string, name string) int fails fromcheck.Refused {
+	for dep in prog.Loaded {
+		if dep.Path == pkg {
+			for c in selectTests(dep, pkg) {
+				if c.name == name {
+					return c.fn
+				}
+			}
+		}
+	}
+	fail fromcheck.Refused{Why: "no test \(name) in \(pkg)"}
+}
+
+// assertsNativeProgram is the program of the test name of pkg that
+// assertNative links, lowered from the packages it reaches alone.
+func assertsNativeProgram(loaded Loaded, pkg string, name string) mir.Program fails fromcheck.Refused {
+	let prog = trimProgram(loaded, pkg)
+	let mut pb = fromcheck.NewPb(prog, true)
+	fromcheck.SetRows(&pb, loaded.Rows)
+	try fromcheck.LawProgramOn(&pb, pkg, try assertsTestAt(prog, pkg, name))
 }
 
 // assertFailValueText formats an RFail result's escaped failure value
@@ -101,7 +129,7 @@ func assertFailValueText(prog mir.Program, r interp.Result) string {
 }
 
 func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder string, host option.Option[LawHost]) AssertResult {
-	let prog0 = fromcheck.ProgramOn(pb, c.pkg, c.name) catch {
+	let prog0 = fromcheck.LawProgramOn(pb, c.pkg, c.fn) catch {
 	case fromcheck.Refused as rf:
 		return AssertResult{Pkg: c.pkg, Name: c.name, Status: AssertRefused, Msg: rf.Why, Folder: folder}
 	}
@@ -126,6 +154,85 @@ func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder stri
 		}
 	}
 	assertsVerdict(c, prog, preR, dir)
+}
+
+// assertsNamesakeSource is a package with a test N, which holds when passes,
+// and an operation type whose member law, named lawName, holds when the test
+// does not; the test is declared first when testFirst.
+func assertsNamesakeSource(passes bool, testFirst bool, lawName string) string {
+	let body = "test N {\n\tassert 1 == \(if passes { 1 } else { 2 })\n}\n"
+	let ops = "type T {\n\tGet() int,\n\n\tlaw \(lawName)() { Get() == \(if passes { 4 } else { 3 }) },\n}\n\ntype box {} implements T\n\nfunc Get(_ box) int { 3 }\n"
+	if testFirst { body + "\n" + ops } else { ops + "\n" + body }
+}
+
+// assertsNamesakeImage is the native image RunAssertsNative builds and runs
+// for the one test of loaded, whose run is scripted to end as the test's
+// body does (report its failure's text); None when it built none.
+func assertsNamesakeImage(loaded Loaded, passes bool, report string) option.Option[string] {
+	let mem = fstest.NewMemory()
+	let bin = "/native/assert_0"
+	let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", bin}).WithEnv("PATH", "/usr/bin:/bin")
+	let mut results = Map[string, exec.Result]{}
+	results[exec.Key(cmd)] = if passes { exec.Result{Status: 0, Stdout: "", Stderr: ""} } else { exec.Result{Status: 2, Stdout: "", Stderr: "panic: \(report)\n"} }
+	let sum = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
+		RunAssertsNative(loaded, Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()})
+	}
+	if sum.Results.Len() != 1 || sum.Results[0].Status == AssertDisagree {
+		return option.None
+	}
+	let image = mem.ReadFile(bin) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	option.Some{image}
+}
+
+// ATestNamedAsAMemberLawRunsItsOwnBody: a test N and an operation type's
+// member law T.N, one holding and the other not, in either order of
+// declaration. The test runner and an explored run each give N its own
+// body's verdict, T.N keeps the law's, and the image RunAssertsNative links
+// for N is byte for byte the one it links when the law is named M. Mutants:
+// nb2-laws-asserts-test-enters-by-name,
+// nb2-laws-asserts-explore-enters-by-name,
+// nb2-laws-asserts-native-enters-by-name.
+law ATestNamedAsAMemberLawRunsItsOwnBody(passes bool, testFirst bool) {
+	let loaded = match demoModule(assertsNamesakeSource(passes, testFirst, "N")) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		return false
+	}
+	let twin = match demoModule(assertsNamesakeSource(passes, testFirst, "M")) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		return false
+	}
+	let mem = fstest.NewMemory()
+	let sum = with context { fs.Files: mem, fs.Writes: mem } {
+		RunAsserts(loaded, DefaultOptions(""))
+	}
+	if sum.Results.Len() != 1 {
+		return false
+	}
+	let r = sum.Results[0]
+	let explored = PrepareExplore(loaded.Program, r.Pkg, "N", "") catch {
+	case ExploreRefused:
+		return false
+	}
+	let laws = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	if laws.Results.Len() != 1 {
+		return false
+	}
+	let t = laws.Results[0]
+	let own = if passes { AssertPass } else { AssertFail }
+	let native = match assertsNamesakeImage(loaded, passes, r.Msg) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		return false
+	}
+	r.Status == own && explored.Run([]string{}, 0).Status == own && t.Label == "law T.N for box" && t.InterpStatus == (if passes { VDisagree } else { VHolds }) && assertsNamesakeImage(twin, passes, r.Msg) == option.Some{native}
 }
 
 // assertsPreRun runs the test program prog in the pre-SSA interpreter:
@@ -442,7 +549,7 @@ func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag st
 	if opts.NativeDir == "" || opts.RuntimeObjs.Len() == 0 {
 		return ""
 	}
-	let prog = fromcheck.Program(trimProgram(loaded, r.Pkg), r.Pkg, r.Name, loaded.Rows) catch {
+	let prog = assertsNativeProgram(loaded, r.Pkg, r.Name) catch {
 	case fromcheck.Refused:
 		return ""
 	}
@@ -723,7 +830,7 @@ law UncaughtTryAndCustomHarnessFailureReportCleanly(code int where -50 <= code &
 
 // ExploreCase is a test lowered for explored runs: its package and name,
 // its program with its ambient, and its step budget.
-type ExploreCase { Pkg string, Name string, prog mir.Program, args []interp.V, steps int }
+type ExploreCase { Pkg string, Name string, fn int, prog mir.Program, args []interp.V, steps int }
 
 // ExploreRefused is a test that cannot be explored, and why.
 type ExploreRefused { Why string }
@@ -761,12 +868,16 @@ func PrepareExplore(prog load.Program, pkg string, name string, externs string) 
 	}
 	let mut pb = fromcheck.NewPb(prog, false)
 	fromcheck.SetRows(&pb, rows)
-	let prog0 = fromcheck.ProgramOn(&pb, pkg, name) catch {
+	let fn = assertsTestAt(prog, pkg, name) catch {
+	case fromcheck.Refused as rf:
+		return ExploreRefused{rf.Why}
+	}
+	let prog0 = fromcheck.LawProgramOn(&pb, pkg, fn) catch {
 	case fromcheck.Refused as rf:
 		return ExploreRefused{rf.Why}
 	}
 	let (p, args) = caseAmbient(prog0, "ergo-case-1")
-	ExploreCase{Pkg: pkg, Name: name, prog: p, args: args, steps: DefaultStepBudget}
+	ExploreCase{Pkg: pkg, Name: name, fn: fn, prog: p, args: args, steps: DefaultStepBudget}
 }
 
 // Run runs c once: force's spawn paths picked first, then a random pick
@@ -777,7 +888,7 @@ func Run(c ExploreCase, force []string, seed uint64) ExploredRun {
 	if x.Diverged != "" {
 		return ExploredRun{Status: AssertFail, Msg: "the test is not deterministic under the scheduler: " + x.Diverged, Picks: x.Picks, Diverged: x.Diverged, Points: x.Points}
 	}
-	let v = assertsVerdict(assertCandidate{pkg: c.Pkg, name: c.Name}, c.prog, x.R, "")
+	let v = assertsVerdict(assertCandidate{pkg: c.Pkg, name: c.Name, fn: c.fn}, c.prog, x.R, "")
 	ExploredRun{Status: v.Status, Msg: v.Msg, Picks: x.Picks, Diverged: "", Points: x.Points}
 }
 
