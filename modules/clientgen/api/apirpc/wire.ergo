@@ -1,0 +1,34 @@
+import rpc
+import github.com/cevr/ergo/modules/clientgen/api
+import github.com/cevr/ergo/modules/clientgen/api/apiapi
+
+// Request is one call of api.Api: the hub's Request, a variant per
+// operation whose fields are the operation's parameters, so its payload is
+// the variant's JSON. Each variant is named here too.
+type Request = apiapi.Request
+
+type SliceRequest = apiapi.SliceRequest
+
+type EmitRequest = apiapi.EmitRequest
+
+func exactApiSliced(v api.Sliced) fails rpc.Unrepresentable {
+	exactInt(v.Kept) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("kept", u)
+	}
+	exactInt(v.Of) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("of", u)
+	}
+}
+
+func exactInt(v int) fails rpc.Unrepresentable {
+	try rpc.Exact("", int64(v))
+}
+
+func exactApiEmitted(v api.Emitted) fails rpc.Unrepresentable {
+	exactInt(v.Files) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("files", u)
+	}
+}
