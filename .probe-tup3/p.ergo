@@ -1,0 +1,84 @@
+import sync
+
+// law-exempt: a probe's tape.
+type tape {
+	Log() sync.Ref[[]int],
+}
+
+type fixed { log sync.Ref[[]int] } implements tape
+
+func Log(t fixed) sync.Ref[[]int] { t.log }
+
+type Of[T] {}
+
+type NoArgs {}
+
+type FOp[A, G] { op string, faults []string, log sync.Ref[[]int] }
+
+func NewFOp[A, G](op string, faults []string) FOp[A, G] needs tape {
+	FOp[A, G]{op: op, faults: faults, log: tape.Log()}
+}
+
+func Wrap[A, G, T, E](r FOp[A, G], inner func() T fails E, failWith func(idx int) T fails E) T fails E {
+	if r.log.Get().Len() == 0 {
+		return try inner()
+	}
+	try failWith(0)
+}
+
+func Draw[A, G](r FOp[A, G], n uint64) uint64 {
+	let ls = r.log.Get()
+	if ls[0] < 0 {
+		r.log.Set(ls.Append(int(n)))
+		return n
+	}
+	let s = (ls[0]*1103515245 + 12345) % 2147483648
+	r.log.Set([]int{s}.Concat(ls[1:ls.Len()]).Append(int(n)))
+	uint64(s/65536) % n
+}
+
+type W[S] derive Provider(Of[S](), Of[FOp](), Of[NoArgs]())
+
+func draws(l sync.Ref[[]int]) string {
+	let mut out = ""
+	let ls = l.Get()
+	for i in 1..ls.Len() {
+		out = out + " \(ls[i])"
+	}
+	out
+}
+
+type pr (int, string)
+
+type f2 { X pr }
+
+type f1 { X f2 }
+
+type fF { X f1 }
+
+// law-exempt: a probe.
+type capF {
+	OpF() fails fF,
+}
+
+type memF {} implements capF
+
+func OpF(m memF) fails fF {}
+
+func runF(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capF = W[capF](memF)
+		w.OpF() catch {
+		case fF as e:
+			let (a, b) = e.X.X.X
+			out = "\(a) \(b)"
+		}
+	}
+	"F seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test F1 { assert runF(1) == "" }
+
+test F2 { assert runF(2) == "" }

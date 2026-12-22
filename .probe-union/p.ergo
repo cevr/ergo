@@ -1,0 +1,559 @@
+import http
+import option
+import sync
+
+// law-exempt: a probe's tape.
+type tape {
+	Log() sync.Ref[[]int],
+}
+
+type fixed { log sync.Ref[[]int] } implements tape
+
+func Log(t fixed) sync.Ref[[]int] { t.log }
+
+type Of[T] {}
+
+type NoArgs {}
+
+type FOp[A, G] { op string, faults []string, log sync.Ref[[]int] }
+
+func NewFOp[A, G](op string, faults []string) FOp[A, G] needs tape {
+	FOp[A, G]{op: op, faults: faults, log: tape.Log()}
+}
+
+func Wrap[A, G, T, E](r FOp[A, G], inner func() T fails E, failWith func(idx int) T fails E) T fails E {
+	if r.log.Get().Len() == 0 {
+		return try inner()
+	}
+	try failWith(0)
+}
+
+func Draw[A, G](r FOp[A, G], n uint64) uint64 {
+	let ls = r.log.Get()
+	if ls[0] < 0 {
+		r.log.Set(ls.Append(int(n)))
+		return n
+	}
+	let s = (ls[0]*1103515245 + 12345) % 2147483648
+	r.log.Set([]int{s}.Concat(ls[1:ls.Len()]).Append(int(n)))
+	uint64(s/65536) % n
+}
+
+type W[S] derive Provider(Of[S](), Of[FOp](), Of[NoArgs]())
+
+func draws(l sync.Ref[[]int]) string {
+	let mut out = ""
+	let ls = l.Get()
+	for i in 1..ls.Len() {
+		out = out + " \(ls[i])"
+	}
+	out
+}
+
+type a0 { N int }
+
+type a1 { S string }
+
+type a2 { B bool }
+
+type a3 {}
+
+type au = a0 | a1 | a2 | a3
+
+type fA { C au, After int }
+
+func sA(u au) string {
+	match u {
+	case a0 as x: "a0:\(x.N)"
+	case a1 as x: "a1:\(x.S)"
+	case a2 as x: "a2:\(x.B)"
+	case a3: "a3"
+	}
+}
+
+// law-exempt: a probe.
+type capA {
+	OpA() fails fA,
+}
+
+type memA {} implements capA
+
+func OpA(m memA) fails fA {}
+
+func runA(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capA = W[capA](memA)
+		w.OpA() catch {
+		case fA as e:
+			out = sA(e.C) + " after \(e.After)"
+		}
+	}
+	"A seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test A1 { assert runA(1) == "" }
+
+test A2 { assert runA(2) == "" }
+
+test A3 { assert runA(3) == "" }
+
+test A4 { assert runA(4) == "" }
+
+test A5 { assert runA(5) == "" }
+
+type b0 {}
+
+type b1 {}
+
+type b2 {}
+
+type bu = b0 | b1 | b2
+
+type fB { C bu }
+
+func sB(u bu) string {
+	match u {
+	case b0: "b0"
+	case b1: "b1"
+	case b2: "b2"
+	}
+}
+
+// law-exempt: a probe.
+type capB {
+	OpB() fails fB,
+}
+
+type memB {} implements capB
+
+func OpB(m memB) fails fB {}
+
+func runB(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capB = W[capB](memB)
+		w.OpB() catch {
+		case fB as e:
+			out = sB(e.C)
+		}
+	}
+	"B seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test B1 { assert runB(1) == "" }
+
+test B2 { assert runB(2) == "" }
+
+test B3 { assert runB(3) == "" }
+
+type c0 { N int }
+
+type cu = c0
+
+type fC { C cu, After int }
+
+// law-exempt: a probe.
+type capC {
+	OpC() fails fC,
+}
+
+type memC {} implements capC
+
+func OpC(m memC) fails fC {}
+
+func runC(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capC = W[capC](memC)
+		w.OpC() catch {
+		case fC as e:
+			out = "c0:\(e.C.N) after \(e.After)"
+		}
+	}
+	"C seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test C1 { assert runC(1) == "" }
+
+test C2 { assert runC(2) == "" }
+
+type d0 { N int, U au }
+
+type d1 { U au }
+
+type du = d0 | d1
+
+type fD { C du }
+
+func sD(u du) string {
+	match u {
+	case d0 as x: "d0:\(x.N):" + sA(x.U)
+	case d1 as x: "d1:" + sA(x.U)
+	}
+}
+
+// law-exempt: a probe.
+type capD {
+	OpD() fails fD,
+}
+
+type memD {} implements capD
+
+func OpD(m memD) fails fD {}
+
+func runD(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capD = W[capD](memD)
+		w.OpD() catch {
+		case fD as e:
+			out = sD(e.C)
+		}
+	}
+	"D seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test D1 { assert runD(1) == "" }
+
+test D2 { assert runD(2) == "" }
+
+test D3 { assert runD(3) == "" }
+
+test D4 { assert runD(4) == "" }
+
+type e0 { N int }
+
+type eu = bu | e0
+
+type fE { C eu }
+
+func sE(u eu) string {
+	match u {
+	case b0: "b0"
+	case b1: "b1"
+	case b2: "b2"
+	case e0 as x: "e0:\(x.N)"
+	}
+}
+
+// law-exempt: a probe.
+type capE {
+	OpE() fails fE,
+}
+
+type memE {} implements capE
+
+func OpE(m memE) fails fE {}
+
+func runE(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capE = W[capE](memE)
+		w.OpE() catch {
+		case fE as e:
+			out = sE(e.C)
+		}
+	}
+	"E seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test E1 { assert runE(1) == "" }
+
+test E2 { assert runE(2) == "" }
+
+test E3 { assert runE(3) == "" }
+
+test E4 { assert runE(4) == "" }
+
+type g2 { U au, N int }
+
+type g1 { X g2 }
+
+type fG { X g1 }
+
+// law-exempt: a probe.
+type capG {
+	OpG() fails fG,
+}
+
+type memG {} implements capG
+
+func OpG(m memG) fails fG {}
+
+func runG(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capG = W[capG](memG)
+		w.OpG() catch {
+		case fG as e:
+			out = sA(e.X.X.U) + " \(e.X.X.N)"
+		}
+	}
+	"G seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test G1 { assert runG(1) == "" }
+
+test G2 { assert runG(2) == "" }
+
+type h3 { U au, N int }
+
+type h2 { X h3 }
+
+type h1 { X h2 }
+
+type fH { X h1 }
+
+// law-exempt: a probe.
+type capH {
+	OpH() fails fH,
+}
+
+type memH {} implements capH
+
+func OpH(m memH) fails fH {}
+
+func runH(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capH = W[capH](memH)
+		w.OpH() catch {
+		case fH as e:
+			out = "\(e.X.X.X.N) " + sA(e.X.X.X.U)
+		}
+	}
+	"H seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test H1 { assert runH(1) == "" }
+
+type fI { O option.Option[int], P option.Option[string], After int }
+
+func oi(o option.Option[int]) string {
+	match o {
+	case option.Some as x: "some \(x.Value)"
+	case option.None: "none"
+	}
+}
+
+func os(o option.Option[string]) string {
+	match o {
+	case option.Some as x: "some \(x.Value)"
+	case option.None: "none"
+	}
+}
+
+// law-exempt: a probe.
+type capI {
+	OpI() fails fI,
+}
+
+type memI {} implements capI
+
+func OpI(m memI) fails fI {}
+
+func runI(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capI = W[capI](memI)
+		w.OpI() catch {
+		case fI as e:
+			out = oi(e.O) + " " + os(e.P) + " \(e.After)"
+		}
+	}
+	"I seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test I1 { assert runI(1) == "" }
+
+test I2 { assert runI(2) == "" }
+
+test I3 { assert runI(3) == "" }
+
+type j0[T] { V T }
+
+type j1 { S string }
+
+type ju[T] = j0[T] | j1
+
+type fJ[T] { C ju[T] }
+
+func sJ(u ju[int]) string {
+	match u {
+	case j0[int] as x: "j0:\(x.V)"
+	case j1 as x: "j1:\(x.S)"
+	}
+}
+
+// law-exempt: a probe.
+type capJ {
+	OpJ() fails fJ[int],
+}
+
+type memJ {} implements capJ
+
+func OpJ(m memJ) fails fJ[int] {}
+
+func runJ(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capJ = W[capJ](memJ)
+		w.OpJ() catch {
+		case fJ[int] as e:
+			out = sJ(e.C)
+		}
+	}
+	"J seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test J1 { assert runJ(1) == "" }
+
+test J2 { assert runJ(2) == "" }
+
+test J3 { assert runJ(3) == "" }
+
+func sL(u http.Cause) string {
+	match u {
+	case http.Refused as x: "refused " + x.Reason
+	case http.Transport as x: "transport " + x.Reason
+	case http.TooLarge as x: "toolarge \(x.Limit)"
+	case http.Malformed as x: "malformed " + x.Reason
+	}
+}
+
+// law-exempt: a probe.
+type capL {
+	OpL() fails http.RequestFailed,
+}
+
+type memL {} implements capL
+
+func OpL(m memL) fails http.RequestFailed {}
+
+func runL(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capL = W[capL](memL)
+		w.OpL() catch {
+		case http.RequestFailed as e:
+			out = sL(e.Cause)
+		}
+	}
+	"L seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test L1 { assert runL(1) == "" }
+
+test L2 { assert runL(2) == "" }
+
+test L3 { assert runL(3) == "" }
+
+test L4 { assert runL(4) == "" }
+
+
+// law-exempt: a probe.
+type capM {
+	OpM() fails http.InvalidClient,
+}
+
+type memM {} implements capM
+
+func OpM(m memM) fails http.InvalidClient {}
+
+func runM(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capM = W[capM](memM)
+		w.OpM() catch {
+		case http.InvalidClient as e:
+			out = "[" + e.Origin + "][" + e.Reason + "]"
+		}
+	}
+	"M seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test M1 { assert runM(1) == "" }
+
+test M2 { assert runM(2) == "" }
+
+type n0 { Xs []int, U au }
+
+type n1 { D float64 }
+
+type nu = n0 | n1
+
+type fN { C nu, After bool }
+
+func sN(u nu) string {
+	match u {
+	case n0 as x: "n0:\(x.Xs.Len()) " + sA(x.U)
+	case n1 as x: "n1:\(x.D)"
+	}
+}
+
+// law-exempt: a probe.
+type capN {
+	OpN() fails fN,
+}
+
+type memN {} implements capN
+
+func OpN(m memN) fails fN {}
+
+func runN(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capN = W[capN](memN)
+		w.OpN() catch {
+		case fN as e:
+			out = sN(e.C) + " \(e.After)"
+		}
+	}
+	"N seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test N1 { assert runN(1) == "" }
+
+test N2 { assert runN(2) == "" }
+
+test N3 { assert runN(3) == "" }
+
+// law-exempt: a probe.
+type capK {
+	OpK() fails bu,
+}
+
+type memK {} implements capK
+
+func OpK(m memK) fails bu {}
+
+func runK(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { tape: fixed{log: l} } {
+		let w capK = W[capK](memK)
+		w.OpK() catch {
+		case b0: out = "b0"
+		case b1: out = "b1"
+		case b2: out = "b2"
+		}
+	}
+	"K seed \(seed): " + out + " | draws" + draws(l)
+}
+
+test K1 { assert runK(1) == "" }
+
+test K2 { assert runK(2) == "" }

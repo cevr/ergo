@@ -1,0 +1,37 @@
+import sync
+
+// law-exempt: a probe's tape.
+type Tape {
+	Log() sync.Ref[[]int],
+}
+
+type Of[T] {}
+
+type NoArgs {}
+
+type FOp[A, G] { op string, faults []string, log sync.Ref[[]int] }
+
+func NewFOp[A, G](op string, faults []string) FOp[A, G] needs Tape {
+	FOp[A, G]{op: op, faults: faults, log: Tape.Log()}
+}
+
+func Wrap[A, G, T, E](r FOp[A, G], inner func() T fails E, failWith func(idx int) T fails E) T fails E {
+	if r.log.Get().Len() == 0 {
+		return try inner()
+	}
+	try failWith(0)
+}
+
+func Draw[A, G](r FOp[A, G], n uint64) uint64 {
+	let ls = r.log.Get()
+	if ls[0] < 0 {
+		r.log.Set(ls.Append(int(n)))
+		return n
+	}
+	let s = (ls[0]*1103515245 + 12345) % 2147483648
+	r.log.Set([]int{s}.Concat(ls[1:ls.Len()]).Append(int(n)))
+	uint64(s/65536) % n
+}
+
+type W[S] derive Provider(Of[S](), Of[FOp](), Of[NoArgs]())
+

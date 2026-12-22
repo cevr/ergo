@@ -1,0 +1,458 @@
+import http
+import io
+import option
+import os
+import probe/prov
+import sync
+
+type fixed { log sync.Ref[[]int] } implements prov.Tape
+
+func Log(t fixed) sync.Ref[[]int] { t.log }
+
+func draws(l sync.Ref[[]int]) string {
+	let mut out = ""
+	let ls = l.Get()
+	for i in 1..ls.Len() {
+		out = out + " \(ls[i])"
+	}
+	out
+}
+
+type a0 { N int }
+
+type a1 { S string }
+
+type a2 { B bool }
+
+type a3 {}
+
+type au = a0 | a1 | a2 | a3
+
+type fA { C au, After int }
+
+func sA(u au) string {
+	match u {
+	case a0 as x: "a0:\(x.N)"
+	case a1 as x: "a1:\(x.S)"
+	case a2 as x: "a2:\(x.B)"
+	case a3: "a3"
+	}
+}
+
+// law-exempt: a probe.
+type capA {
+	OpA() fails fA,
+}
+
+type memA {} implements capA
+
+func OpA(m memA) fails fA {}
+
+func runA(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capA = prov.W[capA](memA)
+		w.OpA() catch {
+		case fA as e:
+			out = sA(e.C) + " after \(e.After)"
+		}
+	}
+	"A seed \(seed): " + out + " | draws" + draws(l)
+}
+
+type b0 {}
+
+type b1 {}
+
+type b2 {}
+
+type bu = b0 | b1 | b2
+
+type fB { C bu }
+
+func sB(u bu) string {
+	match u {
+	case b0: "b0"
+	case b1: "b1"
+	case b2: "b2"
+	}
+}
+
+// law-exempt: a probe.
+type capB {
+	OpB() fails fB,
+}
+
+type memB {} implements capB
+
+func OpB(m memB) fails fB {}
+
+func runB(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capB = prov.W[capB](memB)
+		w.OpB() catch {
+		case fB as e:
+			out = sB(e.C)
+		}
+	}
+	"B seed \(seed): " + out + " | draws" + draws(l)
+}
+
+type c0 { N int }
+
+type cu = c0
+
+type fC { C cu, After int }
+
+// law-exempt: a probe.
+type capC {
+	OpC() fails fC,
+}
+
+type memC {} implements capC
+
+func OpC(m memC) fails fC {}
+
+func runC(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capC = prov.W[capC](memC)
+		w.OpC() catch {
+		case fC as e:
+			out = "c0:\(e.C.N) after \(e.After)"
+		}
+	}
+	"C seed \(seed): " + out + " | draws" + draws(l)
+}
+
+type d0 { N int, U au }
+
+type d1 { U au }
+
+type du = d0 | d1
+
+type fD { C du }
+
+func sD(u du) string {
+	match u {
+	case d0 as x: "d0:\(x.N):" + sA(x.U)
+	case d1 as x: "d1:" + sA(x.U)
+	}
+}
+
+// law-exempt: a probe.
+type capD {
+	OpD() fails fD,
+}
+
+type memD {} implements capD
+
+func OpD(m memD) fails fD {}
+
+func runD(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capD = prov.W[capD](memD)
+		w.OpD() catch {
+		case fD as e:
+			out = sD(e.C)
+		}
+	}
+	"D seed \(seed): " + out + " | draws" + draws(l)
+}
+
+type e0 { N int }
+
+type eu = bu | e0
+
+type fE { C eu }
+
+func sE(u eu) string {
+	match u {
+	case b0: "b0"
+	case b1: "b1"
+	case b2: "b2"
+	case e0 as x: "e0:\(x.N)"
+	}
+}
+
+// law-exempt: a probe.
+type capE {
+	OpE() fails fE,
+}
+
+type memE {} implements capE
+
+func OpE(m memE) fails fE {}
+
+func runE(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capE = prov.W[capE](memE)
+		w.OpE() catch {
+		case fE as e:
+			out = sE(e.C)
+		}
+	}
+	"E seed \(seed): " + out + " | draws" + draws(l)
+}
+
+type g2 { U au, N int }
+
+type g1 { X g2 }
+
+type fG { X g1 }
+
+// law-exempt: a probe.
+type capG {
+	OpG() fails fG,
+}
+
+type memG {} implements capG
+
+func OpG(m memG) fails fG {}
+
+func runG(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capG = prov.W[capG](memG)
+		w.OpG() catch {
+		case fG as e:
+			out = sA(e.X.X.U) + " \(e.X.X.N)"
+		}
+	}
+	"G seed \(seed): " + out + " | draws" + draws(l)
+}
+
+type h3 { U au, N int }
+
+type h2 { X h3 }
+
+type h1 { X h2 }
+
+type fH { X h1 }
+
+// law-exempt: a probe.
+type capH {
+	OpH() fails fH,
+}
+
+type memH {} implements capH
+
+func OpH(m memH) fails fH {}
+
+func runH(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capH = prov.W[capH](memH)
+		w.OpH() catch {
+		case fH as e:
+			out = "\(e.X.X.X.N) " + sA(e.X.X.X.U)
+		}
+	}
+	"H seed \(seed): " + out + " | draws" + draws(l)
+}
+
+type fI { O option.Option[int], P option.Option[string], After int }
+
+func oi(o option.Option[int]) string {
+	match o {
+	case option.Some as x: "some \(x.Value)"
+	case option.None: "none"
+	}
+}
+
+func ost(o option.Option[string]) string {
+	match o {
+	case option.Some as x: "some \(x.Value)"
+	case option.None: "none"
+	}
+}
+
+// law-exempt: a probe.
+type capI {
+	OpI() fails fI,
+}
+
+type memI {} implements capI
+
+func OpI(m memI) fails fI {}
+
+func runI(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capI = prov.W[capI](memI)
+		w.OpI() catch {
+		case fI as e:
+			out = oi(e.O) + " " + ost(e.P) + " \(e.After)"
+		}
+	}
+	"I seed \(seed): " + out + " | draws" + draws(l)
+}
+
+type j0[T] { V T }
+
+type j1 { S string }
+
+type ju[T] = j0[T] | j1
+
+type fJ[T] { C ju[T] }
+
+func sJ(u ju[int]) string {
+	match u {
+	case j0[int] as x: "j0:\(x.V)"
+	case j1 as x: "j1:\(x.S)"
+	}
+}
+
+// law-exempt: a probe.
+type capJ {
+	OpJ() fails fJ[int],
+}
+
+type memJ {} implements capJ
+
+func OpJ(m memJ) fails fJ[int] {}
+
+func runJ(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capJ = prov.W[capJ](memJ)
+		w.OpJ() catch {
+		case fJ[int] as e:
+			out = sJ(e.C)
+		}
+	}
+	"J seed \(seed): " + out + " | draws" + draws(l)
+}
+
+func sL(u http.Cause) string {
+	match u {
+	case http.Refused as x: "refused " + x.Reason
+	case http.Transport as x: "transport " + x.Reason
+	case http.TooLarge as x: "toolarge \(x.Limit)"
+	case http.Malformed as x: "malformed " + x.Reason
+	}
+}
+
+// law-exempt: a probe.
+type capL {
+	OpL() fails http.RequestFailed,
+}
+
+type memL {} implements capL
+
+func OpL(m memL) fails http.RequestFailed {}
+
+func runL(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capL = prov.W[capL](memL)
+		w.OpL() catch {
+		case http.RequestFailed as e:
+			out = sL(e.Cause)
+		}
+	}
+	"L seed \(seed): " + out + " | draws" + draws(l)
+}
+
+
+// law-exempt: a probe.
+type capM {
+	OpM() fails http.InvalidClient,
+}
+
+type memM {} implements capM
+
+func OpM(m memM) fails http.InvalidClient {}
+
+func runM(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capM = prov.W[capM](memM)
+		w.OpM() catch {
+		case http.InvalidClient as e:
+			out = "[" + e.Origin + "][" + e.Reason + "]"
+		}
+	}
+	"M seed \(seed): " + out + " | draws" + draws(l)
+}
+
+type n0 { Xs []int, U au }
+
+type n1 { D float64 }
+
+type nu = n0 | n1
+
+type fN { C nu, After bool }
+
+func sN(u nu) string {
+	match u {
+	case n0 as x: "n0:\(x.Xs.Len()) " + sA(x.U)
+	case n1 as x: "n1:\(x.D)"
+	}
+}
+
+// law-exempt: a probe.
+type capN {
+	OpN() fails fN,
+}
+
+type memN {} implements capN
+
+func OpN(m memN) fails fN {}
+
+func runN(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capN = prov.W[capN](memN)
+		w.OpN() catch {
+		case fN as e:
+			out = sN(e.C) + " \(e.After)"
+		}
+	}
+	"N seed \(seed): " + out + " | draws" + draws(l)
+}
+
+// law-exempt: a probe.
+type capK {
+	OpK() fails bu,
+}
+
+type memK {} implements capK
+
+func OpK(m memK) fails bu {}
+
+func runK(seed int) string {
+	let l = sync.NewRef[[]int]([]int{seed})
+	let mut out = "ran"
+	with context { prov.Tape: fixed{log: l} } {
+		let w capK = prov.W[capK](memK)
+		w.OpK() catch {
+		case b0: out = "b0"
+		case b1: out = "b1"
+		case b2: out = "b2"
+		}
+	}
+	"K seed \(seed): " + out + " | draws" + draws(l)
+}
+
+
+func main() needs os.Ambient {
+	let out = io.NewHost()
+	let n = os.NewHost().Args().Len()
+	out.Println(runB(n + -1))
+}
