@@ -14763,7 +14763,7 @@ func strconv__Itoa(n int) string {
 
 func strconv__formatDecimal(u uint64, neg bool) string {
 	if (!neg) && (u < uint64(100)) {
-		v := strconv__smallText(ergo.Narrow[int, uint64](u, "int", "std/strconv/native.ergo:1073:20"))
+		v := strconv__smallText(ergo.Narrow[int, uint64](u, "int", "std/strconv/native.ergo:1331:20"))
 		return v
 	}
 	var a [32]uint8 = [32]uint8{}
@@ -14788,7 +14788,7 @@ func strconv__formatDecimal(u uint64, neg bool) string {
 		a[((i - int(8)) & int(31))] = ergo.Let(strconv__smalls)[x3]
 		i = (i - int(8))
 	}
-	var x uint32 = ergo.Narrow[uint32, uint64](v_1, "uint32", "std/strconv/native.ergo:1097:14")
+	var x uint32 = ergo.Narrow[uint32, uint64](v_1, "uint32", "std/strconv/native.ergo:1355:14")
 	if x >= uint32(10000) {
 		var x10_1 uint32 = (x % uint32(10000))
 		x = (x / uint32(10000))
@@ -14812,7 +14812,7 @@ func strconv__formatDecimal(u uint64, neg bool) string {
 		a[((i - int(2)) & int(31))] = ergo.Let(strconv__smalls)[(int(x) * int(2))]
 		i = (i - int(2))
 	} else {
-		a[((i - int(1)) & int(31))] = ergo.Narrow[uint8, uint32]((uint32(48) + x), "byte", "std/strconv/native.ergo:1121:17")
+		a[((i - int(1)) & int(31))] = ergo.Narrow[uint8, uint32]((uint32(48) + x), "byte", "std/strconv/native.ergo:1379:17")
 		i = (i - int(1))
 	}
 	if neg {
@@ -14827,7 +14827,7 @@ func strconv__magnitude(n int64) uint64 {
 	if n < int64(0) {
 		return (uint64(0) - uint64(n))
 	}
-	return ergo.Narrow[uint64, int64](n, "uint64", "std/strconv/native.ergo:76:2")
+	return ergo.Narrow[uint64, int64](n, "uint64", "std/strconv/native.ergo:77:2")
 }
 
 type json__scan struct {
@@ -19145,7 +19145,7 @@ func (s *json__scan) digitRun() int {
 func strconv__appendEscapedRune(out []uint8, r int32, quote_1 uint8) []uint8 {
 	if (r == int32(quote_1)) || (r == int32(92)) {
 		v := ergo__Append[uint8](slices.Clip(out), uint8(92))
-		v_1 := ergo__Append[uint8](v, ergo.Narrow[uint8, int32](r, "byte", "std/strconv/native.ergo:653:34"))
+		v_1 := ergo__Append[uint8](v, ergo.Narrow[uint8, int32](r, "byte", "std/strconv/native.ergo:654:34"))
 		return v_1
 	}
 	v_2 := strconv__isPrint(r)
@@ -19178,7 +19178,7 @@ func strconv__appendEscapedRune(out []uint8, r int32, quote_1 uint8) []uint8 {
 	}
 	if (r < int32(32)) || (r == int32(127)) {
 		v_11 := ergo.StringsBuilderAppend(slices.Clip(out), "\\x")
-		v_12 := ergo__strconv__appendHexOwned(v_11, ergo.Narrow[uint64, int32](r, "uint64", "std/strconv/native.ergo:680:45"), int(2))
+		v_12 := ergo__strconv__appendHexOwned(v_11, ergo.Narrow[uint64, int32](r, "uint64", "std/strconv/native.ergo:681:45"), int(2))
 		return v_12
 	}
 	var v_13 int32
@@ -19195,11 +19195,11 @@ func strconv__appendEscapedRune(out []uint8, r int32, quote_1 uint8) []uint8 {
 	var v_16 int32 = v_13
 	if v_16 < int32(65536) {
 		v_17 := ergo.StringsBuilderAppend(slices.Clip(out), "\\u")
-		v_18 := ergo__strconv__appendHexOwned(v_17, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:684:45"), int(4))
+		v_18 := ergo__strconv__appendHexOwned(v_17, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:685:45"), int(4))
 		return v_18
 	}
 	v_19 := ergo.StringsBuilderAppend(slices.Clip(out), "\\U")
-	v_20 := ergo__strconv__appendHexOwned(v_19, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:686:37"), int(8))
+	v_20 := ergo__strconv__appendHexOwned(v_19, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:687:37"), int(8))
 	return v_20
 }
 
@@ -19207,7 +19207,7 @@ func ergo__strconv__appendHexOwned(out []uint8, v uint64, n int) []uint8 {
 	var o []uint8 = out
 	var k int = (n - int(1))
 	for k >= int(0) {
-		o = ergo__Append[uint8](o, strconv__lowerhex[int(((v>>ergo.Narrow[uint64, int]((int(4)*k), "uint64", "std/strconv/native.ergo:643:33"))&uint64(15)))])
+		o = ergo__Append[uint8](o, strconv__lowerhex[int(((v>>ergo.Narrow[uint64, int]((int(4)*k), "uint64", "std/strconv/native.ergo:644:33"))&uint64(15)))])
 		k = (k - int(1))
 	}
 	return o

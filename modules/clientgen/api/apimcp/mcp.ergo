@@ -1,0 +1,253 @@
+import ergoapi api
+import json
+import mcp
+import rpc
+import scope
+import github.com/cevr/ergo/modules/clientgen/api
+import github.com/cevr/ergo/modules/clientgen/api/apiapi
+import github.com/cevr/ergo/modules/clientgen/emit
+
+// Request is one call of api.Api: the hub's Request.
+type Request = apiapi.Request
+
+func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+// Names are the tools' names, one per operation of api.Api, in its order.
+let Names = []string{"slice", "emit"}
+
+// Description is what the tool name does: its operation's doc comment,
+// or its signature (the hub's Doc).
+func Description(name string) string {
+	match name {
+	case "slice":
+		apiapi.Doc(apiapi.SliceOp)
+	case "emit":
+		apiapi.Doc(apiapi.EmitOp)
+	case _:
+		""
+	}
+}
+
+// Input is the JSON schema of the tool name's arguments (the hub's
+// Schema; an object schema with no properties for a name that is no
+// tool's).
+func Input(name string) json.Value {
+	match name {
+	case "slice":
+		apiapi.Schema(apiapi.SliceOp)
+	case "emit":
+		apiapi.Schema(apiapi.EmitOp)
+	case _:
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
+	}
+}
+
+// Call is the Request that a call of the tool name with arguments asks
+// for: arguments that are not the tool's fail ToolError, a name that is
+// no tool's UnknownTool.
+func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.UnknownTool {
+	let text = match name {
+	case "slice":
+		rpc.Tagged("SliceRequest", textOf(arguments))
+	case "emit":
+		rpc.Tagged("EmitRequest", textOf(arguments))
+	case _:
+		return mcp.UnknownTool{Name: name}
+	}
+	rpc.Decode[Request]("arguments of "+name, text) catch {
+	case rpc.Transport as e:
+		return mcp.ToolError{Message: e.Reason}
+	}
+}
+
+// Arguments is the tool and the arguments that ask for r: Call reads
+// them as r again.
+func Arguments(r Request) (string, json.Value) {
+	match r {
+	case apiapi.SliceRequest as x:
+		("slice", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case apiapi.EmitRequest as x:
+		("emit", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	}
+}
+
+// Show is the outcome o as a tool's answer: its value as JSON (null for
+// none), or its typed failure as a ToolError whose message is the
+// failure's tagged JSON.
+func Show(o apiapi.Outcome) json.Value fails mcp.ToolError {
+	match o {
+	case apiapi.Done as done:
+		match done.Reply {
+		case apiapi.SliceReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.EmitReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		}
+	case apiapi.Rejected as rejected:
+		match rejected.Failure {
+		case apiapi.Unreadable as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Unreadable", rpc.Encode(failure.E))}
+		case apiapi.Unwritable as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Unwritable", rpc.Encode(failure.E))}
+		case apiapi.NotJSON as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NotJSON", rpc.Encode(failure.E))}
+		case apiapi.NotModel as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NotModel", rpc.Encode(failure.E))}
+		case apiapi.NotOperation as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NotOperation", rpc.Encode(failure.E))}
+		case apiapi.NoOperation as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NoOperation", rpc.Encode(failure.E))}
+		case apiapi.NoProvider as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NoProvider", rpc.Encode(failure.E))}
+		case apiapi.Drifted as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Drifted", rpc.Encode(failure.E))}
+		case apiapi.Refused as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Refused", rpc.Encode(failure.E))}
+		}
+	}
+}
+
+// Answer answers r through the hub's Call on the bound api.Api (Show).
+func Answer(r Request) json.Value fails mcp.ToolError needs api.Api {
+	try Show(apiapi.Call(r))
+}
+
+// ReadAnswer is the outcome of r that a tool's result says: its value's
+// JSON, or, when it is an error, an admitted failure's tagged JSON.
+// Invalid or missing replies fail Transport, outside the operation's own row.
+func ReadAnswer(r Request, result mcp.Called) apiapi.Outcome fails rpc.Transport {
+	if result.Content.Len() != 1 {
+		return rpc.Transport{Reason: "a tool answered \(result.Content.Len()) blocks, not one"}
+	}
+	let text = result.Content[0].Text
+	if !result.IsError {
+		match r {
+		case apiapi.SliceRequest:
+			let v = try rpc.Decode[api.Sliced]("value", text)
+			apiapi.Done{Reply: apiapi.SliceReply{Value: v}}
+		case apiapi.EmitRequest:
+			let v = try rpc.Decode[api.Emitted]("value", text)
+			apiapi.Done{Reply: apiapi.EmitReply{Value: v}}
+		}
+	} else {
+		match r {
+		case apiapi.SliceRequest:
+			match rpc.TagOf(text) {
+			case "Unreadable":
+				let e = try rpc.Decode[api.Unreadable]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Unreadable{E: e}}
+			case "Unwritable":
+				let e = try rpc.Decode[api.Unwritable]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Unwritable{E: e}}
+			case "NotJSON":
+				let e = try rpc.Decode[api.NotJSON]("failure", text)
+				apiapi.Rejected{Failure: apiapi.NotJSON{E: e}}
+			case "NotModel":
+				let e = try rpc.Decode[api.NotModel]("failure", text)
+				apiapi.Rejected{Failure: apiapi.NotModel{E: e}}
+			case "NotOperation":
+				let e = try rpc.Decode[api.NotOperation]("failure", text)
+				apiapi.Rejected{Failure: apiapi.NotOperation{E: e}}
+			case "NoOperation":
+				let e = try rpc.Decode[api.NoOperation]("failure", text)
+				apiapi.Rejected{Failure: apiapi.NoOperation{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool slice answered an undeclared failure: " + text}
+			}
+		case apiapi.EmitRequest:
+			match rpc.TagOf(text) {
+			case "Unreadable":
+				let e = try rpc.Decode[api.Unreadable]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Unreadable{E: e}}
+			case "Unwritable":
+				let e = try rpc.Decode[api.Unwritable]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Unwritable{E: e}}
+			case "NotJSON":
+				let e = try rpc.Decode[api.NotJSON]("failure", text)
+				apiapi.Rejected{Failure: apiapi.NotJSON{E: e}}
+			case "NotModel":
+				let e = try rpc.Decode[api.NotModel]("failure", text)
+				apiapi.Rejected{Failure: apiapi.NotModel{E: e}}
+			case "NoProvider":
+				let e = try rpc.Decode[api.NoProvider]("failure", text)
+				apiapi.Rejected{Failure: apiapi.NoProvider{E: e}}
+			case "Drifted":
+				let e = try rpc.Decode[api.Drifted]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Drifted{E: e}}
+			case "Refused":
+				let e = try rpc.Decode[emit.Refused]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Refused{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool emit answered an undeclared failure: " + text}
+			}
+		}
+	}
+}
+
+func toolOver(name string, answer own func(r Request) apiapi.Outcome) mcp.Tool {
+	mcp.Tool{Name: name, Description: Description(name), Input: Input(name), Call: func(arguments json.Value) json.Value fails mcp.ToolError {
+		let r = Call(name, arguments) catch {
+		case mcp.ToolError as e:
+			return e
+		case mcp.UnknownTool as e:
+			return mcp.ToolError{Message: "no tool is named " + e.Name}
+		}
+		try Show(answer(r))
+	}}
+}
+
+func toolsOver(answer own func(r Request) apiapi.Outcome) []mcp.Tool {
+	let mut out = []mcp.Tool{}
+	for name in Names {
+		out = out.Append(toolOver(name, answer))
+	}
+	out
+}
+
+// Tools are the tools of the api.Api in force, one per operation, in its order.
+func Tools() []mcp.Tool needs api.Api {
+	let held = scope.InForce[api.Api]()
+	toolsOver(func(r Request) apiapi.Outcome {
+		with held { apiapi.Call(r) }
+	})
+}
+
+func carry(c Request, answer own func(c Request) apiapi.Outcome) apiapi.Outcome fails rpc.Transport {
+	let (name, arguments) = Arguments(c)
+	let result = try mcp.CallThrough(mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}, name, arguments)
+	try ReadAnswer(c, result)
+}
+
+// Wire is the protocol as a transport of the hub's calls.
+type Wire {} implements ergoapi.Transport[Request, apiapi.Outcome, rpc.Transport]
+
+// Carry is carry.
+func Carry(w Wire, c Request, answer own func(c Request) apiapi.Outcome) apiapi.Outcome fails rpc.Transport { try carry(c, answer) }
+
+// Agrees: the protocol carries every call and every outcome the call
+// can have unchanged.
+law Agrees(r Request, g apiapi.Given) { ergoapi.Agrees[Request, apiapi.Outcome, rpc.Transport](Wire, r, apiapi.OutcomeOf(r, g)) }
+
+// RoundTrips reports whether Call reads what Arguments writes of r as r.
+func RoundTrips(r Request) bool {
+	let (name, arguments) = Arguments(r)
+	let back = Call(name, arguments) catch {
+	case mcp.ToolError, mcp.UnknownTool:
+		return false
+	}
+	back == r
+}
+
+// FitsSchema reports whether the arguments that ask for r fit the
+// schema their tool lists.
+func FitsSchema(r Request) bool {
+	let (name, arguments) = Arguments(r)
+	mcp.Conforms(Input(name), arguments)
+}
+
+// ArgumentsRoundTrip: Call reads what Arguments writes as the same Request.
+law ArgumentsRoundTrip(r Request) { RoundTrips(r) }
+
+// ArgumentsFitTheSchema: the arguments of every Request fit the schema
+// of their tool.
+law ArgumentsFitTheSchema(r Request) { FitsSchema(r) }

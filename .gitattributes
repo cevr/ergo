@@ -24,6 +24,13 @@ internal/lawledger/testdata/runners.txt merge=ergo-lines
 internal/stage0/check/testdata/provenance-manifest.txt merge=ergo-lines
 std/std-red.txt merge=ergo-lines
 compiler/nb2/testdata/agree-programs.txt merge=ergo-lines
+# the Go left in the tree and the files of its frozen folders: a row or a
+# path per line, read as a set (compiler/hygiene/go_left.ergo: the longest
+# glob owns a file, wherever its row stands), so two lanes that each delete
+# Go merge to both deletions. A row two lanes edit apart stays twice, and
+# the go-left rule names it.
+compiler/hygiene/testdata/go-left.txt merge=ergo-lines
+compiler/hygiene/testdata/go-frozen.txt merge=ergo-lines
 # group ratchets in the root: one group per line, so two lanes that each
 # add or remove groups merge to both; a key that holds no group is its own
 # "PATHS group" line.
@@ -65,5 +72,13 @@ internal/stage0front/stdsnap/std.snap merge=ergo-derived
 # (the hooks' budget, PatchHooksBudgeted) and merges as text.
 toolchain/ir/lock merge=ergo-derived
 toolchain/ir/go1.27.0.patch merge=ergo-derived
+# derived: the runtime tables a Linux host makes again from the merged C
+# sources, by `sh compiler/nativert/prebuilt.sh`; the darwin live digest is
+# a hash of those sources, which every host writes. prebuilt_darwin_arm64.ergo
+# has no class: only a darwin/arm64 Mac makes it, so it merges as text.
 compiler/nativert/prebuilt_linux_amd64.ergo merge=ergo-derived
+compiler/nativert/prebuilt_linux_amd64_hosted.ergo merge=ergo-derived
+compiler/nativert/prebuilt_linux_arm64.ergo merge=ergo-derived
+compiler/nativert/prebuilt_linux_arm64_hosted.ergo merge=ergo-derived
+compiler/nativert/prebuilt_darwin_arm64_live.ergo merge=ergo-derived
 internal/stage0/stdlib/testdata/goshare.ratchet merge=ergo-lines

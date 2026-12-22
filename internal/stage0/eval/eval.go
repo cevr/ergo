@@ -263,6 +263,15 @@ type Result struct {
 	form caseForm
 	// title is a law's name in its replay command (--law), check.Law.Title.
 	title string
+	// pins is how many pin cases of the law ran (types.md, Laws 16),
+	// before its stored and drawn cases, and pinIdx the pin that refuted
+	// it, from 1 (0: the refuting case is no pin); paste is the line
+	// "pin (…)," that pins a refuted drawn case; overTable and overSource
+	// are an over law's table name and source text (Laws 17). They are
+	// compiler/eval/verdict.ergo LawVerdict's Pins, PinIdx, Paste,
+	// OverTable and OverSource (cases.go, lawclausesOver).
+	pins, pinIdx                 int
+	paste, overTable, overSource string
 	// ShrunkTape is the shrunk draw tape of a refuted drawn property
 	// (PROPERTY-TESTING P8), to persist in ergo.cases.
 	ShrunkTape []uint64
@@ -286,7 +295,13 @@ type Result struct {
 	ranged bool
 }
 
-type Argument struct{ Name, Value string }
+type Argument struct {
+	Name, Value string
+	// inexact says Value is no Ergo literal that reads back as the same
+	// value at its parameter's type (lawclausesLiteral): a refuted drawn
+	// case prints the pin that keeps it unless one of its arguments is.
+	inexact bool
+}
 
 // Report is the evaluation of one checked package.
 type Report struct {
@@ -520,6 +535,9 @@ func runOrdered(pkg *check.Package, b Budget, order mapOrder, pool int64) (rep R
 					if v.Machine == nil {
 						res.form = formOf(v.Evidence)
 					}
+					// The store's key covers the pins' text: the count is
+					// the declaration's (lawclausesPinCount).
+					res.pins = lawclausesPinCount(run.Law)
 					add(res)
 					continue
 				}

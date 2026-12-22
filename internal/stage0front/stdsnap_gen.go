@@ -4,8 +4,8 @@ package stage0front
 
 // embeddedStdSources is the digest of the std sources stdsnap/std.snap
 // was checked from (stdSourcesDigest).
-const embeddedStdSources = "ff95e26e0842abfe912aa800f9796e1c8a565bf216fa37a35be7b2ce4c2915f9"
+const embeddedStdSources = "54bc4a5d85022d4c36abe123191e2446cb8d2433a44db8552696a6374f719683"
 
 // embeddedStdCodec is the fingerprint of the syntax codec stdsnap/std.snap
 // was written under (syntax.CodecFingerprint).
-const embeddedStdCodec = "383103e3c65c64f47ea676cb440ab1db114f379c72987582570e9d0779a7e38c"
+const embeddedStdCodec = "ae4b75ffd2498220c50c30e8c65be0dbe74b5ee1bc0e85f5760adb7782090052"

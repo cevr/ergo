@@ -24,6 +24,10 @@ const lockFile = "toolchain/seed.lock"
 //
 // Blank lines and lines that start with # are comments. Every key but
 // sha256 appears once.
+//
+// The file has a second stanza, from its own seed line, that holds
+// "built-by native": the native seed, which scripts/build-ergo.sh --seed
+// reads. This driver keeps its text and reads nothing of it.
 type seedLock struct {
 	Seed      string
 	Source    string
@@ -32,6 +36,35 @@ type seedLock struct {
 	URL       string            // "" when the seed is only rebuilt from source
 	Platforms []string          // in file order
 	Sums      map[string]string // platform -> sha256, lowercase hex
+	Native    string            // the native seed's stanza as written, "" when the file has none
+}
+
+// cutNative splits a lock into the Go-built seed's lines and the native
+// seed's stanza. A stanza starts at its seed line, or at the comment lines
+// right above it, and is native when it holds a built-by line.
+func cutNative(text string) (goLines, native string) {
+	lines := strings.SplitAfter(text, "\n")
+	start := 0
+	cut := func(end int) {
+		stanza := strings.Join(lines[start:end], "")
+		if strings.Contains("\n"+stanza, "\nbuilt-by ") {
+			native += stanza
+		} else {
+			goLines += stanza
+		}
+		start = end
+	}
+	for i, line := range lines {
+		if !strings.HasPrefix(line, "seed ") {
+			continue
+		}
+		for i > start && strings.HasPrefix(lines[i-1], "#") {
+			i--
+		}
+		cut(i)
+	}
+	cut(len(lines))
+	return goLines, native
 }
 
 func readLock(path string) (seedLock, error) {
@@ -47,7 +80,8 @@ func readLock(path string) (seedLock, error) {
 }
 
 func parseLock(text string) (seedLock, error) {
-	l := seedLock{Sums: map[string]string{}}
+	text, native := cutNative(text)
+	l := seedLock{Sums: map[string]string{}, Native: native}
 	seen := map[string]bool{}
 	for i, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
@@ -132,6 +166,9 @@ func (l seedLock) format() string {
 	}
 	for _, p := range l.Platforms {
 		fmt.Fprintf(&b, "sha256 %s %s\n", p, l.Sums[p])
+	}
+	if l.Native != "" {
+		b.WriteString("\n" + l.Native)
 	}
 	return b.String()
 }

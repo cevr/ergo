@@ -22,7 +22,7 @@ MAP_SRCS = ergo_desc.c ergo_map.c
 # sync.Ref's and std/queue's cells and the closure call they need (NB2-EXTERN), over the
 # descriptors; its laws are ergo_ref_test.c (make test-ref). ergo_task.c's
 # exit stack raises a defect through ergo_unwind.c's boundaries and cells.
-REF_SRCS = ergo_ref.c ergo_queue.c ergo_unwind.c ergo_task.c
+REF_SRCS = ergo_ref.c ergo_queue.c ergo_unwind.c ergo_task.c ergo_sys_fs.c ergo_fs.c
 OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a
@@ -400,11 +400,13 @@ test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test
 # table always holds them): Mach-O's ld refuses an undefined weak
 # reference, which ELF resolves to 0, so ergo_queue.c, ergo_std.c,
 # ergo_task.c and ergo_os_darwin.c's weak scheduler calls must find
-# sched.c's (-Wl,-U,_sym would hide a missing symbol until a call).
+# sched.c's (-Wl,-U,_sym would hide a missing symbol until a call). For the
+# same reason ergo_task.c's link holds ergo_task_fiber.c, whose fiber mains
+# it names, and ergo_tokens.c, whose alarm settling that file names.
 .PHONY: test-darwin-os test-darwin-fs test-darwin-exec test-darwin-net
 
-test-darwin-os: $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c $(SCHED_HDRS)
-	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c -o ergo_os_darwin_test_bin
+test-darwin-os: $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_task_fiber.c ergo_tokens.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c $(SCHED_HDRS)
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_task_fiber.c ergo_tokens.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c -o ergo_os_darwin_test_bin
 	./ergo_os_darwin_test_bin
 	rm -f ergo_os_darwin_test_bin
 
@@ -413,10 +415,18 @@ test-darwin-fs: $(DARWIN_SCHED_SRCS) ergo_sys_fs_darwin.c ergo_fs.c ergo_fs_darw
 	./ergo_fs_darwin_test_bin
 	rm -f ergo_fs_darwin_test_bin
 
-test-darwin-exec: $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c $(SCHED_HDRS)
+# ergo_exec_pipe_darwin.c and ergo_exec_detach_darwin.c call
+# ergo_exec_darwin.c's fork-locked pipe and close, so each links it.
+# ergo_exec_darwin_bound_child.c is the program the memory-bound laws run.
+test-darwin-exec: $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c ergo_exec_darwin_bound_child.c ergo_exec_pipe_darwin.c ergo_exec_pipe_darwin_test.c ergo_exec_detach_darwin.c ergo_exec_detach_darwin_test.c $(SCHED_HDRS)
+	$(CC) $(CFLAGS) ergo_exec_darwin_bound_child.c -o ergo_exec_darwin_bound_child_bin
 	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c -o ergo_exec_darwin_test_bin
 	./ergo_exec_darwin_test_bin
-	rm -f ergo_exec_darwin_test_bin
+	rm -f ergo_exec_darwin_test_bin ergo_exec_darwin_bound_child_bin
+	for t in pipe detach; do \
+		$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_$${t}_darwin.c ergo_exec_$${t}_darwin_test.c -o ergo_exec_$${t}_darwin_test_bin && ./ergo_exec_$${t}_darwin_test_bin || exit 1; \
+		rm -f ergo_exec_$${t}_darwin_test_bin; \
+	done
 
 test-darwin-net: $(DARWIN_SCHED_SRCS) ergo_net_darwin.c ergo_net_darwin_test.c $(SCHED_HDRS)
 	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_net_darwin.c ergo_net_darwin_test.c -o ergo_net_darwin_test_bin
@@ -487,8 +497,8 @@ test-exec-pipe-free: $(FREE_SRCS) ergo_exec_pipe.c ergo_exec_pipe_test.c free_st
 	$(BOUND) ./exec_pipe_test_free_bin
 	rm -f exec_pipe_test_free_bin
 
-test-exec-detach-free: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_fs.c ergo_sys_fs.c ergo_exec_detach.c ergo_exec_detach_test.c free_start.c ergo_rt.h ergo_os.h
-	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_fs.c ergo_sys_fs.c ergo_exec_detach.c free_start.c ergo_exec_detach_test.c -o exec_detach_test_free_bin
+test-exec-detach-free: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_exec_detach.c ergo_exec_detach_test.c free_start.c ergo_rt.h ergo_os.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_exec_detach.c free_start.c ergo_exec_detach_test.c -o exec_detach_test_free_bin
 	$(BOUND) ./exec_detach_test_free_bin
 	rm -f exec_detach_test_free_bin
 

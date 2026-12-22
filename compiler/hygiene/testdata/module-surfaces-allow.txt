@@ -5,11 +5,5 @@
 # is api. The list only shrinks: the change that adds a surface deletes its
 # line, and a line for a surface that is there is a finding.
 modules/cells	api	five demonstration binaries of a UI host; the owner decides libraries case by case (2026-12-21)
-modules/clientgen	api	its command line is written by hand; no Api is declared yet
 modules/fleet	api	its command line is written by hand; no Api is declared yet
 modules/objstore	api	its command line is written by hand; no Api is declared yet
-modules/orchestrate/orchestrate.Api	rpc	the Api has its command line and MCP tools; its RPC is not generated yet
-modules/qualify/qualify.Qualifier	rpc	the Api has its command line and MCP tools; its RPC is not generated yet
-modules/tn1	api	its command line is written by hand; no Api is declared yet
-modules/work/work.Api	mcp	the Api has only its command line; its MCP tools are not generated yet
-modules/work/work.Api	rpc	the Api has only its command line; its RPC is not generated yet

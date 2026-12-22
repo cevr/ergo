@@ -1,0 +1,4012 @@
+import rpc
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestrateapi
+import os/host
+
+// Client is orchestrate.Api over the wire: each operation is one call to the
+// server its Conn names. <Op>Checked fails the wire's failures as typed
+// failures: rpc.Unrepresentable for an int the wire cannot carry (an
+// operation that carries one), rpc.Transport for a lost server, a refused
+// call or an answer that is not the contract's. <Op> provides the
+// operation type, whose row cannot name them, so there they are defects.
+type Client { conn rpc.Conn } implements orchestrate.Api
+
+// NewClient is the orchestrate.Api that conn serves.
+func NewClient(conn rpc.Conn) Client { Client{conn: conn} }
+
+// UnitOpenChecked calls orchestrate.Api's UnitOpen on the server; the wire's failures are
+// typed failures.
+func UnitOpenChecked(client Client, input orchestrate.UnitOpenInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.UnitOpenRequest{Input: input}
+	let text = try rpc.Call(client.conn, "UnitOpen", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnitOpen failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Unit]("value", text)
+	try exactOrchestrateUnit(v)
+	v
+}
+
+// UnitOpen calls orchestrate.Api's UnitOpen on the server, as UnitOpenChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnitOpen(client Client, input orchestrate.UnitOpenInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try UnitOpenChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Unit](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Unit](t)
+	}
+}
+
+// ReceiptRecordChecked calls orchestrate.Api's ReceiptRecord on the server; the wire's failures are
+// typed failures.
+func ReceiptRecordChecked(client Client, input orchestrate.ReceiptRecordInput) orchestrate.Receipt fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.ReceiptRecordRequest{Input: input}
+	try exactReceiptRecordRequest(p)
+	let text = try rpc.Call(client.conn, "ReceiptRecord", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "ReceiptRecord failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Receipt]("value", text)
+	try exactOrchestrateReceipt(v)
+	v
+}
+
+// ReceiptRecord calls orchestrate.Api's ReceiptRecord on the server, as ReceiptRecordChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func ReceiptRecord(client Client, input orchestrate.ReceiptRecordInput) orchestrate.Receipt fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try ReceiptRecordChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Receipt](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Receipt](t)
+	}
+}
+
+// UnitStateChecked calls orchestrate.Api's UnitState on the server; the wire's failures are
+// typed failures.
+func UnitStateChecked(client Client, input orchestrate.UnitStateInput) orchestrate.UnitView fails orchestrate.NotFound | orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.UnitStateRequest{Input: input}
+	let text = try rpc.Call(client.conn, "UnitState", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnitState failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.UnitView]("value", text)
+	try exactOrchestrateUnitView(v)
+	v
+}
+
+// UnitState calls orchestrate.Api's UnitState on the server, as UnitStateChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnitState(client Client, input orchestrate.UnitStateInput) orchestrate.UnitView fails orchestrate.NotFound | orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try UnitStateChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.UnitView](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.UnitView](t)
+	}
+}
+
+// UnitAcceptChecked calls orchestrate.Api's UnitAccept on the server; the wire's failures are
+// typed failures.
+func UnitAcceptChecked(client Client, input orchestrate.UnitVerdictInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.UnitAcceptRequest{Input: input}
+	let text = try rpc.Call(client.conn, "UnitAccept", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnitAccept failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Unit]("value", text)
+	try exactOrchestrateUnit(v)
+	v
+}
+
+// UnitAccept calls orchestrate.Api's UnitAccept on the server, as UnitAcceptChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnitAccept(client Client, input orchestrate.UnitVerdictInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try UnitAcceptChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Unit](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Unit](t)
+	}
+}
+
+// UnitLandChecked calls orchestrate.Api's UnitLand on the server; the wire's failures are
+// typed failures.
+func UnitLandChecked(client Client, input orchestrate.UnitVerdictInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.UnitLandRequest{Input: input}
+	let text = try rpc.Call(client.conn, "UnitLand", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnitLand failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Unit]("value", text)
+	try exactOrchestrateUnit(v)
+	v
+}
+
+// UnitLand calls orchestrate.Api's UnitLand on the server, as UnitLandChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnitLand(client Client, input orchestrate.UnitVerdictInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try UnitLandChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Unit](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Unit](t)
+	}
+}
+
+// UnitCloseChecked calls orchestrate.Api's UnitClose on the server; the wire's failures are
+// typed failures.
+func UnitCloseChecked(client Client, input orchestrate.UnitCloseInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.UnitCloseRequest{Input: input}
+	let text = try rpc.Call(client.conn, "UnitClose", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnitClose failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Unit]("value", text)
+	try exactOrchestrateUnit(v)
+	v
+}
+
+// UnitClose calls orchestrate.Api's UnitClose on the server, as UnitCloseChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnitClose(client Client, input orchestrate.UnitCloseInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try UnitCloseChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Unit](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Unit](t)
+	}
+}
+
+// PlanningOpenChecked calls orchestrate.Api's PlanningOpen on the server; the wire's failures are
+// typed failures.
+func PlanningOpenChecked(client Client, input orchestrate.PlanningOpenInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.PlanningOpenRequest{Input: input}
+	let text = try rpc.Call(client.conn, "PlanningOpen", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "PlanningOpen failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Unit]("value", text)
+	try exactOrchestrateUnit(v)
+	v
+}
+
+// PlanningOpen calls orchestrate.Api's PlanningOpen on the server, as PlanningOpenChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func PlanningOpen(client Client, input orchestrate.PlanningOpenInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try PlanningOpenChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Unit](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Unit](t)
+	}
+}
+
+// DockChecked calls orchestrate.Api's Dock on the server; the wire's failures are
+// typed failures.
+func DockChecked(client Client, input orchestrate.DockInput) []orchestrate.DockRow fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.DockRequest{Input: input}
+	let text = try rpc.Call(client.conn, "Dock", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Dock failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "Dock: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[[]orchestrate.DockRow]("value", text)
+	v
+}
+
+// Dock calls orchestrate.Api's Dock on the server, as DockChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Dock(client Client, input orchestrate.DockInput) []orchestrate.DockRow fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed {
+	try DockChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[[]orchestrate.DockRow](t)
+	}
+}
+
+// VerifyRecordChecked calls orchestrate.Api's VerifyRecord on the server; the wire's failures are
+// typed failures.
+func VerifyRecordChecked(client Client, input orchestrate.VerifyRecordInput) orchestrate.Verification fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.VerifyRecordRequest{Input: input}
+	try exactVerifyRecordRequest(p)
+	let text = try rpc.Call(client.conn, "VerifyRecord", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "VerifyRecord failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Verification]("value", text)
+	try exactOrchestrateVerification(v)
+	v
+}
+
+// VerifyRecord calls orchestrate.Api's VerifyRecord on the server, as VerifyRecordChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func VerifyRecord(client Client, input orchestrate.VerifyRecordInput) orchestrate.Verification fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try VerifyRecordChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Verification](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Verification](t)
+	}
+}
+
+// HandBackRecordChecked calls orchestrate.Api's HandBackRecord on the server; the wire's failures are
+// typed failures.
+func HandBackRecordChecked(client Client, input orchestrate.HandBackInput) orchestrate.HandBack fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.HandBackRecordRequest{Input: input}
+	try exactHandBackRecordRequest(p)
+	let text = try rpc.Call(client.conn, "HandBackRecord", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "HandBackRecord failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.HandBack]("value", text)
+	try exactOrchestrateHandBack(v)
+	v
+}
+
+// HandBackRecord calls orchestrate.Api's HandBackRecord on the server, as HandBackRecordChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func HandBackRecord(client Client, input orchestrate.HandBackInput) orchestrate.HandBack fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try HandBackRecordChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.HandBack](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.HandBack](t)
+	}
+}
+
+// HandBackRouteChecked calls orchestrate.Api's HandBackRoute on the server; the wire's failures are
+// typed failures.
+func HandBackRouteChecked(client Client, input orchestrate.HandBackRouteInput) orchestrate.HandBack fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.HandBackRouteRequest{Input: input}
+	try exactHandBackRouteRequest(p)
+	let text = try rpc.Call(client.conn, "HandBackRoute", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "HandBackRoute failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.HandBack]("value", text)
+	try exactOrchestrateHandBack(v)
+	v
+}
+
+// HandBackRoute calls orchestrate.Api's HandBackRoute on the server, as HandBackRouteChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func HandBackRoute(client Client, input orchestrate.HandBackRouteInput) orchestrate.HandBack fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try HandBackRouteChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.HandBack](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.HandBack](t)
+	}
+}
+
+// StartRecordChecked calls orchestrate.Api's StartRecord on the server; the wire's failures are
+// typed failures.
+func StartRecordChecked(client Client, input orchestrate.StartRecordInput) orchestrate.Start fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.StartRecordRequest{Input: input}
+	let text = try rpc.Call(client.conn, "StartRecord", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "StartRecord failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "StartRecord: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Start]("value", text)
+	v
+}
+
+// StartRecord calls orchestrate.Api's StartRecord on the server, as StartRecordChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func StartRecord(client Client, input orchestrate.StartRecordInput) orchestrate.Start fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try StartRecordChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Start](t)
+	}
+}
+
+// ReviewSetChecked calls orchestrate.Api's ReviewSet on the server; the wire's failures are
+// typed failures.
+func ReviewSetChecked(client Client, input orchestrate.ReviewSetInput) orchestrate.Review fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.ReviewSetRequest{Input: input}
+	let text = try rpc.Call(client.conn, "ReviewSet", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "ReviewSet failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "ReviewSet: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Review]("value", text)
+	v
+}
+
+// ReviewSet calls orchestrate.Api's ReviewSet on the server, as ReviewSetChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func ReviewSet(client Client, input orchestrate.ReviewSetInput) orchestrate.Review fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try ReviewSetChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Review](t)
+	}
+}
+
+// RunCloseChecked calls orchestrate.Api's RunClose on the server; the wire's failures are
+// typed failures.
+func RunCloseChecked(client Client, input orchestrate.RunCloseInput) orchestrate.Closed fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.RunCloseRequest{Input: input}
+	let text = try rpc.Call(client.conn, "RunClose", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "RunClose failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "RunClose: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Closed]("value", text)
+	v
+}
+
+// RunClose calls orchestrate.Api's RunClose on the server, as RunCloseChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func RunClose(client Client, input orchestrate.RunCloseInput) orchestrate.Closed fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try RunCloseChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Closed](t)
+	}
+}
+
+// LaneReportChecked calls orchestrate.Api's LaneReport on the server; the wire's failures are
+// typed failures.
+func LaneReportChecked(client Client, input orchestrate.LaneReportInput) orchestrate.Lane fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.LaneReportRequest{Input: input}
+	try exactLaneReportRequest(p)
+	let text = try rpc.Call(client.conn, "LaneReport", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "LaneReport failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Lane]("value", text)
+	try exactOrchestrateLane(v)
+	v
+}
+
+// LaneReport calls orchestrate.Api's LaneReport on the server, as LaneReportChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func LaneReport(client Client, input orchestrate.LaneReportInput) orchestrate.Lane fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try LaneReportChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Lane](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Lane](t)
+	}
+}
+
+// LaneListChecked calls orchestrate.Api's LaneList on the server; the wire's failures are
+// typed failures.
+func LaneListChecked(client Client, input orchestrate.LaneListInput) []orchestrate.Lane fails orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.LaneListRequest{Input: input}
+	let text = try rpc.Call(client.conn, "LaneList", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "LaneList failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[[]orchestrate.Lane]("value", text)
+	try exactSliceOrchestrateLane(v)
+	v
+}
+
+// LaneList calls orchestrate.Api's LaneList on the server, as LaneListChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func LaneList(client Client, input orchestrate.LaneListInput) []orchestrate.Lane fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try LaneListChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[[]orchestrate.Lane](u)
+	case rpc.Transport as t:
+		return rpc.Lost[[]orchestrate.Lane](t)
+	}
+}
+
+// LeftoverChecked calls orchestrate.Api's Leftover on the server; the wire's failures are
+// typed failures.
+func LeftoverChecked(client Client, input orchestrate.LeftoverInput) []orchestrate.LeftoverRow fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.LeftoverRequest{Input: input}
+	let text = try rpc.Call(client.conn, "Leftover", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Leftover failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "Leftover: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[[]orchestrate.LeftoverRow]("value", text)
+	v
+}
+
+// Leftover calls orchestrate.Api's Leftover on the server, as LeftoverChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Leftover(client Client, input orchestrate.LeftoverInput) []orchestrate.LeftoverRow fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed {
+	try LeftoverChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[[]orchestrate.LeftoverRow](t)
+	}
+}
+
+// RunReceiptChecked calls orchestrate.Api's RunReceipt on the server; the wire's failures are
+// typed failures.
+func RunReceiptChecked(client Client, input orchestrate.RunReceiptInput) orchestrate.Receipt fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.RunReceiptRequest{Input: input}
+	try exactRunReceiptRequest(p)
+	let text = try rpc.Call(client.conn, "RunReceipt", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "RunReceipt failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Receipt]("value", text)
+	try exactOrchestrateReceipt(v)
+	v
+}
+
+// RunReceipt calls orchestrate.Api's RunReceipt on the server, as RunReceiptChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func RunReceipt(client Client, input orchestrate.RunReceiptInput) orchestrate.Receipt fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try RunReceiptChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Receipt](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Receipt](t)
+	}
+}
+
+// UnitResultChecked calls orchestrate.Api's UnitResult on the server; the wire's failures are
+// typed failures.
+func UnitResultChecked(client Client, input orchestrate.UnitResultInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.UnitResultRequest{Input: input}
+	let text = try rpc.Call(client.conn, "UnitResult", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnitResult failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Unit]("value", text)
+	try exactOrchestrateUnit(v)
+	v
+}
+
+// UnitResult calls orchestrate.Api's UnitResult on the server, as UnitResultChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnitResult(client Client, input orchestrate.UnitResultInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try UnitResultChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Unit](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Unit](t)
+	}
+}
+
+// CommitmentAddChecked calls orchestrate.Api's CommitmentAdd on the server; the wire's failures are
+// typed failures.
+func CommitmentAddChecked(client Client, input orchestrate.CommitmentAddInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.CommitmentAddRequest{Input: input}
+	let text = try rpc.Call(client.conn, "CommitmentAdd", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "CommitmentAdd failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "CommitmentAdd: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Commitment]("value", text)
+	v
+}
+
+// CommitmentAdd calls orchestrate.Api's CommitmentAdd on the server, as CommitmentAddChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func CommitmentAdd(client Client, input orchestrate.CommitmentAddInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try CommitmentAddChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Commitment](t)
+	}
+}
+
+// CommitmentAssignChecked calls orchestrate.Api's CommitmentAssign on the server; the wire's failures are
+// typed failures.
+func CommitmentAssignChecked(client Client, input orchestrate.CommitmentAssignInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.CommitmentAssignRequest{Input: input}
+	let text = try rpc.Call(client.conn, "CommitmentAssign", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "CommitmentAssign failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "CommitmentAssign: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Commitment]("value", text)
+	v
+}
+
+// CommitmentAssign calls orchestrate.Api's CommitmentAssign on the server, as CommitmentAssignChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func CommitmentAssign(client Client, input orchestrate.CommitmentAssignInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try CommitmentAssignChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Commitment](t)
+	}
+}
+
+// CommitmentLandChecked calls orchestrate.Api's CommitmentLand on the server; the wire's failures are
+// typed failures.
+func CommitmentLandChecked(client Client, input orchestrate.CommitmentLandInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.CommitmentLandRequest{Input: input}
+	let text = try rpc.Call(client.conn, "CommitmentLand", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "CommitmentLand failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "CommitmentLand: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Commitment]("value", text)
+	v
+}
+
+// CommitmentLand calls orchestrate.Api's CommitmentLand on the server, as CommitmentLandChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func CommitmentLand(client Client, input orchestrate.CommitmentLandInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try CommitmentLandChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Commitment](t)
+	}
+}
+
+// CommitmentDecideChecked calls orchestrate.Api's CommitmentDecide on the server; the wire's failures are
+// typed failures.
+func CommitmentDecideChecked(client Client, input orchestrate.CommitmentDecideInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.CommitmentDecideRequest{Input: input}
+	let text = try rpc.Call(client.conn, "CommitmentDecide", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "CommitmentDecide failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "CommitmentDecide: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Commitment]("value", text)
+	v
+}
+
+// CommitmentDecide calls orchestrate.Api's CommitmentDecide on the server, as CommitmentDecideChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func CommitmentDecide(client Client, input orchestrate.CommitmentDecideInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try CommitmentDecideChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Commitment](t)
+	}
+}
+
+// CommitmentSetChecked calls orchestrate.Api's CommitmentSet on the server; the wire's failures are
+// typed failures.
+func CommitmentSetChecked(client Client, input orchestrate.CommitmentSetInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.CommitmentSetRequest{Input: input}
+	let text = try rpc.Call(client.conn, "CommitmentSet", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "CommitmentSet failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "CommitmentSet: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Commitment]("value", text)
+	v
+}
+
+// CommitmentSet calls orchestrate.Api's CommitmentSet on the server, as CommitmentSetChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func CommitmentSet(client Client, input orchestrate.CommitmentSetInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try CommitmentSetChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Commitment](t)
+	}
+}
+
+// CommitmentReleaseChecked calls orchestrate.Api's CommitmentRelease on the server; the wire's failures are
+// typed failures.
+func CommitmentReleaseChecked(client Client, input orchestrate.CommitmentReleaseInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.CommitmentReleaseRequest{Input: input}
+	let text = try rpc.Call(client.conn, "CommitmentRelease", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "CommitmentRelease failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "CommitmentRelease: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Commitment]("value", text)
+	v
+}
+
+// CommitmentRelease calls orchestrate.Api's CommitmentRelease on the server, as CommitmentReleaseChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func CommitmentRelease(client Client, input orchestrate.CommitmentReleaseInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try CommitmentReleaseChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Commitment](t)
+	}
+}
+
+// CommitmentReopenChecked calls orchestrate.Api's CommitmentReopen on the server; the wire's failures are
+// typed failures.
+func CommitmentReopenChecked(client Client, input orchestrate.CommitmentReopenInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.CommitmentReopenRequest{Input: input}
+	let text = try rpc.Call(client.conn, "CommitmentReopen", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "CommitmentReopen failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "CommitmentReopen: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Commitment]("value", text)
+	v
+}
+
+// CommitmentReopen calls orchestrate.Api's CommitmentReopen on the server, as CommitmentReopenChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func CommitmentReopen(client Client, input orchestrate.CommitmentReopenInput) orchestrate.Commitment fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try CommitmentReopenChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Commitment](t)
+	}
+}
+
+// CommitmentListChecked calls orchestrate.Api's CommitmentList on the server; the wire's failures are
+// typed failures.
+func CommitmentListChecked(client Client, input orchestrate.CommitmentListInput) []orchestrate.Commitment fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.CommitmentListRequest{Input: input}
+	let text = try rpc.Call(client.conn, "CommitmentList", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "CommitmentList failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "CommitmentList: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[[]orchestrate.Commitment]("value", text)
+	v
+}
+
+// CommitmentList calls orchestrate.Api's CommitmentList on the server, as CommitmentListChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func CommitmentList(client Client, input orchestrate.CommitmentListInput) []orchestrate.Commitment fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed {
+	try CommitmentListChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[[]orchestrate.Commitment](t)
+	}
+}
+
+// ProjectSetChecked calls orchestrate.Api's ProjectSet on the server; the wire's failures are
+// typed failures.
+func ProjectSetChecked(client Client, input orchestrate.ProjectSetInput) orchestrate.Project fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.ProjectSetRequest{Input: input}
+	let text = try rpc.Call(client.conn, "ProjectSet", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "ProjectSet failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "ProjectSet: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Project]("value", text)
+	v
+}
+
+// ProjectSet calls orchestrate.Api's ProjectSet on the server, as ProjectSetChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func ProjectSet(client Client, input orchestrate.ProjectSetInput) orchestrate.Project fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try ProjectSetChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Project](t)
+	}
+}
+
+// UnknownRowsChecked calls orchestrate.Api's UnknownRows on the server; the wire's failures are
+// typed failures.
+func UnknownRowsChecked(client Client, input orchestrate.UnknownRowsInput) orchestrate.SkippedRows fails orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.UnknownRowsRequest{Input: input}
+	let text = try rpc.Call(client.conn, "UnknownRows", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnknownRows failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.SkippedRows]("value", text)
+	try exactOrchestrateSkippedRows(v)
+	v
+}
+
+// UnknownRows calls orchestrate.Api's UnknownRows on the server, as UnknownRowsChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnknownRows(client Client, input orchestrate.UnknownRowsInput) orchestrate.SkippedRows fails orchestrate.StoreFailed {
+	try UnknownRowsChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.SkippedRows](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.SkippedRows](t)
+	}
+}
+
+// ProjectListChecked calls orchestrate.Api's ProjectList on the server; the wire's failures are
+// typed failures.
+func ProjectListChecked(client Client, input orchestrate.ProjectListInput) []orchestrate.Project fails orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.ProjectListRequest{Input: input}
+	let text = try rpc.Call(client.conn, "ProjectList", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "ProjectList failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "ProjectList: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[[]orchestrate.Project]("value", text)
+	v
+}
+
+// ProjectList calls orchestrate.Api's ProjectList on the server, as ProjectListChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func ProjectList(client Client, input orchestrate.ProjectListInput) []orchestrate.Project fails orchestrate.StoreFailed {
+	try ProjectListChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[[]orchestrate.Project](t)
+	}
+}
+
+// ProjectResolveChecked calls orchestrate.Api's ProjectResolve on the server; the wire's failures are
+// typed failures.
+func ProjectResolveChecked(client Client, input orchestrate.ProjectResolveInput) string fails orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.ProjectResolveRequest{Input: input}
+	let text = try rpc.Call(client.conn, "ProjectResolve", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "ProjectResolve failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "ProjectResolve: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[string]("value", text)
+	v
+}
+
+// ProjectResolve calls orchestrate.Api's ProjectResolve on the server, as ProjectResolveChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func ProjectResolve(client Client, input orchestrate.ProjectResolveInput) string fails orchestrate.NoProject | orchestrate.StoreFailed {
+	try ProjectResolveChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[string](t)
+	}
+}
+
+// DocPutChecked calls orchestrate.Api's DocPut on the server; the wire's failures are
+// typed failures.
+func DocPutChecked(client Client, input orchestrate.DocPutInput) orchestrate.DocRevision fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.DocPutRequest{Input: input}
+	let text = try rpc.Call(client.conn, "DocPut", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "DocPut failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.DocRevision]("value", text)
+	try exactOrchestrateDocRevision(v)
+	v
+}
+
+// DocPut calls orchestrate.Api's DocPut on the server, as DocPutChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func DocPut(client Client, input orchestrate.DocPutInput) orchestrate.DocRevision fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try DocPutChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.DocRevision](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.DocRevision](t)
+	}
+}
+
+// DocGetChecked calls orchestrate.Api's DocGet on the server; the wire's failures are
+// typed failures.
+func DocGetChecked(client Client, input orchestrate.DocGetInput) orchestrate.Document fails orchestrate.NotFound | orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.DocGetRequest{Input: input}
+	try exactDocGetRequest(p)
+	let text = try rpc.Call(client.conn, "DocGet", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "DocGet failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Document]("value", text)
+	try exactOrchestrateDocument(v)
+	v
+}
+
+// DocGet calls orchestrate.Api's DocGet on the server, as DocGetChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func DocGet(client Client, input orchestrate.DocGetInput) orchestrate.Document fails orchestrate.NotFound | orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed {
+	try DocGetChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Document](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Document](t)
+	}
+}
+
+// DocListChecked calls orchestrate.Api's DocList on the server; the wire's failures are
+// typed failures.
+func DocListChecked(client Client, input orchestrate.DocListInput) []orchestrate.DocumentEntry fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.DocListRequest{Input: input}
+	let text = try rpc.Call(client.conn, "DocList", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "DocList failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[[]orchestrate.DocumentEntry]("value", text)
+	try exactSliceOrchestrateDocumentEntry(v)
+	v
+}
+
+// DocList calls orchestrate.Api's DocList on the server, as DocListChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func DocList(client Client, input orchestrate.DocListInput) []orchestrate.DocumentEntry fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed {
+	try DocListChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[[]orchestrate.DocumentEntry](u)
+	case rpc.Transport as t:
+		return rpc.Lost[[]orchestrate.DocumentEntry](t)
+	}
+}
+
+// LandQueueAddChecked calls orchestrate.Api's LandQueueAdd on the server; the wire's failures are
+// typed failures.
+func LandQueueAddChecked(client Client, input orchestrate.LandQueueAddInput) orchestrate.QueuedHead fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.LandQueueAddRequest{Input: input}
+	let text = try rpc.Call(client.conn, "LandQueueAdd", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "LandQueueAdd failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.QueuedHead]("value", text)
+	try exactOrchestrateQueuedHead(v)
+	v
+}
+
+// LandQueueAdd calls orchestrate.Api's LandQueueAdd on the server, as LandQueueAddChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func LandQueueAdd(client Client, input orchestrate.LandQueueAddInput) orchestrate.QueuedHead fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try LandQueueAddChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.QueuedHead](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.QueuedHead](t)
+	}
+}
+
+// LandQueueListChecked calls orchestrate.Api's LandQueueList on the server; the wire's failures are
+// typed failures.
+func LandQueueListChecked(client Client, input orchestrate.LandQueueListInput) []orchestrate.QueuedHead fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.LandQueueListRequest{Input: input}
+	let text = try rpc.Call(client.conn, "LandQueueList", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "LandQueueList failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[[]orchestrate.QueuedHead]("value", text)
+	try exactSliceOrchestrateQueuedHead(v)
+	v
+}
+
+// LandQueueList calls orchestrate.Api's LandQueueList on the server, as LandQueueListChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func LandQueueList(client Client, input orchestrate.LandQueueListInput) []orchestrate.QueuedHead fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed {
+	try LandQueueListChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[[]orchestrate.QueuedHead](u)
+	case rpc.Transport as t:
+		return rpc.Lost[[]orchestrate.QueuedHead](t)
+	}
+}
+
+// LandQueueSetChecked calls orchestrate.Api's LandQueueSet on the server; the wire's failures are
+// typed failures.
+func LandQueueSetChecked(client Client, input orchestrate.LandQueueSetInput) orchestrate.QueuedHead fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.LandQueueSetRequest{Input: input}
+	try exactLandQueueSetRequest(p)
+	let text = try rpc.Call(client.conn, "LandQueueSet", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "LandQueueSet failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.QueuedHead]("value", text)
+	try exactOrchestrateQueuedHead(v)
+	v
+}
+
+// LandQueueSet calls orchestrate.Api's LandQueueSet on the server, as LandQueueSetChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func LandQueueSet(client Client, input orchestrate.LandQueueSetInput) orchestrate.QueuedHead fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try LandQueueSetChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.QueuedHead](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.QueuedHead](t)
+	}
+}
+
+// QueueUpsertChecked calls orchestrate.Api's QueueUpsert on the server; the wire's failures are
+// typed failures.
+func QueueUpsertChecked(client Client, input orchestrate.QueueUpsertInput) orchestrate.QueueItem fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.QueueUpsertRequest{Input: input}
+	try exactQueueUpsertRequest(p)
+	let text = try rpc.Call(client.conn, "QueueUpsert", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "QueueUpsert failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.QueueItem]("value", text)
+	try exactOrchestrateQueueItem(v)
+	v
+}
+
+// QueueUpsert calls orchestrate.Api's QueueUpsert on the server, as QueueUpsertChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func QueueUpsert(client Client, input orchestrate.QueueUpsertInput) orchestrate.QueueItem fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try QueueUpsertChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.QueueItem](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.QueueItem](t)
+	}
+}
+
+// QueueRemoveChecked calls orchestrate.Api's QueueRemove on the server; the wire's failures are
+// typed failures.
+func QueueRemoveChecked(client Client, input orchestrate.QueueRemoveInput) fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.QueueRemoveRequest{Input: input}
+	let _ = try rpc.Call(client.conn, "QueueRemove", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "QueueRemove failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "QueueRemove: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+}
+
+// QueueRemove calls orchestrate.Api's QueueRemove on the server, as QueueRemoveChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func QueueRemove(client Client, input orchestrate.QueueRemoveInput) fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try QueueRemoveChecked(client, input) catch {
+	case rpc.Transport as t:
+		rpc.Lost[string](t)
+	}
+}
+
+// QueueListChecked calls orchestrate.Api's QueueList on the server; the wire's failures are
+// typed failures.
+func QueueListChecked(client Client, input orchestrate.QueueListInput) []orchestrate.QueueItem fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.QueueListRequest{Input: input}
+	let text = try rpc.Call(client.conn, "QueueList", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "QueueList failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[[]orchestrate.QueueItem]("value", text)
+	try exactSliceOrchestrateQueueItem(v)
+	v
+}
+
+// QueueList calls orchestrate.Api's QueueList on the server, as QueueListChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func QueueList(client Client, input orchestrate.QueueListInput) []orchestrate.QueueItem fails orchestrate.InvalidInput | orchestrate.NoProject | orchestrate.StoreFailed {
+	try QueueListChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[[]orchestrate.QueueItem](u)
+	case rpc.Transport as t:
+		return rpc.Lost[[]orchestrate.QueueItem](t)
+	}
+}
+
+// QueueReplaceChecked calls orchestrate.Api's QueueReplace on the server; the wire's failures are
+// typed failures.
+func QueueReplaceChecked(client Client, input orchestrate.QueueReplaceInput, items []orchestrate.QueueEntry) orchestrate.SessionQueue fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.QueueReplaceRequest{Input: input, Items: items}
+	try exactQueueReplaceRequest(p)
+	let text = try rpc.Call(client.conn, "QueueReplace", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "QueueReplace failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.SessionQueue]("value", text)
+	try exactOrchestrateSessionQueue(v)
+	v
+}
+
+// QueueReplace calls orchestrate.Api's QueueReplace on the server, as QueueReplaceChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func QueueReplace(client Client, input orchestrate.QueueReplaceInput, items []orchestrate.QueueEntry) orchestrate.SessionQueue fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try QueueReplaceChecked(client, input, items) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.SessionQueue](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.SessionQueue](t)
+	}
+}
+
+// QueueGetChecked calls orchestrate.Api's QueueGet on the server; the wire's failures are
+// typed failures.
+func QueueGetChecked(client Client, input orchestrate.QueueGetInput) orchestrate.SessionQueue fails orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.QueueGetRequest{Input: input}
+	let text = try rpc.Call(client.conn, "QueueGet", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "QueueGet failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.SessionQueue]("value", text)
+	try exactOrchestrateSessionQueue(v)
+	v
+}
+
+// QueueGet calls orchestrate.Api's QueueGet on the server, as QueueGetChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func QueueGet(client Client, input orchestrate.QueueGetInput) orchestrate.SessionQueue fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try QueueGetChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.SessionQueue](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.SessionQueue](t)
+	}
+}
+
+// QuestionAskChecked calls orchestrate.Api's QuestionAsk on the server; the wire's failures are
+// typed failures.
+func QuestionAskChecked(client Client, input orchestrate.QuestionAskInput) orchestrate.Question fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.QuestionAskRequest{Input: input}
+	try exactQuestionAskRequest(p)
+	let text = try rpc.Call(client.conn, "QuestionAsk", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "QuestionAsk failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Question]("value", text)
+	try exactOrchestrateQuestion(v)
+	v
+}
+
+// QuestionAsk calls orchestrate.Api's QuestionAsk on the server, as QuestionAskChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func QuestionAsk(client Client, input orchestrate.QuestionAskInput) orchestrate.Question fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try QuestionAskChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Question](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Question](t)
+	}
+}
+
+// QuestionAnswerChecked calls orchestrate.Api's QuestionAnswer on the server; the wire's failures are
+// typed failures.
+func QuestionAnswerChecked(client Client, input orchestrate.QuestionAnswerInput) orchestrate.Question fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.QuestionAnswerRequest{Input: input}
+	try exactQuestionAnswerRequest(p)
+	let text = try rpc.Call(client.conn, "QuestionAnswer", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "QuestionAnswer failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Question]("value", text)
+	try exactOrchestrateQuestion(v)
+	v
+}
+
+// QuestionAnswer calls orchestrate.Api's QuestionAnswer on the server, as QuestionAnswerChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func QuestionAnswer(client Client, input orchestrate.QuestionAnswerInput) orchestrate.Question fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try QuestionAnswerChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Question](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Question](t)
+	}
+}
+
+// QuestionListChecked calls orchestrate.Api's QuestionList on the server; the wire's failures are
+// typed failures.
+func QuestionListChecked(client Client, input orchestrate.QuestionListInput) []orchestrate.Question fails orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.QuestionListRequest{Input: input}
+	let text = try rpc.Call(client.conn, "QuestionList", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "QuestionList failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[[]orchestrate.Question]("value", text)
+	try exactSliceOrchestrateQuestion(v)
+	v
+}
+
+// QuestionList calls orchestrate.Api's QuestionList on the server, as QuestionListChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func QuestionList(client Client, input orchestrate.QuestionListInput) []orchestrate.Question fails orchestrate.NoProject | orchestrate.StoreFailed {
+	try QuestionListChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[[]orchestrate.Question](u)
+	case rpc.Transport as t:
+		return rpc.Lost[[]orchestrate.Question](t)
+	}
+}
+
+// UnitTransferChecked calls orchestrate.Api's UnitTransfer on the server; the wire's failures are
+// typed failures.
+func UnitTransferChecked(client Client, input orchestrate.UnitTransferInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.UnitTransferRequest{Input: input}
+	let text = try rpc.Call(client.conn, "UnitTransfer", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnitTransfer failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Unit]("value", text)
+	try exactOrchestrateUnit(v)
+	v
+}
+
+// UnitTransfer calls orchestrate.Api's UnitTransfer on the server, as UnitTransferChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnitTransfer(client Client, input orchestrate.UnitTransferInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try UnitTransferChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Unit](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Unit](t)
+	}
+}
+
+// LandingBeginChecked calls orchestrate.Api's LandingBegin on the server; the wire's failures are
+// typed failures.
+func LandingBeginChecked(client Client, input orchestrate.LandingBeginInput) orchestrate.LandingLease fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.LandingBeginRequest{Input: input}
+	try exactLandingBeginRequest(p)
+	let text = try rpc.Call(client.conn, "LandingBegin", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "LandingBegin failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.LandingLease]("value", text)
+	v
+}
+
+// LandingBegin calls orchestrate.Api's LandingBegin on the server, as LandingBeginChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func LandingBegin(client Client, input orchestrate.LandingBeginInput) orchestrate.LandingLease fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try LandingBeginChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.LandingLease](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.LandingLease](t)
+	}
+}
+
+// LandingEndChecked calls orchestrate.Api's LandingEnd on the server; the wire's failures are
+// typed failures.
+func LandingEndChecked(client Client, input orchestrate.LandingEndInput) orchestrate.RunMeta fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.LandingEndRequest{Input: input}
+	let text = try rpc.Call(client.conn, "LandingEnd", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "LandingEnd failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "LandingEnd: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.RunMeta]("value", text)
+	v
+}
+
+// LandingEnd calls orchestrate.Api's LandingEnd on the server, as LandingEndChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func LandingEnd(client Client, input orchestrate.LandingEndInput) orchestrate.RunMeta fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try LandingEndChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.RunMeta](t)
+	}
+}
+
+// RunSummaryChecked calls orchestrate.Api's RunSummary on the server; the wire's failures are
+// typed failures.
+func RunSummaryChecked(client Client, input orchestrate.RunSummaryInput) orchestrate.RunOverview fails orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.RunSummaryRequest{Input: input}
+	try exactRunSummaryRequest(p)
+	let text = try rpc.Call(client.conn, "RunSummary", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "RunSummary failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.RunOverview]("value", text)
+	try exactOrchestrateRunOverview(v)
+	v
+}
+
+// RunSummary calls orchestrate.Api's RunSummary on the server, as RunSummaryChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func RunSummary(client Client, input orchestrate.RunSummaryInput) orchestrate.RunOverview fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try RunSummaryChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.RunOverview](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.RunOverview](t)
+	}
+}
+
+// UnitListChecked calls orchestrate.Api's UnitList on the server; the wire's failures are
+// typed failures.
+func UnitListChecked(client Client, input orchestrate.UnitListInput) orchestrate.UnitPage fails orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.UnitListRequest{Input: input}
+	try exactUnitListRequest(p)
+	let text = try rpc.Call(client.conn, "UnitList", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnitList failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.UnitPage]("value", text)
+	try exactOrchestrateUnitPage(v)
+	v
+}
+
+// UnitList calls orchestrate.Api's UnitList on the server, as UnitListChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnitList(client Client, input orchestrate.UnitListInput) orchestrate.UnitPage fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try UnitListChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.UnitPage](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.UnitPage](t)
+	}
+}
+
+// DecisionRecordChecked calls orchestrate.Api's DecisionRecord on the server; the wire's failures are
+// typed failures.
+func DecisionRecordChecked(client Client, input orchestrate.DecisionRecordInput) orchestrate.Decision fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.DecisionRecordRequest{Input: input}
+	let text = try rpc.Call(client.conn, "DecisionRecord", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "DecisionRecord failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "DecisionRecord: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Decision]("value", text)
+	v
+}
+
+// DecisionRecord calls orchestrate.Api's DecisionRecord on the server, as DecisionRecordChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func DecisionRecord(client Client, input orchestrate.DecisionRecordInput) orchestrate.Decision fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try DecisionRecordChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Decision](t)
+	}
+}
+
+// DecisionListChecked calls orchestrate.Api's DecisionList on the server; the wire's failures are
+// typed failures.
+func DecisionListChecked(client Client, input orchestrate.DecisionListInput) orchestrate.DecisionPage fails orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.DecisionListRequest{Input: input}
+	try exactDecisionListRequest(p)
+	let text = try rpc.Call(client.conn, "DecisionList", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "DecisionList failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.DecisionPage]("value", text)
+	try exactOrchestrateDecisionPage(v)
+	v
+}
+
+// DecisionList calls orchestrate.Api's DecisionList on the server, as DecisionListChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func DecisionList(client Client, input orchestrate.DecisionListInput) orchestrate.DecisionPage fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try DecisionListChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.DecisionPage](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.DecisionPage](t)
+	}
+}
+
+// LandingRecordChecked calls orchestrate.Api's LandingRecord on the server; the wire's failures are
+// typed failures.
+func LandingRecordChecked(client Client, input orchestrate.LandingRecordInput) orchestrate.Landing fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.LandingRecordRequest{Input: input}
+	try exactLandingRecordRequest(p)
+	let text = try rpc.Call(client.conn, "LandingRecord", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "LandingRecord failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Landing]("value", text)
+	try exactOrchestrateLanding(v)
+	v
+}
+
+// LandingRecord calls orchestrate.Api's LandingRecord on the server, as LandingRecordChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func LandingRecord(client Client, input orchestrate.LandingRecordInput) orchestrate.Landing fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try LandingRecordChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Landing](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Landing](t)
+	}
+}
+
+// LandingListChecked calls orchestrate.Api's LandingList on the server; the wire's failures are
+// typed failures.
+func LandingListChecked(client Client, input orchestrate.LandingListInput) orchestrate.LandingPage fails orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.LandingListRequest{Input: input}
+	try exactLandingListRequest(p)
+	let text = try rpc.Call(client.conn, "LandingList", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "LandingList failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.LandingPage]("value", text)
+	try exactOrchestrateLandingPage(v)
+	v
+}
+
+// LandingList calls orchestrate.Api's LandingList on the server, as LandingListChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func LandingList(client Client, input orchestrate.LandingListInput) orchestrate.LandingPage fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try LandingListChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.LandingPage](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.LandingPage](t)
+	}
+}
+
+// EventRecordChecked calls orchestrate.Api's EventRecord on the server; the wire's failures are
+// typed failures.
+func EventRecordChecked(client Client, input orchestrate.EventRecordInput) orchestrate.LedgerEvent fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.EventRecordRequest{Input: input}
+	let text = try rpc.Call(client.conn, "EventRecord", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "EventRecord failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.LedgerEvent]("value", text)
+	try exactOrchestrateLedgerEvent(v)
+	v
+}
+
+// EventRecord calls orchestrate.Api's EventRecord on the server, as EventRecordChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func EventRecord(client Client, input orchestrate.EventRecordInput) orchestrate.LedgerEvent fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try EventRecordChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.LedgerEvent](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.LedgerEvent](t)
+	}
+}
+
+// EventLogChecked calls orchestrate.Api's EventLog on the server; the wire's failures are
+// typed failures.
+func EventLogChecked(client Client, input orchestrate.EventLogInput) orchestrate.EventPage fails orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.EventLogRequest{Input: input}
+	try exactEventLogRequest(p)
+	let text = try rpc.Call(client.conn, "EventLog", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "EventLog failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.EventPage]("value", text)
+	try exactOrchestrateEventPage(v)
+	v
+}
+
+// EventLog calls orchestrate.Api's EventLog on the server, as EventLogChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func EventLog(client Client, input orchestrate.EventLogInput) orchestrate.EventPage fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try EventLogChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.EventPage](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.EventPage](t)
+	}
+}
+
+// ImportPlanChecked calls orchestrate.Api's ImportPlan on the server; the wire's failures are
+// typed failures.
+func ImportPlanChecked(client Client, input orchestrate.ImportPlanInput) orchestrate.ImportReport fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.ImportPlanRequest{Input: input}
+	let text = try rpc.Call(client.conn, "ImportPlan", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "ImportPlan failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.ImportReport]("value", text)
+	try exactOrchestrateImportReport(v)
+	v
+}
+
+// ImportPlan calls orchestrate.Api's ImportPlan on the server, as ImportPlanChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func ImportPlan(client Client, input orchestrate.ImportPlanInput) orchestrate.ImportReport fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try ImportPlanChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.ImportReport](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.ImportReport](t)
+	}
+}
+
+// HostStatusChecked calls orchestrate.Api's HostStatus on the server; the wire's failures are
+// typed failures.
+func HostStatusChecked(client Client, input orchestrate.HostStatusInput) orchestrate.HostStatusReport fails orchestrate.InvalidInput | host.Unavailable | host.Malformed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.HostStatusRequest{Input: input}
+	let text = try rpc.Call(client.conn, "HostStatus", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unavailable":
+			let e = try rpc.Decode[host.Unavailable]("failure", f.Text)
+			return e
+		case "Malformed":
+			let e = try rpc.Decode[host.Malformed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "HostStatus failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.HostStatusReport]("value", text)
+	try exactOrchestrateHostStatusReport(v)
+	v
+}
+
+// HostStatus calls orchestrate.Api's HostStatus on the server, as HostStatusChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func HostStatus(client Client, input orchestrate.HostStatusInput) orchestrate.HostStatusReport fails orchestrate.InvalidInput | host.Unavailable | host.Malformed {
+	try HostStatusChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.HostStatusReport](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.HostStatusReport](t)
+	}
+}
+
+// HostProcessesChecked calls orchestrate.Api's HostProcesses on the server; the wire's failures are
+// typed failures.
+func HostProcessesChecked(client Client, input orchestrate.HostProcessesInput) orchestrate.HostProcessList fails orchestrate.InvalidInput | host.Unavailable | host.Malformed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.HostProcessesRequest{Input: input}
+	try exactHostProcessesRequest(p)
+	let text = try rpc.Call(client.conn, "HostProcesses", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unavailable":
+			let e = try rpc.Decode[host.Unavailable]("failure", f.Text)
+			return e
+		case "Malformed":
+			let e = try rpc.Decode[host.Malformed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "HostProcesses failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.HostProcessList]("value", text)
+	try exactOrchestrateHostProcessList(v)
+	v
+}
+
+// HostProcesses calls orchestrate.Api's HostProcesses on the server, as HostProcessesChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func HostProcesses(client Client, input orchestrate.HostProcessesInput) orchestrate.HostProcessList fails orchestrate.InvalidInput | host.Unavailable | host.Malformed {
+	try HostProcessesChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.HostProcessList](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.HostProcessList](t)
+	}
+}
+
+// HostReadinessChecked calls orchestrate.Api's HostReadiness on the server; the wire's failures are
+// typed failures.
+func HostReadinessChecked(client Client, input orchestrate.HostReadinessInput) orchestrate.HostReadinessReport fails orchestrate.InvalidInput | host.Unavailable | host.Malformed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.HostReadinessRequest{Input: input}
+	let text = try rpc.Call(client.conn, "HostReadiness", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unavailable":
+			let e = try rpc.Decode[host.Unavailable]("failure", f.Text)
+			return e
+		case "Malformed":
+			let e = try rpc.Decode[host.Malformed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "HostReadiness failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.HostReadinessReport]("value", text)
+	try exactOrchestrateHostReadinessReport(v)
+	v
+}
+
+// HostReadiness calls orchestrate.Api's HostReadiness on the server, as HostReadinessChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func HostReadiness(client Client, input orchestrate.HostReadinessInput) orchestrate.HostReadinessReport fails orchestrate.InvalidInput | host.Unavailable | host.Malformed {
+	try HostReadinessChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.HostReadinessReport](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.HostReadinessReport](t)
+	}
+}
+
+// EventsSinceChecked calls orchestrate.Api's EventsSince on the server; the wire's failures are
+// typed failures.
+func EventsSinceChecked(client Client, input orchestrate.EventsSinceInput) orchestrate.EventStreamPage fails orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.EventsSinceRequest{Input: input}
+	try exactEventsSinceRequest(p)
+	let text = try rpc.Call(client.conn, "EventsSince", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "EventsSince failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.EventStreamPage]("value", text)
+	try exactOrchestrateEventStreamPage(v)
+	v
+}
+
+// EventsSince calls orchestrate.Api's EventsSince on the server, as EventsSinceChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func EventsSince(client Client, input orchestrate.EventsSinceInput) orchestrate.EventStreamPage fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try EventsSinceChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.EventStreamPage](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.EventStreamPage](t)
+	}
+}
+
+// QueryChecked calls orchestrate.Api's Query on the server; the wire's failures are
+// typed failures.
+func QueryChecked(client Client, input orchestrate.QueryInput) orchestrate.QueryResult fails orchestrate.InvalidInput | orchestrate.StoreFailed | orchestrate.QueryUnsupported | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.QueryRequest{Input: input}
+	try exactQueryRequest(p)
+	let text = try rpc.Call(client.conn, "Query", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case "QueryUnsupported":
+			let e = try rpc.Decode[orchestrate.QueryUnsupported]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Query failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.QueryResult]("value", text)
+	try exactOrchestrateQueryResult(v)
+	v
+}
+
+// Query calls orchestrate.Api's Query on the server, as QueryChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Query(client Client, input orchestrate.QueryInput) orchestrate.QueryResult fails orchestrate.InvalidInput | orchestrate.StoreFailed | orchestrate.QueryUnsupported {
+	try QueryChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.QueryResult](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.QueryResult](t)
+	}
+}
+
+// SessionReportChecked calls orchestrate.Api's SessionReport on the server; the wire's failures are
+// typed failures.
+func SessionReportChecked(client Client, input orchestrate.SessionReportInput) orchestrate.Session fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.SessionReportRequest{Input: input}
+	try exactSessionReportRequest(p)
+	let text = try rpc.Call(client.conn, "SessionReport", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "SessionReport failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Session]("value", text)
+	try exactOrchestrateSession(v)
+	v
+}
+
+// SessionReport calls orchestrate.Api's SessionReport on the server, as SessionReportChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func SessionReport(client Client, input orchestrate.SessionReportInput) orchestrate.Session fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try SessionReportChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Session](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Session](t)
+	}
+}
+
+// UnitPlanChecked calls orchestrate.Api's UnitPlan on the server; the wire's failures are
+// typed failures.
+func UnitPlanChecked(client Client, input orchestrate.UnitPlanInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.UnitPlanRequest{Input: input}
+	try exactUnitPlanRequest(p)
+	let text = try rpc.Call(client.conn, "UnitPlan", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnitPlan failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Unit]("value", text)
+	try exactOrchestrateUnit(v)
+	v
+}
+
+// UnitPlan calls orchestrate.Api's UnitPlan on the server, as UnitPlanChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnitPlan(client Client, input orchestrate.UnitPlanInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try UnitPlanChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Unit](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Unit](t)
+	}
+}
+
+// RunSetChecked calls orchestrate.Api's RunSet on the server; the wire's failures are
+// typed failures.
+func RunSetChecked(client Client, input orchestrate.RunSetInput) orchestrate.RunMeta fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.RunSetRequest{Input: input}
+	let text = try rpc.Call(client.conn, "RunSet", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "RunSet failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "RunSet: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.RunMeta]("value", text)
+	v
+}
+
+// RunSet calls orchestrate.Api's RunSet on the server, as RunSetChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func RunSet(client Client, input orchestrate.RunSetInput) orchestrate.RunMeta fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try RunSetChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.RunMeta](t)
+	}
+}
+
+// RunPlanChecked calls orchestrate.Api's RunPlan on the server; the wire's failures are
+// typed failures.
+func RunPlanChecked(client Client, input orchestrate.RunPlanInput) orchestrate.RunPlanView fails orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.RunPlanRequest{Input: input}
+	let text = try rpc.Call(client.conn, "RunPlan", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "RunPlan failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.RunPlanView]("value", text)
+	try exactOrchestrateRunPlanView(v)
+	v
+}
+
+// RunPlan calls orchestrate.Api's RunPlan on the server, as RunPlanChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func RunPlan(client Client, input orchestrate.RunPlanInput) orchestrate.RunPlanView fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try RunPlanChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.RunPlanView](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.RunPlanView](t)
+	}
+}
+
+// EdgeAddChecked calls orchestrate.Api's EdgeAdd on the server; the wire's failures are
+// typed failures.
+func EdgeAddChecked(client Client, input orchestrate.EdgeAddInput) orchestrate.Edge fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.EdgeAddRequest{Input: input}
+	let text = try rpc.Call(client.conn, "EdgeAdd", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "EdgeAdd failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "EdgeAdd: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[orchestrate.Edge]("value", text)
+	v
+}
+
+// EdgeAdd calls orchestrate.Api's EdgeAdd on the server, as EdgeAddChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func EdgeAdd(client Client, input orchestrate.EdgeAddInput) orchestrate.Edge fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try EdgeAddChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Edge](t)
+	}
+}
+
+// EdgeMeetChecked calls orchestrate.Api's EdgeMeet on the server; the wire's failures are
+// typed failures.
+func EdgeMeetChecked(client Client, input orchestrate.EdgeMeetInput) []orchestrate.Edge fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.EdgeMeetRequest{Input: input}
+	let text = try rpc.Call(client.conn, "EdgeMeet", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "EdgeMeet failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "EdgeMeet: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[[]orchestrate.Edge]("value", text)
+	v
+}
+
+// EdgeMeet calls orchestrate.Api's EdgeMeet on the server, as EdgeMeetChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func EdgeMeet(client Client, input orchestrate.EdgeMeetInput) []orchestrate.Edge fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try EdgeMeetChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[[]orchestrate.Edge](t)
+	}
+}
+
+// EdgeListChecked calls orchestrate.Api's EdgeList on the server; the wire's failures are
+// typed failures.
+func EdgeListChecked(client Client, input orchestrate.EdgeListInput) []orchestrate.Edge fails orchestrate.InvalidInput | orchestrate.StoreFailed | rpc.Transport {
+	let p = orchestrateapi.EdgeListRequest{Input: input}
+	let text = try rpc.Call(client.conn, "EdgeList", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "EdgeList failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "EdgeList: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[[]orchestrate.Edge]("value", text)
+	v
+}
+
+// EdgeList calls orchestrate.Api's EdgeList on the server, as EdgeListChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func EdgeList(client Client, input orchestrate.EdgeListInput) []orchestrate.Edge fails orchestrate.InvalidInput | orchestrate.StoreFailed {
+	try EdgeListChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[[]orchestrate.Edge](t)
+	}
+}
+
+// UnitLandedObservedChecked calls orchestrate.Api's UnitLandedObserved on the server; the wire's failures are
+// typed failures.
+func UnitLandedObservedChecked(client Client, input orchestrate.UnitLandedObservedInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.UnitLandedObservedRequest{Input: input}
+	let text = try rpc.Call(client.conn, "UnitLandedObserved", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnitLandedObserved failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.Unit]("value", text)
+	try exactOrchestrateUnit(v)
+	v
+}
+
+// UnitLandedObserved calls orchestrate.Api's UnitLandedObserved on the server, as UnitLandedObservedChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnitLandedObserved(client Client, input orchestrate.UnitLandedObservedInput) orchestrate.Unit fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed {
+	try UnitLandedObservedChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.Unit](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.Unit](t)
+	}
+}
+
+// ReconcileChecked calls orchestrate.Api's Reconcile on the server; the wire's failures are
+// typed failures.
+func ReconcileChecked(client Client, input orchestrate.ReconcileInput) orchestrate.ReconcileReport fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | orchestrate.GitFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = orchestrateapi.ReconcileRequest{Input: input}
+	let text = try rpc.Call(client.conn, "Reconcile", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[orchestrate.NotFound]("failure", f.Text)
+			return e
+		case "AlreadyExists":
+			let e = try rpc.Decode[orchestrate.AlreadyExists]("failure", f.Text)
+			return e
+		case "InvalidTransition":
+			let e = try rpc.Decode[orchestrate.InvalidTransition]("failure", f.Text)
+			return e
+		case "CommandReused":
+			let e = try rpc.Decode[orchestrate.CommandReused]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[orchestrate.InvalidInput]("failure", f.Text)
+			return e
+		case "Unverified":
+			let e = try rpc.Decode[orchestrate.Unverified]("failure", f.Text)
+			return e
+		case "NotAcceptedHead":
+			let e = try rpc.Decode[orchestrate.NotAcceptedHead]("failure", f.Text)
+			return e
+		case "LaneHeld":
+			let e = try rpc.Decode[orchestrate.LaneHeld]("failure", f.Text)
+			return e
+		case "NotOwner":
+			let e = try rpc.Decode[orchestrate.NotOwner]("failure", f.Text)
+			return e
+		case "LandingBusy":
+			let e = try rpc.Decode[orchestrate.LandingBusy]("failure", f.Text)
+			return e
+		case "StaleHead":
+			let e = try rpc.Decode[orchestrate.StaleHead]("failure", f.Text)
+			return e
+		case "NoLease":
+			let e = try rpc.Decode[orchestrate.NoLease]("failure", f.Text)
+			return e
+		case "NoProject":
+			let e = try rpc.Decode[orchestrate.NoProject]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[orchestrate.StoreFailed]("failure", f.Text)
+			return e
+		case "GitFailed":
+			let e = try rpc.Decode[orchestrate.GitFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Reconcile failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[orchestrate.ReconcileReport]("value", text)
+	try exactOrchestrateReconcileReport(v)
+	v
+}
+
+// Reconcile calls orchestrate.Api's Reconcile on the server, as ReconcileChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Reconcile(client Client, input orchestrate.ReconcileInput) orchestrate.ReconcileReport fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.NoProject | orchestrate.StoreFailed | orchestrate.GitFailed {
+	try ReconcileChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[orchestrate.ReconcileReport](u)
+	case rpc.Transport as t:
+		return rpc.Lost[orchestrate.ReconcileReport](t)
+	}
+}

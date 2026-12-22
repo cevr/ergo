@@ -1,0 +1,10 @@
+// A pinned law that holds: its two pins run as cases 1 and 2, then its
+// drawn cases; both routes print "ok law AddCommutes (N cases, 2 pins)"
+// (types.md, Laws 16).
+
+law AddCommutes(a int, b int) {
+	a+b == b+a
+} pin {
+	(1, 2),
+	(-3, 7),
+}

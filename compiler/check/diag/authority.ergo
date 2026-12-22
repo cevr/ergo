@@ -801,9 +801,12 @@ func authCheckUnknownOutsideOnly(cx authCx, env mut authEnv, f int, p syntax.Par
 	}
 }
 
+// authCheckSealedImplements refuses a clause of p that claims a sealed
+// operation type of another package. It reads the type the clause resolved
+// to, not how it is written: a prelude type has no package before it, and
+// core.Keeping is the prelude's Keeping.
 func authCheckSealedImplements(cx authCx, env mut authEnv, f int, p syntax.Parsed, out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
-	let imps = if f >= 0 && f < cx.fileImps.Len() { cx.fileImps[f] } else { Map[string, string]{} }
 	for d in syntax.TopDecls(p) {
 		if syntax.KindOf(tr, d) != syntax.KTypeDecl {
 			continue
@@ -812,26 +815,9 @@ func authCheckSealedImplements(cx authCx, env mut authEnv, f int, p syntax.Parse
 		let tname = syntax.NodeText(p, td.Name)
 		for j in 0..syntax.Len(td.Implements) {
 			let imp = syntax.Item(tr, td.Implements, j)
-			let head = authTypeHead(p, imp)
-			if syntax.KindOf(tr, head) != syntax.KSelectorExpr {
-				continue
-			}
-			let se = syntax.SelectorExprOf(tr, head)
-			if syntax.KindOf(tr, se.X) != syntax.KIdent {
-				continue
-			}
-			let pkg = syntax.NodeText(p, se.X)
-			let opName = syntax.NodeText(p, se.Sel)
-			let path = option.GetOr(imps.Get(pkg), "")
-			if path == "" {
-				continue
-			}
-			let di = option.GetOr(cx.depMap.Get(path), -1)
-			if di < 0 {
-				continue
-			}
-			let dep = cx.k.Deps[di]
-			let hidden = authFirstHiddenOp(dep, opName)
+			let op = authClaimed(cx, env.s, f, imp)
+			let (first, owner) = authHiddenOp(cx, env.s, op)
+			let hidden = if owner == store.PathOf(env.s) { "" } else { first }
 			if hidden != "" {
 				let mut hasIssue = false
 				for issue in cx.k.FunctionClaimIssues {
@@ -844,11 +830,107 @@ func authCheckSealedImplements(cx authCx, env mut authEnv, f int, p syntax.Parse
 					let at = syntax.NodePos(p, imp)
 					let len = syntax.NodeEnd(p, imp) - at
 					let qual = syntax.SourceOf(p)[at : at+len]
-					authAddDiag(out, seen, f, at, len, "S106", "\(tname) does not implement \(qual): \(hidden) is an unexported operation of \(pkg).\(opName), so only a type of package \(pkg) implements it (types.md, Interface assignability 1)")
+					authAddDiag(out, seen, f, at, len, "S106", "\(tname) does not implement \(qual): \(hidden) is an unexported operation of \(authLast(op.Path)).\(op.Name), so only a type of package \(authLast(owner)) implements it (types.md, Interface assignability 1)")
 				}
 			}
 		}
 	}
+}
+
+// authClaimed is the operation type the clause imp of file f names.
+func authClaimed(cx authCx, s store.Store, f int, imp dense.ID[syntax.Node]) types.DeclIdentity {
+	for c in cx.k.Claims {
+		if c.File == f && c.At == imp {
+			return authIdentity(s, cx.k, c.T)
+		}
+	}
+	types.DeclIdentity{Path: "", Name: ""}
+}
+
+// authIdentity is the package path and the name of the declaration of t, a
+// type of k in the pool s; both are "" for a type no Ergo package declares.
+// Of the foreign table only the prelude's types are one: a Go import's path
+// may be an Ergo package's too (io).
+func authIdentity(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) types.DeclIdentity {
+	let kind = store.KindOfType(s, t)
+	let mut f = -1
+	if kind == store.KForeign {
+		f = store.ArgOf(s, t)
+	} else if kind == store.KInstance && int(store.OriginOfType(s, t).Import) == store.ForeignBit {
+		f = int(store.OriginOfType(s, t).Decl)
+	}
+	if f >= 0 && f < k.Foreign.Len() && k.Foreign[f].Path == "prelude" {
+		return types.DeclIdentity{Path: "prelude", Name: k.Foreign[f].Name}
+	}
+	match types.Nominal(s, t) {
+	case option.Some{o}:
+		if int(o.Import) == 0 {
+			return types.DeclIdentity{Path: store.PathOf(s), Name: store.DeclText(s, int(o.Decl))}
+		}
+		option.GetOr(types.DepIdentity(k.Ifaces, o), types.DeclIdentity{Path: "", Name: ""})
+	case option.None:
+		types.DeclIdentity{Path: "", Name: ""}
+	}
+}
+
+// authHiddenOp is the first unexported operation of the operation type op,
+// the included ones before its own, and the path of the package that
+// declares it: only that package's types implement op (grammar.md,
+// Visibility 2). Both are "" when every operation is exported.
+func authHiddenOp(cx authCx, s store.Store, op types.DeclIdentity) (string, string) {
+	let role = authRoleOf(cx, s, op)
+	for m in role.Members {
+		if authIsExported(m.Name) {
+			continue
+		}
+		// Includes lists each included type before the ones it includes
+		// itself, so the last that has the operation declares it.
+		let mut owner = op.Path
+		for inc in role.Includes {
+			let from = if op.Path == store.PathOf(s) { authIdentity(s, cx.k, inc) } else { authDepIdentity(cx, op.Path, inc) }
+			for im in authRoleOf(cx, s, from).Members {
+				if im.Name == m.Name {
+					owner = from.Path
+				}
+			}
+		}
+		return (m.Name, owner)
+	}
+	("", "")
+}
+
+func authDepIdentity(cx authCx, path string, t dense.ID[store.TKey]) types.DeclIdentity {
+	match cx.depMap.Get(path) {
+	case option.Some{di}:
+		authIdentity(cx.k.Deps[di].S, cx.k.Deps[di].K, t)
+	case option.None:
+		types.DeclIdentity{Path: "", Name: ""}
+	}
+}
+
+// authRoleOf is the operations of the operation type op of this package or
+// of one it reads; a role with no members for any other type.
+func authRoleOf(cx authCx, s store.Store, op types.DeclIdentity) types.Role {
+	let roles = if op.Path == store.PathOf(s) {
+		cx.k.Roles
+	} else {
+		match cx.depMap.Get(op.Path) {
+		case option.Some{di}:
+			cx.k.Deps[di].K.Roles
+		case option.None:
+			[]types.Role{}
+		}
+	}
+	for r in roles {
+		if r.Name != "" && r.Name == op.Name {
+			return r
+		}
+	}
+	types.Role{Name: "", Params: []types.Bracket{}, Members: []types.RoleMember{}, Self: 0, Includes: []dense.ID[store.TKey]{}}
+}
+
+func authLast(path string) string {
+	path[strings.LastIndex(path, "/")+1:]
 }
 
 func authTypeHead(p syntax.Parsed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
@@ -907,19 +989,6 @@ func authOpNamesOfDep(dep expr.Dep, opTypeName string) (bool, []string) {
 		}
 	}
 	(false, []string{})
-}
-
-func authFirstHiddenOp(dep expr.Dep, opTypeName string) string {
-	let (isOp, ops) = authOpNamesOfDep(dep, opTypeName)
-	if !isOp {
-		return ""
-	}
-	for op in ops {
-		if !authIsExported(op) {
-			return op
-		}
-	}
-	""
 }
 
 // ============================================================
@@ -1766,20 +1835,26 @@ func authCheckPattern(cx authCx, env mut authEnv, f int, p syntax.Parsed, pat de
 }
 
 func authCheckPair(libSrc string, mainSrc string) []string {
+	authCheckDep("lib", libSrc, []types.Foreign{}, mainSrc)
+}
+
+// authCheckDep is the authority pass's answers for mainSrc beside the
+// package path of libSrc, whose types foreign names without a qualifier.
+func authCheckDep(path string, libSrc string, foreign []types.Foreign, mainSrc string) []string {
 	let libParsed = syntax.Parse(libSrc)
-	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libFiles = []bind.File{bind.File{Name: "\(path).ergo", Parsed: libParsed}}
 	let libPs = bind.BuildParents(libFiles)
-	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let (libBound, libU) = bind.Bind(bind.Collect(path, libFiles), []store.Frozen{}, libPs, libFiles, 1)
 	let mut sLib = libBound
 	let kLib = expr.Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let ifcLib = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
-	let libDep = expr.Dep{Path: "lib", S: sLib, K: kLib}
+	let libDep = expr.Dep{Path: path, S: sLib, K: kLib}
 
 	let mainFiles = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}}
 	let mainPs = bind.BuildParents(mainFiles)
 	let (mainBound, mainU) = bind.Bind(bind.Collect("main", mainFiles), []store.Frozen{store.Freeze(sLib)}, mainPs, mainFiles, 1)
 	let mut sMain = mainBound
-	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), []types.Foreign{}, []types.Iface{ifcLib}, false)
+	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), foreign, []types.Iface{ifcLib}, false)
 	let kMain = expr.WithDeps(k0, []expr.Dep{libDep})
 	let mut out = []string{}
 	for d in authorityDiags(sMain, kMain) {
@@ -1870,4 +1945,33 @@ law SealedNameIsNotVisibleOutsideItsPackage(n int) {
 		authHas(write, "S106", "so only a type of package lib implements it") &&
 		!authHas(shownCall, "S104", "is not an exported operation") &&
 		!authHas(openImpl, "S106", "so only a type of package lib implements it")
+}
+
+// ClaimOfASealedPreludeTypeIsRefused: a prelude type is written with no
+// package before it and is sealed all the same. Seed n draws where the
+// prelude's Kept[T] gets an unexported operation (none, its own, the one it
+// includes from Base, both) and what the program claims: Kept[int], a type
+// of its own named Kept, or an operation type of its own that includes
+// Kept[int]. The model is Interface assignability 1: the first unexported
+// operation, the included one first, is implemented only in the package
+// that declares it, so the program's own Kept is open to it.
+law ClaimOfASealedPreludeTypeIsRefused(n int) {
+	let m = (n%12 + 12) % 12
+	let form = m / 4
+	let ownHidden = m%2 == 1
+	let baseHidden = m/2%2 == 1
+	let pre = "type Base {\n\tShow() int,\n" + (if baseHidden { "\tdrain(),\n" } else { "" }) + "}\ntype Kept[T] {\n" + (if ownHidden { "\truntimeOnly(),\n" } else { "" }) + "\tGet() T,\n\t..Base,\n}\n"
+	let kept = types.Foreign{Qual: "-", Name: "Kept", Arity: 1, Path: "prelude", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}}
+	let (claim, op, decl) = match form {
+	case 0:
+		("Kept[int]", "prelude.Kept", "")
+	case 1:
+		("Kept", "main.Kept", "type Kept {\n\truntimeOnly(),\n}\n")
+	case _:
+		("Local", "main.Local", "type Local {\n\t..Kept[int],\n}\n")
+	}
+	let hidden = if form == 1 { "" } else if baseHidden { "drain" } else if ownHidden { "runtimeOnly" } else { "" }
+	let got = authCheckDep("prelude", pre, []types.Foreign{kept}, "\(decl)type Mine {} implements \(claim)\n")
+	let want = if hidden == "" { []string{} } else { []string{"S106:Mine does not implement \(claim): \(hidden) is an unexported operation of \(op), so only a type of package prelude implements it (types.md, Interface assignability 1)"} }
+	got == want
 }

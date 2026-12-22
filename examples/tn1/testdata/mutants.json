@@ -1,100 +1,92 @@
 {
-  "about": "TN1 suite scoring contracts: expected-label parsing, finding and code-line accounting, bar pass gating, and report/thousandths formatting. Each row in examples/tn1/suite/score.ergo is killed by its co-located law.",
+  "about": "examples/tn1's binary: edits of the text it gives a value or a failure; each is killed by the case that prints it.",
   "mutants": [
     {
-      "name": "tn1-parse-expected-keeps-ergo-suffix",
-      "origin": "wf10 H-EX-TN1",
-      "file": "examples/tn1/suite/score.ergo",
-      "decl": "ParseExpected",
-      "from": "out = out.Append(Labelled{Record: strings.TrimSuffix(fs[0], \".ergo\"), Line: n})",
-      "to": "out = out.Append(Labelled{Record: fs[0], Line: n})",
-      "rule": "ParseExpected strips the .ergo suffix from each record name.",
+      "name": "tn1-main-run-drops-permille",
+      "origin": "MODULE-TN1-DECLARES-ITS-API-AND-ITS-BINARY-IS-A-PROJECTION-OF-IT r1",
+      "file": "examples/tn1/cmd/tn1/main.ergo",
+      "from": " \\(l.Score) \\(l.Permille)\\n",
+      "to": " \\(l.Score)\\n",
+      "rule": "run prints a finding's line, score and probability in thousandths (cases/run).",
       "killers": [
-        "examples/tn1/suite:law:ParseExpectedReadsRowsAndRejectsBadLine"
+        "examples/tn1:case:run"
       ]
     },
     {
-      "name": "tn1-parse-expected-bad-label-line-zero-based",
-      "origin": "wf10 H-EX-TN1",
-      "file": "examples/tn1/suite/score.ergo",
-      "decl": "ParseExpected",
-      "from": "return BadLabel{Line: i + 1, Reason: \"\\(strconv.Quote(fs[1])) is not a line number\"}",
-      "to": "return BadLabel{Line: i, Reason: \"\\(strconv.Quote(fs[1])) is not a line number\"}",
-      "rule": "ParseExpected reports the 1-based line number in BadLabel when a line number fails to parse.",
+      "name": "tn1-main-probe-verdict-inverted",
+      "origin": "MODULE-TN1-DECLARES-ITS-API-AND-ITS-BINARY-IS-A-PROJECTION-OF-IT r1",
+      "file": "examples/tn1/cmd/tn1/main.ergo",
+      "from": "if p.Passes {",
+      "to": "if !p.Passes {",
+      "rule": "probe prints PASS only when the fitted network meets the bar, else REFUTED with what it misses (cases/probe).",
       "killers": [
-        "examples/tn1/suite:law:ParseExpectedReadsRowsAndRejectsBadLine"
+        "examples/tn1:case:probe"
       ]
     },
     {
-      "name": "tn1-score-inverts-oncode-check",
-      "origin": "wf10 H-EX-TN1",
-      "file": "examples/tn1/suite/score.ergo",
-      "decl": "Score",
-      "from": "\t\t\t\tif !onComment(l.Kind) {\n\t\t\t\t\tr.OnCode += 1\n\t\t\t\t}",
-      "to": "\t\t\t\tif onComment(l.Kind) {\n\t\t\t\t\tr.OnCode += 1\n\t\t\t\t}",
-      "rule": "Score counts false findings on non-comment lines (Blank and Code) in OnCode, never on comment lines.",
+      "name": "tn1-main-score-shows-the-model-alone",
+      "origin": "MODULE-TN1-DECLARES-ITS-API-AND-ITS-BINARY-IS-A-PROJECTION-OF-IT r1",
+      "file": "examples/tn1/cmd/tn1/main.ergo",
+      "from": "\t\tscored(s.Value)",
+      "to": "\t\ts.Value.Model",
+      "rule": "score prints the whole report of a network that meets the bar (cases/score).",
       "killers": [
-        "examples/tn1/suite:law:ScoreCountsFlagsMissesAndCodeLines"
+        "examples/tn1:case:score"
       ]
     },
     {
-      "name": "tn1-score-empty-precision-zero",
-      "origin": "wf10 H-EX-TN1",
-      "file": "examples/tn1/suite/score.ergo",
-      "decl": "Score",
-      "from": "\tr.Precision = 1000",
-      "to": "\tr.Precision = 0",
-      "rule": "Score defaults Precision to 1000 when the network produces no findings.",
+      "name": "tn1-main-below-bar-says-the-model-alone",
+      "origin": "MODULE-TN1-DECLARES-ITS-API-AND-ITS-BINARY-IS-A-PROJECTION-OF-IT r1",
+      "file": "examples/tn1/cmd/tn1/main.ergo",
+      "from": "\t\tscored(b.E.Scored)",
+      "to": "\t\tb.E.Scored.Model",
+      "rule": "score below the bar ends with status 1 and the whole report on standard error (cases/score-below-bar).",
       "killers": [
-        "examples/tn1/suite:law:ScoreCountsFlagsMissesAndCodeLines"
+        "examples/tn1:case:score-below-bar"
       ]
     },
     {
-      "name": "tn1-passes-ignores-oncode",
-      "origin": "wf10 H-EX-TN1",
-      "file": "examples/tn1/suite/score.ergo",
-      "decl": "Passes",
-      "from": "r.Flagged+r.Missed > 0 && r.Recall >= Least(b) && r.Precision >= Least(b) && r.OnCode == 0",
-      "to": "r.Flagged+r.Missed > 0 && r.Recall >= Least(b) && r.Precision >= Least(b)",
-      "rule": "Passes rejects any result with a false finding on a code line regardless of recall and precision.",
+      "name": "tn1-main-folder-named-as-a-file",
+      "origin": "MODULE-TN1-DECLARES-ITS-API-AND-ITS-BINARY-IS-A-PROJECTION-OF-IT r1",
+      "file": "examples/tn1/cmd/tn1/main.ergo",
+      "from": "if u.E.Folder {",
+      "to": "if false {",
+      "rule": "A folder that cannot be read is said to be a folder (cases/missing-folder).",
       "killers": [
-        "examples/tn1/suite:law:PassesHonorsBarAndCodeGate"
+        "examples/tn1:case:missing-folder"
       ]
     },
     {
-      "name": "tn1-passes-strict-recall-bar",
-      "origin": "wf10 H-EX-TN1",
-      "file": "examples/tn1/suite/score.ergo",
-      "decl": "Passes",
-      "from": "r.Recall >= Least(b)",
-      "to": "r.Recall > Least(b)",
-      "rule": "Passes accepts a result whose recall equals the bar's minimum Least(b).",
+      "name": "tn1-main-file-named-as-a-folder",
+      "origin": "MODULE-TN1-DECLARES-ITS-API-AND-ITS-BINARY-IS-A-PROJECTION-OF-IT r1",
+      "file": "examples/tn1/cmd/tn1/main.ergo",
+      "from": "if u.E.Folder {",
+      "to": "if true {",
+      "rule": "A file that cannot be read is not said to be a folder (cases/missing-file).",
       "killers": [
-        "examples/tn1/suite:law:PassesHonorsBarAndCodeGate"
+        "examples/tn1:case:missing-file"
       ]
     },
     {
-      "name": "tn1-report-inverts-verdict",
-      "origin": "wf10 H-EX-TN1",
-      "file": "examples/tn1/suite/score.ergo",
-      "decl": "Report",
-      "from": "\tif Passes(r, b) {\n\t\tout.WriteString(\"PASS\\n\")\n\t} else {\n\t\tout.WriteString(\"FAIL\\n\")\n\t}",
-      "to": "\tif Passes(r, b) {\n\t\tout.WriteString(\"FAIL\\n\")\n\t} else {\n\t\tout.WriteString(\"PASS\\n\")\n\t}",
-      "rule": "Report prints PASS if and only if Passes(r, b) is true, and FAIL otherwise.",
+      "name": "tn1-main-bad-file-drops-the-line",
+      "origin": "MODULE-TN1-DECLARES-ITS-API-AND-ITS-BINARY-IS-A-PROJECTION-OF-IT r1",
+      "file": "examples/tn1/cmd/tn1/main.ergo",
+      "from": "\\(b.E.Name):\\(b.E.Line): \\(b.E.Reason)",
+      "to": "\\(b.E.Name): \\(b.E.Reason)",
+      "rule": "A text that does not parse is named with its line (cases/bad-weights).",
       "killers": [
-        "examples/tn1/suite:law:ReportMatchesVerdictAndThousandths"
+        "examples/tn1:case:bad-weights"
       ]
     },
     {
-      "name": "tn1-thousandths-unpadded-fraction",
-      "origin": "wf10 H-EX-TN1",
-      "file": "examples/tn1/suite/score.ergo",
-      "decl": "thousandths",
-      "from": "\"\\(whole).\" + strings.PadLeft(strconv.Itoa(frac), 3, '0')",
-      "to": "\"\\(whole).\" + strconv.Itoa(frac)",
-      "rule": "thousandths pads the fractional part to three digits with leading zeros.",
+      "name": "tn1-main-refusal-hides-the-separator",
+      "origin": "MODULE-TN1-DECLARES-ITS-API-AND-ITS-BINARY-IS-A-PROJECTION-OF-IT r1",
+      "file": "examples/tn1/cmd/tn1/main.ergo",
+      "from": "if o.Code == 0 {",
+      "to": "if o.Code != 1 {",
+      "rule": "A refused command line says how to write a number below 0 (cases/usage).",
       "killers": [
-        "examples/tn1/suite:law:ReportMatchesVerdictAndThousandths"
+        "examples/tn1:case:usage"
       ]
     }
   ]

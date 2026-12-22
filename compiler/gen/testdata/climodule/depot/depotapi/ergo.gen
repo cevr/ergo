@@ -1,0 +1,5 @@
+kind api
+generator ergo gen api
+subject depot/depot.Depot
+contract sha256:2a2d13104fbfe0a46cabfdae6ea69bcc9dac6e5c46def20b5405c240cb91e3e8
+digest sha256:8a86fa647e4b89f692523bda7e30e7093e6f03816f9bb5e92b2d6550118ec439

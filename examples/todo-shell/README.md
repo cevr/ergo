@@ -26,10 +26,10 @@ The program is a module of packages (`ergo.mod`: `module todoshell`), in the Go 
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/todo-shell/cmd/todo-shell      # type commands; quit or ^D ends
 ./bin/ergo test examples/todo-shell/shell
-go run ./scripts/examples todo-shell
+./bin/ergo test ./examples/todo-shell/cmd/todo-shell --cases examples/todo-shell/cases
 ```
 
 ## What waits

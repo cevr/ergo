@@ -204,6 +204,30 @@
       "killers": [
         "compiler/cmd/ergo-nb2:law:BuildMatchesAcrossCacheStates"
       ]
+    },
+    {
+      "name": "nb2-build-default-platform-fixed",
+      "origin": "NB2-BUILD-DEFAULTS-TO-THE-HOST r1",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "nb2DefaultPlatform",
+      "from": "\tlet p = host.OS + \"/\" + host.Arch\n",
+      "to": "\tlet p = \"linux/amd64\"\n",
+      "rule": "the default is linux/amd64 whatever the host: a build with no --platform on a Mac writes an ELF the Mac cannot run, and a host with no Target is built for instead of refused by name.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:BuildDefaultsToTheHostsPlatform"
+      ]
+    },
+    {
+      "name": "nb2-build-cache-serves-every-platform",
+      "origin": "NB2-BUILD-DEFAULTS-TO-THE-HOST r1",
+      "file": "compiler/cmd/ergo-nb2/main.ergo",
+      "decl": "runBuild",
+      "from": "fresh || platform != nb2CachedPlatform {",
+      "to": "fresh {",
+      "rule": "The package cache's images are linux/amd64 whatever Target its key names, so a build for another platform goes to the backend, never the cache.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:BuildDefaultsToTheHostsPlatform"
+      ]
     }
   ]
 }

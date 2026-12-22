@@ -1,0 +1,17 @@
+{
+  "about": "compiler/sizes: native binary size ceilings: ParseBudget reads conformance/size/native-budgets.json and Check refuses a fixture over its ceiling.",
+  "mutants": [
+    {
+      "name": "sizes-accepts-fixture-over-ceiling",
+      "origin": "wf10 NATIVE-BINARY-SIZES-HAVE-BUDGETS-A-GATE-STEP-CHECKS",
+      "file": "compiler/sizes/sizes.ergo",
+      "decl": "Check",
+      "from": "\t\t\tif m.Bytes > ceiling.Value {\n",
+      "to": "\t\t\tif m.Bytes > ceiling.Value * 2 {\n",
+      "rule": "Check refuses a fixture whose measured bytes are above its ceiling; a fixture exactly at its ceiling is within budget.",
+      "killers": [
+        "compiler/sizes:law:BudgetRefusesAFixtureOverItsCeiling"
+      ]
+    }
+  ]
+}

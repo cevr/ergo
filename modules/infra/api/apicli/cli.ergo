@@ -1,0 +1,448 @@
+import ergoapi api
+import flag
+import io
+import option
+import prompt
+import rpc
+import slices
+import strings
+import term
+import github.com/cevr/ergo/modules/infra
+import github.com/cevr/ergo/modules/infra/api
+import github.com/cevr/ergo/modules/infra/api/apiapi
+
+// Request is one call of api.Api: the hub's Request.
+type Request = apiapi.Request
+
+// Output is what Run prints: std api's Output (Out to standard output,
+// Err to standard error, and the exit status).
+type Output = ergoapi.Output
+
+// Commands are the commands of api.Api, one per operation, in its order.
+func Commands() []flag.Command[Request] {
+	[]flag.Command[Request]{commandPlan(), commandRefresh(), commandApply(), commandDestroy(), commandState(), commandUnlock()}
+}
+
+func commandPlan() flag.Command[Request] {
+	let a0 = flag.Arg("stage", "stage (string)")
+	let usage = apiapi.Doc(apiapi.PlanOp)
+	flag.Command[Request]{Name: "plan", Usage: usage, Set: flag.Set{Name: "plan", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let t1 = a0.Text(v)
+		apiapi.PlanRequest{Stage: t1}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandRefresh() flag.Command[Request] {
+	let a0 = flag.Arg("stage", "stage (string)")
+	let usage = apiapi.Doc(apiapi.RefreshOp)
+	flag.Command[Request]{Name: "refresh", Usage: usage, Set: flag.Set{Name: "refresh", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let t1 = a0.Text(v)
+		apiapi.RefreshRequest{Stage: t1}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandApply() flag.Command[Request] {
+	let a0 = flag.Arg("stage", "stage (string)")
+	let a2 = flag.Arg("holder", "holder (string)")
+	let usage = apiapi.Doc(apiapi.ApplyOp)
+	flag.Command[Request]{Name: "apply", Usage: usage, Set: flag.Set{Name: "apply", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0, a2}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let t1 = a0.Text(v)
+		let t3 = a2.Text(v)
+		apiapi.ApplyRequest{Stage: t1, Holder: t3}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandDestroy() flag.Command[Request] {
+	let a0 = flag.Arg("stage", "stage (string)")
+	let a2 = flag.Arg("holder", "holder (string)")
+	let usage = apiapi.Doc(apiapi.DestroyOp)
+	flag.Command[Request]{Name: "destroy", Usage: usage, Set: flag.Set{Name: "destroy", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0, a2}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let t1 = a0.Text(v)
+		let t3 = a2.Text(v)
+		apiapi.DestroyRequest{Stage: t1, Holder: t3}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandState() flag.Command[Request] {
+	let a0 = flag.Arg("stage", "stage (string)")
+	let usage = apiapi.Doc(apiapi.StateOp)
+	flag.Command[Request]{Name: "state", Usage: usage, Set: flag.Set{Name: "state", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let t1 = a0.Text(v)
+		apiapi.StateRequest{Stage: t1}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandUnlock() flag.Command[Request] {
+	let a0 = flag.Arg("stage", "stage (string)")
+	let a2 = flag.Arg("holder", "holder (string)")
+	let usage = apiapi.Doc(apiapi.UnlockOp)
+	flag.Command[Request]{Name: "unlock", Usage: usage, Set: flag.Set{Name: "unlock", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0, a2}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let t1 = a0.Text(v)
+		let t3 = a2.Text(v)
+		apiapi.UnlockRequest{Stage: t1, Holder: t3}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+// Parse reads args as a command line of api.Api: a command and its
+// flags and arguments. It builds only the command args[0] names; the
+// list of every command is built only for help or an unknown command.
+func Parse(args []string) Request fails flag.Failure {
+	let first = if args.Len() > 0 { args[0] } else { "" }
+	match first {
+	case "plan":
+		let c = commandPlan()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "api plan"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "refresh":
+		let c = commandRefresh()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "api refresh"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "apply":
+		let c = commandApply()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "api apply"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "destroy":
+		let c = commandDestroy()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "api destroy"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "state":
+		let c = commandState()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "api state"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "unlock":
+		let c = commandUnlock()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "api unlock"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case _:
+		try flag.ParseCommand("api", "api.Api on a command line", Commands(), args)
+	}
+}
+
+// Print is a command line that Parse reads as r again: the command,
+// each flag as -name=value, then "--" and the positional arguments.
+func Print(r Request) []string {
+	match r {
+	case apiapi.PlanRequest as x:
+		let mut out = []string{"plan"}
+		out = out.Append("--")
+		out = out.Append("\(x.Stage)")
+		out
+	case apiapi.RefreshRequest as x:
+		let mut out = []string{"refresh"}
+		out = out.Append("--")
+		out = out.Append("\(x.Stage)")
+		out
+	case apiapi.ApplyRequest as x:
+		let mut out = []string{"apply"}
+		out = out.Append("--")
+		out = out.Append("\(x.Stage)")
+		out = out.Append("\(x.Holder)")
+		out
+	case apiapi.DestroyRequest as x:
+		let mut out = []string{"destroy"}
+		out = out.Append("--")
+		out = out.Append("\(x.Stage)")
+		out = out.Append("\(x.Holder)")
+		out
+	case apiapi.StateRequest as x:
+		let mut out = []string{"state"}
+		out = out.Append("--")
+		out = out.Append("\(x.Stage)")
+		out
+	case apiapi.UnlockRequest as x:
+		let mut out = []string{"unlock"}
+		out = out.Append("--")
+		out = out.Append("\(x.Stage)")
+		out = out.Append("\(x.Holder)")
+		out
+	}
+}
+
+// RoundTrips reports whether Parse reads what Print writes of r as r.
+func RoundTrips(r Request) bool {
+	let back = Parse(Print(r)) catch {
+	case flag.Failure:
+		return false
+	}
+	back == r
+}
+
+// ArgsRoundTrip: Parse reads what Print writes as the same Request.
+law ArgsRoundTrip(r Request) { RoundTrips(r) }
+
+// Policy is what a binary decides of its command line: Code, the exit
+// status of a typed failure (default 1); Text, the text of a value
+// without --json (default None: a basic value as its text, else its
+// JSON; --json never calls it); Confirm, the question a call asks before
+// it runs (default None: none; --yes answers it).
+type Policy { Code func(f apiapi.Failure) int, Text func(r apiapi.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }
+
+// Defaults is the Policy of a binary that decides nothing.
+func Defaults() Policy {
+	Policy{Code: func(f apiapi.Failure) int { 1 }, Text: func(r apiapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
+}
+
+// Show is what Run prints of the outcome o under the policy p: the value
+// (p's Text when it has one and there is no --json; else its text when it
+// is a basic value, else its JSON; its JSON with --json), or a typed
+// failure (failed) with p's Code.
+func Show(o apiapi.Outcome, asJSON bool, p Policy) Output {
+	match o {
+	case apiapi.Done as done:
+		if !asJSON {
+			match p.Text(done.Reply) {
+			case option.Some[string] as s:
+				return Output{Out: ergoapi.OutLine(s.Value), Err: "", Code: 0}
+			case option.None:
+			}
+		}
+		match done.Reply {
+		case apiapi.PlanReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			ergoapi.Answer(asJSON, encoded, encoded)
+		case apiapi.RefreshReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			ergoapi.Answer(asJSON, encoded, encoded)
+		case apiapi.ApplyReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			ergoapi.Answer(asJSON, encoded, encoded)
+		case apiapi.DestroyReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			ergoapi.Answer(asJSON, encoded, encoded)
+		case apiapi.StateReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			ergoapi.Answer(asJSON, encoded, encoded)
+		case apiapi.UnlockReply:
+			ergoapi.Answer(asJSON, "", "null")
+		}
+	case apiapi.Rejected as rejected:
+		let status = p.Code(rejected.Failure)
+		match rejected.Failure {
+		case apiapi.Failed as failure:
+			ergoapi.Failed(asJSON, rpc.Tagged("Failed", rpc.Encode(failure.E)), status)
+		case apiapi.Held as failure:
+			ergoapi.Failed(asJSON, rpc.Tagged("Held", rpc.Encode(failure.E)), status)
+		case apiapi.Unwritten as failure:
+			ergoapi.Failed(asJSON, rpc.Tagged("Unwritten", rpc.Encode(failure.E)), status)
+		case apiapi.Unremoved as failure:
+			ergoapi.Failed(asJSON, rpc.Tagged("Unremoved", rpc.Encode(failure.E)), status)
+		case apiapi.Unheld as failure:
+			ergoapi.Failed(asJSON, rpc.Tagged("Unheld", rpc.Encode(failure.E)), status)
+		}
+	}
+}
+
+// Read is the outcome of r that the Output of Run with --json and its
+// default status policy says: its value's JSON on standard output with
+// status 0, or an admitted failure's tagged JSON with status 1. Invalid
+// or missing replies fail Transport, outside the operation's own row.
+func Read(r Request, out Output) apiapi.Outcome fails rpc.Transport {
+	let text = strings.TrimSuffix(out.Out, "\n")
+	if out.Code == 0 {
+		match r {
+		case apiapi.PlanRequest:
+			let v = try rpc.Decode[[]infra.Step]("value", text)
+			apiapi.Done{Reply: apiapi.PlanReply{Value: v}}
+		case apiapi.RefreshRequest:
+			let v = try rpc.Decode[[]infra.Step]("value", text)
+			apiapi.Done{Reply: apiapi.RefreshReply{Value: v}}
+		case apiapi.ApplyRequest:
+			let v = try rpc.Decode[infra.Applied]("value", text)
+			apiapi.Done{Reply: apiapi.ApplyReply{Value: v}}
+		case apiapi.DestroyRequest:
+			let v = try rpc.Decode[[]infra.Step]("value", text)
+			apiapi.Done{Reply: apiapi.DestroyReply{Value: v}}
+		case apiapi.StateRequest:
+			let v = try rpc.Decode[infra.Recorded]("value", text)
+			apiapi.Done{Reply: apiapi.StateReply{Value: v}}
+		case apiapi.UnlockRequest:
+			if text != "null" {
+				return rpc.Transport{Reason: "the command line answered Unlock with " + text + ", not null"}
+			}
+			apiapi.Done{Reply: apiapi.UnlockReply}
+		}
+	} else if out.Code == 1 {
+		match r {
+		case apiapi.PlanRequest:
+			match rpc.TagOf(text) {
+			case "Failed":
+				let e = try rpc.Decode[infra.Failed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Failed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Plan with an undeclared failure: " + text}
+			}
+		case apiapi.RefreshRequest:
+			match rpc.TagOf(text) {
+			case "Failed":
+				let e = try rpc.Decode[infra.Failed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Failed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Refresh with an undeclared failure: " + text}
+			}
+		case apiapi.ApplyRequest:
+			match rpc.TagOf(text) {
+			case "Failed":
+				let e = try rpc.Decode[infra.Failed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Failed{E: e}}
+			case "Held":
+				let e = try rpc.Decode[infra.Held]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Held{E: e}}
+			case "Unwritten":
+				let e = try rpc.Decode[infra.Unwritten]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Unwritten{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Apply with an undeclared failure: " + text}
+			}
+		case apiapi.DestroyRequest:
+			match rpc.TagOf(text) {
+			case "Failed":
+				let e = try rpc.Decode[infra.Failed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Failed{E: e}}
+			case "Held":
+				let e = try rpc.Decode[infra.Held]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Held{E: e}}
+			case "Unremoved":
+				let e = try rpc.Decode[infra.Unremoved]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Unremoved{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Destroy with an undeclared failure: " + text}
+			}
+		case apiapi.StateRequest:
+			return rpc.Transport{Reason: "the command line answered State with an undeclared failure: " + text}
+		case apiapi.UnlockRequest:
+			match rpc.TagOf(text) {
+			case "Held":
+				let e = try rpc.Decode[infra.Held]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Held{E: e}}
+			case "Unheld":
+				let e = try rpc.Decode[infra.Unheld]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Unheld{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered Unlock with an undeclared failure: " + text}
+			}
+		}
+	} else {
+		return rpc.Transport{Reason: "the command line answered status \(out.Code): " + out.Err}
+	}
+}
+
+type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
+
+func frontOf(args []string) front {
+	let g = ergoapi.GlobalsOf(args)
+	let r = Parse(g.Rest) catch {
+	case err:
+		return ended{O: ergoapi.Refused(err)}
+	}
+	asked{R: r, JSON: g.JSON, Yes: g.Yes}
+}
+
+func runOver[R](args []string, p Policy, answer func(r Request) apiapi.Outcome needs R) Output needs R {
+	match frontOf(args) {
+	case ended as e:
+		e.O
+	case asked as a:
+		if !a.Yes {
+			match p.Confirm(a.R) {
+			case option.Some[string] as q:
+				return ergoapi.NeedsYes(q.Value)
+			case option.None:
+			}
+		}
+		Show(answer(a.R), a.JSON, p)
+	}
+}
+
+// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call
+// through the hub's Call on the api.Api the caller binds, and is what to
+// print under the policy p: the value, a typed failure with p's Code, the
+// help (status 0) or a usage error (status 2). It asks nothing: a call p
+// asks a question of needs --yes (status 2 without it).
+func Run(args []string, p Policy) Output needs api.Api {
+	runOver(args, p, apiapi.Call)
+}
+
+// RunOnTerminal is Run that asks p's question on the terminal (std
+// prompt) when there is no --yes: a yes runs the call, a no or a cancel
+// ends with status 1, and standard input that is not a terminal ends with
+// status 2, as Run does.
+func RunOnTerminal(args []string, p Policy) Output needs api.Api | term.Terminal | io.Stderr {
+	match frontOf(args) {
+	case ended as e:
+		e.O
+	case asked as a:
+		if !a.Yes {
+			match p.Confirm(a.R) {
+			case option.Some[string] as q:
+				let yes = prompt.Confirm(q.Value, false) catch {
+				case prompt.NotInteractive:
+					return ergoapi.NeedsYes(q.Value)
+				case prompt.Cancelled:
+					return ergoapi.Declined(q.Value)
+				case io.ReadFailed:
+					return Output{Out: "", Err: q.Value + ": the answer could not be read\n", Code: 2}
+				}
+				if !yes {
+					return ergoapi.Declined(q.Value)
+				}
+			case option.None:
+			}
+		}
+		Show(apiapi.Call(a.R), a.JSON, p)
+	}
+}
+
+// Completion is the script that completes api's commands in shell.
+func Completion(shell ergoapi.Shell) string {
+	ergoapi.Completion("api", shell, []ergoapi.Entry{ergoapi.Entry{Name: apiapi.Name(apiapi.PlanOp), Doc: apiapi.Doc(apiapi.PlanOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.RefreshOp), Doc: apiapi.Doc(apiapi.RefreshOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.ApplyOp), Doc: apiapi.Doc(apiapi.ApplyOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.DestroyOp), Doc: apiapi.Doc(apiapi.DestroyOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.StateOp), Doc: apiapi.Doc(apiapi.StateOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.UnlockOp), Doc: apiapi.Doc(apiapi.UnlockOp)}})
+}
+
+// Wire is the command line as a transport of the hub's calls.
+type Wire {} implements ergoapi.Transport[Request, apiapi.Outcome, rpc.Transport]
+
+// Carry prints c with --json, runs it against answer using the default
+// status policy, and reads back the reply. Delivery can fail separately
+// from answer's outcome.
+func Carry(w Wire, c Request, answer own func(c Request) apiapi.Outcome) apiapi.Outcome fails rpc.Transport {
+	try Read(c, runOver(slices.Concat([]string{"--json"}, Print(c)), Defaults(), answer))
+}
+
+// Agrees: the command line carries every call and every outcome the
+// call can have unchanged.
+law Agrees(r Request, g apiapi.Given) { ergoapi.Agrees[Request, apiapi.Outcome, rpc.Transport](Wire, r, apiapi.OutcomeOf(r, g)) }
+
+// CodeIsThePolicy: a call's status is 0 for a value and the policy's
+// Code for a typed failure.
+law CodeIsThePolicy(r Request, g apiapi.Given, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Defaults()
+	let p = Policy{..d, Code: func(f apiapi.Failure) int { status }}
+	let o = apiapi.OutcomeOf(r, g)
+	let out = runOver(Print(r), p, func(c Request) apiapi.Outcome { o })
+	match o {
+	case apiapi.Done:
+		out.Code == 0
+	case apiapi.Rejected:
+		out.Code == status
+	}
+}
+
+// TextIsThePolicy: without --json a value prints as the policy's Text;
+// with --json every outcome prints as the wire's JSON, whatever Text says.
+law TextIsThePolicy(r Request, g apiapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, Text: func(reply apiapi.Reply) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = apiapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case apiapi.Done:
+		same && Show(o, false, p).Out == ergoapi.OutLine(t)
+	case apiapi.Rejected:
+		same && Show(o, false, p) == Show(o, false, d)
+	}
+}

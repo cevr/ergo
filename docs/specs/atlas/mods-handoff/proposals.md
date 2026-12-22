@@ -56,9 +56,12 @@ Sources: the riffs' proposals file (folded in whole), the daily and weekly riffs
 | Dec 20 daily #1 | One TTL for every breakpoint of a 1-hour request; ledger records the previous TTL | partly (ledger records per-breakpoint and previous TTL, `443c3cfe`, installed `pair-1220e`; post-install rows show uniform TTLs) | filed Dec 20 (1.47M writes after 13–45 min gaps under 1 h, system block only read) |
 | Dec 20 daily #2 | 1 h TTL for every implementor with pending work, not only ≥80k | built (`0dcf377a`, installed `pair-1220e`) but does not fire in the field: 46 post-install 5-min expiries, 4.5M writes (Dec 21) | filed Dec 20 (1.08M rewrites after 5–60 min gaps on 5 min) |
 | Dec 20 daily #3 | Page the owner when a planner or pool sign-in expires | built (`4f357ed0`, installed `pair-1220e`); both sign-ins still expired Dec 21 | filed Dec 20 (Ultra and Antigravity sign-ins lapsed; two riffs fell back) |
-| Dec 21 daily #1 | The waiting implementor's hour fires in the field: ledger records pending work at turn end; a law replays a turn that ended with a kernel-started shell pending | not built | filed Dec 21 (46 post-install 5-min expiries after 5–60 min gaps, 4.5M writes, three hosts) |
-| Dec 21 daily #2 | Freeze the Ergo box root's sixth message (or move its live part after the last breakpoint) | not built | filed Dec 21 (42 prefix breaks, 2.41M writes, one segment and offset) |
-| Dec 21 daily #3 | Size boxes by purpose and fork each row's own base (Dec 19 #3 again) | not built | filed Dec 21 (a row peaked at 16,004 of 16,014 MB; 23/23 rows missed their snapshot, 236 s builds) |
+| Dec 21 daily #1 | The waiting implementor's hour fires in the field: ledger records pending work at turn end; a law replays a turn that ended with a kernel-started shell pending | built | `e21db9e9`, `b1931d5e`, `818b9be5`, `98a0fbdb`, installed Dec 21: 5-minute expiries on gaps under an hour went from 15 (1.70M writes) to 0 on all three hosts |
+| Dec 21 daily #2 | Freeze the Ergo box root's sixth message | withdrawn | wrong finding: every one of those rewrites is the root's own fold (48 of 48 on Dec 22 follow a drop from about 340k to 50–125k prompt tokens); the ledger labels a fold `prefix` |
+| Dec 21 daily #3 | Size boxes by purpose and fork each row's own base (Dec 19 #3 again) | not built | Dec 22: all 774 boxes still 8 vCPU / 16 GB; 9 of 9 rows missed their snapshot (260 s builds); trial checks 2.3 GB median, 8.0 GB p99, 15.1 GB max |
+| Dec 22 daily #1 | An install leaves running sessions' tool text alone until their next compaction | not built | filed Dec 22 (one install: 58 requests, 9.27M writes) |
+| Dec 22 daily #2 | A worker resumed after its cache expired starts from the derived checkpoint | not built | filed Dec 22 (35 cold resumes over 100k, 6.13M writes in 14.4 h) |
+| Dec 22 daily #3 | Heavy test runs take a slot, or go to a box, while load is above the core count | not built | filed Dec 22 (load 283–390 on 12 cores) |
 
 ## For Atlas
 

@@ -27,10 +27,10 @@ The program is a module of packages (`ergo.mod`: `module chat`), in the Go layou
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/chat/cmd/chat < examples/chat/cases/session/stdin
 ./bin/ergo test examples/chat/memory   # and room, cmd/chat
-go run ./scripts/examples chat
+./bin/ergo test ./examples/chat/cmd/chat --cases examples/chat/cases
 ```
 
 ## Limits found

@@ -8,6 +8,7 @@ import dense
 import fs
 import fstest
 import option
+import slices
 import strings
 
 // Tasks (NB2-TASKS, units/NB2-TASKS/call-abi.md): std/tasks' Set and
@@ -100,6 +101,74 @@ func failOf(pb mut Pb, e int) int fails Refused {
 	if es.Len() == 0 { -1 } else { es[0] }
 }
 
+// tasksFailsOf is how a Task whose failure row is e carries its failure:
+// the one failure type the runtime keeps (-1 for none), and the row's
+// members, ordered by key as failsOf orders a function's failset. A row of
+// several is kept as the union of its members (failUnion): its body fails
+// with that union (tasksUnionBody), and each read of the task's end fails
+// with the member its tag names (tasksFailWith).
+func tasksFailsOf(pb mut Pb, e int) (int, []int) {
+	let es = slices.SortFunc(rowElems(pb, e), func(a int, b int) int { strings.Compare(pb.tab.Types[a].Key, pb.tab.Types[b].Key) })
+	let ef = if es.Len() == 0 { -1 } else if es.Len() == 1 { es[0] } else { failUnion(pb, es) }
+	(ef, es)
+}
+
+// tasksUnionBody is the body closure b as the runtime runs it for a Task
+// that carries the union ef: a closure over b that calls it and fails
+// with each of its failures as a value of ef. b itself is given when it
+// fails with nothing. The runtime and both interpreters keep a closure's
+// failure as it is given, so b passed as it is would leave a member with
+// no tag where the union is read.
+func tasksUnionBody(pb mut Pb, fb mut Fb, b int, ef int) int fails Refused {
+	let bt = pb.tab.Types[fb.locals[b]]
+	if bt.Variants.Len() == 0 {
+		return b
+	}
+	if bt.Params.Len() != 0 {
+		fail refuse("tasks: a body of \(bt.Params.Len()) parameters failing with \(bt.Variants.Len()) types")
+	}
+	let key = "nb2.tasksUnionBody[" + bt.Key + "," + pb.tab.Types[ef].Key + "]"
+	let fi = match pb.byKey.Get(key) {
+	case option.Some as i:
+		i.Value
+	case option.None:
+		let mut af = try newFb(pb, fb.pkg, 0, []int{}, 1)
+		af.pos = fb.pos
+		let body = newLocal(&af, fb.locals[b])
+		af.result = bt.Elem
+		af.failset = []int{ef}
+		let v = newLocal(&af, bt.Elem)
+		let failed = newLabel(&af)
+		let got = newLocal(&af, failUnion(pb, bt.Variants))
+		emit(&af, mir.Ins{..ins(mir.OCallClo, v, body, failed, got), Xs: []int{}})
+		emit(&af, ins(mir.ORet, -1, if bt.Elem == mir.TUnit { -1 } else { v }, -1, -1))
+		label(&af, failed)
+		let e = try coerce(pb, &af, got, ef)
+		emit(&af, ins(mir.OFail, -1, e, 0, -1))
+		derivedFunc(pb, af, key, 1, bt.Elem, []int{ef})
+	}
+	let d = newLocal(fb, mir.FuncFails(&pb.tab, []int{}, bt.Elem, []int{ef}))
+	emit(fb, mir.Ins{..ins(mir.OClosure, d, fi, -1, -1), Xs: []int{b}})
+	d
+}
+
+// tasksFailWith fails with the failure e a Task of the row es carried
+// (tasksFailsOf): a row of several is e's union, and the member its tag
+// names is the failure.
+func tasksFailWith(pb mut Pb, fb mut Fb, e int, es []int, what string) fails Refused {
+	if es.Len() < 2 {
+		failOrDefect(pb, fb, e, what)
+		return
+	}
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, e, -1, -1))
+	let h = handler{node: -1, label: -1, local: e, failset: es, viaWith: false}
+	for i in 0..es.Len() {
+		try raise(pb, fb, h, tag, i, option.None)
+	}
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: \(what) gave a failure its row does not hold"), -1, -1))
+}
+
 // descOf is a local holding the descriptor of t, unit's for -1.
 func descOf(fb mut Fb, t int) int {
 	let d = newLocal(fb, mir.TInt)
@@ -125,8 +194,11 @@ func taskFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name str
 	fb.result = result
 	fb.failset = failset
 	let body = if target == taskV1+"TasksGo" { 1 } else if target == taskV1+"Go" || target == taskV1+"OnExit" { 0 } else if target == taskV1+"TasksTransform" { 2 } else { -1 }
+	// started is the body as unbundled gives it, of no capability parameter.
+	let mut started = body
 	if body >= 0 {
 		let b = try unbundled(pb, &fb, decl, body, capLocals)
+		started = b
 		if b != body {
 			emit(&fb, ins(mir.OMove, body, b, -1, -1))
 		}
@@ -175,9 +247,11 @@ func taskFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name str
 	} else if target == taskV1+"Go" {
 		let tt = pb.tab.Types[result]
 		let dt = descOf(&fb, tt.Elem)
-		let de = descOf(&fb, try failOf(pb, tt.Value))
+		let (ef, es) = tasksFailsOf(pb, tt.Value)
+		let de = descOf(&fb, ef)
+		let run = if es.Len() > 1 { try tasksUnionBody(pb, &fb, started, ef) } else { 0 }
 		let h = newLocal(&fb, result)
-		emit(&fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{0, dt, de}, S: "ergo_task_spawn"})
+		emit(&fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{run, dt, de}, S: "ergo_task_spawn"})
 		emit(&fb, ins(mir.ORet, -1, h, -1, -1))
 	} else if target == taskV1+"OnExit" {
 		// scope.OnExit (touched for CALL): the action goes on the exit
@@ -185,7 +259,7 @@ func taskFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name str
 		registerExit(&fb, 0)
 		emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
 	} else if target == taskV1+"TaskExit" {
-		let ef = try failOf(pb, pb.tab.Types[ps[0]].Value)
+		let (ef, es) = tasksFailsOf(pb, pb.tab.Types[ps[0]].Value)
 		joinOf(&fb, false, 0)
 		// The contained read: a defect is status 2, never raised here.
 		let (st, r) = statusPair(pb, &fb, ef, "ergo_task_exit_contained", []int{0})
@@ -194,7 +268,7 @@ func taskFunc(pb mut Pb, pkg int, file int, decl dense.ID[syntax.Node], name str
 		// steps) is a value ExitOf and OutcomeOf read.
 		let ok = newLabel(&fb)
 		statusIs(&fb, st, 1, ok)
-		failOrDefect(pb, &fb, payloadOf(&fb, r, ef), "task exit")
+		try tasksFailWith(pb, &fb, payloadOf(&fb, r, ef), es, "task exit")
 		label(&fb, ok)
 		emit(&fb, ins(mir.ORet, -1, st, -1, -1))
 	} else if target == taskV1+"TaskReason" {
@@ -334,16 +408,16 @@ func failOrDefect(pb mut Pb, fb mut Fb, e int, what string) {
 
 // tasksWaitEnded is a Wait's way out on a status other than 0 (st, of
 // the pair r), as Go's Task.Wait and Set.Wait end (runtime/v1 task.go):
-// status 1 is the row's typed failure; a defect (2) was raised in the
+// status 1 is the typed failure of the row es (tasksFailWith); a defect (2) was raised in the
 // waiter by ergo_task_exit or ergo_set_wait already; a task's spent step
 // budget (4) is the interpreter's refusal, not the program's defect; a
 // stop (3), the task ended by a stop not the waiter's, is raised in the
 // waiter as Go raises it, never handed to the row.
-func tasksWaitEnded(pb mut Pb, fb mut Fb, st int, r int, ef int, what string) {
+func tasksWaitEnded(pb mut Pb, fb mut Fb, st int, r int, ef int, es []int, what string) fails Refused {
 	if ef >= 0 {
 		let notFailed = newLabel(fb)
 		statusIs(fb, st, 1, notFailed)
-		emit(fb, ins(mir.OFail, -1, payloadOf(fb, r, ef), 0, -1))
+		try tasksFailWith(pb, fb, payloadOf(fb, r, ef), es, what)
 		label(fb, notFailed)
 	}
 	let notSpent = newLabel(fb)
@@ -380,31 +454,40 @@ let tasksStopRows = "github.com/cevr/ergo/runtime/v1.Ref\tt\tcell\n" + "github.c
 // interpreter's run queue: its int result as text, or what stopped it.
 func tasksStopRun(n int) string { tasksStdRun(tasksStopStd, n) }
 
-// tasksStdRun lowers the Main of files (tasksStopStd's paths, its last
-// pair /m/p.ergo) and runs Main(n) on the interpreter's run queue: its
-// int result as text, or what stopped it.
+// tasksStdRun lowers the Main of files (tasksStdProgram) and runs Main(n)
+// on the interpreter's run queue: its int result as text, or what stopped
+// it.
 func tasksStdRun(files []string, n int) string {
+	let prog = tasksStdProgram(files) catch {
+	case Refused as rf:
+		return rf.Why
+	}
+	let mut m = interp.New(prog, 1000000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(n)})
+	if res.Kind != interp.RValue {
+		return "run: " + res.Msg
+	}
+	"\(res.V.N)"
+}
+
+// tasksStdProgram lowers the Main of files (tasksStopStd's paths, its
+// last pair /m/p.ergo); it fails with the step that stopped it.
+func tasksStdProgram(files []string) mir.Program fails Refused {
 	let mem = fstest.NewMemory()
 	for d in []string{"/std/sync", "/std/queue", "/std/scope", "/std/task", "/m"} {
-		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return "mkdir" }
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return refuse("mkdir") }
 	}
 	for i in 0..files.Len()/2 {
-		mem.WriteFile(files[2*i], files[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write" }
+		mem.WriteFile(files[2*i], files[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return refuse("write") }
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return refuse("discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return refuse("check") }
 		if !r.Checked {
-			return "diag: " + r.Diagnostics[0].Message
+			return refuse("diag: " + r.Diagnostics[0].Message)
 		}
-		let rows = Rows(tasksStopRows) catch { case Refused as rf: return "rows: " + rf.Why }
-		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return "refused: " + rf.Why }
-		let mut m = interp.New(prog, 1000000)
-		let res = interp.Run(&m, []interp.V{interp.IntV(n)})
-		if res.Kind != interp.RValue {
-			return "run: " + res.Msg
-		}
-		"\(res.V.N)"
+		let rows = Rows(tasksStopRows) catch { case Refused as rf: return refuse("rows: " + rf.Why) }
+		Program(p, "m", "Main", rows) catch { case Refused as rf: return refuse("refused: " + rf.Why) }
 	}
 }
 
@@ -444,6 +527,91 @@ law TaskWaitOfAStoppedTaskIsNeverItsRowsFailure(n uint8) {
 	strings.HasPrefix(tasksStdRun(files, k), "run: panic: ")
 }
 
+// ATasksFailureOfARowOfSeveralIsTheMemberItsBodyFailedWith: a Task whose
+// body fails with a row of two or three types gives, through Wait and
+// through TaskExit (std/task's exitOf, which ExitOf and OutcomeOf read),
+// the failure the body failed with, by its type and its fields, and the
+// body's value when it did not fail, as the Go route runs it. Each seed
+// draws the row's members, the order it is written in and the values; the
+// failures differ in layout and one holds a string. The model is Main's
+// sum computed from the same draws.
+//
+// Kills 'fromcheck-task-row-fails-with-its-first-member' (the end fails
+// with variant 0 whatever the tag) and
+// 'fromcheck-task-row-body-passed-unwrapped' (the body keeps a bare
+// member where the union is read).
+law ATasksFailureOfARowOfSeveralIsTheMemberItsBodyFailedWith(seed int) {
+	assert tasksRowReport(seed) == ""
+	true
+}
+
+// tasksRowReport is "" when Main(1) of the seed's program is the model's
+// on the interpreter, else what it gave and the program.
+func tasksRowReport(seed int) string {
+	let (src, want) = tasksRowProgram(seed)
+	let got = tasksStdRun(tasksRowStd(src), 1)
+	if got == "\(want)" {
+		return ""
+	}
+	"seed \(seed): model \(want), native \(got)\n--- program ---\n\(src)"
+}
+
+// tasksRowStd is tasksStopStd's std with TaskExit in std/task and src as
+// the program.
+func tasksRowStd(src string) []string {
+	let mut files = tasksStopStd[0 : tasksStopStd.Len()-1].Append(src)
+	for i in 0..files.Len()/2 {
+		if files[2*i] == "/std/task/task.ergo" {
+			files[2*i+1] = files[2*i+1] + "\nextern go github.com/cevr/ergo/runtime/v1.TaskExit func ExitCode[T own, E](t Task[T, E]) int fails E\n"
+		}
+	}
+	files
+}
+
+// tasksRowMembers are the failures a drawn row takes its members from:
+// the declaration, a value of the drawn n, and the arm that reads it back
+// as n times the member's weight.
+let tasksRowMembers = []tasksRowMember{
+	tasksRowMember{decl: "type Miss { At int }", value: "Miss{At: n}", arm: "case Miss as e:\n\t\te.At * 3", weight: 3},
+	tasksRowMember{decl: "type Busy { Why string, N int }", value: "Busy{Why: \"w\\(n)\", N: n}", arm: "case Busy as e:\n\t\tif e.Why == \"w\\(e.N)\" { e.N * 5 } else { -1 }", weight: 5},
+	tasksRowMember{decl: "type Cold { A int, B int, C int }", value: "Cold{A: 1, B: 2, C: n}", arm: "case Cold as e:\n\t\t(e.C + e.A + e.B - 3) * 7", weight: 7},
+}
+
+type tasksRowMember { decl string, value string, arm string, weight int }
+
+// tasksRowProgram is a drawn program and the model's result of its Main.
+func tasksRowProgram(seed int) (string, int) {
+	let s = seed & 0x7fffffff
+	let first = s % 3
+	let turn = 1 + s/3%2
+	let row = []int{first, (first + turn) % 3, (first + 2*turn) % 3}[0 : 2+s/6%2]
+	let mut b = strings.NewBuilder()
+	b.WriteString("import task\n\n")
+	let mut names = []string{}
+	let mut body = ""
+	let mut arms = ""
+	for i, m in row {
+		let mem = tasksRowMembers[m]
+		b.WriteString(mem.decl + "\n\n")
+		names = names.Append(mem.value[0:4])
+		body = body + "\tif pick == \(i) {\n\t\treturn \(mem.value)\n\t}\n"
+		arms = arms + "\t" + mem.arm + "\n"
+	}
+	b.WriteString("func body(pick int, n int) int fails " + strings.Join(names, " | ") + " {\n" + body + "\tn\n}\n\n")
+	b.WriteString("func waited(pick int, n int) int {\n\tlet t = task.Go() { try body(pick, n) }\n\tt.Wait() catch {\n" + arms + "\t}\n}\n\n")
+	b.WriteString("func exited(pick int, n int) int {\n\tlet t = task.Go() { try body(pick, n) }\n\ttask.ExitCode(t) catch {\n" + arms + "\t}\n}\n\n")
+	b.WriteString("func Main(argc int) int {\n\tlet mut sum = argc\n")
+	let mut want = 1
+	for i in 0..row.Len()+1 {
+		let n = 1 + (s/12+i*7)%50
+		b.WriteString("\tsum = sum*31 + waited(\(i), \(n))\n\tsum = sum*31 + exited(\(i), \(n))\n")
+		let w = if i < row.Len() { n * tasksRowMembers[row[i]].weight } else { n }
+		want = (want*31+w)*31 + (if i < row.Len() { w } else { 0 })
+	}
+	b.WriteString("\tsum\n}\n")
+	(b.String(), want)
+}
+
 // taskMethod is x.name() on a Set or Task handle h of type rt.
 func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, h int, rt int, name string) int fails Refused {
 	let ht = pb.tab.Types[rt]
@@ -472,9 +640,14 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 	if name != "Wait" {
 		fail refuse("handle: \(ht.Name).\(name) has no runtime operation in nb2")
 	}
-	let ef = try failOf(pb, if set { ht.Elem } else { ht.Value })
+	// A Set carries one failure type (failOf refuses a row of several).
+	let (ef, failset) = if set {
+		let one = try failOf(pb, ht.Elem)
+		(one, if one < 0 { []int{} } else { []int{one} })
+	} else {
+		tasksFailsOf(pb, ht.Value)
+	}
 	let result = if set { mir.TUnit } else { ht.Elem }
-	let failset = if ef < 0 { []int{} } else { []int{ef} }
 	let key = "nb2.task.Wait[" + ht.Key + "]"
 	let fi = match pb.byKey.Get(key) {
 	case option.Some as i:
@@ -497,7 +670,7 @@ func taskMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExp
 			emit(&wf, ins(mir.ORet, -1, v, -1, -1))
 		}
 		label(&wf, failed)
-		tasksWaitEnded(pb, &wf, st, r, ef, ht.Name+".Wait")
+		try tasksWaitEnded(pb, &wf, st, r, ef, failset, ht.Name+".Wait")
 		let i = pb.funcs.Len()
 		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, wf.locals, result, failset, wf.code, wf.labels), MutArgs: []bool{false}, Pos: wf.pos})
 		pb.keys = pb.keys.Append(key)

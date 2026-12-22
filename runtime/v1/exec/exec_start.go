@@ -498,6 +498,28 @@ func ExecWaitFor(span v1.Site, t *rt.Task, s v1.Sleeper, r *Running, d time.Dura
 	})
 }
 
+// ExecHostRunningExited is ExecWaitFor's first look at the Running rd
+// views: whether its program has ended, without waiting. The runtime's
+// twin is ergo_exec_running_exited.
+//
+//ergo:host
+//ergo:wait none
+func ExecHostRunningExited(rd *RunningReader) bool {
+	select {
+	case <-rd.proc.exited():
+		return true
+	default:
+		return false
+	}
+}
+
+// ExecHostRunningWait is r.Wait(t) of the Running rd views: the wait
+// ExecWaitFor's child makes for the caller, who still owns r.
+//
+//ergo:host
+//ergo:wait caller
+func ExecHostRunningWait(t *rt.Task, rd *RunningReader) int { return (*Running)(rd).Wait(t) }
+
 // timer is r.after(d), or a channel that never fires when r has no clock
 // (the Script's replay, whose program has ended and whose lines are read).
 func (r *Running) timer(d time.Duration) <-chan time.Time {

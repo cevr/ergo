@@ -1015,7 +1015,6 @@ stdlib	standard library outline / zlib	4
 types	types / arrays	1
 types	types / arrays	5
 types	types / arrays	6
-types	types / assignability	1
 types	types / assignability	3
 types	types / basic types	1
 types	types / basic types	3

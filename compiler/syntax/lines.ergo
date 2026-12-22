@@ -1,5 +1,4 @@
 import slices
-import strings
 
 // Lines is a source's line table: the offset where each line starts, the
 // first at 0 and one after each newline.
@@ -10,15 +9,11 @@ func LinesOf(src string) Lines {
 	// Room for a line per 24 bytes: the corpus has one per 36.
 	let mut starts = slices.WithCapacity[uint32](src.Len()/24 + 1)
 	starts = starts.Append(uint32(0))
-	// IndexByte finds each newline (Go's vector search).
-	let mut at = 0
-	for {
-		let k = strings.IndexByte(src[at:], '\n')
-		if k < 0 {
-			break
+	let n = src.Len()
+	for i in 0..n {
+		if src[i] == '\n' {
+			starts = starts.Append(uint32(i + 1))
 		}
-		at = at + k + 1
-		starts = starts.Append(uint32(at))
 	}
 	Lines{starts: starts}
 }

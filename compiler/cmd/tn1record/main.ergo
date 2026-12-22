@@ -1,0 +1,108 @@
+// tn1record writes TN1's feature records of Ergo files
+// (compiler/lint/features). The form is stated in modules/tn1/record.ergo;
+// the network that reads it is ergo.dev/tn1. From compiler/:
+//
+//	ergo run ./cmd/tn1record -- FILE              the record, on standard output
+//	ergo run ./cmd/tn1record -- --out DIR FILE... NAME.record files in DIR
+//	ergo run ./cmd/tn1record -- --check DIR       exit 1 at the first DIR/src/NAME.ergo.txt
+//	                                              whose record is not DIR/records/NAME.record
+//
+// NAME is the file's base name without .ergo or .ergo.txt. A file that
+// does not parse is a failure: a record is only made from a syntax tree.
+
+import compiler/lint/features
+import fs
+import io
+import os
+import strings
+
+let usage = "usage: tn1record FILE | tn1record --out DIR FILE... | tn1record --check DIR"
+
+func failure(text string) os.Exit { os.Exit{Code: 1, Message: "tn1record: " + text} }
+
+func read(path string) string fails os.Exit needs fs.Files {
+	fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		return failure("no file \(path)")
+	case fs.Denied:
+		return failure("cannot read \(path)")
+	case fs.Failed as e:
+		return failure("cannot read \(path): \(e.Reason)")
+	}
+}
+
+func record(path string) string fails os.Exit needs fs.Files {
+	features.Record(try read(path)) catch {
+	case features.Unparsed as e:
+		return failure("\(path):\(e.Line):\(e.Column): \(e.Message)")
+	}
+}
+
+func nameOf(path string) string {
+	let parts = strings.Split(path, "/")
+	strings.TrimSuffix(strings.TrimSuffix(parts[parts.Len()-1], ".txt"), ".ergo")
+}
+
+// firstDifference is the first line, from 1, where a and b differ.
+func firstDifference(a string, b string) int {
+	let x = strings.Split(a, "\n")
+	let y = strings.Split(b, "\n")
+	let mut i = 0
+	for i < x.Len() && i < y.Len() && x[i] == y[i] {
+		i = i + 1
+	}
+	i + 1
+}
+
+// check is what it checked: every Ergo source of the vectors in dir has
+// the record beside it. No source at all is a failure.
+func check(dir string) string fails os.Exit needs fs.Files {
+	let names = fs.Files.ReadDir(dir + "/src") catch {
+	case _:
+		return failure("cannot list \(dir)/src")
+	}
+	let mut count = 0
+	for file in names {
+		if !strings.HasSuffix(file, ".ergo.txt") {
+			continue
+		}
+		let kept = dir + "/records/" + nameOf(file) + ".record"
+		let want = try read(kept)
+		let got = try record(dir + "/src/" + file)
+		if got != want {
+			return failure("\(kept):\(firstDifference(got, want)): the record of src/\(file) differs here")
+		}
+		count = count + 1
+	}
+	if count == 0 {
+		return failure("no .ergo.txt source in \(dir)/src: nothing was checked")
+	}
+	"\(count) records are what their sources make\n"
+}
+
+// run is the text args print.
+func run(args []string) string fails os.Exit needs fs.Files | fs.Writes {
+	if args.Len() == 2 && args[0] == "--check" {
+		return try check(args[1])
+	}
+	if args.Len() == 1 && !strings.HasPrefix(args[0], "-") {
+		return try record(args[0])
+	}
+	if args.Len() < 3 || args[0] != "--out" {
+		return os.Exit{Code: 2, Message: usage}
+	}
+	for path in args[2:] {
+		let to = args[1] + "/" + nameOf(path) + ".record"
+		fs.Writes.WriteFile(to, try record(path)) catch {
+		case _:
+			return failure("cannot write \(to)")
+		}
+	}
+	""
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	let out = try with context { fs.Files: fs.NewHost(), fs.Writes: fs.NewHost() } { run(args) }
+	with context { io.Stdout: io.NewHost() } { io.Stdout.Print(out) }
+}

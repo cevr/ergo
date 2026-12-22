@@ -1,0 +1,562 @@
+import api
+import rpc
+import github.com/cevr/ergo/modules/work/work
+import github.com/cevr/ergo/modules/work/work/workapi
+
+// Handle runs one call of work.Api on the provider the caller binds,
+// through the hub's Call: tag names the operation and payload is its
+// Request's JSON. Its value is the result's JSON; a typed failure is
+// Failed with the failure's tagged JSON. A request the contract does not
+// hold and an int the wire cannot carry are defects, which the server
+// answers as Die.
+func Handle(tag string, payload string) string fails rpc.Failed needs work.Api {
+	try handle(tag, payload, workapi.Call)
+}
+
+func handle[R](tag string, payload string, answer func(r Request) workapi.Outcome needs R) string fails rpc.Failed needs R {
+	let req = rpc.Decode[Request]("request", rpc.Tagged(tag+"Request", payload)) catch {
+	case rpc.Transport as t:
+		return rpc.Die[string]("RpcError", t.Reason)
+	}
+	match req {
+	case VersionRequest:
+	case InitRequest:
+	case NewRequest:
+	case AdoptRequest:
+	case AdoptRiftRequest:
+	case ListRequest:
+	case RmRequest:
+	case GcRequest:
+	case PinRequest:
+	case UnpinRequest:
+	case DuRequest:
+	case ReadyRequest:
+	case RecordRequest:
+	case SyncRequest:
+	case EnvRequest:
+	case MergeFileRequest:
+	case MergeFoldersRequest:
+	case DeriveRequest:
+	case DepsRequest:
+	case TrustRequest:
+	case DoctorRequest:
+	case PluginTestRequest as r:
+		exactPluginTestRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case RefreshRequest:
+	case CloneRequest:
+	case BasesRequest:
+	case ForgetBaseRequest:
+	case PruneBasesRequest:
+	case ShellInitRequest:
+	case ImportRiftRequest:
+	}
+	match answer(req) {
+	case workapi.Done as done:
+		match done.Reply {
+		case workapi.VersionReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.InitReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.NewReply as reply:
+			let v = reply.Value
+			exactWorkCreated(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.AdoptReply as reply:
+			let v = reply.Value
+			exactWorkWorkspace(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.AdoptRiftReply as reply:
+			let v = reply.Value
+			exactWorkRiftAdopted(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.ListReply as reply:
+			let v = reply.Value
+			exactSliceWorkListed(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.RmReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.GcReply as reply:
+			let v = reply.Value
+			exactWorkCollected(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.PinReply as reply:
+			let v = reply.Value
+			exactWorkWorkspace(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.UnpinReply as reply:
+			let v = reply.Value
+			exactWorkWorkspace(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.DuReply as reply:
+			let v = reply.Value
+			exactSliceWorkSpace(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.ReadyReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.RecordReply as reply:
+			let v = reply.Value
+			exactWorkLaneRecord(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.SyncReply as reply:
+			let v = reply.Value
+			exactWorkSynced(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.EnvReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.MergeFileReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.MergeFoldersReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.DeriveReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.DepsReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.TrustReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.DoctorReply as reply:
+			let v = reply.Value
+			exactWorkReport(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.PluginTestReply as reply:
+			let v = reply.Value
+			exactWorkPluginAdmitted(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.RefreshReply as reply:
+			let v = reply.Value
+			exactInt(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.CloneReply as reply:
+			let v = reply.Value
+			exactWorkTreeCloned(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case workapi.BasesReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.ForgetBaseReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.PruneBasesReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.ShellInitReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		case workapi.ImportRiftReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
+		}
+	case workapi.Rejected as rejected:
+		match rejected.Failure {
+		case workapi.Unkept as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Unkept", rpc.Encode(e))}
+		case workapi.BadConfig as failure:
+			let e = failure.E
+			exactWorkBadConfig(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("BadConfig", rpc.Encode(e))}
+		case workapi.Denied as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Denied", rpc.Encode(e))}
+		case workapi.Failed as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Failed", rpc.Encode(e))}
+		case workapi.HookFailed as failure:
+			let e = failure.E
+			exactWorkHookFailed(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("HookFailed", rpc.Encode(e))}
+		case workapi.Missing as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Missing", rpc.Encode(e))}
+		case workapi.CloneFailed as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("CloneFailed", rpc.Encode(e))}
+		case workapi.Locked as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Locked", rpc.Encode(e))}
+		case workapi.NoBase as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NoBase", rpc.Encode(e))}
+		case workapi.BadName as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("BadName", rpc.Encode(e))}
+		case workapi.NameTaken as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NameTaken", rpc.Encode(e))}
+		case workapi.NoWorkspace as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NoWorkspace", rpc.Encode(e))}
+		case workapi.NoRevision as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NoRevision", rpc.Encode(e))}
+		case workapi.Diverged as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Diverged", rpc.Encode(e))}
+		case workapi.CopyRefused as failure:
+			let e = failure.E
+			exactWorkCopyRefused(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("CopyRefused", rpc.Encode(e))}
+		case workapi.NotSameVolume as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NotSameVolume", rpc.Encode(e))}
+		case workapi.Unsupported as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Unsupported", rpc.Encode(e))}
+		case workapi.Exists as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Exists", rpc.Encode(e))}
+		case workapi.NoSpace as failure:
+			let e = failure.E
+			exactWorkNoSpace(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("NoSpace", rpc.Encode(e))}
+		case workapi.VcsFailed as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("VcsFailed", rpc.Encode(e))}
+		case workapi.Busy as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Busy", rpc.Encode(e))}
+		case workapi.RiftUnread as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("RiftUnread", rpc.Encode(e))}
+		case workapi.NotHeld as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NotHeld", rpc.Encode(e))}
+		case workapi.IdMismatch as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("IdMismatch", rpc.Encode(e))}
+		case workapi.HasDescendants as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("HasDescendants", rpc.Encode(e))}
+		case workapi.BadAge as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("BadAge", rpc.Encode(e))}
+		case workapi.BadRequest as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("BadRequest", rpc.Encode(e))}
+		case workapi.GcFailed as failure:
+			let e = failure.E
+			exactWorkGcFailed(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("GcFailed", rpc.Encode(e))}
+		case workapi.NotHere as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NotHere", rpc.Encode(e))}
+		case workapi.Detached as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Detached", rpc.Encode(e))}
+		case workapi.NotFastForward as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NotFastForward", rpc.Encode(e))}
+		case workapi.Moved as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Moved", rpc.Encode(e))}
+		case workapi.NoRecord as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NoRecord", rpc.Encode(e))}
+		case workapi.BadRecord as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("BadRecord", rpc.Encode(e))}
+		case workapi.Dirty as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Dirty", rpc.Encode(e))}
+		case workapi.Conflicted as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Conflicted", rpc.Encode(e))}
+		case workapi.BadClass as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("BadClass", rpc.Encode(e))}
+		case workapi.MergeConflict as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("MergeConflict", rpc.Encode(e))}
+		case workapi.NotFound as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NotFound", rpc.Encode(e))}
+		case workapi.Untrusted as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Untrusted", rpc.Encode(e))}
+		case workapi.DeriveFailed as failure:
+			let e = failure.E
+			exactWorkDeriveFailed(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("DeriveFailed", rpc.Encode(e))}
+		case workapi.DepsFailed as failure:
+			let e = failure.E
+			exactWorkDepsFailed(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("DepsFailed", rpc.Encode(e))}
+		case workapi.PluginRefused as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("PluginRefused", rpc.Encode(e))}
+		}
+	}
+}
+
+func carry(c Request, answer own func(c Request) workapi.Outcome) workapi.Outcome {
+	let client = NewClient(rpc.Loopback(func(tag string, payload string) string fails rpc.Failed {
+		try handle(tag, payload, answer)
+	}))
+	with context { work.Api: client } { workapi.Call(c) }
+}
+
+// Wire is Effect RPC as a transport of the hub's calls.
+type Wire {} implements api.Transport[Request, workapi.Outcome]
+
+// Carry is carry.
+func Carry(w Wire, c Request, answer own func(c Request) workapi.Outcome) workapi.Outcome { carry(c, answer) }
+
+// Fits reports whether r and o hold only ints the wire carries exactly
+// (an int beyond 2^53-1 is Unrepresentable, a defect on either side).
+func Fits(r Request, o workapi.Outcome) bool {
+	match r {
+	case workapi.PluginTestRequest as x:
+		exactPluginTestRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case _:
+	}
+	match o {
+	case workapi.Done as done:
+		match done.Reply {
+		case workapi.VersionReply:
+		case workapi.InitReply:
+		case workapi.NewReply as reply:
+			exactWorkCreated(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.AdoptReply as reply:
+			exactWorkWorkspace(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.AdoptRiftReply as reply:
+			exactWorkRiftAdopted(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.ListReply as reply:
+			exactSliceWorkListed(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.RmReply:
+		case workapi.GcReply as reply:
+			exactWorkCollected(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.PinReply as reply:
+			exactWorkWorkspace(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.UnpinReply as reply:
+			exactWorkWorkspace(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.DuReply as reply:
+			exactSliceWorkSpace(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.ReadyReply:
+		case workapi.RecordReply as reply:
+			exactWorkLaneRecord(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.SyncReply as reply:
+			exactWorkSynced(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.EnvReply:
+		case workapi.MergeFileReply:
+		case workapi.MergeFoldersReply:
+		case workapi.DeriveReply:
+		case workapi.DepsReply:
+		case workapi.TrustReply:
+		case workapi.DoctorReply as reply:
+			exactWorkReport(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.PluginTestReply as reply:
+			exactWorkPluginAdmitted(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.RefreshReply as reply:
+			exactInt(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.CloneReply as reply:
+			exactWorkTreeCloned(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.BasesReply:
+		case workapi.ForgetBaseReply:
+		case workapi.PruneBasesReply:
+		case workapi.ShellInitReply:
+		case workapi.ImportRiftReply:
+		}
+	case workapi.Rejected as rejected:
+		match rejected.Failure {
+		case workapi.Unkept:
+		case workapi.BadConfig as failure:
+			exactWorkBadConfig(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.Denied:
+		case workapi.Failed:
+		case workapi.HookFailed as failure:
+			exactWorkHookFailed(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.Missing:
+		case workapi.CloneFailed:
+		case workapi.Locked:
+		case workapi.NoBase:
+		case workapi.BadName:
+		case workapi.NameTaken:
+		case workapi.NoWorkspace:
+		case workapi.NoRevision:
+		case workapi.Diverged:
+		case workapi.CopyRefused as failure:
+			exactWorkCopyRefused(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.NotSameVolume:
+		case workapi.Unsupported:
+		case workapi.Exists:
+		case workapi.NoSpace as failure:
+			exactWorkNoSpace(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.VcsFailed:
+		case workapi.Busy:
+		case workapi.RiftUnread:
+		case workapi.NotHeld:
+		case workapi.IdMismatch:
+		case workapi.HasDescendants:
+		case workapi.BadAge:
+		case workapi.BadRequest:
+		case workapi.GcFailed as failure:
+			exactWorkGcFailed(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.NotHere:
+		case workapi.Detached:
+		case workapi.NotFastForward:
+		case workapi.Moved:
+		case workapi.NoRecord:
+		case workapi.BadRecord:
+		case workapi.Dirty:
+		case workapi.Conflicted:
+		case workapi.BadClass:
+		case workapi.MergeConflict:
+		case workapi.NotFound:
+		case workapi.Untrusted:
+		case workapi.DeriveFailed as failure:
+			exactWorkDeriveFailed(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.DepsFailed as failure:
+			exactWorkDepsFailed(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case workapi.PluginRefused:
+		}
+	}
+	true
+}
+
+// Agrees: the wire carries every call and every outcome the call can
+// have unchanged, when they hold only ints it carries exactly (Fits).
+law Agrees(r Request, g workapi.Given) {
+	let o = workapi.OutcomeOf(r, g)
+	!Fits(r, o) || api.Agrees(Wire, r, o)
+}

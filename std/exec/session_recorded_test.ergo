@@ -1,0 +1,549 @@
+// Go's answers for std/exec's detached processes, terminals, pipes and
+// interactive runs, recorded once while Go lived
+// (testdata/go-answers-session.txt; its first line names the Go version)
+// by the scratch program of unit
+// STD-EXEC-DETACHED-PTY-AND-MEMORY-BODIES-HOLD-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The steps are an
+// authored list; each answer is what Go's MemSessions, Running, PTY,
+// Pipe, DetachedRun, ExecReplay, ExecPollDetached and ExecWaitDetached
+// gave. The law runs the Ergo bodies alone.
+
+import core
+import option
+import queue
+import strings
+import sync
+import task
+
+// sessionRecordedAnswers is the recorded file; its comment lines name
+// each step and its arguments.
+let sessionRecordedAnswers = embedded[string]("testdata/go-answers-session.txt")
+
+// sessionRecordedPipe is a detached run's pipe: its descriptor alone. The
+// run's closePipe, not this Close, records that the run released it.
+type sessionRecordedPipe { FD int } implements core.Closer
+
+func Close(_ sessionRecordedPipe) {}
+
+// sessionRecordedStores are the bodies one section of the file runs on:
+// the memory table of descriptors and detached processes with the PTY and
+// pipe handles opened over it, the table of terminal processes, the table
+// of interactive runs, and one detached run over plain descriptor numbers
+// whose open ones are in Open;
+// Handoff is a one-place slot, which holds a resource.
+type sessionRecordedStores {
+	Mem     memBody,
+	Ptys    sync.Ref[Map[int, ptyBody]],
+	Pipes   sync.Ref[Map[int, pipeBody]],
+	Procs   memPTYProcStore,
+	Inter   meminteractivenativeStore,
+	Open    sync.Ref[Map[int, bool]],
+	Handoff queue.Queue[detachedRunBody[sessionRecordedPipe]],
+}
+
+// sessionRecordedNew is a section's empty stores, knowing the programs
+// cat and worker.
+func sessionRecordedNew() sessionRecordedStores {
+	let programs = []string{"cat", "worker"}
+	sessionRecordedStores{
+		Mem:     memNativeNewSessions(programs),
+		Ptys:    sync.NewRef[Map[int, ptyBody]](Map[int, ptyBody]{}),
+		Pipes:   sync.NewRef[Map[int, pipeBody]](Map[int, pipeBody]{}),
+		Procs:   newMemPTYProcStore(programs),
+		Inter:   newMeminteractivenativeStore(programs),
+		Open:    sync.NewRef[Map[int, bool]](Map[int, bool]{}),
+		Handoff: queue.New[detachedRunBody[sessionRecordedPipe]](1),
+	}
+}
+
+// sessionRecordedInt reads a decimal number of the file.
+func sessionRecordedInt(s string) int {
+	let neg = s.Len() > 0 && s[0] == '-'
+	let mut v = 0
+	for i in (if neg { 1 } else { 0 })..s.Len() {
+		v = v*10 + int(s[i]-'0')
+	}
+	if neg { -v } else { v }
+}
+
+// sessionRecordedText is an argument's text: "-" is empty, and \n, \s
+// and \t are a line feed, a space and a tab.
+func sessionRecordedText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(s, "\\n", "\n"), "\\s", " "), "\\t", "\t")
+}
+
+// sessionRecordedEscape is an answer as the file writes it, on one line.
+func sessionRecordedEscape(s string) string {
+	strings.ReplaceAll(strings.ReplaceAll(s, "\n", "\\n"), "\t", "\\t")
+}
+
+func sessionRecordedFailed(f Failed) string {
+	"Failed \(f.Name): \(f.Reason)"
+}
+
+// sessionRecordedOutcome is one (kind, status, signal, notChild, reason)
+// answer whole.
+func sessionRecordedOutcome(o (int, int, int, bool, string)) string {
+	let (kind, status, sig, notChild, reason) = o
+	"\(kind) \(status) \(sig) \(notChild) [\(reason)]"
+}
+
+func sessionRecordedDetached(d Detached) string {
+	"ok \(d.Pid) \(d.Start) \(d.Name)"
+}
+
+func sessionRecordedFD(fd option.Option[int]) string {
+	match fd {
+	case option.Some[int]{Value: n}:
+		"fd \(n)"
+	case option.None:
+		"none"
+	}
+}
+
+func sessionRecordedTaken(p own option.Option[sessionRecordedPipe]) string {
+	match p {
+	case option.Some[sessionRecordedPipe]{Value: h}:
+		"fd \(h.FD)"
+	case option.None:
+		"none"
+	}
+}
+
+// sessionRecordedPTYFailed is a memory PTY's failure in the words its
+// PTY gives.
+func sessionRecordedPTYFailed(reattach bool, f Failed) string {
+	sessionRecordedFailed(ptyMapFailed(true, reattach, f))
+}
+
+// sessionRecordedHeld is the handle a step names, failing on one no step
+// opened.
+func sessionRecordedHeld[V](held Map[int, V], fd int) V fails Failed {
+	match held.Get(fd) {
+	case option.Some[V] as hit:
+		hit.Value
+	case option.None:
+		fail Failed{Name: "step", Reason: "no such handle"}
+	}
+}
+
+func sessionRecordedAddPTY(s sessionRecordedStores, p ptyBody) string {
+	let mut ptys = s.Ptys.Get()
+	ptys[p.Fd()] = p
+	s.Ptys.Set(ptys)
+	"\(p.Fd()) [\(p.SlavePath())]"
+}
+
+func sessionRecordedAddPipe(s sessionRecordedStores, p pipeBody) string {
+	let mut pipes = s.Pipes.Get()
+	pipes[p.Fd()] = p
+	s.Pipes.Set(pipes)
+	"\(p.Fd())"
+}
+
+// sessionRecordedPTYStep runs one step of a PTY over the memory table.
+func sessionRecordedPTYStep(s sessionRecordedStores, f []string) string fails Failed | Unsupported {
+	if f[0] == "pty" {
+		return s.sessionRecordedAddPTY(try openPTYVia(ptyBodyMemOps(s.Mem)))
+	}
+	let fd = sessionRecordedInt(f[1])
+	if f[0] == "repty" {
+		return s.sessionRecordedAddPTY(try reattachPTYVia(ptyBodyMemOps(s.Mem), fd))
+	}
+	let p = try sessionRecordedHeld(s.Ptys.Get(), fd)
+	match f[0] {
+	case "ptysize":
+		let ws = try p.Size()
+		return "\(ws.Rows) \(ws.Cols) \(ws.XPixels) \(ws.YPixels)"
+	case "ptyresize":
+		try p.Resize(Winsize{Rows: sessionRecordedInt(f[2]), Cols: sessionRecordedInt(f[3]), XPixels: sessionRecordedInt(f[4]), YPixels: sessionRecordedInt(f[5])})
+	case "ptywrite":
+		try p.Write(sessionRecordedText(f[2]))
+	case "ptyread":
+		return "read [" + (try p.Read()) + "]"
+	case "ptyclose":
+		p.Close()
+		return "ok \(p.Fd())"
+	case _:
+		return "no such step"
+	}
+	"ok"
+}
+
+// sessionRecordedPipeStep runs one step of a pipe over the memory table.
+func sessionRecordedPipeStep(s sessionRecordedStores, f []string) string {
+	let ops = pipenativeMemOps(s.Mem)
+	if f[0] == "pipe" {
+		let (r, w) = openPipeVia(ops) catch {
+		case Failed, Unsupported:
+			return "no pipe"
+		}
+		return s.sessionRecordedAddPipe(r) + " " + s.sessionRecordedAddPipe(w)
+	}
+	let fd = sessionRecordedInt(f[1])
+	if f[0] == "repipe" {
+		let p = reattachPipeVia(ops, fd) catch {
+		case Failed as x:
+			return sessionRecordedFailed(ptyMapReattachPipeFailed(x))
+		case Unsupported:
+			return "unsupported"
+		}
+		return s.sessionRecordedAddPipe(p)
+	}
+	let p = sessionRecordedHeld(s.Pipes.Get(), fd) catch {
+	case Failed as x:
+		return sessionRecordedFailed(x)
+	}
+	match f[0] {
+	case "piperead":
+		let text = p.Read() catch {
+		case Failed as x:
+			return sessionRecordedFailed(ptyMapPipeFailed(true, 1, x))
+		case Unsupported:
+			return "unsupported"
+		}
+		"read [" + text + "]"
+	case "pipewrite":
+		p.Write(sessionRecordedText(f[2])) catch {
+		case Failed as x:
+			return sessionRecordedFailed(ptyMapPipeFailed(true, 2, x))
+		case Unsupported:
+			return "unsupported"
+		}
+		"ok"
+	case "pipeclose":
+		p.Close()
+		"ok \(p.Fd())"
+	case _:
+		"no such step"
+	}
+}
+
+// sessionRecordedDetachedStep runs one step of the memory table's
+// detached processes. waitend parks a wait, then ends the process.
+func sessionRecordedDetachedStep(s sessionRecordedStores, f []string) string {
+	let m = s.Mem
+	if f[0] == "spawn" {
+		let d = m.spawn(sessionRecordedText(f[1]), sessionRecordedInt(f[2]), sessionRecordedInt(f[3])) catch {
+		case NotFound as x:
+			return "NotFound [\(x.Name)]"
+		case Failed as x:
+			return sessionRecordedFailed(x)
+		}
+		return sessionRecordedDetached(d)
+	}
+	let pid = sessionRecordedInt(f[1])
+	let start = int64(sessionRecordedInt(f[2]))
+	match f[0] {
+	case "alive":
+		"\(m.alive(pid, start))"
+	case "poll":
+		sessionRecordedOutcome(m.memNativePollDetached(pid, start))
+	case "wait":
+		sessionRecordedOutcome(m.memNativeWaitDetached(pid, start))
+	case "waitend":
+		let w = task.Go() { sessionRecordedOutcome(m.memNativeWaitDetached(pid, start)) }
+		m.complete(pid, start, sessionRecordedInt(f[3]), sessionRecordedInt(f[4]))
+		w.Wait()
+	case "complete":
+		m.complete(pid, start, sessionRecordedInt(f[3]), sessionRecordedInt(f[4]))
+		"ok"
+	case "kill":
+		m.kill(pid, start)
+		"ok"
+	case "notchild":
+		m.markNotChild(pid, start)
+		"ok"
+	case _:
+		"no such step"
+	}
+}
+
+// sessionRecordedProcStep runs one step of the table of terminal
+// processes.
+func sessionRecordedProcStep(s sessionRecordedStores, f []string) string fails NotFound | Failed {
+	let m = s.Procs
+	if f[0] == "tpty" {
+		return "\(m.memPTYProcOpenPTY())"
+	}
+	if f[0] == "tstart" || f[0] == "tspawn" {
+		let c = Command{..New(sessionRecordedText(f[1]), []string{}), Stdin: sessionRecordedText(f[2])}
+		if f[0] == "tspawn" {
+			return sessionRecordedDetached(try m.memSpawnWithPTY(c, sessionRecordedInt(f[3])))
+		}
+		let r = try m.memStartWithPTY(c, sessionRecordedInt(f[3]))
+		return "ok \(r.Pid)"
+	}
+	let n = sessionRecordedInt(f[1])
+	match f[0] {
+	case "tclose":
+		m.memPTYProcClosePTY(n)
+	case "twrite":
+		try m.memPTYProcWrite(n, sessionRecordedText(f[2]))
+	case "tread":
+		return "read [" + (try m.memPTYProcRead(n)) + "]"
+	case "tcomplete":
+		m.memPTYProcComplete(n, int64(sessionRecordedInt(f[2])), sessionRecordedInt(f[3]), sessionRecordedInt(f[4]))
+	case "tkill":
+		m.memPTYProcKill(n, int64(sessionRecordedInt(f[2])))
+	case "tpoll":
+		return sessionRecordedOutcome(m.memPTYProcPoll(n, int64(sessionRecordedInt(f[2]))))
+	case _:
+		return "no such step"
+	}
+	"ok"
+}
+
+// sessionRecordedRunStep runs one step of a terminal process or of an
+// interactive run.
+func sessionRecordedRunStep(s sessionRecordedStores, f []string) string fails NotFound | Failed {
+	if f[0][0] == 't' {
+		return try s.sessionRecordedProcStep(f)
+	}
+	try s.sessionRecordedInteractiveStep(f)
+}
+
+// sessionRecordedSink is the sink of a runtime kind (sinkKind).
+func sessionRecordedSink(kind int) Sink {
+	match kind {
+	case 0:
+		Inherit
+	case 1:
+		Discard
+	case 3:
+		ToCaller
+	case _:
+		ToStdout
+	}
+}
+
+// sessionRecordedInteractiveStep runs one step of the table of
+// interactive runs, a run named by its pid and a pipe by its descriptor.
+func sessionRecordedInteractiveStep(s sessionRecordedStores, f []string) string fails NotFound | Failed {
+	let m = s.Inter
+	if f[0] == "istart" {
+		let c = Command{..New(sessionRecordedText(f[1]), []string{}), Stdin: sessionRecordedText(f[2])}
+		let r = try m.meminteractivenativeStart(c, Streams{Stdout: sessionRecordedSink(sessionRecordedInt(f[3])), Stderr: sessionRecordedSink(sessionRecordedInt(f[4]))})
+		return "ok \(r.Pid)"
+	}
+	let n = sessionRecordedInt(f[1])
+	match f[0] {
+	case "iwrite":
+		try m.meminteractivenativeWriteStdin(n, sessionRecordedText(f[2]))
+	case "ieof":
+		try m.meminteractivenativeCloseStdin(n)
+	case "istatus":
+		return match m.state.Get().Runs.Get(n) {
+		case option.Some[meminteractivenativeRun] as hit:
+			"\(hit.Value.Exited) \(hit.Value.Status) \(hit.Value.Signal)"
+		case option.None:
+			"none"
+		}
+	case "iclose":
+		m.meminteractivenativeCloseRun(n)
+	case "idetach":
+		let r = try m.meminteractivenativeDetach(n)
+		return "ok \(r.Pid) \(r.Start) \(r.Name) out [" + m.meminteractivenativeBufferedStdout(n) + "] err [" + m.meminteractivenativeBufferedStderr(n) + "]"
+	case "itakein":
+		return sessionRecordedFD(m.meminteractivenativeTakeStdin(n))
+	case "itakeout":
+		return sessionRecordedFD(m.meminteractivenativeTakeStdout(n))
+	case "itakeerr":
+		return sessionRecordedFD(m.meminteractivenativeTakeStderr(n))
+	case "ifree":
+		m.meminteractivenativeCloseDetached(n)
+	case "iinto":
+		let r = m.meminteractivenativeIntoDetached(n)
+		return "ok \(r.Pid) \(r.Start) \(r.Name)"
+	case "ipipewrite":
+		try m.meminteractivenativePipeWrite(n, sessionRecordedText(f[2]))
+	case "ipiperead":
+		return "read [" + (try m.meminteractivenativePipeRead(n)) + "]"
+	case "ipipeclose":
+		m.meminteractivenativePipeClose(n)
+	case _:
+		return "no such step"
+	}
+	"ok"
+}
+
+// sessionRecordedBegin is the detached run Go's Detach made of a cat
+// started with the sinks out and err (3 gives a pipe) and written text:
+// pid 1000, descriptors from 100, and the text as its buffered output.
+func sessionRecordedBegin(s sessionRecordedStores, out int, err int, text string) string {
+	let mut open = Map[int, bool]{}
+	open[100] = true
+	let mut next = 101
+	let mut outFD option.Option[sessionRecordedPipe] = option.None
+	if out == 3 {
+		outFD = option.Some[sessionRecordedPipe]{Value: sessionRecordedPipe{FD: next}}
+		open[next] = true
+		next = next + 1
+	}
+	let mut errFD option.Option[sessionRecordedPipe] = option.None
+	if err == 3 {
+		errFD = option.Some[sessionRecordedPipe]{Value: sessionRecordedPipe{FD: next}}
+		open[next] = true
+	}
+	s.Open.Set(open)
+	let live = s.Open
+	let d = newDetachedRunBody[sessionRecordedPipe](Detached{Pid: 1000, Start: 1000, Name: "cat"}, if out == 3 { text } else { "" }, "", option.Some[sessionRecordedPipe]{Value: sessionRecordedPipe{FD: 100}}, outFD, errFD, func(p own sessionRecordedPipe) {
+		let mut now = live.Get()
+		now[p.FD] = false
+		live.Set(now)
+	})
+	s.sessionRecordedKeep(d)
+}
+
+// sessionRecordedHandoffStep runs one step of a detached run: hbegin
+// makes it and hopen tells whether a descriptor is still open.
+func sessionRecordedHandoffStep(s sessionRecordedStores, f []string) string {
+	if f[0] == "hbegin" {
+		return s.sessionRecordedBegin(sessionRecordedInt(f[1]), sessionRecordedInt(f[2]), sessionRecordedText(f[3]))
+	}
+	if f[0] == "hopen" {
+		return "\(s.Open.Get().Get(sessionRecordedInt(f[1])) == option.Some[bool]{Value: true})"
+	}
+	match s.Handoff.Poll() {
+	case option.None:
+		"no detached run"
+	case option.Some[detachedRunBody[sessionRecordedPipe]]{Value: d}:
+		let answer = sessionRecordedRunAnswer(d, f[0])
+		let _ = s.sessionRecordedKeep(d)
+		answer
+	}
+}
+
+// sessionRecordedKeep puts d in the section's slot.
+func sessionRecordedKeep(s sessionRecordedStores, d own detachedRunBody[sessionRecordedPipe]) string {
+	s.Handoff.Push(d) catch {
+	case queue.Closed:
+		return "slot closed"
+	}
+	"ok"
+}
+
+// sessionRecordedRunAnswer is a detached run's answer to one step.
+func sessionRecordedRunAnswer(d detachedRunBody[sessionRecordedPipe], step string) string {
+	match step {
+	case "hinfo":
+		sessionRecordedDetached(d.detachedRunInfo())
+	case "hout":
+		"out [" + d.detachedRunBufferedStdout() + "]"
+	case "herr":
+		"err [" + d.detachedRunBufferedStderr() + "]"
+	case "htakein":
+		sessionRecordedTaken(d.detachedRunTakeStdin())
+	case "htakeout":
+		sessionRecordedTaken(d.detachedRunTakeStdout())
+	case "htakeerr":
+		sessionRecordedTaken(d.detachedRunTakeStderr())
+	case "hclose":
+		d.detachedRunClose()
+		"ok"
+	case "hinto":
+		sessionRecordedDetached(d.detachedRunIntoDetached())
+	case _:
+		"no such step"
+	}
+}
+
+// sessionRecordedHostStep runs a step that needs no table: a poll or a
+// wait of a pid no Spawn gave, or a replay's whole transcript, its chunks
+// written o:TEXT and e:TEXT. poll and wait are the bodies' primitives.
+func sessionRecordedHostStep(f []string, poll func(int, int64) (int, int, int, bool, string), wait func(int, int64) (int, int, int, bool, string)) string {
+	match f[0] {
+	case "hostpoll":
+		sessionRecordedOutcome(poll(sessionRecordedInt(f[1]), int64(sessionRecordedInt(f[2]))))
+	case "hostwait":
+		sessionRecordedOutcome(wait(sessionRecordedInt(f[1]), int64(sessionRecordedInt(f[2]))))
+	case "replay":
+		let mut cs = []Chunk{}
+		for i in 3..f.Len() {
+			cs = cs.Append(Chunk{Text: sessionRecordedText(f[i].Slice(2, f[i].Len())), Stderr: f[i][0] == 'e'})
+		}
+		replayText(replayBody(cs, sessionRecordedInt(f[1]), f[2] == "true"))
+	case _:
+		"no such step"
+	}
+}
+
+// sessionRecordedHost tells whether a step is sessionRecordedHostStep's.
+func sessionRecordedHost(step string) bool {
+	strings.HasPrefix(step, "host") || strings.HasPrefix(step, "replay")
+}
+
+// sessionRecordedStep runs one step on a section's tables.
+func sessionRecordedStep(s sessionRecordedStores, f []string) string {
+	let c = f[0][0]
+	if c == 'h' {
+		return s.sessionRecordedHandoffStep(f)
+	}
+	if c == 't' || c == 'i' {
+		return s.sessionRecordedRunStep(f) catch {
+		case NotFound as x:
+			"NotFound [\(x.Name)]"
+		case Failed as x:
+			sessionRecordedFailed(x)
+		}
+	}
+	if strings.HasPrefix(f[0], "pty") || f[0] == "repty" {
+		return s.sessionRecordedPTYStep(f) catch {
+		case Failed as x:
+			sessionRecordedPTYFailed(f[0] == "repty", x)
+		case Unsupported:
+			"unsupported"
+		}
+	}
+	if strings.HasPrefix(f[0], "pipe") || f[0] == "repipe" {
+		return s.sessionRecordedPipeStep(f)
+	}
+	s.sessionRecordedDetachedStep(f)
+}
+
+// SessionAgreesWithRecordedGo: the detached, PTY, pipe, terminal process,
+// interactive and detached run bodies answer every recorded step as Go
+// did, each section of the file on fresh tables.
+law SessionAgreesWithRecordedGo() {
+	let mut s = sessionRecordedNew()
+	let mut seen = 0
+	for line in strings.Split(sessionRecordedAnswers, "\n") {
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		if line[0] == '=' {
+			s = sessionRecordedNew()
+			continue
+		}
+		let (step, want) = strings.CutOrAll(line, "\t")
+		if sessionRecordedHost(step) {
+			continue
+		}
+		let got = sessionRecordedEscape(s.sessionRecordedStep(strings.Split(step, " ")))
+		assert step+"\t"+got == step+"\t"+want
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}
+
+// SessionHostAgreesWithRecordedGo: replayBody's Running, and a poll and a
+// wait of a pid no Spawn gave, answer every recorded step as Go did. It is
+// a law of its own because it runs the host's primitives.
+law SessionHostAgreesWithRecordedGo() {
+	let mut seen = 0
+	for line in strings.Split(sessionRecordedAnswers, "\n") {
+		let (step, want) = strings.CutOrAll(line, "\t")
+		if !sessionRecordedHost(step) {
+			continue
+		}
+		let got = sessionRecordedEscape(sessionRecordedHostStep(strings.Split(step, " "), func(pid int, start int64) (int, int, int, bool, string) { rawPoll(pid, start) }, func(pid int, start int64) (int, int, int, bool, string) { rawWait(pid, start) }))
+		assert step+"\t"+got == step+"\t"+want
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}

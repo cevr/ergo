@@ -1,0 +1,278 @@
+# go1.27.4 linux/amd64
+# Go's answers for std/fs's confinement, entries and links, recorded once while Go lived, written by the scratch program of unit STD-FS-ROOT-ENTRIES-AND-LINK-BODIES-HOLD-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Fields are tab separated: STEP A B ANSWER. Each part, after its "= " line, runs its steps in order in an empty folder of its own; readlink, resolve, islink, entry, list and confine run the steps of make there first.
+# "$" is that folder, its own path normalised. An answer that ends in an empty text ends in "".
+# mkdir A, write A B, append A B: set up; the answer is the errno.
+# look A: a folder's names, the permission bits and the text at A, each after its errno.
+# confine A B, confinelast A B: B confined to the root A.
+# symlink A B: a link at B to A. link A B, exchange A B.
+# readlink A, resolve A, islink A.
+# entry A, scan A: kind, size, names, whether device and inode are Lstat's, whether the allocation is whole blocks. Normalised as the file system's own: the allocation, the times, a folder's size and names ("-"); a link's size is "target" when it is its target's length.
+# page1 A, page3 A: the count of each page of one or three children, then every name. Normalised: the kernel's order (the names are sorted) and its offsets.
+# aged A: which of a file's two times is later, once changes to the folder A have parted them by a second. Normalised: the times.
+= names
+confine	/nonexistent/loop-probe-x		ok ""
+confinelast	/nonexistent/loop-probe-x		ok ""
+confine	/nonexistent/loop-probe-x	.	ok /nonexistent/loop-probe-x
+confinelast	/nonexistent/loop-probe-x	.	ok /nonexistent/loop-probe-x
+confine	/nonexistent/loop-probe-x	..	Denied ..
+confinelast	/nonexistent/loop-probe-x	..	Denied ..
+confine	/nonexistent/loop-probe-x	../x	Denied ../x
+confinelast	/nonexistent/loop-probe-x	../x	Denied ../x
+confine	/nonexistent/loop-probe-x	a//b/./../c/	ok /nonexistent/loop-probe-x/a/c
+confinelast	/nonexistent/loop-probe-x	a//b/./../c/	ok /nonexistent/loop-probe-x/a/c
+confine	/nonexistent/loop-probe-x	/	Denied /
+confinelast	/nonexistent/loop-probe-x	/	Denied /
+confine	/nonexistent/loop-probe-x	/nonexistent/loop-probe-x/y	ok /nonexistent/loop-probe-x/y
+confinelast	/nonexistent/loop-probe-x	/nonexistent/loop-probe-x/y	ok /nonexistent/loop-probe-x/y
+confine	/nonexistent/loop-probe-x	/nonexistent/loop-probe-x	ok /nonexistent/loop-probe-x
+confinelast	/nonexistent/loop-probe-x	/nonexistent/loop-probe-x	ok /nonexistent/loop-probe-x
+confine	/nonexistent/loop-probe-x	/proc/self/cwd	Denied /proc/self/cwd
+confinelast	/nonexistent/loop-probe-x	/proc/self/cwd	Denied /proc/self/cwd
+confine	/nonexistent/loop-probe-x	x/../../y	Denied x/../../y
+confinelast	/nonexistent/loop-probe-x	x/../../y	Denied x/../../y
+confine	/nonexistent/loop-probe-x	/nonexistent/loop-probe-xy	Denied /nonexistent/loop-probe-xy
+confinelast	/nonexistent/loop-probe-x	/nonexistent/loop-probe-xy	Denied /nonexistent/loop-probe-xy
+confine	/nonexistent/loop-probe-x	x/..	ok /nonexistent/loop-probe-x
+confinelast	/nonexistent/loop-probe-x	x/..	ok /nonexistent/loop-probe-x
+confine	/nonexistent/loop-probe-x	..x	ok /nonexistent/loop-probe-x/..x
+confinelast	/nonexistent/loop-probe-x	..x	ok /nonexistent/loop-probe-x/..x
+= make
+mkdir	$/d		0
+write	$/f	text	0
+write	$/d/g	g	0
+write	$/e		0
+symlink	f	$/l	ok made
+symlink	$/d	$/la	ok made
+symlink	d	$/ld	ok made
+symlink	nowhere	$/dang	ok made
+symlink	loop2	$/loop1	ok made
+symlink	loop1	$/loop2	ok made
+symlink	..	$/up	ok made
+symlink	/nonexistent/loop-probe-x	$/out	ok made
+symlink	d/..	$/back	ok made
+symlink	l	$/ll	ok made
+symlink	f	$/f	Failed $/f file exists
+symlink	f	$/nope/x	NotFound $/nope/x
+symlink	f	$/l	Failed $/l file exists
+symlink	f	$/f/x	Failed $/f/x not a directory
+symlink	f	$	Failed $ file exists
+symlink	f		NotFound ""
+symlink	f	$/loop1/x	Failed $/loop1/x too many levels of symbolic links
+= readlink
+readlink	$		Failed $ invalid argument
+readlink	$/f		Failed $/f invalid argument
+readlink	$/d		Failed $/d invalid argument
+readlink	$/d/g		Failed $/d/g invalid argument
+readlink	$/l		ok f
+readlink	$/ll		ok l
+readlink	$/la		ok $/d
+readlink	$/dang		ok nowhere
+readlink	$/loop1		ok loop2
+readlink	$/ld/g		Failed $/ld/g invalid argument
+readlink	$/ld/		Failed $/ld/ invalid argument
+readlink	$/l/x		Failed $/l/x not a directory
+readlink	$/f/x		Failed $/f/x not a directory
+readlink	$/nope		NotFound $/nope
+readlink	$/d/../f		Failed $/d/../f invalid argument
+readlink	$/ld/../f		Failed $/ld/../f invalid argument
+readlink	$/./d//g		Failed $/./d//g invalid argument
+readlink	$/la/g		Failed $/la/g invalid argument
+readlink	$/back/f		Failed $/back/f invalid argument
+readlink	$/out		ok /nonexistent/loop-probe-x
+readlink	$/loop1/x		Failed $/loop1/x too many levels of symbolic links
+readlink	$/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn		Failed $/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn file name too long
+readlink			NotFound ""
+= resolve
+resolve	$		ok $
+resolve	$/f		ok $/f
+resolve	$/d		ok $/d
+resolve	$/d/g		ok $/d/g
+resolve	$/l		ok $/f
+resolve	$/ll		ok $/f
+resolve	$/la		ok $/d
+resolve	$/dang		NotFound $/dang
+resolve	$/loop1		Failed $/loop1 EvalSymlinks: too many links
+resolve	$/ld/g		ok $/d/g
+resolve	$/l/x		Failed $/l/x not a directory
+resolve	$/f/x		Failed $/f/x not a directory
+resolve	$/nope		NotFound $/nope
+resolve	$/d/../f		ok $/f
+resolve	$/ld/../f		ok $/f
+resolve	$/./d//g		ok $/d/g
+resolve	$/la/g		ok $/d/g
+resolve	$/back/f		ok $/f
+resolve	$/out		NotFound $/out
+resolve	$/loop1/x		Failed $/loop1/x EvalSymlinks: too many links
+resolve	$/ld/		ok $/d
+resolve	$/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn		Failed $/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn file name too long
+resolve			ok .
+= islink
+islink	$		ok false
+islink	$/f		ok false
+islink	$/d		ok false
+islink	$/d/g		ok false
+islink	$/l		ok true
+islink	$/ll		ok true
+islink	$/la		ok true
+islink	$/dang		ok true
+islink	$/loop1		ok true
+islink	$/ld/g		ok false
+islink	$/l/x		Failed $/l/x not a directory
+islink	$/f/x		Failed $/f/x not a directory
+islink	$/nope		NotFound $/nope
+islink	$/d/../f		ok false
+islink	$/ld/../f		ok false
+islink	$/./d//g		ok false
+islink	$/la/g		ok false
+islink	$/back/f		ok false
+islink	$/out		ok true
+islink	$/loop1/x		Failed $/loop1/x too many levels of symbolic links
+islink	$/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn		Failed $/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn file name too long
+islink			NotFound ""
+= entry
+entry	$		ok kind 1 size - names - id true blocks true
+entry	$/f		ok kind 0 size 4 names 1 id true blocks true
+entry	$/d		ok kind 1 size - names - id true blocks true
+entry	$/d/g		ok kind 0 size 1 names 1 id true blocks true
+entry	$/l		ok kind 2 size target names 1 id true blocks true
+entry	$/ll		ok kind 2 size target names 1 id true blocks true
+entry	$/la		ok kind 2 size target names 1 id true blocks true
+entry	$/dang		ok kind 2 size target names 1 id true blocks true
+entry	$/loop1		ok kind 2 size target names 1 id true blocks true
+entry	$/ld/g		ok kind 0 size 1 names 1 id true blocks true
+entry	$/l/x		Failed $/l/x not a directory
+entry	$/f/x		Failed $/f/x not a directory
+entry	$/nope		NotFound $/nope
+entry	$/d/../f		ok kind 0 size 4 names 1 id true blocks true
+entry	$/ld/../f		ok kind 0 size 4 names 1 id true blocks true
+entry	$/./d//g		ok kind 0 size 1 names 1 id true blocks true
+entry	$/la/g		ok kind 0 size 1 names 1 id true blocks true
+entry	$/back/f		ok kind 0 size 4 names 1 id true blocks true
+entry	$/out		ok kind 2 size target names 1 id true blocks true
+entry	$/loop1/x		Failed $/loop1/x too many levels of symbolic links
+entry	$/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn		Failed $/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn file name too long
+entry			NotFound ""
+= list
+scan	$		ok back kind 2 size target names 1 id true blocks true; d kind 1 size - names - id true blocks true; dang kind 2 size target names 1 id true blocks true; e kind 0 size 0 names 1 id true blocks true; f kind 0 size 4 names 1 id true blocks true; l kind 2 size target names 1 id true blocks true; la kind 2 size target names 1 id true blocks true; ld kind 2 size target names 1 id true blocks true; ll kind 2 size target names 1 id true blocks true; loop1 kind 2 size target names 1 id true blocks true; loop2 kind 2 size target names 1 id true blocks true; out kind 2 size target names 1 id true blocks true; up kind 2 size target names 1 id true blocks true
+scan	$/d		ok g kind 0 size 1 names 1 id true blocks true
+scan	$/f		Failed $/f not a directory
+scan	$/nope		NotFound $/nope
+scan	$/ld		ok g kind 0 size 1 names 1 id true blocks true
+scan	$/l		Failed $/l not a directory
+scan	$/loop1		Failed $/loop1 too many levels of symbolic links
+scan			NotFound ""
+page1	$		ok 1 1 1 1 1 1 1 1 1 1 1 1 1 back,d,dang,e,f,l,la,ld,ll,loop1,loop2,out,up
+page1	$/d		ok 1 g
+page1	$/f		Failed $/f not a directory
+page1	$/nope		NotFound $/nope
+page1	$/ld		ok 1 g
+page1	$/l		Failed $/l not a directory
+page1	$/loop1		Failed $/loop1 too many levels of symbolic links
+page1			NotFound ""
+page3	$		ok 3 3 3 3 1 back,d,dang,e,f,l,la,ld,ll,loop1,loop2,out,up
+page3	$/d		ok 1 g
+page3	$/f		Failed $/f not a directory
+page3	$/nope		NotFound $/nope
+page3	$/ld		ok 1 g
+page3	$/l		Failed $/l not a directory
+page3	$/loop1		Failed $/loop1 too many levels of symbolic links
+page3			NotFound ""
+= times
+mkdir	$/aged		0
+aged	$/aged		ok modified after its last read
+= confine
+confine	$		ok ""
+confinelast	$		ok ""
+confine	$	f	ok $/f
+confinelast	$	f	ok $/f
+confine	$	d/g	ok $/d/g
+confinelast	$	d/g	ok $/d/g
+confine	$	l	ok $/f
+confinelast	$	l	ok $/l
+confine	$	ll	ok $/f
+confinelast	$	ll	ok $/ll
+confine	$	la	ok $/d
+confinelast	$	la	ok $/la
+confine	$	la/g	ok $/d/g
+confinelast	$	la/g	ok $/d/g
+confine	$	ld/../f	ok $/f
+confinelast	$	ld/../f	ok $/f
+confine	$	up	Denied up
+confinelast	$	up	ok $/up
+confine	$	up/x	Denied up/x
+confinelast	$	up/x	Denied up/x
+confine	$	out	ok $/out
+confinelast	$	out	ok $/out
+confine	$	out/x	ok $/out/x
+confinelast	$	out/x	ok $/out/x
+confine	$	dang	ok $/dang
+confinelast	$	dang	ok $/dang
+confine	$	dang/x	ok $/dang/x
+confinelast	$	dang/x	ok $/dang/x
+confine	$	loop1	ok $/loop1
+confinelast	$	loop1	ok $/loop1
+confine	$	loop1/x	ok $/loop1/x
+confinelast	$	loop1/x	ok $/loop1/x
+confine	$	back/f	ok $/f
+confinelast	$	back/f	ok $/f
+confine	$	nope	ok $/nope
+confinelast	$	nope	ok $/nope
+confine	$	nope/x	ok $/nope/x
+confinelast	$	nope/x	ok $/nope/x
+confine	$	f/x	ok $/f/x
+confinelast	$	f/x	ok $/f/x
+confine	$	$	ok $
+confinelast	$	$	ok $
+confine	$	$/d/g	ok $/d/g
+confinelast	$	$/d/g	ok $/d/g
+confine	$	$/l	ok $/f
+confinelast	$	$/l	ok $/l
+confine	$	$/../x	Denied $/../x
+confinelast	$	$/../x	Denied $/../x
+confine	$	../x	Denied ../x
+confinelast	$	../x	Denied ../x
+confine	$	d/../../y	Denied d/../../y
+confinelast	$	d/../../y	Denied d/../../y
+confine	$	d/	ok $/d
+confinelast	$	d/	ok $/d
+confine	$	ld/	ok $/d
+confinelast	$	ld/	ok $/ld
+= pairs
+write	$/f	one	0
+write	$/g	two	0
+write	$/h	three	0
+write	$/u	four	0
+mkdir	$/d		0
+symlink	f	$/s	ok made
+link	$/f	$/t	linked
+entry	$/f		ok kind 0 size 3 names 2 id true blocks true
+entry	$/t		ok kind 0 size 3 names 2 id true blocks true
+append	$/t	+	0
+look	$/f		list 20  mode 0 384 text 0 one+
+look	$/t		list 20  mode 0 384 text 0 one+
+link	$/f	$/u	Failed $/u file exists
+link	$/m	$/z	NotFound $/m
+link	$/f	$/m/z	NotFound $/m/z
+link	$/m	$/m/z	NotFound $/m
+link	$/f	$/g/z	Failed $/g/z not a directory
+link	$/d	$/z	Denied $/z
+link		$/z	NotFound ""
+link	$/f		NotFound ""
+look	$		list 0 d,f,g,h,s,t,u mode 0 448 text 21 ""
+exchange	$/g	$/h	exchanged
+look	$/g		list 20  mode 0 384 text 0 three
+look	$/h		list 20  mode 0 384 text 0 two
+exchange	$/g	$/m	NotFound $/m
+exchange	$/m	$/g	NotFound $/m
+exchange	$/m	$/n	NotFound $/m
+exchange		$/g	NotFound ""
+exchange	$/g		NotFound ""
+exchange	$/g	$/d	exchanged
+look	$/g		list 0  mode 0 448 text 21 ""
+look	$/d		list 20  mode 0 384 text 0 three
+exchange	$/h/x	$/g	Failed $/h/x not a directory
+exchange	$/s	$/h	exchanged
+islink	$/h		ok true
+readlink	$/h		ok f
+scan	$		ok d kind 0 size 5 names 1 id true blocks true; f kind 0 size 4 names 2 id true blocks true; g kind 1 size - names - id true blocks true; h kind 2 size target names 1 id true blocks true; s kind 0 size 3 names 1 id true blocks true; t kind 0 size 4 names 2 id true blocks true; u kind 0 size 4 names 1 id true blocks true
+= end

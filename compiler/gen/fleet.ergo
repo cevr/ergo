@@ -86,7 +86,6 @@ func GenerateFleet(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 	ResolveImportSet(&impSet)
 	try hubCheckFailures(st, tp, sid, opName)
 	let fixedNames = []string{"Client", "Local", "Remote", "Serve", "Agrees", "WireAgrees", "wireNames", "scripted", "callAt"}
-	let locals = []string{"client", "done", "rejected", "reply", "failure", "script", "given", "err"}
 	let mut checkPaths = slices.Clone(impSet.Paths)
 	let mut checkNames = slices.Clone(impSet.Names)
 	for oi in opSt..opEn {
@@ -98,9 +97,6 @@ func GenerateFleet(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 		let pEn = pSt + int(ot.ParamLen[oi])
 		for pi in pSt..pEn {
 			let pn = ft.Name[pi]
-			if slices.Contains(locals, pn) {
-				return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is one the fleet client uses for a local; rename it"}
-			}
 			for impN in impSet.Names {
 				if pn == impN {
 					return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is the package " + impN + " the fleet client imports; rename it"}
@@ -155,7 +151,13 @@ func GenerateFleet(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 				params = params.Append(ft.Name[pi] + " " + ex)
 				fields = fields.Append(ft.FieldName[pi] + ": " + ft.Name[pi])
 			}
-			let mut sig = "func " + on + "(client Client"
+			// The body's own names, each clear of this operation's parameters.
+			let clientVar = hubFreshName("client", impNames, ot, ft, oi, oi+1)
+			let doneVar = hubFreshName("done", impNames, ot, ft, oi, oi+1)
+			let replyVar = hubFreshName("reply", impNames, ot, ft, oi, oi+1)
+			let rejectedVar = hubFreshName("rejected", impNames, ot, ft, oi, oi+1)
+			let failureVar = hubFreshName("failure", impNames, ot, ft, oi, oi+1)
+			let mut sig = "func " + on + "(" + clientVar + " Client"
 			if params.Len() > 0 {
 				sig = sig + ", " + strings.Join(params, ", ")
 			}
@@ -176,12 +178,12 @@ func GenerateFleet(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 				req = req + "{" + strings.Join(fields, ", ") + "}"
 			}
 			let unknown = func(what string) string {
-				"return remote.OutcomeUnknown{Cell: client.at, Reason: " + Lit(fleetPkg+": "+on+" was answered with "+what) + "}\n"
+				"return remote.OutcomeUnknown{Cell: " + clientVar + ".at, Reason: " + Lit(fleetPkg+": "+on+" was answered with "+what) + "}\n"
 			}
 			(*b).WriteString("\n// " + on + " calls " + capName + "'s " + on + " through client.\n" + sig + " {\n")
-			(*b).WriteString("match try client.send(" + req + ") {\ncase " + h + ".Done as done:\nmatch done.Reply {\n")
+			(*b).WriteString("match try " + clientVar + ".send(" + req + ") {\ncase " + h + ".Done as " + doneVar + ":\nmatch " + doneVar + ".Reply {\n")
 			if ot.ResultType[oi] != NoIndex() {
-				(*b).WriteString("case " + h + "." + ReplyName(on) + " as reply:\nreply.Value\n")
+				(*b).WriteString("case " + h + "." + ReplyName(on) + " as " + replyVar + ":\n" + replyVar + ".Value\n")
 			} else {
 				(*b).WriteString("case " + h + "." + ReplyName(on) + ":\n")
 			}
@@ -193,9 +195,9 @@ func GenerateFleet(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 				(*b).WriteString("case " + h + ".Rejected:\n" + unknown("a failure outside its row") + "}\n}\n")
 				continue
 			}
-			(*b).WriteString("case " + h + ".Rejected as rejected:\nmatch rejected.Failure {\n")
+			(*b).WriteString("case " + h + ".Rejected as " + rejectedVar + ":\nmatch " + rejectedVar + ".Failure {\n")
 			for fi in fSt..fEn {
-				(*b).WriteString("case " + h + "." + specFailureVariant(st, tp, sid, ot.FailTypeIDs[fi]) + " as failure:\nreturn failure.E\n")
+				(*b).WriteString("case " + h + "." + specFailureVariant(st, tp, sid, ot.FailTypeIDs[fi]) + " as " + failureVar + ":\nreturn " + failureVar + ".E\n")
 			}
 			if !opCoversAllFailures(st, ot, tp, sid, oi) {
 				(*b).WriteString("case _:\n" + unknown("a failure outside its row"))
@@ -208,7 +210,11 @@ func GenerateFleet(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 			let on = ot.Name[oi]
 			let pSt = int(ot.ParamStart[oi])
 			let pEn = pSt + int(ot.ParamLen[oi])
-			let mut sig = "func " + on + "(script scripted"
+			let scriptVar = hubFreshName("script", impNames, ot, ft, oi, oi+1)
+			let givenVar = hubFreshName("given", impNames, ot, ft, oi, oi+1)
+			let countVar = hubFreshName("k", impNames, ot, ft, oi, oi+1)
+			let errVar = hubFreshName("err", impNames, ot, ft, oi, oi+1)
+			let mut sig = "func " + on + "(" + scriptVar + " scripted"
 			for pi in pSt..pEn {
 				sig = sig + ", " + ft.Name[pi] + " " + TupleExpr(tp, ft, pkgPath, ft.TypeID[pi], &impPaths, &impNames)
 			}
@@ -225,11 +231,11 @@ func GenerateFleet(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 				}
 				sig = sig + " fails " + strings.Join(fs, " | ")
 			}
-			(*b).WriteString("\n" + sig + " {\nscript.runs.Update(func(k int) int { k + 1 })\nlet given = script.given()\n")
+			(*b).WriteString("\n" + sig + " {\n" + scriptVar + ".runs.Update(func(" + countVar + " int) int { " + countVar + " + 1 })\nlet " + givenVar + " = " + scriptVar + ".given()\n")
 			if fEn > fSt {
-				(*b).WriteString("if given.Failing {\nmatch given.Failure {\n")
+				(*b).WriteString("if " + givenVar + ".Failing {\nmatch " + givenVar + ".Failure {\n")
 				for fi in fSt..fEn {
-					(*b).WriteString("case " + h + "." + specFailureVariant(st, tp, sid, ot.FailTypeIDs[fi]) + " as err:\nreturn err.E\n")
+					(*b).WriteString("case " + h + "." + specFailureVariant(st, tp, sid, ot.FailTypeIDs[fi]) + " as " + errVar + ":\nreturn " + errVar + ".E\n")
 				}
 				if !opCoversAllFailures(st, ot, tp, sid, oi) {
 					(*b).WriteString("case _:\n")
@@ -237,7 +243,7 @@ func GenerateFleet(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 				(*b).WriteString("}\n}\n")
 			}
 			if ot.ResultType[oi] != NoIndex() {
-				(*b).WriteString("given.Values." + on + "\n")
+				(*b).WriteString(givenVar + ".Values." + on + "\n")
 			}
 			(*b).WriteString("}\n")
 		}
@@ -365,7 +371,7 @@ func fleetGenErr(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 
 // FleetGenEmitsClientAndRejectsReservedNames: GenerateFleet emits the fleet
 // client and its laws, Kinds names fleet, and the generator refuses reserved
-// names and failures whose row already names the wire's two failures.
+// operation names and failures whose row already names the wire's two failures.
 law FleetGenEmitsClientAndRejectsReservedNames(seed bool) {
 	assert slices.Contains(Kinds, "fleet")
 	let (st, ot, ft, tp, sid) = fleetLawTables("Get", "key", "")
@@ -392,10 +398,6 @@ law FleetGenEmitsClientAndRejectsReservedNames(seed bool) {
 	let (sto, oto, fto, tpo, sido) = fleetLawTables("Client", "key", "")
 	let opErr = fleetGenErr(sto, oto, fto, tpo, sido, "example/svc/svcapi")
 	assert strings.Contains(opErr, "the fleet client declares Client itself")
-
-	let (stp, otp, ftp, tpp, sidp) = fleetLawTables("Get", "client", "")
-	let paramErr = fleetGenErr(stp, otp, ftp, tpp, sidp, "example/svc/svcapi")
-	assert strings.Contains(paramErr, "the parameter name client is one the fleet client uses for a local")
 
 	let (stf, otf, ftf, tpf, sidf) = fleetLawTables("Get", "key", "peer")
 	let peerErr = fleetGenErr(stf, otf, ftf, tpf, sidf, "example/svc/svcapi")

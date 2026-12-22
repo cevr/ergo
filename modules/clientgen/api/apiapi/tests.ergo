@@ -1,0 +1,19 @@
+// Exercise the hub's generated Client over Call and a Generator over files
+// in memory, so the Api's laws run at the Client too.
+
+import fs
+import github.com/cevr/ergo/modules/clientgen/api
+import github.com/cevr/ergo/modules/clientgen/api/apitest
+
+func apiOver() Client needs api.Api { ClientInForce() }
+
+func generator() api.Generator {
+	let disk = apitest.Disk()
+	with context { fs.Files: disk, fs.Writes: disk } { api.New() }
+}
+
+let overDisk = context {
+	api.Api: generator(),
+}
+
+let overHub = context { overDisk, replace api.Api: apiOver() }

@@ -8,11 +8,18 @@ import time
 // (modules/sqlite/native/sqlite, over csqlite; its case is that package's
 // engine_test.ergo). csqlite.Engine is the contract of the raw C binding
 // below the C provider; Statements is the contract of the sql.DB above
-// either provider, so each law here holds for both, by the same source.
-type Statements {
+// either provider, so each law here holds for both, by the same source. D is
+// what the provider holds of a database it opened.
+type Statements[D] {
 	// NewMemory opens a new private memory database with the provider's
 	// default options.
-	NewMemory() Opened fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other,
+	NewMemory() D fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other,
+
+	// View is the sql.DB that d's statements run on.
+	View(d D) sql.DB,
+
+	// Shutdown closes d: after it every operation of View(d) fails sql.Closed.
+	Shutdown(d D) fails sql.Closed | sql.Other,
 
 	// ValuesReadBack: every kind of std sql.Value a statement binds reads
 	// back as the Go provider gives it from a table's columns: an Int, a
@@ -21,8 +28,8 @@ type Statements {
 	// column as the same instant; the columns come back by name.
 	law ValuesReadBack(n int64, f float64, s string, sec int64, nsec int64) {
 		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-		let ok = statementsValues(o.DB, n, f, s, statementsStamp(sec, nsec))
-		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		let ok = statementsValues(View(o), n, f, s, statementsStamp(sec, nsec))
+		Shutdown(o) catch { case sql.Closed | sql.Other: return false }
 		ok
 	},
 
@@ -32,8 +39,8 @@ type Statements {
 	// default), NOT NULL and CHECK as sql.Other with SQLite's extended code.
 	law ConstraintFailuresAreTyped(k Constraint) {
 		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-		let ok = statementsViolate(o.DB, k)
-		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		let ok = statementsViolate(View(o), k)
+		Shutdown(o) catch { case sql.Closed | sql.Other: return false }
 		ok
 	},
 
@@ -42,8 +49,8 @@ type Statements {
 	// it before its rollback.
 	law CommitKeepsRollbackDrops(a int64, b int64) {
 		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-		let ok = statementsCommitRollback(o.DB, a, b)
-		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		let ok = statementsCommitRollback(View(o), a, b)
+		Shutdown(o) catch { case sql.Closed | sql.Other: return false }
 		ok
 	},
 
@@ -53,8 +60,8 @@ type Statements {
 	// refused as sql.Other, before the transaction is looked at.
 	law SavepointRollsBackToItsMark(name string) {
 		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-		let ok = statementsSavepoints(o.DB, if statementsPlainName(name) && !statementsLeadingDigit(name) { name } else { "mark" })
-		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		let ok = statementsSavepoints(View(o), if statementsPlainName(name) && !statementsLeadingDigit(name) { name } else { "mark" })
+		Shutdown(o) catch { case sql.Closed | sql.Other: return false }
 		ok
 	},
 
@@ -63,8 +70,8 @@ type Statements {
 	// Rollback does nothing, and the database goes on.
 	law EndedTransactionIsClosed(commit bool) {
 		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-		let ok = statementsEnded(o.DB, commit)
-		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		let ok = statementsEnded(View(o), commit)
+		Shutdown(o) catch { case sql.Closed | sql.Other: return false }
 		ok
 	},
 
@@ -72,11 +79,11 @@ type Statements {
 	// Begin fail sql.Closed.
 	law ClosedDatabaseIsClosed() {
 		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-		if !statementsExec(o.DB, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
+		if !statementsExec(View(o), "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
 			return false
 		}
-		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
-		statementsClosed(o.DB)
+		Shutdown(o) catch { case sql.Closed | sql.Other: return false }
+		statementsClosed(View(o))
 	},
 
 	// AffectedCountsChangedRows: Exec's Affected is the number of rows the
@@ -84,19 +91,10 @@ type Statements {
 	// UPDATE of all, and the rows a DELETE matched.
 	law AffectedCountsChangedRows(k int) {
 		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-		let ok = statementsAffected(o.DB, 1+(if k < 0 { -(k % 16) } else { k % 16 }))
-		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		let ok = statementsAffected(View(o), 1+(if k < 0 { -(k % 16) } else { k % 16 }))
+		Shutdown(o) catch { case sql.Closed | sql.Other: return false }
 		ok
 	},
-}
-
-// Opened is a database a provider opened: the sql.DB its statements run on
-// and how to close it.
-type Opened { DB sql.DB, Closing Closing }
-
-// Closing closes the database it was made with.
-type Closing {
-	Shutdown() fails sql.Closed | sql.Other,
 }
 
 // Constraint is a constraint SQLite checks, one per extended code the

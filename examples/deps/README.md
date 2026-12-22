@@ -40,10 +40,10 @@ The program is a module of packages (`ergo.mod`: `module deps`), in the Go layou
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/deps/cmd/deps resolve -f examples/deps/testdata/deps.txt
 ./bin/ergo test examples/deps/resolve
-go run ./scripts/examples deps
+./bin/ergo test ./examples/deps/cmd/deps --cases examples/deps/cases
 ```
 
 ## Cases

@@ -133,6 +133,8 @@
       "killers": [
         "std/process:law:recordedPlayer.AgreesWithRecordedGo"
       ]
-    }
+    },
+    {"name":"reported-drops-the-step-limit","origin":"wf10 STD-PROCESS-STEPSISEXCEEDED-STATES-ITS-BUDGET-ABOVE-THE-SCRIPTS-MEASURED-FLOOR r1","file":"std/process/process.ergo","decl":"reported","from":"let v = Run(l) {","to":"let v = Run(Limits{..l, Steps: 0}) {","rule":"stdlib.md Process 1: Play runs its script under every limit it is given, so a script of more steps than l.Steps ends OverSteps (law StepsIsExceeded).","killers":["std/process:law:Runner.StepsIsExceeded"]},
+    {"name":"reported-oversteps-before-its-cleanups","origin":"wf10 STD-PROCESS-STEPSISEXCEEDED-STATES-ITS-BUDGET-ABOVE-THE-SCRIPTS-MEASURED-FLOOR r1","file":"std/process/process.ergo","decl":"reported","from":"\tcase OverSteps as o:\n\t\treturn Report{Ended: o, Cleaned: marks.Len()}\n","to":"\tcase OverSteps as o:\n\t\treturn Report{Ended: o, Cleaned: 0}\n","rule":"stdlib.md Process 1: every exit action a script registered has run when Play returns OverSteps (law StepsIsExceeded).","killers":["std/process:law:Runner.StepsIsExceeded"]}
   ]
 }

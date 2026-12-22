@@ -1,0 +1,34 @@
+// refwaitstop: a task stopped while it waits for a held Ref still runs its
+// Update once the holder is done, and ends at its next wait: 111, and 0 for
+// the write after that wait.
+import sync
+import task
+
+func Main(argc int) string {
+	let r = sync.NewRef[int](argc)
+	let entered = sync.NewLatch()
+	let release = sync.NewLatch()
+	let asked = sync.NewLatch()
+	let never = sync.NewLatch()
+	let after = sync.NewRef[int](0)
+	let a = task.Go() {
+		r.Update(func(v int) int {
+			entered.Open()
+			release.Await()
+			v + 10
+		})
+	}
+	entered.Await()
+	let b = task.Go() {
+		asked.Open()
+		r.Update(func(v int) int { v + 100 })
+		never.Await()
+		after.Set(1)
+	}
+	asked.Await()
+	let o = task.Go() { release.Open() }
+	b.Stop()
+	o.Wait()
+	a.Wait()
+	"\(r.Get()) \(after.Get())\n"
+}

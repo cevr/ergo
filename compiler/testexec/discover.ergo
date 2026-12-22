@@ -6,6 +6,7 @@ import fs
 import option
 import slices
 import strings
+import utf8
 
 // NoObligation returns the unsigned uint32 sentinel representing an absent obligation or slot.
 func NoObligation() uint32 {
@@ -398,7 +399,7 @@ func ContextCarries(files []syntax.Parsed, provider string, entryType string) bo
 				if sh.result != provider || sh.generic {
 					continue
 				}
-				if sh.name == "New"+provider && !sh.failing && !sh.needing {
+				if sh.name == ConstructorName(provider) && !sh.failing && !sh.needing {
 					return false
 				}
 				if !slices.Contains(sh.params, provider) {
@@ -409,6 +410,20 @@ func ContextCarries(files []syntax.Parsed, provider string, entryType string) bo
 		}
 	}
 	builder
+}
+
+// ConstructorName is the name of the constructor of the type name,
+// as the checker names it (syntax.ConstructorName,
+// internal/stage0/syntax/refine.go:92): NewP for P, newP for p, newÉ for é.
+// Where this file writes New<X>, it means this name. compiler/nb2/laws
+// names a provider's constructor and an operation type's builder by it, so
+// the two tiers find the same functions.
+func ConstructorName(name string) string {
+	let first = utf8.DecodeRuneInString(name)
+	if utf8.IsUpper(first.Rune) {
+		return "New" + name
+	}
+	"new" + strings.ToUpper(name[0:first.Size]) + name[first.Size:]
 }
 
 // UnbuiltConstructor reports whether the member-law run "for provider" of
@@ -450,7 +465,7 @@ func UnbuiltConstructor(files []syntax.Parsed, provider string) bool {
 			match syntax.ViewOf(p.Tree, dn) {
 			case syntax.FuncDecl as fd:
 				let sh = discoverFuncShapeOf(p, fd)
-				if sh.name != "New"+provider || sh.result != provider || sh.generic || sh.failing || sh.needing {
+				if sh.name != ConstructorName(provider) || sh.result != provider || sh.generic || sh.failing || sh.needing {
 					continue
 				}
 				for t in sh.params {
@@ -506,7 +521,7 @@ func discoverUnbuiltOpAt(files []syntax.Parsed, t string, depth int) bool {
 			match syntax.ViewOf(p.Tree, dn) {
 			case syntax.FuncDecl as fd:
 				let sh = discoverFuncShapeOf(p, fd)
-				if sh.generic || sh.failing || sh.needing || sh.result == "" || sh.name != "New"+sh.result {
+				if sh.generic || sh.failing || sh.needing || sh.result == "" || sh.name != ConstructorName(sh.result) {
 					continue
 				}
 				if sh.result == t || (!slices.Contains(sh.params, t) && discoverNamesInClaim(files, sh.result, t)) {
@@ -621,19 +636,22 @@ func discoverNamesInClaim(files []syntax.Parsed, x string, iface string) bool {
 // QA = Q), where NewP takes a record S instead, or where P's fields are
 // exported, and nowhere else: not where Q has no New<X>, only NewW that wraps a Q, only
 // a NewR that needs a capability, or where NewP takes QA (type QA = Q)
-// and neither has a builder.
+// and neither has a builder. A lower-case name changes nothing: newR of r
+// builds Q as NewR of R does, and newP of p is p's constructor.
 //
 // Kills mutants 'testexec-unbuilt-constructor-never-holds',
 // 'testexec-unbuilt-wrapper-counts-as-builder',
 // 'testexec-unbuilt-ignores-the-private-field',
 // 'testexec-unbuilt-builder-needing-counts',
-// 'testexec-unbuilt-struct-is-no-operation' and
-// 'testexec-unbuilt-alias-has-its-own-builder'.
+// 'testexec-unbuilt-struct-is-no-operation',
+// 'testexec-unbuilt-alias-has-its-own-builder',
+// 'testexec-unbuilt-lower-case-constructor-looked-up-as-New' and
+// 'testexec-unbuilt-lower-case-builder-looked-up-as-New'.
 law UnbuiltConstructorListsAsStageZero() {
-	for q in 0..7 {
+	for q in 0..9 {
 		for private in []bool{false, true} {
 			for ctx in []bool{false, true} {
-				if discoverUnbuiltListed(q, private, ctx) != (option.Some{Value: !private || q == 1 || q == 5 || q == 6}) {
+				if discoverUnbuiltListed(q, private, ctx) != (option.Some{Value: !private || q == 1 || q == 5 || q == 6 || q == 7}) {
 					return false
 				}
 			}
@@ -646,18 +664,22 @@ law UnbuiltConstructorListsAsStageZero() {
 // of UnbuiltConstructorListsAsStageZero's shape: Q with no New<X> (q 0),
 // its builder NewR (1), only NewW(q Q) (2), only a NewR that needs
 // os.TestAmbient (3), NewP taking QA with no builder (4, type QA = Q),
-// NewP taking S, a record (5), or NewP taking QA where Q has its builder
-// NewR (6); P's field private or exported; a context onP that builds P or
+// NewP taking S, a record (5), NewP taking QA where Q has its builder
+// NewR (6), Q's builder newR of a lower-case r (7), or Q with no builder
+// and the provider a lower-case p that newP builds, listed as "for p" (8); P's field private or exported; a context onP that builds P or
 // none.
 // None when the package does not parse.
 func discoverUnbuiltListed(q int, private bool, ctx bool) option.Option[bool] {
 	let field = if private { "ok" } else { "Ok" }
-	let lit = "P{" + field + ": true}"
-	let mut src = "import os\n\ntype Ops {\n\tPut() bool,\n\n\tlaw Holds() { Put() },\n}\n\ntype Q {\n\tGet() bool,\n}\n\ntype P { " + field + " bool } implements Ops\n\nfunc Put(p P) bool { true }\n\n"
+	let name = if q == 8 { "p" } else { "P" }
+	let lit = name + "{" + field + ": true}"
+	let mut src = "import os\n\ntype Ops {\n\tPut() bool,\n\n\tlaw Holds() { Put() },\n}\n\ntype Q {\n\tGet() bool,\n}\n\ntype " + name + " { " + field + " bool } implements Ops\n\nfunc Put(d " + name + ") bool { true }\n\n"
 	if q == 4 || q == 6 {
 		src = src + "type QA = Q\n\nfunc NewP(q QA) P { " + lit + " }\n\n"
 	} else if q == 5 {
 		src = src + "type S { n int }\n\nfunc NewP(s S) P { " + lit + " }\n\n"
+	} else if q == 8 {
+		src = src + "func newP(q Q) p { " + lit + " }\n\n"
 	} else {
 		src = src + "func NewP(q Q) P { " + lit + " }\n\n"
 	}
@@ -667,6 +689,9 @@ func discoverUnbuiltListed(q int, private bool, ctx bool) option.Option[bool] {
 		src = src + "type W { q Q } implements Q\n\nfunc Get(w W) bool { true }\n\nfunc NewW(q Q) W { W{q: q} }\n\n"
 	} else if q == 3 {
 		src = src + "type R { n int } implements Q\n\nfunc Get(r R) bool { true }\n\nfunc NewR() R needs os.TestAmbient { R{n: 0} }\n\n"
+	}
+	if q == 7 {
+		src = src + "type r { n int } implements Q\n\nfunc Get(d r) bool { true }\n\nfunc newR() r { r{n: 0} }\n\n"
 	}
 	if ctx {
 		src = src + "let onP = context { Ops: " + lit + " }\n"
@@ -683,7 +708,7 @@ func discoverUnbuiltListed(q int, private bool, ctx bool) option.Option[bool] {
 	for id in PackageObligationIDs(st, uint32(1)) {
 		labels = labels.Append(LabelAt(st, id))
 	}
-	option.Some{Value: slices.Contains(labels, "law Ops.Holds for P")}
+	option.Some{Value: slices.Contains(labels, "law Ops.Holds for "+name)}
 }
 
 // ContextEntryType is the name of the type the context entry value of
@@ -864,6 +889,9 @@ func discoverHasPrivateField(files []syntax.Parsed, name string) bool {
 //	10    private    NewP() needs, madeP() fails   try madeP()     no
 //	11    private    NewP() needs                  a let's name    yes (*)
 //	12    private    none                          P{…}            yes
+//	13    private    newP(), of a lower-case p     p{…}            yes
+//	14    private    newÉ(), of é                  é{…}            yes
+//	15    private    NewÉ(), of É                  É{…}            yes
 //
 // (*) stage 0 types the entry and lists no "for P"; syntax reads no type
 // from a name, so the run stays listed on both tiers and compiler/nb2/laws
@@ -873,9 +901,12 @@ func discoverHasPrivateField(files []syntax.Parsed, name string) bool {
 // by another rule (lawmodule.go: an unfed binding is judged over its
 // module), which this decision does not take.
 //
-// Kills mutant 'testexec-context-carries-whatever-new-needs'.
+// Kills mutants 'testexec-context-carries-whatever-new-needs',
+// 'testexec-context-carries-lower-case-constructor-looked-up-as-New',
+// 'testexec-constructor-name-reads-one-byte' and
+// 'testexec-constructor-name-upper-is-ascii'.
 law ContextCarriesListsAsStageZero() {
-	for c in 0..13 {
+	for c in 0..16 {
 		for imported in []bool{false, true} {
 			let carried = c == 0 || c == 2 || c == 6 || c == 9 || c == 10
 			if discoverCellListed(c, imported) != (option.Some{Value: !carried}) {
@@ -891,7 +922,8 @@ law ContextCarriesListsAsStageZero() {
 // its own; None when the package does not parse.
 func discoverCellListed(c int, imported bool) option.Option[bool] {
 	let field = if c == 5 { "Ok" } else { "ok" }
-	let lit = "P{" + field + ": true}"
+	let name = if c == 13 { "p" } else if c == 14 { "é" } else if c == 15 { "É" } else { "P" }
+	let lit = name + "{" + field + ": true}"
 	let mut fns = ""
 	if c == 0 || c == 1 || c == 5 || c == 9 || c == 10 || c == 11 {
 		fns = "func NewP() P needs os.Ambient { " + lit + " }\n\n"
@@ -907,6 +939,12 @@ func discoverCellListed(c int, imported bool) option.Option[bool] {
 		fns = "func mkP(q P) P { q }\n\n"
 	} else if c == 8 {
 		fns = "func mkP[T]() P { " + lit + " }\n\n"
+	} else if c == 13 {
+		fns = "func newP() p { " + lit + " }\n\n"
+	} else if c == 14 {
+		fns = "func newÉ() é { " + lit + " }\n\n"
+	} else if c == 15 {
+		fns = "func NewÉ() É { " + lit + " }\n\n"
 	}
 	let key = if imported { "dep.Ops" } else { "Ops" }
 	let mut ctx = "let onP = context { " + key + ": " + lit + " }\n"
@@ -920,14 +958,14 @@ func discoverCellListed(c int, imported bool) option.Option[bool] {
 		ctx = "let made = " + lit + "\n\nlet onP = context { " + key + ": made }\n"
 	}
 	let opSrc = "type Ops {\n\tPut() bool,\n\n\tlaw Holds() { Put() },\n}\n"
-	let prov = "type P { " + field + " bool } implements " + key + "\n\nfunc Put(p P) bool { true }\n\n" + fns + ctx
+	let prov = "type " + name + " { " + field + " bool } implements " + key + "\n\nfunc Put(d " + name + ") bool { true }\n\n" + fns + ctx
 	let (pkgs, title) = if imported {
 		(
 			[]SourcePackage{
 				SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: opSrc}}},
 				SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: "import app/dep\nimport os\n\n" + prov}}},
 			},
-			"law dep.Ops.Holds for P",
+			"law dep.Ops.Holds for " + name,
 		)
 	} else {
 		(
@@ -935,7 +973,7 @@ func discoverCellListed(c int, imported bool) option.Option[bool] {
 				SourcePackage{Label: "app/dep", Path: "app/dep", Dir: "/dep", Files: []SourceFile{SourceFile{Path: "dep/dep.ergo", Content: "type Unused {}\n"}}},
 				SourcePackage{Label: "app/main", Path: "app/main", Dir: "/main", Files: []SourceFile{SourceFile{Path: "main/main.ergo", Content: "import os\n\n" + opSrc + "\n" + prov}}},
 			},
-			"law Ops.Holds for P",
+			"law Ops.Holds for " + name,
 		)
 	}
 	let st = DiscoverObligations(pkgs) catch {

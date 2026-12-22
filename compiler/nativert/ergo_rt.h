@@ -1070,6 +1070,7 @@ void *ergo_exec_running_reader(void *h);
 void ergo_exec_running_unread(void *h, const uint8_t *p, int64_t n, bool stderr_);
 int64_t ergo_exec_running_pid(void *h);
 int64_t ergo_exec_running_wait(void *h);
+int64_t ergo_exec_running_exited(void *h);
 int64_t ergo_exec_running_stop(void *h);
 void ergo_exec_running_close(void *h);
 typedef struct {

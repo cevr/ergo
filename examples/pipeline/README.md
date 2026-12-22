@@ -134,11 +134,11 @@ The mutants are in `testdata/mutants.json`.
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo build examples/pipeline/cmd/pipeline -o /tmp/pipeline
 /tmp/pipeline -fail 2:2 < examples/pipeline/cases/basic/stdin
 ./bin/ergo test examples/pipeline/pipeline      # and run, board, retry, notify, memory
-go run ./scripts/examples pipeline
+./bin/ergo test ./examples/pipeline/cmd/pipeline --cases examples/pipeline/cases
 ```
 
 ## Cases

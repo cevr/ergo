@@ -1,0 +1,347 @@
+import ergoapi api
+import json
+import mcp
+import rpc
+import scope
+import ergo.dev/tn1
+import ergo.dev/tn1/api
+import ergo.dev/tn1/api/apiapi
+
+// Request is one call of api.Api: the hub's Request.
+type Request = apiapi.Request
+
+func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+// Names are the tools' names, one per operation of api.Api, in its order.
+let Names = []string{"control", "control-stop", "seeded", "id", "run", "vectors", "score", "probe"}
+
+// Description is what the tool name does: its operation's doc comment,
+// or its signature (the hub's Doc).
+func Description(name string) string {
+	match name {
+	case "control":
+		apiapi.Doc(apiapi.ControlOp)
+	case "control-stop":
+		apiapi.Doc(apiapi.ControlStopOp)
+	case "seeded":
+		apiapi.Doc(apiapi.SeededOp)
+	case "id":
+		apiapi.Doc(apiapi.IdOp)
+	case "run":
+		apiapi.Doc(apiapi.RunOp)
+	case "vectors":
+		apiapi.Doc(apiapi.VectorsOp)
+	case "score":
+		apiapi.Doc(apiapi.ScoreOp)
+	case "probe":
+		apiapi.Doc(apiapi.ProbeOp)
+	case _:
+		""
+	}
+}
+
+// Input is the JSON schema of the tool name's arguments (the hub's
+// Schema; an object schema with no properties for a name that is no
+// tool's).
+func Input(name string) json.Value {
+	match name {
+	case "control":
+		apiapi.Schema(apiapi.ControlOp)
+	case "control-stop":
+		apiapi.Schema(apiapi.ControlStopOp)
+	case "seeded":
+		apiapi.Schema(apiapi.SeededOp)
+	case "id":
+		apiapi.Schema(apiapi.IdOp)
+	case "run":
+		apiapi.Schema(apiapi.RunOp)
+	case "vectors":
+		apiapi.Schema(apiapi.VectorsOp)
+	case "score":
+		apiapi.Schema(apiapi.ScoreOp)
+	case "probe":
+		apiapi.Schema(apiapi.ProbeOp)
+	case _:
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
+	}
+}
+
+// Call is the Request that a call of the tool name with arguments asks
+// for: arguments that are not the tool's fail ToolError, a name that is
+// no tool's UnknownTool.
+func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.UnknownTool {
+	let text = match name {
+	case "control":
+		rpc.Tagged("ControlRequest", textOf(arguments))
+	case "control-stop":
+		rpc.Tagged("ControlStopRequest", textOf(arguments))
+	case "seeded":
+		rpc.Tagged("SeededRequest", textOf(arguments))
+	case "id":
+		rpc.Tagged("IdRequest", textOf(arguments))
+	case "run":
+		rpc.Tagged("RunRequest", textOf(arguments))
+	case "vectors":
+		rpc.Tagged("VectorsRequest", textOf(arguments))
+	case "score":
+		rpc.Tagged("ScoreRequest", textOf(arguments))
+	case "probe":
+		rpc.Tagged("ProbeRequest", textOf(arguments))
+	case _:
+		return mcp.UnknownTool{Name: name}
+	}
+	rpc.Decode[Request]("arguments of "+name, text) catch {
+	case rpc.Transport as e:
+		return mcp.ToolError{Message: e.Reason}
+	}
+}
+
+// Arguments is the tool and the arguments that ask for r: Call reads
+// them as r again.
+func Arguments(r Request) (string, json.Value) {
+	match r {
+	case apiapi.ControlRequest:
+		("control", json.Object{Members: []json.Member{}})
+	case apiapi.ControlStopRequest:
+		("control-stop", json.Object{Members: []json.Member{}})
+	case apiapi.SeededRequest as x:
+		("seeded", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case apiapi.IdRequest as x:
+		("id", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case apiapi.RunRequest as x:
+		("run", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case apiapi.VectorsRequest as x:
+		("vectors", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case apiapi.ScoreRequest as x:
+		("score", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case apiapi.ProbeRequest as x:
+		("probe", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	}
+}
+
+// Show is the outcome o as a tool's answer: its value as JSON (null for
+// none), or its typed failure as a ToolError whose message is the
+// failure's tagged JSON.
+func Show(o apiapi.Outcome) json.Value fails mcp.ToolError {
+	match o {
+	case apiapi.Done as done:
+		match done.Reply {
+		case apiapi.ControlReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.ControlStopReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.SeededReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.IdReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.RunReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.VectorsReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.ScoreReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case apiapi.ProbeReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		}
+	case apiapi.Rejected as rejected:
+		match rejected.Failure {
+		case apiapi.Unreadable as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Unreadable", rpc.Encode(failure.E))}
+		case apiapi.BadFile as failure:
+			return mcp.ToolError{Message: rpc.Tagged("BadFile", rpc.Encode(failure.E))}
+		case apiapi.NoFiles as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NoFiles", rpc.Encode(failure.E))}
+		case apiapi.BelowBar as failure:
+			return mcp.ToolError{Message: rpc.Tagged("BelowBar", rpc.Encode(failure.E))}
+		case apiapi.BadRow as failure:
+			return mcp.ToolError{Message: rpc.Tagged("BadRow", rpc.Encode(failure.E))}
+		}
+	}
+}
+
+// Answer answers r through the hub's Call on the bound api.Api (Show).
+func Answer(r Request) json.Value fails mcp.ToolError needs api.Api {
+	try Show(apiapi.Call(r))
+}
+
+// ReadAnswer is the outcome of r that a tool's result says: its value's
+// JSON, or, when it is an error, an admitted failure's tagged JSON.
+// Invalid or missing replies fail Transport, outside the operation's own row.
+func ReadAnswer(r Request, result mcp.Called) apiapi.Outcome fails rpc.Transport {
+	if result.Content.Len() != 1 {
+		return rpc.Transport{Reason: "a tool answered \(result.Content.Len()) blocks, not one"}
+	}
+	let text = result.Content[0].Text
+	if !result.IsError {
+		match r {
+		case apiapi.ControlRequest:
+			let v = try rpc.Decode[string]("value", text)
+			apiapi.Done{Reply: apiapi.ControlReply{Value: v}}
+		case apiapi.ControlStopRequest:
+			let v = try rpc.Decode[string]("value", text)
+			apiapi.Done{Reply: apiapi.ControlStopReply{Value: v}}
+		case apiapi.SeededRequest:
+			let v = try rpc.Decode[string]("value", text)
+			apiapi.Done{Reply: apiapi.SeededReply{Value: v}}
+		case apiapi.IdRequest:
+			let v = try rpc.Decode[string]("value", text)
+			apiapi.Done{Reply: apiapi.IdReply{Value: v}}
+		case apiapi.RunRequest:
+			let v = try rpc.Decode[[]tn1.Finding]("value", text)
+			apiapi.Done{Reply: apiapi.RunReply{Value: v}}
+		case apiapi.VectorsRequest:
+			let v = try rpc.Decode[string]("value", text)
+			apiapi.Done{Reply: apiapi.VectorsReply{Value: v}}
+		case apiapi.ScoreRequest:
+			let v = try rpc.Decode[api.Scored]("value", text)
+			apiapi.Done{Reply: apiapi.ScoreReply{Value: v}}
+		case apiapi.ProbeRequest:
+			let v = try rpc.Decode[api.Probed]("value", text)
+			apiapi.Done{Reply: apiapi.ProbeReply{Value: v}}
+		}
+	} else {
+		match r {
+		case apiapi.ControlRequest:
+			return rpc.Transport{Reason: "the tool control answered an undeclared failure: " + text}
+		case apiapi.ControlStopRequest:
+			return rpc.Transport{Reason: "the tool control-stop answered an undeclared failure: " + text}
+		case apiapi.SeededRequest:
+			return rpc.Transport{Reason: "the tool seeded answered an undeclared failure: " + text}
+		case apiapi.IdRequest:
+			match rpc.TagOf(text) {
+			case "Unreadable":
+				let e = try rpc.Decode[api.Unreadable]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Unreadable{E: e}}
+			case "BadFile":
+				let e = try rpc.Decode[tn1.BadFile]("failure", text)
+				apiapi.Rejected{Failure: apiapi.BadFile{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool id answered an undeclared failure: " + text}
+			}
+		case apiapi.RunRequest:
+			match rpc.TagOf(text) {
+			case "Unreadable":
+				let e = try rpc.Decode[api.Unreadable]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Unreadable{E: e}}
+			case "BadFile":
+				let e = try rpc.Decode[tn1.BadFile]("failure", text)
+				apiapi.Rejected{Failure: apiapi.BadFile{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool run answered an undeclared failure: " + text}
+			}
+		case apiapi.VectorsRequest:
+			match rpc.TagOf(text) {
+			case "Unreadable":
+				let e = try rpc.Decode[api.Unreadable]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Unreadable{E: e}}
+			case "BadFile":
+				let e = try rpc.Decode[tn1.BadFile]("failure", text)
+				apiapi.Rejected{Failure: apiapi.BadFile{E: e}}
+			case "NoFiles":
+				let e = try rpc.Decode[api.NoFiles]("failure", text)
+				apiapi.Rejected{Failure: apiapi.NoFiles{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool vectors answered an undeclared failure: " + text}
+			}
+		case apiapi.ScoreRequest:
+			match rpc.TagOf(text) {
+			case "Unreadable":
+				let e = try rpc.Decode[api.Unreadable]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Unreadable{E: e}}
+			case "BadFile":
+				let e = try rpc.Decode[tn1.BadFile]("failure", text)
+				apiapi.Rejected{Failure: apiapi.BadFile{E: e}}
+			case "NoFiles":
+				let e = try rpc.Decode[api.NoFiles]("failure", text)
+				apiapi.Rejected{Failure: apiapi.NoFiles{E: e}}
+			case "BelowBar":
+				let e = try rpc.Decode[api.BelowBar]("failure", text)
+				apiapi.Rejected{Failure: apiapi.BelowBar{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool score answered an undeclared failure: " + text}
+			}
+		case apiapi.ProbeRequest:
+			match rpc.TagOf(text) {
+			case "Unreadable":
+				let e = try rpc.Decode[api.Unreadable]("failure", text)
+				apiapi.Rejected{Failure: apiapi.Unreadable{E: e}}
+			case "BadFile":
+				let e = try rpc.Decode[tn1.BadFile]("failure", text)
+				apiapi.Rejected{Failure: apiapi.BadFile{E: e}}
+			case "BadRow":
+				let e = try rpc.Decode[tn1.BadRow]("failure", text)
+				apiapi.Rejected{Failure: apiapi.BadRow{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool probe answered an undeclared failure: " + text}
+			}
+		}
+	}
+}
+
+func toolOver(name string, answer own func(r Request) apiapi.Outcome) mcp.Tool {
+	mcp.Tool{Name: name, Description: Description(name), Input: Input(name), Call: func(arguments json.Value) json.Value fails mcp.ToolError {
+		let r = Call(name, arguments) catch {
+		case mcp.ToolError as e:
+			return e
+		case mcp.UnknownTool as e:
+			return mcp.ToolError{Message: "no tool is named " + e.Name}
+		}
+		try Show(answer(r))
+	}}
+}
+
+func toolsOver(answer own func(r Request) apiapi.Outcome) []mcp.Tool {
+	let mut out = []mcp.Tool{}
+	for name in Names {
+		out = out.Append(toolOver(name, answer))
+	}
+	out
+}
+
+// Tools are the tools of the api.Api in force, one per operation, in its order.
+func Tools() []mcp.Tool needs api.Api {
+	let held = scope.InForce[api.Api]()
+	toolsOver(func(r Request) apiapi.Outcome {
+		with held { apiapi.Call(r) }
+	})
+}
+
+func carry(c Request, answer own func(c Request) apiapi.Outcome) apiapi.Outcome fails rpc.Transport {
+	let (name, arguments) = Arguments(c)
+	let result = try mcp.CallThrough(mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}, name, arguments)
+	try ReadAnswer(c, result)
+}
+
+// Wire is the protocol as a transport of the hub's calls.
+type Wire {} implements ergoapi.Transport[Request, apiapi.Outcome, rpc.Transport]
+
+// Carry is carry.
+func Carry(w Wire, c Request, answer own func(c Request) apiapi.Outcome) apiapi.Outcome fails rpc.Transport { try carry(c, answer) }
+
+// Agrees: the protocol carries every call and every outcome the call
+// can have unchanged.
+law Agrees(r Request, g apiapi.Given) { ergoapi.Agrees[Request, apiapi.Outcome, rpc.Transport](Wire, r, apiapi.OutcomeOf(r, g)) }
+
+// RoundTrips reports whether Call reads what Arguments writes of r as r.
+func RoundTrips(r Request) bool {
+	let (name, arguments) = Arguments(r)
+	let back = Call(name, arguments) catch {
+	case mcp.ToolError, mcp.UnknownTool:
+		return false
+	}
+	back == r
+}
+
+// FitsSchema reports whether the arguments that ask for r fit the
+// schema their tool lists.
+func FitsSchema(r Request) bool {
+	let (name, arguments) = Arguments(r)
+	mcp.Conforms(Input(name), arguments)
+}
+
+// ArgumentsRoundTrip: Call reads what Arguments writes as the same Request.
+law ArgumentsRoundTrip(r Request) { RoundTrips(r) }
+
+// ArgumentsFitTheSchema: the arguments of every Request fit the schema
+// of their tool.
+law ArgumentsFitTheSchema(r Request) { FitsSchema(r) }

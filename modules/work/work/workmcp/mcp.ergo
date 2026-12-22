@@ -1,0 +1,1284 @@
+import api
+import fs
+import json
+import mcp
+import rpc
+import scope
+import github.com/cevr/ergo/modules/work/work
+import github.com/cevr/ergo/modules/work/work/workapi
+
+// Request is one call of work.Api: the hub's Request.
+type Request = workapi.Request
+
+func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
+
+// Names are the tools' names, one per operation of work.Api, in its order.
+let Names = []string{"version", "init", "new", "adopt", "adopt-rift", "list", "rm", "gc", "pin", "unpin", "du", "ready", "record", "sync", "env", "merge-file", "merge-folders", "derive", "deps", "trust", "doctor", "plugin-test", "refresh", "clone", "bases", "forget-base", "prune-bases", "shell-init", "import-rift"}
+
+// Description is what the tool name does: its operation's doc comment,
+// or its signature (the hub's Doc).
+func Description(name string) string {
+	match name {
+	case "version":
+		workapi.Doc(workapi.VersionOp)
+	case "init":
+		workapi.Doc(workapi.InitOp)
+	case "new":
+		workapi.Doc(workapi.NewOp)
+	case "adopt":
+		workapi.Doc(workapi.AdoptOp)
+	case "adopt-rift":
+		workapi.Doc(workapi.AdoptRiftOp)
+	case "list":
+		workapi.Doc(workapi.ListOp)
+	case "rm":
+		workapi.Doc(workapi.RmOp)
+	case "gc":
+		workapi.Doc(workapi.GcOp)
+	case "pin":
+		workapi.Doc(workapi.PinOp)
+	case "unpin":
+		workapi.Doc(workapi.UnpinOp)
+	case "du":
+		workapi.Doc(workapi.DuOp)
+	case "ready":
+		workapi.Doc(workapi.ReadyOp)
+	case "record":
+		workapi.Doc(workapi.RecordOp)
+	case "sync":
+		workapi.Doc(workapi.SyncOp)
+	case "env":
+		workapi.Doc(workapi.EnvOp)
+	case "merge-file":
+		workapi.Doc(workapi.MergeFileOp)
+	case "merge-folders":
+		workapi.Doc(workapi.MergeFoldersOp)
+	case "derive":
+		workapi.Doc(workapi.DeriveOp)
+	case "deps":
+		workapi.Doc(workapi.DepsOp)
+	case "trust":
+		workapi.Doc(workapi.TrustOp)
+	case "doctor":
+		workapi.Doc(workapi.DoctorOp)
+	case "plugin-test":
+		workapi.Doc(workapi.PluginTestOp)
+	case "refresh":
+		workapi.Doc(workapi.RefreshOp)
+	case "clone":
+		workapi.Doc(workapi.CloneOp)
+	case "bases":
+		workapi.Doc(workapi.BasesOp)
+	case "forget-base":
+		workapi.Doc(workapi.ForgetBaseOp)
+	case "prune-bases":
+		workapi.Doc(workapi.PruneBasesOp)
+	case "shell-init":
+		workapi.Doc(workapi.ShellInitOp)
+	case "import-rift":
+		workapi.Doc(workapi.ImportRiftOp)
+	case _:
+		""
+	}
+}
+
+// Input is the JSON schema of the tool name's arguments (the hub's
+// Schema; an object schema with no properties for a name that is no
+// tool's).
+func Input(name string) json.Value {
+	match name {
+	case "version":
+		workapi.Schema(workapi.VersionOp)
+	case "init":
+		workapi.Schema(workapi.InitOp)
+	case "new":
+		workapi.Schema(workapi.NewOp)
+	case "adopt":
+		workapi.Schema(workapi.AdoptOp)
+	case "adopt-rift":
+		mcp.OptionalSchema(workapi.Schema(workapi.AdoptRiftOp), []string{"registry"})
+	case "list":
+		workapi.Schema(workapi.ListOp)
+	case "rm":
+		workapi.Schema(workapi.RmOp)
+	case "gc":
+		mcp.OptionalSchema(workapi.Schema(workapi.GcOp), []string{"older", "id", "idle"})
+	case "pin":
+		workapi.Schema(workapi.PinOp)
+	case "unpin":
+		workapi.Schema(workapi.UnpinOp)
+	case "du":
+		workapi.Schema(workapi.DuOp)
+	case "ready":
+		mcp.OptionalSchema(workapi.Schema(workapi.ReadyOp), []string{"name", "request"})
+	case "record":
+		workapi.Schema(workapi.RecordOp)
+	case "sync":
+		mcp.OptionalSchema(workapi.Schema(workapi.SyncOp), []string{"name"})
+	case "env":
+		mcp.OptionalSchema(workapi.Schema(workapi.EnvOp), []string{"name"})
+	case "merge-file":
+		workapi.Schema(workapi.MergeFileOp)
+	case "merge-folders":
+		workapi.Schema(workapi.MergeFoldersOp)
+	case "derive":
+		mcp.OptionalSchema(workapi.Schema(workapi.DeriveOp), []string{"name"})
+	case "deps":
+		mcp.OptionalSchema(workapi.Schema(workapi.DepsOp), []string{"name"})
+	case "trust":
+		workapi.Schema(workapi.TrustOp)
+	case "doctor":
+		mcp.OptionalSchema(workapi.Schema(workapi.DoctorOp), []string{"registry"})
+	case "plugin-test":
+		workapi.Schema(workapi.PluginTestOp)
+	case "refresh":
+		workapi.Schema(workapi.RefreshOp)
+	case "clone":
+		workapi.Schema(workapi.CloneOp)
+	case "bases":
+		workapi.Schema(workapi.BasesOp)
+	case "forget-base":
+		workapi.Schema(workapi.ForgetBaseOp)
+	case "prune-bases":
+		workapi.Schema(workapi.PruneBasesOp)
+	case "shell-init":
+		workapi.Schema(workapi.ShellInitOp)
+	case "import-rift":
+		mcp.OptionalSchema(workapi.Schema(workapi.ImportRiftOp), []string{"file"})
+	case _:
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
+	}
+}
+
+// Call is the Request that a call of the tool name with arguments asks
+// for: arguments that are not the tool's fail ToolError, a name that is
+// no tool's UnknownTool.
+func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.UnknownTool {
+	let text = match name {
+	case "version":
+		rpc.Tagged("VersionRequest", textOf(arguments))
+	case "init":
+		rpc.Tagged("InitRequest", textOf(arguments))
+	case "new":
+		rpc.Tagged("NewRequest", textOf(arguments))
+	case "adopt":
+		rpc.Tagged("AdoptRequest", textOf(arguments))
+	case "adopt-rift":
+		rpc.Tagged("AdoptRiftRequest", "{\"o\":"+textOf(mcp.TagOptions(arguments, []string{"registry"}))+"}")
+	case "list":
+		rpc.Tagged("ListRequest", "{\"o\":"+textOf(arguments)+"}")
+	case "rm":
+		rpc.Tagged("RmRequest", textOf(arguments))
+	case "gc":
+		rpc.Tagged("GcRequest", "{\"o\":"+textOf(mcp.TagOptions(arguments, []string{"older", "id", "idle"}))+"}")
+	case "pin":
+		rpc.Tagged("PinRequest", textOf(arguments))
+	case "unpin":
+		rpc.Tagged("UnpinRequest", textOf(arguments))
+	case "du":
+		rpc.Tagged("DuRequest", textOf(arguments))
+	case "ready":
+		rpc.Tagged("ReadyRequest", "{\"o\":"+textOf(mcp.TagOptions(arguments, []string{"name", "request"}))+"}")
+	case "record":
+		rpc.Tagged("RecordRequest", textOf(arguments))
+	case "sync":
+		rpc.Tagged("SyncRequest", "{\"o\":"+textOf(mcp.TagOptions(arguments, []string{"name"}))+"}")
+	case "env":
+		rpc.Tagged("EnvRequest", "{\"o\":"+textOf(mcp.TagOptions(arguments, []string{"name"}))+"}")
+	case "merge-file":
+		rpc.Tagged("MergeFileRequest", textOf(arguments))
+	case "merge-folders":
+		rpc.Tagged("MergeFoldersRequest", textOf(arguments))
+	case "derive":
+		rpc.Tagged("DeriveRequest", "{\"o\":"+textOf(mcp.TagOptions(arguments, []string{"name"}))+"}")
+	case "deps":
+		rpc.Tagged("DepsRequest", "{\"o\":"+textOf(mcp.TagOptions(arguments, []string{"name"}))+"}")
+	case "trust":
+		rpc.Tagged("TrustRequest", textOf(arguments))
+	case "doctor":
+		rpc.Tagged("DoctorRequest", "{\"o\":"+textOf(mcp.TagOptions(arguments, []string{"registry"}))+"}")
+	case "plugin-test":
+		rpc.Tagged("PluginTestRequest", textOf(arguments))
+	case "refresh":
+		rpc.Tagged("RefreshRequest", textOf(arguments))
+	case "clone":
+		rpc.Tagged("CloneRequest", textOf(arguments))
+	case "bases":
+		rpc.Tagged("BasesRequest", textOf(arguments))
+	case "forget-base":
+		rpc.Tagged("ForgetBaseRequest", textOf(arguments))
+	case "prune-bases":
+		rpc.Tagged("PruneBasesRequest", textOf(arguments))
+	case "shell-init":
+		rpc.Tagged("ShellInitRequest", textOf(arguments))
+	case "import-rift":
+		rpc.Tagged("ImportRiftRequest", "{\"o\":"+textOf(mcp.TagOptions(arguments, []string{"file"}))+"}")
+	case _:
+		return mcp.UnknownTool{Name: name}
+	}
+	rpc.Decode[Request]("arguments of "+name, text) catch {
+	case rpc.Transport as e:
+		return mcp.ToolError{Message: e.Reason}
+	}
+}
+
+// Arguments is the tool and the arguments that ask for r: Call reads
+// them as r again.
+func Arguments(r Request) (string, json.Value) {
+	match r {
+	case workapi.VersionRequest:
+		("version", json.Object{Members: []json.Member{}})
+	case workapi.InitRequest:
+		("init", json.Object{Members: []json.Member{}})
+	case workapi.NewRequest as x:
+		("new", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case workapi.AdoptRequest as x:
+		("adopt", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case workapi.AdoptRiftRequest as x:
+		("adopt-rift", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.O)), "_tag"), []string{"registry"}))
+	case workapi.ListRequest as x:
+		("list", json.Omit(json.Literal(rpc.Encode(x.O)), "_tag"))
+	case workapi.RmRequest as x:
+		("rm", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case workapi.GcRequest as x:
+		("gc", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.O)), "_tag"), []string{"older", "id", "idle"}))
+	case workapi.PinRequest as x:
+		("pin", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case workapi.UnpinRequest as x:
+		("unpin", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case workapi.DuRequest:
+		("du", json.Object{Members: []json.Member{}})
+	case workapi.ReadyRequest as x:
+		("ready", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.O)), "_tag"), []string{"name", "request"}))
+	case workapi.RecordRequest as x:
+		("record", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case workapi.SyncRequest as x:
+		("sync", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.O)), "_tag"), []string{"name"}))
+	case workapi.EnvRequest as x:
+		("env", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.O)), "_tag"), []string{"name"}))
+	case workapi.MergeFileRequest as x:
+		("merge-file", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case workapi.MergeFoldersRequest as x:
+		("merge-folders", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case workapi.DeriveRequest as x:
+		("derive", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.O)), "_tag"), []string{"name"}))
+	case workapi.DepsRequest as x:
+		("deps", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.O)), "_tag"), []string{"name"}))
+	case workapi.TrustRequest:
+		("trust", json.Object{Members: []json.Member{}})
+	case workapi.DoctorRequest as x:
+		("doctor", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.O)), "_tag"), []string{"registry"}))
+	case workapi.PluginTestRequest as x:
+		("plugin-test", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case workapi.RefreshRequest:
+		("refresh", json.Object{Members: []json.Member{}})
+	case workapi.CloneRequest as x:
+		("clone", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case workapi.BasesRequest:
+		("bases", json.Object{Members: []json.Member{}})
+	case workapi.ForgetBaseRequest as x:
+		("forget-base", json.Omit(json.Literal(rpc.Encode(x)), "_tag"))
+	case workapi.PruneBasesRequest:
+		("prune-bases", json.Object{Members: []json.Member{}})
+	case workapi.ShellInitRequest:
+		("shell-init", json.Object{Members: []json.Member{}})
+	case workapi.ImportRiftRequest as x:
+		("import-rift", mcp.UntagOptions(json.Omit(json.Literal(rpc.Encode(x.O)), "_tag"), []string{"file"}))
+	}
+}
+
+// Show is the outcome o as a tool's answer: its value as JSON (null for
+// none), or its typed failure as a ToolError whose message is the
+// failure's tagged JSON.
+func Show(o workapi.Outcome) json.Value fails mcp.ToolError {
+	match o {
+	case workapi.Done as done:
+		match done.Reply {
+		case workapi.VersionReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.InitReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.NewReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.AdoptReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.AdoptRiftReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.ListReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.RmReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.GcReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.PinReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.UnpinReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.DuReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.ReadyReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.RecordReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.SyncReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.EnvReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.MergeFileReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.MergeFoldersReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.DeriveReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.DepsReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.TrustReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.DoctorReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.PluginTestReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.RefreshReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.CloneReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.BasesReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.ForgetBaseReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.PruneBasesReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.ShellInitReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		case workapi.ImportRiftReply as reply:
+			json.Literal(rpc.Encode(reply.Value))
+		}
+	case workapi.Rejected as rejected:
+		match rejected.Failure {
+		case workapi.Unkept as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Unkept", rpc.Encode(failure.E))}
+		case workapi.BadConfig as failure:
+			return mcp.ToolError{Message: rpc.Tagged("BadConfig", rpc.Encode(failure.E))}
+		case workapi.Denied as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Denied", rpc.Encode(failure.E))}
+		case workapi.Failed as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Failed", rpc.Encode(failure.E))}
+		case workapi.HookFailed as failure:
+			return mcp.ToolError{Message: rpc.Tagged("HookFailed", rpc.Encode(failure.E))}
+		case workapi.Missing as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Missing", rpc.Encode(failure.E))}
+		case workapi.CloneFailed as failure:
+			return mcp.ToolError{Message: rpc.Tagged("CloneFailed", rpc.Encode(failure.E))}
+		case workapi.Locked as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Locked", rpc.Encode(failure.E))}
+		case workapi.NoBase as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NoBase", rpc.Encode(failure.E))}
+		case workapi.BadName as failure:
+			return mcp.ToolError{Message: rpc.Tagged("BadName", rpc.Encode(failure.E))}
+		case workapi.NameTaken as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NameTaken", rpc.Encode(failure.E))}
+		case workapi.NoWorkspace as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NoWorkspace", rpc.Encode(failure.E))}
+		case workapi.NoRevision as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NoRevision", rpc.Encode(failure.E))}
+		case workapi.Diverged as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Diverged", rpc.Encode(failure.E))}
+		case workapi.CopyRefused as failure:
+			return mcp.ToolError{Message: rpc.Tagged("CopyRefused", rpc.Encode(failure.E))}
+		case workapi.NotSameVolume as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NotSameVolume", rpc.Encode(failure.E))}
+		case workapi.Unsupported as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Unsupported", rpc.Encode(failure.E))}
+		case workapi.Exists as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Exists", rpc.Encode(failure.E))}
+		case workapi.NoSpace as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NoSpace", rpc.Encode(failure.E))}
+		case workapi.VcsFailed as failure:
+			return mcp.ToolError{Message: rpc.Tagged("VcsFailed", rpc.Encode(failure.E))}
+		case workapi.Busy as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Busy", rpc.Encode(failure.E))}
+		case workapi.RiftUnread as failure:
+			return mcp.ToolError{Message: rpc.Tagged("RiftUnread", rpc.Encode(failure.E))}
+		case workapi.NotHeld as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NotHeld", rpc.Encode(failure.E))}
+		case workapi.IdMismatch as failure:
+			return mcp.ToolError{Message: rpc.Tagged("IdMismatch", rpc.Encode(failure.E))}
+		case workapi.HasDescendants as failure:
+			return mcp.ToolError{Message: rpc.Tagged("HasDescendants", rpc.Encode(failure.E))}
+		case workapi.BadAge as failure:
+			return mcp.ToolError{Message: rpc.Tagged("BadAge", rpc.Encode(failure.E))}
+		case workapi.BadRequest as failure:
+			return mcp.ToolError{Message: rpc.Tagged("BadRequest", rpc.Encode(failure.E))}
+		case workapi.GcFailed as failure:
+			return mcp.ToolError{Message: rpc.Tagged("GcFailed", rpc.Encode(failure.E))}
+		case workapi.NotHere as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NotHere", rpc.Encode(failure.E))}
+		case workapi.Detached as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Detached", rpc.Encode(failure.E))}
+		case workapi.NotFastForward as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NotFastForward", rpc.Encode(failure.E))}
+		case workapi.Moved as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Moved", rpc.Encode(failure.E))}
+		case workapi.NoRecord as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NoRecord", rpc.Encode(failure.E))}
+		case workapi.BadRecord as failure:
+			return mcp.ToolError{Message: rpc.Tagged("BadRecord", rpc.Encode(failure.E))}
+		case workapi.Dirty as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Dirty", rpc.Encode(failure.E))}
+		case workapi.Conflicted as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Conflicted", rpc.Encode(failure.E))}
+		case workapi.BadClass as failure:
+			return mcp.ToolError{Message: rpc.Tagged("BadClass", rpc.Encode(failure.E))}
+		case workapi.MergeConflict as failure:
+			return mcp.ToolError{Message: rpc.Tagged("MergeConflict", rpc.Encode(failure.E))}
+		case workapi.NotFound as failure:
+			return mcp.ToolError{Message: rpc.Tagged("NotFound", rpc.Encode(failure.E))}
+		case workapi.Untrusted as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Untrusted", rpc.Encode(failure.E))}
+		case workapi.DeriveFailed as failure:
+			return mcp.ToolError{Message: rpc.Tagged("DeriveFailed", rpc.Encode(failure.E))}
+		case workapi.DepsFailed as failure:
+			return mcp.ToolError{Message: rpc.Tagged("DepsFailed", rpc.Encode(failure.E))}
+		case workapi.PluginRefused as failure:
+			return mcp.ToolError{Message: rpc.Tagged("PluginRefused", rpc.Encode(failure.E))}
+		}
+	}
+}
+
+// Answer answers r through the hub's Call on the bound work.Api (Show).
+func Answer(r Request) json.Value fails mcp.ToolError needs work.Api {
+	try Show(workapi.Call(r))
+}
+
+// ReadAnswer is the outcome of r that a tool's result says: its value's
+// JSON, or, when it is an error, an admitted failure's tagged JSON.
+// Invalid or missing replies fail Transport, outside the operation's own row.
+func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transport {
+	if result.Content.Len() != 1 {
+		return rpc.Transport{Reason: "a tool answered \(result.Content.Len()) blocks, not one"}
+	}
+	let text = result.Content[0].Text
+	if !result.IsError {
+		match r {
+		case workapi.VersionRequest:
+			let v = try rpc.Decode[string]("value", text)
+			workapi.Done{Reply: workapi.VersionReply{Value: v}}
+		case workapi.InitRequest:
+			let v = try rpc.Decode[string]("value", text)
+			workapi.Done{Reply: workapi.InitReply{Value: v}}
+		case workapi.NewRequest:
+			let v = try rpc.Decode[work.Created]("value", text)
+			workapi.Done{Reply: workapi.NewReply{Value: v}}
+		case workapi.AdoptRequest:
+			let v = try rpc.Decode[work.Workspace]("value", text)
+			workapi.Done{Reply: workapi.AdoptReply{Value: v}}
+		case workapi.AdoptRiftRequest:
+			let v = try rpc.Decode[work.RiftAdopted]("value", text)
+			workapi.Done{Reply: workapi.AdoptRiftReply{Value: v}}
+		case workapi.ListRequest:
+			let v = try rpc.Decode[[]work.Listed]("value", text)
+			workapi.Done{Reply: workapi.ListReply{Value: v}}
+		case workapi.RmRequest:
+			let v = try rpc.Decode[[]work.Removed]("value", text)
+			workapi.Done{Reply: workapi.RmReply{Value: v}}
+		case workapi.GcRequest:
+			let v = try rpc.Decode[work.Collected]("value", text)
+			workapi.Done{Reply: workapi.GcReply{Value: v}}
+		case workapi.PinRequest:
+			let v = try rpc.Decode[work.Workspace]("value", text)
+			workapi.Done{Reply: workapi.PinReply{Value: v}}
+		case workapi.UnpinRequest:
+			let v = try rpc.Decode[work.Workspace]("value", text)
+			workapi.Done{Reply: workapi.UnpinReply{Value: v}}
+		case workapi.DuRequest:
+			let v = try rpc.Decode[[]work.Space]("value", text)
+			workapi.Done{Reply: workapi.DuReply{Value: v}}
+		case workapi.ReadyRequest:
+			let v = try rpc.Decode[work.Handed]("value", text)
+			workapi.Done{Reply: workapi.ReadyReply{Value: v}}
+		case workapi.RecordRequest:
+			let v = try rpc.Decode[work.LaneRecord]("value", text)
+			workapi.Done{Reply: workapi.RecordReply{Value: v}}
+		case workapi.SyncRequest:
+			let v = try rpc.Decode[work.Synced]("value", text)
+			workapi.Done{Reply: workapi.SyncReply{Value: v}}
+		case workapi.EnvRequest:
+			let v = try rpc.Decode[string]("value", text)
+			workapi.Done{Reply: workapi.EnvReply{Value: v}}
+		case workapi.MergeFileRequest:
+			let v = try rpc.Decode[work.FileMerged]("value", text)
+			workapi.Done{Reply: workapi.MergeFileReply{Value: v}}
+		case workapi.MergeFoldersRequest:
+			let v = try rpc.Decode[work.TreeMerged]("value", text)
+			workapi.Done{Reply: workapi.MergeFoldersReply{Value: v}}
+		case workapi.DeriveRequest:
+			let v = try rpc.Decode[work.Derived]("value", text)
+			workapi.Done{Reply: workapi.DeriveReply{Value: v}}
+		case workapi.DepsRequest:
+			let v = try rpc.Decode[work.DepsDone]("value", text)
+			workapi.Done{Reply: workapi.DepsReply{Value: v}}
+		case workapi.TrustRequest:
+			let v = try rpc.Decode[work.Trusted]("value", text)
+			workapi.Done{Reply: workapi.TrustReply{Value: v}}
+		case workapi.DoctorRequest:
+			let v = try rpc.Decode[work.Report]("value", text)
+			workapi.Done{Reply: workapi.DoctorReply{Value: v}}
+		case workapi.PluginTestRequest:
+			let v = try rpc.Decode[work.PluginAdmitted]("value", text)
+			workapi.Done{Reply: workapi.PluginTestReply{Value: v}}
+		case workapi.RefreshRequest:
+			let v = try rpc.Decode[int]("value", text)
+			workapi.Done{Reply: workapi.RefreshReply{Value: v}}
+		case workapi.CloneRequest:
+			let v = try rpc.Decode[work.TreeCloned]("value", text)
+			workapi.Done{Reply: workapi.CloneReply{Value: v}}
+		case workapi.BasesRequest:
+			let v = try rpc.Decode[[]string]("value", text)
+			workapi.Done{Reply: workapi.BasesReply{Value: v}}
+		case workapi.ForgetBaseRequest:
+			let v = try rpc.Decode[[]string]("value", text)
+			workapi.Done{Reply: workapi.ForgetBaseReply{Value: v}}
+		case workapi.PruneBasesRequest:
+			let v = try rpc.Decode[[]string]("value", text)
+			workapi.Done{Reply: workapi.PruneBasesReply{Value: v}}
+		case workapi.ShellInitRequest:
+			let v = try rpc.Decode[string]("value", text)
+			workapi.Done{Reply: workapi.ShellInitReply{Value: v}}
+		case workapi.ImportRiftRequest:
+			let v = try rpc.Decode[string]("value", text)
+			workapi.Done{Reply: workapi.ImportRiftReply{Value: v}}
+		}
+	} else {
+		match r {
+		case workapi.VersionRequest:
+			return rpc.Transport{Reason: "the tool version answered an undeclared failure: " + text}
+		case workapi.InitRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Denied":
+				let e = try rpc.Decode[fs.Denied]("failure", text)
+				workapi.Rejected{Failure: workapi.Denied{E: e}}
+			case "Failed":
+				let e = try rpc.Decode[fs.Failed]("failure", text)
+				workapi.Rejected{Failure: workapi.Failed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool init answered an undeclared failure: " + text}
+			}
+		case workapi.NewRequest:
+			match rpc.TagOf(text) {
+			case "HookFailed":
+				let e = try rpc.Decode[work.HookFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
+			case "Missing":
+				let e = try rpc.Decode[work.Missing]("failure", text)
+				workapi.Rejected{Failure: workapi.Missing{E: e}}
+			case "CloneFailed":
+				let e = try rpc.Decode[work.CloneFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "BadName":
+				let e = try rpc.Decode[work.BadName]("failure", text)
+				workapi.Rejected{Failure: workapi.BadName{E: e}}
+			case "NameTaken":
+				let e = try rpc.Decode[work.NameTaken]("failure", text)
+				workapi.Rejected{Failure: workapi.NameTaken{E: e}}
+			case "NoWorkspace":
+				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case "NoRevision":
+				let e = try rpc.Decode[work.NoRevision]("failure", text)
+				workapi.Rejected{Failure: workapi.NoRevision{E: e}}
+			case "Diverged":
+				let e = try rpc.Decode[work.Diverged]("failure", text)
+				workapi.Rejected{Failure: workapi.Diverged{E: e}}
+			case "CopyRefused":
+				let e = try rpc.Decode[work.CopyRefused]("failure", text)
+				workapi.Rejected{Failure: workapi.CopyRefused{E: e}}
+			case "NotSameVolume":
+				let e = try rpc.Decode[work.NotSameVolume]("failure", text)
+				workapi.Rejected{Failure: workapi.NotSameVolume{E: e}}
+			case "Unsupported":
+				let e = try rpc.Decode[work.Unsupported]("failure", text)
+				workapi.Rejected{Failure: workapi.Unsupported{E: e}}
+			case "Exists":
+				let e = try rpc.Decode[work.Exists]("failure", text)
+				workapi.Rejected{Failure: workapi.Exists{E: e}}
+			case "NoSpace":
+				let e = try rpc.Decode[work.NoSpace]("failure", text)
+				workapi.Rejected{Failure: workapi.NoSpace{E: e}}
+			case "VcsFailed":
+				let e = try rpc.Decode[work.VcsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "Busy":
+				let e = try rpc.Decode[work.Busy]("failure", text)
+				workapi.Rejected{Failure: workapi.Busy{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool new answered an undeclared failure: " + text}
+			}
+		case workapi.AdoptRequest:
+			match rpc.TagOf(text) {
+			case "Missing":
+				let e = try rpc.Decode[work.Missing]("failure", text)
+				workapi.Rejected{Failure: workapi.Missing{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "BadName":
+				let e = try rpc.Decode[work.BadName]("failure", text)
+				workapi.Rejected{Failure: workapi.BadName{E: e}}
+			case "NameTaken":
+				let e = try rpc.Decode[work.NameTaken]("failure", text)
+				workapi.Rejected{Failure: workapi.NameTaken{E: e}}
+			case "VcsFailed":
+				let e = try rpc.Decode[work.VcsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool adopt answered an undeclared failure: " + text}
+			}
+		case workapi.AdoptRiftRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "VcsFailed":
+				let e = try rpc.Decode[work.VcsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "RiftUnread":
+				let e = try rpc.Decode[work.RiftUnread]("failure", text)
+				workapi.Rejected{Failure: workapi.RiftUnread{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool adopt-rift answered an undeclared failure: " + text}
+			}
+		case workapi.ListRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool list answered an undeclared failure: " + text}
+			}
+		case workapi.RmRequest:
+			match rpc.TagOf(text) {
+			case "HookFailed":
+				let e = try rpc.Decode[work.HookFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
+			case "Missing":
+				let e = try rpc.Decode[work.Missing]("failure", text)
+				workapi.Rejected{Failure: workapi.Missing{E: e}}
+			case "CloneFailed":
+				let e = try rpc.Decode[work.CloneFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "NoWorkspace":
+				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case "Exists":
+				let e = try rpc.Decode[work.Exists]("failure", text)
+				workapi.Rejected{Failure: workapi.Exists{E: e}}
+			case "VcsFailed":
+				let e = try rpc.Decode[work.VcsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "Busy":
+				let e = try rpc.Decode[work.Busy]("failure", text)
+				workapi.Rejected{Failure: workapi.Busy{E: e}}
+			case "NotHeld":
+				let e = try rpc.Decode[work.NotHeld]("failure", text)
+				workapi.Rejected{Failure: workapi.NotHeld{E: e}}
+			case "IdMismatch":
+				let e = try rpc.Decode[work.IdMismatch]("failure", text)
+				workapi.Rejected{Failure: workapi.IdMismatch{E: e}}
+			case "HasDescendants":
+				let e = try rpc.Decode[work.HasDescendants]("failure", text)
+				workapi.Rejected{Failure: workapi.HasDescendants{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool rm answered an undeclared failure: " + text}
+			}
+		case workapi.GcRequest:
+			match rpc.TagOf(text) {
+			case "HookFailed":
+				let e = try rpc.Decode[work.HookFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
+			case "Missing":
+				let e = try rpc.Decode[work.Missing]("failure", text)
+				workapi.Rejected{Failure: workapi.Missing{E: e}}
+			case "CloneFailed":
+				let e = try rpc.Decode[work.CloneFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "NoWorkspace":
+				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case "Exists":
+				let e = try rpc.Decode[work.Exists]("failure", text)
+				workapi.Rejected{Failure: workapi.Exists{E: e}}
+			case "VcsFailed":
+				let e = try rpc.Decode[work.VcsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "BadAge":
+				let e = try rpc.Decode[work.BadAge]("failure", text)
+				workapi.Rejected{Failure: workapi.BadAge{E: e}}
+			case "BadRequest":
+				let e = try rpc.Decode[work.BadRequest]("failure", text)
+				workapi.Rejected{Failure: workapi.BadRequest{E: e}}
+			case "GcFailed":
+				let e = try rpc.Decode[work.GcFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.GcFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool gc answered an undeclared failure: " + text}
+			}
+		case workapi.PinRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "NoWorkspace":
+				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool pin answered an undeclared failure: " + text}
+			}
+		case workapi.UnpinRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "NoWorkspace":
+				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool unpin answered an undeclared failure: " + text}
+			}
+		case workapi.DuRequest:
+			match rpc.TagOf(text) {
+			case "Missing":
+				let e = try rpc.Decode[work.Missing]("failure", text)
+				workapi.Rejected{Failure: workapi.Missing{E: e}}
+			case "CloneFailed":
+				let e = try rpc.Decode[work.CloneFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "Unsupported":
+				let e = try rpc.Decode[work.Unsupported]("failure", text)
+				workapi.Rejected{Failure: workapi.Unsupported{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool du answered an undeclared failure: " + text}
+			}
+		case workapi.ReadyRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "NoWorkspace":
+				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case "VcsFailed":
+				let e = try rpc.Decode[work.VcsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "Busy":
+				let e = try rpc.Decode[work.Busy]("failure", text)
+				workapi.Rejected{Failure: workapi.Busy{E: e}}
+			case "BadRequest":
+				let e = try rpc.Decode[work.BadRequest]("failure", text)
+				workapi.Rejected{Failure: workapi.BadRequest{E: e}}
+			case "NotHere":
+				let e = try rpc.Decode[work.NotHere]("failure", text)
+				workapi.Rejected{Failure: workapi.NotHere{E: e}}
+			case "Detached":
+				let e = try rpc.Decode[work.Detached]("failure", text)
+				workapi.Rejected{Failure: workapi.Detached{E: e}}
+			case "NotFastForward":
+				let e = try rpc.Decode[work.NotFastForward]("failure", text)
+				workapi.Rejected{Failure: workapi.NotFastForward{E: e}}
+			case "Moved":
+				let e = try rpc.Decode[work.Moved]("failure", text)
+				workapi.Rejected{Failure: workapi.Moved{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool ready answered an undeclared failure: " + text}
+			}
+		case workapi.RecordRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "NoRevision":
+				let e = try rpc.Decode[work.NoRevision]("failure", text)
+				workapi.Rejected{Failure: workapi.NoRevision{E: e}}
+			case "VcsFailed":
+				let e = try rpc.Decode[work.VcsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "NoRecord":
+				let e = try rpc.Decode[work.NoRecord]("failure", text)
+				workapi.Rejected{Failure: workapi.NoRecord{E: e}}
+			case "BadRecord":
+				let e = try rpc.Decode[work.BadRecord]("failure", text)
+				workapi.Rejected{Failure: workapi.BadRecord{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool record answered an undeclared failure: " + text}
+			}
+		case workapi.SyncRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "NoWorkspace":
+				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case "VcsFailed":
+				let e = try rpc.Decode[work.VcsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "Busy":
+				let e = try rpc.Decode[work.Busy]("failure", text)
+				workapi.Rejected{Failure: workapi.Busy{E: e}}
+			case "NotHere":
+				let e = try rpc.Decode[work.NotHere]("failure", text)
+				workapi.Rejected{Failure: workapi.NotHere{E: e}}
+			case "Detached":
+				let e = try rpc.Decode[work.Detached]("failure", text)
+				workapi.Rejected{Failure: workapi.Detached{E: e}}
+			case "Dirty":
+				let e = try rpc.Decode[work.Dirty]("failure", text)
+				workapi.Rejected{Failure: workapi.Dirty{E: e}}
+			case "Conflicted":
+				let e = try rpc.Decode[work.Conflicted]("failure", text)
+				workapi.Rejected{Failure: workapi.Conflicted{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool sync answered an undeclared failure: " + text}
+			}
+		case workapi.EnvRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "NoWorkspace":
+				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case "NotHere":
+				let e = try rpc.Decode[work.NotHere]("failure", text)
+				workapi.Rejected{Failure: workapi.NotHere{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool env answered an undeclared failure: " + text}
+			}
+		case workapi.MergeFileRequest:
+			match rpc.TagOf(text) {
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Denied":
+				let e = try rpc.Decode[fs.Denied]("failure", text)
+				workapi.Rejected{Failure: workapi.Denied{E: e}}
+			case "Failed":
+				let e = try rpc.Decode[fs.Failed]("failure", text)
+				workapi.Rejected{Failure: workapi.Failed{E: e}}
+			case "BadClass":
+				let e = try rpc.Decode[work.BadClass]("failure", text)
+				workapi.Rejected{Failure: workapi.BadClass{E: e}}
+			case "MergeConflict":
+				let e = try rpc.Decode[work.MergeConflict]("failure", text)
+				workapi.Rejected{Failure: workapi.MergeConflict{E: e}}
+			case "NotFound":
+				let e = try rpc.Decode[fs.NotFound]("failure", text)
+				workapi.Rejected{Failure: workapi.NotFound{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool merge-file answered an undeclared failure: " + text}
+			}
+		case workapi.MergeFoldersRequest:
+			match rpc.TagOf(text) {
+			case "Untrusted":
+				let e = try rpc.Decode[work.Untrusted]("failure", text)
+				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Denied":
+				let e = try rpc.Decode[fs.Denied]("failure", text)
+				workapi.Rejected{Failure: workapi.Denied{E: e}}
+			case "Failed":
+				let e = try rpc.Decode[fs.Failed]("failure", text)
+				workapi.Rejected{Failure: workapi.Failed{E: e}}
+			case "NotFound":
+				let e = try rpc.Decode[fs.NotFound]("failure", text)
+				workapi.Rejected{Failure: workapi.NotFound{E: e}}
+			case "DeriveFailed":
+				let e = try rpc.Decode[work.DeriveFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.DeriveFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool merge-folders answered an undeclared failure: " + text}
+			}
+		case workapi.DeriveRequest:
+			match rpc.TagOf(text) {
+			case "Untrusted":
+				let e = try rpc.Decode[work.Untrusted]("failure", text)
+				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "NoWorkspace":
+				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case "NotHere":
+				let e = try rpc.Decode[work.NotHere]("failure", text)
+				workapi.Rejected{Failure: workapi.NotHere{E: e}}
+			case "DeriveFailed":
+				let e = try rpc.Decode[work.DeriveFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.DeriveFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool derive answered an undeclared failure: " + text}
+			}
+		case workapi.DepsRequest:
+			match rpc.TagOf(text) {
+			case "Untrusted":
+				let e = try rpc.Decode[work.Untrusted]("failure", text)
+				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+			case "DepsFailed":
+				let e = try rpc.Decode[work.DepsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.DepsFailed{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "NoWorkspace":
+				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
+				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case "NotHere":
+				let e = try rpc.Decode[work.NotHere]("failure", text)
+				workapi.Rejected{Failure: workapi.NotHere{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool deps answered an undeclared failure: " + text}
+			}
+		case workapi.TrustRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Denied":
+				let e = try rpc.Decode[fs.Denied]("failure", text)
+				workapi.Rejected{Failure: workapi.Denied{E: e}}
+			case "Failed":
+				let e = try rpc.Decode[fs.Failed]("failure", text)
+				workapi.Rejected{Failure: workapi.Failed{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "NotFound":
+				let e = try rpc.Decode[fs.NotFound]("failure", text)
+				workapi.Rejected{Failure: workapi.NotFound{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool trust answered an undeclared failure: " + text}
+			}
+		case workapi.DoctorRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "VcsFailed":
+				let e = try rpc.Decode[work.VcsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "RiftUnread":
+				let e = try rpc.Decode[work.RiftUnread]("failure", text)
+				workapi.Rejected{Failure: workapi.RiftUnread{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool doctor answered an undeclared failure: " + text}
+			}
+		case workapi.PluginTestRequest:
+			match rpc.TagOf(text) {
+			case "Untrusted":
+				let e = try rpc.Decode[work.Untrusted]("failure", text)
+				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "VcsFailed":
+				let e = try rpc.Decode[work.VcsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "PluginRefused":
+				let e = try rpc.Decode[work.PluginRefused]("failure", text)
+				workapi.Rejected{Failure: workapi.PluginRefused{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool plugin-test answered an undeclared failure: " + text}
+			}
+		case workapi.RefreshRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "NoBase":
+				let e = try rpc.Decode[work.NoBase]("failure", text)
+				workapi.Rejected{Failure: workapi.NoBase{E: e}}
+			case "VcsFailed":
+				let e = try rpc.Decode[work.VcsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool refresh answered an undeclared failure: " + text}
+			}
+		case workapi.CloneRequest:
+			match rpc.TagOf(text) {
+			case "Missing":
+				let e = try rpc.Decode[work.Missing]("failure", text)
+				workapi.Rejected{Failure: workapi.Missing{E: e}}
+			case "CloneFailed":
+				let e = try rpc.Decode[work.CloneFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Unsupported":
+				let e = try rpc.Decode[work.Unsupported]("failure", text)
+				workapi.Rejected{Failure: workapi.Unsupported{E: e}}
+			case "Exists":
+				let e = try rpc.Decode[work.Exists]("failure", text)
+				workapi.Rejected{Failure: workapi.Exists{E: e}}
+			case "NoSpace":
+				let e = try rpc.Decode[work.NoSpace]("failure", text)
+				workapi.Rejected{Failure: workapi.NoSpace{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool clone answered an undeclared failure: " + text}
+			}
+		case workapi.BasesRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool bases answered an undeclared failure: " + text}
+			}
+		case workapi.ForgetBaseRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Denied":
+				let e = try rpc.Decode[fs.Denied]("failure", text)
+				workapi.Rejected{Failure: workapi.Denied{E: e}}
+			case "Failed":
+				let e = try rpc.Decode[fs.Failed]("failure", text)
+				workapi.Rejected{Failure: workapi.Failed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool forget-base answered an undeclared failure: " + text}
+			}
+		case workapi.PruneBasesRequest:
+			match rpc.TagOf(text) {
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
+			case "Denied":
+				let e = try rpc.Decode[fs.Denied]("failure", text)
+				workapi.Rejected{Failure: workapi.Denied{E: e}}
+			case "Failed":
+				let e = try rpc.Decode[fs.Failed]("failure", text)
+				workapi.Rejected{Failure: workapi.Failed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool prune-bases answered an undeclared failure: " + text}
+			}
+		case workapi.ShellInitRequest:
+			return rpc.Transport{Reason: "the tool shell-init answered an undeclared failure: " + text}
+		case workapi.ImportRiftRequest:
+			match rpc.TagOf(text) {
+			case "BadConfig":
+				let e = try rpc.Decode[work.BadConfig]("failure", text)
+				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Denied":
+				let e = try rpc.Decode[fs.Denied]("failure", text)
+				workapi.Rejected{Failure: workapi.Denied{E: e}}
+			case "Failed":
+				let e = try rpc.Decode[fs.Failed]("failure", text)
+				workapi.Rejected{Failure: workapi.Failed{E: e}}
+			case "NotFound":
+				let e = try rpc.Decode[fs.NotFound]("failure", text)
+				workapi.Rejected{Failure: workapi.NotFound{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the tool import-rift answered an undeclared failure: " + text}
+			}
+		}
+	}
+}
+
+func toolOver(name string, answer own func(r Request) workapi.Outcome) mcp.Tool {
+	mcp.Tool{Name: name, Description: Description(name), Input: Input(name), Call: func(arguments json.Value) json.Value fails mcp.ToolError {
+		let r = Call(name, arguments) catch {
+		case mcp.ToolError as e:
+			return e
+		case mcp.UnknownTool as e:
+			return mcp.ToolError{Message: "no tool is named " + e.Name}
+		}
+		try Show(answer(r))
+	}}
+}
+
+func toolsOver(answer own func(r Request) workapi.Outcome) []mcp.Tool {
+	let mut out = []mcp.Tool{}
+	for name in Names {
+		out = out.Append(toolOver(name, answer))
+	}
+	out
+}
+
+// Tools are the tools of the work.Api in force, one per operation, in its order.
+func Tools() []mcp.Tool needs work.Api {
+	let held = scope.InForce[work.Api]()
+	toolsOver(func(r Request) workapi.Outcome {
+		with held { workapi.Call(r) }
+	})
+}
+
+func carry(c Request, answer own func(c Request) workapi.Outcome) workapi.Outcome fails rpc.Transport {
+	let (name, arguments) = Arguments(c)
+	let result = try mcp.CallThrough(mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}, name, arguments)
+	try ReadAnswer(c, result)
+}
+
+// Wire is the protocol as a transport of the hub's calls.
+type Wire {} implements api.Transport[Request, workapi.Outcome, rpc.Transport]
+
+// Carry is carry.
+func Carry(w Wire, c Request, answer own func(c Request) workapi.Outcome) workapi.Outcome fails rpc.Transport { try carry(c, answer) }
+
+// Agrees: the protocol carries every call and every outcome the call
+// can have unchanged.
+law Agrees(r Request, g workapi.Given) { api.Agrees[Request, workapi.Outcome, rpc.Transport](Wire, r, workapi.OutcomeOf(r, g)) }
+
+// RoundTrips reports whether Call reads what Arguments writes of r as r.
+func RoundTrips(r Request) bool {
+	let (name, arguments) = Arguments(r)
+	let back = Call(name, arguments) catch {
+	case mcp.ToolError, mcp.UnknownTool:
+		return false
+	}
+	back == r
+}
+
+// FitsSchema reports whether the arguments that ask for r fit the
+// schema their tool lists.
+func FitsSchema(r Request) bool {
+	let (name, arguments) = Arguments(r)
+	mcp.Conforms(Input(name), arguments)
+}
+
+// ArgumentsRoundTrip: Call reads what Arguments writes as the same Request.
+law ArgumentsRoundTrip(r Request) { RoundTrips(r) }
+
+// ArgumentsFitTheSchema: the arguments of every Request fit the schema
+// of their tool.
+law ArgumentsFitTheSchema(r Request) { FitsSchema(r) }

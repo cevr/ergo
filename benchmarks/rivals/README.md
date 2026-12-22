@@ -2,6 +2,8 @@
 
 A rival is a program in another language that an Ergo program is measured against. Go is the floor Ergo starts from, so the Go rivals stay when the rest of the repository's Go goes, and they live here only: `benchmarks/rivals/<language>/<bench>/`, one module file per language (`go/go.mod`). `ergo verify hygiene` refuses a `.go` file anywhere else unless `compiler/hygiene/testdata/go-left.txt` names the unit that retires it.
 
+The Rust rivals are one Cargo workspace, `rust/`, with its compiler pinned in `rust/rust-toolchain.toml`: [rust/README.md](rust/README.md) lists them, their build settings beside Go's and Ergo's, and the claims they cover; their numbers are in [rust-rivals.md](../../docs/receipts/rust-rivals.md).
+
 No gate, lander, build or test of the repository builds or runs a rival. `./...` from the repository root does not reach this module. A person or a performance unit runs one.
 
 - A `control` (or `hand`) is the program a person writes in Go for the same job.

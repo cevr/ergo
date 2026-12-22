@@ -24,6 +24,83 @@
       "killers": [
         "std/maps:law:EntriesAreSorted"
       ]
+    },
+    {
+      "name": "c5-table-hash-only",
+      "origin": "wf10 CONSTRAINTS C5 mutant 1",
+      "file": "std/prelude.ergo",
+      "from": "\t\t\tif t.by.Equal(Value.key, k) {\n",
+      "to": "\t\t\tif Value.key == Value.key || true {\n",
+      "rule": "types.md Maps 5: the table compares keys by H.Equal, not by their probe position alone.",
+      "killers": [
+        "std/mapstest:law:TableMapAgreesWithModel"
+      ]
+    },
+    {
+      "name": "c5-table-delete-hole",
+      "origin": "wf10 CONSTRAINTS C5 mutant 2",
+      "file": "std/prelude.ergo",
+      "from": "\t\t\tif (j-h)&mask >= (j-i)&mask {\n",
+      "to": "\t\t\tif false && (j-h)&mask >= (j-i)&mask {\n",
+      "rule": "types.md Maps 5: a delete shifts the later slots of its probe run back, so no probe ends early at the freed slot.",
+      "killers": [
+        "std/mapstest:law:TableMapAgreesWithModel"
+      ]
+    },
+    {
+      "name": "c5-table-grow-other-hash",
+      "origin": "wf10 CONSTRAINTS C5 mutant 11",
+      "file": "std/prelude.ergo",
+      "from": "let mut j = home(t.by.Hash(Value.key), size)",
+      "to": "let mut j = home(t.by.Hash(Value.key), len(t.slots))",
+      "rule": "types.md Maps 5: a growth places each key at its home in the new size.",
+      "killers": [
+        "std/mapstest:law:TableMapAgreesWithModel"
+      ]
+    },
+    {
+      "name": "c5d-table-latest-spelling",
+      "origin": "wf10 CONSTRAINTS C5d",
+      "file": "std/prelude.ergo",
+      "from": "\tlet first = match t.slots[j] {\n\tcase Some{Value}:\n\t\tValue.key\n\tcase None:\n\t\tk\n\t}",
+      "to": "\tlet first = k",
+      "rule": "types.md Maps 3: a key keeps the spelling it was first put with, in the table.",
+      "killers": [
+        "std/mapstest:law:TableMapAgreesWithModel"
+      ]
+    },
+    {
+      "name": "c5d-normal-form-ignored",
+      "origin": "wf10 CONSTRAINTS C5d",
+      "file": "std/prelude.ergo",
+      "from": "\tif m.by.NormalForm() {\n\t\treturn match m.norm.Get(m.by.NormalKey(k)) {\n",
+      "to": "\tif false {\n\t\treturn match m.norm.Get(m.by.NormalKey(k)) {\n",
+      "rule": "types.md Maps 6: a Map whose provider has a normal form finds its keys in the Go map keyed by NormalKey.",
+      "killers": [
+        "std/mapstest:law:NormalMapAgreesWithModel"
+      ]
+    },
+    {
+      "name": "c5b-keytable-latest-spelling",
+      "origin": "wf10 CONSTRAINTS C5b (C5 mutant 3)",
+      "file": "std/prelude.ergo",
+      "from": "\t\tlet first = match m.norm.Get(n) {\n\t\tcase Some{Value}:\n\t\t\tValue.key\n\t\tcase None:\n\t\t\tk\n\t\t}",
+      "to": "\t\tlet first = k",
+      "rule": "types.md Maps 3: a key keeps the spelling it was first put with, under a normal form too.",
+      "killers": [
+        "std/mapstest:law:NormalMapAgreesWithModel"
+      ]
+    },
+    {
+      "name": "c5b-map-equal-spelling",
+      "origin": "wf10 CONSTRAINTS C5b",
+      "file": "std/prelude.ergo",
+      "from": "\t\tlet same = match o.Get(k) {\n",
+      "to": "\t\tlet same = match o.Stored().Get(k) {\n",
+      "rule": "types.md Maps 3: == reads keys through the provider; two spellings it calls Equal are one key.",
+      "killers": [
+        "std/mapstest:law:TableMapAgreesWithModel"
+      ]
     }
   ]
 }

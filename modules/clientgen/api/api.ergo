@@ -1,0 +1,215 @@
+// Package api is clientgen's Api: cutting a slice of a provider's Smithy
+// model and writing the provider's client from it, declared once. Every
+// surface is generated from it (apiapi, the hub; apicli, the command line;
+// apimcp, the MCP tools; apirpc, Effect RPC over HTTP), so each answers the
+// same call with the same outcome. Generator is its provider over the files
+// in force. Paths are the ones of the machine the provider runs on.
+
+import fs
+import github.com/cevr/ergo/modules/clientgen/emit
+import github.com/cevr/ergo/modules/clientgen/smithy
+import hex
+import json
+import option
+import scope
+import sha256
+import strings
+
+// Mode is how Emit treats the client's folder.
+type Mode {
+	// Check writes nothing and fails when a file is not what emit writes.
+	Check bool,
+}
+
+// Sliced is a slice written to Out: how many of the model's shapes it keeps.
+type Sliced {
+	// Out is the slice's file.
+	Out string,
+	// Kept is how many shapes the slice holds.
+	Kept int,
+	// Of is how many shapes the whole model holds.
+	Of int,
+}
+
+// Emitted is a client's folder and how many files it has.
+type Emitted {
+	// Dir is the client's folder.
+	Dir string,
+	// Files is how many files the client has.
+	Files int,
+	// Checked says the files were compared and nothing was written.
+	Checked bool,
+}
+
+// Unreadable is a file that cannot be read.
+type Unreadable { Path string }
+
+// Unwritable is a file that cannot be written.
+type Unwritable { Path string }
+
+// NotJSON is a model file that is not JSON.
+type NotJSON { Path string }
+
+// NotModel is a JSON file that is not a Smithy 2 model: At is where, Reason why.
+type NotModel { Path string, At string, Reason string }
+
+// NotOperation is an id Model does not declare as an operation.
+type NotOperation { Id string, Model string }
+
+// NoOperation is a Slice asked with no words: it names nothing to keep.
+type NoOperation {}
+
+// NoProvider is a provider name clientgen writes no client for.
+type NoProvider { Name string }
+
+// Drifted is a file that is not what Emit writes.
+type Drifted { Path string, Provider string, Slice string, Dir string }
+
+// Api is the client generator.
+type Api {
+	// Slice prunes the Smithy model in file model to the operations named in words, leaves out the trait ids written drop:<trait id>, and writes the slice to out with its provenance: source, note and the model's sha256.
+	Slice(model string, out string, source string, note string, words []string) Sliced fails Unreadable | Unwritable | NotJSON | NotModel | NotOperation | NoOperation,
+	// Emit writes the client package of provider (s3, r2 or dns) from its slice into the folder dir, which exists.
+	Emit(mode Mode, provider string, slice string, dir string) Emitted fails Unreadable | Unwritable | NotJSON | NotModel | NoProvider | Drifted | emit.Refused,
+
+	// CheckAcceptsWhatEmitWrote: once Emit writes a client, a check of the
+	// same folder matches it, file for file, and says it was a check.
+	law CheckAcceptsWhatEmitWrote(cloudflare bool) {
+		let name = if cloudflare { "r2" } else { "s3" }
+		let wrote = Emit(Mode{Check: false}, name, name+".json", name) catch {
+		case Unreadable, Unwritable, NotJSON, NotModel, NoProvider, Drifted, emit.Refused:
+			return true
+		}
+		sometimes wrote.Files > 0
+		let checked = Emit(Mode{Check: true}, name, name+".json", name) catch {
+		case Unreadable, Unwritable, NotJSON, NotModel, NoProvider, Drifted, emit.Refused:
+			return false
+		}
+		!wrote.Checked && checked == Emitted{..wrote, Checked: true}
+	},
+}
+
+// client is what clientgen writes for one name: the model facts the target
+// does not read, and whether the client is Cloudflare's REST-JSON
+// (emit.EmitCloudflare) rather than AWS's restXml (emit.Emit).
+type client { Provider emit.Provider, Cloudflare bool }
+
+// clients are the clients clientgen writes: what the model does not say
+// about each.
+let clients = Map[string, client]{
+	"s3": client{
+		Provider: emit.Provider{
+			Package:     "s3",
+			Runtime:     "github.com/cevr/ergo/modules/aws/aws",
+			RuntimeName: "aws",
+			Service:     "S3",
+			Operations:  []string{"com.amazonaws.s3#HeadObject", "com.amazonaws.s3#GetObject", "com.amazonaws.s3#PutObject", "com.amazonaws.s3#DeleteObject", "com.amazonaws.s3#ListObjectsV2"},
+		},
+		Cloudflare: false,
+	},
+	"r2": client{
+		Provider: emit.Provider{
+			Package:     "r2",
+			Runtime:     "github.com/cevr/ergo/modules/cloudflare/cf",
+			RuntimeName: "cf",
+			Service:     "R2",
+			Operations:  []string{"com.cloudflare.r2#CreateBucket", "com.cloudflare.r2#GetBucket", "com.cloudflare.r2#DeleteBucket", "com.cloudflare.r2#ListBuckets"},
+		},
+		Cloudflare: true,
+	},
+	"dns": client{
+		Provider: emit.Provider{
+			Package:     "dns",
+			Runtime:     "github.com/cevr/ergo/modules/cloudflare/cf",
+			RuntimeName: "cf",
+			Service:     "DNS",
+			Operations:  []string{"com.cloudflare.dns#CreateRecord", "com.cloudflare.dns#ListRecords", "com.cloudflare.dns#DeleteRecord"},
+		},
+		Cloudflare: true,
+	},
+}
+
+// Generator is the Api over the files it was made with.
+type Generator { files Context[fs.Files | fs.Writes] } implements Api
+
+// New is a Generator of the clients clientgen names, over the files in
+// force.
+func New() Generator needs fs.Files | fs.Writes { Generator{files: scope.InForce[fs.Files | fs.Writes]()} }
+
+// read is the model in the file path, and the file's text.
+func read(path string) (smithy.Model, string) fails Unreadable | NotJSON | NotModel needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return Unreadable{Path: path}
+	}
+	let m = smithy.Read(text) catch {
+	case json.Malformed:
+		return NotJSON{Path: path}
+	case smithy.NotSmithy as e:
+		return NotModel{Path: path, At: e.Path, Reason: e.Reason}
+	}
+	(m, text)
+}
+
+// write makes the file path hold text.
+func write(path string, text string) fails Unwritable needs fs.Writes {
+	fs.Writes.WriteFile(path, text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return Unwritable{Path: path}
+	}
+}
+
+// Slice implements Api.Slice on Generator: smithy.Prune, with the
+// provenance in the slice's metadata.
+func Slice(g Generator, model string, out string, source string, note string, words []string) Sliced fails Unreadable | Unwritable | NotJSON | NotModel | NotOperation | NoOperation {
+	if words.Len() == 0 {
+		return NoOperation
+	}
+	let mut drop = []string{}
+	let mut keep = []string{}
+	for w in words {
+		if strings.HasPrefix(w, "drop:") {
+			drop = drop.Append(strings.TrimPrefix(w, "drop:"))
+		} else {
+			keep = keep.Append(w)
+		}
+	}
+	let (m, text) = with g.files { try read(model) }
+	let cut = smithy.Prune(m, keep, drop) catch {
+	case smithy.Unknown as u:
+		return NotOperation{Id: u.Id, Model: model}
+	}
+	let p = smithy.Provenance{Source: source, Sha256: hex.Encode(sha256.Sum(text)), Kept: keep, Dropped: drop, Note: note}
+	with g.files { try write(out, smithy.Write(smithy.WithProvenance(cut, p))+"\n") }
+	Sliced{Out: out, Kept: cut.Shapes.Len(), Of: m.Shapes.Len()}
+}
+
+// Emit implements Api.Emit on Generator: emit.EmitCloudflare's v4Json
+// target for Cloudflare's services, emit.Emit's restXml one otherwise.
+func Emit(g Generator, mode Mode, provider string, slice string, dir string) Emitted fails Unreadable | Unwritable | NotJSON | NotModel | NoProvider | Drifted | emit.Refused {
+	let c = match clients.Get(provider) {
+	case option.Some{v}:
+		v
+	case option.None:
+		return NoProvider{Name: provider}
+	}
+	let (m, _) = with g.files { try read(slice) }
+	let files = if c.Cloudflare { try emit.EmitCloudflare(m, c.Provider) } else { try emit.Emit(m, c.Provider) }
+	with g.files {
+		for f in files {
+			let path = dir + "/" + f.Path
+			if mode.Check {
+				let have = fs.Files.ReadFile(path) catch {
+				case fs.NotFound, fs.Denied, fs.Failed:
+					""
+				}
+				if have != f.Text {
+					return Drifted{Path: path, Provider: provider, Slice: slice, Dir: dir}
+				}
+			} else {
+				try write(path, f.Text)
+			}
+		}
+	}
+	Emitted{Dir: dir, Files: files.Len(), Checked: mode.Check}
+}

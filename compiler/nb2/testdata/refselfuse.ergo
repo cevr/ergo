@@ -1,0 +1,13 @@
+// refselfuse: a task's Modify of a Ref inside its own Update of it waits for
+// itself: no task can run again, and the run ends with Go's deadlock report.
+import sync
+import task
+
+func Main(argc int) string {
+	let r = sync.NewRef[int](argc)
+	let self = task.Go() {
+		r.Update(func(v int) int { v + sync.Modify(r, func(w int) (int, int) { (w, w + 1) }) })
+	}
+	self.Wait()
+	"\(r.Get())\n"
+}

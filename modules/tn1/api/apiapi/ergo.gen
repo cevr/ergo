@@ -1,0 +1,5 @@
+kind api
+generator ergo gen api
+subject ergo.dev/tn1/api.Api
+contract sha256:e1f046c0498abdb6dd9149ede114b3e1d2948fe7ba042687d5971838dedce574
+digest sha256:d893bfd6c0b7fa2168215cc6c3ef0c3af8524b62dd262f61ba12323b1c75393b

@@ -1,0 +1,97 @@
+import scope
+import sync
+import task
+import testing
+import time
+
+// endedOdd is the failure a task of endedByAFailure ends with.
+type endedOdd { N int }
+
+// endedDefect is the defect of endedByADefect's task.
+let endedDefect = "runtime error: index out of range [1] with length 1"
+
+// endedText is how a task ended: its value, or its defect and how many
+// defects its end holds.
+func endedText[E](e task.Exit[int, E]) string {
+	match e {
+	case task.Done[int] as d:
+		"done \(d.Value)"
+	case task.Defected as d:
+		"\(d.Defect.DefectCount()) \(d.Reason)"
+	case _:
+		"other"
+	}
+}
+
+// endedByADefect is how a task ends that starts a task which ends by a
+// defect, sleeps past its end, then reads it as first says. again Stops
+// it once more in the exit action that runs while the first read's defect
+// unwinds; the text begins with whether that Stop returned.
+func endedByADefect(first string, again bool) string {
+	let clock = testing.NewVirtualClock(0)
+	let xs = []int{1}
+	let log = sync.NewRef("")
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let t = task.Go(func() int needs time.Scheduler defects {
+			let bad = task.Go(func() int { xs[xs.Len()] })
+			time.Scheduler.Sleep(5ns)
+			scope.OnExit() {
+				if again {
+					log.Set("second raised, ")
+					bad.Stop()
+					log.Set("second returned, ")
+				}
+			}
+			match first {
+			case "stop":
+				bad.Stop()
+				7
+			case "close":
+				bad.Close()
+				7
+			case _:
+				bad.Wait()
+			}
+		})
+		let end = endedText(task.ExitOf(t))
+		"\(log.Get())\(end)"
+	}
+}
+
+// endedByAFailure is how a task ends that Stops a task which already ended
+// by its typed failure.
+func endedByAFailure() string {
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let t = task.Go(func() int needs time.Scheduler defects {
+			let bad = task.Go(func() int fails endedOdd { fail endedOdd{N: 3} })
+			time.Scheduler.Sleep(5ns)
+			bad.Stop()
+			7
+		})
+		endedText(task.ExitOf(t))
+	}
+}
+
+// EndedStopRaisesDefect: Stop of a task that already ended by a defect
+// raises that defect in its caller, as runtime/rt's Handle.StopBy does.
+law EndedStopRaisesDefect() { endedByADefect("stop", false) == "1 \(endedDefect)" }
+
+// EndedCloseRaisesDefect: so does Close.
+law EndedCloseRaisesDefect() { endedByADefect("close", false) == "1 \(endedDefect)" }
+
+// EndedWaitRaisesDefect: and Wait.
+law EndedWaitRaisesDefect() { endedByADefect("wait", false) == "1 \(endedDefect)" }
+
+// AStopOfAReadTaskReturns: Stop, Close and Wait each consume the task, so a
+// Stop after any of them returns and the defect is raised once.
+law AStopOfAReadTaskReturns() {
+	for first in []string{"stop", "close", "wait"} {
+		assert endedByADefect(first, true) == "second returned, 1 \(endedDefect)"
+	}
+	true
+}
+
+// AStopDropsATypedFailure: a typed failure is the result of the stop, so
+// Stop of a task that ended by one returns.
+law AStopDropsATypedFailure() { endedByAFailure() == "done 7" }

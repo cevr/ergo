@@ -1,0 +1,10 @@
+// A pinned law whose second pin is false: the pins run first, so the
+// verdict is "pin 2 of 2" with its values, whatever a drawn case would
+// find (types.md, Laws 16).
+
+law SumBelowTen(a int, b int) {
+	a < 0 || b < 0 || a+b < 10 || a+b >= 1000
+} pin {
+	(1, 2),
+	(4, 6),
+}

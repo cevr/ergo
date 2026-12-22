@@ -1,5 +1,7 @@
 import bits
+import option
 import strings
+import task
 
 // The native body of rand.Stream (std's native.externs): Go's
 // math/rand/v2 PCG (DXSM) over its two words, seeded as runtime/v1's
@@ -40,15 +42,19 @@ func Uint64(st mut stream) uint64 {
 	x
 }
 
-// intNOver is Go's (*rand.Rand).uint64n (runtime/v1/rand.go) over a
-// draw: Lemire's multiply-and-reject, masking a power of two. An n of
-// zero or less is a defect (the conversion of n-1 to uint, as Go's
-// panic is a defect here).
-func intNOver(draw func() uint64, n int) int {
+// intNOverChecked is Go's check before IntN draws: an n of zero or less
+// is a defect with Go's panic text, "invalid argument to IntN"
+// (math/rand/v2 rand.go:196, runtime/v1/rand/rand.go:65).
+func intNOverChecked(n int) defects {
 	if n <= 0 {
-		let _ = uint(n - 1)
-		return 0
+		die "invalid argument to IntN"
 	}
+}
+
+// intNOver is Go's (*rand.Rand).uint64n (runtime/v1/rand.go) over a
+// draw: Lemire's multiply-and-reject, masking a power of two, for an n
+// above zero; its callers check n first (intNOverChecked).
+func intNOver(draw func() uint64, n int) int {
 	let un = uint64(n)
 	if un&(un-1) == uint64(0) {
 		return int(draw() & (un - uint64(1)))
@@ -67,6 +73,64 @@ func intNOver(draw func() uint64, n int) int {
 	int(hi)
 }
 
+// streamUnfailing is the failure row of a task that only ends or defects.
+type streamUnfailing {}
+
+// streamEnd is how a block streamRun ran ended: its value, and the text
+// of the defect that ended it, a die's own text (task.ReasonAs) or the
+// runtime's report ("" when none; "stopped" when it was).
+type streamEnd { Value bool, Defect string }
+
+// streamRun runs f on a task of its own and answers how it ended: a law
+// whose body calls a function that declares defects runs it so, and
+// asserts the defect's text is "", so a defect prints its text.
+func streamRun(f own func() bool defects) streamEnd {
+	let t = task.Go(func() bool fails streamUnfailing defects { f() })
+	match task.ExitOf(t) {
+	case task.Done[bool] as d:
+		streamEnd{Value: d.Value, Defect: ""}
+	case task.Failed[streamUnfailing]:
+		streamEnd{Value: false, Defect: "failed"}
+	case task.Defected as d:
+		match task.ReasonAs[string](d) {
+		case option.Some[string] as s:
+			streamEnd{Value: false, Defect: s.Value}
+		case option.None:
+			streamEnd{Value: false, Defect: d.Reason}
+		}
+	case task.Stopped:
+		streamEnd{Value: false, Defect: "stopped"}
+	}
+}
+
+// NotPositiveIsGosDefect: IntN of an n of zero or less (0, -1, the least
+// int and a drawn one) is a defect with Go's text, "invalid argument to
+// IntN"; Bytes of an n under zero (-1, the least int and a drawn one) is
+// a defect with the text of Go's make panic. Neither leans on a
+// conversion that happens to fail: n - 1 of the least int is the
+// largest, which converts.
+// Mutant: rand-intn-not-positive-by-a-conversion.
+// Mutant: rand-bytes-negative-by-a-conversion.
+law NotPositiveIsGosDefect(seed uint64, n int) {
+	let k = if n > 0 { 0 - n } else { n }
+	let least = -9223372036854775807 - 1
+	for m in []int{0, -1, least, k} {
+		let end = streamRun(func() bool defects {
+			let mut st = newStreamBody(seed)
+			st.IntN(m) >= 0
+		})
+		assert end.Defect == "invalid argument to IntN"
+	}
+	for m in []int{-1, least, if k < 0 { k } else { -1 }} {
+		let end = streamRun(func() bool defects {
+			let mut st = newStreamBody(seed)
+			st.Bytes(m).Len() >= 0
+		})
+		assert end.Defect == "runtime error: makeslice: len out of range"
+	}
+	true
+}
+
 // float64Over is Go's r.Float64 over a draw: the draw's top 53 bits over
 // 2^53.
 func float64Over(draw func() uint64) float64 {
@@ -75,7 +139,8 @@ func float64Over(draw func() uint64) float64 {
 
 // IntN is in 0..n-1: intNOver over this stream's draws. An n of zero or
 // less is a defect.
-func IntN(st mut stream, n int) int {
+func IntN(st mut stream, n int) int defects {
+	intNOverChecked(n)
 	intNOver(func() uint64 { st.Uint64() }, n)
 }
 
@@ -85,11 +150,11 @@ func Float64(st mut stream) float64 {
 }
 
 // Bytes is the next n bytes, eight from each draw, low byte first, as
-// runtime/v1/rand.go's Bytes. An n under zero is a defect, as Go's make
-// panics.
-func Bytes(st mut stream, n int) string {
+// runtime/v1/rand.go's Bytes. An n under zero is a defect with the text
+// of Go's make panic, "runtime error: makeslice: len out of range".
+func Bytes(st mut stream, n int) string defects {
 	if n < 0 {
-		let _ = uint(n)
+		die "runtime error: makeslice: len out of range"
 	}
 	let mut out = MakeSlice[byte](n)
 	let mut i = 0
@@ -110,6 +175,15 @@ func Bytes(st mut stream, n int) string {
 // in a fixed kind cycle, IntN over 1..2^62 with every third a power of
 // two, Bytes of 0..18 bytes, and seeds 0 and 2^64-1 by name.
 law StreamAgreesWithGo(seed uint64, n int, steps []bool) {
+	let end = streamRun(func() bool defects { streamAgreesWithGoHolds(seed, n, steps) })
+	assert end.Defect == ""
+	end.Value
+}
+
+// streamAgreesWithGoHolds is StreamAgreesWithGo's body: the stream's
+// body declares defects (IntN and Bytes of a bad n), so the law runs it on
+// a task (streamRun).
+func streamAgreesWithGoHolds(seed uint64, n int, steps []bool) bool defects {
 	let mut ours = newStreamBody(seed)
 	let gos = newStream(seed)
 	let mut ok = true

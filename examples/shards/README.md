@@ -45,11 +45,11 @@ The children's lifetimes (the children stop with their entry, and a late answer 
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/shards/cmd/shards < examples/shards/cases/split/stdin
 ./bin/ergo test examples/shards/shards      # 10 laws
 ./bin/ergo test examples/shards/memory
-go run ./scripts/examples shards
+./bin/ergo test ./examples/shards/cmd/shards --cases examples/shards/cases
 ```
 
 Cases: `single` (one disk, a touch, the summary's timer), `split` (a disk and a tape written at once), `refused` (a full disk; an offline tape with a taken disk, erased; then a write), `rules` (refused places and sizes, an unknown share kind, cancel).

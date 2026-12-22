@@ -28,10 +28,10 @@ The laws run over text generated from fragments (`token.Sample`) that reach ever
 ## The receipt
 
 ```sh
-go run ./scripts/opcount -control -rounds 5 toktree
+./bin/ergo record examples/toktree/cmd/toktree -- examples/toktree/testdata/sample.ergo
 ```
 
-The `workload` file sets the sizes and the input:
+The command counts one run over the cases' input and names its hotspots. The `workload` file sets the receipt's sizes and input:
 - the sizes are 4,000,000 and 32,000,000 bytes, and one unit is a byte of input;
 - the input is the repository's own `.ergo` files under `std` and `examples`, in path order, repeated and cut to size (`cmd/ergo/testdata/toktree/gen`). The input follows the tree, so a receipt names its commit.
 

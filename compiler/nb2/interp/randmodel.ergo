@@ -1,0 +1,108 @@
+// The host of a law case that runs in no test folder (CallFolderless): the
+// runtime's random draws, ergo_rand_u64 and ergo_rand_bytes, are the host's
+// own (rand.Random and rand.Secure in force where the runner's host was
+// made), as the Go route's test binary draws them from its runtime; they
+// touch no file, so a case needs no folder for them. Loopback sockets are
+// hostsock.ergo's model, for a case whose context holds TestLoopback.
+// Every other host operation is refused by name.
+
+import compiler/nb2/mir
+import bits
+import fs
+import fstest
+import option
+import rand
+
+// CallFolderless is CallHost of a law case that runs in no test folder: it
+// draws from the host's randomness and, with loopback (its context needs
+// TestLoopback: rows.md, Test loopback), holds the runtime's stream sockets
+// on 127.0.0.1 and ::1, answered by the in-memory model (hostsockDo) as a
+// case in a test folder has them. A Unix socket and every file, process,
+// clock and command operation is refused by name (hostsockOnly). Its row
+// holds the two random capabilities only, so no path of it reaches
+// another part of the host; the model's Unix names would stat the files of
+// a memory folder of its own, which no TCP call reads.
+func CallFolderless(m mut Machine, fi int, args []V, inits bool, loopback bool) Result needs rand.Random | rand.Secure {
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Entries: mem } { hostsockOnlyRun(m, fi, args, inits, loopback) }
+}
+
+// randmodelDraw is the answer to op when it is a random draw, none for any
+// other operation; at is its text on the tape. A negative length is the
+// runtime's panic (hostPanics), as performHostOp records it.
+func randmodelDraw(op string, raw []V, at string) option.Option[HostOp] needs rand.Random | rand.Secure {
+	match op {
+	case "ergo_rand_u64":
+		option.Some{Value: HostOp{Op: op, Args: at, Ints: []int{int(bits.Signed64(rand.Random.Uint64()))}, Str: "", Strs: []string{}}}
+	case "ergo_rand_bytes":
+		let n = raw[0].N
+		if n < 0 {
+			return option.Some{Value: HostOp{Op: op, Args: at, Ints: []int{1}, Str: "", Strs: []string{}}}
+		}
+		option.Some{Value: HostOp{Op: op, Args: at, Ints: []int{0}, Str: if n == 0 { "" } else { rand.Secure.Bytes(n) }, Strs: []string{}}}
+	case _:
+		option.None
+	}
+}
+
+// randmodelOnlyWhy is the refusal of op to a case in no test folder whose
+// context holds no TestLoopback.
+func randmodelOnlyWhy(op string) string {
+	"nb2 interp: a host operation (" + op + ") of a case in no test folder: only a random draw is answered there"
+}
+
+// ProgramDraws is whether a function of p makes a random draw of the host.
+func ProgramDraws(p mir.Program) bool {
+	for f in p.Funcs {
+		for i in f.Code {
+			if i.Op == mir.OExt && (i.S == "ergo_rand_u64" || i.S == "ergo_rand_bytes") {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// randmodelProgram is Main making one draw: a word, or with bytes a string
+// of its parameter's length.
+func randmodelProgram(bytes bool) mir.Program {
+	let ext = func(xs []int, name string) mir.Ins { mir.Ins{Op: mir.OExt, D: 1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name} }
+	let draw = if bytes { ext([]int{0}, "ergo_rand_bytes") } else { ext([]int{}, "ergo_rand_u64") }
+	let t = if bytes { mir.TString } else { mir.TInt }
+	let ret = mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}
+	let f = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, t}, t, []int{}, []mir.Ins{draw, ret}, 0), MutArgs: []bool{false}}
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// AFolderlessCaseDrawsFromTheHostAndNothingElse: a case in no test folder
+// gets each draw, a word or a string of bytes, from the providers in force
+// (their seeded stream's own next one) and records it on its tape once,
+// with or without TestLoopback. A file write and the process id are refused by
+// name in both, and a TCP socket is answered only with TestLoopback.
+//
+// Kills mutants 'interp-folderless-host-answers-a-file-call' and
+// 'interp-folderless-host-answers-a-socket-without-testloopback'.
+law AFolderlessCaseDrawsFromTheHostAndNothingElse(seed uint64, size uint8, loopback bool) {
+	let n = int(size)
+	let ran = func(p mir.Program) (Result, int) {
+		let mut m = New(p, 100000)
+		let args = if p.Funcs[0].Params == 1 { []V{IntV(n)} } else { []V{} }
+		let r = with context { rand.Random: rand.Seeded(seed), rand.Secure: rand.NewSeededSecure(seed) } { CallFolderless(&m, 0, args, true, loopback) }
+		(r, m.Tape.Len())
+	}
+	let (word, wordTape) = ran(randmodelProgram(false))
+	assert word.Kind == RValue && wordTape == 1
+	assert word.V.N == int(bits.Signed64(rand.Seeded(seed).Uint64()))
+	let (text, textTape) = ran(randmodelProgram(true))
+	assert text.Kind == RValue && textTape == 1
+	assert text.V.S == (if n == 0 { "" } else { rand.NewSeededSecure(seed).Bytes(n) })
+	let (socket, _) = ran(hostsockOnlyProgram(0))
+	assert (socket.Kind == RValue) == loopback
+	assert loopback || socket.Msg == randmodelOnlyWhy("ergo_net_socket")
+	for cls, op in []string{"ergo_fs_write_file", "ergo_os_getpid"} {
+		let (other, tape) = ran(hostsockOnlyProgram(cls + 2))
+		assert other.Kind == RDefect && tape == 0
+		assert other.Msg == (if loopback { hostsockOnlyWhy(op) } else { randmodelOnlyWhy(op) })
+	}
+	true
+}

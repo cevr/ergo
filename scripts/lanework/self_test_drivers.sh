@@ -175,4 +175,33 @@ got=$(g "$main4" config --get merge.ergo-lines.driver)
 want='work merge-file -path %P lines %O %A %B'
 [ "$got" = "$want" ] || fail "merge.ergo-lines.driver in the clone is '$got'; want work's '$want'"
 
+# The repository's own attributes give the lists of the Go left the lines
+# class: two branches that each delete a neighbouring line merge to both
+# deletions, which a text merge reports as a conflict.
+for list in compiler/hygiene/testdata/go-left.txt compiler/hygiene/testdata/go-frozen.txt; do
+  new_fixture
+  cp "$here/../../.gitattributes" "$main/.gitattributes"
+  mkdir -p "$main/${list%/*}"
+  write "$main/$list" 'a
+b
+c
+d
+'
+  g "$main" add .
+  g "$main" commit -q -m list
+  for gone in b c; do
+    g "$main" checkout -q -b "without-$gone" main
+    printf '%s\n' a b c d | grep -v "$gone" > "$main/$list"
+    g "$main" commit -q -am "without $gone"
+  done
+  g "$main" checkout -q main
+  # The lines both sides kept: the set merge of two deletions.
+  g "$main" config merge.ergo-lines.driver 'grep -Fxf %B %A > %A.kept && mv %A.kept %A'
+  out=$(lanework "$main" trial without-b without-c 2>&1) ||
+    fail "trial of two deletions in $list: $out; want a clean merge by the repository's .gitattributes"
+  tree=${out##*tree }
+  got=$(g "$main" show "${tree%)}:$list" | tr '\n' ' ')
+  [ "$got" = 'a d ' ] || fail "two deletions in $list merged to '$got'; want 'a d '"
+done
+
 printf 'self_test_drivers: ok\n'

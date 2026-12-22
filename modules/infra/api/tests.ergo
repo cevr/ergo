@@ -1,0 +1,97 @@
+// The test file of package api binds Api to a Stack over the memory
+// providers, so its laws run against the provider the binaries build
+// (types.md, Laws 10), and draws the run that crashes, which no operation
+// of the Api can ask for.
+
+import github.com/cevr/ergo/modules/infra
+import github.com/cevr/ergo/modules/infra/memory
+import option
+import testing
+
+let onMemory = context { Api: over(memory.NewSites()) }
+
+// over is the Api over w's site.
+func over(w memory.Sites) Stack { New(w.Deployment(), memory.SiteText) }
+
+// CrashedApplyIsResumed: an apply that stops at any call to the cloud or a
+// store fails Failed and leaves the lock to its holder: another's apply and
+// unlock fail Held, naming the holder. The holder's unlock frees it, the
+// other's apply then ends, and nothing is left to plan.
+law CrashedApplyIsResumed(at int, after bool) {
+	let w = memory.NewSites()
+	let s = over(w)
+	// The apply makes six calls: two rows and one object for each of two.
+	testing.Arm(w.Fuse, (at%6+6)%6, after)
+	let _ = s.Apply("dev", "first") catch {
+	case infra.Failed:
+		return resumed(s)
+	case infra.Held, infra.Unwritten:
+		return false
+	}
+	false
+}
+
+// resumed is whether the stage "dev" of s, which "first" crashed on, holds
+// the rest of CrashedApplyIsResumed.
+func resumed(s Stack) bool {
+	let mut held = 0
+	let _ = s.Apply("dev", "second") catch {
+	case infra.Held as h:
+		if h.Holder == "first" {
+			held = held + 1
+		}
+		infra.Applied{Steps: []infra.Step{}, Outputs: ""}
+	case infra.Failed, infra.Unwritten:
+		return false
+	}
+	s.Unlock("dev", "second") catch {
+	case infra.Held as h:
+		if h.Holder == "first" {
+			held = held + 1
+		}
+	case infra.Unheld:
+		return false
+	}
+	if held != 2 || s.State("dev").Holder != (option.Some[string]{Value: "first"}) {
+		return false
+	}
+	s.Unlock("dev", "first") catch {
+	case infra.Held, infra.Unheld:
+		return false
+	}
+	let _ = s.Apply("dev", "second") catch {
+	case infra.Held, infra.Failed, infra.Unwritten:
+		return false
+	}
+	let left = s.Plan("dev") catch {
+	case infra.Failed:
+		return false
+	}
+	left.Len() == 0 && s.State("dev").Rows.Len() == 2 && s.State("dev").Holder == option.None
+}
+
+// RefreshNamesTheGone: a page deleted behind the stack's back is no change
+// of the plan and is the one step of a refresh, as Gone.
+test RefreshNamesTheGone {
+	let w = memory.NewSites()
+	let s = over(w)
+	let _ = s.Apply("dev", "me") catch {
+	case infra.Held, infra.Failed, infra.Unwritten:
+		assert false
+		return
+	}
+	memory.FilesIn(w.Stage("dev").Cloud).Delete("page") catch {
+	case infra.Failed:
+		assert false
+	}
+	let plan = s.Plan("dev") catch {
+	case infra.Failed as f:
+		[]infra.Step{infra.Step{Kind: f.ID, ID: f.Reason, Change: infra.Update}}
+	}
+	let refreshed = s.Refresh("dev") catch {
+	case infra.Failed:
+		[]infra.Step{}
+	}
+	assert plan.Len() == 0
+	assert refreshed == []infra.Step{infra.Step{Kind: "file", ID: "page", Change: infra.Gone}}
+}

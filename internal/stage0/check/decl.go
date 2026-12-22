@@ -391,6 +391,12 @@ func (c *checker) collect() {
 		f := fi.syntax
 		for _, d := range f.Decls {
 			if syntax.IsBindingDecl(d) && !runtimeTypeDecl(d) {
+				if _, s := ExternC([]*syntax.File{{Src: f.Src, Decls: []syntax.Decl{d}}}); s != nil {
+					// The package's one answer (externCNativeOnly, extern.go):
+					// no Go interop will ever read this declaration.
+					c.errorf(d, CodeOutside, "extern c is native only")
+					continue
+				}
 				// A host type, const or method comes only from a binding
 				// that ergo bind go writes (docs/spec/interop.md); the
 				// checker reads bindings with Go interop's import checking.

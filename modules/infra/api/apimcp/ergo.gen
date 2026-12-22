@@ -1,0 +1,5 @@
+kind mcp
+generator ergo gen mcp
+subject github.com/cevr/ergo/modules/infra/api.Api
+contract sha256:bc37a9709a51478647fecbe76adf436bc3aa5bbe00cacc2d84610fa9fb575c84
+digest sha256:62f10592520482f4265f7409cfe1aa27e0c77e847beee21180e8368f66641e29

@@ -1,0 +1,49 @@
+{
+  "about": "package api's mutants: each operation of Stack handed to the wrong stage, holder or operation of package infra; each is killed by the law or test its killers name.",
+  "mutants": [
+    {
+      "name": "api-plan-of-another-stage",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "modules/infra/api/api.ergo",
+      "from": "infra.PlanStage(s.deployment, stage)",
+      "to": "infra.PlanStage(s.deployment, stage + \"x\")",
+      "rule": "Plan plans the stage asked: after an apply of it, it has no change (Api.PlanIsTheApply).",
+      "killers": [
+        "modules/infra/api:law:Api.PlanIsTheApply"
+      ]
+    },
+    {
+      "name": "api-refresh-is-a-plan",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "modules/infra/api/api.ergo",
+      "from": "infra.RefreshStage(s.deployment, stage)",
+      "to": "infra.PlanStage(s.deployment, stage)",
+      "rule": "Refresh reads the live objects and names the one that is gone; a plan does not.",
+      "killers": [
+        "modules/infra/api:RefreshNamesTheGone"
+      ]
+    },
+    {
+      "name": "api-destroy-of-another-stage",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "modules/infra/api/api.ergo",
+      "from": "infra.DestroyStage(s.deployment, stage, holder)",
+      "to": "infra.DestroyStage(s.deployment, stage + \"x\", holder)",
+      "rule": "Destroy deletes every row of the stage asked (Api.DestroyTakesEveryRow).",
+      "killers": [
+        "modules/infra/api:law:Api.DestroyTakesEveryRow"
+      ]
+    },
+    {
+      "name": "api-apply-as-the-planner",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "modules/infra/api/api.ergo",
+      "from": "infra.ApplyStage(s.deployment, stage, holder)",
+      "to": "infra.ApplyStage(s.deployment, stage, s.deployment.Holder)",
+      "rule": "Apply takes the lock for the holder it is given, whom a crash leaves named.",
+      "killers": [
+        "modules/infra/api:law:CrashedApplyIsResumed"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1352 @@
+import json
+import option
+import rpc
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestrateapi
+import os/host
+
+// Request is one call of orchestrate.Api: the hub's Request, a variant per
+// operation whose fields are the operation's parameters, so its payload is
+// the variant's JSON. Each variant is named here too.
+type Request = orchestrateapi.Request
+
+type UnitOpenRequest = orchestrateapi.UnitOpenRequest
+
+type ReceiptRecordRequest = orchestrateapi.ReceiptRecordRequest
+
+type UnitStateRequest = orchestrateapi.UnitStateRequest
+
+type UnitAcceptRequest = orchestrateapi.UnitAcceptRequest
+
+type UnitLandRequest = orchestrateapi.UnitLandRequest
+
+type UnitCloseRequest = orchestrateapi.UnitCloseRequest
+
+type PlanningOpenRequest = orchestrateapi.PlanningOpenRequest
+
+type DockRequest = orchestrateapi.DockRequest
+
+type VerifyRecordRequest = orchestrateapi.VerifyRecordRequest
+
+type HandBackRecordRequest = orchestrateapi.HandBackRecordRequest
+
+type HandBackRouteRequest = orchestrateapi.HandBackRouteRequest
+
+type StartRecordRequest = orchestrateapi.StartRecordRequest
+
+type ReviewSetRequest = orchestrateapi.ReviewSetRequest
+
+type RunCloseRequest = orchestrateapi.RunCloseRequest
+
+type LaneReportRequest = orchestrateapi.LaneReportRequest
+
+type LaneListRequest = orchestrateapi.LaneListRequest
+
+type LeftoverRequest = orchestrateapi.LeftoverRequest
+
+type RunReceiptRequest = orchestrateapi.RunReceiptRequest
+
+type UnitResultRequest = orchestrateapi.UnitResultRequest
+
+type CommitmentAddRequest = orchestrateapi.CommitmentAddRequest
+
+type CommitmentAssignRequest = orchestrateapi.CommitmentAssignRequest
+
+type CommitmentLandRequest = orchestrateapi.CommitmentLandRequest
+
+type CommitmentDecideRequest = orchestrateapi.CommitmentDecideRequest
+
+type CommitmentSetRequest = orchestrateapi.CommitmentSetRequest
+
+type CommitmentReleaseRequest = orchestrateapi.CommitmentReleaseRequest
+
+type CommitmentReopenRequest = orchestrateapi.CommitmentReopenRequest
+
+type CommitmentListRequest = orchestrateapi.CommitmentListRequest
+
+type ProjectSetRequest = orchestrateapi.ProjectSetRequest
+
+type UnknownRowsRequest = orchestrateapi.UnknownRowsRequest
+
+type ProjectListRequest = orchestrateapi.ProjectListRequest
+
+type ProjectResolveRequest = orchestrateapi.ProjectResolveRequest
+
+type DocPutRequest = orchestrateapi.DocPutRequest
+
+type DocGetRequest = orchestrateapi.DocGetRequest
+
+type DocListRequest = orchestrateapi.DocListRequest
+
+type LandQueueAddRequest = orchestrateapi.LandQueueAddRequest
+
+type LandQueueListRequest = orchestrateapi.LandQueueListRequest
+
+type LandQueueSetRequest = orchestrateapi.LandQueueSetRequest
+
+type QueueUpsertRequest = orchestrateapi.QueueUpsertRequest
+
+type QueueRemoveRequest = orchestrateapi.QueueRemoveRequest
+
+type QueueListRequest = orchestrateapi.QueueListRequest
+
+type QueueReplaceRequest = orchestrateapi.QueueReplaceRequest
+
+type QueueGetRequest = orchestrateapi.QueueGetRequest
+
+type QuestionAskRequest = orchestrateapi.QuestionAskRequest
+
+type QuestionAnswerRequest = orchestrateapi.QuestionAnswerRequest
+
+type QuestionListRequest = orchestrateapi.QuestionListRequest
+
+type UnitTransferRequest = orchestrateapi.UnitTransferRequest
+
+type LandingBeginRequest = orchestrateapi.LandingBeginRequest
+
+type LandingEndRequest = orchestrateapi.LandingEndRequest
+
+type RunSummaryRequest = orchestrateapi.RunSummaryRequest
+
+type UnitListRequest = orchestrateapi.UnitListRequest
+
+type DecisionRecordRequest = orchestrateapi.DecisionRecordRequest
+
+type DecisionListRequest = orchestrateapi.DecisionListRequest
+
+type LandingRecordRequest = orchestrateapi.LandingRecordRequest
+
+type LandingListRequest = orchestrateapi.LandingListRequest
+
+type EventRecordRequest = orchestrateapi.EventRecordRequest
+
+type EventLogRequest = orchestrateapi.EventLogRequest
+
+type ImportPlanRequest = orchestrateapi.ImportPlanRequest
+
+type HostStatusRequest = orchestrateapi.HostStatusRequest
+
+type HostProcessesRequest = orchestrateapi.HostProcessesRequest
+
+type HostReadinessRequest = orchestrateapi.HostReadinessRequest
+
+type EventsSinceRequest = orchestrateapi.EventsSinceRequest
+
+type QueryRequest = orchestrateapi.QueryRequest
+
+type SessionReportRequest = orchestrateapi.SessionReportRequest
+
+type UnitPlanRequest = orchestrateapi.UnitPlanRequest
+
+type RunSetRequest = orchestrateapi.RunSetRequest
+
+type RunPlanRequest = orchestrateapi.RunPlanRequest
+
+type EdgeAddRequest = orchestrateapi.EdgeAddRequest
+
+type EdgeMeetRequest = orchestrateapi.EdgeMeetRequest
+
+type EdgeListRequest = orchestrateapi.EdgeListRequest
+
+type UnitLandedObservedRequest = orchestrateapi.UnitLandedObservedRequest
+
+type ReconcileRequest = orchestrateapi.ReconcileRequest
+
+func exactReceiptRecordRequest(v ReceiptRecordRequest) fails rpc.Unrepresentable {
+	exactOrchestrateReceiptRecordInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactVerifyRecordRequest(v VerifyRecordRequest) fails rpc.Unrepresentable {
+	exactOrchestrateVerifyRecordInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactHandBackRecordRequest(v HandBackRecordRequest) fails rpc.Unrepresentable {
+	exactOrchestrateHandBackInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactHandBackRouteRequest(v HandBackRouteRequest) fails rpc.Unrepresentable {
+	exactOrchestrateHandBackRouteInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactLaneReportRequest(v LaneReportRequest) fails rpc.Unrepresentable {
+	exactOrchestrateLaneReportInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactRunReceiptRequest(v RunReceiptRequest) fails rpc.Unrepresentable {
+	exactOrchestrateRunReceiptInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactDocGetRequest(v DocGetRequest) fails rpc.Unrepresentable {
+	exactOrchestrateDocGetInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactLandQueueSetRequest(v LandQueueSetRequest) fails rpc.Unrepresentable {
+	exactOrchestrateLandQueueSetInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactQueueUpsertRequest(v QueueUpsertRequest) fails rpc.Unrepresentable {
+	exactOrchestrateQueueUpsertInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactQueueReplaceRequest(v QueueReplaceRequest) fails rpc.Unrepresentable {
+	exactOrchestrateQueueReplaceInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+	exactSliceOrchestrateQueueEntry(v.Items) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("items", u)
+	}
+}
+
+func exactQuestionAskRequest(v QuestionAskRequest) fails rpc.Unrepresentable {
+	exactOrchestrateQuestionAskInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactQuestionAnswerRequest(v QuestionAnswerRequest) fails rpc.Unrepresentable {
+	exactOrchestrateQuestionAnswerInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactLandingBeginRequest(v LandingBeginRequest) fails rpc.Unrepresentable {
+	exactOrchestrateLandingBeginInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactRunSummaryRequest(v RunSummaryRequest) fails rpc.Unrepresentable {
+	exactOrchestrateRunSummaryInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactUnitListRequest(v UnitListRequest) fails rpc.Unrepresentable {
+	exactOrchestrateUnitListInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactDecisionListRequest(v DecisionListRequest) fails rpc.Unrepresentable {
+	exactOrchestrateDecisionListInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactLandingRecordRequest(v LandingRecordRequest) fails rpc.Unrepresentable {
+	exactOrchestrateLandingRecordInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactLandingListRequest(v LandingListRequest) fails rpc.Unrepresentable {
+	exactOrchestrateLandingListInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactEventLogRequest(v EventLogRequest) fails rpc.Unrepresentable {
+	exactOrchestrateEventLogInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactHostProcessesRequest(v HostProcessesRequest) fails rpc.Unrepresentable {
+	exactOrchestrateHostProcessesInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactEventsSinceRequest(v EventsSinceRequest) fails rpc.Unrepresentable {
+	exactOrchestrateEventsSinceInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactQueryRequest(v QueryRequest) fails rpc.Unrepresentable {
+	exactOrchestrateQueryInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactSessionReportRequest(v SessionReportRequest) fails rpc.Unrepresentable {
+	exactOrchestrateSessionReportInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactUnitPlanRequest(v UnitPlanRequest) fails rpc.Unrepresentable {
+	exactOrchestrateUnitPlanInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactOrchestrateReceiptRecordInput(v orchestrate.ReceiptRecordInput) fails rpc.Unrepresentable {
+	exactInt(v.ExitCode) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("exitCode", u)
+	}
+	exactJsonOptionalInt(v.DurationMs) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("durationMs", u)
+	}
+}
+
+func exactInt(v int) fails rpc.Unrepresentable {
+	try rpc.Exact("", int64(v))
+}
+
+func exactJsonOptionalInt(v json.Optional[int]) fails rpc.Unrepresentable {
+	match v {
+	case json.Absent:
+	case json.Present[int] as x:
+		exactInt(x.Value) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("value", u)
+		}
+	}
+}
+
+func exactOrchestrateVerifyRecordInput(v orchestrate.VerifyRecordInput) fails rpc.Unrepresentable {
+	exactInt(v.Round) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("round", u)
+	}
+}
+
+func exactOrchestrateHandBackInput(v orchestrate.HandBackInput) fails rpc.Unrepresentable {
+	exactInt(v.Round) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("round", u)
+	}
+}
+
+func exactOrchestrateHandBackRouteInput(v orchestrate.HandBackRouteInput) fails rpc.Unrepresentable {
+	exactInt(v.Round) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("round", u)
+	}
+}
+
+func exactOrchestrateLaneReportInput(v orchestrate.LaneReportInput) fails rpc.Unrepresentable {
+	exactInt(v.Ahead) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("ahead", u)
+	}
+	exactInt(v.Uncommitted) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("uncommitted", u)
+	}
+}
+
+func exactOrchestrateRunReceiptInput(v orchestrate.RunReceiptInput) fails rpc.Unrepresentable {
+	exactInt(v.ExitCode) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("exitCode", u)
+	}
+	exactJsonOptionalInt(v.DurationMs) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("durationMs", u)
+	}
+}
+
+func exactOrchestrateDocGetInput(v orchestrate.DocGetInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.Revision) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("revision", u)
+	}
+}
+
+func exactOrchestrateLandQueueSetInput(v orchestrate.LandQueueSetInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.Landing) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("landing", u)
+	}
+}
+
+func exactOrchestrateQueueUpsertInput(v orchestrate.QueueUpsertInput) fails rpc.Unrepresentable {
+	exactInt(v.Priority) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("priority", u)
+	}
+}
+
+func exactOrchestrateQueueReplaceInput(v orchestrate.QueueReplaceInput) fails rpc.Unrepresentable {
+	exactInt(v.Revision) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("revision", u)
+	}
+}
+
+func exactSliceOrchestrateQueueEntry(v []orchestrate.QueueEntry) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateQueueEntry(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateQueueEntry(v orchestrate.QueueEntry) fails rpc.Unrepresentable {
+	exactInt(v.Priority) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("priority", u)
+	}
+}
+
+func exactOrchestrateQuestionAskInput(v orchestrate.QuestionAskInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.ID) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("id", u)
+	}
+}
+
+func exactOrchestrateQuestionAnswerInput(v orchestrate.QuestionAnswerInput) fails rpc.Unrepresentable {
+	exactInt(v.ID) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("id", u)
+	}
+}
+
+func exactOrchestrateLandingBeginInput(v orchestrate.LandingBeginInput) fails rpc.Unrepresentable {
+	exactInt(v.LifetimeSeconds) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("lifetimeSeconds", u)
+	}
+	exactJsonOptionalInt(v.LandingNumber) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("landingNumber", u)
+	}
+}
+
+func exactOrchestrateRunSummaryInput(v orchestrate.RunSummaryInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.LandingsLimit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("landingsLimit", u)
+	}
+}
+
+func exactOrchestrateUnitListInput(v orchestrate.UnitListInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+	exactJsonOptionalInt(v.Offset) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("offset", u)
+	}
+}
+
+func exactOrchestrateDecisionListInput(v orchestrate.DecisionListInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+	exactJsonOptionalInt(v.Offset) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("offset", u)
+	}
+}
+
+func exactOrchestrateLandingRecordInput(v orchestrate.LandingRecordInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.LandingNumber) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("landingNumber", u)
+	}
+}
+
+func exactOrchestrateLandingListInput(v orchestrate.LandingListInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+	exactJsonOptionalInt(v.Offset) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("offset", u)
+	}
+}
+
+func exactOrchestrateEventLogInput(v orchestrate.EventLogInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+	exactJsonOptionalInt(v.Offset) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("offset", u)
+	}
+}
+
+func exactOrchestrateHostProcessesInput(v orchestrate.HostProcessesInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.PID) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("pid", u)
+	}
+	exactJsonOptionalInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+}
+
+func exactOrchestrateEventsSinceInput(v orchestrate.EventsSinceInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.Since) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("since", u)
+	}
+	exactJsonOptionalInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+}
+
+func exactOrchestrateQueryInput(v orchestrate.QueryInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+}
+
+func exactOrchestrateSessionReportInput(v orchestrate.SessionReportInput) fails rpc.Unrepresentable {
+	exactInt(v.Rev) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("rev", u)
+	}
+	exactJsonOptionalInt(v.Round) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("round", u)
+	}
+}
+
+func exactOrchestrateUnitPlanInput(v orchestrate.UnitPlanInput) fails rpc.Unrepresentable {
+	exactJsonOptionalInt(v.Round) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("round", u)
+	}
+}
+
+func exactOrchestrateUnit(v orchestrate.Unit) fails rpc.Unrepresentable {
+	exactInt(v.Round) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("round", u)
+	}
+}
+
+func exactOrchestrateReceipt(v orchestrate.Receipt) fails rpc.Unrepresentable {
+	exactInt(v.ExitCode) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("exitCode", u)
+	}
+	exactJsonOptionalInt(v.DurationMs) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("durationMs", u)
+	}
+}
+
+func exactOrchestrateUnitView(v orchestrate.UnitView) fails rpc.Unrepresentable {
+	exactOrchestrateUnit(v.Unit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("unit", u)
+	}
+	exactSliceOrchestrateReceipt(v.Receipts) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("receipts", u)
+	}
+}
+
+func exactSliceOrchestrateReceipt(v []orchestrate.Receipt) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateReceipt(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateVerification(v orchestrate.Verification) fails rpc.Unrepresentable {
+	exactInt(v.Round) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("round", u)
+	}
+}
+
+func exactOrchestrateHandBack(v orchestrate.HandBack) fails rpc.Unrepresentable {
+	exactOrchestrateHandBackKey(v.Key) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("key", u)
+	}
+}
+
+func exactOrchestrateHandBackKey(v orchestrate.HandBackKey) fails rpc.Unrepresentable {
+	exactInt(v.Round) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("round", u)
+	}
+}
+
+func exactOrchestrateLane(v orchestrate.Lane) fails rpc.Unrepresentable {
+	exactInt(v.Ahead) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("ahead", u)
+	}
+	exactInt(v.Uncommitted) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("uncommitted", u)
+	}
+}
+
+func exactSliceOrchestrateLane(v []orchestrate.Lane) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateLane(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateSkippedRows(v orchestrate.SkippedRows) fails rpc.Unrepresentable {
+	exactInt(v.Commands) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("commands", u)
+	}
+	exactInt(v.Events) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("events", u)
+	}
+}
+
+func exactOrchestrateDocRevision(v orchestrate.DocRevision) fails rpc.Unrepresentable {
+	exactInt(v.Revision) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("revision", u)
+	}
+	exactInt(v.Bytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("bytes", u)
+	}
+}
+
+func exactOrchestrateDocument(v orchestrate.Document) fails rpc.Unrepresentable {
+	exactOrchestrateDocRevision(v.Revision) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("revision", u)
+	}
+}
+
+func exactSliceOrchestrateDocumentEntry(v []orchestrate.DocumentEntry) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateDocumentEntry(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateDocumentEntry(v orchestrate.DocumentEntry) fails rpc.Unrepresentable {
+	exactSliceOrchestrateDocRevision(v.Revisions) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("revisions", u)
+	}
+}
+
+func exactSliceOrchestrateDocRevision(v []orchestrate.DocRevision) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateDocRevision(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateQueuedHead(v orchestrate.QueuedHead) fails rpc.Unrepresentable {
+	exactOptionOptionInt(v.Landing) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("landing", u)
+	}
+}
+
+func exactOptionOptionInt(v option.Option[int]) fails rpc.Unrepresentable {
+	match v {
+	case option.Some[int] as x:
+		exactInt(x.Value) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("value", u)
+		}
+	case option.None:
+	}
+}
+
+func exactSliceOrchestrateQueuedHead(v []orchestrate.QueuedHead) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateQueuedHead(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateQueueItem(v orchestrate.QueueItem) fails rpc.Unrepresentable {
+	exactInt(v.Priority) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("priority", u)
+	}
+}
+
+func exactSliceOrchestrateQueueItem(v []orchestrate.QueueItem) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateQueueItem(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateSessionQueue(v orchestrate.SessionQueue) fails rpc.Unrepresentable {
+	exactInt(v.Revision) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("revision", u)
+	}
+	exactSliceOrchestrateQueueItem(v.Items) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("items", u)
+	}
+}
+
+func exactOrchestrateQuestion(v orchestrate.Question) fails rpc.Unrepresentable {
+	exactInt(v.ID) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("id", u)
+	}
+}
+
+func exactSliceOrchestrateQuestion(v []orchestrate.Question) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateQuestion(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateRunOverview(v orchestrate.RunOverview) fails rpc.Unrepresentable {
+	exactInt(v.OpenUnits) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("openUnits", u)
+	}
+	exactInt(v.AcceptedUnits) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("acceptedUnits", u)
+	}
+	exactInt(v.LandedUnits) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("landedUnits", u)
+	}
+	exactInt(v.ClosedUnits) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("closedUnits", u)
+	}
+	exactInt(v.TotalUnits) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("totalUnits", u)
+	}
+	exactInt(v.OpenDecisions) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("openDecisions", u)
+	}
+	exactInt(v.OpenQuestions) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("openQuestions", u)
+	}
+	exactInt(v.OpenCommitments) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("openCommitments", u)
+	}
+	exactSliceOrchestrateLandingSummary(v.RecentLandings) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("recentLandings", u)
+	}
+}
+
+func exactSliceOrchestrateLandingSummary(v []orchestrate.LandingSummary) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateLandingSummary(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateLandingSummary(v orchestrate.LandingSummary) fails rpc.Unrepresentable {
+	exactInt(v.LandingNumber) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("landingNumber", u)
+	}
+	exactInt(v.TipCount) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("tipCount", u)
+	}
+}
+
+func exactOrchestrateUnitPage(v orchestrate.UnitPage) fails rpc.Unrepresentable {
+	exactSliceOrchestrateUnitSummary(v.Items) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("items", u)
+	}
+	exactInt(v.Total) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("total", u)
+	}
+	exactInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+	exactInt(v.Offset) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("offset", u)
+	}
+}
+
+func exactSliceOrchestrateUnitSummary(v []orchestrate.UnitSummary) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateUnitSummary(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateUnitSummary(v orchestrate.UnitSummary) fails rpc.Unrepresentable {
+	exactInt(v.ReceiptCount) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("receiptCount", u)
+	}
+}
+
+func exactOrchestrateDecisionPage(v orchestrate.DecisionPage) fails rpc.Unrepresentable {
+	exactInt(v.Total) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("total", u)
+	}
+	exactInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+	exactInt(v.Offset) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("offset", u)
+	}
+}
+
+func exactOrchestrateLanding(v orchestrate.Landing) fails rpc.Unrepresentable {
+	exactInt(v.LandingNumber) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("landingNumber", u)
+	}
+}
+
+func exactOrchestrateLandingPage(v orchestrate.LandingPage) fails rpc.Unrepresentable {
+	exactSliceOrchestrateLanding(v.Items) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("items", u)
+	}
+	exactInt(v.Total) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("total", u)
+	}
+	exactInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+	exactInt(v.Offset) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("offset", u)
+	}
+}
+
+func exactSliceOrchestrateLanding(v []orchestrate.Landing) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateLanding(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateLedgerEvent(v orchestrate.LedgerEvent) fails rpc.Unrepresentable {
+	exactInt(v.ID) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("id", u)
+	}
+}
+
+func exactOrchestrateEventPage(v orchestrate.EventPage) fails rpc.Unrepresentable {
+	exactSliceOrchestrateLedgerEvent(v.Items) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("items", u)
+	}
+	exactInt(v.Total) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("total", u)
+	}
+	exactInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+	exactInt(v.Offset) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("offset", u)
+	}
+}
+
+func exactSliceOrchestrateLedgerEvent(v []orchestrate.LedgerEvent) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateLedgerEvent(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateImportReport(v orchestrate.ImportReport) fails rpc.Unrepresentable {
+	exactInt(v.LinesScanned) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("linesScanned", u)
+	}
+	exactInt(v.DecisionsUpserted) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("decisionsUpserted", u)
+	}
+	exactInt(v.LandingsUpserted) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("landingsUpserted", u)
+	}
+	exactInt(v.EventsAdded) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("eventsAdded", u)
+	}
+	exactInt(v.EventsSkipped) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("eventsSkipped", u)
+	}
+}
+
+func exactOrchestrateHostStatusReport(v orchestrate.HostStatusReport) fails rpc.Unrepresentable {
+	exactInt(v.Cores) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("cores", u)
+	}
+	exactHostLoadAvg(v.Load) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("load", u)
+	}
+	exactOrchestrateHostMemory(v.Memory) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("memory", u)
+	}
+	exactSliceOrchestrateHostVolume(v.Volumes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("volumes", u)
+	}
+}
+
+func exactHostLoadAvg(v host.LoadAvg) fails rpc.Unrepresentable {
+	exactInt(v.Running) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("running", u)
+	}
+	exactInt(v.Entities) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("entities", u)
+	}
+}
+
+func exactOrchestrateHostMemory(v orchestrate.HostMemory) fails rpc.Unrepresentable {
+	exactInt64(v.TotalBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("totalBytes", u)
+	}
+	exactInt64(v.AvailableBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("availableBytes", u)
+	}
+	exactInt64(v.FreeBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("freeBytes", u)
+	}
+	exactInt64(v.UsedBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("usedBytes", u)
+	}
+}
+
+func exactInt64(v int64) fails rpc.Unrepresentable {
+	try rpc.Exact("", int64(v))
+}
+
+func exactSliceOrchestrateHostVolume(v []orchestrate.HostVolume) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateHostVolume(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateHostVolume(v orchestrate.HostVolume) fails rpc.Unrepresentable {
+	exactInt64(v.TotalBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("totalBytes", u)
+	}
+	exactInt64(v.FreeBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("freeBytes", u)
+	}
+	exactInt64(v.AvailableBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("availableBytes", u)
+	}
+	exactInt64(v.UsedBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("usedBytes", u)
+	}
+}
+
+func exactOrchestrateHostProcessList(v orchestrate.HostProcessList) fails rpc.Unrepresentable {
+	exactSliceOrchestrateHostProcess(v.Items) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("items", u)
+	}
+	exactInt(v.Total) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("total", u)
+	}
+	exactInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+}
+
+func exactSliceOrchestrateHostProcess(v []orchestrate.HostProcess) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateHostProcess(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateHostProcess(v orchestrate.HostProcess) fails rpc.Unrepresentable {
+	exactInt(v.PID) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("pid", u)
+	}
+	exactInt(v.PPID) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("ppid", u)
+	}
+	exactInt64(v.Ticks) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("ticks", u)
+	}
+	exactInt64(v.UserTicks) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("userTicks", u)
+	}
+	exactInt64(v.SysTicks) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("sysTicks", u)
+	}
+	exactInt64(v.StartTicks) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("startTicks", u)
+	}
+	exactInt64(v.RSSBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("rssBytes", u)
+	}
+	exactInt64(v.VSizeBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("vSizeBytes", u)
+	}
+	exactInt(v.Threads) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("threads", u)
+	}
+}
+
+func exactOrchestrateHostReadinessReport(v orchestrate.HostReadinessReport) fails rpc.Unrepresentable {
+	exactOrchestrateHostMetrics(v.Metrics) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("metrics", u)
+	}
+	exactOrchestrateReadinessPolicy(v.Policy) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("policy", u)
+	}
+}
+
+func exactOrchestrateHostMetrics(v orchestrate.HostMetrics) fails rpc.Unrepresentable {
+	exactInt(v.Cores) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("cores", u)
+	}
+}
+
+func exactOrchestrateReadinessPolicy(v orchestrate.ReadinessPolicy) fails rpc.Unrepresentable {
+	exactInt(v.PollIntervalMs) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("pollIntervalMs", u)
+	}
+	exactInt(v.MaxBackoffMs) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("maxBackoffMs", u)
+	}
+	exactInt(v.BackoffMultiplier) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("backoffMultiplier", u)
+	}
+}
+
+func exactOrchestrateEventStreamPage(v orchestrate.EventStreamPage) fails rpc.Unrepresentable {
+	exactSliceOrchestrateEventStreamEntry(v.Items) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("items", u)
+	}
+	exactInt(v.Since) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("since", u)
+	}
+	exactInt(v.NextCursor) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("nextCursor", u)
+	}
+	exactInt(v.Total) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("total", u)
+	}
+	exactInt(v.Limit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limit", u)
+	}
+}
+
+func exactSliceOrchestrateEventStreamEntry(v []orchestrate.EventStreamEntry) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateEventStreamEntry(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateEventStreamEntry(v orchestrate.EventStreamEntry) fails rpc.Unrepresentable {
+	exactInt(v.Cursor) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("cursor", u)
+	}
+	exactOptionOptionInt(v.EventID) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("eventID", u)
+	}
+	exactOptionOptionInt(v.Seq) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("seq", u)
+	}
+}
+
+func exactOrchestrateQueryResult(v orchestrate.QueryResult) fails rpc.Unrepresentable {
+	exactSliceSliceOrchestrateCell(v.Rows) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("rows", u)
+	}
+}
+
+func exactSliceSliceOrchestrateCell(v [][]orchestrate.Cell) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactSliceOrchestrateCell(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactSliceOrchestrateCell(v []orchestrate.Cell) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestrateCell(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestrateCell(v orchestrate.Cell) fails rpc.Unrepresentable {
+	match v {
+	case orchestrate.CellNull:
+	case orchestrate.CellInt as x:
+		exactInt64(x.Value) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("value", u)
+		}
+	case orchestrate.CellReal:
+	case orchestrate.CellText:
+	case orchestrate.CellBlob:
+	}
+}
+
+func exactOrchestrateSession(v orchestrate.Session) fails rpc.Unrepresentable {
+	exactInt(v.Rev) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("rev", u)
+	}
+	exactOptionOptionInt(v.Round) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("round", u)
+	}
+	exactOrchestrateSessionRevs(v.Revs) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("revs", u)
+	}
+	exactInt(v.HarnessRev) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("harnessRev", u)
+	}
+}
+
+func exactOrchestrateSessionRevs(v orchestrate.SessionRevs) fails rpc.Unrepresentable {
+	exactInt(v.Repo) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("repo", u)
+	}
+	exactInt(v.Run) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("run", u)
+	}
+	exactInt(v.Unit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("unit", u)
+	}
+	exactInt(v.Role) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("role", u)
+	}
+	exactInt(v.Round) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("round", u)
+	}
+	exactInt(v.Parent) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("parent", u)
+	}
+	exactInt(v.Agent) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("agent", u)
+	}
+	exactInt(v.Model) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("model", u)
+	}
+	exactInt(v.Host) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("host", u)
+	}
+	exactInt(v.Started) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("started", u)
+	}
+	exactInt(v.Ended) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("ended", u)
+	}
+	exactInt(v.Outcome) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("outcome", u)
+	}
+	exactInt(v.Verdict) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("verdict", u)
+	}
+	exactInt(v.File) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("file", u)
+	}
+	exactInt(v.Head) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("head", u)
+	}
+}
+
+func exactOrchestrateRunPlanView(v orchestrate.RunPlanView) fails rpc.Unrepresentable {
+	exactSliceOrchestratePlanEntry(v.Units) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("units", u)
+	}
+}
+
+func exactSliceOrchestratePlanEntry(v []orchestrate.PlanEntry) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactOrchestratePlanEntry(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactOrchestratePlanEntry(v orchestrate.PlanEntry) fails rpc.Unrepresentable {
+	exactInt(v.Round) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("round", u)
+	}
+}
+
+func exactOrchestrateReconcileReport(v orchestrate.ReconcileReport) fails rpc.Unrepresentable {
+	exactInt(v.Checked) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("checked", u)
+	}
+	exactInt(v.EdgesMet) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("edgesMet", u)
+	}
+}

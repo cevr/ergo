@@ -32,7 +32,7 @@ stackvm fib 100            # fib(15) by recursion 100 times, summed
 
 `stackvm bench N` runs the counting loop `Loop` for N rounds. The control, a hand-written Go loop that switches on int opcodes over the same bytecode, is in the run dir (`bench-pending-ex-f.md`).
 
-`stackvm fib N` sums fib(15) N times by the doubly recursive subroutine, on `execCalls` (`testdata/fib/workload`; `go run ./scripts/opcount -control examples/stackvm/testdata/fib`). `benchmarks/rivals/go/stackvm/control` runs both programs (`control bench N`, `control fib N`) with `vm.Run`'s checks on every instruction; `benchmarks/rivals/go/stackvm/floor` runs both at the least work the Go runtime allows, with a verifier for calls like `vm.Verify` and a call loop like `execCalls`.
+`stackvm fib N` sums fib(15) N times by the doubly recursive subroutine, on `execCalls` (sizes, control and floor in `testdata/fib/workload`). `benchmarks/rivals/go/stackvm/control` runs both programs (`control bench N`, `control fib N`) with `vm.Run`'s checks on every instruction; `benchmarks/rivals/go/stackvm/floor` runs both at the least work the Go runtime allows, with a verifier for calls like `vm.Verify` and a call loop like `execCalls`.
 
 ## Limits found
 

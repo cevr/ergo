@@ -25,6 +25,23 @@ func WriteOutputs[O wire](writes fs.Writes, path string, o O) fails Unwritten ne
 	}
 }
 
+// Unremoved is a destroy that ended and whose outputs file could not be
+// removed: the objects are gone, and the file still names them.
+type Unremoved { Path string, Reason string }
+
+// RemoveOutputs removes the outputs at path, which name objects a destroy
+// deleted: a client must not find them (PX7). A file that is not there is
+// no failure.
+func RemoveOutputs(writes fs.Writes, path string) fails Unremoved {
+	writes.Remove(path) catch {
+	case fs.NotFound:
+	case fs.Denied:
+		return Unremoved{Path: path, Reason: "denied"}
+	case fs.Failed as f:
+		return Unremoved{Path: path, Reason: f.Reason}
+	}
+}
+
 // OutputsSpec is where std config reads the outputs written at path:
 // that file alone, with no flag, no variable and no default. A program
 // reads them with config.Load[O](infra.OutputsSpec(path)).

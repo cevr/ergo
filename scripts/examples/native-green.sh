@@ -9,9 +9,11 @@
 # natively and on the Go route, and prints
 # "ok EXAMPLE ARGS" when stdout, stderr and the exit code are equal, or
 # "FAIL EXAMPLE ARGS: <what differs>" otherwise. Exits 1 on any FAIL.
-# A run is stopped only when it hangs: after NATIVE_GREEN_HANG seconds
-# (default 900), and a stopped run on either side is a FAIL that says so,
-# never an equal pair.
+# A run is ended only when it hangs: after NATIVE_GREEN_HANG seconds
+# (default 900) the script itself kills the run and every process under it
+# (macOS has no timeout command). A hung run on either side is a FAIL that says
+# "hung", and a side that never started is a FAIL that says "could not run";
+# neither is ever an equal pair or a difference.
 #
 # With --platform linux/arm64 each example is built for linux/arm64 with
 # compiler/cmd/ergo (ergo-nb2 build has no --platform yet) and the native
@@ -26,7 +28,14 @@
 #   - comparison ignoring stderr (stderr differing must FAIL)
 #   - comparison comparing lengths only (same-length byte diff must FAIL)
 #   - comparison missing a trailing byte on stdout (1 byte shorter must FAIL)
-#   - two stopped runs read as equal (exit 124 on both sides must FAIL)
+#   - two hung runs read as equal (runs that never end must FAIL as hung)
+#   - the bound is dropped: a hung stub is waited for ever (the self-test
+#     does not end)
+#   - the bound kills only the run's first process (its child must be dead)
+#   - exit 124 read as hung (a program's own exit 124 is an exit code)
+#   - a side that could not start is reported as differs (a missing command
+#     must FAIL as could not run)
+#   - a program's own exit 127 read as could not run (equal 127s are ok)
 #   - the wrapper swallowing the exit status (with --platform linux/arm64
 #     the qemu wrapper must keep the binary's stdout, stderr and exit code)
 #   - omitting OUT creates and removes its mktemp scratch dir, and
@@ -35,6 +44,92 @@
 set -eu
 
 hang=${NATIVE_GREEN_HANG:-900}
+case $hang in
+	'' | *[!0-9]*)
+		printf 'native-green: NATIVE_GREEN_HANG must be whole seconds: %s\n' "$hang" >&2
+		exit 2
+		;;
+esac
+
+br_dog=""
+
+# end_tree PID kills PID and every process under it. Each one is stopped before
+# its children are listed, so none starts another unseen, and PID is killed
+# last. It needs only what POSIX gives ps, awk and kill: macOS has no setsid,
+# and dash has no "set -m" without a terminal. A process whose parent already
+# ended is under no PID and is not found.
+end_tree() {
+	et_all=$1
+	et_new=$1
+	while [ -n "$et_new" ]; do
+		kill -STOP $et_new 2>/dev/null || :
+		et_new=$(ps -A -o pid= -o ppid= | awk -v all="$et_all" '
+			BEGIN { n = split(all, a, " "); for (i = 1; i <= n; i++) tree[a[i]] = 1 }
+			($2 in tree) && !($1 in tree) { printf "%s ", $1 }')
+		et_all="$et_new$et_all"
+	done
+	kill -KILL $et_all 2>/dev/null || :
+}
+
+# end_watchdog ends the watchdog of a run the script no longer waits for.
+end_watchdog() {
+	if [ -n "$br_dog" ]; then
+		end_tree "$br_dog"
+		br_dog=""
+	fi
+}
+
+# bounded_run WORK IN OUT ERR COMMAND [ARG...] runs COMMAND in WORK and sets
+# br_end to "exit" (br_rc is its exit code), "hung" (still running after $hang
+# seconds, killed with the processes under it) or "lost" (it never started).
+# The inner sh writes down its process id and becomes COMMAND. It is still
+# there to mark the run lost only when that failed (dash then runs its EXIT
+# trap; bash goes on to the next line under execfail), which tells a command
+# that never started from a program whose own exit code is 126 or 127.
+bounded_run() {
+	br_work=$1
+	br_in=$2
+	br_out=$3
+	br_err=$4
+	shift 4
+	rm -f "$br_out.pid" "$br_out.hung" "$br_out.lost"
+	(
+		sleep "$hang"
+		while [ ! -s "$br_out.pid" ] && [ -d "${br_out%/*}" ]; do sleep 1; done
+		br_pid=$(cat "$br_out.pid") || exit 0
+		: >"$br_out.hung"
+		end_tree "$br_pid"
+	) </dev/null >/dev/null 2>&1 &
+	br_dog=$!
+	{
+		sh -c '
+			br_out=$1
+			br_work=$2
+			shift 2
+			printf "%s\n" "$$" >"$br_out.pid"
+			trap ": >\"\$br_out.lost\"" EXIT
+			[ -z "${BASH_VERSION:-}" ] || shopt -s execfail
+			cd "$br_work" && exec "$@"
+			br_rc=$?
+			: >"$br_out.lost"
+			exit "$br_rc"
+		' sh "$br_out" "$br_work" "$@" <"$br_in" >"$br_out" 2>"$br_err"
+	} 2>/dev/null
+	br_rc=$?
+	br_end="exit"
+	if [ -e "$br_out.hung" ]; then
+		br_end="hung"
+		wait "$br_dog" 2>/dev/null
+		br_dog=""
+	else
+		br_dog_ended=$br_dog
+		end_watchdog
+		wait "$br_dog_ended" 2>/dev/null
+	fi
+	if [ -e "$br_out.lost" ]; then
+		br_end="lost"
+	fi
+}
 
 compare_run() {
 	cr_ex=$1
@@ -63,18 +158,29 @@ compare_run() {
 	eval "set -- $cr_args"
 
 	set +e
-	(cd "$cr_work" && timeout "$hang" "$cr_nat" "$@") <"$cr_in" >"$cr_nat_out" 2>"$cr_nat_err"
-	cr_nat_rc=$?
+	bounded_run "$cr_work" "$cr_in" "$cr_nat_out" "$cr_nat_err" "$cr_nat" "$@"
+	cr_nat_end=$br_end
+	cr_nat_rc=$br_rc
 	if [ -n "$cr_gocmd" ]; then
-		(cd "$cr_work" && timeout "$hang" "$cr_go" run "$cr_gocmd" -- "$@") <"$cr_in" >"$cr_go_out" 2>"$cr_go_err"
+		bounded_run "$cr_work" "$cr_in" "$cr_go_out" "$cr_go_err" "$cr_go" run "$cr_gocmd" -- "$@"
 	else
-		(cd "$cr_work" && timeout "$hang" "$cr_go" "$@") <"$cr_in" >"$cr_go_out" 2>"$cr_go_err"
+		bounded_run "$cr_work" "$cr_in" "$cr_go_out" "$cr_go_err" "$cr_go" "$@"
 	fi
-	cr_go_rc=$?
+	cr_go_end=$br_end
+	cr_go_rc=$br_rc
 	set -e
 
-	if [ "$cr_nat_rc" -eq 124 ] || [ "$cr_go_rc" -eq 124 ]; then
-		printf 'FAIL %s: stopped at the hang bound of %ss (native exit %s, Go route exit %s)\n' "$cr_label" "$hang" "$cr_nat_rc" "$cr_go_rc"
+	cr_bad=""
+	case $cr_nat_end in
+		lost) cr_bad="could not run: native: $(head -n 1 "$cr_nat_err")" ;;
+		hung) cr_bad="hung: native, no end after $hang s" ;;
+	esac
+	case $cr_go_end in
+		lost) cr_bad="${cr_bad:+$cr_bad; }could not run: Go route: $(head -n 1 "$cr_go_err")" ;;
+		hung) cr_bad="${cr_bad:+$cr_bad; }hung: Go route, no end after $hang s" ;;
+	esac
+	if [ -n "$cr_bad" ]; then
+		printf 'FAIL %s: %s\n' "$cr_label" "$cr_bad"
 		return 1
 	fi
 
@@ -108,7 +214,9 @@ compare_run() {
 run_self_test() {
 	st_self=$1
 	st_dir=$(mktemp -d "${TMPDIR:-/tmp}/native-green-selftest.XXXXXX")
-	trap 'rm -rf "$st_dir"' EXIT INT TERM
+	trap 'end_watchdog; rm -rf "$st_dir"' EXIT
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
 	st_nat="$st_dir/nat.sh"
 	st_go="$st_dir/go.sh"
 	st_run="$st_dir/run"
@@ -179,18 +287,82 @@ run_self_test() {
 		return 1
 	fi
 
-	# (vi) both runs stopped with equal output: FAIL, never an equal pair
-	printf '#!/bin/sh\nprintf "hello\\n"\nexit 124\n' >"$st_nat"
-	printf '#!/bin/sh\nprintf "hello\\n"\nexit 124\n' >"$st_go"
+	# (vi) two runs that never end: FAIL as hung, and the child each one
+	# started is dead too. Both processes read a fifo that has a writer (8) and
+	# no data. After the comparison the fifo gets a line for each child: only a
+	# child that outlived its run reads it and says so on 9, and the command
+	# substitution ends when nobody holds 9 any more. The 1 s bound is what is
+	# under test here, not a wait for something else.
+	mkfifo "$st_dir/never"
+	exec 8<>"$st_dir/never"
+	printf '#!/bin/sh\n(read -r x <"%s"; printf "alive\\n" >&9) &\nwait\n' "$st_dir/never" >"$st_nat"
+	cp "$st_nat" "$st_go"
 	chmod +x "$st_nat" "$st_go"
 	set +e
-	st_out=$(compare_run stub "" "-" "$st_dir" "$st_nat" "$st_go" "" /dev/null "$st_run")
-	st_rc=$?
+	st_left=$(
+		hang=1
+		st_rc=0
+		compare_run stub "" "-" "$st_dir" "$st_nat" "$st_go" "" /dev/null "$st_run" 9>&1 >"$st_dir/hung.out" 2>&1 || st_rc=$?
+		printf '%s\n' "$st_rc" >"$st_dir/hung.rc"
+		printf 'end\nend\n' >&8
+	)
 	set -e
-	if [ "$st_rc" -eq 0 ] || ! printf '%s\n' "$st_out" | grep -q '^FAIL .*stopped at the hang bound'; then
+	exec 8>&-
+	st_out=$(cat "$st_dir/hung.out")
+	st_rc=$(cat "$st_dir/hung.rc")
+	if [ "$st_rc" -eq 0 ] || [ "$st_out" != "FAIL stub: hung: native, no end after 1 s; hung: Go route, no end after 1 s" ]; then
 		printf 'self-test (vi) failed: rc=%s out=%s\n' "$st_rc" "$st_out" >&2
 		return 1
 	fi
+	if [ -n "$st_left" ]; then
+		printf 'self-test (vi) failed: a child of a hung run is still alive\n' >&2
+		return 1
+	fi
+
+	# (vi-b) a program's own exit 124 or 127 is an exit code: equal ones are ok,
+	# and 124 against 0 is a difference
+	for st_pair in 124:124 127:127 124:0; do
+		printf '#!/bin/sh\nexit %s\n' "${st_pair%:*}" >"$st_nat"
+		printf '#!/bin/sh\nexit %s\n' "${st_pair#*:}" >"$st_go"
+		chmod +x "$st_nat" "$st_go"
+		st_want="ok stub"
+		if [ "$st_pair" = "124:0" ]; then
+			st_want="FAIL stub: exit 124 != 0"
+		fi
+		set +e
+		st_out=$(compare_run stub "" "-" "$st_dir" "$st_nat" "$st_go" "" /dev/null "$st_run" 2>&1)
+		set -e
+		if [ "$st_out" != "$st_want" ]; then
+			printf 'self-test (vi-b) failed: exits %s out=%s\n' "$st_pair" "$st_out" >&2
+			return 1
+		fi
+	done
+
+	# (vi-c) a side whose command does not exist: FAIL as could not run, never
+	# as a difference
+	for st_side in native "Go route"; do
+		printf '#!/bin/sh\nexit 0\n' >"$st_nat"
+		cp "$st_nat" "$st_go"
+		chmod +x "$st_nat" "$st_go"
+		if [ "$st_side" = "native" ]; then
+			rm "$st_nat"
+		else
+			rm "$st_go"
+		fi
+		set +e
+		st_out=$(compare_run stub "" "-" "$st_dir" "$st_nat" "$st_go" "" /dev/null "$st_run" 2>&1)
+		st_rc=$?
+		set -e
+		case $st_rc:$st_out in
+			0:* | *differs*) st_rc=0 ;;
+			*":FAIL stub: could not run: $st_side: "*) ;;
+			*) st_rc=0 ;;
+		esac
+		if [ "$st_rc" -eq 0 ]; then
+			printf 'self-test (vi-c) failed: no %s command, out=%s\n' "$st_side" "$st_out" >&2
+			return 1
+		fi
+	done
 
 	# (vii) no-arg invocation creates and removes its mktemp scratch directory,
 	# and scripts/land/reach.tsv invokes sh scripts/examples/native-green.sh
@@ -325,10 +497,12 @@ fi
 
 if [ -z "$out" ]; then
 	out=$(mktemp -d "${TMPDIR:-/tmp}/ergo-native-green.XXXXXX")
-	trap 'rm -rf "$out"' EXIT
-	trap 'exit 130' INT
-	trap 'exit 143' TERM
+	trap 'end_watchdog; rm -rf "$out"' EXIT
+else
+	trap end_watchdog EXIT
 fi
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 root=$(pwd)
 case $out in /*) ;; *) out=$root/$out ;; esac
