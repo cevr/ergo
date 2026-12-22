@@ -1,0 +1,7 @@
+func same(a Map[string, string], b Map[string, string]) bool { a == b }
+
+law Same() { same(Map[string, string]{"a": "b"}, Map[string, string]{"a": "b"}) }
+
+law Differs() { Map[string, string]{"a": "b"} != Map[string, string]{"a": "c"} }
+
+law Empty() { Map[string, string]{"a": "b"} != Map[string, string]{} }

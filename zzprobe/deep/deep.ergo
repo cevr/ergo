@@ -1,0 +1,28 @@
+import codec
+import io
+import json
+import strings
+
+type T { Kids []T }
+
+func rt(text string) string {
+	let c = json.Codec[T]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	}
+	json.Encode(c, v)
+}
+
+func nest(n int) string { strings.Repeat("{\"kids\":[", n) + strings.Repeat("]}", n) }
+
+func main() needs io.Console {
+	for n in []int{1, 100, 4999, 5000, 5001, 20000} {
+		let r = rt(nest(n))
+		io.Console.Println("\(n) \(r == nest(n)) " + (if r.Len() > 80 { "" } else { r }))
+	}
+}

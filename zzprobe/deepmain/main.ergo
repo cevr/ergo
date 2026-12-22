@@ -1,0 +1,52 @@
+import codec
+import io
+import json
+import option
+import strings
+
+type T { Kids []T }
+
+type Chain { Next option.Option[Chain] }
+
+func tee(text string) string {
+	let c = json.Codec[T]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed \(m.Offset) " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	}
+	json.Encode(c, v)
+}
+
+func chain(text string) string {
+	let c = json.Codec[Chain]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed \(m.Offset) " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	case codec.WireUnknownTag as e:
+		return "tag " + e.Path + " " + e.Tag
+	}
+	json.Encode(c, v)
+}
+
+func nest(n int) string { strings.Repeat("{\"kids\":[", n) + strings.Repeat("]}", n) }
+
+func link(n int) string {
+	strings.Repeat("{\"next\":{\"_tag\":\"Some\",\"value\":", n) + "{\"next\":{\"_tag\":\"None\"}}" + strings.Repeat("}}", n)
+}
+
+func said(r string, text string) string { if r == text { "same" } else { r } }
+
+func main() needs io.Console {
+	for n in []int{1, 100, 4999, 5000, 5001, 20000} {
+		io.Console.Println("\(n) " + said(tee(nest(n)), nest(n)))
+		io.Console.Println("\(n) " + said(chain(link(n)), link(n)))
+	}
+}

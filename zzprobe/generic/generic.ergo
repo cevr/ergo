@@ -1,0 +1,26 @@
+import codec
+import io
+import json
+
+type T[X] { V X, Kids []T[X] }
+
+func rt(text string) string {
+	let c = json.Codec[T[int]]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	}
+	json.Encode(c, v)
+}
+
+law RoundTrips() {
+	let text = `{"v":1,"kids":[{"v":2,"kids":[]},{"v":3,"kids":[{"v":4,"kids":[]}]}]}`
+	assert rt(text) == text
+	true
+}
+
+func main() needs io.Console { io.Console.Println(rt(`{"v":1,"kids":[{"v":2,"kids":[]},{"v":3,"kids":[{"v":4,"kids":[]}]}]}`)) }

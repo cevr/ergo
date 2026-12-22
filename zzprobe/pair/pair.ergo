@@ -1,0 +1,38 @@
+import codec
+import io
+import json
+
+type Via { N int, P Link }
+
+type Link { n int }
+
+func Wire(l Link) []Via {
+	let mut vs = []Via{}
+	for i in 0..l.n {
+		vs = vs.Append(Via{N: i, P: Link{n: 0}})
+	}
+	vs
+}
+
+func ParseLink(vs []Via) Link { Link{n: len(vs)} }
+
+func rt(text string) string {
+	let c = json.Codec[Via]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	}
+	json.Encode(c, v)
+}
+
+law RoundTrips() {
+	let text = `{"n":7,"p":[{"n":0,"p":[]},{"n":1,"p":[]}]}`
+	assert rt(text) == text
+	true
+}
+
+func main() needs io.Console { io.Console.Println(rt(`{"n":7,"p":[{"n":0,"p":[]},{"n":1,"p":[]}]}`)) }

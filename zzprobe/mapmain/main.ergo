@@ -1,0 +1,7 @@
+import io
+
+func same(a Map[string, string], b Map[string, string]) bool { a == b }
+
+func main() needs io.Console {
+	io.Console.Println("\(same(Map[string, string]{"a": "b"}, Map[string, string]{"a": "b"}))")
+}

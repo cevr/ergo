@@ -1,0 +1,28 @@
+import codec
+import io
+import json
+
+type T = Leaf{N int} | Node{L []T, R []T}
+
+func rt(text string) string {
+	let c = json.Codec[T]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	case codec.WireUnknownTag as e:
+		return "tag " + e.Tag
+	}
+	json.Encode(c, v)
+}
+
+law RoundTrips() {
+	let text = `{"_tag":"Node","l":[{"_tag":"Leaf","n":1}],"r":[{"_tag":"Node","l":[],"r":[{"_tag":"Leaf","n":2}]},{"_tag":"Leaf","n":3}]}`
+	assert rt(text) == text
+	true
+}
+
+func main() needs io.Console { io.Console.Println(rt(`{"_tag":"Node","l":[{"_tag":"Leaf","n":1}],"r":[{"_tag":"Node","l":[],"r":[{"_tag":"Leaf","n":2}]},{"_tag":"Leaf","n":3}]}`)) }
