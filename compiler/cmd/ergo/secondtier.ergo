@@ -386,7 +386,7 @@ law TheSecondTierPrintsTheGoRoutesObligationLines(bits int where 0 <= bits && bi
 // say. The runner judges only the obligations it is handed: no case of
 // another name comes back. What the tier wrote to its VerdictSink is the
 // outcome's lines before its summary, as lines. Mutant:
-// ergo-second-tier-writes-no-line.
+// cmd-ergo-second-tier-writes-no-line.
 law TheSecondTierKeepsEachObligationsVerdict(n int where 0 <= n && n <= 400, k int where 1 <= k && k <= 4, mask int where 0 <= mask && mask < 256, shapes int where 0 <= shapes && shapes < 256) {
 	let mut failing = []bool{}
 	let mut named = []bool{}
