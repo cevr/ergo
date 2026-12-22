@@ -1,0 +1,59 @@
+// infra is the command line of modules/infra's Api, generated from it
+// (modules/infra/api/apicli), over the stack of package site: an operator
+// plans, applies and destroys a stage of a site on this machine, under
+// ./.infra. Answers are JSON on standard output.
+//
+//	infra plan STAGE                    the changes an apply would make
+//	infra refresh STAGE                 the plan, and what drifted or is gone
+//	infra --yes apply STAGE HOLDER      make them, then write the outputs
+//	infra --yes destroy STAGE HOLDER    delete every object, newest first
+//	infra state STAGE                   the rows and who holds the lock
+//	infra unlock STAGE HOLDER           break the lock of a run that crashed
+//
+// What stays here is the binary's policy (status 3 for a lock another
+// holds, and the question an apply and a destroy ask) and the context that
+// chooses the host's file system.
+
+import ergoapi api
+import fs
+import github.com/cevr/ergo/modules/infra/api
+import github.com/cevr/ergo/modules/infra/api/apiapi
+import github.com/cevr/ergo/modules/infra/api/apicli
+import infra/site
+import io
+import option
+import os
+
+// policy is the exit status of each failure and the question a call that
+// changes objects asks: without --yes it is not made.
+func policy() apicli.Policy {
+	apicli.Policy{..apicli.Defaults(), Code: func(failure apiapi.Failure) int {
+		match failure {
+		case apiapi.Held:
+			3
+		case apiapi.Failed, apiapi.Unwritten, apiapi.Unremoved, apiapi.Unheld:
+			1
+		}
+	}, Confirm: func(r apiapi.Request) option.Option[string] {
+		match r {
+		case apiapi.ApplyRequest as a:
+			option.Some[string]{Value: "Apply the changes of stage \(a.Stage)?"}
+		case apiapi.DestroyRequest as d:
+			option.Some[string]{Value: "Delete every object of stage \(d.Stage)?"}
+		case apiapi.PlanRequest, apiapi.RefreshRequest, apiapi.StateRequest, apiapi.UnlockRequest:
+			option.None
+		}
+	}}
+}
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let proc = os.NewHost()
+	let cwd = proc.Getwd() catch {
+	case os.NoWorkdir:
+		return os.Exit{Code: 1, Message: "infra: the working directory is gone"}
+	}
+	let host = fs.NewHost()
+	with context { api.Api: site.New(host, host, cwd+"/.infra") } {
+		try ergoapi.ExitAs("infra", apicli.Run(proc.Args(), policy()))
+	}
+}

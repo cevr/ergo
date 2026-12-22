@@ -3,6 +3,7 @@ import compiler/check/store
 import compiler/syntax
 import dense
 import option
+import slices
 import strings
 
 type ClaimIssue { File int, At dense.ID[syntax.Node], Code string, Message string }
@@ -269,7 +270,7 @@ func FunctionClaimFacts(s mut store.Store, e Env, roles []Role, fns []FuncKinds)
 		}
 		let mut bounds = [][]store.ClaimTerm{}
 		for i, param in h.params {
-			bounds = bounds.Append(if binds[i] { functionClaimTerms(s, e, param.Cons) } else { []store.ClaimTerm{} })
+			bounds = bounds.Append(if binds[i] { functionClaimTerms(s, env, param.Cons) } else { []store.ClaimTerm{} })
 		}
 		h.claim = store.ClaimHead{..head, Receiver: receiver, Binds: binds, Positions: positions, Bounds: bounds}
 		let member = match claimsMember(role, f.Name) {
@@ -449,56 +450,192 @@ func projectedOverlap(s mut store.Store, e Env, roles []Role, a functionGroup, b
 	false
 }
 
-// Read a finite set from its declaring interface body. A bound that
-// carries only operations has no finite set to intersect here.
-func functionClaimTerms(s mut store.Store, e Env, name string) []store.ClaimTerm {
-	let mut terms = []store.ClaimTerm{}
-	if name == "ordered" || name == "number" {
-		for n in (if name == "ordered" { 2 } else { 3 })..17 {
-			terms = terms.Append(store.ClaimTerm{Type: store.TBasic(s, n), Under: true})
+// SetTerm is one term of a declared type set (types.md, Generics 2): ~T
+// (Under) admits every type whose underlying type is Type, a bare T admits
+// T alone, and the term comparable (Comparable, no Type) the comparable
+// types. A term whose type does not resolve has the invalid type.
+type SetTerm { Type dense.ID[store.TKey], Under bool, Comparable bool }
+
+// DeclSet is the type set of the type declaration Name.
+type DeclSet { Name string, Terms []SetTerm }
+
+// DeclaredSet is the type set the constraint text names in e's file, in
+// s's pool: a type of this package, an import's (lib.Set) or else the
+// prelude's (ordered, number), which an alias directive also names
+// (cmp.Ordered is ordered). It has no terms when text names no set.
+// This is the one reading of a declared set: a constraint's check (expr)
+// and a function claim's bounds both ask it, and neither holds a table of
+// the types a set admits.
+func DeclaredSet(s mut store.Store, e Env, text string) DeclSet { functionClaimSet(s, e, text, 0) }
+
+func functionClaimSet(s mut store.Store, e Env, text string, depth int) DeclSet {
+	let dot = strings.Index(text, ".")
+	if dot >= 0 {
+		return match importDep(*s, e.p, e.deps, text[0:dot]) {
+		case option.Some{Value: imp}:
+			let target = functionClaimAliasTarget(e.deps[imp-1].Reexports, text[dot+1:])
+			if target != "" { functionClaimPreludeSet(s, e, target) } else { functionClaimImportedSet(s, e, e.deps[imp-1], text[dot+1:]) }
+		case option.None:
+			functionClaimNoSet(text)
 		}
-		return if name == "ordered" { terms.Append(store.ClaimTerm{Type: store.TBasic(s, 19), Under: true}) } else { terms }
 	}
-	let d = match store.Lookup(*s, name) {
+	match store.Lookup(*s, text) {
 	case option.Some{Value: id}:
-		store.DeclOf(*s, id)
+		return functionClaimLocalSet(s, e, id, text, depth)
 	case option.None:
-		return terms
 	}
-	if store.KindName(int(d.Kind)) != "type" || int(d.File) >= e.files.Len() { return terms }
+	// An alias directive's type is exported, and its store does not declare it.
+	let target = if text != "" && text[0] >= 'A' && text[0] <= 'Z' { functionClaimAliasTarget(Reexports(e.files), text) } else { "" }
+	functionClaimPreludeSet(s, e, if target != "" { target } else { text })
+}
+
+// functionClaimAliasTarget is the prelude's name that the alias directives
+// rs give name, or "".
+func functionClaimAliasTarget(rs []Reexport, name string) string {
+	for r in rs {
+		if r.Name == name { return r.Target }
+	}
+	""
+}
+
+func functionClaimNoSet(name string) DeclSet { DeclSet{Name: name, Terms: []SetTerm{}} }
+
+func functionClaimPreludeSet(s mut store.Store, e Env, name string) DeclSet {
+	for dep in e.deps {
+		if dep.Path == "prelude" { return functionClaimImportedSet(s, e, dep, name) }
+	}
+	functionClaimNoSet(name)
+}
+
+// functionClaimImportedSet is dep's set called name, its terms in s's pool.
+func functionClaimImportedSet(s mut store.Store, e Env, dep Iface, name string) DeclSet {
+	let lookup = func(ref store.XRef) option.Option[DeclIdentity] { roleRef(dep.Refs, ref) }
+	for set in dep.Sets {
+		if set.Name != name { continue }
+		let mut terms = []SetTerm{}
+		for term in set.Terms {
+			let moved = match Port(s, e.deps, e.foreign, dep.Types, dep.Path, lookup, dep.Foreign, term.Type) {
+			case option.Some{Value: t}:
+				t
+			case option.None:
+				store.TBasic(s, 0)
+			}
+			terms = terms.Append(SetTerm{..term, Type: moved})
+		}
+		return DeclSet{..set, Terms: terms}
+	}
+	functionClaimNoSet(name)
+}
+
+// functionClaimLocalSet reads the set of the type declaration id: the
+// terms of its body, or those of the type it includes (..ordered).
+func functionClaimLocalSet(s mut store.Store, e Env, id dense.ID[store.Decl], name string, depth int) DeclSet {
+	let none = functionClaimNoSet(name)
+	let d = store.DeclOf(*s, id)
+	if depth > 32 || store.KindName(int(d.Kind)) != "type" || int(d.File) >= e.files.Len() { return none }
 	let p = e.files[int(d.File)]
 	let at = match dense.Unpack(parentDecl(p, int(d.Node))) {
 	case option.Some{Value: node}:
 		node
 	case option.None:
-		return terms
+		return none
 	}
-	let td = syntax.TypeDeclOf(p.Tree, at)
-	let members = match dense.Unpack(td.Spec) {
-	case option.Some{Value: spec}:
-		if syntax.KindOf(p.Tree, spec) != syntax.KInterfaceType { return terms }
-		syntax.InterfaceTypeOf(p.Tree, spec).Members
+	let spec = match dense.Unpack(syntax.TypeDeclOf(p.Tree, at).Spec) {
+	case option.Some{Value: sp}:
+		sp
 	case option.None:
-		return terms
+		return none
+	}
+	let members = match syntax.ViewOf(p.Tree, spec) {
+	case syntax.InterfaceType as it:
+		if it.Lbrace < 0 { return none }
+		it.Members
+	case syntax.StructType as st:
+		// An include-only body parses as a record.
+		syntax.FieldListOf(p.Tree, st.Fields).List
+	case _:
+		return none
 	}
 	let env = Env{..e, p: p, params: []string{}}
+	let mut terms = []SetTerm{}
 	for j in 0..syntax.Len(members) {
 		let item = syntax.Item(p.Tree, members, j)
-		let term = match syntax.ViewOf(p.Tree, item) {
-		case syntax.Field:
-			continue
+		match syntax.ViewOf(p.Tree, item) {
+		case syntax.Field as f:
+			if f.Dots < 0 { continue }
+			match dense.Unpack(f.Type) {
+			case option.Some{Value: ft}:
+				terms = terms.Concat(functionClaimSet(s, env, syntax.NodeText(p, ft), depth+1).Terms)
+			case option.None:
+			}
 		case syntax.LawDecl:
-			continue
 		case syntax.TestDecl:
-			continue
+		case syntax.VariantSpec:
 		case syntax.UnaryExpr as un:
-			store.ClaimTerm{Type: Resolve(s, env, un.X), Under: true}
+			terms = terms.Append(SetTerm{Type: Resolve(s, env, un.X), Under: true, Comparable: false})
 		case _:
-			store.ClaimTerm{Type: Resolve(s, env, item), Under: false}
+			let comparable = nameText(p, item) == "comparable"
+			terms = terms.Append(SetTerm{Type: if comparable { store.TBasic(s, 0) } else { Resolve(s, env, item) }, Under: false, Comparable: comparable})
 		}
-		if !isInvalid(*s, term.Type) { terms = terms.Append(term) }
+	}
+	DeclSet{..none, Terms: terms}
+}
+
+// functionClaimSets is the sets the package's types declare, as Interface
+// gives them to its importers. An unexported one is there too: an exported
+// function may have it as a constraint, and the prelude's are lowercase.
+func functionClaimSets(s mut store.Store, e Env) []DeclSet {
+	let mut out = []DeclSet{}
+	for i in 0..store.NumDecls(*s) {
+		let set = functionClaimLocalSet(s, e, store.DeclAt(*s, i), store.DeclText(*s, i), 0)
+		if set.Terms.Len() > 0 { out = out.Append(set) }
+	}
+	out
+}
+
+// functionClaimTerms is the finite set a type parameter's constraint
+// names. A bound that carries only operations, or a term that is no one
+// type (comparable), leaves no finite set to intersect here.
+func functionClaimTerms(s mut store.Store, e Env, name string) []store.ClaimTerm {
+	let mut terms = []store.ClaimTerm{}
+	for term in DeclaredSet(s, e, name).Terms {
+		if isInvalid(*s, term.Type) { return []store.ClaimTerm{} }
+		terms = terms.Append(store.ClaimTerm{Type: term.Type, Under: term.Under})
 	}
 	terms
+}
+
+// ImportersReadTheDeclaredSet: a set of drawn terms, ~T or bare T over the
+// basic types, declared as the prelude's ordered, as another package's
+// Set, included by Set, or named by its alias directive, is what an importer's constraint reads, term for
+// term; and two function claims whose bounds are that set and ~int overlap
+// exactly when the set admits int.
+law ImportersReadTheDeclaredSet(n int where 0 <= n && n < 1048576) {
+	let mut names = []string{}
+	for i, b in basicNames {
+		if i > 0 && i < 18 && n/4>>i&1 == 1 { names = names.Append((if (n/4+i)%3 == 0 { "" } else { "~" }) + b) }
+	}
+	names = names.Append("~duration")
+	let body = strings.Join(names, " | ")
+	let kind = n % 4
+	let prelude = kind == 0
+	let src = if prelude || kind == 3 { "type ordered { \(body) }\n" } else if kind == 1 { "type Set { \(body) }\n" } else { "type hidden { \(body) }\n\ntype Set { ..hidden, Size() int }\n" }
+	let path = if prelude || kind == 3 { "prelude" } else { "m/lib" }
+	let cons = if prelude { "ordered" } else { "lib.Set" }
+	let depP = syntax.Parse(src)
+	let depS = bind.Collect(path, []bind.File{bind.File{Name: "a.ergo", Parsed: depP}})
+	let dep = Interface(depS, []syntax.Parsed{depP}, SolveKinds(depS, []syntax.Parsed{depP}, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let aliasP = syntax.Parse("// ergo:alias ordered\ntype Set {}\n")
+	let aliasS = bind.Collect("m/lib", []bind.File{bind.File{Name: "a.ergo", Parsed: aliasP}})
+	let deps = if kind == 3 { []Iface{Interface(aliasS, []syntax.Parsed{aliasP}, SolveKinds(aliasS, []syntax.Parsed{aliasP}, []Ext{}), []Ext{}, []Foreign{}, []Iface{dep}), dep} } else { []Iface{dep} }
+	let head = if prelude { "" } else { "import m/lib\n\n" }
+	let p = syntax.Parse(head + "func main() {}\n")
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let env = NewEnv(s, []syntax.Parsed{p}, p, []string{}, SolveKinds(s, []syntax.Parsed{p}, []Ext{}), []Ext{}, []Foreign{}, deps)
+	let got = slices.Transform(DeclaredSet(&s, env, cons).Terms, func(t SetTerm) string { (if t.Under { "~" } else { "" }) + basicNames[store.ArgOf(s, t.Type)] })
+	let issues = claimIssuesOf(head+"type Integers { ~int }\n\ntype Sized { Size() int }\n\nfunc Size[T \(cons)](xs []T) int implements Sized { len(xs) }\n\nfunc Size[T Integers](xs []T) int implements Sized { len(xs) }\n", deps)
+	let admits = slices.Contains(names, "int") || slices.Contains(names, "~int")
+	!depP.Failed && got == names && strings.Contains(issues, "overlaps") == admits
 }
 
 func signatureShape(s store.Store, n Names, params []dense.ID[store.TKey], result dense.ID[store.TKey]) string {

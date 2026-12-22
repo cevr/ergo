@@ -1,0 +1,132 @@
+// Package agree asks one Request of modules/render's Api in three ways and
+// compares the Outcomes: by import (the hub's Call, in process), by a
+// command line (a process that hosts apicli) and by MCP (a process that
+// hosts apimcp, sent one tools/call on its standard input).
+
+import exec
+import github.com/cevr/ergo/modules/render/api
+import github.com/cevr/ergo/modules/render/api/apiapi
+import github.com/cevr/ergo/modules/render/api/apicli
+import github.com/cevr/ergo/modules/render/api/apimcp
+import github.com/cevr/ergo/modules/render/raster
+import json
+import mcp
+import rpc
+import strings
+
+// Leg is one way the Request was asked, and the Outcome it gave.
+type Leg { Name string, Outcome apiapi.Outcome }
+
+// Hosts are the programs of the two transports: CLI hosts apicli, MCP
+// hosts apimcp on standard input and output.
+type Hosts { CLI string, MCP string }
+
+// Report is what the legs say: a line for each, then the verdict.
+type Report { Lines []string, Agreed bool }
+
+// agreeCall is the JSON-RPC message that calls a tool.
+type agreeCall { JSONRPC string "jsonrpc", ID int, Method string, Params agreeParams }
+
+// agreeParams is the tool called and its arguments.
+type agreeParams { Name string, Arguments json.Value }
+
+// agreeReply is the JSON-RPC message that answers an agreeCall.
+type agreeReply { JSONRPC string "jsonrpc", ID int, Result mcp.Called }
+
+// Ask is r asked by import, by the command line and by MCP, in that order.
+// An answer that is no Outcome of r fails Transport.
+func Ask(r apiapi.Request, h Hosts) []Leg fails rpc.Transport needs api.Api | exec.Runner {
+	[]Leg{
+		Leg{Name: "import", Outcome: apiapi.Call(r)},
+		Leg{Name: "cli", Outcome: try agreeByCLI(r, h.CLI)},
+		Leg{Name: "mcp", Outcome: try agreeByMCP(r, h.MCP)},
+	}
+}
+
+// agreeByCLI is what the command line program answers to r's Print.
+func agreeByCLI(r apiapi.Request, program string) apiapi.Outcome fails rpc.Transport needs exec.Runner {
+	let out = try agreeRun(exec.New(program, []string{"--json"}.Concat(apicli.Print(r))))
+	try apicli.Read(r, apicli.Output{Out: out.Stdout, Err: out.Stderr, Code: out.Status})
+}
+
+// agreeByMCP is what the MCP program answers to one tools/call of r.
+func agreeByMCP(r apiapi.Request, program string) apiapi.Outcome fails rpc.Transport needs exec.Runner {
+	let (name, arguments) = apimcp.Arguments(r)
+	let call = agreeCall{JSONRPC: "2.0", ID: 1, Method: "tools/call", Params: agreeParams{Name: name, Arguments: arguments}}
+	let out = try agreeRun(exec.New(program, []string{}).WithStdin(rpc.Encode(call) + "\n"))
+	let reply = try rpc.Decode[agreeReply]("answer to tools/call", strings.TrimSpace(out.Stdout))
+	try apimcp.ReadAnswer(r, reply.Result)
+}
+
+// agreeRun is c run to its end; a program that cannot run fails Transport.
+func agreeRun(c exec.Command) exec.Result fails rpc.Transport needs exec.Runner {
+	exec.Runner.Run(c) catch {
+	case exec.NotFound:
+		return rpc.Transport{Reason: c.Name + ": no such program"}
+	case exec.Denied:
+		return rpc.Transport{Reason: c.Name + ": may not be run"}
+	case exec.Failed as e:
+		return rpc.Transport{Reason: c.Name + ": " + e.Reason}
+	}
+}
+
+// Compare is a line for each leg, its Outcome as JSON, then "agree:" and
+// the legs' names when every Outcome equals the first leg's, else
+// "differ:" and the names of those that do not.
+func Compare(legs []Leg) Report {
+	let mut lines = []string{}
+	let mut names = []string{}
+	let mut off = []string{}
+	for l in legs {
+		lines = lines.Append(l.Name + " " + rpc.Encode(l.Outcome))
+		names = names.Append(l.Name)
+		if l.Outcome != legs[0].Outcome {
+			off = off.Append(l.Name)
+		}
+	}
+	let agreed = off.Len() == 0
+	let verdict = if agreed { "agree: " + strings.Join(names, " ") } else { "differ: " + strings.Join(off, " ") }
+	Report{Lines: lines.Append(verdict), Agreed: agreed}
+}
+
+// EachLegIsItsOwnProgramsAnswer: whatever the two programs answer, the cli
+// leg is the command line's Outcome and the mcp leg the server's, never
+// the one in process again; and the legs agree only when all three
+// Outcomes are equal.
+law EachLegIsItsOwnProgramsAnswer(p api.Pixel, a apiapi.Given, b apiapi.Given, cliSame bool, mcpSame bool) {
+	let r = apiapi.HitTestRequest{Pixel: p}
+	let engine = with context { raster.Renderer: raster.CpuRef } { api.New() }
+	let here = with context { api.Api: engine } { apiapi.Call(r) }
+	let cli = if cliSame { here } else { apiapi.OutcomeOf(r, a) }
+	let served = if mcpSame { here } else { apiapi.OutcomeOf(r, b) }
+	let h = Hosts{CLI: "cli", MCP: "mcp"}
+	let mut results = Map[string, exec.Result]{}
+	results = results.Put(exec.Key(exec.New(h.CLI, []string{"--json"}.Concat(apicli.Print(r)))), agreePrinted(cli))
+	results = results.Put(exec.Key(exec.New(h.MCP, []string{})), agreeServed(served))
+	with context { api.Api: engine, exec.Runner: exec.Script{Results: results} } {
+		let legs = Ask(r, h) catch {
+		case rpc.Transport:
+			return false
+		}
+		sometimes cli != here && served == here
+		legs[0].Outcome == here && legs[1].Outcome == cli && legs[2].Outcome == served && Compare(legs).Agreed == (cli == here && served == here)
+	}
+}
+
+// agreePrinted is the Result of a command line that answers o.
+func agreePrinted(o apiapi.Outcome) exec.Result {
+	let out = apicli.Show(o, true, apicli.Defaults())
+	exec.Result{Status: out.Code, Stdout: out.Out, Stderr: out.Err}
+}
+
+// agreeServed is the Result of an MCP server that answers one call with o.
+func agreeServed(o apiapi.Outcome) exec.Result {
+	let mut failed = false
+	let text = json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, apimcp.Show(o) catch {
+	case mcp.ToolError as e:
+		failed = true
+		json.Literal(e.Message)
+	})
+	let called = mcp.Called{Content: []mcp.Content{mcp.Content{Type: "text", Text: text}}, IsError: failed}
+	exec.Result{Status: 0, Stdout: rpc.Encode(agreeReply{JSONRPC: "2.0", ID: 1, Result: called}) + "\n", Stderr: ""}
+}

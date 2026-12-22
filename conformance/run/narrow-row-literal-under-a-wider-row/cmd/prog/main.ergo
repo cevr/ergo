@@ -1,0 +1,22 @@
+import io
+import narrowrow
+import testing
+import time
+
+func call(f func() needs time.Scheduler | io.Console) needs time.Scheduler | io.Console {
+	f()
+	io.Console.Println("called")
+}
+
+func main() needs io.Console {
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let start = time.Clock.Now()
+		call(func() needs time.Scheduler { time.Scheduler.Sleep(100ns) })
+		io.Console.Println("slept \(int64(time.Clock.Now().Sub(start)))")
+	}
+	for i, name in narrowrow.Shapes {
+		let (slept, notes) = narrowrow.Moved(i)
+		io.Console.Println("\(name): \(slept) \(notes)")
+	}
+}

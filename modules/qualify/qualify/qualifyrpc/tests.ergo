@@ -1,0 +1,18 @@
+// Qualifier's laws over the generated client: each call goes through the
+// client, Effect RPC's envelopes and the server to the toy qualifier
+// (types.md, Laws: an adapter's test file picks the provider).
+
+import github.com/cevr/ergo/modules/qualify/qualify
+import rpc
+import scope
+
+func rpcOver() Client needs qualify.Qualifier {
+	let held = scope.InForce[qualify.Qualifier]()
+	NewClient(rpc.Loopback(func(tag string, payload string) string fails rpc.Failed {
+		with held { try Handle(tag, payload) }
+	}))
+}
+
+let overToy = context { qualify.Qualifier: qualify.New(qualify.Toy, 20) }
+
+let overWire = context { overToy, replace qualify.Qualifier: rpcOver() }

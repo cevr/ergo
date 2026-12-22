@@ -1,4 +1,6 @@
+import slices
 import strconv
+import strings
 
 // InterfaceDigest is the digest an importer keys on: it hashes only the
 // exported interface an importer reads from a checked dependency —
@@ -73,6 +75,37 @@ law RefinementEditMovesInterfaceDigest(seed int) {
 	assert sumsB[0].Header.Flags&FlagParseFailed == uint32(0)
 	assert InterfaceDigest(sumsA[0]) != InterfaceDigest(sumsB[0])
 	true
+}
+
+// SetEditMovesInterfaceDigest: over drawn type sets A and B, declared by an
+// exported or a lowercase type that an exported function has as its
+// constraint, the digest moves exactly when the terms differ; the order they
+// are written in is no difference. An importer's type argument is judged by
+// the terms.
+law SetEditMovesInterfaceDigest(seed int) {
+	let a = interfaceDrawnTerms(seedMod(seed, 81))
+	let b = interfaceDrawnTerms(seedMod(seed/81, 81))
+	let name = if seedMod(seed/6561, 2) == 0 { "Set" } else { "set" }
+	let depOf = func(terms []string) Summary {
+		let sums = makePairProgram("type \(name) { \(strings.Join(terms, " | ")) }\nfunc F[T \(name)](_ T) int {\n\t0\n}\n", "import pkg/dep\nfunc Use() int {\n\t0\n}\n")
+		sums[0]
+	}
+	let digest = func(terms []string) Digest { InterfaceDigest(depOf(terms)) }
+	assert depOf(a).Header.Flags&FlagParseFailed == uint32(0)
+	assert digest(a) == digest(slices.Reverse(a))
+	(digest(a) == digest(b)) == (a == b)
+}
+
+// interfaceDrawnTerms is ~duration and, by each base-3 digit of n, no term, ~T or
+// a bare T of four basic types.
+func interfaceDrawnTerms(n int) []string {
+	let mut out = []string{"~duration"}
+	let mut left = n
+	for t in []string{"int", "string", "bool", "float64"} {
+		if left%3 > 0 { out = out.Append((if left%3 == 1 { "~" } else { "" }) + t) }
+		left = left / 3
+	}
+	out
 }
 
 // BorrowEditMovesInterfaceDigest: changing a parameter's passing mode
