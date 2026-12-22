@@ -680,7 +680,7 @@ law WarmCheckedPackageCacheMatchesFreshOutput(a bool, b bool, c bool) {
 			continue
 		}
 		let at = strings.Index(p, "/")
-		ok = ok && nb2TestWarmCacheHolds(os.Platform{OS: p[0:at], Arch: p[at+1:p.Len()]}, kind)
+		ok = ok && nb2TestWarmCacheHolds(os.Platform{OS: p[0:at], Arch: p[at+1 : p.Len()]}, kind)
 		built = built + 1
 	}
 	ok && built > 0
