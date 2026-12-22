@@ -254,11 +254,20 @@ ErgoIoResult ergo_sleep(uint64_t ns);
 /* A timer that holds no fiber (an actor's After, NB-5A r5): called on a
    fiber or from another timer's fire, it runs fire(op, true) on this
    worker's thread, outside any fiber, once ergo_now() >= t; fire must not
-   park, but may spawn. A timer still pending when the scheduler ends gets fire(op, false)
-   instead. It is never cancelled: its owner ignores a stale one. op is
-   the caller's memory, untouched by the scheduler after fire is called. */
+   park, but may spawn. A timer still pending when the scheduler ends, and
+   one that was disarmed, gets fire(op, false) instead: fire is called
+   once. Until then the timer counts as work ahead, so a run whose every
+   fiber waits is no deadlock yet. op is the caller's memory, untouched by
+   the scheduler after fire is called. */
 struct ErgoIoOp;
 void ergo_timer_arm(struct ErgoIoOp *op, uint64_t t, void (*fire)(struct ErgoIoOp *op, bool fired));
+/* Takes back a timer ergo_timer_arm armed, from a fiber or a timer's
+   fire: true when it had not fired, and then fire(op, true) is never
+   called; false when it fired, was disarmed, or was never armed. On the
+   worker that armed it fire(op, false) has run when this returns true;
+   on another it runs later, on the arming worker's thread, whose heap no
+   other thread touches. The caller holds op's memory over the call. */
+bool ergo_timer_disarm(struct ErgoIoOp *op);
 /* An idle timer (a testing.VirtualClock's settle): as ergo_timer_arm's,
    but it fires at quiescence, once no fiber of the run is ready, running
    or in an operation's wait on any worker, never while one could go on;

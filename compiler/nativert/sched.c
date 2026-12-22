@@ -162,6 +162,9 @@ struct ErgoWorker {
     uint32_t heap_cap;
     ErgoLock inbox_mu;
     ErgoFiber *inbox;
+    /* This worker's timers that other workers disarmed (ergo_timer_disarm),
+       under inbox_mu; inbox_len counts them too. */
+    ErgoIoOp *disarms;
     _Atomic uint32_t inbox_len;
     uint64_t io_ops;
     uint64_t timers;
@@ -727,6 +730,9 @@ static void heap_push(ErgoWorker *w, ErgoIoOp *op) {
     heap_up(w, op->heap_index);
 }
 
+/* heap_index of a timer out of the heap whose queued disarm ends it. */
+#define HEAP_OUT ((uint32_t)-1)
+
 static void heap_remove(ErgoWorker *w, ErgoIoOp *op) {
     uint32_t i = op->heap_index;
     w->nheap--;
@@ -745,8 +751,15 @@ static bool fire_timers(ErgoWorker *w, uint64_t now) {
         heap_remove(w, op);
         if (op->kind == ERGO_OP_TIMER_FN) {
             w->inflight--;
-            emit(w->s, ERGO_EV_IO, NULL, 0u, op->kind);
-            op->fire(op, true);
+            uint32_t armed = ERGO_TIMER_ARMED;
+            if (atomic_compare_exchange_strong_explicit(&op->timer_state, &armed, ERGO_TIMER_FIRED, memory_order_acq_rel, memory_order_acquire)) {
+                emit(w->s, ERGO_EV_IO, NULL, 0u, op->kind);
+                op->fire(op, true);
+            } else {
+                /* Another worker's disarm claimed it: its request, in the
+                   inbox or on its way there, ends the timer. */
+                op->heap_index = HEAP_OUT;
+            }
         } else {
             ergo_op_complete(w, op, 0);
         }
@@ -813,6 +826,21 @@ static void drain_one(ErgoWorker *w, ErgoFiber *f) {
     w->rx->cancel(w->rxs, op);
 }
 
+/* Ends the disarmed timers other workers queued, on their owner's thread
+   (at the scheduler's end, once every thread is joined). */
+static void end_disarms(ErgoWorker *w, ErgoIoOp *op) {
+    while (op != NULL) {
+        ErgoIoOp *next = op->next;
+        op->next = NULL;
+        if (op->heap_index != HEAP_OUT) {
+            heap_remove(w, op);
+            w->inflight--;
+        }
+        op->fire(op, false);
+        op = next;
+    }
+}
+
 static bool drain_inbox(ErgoWorker *w) {
     if (atomic_load_explicit(&w->inbox_len, memory_order_seq_cst) == 0u) {
         return false;
@@ -820,8 +848,11 @@ static bool drain_inbox(ErgoWorker *w) {
     ergo_lock(&w->inbox_mu);
     ErgoFiber *list = w->inbox;
     w->inbox = NULL;
+    ErgoIoOp *disarms = w->disarms;
+    w->disarms = NULL;
     atomic_store_explicit(&w->inbox_len, 0u, memory_order_seq_cst);
     ergo_unlock(&w->inbox_mu);
+    end_disarms(w, disarms);
     while (list != NULL) {
         ErgoFiber *f = list;
         list = f->stop_next;
@@ -1084,9 +1115,32 @@ void ergo_timer_arm(ErgoIoOp *op, uint64_t t, void (*fire)(ErgoIoOp *op, bool fi
     op->fire = fire;
     op->fiber = NULL;
     op->owner = w;
+    op->next = NULL;
     w->inflight++;
     w->timers++;
     heap_push(w, op);
+    atomic_store_explicit(&op->timer_state, ERGO_TIMER_ARMED, memory_order_release);
+}
+
+bool ergo_timer_disarm(ErgoIoOp *op) {
+    uint32_t armed = ERGO_TIMER_ARMED;
+    if (!atomic_compare_exchange_strong_explicit(&op->timer_state, &armed, ERGO_TIMER_DISARMED, memory_order_acq_rel, memory_order_acquire)) {
+        return false;
+    }
+    ErgoWorker *o = op->owner;
+    if (tls_now()->worker == o) {
+        heap_remove(o, op);
+        o->inflight--;
+        op->fire(op, false);
+        return true;
+    }
+    ergo_lock(&o->inbox_mu);
+    op->next = o->disarms;
+    o->disarms = op;
+    atomic_fetch_add_explicit(&o->inbox_len, 1u, memory_order_seq_cst);
+    ergo_unlock(&o->inbox_mu);
+    o->rx->kick(o->rxs);
+    return true;
 }
 
 void ergo_timer_arm_idle(ErgoIoOp *op, void (*fire)(ErgoIoOp *op, bool fired)) {
@@ -1681,9 +1735,13 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
         ergo_slot_drain(&s->pool, &w->cache);
         deque_destroy(&w->dq);
         w->rx->destroy(w->rxs);
-        /* Timers that hold no fiber and never fired: their owners free them. */
+        /* Timers that hold no fiber and never fired, the queued disarms'
+           first: their owners free them. */
+        end_disarms(w, w->disarms);
+        w->disarms = NULL;
         for (uint32_t i = 0; i < w->nheap; i++) {
             if (w->heap[i]->kind == ERGO_OP_TIMER_FN) {
+                atomic_store_explicit(&w->heap[i]->timer_state, ERGO_TIMER_FIRED, memory_order_release);
                 w->heap[i]->fire(w->heap[i], false);
             }
         }
