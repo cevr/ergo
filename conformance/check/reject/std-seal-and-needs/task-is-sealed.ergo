@@ -1,10 +1,12 @@
-// Task is sealed by its private operation runtimeOnly: a type that declares
-// every other operation of a task and says it implements the type is still
-// no task. Ledger row std1a-seal-task names this fixture as its killer.
+// Task is sealed by its unexported operations: a type that declares every
+// operation of a task and says it implements the type is still no task.
+// Ledger row std1a-seal-task names this fixture as its killer.
 
 type Fault {}
 
-type Mine {} implements Task[int, Fault] // want S106 "does not implement Task[int, Fault]"
+type Mine {} implements Task[int, Fault] // want S106 "is an unexported operation of prelude.Task"
+
+func runtimeOnly(_ Mine) {}
 
 func drain(_ own Mine) []int { []int{} }
 
