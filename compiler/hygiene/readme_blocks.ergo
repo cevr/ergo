@@ -1,0 +1,427 @@
+// One file per rule (see prose.ergo): this file is the README's
+// shown-output rule. The README prints what a command says and what a
+// benchmark measured, and each print is a record the repository holds:
+//
+//   - <!-- shows DIR... -->: a console block with one $ line per DIR. The
+//     lines under `ergo diagnostics FILE` are the // want markers of
+//     DIR/FILE, whose quoted text is the whole message; the lines under any
+//     other ergo command are DIR/expected.out.
+//   - <!-- case DIR -->: a console block of one $ line, whose output is
+//     DIR/expected.out.
+//   - <!-- receipts -->: a table whose bold number is the ratio of
+//     site/receipts/shown.tsv's row of that name, read from its receipt.
+//
+// The rule reads files and runs nothing. ergo.work's gate-readme-fixtures
+// and `ergo verify cases` hold the records to the programs. A marker holds
+// no column, so the column a refusal shows is not checked.
+
+import json
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// readmeBlocksShown lists the ratios the README shows.
+let readmeBlocksShown = "site/receipts/shown.tsv"
+
+// readmeBlocksPart is one marked block or table: the 1-based line of its
+// marker, the marker's words and the lines below it.
+type readmeBlocksPart { Line int, Kind string, Dirs []string, Body []string }
+
+// readmeBlocksRun is one $ line of a console block and what it prints.
+type readmeBlocksRun { Command string, Output []string }
+
+// ReadmeBlockFindings reports each console block and receipts row of the
+// README that is not the record its marker names, by the marker's line,
+// one finding per $ line or row. sources is the text of each file
+// ReadmeBlockSources names that the repository holds. A code block with no
+// marker is a finding, but for a sh block (commands a reader types), and
+// so is a README with no block of one of the three kinds.
+func ReadmeBlockFindings(file string, text string, sources Map[string, string]) []string {
+	let (parts, problems) = readmeBlocksParts(file, text)
+	let mut out = problems
+	let mut kinds = []string{}
+	for part in parts {
+		kinds = kinds.Append(part.Kind)
+		let at = "\(file):\(part.Line): "
+		if part.Kind == "receipts" {
+			for problem in readmeBlocksReceipts(part.Body, sources) {
+				out = out.Append(at + problem)
+			}
+			continue
+		}
+		let runs = readmeBlocksRuns(part.Body)
+		if runs.Len() == 0 || runs.Len() != part.Dirs.Len() {
+			out = out.Append("\(at)\(part.Dirs.Len()) folders for \(runs.Len()) $ lines")
+			continue
+		}
+		for i, run in runs {
+			let problem = readmeBlocksDiffer(part.Kind, part.Dirs[i], run, sources)
+			if problem != "" {
+				out = out.Append(at + problem)
+			}
+		}
+	}
+	for kind in []string{"shows", "receipts", "case"} {
+		if !slices.Contains(kinds, kind) {
+			out = out.Append("\(file): no <!-- \(kind) --> block; the rule that holds it checks nothing")
+		}
+	}
+	out
+}
+
+// ReadmeBlockSources is each file the marked blocks of text are compared
+// with, in order.
+func ReadmeBlockSources(text string) []string {
+	let (parts, _) = readmeBlocksParts("", text)
+	let mut out = []string{}
+	for part in parts {
+		if part.Kind == "receipts" {
+			out = slices.AppendUnique(out, readmeBlocksShown)
+			for row in readmeBlocksRows(part.Body) {
+				let (name, _) = row
+				out = slices.AppendUnique(out, readmeBlocksReceipt(name))
+			}
+			continue
+		}
+		let runs = readmeBlocksRuns(part.Body)
+		for i, dir in part.Dirs {
+			if i < runs.Len() {
+				let (path, _) = readmeBlocksRecord(part.Kind, dir, runs[i].Command)
+				out = slices.AppendUnique(out, path)
+			}
+		}
+	}
+	out
+}
+
+// readmeBlocksParts is the marked blocks and tables of text, and a finding
+// for each code block with no marker and each marker with nothing below.
+func readmeBlocksParts(file string, text string) ([]readmeBlocksPart, []string) {
+	let lines = strings.Split(text, "\n")
+	let mut parts = []readmeBlocksPart{}
+	let mut problems = []string{}
+	let mut i = 0
+	for i < lines.Len() {
+		let start = i
+		i = i + 1
+		if strings.HasPrefix(lines[start], "```") {
+			// A marked block was read with its marker.
+			let above = if start > 0 { lines[start-1] } else { "" }
+			if lines[start] != "```sh" && !strings.HasPrefix(above, docQuotesOpen) {
+				problems = problems.Append("\(file):\(start + 1): a code block with no marker; write <!-- quote FILE RANGES -->, <!-- shows DIR... --> or <!-- case DIR --> above it")
+			}
+			i = readmeBlocksEnd(lines, i)
+			continue
+		}
+		let words = strings.Fields(strings.TrimSuffix(strings.TrimPrefix(lines[start], "<!-- "), " -->"))
+		if !strings.HasPrefix(lines[start], "<!-- ") || words.Len() == 0 || !slices.Contains([]string{"shows", "receipts", "case"}, words[0]) {
+			continue
+		}
+		let opener = if words[0] == "receipts" { "|" } else { "```console" }
+		if i == lines.Len() || !strings.HasPrefix(lines[i], opener) {
+			problems = problems.Append("\(file):\(start + 1): a \(words[0]) marker with no \(opener) right below it")
+			continue
+		}
+		let from = if opener == "|" { i } else { i + 1 }
+		let mut to = from
+		if opener == "|" {
+			for to < lines.Len() && strings.HasPrefix(lines[to], "|") {
+				to = to + 1
+			}
+			i = to
+		} else {
+			i = readmeBlocksEnd(lines, from)
+			to = i - 1
+		}
+		parts = parts.Append(readmeBlocksPart{Line: start + 1, Kind: words[0], Dirs: slices.Drop(words, 1), Body: slices.Slice(lines, from, to)})
+	}
+	(parts, problems)
+}
+
+// readmeBlocksEnd is the index after the bare fence that closes the block
+// whose body starts at from.
+func readmeBlocksEnd(lines []string, from int) int {
+	let mut i = from
+	for i < lines.Len() && lines[i] != "```" {
+		i = i + 1
+	}
+	i + 1
+}
+
+// readmeBlocksRuns is the $ lines of a console block, each without its
+// # comment and with the lines it prints.
+func readmeBlocksRuns(body []string) []readmeBlocksRun {
+	let mut out = []readmeBlocksRun{}
+	let mut i = 0
+	for i < body.Len() {
+		let (command, _) = strings.CutOrAll(strings.TrimPrefix(body[i], "$ "), "#")
+		let from = i + 1
+		i = from
+		for i < body.Len() && !strings.HasPrefix(body[i], "$ ") {
+			i = i + 1
+		}
+		out = out.Append(readmeBlocksRun{Command: strings.TrimSpace(command), Output: slices.Slice(body, from, i)})
+	}
+	out
+}
+
+// readmeBlocksRecord is the file that records what command prints in dir,
+// and whether that file is a program whose // want markers are the record.
+func readmeBlocksRecord(kind string, dir string, command string) (string, bool) {
+	let refused = kind == "shows" && strings.HasPrefix(command, "ergo diagnostics ")
+	if refused {
+		return (dir + "/" + strings.TrimPrefix(command, "ergo diagnostics "), true)
+	}
+	(dir + "/expected.out", false)
+}
+
+// readmeBlocksDiffer is "" when run shows what its record says, else why
+// not.
+func readmeBlocksDiffer(kind string, dir string, run readmeBlocksRun, sources Map[string, string]) string {
+	let (path, refused) = readmeBlocksRecord(kind, dir, run.Command)
+	match sources.Get(path) {
+	case option.None:
+		"cannot read \(path), the record of $ \(run.Command)"
+	case option.Some{Value: src}:
+		let name = strings.TrimPrefix(path, dir+"/")
+		let want = if refused { readmeBlocksWants(name, src) } else { strings.Split(strings.TrimSuffix(src, "\n"), "\n") }
+		let mut got = run.Output
+		if refused {
+			got = []string{}
+			for line in run.Output {
+				got = got.Append(readmeBlocksNoColumn(name, line))
+			}
+		}
+		if slices.Equal(got, want) { "" } else { "$ \(run.Command) does not print this now; \(path) says:\n\(strings.Join(want, "\n"))" }
+	}
+}
+
+// readmeBlocksWants is the diagnostics the // want markers of src record,
+// as ergo diagnostics prints them but for the column. A marker with no
+// quoted message records the code alone, which no print is.
+func readmeBlocksWants(name string, src string) []string {
+	let open = " // want "
+	let mut out = []string{}
+	for i, line in strings.Split(src, "\n") {
+		let at = strings.LastIndex(line, open)
+		if at < 0 {
+			continue
+		}
+		let (codes, quoted) = strings.CutOrAll(strings.TrimPrefix(line[at:], open), " \"")
+		let message = strconv.Unquote("\"" + quoted) catch { case strconv.Malformed: "" }
+		for code in strings.Fields(codes) {
+			out = out.Append("\(name):\(i + 1): error \(code): \(message)")
+		}
+	}
+	out
+}
+
+// readmeBlocksNoColumn is a printed diagnostic of file name without its
+// column, or the line as it is when it holds no column.
+func readmeBlocksNoColumn(name string, line string) string {
+	let cells = strings.Split(line, ":")
+	if cells.Len() < 4 || cells[0] != name || docQuotesNumber(cells[2]) == 0 {
+		return line
+	}
+	strings.Join(slices.Concat(slices.Slice(cells, 0, 2), slices.Drop(cells, 3)), ":")
+}
+
+// readmeBlocksReceipt is the receipt named name.
+func readmeBlocksReceipt(name string) string { "site/receipts/\(name).json" }
+
+// readmeBlocksRows is the workload and the number of each row of a
+// receipts table that names a workload.
+func readmeBlocksRows(table []string) [](string, string) {
+	let mut out = [](string, string){}
+	for row in table {
+		let cells = strings.Split(row, "|")
+		if cells.Len() > 3 && strings.HasPrefix(cells[1], " `") {
+			out = out.Append((strings.TrimSuffix(strings.TrimPrefix(cells[1], " `"), "` "), strings.TrimSuffix(strings.TrimPrefix(cells[3], " **"), "** ")))
+		}
+	}
+	out
+}
+
+// readmeBlocksReceipts reports each number of a receipts table that is not
+// its receipt's ratio, and each row the table or shown.tsv lacks.
+func readmeBlocksReceipts(table []string, sources Map[string, string]) []string {
+	let shown = match sources.Get(readmeBlocksShown) {
+	case option.Some{Value: text}:
+		slices.Drop(strings.Split(strings.TrimSpace(text), "\n"), 1)
+	case option.None:
+		return []string{"cannot read \(readmeBlocksShown)"}
+	}
+	let mut out = []string{}
+	let mut names = []string{}
+	for row in readmeBlocksRows(table) {
+		let (name, number) = row
+		names = names.Append(name)
+		let mut want = "no row of \(readmeBlocksShown)"
+		for line in shown {
+			let cells = strings.Split(line, "\t")
+			if cells.Len() == 5 && cells[0] == name {
+				want = match sources.Get(readmeBlocksReceipt(name)) {
+				case option.Some{Value: receipt}:
+					readmeBlocksRatio(receipt, cells[1], cells[2], cells[3])
+				case option.None:
+					"no receipt"
+				}
+			}
+		}
+		if number != want {
+			out = out.Append("the table shows \(number) for \(name); \(readmeBlocksReceipt(name)) says \(want)")
+		}
+	}
+	for line in shown {
+		let (name, _) = strings.CutOrAll(line, "\t")
+		if !slices.Contains(names, name) {
+			out = out.Append("the table has no row for \(name), which \(readmeBlocksShown) lists")
+		}
+	}
+	out
+}
+
+// readmeBlocksRatio is the ratio of ergo against base for counter in the
+// named case of a bench.v1 receipt, to two decimals, or why there is none.
+func readmeBlocksRatio(receipt string, name string, counter string, base string) string {
+	let root = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, receipt) catch {
+	case _:
+		return "no JSON"
+	}
+	for c in readmeBlocksItems(root, "cases") {
+		if !readmeBlocksIs(c, "case", name) {
+			continue
+		}
+		for p in readmeBlocksItems(c, "comparisons") {
+			if readmeBlocksIs(p, "head", "ergo") && readmeBlocksIs(p, "base", base) && readmeBlocksIs(p, "counter", counter) {
+				match readmeBlocksMember(p, "ratio") {
+				case json.Num as n:
+					let ratio = strconv.ParseFloat(n.Wire()) catch { case _: return "no number" }
+					return strconv.FormatFloat(ratio, 'f', 2)
+				case _:
+					return "no number"
+				}
+			}
+		}
+	}
+	"no ratio of ergo against \(base) for \(name) \(counter)"
+}
+
+// readmeBlocksMember is the member key of v, null when v has none.
+func readmeBlocksMember(v json.Value, key string) json.Value {
+	match v {
+	case json.Object as o:
+		for m in o.Members {
+			if m.Key == key {
+				return m.Value
+			}
+		}
+		json.Null
+	case _:
+		json.Null
+	}
+}
+
+// readmeBlocksItems is the elements of the list v holds at key.
+func readmeBlocksItems(v json.Value, key string) []json.Value {
+	match readmeBlocksMember(v, key) {
+	case json.Array as a:
+		a.Items
+	case _:
+		[]json.Value{}
+	}
+}
+
+// readmeBlocksIs reports whether v holds the string want at key.
+func readmeBlocksIs(v json.Value, key string, want string) bool {
+	match readmeBlocksMember(v, key) {
+	case json.Str as s:
+		s.Value == want
+	case _:
+		false
+	}
+}
+
+// readmeBlocksCase is a README and its records, built together from seed:
+// a refused program with one or two markers, a command's recorded output,
+// a recorded case and a receipt.
+func readmeBlocksCase(seed uint64) (string, Map[string, string]) {
+	let r = rand.Seeded(seed)
+	let first = r.IntN(4) + 2
+	let twice = r.IntN(2) == 0
+	let code = "S10\(r.IntN(9))"
+	let message = "no case handles A\(r.IntN(100)); name it: (a.md, B 2)"
+	let mut program = strings.Repeat("\n", first-1) + "\tf() // want \(code) \(strconv.Quote(message))\n"
+	let mut refusal = "a.ergo:\(first):\(r.IntN(40) + 1): error \(code): \(message)\n"
+	if twice {
+		program = program + "\tg() // want S999 \"second\"\n"
+		refusal = refusal + "a.ergo:\(first + 1):7: error S999: second\n"
+	}
+	let ran = "ok law A (\(r.IntN(100)) cases)\n\tFAIL law B\n"
+	let tsc = "b.ts(\(r.IntN(100)),4): error TS1: no\n"
+	let cents = r.IntN(90) + 10
+	let table = "| Workload | What | Ratio | By |\n| --- | --- | --- | --- |\n| `w` | a | **0.\(cents)** | x |\n"
+	let shows = "<!-- shows d/no d/ran -->\n```console\n$ ergo diagnostics a.ergo   # a note\n\(refusal)$ ergo test a.ergo\n\(ran)```\n"
+	let doc = "# R\n\n\(shows)\n<!-- receipts -->\n\(table)\n<!-- case d/case -->\n```console\n$ tsc -p ts\n\(tsc)```\n"
+	let near = "{\"head\":\"ergo\",\"base\":\"floor\",\"counter\":\"N\",\"ratio\":7},{\"head\":\"ergo\",\"base\":\"control\",\"counter\":\"M\",\"ratio\":8}"
+	let sources = Map[string, string]{
+		"d/no/a.ergo":          program,
+		"d/ran/expected.out":   ran,
+		"d/case/expected.out":  tsc,
+		readmeBlocksShown:      "receipt\tcase\tcounter\tbase\tlabel\nw\tk\tN\tcontrol\thand\n",
+		"site/receipts/w.json": "{\"cases\":[{\"case\":\"j\",\"comparisons\":[]},{\"case\":\"k\",\"comparisons\":[\(near),{\"head\":\"ergo\",\"base\":\"control\",\"counter\":\"N\",\"ratio\":0.\(cents)3}]}]}",
+	}
+	(doc, sources)
+}
+
+// ReadmeBlocksAreTheirRecords: a README that shows what its records say is
+// no finding, and one whose shown line, code, message, command output,
+// case output or ratio drifted is exactly one. Mutants:
+// hygiene-readme-refusal-uncompared, hygiene-readme-output-uncompared,
+// hygiene-readme-ratio-uncompared and hygiene-readme-ratio-other-base.
+law ReadmeBlocksAreTheirRecords(seed uint64) {
+	let (doc, sources) = readmeBlocksCase(seed)
+	let one = func(from string, to string) bool {
+		let drifted = strings.ReplaceAll(doc, from, to)
+		drifted != doc && ReadmeBlockFindings("R.md", drifted, sources).Len() == 1
+	}
+		ReadmeBlockFindings("R.md", doc, sources).Len() == 0 &&
+		slices.Equal(ReadmeBlockSources(doc), []string{"d/no/a.ergo", "d/ran/expected.out", readmeBlocksShown, readmeBlocksReceipt("w"), "d/case/expected.out"}) &&
+		one("a.ergo:", "a.ergo:1") &&
+		one("error S", "error T") &&
+		one("no case handles", "a case handles") &&
+		one("cases)", "case)") &&
+		one("error TS1", "error TS2") &&
+		one("**0.", "**1.")
+}
+
+// ReadmeMarkersHoldTheirBlocks: a code block with no marker, a marker with
+// no block, a record or receipt that is gone, folders that are not one per
+// $ line, a table row shown.tsv lacks or that lacks its number's row, and
+// a README with none of the blocks are each a finding, and a sh block is
+// none. Mutants: hygiene-readme-unmarked-block-admitted,
+// hygiene-readme-folders-uncounted, hygiene-readme-shown-row-missing and
+// hygiene-readme-kinds-absent.
+law ReadmeMarkersHoldTheirBlocks() {
+	let (doc, sources) = readmeBlocksCase(1)
+	let says = func(text string, held Map[string, string], want string) bool {
+		let found = ReadmeBlockFindings("R.md", text, held)
+		found.Len() == 1 && strings.Contains(found[0], want)
+	}
+	let shown = "receipt\tcase\tcounter\tbase\tlabel\n"
+	let row = "w\tk\tN\tcontrol\thand\n"
+	let mut more = sources
+	more[readmeBlocksShown] = shown + row + "v\tk\tN\tcontrol\thand\n"
+	let mut fewer = sources
+	fewer[readmeBlocksShown] = shown
+		ReadmeBlockFindings("R.md", doc+"```sh\nls\n```\n", sources).Len() == 0 &&
+		says(doc+"\n```console\n$ ls\n```\n", sources, "a code block with no marker") &&
+		says(doc+"<!-- case d/case -->\n\nprose", sources, "a case marker with no ") &&
+		says(strings.ReplaceAll(doc, "case d/case", "case d/gone"), sources, "cannot read d/gone/expected.out") &&
+		says(strings.ReplaceAll(doc, "d/no d/ran", "d/no"), sources, "1 folders for 2 $ lines") &&
+		says(doc, more, "the table has no row for v") &&
+		says(doc, fewer, "says no row of ") &&
+		ReadmeBlockFindings("R.md", "prose", sources).Len() == 3
+}
