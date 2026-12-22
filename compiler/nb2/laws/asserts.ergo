@@ -1028,3 +1028,125 @@ func assertsEnvHostRealOf() assertsEnvHostReal needs os.TestAmbient {
 }
 
 let assertsEnvOnTestHost = context needs os.TestAmbient { assertsEnvHost: assertsEnvHostRealOf() }
+
+// assertsHostSource is the fixture package tamb: tests whose bodies ask the
+// host bare. Kept writes text at a relative path, reads it back and finds
+// it at the path its folder gives; Failing does the same and then fails,
+// naming its folder; Climbs writes past its folder by ".."; Elsewhere
+// writes at an absolute path outside it; Bare, under no context that needs
+// TestAmbient, writes a file.
+func assertsHostSource(k int) string {
+		"extern go github.com/cevr/ergo/runtime/v1.FSHostWriteFile func write(path string, text string, perm int, how int) int\n\n" +
+		"extern go github.com/cevr/ergo/runtime/v1.FSHostReadFile func read(path string) (string, int)\n\n" +
+		"type Op {\n\tDir() string,\n}\n\ntype caseOp { dir string } implements Op\n\nfunc Dir(c caseOp) string { c.dir }\n\n" +
+		"func newOp() caseOp needs TestAmbient { caseOp{dir: TestFolder()} }\n\nlet onCase = context needs TestAmbient { Op: newOp() }\n\n" +
+		"test Kept {\n\twith onCase {\n\t\tassert write(\"f\", \"t\(k)\", 420, 0) == 0\n\t\tassert read(Op.Dir()+\"/f\") == (\"t\(k)\", 0)\n\t}\n}\n\n" +
+		"test Failing {\n\twith onCase {\n\t\tassert write(\"f\", \"x\", 420, 0) == 0\n\t\tassert Op.Dir() == \"\"\n\t}\n}\n\n" +
+		"test Climbs {\n\twith onCase {\n\t\tassert Op.Dir() != \"\" && write(\"../out\", \"x\", 420, 0) == 0\n\t}\n}\n\n" +
+		"test Elsewhere {\n\twith onCase {\n\t\tassert Op.Dir() != \"\" && write(\"/elsewhere\", \"x\", 420, 0) == 0\n\t}\n}\n\n" +
+		"test Bare {\n\tassert write(\"bare\", \"x\", 420, 0) == 0\n}\n"
+}
+
+// assertsHostRun is RunAsserts over assertsHostSource(k), handed a host
+// that answers from mem.
+func assertsHostRun(mem fstest.Memory, k int) option.Option[AssertSummary] {
+	let std = fstest.NewMemory()
+	if !MountFixtureStd(std) {
+		return option.None
+	}
+	let externs = std.ReadFile("/std/native.externs") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	let rows = "github.com/cevr/ergo/runtime/v1.FSHostWriteFile\tc\tergo_fs_write_file\tstring,string,int,int\tint\n" +
+		"github.com/cevr/ergo/runtime/v1.FSHostReadFile\tc\tergo_fs_read_file\tstring\tstring,int\n"
+	std.MkdirAll("/std/tamb") catch {
+	case fs.Denied | fs.Failed:
+		return option.None
+	}
+	std.WriteFile("/std/native.externs", externs+rows) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	std.WriteFile("/std/tamb/tamb.ergo", assertsHostSource(k)) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	let loaded = with context { fs.Files: std, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/std", "/std", []string{"./tamb"}) catch {
+		case LoadError:
+			return option.None
+		}
+	}
+	let sum = with context {
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		fs.Scans:    mem,
+		fs.Entries:  casefolderDisk{mem: mem},
+		fs.Owns:     mem,
+		fs.Pages:    mem,
+		io.Stderr:   io.NewRecorder(),
+		os.Process:  runnerProc,
+		os.Self:     runnerProc,
+		time.Clock:  time.NewManual(0),
+		rand.Random: rand.Seeded(0),
+		rand.Secure: rand.NewSeededSecure(0),
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+	} {
+		let host = NewLawHost(1, option.None, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+			return fs.Failed{Path: dir, Reason: "no root"}
+		})
+		RunAsserts(loaded, Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{Value: host}})
+	}
+	option.Some[AssertSummary]{Value: sum}
+}
+
+// ATestReachesTheHostInItsFolderOnly: a test handed the run's host is
+// judged as a law's case is. Its host operations are performed in a fresh
+// folder of its own (Kept passes: it reads back what it wrote), a write
+// out of the folder is not performed (Climbs and Elsewhere never pass), a
+// test under no context that needs TestAmbient gets no host and is refused
+// by the operation's name (Bare), and after the run no folder is left, a
+// failing test's included, and nothing was made outside one.
+law ATestReachesTheHostInItsFolderOnly(k int) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/tmp") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	let sum = match assertsHostRun(mem, k) {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	let mut got = Map[string, string]{}
+	for r in sum.Results {
+		got[r.Name] = match r.Status {
+		case AssertPass:
+			"ok"
+		case AssertFail:
+			"FAIL"
+		case AssertRefused:
+			"REFUSED " + r.Msg
+		case AssertDisagree:
+			"DISAGREE " + r.Msg
+		}
+	}
+	let left = mem.ReadDir("/tmp") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let top = mem.ReadDir("/") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	assert got.Get("Kept") == option.Some[string]{Value: "ok"}
+	assert got.Get("Failing") == option.Some[string]{Value: "FAIL"}
+	for name in []string{"Climbs", "Elsewhere", "Bare"} {
+		let v = option.GetOr(got.Get(name), "")
+		assert strings.HasPrefix(v, "REFUSED ") && strings.Contains(v, "ergo_fs_write_file")
+	}
+	assert left == []string{} && top == []string{"tmp"}
+	true
+}
