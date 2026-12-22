@@ -63,7 +63,7 @@ func treeTestBuildRecords(n int, preAlloc bool, baseDepth int, widths []int) int
 		wordsPerCycle = wordsPerCycle + w
 	}
 	let preRows = if preAlloc { n } else { 0 }
-	let preWords = if preAlloc { (n/k+1)*wordsPerCycle } else { 0 }
+	let preWords = if preAlloc { (n/k + 1) * wordsPerCycle } else { 0 }
 	let mut t = NewTree(preRows, preWords)
 	for d in 0..baseDepth {
 		pushW(&t, uint32(d+1))
