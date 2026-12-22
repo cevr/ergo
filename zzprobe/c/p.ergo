@@ -1,0 +1,8 @@
+import fs
+
+func F(m own fs.Mapped) int {
+	let t = m.Text()
+	let u = t[0:1]
+	m.Close()
+	if u == "a" { 1 } else { 0 }
+}

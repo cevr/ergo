@@ -1,0 +1,11 @@
+import fs
+
+func run(f func() int) int { f() }
+
+func F(m own fs.Mapped) int {
+	let t = m.Text()
+	m.Close()
+	run() {
+		len(t)
+	}
+}

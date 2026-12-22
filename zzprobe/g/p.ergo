@@ -1,0 +1,11 @@
+import fs
+
+func F() int {
+	let t = fs.MapText("ab").Text()
+	len(t)
+}
+
+func G() int {
+	let t = fs.MapText("ab").Text()[0:1]
+	len(t)
+}

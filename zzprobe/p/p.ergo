@@ -1,0 +1,13 @@
+import fs
+
+func lend(m fs.Mapped) {
+	m.Close()
+}
+
+func run(f func()) { f() }
+
+func F(m own fs.Mapped) {
+	run() {
+		m.Close()
+	}
+}

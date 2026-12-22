@@ -1,0 +1,13 @@
+import fs
+
+func F(ms own fs.Mapped, n own fs.Mapped) int {
+	let mut m = ms
+	let t = m.Text()
+	m = n
+	len(t)
+}
+
+func G(m mut fs.Mapped) int {
+	let t = m.Text()
+	len(t)
+}

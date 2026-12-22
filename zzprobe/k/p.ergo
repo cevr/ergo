@@ -1,0 +1,23 @@
+import fs
+
+func size(t fs.Text) int { len(t) }
+
+func F(m own fs.Mapped) string {
+	let t = m.Text()
+	let n = size(t)
+	let c = fs.Clone(t)
+	m.Close()
+	"\(n)\(c)"
+}
+
+func G(m own fs.Mapped) string {
+	let t = m.Text()
+	m.Close()
+	fs.Clone(t)
+}
+
+func L(m own fs.Mapped) int {
+	let t = m.Text()
+	m.Close()
+	t.size()
+}
