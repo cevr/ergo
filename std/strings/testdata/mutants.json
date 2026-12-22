@@ -23,6 +23,7 @@
       "to": "\t\t\tb = b\n",
       "rule": "join puts sep between each pair of parts, as Go's Join.",
       "killers": [
+        "std/strings:law:AgreesWithRecordedGo",
         "std/strings:law:SplitAgreesWithGo"
       ]
     },
@@ -328,6 +329,18 @@
       "rule": "stdlib.md strings 6: FieldsFunc splits at the runes sep accepts. The from moved to the pure-Ergo body this unit gave FieldsFunc (it was a Go call).",
       "killers": [
         "std/strings:law:FieldsFuncAndTrimFuncAgree"
+      ]
+    },
+    {
+      "name": "strings-recorded-last-case-run-dropped",
+      "origin": "wf10 STD-STRINGS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS",
+      "file": "std/strings/native.ergo",
+      "decl": "mapRune",
+      "from": "\tlet mut hi = t.Len() / 4\n",
+      "to": "\tlet mut hi = t.Len()/4 - 1\n",
+      "rule": "The last run of a case table (Adlam) moves its runes, as Go's unicode.ToLower and ToUpper do.",
+      "killers": [
+        "std/strings:law:AgreesWithRecordedGo"
       ]
     }
   ]
