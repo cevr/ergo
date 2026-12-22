@@ -166,7 +166,7 @@ func closuresNamesRow(pb mut Pb, v closuresView) bool fails Refused {
 			return true
 		}
 		let ops = store.OperandsOf(s, t)
-		stack = stack.Concat(if store.KindOfType(s, t) == store.KArray { ops[ops.Len()-1:ops.Len()] } else { ops })
+		stack = stack.Concat(if store.KindOfType(s, t) == store.KArray { ops[ops.Len()-1 : ops.Len()] } else { ops })
 	}
 	false
 }
