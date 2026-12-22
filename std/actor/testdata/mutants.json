@@ -245,7 +245,8 @@
       "to": "func holdEnd(h sync.Ref[replyHoldState], kept bool) {\n\twidePush[sync.Ref[replyHoldState]](holdSlot, h)\n\tlet pins = sync.Modify",
       "rule": "A hold's replies leave after the hold's binding ended: a release reads the outer depth, not the hold's own.",
       "killers": [
-        "std/actor:law:HoldPinAndDepthAgreeWithGo"
+        "std/actor:law:HoldPinAndDepthAgreeWithGo",
+        "std/actor:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -355,7 +356,8 @@
       "to": "return",
       "rule": "keep's native body turns a failure of the save into a defect of ActorSaveDefect's text, as Go's ActorKeep does (actor law KeepAgreesWithGo).",
       "killers": [
-        "std/actor:law:KeepAgreesWithGo"
+        "std/actor:law:KeepAgreesWithGo",
+        "std/actor:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -366,7 +368,8 @@
       "to": "let v = body() catch {",
       "rule": "gated's native body runs its body under the hold it opened, as Go's ActorHeld does (actor law HoldPinAndDepthAgreeWithGo).",
       "killers": [
-        "std/actor:law:HoldPinAndDepthAgreeWithGo"
+        "std/actor:law:HoldPinAndDepthAgreeWithGo",
+        "std/actor:law:AgreesWithRecordedGo"
       ]
     }
   ]
