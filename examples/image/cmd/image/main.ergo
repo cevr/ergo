@@ -1,0 +1,27 @@
+// image is the command line of modules/image's Api, generated from it
+// (modules/image/api/apicli): the facts of a PNG file, and a scaled, turned
+// or cropped copy of it, each answer the facts of the file as JSON.
+//
+//	image facts FILE
+//	image scale --width W --height H --filter nearest|bilinear|catmull-rom SOURCE TARGET
+//	image turn --turn right|half|left SOURCE TARGET
+//	image crop --x X --y Y --width W --height H SOURCE TARGET
+//
+// What stays here is the binary's policy, the generated defaults, and the
+// context, which chooses the host's files.
+
+import ergoapi api
+import fs
+import github.com/cevr/ergo/modules/image/api
+import github.com/cevr/ergo/modules/image/api/apicli
+import io
+import os
+
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let args = os.NewHost().Args()
+	let host = fs.NewHost()
+	let engine = with context { fs.Files: host, fs.Writes: host } { api.New() }
+	with context { api.Api: engine } {
+		try ergoapi.ExitAs("image", apicli.Run(args, apicli.Defaults()))
+	}
+}

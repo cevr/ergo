@@ -1,0 +1,256 @@
+import rpc
+import zlib
+import github.com/cevr/ergo/modules/image/api
+import github.com/cevr/ergo/modules/image/api/apiapi
+import github.com/cevr/ergo/modules/image/png
+import github.com/cevr/ergo/modules/image/raster
+import github.com/cevr/ergo/modules/image/resize
+
+// Request is one call of api.Api: the hub's Request, a variant per
+// operation whose fields are the operation's parameters, so its payload is
+// the variant's JSON. Each variant is named here too.
+type Request = apiapi.Request
+
+type FactsRequest = apiapi.FactsRequest
+
+type ScaleRequest = apiapi.ScaleRequest
+
+type TurnRequest = apiapi.TurnRequest
+
+type CropRequest = apiapi.CropRequest
+
+func exactScaleRequest(v ScaleRequest) fails rpc.Unrepresentable {
+	exactApiScaling(v.Scaling) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("scaling", u)
+	}
+}
+
+func exactCropRequest(v CropRequest) fails rpc.Unrepresentable {
+	exactRasterRect(v.Rect) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("rect", u)
+	}
+}
+
+func exactApiScaling(v api.Scaling) fails rpc.Unrepresentable {
+	exactInt(v.Width) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("width", u)
+	}
+	exactInt(v.Height) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("height", u)
+	}
+}
+
+func exactInt(v int) fails rpc.Unrepresentable {
+	try rpc.Exact("", int64(v))
+}
+
+func exactRasterRect(v raster.Rect) fails rpc.Unrepresentable {
+	exactInt(v.X) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("x", u)
+	}
+	exactInt(v.Y) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("y", u)
+	}
+	exactInt(v.Width) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("width", u)
+	}
+	exactInt(v.Height) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("height", u)
+	}
+}
+
+func exactPngInfo(v png.Info) fails rpc.Unrepresentable {
+	exactInt(v.Width) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("width", u)
+	}
+	exactInt(v.Height) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("height", u)
+	}
+	exactInt(v.ColorType) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("colorType", u)
+	}
+	exactInt(v.BitDepth) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("bitDepth", u)
+	}
+}
+
+func exactPngBadChunk(v png.BadChunk) fails rpc.Unrepresentable {
+	exactInt(v.Offset) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("offset", u)
+	}
+}
+
+func exactPngBadCRC(v png.BadCRC) fails rpc.Unrepresentable {
+	exactInt(v.Offset) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("offset", u)
+	}
+}
+
+func exactPngBadFilter(v png.BadFilter) fails rpc.Unrepresentable {
+	exactInt(v.Row) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("row", u)
+	}
+	exactInt(v.Filter) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("filter", u)
+	}
+}
+
+func exactPngBadData(v png.BadData) fails rpc.Unrepresentable {
+	exactZlibError(v.Cause) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("cause", u)
+	}
+}
+
+func exactZlibError(v zlib.Error) fails rpc.Unrepresentable {
+	match v {
+	case zlib.BadGzip as x:
+		exactInt(x.Offset) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("offset", u)
+		}
+	case zlib.BadHeader:
+	case zlib.UnsupportedDict:
+	case zlib.BadBlock as x:
+		exactInt(x.Kind) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("kind", u)
+		}
+	case zlib.BadDistance as x:
+		exactInt(x.Distance) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("distance", u)
+		}
+		exactInt(x.OutputLen) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("outputLen", u)
+		}
+	case zlib.BadHuffman:
+	case zlib.BadChecksum:
+	case zlib.Truncated as x:
+		exactInt(x.Offset) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("offset", u)
+		}
+	case zlib.TrailingData as x:
+		exactInt(x.Offset) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("offset", u)
+		}
+		exactInt(x.Extra) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("extra", u)
+		}
+	case zlib.LimitExceeded as x:
+		exactInt(x.Limit) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("limit", u)
+		}
+	}
+}
+
+func exactPngShort(v png.Short) fails rpc.Unrepresentable {
+	exactInt(v.Want) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("want", u)
+	}
+	exactInt(v.Got) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("got", u)
+	}
+}
+
+func exactRasterTooLarge(v raster.TooLarge) fails rpc.Unrepresentable {
+	exactInt(v.Width) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("width", u)
+	}
+	exactInt(v.Height) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("height", u)
+	}
+	exactRasterLimits(v.Limits) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("limits", u)
+	}
+}
+
+func exactRasterLimits(v raster.Limits) fails rpc.Unrepresentable {
+	exactInt(v.MaxWidth) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("maxWidth", u)
+	}
+	exactInt(v.MaxHeight) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("maxHeight", u)
+	}
+	exactInt(v.MaxPixels) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("maxPixels", u)
+	}
+	exactInt(v.MaxBytes) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("maxBytes", u)
+	}
+}
+
+func exactRasterBadBuffer(v raster.BadBuffer) fails rpc.Unrepresentable {
+	exactInt(v.Width) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("width", u)
+	}
+	exactInt(v.Height) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("height", u)
+	}
+	exactInt(v.Want) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("want", u)
+	}
+	exactInt(v.Got) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("got", u)
+	}
+}
+
+func exactResizeBadSize(v resize.BadSize) fails rpc.Unrepresentable {
+	exactInt(v.Width) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("width", u)
+	}
+	exactInt(v.Height) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("height", u)
+	}
+}
+
+func exactRasterOutOfBounds(v raster.OutOfBounds) fails rpc.Unrepresentable {
+	exactRasterRect(v.Rect) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("rect", u)
+	}
+	exactInt(v.Width) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("width", u)
+	}
+	exactInt(v.Height) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("height", u)
+	}
+}

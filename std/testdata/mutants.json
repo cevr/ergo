@@ -22,6 +22,17 @@
       "killers": [
         "fixture:conformance/check/reject/std-seal-and-needs/inforce-needs-its-row.ergo"
       ]
+    },
+    {
+      "name": "c1-prelude-ordered-drifts",
+      "origin": "wf10 CONSTRAINTS C1",
+      "file": "std/prelude.ergo",
+      "from": "~float32 | ~float64 | ~string | ~duration,",
+      "to": "~float32 | ~float64 | ~duration,",
+      "rule": "types.md Generics 2: the prelude's ordered gives the verdicts the deleted built-in gave, string included.",
+      "killers": [
+        "fixture:conformance/check/reject/selfhost-parity/prelude-ordered-admits-its-set.ergo"
+      ]
     }
   ]
 }

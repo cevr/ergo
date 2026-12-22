@@ -40821,7 +40821,7 @@ func api__Refused(f flag__Failure) api__Output {
 		return api__Output{Out: "", Err: (v_1 + "\n"), Code: int(2)}
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/api/cli.ergo:129:2 matched")
+		panic("ergo: defect: no case of the match at std/api/cli.ergo:132:2 matched")
 	}
 }
 
@@ -40945,7 +40945,7 @@ func flag__Describe(f flag__Failure) string {
 		}
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:799:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:810:2 matched")
 	}
 }
 
@@ -43159,6 +43159,12 @@ type flag__OptionalIntFlag struct {
 
 func (flag__OptionalIntFlag) isflag__Flag() {}
 
+type flag__OptionalChoiceFlag struct {
+	base flag__ChoiceFlag
+}
+
+func (flag__OptionalChoiceFlag) isflag__Flag() {}
+
 type flag__RepeatedStringFlag struct {
 	base flag__StringFlag
 }
@@ -43222,7 +43228,7 @@ func (s flag__Set) Parse(args []string) (flag__Values, error) {
 			goto fail
 		case 1:
 		default:
-			panic("ergo: defect: no case of the match at std/flag/parse.ergo:272:2 matched")
+			panic("ergo: defect: no case of the match at std/flag/parse.ergo:274:2 matched")
 		}
 	}
 	goto past
@@ -43538,6 +43544,9 @@ func flag__nameOf(f flag__Flag) string {
 	case flag__OptionalIntFlag:
 		n_1 := v
 		return n_1.base.name
+	case flag__OptionalChoiceFlag:
+		c_1 := v
+		return c_1.base.name
 	case flag__RepeatedStringFlag:
 		s_2 := v
 		return s_2.base.name
@@ -43551,11 +43560,11 @@ func flag__nameOf(f flag__Flag) string {
 		d_1 := v
 		return d_1.base.name
 	case flag__RepeatedChoiceFlag:
-		c_1 := v
-		return c_1.base.name
+		c_2 := v
+		return c_2.base.name
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:576:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:578:2 matched")
 	}
 }
 
@@ -43652,70 +43661,91 @@ func flag__sameHandle(a flag__Flag, b flag__Flag) bool {
 			_ = v_9
 			return false
 		}
-	case flag__RepeatedStringFlag:
+	case flag__OptionalChoiceFlag:
 		x_7 := v
 		switch v_10 := b.(type) {
-		case flag__RepeatedStringFlag:
+		case flag__OptionalChoiceFlag:
 			y_7 := v_10
-			return (x_7.base == y_7.base)
+			var v_11 bool
+			{
+				var x_8 flag__ChoiceFlag = x_7.base
+				var y_8 flag__ChoiceFlag = y_7.base
+				v_11 = ((((x_8.name == y_8.name) && (x_8.def == y_8.def)) && (x_8.usage == y_8.usage)) && (x_8.alias == y_8.alias))
+				if v_11 {
+					v_12 := flag__sameStrings(x_8.choices, y_8.choices)
+					v_11 = v_12
+				}
+
+			}
+			return v_11
 		default:
 			_ = v_10
 			return false
 		}
-	case flag__RepeatedIntFlag:
-		x_8 := v
-		switch v_11 := b.(type) {
-		case flag__RepeatedIntFlag:
-			y_8 := v_11
-			return (x_8.base == y_8.base)
-		default:
-			_ = v_11
-			return false
-		}
-	case flag__RepeatedBoolFlag:
+	case flag__RepeatedStringFlag:
 		x_9 := v
-		switch v_12 := b.(type) {
-		case flag__RepeatedBoolFlag:
-			y_9 := v_12
-			return (x_9.base == y_9.base)
-		default:
-			_ = v_12
-			return false
-		}
-	case flag__RepeatedDurationFlag:
-		x_10 := v
 		switch v_13 := b.(type) {
-		case flag__RepeatedDurationFlag:
-			y_10 := v_13
-			return (x_10.base == y_10.base)
+		case flag__RepeatedStringFlag:
+			y_9 := v_13
+			return (x_9.base == y_9.base)
 		default:
 			_ = v_13
 			return false
 		}
-	case flag__RepeatedChoiceFlag:
-		x_11 := v
+	case flag__RepeatedIntFlag:
+		x_10 := v
 		switch v_14 := b.(type) {
-		case flag__RepeatedChoiceFlag:
-			y_11 := v_14
-			var v_15 bool
-			{
-				var x_12 flag__ChoiceFlag = x_11.base
-				var y_12 flag__ChoiceFlag = y_11.base
-				v_15 = ((((x_12.name == y_12.name) && (x_12.def == y_12.def)) && (x_12.usage == y_12.usage)) && (x_12.alias == y_12.alias))
-				if v_15 {
-					v_16 := flag__sameStrings(x_12.choices, y_12.choices)
-					v_15 = v_16
-				}
-
-			}
-			return v_15
+		case flag__RepeatedIntFlag:
+			y_10 := v_14
+			return (x_10.base == y_10.base)
 		default:
 			_ = v_14
 			return false
 		}
+	case flag__RepeatedBoolFlag:
+		x_11 := v
+		switch v_15 := b.(type) {
+		case flag__RepeatedBoolFlag:
+			y_11 := v_15
+			return (x_11.base == y_11.base)
+		default:
+			_ = v_15
+			return false
+		}
+	case flag__RepeatedDurationFlag:
+		x_12 := v
+		switch v_16 := b.(type) {
+		case flag__RepeatedDurationFlag:
+			y_12 := v_16
+			return (x_12.base == y_12.base)
+		default:
+			_ = v_16
+			return false
+		}
+	case flag__RepeatedChoiceFlag:
+		x_13 := v
+		switch v_17 := b.(type) {
+		case flag__RepeatedChoiceFlag:
+			y_13 := v_17
+			var v_18 bool
+			{
+				var x_14 flag__ChoiceFlag = x_13.base
+				var y_14 flag__ChoiceFlag = y_13.base
+				v_18 = ((((x_14.name == y_14.name) && (x_14.def == y_14.def)) && (x_14.usage == y_14.usage)) && (x_14.alias == y_14.alias))
+				if v_18 {
+					v_19 := flag__sameStrings(x_14.choices, y_14.choices)
+					v_18 = v_19
+				}
+
+			}
+			return v_18
+		default:
+			_ = v_17
+			return false
+		}
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/flag.ergo:619:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/flag.ergo:623:2 matched")
 	}
 }
 
@@ -45473,13 +45503,20 @@ func flag__read(f flag__Flag, name string, given string) (flag__item, error) {
 			return *new(flag__item), err_2
 		}
 		return v_3, nil
-	case flag__RepeatedChoiceFlag:
+	case flag__OptionalChoiceFlag:
 		c_1 := v
 		v_4, err_3 := (c_1.base).chosen(name, given)
 		if err_3 != nil {
 			return *new(flag__item), err_3
 		}
 		return v_4, nil
+	case flag__RepeatedChoiceFlag:
+		c_2 := v
+		v_5, err_4 := (c_2.base).chosen(name, given)
+		if err_4 != nil {
+			return *new(flag__item), err_4
+		}
+		return v_5, nil
 	case flag__StringFlag, flag__OptionalStringFlag, flag__RepeatedStringFlag, flag__BoolFlag, flag__RepeatedBoolFlag:
 		_ = v
 		return flag__item{text: given, n: int(0), b: false, d: time.Duration(0)}, nil
@@ -45491,7 +45528,7 @@ func flag__read(f flag__Flag, name string, given string) (flag__item, error) {
 
 func flag__cardinality(f flag__Flag) int {
 	switch f.(type) {
-	case flag__OptionalStringFlag, flag__OptionalIntFlag:
+	case flag__OptionalStringFlag, flag__OptionalIntFlag, flag__OptionalChoiceFlag:
 		return int(1)
 	case flag__RepeatedStringFlag, flag__RepeatedIntFlag, flag__RepeatedBoolFlag, flag__RepeatedDurationFlag, flag__RepeatedChoiceFlag:
 		return int(2)
@@ -46107,6 +46144,12 @@ func flag__spellings(f flag__Flag) struct {
 			F0 string
 			F1 string
 		}{F0: n_1.base.name, F1: n_1.base.alias}
+	case flag__OptionalChoiceFlag:
+		c_1 := v
+		return struct {
+			F0 string
+			F1 string
+		}{F0: c_1.base.name, F1: c_1.base.alias}
 	case flag__RepeatedStringFlag:
 		s_2 := v
 		return struct {
@@ -46132,11 +46175,11 @@ func flag__spellings(f flag__Flag) struct {
 			F1 string
 		}{F0: d_1.base.name, F1: d_1.base.alias}
 	case flag__RepeatedChoiceFlag:
-		c_1 := v
+		c_2 := v
 		return struct {
 			F0 string
 			F1 string
-		}{F0: c_1.base.name, F1: c_1.base.alias}
+		}{F0: c_2.base.name, F1: c_2.base.alias}
 	default:
 		_ = v
 		panic("ergo: defect: no case of the match at std/flag/flag.ergo:258:2 matched")
@@ -46228,6 +46271,10 @@ func flag__Defaults(flags []flag__Flag) string {
 							n_1 := v_7
 							kp_2 = n_1.base
 							goto kn_4
+						case flag__OptionalChoiceFlag:
+							c_1 := v_7
+							kp_5 = c_1.base
+							goto kn_6
 						case flag__RepeatedStringFlag:
 							s_2 := v_7
 							kp_1 = s_2.base
@@ -46245,12 +46292,12 @@ func flag__Defaults(flags []flag__Flag) string {
 							kp_4 = d_1.base
 							goto kn_7
 						case flag__RepeatedChoiceFlag:
-							c_1 := v_7
-							kp_5 = c_1.base
+							c_2 := v_7
+							kp_5 = c_2.base
 							goto kn_6
 						default:
 							_ = v_7
-							panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:43:2 matched")
+							panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:66:2 matched")
 						}
 					}
 				kn_3:
@@ -46273,8 +46320,8 @@ func flag__Defaults(flags []flag__Flag) string {
 					}
 				kn_6:
 					{
-						c_2 := kp_5
-						v_5 = c_2.usage
+						c_3 := kp_5
+						v_5 = c_3.usage
 						goto inl_2
 					}
 				kn_7:
@@ -46312,8 +46359,8 @@ func flag__Defaults(flags []flag__Flag) string {
 							_ = d_3
 							goto kn_13
 						case flag__ChoiceFlag:
-							c_3 := v_10
-							kp_6 = c_3
+							c_4 := v_10
+							kp_6 = c_4
 							goto kn_12
 						case flag__OptionalStringFlag:
 							s_5 := v_10
@@ -46323,6 +46370,10 @@ func flag__Defaults(flags []flag__Flag) string {
 							n_5 := v_10
 							_ = n_5.base
 							goto kn_10
+						case flag__OptionalChoiceFlag:
+							c_5 := v_10
+							kp_6 = c_5.base
+							goto kn_12
 						case flag__RepeatedStringFlag:
 							s_6 := v_10
 							_ = s_6.base
@@ -46340,12 +46391,12 @@ func flag__Defaults(flags []flag__Flag) string {
 							_ = d_4.base
 							goto kn_13
 						case flag__RepeatedChoiceFlag:
-							c_4 := v_10
-							kp_6 = c_4.base
+							c_6 := v_10
+							kp_6 = c_6.base
 							goto kn_12
 						default:
 							_ = v_10
-							panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:43:2 matched")
+							panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:66:2 matched")
 						}
 					}
 				kn_9:
@@ -46365,8 +46416,8 @@ func flag__Defaults(flags []flag__Flag) string {
 					}
 				kn_12:
 					{
-						c_5 := kp_6
-						v_11 := ergo.StringsJoin(c_5.choices, "|")
+						c_7 := kp_6
+						v_11 := ergo.StringsJoin(c_7.choices, "|")
 						v_8 = v_11
 						goto inl_4
 					}
@@ -46634,6 +46685,9 @@ func flag__aliasOf(f flag__Flag) string {
 	case flag__OptionalIntFlag:
 		n_1 := v
 		return n_1.base.alias
+	case flag__OptionalChoiceFlag:
+		c_1 := v
+		return c_1.base.alias
 	case flag__RepeatedStringFlag:
 		s_2 := v
 		return s_2.base.alias
@@ -46647,11 +46701,11 @@ func flag__aliasOf(f flag__Flag) string {
 		d_1 := v
 		return d_1.base.alias
 	case flag__RepeatedChoiceFlag:
-		c_1 := v
-		return c_1.base.alias
+		c_2 := v
+		return c_2.base.alias
 	default:
 		_ = v
-		panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:217:2 matched")
+		panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:274:2 matched")
 	}
 }
 
@@ -46706,6 +46760,10 @@ func flag__defaultOf(f flag__Flag) string {
 			n_1 := v_3
 			kp_1 = n_1.base
 			goto kn_1
+		case flag__OptionalChoiceFlag:
+			c_1 := v_3
+			kp_4 = c_1.base
+			goto kn_3
 		case flag__RepeatedStringFlag:
 			s_2 := v_3
 			kp = s_2.base
@@ -46723,12 +46781,12 @@ func flag__defaultOf(f flag__Flag) string {
 			kp_3 = d_1.base
 			goto kn_4
 		case flag__RepeatedChoiceFlag:
-			c_1 := v_3
-			kp_4 = c_1.base
+			c_2 := v_3
+			kp_4 = c_2.base
 			goto kn_3
 		default:
 			_ = v_3
-			panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:43:2 matched")
+			panic("ergo: defect: no case of the match at std/flag/cardinality.ergo:66:2 matched")
 		}
 	}
 kn:
@@ -46785,13 +46843,13 @@ kn_2:
 	}
 kn_3:
 	{
-		c_2 := kp_4
-		if c_2.def == "" {
+		c_3 := kp_4
+		if c_3.def == "" {
 			return ""
 		} else {
 			var v_10 string
 			{
-				var s_5 string = c_2.def
+				var s_5 string = c_3.def
 				v_10 = strconv__quote(s_5)
 
 			}
@@ -49913,7 +49971,7 @@ func codetool_scodecli__frontOf(env *ergo__Env, args []string) codetool_scodecli
 				/*line codecli/cli.ergo:471:19*/
 			default:
 				/*line codecli/cli.ergo:471:19*/ _ = v_4
-				/*line codecli/cli.ergo:471:19*/ panic("ergo: defect: no case of the match at std/api/cli.ergo:129:2 matched")
+				/*line codecli/cli.ergo:471:19*/ panic("ergo: defect: no case of the match at std/api/cli.ergo:132:2 matched")
 				/*line codecli/cli.ergo:471:19*/
 			}
 			/*line codecli/cli.ergo:471:19*/
