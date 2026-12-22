@@ -10,7 +10,8 @@
       "to": "\tb = b.AppendString(tag)\n",
       "rule": "The Request body's tag is a JSON string, quoted as runtime/v1 quotes it.",
       "killers": [
-        "std/rpc:law:RequestAgreesWithGo"
+        "std/rpc:law:RequestAgreesWithGo",
+        "std/rpc:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -22,7 +23,8 @@
       "to": "\tb = b.AppendString(\"}\")\n",
       "rule": "The Request body ends with an empty headers array.",
       "killers": [
-        "std/rpc:law:RequestAgreesWithGo"
+        "std/rpc:law:RequestAgreesWithGo",
+        "std/rpc:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -34,7 +36,8 @@
       "to": "\tb = b.AppendString(\"{\\\"_tag\\\":\\\"Request\\\",\\\"id\\\":\").AppendString(tag)\n\tb = b.AppendString(\",\\\"tag\\\":\")\n\tb = json.AppendQuoted(b, id, false)\n",
       "rule": "The id field carries the id and the tag field the tag.",
       "killers": [
-        "std/rpc:law:RequestAgreesWithGo"
+        "std/rpc:law:RequestAgreesWithGo",
+        "std/rpc:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -46,7 +49,8 @@
       "to": "\t\"{\\\"_tag\\\":\\\"Exit\\\",\\\"requestId\\\":null,\\\"exit\\\":\" + exit + \"}\"\n",
       "rule": "Each Exit echoes its Request's id.",
       "killers": [
-        "std/rpc:law:ExitsAgreesWithGo"
+        "std/rpc:law:ExitsAgreesWithGo",
+        "std/rpc:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -58,7 +62,8 @@
       "to": "\t\t\tlet _ = err\n\t\t\treturn\n",
       "rule": "emit's failure ends exitLines with that failure.",
       "killers": [
-        "std/rpc:law:ExitsAgreesWithGo"
+        "std/rpc:law:ExitsAgreesWithGo",
+        "std/rpc:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -70,7 +75,8 @@
       "to": "\tif status == 200 {\n",
       "rule": "A status other than 200 is Transport; a 200 is read as the answer.",
       "killers": [
-        "std/rpc:law:ReadExitAgreesWithGo"
+        "std/rpc:law:ReadExitAgreesWithGo",
+        "std/rpc:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -82,7 +88,8 @@
       "to": "\tfor i < j && s[i] == 'x' {\n",
       "rule": "A quoted request id matches the id inside its quotes.",
       "killers": [
-        "std/rpc:law:ReadExitAgreesWithGo"
+        "std/rpc:law:ReadExitAgreesWithGo",
+        "std/rpc:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -94,7 +101,8 @@
       "to": "\t\t\t\tif c.Tag == \"Interrupt\" {\n",
       "rule": "A Fail cause decides over an Interrupt wherever the two stand.",
       "killers": [
-        "std/rpc:law:ReadExitAgreesWithGo"
+        "std/rpc:law:ReadExitAgreesWithGo",
+        "std/rpc:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -106,7 +114,8 @@
       "to": "\t\t\tid = t.Slice(v+1, ve)\n",
       "rule": "A message's id keeps its whole JSON token as sent, the opening quote included.",
       "killers": [
-        "std/rpc:law:ParseAgreesWithGo"
+        "std/rpc:law:ParseAgreesWithGo",
+        "std/rpc:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -118,7 +127,8 @@
       "to": "\t\t\t\tenvs = envs.Concat(try parseBodyText(t))\n",
       "rule": "A framed (ndjson) body's line is one envelope, never an array of them.",
       "killers": [
-        "std/rpc:law:ParseAgreesWithGo"
+        "std/rpc:law:ParseAgreesWithGo",
+        "std/rpc:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -130,7 +140,8 @@
       "to": "\t\treturn Malformed{Name: \"Malformed\", Reason: \"rpc: the body is not one JSON value\"}\n",
       "rule": "A body that is not JSON is a SyntaxError, not a Malformed envelope.",
       "killers": [
-        "std/rpc:law:ParseAgreesWithGo"
+        "std/rpc:law:ParseAgreesWithGo",
+        "std/rpc:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -190,7 +201,8 @@
       "to": "\tfor f in []http.Field{} {\n",
       "rule": "The request carries every caller header field after the protocol's Content-Type.",
       "killers": [
-        "std/rpc:law:callCheck.CallAgreesWithGoOverLoopback"
+        "std/rpc:law:callCheck.CallAgreesWithGoOverLoopback",
+        "std/rpc:law:recordedLoop.CallAgreesWithRecordedGo"
       ]
     },
     {
@@ -202,7 +214,8 @@
       "to": "\ttry readExitBody(id, 200, response.contentType, response.body)\n",
       "rule": "A non-200 status, such as 500, is a Transport, not a body read as an Exit.",
       "killers": [
-        "std/rpc:law:callCheck.CallAgreesWithGoOnAScriptedAnswer"
+        "std/rpc:law:callCheck.CallAgreesWithGoOnAScriptedAnswer",
+        "std/rpc:law:recordedLoop.CallAgreesWithRecordedGo"
       ]
     },
     {
@@ -263,6 +276,18 @@
       "rule": "The Defect of an ndjson body is an ndjson line, in the body's framing.",
       "killers": [
         "std/rpc:law:AnswerRefusesWhatIsNotACall"
+      ]
+    },
+    {
+      "name": "rpc-call-interim-answer-is-the-answer",
+      "origin": "wf10 STD-RPC-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS",
+      "file": "std/rpc/callnative.ergo",
+      "decl": "readCallResponse",
+      "from": "\t\tif status < 100 || status > 199 || status == 101 {\n\t\t\tbreak\n\t\t}\n",
+      "to": "\t\tbreak\n",
+      "rule": "An interim answer (a 1xx but 101) is dropped for the answer after it, as Go's client drops it; it is never the call's \"status 100 Continue\" Transport.",
+      "killers": [
+        "std/rpc:law:recordedLoop.CallAgreesWithRecordedGo"
       ]
     }
   ]
