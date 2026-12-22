@@ -1162,7 +1162,7 @@ func localType(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused 
 		case syntax.SelectorExpr as s:
 			s
 		case _:
-			return -1
+			return try methodvaluesResult(pb, fb, ce.Fun)
 		}
 		let rt = try optType(pb, fb, fs.X)
 		if rt < 0 {

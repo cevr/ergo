@@ -1447,6 +1447,15 @@ func valueCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr
 	case option.Some as t:
 		t.Value
 	case option.None:
+		match try methodvaluesCallee(pb, fb, ce.Fun) {
+		case option.Some as m:
+			let mut margs = []dense.ID[syntax.Node]{}
+			for i in 0..syntax.Len(ce.Args) {
+				margs = margs.Append(syntax.Item(tr, ce.Args, i))
+			}
+			return try methodvaluesCall(pb, fb, n, ce.Fun, m.Value, margs)
+		case option.None:
+		}
 		return refuse("untyped: the checker left a \(try kindName(pb, fb, ce.Fun)) untyped")
 	}
 	let f = try lowerExpr(pb, fb, ce.Fun, -1)
