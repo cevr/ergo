@@ -55,7 +55,6 @@ internal/testwait/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name
 internal/toolchain/ tool GO-DELETE-TOOLCHAIN-GOBIND-AND-BOOTSTRAP -- the native seed (toolchain/seed.lock, scripts/build-ergo.sh); Go interop leaves
 internal/tsproj/ cli GO-DELETE-INTERNAL-REST -- the Ergo twin of the same name under compiler/
 lint/ module LINT-GO-SDK-AND-GO-PACKS-DELETED -- Ergo rule packs (examples/lint-policy)
-modules/image/testdata/control/ control NONE: no retiring unit in planner K section 1; kept as a control, never infrastructure -- Go as the measured rival, not as infrastructure
 modules/sqlite/driver/ module MODULES-SQLITE-BINDS-C-SQLITE-NOT-THE-GO-DRIVER -- modules/sqlite/csqlite (extern c)
 plugins/go/ module LINT-GO-SDK-AND-GO-PACKS-DELETED -- Ergo rule packs (examples/lint-policy)
 runtime/core_test.go runtime GO-DELETE-GO-RUNTIME -- compiler/nativert (the C runtime) and std native rows
