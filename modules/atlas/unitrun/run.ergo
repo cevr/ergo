@@ -49,12 +49,13 @@ type TurnAsk {
 
 // TurnDone is a thread turn's end: its final text, the input and output tokens its provider reported, whether it stopped at the spend bound (its text then is whatever it had), and its context meter's lines (each model turn as its provider reported it, each tool result and compaction), which the run records under the unit.
 type TurnDone {
-	Text    string,
-	Input   int,
-	Output  int,
-	Bounded bool,
-	Asked   questions.QuestionBook,
-	Meter   providers.RunMeter,
+	Text       string,
+	Input      int,
+	Output     int,
+	CostMicros json.Optional[int],
+	Bounded    bool,
+	Asked      questions.QuestionBook,
+	Meter      providers.RunMeter,
 }
 
 // NoTurnMeter is the meter of a turn that kept no lines.
@@ -107,7 +108,7 @@ law AUnitThreadIsToldItsBrief(seed int) {
 	let models = providers.GoModels()
 	let m = models[x%models.Len()]
 	let role = if x%2 == 0 { "implementor" } else { "verifier" }
-	let ask = TurnAsk{Role: role, Unit: "u-\(x)", Family: "opencode-go", Model: m.ID, Script: "", Round: 1, Prompt: "p", Workspace: "/lanes/u-\(x)", Session: "s", Left: SpendBound{Input: 1, Output: 1}, Rules: "rule \(x): commit by exact path"}
+	let ask = TurnAsk{Role: role, Unit: "u-\(x)", Family: "opencode-go", Model: m.ID, Script: "", Round: 1, Prompt: "p", Workspace: "/lanes/u-\(x)", Session: "s", Left: SpendBound{Input: 1, Output: 1, CostMicros: json.Absent}, Rules: "rule \(x): commit by exact path"}
 	let cfg = UnitThreadConfig(ask, adapter.OpenCodeGoDirect)
 	strings.Contains(cfg.SystemPrompt, "the \(role) of unit u-\(x)") && strings.Contains(cfg.SystemPrompt, "/lanes/u-\(x)") && strings.Contains(cfg.SystemPrompt, "rule \(x): commit by exact path") && !strings.Contains(cfg.SystemPrompt, "DirectPath") && cfg.MaxOutputTokens == m.MaxOutput && cfg.CompactionThresholdChars == m.Context*2 && cfg.MaxTurns == UnitMaxTurns()
 }
@@ -243,7 +244,7 @@ func ScriptedTurn(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Wri
 	for _, _ in replies {
 		reports = reports.Append(providers.UsageOf(driver, llm.Usage{Input: 10, Output: 5, CacheRead: 0, CacheWrite: 0}, seen, ""))
 	}
-	TurnDone{Text: text, Input: 10 * replies.Len(), Output: 5 * replies.Len(), Bounded: false, Asked: res.ToolState.Questions, Meter: providers.MeterOfUsages(ask.Unit, ask.Session, ask.Model, driver, reports, 0, res)}
+	TurnDone{Text: text, Input: 10 * replies.Len(), Output: 5 * replies.Len(), CostMicros: json.Absent, Bounded: false, Asked: res.ToolState.Questions, Meter: providers.MeterOfUsages(ask.Unit, ask.Session, ask.Model, driver, reports, 0, res)}
 }
 
 // LiveNet is one family's live gateway: a Net that already holds the family's key (made where the process may dial, from atlas's credential store) and the key's redacted form the client validates; a turn never reads the key.
@@ -300,7 +301,15 @@ func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Fil
 	case providers.DirectProviderError:
 		return UnitFailed{Reason: "the \(ask.Family) client for \(ask.Model) is refused"}
 	}
-	let client = providers.WithSpendBound(made, providers.Spend{Input: if ask.Left.Input > 0 { ask.Left.Input } else { 0 }, Output: if ask.Left.Output > 0 { ask.Left.Output } else { 0 }})
+	let held = providers.WithSpendBound(made, providers.Spend{Input: if ask.Left.Input > 0 { ask.Left.Input } else { 0 }, Output: if ask.Left.Output > 0 { ask.Left.Output } else { 0 }})
+	let client = if CostSide(ask.Left) > 0 {
+		providers.WithCostBound(held, CostSide(ask.Left)) catch {
+		case providers.CostUnpriced as u:
+			return UnitFailed{Reason: "atlas has no listed price for \(u.Model), so a cost bound cannot hold it"}
+		}
+	} else {
+		held
+	}
 	let cfg = direct.DirectConfig{..UnitThreadConfig(ask, driver), RetryPause: HostPause}
 	let id = handle.ThreadID("\(ask.Unit)-\(ask.Role)")
 	let mspec = providers.DirectLoopRunSpec{ThreadID: handle.ThreadID(ask.Unit), SessionID: handle.SessionID(ask.Session), WorkspaceRoot: ask.Workspace, SystemPrompt: cfg.SystemPrompt, Prompt: ask.Prompt, PermissionMode: cfg.PermissionMode, MaxTurns: cfg.MaxTurns, MaxPreDeltaRetries: cfg.MaxPreDeltaRetries, ToolContext: cfg.ToolContext}
@@ -309,13 +318,13 @@ func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Fil
 		case direct.DirectError:
 			let spent = providers.Spent(client)
 			if providers.BoundReached(client) {
-				return TurnDone{Text: "", Input: spent.Input, Output: spent.Output, Bounded: true, Asked: questions.NewBook(), Meter: providers.MeterOfFailedRun(client, mspec, 0, providers.SpendBoundReason())}
+				return TurnDone{Text: "", Input: spent.Input, Output: spent.Output, CostMicros: providers.CostSpent(client), Bounded: true, Asked: questions.NewBook(), Meter: providers.MeterOfFailedRun(client, mspec, 0, providers.SpendBoundReason())}
 			}
 			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) on \(ask.Model) failed: \(liveFailure(client))"}
 		}
 	}
 	let spent = providers.Spent(client)
-	TurnDone{Text: res.FinalText, Input: spent.Input, Output: spent.Output, Bounded: false, Asked: res.ToolState.Questions, Meter: providers.MeterOfRun(client, mspec, 0, res)}
+	TurnDone{Text: res.FinalText, Input: spent.Input, Output: spent.Output, CostMicros: providers.CostSpent(client), Bounded: false, Asked: res.ToolState.Questions, Meter: providers.MeterOfRun(client, mspec, 0, res)}
 }
 
 // TurnOn is the turn of ask on its scripted provider when it names a script, else on its family's live gateway in nets.
@@ -411,7 +420,7 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 			return UnitFailed{Reason: f.Reason}
 		}
 		kept.Set(done.Meter)
-		memory.UnitTurnDone{Role: t.Role, Family: t.Family, Model: t.Model, Round: t.Round, Head: head, Text: done.Text, Input: done.Input, Output: done.Output, Bounded: done.Bounded, Asked: json.Present[[]memory.UnitQuestion]{Value: AskedIn(done.Asked, run, t.Role, t.Round)}, Delivered: json.Present[[]string]{Value: idsOf(deliver)}}
+		memory.UnitTurnDone{Role: t.Role, Family: t.Family, Model: t.Model, Round: t.Round, Head: head, Text: done.Text, Input: done.Input, Output: done.Output, CostMicros: done.CostMicros, Bounded: done.Bounded, Asked: json.Present[[]memory.UnitQuestion]{Value: AskedIn(done.Asked, run, t.Role, t.Round)}, Delivered: json.Present[[]string]{Value: idsOf(deliver)}}
 	case DoCheck as c:
 		let dir = workspaceOf(steps)
 		let check = b.Checks[c.Index]
@@ -459,7 +468,7 @@ func EndAtBound(b Brief, run string, ws Workspace, hands Hands, steps []memory.U
 	let dir = workspaceOf(steps)
 	let round = implementorTurns(steps).Len()
 	if dir == "" || round == 0 {
-		return memory.SpendBoundReached{Head: LastHead(steps), Input: spent.Input, Output: spent.Output, Kept: json.Absent}
+		return memory.SpendBoundReached{Head: LastHead(steps), Input: spent.Input, Output: spent.Output, Cost: CostUnder(b.Spend, CostOf(steps)), Kept: json.Absent}
 	}
 	let work = KeepWork(dir, "chore(atlas): keep \(b.Unit)'s work as it stood at its spend bound", "Atlas-Kept: \(run) \(LastHead(steps))", b.Writes)
 	let head = ws.Head(dir) catch {
@@ -480,7 +489,7 @@ func EndAtBound(b Brief, run string, ws Workspace, hands Hands, steps []memory.U
 		checks = checks.Append(memory.BoundCheck{Name: c.Name, Exit: out.Exit, SpillPath: spill, Why: runLastWords(out.Output)})
 	}
 	let kept = memory.BoundKept{Commit: work.Commit, Files: work.Files, Outside: work.Outside, Checks: checks, Why: work.Why}
-	memory.SpendBoundReached{Head: head, Input: spent.Input, Output: spent.Output, Kept: json.Present[memory.BoundKept]{Value: kept}}
+	memory.SpendBoundReached{Head: head, Input: spent.Input, Output: spent.Output, Cost: CostUnder(b.Spend, CostOf(steps)), Kept: json.Present[memory.BoundKept]{Value: kept}}
 }
 
 // KeptLine is what a run stopped at its spend bound kept, as the end of a line: where the work is, what is left out of it, and each check's exit on it ("" when it kept nothing).
@@ -654,7 +663,7 @@ func runBoundEnds(lane int, declared bool) bool fails UnitFailed | fs.NotFound |
 			if lane > 0 {
 				try runBoundWork(mem, dir, lane == 1)
 			}
-			TurnDone{Text: "", Input: 100, Output: 10, Bounded: true, Asked: questions.NewBook(), Meter: NoTurnMeter()}
+			TurnDone{Text: "", Input: 100, Output: 10, CostMicros: json.Absent, Bounded: true, Asked: questions.NewBook(), Meter: NoTurnMeter()}
 		},
 		Check: func(c CheckBrief, at string) CheckExit needs exec.Runner {
 			if headAtCheck.Get() == "" {
@@ -911,10 +920,11 @@ func OutcomeLine(o memory.UnitOutcome) string {
 	case memory.UnitCheckFailed as c:
 		"check \(c.Name) failed with exit \(c.Exit)"
 	case memory.SpendBoundReached as s:
-		"spend bound reached at \(s.Input) input and \(s.Output) output tokens\(KeptLine(s.Kept))"
+		"spend bound reached\(SpentLine(s.Input, s.Output, s.Cost))\(KeptLine(s.Kept))"
 	}
 }
 
+// lawRepo writes the law's repository and brief: a scripted implementor with no bound (0), or a live one under bound input tokens, or in cost when bound is below 0 (its micro-dollars).
 func lawRepo(mem fstest.Memory, fixRound int, verdict int, rounds int, bound int) fails fs.NotFound | fs.Denied | fs.Failed {
 	with context { fs.Files: mem, fs.Writes: mem } {
 		try fs.Writes.MkdirAll("/repo/src")
@@ -932,8 +942,9 @@ func lawRepo(mem fstest.Memory, fixRound int, verdict int, rounds int, bound int
 		let say = if verdict == 1 { "ready: read the diff of src/greet.txt" } else if verdict == 2 { "ready" } else { "blocked: the greeting is wrong" }
 		try fs.Writes.WriteFile("/briefs/verify.json", "{\"rounds\":[[{\"text\":\"\(say)\",\"calls\":[]}]]}")
 		let verifier = if verdict == 0 { "[]" } else { "[{\"family\":\"codex\",\"model\":\"\",\"script\":\"verify.json\"}]" }
-		let implementor = if bound > 0 { "{\"family\":\"opencode-go\",\"model\":\"kimi-k3.1-pro\",\"script\":\"\"}" } else { "{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"impl.json\"}" }
-		try fs.Writes.WriteFile("/briefs/b.json", "{\"unit\":\"greet\",\"repo\":\"/repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make the greeting say hello, world\",\"implementor\":\(implementor),\"checks\":[{\"name\":\"greeting\",\"argv\":[\"grep\",\"-q\",\"hello, world\",\"src/greet.txt\"]},{\"name\":\"readme\",\"argv\":[\"true\"]}],\"verifier\":\(verifier),\"maxRounds\":\(rounds),\"spend\":{\"input\":\(bound),\"output\":\(if bound > 0 { 1000000 } else { 0 })}}")
+		let implementor = if bound != 0 { "{\"family\":\"opencode-go\",\"model\":\"kimi-k3.1-pro\",\"script\":\"\"}" } else { "{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"impl.json\"}" }
+		let spend = if bound < 0 { "{\"input\":0,\"output\":0,\"costMicros\":\(-bound)}" } else { "{\"input\":\(bound),\"output\":\(if bound > 0 { 1000000 } else { 0 })}" }
+		try fs.Writes.WriteFile("/briefs/b.json", "{\"unit\":\"greet\",\"repo\":\"/repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make the greeting say hello, world\",\"implementor\":\(implementor),\"checks\":[{\"name\":\"greeting\",\"argv\":[\"grep\",\"-q\",\"hello, world\",\"src/greet.txt\"]},{\"name\":\"readme\",\"argv\":[\"true\"]}],\"verifier\":\(verifier),\"maxRounds\":\(rounds),\"spend\":\(spend)}")
 	}
 }
 
@@ -1172,6 +1183,35 @@ func spendModel(bound int, rounds int) (int, bool) {
 		total = total + turn
 	}
 	(total, total >= bound)
+}
+
+// ACostBoundHoldsAcrossRestarts: a live unit run under a bound in cost, stopped after any seeded steps and resumed by fresh drives, ends as the uninterrupted run does and records what its turns cost (each answer 300 micro-dollars on goLawNets), at most its bound plus one turn, and the bound it was held to.
+law ACostBoundHoldsAcrossRestarts(seed int) {
+	let x = posMod(seed, 100000)
+	let bound = 100 + (x%9)*75
+	let whole = lawDrive(9, 0, 3, []int{1000}, false, -3*bound) catch {
+	case UnitFailed:
+		return false
+	}
+	let resumed = lawDrive(9, 0, 3, []int{(x / 9) % 9, (x / 81) % 5, 1000}, x%2 == 0, -3*bound) catch {
+	case UnitFailed:
+		return false
+	}
+	let (input, stopped) = spendModel(bound, 3)
+	let outcomeOk = match whole.state {
+	case RunEnded as e:
+		match e.Outcome {
+		case memory.SpendBoundReached as s:
+			stopped && s.Input == input && 3*input < 3*bound+300 && s.Cost == (json.Present[memory.SpentCost]{Value: memory.SpentCost{Micros: 3 * input, Bound: 3 * bound, Fresh: 0}})
+		case memory.UnitCheckFailed:
+			!stopped && CostOf(whole.steps).Micros == 3*input
+		case memory.UnitReady | memory.UnitBlocked:
+			false
+		}
+	case RunHeld | RunStopped | RunWaiting:
+		false
+	}
+	outcomeOk && resumed.state == whole.state && resumed.steps == whole.steps && resumed.turns == whole.turns
 }
 
 // ASpendBoundHoldsAcrossRestarts: a live unit run on the scripted OpenCode Go gateway, stopped after any seeded steps and resumed by fresh drives (a restart, a cutover), spends exactly what the reference spends under its bound: a turn stops at the bound mid-way and hands back SpendBoundReached with what it has, and a resumed run counts on from the recorded total, never from zero; it ends as the uninterrupted run does, step for step.

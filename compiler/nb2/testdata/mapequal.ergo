@@ -1,0 +1,67 @@
+// mapequal: == and != with a Map on each side are a comparison of the two
+// Maps' lengths, keys and values, whatever order each was built in: a
+// changed value, a changed key and a subset are unequal, an empty literal
+// equals a Map emptied by Delete, a Map of Maps compares its Maps, and a
+// NaN value or key is unequal to itself, in one Map compared with itself
+// too. The last line counts by a loop whose counters live across each
+// comparison.
+import math
+import strings
+
+func built(n int, back bool) Map[string, int] {
+	let mut m = Map[string, int]{}
+	for i in 0..n {
+		let k = if back { n - 1 - i } else { i }
+		m[strings.Repeat("k", k+1)] = k
+	}
+	m
+}
+
+func line(name string, eq bool, ne bool) string { "\(name) \(eq) \(ne)\n" }
+
+func Main(argc int) string {
+	let ab = Map[string, int]{"a": argc, "b": 2}
+	let ba = Map[string, int]{"b": 2, "a": argc}
+	let value = Map[string, int]{"a": argc + 1, "b": 2}
+	let key = Map[string, int]{"a": argc, "c": 2}
+	let part = Map[string, int]{"a": argc}
+	let none = Map[string, int]{}
+	let emptied = part.Delete("a")
+	let mut out = line("order", ab == ba, ab != ba)
+	out = out + line("self", ab == ab, ab != ab)
+	out = out + line("value", ab == value, ab != value)
+	out = out + line("key", ab == key, ab != key)
+	out = out + line("subset", part == ab, part != ab)
+	out = out + line("superset", ab == part, ab != part)
+	out = out + line("empty", none == emptied, none != emptied)
+	out = out + line("empty with one", none == part, none != part)
+	let deep = Map[int, Map[string, int]]{1: ab, 2: none}
+	let same = Map[int, Map[string, int]]{2: emptied, 1: ba}
+	let other = Map[int, Map[string, int]]{2: emptied, 1: value}
+	out = out + line("deep", deep == same, deep != same)
+	out = out + line("deep value", deep == other, deep != other)
+	let lists = Map[string, []string]{"x": []string{"p", "q"}, "y": []string{}}
+	let listed = Map[string, []string]{"y": []string{}, "x": []string{"p", "q"}}
+	out = out + line("slices", lists == listed, lists != listed)
+	let z = 0.0 * float64(argc)
+	let zero = Map[string, float64]{"z": z}
+	let minus = Map[string, float64]{"z": -z}
+	out = out + line("minus zero", zero == minus, zero != minus)
+	let nan = Map[string, float64]{"n": math.NaN()}
+	let nan2 = Map[string, float64]{"n": math.NaN()}
+	out = out + line("nan", nan == nan2, nan != nan2)
+	out = out + line("nan self", nan == nan, nan != nan)
+	let nanKey = Map[float64, int]{math.NaN(): 1}
+	out = out + line("nan key self", nanKey == nanKey, nanKey != nanKey)
+	let mut n = 0
+	let mut sum = 0
+	for i in 0..40 {
+		let x = built(i, false)
+		let y = built(if i%3 == 0 { i + 1 } else { i }, true)
+		if x == y {
+			n = n + 1
+			sum = sum + i
+		}
+	}
+	out + "loop \(n) \(sum)\n"
+}

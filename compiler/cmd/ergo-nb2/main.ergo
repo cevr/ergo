@@ -520,11 +520,6 @@ func nb2CompilerID(exe string, cacheRoot string) string needs fs.Files | fs.Writ
 	id
 }
 
-// nb2CachedPlatform is the one platform the package cache's images are for:
-// backend.BuildCached emits linux/amd64 whatever Target its key names. A
-// build for any other platform goes to backend.Backend, uncached.
-let nb2CachedPlatform = "linux/amd64"
-
 // nb2DefaultPlatform is the platform build targets on host: the host's own,
 // as ergo build's default is. A host the native route has no Target for
 // (emit.TargetOf) is refused by name, never built as another platform.
@@ -568,7 +563,7 @@ func runBuild(args []string, workDir string, home Home) int needs fs.Files | fs.
 		io.Stderr.Eprintln("ergo-nb2 build: " + u.Message)
 		return u.Code
 	}
-	let cacheRoot = if fresh || platform != nb2CachedPlatform { "" } else { nb2CacheRoot(home.Env) }
+	let cacheRoot = if fresh { "" } else { nb2CacheRoot(home.Env) }
 	let compilerID = if cacheRoot != "" { nb2CompilerID(home.Exe, cacheRoot) } else { "" }
 	if cacheRoot != "" && compilerID != "" {
 		let res = pkgcacheBuild(targets, workDir, home, cacheRoot, compilerID, platform, false, nb2CacheMaxBytes(home.Env)) catch {
