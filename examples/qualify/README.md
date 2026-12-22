@@ -11,6 +11,7 @@ Tag: `default`. It is an original program, the command of module qualify (`modul
 | `s3fake` | An S3-compatible service: the REST answers of `modules/aws/memory` with a listing page of 3 keys and a `Fault` in front: `faithful`, `ignores-if-match`, `lists-stale`, `drops-acked-write` or `first-page-only`. |
 | `providers` | `Open`, the in-process providers by contract and address, and the laws `InProcessQualifies` and `EachFaultIsNamed`. |
 | `cmd/qualify/` | The binary, the only place that chooses a host provider: `file:DIR`, `s3+http://HOST:PORT/BUCKET[?page=N]` (unsigned, over std http) and `local:DIR`. It also runs `serve-s3 FAULT` and `against FAULT`. |
+| `cmd/qualify-server/` | The Api over HTTP: the generated Effect RPC server (`qualifyrpc`) at `/rpc` and `/health`, with the law `RouteServesTheReport`. It opens only the in-process providers, never one on its host. |
 
 ## Addresses
 

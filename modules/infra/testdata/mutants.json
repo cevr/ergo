@@ -192,9 +192,9 @@
     {
       "name": "px7-destroy-keeps-outputs",
       "origin": "wf10/domain PX7",
-      "file": "modules/infra/cli.ergo",
-      "from": "\t\td.Writes.Remove(path) catch {",
-      "to": "\t\td.Writes.Remove(path + \".kept\") catch {",
+      "file": "modules/infra/outputs.ergo",
+      "from": "\twrites.Remove(path) catch {",
+      "to": "\twrites.Remove(path + \".kept\") catch {",
       "rule": "A destroy removes the stage's outputs: memory's CommandLineSession (readBack after destroy -yes).",
       "killers": [
         "modules/infra/memory:CommandLineSession"
@@ -223,6 +223,17 @@
         "examples/qualify:case:infra-memory"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "api-unheld-names-no-stage",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "modules/infra/stage.ergo",
+      "from": "Unheld{Stage: stage}",
+      "to": "Unheld{Stage: \"\"}",
+      "rule": "An unlock of a free lock names the stage asked (Api.UnlockOfAFreeLock).",
+      "killers": [
+        "modules/infra/api:law:Api.UnlockOfAFreeLock"
+      ]
     }
   ]
 }

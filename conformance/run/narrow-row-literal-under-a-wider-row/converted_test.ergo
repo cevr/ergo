@@ -1,0 +1,27 @@
+import sync
+import testing
+import time
+
+// wide is a function type of the wider row. The Go route lowers a named
+// function type only on its text path, which a build refuses, so the
+// conversion to it is here and not among the Shapes the program prints.
+type wide func() needs time.Scheduler | noted
+
+// AConversionToAWiderRowCallsItsOwnOperation: a function converted to a
+// function type of a wider row, by its name or as a literal, moves the
+// clock by its own Sleep.
+law AConversionToAWiderRowCallsItsOwnOperation(literal bool) {
+	let clock = testing.NewVirtualClock(0)
+	let sum = sync.NewRef(0)
+	with context { time.Scheduler: clock, time.Clock: clock, noted: tally{sum: sum} } {
+		let start = time.Clock.Now()
+		if literal {
+			let f = wide(func() needs time.Scheduler { time.Scheduler.Sleep(100ns) })
+			f()
+		} else {
+			let f = wide(nap)
+			f()
+		}
+		(int64(time.Clock.Now().Sub(start)), sum.Get()) == (int64(100), 0)
+	}
+}

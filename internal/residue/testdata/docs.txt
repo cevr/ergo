@@ -50,6 +50,7 @@ docs/receipts/pace-go-route.md	-	the Go route's receipts for std pace: the heap 
 docs/receipts/rc-cost.md	-	the RC cost receipt of NB-4E: its static half
 docs/receipts/retire-ef.md	-	delete: DEL-DEAD
 docs/receipts/runtime-199.md	-	delete: DEL-DEAD
+docs/receipts/rust-rivals.md	-	the std-count cases counted against Go and a Rust rival in one run (benchmarks/rivals/rust/count.sh)
 docs/receipts/self-host.md	-	delete: DEL-DEAD
 docs/receipts/self-layout.md	-	delete: DEL-DEAD
 docs/receipts/std-count.md	-	delete: STD-TABLES (moves to testdata)

@@ -85,7 +85,9 @@ func unwindClearClo(c mut Ctx) {
 }
 
 // unwindRecordClo records the return-PC code offset right after an
-// indirect closure call (e.CallReg) inside the current instruction.
+// indirect call (e.CallReg: a closure's or an interface method's) inside
+// the current instruction. Such a call has no relocation, so this record
+// is the only one of its site.
 func unwindRecordClo(c mut Ctx, pc uint32) {
 	c.tdSyms = c.tdSyms.Put(".uw.clo", int(pc))
 }
@@ -152,61 +154,6 @@ func unwindMapSlotBits(unwindSlots []int, liveLocals []int) []int {
 	out
 }
 
-// unwindCallRegPat returns the exact machine-code bytes of e.CallReg(r)
-// for arch.
-func unwindCallRegPat(arch objfmt.Arch, r uint8) []byte {
-	match arch {
-	case objfmt.ArchX86_64:
-		let mut a = objfmt.NewAmd64Asm()
-		a.CallReg(r)
-		let (bs, _) = a.Finish() catch {
-		case objfmt.UndefinedLabel | objfmt.Unencodable:
-			return []byte{}
-		}
-		bs
-	case objfmt.ArchARM64:
-		let mut a = objfmt.NewArm64Asm()
-		a.CallReg(r)
-		let (bs, _) = a.Finish() catch {
-		case objfmt.UndefinedLabel | objfmt.Unencodable:
-			return []byte{}
-		}
-		bs
-	}
-}
-
-// unwindFindCallReg locates CallReg(fnReg) in text[fnOff+startOff : fnOff+endOff]
-// and returns its return-PC offset relative to fnOff, or -1 if not found.
-func unwindFindCallReg(text []byte, fnOff uint32, startOff uint32, endOff uint32, arch objfmt.Arch, fnReg uint8) int {
-	let pat = unwindCallRegPat(arch, fnReg)
-	let pn = pat.Len()
-	if pn == 0 || endOff <= startOff {
-		return -1
-	}
-	let step = match arch {
-	case objfmt.ArchARM64:
-		4
-	case objfmt.ArchX86_64:
-		1
-	}
-	let lo = int(fnOff) + int(startOff)
-	let hi = int(fnOff) + int(endOff)
-	let mut at = lo
-	for at+pn <= hi {
-		let mut eq = true
-		for j in 0..pn {
-			if text[at+j] != pat[j] {
-				eq = false
-			}
-		}
-		if eq {
-			return (at - int(fnOff)) + pn
-		}
-		at = at + step
-	}
-	-1
-}
-
 // unwindFinishFunc collects slots and return-PC sites for placed function fi.
 func unwindFinishFunc(c mut Ctx, fi int, fnSym uint32) option.Option[unwindFuncRec] fails NotEmitted {
 	let f = c.P.Funcs[fi]
@@ -258,24 +205,14 @@ func unwindFinishFunc(c mut Ctx, fi int, fnSym uint32) option.Option[unwindFuncR
 		}
 		let site = f.UnwindSites[siteIdx]
 		let slotBits = unwindMapSlotBits(f.UnwindSlots, site.LiveLocals)
-		let mut firstRelStart = pc1
 		for ro in callRelOffs {
 			if ro >= pc0 && ro < pc1 {
 				let retOff = ro + uint32(4)
 				sites = sites.Append(unwindSiteRec{fnSym: fnSym, textOff: fnOff, retOff: retOff, slotBits: slotBits})
-				if ro < firstRelStart {
-					firstRelStart = ro
-				}
 			}
 		}
 		if cloPc >= 0 {
 			sites = sites.Append(unwindSiteRec{fnSym: fnSym, textOff: fnOff, retOff: uint32(cloPc), slotBits: slotBits})
-		}
-		if f.Code[site.Ins].Op == mir.OIfaceCall {
-			let ifaceRet = unwindFindCallReg(c.Obj.Text, fnOff, pc0, firstRelStart, c.arch, scratch(*c, 1))
-			if ifaceRet >= 0 {
-				sites = sites.Append(unwindSiteRec{fnSym: fnSym, textOff: fnOff, retOff: uint32(ifaceRet), slotBits: slotBits})
-			}
 		}
 	}
 	if sites.Len() == 0 {
@@ -994,4 +931,79 @@ test unwindTableLayoutAndPool {
 	let w1 = unwindReadU64(bigObj, pOff+8)
 	assert w0 == uint64(1)
 	assert w1 == (uint64(1) << uint64(67-64))
+}
+
+// unwindIfaceProg is a counted Main that calls method get of an interface
+// value while it holds the string of slot 1.
+func unwindIfaceProg() mir.Program {
+	let mut t = mir.NewTable()
+	let gate = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Gate", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t.Gate"})
+	let getSig = mir.FuncFails(&t, []int{}, mir.TInt, []int{})
+	let getFn = mir.FuncFails(&t, []int{gate}, mir.TInt, []int{})
+	let getter = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Getter", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "get", T: getSig, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:t.Getter"})
+	let get = mir.Func{
+		..mir.NewFunc("gateGet", 1, []int{gate, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{..unwindMkIns(mir.OConst, 1, -1, -1, -1), K: 7},
+			unwindMkIns(mir.ORet, -1, 1, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let main = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, gate, getFn, getter, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			unwindMkIns(mir.OStr, 1, 0, -1, -1),
+			unwindMkIns(mir.ORec, 2, -1, -1, -1),
+			unwindMkIns(mir.OFuncRef, 3, 0, -1, -1),
+			mir.Ins{..unwindMkIns(mir.OIfaceMake, 4, 2, -1, -1), Xs: []int{3}},
+			mir.Ins{..unwindMkIns(mir.OIfaceCall, 5, 4, -1, -1), S: "get"},
+			unwindMkIns(mir.OLen, 6, 1, -1, -1),
+			unwindMkIns(mir.OBin, 7, 5, 6, mir.BAdd),
+			unwindMkIns(mir.ORet, -1, 7, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	rc.Insert(mir.Program{Types: t, Funcs: []mir.Func{get, main}, Strs: []string{"held"}, Entry: 1, Globals: []int{}, Inits: []int{}})
+}
+
+// unwindIndirectSites is how many unwind sites of obj return to just after
+// an indirect call instruction (call r64 on x86-64, blr on arm64) with at
+// least one slot live.
+func unwindIndirectSites(obj []byte, arch objfmt.Arch) int fails objfmt.DecodeError {
+	let d = try objfmt.DecodeELF64(obj)
+	let sitesSym = unwindFindSymIdx(d, ".L.nb2.unwind.sites")
+	if sitesSym < 0 {
+		return 0
+	}
+	let sec = d.SymShndx[sitesSym]
+	let from = d.SymValues[sitesSym]
+	let mut n = 0
+	for i, off in d.RelocOffs {
+		if d.RelocSecIdx[i] != sec || off < from || off >= from+d.SymSizes[sitesSym] {
+			continue
+		}
+		let fn = int(d.RelocSyms[i])
+		let ret = int(d.SecOffsets[int(d.SymShndx[fn])]) + int(d.SymValues[fn]) + int(d.RelocAdds[i])
+		let indirect = match arch {
+		case objfmt.ArchX86_64:
+			obj[ret-2] == byte(0xff) && obj[ret-1]&byte(0xf8) == byte(0xd0)
+		case objfmt.ArchARM64:
+			unwindReadU32(obj, ret-4)&uint32(0xfffffc1f) == uint32(0xd63f0000)
+		}
+		if indirect && unwindReadU64(obj, int(d.SecOffsets[int(sec)])+int(off)+8) != uint64(0) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// unwindInterfaceCallHasItsSite: on x86-64 and on arm64 the return PC of an
+// interface call is an unwind site that names what the caller holds, so a
+// stop inside the called operation drops it (agree:stopinblock runs one).
+//
+// Kills mutant 'emit-iface-call-has-no-unwind-site'.
+test unwindInterfaceCallHasItsSite {
+	let p = unwindIfaceProg()
+	let x64 = try objectWithUnique(LinuxAmd64, p, objfmt.NewAmd64Asm, true, true, false, false)
+	let a64 = try objectWithUnique(LinuxArm64, p, objfmt.NewArm64Asm, true, true, false, false)
+	assert try unwindIndirectSites(x64, objfmt.ArchX86_64) == 1
+	assert try unwindIndirectSites(a64, objfmt.ArchARM64) == 1
 }

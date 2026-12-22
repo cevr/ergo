@@ -1,0 +1,294 @@
+import rpc
+import github.com/cevr/ergo/modules/image/api
+import github.com/cevr/ergo/modules/image/api/apiapi
+import github.com/cevr/ergo/modules/image/png
+import github.com/cevr/ergo/modules/image/raster
+import github.com/cevr/ergo/modules/image/resize
+
+// Client is api.Api over the wire: each operation is one call to the
+// server its Conn names. <Op>Checked fails the wire's failures as typed
+// failures: rpc.Unrepresentable for an int the wire cannot carry (an
+// operation that carries one), rpc.Transport for a lost server, a refused
+// call or an answer that is not the contract's. <Op> provides the
+// operation type, whose row cannot name them, so there they are defects.
+type Client { conn rpc.Conn } implements api.Api
+
+// NewClient is the api.Api that conn serves.
+func NewClient(conn rpc.Conn) Client { Client{conn: conn} }
+
+// FactsChecked calls api.Api's Facts on the server; the wire's failures are
+// typed failures.
+func FactsChecked(client Client, file string) png.Info fails api.Unreadable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.FactsRequest{File: file}
+	let text = try rpc.Call(client.conn, "Facts", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Unreadable":
+			let e = try rpc.Decode[api.Unreadable]("failure", f.Text)
+			return e
+		case "NotPNG":
+			let e = try rpc.Decode[png.NotPNG]("failure", f.Text)
+			return e
+		case "BadHeader":
+			let e = try rpc.Decode[png.BadHeader]("failure", f.Text)
+			return e
+		case "BadChunk":
+			let e = try rpc.Decode[png.BadChunk]("failure", f.Text)
+			try exactPngBadChunk(e)
+			return e
+		case "BadCRC":
+			let e = try rpc.Decode[png.BadCRC]("failure", f.Text)
+			try exactPngBadCRC(e)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Facts failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[png.Info]("value", text)
+	try exactPngInfo(v)
+	v
+}
+
+// Facts calls api.Api's Facts on the server, as FactsChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Facts(client Client, file string) png.Info fails api.Unreadable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC {
+	try FactsChecked(client, file) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[png.Info](u)
+	case rpc.Transport as t:
+		return rpc.Lost[png.Info](t)
+	}
+}
+
+// ScaleChecked calls api.Api's Scale on the server; the wire's failures are
+// typed failures.
+func ScaleChecked(client Client, source string, target string, scaling api.Scaling) png.Info fails api.Unreadable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | api.Unwritable | png.MissingChunk | png.BadPalette | png.BadFilter | png.BadData | png.Short | raster.TooLarge | raster.BadBuffer | resize.BadSize | rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.ScaleRequest{Source: source, Target: target, Scaling: scaling}
+	try exactScaleRequest(p)
+	let text = try rpc.Call(client.conn, "Scale", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Unreadable":
+			let e = try rpc.Decode[api.Unreadable]("failure", f.Text)
+			return e
+		case "NotPNG":
+			let e = try rpc.Decode[png.NotPNG]("failure", f.Text)
+			return e
+		case "BadHeader":
+			let e = try rpc.Decode[png.BadHeader]("failure", f.Text)
+			return e
+		case "BadChunk":
+			let e = try rpc.Decode[png.BadChunk]("failure", f.Text)
+			try exactPngBadChunk(e)
+			return e
+		case "BadCRC":
+			let e = try rpc.Decode[png.BadCRC]("failure", f.Text)
+			try exactPngBadCRC(e)
+			return e
+		case "Unwritable":
+			let e = try rpc.Decode[api.Unwritable]("failure", f.Text)
+			return e
+		case "MissingChunk":
+			let e = try rpc.Decode[png.MissingChunk]("failure", f.Text)
+			return e
+		case "BadPalette":
+			let e = try rpc.Decode[png.BadPalette]("failure", f.Text)
+			return e
+		case "BadFilter":
+			let e = try rpc.Decode[png.BadFilter]("failure", f.Text)
+			try exactPngBadFilter(e)
+			return e
+		case "BadData":
+			let e = try rpc.Decode[png.BadData]("failure", f.Text)
+			try exactPngBadData(e)
+			return e
+		case "Short":
+			let e = try rpc.Decode[png.Short]("failure", f.Text)
+			try exactPngShort(e)
+			return e
+		case "TooLarge":
+			let e = try rpc.Decode[raster.TooLarge]("failure", f.Text)
+			try exactRasterTooLarge(e)
+			return e
+		case "BadBuffer":
+			let e = try rpc.Decode[raster.BadBuffer]("failure", f.Text)
+			try exactRasterBadBuffer(e)
+			return e
+		case "BadSize":
+			let e = try rpc.Decode[resize.BadSize]("failure", f.Text)
+			try exactResizeBadSize(e)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Scale failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[png.Info]("value", text)
+	try exactPngInfo(v)
+	v
+}
+
+// Scale calls api.Api's Scale on the server, as ScaleChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Scale(client Client, source string, target string, scaling api.Scaling) png.Info fails api.Unreadable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | api.Unwritable | png.MissingChunk | png.BadPalette | png.BadFilter | png.BadData | png.Short | raster.TooLarge | raster.BadBuffer | resize.BadSize {
+	try ScaleChecked(client, source, target, scaling) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[png.Info](u)
+	case rpc.Transport as t:
+		return rpc.Lost[png.Info](t)
+	}
+}
+
+// TurnChecked calls api.Api's Turn on the server; the wire's failures are
+// typed failures.
+func TurnChecked(client Client, source string, target string, turning api.Turning) png.Info fails api.Unreadable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | api.Unwritable | png.MissingChunk | png.BadPalette | png.BadFilter | png.BadData | png.Short | raster.TooLarge | raster.BadBuffer | rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.TurnRequest{Source: source, Target: target, Turning: turning}
+	let text = try rpc.Call(client.conn, "Turn", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Unreadable":
+			let e = try rpc.Decode[api.Unreadable]("failure", f.Text)
+			return e
+		case "NotPNG":
+			let e = try rpc.Decode[png.NotPNG]("failure", f.Text)
+			return e
+		case "BadHeader":
+			let e = try rpc.Decode[png.BadHeader]("failure", f.Text)
+			return e
+		case "BadChunk":
+			let e = try rpc.Decode[png.BadChunk]("failure", f.Text)
+			try exactPngBadChunk(e)
+			return e
+		case "BadCRC":
+			let e = try rpc.Decode[png.BadCRC]("failure", f.Text)
+			try exactPngBadCRC(e)
+			return e
+		case "Unwritable":
+			let e = try rpc.Decode[api.Unwritable]("failure", f.Text)
+			return e
+		case "MissingChunk":
+			let e = try rpc.Decode[png.MissingChunk]("failure", f.Text)
+			return e
+		case "BadPalette":
+			let e = try rpc.Decode[png.BadPalette]("failure", f.Text)
+			return e
+		case "BadFilter":
+			let e = try rpc.Decode[png.BadFilter]("failure", f.Text)
+			try exactPngBadFilter(e)
+			return e
+		case "BadData":
+			let e = try rpc.Decode[png.BadData]("failure", f.Text)
+			try exactPngBadData(e)
+			return e
+		case "Short":
+			let e = try rpc.Decode[png.Short]("failure", f.Text)
+			try exactPngShort(e)
+			return e
+		case "TooLarge":
+			let e = try rpc.Decode[raster.TooLarge]("failure", f.Text)
+			try exactRasterTooLarge(e)
+			return e
+		case "BadBuffer":
+			let e = try rpc.Decode[raster.BadBuffer]("failure", f.Text)
+			try exactRasterBadBuffer(e)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Turn failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[png.Info]("value", text)
+	try exactPngInfo(v)
+	v
+}
+
+// Turn calls api.Api's Turn on the server, as TurnChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Turn(client Client, source string, target string, turning api.Turning) png.Info fails api.Unreadable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | api.Unwritable | png.MissingChunk | png.BadPalette | png.BadFilter | png.BadData | png.Short | raster.TooLarge | raster.BadBuffer {
+	try TurnChecked(client, source, target, turning) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[png.Info](u)
+	case rpc.Transport as t:
+		return rpc.Lost[png.Info](t)
+	}
+}
+
+// CropChecked calls api.Api's Crop on the server; the wire's failures are
+// typed failures.
+func CropChecked(client Client, source string, target string, rect raster.Rect) png.Info fails api.Unreadable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | api.Unwritable | png.MissingChunk | png.BadPalette | png.BadFilter | png.BadData | png.Short | raster.TooLarge | raster.BadBuffer | resize.BadSize | raster.OutOfBounds | rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.CropRequest{Source: source, Target: target, Rect: rect}
+	try exactCropRequest(p)
+	let text = try rpc.Call(client.conn, "Crop", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "Unreadable":
+			let e = try rpc.Decode[api.Unreadable]("failure", f.Text)
+			return e
+		case "NotPNG":
+			let e = try rpc.Decode[png.NotPNG]("failure", f.Text)
+			return e
+		case "BadHeader":
+			let e = try rpc.Decode[png.BadHeader]("failure", f.Text)
+			return e
+		case "BadChunk":
+			let e = try rpc.Decode[png.BadChunk]("failure", f.Text)
+			try exactPngBadChunk(e)
+			return e
+		case "BadCRC":
+			let e = try rpc.Decode[png.BadCRC]("failure", f.Text)
+			try exactPngBadCRC(e)
+			return e
+		case "Unwritable":
+			let e = try rpc.Decode[api.Unwritable]("failure", f.Text)
+			return e
+		case "MissingChunk":
+			let e = try rpc.Decode[png.MissingChunk]("failure", f.Text)
+			return e
+		case "BadPalette":
+			let e = try rpc.Decode[png.BadPalette]("failure", f.Text)
+			return e
+		case "BadFilter":
+			let e = try rpc.Decode[png.BadFilter]("failure", f.Text)
+			try exactPngBadFilter(e)
+			return e
+		case "BadData":
+			let e = try rpc.Decode[png.BadData]("failure", f.Text)
+			try exactPngBadData(e)
+			return e
+		case "Short":
+			let e = try rpc.Decode[png.Short]("failure", f.Text)
+			try exactPngShort(e)
+			return e
+		case "TooLarge":
+			let e = try rpc.Decode[raster.TooLarge]("failure", f.Text)
+			try exactRasterTooLarge(e)
+			return e
+		case "BadBuffer":
+			let e = try rpc.Decode[raster.BadBuffer]("failure", f.Text)
+			try exactRasterBadBuffer(e)
+			return e
+		case "BadSize":
+			let e = try rpc.Decode[resize.BadSize]("failure", f.Text)
+			try exactResizeBadSize(e)
+			return e
+		case "OutOfBounds":
+			let e = try rpc.Decode[raster.OutOfBounds]("failure", f.Text)
+			try exactRasterOutOfBounds(e)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Crop failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[png.Info]("value", text)
+	try exactPngInfo(v)
+	v
+}
+
+// Crop calls api.Api's Crop on the server, as CropChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Crop(client Client, source string, target string, rect raster.Rect) png.Info fails api.Unreadable | png.NotPNG | png.BadHeader | png.BadChunk | png.BadCRC | api.Unwritable | png.MissingChunk | png.BadPalette | png.BadFilter | png.BadData | png.Short | raster.TooLarge | raster.BadBuffer | resize.BadSize | raster.OutOfBounds {
+	try CropChecked(client, source, target, rect) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[png.Info](u)
+	case rpc.Transport as t:
+		return rpc.Lost[png.Info](t)
+	}
+}

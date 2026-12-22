@@ -12,6 +12,13 @@ work rm wf10/ws1
 
 The base is `WORK_BASE` when it is set (a relative one stays relative, so the paths the tool prints are relative too); else the base of the workspace the working folder is in, or the first folder up with a `.git`. `WORK_NOW`, a Unix second, fixes the clock. The list of bases is in `XDG_DATA_HOME/work` (else `~/.local/share/work`; a case's `HOME` is its folder).
 
+Two more binaries serve the same Api, over the same providers and the same base:
+
+- `cmd/work-mcp/main.ergo`: the Api's generated MCP tools (`workmcp`) on stdin and stdout, with the law `ToolsAnswerAsTheApi`.
+- `cmd/work-server/main.ergo`: the Api over HTTP, the generated Effect RPC server (`workrpc`) at `/rpc` and `/health`, with the law `RouteServesTheApi`. It listens on `127.0.0.1` unless `-addr` says otherwise, and a caller may run every operation.
+
+`ambient` reads what the three take from the process: the base, its storage home, the data folder and the clock. Each `main.ergo` chooses its own providers.
+
 ## Cases
 
 Each case's `setup.sh` makes a Git base (and, where the command reads them, a registry and workspaces written by hand: the registry is plain text) in the case's folder, and the case runs one command with `WORK_BASE=base` and `WORK_NOW=1000`.
