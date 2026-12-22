@@ -1,0 +1,5 @@
+import io
+
+func show() needs io.Console { io.Console.Println("v") }
+
+func main() needs io.Console { show() }

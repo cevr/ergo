@@ -1,0 +1,6 @@
+import io
+
+func main() needs io.Console {
+	let n = 3
+	io.Console.Println("v \(n)")
+}

@@ -1,0 +1,56 @@
+import queue
+import scope
+import task
+import time
+
+func slept(n int, marks queue.Queue[int], gate queue.Queue[int], wait duration) int fails queue.Closed needs time.Scheduler {
+	for i in 0..n {
+		scope.OnExit() {
+			marks.Push(i) catch {
+			case queue.Closed:
+			}
+		}
+	}
+	try gate.Pop()
+	time.Scheduler.Sleep(wait)
+	1
+}
+
+func body(w int, d int, c int) string fails queue.Closed {
+	let m = time.NewManual(int64(0))
+	let marks = queue.New[int](1)
+	let gate = queue.New[int](1)
+	with context { time.Scheduler: m } {
+		let t = task.Go() { try slept(0, marks, gate, time.Times(1ms, w)) }
+		try gate.Push(0)
+		for m.Sleepers() == 0 {
+		}
+		let a = task.StopAfter(t, time.Times(1ms, d))
+		m.Advance(time.Times(1ms, c))
+		let armed = a.Cancel()
+		for _ in 0..0 {
+			m.Advance(1ms)
+		}
+		let gave = match task.ExitOf(t) {
+		case task.Done[int]:
+			"done"
+		case task.Stopped:
+			"stopped"
+		case _:
+			"other"
+		}
+		"\(gave) \(armed) \(marks.Len()) "
+	}
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	for _ in 0..1 {
+		let one = body(6, 1, 1) catch {
+		case queue.Closed:
+			"closed"
+		}
+		out = out + one
+	}
+	out
+}

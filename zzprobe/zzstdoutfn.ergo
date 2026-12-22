@@ -1,0 +1,7 @@
+import io
+
+func show(n int) needs io.Stdout { io.Stdout.Println("v \(n)") }
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } { show(3) }
+}

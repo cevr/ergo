@@ -1,0 +1,23 @@
+import sync
+import task
+import testing
+import time
+
+func ask(n int) needs time.Scheduler { time.Scheduler.Sleep(1h) }
+
+func run(n int) string {
+let log = sync.NewRef[string]("")
+
+
+with context { time.Scheduler: testing.NewVirtualClock(0) } {
+let t = task.Go() {
+ask(n)
+log.Update(func(l string) string { l + "AFTER\n" })
+}
+time.Scheduler.Sleep(1ns)
+t.Stop()
+"\(log.Get())stopped \(n)\n"
+}
+}
+
+func Main(argc int) string { run(argc) }

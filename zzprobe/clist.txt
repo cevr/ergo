@@ -1,0 +1,4 @@
+zzconsolefn=zzprobe/zzconsolefn.ergo
+zzconsoledirect=zzprobe/zzconsoledirect.ergo
+zzconsolelit=zzprobe/zzconsolelit.ergo
+zzstdoutfn=zzprobe/zzstdoutfn.ergo

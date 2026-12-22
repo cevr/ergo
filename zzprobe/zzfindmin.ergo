@@ -1,0 +1,26 @@
+import task
+import time
+
+func Main(argc int) string {
+	let m = time.NewManual(int64(0))
+	with context { time.Scheduler: m } {
+		let t = task.Go() {
+			time.Scheduler.Sleep(5s)
+			1
+		}
+		for m.Sleepers() == 0 {
+		}
+		let a = task.StopAfter(t, 2s)
+		m.Advance(2s)
+		
+		let gave = match task.ExitOf(t) {
+		case task.Done[int]:
+			"done"
+		case task.Stopped:
+			"stopped"
+		case _:
+			"other"
+		}
+		"\(gave) \(a.Cancel())\n"
+	}
+}

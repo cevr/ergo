@@ -1,0 +1,1012 @@
+import bits
+import compiler/nativert
+import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/objfmt
+import exec
+import fs
+import option
+import os
+import slices
+import strings
+
+// ErgoDropSlot.drop_kind constants matching compiler/nativert/ergo_unwind.h.
+let unwindDropRc = uint32(0)
+let unwindDropDesc = uint32(1)
+let unwindDropHandle = uint32(2)
+let unwindDropMap = uint32(3)
+let unwindDropClosure = uint32(4)
+
+// unwindDropSlotRec is one counted stack local's drop descriptor before
+// serialization into ErgoDropSlot (16 bytes).
+type unwindDropSlotRec {
+	fpOff    int,
+	dropKind uint32,
+	descSym  uint32,
+}
+
+// unwindSiteRec is one return-PC site within a function before bitset
+// packing and sorting into ErgoUnwindSite (16 bytes).
+type unwindSiteRec {
+	fnSym    uint32,
+	textOff  uint32,
+	retOff   uint32,
+	slotBits []int,
+}
+
+// unwindFuncRec holds one function's collected unwind slots and sites.
+type unwindFuncRec {
+	fnSym   uint32,
+	textOff uint32,
+	codeLen uint32,
+	slots   []unwindDropSlotRec,
+	sites   []unwindSiteRec,
+}
+
+// unwindFlatFunc is one sorted ErgoUnwindFunc entry ready to serialize.
+type unwindFlatFunc {
+	fnSym      uint32,
+	textOff    uint32,
+	codeLen    uint32,
+	slotsFirst uint32,
+	slotsLen   uint16,
+}
+
+// unwindFlatSite is one sorted ErgoUnwindSite entry ready to serialize.
+type unwindFlatSite {
+	fnSym    uint32,
+	textOff  uint32,
+	retOff   uint32,
+	liveBits uint64,
+}
+
+// unwindBuildSiteMap builds a map from MIR instruction index to index in
+// f.UnwindSites (or -1 when ins is not an unwind site).
+func unwindBuildSiteMap(f mir.Func, codeLen int) []int {
+	let mut m = []int{-1}.Repeat(codeLen)
+	for si, s in f.UnwindSites {
+		if s.Ins >= 0 && s.Ins < codeLen {
+			m[s.Ins] = si
+		}
+	}
+	m
+}
+
+// unwindResetFunc clears per-function unwind span tracking in c.
+func unwindResetFunc(c mut Ctx) {
+	c.tdSyms = c.tdSyms.Put(".uw.n", 0)
+	c.tdSyms = c.tdSyms.Put(".uw.clo", -1)
+}
+
+// unwindClearClo clears the recorded CallReg offset before emitting one
+// instruction.
+func unwindClearClo(c mut Ctx) {
+	c.tdSyms = c.tdSyms.Put(".uw.clo", -1)
+}
+
+// unwindRecordClo records the return-PC code offset right after an
+// indirect closure call (e.CallReg) inside the current instruction.
+func unwindRecordClo(c mut Ctx, pc uint32) {
+	c.tdSyms = c.tdSyms.Put(".uw.clo", int(pc))
+}
+
+// unwindRecordSpan records the emitted code range [pc0, pc1) (and any
+// CallReg return PC) for UnwindSite siteIdx of the current function.
+func unwindRecordSpan(c mut Ctx, siteIdx int, pc0 uint32, pc1 uint32) {
+	let n = tdLookup(*c, ".uw.n")
+	let k = if n < 0 { 0 } else { n }
+	c.tdSyms = c.tdSyms.Put(".uw.s.\(k).i", siteIdx)
+	c.tdSyms = c.tdSyms.Put(".uw.s.\(k).0", int(pc0))
+	c.tdSyms = c.tdSyms.Put(".uw.s.\(k).1", int(pc1))
+	c.tdSyms = c.tdSyms.Put(".uw.s.\(k).c", tdLookup(*c, ".uw.clo"))
+	c.tdSyms = c.tdSyms.Put(".uw.n", k+1)
+}
+
+// unwindDropInfo returns (drop_kind, descSym) for counted MIR type ty.
+func unwindDropInfo(c mut Ctx, ty int) (uint32, uint32) fails NotEmitted {
+	let lt = c.P.Types.Types[ty]
+	let k = lt.Kind
+	if k == mir.KHandle {
+		return (unwindDropHandle, uint32(0))
+	}
+	if k == mir.KFunc {
+		return (unwindDropClosure, uint32(0))
+	}
+	if k == mir.KMap {
+		return (unwindDropMap, uint32(0))
+	}
+	if k == mir.KString {
+		return (unwindDropRc, uint32(0))
+	}
+	if k == mir.KSlice {
+		let et = c.P.Types.Types[lt.Elem]
+		if !et.Desc.Drop {
+			return (unwindDropRc, uint32(0))
+		}
+		let dSym = try TypeDescSym(c, ty)
+		return (unwindDropDesc, dSym)
+	}
+	let dSym = try TypeDescSym(c, ty)
+	(unwindDropDesc, dSym)
+}
+
+// unwindMapSlotBits maps live counted local indices to bit positions in
+// unwindSlots (ascending local indices).
+func unwindMapSlotBits(unwindSlots []int, liveLocals []int) []int {
+	let mut out = []int{}
+	let mut si = 0
+	let sn = unwindSlots.Len()
+	for l in liveLocals {
+		for si < sn && unwindSlots[si] < l {
+			si = si + 1
+		}
+		if si < sn && unwindSlots[si] == l {
+			out = out.Append(si)
+		} else {
+			let idx = slices.Index(unwindSlots, l)
+			if idx >= 0 {
+				out = out.Append(idx)
+			}
+		}
+	}
+	out
+}
+
+// unwindCallRegPat returns the exact machine-code bytes of e.CallReg(r)
+// for arch.
+func unwindCallRegPat(arch objfmt.Arch, r uint8) []byte {
+	match arch {
+	case objfmt.ArchX86_64:
+		let mut a = objfmt.NewAmd64Asm()
+		a.CallReg(r)
+		let (bs, _) = a.Finish() catch {
+		case objfmt.UndefinedLabel | objfmt.Unencodable:
+			return []byte{}
+		}
+		bs
+	case objfmt.ArchARM64:
+		let mut a = objfmt.NewArm64Asm()
+		a.CallReg(r)
+		let (bs, _) = a.Finish() catch {
+		case objfmt.UndefinedLabel | objfmt.Unencodable:
+			return []byte{}
+		}
+		bs
+	}
+}
+
+// unwindFindCallReg locates CallReg(fnReg) in text[fnOff+startOff : fnOff+endOff]
+// and returns its return-PC offset relative to fnOff, or -1 if not found.
+func unwindFindCallReg(text []byte, fnOff uint32, startOff uint32, endOff uint32, arch objfmt.Arch, fnReg uint8) int {
+	let pat = unwindCallRegPat(arch, fnReg)
+	let pn = pat.Len()
+	if pn == 0 || endOff <= startOff {
+		return -1
+	}
+	let step = match arch {
+	case objfmt.ArchARM64:
+		4
+	case objfmt.ArchX86_64:
+		1
+	}
+	let lo = int(fnOff) + int(startOff)
+	let hi = int(fnOff) + int(endOff)
+	let mut at = lo
+	for at+pn <= hi {
+		let mut eq = true
+		for j in 0..pn {
+			if text[at+j] != pat[j] {
+				eq = false
+			}
+		}
+		if eq {
+			return (at - int(fnOff)) + pn
+		}
+		at = at + step
+	}
+	-1
+}
+
+// unwindFinishFunc collects slots and return-PC sites for placed function fi.
+func unwindFinishFunc(c mut Ctx, fi int, fnSym uint32) option.Option[unwindFuncRec] fails NotEmitted {
+	let f = c.P.Funcs[fi]
+	if f.UnwindSlots.Len() == 0 || f.UnwindSites.Len() == 0 {
+		return option.None
+	}
+	let nSpans = tdLookup(*c, ".uw.n")
+	if nSpans <= 0 {
+		return option.None
+	}
+	let fnOff = uint32(c.Obj.SymValue[int(fnSym)])
+	let fnSize = uint32(c.Obj.SymSize[int(fnSym)])
+	let mut slots = []unwindDropSlotRec{}
+	for l in f.UnwindSlots {
+		let fpOff = slotOff(c.homes[l])
+		let (dk, dSym) = try unwindDropInfo(c, f.Locals[l])
+		slots = slots.Append(unwindDropSlotRec{fpOff: fpOff, dropKind: dk, descSym: dSym})
+	}
+	// Collect RelocCall offsets inside this function (scanning backwards from
+	// the end of RelocSec where place() just appended fi's relocations).
+	let mut callRelOffsRev = []uint32{}
+	let mut ri = c.Obj.RelocSec.Len() - 1
+	for ri >= 0 {
+		if c.Obj.RelocSec[ri] == objfmt.SecText {
+			let ro = c.Obj.RelocOff[ri]
+			if ro < fnOff {
+				break
+			}
+			if ro < fnOff+fnSize && c.Obj.RelocKind[ri] == objfmt.RelocCall {
+				callRelOffsRev = callRelOffsRev.Append(ro - fnOff)
+			}
+		}
+		ri = ri - 1
+	}
+	let mut callRelOffs = []uint32{}
+	let mut rj = callRelOffsRev.Len() - 1
+	for rj >= 0 {
+		callRelOffs = callRelOffs.Append(callRelOffsRev[rj])
+		rj = rj - 1
+	}
+	let mut sites = []unwindSiteRec{}
+	for k in 0..nSpans {
+		let siteIdx = tdLookup(*c, ".uw.s.\(k).i")
+		let pc0 = uint32(tdLookup(*c, ".uw.s.\(k).0"))
+		let pc1 = uint32(tdLookup(*c, ".uw.s.\(k).1"))
+		let cloPc = tdLookup(*c, ".uw.s.\(k).c")
+		if siteIdx < 0 || siteIdx >= f.UnwindSites.Len() {
+			continue
+		}
+		let site = f.UnwindSites[siteIdx]
+		let slotBits = unwindMapSlotBits(f.UnwindSlots, site.LiveLocals)
+		let mut firstRelStart = pc1
+		let zzBefore = sites.Len()
+		let mut zzReloc = 0
+		for ro in callRelOffs {
+			if ro >= pc0 && ro < pc1 {
+				zzReloc = zzReloc + 1
+			}
+		}
+		for ro in callRelOffs {
+			if ro >= pc0 && ro < pc1 {
+				let retOff = ro + uint32(4)
+				sites = sites.Append(unwindSiteRec{fnSym: fnSym, textOff: fnOff, retOff: retOff, slotBits: slotBits})
+				if ro < firstRelStart {
+					firstRelStart = ro
+				}
+			}
+		}
+		if cloPc >= 0 {
+			sites = sites.Append(unwindSiteRec{fnSym: fnSym, textOff: fnOff, retOff: uint32(cloPc), slotBits: slotBits})
+		}
+		if f.Code[site.Ins].Op == mir.OIfaceCall {
+			let ifaceRet = unwindFindCallReg(c.Obj.Text, fnOff, pc0, firstRelStart, c.arch, scratch(*c, 1))
+			if ifaceRet >= 0 {
+				sites = sites.Append(unwindSiteRec{fnSym: fnSym, textOff: fnOff, retOff: uint32(ifaceRet), slotBits: slotBits})
+			}
+		}
+		if f.Code[site.Ins].Op == mir.OIfaceCall {
+			let mut tys = ""
+			for l in site.LiveLocals {
+				tys = tys + " " + c.P.Types.Types[f.Locals[l]].Name
+			}
+			let zzk = if sites.Len()-zzBefore > zzReloc { "HIT" } else { "MISS" }
+			let _ = c.Obj.AppendRodataBytes("UWIFACE \(zzk) \(f.Name) \(f.Code[site.Ins].S) live:\(tys);\n".Bytes(), uint32(1))
+		}
+	}
+	if sites.Len() == 0 {
+		return option.None
+	}
+	option.Some{unwindFuncRec{fnSym: fnSym, textOff: fnOff, codeLen: fnSize, slots: slots, sites: sites}}
+}
+
+func unwindPutU16(bs []byte, v uint16) []byte {
+	let mut out = bs
+	out = out.Append(byte(v & uint16(0xff)))
+	out = out.Append(byte((v >> uint16(8)) & uint16(0xff)))
+	out
+}
+
+func unwindPutU32(bs []byte, v uint32) []byte {
+	let mut out = bs
+	out = out.Append(byte(v & uint32(0xff)))
+	out = out.Append(byte((v >> uint32(8)) & uint32(0xff)))
+	out = out.Append(byte((v >> uint32(16)) & uint32(0xff)))
+	out = out.Append(byte((v >> uint32(24)) & uint32(0xff)))
+	out
+}
+
+func unwindPutI32(bs []byte, v int) []byte {
+	unwindPutU32(bs, uint32(bits.Unsigned64(int64(v))&uint64(0xffffffff)))
+}
+
+func unwindPutU64(bs []byte, v uint64) []byte {
+	let mut out = bs
+	out = unwindPutU32(out, uint32(v&uint64(0xffffffff)))
+	out = unwindPutU32(out, uint32(v>>uint64(32)))
+	out
+}
+
+// unwindSortFuncs sorts funcs by ascending textOff (bottom-up merge sort).
+func unwindSortFuncs(xs []unwindFuncRec) []unwindFuncRec {
+	let n = xs.Len()
+	if n <= 1 {
+		return xs
+	}
+	let mut a = xs
+	let mut w = uint64(1)
+	for w < uint64(n) {
+		let iw = int(w)
+		let mut out = []unwindFuncRec{}
+		let mut lo = 0
+		for lo < n {
+			let mid = if lo+iw < n { lo + iw } else { n }
+			let hi = if lo+2*iw < n { lo + 2*iw } else { n }
+			let mut i = lo
+			let mut j = mid
+			for i < mid && j < hi {
+				if a[i].textOff <= a[j].textOff {
+					out = out.Append(a[i])
+					i = i + 1
+				} else {
+					out = out.Append(a[j])
+					j = j + 1
+				}
+			}
+			for i < mid {
+				out = out.Append(a[i])
+				i = i + 1
+			}
+			for j < hi {
+				out = out.Append(a[j])
+				j = j + 1
+			}
+			lo = lo + 2*iw
+		}
+		a = out
+		w = w * uint64(2)
+	}
+	a
+}
+
+// unwindSortSites sorts sites by ascending textOff + retOff and removes
+// duplicate PCs (bottom-up merge sort).
+func unwindSortSites(xs []unwindFlatSite) []unwindFlatSite {
+	let n = xs.Len()
+	if n <= 1 {
+		return xs
+	}
+	let mut a = xs
+	let mut w = uint64(1)
+	for w < uint64(n) {
+		let iw = int(w)
+		let mut out = []unwindFlatSite{}
+		let mut lo = 0
+		for lo < n {
+			let mid = if lo+iw < n { lo + iw } else { n }
+			let hi = if lo+2*iw < n { lo + 2*iw } else { n }
+			let mut i = lo
+			let mut j = mid
+			for i < mid && j < hi {
+				let ki = uint64(a[i].textOff) + uint64(a[i].retOff)
+				let kj = uint64(a[j].textOff) + uint64(a[j].retOff)
+				if ki <= kj {
+					out = out.Append(a[i])
+					i = i + 1
+				} else {
+					out = out.Append(a[j])
+					j = j + 1
+				}
+			}
+			for i < mid {
+				out = out.Append(a[i])
+				i = i + 1
+			}
+			for j < hi {
+				out = out.Append(a[j])
+				j = j + 1
+			}
+			lo = lo + 2*iw
+		}
+		a = out
+		w = w * uint64(2)
+	}
+	let mut dedup = []unwindFlatSite{}
+	let mut prev = uint64(0)
+	let mut have = false
+	for s in a {
+		let k = uint64(s.textOff) + uint64(s.retOff)
+		if !have || k != prev {
+			dedup = dedup.Append(s)
+			prev = k
+			have = true
+		}
+	}
+	dedup
+}
+
+// unwindEmitEmptyTable emits a zero 48-byte ErgoUnwindTable in .rodata.
+func unwindEmitEmptyTable(c mut Ctx) uint32 {
+	let prev = tdLookup(*c, ".uw.empty")
+	if prev >= 0 {
+		return uint32(prev)
+	}
+	let mut bs = []byte{}
+	for _ in 0..48 {
+		bs = bs.Append(byte(0))
+	}
+	let off = c.Obj.AppendRodataBytes(bs, uint32(8))
+	let sym = c.Obj.AddLocalRodata(".L.nb2.unwind.table", uint64(off), uint64(48))
+	tdRemember(c, ".uw.empty", sym)
+	sym
+}
+
+// unwindEmitTable serializes ErgoDropSlot[], ErgoUnwindFunc[], ErgoUnwindSite[],
+// the >63-slot bitvec overflow pool, and the ErgoUnwindTable header matching
+// compiler/nativert/ergo_unwind.h byte-for-byte, and returns the table symbol.
+func unwindEmitTable(c mut Ctx, funcsIn []unwindFuncRec) uint32 fails NotEmitted {
+	if funcsIn.Len() == 0 {
+		return unwindEmitEmptyTable(c)
+	}
+	let funcs = unwindSortFuncs(funcsIn)
+	let mut allSlots = []unwindDropSlotRec{}
+	let mut flatFuncs = []unwindFlatFunc{}
+	let mut flatSites = []unwindFlatSite{}
+	let mut poolWords = []uint64{}
+	for f in funcs {
+		let sLen = f.slots.Len()
+		if sLen > 65535 {
+			return refuse(*c, "unwind", "function exceeds 65535 counted unwind slots")
+		}
+		let slotsFirst = uint32(allSlots.Len())
+		for sl in f.slots {
+			allSlots = allSlots.Append(sl)
+		}
+		flatFuncs = flatFuncs.Append(unwindFlatFunc{
+			fnSym:      f.fnSym,
+			textOff:    f.textOff,
+			codeLen:    f.codeLen,
+			slotsFirst: slotsFirst,
+			slotsLen:   uint16(sLen),
+		})
+		for s in f.sites {
+			let mut liveBits = uint64(0)
+			if sLen <= 63 {
+				for b in s.slotBits {
+					if b >= 0 && b < sLen {
+						liveBits = liveBits | (uint64(1) << uint64(b))
+					}
+				}
+			} else {
+				let nWords = (sLen + 63) / 64
+				let poolAt = poolWords.Len()
+				let mut ws = []uint64{uint64(0)}.Repeat(nWords)
+				for b in s.slotBits {
+					if b >= 0 && b < sLen {
+						let wi = b / 64
+						let bi = b % 64
+						ws[wi] = ws[wi] | (uint64(1) << uint64(bi))
+					}
+				}
+				for w in ws {
+					poolWords = poolWords.Append(w)
+				}
+				liveBits = (uint64(1) << uint64(63)) | uint64(poolAt)
+			}
+			flatSites = flatSites.Append(unwindFlatSite{
+				fnSym:    s.fnSym,
+				textOff:  s.textOff,
+				retOff:   s.retOff,
+				liveBits: liveBits,
+			})
+		}
+	}
+	let sortedSites = unwindSortSites(flatSites)
+
+	// 1. pool (uint64[]) in .rodata (no relocations).
+	let mut poolSym = uint32(0)
+	if poolWords.Len() > 0 {
+		let mut bs = []byte{}
+		for w in poolWords {
+			bs = unwindPutU64(bs, w)
+		}
+		let off = c.Obj.AppendRodataBytes(bs, uint32(8))
+		poolSym = c.Obj.AddLocalRodata(".L.nb2.unwind.pool", uint64(off), uint64(bs.Len()))
+	}
+
+	// 2. slots (ErgoDropSlot[]: 16 bytes each).
+	let mut slotsSym = uint32(0)
+	if allSlots.Len() > 0 {
+		let mut hasReloc = false
+		let mut bs = []byte{}
+		for sl in allSlots {
+			bs = unwindPutI32(bs, sl.fpOff)
+			bs = unwindPutU32(bs, sl.dropKind)
+			bs = unwindPutU64(bs, uint64(0))
+			if sl.descSym != uint32(0) {
+				hasReloc = true
+			}
+		}
+		if hasReloc {
+			let off = c.Obj.AppendDataBytes(bs, uint32(8))
+			slotsSym = c.Obj.AddLocalData(".L.nb2.unwind.slots", uint64(off), uint64(bs.Len()))
+			for i, sl in allSlots {
+				if sl.descSym != uint32(0) {
+					c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: off + uint32(16*i+8), Kind: objfmt.RelocAbs64, Sym: sl.descSym, Addend: uint64(0)})
+				}
+			}
+		} else {
+			let off = c.Obj.AppendRodataBytes(bs, uint32(8))
+			slotsSym = c.Obj.AddLocalRodata(".L.nb2.unwind.slots", uint64(off), uint64(bs.Len()))
+		}
+	}
+
+	// 3. funcs (ErgoUnwindFunc[]: 24 bytes each).
+	let mut funcsSym = uint32(0)
+	if flatFuncs.Len() > 0 {
+		let mut bs = []byte{}
+		for _ in flatFuncs {
+			bs = unwindPutU64(bs, uint64(0))
+			bs = unwindPutU64(bs, uint64(0))
+			bs = unwindPutU32(bs, uint32(0))
+			bs = unwindPutU16(bs, uint16(0))
+			bs = unwindPutU16(bs, uint16(0))
+		}
+		let off = c.Obj.AppendDataBytes(bs, uint32(8))
+		funcsSym = c.Obj.AddLocalData(".L.nb2.unwind.funcs", uint64(off), uint64(bs.Len()))
+		let mut cur = 0
+		for i, ff in flatFuncs {
+			let mut rec = []byte{}
+			rec = unwindPutU64(rec, uint64(0))
+			rec = unwindPutU64(rec, uint64(0))
+			rec = unwindPutU32(rec, ff.slotsFirst)
+			rec = unwindPutU16(rec, ff.slotsLen)
+			rec = unwindPutU16(rec, uint16(0))
+			for j in 0..24 {
+				c.Obj.Data[int(off)+cur+j] = rec[j]
+			}
+			c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: off + uint32(24*i), Kind: objfmt.RelocAbs64, Sym: ff.fnSym, Addend: uint64(0)})
+			c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: off + uint32(24*i+8), Kind: objfmt.RelocAbs64, Sym: ff.fnSym, Addend: uint64(ff.codeLen)})
+			cur = cur + 24
+		}
+	}
+
+	// 4. sites (ErgoUnwindSite[]: 16 bytes each).
+	let mut sitesSym = uint32(0)
+	if sortedSites.Len() > 0 {
+		let mut bs = []byte{}
+		for ss in sortedSites {
+			bs = unwindPutU64(bs, uint64(0))
+			bs = unwindPutU64(bs, ss.liveBits)
+		}
+		let off = c.Obj.AppendDataBytes(bs, uint32(8))
+		sitesSym = c.Obj.AddLocalData(".L.nb2.unwind.sites", uint64(off), uint64(bs.Len()))
+		for i, ss in sortedSites {
+			c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: off + uint32(16*i), Kind: objfmt.RelocAbs64, Sym: ss.fnSym, Addend: uint64(ss.retOff)})
+		}
+	}
+
+	// 5. ErgoUnwindTable header (48 bytes).
+	let mut tbl = []byte{}
+	tbl = unwindPutU64(tbl, uint64(0))
+	tbl = unwindPutU64(tbl, uint64(0))
+	tbl = unwindPutU64(tbl, uint64(0))
+	tbl = unwindPutU64(tbl, uint64(0))
+	tbl = unwindPutU32(tbl, uint32(allSlots.Len()))
+	tbl = unwindPutU32(tbl, uint32(flatFuncs.Len()))
+	tbl = unwindPutU32(tbl, uint32(sortedSites.Len()))
+	tbl = unwindPutU32(tbl, uint32(poolWords.Len()))
+	let tblOff = c.Obj.AppendDataBytes(tbl, uint32(8))
+	let tblSym = c.Obj.AddLocalData(".L.nb2.unwind.table", uint64(tblOff), uint64(48))
+	if slotsSym != uint32(0) {
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: tblOff + uint32(0), Kind: objfmt.RelocAbs64, Sym: slotsSym, Addend: uint64(0)})
+	}
+	if funcsSym != uint32(0) {
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: tblOff + uint32(8), Kind: objfmt.RelocAbs64, Sym: funcsSym, Addend: uint64(0)})
+	}
+	if sitesSym != uint32(0) {
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: tblOff + uint32(16), Kind: objfmt.RelocAbs64, Sym: sitesSym, Addend: uint64(0)})
+	}
+	if poolSym != uint32(0) {
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: tblOff + uint32(24), Kind: objfmt.RelocAbs64, Sym: poolSym, Addend: uint64(0)})
+	}
+	tblSym
+}
+
+// unwindEmitRegister emits one call to ergo_unwind_register(&table) in
+// entryMainWith before package lets run, saving/restoring argc in args[0].
+func unwindEmitRegister[E objfmt.Emitter](c mut Ctx, e mut E, flush bool) fails NotEmitted {
+	if !flush {
+		return
+	}
+	let mut sym = tdLookup(*c, ".uw.table")
+	if sym < 0 {
+		sym = int(unwindEmitEmptyTable(c))
+		tdRemember(c, ".uw.table", uint32(sym))
+	}
+	e.Store(c.regs.args[0], c.regs.frame, -8, 8)
+	e.AddrSym(c.regs.args[0], uint32(sym), uint64(0))
+	e.Call(rtSym(c, "ergo_unwind_register"))
+	e.Load(c.regs.args[0], c.regs.frame, -8, 8, false)
+}
+
+func unwindMkIns(op uint8, d int, a int, b int, c int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""}
+}
+
+// unwindDefectProg constructs a multi-frame MIR program that allocates
+// heap strings, []string slices, Map[string,string], and capturing closures
+// across recursive frames inside task.Go + task.ExitOf wrapped in a
+// LogFailures tasks.Set so Main finishes normally and checkLeak verifies
+// zero live RC blocks at exit.
+func unwindDefectProg(depth uint8) mir.Program {
+	let d = 1 + int(depth%uint8(4))
+	let mode = int((depth / uint8(4)) % uint8(3))
+	let mut t = mir.NewTable()
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let mapSS = mir.MapOf(&t, mir.TString, mir.TString)
+	let cloT = mir.FuncFails(&t, []int{}, mir.TInt, []int{})
+	let busy = mir.Intern(&t, mir.Type{
+		Kind:       mir.KRecord,
+		Name:       "Busy",
+		Size:       0,
+		Align:      1,
+		Width:      0,
+		Fields:     []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}},
+		Variants:   []int{},
+		PayloadOff: 0,
+		Elem:       -1,
+		Value:      -1,
+		Params:     []int{},
+		Desc:       mir.Desc{Drop: false, Share: false, Hash: uint64(0)},
+		Key:        "t.Busy",
+	})
+	let taskCloT = mir.FuncFails(&t, []int{}, mir.TInt, []int{busy})
+	let taskH = mir.Handle(&t, "uw.Task", mir.TInt)
+	let exitPairT = mir.TupleOf(&t, []int{mir.TInt, busy})
+	let setCloT = mir.FuncFails(&t, []int{}, mir.TUnit, []int{busy})
+	let setH = mir.Handle(&t, "uw.Set", busy)
+	let waitPairT = mir.TupleOf(&t, []int{mir.TInt, busy})
+
+	// Func 0: cloFn(capStr string) int
+	let cloFn = mir.Func{
+		..mir.NewFunc("cloFn", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			unwindMkIns(mir.OLen, 1, 0, -1, -1),
+			unwindMkIns(mir.ORet, -1, 1, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+
+	// Func 1: allocDeep(n int, mode int) int
+	let allocDeep = mir.Func{
+		..mir.NewFunc("allocDeep", 2, []int{
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool,
+			mir.TString, mir.TString, mir.TString, mir.TString,
+			mir.TString, mir.TString, slStr, mapSS, cloT,
+			mir.TInt, mir.TInt, mir.TBool, mir.TBool, mir.TInt, mir.TString,
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt,
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt,
+		}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{..unwindMkIns(mir.OConst, 2, -1, -1, -1), K: 0},
+			mir.Ins{..unwindMkIns(mir.OConst, 3, -1, -1, -1), K: 1},
+			unwindMkIns(mir.OStr, 5, 0, -1, -1),
+			unwindMkIns(mir.OStr, 6, 1, -1, -1),
+			unwindMkIns(mir.OStr, 7, 2, -1, -1),
+			unwindMkIns(mir.OStr, 8, 3, -1, -1),
+			unwindMkIns(mir.OBin, 9, 5, 6, mir.BAdd),
+			unwindMkIns(mir.OBin, 10, 9, 7, mir.BAdd),
+			mir.Ins{..unwindMkIns(mir.OSlice, 11, -1, -1, -1), Xs: []int{9, 10}},
+			mir.Ins{..unwindMkIns(mir.OMapLit, 12, -1, -1, -1), Xs: []int{9, 10, 7, 8}},
+			mir.Ins{..unwindMkIns(mir.OClosure, 13, 0, -1, -1), Xs: []int{10}},
+			unwindMkIns(mir.OBin, 4, 2, 0, mir.BLt),
+			unwindMkIns(mir.OBranch, -1, 4, 0, 1),
+			unwindMkIns(mir.OLabel, -1, 0, -1, -1),
+			unwindMkIns(mir.OBin, 14, 0, 3, mir.BSub),
+			mir.Ins{..unwindMkIns(mir.OCall, 15, 1, -1, -1), Xs: []int{14, 1}},
+			unwindMkIns(mir.OJump, -1, 6, -1, -1),
+			unwindMkIns(mir.OLabel, -1, 1, -1, -1),
+			unwindMkIns(mir.OBin, 16, 1, 2, mir.BEq),
+			unwindMkIns(mir.OBranch, -1, 16, 2, 3),
+			unwindMkIns(mir.OLabel, -1, 2, -1, -1),
+			unwindMkIns(mir.ODefect, -1, 4, -1, -1),
+			unwindMkIns(mir.OLabel, -1, 3, -1, -1),
+			unwindMkIns(mir.OBin, 17, 1, 3, mir.BEq),
+			unwindMkIns(mir.OBranch, -1, 17, 4, 5),
+			unwindMkIns(mir.OLabel, -1, 4, -1, -1),
+			mir.Ins{..unwindMkIns(mir.OConst, 18, -1, -1, -1), K: 99},
+			unwindMkIns(mir.OIndex, 19, 11, 18, -1),
+			unwindMkIns(mir.OLen, 15, 19, -1, -1),
+			unwindMkIns(mir.OJump, -1, 6, -1, -1),
+			unwindMkIns(mir.OLabel, -1, 5, -1, -1),
+			mir.Ins{..unwindMkIns(mir.OConst, 18, -1, -1, -1), K: 99},
+			unwindMkIns(mir.OBin, 15, 18, 2, mir.BDiv),
+			unwindMkIns(mir.OJump, -1, 6, -1, -1),
+			unwindMkIns(mir.OLabel, -1, 6, -1, -1),
+			unwindMkIns(mir.OLen, 20, 9, -1, -1),
+			unwindMkIns(mir.OLen, 21, 11, -1, -1),
+			unwindMkIns(mir.OLen, 22, 12, -1, -1),
+			mir.Ins{..unwindMkIns(mir.OCallClo, 23, 13, -1, -1), Xs: []int{}},
+			unwindMkIns(mir.OBin, 24, 15, 20, mir.BAdd),
+			unwindMkIns(mir.OBin, 25, 24, 21, mir.BAdd),
+			unwindMkIns(mir.OBin, 26, 25, 22, mir.BAdd),
+			unwindMkIns(mir.OBin, 27, 26, 23, mir.BAdd),
+			unwindMkIns(mir.ORet, -1, 27, -1, -1),
+		}, 7),
+		MutArgs: []bool{false, false},
+	}
+
+	// Func 2: taskBody(d int, mode int) int fails Busy
+	let taskBody = mir.Func{
+		..mir.NewFunc("taskBody", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{busy}, []mir.Ins{
+			mir.Ins{..unwindMkIns(mir.OCall, 2, 1, -1, -1), Xs: []int{0, 1}},
+			unwindMkIns(mir.ORet, -1, 2, -1, -1),
+		}, 0),
+		MutArgs: []bool{false, false},
+	}
+
+	// Func 3: setMember(d int, mode int) unit fails Busy
+	let setMember = mir.Func{
+		..mir.NewFunc("setMember", 2, []int{
+			mir.TInt, mir.TInt,
+			mir.TString, mir.TString, mir.TString, mir.TString,
+			mir.TString, mir.TString, slStr, mapSS, cloT,
+			mir.TInt, mir.TInt, taskCloT, taskH, exitPairT,
+			mir.TInt, mir.TInt, mir.TInt, mir.TInt,
+		}, mir.TUnit, []int{busy}, []mir.Ins{
+			unwindMkIns(mir.OStr, 2, 0, -1, -1),
+			unwindMkIns(mir.OStr, 3, 1, -1, -1),
+			unwindMkIns(mir.OStr, 4, 2, -1, -1),
+			unwindMkIns(mir.OStr, 5, 3, -1, -1),
+			unwindMkIns(mir.OBin, 6, 2, 3, mir.BAdd),
+			unwindMkIns(mir.OBin, 7, 6, 4, mir.BAdd),
+			mir.Ins{..unwindMkIns(mir.OSlice, 8, -1, -1, -1), Xs: []int{6, 7}},
+			mir.Ins{..unwindMkIns(mir.OMapLit, 9, -1, -1, -1), Xs: []int{6, 7, 4, 5}},
+			mir.Ins{..unwindMkIns(mir.OClosure, 10, 0, -1, -1), Xs: []int{7}},
+			mir.Ins{..unwindMkIns(mir.OTypeDesc, 11, -1, -1, -1), K: mir.TInt},
+			mir.Ins{..unwindMkIns(mir.OTypeDesc, 12, -1, -1, -1), K: busy},
+			mir.Ins{..unwindMkIns(mir.OClosure, 13, 2, -1, -1), Xs: []int{0, 1}},
+			mir.Ins{..unwindMkIns(mir.OExt, 14, -1, -1, -1), Xs: []int{13, 11, 12}, S: "ergo_task_spawn"},
+			mir.Ins{..unwindMkIns(mir.OExt, -1, -1, -1, -1), Xs: []int{14}, S: "ergo_task_join"},
+			mir.Ins{..unwindMkIns(mir.OExt, 15, -1, -1, -1), Xs: []int{14}, S: "ergo_task_exit"},
+			unwindMkIns(mir.OLen, 16, 6, -1, -1),
+			unwindMkIns(mir.OLen, 17, 8, -1, -1),
+			unwindMkIns(mir.OLen, 18, 9, -1, -1),
+			mir.Ins{..unwindMkIns(mir.OCallClo, 19, 10, -1, -1), Xs: []int{}},
+			unwindMkIns(mir.ORet, -1, -1, -1, -1),
+		}, 0),
+		MutArgs: []bool{false, false},
+	}
+
+	// Func 4: Main(argc int) int
+	let mainF = mir.Func{
+		..mir.NewFunc("Main", 1, []int{
+			mir.TInt, mir.TInt, mir.TInt, setH,
+			mir.TInt, mir.TInt, setCloT, mir.TInt, waitPairT, mir.TInt,
+		}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{..unwindMkIns(mir.OTypeDesc, 1, -1, -1, -1), K: busy},
+			mir.Ins{..unwindMkIns(mir.OConst, 2, -1, -1, -1), K: 1},
+			mir.Ins{..unwindMkIns(mir.OExt, 3, -1, -1, -1), Xs: []int{1, 2}, S: "ergo_set_new"},
+			mir.Ins{..unwindMkIns(mir.OConst, 4, -1, -1, -1), K: d},
+			mir.Ins{..unwindMkIns(mir.OConst, 5, -1, -1, -1), K: mode},
+			mir.Ins{..unwindMkIns(mir.OClosure, 6, 3, -1, -1), Xs: []int{4, 5}},
+			mir.Ins{..unwindMkIns(mir.OExt, 7, -1, -1, -1), Xs: []int{3, 6}, S: "ergo_set_spawn"},
+			mir.Ins{..unwindMkIns(mir.OExt, -1, -1, -1, -1), Xs: []int{3}, S: "ergo_set_join"},
+			mir.Ins{..unwindMkIns(mir.OExt, 8, -1, -1, -1), Xs: []int{3}, S: "ergo_set_wait"},
+			mir.Ins{..unwindMkIns(mir.OConst, 9, -1, -1, -1), K: 0},
+			unwindMkIns(mir.ORet, -1, 9, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+
+	mir.Program{
+		Types:   t,
+		Funcs:   []mir.Func{cloFn, allocDeep, taskBody, setMember, mainF},
+		Strs:    []string{"uw-a-", "uw-b-", "uw-k", "uw-v", "panic: uw-defect"},
+		Entry:   4,
+		Globals: []int{},
+		Inits:   []int{},
+	}
+}
+
+func unwindRunDefect(depth uint8, rt [][]byte) (int, string, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	let p = unwindDefectProg(depth)
+	let rcp = rc.Insert(p)
+	let img = try LinkedRC(rcp, rt, true)
+	let name = "uw_leak_\(depth)"
+	try fs.Writes.WriteFileMode(name, img.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.ReadExecute, Other: fs.ReadExecute})
+	let dir = try os.Self.HomeDir()
+	let r = try exec.Runner.Run(exec.New(dir+"/"+name, []string{}))
+	(r.Status, r.Stderr, img.Text())
+}
+
+type unwindDefectSuite {
+	UnwindCheckDefect(depth uint8) string,
+
+	// EmitLinkedRCContainsDefectWithZeroLeaks: for every recursion depth and
+	// defect mode, multi-frame slice/string/map/closure allocations inside
+	// task.Go + task.ExitOf unwind with zero leaked RC blocks under
+	// LinkedRC(..., checkLeak=true). The emitter is given the plain form
+	// (build_cmd.ergo runs rc.Insert before any SSA conversion), so the law
+	// draws the plain form; a function with block parameters is not an
+	// emitter input.
+	//
+	// Kills mutant 'emit-unwind-table-not-registered'.
+	law EmitLinkedRCContainsDefectWithZeroLeaks(depth uint8) {
+		let why = UnwindCheckDefect(depth)
+		assert why == ""
+		true
+	},
+}
+
+type unwindHostDefectSuite {
+	rt     [][]byte,
+	writes fs.Host,
+	runner exec.Host,
+	self   os.Host,
+} implements unwindDefectSuite
+
+func UnwindCheckDefect(h unwindHostDefectSuite, depth uint8) string {
+	let p = unwindDefectProg(depth)
+	let rcp = rc.Insert(p)
+	let obj = ObjectRC(rcp, true) catch {
+	case NotEmitted as e:
+		return "ObjectRC: \(e.Func) \(e.Op) \(e.Why)"
+	}
+	if !strings.Contains(obj.Text(), "ergo_unwind_register") {
+		return "missing ergo_unwind_register in ObjectRC"
+	}
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		let img = LinkedRC(rcp, h.rt, true) catch {
+		case NotEmitted as e:
+			return "LinkedRC: \(e.Func) \(e.Op) \(e.Why)"
+		}
+		return if img.Len() > 64 { "" } else { "empty image" }
+	}
+	with context { fs.Writes: h.writes, exec.Runner: h.runner, os.Self: h.self } {
+		let (st, stderr, _) = unwindRunDefect(depth, h.rt) catch {
+		case NotEmitted as e:
+			return "NotEmitted: \(e.Func) \(e.Op) \(e.Why)"
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return "fs error"
+		case exec.NotFound | exec.Denied | exec.Failed:
+			return "exec error"
+		case os.NoDir:
+			return "no home folder"
+		}
+		if st != 0 || !strings.Contains(stderr, "panic:") || strings.Contains(stderr, "live blocks at exit") {
+			return "status=\(st) stderr=\(stderr)"
+		}
+		""
+	}
+}
+
+let unwindOnDefectHost = context needs os.TestAmbient {
+	unwindDefectSuite: unwindHostDefectSuite{
+		rt:     nativert.PrebuiltLinuxAmd64(),
+		writes: fs.NewTestHost(),
+		runner: exec.NewTestHost(),
+		self:   os.NewTestHost(),
+	},
+}
+
+func unwindReadU16(bs []byte, off int) uint16 {
+	uint16(bs[off]) | (uint16(bs[off+1]) << uint16(8))
+}
+
+func unwindReadU32(bs []byte, off int) uint32 {
+	uint32(bs[off]) | (uint32(bs[off+1]) << uint32(8)) | (uint32(bs[off+2]) << uint32(16)) | (uint32(bs[off+3]) << uint32(24))
+}
+
+func unwindReadU64(bs []byte, off int) uint64 {
+	uint64(unwindReadU32(bs, off)) | (uint64(unwindReadU32(bs, off+4)) << uint64(32))
+}
+
+func unwindFindSymIdx(d objfmt.DecodedELF, name string) int {
+	for i, nm in d.SymNames {
+		if nm == name {
+			return i
+		}
+	}
+	-1
+}
+
+// unwindTableLayoutAndPool verifies ErgoDropSlot (16 B), ErgoUnwindFunc (24 B),
+// ErgoUnwindSite (16 B), ErgoUnwindTable (48 B), the >63-slot bitvec overflow
+// pool encoding, and plain-tier empty table emission against ergo_unwind.h.
+test unwindTableLayoutAndPool {
+	// 1. Plain tier with runtime emits an empty 48-byte zero table in .rodata.
+	let t0 = mir.NewTable()
+	let plainF = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			unwindMkIns(mir.ORet, -1, 0, -1, -1),
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let plainP = mir.Program{Types: t0, Funcs: []mir.Func{plainF}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let plainObj = try Object(plainP, true)
+	let dPlain = objfmt.DecodeELF64(plainObj) catch {
+	case objfmt.DecodeError:
+		assert false
+		return
+	}
+	let emptyTblSym = unwindFindSymIdx(dPlain, ".L.nb2.unwind.table")
+	assert emptyTblSym >= 0
+	let emptySec = int(dPlain.SymShndx[emptyTblSym])
+	assert dPlain.SecNames[emptySec] == ".rodata"
+	assert dPlain.SymSizes[emptyTblSym] == uint64(48)
+	let emptyOff = int(dPlain.SecOffsets[emptySec]) + int(dPlain.SymValues[emptyTblSym])
+	for b in 0..48 {
+		assert plainObj[emptyOff+b] == byte(0)
+	}
+
+	// 2. Counted program with 70 counted locals (>63 slots) uses the bitvec pool.
+	let t = mir.NewTable()
+	let mut locals = []int{mir.TInt}
+	let mut code = []mir.Ins{}
+	for _ in 0..70 {
+		let idx = locals.Len()
+		locals = locals.Append(mir.TString)
+		code = code.Append(unwindMkIns(mir.OStr, idx, 0, -1, -1))
+	}
+	let callee = mir.Func{
+		..mir.NewFunc("leaf", 0, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{..unwindMkIns(mir.OConst, 0, -1, -1, -1), K: 7},
+			unwindMkIns(mir.ORet, -1, 0, -1, -1),
+		}, 0),
+		MutArgs: []bool{},
+	}
+	let resLocal = locals.Len()
+	locals = locals.Append(mir.TInt)
+	code = code.Append(mir.Ins{..unwindMkIns(mir.OCall, resLocal, 0, -1, -1), Xs: []int{}})
+	// Keep slot 1 and slot 68 (index 67 >= 64) live across OCall.
+	let l1 = locals.Len()
+	locals = locals.Append(mir.TInt)
+	let l2 = locals.Len()
+	locals = locals.Append(mir.TInt)
+	let lSum = locals.Len()
+	locals = locals.Append(mir.TInt)
+	code = code.Append(unwindMkIns(mir.OLen, l1, 1, -1, -1))
+	code = code.Append(unwindMkIns(mir.OLen, l2, 68, -1, -1))
+	code = code.Append(unwindMkIns(mir.OBin, lSum, l1, l2, mir.BAdd))
+	code = code.Append(unwindMkIns(mir.OBin, lSum, lSum, resLocal, mir.BAdd))
+	code = code.Append(unwindMkIns(mir.ORet, -1, lSum, -1, -1))
+	let bigF = mir.Func{
+		..mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, 0),
+		MutArgs: []bool{false},
+	}
+	let bigP = rc.Insert(mir.Program{Types: t, Funcs: []mir.Func{callee, bigF}, Strs: []string{"s"}, Entry: 1, Globals: []int{}, Inits: []int{}})
+	let bigObj = try ObjectRC(bigP, true)
+	let dBig = objfmt.DecodeELF64(bigObj) catch {
+	case objfmt.DecodeError:
+		assert false
+		return
+	}
+	let tblSym = unwindFindSymIdx(dBig, ".L.nb2.unwind.table")
+	let funcsSym = unwindFindSymIdx(dBig, ".L.nb2.unwind.funcs")
+	let sitesSym = unwindFindSymIdx(dBig, ".L.nb2.unwind.sites")
+	let slotsSym = unwindFindSymIdx(dBig, ".L.nb2.unwind.slots")
+	let poolSym = unwindFindSymIdx(dBig, ".L.nb2.unwind.pool")
+	assert tblSym >= 0 && funcsSym >= 0 && sitesSym >= 0 && slotsSym >= 0 && poolSym >= 0
+	assert dBig.SecNames[int(dBig.SymShndx[poolSym])] == ".rodata"
+	assert dBig.SymSizes[tblSym] == uint64(48)
+	let tblSec = int(dBig.SymShndx[tblSym])
+	let tblOff = int(dBig.SecOffsets[tblSec]) + int(dBig.SymValues[tblSym])
+	assert unwindReadU32(bigObj, tblOff+32) == uint32(70)
+	assert unwindReadU32(bigObj, tblOff+36) == uint32(1)
+	assert unwindReadU32(bigObj, tblOff+40) == uint32(1)
+	assert unwindReadU32(bigObj, tblOff+44) == uint32(2)
+	let fSec = int(dBig.SymShndx[funcsSym])
+	let fOff = int(dBig.SecOffsets[fSec]) + int(dBig.SymValues[funcsSym])
+	assert unwindReadU32(bigObj, fOff+16) == uint32(0)
+	assert unwindReadU16(bigObj, fOff+20) == uint16(70)
+	let sSec = int(dBig.SymShndx[sitesSym])
+	let sOff = int(dBig.SecOffsets[sSec]) + int(dBig.SymValues[sitesSym])
+	let liveBits = unwindReadU64(bigObj, sOff+8)
+	assert liveBits == (uint64(1) << uint64(63))
+	let pSec = int(dBig.SymShndx[poolSym])
+	let pOff = int(dBig.SecOffsets[pSec]) + int(dBig.SymValues[poolSym])
+	let w0 = unwindReadU64(bigObj, pOff)
+	let w1 = unwindReadU64(bigObj, pOff+8)
+	assert w0 == uint64(1)
+	assert w1 == (uint64(1) << uint64(67-64))
+}

@@ -1,0 +1,32 @@
+import sync
+import task
+import testing
+import time
+
+type note { Name string, Tags []string }
+
+type probe {
+	Get(k string) int,
+	Save(v note) int,
+	Nop(),
+}
+
+func run(n int) string {
+let log = sync.NewRef[string]("")
+let s = testing.Script[probe]{}
+	s.Nop.Hold()
+	s.Get.Hold()
+	s.Save.Hold()
+
+with context { probe: s, time.Scheduler: testing.NewVirtualClock(0) } {
+let t = task.Go() {
+probe.Nop()
+log.Update(func(l string) string { l + "AFTER\n" })
+}
+time.Scheduler.Sleep(1ns)
+t.Stop()
+"\(log.Get())stopped \(n)\n"
+}
+}
+
+func Main(argc int) string { run(argc) }

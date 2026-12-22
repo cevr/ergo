@@ -1,0 +1,36 @@
+import queue
+import sync
+import task
+
+
+type probe {
+	Get(k string) int,
+	Nop(),
+}
+
+type gated { Gate sync.Latch } implements probe
+
+func Get(g gated, k string) int {
+	sync.Await(g.Gate)
+	k.Len()
+}
+
+func Nop(g gated) { sync.Await(g.Gate) }
+
+func run(n int) string {
+	let log = sync.NewRef[string]("")
+	let gate = sync.NewLatch()
+	let ready = queue.New[bool](0)
+	with context { probe: gated{Gate: gate} } {
+		let t = task.Go() {
+			ready.Push(true) catch { case queue.Closed: }
+			probe.Nop()
+			log.Update(func(l string) string { l + "AFTER\n" })
+		}
+		let _ = ready.Pop() catch { case queue.Closed: false }
+		t.Stop()
+		"\(log.Get())stopped \(n)\n"
+	}
+}
+
+func Main(argc int) string { run(argc) }

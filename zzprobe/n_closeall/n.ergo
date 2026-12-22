@@ -1,0 +1,53 @@
+// Package r2n dials a dropped and a closed listener, and accepts in a task that is stopped, with std/net alone.
+
+import net
+import os
+import sync
+import task
+
+type noSock {}
+
+func answers() bool fails noSock needs os.TestLoopback {
+	let h = net.NewTestHost()
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return noSock
+	}
+	let server = task.Go() { greet(l) }
+	let c = h.Dial(l.Addr()) catch {
+	case net.DialFailed, net.Denied:
+		return false
+	}
+	let got = net.ReadAll(c) catch {
+	case net.Failed:
+		return false
+	}
+	server.Stop()
+	c.Close()
+	l.Close()
+	got == "hi"
+}
+
+func greet(l net.Listener) bool {
+	let s = l.Accept() catch {
+	case net.Failed:
+		return false
+	}
+	s.Write("hi") catch {
+	case net.Failed:
+		return false
+	}
+	s.Close()
+	true
+}
+
+type Answers {
+	OkAnswers() bool,
+	law AnswersHolds() { Answers.OkAnswers() },
+}
+
+type AnswersV { ok sync.Ref[bool] } implements Answers
+
+func OkAnswers(v AnswersV) bool { v.ok.Get() }
+
+let onAnswers = context fails noSock needs os.TestLoopback { Answers: AnswersV{ok: sync.NewRef[bool](try answers())} }
