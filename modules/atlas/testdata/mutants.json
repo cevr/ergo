@@ -8601,7 +8601,7 @@
       "file": "modules/atlas/loop/drive.ergo",
       "decl": "DoAct",
       "from": "\t\tunitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: unitrun.EndAtBound(b, run, r.Spaces, r.Hands, rs)}, r.Now()) catch {",
-      "to": "\t\tlet _ = b\n\t\tunitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: memory.SpendBoundReached{Head: unitrun.LastHead(rs), Input: unitrun.SpentOf(rs).Input, Output: unitrun.SpentOf(rs).Output, Kept: json.Absent}}, r.Now()) catch {",
+      "to": "\t\tlet _ = b\n\t\tunitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: memory.SpendBoundReached{Head: unitrun.LastHead(rs), Input: unitrun.SpentOf(rs).Input, Output: unitrun.SpentOf(rs).Output, Cost: json.Absent, Kept: json.Absent}}, r.Now()) catch {",
       "rule": "A round the plan's bound ends keeps its lane's work and says its checks' exits, as a unit run does.",
       "killers": [
         "modules/atlas/loop:law:APlanBoundKeepsItsLanesWork"
@@ -8725,6 +8725,138 @@
       "rule": "The meter gives Input as the uncached count on every wire; it takes nothing from it for one.",
       "killers": [
         "modules/atlas/providers/direct:law:EveryWiresInputLeavesItsCacheOut"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-prices-a-cache-read-fresh",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/providers/direct/gateway.ergo",
+      "decl": "CostMicros",
+      "from": "if m.CacheRead > int64(0) { m.CacheRead } else { m.Input }",
+      "to": "m.Input",
+      "rule": "A cache read is spent at its own price, never at the fresh price.",
+      "killers": [
+        "modules/atlas/providers/direct:law:ABoundInCostCountsACacheReadAtItsPrice"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-admits-a-model-with-no-price",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/providers/direct/client.ergo",
+      "decl": "WithCostBound",
+      "from": "\t\treturn CostUnpriced{Model: string(c.model)}",
+      "to": "\t\tDirectClient{..c, costBound: int64(micros)}",
+      "rule": "A model with no listed price takes no cost bound: the bound could never fall.",
+      "killers": [
+        "modules/atlas/providers/direct:law:ABoundInCostCountsACacheReadAtItsPrice"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-rounds-a-turn-down",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/providers/direct/gateway.ergo",
+      "decl": "CostMicros",
+      "from": "int64(u.CacheWrite)*write + int64(999999)) / int64(1000000)",
+      "to": "int64(u.CacheWrite)*write) / int64(1000000)",
+      "rule": "A turn's cost is rounded up to the micro-dollar, so a bound errs to the safe side.",
+      "killers": [
+        "modules/atlas/providers/direct:law:ABoundInCostCountsACacheReadAtItsPrice"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-brief-admits-an-unpriced-model",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "threadRefusal",
+      "from": "CostSide(bound) > 0 && direct.PriceOf(driver, t.Model) == option.None",
+      "to": "CostSide(bound) < 0 && direct.PriceOf(driver, t.Model) == option.None",
+      "rule": "A brief whose cost bound is on a live model with no listed price is refused at the start, by name.",
+      "killers": [
+        "modules/atlas/unitrun:law:AnUnpricedModelTakesNoCostBound"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-prices-a-recorded-turn-again",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "CostOf",
+      "from": "Micros: c.Micros + m.Value}",
+      "to": "Micros: c.Micros + t.Input}",
+      "rule": "A turn's cost is what it recorded when it ran, never priced again.",
+      "killers": [
+        "modules/atlas/unitrun:law:ARecordedCostIsNeverPricedAgain"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-forgets-the-cost-side",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "Exhausted",
+      "from": " || (CostSide(bound) > 0 && CostSide(spent) >= CostSide(bound))",
+      "to": "",
+      "rule": "The first side of a bound to be reached ends the run, its cost among them.",
+      "killers": [
+        "modules/atlas/unitrun:law:TheFirstSideReachedEndsTheRun"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-left-ignores-the-recorded-cost",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "LeftOf",
+      "from": "c - CostSide(spent)",
+      "to": "c",
+      "rule": "A turn may cost only what the bound left after the recorded turns.",
+      "killers": [
+        "modules/atlas/unitrun:law:ACostBoundHoldsAcrossRestarts"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-plans-rounds-forget-the-plans-cost",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/loop/drive.ergo",
+      "decl": "tighterCost",
+      "from": "if left > 0 { left } else { 1 }",
+      "to": "if left > 0 { left } else { 0 }",
+      "rule": "A plan's cost bound with nothing left leaves a round one micro-dollar, never no bound.",
+      "killers": [
+        "modules/atlas/loop:law:APlansCostBoundStopsItsTurns"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-an-old-turn-no-longer-reads",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/memory/unitrun.ergo",
+      "decl": "UnitStep",
+      "from": "CostMicros json.Optional[int], Bounded bool",
+      "to": "CostMicros option.Option[int], Bounded bool",
+      "rule": "A turn recorded before costs were still reads.",
+      "killers": [
+        "modules/atlas/memory:law:ASpendRecordedWithoutACostReadsAsItWas"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-an-old-plan-bound-no-longer-reads",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/memory/plan.ergo",
+      "decl": "PlanStep",
+      "from": "Cost json.Optional[SpentCost]}",
+      "to": "Cost option.Option[SpentCost]}",
+      "rule": "A plan's bound recorded before costs were still reads.",
+      "killers": [
+        "modules/atlas/memory:law:APlanBoundRecordedWithoutACostReadsAsItWas"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-an-old-brief-no-longer-reads",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "SpendBound",
+      "from": "\tCostMicros json.Optional[int],",
+      "to": "\tCostMicros option.Option[int],",
+      "rule": "A brief.json or plan.json written before costs were still reads.",
+      "killers": [
+        "modules/atlas/unitrun:law:ASpendBoundWrittenBeforeCostsReadsAsItWas"
       ]
     }
   ]
