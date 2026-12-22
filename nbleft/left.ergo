@@ -1,0 +1,62 @@
+import tasks
+
+type Boom { At int }
+
+type Oops { Why string }
+
+func work(p int) int fails Boom | Oops {
+	if p == 1 {
+		return Boom{At: p}
+	}
+	if p == 2 {
+		return Oops{Why: "w"}
+	}
+	p
+}
+
+func transformed(p int) int {
+	let r = tasks.Transform([]int{p}, 1, work) catch {
+	case Boom as b:
+		return b.At * 10
+	case Oops:
+		return 20
+	}
+	r[0]
+}
+
+func raced(p int) int {
+	tasks.Race([]func() int fails Boom | Oops{func() int fails Boom | Oops { try work(p) }}) catch {
+	case Boom as b:
+		b.At * 10
+	case Oops:
+		20
+	}
+}
+
+func unit(p int) fails Boom | Oops {
+	let _ = try work(p)
+}
+
+func inSet(p int) int {
+	let s = tasks.NewSet[Boom | Oops](tasks.FailFast)
+	s.Go() { try unit(p) } catch { case tasks.Closed: return -1 }
+	s.Wait() catch {
+	case Boom as b:
+		return b.At * 10
+	case Oops:
+		return 20
+	}
+	p
+}
+
+test TransformRow {
+	assert transformed(1) == 10 && transformed(2) == 20 && transformed(3) == 3
+}
+
+test RaceRow {
+	assert raced(1) == 10 && raced(2) == 20 && raced(3) == 3
+}
+
+test SetRow {
+	assert inSet(1) == 10 && inSet(2) == 20 && inSet(3) == 3
+}
