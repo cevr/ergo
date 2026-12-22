@@ -66,6 +66,7 @@ type LawHost {
 	runIn        func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string, caseArgs []string) interp.Result,
 	openFolder   func() string fails fs.NotFound | fs.Denied | fs.Failed,
 	removeFolder func(string) fails fs.Denied | fs.Failed,
+	sandbox      option.Option[exec.Host],
 }
 
 // NewLawHost is the host of the providers in force at its call; a case's
@@ -93,6 +94,7 @@ func NewLawHost(cores int, links option.Option[fs.Host], sandbox option.Option[e
 				try fs.RemoveAll(dir)
 			}
 		},
+		sandbox: sandbox,
 	}
 }
 
@@ -128,6 +130,7 @@ law ForSourceNamesEachPackageItsOwn(a string, b string) {
 		runIn:        func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ string, caseArgs []string) interp.Result { runnerSaid(caseArgs) },
 		openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "" },
 		removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
+		sandbox:      option.None,
 	}
 	let ha = h.ForSource(a)
 	let hb = h.ForSource(b)
