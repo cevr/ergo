@@ -10,7 +10,8 @@
       "to": "\tif uint64(r)+uint64(r) <= uint64(dd) {\n",
       "rule": "Round takes halfway values up, as Go's t.Round.",
       "killers": [
-        "std/time:law:RoundAndTruncateAgreeWithGo"
+        "std/time:law:RoundAndTruncateAgreeWithGo",
+        "std/time:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -22,7 +23,8 @@
       "to": "",
       "rule": "Before the zero time the remainder is d - r of the instant's absolute value, as Go's div.",
       "killers": [
-        "std/time:law:RoundAndTruncateAgreeWithGo"
+        "std/time:law:RoundAndTruncateAgreeWithGo",
+        "std/time:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -34,7 +36,8 @@
       "to": "\tu0 = u0 + nsec\n",
       "rule": "The 128-bit nanosecond count carries from its low word, as Go's div's general case.",
       "killers": [
-        "std/time:law:RoundAndTruncateAgreeWithGo"
+        "std/time:law:RoundAndTruncateAgreeWithGo",
+        "std/time:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -46,7 +49,8 @@
       "to": "sum",
       "rule": "t.Add saturates Go's internal seconds at the ends of the range.",
       "killers": [
-        "std/time:law:RoundAndTruncateAgreeWithGo"
+        "std/time:law:RoundAndTruncateAgreeWithGo",
+        "std/time:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -58,7 +62,8 @@
       "to": "\t\t\treturn found(pre, stdHour, layout[i+1:n])\n",
       "rule": "A layout's 3 is the 12-hour clock, not 15's 24-hour one.",
       "killers": [
-        "std/time:law:FormatAgreesWithGo"
+        "std/time:law:FormatAgreesWithGo",
+        "std/time:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -70,7 +75,8 @@
       "to": "let y = if wide { year % 100 }",
       "rule": "An expanded year's two-digit form is its place in its century, 0 to 99, below year 0 too.",
       "killers": [
-        "std/time:law:FormatAgreesWithGo"
+        "std/time:law:FormatAgreesWithGo",
+        "std/time:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -82,7 +88,8 @@
       "to": "fail ParseError{Layout: \"\", Value: value, Message: first.message}",
       "rule": "Parse's ParseError keeps the layout it failed to read.",
       "killers": [
-        "std/time:law:ParseAgreesWithGo"
+        "std/time:law:ParseAgreesWithGo",
+        "std/time:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -94,7 +101,8 @@
       "to": "\t\t\t\tvalue = value[1:value.Len()]\n\t\t\t\tutc = false\n",
       "rule": "A Z or UTC in the value wins over a numeric offset read beside it.",
       "killers": [
-        "std/time:law:ParseAgreesWithGo"
+        "std/time:law:ParseAgreesWithGo",
+        "std/time:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -106,7 +114,8 @@
       "to": "if i < n && s[i] == byte('.')",
       "rule": "ISO 8601 durations accept comma as well as dot as the decimal separator.",
       "killers": [
-        "std/time:law:DurationISONativeAgreesWithGo"
+        "std/time:law:DurationISONativeAgreesWithGo",
+        "std/time:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -118,7 +127,8 @@
       "to": "",
       "rule": "Dividing the minimum duration by -1 saturates to maxDuration instead of wrapping.",
       "killers": [
-        "std/time:law:DurationNativeAgreesWithGo"
+        "std/time:law:DurationNativeAgreesWithGo",
+        "std/time:law:AgreesWithRecordedGo"
       ]
     },
     {
