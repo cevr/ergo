@@ -136,7 +136,7 @@ type Typer {
 	// rows its body is checked against: the ones it writes, else its
 	// context's function type's when closed; none for a row it infers
 	// (compiler/check/rows; the Go checker's funcLit).
-	Lits []LitRows,
+	Lits      []LitRows,
 	LitFrames []LitFrame,
 	// BlockRows is each trailing block argument's inferred fails row
 	// (rows.md, Error rows 2).
