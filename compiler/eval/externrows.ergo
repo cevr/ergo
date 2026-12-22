@@ -263,14 +263,22 @@ func externrowsGoVerdicts(pkg string, src string, rows Map[string, ExternBody]) 
 	slices.Transform(vs, func(v LawVerdict) string { if v.VerdictLine != "" { v.VerdictLine } else { StatusName(v.Status) + ": " + v.Reason } })
 }
 
-// ImportGoCallWithNoRowIsRefusedByName: a call of an import go function
-// that has no native and no row is refused by its Go name, and never runs
-// the caller, whose name it has.
-// Mutant: eval-import-go-call-with-no-row-calls-itself.
-law ImportGoCallWithNoRowIsRefusedByName(two bool) {
-	let vs = externrowsGoVerdicts("math", externrowsGoSource("math", "Nope", "nopeBody", two), Map[string, ExternBody]{})
+// ImportGoCallRunsItsRowOrIsRefusedByName: a call of an import go
+// function that has no native, from a function of its name, runs its row's
+// function, and with no row is refused by its Go name; it never runs the
+// caller. It holds with no std on disk, where externrowsGoStd's law states
+// nothing.
+// Mutants: eval-import-go-call-with-a-row-calls-itself,
+// eval-import-go-call-with-no-row-calls-itself.
+law ImportGoCallRunsItsRowOrIsRefusedByName(two bool, hasRow bool) {
+	let rows = if hasRow {
+		Map[string, ExternBody]{"math.Log": ExternBody{Package: "math", Function: "logBody"}}
+	} else {
+		Map[string, ExternBody]{}
+	}
+	let vs = externrowsGoVerdicts("math", externrowsGoSource("math", "Log", "logBody", two), rows)
 	assert vs.Len() == 1
-	strings.Contains(vs[0], "extern go math.Nope: ")
+	if hasRow { vs[0] == "ok Runs" } else { strings.Contains(vs[0], "extern go math.Log: ") }
 }
 
 // externrowsVerdicts is the verdict lines of the tests of mainSrc (package
