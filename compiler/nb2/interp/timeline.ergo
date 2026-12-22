@@ -973,13 +973,14 @@ law VirtualTimeEndsAParkedBodyAtItsDeadlineAsAnAdvanceDoes(kind uint8, d uint8, 
 // turn top is stopAt and the wait it was stopped in is dropped. The unwind
 // lowers stopAt to the index of the frame it ends (runFiber), and that
 // frame's exit action runs above it (kUnwind, then the action's frames):
-// an action's wait runs to its end, so its ticket is live. The other
+// an action's wait runs to its end, so its ticket is live, also when the
+// stop came while the action ran (fiberStopShields). The other
 // frames above a stopAt are of a task that stops itself inside inline
 // calls (fiberStopsItself): they run on to their end too.
 func timelineLive(m mut Machine) []int {
 	let mut live = []int{}
 	for fb in m.queue {
-		if fb.st.top > fb.stopAt {
+		if fb.st.top > fb.stopAt || fiberStopShields(fb) {
 			let k = fb.st.at[fb.st.top-1].k
 			if k.k == kRetry && k.c >= 0 {
 				live = live.Append(k.c)
@@ -1048,18 +1049,20 @@ func timelineExitCode(act int, arg int, clo int, d int) []mir.Ins {
 // runtime/rt's cleanup regions do: the Stop returns at the stop's time
 // plus every sleep of the action (none, one, or a sleep and the sleep of
 // an exit action the action opened), and never at the body's own later
-// deadline. The action is opened one or two calls below the task's body:
-// opened in the body itself, the stopped frame's index is 0, a stopAt that
-// reads as "not stopped", so a Stop's next try marks the fiber anew and
-// cuts the running action (fiberStopTask), which no timeline rule decides.
+// deadline. The action is opened in the task's body or one or two calls
+// below it: in the body itself, the stopped frame's index is 0, a stopAt
+// that reads as "not stopped", so a Stop's next try marks the fiber anew
+// (fiberStopTask) while the action runs, which is masked (fiberMasked).
 //
 // Kills 'interp-a-stopped-tasks-exit-action-never-wakes' (the action's
-// sleep is dropped with the body's: every fiber waits, the run's deadlock).
+// sleep is dropped with the body's: every fiber waits, the run's deadlock)
+// and 'interp-stop-cuts-an-unwinds-exit-action' (the second mark cuts the
+// action: the Stop returns at its own time).
 law AStoppedTasksExitActionSleepsToItsEnd(kind uint8, depth uint8, a uint8, more uint8, l uint8) {
 	let kk = int(kind % 3)
 	let at = 1 + int(a%8)
 	let linger = 1 + int(l%8)
-	let mut m = New(timelineExitProgram(kk, 1+int(depth%2)), 1000000)
+	let mut m = New(timelineExitProgram(kk, int(depth%3)), 1000000)
 	let r = Run(&m, []V{IntV(at), IntV(at + 1 + int(more%16)), IntV(linger)})
 	r.Kind == RValue && r.V.N == at+kk*linger
 }

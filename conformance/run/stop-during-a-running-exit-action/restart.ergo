@@ -1,0 +1,48 @@
+import scope
+import sync
+import task
+import tasks
+import testing
+import time
+
+// again is the defect the member of a Restart Set dies with.
+type again { Run int }
+
+// lasting sleeps 3 and then 50 more in its exit action.
+func lasting() needs time.Scheduler {
+	scope.OnExit() {
+		time.Scheduler.Sleep(50ns)
+	}
+	time.Scheduler.Sleep(3ns)
+}
+
+// AStoppedMemberIsNotRunAgain: a member of a Restart Set dies, and a stop of
+// the task that owns the Set arrives while the member's exit action sleeps
+// (at 6 to 14 of 5 to 15) and the owner's own action still holds the Set
+// open: the member's defect does not run its body again.
+//
+// Kills a Restart that asks only whether the Set is closed (fiberFinishEnd
+// without its stopAt test): the member runs again.
+law AStoppedMemberIsNotRunAgain(a uint8) {
+	let at = duration(6 + int64(a%9))
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let runs = sync.NewRef[int](0)
+		let t = task.Go(func() int needs time.Scheduler defects {
+			let set = tasks.NewSet(tasks.Restart{Limit: 3})
+			tasks.Go(set, func() needs time.Scheduler defects {
+				runs.Update(func(v int) int { v + 1 })
+				scope.OnExit() { time.Scheduler.Sleep(10ns) }
+				time.Scheduler.Sleep(5ns)
+				die again{Run: runs.Get()}
+			}) catch {
+			case tasks.Closed:
+			}
+			lasting()
+			0
+		})
+		let alarm = task.StopAfter(t, at)
+		let _ = task.ExitOf(t)
+		runs.Get() == 1
+	}
+}

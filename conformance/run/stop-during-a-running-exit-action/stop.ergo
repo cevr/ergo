@@ -1,0 +1,40 @@
+// Package stoplateexit holds a stop that arrives while a task's exit action
+// already runs: the native route gives the Go route's end (runtime/rt masks
+// an exit action from the stop, and Stop returns after the action).
+
+import scope
+import task
+import testing
+import time
+
+// lingering sleeps d with an exit action open that sleeps linger, depth
+// calls below its caller's frame.
+func lingering(depth int, d duration, linger duration) needs time.Scheduler {
+	if depth > 0 {
+		lingering(depth-1, d, linger)
+		return
+	}
+	scope.OnExit() {
+		time.Scheduler.Sleep(linger)
+	}
+	time.Scheduler.Sleep(d)
+}
+
+// AStopLetsARunningExitActionFinish: the task's body ends at d and its exit
+// action sleeps linger; a Stop that arrives while the action sleeps returns
+// once the action has ended, at d+linger, however many calls deep the
+// action was opened.
+law AStopLetsARunningExitActionFinish(d uint8, into uint8, more uint8, deep uint8) {
+	let body = 1 + int64(d%8)
+	let at = body + 1 + int64(into%8)
+	let linger = at - body + 1 + int64(more%16)
+	let depth = int(deep % 3)
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let start = time.Clock.Now()
+		let t = task.Go() { lingering(depth, duration(body), duration(linger)) }
+		time.Scheduler.Sleep(duration(at))
+		t.Stop()
+		int64(time.Clock.Now().Sub(start)) == body+linger
+	}
+}

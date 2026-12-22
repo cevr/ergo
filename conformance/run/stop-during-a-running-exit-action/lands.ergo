@@ -1,0 +1,148 @@
+// Where a stop that meets a running exit action lands: at the task's next
+// wait after the action. The laws state each end by name.
+
+import option
+import scope
+import sync
+import task
+import testing
+import time
+
+// boom is the defect a body dies with after its exit action.
+type boom { N int }
+
+// nap sleeps d, k calls below its caller's frame.
+func nap(k int, d duration) needs time.Scheduler {
+	if k > 0 {
+		nap(k-1, d)
+		return
+	}
+	time.Scheduler.Sleep(d)
+}
+
+// held sleeps 3 with an exit action open that sleeps linger, and dies with
+// boom instead of leaving when dies.
+func held(linger duration, dies bool) needs time.Scheduler defects {
+	scope.OnExit() {
+		time.Scheduler.Sleep(linger)
+	}
+	time.Scheduler.Sleep(3ns)
+	if dies {
+		die boom{N: 3}
+	}
+}
+
+// landed runs body on a task that a stop reaches at the virtual time at,
+// and a second one at again: how the task ended, the time it ended at and
+// what it left in the Ref.
+func landed(at duration, again duration, body own func(sync.Ref[int]) int needs time.Scheduler defects) string {
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let start = time.Clock.Now()
+		let marks = sync.NewRef[int](0)
+		let t = task.Go(func() int needs time.Scheduler defects { body(marks) })
+		let first = task.StopAfter(t, at)
+		let second = task.StopAfter(t, again)
+		let end = match task.ExitOf(t) {
+		case task.Done[int] as d:
+			"value \(d.Value)"
+		case task.Failed:
+			"failed"
+		case task.Defected as d:
+			if task.ReasonOf[boom](d.Defect) != option.None { "boom" } else { "defect" }
+		case task.Stopped:
+			"stopped"
+		}
+		"\(end) at \(int64(time.Clock.Now().Sub(start))) marks \(marks.Get())"
+	}
+}
+
+// lingers is an action's sleep that outlasts both stops, and stops the
+// times of the two: each falls while the action sleeps.
+func lingers(n uint8) int64 { 20 + int64(n%30) }
+
+func stops(n uint8) duration { duration(4 + int64(n%16)) }
+
+// AValueBeforeAnyWaitStands: the body goes on after the action, marks and
+// gives its value before any wait: the task is Done with it.
+law AValueBeforeAnyWaitStands(l uint8, a uint8, b uint8) {
+	let linger = lingers(l)
+	let got = landed(stops(a), stops(b), func(marks sync.Ref[int]) int needs time.Scheduler defects {
+		held(duration(linger), false)
+		marks.Update(func(v int) int { v + 1 })
+		7
+	})
+	got == "value 7 at \(3+linger) marks 1"
+}
+
+// ADefectBeforeAnyWaitStands: the body died before the stop, and its
+// action ran: the task ends with that defect, not Stopped.
+law ADefectBeforeAnyWaitStands(l uint8, a uint8, b uint8) {
+	let linger = lingers(l)
+	let got = landed(stops(a), stops(b), func(_ sync.Ref[int]) int needs time.Scheduler defects {
+		held(duration(linger), true)
+		7
+	})
+	got == "boom at \(3+linger) marks 0"
+}
+
+// ADeeperSleepIsCut: the body goes on to a sleep of its own, any number of
+// calls down: the stop ends that sleep as it begins, and nothing after it
+// runs.
+law ADeeperSleepIsCut(l uint8, a uint8, b uint8, deep uint8) {
+	let linger = lingers(l)
+	let depth = int(deep % 6)
+	let got = landed(stops(a), stops(b), func(marks sync.Ref[int]) int needs time.Scheduler defects {
+		held(duration(linger), false)
+		marks.Update(func(v int) int { v + 1 })
+		nap(depth, 100ns)
+		marks.Update(func(v int) int { v + 1 })
+		7
+	})
+	got == "stopped at \(3+linger) marks 1"
+}
+
+// AStopOfTheParentWaitsForAChildsAction: the task waits for a child of its
+// own whose exit action sleeps when the stop of the task arrives: the child
+// ends its action, and the task ends after it.
+//
+// Kills a drain that is not counted as a wait (runFiber without its
+// m.waited): virtual time never reaches the end of the child's sleep, and
+// the run turns for ever.
+law AStopOfTheParentWaitsForAChildsAction(l uint8, a uint8, b uint8) {
+	let linger = lingers(l)
+	let got = landed(stops(a), stops(b), func(marks sync.Ref[int]) int needs time.Scheduler defects {
+		let kid = task.Go() {
+			held(duration(linger), false)
+			marks.Update(func(v int) int { v + 1 })
+		}
+		kid.Wait()
+		marks.Update(func(v int) int { v + 1 })
+		7
+	})
+	got == "stopped at \(3+linger) marks 1"
+}
+
+// AStopDuringAnActionReachesTheTasksBelow: a child the task started before
+// its action began sees the stop while the action still sleeps, at the
+// stop's own time, which its exit action records.
+law AStopDuringAnActionReachesTheTasksBelow(l uint8, a uint8) {
+	let linger = lingers(l)
+	let at = stops(a)
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let start = time.Clock.Now()
+		let ended = sync.NewRef[int64](0)
+		let t = task.Go() {
+			let kid = task.Go() {
+				scope.OnExit() { ended.Set(int64(time.Clock.Now().Sub(start))) }
+				time.Scheduler.Sleep(200ns)
+			}
+			held(duration(linger), false)
+			kid.Stop()
+		}
+		time.Scheduler.Sleep(at)
+		t.Stop()
+		ended.Get() == int64(at) && int64(time.Clock.Now().Sub(start)) == 3+linger
+	}
+}
