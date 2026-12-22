@@ -770,7 +770,7 @@ func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
 // typesRowValue gives the same row written as a type: a generic body holds
 // a failure it caught as a value of its row variable E (sameErr(again, e),
 // Full[E]{Error: e}). Its variants are in failsOf's order, not ts's, so
-// one row is one type at every call site. A needs bundle, an empty row and
+// one row is one type at every call site. A bundle of needs, an empty row and
 // a row whose member is still a type parameter stay a tuple of ts in
 // order, never a failure's type.
 func rowArg(pb mut Pb, ts []int) int {
