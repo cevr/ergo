@@ -1068,10 +1068,13 @@ type capsWith {
 // capsWithBuild builds the context body (of file) for the with n of
 // block, in fb.caps, and opens its entry of fb.withs, which withCall
 // ends. A failure of the build leaves the function (rows.md, With 6),
-// never to a catch of the with: each entry's try is its own handler.
+// never to a catch of the with, so no handler around it is in reach: a try
+// over more than its call (try f() + 1) has none of its own.
 func capsWithBuild(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], block dense.ID[syntax.Node], file int, body dense.ID[syntax.Node], named bool) fails Refused {
 	let sf = fb.file
+	let handlers = fb.handlers
 	fb.withs = fb.withs.Append(capsWith{file: sf, node: n, block: block, building: true, opened: false, owns: true, outer: fb.caps})
+	fb.handlers = []handler{}
 	fb.file = file
 	let add = provideContextBody(pb, fb, body, named, Map[string, bool]{}, []string{}) catch {
 	case Refused as e:
@@ -1079,6 +1082,7 @@ func capsWithBuild(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], block dense.ID
 		return e
 	}
 	fb.file = sf
+	fb.handlers = handlers
 	fb.caps = capsWithin(fb.caps, add)
 	let top = fb.withs.Len() - 1
 	fb.withs[top] = capsWith{..fb.withs[top], building: false}
@@ -4295,7 +4299,7 @@ law HandleCapabilityProviderAndSuppliedClosureCapLower(n int) {
 // capsWithHead is the head of the with-scope laws' programs: One and Two
 // are resources whose Close pushes 91 and 72 on a trace, Pair holds a One
 // in a field, and open fails for a negative argument after it pushed 1.
-let capsWithHead = "import scope\nimport sync\n\ntype Bad { N int }\n\ntype A { Get() int }\n\ntype B { Read() int }\n\ntype One { id int, log sync.Ref[int] } implements A, Closer\n\nfunc Get(o One) int { o.id }\n\nfunc Close(o One) { o.log.Update(func(v int) int { v*100 + 90 + o.id }) }\n\ntype Two { id int, log sync.Ref[int] } implements B, Closer\n\nfunc Read(t Two) int { t.id }\n\nfunc Close(t Two) { t.log.Update(func(v int) int { v*100 + 70 + t.id }) }\n\ntype Pair { one One } implements B\n\nfunc Read(p Pair) int { p.one.id }\n\ntype Src { Log() sync.Ref[int] }\n\ntype Held { c sync.Ref[int] } implements Src\n\nfunc Log(h Held) sync.Ref[int] { h.c }\n\nfunc add(n int) needs Src { Src.Log().Update(func(v int) int { v*100 + n }) }\n\nfunc one(n int) One needs Src { One{id: n, log: Src.Log()} }\n\nfunc two(n int) Two needs Src { Two{id: n, log: Src.Log()} }\n\nfunc open(n int) Two fails Bad needs Src {\n\tadd(1)\n\tif n < 0 {\n\t\tfail Bad{N: n}\n\t}\n\ttwo(n)\n}\n\nfunc boom(n int) int fails Bad {\n\tif n < 0 {\n\t\tfail Bad{N: n}\n\t}\n\tn\n}\n\nfunc lend(o One) int needs Src { with context { A: o } { add(5); A.Get() } }\n\nfunc lendExit(o One) int needs Src { with context { A: o } { let c = Src.Log(); scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }; A.Get() } }\n\nlet plain = context needs Src { A: one(1) }\n\nlet both = context needs Src { A: one(1), B: two(2) }\n\nlet good = context fails Bad needs Src { A: one(1), B: try open(2) }\n\nlet bad = context fails Bad needs Src { A: one(1), B: try open(-3) }\n\nlet outer = context fails Bad needs Src { bad }\n\nfunc Main(argc int) int {\n\tlet log = sync.NewRef[int](0)\n\twith context { Src: Held{c: log} } {\n\t\tlet r = body(argc) catch {\n\t\tcase Bad as b:\n\t\t\t10 - b.N\n\t\t}\n\t\tadd(8)\n\t\tlog.Get()*100 + r\n\t}\n}\n\n"
+let capsWithHead = "import scope\nimport sync\n\ntype Bad { N int }\n\ntype A { Get() int }\n\ntype B { Read() int }\n\ntype One { id int, log sync.Ref[int] } implements A, Closer\n\nfunc Get(o One) int { o.id }\n\nfunc Close(o One) { o.log.Update(func(v int) int { v*100 + 90 + o.id }) }\n\ntype Two { id int, log sync.Ref[int] } implements B, Closer\n\nfunc Read(t Two) int { t.id }\n\nfunc Close(t Two) { t.log.Update(func(v int) int { v*100 + 70 + t.id }) }\n\ntype Pair { one One } implements B\n\nfunc Read(p Pair) int { p.one.id }\n\ntype Src { Log() sync.Ref[int] }\n\ntype Held { c sync.Ref[int] } implements Src\n\nfunc Log(h Held) sync.Ref[int] { h.c }\n\nfunc add(n int) needs Src { Src.Log().Update(func(v int) int { v*100 + n }) }\n\nfunc one(n int) One needs Src { One{id: n, log: Src.Log()} }\n\nfunc two(n int) Two needs Src { Two{id: n, log: Src.Log()} }\n\nfunc open(n int) Two fails Bad needs Src {\n\tadd(1)\n\tif n < 0 {\n\t\tfail Bad{N: n}\n\t}\n\ttwo(n)\n}\n\nfunc boom(n int) int fails Bad {\n\tif n < 0 {\n\t\tfail Bad{N: n}\n\t}\n\tn\n}\n\nfunc lend(o One) int needs Src { with context { A: o } { add(5); A.Get() } }\n\nfunc lendExit(o One) int needs Src { with context { A: o } { let c = Src.Log(); scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }; A.Get() } }\n\nlet plain = context needs Src { A: one(1) }\n\nlet both = context needs Src { A: one(1), B: two(2) }\n\nlet good = context fails Bad needs Src { A: one(1), B: try open(2) }\n\nlet bad = context fails Bad needs Src { A: one(1), B: try open(-3) }\n\nlet sum = context fails Bad needs Src { A: one(1), B: two(try boom(-3) + 1) }\n\nlet outer = context fails Bad needs Src { bad }\n\nfunc Main(argc int) int {\n\tlet log = sync.NewRef[int](0)\n\twith context { Src: Held{c: log} } {\n\t\tlet r = body(argc) catch {\n\t\tcase Bad as b:\n\t\t\t10 - b.N\n\t\t}\n\t\tadd(8)\n\t\tlog.Get()*100 + r\n\t}\n}\n\n"
 
 // capsWithRun runs capsWithHead with body on the interpreter: the trace
 // the program left, then its result's two digits (a Bad{N} body fails with
@@ -4337,6 +4341,7 @@ law WithTryLeavesBeforeItsBlock() {
 		("{ with try bad { add(5); A.Get() + B.Read() } }", "1910813"),
 		("{ with try outer { add(5); A.Get() + B.Read() } }", "1910813"),
 		("{ let r = with try bad { add(5); let k = A.Get() + B.Read(); boom(k) } catch { case Bad as b: add(9); 0 - b.N }; add(6); r }", "1910813"),
+		("{ let r = with try sum { add(5); let k = A.Get() + B.Read(); boom(k) } catch { case Bad as b: add(9); 0 - b.N }; add(6); r }", "910813"),
 		("{ let o = one(4); let r = with try bad { add(5); A.Get() + B.Read() }; r + o.id }", "191940813"),
 		("{ let o = two(5); let r = with plain { let k = with try bad { add(5); A.Get() + B.Read() }; k + A.Get() }; r + o.id }", "19191750813"),
 	}

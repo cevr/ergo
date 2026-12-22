@@ -79,6 +79,8 @@ let good = context fails Bad needs Src { A: one(1), B: try open(2) }
 
 let bad = context fails Bad needs Src { A: one(1), B: try open(-3) }
 
+let sum = context fails Bad needs Src { A: one(1), B: two(try boom(-3) + 1) }
+
 let outer = context fails Bad needs Src { bad }
 
 func summed(n int) int fails Bad needs Src {
@@ -230,6 +232,20 @@ func ownExit(n int) int fails Bad needs Src {
 	}
 }
 
+func triedSum(n int) int fails Bad needs Src {
+	let r = with try sum {
+		add(5)
+		let k = A.Get() + B.Read()
+		boom(k)
+	} catch {
+	case Bad as b:
+		add(9)
+		0 - b.N
+	}
+	add(6)
+	r
+}
+
 type Fault { N int }
 
 func dies(n int) int needs Src defects {
@@ -300,6 +316,7 @@ func Main(argc int) string {
 	out = out + shown("triedNested", argc, triedNested)
 	out = out + shown("lentExit", argc, lentExit)
 	out = out + shown("ownExit", argc, ownExit)
+	out = out + shown("triedSum", argc, triedSum)
 	out = out + shown("defected", argc, defected)
 	out = out + shown("stopped", argc, stopped)
 	out
