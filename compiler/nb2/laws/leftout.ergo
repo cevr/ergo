@@ -44,13 +44,17 @@ func leftoutUnseen(loaded Loaded, cands []candidate, left []leftOut) []leftOut {
 	if targets.Len() == 0 {
 		return out
 	}
-	let st = testexec.DiscoverObligationsWith(targets, deps) catch {
+	let raw = testexec.DiscoverObligationsWith(targets, deps) catch {
 	case testexec.ParseFailure as pf:
 		for p in paths {
 			out = out.Append(leftOut{pkg: p, name: p, cause: "law: discovery cannot parse " + pf.File + ": " + pf.Message})
 		}
 		return out
 	}
+	let st = testexec.ListedStore(raw, loaded.Program)
+	// A run the listing leaves out carries no label: a law with no other
+	// run has its provider-less line.
+	let runs = slices.Filter(cands, func(c candidate) bool { selflawsUnlistedOf(c) == option.None })
 	let mut ineligible = Map[string, bool]{}
 	let mut haveIneligible = false
 	for pi, p in paths {
@@ -59,7 +63,7 @@ func leftoutUnseen(loaded Loaded, cands []candidate, left []leftOut) []leftOut {
 				continue
 			}
 			let label = testexec.LabelAt(st, id)
-			if leftoutCarried(p, label, cands, left) {
+			if leftoutCarried(p, label, runs, left) {
 				continue
 			}
 			if !haveIneligible {
