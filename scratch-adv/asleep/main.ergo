@@ -1,0 +1,54 @@
+import exec
+import io
+import sync
+import task
+import time
+
+// A host Sleep below the Manual.
+func hostSleep(ended sync.Ref[bool]) int needs time.Scheduler {
+	time.Scheduler.Sleep(300ms)
+	ended.Set(true)
+	0
+}
+
+// An exec Run of sleep below the Manual.
+func execSleep(ended sync.Ref[bool]) int needs exec.Runner {
+	let _ = exec.Runner.Run(exec.New("sleep", []string{"0.3"})) catch { case exec.NotFound | exec.Denied | exec.Failed: return 1 }
+	ended.Set(true)
+	0
+}
+
+func advance() string {
+	let m = time.NewManual(int64(0))
+	m.Advance(1s)
+	"advanced"
+}
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost(), exec.Runner: exec.NewHost().InheritEnv(Map[string, string]{"PATH": "/usr/bin:/bin"}) } {
+		// B and C first, before main makes a Manual: each task that calls
+		// NewManual opens its own domain, and its siblings are outside.
+		let endedB = sync.NewRef[bool](false)
+		let b = task.Go() { hostSleep(endedB) }
+		let tb = task.Go() { advance() }
+		let gotB = tb.Wait()
+		io.Stdout.Print("B host Sleep outside: \(gotB), its wait had ended: \(endedB.Get())\n")
+		b.Wait()
+		let latch = sync.NewLatch()
+		let c = task.Go() { sync.Await(latch) }
+		let tc = task.Go() { advance() }
+		io.Stdout.Print("C parked for ever outside: \(tc.Wait())\n")
+		c.Stop()
+		let m = time.NewManual(int64(0))
+		let endedA = sync.NewRef[bool](false)
+		let a = task.Go() { hostSleep(endedA) }
+		m.Advance(1s)
+		io.Stdout.Print("A host Sleep below: its wait had ended: \(endedA.Get())\n")
+		a.Wait()
+		let endedE = sync.NewRef[bool](false)
+		let e = task.Go() { execSleep(endedE) }
+		m.Advance(1s)
+		io.Stdout.Print("A exec sleep below: its wait had ended: \(endedE.Get())\n")
+		e.Wait()
+	}
+}

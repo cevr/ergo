@@ -1,0 +1,15 @@
+import task
+import time
+
+func Main(argc int) string {
+	let m = time.NewManual(int64(0))
+	let t0 = m.Now()
+	let a = task.Go() {
+		let before = int64(m.Elapsed(t0))
+		before
+	}
+	m.Advance(0s)
+	let n = m.Sleepers()
+	m.Advance(5s)
+	"sleepers after Advance(0s): \(n); the task's first line ran at \(a.Wait())ns\n"
+}

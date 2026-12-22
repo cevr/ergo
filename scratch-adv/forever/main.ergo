@@ -1,0 +1,28 @@
+// outside-domain: a sibling of the task that called NewManual waits on the
+// host's clock again and again; Advance does not wait for it on the Go
+// route (rt.Virtual.Settle counts the Manual's domain).
+import io
+import task
+import time
+
+func ticks() int needs time.Scheduler {
+	for {
+		time.Scheduler.Sleep(20ms)
+	}
+	0
+}
+
+func advance() string {
+	let m = time.NewManual(int64(0))
+	m.Advance(1s)
+	"advanced"
+}
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let t = task.Go() { ticks() }
+		let a = task.Go() { advance() }
+		io.Stdout.Print("\(a.Wait())\n")
+		t.Stop()
+	}
+}

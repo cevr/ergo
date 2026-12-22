@@ -1,0 +1,32 @@
+import io
+import net
+import sync
+import task
+import time
+
+func accept(l net.Listener, ended sync.Ref[bool]) int {
+	let mut c = l.Accept() catch { case _: return 1 }
+	ended.Set(true)
+	0
+}
+
+func dial(addr string) int needs net.Network | time.Scheduler {
+	time.Scheduler.Sleep(300ms)
+	let c = net.Network.Dial(addr) catch { case _: return 1 }
+	0
+}
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost(), net.Network: net.NewHost() } {
+		let l = net.Network.Listen("127.0.0.1:0") catch { case _: return }
+		let addr = l.Addr()
+		let d = task.Go() { dial(addr) }
+		let ended = sync.NewRef[bool](false)
+		let m = time.NewManual(int64(0))
+		let a = task.Go() { accept(l, ended) }
+		m.Advance(1s)
+		io.Stdout.Print("A Accept below: its wait had ended: \(ended.Get())\n")
+		a.Wait()
+		d.Wait()
+	}
+}
