@@ -39,6 +39,7 @@ property compiler/hygiene.SpecStatusIsGeneratedLaw tape h1:MaKwW0MTPYtZF7nSWvHUf
 property compiler/nb2/backend.CauseKeyKeepsAnExternNameWhole tape h1:1ZAxGiBLkui39QGeCOrW31ejsL0B+AUg7JTe7oXRmcc= -
 property compiler/nb2/emit.NativeForLinuxArm64IsAWellFormedImage tape h1:qKHr1asg6kwQH0esEVCHCQh8G9EMYGOf99letattsRs= -
 property compiler/nb2/fromcheck.AMatchOnASubUnionRunsAsTheGoRoute tape h1:lCaF2OY+x1XfgvCz1Jv9YYzJZ7VyatOQ4EU4JwOrNUY= -
+property compiler/nb2/fromcheck.ATrailingBlockRunsAsItsLiteralWithTheRowWritten tape h1:PvBr2qW8oth/UzMSYGSGR/YDJhkuVGmUUhyj0p/JWNM= 1,7
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:Y3m0YKuqkYIbF3vzJrjIheQGoa6oqhu4fGQU5uLSkAw= -
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:pn3N3qUi8ELi8YdShRymk5t+3DiYqOGCS+HI34EDgNE= -
 property compiler/nb2/fromcheck.BareMemberLawTrailingBlockAndGenericOpsRun tape h1:8iecQbJZ8uSglTJHWu9mrvHhCfLPrWZSJHBhvrJlzfQ= -
@@ -48,6 +49,7 @@ property compiler/nb2/fromcheck.ContextLiteralWithNeedsHeaderConvertsToValue tap
 property compiler/nb2/fromcheck.ContextNeedingTestLoopbackRunsItsLaw tape h1:1tEBvtKfuK5rkd1Nd25SheGPJjsiSXjcxinLJgh7ONc= -
 property compiler/nb2/fromcheck.FuncRangeInLawBodyPropagatesTriedFailure tape h1:pOImDEdpx7IsUMFNQbctNMA656EToS8PYiCWbQ/ypuE= 1,8000000000000000
 property compiler/nb2/fromcheck.GenericProviderBindsItsOperationsAtItsInstance tape h1:KFMiPayI38EYl6pEKs9gZMERpju0XvPmGBYB2mljFpU= -
+property compiler/nb2/fromcheck.HandleCapabilityProviderAndSuppliedClosureCapLower tape h1:l3KnbKY/yWt7U1SH0PdXlNujizGDfwZ7ix/R7VRcykg= -
 property compiler/nb2/fromcheck.HandleOfItsOwnRowTypeOpensToItsBody tape h1:Ib45Db0HbOu3ZORxTScqPT/PZJAgPXRu5+A5m9foggU= -
 property compiler/nb2/fromcheck.HandleOfItsOwnRowTypeOpensToItsBody tape h1:N6kBaJ2173u/XYL1yfUugayO0BwOtbqV3tNU1JoyfAQ= -
 property compiler/nb2/fromcheck.HandleOfItsOwnRowTypeOpensToItsBody tape h1:r6UuWGs7tTdxJKOe5DTCitqplDipuf1ntNCzF/vx9mA= 0,0,2
