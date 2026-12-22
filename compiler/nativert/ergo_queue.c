@@ -15,8 +15,8 @@
      ergo_queue_poll(out, h, t_off)   0 a value, 1 none
      ergo_queue_slide(out, h, v, t_off)  0 none evicted, 1 evicted, 2 Closed
      ergo_queue_pop_or(out, h, t_off, fired, ctx)
-                                      0 a value, 1 Closed (or stopped),
-                                      2 fired (timeout's deadline pop)
+                                      0 a value, 1 Closed, 2 fired
+                                      (timeout's deadline pop), 3 stopped
 
    The pair (int, T) is written at out: the status at byte 0, T at t_off
    (T's zero bytes when no value comes out).
@@ -426,14 +426,15 @@ __attribute__((noinline, cold)) static void q_pop_wait_or(ErgoQueue *q, uint8_t 
         *(int64_t *)o = 0;
     } else {
         q_zero(o + t_off, q->desc->size);
-        *(int64_t *)o = me.state == Q_FIRED ? 2 : 1;
+        *(int64_t *)o = me.state == Q_FIRED ? 2 : me.state == Q_STOPPED ? 3 : 1;
     }
     ergo_unlock(&q->lock);
 }
 
 /* Pop with a second waker (timeout's ergo_deadline_pop): what is there
    first, as Pop takes it, else the watched wait above; a stopped taker
-   takes nothing (1, T's zero bytes). */
+   takes nothing (3, T's zero bytes) and returns, so its caller gives back
+   its own waiter before it unwinds. */
 void ergo_queue_pop_or(void *out, void *h, uint64_t t_off, int64_t (*fired)(void *ctx), void *ctx) {
     ErgoQueue *q = (ErgoQueue *)h;
     uint8_t *o = (uint8_t *)out;
