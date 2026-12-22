@@ -1,0 +1,429 @@
+import compiler/nb2/mir
+
+// A replay (std/exec's rawReplay, the runtime's ergo_exec_replay; Go's
+// ExecReplay) is the Running of a program that ended before anyone held
+// it: exec.Ended and exec.Script give one. No host process is behind it,
+// so its operations are the model's and never the host tape's. It is a
+// cell holding the chunks not given yet, the status, whether a stream
+// goes to the caller and whether it was released (Wait, Stop, Close).
+// execreplayRows names the symbol and arity of each operation's
+// std/native.externs row; a call is told apart by them and by the handle
+// (execreplayTakes). Two of them, the pid and the end, are symbols a
+// memory carrier's handle has too, so execmem.ergo asks here first.
+
+// execreplayChunk is one chunk: text, from standard error when err.
+type execreplayChunk { text string, err bool }
+
+// execreplayRun is one replay's state; chunks are those not given yet,
+// the ones Lines put back first.
+type execreplayRun { chunks []execreplayChunk, status int, caller bool, done bool }
+
+// execreplayCellTy marks a replay's plain cell in Machine.cellTys (no
+// type of a program is negative); execreplayKind is its counted cell's
+// kind, its own among the cell kinds.
+let execreplayCellTy = -43
+let execreplayKind = uint8(43)
+
+// The replay's operations, as execreplayStep takes them.
+let execreplayOpNext = 0
+let execreplayOpUnread = 1
+let execreplayOpPid = 2
+let execreplayOpWait = 3
+let execreplayOpStop = 4
+let execreplayOpClose = 5
+let execreplayOpStdin = 6
+let execreplayOpToken = 7
+let execreplayOpReader = 8
+
+// execreplayRow is one operation's native.externs row: its symbol and
+// arity.
+type execreplayRow { sym string, arity int, op int }
+
+// execreplayNew is the symbol that makes a replay: texts, their standard
+// error marks, the status and whether a stream goes to the caller.
+let execreplayNew = "ergo_exec_replay"
+
+// execreplayRows are the operations on a replay's handle. Wait's symbol
+// at two arguments is WaitFor's: a program that has ended gives its
+// status whatever the deadline is.
+let execreplayRows = []execreplayRow{
+	execreplayRow{sym: "ergo_exec_running_next", arity: 1, op: execreplayOpNext},
+	execreplayRow{sym: "ergo_exec_running_unread", arity: 3, op: execreplayOpUnread},
+	execreplayRow{sym: "ergo_exec_running_pid", arity: 1, op: execreplayOpPid},
+	execreplayRow{sym: "ergo_exec_running_wait", arity: 1, op: execreplayOpWait},
+	execreplayRow{sym: "ergo_exec_running_wait", arity: 2, op: execreplayOpWait},
+	execreplayRow{sym: "ergo_exec_running_stop", arity: 1, op: execreplayOpStop},
+	execreplayRow{sym: "ergo_exec_running_close", arity: 1, op: execreplayOpClose},
+	execreplayRow{sym: "ergo_exec_running_write_stdin", arity: 2, op: execreplayOpStdin},
+	execreplayRow{sym: "ergo_exec_running_close_stdin", arity: 1, op: execreplayOpStdin},
+	execreplayRow{sym: "ergo_exec_running_reader", arity: 1, op: execreplayOpReader},
+	execreplayRow{sym: execmemRowOf(execmemOpToken).sym, arity: 1, op: execreplayOpToken},
+}
+
+// execreplayOpOf is the operation of name with n arguments, -1 for none.
+func execreplayOpOf(name string, n int) int {
+	for r in execreplayRows {
+		if r.sym == name && r.arity == n {
+			return r.op
+		}
+	}
+	-1
+}
+
+// execreplayAt is the cell of the replay whose plain handle is n, -1 for
+// any other Running: a host program's is a key of the host tape, 1 or
+// more, and a carrier's cell has its own type.
+func execreplayAt(m mut Machine, n int) int {
+	let at = 0 - n - 1
+	if at >= 0 && at < m.cells.Len() && m.cellTys[at] == execreplayCellTy { at } else { -1 }
+}
+
+// execreplayTakes is whether name on args is no call of the host tape's
+// in the plain interpreter: the making of a replay, or an operation on a
+// Running no host program is behind (a negative handle). One of them that
+// is a carrier's (a read of its Lines) is execmem.ergo's to refuse.
+func execreplayTakes(name string, args []V) bool {
+	name == execreplayNew || (execreplayOpOf(name, args.Len()) >= 0 && args[0].N < 0)
+}
+
+// execreplayHolds is whether the model answers name on args: the making
+// of a replay, or an operation on one's handle.
+func execreplayHolds(m mut Machine, name string, args []V) bool {
+	name == execreplayNew || (execreplayTakes(name, args) && execreplayAt(m, args[0].N) >= 0)
+}
+
+// execreplayTakesRC is execreplayHolds in the counted interpreter, whose
+// replay's handle is its cell.
+func execreplayTakesRC(h mut rcHeap, name string, args []rv) bool {
+	if name == execreplayNew {
+		return true
+	}
+	if execreplayOpOf(name, args.Len()) < 0 {
+		return false
+	}
+	let id = args[0].cell
+	id > 0 && id < h.cells.Len() && h.cells[id].kind == execreplayKind
+}
+
+// execreplayAnswer is one operation's answer in a form both tiers build:
+// ns its numbers, text its text, in the shape kind names.
+type execreplayAnswer { kind int, ns []int, text string }
+
+let execreplayAnsNum = 0
+let execreplayAnsUnit = 1
+let execreplayAnsChunk = 2
+let execreplayAnsStdin = 3
+
+func execreplayNum(n int) execreplayAnswer { execreplayAnswer{kind: execreplayAnsNum, ns: []int{n}, text: ""} }
+
+// execreplayStep is operation op of r with an unread chunk back: r after
+// it and its answer. A chunk is given only while the replay is held and a
+// stream goes to the caller; the standard input was never open (kind 1).
+func execreplayStep(r execreplayRun, op int, back execreplayChunk) (execreplayRun, execreplayAnswer) {
+	if op == execreplayOpNext {
+		if r.done || !r.caller || r.chunks.Len() == 0 {
+			return (r, execreplayAnswer{kind: execreplayAnsChunk, ns: []int{0, 0}, text: ""})
+		}
+		let c = r.chunks[0]
+		return (execreplayRun{..r, chunks: r.chunks[1:r.chunks.Len()]}, execreplayAnswer{kind: execreplayAnsChunk, ns: []int{if c.err { 1 } else { 0 }, 1}, text: c.text})
+	}
+	if op == execreplayOpUnread {
+		return (execreplayRun{..r, chunks: []execreplayChunk{back}.Concat(r.chunks)}, execreplayAnswer{kind: execreplayAnsUnit, ns: []int{}, text: ""})
+	}
+	if op == execreplayOpWait || op == execreplayOpStop {
+		return (execreplayRun{..r, done: true}, execreplayNum(r.status))
+	}
+	if op == execreplayOpClose {
+		return (execreplayRun{..r, done: true}, execreplayAnswer{kind: execreplayAnsUnit, ns: []int{}, text: ""})
+	}
+	if op == execreplayOpStdin {
+		return (r, execreplayAnswer{kind: execreplayAnsStdin, ns: []int{1, 0}, text: ""})
+	}
+	// The pid of an ended replay, and the token of a Running no memory
+	// session made.
+	(r, execreplayNum(0))
+}
+
+// execreplayPack is r as a cell of either tier holds it: its chunks' text
+// joined, and the status, the two flags, then each chunk's length and
+// mark.
+func execreplayPack(r execreplayRun) (string, []int) {
+	let b = func(x bool) int { if x { 1 } else { 0 } }
+	let mut ns = []int{r.status, b(r.caller), b(r.done)}
+	let mut text = ""
+	for c in r.chunks {
+		text = text + c.text
+		ns = ns.Append(c.text.Len()).Append(b(c.err))
+	}
+	(text, ns)
+}
+
+// execreplayOpen is the replay execreplayPack packed.
+func execreplayOpen(text string, ns []int) execreplayRun {
+	let mut cs = []execreplayChunk{}
+	let mut from = 0
+	for i in 0..(ns.Len()-3)/2 {
+		let to = from + ns[3+2*i]
+		cs = cs.Append(execreplayChunk{text: text.Slice(from, to), err: ns[4+2*i] != 0})
+		from = to
+	}
+	execreplayRun{chunks: cs, status: ns[0], caller: ns[1] != 0, done: ns[2] != 0}
+}
+
+func execreplayToV(r execreplayRun) V {
+	let (text, ns) = r.execreplayPack()
+	let mut xs = []V{}
+	for n in ns {
+		xs = xs.Append(IntV(n))
+	}
+	V{..unit(), S: text, Xs: xs}
+}
+
+func execreplayFromV(v V) execreplayRun {
+	let mut ns = []int{}
+	for x in v.Xs {
+		ns = ns.Append(x.N)
+	}
+	execreplayOpen(v.S, ns)
+}
+
+// execreplayExtern runs the replay operation name on args in the plain
+// interpreter. A replay's handle is negative, as a carrier's is.
+func execreplayExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == execreplayNew {
+		let errs = xsOf(interpMaterialize(*m, args[1]))
+		let mut cs = []execreplayChunk{}
+		for i, t in xsOf(interpMaterialize(*m, args[0])) {
+			cs = cs.Append(execreplayChunk{text: t.S, err: i < errs.Len() && errs[i].N != 0})
+		}
+		let h = newCell(m, execreplayCellTy, execreplayRun{chunks: cs, status: args[2].N, caller: args[3].N != 0, done: false}.execreplayToV())
+		return IntV(0 - h.N)
+	}
+	let op = execreplayOpOf(name, args.Len())
+	let at = execreplayAt(m, args[0].N)
+	if op < 0 || at < 0 {
+		fail fiberUnmodelled(m, name)
+	}
+	if op == execreplayOpReader {
+		return args[0]
+	}
+	let back = if op == execreplayOpUnread { execreplayChunk{text: args[1].S, err: args[2].N != 0} } else { execreplayChunk{text: "", err: false} }
+	let (r, a) = execreplayFromV(m.cells[at]).execreplayStep(op, back)
+	m.cells[at] = r.execreplayToV()
+	let text = V{..unit(), S: a.text}
+	if a.kind == execreplayAnsChunk {
+		return V{..unit(), Xs: []V{text, IntV(a.ns[0]), IntV(a.ns[1])}}
+	}
+	if a.kind == execreplayAnsStdin {
+		return V{..unit(), Xs: []V{IntV(a.ns[0]), IntV(a.ns[1]), text, text}}
+	}
+	if a.kind == execreplayAnsUnit { unit() } else { IntV(a.ns[0]) }
+}
+
+// execreplayExternRC is execreplayExtern in the counted interpreter: a
+// reader is one more reference to the replay's cell.
+func execreplayExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if name == execreplayNew {
+		let mut cs = []execreplayChunk{}
+		for i in 0..args[0].slen {
+			let text = strOfRC(h, h.cells[args[0].cell].elems[i], name)
+			cs = cs.Append(execreplayChunk{text: text, err: i < args[1].slen && h.cells[args[1].cell].elems[i].n != 0})
+		}
+		let (text, ns) = execreplayRun{chunks: cs, status: args[2].n, caller: args[3].n != 0, done: false}.execreplayPack()
+		let id = allocCell(h, rcCell{kind: execreplayKind, str: text, elems: []rv{}, capTys: ns, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	let op = execreplayOpOf(name, args.Len())
+	if op < 0 || !execreplayTakesRC(h, name, args) {
+		fail fiberUnmodelledRC(h, name)
+	}
+	let id = args[0].cell
+	if !checkCellLive(h, id, name) {
+		return rvZero()
+	}
+	if op == execreplayOpReader {
+		dupCell(h, id, name)
+		return rv{..rvZero(), cell: id}
+	}
+	let back = if op == execreplayOpUnread { execreplayChunk{text: strOfRC(h, args[1], name), err: args[2].n != 0} } else { execreplayChunk{text: "", err: false} }
+	let (r, a) = execreplayOpen(h.cells[id].str, h.cells[id].capTys).execreplayStep(op, back)
+	let (text, ns) = r.execreplayPack()
+	h.cells[id] = rcCell{..h.cells[id], str: text, capTys: ns}
+	if a.kind == execreplayAnsChunk {
+		return rv{..rvZero(), xs: []rv{allocStr(h, a.text), rvInt(a.ns[0]), rvInt(a.ns[1])}}
+	}
+	if a.kind == execreplayAnsStdin {
+		return rv{..rvZero(), xs: []rv{rvInt(a.ns[0]), rvInt(a.ns[1]), allocStr(h, a.text), allocStr(h, a.text)}}
+	}
+	if a.kind == execreplayAnsUnit { rvZero() } else { rvInt(a.ns[0]) }
+}
+
+// execreplayRef is the reference replay the law folds, written from Go's
+// Running over a replayProc (runtime/v1/exec exec_start.go): queue is its
+// chunks channel (none was made unless caller), back what unread put
+// back, dropped its drop channel closed by finish, status the field
+// finish sets.
+type execreplayRef { queue []execreplayChunk, back []execreplayChunk, made bool, dropped bool, proc int, status int }
+
+// execreplayRefStep is the call row of execreplayRows' index k on r, with
+// the chunk c an unread puts back: r after it and its answer's text.
+func execreplayRefStep(r execreplayRef, k int, c execreplayChunk) (execreplayRef, string) {
+	let finished = if r.dropped { r } else { execreplayRef{..r, dropped: true, status: r.proc} }
+	let give = func(x execreplayChunk) string { "\(x.text):\(x.err):true" }
+	match k {
+	case 0:
+		if !r.made || r.dropped {
+			return (r, ":false:false")
+		}
+		if r.back.Len() > 0 {
+			return (execreplayRef{..r, back: r.back[1:r.back.Len()]}, give(r.back[0]))
+		}
+		if r.queue.Len() > 0 {
+			return (execreplayRef{..r, queue: r.queue[1:r.queue.Len()]}, give(r.queue[0]))
+		}
+		(r, ":false:false")
+	case 1:
+		(execreplayRef{..r, back: []execreplayChunk{c}.Concat(r.back)}, "u")
+	case 3 | 4 | 5:
+		(finished, "\(finished.status)")
+	case 6:
+		(finished, "u")
+	case 7 | 8:
+		(r, "1,0,,")
+	case 9:
+		(r, "same")
+	case _:
+		(r, "0")
+	}
+}
+
+// execreplayPlainStep runs call k on the replay r in the plain
+// interpreter, through the dispatch a program's call takes, and gives its
+// answer in execreplayRefStep's text.
+func execreplayPlainStep(m mut Machine, r V, k int, c execreplayChunk) string {
+	let row = execreplayRows[k]
+	let text = V{..unit(), S: c.text}
+	let args = if row.op == execreplayOpUnread { []V{r, text, boolV(c.err)} } else if row.arity == 2 { []V{r, if row.op == execreplayOpStdin { text } else { IntV(0) }} } else { []V{r} }
+	if !execmemTakes(row.sym, args) {
+		return "the host's"
+	}
+	let v = execmemExtern(m, row.sym, args) catch {
+	case Defect as d:
+		return d.Msg
+	}
+	let xs = xsOf(v)
+	match k {
+	case 0:
+		"\(xs[0].S):\(xs[1].N != 0):\(xs[2].N != 0)"
+	case 1 | 6:
+		"u"
+	case 7 | 8:
+		"\(xs[0].N),\(xs[1].N),\(xs[2].S),\(xs[3].S)"
+	case 9:
+		if v.N == r.N { "same" } else { "another" }
+	case _:
+		"\(v.N)"
+	}
+}
+
+// execreplayRCStep is execreplayPlainStep in the counted interpreter; it
+// drops what the call gives, as a program does.
+func execreplayRCStep(h mut rcHeap, r rv, k int, c execreplayChunk) string {
+	let row = execreplayRows[k]
+	let text = allocStr(h, c.text)
+	let args = if row.op == execreplayOpUnread { []rv{r, text, rvBool(c.err)} } else if row.arity == 2 { []rv{r, if row.op == execreplayOpStdin { text } else { rvInt(0) }} } else { []rv{r} }
+	if !execmemTakesRC(h, row.sym, args) {
+		return "the host's"
+	}
+	let v = execmemExternRC(h, row.sym, args) catch {
+	case Defect as d:
+		return d.Msg
+	}
+	dropCell(h, text.cell, "law")
+	match k {
+	case 0:
+		let s = strOfRC(h, v.xs[0], "law")
+		dropCell(h, v.xs[0].cell, "law")
+		"\(s):\(v.xs[1].n != 0):\(v.xs[2].n != 0)"
+	case 1 | 6:
+		"u"
+	case 7 | 8:
+		"\(v.xs[0].n),\(v.xs[1].n),\(strOfRC(h, v.xs[2], "law")),\(strOfRC(h, v.xs[3], "law"))"
+	case 9:
+		dropCell(h, v.cell, "law")
+		if v.cell == r.cell { "same" } else { "another" }
+	case _:
+		"\(v.n)"
+	}
+}
+
+// execreplayAgrees is whether a replay of texts (each second one from
+// standard error) with status gives, call after call of ks, what Go's
+// gives, in both tiers, and leaves no cell once its owner drops it.
+func execreplayAgrees(texts []string, status int, caller bool, ks []int) bool {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let mut h = newRCHeap(p, 1000)
+	let mut cs = []execreplayChunk{}
+	let mut plainTexts = []V{}
+	let mut plainErrs = []V{}
+	let mut rcTexts = []rv{}
+	let mut rcErrs = []rv{}
+	for i, t in texts {
+		let err = i%2 == 1
+		cs = cs.Append(execreplayChunk{text: t, err: err})
+		plainTexts = plainTexts.Append(V{..unit(), S: t})
+		plainErrs = plainErrs.Append(boolV(err))
+		rcTexts = rcTexts.Append(allocStr(&h, t))
+		rcErrs = rcErrs.Append(rvBool(err))
+	}
+	let plain = execmemExtern(&m, execreplayNew, []V{sharedV(plainTexts, 0), sharedV(plainErrs, 0), IntV(status), boolV(caller)}) catch {
+	case Defect:
+		return false
+	}
+	let ts = allocSlice(&h, -1, rcTexts, false)
+	let es = allocSlice(&h, -1, rcErrs, false)
+	let counted = execmemExternRC(&h, execreplayNew, []rv{ts, es, rvInt(status), rvBool(caller)}) catch {
+	case Defect:
+		return false
+	}
+	for t in rcTexts {
+		dropCell(&h, t.cell, "law")
+	}
+	dropCell(&h, ts.cell, "law")
+	dropCell(&h, es.cell, "law")
+	let mut ref = execreplayRef{queue: if caller { cs } else { []execreplayChunk{} }, back: []execreplayChunk{}, made: caller, dropped: false, proc: status, status: 0}
+	for i, k in ks {
+		let c = execreplayChunk{text: "back\(i)", err: i%2 == 0}
+		let (next, want) = ref.execreplayRefStep(k, c)
+		ref = next
+		if execreplayPlainStep(&m, plain, k, c) != want || execreplayRCStep(&h, counted, k, c) != want {
+			return false
+		}
+	}
+	dropCell(&h, counted.cell, "law")
+	h.live == 0 && h.errors.Len() == 0
+}
+
+// execreplayEdges are the calls whose order matters, by execreplayRows'
+// index: a read, a chunk of each stream put back and read again, the
+// rest, the input of an ended program, its pid, WaitFor, then each end
+// again and a read after it.
+let execreplayEdges = []int{0, 1, 1, 0, 0, 9, 0, 0, 0, 7, 8, 2, 10, 4, 1, 0, 3, 5, 6, 6, 0}
+
+// ReplayAgreesWithGosReplay: over drawn chunks and a drawn sequence of a
+// Running's calls (a chunk read or put back, the pid, Wait, WaitFor,
+// Stop, Close, the standard input's two, the reader and the memory
+// token), a replay gives what a fold of Go's Running over a replayProc
+// gives, in the plain and the counted interpreter; the calls reach the
+// model and never the host tape, and the counted heap is empty once the
+// replay is dropped. The same holds of execreplayEdges, and of a Wait
+// before any read.
+law ReplayAgreesWithGosReplay(texts []string, status int, caller bool, calls []uint8) {
+	let mut ks = []int{}
+	for c in calls {
+		ks = ks.Append(int(c) % execreplayRows.Len())
+	}
+	let two = []string{"out\n", "err", ""}
+	execreplayAgrees(texts, status, caller, ks) && execreplayAgrees(two, status, true, execreplayEdges) && execreplayAgrees(two, 7, true, []int{3, 0, 4}) && execreplayAgrees(two, 7, false, execreplayEdges)
+}

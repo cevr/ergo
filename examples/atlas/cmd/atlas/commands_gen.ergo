@@ -16,6 +16,7 @@ func Commands() []Command {
 		mcpCommand(),
 		meterDrillCommand(),
 		noHerdCommand(),
+		oneShotCellDrillCommand(),
 		planDrillCommand(),
 		planFromCommand(),
 		poolDaemonCommand(),

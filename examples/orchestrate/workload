@@ -2,6 +2,7 @@
 # unit in a :memory: store; the cost of one tool call is the slope between
 # the two sizes.
 unit call
+binary orchestrate
 sizes 200 1200
 input go examples/orchestrate/testdata/gen {n}
 args mcp --store :memory:

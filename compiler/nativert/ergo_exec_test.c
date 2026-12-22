@@ -421,7 +421,191 @@ static ErgoExecSpawn spawn_sleep(void) {
     return ergo_exec_spawn(b.p, b.n);
 }
 
+/* ---- ergo_exec_running_exited, and a Wait on a fiber ----
+   Each program below ends only when the test ends it, and each wait of
+   the test is for an event (/proc/PID/comm's change at an exec, a fiber's
+   word, a program's end); SIGALRM only ends a hung run. */
+#include "sched.h"
+#include "ergo_sysno.h"
+
+/* sh -c script, standard output ToCaller, standard error discarded; the
+   standard input a pipe when interactive. */
+static void *start_sh(const char *script, bool interactive) {
+    Buf b = {{0}, 0};
+    add(&b, "3");
+    add(&b, "");
+    add(&b, "0");
+    add(&b, "1");
+    add(&b, "");
+    add(&b, "0");
+    add(&b, "sh");
+    add(&b, "");
+    add(&b, "");
+    add(&b, "/usr/bin:/bin");
+    add(&b, "2");
+    add(&b, "-c");
+    add(&b, script);
+    add(&b, "PATH=/usr/bin:/bin");
+    ErgoStr req = {b.p, b.n};
+    ErgoExecStart s = ergo_exec_start(NULL, 0, interactive, 0, req);
+    LAW("running-starts", s.kind == 0 && ergo_exec_running_pid(s.h) > 0);
+    ergo_rc_drop((void *)(uintptr_t)s.text.ptr, NULL);
+    return s.h;
+}
+
+/* Waits until h's program is sleep: its shell has written what stands
+   before the exec. */
+static void await_sleep(void *h) {
+    char path[40] = "/proc/";
+    int64_t pid = ergo_exec_running_pid(h), at = 6, div = 1;
+    while (pid / div >= 10) {
+        div *= 10;
+    }
+    for (; div > 0; div /= 10) {
+        path[at++] = (char)('0' + pid / div % 10);
+    }
+    __builtin_memcpy(path + at, "/comm", 6);
+    char c[8] = {0};
+    while (__builtin_memcmp(c, "sleep\n", 6) != 0) {
+        int64_t fd = ergo_sys_call6(ERGO_NR_OPENAT, -100, (int64_t)(uintptr_t)path, 0, 0, 0, 0);
+        if (fd < 0) {
+            return;
+        }
+        (void)ergo_sys_read((int32_t)fd, (uint8_t *)c, 7);
+        (void)ergo_sys_close((int32_t)fd);
+    }
+}
+
+/* Whether h's next chunk is stdout's and begins with want. */
+static bool next_begins(void *h, const char *want) {
+    ErgoExecNext c = ergo_exec_running_next(h);
+    int64_t n = slen(want);
+    bool ok = c.ok && !c.stderr_ && c.text.len >= n && __builtin_memcmp(c.text.ptr, want, (size_t)n) == 0;
+    ergo_rc_drop((void *)(uintptr_t)c.text.ptr, NULL);
+    return ok;
+}
+
+static void laws_exited(void) {
+    /* A live program: 0 at once, and what it wrote stays its owner's. */
+    void *h = start_sh("echo one; exec sleep 1000", false);
+    await_sleep(h);
+    LAW("exited-of-a-live-program", ergo_exec_running_exited(h) == 0 && ergo_exec_running_exited(h) == 0);
+    LAW("exited-keeps-the-unread-bytes", next_begins(h, "one\n"));
+    LAW("stop-after-exited", ergo_exec_running_stop(h) == 137);
+    LAW("exited-after-stop", ergo_exec_running_exited(h) == 1);
+    ergo_rc_drop(h, ergo_exec_running_drop_payload);
+
+    /* A program that always writes: each look returns, and the chunks kept
+       are Go's 64 at most (the run's address space is bounded). */
+    h = start_sh("exec yes", false);
+    for (int k = 0; k < 100000; k++) {
+        LAW("exited-of-a-writer", ergo_exec_running_exited(h) == 0);
+    }
+    LAW("exited-keeps-a-writers-bytes", next_begins(h, "y\n"));
+    LAW("stop-of-a-writer", ergo_exec_running_stop(h) == 137);
+    ergo_rc_drop(h, ergo_exec_running_drop_payload);
+
+    /* The end is seen without a Wait, and Wait then gives the status. */
+    h = start_sh("exit 7", false);
+    while (ergo_exec_running_exited(h) == 0) {
+    }
+    LAW("wait-after-exited", ergo_exec_running_wait(h) == 7 && ergo_exec_running_exited(h) == 1);
+    ergo_rc_drop(h, ergo_exec_running_drop_payload);
+
+    h = ergo_exec_replay(NULL, 0, 0, NULL, 0, 0, 5, false);
+    LAW("exited-of-a-replay", ergo_exec_running_exited(h) == 1);
+    ergo_rc_drop(h, ergo_exec_running_drop_payload);
+}
+
+/* A closure cell as compiler/nb2/emit lays it out, then the task's
+   program and what its Wait came to. */
+typedef struct WaitClo {
+    void *thunk;
+    int64_t (*boxed)(void *clo, const void *arg, void *out);
+    const ErgoTypeDesc *desc;
+    void *h;
+} WaitClo;
+
+static int64_t wait_at, wait_status;
+
+static int64_t wait_body(void *clo, const void *arg, void *out) {
+    (void)arg;
+    ergo_exit_enter();
+    wait_at = 1;
+    wait_status = ergo_exec_running_wait(((WaitClo *)clo)->h);
+    wait_at = 2;
+    ergo_exit_leave();
+    *(int64_t *)out = wait_status;
+    return 0;
+}
+
+static void *spawn_wait(void *h) {
+    WaitClo *c = (WaitClo *)ergo_rc_alloc(sizeof(WaitClo), 0u, 0u);
+    c->thunk = NULL;
+    c->boxed = wait_body;
+    c->desc = NULL;
+    c->h = h;
+    wait_at = 0;
+    wait_status = -1;
+    void *t = ergo_task_spawn(c, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
+    ergo_closure_drop(c);
+    /* The one worker comes back here only once Wait parked. */
+    while (wait_at == 0) {
+        ergo_yield();
+    }
+    return t;
+}
+
+static void wait_main(void *arg) {
+    (void)arg;
+    /* The other fibers of the worker run while a task waits: this one
+       ends the program that is waited for. */
+    void *h = start_sh("cat; exit 3", true);
+    void *t = spawn_wait(h);
+    LAW("a-wait-parks", wait_at == 1);
+    ErgoExecStdin e = ergo_exec_running_close_stdin(h);
+    ergo_rc_drop((void *)(uintptr_t)e.name.ptr, NULL);
+    ergo_rc_drop((void *)(uintptr_t)e.reason.ptr, NULL);
+    ergo_task_join(t);
+    LAW("a-parked-wait-gives-the-status", wait_at == 2 && wait_status == 3);
+    ergo_handle_drop(t);
+    ergo_rc_drop(h, ergo_exec_running_drop_payload);
+
+    /* A stop ends the wait where it stands; the program goes on and its
+       bytes stay the owner's. */
+    h = start_sh("echo one; exec sleep 1000", false);
+    await_sleep(h);
+    t = spawn_wait(h);
+    ergo_task_stop_join(t);
+    LAW("a-stop-ends-the-wait", wait_at == 1);
+    LAW("a-stopped-wait-leaves-the-program", ergo_exec_running_exited(h) == 0);
+    LAW("a-stopped-wait-leaves-the-bytes", next_begins(h, "one\n"));
+    ergo_handle_drop(t);
+    LAW("stop-after-a-stopped-wait", ergo_exec_running_stop(h) == 137);
+    ergo_rc_drop(h, ergo_exec_running_drop_payload);
+
+    /* A program that ended while the wait stood parked: the stop still
+       ends the task at the wait, and no line after it runs (this fiber
+       does not switch out between the two). */
+    h = start_sh("exec sleep 1000", false);
+    t = spawn_wait(h);
+    LAW("stop-under-a-parked-wait", ergo_exec_running_stop(h) == 137);
+    ergo_task_stop_join(t);
+    LAW("a-stopped-wait-looks-no-more", wait_at == 1);
+    ergo_handle_drop(t);
+    ergo_rc_drop(h, ergo_exec_running_drop_payload);
+}
+
+static void laws_wait_parks(void) {
+    ErgoSchedConfig c = {0};
+    c.workers = 1;
+    LAW("scheduler-runs", ergo_sched_run(&c, wait_main, NULL, NULL) == 0);
+}
+
 int main(void) {
+#if defined(__x86_64__)
+    (void)ergo_sys_call6(37 /* alarm */, 60, 0, 0, 0, 0, 0);
+#endif
     ErgoExecSpawn s = spawn_sleep();
     LAW("spawn", s.kind == 0 && s.pid > 0 && s.start > 0);
     if (s.kind != 0 || s.pid <= 0 || s.start <= 0) {
@@ -437,6 +621,8 @@ int main(void) {
     if (o.reason.ptr != NULL) {
         ergo_rc_drop((void *)(uintptr_t)o.reason.ptr, NULL);
     }
+    laws_exited();
+    laws_wait_parks();
     if (g_failures != 0) {
         say("ergo_exec_test: failed laws\n");
         return 1;
