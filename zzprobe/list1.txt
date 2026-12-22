@@ -1,0 +1,1 @@
+withtry=compiler/nb2/testdata/withtry.ergo

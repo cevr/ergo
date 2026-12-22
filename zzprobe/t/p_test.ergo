@@ -1,0 +1,845 @@
+import queue
+import scope
+import sync
+import task
+import zzprobe/dep
+
+type Missing { At int }
+
+type Other { N int }
+
+type Log { Add(n int), All() int }
+
+type Cell { c sync.Ref[int] } implements Log
+
+func Add(c Cell, n int) { c.c.Update(func(v int) int { v*100 + n }) }
+
+func All(c Cell) int { c.c.Get() }
+
+type Counter { Next() int }
+
+type Extra { Read() int }
+
+type Fixed { base int } implements Counter
+
+func Next(f Fixed) int { f.base + 1 }
+
+type Res { id int, log sync.Ref[int] } implements Counter, Closer
+
+func Next(r Res) int { r.id }
+
+func Close(r Res) { r.log.Update(func(v int) int { v*100 + 90 + r.id }) }
+
+type Probe { id int, log sync.Ref[int] } implements Closer
+
+func Close(p Probe) { p.log.Update(func(v int) int { v*100 + 80 + p.id }) }
+
+type Ex { n int } implements Extra
+
+func Read(e Ex) int { e.n }
+
+type Src { Out() sync.Ref[int] }
+
+type Held { c sync.Ref[int] } implements Src
+
+func Out(h Held) sync.Ref[int] { h.c }
+
+func open(b int) Fixed fails Missing needs Log {
+	Log.Add(1)
+	if b < 0 {
+		fail Missing{At: b}
+	}
+	Fixed{base: b}
+}
+
+func openEx(b int) Ex fails Missing needs Log {
+	Log.Add(2)
+	if b < 0 {
+		fail Missing{At: b}
+	}
+	Ex{n: b}
+}
+
+func openRes(b int) Res fails Missing needs Log | Src {
+	Log.Add(3)
+	if b < 0 {
+		fail Missing{At: b}
+	}
+	Res{id: b, log: Src.Out()}
+}
+
+func openAfter(b int) Ex fails Missing needs Log | Counter {
+	Log.Add(4)
+	let _ = Counter.Next()
+	if b < 0 {
+		fail Missing{At: b}
+	}
+	Ex{n: b}
+}
+
+let good = context fails Missing needs Log { Counter: try open(9) }
+
+let bad = context fails Missing needs Log { Counter: try open(-3) }
+
+let goodRes = context fails Missing needs Log | Src { Counter: try openRes(5) }
+
+func mkRes(n int) Res needs Src { Res{id: n, log: Src.Out()} }
+
+let plainRes = context needs Src { Counter: mkRes(6) }
+
+let plainUnused = context needs Log { Counter: Fixed{base: 1}, Extra: loud() }
+
+func loud() Ex needs Log { Log.Add(6); Ex{n: 1} }
+
+func usePlainUnused() int needs Log { with plainUnused { Counter.Next() } }
+
+let lateBad = context fails Missing needs Log | Src { Counter: try openRes(5), Extra: try openAfter(-4) }
+
+let unusedBad = context fails Missing needs Log { Counter: try open(9), Extra: try openEx(-4) }
+
+let embeds = context fails Missing needs Log { Extra: Ex{n: 1}, bad }
+
+func useGood() int fails Missing needs Log { with try good { Counter.Next() } }
+
+func useBad() int fails Missing needs Log {
+	with try bad {
+		Log.Add(7)
+		Counter.Next()
+	}
+}
+
+func useBadProbe(c sync.Ref[int]) int fails Missing needs Log {
+	let p = Probe{id: 1, log: c}
+	let r = with try bad { Counter.Next() }
+	r + p.id
+}
+
+func useCatch() int fails Missing needs Log {
+	with try bad { boomM(1) } catch { case Missing: -7 }
+}
+
+func tailCatch(n int) int fails Missing needs Log {
+	with try good { boom(n) } catch { case Other as o: o.N * 2 }
+}
+
+func boomM(n int) int fails Missing { if n < 0 { fail Missing{At: n} }; n }
+
+func num(n int) int fails Missing { if n < 0 { fail Missing{At: n} }; n }
+
+let badSum = context fails Missing { Counter: Fixed{base: try num(-5) + 1} }
+
+func useSum() int fails Missing { with try badSum { boomM(1) } catch { case Missing: -7 } }
+
+type Ctx3 { n int }
+
+func mkCtx(n int) Context[Counter] fails Missing { let k = try num(n); context { Counter: Fixed{base: k} } }
+
+func useCtxCall(n int) int fails Missing { let w = try mkCtx(n); with w { Counter.Next() } }
+
+func useLit() int fails Missing { with context { Counter: Fixed{base: try num(-6)} } { boomM(1) } catch { case Missing: -7 } }
+
+func useLoop(c sync.Ref[int]) int fails Missing needs Log {
+	let mut s = 0
+	for i in 0..3 {
+		let p = Probe{id: i, log: c}
+		s = s + with try good { Counter.Next() + p.id }
+	}
+	s
+}
+
+func useClosure() int fails Missing needs Log {
+	let f = func() int { with try bad { Counter.Next() } }
+	try f()
+}
+
+func boom(n int) int fails Other { if n < 0 { fail Other{N: n} }; n }
+
+func useRes(k int) int fails Missing | Other needs Log | Src {
+	let r = with try goodRes {
+		Log.Add(7)
+		if k == 1 {
+			return 1
+		}
+		if k == 2 {
+			fail Other{N: 2}
+		}
+		let v = try boom(if k == 3 { -3 } else { 3 })
+		v + Counter.Next()
+	}
+	Log.Add(8)
+	r
+}
+
+func usePlainRes() int needs Log | Src {
+	let r = with plainRes { Counter.Next() }
+	Log.Add(8)
+	r
+}
+
+func useLate() int fails Missing needs Log | Src { with try lateBad { Counter.Next() + Extra.Read() } }
+
+func useUnused() int fails Missing needs Log { with try unusedBad { Counter.Next() } }
+
+func useEmbeds() int fails Missing needs Log { with try embeds { Counter.Next() + Extra.Read() } }
+
+func useTwo() int fails Missing needs Log | Src { with try goodRes, try bad { Counter.Next() } }
+
+func useNested() int fails Missing needs Log | Src {
+	with try goodRes {
+		let a = Counter.Next()
+		with try bad { Counter.Next() + a }
+	}
+}
+
+func useDep() int fails dep.Gone { with try dep.Live { dep.Tick.Now() } }
+
+func useDepPlain() int { with dep.Plain { dep.Tick.Now() } }
+
+func run(body func(c sync.Ref[int]) string needs Log | Src) string {
+	let c = sync.NewRef(0)
+	let got = with context { Log: Cell{c: c}, Src: Held{c: c} } { body(c) }
+	"\(got) \(c.Get())"
+}
+
+func showGoodValue(c sync.Ref[int]) string needs Log | Src {
+	let v = useGood() catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test GoodValue {
+	assert run(showGoodValue) == "?"
+}
+
+func showBadLeaves(c sync.Ref[int]) string needs Log | Src {
+	let v = useBad() catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test BadLeaves {
+	assert run(showBadLeaves) == "?"
+}
+
+func showBadClosesProbe(c sync.Ref[int]) string needs Log | Src {
+	let v = useBadProbe(c) catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test BadClosesProbe {
+	assert run(showBadClosesProbe) == "?"
+}
+
+func showOperandUnderCatch(c sync.Ref[int]) string needs Log | Src {
+	let v = useCatch() catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test OperandUnderCatch {
+	assert run(showOperandUnderCatch) == "?"
+}
+
+func showTailCatchValue(c sync.Ref[int]) string needs Log | Src {
+	let v = tailCatch(4) catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test TailCatchValue {
+	assert run(showTailCatchValue) == "?"
+}
+
+func showTailCatchFail(c sync.Ref[int]) string needs Log | Src {
+	let v = tailCatch(-4) catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test TailCatchFail {
+	assert run(showTailCatchFail) == "?"
+}
+
+func showResValue(c sync.Ref[int]) string needs Log | Src {
+	let v = useRes(0) catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	case Other as e:
+		return "other\(e.N)"
+	}
+	"v\(v)"
+}
+
+test ResValue {
+	assert run(showResValue) == "?"
+}
+
+func showResReturn(c sync.Ref[int]) string needs Log | Src {
+	let v = useRes(1) catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	case Other as e:
+		return "other\(e.N)"
+	}
+	"v\(v)"
+}
+
+test ResReturn {
+	assert run(showResReturn) == "?"
+}
+
+func showResFail(c sync.Ref[int]) string needs Log | Src {
+	let v = useRes(2) catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	case Other as e:
+		return "other\(e.N)"
+	}
+	"v\(v)"
+}
+
+test ResFail {
+	assert run(showResFail) == "?"
+}
+
+func showResTryFail(c sync.Ref[int]) string needs Log | Src {
+	let v = useRes(3) catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	case Other as e:
+		return "other\(e.N)"
+	}
+	"v\(v)"
+}
+
+test ResTryFail {
+	assert run(showResTryFail) == "?"
+}
+
+func showPlainRes(c sync.Ref[int]) string needs Log | Src {
+	let v = usePlainRes()
+	"v\(v)"
+}
+
+test PlainRes {
+	assert run(showPlainRes) == "?"
+}
+
+func showLateBad(c sync.Ref[int]) string needs Log | Src {
+	let v = useLate() catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test LateBad {
+	assert run(showLateBad) == "?"
+}
+
+func showUnusedBad(c sync.Ref[int]) string needs Log | Src {
+	let v = useUnused() catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test UnusedBad {
+	assert run(showUnusedBad) == "?"
+}
+
+func showEmbeds(c sync.Ref[int]) string needs Log | Src {
+	let v = useEmbeds() catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test Embeds {
+	assert run(showEmbeds) == "?"
+}
+
+func showTwoOperands(c sync.Ref[int]) string needs Log | Src {
+	let v = useTwo() catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test TwoOperands {
+	assert run(showTwoOperands) == "?"
+}
+
+func showNested(c sync.Ref[int]) string needs Log | Src {
+	let v = useNested() catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test Nested {
+	assert run(showNested) == "?"
+}
+
+func showDepFallible(c sync.Ref[int]) string needs Log | Src {
+	let v = useDep() catch {
+	case dep.Gone:
+		return "gone"
+	}
+	"v\(v)"
+}
+
+test DepFallible {
+	assert run(showDepFallible) == "?"
+}
+
+func showDepPlain(c sync.Ref[int]) string needs Log | Src {
+	let v = useDepPlain()
+	"v\(v)"
+}
+
+test DepPlain {
+	assert run(showDepPlain) == "?"
+}
+
+func showSumCatch(c sync.Ref[int]) string needs Log | Src {
+	let v = useSum() catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test SumCatch {
+	assert run(showSumCatch) == "?"
+}
+
+func showCtxCallGood(c sync.Ref[int]) string needs Log | Src {
+	let v = useCtxCall(3) catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test CtxCallGood {
+	assert run(showCtxCallGood) == "?"
+}
+
+func showCtxCallBad(c sync.Ref[int]) string needs Log | Src {
+	let v = useCtxCall(-3) catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test CtxCallBad {
+	assert run(showCtxCallBad) == "?"
+}
+
+func showLitCatch(c sync.Ref[int]) string needs Log | Src {
+	let v = useLit() catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test LitCatch {
+	assert run(showLitCatch) == "?"
+}
+
+func showLoop(c sync.Ref[int]) string needs Log | Src {
+	let v = useLoop(c) catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test Loop {
+	assert run(showLoop) == "?"
+}
+
+func showClosure(c sync.Ref[int]) string needs Log | Src {
+	let v = useClosure() catch {
+	case Missing as e:
+		return "missing\(e.At)"
+	}
+	"v\(v)"
+}
+
+test Closure {
+	assert run(showClosure) == "?"
+}
+
+func showPU(c sync.Ref[int]) string needs Log | Src { "v\(usePlainUnused())" }
+
+test PlainUnused {
+	assert run(showPU) == "?"
+}
+
+type Res2 { id int, log sync.Ref[int] } implements Extra, Closer
+
+func Read(r Res2) int { r.id }
+
+func Close(r Res2) { r.log.Update(func(v int) int { v*100 + 70 + r.id }) }
+
+type Box { Inner Res } implements Extra
+
+func Read(b Box) int { b.Inner.id }
+
+func mkRes2(n int) Res2 needs Src { Res2{id: n, log: Src.Out()} }
+
+func mkAfter(n int) Res2 needs Src | Counter { let k = Counter.Next(); Res2{id: k - n, log: Src.Out()} }
+
+func mkBox(n int) Box needs Src { Box{Inner: Res{id: n, log: Src.Out()}} }
+
+let two = context needs Src { Counter: mkRes(1), Extra: mkRes2(2) }
+
+let dep2 = context needs Src { Extra: mkAfter(1), Counter: mkRes(4) }
+
+let boxed = context needs Src { Extra: mkBox(3) }
+
+func xTwo() int needs Log | Src { with two { Log.Add(5); Counter.Next() + Extra.Read() } }
+
+func xDep() int needs Log | Src { with dep2 { Log.Add(5); Counter.Next() + Extra.Read() } }
+
+func xBoxed() int needs Log | Src { with boxed { Log.Add(5); Extra.Read() } }
+
+func xInline() int needs Log | Src { with context { Counter: mkRes(1) } { Log.Add(5); Counter.Next() } }
+
+func xLocal() int needs Log | Src { let w = context { Counter: mkRes(1) }; with w { Log.Add(5); Counter.Next() } }
+
+func xLent(c sync.Ref[int]) int needs Log | Src {
+	let p = Res{id: 1, log: c}
+	let r = with context { Counter: p } { Log.Add(5); Counter.Next() }
+	Log.Add(6)
+	r
+}
+
+func lentParam(p Res) int needs Log { with context { Counter: p } { Log.Add(5); Counter.Next() } }
+
+func xLentParam(c sync.Ref[int]) int needs Log | Src {
+	let p = Res{id: 1, log: c}
+	let r = lentParam(p)
+	Log.Add(6)
+	r
+}
+
+func xReturn() int needs Log | Src { with plainRes { Log.Add(5); if Counter.Next() > 0 { return Log.All() + Counter.Next() }; 0 } }
+
+func xLoop() int needs Log | Src {
+	let mut s = 0
+	for i in 0..4 {
+		with plainRes {
+			Log.Add(i)
+			s = s + Counter.Next()
+		}
+	}
+	s
+}
+
+func xCatch(c sync.Ref[int], n int) int needs Log | Src {
+	let r = with plainRes {
+		let p = Probe{id: 2, log: c}
+		Log.Add(p.id)
+		let k = Counter.Next()
+		if n < 0 { let q = Probe{id: 3, log: c}; Log.Add(q.id); boom(n) } else { k }
+	} catch { case Other as o: Log.Add(9); o.N }
+	Log.Add(8)
+	r
+}
+
+func xNestCatch(n int) int needs Log | Src {
+	let r = with plainRes {
+		let a = Counter.Next()
+		with context { Extra: mkRes2(2) } { Log.Add(Extra.Read() + a); boom(n) }
+	} catch { case Other as o: Log.Add(9); o.N }
+	Log.Add(8)
+	r
+}
+
+func xOnExit(c sync.Ref[int]) int needs Log | Src {
+	let r = with plainRes { scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }; Counter.Next() }
+	Log.Add(8)
+	r
+}
+
+func xTask(c sync.Ref[int]) int needs Log | Src {
+	let r = with plainRes {
+		let q = queue.New[int](1)
+		let ready = queue.New[int](1)
+		let _t = task.Go() {
+			scope.OnExit() { c.Update(func(v int) int { v*100 + 44 }) }
+			ready.Push(1) catch { case queue.Closed: }
+			let _ = q.Pop() catch { case queue.Closed: 0 }
+		}
+		let _ = ready.Pop() catch { case queue.Closed: 0 }
+		Counter.Next()
+	}
+	Log.Add(8)
+	r
+}
+
+type Fault { N int }
+
+func dies(c sync.Ref[int], n int) int needs Log | Src defects { with plainRes { Log.Add(5); if n > 0 { die Fault{N: n} }; Counter.Next() } }
+
+func xDefect(c sync.Ref[int]) int needs Log | Src {
+	let t = task.Go() { dies(c, 1) }
+	let k = match task.ExitOf(t) {
+	case task.Defected: 3
+	case _: 4
+	}
+	Log.Add(8)
+	k
+}
+
+func showxTwo(c sync.Ref[int]) string needs Log | Src { "v\(xTwo())" }
+
+test XTwo {
+	assert run(showxTwo) == "?"
+}
+
+func showxDep(c sync.Ref[int]) string needs Log | Src { "v\(xDep())" }
+
+test XDep {
+	assert run(showxDep) == "?"
+}
+
+func showxBoxed(c sync.Ref[int]) string needs Log | Src { "v\(xBoxed())" }
+
+test XBoxed {
+	assert run(showxBoxed) == "?"
+}
+
+func showxInline(c sync.Ref[int]) string needs Log | Src { "v\(xInline())" }
+
+test XInline {
+	assert run(showxInline) == "?"
+}
+
+func showxLocal(c sync.Ref[int]) string needs Log | Src { "v\(xLocal())" }
+
+test XLocal {
+	assert run(showxLocal) == "?"
+}
+
+func showxLent(c sync.Ref[int]) string needs Log | Src { "v\(xLent(c))" }
+
+test XLent {
+	assert run(showxLent) == "?"
+}
+
+func showxLentParam(c sync.Ref[int]) string needs Log | Src { "v\(xLentParam(c))" }
+
+test XLentParam {
+	assert run(showxLentParam) == "?"
+}
+
+func showxReturn(c sync.Ref[int]) string needs Log | Src { "v\(xReturn())" }
+
+test XReturn {
+	assert run(showxReturn) == "?"
+}
+
+func showxLoop(c sync.Ref[int]) string needs Log | Src { "v\(xLoop())" }
+
+test XLoop {
+	assert run(showxLoop) == "?"
+}
+
+func showxCatch(c sync.Ref[int]) string needs Log | Src { "v\(xCatch(c, -4))" }
+
+test XCatch {
+	assert run(showxCatch) == "?"
+}
+
+func showxCatchOk(c sync.Ref[int]) string needs Log | Src { "v\(xCatch(c, 4))" }
+
+test XCatchOk {
+	assert run(showxCatchOk) == "?"
+}
+
+func showxNestCatch(c sync.Ref[int]) string needs Log | Src { "v\(xNestCatch(-4))" }
+
+test XNestCatch {
+	assert run(showxNestCatch) == "?"
+}
+
+func showxOnExit(c sync.Ref[int]) string needs Log | Src { "v\(xOnExit(c))" }
+
+test XOnExit {
+	assert run(showxOnExit) == "?"
+}
+
+func showxTask(c sync.Ref[int]) string needs Log | Src { "v\(xTask(c))" }
+
+test XTask {
+	assert run(showxTask) == "?"
+}
+
+func showxDefect(c sync.Ref[int]) string needs Log | Src { "v\(xDefect(c))" }
+
+test XDefect {
+	assert run(showxDefect) == "?"
+}
+
+func xOnNest(c sync.Ref[int]) int needs Log | Src {
+	let r = with plainRes { if Counter.Next() > 0 { scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) } }; 4 }
+	Log.Add(8)
+	r
+}
+
+func xOnLent(c sync.Ref[int]) int needs Log | Src {
+	let p = Res{id: 1, log: c}
+	let r = with context { Counter: p } { scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }; Counter.Next() }
+	Log.Add(8)
+	r
+}
+
+func xOnLit(c sync.Ref[int]) int needs Log | Src {
+	let r = with plainRes { let f = func() int { scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }; 4 }; f() + Counter.Next() }
+	Log.Add(8)
+	r
+}
+
+func xOnLet(c sync.Ref[int], n int) int needs Log | Src {
+	if n > 0 {
+		let p = Probe{id: 2, log: c}
+		scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }
+		Log.Add(p.id)
+	}
+	Log.Add(8)
+	1
+}
+
+type Extra2 { Read() int }
+
+func mkOrdA() Res2 needs Extra2 | Src { let _ = Extra2.Read(); Res2{id: 1, log: Src.Out()} }
+
+type Ord2 { id int, log sync.Ref[int] } implements Extra2, Closer
+
+func Read(r Ord2) int { r.id }
+
+func Close(r Ord2) { r.log.Update(func(v int) int { v*100 + 60 + r.id }) }
+
+func mkOrdB() Ord2 needs Src { Ord2{id: 2, log: Src.Out()} }
+
+let ord = context needs Src { Counter: mkRes(3), Extra: mkOrdA(), Extra2: mkOrdB() }
+
+func xOrder(c sync.Ref[int]) int needs Log | Src { with ord { Log.Add(5); Extra.Read() + Counter.Next() + Extra2.Read() } }
+
+func showxOnNest(c sync.Ref[int]) string needs Log | Src { "v\(xOnNest(c))" }
+
+test XOnNest {
+	assert run(showxOnNest) == "?"
+}
+
+func showxOnLent(c sync.Ref[int]) string needs Log | Src { "v\(xOnLent(c))" }
+
+test XOnLent {
+	assert run(showxOnLent) == "?"
+}
+
+func showxOnLit(c sync.Ref[int]) string needs Log | Src { "v\(xOnLit(c))" }
+
+test XOnLit {
+	assert run(showxOnLit) == "?"
+}
+
+func showxOnLet(c sync.Ref[int]) string needs Log | Src { "v\(xOnLet(c, 1))" }
+
+test XOnLet {
+	assert run(showxOnLet) == "?"
+}
+
+func showxOrder(c sync.Ref[int]) string needs Log | Src { "v\(xOrder(c))" }
+
+test XOrder {
+	assert run(showxOrder) == "?"
+}
+
+type Named { id int } implements Extra, Closer
+
+func Read(r Named) int { r.id }
+
+func Close(r Named) needs Log { Log.Add(70 + r.id) }
+
+type Mark { c sync.Ref[int] } implements Log
+
+func Add(m Mark, n int) { m.c.Update(func(v int) int { v*1000 + 100 + n }) }
+
+func All(m Mark) int { m.c.Get() }
+
+func xCloseNeeds(c sync.Ref[int]) int needs Log | Src { with context { Extra: Named{id: 1}, Log: Mark{c: c} } { Log.Add(5); Extra.Read() } }
+
+func waits(c sync.Ref[int], ready queue.Queue[int]) Res2 {
+	ready.Push(1) catch { case queue.Closed: }
+	let q = queue.New[int](1)
+	let _ = q.Pop() catch { case queue.Closed: 0 }
+	Res2{id: 2, log: c}
+}
+
+func xStopBuild(c sync.Ref[int]) int needs Log | Src {
+	let ready = queue.New[int](1)
+	let t = task.Go() { with context { Counter: Res{id: 1, log: c}, Extra: waits(c, ready) } { Log.Add(5); Counter.Next() + Extra.Read() } }
+	let _ = ready.Pop() catch { case queue.Closed: 0 }
+	t.Stop()
+	Log.Add(8)
+	1
+}
+
+func xStopBlock(c sync.Ref[int]) int needs Log | Src {
+	let ready = queue.New[int](1)
+	let t = task.Go() { with context { Counter: Res{id: 1, log: c}, Extra: Res2{id: 2, log: c} } { let w = waits(c, ready); Counter.Next() + Extra.Read() + w.id } }
+	let _ = ready.Pop() catch { case queue.Closed: 0 }
+	t.Stop()
+	Log.Add(8)
+	1
+}
+
+func xEmpty(c sync.Ref[int]) int needs Log | Src { with context { Counter: Res{id: 1, log: c} } {}; Log.Add(8); 1 }
+
+func showxCloseNeeds(c sync.Ref[int]) string needs Log | Src { "v\(xCloseNeeds(c))" }
+
+test XCloseNeeds {
+	assert run(showxCloseNeeds) == "?"
+}
+
+func showxStopBuild(c sync.Ref[int]) string needs Log | Src { "v\(xStopBuild(c))" }
+
+test XStopBuild {
+	assert run(showxStopBuild) == "?"
+}
+
+func showxStopBlock(c sync.Ref[int]) string needs Log | Src { "v\(xStopBlock(c))" }
+
+test XStopBlock {
+	assert run(showxStopBlock) == "?"
+}
+
+func showxEmpty(c sync.Ref[int]) string needs Log | Src { "v\(xEmpty(c))" }
+
+test XEmpty {
+	assert run(showxEmpty) == "?"
+}

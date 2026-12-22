@@ -1,0 +1,18 @@
+type Tick { Now() int }
+
+type T { n int } implements Tick
+
+func Now(t T) int { t.n }
+
+type Gone { N int }
+
+func Mk(n int) T fails Gone {
+	if n < 0 {
+		fail Gone{N: n}
+	}
+	T{n: n}
+}
+
+let Live = context fails Gone { Tick: try Mk(5) }
+
+let Plain = context { Tick: T{n: 6} }
