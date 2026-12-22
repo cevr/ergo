@@ -332,13 +332,13 @@
       ]
     },
     {
-      "name": "strings-recorded-case-run-ignores-stride",
+      "name": "strings-recorded-last-case-run-dropped",
       "origin": "wf10 STD-STRINGS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS",
       "file": "std/strings/native.ergo",
       "decl": "mapRune",
-      "from": "\t\t\tif (r-t[4*m])%t[4*m+2] == rune(0) {\n",
-      "to": "\t\t\tif (r-t[4*m])%t[4*m+2] >= rune(0) {\n",
-      "rule": "A case run of stride 2 moves every other rune, as Go's unicode.ToLower and ToUpper do.",
+      "from": "\tlet mut hi = t.Len() / 4\n",
+      "to": "\tlet mut hi = t.Len()/4 - 1\n",
+      "rule": "The last run of a case table (Adlam) moves its runes, as Go's unicode.ToLower and ToUpper do.",
       "killers": [
         "std/strings:law:AgreesWithRecordedGo"
       ]
