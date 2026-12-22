@@ -521,15 +521,15 @@ void ergo_task_exit(void *out, void *h, uint64_t e_off) {
         k->observed = 1u;
         ergo_raise_recorded_defect(ergo_defect_cell_dup(k->defect));
     }
-    /* A stopped waiter takes no result, even of a task that ended first
-       (runtime/rt's WaitBy): the task's defect, else the interruption. */
-    ergo_unwind_stop();
     /* A stop that ended the task and was not the waiter's (an alarm's, one
        of the task's starter) is raised in the waiter as its own (runtime/v1
        task.go, Wait). Outside every task the pair says so. */
     if (k->tag == -3 && exits_now()->boundary != NULL) {
         exit_raise(NULL);
     }
+    /* A stopped waiter takes no result, even of a task that ended first
+       (runtime/rt's WaitBy): the task's defect, else the interruption. */
+    ergo_unwind_stop();
     task_exit_pair(out, h, e_off);
 }
 
