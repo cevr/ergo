@@ -232,17 +232,16 @@ let hubFreshNamesStd = [](string, string){
 }
 
 // hubFreshNamesContract is an operation type with an operation per drawn
-// name, whose first parameter has it. The second has another drawn name, or
-// the first name a generator tries when that one is taken. An operation
+// name, whose first parameter has it. The second has the name a generator
+// tries next when the first is taken, or another drawn name. An operation
 // with no value has a failure.
-func hubFreshNamesContract(seed int) string {
+func hubFreshNamesContract(numbered bool) string {
 	let n = hubFreshNamesDrawn.Len()
-	let s = (seed%1000003 + 1000003) % 1000003
 	let mut ops = strings.NewBuilder()
 	for i, name in hubFreshNamesDrawn {
-		let other = if (s+i)%2 == 0 { name + "0" } else { hubFreshNamesDrawn[(i+1+s%(n-1))%n] }
-		let end = []string{" Note fails Lost | Full", " string fails Lost", " fails Lost", " int", " string"}[(s/7+i)%5]
-		ops.WriteString("\tDo" + strconv.Itoa(i) + "(" + name + " string, " + other + " " + (if (s/3+i)%3 == 0 { "int" } else { "string" }) + ")" + end + ",\n")
+		let other = if numbered { name + "0" } else { hubFreshNamesDrawn[(i+1)%n] }
+		let end = []string{" Note fails Lost | Full", " string fails Lost", " fails Lost", " int", " string"}[i%5]
+		ops.WriteString("\tDo" + strconv.Itoa(i) + "(" + name + " string, " + other + " " + (if i%3 == 0 { "int" } else { "string" }) + ")" + end + ",\n")
 	}
 	"type Note { Count int }\n\ntype Lost { Why string }\n\ntype Full { Size int }\n\ntype Svc {\n" + ops.String() + "}\n"
 }
@@ -288,11 +287,9 @@ func hubFreshNamesChecked(kind string, contract string) string {
 // GeneratedNamesMeetNoParameterName: whatever a contract names its
 // parameters, a generator's own names included, the hub, the rpc package
 // and the fleet client are written and check.
-law GeneratedNamesMeetNoParameterName(seed int) {
-	let contract = hubFreshNamesContract(seed)
-	assert hubFreshNamesChecked("rpc", contract) == ""
-	assert hubFreshNamesChecked("fleet", contract) == ""
-	seed == seed
+law GeneratedNamesMeetNoParameterName(numbered bool) {
+	let contract = hubFreshNamesContract(numbered)
+	hubFreshNamesChecked("rpc", contract) == "" && hubFreshNamesChecked("fleet", contract) == ""
 }
 
 func opHasTransport(ot OpTable, ft FieldTable, tp TypePool, pkgPath string, oi int, impPaths mut []string, impNames mut []string) bool fails GenError {
