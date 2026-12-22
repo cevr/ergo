@@ -311,14 +311,8 @@ func opOf(rest []string) string {
 
 // drainWork is the CLI's worker: a unit run or a plan asked on the command line runs in this process until it ends or the owner holds atlas down, its kernel cells in worker processes of the atlas-kernel beside this atlas (oneShotWork), each line of what the worker saw on standard error; the CLI then asks again, which reads where it stands.
 func drainWork(process os.Host, store memory.Store, h units.Host) needs io.Console | os.Ambient {
-	let cwd = process.Getwd() catch {
-	case os.NoWorkdir:
-		""
-	}
-	let exe = process.Executable() catch {
-	case os.NoDir:
-		""
-	}
+	let cwd = process.Getwd() catch { case os.NoWorkdir: "" }
+	let exe = process.Executable() catch { case os.NoDir: "" }
 	let lines = oneShotWork(store, h, parentDir(exe)+"/atlas-kernel", cwd) catch {
 	case unitrun.UnitFailed as f:
 		[]string{"work failed: \(f.Reason)"}

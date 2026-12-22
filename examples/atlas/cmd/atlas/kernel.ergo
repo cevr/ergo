@@ -252,9 +252,7 @@ func oneShotWork(store memory.Store, h units.Host, program string, cwd string) [
 		port.Close()
 		cells.End()
 		pumping.Stop()
-		actor.Shutdown(hsup) catch {
-		case supervise.GaveUp:
-		}
+		actor.Shutdown(hsup) catch { case supervise.GaveUp: }
 	}
 	with context { tools.KernelPort: port } {
 		try units.WorkOnce(store, h, sync.NewRef(false))

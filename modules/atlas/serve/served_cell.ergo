@@ -88,13 +88,13 @@ type ServedKernelPort {
 
 // NewServedCells is the kernel door of the daemon whose tree is tree,
 // before any worker started; PumpWorkers serves its starts.
-func NewServedCells(tree DaemonTree) ServedCells { servedCellsOver(servedCellTree{sup: tree.Sup}) }
+func NewServedCells(tree DaemonTree) ServedCells { servedCellsOver(servedCellTree{tree.Sup}) }
 
 // NewServedCellsUnder is the kernel door of a process that is no daemon,
 // before any worker started: its workers run under hsup, a supervisor
 // NewKernelWorkerSup made, which the process shuts down itself. It boots
 // nothing and takes no lease, so it may stand beside a daemon on one store.
-func NewServedCellsUnder(hsup actor.DynamicSupervisor) ServedCells { servedCellsOver(servedCellOwn{hsup: hsup}) }
+func NewServedCellsUnder(hsup actor.DynamicSupervisor) ServedCells { servedCellsOver(servedCellOwn{hsup}) }
 
 func servedCellsOver(sup servedCellSup) ServedCells {
 	ServedCells{sup: sup, asks: queue.New[servedCellAsk](64), gate: sync.NewRef(servedCellGate{draining: false, inflight: 0}), idle: queue.New[int](1)}
