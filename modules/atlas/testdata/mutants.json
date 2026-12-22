@@ -7594,8 +7594,8 @@
       "name": "atlas-gateway-input-cache-subtracted-twice",
       "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
       "file": "modules/atlas/providers/direct/meter.ergo",
-      "from": "\tlet uncached = if driver == adapter.AnthropicDirect || seen.InputApart {\n",
-      "to": "\tlet uncached = if driver == adapter.AnthropicDirect {\n",
+      "from": "\t\treading(seen.Input, u.Input, \"input count\")\n",
+      "to": "\t\treading(seen.Input, u.Input-u.CacheRead, \"input count\")\n",
       "rule": "An OpenCode gateway's plain input (usage.opencode.tokens.input) is metered as billed; its cache reads are not taken from it a second time.",
       "anchor": {
         "tests": [
@@ -8521,6 +8521,210 @@
       "rule": "With no cut the transcript is the one given, part for part.",
       "killers": [
         "modules/atlas/direct:law:AKeptTurnKeepsOnlyTheReasoningACutLeavesValid"
+      ]
+    },
+    {
+      "name": "atlas-the-bound-drops-the-lanes-work",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "workspaceKeep",
+      "from": "if add.Len()+staged == 0 {",
+      "to": "if add.Len()+staged >= 0 {",
+      "rule": "The bound commits the lane's uncommitted work; it never hands back only the last committed head.",
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitEndedByItsBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-a-check-at-the-bound-calls-the-model",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "perform",
+      "from": "\t\t\tmemory.UnitHandedBack{Outcome: EndAtBound(b, run, ws, hands, steps)}",
+      "to": "\t\t\tlet _ = try hands.Turn(TurnAsk{Role: \"verifier\", Unit: b.Unit, Family: b.Implementor.Family, Model: b.Implementor.Model, Script: \"\", Round: 1, Prompt: \"\", Workspace: workspaceOf(steps), Session: run, Left: b.Spend, Rules: \"\"})\n\t\t\tmemory.UnitHandedBack{Outcome: EndAtBound(b, run, ws, hands, steps)}",
+      "rule": "No thread takes a turn after the spend bound.",
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitEndedByItsBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-a-check-at-the-bound-runs-before-the-commit",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "EndAtBound",
+      "from": "\tlet work = KeepWork(",
+      "to": "\tfor _, c in b.Checks {\n\t\tlet _ = hands.Check(c, dir)\n\t}\n\tlet work = KeepWork(",
+      "rule": "The bound commits the lane's work before any check runs, so nothing a check writes is in the commit.",
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitEndedByItsBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-the-bound-commits-a-file-outside-the-units-paths",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "workspaceKeep",
+      "from": "if workspaceAllows(path, writes) {",
+      "to": "if true || workspaceAllows(path, writes) {",
+      "rule": "An untracked file outside the unit's paths is named, not committed.",
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitEndedByItsBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-the-bound-commits-an-ignored-file",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "workspaceKeep",
+      "from": "\"--untracked-files=all\"}",
+      "to": "\"--untracked-files=all\", \"--ignored\"}",
+      "rule": "A file git ignores is never in the bound's commit.",
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitEndedByItsBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-the-bound-done-again-commits-what-a-check-left",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "workspaceKeep",
+      "from": "if !strings.Contains(last, mark) {",
+      "to": "if true || !strings.Contains(last, mark) {",
+      "rule": "A bound step done again after its commit commits nothing more.",
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitEndedByItsBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-a-plans-bound-hands-back-nothing-kept",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/loop/drive.ergo",
+      "decl": "DoAct",
+      "from": "\t\tunitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: unitrun.EndAtBound(b, run, r.Spaces, r.Hands, rs)}, r.Now()) catch {",
+      "to": "\t\tlet _ = b\n\t\tunitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: memory.SpendBoundReached{Head: unitrun.LastHead(rs), Input: unitrun.SpentOf(rs).Input, Output: unitrun.SpentOf(rs).Output, Kept: json.Absent}}, r.Now()) catch {",
+      "rule": "A round the plan's bound ends keeps its lane's work and says its checks' exits, as a unit run does.",
+      "killers": [
+        "modules/atlas/loop:law:APlanBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-a-plans-brief-drops-the-units-paths",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/loop/plan.ergo",
+      "decl": "BriefOf",
+      "from": "Writes: json.Present[[]string]{Value: u.Writes}",
+      "to": "Writes: json.Absent",
+      "rule": "A plan's round goes by its unit's declared paths when its bound commits the lane.",
+      "killers": [
+        "modules/atlas/loop:law:APlanBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-the-next-round-is-not-told-what-the-bound-kept",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "Findings",
+      "from": "it reached its spend bound\\(unitrun.KeptLine(b.Kept))",
+      "to": "it reached its spend bound\\(if b.Input < 0 { unitrun.KeptLine(b.Kept) } else { \"\" })",
+      "rule": "The round after a bounded one is told where its work is and what its checks gave.",
+      "killers": [
+        "modules/atlas/loop:law:APlanBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-the-terminal-line-hides-what-the-bound-kept",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/termstatus/atlas.ergo",
+      "decl": "OfOutcome",
+      "from": "(Failed, \"spend bound reached\\(unitrun.KeptLine(b.Kept))\")",
+      "to": "(Failed, if b.Input < 0 { unitrun.KeptLine(b.Kept) } else { \"spend bound reached\" })",
+      "rule": "The terminal's line of a unit stopped at its bound says the kept commit and the checks' exits.",
+      "killers": [
+        "modules/atlas/termstatus:law:AUnitStoppedAtItsBoundSaysWhatItKept"
+      ]
+    },
+    {
+      "name": "atlas-an-old-bound-hand-back-no-longer-reads",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/memory/unitrun.ergo",
+      "decl": "UnitOutcome",
+      "from": "Kept json.Optional[BoundKept]}",
+      "to": "Kept option.Option[BoundKept]}",
+      "rule": "A hand-back at the bound recorded before Kept existed still reads.",
+      "killers": [
+        "modules/atlas/memory:law:ABoundHandBackReadsWithOrWithoutWhatItKept"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-chat-input-keeps-cached-tokens",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "parseOpenAIChatUsage",
+      "from": "Input: inputApart(total, cached+prev.CacheWrite)",
+      "to": "Input: total",
+      "rule": "A Chat Completions reply's Input is the input not served from cache when the reply reports cached tokens; its cached tokens are not counted again in what the turn spends.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-chat-later-chunk-forgets-the-cached-count",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "parseOpenAIChatUsage",
+      "from": "\t\tcase option.None:\n\t\t\tprev.CacheRead\n\t\t}\n\tcase option.None:\n\t\tprev.CacheRead\n",
+      "to": "\t\tcase option.None:\n\t\t\tprev.CacheRead\n\t\t}\n\tcase option.None:\n\t\t0\n",
+      "rule": "A later usage object that repeats prompt_tokens alone keeps the cached count an earlier one gave, taken from the input once.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-chat-later-chunk-loses-the-cached-input",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "parseOpenAIChatUsage",
+      "from": "\t\tSpendOf(prev).Input\n",
+      "to": "\t\tprev.Input\n",
+      "rule": "A later usage object without prompt_tokens leaves the input as the earlier one gave it; the cached tokens are not taken from it again.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-cached-above-input-goes-negative",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "inputApart",
+      "from": "if cached > total { 0 } else { total - cached }",
+      "to": "total - cached",
+      "rule": "A reply that counts more cached tokens than input leaves no input, never a negative count.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-codex-input-keeps-cached-tokens",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_codex.ergo",
+      "decl": "parseCodexUsage",
+      "from": "Input: inputApart(inTok, cachedTok)",
+      "to": "Input: inTok",
+      "rule": "A Codex reply's Input is the input not served from cache; input_tokens holds its cached tokens.",
+      "killers": [
+        "modules/atlas/providers/direct:law:EveryWiresInputLeavesItsCacheOut"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-usage-subtracts-the-cache-for-one-wire",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/meter.ergo",
+      "decl": "UsageOf",
+      "from": "reading(seen.Input, u.Input, \"input count\")",
+      "to": "reading(seen.Input, if driver == adapter.CodexDirect { u.Input - u.CacheRead } else { u.Input }, \"input count\")",
+      "rule": "The meter gives Input as the uncached count on every wire; it takes nothing from it for one.",
+      "killers": [
+        "modules/atlas/providers/direct:law:EveryWiresInputLeavesItsCacheOut"
       ]
     }
   ]

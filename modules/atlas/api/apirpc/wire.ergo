@@ -1020,6 +1020,48 @@ func exactMemoryUnitOutcome(v memory.UnitOutcome) fails rpc.Unrepresentable {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("output", u)
 		}
+		exactJsonOptionalMemoryBoundKept(x.Kept) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("kept", u)
+		}
+	}
+}
+
+func exactJsonOptionalMemoryBoundKept(v json.Optional[memory.BoundKept]) fails rpc.Unrepresentable {
+	match v {
+	case json.Absent:
+	case json.Present[memory.BoundKept] as x:
+		exactMemoryBoundKept(x.Value) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("value", u)
+		}
+	}
+}
+
+func exactMemoryBoundKept(v memory.BoundKept) fails rpc.Unrepresentable {
+	exactInt(v.Files) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("files", u)
+	}
+	exactSliceMemoryBoundCheck(v.Checks) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("checks", u)
+	}
+}
+
+func exactSliceMemoryBoundCheck(v []memory.BoundCheck) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactMemoryBoundCheck(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactMemoryBoundCheck(v memory.BoundCheck) fails rpc.Unrepresentable {
+	exactInt(v.Exit) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("exit", u)
 	}
 }
 
