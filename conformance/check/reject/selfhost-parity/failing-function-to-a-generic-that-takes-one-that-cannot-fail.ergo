@@ -1,0 +1,45 @@
+// A function that can fail is refused where a generic function takes one
+// that cannot, as a function with no type parameters refuses it: once the
+// arguments fix the type arguments, each function argument is assigned to
+// the instantiated parameter, whose error row covers the argument's
+// (types.md; call.go callGeneric). The capability row reads the same way,
+// and a row parameter still takes whatever the argument raises. A refused
+// literal's call has no type, so its result says nothing more.
+
+type NotFound { ID int }
+
+type Clock {
+	Now() int,
+}
+
+func plain(n int) int fails NotFound {
+	if n == 0 {
+		return NotFound{1}
+	}
+	n
+}
+
+func total(n int) int { n }
+
+func timed(n int) int needs Clock { n + Clock.Now() }
+
+func hold(v func(n int) int) int { v(1) }
+
+func holdGeneric[S](v func(s S) int, s S) int { v(s) }
+
+func holdNeeds[S, R](v func(s S) int needs R, s S) int needs R { v(s) }
+
+func holdFails[S, F](v func(s S) int fails F, s S) int fails F { try v(s) }
+
+func passes(n int) int fails NotFound { try holdFails(plain, n) }
+
+func clocked(n int) int needs Clock { holdNeeds(timed, n) + holdGeneric(total, n) }
+
+func main() {
+	_ = hold(plain)           // want S108 "its error row {NotFound} is wider than {}"
+	_ = holdGeneric(plain, 1) // want S108 "its error row {NotFound} is wider than {}"
+	_ = holdNeeds(plain, 1)   // want S108 "its error row {NotFound} is wider than {}"
+	_ = holdGeneric(timed, 1) // want S108 "its capability row {Clock} is wider than {}"
+	let word string = holdGeneric(func(x int) int fails NotFound { try plain(x) }, 1) // want S108 "this function literal cannot be func(int) int: its error row {NotFound} is wider than {}"
+	_ = word
+}
