@@ -360,6 +360,7 @@ github.com/cevr/ergo/runtime/v1.TestDirectory.Name	c	ergo_testdir_name	h	string
 github.com/cevr/ergo/runtime/v1.Timeline.Wait	c	ergo_timeline_wait	h,int64	
 github.com/cevr/ergo/runtime/v1.Timeline.Advance	c	ergo_timeline_advance	h,int64	
 github.com/cevr/ergo/runtime/v1.Timeline.Sleepers	c	ergo_timeline_sleepers	h	int
+github.com/cevr/ergo/runtime/v1.TimeAsleep	c	ergo_timeline_asleep	h,h	bool
 github.com/cevr/ergo/runtime/v1.Deadline.Arm	c	ergo_deadline_arm	h,int64	
 github.com/cevr/ergo/runtime/v1.Deadline.Armed	c	ergo_deadline_armed	h	bool
 github.com/cevr/ergo/runtime/v1.Deadline.Stop	c	ergo_deadline_stop	h	

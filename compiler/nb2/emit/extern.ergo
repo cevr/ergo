@@ -1126,6 +1126,10 @@ func timelineCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}}, InRegs{D: ins.D})
 		return
 	}
+	if s == "ergo_timeline_asleep" && x.Len() == 2 {
+		try callC(c, e, sym, []CArg{ArgWord{V: x[0], Off: 0, Width: 8, Signed: false}, ArgWord{V: x[1], Off: 0, Width: 8, Signed: false}}, InRegs{D: ins.D})
+		return
+	}
 	refuse(*c, "ext", "\(s) with \(x.Len()) arguments")
 }
 

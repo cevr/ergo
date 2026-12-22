@@ -323,7 +323,7 @@ state (std ui's `WatcherHoldsOneState`).
 `examples/canvas-scenes` makes the one perf claim of the Foldkit ports (plan
 §18.3 FK12), so it has a MyGo-direct control. `controls/canvas-scenes` is the
 hand-Go model, paint and script host of
-`examples/canvas-scenes/testdata/control` (`model.go`, copied), with the window
+`benchmarks/rivals/go/canvas-scenes/control` (`model.go`, copied), with the window
 on MyGo's widgets: the scene switch, the buttons and the count are
 MyGo's `Button` and `Text`, and the canvas is a box whose `Draw` replays
 the scene's paint with MyGo's `Painter`. A rectangle is `Fill`, a circle
@@ -338,7 +338,7 @@ after each frame and act; it prints what `canvas-scenes` prints on
 `TestCanvasScenesControlAgrees` holds it to `examples/canvas-scenes` on 24 seeded
 scripts, output and exit status (`-flow.seed=N` replays one), and holds
 the two copies of the model to one file. `scripts/opcount` measures the
-program against `examples/canvas-scenes/testdata/control` on its workload: a
+program against `benchmarks/rivals/go/canvas-scenes/control` on its workload: a
 frame of about 600 trails. That control is the same model with no ui
 package, because opcount builds a control as a module of its own with no
 dependencies. There is no Ergo window binary for canvas-scenes yet: the example
