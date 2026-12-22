@@ -355,13 +355,13 @@ getwd	PWD=.	here	here	/t/wd	0	here	ok /t/wd
 getwd	PWD=wd	here	e2	/t/wd	0	here	ok /t/wd
 getwd	PWD=/t/other	here	there	/t/wd	0	here	ok /t/wd
 getwd	PWD=/t/missing	here	e2	/t/wd	0	here	ok /t/wd
-getwd	PWD=/t/link	here	here	/t/link	0	here	ok /t/link
+getwd	PWD=/t/link	here	here	/t/wd	0	here	ok /t/link
 getwd	PWD=/t/loop	here	e40	/t/wd	0	here	ok /t/wd
 getwd	PWD=/t/file	here	there	/t/wd	0	here	ok /t/wd
 getwd	PWD=/t/file/x	here	e20	/t/wd	0	here	ok /t/wd
-getwd	PWD=/t/wd/	here	here	/t/wd/	0	here	ok /t/wd/
-getwd	PWD=/t/wd/.	here	here	/t/wd/.	0	here	ok /t/wd/.
-getwd	PWD=/t/other/../wd	here	here	/t/other/../wd	0	here	ok /t/other/../wd
+getwd	PWD=/t/wd/	here	here	/t/wd	0	here	ok /t/wd/
+getwd	PWD=/t/wd/.	here	here	/t/wd	0	here	ok /t/wd/.
+getwd	PWD=/t/other/../wd	here	here	/t/wd	0	here	ok /t/other/../wd
 getwd	PWD=/	here	there	/t/wd	0	here	ok /t/wd
 getwd	unset	here	-	/t/a b	0	here	ok /t/a b
 getwd	unset	here	-	/	0	here	ok /
