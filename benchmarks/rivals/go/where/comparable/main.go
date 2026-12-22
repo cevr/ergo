@@ -1,7 +1,7 @@
 // Option (c) control for spike-where (#116): the Go that a structural
 // comparable / cmp.Ordered design would emit, hand-written because Ergo has
-// no such constraint. It is under testdata so `go build ./...` skips it; run
-// it with `go run .` in this directory.
+// no such constraint. Run it with
+// `go run .` in this directory.
 //
 // It shows what (c) leaves to run time: NaN under cmp.Ordered, a NaN map key
 // that is never found again, and an interface-typed key holding a function,

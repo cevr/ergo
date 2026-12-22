@@ -1,4 +1,4 @@
-// Command control (examples/domain-search/testdata/control) is the hand Go control of domain-search' target P11 (plan
+// Command control (benchmarks/rivals/go/domain-search/control) is the hand Go control of domain-search' target P11 (plan
 // §20.5): the registry's RPC handler written by hand in idiomatic Go
 // (encoding/json, no framework), answering the same request script as
 // `domain-search bench N` and printing the same line. scripts/opcount runs
