@@ -46,7 +46,7 @@
       "to": "\tlet home = getenv(\"USER\")\n",
       "rule": "HomeDir is $HOME, as Go's os.UserHomeDir on Unix.",
       "killers": [
-        "std/os:law:SelfAgreesWithGo"
+        "std/os:law:recordedHost.AgreesWithRecordedGo"
       ]
     },
     {
@@ -123,13 +123,13 @@
       "file": "std/os/os.ergo",
       "from": "\ttry hostGetwd(h)\n}",
       "to": "\t\"/\"\n}",
-      "rule": "os.Host's Getwd is the directory the process runs in (law GetwdAgreesWithGo).",
+      "rule": "os.Host's Getwd is the directory the process runs in (laws GetwdAgreesWithGo and AgreesWithRecordedGo).",
       "killers": [
-        "std/os:law:osHostGetwd.GetwdAgreesWithGo under onTestHostGetwd"
+        "std/os:law:recordedHost.AgreesWithRecordedGo"
       ],
       "anchor": {
         "tests": [
-          "std/os:law:osHostGetwd.GetwdAgreesWithGo under onTestHostGetwd"
+          "std/os:law:recordedHost.AgreesWithRecordedGo"
         ]
       }
     },
@@ -177,6 +177,42 @@
       "rule": "A source named by import path (ergo test std:fs) is no folder: NewTestStd climbs from the work directory, so it finds std instead of falling to the case's empty folder (e987e6e849 climbed from \"std:fs\" and found none). (law TestStdConfinesToStdAndRefusesEscape as ergo test std:fs runs it)",
       "killers": [],
       "gap": "go-tree: internal/stage0/stdlib/pkgs:TestStdFSScanLawsRun; goes with the Go"
+    },
+    {
+      "name": "os-recorded-errno-text",
+      "origin": "wf10 STD-OS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/os/errno.ergo",
+      "decl": "linuxErrnoText",
+      "from": "\t\t\"no such file or directory\"\n",
+      "to": "\t\t\"no such file\"\n",
+      "rule": "ErrnoText is Go's text of the errno (law AgreesWithRecordedGo; on the native route ErrnoTextIsGos compares the table with itself).",
+      "killers": [
+        "std/os:law:recordedHost.AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "os-recorded-environ-last-entry-wins",
+      "origin": "wf10 STD-OS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/os/os.ergo",
+      "decl": "environOf",
+      "from": "\t\tif env.Get(name) == option.None {\n",
+      "to": "\t\tif true {\n",
+      "rule": "Environ gives a name's first entry when the process was started with two, as Go's syscall does (law AgreesWithRecordedGo; a test process has no such pair).",
+      "killers": [
+        "std/os:law:recordedHost.AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "os-recorded-getwd-any-pwd",
+      "origin": "wf10 STD-OS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/os/os.ergo",
+      "decl": "getwdWith",
+      "from": "\t\tif pe == 0 && dev == dotDev && ino == dotIno {\n",
+      "to": "\t\tif pe == 0 && dev == dotDev && ino > 0 {\n",
+      "rule": "Getwd is $PWD only when it names the working directory, as Go's os.Getwd (law AgreesWithRecordedGo; a test process's $PWD always does).",
+      "killers": [
+        "std/os:law:recordedHost.AgreesWithRecordedGo"
+      ]
     }
   ]
 }
