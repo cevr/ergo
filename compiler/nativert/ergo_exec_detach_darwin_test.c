@@ -31,6 +31,10 @@ int32_t ergo_exec_detached_take_stderr(ErgoDetachedRun *d);
 ErgoExecDetachedInfo ergo_exec_detached_into_detached(ErgoDetachedRun *d);
 void ergo_exec_detached_close(ErgoDetachedRun *d);
 
+/* ergo_task.c's, which this link does not hold: Mach-O's ld refuses a weak
+   declaration no linked file defines as undefined at a static link. */
+void ergo_unwind_stop(void) {}
+
 static int failures;
 
 #define LAW(name, cond)                                                                    \

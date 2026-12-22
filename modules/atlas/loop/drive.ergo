@@ -229,8 +229,9 @@ func DoAct(r Rig, plan Plan, planPath string, caller string, steps []memory.Plan
 	case DoEndAtBound as s:
 		let run = RunName(plan.Plan, s.Unit, s.Round)
 		let rs = stepsOf(seen.Runs, run)
-		let spent = unitrun.SpentOf(rs)
-		unitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: memory.SpendBoundReached{Head: unitrun.LastHead(rs), Input: spent.Input, Output: spent.Output}}, r.Now()) catch {
+		let u = try unitOf(plan, s.Unit)
+		let b = BriefOf(plan, u, s.Round, "", u.Spend)
+		unitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: unitrun.EndAtBound(b, run, r.Spaces, r.Hands, rs)}, r.Now()) catch {
 		case unitrun.UnitFailed as f:
 			return failed(f.Reason)
 		}
@@ -731,6 +732,70 @@ func boundEndsCleanly(seed int, parallel bool) bool {
 		false
 	}
 	done && !startedAfter && !afterHandBack && Running(lawPlan("p", bound), steps).Len() == 0 && ((at >= 0) == (spent.Input >= bound))
+}
+
+// APlanBoundKeepsItsLanesWork: a round the plan's bound ends after its implementor's turn hands back what its lane holds with each of the unit's checks run on it, its outcome is what the unit's next round is told, and the unit's declared paths are the ones the keeping commit goes by; no turn runs for it (the plan's turns are the ones its runs recorded).
+law APlanBoundKeepsItsLanesWork(parallel bool) {
+	let (w, _, _) = lawRun([]int{100000}, 100, false, parallel) catch {
+	case LoopFailed:
+		return false
+	}
+	let plan = lawPlan("p", 100)
+	let steps = w.store.GetPlanSteps("p") catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let mut keeps = 0
+	let mut turns = 0
+	for _, s in steps {
+		match s {
+		case memory.UnitStarted as u:
+			let rs = w.store.GetUnitSteps(u.Run) catch {
+			case memory.StoreFailed:
+				return false
+			}
+			let unit = unitOf(plan, u.Unit) catch {
+			case LoopFailed:
+				return false
+			}
+			let mut ran = 0
+			for _, x in rs {
+				match x {
+				case memory.UnitTurnDone:
+					ran = ran + 1
+				case _:
+				}
+			}
+			turns = turns + ran
+			match handedBackOf(rs) {
+			case option.Some[memory.UnitOutcome] as o:
+				match o.Value {
+				case memory.SpendBoundReached as b:
+					match b.Kept {
+					case json.Present[memory.BoundKept] as k:
+						keeps = keeps + 1
+						let c = k.Value.Checks[0]
+						let told = Findings(steps, u.Unit, u.Round)
+						if ran == 0 || k.Value.Checks.Len() != 1 || c.Name != unit.Checks[0].Name || (c.Exit != 0) != (c.Name == "d-fails") || !strings.Contains(told, "check \(c.Name) exits \(c.Exit)") {
+							return false
+						}
+					case json.Absent:
+						if ran > 0 {
+							return false
+						}
+					}
+				case _:
+				}
+			case option.None:
+			}
+			let declared json.Optional[[]string] = json.Present[[]string]{Value: unit.Writes}
+			if BriefOf(plan, unit, 1, "", unit.Spend).Writes != declared {
+				return false
+			}
+		case _:
+		}
+	}
+	keeps > 0 && turns == w.turns.Get()
 }
 
 // APlanBoundEndsCleanly: boundEndsCleanly, one act at a time.
