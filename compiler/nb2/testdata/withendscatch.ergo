@@ -1,0 +1,236 @@
+// withendscatch: the last expression of a with block, an if or a match arm
+// whose value nothing reads is a statement. A catch there has unit arms, and
+// a call there whose value is a failure (mk) runs and does not fail the
+// function; the with whose value is read keeps it. Each line is one form's r,
+// 100 more when its function failed. Until 2026-12-22 nb2 refused the catch
+// that ends a with ("coerce: unit to int").
+type E { N int }
+
+type Clock {
+	Now() int,
+}
+
+type Fix {} implements Clock
+
+func Now(c Fix) int { 7 }
+
+let fixed = context { Clock: Fix }
+
+func f(n int) int fails E {
+	if n > 0 {
+		return E{n}
+	}
+	n
+}
+
+func mk(r mut int) E {
+	*r = *r + 4
+	E{1}
+}
+
+func g0(r mut int) fails E {
+	with context { Clock: Fix } {
+		f(1) catch { case E: *r = 9 }
+	}
+	*r = *r + 1
+}
+
+func g1(r mut int) fails E {
+	with fixed {
+		f(1) catch { case E: *r = 9 }
+	}
+	*r = *r + 1
+}
+
+func g2(r mut int) fails E {
+	let c = context { Clock: Fix }
+	with c {
+		f(1) catch { case E: *r = 9 }
+	}
+	*r = *r + 1
+}
+
+func g3(r mut int) fails E {
+	with fixed {
+		with fixed {
+			f(1) catch { case E: *r = 9 }
+		}
+	}
+}
+
+func g4(r mut int) fails E {
+	for i in 1..3 {
+		with fixed {
+			f(i) catch { case E: *r = *r + 9 }
+		}
+	}
+}
+
+func g5(r mut int) fails E {
+	with fixed {
+		if *r == 0 {
+			f(1) catch { case E: *r = 9 }
+		} else {
+			f(0) catch { case E: *r = 8 }
+		}
+	}
+}
+
+func g6(r mut int) fails E {
+	with fixed {
+		match *r {
+		case 0:
+			f(1) catch { case E: *r = 9 }
+		case _:
+			*r = 2
+		}
+	}
+}
+
+func g7(r mut int) fails E {
+	with fixed {
+		mk(r)
+	}
+	*r = *r + 5
+}
+
+func g8(r mut int) fails E {
+	with fixed {
+		if *r == 0 {
+			mk(r)
+		}
+	}
+	*r = *r + 5
+}
+
+func g9(r mut int) fails E {
+	if *r == 0 {
+		mk(r)
+	}
+	*r = *r + 5
+}
+
+func g10(r mut int) fails E {
+	match *r {
+	case 0:
+		mk(r)
+	case _:
+		*r = 2
+	}
+	*r = *r + 5
+}
+
+func g11(r mut int) fails E {
+	f(1) catch { case E: mk(r) }
+	*r = *r + 5
+}
+
+func g12(r mut int) fails E {
+	if *r == 0 {
+		mk(r)
+	} else {
+		mk(r)
+	}
+	*r = *r + 5
+}
+
+func g13(r mut int) fails E {
+	for i in 0..1 {
+		if i == 0 {
+			mk(r)
+		}
+	}
+	*r = *r + 5
+}
+
+func g14(r mut int) fails E {
+	with fixed {
+		if *r == 0 {
+			mk(r)
+		}
+	}
+}
+
+func g15(r mut int) fails E {
+	if *r == 0 {
+		mk(r)
+	}
+}
+
+func g16(r mut int) fails E {
+	let v = with fixed {
+		f(1) catch { case E: 9 }
+	}
+	*r = v
+}
+
+func g17(r mut int) fails E {
+	let v = with fixed {
+		with fixed {
+			f(1) catch { case E: 9 }
+		}
+	}
+	*r = v
+}
+
+func show(form string, r int) string { "\(form) \(r)\n" }
+
+func Main(argc int) string {
+	let mut out = ""
+	let mut r = 0
+	r = argc - argc
+	g0(&r) catch { case E: r = r + 100 }
+	out = out + show("literal", r)
+	r = argc - argc
+	g1(&r) catch { case E: r = r + 100 }
+	out = out + show("named", r)
+	r = argc - argc
+	g2(&r) catch { case E: r = r + 100 }
+	out = out + show("local", r)
+	r = argc - argc
+	g3(&r) catch { case E: r = r + 100 }
+	out = out + show("nested", r)
+	r = argc - argc
+	g4(&r) catch { case E: r = r + 100 }
+	out = out + show("loop", r)
+	r = argc - argc
+	g5(&r) catch { case E: r = r + 100 }
+	out = out + show("ifs", r)
+	r = argc - argc
+	g6(&r) catch { case E: r = r + 100 }
+	out = out + show("match", r)
+	r = argc - argc
+	g7(&r) catch { case E: r = r + 100 }
+	out = out + show("failure value", r)
+	r = argc - argc
+	g8(&r) catch { case E: r = r + 100 }
+	out = out + show("if failure value", r)
+	r = argc - argc
+	g9(&r) catch { case E: r = r + 100 }
+	out = out + show("plain if", r)
+	r = argc - argc
+	g10(&r) catch { case E: r = r + 100 }
+	out = out + show("plain match", r)
+	r = argc - argc
+	g11(&r) catch { case E: r = r + 100 }
+	out = out + show("catch arm", r)
+	r = argc - argc
+	g12(&r) catch { case E: r = r + 100 }
+	out = out + show("if else", r)
+	r = argc - argc
+	g13(&r) catch { case E: r = r + 100 }
+	out = out + show("loop if", r)
+	r = argc - argc
+	g14(&r) catch { case E: r = r + 100 }
+	out = out + show("tail with if", r)
+	r = argc - argc
+	g15(&r) catch { case E: r = r + 100 }
+	out = out + show("tail if", r)
+	r = argc - argc
+	g16(&r) catch { case E: r = r + 100 }
+	out = out + show("read", r)
+	r = argc - argc
+	g17(&r) catch { case E: r = r + 100 }
+	out = out + show("read nested", r)
+	out
+}

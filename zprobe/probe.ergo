@@ -1,0 +1,476 @@
+import option
+
+type E { N int }
+
+type Clock {
+	Now() int,
+}
+
+type Fix {} implements Clock
+
+func Now(c Fix) int { 7 }
+
+let fixed = context { Clock: Fix }
+
+func f(n int) int fails E {
+	if n > 0 {
+		return E{n}
+	}
+	n
+}
+
+func opt(n int) option.Option[int] { option.Some{Value: n} }
+
+func mk(r mut int) E {
+	*r = *r + 4
+	E{N: 1}
+}
+
+func word(r mut int) int {
+	*r = *r + 4
+	1
+}
+
+// failing: a with that ends in a value of the type its function fails with.
+func failing() fails E {
+	let mut r = 0
+	with fixed {
+		r = r + 1
+		mk(&r)
+	}
+}
+
+func failingMid(r mut int) fails E {
+	with fixed {
+		*r = 0
+		mk(r)
+	}
+	*r = *r + 5
+}
+
+func unitTail(r mut int) {
+	with fixed {
+		f(1) catch { case E: *r = 9 }
+	}
+}
+
+func tail(r mut int) int {
+	with fixed {
+		f(1) catch { case E: 9 }
+	}
+}
+
+test PPlainStmt {
+	let mut r = 0
+	f(1) catch { case E: r = 9 }
+	assert r == 9
+}
+
+test PWithLit {
+	let mut r = 0
+	with context { Clock: Fix } {
+		f(1) catch { case E: r = 9 }
+	}
+	assert r == 9
+}
+
+test PWithNamed {
+	let mut r = 0
+	with fixed {
+		f(1) catch { case E: r = 9 }
+	}
+	assert r == 9
+}
+
+test PWithLocal {
+	let mut r = 0
+	let c = context { Clock: Fix }
+	with c {
+		f(1) catch { case E: r = 9 }
+	}
+	assert r == 9
+}
+
+test PWithNested {
+	let mut r = 0
+	with fixed {
+		with context { Clock: Fix } {
+			f(1) catch { case E: r = 9 }
+		}
+	}
+	assert r == 9
+}
+
+test PWithEndsIf {
+	let mut r = 0
+	with fixed {
+		if r == 0 {
+			f(1) catch { case E: r = 9 }
+		} else {
+			r = 3
+		}
+	}
+	assert r == 9
+}
+
+test PWithEndsIfPure {
+	let mut r = 0
+	with fixed {
+		if r == 0 {
+			f(1) catch { case E: r = 9 }
+		} else {
+			f(0) catch { case E: r = 8 }
+		}
+	}
+	assert r == 9
+}
+
+test PWithEndsMatch {
+	let mut r = 0
+	with fixed {
+		match opt(1) {
+		case option.Some:
+			f(1) catch { case E: r = 9 }
+		case option.None:
+			r = 2
+		}
+	}
+	assert r == 9
+}
+
+test PIfEndsWith {
+	let mut r = 0
+	if r == 0 {
+		with fixed {
+			f(1) catch { case E: r = 9 }
+		}
+	}
+	assert r == 9
+}
+
+test PIfArm {
+	let mut r = 0
+	if r == 0 {
+		f(1) catch { case E: r = 9 }
+	}
+	assert r == 9
+}
+
+test PMatchArm {
+	let mut r = 0
+	match opt(1) {
+	case option.Some:
+		f(1) catch { case E: r = 9 }
+	case option.None:
+		r = 2
+	}
+	assert r == 9
+}
+
+test PLoopBody {
+	let mut r = 0
+	for i in 1..2 {
+		f(i) catch { case E: r = r + 9 }
+	}
+	assert r == 9
+}
+
+test PLoopWith {
+	let mut r = 0
+	for i in 1..2 {
+		with fixed {
+			f(i) catch { case E: r = r + 9 }
+		}
+	}
+	assert r == 9
+}
+
+test PWithMidCatch {
+	let mut r = 0
+	with fixed {
+		f(1) catch { case E: r = 9 }
+		r = r + 0
+	}
+	assert r == 9
+}
+
+test PWithThenCatch {
+	let mut r = 0
+	with fixed {
+		f(1)
+	} catch { case E: r = 9 }
+	assert r == 9
+}
+
+test PWithTailValueDropped {
+	let mut r = 0
+	with fixed {
+		r = 5
+		f(1) catch { case E: word(&r) }
+	}
+	assert r == 9
+}
+
+test PWithTailFailureValue {
+	let mut r = 0
+	with fixed {
+		r = 5
+		mk(&r)
+	}
+	assert r == 9
+}
+
+test PWithTailIfFailureValue {
+	let mut r = 0
+	with fixed {
+		r = 5
+		if r == 5 { mk(&r) } else { mk(&r) }
+	}
+	assert r == 9
+}
+
+test PReadWithIsValue {
+	let mut r = 0
+	let v = with fixed {
+		f(1) catch { case E: 9 }
+	}
+	r = v
+	assert r == 9
+}
+
+test PReadWithNested {
+	let mut r = 0
+	let v = with fixed {
+		with fixed {
+			f(1) catch { case E: 9 }
+		}
+	}
+	r = v
+	assert r == 9
+}
+
+test PFailing {
+	let mut r = 0
+	failing() catch { case E: r = 9 }
+	assert r == 0
+}
+
+test PFailingMid {
+	let mut r = 0
+	failingMid(&r) catch { case E: r = 100 }
+	assert r == 9
+}
+
+test PUnitTail {
+	let mut r = 0
+	unitTail(&r)
+	assert r == 9
+}
+
+test PTail {
+	let mut r = 0
+	assert tail(&r) == 9
+}
+
+func ifMid(r mut int) fails E {
+	if *r == 0 {
+		mk(r)
+	}
+	*r = *r + 5
+}
+
+test PIfMidFailureValue {
+	let mut r = 0
+	ifMid(&r) catch { case E: r = 100 }
+	assert r == 9
+}
+
+func withIfMid(r mut int) fails E {
+	with fixed {
+		if *r == 0 {
+			mk(r)
+		}
+	}
+	*r = *r + 5
+}
+
+test PWithIfMidFailureValue {
+	let mut r = 0
+	withIfMid(&r) catch { case E: r = 100 }
+	assert r == 9
+}
+
+func qTailCall(r mut int) fails E {
+	mk(r)
+}
+
+test PTailCall {
+	let mut r = 0
+	qTailCall(&r) catch { case E: r = r + 100 }
+	assert r == 104
+}
+
+func qTailIf(r mut int) fails E {
+	if *r == 0 {
+		mk(r)
+	}
+}
+
+test PTailIf {
+	let mut r = 0
+	qTailIf(&r) catch { case E: r = r + 100 }
+	assert r == 104
+}
+
+func qTailIfElse(r mut int) fails E {
+	if *r == 0 {
+		mk(r)
+	} else {
+		*r = 2
+	}
+}
+
+test PTailIfElse {
+	let mut r = 0
+	qTailIfElse(&r) catch { case E: r = r + 100 }
+	assert r == 104
+}
+
+func qTailMatch(r mut int) fails E {
+	match opt(1) {
+	case option.Some:
+		mk(r)
+	case option.None:
+		*r = 2
+	}
+}
+
+test PTailMatch {
+	let mut r = 0
+	qTailMatch(&r) catch { case E: r = r + 100 }
+	assert r == 104
+}
+
+func qTailCatchArm(r mut int) fails E {
+	f(1) catch { case E: mk(r) }
+}
+
+test PTailCatchArm {
+	let mut r = 0
+	qTailCatchArm(&r) catch { case E: r = r + 100 }
+	assert r == 4
+}
+
+func qTailWithIf(r mut int) fails E {
+	with fixed {
+		if *r == 0 {
+			mk(r)
+		}
+	}
+}
+
+test PTailWithIf {
+	let mut r = 0
+	qTailWithIf(&r) catch { case E: r = r + 100 }
+	assert r == 4
+}
+
+func qMidMatch(r mut int) fails E {
+	match opt(1) {
+	case option.Some:
+		mk(r)
+	case option.None:
+		*r = 2
+	}
+	*r = *r + 5
+}
+
+test PMidMatch {
+	let mut r = 0
+	qMidMatch(&r) catch { case E: r = r + 100 }
+	assert r == 9
+}
+
+func qMidCatchArm(r mut int) fails E {
+	f(1) catch { case E: mk(r) }
+	*r = *r + 5
+}
+
+test PMidCatchArm {
+	let mut r = 0
+	qMidCatchArm(&r) catch { case E: r = r + 100 }
+	assert r == 9
+}
+
+func qMidIfElse(r mut int) fails E {
+	if *r == 0 {
+		mk(r)
+	} else {
+		mk(r)
+	}
+	*r = *r + 5
+}
+
+test PMidIfElse {
+	let mut r = 0
+	qMidIfElse(&r) catch { case E: r = r + 100 }
+	assert r == 9
+}
+
+func qLoopIf(r mut int) fails E {
+	for i in 0..1 {
+		if i == 0 {
+			mk(r)
+		}
+	}
+	*r = *r + 5
+}
+
+test PLoopIf {
+	let mut r = 0
+	qLoopIf(&r) catch { case E: r = r + 100 }
+	assert r == 9
+}
+
+func fu(n int) fails E {
+	if n > 0 {
+		return E{n}
+	}
+}
+
+func qTailWithCatchArm(r mut int) fails E {
+	with fixed {
+		fu(1) catch { case E: mk(r) }
+	}
+}
+
+test PTailWithCatchArm {
+	let mut r = 0
+	qTailWithCatchArm(&r) catch { case E: r = r + 100 }
+	assert r == 4
+}
+
+func qTailWithFailureValue(r mut int) fails E {
+	with fixed {
+		mk(r)
+	}
+}
+
+test PTailWithFailureValue {
+	let mut r = 0
+	qTailWithFailureValue(&r) catch { case E: r = r + 100 }
+	assert r == 4
+}
+
+func qMidWithFailureValue(r mut int) fails E {
+	with fixed {
+		mk(r)
+	}
+	*r = *r + 5
+}
+
+test PMidWithFailureValue {
+	let mut r = 0
+	qMidWithFailureValue(&r) catch { case E: r = r + 100 }
+	assert r == 9
+}

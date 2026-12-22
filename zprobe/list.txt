@@ -1,0 +1,3 @@
+withendscatch=compiler/nb2/testdata/withendscatch.ergo
+tailcatch=zprobe/tailcatch.ergo
+catchrest=compiler/nb2/testdata/catchrest.ergo

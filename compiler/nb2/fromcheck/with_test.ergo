@@ -43,3 +43,72 @@ func ctxRunsTo(src string, want int) bool {
 		res.Kind == interp.RValue && res.V.N == want
 	}
 }
+
+// withTailDecls is what each form of withTails runs over: f fails for a
+// positive n, and mk is a call whose value is an E and whose write shows
+// that it ran.
+let withTailDecls = `type E { N int }
+
+type Clock {
+	Now() int,
+}
+
+type Fix {} implements Clock
+
+func Now(c Fix) int { 7 }
+
+let fixed = context { Clock: Fix }
+
+func f(n int) int fails E {
+	if n > 0 {
+		return E{n}
+	}
+	n
+}
+
+func mk(r mut int) E {
+	*r = *r + 4
+	E{1}
+}
+`
+
+// withTail is a body of "g(r mut int) fails E" and what Main gives: r after
+// the call, and 100 more when g failed.
+type withTail { body string, want int }
+
+// withTails is the positions a value nothing reads can end, each with the
+// Go route's value, then the withs whose value is read.
+let withTails = []withTail{
+	withTail{body: "with context { Clock: Fix } {\n\t\tf(1) catch { case E: *r = 9 }\n\t}\n\t*r = *r + 1", want: 10},
+	withTail{body: "with fixed {\n\t\tf(1) catch { case E: *r = 9 }\n\t}\n\t*r = *r + 1", want: 10},
+	withTail{body: "let c = context { Clock: Fix }\n\twith c {\n\t\tf(1) catch { case E: *r = 9 }\n\t}\n\t*r = *r + 1", want: 10},
+	withTail{body: "with fixed {\n\t\twith fixed {\n\t\t\tf(1) catch { case E: *r = 9 }\n\t\t}\n\t}", want: 9},
+	withTail{body: "for i in 1..3 {\n\t\twith fixed {\n\t\t\tf(i) catch { case E: *r = *r + 9 }\n\t\t}\n\t}", want: 18},
+	withTail{body: "with fixed {\n\t\tif *r == 0 {\n\t\t\tf(1) catch { case E: *r = 9 }\n\t\t} else {\n\t\t\tf(0) catch { case E: *r = 8 }\n\t\t}\n\t}", want: 9},
+	withTail{body: "with fixed {\n\t\tmatch *r {\n\t\tcase 0:\n\t\t\tf(1) catch { case E: *r = 9 }\n\t\tcase _:\n\t\t\t*r = 2\n\t\t}\n\t}", want: 9},
+	withTail{body: "with fixed {\n\t\tmk(r)\n\t}\n\t*r = *r + 5", want: 9},
+	withTail{body: "with fixed {\n\t\tif *r == 0 {\n\t\t\tmk(r)\n\t\t}\n\t}\n\t*r = *r + 5", want: 9},
+	withTail{body: "if *r == 0 {\n\t\tmk(r)\n\t}\n\t*r = *r + 5", want: 9},
+	withTail{body: "match *r {\n\tcase 0:\n\t\tmk(r)\n\tcase _:\n\t\t*r = 2\n\t}\n\t*r = *r + 5", want: 9},
+	withTail{body: "f(1) catch { case E: mk(r) }\n\t*r = *r + 5", want: 9},
+	withTail{body: "if *r == 0 {\n\t\tmk(r)\n\t} else {\n\t\tmk(r)\n\t}\n\t*r = *r + 5", want: 9},
+	withTail{body: "for i in 0..1 {\n\t\tif i == 0 {\n\t\t\tmk(r)\n\t\t}\n\t}\n\t*r = *r + 5", want: 9},
+	withTail{body: "with fixed {\n\t\tif *r == 0 {\n\t\t\tmk(r)\n\t\t}\n\t}", want: 4},
+	withTail{body: "if *r == 0 {\n\t\tmk(r)\n\t}", want: 104},
+	withTail{body: "let v = with fixed {\n\t\tf(1) catch { case E: 9 }\n\t}\n\t*r = v", want: 9},
+	withTail{body: "let v = with fixed {\n\t\twith fixed {\n\t\t\tf(1) catch { case E: 9 }\n\t\t}\n\t}\n\t*r = v", want: 9},
+}
+
+// DiscardedTailIsAStatement: the last expression of a with block, an if or
+// a match arm whose value nothing reads is a statement: a catch there has
+// unit arms, and a call there whose value is an E does not fail the
+// function. A value that is read, or that ends the function as its failure,
+// is not dropped. Until 2026-12-22 the first seven were refused ("coerce:
+// unit to int") and the next eight failed g or were refused. A test, not a law: the table is
+// its whole domain.
+test DiscardedTailIsAStatement {
+	for t in withTails {
+		let src = withTailDecls + "\nfunc g(r mut int) fails E {\n\t" + t.body + "\n}\n\nfunc Main(argc int) int {\n\tlet mut r = 0\n\tg(&r) catch { case E: r = r + 100 }\n\tr\n}\n"
+		assert (t.body, ctxRunsTo(src, t.want)) == (t.body, true)
+	}
+}

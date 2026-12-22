@@ -1,0 +1,48 @@
+// tailcatch: a unit function's tail catch whose arm ends in a failure value.
+type E { N int }
+
+type Clock {
+	Now() int,
+}
+
+type Fix {} implements Clock
+
+func Now(c Fix) int { 7 }
+
+let fixed = context { Clock: Fix }
+
+func f(n int) int fails E {
+	if n > 0 {
+		return E{n}
+	}
+	n
+}
+
+func mk(r mut int) E {
+	*r = *r + 4
+	E{1}
+}
+
+func g0(r mut int) fails E {
+	f(1) catch { case E: mk(r) }
+}
+
+func g1(r mut int) fails E {
+	with fixed {
+		f(1) catch { case E: *r = 7 }
+	}
+}
+
+func show(form string, r int) string { "\(form) \(r)\n" }
+
+func Main(argc int) string {
+	let mut out = ""
+	let mut r = 0
+	r = argc - argc
+	g0(&r) catch { case E: r = r + 100 }
+	out = out + show("tail catch", r)
+	r = argc - argc
+	g1(&r) catch { case E: r = r + 100 }
+	out = out + show("tail with catch", r)
+	out
+}
