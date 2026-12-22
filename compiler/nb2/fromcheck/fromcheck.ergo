@@ -197,6 +197,9 @@ type Fb {
 	// lowered runs under (bindTestHarness), whose value a failed assert
 	// fails with; -1 for any other function.
 	harnessFail int,
+	// rowed is whether the checker recorded a row conversion in the
+	// package (its RowConvs): lowerExpr looks for one only then.
+	rowed bool,
 }
 
 // Snapshot is pb's type table, referenced function slots, strings, and
@@ -1458,6 +1461,10 @@ type sides {
 	// narrowAt is, at each integer conversion that narrows, its proof
 	// plus one (the checker's Narrows; types.md, Conversions 5).
 	narrowAt dense.Side[store.PNode, int],
+	// rowConvAt is, at each function value that goes where a function
+	// type of a wider needs row is wanted, its index in the checker's
+	// RowConvs plus one.
+	rowConvAt dense.Side[store.PNode, int],
 	// refs is the package's refined types, decided once in typedAt so
 	// isParseFunc and parseFuncOf read them without copying the store.
 	refs  []facts.Refined,
@@ -1466,13 +1473,14 @@ type sides {
 
 func emptySides(refs []facts.Refined) sides {
 	sides{
-		types:    dense.NewSide[store.PNode, dense.Opt[store.TKey]](dense.NoID[store.TKey]()),
-		callAt:   dense.NewSide[store.PNode, int](0),
-		instAt:   dense.NewSide[store.PNode, int](0),
-		capAt:    dense.NewSide[store.PNode, int](0),
-		narrowAt: dense.NewSide[store.PNode, int](0),
-		refs:     refs,
-		built:    false,
+		types:     dense.NewSide[store.PNode, dense.Opt[store.TKey]](dense.NoID[store.TKey]()),
+		callAt:    dense.NewSide[store.PNode, int](0),
+		instAt:    dense.NewSide[store.PNode, int](0),
+		capAt:     dense.NewSide[store.PNode, int](0),
+		narrowAt:  dense.NewSide[store.PNode, int](0),
+		rowConvAt: dense.NewSide[store.PNode, int](0),
+		refs:      refs,
+		built:     false,
 	}
 }
 
@@ -1512,7 +1520,11 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 	for c in d.T.Narrows {
 		dense.SideSet(&narrowAt, c.At, int(c.Proof)+1)
 	}
-	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt, narrowAt: narrowAt, refs: refs, built: true}
+	let mut rowConvAt = dense.NewSide[store.PNode, int](0)
+	for i, c in d.T.RowConvs {
+		dense.SideSet(&rowConvAt, c.At, i+1)
+	}
+	let sd = sides{types: types, callAt: callAt, instAt: instAt, capAt: capAt, narrowAt: narrowAt, rowConvAt: rowConvAt, refs: refs, built: true}
 	pb.sides[at] = sd
 	sd
 }
@@ -1521,7 +1533,7 @@ func sidesOf(pb mut Pb, at int) sides fails Refused {
 // standing for subst, whose first params locals are its parameters.
 func newFb(pb mut Pb, pkg int, file int, subst []int, params int) Fb fails Refused {
 	let _ = try sidesOf(pb, pkg)
-	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, harnessFail: -1}
+	Fb{pkg: pkg, file: file, subst: subst, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: mir.TUnit, failset: []int{}, open: false, params: params, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, codePos: []mir.Pos{}, curPos: mir.Pos{Def: "", File: "", Line: 0, Col: 0}, harnessFail: -1, rowed: (try typedAt(pb, pkg)).T.RowConvs.Len() > 0}
 }
 
 // typedOf is the checker's typing of fb's package.

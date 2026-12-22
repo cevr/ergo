@@ -39,8 +39,41 @@ type EvHoldReleased {
 	AtMs int64,
 }
 
-// UnitOutcome is how a unit run ended: ready with its head and the checks it passed, blocked with the refusal, failed on a check with its exit and the spill path of its output, or stopped at its spend bound with the head it reached and the input and output tokens it spent.
-type UnitOutcome = UnitReady{Head string, Checks []string} | UnitBlocked{Refusal string} | UnitCheckFailed{Name string, Exit int, SpillPath string} | SpendBoundReached{Head string, Input int, Output int}
+// BoundCheck is one of a unit's checks as it ran at the run's spend bound: its name, its exit, the spill path of a failed one's output ("" when none is kept) and why it failed, in its last words.
+type BoundCheck {
+	Name      string,
+	Exit      int,
+	SpillPath string,
+	Why       string,
+}
+
+// BoundKept is what a run stopped at its spend bound kept of its lane: the commit that holds the lane's work ("" when the workspace is no git tree, or git failed) and how many files the bound's own commit changed (0: the lane was clean), the files left uncommitted because they are outside the unit's paths, the unit's checks as they ran on that work, and why the work is not committed, when git failed.
+type BoundKept {
+	Commit  string,
+	Files   int,
+	Outside []string,
+	Checks  []BoundCheck,
+	Why     string,
+}
+
+// UnitOutcome is how a unit run ended: ready with its head and the checks it passed, blocked with the refusal, failed on a check with its exit and the spill path of its output, or stopped at its spend bound with the head it reached, the input and output tokens it spent, and what it kept of its lane (absent when no implementor turn ran, and in a run recorded before the bound kept anything).
+type UnitOutcome = UnitReady{Head string, Checks []string} | UnitBlocked{Refusal string} | UnitCheckFailed{Name string, Exit int, SpillPath string} | SpendBoundReached{Head string, Input int, Output int, Kept json.Optional[BoundKept]}
+
+// ABoundHandBackReadsWithOrWithoutWhatItKept: a hand-back at the spend bound recorded before the bound kept anything reads with Kept absent and is written back as it was; one that kept its lane's work reads back as it was written.
+law ABoundHandBackReadsWithOrWithoutWhatItKept(input int where 0 <= input && input <= 9000000, files int where 0 <= files && files <= 900, exit int where 0 <= exit && exit <= 255) {
+	let codec = json.Codec[UnitStep]{MaxBytes: 0, MaxDepth: 0}
+	let before = "{\"_tag\":\"UnitHandedBack\",\"outcome\":{\"_tag\":\"SpendBoundReached\",\"head\":\"h\",\"input\":\(input),\"output\":7"
+	for _, text in []string{before + "}}", before + ",\"kept\":{\"commit\":\"c\",\"files\":\(files),\"outside\":[\"x\"],\"checks\":[{\"name\":\"done\",\"exit\":\(exit),\"spillPath\":\"\",\"why\":\"\"}],\"why\":\"\"}}}"} {
+		let read = json.Decode(codec, text) catch {
+		case _:
+			return false
+		}
+		if json.Encode(codec, read) != text {
+			return false
+		}
+	}
+	true
+}
 
 // UnitQuestion is a question a thread's turn asked (ask_user_async) and went on past: its id in the run, the role and round that asked, its header, its text, its options, the assumption the thread continued on, and whether only the owner may answer it.
 type UnitQuestion {
