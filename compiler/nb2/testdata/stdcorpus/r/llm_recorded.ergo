@@ -53,7 +53,7 @@ func badLine() string {
 }
 
 func Main(argc int) string {
-	let hello = llm.Turn{Text: "hello", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 2, Output: 3, CacheRead: 0, CacheWrite: 0}}
+	let hello = llm.Turn{Text: "hello", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 2, Output: 3, CacheRead: 0, CacheWrite: 0}, Reasoning: llm.NoReasoning}
 	let a = recorded.Exchange{Digest: recorded.Digest(request(1)), Deltas: []llm.Delta{llm.Text{"he"}, llm.Text{"llo"}}, End: recorded.Answered{hello}}
 	let b = recorded.Exchange{Digest: recorded.Digest(request(2)), Deltas: []llm.Delta{}, End: recorded.Failed{llm.Refused{"no"}}}
 	let text = recorded.Write([]recorded.Exchange{a, b})
@@ -72,7 +72,7 @@ func Main(argc int) string {
 			match d {
 			case llm.Text as x:
 				s + x.Text
-			case llm.Reasoning | llm.CallStart | llm.CallArgs | llm.CallEnd:
+			case llm.Reasoning | llm.ReasoningEnd | llm.CallStart | llm.CallArgs | llm.CallEnd:
 				s
 			}
 		})

@@ -8,6 +8,7 @@ import compiler/check/expr
 import compiler/check/store
 import compiler/check/task
 import compiler/check/types
+import compiler/front
 import compiler/syntax
 import fs
 import option
@@ -91,7 +92,7 @@ func Outside(units []Unit, std string) []types.Iface needs fs.Files {
 // with tables tab: held and have with the packages its imports reach that
 // held does not name, loaded from std, and their interfaces after have.
 func OutsideOne(imports []string, dir string, tab Tables, held []string, have []types.Iface, std string) ([]string, []types.Iface) needs fs.Files {
-	let (pkgs, _) = outsidePkgs(imports, dir, held, std)
+	let (pkgs, _) = outsidePkgs(imports, dir, held, std, front.NoLocks())
 	if pkgs.Len() == 0 {
 		return (held, have)
 	}
@@ -109,7 +110,7 @@ func OutsideOne(imports []string, dir string, tab Tables, held []string, have []
 // a type of a run's package it names (an alias's target) is that
 // package's, not an empty one.
 func OutsideUnitsOne(imports []string, dir string, tab Tables, held []string, std string) ([]string, []Unit) needs fs.Files {
-	let (pkgs, m) = outsidePkgs(imports, dir, held, std)
+	let (pkgs, m) = outsidePkgs(imports, dir, held, std, front.NoLocks())
 	let mut h = held
 	let mut us = []Unit{}
 	for p in pkgs {
@@ -128,13 +129,19 @@ func OutsideUnitsOne(imports []string, dir string, tab Tables, held []string, st
 // Each is rooted at the folder it was loaded from (FolderOf), where its
 // single-file assets are read (FillAssets).
 func OutsideUnits(units []Unit, std string) []Unit needs fs.Files {
+	OutsideUnitsIn(units, std, front.NoLocks())
+}
+
+// OutsideUnitsIn is OutsideUnits, a module of locks finding the modules
+// its ergo.lock pins in the store.
+func OutsideUnitsIn(units []Unit, std string, locks front.LockedModules) []Unit needs fs.Files {
 	let mut held = []string{}
 	for u in units {
 		held = held.Append(u.Path)
 	}
 	let mut out = []Unit{}
 	for u in units {
-		let (pkgs, m) = outsidePkgs(typingPaths(u.Path, bind.Imports(u.Files)), u.Dir, held, std)
+		let (pkgs, m) = outsidePkgs(typingPaths(u.Path, bind.Imports(u.Files)), u.Dir, held, std, locks)
 		for p in pkgs {
 			held = held.Append(p.Path)
 			out = out.Append(outsideUnit(p, FolderOf(p.Path, m, std), u.Tab))
@@ -151,8 +158,8 @@ func outsideUnit(p task.Package, dir string, tab Tables) Unit {
 }
 
 // outsidePkgs is the packages imports reach that held does not (Imported),
-// with the module of dir they were found against.
-func outsidePkgs(imports []string, dir string, held []string, std string) ([]task.Package, option.Option[Module]) needs fs.Files {
+// with the module of dir, its lock from locks, they were found against.
+func outsidePkgs(imports []string, dir string, held []string, std string, locks front.LockedModules) ([]task.Package, option.Option[Module]) needs fs.Files {
 	if std == "" {
 		return ([]task.Package{}, option.None)
 	}
@@ -166,7 +173,7 @@ func outsidePkgs(imports []string, dir string, held []string, std string) ([]tas
 	if !need {
 		return ([]task.Package{}, option.None)
 	}
-	let m = ModuleOf(dir)
+	let m = ModuleIn(dir, locks)
 	(Imported(imports, held, m, std), m)
 }
 

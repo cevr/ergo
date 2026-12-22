@@ -1,0 +1,64 @@
+import rpc
+import github.com/cevr/ergo/modules/qualify/qualify
+import github.com/cevr/ergo/modules/qualify/qualify/qualifyapi
+
+// Request is one call of qualify.Qualifier: the hub's Request, a variant per
+// operation whose fields are the operation's parameters, so its payload is
+// the variant's JSON. Each variant is named here too.
+type Request = qualifyapi.Request
+
+type QualifyRequest = qualifyapi.QualifyRequest
+
+func exactQualifyReport(v qualify.Report) fails rpc.Unrepresentable {
+	exactSliceQualifyVerdict(v.Laws) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("laws", u)
+	}
+}
+
+func exactSliceQualifyVerdict(v []qualify.Verdict) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactQualifyVerdict(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactQualifyVerdict(v qualify.Verdict) fails rpc.Unrepresentable {
+	exactQualifyOutcome(v.Outcome) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("outcome", u)
+	}
+}
+
+func exactQualifyOutcome(v qualify.Outcome) fails rpc.Unrepresentable {
+	match v {
+	case qualify.Held as x:
+		exactInt(x.Cases) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("cases", u)
+		}
+	case qualify.Failed as x:
+		exactUint64(x.Seed) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("seed", u)
+		}
+	case qualify.NotRunnable:
+	}
+}
+
+func exactInt(v int) fails rpc.Unrepresentable {
+	try rpc.Exact("", int64(v))
+}
+
+func exactUint64(v uint64) fails rpc.Unrepresentable {
+	try rpc.ExactUint("", uint64(v))
+}
+
+func exactQualifyUnqualified(v qualify.Unqualified) fails rpc.Unrepresentable {
+	exactQualifyReport(v.Report) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("report", u)
+	}
+}

@@ -5,9 +5,9 @@
       "name": "sum256-sigma1-rotation",
       "origin": "wf10 NB2-FRONT-POLY r3",
       "file": "std/sha256/native.ergo",
-      "decl": "sum256",
-      "from": "rotr(e, 11) ^ rotr(e, 25)",
-      "to": "rotr(e, 11) ^ rotr(e, 24)",
+      "decl": "compressWords",
+      "from": "((e >> uint32(11)) | (e << uint32(21))) ^ ((e >> uint32(25)) | (e << uint32(7)))",
+      "to": "((e >> uint32(11)) | (e << uint32(21))) ^ ((e >> uint32(24)) | (e << uint32(8)))",
       "rule": "Σ1 rotates e by 6, 11 and 25, as FIPS 180-4 and Go's sha256.",
       "killers": [
         "std/sha256:law:SumAgreesWithGo"
@@ -30,8 +30,8 @@
       "origin": "wf10 NP4f-5",
       "file": "std/sha256/sha256.ergo",
       "decl": "Sum",
-      "from": "\tlet d = sum256(strings.Bytes(s))",
-      "to": "\tlet d = sha256.Sum224(strings.Bytes(s))",
+      "from": "\tlet d = h.nativeDigestBytes()",
+      "to": "\tlet d = h.nativeDigestBytes()[0:28]",
       "rule": "sha256.Sum is Go's sha256.Sum256 of the string's bytes: 32 bytes of SHA-256, not another digest.",
       "killers": [
         "std/sha256:law:SumIs32Bytes"
@@ -53,9 +53,9 @@
       "name": "sha256-padding-length-boundary-off-by-one",
       "origin": "STD-SHA256-SUM-RUNS-IN-ERGO-WITHOUT-IMPORT-GO r1",
       "file": "std/sha256/native.ergo",
-      "decl": "sum256",
-      "from": "\tfor m.Len()%64 != 56 {",
-      "to": "\tfor m.Len()%64 != 55 {",
+      "decl": "nativeDigestBytes",
+      "from": "\tif n > 56 {",
+      "to": "\tif n > 55 {",
       "rule": "Message padding fills to 56 modulo 64 bytes after 0x80, so the 55-byte vector stays one block and the 56-byte one takes two; at 55 the vectors fail.",
       "killers": [
         "std/sha256:law:SumAgreesWithGo"
@@ -65,10 +65,46 @@
       "name": "sha256-recorded-bitlen-scale",
       "origin": "STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1",
       "file": "std/sha256/native.ergo",
-      "decl": "sum256",
-      "from": "\tlet bitLen = uint64(n) * uint64(8)",
-      "to": "\tlet bitLen = uint64(n) * uint64(16)",
+      "decl": "nativeDigestBytes",
+      "from": "\tlet bitLen = st.len * uint64(8)",
+      "to": "\tlet bitLen = st.len * uint64(16)",
       "rule": "SHA-256 appends the message length in bits (8 per byte) before the final block, as Go's Sum256 on every recorded length",
+      "killers": [
+        "std/sha256:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "sha256-sum-copies-input-bytes",
+      "origin": "STD-SHA256-SUM-STREAMS-ITS-BLOCKS-AND-ALLOCATES-NO-COPY-OF-ITS-INPUT r1",
+      "file": "std/sha256/sha256.ergo",
+      "decl": "Sum",
+      "from": "\tlet mut h = newHasher()\n\th.write(s)\n\tlet d = h.nativeDigestBytes()",
+      "to": "\tlet d = sum256(strings.Bytes(s))",
+      "rule": "sha256.Sum streams blocks directly from its input string without allocating a []byte copy via strings.Bytes; converting s to []byte copies n bytes and raises Sum's allocation count above 1.",
+      "killers": [
+        "std/sha256:law:nativeAllocs.SumAllocatesNoCopyOfItsInput"
+      ]
+    },
+    {
+      "name": "sha256-sum256-copies-input-slice",
+      "origin": "STD-SHA256-SUM-STREAMS-ITS-BLOCKS-AND-ALLOCATES-NO-COPY-OF-ITS-INPUT r1",
+      "file": "std/sha256/native.ergo",
+      "decl": "sum256",
+      "from": "\tlet n = b.Len()\n\tlet mut st = newHasher()\n\tst.len = uint64(n)",
+      "to": "\tlet mut copyBuf = MakeSlice[byte](b.Len() + 72)\n\tfor x in b {\n\t\tcopyBuf = copyBuf.Append(x)\n\t}\n\tlet n = copyBuf.Len()\n\tlet mut st = newHasher()\n\tst.len = uint64(n)",
+      "rule": "sum256 streams 64-byte blocks directly from b with 0 heap allocations; allocating a copy buffer raises sum256's allocation count above 0.",
+      "killers": [
+        "std/sha256:law:nativeAllocs.SumAllocatesNoCopyOfItsInput"
+      ]
+    },
+    {
+      "name": "sha256-string-path-block-boundary",
+      "origin": "STD-SHA256-SUM-STREAMS-ITS-BLOCKS-AND-ALLOCATES-NO-COPY-OF-ITS-INPUT r1",
+      "file": "std/sha256/native.ergo",
+      "decl": "writeCount",
+      "from": "\t\tfor i+64 <= nn {\n",
+      "to": "\t\tfor i+64 < nn {\n",
+      "rule": "The string path (Sum and Hasher.Write via writeCount) flushes full 64-byte blocks at i+64 <= nn, matching the byte path sum256's block boundary; using strict < pads at another boundary and fails on 64-byte multiples.",
       "killers": [
         "std/sha256:law:AgreesWithRecordedGo"
       ]

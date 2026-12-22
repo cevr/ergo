@@ -63,6 +63,8 @@ func deltaName(d llm.Delta) string {
 		t.Text
 	case llm.Reasoning as r:
 		"r:" + r.Text
+	case llm.ReasoningEnd:
+		"re"
 	case llm.CallStart as c:
 		"cs:" + c.Name
 	case llm.CallArgs as a:
