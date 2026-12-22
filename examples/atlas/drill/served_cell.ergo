@@ -16,7 +16,7 @@ type ServedCellRig {
 type ServedCellVM {
 	vm   worker.Scripted,
 	mark string,
-} implements worker.VM
+} implements worker.VM, Closer
 
 // NewServedCellVM is a drill worker's VM with no cell, marked mark.
 func NewServedCellVM(mark string) ServedCellVM { ServedCellVM{vm: worker.NewScripted(), mark: mark} }

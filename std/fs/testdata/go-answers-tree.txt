@@ -56,6 +56,8 @@ symlink	f	$/nope/x	NotFound $/nope/x
 symlink	f	$/l	Failed $/l file exists
 symlink	f	$/f/x	Failed $/f/x not a directory
 symlink	f	$	Failed $ file exists
+symlink	f		NotFound ""
+symlink	f	$/loop1/x	Failed $/loop1/x too many levels of symbolic links
 = readlink
 readlink	$		Failed $ invalid argument
 readlink	$/f		Failed $/f invalid argument
@@ -67,6 +69,7 @@ readlink	$/la		ok $/d
 readlink	$/dang		ok nowhere
 readlink	$/loop1		ok loop2
 readlink	$/ld/g		Failed $/ld/g invalid argument
+readlink	$/ld/		Failed $/ld/ invalid argument
 readlink	$/l/x		Failed $/l/x not a directory
 readlink	$/f/x		Failed $/f/x not a directory
 readlink	$/nope		NotFound $/nope
@@ -253,6 +256,8 @@ link	$/f	$/m/z	NotFound $/m/z
 link	$/m	$/m/z	NotFound $/m
 link	$/f	$/g/z	Failed $/g/z not a directory
 link	$/d	$/z	Denied $/z
+link		$/z	NotFound ""
+link	$/f		NotFound ""
 look	$		list 0 d,f,g,h,s,t,u mode 0 448 text 21 ""
 exchange	$/g	$/h	exchanged
 look	$/g		list 20  mode 0 384 text 0 three
@@ -260,6 +265,8 @@ look	$/h		list 20  mode 0 384 text 0 two
 exchange	$/g	$/m	NotFound $/m
 exchange	$/m	$/g	NotFound $/m
 exchange	$/m	$/n	NotFound $/m
+exchange		$/g	NotFound ""
+exchange	$/g		NotFound ""
 exchange	$/g	$/d	exchanged
 look	$/g		list 0  mode 0 448 text 21 ""
 look	$/d		list 20  mode 0 384 text 0 three
