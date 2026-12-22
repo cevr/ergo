@@ -891,6 +891,18 @@
       "killers": [
         "compiler/syntax:law:RespelledParseSpeaksTheUsersText"
       ]
+    },
+    {
+      "name": "syntax-try-over-a-selector-is-no-try",
+      "origin": "wf10 TRY-ON-A-PARENTHESISED-OPERAND-AND-ON-A-SELECTOR-GIVE-ONE-RESULT-ON-THE-ERGO-ROUTE r1",
+      "file": "compiler/syntax/parse_expr.ergo",
+      "decl": "parseUnary",
+      "from": "else if k == Try { KTryExpr }",
+      "to": "else if k == Try && kindAt(p, x) != KSelectorExpr { KTryExpr }",
+      "rule": "grammar.md Expressions 1 (q105): a try in operand position covers a selector chain as it covers a call: a + try r().N is the tree of a + (try r()).N, parentheses erased.",
+      "killers": [
+        "compiler/syntax:law:TryParensAndSelectorAgree"
+      ]
     }
   ]
 }

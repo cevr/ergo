@@ -35,7 +35,7 @@ The script's words are listed in `script/script.ergo`: `seed`, `frame`, `press`,
 
 canvas-scenes makes the one perf claim of these ports (plan §18.3 FK12): per frame at 600 paths, its allocations and instructions against a hand Go control.
 
-- `testdata/control` is that control: the same model, paint and script host in Go, with no ui package. It prints what `canvas-scenes` prints.
+- `benchmarks/rivals/go/canvas-scenes/control` is that control: the same model, paint and script host in Go, with no ui package. It prints what `canvas-scenes` prints.
 - The workload (the run's `receipts/canvas-scenes.workload`, until the examples layout takes a `workload` file with scripts/opcount) has `scripts/opcount` play `canvas-scenes -gen N` with `-last` at two sizes, so the cost of a frame of about 600 trails is the slope between them, on both sides.
 - `hosts/mygo/controls/canvas-scenes` is the same model (copied) on MyGo's widgets, its canvas painted with MyGo's `Painter`. `TestCanvasScenesControlAgrees` (hosts/mygo) holds it to `canvas-scenes` on seeded scripts, and holds the two copies of the model to one file.
 

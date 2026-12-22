@@ -85,6 +85,9 @@ func codexToolChoiceValue(choice llm.Choice) json.Value {
 }
 
 // BuildCodexRequest encodes r into the Codex Responses API JSON body and validates schema constraints.
+// An assistant message's reasoning is not sent back: the turn keeps it, and this wire passes
+// nothing back, as before reasoning had a place; the Responses API's reasoning items are a row
+// of their own if a live run shows the need.
 func BuildCodexRequest(policy EndpointPolicy, model adapter.ModelID, r llm.Request) string fails llm.UnsupportedSchema | llm.InvalidRequest {
 	match policy.Driver {
 	case adapter.CodexDirect:
@@ -540,12 +543,7 @@ func FinishCodexStream(st CodexStreamParser) llm.Turn fails llm.RateLimited | ll
 		return llm.Truncated{Text: draft.Text}
 	}
 	let stop = NormalizeFinishReason(st.StopHint, draft.Calls.Len() > 0)
-	try ValidateCompletedTurn(llm.Turn{
-		Text:  draft.Text,
-		Calls: draft.Calls,
-		Stop:  stop,
-		Usage: st.Usage,
-	})
+	try ValidateCompletedTurn(draft.Settle(stop, st.Usage))
 }
 
 func firstNonEmptyString(a string, b string) string {
@@ -641,7 +639,7 @@ law CodexTruncatedStreamPreservesPartialText(prefix string) {
 	case llm.Truncated as tr:
 		sawTruncated = true
 		preservedText = tr.Text
-		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+		llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: llm.NoReasoning}
 	case llm.RateLimited, llm.Overloaded, llm.Unauthorized, llm.Refused, llm.Transport, llm.InvalidRequest, llm.InvalidResponse, llm.UnsupportedSchema:
 		return false
 	}

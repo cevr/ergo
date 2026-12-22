@@ -13,7 +13,7 @@
 //	tn1 probe TRAIN CALIBRATION HOLDOUT the narration probe: a network fitted on TRAIN, its
 //	                                    threshold on CALIBRATION, scored on HOLDOUT (rows files)
 //
-// A record is made by a host's parser (Ergo's: go run ./scripts/tn1record);
+// A record is made by a host's parser (Ergo's: compiler/cmd/tn1record);
 // this program never reads source.
 
 import ergo.dev/tn1

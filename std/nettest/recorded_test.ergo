@@ -1,0 +1,262 @@
+// Go's memory network's answers (runtime/v1/net's PipeNet behind NewPipe on
+// the Go route), recorded once while Go lived (testdata/go-answers.txt; its
+// first line names the Go version) by the scratch program of unit
+// STD-NETTEST-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1, whose text is in
+// that unit's round request. The inputs are an authored list of steps on
+// named ends; no step of it waits in Go.
+
+import net
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedWait answers a step that would wait: no recorded one does, so a
+// body that would wait here gives a wrong answer and not a stopped law.
+let recordedWait = "would wait"
+
+// recordedNet is one network of the file: the native body, its steps, and
+// the handle of each named end.
+type recordedNet { Body nativePipeBody, Ops net.PipeOps, Slots Map[string, int] }
+
+func recordedNew() recordedNet {
+	let nb = nativeNewPipe()
+	recordedNet{Body: nb, Ops: nb.nativeOps(), Slots: Map[string, int]{}}
+}
+
+// recordedSlot is the handle of the end named, -1 for none.
+func recordedSlot(r recordedNet, name string) int { r.Slots.Get(name).GetOr(-1) }
+
+// recordedKeep names the handle h.
+func recordedKeep(r recordedNet, name string, h int) recordedNet {
+	let mut slots = r.Slots
+	slots[name] = h
+	recordedNet{..r, Slots: slots}
+}
+
+func recordedHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+// recordedData is the bytes a data word names: "-" is none, "61*9" nine of
+// the byte 61, else two hex digits for each byte.
+func recordedData(word string) string {
+	if word == "-" {
+		return ""
+	}
+	let star = strings.Index(word, "*")
+	let hex = if star < 0 { word } else { word.Slice(0, star) }
+	let mut b = MakeSlice[byte](0)
+	for i in 0..hex.Len()/2 {
+		b = b.Append(byte(recordedHexDigit(hex[2*i])*16 + recordedHexDigit(hex[2*i+1])))
+	}
+	if star < 0 {
+		return b.Text()
+	}
+	strings.Repeat(b.Text(), recordedInt(word.Slice(star+1, word.Len())))
+}
+
+// recordedWord is the data word that names text: a run of one byte longer
+// than 32 is written as its count.
+func recordedWord(text string) string {
+	if text == "" {
+		return "-"
+	}
+	let digits = "0123456789abcdef"
+	if text.Len() > 32 && text == strings.Repeat(text.Slice(0, 1), text.Len()) {
+		return recordedWord(text.Slice(0, 1)) + "*\(text.Len())"
+	}
+	let mut b = MakeSlice[byte](0)
+	for i in 0..text.Len() {
+		let v = int(text[i])
+		b = b.Append(digits[v/16])
+		b = b.Append(digits[v%16])
+	}
+	b.Text()
+}
+
+func recordedInt(s string) int {
+	let neg = s.Len() > 0 && s[0] == '-'
+	let mut v = 0
+	for i in (if neg { 1 } else { 0 })..s.Len() {
+		v = v*10 + int(s[i]-'0')
+	}
+	if neg { -v } else { v }
+}
+
+// recordedAddress is an address word; "-" is the empty address.
+func recordedAddress(word string) string { if word == "-" { "" } else { word } }
+
+// recordedText is a read's code with its bytes as a data word.
+func recordedText(code string) string {
+	if !strings.HasPrefix(code, "ok|") {
+		return code
+	}
+	"ok|" + recordedWord(code.Slice(3, code.Len()))
+}
+
+// recordedSendFDs sends a frame that carries descriptors: the store's step,
+// as the native arm sends none (nativeNoFD).
+func recordedSendFDs(r recordedNet, ch int, data string, names []string) string {
+	let mut fds = []int{}
+	for name in names {
+		fds = fds.Append(r.recordedSlot(name))
+	}
+	if !r.Body.mem.pipeUnixSendReady(ch, data, fds) {
+		return recordedWait
+	}
+	r.Body.mem.pipeUnixSendCode(ch, data, fds)
+}
+
+// recordedRecvFDs receives a frame that carries descriptors by the store's
+// step and names them in order.
+func recordedRecvFDs(r recordedNet, ch int, max int, names []string) (recordedNet, string) {
+	if !r.Body.mem.pipeUnixRecvReady(ch, max) {
+		return (r, recordedWait)
+	}
+	let (data, fds) = r.Body.mem.pipeUnixRecvFDs(ch, max) catch {
+	case net.Failed as f:
+		return (r, "failed|" + f.Reason)
+	}
+	if fds.Len() > names.Len() {
+		return (r, "more descriptors than names")
+	}
+	let mut next = r
+	let mut out = "ok|" + recordedWord(data) + "|\(fds.Len())"
+	for i, fh in fds {
+		out = out + "|\(r.Ops.FdNum(fh))"
+		next = next.recordedKeep(names[i], fh)
+	}
+	(next, out)
+}
+
+// recordedInto converts the descriptor fh into the end of kind into (as
+// memoryNativeInto) and names what it made.
+func recordedInto(r recordedNet, name string, fh int, into int) (recordedNet, string) {
+	let (h, names) = memoryNativeInto(r.Ops, fh, into) catch {
+	case net.Failed as f:
+		return (r, "failed|" + f.Reason)
+	}
+	(r.recordedKeep(name, h), "ok|" + names)
+}
+
+// recordedMake runs an input that makes an end: its answer, and the end's
+// handle (-1 for none).
+func recordedMake(r recordedNet, w []string) (string, int) {
+	let from = r.recordedSlot(w[2])
+	match w[0] {
+	case "listen":
+		r.Body.nativeListenCode(recordedAddress(w[2]))
+	case "listenunix":
+		r.Body.nativeListenUnixCode(recordedAddress(w[2]))
+	case "dial":
+		r.Body.nativeDialCode(recordedAddress(w[2]))
+	case "dialunix":
+		r.Body.nativeDialUnixCode(recordedAddress(w[2]))
+	case "accept":
+		if r.Body.mem.pipeCanAccept(from) { nativeAcceptCode(r.Ops, from) } else { (recordedWait, -1) }
+	case "dup":
+		memoryNativeDupCode(r.Ops, from)
+	case "dupfd":
+		let h = r.Ops.FdDup(from) catch {
+		case net.Failed as f:
+			return ("failed|" + f.Reason, -1)
+		}
+		("ok|\(r.Ops.FdNum(h))", h)
+	case _:
+		("unknown step", -1)
+	}
+}
+
+// recordedAct runs an input on the end h.
+func recordedAct(r recordedNet, w []string, h int) string {
+	let mem = r.Body.mem
+	match w[0] {
+	case "read":
+		if mem.pipeCanRead(h) { recordedText(nativeReadCode(r.Ops, h)) } else { recordedWait }
+	case "write":
+		let data = recordedData(w[2])
+		if mem.pipeCanWrite(h, data.Len()) { nativeWriteCode(r.Ops, h, data) } else { recordedWait }
+	case "send":
+		let data = recordedData(w[2])
+		if mem.pipeUnixSendReady(h, data, []int{}) { nativeSendCode(r.Ops, h, data) } else { recordedWait }
+	case "recv":
+		let max = recordedInt(w[2])
+		if !mem.pipeUnixRecvReady(h, max) {
+			return recordedWait
+		}
+		let data = r.Ops.RecvFrame(h, max) catch {
+		case net.Failed as f:
+			return "failed|" + f.Reason
+		case net.Unsupported as u:
+			return "unsupported|" + u.Reason
+		}
+		"ok|" + recordedWord(data) + "|0"
+	case "unlink":
+		r.Ops.SetUnlink(h, w[2] == "true")
+		"ok"
+	case "close":
+		if pipeFindHandle(mem.state.Get(), h).Kind == pipeFDKind {
+			r.Ops.FdClose(h)
+		} else {
+			r.Ops.Close(h)
+		}
+		"ok"
+	case _:
+		"unknown step"
+	}
+}
+
+// recordedStep runs one input of the file on r: the network after it, and
+// its answer as the file writes Go's.
+func recordedStep(r recordedNet, w []string) (recordedNet, string) {
+	match w[0] {
+	case "new":
+		(recordedNew(), "ok")
+	case "listen", "listenunix", "dial", "dialunix", "accept", "dup", "dupfd":
+		let (answer, h) = r.recordedMake(w)
+		(if h < 0 { r } else { r.recordedKeep(w[1], h) }, answer)
+	case "intolistener":
+		r.recordedInto(w[1], r.recordedSlot(w[2]), 0)
+	case "intounixlistener":
+		r.recordedInto(w[1], r.recordedSlot(w[2]), 1)
+	case "intoconn":
+		r.recordedInto(w[1], r.recordedSlot(w[2]), 2)
+	case "intounixconn":
+		r.recordedInto(w[1], r.recordedSlot(w[2]), 3)
+	case "sendfds":
+		(r, r.recordedSendFDs(r.recordedSlot(w[1]), recordedData(w[2]), strings.Split(w[3], ",")))
+	case "recvfds":
+		r.recordedRecvFDs(r.recordedSlot(w[1]), recordedInt(w[2]), strings.Split(w[3], ","))
+	case _:
+		(r, r.recordedAct(w, r.recordedSlot(w[1])))
+	}
+}
+
+// AgreesWithRecordedGo: the native memory network answers as Go's PipeNet
+// did at every recorded step: the addresses of TCP and Unix listeners and
+// connections, the order of accepted dials, the bytes each Read and frame
+// delivers, what a close leaves its peer to read, the numbers of
+// duplicated and transferred descriptors, what each converts into, the
+// address held until the last reference closes, and every failure's text.
+law AgreesWithRecordedGo() {
+	let mut r = recordedNew()
+	let mut seen = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		assert f.Len() == 2
+		let (next, answer) = r.recordedStep(strings.Split(f[0], " "))
+		assert answer == f[1]
+		r = next
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}
