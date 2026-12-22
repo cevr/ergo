@@ -398,7 +398,7 @@ func From(f RunFiles, o Options) Result {
 	}
 	let n = units.Len()
 	let tiers = []loop.Tier{loop.Tier{Name: "gate", Argv: []string{"sh", "scripts/gate.sh"}, Owed: false}, loop.Tier{Name: "full", Argv: []string{"sh", "scripts/gate.sh", "--full"}, Owed: true}}
-	let plan = loop.Plan{Plan: o.Plan, Repo: o.Repo, Max: o.Max, Rounds: 3, FamilyCaps: []loop.FamilyCap{}, Spend: unitrun.SpendBound{Input: o.Spend.Input * n * 3, Output: o.Spend.Output * n * 3}, LeaseMs: 600000, E2e: []loop.LandCheck{}, Tiers: json.Present[[]loop.Tier]{Value: tiers}, Workspace: json.Present[string]{Value: "lanework"}, Units: units}
+	let plan = loop.Plan{Plan: o.Plan, Repo: o.Repo, Max: o.Max, Rounds: 3, FamilyCaps: []loop.FamilyCap{}, Spend: unitrun.SpendBound{Input: o.Spend.Input * n * 3, Output: o.Spend.Output * n * 3, CostMicros: if unitrun.CostSide(o.Spend) > 0 { json.Present[int]{Value: unitrun.CostSide(o.Spend) * n * 3} } else { json.Absent }}, LeaseMs: 600000, E2e: []loop.LandCheck{}, Tiers: json.Present[[]loop.Tier]{Value: tiers}, Workspace: json.Present[string]{Value: "lanework"}, Units: units}
 	Result{Plan: plan, Skipped: skipped, Notes: notes}
 }
 
@@ -445,7 +445,7 @@ func fakeRun(k int) RunFiles {
 
 // APlanFromTheRunSkipsWhatIsDone: plan-from plans the units still open, skips a unit landed on main, a unit at rest (handed back) and a unit waiting on one of those still unlanded, each with its reason, whatever the order of the ledger's lines; a planned unit requires the planned unit its spec waits on, writes its Writable line's paths (else the paths its spec names), checks with the commands its newest request ran green (in their folder), carries the rules (the newest of a repeated mark) and its rulings up to the as-of time; and the plan is one atlas runs.
 law APlanFromTheRunSkipsWhatIsDone(k int) {
-	let o = Options{Plan: "wf", Repo: ".", Units: []string{"A-ONE", "B-TWO", "C-THREE", "D-FOUR", "E-FIVE"}, AsOf: "2026-11-30T01:00:00Z", Family: "anthropic", Model: "", VerifierFam: "codex", VerifierMod: "", Spend: unitrun.SpendBound{Input: 100, Output: 10}, Max: 2}
+	let o = Options{Plan: "wf", Repo: ".", Units: []string{"A-ONE", "B-TWO", "C-THREE", "D-FOUR", "E-FIVE"}, AsOf: "2026-11-30T01:00:00Z", Family: "anthropic", Model: "", VerifierFam: "codex", VerifierMod: "", Spend: unitrun.SpendBound{Input: 100, Output: 10, CostMicros: json.Absent}, Max: 2}
 	let r = From(fakeRun(k), o)
 	let skipped = slices.Transform(r.Skipped, func(s Skip) string { "\(s.Unit) \(s.Why.Slice(0, 6))" })
 	let units = slices.Transform(r.Plan.Units, func(u loop.PlanUnit) string { u.Unit })

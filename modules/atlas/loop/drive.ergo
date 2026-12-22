@@ -111,9 +111,18 @@ func unitOf(plan Plan, name string) PlanUnit fails LoopFailed {
 	us[0]
 }
 
-// SpendOf is the bound of unit's round: the unit's own, and no more than what the plan's bound leaves (counted with what this round spent).
+// SpendOf is the bound of unit's round: the unit's own, and no more than what the plan's bound leaves (counted with what this round spent), on each side. A round spends at most that plus one turn; rounds running at once are each held to what was left when their turn began.
 func SpendOf(plan Plan, u PlanUnit, planSpent unitrun.SpendBound, runSpent unitrun.SpendBound) unitrun.SpendBound {
-	unitrun.SpendBound{Input: tighter(u.Spend.Input, plan.Spend.Input, planSpent.Input, runSpent.Input), Output: tighter(u.Spend.Output, plan.Spend.Output, planSpent.Output, runSpent.Output)}
+	unitrun.SpendBound{Input: tighter(u.Spend.Input, plan.Spend.Input, planSpent.Input, runSpent.Input), Output: tighter(u.Spend.Output, plan.Spend.Output, planSpent.Output, runSpent.Output), CostMicros: tighterCost(unitrun.CostSide(u.Spend), unitrun.CostSide(plan.Spend), unitrun.CostSide(planSpent), unitrun.CostSide(runSpent))}
+}
+
+// tighterCost is tighter on the cost side; a plan's cost bound with nothing left leaves one micro-dollar, never no bound.
+func tighterCost(own int, planBound int, planSpent int, runSpent int) json.Optional[int] {
+	let left = tighter(own, planBound, planSpent, runSpent)
+	if own <= 0 && planBound <= 0 {
+		return json.Absent
+	}
+	json.Present[int]{Value: if left > 0 { left } else { 1 }}
 }
 
 func tighter(own int, planBound int, planSpent int, runSpent int) int {
@@ -236,7 +245,7 @@ func DoAct(r Rig, plan Plan, planPath string, caller string, steps []memory.Plan
 			return failed(f.Reason)
 		}
 	case DoBound as s:
-		try record(r, plan.Plan, at, memory.PlanBoundReached{Input: s.Input, Output: s.Output})
+		try record(r, plan.Plan, at, memory.PlanBoundReached{Input: s.Input, Output: s.Output, Cost: s.Cost})
 	case DoTakeLease:
 		if !(try lease(r, memory.CmdTakeLandLease{Holder: r.Me, TtlMs: LeaseOf(plan)}, "\(plan.Plan)-lease-\(at)-\(r.Me)-\(seen.NowMs)")) {
 			return Left{State: LoopWaiting{Why: "the land lease is another lander's", UntilMs: leaseUntil(seen)}}
@@ -395,9 +404,9 @@ func Ask(r Rig, plan Plan, planPath string, caller string) LoopState fails LoopF
 func lawPlan(name string, bound int) Plan {
 	let impl = unitrun.ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}
 	let unit = func(n string, requires []string, check string) PlanUnit {
-		PlanUnit{Unit: n, Requires: requires, Writes: []string{"src/\(n)"}, Prompt: "write src/\(n)", Implementor: impl, Verifier: []unitrun.ThreadBrief{}, Checks: []LandCheck{LandCheck{Name: check, Argv: []string{"true"}, Surfaces: []string{"src/\(n)"}}}, Spend: unitrun.SpendBound{Input: 0, Output: 0}}
+		PlanUnit{Unit: n, Requires: requires, Writes: []string{"src/\(n)"}, Prompt: "write src/\(n)", Implementor: impl, Verifier: []unitrun.ThreadBrief{}, Checks: []LandCheck{LandCheck{Name: check, Argv: []string{"true"}, Surfaces: []string{"src/\(n)"}}}, Spend: unitrun.SpendBound{Input: 0, Output: 0, CostMicros: json.Absent}}
 	}
-	Plan{Plan: name, Repo: "/base", Max: 2, Rounds: 2, FamilyCaps: []FamilyCap{}, Spend: unitrun.SpendBound{Input: bound, Output: 0}, LeaseMs: 1000, E2e: []LandCheck{LandCheck{Name: "e2e", Argv: []string{"true"}, Surfaces: []string{}}}, Tiers: json.Present[[]Tier]{Value: []Tier{Tier{Name: "full", Argv: []string{"true"}, Owed: true}}}, Workspace: json.Absent, Units: []PlanUnit{unit("a", []string{}, "a-ok"), unit("b", []string{"a"}, "b-ok"), unit("c", []string{}, "c-ok"), unit("d", []string{}, "d-fails")}}
+	Plan{Plan: name, Repo: "/base", Max: 2, Rounds: 2, FamilyCaps: []FamilyCap{}, Spend: unitrun.SpendBound{Input: bound, Output: 0, CostMicros: json.Absent}, LeaseMs: 1000, E2e: []LandCheck{LandCheck{Name: "e2e", Argv: []string{"true"}, Surfaces: []string{}}}, Tiers: json.Present[[]Tier]{Value: []Tier{Tier{Name: "full", Argv: []string{"true"}, Owed: true}}}, Workspace: json.Absent, Units: []PlanUnit{unit("a", []string{}, "a-ok"), unit("b", []string{"a"}, "b-ok"), unit("c", []string{}, "c-ok"), unit("d", []string{}, "d-fails")}}
 }
 
 // lawWorld is a plan's world that outlives its processes: the ledger, the files (the base, the workspaces), the base's lander, the clock, counters of the turns and checks the hands did (and of the owed tier run, which must stay 0), each unit's turns in flight and the most of one unit's turns ever in flight at once.
@@ -419,7 +428,7 @@ func newLawWorld(red bool) lawWorld {
 	lawWorld{store: memory.NewMemStore(), mem: mem, lander: land.MemoryLanderOn(mem, "/base", Map[string, string]{"README.md": "base\n"}), clock: sync.NewRef(int64(1000)), turns: sync.NewRef(0), checks: sync.NewRef(0), owedRuns: sync.NewRef(0), inflight: sync.NewRef(Map[string, int]{}), overlap: sync.NewRef(0), red: red}
 }
 
-// lawTurn writes unit's file in its workspace (one turn, 100 input and 10 output tokens), counting the unit's turns in flight; wait runs in the middle of the turn.
+// lawTurn writes unit's file in its workspace (one turn, 100 input and 10 output tokens, 150 micro-dollars), counting the unit's turns in flight; wait runs in the middle of the turn.
 func lawTurn(w lawWorld, a unitrun.TurnAsk, wait func()) unitrun.TurnDone fails unitrun.UnitFailed needs fs.Files | fs.Writes {
 	w.turns.Update(func(n int) int { n + 1 })
 	let now = sync.Modify(w.inflight, func(m Map[string, int]) (int, Map[string, int]) {
@@ -437,7 +446,7 @@ func lawTurn(w lawWorld, a unitrun.TurnAsk, wait func()) unitrun.TurnDone fails 
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return unitrun.UnitFailed{Reason: "write"}
 	}
-	unitrun.TurnDone{Text: "done", Input: 100, Output: 10, Bounded: false, Asked: questions.NewBook(), Meter: unitrun.NoTurnMeter()}
+	unitrun.TurnDone{Text: "done", Input: 100, Output: 10, CostMicros: json.Present[int]{Value: 150}, Bounded: false, Asked: questions.NewBook(), Meter: unitrun.NoTurnMeter()}
 }
 
 func lawCheck(w lawWorld, c unitrun.CheckBrief, dir string) unitrun.CheckExit {
@@ -734,6 +743,35 @@ func boundEndsCleanly(seed int, parallel bool) bool {
 	done && !startedAfter && !afterHandBack && Running(lawPlan("p", bound), steps).Len() == 0 && ((at >= 0) == (spent.Input >= bound))
 }
 
+// APlansCostBoundStopsItsTurns: a plan under a bound in cost, stopped after any seeded acts and resumed, starts no turn once its turns' recorded costs reach the bound, so it spends at most its bound plus one turn; it records the bound reached exactly when they do, with the cost and the bound, and a round's own bound is what the plan's leaves.
+law APlansCostBoundStopsItsTurns(seed int) {
+	let bound = 4 + posMod(seed, 1200)
+	let w = newLawWorld(false)
+	let plan = Plan{..lawPlan("p", 0), Spend: unitrun.SpendBound{Input: 0, Output: 0, CostMicros: json.Present[int]{Value: bound}}}
+	for _, budget in []int{posMod(seed/7, 40), 100000} {
+		let _ = lawDrive(w, plan, "p", budget) catch {
+		case LoopFailed:
+			return false
+		}
+	}
+	let steps = w.store.GetPlanSteps("p") catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let cost = 150 * w.turns.Get()
+	let mut reached = false
+	for _, s in steps {
+		match s {
+		case memory.PlanBoundReached as b:
+			reached = b.Cost == (json.Present[memory.SpentCost]{Value: memory.SpentCost{Micros: cost, Bound: bound, Fresh: 0}}) && strings.Contains(StepLine(s), "\(unitrun.DollarsOf(cost)) of a \(unitrun.DollarsOf(bound)) bound")
+		case _:
+		}
+	}
+	let none = unitrun.SpendBound{Input: 0, Output: 0, CostMicros: json.Absent}
+	let left = SpendOf(plan, plan.Units[0], unitrun.SpendBound{..none, CostMicros: json.Present[int]{Value: posMod(seed, 7) + bound - 3}}, none)
+	cost < bound+150 && reached == (cost >= bound) && unitrun.CostSide(left) == (if posMod(seed, 7) < 3 { 3 - posMod(seed, 7) } else { 1 })
+}
+
 // APlanBoundKeepsItsLanesWork: a round the plan's bound ends after its implementor's turn hands back what its lane holds with each of the unit's checks run on it, its outcome is what the unit's next round is told, and the unit's declared paths are the ones the keeping commit goes by; no turn runs for it (the plan's turns are the ones its runs recorded).
 law APlanBoundKeepsItsLanesWork(parallel bool) {
 	let (w, _, _) = lawRun([]int{100000}, 100, false, parallel) catch {
@@ -879,7 +917,7 @@ law ABatchLandsTheGreenAndDropsTheRest(seed int) {
 	let w = newLawWorld(false)
 	let impl = unitrun.ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}
 	let unit = func(n string, writes string) PlanUnit {
-		PlanUnit{Unit: n, Requires: []string{}, Writes: []string{writes}, Prompt: "write", Implementor: impl, Verifier: []unitrun.ThreadBrief{}, Checks: []LandCheck{LandCheck{Name: n + "-ok", Argv: []string{"true"}, Surfaces: []string{writes}}}, Spend: unitrun.SpendBound{Input: 0, Output: 0}}
+		PlanUnit{Unit: n, Requires: []string{}, Writes: []string{writes}, Prompt: "write", Implementor: impl, Verifier: []unitrun.ThreadBrief{}, Checks: []LandCheck{LandCheck{Name: n + "-ok", Argv: []string{"true"}, Surfaces: []string{writes}}}, Spend: unitrun.SpendBound{Input: 0, Output: 0, CostMicros: json.Absent}}
 	}
 	let names = if posMod(seed, 2) == 0 { []string{"clean", "red", "clash"} } else { []string{"red", "clean", "clash"} }
 	let mut units = []PlanUnit{}
@@ -898,7 +936,7 @@ law ABatchLandsTheGreenAndDropsTheRest(seed int) {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				return unitrun.UnitFailed{Reason: "write"}
 			}
-			unitrun.TurnDone{Text: "done", Input: 1, Output: 1, Bounded: false, Asked: questions.NewBook(), Meter: unitrun.NoTurnMeter()}
+			unitrun.TurnDone{Text: "done", Input: 1, Output: 1, CostMicros: json.Absent, Bounded: false, Asked: questions.NewBook(), Meter: unitrun.NoTurnMeter()}
 		},
 		Check: func(c unitrun.CheckBrief, dir string) unitrun.CheckExit needs exec.Runner {
 			if c.Name == "full" {

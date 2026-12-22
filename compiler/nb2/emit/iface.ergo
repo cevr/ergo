@@ -212,6 +212,9 @@ func emitIfaceCallWithFail[E objfmt.Emitter](c mut Ctx, e mut E, dst int, ifaceL
 	let recvReg = c.regs.args[0]
 	loadTo(*c, e, recvReg, ifaceLocal, 8, 8, false)
 	e.CallReg(fnReg)
+	if c.rcMode && !c.probing {
+		unwindRecordClo(c, e.Pc())
+	}
 	let first = if s.Fails { 1 } else { 0 }
 	let mut failAt = uint32(0)
 	if s.Fails {
@@ -737,8 +740,10 @@ func ifaceCountTextRelocs(o objfmt.Object, name string) int {
 // IfaceMakeEmitsNoMethodClosureAlloc: emitting a function that builds an
 // operation-type value (OIfaceMake) with 1..4 OFuncRef method operands emits
 // zero ergo_rc_alloc and zero ergo_rc_drop calls for those method operands
-// (only 1 ergo_rc_alloc when the concrete provider is non-zero-sized, plus 1
-// when a separate OFuncRef is actually called as a runtime closure). Kills
+// (only 1 ergo_rc_alloc when the concrete provider is non-zero-sized; a live
+// OFuncRef uses a static .L.clo.<fi> cell with zero ergo_rc_alloc calls) and
+// emits .L.clo. text relocations only for a live OFuncRef, never for dead
+// interface-only method OFuncRefs. Kills
 // emit-ifacemake-method-ofuncref-allocates-closure.
 law IfaceMakeEmitsNoMethodClosureAlloc(nMethods int where 1 <= nMethods && nMethods <= 4, boxed bool, withLiveClo bool) {
 	let mut t = mir.NewTable()
@@ -804,6 +809,13 @@ law IfaceMakeEmitsNoMethodClosureAlloc(nMethods int where 1 <= nMethods && nMeth
 	place(&c, &a, syms[0]) catch { case NotEmitted: return false }
 	let allocs = ifaceCountTextRelocs(c.Obj, "ergo_rc_alloc")
 	let drops = ifaceCountTextRelocs(c.Obj, "ergo_rc_drop")
-	let wantAllocs = (if boxed { 1 } else { 0 }) + (if withLiveClo { 1 } else { 0 })
-	allocs == wantAllocs && drops == 0
+	let mut staticClos = 0
+	for i in 0..c.Obj.RelocSec.Len() {
+		if c.Obj.RelocSec[i] == objfmt.SecText && strings.HasPrefix(c.Obj.SymName(c.Obj.RelocSym[i]), ".L.clo.") {
+			staticClos = staticClos + 1
+		}
+	}
+	let wantAllocs = if boxed { 1 } else { 0 }
+	let wantStatic = if withLiveClo { 1 } else { 0 }
+	allocs == wantAllocs && drops == 0 && staticClos == wantStatic
 }
