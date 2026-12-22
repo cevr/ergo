@@ -1,0 +1,1056 @@
+// The native body of the streamed remote fetch: runtime/v1/http's
+// HTTPFetchRemoteInto (Go's policy loop over a live transport) in Ergo,
+// over std net's Dial and the wire head and body codecs. Held to Go's
+// NewTestNet FetchInto over loopback listeners by
+// FetchRemoteIntoStreamsAndRedirectsAsGo.
+
+import net
+import option
+import os
+import strconv
+import strings
+import sync
+import task
+import time
+import url
+import utf8
+
+// friPathSet and friQuerySet are the ASCII printable bytes the WHATWG
+// URL Standard's path and special-query percent-encode sets add to the
+// C0 control set, as Go's webPathSet and webQuerySet state them.
+let friPathSet = " \"#<>?^`{}"
+let friQuerySet = " \"#<>'"
+
+// friURL is an absolute http(s) URL as HTTPFetchRemoteInto's policy loop
+// reads one: the origin's scheme and host as written, the host's parts
+// for its canonical origin, the path as segments percent-encoded as the
+// standard serializes them, and the encoded query when the URL has a
+// "?".
+type friURL { scheme string, host string, hostname string, port string, user bool, path []string, query option.Option[string] }
+
+// friMalformed is a SendFailed of kind Malformed (3), as Go's
+// httpFailed(httpMalformed, reason) answers a URL or request it refuses.
+func friMalformed(reason string) SendFailed {
+	SendFailed{Kind: 3, Reason: reason, Limit: 0}
+}
+
+// friTransport is a SendFailed of kind Transport (1): the exchange broke
+// after it started, or the response was not usable HTTP.
+func friTransport(reason string) SendFailed {
+	SendFailed{Kind: 1, Reason: reason, Limit: 0}
+}
+
+// friTooLargeBody is a SendFailed of kind TooLarge (2) at the
+// MaxBodyBytes budget, as Go's httpBodyTooLarge answers.
+func friTooLargeBody(limits Limits) SendFailed {
+	SendFailed{Kind: 2, Reason: "the response is over its MaxBodyBytes budget", Limit: limits.MaxBodyBytes}
+}
+
+// friClean is the standard's input cleanup, as Go's webClean does it:
+// invalid UTF-8 bytes read as U+FFFD each, every tab and newline is
+// removed, and leading and trailing C0 controls and spaces are removed.
+func friClean(s string) string {
+	let mut b = strings.NewBuilder()
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s[i:s.Len()])
+		if d.Rune != rune(9) && d.Rune != rune(10) && d.Rune != rune(13) {
+			b.WriteString(utf8.RuneText(d.Rune))
+		}
+		i = i + d.Size
+	}
+	let t = b.String()
+	let mut lo = 0
+	for lo < t.Len() && t[lo] <= byte(' ') {
+		lo = lo + 1
+	}
+	let mut hi = t.Len()
+	for hi > lo && t[hi-1] <= byte(' ') {
+		hi = hi - 1
+	}
+	t[lo:hi]
+}
+
+// friUpperHex is v's low four bits as an upper-case hex digit.
+func friUpperHex(v int) string {
+	"0123456789ABCDEF"[(v & 15) : (v&15)+1]
+}
+
+// friEncode percent-encodes s: a C0 control, DEL, a byte of a
+// non-ASCII character and a byte of set become %XX in upper-case hex;
+// every other byte, "%" included, stays as it is, so an escape the URL
+// holds (valid or not) is kept, as Go's webEncode does.
+func friEncode(s string, set string) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c < byte(0x20) || c >= byte(0x7f) || strings.IndexByte(set, c) >= 0 {
+			let v = int(c)
+			b.WriteString("%" + friUpperHex(v/16) + friUpperHex(v%16))
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	b.String()
+}
+
+// friSingleDot is "." or "%2e" in either case, as Go's webSingleDot.
+func friSingleDot(seg string) bool {
+	seg == "." || strings.EqualFold(seg, "%2e")
+}
+
+// friDoubleDot is ".." in any spelling with %2e, as Go's webDoubleDot.
+func friDoubleDot(seg string) bool {
+	let l = strings.ToLower(seg)
+	l == ".." || l == ".%2e" || l == "%2e." || l == "%2e%2e"
+}
+
+// friWebPath is the standard's path state for a special URL: path
+// (after its first slash) is split at "/" and "\\", each segment is
+// encoded, "." and ".." (in any spelling with %2e) are removed with the
+// segment before them, and a dot segment at the end leaves an empty
+// last segment. It is Go's webPath over base.
+func friWebPath(base []string, path string) []string {
+	let mut segs = []string{}
+	for s in base {
+		segs = segs.Append(s)
+	}
+	let mut start = 0
+	for i in 0..path.Len()+1 {
+		let isSep = i < path.Len() && (path[i] == byte('/') || path[i] == byte('\\'))
+		if isSep || i == path.Len() {
+			let seg = path[start:i]
+			if friDoubleDot(seg) {
+				if segs.Len() > 0 {
+					segs = segs[0 : segs.Len()-1]
+				}
+				if !isSep {
+					segs = segs.Append("")
+				}
+			} else if friSingleDot(seg) {
+				if !isSep {
+					segs = segs.Append("")
+				}
+			} else {
+				segs = segs.Append(friEncode(seg, friPathSet))
+			}
+			start = i + 1
+		}
+	}
+	segs
+}
+
+// friCutRest is rest with its fragment dropped, split at its first
+// "?": the path text, and the encoded query when rest has a "?". It is
+// Go's webRest head.
+func friCutRest(rest string) (string, option.Option[string]) {
+	let noFrag = match strings.Cut(rest, "#") {
+	case option.Some as h:
+		h.Value.Before
+	case option.None:
+		rest
+	}
+	match strings.Cut(noFrag, "?") {
+	case option.Some as h:
+		(h.Value.Before, option.Some{friEncode(h.Value.After, friQuerySet)})
+	case option.None:
+		(noFrag, option.None)
+	}
+}
+
+// friRest reads the path and query of rest, the part of a URL after its
+// authority, onto o: with a base of None (an absolute path) one leading
+// slash is dropped first, with a base path an empty path keeps the
+// base. A fragment is dropped. It is Go's webRest.
+func friRest(o friURL, base option.Option[[]string], rest string) friURL {
+	let (pathText, query) = friCutRest(rest)
+	match base {
+	case option.Some as b:
+		if pathText == "" {
+			return friURL{..o, path: friCloneSegs(b.Value), query: query}
+		}
+		return friURL{..o, path: friWebPath(b.Value, pathText), query: query}
+	case option.None:
+		let mut p = pathText
+		if strings.HasPrefix(p, "/") || strings.HasPrefix(p, "\\") {
+			p = p[1:p.Len()]
+		}
+		return friURL{..o, path: friWebPath([]string{}, p), query: query}
+	}
+}
+
+// friCloneSegs is xs copied.
+func friCloneSegs(xs []string) []string {
+	let mut out = []string{}
+	for x in xs {
+		out = out.Append(x)
+	}
+	out
+}
+
+// friSlashAt is whether s has a "/" or "\\" at i, as Go's slash does
+// in its resolve.
+func friSlashAt(s string, i int) bool {
+	i < s.Len() && (s[i] == byte('/') || s[i] == byte('\\'))
+}
+
+// friFirstOf is the index of the first byte of s that set holds, or -1.
+func friFirstOf(s string, set string) int {
+	let mut found = -1
+	for i in 0..s.Len() {
+		if found < 0 && strings.IndexByte(set, s[i]) >= 0 {
+			found = i
+		}
+	}
+	found
+}
+
+// friParse parses raw, an absolute http(s) URL whose scheme is
+// followed by two slashes ("/" or "\\"). The authority, up to the
+// next "/", "\\", "?" or "#", is parsed by url.Parse as Go parses it;
+// the canonical origin is checked per hop, as Go's networkOrigin
+// checks it. It is Go's webParse.
+func friParse(raw string) friURL fails SendFailed {
+	let cleaned = friClean(raw)
+	let cut = match strings.Cut(cleaned, ":") {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		return friMalformed("the URL must have an http(s) origin without user information")
+	}
+	let scheme = strings.ToLower(cut.Before)
+	let after = cut.After
+	if (scheme != "http" && scheme != "https") || after.Len() < 2 || !friSlashAt(after, 0) || !friSlashAt(after, 1) {
+		return friMalformed("the URL must have an http(s) origin without user information")
+	}
+	let tail = after[2:after.Len()]
+	let mut end = tail.Len()
+	for i in 0..tail.Len() {
+		let c = tail[i]
+		if end == tail.Len() && (c == byte('/') || c == byte('\\') || c == byte('?') || c == byte('#')) {
+			end = i
+		}
+	}
+	let parsed = url.Parse(scheme + "://" + tail[0:end]) catch {
+	case url.Malformed:
+		return friMalformed("invalid request URL")
+	}
+	let user = match parsed.User {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	friRest(friURL{scheme: scheme, host: parsed.Host, hostname: url.Hostname(parsed), port: url.Port(parsed), user: user, path: []string{}, query: option.None}, option.None, tail[end:tail.Len()])
+}
+
+// friSchemeOk reports whether s is a URL scheme: a letter, then
+// letters, digits, "+", "-" and ".", as Go's webScheme does.
+func friSchemeOk(s string) bool {
+	if s == "" {
+		return false
+	}
+	let mut ok = true
+	for i in 0..s.Len() {
+		let c = s[i]
+		let letter = (c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z'))
+		if !letter && !(i > 0 && ((c >= byte('0') && c <= byte('9')) || c == byte('+') || c == byte('-') || c == byte('.'))) {
+			ok = false
+		}
+	}
+	ok
+}
+
+// friResolve is the standard's parse of location against u, for a
+// special URL: a scheme makes it absolute; two slashes keep only the
+// scheme; one slash keeps the origin; "?" keeps the path; "#" keeps
+// path and query; any other text replaces the last segment of the
+// path. It is Go's webURL.resolve.
+func friResolve(u friURL, location string) friURL fails SendFailed {
+	let mut loc = friClean(location)
+	let i = friFirstOf(loc, ":/\\?#")
+	if i > 0 && loc[i] == byte(':') && friSchemeOk(loc[0:i]) {
+		let rest = loc[i+1 : loc.Len()]
+		if !strings.EqualFold(loc[0:i], u.scheme) || strings.HasPrefix(rest, "//") || strings.HasPrefix(rest, "\\\\") || strings.HasPrefix(rest, "/\\") || strings.HasPrefix(rest, "\\/") {
+			return try friParse(loc)
+		}
+		loc = rest
+	}
+	if friSlashAt(loc, 0) && friSlashAt(loc, 1) {
+		return try friParse(u.scheme + ":" + loc)
+	}
+	if friSlashAt(loc, 0) {
+		return friRest(u, option.None, loc)
+	}
+	if strings.HasPrefix(loc, "?") {
+		return friRest(u, option.Some{u.path}, loc)
+	}
+	if loc == "" || strings.HasPrefix(loc, "#") {
+		return u
+	}
+	return friRest(u, option.Some{u.path[0 : u.path.Len()-1]}, loc)
+}
+
+// friJoin is xs joined at "/".
+func friJoin(xs []string) string {
+	let mut out = ""
+	for i, x in xs {
+		if i > 0 {
+			out = out + "/"
+		}
+		out = out + x
+	}
+	out
+}
+
+// friRawPath is u's request path: "/" and its segments joined.
+func friRawPath(u friURL) string {
+	"/" + friJoin(u.path)
+}
+
+// friTarget is u's request target: its path and, when it has one, its
+// query after a "?".
+func friTarget(u friURL) string {
+	let base = friRawPath(u)
+	match u.query {
+	case option.Some as q:
+		base + "?" + q.Value
+	case option.None:
+		base
+	}
+}
+
+// friText is u whole, as Go's webURL.String writes it: its origin and
+// its target.
+func friText(u friURL) string {
+	friOriginText(u) + friTarget(u)
+}
+
+// friOriginText is u's origin scheme://host as the url package writes
+// it back, its host escaped (a zone's "%" as "%25"), as Go's
+// (&url.URL{Scheme, Host}).String() does: u.host is the decoded Host.
+// OriginTextRoundTrips holds it.
+func friOriginText(u friURL) string {
+	url.Text(url.URL{Scheme: u.scheme, Opaque: "", User: option.None, Host: u.host, Path: "", RawPath: "", RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false})
+}
+
+// friPortBad is whether port is not a number a port can hold, as
+// Go's networkOrigin's ParseUint of 16 bits refuses it.
+func friPortBad(port string) bool {
+	if port == "" {
+		return false
+	}
+	let mut n = uint64(0)
+	let mut bad = false
+	for i in 0..port.Len() {
+		let c = port[i]
+		if c < byte('0') || c > byte('9') {
+			bad = true
+		} else {
+			n = n*uint64(10) + uint64(c-byte('0'))
+			if n > uint64(65535) {
+				bad = true
+			}
+		}
+	}
+	bad
+}
+
+// friCanonicalParts is an origin identity, not a hostname suffix:
+// scheme, case-insensitive host and effective port must all agree, and
+// a URL with user information is refused. It is Go's networkOrigin
+// over the parts, with canonicalOrigin's text.
+func friCanonicalParts(scheme string, hostname string, port string, user bool, opaque bool) string fails SendFailed {
+	if (scheme != "http" && scheme != "https") || hostname == "" || user || opaque {
+		return friMalformed("the URL must have an http(s) origin without user information")
+	}
+	match canonicalOrigin(scheme, hostname, port, user, "") {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		if friPortBad(port) {
+			return friMalformed("invalid URL port")
+		}
+		if strings.Contains(hostname, ":") {
+			return friMalformed("invalid IPv6 host")
+		}
+		return friMalformed("the URL must have an http(s) origin without user information")
+	}
+}
+
+// friBoundOwner is owner canonicalized as a credential's bound origin,
+// or the Malformed SendFailed Go's loop answers for an owner it cannot
+// read.
+func friBoundOwner(owner string) string fails SendFailed {
+	let parsed = url.Parse(owner) catch {
+	case url.Malformed:
+		return friMalformed("invalid credential origin")
+	}
+	let user = match parsed.User {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	try friCanonicalParts(parsed.Scheme, url.Hostname(parsed), url.Port(parsed), user, parsed.Opaque != "")
+}
+
+// friAllowed is whether origin passes the policy: any origin, or one
+// the policy lists.
+func friAllowed(origin string, origins []string, anyOrigin bool) bool {
+	if anyOrigin {
+		return true
+	}
+	for o in origins {
+		if o == origin {
+			return true
+		}
+	}
+	false
+}
+
+// friBadFieldValue is whether a field value holds a CR, LF or NUL, as
+// Go's loop refuses such a header.
+func friBadFieldValue(v string) bool {
+	strings.IndexByte(v, byte('\r')) >= 0 || strings.IndexByte(v, byte('\n')) >= 0 || strings.IndexByte(v, byte(0)) >= 0
+}
+
+// friLocation is the Location of a redirect response, or "" when resp
+// is not one or has none: its status is 301, 302, 303, 307 or 308 and
+// the first field named Location, ignoring ASCII case, gives it. It is
+// Go's httpLocation.
+func friLocation(resp Response) string {
+	if resp.Status != 301 && resp.Status != 302 && resp.Status != 303 && resp.Status != 307 && resp.Status != 308 {
+		return ""
+	}
+	match Header(resp.Header, "Location") {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		""
+	}
+}
+
+// friLiteralLoopback is whether hostname is one of the two literal
+// loopback hosts a confined net admits, as Go's LiteralLoopback does:
+// it never resolves a name or normalizes an IP.
+func friLiteralLoopback(hostname string) bool {
+	hostname == "127.0.0.1" || hostname == "::1"
+}
+
+// friDialAddr is u's TCP address: its hostname (bracketed when it holds
+// a colon) and its port, or the scheme's default port when it has none.
+func friDialAddr(u friURL) string {
+	let port = if u.port != "" { u.port } else if u.scheme == "https" { "443" } else { "80" }
+	let host = if strings.Contains(u.hostname, ":") { "[" + u.hostname + "]" } else { u.hostname }
+	host + ":" + port
+}
+
+// friHasField is whether fields holds name, ignoring ASCII case.
+func friHasField(fields []Field, name string) bool {
+	match Header(fields, name) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+// friChunked is whether fields carry a chunked Transfer-Encoding.
+func friChunked(fields []Field) bool {
+	match Header(fields, "Transfer-Encoding") {
+	case option.Some as h:
+		strings.Contains(strings.ToLower(h.Value), "chunked")
+	case option.None:
+		false
+	}
+}
+
+// friContentLength is fields' Content-Length, or -1 when it has none
+// or is not a number.
+func friContentLength(fields []Field) int {
+	match Header(fields, "Content-Length") {
+	case option.Some as h:
+		let n = strconv.Atoi(strings.TrimSpace(h.Value)) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return -1
+		}
+		n
+	case option.None:
+		-1
+	}
+}
+
+// friNoBody is whether method and status carry no body, as Go's client
+// reads none there: HEAD, 204 and 304.
+func friNoBody(method string, status int) bool {
+	method == "HEAD" || status == 204 || status == 304
+}
+
+// friNextLine is the next line of r's wire, ending included, or "" at
+// the end: bytes past the line stay in r for the body.
+func friNextLine(r mut wireReader, read func() string) string {
+	for {
+		let i = strings.IndexByte(r.buf, byte('\n'))
+		if i >= 0 {
+			let line = r.buf[0 : i+1]
+			r.buf = r.buf[i+1 : r.buf.Len()]
+			return line
+		}
+		if r.done {
+			let line = r.buf
+			r.buf = ""
+			return line
+		}
+		let part = read()
+		if part == "" {
+			r.done = true
+		} else {
+			r.buf = r.buf + part
+		}
+	}
+}
+
+// friOver is whether total bytes already given to the sink and size
+// more would pass the MaxBodyBytes budget: the one budget check every
+// streamed part goes through before it reaches put.
+func friOver(total int, size int, limits Limits) bool {
+	total+size > limits.MaxBodyBytes
+}
+
+// friPut gives part to put when it fits the budget, and gives the new
+// total. A part that would cross the budget fails TooLarge before put
+// sees it, as Go's streamed reader holds the crossing part back.
+func friPut(total int, part string, limits Limits, put func(part string) fails SinkFailed) int fails SendFailed | SinkFailed {
+	if friOver(total, part.Len(), limits) {
+		return friTooLargeBody(limits)
+	}
+	try put(part)
+	total + part.Len()
+}
+
+// friMin is the smaller of a and b.
+func friMin(a int, b int) int {
+	if a < b { a } else { b }
+}
+
+// friStreamBody streams the body framed by chunked or contentLength
+// (-1: to the end of the connection) to put a part at a time, within
+// the budget, and gives the bytes put. Framing the connection ends
+// inside fails Transport with the wire codec's reason.
+func friStreamBody(r mut wireReader, read func() string, chunked bool, contentLength int, limits Limits, put func(part string) fails SinkFailed) int fails SendFailed | SinkFailed {
+	let mut total = 0
+	if chunked {
+		for {
+			let (line, ok) = wireLine(r, read)
+			if !ok {
+				return friTransport("the chunked body ended before a chunk size")
+			}
+			match chunkSize(line, limits.MaxBodyBytes+1) {
+			case option.None:
+				return friTransport("a chunk size is not hexadecimal")
+			case option.Some as s:
+				if s.Value == 0 {
+					for {
+						let (trailer, ended) = wireLine(r, read)
+						if !ended {
+							return friTransport("the chunked body ended before its trailer section")
+						}
+						if trailer == "" {
+							return total
+						}
+					}
+				}
+				if friOver(total, s.Value, limits) {
+					return friTooLargeBody(limits)
+				}
+				let (data, whole) = wireTake(r, read, s.Value)
+				if !whole {
+					return friTransport("the chunked body ended inside a chunk")
+				}
+				total = try friPut(total, data, limits, put)
+				let (endLine, ended) = wireLine(r, read)
+				if !ended || endLine != "" {
+					return friTransport("a chunk is not followed by CRLF")
+				}
+			}
+		}
+	}
+	if contentLength >= 0 {
+		let mut remaining = contentLength
+		for remaining > 0 {
+			if !wireFill(r, read) {
+				return friTransport("the body ended before its Content-Length")
+			}
+			let take = friMin(remaining, r.buf.Len())
+			let piece = r.buf[0:take]
+			r.buf = r.buf[take:r.buf.Len()]
+			remaining = remaining - take
+			total = try friPut(total, piece, limits, put)
+		}
+		return total
+	}
+	for wireFill(r, read) {
+		let piece = r.buf
+		r.buf = ""
+		total = try friPut(total, piece, limits, put)
+	}
+	total
+}
+
+// friAppendPrefix is prefix with data's next bytes, capped at 1024.
+func friAppendPrefix(prefix string, data string) string {
+	if prefix.Len() >= 1024 {
+		return prefix
+	}
+	let room = 1024 - prefix.Len()
+	if data.Len() <= room {
+		prefix + data
+	} else {
+		prefix + data[0:room]
+	}
+}
+
+// friReadPrefix reads a refused final body's first bytes for
+// StatusRefused's Prefix, framed as the body is framed and within the
+// same budget reckoning as the streamed reader: the reader's end or
+// failure ends the prefix early, the status is the failure either way.
+// No part reaches put.
+func friReadPrefix(r mut wireReader, read func() string, chunked bool, contentLength int, noBody bool, limits Limits) string {
+	if noBody {
+		return ""
+	}
+	let mut prefix = ""
+	let mut readTotal = 0
+	if chunked {
+		for {
+			let (line, ok) = wireLine(r, read)
+			if !ok {
+				return prefix
+			}
+			match chunkSize(line, limits.MaxBodyBytes+1) {
+			case option.None:
+				return prefix
+			case option.Some as s:
+				if s.Value == 0 {
+					for {
+						let (trailer, ended) = wireLine(r, read)
+						if !ended || trailer == "" {
+							return prefix
+						}
+					}
+				}
+				if friOver(readTotal, s.Value, limits) {
+					return prefix
+				}
+				let (data, whole) = wireTake(r, read, s.Value)
+				if !whole {
+					return prefix
+				}
+				readTotal = readTotal + data.Len()
+				prefix = friAppendPrefix(prefix, data)
+				let (endLine, ended) = wireLine(r, read)
+				if !ended || endLine != "" {
+					return prefix
+				}
+			}
+		}
+	}
+	if contentLength >= 0 {
+		let mut remaining = contentLength
+		for remaining > 0 {
+			if !wireFill(r, read) {
+				return prefix
+			}
+			let take = friMin(remaining, r.buf.Len())
+			let piece = r.buf[0:take]
+			r.buf = r.buf[take:r.buf.Len()]
+			remaining = remaining - take
+			if friOver(readTotal, piece.Len(), limits) {
+				return prefix
+			}
+			readTotal = readTotal + piece.Len()
+			prefix = friAppendPrefix(prefix, piece)
+			if prefix.Len() >= 1024 {
+				return prefix
+			}
+		}
+		return prefix
+	}
+	for wireFill(r, read) {
+		let piece = r.buf
+		r.buf = ""
+		if friOver(readTotal, piece.Len(), limits) {
+			return prefix
+		}
+		readTotal = readTotal + piece.Len()
+		prefix = friAppendPrefix(prefix, piece)
+		if prefix.Len() >= 1024 {
+			return prefix
+		}
+	}
+	prefix
+}
+
+// friExchange is one HTTP hop over h: the confined loopback check and
+// the https refusal, one dial, the request head and body, and the
+// response head within MaxHeaderBytes. When follow holds and the head
+// is a redirect, the head is the answer and no body is read. Any other
+// final head meets accepts: refused, its prefix rides StatusRefused and
+// no part reaches put; accepted, a declared length over the budget
+// fails TooLarge before any part and the streamed body goes to put
+// part by part within the budget. The returned response's body is
+// empty, as the binding's is.
+func friExchange(h net.Host, u friURL, loopback bool, limits Limits, method string, fields []Field, body string, follow bool, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | Denied | StatusRefused | SinkFailed {
+	if loopback && !friLiteralLoopback(u.hostname) {
+		return Denied{Origin: friOriginText(u)}
+	}
+	if u.scheme == "https" {
+		return friTransport("the native fetch cannot speak TLS to an https origin")
+	}
+	let conn = net.Dial(h, friDialAddr(u)) catch {
+	case net.Denied:
+		return Denied{Origin: friOriginText(u)}
+	case net.DialFailed as f:
+		return SendFailed{Kind: 0, Reason: f.Reason, Limit: 0}
+	}
+	let mut reqFields = []Field{}
+	if !friHasField(fields, "Host") {
+		reqFields = reqFields.Append(Field{Name: "Host", Value: u.host})
+	}
+	for f in fields {
+		reqFields = reqFields.Append(f)
+	}
+	if body != "" {
+		reqFields = reqFields.Append(Field{Name: "Content-Length", Value: strconv.Itoa(body.Len())})
+	}
+	reqFields = reqFields.Append(Field{Name: "Connection", Value: "close"})
+	let mut headText = ""
+	writeRequestHead(func(s string) { headText = s }, Head{Method: method, Target: friTarget(u), Status: 0, Fields: reqFields})
+	conn.Write(headText + body) catch {
+	case net.Failed as f:
+		return friTransport(f.Reason)
+	}
+	let read = func() string {
+		let part = conn.Read() catch {
+		case net.Failed:
+			return ""
+		}
+		part
+	}
+	let mut r = wireReader{buf: "", done: false}
+	let head = readResponseHead(func() string { friNextLine(&r, read) }, limits.MaxHeaderBytes) catch {
+	case HeadTooLarge as e:
+		return SendFailed{Kind: 2, Reason: "the response is over its MaxHeaderBytes budget", Limit: e.Limit}
+	case Malformed as m:
+		return friTransport(m.Reason)
+	}
+	let resp = Response{Status: head.Status, Header: head.Fields, Body: ""}
+	if follow && friLocation(resp) != "" {
+		return resp
+	}
+	let chunked = friChunked(head.Fields)
+	let contentLength = friContentLength(head.Fields)
+	if !accepts(head.Status) {
+		let prefix = friReadPrefix(&r, read, chunked, contentLength, friNoBody(method, head.Status), limits)
+		return StatusRefused{Status: head.Status, Prefix: refusedPrefix(prefix)}
+	}
+	if friNoBody(method, head.Status) {
+		return resp
+	}
+	if !chunked && contentLength > limits.MaxBodyBytes {
+		return friTooLargeBody(limits)
+	}
+	let streamed = friStreamBody(&r, read, chunked, contentLength, limits, put) catch {
+	case SendFailed as f:
+		return f
+	case SinkFailed as f:
+		return f
+	}
+	_ = streamed
+	resp
+}
+
+// fetchRemoteIntoVia is HTTPFetchRemoteInto over h: the initial and
+// every resolved redirect origin is checked against the policy before
+// an exchange, a confined hop's literal loopback destination is checked
+// anew, a credential is selected anew from its owner on each hop and
+// sent only to that origin, and redirects are followed up to hops
+// (NoRedirects is -1, Follow(0) refuses the first hop) without reading
+// a redirect hop's body or delivering any of it to put. The final
+// response is friExchange's.
+func fetchRemoteIntoVia(h net.Host, origins []string, anyOrigin bool, loopback bool, limits Limits, hops int, method string, rawURL string, header []Field, owners []string, credentials []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | OriginRefused | Denied | RedirectLimit | StatusRefused | SinkFailed {
+	if !validToken(method) || owners.Len() != credentials.Len() || hops < -1 {
+		return friMalformed("invalid network request")
+	}
+	for f in header {
+		if !validToken(f.Name) || friBadFieldValue(f.Value) {
+			return friMalformed("invalid network header: " + f.Name)
+		}
+	}
+	for f in credentials {
+		if !validToken(f.Name) || friBadFieldValue(f.Value) {
+			return friMalformed("invalid network header: " + f.Name)
+		}
+	}
+	let mut bound = []string{}
+	for owner in owners {
+		bound = bound.Append(try friBoundOwner(owner))
+	}
+	let mut u = try friParse(rawURL)
+	let mut curMethod = method
+	let mut curBody = body
+	let mut followed = 0
+	for {
+		let origin = try friCanonicalParts(u.scheme, u.hostname, u.port, u.user, false)
+		if !friAllowed(origin, origins, anyOrigin) {
+			return OriginRefused{Origin: origin}
+		}
+		let mut fields = []Field{}
+		for f in header {
+			fields = fields.Append(f)
+		}
+		for i, f in credentials {
+			if bound[i] == origin {
+				fields = fields.Append(f)
+			}
+		}
+		if strings.HasPrefix(friRawPath(u), "//") {
+			let _ = decodePathBody(friRawPath(u)) catch {
+			case BadEscape:
+				return friMalformed("Go's client cannot send the request target " + friTarget(u))
+			}
+		}
+		let resp = try friExchange(h, u, loopback, limits, curMethod, fields, curBody, hops != -1, accepts, put)
+		let location = friLocation(resp)
+		if location == "" || hops == -1 {
+			return resp
+		}
+		if followed >= hops {
+			return RedirectLimit{URL: friText(u), Limit: hops}
+		}
+		followed = followed + 1
+		let next = try friResolve(u, location)
+		if (resp.Status == 303 && curMethod != "HEAD") || ((resp.Status == 301 || resp.Status == 302) && curMethod != "GET" && curMethod != "HEAD") {
+			curMethod = "GET"
+			curBody = ""
+		}
+		u = next
+	}
+}
+
+// fetchRemoteIntoBody is HTTPFetchRemoteInto in Ergo over the host's
+// sockets: fetchRemoteIntoVia on net.NewHost.
+func fetchRemoteIntoBody(origins []string, anyOrigin bool, loopback bool, limits Limits, hops int, method string, rawURL string, header []Field, owners []string, credentials []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | OriginRefused | Denied | RedirectLimit | StatusRefused | SinkFailed needs os.Ambient {
+	fetchRemoteIntoVia(net.NewHost(), origins, anyOrigin, loopback, limits, hops, method, rawURL, header, owners, credentials, body, accepts, put)
+}
+
+// friCheck is what the law below reads: whether the native streamed
+// exchange and Go's give the sink and the caller the same answer.
+type friCheck {
+	StreamsRemote(statusPick uint8, chunks []string, redirect bool) bool,
+
+	// FetchRemoteIntoStreamsAndRedirectsAsGo: the native streamed fetch
+	// and Go's NewTestNet FetchInto give the sink and the caller the
+	// same answer over loopback listeners: a picked final status (200,
+	// 201, a refused 404 or 500) with the drawn chunks streamed, a
+	// redirect to a streamed 200 whose hop body reaches no sink, a
+	// chunked body past a 16-byte budget failing TooLarge before the
+	// crossing chunk, and a declared length past the budget failing
+	// TooLarge with the sink empty. A law's body holds no Ambient, so
+	// onFriCheck makes the host the case runs on.
+	law FetchRemoteIntoStreamsAndRedirectsAsGo(statusPick uint8, chunks []string, redirect bool) {
+		friCheck.StreamsRemote(statusPick, chunks, redirect)
+	},
+}
+
+// friVerdict is the checks on the test's host, behind friCheck:
+// function fields, so the operations themselves reach no host and the
+// law holds no Host.
+type friVerdict { streamsOf func(uint8, []string, bool) bool } implements friCheck
+
+func StreamsRemote(v friVerdict, statusPick uint8, chunks []string, redirect bool) bool { v.streamsOf(statusPick, chunks, redirect) }
+
+// friTightLimits is the law's oversized budget: bodies past sixteen
+// bytes fail TooLarge.
+func friTightLimits() Limits {
+	Limits{MaxBodyBytes: 16, MaxHeaderBytes: 8192, IdleTimeout: 5s, ReadHeaderTimeout: 5s, ReadBodyTimeout: 5s}
+}
+
+// newFriVerdict is the checks on the test's host, which a law's body
+// cannot make: the host and Go's two test nets are made here, where
+// TestLoopback is held, so the verdict's own function needs nothing.
+func newFriVerdict() friVerdict needs os.TestAmbient | os.TestLoopback {
+	let h = net.NewTestHost()
+	let generousNet = NewTestNet(loopbackLimits(), Follow{MaxHops: 5}) catch {
+	case InvalidClient, InvalidLimits:
+		return friVerdict{streamsOf: func(statusPick uint8, chunks []string, redirect bool) bool { false }}
+	}
+	let tightNet = NewTestNet(friTightLimits(), Follow{MaxHops: 5}) catch {
+	case InvalidClient, InvalidLimits:
+		return friVerdict{streamsOf: func(statusPick uint8, chunks []string, redirect bool) bool { false }}
+	}
+	friVerdict{
+		streamsOf: func(statusPick uint8, chunks []string, redirect bool) bool { friStreams(h, generousNet, tightNet, statusPick, chunks, redirect) },
+	}
+}
+
+// onFriCheck is the law's host and verdict: the test's ambient builds
+// the host a law's body cannot make.
+let onFriCheck = context needs os.TestAmbient | os.TestLoopback {
+	friCheck: newFriVerdict(),
+}
+
+// friCauseText is a RequestFailed's cause as text, as SendURLInto's
+// conversion of a SendFailed names it: the law's two sides read alike.
+func friCauseText(c Cause) string {
+	match c {
+	case Refused as r:
+		"refused:" + r.Reason
+	case Transport as r:
+		"transport:" + r.Reason
+	case TooLarge as t:
+		"toolarge:" + strconv.Itoa(t.Limit)
+	case Malformed as m:
+		"malformed:" + m.Reason
+	}
+}
+
+// friSendText is a SendFailed as friCauseText reads the cause causeOf
+// makes of it.
+func friSendText(f SendFailed) string {
+	if f.Kind == 0 {
+		"refused:" + f.Reason
+	} else if f.Kind == 1 {
+		"transport:" + f.Reason
+	} else if f.Kind == 2 {
+		"toolarge:" + strconv.Itoa(f.Limit)
+	} else {
+		"malformed:" + f.Reason
+	}
+}
+
+// friHandler is the loopback server of the law: /hop and, when redirect
+// holds, /first answer 302 to /second with a body of its own, /second
+// streams parts at 200, /big streams one oversized chunk at 200,
+// /bigcl answers one oversized declared body at 200, and any other path
+// streams parts at status.
+func friHandler(status int, parts []string, redirect bool) func(Request) Response fails Started needs Streaming {
+	func(r Request) Response fails Started needs Streaming {
+		if r.Path == "/big" {
+			return try Stream(200, []Field{}, func(w BodyWriter) fails WriteFailed { try w.Write("fri-oversized-chunk-body-0123456789abcdef") })
+		}
+		if r.Path == "/bigcl" {
+			return Response{Status: 200, Header: []Field{}, Body: "fri-oversized-body-0123456789abcdef0123456789"}
+		}
+		if r.Path == "/hop" || (r.Path == "/first" && redirect) {
+			return Response{Status: 302, Header: []Field{Field{Name: "Location", Value: "/second"}}, Body: "fri-redirect-body"}
+		}
+		if r.Path == "/second" {
+			return try Stream(200, []Field{}, func(w BodyWriter) fails WriteFailed {
+				for p in parts { try w.Write(p) }
+			})
+		}
+		try Stream(status, []Field{}, func(w BodyWriter) fails WriteFailed {
+			for p in parts { try w.Write(p) }
+		})
+	}
+}
+
+// friRunGo is one streamed exchange through Go's NewTestNet FetchInto.
+// Its answer as text is its status or failure, and the sink it filled.
+func friRunGo(n Remote, rawURL string) string {
+	let sink = sync.NewRef[string]("")
+	with context { Network: n } {
+		let r = URLRequest{URL: rawURL, Method: "GET", Header: []Field{}, Credentials: []Credential{}, Body: ""}
+		let resp = FetchInto(r, func(part string) fails SinkFailed { sink.Update(func(s string) string { s + part }) }) catch {
+		case StatusRefused as s:
+			return "refusedstatus:" + strconv.Itoa(s.Status) + ":" + s.Prefix + ":" + sink.Get()
+		case SinkFailed as s:
+			return "sink:" + s.Reason + ":" + sink.Get()
+		case RequestFailed as f:
+			match f.Cause {
+			case TooLarge as t:
+				return "toolarge:" + strconv.Itoa(t.Limit) + ":" + sink.Get()
+			case Refused, Transport, Malformed:
+				return "requestfailed:" + friCauseText(f.Cause) + ":" + sink.Get()
+			}
+		case OriginRefused as o:
+			return "origin:" + o.Origin + ":" + sink.Get()
+		case Denied as d:
+			return "denied:" + d.Origin + ":" + sink.Get()
+		case RedirectLimit as l:
+			return "redirect:" + l.URL + ":" + strconv.Itoa(l.Limit) + ":" + sink.Get()
+		}
+		"ok:" + strconv.Itoa(resp.Status) + ":" + resp.Body + ":" + sink.Get()
+	}
+}
+
+// friRunNative is friRunGo's exchange through fetchRemoteIntoVia, with
+// the same answers as text.
+func friRunNative(h net.Host, rawURL string, limits Limits) string {
+	let sink = sync.NewRef[string]("")
+	let resp = fetchRemoteIntoVia(h, []string{}, true, true, limits, 5, "GET", rawURL, []Field{}, []string{}, []Field{}, "", func(status int) bool { Accepts(AnySuccess, status) }, func(part string) fails SinkFailed { sink.Update(func(s string) string { s + part }) }) catch {
+	case StatusRefused as s:
+		return "refusedstatus:" + strconv.Itoa(s.Status) + ":" + s.Prefix + ":" + sink.Get()
+	case SinkFailed as s:
+		return "sink:" + s.Reason + ":" + sink.Get()
+	case SendFailed as f:
+		if f.Kind == 2 {
+			return "toolarge:" + strconv.Itoa(f.Limit) + ":" + sink.Get()
+		}
+		return "requestfailed:" + friSendText(f) + ":" + sink.Get()
+	case OriginRefused as o:
+		return "origin:" + o.Origin + ":" + sink.Get()
+	case Denied as d:
+		return "denied:" + d.Origin + ":" + sink.Get()
+	case RedirectLimit as l:
+		return "redirect:" + l.URL + ":" + strconv.Itoa(l.Limit) + ":" + sink.Get()
+	}
+	"ok:" + strconv.Itoa(resp.Status) + ":" + resp.Body + ":" + sink.Get()
+}
+
+// friStreams is StreamsRemote on h: both exchanges over one loopback
+// server answering as friHandler does, stopped when the check returns.
+func friStreams(h net.Host, generousNet Remote, tightNet Remote, statusPick uint8, chunks []string, redirect bool) bool {
+	let statuses = []int{200, 201, 404, 500}
+	let status = statuses[int(statusPick)%statuses.Len()]
+	let mut parts = []string{}
+	let mut totalLen = 0
+	for c in chunks {
+		let p = if c.Len() > 128 { c[0:128] } else { c }
+		if parts.Len() < 8 && totalLen+p.Len() <= 512 {
+			parts = parts.Append(p)
+			totalLen = totalLen + p.Len()
+		}
+	}
+	let l = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return false
+	}
+	let origin = "http://" + l.Addr()
+	let generous = loopbackLimits()
+	let tight = friTightLimits()
+	with context { net.Network: h, time.Scheduler: time.NewManual(0) } {
+		let server = task.Go() {
+			Serve(l, generous, friHandler(status, parts, redirect)) catch {
+			case InvalidLimits:
+			}
+		}
+		let mut ok = true
+		if friRunGo(generousNet, origin+"/first") != friRunNative(h, origin+"/first", generous) {
+			ok = false
+		}
+		if friRunGo(generousNet, origin+"/hop") != friRunNative(h, origin+"/hop", generous) {
+			ok = false
+		}
+		if friRunGo(tightNet, origin+"/big") != friRunNative(h, origin+"/big", tight) {
+			ok = false
+		}
+		if friRunGo(tightNet, origin+"/bigcl") != friRunNative(h, origin+"/bigcl", tight) {
+			ok = false
+		}
+		server.Stop()
+		ok
+	}
+}

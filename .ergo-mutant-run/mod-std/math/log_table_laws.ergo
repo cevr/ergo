@@ -1,0 +1,527 @@
+// LogTableInvcAndLogsMatchMultiwordSeries holds math's three log tables
+// (elementary_tables.ergo) to the values elementary_tables_test.go
+// generates with Go's math/big at 256 bits: each row's invc is the
+// reduction's grid point, its hi is -log_b(1/invc) rounded to the 2^-42
+// grid, and its lo is the rest to within 0.55 ulp. The arithmetic below
+// is 256-bit fixed point over base-2^32 limbs, so std/math checks the
+// tables without Go's math/big.
+
+// Q256 is value * 2^256 in little-endian uint32 limbs.
+
+let ltLogOff uint64 = 0x3fe6955500000000
+let ltFracMask uint64 = 0x000fffffffffffff
+let ltMantBit uint64 = 0x0010000000000000
+let ltSignBits uint64 = 0x8000000000000000
+
+func ltTrim(a []uint32) []uint32 {
+	let mut n = a.Len()
+	for n > 0 && a[n-1] == uint32(0) {
+		n = n - 1
+	}
+	a.Slice(0, n)
+}
+
+func ltIsZero(a []uint32) bool {
+	ltTrim(a).Len() == 0
+}
+
+func ltFromU64(v uint64) []uint32 {
+	if v == uint64(0) {
+		return []uint32{}
+	}
+	let lo = uint32(v & uint64(0xffffffff))
+	let hi = uint32(v >> uint64(32))
+	if hi == uint32(0) {
+		return []uint32{lo}
+	}
+	[]uint32{lo, hi}
+}
+
+func ltLow64(a []uint32) uint64 {
+	let lo = if a.Len() >= 1 { uint64(a[0]) } else { uint64(0) }
+	let hi = if a.Len() >= 2 { uint64(a[1]) } else { uint64(0) }
+	lo | (hi << uint64(32))
+}
+
+func ltCmp(a []uint32, b []uint32) int {
+	let x = ltTrim(a)
+	let y = ltTrim(b)
+	if x.Len() < y.Len() {
+		return -1
+	}
+	if x.Len() > y.Len() {
+		return 1
+	}
+	let mut i = x.Len() - 1
+	for i >= 0 {
+		if x[i] < y[i] {
+			return -1
+		}
+		if x[i] > y[i] {
+			return 1
+		}
+		i = i - 1
+	}
+	0
+}
+
+func ltAdd(a []uint32, b []uint32) []uint32 {
+	let x = ltTrim(a)
+	let y = ltTrim(b)
+	let n = if x.Len() > y.Len() { x.Len() } else { y.Len() }
+	let mut out = []uint32{}
+	let mut carry uint64 = 0
+	let mut i = 0
+	for i < n {
+		let av = if i < x.Len() { uint64(x[i]) } else { uint64(0) }
+		let bv = if i < y.Len() { uint64(y[i]) } else { uint64(0) }
+		let s = av + bv + carry
+		out = out.Append(uint32(s & uint64(0xffffffff)))
+		carry = s >> uint64(32)
+		i = i + 1
+	}
+	if carry != 0 {
+		out = out.Append(uint32(carry))
+	}
+	ltTrim(out)
+}
+
+// ltSub is a - b, for a >= b.
+func ltSub(a []uint32, b []uint32) []uint32 {
+	let x = ltTrim(a)
+	let y = ltTrim(b)
+	let mut out = []uint32{}
+	let mut borrow uint64 = 0
+	let mut i = 0
+	for i < x.Len() {
+		let av = uint64(x[i])
+		let bv = if i < y.Len() { uint64(y[i]) } else { uint64(0) }
+		let need = bv + borrow
+		if av >= need {
+			out = out.Append(uint32(av - need))
+			borrow = 0
+		} else {
+			out = out.Append(uint32((uint64(1) << uint64(32)) + av - need))
+			borrow = 1
+		}
+		i = i + 1
+	}
+	ltTrim(out)
+}
+
+func ltMul(a []uint32, b []uint32) []uint32 {
+	let x = ltTrim(a)
+	let y = ltTrim(b)
+	if x.Len() == 0 || y.Len() == 0 {
+		return []uint32{}
+	}
+	let n = x.Len() + y.Len()
+	let mut out = []uint32{}
+	let mut k = 0
+	for k < n {
+		out = out.Append(uint32(0))
+		k = k + 1
+	}
+	let mut i = 0
+	for i < x.Len() {
+		let mut carry uint64 = 0
+		let ai = uint64(x[i])
+		let mut j = 0
+		for j < y.Len() {
+			let cur = uint64(out[i+j]) + ai*uint64(y[j]) + carry
+			out[i+j] = uint32(cur & uint64(0xffffffff))
+			carry = cur >> uint64(32)
+			j = j + 1
+		}
+		out[i+y.Len()] = uint32(uint64(out[i+y.Len()]) + carry)
+		i = i + 1
+	}
+	ltTrim(out)
+}
+
+func ltShlBits(a []uint32, n int) []uint32 {
+	if n == 0 {
+		return ltTrim(a)
+	}
+	let ws = n / 32
+	let bs = n % 32
+	let mut out = []uint32{}
+	let mut w = 0
+	for w < ws {
+		out = out.Append(uint32(0))
+		w = w + 1
+	}
+	let mut carry uint32 = 0
+	let mut i = 0
+	for i < a.Len() {
+		let cur = a[i]
+		if bs == 0 {
+			out = out.Append(cur)
+		} else {
+			out = out.Append((cur << uint32(bs)) | carry)
+			carry = cur >> uint32(32-bs)
+		}
+		i = i + 1
+	}
+	if bs != 0 && carry != 0 {
+		out = out.Append(carry)
+	}
+	ltTrim(out)
+}
+
+func ltShrBits(a []uint32, n int) []uint32 {
+	if n == 0 {
+		return ltTrim(a)
+	}
+	let x = ltTrim(a)
+	let ws = n / 32
+	let bs = n % 32
+	if ws >= x.Len() {
+		return []uint32{}
+	}
+	let mut out = []uint32{}
+	let mut i = ws
+	for i < x.Len() {
+		let lo = x[i] >> uint32(bs)
+		let hi = if bs != 0 && i+1 < x.Len() { x[i+1] << uint32(32-bs) } else { uint32(0) }
+		out = out.Append(lo | hi)
+		i = i + 1
+	}
+	ltTrim(out)
+}
+
+func ltMulSmall(a []uint32, m uint32) []uint32 {
+	let x = ltTrim(a)
+	if x.Len() == 0 || m == uint32(0) {
+		return []uint32{}
+	}
+	let mut out = []uint32{}
+	let mut carry uint64 = 0
+	let mut i = 0
+	for i < x.Len() {
+		let cur = uint64(x[i])*uint64(m) + carry
+		out = out.Append(uint32(cur & uint64(0xffffffff)))
+		carry = cur >> uint64(32)
+		i = i + 1
+	}
+	for carry != 0 {
+		out = out.Append(uint32(carry & uint64(0xffffffff)))
+		carry = carry >> uint64(32)
+	}
+	ltTrim(out)
+}
+
+func ltDivSmall(a []uint32, d uint32) []uint32 {
+	let x = ltTrim(a)
+	if x.Len() == 0 {
+		return []uint32{}
+	}
+	let mut out = []uint32{}
+	let mut z = 0
+	for z < x.Len() {
+		out = out.Append(uint32(0))
+		z = z + 1
+	}
+	let mut rem uint64 = 0
+	let mut i = x.Len() - 1
+	for i >= 0 {
+		let cur = (rem << uint64(32)) | uint64(x[i])
+		out[i] = uint32(cur / uint64(d))
+		rem = cur % uint64(d)
+		i = i - 1
+	}
+	ltTrim(out)
+}
+
+func ltBit(a []uint32, bit int) bool {
+	if bit < 0 {
+		return false
+	}
+	let w = bit / 32
+	let b = bit % 32
+	if w >= a.Len() {
+		return false
+	}
+	((a[w] >> uint32(b)) & uint32(1)) == uint32(1)
+}
+
+func ltLowNonzero(a []uint32, bits int) bool {
+	if bits <= 0 {
+		return false
+	}
+	let full = bits / 32
+	let rem = bits % 32
+	let mut i = 0
+	for i < full && i < a.Len() {
+		if a[i] != uint32(0) {
+			return true
+		}
+		i = i + 1
+	}
+	if rem > 0 && i < a.Len() {
+		let mask = (uint32(1) << uint32(rem)) - uint32(1)
+		if (a[i] & mask) != uint32(0) {
+			return true
+		}
+	}
+	false
+}
+
+func ltBitLen(a []uint32) int {
+	let x = ltTrim(a)
+	if x.Len() == 0 {
+		return 0
+	}
+	let mut n = (x.Len() - 1) * 32
+	let mut v = x[x.Len()-1]
+	for v != uint32(0) {
+		n = n + 1
+		v = v >> uint32(1)
+	}
+	n
+}
+
+func ltPow2Q(p int) []uint32 {
+	if p >= 0 {
+		return ltShlBits(ltFromU64(uint64(1)), p)
+	}
+	ltShrBits(ltFromU64(uint64(1)), -p)
+}
+
+func ltFromFloatAbs(f float64) []uint32 {
+	if f == 0.0 {
+		return []uint32{}
+	}
+	let b = Float64bits(f)
+	let exp = int((b>>uint64(52))&uint64(0x7ff)) - 1023
+	let mant = (b & ltFracMask) | ltMantBit
+	let shift = exp - 52 + 256
+	if shift >= 0 {
+		return ltShlBits(ltFromU64(mant), shift)
+	}
+	ltShrBits(ltFromU64(mant), -shift)
+}
+
+func ltToFloat(mag []uint32, neg bool) float64 {
+	let x = ltTrim(mag)
+	if x.Len() == 0 {
+		return 0.0
+	}
+	let h = ltBitLen(x) - 1
+	let shift = h - 52
+	let mut e = h - 256
+	let mut m uint64 = 0
+	if shift >= 0 {
+		m = ltLow64(ltShrBits(x, shift))
+		let round = ltBit(x, shift-1)
+		let sticky = ltLowNonzero(x, shift-1)
+		if round && ((m&uint64(1)) == uint64(1) || sticky) {
+			m = m + uint64(1)
+			if m == (uint64(1) << uint64(53)) {
+				m = m >> uint64(1)
+				e = e + 1
+			}
+		}
+	} else {
+		m = ltLow64(ltShlBits(x, -shift))
+	}
+	let expField = uint64(e + 1023)
+	let signBits = if neg { ltSignBits } else { uint64(0) }
+	let frac = m & ((uint64(1) << uint64(52)) - uint64(1))
+	Float64frombits(signBits | (expField << uint64(52)) | frac)
+}
+
+func ltMulQ(a []uint32, b []uint32) []uint32 {
+	ltShrBits(ltMul(a, b), 256)
+}
+
+// ltRecip is 1/a to Q256 by Newton's method from a float64 approximation.
+func ltRecip(a []uint32, approx float64) []uint32 {
+	let two = ltPow2Q(257)
+	let mut r = ltFromFloatAbs(approx)
+	let mut iter = 0
+	for iter < 5 {
+		let prod = ltMulQ(a, r)
+		let d = ltSub(two, prod)
+		r = ltMulQ(r, d)
+		iter = iter + 1
+	}
+	r
+}
+
+func ltAtanhQ(s []uint32) []uint32 {
+	let s2 = ltMulQ(s, s)
+	let mut sum = s
+	let mut term = s
+	let mut k = uint32(3)
+	let mut iter = 0
+	for iter < 512 {
+		term = ltMulQ(term, s2)
+		let t = ltDivSmall(term, k)
+		if ltIsZero(t) {
+			break
+		}
+		sum = ltAdd(sum, t)
+		k = k + uint32(2)
+		iter = iter + 1
+	}
+	sum
+}
+
+func ltLn2Fixed() []uint32 {
+	let s = ltDivSmall(ltPow2Q(256), uint32(3))
+	let a = ltAtanhQ(s)
+	ltAdd(a, a)
+}
+
+func ltLn10Fixed(ln2 []uint32) []uint32 {
+	let s = ltDivSmall(ltPow2Q(256), uint32(9))
+	let a = ltAtanhQ(s)
+	ltAdd(ltAdd(a, a), ltMulSmall(ln2, uint32(3)))
+}
+
+let ltLn2Q = ltLn2Fixed()
+let ltLn10Q = ltLn10Fixed(ltLn2Q)
+let ltInvLn2Q = ltRecip(ltLn2Q, 1.4426950408889634)
+let ltInvLn10Q = ltRecip(ltLn10Q, 0.4342944819032518)
+
+// ltOnGrid42 is whether f is an exact multiple of 2^-42.
+func ltOnGrid42(f float64) bool {
+	if f == 0.0 {
+		return true
+	}
+	let b = Float64bits(f) & ^ltSignBits
+	let e = int((b>>uint64(52))&uint64(0x7ff)) - 1023
+	if e >= 10 {
+		return true
+	}
+	let k = 10 - e
+	if k > 52 {
+		return false
+	}
+	let mant = (b & ltFracMask) | ltMantBit
+	(mant & ((uint64(1) << uint64(k)) - uint64(1))) == uint64(0)
+}
+
+func ltHiMatches(hi float64, xMag []uint32, xNeg bool) bool {
+	if !ltOnGrid42(hi) {
+		return false
+	}
+	let fx = ltToFloat(xMag, xNeg)
+	let expected = Round(fx*4398046511104.0) / 4398046511104.0
+	hi == expected
+}
+
+func ltLoMatches(lo float64, hi float64, xMag []uint32, xNeg bool) bool {
+	let hiAbs = if hi < 0.0 { -hi } else { hi }
+	let hiMag = ltFromFloatAbs(hiAbs)
+	let hiNeg = (Float64bits(hi) >> uint64(63)) == uint64(1)
+	let mut remMag = []uint32{}
+	let mut remNeg = false
+	if ltIsZero(xMag) && ltIsZero(hiMag) {
+		remMag = []uint32{}
+		remNeg = false
+	} else if ltIsZero(xMag) {
+		remMag = hiMag
+		remNeg = !hiNeg
+	} else if ltIsZero(hiMag) {
+		remMag = xMag
+		remNeg = xNeg
+	} else if xNeg == hiNeg {
+		if ltCmp(xMag, hiMag) >= 0 {
+			remMag = ltSub(xMag, hiMag)
+			remNeg = xNeg
+		} else {
+			remMag = ltSub(hiMag, xMag)
+			remNeg = !xNeg
+		}
+	} else {
+		remMag = ltAdd(xMag, hiMag)
+		remNeg = xNeg
+	}
+	if lo == 0.0 {
+		return ltIsZero(remMag)
+	}
+	let loAbs = if lo < 0.0 { -lo } else { lo }
+	let loMag = ltFromFloatAbs(loAbs)
+	let loNeg = (Float64bits(lo) >> uint64(63)) == uint64(1)
+	let mut diff = []uint32{}
+	if loNeg == remNeg {
+		if ltCmp(loMag, remMag) >= 0 {
+			diff = ltSub(loMag, remMag)
+		} else {
+			diff = ltSub(remMag, loMag)
+		}
+	} else {
+		diff = ltAdd(loMag, remMag)
+	}
+	let e = int((Float64bits(loAbs)>>uint64(52))&uint64(0x7ff)) - 1023
+	let ulp = ltPow2Q(e - 52 + 256)
+	ltCmp(ltMulSmall(diff, uint32(20)), ltMulSmall(ulp, uint32(11))) <= 0
+}
+
+// ltInvcPQ is the reduction's invc for subinterval idx and its exact
+// rational p/q (the bucket rule of the Go table test this file replaced).
+func ltInvcPQ(idx int) (float64, int, int) {
+	let zl = Float64frombits(ltLogOff + (uint64(idx) << uint64(45)))
+	let zh = Float64frombits(ltLogOff + (uint64(idx+1) << uint64(45)))
+	let c = (zl + zh) / 2.0
+	if zl <= 1.0 && 1.0 < zh {
+		return (1.0, 1, 1)
+	}
+	if 1.0/c >= 1.0 {
+		let j = int(Round(128.0 / c))
+		return (float64(j) / 128.0, j, 128)
+	}
+	let j = int(Round(256.0 / c))
+	(float64(j) / 256.0, j, 256)
+}
+
+func ltRowOk(idx int) bool {
+	let (invc, p, q) = ltInvcPQ(idx)
+	let o = 4 * idx
+	if lnTab[o] != invc || log2Tab[o] != invc || log10Tab[o] != invc {
+		return false
+	}
+	if lnTab[o+3] != 0.0 || log2Tab[o+3] != 0.0 || log10Tab[o+3] != 0.0 {
+		return false
+	}
+	let num = if p >= q { p - q } else { q - p }
+	let den = p + q
+	let s = ltDivSmall(ltShlBits(ltFromU64(uint64(num)), 256), uint32(den))
+	let at = ltAtanhQ(s)
+	let xMag = ltAdd(at, at)
+	let xNeg = p > q
+	if !ltHiMatches(lnTab[o+1], xMag, xNeg) {
+		return false
+	}
+	if !ltLoMatches(lnTab[o+2], lnTab[o+1], xMag, xNeg) {
+		return false
+	}
+	let log2Mag = ltMulQ(xMag, ltInvLn2Q)
+	if !ltHiMatches(log2Tab[o+1], log2Mag, xNeg) {
+		return false
+	}
+	if !ltLoMatches(log2Tab[o+2], log2Tab[o+1], log2Mag, xNeg) {
+		return false
+	}
+	let log10Mag = ltMulQ(xMag, ltInvLn10Q)
+	if !ltHiMatches(log10Tab[o+1], log10Mag, xNeg) {
+		return false
+	}
+	if !ltLoMatches(log10Tab[o+2], log10Tab[o+1], log10Mag, xNeg) {
+		return false
+	}
+	true
+}
+
+// LogTableInvcAndLogsMatchMultiwordSeries: lnTab, log2Tab and log10Tab
+// match the multiword series for row 0 and the drawn row: invc is the
+// reduction's grid point, hi is on the 2^-42 grid and equals the rounded
+// log, the padding slot is 0.0, and lo is the rest to within 0.55 ulp.
+law LogTableInvcAndLogsMatchMultiwordSeries(i uint8) {
+	let idx = int(i) % 128
+	assert ltRowOk(0)
+	assert ltRowOk(idx)
+	true
+}

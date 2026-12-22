@@ -1,0 +1,137 @@
+// Composed providers (PROV-COMPOSE): a part of the program tweaks the
+// pacing in force, it does not only replace it. A wrapper is a generic
+// record over the provider it refines: the binder holds the outer
+// provider, as main does, and an inner with binds the wrapper for a
+// subtree. A wrapper changes when the collector runs, never a value
+// (Pacing's laws hold for every wrapper over every provider: the named
+// contexts of tests.ergo), and an inner with's wrapper is gone at the
+// with's end, so the parent keeps its own state.
+//
+// The convention for a lever's package, which pace keeps: its contract
+// (an operation type with laws), a reference provider (Default), a
+// counting provider (Counting), and wrappers as generic records whose
+// constructor takes the outer provider first (NewEvery, NewQuiet).
+// docs/spec/stdlib.md, Pacing 10.
+
+import atomic
+
+// Every passes one edge in n to the provider it refines: the nth, the
+// 2nth, and so on; a hold and a release pass through. A loop whose units
+// are small paces every n of them. Every n of 1 is the provider it
+// refines. The count is shared by every copy of an Every, so two tasks
+// pacing through one Every count together.
+type Every[P Pacing] { inner P, n int64, seen atomic.Int64 } implements Pacing
+
+// NewEvery is Every n over inner; an n under 1 is 1.
+func NewEvery[P Pacing](inner P, n int) Every[P] {
+	Every[P]{inner: inner, n: if n < 1 { int64(1) } else { int64(n) }, seen: atomic.NewInt64(0)}
+}
+
+// Edge counts the edge and passes it on when it is the nth.
+func Edge[P Pacing](e Every[P]) {
+	if e.seen.Add(1)%e.n == 0 {
+		e.inner.Edge()
+	}
+}
+
+// Hold passes the hold on.
+func Hold[P Pacing](e Every[P]) { e.inner.Hold() }
+
+// Release passes the release on.
+func Release[P Pacing](e Every[P]) { e.inner.Release() }
+
+// Quiet passes no edge to the provider it refines, and every hold and
+// release: a stretch of the program that must not collect at its own
+// edges, inside a part that does.
+type Quiet[P Pacing] { inner P } implements Pacing
+
+// NewQuiet is Quiet over inner.
+func NewQuiet[P Pacing](inner P) Quiet[P] { Quiet[P]{inner: inner} }
+
+// Edge does nothing.
+func Edge[P Pacing](_ Quiet[P]) {}
+
+// Hold passes the hold on.
+func Hold[P Pacing](q Quiet[P]) { q.inner.Hold() }
+
+// Release passes the release on.
+func Release[P Pacing](q Quiet[P]) { q.inner.Release() }
+
+// EveryOneIsParent: Every of 1 passes every edge and every hold to the
+// provider it refines, as if the code called it directly.
+law EveryOneIsParent(n int, k int) {
+	let edges = within(n, 0, 64)
+	let holds = within(k, 0, 4)
+	let c = NewCounting()
+	with context { Pacing: NewEvery(c, 1) } {
+		for _ in 0..holds {
+			Pacing.Hold()
+		}
+		for _ in 0..edges {
+			Pacing.Edge()
+		}
+		for _ in 0..holds {
+			Pacing.Release()
+		}
+	}
+	let held = if holds > 0 { edges } else { 0 }
+	let owed = if holds > 0 && edges > 0 { int64(1) } else { int64(0) }
+	c.Edges() == int64(edges) && c.HeldEdges() == int64(held) && c.Deferred() == owed
+}
+
+// EveryPassesOneInN: of k edges under Every of n, the parent sees k/n:
+// the nth, the 2nth, and so on.
+law EveryPassesOneInN(n int, k int) {
+	let every = within(n, 1, 9)
+	let edges = within(k, 0, 200)
+	let c = NewCounting()
+	with context { Pacing: NewEvery(c, every) } {
+		for _ in 0..edges {
+			Pacing.Edge()
+		}
+	}
+	c.Edges() == int64(edges/every)
+}
+
+// EveryNests: Every of a over Every of b observes as Every of a*b, edge
+// for edge.
+law EveryNests(a int, b int, k int) {
+	let x = within(a, 1, 6)
+	let y = within(b, 1, 6)
+	let edges = within(k, 0, 200)
+	let nested = NewCounting()
+	let flat = NewCounting()
+	let outer = NewEvery(NewEvery(nested, y), x)
+	let one = NewEvery(flat, x*y)
+	let mut same = true
+	for _ in 0..edges {
+		with context { Pacing: outer } { Pacing.Edge() }
+		with context { Pacing: one } { Pacing.Edge() }
+		same = same && nested.Edges() == flat.Edges()
+	}
+	same
+}
+
+// QuietForwardsHolds: under Quiet no edge reaches the parent, and every
+// hold and release does: an edge marked on the parent itself while the
+// quiet holds are open is held, and one after the last release is not.
+law QuietForwardsHolds(n int, k int) {
+	let edges = within(n, 0, 64)
+	let holds = within(k, 0, 4)
+	let c = NewCounting()
+	with context { Pacing: NewQuiet(c) } {
+		for _ in 0..holds {
+			Pacing.Hold()
+		}
+		for _ in 0..edges {
+			Pacing.Edge()
+		}
+		c.Edge()
+		for _ in 0..holds {
+			Pacing.Release()
+		}
+	}
+	c.Edge()
+	let held = if holds > 0 { int64(1) } else { int64(0) }
+	c.Edges() == 2 && c.HeldEdges() == held && c.Deferred() == held
+}

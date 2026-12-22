@@ -1,0 +1,373 @@
+{
+  "about": "Mutants of std actor, each killed by a law beside the code it changes, or by the checker's fixture when the checker's refusal is the row's point.",
+  "commands": {
+    "check-want-fold-row": [
+      "sh",
+      "-c",
+      "cd {root} && {bin:ergo} check --want conformance/check/accept/check/fixtures/fold-row"
+    ]
+  },
+  "mutants": [
+    {
+      "name": "actor-watch-deadlock-or-missed-end",
+      "origin": "wf10 U-OPUS-STD-ACTOR-WATCH-DEADLOCK",
+      "file": "std/actor/actor.ergo",
+      "decl": "Watch",
+      "from": "\t\tsend(toSignal(ExitOf(a)))",
+      "to": "\t\tif !Ended(a) {\n\t\t\tsend(toSignal(ExitOf(a)))\n\t\t}",
+      "rule": "An actor that ended before the Watch is reported too: the watcher gets its exit once, never nothing (Erlang's monitor of a dead process).",
+      "killers": [
+        "std/actor:law:WatchSeesTheEnd"
+      ]
+    },
+    {
+      "name": "actor-watch-reports-halted",
+      "origin": "wf10 U-OPUS-STD-ACTOR-WATCH-DEADLOCK",
+      "file": "std/actor/actor.ergo",
+      "decl": "Watch",
+      "from": "\t\tsend(toSignal(ExitOf(a)))",
+      "to": "\t\tsend(toSignal(Halted[S]{State: a.State()}))",
+      "rule": "The watcher's signal is the watched actor's exit as ExitOf gives it (Finished after a Done), not a stop.",
+      "killers": [
+        "std/actor:law:WatchSeesTheEnd"
+      ]
+    },
+    {
+      "name": "actor-exitof-finished-as-halted",
+      "origin": "wf10 U-OPUS-STD-ACTOR-WATCH-DEADLOCK",
+      "file": "std/actor/actor.ergo",
+      "decl": "ExitOf",
+      "from": "\tif k == 0 {",
+      "to": "\tif k == -1 {",
+      "rule": "An actor that stepped a Done ends Finished with its output, also after a Drain or Stop.",
+      "killers": [
+        "std/actor:law:ExitIsShared"
+      ]
+    },
+    {
+      "name": "actor-exitof-failed-as-halted",
+      "origin": "wf10 U-OPUS-STD-ACTOR-WATCH-DEADLOCK",
+      "file": "std/actor/actor.ergo",
+      "decl": "ExitOf",
+      "from": "\tif k == 2 {",
+      "to": "\tif k == -2 {",
+      "rule": "A step's typed failure after a Send ends the actor Failed with that failure (owner q47).",
+      "killers": [
+        "std/actor:law:FailedIsExit"
+      ]
+    },
+    {
+      "name": "actor-durable-save-forked",
+      "origin": "wf10 ACTOR-OUTBOX-GATE-SPEC",
+      "file": "std/actor/actor.ergo",
+      "decl": "durableLive",
+      "from": "\t\t\t\tcase machines.Stay[S] as st:\n\t\t\t\t\tkeep(save, s, st.Next, e)",
+      "to": "\t\t\t\tcase machines.Stay[S] as st:\n\t\t\t\t\tlet forked = task.Go(func() { keep(save, s, st.Next, e) })",
+      "rule": "A durable actor's save runs in its step, on the runner: while it waits, no Send, timer signal or Feed value steps (workerd's input gate).",
+      "killers": [
+        "std/actor:SaveParkedAdmitsNoSignal"
+      ]
+    },
+    {
+      "name": "outbox-emit-unsaved",
+      "origin": "wf10 ACTOR-OUTBOX-GATE-SPEC",
+      "file": "std/actor/outbox.ergo",
+      "decl": "durableOutboxLive",
+      "from": "try save(p, n, x, []O{em.Output})",
+      "to": "try save(p, n, x, []O{})",
+      "rule": "An Emit's output reaches the sink only after a save that holds it in its outbox returned (workerd's output gate).",
+      "killers": [
+        "std/actor:law:SinkWaitsForSave"
+      ]
+    },
+    {
+      "name": "hold-released-before-save",
+      "origin": "wf10 ACTOR-OUTBOX-GATE",
+      "file": "std/actor/beam.ergo",
+      "decl": "give",
+      "from": "\tif holdDepth() > 0 {\n\t\thold(r)\n\t}\n\tif !r.gate",
+      "to": "\tif false {\n\t\thold(r)\n\t}\n\tif !r.gate",
+      "rule": "A durable step's answer is held until the step's save returned (the output gate; workerd's OutputGate).",
+      "killers": [
+        "std/actor:law:RespondWaitsForSave"
+      ]
+    },
+    {
+      "name": "hold-released-on-failed-save",
+      "origin": "wf10 ACTOR-OUTBOX-GATE",
+      "file": "std/actor/beam.ergo",
+      "decl": "hold",
+      "from": "func() { release(r) }, func() { refuse(r) })",
+      "to": "func() { release(r) }, func() { release(r) })",
+      "rule": "A durable step whose save failed refuses its held replies: the caller gets NoReply, never the answer of a transition that was not kept.",
+      "killers": [
+        "std/actor:law:RespondWaitsForSave"
+      ]
+    },
+    {
+      "name": "hold-never-released",
+      "origin": "wf10 ACTOR-OUTBOX-GATE",
+      "file": "std/actor/beam.ergo",
+      "decl": "hold",
+      "from": "func() { release(r) }, func() { refuse(r) })",
+      "to": "func() {}, func() { refuse(r) })",
+      "rule": "A durable step whose save returned releases its held replies: the caller gets the answer.",
+      "killers": [
+        "std/actor:law:RespondAfterSave"
+      ]
+    },
+    {
+      "name": "reply-born-pinned",
+      "origin": "wf10 ACTOR-OUTBOX-GATE",
+      "file": "std/actor/beam.ergo",
+      "decl": "newReply",
+      "from": "replyGate[T, E]{Pinned: false, Pend: option.None}",
+      "to": "replyGate[T, E]{Pinned: true, Pend: option.None}",
+      "rule": "Outside a durable step Respond completes the reply at once (Start, StartMachine).",
+      "killers": [
+        "std/actor:law:RespondIsAtOnceOutsideDurable"
+      ]
+    },
+    {
+      "name": "p3-actor-ask-forgotten-reply-hangs",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "std/actor/beam.ergo",
+      "decl": "Ask",
+      "from": "\t\tif !r.deferred.Get() {\n\t\t\treturn NoReply\n\t\t}",
+      "to": "\t\tif false && !r.deferred.Get() {\n\t\t\treturn NoReply\n\t\t}",
+      "rule": "Ask returns NoReply immediately when a non-deferred step omits Respond or Fail instead of blocking indefinitely.",
+      "killers": [
+        "std/actor:AskForgottenReplyIsNoReply"
+      ]
+    },
+    {
+      "name": "p3-actor-agent-error-mutates-state",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "std/actor/beam.ergo",
+      "decl": "Call",
+      "from": "\t\t\tlet out = fn(&cur) catch {\n\t\t\tcase err:\n\t\t\t\tlet _ = sync.Complete(slot, replyFail[E]{Err: err})\n\t\t\t\treturn (s, false)\n\t\t\t}",
+      "to": "\t\t\tlet out = fn(&cur) catch {\n\t\t\tcase err:\n\t\t\t\tlet _ = sync.Complete(slot, replyFail[E]{Err: err})\n\t\t\t\treturn (cur, true)\n\t\t\t}",
+      "rule": "Agent.Call preserves the prior committed state when the callback returns a typed failure.",
+      "killers": [
+        "std/actor:AgentCallErrorKeepsPriorState"
+      ]
+    },
+    {
+      "name": "p3-actor-link-fires-on-normal-exit",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "std/actor/beam.ergo",
+      "decl": "wireLink",
+      "from": "\t\tmatch src.waitExit() {\n\t\tcase AbnormalExit:\n\t\t\tif !unlinked.Get() {\n\t\t\t\tdie LinkedExit\n\t\t\t}\n\t\tcase NormalExit:\n\t\t\tlet _ = 0\n\t\t}",
+      "to": "\t\tmatch src.waitExit() {\n\t\tcase AbnormalExit:\n\t\t\tif !unlinked.Get() {\n\t\t\t\tdie LinkedExit\n\t\t\t}\n\t\tcase NormalExit:\n\t\t\tif !unlinked.Get() {\n\t\t\t\tdie LinkedExit\n\t\t\t}\n\t\t}",
+      "rule": "Link terminates a live peer only when the linked source exits abnormally, never on normal Halt or Stop.",
+      "killers": [
+        "std/actor:LinkIgnoresNormalExit"
+      ]
+    },
+    {
+      "name": "p3-actor-unlink-ignored",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "std/actor/beam.ergo",
+      "decl": "Unlink",
+      "from": "func Unlink(h LinkHandle) {\n\th.unlinked.Set(true)\n}",
+      "to": "func Unlink(h LinkHandle) {\n\tlet _ = h\n}",
+      "rule": "Unlink detaches an active bidirectional link before subsequent failure.",
+      "killers": [
+        "std/actor:UnlinkStopsLinkedExit"
+      ]
+    },
+    {
+      "name": "p3-actor-sup-stale-generation-not-dropped",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "std/actor/supervise.ergo",
+      "decl": "supHandleExit",
+      "from": "\t\tif !e.running || e.gen != exited.Gen {\n\t\t\treturn machines.Stay[supState[R]]{Next: s}\n\t\t}",
+      "to": "\t\tif !e.running {\n\t\t\treturn machines.Stay[supState[R]]{Next: s}\n\t\t}",
+      "rule": "DynamicSupervisor drops stale child exit notifications whose generation does not match the current child incarnation.",
+      "killers": [
+        "std/actor:SupervisorDropsStaleChildExit"
+      ]
+    },
+    {
+      "name": "p3-actor-sup-strategy-collapsed-one-for-one",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "std/actor/supervise.ergo",
+      "decl": "prepareStrategyRestart",
+      "from": "\tcase supervise.RestForOne:\n\t\t(idx, s.entries.Len())\n\tcase supervise.AllForOne:\n\t\t(0, s.entries.Len())",
+      "to": "\tcase supervise.RestForOne:\n\t\t(idx, idx + 1)\n\tcase supervise.AllForOne:\n\t\t(idx, idx + 1)",
+      "rule": "DynamicSupervisor applies RestForOne and AllForOne sibling shutdown and restart ranges instead of collapsing to OneForOne.",
+      "killers": [
+        "std/actor:SupervisorStrategyRestartsItsRange"
+      ]
+    },
+    {
+      "name": "p3-actor-sup-forward-stop-order",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "std/actor/supervise.ergo",
+      "decl": "stopOthersReverse",
+      "from": "\tlet mut i = entries.Len() - 1\n\tfor i >= 0 {\n\t\tif i != skipIdx && entries[i].running {\n\t\t\tmatch entries[i].target {\n\t\t\tcase option.Some[Target] as tgt:\n\t\t\t\tStopPeer(tgt.Value)\n\t\t\tcase option.None:\n\t\t\t}\n\t\t}\n\t\ti = i - 1\n\t}",
+      "to": "\tlet mut i = 0\n\tfor i < entries.Len() {\n\t\tif i != skipIdx && entries[i].running {\n\t\t\tmatch entries[i].target {\n\t\t\tcase option.Some[Target] as tgt:\n\t\t\t\tStopPeer(tgt.Value)\n\t\t\tcase option.None:\n\t\t\t}\n\t\t}\n\t\ti = i + 1\n\t}",
+      "rule": "DynamicSupervisor stops sibling children in reverse startup order.",
+      "killers": [
+        "std/actor:SupervisorShutdownStopsReverseOrder"
+      ]
+    },
+    {
+      "name": "p3-actor-outbox-skips-output",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "std/actor/outbox.ergo",
+      "decl": "durableOutboxLive",
+      "from": "\t\t\t\tcase machines.Emit[S, O] as em:\n\t\t\t\t\tkeep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{em.Output}) }, s, em.Next, e)",
+      "to": "\t\t\t\tcase machines.Emit[S, O] as em:\n\t\t\t\t\tkeep(func(p S, n S, x E) fails G needs R { try save(p, n, x, []O{}) }, s, em.Next, e)",
+      "rule": "durableOutboxLive persists emitted outputs atomically via the save outbox argument before sink delivery.",
+      "killers": [
+        "std/actor:SaveReceivesEmittedOutput"
+      ]
+    },
+    {
+      "name": "p3-actor-timer-remaining-resets-full",
+      "origin": "P3-STD-ACTOR-DURABLE-SUPERVISION",
+      "file": "std/actor/outbox.ergo",
+      "decl": "RemainingDelay",
+      "from": "\tlet rem = time.Sub(anchor.TargetMono, now)\n\tif rem <= 0s {\n\t\treturn DueNow()\n\t}\n\trem",
+      "to": "\tlet _ = time.Sub(anchor.TargetMono, now)\n\t10s",
+      "rule": "RemainingDelay preserves remaining time until anchor rather than resetting a fixed duration.",
+      "killers": [
+        "std/actor:RemainingDelayCountsDownFromAnchor"
+      ]
+    },
+    {
+      "name": "actor-hold-and-depth-is-not-restored-on-release",
+      "origin": "wf10 STD-ACTOR-HOLD-AND-NO-TIMER-HAVE-ROWS",
+      "file": "std/actor/holdnative.ergo",
+      "decl": "holdEnd",
+      "from": "func holdEnd(h sync.Ref[replyHoldState], kept bool) {\n\tlet pins = sync.Modify",
+      "to": "func holdEnd(h sync.Ref[replyHoldState], kept bool) {\n\twidePush[sync.Ref[replyHoldState]](holdSlot, h)\n\tlet pins = sync.Modify",
+      "rule": "A hold's replies leave after the hold's binding ended: a release reads the outer depth, not the hold's own.",
+      "killers": [
+        "std/actor:law:HoldPinAndDepthAgreeWithGo"
+      ]
+    },
+    {
+      "name": "actor-task-target-stop-ignored",
+      "origin": "wf10 STD-ACTOR-ADMITS-A-TASK-AS-A-SUPERVISED-CHILD",
+      "file": "std/actor/beam.ergo",
+      "decl": "FromTask",
+      "from": "\tActorHandle{p: makeActorPeer(raw)}",
+      "to": "\tActorHandle{p: peer{..makeActorPeer(raw), stop: func() {}}}",
+      "rule": "StopPeer of a task's Target stops the task and waits until it has ended, so a supervisor's shutdown stops a task child in reverse startup order.",
+      "killers": [
+        "std/actor:law:SupervisedTemporaryTaskDropsOnExitAndStopsWithSupervisor"
+      ]
+    },
+    {
+      "name": "actor-is-a-send-after-halt-is-accepted",
+      "origin": "wf10 STD-ACTOR-IS-A-NATIVE-HANDLE-WITH-START-SEND-STOP",
+      "file": "runtime/v1/actor.go",
+      "from": "func ActorHalt[S, E, D any](t *rt.Task, a *Actor[S, E, D]) {\n\ta.stopWait(t)\n}",
+      "to": "func ActorHalt[S, E, D any](t *rt.Task, a *Actor[S, E, D]) {\n}",
+      "rule": "halt (ActorHalt, the native ergo_actor_h_halt row's Go binding) closes admission and waits for the end: a Send after it fails Stopped.",
+      "killers": [
+        "std/actor:law:StartedActorStepsAndStopsAsGo"
+      ]
+    },
+    {
+      "name": "esc1-feed-nonescaping",
+      "origin": "wf10 ESC1",
+      "file": "std/actor/actor.ergo",
+      "from": "run own func(send func(e E)) defects) fails Stopped",
+      "to": "run func(send func(e E)) defects) fails Stopped",
+      "rule": "std.ArgClauses: a Go body's parameter clause matches its review; ActorFeed runs run on a task of its own after feed returned.",
+      "gap": "go-tree: internal/stage0/stdlib:TestExternArgumentClauses; std.ArgClauses is the Go tree's review table of extern parameter clauses, and no Ergo program on the native route observes feed's clause (feed is unexported and Feed's inline literal is accepted under both clauses); goes with the Go"
+    },
+    {
+      "name": "fkg1-actor-fires-plain",
+      "origin": "wf10 FKG1",
+      "file": "std/actor/actor.ergo",
+      "from": "func fired[S, E, O, F, R, W](m machines.Machine[S, E, O, F, R, W], at S) option.Option[machines.Timeout[E]] {\n\tmachines.AfterFiring(m, at)",
+      "to": "func fired[S, E, O, F, R, W](m machines.Machine[S, E, O, F, R, W], at S) option.Option[machines.Timeout[E]] {\n\tm.After(at)",
+      "rule": "runtime.md, Machines and actors 9 (FKG1): the actor's runner makes a timer's signal under the firing mark.",
+      "killers": [
+        "std/actor:law:EveryFiresWithTheReading"
+      ]
+    },
+    {
+      "name": "g1-durable-drops-exit",
+      "origin": "wf10 FK9-g1b",
+      "file": "std/actor/actor.ergo",
+      "from": "}, After: m.After, Work: m.Work, Exit: m.Exit}",
+      "to": "}, After: m.After, Work: m.Work, Exit: func(s S) Option[func() needs W] { None }}",
+      "rule": "A durable actor keeps the machine's exit actions (ExitRunsOncePerEntry's drained cases start durable).",
+      "killers": [
+        "std/actor:law:ExitRunsOncePerEntry"
+      ]
+    },
+    {
+      "name": "mq-tell-not-a-sink",
+      "origin": "wf10/domain MQ-tell",
+      "file": "std/actor/actor.ergo",
+      "from": "\t\tcase machines.Tell[S, O] as tl:\n\t\t\tsink(tl.Output)\n",
+      "to": "\t\tcase machines.Tell[S, O]:\n",
+      "rule": "The live actor gives a Tell's output to its sink before it answers (runtime.md 11.4, rule 17): actor.SinkGetsEachOutput.",
+      "killers": [
+        "std/actor:law:SinkGetsEachOutput"
+      ]
+    },
+    {
+      "name": "runner-needs-work-row",
+      "origin": "wf10 TP-DIAG (named by fumb-e F1); killer by kill matrix, ST-0 pending (TP-DIAG)",
+      "file": "std/actor/actor.ergo",
+      "from": "func StartLive[S, E, O, F, R, W](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R) Actor[S, E, machines.Decision[S, O], F] needs R | W | time.Scheduler {",
+      "to": "func StartLive[S, E, O, F, R, W](m LiveMachine[S, E, O, F, R, W], capacity int, sink own func(o O) needs R) Actor[S, E, machines.Decision[S, O], F] needs R | time.Scheduler {",
+      "rule": "runtime.md, Machines and actors 12: the runner actor.StartMachine runs the work, so it needs the work row W as well as R.",
+      "killers": [
+        "command:check-want-fold-row"
+      ],
+      "refused": "S102 is the point: StartLive runs the work, so the checker refuses a needs row without W, and ergo test ./actor fails at its check before any law runs."
+    },
+    {
+      "name": "sc2-advance-twice",
+      "origin": "wf10 SC2",
+      "file": "std/actor/stage.ergo",
+      "from": "duration) { st.clock.Advance(d) }",
+      "to": "duration) {\n\tst.clock.Advance(d)\n\tst.clock.Advance(d)\n}",
+      "rule": "The actor stage's Advance moves the clock by d once (actor law ActorStageAgreesWithFold).",
+      "killers": [
+        "std/actor:law:ActorStageAgreesWithFold"
+      ]
+    },
+    {
+      "name": "sc2-settle-early",
+      "origin": "wf10 SC2",
+      "file": "std/actor/stage.ergo",
+      "from": "func Settle[S, E comparable, D, F](st Stage[S, E, D, F]) { st.clock.Advance(0s) }",
+      "to": "func Settle[S, E comparable, D, F](st Stage[S, E, D, F]) {}",
+      "rule": "The actor stage's Settle returns only once the actor stepped every signal sent and its work sent its signal (actor law ActorStageAgreesWithFold).",
+      "killers": [
+        "std/actor:law:ActorStageAgreesWithFold"
+      ]
+    },
+    {
+      "name": "actor-keep-drops-the-saves-failure",
+      "origin": "wf10 AR-1",
+      "file": "std/actor/holdnative.ergo",
+      "from": "die holdnativeSaveText",
+      "to": "return",
+      "rule": "keep's native body turns a failure of the save into a defect of ActorSaveDefect's text, as Go's ActorKeep does (actor law KeepAgreesWithGo).",
+      "killers": [
+        "std/actor:law:KeepAgreesWithGo"
+      ]
+    },
+    {
+      "name": "actor-gated-runs-its-body-outside-the-frame",
+      "origin": "wf10 AR-1",
+      "file": "std/actor/holdnative.ergo",
+      "from": "let v = holdFrame(h, body) catch {",
+      "to": "let v = body() catch {",
+      "rule": "gated's native body runs its body under the hold it opened, as Go's ActorHeld does (actor law HoldPinAndDepthAgreeWithGo).",
+      "killers": [
+        "std/actor:law:HoldPinAndDepthAgreeWithGo"
+      ]
+    }
+  ]
+}

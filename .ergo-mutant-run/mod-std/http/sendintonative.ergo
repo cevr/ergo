@@ -1,0 +1,750 @@
+// The native body of http's SendInto: runtime/v1/http.HTTPDoInto
+// (Go's streaming client) in Ergo, held to the Go binding by
+// SendIntoAgreesWithGoOverLoopback.
+
+import net
+import option
+import os
+import slices
+import strconv
+import strings
+import sync
+import task
+import url
+
+// sendIntoPartBytes is the most bytes one part of a streamed body holds,
+// as httpPartBytes bounds Go's reader's parts.
+let sendIntoPartBytes = 32768
+
+// sendIntoPrefixBytes is the most bytes StatusRefused carries, as
+// httpPrefixBytes bounds Go's and the in-memory Net's.
+let sendIntoPrefixBytes = 1024
+
+// sendIntoBody is SendInto's body over std net: the request to origin on
+// the host's TCP, the response body streamed to put within limits.
+func sendIntoBody(origin string, limits Limits, method string, path string, rawPath string, query []Field, header []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | StatusRefused | SinkFailed needs os.Ambient {
+	sendIntoVia(net.NewHost(), origin, limits, method, path, rawPath, query, header, body, accepts, put)
+}
+
+// sendIntoVia is sendIntoBody over h: an HTTP/1.1 exchange on std net. A
+// request Go cannot send fails Malformed; a dial that is refused is
+// Refused; a response over a budget is TooLarge; any other failure of
+// the exchange is Transport. A refused status fails StatusRefused with
+// the body's first bytes and put gets nothing.
+func sendIntoVia(h net.Host, origin string, limits Limits, method string, path string, rawPath string, query []Field, header []Field, body string, accepts func(status int) bool, put func(part string) fails SinkFailed) Response fails SendFailed | StatusRefused | SinkFailed {
+	if !validToken(method) {
+		return SendFailed{Kind: 3, Reason: "the method is not a token: " + method, Limit: 0}
+	}
+	if !strings.HasPrefix(path, "/") {
+		return SendFailed{Kind: 3, Reason: "the path does not start with /: " + path, Limit: 0}
+	}
+	for f in header {
+		if !validToken(f.Name) || !validFieldValue(f.Value) {
+			return SendFailed{Kind: 3, Reason: "the header field is not valid: " + f.Name, Limit: 0}
+		}
+	}
+	let canonical = parseOrigin(origin) catch {
+	case InvalidClient as e:
+		return SendFailed{Kind: 3, Reason: e.Reason, Limit: 0}
+	}
+	let sep = strings.Index(canonical, "://")
+	if sep < 0 {
+		return SendFailed{Kind: 3, Reason: "the origin has no scheme: " + origin, Limit: 0}
+	}
+	let scheme = canonical[0:sep]
+	let authority = canonical[sep+3 : canonical.Len()]
+	if scheme != "http" {
+		return SendFailed{Kind: 1, Reason: "the native client has no TLS for " + scheme, Limit: 0}
+	}
+	let base = url.Parse(canonical) catch {
+	case url.Malformed as m:
+		return SendFailed{Kind: 3, Reason: url.MalformedText(m), Limit: 0}
+	}
+	let target = sendTarget(base, path, rawPath, query)
+	let addr = dialAddress(authority)
+	let c = net.Dial(h, addr) catch {
+	case net.DialFailed as f:
+		return SendFailed{Kind: 0, Reason: f.Reason, Limit: 0}
+	case net.Denied as d:
+		return SendFailed{Kind: 1, Reason: "the host does not grant the address " + d.Addr, Limit: 0}
+	}
+	let mut fields = []Field{Field{Name: "Host", Value: authority}, Field{Name: "User-Agent", Value: "Go-http-client/1.1"}}
+	for f in header {
+		fields = fields.Append(f)
+	}
+	if body != "" {
+		fields = fields.Append(Field{Name: "Content-Length", Value: strconv.Itoa(body.Len())})
+	}
+	let headText = requestHeadText(Head{Method: method, Target: target, Status: 0, Fields: fields})
+	c.Write(headText) catch {
+	case net.Failed as f:
+		c.Close()
+		return SendFailed{Kind: 1, Reason: f.Reason, Limit: 0}
+	}
+	if body != "" {
+		c.Write(body) catch {
+		case net.Failed as f:
+			c.Close()
+			return SendFailed{Kind: 1, Reason: f.Reason, Limit: 0}
+		}
+	}
+	let mut rd = sendConnBuf{buf: "", done: false, failure: ""}
+	let mut head = Head{Method: "", Target: "", Status: 0, Fields: []Field{}}
+	for true {
+		head = readResponseHead(func() string { nextConnLine(c, &rd) }, limits.MaxHeaderBytes) catch {
+		case HeadTooLarge:
+			c.Close()
+			return SendFailed{Kind: 2, Reason: "the response is over its MaxHeaderBytes budget", Limit: limits.MaxHeaderBytes}
+		case Malformed as m:
+			c.Close()
+			if rd.failure != "" {
+				return SendFailed{Kind: 1, Reason: rd.failure, Limit: 0}
+			}
+			return SendFailed{Kind: 1, Reason: m.Reason, Limit: 0}
+		}
+		if head.Status >= 100 && head.Status < 200 && head.Status != 101 {
+			continue
+		}
+		break
+	}
+	let mut chunked = false
+	let mut badTransfer = ""
+	for f in head.Fields {
+		if f.Name == "Transfer-Encoding" {
+			if strings.EqualFold(f.Value, "chunked") {
+				chunked = true
+			} else {
+				badTransfer = f.Value
+			}
+		}
+	}
+	if badTransfer != "" {
+		c.Close()
+		return SendFailed{Kind: 1, Reason: "unsupported transfer encoding: " + badTransfer, Limit: 0}
+	}
+	let mut contentLength = -1
+	if !chunked {
+		match Header(head.Fields, "Content-Length") {
+		case option.Some as c0:
+			let n = strconv.Atoi(c0.Value) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				c.Close()
+				return SendFailed{Kind: 1, Reason: "a bad Content-Length: " + c0.Value, Limit: 0}
+			}
+			if n < 0 {
+				c.Close()
+				return SendFailed{Kind: 1, Reason: "a bad Content-Length: " + c0.Value, Limit: 0}
+			}
+			contentLength = n
+		case option.None:
+		}
+	}
+	let mut responseFields = []Field{}
+	for f in head.Fields {
+		if f.Name == "Transfer-Encoding" {
+			continue
+		}
+		if chunked && f.Name == "Content-Length" {
+			continue
+		}
+		responseFields = responseFields.Append(f)
+	}
+	responseFields = slices.SortStableFunc(responseFields, func(a Field, b Field) int { strings.Compare(a.Name, b.Name) })
+	if !accepts(head.Status) {
+		let prefix = refusedBodyPrefix(c, &rd, method, head.Status, chunked, contentLength, limits.MaxBodyBytes)
+		c.Close()
+		return StatusRefused{Status: head.Status, Prefix: prefix}
+	}
+	if contentLength > limits.MaxBodyBytes {
+		c.Close()
+		return SendFailed{Kind: 2, Reason: "the response is over its MaxBodyBytes budget", Limit: limits.MaxBodyBytes}
+	}
+	streamBody(c, &rd, method, head.Status, chunked, contentLength, limits.MaxBodyBytes, put) catch {
+	case SendFailed as f:
+		c.Close()
+		return f
+	case SinkFailed as s:
+		c.Close()
+		return s
+	}
+	c.Close()
+	Response{Status: head.Status, Header: responseFields, Body: ""}
+}
+
+// dialAddress is authority with http's port when it names none.
+func dialAddress(authority string) string {
+	if authorityHasPort(authority) {
+		return authority
+	}
+	authority + ":80"
+}
+
+// authorityHasPort is whether authority (host or [IPv6][:port]) ends in
+// a port.
+func authorityHasPort(authority string) bool {
+	if strings.HasPrefix(authority, "[") {
+		let close = strings.IndexByte(authority, byte(']'))
+		return close >= 0 && close+1 < authority.Len() && authority[close+1] == byte(':')
+	}
+	strings.IndexByte(authority, byte(':')) >= 0
+}
+
+// sendTarget is the request target Go's client sends for path, rawPath
+// and query: the escaped path (rawPath when it encodes path), then the
+// query when there is one.
+func sendTarget(base url.URL, path string, rawPath string, query []Field) string {
+	let q = EncodeQuery(query)
+	let u = url.URL{..base, Path: path, RawPath: rawPath, RawQuery: q, ForceQuery: false}
+	let target = url.EscapedPath(u)
+	if q == "" { target } else { target + "?" + q }
+}
+
+// requestHeadText is writeRequestHead's one text.
+func requestHeadText(head Head) string {
+	let mut text = ""
+	writeRequestHead(func(s string) { text = s }, head)
+	text
+}
+
+// sendConnBuf is a connection's bytes read so far: buf is what has come
+// but not been used, done is whether the connection ended, failure is
+// the host's text of a read that failed.
+type sendConnBuf { buf string, done bool, failure string }
+
+// connFillWithFailure takes the connection's next part into r's buf,
+// false when the connection ended or failed with no byte left; its name
+// tells it from sendnative's connFill, which keeps no failure text.
+func connFillWithFailure(c net.Conn, r mut sendConnBuf) bool {
+	for r.buf == "" && !r.done {
+		let part = c.Read() catch {
+		case net.Failed as f:
+			r.failure = f.Reason
+			r.done = true
+			return false
+		}
+		if part == "" {
+			r.done = true
+		} else {
+			r.buf = part
+		}
+	}
+	r.buf != ""
+}
+
+// nextConnLine is the next line of the connection with its ending, or
+// "" at the end of the input, keeping bytes past the line in r.
+func nextConnLine(c net.Conn, r mut sendConnBuf) string {
+	let mut line = ""
+	for true {
+		if !connFillWithFailure(c, r) {
+			let rest = r.buf
+			r.buf = ""
+			return line + rest
+		}
+		let nl = strings.IndexByte(r.buf, byte('\n'))
+		if nl < 0 {
+			line = line + r.buf
+			r.buf = ""
+		} else {
+			line = line + r.buf[0:nl+1]
+			r.buf = r.buf[nl+1 : r.buf.Len()]
+			return line
+		}
+	}
+	""
+}
+
+// connReadUpTo takes at most want bytes from the connection, fewer when
+// the connection ends or fails: the bytes and whether any came.
+func connReadUpTo(c net.Conn, r mut sendConnBuf, want int) (string, bool) {
+	if want <= 0 {
+		return ("", true)
+	}
+	if !connFillWithFailure(c, r) {
+		return ("", false)
+	}
+	let n = if r.buf.Len() < want { r.buf.Len() } else { want }
+	let piece = r.buf[0:n]
+	r.buf = r.buf[n:r.buf.Len()]
+	(piece, true)
+}
+
+// refusedBodyPrefix reads at most sendIntoPrefixBytes of the body of a
+// refused response, decoded from its framing, and stops at its end, the
+// first failure or the budget, as Go's httpRefusedStatus does.
+func refusedBodyPrefix(c net.Conn, r mut sendConnBuf, method string, status int, chunked bool, contentLength int, max int) string {
+	if method == "HEAD" || status == 204 || status == 304 {
+		return ""
+	}
+	if !chunked && contentLength <= 0 {
+		return ""
+	}
+	let mut prefix = ""
+	let mut total = 0
+	if chunked {
+		for true {
+			let raw = nextConnLine(c, r)
+			if r.failure != "" || raw == "" {
+				return prefix
+			}
+			let line = trimLineEnding(raw)
+			let size = match chunkSize(line, max+1) {
+			case option.None:
+				return prefix
+			case option.Some as s:
+				s.Value
+			}
+			if size == 0 {
+				return prefix
+			}
+			let mut remaining = size
+			for remaining > 0 {
+				if prefix.Len() >= sendIntoPrefixBytes {
+					return prefix
+				}
+				let want = if remaining < sendIntoPartBytes { remaining } else { sendIntoPartBytes }
+				let (piece, ok) = connReadUpTo(c, r, want)
+				if !ok {
+					return prefix
+				}
+				remaining = remaining - piece.Len()
+				if total+piece.Len() > max {
+					return prefix
+				}
+				total = total + piece.Len()
+				let need = sendIntoPrefixBytes - prefix.Len()
+				let take = if piece.Len() < need { piece.Len() } else { need }
+				prefix = prefix + piece[0:take]
+			}
+			let end = nextConnLine(c, r)
+			if r.failure != "" || end == "" || trimLineEnding(end) != "" {
+				return prefix
+			}
+		}
+	}
+	let mut remaining = contentLength
+	for remaining > 0 && prefix.Len() < sendIntoPrefixBytes {
+		let want = if remaining < sendIntoPartBytes { remaining } else { sendIntoPartBytes }
+		let (piece, ok) = connReadUpTo(c, r, want)
+		if !ok {
+			return prefix
+		}
+		remaining = remaining - piece.Len()
+		if total+piece.Len() > max {
+			return prefix
+		}
+		total = total + piece.Len()
+		let need = sendIntoPrefixBytes - prefix.Len()
+		let take = if piece.Len() < need { piece.Len() } else { need }
+		prefix = prefix + piece[0:take]
+	}
+	prefix
+}
+
+// streamBody gives an accepted response's body to put in order: chunked
+// coding or contentLength bytes, skipping the body of HEAD, 204 and 304.
+// A part that would take the body past max fails TooLarge before put
+// sees it; a failure of put stops the stream with SinkFailed.
+func streamBody(c net.Conn, r mut sendConnBuf, method string, status int, chunked bool, contentLength int, max int, put func(part string) fails SinkFailed) fails SendFailed | SinkFailed {
+	if method == "HEAD" || status == 204 || status == 304 {
+		return
+	}
+	if chunked {
+		let mut total = 0
+		for true {
+			let raw = nextConnLine(c, r)
+			if r.failure != "" {
+				return SendFailed{Kind: 1, Reason: r.failure, Limit: 0}
+			}
+			if raw == "" {
+				return SendFailed{Kind: 1, Reason: "unexpected EOF", Limit: 0}
+			}
+			let line = trimLineEnding(raw)
+			let size = match chunkSize(line, max+1) {
+			case option.None:
+				return SendFailed{Kind: 1, Reason: "a chunk size is not hexadecimal", Limit: 0}
+			case option.Some as s:
+				s.Value
+			}
+			if size == 0 {
+				for true {
+					let trailer = nextConnLine(c, r)
+					if r.failure != "" {
+						return SendFailed{Kind: 1, Reason: r.failure, Limit: 0}
+					}
+					if trailer == "" {
+						return SendFailed{Kind: 1, Reason: "unexpected EOF", Limit: 0}
+					}
+					if trimLineEnding(trailer) == "" {
+						break
+					}
+				}
+				return
+			}
+			let mut remaining = size
+			for remaining > 0 {
+				let want = if remaining < sendIntoPartBytes { remaining } else { sendIntoPartBytes }
+				let (piece, ok) = connReadUpTo(c, r, want)
+				if !ok {
+					if r.failure != "" {
+						return SendFailed{Kind: 1, Reason: r.failure, Limit: 0}
+					}
+					return SendFailed{Kind: 1, Reason: "unexpected EOF", Limit: 0}
+				}
+				remaining = remaining - piece.Len()
+				if total+piece.Len() > max {
+					return SendFailed{Kind: 2, Reason: "the response is over its MaxBodyBytes budget", Limit: max}
+				}
+				total = total + piece.Len()
+				put(piece) catch {
+				case SinkFailed as s:
+					return s
+				}
+			}
+			let end = nextConnLine(c, r)
+			if r.failure != "" {
+				return SendFailed{Kind: 1, Reason: r.failure, Limit: 0}
+			}
+			if end == "" {
+				return SendFailed{Kind: 1, Reason: "unexpected EOF", Limit: 0}
+			}
+			if trimLineEnding(end) != "" {
+				return SendFailed{Kind: 1, Reason: "a chunk is not followed by CRLF", Limit: 0}
+			}
+		}
+	}
+	if contentLength <= 0 {
+		return
+	}
+	let mut remaining = contentLength
+	let mut total = 0
+	for remaining > 0 {
+		let want = if remaining < sendIntoPartBytes { remaining } else { sendIntoPartBytes }
+		let (piece, ok) = connReadUpTo(c, r, want)
+		if !ok {
+			if r.failure != "" {
+				return SendFailed{Kind: 1, Reason: r.failure, Limit: 0}
+			}
+			return SendFailed{Kind: 1, Reason: "unexpected EOF", Limit: 0}
+		}
+		remaining = remaining - piece.Len()
+		if total+piece.Len() > max {
+			return SendFailed{Kind: 2, Reason: "the response is over its MaxBodyBytes budget", Limit: max}
+		}
+		total = total + piece.Len()
+		put(piece) catch {
+		case SinkFailed as s:
+			return s
+		}
+	}
+}
+
+// sendIntoCheck is what the law below reads: whether the native
+// exchange and Go's Client.SendInto agree over a raw loopback server.
+type sendIntoCheck {
+	// Agrees is whether sendIntoVia and Go's Client.SendInto agree on
+	// the exchange planOf draws from statusPick, parts and big over a
+	// raw loopback server: response outcome, refused prefix, streamed
+	// sink and failure.
+	IntoAgrees(statusPick int, parts []string, big bool) bool,
+
+	// SendIntoAgreesWithGoOverLoopback: the native streaming send and
+	// Go's Client.SendInto answer the same over a raw loopback server:
+	// accepted chunked and Content-Length bodies reach put in full,
+	// HEAD, 204 and 304 skip the body, a refused status fails
+	// StatusRefused with the same prefix and put gets nothing, a body
+	// over MaxBodyBytes fails TooLarge, and a failed put fails
+	// SinkFailed. A law's body holds no Ambient, so onSendIntoCheck
+	// makes the host the case runs on.
+	law SendIntoAgreesWithGoOverLoopback(statusPick uint8, parts []string, big bool) {
+		sendIntoCheck.IntoAgrees(int(statusPick), parts, big)
+	},
+}
+
+// sendIntoVerdict is the host of a case, behind sendIntoCheck.
+type sendIntoVerdict { agreesOf func(int, []string, bool) bool } implements sendIntoCheck
+
+func IntoAgrees(v sendIntoVerdict, statusPick int, parts []string, big bool) bool {
+	v.agreesOf(statusPick, parts, big)
+}
+
+// newSendIntoVerdict is the checks on the test's host, which a law's
+// body cannot make.
+func newSendIntoVerdict() sendIntoVerdict needs os.TestAmbient | os.TestLoopback {
+	let h = net.NewTestHost()
+	let base = Client{origin: "http://127.0.0.1:0", limits: loopbackLimits(), credentials: []Credential{}}
+	sendIntoVerdict{agreesOf: func(statusPick int, parts []string, big bool) bool { agreesOnLoopback(h, base, statusPick, parts, big) }}
+}
+
+// onSendIntoCheck is the law's host and verdict: the test's ambient
+// builds the host a law's body cannot make.
+let onSendIntoCheck = context needs os.TestAmbient | os.TestLoopback {
+	sendIntoCheck: newSendIntoVerdict(),
+}
+
+// sendIntoOutcome is one client's answer in a form the law compares
+// with ==: an ok response (status, sorted header text, body), a refused
+// status and prefix, a sink failure's reason, a failed exchange's kind
+// and limit, and the sink's text.
+type sendIntoOutcome {
+	result string,
+	status int,
+	prefix string,
+	kind   int,
+	limit  int,
+	reason string,
+	header string,
+	body   string,
+	sink   string,
+}
+
+// sendPlan is one loopback exchange: method, status, framing, response
+// body parts, declared length and whether put refuses its first part.
+type sendPlan {
+	method         string,
+	status         int,
+	chunked        bool,
+	hasBody        bool,
+	declaredLength int,
+	chunks         []string,
+	body           string,
+	failSink       bool,
+}
+
+// sendMod is v mod m, in 0..m-1 for whichever sign v has.
+func sendMod(v int, m int) int { ((v % m) + m) % m }
+
+// joinParts is the parts concatenated.
+func joinParts(parts []string) string {
+	let mut out = ""
+	for p in parts {
+		out = out + p
+	}
+	out
+}
+
+// bigChunks is ten 4096-byte chunks: 40960 bytes, over loopback's 32768
+// byte body budget.
+func bigChunks() []string {
+	let chunk = strings.Repeat("x", 4096)
+	[]string{chunk, chunk, chunk, chunk, chunk, chunk, chunk, chunk, chunk, chunk}
+}
+
+// planOf is the exchange statusPick, parts and big ask for: a status
+// and framing among accepted chunked, accepted length, sink failure,
+// bodyless 204 and 304, refused 404 and 500, and HEAD, with big making
+// an accepted body over MaxBodyBytes.
+func planOf(statusPick int, parts []string, big bool) sendPlan {
+	let pick = sendMod(statusPick, 8)
+	let joined = joinParts(parts)
+	let maxBody = loopbackLimits().MaxBodyBytes
+	let empty = []string{}
+	if pick == 0 {
+		if big {
+			return sendPlan{method: "GET", status: 200, chunked: true, hasBody: true, declaredLength: -1, chunks: bigChunks(), body: "", failSink: false}
+		}
+		return sendPlan{method: "GET", status: 200, chunked: true, hasBody: true, declaredLength: -1, chunks: parts, body: joined, failSink: false}
+	}
+	if pick == 7 {
+		let length = if big { maxBody + 1 } else { joined.Len() + 1 }
+		return sendPlan{method: "HEAD", status: 200, chunked: false, hasBody: true, declaredLength: length, chunks: empty, body: "", failSink: false}
+	}
+	if pick == 1 {
+		if big {
+			return sendPlan{method: "GET", status: 201, chunked: false, hasBody: true, declaredLength: maxBody + 1, chunks: empty, body: "", failSink: false}
+		}
+		return sendPlan{method: "GET", status: 201, chunked: false, hasBody: true, declaredLength: joined.Len(), chunks: empty, body: joined, failSink: false}
+	}
+	if pick == 2 {
+		let body = "sink:" + joined
+		if big {
+			return sendPlan{method: "GET", status: 202, chunked: true, hasBody: true, declaredLength: -1, chunks: bigChunks(), body: "", failSink: true}
+		}
+		return sendPlan{method: "GET", status: 202, chunked: true, hasBody: true, declaredLength: -1, chunks: []string{body}, body: body, failSink: true}
+	}
+	if pick == 3 {
+		return sendPlan{method: "GET", status: 204, chunked: false, hasBody: false, declaredLength: 0, chunks: empty, body: "", failSink: false}
+	}
+	if pick == 4 {
+		return sendPlan{method: "GET", status: 304, chunked: false, hasBody: false, declaredLength: 0, chunks: empty, body: "", failSink: false}
+	}
+	if pick == 5 {
+		let body = "refused:" + joined
+		let mut chunks = []string{"refused:"}
+		for p in parts {
+			chunks = chunks.Append(p)
+		}
+		return sendPlan{method: "GET", status: 404, chunked: true, hasBody: true, declaredLength: -1, chunks: chunks, body: body, failSink: false}
+	}
+	let body = "refused:" + joined
+	return sendPlan{method: "GET", status: 500, chunked: false, hasBody: true, declaredLength: body.Len(), chunks: empty, body: body, failSink: false}
+}
+
+// rawResponseText is the wire text of plan's response, an interim 100
+// head first, echoing the request target in X-Target.
+func rawResponseText(plan sendPlan, target string) string {
+	let mut fields = []Field{Field{Name: "X-Target", Value: target}}
+	if plan.hasBody {
+		if plan.chunked {
+			fields = fields.Append(Field{Name: "Transfer-Encoding", Value: "chunked"})
+		} else {
+			fields = fields.Append(Field{Name: "Content-Length", Value: strconv.Itoa(plan.declaredLength)})
+		}
+	}
+	let mut out = "HTTP/1.1 100 Continue\r\n\r\n"
+	writeResponseHead(func(s string) { out = out + s }, Head{Method: "", Target: "", Status: plan.status, Fields: fields})
+	if plan.hasBody {
+		if plan.chunked {
+			for p in plan.chunks {
+				writeChunk(func(s string) { out = out + s }, p)
+			}
+			writeLastChunk(func(s string) { out = out + s })
+		} else {
+			out = out + plan.body
+		}
+	}
+	out
+}
+
+// rawServe is one raw loopback exchange: read the request head, then
+// answer plan, ignoring a write failure when the client closed early.
+func rawServe(l net.Listener, plan sendPlan) {
+	let c = l.Accept() catch {
+	case net.Failed:
+		return
+	}
+	let mut rd = sendConnBuf{buf: "", done: false, failure: ""}
+	let req = readRequestHead(func() string { nextConnLine(c, &rd) }, 65536) catch {
+	case HeadTooLarge, Malformed:
+		c.Close()
+		return
+	}
+	let text = rawResponseText(plan, req.Target)
+	c.Write(text) catch {
+	case net.Failed:
+		c.Close()
+		return
+	}
+	c.Close()
+}
+
+// requestFailedOutcome is Go's RequestFailed cause as an outcome: its
+// cause kind and limit, with no reason, as the native SendFailed.
+func requestFailedOutcome(cause Cause, sink string) sendIntoOutcome {
+	match cause {
+	case Refused:
+		sendIntoOutcome{result: "sendfailed", status: 0, prefix: "", kind: 0, limit: 0, reason: "", header: "", body: "", sink: sink}
+	case Transport:
+		sendIntoOutcome{result: "sendfailed", status: 0, prefix: "", kind: 1, limit: 0, reason: "", header: "", body: "", sink: sink}
+	case TooLarge as t:
+		sendIntoOutcome{result: "sendfailed", status: 0, prefix: "", kind: 2, limit: t.Limit, reason: "", header: "", body: "", sink: sink}
+	case Malformed:
+		sendIntoOutcome{result: "sendfailed", status: 0, prefix: "", kind: 3, limit: 0, reason: "", header: "", body: "", sink: sink}
+	}
+}
+
+// goOutcome is Go's Client.SendInto on the plan: base is the test's
+// Client template, the origin the loopback server's address.
+func goOutcome(base Client, origin string, limits Limits, plan sendPlan, accept Accept, path string, rawPath string, query []Field, header []Field) sendIntoOutcome {
+	let sink = sync.NewRef[string]("")
+	let failSink = plan.failSink
+	let put = func(part string) fails SinkFailed {
+		if failSink {
+			return SinkFailed{Reason: "sink-full"}
+		}
+		sink.Update(func(s string) string { s + part })
+	}
+	let client = Client{..base, origin: origin, limits: limits}
+	let r = Request{Method: plan.method, Path: path, RawPath: rawPath, Query: query, Header: header, Body: Buffered{Text: ""}}
+	let resp = client.SendInto(r, accept, put) catch {
+	case StatusRefused as x:
+		return sendIntoOutcome{result: "refused", status: x.Status, prefix: x.Prefix, kind: 0, limit: 0, reason: "", header: "", body: "", sink: sink.Get()}
+	case SinkFailed as x:
+		return sendIntoOutcome{result: "sinkfailed", status: 0, prefix: "", kind: 0, limit: 0, reason: x.Reason, header: "", body: "", sink: sink.Get()}
+	case RequestFailed as x:
+		return requestFailedOutcome(x.Cause, sink.Get())
+	}
+	sendIntoOutcome{result: "ok", status: resp.Status, prefix: "", kind: 0, limit: 0, reason: "", header: fieldsText(resp.Header), body: resp.Body, sink: sink.Get()}
+}
+
+// nativeOutcome is sendIntoVia on the plan.
+func nativeOutcome(h net.Host, origin string, limits Limits, plan sendPlan, accept Accept, path string, rawPath string, query []Field, header []Field) sendIntoOutcome {
+	let sink = sync.NewRef[string]("")
+	let failSink = plan.failSink
+	let put = func(part string) fails SinkFailed {
+		if failSink {
+			return SinkFailed{Reason: "sink-full"}
+		}
+		sink.Update(func(s string) string { s + part })
+	}
+	let accepts = func(status int) bool { Accepts(accept, status) }
+	let resp = sendIntoVia(h, origin, limits, plan.method, path, rawPath, query, header, "", accepts, put) catch {
+	case StatusRefused as x:
+		return sendIntoOutcome{result: "refused", status: x.Status, prefix: x.Prefix, kind: 0, limit: 0, reason: "", header: "", body: "", sink: sink.Get()}
+	case SinkFailed as x:
+		return sendIntoOutcome{result: "sinkfailed", status: 0, prefix: "", kind: 0, limit: 0, reason: x.Reason, header: "", body: "", sink: sink.Get()}
+	case SendFailed as x:
+		return sendIntoOutcome{result: "sendfailed", status: 0, prefix: "", kind: x.Kind, limit: x.Limit, reason: "", header: "", body: "", sink: sink.Get()}
+	}
+	sendIntoOutcome{result: "ok", status: resp.Status, prefix: "", kind: 0, limit: 0, reason: "", header: fieldsText(resp.Header), body: resp.Body, sink: sink.Get()}
+}
+
+// exceptGo runs goOutcome against a fresh raw loopback server.
+func exceptGo(h net.Host, base Client, limits Limits, plan sendPlan, accept Accept, path string, rawPath string, query []Field, header []Field) option.Option[sendIntoOutcome] {
+	let l = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return option.None
+	}
+	let origin = "http://" + l.Addr()
+	let server = task.Go() {
+		rawServe(l, plan)
+	}
+	let out = goOutcome(base, origin, limits, plan, accept, path, rawPath, query, header)
+	server.Stop()
+	l.Close()
+	option.Some{out}
+}
+
+// exceptNative runs nativeOutcome against a fresh raw loopback server.
+func exceptNative(h net.Host, limits Limits, plan sendPlan, accept Accept, path string, rawPath string, query []Field, header []Field) option.Option[sendIntoOutcome] {
+	let l = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return option.None
+	}
+	let origin = "http://" + l.Addr()
+	let server = task.Go() {
+		rawServe(l, plan)
+	}
+	let out = nativeOutcome(h, origin, limits, plan, accept, path, rawPath, query, header)
+	server.Stop()
+	l.Close()
+	option.Some{out}
+}
+
+// agreesOnLoopback compares the two routes on h for one drawn case.
+func agreesOnLoopback(h net.Host, base Client, statusPick int, parts []string, big bool) bool {
+	let plan = planOf(statusPick, parts, big)
+	let limits = loopbackLimits()
+	let accept = Statuses{Values: []int{200, 201, 202, 204, 304}}
+	let pick = sendMod(statusPick, 8)
+	let path = if pick%2 == 0 { "/a/b" } else { "/x y/✓" }
+	let rawPath = if pick%2 == 0 { "/a%2Fb" } else { "" }
+	let mut query = []Field{Field{Name: "k", Value: "a b&c"}}
+	for i, p in parts {
+		query = query.Append(Field{Name: "q" + strconv.Itoa(i), Value: p})
+	}
+	let header = []Field{Field{Name: "X-Mark", Value: "v"}}
+	let goSide = exceptGo(h, base, limits, plan, accept, path, rawPath, query, header)
+	match goSide {
+	case option.None:
+		return false
+	case option.Some as g:
+		let nativeSide = exceptNative(h, limits, plan, accept, path, rawPath, query, header)
+		match nativeSide {
+		case option.None:
+			return false
+		case option.Some as n:
+			g.Value == n.Value
+		}
+	}
+}

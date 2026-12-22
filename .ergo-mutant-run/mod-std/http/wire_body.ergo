@@ -1,0 +1,298 @@
+// The HTTP/1.1 body codec in Ergo: a body's end is found by its
+// Content-Length or by chunked transfer coding (RFC 9112 sections 6 to 7),
+// within Limits.MaxBodyBytes, and a streamed body is written as chunks,
+// the framing runtime/v1/http's engine performs in Go (readBody and the
+// chunk writer's Write and close). It reads and writes through the two
+// functions a transport has: read gives the next part of the connection
+// and "" when the connection has ended, and write takes bytes to send.
+// Two laws hold the codec: a body written as chunks reads back whole from
+// any cut, and a body one byte past the limit fails BodyTooLarge with the
+// limit.
+
+import option
+import strconv
+import strings
+
+// wireReader is a connection's bytes read so far: buf is what has come
+// but not yet been used, and done is whether the connection has ended.
+type wireReader { buf string, done bool }
+
+// wireFill takes read's next part into r's buf, false when the connection
+// has ended and no byte is left.
+func wireFill(r mut wireReader, read func() string) bool {
+	for r.buf == "" && !r.done {
+		let part = read()
+		if part == "" {
+			r.done = true
+		} else {
+			r.buf = part
+		}
+	}
+	r.buf != ""
+}
+
+// wireTake is the next n bytes, fewer only when the connection ends first:
+// the bytes and whether all n came.
+func wireTake(r mut wireReader, read func() string, n int) (string, bool) {
+	let mut b = strings.NewBuilder()
+	for b.Len() < n {
+		if !wireFill(r, read) {
+			return (b.String(), false)
+		}
+		let need = n - b.Len()
+		if r.buf.Len() <= need {
+			b.WriteString(r.buf)
+			r.buf = ""
+		} else {
+			b.WriteString(r.buf[0:need])
+			r.buf = r.buf[need:]
+		}
+	}
+	(b.String(), true)
+}
+
+// wireLine is the next line, without its CRLF: the text and whether a CRLF
+// ended it. A connection that ends first, or a CR with no LF after it,
+// gives the text so far and false.
+func wireLine(r mut wireReader, read func() string) (string, bool) {
+	let mut b = strings.NewBuilder()
+	let mut cr = false
+	for {
+		if !wireFill(r, read) {
+			return (b.String(), false)
+		}
+		let c = r.buf[0]
+		r.buf = r.buf[1:]
+		if cr {
+			if c == byte('\n') {
+				return (b.String(), true)
+			}
+			return (b.String(), false)
+		}
+		if c == byte('\r') {
+			cr = true
+		} else {
+			b.WriteByte(c)
+		}
+	}
+}
+
+// chunkSizeEnd is where a chunk-size line's hex digits end: at the ";" that
+// starts its extensions, or at the line's end.
+func chunkSizeEnd(line string) int {
+	let i = strings.IndexByte(line, byte(';'))
+	if i < 0 { line.Len() } else { i }
+}
+
+// chunkSize is the number a chunk-size line declares: its hex digits,
+// before any ";extensions", clamped to cap. It is None when the line has
+// no digit, a byte that is not a hex digit, or extensions on no size.
+func chunkSize(line string, cap int) option.Option[int] {
+	let end = chunkSizeEnd(line)
+	if end == 0 {
+		return option.None
+	}
+	let mut n = 0
+	for i in 0..end {
+		let c = line[i]
+		if !isHexByte(c) {
+			return option.None
+		}
+		if n < cap {
+			n = n*16 + int(hexByte(c))
+			if n > cap {
+				n = cap
+			}
+		}
+	}
+	option.Some{n}
+}
+
+// readChunked reads the chunked coding's body: chunks of the size their
+// size line declares, in hex and maybe followed by ";extensions", ended by
+// a zero-size chunk and the trailer section's blank line. A chunk that
+// would take the body past max stops it with BodyTooLarge{Limit: max}.
+// Framing the connection ends inside, a line that is not a chunk size, a
+// chunk whose data is not followed by CRLF, and a trailer section not
+// ended by a blank line are BodyReadFailed.
+func readChunked(read func() string, max int) Body {
+	let mut r = wireReader{buf: "", done: false}
+	let mut b = strings.NewBuilder()
+	for {
+		let (line, ok) = wireLine(&r, read)
+		if !ok {
+			return BodyReadFailed{Reason: "the chunked body ended before a chunk size"}
+		}
+		match chunkSize(line, max+1) {
+		case option.None:
+			return BodyReadFailed{Reason: "a chunk size is not hexadecimal"}
+		case option.Some as s:
+			if s.Value == 0 {
+				for {
+					let (trailer, ended) = wireLine(&r, read)
+					if !ended {
+						return BodyReadFailed{Reason: "the chunked body ended before its trailer section"}
+					}
+					if trailer == "" {
+						return Buffered{Text: b.String()}
+					}
+				}
+			}
+			if s.Value > max-b.Len() {
+				return BodyTooLarge{Limit: max}
+			}
+			let (data, whole) = wireTake(&r, read, s.Value)
+			if !whole {
+				return BodyReadFailed{Reason: "the chunked body ended inside a chunk"}
+			}
+			b.WriteString(data)
+			let (end, ended) = wireLine(&r, read)
+			if !ended || end != "" {
+				return BodyReadFailed{Reason: "a chunk is not followed by CRLF"}
+			}
+		}
+	}
+}
+
+// readBody is the body framed by contentLength, or by the chunked coding
+// when chunked is set (contentLength is then ignored), within max bytes
+// (Limits.MaxBodyBytes). A contentLength of -1 with no chunked coding is
+// no body. A declared length past max fails BodyTooLarge without reading,
+// as the engine refuses the head; a body that ends before its declared
+// length fails BodyReadFailed.
+func readBody(read func() string, contentLength int, chunked bool, max int) Body {
+	if chunked {
+		return readChunked(read, max)
+	}
+	if contentLength > max {
+		return BodyTooLarge{Limit: max}
+	}
+	if contentLength <= 0 {
+		return Buffered{Text: ""}
+	}
+	let mut r = wireReader{buf: "", done: false}
+	let (text, whole) = wireTake(&r, read, contentLength)
+	if !whole {
+		return BodyReadFailed{Reason: "the body ended before its Content-Length"}
+	}
+	Buffered{Text: text}
+}
+
+// writeChunk writes part as one chunk of the chunked coding: its size in
+// hex, CRLF, its bytes and CRLF. A part with no byte writes nothing, since
+// a zero size would mean the last chunk.
+func writeChunk(write func(string), part string) {
+	if part == "" {
+		return
+	}
+	write(strconv.FormatUint(uint64(part.Len()), 16) + "\r\n" + part + "\r\n")
+}
+
+// writeLastChunk writes the last chunk, of size zero, and the blank line
+// that ends the trailer section: "0\r\n\r\n", as the engine's chunk
+// writer's close writes it when it has no trailers.
+func writeLastChunk(write func(string)) { write("0\r\n\r\n") }
+
+// cutSize is the bytes a drawn cut takes, one to a hundred, from the drawn
+// sizes at k, and one when there are none.
+func cutSize(sizes []int, k int) int {
+	if sizes.Len() == 0 {
+		return 1
+	}
+	1 + ((sizes[k%sizes.Len()]%100)+100)%100
+}
+
+// cutEnd is from plus size, or limit when the cut would pass it.
+func cutEnd(from int, limit int, size int) int {
+	if from+size > limit { limit } else { from + size }
+}
+
+// chunksOf is body's chunked coding cut in the drawn sizes and ended: what
+// writeChunk and writeLastChunk write for it.
+func chunksOf(body string, sizes []int) string {
+	let mut wireText = ""
+	let mut at = 0
+	let mut k = 0
+	for at < body.Len() {
+		let to = cutEnd(at, body.Len(), cutSize(sizes, k))
+		writeChunk(func(text string) { wireText = wireText + text }, body[at:to])
+		at = to
+		k = k + 1
+	}
+	writeLastChunk(func(text string) { wireText = wireText + text })
+	wireText
+}
+
+// WireBodyChunkedRoundTrips: a body cut into chunks of drawn sizes,
+// written by writeChunk and ended by writeLastChunk, reads back whole
+// through readBody as a chunked body whose limit is the body's own length,
+// from any parts the connection gives it.
+law WireBodyChunkedRoundTrips(body string, sizes []int) {
+	let wireText = chunksOf(body, sizes)
+	let mut at = 0
+	let mut k = 0
+	let readWire = func() string {
+		if at >= wireText.Len() {
+			return ""
+		}
+		let to = cutEnd(at, wireText.Len(), cutSize(sizes, k))
+		let part = wireText[at:to]
+		at = to
+		k = k + 1
+		part
+	}
+	readBody(readWire, 0, true, body.Len()) == Buffered{Text: body}
+}
+
+// WireBodyPastTheLimitFails: a body of one byte past the limit fails
+// BodyTooLarge with that limit, both by a declared Content-Length and by
+// the chunked coding, while a body exactly at the limit reads whole: the
+// bound counts the body's bytes, not bytes and one.
+law WireBodyPastTheLimitFails(limit int, sizes []int) {
+	let max = 1 + ((limit%64)+64)%64
+	let exact = strings.Repeat("y", max)
+	let over = strings.Repeat("x", max+1)
+	let mut overSent = false
+	let readDeclaredOver = func() string {
+		if overSent {
+			return ""
+		}
+		overSent = true
+		over
+	}
+	let mut exactSent = false
+	let readDeclaredExact = func() string {
+		if exactSent {
+			return ""
+		}
+		exactSent = true
+		exact
+	}
+	let overWire = chunksOf(over, sizes)
+	let mut overAt = 0
+	let mut overK = 0
+	let readChunkedOver = func() string {
+		if overAt >= overWire.Len() {
+			return ""
+		}
+		let to = cutEnd(overAt, overWire.Len(), cutSize(sizes, overK))
+		let part = overWire[overAt:to]
+		overAt = to
+		overK = overK + 1
+		part
+	}
+	let exactWire = chunksOf(exact, sizes)
+	let mut exactAt = 0
+	let mut exactK = 0
+	let readChunkedExact = func() string {
+		if exactAt >= exactWire.Len() {
+			return ""
+		}
+		let to = cutEnd(exactAt, exactWire.Len(), cutSize(sizes, exactK))
+		let part = exactWire[exactAt:to]
+		exactAt = to
+		exactK = exactK + 1
+		part
+	}
+	readBody(readDeclaredOver, max+1, false, max) == BodyTooLarge{Limit: max} && readBody(readDeclaredExact, max, false, max) == Buffered{Text: exact} && readBody(readChunkedOver, 0, true, max) == BodyTooLarge{Limit: max} && readBody(readChunkedExact, 0, true, max) == Buffered{Text: exact}
+}

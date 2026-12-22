@@ -1,0 +1,447 @@
+// GPOS PairPos kerning (LookupType 2, formats 1 and 2, Coverage formats 1
+// and 2, ClassDef formats 1 and 2).
+
+type covRange {
+	startGlyph uint16,
+	endGlyph   uint16,
+	startIndex uint16,
+}
+
+type coverageTable {
+	format uint16,
+	glyphs []uint16,
+	ranges []covRange,
+}
+
+type classRange {
+	startGlyph uint16,
+	endGlyph   uint16,
+	classID    uint16,
+}
+
+type classDef {
+	format     uint16,
+	startGlyph uint16,
+	values     []uint16,
+	ranges     []classRange,
+}
+
+type pairValue {
+	second uint16,
+	xAdv   int,
+}
+
+type pairSet {
+	pairs []pairValue,
+}
+
+type pairPosSub {
+	format      uint16,
+	cov         coverageTable,
+	pairSets    []pairSet,
+	class1      classDef,
+	class2      classDef,
+	class1Count int,
+	class2Count int,
+	classMatrix []int,
+}
+
+type gposLookup {
+	subs []pairPosSub,
+}
+
+type gposTable {
+	lookups []gposLookup,
+}
+
+func emptyGPOS() gposTable { gposTable{lookups: []gposLookup{}} }
+
+func popCount8(mask int) int {
+	let mut m = mask & 255
+	let mut c = 0
+	for m != 0 {
+		c = c + (m & 1)
+		m = m >> 1
+	}
+	c
+}
+
+func valueRecordSize(fmt uint16) int { popCount8(int(fmt)) * 2 }
+
+func readValueXAdvance(b []byte, off int, fmt uint16) int fails FontMissing {
+	let sz = valueRecordSize(fmt)
+	if off < 0 || off+sz > b.Len() {
+		fail FontMissing{Reason: "truncated GPOS ValueRecord"}
+	}
+	let m = int(fmt)
+	if (m & 4) == 0 {
+		return 0
+	}
+	let xAdvOff = popCount8(m&3) * 2
+	try readI16(b, off+xAdvOff)
+}
+
+func parseCoverage(b []byte, off int) coverageTable fails FontMissing {
+	if off < 0 || off+4 > b.Len() {
+		fail FontMissing{Reason: "truncated GPOS Coverage"}
+	}
+	let fmt = try readU16(b, off)
+	if fmt == uint16(1) {
+		let count = int(try readU16(b, off+2))
+		if off+4+count*2 > b.Len() {
+			fail FontMissing{Reason: "truncated GPOS Coverage format 1"}
+		}
+		let mut glyphs = []uint16{}
+		for i in 0..count {
+			glyphs = glyphs.Append(try readU16(b, off+4+i*2))
+		}
+		return coverageTable{format: fmt, glyphs: glyphs, ranges: []covRange{}}
+	}
+	if fmt == uint16(2) {
+		let count = int(try readU16(b, off+2))
+		if off+4+count*6 > b.Len() {
+			fail FontMissing{Reason: "truncated GPOS Coverage format 2"}
+		}
+		let mut ranges = []covRange{}
+		for i in 0..count {
+			let p = off + 4 + i*6
+			ranges = ranges.Append(covRange{
+				startGlyph: try readU16(b, p),
+				endGlyph:   try readU16(b, p+2),
+				startIndex: try readU16(b, p+4),
+			})
+		}
+		return coverageTable{format: fmt, glyphs: []uint16{}, ranges: ranges}
+	}
+	fail FontMissing{Reason: "unsupported GPOS Coverage format"}
+}
+
+func lookupCoverage(cov coverageTable, gid uint16) (int, bool) {
+	if cov.format == uint16(1) {
+		let mut lo = 0
+		let mut hi = cov.glyphs.Len() - 1
+		for lo <= hi {
+			let mid = lo + (hi-lo)/2
+			let g = cov.glyphs[mid]
+			if gid < g {
+				hi = mid - 1
+			} else if gid > g {
+				lo = mid + 1
+			} else {
+				return (mid, true)
+			}
+		}
+		return (0, false)
+	}
+	if cov.format == uint16(2) {
+		let mut lo = 0
+		let mut hi = cov.ranges.Len() - 1
+		for lo <= hi {
+			let mid = lo + (hi-lo)/2
+			let r = cov.ranges[mid]
+			if gid < r.startGlyph {
+				hi = mid - 1
+			} else if gid > r.endGlyph {
+				lo = mid + 1
+			} else {
+				return (int(r.startIndex) + int(gid) - int(r.startGlyph), true)
+			}
+		}
+	}
+	(0, false)
+}
+
+func parseClassDef(b []byte, off int) classDef fails FontMissing {
+	if off < 0 || off+4 > b.Len() {
+		fail FontMissing{Reason: "truncated GPOS ClassDef"}
+	}
+	let fmt = try readU16(b, off)
+	if fmt == uint16(1) {
+		if off+6 > b.Len() {
+			fail FontMissing{Reason: "truncated GPOS ClassDef format 1"}
+		}
+		let start = try readU16(b, off+2)
+		let count = int(try readU16(b, off+4))
+		if off+6+count*2 > b.Len() {
+			fail FontMissing{Reason: "truncated GPOS ClassDef format 1 array"}
+		}
+		let mut vals = []uint16{}
+		for i in 0..count {
+			vals = vals.Append(try readU16(b, off+6+i*2))
+		}
+		return classDef{format: fmt, startGlyph: start, values: vals, ranges: []classRange{}}
+	}
+	if fmt == uint16(2) {
+		let count = int(try readU16(b, off+2))
+		if off+4+count*6 > b.Len() {
+			fail FontMissing{Reason: "truncated GPOS ClassDef format 2"}
+		}
+		let mut ranges = []classRange{}
+		for i in 0..count {
+			let p = off + 4 + i*6
+			ranges = ranges.Append(classRange{
+				startGlyph: try readU16(b, p),
+				endGlyph:   try readU16(b, p+2),
+				classID:    try readU16(b, p+4),
+			})
+		}
+		return classDef{format: fmt, startGlyph: uint16(0), values: []uint16{}, ranges: ranges}
+	}
+	fail FontMissing{Reason: "unsupported GPOS ClassDef format"}
+}
+
+func lookupClass(cd classDef, gid uint16) int {
+	if cd.format == uint16(1) {
+		if gid < cd.startGlyph {
+			return 0
+		}
+		let idx = int(gid) - int(cd.startGlyph)
+		if idx >= cd.values.Len() {
+			return 0
+		}
+		return int(cd.values[idx])
+	}
+	if cd.format == uint16(2) {
+		let mut lo = 0
+		let mut hi = cd.ranges.Len() - 1
+		for lo <= hi {
+			let mid = lo + (hi-lo)/2
+			let r = cd.ranges[mid]
+			if gid < r.startGlyph {
+				hi = mid - 1
+			} else if gid > r.endGlyph {
+				lo = mid + 1
+			} else {
+				return int(r.classID)
+			}
+		}
+	}
+	0
+}
+
+func parsePairPos(b []byte, subOff int) pairPosSub fails FontMissing {
+	if subOff < 0 || subOff+10 > b.Len() {
+		fail FontMissing{Reason: "truncated GPOS PairPos subtable"}
+	}
+	let fmt = try readU16(b, subOff)
+	let covRel = int(try readU16(b, subOff+2))
+	let vf1 = try readU16(b, subOff+4)
+	let vf2 = try readU16(b, subOff+6)
+	let vsz1 = valueRecordSize(vf1)
+	let vsz2 = valueRecordSize(vf2)
+	let cov = try parseCoverage(b, subOff+covRel)
+	if fmt == uint16(1) {
+		let pairSetCount = int(try readU16(b, subOff+8))
+		if subOff+10+pairSetCount*2 > b.Len() {
+			fail FontMissing{Reason: "truncated GPOS PairPos format 1"}
+		}
+		let mut sets = []pairSet{}
+		for i in 0..pairSetCount {
+			let psRel = int(try readU16(b, subOff+10+i*2))
+			let psOff = subOff + psRel
+			if psOff+2 > b.Len() {
+				fail FontMissing{Reason: "truncated GPOS PairSet"}
+			}
+			let pvCount = int(try readU16(b, psOff))
+			let stride = 2 + vsz1 + vsz2
+			if psOff+2+pvCount*stride > b.Len() {
+				fail FontMissing{Reason: "truncated GPOS PairValueRecords"}
+			}
+			let mut pairs = []pairValue{}
+			for j in 0..pvCount {
+				let rec = psOff + 2 + j*stride
+				let second = try readU16(b, rec)
+				let x1 = try readValueXAdvance(b, rec+2, vf1)
+				let x2 = try readValueXAdvance(b, rec+2+vsz1, vf2)
+				pairs = pairs.Append(pairValue{second: second, xAdv: x1 + x2})
+			}
+			sets = sets.Append(pairSet{pairs: pairs})
+		}
+		return pairPosSub{
+			format:      fmt,
+			cov:         cov,
+			pairSets:    sets,
+			class1:      classDef{format: uint16(0), startGlyph: uint16(0), values: []uint16{}, ranges: []classRange{}},
+			class2:      classDef{format: uint16(0), startGlyph: uint16(0), values: []uint16{}, ranges: []classRange{}},
+			class1Count: 0,
+			class2Count: 0,
+			classMatrix: []int{},
+		}
+	}
+	if fmt == uint16(2) {
+		if subOff+16 > b.Len() {
+			fail FontMissing{Reason: "truncated GPOS PairPos format 2 header"}
+		}
+		let c1Rel = int(try readU16(b, subOff+8))
+		let c2Rel = int(try readU16(b, subOff+10))
+		let c1Count = int(try readU16(b, subOff+12))
+		let c2Count = int(try readU16(b, subOff+14))
+		let cd1 = try parseClassDef(b, subOff+c1Rel)
+		let cd2 = try parseClassDef(b, subOff+c2Rel)
+		let stride = vsz1 + vsz2
+		let total = c1Count * c2Count
+		if subOff+16+total*stride > b.Len() {
+			fail FontMissing{Reason: "truncated GPOS PairPos format 2 matrix"}
+		}
+		let mut mat = []int{}
+		for idx in 0..total {
+			let rec = subOff + 16 + idx*stride
+			let x1 = try readValueXAdvance(b, rec, vf1)
+			let x2 = try readValueXAdvance(b, rec+vsz1, vf2)
+			mat = mat.Append(x1 + x2)
+		}
+		return pairPosSub{
+			format:      fmt,
+			cov:         cov,
+			pairSets:    []pairSet{},
+			class1:      cd1,
+			class2:      cd2,
+			class1Count: c1Count,
+			class2Count: c2Count,
+			classMatrix: mat,
+		}
+	}
+	fail FontMissing{Reason: "unsupported GPOS PairPos format"}
+}
+
+func parseGPOS(gpos []byte, numGlyphs int) gposTable fails FontMissing {
+	if gpos.Len() < 10 {
+		fail FontMissing{Reason: "truncated GPOS header"}
+	}
+	let featOff = int(try readU16(gpos, 6))
+	let lookupListOff = int(try readU16(gpos, 8))
+	if featOff+2 > gpos.Len() || lookupListOff+2 > gpos.Len() {
+		fail FontMissing{Reason: "GPOS list offset out of bounds"}
+	}
+	let featCount = int(try readU16(gpos, featOff))
+	if featOff+2+featCount*6 > gpos.Len() {
+		fail FontMissing{Reason: "truncated GPOS FeatureList"}
+	}
+	let lookupCount = int(try readU16(gpos, lookupListOff))
+	if lookupListOff+2+lookupCount*2 > gpos.Len() {
+		fail FontMissing{Reason: "truncated GPOS LookupList"}
+	}
+	let kernTag = makeTag('k', 'e', 'r', 'n')
+	let mut wanted = []bool{false}.Repeat(lookupCount)
+	for i in 0..featCount {
+		let rec = featOff + 2 + i*6
+		let tag = try readU32(gpos, rec)
+		if tag == kernTag {
+			let fRel = int(try readU16(gpos, rec+4))
+			let fOff = featOff + fRel
+			if fOff+4 > gpos.Len() {
+				fail FontMissing{Reason: "truncated GPOS kern feature"}
+			}
+			let idxCount = int(try readU16(gpos, fOff+2))
+			if fOff+4+idxCount*2 > gpos.Len() {
+				fail FontMissing{Reason: "truncated GPOS kern feature indices"}
+			}
+			for j in 0..idxCount {
+				let li = int(try readU16(gpos, fOff+4+j*2))
+				if li >= lookupCount {
+					fail FontMissing{Reason: "GPOS lookup index out of range"}
+				}
+				wanted[li] = true
+			}
+		}
+	}
+	let mut lookups = []gposLookup{}
+	for li in 0..lookupCount {
+		if !wanted[li] {
+			continue
+		}
+		let lRel = int(try readU16(gpos, lookupListOff+2+li*2))
+		let lOff = lookupListOff + lRel
+		if lOff+6 > gpos.Len() {
+			fail FontMissing{Reason: "truncated GPOS Lookup"}
+		}
+		let lType = int(try readU16(gpos, lOff))
+		let subCount = int(try readU16(gpos, lOff+4))
+		if lOff+6+subCount*2 > gpos.Len() {
+			fail FontMissing{Reason: "truncated GPOS Lookup subtables"}
+		}
+		let mut subs = []pairPosSub{}
+		if lType == 2 {
+			for s in 0..subCount {
+				let sRel = int(try readU16(gpos, lOff+6+s*2))
+				subs = subs.Append(try parsePairPos(gpos, lOff+sRel))
+			}
+		} else if lType == 9 {
+			for s in 0..subCount {
+				let sRel = int(try readU16(gpos, lOff+6+s*2))
+				let extOff = lOff + sRel
+				if extOff+8 > gpos.Len() {
+					fail FontMissing{Reason: "truncated GPOS Extension subtable"}
+				}
+				let extType = int(try readU16(gpos, extOff+2))
+				if extType == 2 {
+					let targetRel = int(try readU32(gpos, extOff+4))
+					subs = subs.Append(try parsePairPos(gpos, extOff+targetRel))
+				}
+			}
+		}
+		if subs.Len() > 0 {
+			lookups = lookups.Append(gposLookup{subs: subs})
+		}
+	}
+	let _ = numGlyphs
+	gposTable{lookups: lookups}
+}
+
+func lookupPairPos(sub pairPosSub, left uint16, right uint16) (int, bool) {
+	let (covIdx, ok) = lookupCoverage(sub.cov, left)
+	if !ok {
+		return (0, false)
+	}
+	if sub.format == uint16(1) {
+		if covIdx < 0 || covIdx >= sub.pairSets.Len() {
+			return (0, false)
+		}
+		let pairs = sub.pairSets[covIdx].pairs
+		let mut lo = 0
+		let mut hi = pairs.Len() - 1
+		for lo <= hi {
+			let mid = lo + (hi-lo)/2
+			let p = pairs[mid]
+			if right < p.second {
+				hi = mid - 1
+			} else if right > p.second {
+				lo = mid + 1
+			} else {
+				return (p.xAdv, true)
+			}
+		}
+		return (0, false)
+	}
+	if sub.format == uint16(2) {
+		let c1 = lookupClass(sub.class1, left)
+		let c2 = lookupClass(sub.class2, right)
+		if c1 < 0 || c1 >= sub.class1Count || c2 < 0 || c2 >= sub.class2Count {
+			return (0, false)
+		}
+		return (sub.classMatrix[c1*sub.class2Count+c2], true)
+	}
+	(0, false)
+}
+
+// KerningUnits returns the GPOS PairPos XAdvance adjustment in font units
+// between glyphs left and right.
+func KerningUnits(f Face, left uint16, right uint16) int {
+	let mut total = 0
+	for l in f.kern.lookups {
+		for sub in l.subs {
+			let (adj, matched) = lookupPairPos(sub, left, right)
+			if matched {
+				total = total + adj
+				break
+			}
+		}
+	}
+	total
+}
+
+// Kerning returns the GPOS PairPos XAdvance adjustment in pixels between
+// glyphs left and right at pixel size.
+func Kerning(f Face, left uint16, right uint16, size float32) float32 {
+	float32(KerningUnits(f, left, right)) * size / float32(f.UnitsPerEm)
+}

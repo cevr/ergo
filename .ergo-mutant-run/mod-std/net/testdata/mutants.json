@@ -1,0 +1,267 @@
+{
+  "about": "Mutants of std net, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "net-loopback-address-port-unbounded",
+      "origin": "wf10 STD-NET-LOOPBACK-ADDRESS-HAS-AN-ERGO-ROW",
+      "file": "std/net/loopback.ergo",
+      "decl": "loopbackAddressBody",
+      "from": "\t\tif v > 65535 {",
+      "to": "\t\tif false {",
+      "rule": "A port is a 16-bit value: 65536 and above are not an address.",
+      "killers": [
+        "std/net:law:LoopbackAddressAgreesWithGo"
+      ]
+    },
+    {
+      "name": "net-loopback-address-bracket-separator",
+      "origin": "wf10 STD-NET-LOOPBACK-ADDRESS-HAS-AN-ERGO-ROW",
+      "file": "std/net/loopback.ergo",
+      "decl": "loopbackAddressBody",
+      "from": "\t\tlet (h, p) = strings.CutOrAll(addr.Slice(1, addr.Len()), \"]:\")",
+      "to": "\t\tlet (h, p) = strings.CutOrAll(addr.Slice(1, addr.Len()), \":\")",
+      "rule": "A bracketed host ends at ']:', not at ':' when the bracket was never closed.",
+      "killers": [
+        "std/net:law:LoopbackAddressAgreesWithGo"
+      ]
+    },
+    {
+      "name": "net-loopback-address-empty-port",
+      "origin": "wf10 STD-NET-LOOPBACK-ADDRESS-HAS-AN-ERGO-ROW",
+      "file": "std/net/loopback.ergo",
+      "decl": "loopbackAddressBody",
+      "from": "\tif port == \"\" {",
+      "to": "\tif false {",
+      "rule": "An empty port is not a port.",
+      "killers": [
+        "std/net:law:LoopbackAddressAgreesWithGo"
+      ]
+    },
+    {
+      "name": "net-tcp-listen-accept-returns-the-listener-fd",
+      "origin": "wf10 STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS r1",
+      "file": "std/net/native.ergo",
+      "decl": "acceptVia",
+      "from": "\tconnOf(fd, o)",
+      "to": "\tconnOf(l.fd, o)",
+      "rule": "Accept gives the accepted connection's socket, not the listener's.",
+      "killers": [
+        "std/net:law:TCPBodiesCarryBytesAsGo"
+      ]
+    },
+    {
+      "name": "net-tcp-listen-wildcard-binds-ipv4",
+      "origin": "wf10 STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS r1",
+      "file": "std/net/native.ergo",
+      "decl": "listenOn",
+      "from": "\tlet wild = unspecified(e.ip)",
+      "to": "\tlet wild = false",
+      "rule": "An unspecified address is Go's dual-stack [::], not an IPv4 socket on 0.0.0.0.",
+      "killers": [
+        "std/net:law:TCPBodiesCarryBytesAsGo"
+      ]
+    },
+    {
+      "name": "net-tcp-listen-split-allows-colons-in-a-bare-host",
+      "origin": "wf10 STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS r1",
+      "file": "std/net/native.ergo",
+      "decl": "splitHostPort",
+      "from": "\t\tif strings.IndexByte(host, byte(':')) >= 0 {",
+      "to": "\t\tif false {",
+      "rule": "An unbracketed host with a colon is Go's 'too many colons in address'.",
+      "killers": [
+        "std/net:law:TCPBodiesCarryBytesAsGo"
+      ]
+    },
+    {
+      "name": "net-tcp-listen-port-not-range-checked",
+      "origin": "wf10 STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS r1",
+      "file": "std/net/native.ergo",
+      "decl": "lookupPort",
+      "from": "\tif port < 0 || port > 65535 {",
+      "to": "\tif port < 0 {",
+      "rule": "A port past 65535 is Go's 'invalid port', never bound.",
+      "killers": [
+        "std/net:law:TCPBodiesCarryBytesAsGo"
+      ]
+    },
+    {
+      "name": "net-tcp-listen-dial-reason-drops-the-call",
+      "origin": "wf10 STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS r1",
+      "file": "std/net/native.ergo",
+      "decl": "dialVia",
+      "from": "\t\t\tfirst = step + \": \" + os.ErrnoText(errno)",
+      "to": "\t\t\tfirst = step + \" \" + os.ErrnoText(errno)",
+      "rule": "A failed dial's reason is the system call, ': ' and the errno's text, as Go's os.SyscallError: 'connect: connection refused'.",
+      "killers": [
+        "std/net:law:TCPBodiesCarryBytesAsGo"
+      ]
+    },
+    {
+      "name": "net-tcp-listen-ipv6-zero-run-not-compressed",
+      "origin": "wf10 STD-NET-TCP-LISTEN-AND-DIAL-HAVE-NATIVE-ROWS r1",
+      "file": "std/net/native.ergo",
+      "decl": "ipv6Text",
+      "from": "\t\tif j-i >= 2 && j-i > bestLen {",
+      "to": "\t\tif false {",
+      "rule": "An IPv6 address prints its longest zero run as '::' (RFC 5952, Go's netip): [::], not [0:0:0:0:0:0:0:0].",
+      "killers": [
+        "std/net:law:TCPBodiesCarryBytesAsGo"
+      ]
+    },
+    {
+      "name": "net-unix-sockets-recv-fd-returns-the-socket",
+      "origin": "wf10 STD-NET-UNIX-SOCKETS-HAVE-NATIVE-ROWS",
+      "file": "std/net/native.ergo",
+      "decl": "recvFDsVia",
+      "from": "\t\tlet fd = o.adopt(got[i]) catch {",
+      "to": "\t\tlet fd = o.adopt(c.fd) catch {",
+      "rule": "A descriptor received is the one the message carried, not the socket it came over.",
+      "killers": [
+        "std/net:law:unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo"
+      ]
+    },
+    {
+      "name": "net-unix-sockets-close-keeps-the-path",
+      "origin": "wf10 STD-NET-UNIX-SOCKETS-HAVE-NATIVE-ROWS",
+      "file": "std/net/native.ergo",
+      "decl": "closeUnixListener",
+      "from": "\tif fd >= 0 && unlink && local != \"\" && !strings.HasPrefix(local, \"@\") {",
+      "to": "\tif false && unlink && local != \"\" && !strings.HasPrefix(local, \"@\") {",
+      "rule": "A listener NetListenUnix made unlinks its path at its first Close, as Go's does.",
+      "killers": [
+        "std/net:law:unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo"
+      ]
+    },
+    {
+      "name": "net-fd-adopt-into-conn-accepts-a-unix-socket",
+      "origin": "wf10 STD-NET-FD-ADOPT-AND-OPEN-HAVE-NATIVE-ROWS",
+      "file": "std/net/native.ergo",
+      "decl": "intoConn",
+      "from": "\tif k == fdTCP() || k == fdPacket() {",
+      "to": "\tif k == fdTCP() || k == fdPacket() || k == fdUnix() {",
+      "rule": "IntoConn refuses a Unix socket's descriptor, as Go's FD.IntoConn does: a Unix one is UnixConnFromFD's.",
+      "killers": [
+        "std/net:law:unixCase.FDIntoKeepsTheSocketAsGo"
+      ]
+    },
+    {
+      "name": "net-confine-unix-allows-abstract-socket",
+      "origin": "wf10 STD-NET-CONFINE-UNIX-BODY-AGREES-WITH-GO",
+      "file": "std/net/confine.ergo",
+      "decl": "confineUnixVia",
+      "from": "\tif strings.HasPrefix(path, \"@\") || strings.IndexByte(path, 0) >= 0 {",
+      "to": "\tif false && (strings.HasPrefix(path, \"@\") || strings.IndexByte(path, 0) >= 0) {",
+      "rule": "NetConfineUnix refuses a Unix socket path in the abstract namespace, written with a leading @.",
+      "killers": [
+        "std/net:law:confineUnixCase.ConfineUnixAgreesWithGo"
+      ]
+    },
+    {
+      "name": "net-unix-sendmsg-prepends-frame-header",
+      "origin": "STD-HOST-EXTERNS-TERM-POLL-UNIX-RAW-AND-SHM r1",
+      "file": "std/net/native.ergo",
+      "decl": "sendMsgVia",
+      "from": "\tlet msg = data\n",
+      "to": "\tlet msg = \"\\x00\\x00\\x00\\x00\" + data\n",
+      "rule": "SendMsg writes the exact unframed bytes with no 4-byte length prefix (UnixSendAndRecvMsgUnframedWithFDs).",
+      "killers": [
+        "std/net:law:unixCase.UnixSendAndRecvMsgUnframedWithFDs"
+      ]
+    },
+    {
+      "name": "net-unix-listen-unconfined",
+      "origin": "STD-NET-UNIX",
+      "file": "std/net/unix.ergo",
+      "decl": "ListenUnix",
+      "from": "\tlet p = if h.root == \"\" {",
+      "to": "\tlet p = if true || h.root == \"\" {",
+      "rule": "NewTestUnixHost ListenUnix confines socket paths to the test folder rather than passing unconfined paths directly.",
+      "killers": [
+        "std/net:law:unixConfinedNetwork.UnixOutsideIsDenied"
+      ]
+    },
+    {
+      "name": "net-unix-dial-unconfined",
+      "origin": "STD-NET-UNIX",
+      "file": "std/net/unix.ergo",
+      "decl": "DialUnix",
+      "from": "\tlet p = if h.root == \"\" {",
+      "to": "\tlet p = if true || h.root == \"\" {",
+      "rule": "NewTestUnixHost DialUnix confines socket paths to the test folder rather than passing unconfined paths directly.",
+      "killers": [
+        "std/net:law:unixConfinedNetwork.UnixOutsideIsDenied"
+      ]
+    },
+    {
+      "name": "net-unix-unixhost-allows-tcp-listen",
+      "origin": "STD-NET-UNIX",
+      "file": "std/net/net.ergo",
+      "decl": "Listen",
+      "from": "\tif !h.tcp { return Denied{Addr: addr} }",
+      "to": "\tif false { return Denied{Addr: addr} }",
+      "rule": "NewTestUnixHost grants only Unix domain sockets inside its folder and denies TCP Listen with Denied.",
+      "killers": [
+        "std/net:law:unixConfinedNetwork.UnixOutsideIsDenied"
+      ]
+    },
+    {
+      "name": "net-unix-unixhost-allows-tcp-dial",
+      "origin": "STD-NET-UNIX",
+      "file": "std/net/net.ergo",
+      "decl": "Dial",
+      "from": "\tif !h.tcp { return Denied{Addr: addr} }",
+      "to": "\tif false { return Denied{Addr: addr} }",
+      "rule": "NewTestUnixHost grants only Unix domain sockets inside its folder and denies TCP Dial with Denied.",
+      "killers": [
+        "std/net:law:unixConfinedNetwork.UnixOutsideIsDenied"
+      ]
+    },
+    {
+      "name": "net-memory-fd-is-sent-to-the-kernel",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
+      "file": "std/net/native.ergo",
+      "decl": "nativeSentNum",
+      "from": "\t\t-1",
+      "to": "\t\tfd(f)",
+      "rule": "A live memory FD's number never reaches sendmsg: SendFDs on a host socket refuses it with \"use of closed FD\", as Go's host does (a pipe FD has no file).",
+      "killers": [
+        "std/net:law:AMemoryFDNeverReachesTheKernel"
+      ]
+    },
+    {
+      "name": "net-memory-fd-mixed-list-sends-the-real-ones",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
+      "file": "std/net/native.ergo",
+      "decl": "sendMsgVia",
+      "from": "\t\t\tfail Failed{Reason: \"use of closed FD\"}",
+      "to": "\t\t\tbreak",
+      "rule": "A list holding a memory FD sends nothing: the real descriptors before it are not sent before the refusal.",
+      "killers": [
+        "std/net:law:AMemoryFDNeverReachesTheKernel"
+      ]
+    },
+    {
+      "name": "net-memory-fd-close-keeps-the-end",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
+      "file": "std/net/native.ergo",
+      "from": "\t\tm.End.Ops.FdClose(m.End.H)",
+      "to": "\t\tlet _ = m.End.H",
+      "rule": "A memory FD's Close releases its end's reference in the memory network, as Go's FD.Close does (releaseLocked).",
+      "killers": [
+        "std/net:law:MemoryFDsLeaveNoHandleOpenWithTheirClose"
+      ]
+    },
+    {
+      "name": "net-memory-fd-into-listener-takes-the-wrong-kind",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
+      "file": "std/net/native.ergo",
+      "from": "\t\tlet (h, addr) = try m.End.Ops.FdIntoListener(m.End.H)",
+      "to": "\t\tlet (h, addr) = try m.End.Ops.FdIntoUnixListener(m.End.H)",
+      "rule": "IntoListener on a memory FD converts only an FD of a TCP listener, as Go's does; another kind fails and is released.",
+      "killers": [
+        "std/net:law:MemoryFDsLeaveNoHandleOpenWithTheirClose"
+      ]
+    }
+  ]
+}

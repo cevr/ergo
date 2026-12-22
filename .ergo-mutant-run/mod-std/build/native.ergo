@@ -1,0 +1,17 @@
+// The native bodies of build's Go-bound questions
+// (docs/specs/native-backend/std-externs.md): a built program is never in
+// a fold and knows no value at build time, so each is false, as
+// runtime/v1's bodies are outside the evaluator.
+
+func inFoldBody() bool { false }
+
+func knownBody[T](x T) bool { false }
+
+func holeBody[T](x T) bool { false }
+
+// BuiltAnswersAgree: in a built program the bodies answer as runtime/v1
+// does.
+law BuiltAnswersAgree(s string, n int) {
+	assert "\(inFoldBody()) \(knownBody(s)) \(holeBody(n))" == "\(InFold()) \(Known(s)) \(Hole(n))"
+	true
+}

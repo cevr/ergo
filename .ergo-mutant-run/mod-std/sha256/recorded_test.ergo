@@ -1,0 +1,105 @@
+// Go's crypto/sha256 answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1,
+// whose text is in that unit's round request. The inputs are an authored
+// list of lengths 0 to 300 and five long repeated-byte texts; the answers
+// are Go's Sum256 digests.
+
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+func recordedHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+func recordedHexText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	let mut b = MakeSlice[byte](0)
+	for i in 0..s.Len()/2 {
+		b = b.Append(byte(recordedHexDigit(s[2*i])*16 + recordedHexDigit(s[2*i+1])))
+	}
+	b.Text()
+}
+
+func recordedRepeatByte(v byte, n int) string {
+	let mut b = MakeSlice[byte](n)
+	for _ in 0..n {
+		b = b.Append(v)
+	}
+	b.Text()
+}
+
+func recordedParseInt(s string) int {
+	let neg = s.Len() > 0 && s[0] == '-'
+	let mut i = if neg { 1 } else { 0 }
+	let mut v = 0
+	for i < s.Len() {
+		v = v*10 + int(s[i]-'0')
+		i = i + 1
+	}
+	if neg { -v } else { v }
+}
+
+// recordedDigestHolds: the direct body, the public Sum and the native
+// hasher (all at once and in two writes) give the recorded Go digest.
+func recordedDigestHolds(text string, wantHex string) bool {
+	let want = recordedHexText(wantHex)
+	let b = strings.Bytes(text)
+	let d = sum256(b)
+	if strings.FromBytes(d[:]) != want {
+		return false
+	}
+	if Sum(text) != want {
+		return false
+	}
+	let mut h = newHasher()
+	write(&h, text)
+	if digest(h) != want {
+		return false
+	}
+	let cut = text.Len() / 2
+	let mut h2 = newHasher()
+	write(&h2, text[0:cut])
+	write(&h2, text[cut:text.Len()])
+	digest(h2) == want
+}
+
+func recordedLineHolds(f []string) bool {
+	if f[0] == "d" {
+		let n = recordedParseInt(f[1])
+		let text = recordedHexText(f[2])
+		return text.Len() == n && recordedDigestHolds(text, f[3])
+	}
+	if f[0] == "l" {
+		let v = byte(recordedHexDigit(f[1][0])*16 + recordedHexDigit(f[1][1]))
+		let n = recordedParseInt(f[2])
+		return recordedDigestHolds(recordedRepeatByte(v, n), f[3])
+	}
+	false
+}
+
+// AgreesWithRecordedGo: sum256, Sum and the native hasher answer as Go's
+// sha256.Sum256 did on every recorded input: lengths 0 to 300 and five
+// long repeated-byte texts.
+law AgreesWithRecordedGo() {
+	let lines = strings.Split(recordedAnswers, "\n")
+	let mut seen = 0
+	for line in lines {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		assert recordedLineHolds(f)
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}

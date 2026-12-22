@@ -1,0 +1,436 @@
+import codec
+import content
+import json
+import strconv
+import strings
+
+// JSONC is the content mapper of a .jsonc file, for an ergo.mod line
+// "map *.jsonc datafile.JSONC": std json's ParseJSONC gives the strict
+// JSON text of the file, which is read into a datafileTree (datafileTreeOf) and emitted
+// (datafileEmit), its package's Value the whole file. A UTF-8 byte order mark
+// before the text is passed over. A text that is not one JSONC value is
+// one Error at its byte in the file, its line and column in the message,
+// and no source; a collision's Error stands at the key in the file. The
+// syntax error is (content-mappers.md, Data files 6).
+func JSONC(input content.ContentInput) content.MappedErgo {
+	let skip = jsonMark(input.Bytes)
+	let text = input.Bytes.Text()[skip:]
+	let strict = json5StrictC(text) catch {
+	case json.Malformed as m:
+		return jsonFailed(input.Bytes, skip+m.Offset, m.Reason)
+	}
+	json5Mapped(input, strict, skip)
+}
+
+// JSON5 is the content mapper of a .json5 file, for an ergo.mod line
+// "map *.json5 datafile.JSON5": std json's ParseJSON5 gives the strict
+// JSON text of the file, which is read into a datafileTree (datafileTreeOf) and emitted
+// (datafileEmit), its package's Value the whole file. A UTF-8 byte order mark
+// before the text is passed over. A text that is not one JSON5 value is
+// one Error at its byte in the file, its line and column in the message,
+// and no source; a collision's Error stands at the key in the file. The
+// syntax error is (content-mappers.md, Data files 6).
+func JSON5(input content.ContentInput) content.MappedErgo {
+	let skip = jsonMark(input.Bytes)
+	let text = input.Bytes.Text()[skip:]
+	let strict = json5Strict5(text) catch {
+	case json.Malformed as m:
+		return jsonFailed(input.Bytes, skip+m.Offset, m.Reason)
+	}
+	json5Mapped(input, strict, skip)
+}
+
+// json5StrictC is text as strict JSON text by ParseJSONC.
+func json5StrictC(text string) string fails json.Malformed {
+	try json.ParseJSONC(text, 0, 0)
+}
+
+// json5Strict5 is text as strict JSON text by ParseJSON5.
+func json5Strict5(text string) string fails json.Malformed {
+	try json.ParseJSON5(text, 0, 0)
+}
+
+// json5Mapped reads strict JSON text as a datafileTree and emits it for input's
+// target, its spans covering the whole original input.
+func json5Mapped(input content.ContentInput, strict string, skip int) content.MappedErgo {
+	let r = json.Open(strict, 0, 0) catch {
+	case json.Malformed as m:
+		return jsonFailed(input.Bytes, skip, m.Reason)
+	}
+	let t = datafileTreeOf(r) catch {
+	case codec.WireWrongKind as w:
+		return jsonFailed(input.Bytes, skip, w.Path+": "+w.Want)
+	}
+	let whole = input.Bytes.Text()
+	let mapped = emitTree(input.Target, t, func(key string) content.SourceSpan {
+		json5KeySpan(whole, key)
+	})
+	let mut entries = []content.SpanMapping{}
+	for e in mapped.Spans.Entries {
+		entries = entries.Append(content.SpanMapping{..e, Source: content.NewSpan(uint32(0), uint32(input.Bytes.Len()))})
+	}
+	content.MappedErgo{..mapped, Spans: content.SourceSpanMap{Entries: entries}}
+}
+
+// json5KeySpan is where key stands in whole: its canonical quoted
+// spelling first, then a JSON5 key token (single-quoted or unquoted)
+// that decodes to key, or the start of the file when it is not found.
+func json5KeySpan(whole string, key string) content.SourceSpan {
+	let quoted = strconv.Quote(key)
+	let at = strings.Index(whole, quoted)
+	if at >= 0 {
+		return content.NewSpan(uint32(at), uint32(at+quoted.Len()))
+	}
+	json5LocateKey(whole, key)
+}
+
+// json5Space is where the white space and comments of JSON5 end from i.
+func json5Space(s string, from int) int {
+	let mut i = from
+	let mut more = true
+	for more && i < s.Len() {
+		let c = s[i]
+		if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == byte(11) || c == byte(12) {
+			i = i + 1
+		} else if c == byte(0xEF) && i+2 < s.Len() && s[i+1] == byte(0xBB) && s[i+2] == byte(0xBF) {
+			i = i + 3
+		} else if c == '/' && i+1 < s.Len() && s[i+1] == '/' {
+			i = i + 2
+			for i < s.Len() && s[i] != '\n' && s[i] != '\r' {
+				i = i + 1
+			}
+		} else if c == '/' && i+1 < s.Len() && s[i+1] == '*' {
+			i = i + 2
+			let mut closed = false
+			for i+1 < s.Len() && !closed {
+				if s[i] == '*' && s[i+1] == '/' {
+					i = i + 2
+					closed = true
+				} else {
+					i = i + 1
+				}
+			}
+			if !closed {
+				i = s.Len()
+			}
+		} else {
+			more = false
+		}
+	}
+	i
+}
+
+// json5IdentByte reports whether c may stand in a JSON5 identifier.
+func json5IdentByte(c byte, first bool) bool {
+	if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$' || c == '\\' || c >= byte(0x80) {
+		return true
+	}
+	if !first && c >= '0' && c <= '9' {
+		return true
+	}
+	false
+}
+
+// json5LocateKey finds the first JSON5 key token in whole that decodes to
+// key: a single- or double-quoted string or an unquoted identifier before
+// a colon.
+func json5LocateKey(whole string, key string) content.SourceSpan {
+	let want = json.AppendQuoted([]byte{}, key, false).Text()
+	let mut i = json5Space(whole, 0)
+	for i < whole.Len() {
+		let start = i
+		let c = whole[i]
+		if c == '"' || c == '\'' {
+			let quote = c
+			i = i + 1
+			for i < whole.Len() {
+				let q = whole[i]
+				i = i + 1
+				if q == quote {
+					break
+				}
+				if q == '\\' && i < whole.Len() {
+					i = i + 1
+				}
+			}
+			let token = whole[start:i]
+			let after = json5Space(whole, i)
+			if after < whole.Len() && whole[after] == ':' {
+				let decoded = json.ParseJSON5(token, 0, 0) catch {
+				case _:
+					""
+				}
+				if decoded == want {
+					return content.NewSpan(uint32(start), uint32(i))
+				}
+			}
+			i = json5Space(whole, after)
+		} else if json5IdentByte(c, true) {
+			i = i + 1
+			for i < whole.Len() && json5IdentByte(whole[i], false) {
+				i = i + 1
+			}
+			let token = whole[start:i]
+			let after = json5Space(whole, i)
+			if after < whole.Len() && whole[after] == ':' && token == key {
+				return content.NewSpan(uint32(start), uint32(i))
+			}
+			i = json5Space(whole, after)
+		} else if c == '/' {
+			let skipped = json5Space(whole, i)
+			if skipped == i {
+				i = i + 1
+			} else {
+				i = skipped
+			}
+		} else {
+			i = i + 1
+			i = json5Space(whole, i)
+		}
+	}
+	content.NewSpan(uint32(0), uint32(0))
+}
+
+// json5TextTree is the canonical JSON text of t, for the laws' reference
+// input.
+func json5TextTree(t datafileTree) string {
+	match t {
+	case datafileNull:
+		"null"
+	case datafileBool as b:
+		if b.Value {
+			"true"
+		} else {
+			"false"
+		}
+	case datafileInt as n:
+		strconv.Itoa(n.Value)
+	case datafileFloat as f:
+		json.Encode(json.Codec[float64]{MaxBytes: 0, MaxDepth: 0}, f.Value)
+	case datafileText as s:
+		json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s.Value)
+	case datafileList as l:
+		let mut out = "["
+		for i, item in l.Items {
+			if i > 0 {
+				out = out + ","
+			}
+			out = out + json5TextTree(item)
+		}
+		out + "]"
+	case datafileObject as o:
+		let mut out = "{"
+		for i, m in o.Members {
+			if i > 0 {
+				out = out + ","
+			}
+			out = out + json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, m.Key) + ":" + json5TextTree(m.Value)
+		}
+		out + "}"
+	}
+}
+
+// json5Input is the content input of a text for target.
+func json5Input(text string) content.ContentInput {
+	content.ContentInput{
+		Target:     "drawn",
+		Origin:     content.FileAsset{Path: "./drawn.json", Package: "main"},
+		MediaKind:  "json",
+		Bytes:      text.Bytes(),
+		Companions: []content.CompanionAsset{},
+	}
+}
+
+// json5SameOutcome is whether two mappings have the same source and the
+// same diagnostics' codes and messages, their spans aside.
+func json5SameOutcome(a content.MappedErgo, b content.MappedErgo) bool {
+	if a.Source != b.Source || a.Diags.Len() != b.Diags.Len() {
+		return false
+	}
+	for i, d in a.Diags {
+		if d.Code != b.Diags[i].Code || d.Message != b.Diags[i].Message {
+			return false
+		}
+	}
+	true
+}
+
+// json5CommentAt is s with a /*c*/ or //c comment added at a drawn token
+// boundary of the JSON text, before the first token, after a comma or
+// colon, or after the last token.
+func json5CommentAt(s string, seed int) string {
+	let k = if seed < 0 { -seed } else { seed }
+	let mut seps = 0
+	let mut i = 0
+	for i < s.Len() {
+		let c = s[i]
+		if c == '"' {
+			i = i + 1
+			for i < s.Len() {
+				let q = s[i]
+				i = i + 1
+				if q == '"' {
+					break
+				}
+				if q == '\\' && i < s.Len() {
+					i = i + 1
+				}
+			}
+		} else {
+			if c == ',' || c == ':' {
+				seps = seps + 1
+			}
+			i = i + 1
+		}
+	}
+	let positions = seps + 2
+	let want = k % positions
+	let comment = if (k/positions)%2 == 0 { "/*c*/" } else { "//c\n" }
+	if want == 0 {
+		return comment + s
+	}
+	if want == positions-1 {
+		return s + comment
+	}
+	let mut idx = 1
+	let mut at = s.Len()
+	let mut j = 0
+	let mut done = false
+	for j < s.Len() && !done {
+		let c = s[j]
+		if c == '"' {
+			j = j + 1
+			for j < s.Len() {
+				let q = s[j]
+				j = j + 1
+				if q == '"' {
+					break
+				}
+				if q == '\\' && j < s.Len() {
+					j = j + 1
+				}
+			}
+		} else {
+			let next = j + 1
+			if c == ',' || c == ':' {
+				if idx == want {
+					at = next
+					done = true
+				}
+				idx = idx + 1
+			}
+			j = next
+		}
+	}
+	if at <= 0 {
+		comment + s
+	} else if at >= s.Len() {
+		s + comment
+	} else {
+		s[0:at] + comment + s[at:s.Len()]
+	}
+}
+
+// json5SingleQuotes is s with every double-quoted JSON string written as
+// a single-quoted JSON5 string, still spelling the same string.
+func json5SingleQuotes(s string) string {
+	let mut out = ""
+	let mut i = 0
+	for i < s.Len() {
+		let c = s[i]
+		if c != '"' {
+			out = out + s[i:i+1]
+			i = i + 1
+		} else {
+			let start = i + 1
+			i = i + 1
+			for i < s.Len() {
+				let q = s[i]
+				if q == '"' {
+					break
+				}
+				if q == '\\' && i+1 < s.Len() {
+					i = i + 2
+				} else {
+					i = i + 1
+				}
+			}
+			let end = i
+			i = i + 1
+			out = out + "'"
+			let mut j = start
+			for j < end {
+				let b = s[j]
+				if b == '\\' && j+1 < end {
+					out = out + s[j:j+2]
+					j = j + 2
+				} else if b == '\'' {
+					out = out + "\\'"
+					j = j + 1
+				} else {
+					out = out + s[j:j+1]
+					j = j + 1
+				}
+			}
+			out = out + "'"
+		}
+	}
+	out
+}
+
+// JSONCMapsAsTheJSONOfItsValue: for a drawn value, JSONC over the JSON
+// text of the value gives the Source JSON gives, and so does JSONC over
+// the text with a comment added at a drawn place or a byte order mark
+// before it.
+law JSONCMapsAsTheJSONOfItsValue(g datafileGen, seed int) {
+	let canonical = json5TextTree(datafileDraw(g))
+	let want = JSON(json5Input(canonical))
+	let plain = JSONC(json5Input(canonical))
+	if !json5SameOutcome(plain, want) {
+		return false
+	}
+	let commented = JSONC(json5Input(json5CommentAt(canonical, seed)))
+	if !json5SameOutcome(commented, want) {
+		return false
+	}
+	let bom = JSONC(json5Input("\uFEFF" + canonical))
+	json5SameOutcome(bom, want)
+}
+
+// JSON5MapsAsTheJSONOfItsValue: for a drawn value, JSON5 over the JSON
+// text of the value gives the Source JSON gives, and so does JSON5 over
+// the text with a comment added at a drawn place, over the same text
+// with single-quoted strings, or with a byte order mark before it.
+law JSON5MapsAsTheJSONOfItsValue(g datafileGen, seed int) {
+	let canonical = json5TextTree(datafileDraw(g))
+	let want = JSON(json5Input(canonical))
+	let plain = JSON5(json5Input(canonical))
+	if !json5SameOutcome(plain, want) {
+		return false
+	}
+	let commented = JSON5(json5Input(json5CommentAt(canonical, seed)))
+	if !json5SameOutcome(commented, want) {
+		return false
+	}
+	let quoted = JSON5(json5Input(json5SingleQuotes(json5CommentAt(canonical, seed+1))))
+	if !json5SameOutcome(quoted, want) {
+		return false
+	}
+	let bom = JSON5(json5Input("\uFEFF" + canonical))
+	json5SameOutcome(bom, want)
+}
+
+// JSON5FindsASingleQuotedKey: a drawn key written as a single-quoted
+// JSON5 key is found at its token, since json5LocateKey's quoting of the
+// key is the strict text ParseJSON5 gives the token: Encode's quoting of
+// a string (no HTML escapes), with an HTML byte, a quote, a backslash, a
+// control byte and a byte past ASCII among the key's bytes.
+law JSON5FindsASingleQuotedKey(drawn []uint8) {
+	let pieces = []string{"a", "<", ">", "&", "é", "'", "\"", "\\", "\n", " "}
+	let mut key = "<"
+	for b in drawn {
+		key = key + pieces[int(b)%pieces.Len()]
+	}
+	let token = json5SingleQuotes(json.AppendQuoted([]byte{}, key, false).Text())
+	json5LocateKey("{"+token+": 1}", key) == content.NewSpan(uint32(1), uint32(1+token.Len()))
+}

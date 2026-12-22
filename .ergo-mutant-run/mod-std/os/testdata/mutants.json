@@ -1,0 +1,182 @@
+{
+  "about": "Mutants of std os, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "os-userdir-ignores-xdg",
+      "origin": "wf10 NB2-FRONT-POLY r4 (os native bodies)",
+      "file": "std/os/self.ergo",
+      "decl": "userDir",
+      "from": "\tif xdg == \"\" {\n",
+      "to": "\tif true {\n",
+      "rule": "On Unix an absolute $XDG_CACHE_HOME or $XDG_CONFIG_HOME is the directory, as Go's os.UserCacheDir and UserConfigDir.",
+      "killers": [
+        "std/os:law:UserDirFollowsGo"
+      ]
+    },
+    {
+      "name": "os-userdir-darwin-as-unix",
+      "origin": "wf10 NB2-FRONT-POLY r4 (os native bodies)",
+      "file": "std/os/self.ergo",
+      "decl": "userDir",
+      "from": "\tif goos == \"darwin\" {\n",
+      "to": "\tif goos == \"plan9\" {\n",
+      "rule": "On darwin the directory is $HOME/Library/..., whatever $XDG_* says.",
+      "killers": [
+        "std/os:law:UserDirFollowsGo"
+      ]
+    },
+    {
+      "name": "os-num-cpu-floor-drops-to-zero",
+      "origin": "wf10 STD-OS-NUM-CPU-REPLACES-IMPORT-GO-RUNTIME r1",
+      "file": "std/os/os.ergo",
+      "decl": "numCPUFloor",
+      "from": "\tif n < 1 { 1 } else { n }\n",
+      "to": "\tif n < 1 { 0 } else { n }\n",
+      "rule": "NumCPU answers at least one processor: a failed or empty affinity mask counts none, and Go's runtime.NumCPU promises at least one.",
+      "killers": [
+        "std/os:law:NumCPUIsAtLeastOne"
+      ]
+    },
+    {
+      "name": "os-home-body-ignores-home",
+      "origin": "wf10 NB2-FRONT-POLY r4 (os native bodies)",
+      "file": "std/os/self.ergo",
+      "decl": "homeDirWith",
+      "from": "\tlet home = getenv(\"HOME\")\n",
+      "to": "\tlet home = getenv(\"USER\")\n",
+      "rule": "HomeDir is $HOME, as Go's os.UserHomeDir on Unix.",
+      "killers": [
+        "std/os:law:SelfAgreesWithGo"
+      ]
+    },
+    {
+      "name": "os-exit-status-zero-fails",
+      "origin": "wf10 STD-OS-EXIT-STATUS-DROPS-IMPORT-GO-OS-IN-ENTRIES",
+      "file": "std/os/os.ergo",
+      "decl": "ExitStatus",
+      "from": "\tif code == 0 {\n",
+      "to": "\tif code != 0 {\n",
+      "rule": "ExitStatus returns for code 0 and fails Exit for every non-zero code (law ExitStatusReturnsZeroAndMapsNonZeroToCode).",
+      "killers": [
+        "std/os:law:ExitStatusReturnsZeroAndMapsNonZeroToCode"
+      ]
+    },
+    {
+      "name": "os-exit-status-out-of-range-clamps-wrong",
+      "origin": "wf10 STD-OS-EXIT-STATUS-DROPS-IMPORT-GO-OS-IN-ENTRIES",
+      "file": "std/os/os.ergo",
+      "decl": "ExitStatus",
+      "from": "\t\treturn Exit{Code: 1, Message: \"\"}\n",
+      "to": "\t\treturn Exit{Code: 2, Message: \"\"}\n",
+      "rule": "A computed status no Code admits (126, 127, 128, 193, 255, -5) fails Exit{Code: 1, Message: \"\"}, not another Code (law ExitStatusReturnsZeroAndMapsNonZeroToCode).",
+      "killers": [
+        "std/os:law:ExitStatusReturnsZeroAndMapsNonZeroToCode"
+      ]
+    },
+    {
+      "name": "std1a-refined-exit-field",
+      "origin": "STD1a",
+      "file": "std/os/os.ergo",
+      "from": "extern go github.com/cevr/ergo/runtime/v1.Code type Code int where (1 <= it && it <= 125) || (129 <= it && it <= 192)",
+      "to": "extern go github.com/cevr/ergo/runtime/v1.Code type Code int where (0 <= it && it <= 192)",
+      "rule": "Exit's Code field accepts only values of its refined failure-status type: ParseCode admits exactly 1..125 and 129..192 (never 0, never 126..128), and an Exit built from a parsed status carries it as a Code (law ExitCodeIsRefined).",
+      "killers": [
+        "std/os:law:ExitCodeIsRefined"
+      ],
+      "anchor": {
+        "tests": [
+          "std/os:law:ExitCodeIsRefined"
+        ]
+      }
+    },
+    {
+      "name": "os-test-source-names-the-flag",
+      "origin": "wf10 NB2-CODEC-LAW-FIXTURES-LOAD-REAL-STD",
+      "file": "std/os/os.ergo",
+      "decl": "sourceOf",
+      "from": "\t\t\treturn args[i+1]\n",
+      "to": "\t\t\treturn args[i]\n",
+      "rule": "TestSource is the value that follows --source among the process's arguments, not the flag itself; with the flag a test that climbs from its source (fs.NewTestStd) finds no std. (law fs testStdCheck.TestStdConfinesToStdAndRefusesEscape)",
+      "killers": [
+        "std/fs:law:testStdCheck.TestStdConfinesToStdAndRefusesEscape"
+      ]
+    },
+    {
+      "name": "os-test-environ-disagrees",
+      "origin": "wf10 STD-EXEC-ENV",
+      "file": "std/os/confined.ergo",
+      "from": "\t\t\tenv[key] = v.Value\n",
+      "to": "\t\t\tenv[key] = v.Value + \"x\"\n",
+      "rule": "Environ gives each variable with the value Getenv reads (law Process.EnvironAgreesWithGetenv under onTestHost).",
+      "killers": [
+        "std/os:law:Process.EnvironAgreesWithGetenv under onTestHost"
+      ],
+      "anchor": {
+        "tests": [
+          "std/os:law:Process.EnvironAgreesWithGetenv under onTestHost"
+        ]
+      }
+    },
+    {
+      "name": "gapos-host-getwd-fixed",
+      "origin": "wf10 gap-os",
+      "file": "std/os/os.ergo",
+      "from": "\ttry hostGetwd(h)\n}",
+      "to": "\t\"/\"\n}",
+      "rule": "os.Host's Getwd is the directory the process runs in (law GetwdAgreesWithGo).",
+      "killers": [
+        "std/os:law:osHostGetwd.GetwdAgreesWithGo under onTestHostGetwd"
+      ],
+      "anchor": {
+        "tests": [
+          "std/os:law:osHostGetwd.GetwdAgreesWithGo under onTestHostGetwd"
+        ]
+      }
+    },
+    {
+      "name": "os-test-source-is-empty",
+      "origin": "wf10 ERGO-SELF-NAMES-THE-SOURCE-TO-A-TESTAMBIENT-CASE-AS-THE-GO-ROUTES-RUNNER r1",
+      "file": "std/os/os.ergo",
+      "decl": "sourceOf",
+      "from": "\t\t\treturn args[i+1]\n",
+      "to": "\t\t\treturn \"\"\n",
+      "rule": "os.TestSource is the source the runner named for the run (--source), on both routes (law TestSourceIsTheRunsSource).",
+      "killers": [
+        "std/os:law:osSourceCheck.TestSourceIsTheRunsSource"
+      ],
+      "anchor": {
+        "tests": [
+          "std/os:law:osSourceCheck.TestSourceIsTheRunsSource"
+        ]
+      }
+    },
+    {
+      "name": "os-test-source-folder-is-the-source-as-written",
+      "origin": "wf10 ERGO-SELF-NAMES-THE-SOURCE-TO-A-TESTAMBIENT-CASE-AS-THE-GO-ROUTES-RUNNER r1",
+      "file": "std/os/os.ergo",
+      "decl": "TestSourceFolder",
+      "from": "\tfilepath.Join([]string{wd, src})\n",
+      "to": "\tsrc\n",
+      "rule": "os.TestSourceFolder is the runner's source spelled absolutely from the runner's work directory: a TestAmbient case's relative paths are its folder's (law TestSourceFolderIsTheSourceAbsolutely).",
+      "killers": [
+        "std/os:law:osSourceCheck.TestSourceFolderIsTheSourceAbsolutely"
+      ],
+      "anchor": {
+        "tests": [
+          "std/os:law:osSourceCheck.TestSourceFolderIsTheSourceAbsolutely"
+        ]
+      }
+    },
+    {
+      "name": "os-test-source-import-path-is-the-work-directory",
+      "origin": "wf10 STD-FS-TESTSTD-CONFINES-LAW-HOLDS-ON-MAIN; moved from std/fs's fs-test-std-import-path-source by wf10 ERGO-SELF-NAMES-THE-SOURCE-TO-A-TESTAMBIENT-CASE-AS-THE-GO-ROUTES-RUNNER r1",
+      "file": "std/os/os.ergo",
+      "decl": "TestSourceFolder",
+      "from": "\tif byPath {\n\t\treturn wd\n\t}\n",
+      "to": "\tif byPath {\n\t\treturn src\n\t}\n",
+      "rule": "A source named by import path (ergo test std:fs) is no folder: NewTestStd climbs from the work directory, so it finds std instead of falling to the case's empty folder (e987e6e849 climbed from \"std:fs\" and found none). (law TestStdConfinesToStdAndRefusesEscape as ergo test std:fs runs it)",
+      "killers": [],
+      "gap": "go-tree: internal/stage0/stdlib/pkgs:TestStdFSScanLawsRun; goes with the Go"
+    }
+  ]
+}
