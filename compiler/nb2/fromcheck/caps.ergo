@@ -1971,11 +1971,12 @@ func lawTakesItsOwner(pb mut Pb, pkg int, fn int, f expr.Fn, c capRef) bool fail
 
 // capsLawPassesOwner is whether a call in the body of the member law f of
 // package pkg, or in a function literal there, passes the owner capability
-// c: its callee's row lists c as declared, whatever the callee does with it,
-// a row argument the call binds holds c, or the function value it calls has
-// c in its row. A helper may use c only in a function value it hands on
-// (std/code's exchangeSwaps), which no footprint charges to the law, and
-// the call passes c all the same (capArgs).
+// c: the type the checker gave what it calls (a function or method, a
+// generic one at the row argument the call binds, a function value) lists c
+// in its needs row, whatever the callee does with it. A helper may use c
+// only in a function value it hands on (std/code's exchangeSwaps), which no
+// footprint charges to the law, and the call passes c all the same
+// (capArgs).
 func capsLawPassesOwner(pb mut Pb, pkg int, f expr.Fn, c capRef) bool fails Refused {
 	let body = match dense.Unpack(f.Body) {
 	case option.Some as b:
@@ -1991,23 +1992,14 @@ func capsLawPassesOwner(pb mut Pb, pkg int, f expr.Fn, c capRef) bool fails Refu
 		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
 		stack = stack[0 : stack.Len()-1]
 		if syntax.KindOf(tr, x) == syntax.KCallExpr {
-			let at = bind.PNodeOf(d.K.Ps, f.File, x)
-			let mut rows = []dense.ID[store.TKey]{}
-			let ix = dense.SideOf(sd.callAt, at)
-			if ix > 0 {
-				rows = rows.Concat(capsSigRow(d.S, d.T.Calls[ix-1].Callee.Sig))
-			}
-			let ii = dense.SideOf(sd.instAt, at)
-			if ii > 0 {
-				rows = rows.Concat(d.T.Insts[ii-1].Args)
-			}
+			let mut row = []dense.ID[store.TKey]{}
 			match dense.Unpack(dense.SideOf(sd.types, bind.PNodeOf(d.K.Ps, f.File, syntax.CallExprOf(tr, x).Fun))) {
 			case option.Some as t:
-				rows = rows.Concat(capsSigRow(d.S, t.Value))
+				row = capsSigRow(d.S, t.Value)
 			case option.None:
 			}
-			for row in rows {
-				for t in capMembers(d.S, row) {
+			for r in row {
+				for t in capMembers(d.S, r) {
 					// A member of another kind (a row variable) is not the
 					// owner, and reading it is no refusal.
 					let m = capOf(pb, pkg, t) catch {
@@ -2037,14 +2029,15 @@ func capsSigRow(s store.Store, sig dense.ID[store.TKey]) []dense.ID[store.TKey] 
 // capsOwnerLawSrc is an operation type Cell whose member laws pass Cell in
 // each way a call does: to a helper that hands it on in a function value
 // (first in a branch, then after it), to one that lists it and does not use
-// it, as a row argument, and to a function value.
-let capsOwnerLawSrc = "type Cell {\n\tLow() int,\n\tGet() int,\n\n\tlaw Handed(k int) {\n\t\tif k % 2 == 0 {\n\t\t\tif !handed(k) {\n\t\t\t\treturn false\n\t\t\t}\n\t\t}\n\t\thanded(k) && listed()\n\t},\n\tlaw Listed(k int) { listed() && Get() > k },\n\tlaw Bound(k int) { runs(func() bool needs Cell { Cell.Get() > k }) },\n\tlaw Valued(k int) {\n\t\tlet f = handed\n\t\tf(k)\n\t},\n}\n\nfunc asks(f func() bool needs Cell) bool needs Cell { f() }\n\nfunc handed(k int) bool needs Cell { asks(func() bool needs Cell { Cell.Get() > k }) }\n\nfunc listed() bool needs Cell { true }\n\nfunc runs[R](f func() bool needs R) bool needs R { f() }\n\ntype Mem { base int } implements Cell\n\nfunc Low(m Mem) int { m.base - 1000 }\n\nfunc Get(m Mem) int { m.base }\n\nfunc Main(argc int) int { argc }\n"
+// it, as a row argument (of a function here and of an import's), to a
+// method, and to a function value.
+let capsOwnerLawSrc = "import core\n\ntype Cell {\n\tLow() int,\n\tGet() int,\n\n\tlaw Handed(k int) {\n\t\tif k % 2 == 0 {\n\t\t\tif !handed(k) {\n\t\t\t\treturn false\n\t\t\t}\n\t\t}\n\t\thanded(k) && listed()\n\t},\n\tlaw Listed(k int) { listed() && Get() > k },\n\tlaw Bound(k int) { runs(func() bool needs Cell { Cell.Get() > k }) },\n\tlaw Far(k int) { core.Runs(func() bool needs Cell { Cell.Get() > k }) },\n\tlaw Called(k int) { Want{K: k}.below() },\n\tlaw Valued(k int) {\n\t\tlet f = handed\n\t\tf(k)\n\t},\n}\n\nfunc asks(f func() bool needs Cell) bool needs Cell { f() }\n\nfunc handed(k int) bool needs Cell { asks(func() bool needs Cell { Cell.Get() > k }) }\n\nfunc listed() bool needs Cell { true }\n\nfunc runs[R](f func() bool needs R) bool needs R { f() }\n\ntype Want { K int }\n\nfunc below(w Want) bool needs Cell { handed(w.K) }\n\ntype Mem { base int } implements Cell\n\nfunc Low(m Mem) int { m.base - 1000 }\n\nfunc Get(m Mem) int { m.base }\n\nfunc Main(argc int) int { argc }\n"
 
 // capsOwnerLawRun is Cell's law name on k for the provider Mem{base},
 // lowered as the law runner binds it, or why it does not run.
 func capsOwnerLawRun(name string, base int, k int) (int, string) {
 	let mem = fstest.NewMemory()
-	if !selfLawMount(mem, "", capsOwnerLawSrc) {
+	if !selfLawMount(mem, "func Runs[R](f func() bool needs R) bool needs R { f() }\n", capsOwnerLawSrc) {
 		return (0, "mount")
 	}
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
@@ -2076,14 +2069,12 @@ func capsOwnerLawEval(p load.Program, name string, base int, k int) (int, string
 // provider's Get is above k. Handed calls its helper in a branch and then
 // after it, so the value has to be bound at the law's entry.
 //
-// Kills mutants 'fromcheck-member-law-owner-by-footprint-only' (every form
-// is refused "capability: m.Cell is not in scope"),
-// 'fromcheck-member-law-owner-not-in-a-row-argument' (Bound is) and
-// 'fromcheck-member-law-owner-not-in-a-function-value' (Valued is).
+// Kills mutant 'fromcheck-member-law-owner-by-footprint-only' (every form is
+// refused "capability: m.Cell is not in scope").
 law MemberLawPassesTheProviderItRunsFor(base int8, k int8) {
-	for name in []string{"Handed", "Listed", "Bound", "Valued"} {
+	for name in []string{"Handed", "Listed", "Bound", "Far", "Called", "Valued"} {
 		let (held, why) = capsOwnerLawRun(name, int(base), int(k))
-		assert why == ""
+		assert name+": "+why == name+": "
 		assert (held == 1) == (int(base) > int(k))
 	}
 	true
