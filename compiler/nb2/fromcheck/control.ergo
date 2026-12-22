@@ -18,8 +18,8 @@ import strings
 // lowerBody lowers a function's body: its statements, and its tail as the
 // result unless the result is unit. A unit body of a function that fails
 // takes its tail as a value too: a tail of a failure type, through a
-// final if or match, is the function's failure (rows.md, Totality 3;
-// coerce fails with it), which a statement would drop.
+// final if or match, is the function's failure where the checker's ending
+// fact says so (controlEnding), and dropped where it does not.
 func lowerBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
 	// touched for POLY: the capture guard and the slots it pins
 	// (closures.ergo).
@@ -69,23 +69,26 @@ func controlEnding(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], ret bool) bool
 // ending fact, controlEnding): as its last expression, a tail match arm's,
 // "return e", a catch arm's binding returned, a tail if's branch and the
 // value of a tail "try", at distinct T and E, at T == E and at T a union
-// holding E's argument.
+// holding E's argument; and in a function "Cap fails X" with X an
+// implementation of the operation type Cap, a with block's last value of X
+// fails it and a trailing block's is the block's result.
 // Mutant: nb2-ending-fact-tail-is-a-value.
 // Mutant: nb2-ending-fact-return-is-a-value.
 // Mutant: nb2-ending-fact-valued-fails.
 law AnEndingValueOfTheFailsRowFailsOnTheNativeRoute(shape uint8, inst uint8, bad bool) {
-	let fname = []string{"last", "arm", "pick", "caught", "tailIf", "tailTry"}[int(shape)%6]
-	let i = int(inst) % 3
-	let targs = if i == 0 { "[int, X]" } else if i == 1 { "[X, X]" } else { "[U, X]" }
-	let v = if i == 0 { "7" } else if i == 1 { "X" } else { "Y" }
-	let back = if i == 0 { "0" } else if i == 1 { "X" } else { "Y" }
+	let fname = []string{"last", "arm", "pick", "caught", "tailIf", "tailTry", "withCap", "blockCap"}[int(shape)%8]
+	let cap = int(shape)%8 >= 6
+	let i = if cap { 3 } else { int(inst) % 3 }
+	let targs = []string{"[int, X]", "[X, X]", "[U, X]", ""}[i]
+	let v = []string{"7", "X", "Y", "P{n: 1}"}[i]
+	let back = []string{"0", "X", "Y", "P{n: 1}"}[i]
 	let src = controlEndingSrc + "func Main(argc int) int {\n\tlet mut failed = 0\n\tlet _ = " + fname + targs + "(" + v + ", X, \(bad)) catch {\n\tcase X:\n\t\tfailed = 1\n\t\t" + back + "\n\t}\n\tfailed\n}\n"
 	let (got, st) = controlRunMain(src)
 	assert st == "ok"
-	got == if bad { 1 } else { 0 }
+	got == if bad && fname != "blockCap" { 1 } else { 0 }
 }
 
-let controlEndingSrc = "type X {}\n\ntype Y {}\n\ntype U = X | Y\n\nfunc last[T, E](v T, e E, bad bool) T fails E {\n\tif !bad {\n\t\treturn v\n\t}\n\te\n}\n\nfunc arm[T, E](v T, e E, bad bool) T fails E {\n\tmatch bad {\n\tcase true:\n\t\te\n\tcase false:\n\t\tv\n\t}\n}\n\nfunc pick[T, E](v T, e E, bad bool) T fails E {\n\tif bad {\n\t\treturn e\n\t}\n\treturn v\n}\n\nfunc caught[T, E](v T, e E, bad bool) T fails E {\n\tlet r = pick[T, E](v, e, bad) catch {\n\tcase err:\n\t\treturn err\n\t}\n\tr\n}\n\nfunc tailIf[T, E](v T, e E, bad bool) T fails E {\n\tif bad {\n\t\te\n\t} else {\n\t\tv\n\t}\n}\n\nfunc tailTry[T, E](v T, e E, bad bool) T fails E {\n\ttry pick[T, E](v, e, bad)\n}\n\n"
+let controlEndingSrc = "type Cap {\n\tGet() int,\n}\n\ntype P { n int } implements Cap\n\nfunc Get(p P) int { p.n }\n\ntype X {} implements Cap\n\nfunc Get(x X) int { 3 }\n\nfunc withCap(v Cap, e X, bad bool) Cap fails X {\n\tif !bad {\n\t\treturn v\n\t}\n\twith context { Cap: P{n: 1} } {\n\t\te\n\t}\n}\n\nfunc viaCap(h func() Cap fails X) Cap fails X { try h() }\n\nfunc blockCap(v Cap, e X, bad bool) Cap fails X {\n\ttry viaCap() {\n\t\tif bad { e } else { v }\n\t}\n}\n\ntype Y {}\n\ntype U = X | Y\n\nfunc last[T, E](v T, e E, bad bool) T fails E {\n\tif !bad {\n\t\treturn v\n\t}\n\te\n}\n\nfunc arm[T, E](v T, e E, bad bool) T fails E {\n\tmatch bad {\n\tcase true:\n\t\te\n\tcase false:\n\t\tv\n\t}\n}\n\nfunc pick[T, E](v T, e E, bad bool) T fails E {\n\tif bad {\n\t\treturn e\n\t}\n\treturn v\n}\n\nfunc caught[T, E](v T, e E, bad bool) T fails E {\n\tlet r = pick[T, E](v, e, bad) catch {\n\tcase err:\n\t\treturn err\n\t}\n\tr\n}\n\nfunc tailIf[T, E](v T, e E, bad bool) T fails E {\n\tif bad {\n\t\te\n\t} else {\n\t\tv\n\t}\n}\n\nfunc tailTry[T, E](v T, e E, bad bool) T fails E {\n\ttry pick[T, E](v, e, bad)\n}\n\n"
 
 // controlFailEnding fails the function with l, a value that ends it as a
 // failure (the checker's ending fact). A law's row may not list it (a
@@ -144,6 +147,12 @@ func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 			try closeEnclosing(pb, fb, n) // the blocks left release (R5)
 			try controlFailEnding(pb, fb, v)
 			return deadLocal(fb, want)
+		}
+		if want == mir.TUnit {
+			// Nothing takes the value and the checker's fact fails nothing
+			// with it: dropped, whatever its type.
+			let v = try lowerExpr(pb, fb, es.X, want)
+			return if fb.locals[v] == mir.TUnit { v } else { unitLocal(fb) }
 		}
 		try exprTo(pb, fb, es.X, want)
 	case syntax.IfStmt as is:

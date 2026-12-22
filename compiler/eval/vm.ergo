@@ -1361,7 +1361,10 @@ func vmReturnFails(fm FnMeta, aux uint8) uint8 {
 // checked type (the checker's ending fact on OpReturnVal): as its last
 // expression, a tail match arm's, "return e", "return err" of a catch arm's
 // binding, a tail if's branch and a tail "try", "return e" in a loop over a
-// sequence, and a body that ends in a statement (a failure only by "fail"). Drawn in the generic "T fails E" at
+// sequence, a body that ends in a statement (a failure only by "fail"), a
+// with block's last value, a trailing block's (the block's result, never a
+// failure) and a with block that ends a function with no result (dropped).
+// Drawn in the generic "T fails E" at
 // distinct T and E, at T == E and at T a union that holds E's argument, and
 // in the concrete "U fails X" with U = X | Y (a value of X fails) and
 // "X fails X" (a value of X is the result). The evaluator decides every
@@ -1372,19 +1375,20 @@ func vmReturnFails(fm FnMeta, aux uint8) uint8 {
 // Mutant: eval-ending-fact-concrete-tail-flows-to-the-body-end.
 // Mutant: eval-ending-fact-sequence-return-is-a-value.
 law AnEndingValueOfTheFailsRowFailsAsTheGoRoute(shape uint8, inst uint8, bad bool, k uint8) {
-	let s = int(shape) % 8
+	let s = int(shape) % 11
 	let i = int(inst) % 5
 	let n = int(k)%50 + 1
 	let targs = if i == 0 { "[int, vmRtX]" } else if i == 1 { "[vmRtX, vmRtX]" } else if i == 2 { "[vmRtU, vmRtX]" } else { "" }
 	let v = if i == 0 { "\(n)" } else if i == 1 || i == 4 { "vmRtX" } else { "vmRtY" }
 	let back = if i == 0 { "0" } else if i == 1 || i == 4 { "vmRtX" } else { "vmRtY" }
-	let base = []string{"vmRtLast", "vmRtArm", "vmRtPick", "vmRtCatch", "vmRtTailIf", "vmRtTailTry", "vmRtNone", "vmRtLoop"}[s]
+	let base = []string{"vmRtLast", "vmRtArm", "vmRtPick", "vmRtCatch", "vmRtTailIf", "vmRtTailTry", "vmRtNone", "vmRtLoop", "vmRtWith", "vmRtBlock", "vmRtUnitWith"}[s]
 	let sfx = if i == 3 { "U" } else if i == 4 { "X" } else { "" }
 	let fname = base + sfx
 	// In "X fails X" every value of X is the result; only "fail" fails.
-	let want = if bad && (i != 4 || s == 6) { 1 } else { 0 }
+	// A block's last value never fails the function around it.
+	let want = if bad && s != 9 && (i != 4 || s == 6 || s == 10) { 1 } else { 0 }
 	let call = fname + targs + "(" + v + ", vmRtX, \(bad)) catch {\n\tcase vmRtX:\n\t\tfailed = 1\n"
-	let use = if s == 6 { "\t" + call + "\t}\n" } else { "\tlet _ = " + call + "\t\t" + back + "\n\t}\n" }
+	let use = if s == 6 || s == 10 { "\t" + call + "\t}\n" } else { "\tlet _ = " + call + "\t\t" + back + "\n\t}\n" }
 	let src = vmReturnSrc + "test T {\n\tlet mut failed = 0\n" + use + "\tassert failed == \(want)\n}\n"
 	let vs = lawVerdictsOf(src)
 	if vs.Len() != 1 {
@@ -1393,16 +1397,16 @@ law AnEndingValueOfTheFailsRowFailsAsTheGoRoute(shape uint8, inst uint8, bad boo
 	vs[0].Status == StatusPassed
 }
 
-// vmReturnFns is the law's eight functions with suffix sfx and type
+// vmReturnFns is the law's eleven functions with suffix sfx and type
 // parameters tps, result t and fails row e.
 func vmReturnFns(sfx string, tps string, t string, e string) string {
 	let head = tps + "(v " + t + ", e " + e + ", bad bool) " + t + " fails " + e
 	let targs = if tps == "" { "" } else { "[T, E]" }
 	let pick = "vmRtPick" + sfx + targs
-	"func vmRtLast" + sfx + head + " {\n\tif !bad {\n\t\treturn v\n\t}\n\te\n}\n\nfunc vmRtArm" + sfx + head + " {\n\tmatch bad {\n\tcase true:\n\t\te\n\tcase false:\n\t\tv\n\t}\n}\n\nfunc vmRtPick" + sfx + head + " {\n\tif bad {\n\t\treturn e\n\t}\n\treturn v\n}\n\nfunc vmRtCatch" + sfx + head + " {\n\tlet r = " + pick + "(v, e, bad) catch {\n\tcase err:\n\t\treturn err\n\t}\n\tr\n}\n\nfunc vmRtTailIf" + sfx + head + " {\n\tif bad {\n\t\te\n\t} else {\n\t\tv\n\t}\n}\n\nfunc vmRtTailTry" + sfx + head + " {\n\ttry " + pick + "(v, e, bad)\n}\n\nfunc vmRtNone" + sfx + tps + "(v " + t + ", e " + e + ", bad bool) fails " + e + " {\n\tif bad {\n\t\tfail e\n\t}\n\tvmRtSink(v)\n}\n\nfunc vmRtLoop" + sfx + head + " {\n\tfor i in vmRtOne() {\n\t\tlet _ = i\n\t\tif bad {\n\t\t\treturn e\n\t\t}\n\t\treturn v\n\t}\n\tv\n}\n\n"
+	"func vmRtLast" + sfx + head + " {\n\tif !bad {\n\t\treturn v\n\t}\n\te\n}\n\nfunc vmRtArm" + sfx + head + " {\n\tmatch bad {\n\tcase true:\n\t\te\n\tcase false:\n\t\tv\n\t}\n}\n\nfunc vmRtPick" + sfx + head + " {\n\tif bad {\n\t\treturn e\n\t}\n\treturn v\n}\n\nfunc vmRtCatch" + sfx + head + " {\n\tlet r = " + pick + "(v, e, bad) catch {\n\tcase err:\n\t\treturn err\n\t}\n\tr\n}\n\nfunc vmRtTailIf" + sfx + head + " {\n\tif bad {\n\t\te\n\t} else {\n\t\tv\n\t}\n}\n\nfunc vmRtTailTry" + sfx + head + " {\n\ttry " + pick + "(v, e, bad)\n}\n\nfunc vmRtNone" + sfx + tps + "(v " + t + ", e " + e + ", bad bool) fails " + e + " {\n\tif bad {\n\t\tfail e\n\t}\n\tvmRtSink(v)\n}\n\nfunc vmRtLoop" + sfx + head + " {\n\tfor i in vmRtOne() {\n\t\tlet _ = i\n\t\tif bad {\n\t\t\treturn e\n\t\t}\n\t\treturn v\n\t}\n\tv\n}\n\nfunc vmRtWith" + sfx + head + " {\n\tif !bad {\n\t\treturn v\n\t}\n\twith context { vmRtOp: vmRtP } {\n\t\te\n\t}\n}\n\nfunc vmRtBlock" + sfx + head + " {\n\tlet _ = vmRtVia() {\n\t\tif bad { vmRtX } else { vmRtY }\n\t} catch {\n\tcase vmRtX:\n\t\treturn e\n\t}\n\tv\n}\n\nfunc vmRtUnitWith" + sfx + tps + "(v " + t + ", e " + e + ", bad bool) fails " + e + " {\n\tvmRtSink(v)\n\tif bad {\n\t\tfail e\n\t}\n\twith context { vmRtOp: vmRtP } {\n\t\tvmRtId(e)\n\t}\n}\n\n"
 }
 
-let vmReturnSrc = "type vmRtX {}\n\ntype vmRtY {}\n\ntype vmRtU = vmRtX | vmRtY\n\nfunc vmRtSink[V](v V) {}\n\ntype vmRtSeq[T own] func(yield func(v T) bool)\n\nfunc vmRtOne() vmRtSeq[int] {\n\tvmRtSeq[int](func(yield func(v int) bool) {\n\t\tlet _ = yield(1)\n\t})\n}\n\n" + vmReturnFns("", "[T, E]", "T", "E") + vmReturnFns("U", "", "vmRtU", "vmRtX") + vmReturnFns("X", "", "vmRtX", "vmRtX")
+let vmReturnSrc = "type vmRtX {}\n\ntype vmRtY {}\n\ntype vmRtU = vmRtX | vmRtY\n\nfunc vmRtSink[V](v V) {}\n\nfunc vmRtId[V](v V) V { v }\n\ntype vmRtOp {\n\tGet() int,\n}\n\ntype vmRtP {} implements vmRtOp\n\nfunc Get(p vmRtP) int { 1 }\n\nfunc vmRtVia(h func() vmRtU fails vmRtX) vmRtU fails vmRtX { try h() }\n\ntype vmRtSeq[T own] func(yield func(v T) bool)\n\nfunc vmRtOne() vmRtSeq[int] {\n\tvmRtSeq[int](func(yield func(v int) bool) {\n\t\tlet _ = yield(1)\n\t})\n}\n\n" + vmReturnFns("", "[T, E]", "T", "E") + vmReturnFns("U", "", "vmRtU", "vmRtX") + vmReturnFns("X", "", "vmRtX", "vmRtX")
 
 func ensureGlobalInit(prog mut Program, vm mut VM, gi int, file uint32, node uint32) bool {
 	let st = vm.GlobalState[gi]

@@ -83,6 +83,13 @@ type Conv { At dense.ID[store.PNode], From dense.ID[store.TKey], To dense.ID[sto
 // infers, the failures its trys raise, when the typer reads them all.
 type LitRows { At dense.ID[store.PNode], Errs option.Option[dense.ID[store.TKey]], Uses option.Option[dense.ID[store.TKey]], Raised option.Option[dense.ID[store.TKey]] }
 
+// LitFrame is how the function literal at At ends: FreeResult is whether
+// its result is its last value's type (no result written, and the generic
+// parameter it is passed for leaves it free); Expected is the function type
+// it is passed for, when it writes no parameter types and no result and
+// that type fixes them. A literal the typer does not type has one too.
+type LitFrame { At dense.ID[store.PNode], FreeResult bool, Expected option.Option[dense.ID[store.TKey]] }
+
 // BlockRow is the fails row the typer gave a trailing block argument,
 // keyed by the block's node (call.go blockLit).
 type BlockRow { At dense.ID[store.PNode], Errs []dense.ID[store.TKey] }
@@ -130,6 +137,7 @@ type Typer {
 	// context's function type's when closed; none for a row it infers
 	// (compiler/check/rows; the Go checker's funcLit).
 	Lits []LitRows,
+	LitFrames []LitFrame,
 	// BlockRows is each trailing block argument's inferred fails row
 	// (rows.md, Error rows 2).
 	BlockRows []BlockRow,
@@ -542,7 +550,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, MachineConvs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, WiredDecodeByNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, Endings: endingfactNone(), defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, writeElem: option.None, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, MachineConvs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, LitFrames: []LitFrame{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, WiredDecodeByNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, Endings: endingfactNone(), defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, writeElem: option.None, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
 }
 
 // ComparisonsAndLogicalsAreBool: a comparison and a logical operation
@@ -1384,6 +1392,15 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	t.inFuncLit = outerLit
 	t.what = outerWhat
 	t.deferBranchHint = outerDeferBranch
+	let passedFor = match w {
+	case Exactly as e:
+		let x = infer.Unmarked(*s, e.T)
+		if store.KindOfType(*s, x) == store.KSig { some(x) } else { option.None }
+	case _:
+		option.None
+	}
+	let fixed = omitted && !resultFree && !writesResults(k.Parsed[t.file], fl.Type)
+	t.LitFrames = t.LitFrames.Append(LitFrame{At: pnode(k, t.file, at), FreeResult: resultFree, Expected: if fixed { passedFor } else { option.None }})
 	if !ok || resultFree && kk.bad {
 		return option.None
 	}
@@ -1394,13 +1411,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	case _:
 		return option.None
 	}
-	let expected = match w {
-	case Exactly as e:
-		let x = infer.Unmarked(*s, e.T)
-		if store.KindOfType(*s, x) == store.KSig { some(x) } else { option.None }
-	case _:
-		option.None
-	}
+	let expected = passedFor
 	let ops = store.OperandsOf(*s, sig)
 	let n = ops.Len()
 	let base = ownParams(k, *t).Len()

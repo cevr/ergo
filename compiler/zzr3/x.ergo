@@ -1,0 +1,23 @@
+import os
+
+func xRet(bad bool) int fails os.Exit {
+	if bad {
+		return os.Exit{Code: 3, Message: "m"}
+	}
+	1
+}
+
+func xTail(bad bool) int fails os.Exit {
+	if bad {
+		os.Exit{Code: 3, Message: "m"}
+	} else {
+		1
+	}
+}
+
+func xNone(bad bool) fails os.Exit {
+	if !bad {
+		return
+	}
+	os.Exit{Code: 3, Message: "m"}
+}

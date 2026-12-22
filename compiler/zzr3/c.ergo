@@ -1,0 +1,154 @@
+import core
+import sync
+
+type C { name string, log sync.Ref[[]string] } implements core.Closer
+
+func Close(c C) {
+	let _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })
+}
+
+type X {}
+
+type Y {}
+
+type XY = X | Y
+
+func genLastV[T, E](log sync.Ref[[]string], v T, e E, bad bool) T fails E {
+	let h = C{name: "h", log: log}
+	let _ = h.name
+	let _ = e
+	let _ = bad
+	v
+}
+
+func genLastE[T, E](log sync.Ref[[]string], v T, e E, bad bool) T fails E {
+	let h = C{name: "h", log: log}
+	let _ = h.name
+	let _ = v
+	let _ = bad
+	e
+}
+
+func genArm[T, E](log sync.Ref[[]string], v T, e E, bad bool) T fails E {
+	let h = C{name: "h", log: log}
+	let _ = h.name
+	match bad {
+	case true:
+		e
+	case false:
+		v
+	}
+}
+
+func genIf[T, E](log sync.Ref[[]string], v T, e E, bad bool) T fails E {
+	let h = C{name: "h", log: log}
+	let _ = h.name
+	if bad {
+		e
+	} else {
+		v
+	}
+}
+
+func dFLast(v XY, e X, bad bool) XY fails X {
+	if !bad {
+		return v
+	}
+	e
+}
+
+func dFArm(v XY, e X, bad bool) XY fails X {
+	match bad {
+	case true:
+		e
+	case false:
+		v
+	}
+}
+
+func dFPick(v XY, e X, bad bool) XY fails X {
+	if bad {
+		return e
+	}
+	return v
+}
+
+func dFRaw(bad bool) int fails X {
+	if bad {
+		return X
+	}
+	1
+}
+
+func dFCatch(v XY, e X, bad bool) XY fails X {
+	let _ = e
+	let _ = dFRaw(bad) catch {
+	case err:
+		return err
+	}
+	v
+}
+
+func dFTailIf(v XY, e X, bad bool) XY fails X {
+	if bad {
+		e
+	} else {
+		v
+	}
+}
+
+func dFTailTry(v XY, e X, bad bool) XY fails X {
+	try dFPick(v, e, bad)
+}
+
+func dGLast(v X, e X, bad bool) X fails X {
+	if !bad {
+		return v
+	}
+	e
+}
+
+func dGArm(v X, e X, bad bool) X fails X {
+	match bad {
+	case true:
+		e
+	case false:
+		v
+	}
+}
+
+func dGPick(v X, e X, bad bool) X fails X {
+	if bad {
+		return e
+	}
+	return v
+}
+
+func dGRaw(bad bool) int fails X {
+	if bad {
+		return X
+	}
+	1
+}
+
+func dGCatch(v X, e X, bad bool) X fails X {
+	let _ = e
+	let _ = dGRaw(bad) catch {
+	case err:
+		return err
+	}
+	v
+}
+
+func dGTailIf(v X, e X, bad bool) X fails X {
+	if bad {
+		e
+	} else {
+		v
+	}
+}
+
+func dGTailTry(v X, e X, bad bool) X fails X {
+	try dGPick(v, e, bad)
+}
+
