@@ -104,6 +104,11 @@ func barelawsHarnessCaps(pb mut Pb, fb mut Fb, at int, s store.Store, row dense.
 	if store.KindOfType(s, row) != store.KRow {
 		return out
 	}
+	// Ambient is a token, which rowMembers leaves out, but a law case does
+	// not hold it (rows.md, Capability rows 4): the row itself is asked.
+	if tokensNeedsAmbient(pb, at, s, row) {
+		return refuse("law: the harness of a law case does not hold prelude.Ambient, the capability \(name) asks for (rows.md, Named contexts)")
+	}
 	for t in rowMembers(pb, at, s, row) {
 		if store.KindOfType(s, t) == store.KWiredNeeds && concrete(s, store.OperandsOf(s, t)[0], sub) {
 			continue
@@ -162,9 +167,9 @@ func barelawsHarnessHolds(pb mut Pb, at int, s store.Store, t dense.ID[store.TKe
 
 // barelawsHarnessRows are the needs rows LawCaseHoldsTheForeignAuthorities
 // draws for the provider's operation: each foreign authority, both, none,
-// and the package's own capability named Foreign, which the harness does
-// not hold.
-let barelawsHarnessRows = []string{" needs go.Foreign", " needs c.Foreign", " needs go.Foreign | c.Foreign", "", " needs Foreign"}
+// and the two the harness does not hold: the package's own capability
+// named Foreign, and Ambient.
+let barelawsHarnessRows = []string{" needs go.Foreign", " needs c.Foreign", " needs go.Foreign | c.Foreign", "", " needs Foreign", " needs Ambient"}
 
 // barelawsHarnessSrc is an operation type Abs with a bare member law and a
 // provider Mem whose operation needs the row needs.
@@ -178,15 +183,19 @@ func barelawsHarnessSrc(row string) string {
 // law case provides the harness's capabilities to the build), each a
 // token passed as nothing: the program verifies and the law holds
 // exactly when the provider's bias is not negative. An operation that
-// needs the package's own Foreign is refused by name.
+// needs the package's own Foreign or Ambient is refused by name.
 //
-// Kills mutant 'fromcheck-barelaws-law-call-drops-the-harness-token' (the
+// Kills mutants 'fromcheck-barelaws-harness-holds-ambient' (Ambient, a
+// token, is passed as nothing and the law runs), 'fromcheck-barelaws-law-call-drops-the-harness-token' (the
 // call passes no capability: the own Foreign's refusal is gone, "verify:
 // ... 2 arguments to m.Of of 3 parameters") and 'fromcheck-barelaws-harness-holds-every-capability'
 // (the own Foreign gets a zero token and the law runs).
 law LawCaseHoldsTheForeignAuthorities(k int, x int) {
-	let row = barelawsHarnessRows[(k%5+5)%5]
+	let row = barelawsHarnessRows[(k%6+6)%6]
 	let (mp, err) = barelawsHarnessProg(barelawsHarnessSrc(row))
+	if row == " needs Ambient" {
+		return mp == option.None && strings.Contains(err, "law: the harness of a law case does not hold prelude.Ambient, the capability Of asks for (rows.md, Named contexts)")
+	}
 	if row == " needs Foreign" {
 		return mp == option.None && strings.Contains(err, "does not hold m.Foreign, the capability Of asks for")
 	}
@@ -213,11 +222,12 @@ func barelawsHarnessProg(src string) (option.Option[mir.Program], string) {
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
 	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
-	// A std of an empty builtin and prelude: the checker's universe (the
-	// go and c qualifiers' go.Foreign and c.Foreign) comes with the prelude.
+	// A std of an empty builtin and a prelude of Ambient: the checker's
+	// universe (the go and c qualifiers' go.Foreign and c.Foreign) comes
+	// with the prelude.
 	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir std") }
 	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "builtin") }
-	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "prelude") }
+	mem.WriteFile("/std/prelude.ergo", "type Ambient {\n\tambient(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "prelude") }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
 		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
 		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }

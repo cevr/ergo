@@ -8,6 +8,8 @@ import strings
 let stopWaitsSysFsDarwinC = embed.File[string]("ergo_sys_fs_darwin.c")
 let stopWaitsOsDarwinC = embed.File[string]("ergo_os_darwin.c")
 let stopWaitsExecDarwinC = embed.File[string]("ergo_exec_darwin.c")
+let stopWaitsExecPipeDarwinC = embed.File[string]("ergo_exec_pipe_darwin.c")
+let stopWaitsExecDetachDarwinC = embed.File[string]("ergo_exec_detach_darwin.c")
 let stopWaitsNetDarwinC = embed.File[string]("ergo_net_darwin.c")
 
 // stopWaitsRows is every call that can switch a fiber out, outside the
@@ -15,6 +17,8 @@ let stopWaitsNetDarwinC = embed.File[string]("ergo_net_darwin.c")
 //   checked: a stop unwinds the fiber at that wait (ergo_unwind_stop)
 //   masked: the wait is not interruptible, with the reason
 //   left: a stop comes back to the program there, with the unit that has it
+// A file with no row switches no fiber out: ergo_exec_pipe.c,
+// ergo_exec_detach.c and their darwin arms call the kernel on the thread.
 let stopWaitsRows = `
 sched.h ergo_step ergo_steps_slow 1 masked: a reduction's yield is no wait; the next wait takes the stop
 ergo_std.c ergo_std_sleep ergo_sleep 1 checked: unwinds when the stop cancelled the sleep
@@ -23,6 +27,7 @@ ergo_queue.c q_pop_wait_or ergo_park 1 checked: answers 3, and ergo_deadline_pop
 ergo_timeline.c ergo_timeline_wait ergo_park 1 checked: unwinds once the waiter left the heap (timeline_stopped)
 ergo_timeline.c ergo_timeline_advance ergo_yield 2 left: no unit yet, a stopped caller of Advance runs on after it
 ergo_os.c in_read_once ergo_io_read 1 left: no unit yet, a stopped read of standard input runs on after it
+ergo_exec.c run_park_exit ergo_sleep 1 checked: a stopped Wait unwinds before its next look
 ergo_script.c ergo_script_call ergo_park 1 left: no unit yet, a held Script call does not look at its caller's stop
 ergo_script.c ergo_script_wait_call ergo_park 1 left: no unit yet, WaitCall does not look at its caller's stop
 ergo_net.c ergo_net_accept ergo_io_accept 1 left: no unit yet, a stopped Accept gives the program a failure
@@ -49,6 +54,7 @@ scope.c await_done ergo_park 1 masked: scope.c answers ERGO_RAISED, and no progr
 scope.c reap ergo_join 1 masked: a scope's release, and no program nb2 builds links it
 scope.c group_next ergo_park 1 masked: scope.c answers ERGO_RAISED, and no program nb2 builds links it
 ergo_os_darwin.c in_read_once ergo_io_read 1 left: no unit yet, as ergo_os.c's; the Mac runs it
+ergo_exec_darwin.c run_park_exit ergo_sleep 1 checked: as ergo_exec.c's; the Mac runs it
 ergo_net_darwin.c ergo_net_accept ergo_io_accept 1 left: no unit yet, as ergo_net.c's; the Mac runs it
 ergo_net_darwin.c ergo_net_connect ergo_io_connect 1 left: no unit yet, as ergo_net.c's; the Mac runs it
 ergo_net_darwin.c ergo_net_read ergo_io_read 1 left: no unit yet, as ergo_net.c's; the Mac runs it
@@ -69,6 +75,10 @@ func stopWaitsArmText(name string) string {
 		stopWaitsOsDarwinC
 	case "ergo_exec_darwin.c":
 		stopWaitsExecDarwinC
+	case "ergo_exec_pipe_darwin.c":
+		stopWaitsExecPipeDarwinC
+	case "ergo_exec_detach_darwin.c":
+		stopWaitsExecDetachDarwinC
 	case "ergo_net_darwin.c":
 		stopWaitsNetDarwinC
 	case _:

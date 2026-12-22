@@ -1,0 +1,304 @@
+// Package api is TN1's Api: what a caller asks of the network engine over
+// files, declared once. Every surface is generated from it (apiapi, the
+// hub; apicli, the command line; apimcp, the MCP tools; apirpc, Effect RPC
+// over HTTP). Engine is its provider over the files in force. A program
+// that holds texts, not files, calls package tn1 itself.
+
+import ergo.dev/tn1
+import ergo.dev/tn1/suite
+import fs
+import fstest
+import scope
+import strings
+
+// Unreadable is a file or a folder that cannot be read.
+type Unreadable { Path string, Folder bool }
+
+// NoFiles is a folder that holds no file whose name ends in Suffix.
+type NoFiles { Dir string, Suffix string }
+
+// Scored is what a network did on a labelled suite.
+type Scored {
+	// Weights is the path of the weights file.
+	Weights string,
+	// Model is the model id: the SHA-256 of the packed weights.
+	Model string,
+	D     int,
+	F     int,
+	K     int,
+	H     int,
+	// Packed is the length of the packed weights in bytes.
+	Packed int,
+	Bar    suite.Bar,
+	Result suite.Result,
+}
+
+// BelowBar is a network that does not reach its suite's bar.
+type BelowBar { Scored Scored }
+
+// Count is what one rule did on one split of the labelled rows.
+type Count { Rule string, Split string, Confusion tn1.Confusion }
+
+// Probed is the narration probe's report on a network fitted to the rows.
+type Probed {
+	// Model is the fitted network's model id.
+	Model string,
+	// Packed is the length of its packed weights in bytes.
+	Packed int,
+	// Counts is each rule's counts, in the report's order.
+	Counts []Count,
+	// Passes reports whether the fitted network meets the probe's bar.
+	Passes bool,
+	// Shortfall names each part of the bar it misses.
+	Shortfall string,
+}
+
+// Api is the TN1 engine. A path names a file or a folder where the engine
+// runs.
+type Api {
+	// Control is the weights of the narration control.
+	Control() string,
+	// ControlStop is the narration control's weights with function words left out of the comment.
+	ControlStop() string,
+	// Seeded is the weights of a network drawn from seed: the embedding's width (D), the filters (F), their taps (K) and the hidden units (H).
+	Seeded(seed int, width int, filters int, taps int, hidden int) string,
+	// Id is the model id of a weights file: the SHA-256 of its packed weights.
+	Id(weights string) string fails Unreadable | tn1.BadFile,
+	// Run is the findings of a weights file on a record file, in line order.
+	Run(weights string, record string) []tn1.Finding fails Unreadable | tn1.BadFile,
+	// Vectors is the findings of each network of dir/nets on each record of dir/records.
+	Vectors(dir string) string fails Unreadable | NoFiles | tn1.BadFile,
+	// Score holds a weights file to a labelled suite: its folder of records and the file of the lines it must flag.
+	Score(weights string, records string, expected string, bar suite.Bar) Scored fails Unreadable | NoFiles | tn1.BadFile | BelowBar,
+	// Probe fits a network to the train rows, sets its threshold on the calibration rows and counts it on the holdout rows.
+	Probe(train string, calibration string, holdout string) Probed fails Unreadable | tn1.BadFile | tn1.BadRow,
+
+	// SeededIsTheShapeAsked: a seeded network parses, with the sizes asked,
+	// and the same arguments give the same weights.
+	law SeededIsTheShapeAsked(seed int, d int, f int, k int, h int) {
+		let (wd, wf, wk, wh) = (within(d, 16) + 1, within(f, 7), within(k, 12) + 1, within(h, 5) + 1)
+		let s = seed % 1000000
+		let text = Seeded(s, wd, wf, wk, wh)
+		let n = tn1.ParseNet(text) catch {
+		case tn1.Malformed:
+			return false
+		}
+		n.D == wd && n.F == wf && n.K == wk && n.H == wh && text == Seeded(s, wd, wf, wk, wh)
+	},
+
+	// OnlyControlStopLeavesWordsOut: of the two controls, ControlStop alone
+	// reads `words stop`.
+	law OnlyControlStopLeavesWordsOut() {
+		strings.Contains(ControlStop(), "\nwords stop\n") && !strings.Contains(Control(), "\nwords stop\n")
+	},
+}
+
+// within is n folded into 0 to m-1.
+func within(n int, m int) int { (n%m + m) % m }
+
+// Engine is the Api over the files in force where New ran.
+type Engine { files Context[fs.Files] } implements Api
+
+// New is the Engine over the files in force.
+func New() Engine needs fs.Files { Engine{files: scope.InForce[fs.Files]()} }
+
+// EngineAnswersFromItsFiles: Id, Run, Vectors and Score are package tn1's
+// and suite's answers for the texts the files hold; Score fails BelowBar
+// exactly when the result misses the bar asked; a path that holds no file,
+// a folder with no file of the kind and a text that does not parse each
+// fail with that path.
+law EngineAnswersFromItsFiles(seed int, kinds []int, holdout bool) {
+	let kindWords = []string{"blank", "code", "comment", "doc", "directive"}
+	let mut b = strings.NewBuilder()
+	b.WriteString("tn1-record 2 ergo\n")
+	for k in kinds {
+		b.WriteString("L \(kindWords[within(k, 5)]) 0 0 0 0 word\n")
+	}
+	let record = b.String()
+	let weights = tn1.Seeded(seed%1000000, 1, 1, 1, 2)
+	let n = tn1.ParseNet(weights) catch { case tn1.Malformed: return false }
+	let features = tn1.ParseRecord(record) catch { case tn1.Malformed: return false }
+	let found = tn1.Run(n, features)
+	// The labels are the network's own findings but, on some seeds, the first.
+	let mut labels = ""
+	for i in within(seed, 2)..found.Len() {
+		labels = labels + "a.ergo\t\(found[i].Line)\tn\n"
+	}
+	let files = fstest.MemoryWith(Map[string, string]{"/v/nets/n.tn1": weights, "/v/records/a.record": record, "/w.tsv": labels}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let e = with context { fs.Files: files } { New() }
+	let records = []tn1.Named{tn1.Named{Name: "a.record", Text: record}}
+	let bar suite.Bar = if holdout { suite.Holdout } else { suite.Train }
+	let want = suite.ParseExpected(labels) catch { case suite.BadLabel: return false }
+	let result = suite.Score(n, records, want) catch { case tn1.BadFile: return false }
+	let scored = Scored{Weights: "/v/nets/n.tn1", Model: tn1.ID(n), D: n.D, F: n.F, K: n.K, H: n.H, Packed: tn1.Packed(n).Len(), Bar: bar, Result: result}
+	let expected = tn1.Expected(records, []tn1.Named{tn1.Named{Name: "n.tn1", Text: weights}}) catch { case tn1.BadFile: return false }
+	let id = e.Id("/v/nets/n.tn1") catch { case _: return false }
+	let run = e.Run("/v/nets/n.tn1", "/v/records/a.record") catch { case _: return false }
+	let vectors = e.Vectors("/v") catch { case _: return false }
+	let (score, passed) = scoredOr(e, bar) catch { case _: return false }
+	if id != tn1.ID(n) || run != found || vectors != expected || score != scored || passed != suite.Passes(result, bar) {
+		return false
+	}
+	let _ = e.Id("/none") catch {
+	case Unreadable as u:
+		if u != (Unreadable{Path: "/none", Folder: false}) {
+			return false
+		}
+		let _ = e.Score("/v/nets/n.tn1", "/v/nets", "/w.tsv", bar) catch {
+		case NoFiles as f:
+			if f != (NoFiles{Dir: "/v/nets", Suffix: ".record"}) {
+				return false
+			}
+			let _ = e.Run("/v/nets/n.tn1", "/w.tsv") catch {
+			case tn1.BadFile as bad:
+				return bad.Name == "/w.tsv"
+			case Unreadable:
+				return false
+			}
+			return false
+		case _:
+			return false
+		}
+		return false
+	case tn1.BadFile:
+		return false
+	}
+	false
+}
+
+// scoredOr is the law's Score call: what it scored, and whether it passed.
+func scoredOr(e Engine, bar suite.Bar) (Scored, bool) fails Unreadable | NoFiles | tn1.BadFile {
+	let s = try e.Score("/v/nets/n.tn1", "/v/records", "/w.tsv", bar) catch {
+	case BelowBar as b:
+		return (b.Scored, false)
+	}
+	(s, true)
+}
+
+// Control implements Api.Control on Engine.
+func Control(_ Engine) string { tn1.NarrationControl() }
+
+// ControlStop implements Api.ControlStop on Engine.
+func ControlStop(_ Engine) string { tn1.NarrationControlStop() }
+
+// Seeded implements Api.Seeded on Engine.
+func Seeded(_ Engine, seed int, width int, filters int, taps int, hidden int) string { tn1.Seeded(seed, width, filters, taps, hidden) }
+
+// Id implements Api.Id on Engine.
+func Id(e Engine, weights string) string fails Unreadable | tn1.BadFile {
+	with e.files { tn1.ID(try netAt(weights)) }
+}
+
+// Run implements Api.Run on Engine.
+func Run(e Engine, weights string, record string) []tn1.Finding fails Unreadable | tn1.BadFile {
+	with e.files {
+		let n = try netAt(weights)
+		let r = tn1.ParseRecord(try read(record)) catch {
+		case tn1.Malformed as m:
+			return tn1.BadFile{Name: record, Line: m.Line, Reason: m.Reason}
+		}
+		tn1.Run(n, r)
+	}
+}
+
+// Vectors implements Api.Vectors on Engine.
+func Vectors(e Engine, dir string) string fails Unreadable | NoFiles | tn1.BadFile {
+	with e.files {
+		let records = try named(dir+"/records", ".record")
+		let nets = try named(dir+"/nets", ".tn1")
+		try tn1.Expected(records, nets)
+	}
+}
+
+// Score implements Api.Score on Engine.
+func Score(e Engine, weights string, records string, expected string, bar suite.Bar) Scored fails Unreadable | NoFiles | tn1.BadFile | BelowBar {
+	with e.files {
+		let n = try netAt(weights)
+		let want = suite.ParseExpected(try read(expected)) catch {
+		case suite.BadLabel as b:
+			return tn1.BadFile{Name: expected, Line: b.Line, Reason: b.Reason}
+		}
+		let r = try suite.Score(n, try named(records, ".record"), want)
+		let s = Scored{Weights: weights, Model: tn1.ID(n), D: n.D, F: n.F, K: n.K, H: n.H, Packed: tn1.Packed(n).Len(), Bar: bar, Result: r}
+		if !suite.Passes(r, bar) {
+			return BelowBar{Scored: s}
+		}
+		s
+	}
+}
+
+// Probe implements Api.Probe on Engine.
+func Probe(e Engine, train string, calibration string, holdout string) Probed fails Unreadable | tn1.BadFile | tn1.BadRow {
+	with e.files {
+		let fitting = try rowsAt(train)
+		let calibrating = try rowsAt(calibration)
+		let held = try rowsAt(holdout)
+		let n = try netOf("the fitted weights", try tn1.Fit(fitting, calibrating))
+		let control = try netOf("the control", tn1.NarrationControlStop())
+		let raw = try netOf("the uncalibrated weights", try tn1.FitUncalibrated(fitting))
+		let model = try tn1.Probe(n, held)
+		let baseline = try tn1.Lexical(held)
+		Probed{
+			Model:  tn1.ID(n),
+			Packed: tn1.Packed(n).Len(),
+			Counts: []Count{
+				Count{Rule: "fitted", Split: "train", Confusion: try tn1.Probe(n, fitting)},
+				Count{Rule: "fitted", Split: "calibration", Confusion: try tn1.Probe(n, calibrating)},
+				Count{Rule: "fitted", Split: "holdout", Confusion: model},
+				Count{Rule: "uncalibrated", Split: "train", Confusion: try tn1.Probe(raw, fitting)},
+				Count{Rule: "uncalibrated", Split: "holdout", Confusion: try tn1.Probe(raw, held)},
+				Count{Rule: "lexical", Split: "holdout", Confusion: baseline},
+				Count{Rule: "control-stop", Split: "holdout", Confusion: try tn1.Probe(control, held)},
+			},
+			Passes:    suite.ProbePasses(model, baseline),
+			Shortfall: suite.Shortfall(model, baseline),
+		}
+	}
+}
+
+// read is the text of the file at path.
+func read(path string) string fails Unreadable needs fs.Files {
+	fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return Unreadable{Path: path, Folder: false}
+	}
+}
+
+// named is the files of dir whose names end in suffix, in name order.
+func named(dir string, suffix string) []tn1.Named fails Unreadable | NoFiles needs fs.Files {
+	let names = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return Unreadable{Path: dir, Folder: true}
+	}
+	let mut out = []tn1.Named{}
+	for name in names {
+		if strings.HasSuffix(name, suffix) {
+			out = out.Append(tn1.Named{Name: name, Text: try read(dir + "/" + name)})
+		}
+	}
+	if out.Len() == 0 {
+		return NoFiles{Dir: dir, Suffix: suffix}
+	}
+	out
+}
+
+// netOf is the network of a weights file's text; name says where a fault is.
+func netOf(name string, text string) tn1.Net fails tn1.BadFile {
+	tn1.ParseNet(text) catch {
+	case tn1.Malformed as m:
+		return tn1.BadFile{Name: name, Line: m.Line, Reason: m.Reason}
+	}
+}
+
+func netAt(path string) tn1.Net fails Unreadable | tn1.BadFile needs fs.Files { try netOf(path, try read(path)) }
+
+// rowsAt is the rows of the rows file at path.
+func rowsAt(path string) []tn1.Row fails Unreadable | tn1.BadFile needs fs.Files {
+	tn1.ParseRows(try read(path)) catch {
+	case tn1.BadRow as b:
+		return tn1.BadFile{Name: path, Line: b.Line, Reason: b.Reason}
+	}
+}
