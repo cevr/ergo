@@ -1,9 +1,11 @@
 import option
 import queue
+import scope
 import sql
 import strings
 import sync
 import task
+import testing
 import time
 import github.com/cevr/ergo/modules/sqlite/csqlite
 
@@ -16,23 +18,51 @@ import github.com/cevr/ergo/modules/sqlite/csqlite
 // Begin starts a BEGIN DEFERRED read transaction.
 //
 // The one connection carries one transaction at a time. While a
-// transaction is open on it, every other use of the handle (its Exec,
-// Query, Begin or Close) is refused with sql.Other naming the transaction,
-// never run inside it: Go's database/sql would wait for a free connection
-// there (law OneConnectionRefusesBesideItsTransaction).
-type DB { conn csqlite.Shared, state sync.Ref[sqliteState], gate queue.OpenQueue[bool], deferred bool } implements sql.DB
+// transaction is open on it, a use of the handle by another task (its Exec,
+// Query or Begin) waits for the transaction's Commit or Rollback, then runs
+// and sees what it committed (law AnotherTaskRunsAfterTheTransaction); a
+// waiting task that is stopped stops waiting. Close does not wait: from
+// then on the handle's uses, the waiting ones too, fail sql.Closed, and the
+// open transaction goes on to its end (sqlitelaw's
+// Concurrent.CloseEndsTheWaitAsClosed).
+//
+// The handle does not know which task uses it. Inside a transaction, use
+// the transaction (sql.Tx, or the sql.DB that sql.Transaction binds): a use
+// of the handle itself by the task that must end the transaction waits for
+// ever. While any other task of the program can still run, no report
+// comes: the task hangs. (The Go provider does the same on ":memory:"; on
+// a file, its second connection reads the database as it was before the
+// transaction.)
+type DB { conn csqlite.Shared, state sync.Ref[sqliteState], turn queue.OpenQueue[bool], gate queue.OpenQueue[bool], deferred bool } implements sql.DB
 
 // Tx is an open SQLite transaction implementing std sql.Conn, including
 // nested SAVEPOINT / RELEASE / ROLLBACK TO support.
-type Tx { conn csqlite.Shared, state sync.Ref[sqliteState], gate queue.OpenQueue[bool], id int64 } implements sql.Conn
+type Tx { conn csqlite.Shared, state sync.Ref[sqliteState], turn queue.OpenQueue[bool], gate queue.OpenQueue[bool], id int64 } implements sql.Conn
 
 // sqliteState is a handle's connection: closed once Close ran, and the id
 // of the transaction open on it (0 when none). next numbers transactions.
+//
+// Two queues of one place order the uses of the connection. The turn is held
+// by a DB's use while it runs, and by a transaction from its Begin to its
+// end: who pushes waits for it, in order. The gate is held for one call on
+// the connection, a Tx's too, and guards the state. The turn is taken
+// before the gate, never after it.
 type sqliteState { closed bool, tx int64, next int64 }
 
-// sqliteInTransaction is the text of the refusal of a use of a DB handle
-// while its one connection is in a transaction.
-let sqliteInTransaction = "sqlite: the handle's one connection is in a transaction; use the transaction, or end it first"
+// sqliteHold runs block while it holds the one place of q, and gives the
+// place back however block ends. A task stopped while it waits holds
+// nothing.
+func sqliteHold[T, R](q queue.OpenQueue[bool], block func() T needs R) T needs R {
+	let mut held = false
+	scope.OnExit() {
+		if held {
+			let _ = q.Poll()
+		}
+	}
+	q.Push(true)
+	held = true
+	block()
+}
 
 // Open opens a SQLite database at path with DefaultOptions (WAL on file
 // databases, 5000 ms busy_timeout, foreign_keys=ON, synchronous=NORMAL, and
@@ -62,7 +92,7 @@ func OpenWith(path string, opts Options) DB fails sql.Unique | sql.Serialization
 		case None:
 		}
 	}
-	DB{conn: conn, state: sync.NewRef[sqliteState](sqliteState{closed: false, tx: 0, next: 0}), gate: queue.NewOpen[bool](1), deferred: false}
+	DB{conn: conn, state: sync.NewRef[sqliteState](sqliteState{closed: false, tx: 0, next: 0}), turn: queue.NewOpen[bool](1), gate: queue.NewOpen[bool](1), deferred: false}
 }
 
 // OpenMemory opens a private in-memory SQLite database: one connection for
@@ -75,31 +105,30 @@ func OpenMemory() DB fails sql.Unique | sql.Serialization | sql.Deadlock | sql.T
 // read-only transactions instead of BEGIN IMMEDIATE write transactions.
 func ReadOnly(db DB) DB { DB{..db, deferred: true} }
 
-// Close closes the database's connection. A second Close does nothing; a
-// Close while a transaction is open is refused (sql.Other).
+// Close closes the database's connection. A second Close does nothing. A
+// Close while a transaction is open returns at once: the tasks that wait
+// for the transaction's end fail sql.Closed, and the connection is shut
+// when the transaction ends.
 func Close(db DB) fails sql.Closed | sql.Other needs c.Foreign {
-	db.gate.Push(true)
-	let f = db.sqliteClose()
-	let _ = db.gate.Poll()
-	match f {
-	case Some as x:
-		let _ = try sqliteRaiseClose[bool](x.Value)
-	case None:
+	sqliteHold(db.gate) {
+		let s = db.state.Get()
+		if !s.closed {
+			db.state.Set(sqliteState{..s, closed: true})
+			db.sqliteGone(s)
+		}
 	}
 }
 
-// sqliteClose is Close, run while db's gate is held.
-func sqliteClose(db DB) Option[sql.Failure] needs c.Foreign {
-	let s = db.state.Get()
-	if s.closed {
-		return None
+// sqliteGone gives up the connection of a db that Close found in state s,
+// while db's gate is held: with no transaction open it shuts it, and else
+// it gives the transaction's turn to the waiting tasks, each of which finds
+// db closed.
+func sqliteGone(db DB, s sqliteState) needs c.Foreign {
+	if s.tx == 0 {
+		db.conn.Shutdown()
+		return
 	}
-	if s.tx != 0 {
-		return Some{sqliteBusyHandle()}
-	}
-	db.state.Set(sqliteState{..s, closed: true})
-	db.conn.Shutdown()
-	None
+	let _ = db.turn.Poll()
 }
 
 // CloseQuietly closes db and drops a failure to close: a caller already
@@ -113,9 +142,7 @@ func CloseQuietly(db DB) needs c.Foreign {
 // Exec executes a statement returning no rows on db. A statement with no
 // arguments may be a script of several, run in order.
 func Exec(db DB, stmt string, args []sql.Value) sql.Result fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
-	db.gate.Push(true)
-	let (n, f) = db.sqliteExec(stmt, args)
-	let _ = db.gate.Poll()
+	let (n, f) = sqliteHold(db.turn) { sqliteHold(db.gate) { db.sqliteExec(stmt, args) } }
 	match f {
 	case Some as x:
 		return try sqliteRaise[sql.Result](x.Value)
@@ -124,7 +151,7 @@ func Exec(db DB, stmt string, args []sql.Value) sql.Result fails sql.Unique | sq
 	sql.Result{n}
 }
 
-// sqliteExec is Exec, run while db's gate is held.
+// sqliteExec is Exec, run while db's turn and gate are held.
 func sqliteExec(db DB, stmt string, args []sql.Value) (int64, Option[sql.Failure]) needs c.Foreign {
 	match db.sqliteFree() {
 	case Some as x:
@@ -136,9 +163,7 @@ func sqliteExec(db DB, stmt string, args []sql.Value) (int64, Option[sql.Failure
 
 // Query executes a query returning rows on db.
 func Query(db DB, stmt string, args []sql.Value) []sql.Row fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
-	db.gate.Push(true)
-	let (rows, f) = db.sqliteQuery(stmt, args)
-	let _ = db.gate.Poll()
+	let (rows, f) = sqliteHold(db.turn) { sqliteHold(db.gate) { db.sqliteQuery(stmt, args) } }
 	match f {
 	case Some as x:
 		return try sqliteRaise[[]sql.Row](x.Value)
@@ -147,7 +172,7 @@ func Query(db DB, stmt string, args []sql.Value) []sql.Row fails sql.Unique | sq
 	rows
 }
 
-// sqliteQuery is Query, run while db's gate is held.
+// sqliteQuery is Query, run while db's turn and gate are held.
 func sqliteQuery(db DB, stmt string, args []sql.Value) ([]sql.Row, Option[sql.Failure]) needs c.Foreign {
 	match db.sqliteFree() {
 	case Some as x:
@@ -180,23 +205,32 @@ func WriteTransaction[T, E, R](body func() T fails E needs R | sql.Tx | sql.DB) 
 	try sql.Transaction(body)
 }
 
-// sqliteBeginWith runs begin on db's connection under its gate.
+// sqliteBeginWith runs begin on db's connection when its turn comes. The
+// turn is the transaction's until it ends (sqliteLeave); a Begin that fails
+// or is stopped gives it back.
 func sqliteBeginWith(db DB, begin string) Tx fails sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
-	db.gate.Push(true)
-	let (tx, f) = db.sqliteBegin(begin)
-	let _ = db.gate.Poll()
+	let mut mine = false
+	scope.OnExit() {
+		if mine {
+			let _ = db.turn.Poll()
+		}
+	}
+	db.turn.Push(true)
+	mine = true
+	let (tx, f) = sqliteHold(db.gate) { db.sqliteBegin(begin) }
 	match f {
 	case Some as x:
 		return try sqliteRaiseBegin[Tx](x.Value)
 	case None:
 	}
+	mine = false
 	tx
 }
 
-// sqliteBegin runs begin on db's connection, while db's gate is held, and
+// sqliteBegin runs begin on db's connection, while db's turn and gate are held, and
 // marks the connection in a transaction.
 func sqliteBegin(db DB, begin string) (Tx, Option[sql.Failure]) needs c.Foreign {
-	let none = Tx{conn: db.conn, state: db.state, gate: db.gate, id: 0}
+	let none = Tx{conn: db.conn, state: db.state, turn: db.turn, gate: db.gate, id: 0}
 	match db.sqliteFree() {
 	case Some as x:
 		return (none, Some{x.Value})
@@ -213,116 +247,98 @@ func sqliteBegin(db DB, begin string) (Tx, Option[sql.Failure]) needs c.Foreign 
 }
 
 // sqliteOneConnection reaches a handle's one connection from a law: a law
-// case holds c.Foreign through its provider, sqliteMemoryConnection.
+// case holds c.Foreign through its provider, sqliteLawConnection.
 type sqliteOneConnection {
-	Refuses(ops []uint8) bool,
-	RefusesAnotherTask() bool,
+	// RunsAfter is AnotherTaskRunsAfterTheTransaction's case.
+	RunsAfter(file bool, view bool, writes uint8) bool,
 
-	// OneConnectionRefusesBesideItsTransaction: while a transaction is open
-	// on a handle's one connection, the handle's Exec, Query, Begin (its
-	// ReadOnly view's too) and Close are each refused with sql.Other naming
-	// the transaction, and none of them runs: the transaction's own
-	// statements go on, and after its Commit the handle sees exactly them
-	// and closes.
-	law OneConnectionRefusesBesideItsTransaction(ops []uint8) {
-		Refuses(ops)
-	},
-
-	// OneConnectionRefusesAnotherTask: a task that uses the handle while
-	// another holds its transaction is refused, and the same use from a
-	// task after the Commit runs.
-	law OneConnectionRefusesAnotherTask() {
-		RefusesAnotherTask()
+	// AnotherTaskRunsAfterTheTransaction: a Query and an Exec of other
+	// tasks on a handle, started while a transaction is open on it, wait:
+	// each ends only after the transaction's end began, and sees all it
+	// wrote. A task stopped while it waited changes nothing for them. This
+	// holds of a database file and of ":memory:", and, with view, of a
+	// transaction of the ReadOnly view as the reader. It is the C provider's own
+	// law: the Go provider's pool reads a file on a second connection at
+	// once (sqlitelaw.Concurrent states what both hold).
+	law AnotherTaskRunsAfterTheTransaction(file bool, view bool, writes uint8) {
+		RunsAfter(file, view, writes)
 	},
 }
 
-type sqliteMemoryConnection {} implements sqliteOneConnection
+type sqliteLawConnection {} implements sqliteOneConnection
 
-func Refuses(_ sqliteMemoryConnection, ops []uint8) bool needs c.Foreign {
-	let db = OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+// RunsAfter knows that a task waits by a Sleep on a testing.VirtualClock,
+// which returns once every task started here waits or has ended.
+func RunsAfter(_ sqliteLawConnection, file bool, view bool, writes uint8) bool needs c.Foreign {
+	let db = sqliteLawOpen(file) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
 	let _ = db.Exec("CREATE TABLE t (x INTEGER)", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let settled = testing.NewVirtualClock(0)
+	let ending = sync.NewRef[bool](false)
 	let tx = BeginImmediate(db) catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	let mut wrote = int64(0)
-	for op in ops {
-		let ok = match op % 6 {
-		case 0:
-			db.sqliteRefusedExec()
-		case 1:
-			db.sqliteRefusedQuery()
-		case 2:
-			db.sqliteRefusedBegin()
-		case 3:
-			ReadOnly(db).sqliteRefusedBegin()
-		case 4:
-			db.sqliteRefusedClose()
-		case _:
-			wrote = wrote + 1
-			tx.sqliteWrote()
-		}
-		if !ok {
-			tx.Rollback()
-			return false
-		}
+	let mut wrote = tx.sqliteWrote()
+	let stopped = task.Go() { db.sqliteRowsSeen() }
+	settled.Sleep(1ms)
+	stopped.Stop()
+	let seen = queue.NewOpen[int64](1)
+	let reader = task.Go() {
+		let n = if view { ReadOnly(db).sqliteViewRowsSeen() } else { db.sqliteRowsSeen() }
+		seen.Push(if ending.Get() { n } else { int64(-1) })
 	}
+	let ran = queue.NewOpen[bool](1)
+	let writer = task.Go() {
+		let ok = db.sqliteRan()
+		ran.Push(ok && ending.Get())
+	}
+	settled.Sleep(1ms)
+	for _ in 0..int(writes%8) {
+		wrote = tx.sqliteWrote() && wrote
+	}
+	ending.Set(true)
 	tx.Commit() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	let rows = db.Query("SELECT COUNT(*) FROM t", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	db.Close() catch { case sql.Closed | sql.Other: return false }
-	rows.Len() == 1 && rows[0].Values == []sql.Value{sql.Int{wrote}}
-}
-
-func RefusesAnotherTask(_ sqliteMemoryConnection) bool needs c.Foreign {
-	let db = OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	let _ = db.Exec("CREATE TABLE t (x INTEGER)", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	let tx = BeginImmediate(db) catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	let during = task.Go() { db.sqliteRefusedExec() }
-	let refused = during.Wait()
-	tx.Commit() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	let after = task.Go() { db.sqliteRan() }
-	let ran = after.Wait()
+	let all = int64(1 + int(writes%8))
+	settled.Sleep(1ms)
+	let read = seen.Poll()
+	let added = ran.Poll()
+	reader.Stop()
+	writer.Stop()
+	let sawAll = read == Some{all} || read == Some{all + 1}
+	if !sawAll || added != (Some{true}) {
+		return false
+	}
+	let after = db.sqliteRowsSeen()
 	db.CloseQuietly()
-	refused && ran
+	wrote && after == all+1
 }
 
-// sqliteRefusedExec is whether db's Exec is refused as in a transaction.
-func sqliteRefusedExec(db DB) bool needs c.Foreign {
-	let _ = db.Exec("INSERT INTO t (x) VALUES (1)", []sql.Value{}) catch {
-	case sql.Other as e:
-		return e.Message == sqliteInTransaction
-	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed:
-		return false
+// sqliteLawOpen opens a new private database: in memory, or a file SQLite
+// makes for the empty path and removes on Close (a law case has no folder).
+func sqliteLawOpen(file bool) DB fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign { try Open(if file { "" } else { ":memory:" }) }
+
+// sqliteRowsSeen is the count of t's rows as db's Query sees it, or -1.
+func sqliteRowsSeen(db DB) int64 needs c.Foreign {
+	let rows = db.Query("SELECT COUNT(*) FROM t", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return int64(-1) }
+	match rows[0].Values[0] {
+	case sql.Int as n:
+		n.N
+	case _:
+		int64(-1)
 	}
-	false
 }
 
-func sqliteRefusedQuery(db DB) bool needs c.Foreign {
-	let _ = db.Query("SELECT x FROM t", []sql.Value{}) catch {
-	case sql.Other as e:
-		return e.Message == sqliteInTransaction
-	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed:
-		return false
-	}
-	false
-}
-
-func sqliteRefusedBegin(db DB) bool needs c.Foreign {
-	let tx = db.Begin() catch {
-	case sql.Other as e:
-		return e.Message == sqliteInTransaction
-	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed:
-		return false
-	}
+// sqliteViewRowsSeen is sqliteRowsSeen in a transaction of view, or -1.
+func sqliteViewRowsSeen(view DB) int64 needs c.Foreign {
+	let tx = view.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return int64(-1) }
+	let rows = tx.Query("SELECT COUNT(*) FROM t", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: []sql.Row{} }
 	tx.Rollback()
-	false
-}
-
-func sqliteRefusedClose(db DB) bool needs c.Foreign {
-	db.Close() catch {
-	case sql.Other as e:
-		return e.Message == sqliteInTransaction
-	case sql.Closed:
-		return false
+	if rows.Len() != 1 {
+		return int64(-1)
 	}
-	false
+	match rows[0].Values[0] {
+	case sql.Int as n:
+		n.N
+	case _:
+		int64(-1)
+	}
 }
 
 // sqliteRan is whether db's Exec of an INSERT runs.
@@ -337,28 +353,18 @@ func sqliteWrote(t Tx) bool needs c.Foreign {
 	true
 }
 
-// sqliteFree is the failure of a use of db: Closed once it is closed,
-// the refusal while its connection is in a transaction, or None.
+// sqliteFree is the failure of a use of db whose turn came: Closed once db
+// is closed, or None.
 func sqliteFree(db DB) Option[sql.Failure] {
-	let s = db.state.Get()
-	if s.closed {
+	if db.state.Get().closed {
 		return Some{sql.Closed{"sql: database is closed"}}
-	}
-	if s.tx != 0 {
-		return Some{sqliteBusyHandle()}
 	}
 	None
 }
 
-// sqliteBusyHandle is the refusal of a use of a handle whose connection is
-// in a transaction.
-func sqliteBusyHandle() sql.Failure { sql.Other{Code: "", Message: sqliteInTransaction} }
-
 // Exec executes a statement returning no rows inside t.
 func Exec(t Tx, stmt string, args []sql.Value) sql.Result fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
-	t.gate.Push(true)
-	let (n, f) = t.sqliteExec(stmt, args)
-	let _ = t.gate.Poll()
+	let (n, f) = sqliteHold(t.gate) { t.sqliteExec(stmt, args) }
 	match f {
 	case Some as x:
 		return try sqliteRaise[sql.Result](x.Value)
@@ -379,9 +385,7 @@ func sqliteExec(t Tx, stmt string, args []sql.Value) (int64, Option[sql.Failure]
 
 // Query executes a query returning rows inside t.
 func Query(t Tx, stmt string, args []sql.Value) []sql.Row fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
-	t.gate.Push(true)
-	let (rows, f) = t.sqliteQuery(stmt, args)
-	let _ = t.gate.Poll()
+	let (rows, f) = sqliteHold(t.gate) { t.sqliteQuery(stmt, args) }
 	match f {
 	case Some as x:
 		return try sqliteRaise[[]sql.Row](x.Value)
@@ -403,9 +407,7 @@ func sqliteQuery(t Tx, stmt string, args []sql.Value) ([]sql.Row, Option[sql.Fai
 // Commit commits t. A COMMIT that fails ends the transaction too: its
 // connection rolls back what is left, as the Go provider's driver does.
 func Commit(t Tx) fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
-	t.gate.Push(true)
-	let f = t.sqliteCommit()
-	let _ = t.gate.Poll()
+	let f = sqliteHold(t.gate) { t.sqliteCommit() }
 	match f {
 	case Some as x:
 		let _ = try sqliteRaise[bool](x.Value)
@@ -425,17 +427,19 @@ func sqliteCommit(t Tx) Option[sql.Failure] needs c.Foreign {
 	if f != None {
 		let _ = sqliteTry(t.conn, "ROLLBACK")
 	}
+	t.sqliteLeave()
 	f
 }
 
 // Rollback rolls back t, ignoring transactions that have already ended.
 func Rollback(t Tx) needs c.Foreign {
-	t.gate.Push(true)
-	if t.state.Get().tx == t.id {
-		t.sqliteEnd()
-		let _ = sqliteTry(t.conn, "ROLLBACK")
+	sqliteHold(t.gate) {
+		if t.state.Get().tx == t.id {
+			t.sqliteEnd()
+			let _ = sqliteTry(t.conn, "ROLLBACK")
+			t.sqliteLeave()
+		}
 	}
-	let _ = t.gate.Poll()
 }
 
 // Savepoint marks a nested savepoint inside t.
@@ -459,9 +463,7 @@ func sqliteMark(t Tx, verb string, name string) fails sql.Timeout | sql.Closed |
 	if !sqliteSavepointName(name) {
 		fail sql.Other{Code: "", Message: "invalid savepoint name \"" + name + "\""}
 	}
-	t.gate.Push(true)
-	let f = t.sqliteMarkHeld(verb + name)
-	let _ = t.gate.Poll()
+	let f = sqliteHold(t.gate) { t.sqliteMarkHeld(verb + name) }
 	match f {
 	case Some as x:
 		let _ = try sqliteRaiseControl[bool](x.Value)
@@ -491,6 +493,18 @@ func sqliteOpen(t Tx) Option[sql.Failure] {
 func sqliteEnd(t Tx) {
 	let s = t.state.Get()
 	t.state.Set(sqliteState{..s, tx: 0})
+}
+
+// sqliteLeave gives t's turn to the next task that waits for the
+// connection, once t's last statement ran and while t's gate is held. When
+// the handle was closed meanwhile, Close gave the turn away, and t's
+// connection is shut here.
+func sqliteLeave(t Tx) needs c.Foreign {
+	if t.state.Get().closed {
+		t.conn.Shutdown()
+		return
+	}
+	let _ = t.turn.Poll()
 }
 
 func sqliteSavepointName(name string) bool {
@@ -580,17 +594,6 @@ func sqliteRaiseControl[T](f sql.Failure) T fails sql.Timeout | sql.Closed | sql
 		sql.Other{Code: "6", Message: x.Message}
 	case sql.NoRows as n:
 		sql.Other{Code: "", Message: "no rows: " + n.Statement}
-	}
-}
-
-func sqliteRaiseClose[T](f sql.Failure) T fails sql.Closed | sql.Other {
-	match f {
-	case sql.Closed as x:
-		x
-	case sql.Other as x:
-		x
-	case _:
-		sql.Other{Code: "", Message: "close failed"}
 	}
 }
 

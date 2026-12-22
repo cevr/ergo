@@ -5,7 +5,8 @@ An Ergo module of this repository (`modules/`, MK0): infrastructure as code in d
 | Package | What |
 | --- | --- |
 | `infra` | `Driver[P, A]` with its four laws and their checks over `Calls`, `Kind[P, A]`, `State[P]` and `Lock` with their laws, `Pass` (one plan, refreshing plan or apply), `Engine` (a kind in a pass), `Step`, `Begin`, `Finish` (the sweep), `Destroy`; `Deploy`, `WriteOutputs`, `OutputsSpec` (IA4); `Run`, `Exec`, `Deployment`, `Bound` (the command line, IA3) |
-| `infra/memory` | a cloud of directories and files with a driver per kind, a state store, a lock, and a `Fuse` that fails a chosen call as a crash would; `Runners`, a `Runner` that runs nothing, with `Exit` for a runner that ends by itself |
+| `infra/api` | the module's Api, `api.Api`: `Plan`, `Refresh`, `Apply`, `Destroy`, `State`, `Unlock` of a stage, and `Stack`, its provider over any `Deployment`; beside it the generated hub, command line, MCP tools and RPC (`apiapi`, `apicli`, `apimcp`, `apirpc`) |
+| `infra/memory` | a cloud of directories and files with a driver per kind, a state store, a lock, and a `Fuse` that fails a chosen call as a crash would; `Runners`, a `Runner` that runs nothing, with `Exit` for a runner that ends by itself; `Sites`, a small stack as a `Deployment`, for laws over a whole one |
 | `infra/local` | `Runners`, the `Runner` of child processes of this machine (std exec's `Spawner`): copies of one image, each in a process group of its own, stopped by pid and start time, so only a process it started is signalled |
 
 ## Runner: elastic capacity (FLEET-POOL)
@@ -25,6 +26,12 @@ An apply of an object writes its row `Creating`, calls the driver's `Apply`, and
 ## Outputs
 
 A stack returns a record `O` of its own, one that has a codec. `Deploy` runs it: `Begin`, the stack, `Finish`, and only then, in an apply, `WriteOutputs` writes `O` as JSON at a path (the file is replaced whole). A program reads it with std `config`: `config.Load[O](infra.OutputsSpec(path))`. Laws: `memory.OutputsRoundTrip` (what infra writes, config reads back as the same record) and `memory.OutputsAfterTheApply` (after a crash at any call of a second apply, the file holds the first apply's outputs; after it ends, the second's).
+
+## The Api
+
+`api.New(deployment, text)` is the Api over a `Deployment`; `text` is the JSON of its outputs. A program imports it, and [`examples/infra`](../../examples/infra/README.md) hosts the generated command line and MCP tools over a small stack. Each operation is one function of package `infra` (`PlanStage`, `RefreshStage`, `ApplyStage`, `DestroyStage`, `StageState`, `UnlockStage`), which `Exec` calls too. Laws: `PlanIsTheApply`, `DestroyTakesEveryRow`, `UnlockOfAFreeLock`, and beside the memory provider `CrashedApplyIsResumed`.
+
+The generated MCP tools do not mark `apply` and `destroy` as destructive and ask nothing; a command line asks through its `Policy`.
 
 ## The command line
 

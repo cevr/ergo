@@ -98,7 +98,11 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 	let prow = ops[ops.Len()-1]
 	let vt = match try checkedType(pb, fb, n) {
 	case option.Some as t:
-		if slice {
+		let ix = try closuresRowConvAt(pb, fb, n)
+		if ix > 0 {
+			// lowerExpr adapted v to the wanted row already.
+			(try typedOf(pb, fb)).T.RowConvs[ix-1].To
+		} else if slice {
 			let vs = ownedSig(s, t.Value)
 			if store.KindOfType(s, vs) != store.KSlice {
 				return v
@@ -127,21 +131,99 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 			}
 		}
 	}
-	let mut pmembers = []dense.ID[store.TKey]{}
-	for t in rowMembers(pb, fb.pkg, s, prow) {
+	let fi = try closuresRowAdapter(pb, fb, n, cty, vmembers, try closuresRowTaken(pb, fb, prow, sub), sub)
+	if slice {
+		return try closuresEachRebundled(pb, fb, v, fi)
+	}
+	closuresOver(fb, v, fi)
+}
+
+// closuresOver is a closure of the adapter fi over the function value v.
+func closuresOver(fb mut Fb, v int, fi int) int {
+	let a = newLocal(fb, fb.locals[v])
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{v}})
+	a
+}
+
+// closuresRowTaken is the members of the needs row that a function of it
+// takes a value for, in the order it takes them (rowMembers), the row's
+// type parameters standing for sub.
+func closuresRowTaken(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int) []dense.ID[store.TKey] fails Refused {
+	let s = (try typedOf(pb, fb)).S
+	let mut out = []dense.ID[store.TKey]{}
+	if store.KindOfType(s, row) != store.KRow {
+		return out
+	}
+	for t in rowMembers(pb, fb.pkg, s, row) {
 		if !wiredBound(s, t, []dense.ID[store.TKey]{}, sub) {
-			pmembers = pmembers.Append(t)
+			out = out.Append(t)
 		}
 	}
+	out
+}
+
+// closuresRowConvAt is the index plus one, in the checker's RowConvs, of
+// the conversion it recorded at n, or at what n's parentheses hold; 0 for
+// none.
+func closuresRowConvAt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
+	case syntax.ParenExpr as pe:
+		try closuresRowConvAt(pb, fb, pe.X)
+	case _:
+		dense.SideOf((try sidesFb(pb, fb)).rowConvAt, try pnode(pb, fb, n))
+	}
+}
+
+// closuresRowConverted is the function value n where the checker accepted
+// it for a function type of another, wider needs row (its RowConvs;
+// types.md, Assignability 1.5), as a value a call through that type can
+// call: the call passes each capability of the wanted row by its place in
+// that row, where a function takes those of its own row. A literal lowers
+// at the wanted signature; any other value is wrapped in an adapter that
+// takes the wanted row's capabilities and passes on the ones it needs
+// (closuresRowAdapter). -1 where the checker recorded no such conversion.
+func closuresRowConverted(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
+	let ix = dense.SideOf((try sidesFb(pb, fb)).rowConvAt, try pnode(pb, fb, n))
+	if ix == 0 {
+		return -1
+	}
+	let d = try typedOf(pb, fb)
+	let conv = d.T.RowConvs[ix-1]
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
+	case syntax.FuncLit as fl:
+		return try closureOf(pb, fb, n, fl.Body, try paramNames(pb, fb, fl.Type), conv.To, fb.subst, true)
+	case _:
+	}
+	let v = try exprAsWritten(pb, fb, n, want)
+	if pb.tab.Types[fb.locals[v]].Kind != mir.KFunc {
+		return refuse("closure: a value of kind \(try kindName(pb, fb, n)) that is no function goes where a wider needs row is wanted")
+	}
+	let from = store.OperandsOf(d.S, conv.From)
+	let to = store.OperandsOf(d.S, conv.To)
+	let vmembers = try closuresRowTaken(pb, fb, from[from.Len()-1], fb.subst)
+	let pmembers = try closuresRowTaken(pb, fb, to[to.Len()-1], fb.subst)
+	if vmembers == pmembers {
+		return v
+	}
+	closuresOver(fb, v, try closuresRowAdapter(pb, fb, n, fb.locals[v], vmembers, pmembers, fb.subst))
+}
+
+// closuresRowAdapter is the function that takes a function value of type
+// cty, its parameters and the capabilities pmembers (a row's, its type
+// parameters standing for sub; a bound row variable's as its bundle), and
+// calls the value with the capabilities vmembers it takes (in fb's
+// frame), each found among pmembers by its key.
+func closuresRowAdapter(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cty int, vmembers []dense.ID[store.TKey], pmembers []dense.ID[store.TKey], sub []int) int fails Refused {
+	let s = (try typedOf(pb, fb)).S
 	let mut ptys = []int{}
 	for t in pmembers {
 		let b = bundleType(pb, s, t, sub)
-		ptys = ptys.Append(if b >= 0 { b } else { try capType(pb, try capOf(pb, fb.pkg, t)) })
+		ptys = ptys.Append(if b >= 0 { b } else { try capType(pb, try capOfIn(pb, fb.pkg, t, sub)) })
 	}
 	let mut vkeys = []string{}
 	for t in vmembers {
 		let vb = bundleType(pb, s, t, fb.subst)
-		vkeys = vkeys.Append((try capOf(pb, fb.pkg, t)).key + (if vb >= 0 { "=" + pb.tab.Types[vb].Key } else { "" }))
+		vkeys = vkeys.Append((try capOfIn(pb, fb.pkg, t, fb.subst)).key + (if vb >= 0 { "=" + pb.tab.Types[vb].Key } else { "" }))
 	}
 	let ct = pb.tab.Types[cty]
 	let mut key = "nb2.rebundle[" + ct.Key + ";"
@@ -149,7 +231,7 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 		key = key + pb.tab.Types[p].Key + ","
 	}
 	key = key + ";" + strings.Join(vkeys, ",") + "]"
-	let fi = match pb.byKey.Get(key) {
+	match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value
 	case option.None:
@@ -168,7 +250,7 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 		let mut have = Map[string, int]{}
 		for j, t in pmembers {
 			if bundleType(pb, s, t, sub) < 0 {
-				have = have.Put((try capOf(pb, fb.pkg, t)).key, ps[j])
+				have = have.Put((try capOfIn(pb, fb.pkg, t, sub)).key, ps[j])
 				continue
 			}
 			for k, fd in pb.tab.Types[ptys[j]].Fields {
@@ -222,12 +304,6 @@ func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.I
 		pb.byKey = pb.byKey.Put(key, i)
 		i
 	}
-	if slice {
-		return try closuresEachRebundled(pb, fb, v, fi)
-	}
-	let a = newLocal(fb, fb.locals[v])
-	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{v}})
-	a
 }
 
 // closuresRowBound is whether sg is a function signature whose needs row
@@ -1568,4 +1644,116 @@ law ClosureCarriesEnclosingCapabilitiesToExternBody(shape int) {
 	let order = if flip { "ext.Rt | ext.Lt" } else { "ext.Lt | ext.Rt" }
 	let got = handlesTypeRun(externsRowCapStd(row, sumText), "example.com/ext.Box\text\tbox\nexample.com/ext.NewBox\text\tnewBox\n", closuresCapsCaller(ctx, order, form))
 	got == "-1|\(1 + sum)|\(2 + sum)|\(5 + sum)|\(4 - 100000)|\(4 + sum)"
+}
+
+// closuresRowText is the needs clause of the capabilities A, B and C
+// whose bits (1, 2 and 4) mask holds, written last first when flip; "" for
+// none.
+func closuresRowText(mask int, flip bool) string {
+	let mut out = []string{}
+	for i, name in []string{"A", "B", "C"} {
+		if (mask>>i)%2 == 1 {
+			out = if flip { []string{name}.Concat(out) } else { out.Append(name) }
+		}
+	}
+	if out.Len() == 0 { "" } else { " needs " + strings.Join(out, " | ") }
+}
+
+// closuresWiderRowSrc is a program whose function value of the row own
+// goes where a function of the row want, which holds own, is wanted, by
+// shape: a literal, a declared function, a let and a parameter passed on,
+// then a declared let, a record's field, a result, a slice's element, an
+// assignment, an if's arms, a conversion, parentheses, a package let, a
+// match's arms, and, inside a generic function whose own row
+// variable is bound to own, that variable's function for one of R | A.
+// The value gives the sum of what its own capabilities give: A 1, B 10,
+// C 100.
+func closuresWiderRowSrc(own int, want int, shape int, flip bool) string {
+	let o = closuresRowText(own, flip)
+	let w = closuresRowText(want, !flip)
+	let mut body = "0"
+	for i, name in []string{"A", "B", "C"} {
+		if (own>>i)%2 == 1 {
+			body = body + " + \(name).Num()"
+		}
+	}
+	let lit = "func() int\(o) { \(body) }"
+	let use = match shape {
+	case 0:
+		"call(\(lit))"
+	case 1:
+		"call(own)"
+	case 2:
+		"let f = \(lit)\n\tcall(f)"
+	case 3:
+		"pass(own)"
+	case 4:
+		"let f func() int\(w) = \(lit)\n\tf()"
+	case 5:
+		"let h = held{f: own}\n\tlet f = h.f\n\tf()"
+	case 6:
+		"let f = give()\n\tf()"
+	case 7:
+		"let fs = []func() int\(w){own, \(lit)}\n\tlet mut sum = 0\n\tfor f in fs {\n\t\tsum = sum + f()\n\t}\n\tsum / 2"
+	case 8:
+		"let mut f func() int\(w) = func() int { 7 }\n\tf = own\n\tf()"
+	case 9:
+		"call(if n > 0 { own } else { \(lit) })"
+	case 10:
+		"let f = wide(own)\n\tf()"
+	case 11:
+		"call((own))"
+	case 12:
+		"let f = kept\n\tf()"
+	case 13:
+		"let f func() int\(w) = match n {\n\tcase 1:\n\t\town\n\tcase _:\n\t\t\(lit)\n\t}\n\tf()"
+	case _:
+		"generic(own)"
+	}
+	"type A {\n\tNum() int,\n}\n\ntype B {\n\tNum() int,\n}\n\ntype C {\n\tNum() int,\n}\n\ntype pa { v int } implements A\n\ntype pb { v int } implements B\n\ntype pc { v int } implements C\n\nfunc Num(p pa) int { p.v }\n\nfunc Num(p pb) int { p.v }\n\nfunc Num(p pc) int { p.v }\n\ntype held { f func() int\(w) }\n\ntype wide func() int\(w)\n\nlet kept func() int\(w) = own\n\nfunc own() int\(o) { \(body) }\n\nfunc call(f func() int\(w)) int\(w) { f() }\n\nfunc pass(f func() int\(o)) int\(w) { call(f) }\n\nfunc give() func() int\(w) { \(lit) }\n\nfunc more[R](f func() int needs R | A) int needs R | A { f() }\n\nfunc generic[R](f own func() int needs R) int needs R | A {\n\tlet g func() int needs R | A = f\n\tmore[R](g)\n}\n\nfunc use(n int) int\(if shape == 14 { closuresRowText(own|1, flip) } else { w }) {\n\t\(use)\n}\n\nfunc Main(argc int) string {\n\twith context { A: pa{v: 1}, B: pb{v: 10}, C: pc{v: 100} } {\n\t\t\"\\(use(argc))\"\n\t}\n}\n"
+}
+
+// closuresAdapters is how many times the lowered src wraps a function value
+// in an adapter to another row (closuresOver); -1 where it does not lower.
+func closuresAdapters(src string) int {
+	let (lowered, _) = closuresLowered(src, "")
+	match lowered {
+	case option.Some as p:
+		let mut n = 0
+		for f in p.Value.Funcs {
+			for i in f.Code {
+				if i.Op == mir.OClosure && strings.HasPrefix(p.Value.Funcs[i.A].Name, "nb2.rebundle[") {
+					n = n + 1
+				}
+			}
+		}
+		n
+	case option.None:
+		-1
+	}
+}
+
+// AFunctionOfANarrowerRowCallsItsOwnOperations: a function value whose
+// needs row is narrower than the one of the function type it goes to
+// (types.md, Assignability 1.5), wherever it goes there, reads its own
+// capabilities when it is called through that type, for every pair of rows
+// of three capabilities written in either order.
+//
+// Shape 14 aside, whose row variable adapts at the call too, one adapter is
+// made for a value that is no literal, none for a literal (closuresAdapters).
+//
+// Kills mutants 'fromcheck-wider-row-conversion-not-read' (the value
+// passed as it is), 'fromcheck-wider-row-adapter-keeps-own-places' (the
+// adapter hands the value the first capabilities it takes) and
+// 'fromcheck-wider-row-adapted-at-its-parentheses-too' (a second adapter
+// over the first).
+law AFunctionOfANarrowerRowCallsItsOwnOperations(own uint8, more uint8, shape uint8, flip bool) {
+	let o = int(own) % 8
+	let w = o | (int(more)%7 + 1)
+	let sum = o%2 + (o>>1)%2*10 + (o>>2)%2*100
+	let k = int(shape) % 15
+	let src = closuresWiderRowSrc(o, w, k, flip)
+	assert closuresRunIn(src, "") == "\(sum)"
+	let literal = k == 0 || k == 4 || k == 6
+	k == 14 || closuresAdapters(src) == (if o == w || literal { 0 } else { 1 })
 }
