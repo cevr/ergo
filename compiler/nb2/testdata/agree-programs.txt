@@ -333,3 +333,11 @@ schedsemaphore=compiler/nb2/testdata/schedcorpus/queues/sync_semaphore.ergo
 scheddeferredlatch=compiler/nb2/testdata/schedcorpus/queues/sync_deferred_latch.ergo
 taskdeep=compiler/nb2/testdata/taskdeep.ergo
 schedstoponexit=compiler/nb2/testdata/schedcorpus/cancel/stop_onexit_i2.ergo
+
+# NATIVERT-A-TASK-WAITING-FOR-A-HELD-REF-PARKS-ITS-FIBER-NOT-ITS-WORKER: a task
+# that uses a Ref another task holds parks, in arrival order; a stop does not
+# take it out of the line, and a wait nothing can end is Go's deadlock.
+refcontend=compiler/nb2/testdata/refcontend.ergo
+refwaitstop=compiler/nb2/testdata/refwaitstop.ergo
+refselfuse=compiler/nb2/testdata/refselfuse.ergo
+refcross=compiler/nb2/testdata/refcross.ergo
