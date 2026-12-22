@@ -1,0 +1,6 @@
+{
+  "about": "Mutants of std build, each killed by a law or test beside it, or by an example that uses it.",
+  "mutants": [
+    {"name":"sen-in-fold-true","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/build/native.ergo","decl":"inFoldBody","from":"func inFoldBody() bool { false }","to":"func inFoldBody() bool { true }","rule":"A built program is never in a fold.","killers":["std/build:law:BuiltAnswersAgree"],"gap":"not-run-crunch"}
+  ]
+}

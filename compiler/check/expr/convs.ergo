@@ -25,6 +25,14 @@ func noteConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], wa
 	if hasInvalidT(*s, uw, 0) || hasInvalidT(*s, ug, 0) || identicalType(*s, k, ug, uw) {
 		return
 	}
+	noteRowConv(s, k, t, x, uw, ug)
+	match resolveRole(*s, k, uw) {
+	case option.Some{Value: r}:
+		if !types.ConstraintOnlyRole(r) && store.KindOfType(*s, ug) != store.KParam && convsHides(s, k, t, x, uw, ug, r) {
+			return
+		}
+	case option.None:
+	}
 	if store.KindOfType(*s, ug) == store.KParam || isRoleType(*s, k, ug) {
 		return
 	}
@@ -41,6 +49,24 @@ func noteConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], wa
 		return
 	}
 	t.Convs = t.Convs.Append(Conv{At: pnode(k, t.file, x), From: ug, To: uw, Cell: cellOf(s, k, role, ug)})
+}
+
+// noteRowConv records in RowConvs the function value x, of type got,
+// accepted where the function type want is wanted, when their needs rows
+// differ: a function takes each capability of its own row in the row's
+// order, so the lowering adapts the value to want's row there.
+func noteRowConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) {
+	let gs = underType(s, k, k.facts, got)
+	let ws = underType(s, k, k.facts, want)
+	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig {
+		return
+	}
+	let gops = store.OperandsOf(*s, gs)
+	let wops = store.OperandsOf(*s, ws)
+	if gops.Len() < 3 || wops.Len() < 3 || rowSame(*s, k, gops[gops.Len()-1], wops[wops.Len()-1]) {
+		return
+	}
+	t.RowConvs = t.RowConvs.Append(Conv{At: pnode(k, t.file, x), From: gs, To: ws, Cell: false})
 }
 
 // ErrorReturnIsNoConversion: return e fails with e, an error type;
@@ -137,6 +163,240 @@ func cellOf(s mut store.Store, k Pkg, role types.Role, from dense.ID[store.TKey]
 		}
 	}
 	false
+}
+
+// HoldsCell is the provider cell t is or holds, printed, or "" when it
+// holds none (types.md, Interface assignability 6; the Go checker's
+// cells.go holdsCell). A cell type is a sealed operation type (one of its
+// operations unexported) that a type of its package provides, every
+// operation, one or more of them on *P (convsCellRole). A type holds a
+// cell when it is a cell type or holds one in a field, element, variant
+// or type argument, read from the declarations: an imported type's in its
+// package's (k.Deps). An operation type that is no cell type holds none,
+// since no value that holds one converts to it (noteConv), and a type
+// parameter holds none (its argument is checked where it is bound). Each
+// declaration is read once (seen), so a recursive type ends and the walk
+// is linear in the declarations it reaches.
+func HoldsCell(s mut store.Store, k Pkg, t dense.ID[store.TKey]) string {
+	let mut seen = Map[string, bool]{}
+	convsHeld(s, k, t, "", &seen)
+}
+
+// IsCellType is whether t is a cell type (HoldsCell's): an operation type
+// that holds a cell is one.
+func IsCellType(s mut store.Store, k Pkg, t dense.ID[store.TKey]) bool { isSome(resolveRole(*s, k, infer.Unmarked(*s, t))) && HoldsCell(s, k, t) != "" }
+
+// convsHeld is HoldsCell's walk; pkg prefixes a cell name of an import.
+func convsHeld(s mut store.Store, k Pkg, t dense.ID[store.TKey], pkg string, seen mut Map[string, bool]) string {
+	let u = infer.Unmarked(*s, t)
+	let kind = store.KindOfType(*s, u)
+	if kind == store.KSlice || kind == store.KArray || kind == store.KMap || kind == store.KTuple || kind == store.KRowValue || kind == store.KPointer || kind == store.KOwn {
+		for a in store.OperandsOf(*s, u) {
+			let h = convsHeld(s, k, a, pkg, seen)
+			if h != "" {
+				return h
+			}
+		}
+		return ""
+	}
+	if kind != store.KNamed && kind != store.KInstance && kind != store.KForeign {
+		return ""
+	}
+	let (path, name, args) = ImportedRec(*s, k, u)
+	if name != "" {
+		for a in args {
+			let h = convsHeld(s, k, a, pkg, seen)
+			if h != "" {
+				return h
+			}
+		}
+		return convsHeldIn(k, path, name, seen)
+	}
+	let o = store.OriginOfType(*s, u)
+	if kind == store.KInstance {
+		if int(o.Import) != 0 {
+			return ""
+		}
+		for a in store.OperandsOf(*s, u) {
+			let h = convsHeld(s, k, a, pkg, seen)
+			if h != "" {
+				return h
+			}
+		}
+	}
+	let decl = if kind == store.KNamed { store.TypeNameText(*s, store.ArgOf(*s, u)) } else { store.DeclText(*s, int(o.Decl)) }
+	match resolveRole(*s, k, u) {
+	case option.Some{Value: r}:
+		return if convsCellRole(*s, k, r) { pkg + decl } else { "" }
+	case option.None:
+	}
+	if isSome((*seen).Get(decl)) {
+		return ""
+	}
+	(*seen)[decl] = true
+	let ri = recOf(*s, k, decl)
+	if ri >= 0 && !k.Recs[ri].Op {
+		for f in k.Recs[ri].Fields {
+			let h = convsHeld(s, k, f.T, pkg, seen)
+			if h != "" {
+				return h
+			}
+		}
+		return ""
+	}
+	for v in infer.VariantsOf(s, k.Unions, u) {
+		let h = convsHeld(s, k, v, pkg, seen)
+		if h != "" {
+			return h
+		}
+	}
+	""
+}
+
+// convsHeldIn is the cell that the type name of the import path holds,
+// read in its package (k.Deps): "" when no package of the run is path.
+func convsHeldIn(k Pkg, path string, name string, seen mut Map[string, bool]) string {
+	let key = path + "." + name
+	if isSome((*seen).Get(key)) {
+		return ""
+	}
+	(*seen)[key] = true
+	let di = depOf(k, path)
+	if di < 0 {
+		return ""
+	}
+	let d = k.Deps[di]
+	let mut ds = d.S
+	match store.Lookup(ds, name) {
+	case option.Some{Value: decl}:
+		let parts = strings.Split(path, "/")
+		let mut inner = Map[string, bool]{}
+		convsHeld(&ds, d.K, store.TNamed(&ds, decl), parts[parts.Len()-1]+".", &inner)
+	case option.None:
+		""
+	}
+}
+
+// convsCellRole is whether the operation type r of k is a cell type: it
+// is no constraint, it is sealed (an unexported operation) and one type of
+// k provides every operation, one or more of them through a mut receiver.
+func convsCellRole(s store.Store, k Pkg, r types.Role) bool {
+	if r.Members.Len() == 0 || types.ConstraintOnlyRole(r) {
+		return false
+	}
+	let mut sealed = false
+	for m in r.Members {
+		sealed = sealed || !isExportedName(m.Name)
+	}
+	if !sealed {
+		return false
+	}
+	// provided maps a receiver type's name to its functions of r's
+	// operations, each with whether it takes a mut receiver.
+	let mut provided = Map[string, Map[string, bool]]{}
+	for f in k.Fns {
+		if !IsOwn(f) {
+			continue
+		}
+		let fname = types.NameText(k.Parsed[f.File], f.Name)
+		let mut wanted = false
+		for m in r.Members {
+			wanted = wanted || m.Name == fname
+		}
+		let ops = store.OperandsOf(s, f.Sig)
+		if !wanted || ops.Len() < 4 {
+			continue
+		}
+		let recv = infer.Unmarked(s, ops[0])
+		let ptr = store.KindOfType(s, recv) == store.KPointer
+		let base = if ptr { store.OperandsOf(s, recv)[0] } else { recv }
+		let bk = store.KindOfType(s, base)
+		let bname = if bk == store.KNamed { store.TypeNameText(s, store.ArgOf(s, base)) } else if bk == store.KInstance && int(store.OriginOfType(s, base).Import) == 0 { store.DeclText(s, int(store.OriginOfType(s, base).Decl)) } else { "" }
+		if bname == "" || isSome(resolveRole(s, k, base)) {
+			continue
+		}
+		let mut fs = match provided.Get(bname) {
+		case option.Some{Value: m}:
+			m
+		case option.None:
+			Map[string, bool]{}
+		}
+		let was = match fs.Get(fname) {
+		case option.Some{Value: b}:
+			b
+		case option.None:
+			false
+		}
+		fs[fname] = was || ptr
+		provided[bname] = fs
+	}
+	for _, fs in provided {
+		let mut all = true
+		let mut ptr = false
+		for m in r.Members {
+			match fs.Get(m.Name) {
+			case option.Some{Value: b}:
+				ptr = ptr || b
+			case option.None:
+				all = false
+			}
+		}
+		if all && ptr {
+			return true
+		}
+	}
+	false
+}
+
+// convsHides is S108 at x, of type got, converted to the operation type
+// want, when got holds a cell and want is no cell type: the cell would
+// leave the rules that keep it on its task (the Go checker's cellHideText).
+// encode's Writer and decode's Reader borrow a value for the call
+// (convsLent), unless the conversion makes a new cell.
+func convsHides(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey], role types.Role) bool {
+	if convsLent(k, *t, x) && !cellOf(s, k, role, got) {
+		return false
+	}
+	let h = HoldsCell(s, k, got)
+	if h == "" || IsCellType(s, k, want) {
+		return false
+	}
+	let params = if t.fn >= 0 && t.fn < k.Fns.Len() { k.Fns[t.fn].Params } else { []string{} }
+	let names = types.Names{Params: params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let p = k.Parsed[t.file]
+	let at = syntax.NodePos(p, x)
+	t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: "S108", Message: "\(types.Text(*s, names, got)) holds the provider cell \(h), and \(types.Text(*s, names, want)) is no cell type, so the cell would leave the rules that keep it on its task (types.md, Interface assignability 6)"})
+	true
+}
+
+// convsLent is whether x is an operand of an encode or decode call the
+// typer recorded (t.Builtins, t.Calls): its Writer or Reader is borrowed for the
+// call. The call is the nearest call above x.
+func convsLent(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let p = k.Parsed[t.file]
+	let mut cur = bind.PNodeOf(k.Ps, t.file, x)
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, cur)) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			if syntax.KindOf(p.Tree, syntax.NodeAt(p.Tree, row)) == syntax.KCallExpr {
+				for b in t.Builtins {
+					if b.Call == up && (b.Name == "encode" || b.Name == "decode") {
+						return true
+					}
+				}
+				for c in t.Calls {
+					if c.Call == up && (c.Callee.Builtin == "encode" || c.Callee.Builtin == "decode") {
+						return true
+					}
+				}
+				return false
+			}
+			cur = up
+		case option.None:
+			return false
+		}
+	}
 }
 
 // GenericForeignRoleConversionIsRecorded: a value of a type that implements

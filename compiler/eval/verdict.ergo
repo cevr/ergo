@@ -23,6 +23,10 @@ let CaseFormDrawn = uint8(3)
 // (--bound N): evidence "bounded", never "proved".
 let CaseFormBounded = uint8(4)
 
+// CaseFormVectors marks an over law's run of every row of its table, in
+// order (types.md, Laws 17): evidence "vectors", never "proved".
+let CaseFormVectors = uint8(5)
+
 // DefectMessage is the summary string printed on a FAIL line when evaluation hits a defect.
 let DefectMessage = "a defect, which stops the run"
 
@@ -71,6 +75,11 @@ type LawVerdict {
 	// values as literals, or "" when a value has no exact literal
 	// (law_runnerPaste).
 	Paste string,
+	// OverTable and OverSource are an over law's table name and source
+	// text (types.md, Laws 17), "" for any other law: its rows are its
+	// cases, TotalCases of them, and CaseIdx is the refuting row, from 1.
+	OverTable  string,
+	OverSource string,
 }
 
 // DefectStopsRun is the one decision of whether r stops its package's run:
@@ -129,11 +138,49 @@ func NoNativeExternDefectPrefix() string {
 
 // OwnGap reports whether r is a defect of the evaluator itself (a call on a
 // non-function context value, including the prefixed `with context` form, or
-// a call to an extern the evaluator has no native for) in a body that ran,
-// rather than a defect in the tested body.
+// a call to an extern the evaluator has no native for, or a slice past the
+// evaluator's own bound, builtinsSliceBoundText) in a body that ran, rather
+// than a defect in the tested body.
 func OwnGap(r LawVerdict) bool {
+	if r.Status == StatusDefect && !DefectStopsRun(r) && (r.Reason == builtinsSliceBoundText || (r.Reason == "" && r.Message == builtinsSliceBoundText)) {
+		return true
+	}
 	let text = if r.Reason != "" { r.Reason } else { r.Message }
 	r.Status == StatusDefect && !DefectStopsRun(r) && (text == NonFuncCallDefectReason() || strings.HasPrefix(text, NoNativeExternDefectPrefix()) || strings.HasPrefix(text, ownGapValuePrefix) || strings.HasPrefix(text, ownGapContextPrefix))
+}
+
+// ASlicePastTheEvaluatorsBoundIsAnOwnGap: a body that asks a native for
+// more elements than the evaluator holds (builtinsSliceBound) ends as the
+// evaluator's own gap, handed to the next tier, never as the program's
+// defect; the Go route allocates it (wf10 EVAL-A-SLICE-PAST-THE-
+// EVALUATORS-BOUND-IS-A-REFUSAL-BY-NAME-NEVER-A-FAILED-LAW: std/ui/raster's
+// NewFrame FAILed modules/wayland ./screen's five laws). Under the bound the
+// same body is ok: the bound itself does not move.
+// Mutant: eval-slice-bound-is-a-body-defect.
+law ASlicePastTheEvaluatorsBoundIsAnOwnGap(pick uint8, extra uint16, under uint16, past bool) {
+	let n = if past { builtinsSliceBound + int64(1) + int64(extra) } else { int64(under) % int64(4096) }
+	let body = verdictBoundBody(int(pick) % 4)
+	let src = "func grab(n int) int {\n" + body + "}\n\ntest Grabs {\n\tassert grab(\(n)) >= 0\n}\n"
+	let vs = lawVerdictsOf(src)
+	if !past {
+		return vs.Len() == 1 && vs[0].VerdictLine == "ok Grabs"
+	}
+	vs.Len() == 1 && OwnGap(vs[0]) && (vs[0].Reason == builtinsSliceBoundText || vs[0].Message == builtinsSliceBoundText)
+}
+
+// verdictBoundBody is the body of grab for each native that raises the
+// evaluator's slice bound on a slice: MakeSlice, Repeat, Reserve and Grow.
+func verdictBoundBody(k int) string {
+	if k == 0 {
+		return "\tMakeSlice[byte](n).Len()\n"
+	}
+	if k == 1 {
+		return "\t[]byte{0}.Repeat(n).Len()\n"
+	}
+	if k == 2 {
+		return "\tlet xs = []byte{0}\n\txs.Reserve(n).Len()\n"
+	}
+	"\tlet xs = []byte{0}\n\txs.Grow(n).Len()\n"
 }
 
 // OwnGap holds exclusively for non-init body defects carrying one of the two
@@ -205,6 +252,8 @@ law OwnGapSeparatesEvaluatorLimitsFromBodyDefects(which uint8, initFault bool) {
 		Pins:            uint32(0),
 		PinIdx:          uint32(0),
 		Paste:           "",
+		OverTable:       "",
+		OverSource:      "",
 	}
 	assert OwnGap(r) == (!initFault && expect)
 	true
@@ -752,6 +801,16 @@ func verdictPinsText(k uint32) string {
 	", " + strconv.FormatUint(uint64(k), 10) + " pins"
 }
 
+// verdictRowsText is an over law's evidence text: "vectors: all N rows",
+// or "vectors: 1 row" for a table of one row. It never begins "proved":
+// the law decides the rows of its table and no other value.
+func verdictRowsText(rows uint32) string {
+	if rows == uint32(1) {
+		return "vectors: 1 row"
+	}
+	"vectors: all " + strconv.FormatUint(uint64(rows), 10) + " rows"
+}
+
 // FormatVerdictLine renders one test or law outcome byte-for-byte in native runner format.
 func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 	if r.Form == CaseFormNone {
@@ -766,6 +825,9 @@ func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 		}
 		if r.Evidence == "bounded" {
 			return ("ok " + r.Name + " (" + boundedCaseText(r.Bound, r.CasesRun) + verdictPinsText(r.Pins) + ")", true)
+		}
+		if r.Evidence == "vectors" {
+			return ("ok " + r.Name + " (" + verdictRowsText(r.CasesRun) + ", " + r.OverSource + ")", true)
 		}
 		if r.Evidence == "tested" {
 			if r.Reason != "" {
@@ -784,7 +846,9 @@ func FormatVerdictLine(r LawVerdict, source string) (string, bool) {
 	}
 	let isLaw = strings.HasPrefix(r.Name, "law ")
 	let mut out = "FAIL " + r.Name
-	if r.PinIdx > uint32(0) {
+	if r.Form == CaseFormVectors {
+		out = out + " (row " + strconv.FormatUint(uint64(r.CaseIdx), 10) + " of " + strconv.FormatUint(uint64(r.TotalCases), 10) + " of " + r.OverTable + writeLawArgsText(r.Arguments) + ")"
+	} else if r.PinIdx > uint32(0) {
 		out = out + " (pin " + strconv.FormatUint(uint64(r.PinIdx), 10) + " of " + strconv.FormatUint(uint64(r.Pins), 10) + writeLawArgsText(r.Arguments) + ")"
 	} else if r.Form == CaseFormListed {
 		out = out + " (case " + strconv.FormatUint(uint64(r.CaseIdx), 10) + " of " + strconv.FormatUint(uint64(r.TotalCases), 10) + ", every value" + writeLawArgsText(r.Arguments) + ")"
@@ -919,6 +983,8 @@ test VerdictLineAndSummaryFormatMatchesNativeRunner {
 		Pins:            uint32(0),
 		PinIdx:          uint32(0),
 		Paste:           "",
+		OverTable:       "",
+		OverSource:      "",
 	}
 	let failDrawn = LawVerdict{
 		Name:            "law Broken",
@@ -952,6 +1018,8 @@ test VerdictLineAndSummaryFormatMatchesNativeRunner {
 		Pins:            uint32(0),
 		PinIdx:          uint32(0),
 		Paste:           "",
+		OverTable:       "",
+		OverSource:      "",
 	}
 	let (l1, ok1) = FormatVerdictLine(passProved, "")
 	assert ok1

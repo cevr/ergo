@@ -242,6 +242,12 @@ let NatBuilderReset = uint32(91)
 // NatBuilderGrow implements strings.Builder.Grow.
 let NatBuilderGrow = uint32(92)
 
+// NatBuilderWriteBytes implements strings.Builder.WriteBytes.
+let NatBuilderWriteBytes = uint32(93)
+
+// NatBuilderWriteFrom implements strings.Builder.WriteFrom.
+let NatBuilderWriteFrom = uint32(94)
+
 // NatUtf8RuneCount implements utf8.RuneCount.
 let NatUtf8RuneCount = uint32(100)
 
@@ -491,6 +497,10 @@ let NatAtomicNewInt64 = uint32(345)
 // NatAtomicNewBool implements atomic.NewBool.
 let NatAtomicNewBool = uint32(346)
 
+// NatHash implements the predeclared hash(k) that maps.Hash wraps
+// (types.md, Maps 4): builtinsHash.
+let NatHash = uint32(430)
+
 // builtinsSliceBound is the most elements a native makes room for in one
 // slice: a slice's room is held in the arena at once (MakeSliceVal pads it),
 // and the VM charges the bytes only after the native returns, so a drawn
@@ -504,9 +514,75 @@ let builtinsSliceBound = int64(1048576)
 // builtinsSliceBound.
 let builtinsSliceBoundText = "the evaluator holds no slice of more than 1048576 elements"
 
+// builtinsHashSeed is the evaluator's seed of hash(k). The spec seeds hash
+// per process (types.md, Maps 4) and no Program carries a run's seed, so
+// this tier hashes under this fixed one: its numbers are this tier's and
+// differ from the Go route's and the compiled tier's.
+let builtinsHashSeed uint64 = 0x9e3779b97f4a7c15
+
+// builtinsHash is hash(v): an FNV-1a fold of what EqualVals compares, so
+// a == b implies equal hashes: the tag and type, a scalar's bits (a float
+// 0 as +0, since -0.0 == 0.0), a string's bytes, and each element of a
+// tuple, record, slice or array in order; any other value its Aux.
+func builtinsHash(arena ValArena, v Val) uint64 {
+	let mut h = builtinsHashSeed
+	let mut work = []Val{v}
+	for work.Len() > 0 {
+		let x = work[work.Len()-1]
+		work = work.Slice(0, work.Len()-1)
+		h = builtinsHashMix(builtinsHashMix(h, uint64(x.Tag)), uint64(x.Type))
+		if x.Tag == TagUnit {
+			continue
+		}
+		if x.Tag == TagBool || x.Tag == TagInt || x.Tag == TagUint {
+			h = builtinsHashMix(h, x.Data)
+		} else if x.Tag == TagFloat {
+			h = builtinsHashMix(h, if math.Float64frombits(x.Data) == 0.0 { uint64(0) } else { x.Data })
+		} else if x.Tag == TagStr {
+			let s = ReadStr(arena, x)
+			h = builtinsHashMix(h, uint64(s.Len()))
+			for i in 0..s.Len() {
+				h = builtinsHashMix(h, uint64(s[i]))
+			}
+		} else if x.Tag == TagTuple || x.Tag == TagRecord {
+			let n = PackLen(arena, x)
+			h = builtinsHashMix(h, uint64(n))
+			for i in 0..int(n) {
+				work = work.Append(ReadPackElem(arena, x, uint32(int(n)-1-i)))
+			}
+		} else if x.Tag == TagSlice || x.Tag == TagArray {
+			let n = ReadSliceLen(arena, x)
+			h = builtinsHashMix(h, uint64(n))
+			for i in 0..int(n) {
+				work = work.Append(ReadSliceElem(arena, x, uint32(int(n)-1-i)))
+			}
+		} else {
+			h = builtinsHashMix(h, uint64(x.Aux))
+		}
+	}
+	h
+}
+
+// builtinsHashMix folds the word w into h, FNV-1a's step on a word.
+func builtinsHashMix(h uint64, w uint64) uint64 { (h ^ w) * uint64(0x100000001b3) }
+
+// builtinsHashLaws is a program whose laws hold hash(k) to the evaluator's
+// ==: over drawn values of each comparable kind (scalars, both float
+// widths with -0 and NaN, strings, records, unions and their payloads
+// (an option is one), arrays, tuples), a == b implies hash(a) == hash(b), and sixteen
+// distinct ints give more than one hash.
+let builtinsHashLaws = "type P { A int, B string, C float64 }\n\ntype U = Num{N int} | Txt{S string} | Nil{} | Non{}\n\nfunc u(n int, s string) U {\n\tif n%3 == 0 {\n\t\treturn Nil\n\t}\n\tif n%3 == 1 {\n\t\treturn Num{N: n % 4}\n\t}\n\tTxt{S: s}\n}\n\nfunc same[K comparable](a K, b K) bool { a != b || hash(a) == hash(b) }\n\nlaw HashFollowsEquality(x int, y int, s string, t string, f float64) {\n\tlet a = (x%3 + 3) % 3\n\tlet b = (y%3 + 3) % 3\n\tlet sa = if a == 0 { s } else { t }\n\tlet sb = if b == 0 { s } else { t }\n\tlet fa = if a == 0 { 0.0 } else if a == 1 { f } else { -0.0 }\n\tlet fb = if b == 0 { 0.0 } else if b == 1 { f } else { -0.0 }\n\tsame(a, b) && same(uint8(a), uint8(b)) && same(a == 0, b == 0) && same(sa, sb) && same(fa, fb) && same(float32(fa), float32(fb)) && same(P{A: a, B: sa, C: fa}, P{A: b, B: sb, C: fb}) && same(u(x, sa), u(y, sb)) && same([2]int{a, b}, [2]int{b, a}) && same((a, sa), (b, sb)) && same(-0.0, 0.0) && hash(-0.0) == hash(0.0)\n}\n\nlaw HashSpreads(x int) {\n\tlet mut seen = Map[uint64, bool]{}\n\tfor i in 0..16 {\n\t\tseen[hash(x + i)] = true\n\t}\n\tlet mut rs = Map[uint64, bool]{}\n\tfor i in 0..16 {\n\t\trs[hash(P{A: x + i, B: \"\", C: 0.0})] = true\n\t}\n\tlet p U = Nil\n\tlet q U = Non\n\tlen(seen) > 1 && len(rs) > 1 && hash(p) != hash(q)\n}\n"
+
+// HashHoldsEquality: the evaluator runs builtinsHashLaws' laws to ok.
+law HashHoldsEquality() {
+	let lines = verdictLinesOf(builtinsHashLaws)
+	lines.Len() == 2 && strings.HasPrefix(lines[0], "ok law HashFollowsEquality ") && strings.HasPrefix(lines[1], "ok law HashSpreads ")
+}
+
 // ResolveBuiltinName maps a predeclared or core function name to its NativeID.
 func ResolveBuiltinName(name string) uint32 {
 	if name == "len" || name == "Len" { return NatLen }
+	if name == "hash" { return NatHash }
 	if name == "append" || name == "Append" { return NatAppend }
 	if name == "delete" || name == "Delete" { return NatDelete }
 	if name == "min" { return NatMin }
@@ -543,6 +619,62 @@ func ResolveBuiltinName(name string) uint32 {
 	if name == "appendString" || name == "appendText" { return NatStrBuilderAppend }
 	if name == "appendByte" { return NatStrBuilderAppendByte }
 	NatNone
+}
+
+// ResolveExternNativeID is the native the evaluator binds the extern name
+// of the package pkgPath to, whose Go target is target (its extern
+// clause's PATH.NAME; "" for an extern c): the package's std native; else
+// the builtin of that name when the target is a Go predeclared function
+// (append, len: a name with no "." and no "/"), the one function such a
+// builtin stands for whichever package declares it; else NatNone, so the
+// extern runs its native.externs row or is the evaluator's named gap. A
+// builtin is never bound by a bare name a dotted target shares: testing.At
+// is runtime/v1.HookAt, not core's At.
+func ResolveExternNativeID(pkgPath string, name string, target string) uint32 {
+	let n = ResolveStdNativeID(pkgPath, name)
+	if n != NatNone {
+		return n
+	}
+	if builtinsPredeclaredTarget(target) {
+		return ResolveBuiltinName(name)
+	}
+	NatNone
+}
+
+// builtinsPredeclaredTarget is whether an extern's Go target is one of
+// Go's predeclared functions: a bare name, no package path.
+func builtinsPredeclaredTarget(target string) bool {
+	target != "" && !strings.Contains(target, ".") && !strings.Contains(target, "/")
+}
+
+// builtinsExternSrc is a package main with one extern of the name name
+// bound to the Go target target, a body for its row, and a test that its
+// call answers want: an append of a drawn text x for shape 0 and 1, an
+// index of a one-element slice holding n for shape 2.
+func builtinsExternSrc(shape int, name string, target string, x string, n int, want string) string {
+	if shape < 2 {
+		return "extern go " + target + " func " + name + "(out []byte, s string) []byte\n\nfunc body(out []byte, s string) []byte { out }\n\ntest T {\n\tassert " + name + "(\"p\".Bytes(), \"" + x + "\").Text() == \"" + want + "\"\n}\n"
+	}
+	"extern go " + target + " func " + name + "(xs []int, i int) int\n\nfunc body(xs []int, i int) int { -1 - i }\n\ntest T {\n\tassert " + name + "([]int{" + strconv.Itoa(n) + "}, 0) == " + want + "\n}\n"
+}
+
+// An extern binds a builtin by its target, never by a bare name. With a Go
+// predeclared target (append) the builtin of its name runs, though a row
+// names a body for it; with a dotted target its native.externs row runs,
+// though its bare name (appendString, AppendString, At) is a builtin's.
+// Mutant: eval-extern-binds-a-builtin-by-bare-name.
+// Mutant: eval-externrows-row-wins-over-native.
+law ExternBindsABuiltinOnlyByItsTarget(n uint16, which uint8, predeclared bool) {
+	let shape = int(which % 3)
+	let x = "x" + strconv.Itoa(int(n))
+	let byTarget = predeclared && shape < 2
+	let name = if shape == 0 { "appendString" } else if shape == 1 { "AppendString" } else { "At" }
+	let target = if byTarget { "append" } else { "example.com/x." + name }
+	let want = if shape == 2 { "-1" } else if byTarget { "p" + x } else { "p" }
+	let src = builtinsExternSrc(shape, name, target, x, int(n), want)
+	let rows = Map[string, ExternBody]{target: ExternBody{Package: "main", Function: "body"}}
+	let native = ResolveExternNativeID("main", name, target)
+	(native != NatNone) == byTarget && externrowsAllOk(externrowsVerdicts("", src, rows), 1)
 }
 
 // NativePackage is whether the VM serves the std package at path itself
@@ -667,6 +799,8 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 		if name == "Len" { return NatBuilderLen }
 		if name == "Reset" { return NatBuilderReset }
 		if name == "Grow" { return NatBuilderGrow }
+		if name == "WriteBytes" { return NatBuilderWriteBytes }
+		if name == "WriteFrom" { return NatBuilderWriteFrom }
 		let sr2 = ResolveRound2PureNativeID("strings." + name)
 		if sr2 != NatNone { return sr2 }
 		return NatNone
@@ -831,6 +965,24 @@ func ResolveStdNativeID(pkgPath string, name string) uint32 {
 	ResolveRound2PureNativeID(normPkg + "." + name)
 }
 
+// builtinsAppendFromWhy is the defect of an LZ77 copy of n bytes from
+// start of a text of length bytes (slices.AppendFrom, and so
+// strings.Builder's WriteFrom), or "" when the copy is in range: Go's
+// runtime error text for the first bound it breaks.
+func builtinsAppendFromWhy(start int64, n int64, length int64) string {
+	if n < int64(0) || start < int64(0) || start > length || start == length && n > int64(0) {
+		let end = start + n
+		if end <= length && end < int64(0) {
+			return "runtime error: slice bounds out of range [:\(end)]"
+		}
+		if end <= length {
+			return "runtime error: slice bounds out of range [\(start):\(end)]"
+		}
+		return "runtime error: index out of range [\(start)] with length \(length)"
+	}
+	""
+}
+
 // ResolveMethodNativeID maps receiver value tag and method name to a NativeID when built-in.
 func ResolveMethodNativeID(tag uint8, methodName string) uint32 {
 	if tag == TagSlice || tag == TagArray {
@@ -877,6 +1029,8 @@ func ResolveMethodNativeID(tag uint8, methodName string) uint32 {
 		if methodName == "Len" { return NatBuilderLen }
 		if methodName == "Reset" { return NatBuilderReset }
 		if methodName == "Grow" { return NatBuilderGrow }
+		if methodName == "WriteBytes" { return NatBuilderWriteBytes }
+		if methodName == "WriteFrom" { return NatBuilderWriteFrom }
 		return NatNone
 	}
 	NatNone
@@ -1141,6 +1295,9 @@ func InvokePureNativeWithEnv(prog mut Program, na mut NativeObjArena, inFold boo
 	if id == NatTestingNewLine {
 		return nativesTestingNewLine(prog, na, args)
 	}
+	if id == NatHash {
+		return (MakeIntVal(prog.Types, TypeUint64, builtinsHash(prog.Arena, args[0])), UnitVal(), "", uint64(1))
+	}
 	if id >= uint32(240) {
 		return InvokeRound2PureNative(prog, na, inFold, id, targs, args)
 	}
@@ -1167,7 +1324,8 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 	}
 	if id == NatAppend {
 		let xs = args[0]
-		let out = AppendSliceValCOW(&prog.Arena, xs, args[1])
+		let noSize = valueElemNoSize(prog.Types, xs.Type)
+		let out = AppendSliceValSized(&prog.Arena, xs, args[1], noSize)
 		return (out, UnitVal(), "", uint64(2))
 	}
 	if id == NatClone {
@@ -1250,14 +1408,8 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		let b = args[1]
 		let na = int(ReadSliceLen(prog.Arena, a))
 		let nb = int(ReadSliceLen(prog.Arena, b))
-		let mut elems = slices.WithCapacity[Val](na + nb)
-		for i in 0..na {
-			elems = elems.Append(ReadSliceElem(prog.Arena, a, uint32(i)))
-		}
-		for i in 0..nb {
-			elems = elems.Append(ReadSliceElem(prog.Arena, b, uint32(i)))
-		}
-		return (MakeSliceVal(&prog.Arena, a.Type, elems, uint32(elems.Len())), UnitVal(), "", uint64(na+nb) + uint64(1))
+		let noSize = valueElemNoSize(prog.Types, a.Type)
+		return (ConcatSliceValSized(&prog.Arena, a, b, noSize), UnitVal(), "", uint64(na+nb) + uint64(1))
 	}
 	if id == NatRepeat {
 		let xs = args[0]
@@ -1328,15 +1480,8 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		let length = int64(ReadSliceLen(prog.Arena, buf))
 		let start = Int64FromBits(args[1].Data)
 		let n = Int64FromBits(args[2].Data)
-		if n < int64(0) || start < int64(0) || start > length || start == length && n > int64(0) {
-			let end = start + n
-			let why = if end <= length && end < int64(0) {
-				"runtime error: slice bounds out of range [:\(end)]"
-			} else if end <= length {
-				"runtime error: slice bounds out of range [\(start):\(end)]"
-			} else {
-				"runtime error: index out of range [\(start)] with length \(length)"
-			}
+		let why = builtinsAppendFromWhy(start, n, length)
+		if why != "" {
 			return (UnitVal(), UnitVal(), why, uint64(1))
 		}
 		let mut cur = buf
@@ -1749,6 +1894,27 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 	if id == NatBuilderGrow {
 		return (UnitVal(), UnitVal(), "", uint64(1))
 	}
+	if id == NatBuilderWriteBytes {
+		let bVal = args[0]
+		let bs = readValBytes(prog.Arena, args[1])
+		prog.Arena.Builders[int(bVal.Aux)] = prog.Arena.Builders[int(bVal.Aux)] + bs.Text()
+		return (UnitVal(), UnitVal(), "", uint64(bs.Len()) + uint64(1))
+	}
+	if id == NatBuilderWriteFrom {
+		let bVal = args[0]
+		let mut bs = prog.Arena.Builders[int(bVal.Aux)].Bytes()
+		let start = Int64FromBits(args[1].Data)
+		let n = Int64FromBits(args[2].Data)
+		let why = builtinsAppendFromWhy(start, n, int64(bs.Len()))
+		if why != "" {
+			return (UnitVal(), UnitVal(), why, uint64(1))
+		}
+		for k in 0..int(n) {
+			bs = bs.Append(bs[int(start)+k])
+		}
+		prog.Arena.Builders[int(bVal.Aux)] = bs.Text()
+		return (UnitVal(), UnitVal(), "", uint64(n) + uint64(1))
+	}
 	if id == NatUtf8RuneCount {
 		return (MakeIntVal(prog.Types, TypeInt, uint64(int64(utf8.RuneCount(ReadStr(prog.Arena, args[0]))))), UnitVal(), "", uint64(1))
 	}
@@ -1817,16 +1983,15 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		let s = ReadStr(prog.Arena, args[0])
 		let base = int(Int64FromBits(args[1].Data))
 		let bitSz = int(Int64FromBits(args[2].Data))
-		let (n, st0) = ParseSignedIntBase(s, base, bitSz)
-		// Go's invalid base or bit size is Malformed on the Go route
-		// (runtime/v1 StrconvParseInt), never OutOfRange.
-		let st = if (base != 0 && (base < 2 || base > 36)) || bitSz < 0 || bitSz > 64 { uint8(1) } else { st0 }
-		if st == uint8(1) {
-			let e = makeStdErr(prog, "strconv", "Malformed", []string{"Text"}, []uint32{TypeString}, []Val{AllocStrVal(&prog.Arena, TypeString, s)})
+		// std's ParseInt, one body with the Go route's: an overflow stops
+		// the read, the unsigned read clamps at bits bits before the sign
+		// check, and a base or bit size outside Go's is Malformed.
+		let n = strconv.ParseInt(s, base, bitSz) catch {
+		case strconv.Malformed as m:
+			let e = makeStdErr(prog, "strconv", "Malformed", []string{"Text"}, []uint32{TypeString}, []Val{AllocStrVal(&prog.Arena, TypeString, m.Text)})
 			return (UnitVal(), e, "", uint64(1))
-		}
-		if st == uint8(2) {
-			let e = makeStdErr(prog, "strconv", "OutOfRange", []string{"Text"}, []uint32{TypeString}, []Val{AllocStrVal(&prog.Arena, TypeString, s)})
+		case strconv.OutOfRange as o:
+			let e = makeStdErr(prog, "strconv", "OutOfRange", []string{"Text"}, []uint32{TypeString}, []Val{AllocStrVal(&prog.Arena, TypeString, o.Text)})
 			return (UnitVal(), e, "", uint64(1))
 		}
 		return (MakeIntVal(prog.Types, TypeInt64, bits.Unsigned64(n)), UnitVal(), "", uint64(1))
@@ -2126,6 +2291,56 @@ law BuiltinsAppendFromAgreesWithGo(a string, start int, n int) {
 	}
 	let src = "test T {\n\tlet b = []byte{" + strings.Join(lits, ", ") + "}\n\tassert b.AppendFrom(" + strconv.Itoa(from) + ", " + strconv.Itoa(count) + ").Text() == \"" + want + "\"\n}\n"
 	strings.Join(verdictLinesOf(src), "|") == "ok T"
+}
+
+// builtinsParseIntAlphabet is the bytes a drawn ParseInt text is made of:
+// digits, letters of every base up to 36, signs, the 0b/0o/0x prefixes'
+// letters, underscores and a byte no base reads.
+let builtinsParseIntAlphabet = "0123456789189bBoOxXzZaf+-__ "
+
+// EvalParseIntNativeAgreesWithStd: the native that serves strconv.ParseInt
+// under the evaluator gives the value or the failure kind std's ParseInt
+// gives, on drawn texts of digits, signs, prefixes and underscores, long
+// enough to pass the 64-bit range, every base from -1 to 37 and every bit
+// size from -1 to 65. The std laws (std/strconv ParseAgreesWithGo) hold
+// std's body to Go; this holds the native to std's body.
+law EvalParseIntNativeAgreesWithStd(s []uint8, base uint8, width uint8, pad uint8) {
+	let mut t = []byte{}
+	for c in s {
+		t = t.Append(builtinsParseIntAlphabet[int(c)%builtinsParseIntAlphabet.Len()])
+	}
+	for _ in 0..int(pad%uint8(24)) {
+		t = t.Append('9')
+	}
+	let text = t.Text()
+	let b = int(base%uint8(39)) - 1
+	let bz = int(width%uint8(67)) - 1
+	let want = (func() string {
+		let n = strconv.ParseInt(text, b, bz) catch {
+		case strconv.Malformed:
+			return "Malformed"
+		case strconv.OutOfRange:
+			return "OutOfRange"
+		}
+		"ok " + strconv.FormatInt(n, 10)
+	})()
+	let mut prog = NewProgram()
+	let sv = AllocStrVal(&prog.Arena, TypeString, text)
+	let bv = MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(b)))
+	let zv = MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(bz)))
+	let (v, e, def, _) = InvokePureNative(&prog, NatStrconvParseInt, []uint32{}, []Val{sv, bv, zv})
+	assert def == ""
+	let got = if e.Tag == TagUnit {
+		"ok " + strconv.FormatInt(Int64FromBits(v.Data), 10)
+	} else if e.Type == findPkgTypeByName(&prog, "strconv", "OutOfRange", []uint32{}) {
+		"OutOfRange"
+	} else if e.Type == findPkgTypeByName(&prog, "strconv", "Malformed", []uint32{}) {
+		"Malformed"
+	} else {
+		"unknown failure"
+	}
+	assert got == want
+	true
 }
 
 // BuiltinExternsStrconvCmpAndMakeSliceAgree: the evaluator resolves and runs
@@ -2447,4 +2662,81 @@ law SlicesNativesAgreeWithGo(xs0 []int, ys0 []int, i int, j int, c int) {
 	let optionSrc = "type Some[T] { Value T }\n\ntype None {}\n\ntype Option[T] = Some[T] | None\n"
 	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{unit("option", optionSrc), unit("slices", builtinsSlicesLib), unit("main", src)}, []types.Iface{}, 1), DefaultBudget())
 	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}
+
+// builtinsStdBuilder is std/strings/builder.ergo's Builder, its
+// declarations as std writes them (comments cut): the package the laws of
+// the evaluator's native builder compile as std strings.
+let builtinsStdBuilder = "type Builder { buf []byte }\n\nfunc NewBuilder() Builder { Builder{buf: []byte{}} }\n\nfunc WriteString(b mut Builder, s string) { b.buf = b.buf.AppendString(s) }\n\nfunc WriteByte(b mut Builder, c byte) { b.buf = b.buf.Append(c) }\n\nfunc WriteBytes(b mut Builder, bs []byte) { b.buf = b.buf.AppendBytes(bs) }\n\nfunc WriteFrom(b mut Builder, start int, n int) { b.buf = b.buf.AppendFrom(start, n) }\n\nfunc Grow(b mut Builder, n int) { b.buf = b.buf.Grow(n) }\n\nfunc Len(b Builder) int { b.buf.Len() }\n\nfunc String(b Builder) string { b.buf.Text() }\n"
+
+// builtinsBuilderRefused is the written list of std strings' Builder
+// functions the evaluator holds no native for, each refused by name at its
+// call (an empty list: every one has its native).
+let builtinsBuilderRefused = []string{}
+
+// EveryBuilderFunctionIsNative: the evaluator holds std strings' Builder
+// as a native handle outside std strings, so each function of
+// std/strings/builder.ergo whose receiver is a Builder resolves to a
+// native, by its method name and by its package name, or is on the
+// written refusal list: none steps its source body over the handle. Before
+// the fix WriteBytes and WriteFrom had none, and markdown's WriteHTML read
+// a record field out of the handle (wf10
+// ERGO-SELF-TEST-GIVES-A-VERDICT-WHERE-IT-PANICS-INDEX-OUT-OF-RANGE-IN-MACHINES-MARKDOWN-WORKFLOW-AND-GALLERY).
+law EveryBuilderFunctionIsNative(pick uint8) {
+	let names = builtinsBuilderReceivers(builtinsStdBuilder)
+	let name = names[int(pick)%names.Len()]
+	slices.Contains(builtinsBuilderRefused, name) || ResolveMethodNativeID(TagBuilder, name) != NatNone && ResolveStdNativeID("strings", name) != NatNone
+}
+
+// builtinsBuilderReceivers is the name of each function of src whose
+// first parameter is a Builder or a mut one.
+func builtinsBuilderReceivers(src string) []string {
+	let mut out = []string{}
+	for line in strings.Lines(src) {
+		if !strings.HasPrefix(line, "func ") {
+			continue
+		}
+		let (name, rest) = strings.CutOrAll(strings.TrimPrefix(line, "func "), "(")
+		let (first, _) = strings.CutOrAll(rest, ")")
+		let (p0, _) = strings.CutOrAll(first, ",")
+		if strings.HasSuffix(p0, " Builder") {
+			out = out.Append(name)
+		}
+	}
+	out
+}
+
+// BuilderWritesAsTheBytesModel: a drawn run of WriteString, WriteByte,
+// WriteBytes and WriteFrom (an LZ77 copy that may reach past the text's
+// end, repeating what it wrote) on a std strings Builder, from a package
+// outside std strings, leaves the text and length a []byte model gives.
+// Before the fix WriteBytes stepped the source body over the native handle
+// and the host panicked: index out of range [0] with length 0.
+law BuilderWritesAsTheBytesModel(ops []uint8) {
+	let mut model = []byte{}
+	let mut body = ""
+	for i, op in ops {
+		let c = byte(97 + int(op)%26)
+		let kind = int(op) % 4
+		if kind == 0 {
+			body = body + "\tb.WriteString(\"" + []byte{c, c}.Text() + "\")\n"
+			model = model.Append(c).Append(c)
+		} else if kind == 1 {
+			body = body + "\tb.WriteByte(byte(\(int(c))))\n"
+			model = model.Append(c)
+		} else if kind == 2 {
+			body = body + "\tb.WriteBytes([]byte{\(int(c)), \(int(c) + 1 - (if c == byte(122) { 26 } else { 0 }))})\n"
+			model = model.Append(c).Append(byte(int(c) + 1 - (if c == byte(122) { 26 } else { 0 })))
+		} else if model.Len() > 0 {
+			let start = (int(op)/4 + i) % model.Len()
+			let n = int(op) % 7
+			body = body + "\tb.WriteFrom(\(start), \(n))\n"
+			for k in 0..n {
+				model = model.Append(model[start+k])
+			}
+		}
+	}
+	let want = model.Text()
+	let src = "import strings\n\ntest Writes {\n\tlet mut b = strings.NewBuilder()\n" + body + "\tassert b.String() == \"" + want + "\" && b.Len() == \(want.Len())\n}\n"
+	compileExprVerdictsAt("strings", builtinsStdBuilder, src) == []string{"ok Writes"}
 }

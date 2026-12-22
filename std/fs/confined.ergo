@@ -173,19 +173,19 @@ func NewTestStd() Files needs TestAmbient {
 }
 
 // testStdAbove is the nearest std at or above the source folder the test
-// runner named (os.TestSource), links resolved, or "" when the runner
-// named none or no std is above it. A std package the runner named by its
-// import path (std:fs) is no folder, so the climb starts at the runner's
-// work directory, stdroot.Find's rule when no flag, variable or
-// installation names std. It climbs by "..", so a relative source stays
-// relative to the runner's folder, and stops at the file system's root,
-// the folder that is its own parent.
+// runner named, links resolved, or "" when the runner named none or no
+// std is above it. The climb starts at os.TestSourceFolder, the source
+// spelled absolutely from the runner's work directory (that work
+// directory for a std package named by its import path, stdroot.Find's
+// rule when no flag, variable or installation names std): a case's
+// relative paths are its own folder's, and the source is not in it. It
+// climbs by ".." and stops at the file system's root, the folder that is
+// its own parent.
 func testStdAbove() string needs TestAmbient {
-	let src = os.TestSource()
-	if src == "" {
+	let mut up = os.TestSourceFolder()
+	if up == "" {
 		return ""
 	}
-	let mut up = if strings.HasPrefix(src, "std:") { "." } else { filepath.Clean(src) }
 	for true {
 		let cand = filepath.Clean(up + "/std")
 		if isStdFolder(cand) {

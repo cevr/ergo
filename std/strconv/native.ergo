@@ -5,6 +5,7 @@
 // holds a body equal to its Ergo reference or the runtime/v1 extern.
 
 import bits
+import testing/allocs
 import utf8
 
 let maxUint64 uint64 = 18446744073709551615
@@ -809,12 +810,12 @@ func refQuoteRune(r rune) string {
 	refEscapeRune(MakeSlice[byte](8).Append('\''), x, '\'').Append('\'').Text()
 }
 
-// unquoted is one character UnquoteChar read: its value, whether it is
-// written as UTF-8, and the bytes after it; ok is false for a syntax
+// unquoted is one character nativeUnquoteFrom read: its value, whether it is
+// written as UTF-8, and the byte index after it; ok is false for a syntax
 // error.
-type unquoted { value rune, multibyte bool, rest string, ok bool }
+type unquoted { value rune, multibyte bool, next int, ok bool }
 
-func bad() unquoted { unquoted{value: rune(0), multibyte: false, rest: "", ok: false} }
+func bad() unquoted { unquoted{value: rune(0), multibyte: false, next: 0, ok: false} }
 
 func unhex(c byte) rune {
 	if c >= '0' && c <= '9' {
@@ -827,81 +828,179 @@ func unhex(c byte) rune {
 	rune(-1)
 }
 
-// unquoteChar is Go's strconv.UnquoteChar.
-func unquoteChar(s string, quote byte) unquoted {
-	if s == "" {
+func nativeSecondLow(c byte) byte {
+	if c == byte(0xE0) {
+		return byte(0xA0)
+	}
+	if c == byte(0xF0) {
+		return byte(0x90)
+	}
+	byte(0x80)
+}
+
+func nativeSecondHigh(c byte) byte {
+	if c == byte(0xED) {
+		return byte(0x9F)
+	}
+	if c == byte(0xF4) {
+		return byte(0x8F)
+	}
+	byte(0xBF)
+}
+
+func nativeSeqLen(c byte) int {
+	if c < byte(0x80) {
+		return 1
+	}
+	if c < byte(0xC2) {
+		return 0
+	}
+	if c < byte(0xE0) {
+		return 2
+	}
+	if c < byte(0xF0) {
+		return 3
+	}
+	if c < byte(0xF5) {
+		return 4
+	}
+	0
+}
+
+func nativeIsCont(c byte) bool { c >= byte(0x80) && c <= byte(0xBF) }
+
+// nativeDecodeRuneAt decodes the UTF-8 rune at s[i..hi] by byte index without
+// slicing s, matching utf8.DecodeRuneInString(s[i:hi]).
+func nativeDecodeRuneAt(s string, i int, hi int) utf8.Decoded {
+	let n = hi - i
+	if n < 1 {
+		return utf8.Decoded{Rune: rune(0xFFFD), Size: 0}
+	}
+	let c = s[i]
+	let l = nativeSeqLen(c)
+	if l == 1 {
+		return utf8.Decoded{Rune: rune(c), Size: 1}
+	}
+	if l == 0 || n < 2 {
+		return utf8.Decoded{Rune: rune(0xFFFD), Size: 1}
+	}
+	let c1 = s[i+1]
+	if c1 < nativeSecondLow(c) || c1 > nativeSecondHigh(c) {
+		return utf8.Decoded{Rune: rune(0xFFFD), Size: 1}
+	}
+	if l == 2 {
+		return utf8.Decoded{Rune: (rune(c&byte(0x1F)) << rune(6)) | rune(c1&byte(0x3F)), Size: 2}
+	}
+	if n < 3 || !nativeIsCont(s[i+2]) {
+		return utf8.Decoded{Rune: rune(0xFFFD), Size: 1}
+	}
+	let c2 = s[i+2]
+	if l == 3 {
+		return utf8.Decoded{Rune: (rune(c&byte(0x0F)) << rune(12)) | (rune(c1&byte(0x3F)) << rune(6)) | rune(c2&byte(0x3F)), Size: 3}
+	}
+	if n < 4 || !nativeIsCont(s[i+3]) {
+		return utf8.Decoded{Rune: rune(0xFFFD), Size: 1}
+	}
+	let c3 = s[i+3]
+	utf8.Decoded{Rune: (rune(c&byte(0x07)) << rune(18)) | (rune(c1&byte(0x3F)) << rune(12)) | (rune(c2&byte(0x3F)) << rune(6)) | rune(c3&byte(0x3F)), Size: 4}
+}
+
+// nativeValidUTF8Range reports whether s[lo..hi] is valid UTF-8 without
+// slicing s.
+func nativeValidUTF8Range(s string, lo int, hi int) bool {
+	let mut i = lo
+	for i < hi {
+		if s[i] < byte(0x80) {
+			i = i + 1
+		} else {
+			let d = nativeDecodeRuneAt(s, i, hi)
+			if d.Size == 1 {
+				return false
+			}
+			i = i + d.Size
+		}
+	}
+	true
+}
+
+// nativeUnquoteFrom is Go's strconv.UnquoteChar reading s from byte index i
+// with no re-slicing of s.
+func nativeUnquoteFrom(s string, i int, quote byte) unquoted {
+	if i >= s.Len() {
 		return bad()
 	}
-	let c0 = s[0]
+	let c0 = s[i]
 	if c0 == quote && (quote == '\'' || quote == '"') {
 		return bad()
 	}
 	if c0 >= byte(0x80) {
-		let d = utf8.DecodeRuneInString(s)
-		return unquoted{value: d.Rune, multibyte: true, rest: s.Slice(d.Size, s.Len()), ok: true}
+		let d = nativeDecodeRuneAt(s, i, s.Len())
+		return unquoted{value: d.Rune, multibyte: true, next: i + d.Size, ok: true}
 	}
 	if c0 != '\\' {
-		return unquoted{value: rune(c0), multibyte: false, rest: s.Slice(1, s.Len()), ok: true}
+		return unquoted{value: rune(c0), multibyte: false, next: i + 1, ok: true}
 	}
-	if s.Len() <= 1 {
+	if i+1 >= s.Len() {
 		return bad()
 	}
-	let c = s[1]
-	let rest = s.Slice(2, s.Len())
+	let c = s[i+1]
+	let pos = i + 2
+	let rem = s.Len() - pos
 	let simple = "a\u0007b\u0008f\u000Cn\nr\rt\tv\u000B\\\\"
-	for i in 0..simple.Len()/2 {
-		if simple[2*i] == c {
-			return unquoted{value: rune(simple[2*i+1]), multibyte: false, rest: rest, ok: true}
+	for k in 0..simple.Len()/2 {
+		if simple[2*k] == c {
+			return unquoted{value: rune(simple[2*k+1]), multibyte: false, next: pos, ok: true}
 		}
 	}
 	if c == 'x' || c == 'u' || c == 'U' {
 		let n = if c == 'x' { 2 } else if c == 'u' { 4 } else { 8 }
-		if rest.Len() < n {
+		if rem < n {
 			return bad()
 		}
 		let mut v = rune(0)
 		for j in 0..n {
-			let x = unhex(rest[j])
+			let x = unhex(s[pos+j])
 			if x < rune(0) {
 				return bad()
 			}
 			v = (v << rune(4)) | x
 		}
 		if c == 'x' {
-			return unquoted{value: v, multibyte: false, rest: rest.Slice(n, rest.Len()), ok: true}
+			return unquoted{value: v, multibyte: false, next: pos + n, ok: true}
 		}
 		if !utf8.ValidRune(v) {
 			return bad()
 		}
-		return unquoted{value: v, multibyte: true, rest: rest.Slice(n, rest.Len()), ok: true}
+		return unquoted{value: v, multibyte: true, next: pos + n, ok: true}
 	}
 	if c >= '0' && c <= '7' {
-		if rest.Len() < 2 {
+		if rem < 2 {
 			return bad()
 		}
 		let mut v = rune(c - '0')
 		for j in 0..2 {
-			if rest[j] < '0' || rest[j] > '7' {
+			let d = s[pos+j]
+			if d < '0' || d > '7' {
 				return bad()
 			}
-			v = (v << rune(3)) | rune(rest[j]-'0')
+			v = (v << rune(3)) | rune(d-'0')
 		}
 		if v > rune(255) {
 			return bad()
 		}
-		return unquoted{value: v, multibyte: false, rest: rest.Slice(2, rest.Len()), ok: true}
+		return unquoted{value: v, multibyte: false, next: pos + 2, ok: true}
 	}
 	if c == '\'' || c == '"' {
 		if c != quote {
 			return bad()
 		}
-		return unquoted{value: rune(c), multibyte: false, rest: rest, ok: true}
+		return unquoted{value: rune(c), multibyte: false, next: pos, ok: true}
 	}
 	bad()
 }
 
-func indexOfByte(s string, c byte) int {
-	for i in 0..s.Len() {
+func nativeIndexOfByteRange(s string, lo int, hi int, c byte) int {
+	for i in lo..hi {
 		if s[i] == c {
 			return i
 		}
@@ -916,11 +1015,11 @@ func unquote(s string) string fails Malformed {
 		return Malformed{Text: s}
 	}
 	let q = s[0]
-	let e = indexOfByte(s.Slice(1, s.Len()), q)
+	let e = nativeIndexOfByteRange(s, 1, s.Len(), q)
 	if e < 0 {
 		return Malformed{Text: s}
 	}
-	let end = e + 2
+	let end = e + 1
 	if q == '`' {
 		if end != s.Len() {
 			return Malformed{Text: s}
@@ -936,32 +1035,33 @@ func unquote(s string) string fails Malformed {
 	if q != '"' && q != '\'' {
 		return Malformed{Text: s}
 	}
-	let head = s.Slice(0, end)
-	if indexOfByte(head, '\\') < 0 && indexOfByte(head, '\n') < 0 {
-		let inner = s.Slice(1, end-1)
+	if nativeIndexOfByteRange(s, 1, end-1, '\\') < 0 && nativeIndexOfByteRange(s, 1, end-1, '\n') < 0 {
 		let mut valid = false
 		if q == '"' {
-			valid = utf8.ValidString(inner)
+			valid = nativeValidUTF8Range(s, 1, end-1)
 		} else {
-			let d = utf8.DecodeRuneInString(inner)
+			let d = nativeDecodeRuneAt(s, 1, end-1)
 			valid = 2+d.Size == end && (d.Rune != rune(0xFFFD) || d.Size != 1)
 		}
 		if valid {
 			if end != s.Len() {
 				return Malformed{Text: s}
 			}
-			return inner
+			return s.Slice(1, end-1)
 		}
 	}
-	let mut b = MakeSlice[byte](3 * end / 2)
-	let mut rest = s.Slice(1, s.Len())
+	let mut b = MakeSlice[byte](s.Len())
+	let mut i = 1
 	let mut more = true
-	for more && rest.Len() > 0 && rest[0] != q {
-		let u = unquoteChar(rest, q)
-		if rest[0] == '\n' || !u.ok {
+	for more && i < s.Len() && s[i] != q {
+		if s[i] == '\n' {
 			return Malformed{Text: s}
 		}
-		rest = u.rest
+		let u = nativeUnquoteFrom(s, i, q)
+		if !u.ok {
+			return Malformed{Text: s}
+		}
+		i = u.next
 		if u.value < rune(0x80) || !u.multibyte {
 			b = b.Append(byte(u.value))
 		} else {
@@ -971,7 +1071,7 @@ func unquote(s string) string fails Malformed {
 			more = false
 		}
 	}
-	if !(rest.Len() > 0 && rest[0] == q) || rest.Len() != 1 {
+	if !(i < s.Len() && s[i] == q) || s.Len()-i != 1 {
 		return Malformed{Text: s}
 	}
 	b.Text()
@@ -1032,6 +1132,164 @@ law QuoteAgreesWithGo(s string, ks []int, r rune, k int) {
 	assert quoteRune('\'') == "'\\''" && quoteRune('"') == "'\"'" && quoteRune('\\') == "'\\\\'"
 	true
 }
+
+// nativeUnquotePlainLit builds a no-escape literal of m pieces: a valid
+// double-quoted literal (ASCII or printable UTF-8) or a raw backtick literal.
+func nativeUnquotePlainLit(m int, pick uint8) string {
+	let mode = int(pick % uint8(3))
+	let ch = byte('a') + (pick % byte(26))
+	let mut b = MakeSlice[byte](m*4 + 2)
+	if mode == 2 {
+		b = b.Append('`')
+		for i in 0..m {
+			if i%7 == 0 {
+				b = b.Append('\r')
+			}
+			b = b.Append(ch)
+		}
+		return b.Append('`').Text()
+	}
+	b = b.Append('"')
+	for i in 0..m {
+		if mode == 1 && i%2 == 0 {
+			b = b.AppendString("é")
+		} else {
+			b = b.Append(ch)
+		}
+	}
+	b.Append('"').Text()
+}
+
+// nativeUnquoteEscLit builds an all-escapes double-quoted literal of m
+// escapes chosen from the drawn escape family (simple, quote, hex, \u, \U,
+// octal, or all mixed) so every escape branch runs O(n) times across cases.
+func nativeUnquoteEscLit(m int, pick uint8) string {
+	let fam = int(pick % uint8(7))
+	let simples = []string{"\\n", "\\t", "\\r", "\\\\", "\\a", "\\b", "\\f", "\\v"}
+	let mut b = MakeSlice[byte](m*10 + 2)
+	b = b.Append('"')
+	for i in 0..m {
+		let k = if fam == 6 { i % 6 } else { fam }
+		if k == 0 {
+			b = b.AppendString(simples[i%simples.Len()])
+		} else if k == 1 {
+			b = b.AppendString("\\\"")
+		} else if k == 2 {
+			b = b.AppendString(if i%2 == 0 { "\\x41" } else { "\\xff" })
+		} else if k == 3 {
+			b = b.AppendString(if i%2 == 0 { "\\u00e9" } else { "\\u4e2d" })
+		} else if k == 4 {
+			b = b.AppendString("\\U0001f600")
+		} else {
+			b = b.AppendString(if i%2 == 0 { "\\101" } else { "\\377" })
+		}
+	}
+	b.Append('"').Text()
+}
+
+// nativeUnquoteMixedLit builds a double-quoted literal of m units that enters
+// the escape loop (via a leading \n) and mixes plain ASCII, raw UTF-8 runes,
+// and escapes according to pick so every branch of unquote runs O(n) times.
+func nativeUnquoteMixedLit(m int, pick uint8) string {
+	let mode = int(pick % uint8(3))
+	let ch = byte('a') + (pick % byte(26))
+	let mut b = MakeSlice[byte](m*10 + 4)
+	b = b.AppendString("\"\\n")
+	for i in 0..m {
+		if mode == 0 {
+			b = b.Append(ch)
+		} else if mode == 1 {
+			b = b.AppendString(if i%2 == 0 { "é" } else { "😀" })
+		} else {
+			let r = i % 5
+			if r == 0 {
+				b = b.Append(ch)
+			} else if r == 1 {
+				b = b.AppendString("é")
+			} else if r == 2 {
+				b = b.AppendString("\\x41")
+			} else if r == 3 {
+				b = b.AppendString("\\u00e9")
+			} else {
+				b = b.AppendString("\\101")
+			}
+		}
+	}
+	b.Append('"').Text()
+}
+
+// nativeUnquoteBounded checks that unquoting lit1, lit2 and lit4 (sizes n,
+// 2n, 4n) succeeds with matching Unquote answers and grows its allocation
+// count by at most 12 (geometric builder growth adds a few; re-slicing per
+// byte adds >= 3n >= 72).
+func nativeUnquoteBounded(perRun func(int, func()) int, lit1 string, lit2 string, lit4 string) bool {
+	let mut out1 = ""
+	let mut out2 = ""
+	let mut out4 = ""
+	let mut ok1 = true
+	let mut ok2 = true
+	let mut ok4 = true
+	let a1 = perRun(1, func() {
+		out1 = unquote(lit1) catch {
+		case Malformed:
+			ok1 = false
+			""
+		}
+	})
+	let a2 = perRun(1, func() {
+		out2 = unquote(lit2) catch {
+		case Malformed:
+			ok2 = false
+			""
+		}
+	})
+	let a4 = perRun(1, func() {
+		out4 = unquote(lit4) catch {
+		case Malformed:
+			ok4 = false
+			""
+		}
+	})
+	let want1 = Unquote(lit1) catch {
+	case Malformed:
+		return false
+	}
+	let want2 = Unquote(lit2) catch {
+	case Malformed:
+		return false
+	}
+	let want4 = Unquote(lit4) catch {
+	case Malformed:
+		return false
+	}
+	ok1 && ok2 && ok4 && out1 == want1 && out2 == want2 && out4 == want4 && a2 <= a1+12 && a4 <= a1+12
+}
+
+// nativeUnquoteAllocs counts heap allocations of unquote through std
+// testing/allocs' counter under TestAmbient.
+type nativeUnquoteAllocs {
+	nativeUnquotePerRun(runs int, f func()) int,
+
+	// UnquoteCopiesABoundedNumberOfBytes: unquoting a drawn literal of n,
+	// 2n and 4n units (no escapes, all escapes across every escape branch,
+	// and mixed ASCII/UTF-8/escapes) allocates O(1) buffers rather than
+	// re-slicing its remaining input on each byte (O(n) allocations and
+	// O(n^2) bytes copied on the native route).
+	law UnquoteCopiesABoundedNumberOfBytes(sizePick uint8, plainPick uint8, escPick uint8, mixedPick uint8) {
+		let n = 24 + int(sizePick%uint8(4))*8
+		let run = func(runs int, f func()) int { nativeUnquotePerRun(runs, f) }
+		let pOk = nativeUnquoteBounded(run, nativeUnquotePlainLit(n, plainPick), nativeUnquotePlainLit(2*n, plainPick), nativeUnquotePlainLit(4*n, plainPick))
+		let eOk = nativeUnquoteBounded(run, nativeUnquoteEscLit(n, escPick), nativeUnquoteEscLit(2*n, escPick), nativeUnquoteEscLit(4*n, escPick))
+		let mOk = nativeUnquoteBounded(run, nativeUnquoteMixedLit(n, mixedPick), nativeUnquoteMixedLit(2*n, mixedPick), nativeUnquoteMixedLit(4*n, mixedPick))
+		pOk && eOk && mOk
+	},
+}
+
+type nativeUnquoteAllocHost { c allocs.Counter } implements nativeUnquoteAllocs
+
+func nativeUnquotePerRun(h nativeUnquoteAllocHost, runs int, f func()) int { allocs.PerRun(h.c, runs, f) }
+
+let nativeUnquoteCounts = context needs TestAmbient { nativeUnquoteAllocs: nativeUnquoteAllocHost{c: allocs.New()} }
 
 // tenTo19 is 10^19, typed as no int literal can be.
 let tenTo19 uint64 = 10000000000000000000

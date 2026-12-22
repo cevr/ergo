@@ -10,6 +10,7 @@
       "to": "\t\tif false {",
       "rule": "A port is a 16-bit value: 65536 and above are not an address.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:LoopbackAddressAgreesWithGo"
       ]
     },
@@ -22,6 +23,7 @@
       "to": "\t\tlet (h, p) = strings.CutOrAll(addr.Slice(1, addr.Len()), \":\")",
       "rule": "A bracketed host ends at ']:', not at ':' when the bracket was never closed.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:LoopbackAddressAgreesWithGo"
       ]
     },
@@ -34,6 +36,7 @@
       "to": "\tif false {",
       "rule": "An empty port is not a port.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:LoopbackAddressAgreesWithGo"
       ]
     },
@@ -46,6 +49,7 @@
       "to": "\tconnOf(l.fd, o)",
       "rule": "Accept gives the accepted connection's socket, not the listener's.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -58,6 +62,7 @@
       "to": "\tlet wild = false",
       "rule": "An unspecified address is Go's dual-stack [::], not an IPv4 socket on 0.0.0.0.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -70,6 +75,7 @@
       "to": "\t\tif false {",
       "rule": "An unbracketed host with a colon is Go's 'too many colons in address'.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -82,6 +88,7 @@
       "to": "\tif port < 0 {",
       "rule": "A port past 65535 is Go's 'invalid port', never bound.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -94,6 +101,7 @@
       "to": "\t\t\tfirst = step + \" \" + os.ErrnoText(errno)",
       "rule": "A failed dial's reason is the system call, ': ' and the errno's text, as Go's os.SyscallError: 'connect: connection refused'.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -106,6 +114,7 @@
       "to": "\t\tif false {",
       "rule": "An IPv6 address prints its longest zero run as '::' (RFC 5952, Go's netip): [::], not [0:0:0:0:0:0:0:0].",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:TCPBodiesCarryBytesAsGo"
       ]
     },
@@ -118,6 +127,7 @@
       "to": "\t\tlet fd = o.adopt(c.fd) catch {",
       "rule": "A descriptor received is the one the message carried, not the socket it came over.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo"
       ]
     },
@@ -130,6 +140,7 @@
       "to": "\tif false && unlink && local != \"\" && !strings.HasPrefix(local, \"@\") {",
       "rule": "A listener NetListenUnix made unlinks its path at its first Close, as Go's does.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:unixCase.UnixBodiesCarryBytesAndDescriptorsAsGo"
       ]
     },
@@ -154,6 +165,7 @@
       "to": "\tif false && (strings.HasPrefix(path, \"@\") || strings.IndexByte(path, 0) >= 0) {",
       "rule": "NetConfineUnix refuses a Unix socket path in the abstract namespace, written with a leading @.",
       "killers": [
+        "std/net:law:recordedCase.AgreesWithRecordedGo",
         "std/net:law:confineUnixCase.ConfineUnixAgreesWithGo"
       ]
     },
@@ -215,6 +227,52 @@
       "rule": "NewTestUnixHost grants only Unix domain sockets inside its folder and denies TCP Dial with Denied.",
       "killers": [
         "std/net:law:unixConfinedNetwork.UnixOutsideIsDenied"
+      ]
+    },
+    {
+      "name": "net-memory-fd-is-sent-to-the-kernel",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
+      "file": "std/net/native.ergo",
+      "decl": "nativeSentNum",
+      "from": "\t\t-1",
+      "to": "\t\tfd(f)",
+      "rule": "A live memory FD's number never reaches sendmsg: SendFDs on a host socket refuses it with \"use of closed FD\", as Go's host does (a pipe FD has no file).",
+      "killers": [
+        "std/net:law:AMemoryFDNeverReachesTheKernel"
+      ]
+    },
+    {
+      "name": "net-memory-fd-mixed-list-sends-the-real-ones",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
+      "file": "std/net/native.ergo",
+      "decl": "sendMsgVia",
+      "from": "\t\t\tfail Failed{Reason: \"use of closed FD\"}",
+      "to": "\t\t\tbreak",
+      "rule": "A list holding a memory FD sends nothing: the real descriptors before it are not sent before the refusal.",
+      "killers": [
+        "std/net:law:AMemoryFDNeverReachesTheKernel"
+      ]
+    },
+    {
+      "name": "net-memory-fd-close-keeps-the-end",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
+      "file": "std/net/native.ergo",
+      "from": "\t\tm.End.Ops.FdClose(m.End.H)",
+      "to": "\t\tlet _ = m.End.H",
+      "rule": "A memory FD's Close releases its end's reference in the memory network, as Go's FD.Close does (releaseLocked).",
+      "killers": [
+        "std/net:law:MemoryFDsLeaveNoHandleOpenWithTheirClose"
+      ]
+    },
+    {
+      "name": "net-memory-fd-into-listener-takes-the-wrong-kind",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-WAYLAND-SCREENS-RESIZE-LAW r1",
+      "file": "std/net/native.ergo",
+      "from": "\t\tlet (h, addr) = try m.End.Ops.FdIntoListener(m.End.H)",
+      "to": "\t\tlet (h, addr) = try m.End.Ops.FdIntoUnixListener(m.End.H)",
+      "rule": "IntoListener on a memory FD converts only an FD of a TCP listener, as Go's does; another kind fails and is released.",
+      "killers": [
+        "std/net:law:MemoryFDsLeaveNoHandleOpenWithTheirClose"
       ]
     }
   ]

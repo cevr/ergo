@@ -1138,7 +1138,7 @@ law NoRetryAfterFirstDeltaAcrossAllProviders(providerIdx int) {
 		match de {
 		case AbortedAfterFirstDeltaError as ae:
 			postAborted = ae.DeltasReceived == 1 && ae.PartialText == "partial-delta"
-			llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+			llm.Turn{Text: "", Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: llm.NoReasoning}
 		case AntigravityDirectGatedError, NotDirectDriverError, ProxyOrSpoofRefusedError, AccountRotationRefusedError, MissingCredentialError, CapabilityUnsupportedError, TurnHeldByPoolError, ConcurrentTurnRefusedError, InvalidProviderConfigError, ProviderWireError, DirectLoopIntegrationError:
 			return false
 		}

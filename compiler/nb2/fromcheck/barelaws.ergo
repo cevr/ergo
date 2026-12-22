@@ -104,9 +104,29 @@ func barelawsHarnessCaps(pb mut Pb, fb mut Fb, at int, s store.Store, row dense.
 	if store.KindOfType(s, row) != store.KRow {
 		return out
 	}
+	// Ambient is a token, which rowMembers leaves out, but a law case does
+	// not hold it (rows.md, Capability rows 4): the row itself is asked.
+	if tokensNeedsAmbient(pb, at, s, row) {
+		return refuse("law: the harness of a law case does not hold prelude.Ambient, the capability \(name) asks for (rows.md, Named contexts)")
+	}
 	for t in rowMembers(pb, at, s, row) {
 		if store.KindOfType(s, t) == store.KWiredNeeds && concrete(s, store.OperandsOf(s, t)[0], sub) {
 			continue
+		}
+		// A row variable of the provider operation's needs row stands for
+		// the row the law case passes with its drawn pure function: the
+		// empty row (stage 0's rowHolds reads an unsolved row variable as
+		// holding nothing). capParams takes its empty bundle after the
+		// written parameters; a row variable is no capability the harness
+		// must hold.
+		if store.KindOfType(s, t) == store.KParam {
+			let b = bundleType(pb, s, t, sub)
+			if b >= 0 && pb.tab.Types[b].Fields.Len() == 0 {
+				let l = newLocal(fb, b)
+				emit(fb, ins(mir.ORec, l, -1, -1, -1))
+				out = out.Append(l)
+				continue
+			}
 		}
 		let c = try capOfIn(pb, at, t, sub)
 		match fb.caps.Get(c.key) {
@@ -118,16 +138,11 @@ func barelawsHarnessCaps(pb mut Pb, fb mut Fb, at int, s store.Store, row dense.
 		if !(try barelawsHarnessHolds(pb, at, s, t, c)) {
 			return refuse("law: the harness of a law case does not hold \(c.key), the capability \(name) asks for (rows.md, Named contexts)")
 		}
-		if c.key == "prelude.TestLoopback" {
-			out = out.Append(try capsRunnerGrant(pb, fb, c))
-			continue
-		}
-		// A foreign authority holds no operation: its token is a value of
-		// no state, minted here for this call only, so the law's own body
-		// never holds it (types.md, Laws 7).
-		let l = newLocal(fb, try capType(pb, c))
-		emit(fb, ins(mir.OZero, l, -1, -1, -1))
-		out = out.Append(l)
+		// What the harness holds beside a token is the runner's
+		// TestLoopback; a foreign authority is a token, which rowMembers
+		// leaves out: it is passed as nothing (tokens.ergo), so the harness
+		// mints none.
+		out = out.Append(try capsRunnerGrant(pb, fb, c))
 	}
 	out
 }
@@ -152,9 +167,9 @@ func barelawsHarnessHolds(pb mut Pb, at int, s store.Store, t dense.ID[store.TKe
 
 // barelawsHarnessRows are the needs rows LawCaseHoldsTheForeignAuthorities
 // draws for the provider's operation: each foreign authority, both, none,
-// and the package's own capability named Foreign, which the harness does
-// not hold.
-let barelawsHarnessRows = []string{" needs go.Foreign", " needs c.Foreign", " needs go.Foreign | c.Foreign", "", " needs Foreign"}
+// and the two the harness does not hold: the package's own capability
+// named Foreign, and Ambient.
+let barelawsHarnessRows = []string{" needs go.Foreign", " needs c.Foreign", " needs go.Foreign | c.Foreign", "", " needs Foreign", " needs Ambient"}
 
 // barelawsHarnessSrc is an operation type Abs with a bare member law and a
 // provider Mem whose operation needs the row needs.
@@ -163,20 +178,24 @@ func barelawsHarnessSrc(row string) string {
 }
 
 // LawCaseHoldsTheForeignAuthorities: a member law calls its provider's
-// operation with the token of each foreign authority the operation needs
-// (go.Foreign, c.Foreign, both), as the law case's harness holds them
-// (rows.md, Named contexts: a law case provides the harness's
-// capabilities to the build): the program verifies and the law holds
+// operation whose row holds a foreign authority (go.Foreign, c.Foreign,
+// both), as the law case's harness holds them (rows.md, Named contexts: a
+// law case provides the harness's capabilities to the build), each a
+// token passed as nothing: the program verifies and the law holds
 // exactly when the provider's bias is not negative. An operation that
-// needs the package's own Foreign is refused by name.
+// needs the package's own Foreign or Ambient is refused by name.
 //
-// Kills mutant 'fromcheck-barelaws-law-call-drops-the-harness-token' (the
-// call passes no token: "verify: ... 2 arguments to m.Of of 3
-// parameters") and 'fromcheck-barelaws-harness-holds-every-capability'
+// Kills mutants 'fromcheck-barelaws-harness-holds-ambient' (Ambient, a
+// token, is passed as nothing and the law runs), 'fromcheck-barelaws-law-call-drops-the-harness-token' (the
+// call passes no capability: the own Foreign's refusal is gone, "verify:
+// ... 2 arguments to m.Of of 3 parameters") and 'fromcheck-barelaws-harness-holds-every-capability'
 // (the own Foreign gets a zero token and the law runs).
 law LawCaseHoldsTheForeignAuthorities(k int, x int) {
-	let row = barelawsHarnessRows[(k%5+5)%5]
+	let row = barelawsHarnessRows[(k%6+6)%6]
 	let (mp, err) = barelawsHarnessProg(barelawsHarnessSrc(row))
+	if row == " needs Ambient" {
+		return mp == option.None && strings.Contains(err, "law: the harness of a law case does not hold prelude.Ambient, the capability Of asks for (rows.md, Named contexts)")
+	}
 	if row == " needs Foreign" {
 		return mp == option.None && strings.Contains(err, "does not hold m.Foreign, the capability Of asks for")
 	}
@@ -203,11 +222,12 @@ func barelawsHarnessProg(src string) (option.Option[mir.Program], string) {
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
 	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
-	// A std of an empty builtin and prelude: the checker's universe (the
-	// go and c qualifiers' go.Foreign and c.Foreign) comes with the prelude.
+	// A std of an empty builtin and a prelude of Ambient: the checker's
+	// universe (the go and c qualifiers' go.Foreign and c.Foreign) comes
+	// with the prelude.
 	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir std") }
 	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "builtin") }
-	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "prelude") }
+	mem.WriteFile("/std/prelude.ergo", "type Ambient {\n\tambient(),\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "prelude") }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
 		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
 		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
@@ -260,6 +280,104 @@ func barelawsHarnessProg(src string) (option.Option[mir.Program], string) {
 			}
 		}
 		(option.Some{Value: prog}, "")
+	}
+}
+
+// barelawsRowVarRows are the needs rows LawCaseHoldsARowVariable draws for
+// the provider's Map operation: the operation's row variable R alone, R
+// beside the harness's go.Foreign, and R beside the package's own
+// Foreign, which the harness does not hold.
+let barelawsRowVarRows = []string{" needs R", " needs R | go.Foreign", " needs R | Foreign"}
+
+// barelawsRowVarSrc is an operation type Mapper[T] whose Map takes a
+// function argument with its own row parameter R, a provider Box whose Map
+// needs the drawn row, and a member law calling Map with a function
+// literal (a drawn pure function: its row is empty).
+func barelawsRowVarSrc(row string) string {
+	"type Foreign {\n\tTouch() int,\n}\n\ntype Mapper[T own] {\n\tMap[U, E, R](f func(v T) U fails E needs R) Self[U] fails E needs R,\n\tlaw MapIdentity(x Self) { x.Map(func(v T) T { v }) == x },\n}\n\ntype Box[T] { Value T } implements Mapper[T]\n\nfunc Map[T, U, E, R](b Box[T], f func(v T) U fails E needs R) Box[U] fails E\(row) {\n\tBox[U]{Value: try f(b.Value)}\n}\n\nfunc Main(argc int) int { argc }\n"
+}
+
+// LawCaseHoldsARowVariable: a law case over a provider operation whose
+// needs row holds the operation's row variable R lowers and holds for any
+// value: R stands for the row of the drawn pure function the case passes
+// (the empty row, bound empty), alone or beside the harness's go.Foreign.
+// Beside the package's own Foreign, which the harness does not hold, the
+// case is refused by name.
+//
+// Kills mutant 'fromcheck-barelaws-row-variable-is-a-capability' (the row
+// variable is not bound empty and is refused "does not hold row:P3") and
+// 'fromcheck-barelaws-missing-capability-skipped' (a capability the
+// harness lacks is skipped like a row variable, and the third row lowers
+// instead of refusing).
+law LawCaseHoldsARowVariable(k int, x int) {
+	let row = barelawsRowVarRows[(k%3+3)%3]
+	let (ok, why) = barelawsRowVarRun(barelawsRowVarSrc(row), x)
+	if row == " needs R | Foreign" {
+		return !ok && strings.Contains(why, "does not hold m.Foreign, the capability Map asks for")
+	}
+	assert why == ""
+	ok
+}
+
+// barelawsRowVarRun lowers m's Mapper.MapIdentity at Self = Box[int] with
+// Map bound, verifies the SSA form of every function and runs the law on
+// Box{x}: whether it held, or why it did not lower.
+func barelawsRowVarRun(src string, x int) (bool, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (false, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (false, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (false, "src") }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return (false, "mkdir std") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (false, "builtin") }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (false, "prelude") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (false, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (false, "check") }
+		if !r.Checked {
+			let mut msgs = ""
+			for dg in r.Diagnostics {
+				if !strings.Contains(dg.Message, "which the interface's method does not") {
+					msgs = msgs + dg.Message + ";"
+				}
+			}
+			if msgs != "" {
+				return (false, "diag: \(msgs)")
+			}
+		}
+		let mut pb = NewPb(p, true)
+		let at = pkgIndex(&pb, "m") catch { case Refused as rf: return (false, rf.Why) }
+		let lawFn = bareFnOrLaw(&pb, at, "MapIdentity") catch { case Refused as rf: return (false, rf.Why) }
+		if !ClearSelfRole(&pb, at, lawFn) {
+			return (false, "clear SelfRole")
+		}
+		let mapFn = bareFnOrLaw(&pb, at, "Map") catch { case Refused as rf: return (false, rf.Why) }
+		let d = typedAt(&pb, at) catch { case Refused as rf: return (false, rf.Why) }
+		let sigOps = store.OperandsOf(d.S, d.K.Fns[mapFn].Sig)
+		if sigOps.Len() < 3 {
+			return (false, "Map has no signature")
+		}
+		let selfTy = typeIn(&pb, at, sigOps[0], []int{mir.TInt}) catch { case Refused as rf: return (false, rf.Why) }
+		BindSelf(&pb, selfTy, Map[string, OpImpl]{"Map": OpImpl{Pkg: at, Fn: mapFn, Targs: []int{mir.TInt}}})
+		let targs = IntTargs(&pb, at, lawFn) catch { case Refused as rf: return (false, rf.Why) }
+		let lf = Func(&pb, at, lawFn, targs) catch { case Refused as rf: return (false, rf.Why) }
+		BindSelf(&pb, -1, Map[string, OpImpl]{})
+		let mut a = Assemble(&pb) catch { case Refused as rf: return (false, rf.Why) }
+		let entry = a.Append(lf)
+		let prog = a.Finish(entry)
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return (false, "verify: \(errs[0])")
+			}
+		}
+		let mut m = interp.New(prog, 100000)
+		let boxArg = interp.V{N: 0, F: 0.0, S: "", Xs: []interp.V{interp.IntV(x)}, Cap: 0, Box: Map[int, interp.V]{}}
+		let res = interp.Call(&m, entry, []interp.V{boxArg})
+		if res.Kind != interp.RValue {
+			return (false, "interp kind \(res.Kind): \(res.Msg)")
+		}
+		(res.V.N == 1, "")
 	}
 }
 
@@ -684,18 +802,8 @@ func barelawsUnder(p load.Program, name string) interp.Result fails Refused {
 	}
 	let lf = try Func(&pb, at, lawFn, []int{})
 	let cf = try ContextLawFunc(&pb, at, name, at, lawFn, lf.Fails)
-	let lowered = try LowerAllPending(&pb)
-	let snap = try SnapshotWithInits(&pb)
-	let mut funcs = snap.Funcs
-	for fi in 0..funcs.Len() {
-		match lowered.Get(fi) {
-		case option.Some as lw:
-			funcs[fi] = lw.Value
-		case option.None:
-		}
-	}
-	let entry = funcs.Len()
-	funcs = funcs.Append(cf)
-	let mut m = interp.New(mir.Program{..snap, Funcs: funcs, Entry: entry}, 100000)
+	let mut a = try Assemble(&pb)
+	let entry = a.Append(cf)
+	let mut m = interp.New(a.Finish(entry), 100000)
 	interp.Call(&m, entry, []interp.V{})
 }

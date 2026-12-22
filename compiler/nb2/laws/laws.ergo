@@ -5,6 +5,7 @@ import compiler/check/infer
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
+import compiler/driver
 import compiler/lawcache
 import compiler/nb2/backend
 import compiler/nb2/fromcheck
@@ -19,9 +20,11 @@ import filepath
 import fstest
 import maps
 import option
+import os
 import slices
 import strconv
 import strings
+import testing
 
 // VHolds, VRefused, VDisagree, VLeak, and VCrash are the per-law oracle verdict kinds.
 let VHolds = 0
@@ -37,17 +40,109 @@ let DefaultStepBudget = 2000000
 // budget (interp.Run's and the counted run's).
 let lawsBudgetMsg = "nb2 interp: step budget spent"
 
-// StepBudgetSpent reports whether why is the refusal of a law whose case
-// spent the interpreter's step budget: no verdict on the interpreter, a
-// tier boundary the native run of the law answers past (RunLoaded).
-func StepBudgetSpent(why string) bool {
-	why == CauseKey(lawsBudgetMsg)
+// lawsCompiledOnlyMsg is the interpreter's defect of a case that calls C
+// (an extern c function): only the compiled tier runs it.
+let lawsCompiledOnlyMsg = "interp: a C call is native only"
+
+// lawsCountsAllocsMsg is the interpreter's defect of a case that counts heap
+// allocations (std testing/allocs' PerRun): the interpreter's own
+// allocations are not the compiled program's, so only a compiled run has
+// the count.
+let lawsCountsAllocsMsg = "nb2 interp: the runtime's ergo_std_allocs_per_run is not modelled"
+
+// HandOn is why the interpreter hands a law on to the compiled tier
+// instead of judging it: a tier boundary, never a verdict. It is born in
+// one place, lawsHandOnOf, where judgeInterp reads a case run's defect, and
+// travels as LawResult.HandOn; every reader matches on it, none parses a
+// refusal's text.
+type HandOn = HandOnStepBudget | HandOnCompiledOnly
+
+// HandOnStepBudget is a case that spent the interpreter's step budget.
+type HandOnStepBudget {}
+
+// HandOnCompiledOnly is a case only the compiled tier answers: it calls C
+// or counts heap allocations.
+type HandOnCompiledOnly {}
+
+// lawsHandOnOf is the hand-on reason of the case run r: a defect whose text
+// begins with the budget's, the C call's or the count's message (a suffix such as " (in
+// an exit action)" says where it happened, not what), and None for every
+// other end of a run: the run has no answer, never a different one.
+func lawsHandOnOf(r interp.Result) option.Option[HandOn] {
+	if r.Kind != interp.RDefect {
+		return option.None
+	}
+	if strings.HasPrefix(r.Msg, lawsBudgetMsg) {
+		return option.Some[HandOn]{Value: HandOnStepBudget}
+	}
+	if strings.HasPrefix(r.Msg, lawsCompiledOnlyMsg) {
+		return option.Some[HandOn]{Value: HandOnCompiledOnly}
+	}
+	if strings.HasPrefix(r.Msg, lawsCountsAllocsMsg) {
+		return option.Some[HandOn]{Value: HandOnCompiledOnly}
+	}
+	option.None
 }
 
-// lawsSpentBudget reports whether r is a case run that spent the step
-// budget: the run has no answer, never a different one.
-func lawsSpentBudget(r interp.Result) bool {
-	r.Kind == interp.RDefect && r.Msg == lawsBudgetMsg
+// lawsHandOnDrawn is the drawn end of a case run AnInterpreterRunIsHandedOnByItsKindOnly
+// judges (kind modulo 8: held, false, failed, a body defect, a refusal, a
+// spent budget, a C call, a count of allocations; the last four with suffix
+// after their text), and
+// the reason it must be handed on for, if any.
+func lawsHandOnDrawn(kind uint8, suffix string) (interp.Result, option.Option[HandOn]) {
+	let k = int(kind) % 8
+	let base = interp.Result{Kind: interp.RValue, V: interp.IntV(1), Fail: -1, Msg: "", Muts: []interp.V{}}
+	if k == 1 {
+		return (interp.Result{..base, V: interp.IntV(0)}, option.None)
+	}
+	if k == 2 {
+		return (interp.Result{..base, Kind: interp.RFail, Fail: 0}, option.None)
+	}
+	if k == 3 {
+		return (interp.Result{..base, Kind: interp.RDefect, Msg: "panic: " + suffix}, option.None)
+	}
+	if k == 4 {
+		return (interp.Result{..base, Kind: interp.RDefect, Msg: "interp: the call stack passes the interpreter's bound" + suffix}, option.None)
+	}
+	if k == 5 {
+		return (interp.Result{..base, Kind: interp.RDefect, Msg: lawsBudgetMsg + suffix}, option.Some[HandOn]{Value: HandOnStepBudget})
+	}
+	if k == 6 {
+		return (interp.Result{..base, Kind: interp.RDefect, Msg: lawsCompiledOnlyMsg + suffix}, option.Some[HandOn]{Value: HandOnCompiledOnly})
+	}
+	if k == 7 {
+		return (interp.Result{..base, Kind: interp.RDefect, Msg: lawsCountsAllocsMsg + suffix}, option.Some[HandOn]{Value: HandOnCompiledOnly})
+	}
+	(base, option.None)
+}
+
+// AnInterpreterRunIsHandedOnByItsKindOnly: over drawn ends of a case run
+// (held, false, failed, a body defect, a refusal, and each hand-on kind
+// with a drawn suffix after its text), the law's result carries exactly
+// the hand-on kind of the run, and the runner hands on (runnerHandOnNames)
+// exactly the laws that carry one: never a body defect, a refusal or a
+// false law.
+law AnInterpreterRunIsHandedOnByItsKindOnly(kind uint8, suffix string) {
+	let (r, want) = lawsHandOnDrawn(kind, suffix)
+	let got = lawsHandOnOf(r)
+	let res = LawResult{Pkg: "p", Name: "L", Label: "law L", Exhaustive: false, CasesRun: 1, InterpStatus: VRefused, InterpWhy: CauseKey(r.Msg), InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: "", NativeLane: "", NativeInput: "", RCStatus: VRefused, RCWhy: "", RCLane: "", RCInput: "", Cached: false, HandOn: got}
+	lawsHandOnKind(got) == lawsHandOnKind(want) && runnerHandOnNames([]LawResult{res}).Len() == (if lawsHandOnKind(want) == 0 { 0 } else { 1 })
+}
+
+// lawsHandOnKind is h as a number: 0 for none, 1 for a spent budget, 2
+// for a C call or a count of allocations.
+func lawsHandOnKind(h option.Option[HandOn]) int {
+	match h {
+	case option.Some as s:
+		match s.Value {
+		case HandOnStepBudget:
+			1
+		case HandOnCompiledOnly:
+			2
+		}
+	case option.None:
+		0
+	}
 }
 
 // lawsBudgetFixture is a law whose one case loops: a few hundred steps on
@@ -77,7 +172,7 @@ law AStepBudgetGivesAVerdictOrARefusalNeverADisagreement() {
 		if r.InterpStatus == VHolds {
 			return true
 		}
-		if r.InterpStatus != VRefused || !StepBudgetSpent(r.InterpWhy) {
+		if r.InterpStatus != VRefused || lawsHandOnKind(r.HandOn) != 1 {
 			return false
 		}
 		b = b + 1 + b/64
@@ -85,12 +180,13 @@ law AStepBudgetGivesAVerdictOrARefusalNeverADisagreement() {
 	false
 }
 
-// lawsBudgetResult is base refused because case ran of the run spent the
-// interpreter's step budget (msg its defect).
-func lawsBudgetResult(base LawResult, plan InputPlan, ran int, msg string) LawResult {
+// lawsHandOnResult is base handed on to the compiled tier for h because
+// case ran of the run ended with the defect msg (lawsHandOnOf): refused on
+// the interpreter, with h for the runner to read.
+func lawsHandOnResult(base LawResult, plan InputPlan, ran int, msg string, h HandOn) LawResult {
 	let k = CauseKey(msg)
 	let ln = LaneOfCause(msg)
-	LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln}
+	LawResult{..base, Exhaustive: plan.Exhaustive, CasesRun: ran, InterpStatus: VRefused, InterpWhy: k, InterpLane: ln, NativeWhy: k, NativeLane: ln, RCWhy: k, RCLane: ln, HandOn: option.Some[HandOn]{Value: h}}
 }
 
 // Options configures law execution over a loaded program. Store reuses a
@@ -116,6 +212,10 @@ type Options {
 	// Host answers the host operations a law's case reaches (ergo test's
 	// host route); None refuses such a case (lawsHostless).
 	Host option.Option[LawHost],
+	// Links is the root module's link c lines (driver.PackageRootCLinks of
+	// the package under test): a law's image is linked by the plan they make
+	// with the program's closure (lawsImagePlan), as ergo build links it.
+	Links []driver.CLink,
 }
 
 // DefaultOptions returns the standard deterministic law oracle options.
@@ -132,6 +232,7 @@ func DefaultOptions(nativeDir string) Options {
 		Filter:      "",
 		Names:       []string{},
 		Host:        option.None,
+		Links:       []driver.CLink{},
 	}
 }
 
@@ -157,6 +258,10 @@ type LawResult {
 	// Cached says the interp (and, on a native run, every native tier)
 	// verdict was read from the store instead of executed.
 	Cached bool,
+	// HandOn is why the interpreter handed the law on to the compiled tier
+	// (lawsHandOnOf), or None: the one field every reader of a hand-on
+	// reads.
+	HandOn option.Option[HandOn],
 }
 
 // CauseCount is one grouped refusal cause, its owning lane, and how many laws
@@ -464,7 +569,7 @@ type leftOut {
 // refusedResult is lo's result: every tier refused with its cause.
 func refusedResult(lo leftOut) LawResult {
 	let ln = LaneOfCause(lo.cause)
-	LawResult{Pkg: lo.pkg, Name: lo.name, Label: "law " + lo.name, Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: lo.cause, InterpLane: ln, Input: "", NativeStatus: VRefused, NativeWhy: lo.cause, NativeLane: ln, NativeInput: "", RCStatus: VRefused, RCWhy: lo.cause, RCLane: ln, RCInput: "", Cached: false}
+	LawResult{Pkg: lo.pkg, Name: lo.name, Label: "law " + lo.name, Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: lo.cause, InterpLane: ln, Input: "", NativeStatus: VRefused, NativeWhy: lo.cause, NativeLane: ln, NativeInput: "", RCStatus: VRefused, RCWhy: lo.cause, RCLane: ln, RCInput: "", Cached: false, HandOn: option.None}
 }
 
 // lawRefusal is the cause selectLaws refuses the top-level law fnIdx of d
@@ -1543,14 +1648,44 @@ func isInterpDisagree(r interp.Result) bool {
 	r.V.N == 0
 }
 
-func interpDisagreeWhy(r interp.Result) string {
+// interpDisagreeWhy is why prog's run r disagrees: its defect, the
+// failure that escaped the law with its value (assertFailValueText), or
+// false.
+func interpDisagreeWhy(prog mir.Program, r interp.Result) string {
 	if r.Kind == interp.RDefect {
 		return "interp defect: " + r.Msg
 	}
 	if r.Kind == interp.RFail {
-		return "interp unexpected failure"
+		return "interp unexpected failure: " + assertFailValueText(prog, r)
 	}
 	"interp returned false"
+}
+
+// InterpDisagreementNamesTheEscapedFailure: a law whose body lets a try
+// failure escape (RFail) fails with that failure's value, "interp
+// unexpected failure: Boom{Code: N}", never the bare text.
+law InterpDisagreementNamesTheEscapedFailure(code int where -50 <= code && code <= 50) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	let src = "type Boom { Code int }\n\nfunc failBoom(c int) int fails Boom { fail Boom{Code: c} }\n\nlaw EscapesTry(x bool) {\n\tlet _ = try failBoom(\(code))\n\tx || !x\n}\n"
+	let bodies = []string{"module demo\n", src}
+	for i, path in []string{"/ws/ergo.mod", "/ws/demo/demo.ergo"} {
+		mem.WriteFile(path, bodies[i]) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"})
+	} catch {
+	case LoadError:
+		return false
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	sum.Results.Len() == 1 && sum.Results[0].InterpStatus == VDisagree && sum.Results[0].InterpWhy == "interp unexpected failure: Boom{Code: \(code)}"
 }
 
 func trimProgram(loaded Loaded, rootPath string) load.Program {
@@ -1588,13 +1723,97 @@ func trimProgram(loaded Loaded, rootPath string) load.Program {
 	}
 	let mut deps = []expr.Dep{}
 	let mut units = []int{}
+	let mut moved = Map[int, int]{}
 	for i, d in p.Loaded {
 		if keep.Get(d.Path) != option.None {
+			moved = moved.Put(i, deps.Len())
 			deps = deps.Append(d)
 			units = units.Append(if i < p.Units.Len() { p.Units[i] } else { i })
 		}
 	}
-	load.Program{Loaded: deps, Units: units, Assets: []load.EmbeddedAsset{}, ExternRows: Map[string, load.ExternBody]{}}
+	// A kept package's embed.File assets stay with it, at its index in the
+	// trimmed program: the law's program holds the bytes its calls read, as
+	// the loaded (and a built) program does.
+	let mut assets = []load.EmbeddedAsset{}
+	for a in p.Assets {
+		match moved.Get(a.Unit) {
+		case option.Some as u:
+			assets = assets.Append(load.EmbeddedAsset{..a, Unit: u.Value})
+		case option.None:
+		}
+	}
+	load.Program{Loaded: deps, Units: units, Assets: assets, ExternRows: Map[string, load.ExternBody]{}}
+}
+
+// lawsAssetSrc is a package whose operation type Src has the member law L,
+// run under the provider context on, that reads count (1 to 3) files
+// fI.txt, each through embed.File[string] at its drawn place (digit I of
+// places in base 3): 0 in L's body, 1 in a helper L calls, 2 in a
+// package-level let; each read equals the file's text, lawsAssetText(I, k).
+func lawsAssetSrc(count int, places int) string {
+	let mut lets = ""
+	let mut helpers = ""
+	let mut checks = "Get() == 1"
+	let mut p = places
+	for i in 0..count {
+		let read = "embed.File[string](\"f\(i).txt\")"
+		let mut use = read
+		if p%3 == 1 {
+			helpers = helpers + "\nfunc read\(i)() string { \(read) }\n"
+			use = "read\(i)()"
+		} else if p%3 == 2 {
+			lets = lets + "\nlet held\(i) = \(read)\n"
+			use = "held\(i)"
+		}
+		checks = checks + " && \(use) == want\(i)()"
+		p = p / 3
+	}
+	"import embed\n" + lets + helpers + "\ntype Src {\n\tGet() int,\n\n\tlaw L() { \(checks) },\n}\n\ntype Host {} implements Src\n\nfunc Get(h Host) int { 1 }\n\nlet on = context { Src: Host{} }\n"
+}
+
+// lawsAssetText is the text of file fI.txt for the drawn k.
+func lawsAssetText(i int, k uint16) string { "f\(i):\(k)" }
+
+// ALawsProgramHoldsTheAssetsItsEmbedCallsRead: a member law (its program
+// trimmed to the packages it reaches, trimProgram) reads one to three
+// embedded files from its body, a helper and a package-level let, and
+// holds: each read is the file's bytes, as the language's embed.File and
+// the Go route give, never a refusal for an asset the program lacks. A
+// package beside it embeds files of the same names with other texts, so
+// an asset at the wrong package's index reads the wrong bytes.
+law ALawsProgramHoldsTheAssetsItsEmbedCallsRead(n uint8, places uint8, k uint16) {
+	let count = 1 + int(n)%3
+	let mut wants = ""
+	for i in 0..count {
+		wants = wants + "\nfunc want\(i)() string { \"\(lawsAssetText(i, k))\" }\n"
+	}
+	let mem = fstest.NewMemory()
+	let mut paths = []string{"/std/embed/embed.ergo", "/ws/ergo.mod", "/ws/app/app.ergo", "/ws/app/want.ergo", "/ws/aa/aa.ergo"}
+	let mut bodies = []string{"// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n", "module sample\n", lawsAssetSrc(count, int(places)), wants, "import embed\n\nfunc Other() string { embed.File[string](\"f0.txt\") + embed.File[string](\"f1.txt\") + embed.File[string](\"f2.txt\") }\n"}
+	for i in 0..3 {
+		paths = paths.Append("/ws/aa/f\(i).txt")
+		bodies = bodies.Append("other" + lawsAssetText(i, k))
+		if i < count {
+			paths = paths.Append("/ws/app/f\(i).txt")
+			bodies = bodies.Append(lawsAssetText(i, k))
+		}
+	}
+	for i, path in paths {
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: return false }
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "/std", []string{"./..."}) catch { case LoadError: return false }
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	let mut ran = false
+	for r in sum.Results {
+		ran = ran || strings.HasPrefix(r.Name, "Src.L[under on]")
+		if r.InterpStatus != VHolds {
+			return false
+		}
+	}
+	ran
 }
 
 // lawBase is the refusal skeleton of cand's result: interp refused, and the
@@ -1619,6 +1838,7 @@ func lawBase(cand candidate) LawResult {
 		RCLane:       LaneOfCause("no link"),
 		RCInput:      "",
 		Cached:       false,
+		HandOn:       option.None,
 	}
 }
 
@@ -1725,8 +1945,10 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		// has removed the case's folder before it returns, a run that spent
 		// the budget included.
 		let r = folders.casefolderRun(&mPre, &preInited, reuseInits, args, steps, opts.Host, &folder)
-		if lawsSpentBudget(r) {
-			return (lawsBudgetResult(base, plan, ran, r.Msg), folders.casefolderJudged(judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}))
+		match lawsHandOnOf(r) {
+		case option.Some as h:
+			return (lawsHandOnResult(base, plan, ran, r.Msg, h.Value), option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}})
+		case option.None:
 		}
 		if isInterpRefusal(r) {
 			let k = CauseKey(r.Msg)
@@ -1744,7 +1966,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 					Exhaustive:   plan.Exhaustive,
 					CasesRun:     ran,
 					InterpStatus: VDisagree,
-					InterpWhy:    interpDisagreeWhy(smallR),
+					InterpWhy:    interpDisagreeWhy(prog, smallR),
 					Input:        FormatArgs(prog.Types, cand.pnames, paramTypes, small),
 					NativeWhy:    "interp disagreed",
 					NativeLane:   LaneOfCause("interp disagreed"),
@@ -1782,12 +2004,14 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		}
 		// The SSA machine replays the pre-SSA machine's tape: the host
 		// operations of this case are asked once, by the pre-SSA run.
-		mSsa.Tape = mPre.Tape
+		let _ = lawsSyncTape(&mSsa.Tape, &mPre.Tape)
 		let rs = runInterpCase(&mSsa, &ssaInited, reuseInits, folders.casefolderArgs(args, folder), steps)
 		// An SSA run that spent the budget where the pre-SSA run ended has
 		// no answer to differ by: the law is refused with the budget.
-		if lawsSpentBudget(rs) {
-			return (lawsBudgetResult(base, plan, ran, rs.Msg), folders.casefolderJudged(judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}))
+		match lawsHandOnOf(rs) {
+		case option.Some as h:
+			return (lawsHandOnResult(base, plan, ran, rs.Msg, h.Value), option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}})
+		case option.None:
 		}
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
 			let small = ShrinkInput(prog.Types, refs, paramTypes, cand.paramRefs, args, func(trial []interp.V) bool {
@@ -1800,7 +2024,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 					Exhaustive:   plan.Exhaustive,
 					CasesRun:     ran,
 					InterpStatus: VDisagree,
-					InterpWhy:    "ssa differs from pre-ssa: " + interpDisagreeWhy(rs),
+					InterpWhy:    "ssa differs from pre-ssa: " + interpDisagreeWhy(ssa, rs),
 					Input:        FormatArgs(prog.Types, cand.pnames, paramTypes, small),
 					NativeWhy:    "ssa disagreed",
 					NativeLane:   LaneOfCause("ssa disagreed"),
@@ -2279,13 +2503,17 @@ func judgeNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, t
 	r
 }
 
-// lawsBudgetNative is r0, a law refused for the interpreter's step budget,
-// judged by its native run over the planned cases: held, false at a case
+// lawsBudgetNative is r0, a law the interpreter handed on (HandOn), judged by its native run over the planned cases: held, false at a case
 // (or a panic), or refused with the native refusal or a death by the run's
 // bound. The rc tier is not run: it checks the native route against a held
-// interpreter verdict, and there is none.
-func lawsBudgetNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, tag string) LawResult needs fs.Writes | exec.Runner {
-	let nr = RunNativeWithSometimes(jp.prog, jp.prog.Entry, jp.plan.Cases, cand.sometimesSites, opts.RuntimeObjs, opts.NativeDir, tag)
+// interpreter verdict, and there is none. A law whose cases take a test folder
+// runs confined to one (casefolderNative).
+func lawsBudgetNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, plan backend.HostedPlan, tag string) LawResult needs fs.Writes | exec.Runner {
+	let nr = if casefolderAmbientAt(jp.prog) >= 0 {
+		casefolderNative(jp, cand.sometimesSites, opts, plan, tag)
+	} else {
+		RunNativeLinked(jp.prog, jp.prog.Entry, jp.plan.Cases, cand.sometimesSites, plan, opts.RuntimeObjs, opts.NativeDir, tag, func() string { "" })
+	}
 	let rcWhy = "rc: not run: " + r0.InterpWhy
 	let r = LawResult{..r0, RCStatus: VRefused, RCWhy: rcWhy, RCLane: LaneOfCause(r0.InterpWhy)}
 	if nr.Status == NativeHolds {
@@ -2299,6 +2527,58 @@ func lawsBudgetNative(r0 LawResult, jp judgedProgram, cand candidate, opts Optio
 		return LawResult{..r, NativeStatus: VDisagree, NativeWhy: nr.Why, NativeInput: at}
 	}
 	LawResult{..r, NativeStatus: VRefused, NativeWhy: CauseKey(nr.Why), NativeLane: LaneOfCause(nr.Why)}
+}
+
+// lawsImagePlan is the hosted plan of a law image of loaded: the plan
+// ergo build makes for the program of the same package and root module
+// (backend.HostedPlanFor over the closure and opts.Links), so a law whose
+// case calls C links the libraries the program links, and a package that
+// declares no extern c keeps its freestanding image.
+func lawsImagePlan(loaded Loaded, opts Options) backend.HostedPlan {
+	let root = if loaded.Targets.Len() > 0 { loaded.Targets[0] } else { "" }
+	backend.HostedPlanFor(loaded.Program, root, opts.Links)
+}
+
+// ALawImageIsPlannedAsItsProgramIsBuilt: for every set of extern c
+// declarations over libc and two libraries and every list of the root
+// module's link c lines for those two (none, shared or static each), the
+// plan of a law image judged through JudgeNative's options
+// (runnerNativeOptions over a runner given the lines) equals the plan the
+// program build makes (backend.HostedPlanFor) for the same package and
+// lines: the same libraries, never one no extern c names.
+law ALawImageIsPlannedAsItsProgramIsBuilt() {
+	let libs = []string{"za", "zb"}
+	for externs in 0..8 {
+		let mut src = strings.NewBuilder()
+		if externs%2 == 1 {
+			src.WriteString("extern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n")
+		}
+		for i, n in libs {
+			if (externs>>(i+1))%2 == 1 {
+				src.WriteString("extern c \(n).f\(n) func f\(n)(x int32) int32 needs c.Foreign\n")
+			}
+		}
+		src.WriteString("law L() { true }\n")
+		let loaded = runnerLoadedSource(src.String())
+		for lines in 0..9 {
+			let mut links = []driver.CLink{}
+			for i, n in libs {
+				let state = if i == 0 { lines % 3 } else { lines / 3 }
+				if state == 1 {
+					links = links.Append(driver.CLink{Name: n, Kind: "shared", Target: "lib" + n + ".so.1", Darwin: "", Line: i + 2})
+				} else if state == 2 {
+					links = links.Append(driver.CLink{Name: n, Kind: "static", Target: "lib" + n + ".a", Darwin: "", Line: i + 2})
+				}
+			}
+			let runner = NativeImageRunner{NativeDir: "", RuntimeObjs: [][]byte{}, Seed: uint64(1), Host: option.None, Links: links}
+			let got = lawsImagePlan(loaded, runnerNativeOptions(runner, []string{}))
+			let want = backend.HostedPlanFor(loaded.Program, "p", links)
+			if got.Hosted != want.Hosted || got.Shared != want.Shared || got.Static != want.Static || got.Unlinked != want.Unlinked {
+				return false
+			}
+		}
+	}
+	true
 }
 
 // lawsCompileFilter compiles a -k filter pattern for RunAsserts, RunLoaded,
@@ -2371,6 +2651,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 		fromcheck.SetRows(&pbCache, loadedMut.Rows)
 		let mut lastTrimPkg = ""
 		let mut trimmed = load.EmptyProgram()
+		let imagePlan = lawsImagePlan(loaded, opts)
 		for i, c in selected {
 			judged = judged + 1
 			let (r1, jpOpt) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, opts.RunNative)
@@ -2380,7 +2661,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 				// native run alone: the next tier, not a refusal.
 				match jpOpt {
 				case option.Some as jp:
-					r = lawsBudgetNative(r, jp.Value, c, opts, "law_\(i)")
+					r = lawsBudgetNative(r, jp.Value, c, opts, imagePlan, "law_\(i)")
 				case option.None:
 				}
 			} else if opts.RunNative && !r.Cached {
@@ -2765,9 +3046,9 @@ law ByCauseAttributesLanesAndSplitsNativeOnly() {
 		return false
 	}
 	let results = []LawResult{
-		LawResult{Pkg: "p", Name: "HoldBoth", Label: "law HoldBoth", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VHolds, NativeWhy: "", NativeLane: "", NativeInput: "", RCStatus: VHolds, RCWhy: "", RCLane: "", RCInput: "", Cached: false},
-		LawResult{Pkg: "p", Name: "NativeOnly", Label: "law NativeOnly", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: CauseKey("emit: conv: int32 to string (E2: sequences)"), NativeLane: LaneOfCause("emit: conv: int32 to string (E2: sequences)"), NativeInput: "", RCStatus: VLeak, RCWhy: "rc native leak: fatal error: rc: live blocks at exit", RCLane: "", RCInput: "", Cached: false},
-		LawResult{Pkg: "p", Name: "BothRefused", Label: "law BothRefused", Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: "input: refined pattern type", InterpLane: "LAWS", Input: "", NativeStatus: VRefused, NativeWhy: "input: refined pattern type", NativeLane: "LAWS", NativeInput: "", RCStatus: VRefused, RCWhy: "input: refined pattern type", RCLane: "LAWS", RCInput: "", Cached: false},
+		LawResult{Pkg: "p", Name: "HoldBoth", Label: "law HoldBoth", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VHolds, NativeWhy: "", NativeLane: "", NativeInput: "", RCStatus: VHolds, RCWhy: "", RCLane: "", RCInput: "", Cached: false, HandOn: option.None},
+		LawResult{Pkg: "p", Name: "NativeOnly", Label: "law NativeOnly", Exhaustive: true, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: VRefused, NativeWhy: CauseKey("emit: conv: int32 to string (E2: sequences)"), NativeLane: LaneOfCause("emit: conv: int32 to string (E2: sequences)"), NativeInput: "", RCStatus: VLeak, RCWhy: "rc native leak: fatal error: rc: live blocks at exit", RCLane: "", RCInput: "", Cached: false, HandOn: option.None},
+		LawResult{Pkg: "p", Name: "BothRefused", Label: "law BothRefused", Exhaustive: false, CasesRun: 0, InterpStatus: VRefused, InterpWhy: "input: refined pattern type", InterpLane: "LAWS", Input: "", NativeStatus: VRefused, NativeWhy: "input: refined pattern type", NativeLane: "LAWS", NativeInput: "", RCStatus: VRefused, RCWhy: "input: refined pattern type", RCLane: "LAWS", RCInput: "", Cached: false, HandOn: option.None},
 	}
 	let s = summarize(results)
 	let md = FormatByCause(s)
@@ -3012,3 +3293,144 @@ law LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence(which uint8) {
 	}
 	r.InterpWhy == "refuted bounded campaign: mismatch"
 }
+
+// lawsTapeProg builds a minimal law program taking (x int, amb TestAmbient)
+// that makes perCase ergo_os_getenv host calls and returns true.
+func lawsTapeProg(perCase int) mir.Program {
+	let mut tab = mir.NewTable()
+	let td = mir.Handle(&tab, "testdir:github.com/cevr/ergo/runtime/v1.TestDirectory", mir.TUnit)
+	let folderTy = mir.FuncFails(&tab, []int{}, td, []int{})
+	let capTy = mir.Intern(&tab, mir.Type{Kind: mir.KCap, Name: "TestAmbient", Size: 8, Align: 8, Width: 8, Fields: []mir.Field{mir.Field{Name: "folder", T: folderTy, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:prelude.TestAmbient"})
+	let mut code = []mir.Ins{
+		mir.Ins{Op: mir.OStr, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	for _ in 0..perCase {
+		code = code.Append(mir.Ins{Op: mir.OExt, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{2}, S: "ergo_os_getenv"})
+	}
+	code = code.Append(mir.Ins{Op: mir.OConst, D: 4, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let mainFn = mir.Func{..mir.NewFunc("Main", 2, []int{mir.TInt, capTy, mir.TString, mir.TString, mir.TBool}, mir.TBool, []int{}, code, 0), MutArgs: []bool{false, false}}
+	mir.Program{Types: tab, Funcs: []mir.Func{mainFn}, Strs: []string{"k"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// lawsTapeCases builds n single-int case input slices for lawsTapeProg.
+func lawsTapeCases(n int) [][]interp.V {
+	let mut out = [][]interp.V{}
+	for i in 0..n {
+		out = out.Append([]interp.V{interp.IntV(i)})
+	}
+	out
+}
+
+// lawsTapeMockHost builds an in-memory LawHost whose run records perCase
+// ergo_os_getenv HostOp entries (with non-empty Ints and Strs so any deep
+// clone allocates per entry) directly onto m.Tape without touching the OS.
+func lawsTapeMockHost(perCase int) LawHost {
+	let run = func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result {
+		for _ in 0..perCase {
+			m.Tape = m.Tape.Append(interp.HostOp{Op: "ergo_os_getenv", Args: "s:1:k", Ints: []int{1}, Str: "v", Strs: []string{"a"}})
+		}
+		interp.Result{Kind: interp.RValue, V: interp.IntV(1), Fail: -1, Msg: "", Muts: []interp.V{}}
+	}
+	LawHost{
+		run:   run,
+		runIn: func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string, caseArgs []string) interp.Result {
+			run(m, fi, args, inits, folder)
+		},
+		openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "/mock" },
+		removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
+		sockets:      func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result { run(m, fi, args, inits, "") },
+		sandbox:      option.None,
+	}
+}
+
+// lawsTapeAllocs is the heap allocation counter read by
+// ACasesReplayCopiesNoEarlierCasesTape, provided under os.TestAmbient.
+type lawsTapeAllocs {
+	lawsTapePerRun(runs int, f func()) int,
+
+	// ACasesReplayCopiesNoEarlierCasesTape: judging N cases of a host law
+	// through judgeInterp copies only the current case's tape entries onto
+	// mSsa.Tape, never any earlier case's tape. Across N = 4, 8 and 16
+	// cases, heap allocations grow linearly with N rather than
+	// quadratically.
+	law ACasesReplayCopiesNoEarlierCasesTape() {
+		let perCase = 8
+		let prog = lawsTapeProg(perCase)
+		let plan4 = InputPlan{Exhaustive: false, Cases: lawsTapeCases(4)}
+		let plan8 = InputPlan{Exhaustive: false, Cases: lawsTapeCases(8)}
+		let plan16 = InputPlan{Exhaustive: false, Cases: lawsTapeCases(16)}
+		let paramTypes = []int{mir.TInt}
+		let refs = Map[string, RefinedType]{}
+		let cand = candidate{pkg: "p", pkgIdx: 0, fnIdx: 0, name: "L", label: "law L", pnames: []string{"x"}, paramRefs: []ParamRef{}, hasParamWhere: false, member: option.None, sometimesSites: []SometimesSite{}, pure: false, generic: false}
+		let opts = Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{Value: lawsTapeMockHost(perCase)}}
+		let mut ok = true
+		let mut syncDst = []interp.HostOp{}
+		let mut syncSrc = []interp.HostOp{}
+		for _ in 0..3 {
+			for _ in 0..perCase {
+				syncSrc = syncSrc.Append(interp.HostOp{Op: "ergo_os_getenv", Args: "s:1:k", Ints: []int{1}, Str: "v", Strs: []string{"a"}})
+			}
+			if lawsSyncTape(&syncDst, &syncSrc) != perCase {
+				ok = false
+			}
+		}
+		let mut excess = 1000000
+		for _ in 0..3 {
+			let a4 = lawsTapePerRun(3, func() {
+				let (r, _) = judgeInterp(prog, plan4, paramTypes, refs, cand, opts)
+				if r.InterpStatus != VHolds || r.CasesRun != 4 {
+					ok = false
+				}
+			})
+			let a8 = lawsTapePerRun(3, func() {
+				let (r, _) = judgeInterp(prog, plan8, paramTypes, refs, cand, opts)
+				if r.InterpStatus != VHolds || r.CasesRun != 8 {
+					ok = false
+				}
+			})
+			let a16 = lawsTapePerRun(3, func() {
+				let (r, _) = judgeInterp(prog, plan16, paramTypes, refs, cand, opts)
+				if r.InterpStatus != VHolds || r.CasesRun != 16 {
+					ok = false
+				}
+			})
+			let d = (a16 - a8) - 2*(a8-a4)
+			if d < excess {
+				excess = d
+			}
+		}
+		ok && excess <= 32
+	},
+}
+
+type lawsTapeHost { allocs testing.Allocs } implements lawsTapeAllocs
+
+func lawsNewTapeHost() lawsTapeHost needs os.TestAmbient {
+	lawsTapeHost{allocs: testing.NewAllocCounter()}
+}
+
+func lawsTapePerRun(h lawsTapeHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+let lawsOnTapeHost = context needs os.TestAmbient { lawsTapeAllocs: lawsNewTapeHost() }
+// lawsSyncTape appends only the tape entries added to src since dst's length
+// onto dst, returning the count copied (0 when src did not grow). Taking src
+// as a borrow lets judgeInterp pass &mPre.Tape without deep-cloning earlier
+// cases' tape entries on every case.
+func lawsSyncTape(dst mut []interp.HostOp, src mut []interp.HostOp) int {
+	let start = (*dst).Len()
+	let end = (*src).Len()
+	if end < start {
+		*dst = []interp.HostOp{}
+		for i in 0..end {
+			*dst = (*dst).Append((*src)[i])
+		}
+		return end
+	}
+	for i in start..end {
+		*dst = (*dst).Append((*src)[i])
+	}
+	end - start
+}
+
+// lawsTapeCases builds n single-int case input slices for lawsTapeProg.

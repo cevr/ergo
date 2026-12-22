@@ -1,5 +1,5 @@
 {
-  "about": "scripts/servercount and benchmarks/server/registry (wf10 N2 SERVER-COUNT): the driver's replay must check an answer for every exchange and compare each body's digest, and the registry's three sides (the Ergo program, control/ and floor/) must answer as the model in registry.go. The replay rows are killed by the in-process tests; the sides rows by TestSidesAnswerAsTheModel (full tier: it builds the three servers); the program's own rows also by its laws, run with ergo test (command registry-laws).",
+  "about": "scripts/servercount and benchmarks/server/registry (wf10 N2 SERVER-COUNT): the driver's replay must check an answer for every exchange and compare each body's digest, and the registry's Ergo program must answer as the model in registry.go (its hand Go rivals, benchmarks/rivals/go/registry, have no judge in a gate: servercount refuses a receipt whose rival answers wrong). The replay rows are killed by the in-process tests; the program's rows by TestSidesAnswerAsTheModel (full tier: it builds the server) and by its laws, run with ergo test (command registry-laws).",
   "commands": {
     "registry-laws": ["go", "run", "-buildvcs=false", "./cmd/ergo", "test", "benchmarks/server/registry/api"],
     "catalog-laws": ["go", "run", "-buildvcs=false", "./cmd/ergo", "test", "benchmarks/server/registry/catalog"]
@@ -22,26 +22,6 @@
       "to": "\tfor _, part := range parts[1:] {\n",
       "rule": "A run sends every exchange of its script, on every connection, and checks each answer.",
       "killers": ["scripts/servercount:TestReplayChecksEveryAnswer"]
-    },
-    {
-      "name": "servercount-control-listing-order",
-      "origin": "wf10 N2 SERVER-COUNT",
-      "file": "benchmarks/server/registry/control/main.go",
-      "from": "\t\tout[i] = Package{Name: name(i),",
-      "to": "\t\tout[(i+1)%packageCount] = Package{Name: name(i),",
-      "rule": "The control lists the catalog as the program does, in name order: the receipt compares sides that send the same bytes.",
-      "anchor": {"tests": ["scripts/servercount:TestSidesAnswerAsTheModel"]},
-      "killers": ["scripts/servercount:TestSidesAnswerAsTheModel"]
-    },
-    {
-      "name": "servercount-floor-no-body-limit",
-      "origin": "wf10 N2 SERVER-COUNT",
-      "file": "benchmarks/server/registry/floor/main.go",
-      "from": "\t\tif length > maxBody {\n",
-      "to": "\t\tif false && length > maxBody {\n",
-      "rule": "The floor keeps the program's limits: a body over maxBody is refused with 413, never read as a pin.",
-      "anchor": {"tests": ["scripts/servercount:TestSidesAnswerAsTheModel"]},
-      "killers": ["scripts/servercount:TestSidesAnswerAsTheModel"]
     },
     {
       "name": "registry-hook-unsigned",

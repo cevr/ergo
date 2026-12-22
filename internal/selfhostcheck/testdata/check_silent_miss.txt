@@ -2749,7 +2749,6 @@
 #   law Lq4() { with Xq4 { Rq4.Close(); true } }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg owners seed 3: p.ergo 9:24+11: S108 Rq4.Close releases the capability's provider, which the with that built it releases when its block ends (resources.md R24, Context ownership); a capability's Close is not called
 
 # == S108 work.go:59 "the work %sof machine %s must have the type %s, with no error or capability row of its own: R is the work's capability row, charged to the machine (runtime.md, Machines and actors 12)": 1 sites; smallest program, neg machines seed 3:
 #   import machines
@@ -3173,7 +3172,6 @@
 #   law Lq4() { with Xq4 { Rq4.Close(); true } }
 #   
 #   func main() {}
-2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 9:28+5: S104 Rq4 has no field or method Close
 
 # ==== STAGE-0: Go interop, deleted at NB-7 (docs/specs/native-backend/architecture.md lines 235 and 259, Stage-0 Go Interop Disposition): not the checker lane's work
 

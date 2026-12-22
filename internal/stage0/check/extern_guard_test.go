@@ -163,6 +163,9 @@ var externPlaceRows = map[string]externPlaceRow{
 	"ImportSpec.Path":          {guardBinder, "import @Upper\n"},
 	"InterpolatedString.Texts": {guardBinder, "func main() {\n\t_ = \"@Upper \\(1)\"\n}\n"},
 	"LawDecl.Name":             {guardBinder, "type C {\n\tGet() int,\n\n\tlaw @Upper(v int) {\n\t\tGet() == v\n\t},\n}\n"},
+	"LawDecl.Pins":             {guardBinder, "law L(v int) {\n\tv == v\n} pin {\n\t(@Upper),\n}\n"},                            // a case is a tuple: the value is its TupleExpr.Elts
+	"LawDecl.Source":           {guardBinder, "let rows = []int{1}\nlaw L(v int) over rows source \"@Upper\" {\n\tv == 1\n}\n"}, // a string's text
+	"LawDecl.Table":            {guardBinder, "law L(v int) over @Upper source \"s\" {\n\tv == 1\n}\n"},                         // names a package let; its own refusal (lawclausesTable)
 	"RangeStmt.Key":            {guardBinder, "func main() {\n\tfor @Upper, v in []int{1} { _ = Upper + v }\n}\n"},
 	"RangeStmt.Value":          {guardBinder, "func main() {\n\tfor i, @Upper in []int{1} { _ = i + Upper }\n}\n"},
 	"TestDecl.Name":            {guardBinder, "test @Upper {\n}\n"},

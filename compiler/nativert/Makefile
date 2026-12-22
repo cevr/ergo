@@ -22,7 +22,7 @@ MAP_SRCS = ergo_desc.c ergo_map.c
 # sync.Ref's and std/queue's cells and the closure call they need (NB2-EXTERN), over the
 # descriptors; its laws are ergo_ref_test.c (make test-ref). ergo_task.c's
 # exit stack raises a defect through ergo_unwind.c's boundaries and cells.
-REF_SRCS = ergo_ref.c ergo_queue.c ergo_unwind.c ergo_task.c
+REF_SRCS = ergo_ref.c ergo_queue.c ergo_unwind.c ergo_task.c ergo_sys_fs.c ergo_fs.c
 OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a
@@ -400,11 +400,13 @@ test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test
 # table always holds them): Mach-O's ld refuses an undefined weak
 # reference, which ELF resolves to 0, so ergo_queue.c, ergo_std.c,
 # ergo_task.c and ergo_os_darwin.c's weak scheduler calls must find
-# sched.c's (-Wl,-U,_sym would hide a missing symbol until a call).
+# sched.c's (-Wl,-U,_sym would hide a missing symbol until a call). For the
+# same reason ergo_task.c's link holds ergo_task_fiber.c, whose fiber mains
+# it names, and ergo_tokens.c, whose alarm settling that file names.
 .PHONY: test-darwin-os test-darwin-fs test-darwin-exec test-darwin-net
 
-test-darwin-os: $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c $(SCHED_HDRS)
-	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c -o ergo_os_darwin_test_bin
+test-darwin-os: $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_task_fiber.c ergo_tokens.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c $(SCHED_HDRS)
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_task_fiber.c ergo_tokens.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c -o ergo_os_darwin_test_bin
 	./ergo_os_darwin_test_bin
 	rm -f ergo_os_darwin_test_bin
 
@@ -413,10 +415,18 @@ test-darwin-fs: $(DARWIN_SCHED_SRCS) ergo_sys_fs_darwin.c ergo_fs.c ergo_fs_darw
 	./ergo_fs_darwin_test_bin
 	rm -f ergo_fs_darwin_test_bin
 
-test-darwin-exec: $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c $(SCHED_HDRS)
+# ergo_exec_pipe_darwin.c and ergo_exec_detach_darwin.c call
+# ergo_exec_darwin.c's fork-locked pipe and close, so each links it.
+# ergo_exec_darwin_bound_child.c is the program the memory-bound laws run.
+test-darwin-exec: $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c ergo_exec_darwin_bound_child.c ergo_exec_pipe_darwin.c ergo_exec_pipe_darwin_test.c ergo_exec_detach_darwin.c ergo_exec_detach_darwin_test.c $(SCHED_HDRS)
+	$(CC) $(CFLAGS) ergo_exec_darwin_bound_child.c -o ergo_exec_darwin_bound_child_bin
 	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c -o ergo_exec_darwin_test_bin
 	./ergo_exec_darwin_test_bin
-	rm -f ergo_exec_darwin_test_bin
+	rm -f ergo_exec_darwin_test_bin ergo_exec_darwin_bound_child_bin
+	for t in pipe detach; do \
+		$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_$${t}_darwin.c ergo_exec_$${t}_darwin_test.c -o ergo_exec_$${t}_darwin_test_bin && ./ergo_exec_$${t}_darwin_test_bin || exit 1; \
+		rm -f ergo_exec_$${t}_darwin_test_bin; \
+	done
 
 test-darwin-net: $(DARWIN_SCHED_SRCS) ergo_net_darwin.c ergo_net_darwin_test.c $(SCHED_HDRS)
 	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_net_darwin.c ergo_net_darwin_test.c -o ergo_net_darwin_test_bin
@@ -430,7 +440,7 @@ test-darwin-net: $(DARWIN_SCHED_SRCS) ergo_net_darwin.c ergo_net_darwin_test.c $
 # (ergo_desc.c) and ends on a defect (ergo_task.c); those need ergo_ref.c,
 # ergo_map.c and ergo_std.c. No scheduler: the watch's forwarder is a
 # thread of its own.
-HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c ergo_exec.c ergo_net.c ergo_queue.c ergo_desc.c ergo_task.c ergo_ref.c ergo_map.c ergo_std.c
+HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c ergo_exec.c ergo_net.c ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_ref.c ergo_map.c ergo_std.c
 
 .PHONY: test-host
 
@@ -487,8 +497,8 @@ test-exec-pipe-free: $(FREE_SRCS) ergo_exec_pipe.c ergo_exec_pipe_test.c free_st
 	$(BOUND) ./exec_pipe_test_free_bin
 	rm -f exec_pipe_test_free_bin
 
-test-exec-detach-free: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_fs.c ergo_sys_fs.c ergo_exec_detach.c ergo_exec_detach_test.c free_start.c ergo_rt.h ergo_os.h
-	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_fs.c ergo_sys_fs.c ergo_exec_detach.c free_start.c ergo_exec_detach_test.c -o exec_detach_test_free_bin
+test-exec-detach-free: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_exec_detach.c ergo_exec_detach_test.c free_start.c ergo_rt.h ergo_os.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_os.c ergo_exec_detach.c free_start.c ergo_exec_detach_test.c -o exec_detach_test_free_bin
 	$(BOUND) ./exec_detach_test_free_bin
 	rm -f exec_detach_test_free_bin
 
@@ -502,15 +512,19 @@ test-exec-ptyproc-free: $(FREE_SRCS) ergo_exec_ptyproc.c ergo_exec_ptyproc_test.
 	$(BOUND) ./exec_ptyproc_test_free_bin
 	rm -f exec_ptyproc_test_free_bin
 
+# The Running primitives: a script under ASan, then testdata/exec-running's,
+# whose events must be the ones recorded from Go's twins (play.sh).
 test-exec-running: $(HOST_SRCS) ergo_exec_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) ergo_exec_test.c -o ergo_exec_test_bin
 	printf 'start  30 30 313a33303a303a313a33303a303a323a7368303a303a31333a2f7573722f62696e3a2f62696e313a32323a2d6333303a6563686f206f75743b206563686f20657272203e26323b2065786974203331383a504154483d2f7573722f62696e3a2f62696e\npid\ndrain\nwait\nstart  31 30 313a33303a303a313a33303a303a333a636174303a303a31333a2f7573722f62696e3a2f62696e313a3031383a504154483d2f7573722f62696e3a2f62696e\nwrite 696e0a\nclosein\nreader\nnext\nunread 78 31\ndrain\nstop\nreplay 37 31 61 30 62 31\ndrain\nstop\n' | $(BOUND) ./ergo_exec_test_bin
-	rm -f ergo_exec_test_bin
+	sh testdata/exec-running/play.sh $(BOUND) $(CURDIR)/ergo_exec_test_bin > exec_running_got.txt
+	diff -u testdata/exec-running/want exec_running_got.txt
+	rm -f ergo_exec_test_bin exec_running_got.txt
 
 # The agreement's driver (internal/selfhostcheck TestNativeHostPrimitivesAgreeWithGo).
 host_test_bin: $(HOST_SRCS) host_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) host_test.c -o host_test_bin
 
 clean:
-	rm -f host_test_bin host_test_asan_bin host_sched_test_bin ergo_exec_test_bin
+	rm -f host_test_bin host_test_asan_bin host_sched_test_bin ergo_exec_test_bin exec_running_got.txt
 	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_stack_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin actor_clo_test_bin actor_clo_test_asan_bin actor_clo_test_tsan_bin

@@ -52,11 +52,11 @@ The live laws run the actor for each generated case, so they also check the runn
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/search/cmd/search < examples/search/cases/browse/stdin
 ./bin/ergo test examples/search/search
 ./bin/ergo test examples/search/memory
-go run ./scripts/examples search
+./bin/ergo test ./examples/search/cmd/search --cases examples/search/cases
 ```
 
 ## Cases

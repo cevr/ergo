@@ -50,6 +50,7 @@ docs/receipts/pace-go-route.md	-	the Go route's receipts for std pace: the heap 
 docs/receipts/rc-cost.md	-	the RC cost receipt of NB-4E: its static half
 docs/receipts/retire-ef.md	-	delete: DEL-DEAD
 docs/receipts/runtime-199.md	-	delete: DEL-DEAD
+docs/receipts/rust-rivals.md	-	the std-count cases counted against Go and a Rust rival in one run (benchmarks/rivals/rust/count.sh)
 docs/receipts/self-host.md	-	delete: DEL-DEAD
 docs/receipts/self-layout.md	-	delete: DEL-DEAD
 docs/receipts/std-count.md	-	delete: STD-TABLES (moves to testdata)
@@ -150,7 +151,7 @@ docs/specs/native-backend/actor-rows.md	-	std/actor's 27 extern ops and 35 laws 
 docs/specs/native-backend/architecture.md	-	native ELF64/Mach-O64/.wasm backend architecture, 16B Perceus RC ABI, arenas, actor heaps, fiber scheduler, C & TS FFI, and Stage-0 Go deletion criteria
 docs/specs/native-backend/direct-backend.md	-	the direct backend: the owner's words, the pipeline, what is frozen, NB-7a and NB-7b, the scoreboard, the 19 constraints, targets per axis
 docs/specs/native-backend/observability.md	-	native observability for agents: tracing, allocations, replay debugging, measurement and debug tables, with their cost when off
-docs/specs/native-backend/register.md	-	every research idea for the native backend as one row: sources, status, tag, owning unit (checked by scripts/registercheck)
+docs/specs/native-backend/register.md	-	every research idea for the native backend as one row: sources, status, tag, owning unit
 docs/specs/native-backend/std-externs.md	-	the rule that gives each Go-bound std extern a native body (Ergo, a runtime primitive, or C), native.externs rows, agreement laws and round 1's count
 docs/specs/native-backend/units.md	-	ordered native backend build units NB-1 through NB-7 with owned paths, dependencies, and verification gates
 docs/specs/packages.md	-	package model without go.mod: ergo.mod, ergo.lock, fetch without Go, the mods store class and its implementation units

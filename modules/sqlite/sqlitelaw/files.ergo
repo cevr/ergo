@@ -1,0 +1,197 @@
+import sql
+
+// Files is the contract of a provider of std's sql.DB over SQLite on a
+// database file: what needs a file on disk (a second connection to it, a
+// journal mode, a lock another connection holds). Each case asks the
+// provider for a new path and drops it at the end. In this unit only the
+// Go provider implements it (modules/sqlite/sqlitetest): a law case of the
+// C provider holds c.Foreign and no test folder, so it has nowhere to make
+// a file (the harness row of the C provider follows).
+type Files[D] {
+	// NewPath is a path for a new database in a new folder of its own.
+	NewPath() string fails sql.Other,
+
+	// OpenPath opens the database at path with settings s (foreign keys on
+	// and synchronous NORMAL, as the default options).
+	OpenPath(path string, s Settings) D fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other,
+
+	// View is the sql.DB that d's statements run on: read-only when s was.
+	View(d D) sql.DB,
+
+	// Shutdown closes d.
+	Shutdown(d D) fails sql.Closed | sql.Other,
+
+	// DropPath removes the folder NewPath made for path and all in it.
+	DropPath(path string),
+
+	// OptionsAreThePragmas: a file database opened with WAL is in WAL
+	// journal mode (in rollback mode, "delete", without), waits busy ms on
+	// a lock, checks foreign keys and syncs NORMAL (1).
+	law OptionsAreThePragmas(wal bool, busy int) {
+		let path = NewPath() catch { case sql.Other: return false }
+		let ms = 1 + (if busy < 0 { -(busy % 60000) } else { busy % 60000 })
+		let o = OpenPath(path, Settings{WAL: wal, BusyTimeoutMs: ms, ReadOnly: false}) catch {
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+			DropPath(path)
+			return false
+		}
+		let ok = statementsPragma(View(o), "journal_mode", sql.Text{if wal { "wal" } else { "delete" }}) && statementsPragma(View(o), "busy_timeout", sql.Int{int64(ms)}) && statementsPragma(View(o), "foreign_keys", sql.Int{1}) && statementsPragma(View(o), "synchronous", sql.Int{1})
+		Shutdown(o) catch { case sql.Closed | sql.Other: }
+		DropPath(path)
+		ok
+	},
+
+	// BusyWriterIsSerialization: while one connection holds a write
+	// transaction (BEGIN IMMEDIATE), a second connection's Begin with no
+	// busy timeout fails sql.Serialization, and succeeds once the first
+	// ends.
+	law BusyWriterIsSerialization() {
+		let path = NewPath() catch { case sql.Other: return false }
+		let s = Settings{WAL: true, BusyTimeoutMs: 0, ReadOnly: false}
+		let a = OpenPath(path, s) catch {
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+			DropPath(path)
+			return false
+		}
+		let b = OpenPath(path, s) catch {
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+			Shutdown(a) catch { case sql.Closed | sql.Other: }
+			DropPath(path)
+			return false
+		}
+		let ok = filesBusy(View(a), View(b))
+		Shutdown(b) catch { case sql.Closed | sql.Other: }
+		Shutdown(a) catch { case sql.Closed | sql.Other: }
+		DropPath(path)
+		ok
+	},
+
+	// ReadOnlyBeginIsDeferred: a read-only view's Begin is BEGIN DEFERRED:
+	// it starts, and reads, while another connection holds a write
+	// transaction on the WAL database.
+	law ReadOnlyBeginIsDeferred() {
+		let path = NewPath() catch { case sql.Other: return false }
+		let a = OpenPath(path, Settings{WAL: true, BusyTimeoutMs: 0, ReadOnly: false}) catch {
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+			DropPath(path)
+			return false
+		}
+		let r = OpenPath(path, Settings{WAL: true, BusyTimeoutMs: 0, ReadOnly: true}) catch {
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+			Shutdown(a) catch { case sql.Closed | sql.Other: }
+			DropPath(path)
+			return false
+		}
+		let ok = filesDeferred(View(a), View(r))
+		Shutdown(r) catch { case sql.Closed | sql.Other: }
+		Shutdown(a) catch { case sql.Closed | sql.Other: }
+		DropPath(path)
+		ok
+	},
+
+	// FailedCommitLeavesNoTransaction: a COMMIT that fails ends the
+	// transaction on the connection that ran it: the provider's next Begin
+	// succeeds and the failed transaction's row is not there. It runs on a
+	// file database in rollback-journal mode, because the failure needs a
+	// second connection holding a SHARED lock: a memory database has one
+	// connection, a shared-cache memory database refuses at the INSERT
+	// (SQLITE_LOCKED_SHAREDCACHE) rather than at the COMMIT, and WAL mode
+	// lets a writer commit past a reader.
+	law FailedCommitLeavesNoTransaction() {
+		let path = NewPath() catch { case sql.Other: return false }
+		let s = Settings{WAL: false, BusyTimeoutMs: 0, ReadOnly: false}
+		let w = OpenPath(path, s) catch {
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+			DropPath(path)
+			return false
+		}
+		let r = OpenPath(path, Settings{..s, ReadOnly: true}) catch {
+		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+			Shutdown(w) catch { case sql.Closed | sql.Other: }
+			DropPath(path)
+			return false
+		}
+		let ok = filesFailedCommit(View(w), View(r))
+		Shutdown(r) catch { case sql.Closed | sql.Other: }
+		Shutdown(w) catch { case sql.Closed | sql.Other: }
+		DropPath(path)
+		ok
+	},
+}
+
+// Settings are the options of a file database a Files law opens.
+type Settings { WAL bool, BusyTimeoutMs int, ReadOnly bool }
+
+func filesBusy(a sql.DB, b sql.DB) bool {
+	let ta = a.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let refused = filesBeginRefused(b)
+	ta.Rollback()
+	let tb = b.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	tb.Rollback()
+	refused
+}
+
+// filesBeginRefused is whether db's Begin fails sql.Serialization.
+func filesBeginRefused(db sql.DB) bool {
+	let tx = db.Begin() catch {
+	case sql.Serialization:
+		return true
+	case sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		return false
+	}
+	tx.Rollback()
+	false
+}
+
+func filesDeferred(a sql.DB, r sql.DB) bool {
+	if !statementsExec(a, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
+		return false
+	}
+	let ta = a.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let tr = r.Begin() catch {
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		ta.Rollback()
+		return false
+	}
+	let read = statementsTxColumn(tr, "SELECT COUNT(*) FROM t")
+	tr.Rollback()
+	ta.Rollback()
+	read == Some{[]int64{0}}
+}
+
+func filesFailedCommit(writer sql.DB, reader sql.DB) bool {
+	if !statementsExec(writer, "CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT)", []sql.Value{}) {
+		return false
+	}
+	let holder = reader.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let seen = statementsTxColumn(holder, "SELECT COUNT(*) FROM items")
+	if seen != (Some{[]int64{0}}) {
+		holder.Rollback()
+		return false
+	}
+	let wtx = writer.Begin() catch {
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		holder.Rollback()
+		return false
+	}
+	if !statementsTxExec(wtx, "INSERT INTO items (id, label) VALUES (?, ?)", []sql.Value{sql.Int{1}, sql.Text{"failed"}}) {
+		wtx.Rollback()
+		holder.Rollback()
+		return false
+	}
+	let mut refused = false
+	wtx.Commit() catch {
+	case sql.Serialization:
+		refused = true
+	case sql.Unique | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+	}
+	let again = writer.Begin() catch {
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
+		holder.Rollback()
+		return false
+	}
+	let count = statementsTxColumn(again, "SELECT COUNT(*) FROM items")
+	again.Rollback()
+	holder.Rollback()
+	refused && count == Some{[]int64{0}}
+}

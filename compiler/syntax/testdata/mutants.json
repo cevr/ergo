@@ -157,8 +157,8 @@
       "name": "tree-children-flushed-in-reverse",
       "origin": "wf10 S2b (SL6)",
       "file": "compiler/syntax/tree.ergo",
-      "from": "\tt.extra = slices.AppendAll(t.extra, t.stack[m:t.top])\n",
-      "to": "\tt.extra = slices.AppendAll(t.extra, slices.Reverse(t.stack[m:t.top]))\n",
+      "from": "\tfor i in lo..hi {\n\t\t*dst = (*dst).Append(src[i])\n\t}\n",
+      "to": "\tfor i in lo..hi {\n\t\t*dst = (*dst).Append(src[lo+hi-1-i])\n\t}\n",
       "rule": "A record keeps its children in source order.",
       "killers": [
         "compiler/syntax:law:RecKeepsTheOrderWritten"
@@ -854,6 +854,70 @@
       "rule": "WhereText is stage 0's tokenText rule: a sign takes no space after it (a - or + that starts the predicate or follows an operator or a parenthesis), so where !(it < -3) reads !(it < -3), not !(it < - 3), as the Go route's derived ParseX states its Where.",
       "killers": [
         "compiler/eval:law:ADerivedParsersFailureIsThePreludes"
+      ]
+    },
+    {
+      "name": "syntax-respell-columns-after-a-site-shift",
+      "origin": "wf10 CHECK-SELF-HOSTED-REWRITES-A-PROVIDER-MAPS-SITES-TO-PRELUDE-CALLS-AS-STAGE-0 r1",
+      "file": "compiler/syntax/respell.ergo",
+      "decl": "ParseRespelled",
+      "from": "\t\t\tlet u = respellUser(runs, user.Len(), s)\n",
+      "to": "\t\t\tlet u = s\n",
+      "rule": "A token of the user's text sits at its own bytes in a respelled parse: the written text's offset would shift every column after a site on its line.",
+      "killers": [
+        "compiler/syntax:law:RespelledParseSpeaksTheUsersText"
+      ]
+    },
+    {
+      "name": "syntax-respell-inserted-token-has-no-site-span",
+      "origin": "wf10 CHECK-SELF-HOSTED-REWRITES-A-PROVIDER-MAPS-SITES-TO-PRELUDE-CALLS-AS-STAGE-0 r1",
+      "file": "compiler/syntax/access.ergo",
+      "decl": "parsedToks",
+      "from": "\tif p.spanStarts.Len() == 0 { tokens{starts: p.starts, ends: p.ends, cmt0: p.cmt0} } else { tokens{starts: p.spanStarts, ends: p.spanEnds, cmt0: p.cmt0} }\n",
+      "to": "\tif true { tokens{starts: p.starts, ends: p.ends, cmt0: p.cmt0} } else { tokens{starts: p.spanStarts, ends: p.spanEnds, cmt0: p.cmt0} }\n",
+      "rule": "A node's span reads the span columns: a call written from len(m) spans exactly the user's len(m).",
+      "killers": [
+        "compiler/syntax:law:RespelledParseSpeaksTheUsersText"
+      ]
+    },
+    {
+      "name": "syntax-respell-token-starting-at-gives-an-inserted-token",
+      "origin": "wf10 CHECK-SELF-HOSTED-REWRITES-A-PROVIDER-MAPS-SITES-TO-PRELUDE-CALLS-AS-STAGE-0 r1",
+      "file": "compiler/syntax/access.ergo",
+      "decl": "TokStartingAt",
+      "from": "\t\tif uint8(p.kinds[j]) != Semicolon && !(p.spelled.Len() > 0 && p.spelled[j] != \"\") {\n",
+      "to": "\t\tif uint8(p.kinds[j]) != Semicolon {\n",
+      "rule": "TokStartingAt is the user's token at an offset an inserted one shares with it, never the inserted one.",
+      "killers": [
+        "compiler/syntax:law:RespelledParseSpeaksTheUsersText"
+      ]
+    },
+    {
+      "name": "syntax-try-over-a-selector-is-no-try",
+      "origin": "wf10 TRY-ON-A-PARENTHESISED-OPERAND-AND-ON-A-SELECTOR-GIVE-ONE-RESULT-ON-THE-ERGO-ROUTE r1",
+      "file": "compiler/syntax/parse_expr.ergo",
+      "decl": "parseUnary",
+      "from": "else if k == Try { KTryExpr }",
+      "to": "else if k == Try && kindAt(p, x) != KSelectorExpr { KTryExpr }",
+      "rule": "grammar.md Expressions 1 (q105): a try in operand position covers a selector chain as it covers a call: a + try r().N is the tree of a + (try r()).N, parentheses erased.",
+      "killers": [
+        "compiler/syntax:law:TryParensAndSelectorAgree"
+      ]
+    },
+    {"name":"syntax-scan-line-comment-slices-source","origin":"wf10 SYNTAX-SCAN-COMMENT-AND-LINESOF-READ-BY-INDEX-AND-COPY-EACH-BYTE-A-BOUNDED-NUMBER-OF-TIMES r1","file":"compiler/syntax/scan.ergo","decl":"comment","from":"\t\tlet mut end = start + 2\n\t\tfor end < n && src[end] != '\\n' {\n\t\t\tend = end + 1\n\t\t}\n","to":"\t\tlet mut end = start + strings.IndexByte(src[start:], '\\n')\n\t\tif end < start {\n\t\t\tend = n\n\t\t}\n","rule":"comment scans a // line comment by byte index without re-slicing src[start:], keeping native allocations bounded by a constant delta instead of O(N) slices (O(N^2) bytes copied via ergo_str_sub).","killers":["compiler/syntax:law:scanCopyAllocs.CommentAndLinesCopyABoundedNumberOfBytes"]},
+    {"name":"syntax-scan-block-comment-slices-source","origin":"wf10 SYNTAX-SCAN-COMMENT-AND-LINESOF-READ-BY-INDEX-AND-COPY-EACH-BYTE-A-BOUNDED-NUMBER-OF-TIMES r1","file":"compiler/syntax/scan.ergo","decl":"comment","from":"\tlet mut i = start + 2\n\tlet mut hasNewline = false\n\tlet mut closed = false\n\tfor i+1 < n {\n\t\tlet c = src[i]\n\t\tif c == '*' && src[i+1] == '/' {\n\t\t\tclosed = true\n\t\t\tbreak\n\t\t}\n\t\tif c == '\\n' {\n\t\t\thasNewline = true\n\t\t}\n\t\ti = i + 1\n\t}\n\tif !closed {\n\t\tfail(s, start, 2, \"block comment not terminated\")\n\t\treturn\n\t}\n\tlet end = i + 2\n","to":"\tlet close = strings.Index(src[start+2:], \"*/\")\n\tif close < 0 {\n\t\tfail(s, start, 2, \"block comment not terminated\")\n\t\treturn\n\t}\n\tlet end = start + close + 4\n\tlet hasNewline = strings.IndexByte(src[start:end], '\\n') >= 0\n","rule":"comment scans a /* ... */ block comment by byte index without re-slicing src[start+2:] or src[start:end], keeping native allocations bounded by a constant delta instead of O(N) slices (O(N^2) bytes copied via ergo_str_sub).","killers":["compiler/syntax:law:scanCopyAllocs.CommentAndLinesCopyABoundedNumberOfBytes"]},
+    {"name":"syntax-scan-block-comment-newline-slices-source","origin":"wf10 SYNTAX-SCAN-COMMENT-AND-LINESOF-READ-BY-INDEX-AND-COPY-EACH-BYTE-A-BOUNDED-NUMBER-OF-TIMES r1","file":"compiler/syntax/scan.ergo","decl":"comment","from":"\tif hasNewline {\n\t\tinsertSemi(s, start)\n\t}\n","to":"\tif strings.IndexByte(src[start:end], '\\n') >= 0 && hasNewline {\n\t\tinsertSemi(s, start)\n\t}\n","rule":"comment tracks newlines during the /* ... */ index scan instead of re-slicing src[start:end] for strings.IndexByte, avoiding per-comment ergo_str_sub allocations.","killers":["compiler/syntax:law:scanCopyAllocs.CommentAndLinesCopyABoundedNumberOfBytes"]},
+    {"name":"syntax-linesof-slices-source","origin":"wf10 SYNTAX-SCAN-COMMENT-AND-LINESOF-READ-BY-INDEX-AND-COPY-EACH-BYTE-A-BOUNDED-NUMBER-OF-TIMES r1","file":"compiler/syntax/lines.ergo","decl":"LinesOf","from":"\tlet n = src.Len()\n\tfor i in 0..n {\n\t\tif src[i] == '\\n' {\n\t\t\tstarts = starts.Append(uint32(i + 1))\n\t\t}\n\t}\n","to":"\tlet n = src.Len()\n\tlet mut at = 0\n\tfor at < n {\n\t\tlet tail = src[at:]\n\t\tlet mut k = 0\n\t\tfor k < tail.Len() && tail[k] != '\\n' {\n\t\t\tk = k + 1\n\t\t}\n\t\tif k == tail.Len() {\n\t\t\tbreak\n\t\t}\n\t\tat = at + k + 1\n\t\tstarts = starts.Append(uint32(at))\n\t}\n","rule":"LinesOf finds newlines by byte index without re-slicing src[at:], keeping native allocations bounded by a constant delta instead of O(N) slices (O(N^2) bytes copied via ergo_str_sub).","killers":["compiler/syntax:law:scanCopyAllocs.CommentAndLinesCopyABoundedNumberOfBytes"]},
+    {
+      "name": "syntax-tree-rec-copies-extra-by-value",
+      "origin": "wf10 SYNTAX-TREE-REC-COPIES-EACH-WORD-A-BOUNDED-NUMBER-OF-TIMES r1",
+      "file": "compiler/syntax/tree.ergo",
+      "decl": "treeAppendStack",
+      "from": "\tfor i in lo..hi {\n\t\t*dst = (*dst).Append(src[i])\n\t}\n",
+      "to": "\tlet mut out = *dst\n\tfor i in lo..hi {\n\t\tout = out.Append(src[i])\n\t}\n\t*dst = out\n",
+      "rule": "rec appends stacked words into t.extra through self-updates on the mut place so t.extra keeps one holder (rc=1) and grows geometrically, copying each word a bounded number of times instead of O(N) words per record.",
+      "killers": [
+        "compiler/syntax:law:treeTestAllocs.TreeRecCopiesABoundedNumberOfWords"
       ]
     }
   ]

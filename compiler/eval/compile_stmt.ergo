@@ -165,8 +165,12 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 				EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 				return
 			}
-			CompileExprNode(prog, ctx, fb, res, fb.ReturnType, true)
-			EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			// The checked type of the returned value, when it decides,
+			// rides on the instruction (vmReturnFails, vm.ergo).
+			let fact = compileStmtReturnFact(prog.Types, LookupNodeType(*ctx, fb.File, res), fb.FailsType, fb.ReturnType)
+			let want = if fact == vmReturnFactFailure { fb.FailsType } else { fb.ReturnType }
+			CompileExprNode(prog, ctx, fb, res, want, true)
+			EmitOp(prog, OpReturnVal, fact, uint32(0), uint32(0), uint32(0), fb.File, id)
 		case option.None:
 			EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
 		}
@@ -266,6 +270,7 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			}
 		}
 		let patIdx = CompilePatternNode(prog, ctx, fb, patNode, patT)
+		compileStmtBindPattern(prog, fb, patIdx, declNode)
 		match dense.Unpack(vs.Value) {
 		case option.Some{Value: rhs}:
 			CompileExprNode(prog, ctx, fb, rhs, patT, false)
@@ -308,6 +313,14 @@ func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		let slot = AllocLocalSlot(fb, dense.OptOf(dp), varT, false)
 		if inLoop {
 			EmitOp(prog, OpRebindCell, uint8(0), slot, uint32(0), uint32(0), fb.File, nmNode)
+		}
+		// A borrow of a place bound by a let is that place (compileExprAlias).
+		match dense.Unpack(vs.Value) {
+		case option.Some{Value: rhs}:
+			if compileExprAliasLet(prog, ctx, fb, rhs, dp, varT) {
+				return
+			}
+		case option.None:
 		}
 		match dense.Unpack(vs.Value) {
 		case option.Some{Value: rhs}:
@@ -504,7 +517,7 @@ func compileAssignStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBu
 		case _:
 		}
 	}
-	if syntax.KindOf(tr, lhs) == syntax.KStarExpr {
+	if syntax.KindOf(tr, lhs) == syntax.KStarExpr && !option.IsSome(compileExprAliasOf(ctx, *fb, syntax.StarExprOf(tr, lhs).X)) {
 		let targetExpr = syntax.StarExprOf(tr, lhs).X
 		let elemT = ResolveExprType(prog, ctx, fb, lhs, TypeVoid)
 		CompileExprNode(prog, ctx, fb, targetExpr, TypeVoid, false)
@@ -547,27 +560,44 @@ func compilePlaceChainAssign(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 	let mut rootKind = uint8(0)
 	let mut rootIdx = uint32(0)
 	let mut curT = TypeVoid
-	let pn = bind.PNodeOf(ctx.K.Ps, int(fb.File), cur)
-	match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, pn) {
-	case bind.Declared as d:
-		let lk = LocalDefKey(d.At)
-		match fb.LocalByDef.Get(lk) {
-		case option.Some{Value: slot}:
-			rootKind = uint8(0)
-			rootIdx = slot
-			curT = fb.LocalTypes[int(slot)]
-		case option.None:
-			match fb.CapByDef.Get(lk) {
-			case option.Some{Value: capIdx}:
-				rootKind = uint8(1)
-				rootIdx = capIdx
-				curT = fb.CapTypes[int(capIdx)]
-			case option.None:
-			}
+	let mut steps = []PlaceStep{}
+	// A place rooted in an alias is rooted in the alias's place: its steps
+	// and its index operands come first, and a deref of the alias itself
+	// (*s = v, (*s).f) is the place.
+	let alias = compileExprAliasOf(ctx, *fb, cur)
+	match alias {
+	case option.Some as al:
+		rootKind = al.Value.RootKind
+		rootIdx = al.Value.RootIdx
+		curT = al.Value.ElemT
+		for k in al.Value.Keys {
+			EmitOp(prog, OpLoadLocal, uint8(0), k, uint32(0), uint32(0), fb.File, lhs)
 		}
-	case _:
+		steps = al.Value.Steps
+	case option.None:
 	}
-	let planStart = uint32(prog.Places.Len())
+	if !option.IsSome(alias) {
+		let pn = bind.PNodeOf(ctx.K.Ps, int(fb.File), cur)
+		match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, pn) {
+		case bind.Declared as d:
+			let lk = LocalDefKey(d.At)
+			match fb.LocalByDef.Get(lk) {
+			case option.Some{Value: slot}:
+				rootKind = uint8(0)
+				rootIdx = slot
+				curT = fb.LocalTypes[int(slot)]
+			case option.None:
+				match fb.CapByDef.Get(lk) {
+				case option.Some{Value: capIdx}:
+					rootKind = uint8(1)
+					rootIdx = capIdx
+					curT = fb.CapTypes[int(capIdx)]
+				case option.None:
+				}
+			}
+		case _:
+		}
+	}
 	let nSteps = revNodes.Len()
 	for i in 0..nSteps {
 		let stepNode = revNodes[nSteps-1-i]
@@ -577,12 +607,12 @@ func compilePlaceChainAssign(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 			let selName = textOfNameNode(p, se.Sel)
 			let fi = FieldIndexByName(prog.Types, curT, selName)
 			if fi >= 0 {
-				prog.Places = prog.Places.Append(PlaceStep{Kind: PlaceFieldIdx, FieldIdx: uint32(fi), NameStr: uint32(0)})
+				steps = steps.Append(PlaceStep{Kind: PlaceFieldIdx, FieldIdx: uint32(fi), NameStr: uint32(0)})
 				let u = UnwrapType(prog.Types, curT)
 				curT = prog.Types.FieldType[int(prog.Types.Aux[int(u)])+fi]
 			} else {
 				let sIdx = AllocStrVal(&prog.Arena, TypeString, selName).Aux
-				prog.Places = prog.Places.Append(PlaceStep{Kind: PlaceFieldName, FieldIdx: uint32(0), NameStr: sIdx})
+				steps = steps.Append(PlaceStep{Kind: PlaceFieldName, FieldIdx: uint32(0), NameStr: sIdx})
 				curT = TypeVoid
 			}
 		} else if sk == syntax.KIndexExpr {
@@ -604,17 +634,19 @@ func compilePlaceChainAssign(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 			} else {
 				EmitOp(prog, OpZero, uint8(0), keyWant, uint32(0), uint32(0), fb.File, stepNode)
 			}
-			prog.Places = prog.Places.Append(PlaceStep{Kind: PlaceIndex, FieldIdx: uint32(0), NameStr: uint32(0)})
+			steps = steps.Append(PlaceStep{Kind: PlaceIndex, FieldIdx: uint32(0), NameStr: uint32(0)})
 			curT = nextElemT
-		} else if sk == syntax.KStarExpr {
-			prog.Places = prog.Places.Append(PlaceStep{Kind: PlaceDeref, FieldIdx: uint32(0), NameStr: uint32(0)})
+		} else if sk == syntax.KStarExpr && !(i == 0 && option.IsSome(alias)) {
+			steps = steps.Append(PlaceStep{Kind: PlaceDeref, FieldIdx: uint32(0), NameStr: uint32(0)})
 			if int(curT) < prog.Types.Kind.Len() && prog.Types.Kind[int(curT)] == KindPointer {
 				curT = prog.Types.Elem[int(curT)]
 			}
 		}
 	}
+	let planStart = uint32(prog.Places.Len())
+	prog.Places = prog.Places.Concat(steps)
 	if binOp != uint8(0) {
-		EmitOp(prog, OpPlaceLoad, rootKind, planStart, uint32(nSteps), rootIdx, fb.File, lhs)
+		EmitOp(prog, OpPlaceLoad, rootKind, planStart, uint32(steps.Len()), rootIdx, fb.File, lhs)
 		let rhsW = if binOp == syntax.Shl || binOp == syntax.Shr { TypeInt } else { curT }
 		CompileExprNode(prog, ctx, fb, rhs, rhsW, false)
 		EmitOp(prog, OpBinary, binOp, curT, uint32(0), uint32(0), fb.File, assignNode)
@@ -623,7 +655,7 @@ func compilePlaceChainAssign(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 	} else {
 		CompileExprNode(prog, ctx, fb, rhs, curT, false)
 	}
-	EmitOp(prog, OpPlaceStore, rootKind, planStart, uint32(nSteps), rootIdx, fb.File, assignNode)
+	EmitOp(prog, OpPlaceStore, rootKind, planStart, uint32(steps.Len()), rootIdx, fb.File, assignNode)
 }
 
 // CompileIfStmtNode compiles an if statement or expression.
@@ -1168,6 +1200,7 @@ func CompileTypeSwitchStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut 
 		}
 		let cc = syntax.CaseClauseOf(tr, cNode)
 		let patIdx = CompilePatternList(prog, ctx, fb, cc.List, subjT)
+		compileStmtBindPattern(prog, fb, patIdx, cNode)
 		EmitOp(prog, OpMatchPat, uint8(0), patIdx, uint32(0), uint32(0), fb.File, cNode)
 		let missJmp = EmitJumpOp(prog, OpJumpIfFalse, fb.File, cNode)
 		EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, cNode)
@@ -1767,6 +1800,50 @@ func compileStmtOpCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilde
 	true
 }
 
+// compileStmtReturnFact is the static fact OpReturnVal carries for a
+// return statement in a generic function: the checked type st of the
+// returned value is in the fails row and not the result type (a failure),
+// or the reverse (a value), as the Go route decides (check.returnedErrorRow,
+// lower's isFailure). A type parameter of the row matches no value at run
+// time, and at T == E both do; the fact settles "return e" of an E there.
+func compileStmtReturnFact(tp TypePool, st uint32, failsT uint32, retT uint32) uint8 {
+	if failsT == TypeVoid || st == TypeVoid || int(st) >= tp.Kind.Len() {
+		return vmReturnFactNone
+	}
+	if !compileStmtHasParam(tp, failsT) && !compileStmtHasParam(tp, retT) {
+		return vmReturnFactNone
+	}
+	let inFails = MatchesType(tp, st, failsT)
+	let inRet = MatchesType(tp, st, retT)
+	if inFails && !inRet {
+		return vmReturnFactFailure
+	}
+	if inRet && !inFails {
+		return vmReturnFactValue
+	}
+	vmReturnFactNone
+}
+
+// compileStmtHasParam reports a type parameter, or a union with one among
+// its members.
+func compileStmtHasParam(tp TypePool, t uint32) bool {
+	if int(t) >= tp.Kind.Len() {
+		return false
+	}
+	if tp.Kind[int(t)] == KindParam {
+		return true
+	}
+	if tp.Kind[int(t)] == KindUnion {
+		let start = int(tp.Aux[int(t)])
+		for i in 0..int(tp.Count[int(t)]) {
+			if tp.Kind[int(tp.FieldType[start+i])] == KindParam {
+				return true
+			}
+		}
+	}
+	false
+}
+
 // compileStmtWithSrc is the operation types and providers the with laws
 // share: Num with the provider fixed, Tag with named, both provides both.
 let compileStmtWithSrc = "type Num {\n\tGet() int,\n}\n\ntype Tag {\n\tName() string,\n}\n\ntype fixed { n int } implements Num\n\nfunc Get(f fixed) int { f.n }\n\ntype named { s string } implements Tag\n\nfunc Name(t named) string { t.s }\n\ntype both { n int, s string } implements Num, Tag\n\nfunc Get(b both) int { b.n }\n\nfunc Name(b both) string { b.s }\n\ntype Bad {}\n\nfunc read() int needs Num { Num.Get() }\n\n"
@@ -1866,4 +1943,120 @@ law MachineStepBareVariantPatternFindsItsCase(variant uint8, v int) {
 	}
 	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{prelude, main}, []types.Iface{}, 1), DefaultBudget())
 	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}
+
+// compileStmtBindPattern gives each slot pattern patIdx binds a fresh cell
+// in a loop, before the pattern binds, as a let's name gets one
+// (compileLocalVarDecl's OpRebindCell): a closure made in one turn keeps
+// that turn's value, as the Go route's per-turn variable does. Every
+// pattern binder calls it: a let with a pattern, a match arm and a catch
+// arm.
+func compileStmtBindPattern(prog mut Program, fb mut FnBuilder, patIdx uint32, node dense.ID[syntax.Node]) {
+	if fb.Loops.Len() == 0 {
+		return
+	}
+	let mut slots = []uint32{}
+	let mut stack = []uint32{patIdx}
+	for stack.Len() > 0 {
+		let idx = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if int(idx) >= prog.Pats.Len() {
+			continue
+		}
+		let pat = prog.Pats[int(idx)]
+		let mut seen = false
+		for s in slots {
+			seen = seen || s == pat.Slot
+		}
+		if (pat.Kind == PatBind || pat.Kind == PatAs) && !seen {
+			slots = slots.Append(pat.Slot)
+		}
+		if pat.Kind == PatAs {
+			stack = stack.Append(pat.ChildStart)
+		}
+		if pat.Kind == PatOr || pat.Kind == PatTuple {
+			for i in 0..int(pat.ChildCount) {
+				stack = stack.Append(prog.PatChildren[int(pat.ChildStart)+i])
+			}
+		}
+		if pat.Kind == PatRecord {
+			for i in 0..int(pat.FieldCount) {
+				stack = stack.Append(prog.PatFields[int(pat.FieldStart)+i].PatIdx)
+			}
+		}
+	}
+	for s in slots {
+		EmitOp(prog, OpRebindCell, uint8(0), s, uint32(0), uint32(0), fb.File, node)
+	}
+}
+
+// compileStmtBindGen draws the loops and binder forms of a
+// BindersInALoopKeepEachTurnsValue program.
+type compileStmtBindGen { x uint64 }
+
+// compileStmtBindPick is a draw in 0..m-1.
+func compileStmtBindPick(g mut compileStmtBindGen, m int) int {
+	g.x = g.x*6364136223846793005 + 1442695040888963407
+	int((g.x >> 33) % uint64(m))
+}
+
+// compileStmtBindForms is each binder form's statement, W its turn's
+// value and N its name: a let, a let of a tuple, a let with a record
+// pattern, a match arm's "case T as n", a tuple pattern's bare name, a
+// variant field pattern of two alternatives, a catch arm's binding, and
+// for-in's value over a slice and over a range.
+let compileStmtBindForms = []string{
+	"let N = W\nfs = fs.Append(func() int { N })\n",
+	"let (N, Ny) = (W, 0)\nfs = fs.Append(func() int { N + Ny })\n",
+	"let P{a: N, b: _} = P{a: W, b: 0}\nfs = fs.Append(func() int { N })\n",
+	"match mk(W) {\ncase A as N:\nfs = fs.Append(func() int { N.n })\ncase B as N:\nfs = fs.Append(func() int { N.n })\n}\n",
+	"match (W, 0) {\ncase (N, _):\nfs = fs.Append(func() int { N })\n}\n",
+	"match mk(W) {\ncase A{n: N}, B{n: N}:\nfs = fs.Append(func() int { N })\n}\n",
+	"let _ = fail(W) catch {\ncase E as N:\nfs = fs.Append(func() int { N.n })\n0\n}\n",
+	"for N in []int{W} {\nfs = fs.Append(func() int { N })\n}\n",
+	"for N in W..(W + 1) {\nfs = fs.Append(func() int { N })\n}\n",
+}
+
+// compileStmtBindProgram is a drawn program: one to four turns of a loop,
+// nested once in another or not, whose body binds one to three drawn
+// forms and keeps a closure over each binding; the test calls them after
+// the loop. The model is the Go route's: each closure gives the value of
+// its turn (a binding is a new variable each time it binds).
+func compileStmtBindProgram(seed uint64) string {
+	let mut g = compileStmtBindGen{x: seed}
+	let outer = g.compileStmtBindPick(4) + 1
+	let nested = g.compileStmtBindPick(2) == 1
+	let inner = if nested { g.compileStmtBindPick(4) + 1 } else { 1 }
+	let mut forms = []int{}
+	for _ in 0..g.compileStmtBindPick(3)+1 {
+		forms = forms.Append(g.compileStmtBindPick(compileStmtBindForms.Len()))
+	}
+	let w = if nested { "i*10 + j" } else { "i" }
+	let mut body = ""
+	for k, f in forms {
+		body = body + strings.ReplaceAll(strings.ReplaceAll(compileStmtBindForms[f], "W", w), "N", "x\(k)")
+	}
+	let mut want = []string{}
+	for i in 0..outer {
+		for j in 0..inner {
+			for _ in forms {
+				want = want.Append(if nested { "\(i*10 + j)" } else { "\(i)" })
+			}
+		}
+	}
+	let loops = if nested { "for i in 0..\(outer) {\nfor j in 0..\(inner) {\n" + body + "}\n}\n" } else { "for i in 0..\(outer) {\n" + body + "}\n" }
+	"type V = A{n int} | B{n int}\n\ntype P { a int, b int }\n\ntype E { n int }\n\nfunc mk(n int) V {\nif n%2 == 0 {\nreturn A{n: n}\n}\nB{n: n}\n}\n\nfunc fail(n int) int fails E {\nif n >= 0 {\nreturn E{n: n}\n}\nn\n}\n\nfunc run() []int {\nlet mut fs = []func() int{}\n" + loops + "let mut got = []int{}\nfor f in fs {\ngot = got.Append(f())\n}\ngot\n}\n\ntest Binds {\nassert run() == []int{" + strings.Join(want, ", ") + "}\n}\n"
+}
+
+// BindersInALoopKeepEachTurnsValue: in a drawn loop of one to four turns,
+// nested once or not, a closure made in a turn over a name a binder form
+// bound gives that turn's value when it is called after the loop, as on
+// the Go route, for every form: a let (of a name, a tuple, a record
+// pattern), a match arm's bindings (as, a bare name, variant fields of
+// two alternatives), a catch arm's binding and for-in's value.
+// Mutants: eval-match-arm-binding-shares-its-cell-across-turns,
+// eval-catch-arm-binding-shares-its-cell-across-turns,
+// eval-let-pattern-binding-shares-its-cell-across-turns.
+law BindersInALoopKeepEachTurnsValue(seed uint64) {
+	verdictLinesOf(compileStmtBindProgram(seed)) == []string{"ok Binds"}
 }

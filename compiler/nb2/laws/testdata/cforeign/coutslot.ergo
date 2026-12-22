@@ -1,0 +1,104 @@
+// A mut Option of an opaque extern c type is an out slot of one pointer
+// word: C gets the address of a word local holding the Option's pointer
+// (None is zero, Some its payload), and the Option is rebuilt from that
+// word after the call (docs/spec/interop.md, Pointers and ownership).
+
+import strings
+
+// CoutslotP is a pointer libc writes into an out slot.
+// ergo:wait none (vouched: memmem reads its two arguments and nothing else)
+extern c libc type CoutslotP
+
+// ergo:wait none (vouched: memmem reads its two arguments and answers NULL when n is not in h)
+extern c libc.memmem func coutslotFind(h string, n string) Option[CoutslotP] needs c.Foreign
+
+// ergo:wait none (vouched: strtol reads nptr and writes its end pointer when end is not NULL)
+extern c libc.strtol func coutslotStrtol(nptr CoutslotP, end mut Option[CoutslotP], base int32) int64 needs c.Foreign
+
+// ergo:wait none (vouched: strsep with an empty delimiter set writes NULL to the slot and nothing else)
+extern c libc.strsep func coutslotStrsep(s mut Option[CoutslotP], delim string) c.Chars needs c.Foreign
+
+// ergo:wait none (vouched: memset with n 0 reads and writes nothing and returns its pointer)
+extern c libc.memset func coutslotMemset(s mut Option[CoutslotP], c int32, n int64) c.Chars needs c.Foreign
+
+// CoutslotOutSlot is the three writes to a mut Option[P] out slot: None
+// in and a pointer written, Some in and NULL written, Some in and nothing
+// written. Its one law: the Option rebuilt after the call is the one the
+// word C wrote says.
+type CoutslotOutSlot {
+	SlotFind(h string, n string) Option[CoutslotP],
+	SlotParse(s string) Option[CoutslotP],
+	SlotSep(p CoutslotP) Option[CoutslotP],
+	SlotKeep(p CoutslotP) Option[CoutslotP],
+
+	law AnOutSlotHoldsThePointerCWrote(h string, n string) {
+		let cleanN = strings.ReplaceAll(n, "\x00", "\x01")
+		let cleanH = strings.ReplaceAll(h, "\x00", "\x01")
+		let hay = "123 " + cleanN + cleanH + "\x00"
+		let suffix = " " + cleanN + cleanH + "\x00"
+		let wrote = match SlotParse(hay) {
+		case Some as end:
+			match SlotFind(hay, suffix) {
+			case Some as want:
+				end.Value == want.Value
+			case None:
+				false
+			}
+		case None:
+			false
+		}
+		let nulled = match SlotFind(hay, suffix) {
+		case Some as p:
+			SlotSep(p.Value) == None
+		case None:
+			false
+		}
+		let kept = match SlotFind(hay, suffix) {
+		case Some as p:
+			match SlotKeep(p.Value) {
+			case Some as back:
+				back.Value == p.Value
+			case None:
+				false
+			}
+		case None:
+			false
+		}
+		wrote && nulled && kept
+	},
+}
+
+// CoutslotC is CoutslotOutSlot answered by the C library.
+type CoutslotC {} implements CoutslotOutSlot
+
+// Find calls libc's memmem.
+func SlotFind(_ CoutslotC, h string, n string) Option[CoutslotP] needs c.Foreign {
+	coutslotFind(h, n)
+}
+
+// Parse calls libc's strtol on a None slot at the start of s.
+func SlotParse(_ CoutslotC, s string) Option[CoutslotP] needs c.Foreign {
+	match coutslotFind(s, s) {
+	case Some as start:
+		let mut end Option[CoutslotP] = None
+		let _ = coutslotStrtol(start.Value, &end, int32(10))
+		end
+	case None:
+		None
+	}
+}
+
+// Sep calls libc's strsep with an empty delimiter set on a Some slot.
+func SlotSep(_ CoutslotC, p CoutslotP) Option[CoutslotP] needs c.Foreign {
+	let mut s Option[CoutslotP] = Some[CoutslotP]{p}
+	let _ = coutslotStrsep(&s, "")
+	s
+}
+
+// Keep calls libc's memset with a zero length on a Some slot: it writes
+// nothing and answers the same pointer.
+func SlotKeep(_ CoutslotC, p CoutslotP) Option[CoutslotP] needs c.Foreign {
+	let mut s Option[CoutslotP] = Some[CoutslotP]{p}
+	let _ = coutslotMemset(&s, int32(0), int64(0))
+	s
+}

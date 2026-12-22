@@ -1,0 +1,81 @@
+import io
+import strconv
+import github.com/cevr/ergo/modules/sqlite/csqlite
+
+// csqlitecheck is the oracle of csqlite's laws: it runs, against the
+// system's libsqlite3, what BoundValuesReadBackThroughSelect and
+// ConstraintViolationIsATypedFailure assert, one line per property, and
+// prints the library's version. It is a program and not only the laws
+// because its output is the library's own answer, read by a person, and
+// it runs where "ergo build" links (the hosted image with libsqlite3.so.0).
+func main() needs Ambient | c.Foreign {
+	let m = csqlite.Memory{}
+	let probes = []csqlite.Value{
+		csqlite.Null,
+		csqlite.Int{-9223372036854775807},
+		csqlite.Float{-0.0},
+		csqlite.Float{1.5e300},
+		csqlite.Bool{true},
+		csqlite.Text{""},
+		csqlite.Text{"a\x00bé"},
+		csqlite.Blob{[]byte{}},
+		csqlite.Blob{"\x00\xff".Bytes()},
+	}
+	let kinds = []csqlite.Kind{csqlite.Unique, csqlite.PrimaryKey, csqlite.ForeignKey, csqlite.NotNull, csqlite.Check}
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("libsqlite3 \(csqlite.Version())\n")
+		for p in probes {
+			let got = m.Echo(p) catch {
+			case csqlite.Busy | csqlite.Constraint | csqlite.Misuse | csqlite.Other:
+				io.Stdout.Print("echo \(show(p)): failed\n")
+				continue
+			}
+			io.Stdout.Print("echo \(show(p)) -> \(show(got))\n")
+		}
+		for k in kinds {
+			m.Violate(k) catch {
+			case csqlite.Constraint as e:
+				io.Stdout.Print("violate \(kindName(k)) -> Constraint \(e.Code): \(e.Message)\n")
+				continue
+			case csqlite.Busy | csqlite.Misuse | csqlite.Other:
+				io.Stdout.Print("violate \(kindName(k)) -> another failure\n")
+				continue
+			}
+			io.Stdout.Print("violate \(kindName(k)) -> no failure\n")
+		}
+	}
+}
+
+// show is the text of v: its kind and its value, text and blobs quoted.
+func show(v csqlite.Value) string {
+	match v {
+	case csqlite.Null:
+		"Null"
+	case csqlite.Int as n:
+		"Int " + strconv.FormatInt(n.N, 10)
+	case csqlite.Float as f:
+		"Float " + strconv.FormatFloat(f.F, 'g', -1)
+	case csqlite.Bool as b:
+		if b.B { "Bool true" } else { "Bool false" }
+	case csqlite.Text as t:
+		"Text " + strconv.Quote(t.S)
+	case csqlite.Blob as b:
+		"Blob " + strconv.Quote(b.B.Text())
+	}
+}
+
+// kindName is the name of the constraint k.
+func kindName(k csqlite.Kind) string {
+	match k {
+	case csqlite.Unique:
+		"Unique"
+	case csqlite.PrimaryKey:
+		"PrimaryKey"
+	case csqlite.ForeignKey:
+		"ForeignKey"
+	case csqlite.NotNull:
+		"NotNull"
+	case csqlite.Check:
+		"Check"
+	}
+}

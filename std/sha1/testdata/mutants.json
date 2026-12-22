@@ -10,7 +10,20 @@
       "to": "uint32(0x5A827998)",
       "rule": "the first round constant is 0x5a827999, as RFC 3174 section 4 and Go's crypto/sha1.",
       "killers": [
-        "std/sha1:law:SumAgreesWithGo"
+        "std/sha1:law:SumAgreesWithGo",
+        "std/sha1:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "sha1-recorded-bitlen-high-bits",
+      "origin": "STD-SHA1-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/sha1/native.ergo",
+      "decl": "nativeSum",
+      "from": "\tlet bitLen = uint64(n) * uint64(8)",
+      "to": "\tlet bitLen = uint64(n%128) * uint64(8)",
+      "rule": "The padding ends with the message's whole length in bits: a length cut to its low bits is not Go's digest of a text of 128 bytes or more.",
+      "killers": [
+        "std/sha1:law:AgreesWithRecordedGo"
       ]
     }
   ]

@@ -27,3 +27,4 @@ and the mutants it kills.
 | tail-failure | `TestAmbiguousTailFailure` | a tail value of an error type (rows.md, Tail results 3) |
 | laws-top | `TestTopLevelLawRules` | top-level laws (law-top spec A2; types.md, Laws) |
 | union-flat | (new, UNION-FLAT) | a union lists a union of its package; widening by subset; `case A as a` (types.md, Unions 1, 2 and 4) |
+| cells | (new, CHECK-SELF-HOSTED-KEEPS-A-PROVIDER-CELL-ON-ITS-TASK) | a provider cell stays on its task: no escaping capture, type argument, package let or hiding conversion holds one (types.md, Interface assignability 6) |

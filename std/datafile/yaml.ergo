@@ -7,11 +7,11 @@ import yaml
 
 // YAML is the content mapper of a .yaml or .yml file, for an ergo.mod
 // line "map *.yaml datafile.YAML": the file read with std/yaml's Reader
-// into a Tree (TreeOf) and emitted (Emit), its package's Value the whole
+// into a datafileTree (datafileTreeOf) and emitted (datafileEmit), its package's Value the whole
 // file. A file of one document maps as that document; a file of several
-// documents separated by "---" maps as the List of them, their shapes
+// documents separated by "---" maps as the datafileList of them, their shapes
 // joined by the list rule (Motherload gives a tuple here; Ergo has no
-// tuple type). A stream of no document maps as Null. A text that is not
+// tuple type). A stream of no document maps as datafileNull. A text that is not
 // YAML is one Error whose span starts at the file's byte for the reader's
 // line and column, and no source; a collision's Error stands at the key's
 // spelling in the file. The syntax error is (content-mappers.md, Data
@@ -22,9 +22,9 @@ func YAML(input content.ContentInput) content.MappedErgo {
 	case yaml.Malformed as m:
 		return yamlFailed(input.Bytes, m.Line, m.Column, m.Reason)
 	}
-	let mut trees = []Tree{}
+	let mut trees = []datafileTree{}
 	for r in readers {
-		let t = TreeOf(r) catch {
+		let t = datafileTreeOf(r) catch {
 		case codec.WireWrongKind as w:
 			return yamlFailed(input.Bytes, 1, 1, w.Path+": "+w.Want)
 		}
@@ -33,9 +33,9 @@ func YAML(input content.ContentInput) content.MappedErgo {
 	let t = if trees.Len() == 1 {
 		trees[0]
 	} else if trees.Len() > 1 {
-		List{trees}
+		datafileList{trees}
 	} else {
-		Null
+		datafileNull
 	}
 	let mapped = emitTree(input.Target, t, func(key string) content.SourceSpan {
 		yamlKeySpan(whole, key)

@@ -42,6 +42,8 @@ Efficiency is `cache read / (cache read + cache write + uncached input)`. The ta
 | Dec 17 | 98.34% | n/a | Mac 98.61%, Ergo box 98.05%, workbox 98.54%; 34.6k turns, 5.77B prompt tokens |
 | Dec 18 | 98.61% | n/a | Mac 98.55%, Ergo box 98.60%, workbox 98.65%; 31.4k turns, 5.87B prompt tokens |
 | Dec 19 | 97.06% | 97.86% | Sabbath window (1,686 turns, 295.3M prompt tokens): Mac 91.70% (98.12% post-Sabbath), Ergo box 96.50%, workbox 98.45% |
+| Dec 20 | 98.55% | n/a | Mac 98.44%, Ergo box 98.32%, workbox 98.80%; 17.1k turns, 3.09B prompt tokens |
+| Dec 21 | 98.68% | n/a | Mac 98.65%, Ergo box 98.52%, workbox 98.96% (best of the week on two hosts); 41.7k turns, 7.29B prompt tokens |
 
 Measured, from the riffs (OpenCode's session database and the ledger). The 7-day fleet figure to Dec 13 is 97.99%, over 35.7B read and 570M written (riff weekly 2026-12-13).
 
@@ -70,7 +72,9 @@ Causes, before and after their fixes (all measured, riffs):
 ## 5. Still open or known wrong
 
 - **1-hour requests that lose their message cache inside the hour (Dec 20):** the system block reads, the conversation rewrites, after 13–45 min. Inferred: message breakpoints carry 5 min while the system block carries 1 h. Not built; record the previous request's TTL first.
-- **Implementors under 80k stay on 5 min while waiting (Dec 20):** 1.08M rewrites in a day on the workbox after 5–60 min gaps. Not built.
+- **Implementors under 80k stay on 5 min while waiting (Dec 20):** 1.08M rewrites in a day on the workbox after 5–60 min gaps. Built ("a waiting implementor holds the hour", `0dcf377a`, installed with `pair-1220e`) but it does not fire in the field (Dec 21): after the install, 46 implementor and verifier requests on all three hosts still wrote at 5 min after 5–60 min gaps (4.5M writes; Ergo box alone 38 steps, 3.19M). The plainest case: an implementor ended its turn with a 26.6-minute box-run shell (started from a kernel cell) pending, was woken by its result, and its next request wrote 305k at 5 minutes. Next: record "work pending at turn end" in the ledger and replay this case as a law.
+- **The Ergo box root rewrites its own sixth message (Dec 21):** 42 prefix breaks in a day, 2.41M write tokens, every one at `messages[5] user part 0 (text)`, the same token offset, about every 30 minutes, gaps as short as 38 s. Something re-renders that message. Not seen on the other two hosts. Not built.
+- **Mixed TTL ruled out for post-install rows (Dec 21):** the ledger now records each breakpoint's lifetime and the previous request's (`443c3cfe`); every post-install expiry had uniform lifetimes, so the Dec 20 inference (message breakpoints at 5 min under a 1 h system block) does not explain the requests that read only the tools/system block.
 
 - **Built for grown implementors (`1be0c748`), open for verification waits and `>200k` verifiers:** `1be0c748` writes 1 hour once an implementor ≥ 80k pays a fresh write, but implementors that grow smoothly on 5-minute hits to 250k–338k remain on 5 minutes and expire during 13–48 minute waits while a sibling verifier runs (38 <=1h breaks = 5.15M write tokens on Dec 16), and `>200k` verifiers are not yet in `cache.grown` (~3.0M input-equivalent/day).
 - **Login affinity on resume (Dec 17):** a session that resumes after a wait is sent to another login 2 times in 3 (22 of 33), which throws away the cache keep-warm held for it. Not built. The ledger's classifier should also file a login move as `login` even when the gap passed the lifetime.

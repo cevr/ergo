@@ -1,4 +1,5 @@
 import bits
+import compiler/nb2/mir
 import math
 import option
 import slices
@@ -93,10 +94,16 @@ type Val {
 }
 
 // SliceBack stores backing slice or array storage inside ValArena.SliceElems.
+// Cap is the room Go's cap reports; Slots is how many of its slots, from
+// Start, the arena holds (Len <= Slots <= Cap): a slot is made when a
+// value is written to it (valueSlotFor), so a make of a large capacity
+// holds only what is written, as Go's make of rows of no size takes no
+// memory.
 type SliceBack {
 	Start   uint32,
 	Len     uint32,
 	Cap     uint32,
+	Slots   uint32,
 	Refs    uint32,
 	IsArray bool,
 }
@@ -273,7 +280,20 @@ func ReadStr(arena ValArena, v Val) string {
 }
 
 // RetainVal increments the reference count on slice or map backings held by v.
+// A tuple or record has no count of its own: a copy of its handle is one more
+// holder of each part, so RetainVal retains each part once (a part that is a
+// pack, its parts). A write through the copy then reads a slice's or map's
+// count above one and copies it (WriteSliceElemCOW, MapPutValCOW), and the
+// original keeps its value: docs/design.md, values. It walks the packs, never
+// a slice's or map's elements.
 func RetainVal(arena mut ValArena, v Val) {
+	if (v.Tag == TagTuple || v.Tag == TagRecord) && int(v.Aux) < arena.PackHeads.Len() {
+		let h = arena.PackHeads[int(v.Aux)]
+		for i in 0..int(h.Len) {
+			RetainVal(arena, arena.PackElems[int(h.Start)+i])
+		}
+		return
+	}
 	if v.Tag == TagSlice || v.Tag == TagArray {
 		let hi = int(v.Aux)
 		if hi < arena.SliceHeads.Len() {
@@ -291,8 +311,16 @@ func RetainVal(arena mut ValArena, v Val) {
 	}
 }
 
-// ReleaseVal decrements the reference count on slice or map backings held by v.
+// ReleaseVal decrements the reference count on slice or map backings held by
+// v; a tuple's or record's parts once each, as RetainVal retains them.
 func ReleaseVal(arena mut ValArena, v Val) {
+	if (v.Tag == TagTuple || v.Tag == TagRecord) && int(v.Aux) < arena.PackHeads.Len() {
+		let h = arena.PackHeads[int(v.Aux)]
+		for i in 0..int(h.Len) {
+			ReleaseVal(arena, arena.PackElems[int(h.Start)+i])
+		}
+		return
+	}
 	if v.Tag == TagSlice || v.Tag == TagArray {
 		let hi = int(v.Aux)
 		if hi < arena.SliceHeads.Len() {
@@ -312,6 +340,90 @@ func ReleaseVal(arena mut ValArena, v Val) {
 			}
 		}
 	}
+}
+
+// ACopyKeepsItsValueUnderWrites: a value held by one binding is never changed
+// by a write through another (docs/design.md, values). A record of a slice,
+// a map, a nested record of a slice and a slice of records goes through
+// a drawn sequence of element writes, each through a "let mut" copy, a
+// parameter the callee copies and writes, or a returned value; every value
+// of the sequence then equals the reference model, which copies eagerly.
+// The first failing draw is the shape of the wf10 boardtree fault (let mut
+// w = s; w.Up[i] = false changed s). Mutant: eval-pack-copy-retains-nothing.
+law ACopyKeepsItsValueUnderWrites(seed uint64, n uint8) {
+	verdictLinesOf(valueCopiesSource(seed, int(n)%6+1)) == []string{"ok Values"}
+}
+
+// valueCopiesSource is the program ACopyKeepsItsValueUnderWrites runs: ops
+// writes from v0, write k (from 1) setting the drawn place of v(k-1)'s
+// value to k in vk, and the test's asserts that each vk equals the model.
+func valueCopiesSource(seed uint64, ops int) string {
+	let mut model = [][]int{[]int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
+	let mut body = "\tlet v0 = R{S: []int{0, 0, 0}, M: Map[int, int]{0: 0, 1: 0, 2: 0}, N: In{T: []int{0, 0, 0}}, L: []In{In{T: []int{0}}, In{T: []int{0}}, In{T: []int{0}}}}\n"
+	for k in 1..ops+1 {
+		let b = int((seed >> uint64(8*(k-1))) & uint64(255))
+		let form = b % 3
+		let sel = (b / 3) % 4
+		let i = (b / 12) % 3
+		let places = []string{"S[\(i)]", "M[\(i)]", "N.T[\(i)]", "L[\(i)].T[0]"}
+		if form == 0 {
+			body = body + "\tlet mut v\(k) = v\(k - 1)\n\tv\(k)." + places[sel] + " = \(k)\n"
+		} else if form == 1 {
+			body = body + "\tlet v\(k) = put(v\(k - 1), \(sel), \(i), \(k))\n"
+		} else {
+			body = body + "\tlet mut v\(k) = pass(v\(k - 1))\n\tv\(k)." + places[sel] + " = \(k)\n"
+		}
+		let mut next = model[k-1].Clone()
+		next[sel*3+i] = k
+		model = model.Append(next)
+	}
+	for k, m in model {
+		let mut parts = []string{}
+		for x in m {
+			parts = parts.Append("\(x)")
+		}
+		body = body + "\tassert same(v\(k), []int{" + strings.Join(parts, ", ") + "})\n"
+	}
+		"type In { T []int }\n\ntype R { S []int, M Map[int, int], N In, L []In }\n\n" +
+		"func put(r R, sel int, i int, x int) R {\n\tlet mut w = r\n\tif sel == 0 {\n\t\tw.S[i] = x\n\t} else if sel == 1 {\n\t\tw.M[i] = x\n\t} else if sel == 2 {\n\t\tw.N.T[i] = x\n\t} else {\n\t\tw.L[i].T[0] = x\n\t}\n\tw\n}\n\n" +
+		"func pass(r R) R { r }\n\n" +
+		"func same(r R, m []int) bool {\n\tfor j in 0..3 {\n\t\tif r.S[j] != m[j] || r.M[j] != m[3+j] || r.N.T[j] != m[6+j] || r.L[j].T[0] != m[9+j] {\n\t\t\treturn false\n\t\t}\n\t}\n\ttrue\n}\n\n" +
+		"test Values {\n" + body + "}\n"
+}
+
+// AWriteThroughAUniqueRecordCopiesNoSlice: n element writes through the
+// slice of a record one binding holds write in place (a copy of the record
+// retains its parts, so a write through a held copy copies, and a write
+// through the one holder does not): the arena's slice slots grow linearly
+// with n: at n and 2n the writes take at most n slots beyond what building
+// the slice takes (one copy: the builder's xs still holds the slice at the
+// first write), where a copy at each write takes n squared.
+// Mutant: eval-slice-write-copies-a-unique-slice.
+law AWriteThroughAUniqueRecordCopiesNoSlice(m uint8) {
+	let n = 8 + int(m)%8
+	let built = valueCopiesSlots(n, false)
+	let built2 = valueCopiesSlots(2*n, false)
+	let wrote = valueCopiesSlots(n, true)
+	let wrote2 = valueCopiesSlots(2*n, true)
+	built > 0 && built2 > 0 && wrote >= built && wrote-built <= n && wrote2 >= built2 && wrote2-built2 <= 2*n
+}
+
+// valueCopiesSlots is the arena's slice slots the test takes that builds a
+// record of a slice of n ints and, when writes, writes each of them
+// through it, or -1 when the test does not pass.
+func valueCopiesSlots(n int, writes bool) int {
+	let loop = if writes { "\tfor i in 0..\(n) {\n\t\tw.S[i] = i\n\t}\n" } else { "" }
+	let last = if writes { n - 1 } else { 0 }
+	let bind = if writes { "let mut w" } else { "let w" }
+	let src = "type R { S []int, N int }\n\ntest Writes {\n\tlet mut xs = []int{}\n\tfor _ in 0..\(n) {\n\t\txs = xs.Append(0)\n\t}\n\t" + bind + " = R{S: xs, N: 1}\n" + loop + "\tassert w.S[\(n - 1)] == \(last)\n}\n"
+	let (prog0, _) = boundLawParams(src, "")
+	let mut prog = prog0
+	let before = prog.Arena.SliceElems.Len()
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	if vs.Len() != 1 || vs[0].Status != StatusPassed {
+		return -1
+	}
+	prog.Arena.SliceElems.Len() - before
 }
 
 func retainSliceElems(arena mut ValArena, elems []Val) {
@@ -427,13 +539,8 @@ func MakeSliceVal(arena mut ValArena, typeIdx uint32, elems []Val, minCap uint32
 		arena.SliceElems = arena.SliceElems.Append(e)
 		RetainVal(arena, e)
 	}
-	let mut pad = n
-	for pad < capVal {
-		arena.SliceElems = arena.SliceElems.Append(UnitVal())
-		pad = pad + uint32(1)
-	}
 	let bi = uint32(arena.SliceBacks.Len())
-	arena.SliceBacks = arena.SliceBacks.Append(SliceBack{Start: start, Len: n, Cap: capVal, Refs: uint32(1), IsArray: false})
+	arena.SliceBacks = arena.SliceBacks.Append(SliceBack{Start: start, Len: n, Cap: capVal, Slots: n, Refs: uint32(1), IsArray: false})
 	let hi = uint32(arena.SliceHeads.Len())
 	arena.SliceHeads = arena.SliceHeads.Append(SliceHead{Back: bi, Off: uint32(0), Len: n})
 	Val{Tag: TagSlice, Type: typeIdx, Aux: hi, Data: uint64(n)}
@@ -448,7 +555,7 @@ func MakeArrayVal(arena mut ValArena, typeIdx uint32, elems []Val) Val {
 		RetainVal(arena, e)
 	}
 	let bi = uint32(arena.SliceBacks.Len())
-	arena.SliceBacks = arena.SliceBacks.Append(SliceBack{Start: start, Len: n, Cap: n, Refs: uint32(1), IsArray: true})
+	arena.SliceBacks = arena.SliceBacks.Append(SliceBack{Start: start, Len: n, Cap: n, Slots: n, Refs: uint32(1), IsArray: true})
 	let hi = uint32(arena.SliceHeads.Len())
 	arena.SliceHeads = arena.SliceHeads.Append(SliceHead{Back: bi, Off: uint32(0), Len: n})
 	Val{Tag: TagArray, Type: typeIdx, Aux: hi, Data: uint64(n)}
@@ -522,21 +629,39 @@ func WriteSliceElemCOW(arena mut ValArena, v Val, idx uint32, elem Val) Val {
 	MakeSliceVal(arena, v.Type, elems, uint32(elems.Len()))
 }
 
-// AppendSliceValCOW appends elem to v in place when v ends where its
-// backing's used part ends and the backing has room, else clones. The slot
-// it writes is past every view's end, so no other value sees it, however
-// many share the backing: stage 0's appendTo grows a store in place on the
-// same test (internal/stage0/eval coll.go). A shared count is no reason to
-// copy: an extern's argument (collections.appendElem) and a chain of
-// appends that keeps its heads (appendTextToBytesSlice, the wire encoder's
-// and strings.Builder's bytes) both share v, and a copy at each append made
-// n appends cost n squared slots.
+// AppendSliceValCOW appends elem to v, a slice of an element of some size
+// (the byte sites: their element is a byte by construction), by
+// AppendSliceValSized's rule.
 func AppendSliceValCOW(arena mut ValArena, v Val, elem Val) Val {
+	AppendSliceValSized(arena, v, elem, false)
+}
+
+// AppendSliceValSized is Go's append(v, elem) on the evaluator's values;
+// noSize is valueElemNoSize of v's type, a bool the caller reads first: the
+// type pool passed beside a borrow of the same program's arena is cloned at
+// each append. It appends elem to v in place when v ends where its backing's
+// used part ends and the backing has room, else clones. The slot it writes
+// is past every view's end, so no other value sees it, however many share
+// the backing: stage 0's appendTo grows a store in place on the same test
+// (internal/stage0/eval coll.go). A shared count is no reason to copy: an
+// extern's argument (collections.appendElem) and a chain of appends that
+// keeps its heads (appendTextToBytesSlice, the wire encoder's and
+// strings.Builder's bytes) both share v, and a copy at each append made n
+// appends cost n squared slots. A full slice grows to valueCapAppended's
+// capacity, Go's growslice: a backing of an element of no size that only
+// v holds grows in place, as its values carry nothing to copy.
+func AppendSliceValSized(arena mut ValArena, v Val, elem Val, noSize bool) Val {
 	let h = arena.SliceHeads[int(v.Aux)]
 	let bi = int(h.Back)
 	let b = arena.SliceBacks[bi]
-	if h.Off+h.Len == b.Len && b.Len < b.Cap {
-		let slot = int(b.Start + b.Len)
+	let room = if h.Off <= b.Cap { b.Cap - h.Off } else { uint32(0) }
+	let atEnd = h.Off+h.Len == b.Len
+	if atEnd && b.Len >= b.Cap && noSize && b.Refs <= uint32(1) && !b.IsArray {
+		arena.SliceBacks[bi].Cap = h.Off + valueCapAppended(room, h.Len, uint32(1), noSize)
+	}
+	if atEnd && b.Len < arena.SliceBacks[bi].Cap {
+		valueSlotFor(arena, bi)
+		let slot = int(arena.SliceBacks[bi].Start + b.Len)
 		RetainVal(arena, elem)
 		arena.SliceElems[slot] = elem
 		arena.SliceBacks[bi].Len = b.Len + uint32(1)
@@ -548,9 +673,200 @@ func AppendSliceValCOW(arena mut ValArena, v Val, elem Val) Val {
 	}
 	let mut elems = cloneSliceElems(*arena, v)
 	elems = elems.Append(elem)
-	let curLen = uint32(elems.Len())
-	let nextCap = if curLen < uint32(4) { uint32(4) } else { curLen * uint32(2) }
-	MakeSliceVal(arena, v.Type, elems, nextCap)
+	MakeSliceVal(arena, v.Type, elems, valueCapAppended(room, h.Len, uint32(1), noSize))
+}
+
+// ConcatSliceValSized is Go's append(a, b...) on the evaluator's values
+// (slices.AppendAll, collections.appendSlice and Concat, as the native
+// tiers' concat): b's values go into a's room in place when a ends where
+// its backing's used part ends and they fit, by AppendSliceValSized's rule, else
+// into a new backing of valueCapAppended's capacity.
+func ConcatSliceValSized(arena mut ValArena, a Val, b Val, noSize bool) Val {
+	let h = arena.SliceHeads[int(a.Aux)]
+	let bi = int(h.Back)
+	let back = arena.SliceBacks[bi]
+	let room = if h.Off <= back.Cap { back.Cap - h.Off } else { uint32(0) }
+	let added = cloneSliceElems(*arena, b)
+	let nb = uint32(added.Len())
+	let want = valueCapAppended(room, h.Len, nb, noSize)
+	if h.Off+h.Len == back.Len && uint64(h.Len)+uint64(nb) <= uint64(room) {
+		for e in added {
+			valueSlotFor(arena, bi)
+			let cur = arena.SliceBacks[bi]
+			RetainVal(arena, e)
+			arena.SliceElems[int(cur.Start+cur.Len)] = e
+			arena.SliceBacks[bi].Len = cur.Len + uint32(1)
+		}
+		let hi = uint32(arena.SliceHeads.Len())
+		let newLen = h.Len + nb
+		arena.SliceHeads = arena.SliceHeads.Append(SliceHead{Back: h.Back, Off: h.Off, Len: newLen})
+		arena.SliceBacks[bi].Refs = arena.SliceBacks[bi].Refs + uint32(1)
+		return Val{Tag: TagSlice, Type: a.Type, Aux: hi, Data: uint64(newLen)}
+	}
+	let mut elems = cloneSliceElems(*arena, a)
+	for e in added {
+		elems = elems.Append(e)
+	}
+	MakeSliceVal(arena, a.Type, elems, want)
+}
+
+// valueCapAppended is the capacity after appending m values to a slice of
+// length n and capacity cur (Go's append and its growslice): cur when they
+// fit, else exactly n+m for an element of no size (growslice's et.Size_ ==
+// 0 case: such rows take no memory), else mir.Grown, the native tiers'
+// rule (compiler/nb2/interp's capAppended). Past the largest uint32 it
+// stays there.
+func valueCapAppended(cur uint32, n uint32, m uint32, noSize bool) uint32 {
+	let need = uint64(n) + uint64(m)
+	if need <= uint64(cur) {
+		return cur
+	}
+	let grown = if noSize { need } else { uint64(mir.Grown(int(cur), int(need))) }
+	if grown > uint64(0xffffffff) { uint32(0xffffffff) } else { uint32(grown) }
+}
+
+// valueSlotFor makes the arena hold slot Len of back bi (Len < Cap): it
+// adds slots in place when the back's slots end the arena, else moves the
+// back's values to the arena's end. Either way it adds as many slots as
+// the back holds values (at least 4, at most up to Cap), so n writes make
+// O(n) slots and a large capacity is never made at once.
+func valueSlotFor(arena mut ValArena, bi int) {
+	let b = arena.SliceBacks[bi]
+	if b.Len < b.Slots {
+		return
+	}
+	let more = if b.Len < uint32(4) { uint32(4) } else { b.Len }
+	let want = if b.Cap-b.Len < more { b.Cap } else { b.Len + more }
+	if int(b.Start+b.Slots) != arena.SliceElems.Len() {
+		let start = uint32(arena.SliceElems.Len())
+		for i in 0..int(b.Len) {
+			arena.SliceElems = arena.SliceElems.Append(arena.SliceElems[int(b.Start)+i])
+		}
+		arena.SliceBacks[bi].Start = start
+		arena.SliceBacks[bi].Slots = b.Len
+	}
+	let mut k = arena.SliceBacks[bi].Slots
+	for k < want {
+		arena.SliceElems = arena.SliceElems.Append(UnitVal())
+		k = k + uint32(1)
+	}
+	arena.SliceBacks[bi].Slots = want
+}
+
+// valueElemNoSize reports whether the element of slice type sliceType has
+// no size (valueTypeNoSize).
+func valueElemNoSize(tp TypePool, sliceType uint32) bool {
+	let u = UnwrapType(tp, sliceType)
+	int(u) < tp.Kind.Len() && tp.Kind[int(u)] == KindSlice && valueTypeNoSize(tp, tp.Elem[int(u)], 0)
+}
+
+// valueTypeNoSize reports whether a value of type t takes no memory, as
+// the checker's types lower to Go: the unit (), a record or tuple of
+// fields of no size, an array of length 0 or of elements of no size.
+func valueTypeNoSize(tp TypePool, t uint32, depth int) bool {
+	let u = UnwrapType(tp, t)
+	if depth > 16 || int(u) >= tp.Kind.Len() {
+		return false
+	}
+	let k = tp.Kind[int(u)]
+	if k == KindVoid {
+		return true
+	}
+	if k == KindArray {
+		return tp.Aux[int(u)] == uint32(0) || valueTypeNoSize(tp, tp.Elem[int(u)], depth+1)
+	}
+	if k == KindTuple || k == KindRecord {
+		let start = int(tp.Aux[int(u)])
+		for i in 0..int(tp.Count[int(u)]) {
+			if !valueTypeNoSize(tp, tp.FieldType[start+i], depth+1) {
+				return false
+			}
+		}
+		return true
+	}
+	false
+}
+
+// AppendAndConcatGrowAsGrowslice: append and concat give a slice Go's
+// capacity (growslice: mir.Grown, or exactly the length for an element of
+// no size, whatever the type that has none), in place while the room
+// holds; a make of a large capacity holds slots only for what is written
+// (the arena's slots stay linear in the values written); and a head that
+// shares the back sees none of the values appended through the other.
+// Mutants: eval-append-of-no-size-grows-as-a-sized-one,
+// eval-a-back-makes-its-whole-room-at-its-first-write,
+// eval-concat-takes-room-for-its-values-only.
+law AppendAndConcatGrowAsGrowslice(start uint8, adds uint8, kind uint8, all bool, big bool, shared bool) {
+	let s = int(start)
+	let k = 1 + int(adds%uint8(8))
+	let kd = int(kind % uint8(5))
+	let mut tp = NewTypePool()
+	let mut arena = NewValArena()
+	let flat = AllocNamedType(&tp, KindRecord, uint32(0), "flat", uint32(0))
+	SetRecordFields(&tp, flat, []string{}, []uint32{})
+	let elemT = if kd == 1 {
+		TypeVoid
+	} else if kd == 2 {
+		InternArray(&tp, uint32(0), TypeInt)
+	} else if kd == 3 {
+		InternArray(&tp, uint32(2), flat)
+	} else if kd == 4 {
+		InternTuple(&tp, []uint32{TypeInt, flat})
+	} else {
+		TypeInt
+	}
+	let zero = kd >= 1 && kd <= 3
+	let ints = kd == 0
+	let sliceT = InternSlice(&tp, elemT)
+	let noSize = valueElemNoSize(tp, sliceT)
+	let tpv = tp
+	let val = func(i int) Val { if ints { MakeIntVal(tpv, TypeInt, uint64(i)) } else { UnitVal() } }
+	let c0 = s + (if big { 65536 } else { 0 })
+	let mut xs = MakeSliceVal(&arena, sliceT, []Val{}, uint32(c0))
+	for i in 0..s {
+		let next = AppendSliceValSized(&arena, xs, val(i), noSize)
+		ReleaseVal(&arena, xs)
+		xs = next
+	}
+	let other = xs
+	if shared {
+		RetainVal(&arena, other)
+	}
+	if all {
+		let mut add = []Val{}
+		for j in 0..k {
+			add = add.Append(val(100 + j))
+		}
+		let ys = MakeSliceVal(&arena, sliceT, add, uint32(k))
+		let next = ConcatSliceValSized(&arena, xs, ys, noSize)
+		ReleaseVal(&arena, xs)
+		xs = next
+	} else {
+		for j in 0..k {
+			let next = AppendSliceValSized(&arena, xs, val(100+j), noSize)
+			ReleaseVal(&arena, xs)
+			xs = next
+		}
+	}
+	let grow = func(cur int, need int) int { if need <= cur { cur } else if zero { need } else { mir.Grown(cur, need) } }
+	let mut want = c0
+	if all {
+		want = grow(want, s+k)
+	} else {
+		for j in 0..k {
+			want = grow(want, s+j+1)
+		}
+	}
+	let mut ok = ReadSliceLen(arena, xs) == uint32(s+k) && int(ReadSliceCap(arena, xs)) == want
+	for j in 0..k {
+		ok = ok && (!ints || ReadSliceElem(arena, xs, uint32(s+j)).Data == uint64(100+j))
+	}
+	if shared {
+		let o2 = AppendSliceValSized(&arena, other, val(7777), noSize)
+		ok = ok && ReadSliceLen(arena, other) == uint32(s) && ReadSliceLen(arena, o2) == uint32(s+1)
+		ok = ok && (!ints || ReadSliceElem(arena, o2, uint32(s)).Data == uint64(7777) && ReadSliceElem(arena, xs, uint32(s)).Data == uint64(100))
+	}
+	ok && arena.SliceElems.Len() <= 8*(s+k)+64
 }
 
 // AnExternAppendOfAnUnsharedSliceAppendsInPlace: n appends to one slice
@@ -621,13 +937,8 @@ func SubSliceVal(arena mut ValArena, v Val, sliceType uint32, lo uint32, hi uint
 		arena.SliceElems = arena.SliceElems.Append(e)
 		RetainVal(arena, e)
 	}
-	let mut k = newLen
-	for k < newCap {
-		arena.SliceElems = arena.SliceElems.Append(UnitVal())
-		k = k + uint32(1)
-	}
 	let nbi = uint32(arena.SliceBacks.Len())
-	arena.SliceBacks = arena.SliceBacks.Append(SliceBack{Start: start, Len: newLen, Cap: newCap, Refs: uint32(1), IsArray: false})
+	arena.SliceBacks = arena.SliceBacks.Append(SliceBack{Start: start, Len: newLen, Cap: newCap, Slots: newLen, Refs: uint32(1), IsArray: false})
 	let nh = uint32(arena.SliceHeads.Len())
 	arena.SliceHeads = arena.SliceHeads.Append(SliceHead{Back: nbi, Off: uint32(0), Len: newLen})
 	Val{Tag: TagSlice, Type: sliceType, Aux: nh, Data: uint64(newLen)}
