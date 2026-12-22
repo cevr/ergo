@@ -1,0 +1,49 @@
+# go-lines.tsv: every Go check the queue scripts run, one row each, read by go-line.sh (whose header says how). Columns, by TAB:
+# NAME, PACKAGE (the folders whose .go files the line needs; DIR/... with those below it), GO COMMAND, ERGO COMMAND run once a package is gone from
+# the judged tree, or "none: WHY". An empty last column is a check whose replacement is not named yet: with its package gone the line is RED, never
+# skipped, so the unit that deletes the package names it here. @1 to @5 are the caller's arguments.
+# stage0-fix and stage0-lint name bin/ergo, not bin/ergo-self: on 2026-12-22 bin/ergo-self refuses 3 of ./fix's 28 laws and some of ./lint's (its
+# step budget is spent), where bin/ergo judges them all.
+# native-only is the mirror: what judges a package the Go route leaves out of a walk ("native only: PATH (why)"); go-line.sh native asks the tool.
+residue	scripts/residue	go run ./scripts/residue	bin/ergo-self verify hygiene --root .
+residue-tests	internal/residue	go test -count=1 -timeout 30m ./internal/residue	bin/ergo-self verify hygiene --root .
+vet-cmd	cmd/...	go vet ./cmd/...	none: goes with the package
+vet-selfhostcheck	internal/selfhostcheck/...	go vet ./internal/selfhostcheck/...	none: goes with the package
+vet-scripts	scripts/...	go vet ./scripts/...	none: goes with the package
+stage0-check	internal/stage0/check	go test -count=1 -short -timeout 40m ./internal/stage0/check	bin/ergo-self task gate-checker-corpus
+stage0-fix	internal/stage0/fix	go test -count=1 -timeout 20m ./internal/stage0/fix	cd compiler && ../bin/ergo test --fresh -j 4 ./fix
+stage0-lower	internal/stage0/lower	go test -count=1 -short -timeout 60m ./internal/stage0/lower	none: goes with the package
+stage0-lower-forms	internal/stage0/lower	go test -count=1 -timeout 15m -run '^(TestFormsAgree|TestConstFoldPlaces)$' ./internal/stage0/lower	none: goes with the package
+stage0-stdlib	internal/stage0/stdlib	go test -count=1 -timeout 60m ./internal/stage0/stdlib	CI=1 bin/ergo-self check ./std/...
+stage0-lint	internal/stage0/lint	go test -count=1 -short -timeout 40m ./internal/stage0/lint	cd compiler && ../bin/ergo test --fresh -j 4 ./lint
+examples	scripts/examples	go run ./scripts/examples	bin/ergo-self task gate-examples
+mutants-apply	scripts/mutants	go run ./scripts/mutants -check-apply @1	bin/ergo-self verify mutants --check-apply ./@1
+mutants-judged	scripts/mutants	go run ./scripts/mutants -fresh -workers 2 -memory 8GiB -run '^(@1)$' @2 2>&1 | tee @4 | grep -a '^mutants:' | grep -Eq '^mutants: @3 judged: @3 killed([^0-9]|$)'	bin/ergo-self verify mutants --fresh -k ':(@1) ' ./@2 2>&1 | tee @4 | grep -a '^summary:' | grep -Eq '^summary: @3 killed, 0 survived, 0 invalid, 0 unjudged'
+mutants-rows	scripts/mutants	go run ./scripts/mutants -fresh -workers 2 -run '^(@1)$' @2	bin/ergo-self verify mutants --fresh -k ':(@1) ' ./@2
+agree-check	internal/selfhostcheck	go test -count=1 -timeout 60m -run '^TestCompilerCheckAgrees$' ./internal/selfhostcheck	bin/ergo-self task gate-checker-corpus
+agree-facts	internal/selfhostcheck	go test -count=1 -timeout 90m -run '^TestCompilerFactsAgree$' ./internal/selfhostcheck	none: goes with the package
+agree-eval	internal/selfhostcheck	go test -count=1 -timeout 60m -run '^TestCompilerEvalAgrees$' ./internal/selfhostcheck	none: goes with the package
+copy-guards	internal/selfhostcheck	go test -count=1 -timeout 110m -run '^(TestNb2FbSharesItsPackage|TestCheckLoadSharesInterfaces)$' ./internal/selfhostcheck	none: goes with the package
+lint-ceilings	internal/selfhostcheck	go test -count=1 -timeout 40m -run '^TestSelfHostedLintHoldsCeilings$' ./internal/selfhostcheck	bin/ergo-self lint
+changed-go-dirs	@1	go test -count=1 -short -timeout 75m @1	none: goes with the package
+changed-go-dirs-of-module	@3	cd @1 && go test -count=1 -short -timeout 75m @2	none: goes with the package
+vet-go-importers	@1	go vet @1	none: goes with the package
+std-checks	internal/stage0/stdlib	go test -count=1 -short -run 'TestStdGoShareOnlyFalls|TestStdSnapshotIsCurrent|TestStdExternCallersHoldAuthority|TestStdLawLedger|TestStdHostProvidersHaveAuthority' ./internal/stage0/stdlib	CI=1 bin/ergo-self check ./std/...
+std-snapshot	internal/stage0front	go test -count=1 -short -v -run '^TestStdSnapshotIsCurrent$' ./internal/stage0front	none: goes with the package
+format-fixpoint	internal/stage0/syntax	go test -count=1 -v -timeout 20m -run '^TestFormatIsTheCorpusFixpoint$' ./internal/stage0/syntax	bin/ergo-self fmt --check ./compiler/... ./examples/... ./std/... ./modules/...
+regen-prebuilt	scripts/nativert-prebuilt	go run ./scripts/nativert-prebuilt	sh compiler/nativert/prebuilt.sh
+regen-linked	scripts/linked	go run ./scripts/linked	none: goes with the package
+regen-stdlaws	scripts/stdlaws	go run ./scripts/stdlaws	
+regen-std-snapshot	internal/stage0front	go test -count=1 -timeout 2400s ./internal/stage0front -run '^TestStdSnapshotIsCurrent$' -update-std-snapshot	none: goes with the package
+fromcheck-copy-guard	internal/selfhostcheck	go test -count=1 -v -timeout 40m -run '^(TestNb2FbSharesItsPackage|TestNb2FbTransitiveCloneReach)$' ./internal/selfhostcheck	none: goes with the package
+emit-copy-guard	internal/stage0front	go test -count=1 -v -timeout 20m -run '^TestNb2EmitCopiesNoContext$' ./internal/stage0front	none: goes with the package
+trial-tree-clean	internal/selfhostcheck	go test -count=1 -timeout 0 -run '^TestCompilerTreeChecksClean$' ./internal/selfhostcheck	bin/ergo-self task gate-check-compiler
+land-tree-clean	internal/selfhostcheck	go test -count=1 -timeout 40m -run '^TestCompilerTreeChecksClean$' ./internal/selfhostcheck	bin/ergo-self task gate-check-compiler
+trial-extern-bodies	internal/stage0/stdlib	go test -count=1 -timeout 0 -run '^TestEachExternHasItsGoBody$' ./internal/stage0/stdlib	none: goes with the package
+trial-sealing	internal/stage0/check	go test -count=1 -timeout 0 -run '^TestSealingIsTheVisibilityRule$' ./internal/stage0/check	none: goes with the package
+trial-std-whole	internal/stage0front	go test -count=1 -timeout 0 -run '^TestStdSnapshotIsCurrent$' ./internal/stage0front	CI=1 bin/ergo-self check ./std/...
+trial-go-share	internal/stage0/stdlib	go test -count=1 -timeout 0 -run '^TestStdGoShareOnlyFalls$' ./internal/stage0/stdlib	none: goes with the package
+trial-laws-files	internal/residue	go test -count=1 -timeout 0 -run '^TestTrackedLawsFilesAreCurrent$' ./internal/residue	
+trial-authority	internal/stage0/stdlib	go test -count=1 -timeout 0 -run '^(TestStdExternCallersHoldAuthority|TestStdHostProvidersHaveAuthority)$' ./internal/stage0/stdlib	bin/ergo-self verify hygiene --root .
+trial-body-table	runtime/v1	go test -count=1 ./runtime/v1 -run '^TestBodyTableIsCurrent$' -update-bodies	none: goes with the package
+native-only	-	-	CI=1 ERGO_STD=@1 @2 test --fresh -j 1 @3
