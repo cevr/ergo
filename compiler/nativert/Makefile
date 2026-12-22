@@ -178,7 +178,7 @@ test-scope-tsan: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
 	$(BOUND) ./scope_test_tsan_bin
 	rm -f scope_test_tsan_bin
 
-# The scope script player for scripts/scopeagree and the receipt.
+# The scope script player, for the receipt (docs/receipts/native-scopes.md).
 scope_test_bin: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
 	$(CC) $(CFLAGS) -pthread $(SCOPE_SRCS) scope_test.c -o scope_test_bin
 
@@ -251,7 +251,7 @@ test-deadline-pop: $(TASK_SRCS) ergo_deadline_pop_test.c $(ACTOR_HDRS)
 	TSAN_OPTIONS="halt_on_error=1 $$TSAN_OPTIONS" $(BOUND) ./deadline_pop_tsan_bin
 	rm -f deadline_pop_tsan_bin
 
-# The agreement's player (scripts/actoragree).
+# The actor script player, for the receipt (docs/receipts/native-actors.md).
 actor_test_bin: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
 	$(CC) $(CFLAGS) -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_bin
 
@@ -528,3 +528,26 @@ host_test_bin: $(HOST_SRCS) host_test.c ergo_rt.h
 clean:
 	rm -f host_test_bin host_test_asan_bin host_sched_test_bin ergo_exec_test_bin exec_running_got.txt
 	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_stack_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin actor_clo_test_bin actor_clo_test_asan_bin actor_clo_test_tsan_bin
+
+# The actors' and the scopes' events on seeded scripts, held to the events
+# the Go route gave on them (testdata/actor-events, testdata/scope-events:
+# play.sh). test-actor and test-scope play them.
+.PHONY: actor-events scope-events test-actor-conform
+test-actor: actor-events
+test-scope: scope-events
+
+actor-events: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
+	$(CC) $(CFLAGS) -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_events_bin
+	$(BOUND) sh testdata/actor-events/play.sh ./actor_events_bin; s=$$?; rm -f actor_events_bin; exit $$s
+
+scope-events: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
+	$(CC) $(CFLAGS) -pthread $(SCOPE_SRCS) scope_test.c -o scope_events_bin
+	$(BOUND) sh testdata/scope-events/play.sh ./scope_events_bin; s=$$?; rm -f scope_events_bin; exit $$s
+
+# The native supervisor's traces against models/supervise (conform.sh), by
+# the ergo at CONFORM_ERGO. bin/ergo-self's conform refuses these machines
+# (their signals have fields) until it lists such signals as bin/ergo does.
+CONFORM_ERGO ?= ../../bin/ergo
+test-actor-conform: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
+	$(CC) $(CFLAGS) -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_conform_bin
+	$(BOUND) sh testdata/actor-events/conform.sh ./actor_conform_bin $(CONFORM_ERGO); s=$$?; rm -f actor_conform_bin; exit $$s
