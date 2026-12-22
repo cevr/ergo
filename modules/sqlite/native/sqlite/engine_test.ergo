@@ -22,6 +22,8 @@ func NewStore(_ engineConcurrent, file bool) DB fails sql.Unique | sql.Serializa
 
 func View(_ engineConcurrent, d DB) sql.DB { d }
 
+func ReadView(_ engineConcurrent, d DB) sql.DB { ReadOnly(d) }
+
 func Shutdown(_ engineConcurrent, d DB) fails sql.Closed | sql.Other needs c.Foreign { try d.Close() }
 
 // DropStore does nothing: SQLite removes sqliteLawOpen's file as it closes.

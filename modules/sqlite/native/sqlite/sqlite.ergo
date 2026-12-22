@@ -5,6 +5,7 @@ import sql
 import strings
 import sync
 import task
+import testing
 import time
 import github.com/cevr/ergo/modules/sqlite/csqlite
 
@@ -249,54 +250,64 @@ func sqliteBegin(db DB, begin string) (Tx, Option[sql.Failure]) needs c.Foreign 
 // case holds c.Foreign through its provider, sqliteLawConnection.
 type sqliteOneConnection {
 	// RunsAfter is AnotherTaskRunsAfterTheTransaction's case.
-	RunsAfter(file bool, writes uint8) bool,
+	RunsAfter(file bool, view bool, writes uint8) bool,
 
 	// AnotherTaskRunsAfterTheTransaction: a Query and an Exec of other
 	// tasks on a handle, started while a transaction is open on it, wait:
 	// each ends only after the transaction's end began, and sees all it
 	// wrote. A task stopped while it waited changes nothing for them. This
-	// holds of a database file and of ":memory:". It is the C provider's own
+	// holds of a database file and of ":memory:", and, with view, of a
+	// transaction of the ReadOnly view as the reader. It is the C provider's own
 	// law: the Go provider's pool reads a file on a second connection at
 	// once (sqlitelaw.Concurrent states what both hold).
-	law AnotherTaskRunsAfterTheTransaction(file bool, writes uint8) {
-		RunsAfter(file, writes)
+	law AnotherTaskRunsAfterTheTransaction(file bool, view bool, writes uint8) {
+		RunsAfter(file, view, writes)
 	},
 }
 
 type sqliteLawConnection {} implements sqliteOneConnection
 
-// RunsAfter knows that a task waits by a time.Manual's Advance, which
-// returns once every task started here waits or has ended.
-func RunsAfter(_ sqliteLawConnection, file bool, writes uint8) bool needs c.Foreign {
+// RunsAfter knows that a task waits by a Sleep on a testing.VirtualClock,
+// which returns once every task started here waits or has ended.
+func RunsAfter(_ sqliteLawConnection, file bool, view bool, writes uint8) bool needs c.Foreign {
 	let db = sqliteLawOpen(file) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
 	let _ = db.Exec("CREATE TABLE t (x INTEGER)", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-	let settled = time.NewManual(0)
+	let settled = testing.NewVirtualClock(0)
 	let ending = sync.NewRef[bool](false)
 	let tx = BeginImmediate(db) catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
 	let mut wrote = tx.sqliteWrote()
 	let stopped = task.Go() { db.sqliteRowsSeen() }
-	settled.Advance(1ms)
+	settled.Sleep(1ms)
 	stopped.Stop()
+	let seen = queue.NewOpen[int64](1)
 	let reader = task.Go() {
-		let n = db.sqliteRowsSeen()
-		if ending.Get() { n } else { int64(-1) }
+		let n = if view { ReadOnly(db).sqliteViewRowsSeen() } else { db.sqliteRowsSeen() }
+		seen.Push(if ending.Get() { n } else { int64(-1) })
 	}
+	let ran = queue.NewOpen[bool](1)
 	let writer = task.Go() {
-		let ran = db.sqliteRan()
-		ran && ending.Get()
+		let ok = db.sqliteRan()
+		ran.Push(ok && ending.Get())
 	}
-	settled.Advance(1ms)
+	settled.Sleep(1ms)
 	for _ in 0..int(writes%8) {
 		wrote = tx.sqliteWrote() && wrote
 	}
 	ending.Set(true)
 	tx.Commit() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
 	let all = int64(1 + int(writes%8))
-	let read = reader.Wait()
-	let added = writer.Wait()
+	settled.Sleep(1ms)
+	let read = seen.Poll()
+	let added = ran.Poll()
+	reader.Stop()
+	writer.Stop()
+	let sawAll = read == Some{all} || read == Some{all + 1}
+	if !sawAll || added != (Some{true}) {
+		return false
+	}
 	let after = db.sqliteRowsSeen()
 	db.CloseQuietly()
-	wrote && added && (read == all || read == all+1) && after == all+1
+	wrote && after == all+1
 }
 
 // sqliteLawOpen opens a new private database: in memory, or a file SQLite
@@ -306,6 +317,22 @@ func sqliteLawOpen(file bool) DB fails sql.Unique | sql.Serialization | sql.Dead
 // sqliteRowsSeen is the count of t's rows as db's Query sees it, or -1.
 func sqliteRowsSeen(db DB) int64 needs c.Foreign {
 	let rows = db.Query("SELECT COUNT(*) FROM t", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return int64(-1) }
+	match rows[0].Values[0] {
+	case sql.Int as n:
+		n.N
+	case _:
+		int64(-1)
+	}
+}
+
+// sqliteViewRowsSeen is sqliteRowsSeen in a transaction of view, or -1.
+func sqliteViewRowsSeen(view DB) int64 needs c.Foreign {
+	let tx = view.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return int64(-1) }
+	let rows = tx.Query("SELECT COUNT(*) FROM t", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: []sql.Row{} }
+	tx.Rollback()
+	if rows.Len() != 1 {
+		return int64(-1)
+	}
 	match rows[0].Values[0] {
 	case sql.Int as n:
 		n.N

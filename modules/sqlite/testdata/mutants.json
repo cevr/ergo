@@ -548,6 +548,22 @@
       "killers": [
         "modules/sqlite/native/sqlite:law:sqlitelaw.Concurrent.CloseEndsTheWaitAsClosed"
       ]
+    },
+    {
+      "name": "sqlite-native-read-view-does-not-wait",
+      "origin": "wf10 MODULES-SQLITE-C-PROVIDER-MAKES-ANOTHER-TASK-WAIT-FOR-AN-OPEN-TRANSACTION-AS-THE-GO-PROVIDER",
+      "file": "modules/sqlite/native/sqlite/sqlite.ergo",
+      "from": "\tdb.turn.Push(true)\n\tmine = true\n",
+      "to": "\tif !db.deferred {\n\t\tdb.turn.Push(true)\n\t\tmine = true\n\t}\n",
+      "rule": "A ReadOnly view's Begin waits for the open transaction as the handle's uses do: sqlitelaw law Concurrent.AnotherTaskWaitsForTheTransaction (C provider).",
+      "anchor": {
+        "tests": [
+          "modules/sqlite/native/sqlite:law:sqlitelaw.Concurrent.AnotherTaskWaitsForTheTransaction"
+        ]
+      },
+      "killers": [
+        "modules/sqlite/native/sqlite:law:sqlitelaw.Concurrent.AnotherTaskWaitsForTheTransaction"
+      ]
     }
   ]
 }

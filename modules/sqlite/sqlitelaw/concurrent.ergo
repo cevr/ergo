@@ -2,6 +2,7 @@ import queue
 import scope
 import sql
 import task
+import testing
 
 // Concurrent is the contract of a provider of std's sql.DB over SQLite
 // whose one handle several tasks use, while one of them has a transaction
@@ -12,6 +13,12 @@ import task
 // connection, at once, as it was before the transaction, and waits for the
 // one connection of a memory database; the C provider has one connection
 // and always waits (its own law, AnotherTaskRunsAfterTheTransaction).
+//
+// A law asks whether another task's statement ended once a transaction's end
+// or a Close must have ended its wait. It does so after a Sleep on a
+// testing.VirtualClock, whose time moves only when every task the law
+// started has ended or waits, so a task left waiting for ever makes the law
+// false, not the run hang.
 type Concurrent[D] {
 	// NewStore opens a new database with the provider's default options: in
 	// a file, or in memory.
@@ -19,6 +26,9 @@ type Concurrent[D] {
 
 	// View is the sql.DB that d's statements run on.
 	View(d D) sql.DB,
+
+	// ReadView is d as its reads use it: the provider's ReadOnly view.
+	ReadView(d D) sql.DB,
 
 	// Shutdown closes d.
 	Shutdown(d D) fails sql.Closed | sql.Other,
@@ -31,9 +41,10 @@ type Concurrent[D] {
 	// it ends, and sees none of the transaction's rows or all of them, never
 	// a part. So it runs beside the transaction's statements on no
 	// connection of theirs: it waits for the end, or reads what was before.
-	law AnotherTaskWaitsForTheTransaction(file bool, writes uint8) {
+	// With view, the other task reads in a transaction of the ReadOnly view.
+	law AnotherTaskWaitsForTheTransaction(file bool, view bool, writes uint8) {
 		let o = NewStore(file) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
-		let ok = concurrentReads(View(o), int(writes%8))
+		let ok = concurrentReads(View(o), if view { Some{ReadView(o)} } else { None }, int(writes%8))
 		Shutdown(o) catch { case sql.Closed | sql.Other: return false }
 		DropStore(o)
 		ok
@@ -49,20 +60,27 @@ type Concurrent[D] {
 		if !statementsExec(db, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
 			return false
 		}
+		let settled = testing.NewVirtualClock(0)
 		let tx = db.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
 		let started = queue.NewOpen[bool](1)
+		let ended = queue.NewOpen[int64](1)
 		let other = task.Go() {
 			started.Push(true)
-			concurrentCount(db)
+			ended.Push(concurrentCount(db))
 		}
 		let _ = started.Pop()
 		Shutdown(o) catch { case sql.Closed | sql.Other: return false }
-		let seen = other.Wait()
+		settled.Sleep(1ms)
+		let seen = ended.Poll()
+		other.Stop()
+		if seen != (Some{concurrentClosed}) && !(file && seen == Some{int64(0)}) {
+			return false
+		}
 		let later = statementsClosed(db)
 		let wrote = statementsTxExec(tx, "INSERT INTO t (x) VALUES (1)", []sql.Value{})
 		tx.Commit() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
 		DropStore(o)
-		(seen == concurrentClosed || (file && seen == 0)) && later && wrote
+		later && wrote
 	},
 
 	// EndedBlockFreesTheHandle: a transaction whose block ends without a
@@ -100,17 +118,26 @@ func concurrentCount(db sql.DB) int64 {
 }
 
 // concurrentReads is AnotherTaskWaitsForTheTransaction's case: a
-// transaction of more+1 rows, and a reader that starts after the first.
-func concurrentReads(db sql.DB, more int) bool {
+// transaction of more+1 rows, and a reader, on view when there is one,
+// that starts after the first.
+func concurrentReads(db sql.DB, view Option[sql.DB], more int) bool {
 	if !statementsExec(db, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
 		return false
 	}
+	let settled = testing.NewVirtualClock(0)
 	let tx = db.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
 	let mut wrote = statementsTxExec(tx, "INSERT INTO t (x) VALUES (1)", []sql.Value{})
 	let started = queue.NewOpen[bool](1)
+	let ended = queue.NewOpen[int64](1)
 	let other = task.Go() {
 		started.Push(true)
-		concurrentCount(db)
+		let n = match view {
+		case Some as v:
+			concurrentViewCount(v.Value)
+		case None:
+			concurrentCount(db)
+		}
+		ended.Push(n)
 	}
 	let _ = started.Pop()
 	for _ in 0..more {
@@ -118,8 +145,29 @@ func concurrentReads(db sql.DB, more int) bool {
 	}
 	tx.Commit() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
 	let all = int64(more + 1)
-	let seen = other.Wait()
-	wrote && (seen == 0 || seen == all) && concurrentCount(db) == all
+	settled.Sleep(1ms)
+	let seen = ended.Poll()
+	other.Stop()
+	wrote && (seen == Some{int64(0)} || seen == Some{all}) && concurrentCount(db) == all
+}
+
+// concurrentViewCount is the count of t's rows as a transaction of view
+// sees it.
+func concurrentViewCount(view sql.DB) int64 {
+	let tx = view.Begin() catch {
+	case sql.Closed:
+		return concurrentClosed
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Other:
+		return concurrentRefused
+	}
+	let seen = statementsTxColumn(tx, "SELECT COUNT(*) FROM t")
+	tx.Rollback()
+	match seen {
+	case Some as n:
+		n.Value[0]
+	case None:
+		concurrentRefused
+	}
 }
 
 // concurrentEnds is EndedBlockFreesTheHandle's case.
@@ -127,6 +175,7 @@ func concurrentEnds(db sql.DB, stop bool) bool {
 	if !statementsExec(db, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
 		return false
 	}
+	let settled = testing.NewVirtualClock(0)
 	let inside = queue.NewOpen[bool](1)
 	let leave = queue.NewOpen[bool](1)
 	let holder = task.Go() { concurrentAbandons(db, inside, leave) }
@@ -137,7 +186,14 @@ func concurrentEnds(db sql.DB, stop bool) bool {
 		leave.Push(true)
 		holder.Wait()
 	}
-	began && statementsExec(db, "INSERT INTO t (x) VALUES (2)", []sql.Value{}) && statementsColumn(db, "SELECT x FROM t") == Some{[]int64{2}}
+	let next = queue.NewOpen[bool](1)
+	let user = task.Go() {
+		next.Push(statementsExec(db, "INSERT INTO t (x) VALUES (2)", []sql.Value{}) && statementsColumn(db, "SELECT x FROM t") == Some{[]int64{2}})
+	}
+	settled.Sleep(1ms)
+	let ran = next.Poll()
+	user.Stop()
+	began && ran == Some{true}
 }
 
 // concurrentAbandons writes a row in a transaction of db, says on inside
