@@ -29,6 +29,15 @@ __attribute__((weak)) void ergo_park(void);
 __attribute__((weak)) void ergo_wake(ErgoFiber *f);
 __attribute__((weak)) void ergo_yield(void);
 __attribute__((weak)) bool ergo_fiber_stopping(void);
+__attribute__((weak)) void ergo_unwind_stop(void);
+
+/* A wait its fiber's stop ended, its waiter out of the heap and no lock
+   held: the fiber unwinds here. It returns only with no boundary open. */
+__attribute__((noinline, cold)) static void timeline_stopped(void) {
+    if (ergo_unwind_stop != NULL) {
+        ergo_unwind_stop();
+    }
+}
 __attribute__((weak)) void ergo_timer_arm_idle(ErgoIoOp *op, void (*fire)(ErgoIoOp *op, bool fired));
 __attribute__((weak)) bool ergo_timer_disarm_idle(ErgoIoOp *op);
 /* ergo_tokens.c's, linked when the program arms a StopAfter alarm. */
@@ -285,8 +294,9 @@ static void timeline_arm_settle(ErgoTimeline *l) {
 /* Wait(d): a d of zero or less returns at once. On a fiber it parks on the
    timeline's min-heap until its deadline is reached by Advance (a
    VirtualClock's scheduler settle) or a stop wakes it; a stopped waiter
-   unlinks its node under the lock and returns, the caller observing the
-   stop at its next point. Off a fiber a VirtualClock moves its time by d
+   unlinks its node under the lock and unwinds here (ergo_unwind_stop), as
+   Go's Sleep raises its interruption: the caller runs no further code. It
+   returns only to a fiber with no boundary open. Off a fiber a VirtualClock moves its time by d
    (the single-task runtime's one legal schedule) and a Manual's wait is
    the would-park defect. */
 void ergo_timeline_wait(void *h, int64_t d) {
@@ -308,6 +318,7 @@ void ergo_timeline_wait(void *h, int64_t d) {
     ergo_lock(&l->lock);
     if (ergo_fiber_stopping != NULL && ergo_fiber_stopping()) {
         ergo_unlock(&l->lock);
+        timeline_stopped();
         return;
     }
     TimelineWaiter w;
@@ -346,6 +357,7 @@ void ergo_timeline_wait(void *h, int64_t d) {
                 ergo_handle_drop(gone->tl);
                 ergo_free(gone);
             }
+            timeline_stopped();
             return;
         }
         ergo_unlock(&l->lock);
@@ -543,7 +555,7 @@ static int64_t timeline_pop_fired(void *ctx) {
    fire, which Advance (a VirtualClock's settle) takes and wakes like a
    Wait's; whichever side wins, the waiter leaves the heap under the
    timeline's lock before the frame returns, and a fire Advance took is
-   counted settled. A stopped taker takes nothing (1, zero). Unarmed, over
+   counted settled. A stopped taker takes nothing and unwinds here. Unarmed, over
    the host's timers or off a fiber, the wait is Pop's. */
 void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off) {
     ergo_queue_poll(out, q, t_off);
@@ -598,6 +610,10 @@ void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off) {
     }
     if (*(int64_t *)out == 2) {
         dl->armed = 0u;
+    } else if (*(int64_t *)out == 3) {
+        /* Stopped: its waiter is out of the queue and of the heap. */
+        *(int64_t *)out = 1;
+        timeline_stopped();
     }
 }
 

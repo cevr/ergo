@@ -72,6 +72,7 @@ type LawHost {
 	openFolder   func() string fails fs.NotFound | fs.Denied | fs.Failed,
 	removeFolder func(string) fails fs.Denied | fs.Failed,
 	sockets      func(m mut interp.Machine, fi int, args []interp.V, inits bool, loopback bool) interp.Result,
+	sandbox      option.Option[exec.Host],
 }
 
 // NewLawHost is the host of the providers in force at its call; a case's
@@ -104,6 +105,7 @@ func NewLawHost(cores int, links option.Option[fs.Host], sandbox option.Option[e
 				interp.CallFolderless(m, fi, args, inits, loopback)
 			}
 		},
+		sandbox: sandbox,
 	}
 }
 
@@ -140,6 +142,7 @@ law ForSourceNamesEachPackageItsOwn(a string, b string) {
 		openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "" },
 		removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
 		sockets:      func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ bool) interp.Result { runnerSaid([]string{"sockets"}) },
+		sandbox:      option.None,
 	}
 	let ha = h.ForSource(a)
 	let hb = h.ForSource(b)
@@ -243,6 +246,7 @@ law AFolderlessCaseHoldsSocketsOnlyUnderTestLoopback(inFolder bool, loopback boo
 		sockets:      func(m mut interp.Machine, fi int, args []interp.V, inits bool, tcp bool) interp.Result {
 			with context { rand.Random: rand.Seeded(5), rand.Secure: rand.NewSeededSecure(5) } { interp.CallFolderless(m, fi, args, inits, tcp) }
 		},
+		sandbox: option.None,
 	}
 	let (judged, folders) = casefolderProgram(runnerOpProgram(c, loopback))
 	let cs = if inFolder { casefolderCase{..folders, fn: 0, capTy: 0} } else { folders }
