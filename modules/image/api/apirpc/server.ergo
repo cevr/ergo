@@ -1,0 +1,270 @@
+import ergoapi api
+import rpc
+import github.com/cevr/ergo/modules/image/api
+import github.com/cevr/ergo/modules/image/api/apiapi
+
+// Handle runs one call of api.Api on the provider the caller binds,
+// through the hub's Call: tag names the operation and payload is its
+// Request's JSON. Its value is the result's JSON; a typed failure is
+// Failed with the failure's tagged JSON. A request the contract does not
+// hold and an int the wire cannot carry are defects, which the server
+// answers as Die.
+func Handle(tag string, payload string) string fails rpc.Failed needs api.Api {
+	try handle(tag, payload, apiapi.Call)
+}
+
+func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome needs R) string fails rpc.Failed needs R {
+	let req = rpc.Decode[Request]("request", rpc.Tagged(tag+"Request", payload)) catch {
+	case rpc.Transport as t:
+		return rpc.Die[string]("RpcError", t.Reason)
+	}
+	match req {
+	case FactsRequest:
+	case ScaleRequest as r:
+		exactScaleRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	case TurnRequest:
+	case CropRequest as r:
+		exactCropRequest(r) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Refuse[string](u)
+		}
+	}
+	match answer(req) {
+	case apiapi.Done as done:
+		match done.Reply {
+		case apiapi.FactsReply as reply:
+			let v = reply.Value
+			exactPngInfo(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case apiapi.ScaleReply as reply:
+			let v = reply.Value
+			exactPngInfo(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case apiapi.TurnReply as reply:
+			let v = reply.Value
+			exactPngInfo(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case apiapi.CropReply as reply:
+			let v = reply.Value
+			exactPngInfo(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		}
+	case apiapi.Rejected as rejected:
+		match rejected.Failure {
+		case apiapi.Unreadable as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Unreadable", rpc.Encode(e))}
+		case apiapi.NotPNG as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("NotPNG", rpc.Encode(e))}
+		case apiapi.BadHeader as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("BadHeader", rpc.Encode(e))}
+		case apiapi.BadChunk as failure:
+			let e = failure.E
+			exactPngBadChunk(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("BadChunk", rpc.Encode(e))}
+		case apiapi.BadCRC as failure:
+			let e = failure.E
+			exactPngBadCRC(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("BadCRC", rpc.Encode(e))}
+		case apiapi.Unwritable as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("Unwritable", rpc.Encode(e))}
+		case apiapi.MissingChunk as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("MissingChunk", rpc.Encode(e))}
+		case apiapi.BadPalette as failure:
+			let e = failure.E
+			return rpc.Failed{Text: rpc.Tagged("BadPalette", rpc.Encode(e))}
+		case apiapi.BadFilter as failure:
+			let e = failure.E
+			exactPngBadFilter(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("BadFilter", rpc.Encode(e))}
+		case apiapi.BadData as failure:
+			let e = failure.E
+			exactPngBadData(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("BadData", rpc.Encode(e))}
+		case apiapi.Short as failure:
+			let e = failure.E
+			exactPngShort(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("Short", rpc.Encode(e))}
+		case apiapi.TooLarge as failure:
+			let e = failure.E
+			exactRasterTooLarge(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("TooLarge", rpc.Encode(e))}
+		case apiapi.BadBuffer as failure:
+			let e = failure.E
+			exactRasterBadBuffer(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("BadBuffer", rpc.Encode(e))}
+		case apiapi.BadSize as failure:
+			let e = failure.E
+			exactResizeBadSize(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("BadSize", rpc.Encode(e))}
+		case apiapi.OutOfBounds as failure:
+			let e = failure.E
+			exactRasterOutOfBounds(e) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			return rpc.Failed{Text: rpc.Tagged("OutOfBounds", rpc.Encode(e))}
+		}
+	}
+}
+
+func carry(c Request, answer own func(c Request) apiapi.Outcome) apiapi.Outcome {
+	let client = NewClient(rpc.Loopback(func(tag string, payload string) string fails rpc.Failed {
+		try handle(tag, payload, answer)
+	}))
+	with context { api.Api: client } { apiapi.Call(c) }
+}
+
+// Wire is Effect RPC as a transport of the hub's calls.
+type Wire {} implements ergoapi.Transport[Request, apiapi.Outcome]
+
+// Carry is carry.
+func Carry(w Wire, c Request, answer own func(c Request) apiapi.Outcome) apiapi.Outcome { carry(c, answer) }
+
+// Fits reports whether r and o hold only ints the wire carries exactly
+// (an int beyond 2^53-1 is Unrepresentable, a defect on either side).
+func Fits(r Request, o apiapi.Outcome) bool {
+	match r {
+	case apiapi.ScaleRequest as x:
+		exactScaleRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case apiapi.CropRequest as x:
+		exactCropRequest(x) catch {
+		case rpc.Unrepresentable:
+			return false
+		}
+	case _:
+	}
+	match o {
+	case apiapi.Done as done:
+		match done.Reply {
+		case apiapi.FactsReply as reply:
+			exactPngInfo(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.ScaleReply as reply:
+			exactPngInfo(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.TurnReply as reply:
+			exactPngInfo(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.CropReply as reply:
+			exactPngInfo(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		}
+	case apiapi.Rejected as rejected:
+		match rejected.Failure {
+		case apiapi.Unreadable:
+		case apiapi.NotPNG:
+		case apiapi.BadHeader:
+		case apiapi.BadChunk as failure:
+			exactPngBadChunk(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.BadCRC as failure:
+			exactPngBadCRC(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.Unwritable:
+		case apiapi.MissingChunk:
+		case apiapi.BadPalette:
+		case apiapi.BadFilter as failure:
+			exactPngBadFilter(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.BadData as failure:
+			exactPngBadData(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.Short as failure:
+			exactPngShort(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.TooLarge as failure:
+			exactRasterTooLarge(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.BadBuffer as failure:
+			exactRasterBadBuffer(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.BadSize as failure:
+			exactResizeBadSize(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.OutOfBounds as failure:
+			exactRasterOutOfBounds(failure.E) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		}
+	}
+	true
+}
+
+// Agrees: the wire carries every call and every outcome the call can
+// have unchanged, when they hold only ints it carries exactly (Fits).
+law Agrees(r Request, g apiapi.Given) {
+	let o = apiapi.OutcomeOf(r, g)
+	!Fits(r, o) || ergoapi.Agrees(Wire, r, o)
+}

@@ -317,7 +317,58 @@ func topDeclNodes(p syntax.Parsed) []dense.ID[syntax.Node] {
 	out
 }
 
-func appendFileDeclItems(items mut []declItem, f int, p syntax.Parsed) {
+// extractTerm is a term of a type set beside its text.
+type extractTerm { Text string, Term types.SetTerm }
+
+// extractSetTerms records the terms of the type set the package's type name
+// declares, nothing for a type that is no set, as its variants: an
+// importer's type argument is judged by them. Each is named by its text (~T,
+// T or comparable) with its type, in the order of that text and once, so
+// the order they are written in is not in the summary.
+func extractSetTerms(st mut extractState, name string) {
+	let iface = st.unit.Iface
+	let names = types.Names{Params: []string{}, Foreign: iface.Foreign, Pkg: "", Deps: st.unit.Pkg.Ifaces}
+	for set in iface.Sets {
+		if set.Name != name {
+			continue
+		}
+		let mut terms = []extractTerm{}
+		for t in set.Terms {
+			let text = if t.Comparable { "comparable" } else { types.Text(iface.Types, names, t.Type) }
+			terms = terms.Append(extractTerm{Text: if t.Under { "~" + text } else { text }, Term: t})
+		}
+		let mut last = ""
+		for row in slices.SortFunc(terms, func(a extractTerm, b extractTerm) int {
+			strings.Compare(a.Text, b.Text)
+		}) {
+			if row.Text == last {
+				continue
+			}
+			last = row.Text
+			let nm = InternSym(&st.sec.Syms, row.Text)
+			let ty = if row.Term.Comparable { NoIdx } else { ImportStoreType(&st.sec.Types, &st.sec.Syms, iface.Types, st.org, row.Term.Type) }
+			st.sec.UnionVarNames = st.sec.UnionVarNames.Append(nm)
+			st.sec.UnionVarTypes = st.sec.UnionVarTypes.Append(ty)
+			let at = uint32(st.sec.UnionVarFieldNames.Len())
+			st.sec.UnionVarFieldStarts = st.sec.UnionVarFieldStarts.Append(at)
+			st.sec.UnionVarFieldEnds = st.sec.UnionVarFieldEnds.Append(at)
+		}
+	}
+}
+
+func extractDeclaresSet(sets []types.DeclSet, name string) bool {
+	for set in sets {
+		if set.Name == name {
+			return true
+		}
+	}
+	false
+}
+
+// appendFileDeclItems lists p's declarations an importer reads: the exported
+// ones, and every type set, as an exported function may have an unexported
+// one as its constraint (the prelude's are lowercase).
+func appendFileDeclItems(items mut []declItem, f int, p syntax.Parsed, sets []types.DeclSet) {
 	let decls = topDeclNodes(p)
 	for i in 0..decls.Len() {
 		let d = decls[i]
@@ -332,7 +383,7 @@ func appendFileDeclItems(items mut []declItem, f int, p syntax.Parsed) {
 		} else if k == syntax.KTypeDecl {
 			let td = syntax.TypeDeclOf(p.Tree, d)
 			let nm = identNameText(p, td.Name)
-			if isExportedName(nm) {
+			if isExportedName(nm) || extractDeclaresSet(sets, nm) {
 				let dir = extractDirectives(p, d)
 				*items = (*items).Append(declItem{Kind: DeclType, Name: nm, FileIdx: f, Node: d, DirText: dir, ParseIdx: -1})
 			}
@@ -1105,7 +1156,9 @@ func appendExportedType(st mut extractState, it declItem) uint32 {
 				st.sec.MachEnds = st.sec.MachEnds.Append(se)
 			} else if sk == syntax.KErrorRow || sk == syntax.KVariantSpec || sk == syntax.KInterfaceType {
 				subkind = TyUnion
-				appendUnionVariants(st, p, sp, params, it.FileIdx)
+				if !extractDeclaresSet(st.unit.Iface.Sets, it.Name) {
+					appendUnionVariants(st, p, sp, params, it.FileIdx)
+				}
 			} else {
 				let isAlias = match ifaceDecl {
 				case option.Some{Value: id}:
@@ -1157,6 +1210,7 @@ func appendExportedType(st mut extractState, it declItem) uint32 {
 		NoIdx
 	}
 
+	st.extractSetTerms(it.Name)
 	appendTypeImplements(st, td, it.FileIdx, params)
 	st.sec.TySubkinds = st.sec.TySubkinds.Append(subkind)
 	st.sec.TyFlags = st.sec.TyFlags.Append(flags)
@@ -1690,7 +1744,7 @@ func Extract(unit CheckedUnit) Summary {
 
 	let mut rawDecls = []declItem{}
 	for f in 0..unit.Parsed.Len() {
-		appendFileDeclItems(&rawDecls, f, unit.Parsed[f])
+		appendFileDeclItems(&rawDecls, f, unit.Parsed[f], unit.Iface.Sets)
 	}
 	for i in 0..unit.Pkg.Parses.Len() {
 		let pr = unit.Pkg.Parses[i]
