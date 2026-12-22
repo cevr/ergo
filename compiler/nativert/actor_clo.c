@@ -101,11 +101,23 @@ static void clo_drop_state(uint64_t s) {
     ergo_actor_box_drop((void *)(uintptr_t)s);
 }
 
-/* The machine environment: the site's step closure, one reference, and
-   whether the turn refused (the end's notice then ends the run). */
+/* An OnEnd action, a closure of no parameter. */
+typedef struct CloAct {
+    struct CloAct *next;
+    void *f;
+} CloAct;
+
+/* The machine environment, shared by the runner (until the end's notice)
+   and the handle: the site's step closure, one reference, dropped at the
+   notice; whether the turn refused (the notice then ends the run); and,
+   under lock, the end's actions, which other fibers add
+   (testdata/tla/ActorCloEnd.tla). */
 typedef struct CloEnv {
     void *step;
     bool refused;
+    bool taken; /* the end took its actions: OnEnd is Stopped */
+    ErgoLock lock;
+    CloAct *acts; /* in the order the OnEnd calls came */
 } CloEnv;
 
 ErgoStr ergo_host_text(const uint8_t *p, int64_t n);
@@ -154,7 +166,8 @@ static void *clo_kind_defect(int64_t k) {
 }
 
 static void clo_env_free(void *payload) {
-    ergo_closure_drop(((CloEnv *)payload)->step);
+    CloEnv *env = (CloEnv *)payload;
+    ergo_lock_destroy(&env->lock);
 }
 
 static void clo_word_drop(void *w) {
@@ -180,18 +193,20 @@ static uint32_t clo_step(ErgoActor *self, uint64_t *state, void *msg, void **out
     case CLO_STAY:
     case CLO_TELL:
     case CLO_ENTER:
-    case CLO_EMIT:
+    case CLO_EMIT: {
         if (res.next == NULL) {
             break;
         }
-        if ((uint64_t)(uintptr_t)res.next == state[0]) {
+        bool same = (uint64_t)(uintptr_t)res.next == state[0];
+        state[0] = (uint64_t)(uintptr_t)res.next;
+        if (same) {
             /* The same box: actor.c releases nothing, so the turn's
                reference is given back here. */
             ergo_actor_box_drop(res.next);
         }
-        state[0] = (uint64_t)(uintptr_t)res.next;
         *out = res.out;
         return res.kind == CLO_ENTER || res.kind == CLO_EMIT ? ERGO_STEP_ENTERED : ERGO_STEP_CONTINUE;
+    }
     case CLO_IGNORE:
     case CLO_REJECT:
         ergo_actor_box_drop(res.next);
@@ -215,6 +230,44 @@ static uint32_t clo_step(ErgoActor *self, uint64_t *state, void *msg, void **out
     ergo_actor_box_drop(res.out);
     *out = clo_kind_defect(res.kind);
     return ERGO_STEP_DEFECTED;
+}
+
+/* spec->leave: the turn's end probe (a NULL message), which runs the open
+   entry's exit action with the state it holds. A turn that refused ends the
+   run: nothing of the program runs after it. */
+static void clo_leave(ErgoActor *self, const uint64_t state[2]) {
+    (void)self;
+    CloEnv *env = (CloEnv *)(uintptr_t)state[1];
+    if (env->refused) {
+        return;
+    }
+    ErgoActorTurn turn = {(void *)(uintptr_t)state[0], NULL};
+    ergo_actor_box_dup(turn.state);
+    ErgoActorTurnOut res;
+    memset(&res, 0, sizeof res);
+    (void)clo_call(env->step, &turn, &res);
+}
+
+/* spec->ending: takes the OnEnd actions, then runs each in the order the
+   calls came. */
+static void clo_ending(ErgoActor *self, const uint64_t state[2]) {
+    (void)self;
+    CloEnv *env = (CloEnv *)(uintptr_t)state[1];
+    ergo_lock(&env->lock);
+    env->taken = true;
+    CloAct *act = env->acts;
+    env->acts = NULL;
+    ergo_unlock(&env->lock);
+    while (act != NULL) {
+        CloAct *next = act->next;
+        if (!env->refused) {
+            uint64_t none[2] = {0u, 0u};
+            (void)clo_call(act->f, none, none);
+        }
+        ergo_closure_drop(act->f);
+        ergo_free(act);
+        act = next;
+    }
 }
 
 /* The specs, one per capacity, made once and never freed: a spec outlives
@@ -252,6 +305,8 @@ static const ErgoActorSpec *clo_spec_for(uint32_t capacity) {
     n->spec.dup_state = clo_dup_state;
     n->spec.drop_state = clo_drop_state;
     n->spec.dup_out = ergo_actor_box_dup;
+    n->spec.leave = clo_leave;
+    n->spec.ending = clo_ending;
     n->next = head;
     atomic_store_explicit(&clo_specs, n, memory_order_release);
     atomic_store_explicit(&clo_specs_lock, 0u, memory_order_release);
@@ -259,28 +314,37 @@ static const ErgoActorSpec *clo_spec_for(uint32_t capacity) {
 }
 
 /* The handle: a counted cell whose payload starts with its drop routine
-   (ergo_handle_drop) and holds one reference to the actor. */
+   (ergo_handle_drop) and holds one reference to the actor and one to its
+   environment. */
 typedef struct CloHandle {
     ErgoDropFn drop;
     ErgoActor *actor;
+    CloEnv *env;
 } CloHandle;
 
 static void clo_handle_free(void *p) {
-    ergo_actor_release(((CloHandle *)p)->actor);
+    CloHandle *h = (CloHandle *)p;
+    ergo_actor_release(h->actor);
+    ergo_rc_drop(h->env, clo_env_free);
+}
+
+static CloEnv *clo_env(void *h) {
+    return ((CloHandle *)h)->env;
 }
 
 static ErgoActor *clo_actor(void *h) {
     return ((CloHandle *)h)->actor;
 }
 
-/* The end's notice: no hook reads the environment after it (finish drops
-   the unstepped messages, by spec->drop, before it tells the monitors).
+/* The end's notice: no hook runs after it, so the step closure goes.
    An actor the turn refused ends the run refused (its value the text's
    box); it is the first monitor, so it is told last. */
 static void clo_env_end(void *ctx, ErgoActor *ended, uint32_t kind, void *value) {
     (void)ended;
-    bool refused = ((CloEnv *)ctx)->refused;
-    ergo_rc_drop(ctx, clo_env_free);
+    CloEnv *env = (CloEnv *)ctx;
+    bool refused = env->refused;
+    ergo_closure_drop(env->step);
+    ergo_rc_drop(env, clo_env_free);
     if (refused && kind == ERGO_EXIT_DEFECTED) {
         ergo_actor_clo_refuse(value);
     }
@@ -288,14 +352,18 @@ static void clo_env_end(void *ctx, ErgoActor *ended, uint32_t kind, void *value)
 
 void *ergo_actor_clo_start(void *step, void *s0, uint32_t capacity) {
     CloEnv *env = (CloEnv *)ergo_rc_alloc(sizeof(CloEnv), CLO_ENV_TAG, ERGO_RC_FLAG_SHARED);
+    memset(env, 0, sizeof *env);
     env->step = step;
-    env->refused = false;
+    ergo_lock_init(&env->lock);
+    /* The runner's reference and the handle's. */
+    (void)ergo_rc_dup(env);
     (void)ergo_closure_share(step);
     ErgoActor *a = ergo_actor_spawn(clo_spec_for(capacity), (uint64_t)(uintptr_t)s0, (uint64_t)(uintptr_t)env);
     (void)ergo_actor_monitor(a, clo_env_end, env);
     CloHandle *h = (CloHandle *)ergo_rc_alloc(sizeof(CloHandle), CLO_HANDLE_TAG, ERGO_RC_FLAG_SHARED);
     h->drop = clo_handle_free;
     h->actor = a;
+    h->env = env;
     return h;
 }
 
@@ -347,4 +415,30 @@ uint32_t ergo_actor_clo_drain(void *h, void **failure) {
     void *v = NULL;
     uint32_t k = ergo_actor_drain(clo_actor(h), &v);
     return clo_ended(k, v, failure);
+}
+
+/* ---- the end's actions ---- */
+
+int64_t ergo_actor_clo_onend(void *h, void *f) {
+    CloEnv *env = clo_env(h);
+    (void)ergo_closure_share(f);
+    CloAct *act = (CloAct *)ergo_alloc(sizeof *act);
+    act->next = NULL;
+    act->f = f;
+    ergo_lock(&env->lock);
+    bool taken = env->taken;
+    if (!taken) {
+        CloAct **at = &env->acts;
+        while (*at != NULL) {
+            at = &(*at)->next;
+        }
+        *at = act;
+    }
+    ergo_unlock(&env->lock);
+    if (taken) {
+        ergo_free(act);
+        ergo_closure_drop(f);
+        return ERGO_SEND_STOPPED;
+    }
+    return ERGO_SEND_OK;
 }

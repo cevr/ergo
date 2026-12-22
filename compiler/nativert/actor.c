@@ -36,6 +36,9 @@ enum { K_SEND = 0, K_ASK = 1, K_STATE = 2, K_TIMER = 3, K_WORK = 4, K_DEFECT = 5
 /* An actor record's flag: it stepped a signal (hasLatest). The runner sets
    it while senders read the flags word, so every read is atomic. */
 #define F_LATEST 4u
+/* An actor record's flag, the runner's: the open entry's exit action ran
+   (Go's owed, cleared), so the end that follows does not run it again. */
+#define F_LEFT 8u
 
 typedef struct Node {
     _Atomic(struct Node *) next;
@@ -1641,6 +1644,9 @@ ErgoActor *ergo_actor_work_actor(ErgoActorWork *w) {
    Not NULL: the After's defect (ERGO_TIMER_DEFECT); nothing opened. */
 static void *open_entry(ErgoActor *a) {
     const ErgoActorSpec *sp = a->spec;
+    if (sp->leave != NULL) {
+        __atomic_fetch_and(&a->flags, ~F_LEFT, __ATOMIC_RELEASE);
+    }
     if (a->ext != NULL) {
         spin_lock(&a->lock);
         if (a->ext->kids == KIDS_CLOSED) {
@@ -1676,6 +1682,15 @@ static void *open_entry(ErgoActor *a) {
         }
     }
     return NULL;
+}
+
+/* The open entry's exit action, unless it ran (rule 18; Go's leaveEntry). */
+static void leave_entry(ErgoActor *a) {
+    if (a->spec->leave == NULL || (flags_of(a) & F_LEFT) != 0u) {
+        return;
+    }
+    __atomic_fetch_or(&a->flags, F_LEFT, __ATOMIC_RELEASE);
+    a->spec->leave(a, a->state);
 }
 
 /* Stops the open entry's work and waits for its end (rule 5): true when it
@@ -1893,11 +1908,19 @@ static void finish(ErgoActor *a, uint32_t kind, void *value, uint32_t reason) {
             kind = ERGO_EXIT_DEFECTED;
             reason = ERGO_REASON_WORK;
         }
+    }
+    /* Go's order (finish; testdata/tla/ActorCloEnd.tla): the exit action,
+       the sources, the end's actions, then the queue, then the end. */
+    leave_entry(a);
+    if (x != NULL) {
         stop_feeds(a);
         if (atomic_load_explicit(&x->late, memory_order_acquire) != 0u && normal_exit(kind)) {
             kind = ERGO_EXIT_DEFECTED;
             reason = ERGO_REASON_WORK;
         }
+    }
+    if (a->spec->ending != NULL) {
+        a->spec->ending(a, a->state);
     }
     /* What is queued: a send's, a timer's and a work's signal are dropped,
        an Ask is answered Stopped, a State read gets the last state and
@@ -2009,6 +2032,7 @@ static bool crash(ErgoActor *a, void *value, uint32_t reason) {
            the crash's. */
         (void)stop_kids(a);
         (void)stop_work(a);
+        leave_entry(a);
         /* What was queued before the crash: an envelope admitted after this
            look is the next incarnation's. */
         Node *last = atomic_load_explicit(&a->tail, memory_order_seq_cst);
@@ -2166,6 +2190,10 @@ static bool handle(ErgoActor *a, Node *nd) {
     case ERGO_STEP_KEPT:
     case ERGO_STEP_ENTERED: {
         void *defect = NULL;
+        if (st == ERGO_STEP_ENTERED && sp->leave != NULL) {
+            /* The step ran the exit action of the entry it left. */
+            __atomic_fetch_or(&a->flags, F_LEFT, __ATOMIC_RELEASE);
+        }
         uint32_t why = st == ERGO_STEP_ENTERED ? enter(a, &defect) : ERGO_REASON_NONE;
         if (why != ERGO_REASON_NONE || defect != NULL) {
             if (o != NULL && sp->drop_out != NULL) {

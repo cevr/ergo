@@ -94,6 +94,9 @@ typedef void (*ErgoActorDrop)(void *msg);
 typedef void (*ErgoActorStateRef)(uint64_t s);
 /* Retains a decision's value (one more reference to *out). */
 typedef void (*ErgoActorDup)(void *out);
+/* A step of the actor's end that the machine runs itself, on the runner:
+   state is the actor's, whose last commit it holds. */
+typedef void (*ErgoActorHook)(ErgoActor *self, const uint64_t state[2]);
 /* A monitor's report: once, when the actor has ended, on the fiber that
    ended it (or at once on the monitoring fiber when it had ended). value
    is borrowed from the record and lives until its release: a reader that
@@ -161,6 +164,16 @@ typedef struct ErgoActorSpec {
     /* The actor keeps the last decision's value (latest, rule 12) with one
        reference of its own, besides the asker's; NULL: it keeps none. */
     ErgoActorDup dup_out;
+    /* The open entry's exit action (rule 18), once per entry: at the
+       actor's end and at a supervised actor's crash, after the entry's
+       children and work ended and before the sources stop and the queue is
+       dropped. A step that returns ENTERED ran the one of the entry it
+       left itself. */
+    ErgoActorHook leave;
+    /* The end's actions (rule 14b), once, at the actor's end: after the
+       sources ended and before the queue is dropped and the end is
+       published, so Stop, Drain and every wait return after them. */
+    ErgoActorHook ending;
 } ErgoActorSpec;
 
 /* Counted by the runtime, never read from RSS. */
@@ -341,6 +354,8 @@ void ergo_sup_release(ErgoSup *s);
 
 /* The step closure's one argument: the state word (one reference the
    closure owns) and the message (owned). */
+/* A NULL message is the end probe: the closure runs the open entry's exit
+   action with the state and answers no word. */
 typedef struct ErgoActorTurn {
     void *state;
     void *msg;
@@ -380,6 +395,34 @@ uint32_t ergo_actor_clo_state(void *h, void **s);
    that ended the actor. */
 uint32_t ergo_actor_clo_stop(void *h, void **failure);
 uint32_t ergo_actor_clo_drain(void *h, void **failure);
+/* OnEnd: OK with f (a closure of no parameter, taken over) added to the
+   end's actions, or STOPPED with f dropped once the end took them. */
+int64_t ergo_actor_clo_onend(void *h, void *f);
+/* Whether the actor's end is published; never waits. */
+bool ergo_actor_clo_ended(void *h);
+/* The exit, waited for: std actor's exitKind (0 Finished, 1 Halted, 2
+   Failed, 3 Defected). A stop of the waiting fiber ends the wait: 1. */
+int64_t ergo_actor_clo_exit(void *h);
+/* A Finished exit's output copied at out, the caller's; else size zeros. */
+void ergo_actor_clo_final(void *out, void *h, uint64_t size);
+/* A Failed exit's failure, its box the caller's; else NULL. */
+void *ergo_actor_clo_failure(void *h);
+/* A Defected exit's text ("" when it has none), and its std/task Defect
+   handle. */
+void ergo_actor_clo_defect_text(ErgoStr *out, void *h);
+void *ergo_actor_clo_defect(void *h);
+/* Changes. open: a reader of at most room states (1 under 1), the state
+   at the call held first. next: 0 with the reader's next state at out +
+   s_off (the caller's) and at out + n_off the states its room dropped just
+   before it, or 1 with zeros once the actor ended (or the waiting fiber is
+   stopped) and the reader holds none; the status is out's first word. close
+   frees the reader. held: the states every open reader holds. shown: the
+   state at out and at out + v_off its version, read together. */
+void *ergo_actor_clo_changes_open(void *h, int64_t room);
+void ergo_actor_clo_changes_next(void *out, void *h, void *r, uint64_t s_off, uint64_t s_size, uint64_t n_off);
+void ergo_actor_clo_changes_close(void *h, void *r);
+int64_t ergo_actor_clo_held(void *h);
+void ergo_actor_clo_shown(void *out, void *h, uint64_t v_off);
 
 #ifdef __cplusplus
 }
