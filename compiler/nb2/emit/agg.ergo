@@ -1,5 +1,6 @@
 import compiler/nb2/mir
 import compiler/objfmt
+import compiler/objfmt/amd64model
 import slices
 
 func emitAgg[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
@@ -928,6 +929,54 @@ func emitMapEqBody[E objfmt.Emitter](c mut Ctx, a mut E, ty int, retTrue uint32,
 	a.ArithImm(objfmt.ArithAdd, t0, 1)
 	a.Store(t0, fp, -24, 8)
 	a.Jump(loop)
+}
+
+// AMapWithAFloatIsWalkedAgainstItself: emitMapEqBody on one Map of one
+// entry whose value is unequal to itself (valEq answers 0, as for a NaN)
+// answers unequal when the key or value type is a float, after asking for
+// the lengths; when neither is, the Map is equal and nothing is called.
+law AMapWithAFloatIsWalkedAgainstItself(keyed bool, valued bool) {
+	let mut t = mir.NewTable()
+	let fl = mir.Float(&t, 8)
+	let mt = mir.MapOf(&t, if keyed { fl } else { mir.TInt }, if valued { fl } else { mir.TInt })
+	let (c0, _) = initEmitCtx(mir.Program{Types: t, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}, false, false) catch {
+	case NotEmitted:
+		return false
+	}
+	let mut c = c0
+	let mut m = amd64model.New()
+	c.regs = regsOf(m)
+	let same = m.Label()
+	let differ = m.Label()
+	let done = m.Label()
+	m.Enter(uint32(48))
+	m.Store(c.regs.args[0], c.regs.frame, -40, 8)
+	m.AddrOf(c.regs.args[0], c.regs.frame, -40)
+	m.AddrOf(c.regs.args[1], c.regs.frame, -40)
+	emitMapEqBody(&c, &m, mt, same, differ) catch { case NotEmitted: return false }
+	m.Place(same)
+	m.MoveImm(c.regs.rets[0], uint64(1))
+	m.Jump(done)
+	m.Place(differ)
+	m.MoveImm(c.regs.rets[0], uint64(0))
+	m.Place(done)
+	m.Leave(uint32(48))
+	let size = rtSym(&c, "ergo_map_len")
+	let next = rtSym(&c, "ergo_map_next")
+	let find = rtSym(&c, "ergo_map_find")
+	let ended uint64 = 0xffffffffffffffff
+	let answer = func(sym uint32, args []uint64) (uint64, uint64) {
+		let r = if sym == size || sym == find {
+			uint64(1)
+		} else if sym == next && args[1] != uint64(0) {
+			ended
+		} else {
+			uint64(0)
+		}
+		(r, uint64(0))
+	}
+	let out = amd64model.RunCalling(m, []uint64{uint64(4096)}, 1000, answer) catch { case _: return false }
+	out.Ret0 == (if keyed || valued { uint64(0) } else { uint64(1) })
 }
 
 // AggRefusesInvalidIndices: emitAgg refuses out-of-range field and variant
