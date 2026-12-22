@@ -246,6 +246,47 @@ static int64_t alarms_parked(void *clo, const void *arg, void *out) {
     return 0;
 }
 
+static void alarms_deadline(const char *step, void *token, int64_t d) {
+    alarms_step = step;
+    void *k = alarms_spawn(alarms_parked, 0);
+    void *a = ergo_task_alarm_arm(token, k, d);
+    ergo_task_join(k);
+    LAW("AFiredAlarmIsNotCanceled", ergo_task_alarm_cancel(a) == 0);
+    ergo_handle_drop(a);
+    ergo_handle_drop(k);
+}
+
+static void *alarms_kept;
+
+static void alarms_deadline_main(void *arg) {
+    (void)arg;
+    void *host = ergo_alarms_host();
+    void *tl = ergo_timeline_new(0, 0);
+    void *line = ergo_timeline_alarms(tl);
+    alarms_deadline("the host's clock, 1ms", host, 1000000);
+    alarms_deadline("the host's clock, due now", host, 0);
+    alarms_deadline("a timeline, due now", line, 0);
+    /* The timer's reference goes with the alarm: a Cancel's and a
+       settle's alarm is freed at its last drop, its deadline ahead. */
+    void *k = alarms_spawn(alarms_leaf, 0);
+    ergo_task_join(k);
+    uint64_t live = ergo_alloc_stats().live_blocks;
+    void *a = ergo_task_alarm_arm(host, k, 3600ll * 1000000000ll);
+    LAW("AnAlarmAheadIsCanceled", ergo_task_alarm_cancel(a) == 1);
+    ergo_handle_drop(a);
+    LAW("CancelTakesTheTimerBack", ergo_alloc_stats().live_blocks == live);
+    a = ergo_task_alarm_arm(host, k, 3600ll * 1000000000ll);
+    ergo_handle_drop(a);
+    LAW("ASettleFiresIt", ergo_task_alarm_settle(NULL, ergo_time_host_mono() + 7200ll * 1000000000ll) == 1);
+    LAW("ASettleTakesTheTimerBack", ergo_alloc_stats().live_blocks == live);
+    /* One left armed, its handle kept past the scheduler's end. */
+    alarms_kept = ergo_task_alarm_arm(host, k, 3600ll * 1000000000ll);
+    ergo_handle_drop(k);
+    ergo_handle_drop(line);
+    ergo_handle_drop(tl);
+    ergo_handle_drop(host);
+}
+
 /* A settle on another worker while the owner starts its join, the two moved
    against each other a step a round: the stop reaches the target whichever
    comes first (testdata/tla/TaskAlarms.tla, FireReachesUntilJoined). A
@@ -288,6 +329,17 @@ static void alarms_meet_main(void *arg) {
     ergo_handle_drop(host);
 }
 
+/* The scheduler's end takes the alarm off the run's list: no later run's
+   settle meets it, and only the kept handle holds it. */
+static void alarms_end_laws(void) {
+    int64_t at = 0;
+    LAW("TheEndLeavesNoArmedAlarm", ergo_task_alarm_next(NULL, &at) == 0);
+    LAW("AnAlarmEndedWithTheRunIsNotCanceled", ergo_task_alarm_cancel(alarms_kept) == 0);
+    uint64_t live = ergo_alloc_stats().live_blocks;
+    ergo_handle_drop(alarms_kept);
+    LAW("TheEndDropsTheTimersReference", ergo_alloc_stats().live_blocks < live);
+}
+
 int main(int argc, char **argv, char **envp) {
     ergo_rt_init(argc, argv, envp);
     /* The host mono's origin is made at its first read with no order
@@ -311,5 +363,8 @@ int main(int argc, char **argv, char **envp) {
     LAW("AnAlarmStopsItsTask", alarms_target_stopped == 1);
     c.all_asleep = alarms_asleep;
     LAW("MeetSchedRuns", ergo_sched_run(&c, alarms_meet_main, NULL, NULL) == 0);
+    c.workers = 1u;
+    LAW("DeadlineSchedRuns", ergo_sched_run(&c, alarms_deadline_main, NULL, NULL) == 0);
+    alarms_end_laws();
     return failures != 0;
 }
