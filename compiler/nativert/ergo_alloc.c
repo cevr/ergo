@@ -27,6 +27,15 @@
 #define CLASS_COUNT ((uint32_t)ERGO_ALLOC_CLASSES)
 #define LARGE_CLASS 0xFFFFFFFFu
 
+/* Bounded per-size-class reuse cache for large blocks (> SMALL_MAX):
+   four steps per doubling from 20 KiB to 4 MiB (32 classes, all exact
+   multiples of ALLOC_PAGE). Total cached mappings across all threads
+   stay at or below LARGE_CACHE_MAX_BYTES (16 MiB); global LRU eviction
+   and oversized frees (> LARGE_CACHE_MAX_LEN) unmap back to the kernel. */
+#define LARGE_CLASS_COUNT 32u
+#define LARGE_CACHE_MAX_LEN ((size_t)4u << 20)
+#define LARGE_CACHE_MAX_BYTES ((size_t)16u << 20)
+
 typedef struct Block {
     struct Block *next;
 } Block;
@@ -34,9 +43,17 @@ typedef struct Block {
 typedef struct ErgoAllocChunk {
     struct ErgoAllocChunk *next;
     struct ErgoAllocChunk *prev;
-    Block *free;
-    /* The thread block whose heap carved it; fixed while it holds blocks. */
-    ErgoThreadBlock *owner;
+    union {
+        Block *free;
+        /* Per-class reuse list while in the large-block cache. */
+        struct ErgoAllocChunk *cache_next;
+    };
+    union {
+        /* The thread block whose heap carved it; fixed while it holds blocks. */
+        ErgoThreadBlock *owner;
+        /* Per-class reuse list while in the large-block cache. */
+        struct ErgoAllocChunk *cache_prev;
+    };
     _Atomic(Block *) remote;
     union {
         /* The owner's pending stack, while queued. */
@@ -58,6 +75,7 @@ typedef struct ErgoAllocChunk {
 
 _Static_assert(sizeof(Chunk) == CHUNK_HDR, "the chunk header is CHUNK_HDR");
 _Static_assert((CHUNK_SIZE - CHUNK_HDR) / 16u <= 0xFFFFu, "a chunk's block count fits 16 bits");
+_Static_assert(LARGE_CACHE_MAX_LEN <= LARGE_CACHE_MAX_BYTES, "a cached large block fits the cache budget");
 
 #define HEAP(f) ERGO_TB_FIELD(heap.f)
 
@@ -193,12 +211,113 @@ static void collect(ErgoHeap *h) {
     }
 }
 
-static void *alloc_large(size_t size) {
+static ErgoLock g_large_mu = ERGO_LOCK_INIT;
+static Chunk *g_large_bins[LARGE_CLASS_COUNT];
+static Chunk *g_large_lru_head;
+static Chunk *g_large_lru_tail;
+static size_t g_large_bytes;
+
+/* Large classes: four steps per doubling above 16 KiB (20 KiB .. 4 MiB). */
+static uint32_t large_class_of(size_t len) {
+    uint64_t m = (uint64_t)len - 1u;
+    uint32_t b = 63u - (uint32_t)__builtin_clzll(m);
+    uint32_t q = (uint32_t)(m >> (b - 2u));
+    return (b - 14u) * 4u + (q - 4u);
+}
+
+static size_t large_class_size(uint32_t lc) {
+    uint32_t b = 14u + lc / 4u;
+    uint32_t q = 4u + lc % 4u;
+    return ((size_t)q + 1u) << (b - 2u);
+}
+
+static void large_bin_push(uint32_t lc, Chunk *c) {
+    c->cache_prev = NULL;
+    c->cache_next = g_large_bins[lc];
+    if (c->cache_next != NULL) {
+        c->cache_next->cache_prev = c;
+    }
+    g_large_bins[lc] = c;
+}
+
+static void large_bin_remove(uint32_t lc, Chunk *c) {
+    if (c->cache_prev != NULL) {
+        c->cache_prev->cache_next = c->cache_next;
+    } else {
+        g_large_bins[lc] = c->cache_next;
+    }
+    if (c->cache_next != NULL) {
+        c->cache_next->cache_prev = c->cache_prev;
+    }
+    c->cache_prev = NULL;
+    c->cache_next = NULL;
+}
+
+static void large_lru_push(Chunk *c) {
+    c->prev = NULL;
+    c->next = g_large_lru_head;
+    if (c->next != NULL) {
+        c->next->prev = c;
+    } else {
+        g_large_lru_tail = c;
+    }
+    g_large_lru_head = c;
+}
+
+static void large_lru_remove(Chunk *c) {
+    if (c->prev != NULL) {
+        c->prev->next = c->next;
+    } else {
+        g_large_lru_head = c->next;
+    }
+    if (c->next != NULL) {
+        c->next->prev = c->prev;
+    } else {
+        g_large_lru_tail = c->prev;
+    }
+    c->prev = NULL;
+    c->next = NULL;
+}
+
+static void *alloc_large(size_t size, bool *fresh) {
     if (size > SIZE_MAX / 2u) {
         return NULL;
     }
     ErgoHeap *h = &ergo_tb()->heap;
-    size_t len = (size + CHUNK_HDR + ALLOC_PAGE - 1u) & ~(ALLOC_PAGE - 1u);
+    size_t need = (size + CHUNK_HDR + ALLOC_PAGE - 1u) & ~(ALLOC_PAGE - 1u);
+    size_t len = need;
+    if (need <= LARGE_CACHE_MAX_LEN) {
+        uint32_t lc = large_class_of(need);
+        len = large_class_size(lc);
+        ergo_lock(&g_large_mu);
+        Chunk *c = g_large_bins[lc];
+        if (c != NULL) {
+            large_bin_remove(lc, c);
+            large_lru_remove(c);
+            g_large_bytes -= c->u.map_len;
+        }
+        ergo_unlock(&g_large_mu);
+        if (c != NULL) {
+            ALLOC_UNPOISON((uint8_t *)c + CHUNK_HDR, c->u.map_len - CHUNK_HDR);
+            c->next = NULL;
+            c->prev = NULL;
+            c->free = NULL;
+            c->owner = NULL;
+            c->cls = LARGE_CLASS;
+            c->live = 1u;
+            c->cap = 1u;
+            c->carved = 1u;
+            c->listed = 0u;
+            c->bare = 0u;
+            h->stats.live_blocks++;
+            h->stats.live_bytes += c->u.map_len - CHUNK_HDR;
+            h->stats.allocs++;
+            if (fresh != NULL) {
+                *fresh = false;
+            }
+            return (uint8_t *)c + CHUNK_HDR;
+        }
+    }
     Chunk *c = (Chunk *)map_aligned(h, len);
     if (c == NULL) {
         return NULL;
@@ -219,6 +338,9 @@ static void *alloc_large(size_t size) {
     h->stats.live_blocks++;
     h->stats.live_bytes += len - CHUNK_HDR;
     h->stats.allocs++;
+    if (fresh != NULL) {
+        *fresh = true;
+    }
     return (uint8_t *)c + CHUNK_HDR;
 }
 
@@ -239,9 +361,12 @@ static __attribute__((noinline)) Chunk *refill(uint32_t cls) {
     return c;
 }
 
-void *ergo_alloc(size_t size) {
+static inline void *alloc_impl(size_t size, bool *fresh) {
     if (size > SMALL_MAX) {
-        return alloc_large(size);
+        return alloc_large(size, fresh);
+    }
+    if (fresh != NULL) {
+        *fresh = false;
     }
     uint32_t cls = class_of(size == 0u ? 1u : size);
     Chunk *c = HEAP(avail[cls]);
@@ -273,6 +398,14 @@ void *ergo_alloc(size_t size) {
     return p;
 }
 
+void *ergo_alloc_fresh(size_t size, bool *fresh) {
+    return alloc_impl(size, fresh);
+}
+
+void *ergo_alloc(size_t size) {
+    return alloc_impl(size, NULL);
+}
+
 /* Another thread's chunk: the block goes to its remote list, and the chunk
    to its owner's pending stack unless it is there. */
 static __attribute__((noinline)) void free_remote(Chunk *c, Block *b) {
@@ -302,8 +435,36 @@ void ergo_free(void *p) {
     if (c->cls == LARGE_CLASS) {
         size_t len = c->u.map_len;
         HEAP(stats.live_bytes) -= len - CHUNK_HDR;
-        HEAP(stats.mapped_bytes) -= len;
-        (void)ergo_sys_munmap(c, len);
+        if (len > LARGE_CACHE_MAX_LEN) {
+            HEAP(stats.mapped_bytes) -= len;
+            (void)ergo_sys_munmap(c, len);
+            return;
+        }
+        uint32_t lc = large_class_of(len);
+        ALLOC_POISON((uint8_t *)c + CHUNK_HDR, len - CHUNK_HDR);
+        Chunk *evict = NULL;
+        ergo_lock(&g_large_mu);
+        while (g_large_bytes + len > LARGE_CACHE_MAX_BYTES && g_large_lru_tail != NULL) {
+            Chunk *v = g_large_lru_tail;
+            large_lru_remove(v);
+            large_bin_remove(v->cap, v);
+            g_large_bytes -= v->u.map_len;
+            v->next = evict;
+            evict = v;
+        }
+        c->cap = (uint16_t)lc;
+        large_bin_push(lc, c);
+        large_lru_push(c);
+        g_large_bytes += len;
+        ergo_unlock(&g_large_mu);
+        while (evict != NULL) {
+            Chunk *next = evict->next;
+            size_t vlen = evict->u.map_len;
+            ALLOC_UNPOISON((uint8_t *)evict + CHUNK_HDR, vlen - CHUNK_HDR);
+            HEAP(stats.mapped_bytes) -= vlen;
+            (void)ergo_sys_munmap(evict, vlen);
+            evict = next;
+        }
         return;
     }
     size_t bs = class_size(c->cls);
@@ -363,6 +524,9 @@ int64_t ergo_alloc_reading(void) {
             b = next;
         }
     }
+    ergo_lock(&g_large_mu);
+    n += (uint64_t)g_large_bytes;
+    ergo_unlock(&g_large_mu);
     return (int64_t)n;
 }
 
@@ -376,6 +540,23 @@ void ergo_alloc_give_back(void) {
             (void)ergo_sys_give_pages((uint8_t *)c + ALLOC_PAGE, CHUNK_GIVEN);
             c->bare = 1u;
         }
+    }
+    ergo_lock(&g_large_mu);
+    Chunk *drain = g_large_lru_head;
+    g_large_lru_head = NULL;
+    g_large_lru_tail = NULL;
+    for (uint32_t i = 0u; i < LARGE_CLASS_COUNT; i++) {
+        g_large_bins[i] = NULL;
+    }
+    g_large_bytes = 0u;
+    ergo_unlock(&g_large_mu);
+    while (drain != NULL) {
+        Chunk *next = drain->next;
+        size_t len = drain->u.map_len;
+        ALLOC_UNPOISON((uint8_t *)drain + CHUNK_HDR, len - CHUNK_HDR);
+        h->stats.mapped_bytes -= len;
+        (void)ergo_sys_munmap(drain, len);
+        drain = next;
     }
 }
 
