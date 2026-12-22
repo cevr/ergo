@@ -110,6 +110,7 @@
       "killers": [
         "std/cache:law:ModelAgrees"
       ]
-    }
+    },
+    {"name":"c1-waiter-loads-too","origin":"wf10 std-spike C1","file":"std/cache/cache.ergo","from":"\t\tcase option.Some[loading] as l:\n\t\t\t(waiting{done: l.Value.done}, u)","to":"\t\tcase option.Some[loading] as l:\n\t\t\t(loader[K, V]{id: l.Value.id, done: queue.New[int](0), gone: []leaving[K, V]{}}, u)","rule":"stdlib.md cache 4: while one Get runs the lookup of a key, the others wait for it. The law OneLookupAtOnce sees it when Go's scheduler overlaps the Gets; the explore leg of examples/lru (ThreeTasksShareOneLookup, dfs, one preemption) finds it in every run.","killers":["examples:lru"]}
   ]
 }

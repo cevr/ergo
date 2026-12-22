@@ -650,6 +650,7 @@ let sentRefused = 2
 func startMain(m mut Machine, fi int, args []V) {
 	m.fiberNames = hosttapeNewFibers()
 	m.tapeCur.hosttapeNewRun()
+	m.tapeTurn = hosttapeFirstTurn(m.tapeCur)
 	m.main = spawn(m, fi, args)
 	if m.queue.Len() == 0 {
 		m.end = m.ended[m.ended.Len()-1].r
@@ -742,7 +743,7 @@ func fiberTurns(m mut Machine) option.Option[(string, []V)] {
 				m.queue = m.queue.Append(fb)
 				m.Waited = m.Waited + 1
 				m.idle = if m.waited && !m.moved && m.Steps == s0 { m.idle + 1 } else { 0 }
-				if m.idle >= m.queue.Len() && timelineWake(m) {
+				if m.idle >= m.queue.Len() && (timelineWake(m) || hosttapeLetGo(m)) {
 					m.idle = 0
 				} else if m.idle >= m.queue.Len() {
 					m.end = defect(asleep)
@@ -1752,6 +1753,9 @@ func waits(name string) bool {
 	if actorParks(name) {
 		return true
 	}
+	if execmemWaits(name, 1) {
+		return true
+	}
 	name == fiberExploreGet || name == fiberExploreSet || name == "ergo_task_join" || name == "ergo_task_stop_join" || name == "ergo_set_join" || name == "ergo_timeline_wait" || name == "ergo_timeline_advance" || name == "ergo_queue_push" || name == "ergo_queue_pop" || name == "ergo_deadline_pop" || name == "ergo_script_call" || name == "ergo_script_wait_call"
 }
 
@@ -1782,6 +1786,9 @@ func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defec
 	}
 	if name == "ergo_deadline_pop" {
 		return try timelinePopWaitOn(m, args, ticket)
+	}
+	if execmemWaits(name, 1) {
+		return execmemWaitOn(m, args, ticket)
 	}
 	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
 	let c = try handleRefCell(m, args[0], name)

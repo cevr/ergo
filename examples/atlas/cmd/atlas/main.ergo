@@ -12,6 +12,7 @@ import github.com/cevr/ergo/modules/atlas/api/apimcp
 import github.com/cevr/ergo/modules/atlas/api/serve
 import github.com/cevr/ergo/modules/atlas/credential/opencode
 import github.com/cevr/ergo/modules/atlas/handle
+import kernelworker github.com/cevr/ergo/modules/atlas/kernel/worker
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/sqlite
 import github.com/cevr/ergo/modules/atlas/unitrun
@@ -24,6 +25,7 @@ import mcp/stdio
 import option
 import os
 import os/host
+import pace
 import rand
 import scope
 import signal
@@ -365,6 +367,56 @@ func restartDrillCommand() Command {
 		Help:  "starts `work JOB`, kills it with SIGKILL once it is mid-work, starts it again (the boot resumes JOB and it finishes), starts it a third time (nothing runs twice), and prints how many times JOB was settled.",
 		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 			try runRestartDrill(e.Process, e.Store, e.Parsed)
+		},
+	}
+}
+
+// servedCellMark is what the drill's kernel worker is given and nothing else holds.
+func servedCellMark() string { "marked-by-the-worker-process" }
+
+// runServedCellDrill runs the drill, or (`worker MARK`) the kernel worker its daemon starts: the scripted VM marked MARK, on this process's standard input and output.
+func runServedCellDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let rest = e.Parsed.Rest
+	if rest.Len() == 3 && rest[1] == "worker" {
+		with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), kernelworker.VM: drill.NewServedCellVM(rest[2]), pace.Pacing: pace.NewAtEdges(int64(16 << 20)) } {
+			kernelworker.Serve("", "")
+		}
+		return
+	}
+	if rest.Len() != 1 || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
+		return failExit(2, "usage: atlas --store PATH served-cell-drill CONTROL")
+	}
+	let exe = e.Process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas served-cell-drill: cannot find its own executable")
+	}
+	let cwd = e.Process.Getwd() catch {
+	case os.NoWorkdir:
+		return failExit(1, "atlas served-cell-drill: no working directory")
+	}
+	let env = e.Process.Environ()
+	let mut pass = exec.PathOf(env)
+	match env.Get("ATLAS_NOW") {
+	case option.Some[string] as now:
+		pass["ATLAS_NOW"] = now.Value
+	case option.None:
+	}
+	let run = exec.NewHost().InheritEnv(pass)
+	let files = fs.NewHost()
+	let rig = drill.ServedCellRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: rest[0], Dir: "\(cwd)/served-cell", Mark: servedCellMark()}
+	drill.ServedCellDrill(run, run, rig, func(texts Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(files, texts) }, io.NewHost().Println) catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas served-cell-drill: \(f.Stage): \(f.Reason)")
+	}
+}
+
+func servedCellDrillCommand() Command {
+	Command{
+		Name:  "served-cell-drill",
+		Usage: "atlas --store PATH served-cell-drill CONTROL [worker MARK]",
+		Help:  "runs `serve --control` and one unit whose scripted implementor evaluates a kernel cell: prints the cell's worker as the daemon's supervision tree names it, the cell's answer, and what the tree runs once a cutover drained it; no model gateway is called. worker MARK is the kernel worker that daemon starts.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runServedCellDrill(e)
 		},
 	}
 }

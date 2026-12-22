@@ -8,4 +8,4 @@
 unit call
 sizes 20000 220000
 args bench {n}
-control benchmarks/apifirst/mcp/control
+control benchmarks/rivals/go/apifirst/mcp/control

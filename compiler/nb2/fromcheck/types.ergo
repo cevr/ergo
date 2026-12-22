@@ -119,6 +119,10 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		// A row as a type argument (of a row variable): rowArg of its members.
 		let mut ts = []int{}
 		for o in capMembers(s, t) {
+			// A token capability is no field of the bundle (tokens.ergo).
+			if tokensIn(pb, at, s, o) {
+				continue
+			}
 			for x in rowElems(pb, try typeIn(pb, at, o, subst)) {
 				if !slices.Contains(ts, x) {
 					ts = ts.Append(x)

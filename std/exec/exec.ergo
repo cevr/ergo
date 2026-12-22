@@ -976,10 +976,12 @@ type execHostStarts {
 
 	// HostStartWritesEachSink: a ToFile sink is emptied first and then
 	// written, or written after what it holds with Append, and a Discard
-	// sink is the null device.
+	// sink is the null device. The text goes on standard input, so the law
+	// holds for every text: an argument is read as a path by the test
+	// Host's confine, and "/" would be Denied.
 	law HostStartWritesEachSink(text string) {
 		let h = execHost()
-		let t = strings.ReplaceAll(text, "\x00", "") + "x"
+		let t = text + "x"
 		let wrote = execSinkWrite(h, "out", t, false) == 0 && execSinkWrite(h, "out", t, false) == 0 && execSinkWrite(h, "out", t, true) == 0
 		let read = h.Run(New("/bin/cat", []string{"out"})) catch {
 		case NotFound, Denied, Failed:
@@ -1025,10 +1027,11 @@ let execOnTestStarts = context needs os.TestAmbient { execHostStarts: execTestSt
 
 func execHost(p execTestStarts) Host { p.h }
 
-// execSinkWrite has h's sh write text to the file at path, emptied first
-// unless appends: the program's status, or -1 when it did not start.
+// execSinkWrite has h's cat write text, its standard input, to the file at
+// path, emptied first unless appends: the program's status, or -1 when it
+// did not start.
 func execSinkWrite(h Host, path string, text string, appends bool) int {
-	let p = h.Start(New("/bin/sh", []string{"-c", "printf '%s' \"$1\"", "sh", text}), Streams{Stdout: ToFile{Path: path, Append: appends}, Stderr: Discard}) catch {
+	let p = h.Start(Command{..New("/bin/cat", []string{}), Stdin: text}, Streams{Stdout: ToFile{Path: path, Append: appends}, Stderr: Discard}) catch {
 	case NotFound, Denied, Failed:
 		return -1
 	}

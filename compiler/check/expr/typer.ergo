@@ -12,6 +12,7 @@ import compiler/syntax
 import dense
 import option
 import slices
+import strings
 
 // Want is what an expression's context tells it: nothing (a constant
 // takes its default type), a type it is assigned to (a constant of a
@@ -355,8 +356,8 @@ func pnode(k Pkg, file int, x dense.ID[syntax.Node]) dense.ID[store.PNode] { bin
 
 // instanceValue is the type of the instance value F[T…] of the generic
 // function F of the package or of an import (cmp.Compare[string] passed
-// to slices.SortFunc), its type arguments all written: F's signature at
-// them, recorded with its instance as a call's is (the Go checker's
+// to slices.SortFunc), its type and row arguments all written: F's
+// signature at them, recorded with its instance as a call's is (the Go checker's
 // Info.Instances at F's name); none for any other index expression
 // (checker ask 21).
 func instanceValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ie syntax.IndexExpr) option.Option[dense.ID[store.TKey]] {
@@ -387,19 +388,18 @@ func instanceValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 		return option.None
 	}
 	let n = syntax.Len(ie.Indices)
-	if n == 0 || n != f.Params.Len() || n != f.Rows.Len() {
+	if n == 0 || f.Params.Len() == 0 || f.Params.Len() != f.Rows.Len() || instanceArgsRefused(s, k, t, x, head, f, ie) {
 		return option.None
-	}
-	for r in f.Rows {
-		if r {
-			return option.None
-		}
 	}
 	let env = envOf(*s, k, *t)
 	let mut args = []dense.ID[store.TKey]{}
 	for i in 0..n {
-		let a = types.Resolve(s, env, syntax.Item(tr, ie.Indices, i))
-		if isInvalidT(*s, a) {
+		// A row parameter takes a row (noExit[S, E, D, F] at the row F of
+		// the function in hand), as a call's written argument does (the Go
+		// checker's explicit: rowArg).
+		let (isRow, isUses) = writtenSlot(f, i)
+		let a = types.ResolveArg(s, env, syntax.Item(tr, ie.Indices, i), isRow, isUses)
+		if isInvalidT(*s, a) || isRow && hasInvalidT(*s, a, 0) {
 			return option.None
 		}
 		args = args.Append(a)
@@ -408,6 +408,176 @@ func instanceValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	let named = if hk == syntax.KSelectorExpr { syntax.SelectorExprOf(tr, head).Sel } else { head }
 	t.Insts = t.Insts.Append(Inst{At: pnode(k, t.file, named), Args: args, Fn: t.fn, Call: pnode(k, t.file, x), Callee: f, FromWant: []bool{}})
 	some(ownShown(s, f, store.TSubst(s, f.Sig, args)))
+}
+
+// instanceArgsRefused is whether the arguments an instance value of f
+// writes are refused, with the Go checker's diagnostic: their count is not
+// f's (call.go explicit, expr.go needValue), a row stands for a type
+// parameter (typExpr), or a row parameter's element is a parameter of
+// another kind or no error type or capability (rowElem). A name that names
+// nothing is reported where it is typed.
+func instanceArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], head dense.ID[syntax.Node], f Fn, ie syntax.IndexExpr) bool {
+	let p = k.Parsed[t.file]
+	let n = syntax.Len(ie.Indices)
+	if n != f.Params.Len() {
+		let why = if n > f.Params.Len() {
+			"\(syntax.SourceOf(p)[syntax.NodePos(p, head):syntax.NodeEnd(p, head)]) takes \(f.Params.Len()) type arguments, not \(n)"
+		} else {
+			"this expression leaves type parameters unwritten, which only a call infers; write every type argument, call it or write a function literal"
+		}
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: why})
+		return true
+	}
+	let env = envOf(*s, k, *t)
+	let pnames = ownParams(k, *t)
+	for i in 0..n {
+		let (isRow, isUses) = writtenSlot(f, i)
+		let arg = syntax.Item(p.Tree, ie.Indices, i)
+		let leaves = assignOrLeaves(p, arg)
+		if !isRow {
+			if leaves.Len() > 1 {
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: arg, Code: "S108", Message: "a row A | B is the argument of a row parameter; here a type is expected"})
+				return true
+			}
+			continue
+		}
+		for leaf in leaves {
+			let lt = types.Resolve(s, env, leaf)
+			if isWiredNode(p, leaf) || hasInvalidT(*s, lt, 0) {
+				continue
+			}
+			if store.KindOfType(*s, lt) == store.KParam && t.fn >= 0 {
+				let j = store.ArgOf(*s, lt)
+				let (row, uses) = writtenSlot(k.Fns[t.fn], j)
+				if row && uses == isUses {
+					continue
+				}
+				let is = if !row { "a type" } else if uses { "a capability row" } else { "an error row" }
+				let wants = if isUses { "a capability row" } else { "an error row" }
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: leaf, Code: "S108", Message: "\(pnames[j]) is \(is) parameter, used here as \(wants)"})
+				return true
+			}
+			let ok = if isUses { checkCapTypeElem(s, k, t, pnames, leaf, lt) } else { checkErrorTypeElem(s, k, t, pnames, leaf, lt) }
+			if !ok {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// InstanceValuesAreTypedAtTheirArguments: an instance value's type is the
+// callee's signature at the written arguments, each a closed type or row
+// or a type or row parameter of the enclosing function, and its instance
+// is recorded at them, wherever the value stands: an argument, a record's
+// field or a let; an argument that names nothing leaves it untyped. The
+// reference is the parameter want, whose type the
+// source writes out at the same arguments.
+law InstanceValuesAreTypedAtTheirArguments(a int, b int, f int, place int) {
+	let closed = []string{"int", "S", "[]string", "T", "[]S"}
+	let rows = []string{"E", "Bad", "Bad | Worse", "Missing"}
+	let ta = closed[(a%5+5)%5]
+	let tb = closed[(b%5+5)%5]
+	let tf = rows[(f%4+4)%4]
+	let at = "[\(ta), \(tb), \(tf)]"
+	let use = []string{"take\(at)(pick\(at))", "let _ = Held\(at){Run: pick\(at)}\n\t0", "let _ = pick\(at)\n\t0"}[(place%3+3)%3]
+	let src = "type Bad {}\n\ntype Worse {}\n\n" +
+		"type Held[A, B, F] { Run func(a A, b B, g func() int fails F) int fails F }\n\n" +
+		"func pick[A, B, F](a A, b B, g func() int fails F) int fails F { try g() }\n\n" +
+		"func take[A, B, F](f func(a A, b B, g func() int fails F) int fails F) int { 0 }\n\n" +
+		"func outer[E, S, T](want func(a \(ta), b \(tb), g func() int fails \(tf)) int fails \(tf), e func() int fails E, s S, t T) int {\n\tlet _ = want\n\t\(use)\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut want option.Option[dense.ID[store.TKey]] = option.None
+	let mut got option.Option[dense.ID[store.TKey]] = option.None
+	let mut inst option.Option[dense.ID[store.TKey]] = option.None
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		let kind = syntax.KindOf(tr, x)
+		let value = kind == syntax.KIndexExpr && types.NameText(files[0].Parsed, syntax.IndexExprOf(tr, x).X) == "pick"
+		if !value && !(kind == syntax.KIdent && types.NameText(files[0].Parsed, x) == "want") {
+			continue
+		}
+		let node = bind.PNodeOf(ps, 0, x)
+		for e in t.Entries {
+			if e.At == node && value {
+				got = some(e.T)
+			} else if e.At == node {
+				want = some(e.T)
+			}
+		}
+		for e in t.Insts {
+			if value && e.Call == node {
+				inst = some(store.TSubst(&s, e.Callee.Sig, e.Args))
+			}
+		}
+	}
+	if tf == "Missing" {
+		return !isSome(got) && !isSome(inst)
+	}
+	isSome(want) && got == want && inst == want && t.LookupDiags.Len() == 0 && t.Diags.Len() == 0 && t.ExactDiags.Len() == 0
+}
+
+// InstanceArgsAreRefusedAsWritten: a count that is not the callee's, and an
+// argument of another kind than its parameter's, is the Go checker's
+// diagnostic at the value or the argument, once, and the value is untyped.
+// The argument drawn stands among good ones, in an error row's slot or a
+// capability row's, a slot that pick's own rows write or that stands only
+// in the named type of its parameter (noExit's F, in actor.Actor).
+law InstanceArgsAreRefusedAsWritten(form int, first bool, uses bool, named bool) {
+	let good = if uses { "Reads" } else { "Bad" }
+	let bad = []string{"int", "[]Bad", "S", if uses { "E" } else { "R" }, "Bad | Worse", "few", "many"}[(form%7+7)%7]
+	let noun = if uses { "a capability row" } else { "an error row" }
+	let notElem = if uses { " is not a capability" } else { " is not an error type" }
+	// A slice type is an argument alone; it does not parse in a row.
+	let row = if first && bad != "[]Bad" { "\(good) | " } else { "" }
+	let (args, at, want) = match bad {
+	case "few":
+		("int", "pick[int]", "S108 this expression leaves type parameters unwritten")
+	case "many":
+		("int, \(good), int", "pick[int, \(good), int]", "S108 pick takes 2 type arguments, not 3")
+	case "Bad | Worse":
+		("Bad | Worse, \(good)", "Bad | Worse", "S108 a row A | B is the argument of a row parameter")
+	case "S":
+		("int, \(row)S", "S]", "S108 S is a type parameter, used here as \(noun)")
+	case "E":
+		("int, \(row)E", "E]", "S108 E is an error row parameter, used here as \(noun)")
+	case "R":
+		("int, \(row)R", "R]", "S108 R is a capability row parameter, used here as \(noun)")
+	case _:
+		("int, \(row)\(bad)", "\(bad)]", "S104 \(bad)\(notElem)")
+	}
+	let clause = if uses { "needs" } else { "fails" }
+	let pick = if named {
+		"type Box[A, F] { At A, Run func() int \(clause) F }\n\nfunc pick[A, F](b Box[A, F]) int { 0 }\n\n"
+	} else {
+		"func pick[A, F](a A, g func() int \(clause) F) int \(clause) F { 0 }\n\n"
+	}
+	let src = "type Bad {}\n\ntype Worse {}\n\ntype Reads { Read() int }\n\n" +
+		pick +
+		"func outer[S, E, R](s S, e func() int fails E, r func() int needs R) int {\n\tlet _ = pick[\(args)]\n\t0\n}\n"
+	let text = "pick[\(args)]"
+	let offset = strings.LastIndex(src, text) + strings.Index(text, at)
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut seen = 0
+	for d in t.LookupDiags {
+		if strings.HasPrefix("\(d.Code) \(d.Message)", want) && syntax.NodePos(files[0].Parsed, d.At) == offset {
+			seen = seen + 1
+		}
+	}
+	assert seen == 1
+	assert t.LookupDiags.Len() == 1 && t.Diags.Len() == 0
+	t.Insts.Len() == 0
 }
 
 // bareGenericUnitVariant is the type of the value Name[Args] when Name
@@ -1314,7 +1484,6 @@ func tupleCase(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], t
 func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl syntax.FuncLit, w Want) option.Option[dense.ID[store.TKey]] {
 	let asked = t.inferring
 	t.inferring = option.None
-	let byInference = isSome(asked)
 	let freeAsked = match asked {
 	case option.Some{Value: v}:
 		v
@@ -1323,7 +1492,8 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	}
 	let sig0 = types.Resolve(s, types.WithOwnParams(envOf(*s, k, *t)), fl.Type)
 	let (fillSig, omitted) = funcLitParamTypes(s, k, t, at, fl, w)
-	let sig = if (isInvalidT(*s, sig0) || byInference) && omitted {
+	// An unwritten parameter type is its context's, so its body is checked.
+	let sig = if omitted {
 		match fillSig {
 		case option.Some{Value: fs}:
 			fs
@@ -1340,7 +1510,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	// yieldingBlock).
 	// With them fixed, they are the expected type's (sig.Results =
 	// expected.Results).
-	let unwritten = byInference && omitted && ok && !writesResults(k.Parsed[t.file], fl.Type)
+	let unwritten = omitted && ok && !writesResults(k.Parsed[t.file], fl.Type)
 	let resultFree = unwritten && freeAsked
 	let expectedRes = if unwritten && !freeAsked { expectedResult(*s, w) } else { option.None }
 	let outer = t.res
@@ -1451,6 +1621,26 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 		false
 	}
 	some(store.TSigWith(s, ops[0:n-3], res, errT, useT, defects))
+}
+
+// UntypedParameterTakesItsContextsType: a function literal's parameter
+// with no written type has the type the literal's context gives it, in a
+// record's field and in a plain call's argument, and an unwritten result
+// is the context's too, so the body is checked: a match over the parameter
+// that leaves a variant out is S103, one that names each is no finding
+// (call.go funcLit). Drawn: the context, the result written or not, and
+// the arms.
+law UntypedParameterTakesItsContextsType(n int) {
+	let d = (n%8 + 8) % 8
+	let field = d/4 == 0
+	let res = if d%2 == 0 { "" } else { " string" }
+	let short = (d/2)%2 == 0
+	let last = if short { "" } else { "\tcase locked as l:\n\t\tl.Slug\n" }
+	let open = if field { "func use() plain { plain{Status: " } else { "func use() string { run(" }
+	let before = "type gone { Slug string }\ntype locked { Slug string }\ntype both = gone | locked\ntype plain { Status func(f both) string }\n\nfunc run(status func(f both) string) string { status(gone{Slug: \"a\"}) }\n\n" + open + "func(f)\(res) {\n\t"
+	let src = before + "match f {\n\tcase gone as g:\n\t\tg.Slug\n\(last)\t}\n}" + if field { "} }\n" } else { ") }\n" }
+	let want = if short { "\(before.Len()) S103 this match is not total: no case handles locked; name every variant or add case _ (rows.md, Totality 2)" } else { "" }
+	typerDiags(src) == want
 }
 
 // LiteralFailsRowIsNotAssumed: a function literal's unwritten fails
@@ -2961,10 +3151,18 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			// a type and typed as no expression (the Go checker's
 			// typExpr records none); a fieldless record's name, both at
 			// once, is not typed either.
+			// A row A | B that names a type is read by its elements.
 			for i in 0..syntax.Len(ie.Indices) {
-				let ix = syntax.Item(tr, ie.Indices, i)
-				if !namesBare(s, k, t, ix) && (isSome(xt) || !namesType(s, k, *t, ix)) {
-					expr(s, k, t, ix, Unsure)
+				let arg = syntax.Item(tr, ie.Indices, i)
+				let leaves = assignOrLeaves(k.Parsed[t.file], arg)
+				let mut row = false
+				for leaf in leaves {
+					row = row || leaves.Len() > 1 && !isSome(xt) && namesType(s, k, *t, leaf)
+				}
+				for ix in if row { leaves } else { []dense.ID[syntax.Node]{arg} } {
+					if !namesBare(s, k, t, ix) && (isSome(xt) || !namesType(s, k, *t, ix)) {
+						expr(s, k, t, ix, Unsure)
+					}
 				}
 			}
 		}

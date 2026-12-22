@@ -1,0 +1,29 @@
+// Package shelf is a Depot that holds nothing: enough for cmd/depot to bind.
+
+import depot/depot
+import option
+
+// Shelf is the empty depot.
+type Shelf {} implements depot.Depot
+
+func Fetch(_ Shelf, spec string, _ depot.FetchHow) depot.Entry fails depot.BadSpec {
+	if spec == "" {
+		return depot.BadSpec{Spec: spec}
+	}
+	depot.Entry{Spec: spec, Path: "/shelf/" + spec}
+}
+
+func List(_ Shelf, _ depot.ListHow) []depot.Entry { []depot.Entry{} }
+
+func Remove(_ Shelf, spec string) depot.Entry fails depot.BadSpec | depot.NotCached { return depot.NotCached{Spec: spec} }
+
+func Clean(_ Shelf, how depot.CleanHow) []depot.Entry fails depot.NothingChosen {
+	if !how.All && how.Days == option.None && how.MaxSize == option.None {
+		return depot.NothingChosen
+	}
+	[]depot.Entry{}
+}
+
+func Path(_ Shelf, spec string) string fails depot.BadSpec | depot.NotCached { return depot.NotCached{Spec: spec} }
+
+func Tune(_ Shelf, how depot.TuneHow, _ depot.Order, _ option.Option[depot.Order]) int { how.Tries }
