@@ -256,6 +256,60 @@ static void alarms_deadline(const char *step, void *token, int64_t d) {
     ergo_handle_drop(k);
 }
 
+/* Wait on a task a stop ended that was not the waiter's: the stop is
+   raised in the waiter, whose own task then ends stopped, and nothing
+   after the Wait runs. The stop is an alarm's, or a third task's stop of
+   the task that started the target. */
+static void *alarms_wait_target;
+static int64_t alarms_wait_went_on;
+
+static int64_t alarms_waiter(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    struct { int64_t status; int64_t e; } x;
+    ergo_task_join(alarms_wait_target);
+    ergo_task_exit(&x, alarms_wait_target, 8u);
+    alarms_wait_went_on += 1;
+    *(int64_t *)out = 7;
+    return 0;
+}
+
+static int64_t alarms_starter(void *clo, const void *arg, void *out) {
+    alarms_wait_target = alarms_spawn(alarms_parked, 0);
+    return alarms_parked(clo, arg, out);
+}
+
+static int64_t alarms_exit_status(void *k) {
+    struct { int64_t status; int64_t e; } x;
+    ergo_task_join(k);
+    ergo_task_exit_contained(&x, k, 8u);
+    return x.status;
+}
+
+static void alarms_wait_laws(void *host) {
+    alarms_step = "a Wait on a task its alarm stops";
+    alarms_wait_target = alarms_spawn(alarms_parked, 0);
+    void *a = ergo_task_alarm_arm(host, alarms_wait_target, 1000000);
+    void *w = alarms_spawn(alarms_waiter, 0);
+    LAW("AWaitRaisesTheAlarmsStop", alarms_exit_status(w) == 3 && alarms_wait_went_on == 0);
+    ergo_handle_drop(a);
+    ergo_handle_drop(w);
+    ergo_handle_drop(alarms_wait_target);
+    alarms_step = "a Wait on a task its starter's stop ends";
+    alarms_wait_target = NULL;
+    void *s = alarms_spawn(alarms_starter, 0);
+    while (alarms_wait_target == NULL) {
+        ergo_yield();
+    }
+    w = alarms_spawn(alarms_waiter, 0);
+    ergo_yield();
+    ergo_task_stop_join(s);
+    LAW("AWaitRaisesAnyStop", alarms_exit_status(w) == 3 && alarms_wait_went_on == 0);
+    ergo_handle_drop(s);
+    ergo_handle_drop(w);
+    ergo_handle_drop(alarms_wait_target);
+}
+
 static void *alarms_kept;
 
 static void alarms_deadline_main(void *arg) {
@@ -266,6 +320,7 @@ static void alarms_deadline_main(void *arg) {
     alarms_deadline("the host's clock, 1ms", host, 1000000);
     alarms_deadline("the host's clock, due now", host, 0);
     alarms_deadline("a timeline, due now", line, 0);
+    alarms_wait_laws(host);
     /* The timer's reference goes with the alarm: a Cancel's and a
        settle's alarm is freed at its last drop, its deadline ahead. */
     void *k = alarms_spawn(alarms_leaf, 0);
