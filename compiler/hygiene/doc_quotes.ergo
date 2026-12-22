@@ -15,12 +15,13 @@ import strings
 let docQuotesOpen = "<!-- quote"
 
 // DocQuoteFindings reports each quoted block of one document that is not
-// the text its marker names, by line. read gives a repository file's text,
-// none when there is no such file. With within, every fenced block of the
-// document is a quote, and of a file under that folder; "" leaves a block
-// with another marker, or none, to its own rule. A document that quotes
-// nothing is a finding too: the rule would hold nothing.
-func DocQuoteFindings[R](file string, text string, within string, read func(path string) option.Option[string] needs R) []string needs R {
+// the text its marker names, by line. sources is the text of each file
+// DocQuoteSources names that the repository holds. With within, every
+// fenced block of the document is a quote, and of a file under that
+// folder; "" leaves a block with another marker, or none, to its own rule.
+// A document that quotes nothing is a finding too: the rule would hold
+// nothing.
+func DocQuoteFindings(file string, text string, within string, sources Map[string, string]) []string {
 	let mut out = []string{}
 	let lines = strings.Split(text, "\n")
 	let mut quotes = 0
@@ -47,7 +48,7 @@ func DocQuoteFindings[R](file string, text string, within string, read func(path
 			continue
 		}
 		quotes = quotes + 1
-		let words = strings.Fields(strings.TrimSuffix(strings.TrimPrefix(marker, docQuotesOpen), "-->"))
+		let words = docQuotesWords(marker)
 		if words.Len() == 0 || !strings.HasSuffix(marker, " -->") {
 			out = out.Append("\(file):\(start): \(strconv.Quote(marker)) is no quote marker; write <!-- quote FILE RANGES --> or <!-- quote FILE NAME... -->")
 			continue
@@ -57,7 +58,7 @@ func DocQuoteFindings[R](file string, text string, within string, read func(path
 			out = out.Append("\(file):\(start): a quote comes from \(within), not \(source)")
 			continue
 		}
-		match read(source) {
+		match sources.Get(source) {
 		case option.None:
 			out = out.Append("\(file):\(start): cannot read \(source)")
 		case option.Some{Value: src}:
@@ -73,6 +74,23 @@ func DocQuoteFindings[R](file string, text string, within string, read func(path
 		out = out.Append("\(file): quotes nothing; the rule that holds its quotes checks nothing")
 	}
 	out
+}
+
+// DocQuoteSources is the file each quote marker of text names, in order.
+func DocQuoteSources(text string) []string {
+	let mut out = []string{}
+	for line in strings.Split(text, "\n") {
+		let words = docQuotesWords(line)
+		if strings.HasPrefix(line, docQuotesOpen) && words.Len() > 0 {
+			out = slices.AppendUnique(out, words[0])
+		}
+	}
+	out
+}
+
+// docQuotesWords is what a quote marker names: its file, then its parts.
+func docQuotesWords(marker string) []string {
+	strings.Fields(strings.TrimSuffix(strings.TrimPrefix(marker, docQuotesOpen), "-->"))
 }
 
 // docQuotesText is the text parts name in src, and what is wrong with
@@ -245,8 +263,8 @@ law DocQuotesAreTheirSources(seed uint64, ranges bool) {
 	let (source, parts, block) = docQuotesCase(seed, ranges)
 	let doc = "# Doc\n\n<!-- quote examples/a.ergo \(parts) -->\n```go\n\(block)\n```\n"
 	let drifted = strings.ReplaceAll(source, "first 0", "first zero")
-	let clean = DocQuoteFindings("d.md", doc, "", func(_ string) option.Option[string] { option.Some[string]{Value: source} })
-	let found = DocQuoteFindings("d.md", doc, "", func(_ string) option.Option[string] { option.Some[string]{Value: drifted} })
+	let clean = DocQuoteFindings("d.md", doc, "", Map[string, string]{"examples/a.ergo": source})
+	let found = DocQuoteFindings("d.md", doc, "", Map[string, string]{"examples/a.ergo": drifted})
 	clean.Len() == 0 && found.Len() == 1 && strings.HasPrefix(found[0], "d.md:4: the block is not examples/a.ergo \(strings.Join(strings.Fields(parts), " ")) now")
 }
 
@@ -258,17 +276,14 @@ law DocQuotesAreTheirSources(seed uint64, ranges bool) {
 // hygiene-doc-quotes-other-folder-admitted and
 // hygiene-doc-quotes-range-past-the-end-admitted.
 law DocQuoteMarkersHoldTheirBlocks() {
-	let read = func(path string) option.Option[string] {
-		if path == "examples/a.ergo" || path == "site/a.ergo" {
-			return option.Some[string]{Value: "let A = 1\nlet B = 2\n"}
-		}
-		option.None
-	}
+	let text = "let A = 1\nlet B = 2\n"
+	let sources = Map[string, string]{"examples/a.ergo": text, "site/a.ergo": text}
 	let whole = "<!-- quote examples/a.ergo -->\n```go\nlet A = 1\nlet B = 2\n```\n"
 	let one = func(marker string) []string {
-		DocQuoteFindings("d.md", whole+marker+"\n```go\nlet A = 1\n```", "examples/", read)
+		DocQuoteFindings("d.md", whole+marker+"\n```go\nlet A = 1\n```", "examples/", sources)
 	}
 	let own = "d.md:7: a code block that is no quote; write <!-- quote FILE NAME... --> above it"
+		slices.Equal(DocQuoteSources(whole+"<!-- shows b -->\n<!-- quote site/a.ergo A B -->\n"+whole), []string{"examples/a.ergo", "site/a.ergo"}) &&
 		slices.Equal(one("<!-- quote examples/a.ergo A -->"), []string{}) &&
 		slices.Equal(one("<!-- quote examples/a.ergo 1 -->"), []string{}) &&
 		slices.Equal(one("<!-- shows examples/a -->"), []string{own}) &&
@@ -276,7 +291,7 @@ law DocQuoteMarkersHoldTheirBlocks() {
 		slices.Equal(one("<!-- quote examples/b.ergo A -->"), []string{"d.md:6: cannot read examples/b.ergo"}) &&
 		slices.Equal(one("<!-- quote examples/a.ergo C -->"), []string{"d.md:6: examples/a.ergo declares no C"}) &&
 		slices.Equal(one("<!-- quote examples/a.ergo 1-3 -->"), []string{"d.md:6: examples/a.ergo has 2 lines and no range \"1-3\" (N, N-M, N< or N-M<)"}) &&
-		slices.Equal(DocQuoteFindings("d.md", whole+"<!-- shows examples/a -->\n```go\nx\n```\n", "", read), []string{}) &&
-		slices.Equal(DocQuoteFindings("d.md", whole+"<!-- quote examples/a.ergo A -->\n\nprose", "", read), []string{"d.md:6: a quote marker with no code block right below it"}) &&
-		slices.Equal(DocQuoteFindings("d.md", "prose", "", read), []string{"d.md: quotes nothing; the rule that holds its quotes checks nothing"})
+		slices.Equal(DocQuoteFindings("d.md", whole+"<!-- shows examples/a -->\n```go\nx\n```\n", "", sources), []string{}) &&
+		slices.Equal(DocQuoteFindings("d.md", whole+"<!-- quote examples/a.ergo A -->\n\nprose", "", sources), []string{"d.md:6: a quote marker with no code block right below it"}) &&
+		slices.Equal(DocQuoteFindings("d.md", "prose", "", sources), []string{"d.md: quotes nothing; the rule that holds its quotes checks nothing"})
 }
