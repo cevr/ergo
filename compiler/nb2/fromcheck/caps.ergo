@@ -3285,8 +3285,8 @@ func derivedFail(pb mut Pb, fb mut Fb, plan derivedPlan, pt int, k int, res int)
 // derivedFault is a value of the failure type t drawn with Draw on field,
 // in the Go route's order (goFaultExpr): a bool draw(2) == 1, a string
 // one of "", "a", "err" by draw(3), an integer draw(5), a float draw(3),
-// a record (to depth 3) each field in order; any other type its zero. A
-// union is refused.
+// a record (to depth 3) and a tuple each field in order, a union as
+// derivedFaultUnion draws it; any other type its zero.
 func derivedFault(pb mut Pb, fb mut Fb, plan derivedPlan, field int, a int, g int, t int, depth int) int fails Refused {
 	let tt = pb.tab.Types[t]
 	let u64 = mir.Int(&pb.tab, 8, false)
@@ -3316,10 +3316,10 @@ func derivedFault(pb mut Pb, fb mut Fb, plan derivedPlan, field int, a int, g in
 		return x
 	}
 	if tt.Kind == mir.KUnion {
-		return refuse("derived provider: a failure of a union type \(tt.Name) (its drawn value)")
+		return try derivedFaultUnion(pb, fb, plan, field, a, g, t, depth)
 	}
 	let x = newLocal(fb, t)
-	if (tt.Kind == mir.KRecord || tt.Kind == mir.KTuple) && tt.Fields.Len() > 0 && depth < 3 {
+	if tt.Fields.Len() > 0 && (tt.Kind == mir.KTuple || (tt.Kind == mir.KRecord && depth < 3)) {
 		let mut xs = []int{}
 		for f in tt.Fields {
 			xs = xs.Append(try derivedFault(pb, fb, plan, field, a, g, f.T, depth+1))
@@ -3329,6 +3329,233 @@ func derivedFault(pb mut Pb, fb mut Fb, plan derivedPlan, field int, a int, g in
 	}
 	emit(fb, ins(mir.OZero, x, -1, -1, -1))
 	x
+}
+
+// derivedFaultUnion is derivedFault's value of the union type t, as the
+// Go route builds it: Draw below the count of its variants picks one, in
+// their declared order, whose value is drawn next, one depth down. A
+// union of one variant and any union from depth 3 draw no pick and hold
+// the first; a pick of no variant is a defect, as the evaluated Go route's
+// index past the variants is.
+func derivedFaultUnion(pb mut Pb, fb mut Fb, plan derivedPlan, field int, a int, g int, t int, depth int) int fails Refused {
+	let vs = pb.tab.Types[t].Variants
+	let out = newLocal(fb, t)
+	if vs.Len() == 0 {
+		emit(fb, ins(mir.OZero, out, -1, -1, -1))
+		return out
+	}
+	if depth >= 3 || vs.Len() == 1 {
+		let v = try derivedFault(pb, fb, plan, field, a, g, vs[0], depth+1)
+		emit(fb, ins(mir.OVariant, out, v, 0, -1))
+		return out
+	}
+	let d = try derivedDraw(pb, fb, plan, field, a, g, vs.Len())
+	let done = newLabel(fb)
+	for i, vt in vs {
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, d, constInt(fb, mir.Int(&pb.tab, 8, false), i), mir.BEq))
+		let hit = newLabel(fb)
+		let miss = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, c, hit, miss))
+		label(fb, hit)
+		let v = try derivedFault(pb, fb, plan, field, a, g, vt, depth+1)
+		emit(fb, ins(mir.OVariant, out, v, i, -1))
+		jump(fb, done)
+		label(fb, miss)
+	}
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "derived provider: Draw answered no variant of \(pb.tab.Types[t].Name) (\(vs.Len()) variants)"), -1, -1))
+	label(fb, done)
+	out
+}
+
+// capsFaultStd is std testing of a wrapping derived provider whose Wrap
+// always injects failure 0 and whose Draw is a tape: a generator's state,
+// the draws made of it, each draw's bound folded in order, and 1 when a
+// draw below 4 (a union of four's pick, no other's) answers 4.
+let capsFaultStd = "import sync\n\ntype Of[T] {}\n\ntype NoArgs {}\n\ntype Tape {\n\tLog() sync.Ref[[]int],\n}\n\ntype FaultOp[A, G] { op string, faults []string, log sync.Ref[[]int] }\n\nfunc NewFaultOp[A, G](op string, faults []string) FaultOp[A, G] needs Tape {\n\tFaultOp[A, G]{op: op, faults: faults, log: Tape.Log()}\n}\n\nfunc Wrap[A, G, T, E](r FaultOp[A, G], inner func() T fails E, failWith func(idx int) T fails E) T fails E {\n\tif r.log.Get()[0] < 0 {\n\t\treturn try inner()\n\t}\n\ttry failWith(0)\n}\n\nfunc Draw[A, G](r FaultOp[A, G], n uint64) uint64 {\n\tlet ls = r.log.Get()\n\tlet s = (ls[0]*1103515245 + 12345) % 2147483648\n\tr.log.Set([]int{s, (ls[1]*131 + int(n) + 7) % 1000003, ls[2]})\n\tif ls[2] == 1 && n == uint64(4) { n } else { uint64(s/65536) % n }\n}\n\ntype Faulty[S] derive Provider(Of[S](), Of[FaultOp](), Of[NoArgs]())\n"
+
+// capsFaultHead is the program of DerivedFaultDrawsAsTheGoRoute before
+// its drawn types: Main(k, v) is the fingerprint p0 of the failure r0
+// injected on the tape v (k 1: its picks of four are past the last),
+// folded with the tape's draws.
+let capsFaultHead = "import sync\nimport testing\n\ntype tape { log sync.Ref[[]int] } implements testing.Tape\n\nfunc Log(t tape) sync.Ref[[]int] { t.log }\n\ntype mem {} implements store\n\nfunc Put(m mem) int fails r0 { 0 }\n\ntype store {\n\tPut() int fails r0,\n}\n\nfunc mix(h int, x int) int { (h*131 + x + 7) % 1000003 }\n\nfunc Main(k int, v int) int {\n\tlet l = sync.NewRef[[]int]([]int{v, 0, k})\n\twith context { testing.Tape: tape{log: l} } {\n\t\tlet s store = testing.Faulty[store](mem)\n\t\tlet got = s.Put() catch {\n\t\tcase r0 as e:\n\t\t\tp0(e)\n\t\t}\n\t\tmix(got, l.Get()[1])\n\t}\n}\n"
+
+// capsFaultNode is a drawn type: kind 0 an int, 1 a string, 2 a bool, 3
+// []int, 4 a tuple of kids, 5 a record of kids, 6 a union of its kids.
+type capsFaultNode { kind int, kids []int }
+
+// capsFaultTape is a tape's state, the fold of its draws' bounds, whether
+// a draw below 4 answers 4, and whether one has.
+type capsFaultTape { state int, log int, past bool, broke bool }
+
+func capsFaultMix(h int, x int) int { (h*131 + x + 7) % 1000003 }
+
+// capsFaultDraw is capsFaultStd's Draw below n (0 for a pick past it).
+func capsFaultDraw(t mut capsFaultTape, n int) int {
+	t.state = (t.state*1103515245 + 12345) % 2147483648
+	t.log = capsFaultMix(t.log, n)
+	if t.past && n == 4 {
+		t.broke = true
+		return 0
+	}
+	t.state / 65536 % n
+}
+
+// capsFaultGrow appends a type drawn on t to ns, a record when rec, and
+// is its index.
+func capsFaultGrow(ns mut []capsFaultNode, t mut capsFaultTape, depth int, rec bool) int {
+	let i = (*ns).Len()
+	let full = depth > 5 || i > 16
+	let kind = if rec { 5 } else if full { capsFaultDraw(t, 4) } else { [7]int{0, 1, 4, 5, 5, 6, 6}[capsFaultDraw(t, 7)] }
+	*ns = (*ns).Append(capsFaultNode{kind: kind, kids: []int{}})
+	let count = if kind < 4 || (full && kind == 5) { 0 } else if kind == 4 { 2 } else if kind == 5 { 1 + capsFaultDraw(t, 2) } else { 1 + capsFaultDraw(t, 4) }
+	let mut kids = []int{}
+	for _ in 0..count {
+		kids = kids.Append(capsFaultGrow(ns, t, depth+1, kind == 6))
+	}
+	(*ns)[i] = capsFaultNode{kind: kind, kids: kids}
+	i
+}
+
+// capsFaultType is the source of type i of ns.
+func capsFaultType(ns []capsFaultNode, i int) string {
+	match ns[i].kind {
+	case 0:
+		"int"
+	case 1:
+		"string"
+	case 2:
+		"bool"
+	case 3:
+		"[]int"
+	case 4:
+		"t\(i)"
+	case 5:
+		"r\(i)"
+	case _:
+		"u\(i)"
+	}
+}
+
+// capsFaultOnly is whether record i of ns is the one variant of a union,
+// which declares it inline: a union of one named record is that record.
+func capsFaultOnly(ns []capsFaultNode, i int) bool {
+	for n in ns {
+		if n.kind == 6 && n.kids.Len() == 1 && n.kids[0] == i {
+			return true
+		}
+	}
+	false
+}
+
+// capsFaultFields is the fields of record i of ns, in braces.
+func capsFaultFields(ns []capsFaultNode, i int) string {
+	let mut fs = []string{}
+	for j, k in ns[i].kids {
+		fs = fs.Append("F\(j) \(capsFaultType(ns, k))")
+	}
+	"{" + strings.Join(fs, ", ") + "}"
+}
+
+// capsFaultSrc is the program of the types ns: each declared, with its
+// fingerprint p<i>, which folds the index of every node it reads.
+func capsFaultSrc(ns []capsFaultNode) string {
+	let mut out = capsFaultHead
+	for i, n in ns {
+		let mut body = "\(i)"
+		if n.kind == 0 {
+			body = "x"
+		} else if n.kind == 2 {
+			body = "if x { 1 } else { 0 }"
+		} else if n.kind < 4 {
+			body = "len(x)"
+		} else if n.kind == 4 {
+			out = out + "\ntype t\(i) (\(capsFaultType(ns, n.kids[0])), \(capsFaultType(ns, n.kids[1])))\n"
+			body = "let (a, b) = x\n\tmix(mix(\(i), p\(n.kids[0])(a)), p\(n.kids[1])(b))"
+		} else if n.kind == 5 {
+			for j, k in n.kids {
+				body = "mix(\(body), p\(k)(x.F\(j)))"
+			}
+			if !capsFaultOnly(ns, i) {
+				out = out + "\ntype r\(i) \(capsFaultFields(ns, i))\n"
+			}
+		} else {
+			let mut vs = ""
+			body = "match x {\n"
+			for j, k in n.kids {
+				vs = vs + (if j > 0 { " | " } else { "" }) + "r\(k)" + (if n.kids.Len() == 1 { capsFaultFields(ns, k) } else { "" })
+				body = body + "\tcase r\(k) as y:\n\t\tmix(\(i), p\(k)(y))\n"
+			}
+			body = body + "\t}"
+			out = out + "\ntype u\(i) = \(vs)\n"
+		}
+		out = out + "\nfunc p\(i)(x \(capsFaultType(ns, i))) int {\n\t\(body)\n}\n"
+	}
+	out
+}
+
+// capsFaultWant is the fingerprint of the value of type i the Go route
+// (goFaultExpr) draws on t at depth, or of its zero.
+func capsFaultWant(ns []capsFaultNode, t mut capsFaultTape, i int, depth int, zero bool) int {
+	let n = ns[i]
+	if n.kind == 0 {
+		return if zero { 0 } else { capsFaultDraw(t, 5) }
+	}
+	if n.kind == 1 {
+		return if zero { 0 } else { [3]int{0, 1, 3}[capsFaultDraw(t, 3)] }
+	}
+	if n.kind == 2 {
+		return if zero { 0 } else { capsFaultDraw(t, 2) }
+	}
+	if n.kind == 6 {
+		let pick = if zero || depth >= 3 || n.kids.Len() == 1 { 0 } else { capsFaultDraw(t, n.kids.Len()) }
+		return capsFaultMix(i, capsFaultWant(ns, t, n.kids[pick], depth+1, zero))
+	}
+	let mut h = i
+	for k in n.kids {
+		h = capsFaultMix(h, capsFaultWant(ns, t, k, depth+1, zero || (n.kind == 5 && depth >= 3)))
+	}
+	if n.kind == 3 { 0 } else { h }
+}
+
+// capsFaultReport is "" when the failure drawn from seed is the Go
+// route's, value and draws, else both, the program and its replay; past
+// is capsFaultTape's.
+func capsFaultReport(seed uint32, past bool) string {
+	let mut g = capsFaultTape{state: int(seed % uint32(2147483648)), log: 0, past: false, broke: false}
+	let mut ns = []capsFaultNode{}
+	let _ = capsFaultGrow(&ns, &g, 0, true)
+	let src = capsFaultSrc(ns)
+	let mut t = capsFaultTape{state: g.state, log: 0, past: past, broke: false}
+	let value = capsFaultWant(ns, &t, 0, 0, false)
+	let want = capsFaultMix(value, t.log)
+	let (mp, err) = derivedProgOf(src, capsFaultStd, []string{}, []string{})
+	let mut got = err
+	match mp {
+	case option.Some as p:
+		let r = derivedProviderRun(p.Value, if past { 1 } else { 0 }, g.state)
+		if t.broke && r.Kind == interp.RDefect && strings.Contains(r.Msg, "Draw answered no variant of u") {
+			return ""
+		}
+		if !t.broke && r.Kind == interp.RValue && r.V.N == want {
+			return ""
+		}
+		got = "\(r.Kind) \(r.V.N) \(r.Msg)"
+	case option.None:
+	}
+	"seed \(seed) past \(past): Go route (model) \(if t.broke { "a defect" } else { "\(want)" }), native route \(got)\nreplay: bin/ergo test --fresh -k DerivedFaultDrawsAsTheGoRoute ./nb2/fromcheck\n--- source\n\(src)"
+}
+
+// DerivedFaultDrawsAsTheGoRoute: a wrapping derived provider's injected
+// failure, of a type drawn from seed (records, unions, tuples, slices and
+// scalars, nested past depth 3), is the value the Go route builds from
+// the same tape, by the same draws in the same order: a union picks its
+// variant before the variant's fields, picks nothing when it has one
+// variant or from depth 3, and holds the variant it picked. A pick of
+// no variant (past) is a defect that names the union.
+law DerivedFaultDrawsAsTheGoRoute(seed uint32, past bool) {
+	assert capsFaultReport(seed, past) == ""
+	true
 }
 
 // derivedDraw is Draw[A, G](field, n): a draw below n.
