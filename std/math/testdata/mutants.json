@@ -494,6 +494,150 @@
         "tests": []
       },
       "gap": "go-tree: internal/stage0/lower:TestStdMatchesGo; goes with the Go"
+    },
+    {
+      "name": "math-recorded-toint8-lower",
+      "origin": "STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/math/native.ergo",
+      "decl": "toInt8Body",
+      "from": "\tif f > -129.0 && f < 128.0 { int8(f) } else { OutOfRange{f} }",
+      "to": "\tif f > -128.0 && f < 128.0 { int8(f) } else { OutOfRange{f} }",
+      "rule": "toInt8Body's lower bound is f > -129.0, as Go's MathToInt8 on the recorded bound and its neighbours",
+      "killers": [
+        "std/math:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "math-recorded-toint8-upper",
+      "origin": "STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/math/native.ergo",
+      "decl": "toInt8Body",
+      "from": "\tif f > -129.0 && f < 128.0 { int8(f) } else { OutOfRange{f} }",
+      "to": "\tif f > -129.0 && f <= 128.0 { int8(f) } else { OutOfRange{f} }",
+      "rule": "toInt8Body's upper bound is f < 128.0, as Go's MathToInt8 on the recorded bound and its neighbours",
+      "killers": [
+        "std/math:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "math-recorded-toint16-lower",
+      "origin": "STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/math/native.ergo",
+      "decl": "toInt16Body",
+      "from": "\tif f > -32769.0 && f < 32768.0 { int16(f) } else { OutOfRange{f} }",
+      "to": "\tif f > -32768.0 && f < 32768.0 { int16(f) } else { OutOfRange{f} }",
+      "rule": "toInt16Body's lower bound is f > -32769.0, as Go's MathToInt16 on the recorded bound and its neighbours",
+      "killers": [
+        "std/math:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "math-recorded-toint16-upper",
+      "origin": "STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/math/native.ergo",
+      "decl": "toInt16Body",
+      "from": "\tif f > -32769.0 && f < 32768.0 { int16(f) } else { OutOfRange{f} }",
+      "to": "\tif f > -32769.0 && f <= 32768.0 { int16(f) } else { OutOfRange{f} }",
+      "rule": "toInt16Body's upper bound is f < 32768.0, as Go's MathToInt16 on the recorded bound and its neighbours",
+      "killers": [
+        "std/math:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "math-recorded-toint32-lower",
+      "origin": "STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/math/native.ergo",
+      "decl": "toInt32Body",
+      "from": "\tif f > -2147483649.0 && f < 2147483648.0 { int32(f) } else { OutOfRange{f} }",
+      "to": "\tif f > -2147483648.0 && f < 2147483648.0 { int32(f) } else { OutOfRange{f} }",
+      "rule": "toInt32Body's lower bound is f > -2147483649.0, as Go's MathToInt32 on the recorded bound and its neighbours",
+      "killers": [
+        "std/math:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "math-recorded-toint32-upper",
+      "origin": "STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/math/native.ergo",
+      "decl": "toInt32Body",
+      "from": "\tif f > -2147483649.0 && f < 2147483648.0 { int32(f) } else { OutOfRange{f} }",
+      "to": "\tif f > -2147483649.0 && f <= 2147483648.0 { int32(f) } else { OutOfRange{f} }",
+      "rule": "toInt32Body's upper bound is f < 2147483648.0, as Go's MathToInt32 on the recorded bound and its neighbours",
+      "killers": [
+        "std/math:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "math-recorded-touint8-lower",
+      "origin": "STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/math/native.ergo",
+      "decl": "toUint8Body",
+      "from": "\tif f > -1.0 && f < 256.0 { uint8(f) } else { OutOfRange{f} }",
+      "to": "\tif f >= -1.0 && f < 256.0 { uint8(f) } else { OutOfRange{f} }",
+      "rule": "toUint8Body's lower bound is f > -1.0, as Go's MathToUint8 on the recorded bound and its neighbours",
+      "killers": [
+        "std/math:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "math-recorded-touint8-upper",
+      "origin": "STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/math/native.ergo",
+      "decl": "toUint8Body",
+      "from": "\tif f > -1.0 && f < 256.0 { uint8(f) } else { OutOfRange{f} }",
+      "to": "\tif f > -1.0 && f <= 256.0 { uint8(f) } else { OutOfRange{f} }",
+      "rule": "toUint8Body's upper bound is f < 256.0, as Go's MathToUint8 on the recorded bound and its neighbours",
+      "killers": [
+        "std/math:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "math-recorded-touint16-lower",
+      "origin": "STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/math/native.ergo",
+      "decl": "toUint16Body",
+      "from": "\tif f > -1.0 && f < 65536.0 { uint16(f) } else { OutOfRange{f} }",
+      "to": "\tif f >= -1.0 && f < 65536.0 { uint16(f) } else { OutOfRange{f} }",
+      "rule": "toUint16Body's lower bound is f > -1.0, as Go's MathToUint16 on the recorded bound and its neighbours",
+      "killers": [
+        "std/math:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "math-recorded-touint16-upper",
+      "origin": "STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/math/native.ergo",
+      "decl": "toUint16Body",
+      "from": "\tif f > -1.0 && f < 65536.0 { uint16(f) } else { OutOfRange{f} }",
+      "to": "\tif f > -1.0 && f <= 65536.0 { uint16(f) } else { OutOfRange{f} }",
+      "rule": "toUint16Body's upper bound is f < 65536.0, as Go's MathToUint16 on the recorded bound and its neighbours",
+      "killers": [
+        "std/math:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "math-recorded-touint32-lower",
+      "origin": "STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/math/native.ergo",
+      "decl": "toUint32Body",
+      "from": "\tif f > -1.0 && f < 4294967296.0 { uint32(f) } else { OutOfRange{f} }",
+      "to": "\tif f >= -1.0 && f < 4294967296.0 { uint32(f) } else { OutOfRange{f} }",
+      "rule": "toUint32Body's lower bound is f > -1.0, as Go's MathToUint32 on the recorded bound and its neighbours",
+      "killers": [
+        "std/math:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "math-recorded-touint32-upper",
+      "origin": "STD-MATH-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/math/native.ergo",
+      "decl": "toUint32Body",
+      "from": "\tif f > -1.0 && f < 4294967296.0 { uint32(f) } else { OutOfRange{f} }",
+      "to": "\tif f > -1.0 && f <= 4294967296.0 { uint32(f) } else { OutOfRange{f} }",
+      "rule": "toUint32Body's upper bound is f < 4294967296.0, as Go's MathToUint32 on the recorded bound and its neighbours",
+      "killers": [
+        "std/math:law:AgreesWithRecordedGo"
+      ]
     }
   ]
 }
