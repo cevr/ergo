@@ -260,7 +260,7 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 			}
 			fb.stopAt = n
 			fiberStopWithdraws(m, c)
-			r = endFrame(m, fb, c.fi, c.mark, c.em, defect(if fb.budget == -1 { fiberOverSteps } else { stopped }))
+			r = endFrame(m, fb, c.fi, c.mark, c.em, defect(if fb.budget == -1 { fiberOverSteps } else if r.Kind == RDefect && r.Msg != stopped && r.Msg != fiberOverSteps { r.Msg } else { stopped }))
 		} else {
 			let fi = c.fi
 			let mark = c.mark
@@ -341,10 +341,16 @@ func endFrame(m mut Machine, fb mut fiber, fi int, mark int, em int, r Result) R
 // unwindStep runs the next open exit action of frame c, which ended by
 // the defect c.k.msg, innermost first, as at a leave; a defect an action
 // raises is counted so the remaining actions run; once none is left its
-// pinned slots end and its defect goes on.
-func unwindStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
+// pinned slots end and its defect goes on. When a stop ended the frame,
+// the first defect an action raises is its end from there on: a defect
+// beats an interruption (docs/spec/runtime.md, runtime/rt's Cause).
+func unwindStep(m mut Machine, fb mut fiber, c0 frame, got Result) Result {
+	let mut c = c0
 	if c.k.acc.Len() > 0 {
-		if got.Kind == RDefect {
+		if got.Kind == RDefect && c.k.msg == stopped {
+			c.k.msg = got.Msg + inAction
+			fb.firstAction = true
+		} else if got.Kind == RDefect {
 			fb.secondaries = fb.secondaries + 1
 		}
 	}
@@ -357,7 +363,10 @@ func unwindStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 			if p.Kind == rPushed {
 				return p
 			}
-			if p.Kind == RDefect {
+			if p.Kind == RDefect && c.k.msg == stopped {
+				c.k.msg = p.Msg + inAction
+				fb.firstAction = true
+			} else if p.Kind == RDefect {
 				fb.secondaries = fb.secondaries + 1
 			}
 		} else {

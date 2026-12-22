@@ -1,0 +1,229 @@
+import queue
+import scope
+import sync
+import task
+
+type Odd { N int }
+
+func say(log sync.Ref[int], d int) { log.Update(func(v int) int { v*10 + d }) }
+
+func wait(q queue.Queue[int]) int {
+	q.Pop() catch {
+	case queue.Closed:
+		-1
+	}
+}
+
+func start(child int, q queue.Queue[int], log sync.Ref[int]) task.Task[int, Odd] {
+	let xs = []int{1}
+	let t = task.Go(func() int fails Odd {
+		scope.OnExit() { say(log, 1) }
+		if child == 1 {
+			fail Odd{N: 3}
+		}
+		if child == 2 {
+			return xs[xs.Len()]
+		}
+		if child == 3 {
+			return wait(q)
+		}
+		5
+	})
+	return t
+}
+
+func settle(end int, q queue.Queue[int]) int {
+	let xs = []int{1}
+	if end == 2 {
+		return xs[xs.Len()+1]
+	}
+	if end == 3 {
+		return wait(q)
+	}
+	7
+}
+
+func lend(t task.Task[int, Odd]) int {
+	let _ = t
+	0
+}
+
+func take(t own task.Task[int, Odd], log sync.Ref[int]) int {
+	say(log, 3)
+	0
+}
+
+func exit(t task.Task[int, Odd]) int {
+	task.Exit(t) catch {
+	case Odd:
+		1
+	}
+}
+
+func watch(t own task.Task[int, Odd], log sync.Ref[int]) task.Task[int] {
+	return task.Go(func() int {
+		let s = exit(t)
+		say(log, 3)
+		s
+	})
+}
+
+func kept(child int, end int, q queue.Queue[int], log sync.Ref[int]) int {
+	let _t = start(child, q, log)
+	if end == 1 {
+		return 6
+	}
+	settle(end, q)
+}
+
+func lent(child int, end int, q queue.Queue[int], log sync.Ref[int]) int {
+	let t = start(child, q, log)
+	let _ = lend(t)
+	if end == 1 {
+		return 6
+	}
+	settle(end, q)
+}
+
+func renamed(child int, end int, q queue.Queue[int], log sync.Ref[int]) int {
+	let t = start(child, q, log)
+	let _u = t
+	if end == 1 {
+		return 6
+	}
+	settle(end, q)
+}
+
+func given(child int, end int, q queue.Queue[int], log sync.Ref[int]) int {
+	let t = start(child, q, log)
+	let _ = take(t, log)
+	if end == 1 {
+		return 6
+	}
+	settle(end, q)
+}
+
+func once(child int, end int, q queue.Queue[int], log sync.Ref[int]) int {
+	let t = start(child, q, log)
+	if child%2 == 1 {
+		let _ = take(t, log)
+	}
+	if end == 1 {
+		return 6
+	}
+	settle(end, q)
+}
+
+func captured(child int, end int, q queue.Queue[int], log sync.Ref[int]) int {
+	let t = start(child, q, log)
+	let _w = watch(t, log)
+	if end == 1 {
+		return 6
+	}
+	settle(end, q)
+}
+
+func operand(child int, end int, q queue.Queue[int], log sync.Ref[int]) int {
+	let t = start(child, q, log)
+	let _ = settle(end, q) + take(t, log)
+	if end == 1 {
+		return 6
+	}
+	settle(end, q)
+}
+
+func looped(child int, end int, q queue.Queue[int], log sync.Ref[int]) int {
+	for i in 0..2 {
+		let _t = start(child, q, log)
+		scope.OnExit() { say(log, 4) }
+	}
+	say(log, 5)
+	if end == 1 {
+		return 6
+	}
+	settle(end, q)
+}
+
+func read(child int, end int, q queue.Queue[int], log sync.Ref[int]) int {
+	let t = start(child, q, log)
+	if child == 3 {
+		t.Stop()
+	} else {
+		let _ = exit(t)
+	}
+	if end == 1 {
+		return 6
+	}
+	settle(end, q)
+}
+
+func owner(how int, child int, end int, q queue.Queue[int], log sync.Ref[int]) int {
+	let v = if how == 0 { kept(child, end, q, log) } else if how == 1 { lent(child, end, q, log) } else if how == 2 { renamed(child, end, q, log) } else if how == 3 { given(child, end, q, log) } else if how == 4 { once(child, end, q, log) } else if how == 5 { captured(child, end, q, log) } else if how == 6 { operand(child, end, q, log) } else if how == 7 { looped(child, end, q, log) } else { read(child, end, q, log) }
+	say(log, 2)
+	v
+}
+
+func cell(n int) int {
+	let log = sync.NewRef[int](0)
+	let q = queue.New[int](1)
+	let o = task.Go() { owner(n/16, n/4%4, n%4, q, log) }
+	if n%4 != 3 {
+		let s = task.Exit(o)
+		return log.Get()*10 + s
+	}
+	let by = task.Go() {
+		o.Stop()
+		0
+	}
+	let s = task.Exit(by)
+	log.Get()*10 + s
+}
+
+func want(how int, child int, end int) int {
+	let runs = child == 3
+	let mut s = if runs { 0 } else { 1 }
+	if how == 7 {
+		if child == 2 {
+			return 142
+		}
+		return if end < 2 { 1154420 } else { 115440 + (if end == 2 { 2 } else { 0 }) }
+	}
+	let taken = how == 3 || how == 4 && child%2 == 1 || how == 6 && end < 2
+	if taken {
+		s = s*10 + 3
+		if runs {
+			s = s*10 + 1
+		}
+		if child == 2 {
+			return s*10 + 2
+		}
+	}
+	if how == 5 && !runs {
+		s = 13
+	}
+	if runs && !taken {
+		s = 1
+	}
+	let raises = child == 2 && !taken && how != 5 && how != 8
+	if end >= 2 {
+		return s*10 + (if end == 2 || raises { 2 } else { 0 })
+	}
+	if raises { s*10 + 2 } else { (s*10 + 2) * 10 }
+}
+
+func Main(n int) string {
+	let mut out = ""
+	for i in 0..144 {
+		let got = cell(i)
+		if got != want(i/16, i/4%4, i%4) {
+			out = out + "\(i/16) \(i/4%4) \(i%4) got \(got) want \(want(i/16, i/4%4, i%4))\n"
+		}
+	}
+	out
+}
+
+type shown { Text string }
+
+test Cells { try show() }
+
+func show() fails shown { fail shown{Text: Main(1)} }

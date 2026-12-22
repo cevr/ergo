@@ -1,0 +1,9 @@
+import strings
+
+type shown { Text string }
+
+test Left {
+	try show()
+}
+
+func show() fails shown { fail shown{Text: strings.Join(all(), "\n")} }

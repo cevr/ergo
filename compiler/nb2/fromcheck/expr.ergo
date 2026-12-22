@@ -695,6 +695,7 @@ func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want i
 				return d
 			case option.None:
 			}
+			try controlTaskHands(pb, fb, n, l.Value)
 			return l.Value
 		case option.None:
 		}

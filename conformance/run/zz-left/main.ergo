@@ -1,0 +1,84 @@
+import core
+import io
+import os
+import scope
+import sync
+import task
+import testing
+import time
+
+type held { T task.Task[int] }
+
+type door { N int, log sync.Ref[string] } implements core.Closer
+
+func Close(d door) { say(d.log, "door \(d.N) closed, ") }
+
+func shut(d own door) { say(d.log, "door taken, ") }
+
+func say(log sync.Ref[string], s string) { log.Update(func(v string) string { v + s }) }
+
+func start(log sync.Ref[string]) task.Task[int] needs time.Scheduler {
+	let t = task.Go(func() int needs time.Scheduler defects {
+		scope.OnExit() { say(log, "task ended, ") }
+		time.Scheduler.Sleep(50ns)
+		2
+	})
+	time.Scheduler.Sleep(1ns)
+	return t
+}
+
+func arm(k int, log sync.Ref[string]) int needs time.Scheduler {
+	match k {
+	case 1:
+		let _t = start(log)
+		time.Scheduler.Sleep(1ns)
+		7
+	case _:
+		8
+	}
+}
+
+func peek(t task.Task[int]) { let _ = t }
+
+func field(log sync.Ref[string]) int needs time.Scheduler {
+	let _h = held{T: start(log)}
+	time.Scheduler.Sleep(1ns)
+	7
+}
+
+func pair(log sync.Ref[string]) int needs time.Scheduler {
+	let (a, b) = (start(log), start(log))
+	peek(a)
+	peek(b)
+	time.Scheduler.Sleep(1ns)
+	7
+}
+
+func oncePath(k int, log sync.Ref[string]) int {
+	let d = door{N: k, log: log}
+	if k == 1 {
+		shut(d)
+	}
+	7
+}
+
+func ran(name string, f func(log sync.Ref[string]) int needs time.Scheduler) string {
+	let clock = testing.NewVirtualClock(0)
+	let log = sync.NewRef("")
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let n = f(log)
+		"\(name)/x/x: \(log.Get())gave \(n)"
+	}
+}
+
+func all() []string {
+	[]string{ran("arm", func(log sync.Ref[string]) int needs time.Scheduler { arm(1, log) }), ran("field", func(log sync.Ref[string]) int needs time.Scheduler { field(log) }), ran("pair", func(log sync.Ref[string]) int needs time.Scheduler { pair(log) }), ran("closerMoved", func(log sync.Ref[string]) int needs time.Scheduler { oncePath(1, log) }), ran("closerKept", func(log sync.Ref[string]) int needs time.Scheduler { oncePath(2, log) })}
+}
+
+func main() needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		for s in all() {
+			io.Stdout.Println(s)
+		}
+	}
+}
