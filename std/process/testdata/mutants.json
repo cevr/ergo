@@ -51,7 +51,8 @@
       "to": "\t\tout = out.Append(strings.TrimSuffix(rest.Slice(0, at+1), \"\\r\"))\n",
       "rule": "ChildProc.readLine (runtime/v1/process/process.go readStdout): a stdout line ends at \"\\n\" and is delivered without that newline (and one \"\\r\" before it), so a reader of the child's lines gets the text the child wrote, not the terminator.",
       "killers": [
-        "std/process:law:nativeHost.ChildLinesAndStatusAgreeWithGo"
+        "std/process:law:nativeHost.ChildLinesAndStatusAgreeWithGo",
+        "std/process:law:recordedPlayer.AgreesWithRecordedGo"
       ]
     },
     {
@@ -76,6 +77,54 @@
       "rule": "process.ChildRunner notifies an interactive waiting child to flush its cleanups before SIGKILL on timeout.",
       "killers": [
         "std/process:law:Runner.CleanupRunsBeforeReturn"
+      ]
+    },
+    {
+      "name": "process-recorded-stderr-half-is-short",
+      "origin": "wf10 STD-PROCESS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/process/native.ergo",
+      "decl": "nativeStderrHalf",
+      "from": "let nativeStderrHalf = 16384",
+      "to": "let nativeStderrHalf = 16383",
+      "rule": "ChildStatus.Stderr (runtime/v1/process/process.go readStderr): the cap keeps the first and the last 16384 bytes; the framing law reads the same constant, so only Go's recorded answer holds its value.",
+      "killers": [
+        "std/process:law:recordedPlayer.AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "process-recorded-stderr-mark-reworded",
+      "origin": "wf10 STD-PROCESS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/process/native.ergo",
+      "decl": "nativeStderrMark",
+      "from": "let nativeStderrMark = \"\\n... [stderr truncated] ...\\n\"",
+      "to": "let nativeStderrMark = \"\\n... [truncated] ...\\n\"",
+      "rule": "ChildStatus.Stderr (runtime/v1/process/process.go readStderr): a truncated stderr joins its head and tail with Go's mark; the framing law reads the same constant.",
+      "killers": [
+        "std/process:law:recordedPlayer.AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "process-recorded-not-found-reworded",
+      "origin": "wf10 STD-PROCESS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/process/native.ergo",
+      "decl": "nativeSpawnReal",
+      "from": "fail StartFailed{Reason: nf.Name + \": executable not found\"}",
+      "to": "fail StartFailed{Reason: nf.Name + \": not found\"}",
+      "rule": "ProcessStart (runtime/v1/process/process.go processLookPath): a program not on PATH fails with \"<name>: executable not found\".",
+      "killers": [
+        "std/process:law:recordedPlayer.AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "process-recorded-env-empty-key-admitted",
+      "origin": "wf10 STD-PROCESS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/process/native.ergo",
+      "decl": "nativeChildEnv",
+      "from": "if k == \"\" || strings.Contains(k, \"=\")",
+      "to": "if strings.Contains(k, \"=\")",
+      "rule": "ProcessStart (runtime/v1/process/process.go buildChildEnv): an empty environment key fails the start.",
+      "killers": [
+        "std/process:law:recordedPlayer.AgreesWithRecordedGo"
       ]
     }
   ]

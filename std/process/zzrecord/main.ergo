@@ -1,0 +1,139 @@
+import core
+import hex
+import io
+import os
+import strconv
+import strings
+
+extern go github.com/cevr/ergo/runtime/v1/process.ProcessStartFailed type StartFailed { Reason string }
+
+extern go github.com/cevr/ergo/runtime/v1/process.ChildLine type childLine { Text string, Open bool }
+
+extern go github.com/cevr/ergo/runtime/v1/process.ChildStatus type childStatus { Pid int, Status int, Signal int, Stderr string, KillFailed bool }
+
+// law-exempt: scratch.
+extern go github.com/cevr/ergo/runtime/v1/process.ChildProc type childProc {
+	runtimeOnly(),
+	..core.Closer,
+	WriteLine(line string) bool,
+	CloseStdin(),
+	ReadLine() childLine,
+	ReadLineWithin(d duration) childLine,
+	Kill(),
+	Wait() childStatus,
+}
+
+extern go github.com/cevr/ergo/runtime/v1/process.ProcessStart func hostStartProc(name string, args []string, env Map[string, string], dir string, limitBytes int, grace duration) childProc fails StartFailed
+
+// recHex is s in hex, "-" when it is empty.
+func recHex(s string) string { if s == "" { "-" } else { hex.Encode(s) } }
+
+// recList is a list of texts in one field, "." when it has none.
+func recList(texts []string) string {
+	if texts.Len() == 0 {
+		return "."
+	}
+	let mut out = []string{}
+	for t in texts {
+		out = out.Append(recHex(t))
+	}
+	strings.Join(out, ",")
+}
+
+// recLong is a standard error text: whole up to 64 bytes, else its
+// length, its first 16 bytes, the 64 bytes around the cap's cut at 16384 and
+// its last 16 bytes. (A digest of the whole costs more steps than ergo-self's
+// law runner gives a case.)
+func recLong(s string) string {
+	if s.Len() <= 64 {
+		return recHex(s)
+	}
+	let to = if s.Len() < 16432 { s.Len() } else { 16432 }
+	strings.Join([]string{strconv.Itoa(s.Len()), hex.Encode(s.Slice(0, 16)), hex.Encode(s.Slice(16368, to)), hex.Encode(s.Slice(s.Len()-16, s.Len()))}, ":")
+}
+
+func recBit(b bool) string { if b { "1" } else { "0" } }
+
+type child { Name string, Binary string, Args []string, Env []string, Bytes int, Input []string }
+
+func answer(c child) string {
+	let mut env = Map[string, string]{}
+	for i in 0..c.Env.Len()/2 {
+		env[c.Env[2*i]] = c.Env[2*i+1]
+	}
+	let p = hostStartProc(c.Binary, c.Args, env, "", c.Bytes, 0s) catch {
+	case StartFailed as f:
+		return "failed\t" + recHex(f.Reason)
+	}
+	let mut wrote = true
+	for line in c.Input {
+		if !p.WriteLine(line) {
+			wrote = false
+		}
+	}
+	p.CloseStdin()
+	let mut lines = []string{}
+	for {
+		let l = p.ReadLine()
+		if !l.Open {
+			break
+		}
+		lines = lines.Append(l.Text)
+	}
+	let end = p.ReadLine().Open
+	let st = p.Wait()
+	p.Close()
+	strings.Join([]string{"ran", recBit(wrote), recList(lines), recBit(end), recBit(st.Pid > 0), strconv.Itoa(st.Status), strconv.Itoa(st.Signal), recLong(st.Stderr), recBit(st.KillFailed)}, "\t")
+}
+
+func sh(name string, script string, input []string) child {
+	child{Name: name, Binary: "sh", Args: []string{"-c", script}, Env: []string{"PATH", "/usr/bin:/bin"}, Bytes: 0, Input: input}
+}
+
+let echo = "while IFS= read -r line; do printf '%s\\n' \"$line\"; done; exit "
+
+let pattern = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ!"
+
+func loud(size string) child {
+	let c = sh("stderr-"+size, "i=0; while [ $i -lt 700 ]; do printf '%s' \"$P\"; i=$((i+1)); done | head -c "+size+" >&2; exit 4", []string{})
+	child{..c, Env: c.Env.Append("P").Append(pattern)}
+}
+
+func main() needs io.Console | os.Ambient {
+	let bare = []string{"PATH", "/usr/bin:/bin"}
+	let py = "try:\n    bytearray(256*1024*1024)\nexcept MemoryError:\n    raise SystemExit(7)"
+	let texts = []string{"", "a", "  two  spaces ", "\ttab", "back\\slash", "quote\"$x'", "caf\u00e9", "cr\r", strings.Repeat("long", 300)}
+	let cases = []child{
+		sh("echo-exit-0", echo+"0", texts),
+		sh("echo-exit-1", echo+"1", []string{"one"}),
+		sh("echo-exit-125", echo+"125", []string{"one", "two", "three"}),
+		sh("echo-no-input", echo+"3", []string{}),
+		sh("many-lines", "i=0; while [ $i -lt 100 ]; do echo line$i; i=$((i+1)); done", []string{}),
+		sh("line-ends", "printf 'a\\r\\nb\\n\\r\\n\\n\\r\\r\\nc\\rd\\n'", []string{}),
+		sh("partial-last-line", "printf 'whole\\npart'", []string{}),
+		sh("partial-last-line-cr", "printf 'whole\\npart\\r'", []string{}),
+		sh("silent-exit-2", "exit 2", []string{}),
+		sh("both-streams", "echo out; echo err >&2; exit 5", []string{}),
+		loud("16384"),
+		loud("16385"),
+		loud("32768"),
+		loud("32769"),
+		loud("44100"),
+		child{..sh("env", "printf '%s\\n' \"$A\" \"$B\" \"${C-unset}\"", []string{}), Env: bare.Append("A").Append("x=y").Append("B").Append("")},
+		child{..sh("env-drops-wrapper-entries", "printf '%s\\n' \"${__ERGO_PROCESS_WRAP-unset}\" \"${__ERGO_PROCESS_TARGET-unset}\" \"${__ERGO_PROCESS_BYTES-unset}\"", []string{}), Env: bare.Append("__ERGO_PROCESS_TARGET").Append("t").Append("__ERGO_PROCESS_BYTES").Append("1")},
+		sh("signal-9", "kill -9 $$", []string{}),
+		sh("signal-15", "echo before; kill -15 $$", []string{}),
+		child{Name: "memory-bound", Binary: "python3", Args: []string{"-c", py}, Env: bare, Bytes: 134217728, Input: []string{}},
+		child{Name: "memory-unbound", Binary: "python3", Args: []string{"-c", py}, Env: bare, Bytes: 0, Input: []string{}},
+		child{..sh("memory-bound-lines", "cat; printf '%s\\n' \"$GOMEMLIMIT\"; exit 6", []string{"in"}), Bytes: 134217728},
+		child{Name: "empty-binary", Binary: "", Args: []string{}, Env: bare, Bytes: 0, Input: []string{}},
+		child{Name: "no-such-program", Binary: "ergo-no-such-program", Args: []string{}, Env: bare, Bytes: 0, Input: []string{}},
+		child{Name: "env-empty-key", Binary: "sh", Args: []string{}, Env: bare.Append("").Append("v"), Bytes: 0, Input: []string{}},
+		child{Name: "env-equals-in-key", Binary: "sh", Args: []string{}, Env: bare.Append("A=B").Append("v"), Bytes: 0, Input: []string{}},
+		child{Name: "env-nul-in-value", Binary: "sh", Args: []string{}, Env: bare.Append("A").Append("v\x00w"), Bytes: 0, Input: []string{}},
+	}
+	for c in cases {
+		let line = strings.Join([]string{c.Name, recHex(c.Binary), recList(c.Args), recList(c.Env), strconv.Itoa(c.Bytes), recList(c.Input), answer(c)}, "\t")
+		io.Console.Println(line)
+	}
+}

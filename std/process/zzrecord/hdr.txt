@@ -1,0 +1,6 @@
+# go1.27.4
+# Go runtime/v1/process ProcessStart answers recorded once while Go lived, written by the scratch program of unit STD-PROCESS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Fields are tab separated. A text is hex bytes, '-' when empty; a list is texts joined by ',', '.' when it has none.
+# NAME BINARY ARGS ENV BYTES INPUT, then the answer. ENV lists key, value, key, value; BYTES is the memory bound, 0 for none; INPUT is the lines written to stdin before it closes.
+# failed REASON: the start failed.
+# ran WROTE LINES OPEN PID STATUS SIGNAL STDERR KILLFAILED: WROTE is 1 when every input line was taken; OPEN is whether a read after the end gave a line; PID is normalised, 1 when it is above zero (it differs between runs); STDERR over 64 bytes is LENGTH:FIRST16:BYTES16368TO16432:LAST16.
+# bound CHILD: the line of a child with a memory bound, kept for a runner whose own executable applies the bound; AgreesWithRecordedGo does not read it.
