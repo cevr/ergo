@@ -460,8 +460,8 @@ func CheckRepoHygiene(root string, fix bool) ([]string, string) needs exec.Runne
 				for path in hygiene.DocQuoteSources(text) {
 					match hygieneMaybe(hygieneAt(root, path)) {
 					case option.None:
-					case option.Some{Value: src}:
-						sources[path] = src
+					case option.Some{Value: quoted}:
+						sources[path] = quoted
 					}
 				}
 				hygieneAppendAll(&findings, hygiene.DocQuoteFindings(name, text, within, sources))
