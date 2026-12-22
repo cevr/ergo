@@ -90,16 +90,18 @@ func OfOutcome(o memory.UnitOutcome) (State, string) {
 	case memory.UnitCheckFailed as c:
 		(Failed, "check \(c.Name) exited \(c.Exit)")
 	case memory.SpendBoundReached as b:
-		(Failed, "spend bound reached\(unitrun.KeptLine(b.Kept))")
+		let spent = if b.Cost == json.Absent { "" } else { unitrun.SpentLine(b.Input, b.Output, b.Cost) }
+		(Failed, "spend bound reached\(spent)\(unitrun.KeptLine(b.Kept))")
 	}
 }
 
 // AUnitStoppedAtItsBoundSaysWhatItKept: the line of a unit stopped at its spend bound names the commit that holds its work and the exit of each check there; one recorded before the bound kept anything says only that it stopped.
 law AUnitStoppedAtItsBoundSaysWhatItKept(exit int where 0 <= exit && exit <= 255) {
 	let kept = memory.BoundKept{Commit: "c0ffee", Files: 2, Outside: []string{}, Checks: []memory.BoundCheck{memory.BoundCheck{Name: "done", Exit: exit, SpillPath: "", Why: "no"}}, Why: ""}
-	let (_, line) = OfOutcome(memory.SpendBoundReached{Head: "h", Input: 1, Output: 1, Kept: json.Present[memory.BoundKept]{Value: kept}})
-	let (_, old) = OfOutcome(memory.SpendBoundReached{Head: "h", Input: 1, Output: 1, Kept: json.Absent})
-	strings.Contains(line, "c0ffee") && strings.Contains(line, "check done exits \(exit)") && old == "spend bound reached"
+	let (_, line) = OfOutcome(memory.SpendBoundReached{Head: "h", Input: 1, Output: 1, Cost: json.Absent, Kept: json.Present[memory.BoundKept]{Value: kept}})
+	let (_, old) = OfOutcome(memory.SpendBoundReached{Head: "h", Input: 1, Output: 1, Cost: json.Absent, Kept: json.Absent})
+	let (_, inCost) = OfOutcome(memory.SpendBoundReached{Head: "h", Input: 1, Output: 2, Cost: json.Present[memory.SpentCost]{Value: memory.SpentCost{Micros: 50532, Bound: 50000, Fresh: 0}}, Kept: json.Absent})
+	strings.Contains(inCost, "at 1 input and 2 output tokens, $0.050532 of a $0.050000 bound") && strings.Contains(line, "c0ffee") && strings.Contains(line, "check done exits \(exit)") && old == "spend bound reached"
 }
 
 // OfRun is a unit run's record as a pass left it: running is working with its next step; waiting is blocked on the owner when a question only the owner answers is open (its prompt the line), else working; held by the owner is blocked for the release; handed back is done or failed by its outcome.

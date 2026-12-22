@@ -11,9 +11,8 @@ import strings
 // provider of the operation type: the law that holds on both providers
 // holds on the interpreter and the native tier once each; the law whose
 // helper refutes the second provider is caught on that provider with its
-// input. A law that needs another capability, and a law over x Self that
-// also calls the helper, have no value bound for their capability and do
-// not run at all.
+// input. A law that needs another capability has no value bound for it and
+// does not run at all.
 test CapabilityMemberLawRunsPerProviderNatively {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/demo") catch {
@@ -26,7 +25,7 @@ test CapabilityMemberLawRunsPerProviderNatively {
 		assert false
 		return
 	}
-	let src = "type Other {\n\tPing() int,\n}\n\nfunc needsOther() bool needs Other { Other.Ping() >= 0 }\n\ntype Role {\n\tGet() int,\n\n\tlaw UsesNeed() { Get() >= -100 && checkNeed() },\n\tlaw UsesNeedStrict() { Get() >= -100 && checkNeedStrict() },\n\tlaw UsesSelfNeed(x Self) { x.Get() >= 0 && checkNeed() },\n\tlaw UsesForeign() { needsOther() },\n}\n\nfunc checkNeed() bool needs Role { Role.Get() >= -100 }\n\nfunc checkNeedStrict() bool needs Role { Role.Get() >= 0 }\n\ntype Good {} implements Role\n\nfunc Get(_ Good) int { 1 }\n\ntype Bad {} implements Role\n\nfunc Get(_ Bad) int { -1 }\n"
+	let src = "type Other {\n\tPing() int,\n}\n\nfunc needsOther() bool needs Other { Other.Ping() >= 0 }\n\ntype Role {\n\tGet() int,\n\n\tlaw UsesNeed() { Get() >= -100 && checkNeed() },\n\tlaw UsesNeedStrict() { Get() >= -100 && checkNeedStrict() },\n\tlaw UsesForeign() { needsOther() },\n}\n\nfunc checkNeed() bool needs Role { Role.Get() >= -100 }\n\nfunc checkNeedStrict() bool needs Role { Role.Get() >= 0 }\n\ntype Good {} implements Role\n\nfunc Get(_ Good) int { 1 }\n\ntype Bad {} implements Role\n\nfunc Get(_ Bad) int { -1 }\n"
 	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false

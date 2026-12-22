@@ -949,20 +949,26 @@ int64_t ergo_set_member_run(void *h, void *body, uint64_t tags, int64_t id) {
     }
 }
 
+static void **exit_slots(ErgoExits *x) {
+    return x->stack != NULL ? x->stack : x->inline_buf;
+}
+
 static void exit_push(ErgoExits *x, void *p) {
-    if (x->len == x->cap) {
-        uint64_t cap = x->cap == 0u ? 8u : x->cap * 2u;
-        void **next = (void **)ergo_alloc((size_t)(cap * sizeof(void *)));
+    uint64_t cap = x->stack != NULL ? x->cap : (uint64_t)ERGO_EXITS_INLINE;
+    if (x->len == cap) {
+        uint64_t next_cap = cap * 2u;
+        void **src = exit_slots(x);
+        void **next = (void **)ergo_alloc((size_t)(next_cap * sizeof(void *)));
         for (uint64_t i = 0; i < x->len; i++) {
-            next[i] = x->stack[i];
+            next[i] = src[i];
         }
         if (x->stack != NULL) {
             ergo_free(x->stack);
         }
         x->stack = next;
-        x->cap = cap;
+        x->cap = next_cap;
     }
-    x->stack[x->len++] = p;
+    exit_slots(x)[x->len++] = p;
 }
 
 static void exit_settle(ErgoExits *x) {
@@ -1006,7 +1012,7 @@ static ErgoDefectCell *exit_run_one(void *a) {
    one. */
 static void exit_unwind_down(ErgoExits *x, uint64_t base, ErgoDefectCell **first) {
     while (x->len > base) {
-        void *a = x->stack[--x->len];
+        void *a = exit_slots(x)[--x->len];
         if (a == NULL) {
             continue;
         }
@@ -1039,7 +1045,7 @@ void ergo_exit_leave(void) {
     ErgoExits *x = exits_now();
     ErgoDefectCell *first = NULL;
     while (x->len > 0u) {
-        void *a = x->stack[--x->len];
+        void *a = exit_slots(x)[--x->len];
         if (a == NULL) {
             break;
         }
