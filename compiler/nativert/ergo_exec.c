@@ -1658,7 +1658,22 @@ ErgoExecReplace ergo_exec_replace(const uint8_t *p, int64_t n) {
    program's standard input text (not interactive) is written by a helper
    process, as Spawn's is, which dies with this process. */
 
-enum { XR_CHUNK = 32 << 10 };
+enum { XR_CHUNK = 32 << 10, XR_CHUNKS = 64 };
+
+/* The scheduler's and the unwinder's entries a fiber's wait uses, weak: a
+   program with no fibers (or this file alone in a C test) links none of
+   them and waits on its thread. */
+typedef struct ErgoFiber ErgoFiber;
+typedef struct ErgoIoResult {
+    int64_t res;
+    uint32_t status;
+    uint32_t _pad;
+} ErgoIoResult;
+enum { XR_IO_UNSUPPORTED = 2 };
+__attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
+__attribute__((weak)) bool ergo_fiber_stopping(void);
+__attribute__((weak)) ErgoIoResult ergo_sleep(uint64_t ns);
+__attribute__((weak)) void ergo_unwind_stop(void);
 
 typedef struct {
     ErgoStr text;
@@ -1727,6 +1742,11 @@ static void back_push_front(XRun *r, XChunk c) {
 }
 
 static void back_push(XRun *r, XChunk c) {
+    if (r->n == r->cap && r->at > 0) {
+        __builtin_memmove(r->back, r->back + r->at, (size_t)(r->n - r->at) * sizeof(XChunk));
+        r->n -= r->at;
+        r->at = 0;
+    }
     if (r->n == r->cap) {
         int64_t cap = r->cap < 8 ? 8 : r->cap * 2;
         XChunk *q = (XChunk *)(void *)ergo_host_block(cap * (int64_t)sizeof(XChunk));
@@ -1824,6 +1844,111 @@ static bool run_await_exit(XRun *r, int64_t ns) {
     }
 }
 
+/* Whether the leader ended, read now: it waits for nothing and reads no
+   stream. */
+static bool run_ended(XRun *r) {
+    if (r->replay || r->done || r->exited || r->pidfd < 0) {
+        return true;
+    }
+    XPoll f = {r->pidfd, XE_POLLIN, 0};
+    int64_t got;
+    do {
+        XTime zero = {0, 0};
+        got = sys(X_PPOLL, (int64_t)(uintptr_t)&f, 1, (int64_t)(uintptr_t)&zero, 0, 8);
+    } while (got == -XE_EINTR);
+    r->exited = got > 0;
+    return r->exited;
+}
+
+/* Reads what the ToCaller streams hold now into back, each read one chunk
+   and each stream's end an empty one, as ergo_exec_running_next gives
+   them, up to Go's execChunkBuffer (64) of them: a program that writes
+   more waits for its reader. */
+static void run_fill(XRun *r) {
+    while (r->n - r->at < XR_CHUNKS) {
+        XPoll fds[2];
+        int64_t nf = 0, io[2] = {-1, -1};
+        for (int64_t s = 0; s < 2; s++) {
+            if (r->fd[s] >= 0) {
+                io[s] = nf;
+                fds[nf].fd = r->fd[s];
+                fds[nf].events = XE_POLLIN;
+                fds[nf++].revents = 0;
+            }
+        }
+        if (nf == 0) {
+            return;
+        }
+        XTime zero = {0, 0};
+        int64_t got = sys(X_PPOLL, (int64_t)(uintptr_t)fds, nf, (int64_t)(uintptr_t)&zero, 0, 8);
+        if (got == -XE_EINTR) {
+            continue;
+        }
+        if (got <= 0) {
+            return;
+        }
+        for (int64_t s = 0; s < 2 && r->n - r->at < XR_CHUNKS; s++) {
+            if (io[s] < 0 || fds[io[s]].revents == 0) {
+                continue;
+            }
+            uint8_t *buf = ergo_host_block(XR_CHUNK);
+            int64_t k;
+            do {
+                k = sys(X_READ, r->fd[s], (int64_t)(uintptr_t)buf, XR_CHUNK, 0, 0);
+            } while (k == -XE_EINTR);
+            XChunk c = {ergo_host_text(buf, k > 0 ? k : 0), s == 1};
+            ergo_rc_drop(buf, NULL);
+            back_push(r, c);
+            if (k <= 0) {
+                xclose(r->fd[s]); /* the end, or a failure Go's read ends at too */
+                r->fd[s] = -1;
+            }
+        }
+    }
+}
+
+/* Whether the program ended, without waiting: Go's look at r.proc.exited().
+   What the streams hold is kept for the owner (run_fill), as Go's readers
+   keep it. */
+int64_t ergo_exec_running_exited(void *h) {
+    XRun *r = (XRun *)h;
+    if (run_ended(r)) {
+        return 1;
+    }
+    run_fill(r);
+    return run_ended(r) ? 1 : 0;
+}
+
+/* Waits for the leader's end on the running fiber, which parks between two
+   looks, so the other fibers of its worker run and a stop ends the wait
+   there (Go's Wait: r's program, group and unread bytes stay the owner's);
+   false when it must be waited for on the thread: no fiber, or no
+   reactor. The timer is a stopgap until
+   NATIVERT-A-FIBER-WAITING-FOR-A-PROCESS-PARKS-ON-ITS-END-AND-ARMS-NO-TIMER
+   parks the fiber on the pidfd itself. */
+static bool run_park_exit(XRun *r) {
+    if (ergo_sleep == NULL || ergo_fiber_self == NULL || ergo_fiber_self() == NULL) {
+        return false;
+    }
+    uint64_t tick = 50000;
+    while (ergo_exec_running_exited(r) == 0) {
+        uint32_t slept = ergo_sleep(tick).status;
+        /* Before the next look: a stopped wait gives no status, though the
+           program may have ended meanwhile. */
+        if (ergo_fiber_stopping != NULL && ergo_fiber_stopping()) {
+            if (ergo_unwind_stop != NULL) {
+                ergo_unwind_stop(); /* returns when no boundary is open */
+            }
+            return false;
+        }
+        if (slept == XR_IO_UNSUPPORTED) {
+            return false;
+        }
+        tick = tick < 1600000 ? tick * 2 : 2000000;
+    }
+    return true;
+}
+
 /* Go's finish, once, after the leader exited. */
 static void run_finish(XRun *r) {
     if (r->done) {
@@ -1890,7 +2015,7 @@ static void run_finish(XRun *r) {
 /* Go's end: a program that still runs gets SIGTERM and the grace when
    the grace is above 0, then SIGKILL, and its end is awaited. */
 static void run_end(XRun *r) {
-    if (r->replay || r->done || run_await_exit(r, 0)) {
+    if (run_ended(r)) {
         return;
     }
     if (r->grace > 0) {
@@ -2359,7 +2484,9 @@ int64_t ergo_exec_running_pid(void *h) {
 int64_t ergo_exec_running_wait(void *h) {
     XRun *r = (XRun *)h;
     if (!r->done) {
-        (void)run_await_exit(r, -1);
+        if (!run_park_exit(r)) {
+            (void)run_await_exit(r, -1);
+        }
         run_finish(r);
     }
     return r->status;
