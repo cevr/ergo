@@ -1,6 +1,7 @@
 import bits
 import compiler/nb2/mir
 import compiler/objfmt
+import compiler/objfmt/amd64model
 
 // emitCore emits a core op: constants, zero values, moves, labels, jumps, branches,
 // returns, defects and global slot loads and stores (through E2's
@@ -236,6 +237,26 @@ func emitBin[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	}
 	let size = typeOf(*c, ins.D).Size
 	storeFrom(*c, e, ins.D, 0, x, size)
+}
+
+// MapComparisonIsTheEqualityHelpersAnswer: == on two Maps is emitted, and
+// is the answer of the one call it makes (the type's equality helper);
+// != is the opposite.
+law MapComparisonIsTheEqualityHelpersAnswer(equal bool, ne bool) {
+	let mut t = mir.NewTable()
+	let mt = mir.MapOf(&t, mir.TString, mir.TInt)
+	let cmp = mir.Ins{Op: mir.OBin, D: 2, A: 0, B: 1, C: if ne { mir.BNe } else { mir.BEq }, K: 0, F: 0.0, Xs: []int{}, S: ""}
+	let f = mir.NewFunc("Main", 2, []int{mt, mt, mir.TBool}, mir.TBool, []int{}, []mir.Ins{cmp, mir.Ins{..cmp, Op: mir.ORet, D: -1, A: 2, B: -1, C: -1}}, 0)
+	let (c0, _) = initEmitCtx(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}, false, false) catch {
+	case NotEmitted:
+		return false
+	}
+	let mut c = c0
+	let mut m = amd64model.New()
+	c.regs = regsOf(m)
+	emitFunc(&c, &m, 0) catch { case NotEmitted: return false }
+	let out = amd64model.RunCalling(m, []uint64{uint64(4096), uint64(8192)}, 1000, func(_ uint32, _ []uint64) (uint64, uint64) { (if equal { uint64(1) } else { uint64(0) }, uint64(0)) }) catch { case _: return false }
+	(out.Ret0 & uint64(255) == uint64(1)) == (equal != ne)
 }
 
 // arithOf is the Emitter's Arith operator of mir's BAdd, BSub, BMul, BAnd,
