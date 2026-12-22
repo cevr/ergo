@@ -78,8 +78,8 @@ func codecAppendPair(pb mut Pb, t int, at int, name string, fi int, side string,
 // AppendFormsThatAreNoPairAreRefused: a type with an append-form Wire that
 // the lowering has no rule for is refused by name, never written as text
 // the Go route does not write: one with no ParseX, one whose ParseX reads
-// a string, one whose Wire fails, one whose Wire has a needs row, and one
-// whose package declares its format's own WireWrite or WireRead.
+// a string, one whose Wire fails, one whose Wire needs a capability, and
+// one whose package declares its format's own WireWrite or WireRead.
 law AppendFormsThatAreNoPairAreRefused() {
 	let slug = "type Slug { Text string }\n\nfunc Wire(x Slug, into []byte) []byte"
 	let parse = "func ParseSlug(b []byte) Slug { Slug{Text: \"\"} }\n\n"
