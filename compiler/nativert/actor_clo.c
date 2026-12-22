@@ -102,6 +102,21 @@ static void clo_drop_state(uint64_t s) {
     ergo_actor_box_drop((void *)(uintptr_t)s);
 }
 
+/* The states a Changes reader holds, a ring of cap boxes. */
+typedef struct CloRing {
+    struct CloRing *next; /* the rings a commit emptied, freed after it */
+    int64_t cap, head, n;
+    void *box[];
+} CloRing;
+
+/* A Changes loop's reader, on its actor's list from open to close. */
+typedef struct CloReader {
+    struct CloReader *next;
+    int64_t room, missed;
+    CloRing *ring;      /* NULL until it holds a state */
+    ErgoFiber *waiting; /* its fiber, while it waits for a commit */
+} CloReader;
+
 /* An OnEnd action, a closure of no parameter. */
 typedef struct CloAct {
     struct CloAct *next;
@@ -111,13 +126,19 @@ typedef struct CloAct {
 /* The machine environment, shared by the runner (until the end's notice)
    and the handle: the site's step closure, one reference, dropped at the
    notice; whether the turn refused (the notice then ends the run); and,
-   under lock, the end's actions, which other fibers add
-   (testdata/tla/ActorCloEnd.tla). */
+   under lock, what other fibers read and add: the state's commit, its
+   version, the readers and the end's actions
+   (testdata/tla/ActorCloEnd.tla). A commit and a reader's open each hold
+   the lock whole, so a reader has the state it opened with and then every
+   commit, once. */
 typedef struct CloEnv {
     void *step;
     bool refused;
     bool taken; /* the end took its actions: OnEnd is Stopped */
+    bool ended; /* the end is published */
     ErgoLock lock;
+    int64_t version;
+    CloReader *readers;
     CloAct *acts; /* in the order the OnEnd calls came */
 } CloEnv;
 
@@ -166,9 +187,84 @@ static void *clo_kind_defect(int64_t k) {
     return ergo_actor_box_new(&ergo_desc_string, &s);
 }
 
+static void clo_rings_drop(CloRing *r) {
+    while (r != NULL) {
+        CloRing *next = r->next;
+        for (int64_t i = 0; i < r->n; i++) {
+            ergo_actor_box_drop(r->box[(r->head + i) % r->cap]);
+        }
+        ergo_free(r);
+        r = next;
+    }
+}
+
 static void clo_env_free(void *payload) {
     CloEnv *env = (CloEnv *)payload;
+    /* A reader no close reached: its loop was unwound by a defect. */
+    while (env->readers != NULL) {
+        CloReader *r = env->readers;
+        env->readers = r->next;
+        clo_rings_drop(r->ring);
+        ergo_free(r);
+    }
     ergo_lock_destroy(&env->lock);
+}
+
+/* Gives box, one reference of its own, to reader r; the lock is held. A
+   reader that holds its room drops and counts what it holds, and holds box
+   alone: the emptied ring goes on *gone, dropped after the lock (a box's
+   drop runs the program's drops). */
+static void clo_reader_put(CloReader *r, void *box, CloRing **gone) {
+    CloRing *g = r->ring;
+    if (g != NULL && g->n >= r->room) {
+        r->missed += g->n;
+        g->next = *gone;
+        *gone = g;
+        g = NULL;
+    }
+    if (g == NULL || g->n == g->cap) {
+        int64_t cap = g == NULL ? 4 : g->cap * 2;
+        cap = cap < r->room ? cap : r->room;
+        CloRing *to = (CloRing *)ergo_alloc(sizeof *to + (size_t)cap * sizeof(void *));
+        to->next = NULL;
+        to->cap = cap;
+        to->head = 0;
+        to->n = 0;
+        if (g != NULL) {
+            for (; to->n < g->n; to->n++) {
+                to->box[to->n] = g->box[(g->head + to->n) % g->cap];
+            }
+            ergo_free(g);
+        }
+        g = to;
+    }
+    g->box[(g->head + g->n) % g->cap] = box;
+    g->n++;
+    r->ring = g;
+}
+
+static void clo_reader_wake(CloReader *r) {
+    if (r->waiting != NULL) {
+        ergo_wake(r->waiting);
+        r->waiting = NULL;
+    }
+}
+
+/* Commits next as the actor's state, counts it and gives it to each open
+   reader (Go's publishLocked). actor.c drops the state it replaced after
+   the step. */
+static void clo_commit(CloEnv *env, uint64_t *state, void *next) {
+    CloRing *gone = NULL;
+    ergo_lock(&env->lock);
+    state[0] = (uint64_t)(uintptr_t)next;
+    env->version++;
+    for (CloReader *r = env->readers; r != NULL; r = r->next) {
+        ergo_actor_box_dup(next);
+        clo_reader_put(r, next, &gone);
+        clo_reader_wake(r);
+    }
+    ergo_unlock(&env->lock);
+    clo_rings_drop(gone);
 }
 
 static void clo_word_drop(void *w) {
@@ -199,7 +295,7 @@ static uint32_t clo_step(ErgoActor *self, uint64_t *state, void *msg, void **out
             break;
         }
         bool same = (uint64_t)(uintptr_t)res.next == state[0];
-        state[0] = (uint64_t)(uintptr_t)res.next;
+        clo_commit(env, state, res.next);
         if (same) {
             /* The same box: actor.c releases nothing, so the turn's
                reference is given back here. */
@@ -337,7 +433,8 @@ static ErgoActor *clo_actor(void *h) {
     return ((CloHandle *)h)->actor;
 }
 
-/* The end's notice: no hook runs after it, so the step closure goes.
+/* The end's notice: no hook runs after it, so the step closure goes; the
+   readers learn of the end.
    An actor the turn refused ends the run refused (its value the text's
    box); it is the first monitor, so it is told last. */
 static void clo_env_end(void *ctx, ErgoActor *ended, uint32_t kind, void *value) {
@@ -345,6 +442,12 @@ static void clo_env_end(void *ctx, ErgoActor *ended, uint32_t kind, void *value)
     CloEnv *env = (CloEnv *)ctx;
     bool refused = env->refused;
     ergo_closure_drop(env->step);
+    ergo_lock(&env->lock);
+    env->ended = true;
+    for (CloReader *r = env->readers; r != NULL; r = r->next) {
+        clo_reader_wake(r);
+    }
+    ergo_unlock(&env->lock);
     ergo_rc_drop(env, clo_env_free);
     if (refused && kind == ERGO_EXIT_DEFECTED) {
         ergo_actor_clo_refuse(value);
@@ -355,6 +458,7 @@ void *ergo_actor_clo_start(void *step, void *s0, uint32_t capacity) {
     CloEnv *env = (CloEnv *)ergo_rc_alloc(sizeof(CloEnv), CLO_ENV_TAG, ERGO_RC_FLAG_SHARED);
     memset(env, 0, sizeof *env);
     env->step = step;
+    env->version = 1;
     ergo_lock_init(&env->lock);
     /* The runner's reference and the handle's. */
     (void)ergo_rc_dup(env);
@@ -567,4 +671,104 @@ void *ergo_actor_clo_defect(void *h) {
     d->drop = clo_defect_free;
     d->cell = ergo_defect_cell_create(s.ptr, s.len, NULL, 0, NULL, 0, 0);
     return d;
+}
+
+/* ---- Changes ---- */
+
+/* The state the actor shows, one reference the caller's; the lock is
+   held. */
+static void *clo_shown(void *h) {
+    uint64_t w[2];
+    ergo_actor_state(clo_actor(h), w);
+    ergo_actor_box_dup((void *)(uintptr_t)w[0]);
+    return (void *)(uintptr_t)w[0];
+}
+
+void *ergo_actor_clo_changes_open(void *h, int64_t room) {
+    CloEnv *env = clo_env(h);
+    CloReader *r = (CloReader *)ergo_alloc(sizeof *r);
+    memset(r, 0, sizeof *r);
+    r->room = room < 1 ? 1 : room;
+    CloRing *gone = NULL;
+    ergo_lock(&env->lock);
+    clo_reader_put(r, clo_shown(h), &gone);
+    r->next = env->readers;
+    env->readers = r;
+    ergo_unlock(&env->lock);
+    return r;
+}
+
+void ergo_actor_clo_changes_next(void *out, void *h, void *r, uint64_t s_off, uint64_t s_size, uint64_t n_off) {
+    CloEnv *env = clo_env(h);
+    CloReader *me = (CloReader *)r;
+    uint8_t *o = (uint8_t *)out;
+    void *box = NULL;
+    int64_t missed = 0;
+    ergo_lock(&env->lock);
+    for (;;) {
+        CloRing *g = me->ring;
+        if (g != NULL && g->n > 0) {
+            box = g->box[g->head];
+            g->head = (g->head + 1) % g->cap;
+            g->n--;
+            missed = me->missed;
+            me->missed = 0;
+            break;
+        }
+        if (env->ended || ergo_fiber_stopping()) {
+            break;
+        }
+        me->waiting = ergo_fiber_self();
+        ergo_unlock(&env->lock);
+        ergo_park();
+        ergo_lock(&env->lock);
+        /* A commit's wake cleared it; a stop's, or an older one, did not. */
+        me->waiting = NULL;
+    }
+    ergo_unlock(&env->lock);
+    *(int64_t *)(void *)o = box == NULL;
+    *(int64_t *)(void *)(o + n_off) = missed;
+    if (box == NULL) {
+        memset(o + s_off, 0, s_size);
+        return;
+    }
+    clo_value_out(o + s_off, box);
+    ergo_actor_box_drop(box);
+}
+
+void ergo_actor_clo_changes_close(void *h, void *r) {
+    CloEnv *env = clo_env(h);
+    CloReader *me = (CloReader *)r;
+    ergo_lock(&env->lock);
+    for (CloReader **at = &env->readers; *at != NULL; at = &(*at)->next) {
+        if (*at == me) {
+            *at = me->next;
+            break;
+        }
+    }
+    ergo_unlock(&env->lock);
+    clo_rings_drop(me->ring);
+    ergo_free(me);
+}
+
+int64_t ergo_actor_clo_held(void *h) {
+    CloEnv *env = clo_env(h);
+    int64_t n = 0;
+    ergo_lock(&env->lock);
+    for (CloReader *r = env->readers; r != NULL; r = r->next) {
+        n += r->ring != NULL ? r->ring->n : 0;
+    }
+    ergo_unlock(&env->lock);
+    return n;
+}
+
+void ergo_actor_clo_shown(void *out, void *h, uint64_t v_off) {
+    CloEnv *env = clo_env(h);
+    ergo_lock(&env->lock);
+    void *box = clo_shown(h);
+    int64_t version = env->version;
+    ergo_unlock(&env->lock);
+    clo_value_out(out, box);
+    ergo_actor_box_drop(box);
+    *(int64_t *)(void *)((uint8_t *)out + v_off) = version;
 }
