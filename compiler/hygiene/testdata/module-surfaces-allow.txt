@@ -11,5 +11,3 @@ modules/objstore	api	its command line is written by hand; no Api is declared yet
 modules/orchestrate/orchestrate.Api	rpc	the Api has its command line and MCP tools; its RPC is not generated yet
 modules/qualify/qualify.Qualifier	rpc	the Api has its command line and MCP tools; its RPC is not generated yet
 modules/tn1	api	its command line is written by hand; no Api is declared yet
-modules/work/work.Api	mcp	the Api has only its command line; its MCP tools are not generated yet
-modules/work/work.Api	rpc	the Api has only its command line; its RPC is not generated yet
