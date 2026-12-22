@@ -171,27 +171,9 @@ func held(name string, stage string, h Held) Output {
 	refused(name, "the lock of stage \(stage) is held by \(h.Holder): another run is on, or it crashed; once it is gone, run `\(name) unlock -stage \(stage) \(h.Holder)`", 3)
 }
 
-// deploy runs d's stack at stage in pass as holder: None when it ended,
-// else the Output of its failure.
-func deploy[O wire](d Deployment[O], stage string, pass Pass, holder string) option.Option[Output] needs wired[O] {
-	let b = d.Bind(stage, pass)
-	let path = d.Outputs(stage)
-	let _ = Deploy(pass, d.Lock(stage), holder, b.Engines, d.Writes, path, b.Stack) catch {
-	case Held as h:
-		return option.Some[Output]{Value: held(d.Name, stage, h)}
-	case Failed as f:
-		let lock = match pass.mode {
-		case Applying:
-			"; the lock stays held by \(holder), and the rows say what was in flight: apply again to resume"
-		case Planning, Refreshing:
-			""
-		}
-		return option.Some[Output]{Value: refused(d.Name, "\(f.ID): \(f.Reason)"+lock, 1)}
-	case Unwritten as u:
-		return option.Some[Output]{Value: refused(d.Name, "the apply ended, and its outputs were not written at \(u.Path): \(u.Reason)", 1)}
-	}
-	option.None
-}
+// failed is the Output of a failed run of name; lock says what became of
+// the lock.
+func failed(name string, f Failed, lock string) Output { refused(name, "\(f.ID): \(f.Reason)"+lock, 1) }
 
 // Exec reads args as a command of d's stack, runs it, and is what to
 // print.
@@ -204,59 +186,50 @@ func Exec[O wire](d Deployment[O], args []string) Output needs wired[O] {
 	}
 	match order {
 	case PlanOrder as p:
-		let mut mode Mode = Planning
-		if p.Refresh {
-			mode = Refreshing
+		let steps = if p.Refresh {
+			RefreshStage(d, p.Stage) catch {
+			case Failed as f:
+				return failed(d.Name, f, "")
+			}
+		} else {
+			PlanStage(d, p.Stage) catch {
+			case Failed as f:
+				return failed(d.Name, f, "")
+			}
 		}
-		let pass = NewPass(mode)
-		match deploy(d, p.Stage, pass, d.Holder) {
-		case option.Some[Output] as o:
-			return o.Value
-		case option.None:
-		}
-		told(p.JSON, p.Stage, Steps(pass), "plan: "+count(Steps(pass).Len()))
+		told(p.JSON, p.Stage, steps, "plan: "+count(steps.Len()))
 	case ApplyOrder as a:
 		if !a.Yes {
 			return refused(d.Name, "apply changes objects: run plan to see the changes, then apply -yes", 2)
 		}
-		let pass = NewPass(Applying)
-		match deploy(d, a.Stage, pass, a.Holder) {
-		case option.Some[Output] as o:
-			return o.Value
-		case option.None:
+		let applied = ApplyStage(d, a.Stage, a.Holder) catch {
+		case Held as h:
+			return held(d.Name, a.Stage, h)
+		case Failed as f:
+			return failed(d.Name, f, "; the lock stays held by \(a.Holder), and the rows say what was in flight: apply again to resume")
+		case Unwritten as u:
+			return refused(d.Name, "the apply ended, and its outputs were not written at \(u.Path): \(u.Reason)", 1)
 		}
-		told(a.JSON, a.Stage, Steps(pass), "applied: "+count(Steps(pass).Len())+"; outputs at "+d.Outputs(a.Stage))
+		told(a.JSON, a.Stage, applied.Steps, "applied: "+count(applied.Steps.Len())+"; outputs at "+applied.Outputs)
 	case DestroyOrder as x:
 		if !x.Yes {
 			return refused(d.Name, "destroy deletes every object of stage \(x.Stage): run it with -yes", 2)
 		}
-		let pass = NewPass(Applying)
-		let b = d.Bind(x.Stage, pass)
-		Destroy(pass, d.Lock(x.Stage), x.Holder, b.Engines) catch {
+		let steps = DestroyStage(d, x.Stage, x.Holder) catch {
 		case Held as h:
 			return held(d.Name, x.Stage, h)
 		case Failed as f:
-			return refused(d.Name, "\(f.ID): \(f.Reason); the lock stays held by \(x.Holder): destroy again to resume", 1)
+			return failed(d.Name, f, "; the lock stays held by \(x.Holder): destroy again to resume")
+		case Unremoved as u:
+			return refused(d.Name, "the objects are deleted, and the outputs at \(u.Path) could not be removed: \(u.Reason)", 1)
 		}
-		// The outputs name objects that are gone: a client must not find
-		// them (PX7).
-		let path = d.Outputs(x.Stage)
-		d.Writes.Remove(path) catch {
-		case fs.NotFound:
-		case fs.Denied:
-			return refused(d.Name, "the objects are deleted, and the outputs at \(path) could not be removed: denied", 1)
-		case fs.Failed as f:
-			return refused(d.Name, "the objects are deleted, and the outputs at \(path) could not be removed: \(f.Reason)", 1)
-		}
-		told(x.JSON, x.Stage, Steps(pass), "destroyed: "+count(Steps(pass).Len()))
+		told(x.JSON, x.Stage, steps, "destroyed: "+count(steps.Len()))
 	case StateOrder as s:
 		shown(d, s)
 	case UnlockOrder as u:
-		let lock = d.Lock(u.Stage)
-		if lock.Holder() == option.None {
+		UnlockStage(d, u.Stage, u.Holder) catch {
+		case Unheld:
 			return refused(d.Name, "the lock of stage \(u.Stage) is free", 1)
-		}
-		lock.Break(u.Holder) catch {
 		case Held as h:
 			return refused(d.Name, "\(u.Holder) does not hold the lock of stage \(u.Stage); \(h.Holder) does", 1)
 		}
@@ -278,18 +251,16 @@ func statusWord(s Status) string {
 
 // shown is the Output of state: the rows of every engine, then the lock.
 func shown[O wire](d Deployment[O], s StateOrder) Output {
-	let b = d.Bind(s.Stage, NewPass(Planning))
-	let holder = match d.Lock(s.Stage).Holder() {
+	let recorded = StageState(d, s.Stage)
+	let holder = match recorded.Holder {
 	case option.Some[string] as h:
 		h.Value
 	case option.None:
 		""
 	}
 	let mut rows = []RowReport{}
-	for e in b.Engines {
-		for r in e.Rows() {
-			rows = rows.Append(RowReport{Kind: r.Kind, ID: r.ID, Status: statusWord(r.Status), Seq: r.Seq})
-		}
+	for r in recorded.Rows {
+		rows = rows.Append(RowReport{Kind: r.Kind, ID: r.ID, Status: statusWord(r.Status), Seq: r.Seq})
 	}
 	if s.JSON {
 		return Output{Out: json.Encode(json.Codec[StateReport]{MaxBytes: 0, MaxDepth: 0}, StateReport{Stage: s.Stage, Holder: holder, Rows: rows}) + "\n", Err: "", Code: 0}

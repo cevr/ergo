@@ -194,6 +194,66 @@
       "rule": "Every operation's row names the runtime's CallFailed alias, not the eight variants inline: CloudflareEmissionShapes asserts fails cf.CallFailed | http.RequestFailed.",
       "anchor": {"tests": ["modules/clientgen/emit:CloudflareEmissionShapes"]},
       "killers": ["modules/clientgen/emit:CloudflareEmissionShapes"]
+    },
+    {
+      "name": "clientgen-readmodel-drops-raw-text",
+      "origin": "wf10 B-H-LEDGER-EX-CLIENTGEN",
+      "file": "modules/clientgen/api/api.ergo",
+      "decl": "read",
+      "from": "\t(m, text)\n",
+      "to": "\t(m, \"\")\n",
+      "rule": "read returns the raw model text alongside the parsed model so provenance hashes the exact input bytes.",
+      "killers": [
+        "modules/clientgen/api:SliceKeepsTheClosureAndRecordsWhere"
+      ]
+    },
+    {
+      "name": "clientgen-slice-rejects-five-args",
+      "origin": "wf10 B-H-LEDGER-EX-CLIENTGEN",
+      "file": "modules/clientgen/api/api.ergo",
+      "decl": "Slice",
+      "from": "\tif words.Len() == 0 {",
+      "to": "\tif words.Len() <= 1 {",
+      "rule": "Slice accepts one word (an operation) without drop: words; only no word is NoOperation.",
+      "killers": [
+        "modules/clientgen/api:SliceRefusesWhatItCannotKeep"
+      ]
+    },
+    {
+      "name": "clientgen-slice-keeps-drop-prefix",
+      "origin": "wf10 B-H-LEDGER-EX-CLIENTGEN",
+      "file": "modules/clientgen/api/api.ergo",
+      "decl": "Slice",
+      "from": "\t\t\tdrop = drop.Append(strings.TrimPrefix(w, \"drop:\"))",
+      "to": "\t\t\tdrop = drop.Append(w)",
+      "rule": "Slice strips the drop: prefix before pruning traits and recording provenance.",
+      "killers": [
+        "modules/clientgen/api:SliceKeepsTheClosureAndRecordsWhere"
+      ]
+    },
+    {
+      "name": "clientgen-check-forgives-an-edited-file",
+      "origin": "wf10 MODULE-CLIENTGEN-DECLARES-ITS-API",
+      "file": "modules/clientgen/api/api.ergo",
+      "decl": "Emit",
+      "from": "\t\t\t\tif have != f.Text {",
+      "to": "\t\t\t\tif have == \"\" {",
+      "rule": "A check fails Drifted for a file that is there and is not what Emit writes, and leaves it as it is; every committed case checks a matching folder.",
+      "killers": [
+        "modules/clientgen/api:CheckNamesTheDriftAndWritesNothing"
+      ]
+    },
+    {
+      "name": "clientgen-check-answers-as-a-write",
+      "origin": "wf10 MODULE-CLIENTGEN-DECLARES-ITS-API",
+      "file": "modules/clientgen/api/api.ergo",
+      "decl": "Emit",
+      "from": "Checked: mode.Check}",
+      "to": "Checked: false}",
+      "rule": "The answer of a check says it was a check.",
+      "killers": [
+        "modules/clientgen/api:law:Api.CheckAcceptsWhatEmitWrote"
+      ]
     }
   ]
 }

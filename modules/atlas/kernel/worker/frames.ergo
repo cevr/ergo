@@ -741,7 +741,8 @@ func drawnHost(pick int, s string, n int, ok bool, nested bool) HostFrame {
 	case 0:
 		OpenFrame{Session: s, Clock: int64(n), Seed: int64(n) * 7, HeapBytes: int64(pos)}
 	case 1:
-		let input = if ok { option.Some[json.Raw]{Value: raw} } else { option.None }
+		// An input that is null is none (listingOf), so no listing holds one.
+		let input = if ok && raw.String() != "null" { option.Some[json.Raw]{Value: raw} } else { option.None }
 		let cut = if ok { option.None } else { option.Some[json.Raw]{Value: json.ParseRaw(json.Object{Members: []json.Member{json.Member{Key: "reason", Value: json.Str{Value: s}}}})} }
 		let tools = []Tool{Tool{ID: s, Description: s + " d", Input: input}, Tool{ID: "t" + strconv.Itoa(pos), Description: "", Input: option.None}}
 		let given = Given{ComputeMs: pos, OutputChars: pos / 2, Tools: tools, Withheld: []Withheld{Withheld{ID: "w", Reason: s}}, Clock: int64(pos), Cut: cut}

@@ -161,6 +161,8 @@ exec	rawReplay	computation	R2 (np4f-plan §8.4): ExecHostReplay is ExecReplay (e
 exec	reader	type
 exec	replay	computation	R2 (np4f-plan §8.4): it builds the runtime's Running (a replay process, channels and a filler goroutine), provider code
 exec	waitFor	provider
+exec	waitforbodyEnd	host
+exec	waitforbodyExited	host
 explore	Replay	provider
 filepath	Ext	library	layout: the same inlined Go Ext with a spill and loop-alignment NOPs on its path, 1.023x the body (NP4f-3 count); as RuneLen, a perf annotate may clear it
 filepath	Join	library	LF2: a []string argument to import go's variadic Join is copied in (slices.Clone), 1.344x the body (NP4f-3 count)

@@ -1,0 +1,4 @@
+import {"_tag":"Done","reply":{"_tag":"HitTestReply","value":{"_tag":"Some","value":{"id":"button","shown":{"x0":4,"y0":4,"x1":12,"y1":12}}}}}
+cli {"_tag":"Done","reply":{"_tag":"HitTestReply","value":{"_tag":"Some","value":{"id":"button","shown":{"x0":4,"y0":4,"x1":12,"y1":12}}}}}
+mcp {"_tag":"Done","reply":{"_tag":"HitTestReply","value":{"_tag":"Some","value":{"id":"button","shown":{"x0":4,"y0":4,"x1":12,"y1":12}}}}}
+agree: import cli mcp

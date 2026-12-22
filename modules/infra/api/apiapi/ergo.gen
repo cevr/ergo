@@ -1,0 +1,5 @@
+kind api
+generator ergo gen api
+subject github.com/cevr/ergo/modules/infra/api.Api
+contract sha256:bc37a9709a51478647fecbe76adf436bc3aa5bbe00cacc2d84610fa9fb575c84
+digest sha256:398a3342bda5ea9d1b8134d01d290c3ee87034fcb511fc21ae9564706f412b4a

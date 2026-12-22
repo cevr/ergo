@@ -1,0 +1,12 @@
+- 2026-12-21 memory-block-roots-only (b5b7b663): the memory start block was paid on every subagent request (86% of requests) though subagents cannot save notes; a session with a parent now gets none and searches instead. Lesson: inject per role, not per session.
+
+## 2026-12-22 (night): four lessons from the mods side
+
+- **A check that reports but does not block goes red and stays red.** The deep run was red for three to four weeks (19 real causes dated Nov 25 to Dec 21) because its result was "reported, not a block" and each land's check judged only what the change touched (debt "since the base", tests "affected"). Atlas: every law has an owner and a red one opens a unit by itself; a whole-tree run is on a schedule whose red is a blocking item, not a notice.
+- **A report that arrives can still be lost at the compaction.** A child's report delivered inside a digest of several results was not named in the parent's checkpoint, and the checkpoint's log-reading sections came back unread in 33 of 33 compactions of a long session (the read started from the first turn and ran out of its time). Atlas: what a root owes and has received lives in typed rows the checkpoint reads in constant time, never in a re-read of the transcript.
+- **"Still waiting" must not settle a task.** A child that ended a turn while its own detached shell ran was treated as finished, so its real answer went to no one (three proven losses). Atlas: a task settles on a hand-back call, and an answer its parent never received is delivered again.
+- **Run state read from prose rots.** 98 regular expressions read role, unit, round, verdict and heads out of descriptions, final messages and documents; the units meant to delete them never ran, and 61 new ones appeared in three weeks. The owner's ruling: replace each with a tool call or a typed row; no fallback reader. Atlas already has hand-back-record: use it from the first day.
+- **Small:** a folder watch on a loaded Mac can miss a change made just after it starts (133 of 200 lost at load 37): use a kernel lock, not a watched lock folder. macOS rejects the memory ulimit the mutant runner sets: a mutant run needs another bound on darwin.
+
+
+- **Server memory, measured after the retention fix (Dec 22):** one server over six hours of a very busy night held 1.7 to 3.9 GiB, 2.6 GiB at 5 h 45, with no upward trend; before the fix it was 18 GiB at 2 h. Keep a sampler that survives restarts: the first six-hour reading was lost to an install's restart.
