@@ -73,10 +73,14 @@ func testfolderGate(folder string, op string, args []V, at string, cwd string) t
 		return testfolderPaths{Args: confined}
 	}
 	let mut out = args
-	for a in testfolderPathArgs(op) {
+	for a in testfolderCallArgs(op, args) {
 		let path = args[a.at].S
 		let (p, ok) = confineHost(folder, path, a.last, cwd)
 		if !ok && testfolderReadsAsWritten(op, args) {
+			continue
+		}
+		if !ok && testfolderLoops(folder, path, cwd) {
+			out[a.at] = V{..args[a.at], S: absUnder(absUnder(cwd, folder), path) + testfolderSlash(op, path)}
 			continue
 		}
 		if !ok {
@@ -86,9 +90,76 @@ func testfolderGate(folder string, op string, args []V, at string, cwd string) t
 			}
 			return testfolderAnswered{Answer: denied}
 		}
-		out[a.at] = V{..args[a.at], S: p}
+		out[a.at] = V{..args[a.at], S: p + testfolderSlash(op, path)}
 	}
 	testfolderPaths{Args: out}
+}
+
+// testfolderSlash is the "/" the host operation op sees at the end of
+// path, "" when path has none: confineHost cleans it off, and to the
+// kernel it says that a link there is followed and a file is no answer. A
+// confinement cleans its path itself.
+func testfolderSlash(op string, path string) string {
+	if op == "ergo_exec_run_in" || op == "ergo_fs_confine" || op == "ergo_fs_confine_last" || !strings.HasSuffix(path, "/") {
+		return ""
+	}
+	"/"
+}
+
+// testfolderLoopText is ELOOP's reason, the same on Linux and macOS.
+let testfolderLoopText = "too many levels of symbolic links"
+
+// testfolderLoops is whether the first link in path, below the folder
+// folder with no link above it, is one the kernel gives up on (ELOOP). An
+// operation on such a path reaches nothing: it is refused by the kernel at
+// that link, or it acts on the link itself, a name in the folder. A path
+// whose first link leads somewhere is false, whatever loops after it: the
+// walk may have left the folder by then.
+func testfolderLoops(folder string, path string, cwd string) bool needs fs.Entries {
+	let r = absUnder(cwd, folder)
+	let p = absUnder(r, path)
+	if p == r || !testfolderIn(r, p) {
+		return false
+	}
+	let mut at = r
+	for c in strings.Split(p[r.Len():p.Len()], "/") {
+		if c == "" {
+			continue
+		}
+		at = filepath.Join([]string{at, c})
+		let e = fs.Entries.ReadEntry(at) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		if e.Kind == fs.SymlinkEntry {
+			fs.Entries.Stat(at) catch {
+			case fs.NotFound, fs.Denied:
+				return false
+			case fs.Failed as f:
+				return f.Reason == testfolderLoopText
+			}
+			return false
+		}
+	}
+	false
+}
+
+// testfolderReaches is whether path with its last element followed stays
+// in the folder folder, or is a link loop there (testfolderLoops).
+func testfolderReaches(folder string, path string, cwd string, h option.Option[fs.Host]) bool needs fs.Entries {
+	let (_, plain) = confineHost(folder, path, false, cwd)
+	if plain {
+		return true
+	}
+	let (_, ok, walked) = testfolderResolve(folder, path, false, cwd, h)
+	ok && walked != "" && testfolderHeld(folder, walked, false, cwd)
+}
+
+// testfolderHeld is whether the gate passes a write of the walked path
+// walked: confineHost keeps it, or it is a link loop of the folder.
+func testfolderHeld(folder string, walked string, last bool, cwd string) bool needs fs.Entries {
+	let (_, ok) = confineHost(folder, walked, last, cwd)
+	ok || testfolderLoops(folder, walked, cwd)
 }
 
 // testfolderBareTree is the file system a memory law answers from: mem,
@@ -265,18 +336,24 @@ func testfolderHolds(folder string, path string, last bool, cwd string, h option
 // the Go route's kernel does after Confine. A path Confine keeps in the
 // folder whose walk leaves it (a link to a missing name out of the folder)
 // is refused by name: the gate does not perform it out of the folder and
-// never answers it Denied. A path of a descriptor the run holds
+// never answers it Denied. So is a write on a last element itself whose
+// path ends in "/" when the link there leads out (testfolderReaches): one
+// kernel follows such a link and another does not. A path of a descriptor the run holds
 // (/dev/fd/N, hostfdPath's) and every other argument are as they were.
 func testfolderLinked(folder string, op string, args []V, at string, cwd string, h option.Option[fs.Host]) testfolderVerdict needs fs.Entries {
 	if folder == "" {
 		return testfolderPaths{Args: args}
 	}
-	let paths = if op == "ergo_exec_run_in" { []testfolderArg{testfolderArg{at: 0, last: false}} } else { testfolderPathArgs(op) }
+	let paths = if op == "ergo_exec_run_in" { []testfolderArg{testfolderArg{at: 0, last: false}} } else { testfolderCallArgs(op, args) }
 	let mut out = args
 	for a in paths {
 		let path = args[a.at].S
 		if strings.HasPrefix(path, hostfdDevPrefix) {
 			continue
+		}
+		let slash = testfolderSlash(op, path)
+		if a.last && slash != "" && testfolderWrites(op) && !testfolderReaches(folder, path, cwd, h) {
+			return testfolderAnswered{Answer: HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: "nb2 interp: the test folder does not perform \(op) of \(path), a path that leads out of it", Strs: []string{}}}
 		}
 		let (_, plain) = confineHost(folder, path, a.last, cwd)
 		if plain {
@@ -286,14 +363,14 @@ func testfolderLinked(folder string, op string, args []V, at string, cwd string,
 		if !ok {
 			continue
 		}
-		let (_, held) = if walked == "" { ("", false) } else { confineHost(folder, walked, a.last, cwd) }
+		let held = walked != "" && testfolderHeld(folder, walked, a.last, cwd)
 		if !held && testfolderReadsAsWritten(op, args) {
 			continue
 		}
 		if !held {
 			return testfolderAnswered{Answer: HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: "nb2 interp: the test folder does not perform \(op) of \(path), which runtime/v1's Confine keeps in the folder through a link that leads out of it", Strs: []string{}}}
 		}
-		out[a.at] = V{..args[a.at], S: walked}
+		out[a.at] = V{..args[a.at], S: walked + slash}
 	}
 	testfolderPaths{Args: out}
 }
@@ -488,31 +565,37 @@ func Verdicts(d testfolderDisk, draws []uint8) []string {
 	if d.setup != "" {
 		return []string{"setup failed: " + d.setup}
 	}
-	let host = option.Some[fs.Host]{Value: d.host}
-	let st = hostState{..newHostState(), folder: d.folder}
 	let names = testfolderNames(d.folder)
 	let mut out = []string{}
 	for draw in draws {
 		let op = testfolderOps[int(draw)%5]
 		let path = names[(int(draw)/5)%10]
 		let raw = if op == "ergo_fs_symlink" { []V{hostfdS("t"), hostfdS(path)} } else if op == "ergo_fs_write_file" { []V{hostfdS(path), hostfdS("x"), IntV(420), IntV(0)} } else { []V{hostfdS(path)} }
-		let at = hostArgsText(op, raw)
-		let linked = with context { fs.Files: d.host, fs.Entries: d.host } { testfolderLinked(d.folder, op, raw, at, "/", host) }
-		let v = match linked {
-		case testfolderAnswered:
-			linked
-		case testfolderPaths as l:
-			with context { fs.Files: d.host, fs.Entries: d.host } { hostfdGate(st, op, l.Args, at, "/") }
-		}
-		out = out.Append(match v {
-		case testfolderAnswered as a:
-			if a.Answer.Op == testfolderRefusedOp { "refused" } else { "denied" }
-		case testfolderPaths as p:
-			let s = p.Args[if op == "ergo_fs_symlink" { 1 } else { 0 }].S
-			if testfolderReads(op) && p.Args == raw { "as written" } else if strings.HasPrefix(s, d.folder+"/") { s[d.folder.Len()+1 : s.Len()] } else { "out " + s }
-		})
+		out = out.Append(testfolderPassed(d.host, d.folder, op, raw))
 	}
 	out
+}
+
+// testfolderPassed is what the gate of the folder folder makes of op of
+// raw: "refused", "denied", or the path it passes to the host, below the
+// folder, "as written" for a read it leaves alone.
+func testfolderPassed(h fs.Host, folder string, op string, raw []V) string {
+	let st = hostState{..newHostState(), folder: folder}
+	let at = hostArgsText(op, raw)
+	let linked = with context { fs.Files: h, fs.Entries: h } { testfolderLinked(folder, op, raw, at, "/", option.Some[fs.Host]{Value: h}) }
+	let v = match linked {
+	case testfolderAnswered:
+		linked
+	case testfolderPaths as l:
+		with context { fs.Files: h, fs.Entries: h } { hostfdGate(st, op, l.Args, at, "/") }
+	}
+	match v {
+	case testfolderAnswered as a:
+		if a.Answer.Op == testfolderRefusedOp { "refused" } else { "denied" }
+	case testfolderPaths as p:
+		let s = p.Args[if op == "ergo_fs_symlink" { 1 } else { 0 }].S
+		if testfolderReads(op) && p.Args == raw { "as written" } else if strings.HasPrefix(s, folder+"/") { s[folder.Len()+1 : s.Len()] } else { "out " + s }
+	}
 }
 
 // testfolderWant is GateAnswersAsConfine's reference model: what
@@ -535,6 +618,115 @@ func testfolderWant(draws []uint8) []string {
 		case _:
 			if op == 2 || op == 4 { "refused" } else { "as written" }
 		})
+	}
+	out
+}
+
+// testfolderKeptPath is a drawn path of ThePathTheKernelSeesIsKept in the
+// model: the path as asked, the path with the links above its last element
+// followed, and the path with that followed too; "out" for one that leads
+// out of the folder.
+type testfolderKeptPath { asked string, at string, followed string }
+
+let testfolderKeptPaths = []testfolderKeptPath{
+	testfolderKeptPath{asked: "d/f", at: "d/f", followed: "d/f"},
+	testfolderKeptPath{asked: "new", at: "new", followed: "new"},
+	testfolderKeptPath{asked: "in", at: "in", followed: "d"},
+	testfolderKeptPath{asked: "in/f", at: "d/f", followed: "d/f"},
+	testfolderKeptPath{asked: "dang", at: "dang", followed: "nowhere"},
+	testfolderKeptPath{asked: "loop", at: "loop", followed: "loop"},
+	testfolderKeptPath{asked: "loop/x", at: "loop/x", followed: "loop/x"},
+	testfolderKeptPath{asked: "in/loop/x", at: "d/loop/x", followed: "d/loop/x"},
+	testfolderKeptPath{asked: "out", at: "out", followed: "out of it"},
+	testfolderKeptPath{asked: "out/f", at: "out of it", followed: "out of it"},
+	testfolderKeptPath{asked: "out/loop/x", at: "out of it", followed: "out of it"},
+	testfolderKeptPath{asked: "outdang", at: "outdang", followed: "out of it"},
+}
+
+// testfolderKeptProbe is ThePathTheKernelSeesIsKept's subject: what the
+// gate makes of each drawn path, without and with a "/" at its end.
+type testfolderKeptProbe {
+	Kept(draw uint8) []string,
+	// ThePathTheKernelSeesIsKept: in a case folder with links in it, out of
+	// it, to no name and to themselves, each drawn operation (stat, lstat;
+	// write, write of a new file, symlink, remove) on each path of
+	// testfolderKeptPaths is passed to the host with the "/" it was asked
+	// with, on the path the model gives. A write is passed only where that
+	// path, followed, is in the folder or is a loop in it, which the kernel
+	// refuses before any effect; every other write is refused by name, one
+	// whose loop lies past a link out of the folder too.
+	law ThePathTheKernelSeesIsKept(draw uint8) {
+		assert testfolderKeptProbe.Kept(draw) == testfolderKeptWant(draw)
+		true
+	},
+}
+
+// testfolderKeptDisk is testfolderKeptProbe on the case folder folder of
+// the Host's; setup is "" or the step of the tree's making that failed.
+type testfolderKeptDisk { host fs.Host, folder string, setup string } implements testfolderKeptProbe
+
+let onTestfolderKeptDisk = context needs TestAmbient { testfolderKeptProbe: testfolderNewKeptDisk() }
+
+func testfolderNewKeptDisk() testfolderKeptDisk needs TestAmbient {
+	let h = fs.NewTestHost()
+	let d = testfolderKeptDisk{host: h, folder: TestFolder() + "/case", setup: ""}
+	let made = func() fails fs.NotFound | fs.Denied | fs.Failed {
+		try h.MkdirAll("case/d")
+		try h.MkdirAll("beside")
+		try h.WriteFile("case/d/f", "x")
+		try h.WriteFile("beside/f", "b")
+		for link in [][]string{[]string{"d", "case/in"}, []string{"nowhere", "case/dang"}, []string{"loop", "case/loop"}, []string{"loop", "case/d/loop"}, []string{"../beside", "case/out"}, []string{"../beside/new", "case/outdang"}, []string{"loop", "beside/loop"}} {
+			try fs.Symlink(h, link[0], link[1])
+		}
+	}
+	made() catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return testfolderKeptDisk{..d, setup: "the tree"}
+	}
+	d
+}
+
+func Kept(d testfolderKeptDisk, draw uint8) []string {
+	if d.setup != "" {
+		return []string{"setup failed: " + d.setup}
+	}
+	let mut out = []string{}
+	for p in testfolderKeptPaths {
+		for slash in []string{"", "/"} {
+			let path = hostfdS(d.folder + "/" + p.asked + slash)
+			let (op, raw) = match int(draw) % 6 {
+			case 0:
+				("ergo_fs_stat", []V{path})
+			case 1:
+				("ergo_fs_lstat", []V{path})
+			case 2:
+				("ergo_fs_write_file", []V{path, hostfdS("x"), IntV(420), IntV(0)})
+			case 3:
+				("ergo_fs_write_file", []V{path, hostfdS("x"), IntV(420), IntV(5)})
+			case 4:
+				("ergo_fs_symlink", []V{hostfdS("t"), path})
+			case _:
+				("ergo_fs_remove", []V{path})
+			}
+			let passed = testfolderPassed(d.host, d.folder, op, raw)
+			out = out.Append(if passed == "as written" { p.asked + slash } else { passed })
+		}
+	}
+	out
+}
+
+// testfolderKeptWant is ThePathTheKernelSeesIsKept's model. A read out of
+// the folder is asked as written.
+func testfolderKeptWant(draw uint8) []string {
+	let kind = int(draw) % 6
+	let last = kind != 0 && kind != 2
+	let mut out = []string{}
+	for p in testfolderKeptPaths {
+		let reached = if last { p.at } else { p.followed }
+		for slash in []string{"", "/"} {
+			let leaves = reached == "out of it" || slash != "" && p.followed == "out of it"
+			out = out.Append(if kind >= 2 && leaves { "refused" } else if reached == "out of it" { p.asked + slash } else { reached + slash })
+		}
 	}
 	out
 }
@@ -753,6 +945,16 @@ func testfolderOutBesideKept(h fs.Host, beside string) bool {
 		return false
 	}
 	text == "b" && names == []string{"f"}
+}
+
+// testfolderCallArgs is testfolderPathArgs of op asked with args: a write
+// of a new file (ergo_fs_write_file's how 5, O_EXCL) never follows a link
+// at its last element.
+func testfolderCallArgs(op string, args []V) []testfolderArg {
+	if op == "ergo_fs_write_file" && args[3].N == 5 {
+		return []testfolderArg{testfolderArg{at: 0, last: true}}
+	}
+	testfolderPathArgs(op)
 }
 
 // testfolderPathArgs is the path arguments of the host operation op: a
