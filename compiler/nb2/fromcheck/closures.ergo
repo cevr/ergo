@@ -747,10 +747,12 @@ func closuresViewKey(pb mut Pb, v closuresView) string {
 	k
 }
 
-// closuresHeld is a drawn program of the law below: the capabilities of
-// its row, in the order the row and the leaf name them, and the shapes
-// around the leaf from the inside out (closuresHeldType).
-type closuresHeld { row []int, shapes []int }
+// closuresHeld is a drawn program of the law below: its three
+// capabilities in the order it declares them (the checker's order of a
+// row's members, so a bundle's; callers pass by name), the ones of its
+// row, in the order the row and the leaf name them, and the shapes around
+// the leaf from the inside out (closuresHeldType).
+type closuresHeld { decls []int, row []int, shapes []int }
 
 // closuresHeldNames is the needs row of the program's capabilities.
 func closuresHeldNames(h closuresHeld) string {
@@ -861,7 +863,7 @@ func closuresHeldSource(h closuresHeld) string {
 	let w = closuresHeldNames(h)
 	let mut b = "type Some[T own] { Value T }\n\ntype None {}\n\ntype Opt[T own] = Some[T] | None\n\n"
 	let mut binds = []string{}
-	for c in 0..3 {
+	for c in h.decls {
 		b = b + "type C\(c) {\n\tAsk\(c)() int,\n}\n\ntype P\(c) { v int } implements C\(c)\n\nfunc Ask\(c)(p P\(c)) int { p.v }\n\n"
 		binds = binds.Append("C\(c): P\(c){v: n + \(11 + c)}")
 	}
@@ -906,8 +908,8 @@ func closuresHeldWant(h closuresHeld, n int) int {
 // passes it to, by its row's bundle, and the concrete caller an instance
 // hands it back to, each on its own. The leaf's answer is its row's
 // capabilities' values in order, two digits each, so a value given in
-// another's place shows. Each seed draws a row of 1 to 3 capabilities in
-// a drawn order and the shapes.
+// another's place shows. Each seed draws the order the
+// capabilities are declared in, a row of the first 1 to 3 and the shapes.
 //
 // Kills mutant 'fromcheck-walk-skips-record-fields',
 // 'fromcheck-walk-skips-union-payloads',
@@ -932,12 +934,30 @@ law FunctionsAValueHoldsTakeTheirReadersRow(seed int) {
 		x = actorsLeaveNext(x)
 		shapes = shapes.Append(1 + x/64%8)
 	}
-	let h = closuresHeld{row: row[0:k], shapes: shapes}
-	let (out, err) = mixedRowRun(closuresHeldSource(h), k, "")
+	let h = closuresHeld{decls: row, row: row[0:k], shapes: shapes}
 	let w = "\(closuresHeldWant(h, k))"
-	let got = if err == "" { out } else { err + "\n" + closuresHeldSource(h) }
-	assert got == w+"|"+w+"|"+w
+	assert closuresHeldRun(closuresHeldSource(h), k) == w+"|"+w+"|"+w
 	true
+}
+
+// closuresHeldRun is what Main(n) of the program src gives on the
+// interpreter, or why nothing and src. Its budget is small: a function
+// given another's capabilities can call itself for ever, and has to end
+// as a failed run, not at the test program's memory limit.
+func closuresHeldRun(src string, n int) string {
+	let (lowered, why) = closuresLowered(src, "")
+	let prog = match lowered {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return why + "\n" + src
+	}
+	let mut m = interp.New(prog, 20000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(n), interp.V{..interp.IntV(0), S: ""}})
+	if res.Kind != interp.RValue {
+		return "run: " + res.Msg + "\n" + src
+	}
+	res.V.S
 }
 
 // closuresUnreached is each shape the walk refuses: the parameter type a
