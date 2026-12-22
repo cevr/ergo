@@ -67,7 +67,7 @@ func bench(kind string, n int) int needs os.Ambient {
 		for i in 0..8 {
 			ds = ds.Append(llm.Text{Text: words[i]})
 		}
-		let turn = llm.Turn{Text: llm.Fold(ds).Text, Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 1, Output: 8, CacheRead: 0, CacheWrite: 0}}
+		let turn = llm.Turn{Text: llm.Fold(ds).Text, Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 1, Output: 8, CacheRead: 0, CacheWrite: 0}, Reasoning: llm.NoReasoning}
 		let line = recorded.Write([]recorded.Exchange{recorded.Exchange{Digest: recorded.Digest(r), Deltas: ds, End: recorded.Answered{Turn: turn}}})
 		for _ in 0..n {
 			let xs = recorded.Read(line) catch {
