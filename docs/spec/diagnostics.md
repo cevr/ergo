@@ -158,6 +158,7 @@ The checker refuses a construct another ticket owns, naming it, not checking it 
 
 - A context constructor entry; an inline or local context's `fails` row, or a `Context[R]` value of one; an inline or local context's header ([rows](rows.md#context) Context 4 and 8).
 - A Go declaration that the package's binding refuses, at its use (a constant the untyped rule does not fit, a method or field the binding refuses, a Go method of `*T` only called on a copy) ([interop](interop.md)).
+- Every `import go` outside the standard library's own packages, by the native tool only (`bin/ergo-self`), once, at the path: it reads no binding, so a call into one would go unchecked ([interop](interop.md), Checking 1).
 - `import go` of a path with an `internal` or `vendor` element: Go admits it only inside the tree that holds it, and the emitted program is outside every tree ([interop](interop.md), Go modules 3).
 - An interpolated value with no text form yet (a record, union, tuple, slice, `Map`, a defined type over one, or a type parameter), once, at the value (std codecs and I/O).
 - A user extern outside its domain, once, at the declaration: a target outside Go's standard library, one its binding refuses, or a callback outside G1's domain ([interop](interop.md)).
