@@ -8,9 +8,11 @@
 # (examples/atlas/cmd/atlas-kernel) built by bin/ergo-self (ERGO_SELF names
 # another), which declares the ABI as extern c (modules/atlas/kernel/luauvm,
 # abi.ergo) and names libluau_c.so in its DT_NEEDED (examples/atlas/ergo.mod:
-# link c luau shared libluau_c.so). The executable carries no rpath: start it
-# with OUT on LD_LIBRARY_PATH, or install libluau_c.so in a folder the loader
-# searches; without it the loader refuses to start the worker.
+# link c luau shared libluau_c.so) as OUT/atlas-kernel.bin. The executable
+# carries no rpath; OUT/atlas-kernel is a two-line script that puts OUT on
+# the loader's path and execs it. Installed elsewhere, libluau_c.so goes in a
+# folder the loader searches; without it the loader refuses to start the
+# worker.
 set -eu
 OUT="${1:?usage: build_worker.sh OUT}"
 : "${LUAU_SRC:?LUAU_SRC names a Luau checkout}"
@@ -44,10 +46,24 @@ ar rcs "$OUT/libluau_c.a" "$OUT/luau_c.o" "$OUT"/obj/*.o
 
 ERGO_SELF="${ERGO_SELF:-$ROOT/bin/ergo-self}"
 if [ ! -x "$ERGO_SELF" ]; then
-  (cd "$ROOT/compiler" && ../bin/ergo build -o "$OUT/ergo-self" ./cmd/ergo)
+  ERGO="$ROOT/bin/ergo"
+  if [ ! -x "$ERGO" ]; then
+    (cd "$ROOT" && CGO_ENABLED=0 go build -trimpath -buildvcs=false -o "$OUT/ergo" ./cmd/ergo)
+    ERGO="$OUT/ergo"
+  fi
+  (cd "$ROOT/compiler" && "$ERGO" build -o "$OUT/ergo-self" ./cmd/ergo)
   ERGO_SELF="$OUT/ergo-self"
 fi
 echo "==> $ERGO_SELF build ./cmd/atlas-kernel"
 cd "$ROOT/examples/atlas"
-"$ERGO_SELF" build -o "$OUT/atlas-kernel" ./cmd/atlas-kernel > "$OUT/ergo-build.log" 2>&1 || { tail -n 40 "$OUT/ergo-build.log"; exit 1; }
-ls -l "$OUT/atlas-kernel" "$OUT/$SHARED"
+"$ERGO_SELF" build -o "$OUT/atlas-kernel.bin" ./cmd/atlas-kernel > "$OUT/ergo-build.log" 2>&1 || { tail -n 40 "$OUT/ergo-build.log"; exit 1; }
+# OUT/atlas-kernel starts the executable with OUT on the loader's path, so
+# the worker runs from OUT as it is built; an installed worker beside an
+# installed libluau_c.so is atlas-kernel.bin itself.
+cat > "$OUT/atlas-kernel" <<'WRAP'
+#!/bin/sh
+d=$(dirname "$0")
+LD_LIBRARY_PATH="$d${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" DYLD_LIBRARY_PATH="$d${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" exec "$d/atlas-kernel.bin" "$@"
+WRAP
+chmod +x "$OUT/atlas-kernel"
+ls -l "$OUT/atlas-kernel.bin" "$OUT/$SHARED"

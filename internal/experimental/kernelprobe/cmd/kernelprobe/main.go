@@ -629,7 +629,7 @@ func measureBinarySizes() ([]sizeEntry, error) {
 	}
 
 	cTouch := `
-#include "` + filepath.Join(repoRoot, "internal/experimental/kernelprobe/native/include/kp_abi.h") + `"
+#include "` + filepath.Join(repoRoot, "modules/atlas/kernel/luauvm/native/include/kp_abi.h") + `"
 #include <stdint.h>
 static uintptr_t kp_link_anchor(void) {
     return (uintptr_t)&kp_new ^ (uintptr_t)&kp_destroy ^ (uintptr_t)&kp_eval ^

@@ -67,14 +67,14 @@ func removeBuilt() {
 	}
 }
 
-// nativeDir is native/ of this checkout: the package's directory is where
-// go test runs it.
+// nativeDir is modules/atlas/kernel/luauvm/native of this checkout: the
+// package's directory is where go test runs it.
 func nativeDir() (string, error) {
 	wd, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(wd, "native"), nil
+	return filepath.Join(wd, "..", "..", "..", "modules", "atlas", "kernel", "luauvm", "native"), nil
 }
 
 // luauSource is LUAU_SRC, else the Luau clone build_luau.sh keeps under the
