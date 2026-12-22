@@ -1,5 +1,7 @@
+import bits
 import compiler/nb2/mir
 import compiler/objfmt
+import compiler/objfmt/amd64model
 import slices
 
 func rcContainsUnion(t mir.Table, ty int, seen []int) bool {
@@ -32,6 +34,70 @@ func rcCallDescAt[E objfmt.Emitter](c mut Ctx, e mut E, sym string, descSym uint
 	e.Call(rtSym(c, sym))
 }
 
+// rcFlagShared is ERGO_RC_FLAG_SHARED (compiler/nativert/ergo_rt.h).
+let rcFlagShared = 1
+
+// rcFlagStatic is ERGO_RC_FLAG_STATIC (compiler/nativert/ergo_rt.h).
+let rcFlagStatic = 2
+
+// rcEmitInlineGuard loads the 8-byte block payload pointer at local v +
+// baseOff into c.regs.args[0], jumps to done when NULL, and jumps to slow
+// when ErgoRCHeader.flags (at p - 12) has ERGO_RC_FLAG_SHARED or
+// ERGO_RC_FLAG_STATIC set. On fallthrough p is non-null, unshared, and
+// mutable, and remains in c.regs.args[0].
+func rcEmitInlineGuard[E objfmt.Emitter](c Ctx, e mut E, v int, baseOff int, done uint32, slow uint32) {
+	let p = c.regs.args[0]
+	let t0 = scratch(c, 0)
+	let t1 = scratch(c, 1)
+	loadTo(c, e, p, v, baseOff, 8, false)
+	e.CompareImm(p, 0)
+	e.JumpIf(objfmt.CondEq, done)
+	e.Load(t0, p, -12, 4, false)
+	e.MoveImm(t1, uint64(rcFlagShared|rcFlagStatic))
+	e.Arith(objfmt.ArithAnd, t0, t1)
+	e.CompareImm(t0, 0)
+	e.JumpIf(objfmt.CondNe, slow)
+}
+
+// rcEmitDupWord increments the reference count of the single-word counted
+// block at local v + baseOff inline when it is neither static nor shared,
+// calling ergo_rc_dup only on the cold shared/static path.
+func rcEmitDupWord[E objfmt.Emitter](c mut Ctx, e mut E, v int, baseOff int) {
+	let slow = e.Label()
+	let done = e.Label()
+	let p = c.regs.args[0]
+	let t0 = scratch(*c, 0)
+	rcEmitInlineGuard(*c, e, v, baseOff, done, slow)
+	e.Load(t0, p, -16, 4, false)
+	e.ArithImm(objfmt.ArithAdd, t0, 1)
+	e.Store(t0, p, -16, 4)
+	e.Jump(done)
+	e.Place(slow)
+	e.Call(rtSym(c, "ergo_rc_dup"))
+	e.Place(done)
+}
+
+// rcEmitDropFast decrements the reference count of the single-word counted
+// block at local v + baseOff inline when it is neither static nor shared and
+// its count is above one, jumping to the returned done label. Otherwise it
+// falls through with the payload pointer in c.regs.args[0] for the caller's
+// cold runtime drop call.
+func rcEmitDropFast[E objfmt.Emitter](c Ctx, e mut E, v int, baseOff int) uint32 {
+	let slow = e.Label()
+	let done = e.Label()
+	let p = c.regs.args[0]
+	let t0 = scratch(c, 0)
+	rcEmitInlineGuard(c, e, v, baseOff, done, slow)
+	e.Load(t0, p, -16, 4, false)
+	e.CompareImm(t0, 1)
+	e.JumpIf(objfmt.CondLs, slow)
+	e.ArithImm(objfmt.ArithSub, t0, 1)
+	e.Store(t0, p, -16, 4)
+	e.Jump(done)
+	e.Place(slow)
+	done
+}
+
 func rcEmitDupAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff int) fails NotEmitted {
 	let lt = c.P.Types.Types[ty]
 	if !lt.Desc.Drop {
@@ -39,11 +105,11 @@ func rcEmitDupAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff in
 	}
 	let k = lt.Kind
 	if k == mir.KString || k == mir.KSlice || k == mir.KMap || k == mir.KFunc || k == mir.KHandle {
-		try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
+		rcEmitDupWord[E](c, e, v, baseOff)
 		return
 	}
 	if tdIsIface(lt) {
-		try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: v, Off: baseOff + 8, Width: 8, Signed: false}}, NoResult)
+		rcEmitDupWord[E](c, e, v, baseOff+8)
 		return
 	}
 	if k == mir.KRecord || k == mir.KTuple {
@@ -55,7 +121,7 @@ func rcEmitDupAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff in
 		for j, f in lt.Fields {
 			if mir.Boxed(c.P.Types, ty, j) {
 				if c.P.Types.Types[f.T].Size > 0 {
-					try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: v, Off: baseOff + f.Off, Width: 8, Signed: false}}, NoResult)
+					rcEmitDupWord[E](c, e, v, baseOff+f.Off)
 				}
 			} else {
 				try rcEmitDupAt[E](c, e, v, f.T, baseOff+f.Off)
@@ -77,7 +143,7 @@ func rcEmitDupAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff in
 			e.JumpIf(objfmt.CondNe, nextV)
 			if bx {
 				if c.P.Types.Types[vTy].Size > 0 {
-					try callC(c, e, rtSym(c, "ergo_rc_dup"), []CArg{ArgWord{V: v, Off: baseOff + lt.PayloadOff, Width: 8, Signed: false}}, NoResult)
+					rcEmitDupWord[E](c, e, v, baseOff+lt.PayloadOff)
 				}
 			} else {
 				try rcEmitDupAt[E](c, e, v, vTy, baseOff+lt.PayloadOff)
@@ -98,30 +164,45 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 	}
 	let k = lt.Kind
 	if k == mir.KHandle {
-		try callC(c, e, rtSym(c, "ergo_handle_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
+		let done = rcEmitDropFast[E](*c, e, v, baseOff)
+		e.Call(rtSym(c, "ergo_handle_drop"))
+		e.Place(done)
 		return
 	}
 	if k == mir.KFunc {
 		let dropFn = try closureDropSym(c)
-		try callC(c, e, rtSym(c, "ergo_rc_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgSym{Sym: dropFn}}, NoResult)
+		let done = rcEmitDropFast[E](*c, e, v, baseOff)
+		e.AddrSym(c.regs.args[1], dropFn, uint64(0))
+		e.Call(rtSym(c, "ergo_rc_drop"))
+		e.Place(done)
 		return
 	}
 	if k == mir.KString || k == mir.KHandle {
-		try callC(c, e, rtSym(c, "ergo_rc_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)
+		let done = rcEmitDropFast[E](*c, e, v, baseOff)
+		e.MoveImm(c.regs.args[1], uint64(0))
+		e.Call(rtSym(c, "ergo_rc_drop"))
+		e.Place(done)
 		return
 	}
 	if k == mir.KSlice {
 		let et = c.P.Types.Types[lt.Elem]
 		if !et.Desc.Drop {
-			try callC(c, e, rtSym(c, "ergo_rc_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgK{K: 0}}, NoResult)
+			let done = rcEmitDropFast[E](*c, e, v, baseOff)
+			e.MoveImm(c.regs.args[1], uint64(0))
+			e.Call(rtSym(c, "ergo_rc_drop"))
+			e.Place(done)
 			return
 		}
+		let done = rcEmitDropFast[E](*c, e, v, baseOff)
 		let elemDesc = try TypeDescSym(c, lt.Elem)
 		try callC(c, e, rtSym(c, "ergo_rc_drop_elems"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}, ArgSym{Sym: elemDesc}}, NoResult)
+		e.Place(done)
 		return
 	}
 	if k == mir.KMap {
-		try callC(c, e, rtSym(c, "ergo_map_drop"), []CArg{ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
+		let done = rcEmitDropFast[E](*c, e, v, baseOff)
+		e.Call(rtSym(c, "ergo_map_drop"))
+		e.Place(done)
 		return
 	}
 	if tdIsIface(lt) {
@@ -130,7 +211,10 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 		loadTo(*c, e, t0, v, baseOff, 8, false)
 		e.CompareImm(t0, 0)
 		e.JumpIf(objfmt.CondEq, skip)
-		try callC(c, e, rtSym(c, "ergo_rc_drop_elems"), []CArg{ArgWord{V: v, Off: baseOff + 8, Width: 8, Signed: false}, ArgWord{V: v, Off: baseOff, Width: 8, Signed: false}}, NoResult)
+		let done = rcEmitDropFast[E](*c, e, v, baseOff+8)
+		loadTo(*c, e, c.regs.args[1], v, baseOff, 8, false)
+		e.Call(rtSym(c, "ergo_rc_drop_elems"))
+		e.Place(done)
 		e.Place(skip)
 		return
 	}
@@ -144,7 +228,9 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 			if mir.Boxed(c.P.Types, ty, j) {
 				if c.P.Types.Types[f.T].Size > 0 {
 					let dropBox = try ensureBoxDropFn(c, f.T)
-					try callC(c, e, dropBox, []CArg{ArgWord{V: v, Off: baseOff + f.Off, Width: 8, Signed: false}}, NoResult)
+					let done = rcEmitDropFast[E](*c, e, v, baseOff+f.Off)
+					e.Call(dropBox)
+					e.Place(done)
 				}
 			} else {
 				try rcEmitDropAt[E](c, e, v, f.T, baseOff+f.Off)
@@ -167,7 +253,9 @@ func rcEmitDropAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff i
 			if bx {
 				if c.P.Types.Types[vTy].Size > 0 {
 					let dropBox = try ensureBoxDropFn(c, vTy)
-					try callC(c, e, dropBox, []CArg{ArgWord{V: v, Off: baseOff + lt.PayloadOff, Width: 8, Signed: false}}, NoResult)
+					let doneBox = rcEmitDropFast[E](*c, e, v, baseOff+lt.PayloadOff)
+					e.Call(dropBox)
+					e.Place(doneBox)
 				}
 			} else {
 				try rcEmitDropAt[E](c, e, v, vTy, baseOff+lt.PayloadOff)
@@ -860,4 +948,546 @@ law RcOpsEmitAndValidateForAllKinds(badLocal int) {
 		refused = true
 	}
 	refused
+}
+
+// rcSimFrameBase, rcSimFrameSize, rcSimBlockHdr, rcSimBlockPtr, rcSimSymBase
+// and rcSimIfaceDesc are the synthetic addresses used by
+// AnUnsharedDupAndDropCallNoRuntimeFunction to step emitted amd64 and arm64
+// machine code for ODup and ODrop in process.
+let rcSimFrameBase uint64 = uint64(0x7ff000010000)
+let rcSimFrameSize = 2048
+let rcSimBlockHdr uint64 = uint64(0x20000000)
+let rcSimBlockPtr uint64 = uint64(0x20000010)
+let rcSimSymBase uint64 = uint64(0x40000000)
+let rcSimIfaceDesc uint64 = uint64(0x50000000)
+
+let rcSimClobber uint64 = 0xc1c1c1c1c1c1c100
+
+type rcSimState {
+	r             []uint64,
+	frame         []byte,
+	block         []byte,
+	blockReadOnly bool,
+	blockWritten  bool,
+	cl            uint64,
+	cr            uint64,
+	flagsValid    bool,
+	calls         []string,
+	callArg0      []uint64,
+	callArg1      []uint64,
+	bad           bool,
+}
+
+func rcSimNew(nRegs int, fpReg int, localOff int, isIface bool, ptr uint64, rc uint32, flags uint32, readOnly bool) rcSimState {
+	let mut regs = []uint64{uint64(0x5afe5afe5afe5a00)}.Repeat(nRegs)
+	regs[fpReg] = rcSimFrameBase
+	let mut frame = []byte{byte(0)}.Repeat(rcSimFrameSize)
+	let slotAt = rcSimFrameSize - localOff
+	if isIface {
+		for k in 0..8 {
+			frame[slotAt+k] = byte((rcSimIfaceDesc >> uint64(8*k)) & uint64(0xff))
+			frame[slotAt+8+k] = byte((ptr >> uint64(8*k)) & uint64(0xff))
+		}
+	} else {
+		for k in 0..8 {
+			frame[slotAt+k] = byte((ptr >> uint64(8*k)) & uint64(0xff))
+		}
+	}
+	let mut block = []byte{byte(0)}.Repeat(16)
+	for k in 0..4 {
+		block[k] = byte((rc >> uint32(8*k)) & uint32(0xff))
+		block[4+k] = byte((flags >> uint32(8*k)) & uint32(0xff))
+	}
+	rcSimState{r: regs, frame: frame, block: block, blockReadOnly: readOnly, blockWritten: false, cl: uint64(0), cr: uint64(0), flagsValid: false, calls: []string{}, callArg0: []uint64{}, callArg1: []uint64{}, bad: false}
+}
+
+func rcSimBlockWord(m rcSimState, off int) uint32 {
+	uint32(m.block[off]) | (uint32(m.block[off+1]) << uint32(8)) | (uint32(m.block[off+2]) << uint32(16)) | (uint32(m.block[off+3]) << uint32(24))
+}
+
+func rcSimRead(m mut rcSimState, addr uint64, w int) uint64 {
+	let frameLo = rcSimFrameBase - uint64(rcSimFrameSize)
+	if addr >= frameLo && addr+uint64(w) <= rcSimFrameBase {
+		let at = int(addr - frameLo)
+		let mut v = uint64(0)
+		for k in 0..w {
+			v = v | (uint64(m.frame[at+k]) << uint64(8*k))
+		}
+		return v
+	}
+	if addr >= rcSimBlockHdr && addr+uint64(w) <= rcSimBlockHdr+uint64(16) {
+		let at = int(addr - rcSimBlockHdr)
+		let mut v = uint64(0)
+		for k in 0..w {
+			v = v | (uint64(m.block[at+k]) << uint64(8*k))
+		}
+		return v
+	}
+	m.bad = true
+	uint64(0)
+}
+
+func rcSimWrite(m mut rcSimState, addr uint64, w int, v uint64) {
+	let frameLo = rcSimFrameBase - uint64(rcSimFrameSize)
+	if addr >= frameLo && addr+uint64(w) <= rcSimFrameBase {
+		let at = int(addr - frameLo)
+		for k in 0..w {
+			m.frame[at+k] = byte((v >> uint64(8*k)) & uint64(0xff))
+		}
+		return
+	}
+	if addr >= rcSimBlockHdr && addr+uint64(w) <= rcSimBlockHdr+uint64(16) {
+		m.blockWritten = true
+		if m.blockReadOnly {
+			m.bad = true
+			return
+		}
+		let at = int(addr - rcSimBlockHdr)
+		for k in 0..w {
+			m.block[at+k] = byte((v >> uint64(8*k)) & uint64(0xff))
+		}
+		return
+	}
+	m.bad = true
+}
+
+func rcSimFindReloc(rels []objfmt.AsmReloc, off uint32, kind uint8) int {
+	for i, r in rels {
+		if r.Off == off && r.Kind == kind {
+			return i
+		}
+	}
+	-1
+}
+
+func rcSimCondAmd64(m rcSimState, code int) bool {
+	if code == 0x4 {
+		m.cl == m.cr
+	} else if code == 0x5 {
+		m.cl != m.cr
+	} else if code == 0x2 {
+		m.cl < m.cr
+	} else if code == 0x3 {
+		m.cl >= m.cr
+	} else if code == 0x6 {
+		m.cl <= m.cr
+	} else if code == 0x7 {
+		m.cl > m.cr
+	} else if code == 0xC {
+		bits.Signed64(m.cl) < bits.Signed64(m.cr)
+	} else if code == 0xD {
+		bits.Signed64(m.cl) >= bits.Signed64(m.cr)
+	} else if code == 0xE {
+		bits.Signed64(m.cl) <= bits.Signed64(m.cr)
+	} else if code == 0xF {
+		bits.Signed64(m.cl) > bits.Signed64(m.cr)
+	} else {
+		false
+	}
+}
+
+func rcSimRunAmd64(obj objfmt.Object, code []byte, rels []objfmt.AsmReloc, localOff int, isIface bool, ptr uint64, rc uint32, flags uint32, readOnly bool) rcSimState {
+	let mut m = rcSimNew(16, int(objfmt.X64Rbp), localOff, isIface, ptr, rc, flags, readOnly)
+	let mut pc = 0
+	let mut steps = 0
+	for pc < code.Len() && !m.bad {
+		if steps >= 200 {
+			m.bad = true
+			break
+		}
+		steps = steps + 1
+		if code[pc] == byte(0xE8) && pc+5 <= code.Len() {
+			let ri = rcSimFindReloc(rels, uint32(pc+1), objfmt.RelocCall)
+			if ri < 0 {
+				m.bad = true
+				break
+			}
+			m.calls = m.calls.Append(objfmt.SymName(obj, rels[ri].Sym))
+			m.callArg0 = m.callArg0.Append(m.r[int(objfmt.X64Rdi)])
+			m.callArg1 = m.callArg1.Append(m.r[int(objfmt.X64Rsi)])
+			for cr in []uint8{objfmt.X64Rax, objfmt.X64Rcx, objfmt.X64Rdx, objfmt.X64Rsi, objfmt.X64Rdi, objfmt.X64R8, objfmt.X64R9, objfmt.X64R10, objfmt.X64R11} {
+				m.r[int(cr)] = rcSimClobber | uint64(cr)
+			}
+			m.flagsValid = false
+			pc = pc + 5
+			continue
+		}
+		if pc+7 <= code.Len() && (code[pc] == byte(0x48) || code[pc] == byte(0x4C)) && code[pc+1] == byte(0x8D) && (int(code[pc+2])&0xC7) == 0x05 {
+			let ri = rcSimFindReloc(rels, uint32(pc+3), objfmt.RelocPCRel32)
+			if ri < 0 {
+				m.bad = true
+				break
+			}
+			let dst = (((int(code[pc]) >> 2) & 1) << 3) | ((int(code[pc+2]) >> 3) & 7)
+			m.r[dst] = rcSimSymBase + uint64(rels[ri].Sym)*uint64(0x1000) + rels[ri].Addend
+			pc = pc + 7
+			continue
+		}
+		let ins = amd64model.DecodeAmd64(code, pc) catch {
+		case amd64model.Undecodable:
+			m.bad = true
+			break
+		}
+		let mut next = pc + ins.Len
+		let w = if ins.W { 8 } else if ins.Pfx == 0x66 { 2 } else { 4 }
+		let ea = if ins.Direct {
+			uint64(0)
+		} else {
+			let idxVal = if ins.Index == uint8(255) { uint64(0) } else { m.r[int(ins.Index)] * ins.Scale }
+			m.r[int(ins.Rm)] + idxVal + bits.Unsigned64(int64(ins.Disp))
+		}
+		if ins.Op == 0x8B {
+			let v = if ins.Direct { m.r[int(ins.Rm)] } else { m.rcSimRead(ea, w) }
+			m.r[int(ins.Reg)] = if w == 4 { v & uint64(0xffffffff) } else { v }
+		} else if ins.Op == 0x89 {
+			let v = m.r[int(ins.Reg)]
+			if ins.Direct {
+				m.r[int(ins.Rm)] = if w == 4 { v & uint64(0xffffffff) } else { v }
+			} else {
+				m.rcSimWrite(ea, w, v)
+			}
+		} else if ins.Op >= 0xB8 && ins.Op <= 0xBF {
+			m.r[int(ins.Reg)] = if ins.W { ins.Imm } else { ins.Imm & uint64(0xffffffff) }
+		} else if ins.Op == 0x21 && ins.Direct {
+			m.r[int(ins.Rm)] = m.r[int(ins.Rm)] & m.r[int(ins.Reg)]
+			m.flagsValid = false
+		} else if (ins.Op == 0x81 || ins.Op == 0x83) && ins.Direct {
+			let ext = int(ins.Reg) & 7
+			let lhs = m.r[int(ins.Rm)]
+			if ext == 0 {
+				m.r[int(ins.Rm)] = lhs + ins.Imm
+				m.flagsValid = false
+			} else if ext == 5 {
+				m.r[int(ins.Rm)] = lhs - ins.Imm
+				m.flagsValid = false
+			} else if ext == 7 {
+				m.cl = lhs
+				m.cr = ins.Imm
+				m.flagsValid = true
+			} else {
+				m.bad = true
+			}
+		} else if ins.Op == 0x39 && ins.Direct {
+			m.cl = m.r[int(ins.Rm)]
+			m.cr = m.r[int(ins.Reg)]
+			m.flagsValid = true
+		} else if ins.Op == 0xE9 {
+			next = next + int(bits.Signed64(ins.Imm))
+		} else if ins.Op >= 0x0F80 && ins.Op <= 0x0F8F {
+			if !m.flagsValid {
+				m.bad = true
+			} else if m.rcSimCondAmd64(ins.Op & 0xF) {
+				next = next + int(bits.Signed64(ins.Imm))
+			}
+		} else {
+			m.bad = true
+		}
+		pc = next
+	}
+	m
+}
+
+func rcSimReadA64(m rcSimState, r uint8) uint64 {
+	if r == uint8(31) { uint64(0) } else { m.r[int(r)] }
+}
+
+func rcSimWriteA64(m mut rcSimState, r uint8, v uint64) {
+	if r != uint8(31) {
+		m.r[int(r)] = v
+	}
+}
+
+func rcSimCondA64(m rcSimState, cond uint8) bool {
+	if cond == objfmt.CondEq {
+		m.cl == m.cr
+	} else if cond == objfmt.CondNe {
+		m.cl != m.cr
+	} else if cond == objfmt.CondHs {
+		m.cl >= m.cr
+	} else if cond == objfmt.CondLo {
+		m.cl < m.cr
+	} else if cond == objfmt.CondHi {
+		m.cl > m.cr
+	} else if cond == objfmt.CondLs {
+		m.cl <= m.cr
+	} else if cond == objfmt.CondGe {
+		bits.Signed64(m.cl) >= bits.Signed64(m.cr)
+	} else if cond == objfmt.CondLt {
+		bits.Signed64(m.cl) < bits.Signed64(m.cr)
+	} else if cond == objfmt.CondGt {
+		bits.Signed64(m.cl) > bits.Signed64(m.cr)
+	} else if cond == objfmt.CondLe {
+		bits.Signed64(m.cl) <= bits.Signed64(m.cr)
+	} else {
+		false
+	}
+}
+
+func rcSimRunArm64(obj objfmt.Object, code []byte, rels []objfmt.AsmReloc, localOff int, isIface bool, ptr uint64, rc uint32, flags uint32, readOnly bool) rcSimState {
+	let mut m = rcSimNew(31, int(objfmt.A64Fp), localOff, isIface, ptr, rc, flags, readOnly)
+	let mut pc = 0
+	let mut steps = 0
+	for pc+4 <= code.Len() && !m.bad {
+		if steps >= 200 {
+			m.bad = true
+			break
+		}
+		steps = steps + 1
+		let w = uint32(code[pc]) | (uint32(code[pc+1]) << uint32(8)) | (uint32(code[pc+2]) << uint32(16)) | (uint32(code[pc+3]) << uint32(24))
+		let ins = objfmt.DecodeA64(w) catch {
+		case objfmt.NotA64:
+			m.bad = true
+			break
+		}
+		let mut next = pc + 4
+		let f = ins.Form
+		if f == objfmt.A64Movz {
+			m.rcSimWriteA64(ins.Rd, uint64(ins.Imm)<<uint64(16*ins.Imm2))
+		} else if f == objfmt.A64Movn {
+			m.rcSimWriteA64(ins.Rd, ^(uint64(ins.Imm) << uint64(16*ins.Imm2)))
+		} else if f == objfmt.A64Movk {
+			let sh = uint64(16 * ins.Imm2)
+			let mask = uint64(0xffff) << sh
+			m.rcSimWriteA64(ins.Rd, (m.rcSimReadA64(ins.Rd)&^mask)|(uint64(ins.Imm)<<sh))
+		} else if f == objfmt.A64AddImm || f == objfmt.A64SubImm {
+			if f == objfmt.A64AddImm && rcSimFindReloc(rels, uint32(pc), objfmt.RelocArm64PageOff12) >= 0 {
+				m.rcSimWriteA64(ins.Rd, m.rcSimReadA64(ins.Rn))
+			} else {
+				let imm = uint64(ins.Imm << (if ins.Imm2 == 1 { 12 } else { 0 }))
+				let a = m.rcSimReadA64(ins.Rn)
+				m.rcSimWriteA64(ins.Rd, if f == objfmt.A64AddImm { a + imm } else { a - imm })
+			}
+		} else if f == objfmt.A64AddReg || f == objfmt.A64SubReg || f == objfmt.A64And || f == objfmt.A64Orr {
+			let a = m.rcSimReadA64(ins.Rn)
+			let b = m.rcSimReadA64(ins.Rm)
+			let r = if f == objfmt.A64AddReg { a + b } else if f == objfmt.A64SubReg { a - b } else if f == objfmt.A64And { a & b } else { a | b }
+			m.rcSimWriteA64(ins.Rd, r)
+		} else if f == objfmt.A64SubsImm {
+			let a = m.rcSimReadA64(ins.Rn)
+			let imm = uint64(ins.Imm << (if ins.Imm2 == 1 { 12 } else { 0 }))
+			m.cl = a
+			m.cr = imm
+			m.flagsValid = true
+			m.rcSimWriteA64(ins.Rd, a-imm)
+		} else if f == objfmt.A64SubsReg {
+			let a = m.rcSimReadA64(ins.Rn)
+			let b = m.rcSimReadA64(ins.Rm)
+			m.cl = a
+			m.cr = b
+			m.flagsValid = true
+			m.rcSimWriteA64(ins.Rd, a-b)
+		} else if f == objfmt.A64LdrOff || f == objfmt.A64Ldur {
+			let width = 1 << ins.Imm2
+			let addr = m.rcSimReadA64(ins.Rn) + bits.Unsigned64(int64(ins.Imm))
+			m.rcSimWriteA64(ins.Rd, m.rcSimRead(addr, width))
+		} else if f == objfmt.A64LdrReg {
+			let width = 1 << ins.Imm2
+			let off = m.rcSimReadA64(ins.Rm) * (if ins.Imm == 1 { uint64(width) } else { uint64(1) })
+			let addr = m.rcSimReadA64(ins.Rn) + off
+			m.rcSimWriteA64(ins.Rd, m.rcSimRead(addr, width))
+		} else if f == objfmt.A64StrOff || f == objfmt.A64Stur {
+			let width = 1 << ins.Imm2
+			let addr = m.rcSimReadA64(ins.Rn) + bits.Unsigned64(int64(ins.Imm))
+			m.rcSimWrite(addr, width, m.rcSimReadA64(ins.Rd))
+		} else if f == objfmt.A64StrReg {
+			let width = 1 << ins.Imm2
+			let off = m.rcSimReadA64(ins.Rm) * (if ins.Imm == 1 { uint64(width) } else { uint64(1) })
+			let addr = m.rcSimReadA64(ins.Rn) + off
+			m.rcSimWrite(addr, width, m.rcSimReadA64(ins.Rd))
+		} else if f == objfmt.A64Adrp {
+			let ri = rcSimFindReloc(rels, uint32(pc), objfmt.RelocArm64Page21)
+			if ri < 0 {
+				m.bad = true
+			} else {
+				m.rcSimWriteA64(ins.Rd, rcSimSymBase+uint64(rels[ri].Sym)*uint64(0x1000)+rels[ri].Addend)
+			}
+		} else if f == objfmt.A64B {
+			next = pc + ins.Imm
+		} else if f == objfmt.A64BCond {
+			if !m.flagsValid {
+				m.bad = true
+			} else if m.rcSimCondA64(ins.Cond) {
+				next = pc + ins.Imm
+			}
+		} else if f == objfmt.A64Bl {
+			let ri = rcSimFindReloc(rels, uint32(pc), objfmt.RelocCall)
+			if ri < 0 {
+				m.bad = true
+			} else {
+				m.calls = m.calls.Append(objfmt.SymName(obj, rels[ri].Sym))
+				m.callArg0 = m.callArg0.Append(m.r[0])
+				m.callArg1 = m.callArg1.Append(m.r[1])
+				for cr in 0..19 {
+					m.r[cr] = rcSimClobber | uint64(cr)
+				}
+				m.flagsValid = false
+			}
+		} else {
+			m.bad = true
+		}
+		pc = next
+	}
+	if pc != code.Len() {
+		m.bad = true
+	}
+	m
+}
+
+func rcSimRun(arch objfmt.Arch, obj objfmt.Object, code []byte, rels []objfmt.AsmReloc, localOff int, isIface bool, ptr uint64, rc uint32, flags uint32, readOnly bool) rcSimState {
+	match arch {
+	case objfmt.ArchX86_64:
+		rcSimRunAmd64(obj, code, rels, localOff, isIface, ptr, rc, flags, readOnly)
+	case objfmt.ArchARM64:
+		rcSimRunArm64(obj, code, rels, localOff, isIface, ptr, rc, flags, readOnly)
+	}
+}
+
+func rcFinishSim[E objfmt.Emitter](e mut E) ([]byte, []objfmt.AsmReloc) fails objfmt.UndefinedLabel | objfmt.Unencodable {
+	try e.Finish()
+}
+
+func rcEmitOpForSim[E objfmt.Emitter](c mut Ctx, fresh func() E, ins mir.Ins) ([]byte, []objfmt.AsmReloc) fails NotEmitted | objfmt.UndefinedLabel | objfmt.Unencodable {
+	let mut a = fresh()
+	try emitRc[E](c, &a, ins)
+	try rcFinishSim[E](&a)
+}
+
+func rcCheckArchInline[E objfmt.Emitter](target Target, fresh func() E, seed int, rcStart uint32, extraFlags uint32) bool {
+	let mut t = mir.NewTable()
+	let slInt = mir.SliceOf(&t, mir.TInt)
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let mp = mir.MapOf(&t, mir.TString, mir.TInt)
+	let fnTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let hTy = mir.Handle(&t, "cell:t.Ref", mir.TInt)
+	let ifaceT = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Any", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "p.InlineAny"})
+	let bigPad = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Pad", Size: 272, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "X", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "p.InlinePad"})
+	let kinds = []int{mir.TString, slInt, slStr, mp, fnTy, hTy, ifaceT}
+	let wantDrops = []string{"ergo_rc_drop", "ergo_rc_drop", "ergo_rc_drop_elems", "ergo_map_drop", "ergo_rc_drop", "ergo_handle_drop", "ergo_rc_drop_elems"}
+	let s0 = int(bits.Unsigned64(int64(seed)) & uint64(0x7fffffff))
+	let nPre = s0 % 5
+	let mut locals = []int{}
+	for i in 0..nPre {
+		let pick = (s0/5 + i) % 3
+		locals = locals.Append(if pick == 0 { mir.TInt } else if pick == 1 { mir.TString } else { bigPad })
+	}
+	let baseIdx = locals.Len()
+	for k in kinds {
+		locals = locals.Append(k)
+	}
+	let mut code = []mir.Ins{}
+	for ki in 0..kinds.Len() {
+		let v = baseIdx + ki
+		code = code.Append(mir.Ins{Op: mir.ODup, D: -1, A: v, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+		code = code.Append(mir.Ins{Op: mir.ODrop, D: -1, A: v, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	}
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let f = mir.NewFunc("drawn_inline_rc", 0, locals, mir.TUnit, []int{}, code, 0)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (c0, _) = initEmitCtxWith(target, p, fresh, false, true, false) catch {
+	case NotEmitted:
+		return false
+	}
+	let mut c = c0
+	let mut af = fresh()
+	emitFunc(&c, &af, 0) catch {
+	case NotEmitted:
+		return false
+	}
+	place(&c, &af, c.fnSyms[0]) catch {
+	case NotEmitted:
+		return false
+	}
+	objfmt.ValidateObject(c.Obj) catch {
+	case objfmt.ObjError:
+		return false
+	}
+	let (homes, bytes) = frameOf(c.P.Types, f)
+	c.fn = 0
+	c.homes = homes
+	c.shape = objfmt.FrameShape{Bytes: uint32(bytes), Calls: true}
+	let arch = c.arch
+	for ki in 0..kinds.Len() {
+		let v = baseIdx + ki
+		let off = slotOff(homes[v])
+		let isIface = kinds[ki] == ifaceT
+		let wantDrop = wantDrops[ki]
+		let dupIns = mir.Ins{Op: mir.ODup, D: -1, A: v, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}
+		let dropIns = mir.Ins{Op: mir.ODrop, D: -1, A: v, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}
+		let (dupCode, dupRels) = rcEmitOpForSim(&c, fresh, dupIns) catch {
+		case NotEmitted | objfmt.UndefinedLabel | objfmt.Unencodable:
+			return false
+		}
+		let (dropCode, dropRels) = rcEmitOpForSim(&c, fresh, dropIns) catch {
+		case NotEmitted | objfmt.UndefinedLabel | objfmt.Unencodable:
+			return false
+		}
+		// 1. Unshared block with rc >= 2: dup increments inline, drop decrements inline, 0 runtime calls.
+		let uDup = rcSimRun(arch, c.Obj, dupCode, dupRels, off, isIface, rcSimBlockPtr, rcStart, extraFlags, false)
+		if uDup.bad || uDup.calls.Len() != 0 || uDup.rcSimBlockWord(0) != rcStart+uint32(1) || uDup.rcSimBlockWord(4) != extraFlags {
+			return false
+		}
+		let uDrop = rcSimRun(arch, c.Obj, dropCode, dropRels, off, isIface, rcSimBlockPtr, rcStart, extraFlags, false)
+		if uDrop.bad || uDrop.calls.Len() != 0 || uDrop.rcSimBlockWord(0) != rcStart-uint32(1) || uDrop.rcSimBlockWord(4) != extraFlags {
+			return false
+		}
+		// 2. Unshared block with rc == 1: dup increments to 2 inline; drop takes runtime free path without writing rc.
+		let uDup1 = rcSimRun(arch, c.Obj, dupCode, dupRels, off, isIface, rcSimBlockPtr, uint32(1), extraFlags, false)
+		if uDup1.bad || uDup1.calls.Len() != 0 || uDup1.rcSimBlockWord(0) != uint32(2) {
+			return false
+		}
+		let uDrop1 = rcSimRun(arch, c.Obj, dropCode, dropRels, off, isIface, rcSimBlockPtr, uint32(1), extraFlags, false)
+		if uDrop1.bad || uDrop1.blockWritten || uDrop1.calls.Len() != 1 || uDrop1.calls[0] != wantDrop || uDrop1.callArg0[0] != rcSimBlockPtr || uDrop1.rcSimBlockWord(0) != uint32(1) {
+			return false
+		}
+		if (kinds[ki] == mir.TString || kinds[ki] == slInt) && uDrop1.callArg1[0] != uint64(0) {
+			return false
+		}
+		if isIface && uDrop1.callArg1[0] != rcSimIfaceDesc {
+			return false
+		}
+		// 3. Null pointer: both dup and drop are no-ops with 0 runtime calls and 0 block touches.
+		let nDup = rcSimRun(arch, c.Obj, dupCode, dupRels, off, isIface, uint64(0), rcStart, extraFlags, true)
+		if nDup.bad || nDup.calls.Len() != 0 || nDup.blockWritten {
+			return false
+		}
+		let nDrop = rcSimRun(arch, c.Obj, dropCode, dropRels, off, isIface, uint64(0), rcStart, extraFlags, true)
+		if nDrop.bad || nDrop.calls.Len() != 0 || nDrop.blockWritten {
+			return false
+		}
+		// 4. Static block (read-only): both dup and drop take the runtime path and never write hdr->rc.
+		let stFlags = extraFlags | uint32(rcFlagStatic)
+		let stDup = rcSimRun(arch, c.Obj, dupCode, dupRels, off, isIface, rcSimBlockPtr, rcStart, stFlags, true)
+		if stDup.bad || stDup.blockWritten || stDup.calls.Len() != 1 || stDup.calls[0] != "ergo_rc_dup" || stDup.callArg0[0] != rcSimBlockPtr || stDup.rcSimBlockWord(0) != rcStart {
+			return false
+		}
+		let stDrop = rcSimRun(arch, c.Obj, dropCode, dropRels, off, isIface, rcSimBlockPtr, rcStart, stFlags, true)
+		if stDrop.bad || stDrop.blockWritten || stDrop.calls.Len() != 1 || stDrop.calls[0] != wantDrop || stDrop.callArg0[0] != rcSimBlockPtr || stDrop.rcSimBlockWord(0) != rcStart {
+			return false
+		}
+		// 5. Shared block: both dup and drop take the runtime's atomic path and never write hdr->rc inline.
+		let shFlags = extraFlags | uint32(rcFlagShared)
+		let shDup = rcSimRun(arch, c.Obj, dupCode, dupRels, off, isIface, rcSimBlockPtr, rcStart, shFlags, false)
+		if shDup.bad || shDup.blockWritten || shDup.calls.Len() != 1 || shDup.calls[0] != "ergo_rc_dup" || shDup.callArg0[0] != rcSimBlockPtr || shDup.rcSimBlockWord(0) != rcStart {
+			return false
+		}
+		let shDrop = rcSimRun(arch, c.Obj, dropCode, dropRels, off, isIface, rcSimBlockPtr, rcStart, shFlags, false)
+		if shDrop.bad || shDrop.blockWritten || shDrop.calls.Len() != 1 || shDrop.calls[0] != wantDrop || shDrop.callArg0[0] != rcSimBlockPtr || shDrop.rcSimBlockWord(0) != rcStart {
+			return false
+		}
+	}
+	true
+}
+
+// AnUnsharedDupAndDropCallNoRuntimeFunction: for drawn functions on amd64 and
+// arm64, the emitted text of ODup and ODrop on every single-word counted local
+// increments and decrements an unshared, non-static block (with count above
+// one on drop) inline with zero calls to ergo_rc_dup, ergo_rc_drop or any
+// other runtime drop helper, while null pointers are no-ops and static,
+// shared, or count-one-drop blocks take the runtime path without writing
+// hdr->rc inline.
+law AnUnsharedDupAndDropCallNoRuntimeFunction(seed int, initRc uint8, capBits uint16) {
+	let s0 = int(bits.Unsigned64(int64(seed)) & uint64(0x7fffffff))
+	let rcStart = uint32(2) + uint32(initRc%uint8(50))
+	let extraFlags = (uint32(capBits) << uint32(6)) | uint32((s0%4)<<2)
+	rcCheckArchInline(LinuxAmd64, objfmt.NewAmd64Asm, s0, rcStart, extraFlags) && rcCheckArchInline(LinuxArm64, objfmt.NewArm64Asm, s0, rcStart, extraFlags)
 }
