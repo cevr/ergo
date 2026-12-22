@@ -1,0 +1,18 @@
+// consumer-mcp is this project's own MCP server of modules/render's Api on
+// standard input and output: the module's generated apimcp over the
+// reference renderer. It is not render's own binary
+// (examples/render/cmd/render-mcp).
+
+import github.com/cevr/ergo/modules/render/api
+import github.com/cevr/ergo/modules/render/api/apimcp
+import github.com/cevr/ergo/modules/render/raster
+import mcp
+import mcp/stdio
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	let engine = with context { raster.Renderer: raster.CpuRef } { api.New() }
+	with context { api.Api: engine } {
+		let _ = mcp.Serve(mcp.Server{Name: "render-consumer", Version: "0.1.0", Tools: apimcp.Tools()}, stdio.New())
+	}
+}
