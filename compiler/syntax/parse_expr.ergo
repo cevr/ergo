@@ -159,23 +159,27 @@ law TryParensAndSelectorAgree(n int) {
 // "" when stmt does not parse.
 func parseExprErased(stmt string) string {
 	let p = Parse("func f() int {\n\t" + stmt + "\n}\n")
-	if p.Failed { "" } else { parseExprErasedAt(p, uint32(p.Tree.n-1), false) }
+	let mut kids = []uint32{}
+	if p.Failed { "" } else { parseExprErasedAt(p, uint32(p.Tree.n-1), false, &kids) }
 }
 
 // parseExprErasedAt is parseExprErased of the node x, after a try that no
-// operand has taken yet when tried.
-func parseExprErasedAt(p Parsed, x uint32, tried bool) string {
+// operand has taken yet when tried; kids is the walk's stack of children.
+func parseExprErasedAt(p Parsed, x uint32, tried bool, kids mut []uint32) string {
 	let t = p.Tree
 	let k = uint8(t.kind[int(x)])
 	if k == KParenExpr || k == KTryExpr {
-		return parseExprErasedAt(p, t.a[int(x)], tried || k == KTryExpr)
+		return parseExprErasedAt(p, t.a[int(x)], tried || k == KTryExpr, kids)
 	}
-	let kids = children(t, x, []uint32{})
-	if kids.Len() == 0 {
+	let start = (*kids).Len()
+	*kids = children(t, x, *kids)
+	let end = (*kids).Len()
+	if start == end {
 		return (if tried { "try " } else { "" }) + TokText(p, int(t.tok[int(x)]))
 	}
-	let mut first = kids[0]
-	for c in kids {
+	let mut first = (*kids)[start]
+	for ci in start..end {
+		let c = (*kids)[ci]
 		if posOf(t, parsedToks(p), c) < posOf(t, parsedToks(p), first) {
 			first = c
 		}
@@ -183,9 +187,11 @@ func parseExprErasedAt(p Parsed, x uint32, tried bool) string {
 	// A prefix operator stands before its operand's try, an infix one names
 	// its node.
 	let mut out = itoa(int(k)) + (if k == KBinaryExpr || k == KUnaryExpr { TokText(p, int(t.tok[int(x)])) } else { "" }) + "["
-	for c in kids {
-		out = out + parseExprErasedAt(p, c, tried && c == first) + ","
+	for ci in start..end {
+		let c = (*kids)[ci]
+		out = out + parseExprErasedAt(p, c, tried && c == first, kids) + ","
 	}
+	*kids = (*kids)[:start]
 	out + "]"
 }
 
