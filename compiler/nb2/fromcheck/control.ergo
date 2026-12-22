@@ -1962,7 +1962,8 @@ func controlHandleCloser(pb mut Pb, t int) string fails Refused {
 	if hd.ergoAt >= 0 {
 		return ""
 	}
-	if !(try closerIncludes(pb, hd)) {
+	let closes = try closerIncludes(pb, hd)
+	if !closes {
 		return ""
 	}
 	let (_, row) = try handleRow(pb, t, "Close")
