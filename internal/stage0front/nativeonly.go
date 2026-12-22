@@ -306,7 +306,9 @@ func nativeOnlyImports(srcs []nativeOnlySource) []string {
 // that holds dir, in one below it, or in an Ergo module these name and
 // require. An import writes its path, so no package the walk leaves out is
 // missed. No source is parsed: a walk that leaves nothing out does not pay
-// a second discovery to learn it.
+// a second discovery to learn it. An ergo.mod is read only for a module's
+// path, once an extern c outside dir or a go.mod asks for one: a warm
+// answer reads each of its inputs once.
 func NativeOnlyMentioned(dir string) bool {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -320,19 +322,14 @@ func NativeOnlyMentioned(dir string) bool {
 	byDir := map[string]*folder{}
 	modules := map[string]string{} // the import path of each module, by its root
 	var programs []*loader
-	program := func(root string) string {
-		l := newLoader(hostFS{}, gobind.Platform{}, root, moduleCache())
-		if found, err := l.findModule(root); err != nil || !found {
-			return root
-		}
-		if modules[l.root] == "" {
-			modules[l.root] = l.module
-			if l.goMod != nil {
-				programs = append(programs, l)
-			}
-		}
-		return l.root
+	holds := func(dir, name string) bool {
+		info, err := os.Stat(filepath.Join(dir, name))
+		return err == nil && info.Mode().IsRegular()
 	}
+	below := func(dir, root string) bool {
+		return dir == root || strings.HasPrefix(dir, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator))
+	}
+	var roots []string // the program's own modules, that of dir first
 	scan := func(root string, own bool) {
 		_ = filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
 			if err != nil {
@@ -346,7 +343,7 @@ func NativeOnlyMentioned(dir string) bool {
 			}
 			at := filepath.Dir(p)
 			if own && e.Name() == ModFile {
-				program(at)
+				roots = append(roots, at)
 			}
 			if !e.Type().IsRegular() || filepath.Ext(p) != ".ergo" {
 				return nil
@@ -368,7 +365,37 @@ func NativeOnlyMentioned(dir string) bool {
 	names := func(text string) bool {
 		return slices.ContainsFunc(folders, func(f *folder) bool { return strings.Contains(f.text, text) })
 	}
-	scan(program(abs), true)
+	top := abs
+	for d := abs; ; d = filepath.Dir(d) {
+		if holds(d, ModFile) {
+			top = d
+			break
+		}
+		if d == filepath.Dir(d) {
+			break
+		}
+	}
+	scan(top, true)
+	asks := slices.ContainsFunc(roots, func(root string) bool { return holds(root, GoModFile) })
+	for _, f := range folders {
+		if f.native && below(f.dir, abs) {
+			return true
+		}
+		asks = asks || f.native
+	}
+	if !asks {
+		return false
+	}
+	for _, root := range roots {
+		l := newLoader(hostFS{}, gobind.Platform{}, root, moduleCache())
+		if found, err := l.findModule(root); err != nil || !found {
+			continue
+		}
+		modules[l.root] = l.module
+		if l.goMod != nil {
+			programs = append(programs, l)
+		}
+	}
 	for changed := true; changed; {
 		changed = false
 		for _, l := range programs {
@@ -382,9 +409,6 @@ func NativeOnlyMentioned(dir string) bool {
 				}
 			}
 		}
-	}
-	below := func(dir, root string) bool {
-		return dir == root || strings.HasPrefix(dir, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator))
 	}
 	// Name each native folder once: those whose text holds the name join.
 	for i := slices.IndexFunc(folders, func(f *folder) bool { return f.native }); i >= 0; i = slices.IndexFunc(folders, func(f *folder) bool { return f.native }) {
