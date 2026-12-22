@@ -287,4 +287,3 @@ func raceChain[T own, E, R](blocks []func() T fails E needs R, at int, signals q
 		}
 	}
 }
-
