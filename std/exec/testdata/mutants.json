@@ -27,7 +27,7 @@
       "rule": "A sink's file that will not open fails naming its stream as Go's execStartCore does (\"stdout PATH: errno text\").",
       "killers": [
         "std/exec:law:runRecordedHeld.RunAgreesWithRecordedGo",
-        "std/exec:law:StartBodiesAgreeWithGo"
+        "std/exec:law:hostrunBodies.StartBodiesAgreeWithGo"
       ]
     },
     {
@@ -40,7 +40,7 @@
       "rule": "A break out of Lines puts back the bytes read and not given, so the next Chunks gives them, as Go's Lines does.",
       "killers": [
         "std/exec:law:runRecordedHeld.RunAgreesWithRecordedGo",
-        "std/exec:law:RunningBodiesAgreeWithGo"
+        "std/exec:law:hostrunBodies.RunningBodiesAgreeWithGo"
       ]
     },
     {
@@ -53,7 +53,7 @@
       "rule": "A write or close of a standard input that is not open fails with Go's text (\"process has no writable stdin pipe\", \"process has no open stdin pipe\").",
       "killers": [
         "std/exec:law:runRecordedHeld.RunAgreesWithRecordedGo",
-        "std/exec:law:RunningBodiesAgreeWithGo"
+        "std/exec:law:hostrunBodies.RunningBodiesAgreeWithGo"
       ]
     },
     {
@@ -65,7 +65,7 @@
       "to": "errs = errs.Append(0)",
       "rule": "A replayed chunk keeps the stream it came from, as Go's ExecReplay does.",
       "killers": [
-        "std/exec:law:ReplayBodyAgreesWithGo"
+        "std/exec:law:hostrunBodies.ReplayBodyAgreesWithGo"
       ]
     },
     {
@@ -266,7 +266,7 @@
       "rule": "An interactive start's stderr file sink goes to its own file path and sink kind, as Go's ExecStartInteractive does, instead of standard output's sink.",
       "killers": [
         "std/exec:law:runRecordedHeld.RunAgreesWithRecordedGo",
-        "std/exec:law:StartInteractiveRoutesStreamsAsGo"
+        "std/exec:law:ptynativeBodies.StartInteractiveRoutesStreamsAsGo"
       ]
     },
     {
@@ -590,6 +590,13 @@
       "killers": [
         "std/exec:law:PTYLaunchReleasesTheParentsSlave"
       ]
-    }
+    },
+    {"name":"th1b-ergo-run-host","origin":"wf10 TH1b","file":"std/exec/confined.ergo","from":"try hostRunIn(h.root, c.Name,","to":"try hostRunIn(\"/\", c.Name,","rule":"exec.NewTestHost's Run goes through the folder's sandbox (ExecRunIn).","killers":["examples:modules/work"],"gap":"Its killer is examples:modules/work, which the std ledger's native delegation never runs (scripts/mutants canDelegateRow takes an examples: killer for native, and ergo test --mutants runs only this ledger's tests): no std test runs a test-host command outside the folder, so the sandbox root on this line is asserted only by that example."},
+    {"name":"th1-exec-home","origin":"wf10 TH1","file":"std/exec/confined.ergo","from":"out[\"HOME\"] = root","to":"out[\"HOME_\"] = root","rule":"A command exec.NewTestHost runs has HOME in the folder.","killers":["examples:modules/work"],"gap":"Its killer is examples:modules/work, which the std ledger's native delegation never runs (scripts/mutants canDelegateRow takes an examples: killer for native, and ergo test --mutants runs only this ledger's tests): none of the 25 std tests covering the line asserts the environment a test-host command runs with, so HOME reads as an unchecked key here."},
+    {"name":"obs-auto-exec-ignores-exit-status","origin":"OBS-3","file":"std/exec/observed.ergo","from":"\trecordExec(r.Clock, start, res.Status != 0)","to":"\trecordExec(r.Clock, start, false)","rule":"A command run through ObservedRunner that exits non-zero adds 1 to exec.errors.","anchor":{"tests":["std/exec:law:ObservedRunnerAccumulatesCallsTimingsAndErrors"]},"killers":["std/exec:law:ObservedRunnerAccumulatesCallsTimingsAndErrors"]},
+    {"name":"exec-pty-winsize-allows-zero","origin":"P2-STD-EXEC-PTY-REATTACH","file":"std/exec/pty.ergo","decl":"ValidWinsize","from":"ws.Rows > 0 && ws.Cols > 0 && ws.Rows <= 65535 && ws.Cols <= 65535","to":"ws.Rows >= 0 && ws.Cols >= 0 && ws.Rows <= 65535 && ws.Cols <= 65535","rule":"ValidWinsize requires positive Rows and Cols (>= 1).","anchor":{"tests":["std/exec:law:ValidWinsizeChecksBounds"]},"killers":["std/exec:law:ValidWinsizeChecksBounds"]},
+    {"name":"exec-pty-adopt-allows-zero-pid","origin":"P2-STD-EXEC-PTY-REATTACH","file":"std/exec/pty.ergo","decl":"AdoptDetached","from":"if pid <= 0 || start < int64(0) || name == \"\" {","to":"if pid < 0 || start < int64(0) || name == \"\" {","rule":"AdoptDetached rejects pid == 0 with Failed.","anchor":{"tests":["std/exec:law:AdoptDetachedRejectsInvalidFields"]},"killers":["std/exec:law:AdoptDetachedRejectsInvalidFields"]},
+    {"name":"exec-pty-confined-open-allowed","origin":"P2-STD-EXEC-PTY-REATTACH","file":"std/exec/pty.ergo","from":"func OpenPTY(h Host) PTY fails Failed | Denied | Unsupported {\n\tif h.root != \"\" {","to":"func OpenPTY(h Host) PTY fails Failed | Denied | Unsupported {\n\tif false && h.root != \"\" {","rule":"NewTestHost refuses OpenPTY with Denied.","anchor":{"tests":["std/exec:law:confinedSessions.ConfinedHostRefusesHostFDs"]},"killers":["std/exec:law:confinedSessions.ConfinedHostRefusesHostFDs"]},
+    {"name":"exec-pty-confined-reattach-allowed","origin":"P2-STD-EXEC-PTY-REATTACH","file":"std/exec/pty.ergo","from":"func ReattachPTY(h Host, fd int) PTY fails Failed | Denied | Unsupported {\n\tif h.root != \"\" {","to":"func ReattachPTY(h Host, fd int) PTY fails Failed | Denied | Unsupported {\n\tif false && h.root != \"\" {","rule":"NewTestHost refuses ReattachPTY with Denied.","anchor":{"tests":["std/exec:law:confinedSessions.ConfinedHostRefusesHostFDs"]},"killers":["std/exec:law:confinedSessions.ConfinedHostRefusesHostFDs"]}
   ]
 }
