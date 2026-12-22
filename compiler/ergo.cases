@@ -59,6 +59,7 @@ property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:l
 property compiler/nb2/fromcheck.ThreeIndexSliceAgreesAndChecksMaxBound tape h1:MlUPPFzr0J/uF8ukvzFSDimuc80uUldOh3B/LfwgKZw= -
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:nd3tau8e9ymGLFUrXtVy8HAJUsu1NAFZ9NlGrdrG4F8= -
 property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:Fd6pFwRqpxyV/p6ZE4UZ1jS+Qc2ZIoThSujvVbG8mG4= -
+property compiler/nb2/interp.WatchesAnswerAsTheRuntimesTable tape h1:p5m0O4tvL0qvWJrgh6LCtG1BEUE3+ZL0cqjYVnmBjMY= -
 property compiler/nb2/laws.APatternRefinementsLawRunsAsTheGoRoute tape h1:03alEMzoNotXeA18w9dqQI+CPYa3suM9VmJ+GPyj0Q8= 0,215cf5d05bb31dd8
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:+uAcAe28tSyvsbRiNueSKakwkTnS9WmUnwcacqofFrM= 1
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:uqzFN8KHzx0ZD5GuiAnHhxMkUtBEEJwBqOUJRfSlYBU= 1
