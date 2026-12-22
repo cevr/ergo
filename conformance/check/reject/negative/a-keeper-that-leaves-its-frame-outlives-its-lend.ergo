@@ -1,0 +1,76 @@
+// A task or a Set that keeps a structured lend of a resource leaves the
+// frame that lent it, so its work could read the resource after its Close
+// (resources R27, R31). Each hand-off is refused where the keeper is named:
+// returned, in a returned record, given to a parameter marked own, or
+// awaited on one path only. A keeper its frame releases is no error.
+import core
+import sync
+import task
+import tasks
+
+type Fail {}
+
+type Cap { closes sync.Ref[int] } implements core.Closer
+
+func Close(c Cap) { c.closes.Update(func(v int) int { v + 1 }) }
+
+func use(c Cap) int { c.closes.Get() }
+
+type Box { set tasks.Set[Fail] }
+
+func setReturned(held own Cap) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	set // want S108
+}
+
+func setInARecord(held own Cap) Box {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	Box{set} // want S108
+}
+
+func keep(s own tasks.Set[Fail]) tasks.Set[Fail] { s }
+
+func setHandedOn(held own Cap) tasks.Set[Fail] {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	keep(set) // want S108
+}
+
+func taskReturned(held own Cap) task.Task[int, Fail] {
+	let t = task.Go(func() int fails Fail { use(held) })
+	t // want S108
+}
+
+func taskOnOnePath(held own Cap, n int) {
+	let t = task.Go(func() int fails Fail { use(held) })
+	if n > 0 {
+		let _ = task.ExitOf(t) // want S108
+	}
+}
+
+func setOfALet(closes sync.Ref[int]) tasks.Set[Fail] {
+	let held = Cap{closes: closes}
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	set // want S108
+}
+
+func setReleasedHere(held own Cap) {
+	let set = tasks.NewSet[Fail](tasks.FailFast)
+	tasks.Go(set, func() { let _ = use(held) }) catch {
+	case tasks.Closed:
+	}
+	set.Wait() catch {
+	case Fail:
+	}
+}
