@@ -400,11 +400,13 @@ test-free-darwin: $(DARWIN_SCHED_SRCS) scope.c sched_test.c io_test.c scope_test
 # table always holds them): Mach-O's ld refuses an undefined weak
 # reference, which ELF resolves to 0, so ergo_queue.c, ergo_std.c,
 # ergo_task.c and ergo_os_darwin.c's weak scheduler calls must find
-# sched.c's (-Wl,-U,_sym would hide a missing symbol until a call).
+# sched.c's (-Wl,-U,_sym would hide a missing symbol until a call). For the
+# same reason ergo_task.c's link holds ergo_task_fiber.c, whose fiber mains
+# it names, and ergo_tokens.c, whose alarm settling that file names.
 .PHONY: test-darwin-os test-darwin-fs test-darwin-exec test-darwin-net
 
-test-darwin-os: $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c $(SCHED_HDRS)
-	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c -o ergo_os_darwin_test_bin
+test-darwin-os: $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_task_fiber.c ergo_tokens.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c $(SCHED_HDRS)
+	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_task_fiber.c ergo_tokens.c ergo_stack.c ergo_ref.c ergo_map.c ergo_std.c ergo_os_darwin.c ergo_os_darwin_test.c -o ergo_os_darwin_test_bin
 	./ergo_os_darwin_test_bin
 	rm -f ergo_os_darwin_test_bin
 
