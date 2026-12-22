@@ -3857,7 +3857,7 @@ func afterCall(fb mut Fb, mark int) {
 	}
 	let at = fb.code.Len() - 1
 	let c = fb.code[at]
-	if c.Op != mir.OCall && c.Op != mir.OCallClo || c.B < 0 {
+	if c.Op != mir.OCall && c.Op != mir.OCallClo && c.Op != mir.OIfaceCall || c.B < 0 {
 		storeBacks(fb, mark)
 		return
 	}

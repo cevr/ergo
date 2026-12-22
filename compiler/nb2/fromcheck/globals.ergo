@@ -665,5 +665,5 @@ func slotFunc(pb mut Pb, a int) option.Option[int] fails Refused {
 	if pb.called.Get(s.op) == option.None {
 		return option.None
 	}
-	option.Some{try funcRef(pb, s.pkg, s.fn, []int{})}
+	option.Some{try slotEntry(pb, s.pkg, s.fn, []int{})}
 }

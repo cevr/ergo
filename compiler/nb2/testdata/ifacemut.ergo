@@ -1,0 +1,130 @@
+// Package ifacemut calls operations that take a mut parameter through their
+// operation type, in each form of the parameter's place (a local, an element,
+// two fields, a mut parameter lent on) and of the operation (one that fails, a
+// generic one, one whose receiver is mut too): the caller reads each write.
+
+type Box { s string, v int }
+
+type Duo { l Box, r Box }
+
+type Odd { n int }
+
+type Keep {
+	Add(x mut Box, n int),
+	Mix(x mut Box, y mut Box) int,
+	Try(x mut Box, n int) int fails Odd,
+}
+
+type Impl { k int } implements Keep
+
+func Add(i Impl, x mut Box, n int) {
+	x.v = x.v*3 + n + i.k
+	x.s = x.s + "!"
+}
+
+func Mix(i Impl, x mut Box, y mut Box) int {
+	x.v = x.v + 1
+	y.v = y.v * 2
+	x.v = x.v + y.v
+	x.s = x.s + y.s
+	x.v + i.k
+}
+
+func Try(i Impl, x mut Box, n int) int fails Odd {
+	x.v = x.v*3 + n + i.k
+	x.s = x.s + "?"
+	if n % 2 == 1 {
+		return Odd{n: n}
+	}
+	x.v
+}
+
+type Count {
+	mut Tick(x mut Box, n int),
+	mut Take(x mut Box, n int) int fails Odd,
+	Total() int,
+	sealed(),
+}
+
+type Acc { sum int, log []string } implements Count
+
+func Tick(a mut Acc, x mut Box, n int) {
+	x.v = x.v*2 + n + a.sum
+	a.sum = a.sum + x.v
+	a.log = a.log.Append(x.s)
+}
+
+func Take(a mut Acc, x mut Box, n int) int fails Odd {
+	Tick(a, x, n)
+	if n % 2 == 1 {
+		return Odd{n: n}
+	}
+	x.v
+}
+
+func Total(a Acc) int { a.sum*10 + a.log.Len() }
+
+func sealed(a Acc) { let _ = a }
+
+type Put[T] { Put(xs mut []T, v T) }
+
+type Twice[T] { last T } implements Put[T]
+
+func Put[T](t Twice[T], xs mut []T, v T) { *xs = (*xs).Append(v).Append(t.last) }
+
+type Ints { Push(xs mut []int, v int) }
+
+type Plain { k int } implements Ints
+
+func Push(p Plain, xs mut []int, v int) { *xs = (*xs).Append(v + p.k) }
+
+func again(a Keep, x mut Box, n int) {
+	a.Add(x, n)
+	a.Add(x, n + 1)
+}
+
+func each(body func()) { body() }
+
+func inRow(x mut Box, n int) needs Keep { Keep.Add(x, n) }
+
+func boxText(b Box) string { "\(b.v)\(b.s)" }
+
+func trying(a Keep, x mut Box, n int) int { a.Try(x, n) catch { case Odd as o: 0 - o.n } }
+
+// forms is each form of a mut parameter of an operation at a, b, n and the
+// place i, called through the operation type; every caller reads the write.
+func forms(a int, b int, n int, i int) string {
+	let k Keep = Impl{k: 1}
+	let mut x = Box{s: "x", v: a}
+	k.Add(&x, n)
+	let mut xs = []Box{Box{s: "p", v: a}, Box{s: "q", v: b}}
+	k.Add(&xs[i], n)
+	let mut d = Duo{l: Box{s: "l", v: a}, r: Box{s: "r", v: b}}
+	let m = k.Mix(&d.l, &d.r)
+	let mut y = Box{s: "y", v: a}
+	let y0 = trying(k, &y, n)
+	let y1 = trying(k, &y, n + 1)
+	let e = k.Try(&xs[i], n) catch { case Odd as o: 0 - o.n }
+	let mut z = Box{s: "z", v: b}
+	again(k, &z, n)
+	let c Count = Acc{sum: 1, log: []string{}}
+	let mut t = Box{s: "t", v: a}
+	c.Tick(&t, n)
+	let t0 = c.Take(&t, n) catch { case Odd as o: 0 - o.n }
+	let t1 = c.Take(&t, n + 1) catch { case Odd as o: 0 - o.n }
+	let g Put[string] = Twice[string]{last: "e"}
+	let mut ss = []string{"h"}
+	g.Put(&ss, "v\(n)")
+	let p Ints = Plain{k: b}
+	let mut ns = []int{a}
+	p.Push(&ns, n)
+	let mut w = Box{s: "w", v: b}
+	each(func() { k.Add(&w, n) })
+	let mut u = Box{s: "u", v: a}
+	with context { Keep: Impl{k: 2} } { inRow(&u, n) }
+	let head = "\(boxText(x))|\(boxText(xs[0])) \(boxText(xs[1])) \(e)|\(boxText(d.l)) \(boxText(d.r)) \(m)|\(boxText(y)) \(y0) \(y1)|\(boxText(z))"
+	let tail = "\(boxText(t)) \(t0) \(t1) \(c.Total())|\(ss.Len())\(ss[0])\(ss[1])\(ss[2])|\(ns.Len()) \(ns[1])|\(boxText(w))|\(boxText(u))"
+	"\(head)|\(tail)"
+}
+
+func Main(argc int) string { "\(forms(argc+1, argc+4, 1, 0))\n\(forms(argc+6, argc, 2, 1))" }

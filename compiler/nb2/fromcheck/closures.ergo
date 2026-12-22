@@ -1385,7 +1385,7 @@ func callSig(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], f int, op string, at
 	let mut byRef = false
 	let mut args = []int{}
 	for i, an in argNodes {
-		if op == "" && store.KindOfType(s, ops[i]) == store.KPointer {
+		if store.KindOfType(s, ops[i]) == store.KPointer {
 			args = args.Append(try mutPlace(pb, fb, an))
 			byRef = true
 			continue

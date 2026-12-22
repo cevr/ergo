@@ -355,7 +355,9 @@ func emitAdaptReturn[E objfmt.Emitter](c Ctx, e mut E, sFrom RetShape, sTo RetSh
 // docs/spec/types.md Interface assignability 6) takes the box's value as
 // it is, its count with it, and the thunk stores the value the callee
 // writes back into the box, after the value exit and the failure exit
-// alike: the box is the cell every copy of the interface value shares.
+// alike: the box is the cell every copy of the interface value shares. Any
+// other mut parameter comes as a ref to the caller's place (fromcheck's
+// slotEntry), forwarded as the pointer it is.
 func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) uint32 fails NotEmitted {
 	if fi < 0 || fi >= c.P.Funcs.Len() || fi >= c.fnSyms.Len() {
 		return refuse(*c, "ifacemake", "method function index \(fi) out of range")
@@ -364,12 +366,6 @@ func ifaceMethodThunk(c mut Ctx, srcTy int, opTyIdx int, fi int, opFails []int) 
 		return refuse(*c, "ifacemake", "interface method \(c.P.Funcs[fi].Name) has no receiver parameter")
 	}
 	let tab = c.P.Types
-	let (moffs, _) = mutPlan(tab, c.P.Funcs[fi])
-	for q, o in moffs {
-		if q > 0 && o >= 0 {
-			return refuse(*c, "ifacemake", "interface method \(c.P.Funcs[fi].Name) with mut parameters")
-		}
-	}
 	let st = tab.Types[srcTy]
 	let opHash = if opTyIdx >= 0 && opTyIdx < tab.Types.Len() { tdHex64(tab.Types[opTyIdx].Desc.Hash) } else { "0" }
 	let name = ".L.ithunk.\(fi).\(tdHex64(st.Desc.Hash)).\(opHash)"
