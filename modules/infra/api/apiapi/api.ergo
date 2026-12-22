@@ -1,0 +1,669 @@
+import json
+import jsonschema
+import rpc
+import scope
+import sync
+import github.com/cevr/ergo/modules/infra
+import github.com/cevr/ergo/modules/infra/api
+
+// Request is one call of api.Api: a variant per operation, whose fields
+// are the operation's parameters. It is the request every transport carries.
+type Request = PlanRequest{Stage string} | RefreshRequest{Stage string} | ApplyRequest{Stage string, Holder string} | DestroyRequest{Stage string, Holder string} | StateRequest{Stage string} | UnlockRequest{Stage string, Holder string}
+
+// Op is an operation of api.Api: what a policy matches on.
+type Op = PlanOp{} | RefreshOp{} | ApplyOp{} | DestroyOp{} | StateOp{} | UnlockOp{}
+
+// Reply is the value of an operation: a variant per operation.
+type Reply = PlanReply{Value []infra.Step} | RefreshReply{Value []infra.Step} | ApplyReply{Value infra.Applied} | DestroyReply{Value []infra.Step} | StateReply{Value infra.Recorded} | UnlockReply{}
+
+// Failure is a failure of an operation: a variant per failure type of
+// any row, named like the type (its JSON tag).
+type Failure = Failed{E infra.Failed} | Held{E infra.Held} | Unwritten{E infra.Unwritten} | Unremoved{E infra.Unremoved} | Unheld{E infra.Unheld}
+
+// Outcome is what one call ends in: its operation's value or one of
+// its failures.
+type Outcome = Done{Reply Reply} | Rejected{Failure Failure}
+
+// OpOf is the operation r calls.
+func OpOf(r Request) Op {
+	match r {
+	case PlanRequest:
+		PlanOp
+	case RefreshRequest:
+		RefreshOp
+	case ApplyRequest:
+		ApplyOp
+	case DestroyRequest:
+		DestroyOp
+	case StateRequest:
+		StateOp
+	case UnlockRequest:
+		UnlockOp
+	}
+}
+
+// Name is op's name on every transport: the operation's, in kebab case.
+func Name(op Op) string {
+	match op {
+	case PlanOp:
+		"plan"
+	case RefreshOp:
+		"refresh"
+	case ApplyOp:
+		"apply"
+	case DestroyOp:
+		"destroy"
+	case StateOp:
+		"state"
+	case UnlockOp:
+		"unlock"
+	}
+}
+
+// Doc is what op does: its doc comment, or its signature.
+func Doc(op Op) string {
+	match op {
+	case PlanOp:
+		"Plan is the changes an Apply of the stage would make, in order. It changes nothing and reads only the recorded rows."
+	case RefreshOp:
+		"Refresh is the stage's plan and, read from the host, each live object that has drifted or is gone, as a step with that change. It changes nothing, and an Apply does not repair drift."
+	case ApplyOp:
+		"Apply makes the changes of the stage's plan as holder, then writes the outputs. It fails Held while another holds the lock; an Apply that fails Failed keeps the lock, and applying again as the same holder resumes it."
+	case DestroyOp:
+		"Destroy deletes every object of the stage as holder, newest first, then the outputs file, and answers the deletes. It fails Held while another holds the lock; one that fails Failed keeps the lock, and destroying again as the same holder resumes it."
+	case StateOp:
+		"State is the stage's recorded rows and who holds its lock. It reads the state stores, never the objects."
+	case UnlockOp:
+		"Unlock breaks the lock that holder holds on the stage, for a run that crashed. It fails Held, naming the holder, when another holds the lock, and Unheld when it is free."
+	}
+}
+
+// Schema is the JSON schema of op's arguments: an object whose keys are
+// its parameters' JSON keys, or the fields of its one record parameter.
+func Schema(op Op) json.Value {
+	match op {
+	case PlanOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"stage\":{\"type\":\"string\"}},\"required\":[\"stage\"]}")
+	case RefreshOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"stage\":{\"type\":\"string\"}},\"required\":[\"stage\"]}")
+	case ApplyOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"stage\":{\"type\":\"string\"},\"holder\":{\"type\":\"string\"}},\"required\":[\"stage\",\"holder\"]}")
+	case DestroyOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"stage\":{\"type\":\"string\"},\"holder\":{\"type\":\"string\"}},\"required\":[\"stage\",\"holder\"]}")
+	case StateOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"stage\":{\"type\":\"string\"}},\"required\":[\"stage\"]}")
+	case UnlockOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"stage\":{\"type\":\"string\"},\"holder\":{\"type\":\"string\"}},\"required\":[\"stage\",\"holder\"]}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case PlanOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"change\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Create\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Update\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Resume\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Delete\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Drifted\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Gone\"}},\"required\":[\"_tag\"]}],\"description\":\"Change is a step's: create an object, update its props, resume a row a crashed run left (creating or deleting) with these props, or delete an object the stack no longer wants. A refreshing plan adds Drifted (the object is not what its row says) and Gone (it is not there): it only reports them; an apply does not repair drift.\"}},\"required\":[\"kind\",\"id\",\"change\"],\"description\":\"Step is one change a run made (Applying) or would make (Planning), in order.\"}}")
+	case RefreshOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"change\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Create\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Update\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Resume\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Delete\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Drifted\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Gone\"}},\"required\":[\"_tag\"]}],\"description\":\"Change is a step's: create an object, update its props, resume a row a crashed run left (creating or deleting) with these props, or delete an object the stack no longer wants. A refreshing plan adds Drifted (the object is not what its row says) and Gone (it is not there): it only reports them; an apply does not repair drift.\"}},\"required\":[\"kind\",\"id\",\"change\"],\"description\":\"Step is one change a run made (Applying) or would make (Planning), in order.\"}}")
+	case ApplyOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"steps\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"change\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Create\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Update\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Resume\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Delete\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Drifted\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Gone\"}},\"required\":[\"_tag\"]}],\"description\":\"Change is a step's: create an object, update its props, resume a row a crashed run left (creating or deleting) with these props, or delete an object the stack no longer wants. A refreshing plan adds Drifted (the object is not what its row says) and Gone (it is not there): it only reports them; an apply does not repair drift.\"}},\"required\":[\"kind\",\"id\",\"change\"],\"description\":\"Step is one change a run made (Applying) or would make (Planning), in order.\"},\"description\":\"Steps is each change the apply made, in order; empty when the stage was already what the stack wants.\"},\"outputs\":{\"type\":\"string\",\"description\":\"Outputs is the path of the JSON file that holds the stack's outputs.\"}},\"required\":[\"steps\",\"outputs\"],\"description\":\"Applied is an apply that ended: the changes it made, in order, and the path of the file its outputs were written to.\"}")
+	case DestroyOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"change\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Create\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Update\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Resume\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Delete\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Drifted\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Gone\"}},\"required\":[\"_tag\"]}],\"description\":\"Change is a step's: create an object, update its props, resume a row a crashed run left (creating or deleting) with these props, or delete an object the stack no longer wants. A refreshing plan adds Drifted (the object is not what its row says) and Gone (it is not there): it only reports them; an apply does not repair drift.\"}},\"required\":[\"kind\",\"id\",\"change\"],\"description\":\"Step is one change a run made (Applying) or would make (Planning), in order.\"}}")
+	case StateOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"holder\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Holder is who holds the stage's lock, none when it is free.\"},\"rows\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"kind\":{\"type\":\"string\"},\"id\":{\"type\":\"string\"},\"status\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Creating\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Live\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Deleting\"}},\"required\":[\"_tag\"]}],\"description\":\"Status is a row's: Creating (written before the driver's Apply), Live (after it), Deleting (written before the driver's Delete). A row that is not Live is work a run does again.\"},\"seq\":{\"type\":\"integer\"}},\"required\":[\"kind\",\"id\",\"status\",\"seq\"],\"description\":\"Listed is a row as infra's state command shows it, whatever its kind's props.\"},\"description\":\"Rows is each object's row: its kind, id, status and place in the order of creation.\"}},\"required\":[\"holder\",\"rows\"],\"description\":\"Recorded is what a stage's state stores and its lock say.\"}")
+	case UnlockOp:
+		json.Literal("{\"type\":\"null\"}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case Failed:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Failed\"},\"id\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"id\",\"reason\"],\"description\":\"Failed is the failure of a driver or a state store: the object's id and the provider's reason.\"}")
+	case Held:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Held\"},\"holder\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"holder\"],\"description\":\"Held is the failure of an Acquire while another holds the lock.\"}")
+	case Unheld:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unheld\"},\"stage\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"stage\"],\"description\":\"Unheld is the failure of an unlock of Stage, whose lock is free.\"}")
+	case Unremoved:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unremoved\"},\"path\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\",\"reason\"],\"description\":\"Unremoved is a destroy that ended and whose outputs file could not be removed: the objects are gone, and the file still names them.\"}")
+	case Unwritten:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Unwritten\"},\"path\":{\"type\":\"string\"},\"reason\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"path\",\"reason\"],\"description\":\"Unwritten is an apply that ended and whose outputs could not be written: the objects are what the stack wants, and the file is not.\"}")
+	}
+}
+
+// Call answers r on the bound api.Api: the operation's value as its
+// Reply, or its typed failure as its Failure. It fails nothing.
+func Call(r Request) Outcome needs api.Api {
+	match r {
+	case PlanRequest as x:
+		let v = api.Api.Plan(x.Stage) catch {
+		case infra.Failed as e:
+			return Rejected{Failure: Failed{E: e}}
+		}
+		Done{Reply: PlanReply{Value: v}}
+	case RefreshRequest as x:
+		let v = api.Api.Refresh(x.Stage) catch {
+		case infra.Failed as e:
+			return Rejected{Failure: Failed{E: e}}
+		}
+		Done{Reply: RefreshReply{Value: v}}
+	case ApplyRequest as x:
+		let v = api.Api.Apply(x.Stage, x.Holder) catch {
+		case infra.Failed as e:
+			return Rejected{Failure: Failed{E: e}}
+		case infra.Held as e:
+			return Rejected{Failure: Held{E: e}}
+		case infra.Unwritten as e:
+			return Rejected{Failure: Unwritten{E: e}}
+		}
+		Done{Reply: ApplyReply{Value: v}}
+	case DestroyRequest as x:
+		let v = api.Api.Destroy(x.Stage, x.Holder) catch {
+		case infra.Failed as e:
+			return Rejected{Failure: Failed{E: e}}
+		case infra.Held as e:
+			return Rejected{Failure: Held{E: e}}
+		case infra.Unremoved as e:
+			return Rejected{Failure: Unremoved{E: e}}
+		}
+		Done{Reply: DestroyReply{Value: v}}
+	case StateRequest as x:
+		let v = api.Api.State(x.Stage)
+		Done{Reply: StateReply{Value: v}}
+	case UnlockRequest as x:
+		api.Api.Unlock(x.Stage, x.Holder) catch {
+		case infra.Held as e:
+			return Rejected{Failure: Held{E: e}}
+		case infra.Unheld as e:
+			return Rejected{Failure: Unheld{E: e}}
+		}
+		Done{Reply: UnlockReply}
+	}
+}
+
+// Client provides api.Api by invoking typed per-operation handlers directly:
+// a direct call returns its exact value or declared failure row with no Outcome boxing.
+type Client { opPlan func(string) []infra.Step fails infra.Failed, opRefresh func(string) []infra.Step fails infra.Failed, opApply func(string, string) infra.Applied fails infra.Failed | infra.Held | infra.Unwritten, opDestroy func(string, string) []infra.Step fails infra.Failed | infra.Held | infra.Unremoved, opState func(string) infra.Recorded, opUnlock func(string, string) fails infra.Held | infra.Unheld } implements api.Api
+
+// NewClient is the api.Api that invokes inner directly per operation.
+func NewClient(inner api.Api) Client {
+	Client{
+		opPlan:    func(stage string) []infra.Step fails infra.Failed { try inner.Plan(stage) },
+		opRefresh: func(stage string) []infra.Step fails infra.Failed { try inner.Refresh(stage) },
+		opApply:   func(stage string, holder string) infra.Applied fails infra.Failed | infra.Held | infra.Unwritten { try inner.Apply(stage, holder) },
+		opDestroy: func(stage string, holder string) []infra.Step fails infra.Failed | infra.Held | infra.Unremoved { try inner.Destroy(stage, holder) },
+		opState:   func(stage string) infra.Recorded { inner.State(stage) },
+		opUnlock:  func(stage string, holder string) fails infra.Held | infra.Unheld { try inner.Unlock(stage, holder) },
+	}
+}
+
+// ClientInForce is the api.Api that invokes the provider currently in force.
+func ClientInForce() Client needs api.Api {
+	let held = scope.InForce[api.Api]()
+	Client{
+		opPlan:    func(stage string) []infra.Step fails infra.Failed { with held { try api.Api.Plan(stage) } },
+		opRefresh: func(stage string) []infra.Step fails infra.Failed { with held { try api.Api.Refresh(stage) } },
+		opApply:   func(stage string, holder string) infra.Applied fails infra.Failed | infra.Held | infra.Unwritten { with held { try api.Api.Apply(stage, holder) } },
+		opDestroy: func(stage string, holder string) []infra.Step fails infra.Failed | infra.Held | infra.Unremoved { with held { try api.Api.Destroy(stage, holder) } },
+		opState:   func(stage string) infra.Recorded { with held { api.Api.State(stage) } },
+		opUnlock:  func(stage string, holder string) fails infra.Held | infra.Unheld { with held { try api.Api.Unlock(stage, holder) } },
+	}
+}
+
+// Plan invokes api.Api's Plan directly.
+func Plan(client Client, stage string) []infra.Step fails infra.Failed {
+	try client.opPlan(stage)
+}
+
+// Refresh invokes api.Api's Refresh directly.
+func Refresh(client Client, stage string) []infra.Step fails infra.Failed {
+	try client.opRefresh(stage)
+}
+
+// Apply invokes api.Api's Apply directly.
+func Apply(client Client, stage string, holder string) infra.Applied fails infra.Failed | infra.Held | infra.Unwritten {
+	try client.opApply(stage, holder)
+}
+
+// Destroy invokes api.Api's Destroy directly.
+func Destroy(client Client, stage string, holder string) []infra.Step fails infra.Failed | infra.Held | infra.Unremoved {
+	try client.opDestroy(stage, holder)
+}
+
+// State invokes api.Api's State directly.
+func State(client Client, stage string) infra.Recorded {
+	client.opState(stage)
+}
+
+// Unlock invokes api.Api's Unlock directly.
+func Unlock(client Client, stage string, holder string) fails infra.Held | infra.Unheld {
+	try client.opUnlock(stage, holder)
+}
+
+// CheckedClient carries erased api.Api requests over send and validates each
+// Outcome against the requested operation, failing rpc.Transport on a
+// sibling reply or a failure outside the operation's row.
+type CheckedClient { send func(r Request) Outcome fails rpc.Transport }
+
+// NewCheckedClient is the CheckedClient that send answers.
+func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send: send} }
+
+// PlanChecked sends api.Api's Plan over send and validates its Outcome.
+func PlanChecked(client CheckedClient, stage string) []infra.Step fails infra.Failed | rpc.Transport {
+	match try client.send(PlanRequest{Stage: stage}) {
+	case Done as done:
+		match done.Reply {
+		case PlanReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Plan was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Failed as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: Plan was answered with a failure outside its row"}
+		}
+	}
+}
+
+// RefreshChecked sends api.Api's Refresh over send and validates its Outcome.
+func RefreshChecked(client CheckedClient, stage string) []infra.Step fails infra.Failed | rpc.Transport {
+	match try client.send(RefreshRequest{Stage: stage}) {
+	case Done as done:
+		match done.Reply {
+		case RefreshReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Refresh was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Failed as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: Refresh was answered with a failure outside its row"}
+		}
+	}
+}
+
+// ApplyChecked sends api.Api's Apply over send and validates its Outcome.
+func ApplyChecked(client CheckedClient, stage string, holder string) infra.Applied fails infra.Failed | infra.Held | infra.Unwritten | rpc.Transport {
+	match try client.send(ApplyRequest{Stage: stage, Holder: holder}) {
+	case Done as done:
+		match done.Reply {
+		case ApplyReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Apply was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Failed as failure:
+			return failure.E
+		case Held as failure:
+			return failure.E
+		case Unwritten as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: Apply was answered with a failure outside its row"}
+		}
+	}
+}
+
+// DestroyChecked sends api.Api's Destroy over send and validates its Outcome.
+func DestroyChecked(client CheckedClient, stage string, holder string) []infra.Step fails infra.Failed | infra.Held | infra.Unremoved | rpc.Transport {
+	match try client.send(DestroyRequest{Stage: stage, Holder: holder}) {
+	case Done as done:
+		match done.Reply {
+		case DestroyReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: Destroy was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Failed as failure:
+			return failure.E
+		case Held as failure:
+			return failure.E
+		case Unremoved as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: Destroy was answered with a failure outside its row"}
+		}
+	}
+}
+
+// StateChecked sends api.Api's State over send and validates its Outcome.
+func StateChecked(client CheckedClient, stage string) infra.Recorded fails rpc.Transport {
+	match try client.send(StateRequest{Stage: stage}) {
+	case Done as done:
+		match done.Reply {
+		case StateReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "apiapi: State was answered with the value of another operation"}
+		}
+	case Rejected:
+		return rpc.Transport{Reason: "apiapi: State was answered with a failure outside its row"}
+	}
+}
+
+// UnlockChecked sends api.Api's Unlock over send and validates its Outcome.
+func UnlockChecked(client CheckedClient, stage string, holder string) fails infra.Held | infra.Unheld | rpc.Transport {
+	match try client.send(UnlockRequest{Stage: stage, Holder: holder}) {
+	case Done as done:
+		match done.Reply {
+		case UnlockReply:
+		case _:
+			return rpc.Transport{Reason: "apiapi: Unlock was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Held as failure:
+			return failure.E
+		case Unheld as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "apiapi: Unlock was answered with a failure outside its row"}
+		}
+	}
+}
+
+// Values holds a value of each operation's value type, so a law can
+// answer any operation.
+type Values { Plan []infra.Step, Refresh []infra.Step, Apply infra.Applied, Destroy []infra.Step, State infra.Recorded }
+
+func inRow(op Op, f Failure) bool {
+	match op {
+	case PlanOp:
+		match f {
+		case Failed:
+			true
+		case _:
+			false
+		}
+	case RefreshOp:
+		match f {
+		case Failed:
+			true
+		case _:
+			false
+		}
+	case ApplyOp:
+		match f {
+		case Failed, Held, Unwritten:
+			true
+		case _:
+			false
+		}
+	case DestroyOp:
+		match f {
+		case Failed, Held, Unremoved:
+			true
+		case _:
+			false
+		}
+	case UnlockOp:
+		match f {
+		case Held, Unheld:
+			true
+		case _:
+			false
+		}
+	case StateOp:
+		false
+	}
+}
+
+// Given is what a law gives a call: a value of each operation's value
+// type, a failure, and whether the call fails with it.
+type Given { Values Values, Failure Failure, Failing bool }
+
+// OutcomeOf is the Outcome g gives r: its failure when g fails and the
+// failure is in the row of r's operation, else the operation's value
+// from g. It is always an Outcome r's operation can have.
+func OutcomeOf(r Request, g Given) Outcome {
+	if g.Failing && inRow(OpOf(r), g.Failure) {
+		return Rejected{Failure: g.Failure}
+	}
+	match r {
+	case PlanRequest:
+		Done{Reply: PlanReply{Value: g.Values.Plan}}
+	case RefreshRequest:
+		Done{Reply: RefreshReply{Value: g.Values.Refresh}}
+	case ApplyRequest:
+		Done{Reply: ApplyReply{Value: g.Values.Apply}}
+	case DestroyRequest:
+		Done{Reply: DestroyReply{Value: g.Values.Destroy}}
+	case StateRequest:
+		Done{Reply: StateReply{Value: g.Values.State}}
+	case UnlockRequest:
+		Done{Reply: UnlockReply}
+	}
+}
+
+func scripted(g Given, sent sync.Ref[[]Request]) Client {
+	Client{
+		opPlan: func(stage string) []infra.Step fails infra.Failed {
+			sent.Update(func(rs []Request) []Request { rs.Append(PlanRequest{Stage: stage}) })
+			if g.Failing {
+				match g.Failure {
+				case Failed as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Plan
+		},
+		opRefresh: func(stage string) []infra.Step fails infra.Failed {
+			sent.Update(func(rs []Request) []Request { rs.Append(RefreshRequest{Stage: stage}) })
+			if g.Failing {
+				match g.Failure {
+				case Failed as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Refresh
+		},
+		opApply: func(stage string, holder string) infra.Applied fails infra.Failed | infra.Held | infra.Unwritten {
+			sent.Update(func(rs []Request) []Request { rs.Append(ApplyRequest{Stage: stage, Holder: holder}) })
+			if g.Failing {
+				match g.Failure {
+				case Failed as err:
+					return err.E
+				case Held as err:
+					return err.E
+				case Unwritten as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Apply
+		},
+		opDestroy: func(stage string, holder string) []infra.Step fails infra.Failed | infra.Held | infra.Unremoved {
+			sent.Update(func(rs []Request) []Request { rs.Append(DestroyRequest{Stage: stage, Holder: holder}) })
+			if g.Failing {
+				match g.Failure {
+				case Failed as err:
+					return err.E
+				case Held as err:
+					return err.E
+				case Unremoved as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Destroy
+		},
+		opState: func(stage string) infra.Recorded {
+			sent.Update(func(rs []Request) []Request { rs.Append(StateRequest{Stage: stage}) })
+			g.Values.State
+		},
+		opUnlock: func(stage string, holder string) fails infra.Held | infra.Unheld {
+			sent.Update(func(rs []Request) []Request { rs.Append(UnlockRequest{Stage: stage, Holder: holder}) })
+			if g.Failing {
+				match g.Failure {
+				case Held as err:
+					return err.E
+				case Unheld as err:
+					return err.E
+				case _:
+				}
+			}
+		},
+	}
+}
+
+func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
+	match r {
+	case PlanRequest as x:
+		let v = PlanChecked(client, x.Stage) catch {
+		case infra.Failed as e:
+			return Rejected{Failure: Failed{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: PlanReply{Value: v}}
+	case RefreshRequest as x:
+		let v = RefreshChecked(client, x.Stage) catch {
+		case infra.Failed as e:
+			return Rejected{Failure: Failed{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: RefreshReply{Value: v}}
+	case ApplyRequest as x:
+		let v = ApplyChecked(client, x.Stage, x.Holder) catch {
+		case infra.Failed as e:
+			return Rejected{Failure: Failed{E: e}}
+		case infra.Held as e:
+			return Rejected{Failure: Held{E: e}}
+		case infra.Unwritten as e:
+			return Rejected{Failure: Unwritten{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: ApplyReply{Value: v}}
+	case DestroyRequest as x:
+		let v = DestroyChecked(client, x.Stage, x.Holder) catch {
+		case infra.Failed as e:
+			return Rejected{Failure: Failed{E: e}}
+		case infra.Held as e:
+			return Rejected{Failure: Held{E: e}}
+		case infra.Unremoved as e:
+			return Rejected{Failure: Unremoved{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: DestroyReply{Value: v}}
+	case StateRequest as x:
+		let v = StateChecked(client, x.Stage) catch {
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: StateReply{Value: v}}
+	case UnlockRequest as x:
+		UnlockChecked(client, x.Stage, x.Holder) catch {
+		case infra.Held as e:
+			return Rejected{Failure: Held{E: e}}
+		case infra.Unheld as e:
+			return Rejected{Failure: Unheld{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: UnlockReply}
+	}
+}
+
+// CallIsTheOperation: Call(r) calls r's operation once, with r's
+// arguments, and answers its value or failure as r's own Outcome.
+law CallIsTheOperation(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let got = with context { api.Api: scripted(g, sent) } { Call(r) }
+	got == want && sent.Get() == []Request{r}
+}
+
+// ClientIsCall: a direct Client and a CheckedClient over Call both
+// answer each call as the provider Call is bound to does.
+law ClientIsCall(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let inner = scripted(g, sent)
+	let outer = NewClient(inner)
+	let got = with context { api.Api: outer } { Call(r) }
+	let sentChecked = sync.NewRef[[]Request]([]Request{})
+	let innerChecked = scripted(g, sentChecked)
+	let checked = NewCheckedClient(func(q Request) Outcome fails rpc.Transport {
+		with context { api.Api: innerChecked } { Call(q) }
+	})
+	let gotChecked = callChecked(checked, r) catch {
+	case rpc.Transport:
+		return false
+	}
+	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case PlanReply as reply:
+			fitsJSON(ReplySchema(PlanOp), json.Literal(rpc.Encode(reply.Value)))
+		case RefreshReply as reply:
+			fitsJSON(ReplySchema(RefreshOp), json.Literal(rpc.Encode(reply.Value)))
+		case ApplyReply as reply:
+			fitsJSON(ReplySchema(ApplyOp), json.Literal(rpc.Encode(reply.Value)))
+		case DestroyReply as reply:
+			fitsJSON(ReplySchema(DestroyOp), json.Literal(rpc.Encode(reply.Value)))
+		case StateReply as reply:
+			fitsJSON(ReplySchema(StateOp), json.Literal(rpc.Encode(reply.Value)))
+		case UnlockReply:
+			fitsJSON(ReplySchema(UnlockOp), json.Null)
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case Failed as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Failed", json.Literal(rpc.Encode(failure.E))))
+		case Held as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Held", json.Literal(rpc.Encode(failure.E))))
+		case Unheld as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unheld", json.Literal(rpc.Encode(failure.E))))
+		case Unremoved as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unremoved", json.Literal(rpc.Encode(failure.E))))
+		case Unwritten as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("Unwritten", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
+}

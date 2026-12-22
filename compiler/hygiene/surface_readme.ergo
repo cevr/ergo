@@ -1,10 +1,7 @@
-// This file is the Ergo twin of scripts/surface/readme.go: the parser,
-// comparator, renderer and rewriter of the `<!-- surface: ... -->` table
-// in docs/spec/README.md (GO-DELETE-SCRIPTS-REST). It has no import go:
-// the block is plain text and the surface types are the values the rest
-// of compiler/hygiene computes. The Go script stays for now because
-// scripts/surface still drives it until a later unit retires it, so
-// nothing calls these functions yet.
+// This file is the parser, comparator, renderer and rewriter of the
+// `<!-- surface: ... -->` table in docs/spec/README.md. The block is plain
+// text and the surface types are the values surface_measure.ergo computes;
+// `ergo verify hygiene` compares the block and its --write rewrites it.
 
 import rand
 import slices
@@ -27,7 +24,7 @@ type SurfaceForm {
 	Names int,
 }
 
-// SurfaceCount is the whole count the surface script takes.
+// SurfaceCount is the whole count MeasureSurface takes.
 type SurfaceCount {
 	Measures []SurfaceMeasure,
 	Forms    []SurfaceForm,
@@ -47,7 +44,7 @@ type SurfaceBlockError {
 	Message string,
 }
 
-let surfaceBlockBegin = "<!-- surface: go run ./scripts/surface -write docs/spec/README.md -->"
+let surfaceBlockBegin = "<!-- surface: ergo verify hygiene --write -->"
 let surfaceBlockEnd = "<!-- surface end -->"
 // surfaceProbation is the use count under which a built form, at two
 // counts in a row, goes to the owner (PROBATION, q228).
@@ -325,7 +322,7 @@ law SurfaceBlockLaw(seed uint64) {
 	let diffsOK = slices.Equal(CompareSurface(parsed, changedCount), wantDiffs)
 	let (missingBlock, missingErr) = surfaceParseOutcome("hello")
 	let missingOK = missingBlock.Measures.Len() == 0 &&
-		missingErr == "no surface block (\"<!-- surface: go run ./scripts/surface -write docs/spec/README.md -->\" ... \"<!-- surface end -->\")"
+		missingErr == "no surface block (\"<!-- surface: ergo verify hygiene --write -->\" ... \"<!-- surface end -->\")"
 	let badMeasureText = surfaceBlockBegin + "\n| Measure | Count | Members |\n| --- | --- | --- |\n| Words | x | |\n" + surfaceBlockEnd + "\n"
 	let (_, badMeasureErr) = surfaceParseOutcome(badMeasureText)
 	let badMeasureOK = badMeasureErr == "measure row \"| Words | x | |\": strconv.Atoi: parsing \"x\": invalid syntax"
