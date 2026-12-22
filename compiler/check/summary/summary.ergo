@@ -4,7 +4,7 @@ import slices
 import strings
 
 // FormatVersion identifies the canonical binary summary wire format.
-let FormatVersion = uint32(3)
+let FormatVersion = uint32(4)
 
 // NoIdx is the unsigned 32-bit sentinel representing an absent index or ID.
 let NoIdx = uint32(4294967295)

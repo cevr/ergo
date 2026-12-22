@@ -5526,6 +5526,8 @@
       "killers": [
         "std/ui:law:HostKeepsAnswers"
       ]
-    }
+    },
+    {"name":"ui-slotkey-truncates-package","origin":"wf10 CALLSITE-PER-PACKAGE","file":"std/ui/frame.ergo","from":" | (np << 45) |","to":" | ((np & 63) << 45) |","rule":"UI packs both fields of a call site's identity without dropping the top bit of Pkg.","killers":["std/ui:law:SlotKeyKeepsSiteIdentity"]},
+    {"name":"ui-kept-group-sames-uncounted","origin":"wf10 batch-22 Q2","file":"std/ui/frame.ergo","from":"\tf.keptSames = f.keptSames + g.sames\n","to":"","rule":"Stats.Skipped counts the Sames inside a component group the pass writes again: their bodies did not run either.","killers":["examples:task-board"]}
   ]
 }

@@ -1,0 +1,10 @@
+# The surfaces the modules under modules/ still lack (docs/domain.md,
+# section 5; compiler/hygiene/module_surfaces.ergo). One line for each:
+# PLACE<TAB>LACK<TAB>REASON. PLACE is the Api's place in the tree and LACK
+# the projection it lacks (cli, mcp, rpc), or PLACE is the module and LACK
+# is api. The list only shrinks: the change that adds a surface deletes its
+# line, and a line for a surface that is there is a finding.
+modules/cells	api	five demonstration binaries of a UI host; the owner decides libraries case by case (2026-12-21)
+modules/fleet	api	its command line is written by hand; no Api is declared yet
+modules/objstore	api	its command line is written by hand; no Api is declared yet
+modules/tn1	api	its command line is written by hand; no Api is declared yet

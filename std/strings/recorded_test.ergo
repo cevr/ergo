@@ -1,0 +1,134 @@
+// Go's strings answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version, its
+// comment lines each kind of line) by the scratch program of unit
+// STD-STRINGS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1, whose text is in
+// that unit's round request. The law calls no Go binding, which on the
+// native route is the body itself: it holds the bodies of native.ergo,
+// and the runtime's search primitives under index and count, to the file.
+
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedCut is s between its sep bytes. It is a plain byte loop: the
+// reader of the answers uses no body the answers judge.
+func recordedCut(s string, sep byte) []string {
+	let mut out = MakeSlice[string](0)
+	let mut start = 0
+	for i in 0..s.Len() {
+		if s[i] == sep {
+			out = out.Append(s.Slice(start, i))
+			start = i + 1
+		}
+	}
+	out.Append(s.Slice(start, s.Len()))
+}
+
+func recordedInt(s string) int {
+	let mut v = 0
+	for i in 0..s.Len() {
+		if s[i] != '-' {
+			v = v*10 + int(s[i]-'0')
+		}
+	}
+	if s[0] == '-' { -v } else { v }
+}
+
+func recordedHex(s string) int {
+	let mut v = 0
+	for i in 0..s.Len() {
+		v = v*16 + (if s[i] <= '9' { int(s[i] - '0') } else { int(s[i]-'A') + 10 })
+	}
+	v
+}
+
+// recordedText is a field's text: %XX is a byte.
+func recordedText(s string) string {
+	let mut b = MakeSlice[byte](s.Len())
+	let mut i = 0
+	for i < s.Len() {
+		if s[i] == '%' {
+			b = b.Append(byte(recordedHex(s.Slice(i+1, i+3))))
+			i = i + 3
+		} else {
+			b = b.Append(s[i])
+			i = i + 1
+		}
+	}
+	b.Text()
+}
+
+func recordedSplitRow(t string, sep string, n int, by string) string { parts(split(t, sep)) + parts(splitN(t, sep, n)) + parts(fields(t)) + q(join(split(t, sep), by)) }
+
+func recordedWordRow(t string, c byte, from int, pair string) string {
+	"\(indexByteFrom(t, c, from)) \(countByte(t, c)) \(wordCount(t, pair)) \(wordCount(t, "")) \(parts(split(t, []byte{c}.Text()))) \(wordIndex(t, pair)) \(wordIndex(t, []byte{c}.Text()))"
+}
+
+// recordedRow is the bodies' answer to the line f, in the recorded form.
+func recordedRow(f []string) string {
+	let t = recordedText(f[1])
+	if f[0] == "search" {
+		return searchBody(t, recordedText(f[2]), byte(recordedInt(f[3])), rune(recordedInt(f[4])))
+	}
+	if f[0] == "split" {
+		return recordedSplitRow(t, recordedText(f[2]), recordedInt(f[3]), recordedText(f[4]))
+	}
+	if f[0] == "trim" {
+		return trimBody(t, recordedText(f[2]), recordedText(f[3]), recordedText(f[4]), recordedInt(f[5]))
+	}
+	if f[0] == "case" {
+		return caseBody(t, recordedText(f[2]))
+	}
+	if f[0] == "word" {
+		return recordedWordRow(t, byte(recordedInt(f[2])), recordedInt(f[3]), recordedText(f[4]))
+	}
+	"no such kind of line"
+}
+
+func recordedMoves(r int, lower int, upper int, fold int) bool {
+	int(lowerRune(rune(r))) == lower && int(upperRune(rune(r))) == upper && int(simpleFold(rune(r))) == fold
+}
+
+// recordedStays: the bodies move no rune from lo up to hi, looking at the
+// 40 next to each end, where a run of the case tables can reach too far.
+func recordedStays(lo int, hi int) bool {
+	for r in lo..(if hi-lo < 80 { hi } else { lo + 40 }) {
+		if !recordedMoves(r, r, r, r) {
+			return false
+		}
+	}
+	for r in (if hi-lo < 80 { hi } else { hi - 40 })..hi {
+		if !recordedMoves(r, r, r, r) {
+			return false
+		}
+	}
+	true
+}
+
+// AgreesWithRecordedGo: on every recorded line the search, split, trim,
+// case and word bodies answer as Go's strings did, and the case tables
+// move the runes Go's unicode moved to where it moved them. The file
+// holds every kind of line, so a cut or empty one fails.
+law AgreesWithRecordedGo() {
+	let mut kinds = ""
+	let mut last = ""
+	let mut next = 0
+	for line in recordedCut(recordedAnswers, '\n') {
+		if line == "" || line[0] == '#' {
+			continue
+		}
+		let f = recordedCut(line, '\t')
+		if f[0] == "rune" {
+			let r = recordedHex(f[1])
+			assert recordedMoves(r, recordedHex(f[2]), recordedHex(f[3]), recordedHex(f[4]))
+			assert recordedStays(next, r)
+			next = r + 1
+		} else {
+			assert recordedRow(f) == recordedText(f[f.Len()-1])
+		}
+		if f[0] != last {
+			last = f[0]
+			kinds = kinds + last + " "
+		}
+	}
+	assert recordedStays(next, 0x110000)
+	kinds == "search split trim case word rune "
+}

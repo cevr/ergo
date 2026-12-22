@@ -19,6 +19,7 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import slices
 import strings
 
 func parseNameOf(name string) string {
@@ -186,9 +187,18 @@ func importedRefines(parsed []syntax.Parsed) bool {
 // position (a generated file's at its derive, RemapOf), in the
 // Go checker's order (diag.Sorted).
 func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string, bool]]) []diag.Diag {
+	DiagsLocked(d, x, miss, Map[string, string]{}, deps)
+}
+
+// DiagsLocked is Diags, where why says of an import why the program's
+// ergo.lock gives it no package (checkLockGaps).
+func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string], deps Map[string, Map[string, bool]]) []diag.Diag {
 	let srcs = x.Srcs
 	let held = diag.Held(d.S, d.K, d.T, deps)
-	let mut ds = diag.UnknownImports(d.K.Files, miss)
+	let mut ds = diag.UnknownImports(d.K.Files, slices.Filter(miss, func(imp string) bool { why.Get(imp) == option.None }))
+	for g in diag.LockedImports(d.K.Files, why) {
+		ds = ds.Append(g)
+	}
 	for g in diag.ImportedMembers(d.S, d.K) {
 		ds = ds.Append(g)
 	}
@@ -278,6 +288,9 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 		ds = ds.Append(g)
 	}
 	for g in diag.ContextCycles(d.K.Files, d.K.U, d.K.Ps) {
+		ds = ds.Append(g)
+	}
+	for g in diag.InitCycles(d.S, d.K, d.T) {
 		ds = ds.Append(g)
 	}
 	for g in diag.UnionVariants(d.S, d.K) {
