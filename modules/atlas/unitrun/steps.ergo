@@ -1,6 +1,10 @@
 import github.com/cevr/ergo/modules/atlas/memory
 import json
+import llm
+import github.com/cevr/ergo/modules/atlas/providers/direct
 import machines
+import option
+import github.com/cevr/ergo/modules/atlas/adapter
 import strings
 
 // Next is the step a run takes next, read from its recorded steps (and, for DoWait and a revision's round, its answers): record the ask, make the workspace, run a thread's turn (implementor or verifier, by round, with its prompt and what is left of the spend bound), run a check in a round, hand back with an outcome, nothing (it handed back), or wait for an answer only the owner gives.
@@ -36,27 +40,155 @@ func verifierTurn(steps []memory.UnitStep) []memory.UnitTurnDone {
 
 // SpentOf is what a run's recorded turns spent.
 func SpentOf(steps []memory.UnitStep) SpendBound {
-	let mut s = SpendBound{Input: 0, Output: 0}
+	let mut s = SpendBound{Input: 0, Output: 0, CostMicros: json.Present[int]{Value: CostOf(steps).Micros}}
 	for _, st in steps {
 		match st {
 		case memory.UnitTurnDone as t:
-			s = SpendBound{Input: s.Input + t.Input, Output: s.Output + t.Output}
+			s = SpendBound{..s, Input: s.Input + t.Input, Output: s.Output + t.Output}
 		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited, memory.UnitHandedBack:
 		}
 	}
 	s
 }
 
+// CostOf is what a run's recorded turns cost: the sum of the costs recorded when they ran, never priced again at today's list. A turn recorded with no cost on a priced model counts every input token at the fresh price, and is counted in Fresh.
+func CostOf(steps []memory.UnitStep) memory.SpentCost {
+	let mut c = memory.SpentCost{Micros: 0, Bound: 0, Fresh: 0}
+	for _, st in steps {
+		match st {
+		case memory.UnitTurnDone as t:
+			match t.CostMicros {
+			case json.Present[int] as m:
+				c = memory.SpentCost{..c, Micros: c.Micros + m.Value}
+			case json.Absent:
+				let (driver, _) = DriverOf(t.Family)
+				match direct.PriceOf(driver, t.Model) {
+				case option.Some[direct.GoModel] as m:
+					let fresh = direct.CostMicros(m.Value, llm.Usage{Input: t.Input, Output: t.Output, CacheRead: 0, CacheWrite: 0})
+					c = memory.SpentCost{..c, Micros: c.Micros + int(fresh), Fresh: c.Fresh + 1}
+				case option.None:
+				}
+			}
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited, memory.UnitHandedBack:
+		}
+	}
+	c
+}
+
+// CostUnder is spent as a hand-back at bound records it: absent when nothing was priced and bound names no cost.
+func CostUnder(bound SpendBound, spent memory.SpentCost) json.Optional[memory.SpentCost] {
+	if spent.Micros == 0 && CostSide(bound) == 0 {
+		return json.Absent
+	}
+	json.Present[memory.SpentCost]{Value: memory.SpentCost{..spent, Bound: CostSide(bound)}}
+}
+
+// DollarsOf is micros micro-dollars as dollars, to the micro-dollar.
+func DollarsOf(micros int) string {
+	let part = "\(1000000 + micros%1000000)"
+	"$\(micros / 1000000).\(part.Slice(1, part.Len()))"
+}
+
+// SpentLine is what a stopped run or plan spent, as the end of a line: its tokens, its cost, and, when its bound was in cost, that bound, what it promises, and the turns counted at the fresh price.
+func SpentLine(input int, output int, cost json.Optional[memory.SpentCost]) string {
+	let tokens = " at \(input) input and \(output) output tokens"
+	match cost {
+	case json.Absent:
+		tokens
+	case json.Present[memory.SpentCost] as c:
+		let of = if c.Value.Bound > 0 { " of a \(DollarsOf(c.Value.Bound)) bound (a run spends at most its bound plus one turn)" } else { "" }
+		let fresh = if c.Value.Fresh > 0 { ", \(c.Value.Fresh) turns with no recorded cost counted at the fresh price" } else { "" }
+		"\(tokens), \(DollarsOf(c.Value.Micros))\(of)\(fresh)"
+	}
+}
+
+// stepsCostBrief is a live DeepSeek unit under spend.
+func stepsCostBrief(spend SpendBound) Brief {
+	Brief{Unit: "u", Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "opencode-go", Model: "deepseek-v4.1-flash", Script: ""}, Checks: []CheckBrief{CheckBrief{Name: "c", Argv: []string{"true"}}}, Verifier: []ThreadBrief{}, MaxRounds: 0, Spend: spend, Rules: json.Absent, Writes: json.Absent}
+}
+
+func stepsCostTurn(input int, output int, cost json.Optional[int]) memory.UnitStep {
+	memory.UnitTurnDone{Role: "implementor", Family: "opencode-go", Model: "deepseek-v4.1-flash", Round: 1, Head: "h", Text: "t", Input: input, Output: output, CostMicros: cost, Bounded: false, Asked: json.Absent, Delivered: json.Absent}
+}
+
+// stepsEndsAt reports whether a run under spend that recorded turn hands back at its bound; else its next step is its check, so its work goes on to its commit.
+func stepsEndsAt(spend SpendBound, turn memory.UnitStep) bool {
+	match NextStep(stepsCostBrief(spend), []memory.UnitStep{memory.UnitAsked{Unit: "u", BriefPath: "b"}, memory.UnitWorkspaceMade{Path: "/w", Head: "h"}, turn}) {
+	case DoHandBack:
+		true
+	case _:
+		false
+	}
+}
+
+// ARecordedCostIsNeverPricedAgain: a run's cost is the sum of what its turns recorded, whatever today's list says of their tokens; a turn that recorded none counts its input at the fresh price, and the hand-back's line says how many did.
+law ARecordedCostIsNeverPricedAgain(first int where 0 <= first && first <= 9000000, second int where 0 <= second && second <= 9000000, tokens int where 1 <= tokens && tokens <= 9000000) {
+	let steps = []memory.UnitStep{stepsCostTurn(tokens, 0, json.Present[int]{Value: first}), stepsCostTurn(tokens, 0, json.Present[int]{Value: second}), stepsCostTurn(tokens*20, 0, json.Absent)}
+	let spent = CostOf(steps)
+	let bound = SpendBound{Input: 0, Output: 0, CostMicros: json.Present[int]{Value: 600000}}
+	let line = SpentLine(1, 2, CostUnder(bound, spent))
+	spent == memory.SpentCost{Micros: first + second + tokens*3, Bound: 0, Fresh: 1} && strings.Contains(line, "at 1 input and 2 output tokens, \(DollarsOf(spent.Micros)) of a $0.600000 bound") && strings.Contains(line, "at most its bound plus one turn") && strings.Contains(line, "1 turns with no recorded cost")
+}
+
+// TheFirstSideReachedEndsTheRun: a bound on tokens and cost is reached when any side it names is.
+law TheFirstSideReachedEndsTheRun(input int where 0 <= input && input <= 9, output int where 0 <= output && output <= 9, cost int where 0 <= cost && cost <= 9, spent int where 0 <= spent && spent <= 9, micros int where 0 <= micros && micros <= 9) {
+	let bound = SpendBound{Input: input, Output: output, CostMicros: json.Present[int]{Value: cost}}
+	Exhausted(bound, SpendBound{Input: spent, Output: spent, CostMicros: json.Present[int]{Value: micros}}) == ((input > 0 && spent >= input) || (output > 0 && spent >= output) || (cost > 0 && micros >= cost))
+}
+
+// stepsRunThree is the usage of the 50 turns of the live run of 2026-12-22 on deepseek-v4.1-flash, by turn: uncached input, cache reads, output.
+func stepsRunThree() []int {
+	[]int{3242, 0, 385, 10097, 3584, 263, 3116, 13824, 284, 3745, 17152, 771, 5683, 21504, 2416, 2386, 29440, 274, 3146, 32000, 579, 167, 35584, 852, 1045, 35584, 1258, 455, 37632, 518, 4266, 38400, 686, 1753, 43264, 236, 2671, 45056, 1096, 5683, 47616, 647, 3538, 53248, 1954, 4276, 58624, 3266, 3163, 66048, 2927, 456, 71936, 6693, 2000, 78848, 603, 2587, 81408, 351, 2326, 83968, 121, 1182, 86272, 436, 405, 87808, 954, 383, 88832, 3077, 186, 92160, 557, 416, 92672, 2621, 2884, 92928, 3222, 383, 98816, 97, 2223, 99072, 300, 235, 101376, 494, 408, 101888, 234, 316, 102400, 230, 234, 102912, 306, 2817, 103424, 90, 1007, 106240, 151, 806, 107008, 331, 145, 108032, 282, 2400, 108032, 182, 2726, 110336, 404, 1269, 113408, 452, 1293, 114944, 2738, 284, 118784, 114, 763, 119040, 259, 281, 119808, 626, 1103, 120064, 476, 136, 121600, 245, 275, 121856, 604, 159, 122624, 196, 253, 122880, 763, 1034, 122880, 150}
+}
+
+// ALongThreadIsCutByItsCostNotItsCacheReads: the live run of 2026-12-22, cut at its 50th turn by a bound of 4,000,000 input tokens of which 98 in 100 were cache reads, goes on to its check and its commit under what those tokens cost fresh ($0.60), and a bound of $0.05 ends it at turn 45.
+law ALongThreadIsCutByItsCostNotItsCacheReads() {
+	let price = match direct.PriceOf(adapter.OpenCodeGoDirect, "deepseek-v4.1-flash") {
+	case option.Some[direct.GoModel] as m:
+		m.Value
+	case option.None:
+		return false
+	}
+	let run = stepsRunThree()
+	let inTokens = SpendBound{Input: 4000000, Output: 1000000, CostMicros: json.Absent}
+	let inCost = func(micros int) SpendBound { SpendBound{Input: 0, Output: 0, CostMicros: json.Present[int]{Value: micros}} }
+	let mut input = 0
+	let mut output = 0
+	let mut cost = 0
+	let mut byTokens = 0
+	let mut bySixty = 0
+	let mut byFive = 0
+	for i in 0..run.Len()/3 {
+		let u = llm.Usage{Input: run[i*3], CacheRead: run[i*3+1], Output: run[i*3+2], CacheWrite: 0}
+		input = input + u.Input + u.CacheRead
+		output = output + u.Output
+		cost = cost + int(direct.CostMicros(price, u))
+		let turn = stepsCostTurn(input, output, json.Present[int]{Value: cost})
+		if byTokens == 0 && stepsEndsAt(inTokens, turn) {
+			byTokens = i + 1
+		}
+		if bySixty == 0 && stepsEndsAt(inCost(600000), turn) {
+			bySixty = i + 1
+		}
+		if byFive == 0 && stepsEndsAt(inCost(50000), turn) {
+			byFive = i + 1
+		}
+	}
+	input == 4094623 && byTokens == 50 && bySixty == 0 && byFive == 45
+}
+
 // LeftOf is what bound leaves after spent (0 on a side bound leaves unbounded).
 func LeftOf(bound SpendBound, spent SpendBound) SpendBound {
 	let i = if bound.Input > 0 { if bound.Input > spent.Input { bound.Input - spent.Input } else { -1 } } else { 0 }
 	let o = if bound.Output > 0 { if bound.Output > spent.Output { bound.Output - spent.Output } else { -1 } } else { 0 }
-	SpendBound{Input: i, Output: o}
+	let c = CostSide(bound)
+	let left = if c > CostSide(spent) { c - CostSide(spent) } else { -1 }
+	SpendBound{Input: i, Output: o, CostMicros: if c > 0 { json.Present[int]{Value: left} } else { json.Absent }}
 }
 
-// Exhausted reports whether spent reached bound on either side.
+// Exhausted reports whether spent reached bound on any side it names.
 func Exhausted(bound SpendBound, spent SpendBound) bool {
-	(bound.Input > 0 && spent.Input >= bound.Input) || (bound.Output > 0 && spent.Output >= bound.Output)
+	(bound.Input > 0 && spent.Input >= bound.Input) || (bound.Output > 0 && spent.Output >= bound.Output) || (CostSide(bound) > 0 && CostSide(spent) >= CostSide(bound))
 }
 
 func boundedTurn(steps []memory.UnitStep) bool {
@@ -180,7 +312,7 @@ func NextStep(b Brief, steps []memory.UnitStep) Next {
 	let spent = SpentOf(steps)
 	let left = LeftOf(b.Spend, spent)
 	if Exhausted(b.Spend, spent) || boundedTurn(steps) {
-		return DoHandBack{Outcome: memory.SpendBoundReached{Head: LastHead(steps), Input: spent.Input, Output: spent.Output, Kept: json.Absent}}
+		return DoHandBack{Outcome: memory.SpendBoundReached{Head: LastHead(steps), Input: spent.Input, Output: spent.Output, Cost: CostUnder(b.Spend, CostOf(steps)), Kept: json.Absent}}
 	}
 	let turns = implementorTurns(steps)
 	if turns.Len() == 0 {
@@ -323,7 +455,7 @@ type WorkspaceMadeTwice machine[StepWorld, StepAct] {
 
 // AReadyVerdictSaysWhatItChecked: a verifier's "ready" with a line of what it checked is ready, a bare "ready" (with or without punctuation) is blocked, and a "blocked: why" is blocked with its words.
 law AReadyVerdictSaysWhatItChecked(seed int) {
-	let b = Brief{Unit: "u", Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: ""}, Checks: []CheckBrief{}, Verifier: []ThreadBrief{}, MaxRounds: 0, Spend: SpendBound{Input: 0, Output: 0}, Rules: json.Absent, Writes: json.Absent}
+	let b = Brief{Unit: "u", Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: ""}, Checks: []CheckBrief{}, Verifier: []ThreadBrief{}, MaxRounds: 0, Spend: SpendBound{Input: 0, Output: 0, CostMicros: json.Absent}, Rules: json.Absent, Writes: json.Absent}
 	let bare = if seed%2 == 0 { "ready" } else { " Ready. " }
 	let ready = match Verdict(b, "h", "ready: read README.md's diff and ran the checks \(seed)") {
 	case memory.UnitReady:

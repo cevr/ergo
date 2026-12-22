@@ -67,9 +67,24 @@ type Spend {
 // SpendOf is what usage spends.
 func SpendOf(u llm.Usage) Spend { Spend{Input: u.Input + u.CacheRead + u.CacheWrite, Output: u.Output} }
 
-// CostMicros is usage's list cost on m, in micro-dollars.
+// CostMicros is usage's list cost on m, in micro-dollars, rounded up so a bound errs to the safe side. Cache reads and writes count at their own prices; one the list gives no price for (0) counts at the input price.
 func CostMicros(m GoModel, u llm.Usage) int64 {
-	(int64(u.Input)*m.Input + int64(u.Output)*m.Output + int64(u.CacheRead)*m.CacheRead + int64(u.CacheWrite)*m.CacheWrite) / int64(1000000)
+	let read = if m.CacheRead > int64(0) { m.CacheRead } else { m.Input }
+	let write = if m.CacheWrite > int64(0) { m.CacheWrite } else { m.Input }
+	(int64(u.Input)*m.Input + int64(u.Output)*m.Output + int64(u.CacheRead)*read + int64(u.CacheWrite)*write + int64(999999)) / int64(1000000)
+}
+
+// PriceOf is the listed price of model on driver, if atlas has one: OpenCode Go's models, with an input and an output price. The direct Claude and Codex models have none.
+func PriceOf(driver adapter.DriverKind, model string) option.Option[GoModel] {
+	if driver != adapter.OpenCodeGoDirect {
+		return option.None
+	}
+	match GoModelOf(model) {
+	case option.Some[GoModel] as m:
+		if m.Value.Input > int64(0) && m.Value.Output > int64(0) { m } else { option.None }
+	case option.None:
+		option.None
+	}
 }
 
 // SpendBoundReason is the refusal a client gives once its spend bound is reached.
@@ -404,7 +419,7 @@ law GoUsageIsTheGatewaysTokens(a int, b int, c int) {
 		return false
 	}
 		t.Usage == want && streamed.Usage == want && SpendOf(want) == Spend{Input: input + cached, Output: output} &&
-		CostMicros(kimi, want) == (int64(input)*int64(2000000)+int64(output)*int64(10000000)+int64(cached)*int64(200000))/int64(1000000)
+		CostMicros(kimi, want) == (int64(input)*int64(2000000)+int64(output)*int64(10000000)+int64(cached)*int64(200000)+int64(999999))/int64(1000000)
 }
 
 // GoToolCallsRoundTrip: a Go reply with tool calls reaches the turn as those calls, whole, buffered and streamed.

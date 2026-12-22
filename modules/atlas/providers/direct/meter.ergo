@@ -288,6 +288,11 @@ func UnreportedUsage(driver adapter.DriverKind, why string) meter.ProviderUsage 
 func noteUsage(c DirectClient, t llm.Turn, seen UsageSeen, body string) {
 	let add = SpendOf(t.Usage)
 	c.spent.Update(func(s Spend) Spend { Spend{Input: s.Input + add.Input, Output: s.Output + add.Output} })
+	match c.price {
+	case option.Some[GoModel] as m:
+		c.cost.Update(func(n int64) int64 { n + CostMicros(m.Value, t.Usage) })
+	case option.None:
+	}
 	let u = UsageOf(c.policy.Driver, t.Usage, seen, body)
 	c.usages.Update(func(us []meter.ProviderUsage) []meter.ProviderUsage { us.Append(u) })
 }

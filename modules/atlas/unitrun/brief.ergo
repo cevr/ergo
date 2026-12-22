@@ -12,10 +12,37 @@ type ThreadBrief {
 	Script string,
 }
 
-// SpendBound is the most tokens a unit run spends, input and output, over all its turns (0: no bound; a live thread needs both).
+// SpendBound is the most a unit run spends over all its turns: input and output tokens, cache reads counted as input (0: no bound), and its cost in micro-dollars by the model's price list, cache reads and writes at their own prices (absent or 0: no bound). The first side reached ends the run. A live thread needs both token sides or a cost. A request's tokens are known only after it ran, so a run spends at most its bound plus one turn (one request to the model); a plan's bound holds each running round to what was left when its turn began, so units running at once may each pass it.
 type SpendBound {
-	Input  int,
-	Output int,
+	Input      int,
+	Output     int,
+	CostMicros json.Optional[int],
+}
+
+// ASpendBoundWrittenBeforeCostsReadsAsItWas: the spend of a brief.json or plan.json with no cost reads with none and is written back byte for byte; one with a cost reads back as written.
+law ASpendBoundWrittenBeforeCostsReadsAsItWas(input int where 0 <= input && input <= 9000000, micros int where 0 <= micros && micros <= 9000000) {
+	let codec = json.Codec[SpendBound]{MaxBytes: 0, MaxDepth: 0}
+	let before = "{\"input\":\(input),\"output\":7"
+	for _, text in []string{before + "}", before + ",\"costMicros\":\(micros)}"} {
+		let read = json.Decode(codec, text) catch {
+		case _:
+			return false
+		}
+		if json.Encode(codec, read) != text {
+			return false
+		}
+	}
+	true
+}
+
+// CostSide is the cost bound names in micro-dollars, 0 for none.
+func CostSide(bound SpendBound) int {
+	match bound.CostMicros {
+	case json.Present[int] as c:
+		if c.Value > 0 { c.Value } else { 0 }
+	case json.Absent:
+		0
+	}
 }
 
 // CheckBrief is one of a unit's checks: its name and the program and arguments it runs in the workspace.
@@ -129,15 +156,18 @@ func MakerOf(t ThreadBrief) string {
 }
 
 func threadRefusal(role string, t ThreadBrief, bound SpendBound) string {
-	let (_, family) = DriverOf(t.Family)
+	let (driver, family) = DriverOf(t.Family)
 	if family == "" {
 		return "the \(role)'s family \(t.Family) is not a direct family atlas knows"
 	}
 	if MakerOf(t) == "" {
 		return "atlas does not know who makes the \(role)'s model \(t.Model) on \(t.Family)"
 	}
-	if t.Script == "" && (bound.Input <= 0 || bound.Output <= 0) {
-		return "the \(role) runs live on \(t.Family): the brief needs a spend bound on input and output tokens"
+	if t.Script == "" && CostSide(bound) > 0 && direct.PriceOf(driver, t.Model) == option.None {
+		return "the \(role) runs live on \(t.Family): atlas has no listed price for its model \(t.Model), so a cost bound cannot hold it; bound its input and output tokens"
+	}
+	if t.Script == "" && CostSide(bound) == 0 && (bound.Input <= 0 || bound.Output <= 0) {
+		return "the \(role) runs live on \(t.Family): the brief needs a spend bound on input and output tokens, or in cost"
 	}
 	""
 }
@@ -172,14 +202,14 @@ func BriefRefusal(b Brief) string {
 // ABriefRunsOnTwoMakers: a brief runs with a check, at most one verifier whose model another maker makes (on two families, or on two models of one gateway), and live threads only under a spend bound on both input and output; changing any of these makes it a refusal.
 law ABriefRunsOnTwoMakers(unit string) {
 	let name = laneName(unit)
-	let ok = Brief{Unit: name, Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}, Checks: []CheckBrief{CheckBrief{Name: "c", Argv: []string{"true"}}}, Verifier: []ThreadBrief{ThreadBrief{Family: "codex", Model: "", Script: "v.json"}}, MaxRounds: 0, Spend: SpendBound{Input: 0, Output: 0}, Rules: json.Absent, Writes: json.Absent}
-	let bound = SpendBound{Input: 2000000, Output: 200000}
+	let ok = Brief{Unit: name, Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}, Checks: []CheckBrief{CheckBrief{Name: "c", Argv: []string{"true"}}}, Verifier: []ThreadBrief{ThreadBrief{Family: "codex", Model: "", Script: "v.json"}}, MaxRounds: 0, Spend: SpendBound{Input: 0, Output: 0, CostMicros: json.Absent}, Rules: json.Absent, Writes: json.Absent}
+	let bound = SpendBound{Input: 2000000, Output: 200000, CostMicros: json.Absent}
 	let live = Brief{..ok, Implementor: ThreadBrief{Family: "opencode-go", Model: "kimi-k3.1-pro", Script: ""}, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "qwen4-max", Script: ""}}, Spend: bound}
 	let sameFamily = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Family: "anthropic", Model: "", Script: "v.json"}}}
 	let sameMaker = Brief{..live, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "kimi-k3", Script: ""}}}
 	let makerAcross = Brief{..live, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "claude-haiku-5-5", Script: ""}}, Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}}
 	let unknownModel = Brief{..live, Verifier: []ThreadBrief{ThreadBrief{Family: "opencode-go", Model: "no-such-model", Script: ""}}}
-	let unbounded = Brief{..live, Spend: SpendBound{Input: 2000000, Output: 0}}
+	let unbounded = Brief{..live, Spend: SpendBound{Input: 2000000, Output: 0, CostMicros: json.Absent}}
 	let twoVerifiers = Brief{..ok, Verifier: []ThreadBrief{ThreadBrief{Family: "codex", Model: "", Script: "v.json"}, ThreadBrief{Family: "opencode-go", Model: "qwen4-max", Script: "w.json"}}}
 	let noCheck = Brief{..ok, Checks: []CheckBrief{}}
 	let mut refused = 0
@@ -189,4 +219,12 @@ law ABriefRunsOnTwoMakers(unit string) {
 		}
 	}
 	BriefRefusal(ok) == "" && BriefRefusal(live) == "" && refused == 7 && RoundsOf(ok) == 3
+}
+
+// AnUnpricedModelTakesNoCostBound: a live thread on a model with no listed price (every direct Claude and Codex model) is refused under a cost bound, by the model's name, though the brief also bounds its tokens; a priced one runs under a cost bound alone.
+law AnUnpricedModelTakesNoCostBound(n int where 0 <= n && n <= 9999, codex bool, tokens bool) {
+	let side = if tokens { 1000 } else { 0 }
+	let bound = SpendBound{Input: side, Output: side, CostMicros: json.Present[int]{Value: 1 + n}}
+	let why = threadRefusal("implementor", ThreadBrief{Family: if codex { "codex" } else { "anthropic" }, Model: "m-\(n)", Script: ""}, bound)
+	strings.Contains(why, "no listed price for its model m-\(n)") && threadRefusal("implementor", ThreadBrief{Family: "opencode-go", Model: "deepseek-v4.1-flash", Script: ""}, bound) == ""
 }

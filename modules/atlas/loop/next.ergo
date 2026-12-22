@@ -1,11 +1,12 @@
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/unitrun
+import json
 import option
 import slices
 import strings
 
 // Act is the one thing a plan's loop does next, read from the ledger alone: record the ask, start a unit's round, advance a running round by one step, record a round's hand-back, end a running round at the plan's spend bound, record that bound reached, take the land lease, integrate a ready unit's change into the batch, run a tip's own check (its index among the affected checks) on the batch, run a tier (its index) on the batch head, check the base with a named check, refuse a tip, close a batch whose tier failed, record a tier owed, forward the base, record a forward done but not recorded, discard a half-done batch the base moved past, record a unit stuck, wait until a time (the pool's limit) with nothing else to do, end the plan, or nothing (it ended).
-type Act = DoAsk{} | DoStart{Unit string, Round int} | DoAdvance{Unit string, Round int} | DoEnd{Unit string, Round int, Outcome memory.UnitOutcome} | DoEndAtBound{Unit string, Round int} | DoBound{Input int, Output int} | DoTakeLease{} | DoMerge{Unit string, Round int} | DoLandCheck{Unit string, Round int, Index int} | DoBatchCheck{Index int} | DoBaseCheck{Unit string, Round int, Name string} | DoRefuse{Unit string, Round int, Why memory.LandRefusal} | DoBatchRed{Name string, Units []string} | DoOwe{Name string} | DoForward{Units []string} | DoRecordForward{Units []string} | DoDiscard{Unit string} | DoStuck{Unit string, Rounds int} | DoWait{Why string, UntilMs int64} | DoPlanEnd{Landed []string, Stuck []string, Waiting []string} | Finished{}
+type Act = DoAsk{} | DoStart{Unit string, Round int} | DoAdvance{Unit string, Round int} | DoEnd{Unit string, Round int, Outcome memory.UnitOutcome} | DoEndAtBound{Unit string, Round int} | DoBound{Input int, Output int, Cost json.Optional[memory.SpentCost]} | DoTakeLease{} | DoMerge{Unit string, Round int} | DoLandCheck{Unit string, Round int, Index int} | DoBatchCheck{Index int} | DoBaseCheck{Unit string, Round int, Name string} | DoRefuse{Unit string, Round int, Why memory.LandRefusal} | DoBatchRed{Name string, Units []string} | DoOwe{Name string} | DoForward{Units []string} | DoRecordForward{Units []string} | DoDiscard{Unit string} | DoStuck{Unit string, Rounds int} | DoWait{Why string, UntilMs int64} | DoPlanEnd{Landed []string, Stuck []string, Waiting []string} | Finished{}
 
 // Seen is what the loop reads besides its plan's steps: each started round's run steps, the base's head, the land lease and who the loop is (its lander) at what time, the pool's free accounts per family, and per family the earliest time a limited account of it is free again.
 type Seen {
@@ -373,14 +374,28 @@ func RedBase(steps []memory.PlanStep, head string) option.Option[memory.BaseChec
 	option.None
 }
 
+// PlanCost is what every round of a plan cost, from the costs its runs' turns recorded.
+func PlanCost(steps []memory.PlanStep, runs Map[string, []memory.UnitStep]) memory.SpentCost {
+	let mut c = memory.SpentCost{Micros: 0, Bound: 0, Fresh: 0}
+	for _, st in steps {
+		match st {
+		case memory.UnitStarted as u:
+			let run = unitrun.CostOf(stepsOf(runs, u.Run))
+			c = memory.SpentCost{..c, Micros: c.Micros + run.Micros, Fresh: c.Fresh + run.Fresh}
+		case _:
+		}
+	}
+	c
+}
+
 // PlanSpent is what every round of plan spent, from its runs' recorded turns.
 func PlanSpent(plan Plan, steps []memory.PlanStep, runs Map[string, []memory.UnitStep]) unitrun.SpendBound {
-	let mut s = unitrun.SpendBound{Input: 0, Output: 0}
+	let mut s = unitrun.SpendBound{Input: 0, Output: 0, CostMicros: json.Present[int]{Value: PlanCost(steps, runs).Micros}}
 	for _, st in steps {
 		match st {
 		case memory.UnitStarted as u:
 			let spent = unitrun.SpentOf(stepsOf(runs, u.Run))
-			s = unitrun.SpendBound{Input: s.Input + spent.Input, Output: s.Output + spent.Output}
+			s = unitrun.SpendBound{..s, Input: s.Input + spent.Input, Output: s.Output + spent.Output}
 		case _:
 		}
 	}
@@ -478,7 +493,7 @@ func Findings(steps []memory.PlanStep, unit string, round int) string {
 		case memory.UnitBlocked as b:
 			"it was blocked: \(b.Refusal)"
 		case memory.SpendBoundReached as b:
-			"it reached its spend bound\(unitrun.KeptLine(b.Kept))"
+			"it reached its spend bound\(unitrun.SpentLine(b.Input, b.Output, b.Cost))\(unitrun.KeptLine(b.Kept))"
 		case memory.UnitReady:
 			""
 		}
@@ -541,7 +556,7 @@ func NextAct(plan Plan, steps []memory.PlanStep, seen Seen) Act {
 	let spent = PlanSpent(plan, steps, seen.Runs)
 	let bounded = BoundReached(steps)
 	if !bounded && unitrun.Exhausted(plan.Spend, spent) {
-		return DoBound{Input: spent.Input, Output: spent.Output}
+		return DoBound{Input: spent.Input, Output: spent.Output, Cost: unitrun.CostUnder(plan.Spend, PlanCost(steps, seen.Runs))}
 	}
 	for _, r in Running(plan, steps) {
 		let (unit, round) = r
@@ -737,7 +752,7 @@ func StepLine(s memory.PlanStep) string {
 	case memory.UnitStuck as st:
 		"\(st.Unit) stuck after \(st.Rounds) rounds"
 	case memory.PlanBoundReached as b:
-		"the plan's spend bound reached at \(b.Input) input and \(b.Output) output tokens"
+		"the plan's spend bound reached\(unitrun.SpentLine(b.Input, b.Output, b.Cost))"
 	case memory.PlanEnded as e:
 		"plan ended: landed \(strings.Join(e.Landed, ", ")); stuck \(strings.Join(e.Stuck, ", ")); waiting \(strings.Join(e.Waiting, ", "))"
 	}

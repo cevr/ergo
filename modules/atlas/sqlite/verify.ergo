@@ -132,7 +132,7 @@ func agreeEnvThreadSpec(id handle.ThreadID) thread.ThreadSpec {
 // agreeRuling is command j of the agreement law's ruling script for run: its ask, workspace, verifier round 1 and blocked hand-back, the ruling question of round 1 asked and answered (with the ruling that the hand-back stands, or with another when other), then the steps after it: the verifier's round 2, a ready hand-back, and an implementor round past it.
 func agreeRuling(run string, j int, other bool) memory.Command {
 	let turnOf = func(role string, round int) memory.UnitStep {
-		memory.UnitTurnDone{Role: role, Family: "f", Model: "m", Round: round, Head: "h", Text: "blocked: no", Input: 1, Output: 1, Bounded: false, Asked: json.Absent, Delivered: json.Absent}
+		memory.UnitTurnDone{Role: role, Family: "f", Model: "m", Round: round, Head: "h", Text: "blocked: no", Input: 1, Output: 1, CostMicros: json.Absent, Bounded: false, Asked: json.Absent, Delivered: json.Absent}
 	}
 	let id = turn.RequestID(memory.RulingQuestionId(run, 1))
 	match j {
