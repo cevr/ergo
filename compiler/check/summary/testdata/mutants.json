@@ -304,6 +304,28 @@
       "killers": [
         "compiler/check/summary:ClaimEditMovesInterfaceDigest"
       ]
+    },
+    {
+      "name": "summary-interface-drops-lowercase-sets",
+      "origin": "CHECK-SELF-HOSTED-READS-ORDERED-AND-NUMBER-FROM-THE-PRELUDES-SETS r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": " || extractDeclaresSet(sets, nm)",
+      "to": " || false && extractDeclaresSet(sets, nm)",
+      "rule": "An unexported type set is in the interface: an exported function may have it as its constraint, as the prelude's ordered.",
+      "killers": [
+        "compiler/check/summary:law:SetEditMovesInterfaceDigest"
+      ]
+    },
+    {
+      "name": "summary-interface-keeps-the-order-of-terms",
+      "origin": "CHECK-SELF-HOSTED-READS-ORDERED-AND-NUMBER-FROM-THE-PRELUDES-SETS r1",
+      "file": "compiler/check/summary/extract.ergo",
+      "from": "\t\t\tstrings.Compare(a.Text, b.Text)",
+      "to": "\t\t\tstrings.Compare(a.Text, b.Text) * 0",
+      "rule": "A set's terms are in the interface in the order of their canonical text: writing them in another order moves nothing.",
+      "killers": [
+        "compiler/check/summary:law:SetEditMovesInterfaceDigest"
+      ]
     }
   ]
 }
