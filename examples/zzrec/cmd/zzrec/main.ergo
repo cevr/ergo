@@ -1,0 +1,53 @@
+// Scratch recorder of std/term's Go answers (Go route).
+import exec
+import io
+import os
+import strings
+import term
+
+func state(tty string) string needs exec.Runner {
+	let r = exec.Runner.Run(exec.New("/usr/bin/stty", []string{"-g", "-F", tty})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return "error"
+	}
+	strings.TrimSpace(r.Stdout)
+}
+
+func walk(modes []string, at int, see func() needs exec.Runner) fails term.NotTerminal needs term.Terminal | exec.Runner {
+	if at == modes.Len() {
+		return
+	}
+	if modes[at] == "raw" {
+		try term.Raw() {
+			see()
+			try walk(modes, at+1, see)
+		}
+	} else {
+		try term.NoEcho() {
+			see()
+			try walk(modes, at+1, see)
+		}
+	}
+	see()
+}
+
+func main() needs io.Console | os.Ambient {
+	with context { io.Stderr: io.NewErrors(), exec.Runner: exec.NewHost(), term.Terminal: term.NewHost() } {
+		let args = os.NewHost().Args()
+		if args[0] == "size" {
+			let w = term.Terminal.Size() catch {
+			case term.NotTerminal:
+				io.Stderr.Eprintln("NotTerminal")
+				return
+			}
+			io.Stderr.Eprintln("\(w.Cols)x\(w.Rows)")
+			return
+		}
+		let mut states = []string{}
+		walk(strings.Split(args[1], "+"), 0, func() needs exec.Runner { states = states.Append(state(args[2])) }) catch {
+		case term.NotTerminal:
+			states = states.Append("NotTerminal")
+		}
+		io.Stderr.Eprintln(strings.Join(states, " "))
+	}
+}
