@@ -26312,8 +26312,12 @@ func code__Rewritten(what string, before []code__Source, after []code__Source) (
 			var text_1 string = s.Text
 			var v_6 string
 			{
-				v_7 := strings__Bytes_1(text_1)
-				v_8 := sha256__sum256(v_7)
+				v_7 := sha256__newHasher()
+				{
+					var st *sha256__hasher = &v_7
+					(st).writeCountDropped(text_1)
+				}
+				v_8 := (v_7).nativeDigestBytes()
 				v_6 = ergo__strings__FromBytesOwned(v_8[:])
 
 			}
@@ -26329,8 +26333,12 @@ func code__Rewritten(what string, before []code__Source, after []code__Source) (
 			var text_2 string = s.Text
 			var v_14 string
 			{
-				v_15 := strings__Bytes_1(text_2)
-				v_16 := sha256__sum256(v_15)
+				v_15 := sha256__newHasher()
+				{
+					var st_1 *sha256__hasher = &v_15
+					(st_1).writeCountDropped(text_2)
+				}
+				v_16 := (v_15).nativeDigestBytes()
 				v_14 = ergo__strings__FromBytesOwned(v_16[:])
 
 			}
@@ -26348,8 +26356,12 @@ func code__Rewritten(what string, before []code__Source, after []code__Source) (
 				var text_3 string = s.Text
 				var v_21 string
 				{
-					v_22 := strings__Bytes_1(text_3)
-					v_23 := sha256__sum256(v_22)
+					v_22 := sha256__newHasher()
+					{
+						var st_2 *sha256__hasher = &v_22
+						(st_2).writeCountDropped(text_3)
+					}
+					v_23 := (v_22).nativeDigestBytes()
 					v_21 = ergo__strings__FromBytesOwned(v_23[:])
 
 				}
@@ -26362,8 +26374,12 @@ func code__Rewritten(what string, before []code__Source, after []code__Source) (
 			{
 				var v_28 string
 				{
-					v_29 := strings__Bytes_1(t_5)
-					v_30 := sha256__sum256(v_29)
+					v_29 := sha256__newHasher()
+					{
+						var st_3 *sha256__hasher = &v_29
+						(st_3).writeCountDropped(t_5)
+					}
+					v_30 := (v_29).nativeDigestBytes()
 					v_28 = ergo__strings__FromBytesOwned(v_30[:])
 
 				}
@@ -26381,15 +26397,9 @@ func code__Rewritten(what string, before []code__Source, after []code__Source) (
 	var v_36 string
 	{
 		var text_4 string = key
-		var v_37 string
-		{
-			v_38 := strings__Bytes_1(text_4)
-			v_39 := sha256__sum256(v_38)
-			v_37 = ergo__strings__FromBytesOwned(v_39[:])
-
-		}
-		v_41 := ergodigest.HexEncode(v_37)
-		v_36 = strings__Slice_2(v_41, int(0), int(16))
+		v_37 := sha256__Sum(text_4)
+		v_38 := ergodigest.HexEncode(v_37)
+		v_36 = strings__Slice_2(v_38, int(0), int(16))
 
 	}
 	return code__Planned{ID: v_36, Change: what, Reads: reads, Files: files, Patch: patch, Verdict: (code__Verdict{}).of0(code__Ready{Proof: (code__Proof{tag: 2})}), Impact: []code__ApiChange{}}, nil
@@ -27316,7 +27326,7 @@ func strconv__Itoa(n int) string {
 
 func strconv__formatDecimal(u uint64, neg bool) string {
 	if (!neg) && (u < uint64(100)) {
-		v := strconv__smallText(ergo.Narrow[int, uint64](u, "int", "std/strconv/native.ergo:1073:20"))
+		v := strconv__smallText(ergo.Narrow[int, uint64](u, "int", "std/strconv/native.ergo:1331:20"))
 		return v
 	}
 	var a [32]uint8 = [32]uint8{}
@@ -27341,7 +27351,7 @@ func strconv__formatDecimal(u uint64, neg bool) string {
 		a[((i - int(8)) & int(31))] = ergo.Let(strconv__smalls)[x3]
 		i = (i - int(8))
 	}
-	var x uint32 = ergo.Narrow[uint32, uint64](v_1, "uint32", "std/strconv/native.ergo:1097:14")
+	var x uint32 = ergo.Narrow[uint32, uint64](v_1, "uint32", "std/strconv/native.ergo:1355:14")
 	if x >= uint32(10000) {
 		var x10_1 uint32 = (x % uint32(10000))
 		x = (x / uint32(10000))
@@ -27365,7 +27375,7 @@ func strconv__formatDecimal(u uint64, neg bool) string {
 		a[((i - int(2)) & int(31))] = ergo.Let(strconv__smalls)[(int(x) * int(2))]
 		i = (i - int(2))
 	} else {
-		a[((i - int(1)) & int(31))] = ergo.Narrow[uint8, uint32]((uint32(48) + x), "byte", "std/strconv/native.ergo:1121:17")
+		a[((i - int(1)) & int(31))] = ergo.Narrow[uint8, uint32]((uint32(48) + x), "byte", "std/strconv/native.ergo:1379:17")
 		i = (i - int(1))
 	}
 	if neg {
@@ -27380,7 +27390,7 @@ func strconv__magnitude(n int64) uint64 {
 	if n < int64(0) {
 		return (uint64(0) - uint64(n))
 	}
-	return ergo.Narrow[uint64, int64](n, "uint64", "std/strconv/native.ergo:76:2")
+	return ergo.Narrow[uint64, int64](n, "uint64", "std/strconv/native.ergo:77:2")
 }
 
 func json__DecodeMono_i3127479063(env *ergo__Env, wT struct {
@@ -29260,8 +29270,12 @@ func code__planChange(env *ergo__Env, sources []code__Source, c code__Change, ch
 			var text_1 string = s.Text
 			var v_5 string
 			{
-				v_6 := strings__Bytes_1(text_1)
-				v_7 := sha256__sum256(v_6)
+				v_6 := sha256__newHasher()
+				{
+					var st *sha256__hasher = &v_6
+					(st).writeCountDropped(text_1)
+				}
+				v_7 := (v_6).nativeDigestBytes()
 				v_5 = ergo__strings__FromBytesOwned(v_7[:])
 
 			}
@@ -29280,8 +29294,12 @@ func code__planChange(env *ergo__Env, sources []code__Source, c code__Change, ch
 				var text_2 string = s.Text
 				var v_13 string
 				{
-					v_14 := strings__Bytes_1(text_2)
-					v_15 := sha256__sum256(v_14)
+					v_14 := sha256__newHasher()
+					{
+						var st_1 *sha256__hasher = &v_14
+						(st_1).writeCountDropped(text_2)
+					}
+					v_15 := (v_14).nativeDigestBytes()
 					v_13 = ergo__strings__FromBytesOwned(v_15[:])
 
 				}
@@ -29294,8 +29312,12 @@ func code__planChange(env *ergo__Env, sources []code__Source, c code__Change, ch
 			{
 				var v_20 string
 				{
-					v_21 := strings__Bytes_1(t_2)
-					v_22 := sha256__sum256(v_21)
+					v_21 := sha256__newHasher()
+					{
+						var st_2 *sha256__hasher = &v_21
+						(st_2).writeCountDropped(t_2)
+					}
+					v_22 := (v_21).nativeDigestBytes()
 					v_20 = ergo__strings__FromBytesOwned(v_22[:])
 
 				}
@@ -29321,15 +29343,9 @@ func code__planChange(env *ergo__Env, sources []code__Source, c code__Change, ch
 	var v_30 string
 	{
 		var text_3 string = key
-		var v_31 string
-		{
-			v_32 := strings__Bytes_1(text_3)
-			v_33 := sha256__sum256(v_32)
-			v_31 = ergo__strings__FromBytesOwned(v_33[:])
-
-		}
-		v_35 := ergodigest.HexEncode(v_31)
-		v_30 = strings__Slice_2(v_35, int(0), int(16))
+		v_31 := sha256__Sum(text_3)
+		v_32 := ergodigest.HexEncode(v_31)
+		v_30 = strings__Slice_2(v_32, int(0), int(16))
 
 	}
 	t_7 := v_30
@@ -29337,18 +29353,18 @@ func code__planChange(env *ergo__Env, sources []code__Source, c code__Change, ch
 	t_9 := reads
 	t_10 := files
 	t_11 := patch
-	v_37 := (v.Tables).impactOf(env, v_2.Tables, v.Workspace)
-	t_12 := v_37
-	var v_38 code__Verdict
+	v_34 := (v.Tables).impactOf(env, v_2.Tables, v.Workspace)
+	t_12 := v_34
+	var v_35 code__Verdict
 	switch c.(type) {
 	case code__Rename:
-		v_39 := (v).renameVerdict(v_2)
-		v_38 = v_39
+		v_36 := (v).renameVerdict(v_2)
+		v_35 = v_36
 	default:
-		v_40 := (v).verdictOf(v_2)
-		v_38 = v_40
+		v_37 := (v).verdictOf(v_2)
+		v_35 = v_37
 	}
-	return code__Planned{ID: t_7, Change: t_8, Reads: t_9, Files: t_10, Patch: t_11, Impact: t_12, Verdict: v_38}, nil
+	return code__Planned{ID: t_7, Change: t_8, Reads: t_9, Files: t_10, Patch: t_11, Impact: t_12, Verdict: v_35}, nil
 }
 
 func ergo__ClonePlanned(v code__Planned) code__Planned {
@@ -29649,121 +29665,157 @@ func strings__Slice_2(s string, i int, j int) string {
 }
 
 func sha256__Sum(s string) string {
-	v := strings__Bytes_1(s)
-	v_1 := sha256__sum256(v)
+	v := sha256__newHasher()
+	{
+		var st *sha256__hasher = &v
+		(st).writeCountDropped(s)
+	}
+	v_1 := (v).nativeDigestBytes()
 	v_2 := ergo__strings__FromBytesOwned(v_1[:])
 	return v_2
 }
 
-func sha256__sum256(b []uint8) [32]uint8 {
-	v := len(b)
-	v_1 := ergo.WithCapacity[uint8]((v + int(72)))
-	v_1 = ergo.Reserve(v_1, len(b))
-	for _, v_2 := range b {
-		var x uint8 = v_2
-		v_1 = ergo__Append[uint8](v_1, x)
-	}
-	v_1 = ergo__Append[uint8](v_1, uint8(128))
-	for {
-		v_5 := len(v_1)
-		if !((v_5 % int(64)) != int(56)) {
-			break
-		}
-		v_1 = ergo__Append[uint8](v_1, uint8(0))
-	}
-	var bitLen uint64 = (ergo.Narrow[uint64, int](v, "uint64", "std/sha256/native.ergo:32:15") * uint64(8))
-	t := (ergo__Range[int]{Start: int(0), End: int(8)})
-	v_1 = ergo.Reserve(v_1, max(int(t.End-t.Start), 0))
-	for i := t.Start; i < t.End; i++ {
-		var i_1 int = i
-		v_1 = ergo__Append[uint8](v_1, uint8(((bitLen >> ergo.Narrow[uint64, int]((int(56)-(int(8)*i_1)), "uint64", "std/sha256/native.ergo:34:32")) & uint64(255))))
-	}
-	var h []uint32 = []uint32{uint32(1779033703), uint32(3144134277), uint32(1013904242), uint32(2773480762), uint32(1359893119), uint32(2600822924), uint32(528734635), uint32(1541459225)}
-	var w [64]uint32 = [64]uint32{}
-	var at int = int(0)
-	for {
-		t_1 := at
-		v_9 := len(v_1)
-		if !(t_1 < v_9) {
-			break
-		}
-		t_2 := (ergo__Range[int]{Start: int(0), End: int(16)})
-		for i_2 := t_2.Start; i_2 < t_2.End; i_2++ {
-			var t_3 int = i_2
-			var j int = (at + (int(4) * t_3))
-			w[t_3] = ((((uint32(v_1[j]) << uint32(24)) | (uint32(v_1[(j+int(1))]) << uint32(16))) | (uint32(v_1[(j+int(2))]) << uint32(8))) | uint32(v_1[(j+int(3))]))
-		}
-		t_4 := (ergo__Range[int]{Start: int(16), End: int(64)})
-		for i_3 := t_4.Start; i_3 < t_4.End; i_3++ {
-			var t_5 int = i_3
-			v_12 := sha256__rotr(w[(t_5-int(15))], int(7))
-			t_6 := v_12
-			v_13 := sha256__rotr(w[(t_5-int(15))], int(18))
-			var s0 uint32 = ((t_6 ^ v_13) ^ (w[(t_5-int(15))] >> uint32(3)))
-			v_14 := sha256__rotr(w[(t_5-int(2))], int(17))
-			t_7 := v_14
-			v_15 := sha256__rotr(w[(t_5-int(2))], int(19))
-			var s1 uint32 = ((t_7 ^ v_15) ^ (w[(t_5-int(2))] >> uint32(10)))
-			w[t_5] = (((w[(t_5-int(16))] + s0) + w[(t_5-int(7))]) + s1)
-		}
-		var a uint32 = h[int(0)]
-		var bb uint32 = h[int(1)]
-		var c uint32 = h[int(2)]
-		var d uint32 = h[int(3)]
-		var e uint32 = h[int(4)]
-		var f uint32 = h[int(5)]
-		var g uint32 = h[int(6)]
-		var hh uint32 = h[int(7)]
-		t_8 := (ergo__Range[int]{Start: int(0), End: int(64)})
-		for i_4 := t_8.Start; i_4 < t_8.End; i_4++ {
-			var t_9 int = i_4
-			t_10 := hh
-			v_17 := sha256__rotr(e, int(6))
-			t_11 := v_17
-			v_18 := sha256__rotr(e, int(11))
-			t_12 := (t_11 ^ v_18)
-			v_19 := sha256__rotr(e, int(25))
-			var t1 uint32 = ((((t_10 + (t_12 ^ v_19)) + ((e & f) ^ ((^e) & g))) + sha256__roundK[t_9]) + w[t_9])
-			v_20 := sha256__rotr(a, int(2))
-			t_13 := v_20
-			v_21 := sha256__rotr(a, int(13))
-			t_14 := (t_13 ^ v_21)
-			v_22 := sha256__rotr(a, int(22))
-			var t2 uint32 = ((t_14 ^ v_22) + (((a & bb) ^ (a & c)) ^ (bb & c)))
-			hh = g
-			g = f
-			f = e
-			e = (d + t1)
-			d = c
-			c = bb
-			bb = a
-			a = (t1 + t2)
-		}
-		h[int(0)] = (h[int(0)] + a)
-		h[int(1)] = (h[int(1)] + bb)
-		h[int(2)] = (h[int(2)] + c)
-		h[int(3)] = (h[int(3)] + d)
-		h[int(4)] = (h[int(4)] + e)
-		h[int(5)] = (h[int(5)] + f)
-		h[int(6)] = (h[int(6)] + g)
-		h[int(7)] = (h[int(7)] + hh)
-		at = (at + int(64))
-	}
-	var out [32]uint8 = [32]uint8{}
-	t_15 := (ergo__Range[int]{Start: int(0), End: int(8)})
-	for i_5 := t_15.Start; i_5 < t_15.End; i_5++ {
-		var i_6 int = i_5
-		out[(int(4) * i_6)] = uint8((h[i_6] >> uint32(24)))
-		out[((int(4) * i_6) + int(1))] = uint8(((h[i_6] >> uint32(16)) & uint32(255)))
-		out[((int(4) * i_6) + int(2))] = uint8(((h[i_6] >> uint32(8)) & uint32(255)))
-		out[((int(4) * i_6) + int(3))] = uint8((h[i_6] & uint32(255)))
-	}
-	return out
+type sha256__hasher struct {
+	n   int
+	len uint64
+	h   sha256__nativeState
+	buf [64]uint8
 }
 
-func strings__Bytes_1(s string) []uint8 {
-	v := ergo.StringsBytes(s)
-	return v
+func sha256__newHasher() sha256__hasher {
+	return sha256__hasher{h: sha256__nativeState{h0: uint32(1779033703), h1: uint32(3144134277), h2: uint32(1013904242), h3: uint32(2773480762), h4: uint32(1359893119), h5: uint32(2600822924), h6: uint32(528734635), h7: uint32(1541459225)}, buf: [64]uint8{}, n: int(0), len: uint64(0)}
+}
+
+func (st *sha256__hasher) writeCount(s string) int {
+	v := len(s)
+	if v == int(0) {
+		return int(0)
+	}
+	st.len = (st.len + ergo.Narrow[uint64, int](v, "uint64", "std/sha256/native.ergo:185:20"))
+	var i int = int(0)
+	var calls int = int(0)
+	if st.n > int(0) {
+		for (st.n < int(64)) && (i < v) {
+			st.buf[st.n] = s[i]
+			st.n = (st.n + int(1))
+			i = (i + int(1))
+		}
+		if st.n == int(64) {
+			{
+				var h *sha256__nativeState = &st.h
+				var m [64]uint8 = st.buf
+				(h).nativeCompressBufDropped([64]uint32{}, m)
+			}
+			st.n = int(0)
+			calls = (calls + int(1))
+		}
+	}
+	if (i + int(64)) <= v {
+		var w [64]uint32 = [64]uint32{}
+		for (i + int(64)) <= v {
+			t := (ergo__Range[int]{Start: int(0), End: int(16)})
+			for i_1 := t.Start; i_1 < t.End; i_1++ {
+				var t_1 int = i_1
+				var j int = (i + (int(4) * t_1))
+				w[t_1] = ((((uint32(s[j]) << uint32(24)) | (uint32(s[(j+int(1))]) << uint32(16))) | (uint32(s[(j+int(2))]) << uint32(8))) | uint32(s[(j+int(3))]))
+			}
+			w = (&st.h).compressWords(w)
+			i = (i + int(64))
+			calls = (calls + int(1))
+		}
+	}
+	for i < v {
+		st.buf[st.n] = s[i]
+		st.n = (st.n + int(1))
+		i = (i + int(1))
+	}
+	return calls
+}
+
+func (st *sha256__hasher) writeCountDropped(s string) {
+	v := len(s)
+	if v == int(0) {
+		_ = int(0)
+		return
+	}
+	st.len = (st.len + ergo.Narrow[uint64, int](v, "uint64", "std/sha256/native.ergo:185:20"))
+	var i int = int(0)
+	var calls int = int(0)
+	if st.n > int(0) {
+		for (st.n < int(64)) && (i < v) {
+			st.buf[st.n] = s[i]
+			st.n = (st.n + int(1))
+			i = (i + int(1))
+		}
+		if st.n == int(64) {
+			{
+				var h *sha256__nativeState = &st.h
+				var m [64]uint8 = st.buf
+				(h).nativeCompressBufDropped([64]uint32{}, m)
+			}
+			st.n = int(0)
+			calls = (calls + int(1))
+		}
+	}
+	if (i + int(64)) <= v {
+		var w [64]uint32 = [64]uint32{}
+		for (i + int(64)) <= v {
+			t := (ergo__Range[int]{Start: int(0), End: int(16)})
+			for i_1 := t.Start; i_1 < t.End; i_1++ {
+				var t_1 int = i_1
+				var j int = (i + (int(4) * t_1))
+				w[t_1] = ((((uint32(s[j]) << uint32(24)) | (uint32(s[(j+int(1))]) << uint32(16))) | (uint32(s[(j+int(2))]) << uint32(8))) | uint32(s[(j+int(3))]))
+			}
+			w = (&st.h).compressWords(w)
+			i = (i + int(64))
+			calls = (calls + int(1))
+		}
+	}
+	for i < v {
+		st.buf[st.n] = s[i]
+		st.n = (st.n + int(1))
+		i = (i + int(1))
+	}
+	_ = calls
+	return
+}
+
+func (st sha256__hasher) nativeDigestBytes() [32]uint8 {
+	var h sha256__nativeState = st.h
+	var buf [64]uint8 = st.buf
+	var n int = st.n
+	var bitLen uint64 = (st.len * uint64(8))
+	buf[n] = uint8(128)
+	n = (n + int(1))
+	var w [64]uint32 = [64]uint32{}
+	if n > int(56) {
+		for n < int(64) {
+			buf[n] = uint8(0)
+			n = (n + int(1))
+		}
+		w = (&h).nativeCompressBuf(w, buf)
+		n = int(0)
+	}
+	for n < int(56) {
+		buf[n] = uint8(0)
+		n = (n + int(1))
+	}
+	t := (ergo__Range[int]{Start: int(0), End: int(8)})
+	for i := t.Start; i < t.End; i++ {
+		var k int = i
+		buf[(int(56) + k)] = uint8(((bitLen >> ergo.Narrow[uint64, int]((int(56)-(int(8)*k)), "uint64", "std/sha256/native.ergo:252:31")) & uint64(255)))
+	}
+	(&h).nativeCompressBufDropped(w, buf)
+	var out [32]uint8 = [32]uint8{}
+	sha256__nativePutWord((&out), int(0), h.h0)
+	sha256__nativePutWord((&out), int(4), h.h1)
+	sha256__nativePutWord((&out), int(8), h.h2)
+	sha256__nativePutWord((&out), int(12), h.h3)
+	sha256__nativePutWord((&out), int(16), h.h4)
+	sha256__nativePutWord((&out), int(20), h.h5)
+	sha256__nativePutWord((&out), int(24), h.h6)
+	sha256__nativePutWord((&out), int(28), h.h7)
+	return out
 }
 
 func ergo__strings__FromBytesOwned(bs []uint8) string {
@@ -30118,8 +30170,12 @@ func code__applyLocked(env *ergo__Env, files code__Files, p code__Planned) (code
 			{
 				var v_6 string
 				{
-					v_7 := strings__Bytes_1(v_3)
-					v_8 := sha256__sum256(v_7)
+					v_7 := sha256__newHasher()
+					{
+						var st *sha256__hasher = &v_7
+						(st).writeCountDropped(v_3)
+					}
+					v_8 := (v_7).nativeDigestBytes()
 					v_6 = ergo__strings__FromBytesOwned(v_8[:])
 
 				}
@@ -30184,8 +30240,12 @@ func code__applyLocked(env *ergo__Env, files code__Files, p code__Planned) (code
 		{
 			var v_25 string
 			{
-				v_26 := strings__Bytes_1(v_23)
-				v_27 := sha256__sum256(v_26)
+				v_26 := sha256__newHasher()
+				{
+					var st_1 *sha256__hasher = &v_26
+					(st_1).writeCountDropped(v_23)
+				}
+				v_27 := (v_26).nativeDigestBytes()
 				v_25 = ergo__strings__FromBytesOwned(v_27[:])
 
 			}
@@ -30312,8 +30372,12 @@ func code__restoreLocked(env *ergo__Env, files code__Files) (code__Recovered, er
 					var text_1 string = v_12
 					var v_14 string
 					{
-						v_15 := strings__Bytes_1(text_1)
-						v_16 := sha256__sum256(v_15)
+						v_15 := sha256__newHasher()
+						{
+							var st *sha256__hasher = &v_15
+							(st).writeCountDropped(text_1)
+						}
+						v_16 := (v_15).nativeDigestBytes()
 						v_14 = ergo__strings__FromBytesOwned(v_16[:])
 
 					}
@@ -30349,8 +30413,12 @@ func code__restoreLocked(env *ergo__Env, files code__Files) (code__Recovered, er
 						{
 							var v_23 string
 							{
-								v_24 := strings__Bytes_1(v_21)
-								v_25 := sha256__sum256(v_24)
+								v_24 := sha256__newHasher()
+								{
+									var st_1 *sha256__hasher = &v_24
+									(st_1).writeCountDropped(v_21)
+								}
+								v_25 := (v_24).nativeDigestBytes()
 								v_23 = ergo__strings__FromBytesOwned(v_25[:])
 
 							}
@@ -33171,11 +33239,94 @@ func strings__ReplaceAll(s string, old string, repl string) string {
 	return r
 }
 
-func sha256__rotr(x uint32, n int) uint32 {
-	return ((x >> ergo.Narrow[uint32, int](n, "uint32", "std/sha256/native.ergo:19:43")) | (x << ergo.Narrow[uint32, int]((int(32)-n), "uint32", "std/sha256/native.ergo:19:62")))
+type sha256__nativeState struct {
+	h0 uint32
+	h1 uint32
+	h2 uint32
+	h3 uint32
+	h4 uint32
+	h5 uint32
+	h6 uint32
+	h7 uint32
 }
 
-var sha256__roundK []uint32 = []uint32{uint32(1116352408), uint32(1899447441), uint32(3049323471), uint32(3921009573), uint32(961987163), uint32(1508970993), uint32(2453635748), uint32(2870763221), uint32(3624381080), uint32(310598401), uint32(607225278), uint32(1426881987), uint32(1925078388), uint32(2162078206), uint32(2614888103), uint32(3248222580), uint32(3835390401), uint32(4022224774), uint32(264347078), uint32(604807628), uint32(770255983), uint32(1249150122), uint32(1555081692), uint32(1996064986), uint32(2554220882), uint32(2821834349), uint32(2952996808), uint32(3210313671), uint32(3336571891), uint32(3584528711), uint32(113926993), uint32(338241895), uint32(666307205), uint32(773529912), uint32(1294757372), uint32(1396182291), uint32(1695183700), uint32(1986661051), uint32(2177026350), uint32(2456956037), uint32(2730485921), uint32(2820302411), uint32(3259730800), uint32(3345764771), uint32(3516065817), uint32(3600352804), uint32(4094571909), uint32(275423344), uint32(430227734), uint32(506948616), uint32(659060556), uint32(883997877), uint32(958139571), uint32(1322822218), uint32(1537002063), uint32(1747873779), uint32(1955562222), uint32(2024104815), uint32(2227730452), uint32(2361852424), uint32(2428436474), uint32(2756734187), uint32(3204031479), uint32(3329325298)}
+func (h *sha256__nativeState) nativeCompressBuf(w [64]uint32, m [64]uint8) [64]uint32 {
+	var ws [64]uint32 = w
+	t := (ergo__Range[int]{Start: int(0), End: int(16)})
+	for i := t.Start; i < t.End; i++ {
+		var t_1 int = i
+		var j int = (int(4) * t_1)
+		ws[t_1] = ((((uint32(m[j]) << uint32(24)) | (uint32(m[(j+int(1))]) << uint32(16))) | (uint32(m[(j+int(2))]) << uint32(8))) | uint32(m[(j+int(3))]))
+	}
+	v_1 := (h).compressWords(ws)
+	return v_1
+}
+
+func (h *sha256__nativeState) nativeCompressBufDropped(w [64]uint32, m [64]uint8) {
+	var ws [64]uint32 = w
+	t := (ergo__Range[int]{Start: int(0), End: int(16)})
+	for i := t.Start; i < t.End; i++ {
+		var t_1 int = i
+		var j int = (int(4) * t_1)
+		ws[t_1] = ((((uint32(m[j]) << uint32(24)) | (uint32(m[(j+int(1))]) << uint32(16))) | (uint32(m[(j+int(2))]) << uint32(8))) | uint32(m[(j+int(3))]))
+	}
+	(h).compressWordsDropped(ws)
+	return
+}
+
+func (h *sha256__nativeState) compressWords(w [64]uint32) [64]uint32 {
+	var ws [64]uint32 = w
+	t := (ergo__Range[int]{Start: int(16), End: int(64)})
+	for i := t.Start; i < t.End; i++ {
+		var t_1 int = i
+		var x0 uint32 = ws[(t_1 - int(15))]
+		var s0 uint32 = ((((x0 >> uint32(7)) | (x0 << uint32(25))) ^ ((x0 >> uint32(18)) | (x0 << uint32(14)))) ^ (x0 >> uint32(3)))
+		var x1 uint32 = ws[(t_1 - int(2))]
+		var s1 uint32 = ((((x1 >> uint32(17)) | (x1 << uint32(15))) ^ ((x1 >> uint32(19)) | (x1 << uint32(13)))) ^ (x1 >> uint32(10)))
+		ws[t_1] = (((ws[(t_1-int(16))] + s0) + ws[(t_1-int(7))]) + s1)
+	}
+	var rk []uint32 = sha256__roundK
+	var a uint32 = h.h0
+	var bb uint32 = h.h1
+	var c uint32 = h.h2
+	var d uint32 = h.h3
+	var e uint32 = h.h4
+	var f uint32 = h.h5
+	var g uint32 = h.h6
+	var hh uint32 = h.h7
+	t_2 := (ergo__Range[int]{Start: int(0), End: int(64)})
+	for i_1 := t_2.Start; i_1 < t_2.End; i_1++ {
+		var t_3 int = i_1
+		var s1_1 uint32 = ((((e >> uint32(6)) | (e << uint32(26))) ^ ((e >> uint32(11)) | (e << uint32(21)))) ^ ((e >> uint32(25)) | (e << uint32(7))))
+		var t1 uint32 = ((((hh + s1_1) + ((e & f) ^ ((^e) & g))) + rk[t_3]) + ws[t_3])
+		var s0_1 uint32 = ((((a >> uint32(2)) | (a << uint32(30))) ^ ((a >> uint32(13)) | (a << uint32(19)))) ^ ((a >> uint32(22)) | (a << uint32(10))))
+		var t2 uint32 = (s0_1 + (((a & bb) ^ (a & c)) ^ (bb & c)))
+		hh = g
+		g = f
+		f = e
+		e = (d + t1)
+		d = c
+		c = bb
+		bb = a
+		a = (t1 + t2)
+	}
+	h.h0 = (h.h0 + a)
+	h.h1 = (h.h1 + bb)
+	h.h2 = (h.h2 + c)
+	h.h3 = (h.h3 + d)
+	h.h4 = (h.h4 + e)
+	h.h5 = (h.h5 + f)
+	h.h6 = (h.h6 + g)
+	h.h7 = (h.h7 + hh)
+	return ws
+}
+
+func sha256__nativePutWord(out *[32]uint8, at int, v uint32) {
+	(*out)[at] = uint8((v >> uint32(24)))
+	(*out)[(at + int(1))] = uint8(((v >> uint32(16)) & uint32(255)))
+	(*out)[(at + int(2))] = uint8(((v >> uint32(8)) & uint32(255)))
+	(*out)[(at + int(3))] = uint8((v & uint32(255)))
+}
 
 func (h fs__Host) ReadFile(env *ergo__Env, path string) (string, error) {
 	env.task.Check()
@@ -40295,8 +40446,12 @@ func code__revisionOf(sources []code__Source) string {
 		var text_1 string = all
 		var v_3 string
 		{
-			v_4 := strings__Bytes_1(text_1)
-			v_5 := sha256__sum256(v_4)
+			v_4 := sha256__newHasher()
+			{
+				var st *sha256__hasher = &v_4
+				(st).writeCountDropped(text_1)
+			}
+			v_5 := (v_4).nativeDigestBytes()
 			v_3 = ergo__strings__FromBytesOwned(v_5[:])
 
 		}
@@ -40477,6 +40632,56 @@ func (t code__Tables) contractsIn(path string) []code__Contract {
 	}
 	return []code__Contract{}
 }
+
+func (h *sha256__nativeState) compressWordsDropped(w [64]uint32) {
+	var ws [64]uint32 = w
+	t := (ergo__Range[int]{Start: int(16), End: int(64)})
+	for i := t.Start; i < t.End; i++ {
+		var t_1 int = i
+		var x0 uint32 = ws[(t_1 - int(15))]
+		var s0 uint32 = ((((x0 >> uint32(7)) | (x0 << uint32(25))) ^ ((x0 >> uint32(18)) | (x0 << uint32(14)))) ^ (x0 >> uint32(3)))
+		var x1 uint32 = ws[(t_1 - int(2))]
+		var s1 uint32 = ((((x1 >> uint32(17)) | (x1 << uint32(15))) ^ ((x1 >> uint32(19)) | (x1 << uint32(13)))) ^ (x1 >> uint32(10)))
+		ws[t_1] = (((ws[(t_1-int(16))] + s0) + ws[(t_1-int(7))]) + s1)
+	}
+	var rk []uint32 = sha256__roundK
+	var a uint32 = h.h0
+	var bb uint32 = h.h1
+	var c uint32 = h.h2
+	var d uint32 = h.h3
+	var e uint32 = h.h4
+	var f uint32 = h.h5
+	var g uint32 = h.h6
+	var hh uint32 = h.h7
+	t_2 := (ergo__Range[int]{Start: int(0), End: int(64)})
+	for i_1 := t_2.Start; i_1 < t_2.End; i_1++ {
+		var t_3 int = i_1
+		var s1_1 uint32 = ((((e >> uint32(6)) | (e << uint32(26))) ^ ((e >> uint32(11)) | (e << uint32(21)))) ^ ((e >> uint32(25)) | (e << uint32(7))))
+		var t1 uint32 = ((((hh + s1_1) + ((e & f) ^ ((^e) & g))) + rk[t_3]) + ws[t_3])
+		var s0_1 uint32 = ((((a >> uint32(2)) | (a << uint32(30))) ^ ((a >> uint32(13)) | (a << uint32(19)))) ^ ((a >> uint32(22)) | (a << uint32(10))))
+		var t2 uint32 = (s0_1 + (((a & bb) ^ (a & c)) ^ (bb & c)))
+		hh = g
+		g = f
+		f = e
+		e = (d + t1)
+		d = c
+		c = bb
+		bb = a
+		a = (t1 + t2)
+	}
+	h.h0 = (h.h0 + a)
+	h.h1 = (h.h1 + bb)
+	h.h2 = (h.h2 + c)
+	h.h3 = (h.h3 + d)
+	h.h4 = (h.h4 + e)
+	h.h5 = (h.h5 + f)
+	h.h6 = (h.h6 + g)
+	h.h7 = (h.h7 + hh)
+	_ = ws
+	return
+}
+
+var sha256__roundK []uint32 = []uint32{uint32(1116352408), uint32(1899447441), uint32(3049323471), uint32(3921009573), uint32(961987163), uint32(1508970993), uint32(2453635748), uint32(2870763221), uint32(3624381080), uint32(310598401), uint32(607225278), uint32(1426881987), uint32(1925078388), uint32(2162078206), uint32(2614888103), uint32(3248222580), uint32(3835390401), uint32(4022224774), uint32(264347078), uint32(604807628), uint32(770255983), uint32(1249150122), uint32(1555081692), uint32(1996064986), uint32(2554220882), uint32(2821834349), uint32(2952996808), uint32(3210313671), uint32(3336571891), uint32(3584528711), uint32(113926993), uint32(338241895), uint32(666307205), uint32(773529912), uint32(1294757372), uint32(1396182291), uint32(1695183700), uint32(1986661051), uint32(2177026350), uint32(2456956037), uint32(2730485921), uint32(2820302411), uint32(3259730800), uint32(3345764771), uint32(3516065817), uint32(3600352804), uint32(4094571909), uint32(275423344), uint32(430227734), uint32(506948616), uint32(659060556), uint32(883997877), uint32(958139571), uint32(1322822218), uint32(1537002063), uint32(1747873779), uint32(1955562222), uint32(2024104815), uint32(2227730452), uint32(2361852424), uint32(2428436474), uint32(2756734187), uint32(3204031479), uint32(3329325298)}
 
 func (_p fs__Host) hostReadFile(env *ergo__Env, path string) (string, error) {
 	env.task.Check()
@@ -44533,7 +44738,7 @@ func (s *json__scan) digitRun() int {
 func strconv__appendEscapedRune(out []uint8, r int32, quote_1 uint8) []uint8 {
 	if (r == int32(quote_1)) || (r == int32(92)) {
 		v := ergo__Append[uint8](slices.Clip(out), uint8(92))
-		v_1 := ergo__Append[uint8](v, ergo.Narrow[uint8, int32](r, "byte", "std/strconv/native.ergo:653:34"))
+		v_1 := ergo__Append[uint8](v, ergo.Narrow[uint8, int32](r, "byte", "std/strconv/native.ergo:654:34"))
 		return v_1
 	}
 	v_2 := strconv__isPrint(r)
@@ -44566,7 +44771,7 @@ func strconv__appendEscapedRune(out []uint8, r int32, quote_1 uint8) []uint8 {
 	}
 	if (r < int32(32)) || (r == int32(127)) {
 		v_11 := ergo.StringsBuilderAppend(slices.Clip(out), "\\x")
-		v_12 := ergo__strconv__appendHexOwned(v_11, ergo.Narrow[uint64, int32](r, "uint64", "std/strconv/native.ergo:680:45"), int(2))
+		v_12 := ergo__strconv__appendHexOwned(v_11, ergo.Narrow[uint64, int32](r, "uint64", "std/strconv/native.ergo:681:45"), int(2))
 		return v_12
 	}
 	var v_13 int32
@@ -44583,11 +44788,11 @@ func strconv__appendEscapedRune(out []uint8, r int32, quote_1 uint8) []uint8 {
 	var v_16 int32 = v_13
 	if v_16 < int32(65536) {
 		v_17 := ergo.StringsBuilderAppend(slices.Clip(out), "\\u")
-		v_18 := ergo__strconv__appendHexOwned(v_17, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:684:45"), int(4))
+		v_18 := ergo__strconv__appendHexOwned(v_17, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:685:45"), int(4))
 		return v_18
 	}
 	v_19 := ergo.StringsBuilderAppend(slices.Clip(out), "\\U")
-	v_20 := ergo__strconv__appendHexOwned(v_19, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:686:37"), int(8))
+	v_20 := ergo__strconv__appendHexOwned(v_19, ergo.Narrow[uint64, int32](v_16, "uint64", "std/strconv/native.ergo:687:37"), int(8))
 	return v_20
 }
 
@@ -44595,7 +44800,7 @@ func ergo__strconv__appendHexOwned(out []uint8, v uint64, n int) []uint8 {
 	var o []uint8 = out
 	var k int = (n - int(1))
 	for k >= int(0) {
-		o = ergo__Append[uint8](o, strconv__lowerhex[int(((v>>ergo.Narrow[uint64, int]((int(4)*k), "uint64", "std/strconv/native.ergo:643:33"))&uint64(15)))])
+		o = ergo__Append[uint8](o, strconv__lowerhex[int(((v>>ergo.Narrow[uint64, int]((int(4)*k), "uint64", "std/strconv/native.ergo:644:33"))&uint64(15)))])
 		k = (k - int(1))
 	}
 	return o
