@@ -4888,6 +4888,25 @@ func assignOrLeaves(p syntax.Parsed, x dense.ID[syntax.Node]) []dense.ID[syntax.
 	[]dense.ID[syntax.Node]{x}
 }
 
+// firstInstanceDiag is the one of found, what the type walk reports of the
+// instance x, that stage 0 reports, which stops at the first: an argument's
+// own refusal before a constraint of x's (decl.go instantiateExprs).
+func firstInstanceDiag(tr syntax.Tree, x dense.ID[syntax.Node], found []LookupDiag) LookupDiag {
+	let args = syntax.IndexExprOf(tr, x).Indices
+	for d in found {
+		let mut own = false
+		for i in 0..syntax.Len(args) {
+			if d.At == syntax.Item(tr, args, i) && strings.Contains(d.Message, " does not satisfy ") {
+				own = true
+			}
+		}
+		if !own {
+			return d
+		}
+	}
+	found[0]
+}
+
 func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, ownMap bool, env types.Env, pcons []paramCons, root dense.ID[syntax.Node], initMode uint8) {
 	let tr = p.Tree
 	let mut stack = []astCheckItem{astCheckItem{node: root, mode: initMode}}
@@ -5421,6 +5440,20 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			}
 		case syntax.VariantSpec as vs:
 			kids = kids.Append(astCheckItem{node: vs.Fields, mode: astModeType})
+		case syntax.SelectorExpr as se:
+			// An operation type's instance (Store[Job].Put(j)) is a type
+			// written in an expression: its arguments are checked as a
+			// type position's, and one refused is the call's only report
+			// (methods.ergo methodsReceiverOf; decl.go instantiateExprs).
+			let recv = unparenExpr(tr, se.X)
+			if syntax.KindOf(tr, recv) == syntax.KIndexExpr && isSome(methodsGenericOp(*s, k, *t, unparenExpr(tr, syntax.IndexExprOf(tr, recv).X))) {
+				let before = t.LookupDiags.Len()
+				walkTypeAstMode(s, k, t, p, pnames, ownMap, env, pcons, recv, astModeType)
+				if t.LookupDiags.Len() > before {
+					t.LookupDiags = t.LookupDiags[0:before].Append(firstInstanceDiag(tr, recv, t.LookupDiags[before:t.LookupDiags.Len()]))
+					markBadNode(k, t, recv, uint8(1))
+				}
+			}
 		case _:
 		}
 		let kn = kids.Len()

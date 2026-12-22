@@ -570,6 +570,240 @@ func opReceiver(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) 
 	}
 }
 
+// methodsReceiver is what the receiver of a call x.f(…) names: a value
+// (typed as an expression), the operation type T whose capability the call
+// is charged to, or an operation type stage 0 refuses here, which is
+// reported.
+type methodsReceiver = methodsValue{} | methodsOp{T dense.ID[store.TKey]} | methodsRefused{}
+
+let methodsExpressionText = "a method expression is not part of the language; call the method on a value"
+
+// methodsGeneric is a generic operation type: its name as a message
+// writes it, and its role.
+type methodsGeneric { text string, role types.Role }
+
+// methodsGenericOp is the generic operation type x names, of the package
+// or of an import; opReceiver answers the ones without type parameters,
+// whose name is itself a capability.
+func methodsGenericOp(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) option.Option[methodsGeneric] {
+	let p = k.Parsed[t.file]
+	let at = match syntax.ViewOf(p.Tree, x) {
+	case syntax.SelectorExpr as se:
+		se.Sel
+	case _:
+		if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+			return option.None
+		}
+		x
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, at)) {
+	case bind.Imported as im:
+		let i = int(im.Ref.Import) - 1
+		let paths = store.ImportPaths(s)
+		if i < 0 || i >= paths.Len() {
+			return option.None
+		}
+		for ic in k.Ifaces {
+			if ic.Path != paths[i] {
+				continue
+			}
+			let name = types.NameText(p, at)
+			for r in ic.Roles {
+				if r.Name == name && r.Params.Len() > 0 {
+					return option.Some{Value: methodsGeneric{text: "\(ic.Name).\(name)", role: r}}
+				}
+			}
+		}
+	case bind.Declared as d:
+		if isSome(dense.Unpack(dense.Of(t.defs, d.At))) {
+			return option.None
+		}
+		let name = types.NameText(p, at)
+		match store.Lookup(s, name) {
+		case option.Some{Value: id}:
+			let decl = store.DeclOf(s, id)
+			let here = bind.PNodeOf(k.Ps, int(decl.File), syntax.NodeAt(k.Parsed[int(decl.File)].Tree, int(decl.Node)))
+			let di = dense.Index(id)
+			if here == d.At && di < k.Roles.Len() && k.Roles[di].Name != "" && k.Roles[di].Params.Len() > 0 {
+				return option.Some{Value: methodsGeneric{text: name, role: k.Roles[di]}}
+			}
+		case option.None:
+		}
+	case _:
+	}
+	option.None
+}
+
+// methodsReceiverOf reads the receiver of the call whose callee is fun
+// (se its selector): an operation type's name (Console), or a generic
+// one's instance (Store[Job], infra.Kind[P, A]), which is a capability of
+// its own (types.md, Capabilities 7; expr.go selector). Refused, with
+// stage 0's diagnostic: the bare name of a generic or constraint-only
+// operation type and an instance that names a type parameter, which are
+// no capability; an instance of a constraint-only one; type arguments of
+// one that takes none; and an operation the type does not have. The
+// written arguments' own refusals are walkTypeAst's.
+func methodsReceiverOf(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax.Node], se syntax.SelectorExpr) methodsReceiver {
+	let p = k.Parsed[t.file]
+	let tr = p.Tree
+	let x = unparen(tr, se.X)
+	let indexed = syntax.KindOf(tr, x) == syntax.KIndexExpr
+	let head = if indexed { unparen(tr, syntax.IndexExprOf(tr, x).X) } else { x }
+	let name = types.NameText(p, se.Sel)
+	let recv = match opReceiver(s, k, t, head) {
+	case option.Some{Value: named}:
+		if indexed {
+			return methodsRefuse(t, head, "S104", "the capability \(typeText(*s, k, *t, named)) is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)")
+		}
+		match resolveRole(*s, k, named) {
+		case option.Some{Value: role}:
+			if types.ConstraintOnlyRole(role) {
+				return methodsRefuse(t, fun, "S108", "\(typeText(*s, k, *t, named)).\(name): \(methodsExpressionText)")
+			}
+		case option.None:
+			return methodsOp{T: named}
+		}
+		named
+	case option.None:
+		let gen = match methodsGenericOp(*s, k, *t, head) {
+		case option.Some{Value: g}:
+			g
+		case option.None:
+			return methodsValue
+		}
+		if !indexed {
+			return methodsRefuse(t, fun, "S108", "\(gen.text).\(name): \(methodsExpressionText)")
+		}
+		let inst = types.Resolve(s, envOf(*s, k, *t), x)
+		if hasBadNode(k, *t, x, uint8(1)) || hasInvalidT(*s, inst, 0) {
+			return methodsRefused
+		}
+		let role = gen.role
+		if types.ConstraintOnlyRole(role) {
+			let mut why = "names Self"
+			let mut rule = "Self"
+			for m in role.Members {
+				if m.Own.Len() != 0 {
+					why = "has a generic operation"
+					rule = "Generic operations"
+				}
+			}
+			return methodsRefuse(t, x, "S108", "\(role.Name) \(why), so it is a constraint and has no values; write [M \(typeText(*s, k, *t, inst))] (types.md, Interface assignability, \(rule))")
+		}
+		if methodsNamesParam(*s, inst) {
+			return methodsRefuse(t, fun, "S108", "\(typeText(*s, k, *t, inst)).\(name): \(methodsExpressionText)")
+		}
+		inst
+	}
+	if !isSome(roleMember(s, k, recv, name, false)) {
+		return methodsRefuse(t, se.Sel, "S104", "the capability \(typeText(*s, k, *t, recv)) has no method \(name)")
+	}
+	if syntax.KindOf(tr, head) == syntax.KSelectorExpr && !isExportedName(name) {
+		return methodsRefuse(t, se.Sel, "S104", "\(name) is not an exported operation of \(nodeText(p, head)) (grammar.md, Visibility 3)")
+	}
+	methodsOp{T: recv}
+}
+
+// methodsRefuse reports a refused receiver.
+func methodsRefuse(t mut Typer, at dense.ID[syntax.Node], code string, message string) methodsReceiver {
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: code, Message: message})
+	methodsRefused
+}
+
+// methodsOpsSrc is the import op of the laws below: operation types of
+// two, one and no parameters, one that is a constraint, and an ordinary
+// function on one.
+let methodsOpsSrc = "type Kind[P comparable, A comparable] {\n\tEnsure(p P) A,\n}\n\ntype Store[T comparable] {\n\tGet(v T) T,\n}\n\ntype Folder[T comparable] {\n\tFold[B](init B, v T) B,\n}\n\ntype Cap {\n\tPut(v int) int,\n}\n\ntype Hid[T comparable] {\n\tVis(v T) T,\n\thid(v T) T,\n}\n\ntype Hush {\n\thush(v int) int,\n}\n\nfunc Twice[T comparable](s Store[T], v T) T { v }\n"
+
+// methodsReceiversOf is package p of src over the import op, typed: the
+// capability each call is charged to, each call's type, and the findings
+// with their offsets.
+func methodsReceiversOf(src string) (string, string, string) {
+	let op = depPkg("op", methodsOpsSrc)
+	let iface = types.Interface(op.S, op.K.Parsed, op.K.Kinds, op.K.Ext, op.K.Foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(op.S)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{iface}), []types.Foreign{}, []types.Iface{iface}, false)
+	let k = WithDeps(k0, []Dep{op})
+	let t = Check(&s, k)
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut caps = []string{}
+	for c in t.Caps {
+		caps = caps.Append(types.Text(s, names, c.T))
+	}
+	let mut diags = []string{}
+	for d in t.LookupDiags {
+		diags = diags.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	(strings.Join(caps, "; "), callTexts(s, k, t, ps, 0), strings.Join(diags, "; "))
+}
+
+// OperationOnAnInstanceIsChargedToIt: a call on an instance of a generic
+// operation type, of the package or of an import, in parentheses or not,
+// is a call of that instance's capability, its arguments in the order they
+// are written: Kind[P, A] and Kind[A, P] in one body are two capabilities,
+// and each call has its own instance's result.
+law OperationOnAnInstanceIsChargedToIt(a uint8, b uint8, local bool, paren bool) {
+	let args = []string{"int", "string", "bool", "float64"}
+	let vals = []string{"1", "\"s\"", "true", "1.5"}
+	let i = int(a) % 4
+	let j = int(b) % 4
+	let (x, y) = (args[i], args[j])
+	let q = if local { "" } else { "op." }
+	let decls = if local { "type Kind[P comparable, A comparable] {\n\tEnsure(p P) A,\n}\n\ntype Store[T comparable] {\n\tGet(v T) T,\n}\n\n" } else { "import op\n\n" }
+	let recv = func(t string) string { if paren { "(\(q)\(t))" } else { "\(q)\(t)" } }
+	let src = decls + "func f() {\n\tlet _ = \(recv("Kind[\(x), \(y)]")).Ensure(\(vals[i]))\n\tlet _ = \(recv("Kind[\(y), \(x)]")).Ensure(\(vals[j]))\n\tlet _ = \(recv("Store[\(x)]")).Get(\(vals[i]))\n}\n"
+	let (caps, calls, diags) = methodsReceiversOf(src)
+	diags == "" && caps == "\(q)Kind[\(x), \(y)]; \(q)Kind[\(y), \(x)]; \(q)Store[\(x)]" && calls == "\(y),\(x),\(x)"
+}
+
+// OperationReceiversAreRefusedAsStageZero: a receiver that names an
+// operation type and no capability, or a capability without the operation
+// called, is refused with stage 0's code, position and words, once, and
+// charges nothing.
+law OperationReceiversAreRefusedAsStageZero(form uint8) {
+	let rows = [](string, string, string){
+		("op.Store.Get(1)", "op.Store", "S108 op.Store.Get: \(methodsExpressionText)"),
+		("Loc.Lput(1)", "Loc", "S108 Loc.Lput: \(methodsExpressionText)"),
+		("op.Store[T].Get(v)", "op.Store", "S108 op.Store[T].Get: \(methodsExpressionText)"),
+		("Loc[[]T].Lput([]T{v})", "Loc", "S108 Loc[[]T].Lput: \(methodsExpressionText)"),
+		("op.Store[int, int].Get(1)", "op.Store", "S108 Store takes 1 type arguments, not 2"),
+		("op.Kind[int].Ensure(1)", "op.Kind", "S108 Kind takes 2 type arguments, not 1"),
+		("op.Store[NC].Get(1)", "NC]", "S108 NC does not satisfy comparable: NC is not comparable"),
+		("op.Store[Nope].Get(1)", "Nope", "S104 unknown type Nope"),
+		("op.Folder[int].Fold(0, 1)", "op.Folder", "S108 Folder has a generic operation, so it is a constraint and has no values; write [M op.Folder[int]] (types.md, Interface assignability, Generic operations)"),
+		("op.Cap[int].Put(1)", "op.Cap", "S104 the capability op.Cap is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)"),
+		("op.Store[int].Nope(1)", "Nope", "S104 the capability op.Store[int] has no method Nope"),
+		("op.Store[int].Twice(1)", "Twice", "S104 the capability op.Store[int] has no method Twice"),
+		("op.Hid[int].hid(1)", "hid(", "S104 hid is not an exported operation of op.Hid (grammar.md, Visibility 3)"),
+		("op.Kind[NC, Nada].Ensure(1)", "Nada", "S104 unknown type Nada"),
+		// The same two rules on an operation type of no parameters.
+		("op.Cap.Nope(1)", "Nope", "S104 the capability op.Cap has no method Nope"),
+		("op.Hush.hush(1)", "hush(", "S104 hush is not an exported operation of op.Hush (grammar.md, Visibility 3)"),
+	}
+	let (call, at, want) = rows[int(form)%rows.Len()]
+	let head = "import op\n\ntype NC { g func() int }\n\ntype Loc[T] {\n\tLput(v T) T,\n}\n\nfunc f[T comparable](v T) {\n\tlet _ = "
+	let (caps, _, diags) = methodsReceiversOf(head + call + "\n}\n")
+	caps == "" && diags == "\(head.Len() + strings.Index(call, at)) \(want)"
+}
+
+// methodsNamesParam is whether t names a type parameter or Self: an
+// instance that does is no capability (stage 0's hasParam).
+func methodsNamesParam(s store.Store, t dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KParam || kind == store.KSelf || kind == store.KReapplied {
+		return true
+	}
+	for o in store.OperandsOf(s, t) {
+		if methodsNamesParam(s, o) {
+			return true
+		}
+	}
+	false
+}
+
 // OperationTypeNamedAsReceiverIsTyped: an operation type of the
 // package named as a receiver (Console.Println) is typed, and the
 // call is recorded on that capability (op-receiver-none).
