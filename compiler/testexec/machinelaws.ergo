@@ -1726,12 +1726,13 @@ law MachineLawsPastTheBudgetRunTraces(n uint8, seed uint64) {
 // and s2 (s2 = 3*s1) leaves zero net ArenaBytes growth in prog.Arena after
 // machinelawsDecide and keeps the search's peak arena bytes constant across
 // sizes (bounded by one step expansion, never growing with the states
-// visited). Mutants: testexec-machine-law-eager-prepass,
+// visited). Mutants: testexec-machine-law-always-ignores-start,
+// testexec-machine-law-eager-prepass,
 // testexec-machine-law-arena-not-rewound-after-step,
 // testexec-machine-law-arena-not-rewound-at-law-end.
-law MachineLawSearchVisitsOnlyUntilVerdictAndRewindsArena(n uint8) {
-	let k = int(n)%3 + 1
-	let bud = k + 8 + int(n)%5
+law MachineLawSearchVisitsOnlyUntilVerdictAndRewindsArena(wide bool, deeper bool) {
+	let k = (if wide { 2 } else { 0 }) + (if deeper { 1 } else { 0 })
+	let bud = k + 8 + (if wide { 3 } else { 0 })
 	let srcA = "type Act = Grow{} | Stay{}\n\ntype World { Xs []int }\n\ntype Decision = Enter{Next World} | Ignore{}\n\n" +
 		"func step(w World, a Act) Decision {\n\tmatch a {\n\tcase Grow:\n\t\tlet mut next = w\n\t\tnext.Xs = next.Xs.Append(1)\n\t\tEnter{Next: next}\n\tcase Stay:\n\t\tIgnore\n\t}\n}\n\n" +
 		"func hasK(w World) bool { w.Xs.Len() == \(k) }\n\nfunc belowK(w World) bool { w.Xs.Len() != \(k) }\n\n" +
@@ -1754,7 +1755,7 @@ law MachineLawSearchVisitsOnlyUntilVerdictAndRewindsArena(n uint8) {
 	if !partA {
 		return false
 	}
-	let s1 = 3 + int(n)%2
+	let s1 = if deeper { 4 } else { 3 }
 	let s2 = s1 * 3
 	let srcB = "type Step = Next{}\n\ntype Box { N int, Buf []int }\n\ntype Decision = Enter{Next Box} | Ignore{}\n\n" +
 		"func step(b Box, e Step) Decision {\n\tlet mut w = b\n\tw.Buf[w.N%4] = w.N + 1\n\tw.N = w.N + 1\n\tEnter{Next: w}\n}\n\n" +

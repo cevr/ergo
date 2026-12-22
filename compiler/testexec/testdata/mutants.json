@@ -199,9 +199,9 @@
       "file": "compiler/testexec/machinelaws.ergo",
       "decl": "machinelawsDecide",
       "from": "\t\t\t\tlet holds = out.Data != uint64(0)\n\t\t\t\tif d.Kind == \"always\" {\n\t\t\t\t\treturn !holds\n\t\t\t\t}",
-      "to": "\t\t\t\tlet holds = out.Data != uint64(0)\n\t\t\t\tif d.Kind == \"always\" {\n\t\t\t\t\tif startStates.Len() > 0 && s == startStates[0] {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn !holds\n\t\t\t\t}",
+      "to": "\t\t\t\tlet holds = out.Data != uint64(0)\n\t\t\t\tif d.Kind == \"always\" {\n\t\t\t\t\tlet mut sameStart = startStates.Len() > 0 && s.Len() == startStates[0].Len()\n\t\t\t\t\tfor i in 0..s.Len() {\n\t\t\t\t\t\tif sameStart && s[i] != startStates[0][i] {\n\t\t\t\t\t\t\tsameStart = false\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t\tif sameStart {\n\t\t\t\t\t\treturn false\n\t\t\t\t\t}\n\t\t\t\t\treturn !holds\n\t\t\t\t}",
       "rule": "An always law reads its predicate at every state the graph lists, the start included: a law false at the start is refuted by the run of no signals.",
-      "killers": ["compiler/testexec:law:MachineLawVerdictsAgreeWithSearch"]
+      "killers": ["compiler/testexec:law:MachineLawSearchVisitsOnlyUntilVerdictAndRewindsArena"]
     },
     {
       "name": "testexec-tree-pattern-empty-passes",
