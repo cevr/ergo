@@ -49,9 +49,6 @@ func actorsLater(target string) string {
 	if name == "ActorHasLatest" || name == "ActorLatest" {
 		return "AR-5: the exit readers and OnEnd"
 	}
-	if name == "ActorFeed" {
-		return "AR-6: timers, work and feed"
-	}
 	if name == "ActorKeep" || name == "ActorHeld" {
 		return "AR-1: keep and gated"
 	}

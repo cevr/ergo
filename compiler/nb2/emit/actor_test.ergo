@@ -171,8 +171,9 @@ type actorTestSuite {
 	// (fromcheck's ActorWorkTimerAndFeedAgreeWithGo runs the timers).
 	//
 	// Kills nativert-actor-clo-kind-7-drops-its-text,
-	// nativert-actor-clo-kind-7-ends-as-a-value and
-	// emit-actor-clo-end-answers-yes.
+	// nativert-actor-clo-kind-7-ends-as-a-value,
+	// emit-actor-clo-end-answers-yes and, by the timer's text,
+	// fromcheck-actor-work-no-scheduler-loses-its-text.
 	law TurnRefusalEndsTheCompiledRunAsTheInterpretersEnds(pick uint8) {
 		if !IsActive() {
 			return true
