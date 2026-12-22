@@ -90,7 +90,7 @@ static uint32_t worker_task(void *env, uint64_t *value, uint64_t *failure) {
     uint32_t nheld = 0;
     for (uint32_t k = 0; k < ROUNDS; k++) {
         uint64_t x = rng_next(&r);
-        switch (x % 5u) {
+        switch (x % 6u) {
         case 0: {
             /* Dup a shared cell, keep it a while. */
             if (nheld < CELLS) {
@@ -103,12 +103,38 @@ static uint32_t worker_task(void *env, uint64_t *value, uint64_t *failure) {
                 ergo_rc_drop(held[--nheld], cell_drop);
             }
             break;
-        case 2:
-            hand_put(ergo_alloc(16u + (size_t)((x >> 16) % 300u)));
+        case 2: {
+            size_t sz = ((x >> 24) & 7u) == 0u
+                ? (20480u + (size_t)((x >> 16) % 65536u))
+                : (16u + (size_t)((x >> 16) % 300u));
+            uint8_t *blk = (uint8_t *)ergo_alloc(sz);
+            if (blk != NULL) {
+                blk[0] = (uint8_t)x;
+                blk[sz - 1u] = (uint8_t)(x >> 8);
+            }
+            hand_put(blk);
             break;
+        }
         case 3:
             ergo_free(hand_take());
             break;
+        case 4: {
+            /* Exercise concurrent large RC allocation, dirtying and reuse. */
+            size_t sz = 24576u + (size_t)(((x >> 16) % 3u) * 16384u);
+            uint8_t *blk = (uint8_t *)ergo_rc_alloc(sz, 9u, 0u);
+            if (blk != NULL) {
+                if (blk[0] != 0u || blk[4096] != 0u || blk[sz - 1u] != 0u) {
+                    *failure = 1u;
+                    ergo_rc_drop(blk, NULL);
+                    return ERGO_FAILED;
+                }
+                blk[0] = 0x5Au;
+                blk[4096] = 0xA5u;
+                blk[sz - 1u] = 0x3Cu;
+                ergo_rc_drop(blk, NULL);
+            }
+            break;
+        }
         default:
             ergo_yield();
             break;
@@ -164,6 +190,239 @@ static bool run_seed(uint64_t seed, uint32_t workers) {
     return after.live_blocks == before.live_blocks && atomic_load(&drops) == CELLS && seed_bad == 0u;
 }
 
+/* ---- Large-block zero-skip and bounded reuse cache laws ---- */
+
+#if defined(__x86_64__)
+enum { HEAP_NR_MINCORE = 27 };
+#elif defined(__aarch64__)
+enum { HEAP_NR_MINCORE = 232 };
+#else
+#error "heap_test: unsupported Linux architecture for mincore"
+#endif
+
+/* Must match ergo_alloc.c's stated large-block reuse cache bounds. */
+#define HEAP_LARGE_CACHE_MAX_LEN ((size_t)2u << 20)
+#define HEAP_LARGE_CACHE_MAX_BYTES ((size_t)16u << 20)
+
+static size_t count_resident_pages(uintptr_t page_base, size_t pages, uint8_t *vec) {
+    memset(vec, 0, pages);
+    int64_t rc = ergo_sys_call6(HEAP_NR_MINCORE, (int64_t)page_base, (int64_t)(pages * 4096u), (int64_t)(uintptr_t)vec, 0, 0, 0);
+    CHECK(rc == 0);
+    size_t n = 0u;
+    for (size_t i = 0u; i < pages; i++) {
+        if ((vec[i] & 1u) != 0u) {
+            n++;
+        }
+    }
+    return n;
+}
+
+/* Law: a freshly mapped large RC block is not touched past its header page
+   before the program writes it, yet reads back zero from the kernel. */
+static void fresh_large_block_is_not_touched(void) {
+    static const size_t sizes[] = { 64u * 1024u, 256u * 1024u };
+    uint8_t vec[64];
+    for (size_t s = 0u; s < sizeof(sizes) / sizeof(sizes[0]); s++) {
+        size_t payload_size = sizes[s];
+        size_t payload_pages = payload_size / 4096u;
+        ergo_alloc_give_back();
+        uint8_t *p = (uint8_t *)ergo_rc_alloc(payload_size, 13u, 0u);
+        CHECK(p != NULL);
+        if (p == NULL) {
+            continue;
+        }
+        uintptr_t page0 = (uintptr_t)p & ~(uintptr_t)4095u;
+        /* Pages 1..payload_pages are pure payload past the header page:
+           none may be resident before the program touches them. */
+        size_t before = count_resident_pages(page0 + 4096u, payload_pages, vec);
+        CHECK(before == 0u);
+        /* Touch only the last byte: it reads zero, and after writing it only
+           the last page becomes resident; every middle page stays untouched. */
+        CHECK(p[payload_size - 1u] == 0u);
+        p[payload_size - 1u] = 0xA5u;
+        size_t after = count_resident_pages(page0 + 4096u, payload_pages, vec);
+        CHECK((vec[payload_pages - 1u] & 1u) != 0u);
+        CHECK(after == 1u);
+        ergo_rc_drop(p, NULL);
+    }
+    ergo_alloc_give_back();
+}
+
+/* Law: a freed large block is reused by the next allocation of its class with
+   no new mapping; when reused through ergo_rc_alloc it is NOT treated as fresh
+   and its full payload is zeroed before returning to the program. */
+static void freed_large_block_is_reused_and_zeroed(void) {
+    ergo_alloc_give_back();
+    ErgoAllocStats s0 = ergo_alloc_stats();
+
+    /* Raw ergo_alloc / ergo_free reuse within a size class. */
+    uint8_t *a = (uint8_t *)ergo_alloc(65536u);
+    CHECK(a != NULL);
+    uint64_t mapped_once = ergo_alloc_stats().mapped_bytes;
+    CHECK(mapped_once > s0.mapped_bytes);
+    a[0] = 0x5Au;
+    a[4096] = 0xA5u;
+    a[65535] = 0x3Cu;
+    ergo_free(a);
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped_once);
+
+    uint8_t *b = (uint8_t *)ergo_alloc(65536u);
+    CHECK(b == a);
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped_once);
+    ergo_free(b);
+
+    /* Another request in the same quarter-power-of-two class (80 KiB) reuses it too. */
+    uint8_t *c = (uint8_t *)ergo_alloc(70000u);
+    CHECK(c == a);
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped_once);
+    ergo_free(c);
+
+    /* A class the cache has never seen is empty (must map fresh, not reuse 80 KiB). */
+    uint64_t mapped_before_new_cls = ergo_alloc_stats().mapped_bytes;
+    uint8_t *d = (uint8_t *)ergo_alloc(196608u);
+    CHECK(d != NULL && d != a);
+    CHECK(ergo_alloc_stats().mapped_bytes > mapped_before_new_cls);
+    ergo_free(d);
+
+    /* Reused large RC block: dirty every byte, drop into cache, reallocate
+       in the same class, verify exact reuse AND full zeroing. */
+    ergo_alloc_give_back();
+    size_t sz = 128u * 1024u;
+    uint8_t vec[32];
+    uint8_t *r1 = (uint8_t *)ergo_rc_alloc(sz, 17u, 0u);
+    CHECK(r1 != NULL);
+    uintptr_t page0 = (uintptr_t)r1 & ~(uintptr_t)4095u;
+    CHECK(count_resident_pages(page0 + 4096u, sz / 4096u, vec) == 0u);
+    memset(r1, 0xCC, sz);
+    ergo_rc_drop(r1, NULL);
+
+    uint64_t mapped_cached = ergo_alloc_stats().mapped_bytes;
+    uint8_t *r2 = (uint8_t *)ergo_rc_alloc(sz, 19u, 0u);
+    CHECK(r2 == r1);
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped_cached);
+    CHECK(ergo_rc_payload_size(r2) == sz);
+    CHECK(ergo_rc_type_tag(r2) == 19u);
+    CHECK(ergo_rc_count(r2) == 1u);
+    size_t nonzero = 0u;
+    for (size_t i = 0u; i < sz; i++) {
+        if (r2[i] != 0u) {
+            nonzero++;
+        }
+    }
+    CHECK(nonzero == 0u);
+    ergo_rc_drop(r2, NULL);
+    ergo_alloc_give_back();
+    CHECK(ergo_alloc_stats().live_blocks == s0.live_blocks);
+    CHECK(ergo_alloc_stats().mapped_bytes == s0.mapped_bytes);
+}
+
+/* Law: the large-block reuse cache is bounded by HEAP_LARGE_CACHE_MAX_BYTES,
+   evicting excess cached blocks back to the kernel; oversized blocks above
+   HEAP_LARGE_CACHE_MAX_LEN are unmapped immediately on free; and
+   ergo_alloc_give_back returns every retained large block to the kernel. */
+static void large_block_cache_is_bounded_and_returns_excess(void) {
+    ergo_alloc_give_back();
+    ErgoAllocStats base = ergo_alloc_stats();
+
+    /* Allocate ten 2 MiB-class blocks (20 MiB > 16 MiB cache bound), then
+       free them all: retained mappings stay <= 16 MiB and > 0. */
+    enum { K = 10 };
+    void *blks[K];
+    for (int i = 0; i < K; i++) {
+        blks[i] = ergo_alloc((size_t)1800u * 1024u);
+        CHECK(blks[i] != NULL);
+        if (blks[i] != NULL) {
+            ((uint8_t *)blks[i])[0] = (uint8_t)(i + 1);
+        }
+    }
+    CHECK(ergo_alloc_stats().mapped_bytes >= base.mapped_bytes + (uint64_t)K * HEAP_LARGE_CACHE_MAX_LEN);
+    for (int i = 0; i < K; i++) {
+        ergo_free(blks[i]);
+    }
+    uint64_t retained = ergo_alloc_stats().mapped_bytes - base.mapped_bytes;
+    CHECK(retained > 0u);
+    CHECK(retained <= HEAP_LARGE_CACHE_MAX_BYTES);
+    CHECK(ergo_alloc_reading() >= (int64_t)retained);
+
+    /* Give-back drains every cached large block back to the kernel. */
+    ergo_alloc_give_back();
+    CHECK(ergo_alloc_stats().mapped_bytes == base.mapped_bytes);
+    CHECK(ergo_alloc_reading() == 0);
+
+    /* Oversized blocks (> HEAP_LARGE_CACHE_MAX_LEN): both just past the
+       per-block cap and a 16 MiB block unmap immediately back to the kernel. */
+    static const size_t over_sizes[] = {
+        HEAP_LARGE_CACHE_MAX_LEN + 65536u,
+        (size_t)16u << 20
+    };
+    for (size_t i = 0u; i < sizeof(over_sizes) / sizeof(over_sizes[0]); i++) {
+        void *huge = ergo_alloc(over_sizes[i]);
+        CHECK(huge != NULL);
+        CHECK(ergo_alloc_stats().mapped_bytes > base.mapped_bytes);
+        ergo_free(huge);
+        CHECK(ergo_alloc_stats().mapped_bytes == base.mapped_bytes);
+    }
+    CHECK(ergo_alloc_stats().live_blocks == base.live_blocks);
+}
+
+/* Two-thread reuse law (runs under test-heap-tsan, test-heap-check and
+   test-heap-free): thread A allocates and dirties a large RC block, hands it
+   to thread B which drops it into the reuse cache, then thread A allocates
+   the same class and verifies zeroing and reuse with a TSan-clean lock edge. */
+typedef struct TwoThreadReuse {
+    _Atomic(void *) handoff;
+    _Atomic uint32_t freed;
+    size_t sz;
+} TwoThreadReuse;
+
+static void two_thread_free_fn(void *arg) {
+    TwoThreadReuse *st = (TwoThreadReuse *)arg;
+    void *p = NULL;
+    while ((p = atomic_load_explicit(&st->handoff, memory_order_acquire)) == NULL) {
+        ergo_os_yield();
+    }
+    ergo_rc_drop(p, NULL);
+    atomic_store_explicit(&st->freed, 1u, memory_order_release);
+}
+
+static void two_thread_large_block_reuse_and_zeroing(void) {
+    ergo_alloc_give_back();
+    ErgoAllocStats s0 = ergo_alloc_stats();
+    TwoThreadReuse st;
+    atomic_init(&st.handoff, NULL);
+    atomic_init(&st.freed, 0u);
+    st.sz = 128u * 1024u;
+
+    ErgoThread t;
+    CHECK(ergo_thread_start(&t, two_thread_free_fn, &st) == 0);
+    uint8_t *p1 = (uint8_t *)ergo_rc_alloc(st.sz, 23u, ERGO_RC_FLAG_SHARED);
+    CHECK(p1 != NULL);
+    memset(p1, 0xEE, st.sz);
+    uint64_t mapped_after_alloc = ergo_alloc_stats().mapped_bytes;
+    atomic_store_explicit(&st.handoff, p1, memory_order_release);
+    while (atomic_load_explicit(&st.freed, memory_order_acquire) == 0u) {
+        ergo_os_yield();
+    }
+    ergo_thread_join(&t);
+
+    /* Thread B freed p1 into the cache: thread A now reuses it and observes
+       every byte zeroed, with no new kernel mapping. */
+    uint8_t *p2 = (uint8_t *)ergo_rc_alloc(st.sz, 25u, 0u);
+    CHECK(p2 == p1);
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped_after_alloc);
+    size_t nonzero = 0u;
+    for (size_t i = 0u; i < st.sz; i++) {
+        if (p2[i] != 0u) {
+            nonzero++;
+        }
+    }
+    CHECK(nonzero == 0u);
+    ergo_rc_drop(p2, NULL);
+    ergo_alloc_give_back();
+    CHECK(ergo_alloc_stats().live_blocks == s0.live_blocks);
+    CHECK(ergo_alloc_stats().mapped_bytes == s0.mapped_bytes);
+}
+
 int main(int argc, char **argv) {
     if (argc == 4 && strcmp(argv[1], "--flags") == 0) {
         cell_flags = (uint32_t)strtoul(argv[2], NULL, 0);
@@ -177,12 +436,17 @@ int main(int argc, char **argv) {
         printf("heap_test: flags %u: %u of %u seeds left the count off\n", cell_flags, off, n);
         return 0;
     }
+    fresh_large_block_is_not_touched();
+    freed_large_block_is_reused_and_zeroed();
+    large_block_cache_is_bounded_and_returns_excess();
+    two_thread_large_block_reuse_and_zeroing();
     for (uint64_t seed = 1; seed <= 200u; seed++) {
         CHECK(run_seed(seed, 1u + (uint32_t)(seed % 4u)));
     }
+    ergo_alloc_give_back();
     if (failures != 0) {
         return 1;
     }
-    printf("heap_test: 200 seeds on 1 to 4 workers: the live blocks after each run are those before it\n");
+    printf("heap_test: fresh large blocks untouched, freed large blocks reused/zeroed/bounded, and 200 seeds on 1 to 4 workers clean\n");
     return 0;
 }

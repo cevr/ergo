@@ -568,15 +568,46 @@ static void test_alloc(void) {
     CHECK(s2.live_blocks == s0.live_blocks && s2.live_bytes == s0.live_bytes);
     CHECK(s2.frees == s0.frees + (uint64_t)N);
 
-    /* A freed block is the next one of its class (LIFO), and a large block's mapping goes back to the kernel */
+    /* A freed block is the next one of its class (LIFO); cached large blocks
+       (<= 2 MiB) are reused without growing mapped_bytes (and zeroed on RC
+       reuse), while blocks above the per-block cap go straight back to the kernel */
     void *p = ergo_alloc(48u);
     ergo_free(p);
     CHECK(ergo_alloc(40u) == p);
     ergo_free(p);
     uint64_t mapped = ergo_alloc_stats().mapped_bytes;
-    void *big = ergo_alloc(1u << 20);
+    void *cached = ergo_alloc(1u << 20);
+    CHECK(cached != NULL);
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped);
+    ergo_free(cached);
+    CHECK(ergo_alloc_stats().mapped_bytes <= mapped + ((uint64_t)16u << 20));
+    uint8_t *rc1 = (uint8_t *)ergo_rc_alloc(1u << 20, TAG_LARGE, 0u);
+    CHECK(rc1 != NULL);
+    __builtin_memset(rc1, 0x5Au, 1u << 20);
+    ergo_rc_drop(rc1, NULL);
+    uint64_t mapped_rc = ergo_alloc_stats().mapped_bytes;
+    uint8_t *rc2 = (uint8_t *)ergo_rc_alloc(1u << 20, TAG_LARGE, 0u);
+    CHECK(rc2 == rc1);
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped_rc);
+    {
+        size_t nz = 0u;
+        for (size_t i = 0u; i < (1u << 20); i++) {
+            if (rc2[i] != 0u) {
+                nz++;
+            }
+        }
+        CHECK(nz == 0u);
+    }
+    ergo_rc_drop(rc2, NULL);
+    ergo_alloc_give_back();
+    mapped = ergo_alloc_stats().mapped_bytes;
+    void *just_over = ergo_alloc(((size_t)2u << 20) + 65536u);
     CHECK(ergo_alloc_stats().mapped_bytes > mapped);
-    ergo_free(big);
+    ergo_free(just_over);
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped);
+    void *big16 = ergo_alloc((size_t)16u << 20);
+    CHECK(ergo_alloc_stats().mapped_bytes > mapped);
+    ergo_free(big16);
     CHECK(ergo_alloc_stats().mapped_bytes == mapped);
 
     /* Many blocks span chunks; freeing them all leaves nothing live, and a second round maps nothing new */
