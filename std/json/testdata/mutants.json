@@ -23,9 +23,9 @@
       "to": "\t\tif false {",
       "rule": "A negative one-digit exponent has no leading zero (encoding/json's 1e-07 is 1e-7).",
       "killers": [
-        "std/json:law:AppendFloatAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/json:law:AppendFloatAgreesWithGo",
+        "std/json:law:AgreesWithRecordedGo"
+      ]
     },
     {
       "name": "json-cursor-depth-off-by-one",
@@ -36,7 +36,8 @@
       "to": "\t\tif depth > v.max {",
       "rule": "MaxDepth rejects containers nested at depth >= MaxDepth.",
       "killers": [
-        "std/json:law:CursorAgreesWithGo"
+        "std/json:law:CursorAgreesWithGo",
+        "std/json:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -48,7 +49,8 @@
       "to": "\tif maxBytes > 0 && text.Len() >= maxBytes {",
       "rule": "MaxBytes accepts texts whose length equals MaxBytes.",
       "killers": [
-        "std/json:law:CursorAgreesWithGo"
+        "std/json:law:CursorAgreesWithGo",
+        "std/json:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -60,7 +62,8 @@
       "to": "\t\t\t\t\t\tr = ((r - 0xD800) << 10) + (r2 - 0xDC00)",
       "rule": "A UTF-16 surrogate pair adds +0x10000 to enter the astral plane.",
       "killers": [
-        "std/json:law:CursorAgreesWithGo"
+        "std/json:law:CursorAgreesWithGo",
+        "std/json:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -72,7 +75,8 @@
       "to": "\t\t\t\tif false && r >= 0xDC80 && r <= 0xDCFF {",
       "rule": "Lone surrogates \\udc80..\\udcff decode back to raw bytes 0x80..0xFF.",
       "killers": [
-        "std/json:law:CursorAgreesWithGo"
+        "std/json:law:CursorAgreesWithGo",
+        "std/json:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -84,7 +88,8 @@
       "to": "\tcAt(c)\n\tif c.i >= c.s.Len() || c.s[c.i] != 'n' {\n\t\treturn false\n\t}",
       "rule": "A false TakeNull probe changes no path or list index.",
       "killers": [
-        "std/json:law:CursorAgreesWithGo"
+        "std/json:law:CursorAgreesWithGo",
+        "std/json:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -96,7 +101,8 @@
       "to": "\t\tif k == \"_tag\" && c.i < c.s.Len() && c.s[c.i] == '\"' {\n\t\t\tlet v = cursorStr(c)\n\t\t\treturn (v, true)\n\t\t}",
       "rule": "Tag peeks for _tag and rewinds the cursor to the start of the object members.",
       "killers": [
-        "std/json:law:CursorAgreesWithGo"
+        "std/json:law:CursorAgreesWithGo",
+        "std/json:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -108,7 +114,8 @@
       "to": "\tif has {\n\t\tif false && ch != ',' {",
       "rule": "moreChecked requires a comma between elements or members.",
       "killers": [
-        "std/json:law:CursorAgreesWithGo"
+        "std/json:law:CursorAgreesWithGo",
+        "std/json:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -120,7 +127,8 @@
       "to": "\t\tif c.root && c.frames.Len() == 0 && i == c.s.Len() {",
       "rule": "settleText rejects whitespace-only inputs that had no root JSON value.",
       "killers": [
-        "std/json:law:CursorAgreesWithGo"
+        "std/json:law:CursorAgreesWithGo",
+        "std/json:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -917,6 +925,30 @@
           "std/json:law:JSON5PrintedFormsReadBack"
         ]
       }
+    },
+    {
+      "name": "json-recorded-u2029-unescaped",
+      "origin": "STD-JSON-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/json/native.ergo",
+      "decl": "appendQuotedBody",
+      "from": "\t\tif d.Rune == rune(0x2028) || d.Rune == rune(0x2029) {",
+      "to": "\t\tif d.Rune == rune(0x2028) {",
+      "rule": "A quoted string escapes U+2029 as it does U+2028, as Go's JSONAppendQuoted on the recorded inputs.",
+      "killers": [
+        "std/json:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "json-recorded-number-leading-zero",
+      "origin": "STD-JSON-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/json/native.ergo",
+      "decl": "isNumberBody",
+      "from": "\tif i < text.Len() && text[i] == '0' {",
+      "to": "\tif false && i < text.Len() && text[i] == '0' {",
+      "rule": "No digit follows a number's leading zero, as Go's JSONIsNumber on the recorded inputs.",
+      "killers": [
+        "std/json:law:AgreesWithRecordedGo"
+      ]
     }
   ]
 }
