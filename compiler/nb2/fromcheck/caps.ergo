@@ -1972,8 +1972,8 @@ func lawTakesItsOwner(pb mut Pb, pkg int, fn int, f expr.Fn, c capRef) bool fail
 // capsLawPassesOwner is whether a call in the body of the member law f of
 // package pkg, or in a function literal there, passes the owner capability
 // c: the type the checker gave what it calls (a function or method, a
-// generic one at the row argument the call binds, a function value) lists c
-// in its needs row, whatever the callee does with it. A helper may use c
+// generic one at the row argument the call binds, a function value) has c
+// in its row, whatever the callee does with it. A helper may use c
 // only in a function value it hands on (std/code's exchangeSwaps), which no
 // footprint charges to the law, and the call passes c all the same
 // (capArgs).
