@@ -3151,8 +3151,9 @@ func mutantsStageTestdata(scratchModuleDir string, moduleRoot string, dir string
 // MutantScratchStagesTheTestdataOfItsPackages: the scratch module a row's
 // killers run in holds every file of each package's testdata folder as is
 // (the asset an embed reads, a fixture module's ergo.mod in it), and the
-// module's other files (an asset outside testdata), besides its sources, so the package checks there as in the tree; dot
-// names and nested modules stay out.
+// module's other files (an asset outside testdata), besides its sources, so
+// the package checks there as in the tree; dot names and nested modules
+// stay out.
 law MutantScratchStagesTheTestdataOfItsPackages(asset string) {
 	let mem = fstest.NewMemory()
 	let paths = []string{"/ws/ergo.mod", "/ws/p/a.ergo", "/ws/p/testdata/asset.txt", "/ws/p/help/usage.txt", "/ws/p/testdata/fix/ergo.mod", "/ws/p/testdata/fix/main.ergo", "/ws/p/.hidden/x.ergo", "/ws/sub/ergo.mod", "/ws/sub/b.ergo"}
