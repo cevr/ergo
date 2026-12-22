@@ -1,5 +1,5 @@
 #!/bin/sh
-# build-ergo.sh [--only-stage0] | --seed | --verify-seed | --self-test
+# build-ergo.sh [--only-stage0 | --check-fixpoint] | --seed | --verify-seed | --self-test
 #
 # Builds the ergo binaries from this tree, staged beside their
 # destinations and replaced only when the new bytes differ, so an
@@ -9,8 +9,11 @@
 #
 #   bin/ergo       stage 0, ./cmd/ergo, by Go:
 #                  CGO_ENABLED=0 go build -trimpath -buildvcs=false
-#   bin/ergo-self  compiler/cmd/ergo, built by the fresh bin/ergo:
-#                  (cd compiler && ../bin/ergo build -o OUT ./cmd/ergo)
+#   bin/ergo-self  compiler/cmd/ergo, built with no Go: the native seed
+#                  (--seed below) builds stage 1 from this tree, stage 1
+#                  builds stage 2 from this tree, and stage 2 is kept, so
+#                  the tree's own compiler built it. The stages are
+#                  compiler/nb2/nb2fixpoint.sh's, with empty caches
 #   bin/unitjudge  compiler/cmd/unitjudge, the swarm unit judge, built by
 #                  the fresh bin/ergo:
 #                  (cd compiler && ../bin/ergo build -o OUT ./cmd/unitjudge)
@@ -18,10 +21,15 @@
 #                  by the fresh bin/ergo:
 #                  (cd compiler && ../bin/ergo build -o OUT ./cmd/landreach)
 #
-# Each build goes to bin/.ergo.tmp.$$ (resp. bin/.ergo-self.tmp.$$,
-# bin/.unitjudge.tmp.$$ and bin/.landreach.tmp.$$) and is moved onto its destination only when the
+# Each build goes to bin/.ergo.tmp.$$ (resp. bin/.unitjudge.tmp.$$,
+# bin/.landreach.tmp.$$ and s2 in the folder bin/.ergo-self.tmp.XXXXXX) and is moved onto its destination only when the
 # destination is absent or cmp -s reports different bytes; otherwise the
-# staged file is removed. --only-stage0 builds only bin/ergo.
+# staged file is removed. --only-stage0 builds only bin/ergo and reads no
+# seed. --check-fixpoint builds everything, and stage 3 with stage 2, and
+# fails, keeping the old bin/ergo-self, when stage 3 is not stage 2.
+#
+# With no native seed for this host the script refuses before it builds
+# anything: it never falls back to building bin/ergo-self by Go.
 #
 # BUILD_ERGO_ROOT and BUILD_ERGO_GO name the tree and the go command
 # (defaults: this script's repository root and "go"); --self-test uses
@@ -71,22 +79,30 @@ install_staged() {
 	if [ ! -f "$2" ] || ! cmp -s "$1" "$2"; then mv -f -- "$1" "$2"; else rm -f -- "$1"; fi
 }
 
-# build_both ROOT GO ONLY_STAGE0: the staged builds under ROOT.
+# build_self STAGES: $broot/bin/ergo-self is stage 2 of the seed's build of
+# the tree at $broot; with STAGES 3, stage 3 must be the same bytes.
+build_self() {
+	scratch=$(mktemp -d "$broot/bin/.ergo-self.tmp.XXXXXX")
+	(cd "$broot" && NB2FIXPOINT_ERGO="$seed_path" NB2FIXPOINT_DIR="$broot/compiler" NB2FIXPOINT_PKG=./cmd/ergo NB2FIXPOINT_STAGES="$1" sh compiler/nb2/nb2fixpoint.sh "$scratch")
+	install_staged "$scratch/s2" "$broot/bin/ergo-self"
+	remove_scratch
+}
+
+# build_both ROOT GO ONLY_STAGE0 STAGES: the staged builds under ROOT.
 build_both() {
-	broot=$1
+	broot=$(cd "$1" && pwd -P)
 	bgo=$2
+	if [ "$3" != 1 ]; then ensure_seed "$broot"; fi
 	mkdir -p "$broot/bin"
 	tmp0="$broot/bin/.ergo.tmp.$$"
-	tmp1="$broot/bin/.ergo-self.tmp.$$"
 	tmp2="$broot/bin/.unitjudge.tmp.$$"
 	tmp3="$broot/bin/.landreach.tmp.$$"
 	cleanup="$tmp0"
-	if [ "$3" = 1 ]; then cleanup="$tmp0"; else cleanup="$tmp0 $tmp1 $tmp2 $tmp3"; fi
+	if [ "$3" = 1 ]; then cleanup="$tmp0"; else cleanup="$tmp0 $tmp2 $tmp3"; fi
 	(cd "$broot" && CGO_ENABLED=0 "$bgo" build -trimpath -buildvcs=false -o "$tmp0" ./cmd/ergo)
 	install_staged "$tmp0" "$broot/bin/ergo"
 	if [ "$3" = 1 ]; then return 0; fi
-	(cd "$broot/compiler" && ../bin/ergo build -o "$tmp1" ./cmd/ergo)
-	install_staged "$tmp1" "$broot/bin/ergo-self"
+	build_self "$4"
 	(cd "$broot/compiler" && ../bin/ergo build -o "$tmp2" ./cmd/unitjudge)
 	install_staged "$tmp2" "$broot/bin/unitjudge"
 	(cd "$broot/compiler" && ../bin/ergo build -o "$tmp3" ./cmd/landreach)
@@ -149,6 +165,7 @@ read_native_lock() {
 		{ value[$1] = $2 }
 		END {
 			if (failed) exit 1
+			if (natives == 0) { print "toolchain/seed.lock names 0 native seeds, want 1: no stanza with \"built-by native\" and a \"sha256 " platform "\" line, so nothing builds bin/ergo-self on " platform "; bin/ergo alone needs no seed: sh scripts/build-ergo.sh --only-stage0" >"/dev/stderr"; exit 1 }
 			if (natives != 1) { print "toolchain/seed.lock names " natives + 0 " native seeds, want 1 (a stanza with \"built-by native\")" >"/dev/stderr"; exit 1 }
 			if (!("source" in value) || !("package" in value)) { print "toolchain/seed.lock: the native stanza lacks its source or package line" >"/dev/stderr"; exit 1 }
 			split(platform, p, "/")
@@ -187,7 +204,7 @@ keep_seed() {
 ensure_seed() {
 	platform=$(host_platform)
 	read_native_lock "$1" "$platform"
-	[ -n "$seed_sum" ] || seed_fail "toolchain/seed.lock has no $seed_name for $platform (no sha256 $platform line)"
+	[ -n "$seed_sum" ] || seed_fail "toolchain/seed.lock has no $seed_name for $platform: its \"built-by native\" stanza has no \"sha256 $platform\" line, so nothing builds bin/ergo-self on $platform; bin/ergo alone needs no seed: sh scripts/build-ergo.sh --only-stage0"
 	seed_dir=$(seed_cache_dir) || exit 1
 	seed_path=$seed_dir/$seed_sum
 	if [ -f "$seed_path" ] && [ "$(sha256_of "$seed_path")" = "$seed_sum" ]; then return 0; fi
@@ -255,7 +272,8 @@ self_test() {
 	trap 'rm -rf -- "$t"' EXIT
 	fake=$t/root
 	stubdir=$t/stub
-	mkdir -p "$fake/bin" "$fake/compiler/cmd/ergo" "$stubdir"
+	mkdir -p "$fake/bin" "$fake/compiler/cmd/ergo" "$fake/compiler/nb2" "$fake/std" "$fake/toolchain" "$stubdir"
+	cp "$root_default/compiler/nb2/nb2fixpoint.sh" "$fake/compiler/nb2/"
 
 	# Stub go: copies the prepared ergo stub to its -o output (so the
 	# stage-0 binary installed in fake/bin is itself a stub ergo), or
@@ -269,9 +287,11 @@ self_test() {
 	} >"$stubdir/go"
 	# Stub ergo (what the stub go installs as bin/ergo): on
 	# "build -o OUT PKG" writes $stubdir/self-bytes to OUT, or fails
-	# when $stubdir/ergo-fail exists.
+	# when $stubdir/ergo-fail exists. It refuses ./cmd/ergo: the Go route
+	# builds no bin/ergo-self.
 	{
 		printf '#!/bin/sh\n'
+		printf 'case " $* " in *" ./cmd/ergo "*) echo "stub ergo: asked for ./cmd/ergo" >&2; exit 4 ;; esac\n'
 		printf 'if [ -f "%s/ergo-fail" ]; then echo "stub ergo: refused" >&2; exit 3; fi\n' "$stubdir"
 		printf 'out=\nprev=\nfor a in "$@"; do if [ "$prev" = -o ]; then out=$a; fi; prev=$a; done\n'
 		printf '[ -n "$out" ] || exit 2\n'
@@ -280,8 +300,37 @@ self_test() {
 	chmod +x "$stubdir/go" "$stubdir/ergo-stub"
 	printf 'self-bytes-v1\n' >"$stubdir/self-bytes"
 
+	# Stub native compilers: an image names the source it was built from
+	# (made) and its builder's source (by). "build -o OUT ./cmd/ergo" writes
+	# the image of $stubdir/self-bytes; with $stubdir/drift, by grows at
+	# every stage, so no stage is a fixpoint; with $stubdir/ergo-fail it
+	# fails. The seed is the image of the source "seed".
+	cat >"$stubdir/image" <<'IMAGE'
+#!/bin/sh
+made='@MADE@'
+by='@BY@'
+stub='@STUB@'
+if [ -f "$stub/ergo-fail" ]; then echo 'stub native ergo: refused' >&2; exit 3; fi
+[ "$1" = build ] && [ "$2" = -o ] && [ "$4" = ./cmd/ergo ] && [ -d cmd/ergo ] && [ -d "$ERGO_STD" ] || exit 2
+if [ -f "$stub/drift" ]; then made=$made.$by; fi
+sed -e "/^made=/s,@MADE@,$(cat "$stub/self-bytes")," -e "/^by=/s,@BY@,$made," -e "/^stub=/s,@STUB@,$stub," "$stub/image" >"$3"
+chmod +x "$3"
+IMAGE
+	stub_image() { sed -e "/^made=/s,@MADE@,$1," -e "/^by=/s,@BY@,$2," -e "/^stub=/s,@STUB@,$stubdir," "$stubdir/image"; }
+	stub_image seed seed >"$t/native-seed"
+	native_lock() {
+		printf 'seed seed-t\nsource %040d\npackage ./compiler/cmd/ergo\nbuilt-by native\nsha256 %s %s\n' 0 "$1" "$(sha256_of "$t/native-seed")" >"$fake/toolchain/seed.lock"
+	}
+	native_lock "$(host_platform)"
+	# self_is SOURCE LABEL: bin/ergo-self is stage 2 of SOURCE, the image
+	# that SOURCE's own compiler (stage 1) built, not the seed's (stage 1).
+	self_is() {
+		stub_image "$1" "$1" >"$t/want-self"
+		cmp -s "$fake/bin/ergo-self" "$t/want-self" || self_test_fail "$2"
+	}
+
 	run() {
-		BUILD_ERGO_ROOT="$fake" BUILD_ERGO_GO="$stubdir/go" sh "$self" "$@" >"$t/run.log" 2>&1
+		BUILD_ERGO_ROOT="$fake" BUILD_ERGO_GO="$stubdir/go" ERGO_CACHE="$t/cache" ERGO_SEED_FILE="$t/native-seed" sh "$self" "$@" >"$t/run.log" 2>&1
 	}
 	# expect_ok / expect_fail LABEL: judge the last run.
 	expect_ok() {
@@ -293,12 +342,28 @@ self_test() {
 		[ "$r" != 0 ] || self_test_fail "$1"
 	}
 
+	# No native seed for this host: a build and --check-fixpoint refuse by
+	# the platform's name before they build anything, bin/ergo included.
+	no_seed() {
+		for arg in '' --check-fixpoint; do
+			set +e; run $arg; expect_fail "$1: accepted"
+			set -e
+			grep -q -F "$2" "$t/run.log" && grep -q -F -e "on $(host_platform); bin/ergo alone needs no seed: sh scripts/build-ergo.sh --only-stage0" "$t/run.log" || { cat "$t/run.log" >&2; self_test_fail "$1: the refusal does not name the platform, the stanza and the command"; }
+			[ -z "$(ls -A "$fake/bin")" ] || self_test_fail "$1: the refused build wrote $(ls -A "$fake/bin")"
+		done
+	}
+	native_lock plan9/mips
+	no_seed 'a lock with no native seed for this host' "has no \"sha256 $(host_platform)\" line"
+	sed '/^built-by/d' "$fake/toolchain/seed.lock" >"$t/lock" && cp "$t/lock" "$fake/toolchain/seed.lock"
+	no_seed 'a lock with no native seed' 'names 0 native seeds'
+	native_lock "$(host_platform)"
+
 	# First build installs all four binaries.
 	set +e; run; expect_ok 'first build failed'
 	set -e
 	[ -f "$fake/bin/ergo" ] && [ -f "$fake/bin/ergo-self" ] && [ -f "$fake/bin/unitjudge" ] && [ -f "$fake/bin/landreach" ] || self_test_fail 'first build did not install all four binaries'
 	cmp -s "$fake/bin/ergo" "$stubdir/ergo-stub" || self_test_fail 'bin/ergo is not the stage-0 output'
-	cmp -s "$fake/bin/ergo-self" "$stubdir/self-bytes" || self_test_fail 'bin/ergo-self is not the self-hosted output'
+	self_is self-bytes-v1 "bin/ergo-self is not stage 2 of the seed's build"
 	cmp -s "$fake/bin/unitjudge" "$stubdir/self-bytes" || self_test_fail 'bin/unitjudge is not the unit-judge output'
 	cmp -s "$fake/bin/landreach" "$stubdir/self-bytes" || self_test_fail 'bin/landreach is not the reach-check output'
 
@@ -318,7 +383,7 @@ self_test() {
 	printf 'self-bytes-v2\n' >"$stubdir/self-bytes"
 	set +e; run; expect_ok 'changed rebuild failed'
 	set -e
-	cmp -s "$fake/bin/ergo-self" "$stubdir/self-bytes" || self_test_fail 'changed rebuild did not replace bin/ergo-self'
+	self_is self-bytes-v2 'changed rebuild did not replace bin/ergo-self'
 	cmp -s "$fake/bin/unitjudge" "$stubdir/self-bytes" || self_test_fail 'changed rebuild did not replace bin/unitjudge'
 	cmp -s "$fake/bin/landreach" "$stubdir/self-bytes" || self_test_fail 'changed rebuild did not replace bin/landreach'
 
@@ -326,7 +391,7 @@ self_test() {
 	: >"$stubdir/go-fail"
 	set +e; run; expect_fail 'failing stub go was accepted'
 	set -e
-	cmp -s "$fake/bin/ergo-self" "$stubdir/self-bytes" || self_test_fail 'failed stage-0 build changed bin/ergo-self'
+	self_is self-bytes-v2 'failed stage-0 build changed bin/ergo-self'
 	cmp -s "$fake/bin/unitjudge" "$stubdir/self-bytes" || self_test_fail 'failed stage-0 build changed bin/unitjudge'
 	cmp -s "$fake/bin/landreach" "$stubdir/self-bytes" || self_test_fail 'failed stage-0 build changed bin/landreach'
 	rm -f "$stubdir/go-fail"
@@ -337,26 +402,46 @@ self_test() {
 	set +e; run; expect_fail 'failing stub ergo was accepted'
 	set -e
 	printf 'self-bytes-v2\n' >"$t/want"
-	cmp -s "$fake/bin/ergo-self" "$t/want" || self_test_fail 'failed self-hosted build changed bin/ergo-self'
+	self_is self-bytes-v2 'failed self-hosted build changed bin/ergo-self'
 	cmp -s "$fake/bin/unitjudge" "$t/want" || self_test_fail 'failed self-hosted build changed bin/unitjudge'
 	cmp -s "$fake/bin/landreach" "$t/want" || self_test_fail 'failed self-hosted build changed bin/landreach'
 	rm -f "$stubdir/ergo-fail"
+	[ -z "$(ls -A "$fake/bin" | grep '^\.')" ] || self_test_fail "a failed build left $(ls -A "$fake/bin")"
+
+	# --check-fixpoint refuses a stage 3 that is not stage 2 and keeps the
+	# old bin/ergo-self; a plain build does not look at stage 3; a fixpoint
+	# passes and says so.
+	: >"$stubdir/drift"
+	set +e; run --check-fixpoint; expect_fail '--check-fixpoint accepted a stage 3 that is not stage 2'
+	set -e
+	grep -q '^fixpoint: stage 2 differs from stage 3' "$t/run.log" || { cat "$t/run.log" >&2; self_test_fail '--check-fixpoint does not name the differing stages'; }
+	self_is self-bytes-v2 'a build that is no fixpoint changed bin/ergo-self'
+	set +e; run; expect_ok 'a plain build failed for its stage 3'
+	set -e
+	rm -f "$stubdir/drift"
+	printf 'self-bytes-v2\n' >"$stubdir/self-bytes"
+	set +e; run --check-fixpoint; expect_ok '--check-fixpoint refused a fixpoint'
+	set -e
+	grep -q '^fixpoint: ok (stage2 == stage3, ' "$t/run.log" || self_test_fail '--check-fixpoint did not build stage 3'
+	self_is self-bytes-v2 '--check-fixpoint did not keep stage 2'
+	set +e; run --only-stage0 --check-fixpoint; expect_fail '--only-stage0 --check-fixpoint was accepted'
+	set -e
 
 	# --only-stage0 builds bin/ergo and does not touch bin/ergo-self,
 	# bin/unitjudge or bin/landreach.
 	printf 'self-bytes-v9\n' >"$stubdir/self-bytes"
 	set +e; run --only-stage0; expect_ok '--only-stage0 build failed'
 	set -e
-	cmp -s "$fake/bin/ergo-self" "$t/want" || self_test_fail '--only-stage0 touched bin/ergo-self'
+	self_is self-bytes-v2 '--only-stage0 touched bin/ergo-self'
 	cmp -s "$fake/bin/unitjudge" "$t/want" || self_test_fail '--only-stage0 touched bin/unitjudge'
 	cmp -s "$fake/bin/landreach" "$t/want" || self_test_fail '--only-stage0 touched bin/landreach'
 
-	# A plain build reads no seed: it runs over a lock that is no lock, and
+	# --only-stage0 reads no seed: it runs over a lock that is no lock, and
 	# makes no seed cache.
-	mkdir -p "$fake/toolchain"
 	echo 'not a lock' >"$fake/toolchain/seed.lock"
-	(ERGO_CACHE=$t/unused && export ERGO_CACHE && run) || { cat "$t/run.log" >&2; self_test_fail 'a plain build read the seed lock'; }
-	[ ! -e "$t/unused" ] || self_test_fail 'a plain build touched the seed cache'
+	rm -rf -- "$t/cache"
+	run --only-stage0 || { cat "$t/run.log" >&2; self_test_fail '--only-stage0 read the seed lock'; }
+	[ ! -e "$t/cache" ] || self_test_fail '--only-stage0 touched the seed cache'
 
 	self_test_seed
 	echo 'self-test: ok'
@@ -508,14 +593,17 @@ self_test_seed() {
 }
 
 only_stage0=0
+stages=2
 for arg in "$@"; do
 	case $arg in
 	--self-test) self_test; exit 0 ;;
 	--only-stage0) only_stage0=1 ;;
+	--check-fixpoint) stages=3 ;;
 	--seed) ensure_seed "${BUILD_ERGO_ROOT:-$root_default}"; echo "$seed_path"; exit 0 ;;
 	--verify-seed) verify_seed "${BUILD_ERGO_ROOT:-$root_default}"; exit 0 ;;
 	*) echo "build-ergo.sh: unknown argument: $arg" >&2; exit 2 ;;
 	esac
 done
 
-build_both "${BUILD_ERGO_ROOT:-$root_default}" "${BUILD_ERGO_GO:-go}" "$only_stage0"
+if [ "$only_stage0$stages" = 13 ]; then echo 'build-ergo.sh: --only-stage0 builds no bin/ergo-self for --check-fixpoint to check' >&2; exit 2; fi
+build_both "${BUILD_ERGO_ROOT:-$root_default}" "${BUILD_ERGO_GO:-go}" "$only_stage0" "$stages"

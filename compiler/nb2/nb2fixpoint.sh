@@ -20,6 +20,9 @@
 # store's reference path); ERGO_CACHE_MAX only caps the store and names no
 # location. It also passes --fresh when the tool's own `build --help` names
 # it, so a stage answers from no store an earlier stage left.
+# NB2FIXPOINT_STAGES=2 ends the run after stage 2 and compares nothing:
+# scripts/build-ergo.sh builds bin/ergo-self so, with the native seed as
+# NB2FIXPOINT_ERGO, and leaves it out for --check-fixpoint.
 # "nb2fixpoint.sh --self-test" proves the five outcomes on stub compilers
 # and builds nothing real. Run from the repository root.
 set -e
@@ -85,6 +88,8 @@ out=${1:?usage: nb2fixpoint.sh OUT | nb2fixpoint.sh --self-test}
 case $out in /*) ;; *) out=$root/$out ;; esac
 dir=${NB2FIXPOINT_DIR:-$root/compiler}
 pkg=${NB2FIXPOINT_PKG:-./cmd/ergo-nb2}
+stages=${NB2FIXPOINT_STAGES:-3}
+case $stages in 2 | 3) ;; *) echo "fixpoint: NB2FIXPOINT_STAGES is 2 or 3, not $stages"; exit 1 ;; esac
 mkdir -p "$out"
 
 # The stage caches are scratch: remove them on every exit, making the IR
@@ -128,6 +133,10 @@ stage() {
 
 stage 1 "${NB2FIXPOINT_ERGO:-$root/bin/ergo}"
 stage 2 "$out/s1"
+if [ "$stages" = 2 ]; then
+	echo "fixpoint: stage 2 built, stage 3 not asked for (NB2FIXPOINT_STAGES=2)"
+	exit 0
+fi
 stage 3 "$out/s2"
 set +e
 d=$(cmp "$out/s2" "$out/s3" 2>&1)

@@ -1762,7 +1762,7 @@ c43_seed() {
     srand(s); k = 1 + int(rand() * 5)
     for (i = 1; i <= k; i++) {
       e = 0; if (s == 1 || rand() < 0.4) e = 1 + int(rand() * 3)
-      fx = (i == 2 && s % 2 == 1) ? ": nb2fixpoint.sh; " : ""
+      fx = (i == 2 && s % 2 == 1) ? ": build-ergo.sh --check-fixpoint; " : ""
       printf "%secho s%d.L%d >>\"$LAND_DRY_ROOT/ran-43\"; exit %d\n", fx, s, i, e
     } }' >"$d/lines"
   sed -n 's/.*echo \(s[0-9]*\.L[0-9]*\) .*/\1/p' "$d/lines" | sort >"$d/want.ran"
@@ -1805,7 +1805,7 @@ c43_seed() {
     c43_why="$(grep -c . "$fb/consumed") box failure(s) drawn, $(grep -c '^BOX-RETRY ' "$T/logs/gd43b$s.log") BOX-RETRY line(s)"
   elif ! grep -q '^create ' "$fb/calls"; then
     c43_why='LAND_VERIFY_BOXES=3 made no box'
-  elif grep -q nb2fixpoint.sh "$d/lines" && ! grep -q -- '^create .*--vcpus 16' "$fb/calls"; then
+  elif grep -q -e 'build-ergo.sh --check-fixpoint' "$d/lines" && ! grep -q -- '^create .*--vcpus 16' "$fb/calls"; then
     c43_why="nb2fixpoint's box was not made large"
   elif [ -n "$(ls "$fb/boxes")" ]; then
     c43_why="boxes are left: $(ls "$fb/boxes" | tr '\n' ' ')"

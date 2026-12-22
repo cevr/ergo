@@ -1124,17 +1124,18 @@ lander_agree() {
   vline "$a" bounded env GOMAXPROCS=4 NB2AGREE_ORACLE=record timeout "$AGREE_TIMEOUT" sh compiler/nb2/nb2agree.sh "${TMPDIR:-/tmp}/nb2agree-g$G"
 }
 
-# lander_fixpoint runs nb2fixpoint after nb2agree, on its trigger: ergo-nb2
-# built by the Go route, then by itself twice, and stage 2 must equal stage 3
-# (NB-7a), so a head that makes the native self-build fail or drift is red.
+# lander_fixpoint runs nb2fixpoint after nb2agree, on its trigger: the CLI
+# built by the native seed, then by itself twice, and stage 2 (which is
+# bin/ergo-self) must equal stage 3 (NB-7a), so a head that makes the native
+# self-build fail or drift is red.
 lander_fixpoint() {
   native_changed || return 0
-  a='GOMAXPROCS=4 sh compiler/nb2/nb2fixpoint.sh (compiler/nb2, std, or front/runtime touched)'
+  a='GOMAXPROCS=4 sh scripts/build-ergo.sh --check-fixpoint (nb2fixpoint: compiler/nb2, std, or front/runtime touched)'
   if [ "$TOOLS" = skip ]; then
     echo "-- $a (skipped: LAND_TOOLS=skip)"
     return 0
   fi
-  vline "$a" bounded env GOMAXPROCS=4 timeout "$FIXPOINT_TIMEOUT" sh compiler/nb2/nb2fixpoint.sh "${TMPDIR:-/tmp}/nb2fixpoint-g$G"
+  vline "$a" bounded env GOMAXPROCS=4 timeout "$FIXPOINT_TIMEOUT" sh scripts/build-ergo.sh --check-fixpoint
 }
 
 # verify_lines runs the Light verify's lines in their order; light_verify
@@ -1242,7 +1243,7 @@ lbx_collect() {
   echo "$LBX_MARK$LBX_N"
   [ "$1" = bounded ] || return 0
   printf '%s\n' "$*" | grep -a -o -E 'timeout [0-9]+' | awk '$2 > m { m = $2 } END { print (m > 0 ? m : 600) + 600 }' >"$lc.tl"
-  case $(cat "$lc.name" "$lc.argv") in *nb2fixpoint.sh*) : >"$lc.big" ;; esac
+  case $(cat "$lc.name" "$lc.argv") in *--check-fixpoint*) : >"$lc.big" ;; esac
   if lbx_stays "$lc"; then
     [ "$VERIFY_STOP" = 1 ] || echo "$LBX_N" >>"$LBX/here.list"
     return 0
