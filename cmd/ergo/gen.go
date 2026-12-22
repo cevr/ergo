@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/cevr/ergo/internal/apigen"
-	"github.com/cevr/ergo/internal/cligen"
 	"github.com/cevr/ergo/internal/genmark"
 	"github.com/cevr/ergo/internal/llmgen"
 	"github.com/cevr/ergo/internal/mcpgen"
@@ -23,7 +22,6 @@ import (
 
 const genHelp = "usage: ergo gen api [--check] DIR.OPTYPE\n" +
 	"       ergo gen rpc [--check] DIR.OPTYPE\n" +
-	"       ergo gen cli [--check] DIR.OPTYPE\n" +
 	"       ergo gen mcp [--check] DIR.OPTYPE\n" +
 	"       ergo gen llm [--check] DIR.OPTYPE\n" +
 	"       ergo gen fleet [--check] DIR.OPTYPE\n" +
@@ -33,13 +31,12 @@ const genHelp = "usage: ergo gen api [--check] DIR.OPTYPE\n" +
 	"operation type as data (Request, Op, Reply, Failure, Outcome), Call, the\n" +
 	"one dispatch, Client, a provider over any way to send a Request, and the\n" +
 	"laws CallIsTheOperation and ClientIsCall. Each transport below is\n" +
-	"written over it, and writes it too: ergo gen rpc, cli, mcp and llm\n" +
+	"written over it, and writes it too: ergo gen rpc, mcp and llm\n" +
 	"write the hub beside their own package, and --check checks both.\n\n" +
 	"ergo gen rpc writes the Effect RPC server and client: Ergo source over\n" +
 	"std rpc in DIR/<pkg>rpc/ (wire.ergo, server.ergo, client.ergo).\n\n" +
-	"ergo gen cli writes its command line: Ergo source over std flag in\n" +
-	"DIR/<pkg>cli/cli.ergo, a command per operation, Parse, Print, the law\n" +
-	"ArgsRoundTrip and Run (docs/spec/api.md, ergo gen cli).\n\n" +
+	"ergo gen cli, the command line, is bin/ergo-self's (docs/spec/api.md,\n" +
+	"ergo gen cli): bin/ergo-self gen cli DIR.OPTYPE.\n\n" +
 	"ergo gen mcp writes its Model Context Protocol tools: Ergo source over\n" +
 	"module mcp in DIR/<pkg>mcp/mcp.ergo, a tool per operation with the JSON\n" +
 	"schema of its arguments, Call, Arguments, Answer, Tools and the laws\n" +
@@ -72,12 +69,12 @@ const genHelp = "usage: ergo gen api [--check] DIR.OPTYPE\n" +
 	"invalid invocation.\n"
 
 // genCommand is `ergo gen api [--check] DIR.OPTYPE` (AF0), and over its hub
-// `ergo gen rpc` (R1), `ergo gen cli` (AP1), `ergo gen mcp` (AP3) and `ergo gen
+// `ergo gen rpc` (R1), `ergo gen mcp` (AP3) and `ergo gen
 // llm` (wf10 L7); and
 // `ergo gen schema [--check] DIR.TYPE` (wf10 JS0), a wire type's schema.
 func genCommand(args []string) error {
-	if len(args) == 0 || (args[0] != "api" && args[0] != "rpc" && args[0] != "cli" && args[0] != "mcp" && args[0] != "llm" && args[0] != "fleet" && args[0] != "schema") {
-		return usageError{message: "ergo gen writes an operation type's hub or its RPC, CLI, MCP, model-tool or fleet glue, or a type's JSON schema: ergo gen api|rpc|cli|mcp|llm|fleet [--check] DIR.OPTYPE, ergo gen schema [--check] DIR.TYPE"}
+	if len(args) == 0 || (args[0] != "api" && args[0] != "rpc" && args[0] != "mcp" && args[0] != "llm" && args[0] != "fleet" && args[0] != "schema") {
+		return usageError{message: "ergo gen writes an operation type's hub or its RPC, MCP, model-tool or fleet glue, or a type's JSON schema: ergo gen api|rpc|mcp|llm|fleet [--check] DIR.OPTYPE, ergo gen schema [--check] DIR.TYPE; its command line is bin/ergo-self gen cli DIR.OPTYPE"}
 	}
 	kind := args[0]
 	name := "ergo gen " + kind
@@ -138,7 +135,7 @@ func genCommand(args []string) error {
 
 // genFiles is what `ergo gen KIND` writes now for the operation type
 // opName of the checked package pkg in dir, whose import path is path:
-// the hub, a type's schema for schema, and for rpc, cli, mcp and llm the
+// the hub, a type's schema for schema, and for rpc, mcp and llm the
 // kind package written over the hub. A transport writes the hub it names,
 // so no order of gen commands can leave it naming a missing or stale one.
 func genFiles(kind string, pkg *check.Package, dir, path, opName string) ([]rpcgen.Files, error) {
@@ -161,8 +158,6 @@ func genFiles(kind string, pkg *check.Package, dir, path, opName string) ([]rpcg
 	switch kind {
 	case "rpc":
 		out, err = rpcgen.Generate(pkg, path, opName, apiPath)
-	case "cli":
-		out, err = cligen.Generate(pkg, path, opName, apiPath)
 	case "llm":
 		out, err = llmgen.Generate(pkg, path, opName, apiPath)
 	case "fleet":

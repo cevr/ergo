@@ -1,44 +1,61 @@
 cli commitment-add -actor string | input.Actor (string) (required)
 cli commitment-add -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli commitment-add -id string | input.ID (string) (required)
+cli commitment-add -json | print the answer or the failure as JSON
 cli commitment-add -kind string | input.Kind (string) (required)
 cli commitment-add -meta string | input.Meta (json.Optional[string]) (optional)
-cli commitment-add -refs-json string | input.Refs ([]string, as JSON) (optional)
+cli commitment-add -refs-json string | Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read. ([]string, as JSON) (optional)
 cli commitment-add -repo string | input.Repo (json.Optional[string]) (optional)
 cli commitment-add -run string | input.Run (json.Optional[string]) (optional)
 cli commitment-add -title string | input.Title (string) (required)
+cli commitment-add -yes | answer every question yes
 cli commitment-assign -actor string | input.Actor (string) (required)
 cli commitment-assign -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli commitment-assign -id string | input.ID (string) (required)
+cli commitment-assign -json | print the answer or the failure as JSON
 cli commitment-assign -lane string | input.Lane (string) (required)
 cli commitment-assign -owner string | input.Owner (string) (required)
+cli commitment-assign -yes | answer every question yes
 cli commitment-decide -actor string | input.Actor (string) (required)
-cli commitment-decide -close string | input.Close (json.Optional[string]) (optional)
+cli commitment-decide -close string | Close is how the commitment ends: done, covered, superseded, duplicate or dropped; required. (optional)
 cli commitment-decide -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli commitment-decide -id string | input.ID (string) (required)
+cli commitment-decide -json | print the answer or the failure as JSON
 cli commitment-decide -note string | input.Note (string) (required)
 cli commitment-decide -withdraw | input.Withdraw (bool)
+cli commitment-decide -yes | answer every question yes
 cli commitment-land -actor string | input.Actor (string) (required)
 cli commitment-land -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli commitment-land -id string | input.ID (string) (required)
+cli commitment-land -json | print the answer or the failure as JSON
 cli commitment-land -landed-sha string | input.LandedSHA (string) (required)
+cli commitment-land -yes | answer every question yes
+cli commitment-list -json | print the answer or the failure as JSON
 cli commitment-list -owner string | input.Owner (json.Optional[string]) (optional)
-cli commitment-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli commitment-list -repo string | Repo is the project shown; the caller's (--cwd, else the working directory) when absent. (optional)
 cli commitment-list -status string | input.Status (json.Optional[string]) (optional)
+cli commitment-list -yes | answer every question yes
 cli commitment-release -actor string | input.Actor (string) (required)
 cli commitment-release -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli commitment-release -id string | input.ID (string) (required)
+cli commitment-release -json | print the answer or the failure as JSON
 cli commitment-release -why string | input.Why (string) (required)
+cli commitment-release -yes | answer every question yes
 cli commitment-reopen -actor string | input.Actor (string) (required)
 cli commitment-reopen -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli commitment-reopen -id string | input.ID (string) (required)
+cli commitment-reopen -json | print the answer or the failure as JSON
 cli commitment-reopen -why string | input.Why (string) (required)
+cli commitment-reopen -yes | answer every question yes
 cli commitment-set -actor string | input.Actor (string) (required)
 cli commitment-set -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli commitment-set -id string | input.ID (string) (required)
+cli commitment-set -json | print the answer or the failure as JSON
 cli commitment-set -meta string | input.Meta (json.Optional[string]) (optional)
 cli commitment-set -title string | input.Title (json.Optional[string]) (optional)
+cli commitment-set -yes | answer every question yes
 cli decision-list -category string | input.Category (json.Optional[string]) (optional)
+cli decision-list -json | print the answer or the failure as JSON
 cli decision-list -limit int | input.Limit (json.Optional[int]) (optional)
 cli decision-list -offset int | input.Offset (json.Optional[int]) (optional)
 cli decision-list -repo string | input.Repo (json.Optional[string]) (optional)
@@ -46,14 +63,16 @@ cli decision-list -run string | input.Run (json.Optional[string]) (optional)
 cli decision-list -scope string | input.Scope (json.Optional[string]) (optional)
 cli decision-list -status string | input.Status (json.Optional[string]) (optional)
 cli decision-list -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli decision-list -yes | answer every question yes
 cli decision-record -actor string | input.Actor (string) (required)
 cli decision-record -body string | input.Body (string) (required)
 cli decision-record -category string | input.Category (string) (required)
 cli decision-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli decision-record -created-at string | input.CreatedAt (json.Optional[string]) (optional)
 cli decision-record -id string | input.ID (string) (required)
+cli decision-record -json | print the answer or the failure as JSON
 cli decision-record -owner string | input.Owner (json.Optional[string]) (optional)
-cli decision-record -refs-json string | input.Refs ([]string, as JSON) (optional)
+cli decision-record -refs-json string | Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read. ([]string, as JSON) (optional)
 cli decision-record -repo string | input.Repo (string) (required)
 cli decision-record -review-by string | input.ReviewBy (json.Optional[string]) (optional)
 cli decision-record -run string | input.Run (string) (required)
@@ -62,25 +81,35 @@ cli decision-record -status string | input.Status (json.Optional[string]) (optio
 cli decision-record -supersedes string | input.Supersedes (json.Optional[string]) (optional)
 cli decision-record -title string | input.Title (string) (required)
 cli decision-record -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli decision-record -yes | answer every question yes
+cli doc-get -json | print the answer or the failure as JSON
 cli doc-get -name string | input.Name (string) (required)
-cli doc-get -repo string | input.Repo (json.Optional[string]) (optional)
+cli doc-get -repo string | Repo is the project; the caller's (--cwd, else the working directory) when absent. (optional)
 cli doc-get -revision int | input.Revision (json.Optional[int]) (optional)
 cli doc-get -run string | input.Run (string) (required)
 cli doc-get -unit string | input.Unit (json.Optional[string]) (optional)
-cli doc-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli doc-get -yes | answer every question yes
+cli doc-list -json | print the answer or the failure as JSON
+cli doc-list -repo string | Repo is the project shown; the caller's (--cwd, else the working directory) when absent. (optional)
 cli doc-list -run string | input.Run (json.Optional[string]) (optional)
 cli doc-list -unit string | input.Unit (json.Optional[string]) (optional)
+cli doc-list -yes | answer every question yes
 cli doc-put -actor string | input.Actor (string) (required)
 cli doc-put -body string | input.Body (string) (required)
 cli doc-put -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli doc-put -json | print the answer or the failure as JSON
 cli doc-put -name string | input.Name (string) (required)
-cli doc-put -repo string | input.Repo (json.Optional[string]) (optional)
+cli doc-put -repo string | Repo is the project; the caller's (--cwd, else the working directory) when absent. (optional)
 cli doc-put -run string | input.Run (string) (required)
-cli doc-put -unit string | input.Unit (json.Optional[string]) (optional)
-cli dock -repo string | input.Repo (json.Optional[string]) (optional)
+cli doc-put -unit string | Unit is the unit the document belongs to; absent for the run's own. (optional)
+cli doc-put -yes | answer every question yes
+cli dock -json | print the answer or the failure as JSON
+cli dock -repo string | Repo is the project shown; the caller's (--cwd, else the working directory) when absent. (optional)
 cli dock -run string | input.Run (json.Optional[string]) (optional)
+cli dock -yes | answer every question yes
 cli edge-add -actor string | input.Actor (string) (required)
 cli edge-add -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli edge-add -json | print the answer or the failure as JSON
 cli edge-add -next string | input.Next (string) (required)
 cli edge-add -on string | input.On (string) (required)
 cli edge-add -ref string | input.Ref (string) (required)
@@ -89,17 +118,23 @@ cli edge-add -run string | input.Run (string) (required)
 cli edge-add -subject string | input.Subject (string) (required)
 cli edge-add -until string | input.Until (json.Optional[string]) (optional)
 cli edge-add -why string | input.Why (string) (required)
+cli edge-add -yes | answer every question yes
+cli edge-list -json | print the answer or the failure as JSON
 cli edge-list -open-json string | input.Open (bool, as JSON) (optional)
 cli edge-list -repo string | input.Repo (string) (required)
 cli edge-list -run string | input.Run (string) (required)
 cli edge-list -subject string | input.Subject (json.Optional[string]) (optional)
+cli edge-list -yes | answer every question yes
 cli edge-meet -actor string | input.Actor (string) (required)
 cli edge-meet -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli edge-meet -json | print the answer or the failure as JSON
 cli edge-meet -on string | input.On (string) (required)
 cli edge-meet -ref string | input.Ref (string) (required)
 cli edge-meet -repo string | input.Repo (string) (required)
 cli edge-meet -run string | input.Run (string) (required)
+cli edge-meet -yes | answer every question yes
 cli event-log -actor string | input.Actor (json.Optional[string]) (optional)
+cli event-log -json | print the answer or the failure as JSON
 cli event-log -kind string | input.Kind (json.Optional[string]) (optional)
 cli event-log -limit int | input.Limit (json.Optional[int]) (optional)
 cli event-log -offset int | input.Offset (json.Optional[int]) (optional)
@@ -107,15 +142,19 @@ cli event-log -order string | input.Order (json.Optional[string]) (optional)
 cli event-log -repo string | input.Repo (json.Optional[string]) (optional)
 cli event-log -run string | input.Run (json.Optional[string]) (optional)
 cli event-log -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli event-log -yes | answer every question yes
 cli event-record -actor string | input.Actor (string) (required)
 cli event-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli event-record -created-at string | input.CreatedAt (json.Optional[string]) (optional)
+cli event-record -json | print the answer or the failure as JSON
 cli event-record -kind string | input.Kind (string) (required)
 cli event-record -repo string | input.Repo (string) (required)
 cli event-record -run string | input.Run (string) (required)
 cli event-record -source-key string | input.SourceKey (json.Optional[string]) (optional)
 cli event-record -summary string | input.Summary (string) (required)
 cli event-record -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli event-record -yes | answer every question yes
+cli events-since -json | print the answer or the failure as JSON
 cli events-since -kind string | input.Kind (json.Optional[string]) (optional)
 cli events-since -limit int | input.Limit (json.Optional[int]) (optional)
 cli events-since -repo string | input.Repo (json.Optional[string]) (optional)
@@ -123,11 +162,13 @@ cli events-since -run string | input.Run (json.Optional[string]) (optional)
 cli events-since -since int | input.Since (json.Optional[int]) (optional)
 cli events-since -source string | input.Source (json.Optional[string]) (optional)
 cli events-since -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli events-since -yes | answer every question yes
 cli hand-back-record -actor string | input.Actor (string) (required)
 cli hand-back-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli hand-back-record -document string | input.Document (string) (required)
 cli hand-back-record -head string | input.Head (json.Optional[string]) (optional)
-cli hand-back-record -refs-json string | input.Refs ([]string, as JSON) (optional)
+cli hand-back-record -json | print the answer or the failure as JSON
+cli hand-back-record -refs-json string | Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read. ([]string, as JSON) (optional)
 cli hand-back-record -repo string | input.Repo (string) (required)
 cli hand-back-record -role string | input.Role (string) (required)
 cli hand-back-record -round int | input.Round (int) (required)
@@ -135,8 +176,10 @@ cli hand-back-record -run string | input.Run (string) (required)
 cli hand-back-record -session string | input.Session (json.Optional[string]) (optional)
 cli hand-back-record -unit string | input.Unit (string) (required)
 cli hand-back-record -verdict string | input.Verdict (string) (required)
+cli hand-back-record -yes | answer every question yes
 cli hand-back-route -actor string | input.Actor (string) (required)
 cli hand-back-route -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli hand-back-route -json | print the answer or the failure as JSON
 cli hand-back-route -reject | input.Reject (bool)
 cli hand-back-route -repo string | input.Repo (string) (required)
 cli hand-back-route -role string | input.Role (string) (required)
@@ -144,9 +187,13 @@ cli hand-back-route -round int | input.Round (int) (required)
 cli hand-back-route -run string | input.Run (string) (required)
 cli hand-back-route -unit string | input.Unit (string) (required)
 cli hand-back-route -why string | input.Why (json.Optional[string]) (optional)
+cli hand-back-route -yes | answer every question yes
 cli host-processes -comm string | input.Comm (json.Optional[string]) (optional)
+cli host-processes -json | print the answer or the failure as JSON
 cli host-processes -limit int | input.Limit (json.Optional[int]) (optional)
 cli host-processes -pid int | input.PID (json.Optional[int]) (optional)
+cli host-processes -yes | answer every question yes
+cli host-readiness -json | print the answer or the failure as JSON
 cli host-readiness -max-disk-pct string | input.MaxDiskPct (json.Optional[string]) (optional)
 cli host-readiness -max-load string | input.MaxLoad (json.Optional[string]) (optional)
 cli host-readiness -min-mem-gi-b string | input.MinMemGiB (json.Optional[string]) (optional)
@@ -155,60 +202,81 @@ cli host-readiness -recovery-max-disk-pct string | input.RecoveryMaxDiskPct (jso
 cli host-readiness -recovery-max-load string | input.RecoveryMaxLoad (json.Optional[string]) (optional)
 cli host-readiness -recovery-min-mem-gi-b string | input.RecoveryMinMemGiB (json.Optional[string]) (optional)
 cli host-readiness -volume string | input.Volume (json.Optional[string]) (optional)
+cli host-readiness -yes | answer every question yes
+cli host-status -json | print the answer or the failure as JSON
 cli host-status -volumes string | input.Volumes ([]string) (repeated)
+cli host-status -yes | answer every question yes
 cli import-plan -actor string | input.Actor (string) (required)
 cli import-plan -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli import-plan -json | print the answer or the failure as JSON
 cli import-plan -repo string | input.Repo (string) (required)
 cli import-plan -run string | input.Run (string) (required)
 cli import-plan -text string | input.Text (string) (required)
+cli import-plan -yes | answer every question yes
 cli land-queue-add -actor string | input.Actor (string) (required)
 cli land-queue-add -branch string | input.Branch (string) (required)
 cli land-queue-add -checks string | input.Checks ([]string) (repeated)
 cli land-queue-add -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli land-queue-add -head string | input.Head (string) (required)
-cli land-queue-add -repo string | input.Repo (json.Optional[string]) (optional)
+cli land-queue-add -json | print the answer or the failure as JSON
+cli land-queue-add -repo string | Repo is the project; the caller's (--cwd, else the working directory) when absent. (optional)
 cli land-queue-add -run string | input.Run (string) (required)
 cli land-queue-add -what string | input.What (string) (required)
-cli land-queue-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli land-queue-add -yes | answer every question yes
+cli land-queue-list -json | print the answer or the failure as JSON
+cli land-queue-list -repo string | Repo is the project shown; the caller's (--cwd, else the working directory) when absent. (optional)
 cli land-queue-list -state string | input.State (json.Optional[string]) (optional)
+cli land-queue-list -yes | answer every question yes
 cli land-queue-set -actor string | input.Actor (string) (required)
 cli land-queue-set -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli land-queue-set -head string | input.Head (string) (required)
+cli land-queue-set -json | print the answer or the failure as JSON
 cli land-queue-set -landing int | input.Landing (json.Optional[int]) (optional)
-cli land-queue-set -repo string | input.Repo (json.Optional[string]) (optional)
+cli land-queue-set -repo string | Repo is the project; the caller's (--cwd, else the working directory) when absent. (optional)
 cli land-queue-set -state string | input.State (string) (required)
 cli land-queue-set -why string | input.Why (json.Optional[string]) (optional)
+cli land-queue-set -yes | answer every question yes
 cli landing-begin -actor string | input.Actor (string) (required)
 cli landing-begin -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli landing-begin -expected-head string | input.ExpectedHead (string) (required)
-cli landing-begin -heads-json string | input.Heads ([]string, as JSON) (optional)
-cli landing-begin -landing-number int | input.LandingNumber (json.Optional[int]) (optional)
+cli landing-begin -heads-json string | Heads are queued heads of the project this landing takes into landing LandingNumber. ([]string, as JSON) (optional)
+cli landing-begin -json | print the answer or the failure as JSON
+cli landing-begin -landing-number int | LandingNumber is the landing the taken heads enter; required with Heads. (optional)
 cli landing-begin -lifetime-seconds int | input.LifetimeSeconds (int) (required)
 cli landing-begin -repo string | input.Repo (string) (required)
 cli landing-begin -run string | input.Run (string) (required)
+cli landing-begin -yes | answer every question yes
 cli landing-end -actor string | input.Actor (string) (required)
 cli landing-end -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli landing-end -json | print the answer or the failure as JSON
 cli landing-end -new-head string | input.NewHead (string) (required)
 cli landing-end -repo string | input.Repo (string) (required)
 cli landing-end -run string | input.Run (string) (required)
+cli landing-end -yes | answer every question yes
+cli landing-list -json | print the answer or the failure as JSON
 cli landing-list -limit int | input.Limit (json.Optional[int]) (optional)
 cli landing-list -offset int | input.Offset (json.Optional[int]) (optional)
 cli landing-list -repo string | input.Repo (json.Optional[string]) (optional)
 cli landing-list -run string | input.Run (json.Optional[string]) (optional)
+cli landing-list -yes | answer every question yes
 cli landing-record -actor string | input.Actor (string) (required)
 cli landing-record -base-head string | input.BaseHead (json.Optional[string]) (optional)
 cli landing-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli landing-record -coverage string | input.Coverage (json.Optional[string]) (optional)
 cli landing-record -group-id string | input.GroupID (string) (required)
 cli landing-record -head string | input.Head (string) (required)
+cli landing-record -json | print the answer or the failure as JSON
 cli landing-record -landed-at string | input.LandedAt (json.Optional[string]) (optional)
-cli landing-record -landing-number int | input.LandingNumber (json.Optional[int]) (optional)
+cli landing-record -landing-number int | LandingNumber is the landing's number in the run; absent, the run's next one, taken in the same transaction. (optional)
 cli landing-record -log-path string | input.LogPath (json.Optional[string]) (optional)
 cli landing-record -repo string | input.Repo (string) (required)
 cli landing-record -run string | input.Run (string) (required)
 cli landing-record -summary string | input.Summary (string) (required)
 cli landing-record -tips string | input.Tips ([]string) (repeated)
+cli landing-record -yes | answer every question yes
+cli lane-list -json | print the answer or the failure as JSON
 cli lane-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli lane-list -yes | answer every question yes
 cli lane-report -activity string | input.Activity (json.Optional[string]) (optional)
 cli lane-report -actor string | input.Actor (string) (required)
 cli lane-report -ahead int | input.Ahead (int) (required)
@@ -216,78 +284,106 @@ cli lane-report -branch string | input.Branch (string) (required)
 cli lane-report -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli lane-report -head string | input.Head (string) (required)
 cli lane-report -host string | input.Host (string) (required)
+cli lane-report -json | print the answer or the failure as JSON
 cli lane-report -path string | input.Path (string) (required)
 cli lane-report -repo string | input.Repo (string) (required)
 cli lane-report -run string | input.Run (json.Optional[string]) (optional)
 cli lane-report -session string | input.Session (json.Optional[string]) (optional)
 cli lane-report -uncommitted int | input.Uncommitted (int) (required)
 cli lane-report -unit string | input.Unit (json.Optional[string]) (optional)
+cli lane-report -yes | answer every question yes
 cli leftover -at string | input.At (json.Optional[string]) (optional)
-cli leftover -repo string | input.Repo (json.Optional[string]) (optional)
+cli leftover -json | print the answer or the failure as JSON
+cli leftover -repo string | Repo is the project shown; the caller's (--cwd, else the working directory) when absent. (optional)
+cli leftover -yes | answer every question yes
 cli planning-open -actor string | input.Actor (string) (required)
 cli planning-open -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli planning-open -id string | input.ID (string) (required)
+cli planning-open -json | print the answer or the failure as JSON
 cli planning-open -repo string | input.Repo (string) (required)
 cli planning-open -run string | input.Run (string) (required)
 cli planning-open -title string | input.Title (string) (required)
-cli project-list
-cli project-resolve
+cli planning-open -yes | answer every question yes
+cli project-list -json | print the answer or the failure as JSON
+cli project-list -yes | answer every question yes
+cli project-resolve -json | print the answer or the failure as JSON
+cli project-resolve -yes | answer every question yes
 cli project-set -actor string | input.Actor (string) (required)
 cli project-set -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli project-set -host string | input.Host (json.Optional[string]) (optional)
+cli project-set -json | print the answer or the failure as JSON
 cli project-set -key string | input.Key (string) (required)
 cli project-set -path string | input.Path (json.Optional[string]) (optional)
 cli project-set -remote string | input.Remote (json.Optional[string]) (optional)
+cli project-set -yes | answer every question yes
+cli query -json | print the answer or the failure as JSON
 cli query -limit int | input.Limit (json.Optional[int]) (optional)
 cli query -sql string | input.SQL (string) (required)
+cli query -yes | answer every question yes
 cli question-answer -actor string | input.Actor (string) (required)
 cli question-answer -answer string | input.Answer (string) (required)
-cli question-answer -close string | input.Close (json.Optional[string]) (optional)
+cli question-answer -close string | Close is how a withdrawn question ends: done, covered, superseded, duplicate or dropped; required to withdraw, with Answer as its reason. (optional)
 cli question-answer -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli question-answer -id int | input.ID (int) (required)
+cli question-answer -json | print the answer or the failure as JSON
 cli question-answer -withdraw | input.Withdraw (bool)
+cli question-answer -yes | answer every question yes
 cli question-ask -actor string | input.Actor (string) (required)
 cli question-ask -assumption string | input.Assumption (string) (required)
 cli question-ask -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli question-ask -concrete-action string | input.ConcreteAction (string) (required)
 cli question-ask -id int | input.ID (json.Optional[int]) (optional)
+cli question-ask -json | print the answer or the failure as JSON
 cli question-ask -meta string | input.Meta (json.Optional[string]) (optional)
 cli question-ask -prompt string | input.Prompt (string) (required)
-cli question-ask -refs-json string | input.Refs ([]string, as JSON) (optional)
-cli question-ask -repo string | input.Repo (json.Optional[string]) (optional)
+cli question-ask -refs-json string | Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read. ([]string, as JSON) (optional)
+cli question-ask -repo string | Repo is the project; the caller's (--cwd, else the working directory) when absent. (optional)
 cli question-ask -session string | input.Session (json.Optional[string]) (optional)
 cli question-ask -target string | input.Target (json.Optional[string]) (optional)
+cli question-ask -yes | answer every question yes
+cli question-list -json | print the answer or the failure as JSON
 cli question-list -open-only | input.OpenOnly (bool)
-cli question-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli question-list -repo string | Repo is the project shown; the caller's (--cwd, else the working directory) when absent. (optional)
+cli question-list -yes | answer every question yes
+cli queue-get -json | print the answer or the failure as JSON
 cli queue-get -session string | input.Session (string) (required)
-cli queue-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli queue-get -yes | answer every question yes
+cli queue-list -json | print the answer or the failure as JSON
+cli queue-list -repo string | Repo is the project shown; the caller's (--cwd, else the working directory) when absent. (optional)
 cli queue-list -session string | input.Session (json.Optional[string]) (optional)
 cli queue-list -status string | input.Status (json.Optional[string]) (optional)
+cli queue-list -yes | answer every question yes
 cli queue-remove -actor string | input.Actor (string) (required)
-cli queue-remove -close string | input.Close (json.Optional[string]) (optional)
+cli queue-remove -close string | Close is how the entry ends: done, covered, superseded, duplicate or dropped; required. (optional)
 cli queue-remove -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli queue-remove -json | print the answer or the failure as JSON
 cli queue-remove -key string | input.Key (string) (required)
-cli queue-remove -reason string | input.Reason (json.Optional[string]) (optional)
+cli queue-remove -reason string | Reason says why the entry is removed; required. (optional)
+cli queue-remove -yes | answer every question yes
 cli queue-replace -actor string | input.Actor (string) (required)
-cli queue-replace -close string | input.Close (string) (required)
+cli queue-replace -close string | Close is how a left-out entry ends: done, covered, superseded, duplicate or dropped. (required)
 cli queue-replace -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli queue-replace -items-json string | items ([]orchestrate.QueueEntry, as JSON) (required)
-cli queue-replace -reason string | input.Reason (string) (required)
-cli queue-replace -repo string | input.Repo (json.Optional[string]) (optional)
+cli queue-replace -json | print the answer or the failure as JSON
+cli queue-replace -reason string | Reason says why left-out entries end. (required)
+cli queue-replace -repo string | Repo is the project; the caller's (--cwd, else the working directory) when absent. (optional)
 cli queue-replace -revision int | input.Revision (int) (required)
 cli queue-replace -session string | input.Session (string) (required)
+cli queue-replace -yes | answer every question yes
 cli queue-upsert -actor string | input.Actor (string) (required)
 cli queue-upsert -body string | input.Body (string) (required)
 cli queue-upsert -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli queue-upsert -json | print the answer or the failure as JSON
 cli queue-upsert -key string | input.Key (string) (required)
 cli queue-upsert -meta string | input.Meta (json.Optional[string]) (optional)
 cli queue-upsert -priority int | input.Priority (int) (required)
-cli queue-upsert -refs-json string | input.Refs ([]string, as JSON) (optional)
-cli queue-upsert -repo string | input.Repo (json.Optional[string]) (optional)
+cli queue-upsert -refs-json string | Refs are references to the session turns this record came from (<host>:ses_<id>/msg_<id>), stored and never read. ([]string, as JSON) (optional)
+cli queue-upsert -repo string | Repo is the project; the caller's (--cwd, else the working directory) when absent. (optional)
 cli queue-upsert -session string | input.Session (json.Optional[string]) (optional)
 cli queue-upsert -status string | input.Status (string) (required)
 cli queue-upsert -tags string | input.Tags ([]string) (repeated)
 cli queue-upsert -title string | input.Title (string) (required)
+cli queue-upsert -yes | answer every question yes
 cli receipt-record -actor string | input.Actor (string) (required)
 cli receipt-record -command string | input.Command (string) (required)
 cli receipt-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
@@ -296,30 +392,40 @@ cli receipt-record -exit-code int | input.ExitCode (int) (required)
 cli receipt-record -exit-lines string | input.ExitLines (string) (required)
 cli receipt-record -head string | input.Head (string) (required)
 cli receipt-record -id string | input.ID (string) (required)
+cli receipt-record -json | print the answer or the failure as JSON
 cli receipt-record -kind string | input.Kind (string) (required)
 cli receipt-record -repo string | input.Repo (string) (required)
 cli receipt-record -run string | input.Run (string) (required)
 cli receipt-record -tree string | input.Tree (json.Optional[string]) (optional)
+cli receipt-record -yes | answer every question yes
 cli reconcile -actor string | input.Actor (string) (required)
 cli reconcile -branch string | input.Branch (json.Optional[string]) (optional)
 cli reconcile -checkout string | input.Checkout (json.Optional[string]) (optional)
+cli reconcile -json | print the answer or the failure as JSON
 cli reconcile -repo string | input.Repo (string) (required)
 cli reconcile -run string | input.Run (string) (required)
+cli reconcile -yes | answer every question yes
 cli review-set -actor string | input.Actor (string) (required)
 cli review-set -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli review-set -json | print the answer or the failure as JSON
 cli review-set -key string | input.Key (string) (required)
 cli review-set -kind string | input.Kind (string) (required)
 cli review-set -owner string | input.Owner (json.Optional[string]) (optional)
 cli review-set -review-by string | input.ReviewBy (string) (required)
 cli review-set -why string | input.Why (string) (required)
+cli review-set -yes | answer every question yes
 cli run-close -actor string | input.Actor (string) (required)
 cli run-close -close string | input.Close (string) (required)
 cli run-close -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli run-close -json | print the answer or the failure as JSON
 cli run-close -reason string | input.Reason (string) (required)
 cli run-close -repo string | input.Repo (string) (required)
 cli run-close -run string | input.Run (string) (required)
+cli run-close -yes | answer every question yes
+cli run-plan -json | print the answer or the failure as JSON
 cli run-plan -repo string | input.Repo (string) (required)
 cli run-plan -run string | input.Run (string) (required)
+cli run-plan -yes | answer every question yes
 cli run-receipt -actor string | input.Actor (string) (required)
 cli run-receipt -command string | input.Command (string) (required)
 cli run-receipt -command-id string | input.CommandID (orchestrate.CommandID) (required)
@@ -327,19 +433,25 @@ cli run-receipt -duration-ms int | input.DurationMs (json.Optional[int]) (option
 cli run-receipt -exit-code int | input.ExitCode (int) (required)
 cli run-receipt -exit-lines string | input.ExitLines (string) (required)
 cli run-receipt -head string | input.Head (string) (required)
+cli run-receipt -json | print the answer or the failure as JSON
 cli run-receipt -kind string | input.Kind (string) (required)
 cli run-receipt -repo string | input.Repo (string) (required)
 cli run-receipt -run string | input.Run (string) (required)
 cli run-receipt -tree string | input.Tree (json.Optional[string]) (optional)
+cli run-receipt -yes | answer every question yes
 cli run-set -actor string | input.Actor (string) (required)
 cli run-set -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli run-set -goal string | input.Goal (string) (required)
+cli run-set -json | print the answer or the failure as JSON
 cli run-set -plan string | input.Plan (json.Optional[string]) (optional)
 cli run-set -repo string | input.Repo (string) (required)
 cli run-set -run string | input.Run (string) (required)
+cli run-set -yes | answer every question yes
+cli run-summary -json | print the answer or the failure as JSON
 cli run-summary -landings-limit int | input.LandingsLimit (json.Optional[int]) (optional)
 cli run-summary -repo string | input.Repo (string) (required)
 cli run-summary -run string | input.Run (string) (required)
+cli run-summary -yes | answer every question yes
 cli session-report -actor string | input.Actor (string) (required)
 cli session-report -agent string | input.Agent (json.Optional[string]) (optional)
 cli session-report -command-id string | input.CommandID (orchestrate.CommandID) (required)
@@ -348,6 +460,7 @@ cli session-report -file string | input.File (json.Optional[string]) (optional)
 cli session-report -harness string | input.Harness (json.Optional[string]) (optional)
 cli session-report -head string | input.Head (json.Optional[string]) (optional)
 cli session-report -host string | input.Host (json.Optional[string]) (optional)
+cli session-report -json | print the answer or the failure as JSON
 cli session-report -model string | input.Model (json.Optional[string]) (optional)
 cli session-report -outcome string | input.Outcome (json.Optional[string]) (optional)
 cli session-report -parent string | input.Parent (json.Optional[string]) (optional)
@@ -360,92 +473,118 @@ cli session-report -session string | input.Session (string) (required)
 cli session-report -started string | input.Started (json.Optional[string]) (optional)
 cli session-report -unit string | input.Unit (json.Optional[string]) (optional)
 cli session-report -verdict string | input.Verdict (json.Optional[string]) (optional)
+cli session-report -yes | answer every question yes
 cli start-record -actor string | input.Actor (string) (required)
 cli start-record -agent string | input.Agent (string) (required)
 cli start-record -asked string | input.Asked (json.Optional[string]) (optional)
 cli start-record -call-id string | input.CallID (string) (required)
 cli start-record -child string | input.Child (json.Optional[string]) (optional)
 cli start-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli start-record -json | print the answer or the failure as JSON
 cli start-record -model string | input.Model (json.Optional[string]) (optional)
 cli start-record -outcome string | input.Outcome (string) (required)
 cli start-record -session string | input.Session (string) (required)
 cli start-record -until string | input.Until (json.Optional[string]) (optional)
 cli start-record -why string | input.Why (json.Optional[string]) (optional)
+cli start-record -yes | answer every question yes
 cli unit-accept -actor string | input.Actor (string) (required)
 cli unit-accept -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli unit-accept -head string | input.Head (string) (required)
 cli unit-accept -id string | input.ID (string) (required)
+cli unit-accept -json | print the answer or the failure as JSON
 cli unit-accept -repo string | input.Repo (string) (required)
 cli unit-accept -run string | input.Run (string) (required)
+cli unit-accept -yes | answer every question yes
 cli unit-close -actor string | input.Actor (string) (required)
-cli unit-close -close string | input.Close (json.Optional[string]) (optional)
+cli unit-close -close string | Close is how the unit ends: done, covered, superseded, duplicate or dropped; required. (optional)
 cli unit-close -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli unit-close -id string | input.ID (string) (required)
-cli unit-close -reason string | input.Reason (json.Optional[string]) (optional)
+cli unit-close -json | print the answer or the failure as JSON
+cli unit-close -reason string | Reason says why the unit closes; required. (optional)
 cli unit-close -repo string | input.Repo (string) (required)
 cli unit-close -run string | input.Run (string) (required)
+cli unit-close -yes | answer every question yes
 cli unit-land -actor string | input.Actor (string) (required)
 cli unit-land -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli unit-land -head string | input.Head (string) (required)
 cli unit-land -id string | input.ID (string) (required)
+cli unit-land -json | print the answer or the failure as JSON
 cli unit-land -repo string | input.Repo (string) (required)
 cli unit-land -run string | input.Run (string) (required)
+cli unit-land -yes | answer every question yes
 cli unit-landed-observed -actor string | input.Actor (string) (required)
 cli unit-landed-observed -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli unit-landed-observed -commit string | input.Commit (json.Optional[string]) (optional)
 cli unit-landed-observed -head string | input.Head (string) (required)
 cli unit-landed-observed -id string | input.ID (string) (required)
+cli unit-landed-observed -json | print the answer or the failure as JSON
 cli unit-landed-observed -repo string | input.Repo (string) (required)
 cli unit-landed-observed -run string | input.Run (string) (required)
+cli unit-landed-observed -yes | answer every question yes
+cli unit-list -json | print the answer or the failure as JSON
 cli unit-list -limit int | input.Limit (json.Optional[int]) (optional)
 cli unit-list -offset int | input.Offset (json.Optional[int]) (optional)
 cli unit-list -repo string | input.Repo (json.Optional[string]) (optional)
 cli unit-list -run string | input.Run (json.Optional[string]) (optional)
 cli unit-list -status string | input.Status (json.Optional[string]) (optional)
+cli unit-list -yes | answer every question yes
 cli unit-open -actor string | input.Actor (string) (required)
 cli unit-open -branch string | input.Branch (json.Optional[string]) (optional)
 cli unit-open -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli unit-open -id string | input.ID (string) (required)
+cli unit-open -json | print the answer or the failure as JSON
 cli unit-open -lane string | input.Lane (json.Optional[string]) (optional)
 cli unit-open -repo string | input.Repo (string) (required)
 cli unit-open -requires string | input.Requires ([]string) (repeated)
 cli unit-open -run string | input.Run (string) (required)
 cli unit-open -title string | input.Title (string) (required)
+cli unit-open -yes | answer every question yes
 cli unit-plan -actor string | input.Actor (string) (required)
 cli unit-plan -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli unit-plan -id string | input.ID (string) (required)
+cli unit-plan -json | print the answer or the failure as JSON
 cli unit-plan -law string | input.Law (json.Optional[string]) (optional)
 cli unit-plan -phase string | input.Phase (json.Optional[string]) (optional)
 cli unit-plan -repo string | input.Repo (string) (required)
 cli unit-plan -round int | input.Round (json.Optional[int]) (optional)
 cli unit-plan -run string | input.Run (string) (required)
 cli unit-plan -spec string | input.Spec (json.Optional[string]) (optional)
+cli unit-plan -yes | answer every question yes
 cli unit-result -actor string | input.Actor (string) (required)
 cli unit-result -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli unit-result -id string | input.ID (string) (required)
+cli unit-result -json | print the answer or the failure as JSON
 cli unit-result -repo string | input.Repo (string) (required)
 cli unit-result -result string | input.Result (string) (required)
 cli unit-result -run string | input.Run (string) (required)
+cli unit-result -yes | answer every question yes
 cli unit-state -id string | input.ID (string) (required)
+cli unit-state -json | print the answer or the failure as JSON
 cli unit-state -repo string | input.Repo (string) (required)
 cli unit-state -run string | input.Run (string) (required)
+cli unit-state -yes | answer every question yes
 cli unit-transfer -actor string | input.Actor (string) (required)
 cli unit-transfer -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli unit-transfer -id string | input.ID (string) (required)
+cli unit-transfer -json | print the answer or the failure as JSON
 cli unit-transfer -repo string | input.Repo (string) (required)
 cli unit-transfer -run string | input.Run (string) (required)
 cli unit-transfer -to string | input.To (string) (required)
-cli unknown-rows
+cli unit-transfer -yes | answer every question yes
+cli unknown-rows -json | print the answer or the failure as JSON
+cli unknown-rows -yes | answer every question yes
 cli verify-record -actor string | input.Actor (string) (required)
 cli verify-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
 cli verify-record -findings string | input.Findings (json.Optional[string]) (optional)
 cli verify-record -heads string | input.Heads ([]string) (repeated)
 cli verify-record -id string | input.ID (string) (required)
+cli verify-record -json | print the answer or the failure as JSON
 cli verify-record -repo string | input.Repo (string) (required)
 cli verify-record -round int | input.Round (int) (required)
 cli verify-record -run string | input.Run (string) (required)
 cli verify-record -units string | input.Units ([]string) (repeated)
 cli verify-record -verdict string | input.Verdict (json.Optional[string]) (optional)
+cli verify-record -yes | answer every question yes
 mcp commitment-add actor {"type":"string"} required
 mcp commitment-add commandID {"type":"string"} required
 mcp commitment-add id {"type":"string"} required
