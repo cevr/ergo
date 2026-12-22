@@ -1109,3 +1109,174 @@ test MutParametersRunLikeTheInterpreter {
 		}
 	}
 }
+
+func callTestStaticCloProg(useFuncRef bool, withCap bool) mir.Program {
+	let mut t = mir.NewTable()
+	let ft = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	if withCap {
+		let addCap = fn("addCap", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, []mir.Ins{
+			mkIns(mir.OBin, 2, 0, 1, mir.BAdd),
+			mkIns(mir.ORet, -1, 2, -1, -1),
+		})
+		let mainF = fn("Main", 1, []int{mir.TInt, mir.TInt, ft, mir.TInt}, mir.TInt, []int{}, 0, []mir.Ins{
+			kIns(1, 7),
+			xsIns(mir.OClosure, 2, 0, []int{1}),
+			xsIns(mir.OCallClo, 3, 2, []int{0}),
+			mkIns(mir.ORet, -1, 3, -1, -1),
+		})
+		return mir.Program{Types: t, Funcs: []mir.Func{addCap, mainF}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+	}
+	let addSeven = fn("addSeven", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, 0, []mir.Ins{
+		kIns(1, 7),
+		mkIns(mir.OBin, 2, 0, 1, mir.BAdd),
+		mkIns(mir.ORet, -1, 2, -1, -1),
+	})
+	let mkOp = if useFuncRef { mir.OFuncRef } else { mir.OClosure }
+	let mainF = fn("Main", 1, []int{mir.TInt, ft, mir.TInt}, mir.TInt, []int{}, 0, []mir.Ins{
+		xsIns(mkOp, 1, 0, []int{}),
+		xsIns(mir.OCallClo, 2, 1, []int{0}),
+		mkIns(mir.ORet, -1, 2, -1, -1),
+	})
+	mir.Program{Types: t, Funcs: []mir.Func{addSeven, mainF}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+func callTestSymIdx(dec objfmt.DecodedELF, name string) int {
+	for i, n in dec.SymNames {
+		if n == name {
+			return i
+		}
+	}
+	-1
+}
+
+func callTestSecIdx(dec objfmt.DecodedELF, name string) int {
+	for i, n in dec.SecNames {
+		if n == name {
+			return i
+		}
+	}
+	-1
+}
+
+func callTestU32LE(b []byte, at int) int {
+	int(b[at]) | (int(b[at+1]) << 8) | (int(b[at+2]) << 16) | (int(b[at+3]) << 24)
+}
+
+func callTestEmitObj(p mir.Program, arm64 bool) []byte fails NotEmitted {
+	if arm64 {
+		return try objectWithUnique(LinuxArm64, rc.Insert(p), objfmt.NewArm64Asm, true, true, false, false)
+	}
+	try objectWithUnique(LinuxAmd64, rc.Insert(p), objfmt.NewAmd64Asm, true, true, false, false)
+}
+
+// ZeroCaptureClosureIsStatic: on linux/amd64 and linux/arm64, a zero-capture
+// OClosure or OFuncRef emits no ergo_rc_alloc call and loads .L.clo.0+16, a
+// static cell in .data whose 16-byte ErgoRCHeader has rc=1, flags=staticFlag
+// (ERGO_RC_FLAG_STATIC, bit 1), payload_size=24 and type_tag=0, with .data
+// relocations to its thunk and boxed entry; a closure with captures still
+// emits ergo_rc_alloc and no .L.clo.0. Mutant
+// emit-zero-capture-closure-allocates-on-heap.
+law ZeroCaptureClosureIsStatic(useFuncRef bool, arm64 bool) {
+	let zElf = callTestEmitObj(callTestStaticCloProg(useFuncRef, false), arm64) catch {
+	case NotEmitted:
+		return false
+	}
+	let zDec = objfmt.DecodeELF64(zElf) catch {
+	case objfmt.DecodeError:
+		return false
+	}
+	if callTestSymIdx(zDec, "ergo_rc_alloc") >= 0 {
+		return false
+	}
+	let cloSym = callTestSymIdx(zDec, ".L.clo.0")
+	let dataSec = callTestSecIdx(zDec, ".data")
+	let textSec = callTestSecIdx(zDec, ".text")
+	let thunkSym = callTestSymIdx(zDec, "nb2.0.addSeven.clo")
+	let boxedSym = callTestSymIdx(zDec, "nb2.0.addSeven.boxed")
+	if cloSym < 0 || dataSec < 0 || textSec < 0 || thunkSym < 0 || boxedSym < 0 {
+		return false
+	}
+	let cloOff = zDec.SymValues[cloSym]
+	let base = int(zDec.SecOffsets[dataSec] + cloOff)
+	if base+40 > zElf.Len() {
+		return false
+	}
+	let hdrOk = callTestU32LE(zElf, base) == 1 && callTestU32LE(zElf, base+4) == staticFlag && callTestU32LE(zElf, base+8) == cloCaps && callTestU32LE(zElf, base+12) == 0
+	let mut hasTextRel = false
+	let mut hasThunkRel = false
+	let mut hasBoxedRel = false
+	let wantTextAdd = if arm64 { uint64(16) } else { uint64(12) }
+	for i in 0..zDec.RelocSecIdx.Len() {
+		let sec = int(zDec.RelocSecIdx[i])
+		let sym = int(zDec.RelocSyms[i])
+		if sec == textSec && sym == cloSym && zDec.RelocAdds[i] == wantTextAdd {
+			hasTextRel = true
+		}
+		if sec == dataSec && sym == thunkSym && zDec.RelocOffs[i] == cloOff+uint64(16+cloThunk) {
+			hasThunkRel = true
+		}
+		if sec == dataSec && sym == boxedSym && zDec.RelocOffs[i] == cloOff+uint64(16+cloBoxed) {
+			hasBoxedRel = true
+		}
+	}
+	let cElf = callTestEmitObj(callTestStaticCloProg(false, true), arm64) catch {
+	case NotEmitted:
+		return false
+	}
+	let cDec = objfmt.DecodeELF64(cElf) catch {
+	case objfmt.DecodeError:
+		return false
+	}
+	hdrOk && hasTextRel && hasThunkRel && hasBoxedRel && callTestSymIdx(cDec, "ergo_rc_alloc") >= 0 && callTestSymIdx(cDec, ".L.clo.0") < 0
+}
+
+// ZeroCaptureClosureAllocatesNothingAndRuns: on linux/amd64, a counted
+// leak-checked executable calling zero-capture closures and function
+// references directly and through the boxed closure entry (allocsPerRun)
+// allocates 0 heap blocks, a capturing closure allocates 1 block per call,
+// calling through each cell gives the expected sum, and the leak check
+// reports 0 live blocks. A test, not a law: it links and executes an
+// ELF binary on the host to read runtime allocation counters.
+test ZeroCaptureClosureAllocatesNothingAndRuns {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let src = "extern go github.com/cevr/ergo/runtime/v1.AllocsPerRun func allocsPerRun(runs int, f func()) int\n\n" +
+		"func addSeven(x int) int { x + 7 }\n\n" +
+		"func runZero(n int) int {\n" +
+		"\tlet mut sum = 0\n" +
+		"\tfor i in 0..n {\n" +
+		"\t\tlet f = func(x int) int { x + 7 }\n" +
+		"\t\tlet g = addSeven\n" +
+		"\t\tsum = sum + f(i) + g(i)\n" +
+		"\t}\n" +
+		"\tsum\n" +
+		"}\n\n" +
+		"func runCap(n int) int {\n" +
+		"\tlet mut sum = 0\n" +
+		"\tfor i in 0..n {\n" +
+		"\t\tlet f = func(x int) int { x + i }\n" +
+		"\t\tsum = sum + f(1)\n" +
+		"\t}\n" +
+		"\tsum\n" +
+		"}\n\n" +
+		"func Main(argc int) string {\n" +
+		"\tlet a0 = allocsPerRun(5, func() { let _ = runZero(20) })\n" +
+		"\tlet a1 = allocsPerRun(5, func() { let _ = runCap(10) })\n" +
+		"\tlet z = runZero(4 + argc - argc)\n" +
+		"\tlet c = runCap(4)\n" +
+		"\t\"\\(a0) \\(a1) \\(z) \\(c)\"\n" +
+		"}\n"
+	with onIfaceCompileHost {
+		let dir = "zclo-allocs"
+		let stdDir = dir + "/std"
+		try fs.Writes.MkdirAll(stdDir)
+		try fs.Writes.WriteFile(stdDir+"/native.externs", "github.com/cevr/ergo/runtime/v1.AllocsPerRun\tc\tergo_std_allocs_per_run\tint,func()\tint\n")
+		try fs.Writes.WriteFile(dir+"/ergo.mod", "module prog\ntrust go prog\n")
+		try fs.Writes.WriteFile(dir+"/prog.ergo", src)
+		let p = try nb2.Compile(dir, stdDir, []string{"."}, "prog", "Main")
+		let (st, out, err) = try runNativeRC("zclo-allocs.exe", rc.Insert(p), nativert.PrebuiltLinuxAmd64(), true)
+		assert nativeObs(st, out, err, true) == "str:0 10 68 10"
+	}
+}

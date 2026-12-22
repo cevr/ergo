@@ -66,6 +66,7 @@ let actCapDesc uint8 = uint8(16)
 let actIfaceThunk uint8 = uint8(17)
 let actTypeDescMethods uint8 = uint8(18)
 let actTupleOf uint8 = uint8(19)
+let actStaticClo uint8 = uint8(20)
 
 let relAction uint8 = uint8(1)
 let relFn uint8 = uint8(2)
@@ -146,6 +147,10 @@ func makeActStaticText(prefix string, text string) cacheAction {
 
 func makeActConvFault(signed bool) cacheAction {
 	cacheAction{..emptyCacheAction(), Kind: actConvFault, Flag: signed}
+}
+
+func makeActStaticClo(name string) cacheAction {
+	cacheAction{..emptyCacheAction(), Kind: actStaticClo, Text: name}
 }
 
 func makeActZeroBuf(size int) cacheAction {
@@ -1125,7 +1130,7 @@ func buildCachedFunc(c Ctx, code []byte, rels []objfmt.AsmReloc, dbg objfmt.AsmD
 	}
 	// Verify every recorded type key and callee name resolves unambiguously.
 	for act in c.recActions {
-		if act.Kind == actIfaceThunk {
+		if act.Kind == actIfaceThunk || act.Kind == actStaticClo {
 			if maps.GetOr(fnByName, act.Text, -1) < 0 {
 				return option.None
 			}
@@ -1271,6 +1276,13 @@ func canReplayCachedFunc(c Ctx, cf cachedFunc, fnByName Map[string, int], strRef
 			}
 			continue
 		}
+		if act.Kind == actStaticClo {
+			let j = maps.GetOr(fnByName, act.Text, -1)
+			if j < 0 || nFuncs+j >= c.fnSyms.Len() || c.fnSyms[nFuncs+j] == uint32(0) {
+				return false
+			}
+			continue
+		}
 		return false
 	}
 	for r in cf.Rels {
@@ -1391,6 +1403,9 @@ func replayCachedFunc(c mut Ctx, fi int, cf cachedFunc, fnByName Map[string, int
 				meths = meths.Append(syms[mIdx])
 			}
 			sym = try TypeDescSymWithMethods(c, srcTy, meths)
+		} else if act.Kind == actStaticClo {
+			let j = maps.GetOr(fnByName, act.Text, -1)
+			sym = callStaticClosureSym(c, j)
 		}
 		syms = syms.Append(sym)
 	}
@@ -1991,6 +2006,103 @@ law FuncCacheKeyCoversUnwind(useSlice bool, editCallee bool) {
 				return false
 			}
 			if edit2 != fresh2 || stEdit.Emitted != 1 || stEdit.Reused != 1 {
+				return false
+			}
+		}
+		true
+	}
+}
+
+func funccacheStaticCloProg(useFuncRef bool, bump int) mir.Program {
+	let mut t = mir.NewTable()
+	let ft = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let addN = mir.Func{
+		..mir.NewFunc("addN", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: bump, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 2, A: 0, B: 1, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let mkOp = if useFuncRef { mir.OFuncRef } else { mir.OClosure }
+	let mainF = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, ft, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{Op: mkOp, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OCallClo, D: 2, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{addN, mainF}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+func funccacheHasStaticCloReloc(dec objfmt.DecodedELF) bool {
+	let cloIdx = slices.Index(dec.SymNames, ".L.clo.0")
+	let textIdx = slices.Index(dec.SecNames, ".text")
+	if cloIdx < 0 || textIdx < 0 {
+		return false
+	}
+	for i in 0..dec.RelocSecIdx.Len() {
+		if dec.RelocSecIdx[i] == uint32(textIdx) && dec.RelocSyms[i] == uint32(cloIdx) && dec.RelocAdds[i] == uint64(12) {
+			return true
+		}
+	}
+	false
+}
+
+// FuncCacheKeepsStaticClosureReloc: a cached body that makes a zero-capture
+// closure or function reference replays actStaticClo, emitting the static
+// closure cell in .data and keeping the .text relocation to .L.clo.0+16,
+// byte-for-byte identical to a fresh ObjectRC build on both warm hits and
+// sibling-edited warm hits.
+law FuncCacheKeepsStaticClosureReloc(useFuncRef bool, editTarget bool) {
+	let p = funccacheStaticCloProg(useFuncRef, 7)
+	let fresh = ObjectRC(rc.Insert(p), true) catch {
+	case NotEmitted:
+		return false
+	}
+	let m = fstest.NewMemory()
+	let opts = FuncCacheOpts{Root: "/cache", CompilerID: "comp-static-clo", Target: "linux/amd64", MaxBytes: DefaultFuncCacheMaxBytes}
+	with context { fs.Files: m, fs.Writes: m, fs.Entries: m, fs.Scans: m } {
+		let (cold, stCold) = ObjectCached(p, true, true, false, false, opts) catch {
+		case NotEmitted:
+			return false
+		}
+		if cold != fresh || stCold.Emitted != 2 || stCold.Reused != 0 {
+			return false
+		}
+		let (warm, stWarm) = ObjectCached(p, true, true, false, false, opts) catch {
+		case NotEmitted:
+			return false
+		}
+		if warm != fresh || stWarm.Emitted != 0 || stWarm.Reused != 2 {
+			return false
+		}
+		let dec = objfmt.DecodeELF64(warm) catch {
+		case objfmt.DecodeError:
+			return false
+		}
+		if !funccacheHasStaticCloReloc(dec) || slices.Contains(dec.SymNames, "ergo_rc_alloc") {
+			return false
+		}
+		if editTarget {
+			let p2 = funccacheStaticCloProg(useFuncRef, 1007)
+			let fresh2 = ObjectRC(rc.Insert(p2), true) catch {
+			case NotEmitted:
+				return false
+			}
+			let (edit2, stEdit) = ObjectCached(p2, true, true, false, false, opts) catch {
+			case NotEmitted:
+				return false
+			}
+			if edit2 != fresh2 || stEdit.Emitted != 1 || stEdit.Reused != 1 {
+				return false
+			}
+			let dec2 = objfmt.DecodeELF64(edit2) catch {
+			case objfmt.DecodeError:
+				return false
+			}
+			if !funccacheHasStaticCloReloc(dec2) {
 				return false
 			}
 		}

@@ -649,6 +649,41 @@ func callIfaceOnlyFuncRef(f mir.Func, local int) bool {
 	defs == 1
 }
 
+// callStaticClosureSym emits (once per object per target function fi) a
+// static closure cell in .data for a zero-capture closure or function
+// reference: a 16-byte ErgoRCHeader with rc=1, flags=staticFlag
+// (ERGO_RC_FLAG_STATIC, bit 1), payload_size=cloCaps (24), type_tag=0,
+// followed by the 24-byte payload holding thunk, boxed (0 when absent)
+// and a null capture descriptor. A closure pointer is the symbol plus 16.
+func callStaticClosureSym(c mut Ctx, fi int) uint32 {
+	let rec = recEnter(c)
+	let key = ".L.clo.\(fi)"
+	let prev = tdLookup(*c, key)
+	if prev >= 0 {
+		return recFinishOnce(c, rec, makeActStaticClo(c.P.Funcs[fi].Name), uint32(prev))
+	}
+	let mut block = []byte{}
+	for w in []int{1, staticFlag, cloCaps, 0} {
+		for b in 0..4 {
+			block = block.Append(byte((w >> (8 * b)) & 0xFF))
+		}
+	}
+	for _ in 0..cloCaps {
+		block = block.Append(byte(0))
+	}
+	let off = c.Obj.AppendDataBytes(block, uint32(16))
+	let sym = c.Obj.AddLocalData(key, uint64(off), uint64(block.Len()))
+	let thunk = c.fnSyms[c.P.Funcs.Len()+fi]
+	c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: off + uint32(16+cloThunk), Kind: objfmt.RelocAbs64, Sym: thunk, Addend: uint64(0)})
+	let at = 2*c.P.Funcs.Len() + fi
+	let boxed = if at < c.fnSyms.Len() { c.fnSyms[at] } else { uint32(0) }
+	if boxed != uint32(0) {
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecData, Off: off + uint32(16+cloBoxed), Kind: objfmt.RelocAbs64, Sym: boxed, Addend: uint64(0)})
+	}
+	tdRemember(c, key, sym)
+	recFinishOnce(c, rec, makeActStaticClo(c.P.Funcs[fi].Name), sym)
+}
+
 // makeClosure builds ins.D, a closure of function ins.A over ins.Xs.
 func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let fFails = c.P.Funcs[ins.A].Fails
@@ -666,6 +701,13 @@ func makeClosure[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 		return
 	}
 	let caps = if ins.Op == mir.OClosure { ins.Xs } else { []int{} }
+	if caps.Len() == 0 {
+		let sym = callStaticClosureSym(c, ins.A)
+		let t = scratch(*c, 0)
+		e.AddrSym(t, sym, uint64(16))
+		storeFrom(*c, e, ins.D, 0, t, 8)
+		return
+	}
 	let mut cts = []int{}
 	for x in caps {
 		cts = cts.Append(c.P.Funcs[c.fn].Locals[x])
