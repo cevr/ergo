@@ -1,0 +1,214 @@
+import rpc
+import ergo.dev/tn1
+import ergo.dev/tn1/api
+import ergo.dev/tn1/api/apiapi
+import ergo.dev/tn1/suite
+
+// Request is one call of api.Api: the hub's Request, a variant per
+// operation whose fields are the operation's parameters, so its payload is
+// the variant's JSON. Each variant is named here too.
+type Request = apiapi.Request
+
+type ControlRequest = apiapi.ControlRequest
+
+type ControlStopRequest = apiapi.ControlStopRequest
+
+type SeededRequest = apiapi.SeededRequest
+
+type IdRequest = apiapi.IdRequest
+
+type RunRequest = apiapi.RunRequest
+
+type VectorsRequest = apiapi.VectorsRequest
+
+type ScoreRequest = apiapi.ScoreRequest
+
+type ProbeRequest = apiapi.ProbeRequest
+
+func exactSeededRequest(v SeededRequest) fails rpc.Unrepresentable {
+	exactInt(v.Seed) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("seed", u)
+	}
+	exactInt(v.Width) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("width", u)
+	}
+	exactInt(v.Filters) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("filters", u)
+	}
+	exactInt(v.Taps) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("taps", u)
+	}
+	exactInt(v.Hidden) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("hidden", u)
+	}
+}
+
+func exactInt(v int) fails rpc.Unrepresentable {
+	try rpc.Exact("", int64(v))
+}
+
+func exactTn1BadFile(v tn1.BadFile) fails rpc.Unrepresentable {
+	exactInt(v.Line) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("line", u)
+	}
+}
+
+func exactSliceTn1Finding(v []tn1.Finding) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactTn1Finding(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactTn1Finding(v tn1.Finding) fails rpc.Unrepresentable {
+	exactInt(v.Line) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("line", u)
+	}
+	exactInt(v.Score) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("score", u)
+	}
+	exactInt(v.Permille) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("permille", u)
+	}
+}
+
+func exactApiScored(v api.Scored) fails rpc.Unrepresentable {
+	exactInt(v.D) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("d", u)
+	}
+	exactInt(v.F) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("f", u)
+	}
+	exactInt(v.K) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("k", u)
+	}
+	exactInt(v.H) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("h", u)
+	}
+	exactInt(v.Packed) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("packed", u)
+	}
+	exactSuiteResult(v.Result) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("result", u)
+	}
+}
+
+func exactSuiteResult(v suite.Result) fails rpc.Unrepresentable {
+	exactInt(v.Files) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("files", u)
+	}
+	exactInt(v.Lines) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("lines", u)
+	}
+	exactInt(v.Flagged) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("flagged", u)
+	}
+	exactInt(v.Missed) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("missed", u)
+	}
+	exactInt(v.False) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("false", u)
+	}
+	exactInt(v.OnCode) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("onCode", u)
+	}
+	exactInt(v.Recall) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("recall", u)
+	}
+	exactInt(v.Precision) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("precision", u)
+	}
+}
+
+func exactApiBelowBar(v api.BelowBar) fails rpc.Unrepresentable {
+	exactApiScored(v.Scored) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("scored", u)
+	}
+}
+
+func exactApiProbed(v api.Probed) fails rpc.Unrepresentable {
+	exactInt(v.Packed) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("packed", u)
+	}
+	exactSliceApiCount(v.Counts) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("counts", u)
+	}
+}
+
+func exactSliceApiCount(v []api.Count) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactApiCount(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactApiCount(v api.Count) fails rpc.Unrepresentable {
+	exactTn1Confusion(v.Confusion) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("confusion", u)
+	}
+}
+
+func exactTn1Confusion(v tn1.Confusion) fails rpc.Unrepresentable {
+	exactInt(v.TP) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("tp", u)
+	}
+	exactInt(v.FP) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("fp", u)
+	}
+	exactInt(v.TN) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("tn", u)
+	}
+	exactInt(v.FN) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("fn", u)
+	}
+	exactInt(v.OnCode) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("onCode", u)
+	}
+	exactInt(v.CodeRows) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("codeRows", u)
+	}
+}
+
+func exactTn1BadRow(v tn1.BadRow) fails rpc.Unrepresentable {
+	exactInt(v.Line) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("line", u)
+	}
+}

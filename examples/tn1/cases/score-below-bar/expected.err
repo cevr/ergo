@@ -1,0 +1,8 @@
+weights vectors/nets/control.tn1: D=1 F=0 K=1 H=66, 7951 bytes packed, model b059d25d9503ef1cdd952e242a25da1367f95ca9db591bd1dcc3b4b6c02eb80a
+9 files, 386 lines
+flagged as expected 1, missed 1, false findings 2 (on code lines 0)
+recall 0.500 (bar 0.900), precision 0.333 (bar 0.900)
+  false finding effect:32: // add count to total
+  missed effect:1: #!/usr/bin/env bun
+  false finding shapes:28: // get the count of the key
+FAIL

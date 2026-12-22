@@ -1,0 +1,5 @@
+weights vectors/nets/control.tn1: D=1 F=0 K=1 H=66, 7951 bytes packed, model b059d25d9503ef1cdd952e242a25da1367f95ca9db591bd1dcc3b4b6c02eb80a
+9 files, 386 lines
+flagged as expected 3, missed 0, false findings 0 (on code lines 0)
+recall 1.000 (bar 0.950), precision 1.000 (bar 0.950)
+PASS

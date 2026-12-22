@@ -2291,6 +2291,9 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	// gotArgs is each argument's type as typed, none for a constant or an
 	// untyped one: an operations conversion once the instance is known.
 	let mut gotArgs = []option.Option[dense.ID[store.TKey]]{}
+	// loose is each typed argument that only unified with its parameter,
+	// which leaves its failure and capability rows uncompared.
+	let mut loose = []callLoose{}
 	match recv {
 	case option.Some[dense.ID[store.TKey]] as rt:
 		argTypes = argTypes.Append(rt.Value)
@@ -2389,6 +2392,9 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			argOk = argOk.Append(true)
 			argTypes = argTypes.Append(at.Value)
 			gotArgs = gotArgs.Append(some(at.Value))
+			if litArg || isFree(want) {
+				loose = loose.Append(callLoose{Arg: i, T: at.Value})
+			}
 			if ok {
 				let argForInfer = if i+m < params.Len() && machineView(s, k, at.Value, params[i+m]) {
 					match machineViewType(s, k, at.Value) {
@@ -2511,6 +2517,12 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			case option.None:
 			}
 		}
+		let mut litRefused = false
+		for l in loose {
+			if l.Arg+m < params.Len() && callLooseRefused(s, k, t, syntax.Item(tr, c.Args, l.Arg), store.TSubst(s, params[l.Arg+m], targs.Value), l.T) {
+				litRefused = true
+			}
+		}
 		let inst = store.TSubst(s, f.Sig, targs.Value)
 		wiredCall(s, k, t, x, f.Sig, targs.Value)
 		let wiredAt = pnode(k, t.file, x)
@@ -2548,6 +2560,9 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 				expr(s, k, t, a, Exactly{T: infer.Unmarked(*s, p)})
 				t.what = prevWhat
 			}
+		}
+		if litRefused {
+			return option.None
 		}
 		let res = store.TSubst(s, r, targs.Value)
 		resultOf(*s, res)
@@ -2596,6 +2611,109 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		}
 		option.None
 	}
+}
+
+// callLoose is a generic call's argument, by its position in the call's
+// arguments, with the type it was typed as before its parameter was known.
+type callLoose { Arg int, T dense.ID[store.TKey] }
+
+// callLooseRefused reports the function argument a, typed got, when its
+// rows are no assignment to want's, its parameter with the call's type
+// arguments (call.go callGeneric: each argument is assigned to the
+// instance's parameter once inference is done). Inference reads no row it
+// does not bind, so a function that can fail unifies with a parameter that
+// cannot. It is true when a is a function literal, whose call then has no
+// result.
+func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) bool {
+	let w = infer.Unmarked(*s, want)
+	let underW = underType(s, k, k.facts, w)
+	let underG = underType(s, k, k.facts, infer.Unmarked(*s, got))
+	if t.deferLitDiag || store.KindOfType(*s, underW) != store.KSig || store.KindOfType(*s, underG) != store.KSig {
+		return false
+	}
+	let g = callMarkedAs(s, k, underG, underW)
+	if assignRefusal(s, k, *t, a, w, g) == "" {
+		return false
+	}
+	let isLit = syntax.KindOf(tree(k, t.file), a) == syntax.KFuncLit
+	let shown = typePrint(*s, k, *t, w)
+	let head = if isLit { "this function literal cannot be \(shown)" } else { "cannot use \(typePrint(*s, k, *t, got)) as \(shown) in argument" }
+	misfit(k, t, a, a, "\(head): \(sigAssignWhy(*s, k, *t, g, underW, shown))")
+	isLit
+}
+
+// callMarkedAs is the signature got with want's own and entry marks on the
+// parameters the two share: inference matched them with the marks ignored,
+// and a declared function's name is typed without its own marks.
+func callMarkedAs(s mut store.Store, k Pkg, got dense.ID[store.TKey], want dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let gs = store.OperandsOf(*s, got)
+	let ws = store.OperandsOf(*s, want)
+	if gs.Len() != ws.Len() {
+		return got
+	}
+	let n = gs.Len() - 3
+	let mut params = []dense.ID[store.TKey]{}
+	for i in 0..n {
+		let same = identicalType(*s, k, infer.Unmarked(*s, gs[i]), infer.Unmarked(*s, ws[i]))
+		params = params.Append(if same { ws[i] } else { gs[i] })
+	}
+	store.TSigWith(s, params, gs[n], gs[n+1], gs[n+2], store.SigDefects(*s, got))
+}
+
+// FunctionArgumentRowsFitTheInstantiatedParameter: a function argument is
+// refused, once, exactly when its failure or capability row holds an
+// element its parameter's row lacks, and the message names both rows: for
+// a callee with no type parameters, for a generic one whose arguments
+// before it fix its type or do not, and for one with a row parameter of
+// the other kind. A declared function and a literal answer alike, and a
+// parameter the callee's function type marks own is no difference. A
+// refused literal's call has no type, so a use of its result as a string
+// reports nothing more.
+law FunctionArgumentRowsFitTheInstantiatedParameter(drawn int) {
+	let n = if drawn < 0 { -(drawn + 1) } else { drawn }
+	let got = n % 4
+	let want = (n / 4) % 4
+	let caps = (n/16)%2 == 1
+	let shape = (n / 32) % 4
+	let lit = (n/128)%2 == 1
+	let own = (n/256)%2 == 1 && shape%2 == 1
+	let rowOf = func(m int) string {
+		match m {
+		case 0:
+			""
+		case 1:
+			"A"
+		case 2:
+			"B"
+		case _:
+			"A | B"
+		}
+	}
+	let word = if caps { "needs" } else { "fails" }
+	let clause = func(m int) string { if m == 0 { "" } else { " \(word) \(rowOf(m))" } }
+	let decls = if caps { "type A { Amt() int }\n\ntype B { Bmt() int }\n" } else { "type A { Code int }\n\ntype B { Code int }\n" }
+	let other = if caps { "fails R" } else { "needs R" }
+	let takes = if own { "own " } else { "" }
+	let takesAny = if own { " own" } else { "" }
+	let (hold, fn) = match shape {
+	case 0:
+		("func hold(v func(s int) int\(clause(want)), s int) int { 0 }", "first")
+	case 1:
+		("func hold[S\(takesAny)](v func(s \(takes)S) int\(clause(want)), s S) int { 0 }", "first")
+	case 2:
+		("func hold[S\(takesAny)](s S, v func(s \(takes)S) int\(clause(want))) int { 0 }", "last")
+	case _:
+		let both = if caps { "\(other)\(clause(want))" } else { "\(clause(want)) \(other)" }
+		("func hold[S\(takesAny), R](v func(s \(takes)S) int \(both), s S) int { 0 }", "first")
+	}
+	let arg = if lit { "func(x int) int\(clause(got)) { x }" } else { "arg" }
+	let fits = got == 0 || want == 3 || got == want
+	let result = if lit && !fits && shape != 0 { "string" } else { "int" }
+	let args = if fn == "first" { "\(arg), n" } else { "n, \(arg)" }
+	let ds = typerDiags("\(decls)\nfunc arg(x \(takes)int) int\(clause(got)) { x }\n\n\(hold)\n\nfunc use(n int) \(result) { hold(\(args)) }\n")
+	let kind = if caps { "capability" } else { "error" }
+	let head = if lit && shape != 0 { "this function literal cannot be" } else { "cannot use func(" }
+	if fits { ds == "" } else { strings.Count(ds, "S108") == 1 && strings.Contains(ds, "S108 \(head)") && strings.HasSuffix(ds, "its \(kind) row {\(rowOf(got))} is wider than {\(rowOf(want))}") }
 }
 
 // UntypedClosuresInferAsWritten: a generic call whose type parameter only

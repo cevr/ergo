@@ -2764,6 +2764,7 @@ func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[sy
 	case option.Some{Value: g0}:
 		if !hasInvalidT(*s, g0, 0) {
 			noteConversion(s, k, t, callNode, target, argNode, g0)
+			noteRowConv(s, k, t, unparen(tree(k, t.file), argNode), target, g0)
 		}
 	case option.None:
 	}
