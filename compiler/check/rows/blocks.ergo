@@ -1,6 +1,8 @@
+import compiler/check/bind
 import compiler/check/expr
 import compiler/check/infer
 import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -66,11 +68,12 @@ func blockBound(env rowEnv, w mut walker, s store.Store, k expr.Pkg, y dense.ID[
 // parameter pt's row names. A closed row of pt is the block's declared
 // row; a row that is one row parameter E is inferred: the failures that
 // escape the block's body bind E, as rows.md, Error rows 2, infers a
-// literal's row. A row of any other form leaves the block unwalked.
-func blockArg(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node], pt dense.ID[store.TKey], row []dense.ID[store.TKey]) []dense.ID[store.TKey] {
+// literal's row. A row of any other form is not read: the block is walked
+// for what it charges alone. puses is the block's capability row
+// (blocksCall).
+func blockArg(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node], pt dense.ID[store.TKey], row []dense.ID[store.TKey], puses []dense.ID[store.TKey]) []dense.ID[store.TKey] {
 	let pops = store.OperandsOf(s, infer.Unmarked(s, pt))
 	let prow = store.OperandsOf(s, pops[pops.Len()-2])
-	let puses = store.OperandsOf(s, pops[pops.Len()-1])
 	if prow.Len() == 1 && store.KindOfType(s, prow[0]) == store.KParam {
 		let from = w.sites.Len()
 		let at = w.depth + 1
@@ -102,8 +105,262 @@ func blockArg(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[sy
 	}
 	if simple(s, prow) {
 		walkBlock(env, w, s, k, b, prow, puses)
+	} else {
+		let from = w.sites.Len()
+		walkBlock(env, w, s, k, b, []dense.ID[store.TKey]{}, puses)
+		let mut kept = w.sites[0:from]
+		for i in from..w.sites.Len() {
+			if w.sites[i].kind == kUses || w.sites[i].kind == kUsesAt {
+				kept = kept.Append(w.sites[i])
+			}
+		}
+		w.sites = kept
 	}
 	row
+}
+
+// blocksCall walks the trailing block b of the call x, whose signature's
+// operands are ops, and is the call's error row row with the block's
+// failures bound (blockArg) and what the call charges: its capability row
+// uses with each row parameter of the callee replaced by the row it is
+// bound to (call.go inferCall and blockLit; rows.md, Capability rows 2). A
+// written argument or an argument before the block binds a parameter
+// first (blocksBound), and the block is then checked against that row; one
+// that only the block's own row names is bound to what the block charges
+// past the row's other elements, charged at the call and not in the block;
+// one that nothing binds is empty. A row parameter left in the result is
+// the walked function's own.
+func blocksCall(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], b dense.ID[syntax.Node], ops []dense.ID[store.TKey], row []dense.ID[store.TKey], uses []dense.ID[store.TKey]) ([]dense.ID[store.TKey], []dense.ID[store.TKey]) {
+	let pt = ops[syntax.Len(syntax.CallExprOf(k.Parsed[w.file].Tree, x).Args)]
+	let bops = store.OperandsOf(s, infer.Unmarked(s, pt))
+	let puses = store.OperandsOf(s, bops[bops.Len()-1])
+	let n = bind.PNodeOf(k.Ps, w.file, x)
+	let mut params = []dense.ID[store.TKey]{}
+	let mut rows = [][]dense.ID[store.TKey]{}
+	let mut free = -1
+	// A function value's type names the walked function's parameters, which
+	// the call does not bind (ownRowParams).
+	if dense.In(env.calls, n) && isSome(dense.Unpack(dense.Of(env.calls, n))) {
+		for u in uses.Concat(puses) {
+			if store.KindOfType(s, u) != store.KParam || slices.Contains(params, u) {
+				continue
+			}
+			match blocksBound(env, w, s, k, x, ops, u) {
+			case option.Some{Value: r}:
+				rows = rows.Append(r)
+			case option.None:
+				if free < 0 && slices.Contains(puses, u) {
+					free = params.Len()
+				}
+				rows = rows.Append([]dense.ID[store.TKey]{})
+			}
+			params = params.Append(u)
+		}
+	}
+	let from = w.sites.Len()
+	let at = w.depth + 1
+	let declared = blocksSubst(puses, params, rows)
+	let errs = blockArg(env, w, s, k, b, pt, row, if free >= 0 { []dense.ID[store.TKey]{} } else { declared })
+	if free >= 0 {
+		let mut charged = []dense.ID[store.TKey]{}
+		let mut kept = w.sites[0:from]
+		for i in from..w.sites.Len() {
+			let st = w.sites[i]
+			if st.block && (st.kind == kUses || st.kind == kUsesAt) && st.depth == at {
+				for e in st.extra {
+					if !slices.Contains(declared, e) && !slices.Contains(charged, e) {
+						charged = charged.Append(e)
+					}
+				}
+			} else {
+				kept = kept.Append(st)
+			}
+		}
+		w.sites = kept
+		rows[free] = charged
+	}
+	(errs, blocksSubst(uses, params, rows))
+}
+
+// BlockChargesBindRowParam: what the trailing block of a generic call
+// charges binds the row parameter R its parameter's capability row is, so
+// the call charges it with the callee's named capabilities: each one the
+// caller's row does not hold is one S102 at the call, none is in the
+// block, and a caller that holds them all has none, whatever the form of
+// the callee's error row (blocksCall; call.go blockLit; the README's
+// no-resolver fixture).
+law BlockChargesBindRowParam(callee uint8, body uint8, held uint8, nested bool) {
+	let head = "type Cap { M() int }\ntype Clock { T() int }\nfunc keep[A, R](f func() A needs R) A needs R { f() }\nfunc both[A, E, R](n int, f own func() A fails E needs R) A fails E needs R | Clock {\n\t_ = Clock.T() + n\n\ttry f()\n}\ntype Bad {}\nfunc odd[A, E, R](f func() A fails E | Bad needs R) A fails E | Bad needs R { try f() }\n"
+	let m = int(callee % 3)
+	let op = []string{"keep()", "both(1)", "odd()"}[m]
+	let inner = blocksBodies()[int(body%4)]
+	let src = head + "func G() int\(if m == 2 { " fails Bad" } else { "" })\(blocksHolds()[int(held%4)]) { \(op) { \(if nested { "keep() { \(inner) }" } else { inner }) } }\n"
+	let at = strings.Index(src, "{ \(op) {") + 2
+	let mut want = []string{}
+	if body%2 == 1 && held%2 == 0 {
+		want = want.Append("\(at) S102 this call requires Cap, which is not in the capability row of function G")
+	}
+	if (body/2%2 == 1 || m == 1) && held/2%2 == 0 {
+		want = want.Append("\(at) S102 this call requires Clock, which is not in the capability row of function G")
+	}
+	blocksLines(src) == want
+}
+
+// BlockIsCheckedAgainstABoundRow: a row parameter a written argument or an
+// argument before the block binds (a function's row, a type argument, the
+// walked function's own R) is the block's declared row: the call charges
+// that row, and what the block charges past it is one S102 in the block
+// (blocksCall; call.go blockLit's declUses).
+law BlockIsCheckedAgainstABoundRow(form uint8, body uint8, held uint8) {
+	let head = "type Cap { M() int }\ntype Clock { T() int }\nfunc work() int needs Cap { Cap.M() }\nfunc keep[A, R](f func() A needs R) A needs R { f() }\nfunc same[A, B, R](g func() B needs R, f func() A needs R) A needs R {\n\t_ = g()\n\tf()\n}\ntype Job[R] { Run func() int needs R }\nfunc jobbed[A, R](j Job[R], f func() A needs R) A needs R {\n\t_ = j\n\tf()\n}\n"
+	let m = int(form % 5)
+	let op = []string{"keep[int, Cap]()", "same(work)", "jobbed(j)", "same(f)", "keep[int, R]()"}[m]
+	let sig = []string{"G()", "G()", "G(j Job[Cap])", "G[R](f func() int needs R)", "G[R](f func() int needs R)"}[m]
+	let row = if m >= 3 { "R" } else { "Cap" }
+	let src = head + "func \(sig) int\(blocksHolds()[int(held%4)]) { \(op) { \(blocksBodies()[int(body%4)]) } }\n"
+	let at = strings.Index(src, "{ \(op) {") + 2
+	let mut want = []string{}
+	if m >= 3 || held%2 == 0 {
+		want = want.Append("\(at) S102 this call requires \(row), which is not in the capability row of function G")
+	}
+	let inside = at + op.Len() + 3
+	if m >= 3 && body%2 == 1 {
+		want = want.Append("\(inside) S102 this call requires Cap, which is not in the capability row of this block")
+	}
+	if body/2%2 == 1 {
+		want = want.Append("\(inside + (if body%2 == 1 { 10 } else { 0 })) S102 this call requires Clock, which is not in the capability row of this block")
+	}
+	blocksLines(src) == want
+}
+
+// blocksBodies is a block body for each set of Cap (bit 0) and Clock (bit
+// 1) it charges, and blocksHolds a caller's needs clause for each.
+func blocksBodies() []string { []string{"1", "Cap.M()", "Clock.T()", "Cap.M() + Clock.T()"} }
+
+func blocksHolds() []string { []string{"", " needs Cap", " needs Clock", " needs Cap | Clock"} }
+
+// blocksLines is the rows diagnostics of src, sorted, each "OFFSET CODE
+// MESSAGE" up to the clause's owner.
+func blocksLines(src string) []string {
+	let mut out = []string{}
+	for l in rowLines(src) {
+		let i = strings.Index(l, " and no with provides it")
+		out = out.Append(if i >= 0 { l[0:i] } else { l })
+	}
+	slices.Sort(out)
+}
+
+// blocksSubst is the row with each of params replaced by its row of rows,
+// each element once.
+func blocksSubst(row []dense.ID[store.TKey], params []dense.ID[store.TKey], rows [][]dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let mut out = []dense.ID[store.TKey]{}
+	for u in row {
+		let i = slices.Index(params, u)
+		for e in if i >= 0 { rows[i] } else { []dense.ID[store.TKey]{u} } {
+			if !slices.Contains(out, e) {
+				out = out.Append(e)
+			}
+		}
+	}
+	out
+}
+
+// blocksBound is the row the call x binds the row parameter p of its
+// callee to before its block is read: the argument written for it, else
+// what the first argument whose parameter names p gives it; none when
+// neither does. ops is the callee's signature's operands.
+func blocksBound(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], ops []dense.ID[store.TKey], p dense.ID[store.TKey]) option.Option[[]dense.ID[store.TKey]] {
+	let tr = k.Parsed[w.file].Tree
+	let c = syntax.CallExprOf(tr, x)
+	let fun = un(tr, c.Fun)
+	if syntax.KindOf(tr, fun) == syntax.KIndexExpr {
+		let written = syntax.IndexExprOf(tr, fun).Indices
+		if store.ArgOf(s, p) < syntax.Len(written) {
+			return option.Some{Value: blocksWritten(*w, s, k, syntax.Item(tr, written, store.ArgOf(s, p)))}
+		}
+	}
+	for i in 0..syntax.Len(c.Args) {
+		let an = bind.PNodeOf(k.Ps, w.file, un(tr, syntax.Item(tr, c.Args, i)))
+		if !dense.In(env.types, an) {
+			continue
+		}
+		match dense.Unpack(dense.Of(env.types, an)) {
+		case option.Some{Value: at}:
+			match blocksMatch(w, s, ops[i], at, p) {
+			case option.Some{Value: r}:
+				return option.Some{Value: r}
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// blocksWritten is the capability row the node a, a written argument of a
+// call in the function walked, names.
+func blocksWritten(w walker, s store.Store, k expr.Pkg, a dense.ID[syntax.Node]) []dense.ID[store.TKey] {
+	let mut own = []string{}
+	let mut n = bind.PNodeOf(k.Ps, w.file, a)
+	let mut inside = true
+	for inside {
+		let (f, row) = bind.RowOf(k.Ps, n)
+		let tr = k.Parsed[f].Tree
+		if syntax.KindOf(tr, syntax.NodeAt(tr, row)) == syntax.KFuncDecl {
+			let i = expr.FnAt(k, bind.PNodeOf(k.Ps, f, syntax.FuncDeclOf(tr, syntax.NodeAt(tr, row)).Name))
+			if i >= 0 {
+				own = k.Fns[i].Params
+			}
+			break
+		}
+		match dense.Unpack(bind.ParentOf(k.Ps, n)) {
+		case option.Some{Value: up}:
+			n = up
+		case option.None:
+			inside = false
+		}
+	}
+	let mut t = s
+	let env = types.NewEnv(t, k.Parsed, k.Parsed[w.file], own, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+	let row = types.ResolveArg(&t, env, a, true, true)
+	store.OperandsOf(t, row)
+}
+
+// blocksMatch is the row the parameter type pt gives its row parameter p
+// at an argument of type at: the elements of at's row in p's place that
+// pt's row does not name itself; none when pt does not name p.
+func blocksMatch(w mut walker, s store.Store, pt dense.ID[store.TKey], at dense.ID[store.TKey], p dense.ID[store.TKey]) option.Option[[]dense.ID[store.TKey]] {
+	if !step(w, uint32(1)) {
+		return option.None
+	}
+	let (u, a) = (infer.Unmarked(s, pt), infer.Unmarked(s, at))
+	let (ku, ka) = (store.KindOfType(s, u), store.KindOfType(s, a))
+	let row = ku == store.KRow || ku == store.KRowValue
+	let us = if u == p { []dense.ID[store.TKey]{u} } else { store.OperandsOf(s, u) }
+	if u == p || row {
+		if !slices.Contains(us, p) {
+			return option.None
+		}
+		let mut out = []dense.ID[store.TKey]{}
+		for e in if ka == store.KRow || ka == store.KRowValue { store.OperandsOf(s, a) } else { []dense.ID[store.TKey]{a} } {
+			if !slices.Contains(us, e) {
+				out = out.Append(e)
+			}
+		}
+		return option.Some{Value: out}
+	}
+	let xs = store.OperandsOf(s, a)
+	if ku != ka || us.Len() != xs.Len() {
+		return option.None
+	}
+	for i in 0..us.Len() {
+		match blocksMatch(w, s, us[i], xs[i], p) {
+		case option.Some{Value: r}:
+			return option.Some{Value: r}
+		case option.None:
+		}
+	}
+	option.None
 }
 
 // BlockFailuresBindRowParam: the failures that escape a trailing block
@@ -153,11 +410,18 @@ test OwnBlockRowIsReadThroughMark {
 
 // walkBlock walks the block b's body with errs its error row and uses its
 // capability row, unknown when uses holds an element this pass does not
-// read.
+// read; a row parameter in it is the walked function's own (blocksCall).
 func walkBlock(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node], errs []dense.ID[store.TKey], uses []dense.ID[store.TKey]) {
 	let (oerrs, ouses, oerrIDs, ouseIDs, known, tries, lit, blk) = (w.errs, w.uses, w.errIDs, w.useIDs, w.known, w.tries, w.lit, w.block)
 	let (ek, eids) = prepareRow(w, s, errs)
-	let (uk, uids) = prepareRow(w, s, uses)
+	let mut named = []dense.ID[store.TKey]{}
+	for u in uses {
+		if store.KindOfType(s, u) != store.KParam {
+			named = named.Append(u)
+		}
+	}
+	let (uk, _) = prepareRow(w, s, named)
+	let uids = sortRowIDs(uses)
 	w.errs = errs
 	w.uses = uses
 	w.errIDs = eids
