@@ -1,4 +1,5 @@
 import github.com/cevr/ergo/modules/atlas/hold
+import actor
 import atlas/drill
 import atlas/settings
 import daemon github.com/cevr/ergo/modules/atlas/serve
@@ -6,6 +7,13 @@ import exec
 import fs
 import github.com/cevr/ergo/modules/atlas/api
 import github.com/cevr/ergo/modules/atlas/api/serve
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/kernel
+import kernelhost github.com/cevr/ergo/modules/atlas/kernel/host
+import github.com/cevr/ergo/modules/atlas/kernel/workerproc
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
 import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/providers/direct
@@ -17,11 +25,13 @@ import github.com/cevr/ergo/modules/atlas/unitrun/host
 import http
 import io
 import net
+import option
 import os
 import queue
 import scope
 import signal
 import slices
+import strings
 import sync
 import task
 import time
@@ -55,6 +65,7 @@ type servingDaemon {
 	Spoil     bool,
 	Term      rexTerm,
 	Tree      daemon.DaemonTree,
+	Worker    string,
 }
 
 // daemonClock is the daemon's one clock (ATLAS_NOW, else the host's) as a
@@ -69,8 +80,31 @@ func Now(c daemonClock) time.Time { time.UnixMilli(c.now()) }
 func Elapsed(c daemonClock, t time.Time) duration { c.Now().Sub(t) }
 
 // daemonTreeReport writes the supervision tree's start and stop on standard
-// error: the drills read a daemon's standard output.
-func daemonTreeReport(line string) needs os.Ambient | io.Console { io.NewErrors().Eprintln(line) }
+// error: the drills read a daemon's standard output. On a terminal the daemon
+// speaks through its board (rexTerm); its log lines are for a reader of a pipe
+// or a file, so a standard error that is a terminal gets none.
+func daemonTreeReport(line string) needs os.Ambient | io.Console {
+	let errs = io.NewErrors()
+	if !errs.IsTerminal() {
+		errs.Eprintln(line)
+	}
+}
+
+// kernelWorkersLine says what came to pass of the daemon's kernel workers
+// and the children the tree's handle supervisor runs now, by their names in
+// the tree.
+func kernelWorkersLine(tree daemon.DaemonTree, what string) string {
+	let mut names = []string{}
+	match tree.Sup.Handles.HandleSupRef.Get() {
+	case option.Some[actor.DynamicSupervisor] as sup:
+		for _, id in actor.Children(sup.Value) {
+			names = names.Append(actor.ChildName(id))
+		}
+	case option.None:
+	}
+	let runs = if names.Len() == 0 { "nothing" } else { strings.Join(names, " ") }
+	"kernel: \(what); \(actor.ChildName(tree.Sup.HandleSupID)) runs \(runs)"
+}
 
 func probeTerminals(children []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console {
 	let out = io.NewHost()
@@ -148,9 +182,84 @@ func handOverTo(conn own net.UnixConn, offer own daemon.Handover, quiesce func()
 func serveUntilSignal(d servingDaemon, world daemon.HandoverWorld, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Clock {
 	let stops = signal.Watch([]signal.Stop{signal.Interrupt, signal.Terminate, signal.User1})
 	scope.OnExit() { signal.Unwatch(stops) }
-	with context { time.Scheduler: time.NewLiveScheduler() } {
-		try serveRound(d, world, stops, ln, ctl, children)
+	let sched = time.NewLiveScheduler()
+	with context { time.Scheduler: sched } {
+		let cells = daemon.NewServedCells(d.Tree)
+		let pumping = task.Go() {
+			with context { time.Scheduler: sched } {
+				cells.PumpWorkers()
+			}
+		}
+		let proc = os.NewHost()
+		let cwd = proc.Getwd() catch {
+		case os.NoWorkdir:
+			""
+		}
+		let exe = proc.Executable() catch {
+		case os.NoDir:
+			""
+		}
+		let on = servedHost{Sessions: exec.NewHost(), Files: fs.NewHost(), Clock: time.NewHost(), Sched: sched, Cwd: cwd, Program: if d.Worker == "" { parentDir(exe) + "/atlas-kernel" } else { d.Worker }, Tree: d.Tree, Report: io.NewErrors()}
+		let served = servedKernel{Cells: cells, Port: daemon.NewServedKernelPort(cells, func(session string) daemon.ServedEngine { servedEngine(cells, on, session) })}
+		scope.OnExit() {
+			served.Port.Close()
+			cells.End()
+			pumping.Stop()
+		}
+		try serveRound(d, world, stops, ln, ctl, children, served)
 	}
+}
+
+// servedKernel is the kernel door of the threads a daemon serves: its
+// cells (drained at a cutover's quiesce, undrained at its rollback) and
+// the tools.KernelPort its worker's turns run their cells on.
+type servedKernel {
+	Cells daemon.ServedCells,
+	Port  daemon.ServedKernelPort,
+}
+
+// servedHost is what every served session's engine is made on: the
+// host's processes, files, clock and scheduler, the working directory its
+// tools read, the worker program (--worker, or the atlas-kernel beside
+// atlas), and the daemon's tree and standard error, on which each worker
+// life that begins is told.
+type servedHost {
+	Sessions exec.Host,
+	Files    fs.Host,
+	Clock    time.Host,
+	Sched    time.LiveScheduler,
+	Cwd      string,
+	Program  string,
+	Tree     daemon.DaemonTree,
+	Report   io.Errors,
+}
+
+// servedEngine is the engine of one served session: each worker it starts
+// is the atlas-kernel at on.Program, its life (workerproc.Run) a child of the
+// daemon's handle-kernel-sup through cells; its cells' calls are answered
+// by Atlas's read-only tools on the files under on.Cwd, as kernel-cell's are.
+func servedEngine(cells daemon.ServedCells, on servedHost, session string) daemon.ServedEngine {
+	let sessions = on.Sessions
+	let files = on.Files
+	let clock = on.Clock
+	let cwd = on.Cwd
+	let sched = on.Sched
+	let program = on.Program
+	let tree = on.Tree
+	let report = on.Report
+	let calls = tools.NewToolCallHost(files, files, sessions, tools.AlwaysDeny{Reason: "a served cell approves no write"}, tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}, tools.DefaultToolContext(cwd, adapter.ModeAsk, adapter.CapabilitiesFor(adapter.CodexDirect, false)), tools.NewToolState(handle.ThreadID(session), subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0))
+	let workers = cells.WorkersFor(func() daemon.ServedWorker {
+		let link = workerproc.To(program, "")
+		daemon.ServedWorker{Link: link, Live: func() string {
+			report.Eprintln(kernelWorkersLine(tree, "a worker life began"))
+			kernelLifeRun(link, sessions)
+		}}
+	})
+	let cellWire = kernelhost.NewWire()
+	let engine = with context { time.Scheduler: sched } {
+		kernelhost.NewWiredEngine(workers, cellWire, func() int64 { time.Milliseconds(clock.Now()) })
+	}
+	daemon.ServedEngine{Port: tools.HostedKernelPort{Engine: engine}, Wire: cellWire, Calls: calls}
 }
 
 // worker is the daemon's worker: a task that does the ledger's open work (resumed at its start, so a restart or a take-over goes on with it) and then waits for the bell an Api call or a hold's release rings, or for the earliest timer the ledger holds (a lease's end, a pool limit's end) to come due; Stop has it end after the act it is in, never in one, and waits for that.
@@ -162,7 +271,7 @@ type worker {
 
 func newWorker(h host.Host) worker { worker{stopping: sync.NewRef(false), ended: queue.New[int](1), units: h} }
 
-func runWorker(store memory.Store, w worker, term rexTerm, epoch int) needs io.Console | os.Ambient | time.Scheduler {
+func runWorker(store memory.Store, w worker, term rexTerm, epoch int) needs io.Console | os.Ambient | time.Scheduler | tools.KernelPort {
 	let h = w.units
 	let out = io.NewHost()
 	let shown = sync.NewRef(termstatus.NewWatch())
@@ -195,15 +304,20 @@ func stopWorker(w worker) {
 	}
 }
 
-func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watched, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Scheduler | time.Clock {
+func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watched, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild, served servedKernel) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Scheduler | time.Clock {
 	let out = io.NewHost()
+	let errs = io.NewErrors()
 	let server = task.Go() {
 		http.Serve(ln, serveLimits(), func(req http.Request) http.Response needs http.Streaming { serve.HandleHTTP(d.Srv, req) }) catch {
 		case http.InvalidLimits:
 		}
 	}
 	let work = newWorker(api.UnitsOf(d.Srv.Service))
-	let working = task.Go() { runWorker(d.Store, work, d.Term, d.Epoch) }
+	let working = task.Go() {
+		with context { tools.KernelPort: served.Port } {
+			runWorker(d.Store, work, d.Term, d.Epoch)
+		}
+	}
 	scope.OnExit() { working.Stop() }
 	let sig = stops.Next()
 	if sig != signal.User1 {
@@ -260,6 +374,8 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 		let (handed, said) = handOverTo(conn, offered, func() {
 			server.Stop()
 			stopWorker(work)
+			served.Cells.Drain()
+			errs.Eprintln(kernelWorkersLine(d.Tree, "the cells are drained for a cutover"))
 			d.Tree.Quiesce() catch {
 			case daemon.ServeError as e:
 				out.Println("quiesce: \(daemon.DescribeServeError(e))")
@@ -279,6 +395,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 	server.Stop()
 	stopWorker(work)
 	out.Println("rolled back: \(reason)")
+	served.Cells.Undrain()
 	d.Tree.Resume() catch {
 	case daemon.ServeError as e:
 		return daemonFailed(e)
@@ -292,7 +409,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 	tellServing(d.Term, d.Epoch, again.Addr())
 	try probeTerminals(children)
 	let back = stepWorld(written, []daemon.HandoverAct{daemon.AbortNewBeforeCommit})
-	try serveRound(d, back, stops, again, ctl, children)
+	try serveRound(d, back, stops, again, ctl, children, served)
 }
 
 func startTerminal(program string) daemon.TerminalChild fails os.Exit needs os.Ambient {
@@ -385,7 +502,7 @@ func serveBooted(srv serve.AtlasServer, store sqlite.Store, addr string, mode se
 	out.Println("addr \(ln.Addr())")
 	out.Println("serving epoch=\(epoch)")
 	tellServing(term, epoch, ln.Addr())
-	let d = servingDaemon{Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerOld, Committed: false, Lease: boot.Lease, NowMs: nowMs, Control: mode.Control, Spoil: mode.SpoilImage, Term: term, Tree: b.Tree}
+	let d = servingDaemon{Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerOld, Committed: false, Lease: boot.Lease, NowMs: nowMs, Control: mode.Control, Spoil: mode.SpoilImage, Term: term, Tree: b.Tree, Worker: mode.Worker}
 	try serveUntilSignal(d, daemon.FirstHandoverWorld(), ln, ctl, children)
 }
 
@@ -458,7 +575,7 @@ func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, 
 					}
 					out.Println("handover machine: \(drill.Describe(done))")
 					try probeTerminals(heldChildren)
-					let d = servingDaemon{Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerNew, Committed: true, Lease: report.Lease, NowMs: nowMs, Control: mode.Control, Spoil: false, Term: term, Tree: tree}
+					let d = servingDaemon{Srv: srv, Store: store, Epoch: epoch, Me: cutover.OwnerNew, Committed: true, Lease: report.Lease, NowMs: nowMs, Control: mode.Control, Spoil: false, Term: term, Tree: tree, Worker: mode.Worker}
 					let world = afterCutover(done)
 					try serveUntilSignal(d, world, heldLn, heldCtl, heldChildren)
 				}
@@ -533,11 +650,13 @@ type serveControl {
 	Control    string,
 	Terminal   string,
 	SpoilImage bool,
+	Worker     string,
 }
 
 type serveTakeOver {
 	Control string,
 	Abort   bool,
+	Worker  string,
 }
 
 type serveMode = servePlain | serveControl | serveTakeOver
@@ -555,6 +674,7 @@ func parseServeMode(rest []string) serveMode fails settings.ConfigError {
 	let mut takeOver = ""
 	let mut abort = false
 	let mut spoil = false
+	let mut worker = ""
 	let mut i = 0
 	for i < rest.Len() {
 		match rest[i] {
@@ -567,6 +687,13 @@ func parseServeMode(rest []string) serveMode fails settings.ConfigError {
 		case "--take-over":
 			takeOver = try flagValue(rest, i, "--take-over")
 			i = i + 2
+		case "--worker":
+			let (path, next) = workerFlag(rest, i, "")
+			if next == i {
+				return settings.ConfigError{Field: "--worker", Reason: "missing value after --worker"}
+			}
+			worker = path
+			i = next
 		case "--abort":
 			abort = true
 			i = i + 1
@@ -583,13 +710,16 @@ func parseServeMode(rest []string) serveMode fails settings.ConfigError {
 		if control != "" || terminal != "" || spoil {
 			return settings.ConfigError{Field: "--take-over", Reason: "a successor takes its control socket and terminals from its predecessor"}
 		}
-		return serveTakeOver{Control: takeOver, Abort: abort}
+		return serveTakeOver{Control: takeOver, Abort: abort, Worker: worker}
 	}
 	if abort {
 		return settings.ConfigError{Field: "--abort", Reason: "only a successor (--take-over) aborts"}
 	}
 	if control != "" {
-		return serveControl{Control: control, Terminal: terminal, SpoilImage: spoil}
+		return serveControl{Control: control, Terminal: terminal, SpoilImage: spoil, Worker: worker}
+	}
+	if worker != "" {
+		return settings.ConfigError{Field: "--worker", Reason: "only a daemon with --control or --take-over runs kernel workers"}
 	}
 	if spoil {
 		return settings.ConfigError{Field: "--spoil-image", Reason: "only a daemon with --control writes an image"}
@@ -603,8 +733,8 @@ func parseServeMode(rest []string) serveMode fails settings.ConfigError {
 func serveCommand() Command {
 	Command{
 		Name:  "serve",
-		Usage: "atlas [--store PATH] serve [--http ADDR] [--control CONTROL [--pty PROGRAM] [--spoil-image] | --take-over CONTROL [--abort]]",
-		Help:  "serves HTTP (/healthz, /wellness, /host/capacity, /rpc/<Operation>, the per-thread /mcp with SHA-256 bearer auth). With --control it listens on the Unix socket CONTROL and runs PROGRAM on a pseudo-terminal; on SIGUSR1 it waits for a successor on CONTROL (SIGINT/SIGTERM or a second SIGUSR1 cancel the wait), writes its handover machine's state image to CONTROL.image, and hands over the listener, CONTROL, the terminal's master and the image (--spoil-image flips the image's last byte first). If the successor ends before the commit, it rolls back and still owns the terminal. --take-over dials CONTROL, adopts the sockets and terminals, maps the image and resumes from it (a refused image declines the cutover), commits the lease at the next epoch and serves on the same port; --abort ends before the commit.",
+		Usage: "atlas [--store PATH] serve [--http ADDR] [--control CONTROL [--pty PROGRAM] [--worker PATH] [--spoil-image] | --take-over CONTROL [--worker PATH] [--abort]]",
+		Help:  "serves HTTP (/healthz, /wellness, /host/capacity, /rpc/<Operation>, the per-thread /mcp with SHA-256 bearer auth). With --control it listens on the Unix socket CONTROL and runs PROGRAM on a pseudo-terminal; on SIGUSR1 it waits for a successor on CONTROL (SIGINT/SIGTERM or a second SIGUSR1 cancel the wait), writes its handover machine's state image to CONTROL.image, and hands over the listener, CONTROL, the terminal's master and the image (--spoil-image flips the image's last byte first). If the successor ends before the commit, it rolls back and still owns the terminal. --take-over dials CONTROL, adopts the sockets and terminals, maps the image and resumes from it (a refused image declines the cutover), commits the lease at the next epoch and serves on the same port; --abort ends before the commit. The kernel cells of the threads it serves run in workers of the program at --worker PATH (atlas-kernel; without --worker, the atlas-kernel beside this atlas), and standard error tells each worker life that begins and what the supervision tree runs once a cutover drained them.",
 		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 			try runServe(e.Srv, e.Store, e.Parsed, e.Now)
 		},

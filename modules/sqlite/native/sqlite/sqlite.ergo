@@ -1,0 +1,747 @@
+import option
+import queue
+import sql
+import strings
+import sync
+import task
+import time
+import github.com/cevr/ergo/modules/sqlite/csqlite
+
+// DB is a SQLite database implementing std sql.DB over the C library
+// (modules/sqlite/csqlite). It holds one connection, configured on open with
+// busy_timeout, WAL mode (on file databases), foreign_keys=ON and
+// synchronous=NORMAL. Begin starts a BEGIN IMMEDIATE transaction by default,
+// so sql.Transaction serializes concurrent writers across processes without
+// mid-transaction SQLITE_BUSY upgrade failures; ReadOnly(db) is a view whose
+// Begin starts a BEGIN DEFERRED read transaction.
+//
+// The one connection carries one transaction at a time. While a
+// transaction is open on it, every other use of the handle (its Exec,
+// Query, Begin or Close) is refused with sql.Other naming the transaction,
+// never run inside it: Go's database/sql would wait for a free connection
+// there (law OneConnectionRefusesBesideItsTransaction).
+type DB { conn csqlite.Shared, state sync.Ref[sqliteState], gate queue.OpenQueue[bool], deferred bool } implements sql.DB
+
+// Tx is an open SQLite transaction implementing std sql.Conn, including
+// nested SAVEPOINT / RELEASE / ROLLBACK TO support.
+type Tx { conn csqlite.Shared, state sync.Ref[sqliteState], gate queue.OpenQueue[bool], id int64 } implements sql.Conn
+
+// sqliteState is a handle's connection: closed once Close ran, and the id
+// of the transaction open on it (0 when none). next numbers transactions.
+type sqliteState { closed bool, tx int64, next int64 }
+
+// sqliteInTransaction is the text of the refusal of a use of a DB handle
+// while its one connection is in a transaction.
+let sqliteInTransaction = "sqlite: the handle's one connection is in a transaction; use the transaction, or end it first"
+
+// Open opens a SQLite database at path with DefaultOptions (WAL on file
+// databases, 5000 ms busy_timeout, foreign_keys=ON, synchronous=NORMAL, and
+// BEGIN IMMEDIATE write transactions).
+func Open(path string) DB fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	try OpenWith(path, DefaultOptions())
+}
+
+// OpenWith opens a SQLite database at path with explicit Options: it runs
+// Pragmas(path, opts) on the new connection, and closes it when one fails.
+func OpenWith(path string, opts Options) DB fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	let conn = csqlite.OpenShared(path) catch {
+	case csqlite.Busy as e:
+		return try sqliteRaise[DB](sqliteFailure(e.Code, e.Message))
+	case csqlite.Constraint as e:
+		return try sqliteRaise[DB](sqliteFailure(e.Code, e.Message))
+	case csqlite.Misuse as e:
+		return try sqliteRaise[DB](sqliteFailure(e.Code, e.Message))
+	case csqlite.Other as e:
+		return try sqliteRaise[DB](sqliteFailure(e.Code, e.Message))
+	}
+	for p in Pragmas(path, opts) {
+		match sqliteTry(conn, p) {
+		case Some as f:
+			conn.Shutdown()
+			return try sqliteRaise[DB](f.Value)
+		case None:
+		}
+	}
+	DB{conn: conn, state: sync.NewRef[sqliteState](sqliteState{closed: false, tx: 0, next: 0}), gate: queue.NewOpen[bool](1), deferred: false}
+}
+
+// OpenMemory opens a private in-memory SQLite database: one connection for
+// all statements and transactions.
+func OpenMemory() DB fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	try Open(":memory:")
+}
+
+// ReadOnly returns a sql.DB view over db whose Begin starts BEGIN DEFERRED
+// read-only transactions instead of BEGIN IMMEDIATE write transactions.
+func ReadOnly(db DB) DB { DB{..db, deferred: true} }
+
+// Close closes the database's connection. A second Close does nothing; a
+// Close while a transaction is open is refused (sql.Other).
+func Close(db DB) fails sql.Closed | sql.Other needs c.Foreign {
+	db.gate.Push(true)
+	let f = db.sqliteClose()
+	let _ = db.gate.Poll()
+	match f {
+	case Some as x:
+		let _ = try sqliteRaiseClose[bool](x.Value)
+	case None:
+	}
+}
+
+// sqliteClose is Close, run while db's gate is held.
+func sqliteClose(db DB) Option[sql.Failure] needs c.Foreign {
+	let s = db.state.Get()
+	if s.closed {
+		return None
+	}
+	if s.tx != 0 {
+		return Some{sqliteBusyHandle()}
+	}
+	db.state.Set(sqliteState{..s, closed: true})
+	db.conn.Shutdown()
+	None
+}
+
+// CloseQuietly closes db and drops a failure to close: a caller already
+// leaving on another failure, or one with nothing left to do about it.
+func CloseQuietly(db DB) needs c.Foreign {
+	db.Close() catch {
+	case sql.Closed | sql.Other:
+	}
+}
+
+// Exec executes a statement returning no rows on db. A statement with no
+// arguments may be a script of several, run in order.
+func Exec(db DB, stmt string, args []sql.Value) sql.Result fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	db.gate.Push(true)
+	let (n, f) = db.sqliteExec(stmt, args)
+	let _ = db.gate.Poll()
+	match f {
+	case Some as x:
+		return try sqliteRaise[sql.Result](x.Value)
+	case None:
+	}
+	sql.Result{n}
+}
+
+// sqliteExec is Exec, run while db's gate is held.
+func sqliteExec(db DB, stmt string, args []sql.Value) (int64, Option[sql.Failure]) needs c.Foreign {
+	match db.sqliteFree() {
+	case Some as x:
+		return (int64(0), Some{x.Value})
+	case None:
+	}
+	sqliteExecOn(db.conn, stmt, args)
+}
+
+// Query executes a query returning rows on db.
+func Query(db DB, stmt string, args []sql.Value) []sql.Row fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	db.gate.Push(true)
+	let (rows, f) = db.sqliteQuery(stmt, args)
+	let _ = db.gate.Poll()
+	match f {
+	case Some as x:
+		return try sqliteRaise[[]sql.Row](x.Value)
+	case None:
+	}
+	rows
+}
+
+// sqliteQuery is Query, run while db's gate is held.
+func sqliteQuery(db DB, stmt string, args []sql.Value) ([]sql.Row, Option[sql.Failure]) needs c.Foreign {
+	match db.sqliteFree() {
+	case Some as x:
+		return ([]sql.Row{}, Some{x.Value})
+	case None:
+	}
+	sqliteQueryOn(db.conn, stmt, args)
+}
+
+// Begin starts a transaction on db: BEGIN IMMEDIATE by default, or BEGIN
+// DEFERRED on a ReadOnly view.
+func Begin(db DB) sql.Conn fails sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	if db.deferred {
+		return try db.sqliteBeginWith("BEGIN DEFERRED")
+	}
+	try BeginImmediate(db)
+}
+
+// BeginImmediate starts a BEGIN IMMEDIATE write transaction on db, acquiring
+// SQLite's RESERVED write lock up front under busy_timeout.
+func BeginImmediate(db DB) Tx fails sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	try db.sqliteBeginWith("BEGIN IMMEDIATE")
+}
+
+// WriteTransaction runs body inside a std sql.Transaction. When sql.DB is a
+// sqlite.DB returned by Open, OpenWith, or OpenMemory, Begin acquires a
+// BEGIN IMMEDIATE write lock before body runs so read-modify-write workflows
+// serialize cleanly across OS processes.
+func WriteTransaction[T, E, R](body func() T fails E needs R | sql.Tx | sql.DB) T fails E | sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs R | sql.DB {
+	try sql.Transaction(body)
+}
+
+// sqliteBeginWith runs begin on db's connection under its gate.
+func sqliteBeginWith(db DB, begin string) Tx fails sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	db.gate.Push(true)
+	let (tx, f) = db.sqliteBegin(begin)
+	let _ = db.gate.Poll()
+	match f {
+	case Some as x:
+		return try sqliteRaiseBegin[Tx](x.Value)
+	case None:
+	}
+	tx
+}
+
+// sqliteBegin runs begin on db's connection, while db's gate is held, and
+// marks the connection in a transaction.
+func sqliteBegin(db DB, begin string) (Tx, Option[sql.Failure]) needs c.Foreign {
+	let none = Tx{conn: db.conn, state: db.state, gate: db.gate, id: 0}
+	match db.sqliteFree() {
+	case Some as x:
+		return (none, Some{x.Value})
+	case None:
+	}
+	match sqliteTry(db.conn, begin) {
+	case Some as x:
+		return (none, Some{x.Value})
+	case None:
+	}
+	let id = db.state.Get().next + 1
+	db.state.Set(sqliteState{closed: false, tx: id, next: id})
+	(Tx{..none, id: id}, None)
+}
+
+// sqliteOneConnection reaches a handle's one connection from a law: a law
+// case holds c.Foreign through its provider, sqliteMemoryConnection.
+type sqliteOneConnection {
+	Refuses(ops []uint8) bool,
+	RefusesAnotherTask() bool,
+
+	// OneConnectionRefusesBesideItsTransaction: while a transaction is open
+	// on a handle's one connection, the handle's Exec, Query, Begin (its
+	// ReadOnly view's too) and Close are each refused with sql.Other naming
+	// the transaction, and none of them runs: the transaction's own
+	// statements go on, and after its Commit the handle sees exactly them
+	// and closes.
+	law OneConnectionRefusesBesideItsTransaction(ops []uint8) {
+		Refuses(ops)
+	},
+
+	// OneConnectionRefusesAnotherTask: a task that uses the handle while
+	// another holds its transaction is refused, and the same use from a
+	// task after the Commit runs.
+	law OneConnectionRefusesAnotherTask() {
+		RefusesAnotherTask()
+	},
+}
+
+type sqliteMemoryConnection {} implements sqliteOneConnection
+
+func Refuses(_ sqliteMemoryConnection, ops []uint8) bool needs c.Foreign {
+	let db = OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let _ = db.Exec("CREATE TABLE t (x INTEGER)", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let tx = BeginImmediate(db) catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let mut wrote = int64(0)
+	for op in ops {
+		let ok = match op % 6 {
+		case 0:
+			db.sqliteRefusedExec()
+		case 1:
+			db.sqliteRefusedQuery()
+		case 2:
+			db.sqliteRefusedBegin()
+		case 3:
+			ReadOnly(db).sqliteRefusedBegin()
+		case 4:
+			db.sqliteRefusedClose()
+		case _:
+			wrote = wrote + 1
+			tx.sqliteWrote()
+		}
+		if !ok {
+			tx.Rollback()
+			return false
+		}
+	}
+	tx.Commit() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let rows = db.Query("SELECT COUNT(*) FROM t", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	db.Close() catch { case sql.Closed | sql.Other: return false }
+	rows.Len() == 1 && rows[0].Values == []sql.Value{sql.Int{wrote}}
+}
+
+func RefusesAnotherTask(_ sqliteMemoryConnection) bool needs c.Foreign {
+	let db = OpenMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let _ = db.Exec("CREATE TABLE t (x INTEGER)", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let tx = BeginImmediate(db) catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let during = task.Go() { db.sqliteRefusedExec() }
+	let refused = during.Wait()
+	tx.Commit() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let after = task.Go() { db.sqliteRan() }
+	let ran = after.Wait()
+	db.CloseQuietly()
+	refused && ran
+}
+
+// sqliteRefusedExec is whether db's Exec is refused as in a transaction.
+func sqliteRefusedExec(db DB) bool needs c.Foreign {
+	let _ = db.Exec("INSERT INTO t (x) VALUES (1)", []sql.Value{}) catch {
+	case sql.Other as e:
+		return e.Message == sqliteInTransaction
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed:
+		return false
+	}
+	false
+}
+
+func sqliteRefusedQuery(db DB) bool needs c.Foreign {
+	let _ = db.Query("SELECT x FROM t", []sql.Value{}) catch {
+	case sql.Other as e:
+		return e.Message == sqliteInTransaction
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed:
+		return false
+	}
+	false
+}
+
+func sqliteRefusedBegin(db DB) bool needs c.Foreign {
+	let tx = db.Begin() catch {
+	case sql.Other as e:
+		return e.Message == sqliteInTransaction
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed:
+		return false
+	}
+	tx.Rollback()
+	false
+}
+
+func sqliteRefusedClose(db DB) bool needs c.Foreign {
+	db.Close() catch {
+	case sql.Other as e:
+		return e.Message == sqliteInTransaction
+	case sql.Closed:
+		return false
+	}
+	false
+}
+
+// sqliteRan is whether db's Exec of an INSERT runs.
+func sqliteRan(db DB) bool needs c.Foreign {
+	let _ = db.Exec("INSERT INTO t (x) VALUES (1)", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	true
+}
+
+// sqliteWrote is whether t's Exec of an INSERT runs.
+func sqliteWrote(t Tx) bool needs c.Foreign {
+	let _ = t.Exec("INSERT INTO t (x) VALUES (1)", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	true
+}
+
+// sqliteFree is the failure of a use of db: Closed once it is closed,
+// the refusal while its connection is in a transaction, or None.
+func sqliteFree(db DB) Option[sql.Failure] {
+	let s = db.state.Get()
+	if s.closed {
+		return Some{sql.Closed{"sql: database is closed"}}
+	}
+	if s.tx != 0 {
+		return Some{sqliteBusyHandle()}
+	}
+	None
+}
+
+// sqliteBusyHandle is the refusal of a use of a handle whose connection is
+// in a transaction.
+func sqliteBusyHandle() sql.Failure { sql.Other{Code: "", Message: sqliteInTransaction} }
+
+// Exec executes a statement returning no rows inside t.
+func Exec(t Tx, stmt string, args []sql.Value) sql.Result fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	t.gate.Push(true)
+	let (n, f) = t.sqliteExec(stmt, args)
+	let _ = t.gate.Poll()
+	match f {
+	case Some as x:
+		return try sqliteRaise[sql.Result](x.Value)
+	case None:
+	}
+	sql.Result{n}
+}
+
+// sqliteExec is Exec, run while t's gate is held.
+func sqliteExec(t Tx, stmt string, args []sql.Value) (int64, Option[sql.Failure]) needs c.Foreign {
+	match t.sqliteOpen() {
+	case Some as x:
+		return (int64(0), Some{x.Value})
+	case None:
+	}
+	sqliteExecOn(t.conn, stmt, args)
+}
+
+// Query executes a query returning rows inside t.
+func Query(t Tx, stmt string, args []sql.Value) []sql.Row fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	t.gate.Push(true)
+	let (rows, f) = t.sqliteQuery(stmt, args)
+	let _ = t.gate.Poll()
+	match f {
+	case Some as x:
+		return try sqliteRaise[[]sql.Row](x.Value)
+	case None:
+	}
+	rows
+}
+
+// sqliteQuery is Query, run while t's gate is held.
+func sqliteQuery(t Tx, stmt string, args []sql.Value) ([]sql.Row, Option[sql.Failure]) needs c.Foreign {
+	match t.sqliteOpen() {
+	case Some as x:
+		return ([]sql.Row{}, Some{x.Value})
+	case None:
+	}
+	sqliteQueryOn(t.conn, stmt, args)
+}
+
+// Commit commits t. A COMMIT that fails ends the transaction too: its
+// connection rolls back what is left, as the Go provider's driver does.
+func Commit(t Tx) fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	t.gate.Push(true)
+	let f = t.sqliteCommit()
+	let _ = t.gate.Poll()
+	match f {
+	case Some as x:
+		let _ = try sqliteRaise[bool](x.Value)
+	case None:
+	}
+}
+
+// sqliteCommit is Commit, run while t's gate is held.
+func sqliteCommit(t Tx) Option[sql.Failure] needs c.Foreign {
+	match t.sqliteOpen() {
+	case Some as x:
+		return Some{x.Value}
+	case None:
+	}
+	t.sqliteEnd()
+	let f = sqliteTry(t.conn, "COMMIT")
+	if f != None {
+		let _ = sqliteTry(t.conn, "ROLLBACK")
+	}
+	f
+}
+
+// Rollback rolls back t, ignoring transactions that have already ended.
+func Rollback(t Tx) needs c.Foreign {
+	t.gate.Push(true)
+	if t.state.Get().tx == t.id {
+		t.sqliteEnd()
+		let _ = sqliteTry(t.conn, "ROLLBACK")
+	}
+	let _ = t.gate.Poll()
+}
+
+// Savepoint marks a nested savepoint inside t.
+func Savepoint(t Tx, name string) fails sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	try t.sqliteMark("SAVEPOINT ", name)
+}
+
+// Release releases a nested savepoint inside t.
+func Release(t Tx, name string) fails sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	try t.sqliteMark("RELEASE SAVEPOINT ", name)
+}
+
+// RollbackTo rolls back t to the named savepoint.
+func RollbackTo(t Tx, name string) fails sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	try t.sqliteMark("ROLLBACK TO SAVEPOINT ", name)
+}
+
+// sqliteMark runs verb and the savepoint name inside t; a name that is not
+// letters, digits and underscores is refused before it reaches SQL.
+func sqliteMark(t Tx, verb string, name string) fails sql.Timeout | sql.Closed | sql.Other needs c.Foreign {
+	if !sqliteSavepointName(name) {
+		fail sql.Other{Code: "", Message: "invalid savepoint name \"" + name + "\""}
+	}
+	t.gate.Push(true)
+	let f = t.sqliteMarkHeld(verb + name)
+	let _ = t.gate.Poll()
+	match f {
+	case Some as x:
+		let _ = try sqliteRaiseControl[bool](x.Value)
+	case None:
+	}
+}
+
+// sqliteMarkHeld runs stmt inside t while t's gate is held.
+func sqliteMarkHeld(t Tx, stmt string) Option[sql.Failure] needs c.Foreign {
+	match t.sqliteOpen() {
+	case Some as x:
+		return Some{x.Value}
+	case None:
+	}
+	sqliteTry(t.conn, stmt)
+}
+
+// sqliteOpen is Closed when t is no longer its connection's transaction.
+func sqliteOpen(t Tx) Option[sql.Failure] {
+	if t.state.Get().tx != t.id {
+		return Some{sql.Closed{"sql: transaction has already been committed or rolled back"}}
+	}
+	None
+}
+
+// sqliteEnd marks t's connection free of it.
+func sqliteEnd(t Tx) {
+	let s = t.state.Get()
+	t.state.Set(sqliteState{..s, tx: 0})
+}
+
+func sqliteSavepointName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for b in name.Bytes() {
+		let letter = (b >= byte(97) && b <= byte(122)) || (b >= byte(65) && b <= byte(90))
+		let digit = b >= byte(48) && b <= byte(57)
+		if !letter && !digit && b != byte(95) {
+			return false
+		}
+	}
+	true
+}
+
+// sqliteFailure is the sql.Failure ClassifyCode names for a csqlite
+// failure's extended code and message.
+func sqliteFailure(code int, message string) sql.Failure { ClassifyCode(code, message, false, false) }
+
+// sqliteTry runs the script stmt on conn and is its failure, or None.
+func sqliteTry(conn csqlite.Shared, stmt string) Option[sql.Failure] needs c.Foreign {
+	let _ = conn.Script(stmt) catch {
+	case csqlite.Busy as e:
+		return Some{sqliteFailure(e.Code, e.Message)}
+	case csqlite.Constraint as e:
+		return Some{sqliteFailure(e.Code, e.Message)}
+	case csqlite.Misuse as e:
+		return Some{sqliteFailure(e.Code, e.Message)}
+	case csqlite.Other as e:
+		return Some{sqliteFailure(e.Code, e.Message)}
+	}
+	None
+}
+
+func sqliteRaise[T](f sql.Failure) T fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
+	match f {
+	case sql.Unique as x:
+		x
+	case sql.Serialization as x:
+		x
+	case sql.Deadlock as x:
+		x
+	case sql.Timeout as x:
+		x
+	case sql.Closed as x:
+		x
+	case sql.Other as x:
+		x
+	case sql.NoRows as n:
+		sql.Other{Code: "", Message: "no rows: " + n.Statement}
+	}
+}
+
+func sqliteRaiseBegin[T](f sql.Failure) T fails sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
+	match f {
+	case sql.Serialization as x:
+		x
+	case sql.Deadlock as x:
+		x
+	case sql.Timeout as x:
+		x
+	case sql.Closed as x:
+		x
+	case sql.Other as x:
+		x
+	case sql.Unique as x:
+		sql.Other{Code: "2067", Message: x.Constraint}
+	case sql.NoRows as n:
+		sql.Other{Code: "", Message: "no rows: " + n.Statement}
+	}
+}
+
+func sqliteRaiseControl[T](f sql.Failure) T fails sql.Timeout | sql.Closed | sql.Other {
+	match f {
+	case sql.Timeout as x:
+		x
+	case sql.Closed as x:
+		x
+	case sql.Other as x:
+		x
+	case sql.Unique as x:
+		sql.Other{Code: "2067", Message: x.Constraint}
+	case sql.Serialization as x:
+		sql.Other{Code: "5", Message: x.Message}
+	case sql.Deadlock as x:
+		sql.Other{Code: "6", Message: x.Message}
+	case sql.NoRows as n:
+		sql.Other{Code: "", Message: "no rows: " + n.Statement}
+	}
+}
+
+func sqliteRaiseClose[T](f sql.Failure) T fails sql.Closed | sql.Other {
+	match f {
+	case sql.Closed as x:
+		x
+	case sql.Other as x:
+		x
+	case _:
+		sql.Other{Code: "", Message: "close failed"}
+	}
+}
+
+// sqliteExecOn runs stmt on conn: a statement with arguments as one
+// prepared statement, one with none as a script of every statement in it.
+func sqliteExecOn(conn csqlite.Shared, stmt string, args []sql.Value) (int64, Option[sql.Failure]) needs c.Foreign {
+	if args.Len() == 0 {
+		let n = conn.Script(stmt) catch {
+		case csqlite.Busy as e:
+			return (int64(0), Some{sqliteFailure(e.Code, e.Message)})
+		case csqlite.Constraint as e:
+			return (int64(0), Some{sqliteFailure(e.Code, e.Message)})
+		case csqlite.Misuse as e:
+			return (int64(0), Some{sqliteFailure(e.Code, e.Message)})
+		case csqlite.Other as e:
+			return (int64(0), Some{sqliteFailure(e.Code, e.Message)})
+		}
+		return (n, None)
+	}
+	let n = conn.Exec(stmt, sqliteArgs(args)) catch {
+	case csqlite.Busy as e:
+		return (int64(0), Some{sqliteFailure(e.Code, e.Message)})
+	case csqlite.Constraint as e:
+		return (int64(0), Some{sqliteFailure(e.Code, e.Message)})
+	case csqlite.Misuse as e:
+		return (int64(0), Some{sqliteFailure(e.Code, e.Message)})
+	case csqlite.Other as e:
+		return (int64(0), Some{sqliteFailure(e.Code, e.Message)})
+	}
+	(n, None)
+}
+
+// sqliteQueryOn runs stmt on conn and is its rows.
+func sqliteQueryOn(conn csqlite.Shared, stmt string, args []sql.Value) ([]sql.Row, Option[sql.Failure]) needs c.Foreign {
+	let r = conn.Query(stmt, sqliteArgs(args)) catch {
+	case csqlite.Busy as e:
+		return ([]sql.Row{}, Some{sqliteFailure(e.Code, e.Message)})
+	case csqlite.Constraint as e:
+		return ([]sql.Row{}, Some{sqliteFailure(e.Code, e.Message)})
+	case csqlite.Misuse as e:
+		return ([]sql.Row{}, Some{sqliteFailure(e.Code, e.Message)})
+	case csqlite.Other as e:
+		return ([]sql.Row{}, Some{sqliteFailure(e.Code, e.Message)})
+	}
+	let mut rows = []sql.Row{}
+	for vs in r.Values {
+		let mut values = []sql.Value{}
+		let mut i = 0
+		for i < vs.Len() {
+			values = values.Append(sqliteValueOf(vs[i], r.Types[i]))
+			i = i + 1
+		}
+		rows = rows.Append(sql.Row{Columns: r.Columns, Values: values})
+	}
+	(rows, None)
+}
+
+// sqliteStampLayout is how a Stamp is written: Go's time.Time.String in
+// UTC, the text the Go provider's driver (modernc.org/sqlite) writes by
+// default.
+let sqliteStampLayout = "2006-01-02 15:04:05.999999999 -0700 MST"
+
+// sqliteStampReads are the layouts a DATE, DATETIME or TIMESTAMP column's
+// text is read in after sqliteStampLayout, in order (SQLite's date formats
+// 1 to 7, as the Go provider's driver reads them).
+let sqliteStampReads = []string{"2006-01-02 15:04:05.999999999-07:00", "2006-01-02T15:04:05.999999999-07:00", "2006-01-02 15:04:05.999999999", "2006-01-02T15:04:05.999999999", "2006-01-02 15:04", "2006-01-02T15:04", "2006-01-02"}
+
+func sqliteArgs(args []sql.Value) []csqlite.Value {
+	let mut out = []csqlite.Value{}
+	for a in args {
+		let v = match a {
+		case sql.Null:
+			csqlite.Null
+		case sql.Int as x:
+			csqlite.Int{x.N}
+		case sql.Float as x:
+			csqlite.Float{x.F}
+		case sql.Bool as x:
+			csqlite.Bool{x.B}
+		case sql.Text as x:
+			csqlite.Text{x.S}
+		case sql.Bytes as x:
+			csqlite.Blob{x.B}
+		case sql.Stamp as x:
+			csqlite.Text{time.Unix(x.At.UnixSeconds(), x.At.Nanosecond()).Format(time.Custom{sqliteStampLayout})}
+		}
+		out = out.Append(v)
+	}
+	out
+}
+
+// sqliteValueOf is v of a column declared decl as sql gives it: a text in
+// a DATE, DATETIME or TIMESTAMP column that reads as a time is a Stamp.
+func sqliteValueOf(v csqlite.Value, decl string) sql.Value {
+	match v {
+	case csqlite.Null:
+		sql.Null
+	case csqlite.Int as x:
+		sql.Int{x.N}
+	case csqlite.Float as x:
+		sql.Float{x.F}
+	case csqlite.Bool as x:
+		sql.Bool{x.B}
+	case csqlite.Text as x:
+		let d = strings.ToUpper(decl)
+		if d == "DATE" || d == "DATETIME" || d == "TIMESTAMP" {
+			match sqliteStamp(x.S) {
+			case option.Some as t:
+				return sql.Stamp{t.Value}
+			case option.None:
+			}
+		}
+		sql.Text{x.S}
+	case csqlite.Blob as x:
+		sql.Bytes{x.B}
+	}
+}
+
+// sqliteStamp reads s as the Go provider's driver reads a time column:
+// Go's time.String text (to a "m=" monotonic reading), then, with a
+// trailing Z cut, each of sqliteStampReads.
+func sqliteStamp(s string) option.Option[time.Time] {
+	let mut head = s
+	match strings.Cut(s, "m=") {
+	case option.Some as h:
+		if h.Value.Before != "" {
+			head = h.Value.Before
+		}
+	case option.None:
+	}
+	match sqliteParse(sqliteStampLayout, strings.TrimSpace(head)) {
+	case option.Some as t:
+		return t
+	case option.None:
+	}
+	let ts = strings.TrimSuffix(s, "Z")
+	for f in sqliteStampReads {
+		match sqliteParse(f, ts) {
+		case option.Some as t:
+			return t
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// sqliteParse is s read in the Go layout layout, or None.
+func sqliteParse(layout string, s string) option.Option[time.Time] {
+	let t = time.Parse(time.Custom{layout}, s) catch {
+	case time.ParseError:
+		return option.None
+	}
+	option.Some{t}
+}

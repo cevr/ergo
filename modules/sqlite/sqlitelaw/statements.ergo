@@ -1,0 +1,460 @@
+import sql
+import time
+
+// Statements is the contract of a provider of std's sql.DB over SQLite,
+// judged on a new private memory database for each case. Two providers
+// implement it: the Go provider (modules/sqlite/sqlite, through the Go
+// driver; its case is modules/sqlite/sqlitetest) and the C provider
+// (modules/sqlite/native/sqlite, over csqlite; its case is that package's
+// engine_test.ergo). csqlite.Engine is the contract of the raw C binding
+// below the C provider; Statements is the contract of the sql.DB above
+// either provider, so each law here holds for both, by the same source.
+type Statements {
+	// NewMemory opens a new private memory database with the provider's
+	// default options.
+	NewMemory() Opened fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other,
+
+	// ValuesReadBack: every kind of std sql.Value a statement binds reads
+	// back as the Go provider gives it from a table's columns: an Int, a
+	// Float (a NaN as Null), a Text and Bytes as written (a zero byte
+	// included), a Bool as the integer 1, a Null, and a Stamp in a DATETIME
+	// column as the same instant; the columns come back by name.
+	law ValuesReadBack(n int64, f float64, s string, sec int64, nsec int64) {
+		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		let ok = statementsValues(o.DB, n, f, s, statementsStamp(sec, nsec))
+		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		ok
+	},
+
+	// ConstraintFailuresAreTyped: a statement that breaks a constraint fails
+	// as std sql names it: UNIQUE and PRIMARY KEY as sql.Unique naming the
+	// column (table.column), and FOREIGN KEY (foreign keys are on by
+	// default), NOT NULL and CHECK as sql.Other with SQLite's extended code.
+	law ConstraintFailuresAreTyped(k Constraint) {
+		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		let ok = statementsViolate(o.DB, k)
+		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		ok
+	},
+
+	// CommitKeepsRollbackDrops: a committed transaction's row is the
+	// database's; a rolled-back one's is not, though the transaction read
+	// it before its rollback.
+	law CommitKeepsRollbackDrops(a int64, b int64) {
+		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		let ok = statementsCommitRollback(o.DB, a, b)
+		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		ok
+	},
+
+	// SavepointRollsBackToItsMark: ROLLBACK TO a savepoint drops what came
+	// after it and keeps what came before; RELEASE keeps the rest for the
+	// commit. A name that is not letters, digits and underscores is
+	// refused as sql.Other, before the transaction is looked at.
+	law SavepointRollsBackToItsMark(name string) {
+		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		let ok = statementsSavepoints(o.DB, if statementsPlainName(name) && !statementsLeadingDigit(name) { name } else { "mark" })
+		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		ok
+	},
+
+	// EndedTransactionIsClosed: after its Commit or Rollback, a
+	// transaction's Exec, Query, Commit and Savepoint fail sql.Closed, its
+	// Rollback does nothing, and the database goes on.
+	law EndedTransactionIsClosed(commit bool) {
+		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		let ok = statementsEnded(o.DB, commit)
+		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		ok
+	},
+
+	// ClosedDatabaseIsClosed: after its Close, a database's Exec, Query and
+	// Begin fail sql.Closed.
+	law ClosedDatabaseIsClosed() {
+		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		if !statementsExec(o.DB, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
+			return false
+		}
+		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		statementsClosed(o.DB)
+	},
+
+	// AffectedCountsChangedRows: Exec's Affected is the number of rows the
+	// statement changed: 1 for each INSERT of a row, every row for an
+	// UPDATE of all, and the rows a DELETE matched.
+	law AffectedCountsChangedRows(k int) {
+		let o = NewMemory() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		let ok = statementsAffected(o.DB, 1+(if k < 0 { -(k % 16) } else { k % 16 }))
+		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: return false }
+		ok
+	},
+}
+
+// Opened is a database a provider opened: the sql.DB its statements run on
+// and how to close it.
+type Opened { DB sql.DB, Closing Closing }
+
+// Closing closes the database it was made with.
+type Closing {
+	Shutdown() fails sql.Closed | sql.Other,
+}
+
+// Constraint is a constraint SQLite checks, one per extended code the
+// providers' callers tell apart.
+type Constraint = UniqueKey{} | PrimaryKey{} | ForeignKey{} | NotNull{} | Check{}
+
+// statementsStamp is an instant from year 1970 to 9999 drawn from sec and
+// nsec.
+func statementsStamp(sec int64, nsec int64) time.Time {
+	let s = sec % 253402300800
+	let n = nsec % 1000000000
+	time.Unix(if s < 0 { s + 253402300800 } else { s }, if n < 0 { n + 1000000000 } else { n })
+}
+
+func statementsExec(db sql.DB, stmt string, args []sql.Value) bool {
+	let _ = db.Exec(stmt, args) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	true
+}
+
+func statementsValues(db sql.DB, n int64, f float64, s string, at time.Time) bool {
+	if !statementsExec(db, "CREATE TABLE v (i INTEGER, f REAL, t TEXT, b BLOB, o, z, s DATETIME)", []sql.Value{}) {
+		return false
+	}
+	let text = "\x00é" + s
+	let bound = []sql.Value{sql.Int{n}, sql.Float{f}, sql.Text{text}, sql.Bytes{text.Bytes()}, sql.Bool{true}, sql.Null, sql.Stamp{at}}
+	if !statementsExec(db, "INSERT INTO v VALUES (?, ?, ?, ?, ?, ?, ?)", bound) {
+		return false
+	}
+	let rows = db.Query("SELECT i, f, t, b, o, z, s FROM v", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	if rows.Len() != 1 {
+		return false
+	}
+	let names = []string{"i", "f", "t", "b", "o", "z", "s"}
+	let floatBack = if f != f { sql.Null } else { sql.Float{f} }
+	let want = []sql.Value{sql.Int{n}, floatBack, sql.Text{text}, sql.Bytes{text.Bytes()}, sql.Int{1}, sql.Null, sql.Stamp{at}}
+	let row = rows[0]
+	if row.Columns.Len() != names.Len() || row.Values.Len() != want.Len() {
+		return false
+	}
+	for i in 0..want.Len() {
+		if row.Columns[i] != names[i] || !statementsSame(row.Values[i], want[i]) {
+			return false
+		}
+	}
+	true
+}
+
+// statementsSame is whether a and b are the same value: floats by ==,
+// stamps by instant.
+func statementsSame(a sql.Value, b sql.Value) bool {
+	match a {
+	case sql.Null:
+		match b {
+		case sql.Null:
+			true
+		case _:
+			false
+		}
+	case sql.Int as x:
+		match b {
+		case sql.Int as y:
+			x.N == y.N
+		case _:
+			false
+		}
+	case sql.Float as x:
+		match b {
+		case sql.Float as y:
+			x.F == y.F
+		case _:
+			false
+		}
+	case sql.Bool as x:
+		match b {
+		case sql.Bool as y:
+			x.B == y.B
+		case _:
+			false
+		}
+	case sql.Text as x:
+		match b {
+		case sql.Text as y:
+			x.S == y.S
+		case _:
+			false
+		}
+	case sql.Bytes as x:
+		match b {
+		case sql.Bytes as y:
+			x.B.Text() == y.B.Text()
+		case _:
+			false
+		}
+	case sql.Stamp as x:
+		match b {
+		case sql.Stamp as y:
+			x.At.Equal(y.At)
+		case _:
+			false
+		}
+	}
+}
+
+func statementsViolate(db sql.DB, k Constraint) bool {
+	let made = statementsExec(db, "CREATE TABLE p (id INTEGER PRIMARY KEY, u TEXT UNIQUE, n TEXT NOT NULL, c INTEGER CHECK (c > 0))", []sql.Value{}) && statementsExec(db, "CREATE TABLE f (pid INTEGER REFERENCES p(id))", []sql.Value{}) && statementsExec(db, "INSERT INTO p (id, u, n, c) VALUES (1, 'a', 'x', 1)", []sql.Value{})
+	if !made {
+		return false
+	}
+	let bad = match k {
+	case UniqueKey:
+		"INSERT INTO p (id, u, n, c) VALUES (2, 'a', 'x', 1)"
+	case PrimaryKey:
+		"INSERT INTO p (id, u, n, c) VALUES (1, 'b', 'x', 1)"
+	case ForeignKey:
+		"INSERT INTO f (pid) VALUES (9)"
+	case NotNull:
+		"INSERT INTO p (id, u, n, c) VALUES (2, 'b', NULL, 1)"
+	case Check:
+		"INSERT INTO p (id, u, n, c) VALUES (2, 'b', 'x', 0)"
+	}
+	let _ = db.Exec(bad, []sql.Value{}) catch {
+	case sql.Unique as u:
+		return match k {
+		case UniqueKey:
+			u.Constraint == "p.u"
+		case PrimaryKey:
+			u.Constraint == "p.id"
+		case _:
+			false
+		}
+	case sql.Other as e:
+		return match k {
+		case ForeignKey:
+			e.Code == "787"
+		case NotNull:
+			e.Code == "1299"
+		case Check:
+			e.Code == "275"
+		case _:
+			false
+		}
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed:
+		return false
+	}
+	false
+}
+
+// statementsInts is the one integer column of rows, or None when a row is
+// not one integer.
+func statementsInts(rows []sql.Row) Option[[]int64] {
+	let mut out = []int64{}
+	for r in rows {
+		if r.Values.Len() != 1 {
+			return None
+		}
+		match r.Values[0] {
+		case sql.Int as x:
+			out = out.Append(x.N)
+		case _:
+			return None
+		}
+	}
+	Some{out}
+}
+
+func statementsColumn(db sql.DB, stmt string) Option[[]int64] {
+	let rows = db.Query(stmt, []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return None }
+	statementsInts(rows)
+}
+
+func statementsTxColumn(tx sql.Conn, stmt string) Option[[]int64] {
+	let rows = tx.Query(stmt, []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return None }
+	statementsInts(rows)
+}
+
+func statementsTxExec(tx sql.Conn, stmt string, args []sql.Value) bool {
+	let _ = tx.Exec(stmt, args) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	true
+}
+
+func statementsCommitRollback(db sql.DB, a int64, b int64) bool {
+	if !statementsExec(db, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
+		return false
+	}
+	let one = db.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	if !statementsTxExec(one, "INSERT INTO t (x) VALUES (?)", []sql.Value{sql.Int{a}}) {
+		one.Rollback()
+		return false
+	}
+	one.Commit() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let two = db.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	if !statementsTxExec(two, "INSERT INTO t (x) VALUES (?)", []sql.Value{sql.Int{b}}) {
+		two.Rollback()
+		return false
+	}
+	let inside = statementsTxColumn(two, "SELECT COUNT(*) FROM t")
+	two.Rollback()
+	inside == Some{[]int64{2}} && statementsColumn(db, "SELECT x FROM t") == Some{[]int64{a}}
+}
+
+// statementsPlainName is whether name is a savepoint name the providers
+// take: letters, digits and underscores, at least one.
+func statementsPlainName(name string) bool {
+	if name == "" {
+		return false
+	}
+	for b in name.Bytes() {
+		let letter = (b >= byte(97) && b <= byte(122)) || (b >= byte(65) && b <= byte(90))
+		let digit = b >= byte(48) && b <= byte(57)
+		if !letter && !digit && b != byte(95) {
+			return false
+		}
+	}
+	true
+}
+
+// statementsLeadingDigit is whether name starts with a digit: a plain
+// name the providers pass on, which SQL then refuses as no identifier.
+func statementsLeadingDigit(name string) bool {
+	let b = name.Bytes()
+	b.Len() > 0 && b[0] >= byte(48) && b[0] <= byte(57)
+}
+
+func statementsSavepoints(db sql.DB, name string) bool {
+	if !statementsExec(db, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
+		return false
+	}
+	let tx = db.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let ok = statementsTxExec(tx, "INSERT INTO t (x) VALUES (1)", []sql.Value{}) && statementsMarks(tx, name)
+	if !ok {
+		tx.Rollback()
+		return false
+	}
+	tx.Commit() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let refused = statementsBadName(tx, name+" x")
+	refused && statementsColumn(db, "SELECT x FROM t ORDER BY x") == Some{[]int64{1, 3}}
+}
+
+func statementsMarks(tx sql.Conn, name string) bool {
+	tx.Savepoint(name) catch { case sql.Timeout | sql.Closed | sql.Other: return false }
+	if !statementsTxExec(tx, "INSERT INTO t (x) VALUES (2)", []sql.Value{}) {
+		return false
+	}
+	tx.RollbackTo(name) catch { case sql.Timeout | sql.Closed | sql.Other: return false }
+	if !statementsTxExec(tx, "INSERT INTO t (x) VALUES (3)", []sql.Value{}) {
+		return false
+	}
+	tx.Release(name) catch { case sql.Timeout | sql.Closed | sql.Other: return false }
+	true
+}
+
+// statementsBadName is whether a Savepoint of name, which is not a plain
+// name, fails sql.Other.
+func statementsBadName(tx sql.Conn, name string) bool {
+	tx.Savepoint(name) catch {
+	case sql.Other:
+		return true
+	case sql.Timeout | sql.Closed:
+		return false
+	}
+	false
+}
+
+func statementsEnded(db sql.DB, commit bool) bool {
+	if !statementsExec(db, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
+		return false
+	}
+	let tx = db.Begin() catch { case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	if !statementsTxExec(tx, "INSERT INTO t (x) VALUES (1)", []sql.Value{}) {
+		tx.Rollback()
+		return false
+	}
+	if commit {
+		tx.Commit() catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	} else {
+		tx.Rollback()
+	}
+	let ok = statementsTxClosed(tx)
+	tx.Rollback()
+	ok && statementsColumn(db, "SELECT COUNT(*) FROM t") == Some{[]int64{if commit { 1 } else { 0 }}}
+}
+
+// statementsTxClosed is whether tx's Exec, Query, Commit and Savepoint each
+// fail sql.Closed.
+func statementsTxClosed(tx sql.Conn) bool {
+	let mut closed = 0
+	let _ = tx.Exec("INSERT INTO t (x) VALUES (2)", []sql.Value{}) catch {
+	case sql.Closed:
+		closed = closed + 1
+		sql.Result{0}
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Other:
+		sql.Result{0}
+	}
+	let _ = tx.Query("SELECT x FROM t", []sql.Value{}) catch {
+	case sql.Closed:
+		closed = closed + 1
+		[]sql.Row{}
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Other:
+		[]sql.Row{}
+	}
+	tx.Commit() catch {
+	case sql.Closed:
+		closed = closed + 1
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Other:
+	}
+	tx.Savepoint("a") catch {
+	case sql.Closed:
+		closed = closed + 1
+	case sql.Timeout | sql.Other:
+	}
+	closed == 4
+}
+
+// statementsClosed is whether db's Exec, Query and Begin each fail
+// sql.Closed.
+func statementsClosed(db sql.DB) bool {
+	let mut closed = 0
+	let _ = db.Exec("INSERT INTO t (x) VALUES (1)", []sql.Value{}) catch {
+	case sql.Closed:
+		closed = closed + 1
+		sql.Result{0}
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Other:
+		sql.Result{0}
+	}
+	let _ = db.Query("SELECT x FROM t", []sql.Value{}) catch {
+	case sql.Closed:
+		closed = closed + 1
+		[]sql.Row{}
+	case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Other:
+		[]sql.Row{}
+	}
+	let tx = db.Begin() catch {
+	case sql.Closed:
+		return closed == 2
+	case sql.Serialization | sql.Deadlock | sql.Timeout | sql.Other:
+		return false
+	}
+	tx.Rollback()
+	false
+}
+
+func statementsAffected(db sql.DB, m int) bool {
+	if !statementsExec(db, "CREATE TABLE t (x INTEGER)", []sql.Value{}) {
+		return false
+	}
+	for i in 0..m {
+		let r = db.Exec("INSERT INTO t (x) VALUES (?)", []sql.Value{sql.Int{int64(i)}}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+		if r.Affected != 1 {
+			return false
+		}
+	}
+	let all = db.Exec("UPDATE t SET x = x + 1", []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	let some = db.Exec("DELETE FROM t WHERE x > ?", []sql.Value{sql.Int{1}}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	all.Affected == int64(m) && some.Affected == int64(m-1)
+}
+
+// statementsPragma is whether PRAGMA name reads as the one value want.
+func statementsPragma(db sql.DB, name string, want sql.Value) bool {
+	let rows = db.Query("PRAGMA "+name, []sql.Value{}) catch { case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other: return false }
+	rows.Len() == 1 && rows[0].Values.Len() == 1 && statementsSame(rows[0].Values[0], want)
+}

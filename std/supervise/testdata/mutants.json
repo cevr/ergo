@@ -12,6 +12,18 @@
       "killers": [
         "std/supervise:law:SetSupervisedFollowsDecide"
       ]
+    },
+    {
+      "name": "supervise-supervised-set-drops-backoff",
+      "origin": "wf10 STD-SUPERVISE-NEW-SUPERVISED-SET-PASSES-NATIVELY r1",
+      "file": "std/supervise/supervise.ergo",
+      "decl": "supervisedBody",
+      "from": "\tsupervisedSetPolicy(2, 1, func(id int) duration needs R | time.Scheduler {\n\t\tlet wait = decide(id)\n\t\tif wait > 0ns {\n\t\t\ttime.Scheduler.Sleep(wait)\n\t\t\treturn 0ns\n\t\t}\n\t\twait\n\t})",
+      "to": "\tsupervisedSetPolicy(2, 1, func(id int) duration needs R | time.Scheduler {\n\t\tlet wait = decide(id)\n\t\tif wait > 0ns {\n\t\t\treturn 0ns\n\t\t}\n\t\twait\n\t})",
+      "rule": "supervisedBody sleeps a positive Decide wait on Scheduler before a member runs again: a Set that drops the backoff sleep restarts the member before the time Decide gives (std/supervise SetSupervisedFollowsDecide; runtime/v1 set.go restarts).",
+      "killers": [
+        "std/supervise:law:SetSupervisedFollowsDecide"
+      ]
     }
   ]
 }
