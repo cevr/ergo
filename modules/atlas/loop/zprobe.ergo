@@ -1,0 +1,19 @@
+import strings
+
+test ZProbe {
+	let (w, lines, state) = lawRun([]int{100000}, 0, false, true) catch {
+	case LoopFailed as f:
+		Unreachable("ZFAILED \(f.Reason)")
+	}
+	let how = match state {
+	case PlanDone:
+		"done"
+	case LoopHeld as h:
+		"held \(h.Next)"
+	case LoopWaiting as x:
+		"waiting \(x.Why)"
+	case LoopStopped as s:
+		"stopped \(s.Next)"
+	}
+	Unreachable("ZSTATE \(how) turns \(w.turns.Get()) overlap \(w.overlap.Get())\n\(strings.Join(lines, "\n"))")
+}

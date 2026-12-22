@@ -1,0 +1,37 @@
+import sync
+import task
+
+func Main(argc int) string {
+	let r = sync.NewRef[int](argc)
+	let entered = sync.NewLatch()
+	let release = sync.NewLatch()
+	let asked = sync.NewLatch()
+	let a = task.Go() {
+		r.Update(func(v int) int {
+			entered.Open()
+			release.Await()
+			v + 10
+		})
+	}
+	entered.Await()
+	let b = task.Go() {
+		asked.Open()
+		r.Update(func(v int) int { v + 100 })
+	}
+	asked.Await()
+	let mut i = 0
+	for i < 20000000 / (argc * 1000) {
+		i = i + 1
+	}
+	let o = task.Go() {
+		let mut j = 0
+		for j < 20000 {
+			j = j + 1
+		}
+		release.Open()
+	}
+	b.Stop()
+	o.Wait()
+	a.Wait()
+	"\(r.Get())\n"
+}

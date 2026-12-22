@@ -1,0 +1,18 @@
+import sync
+import task
+
+func Main(argc int) string {
+	let r = sync.NewRef[int](argc)
+	let on = sync.NewRef[bool](true)
+	let other = task.Go() {
+		for on.Get() {
+		}
+	}
+	let self = task.Go() {
+		r.Update(func(v int) int { v + sync.Modify(r, func(w int) (int, int) { (w, w + 1) }) })
+	}
+	self.Wait()
+	on.Set(false)
+	other.Wait()
+	"\(r.Get())\n"
+}

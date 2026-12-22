@@ -1,0 +1,7 @@
+import sync
+
+func Main(argc int) string {
+	let r = sync.NewRef[int](argc)
+	r.Update(func(v int) int { v + sync.Modify(r, func(w int) (int, int) { (w, w + 1) }) })
+	"\(r.Get())\n"
+}

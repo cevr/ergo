@@ -1,0 +1,23 @@
+import sync
+import task
+
+func slow(v int, d int) int {
+	let mut i = 0
+	for i < 3000 {
+		i = i + 1
+	}
+	v + d + i - 3000
+}
+
+func Main(argc int) string {
+	let r = sync.NewRef[int](0)
+	let a = task.Go() { let _ = sync.Modify(r, func(v int) (int, int) { (v, slow(v, argc)) }) }
+	let b = task.Go() { let _ = sync.Modify(r, func(v int) (int, int) { (v, slow(v, 10 * argc)) }) }
+	let c = task.Go() { let _ = sync.Modify(r, func(v int) (int, int) { (v, slow(v, 100 * argc)) }) }
+	let d = task.Go() { let _ = sync.Modify(r, func(v int) (int, int) { (v, slow(v, 1000 * argc)) }) }
+	a.Wait()
+	b.Wait()
+	c.Wait()
+	d.Wait()
+	"\(r.Get())\n"
+}

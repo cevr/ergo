@@ -1,0 +1,33 @@
+import sync
+import task
+
+func Main(argc int) string {
+	let r = sync.NewRef[int](argc)
+	let entered = sync.NewLatch()
+	let release = sync.NewLatch()
+	let a = task.Go() {
+		r.Update(func(v int) int {
+			entered.Open()
+			release.Await()
+			let xs = []int{v}
+			xs[v + 7]
+		})
+		0
+	}
+	entered.Await()
+	let b = task.Go() { r.Get() }
+	release.Open()
+	let x = match task.ExitOf(a) {
+	case task.Defected as d:
+		d.Reason
+	case _:
+		"other"
+	}
+	let y = match task.ExitOf(b) {
+	case task.Defected as d:
+		d.Reason
+	case _:
+		"other"
+	}
+	"\(x)|\(y)\n"
+}

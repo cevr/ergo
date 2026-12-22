@@ -1,0 +1,24 @@
+import sync
+import task
+
+func Main(argc int) string {
+	let r = sync.NewRef[int](argc)
+	let entered = sync.NewLatch()
+	let release = sync.NewLatch()
+	let a = task.Go() {
+		r.Update(func(v int) int {
+			entered.Open()
+			release.Await()
+			v + 10
+		})
+	}
+	entered.Await()
+	let b = task.Go() {
+		sync.Modify(r, func(v int) (int, int) { (v, v + 100) })
+	}
+	let o = task.Go() { release.Open() }
+	a.Wait()
+	let got = b.Wait()
+	o.Wait()
+	"\(got) \(r.Get())\n"
+}

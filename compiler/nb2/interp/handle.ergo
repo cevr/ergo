@@ -45,6 +45,59 @@ func handleRefCell(m mut Machine, h V, op string) int fails Defect {
 	c
 }
 
+// handleRefOp is whether the extern name uses a Ref's cell (an explored
+// program's Get and Set points too, fiberExploreMarked).
+func handleRefOp(name string) bool { name == "ergo_ref_get" || name == "ergo_ref_set" || name == "ergo_ref_update" || name == "ergo_ref_modify" || name == fiberExploreGet || name == fiberExploreSet }
+
+// handleRefSelfUse is the end of a task that uses a Ref inside the function
+// its own Update or Modify of it runs while another task computes on: the
+// Go route waits there for as long as the other task lives.
+let handleRefSelfUse = "panic: sync.Ref used inside the function of its own Update or Modify: the use waits for itself"
+
+// handleRefWait is whether the use name of Ref h by fiber fb waits. A Ref
+// is held (Machine.refHeld, by fiber id) from the call of an Update's or
+// Modify's function to its end by a value or a defect, also while that
+// function waits or gives way, as runtime/v1's Ref holds its mutex: any
+// other use parks its fiber (rParked) and tries again on its next turn.
+// The holder's own use can never go on: a Get or Set of the only fiber finds the cell poisoned (a lone goroutine takes no lock,
+// runtime/v1 refOp.lock); else it waits, so the run ends with Go's deadlock
+// line once no fiber can move, or with handleRefSelfUse once another fiber
+// has spent a quantum. A fiber off the run queue has none to wait for.
+func handleRefWait(m mut Machine, fb fiber, name string, h V) Result {
+	let holder = match m.refHeld.Get(h.N - 1) {
+	case option.Some[int] as x:
+		x.Value
+	case option.None:
+		return noResult()
+	}
+	if holder == fb.id {
+		if m.queue.Len() == 0 && name != "ergo_ref_update" && name != "ergo_ref_modify" {
+			return defect(refPoisoned)
+		}
+		if !fb.sched {
+			return defect(asleep)
+		}
+		for f in m.queue {
+			if f.st.top > 0 && f.st.at[f.st.top-1].k.k == kFresh {
+				return defect(handleRefSelfUse)
+			}
+		}
+	}
+	if fb.sched { Result{..kindOnly(rParked), Fail: -1} } else { noResult() }
+}
+
+// handleRefWaits is whether frame c is parked at a use of a Ref. A stop
+// does not cut it there: the use runs once the Ref is free and the frames
+// below unwind after it, as a stopped task on the Go route still takes the
+// Ref's mutex.
+func handleRefWaits(m mut Machine, c frame) bool {
+	if c.k.k != kRetry || c.pc >= m.P.Funcs[c.fi].Code.Len() {
+		return false
+	}
+	let ins = m.P.Funcs[c.fi].Code[c.pc]
+	ins.Op == mir.OExt && c.k.c != fiberExploreAt && handleRefOp(ins.S)
+}
+
 func refExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_ref_new" {
 		return newCell(m, args[0].N, args[1])
@@ -1021,4 +1074,180 @@ func rootKeyRC(h mut rcHeap, v rv) string {
 func rootCellRC(h mut rcHeap, idx int, name string) rv {
 	let id = allocCell(h, rcCell{kind: rcKindRoot, str: name, elems: []rv{}, capTys: []int{idx, 0}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
 	rv{..rvZero(), cell: id}
+}
+
+// handleHeldInts is n int locals.
+func handleHeldInts(n int) []int {
+	let mut out = []int{}
+	for _ in 0..n {
+		out = out.Append(mir.TInt)
+	}
+	out
+}
+
+// handleHeldProg wraps Main's code with the functions a held Ref's laws
+// share: 1 use(r, f) Updates r with f; 2 slow(d, v) loops 3000 times, past
+// Quantum, and gives v + d; 3 gated(gate, v) Pops gate and gives v + 10;
+// 4 add(v) gives v + 100; 5 pair(v) gives (v, v + 100); 6 get(r); 7 set(r)
+// stores 5 and gives 0; 8 modify(r, f); 9 broken(gate, v) Pops gate and
+// divides by zero; 10 open(ready, gate) Pops ready and Pushes to gate;
+// 11 spin() never ends; 12 stuck(q) Pops q; 13 self(r, v) gives r's value;
+// 14 selfUpdate(r, f, v) Updates r with f and gives v.
+func handleHeldProg(code []mir.Ins) mir.Program {
+	let mut t = mir.NewTable()
+	let tup = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let k = func(d int, v int) mir.Ins { tasksIns(mir.OConst, d, -1, -1, -1, v, []int{}) }
+	let ret = func(a int) mir.Ins { tasksIns(mir.ORet, -1, a, -1, -1, 0, []int{}) }
+	let add = func(d int, a int, b int) mir.Ins { tasksIns(mir.OBin, d, a, b, mir.BAdd, 0, []int{}) }
+	let fn = func(name string, params int, body []mir.Ins, labels int) mir.Func { mir.NewFunc(name, params, handleHeldInts(8), mir.TInt, []int{}, body, labels) }
+	let spin = []mir.Ins{k(0, 1), tasksIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}), add(1, 0, 0), tasksIns(mir.OJump, -1, 0, -1, -1, 0, []int{})}
+	let slow = []mir.Ins{
+		k(2, 0),
+		k(3, 1),
+		k(4, 3000),
+		tasksIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OBin, 5, 2, 4, mir.BLt, 0, []int{}),
+		tasksIns(mir.OBranch, -1, 5, 1, 2, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		add(2, 2, 3),
+		tasksIns(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		add(6, 0, 1),
+		ret(6),
+	}
+	let mut fs = []mir.Func{mir.NewFunc("Main", 0, handleHeldInts(24), mir.TInt, []int{}, code, 0)}
+	fs = fs.Append(fn("use", 2, []mir.Ins{tasksExt("ergo_ref_update", -1, []int{0, 1}), k(2, 0), ret(2)}, 0))
+	fs = fs.Append(fn("slow", 2, slow, 3))
+	fs = fs.Append(fn("gated", 2, []mir.Ins{tasksExt("ergo_queue_pop", 2, []int{0}), k(3, 10), add(4, 1, 3), ret(4)}, 0))
+	fs = fs.Append(fn("add", 1, []mir.Ins{k(1, 100), add(2, 0, 1), ret(2)}, 0))
+	fs = fs.Append(mir.NewFunc("pair", 1, []int{mir.TInt, mir.TInt, mir.TInt, tup}, tup, []int{}, []mir.Ins{k(1, 100), add(2, 0, 1), tasksIns(mir.ORec, 3, -1, -1, -1, 0, []int{0, 2}), ret(3)}, 0))
+	fs = fs.Append(fn("get", 1, []mir.Ins{tasksExt("ergo_ref_get", 1, []int{0}), ret(1)}, 0))
+	fs = fs.Append(fn("set", 1, []mir.Ins{k(1, 5), tasksExt("ergo_ref_set", -1, []int{0, 1}), k(2, 0), ret(2)}, 0))
+	fs = fs.Append(fn("modify", 2, []mir.Ins{tasksExt("ergo_ref_modify", 2, []int{0, 1}), ret(2)}, 0))
+	fs = fs.Append(fn("broken", 2, []mir.Ins{tasksExt("ergo_queue_pop", 2, []int{0}), k(3, 0), tasksIns(mir.OBin, 4, 1, 3, mir.BDiv, 0, []int{}), ret(4)}, 0))
+	fs = fs.Append(fn("open", 2, []mir.Ins{tasksExt("ergo_queue_pop", 2, []int{0}), k(3, 1), tasksExt("ergo_queue_push", 4, []int{1, 3}), k(5, 0), ret(5)}, 0))
+	fs = fs.Append(fn("spin", 0, spin, 1))
+	fs = fs.Append(fn("stuck", 1, []mir.Ins{tasksExt("ergo_queue_pop", 1, []int{0}), k(2, 0), ret(2)}, 0))
+	fs = fs.Append(fn("self", 2, []mir.Ins{tasksExt("ergo_ref_get", 2, []int{0}), ret(2)}, 0))
+	fs = fs.Append(fn("selfUpdate", 3, []mir.Ins{tasksExt("ergo_ref_update", -1, []int{0, 1}), ret(2)}, 0))
+	mir.Program{Types: t, Funcs: fs, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// handleHeldRun runs Main's code after a prologue: local 1 is 0, 2 a Ref
+// of v, 3 and 4 empty queues of one.
+func handleHeldRun(v int, code []mir.Ins) Result {
+	let mut all = []mir.Ins{
+		tasksIns(mir.OConst, 0, -1, -1, -1, v, []int{}),
+		tasksIns(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_ref_new", 2, []int{1, 0}),
+		tasksIns(mir.OConst, 5, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OConst, 6, -1, -1, -1, 1, []int{}),
+		tasksExt("ergo_queue_new", 3, []int{5, 6}),
+		tasksExt("ergo_queue_new", 4, []int{5, 6}),
+	}
+	all = all.Concat(code)
+	let mut m = New(handleHeldProg(all), 1000000)
+	Run(&m, []V{})
+}
+
+// handleHeldAdds has n tasks each Update one Ref of v with slow, task i
+// adding i + 1: Main gives the Ref's value.
+func handleHeldAdds(v int, n int) Result {
+	let mut code = []mir.Ins{}
+	for i in 0..n {
+		code = code.Append(tasksIns(mir.OConst, 7, -1, -1, -1, i+1, []int{}))
+		code = code.Append(tasksIns(mir.OClosure, 8, 2, -1, -1, 0, []int{7}))
+		code = code.Append(tasksIns(mir.OClosure, 9, 1, -1, -1, 0, []int{2, 8}))
+		code = code.Append(tasksExt("ergo_task_spawn", 12+i, []int{9, 1, 1}))
+	}
+	for i in 0..n {
+		code = code.Append(tasksExt("ergo_task_join", -1, []int{12 + i}))
+	}
+	handleHeldRun(v, code.Concat([]mir.Ins{tasksExt("ergo_ref_get", 10, []int{2}), tasksIns(mir.ORet, -1, 10, -1, -1, 0, []int{})}))
+}
+
+// handleHeldUse has task a Update the Ref with function f, which Pops the
+// first queue, and task b make a use of it meanwhile: function b on the Ref
+// (and closure arg of function arg, for arg >= 0). A stopped b is stopped
+// while it waits, before a's function goes on. Main gives b's exit status
+// times 1000000, plus its value times 1000, plus the Ref's value; it reads
+// neither value for a broken f.
+func handleHeldUse(v int, f int, b int, arg int, stop bool) Result {
+	let spawn = func(d int, fi int, xs []int) []mir.Ins { []mir.Ins{tasksIns(mir.OClosure, 8, fi, -1, -1, 0, xs), tasksExt("ergo_task_spawn", d, []int{8, 1, 1})} }
+	let mut code = []mir.Ins{tasksIns(mir.OClosure, 7, f, -1, -1, 0, []int{3})}
+	code = code.Concat(spawn(12, 1, []int{2, 7}))
+	code = code.Append(tasksIns(mir.OClosure, 9, if arg < 0 { 4 } else { arg }, -1, -1, 0, []int{}))
+	code = code.Concat(spawn(13, b, if arg < 0 { []int{2} } else { []int{2, 9} }))
+	code = code.Concat(spawn(14, 10, []int{4, 3}))
+	code = code.Append(tasksExt("ergo_queue_push", 10, []int{4, 6}))
+	code = code.Append(tasksExt(if stop { "ergo_task_stop_join" } else { "ergo_task_join" }, -1, []int{13}))
+	code = code.Append(tasksExt("ergo_task_exit", 15, []int{13}))
+	code = code.Append(tasksIns(mir.OField, 16, 15, 0, -1, 0, []int{}))
+	if f == 9 {
+		return handleHeldRun(v, code.Append(tasksIns(mir.ORet, -1, 16, -1, -1, 0, []int{})))
+	}
+	code = code.Append(tasksExt("ergo_task_join", -1, []int{12}))
+	code = code.Append(tasksExt("ergo_ref_get", 17, []int{2}))
+	if stop {
+		return handleHeldRun(v, code.Append(tasksIns(mir.ORet, -1, 17, -1, -1, 0, []int{})))
+	}
+	code = code.Append(tasksExt("ergo_task_value", 18, []int{13}))
+	code = code.Append(tasksIns(mir.OConst, 19, -1, -1, -1, 1000, []int{}))
+	code = code.Append(tasksIns(mir.OBin, 18, 18, 19, mir.BMul, 0, []int{}))
+	code = code.Append(tasksIns(mir.OBin, 17, 17, 18, mir.BAdd, 0, []int{}))
+	handleHeldRun(v, code.Append(tasksIns(mir.ORet, -1, 17, -1, -1, 0, []int{})))
+}
+
+// ARefIsHeldWhileItsFunctionRuns: from the call of a Ref's Update function
+// to its end no other task's use of the Ref goes through, as at the mutex
+// of runtime/v1's Ref: (1) n tasks that each add to one Ref with a
+// function that gives way past its quantum keep every add (the smallest
+// program of modules/atlas/loop's four laws, whose shared fstest.Memory
+// lost a write); while the function waits on a queue, (2) a Get reads the
+// value it stores, (3) a Set and (4) an Update and a Modify act on that
+// value; (5) a task stopped while it waits for the Ref still does its
+// Update before it ends; (6) after a defect in the function a waiting Get
+// ends by a defect (the poisoned Ref's), not in a wait.
+law ARefIsHeldWhileItsFunctionRuns(seed int) {
+	let v = 1 + (seed%100+100)%100
+	let n = 2 + (seed%3+3)%3
+	let adds = handleHeldAdds(v, n)
+	assert adds.Kind == RValue && adds.V.N == v+n*(n+1)/2
+	let get = handleHeldUse(v, 3, 6, -1, false)
+	assert get.Kind == RValue && get.V.N == (v+10)*1000+v+10
+	let set = handleHeldUse(v, 3, 7, -1, false)
+	assert set.Kind == RValue && set.V.N == 5
+	let update = handleHeldUse(v, 3, 1, 4, false)
+	assert update.Kind == RValue && update.V.N == v+110
+	let modify = handleHeldUse(v, 3, 8, 5, false)
+	assert modify.Kind == RValue && modify.V.N == (v+10)*1000+v+110
+	let stopped = handleHeldUse(v, 3, 1, 4, true)
+	assert stopped.Kind == RValue && stopped.V.N == v+110
+	let broken = handleHeldUse(v, 9, 6, -1, false)
+	assert broken.Kind == RValue && broken.V.N == tasksStatusDefect
+	true
+}
+
+// ARefUsedInItsOwnFunctionEndsTheRun: a use of a Ref inside the function
+// of its own Update never goes through: Main's Get alone finds the Ref
+// poisoned; with a task that waits for ever beside it a Get or an Update
+// ends the run with Go's deadlock line; with a task that computes for ever
+// beside it, where the Go route waits for good, the task that waits for
+// itself ends by handleRefSelfUse.
+law ARefUsedInItsOwnFunctionEndsTheRun(v int) {
+	let update = func(fi int, xs []int) []mir.Ins { []mir.Ins{tasksIns(mir.OClosure, 9, 4, -1, -1, 0, []int{}), tasksIns(mir.OClosure, 7, fi, -1, -1, 0, xs), tasksExt("ergo_ref_update", -1, []int{2, 7}), tasksIns(mir.ORet, -1, 1, -1, -1, 0, []int{})} }
+	let beside = func(fi int, xs []int) []mir.Ins { []mir.Ins{tasksIns(mir.OClosure, 8, fi, -1, -1, 0, xs), tasksExt("ergo_task_spawn", 12, []int{8, 1, 1})} }
+	let get = update(13, []int{2})
+	let nested = update(14, []int{2, 9})
+	let stuck = beside(12, []int{3})
+	let ends = func(code []mir.Ins, msg string) bool {
+		let r = handleHeldRun(v, code)
+		r.Kind == RDefect && r.Msg == msg
+	}
+	assert ends(get, refPoisoned)
+	assert ends(nested, asleep)
+	assert ends(stuck.Concat(get), asleep)
+	assert ends(stuck.Concat(nested), asleep)
+	assert ends(beside(11, []int{}).Concat(nested), handleRefSelfUse)
+	true
 }

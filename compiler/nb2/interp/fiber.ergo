@@ -251,7 +251,7 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 		fb.st.top = n
 		if c.k.k == kUnwind {
 			r = unwindStep(m, fb, c, r)
-		} else if n < fb.stopAt && !fiberMasked(*fb, n) {
+		} else if n < fb.stopAt && !fiberMasked(*fb, n) && !(fb.sched && handleRefWaits(m, c)) {
 			fiberStopBelow(m, *fb)
 			if fiberStopDrains(m, c) {
 				fb.st.top = n + 1
@@ -399,8 +399,10 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 	if t.k == kRef {
 		if got.Kind == rNone {
 			let cell = handleRefCell(m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
+			m.refHeld = m.refHeld.Put(cell, fb.id)
 			return feed(m, fb, frame{..c, k: then{..t, c: cell}}, a[1], []V{m.cells[cell]})
 		}
+		m.refHeld = m.refHeld.Delete(t.c)
 		if got.Kind == RDefect {
 			m.poisoned[t.c] = true
 			return defect(got.Msg)
@@ -2217,7 +2219,7 @@ func fiberExploreStill(m mut Machine, fb fiber) bool {
 		let q = m.cells[c]
 		return q.F == 0.0 && xsOf(q).Len() == 0 && sendersOf(m, c).Len() == 0
 	}
-	false
+	handleRefOp(ins.S) && m.refHeld.Get(c) != option.None
 }
 
 // fiberExploreStep is fiber fb's step at a point: a read or write of the
