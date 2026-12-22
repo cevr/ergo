@@ -1296,7 +1296,8 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 	}
 	if id == NatAppend {
 		let xs = args[0]
-		let out = AppendSliceValCOW(&prog.Arena, xs, args[1])
+		let noSize = valueElemNoSize(prog.Types, xs.Type)
+		let out = AppendSliceValSized(&prog.Arena, xs, args[1], noSize)
 		return (out, UnitVal(), "", uint64(2))
 	}
 	if id == NatClone {
@@ -1379,14 +1380,8 @@ func InvokePureNative(prog mut Program, id uint32, targs []uint32, args []Val) (
 		let b = args[1]
 		let na = int(ReadSliceLen(prog.Arena, a))
 		let nb = int(ReadSliceLen(prog.Arena, b))
-		let mut elems = slices.WithCapacity[Val](na + nb)
-		for i in 0..na {
-			elems = elems.Append(ReadSliceElem(prog.Arena, a, uint32(i)))
-		}
-		for i in 0..nb {
-			elems = elems.Append(ReadSliceElem(prog.Arena, b, uint32(i)))
-		}
-		return (MakeSliceVal(&prog.Arena, a.Type, elems, uint32(elems.Len())), UnitVal(), "", uint64(na+nb) + uint64(1))
+		let noSize = valueElemNoSize(prog.Types, a.Type)
+		return (ConcatSliceValSized(&prog.Arena, a, b, noSize), UnitVal(), "", uint64(na+nb) + uint64(1))
 	}
 	if id == NatRepeat {
 		let xs = args[0]
