@@ -1,0 +1,7 @@
+property github.com/cevr/ergo/modules/atlas/memory.ABoundHandBackReadsWithOrWithoutWhatItKept tape h1:VLJCvnrBhcmZkOXkyaGCzDvlM+iE9TqHsvI2ykFBTa0= -
+property github.com/cevr/ergo/modules/atlas/termstatus.AUnitStoppedAtItsBoundSaysWhatItKept tape h1:ehY4LK7gXlFmEcjyw1+8qpISMKDhB9E4bmpMBZPmY8Q= -
+property github.com/cevr/ergo/modules/atlas/unitrun.AUnitEndedByItsBoundKeepsItsLanesWork tape h1:I1zuR82Cw9Is9VBf1/YiqJSia90+mk8gsH1rBIvB1Vs= -
+property github.com/cevr/ergo/modules/atlas/unitrun.AUnitEndedByItsBoundKeepsItsLanesWork tape h1:BRBdTpaP/hwP3SIYVdp55z8qBoQR63ZDQ76Zqfd9eQc= -
+property github.com/cevr/ergo/modules/atlas/unitrun.AUnitEndedByItsBoundKeepsItsLanesWork tape h1:hudD4mS0r1Win2s/SDIDZ4GUoGWBsL0RLoF5X2dpI3M= 0,3d80dabd6e8cfe55,1
+property github.com/cevr/ergo/modules/atlas/unitrun.AUnitEndedByItsBoundKeepsItsLanesWork tape h1:aOWNYtVywilkwQbbdQ/uWdOPhLgLH8Mmo5cmDEoZHWk= 0,1
+property github.com/cevr/ergo/modules/atlas/unitrun.AUnitEndedByItsBoundKeepsItsLanesWork tape h1:s0uyw0Es6TQCAKNzN20RGxIBewNUoAeIMTkLZfskQbY= 0,1
