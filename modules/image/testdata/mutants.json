@@ -147,6 +147,50 @@
         "modules/image/resize:law:Resizer.ConstantStaysConstant",
         "modules/image/oracle:law:Reference.ScaleAgrees"
       ]
+    },
+    {
+      "name": "image-api-turn-answers-the-sources-facts",
+      "origin": "wf10 MODULE-IMAGE-DECLARES-ITS-API",
+      "file": "modules/image/api/api.ergo",
+      "from": "\t\ttry save(target, raster.RotateTurn(img, turning.Turn))",
+      "to": "\t\tlet _ = try save(target, raster.RotateTurn(img, turning.Turn))\n\t\ttry png.ReadInfo(try read(source))",
+      "rule": "Turn answers the facts of the file it wrote, not of its source.",
+      "killers": [
+        "modules/image/api:law:Api.AnswerIsTheFactsOfTheFile"
+      ]
+    },
+    {
+      "name": "image-api-crop-writes-before-it-refuses",
+      "origin": "wf10 MODULE-IMAGE-DECLARES-ITS-API",
+      "file": "modules/image/api/api.ergo",
+      "from": "\t\ttry save(target, try raster.CropRect(img, rect))",
+      "to": "\t\tlet _ = try save(target, img)\n\t\ttry save(target, try raster.CropRect(img, rect))",
+      "rule": "A refused operation writes nothing.",
+      "killers": [
+        "modules/image/api:law:Api.RefusedWritesNothing"
+      ]
+    },
+    {
+      "name": "image-api-scale-admits-a-zero-height",
+      "origin": "wf10 MODULE-IMAGE-DECLARES-ITS-API",
+      "file": "modules/image/api/api.ergo",
+      "from": "\tif scaling.Width < 1 || scaling.Height < 1 {",
+      "to": "\tif scaling.Width < 1 {",
+      "rule": "A side below 1 fails BadSize, since no PNG holds it.",
+      "killers": [
+        "modules/image/api:law:Api.RefusedWritesNothing"
+      ]
+    },
+    {
+      "name": "image-api-scale-drops-the-filter",
+      "origin": "wf10 MODULE-IMAGE-DECLARES-ITS-API",
+      "file": "modules/image/api/api.ergo",
+      "from": "scaling.Height, scaling.Filter))",
+      "to": "scaling.Height, resize.Nearest))",
+      "rule": "Scale weighs by the filter asked for.",
+      "killers": [
+        "modules/image/api:law:PixelsAreThePackages"
+      ]
     }
   ]
 }
