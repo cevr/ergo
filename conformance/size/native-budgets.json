@@ -1,0 +1,10 @@
+{
+  "reason": "Ceilings are each fixture's native executable bytes measured on linux/amd64 at 3a0aa08b7d with bin/ergo-self build, plus 2 %, rounded up. relay and pairing are absent until the native route builds them: relay refuses MIR selectors and coercions, and pairing waits on actors. A unit that shrinks a fixture lowers its ceiling to its measured value plus 2 %; a unit that grows one past a ceiling raises it only with the reason in its request.",
+  "ceilings": {
+    "hello": 122776,
+    "pure": 125322,
+    "unused": 122784,
+    "kvstore": 939331,
+    "deploys": 1057626
+  }
+}
