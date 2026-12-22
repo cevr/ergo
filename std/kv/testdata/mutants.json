@@ -1,6 +1,17 @@
 {
-  "about": "Mutants of std kv, each killed by a law or test beside it, or by an example that uses it.",
+  "about": "Mutants of std kv, each killed by a law of a store or of the values over it.",
   "mutants": [
+    {
+      "name": "st3-of-delete-false",
+      "origin": "wf10 STD-SURVEY ST3",
+      "file": "std/kv/kv.ergo",
+      "from": "bool fails Failed { try v.store.Delete(key) }",
+      "to": "bool fails Failed {\n\tlet _ = try v.store.Delete(key)\n\tfalse\n}",
+      "rule": "stdlib.md kv 6: Of's Delete says whether the key held a value.",
+      "killers": [
+        "std/kv/memory:law:OfRoundTrips"
+      ]
+    },
     {"name":"obs-auto-kv-put-counted-as-error","origin":"OBS-3","file":"std/kv/observed.ergo","from":"\ts.Inner.Put(key, value) catch {\n\tcase f:\n\t\trecordKV(s.Clock, start, true)\n\t\treturn f\n\t}\n\trecordKV(s.Clock, start, false)","to":"\ts.Inner.Put(key, value) catch {\n\tcase f:\n\t\trecordKV(s.Clock, start, true)\n\t\treturn f\n\t}\n\trecordKV(s.Clock, start, true)","rule":"A put that succeeds through ObservedStore adds no kv.errors.","anchor":{"tests":["std/kv:law:ObservedStoreAccumulatesOpsHitsMissesAndErrors"]},"killers":["std/kv:law:ObservedStoreAccumulatesOpsHitsMissesAndErrors"]}
   ]
 }

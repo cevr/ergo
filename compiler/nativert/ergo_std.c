@@ -863,6 +863,7 @@ void ergo_std_sleep(int64_t d) {
             return;
         }
     }
+    ergo_stdout_flush();
 #if defined(__APPLE__)
     StdTimespec ts = { d / 1000000000, d % 1000000000 };
     while (nanosleep(&ts, &ts) != 0 && (*__error()) == ERGO_SYS_EINTR) {
