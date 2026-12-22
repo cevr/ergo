@@ -1,0 +1,125 @@
+import strings
+
+func recorderPipe(data string) string {
+	let write = func(p ptynativeGoPipe, d string) string {
+		p.Write(d) catch {
+		case Failed as f:
+			return "fail|" + f.Name + "|" + f.Reason
+		case Unsupported:
+			return "unsupported"
+		}
+		"ok"
+	}
+	let read = func(p ptynativeGoPipe) string {
+		let t = p.Read() catch {
+		case Failed as f:
+			return "fail|" + f.Name + "|" + f.Reason
+		case Unsupported:
+			return "unsupported"
+		}
+		"ok|" + t
+	}
+	let (r, w) = ptynativeGoOpenPipe() catch {
+	case Failed, Unsupported:
+		return "open"
+	}
+	let wrote = write(w, data)
+	let got = read(r)
+	w.Close()
+	let end = read(r)
+	r.Close()
+	"write \(wrote) read \(got) end \(end) adopt " + recorderAdopted(1000000)
+}
+
+func recorderAdopted(fd int) string {
+	let p = ptynativeGoReattachPipe(fd) catch {
+	case Failed as f:
+		return f.Name + ": " + f.Reason
+	case Unsupported as u:
+		return u.Reason
+	}
+	p.Close()
+	"adopted"
+}
+
+func recorderWait(pid int, start int64) string {
+	outcomeText(func() (int, int, int, bool, string) fails Unsupported { try hostWaitDetached(pid, start) })
+}
+
+func recorderTerminal(line string, spawn bool) string {
+	let env = runRecordedPath()
+	let p = ptynativeGoOpenPTY() catch {
+	case Failed, Unsupported:
+		return "no terminal"
+	}
+	if spawn {
+		let d = ptynativeGoSpawnWithPTY("cat", []string{}, env, "", "", p) catch {
+		case NotFound, Denied, Failed, Unsupported:
+			p.Close()
+			return "not spawned"
+		}
+		let echoed = ptynativeGoEchoed(p, line)
+		p.Close()
+		return echoed + " wait " + recorderWait(d.Pid, d.Start)
+	}
+	let r = ptynativeGoStartWithPTY("cat", []string{}, env, "", "", 0s, p) catch {
+	case NotFound, Denied, Failed, Unsupported:
+		p.Close()
+		return "not started"
+	}
+	let echoed = ptynativeGoEchoed(p, line)
+	p.Close()
+	echoed + " wait \(r.Wait())"
+}
+
+// RecorderWritesGo writes Go's answers to /tmp/go-answers-run.body.
+law RecorderWritesGo() {
+	let o = runRecordedOps{
+		run:   func(c runRecordedCommand) Result fails NotFound | Denied | Failed { try goRun(c.name, c.args, c.env, c.dir, c.stdin, 0s) },
+		runIn: func(root string, c runRecordedCommand) Result fails NotFound | Denied | Failed { try hostRunIn(root, c.name, c.args, c.env, c.dir, c.stdin, 0s) },
+		start: func(root string, interactive bool, c runRecordedCommand, s runRecordedSinks) Running fails NotFound | Denied | Failed {
+			if root == "" && interactive {
+				return try hostStartInteractive(c.name, c.args, c.env, c.dir, c.stdin, 0s, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend)
+			}
+			if root == "" {
+				return try hostStart(c.name, c.args, c.env, c.dir, c.stdin, 0s, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend)
+			}
+			if interactive {
+				return try hostStartInteractiveIn(root, c.name, c.args, c.env, c.dir, c.stdin, 0s, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend)
+			}
+			try hostStartIn(root, c.name, c.args, c.env, c.dir, c.stdin, 0s, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend)
+		},
+		resolve:     func(root string, dir string, args []string) string fails Denied { try confine(root, dir, args) },
+		resolveSink: func(root string, path string) string fails Denied { try confineSink(root, path) },
+		startGiven:  func(c runRecordedCommand, s runRecordedSinks, _ runRecordedKind) Running fails NotFound | Denied | Failed {
+			try hostStart(c.name, c.args, c.env, c.dir, c.stdin, 0s, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend)
+		},
+		stdinGiven: func(write bool) fails Failed {
+			let p = try hostStartInteractive("cat", []string{}, runRecordedPath(), "", "", 0s, 1, "", false, 1, "", false) catch {
+			case NotFound, Denied:
+				fail Failed{Name: "cat", Reason: "not started"}
+			}
+			try p.CloseStdin()
+			if write {
+				try p.WriteStdin("x")
+			} else {
+				try p.CloseStdin()
+			}
+		},
+		body: false,
+	}
+	let s = runRecordedSpawnOps{
+		run:      func(c runRecordedCommand) Result fails NotFound | Denied | Failed { try goRun(c.name, c.args, c.env, c.dir, c.stdin, 0s) },
+		spawn:    func(c runRecordedCommand, s runRecordedSinks) Detached fails NotFound | Denied | Failed { try hostSpawn(c.name, c.args, c.env, c.dir, c.stdin, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend) },
+		wait:     recorderWait,
+		replace:  func(c runRecordedCommand) fails NotFound | Denied | Failed { try hostReplace(c.name, c.args, c.env, c.dir) },
+		pipe:     recorderPipe,
+		terminal: recorderTerminal,
+	}
+	let got = runRecordedIn(o.run, "/tmp", func(root string) []string { runRecordedLines(o, root) }).Concat(runRecordedIn(s.run, "/tmp", func(root string) []string { runRecordedSpawnLines(s, root) }))
+	let r = goRun("sh", []string{"-c", "cat > /tmp/go-answers-run.body"}, runRecordedPath(), "", strings.Join(got, "\n")+"\n", 0s) catch {
+	case NotFound, Denied, Failed:
+		return false
+	}
+	r.Status == 0
+}

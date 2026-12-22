@@ -28,14 +28,24 @@ type runRecordedSinks { outKind int, out string, outAppend bool, errKind int, er
 // through: the Ergo bodies in the law, Go's bindings when the answers were
 // recorded. start's root is "" for a command out of the sandbox; body says
 // whether a Running is read and written through the Ergo bodies.
+// startGiven is a start whose primitive answers the kind given, and
+// stdinGiven a write (or a close) of a closed standard input whose
+// primitive answers no pipe: Go's side meets each failure itself, and the
+// nb2 interpreter's own primitives give a reason in place of a kind.
 type runRecordedOps {
 	run         func(runRecordedCommand) Result fails NotFound | Denied | Failed,
 	runIn       func(string, runRecordedCommand) Result fails NotFound | Denied | Failed,
 	start       func(string, bool, runRecordedCommand, runRecordedSinks) Running fails NotFound | Denied | Failed,
-	confine     func(string, string, []string) string fails Denied,
-	confineSink func(string, string) string fails Denied,
+	resolve     func(string, string, []string) string fails Denied,
+	resolveSink func(string, string) string fails Denied,
+	startGiven  func(runRecordedCommand, runRecordedSinks, runRecordedKind) Running fails NotFound | Denied | Failed,
+	stdinGiven  func(bool) fails Failed,
 	body        bool,
 }
+
+// runRecordedKind is a start primitive's failure: its kind, its errno and
+// its stream, as ergo_exec.c's ergo_exec_start gives them.
+type runRecordedKind { kind int, errno int, which int }
 
 // runRecordedSpawnOps is runRecordedOps for the cases of spawn, replace,
 // the pipe and the terminal; the last two are transcripts, as each side has
@@ -259,6 +269,26 @@ func runRecordedLines(o runRecordedOps, root string) []string {
 		lines = lines.Append(runRecordedLine(root, "running/break-after-\(n + 1)", runningText("one\n\nthree\ntail", n, cat, o.body)))
 	}
 
+	let plain = runRecordedOf("plain", "sh", []string{"-c", "exit 0"})
+	let out = runRecordedSinks{..runRecordedTo(2, 1), out: root + "/missing/out"}
+	let err = runRecordedSinks{..runRecordedTo(1, 2), err: root + "/missing/err"}
+	for given in [](string, runRecordedCommand, runRecordedSinks, runRecordedKind){
+		("not-found", runRecordedOf("", "no-such-program-x", []string{}), runRecordedTo(1, 1), runRecordedKind{kind: 1, errno: 0, which: 0}),
+		("may-not-run", runRecordedOf("", "/etc/passwd", []string{}), runRecordedTo(1, 1), runRecordedKind{kind: 2, errno: 0, which: 0}),
+		("directory-missing", runRecordedCommand{..plain, dir: root + "/missing"}, runRecordedTo(1, 1), runRecordedKind{kind: 3, errno: 2, which: 0}),
+		("directory-a-file", runRecordedCommand{..plain, dir: root + "/plain"}, runRecordedTo(1, 1), runRecordedKind{kind: 3, errno: 0, which: 0}),
+		("argument-with-nul", runRecordedOf("", "echo", []string{"a\x00b"}), runRecordedTo(1, 1), runRecordedKind{kind: 4, errno: 22, which: 0}),
+		("stdout-file-will-not-open", plain, out, runRecordedKind{kind: 5, errno: 2, which: 0}),
+		("stderr-file-will-not-open", plain, err, runRecordedKind{kind: 5, errno: 2, which: 1}),
+		("stdout-to-itself", plain, runRecordedTo(4, 1), runRecordedKind{kind: 7, errno: 0, which: 0}),
+	} {
+		let (name, c, s, kind) = given
+		lines = lines.Append(runRecordedLine(root, "start-given/"+name, startText(func() Running fails NotFound | Denied | Failed { try o.startGiven(c, s, kind) })))
+	}
+	for write in []bool{true, false} {
+		lines = lines.Append(runRecordedLine(root, "stdin-given/write-\(write)", replaceText(func() fails NotFound | Denied | Failed { try o.stdinGiven(write) })))
+	}
+
 	for asked in [](string, []string){
 		("", []string{}),
 		("", []string{"a", "-n", "sub/../b"}),
@@ -274,10 +304,10 @@ func runRecordedLines(o runRecordedOps, root string) []string {
 		("/etc", []string{}),
 	} {
 		let (dir, args) = asked
-		lines = lines.Append(runRecordedLine(root, "confine/"+dir+" "+strings.ReplaceAll(strings.Join(args, " "), root, "<root>"), confinedText(func() string fails Denied { try o.confine(root, dir, args) })))
+		lines = lines.Append(runRecordedLine(root, "confine/"+dir+" "+strings.ReplaceAll(strings.Join(args, " "), root, "<root>"), confinedText(func() string fails Denied { try o.resolve(root, dir, args) })))
 	}
 	for path in []string{"", "out", "sub/out", "near/out", "away/out", "../out", "/etc/passwd"} {
-		lines = lines.Append(runRecordedLine(root, "confine-sink/"+path, confinedText(func() string fails Denied { try o.confineSink(root, path) })))
+		lines = lines.Append(runRecordedLine(root, "confine-sink/"+path, confinedText(func() string fails Denied { try o.resolveSink(root, path) })))
 	}
 
 	lines
@@ -359,7 +389,7 @@ func runRecordedDifference(got []string, spawns bool) string {
 // runRecordedPipe is a pipe's transcript through openPipeVia over the pipe
 // primitives: what a read gives after data was written, then after the
 // writer closed, and the adoption of a descriptor that is not open.
-func runRecordedPipe(data string) string {
+func runRecordedPipe(_ Host, data string) string {
 	let ops = pipeOps{
 		open:     func() (int, int, int) { hostOpenPipe() },
 		reattach: func(fd int) (int, int) { hostReattachPipe(fd) },
@@ -401,7 +431,7 @@ func runRecordedAdopted(ops pipeOps, fd int) string {
 // runRecordedTerminal is a terminal's transcript through the ptynative
 // bodies over the host's terminal primitives: what the master shows of line
 // written to a cat on its slave, and cat's end once the master closed.
-func runRecordedTerminal(line string, spawn bool) string {
+func runRecordedTerminal(h Host, line string, spawn bool) string {
 	let env = runRecordedPath()
 	let p = openPTYVia(ptyOps{
 		open:     func() (int, int, string, int) { hostOpenPTY() },
@@ -427,7 +457,7 @@ func runRecordedTerminal(line string, spawn bool) string {
 		}
 		let echoed = ptynativeBodyEchoed(p, line)
 		p.Close()
-		return echoed + " wait " + runRecordedWait(d.Pid, d.Start)
+		return echoed + " wait " + runRecordedWait(h, d.Pid, d.Start)
 	}
 	let r = ptynativeStartWithPTY("cat", []string{}, env, "", "", 0s, p, func(fd int, path string, g duration, req string) (Running, int, int) { hostStartWithPTY(fd, path, g, req) }) catch {
 	case NotFound, Denied, Failed, Unsupported:
@@ -441,40 +471,76 @@ func runRecordedTerminal(line string, spawn bool) string {
 
 // runRecordedWait is the outcome of a spawned program's wait, over the
 // primitive waitBody gives as it is.
-func runRecordedWait(pid int, start int64) string {
+func runRecordedWait(_ Host, pid int, start int64) string {
 	outcomeText(func() (int, int, int, bool, string) fails Unsupported { rawWait(pid, start) })
 }
 
-// runRecordedHeld is a folder a test holds, with the laws that hold the
+// runRecordedBodies is the Ergo bodies' side of runRecordedOps: each body
+// over its primitive.
+func runRecordedBodies(_ Host) runRecordedOps {
+	runRecordedOps{
+		run: func(c runRecordedCommand) Result fails NotFound | Denied | Failed {
+			try runVia(c.name, c.args, c.env, c.dir, c.stdin, func(req string) (int, string, string, int, int) { rawRun(req) })
+		},
+		runIn: func(root string, c runRecordedCommand) Result fails NotFound | Denied | Failed {
+			try runInVia(root, c.name, c.args, c.env, c.dir, c.stdin, func(r string, req string) (int, string, string, int, int) { rawRunIn(r, req) })
+		},
+		start: func(root string, interactive bool, c runRecordedCommand, s runRecordedSinks) Running fails NotFound | Denied | Failed {
+			try startVia(root, interactive, c.name, c.args, c.env, c.dir, c.stdin, 0s, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend, func(rt string, ia bool, g duration, req string) (Running, int, int, int, string) { rawStart(rt, ia, g, req) })
+		},
+		resolve: func(root string, dir string, args []string) string fails Denied {
+			try confineVia(root, dir, args, func(r string, p string) (string, bool) { rawConfine(r, p) })
+		},
+		resolveSink: func(root string, path string) string fails Denied {
+			try confineSinkVia(root, path, func(r string, p string) (string, bool) { rawConfine(r, p) })
+		},
+		startGiven: func(c runRecordedCommand, s runRecordedSinks, k runRecordedKind) Running fails NotFound | Denied | Failed {
+			// The primitive's answer holds a Running that has ended.
+			let ended = sinkRequest(1, "", false, 1, "", false) + try hostRequest("sh", []string{"-c", "exit 0"}, runRecordedPath(), "", "")
+			try startVia("", false, c.name, c.args, c.env, c.dir, c.stdin, 0s, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend, func(rt string, ia bool, g duration, _ string) (Running, int, int, int, string) {
+				let (r, _, _, _, _) = rawStart(rt, ia, g, ended)
+				(r, k.kind, k.errno, k.which, "")
+			})
+		},
+		stdinGiven: func(write bool) fails Failed {
+			try stdinFailed(1, 0, "cat", "", if write { "process has no writable stdin pipe" } else { "process has no open stdin pipe" })
+		},
+		body: true,
+	}
+}
+
+// runRecordedSpawnBodies is the Ergo bodies' side of runRecordedSpawnOps.
+func runRecordedSpawnBodies(h Host) runRecordedSpawnOps {
+	runRecordedSpawnOps{
+		run: func(c runRecordedCommand) Result fails NotFound | Denied | Failed {
+			try runVia(c.name, c.args, c.env, c.dir, c.stdin, func(req string) (int, string, string, int, int) { rawRun(req) })
+		},
+		spawn: func(c runRecordedCommand, s runRecordedSinks) Detached fails NotFound | Denied | Failed {
+			try spawnVia(c.name, c.args, c.env, c.dir, c.stdin, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend, func(req string) (int, int64, int, int, int) { rawSpawn(req) })
+		},
+		wait:    func(pid int, start int64) string { runRecordedWait(h, pid, start) },
+		replace: func(c runRecordedCommand) fails NotFound | Denied | Failed {
+			try replaceVia(c.name, c.args, c.env, c.dir, func(req string) (int, int) { rawReplace(req) })
+		},
+		pipe:     func(data string) string { runRecordedPipe(h, data) },
+		terminal: func(line string, spawn bool) string { runRecordedTerminal(h, line, spawn) },
+	}
+}
+
+// runRecordedHeld is a Host a test holds, of its folder, with the laws that hold the
 // bodies to Go's answers in it: a law's case reaches the host only in its
 // test's folder.
 type runRecordedHeld {
-	runRecordedFolder() string,
+	runRecordedHost() Host,
 
 	// RunAgreesWithRecordedGo: the run, start and confine bodies, in the
 	// sandbox and out of it, answer as Go did on every recorded case:
 	// output, status, failure text and the files a sink wrote. The law gives
-	// the bodies the primitives itself.
+	// the bodies the primitives.
 	law RunAgreesWithRecordedGo() {
-		let o = runRecordedOps{
-			run: func(c runRecordedCommand) Result fails NotFound | Denied | Failed {
-				try runVia(c.name, c.args, c.env, c.dir, c.stdin, func(req string) (int, string, string, int, int) { rawRun(req) })
-			},
-			runIn: func(root string, c runRecordedCommand) Result fails NotFound | Denied | Failed {
-				try runInVia(root, c.name, c.args, c.env, c.dir, c.stdin, func(r string, req string) (int, string, string, int, int) { rawRunIn(r, req) })
-			},
-			start: func(root string, interactive bool, c runRecordedCommand, s runRecordedSinks) Running fails NotFound | Denied | Failed {
-				try startVia(root, interactive, c.name, c.args, c.env, c.dir, c.stdin, 0s, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend, func(rt string, ia bool, g duration, req string) (Running, int, int, int, string) { rawStart(rt, ia, g, req) })
-			},
-			confine: func(root string, dir string, args []string) string fails Denied {
-				try confineVia(root, dir, args, func(r string, p string) (string, bool) { rawConfine(r, p) })
-			},
-			confineSink: func(root string, path string) string fails Denied {
-				try confineSinkVia(root, path, func(r string, p string) (string, bool) { rawConfine(r, p) })
-			},
-			body: true,
-		}
-		assert runRecordedDifference(runRecordedIn(o.run, runRecordedFolder(), func(root string) []string { runRecordedLines(o, root) }), false) == ""
+		let h = runRecordedHost()
+		let o = runRecordedBodies(h)
+		assert runRecordedDifference(runRecordedIn(o.run, h.root, func(root string) []string { runRecordedLines(o, root) }), false) == ""
 		true
 	},
 
@@ -483,21 +549,9 @@ type runRecordedHeld {
 	// refuses this law until its interpreter models their runtime calls;
 	// the unit's request names the calls and the row that models them.
 	law SpawnAgreesWithRecordedGo() {
-		let o = runRecordedSpawnOps{
-			run: func(c runRecordedCommand) Result fails NotFound | Denied | Failed {
-				try runVia(c.name, c.args, c.env, c.dir, c.stdin, func(req string) (int, string, string, int, int) { rawRun(req) })
-			},
-			spawn: func(c runRecordedCommand, s runRecordedSinks) Detached fails NotFound | Denied | Failed {
-				try spawnVia(c.name, c.args, c.env, c.dir, c.stdin, s.outKind, s.out, s.outAppend, s.errKind, s.err, s.errAppend, func(req string) (int, int64, int, int, int) { rawSpawn(req) })
-			},
-			wait:    runRecordedWait,
-			replace: func(c runRecordedCommand) fails NotFound | Denied | Failed {
-				try replaceVia(c.name, c.args, c.env, c.dir, func(req string) (int, int) { rawReplace(req) })
-			},
-			pipe:     runRecordedPipe,
-			terminal: runRecordedTerminal,
-		}
-		assert runRecordedDifference(runRecordedIn(o.run, runRecordedFolder(), func(root string) []string { runRecordedSpawnLines(o, root) }), true) == ""
+		let h = runRecordedHost()
+		let o = runRecordedSpawnBodies(h)
+		assert runRecordedDifference(runRecordedIn(o.run, h.root, func(root string) []string { runRecordedSpawnLines(o, root) }), true) == ""
 		true
 	},
 }
@@ -509,4 +563,4 @@ func runRecordedTestOf() runRecordedTest needs os.TestAmbient { runRecordedTest{
 
 let runRecordedOnTestFolder = context needs os.TestAmbient { runRecordedHeld: runRecordedTestOf() }
 
-func runRecordedFolder(p runRecordedTest) string { p.h.root }
+func runRecordedHost(p runRecordedTest) Host { p.h }
