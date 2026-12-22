@@ -19,6 +19,7 @@
 import cmp
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
 import compiler/check/rows
 import compiler/check/store
 import compiler/check/types
@@ -40,6 +41,14 @@ func Of(s store.Store, k expr.Pkg, t expr.Typer) Facts {
 	let (_, _, withs) = rows.RowsAndWiths(s, k, t, uint32(4294967295), 1)
 	Facts{Entry: entryOf(s, k), Convs: t.Convs, Withs: withs}
 }
+
+// Withs is what each with of the typed package d builds (rows.WithFact), one
+// fact for each operand of every with it writes, those of its laws, tests,
+// package lets, machine entries and contexts too: with no flag, so a
+// lowering that holds d has them. It is a function here and not a field of
+// load.Typed because the rows pass reads the checker's diagnostics package,
+// which reads load. A call walks the package, so a caller keeps the result.
+func Withs(d load.Typed) []rows.WithFact { rows.Withs(d.S, d.K, d.T) }
 
 // WithDischargesGenericCalleeNeed: a with's block that calls a generic
 // function whose needs row lists a capability beside a row parameter
