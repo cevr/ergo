@@ -477,8 +477,8 @@ func Findings(steps []memory.PlanStep, unit string, round int) string {
 			"its check \(c.Name) failed with exit \(c.Exit); its output is in \(c.SpillPath)"
 		case memory.UnitBlocked as b:
 			"it was blocked: \(b.Refusal)"
-		case memory.SpendBoundReached:
-			"it reached its spend bound"
+		case memory.SpendBoundReached as b:
+			"it reached its spend bound\(unitrun.KeptLine(b.Kept))"
 		case memory.UnitReady:
 			""
 		}

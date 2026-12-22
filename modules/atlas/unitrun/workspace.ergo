@@ -2,6 +2,7 @@ import exec
 import fs
 import fstest
 import hex
+import json
 import maps
 import sha256
 import option
@@ -382,6 +383,102 @@ func Head(w GitWorkTree, path string) string fails WorkspaceFailed {
 // KeepAtlasOutOfGit is the shell program that adds /.atlas/ to the info/exclude of the git work tree its first argument names, once.
 func KeepAtlasOutOfGit() string {
 	"cd \"$1\" && f=$(git rev-parse --git-path info/exclude) && mkdir -p \"$(dirname \"$f\")\" && { grep -qx '/.atlas/' \"$f\" 2>/dev/null || printf '/.atlas/\\n' >> \"$f\"; }"
+}
+
+// WorkKept is what KeepWork left of a workspace's uncommitted work: the commit that holds it ("" when the workspace is no git tree, or git failed), how many files KeepWork's own commit changed (0: nothing was uncommitted), the files it left alone because they are outside the unit's paths, and why the work is not committed, when git failed.
+type WorkKept {
+	Commit  string,
+	Files   int,
+	Outside []string,
+	Why     string,
+}
+
+// workspaceGit runs git with args in dir, stdin its input, and gives its output; a git that cannot run or exits other than 0 is WorkspaceFailed with its words.
+func workspaceGit(dir string, args []string, stdin string) string fails WorkspaceFailed needs exec.Runner {
+	let all = slices.Concat([]string{"-C", dir}, args)
+	let r = exec.Runner.Run(exec.New("git", all).WithStdin(stdin)) catch {
+	case exec.NotFound | exec.Denied:
+		return WorkspaceFailed{Reason: "git cannot run in \(dir)"}
+	case exec.Failed as f:
+		return WorkspaceFailed{Reason: "git \(args[0]) in \(dir): \(f.Reason)"}
+	}
+	if r.Status != 0 {
+		return WorkspaceFailed{Reason: "git \(args[0]) in \(dir): exit \(r.Status): \(strings.TrimSpace(r.Stderr))"}
+	}
+	r.Stdout
+}
+
+func workspaceNulls(text string) []string {
+	let mut out = []string{}
+	for _, p in strings.Split(text, "\x00") {
+		if p != "" {
+			out = out.Append(p)
+		}
+	}
+	out
+}
+
+// workspaceAllows reports whether path lies under one of writes (the lander's rule, land.Allowed); absent writes declare no path, so nothing is outside them.
+func workspaceAllows(path string, writes json.Optional[[]string]) bool {
+	match writes {
+	case json.Present[[]string] as ws:
+		for _, w in ws.Value {
+			let dir = strings.TrimSuffix(w, "/")
+			if path == dir || strings.HasPrefix(path, dir+"/") {
+				return true
+			}
+		}
+		false
+	case json.Absent:
+		true
+	}
+}
+
+// KeepWork commits what the git work tree at dir holds uncommitted, on its branch, in a commit of its own (never amended into another) that carries mark: every tracked edit, and every file git neither tracks nor ignores that lies under writes; the others it names, and the run's .atlas folder it leaves out. A clean tree gets no commit, and a tree whose last commit carries mark already was kept (by a process stopped after the commit): what is uncommitted then came later and stays so. A git that fails never loses the caller's hand-back: Why says it. A workspace that is no git tree (a copy) has nothing to commit; its files are what it keeps.
+func KeepWork(dir string, subject string, mark string, writes json.Optional[[]string]) WorkKept needs fs.Files | exec.Runner {
+	let _ = fs.Files.Stat(dir + "/.git") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return WorkKept{Commit: "", Files: 0, Outside: []string{}, Why: ""}
+	}
+	workspaceKeep(dir, subject, mark, writes) catch {
+	case WorkspaceFailed as f:
+		WorkKept{Commit: "", Files: 0, Outside: []string{}, Why: f.Reason}
+	}
+}
+
+func workspaceKeep(dir string, subject string, mark string, writes json.Optional[[]string]) WorkKept fails WorkspaceFailed needs exec.Runner {
+	let mut outside = []string{}
+	let mut add = []string{}
+	let mut staged = 0
+	for _, e in workspaceNulls(try workspaceGit(dir, []string{"status", "--porcelain", "-z", "--no-renames", "--untracked-files=all"}, "")) {
+		let path = e.Slice(3, e.Len())
+		if strings.HasPrefix(path, ".atlas/") {
+			continue
+		}
+		if strings.HasPrefix(e, "??") {
+			if workspaceAllows(path, writes) {
+				add = add.Append(path)
+			} else {
+				outside = outside.Append(path)
+			}
+		} else if e.Slice(1, 2) == " " {
+			staged = staged + 1
+		} else {
+			add = add.Append(path)
+		}
+	}
+	let last = try workspaceGit(dir, []string{"log", "-1", "--format=%B"}, "")
+	if !strings.Contains(last, mark) {
+		if add.Len()+staged == 0 {
+			return WorkKept{Commit: strings.TrimSpace(try workspaceGit(dir, []string{"rev-parse", "HEAD"}, "")), Files: 0, Outside: outside, Why: ""}
+		}
+		if add.Len() > 0 {
+			let _ = try workspaceGit(dir, []string{"--literal-pathspecs", "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"}, strings.Join(add, "\x00"))
+		}
+		let _ = try workspaceGit(dir, []string{"-c", "user.name=atlas", "-c", "user.email=atlas@localhost", "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "\(subject)\n\n\(mark)"}, "")
+	}
+	let files = workspaceNulls(try workspaceGit(dir, []string{"diff-tree", "--root", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "HEAD"}, ""))
+	WorkKept{Commit: strings.TrimSpace(try workspaceGit(dir, []string{"rev-parse", "HEAD"}, "")), Files: files.Len(), Outside: outside, Why: ""}
 }
 
 // CommitOf is the git commit a head names (a GitWorkTree's head, before its "+"), or "" for a head that names none (a copy's tree digest).
