@@ -1,0 +1,9 @@
+model d0eaf737c03f8bb14c0427a0eab38db9691d2b80aeb62ef59531fcce3755eb7b: 9143 bytes packed, budget 16384
+fitted train: TP=0 FP=0 TN=208 FN=12 precision=1.000 recall=0.000 on_code=0/57
+fitted calibration: TP=0 FP=0 TN=116 FN=4 precision=1.000 recall=0.000 on_code=0/33
+fitted holdout: TP=0 FP=0 TN=125 FN=15 precision=1.000 recall=0.000 on_code=0/61
+uncalibrated train: TP=12 FP=3 TN=205 FN=0 precision=0.800 recall=1.000 on_code=0/57
+uncalibrated holdout: TP=0 FP=4 TN=121 FN=15 precision=0.000 recall=0.000 on_code=0/61
+lexical holdout: TP=0 FP=5 TN=120 FN=15 precision=0.000 recall=0.000 on_code=0/61
+control-stop holdout: TP=0 FP=2 TN=123 FN=15 precision=0.000 recall=0.000 on_code=0/61
+verdict REFUTED: recall 0.000 < 0.350;

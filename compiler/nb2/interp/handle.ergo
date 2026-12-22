@@ -87,9 +87,9 @@ func handleRefWait(m mut Machine, fb fiber, name string, h V) Result {
 }
 
 // handleRefWaits is whether frame c is parked at a use of a Ref. A stop
-// does not cut it there: the use runs once the Ref is free and the frames
-// below unwind after it, as a stopped task on the Go route still takes the
-// Ref's mutex.
+// does not cut it there: the use runs once the Ref is free and the stop
+// lands at the task's next wait (runFiber), as a stopped task on the Go
+// route still takes the Ref's mutex.
 func handleRefWaits(m mut Machine, c frame) bool {
 	if c.k.k != kRetry || c.pc >= m.P.Funcs[c.fi].Code.Len() {
 		return false

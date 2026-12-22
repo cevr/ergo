@@ -3,11 +3,11 @@
 // reaches a record with fields or a union, WireUnknownTag when it reaches
 // a union, Unsatisfied when it reaches a refined type, and the row of each
 // by-name ParseX and of each WireRead it reaches. This part reads a T
-// whose wire form reaches only records, unions, refined types and by-name
-// pairs of the package or of an import k.Deps holds, Go's basic types,
+// whose wire form reaches only records, unions, refined and defined types, by-name
+// pairs of the package or of one k.Deps holds, Go's basic types,
 // slices, maps, tuples, the prelude's Option, and a type parameter P,
-// which stands as wired[P]; for any other T (a defined type, a pair of
-// another shape) it records no row, so nothing is reported against it.
+// which stands as wired[P]; for any other T (a machine, a pair of another
+// shape) it records no row, so nothing is reported against it.
 
 import compiler/check/bind
 import compiler/check/store
@@ -388,6 +388,58 @@ law WiredCallRecordsAppendFormPairRow(n int) {
 	got == []string{"BadSlug WireWrongKind", "BadSlug WireMissingField WireWrongKind"}
 }
 
+// WiredCallRecordsReachedImportRow: a generic call whose needs row writes
+// wired[T] records the row of decode[A] for A of an import, and for A
+// that reaches a type of a package its own package does not import
+// (WithReachDeps), as for the package's own (wirecall.go wireRow): an
+// append-form by-name pair's ParseA errors, a record's and a union's
+// parts, those of a generic one's instance and of what a defined type is
+// declared over, and a refined type's Unsatisfied. An import's ParseA and
+// Wire of two forms are no pair and record no row.
+law WiredCallRecordsReachedImportRow(n int) {
+	let tagged = "WireMissingField WireUnknownTag WireWrongKind"
+	let body = "func only[T wire](x int) int needs wired[T] { x }\n\nfunc a() int {\n\tlet m = \(n)\n\t"
+	let direct = wiredReachedRows("import lib\nimport mid\n\ntype Own []lib.Tone\n\n"+body+"only[lib.Slug](m) + only[lib.Odd](m) + only[mid.Shown](m) + only[mid.Drawn](m) + only[Own](m) + only[lib.ID](m) + only[lib.Tones](m)\n}\n", true)
+	let reached = wiredReachedRows("import mid\n\n"+body+"only[mid.Shown](m) + only[mid.Drawn](m) + only[mid.Boxed](m) + only[mid.Maybe](m) + only[mid.Named](m) + only[mid.Many](m) + only[mid.Bound](m)\n}\n", false)
+	direct == []string{"BadSlug WireWrongKind", "BadSlug WireMissingField WireWrongKind", tagged, tagged, "WireWrongKind", tagged} && reached == []string{"BadSlug WireMissingField WireWrongKind", tagged, "WireMissingField WireWrongKind", tagged, "WireMissingField WireWrongKind", tagged, "Unsatisfied WireMissingField WireWrongKind"}
+}
+
+// wiredReachedRows is the text of each row src's calls record by their
+// callee's needs, src a package that imports mid, and lib too when direct:
+// mid imports lib, which src otherwise only reaches through mid.
+func wiredReachedRows(src string, direct bool) []string {
+	let libParsed = syntax.Parse("type BadSlug { Why string }\n\ntype Slug { Text string }\n\nfunc ParseSlug(b []byte) Slug fails BadSlug { Slug{Text: \"\"} }\n\nfunc Wire(x Slug, into []byte) []byte { into }\n\ntype Odd { Text string }\n\nfunc ParseOdd(s string) Odd fails BadSlug { Odd{Text: s} }\n\nfunc Wire(o Odd, into []byte) []byte { into }\n\ntype Rect { X int }\n\ntype Dark {}\n\ntype Light { At Rect }\n\ntype Tone = Dark | Light\n\ntype Box[T] { V T }\n\ntype Gone {}\n\ntype Opt[T] = Gone | Box[T]\n\ntype ID string\n\ntype Tones []Tone\n\ntype Port int where 1 <= it && it <= 65535\n")
+	let libFiles = []bind.File{bind.File{Name: "lib.ergo", Parsed: libParsed}}
+	let libPs = bind.BuildParents(libFiles)
+	let (libBound, libU) = bind.Bind(bind.Collect("lib", libFiles), []store.Frozen{}, libPs, libFiles, 1)
+	let mut sLib = libBound
+	let kLib = Load(&sLib, libFiles, libU, libPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let iLib = types.Interface(sLib, []syntax.Parsed{libParsed}, kLib.Kinds, kLib.Ext, kLib.Foreign, []types.Iface{})
+
+	let midParsed = syntax.Parse("import lib\n\ntype Shown { Name lib.Slug, At lib.Rect }\n\ntype Drawn { Tone lib.Tone }\n\ntype Boxed { B lib.Box[int] }\n\ntype Maybe { O lib.Opt[int] }\n\ntype Named { I lib.ID }\n\ntype Many { T lib.Tones }\n\ntype Bound { P lib.Port }\n")
+	let midFiles = []bind.File{bind.File{Name: "mid.ergo", Parsed: midParsed}}
+	let midPs = bind.BuildParents(midFiles)
+	let (midBound, midU) = bind.Bind(bind.Collect("mid", midFiles), []store.Frozen{store.Freeze(sLib)}, midPs, midFiles, 1)
+	let mut sMid = midBound
+	let kMid = Load(&sMid, midFiles, midU, midPs, types.ExtOf(sMid, []types.Iface{iLib}), []types.Foreign{}, []types.Iface{iLib}, false)
+	let iMid = types.Interface(sMid, []syntax.Parsed{midParsed}, kMid.Kinds, kMid.Ext, kMid.Foreign, []types.Iface{iLib})
+
+	let frozen = if direct { []store.Frozen{store.Freeze(sLib), store.Freeze(sMid)} } else { []store.Frozen{store.Freeze(sMid)} }
+	let ifaces = if direct { []types.Iface{iLib, iMid} } else { []types.Iface{iMid} }
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), frozen, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, ifaces), types.WithReach(wireTestForeigns(), s, ifaces), ifaces, false)
+	let k = WithReachDeps(WithDeps(k0, []Dep{Dep{Path: "mid", S: sMid, K: kMid}}), []Dep{Dep{Path: "lib", S: sLib, K: kLib}})
+	let t = Check(&s, k)
+	let mut got = []string{}
+	for r in t.WiredDecodeByNeeds {
+		got = got.Append(wiredDecodeRowText(s, k, r.Errs))
+	}
+	got
+}
+
 // wireNeedsEach adds the capabilities of ty's wire form (wirecall.go
 // wireNeedsRow): those of the ParseX and Wire of each by-name pair it
 // reaches, and wired[U] for each type parameter U, walking what it
@@ -556,7 +608,10 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 		return
 	}
 	let (ipath, iname, iargs) = importedRec(*s, k, ty)
-	if kind == store.KInstance && iname != "" && store.OriginOfType(*s, ty).Import != uint32(store.ForeignBit) {
+	if iname != "" && (ipath != "prelude" || iargs.Len() == 0) {
+		// A type of a package k's imports read and k does not is a type of
+		// the foreign table (WithReach). A prelude generic (Map with a
+		// provider) is not read by its fields: not read here.
 		wiredDecodeImported(s, k, t, w, ty, ipath, iname, iargs)
 		return
 	}
@@ -616,8 +671,7 @@ func wireEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[sto
 	}
 	let vs = types.Variants(s, envOf(*s, k, t), ty)
 	if vs.Len() == 0 {
-		// A defined type, a machine or another form: not read here.
-		w.ok = false
+		wiredDecodeDefined(s, k, t, w, ty)
 		return
 	}
 	add(w, prelude(s, k, "WireMissingField"))
@@ -705,7 +759,8 @@ func wiredDecodeNamed(s store.Store, x dense.ID[store.TKey], name string) bool {
 }
 
 // wiredDecodeImported adds the row of decode[ty], ty the type name (of
-// type arguments args) the import at path declares, as wireEach does for
+// type arguments args) the package at path declares, an import of k's or
+// one its imports read (WithReachDeps), as wireEach does for
 // a type of the package (wirecall.go wireRow reads an import's type as
 // its own): the type is read in the import's package, k.Deps, and each
 // part and failure it reaches is ported into s. An import k does not hold
@@ -731,21 +786,21 @@ func wiredDecodeImported(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty d
 			wi = d.K.sameName[wi]
 		}
 		if pi >= 0 && wi >= 0 {
-			let ps = store.OperandsOf(d.S, d.K.Fns[pi].Sig)
-			let ws = store.OperandsOf(d.S, d.K.Fns[wi].Sig)
-			if d.K.Fns[pi].Params.Len() > 0 || d.K.Fns[wi].Params.Len() > 0 || ps.Len() != 4 || ws.Len() != 4 || !wiredDecodeNamed(d.S, ps[1], name) || ps[0] != ws[1] || store.OperandsOf(d.S, ws[2]).Len() > 0 {
-				// A pair of another shape (or the append form): not read
-				// here, as for the package's own.
-				w.ok = false
-				return
-			}
-			for e in store.OperandsOf(d.S, ps[2]) {
-				add(w, port(s, k, d, e))
-			}
-			match port(s, k, d, ws[1]) {
-			case option.Some[dense.ID[store.TKey]] as b:
-				wireEach(s, k, t, w, b.Value)
+			match pairOf(d.S, d.K, store.OperandsOf(d.S, d.K.Fns[wi].Sig)[0], pi, wi) {
+			case option.Some[Pair] as p:
+				let ops = store.OperandsOf(d.S, d.K.Fns[p.Value.parse].Sig)
+				for e in store.OperandsOf(d.S, ops[ops.Len()-2]) {
+					add(w, port(s, k, d, e))
+				}
+				match port(s, k, d, p.Value.base) {
+				case option.Some[dense.ID[store.TKey]] as b:
+					wireEach(s, k, t, w, b.Value)
+				case option.None:
+					w.ok = false
+				}
 			case option.None:
+				// A pair of another shape: not read here, as for the
+				// package's own.
 				w.ok = false
 			}
 			return
@@ -778,9 +833,9 @@ func wiredDecodeImported(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty d
 		}
 		return
 	}
-	let vs = if args.Len() > 0 { wiredDecodeGenericVariants(s, k, ty, args) } else { types.Variants(s, envOf(*s, k, t), ty) }
+	let vs = types.Variants(s, envOf(*s, k, t), ty)
 	if vs.Len() == 0 {
-		w.ok = false
+		wiredDecodeDefined(s, k, t, w, ty)
 		return
 	}
 	add(w, prelude(s, k, "WireMissingField"))
@@ -790,27 +845,22 @@ func wiredDecodeImported(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty d
 	}
 }
 
-// wiredDecodeGenericVariants is the variants of ty, an instance (of
-// arguments args) of an import's generic union, read from the import's
-// interface: a variant of the union's arity takes its arguments, one of
-// none is itself (as types.Elided reads them); none for another form.
-func wiredDecodeGenericVariants(s mut store.Store, k Pkg, ty dense.ID[store.TKey], args []dense.ID[store.TKey]) []dense.ID[store.TKey] {
-	let o = store.OriginOfType(*s, ty)
-	let imp = int(o.Import)
-	if imp < 1 || imp > k.Ifaces.Len() || int(o.Decl) >= k.Ifaces[imp-1].Decls.Len() {
-		return []dense.ID[store.TKey]{}
-	}
-	let ds = k.Ifaces[imp-1].Decls
-	let mut out = []dense.ID[store.TKey]{}
-	for v in ds[int(o.Decl)].Variants {
-		if v >= ds.Len() {
-			return []dense.ID[store.TKey]{}
+// wiredDecodeDefined walks what the defined type ty (type ID string) is
+// declared over, whose form is ty's on the wire (wirecall.go wireEach
+// reads under(t)), for a type of the package, of an import or of a
+// package an import reads. A machine, a refined type its callers did not
+// read by its predicate, or another form ends the walk's trust.
+func wiredDecodeDefined(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[store.TKey]) {
+	let (refined, _, _) = isRefinedType(*s, k, k.facts, ty)
+	match Underlying(s, k, ty) {
+	case option.Some{Value: u}:
+		let kind = store.KindOfType(*s, u)
+		if refined || kind != store.KBasic && kind != store.KSlice && kind != store.KMap && kind != store.KTuple {
+			w.ok = false
+			return
 		}
-		let n = ds[v].Kinds.Len()
-		if n != 0 && n != args.Len() {
-			return []dense.ID[store.TKey]{}
-		}
-		out = out.Append(store.TInstance(s, store.XRef{Import: o.Import, Decl: uint32(v)}, if n == 0 { []dense.ID[store.TKey]{} } else { args }))
+		wireEach(s, k, t, w, u)
+	case option.None:
+		w.ok = false
 	}
-	out
 }

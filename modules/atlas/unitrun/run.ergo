@@ -18,6 +18,7 @@ import github.com/cevr/ergo/modules/atlas/tools
 import json
 import llm
 import github.com/cevr/ergo/modules/atlas/meter
+import maps
 import scripted llm/memory
 import option
 import slices
@@ -415,25 +416,341 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 		let dir = workspaceOf(steps)
 		let check = b.Checks[c.Index]
 		let out = hands.Check(check, dir)
-		if out.Exit == 0 {
-			return memory.UnitCheckExited{Name: check.Name, Round: c.Round, Exit: 0, SpillPath: ""}
-		}
-		let spill = CheckSpillPath(dir, b.Unit, check.Name, c.Round)
-		fs.Writes.MkdirAll(DirOf(spill)) catch {
-		case fs.Denied | fs.Failed:
-			return UnitFailed{Reason: "cannot make \(DirOf(spill))"}
-		}
-		fs.Writes.WriteFile(spill, out.Output) catch {
-		case fs.NotFound | fs.Denied | fs.Failed:
-			return UnitFailed{Reason: "cannot keep the output of \(check.Name) in \(spill)"}
-		}
+		let spill = if out.Exit == 0 { "" } else { try runSpill(dir, b.Unit, check.Name, c.Round, out.Output) }
 		memory.UnitCheckExited{Name: check.Name, Round: c.Round, Exit: out.Exit, SpillPath: spill}
 	case DoHandBack as h:
-		memory.UnitHandedBack{Outcome: h.Outcome}
+		match h.Outcome {
+		case memory.SpendBoundReached:
+			memory.UnitHandedBack{Outcome: EndAtBound(b, run, ws, hands, steps)}
+		case memory.UnitReady | memory.UnitBlocked | memory.UnitCheckFailed:
+			memory.UnitHandedBack{Outcome: h.Outcome}
+		}
 	case Finished as f:
 		memory.UnitHandedBack{Outcome: f.Outcome}
 	case DoWait as w:
 		return UnitFailed{Reason: "a wait is not a step: \(w.Why)"}
+	}
+}
+
+// runSpill keeps a failed check's output in the workspace at dir and gives its path.
+func runSpill(dir string, unit string, name string, round int, output string) string fails UnitFailed needs fs.Writes {
+	let spill = CheckSpillPath(dir, unit, name, round)
+	fs.Writes.MkdirAll(DirOf(spill)) catch {
+	case fs.Denied | fs.Failed:
+		return UnitFailed{Reason: "cannot make \(DirOf(spill))"}
+	}
+	fs.Writes.WriteFile(spill, output) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return UnitFailed{Reason: "cannot keep the output of \(name) in \(spill)"}
+	}
+	spill
+}
+
+// runLastWords is the last line a failed check wrote, or where to read it when it is long.
+func runLastWords(output string) string {
+	let lines = strings.Split(strings.TrimSpace(output), "\n")
+	let last = lines[lines.Len()-1]
+	if last == "" { "it wrote nothing" } else if last.Len() > 300 { "its last line is long: read its output" } else { last }
+}
+
+// EndAtBound ends run of b, whose steps spent its bound (or its plan's): it commits the work the lane holds as it stands (KeepWork), then runs every check of b on that work, and gives the hand-back that says both. The commit comes first, so no check can lose the work and nothing a check writes is in it. No thread takes a turn here: the bound is the whole run's, so the verifier has nothing left to spend either, and a green end is the caller's to judge. A run with no implementor turn has nothing to keep.
+func EndAtBound(b Brief, run string, ws Workspace, hands Hands, steps []memory.UnitStep) memory.UnitOutcome needs fs.Files | fs.Writes | exec.Runner {
+	let spent = SpentOf(steps)
+	let dir = workspaceOf(steps)
+	let round = implementorTurns(steps).Len()
+	if dir == "" || round == 0 {
+		return memory.SpendBoundReached{Head: LastHead(steps), Input: spent.Input, Output: spent.Output, Kept: json.Absent}
+	}
+	let work = KeepWork(dir, "chore(atlas): keep \(b.Unit)'s work as it stood at its spend bound", "Atlas-Kept: \(run) \(LastHead(steps))", b.Writes)
+	let head = ws.Head(dir) catch {
+	case WorkspaceFailed:
+		LastHead(steps)
+	}
+	let mut checks = []memory.BoundCheck{}
+	for _, c in b.Checks {
+		let out = hands.Check(c, dir)
+		if out.Exit == 0 {
+			checks = checks.Append(memory.BoundCheck{Name: c.Name, Exit: 0, SpillPath: "", Why: ""})
+			continue
+		}
+		let spill = runSpill(dir, b.Unit, c.Name, round, out.Output) catch {
+		case UnitFailed:
+			""
+		}
+		checks = checks.Append(memory.BoundCheck{Name: c.Name, Exit: out.Exit, SpillPath: spill, Why: runLastWords(out.Output)})
+	}
+	let kept = memory.BoundKept{Commit: work.Commit, Files: work.Files, Outside: work.Outside, Checks: checks, Why: work.Why}
+	memory.SpendBoundReached{Head: head, Input: spent.Input, Output: spent.Output, Kept: json.Present[memory.BoundKept]{Value: kept}}
+}
+
+// KeptLine is what a run stopped at its spend bound kept, as the end of a line: where the work is, what is left out of it, and each check's exit on it ("" when it kept nothing).
+func KeptLine(kept json.Optional[memory.BoundKept]) string {
+	match kept {
+	case json.Absent:
+		""
+	case json.Present[memory.BoundKept] as p:
+		let k = p.Value
+		let mut parts = []string{if k.Why != "" { "its work is not committed (\(k.Why))" } else if k.Commit == "" { "its work is in its workspace" } else if k.Files == 0 { "its work is at \(k.Commit)" } else { "its work is kept at \(k.Commit) (\(k.Files) files)" }}
+		if k.Outside.Len() > 0 {
+			parts = parts.Append("not committed, outside its paths: \(strings.Join(k.Outside, ", "))")
+		}
+		for _, c in k.Checks {
+			let where = if c.SpillPath == "" { "" } else { ", output in \(c.SpillPath)" }
+			parts = parts.Append(if c.Exit == 0 { "check \(c.Name) exits 0 there" } else { "check \(c.Name) exits \(c.Exit) there (\(c.Why)\(where))" })
+		}
+		"; " + strings.Join(parts, "; ")
+	}
+}
+
+// runBoundGit is git as KeepWork uses it, over one memory work tree: its commits (each its message and its files), and what is staged. It tells status every file that differs from the last commit but those under /out, which it ignores.
+type runBoundGit {
+	mem     fstest.Memory,
+	dir     string,
+	commits sync.Ref[[]runBoundCommit],
+	staged  sync.Ref[Map[string, string]],
+} implements exec.Runner
+
+type runBoundCommit {
+	Message string,
+	Files   Map[string, string],
+}
+
+func runBoundTree(mem fstest.Memory, dir string) Map[string, string] {
+	let mut out = Map[string, string]{}
+	with context { fs.Files: mem } {
+		let paths = TreeFiles(dir, "") catch {
+		case WorkspaceFailed:
+			[]string{}
+		}
+		for _, p in paths {
+			let text = fs.Files.ReadFile(dir + p) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				""
+			}
+			out = out.Put(p.Slice(1, p.Len()), text)
+		}
+	}
+	out
+}
+
+func runBoundLast(g runBoundGit) runBoundCommit { g.commits.Get()[g.commits.Get().Len()-1] }
+
+func Env(_ runBoundGit) Map[string, string] { Map[string, string]{} }
+
+func Start(_ runBoundGit, c exec.Command, _ exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed { exec.NotFound{Name: c.Name} }
+
+func Run(g runBoundGit, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	let said = func(text string) exec.Result { exec.Result{Status: 0, Stdout: text, Stderr: ""} }
+	let has = func(a string) bool { slices.Contains(c.Args, a) }
+	if c.Name != "git" || c.Args.Len() < 3 || c.Args[1] != g.dir {
+		return exec.NotFound{Name: c.Name}
+	}
+	let last = g.runBoundLast()
+	let tree = runBoundTree(g.mem, g.dir)
+	if has("rev-parse") {
+		return said("commit-\(g.commits.Get().Len())\n")
+	}
+	if has("log") {
+		return said(last.Message)
+	}
+	if has("status") {
+		let mut out = "?? .atlas/spill/x\x00"
+		for _, p in slices.Sorted(maps.Keys(tree)) {
+			match last.Files.Get(p) {
+			case option.Some[string] as was:
+				if was.Value != maps.GetOr(tree, p, "") {
+					out = out + " M \(p)\x00"
+				}
+			case option.None:
+				if !strings.HasPrefix(p, "out/") {
+					out = out + "?? \(p)\x00"
+				} else if has("--ignored") {
+					out = out + "!! \(p)\x00"
+				}
+			}
+		}
+		for _, p in slices.Sorted(maps.Keys(last.Files)) {
+			if tree.Get(p) == option.None {
+				out = out + " D \(p)\x00"
+			}
+		}
+		return said(out)
+	}
+	if has("add") {
+		let mut next = last.Files
+		for _, p in strings.Split(c.Stdin, "\x00") {
+			next = match tree.Get(p) {
+			case option.Some[string] as text:
+				next.Put(p, text.Value)
+			case option.None:
+				next.Delete(p)
+			}
+		}
+		g.staged.Set(next)
+		return said("")
+	}
+	if has("commit") {
+		let made = runBoundCommit{Message: c.Args[c.Args.Len()-1], Files: g.staged.Get()}
+		g.commits.Update(func(cs []runBoundCommit) []runBoundCommit { cs.Append(made) })
+		return said("")
+	}
+	if has("diff-tree") {
+		let cs = g.commits.Get()
+		let before = cs[cs.Len()-2].Files
+		let mut out = ""
+		for _, p in slices.Sorted(maps.Keys(before)) {
+			if last.Files.Get(p) != before.Get(p) {
+				out = out + p + "\x00"
+			}
+		}
+		for _, p in slices.Sorted(maps.Keys(last.Files)) {
+			if before.Get(p) == option.None {
+				out = out + p + "\x00"
+			}
+		}
+		return said(out)
+	}
+	exec.Result{Status: 1, Stdout: "", Stderr: "git \(strings.Join(c.Args, " "))"}
+}
+
+// runBoundWork is what the law's implementor leaves uncommitted: an edit that passes the greeting check or one that fails it, a removal, a new file in src, one outside it, and one git ignores.
+func runBoundWork(mem fstest.Memory, dir string, passes bool) fails UnitFailed {
+	with context { fs.Files: mem, fs.Writes: mem } {
+		fs.Writes.MkdirAll(dir + "/out") catch {
+		case fs.Denied | fs.Failed:
+			return UnitFailed{Reason: "out"}
+		}
+		let greeting = if passes { "hello, world\n" } else { "hullo\n" }
+		let left = Map[string, string]{"/src/greet.txt": greeting, "/src/new.txt": "new\n", "/notes.txt": "notes\n", "/out/built.txt": "built\n"}
+		for p, text in left {
+			fs.Writes.WriteFile(dir+p, text) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				return UnitFailed{Reason: p}
+			}
+		}
+		fs.RemoveAll(dir + "/src/old.txt") catch {
+		case fs.Denied | fs.Failed:
+			return UnitFailed{Reason: "old"}
+		}
+	}
+}
+
+// runBoundEnds drives a unit whose one implementor turn spends its bound and leaves lane (0: clean, 1: work whose checks pass, 2: work whose checks fail) with its paths declared or not, and reports whether the hand-back is the one AUnitEndedByItsBoundKeepsItsLanesWork promises.
+func runBoundEnds(lane int, declared bool) bool fails UnitFailed | fs.NotFound | fs.Denied | fs.Failed | BadBrief {
+	let mem = fstest.NewMemory()
+	try lawRepo(mem, 1, 1, 3, 100)
+	let dir = "/work/greet"
+	let store = memory.NewMemStore()
+	let ws = MemoryWorkspacesOn(mem, "/repo", "/work")
+	let turns = sync.NewRef(0)
+	let headAtCheck = sync.NewRef("")
+	let commitsAtCheck = sync.NewRef(0)
+	let git = runBoundGit{mem: mem, dir: dir, commits: sync.NewRef([]runBoundCommit{}), staged: sync.NewRef(Map[string, string]{})}
+	let nets = NoLiveNets()
+	let counted = countedHands(mem, sync.NewRef(0), sync.NewRef(0), sync.NewRef(""), nets)
+	let hands = Hands{
+		Turn: func(_ TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+			turns.Update(func(n int) int { n + 1 })
+			if lane > 0 {
+				try runBoundWork(mem, dir, lane == 1)
+			}
+			TurnDone{Text: "", Input: 100, Output: 10, Bounded: true, Asked: questions.NewBook(), Meter: NoTurnMeter()}
+		},
+		Check: func(c CheckBrief, at string) CheckExit needs exec.Runner {
+			if headAtCheck.Get() == "" {
+				headAtCheck.Set(ws.Head(at) catch {
+				case WorkspaceFailed:
+					"no head"
+				})
+				commitsAtCheck.Set(git.commits.Get().Len())
+			}
+			let out = counted.Check(c, at)
+			with context { fs.Writes: mem } {
+				fs.Writes.WriteFile(at+"/src/left-by-a-check.txt", c.Name) catch {
+				case fs.NotFound | fs.Denied | fs.Failed:
+					return CheckExit{Exit: 9, Output: "the law cannot write"}
+				}
+			}
+			out
+		},
+	}
+	with context {
+		fs.Files:         mem,
+		fs.Writes:        mem,
+		exec.Runner:      git,
+		tools.Approver:   tools.AlwaysApprove,
+		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+	} {
+		let read = try ReadBrief("/briefs/b.json")
+		let b = if declared { Brief{..read, Writes: json.Present[[]string]{Value: []string{"src"}}} } else { read }
+		try fs.Writes.WriteFile("/repo/src/old.txt", "old\n")
+		let _ = try DriveBrief(store, ws, hands, b, "unit-greet", "/briefs/b.json", int64(1), 2)
+		try fs.Writes.WriteFile(dir+"/.git", "gitdir: elsewhere\n")
+		let base = runBoundTree(mem, dir)
+		git.commits.Set([]runBoundCommit{runBoundCommit{Message: "base\n", Files: base}})
+		git.staged.Set(base)
+		let state = try DriveBrief(store, ws, hands, b, "unit-greet", "/briefs/b.json", int64(1), 1000)
+		let mut want = base
+		if lane > 0 {
+			want = want.Put("src/greet.txt", if lane == 1 { "hello, world\n" } else { "hullo\n" }).Put("src/new.txt", "new\n").Delete("src/old.txt")
+			if !declared {
+				want = want.Put("notes.txt", "notes\n")
+			}
+		}
+		let made = if lane > 0 { 2 } else { 1 }
+		let files = if lane == 0 { 0 } else if declared { 3 } else { 4 }
+		let outside = if lane > 0 && declared { []string{"notes.txt"} } else { []string{} }
+		let commit = "commit-\(made)"
+		let exits = []int{if lane == 1 { 0 } else { 1 }, 0}
+		let outcome = match state {
+		case RunEnded as e:
+			e.Outcome
+		case RunHeld | RunStopped | RunWaiting:
+			return false
+		}
+		let steps = store.GetUnitSteps("unit-greet") catch {
+		case memory.StoreFailed:
+			return false
+		}
+		let again = EndAtBound(b, "unit-greet", ws, hands, steps.Slice(0, steps.Len()-1))
+		let said = match outcome {
+		case memory.SpendBoundReached as s:
+			match s.Kept {
+			case json.Present[memory.BoundKept] as k:
+				let mut got = []int{}
+				for _, c in k.Value.Checks {
+					got = got.Append(c.Exit)
+				}
+				s.Head == headAtCheck.Get() && k.Value.Commit == commit && k.Value.Files == files && k.Value.Outside == outside && got == exits && k.Value.Checks[0].Name == "greeting" && k.Value.Checks[1].Name == "readme" && k.Value.Why == ""
+			case json.Absent:
+				false
+			}
+		case memory.UnitReady | memory.UnitBlocked | memory.UnitCheckFailed:
+			false
+		}
+		let onceMore = match again {
+		case memory.SpendBoundReached as s:
+			match s.Kept {
+			case json.Present[memory.BoundKept] as k:
+				lane == 0 || (k.Value.Commit == commit && k.Value.Files == files)
+			case json.Absent:
+				false
+			}
+		case memory.UnitReady | memory.UnitBlocked | memory.UnitCheckFailed:
+			false
+		}
+		let holds = lane == 0 || (git.commits.Get().Len() == 2 && runBoundSame(git.commits.Get()[1].Files, want))
+		said && onceMore && holds && commitsAtCheck.Get() == made && turns.Get() == 1
+	}
+}
+
+func runBoundSame(a Map[string, string], b Map[string, string]) bool { HeadOfFiles(a) == HeadOfFiles(b) }
+
+// AUnitEndedByItsBoundKeepsItsLanesWork: a unit run whose turn spends its bound hands back a commit that holds exactly the work its lane held then (edits, removals and new files; never a file git ignores, nor one outside the unit's declared paths, which it names), or its last commit when the lane was clean; it is made before the first check runs, so nothing a check leaves is in it, also when a process stopped after the commit does the step again; the hand-back says each check's exit on it, and no thread takes a turn after the bound.
+law AUnitEndedByItsBoundKeepsItsLanesWork(lane int where 0 <= lane && lane <= 2, declared bool) {
+	runBoundEnds(lane, declared) catch {
+	case _:
+		false
 	}
 }
 
@@ -594,7 +911,7 @@ func OutcomeLine(o memory.UnitOutcome) string {
 	case memory.UnitCheckFailed as c:
 		"check \(c.Name) failed with exit \(c.Exit)"
 	case memory.SpendBoundReached as s:
-		"spend bound reached at \(s.Input) input and \(s.Output) output tokens"
+		"spend bound reached at \(s.Input) input and \(s.Output) output tokens\(KeptLine(s.Kept))"
 	}
 }
 
