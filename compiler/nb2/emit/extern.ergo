@@ -1,4 +1,5 @@
 import bits
+import compiler/nativeabi/externs
 import compiler/nb2/mir
 import compiler/objfmt
 import option
@@ -643,6 +644,9 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 	if ins.S == "btoa" {
 		boolText(c, e, ins)
 		return
+	}
+	if externs.IsModelName(ins.S) {
+		return refuse(*c, "ext", "\(ins.S[strings.LastIndex(ins.S, "/")+1 : ins.S.Len()]): a model row of native.externs: no compiled body")
 	}
 	if !strings.HasPrefix(ins.S, "ergo_") {
 		return refuse(*c, "ext", "extern \(ins.S) is not emitted yet")
@@ -1297,6 +1301,19 @@ law TaskCallTakesTheContainedExitAndDefectRows() {
 		ok = ok && taskRowWhy(t, locals, r.S, r.Xs, r.D) == "" && taskRowWhy(t, locals, r.S, more, r.D) == "\(r.S) with \(more.Len()) arguments"
 	}
 	ok && taskRowWhy(t, locals, "ergo_defect_none", []int{2}, 7) == "ergo_defect_none with 1 arguments" && taskRowWhy(t, locals, "ergo_task_none", []int{1}, 7) == "ergo_task_none with 1 arguments"
+}
+
+// ModelExternsAreRefusedByTheirName: a call of an extern with no compiled
+// body (native.externs' m rows) is refused by the extern's
+// package and name, whatever it is called with, so no build holds it.
+//
+// Kills emit-model-extern-refusal-says-nothing.
+law ModelExternsAreRefusedByTheirName(n uint8, args uint8) {
+	let mut t = mir.NewTable()
+	let _ = mir.Handle(&t, "running", mir.TInt)
+	let xs = slices.Repeat([]int{0}, int(args%9))
+	let name = "exec.Model\(n)"
+	taskRowWhy(t, []int{mir.TInt, mir.TInt}, "example.com/v1/"+name, xs, 1) == name+": a model row of native.externs: no compiled body"
 }
 
 // taskRowCase is one row of TaskCallTakesTheContainedExitAndDefectRows: the

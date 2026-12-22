@@ -1,4 +1,8 @@
+import compiler/nativeabi/externs
 import compiler/nb2/mir
+import fs
+import fstest
+import slices
 import strings
 
 // A memory carrier (std/exec's sessionsnative.ergo: the Running of a
@@ -55,19 +59,17 @@ let execmemOpClose = 11
 // execmemRow is one operation's native.externs row: its symbol and arity.
 type execmemRow { sym string, arity int, op int }
 
-// execmemRows is the one place that names the symbols of the carrier's
-// rows. The seven ExecHostMemCarrier rows name stand-ins, C symbols of the
-// detached-run functions with other signatures, until
-// STD-NATIVE-EXTERNS-NO-C-ROW-NAMES-A-RUNTIME-SYMBOL-OF-ANOTHER-SIGNATURE
-// gives them their own: that change is an edit of this table alone.
+// execmemRows is the one place that names the carrier's rows: the seven
+// ExecHostMemCarrier model rows (m) by the extern's own name, the rows a
+// host program's Running shares by their runtime symbol.
 let execmemRows = []execmemRow{
-	execmemRow{sym: "ergo_exec_detached_new", arity: 6, op: execmemOpNew},
-	execmemRow{sym: "ergo_exec_alive", arity: 4, op: execmemOpEmit},
-	execmemRow{sym: "ergo_exec_detached_take_stdout", arity: 1, op: execmemOpToken},
-	execmemRow{sym: "ergo_exec_detached_buffered_stdout", arity: 1, op: execmemOpDetach},
-	execmemRow{sym: "ergo_exec_detached_take_stdin", arity: 1, op: execmemOpIsDetached},
-	execmemRow{sym: "ergo_exec_detached_close", arity: 5, op: execmemOpComplete},
-	execmemRow{sym: "ergo_exec_detached_info", arity: 3, op: execmemOpState},
+	execmemRow{sym: "github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier", arity: 6, op: execmemOpNew},
+	execmemRow{sym: "github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit", arity: 4, op: execmemOpEmit},
+	execmemRow{sym: "github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken", arity: 1, op: execmemOpToken},
+	execmemRow{sym: "github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach", arity: 1, op: execmemOpDetach},
+	execmemRow{sym: "github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached", arity: 1, op: execmemOpIsDetached},
+	execmemRow{sym: "github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete", arity: 5, op: execmemOpComplete},
+	execmemRow{sym: "github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierState", arity: 3, op: execmemOpState},
 	execmemRow{sym: "ergo_exec_running_pid", arity: 1, op: execmemOpPid},
 	execmemRow{sym: "ergo_exec_running_wait", arity: 1, op: execmemOpWait},
 	execmemRow{sym: "ergo_exec_running_wait", arity: 2, op: execmemOpWaitFor},
@@ -101,7 +103,7 @@ func execmemTakesRC(h mut rcHeap, name string, args []rv) bool {
 
 // execmemOpOf is the operation of name with n arguments, or -1.
 func execmemOpOf(name string, n int) int {
-	if !strings.HasPrefix(name, "ergo_exec_") {
+	if !strings.HasPrefix(name, "ergo_exec_") && !externs.IsModelName(name) {
 		return -1
 	}
 	for r in execmemRows {
@@ -433,8 +435,8 @@ func execmemDraw(seed int, n int) (int, int) {
 // none) with the drawn numbers a and b: rs after it and its answer text.
 // The operations are 0 new, 1 Emit, 2 Detach, 3 Complete, 4 State, 5
 // Wait, 6 WaitFor(h, d), 7 Pid, 8 IsDetached, 9 Stop, 10 Close, 11 Token,
-// and 12 the real functions of the same symbols at their other arities
-// (ExecAlive(pid, start); DetachedRun's info of a handle), never modelled.
+// and 12 real functions of the runtime (ExecAlive(pid, start);
+// DetachedRun's info of a handle), never modelled.
 func execmemRefStep(rs []execmemRef, k int, i int, a int, b int) ([]execmemRef, string) {
 	let mem = 1 + a%2
 	let pid = 1000 + b%2
@@ -521,11 +523,11 @@ func execmemRefStep(rs []execmemRef, k int, i int, a int, b int) ([]execmemRef, 
 let execmemLawOps = []int{execmemOpNew, execmemOpEmit, execmemOpDetach, execmemOpComplete, execmemOpState, execmemOpWait, execmemOpWaitFor, execmemOpPid, execmemOpIsDetached, execmemOpStop, execmemOpClose, execmemOpToken}
 
 // execmemOp is operation k's symbol and arity (execmemRows'); k 12 is
-// the real function of Emit's symbol (ExecAlive(pid, start)) when a is
-// even, else that of State's symbol on a handle (DetachedRun's info).
+// a real function of the runtime that no model is: ExecAlive(pid, start)
+// when a is even, else DetachedRun's info on a handle.
 func execmemOp(k int, a int) (string, int) {
 	if k == 12 {
-		return if a%2 == 0 { (execmemRowOf(execmemOpEmit).sym, 2) } else { (execmemRowOf(execmemOpState).sym, 1) }
+		return if a%2 == 0 { ("ergo_exec_alive", 2) } else { ("ergo_exec_detached_info", 1) }
 	}
 	let r = execmemRowOf(execmemLawOps[k])
 	(r.sym, r.arity)
@@ -622,9 +624,9 @@ func execmemRCStep(h mut rcHeap, hs []rv, k int, i int, a int, b int) (string, [
 // over two sessions and two pids, the plain and the counted model give
 // what a fold of Go's execCarrierProc and Running gives: a keyed one acts
 // on the last carrier made at its key, a Wait on a live carrier parks
-// (off a fiber: the interim deadlock), WaitFor on a live one and the real
-// functions of the same symbols at their other arities (ExecAlive,
-// DetachedRun's info) are refused by name. A carrier whose stderr alone
+// (off a fiber: the interim deadlock), WaitFor on a live one and real
+// functions of the runtime (ExecAlive, DetachedRun's info) are refused by
+// name. A carrier whose stderr alone
 // goes to the caller has a stream too, and a Wait on an ended carrier
 // gives its status through the counted interpreter's dispatch. A host
 // Running beside a carrier stays the host tape's (execmemHostStaysTheTapes).
@@ -829,4 +831,34 @@ func execmemEpochProgram(status int) mir.Program {
 	let ints = []int{mir.TInt, mir.TInt, mir.TString, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
 	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, code, 0)
 	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main}, Strs: []string{"app"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// AModelNameWithNoModelRefusesTheRun: a task whose body calls a
+// native.externs model row the interpreter has no model of contains no
+// value of it: whatever Main does after the task's end (returns, reads the
+// defect's text, writes through the host, calls an unperformed operation),
+// the run ends REFUSED naming the extern, plain and reference counted.
+//
+// Kills interp-model-name-with-no-model-is-a-containable-defect: the
+// ordinary Defect "no extern NAME" let a task contain it, and six
+// std/process laws under onChild read a child nobody ran as a crash.
+law AModelNameWithNoModelRefusesTheRun(after uint8, n uint8) {
+	let name = "example.com/v1/exec.Unmodelled\(n)"
+	let p0 = fiberRefusalProgram(int(after) % 4)
+	let mut code = slices.Clone(p0.Funcs[0].Code)
+	for i, ins in code {
+		if ins.S == fiberRefusedOp {
+			code[i] = mir.Ins{..ins, S: name}
+		}
+	}
+	let mut funcs = slices.Clone(p0.Funcs)
+	funcs[0] = mir.Func{..funcs[0], Code: code}
+	let mut strs = slices.Clone(p0.Strs)
+	strs[0] = fiberUnmodelledText(name)
+	let p = mir.Program{..p0, Funcs: funcs, Strs: strs}
+	let mem = fstest.NewMemory()
+	let (_, r) = with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } { runHostFs(p, []V{}, 1000000, "/") }
+	let (rc, _, _) = CallChecked(p, p.Entry, []V{}, 1000000)
+	assert r.Kind == RDefect && r.Msg == fiberUnmodelledText(name)
+	rc.Kind == RDefect && rc.Msg == fiberUnmodelledText(name)
 }

@@ -8,9 +8,14 @@
 # that replaces the call on the native route, with the extern's parameters and
 # results. A c row is the extern, c, the runtime symbol (compiler/nativert,
 # ergo_std.c), and its parameters and results in the IR's spelling,
-# comma-separated. An extern whose Ergo body serves both routes has no row: its
-# function is ordinary Ergo. The law that holds each row's function equal to
-# the Go binding is in native.laws; a runtime primitive's extern is there too,
+# comma-separated: the C function's prototype takes and gives what the row
+# spells (compiler/nativert, EveryCRowAgreesWithItsSymbolsPrototype). A model
+# row is the extern, m, its parameters and results: no compiled body, so the
+# compiled tier refuses it by name; the interpreter runs its model, or
+# refuses it by name when a run reaches it. An extern with no row is refused
+# on both; a row never names another function's symbol. An extern whose Ergo
+# body serves both routes has no row: its function is ordinary Ergo. The law
+# that holds each row's function equal to the Go binding is in native.laws; a runtime primitive's extern is there too,
 # with the primitive named; one with no c row here waits on the native
 # lowering (the spec names why).
 strconv.FormatInt	strconv	formatInt
@@ -600,8 +605,8 @@ github.com/cevr/ergo/runtime/v1.UITraceStep	c	ergo_ui_trace_step	string
 github.com/cevr/ergo/runtime/v1/net.NetConfineUnix	net	confineUnixBody
 github.com/cevr/ergo/runtime/v1/profile.ProfileRegionsPath	profile	regionsPathBody
 github.com/cevr/ergo/runtime/v1/profile.ProfileWriteRegions	profile	writeRegionsBody
-github.com/cevr/ergo/runtime/v1/profile.ProfileRead	c	ergo_profile_host_read		status:ok/Off/NoCounter
-github.com/cevr/ergo/runtime/v1/profile.ProfileSample	c	ergo_profile_sample	string,[]string,string,string	status:ok/NoCounter/NotOnThisOs/Failed
+github.com/cevr/ergo/runtime/v1/profile.ProfileRead	m		status:ok/Off/NoCounter
+github.com/cevr/ergo/runtime/v1/profile.ProfileSample	m	string,[]string,string,string	status:ok/NoCounter/NotOnThisOs/Failed
 github.com/cevr/ergo/runtime/v1.Op	t	scriptop
 github.com/cevr/ergo/runtime/v1.NewOp	c	ergo_script_new_op	desc,string,string	h
 github.com/cevr/ergo/runtime/v1.Op.Answer	c	ergo_script_answer	h,F	
@@ -612,28 +617,27 @@ github.com/cevr/ergo/runtime/v1.Op.Held	c	ergo_script_held	h	[]A
 github.com/cevr/ergo/runtime/v1.Op.Unread	c	ergo_script_unread	h	[]A
 github.com/cevr/ergo/runtime/v1.Op.WaitCall	c	ergo_script_wait_call	h	
 github.com/cevr/ergo/runtime/v1.ScriptUnanswered	c	ergo_script_unanswered		string
-github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	c	ergo_exec_running_wait	h,int64	int
-github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY	c	ergo_exec_pty_open		status:ok/Failed/Unsupported
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYOpen	c	ergo_exec_pty_open		int,int,string,int
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYReattach	c	ergo_exec_fd_dup	int	int,int
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSize	c	ergo_exec_pty_size	int	int,int,int,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY	m		status:ok/Failed/Unsupported
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYOpen	m		int,int,string,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYReattach	m	int	int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSize	m	int	int,int,int,int,int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYResize	c	ergo_exec_pty_resize	int,int,int,int,int	int
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYRead	c	ergo_exec_fd_read	int,int	string,int
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYWrite	c	ergo_exec_fd_write	int,string	int
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeOpen	c	ergo_exec_pipe_open		int,int,int
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeReattach	c	ergo_exec_pipe_dup	int	int,int
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeRead	c	ergo_exec_pipe_read	int,int	string,int
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeWrite	c	ergo_exec_pipe_write	int,string	int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYRead	m	int,int	string,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYWrite	m	int,string	int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeOpen	m		int,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeReattach	m	int	int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeRead	m	int,int	string,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeWrite	m	int,string	int,int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostCloseFD	c	ergo_exec_fd_close	int	int
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	c	ergo_exec_pty_spawn	int,string,string	status:ok
-github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	c	ergo_exec_detached_into_detached	h	int,int64,string,string,string,int,int,int
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	c	ergo_exec_detached_new	int,int,int64,string,bool,bool	h,int
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	c	ergo_exec_alive	int,int,int64,string	bool
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	c	ergo_exec_detached_take_stdout	h	int
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	c	ergo_exec_detached_buffered_stdout	h	string
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	c	ergo_exec_detached_take_stdin	h	bool
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	c	ergo_exec_detached_close	int,int,int64,int,int	
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierState	c	ergo_exec_detached_info	int,int,int64	bool,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	m	int,string,string	status:ok
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	m	h	int,int64,string,string,string,int,int,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	m	int,int,int64,string,bool,bool	h,int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	m	int,int,int64,string	bool
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	m	h	int
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	m	h	string
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	m	h	bool
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	m	int,int,int64,int,int	
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierState	m	int,int,int64	bool,int,int
 github.com/cevr/ergo/runtime/v1.TaskAlarm	t	taskalarm
 github.com/cevr/ergo/runtime/v1.TaskAlarm.Cancel	c	ergo_task_alarm_cancel	h	bool
 github.com/cevr/ergo/runtime/v1.TaskAlarm.Close	task	closeAlarm

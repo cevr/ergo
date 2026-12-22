@@ -7,6 +7,7 @@
 // shared (xsOf, sharedV): a copy of the value copies one link.
 
 import bits
+import compiler/nativeabi/externs
 import compiler/nb2/mir
 import option
 import utf8
@@ -1544,7 +1545,7 @@ func external(m mut Machine, name string, args []V) V fails Defect {
 	if execmemTakes(name, args) {
 		return try execmemExtern(m, name, args)
 	}
-	if strings.HasPrefix(name, "ergo_") {
+	if strings.HasPrefix(name, "ergo_") || externs.IsModelName(name) {
 		return try runtimeExtern(m, name, args)
 	}
 	if name == "print" {
