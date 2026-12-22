@@ -26,14 +26,6 @@ import strings
 // its end, is a disagreement naming the fiber, with the call and the
 // fiber's recorded calls from there; an entry no fiber took by the end of
 // the replay is one too (hosttapeLeft).
-//
-// What one fiber does between its calls may depend on what another did
-// before a call the recording answered first (a server's task sets a Ref,
-// then writes the answer the client reads). So a replayed call also waits
-// until the entries before its own are taken (hosttapeGivesWay), as the
-// recorded call waited for the host. The order is a wait and never a
-// disagreement: when every fiber waits and no timer is left, the first of
-// the calls that gave way is answered anyway (hosttapeLetGo).
 
 // hosttapeMark is the Op of a tape entry that names the fiber of the
 // entries after it (its Args).
@@ -347,81 +339,6 @@ func hosttapeWaits(m mut Machine, name string, path string) bool {
 	m.Tape.Len() > 0 && hostsockIsOp(name) && !m.tapeCur.hosttapeHas(m.Tape, path)
 }
 
-// hosttapeTurn is a replay's place in the recorded order of all fibers:
-// at and who the first entry that may still be untaken and the fiber whose
-// entries follow there unless a mark says otherwise; least and leastWho the
-// first entry a call gave way at, and its fiber, since the last let go
-// (least -1 for none).
-type hosttapeTurn { at int, who string, least int, leastWho string }
-
-// hosttapeFirstTurn is the turn of a run that begins on r: the entries the
-// runs before it checked are behind it.
-func hosttapeFirstTurn(r hosttapeReplay) hosttapeTurn { hosttapeTurn{at: r.checked, who: r.checkedWho, least: -1, leastWho: hosttapeEntry} }
-
-// hosttapeNext moves m's turn over the marks, the entries their fibers
-// took and those of fibers that ended, to the first entry still to be
-// taken, or to the tape's end: that index.
-func hosttapeNext(m mut Machine) int {
-	let mut i = (*m).tapeTurn.at
-	let mut who = (*m).tapeTurn.who
-	for i < (*m).Tape.Len() {
-		if (*m).Tape[i].Op == hosttapeMark {
-			who = (*m).Tape[i].Args
-		} else {
-			let at = match (*m).tapeCur.cur.Get(who) {
-			case option.Some[hosttapeCursor] as c:
-				c.Value.at
-			case option.None:
-				0
-			}
-			if at <= i && (*m).tapeCur.ended.Get(who) == option.None {
-				break
-			}
-		}
-		i = i + 1
-	}
-	(*m).tapeTurn.at = i
-	(*m).tapeTurn.who = who
-	i
-}
-
-// hosttapeGivesWay reports whether the host call fiber path asks for in a
-// replay on m gives way: the recording answered other fibers' calls before
-// it that are still to be taken. A call with no entry of its own is no
-// such call (hosttapeWaits, hosttapeTakeOn).
-func hosttapeGivesWay(m mut Machine, path string) bool {
-	if (*m).Tape.Len() == 0 {
-		return false
-	}
-	let own = m.tapeCur.hosttapeSeek(m.Tape, path).at
-	if own >= (*m).Tape.Len() || own <= hosttapeNext(m) {
-		return false
-	}
-	if (*m).tapeTurn.least < 0 || own < (*m).tapeTurn.least {
-		(*m).tapeTurn.least = own
-		(*m).tapeTurn.leastWho = path
-	}
-	true
-}
-
-// hosttapeLetGo lets the first call that gave way be answered: every fiber
-// of m waits and no timer is left, so no fiber will take the entries
-// before it first (this replay took another order, or a fiber's own calls
-// differ, which its own sequence says). It reports whether one had given
-// way.
-func hosttapeLetGo(m mut Machine) bool {
-	let least = (*m).tapeTurn.least
-	if least < 0 {
-		return false
-	}
-	if least > (*m).tapeTurn.at {
-		(*m).tapeTurn.at = least
-		(*m).tapeTurn.who = (*m).tapeTurn.leastWho
-	}
-	(*m).tapeTurn.least = -1
-	true
-}
-
 // hosttapeEnded ends a replay on m (a run that is not RunHost's): a run
 // that ended with a value or a failure while an entry of a fiber was never
 // taken ends in that disagreement instead. A run that ended in a defect
@@ -474,73 +391,6 @@ func hosttapeLeft(r mut hosttapeReplay, tape []HostOp) string {
 	(*r).checked = tape.Len()
 	(*r).checkedWho = who
 	""
-}
-
-// ReplayedHostCallsKeepTheRecordedOrder: Main starts a task that waits
-// (sleeps on a virtual timeline, or gives way once), sets a Ref to "x" and
-// calls the host; Main calls the host and, when sends, calls it again with
-// the Ref's text. Recorded with Main joining the task before its calls or
-// after them, then replayed with Main joining before or after:
-//   - recorded before, replayed after: nothing but the tape's order holds
-//     Main's calls behind the task's, and Main still sends the "x" it sent
-//     then, a sleeping task's timer included (a client that reads the
-//     answer a server wrote after it set the Ref);
-//   - recorded after, replayed before: the task can take no turn after
-//     Main's, so its call is let go: the replay ends as the recording did
-//     where the fibers' own calls are the same (no sends), else in the
-//     mismatch of Main's own call.
-law ReplayedHostCallsKeepTheRecordedOrder(sends bool, sleeps bool, recorded bool, replayed bool) {
-	let (m1, r1) = runHostWith(hosttapeOrderProgram(sends, sleeps, recorded), []V{}, 100000, []HostOp{}, func(op string, args []V) HostOp {
-		HostOp{Op: op, Args: hostArgsText(op, args), Ints: []int{}, Str: "v", Strs: []string{}}
-	})
-	assert r1.Kind == RValue
-	let mut m2 = New(hosttapeOrderProgram(sends, sleeps, replayed), 100000)
-	m2.Tape = m1.Tape
-	let r2 = Run(&m2, []V{})
-	if sends && !recorded && replayed {
-		return r2.Kind == RDefect && strings.Contains(r2.Msg, "host tape mismatch") && strings.Contains(r2.Msg, "(fiber 0 at its call 1)")
-	}
-	r2.Kind == RValue
-}
-
-// hosttapeOrderProgram is the law's program: joins puts Main's join before
-// its calls.
-func hosttapeOrderProgram(sends bool, sleeps bool, joins bool) mir.Program {
-	let mut t = mir.NewTable()
-	let lineTy = mir.Handle(&t, "timeline", mir.TUnit)
-	let refTy = mir.Handle(&t, "ref", mir.TString)
-	let bodyTy = mir.FuncOf(&t, []int{}, mir.TUnit, false)
-	let taskTy = mir.Handle(&t, "task", mir.TUnit)
-	let op = func(o uint8, d int, a int, k int, xs []int) mir.Ins { mir.Ins{Op: o, D: d, A: a, B: -1, C: -1, K: k, F: 0.0, Xs: xs, S: ""} }
-	let ext = func(name string, d int, xs []int) mir.Ins { mir.Ins{Op: mir.OExt, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: name} }
-	let wait = if sleeps { ext("ergo_timeline_wait", -1, []int{0, 2}) } else { ext("ergo_yield", -1, []int{}) }
-	let task = mir.NewFunc("task", 2, []int{lineTy, refTy, mir.TInt, mir.TString}, mir.TUnit, []int{}, []mir.Ins{
-		op(mir.OConst, 2, -1, 5, []int{}),
-		wait,
-		op(mir.OStr, 3, 1, 0, []int{}),
-		ext("ergo_ref_set", -1, []int{1, 3}),
-		op(mir.OStr, 3, 2, 0, []int{}),
-		ext("ergo_os_getenv", 3, []int{3}),
-		op(mir.ORet, -1, -1, 0, []int{}),
-	}, 0)
-	let join = []mir.Ins{ext("ergo_task_join", -1, []int{7})}
-	let mut calls = []mir.Ins{op(mir.OStr, 8, 3, 0, []int{}), ext("ergo_os_getenv", 8, []int{8})}
-	if sends {
-		calls = calls.Append(ext("ergo_ref_get", 8, []int{4})).Append(ext("ergo_os_getenv", 8, []int{8}))
-	}
-	let start = []mir.Ins{
-		op(mir.OConst, 0, -1, 0, []int{}),
-		ext("ergo_vtimeline_new", 1, []int{0, 0}),
-		op(mir.OTypeDesc, 2, -1, mir.TString, []int{}),
-		op(mir.OStr, 3, 0, 0, []int{}),
-		ext("ergo_ref_new", 4, []int{2, 3}),
-		op(mir.OTypeDesc, 6, -1, mir.TUnit, []int{}),
-		op(mir.OClosure, 5, 0, 0, []int{1, 4}),
-		ext("ergo_task_spawn", 7, []int{5, 6, 6}),
-	}
-	let code = start.Concat(if joins { join.Concat(calls) } else { calls.Concat(join) }).Append(op(mir.ORet, -1, 0, 0, []int{}))
-	let main = mir.NewFunc("Main", 0, []int{mir.TInt, lineTy, mir.TInt, mir.TString, refTy, bodyTy, mir.TInt, taskTy, mir.TString}, mir.TInt, []int{}, code, 0)
-	mir.Program{Types: t, Funcs: []mir.Func{task, main}, Strs: []string{"", "x", "B", "A"}, Entry: 1, Globals: []int{}, Inits: []int{}}
 }
 
 // HosttapeEndCheckReadsOnlyItsOwnCase: k cases replayed one after another

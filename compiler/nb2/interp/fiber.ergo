@@ -650,7 +650,6 @@ let sentRefused = 2
 func startMain(m mut Machine, fi int, args []V) {
 	m.fiberNames = hosttapeNewFibers()
 	m.tapeCur.hosttapeNewRun()
-	m.tapeTurn = hosttapeFirstTurn(m.tapeCur)
 	m.main = spawn(m, fi, args)
 	if m.queue.Len() == 0 {
 		m.end = m.ended[m.ended.Len()-1].r
@@ -743,7 +742,7 @@ func fiberTurns(m mut Machine) option.Option[(string, []V)] {
 				m.queue = m.queue.Append(fb)
 				m.Waited = m.Waited + 1
 				m.idle = if m.waited && !m.moved && m.Steps == s0 { m.idle + 1 } else { 0 }
-				if m.idle >= m.queue.Len() && (timelineWake(m) || hosttapeLetGo(m)) {
+				if m.idle >= m.queue.Len() && timelineWake(m) {
 					m.idle = 0
 				} else if m.idle >= m.queue.Len() {
 					m.end = defect(asleep)
