@@ -1,0 +1,82 @@
+// Go's HOTP answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-TOTP-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an
+// authored list: RFC 4226's and RFC 6238's secret at their counters, and
+// secrets of 0 to 200 bytes at the edges of a 64-bit counter.
+
+import strconv
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+func recordedHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+func recordedHexText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	let mut b = MakeSlice[byte](s.Len() / 2)
+	for i in 0..s.Len()/2 {
+		b = b.Append(byte(recordedHexDigit(s[2*i])*16 + recordedHexDigit(s[2*i+1])))
+	}
+	b.Text()
+}
+
+// recordedCounter is the counter whose eight big-endian bytes s writes.
+func recordedCounter(s string) int64 {
+	let mut v = int64(0)
+	for i in 0..s.Len() {
+		v = (v << int64(4)) | int64(recordedHexDigit(s[i]))
+	}
+	v
+}
+
+// recordedCode is number's code of digits digits, as CodeOf writes it,
+// without CodeOf's binding.
+func recordedCode(number int, digits int) string {
+	let text = strconv.Itoa(number % modOf(Params{digits: digits, period: 30s, window: 1}))
+	strings.Repeat("0", digits-text.Len()) + text
+}
+
+func recordedLineHolds(f []string) bool {
+	let inner, outer = keyStateBody(recordedHexText(f[1]))
+	if f[0] == "k" {
+		return inner.Text() == recordedHexText(f[2]) && outer.Text() == recordedHexText(f[3])
+	}
+	if f[0] == "c" {
+		let number = hotpNumberBody(inner, outer, recordedCounter(f[2]))
+		return strconv.Itoa(number) == f[3] && recordedCode(number, 6) == f[4] && recordedCode(number, 7) == f[5] && recordedCode(number, 8) == f[6]
+	}
+	false
+}
+
+// AgreesWithRecordedGo: keyStateBody and hotpNumberBody give the states
+// and the numbers Go's binding gave on every recorded input, and the
+// numbers cut to 6, 7 and 8 digits are the recorded codes. It never calls
+// the binding, so it holds the bodies on the native route too.
+law AgreesWithRecordedGo() {
+	let mut states = 0
+	let mut codes = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		assert recordedLineHolds(f)
+		if f[0] == "k" {
+			states = states + 1
+		} else {
+			codes = codes + 1
+		}
+	}
+	assert states > 0 && codes > 0
+	true
+}

@@ -42,14 +42,14 @@ The program is a module of packages (`ergo.mod`: `module deploys`), in the Go la
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 printf 'GET /deploys HTTP/1.1\r\n\r\n' | ./bin/ergo run examples/deploys/cmd/deploys
 ./bin/ergo test examples/deploys/deploys
 ./bin/ergo test examples/deploys/memory
 ./bin/ergo test examples/deploys/api
 ./bin/ergo test examples/deploys/http1
 ./bin/ergo test examples/deploys/cmd/deploys
-go run ./scripts/examples deploys
+./bin/ergo test ./examples/deploys/cmd/deploys --cases examples/deploys/cases
 ```
 
 ## Cases

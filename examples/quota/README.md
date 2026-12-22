@@ -28,13 +28,13 @@ The program is a module of packages (`ergo.mod`: `module quota`), in the Go layo
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/quota/cmd/quota < examples/quota/cases/basic/stdin
 echo 'open home
 grant g1 home 10' | ./bin/ergo run examples/quota/cmd/quota -- -journal /tmp/quota.journal
 echo 'size home' | ./bin/ergo run examples/quota/cmd/quota -- -journal /tmp/quota.journal
 ./bin/ergo test examples/quota/quota     # and console, memory, file, cmd/quota
-go run ./scripts/examples quota
+./bin/ergo test ./examples/quota/cmd/quota --cases examples/quota/cases
 ```
 
 ## Cases

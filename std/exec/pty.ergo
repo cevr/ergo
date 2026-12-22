@@ -791,28 +791,26 @@ func OpenPTY(h Host) PTY fails Failed | Denied | Unsupported {
 	PTY{body: b, mem: false}
 }
 
-// StartWithPTY starts c attached to p's slave terminal on host h.
+// StartWithPTY starts c attached to p's slave terminal on host h, closing
+// this process's own handle of that slave, so p's reads end when c does.
 func StartWithPTY(h Host, c Command, p PTY) Running fails NotFound | Denied | Failed | Unsupported {
 	if h.root != "" {
 		return Denied{Name: c.Name}
 	}
 	let cmd = c.WithEnvFrom(h.base)
-	let fd = p.Fd()
-	let path = p.SlavePath()
-	try startWithPTYVia(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, cmd.Grace, fd, func(g duration, req string) (Running, int, int) {
+	try ptynativeStartWithPTY(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, cmd.Grace, p.body, func(fd int, path string, g duration, req string) (Running, int, int) {
 		hostStartWithPTY(fd, path, g, req)
 	})
 }
 
-// SpawnWithPTY starts detached c attached to p's slave terminal on host h.
+// SpawnWithPTY starts detached c attached to p's slave terminal on host h,
+// closing this process's own handle of that slave as StartWithPTY does.
 func SpawnWithPTY(h Host, c Command, p PTY) Detached fails NotFound | Denied | Failed | Unsupported {
 	if h.root != "" {
 		return Denied{Name: c.Name}
 	}
 	let cmd = c.WithEnvFrom(h.base)
-	let fd = p.Fd()
-	let path = p.SlavePath()
-	try spawnWithPTYVia(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, fd, func(req string) (Detached, int, int) {
+	try ptynativeSpawnWithPTY(cmd.Name, cmd.Args, cmd.Env, cmd.Dir, cmd.Stdin, p.body, func(fd int, path string, req string) (Detached, int, int) {
 		hostSpawnWithPTY(fd, path, req)
 	})
 }

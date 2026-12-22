@@ -1845,10 +1845,6 @@ func opDocFromSyntax(lp LoadedProgram, rootUi int, opTypeName string, methodName
 	("", []string{}, false)
 }
 
-func isRPCReservedParam(name string) bool {
-	name == "client" || name == "req" || name == "r" || name == "text" || name == "v" || name == "f" || name == "e" || name == "u" || name == "p" || name == "x"
-}
-
 func hubTakenNames(specs SpecTable, ops OpTable, sid uint32, name string) bool {
 	let fixed = []string{"Request", "Op", "Reply", "Failure", "Outcome", "Done", "Rejected", "Values", "Given", "OutcomeOf", "Client", "NewClient", "ClientInForce", "CheckedClient", "NewCheckedClient", "OpOf", "Name", "Doc", "Schema", "ReplySchema", "FailureSchema", "ReplyFitsItsSchema", "tagObject", "fitsJSON", "Call", "CallIsTheOperation", "ClientIsCall", "inRow", "scripted", "callChecked", "valueOf", "NoFailure"}
 	for n in fixed {
@@ -2048,9 +2044,6 @@ func BuildContractSpec(lp mut LoadedProgram, st mut SpecTable, ot mut OpTable, f
 		let pEn = pSt + int(ot.ParamLen[oi])
 		for pi in pSt..pEn {
 			let pName = ft.Name[pi]
-			if isRPCReservedParam(pName) {
-				return GenError{Reason: opName + "." + ot.Name[oi] + ": the parameter name " + pName + " is one the generated code uses; rename it"}
-			}
 			for impName in impNames {
 				if pName == impName {
 					return GenError{Reason: opName + "." + ot.Name[oi] + ": the parameter name " + pName + " is the package " + impName + " the generated code imports; rename it"}

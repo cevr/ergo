@@ -10,7 +10,8 @@
       "to": "let block1 = 128",
       "rule": "SHA-1's block is 64 bytes, as RFC 3174 section 4 and Go's crypto/sha1.",
       "killers": [
-        "std/hmac:law:KeyedFormsAgreeWithGo"
+        "std/hmac:law:KeyedFormsAgreeWithGo",
+        "std/hmac:law:AgreesWithRecordedGo"
       ]
     },
     {
@@ -62,6 +63,18 @@
       "rule": "Tag resumes the inner state for the message and the outer for its sum.",
       "killers": [
         "std/hmac:law:TagIsSum"
+      ]
+    },
+    {
+      "name": "hmac-recorded-sha256-state-magic",
+      "origin": "STD-HMAC-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/hmac/native.ergo",
+      "decl": "sha256State",
+      "from": "\tlet magic = \"sha\\x03\"",
+      "to": "\tlet magic = \"sha\\x02\"",
+      "rule": "A SHA-256 key state is the bytes Go's crypto/sha256 MarshalBinary writes, its \"sha\\x03\" magic included, as recorded from HmacKeyState.",
+      "killers": [
+        "std/hmac:law:AgreesWithRecordedGo"
       ]
     }
   ]
