@@ -1,1 +1,0 @@
-systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 5400s sh -c 'sh scripts/build-ergo.sh && cd compiler && ../bin/ergo-self verify mutants --check-apply ./nb2/interp'

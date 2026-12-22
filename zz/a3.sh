@@ -1,1 +1,0 @@
-systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 5400s sh -c 'sh scripts/build-ergo.sh && bin/ergo-self verify hygiene --root . && cd std && CI=1 ../bin/ergo-self test --fresh ./signal ./task'
