@@ -12,6 +12,7 @@ import compiler/syntax
 import dense
 import option
 import slices
+import strings
 
 // Want is what an expression's context tells it: nothing (a constant
 // takes its default type), a type it is assigned to (a constant of a
@@ -2850,7 +2851,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			case option.None:
 			}
 		}
-		res
+		if typerRefusesLiteral(s, k, t, x, cl, res, w) { option.None } else { res }
 	case syntax.ContextLit:
 		let allow = match w {
 		case Exactly as e:
@@ -4560,6 +4561,163 @@ func genericOpFields(s mut store.Store, parsed []syntax.Parsed, kinds types.Kind
 // startsWith is whether text begins with head.
 func startsWith(text string, head string) bool {
 	text.Len() >= head.Len() && text[0:head.Len()] == head
+}
+
+// typerRefusesLiteral refuses the composite literal x of a type with no
+// literal form (typerNoLiteralForm) at the literal, naming the type, as the
+// Go checker does (expr.go compositeLit). Its type is res, the type written,
+// or for an elided literal ({…}) the type its context expects.
+func typerRefusesLiteral(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], cl syntax.CompositeLit, res option.Option[dense.ID[store.TKey]], w Want) bool {
+	if cl.Base != dense.NoID[syntax.Node]() {
+		return false
+	}
+	let ty = match res {
+	case option.Some{Value: r}:
+		r
+	case option.None:
+		if cl.Type != dense.NoID[syntax.Node]() {
+			return false
+		}
+		// A field's literal writes its type (expr.go fieldValue), so only an
+		// element, a key or a map's value elides it.
+		if t.what != "element" && t.what != "map key" && t.what != "map value" {
+			return false
+		}
+		match w {
+		case Exactly as e:
+			infer.Unmarked(*s, e.T)
+		case _:
+			return false
+		}
+	}
+	if !typerNoLiteralForm(s, k, *t, ty) {
+		return false
+	}
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "cannot write a composite literal of \(typeText(*s, k, *t, ty))"})
+	markBadNode(k, t, x, uint8(1))
+	true
+}
+
+// typerNoLiteralForm is whether no composite literal builds a value of ty:
+// ty stands for a basic type, a type parameter, a tuple, a function type, a
+// union or an operation type. A record, a slice, an array, a map and a
+// machine have a literal or a refusal of their own, and so has a refined
+// type (diag.RefineUses). A row parameter is not a type at all.
+func typerNoLiteralForm(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey]) bool {
+	let (refined, _, _) = isRefinedType(*s, k, k.facts, ty)
+	if refined || hasInvalidT(*s, ty, 0) {
+		return false
+	}
+	let u = underType(s, k, k.facts, ty)
+	let kind = store.KindOfType(*s, u)
+	if kind == store.KParam {
+		let at = store.ArgOf(*s, u)
+		return !(t.fn >= 0 && at < k.Fns[t.fn].Rows.Len() && k.Fns[t.fn].Rows[at])
+	}
+	if kind == store.KBasic || kind == store.KTuple || kind == store.KSig {
+		return true
+	}
+	isUnionTypeHint(*s, k, k.facts, u) || typerIsOperation(s, k, u)
+}
+
+// typerIsOperation is whether u is an operation type this package, an
+// import or the prelude declares, by operations of its own or by those of
+// a type it includes.
+func typerIsOperation(s mut store.Store, k Pkg, u dense.ID[store.TKey]) bool {
+	let f = foreignIdxOf(*s, u)
+	if f >= 0 && f < k.Foreign.Len() {
+		return typerDepOperation(k, k.Foreign[f].Path, k.Foreign[f].Name)
+	}
+	match lookupTypeDeclRef(*s, k, u) {
+	case option.Some{Value: ref}:
+		if ref.Import == uint32(0) {
+			let di = int(ref.Decl)
+			return di >= 0 && di < k.facts.decls.Len() && (k.facts.decls[di].isOp || assignIncludesOps(s, k, di, 0))
+		}
+		if int(ref.Import) > k.Ifaces.Len() {
+			return false
+		}
+		let dep = k.Ifaces[int(ref.Import)-1]
+		typerDepOperation(k, dep.Path, dep.Decls[int(ref.Decl)].Name)
+	case option.None:
+		false
+	}
+}
+
+func typerDepOperation(k Pkg, path string, name string) bool {
+	let at = depIdxForPath(k, path)
+	if at < 0 {
+		return false
+	}
+	let d = k.Deps[at]
+	match store.Lookup(d.S, name) {
+	case option.Some{Value: dd}:
+		let di = dense.Index(dd)
+		let mut ds = d.S
+		di >= 0 && di < d.K.facts.decls.Len() && (d.K.facts.decls[di].isOp || assignIncludesOps(&ds, d.K, di, 0))
+	case option.None:
+		false
+	}
+}
+
+// typerLiteralKind is one kind of type for LiteralsNeedALiteralForm: a
+// literal, the result type of the function that writes it, and what the Go
+// checker says of the literal: refused as a literal of the type named (its
+// default arm, internal/stage0/check/expr.go compositeLit), or its own
+// message; both empty where it admits the literal.
+type typerLiteralKind { result string, lit string, refused string, own string }
+
+func typerLiteralKinds() []typerLiteralKind {
+	[]typerLiteralKind{
+		typerLiteralKind{result: "Op", lit: "Op{}", refused: "Op", own: ""},
+		typerLiteralKind{result: "Op", lit: "Op{X: 1}", refused: "Op", own: ""},
+		typerLiteralKind{result: "Inc", lit: "Inc{}", refused: "Inc", own: ""},
+		typerLiteralKind{result: "Gen[int]", lit: "Gen[int]{}", refused: "Gen[int]", own: ""},
+		typerLiteralKind{result: "Fn", lit: "Fn{}", refused: "Fn", own: ""},
+		typerLiteralKind{result: "int", lit: "int{}", refused: "int", own: ""},
+		typerLiteralKind{result: "byte", lit: "byte{}", refused: "uint8", own: ""},
+		typerLiteralKind{result: "Num", lit: "Num{1}", refused: "Num", own: ""},
+		typerLiteralKind{result: "Uni", lit: "Uni{}", refused: "Uni", own: ""},
+		typerLiteralKind{result: "Pair", lit: "Pair{}", refused: "Pair", own: ""},
+		typerLiteralKind{result: "T", lit: "T{}", refused: "T", own: ""},
+		typerLiteralKind{result: "Ali", lit: "Ali{}", refused: "Op", own: ""},
+		typerLiteralKind{result: "[]Op", lit: "[]Op{{}}", refused: "Op", own: ""},
+		typerLiteralKind{result: "[]int", lit: "[]int{{}}", refused: "int", own: ""},
+		typerLiteralKind{result: "Pos", lit: "Pos{1}", refused: "", own: ""},
+		typerLiteralKind{result: "Rec", lit: "Rec{1}", refused: "", own: ""},
+		typerLiteralKind{result: "[]Rec", lit: "[]Rec{{1}}", refused: "", own: ""},
+		typerLiteralKind{result: "[]int", lit: "[]int{}", refused: "", own: ""},
+		typerLiteralKind{result: "List", lit: "List{1}", refused: "", own: ""},
+		typerLiteralKind{result: "[2]int", lit: "[2]int{1, 2}", refused: "", own: ""},
+		typerLiteralKind{result: "Map[string, int]", lit: "Map[string, int]{}", refused: "", own: ""},
+		typerLiteralKind{result: "Zero", lit: "Zero{}", refused: "", own: "a record with no fields is written bare: Zero (types.md, Structs 2)"},
+		typerLiteralKind{result: "Mach", lit: "Mach{}", refused: "", own: "a machine is written bare: Mach (runtime.md, Machines and actors 8)"},
+	}
+}
+
+// LiteralsNeedALiteralForm: a composite literal of a type with no literal
+// form is S108 at the literal, naming the type, whatever its elements and
+// whether its type is written or elided; one of any other type is not (a refined
+// type's own refusal, Pos here, is diag.RefineUses'). The
+// reference is typerLiteralKinds, the Go checker's rule as a table; the
+// seed draws the order of the kinds and so each literal's position.
+law LiteralsNeedALiteralForm(n int) {
+	let kinds = typerLiteralKinds()
+	let mut src = "type Op { Get() int }\ntype Inc { ..Op }\ntype Gen[T] { Get() T }\ntype Fn func(int) int\ntype Num int\ntype Pos int where it > 0\ntype A { X int }\ntype B { Y int }\ntype Uni = A | B\ntype Pair (int, int)\ntype Ali = Op\ntype Rec { X int }\ntype List []int\ntype Zero {}\ntype Sig { V int }\nfunc begin() Rec { Rec{0} }\nfunc next(s Rec, e Sig) Rec { s }\ntype Mach machine[Rec, Sig] { initial: begin, step: next }\n"
+	let mut want = []string{}
+	let from = ((n % kinds.Len()) + kinds.Len()) % kinds.Len()
+	for i in 0..kinds.Len() {
+		let c = kinds[(from+i)%kinds.Len()]
+		let head = "func f\(i)[T](x T) \(c.result) { "
+		let at = src.Len() + head.Len() + if strings.HasSuffix(c.lit, "{{}}") { c.lit.Len() - 3 } else { 0 }
+		if c.refused != "" {
+			want = want.Append("\(at) S108 cannot write a composite literal of \(c.refused)")
+		} else if c.own != "" {
+			want = want.Append("\(at) S108 \(c.own)")
+		}
+		src = src + head + c.lit + " }\n"
+	}
+	typerDiags(src) == strings.Join(want, "\n")
 }
 
 // DerivedProviderLiteralFieldsAreUntyped: a derived provider's literal
