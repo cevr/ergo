@@ -4,6 +4,7 @@ import compiler/nb2/mir
 import compiler/nb2/rc
 import exec
 import fs
+import math
 import os
 
 let onEmitHost = context needs os.TestAmbient {
@@ -506,6 +507,8 @@ func mapEqProg(a int, b int, k string) mir.Program {
 	let rT = mkRecType(&t, "MapBox", []mir.Field{mir.Field{Name: "M", T: mT, Off: 0}})
 	let uT = mkUnionType(&t, "MapU", []int{mir.TUnit, mT})
 	let slT = mir.SliceOf(&t, mT)
+	let f64 = mir.Float(&t, 8)
+	let nT = mir.MapOf(&t, mir.TString, f64)
 	let locals = []int{
 		mir.TInt, mir.TInt, mir.TInt, mir.TInt, // 0: argc, 1: a, 2: b, 3: b ^ 1
 		iS, iS, iS,                             // 4: [a, b], 5: [a, b ^ 1], 6: [b]
@@ -515,6 +518,8 @@ func mapEqProg(a int, b int, k string) mir.Program {
 		uT, uT, uT,                     // 31..33: unions of m1, m2, m3
 		slT, slT, slT,                  // 34: [m1, e1], 35: [m2, e2], 36: [m4, e2]
 		mir.TBool, mir.TInt, mir.TInt, mir.TUnit, // 37: cmp, 38: acc, 39: bit, 40: unit
+		f64, nT, nT, // 41: NaN, 42: {k: NaN}, 43: {k: 1.5}
+		f64,         // 44: 1.5
 	}
 	let mut code = []mir.Ins{
 		mir.Ins{..mkIns(mir.OConst, 1, -1, -1, -1), K: a},
@@ -554,6 +559,10 @@ func mapEqProg(a int, b int, k string) mir.Program {
 		mir.Ins{..mkIns(mir.OSlice, 35, -1, -1, -1), Xs: []int{17, 23}},
 		mir.Ins{..mkIns(mir.OSlice, 36, -1, -1, -1), Xs: []int{19, 23}},
 		mir.Ins{..mkIns(mir.OConst, 38, -1, -1, -1), K: 0},
+		mir.Ins{..mkIns(mir.OConst, 41, -1, -1, -1), F: math.NaN()},
+		mir.Ins{..mkIns(mir.OConst, 44, -1, -1, -1), F: 1.5},
+		mir.Ins{..mkIns(mir.OMapLit, 42, -1, -1, -1), Xs: []int{13, 41}},
+		mir.Ins{..mkIns(mir.OMapLit, 43, -1, -1, -1), Xs: []int{13, 44}},
 	}
 	for i, cmp in mapEqCmps() {
 		code = code.Append(mkIns(mir.OBin, 37, cmp[0], cmp[1], cmp[2]))
@@ -584,6 +593,14 @@ func mapEqCmps() [][]int {
 		[]int{34, 35, mir.BEq, 1}, // slices of maps
 		[]int{34, 36, mir.BEq, 0},
 		[]int{30, 29, mir.BEq, 1},
+		[]int{16, 17, mir.BEq, 1}, // two Maps as they are, not in an aggregate
+		[]int{16, 19, mir.BEq, 0},
+		[]int{16, 18, mir.BNe, 1},
+		[]int{20, 16, mir.BEq, 0},
+		[]int{16, 16, mir.BEq, 1},
+		[]int{42, 42, mir.BEq, 0}, // one Map holding a NaN is unequal to itself
+		[]int{42, 42, mir.BNe, 1},
+		[]int{43, 43, mir.BEq, 1},
 	}
 }
 
@@ -613,8 +630,8 @@ func mapEqRun(name string, p mir.Program, counted bool) string needs fs.Writes |
 	nativeObs(st, out, err, false)
 }
 
-// MapAggregateEqualityAgrees: == on records, unions and slices holding
-// maps compares the maps by length and by each key's value, whatever the
+// MapAggregateEqualityAgrees: == on two maps, and on records, unions and
+// slices holding maps, compares the maps by length and by each key's value, whatever the
 // insertion order (an empty literal equals a map emptied by delete; a
 // missing key at equal length, a subset or a differing value is unequal),
 // in the uncounted and the counted (leak-checked) native image alike. It

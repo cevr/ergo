@@ -191,12 +191,16 @@ func ret[E objfmt.Emitter](c mut Ctx, e mut E, v int, xs []int) fails NotEmitted
 // negative signed value shifted right); a negative signed count is Go's
 // defect. A signed division or remainder by a constant power of two emits
 // shifts and a bias (divconst.ergo), not idiv: its divisor is never zero
-// and never -1. Floats go to float.ergo.
+// and never -1. Floats go to float.ergo, two Maps to agg.ergo's equality.
 func emitBin[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let at = typeOf(*c, ins.A)
 	let k = at.Kind
 	if k == mir.KFloat {
 		try floatBin(c, e, ins)
+		return
+	}
+	if k == mir.KMap {
+		try emitAgg(c, e, ins)
 		return
 	}
 	if k != mir.KInt && k != mir.KUint && k != mir.KBool {

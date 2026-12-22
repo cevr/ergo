@@ -763,7 +763,7 @@ func ensureEqFnIn[E objfmt.Emitter](c mut Ctx, a mut E, ty int, name string) uin
 			}
 		}
 	} else if k == mir.KMap {
-		try emitMapEqBody(c, a, lt.Value, retTrue, retFalse)
+		try emitMapEqBody(c, a, ty, retTrue, retFalse)
 	} else if k == mir.KRecord || k == mir.KTuple {
 		a.Store(c.regs.args[0], fp, -8, 8)
 		a.Store(c.regs.args[1], fp, -16, 8)
@@ -801,15 +801,80 @@ func ensureEqFnIn[E objfmt.Emitter](c mut Ctx, a mut E, ty int, name string) uin
 	sym
 }
 
-// emitMapEqBody is ensureEqFn's body for a map of value type vTy, given
+// aggReachesFloat is whether a value of type ty may hold a float: ty is
+// one, or a field, variant, element, key or value of it reaches one,
+// through any box. Each type is read once, so a recursive one ends.
+func aggReachesFloat(t mir.Table, ty int) bool {
+	let mut seen = []bool{false}.Repeat(t.Types.Len())
+	let mut todo = []int{ty}
+	let mut i = 0
+	for i < todo.Len() {
+		let at = todo[i]
+		i = i + 1
+		if at < 0 || seen[at] {
+			continue
+		}
+		seen[at] = true
+		let lt = t.Types[at]
+		let k = lt.Kind
+		if k == mir.KFloat {
+			return true
+		}
+		if k == mir.KSlice || k == mir.KMap {
+			todo = todo.Append(lt.Elem)
+		}
+		if k == mir.KMap {
+			todo = todo.Append(lt.Value)
+		}
+		for f in lt.Fields {
+			todo = todo.Append(f.T)
+		}
+		for v in lt.Variants {
+			todo = todo.Append(v)
+		}
+	}
+	false
+}
+
+// FloatIsReachedThroughEveryShape: a type drawn as nested slices, Maps
+// (by key and by value), records, tuples and unions around one leaf
+// reaches a float exactly when the leaf is a float; the parts beside the
+// nest hold none.
+law FloatIsReachedThroughEveryShape(shape []uint8, leaf uint8) {
+	let mut t = mir.NewTable()
+	let leaves = []int{mir.TInt, mir.TString, mir.TBool, mir.TUnit, mir.Float(&t, 8), mir.Float(&t, 4)}
+	let at = int(leaf) % leaves.Len()
+	let mut ty = leaves[at]
+	for i, s in shape {
+		let w = int(s) % 6
+		let blank = mir.Type{..t.Types[mir.TUnit], Size: 0, Align: 1, Name: "S\(i)", Key: "s.\(i)"}
+		ty = if w == 0 {
+			mir.SliceOf(&t, ty)
+		} else if w == 1 {
+			mir.MapOf(&t, ty, mir.TInt)
+		} else if w == 2 {
+			mir.MapOf(&t, mir.TString, ty)
+		} else if w == 3 {
+			mir.TupleOf(&t, []int{mir.TInt, ty})
+		} else if w == 4 {
+			mir.Intern(&t, mir.Type{..blank, Kind: mir.KRecord, Fields: []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: ty, Off: 0}}})
+		} else {
+			mir.Intern(&t, mir.Type{..blank, Kind: mir.KUnion, Variants: []int{mir.TUnit, ty}})
+		}
+	}
+	aggReachesFloat(t, ty) == (at >= 4)
+}
+
+// emitMapEqBody is ensureEqFn's body for a map of type ty, given
 // pointers to the two map words: the same map (NULL == NULL included) is
-// equal; else the lengths must agree, and every live entry of the first
+// equal unless its keys or values reach a float (a NaN is unequal to
+// itself, so such a map is walked, as Go walks it); else the lengths must agree, and every live entry of the first
 // must find its key in the second (ergo_map_find, through the key's
 // descriptor) with a value vTy's helper calls equal. The frame holds the
 // two maps (-8, -16), the cursor (-24) and the second's value (-32) across
 // the calls; every routine called borrows, so nothing is counted.
-func emitMapEqBody[E objfmt.Emitter](c mut Ctx, a mut E, vTy int, retTrue uint32, retFalse uint32) fails NotEmitted {
-	let valEq = try ensureEqFn(c, vTy)
+func emitMapEqBody[E objfmt.Emitter](c mut Ctx, a mut E, ty int, retTrue uint32, retFalse uint32) fails NotEmitted {
+	let valEq = try ensureEqFn(c, c.P.Types.Types[ty].Value)
 	let fp = c.regs.frame
 	let t0 = scratch(*c, 0)
 	let a0 = c.regs.args[0]
@@ -817,8 +882,10 @@ func emitMapEqBody[E objfmt.Emitter](c mut Ctx, a mut E, vTy int, retTrue uint32
 	let r0 = c.regs.rets[0]
 	a.Load(a0, a0, 0, 8, false)
 	a.Load(a1, a1, 0, 8, false)
-	a.Compare(a0, a1)
-	a.JumpIf(objfmt.CondEq, retTrue)
+	if !aggReachesFloat(c.P.Types, ty) {
+		a.Compare(a0, a1)
+		a.JumpIf(objfmt.CondEq, retTrue)
+	}
 	a.Store(a0, fp, -8, 8)
 	a.Store(a1, fp, -16, 8)
 	a.Call(rtSym(c, "ergo_map_len"))
