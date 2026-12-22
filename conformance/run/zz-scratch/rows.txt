@@ -1,0 +1,126 @@
+
+func recordedRow(want int) bool {
+	let mut seen = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		seen = seen + 1
+		if seen != want {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		let got = recordedRace(if f[1] == "-" { "" } else { f[1] }, recordedSleeps(f[2]))
+		return got == "\(f[3])\t\(f[4])\t\(f[5])"
+	}
+	true
+}
+
+law Row01() { recordedRow(1) }
+
+law Row02() { recordedRow(2) }
+
+law Row03() { recordedRow(3) }
+
+law Row04() { recordedRow(4) }
+
+law Row05() { recordedRow(5) }
+
+law Row06() { recordedRow(6) }
+
+law Row07() { recordedRow(7) }
+
+law Row08() { recordedRow(8) }
+
+law Row09() { recordedRow(9) }
+
+law Row10() { recordedRow(10) }
+
+law Row11() { recordedRow(11) }
+
+law Row12() { recordedRow(12) }
+
+law Row13() { recordedRow(13) }
+
+law Row14() { recordedRow(14) }
+
+law Row15() { recordedRow(15) }
+
+law Row16() { recordedRow(16) }
+
+law Row17() { recordedRow(17) }
+
+law Row18() { recordedRow(18) }
+
+law Row19() { recordedRow(19) }
+
+law Row20() { recordedRow(20) }
+
+law Row21() { recordedRow(21) }
+
+law Row22() { recordedRow(22) }
+
+law Row23() { recordedRow(23) }
+
+law Row24() { recordedRow(24) }
+
+law Row25() { recordedRow(25) }
+
+law Row26() { recordedRow(26) }
+
+law Row27() { recordedRow(27) }
+
+law Row28() { recordedRow(28) }
+
+law Row29() { recordedRow(29) }
+
+law Row30() { recordedRow(30) }
+
+law Row31() { recordedRow(31) }
+
+law Row32() { recordedRow(32) }
+
+law Row33() { recordedRow(33) }
+
+law Row34() { recordedRow(34) }
+
+law Row35() { recordedRow(35) }
+
+law Row36() { recordedRow(36) }
+
+law Row37() { recordedRow(37) }
+
+law Row38() { recordedRow(38) }
+
+law Row39() { recordedRow(39) }
+
+law Row40() { recordedRow(40) }
+
+law Row41() { recordedRow(41) }
+
+law Row42() { recordedRow(42) }
+
+law Row43() { recordedRow(43) }
+
+law Row44() { recordedRow(44) }
+
+law Row45() { recordedRow(45) }
+
+law Row46() { recordedRow(46) }
+
+law Row47() { recordedRow(47) }
+
+law Row48() { recordedRow(48) }
+
+law Row49() { recordedRow(49) }
+
+law Row50() { recordedRow(50) }
+
+law Row51() { recordedRow(51) }
+
+law Row52() { recordedRow(52) }
+
+law Row53() { recordedRow(53) }
+
+law Row54() { recordedRow(54) }
+

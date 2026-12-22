@@ -1,0 +1,232 @@
+import scope
+import sync
+import task
+import tasks
+import testing
+import time
+
+func deep(k int, d int64) needs time.Scheduler {
+	if k > 0 {
+		deep(k-1, d)
+		return
+	}
+	time.Scheduler.Sleep(duration(d))
+}
+
+func inner(kind int, d int64, linger int64) needs time.Scheduler defects {
+	scope.OnExit() {
+		time.Scheduler.Sleep(duration(linger))
+	}
+	time.Scheduler.Sleep(duration(d))
+	if kind == 1 {
+		die "boom"
+	}
+}
+
+func calm(d int64, linger int64) needs time.Scheduler {
+	scope.OnExit() {
+		time.Scheduler.Sleep(duration(linger))
+	}
+	time.Scheduler.Sleep(duration(d))
+}
+
+// bodies: the exit action of inner opened below the body, then more.
+func work(shape int, marks sync.Ref[int], start time.Time) int needs time.Scheduler | time.Clock defects {
+	if shape == 0 {
+		scope.OnExit() { time.Scheduler.Sleep(50ns) }
+		time.Scheduler.Sleep(3ns)
+		return 7
+	}
+	if shape == 1 {
+		inner(0, 3, 50)
+		marks.Update(func(v int) int { v + 1 })
+		return 7
+	}
+	if shape == 2 {
+		inner(0, 3, 50)
+		deep(5, 100)
+		marks.Update(func(v int) int { v + 1 })
+		return 7
+	}
+	if shape == 3 {
+		inner(1, 3, 50)
+		return 7
+	}
+	if shape == 4 {
+		scope.OnExit() { marks.Update(func(v int) int { v + 10 }) }
+		scope.OnExit() { time.Scheduler.Sleep(20ns) }
+		scope.OnExit() { calm(5, 25) }
+		time.Scheduler.Sleep(3ns)
+		return 7
+	}
+	if shape == 5 {
+		scope.OnExit() { time.Scheduler.Sleep(50ns) }
+		time.Scheduler.Sleep(3ns)
+		die "bang"
+	}
+	if shape == 7 {
+		let kid = task.Go(func() needs time.Scheduler | time.Clock {
+			scope.OnExit() { marks.Set(int(int64(time.Clock.Now().Sub(start)))) }
+			time.Scheduler.Sleep(200ns)
+		})
+		scope.OnExit() { time.Scheduler.Sleep(50ns) }
+		time.Scheduler.Sleep(3ns)
+		kid.Stop()
+		return 7
+	}
+	if shape == 9 {
+		let set = tasks.NewSet(tasks.FailFast)
+		tasks.Go(set, func() needs time.Scheduler | time.Clock {
+			scope.OnExit() { marks.Set(int(int64(time.Clock.Now().Sub(start)))) }
+			time.Scheduler.Sleep(200ns)
+		}) catch {
+		case tasks.Closed:
+		}
+		scope.OnExit() { time.Scheduler.Sleep(50ns) }
+		time.Scheduler.Sleep(3ns)
+		return 7
+	}
+	if shape == 8 {
+		let set = tasks.NewSet(tasks.Restart{Limit: 3})
+		tasks.Go(set, func() needs time.Scheduler defects {
+			marks.Update(func(v int) int { v + 1 })
+			scope.OnExit() { time.Scheduler.Sleep(10ns) }
+			time.Scheduler.Sleep(5ns)
+			die "again"
+		}) catch {
+		case tasks.Closed:
+		}
+		scope.OnExit() { time.Scheduler.Sleep(50ns) }
+		time.Scheduler.Sleep(3ns)
+		return 7
+	}
+	marks.Update(func(v int) int {
+		v + 1
+	})
+	inner(0, 3, 50)
+	scope.OnExit() { marks.Update(func(v int) int { v + 10 }) }
+	deep(1, 100)
+	7
+}
+
+func got(shape int, at int64) string {
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let start = time.Clock.Now()
+		let marks = sync.NewRef[int](0)
+		let t = task.Go(func() int needs time.Scheduler | time.Clock defects { work(shape, marks, start) })
+		let alarm = task.StopAfter(t, duration(at))
+		let o = match task.ExitOf(t) {
+		case task.Done[int] as d:
+			"value \(d.Value)"
+		case task.Failed:
+			"failed"
+		case task.Defected as d:
+			"defect \(d.Defect.DefectCount())"
+		case task.Stopped:
+			"stopped"
+		}
+		"\(o) \(int64(time.Clock.Now().Sub(start))) \(marks.Get())"
+	}
+}
+
+
+law S0At2() {
+	assert got(0, 2) == "?"
+	true
+}
+
+law S0At9() {
+	assert got(0, 9) == "?"
+	true
+}
+
+law S1At2() {
+	assert got(1, 2) == "?"
+	true
+}
+
+law S1At9() {
+	assert got(1, 9) == "?"
+	true
+}
+
+law S2At2() {
+	assert got(2, 2) == "?"
+	true
+}
+
+law S2At9() {
+	assert got(2, 9) == "?"
+	true
+}
+
+law S3At2() {
+	assert got(3, 2) == "?"
+	true
+}
+
+law S3At9() {
+	assert got(3, 9) == "?"
+	true
+}
+
+law S4At2() {
+	assert got(4, 2) == "?"
+	true
+}
+
+law S4At9() {
+	assert got(4, 9) == "?"
+	true
+}
+
+law S5At2() {
+	assert got(5, 2) == "?"
+	true
+}
+
+law S5At9() {
+	assert got(5, 9) == "?"
+	true
+}
+
+law S6At2() {
+	assert got(6, 2) == "?"
+	true
+}
+
+law S6At9() {
+	assert got(6, 9) == "?"
+	true
+}
+
+law S7At2() {
+	assert got(7, 2) == "?"
+	true
+}
+
+law S7At9() {
+	assert got(7, 9) == "?"
+	true
+}
+
+law S8At2() {
+	assert got(8, 2) == "?"
+	true
+}
+
+law S8At9() {
+	assert got(8, 9) == "?"
+	true
+}
+
+law S9At2() {
+	assert got(9, 2) == "?"
+	true
+}
+
+law S9At9() {
+	assert got(9, 9) == "?"
+	true
+}

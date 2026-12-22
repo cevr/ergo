@@ -1,0 +1,158 @@
+import io
+import os
+import queue
+import scope
+import sync
+import task
+import time
+
+type odd { N int }
+
+func inner(depth int, kind int, u duration, marks sync.Ref[int]) int fails odd needs time.Scheduler defects {
+	if depth > 1 {
+		let r = try inner(depth-1, kind, u, marks)
+		marks.Update(func(v int) int { v + 1 })
+		return r
+	}
+	scope.OnExit() { time.Scheduler.Sleep(duration(50*int64(u))) }
+	time.Scheduler.Sleep(duration(3*int64(u)))
+	if kind == 1 {
+		return odd{N: 1}
+	}
+	if kind == 2 {
+		die odd{N: 2}
+	}
+	7
+}
+
+func nap(k int, d duration) needs time.Scheduler {
+	if k > 0 {
+		nap(k-1, d)
+		return
+	}
+	time.Scheduler.Sleep(d)
+}
+
+func start(shape int, depth int, u duration, zero time.Time, marks sync.Ref[int], q queue.Queue[int]) task.Task[int, odd] needs time.Scheduler | time.Clock {
+	let since = func() int needs time.Clock { int(int64(time.Clock.Now().Sub(zero)) / int64(u)) }
+	if shape < 3 && depth == 0 {
+		return task.Go(func() int fails odd needs time.Scheduler defects {
+			scope.OnExit() { time.Scheduler.Sleep(duration(50*int64(u))) }
+			time.Scheduler.Sleep(duration(3*int64(u)))
+			if shape == 1 {
+				return odd{N: 1}
+			}
+			if shape == 2 {
+				die odd{N: 2}
+			}
+			7
+		})
+	}
+	if shape < 3 {
+		return task.Go(func() int fails odd needs time.Scheduler defects {
+			let r = try inner(depth, shape, u, marks)
+			marks.Update(func(v int) int { v + 100 })
+			r
+		})
+	}
+	if shape == 3 {
+		return task.Go(func() int fails odd needs time.Scheduler defects {
+			let r = try inner(1, 0, u, marks)
+			marks.Update(func(v int) int { v + 100 })
+			nap(3, duration(40*int64(u)))
+			marks.Update(func(v int) int { v + 1000 })
+			r
+		})
+	}
+	if shape == 4 {
+		return task.Go(func() int fails odd needs time.Scheduler | time.Clock defects {
+			let kid = task.Go(func() needs time.Scheduler | time.Clock {
+				scope.OnExit() { marks.Set(since()) }
+				time.Scheduler.Sleep(duration(200*int64(u)))
+			})
+			let r = try inner(1, 0, u, marks)
+			kid.Stop()
+			r
+		})
+	}
+	if shape == 5 {
+		return task.Go(func() int fails odd needs time.Scheduler | time.Clock defects {
+			scope.OnExit() {
+				let kid = task.Go(func() needs time.Scheduler | time.Clock {
+					scope.OnExit() { marks.Set(since()) }
+					time.Scheduler.Sleep(duration(30*int64(u)))
+				})
+				kid.Wait()
+			}
+			time.Scheduler.Sleep(duration(3*int64(u)))
+			7
+		})
+	}
+	let t = task.Go(func() int fails odd needs time.Scheduler defects {
+		marks.Update(func(v int) int {
+			let got = q.Pop() catch {
+			case queue.Closed:
+				0
+			}
+			v + got
+		})
+		marks.Update(func(v int) int { v + 100 })
+		if shape == 7 {
+			nap(0, duration(40*int64(u)))
+			marks.Update(func(v int) int { v + 1000 })
+		}
+		if shape == 8 {
+			quiet(marks)
+			marks.Update(func(v int) int { v + 1000 })
+		}
+		7
+	})
+	t
+}
+
+func quiet(marks sync.Ref[int]) {
+	scope.OnExit() { marks.Update(func(v int) int { v + 10000 }) }
+}
+
+let rows = []string{"value", "fails", "defects", "then a deeper sleep", "a task below", "a child of the action", "ref update", "ref update, then a sleep", "ref update, then a frame with an action"}
+
+func Row(shape int, depth int, u duration) string needs time.Scheduler | time.Clock {
+	let zero = time.Clock.Now()
+	let marks = sync.NewRef[int](0)
+	let q = queue.New[int](1)
+	let pusher = task.Go(func() needs time.Scheduler {
+		time.Scheduler.Sleep(duration(53*int64(u)))
+		q.Push(1) catch {
+		case queue.Closed:
+		}
+	})
+	let t = start(shape, depth, u, zero, marks, q)
+	let alarm = task.StopAfter(t, duration(9*int64(u)))
+	let o = match task.ExitOf(t) {
+	case task.Done[int] as d:
+		"Done \(d.Value)"
+	case task.Failed[odd] as f:
+		"Failed \(f.Error.N)"
+	case task.Defected as d:
+		"Defected(\(d.Defect.DefectCount()))"
+	case task.Stopped:
+		"Stopped"
+	}
+	"\(rows[shape]) depth \(depth): \(o) at \(int64(time.Clock.Now().Sub(zero)) / int64(u)) marks \(marks.Get())"
+}
+
+func All(u duration) string needs time.Scheduler | time.Clock {
+	let mut out = ""
+	for s in 0..9 {
+		for d in 0..(if s < 3 { 3 } else { 1 }) {
+			out = "\(out)#\(Row(s, d, u))"
+		}
+	}
+	out
+}
+
+func main() needs os.Ambient | io.Console {
+	with context { time.Scheduler: time.NewLiveScheduler(), time.Clock: time.NewHost() } {
+		io.Console.Println(All(5ms))
+	}
+}

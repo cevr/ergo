@@ -1,0 +1,41 @@
+import scope
+import sync
+import task
+
+func budgeted(n int, marks sync.Ref[int]) int {
+	task.LimitSteps(n)
+	scope.OnExit() {
+		for _ in 0..20 {
+			marks.Update(func(v int) int { v + 1 })
+		}
+		marks.Update(func(v int) int { v + 100 })
+	}
+	7
+}
+
+func budgetRow() string {
+	let mut out = ""
+	for n in 1..40 {
+		let marks = sync.NewRef[int](0)
+		let t = task.Go(func() int { budgeted(n, marks) })
+		let o = match task.OutcomeOf(t) {
+		case task.Done[int]:
+			"v"
+		case task.Failed:
+			"f"
+		case task.Defected:
+			"d"
+		case task.OverSteps:
+			"o"
+		case task.Stopped:
+			"s"
+		}
+		out = "\(out) \(n)\(o)\(marks.Get())"
+	}
+	out
+}
+
+law BudgetInsideAnAction() {
+	assert budgetRow() == "?"
+	true
+}
