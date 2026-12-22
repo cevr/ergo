@@ -114,12 +114,12 @@ func said(args []string) (string, int) fails fs.NotFound | fs.Denied | fs.Failed
 
 test UnknownOperationExits {
 	let (text, code) = try said([]string{"slice", "m.json", "s.json", "src", "", "t#In"})
-	assert text == "clientgen: t#In is not an operation of m.json"
 	assert code == 1
+	assert text == "clientgen: t#In is not an operation of m.json"
 }
 
 test AnUnknownProviderIsAUsageError {
 	let (text, code) = try said([]string{"emit", "gcs", "m.json", "gcs"})
-	assert text == "clientgen: no provider gcs; this binary writes s3, r2 and dns"
 	assert code == 2
+	assert text == "clientgen: no provider gcs; this binary writes s3, r2 and dns"
 }
