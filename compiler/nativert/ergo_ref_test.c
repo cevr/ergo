@@ -683,33 +683,43 @@ static void law_ref_defect(void) {
 }
 
 /* No fiber runs this caller, so no other use of the Ref can be under way
-   and the holder it finds is itself: a Get inside the Ref's own Update ends
-   the run as Go's does, status 2 and Go's
-   line. In a child process, whose standard error is a pipe. */
+   and the holder it finds is itself. As in Go, an Update inside the Ref's
+   own Update ends the run with Go's deadlock line, and a Get there raises
+   the poison defect; status 2 both. In a child process, whose standard
+   error is a pipe. */
 #if defined(__x86_64__) && defined(__linux__)
 enum { SYS_X_READ = 0, SYS_X_CLOSE = 3, SYS_X_DUP2 = 33, SYS_X_FORK = 57, SYS_X_WAIT4 = 61, SYS_X_PIPE2 = 293 };
 
-static int64_t self_use(void *clo, const void *arg, void *out) {
+static int64_t self_update(void *clo, const void *arg, void *out) {
+    ergo_ref_update(((LineClo *)clo)->op, clo);
+    *(int64_t *)out = *(const int64_t *)arg;
+    return 0;
+}
+
+static int64_t self_get(void *clo, const void *arg, void *out) {
     (void)arg;
     ergo_ref_get(out, ((LineClo *)clo)->op);
     return 0;
 }
 
-static void law_ref_self(void) {
-    static const char want[] = "fatal error: all goroutines are asleep - deadlock!\n";
+/* Runs an Update with f in a child: 1 when the child ends with status 2
+   and its standard error starts with want. */
+static int self_use_says(int64_t (*f)(void *, const void *, void *), const char *want, int64_t len) {
     int32_t p[2] = {-1, -1};
-    LAW("SelfUsePipe", 0, ergo_sys_call6(SYS_X_PIPE2, (int64_t)(intptr_t)p, 0, 0, 0, 0, 0) == 0);
+    if (ergo_sys_call6(SYS_X_PIPE2, (int64_t)(intptr_t)p, 0, 0, 0, 0, 0) != 0) {
+        return 0;
+    }
     int64_t pid = ergo_sys_call6(SYS_X_FORK, 0, 0, 0, 0, 0, 0);
     if (pid == 0) {
         (void)ergo_sys_call6(SYS_X_DUP2, p[1], 2, 0, 0, 0, 0);
         int64_t z = 1;
         void *ref = ergo_ref_new(&ergo_desc_int64, &z);
-        LineClo c = {0, self_use, 0, (LineOp *)ref};
+        LineClo c = {0, f, 0, (LineOp *)ref};
         ergo_ref_update(ref, &c);
         ergo_sys_exit(0);
     }
     (void)ergo_sys_call6(SYS_X_CLOSE, p[1], 0, 0, 0, 0, 0);
-    char b[256];
+    char b[512];
     int64_t n = 0;
     for (;;) {
         int64_t got = ergo_sys_call6(SYS_X_READ, p[0], (int64_t)(intptr_t)(b + n), (int64_t)sizeof b - n, 0, 0, 0);
@@ -720,9 +730,17 @@ static void law_ref_self(void) {
     }
     (void)ergo_sys_call6(SYS_X_CLOSE, p[0], 0, 0, 0, 0, 0);
     int32_t st = -1;
-    LAW("SelfUseChildEnds", 0, pid > 0 && ergo_sys_call6(SYS_X_WAIT4, pid, (int64_t)(intptr_t)&st, 0, 0, 0, 0) == pid);
-    LAW("SelfUseEndsWithStatus2", 0, (st & 0x7f) == 0 && ((st >> 8) & 0xff) == 2);
-    LAW("SelfUseSaysGosLine", 0, n == (int64_t)(sizeof want - 1u) && __builtin_memcmp(b, want, sizeof want - 1u) == 0);
+    if (pid <= 0 || ergo_sys_call6(SYS_X_WAIT4, pid, (int64_t)(intptr_t)&st, 0, 0, 0, 0) != pid) {
+        return 0;
+    }
+    return (st & 0x7f) == 0 && ((st >> 8) & 0xff) == 2 && n >= len && __builtin_memcmp(b, want, (size_t)len) == 0;
+}
+
+static void law_ref_self(void) {
+    static const char dead[] = "fatal error: all goroutines are asleep - deadlock!\n";
+    static const char poison[] = "panic: sync.Ref is poisoned: ";
+    LAW("SelfUpdateEndsWithGosDeadlockLine", 0, self_use_says(self_update, dead, (int64_t)(sizeof dead - 1u)));
+    LAW("SelfGetRaisesThePoison", 0, self_use_says(self_get, poison, (int64_t)(sizeof poison - 1u)));
 }
 #else
 static void law_ref_self(void) {}

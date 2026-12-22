@@ -135,9 +135,12 @@ static int ref_take_or_line(ErgoRef *r) {
    until a release grants the Ref. A wake may be an older one or a stop's,
    so granted is read again, under the lock: the releaser wakes under it,
    so this frame outlives that wake. */
-__attribute__((noinline, cold)) static void ref_wait(ErgoRef *r) {
+__attribute__((noinline, cold)) static void ref_wait(ErgoRef *r, uint32_t locks) {
     ErgoFiber *f = ergo_fiber_self != NULL ? ergo_fiber_self() : NULL;
     if (f == NULL) {
+        if (locks == 0u) {
+            ref_poisoned_raise();
+        }
         ref_deadlock();
     }
     ergo_lock(&r->lock);
@@ -160,10 +163,13 @@ __attribute__((noinline, cold)) static void ref_wait(ErgoRef *r) {
     ergo_unlock(&r->lock);
 }
 
-static inline void ref_hold(ErgoRef *r) {
+/* Holds r. locks is 0 for a Get or Set: off a fiber Go's take no lock (no
+   task was started: rt.Alone, runtime/v1/sync.go), so inside the Ref's own
+   Update or Modify they read the poison its call set and raise it. */
+static inline void ref_hold(ErgoRef *r, uint32_t locks) {
     uint32_t w = REF_FREE;
     if (!atomic_compare_exchange_strong_explicit(&r->hold, &w, REF_HELD, memory_order_acquire, memory_order_relaxed)) {
-        ref_wait(r);
+        ref_wait(r, locks);
     }
 }
 
@@ -238,9 +244,9 @@ static void ref_guard_begin(RefGuardCell *cell, RefGuard *g, ErgoRef *r, uint8_t
 }
 
 /* Holds r and raises Go's poisoned defect when a defect poisoned it. */
-static ErgoRef *ref_enter(void *ref, uint32_t masked) {
+static ErgoRef *ref_enter(void *ref, uint32_t locks, uint32_t masked) {
     ErgoRef *r = (ErgoRef *)ref;
-    ref_hold(r);
+    ref_hold(r, locks);
     if (r->poisoned != 0u) {
         ref_release(r);
         ref_mask_end(masked);
@@ -265,14 +271,14 @@ void *ergo_ref_new(const ErgoTypeDesc *desc, const void *init) {
 }
 
 void ergo_ref_get(void *out, void *ref) {
-    ErgoRef *r = ref_enter(ref, 0u);
+    ErgoRef *r = ref_enter(ref, 0u, 0u);
     ref_copy((uint8_t *)out, ref_val(r), r->desc->size);
     ergo_desc_dup(r->desc, out);
     ref_release(r);
 }
 
 void ergo_ref_set(void *ref, const void *v) {
-    ErgoRef *r = ref_enter(ref, 0u);
+    ErgoRef *r = ref_enter(ref, 0u, 0u);
     ergo_desc_drop(r->desc, ref_val(r));
     ref_copy(ref_val(r), (const uint8_t *)v, r->desc->size);
     ergo_desc_dup(r->desc, ref_val(r));
@@ -282,7 +288,7 @@ void ergo_ref_set(void *ref, const void *v) {
 
 void ergo_ref_update(void *ref, void *clo) {
     uint32_t masked = ref_mask_begin();
-    ErgoRef *r = ref_enter(ref, masked);
+    ErgoRef *r = ref_enter(ref, 1u, masked);
     RefGuard g;
     RefGuardCell cell;
     ref_guard_begin(&cell, &g, r, NULL, masked);
@@ -295,7 +301,7 @@ void ergo_ref_update(void *ref, void *clo) {
 
 void ergo_ref_modify(void *out, void *ref, void *clo, uint64_t r_size, uint64_t t_off, uint64_t pair_size) {
     uint32_t masked = ref_mask_begin();
-    ErgoRef *r = ref_enter(ref, masked);
+    ErgoRef *r = ref_enter(ref, 1u, masked);
     uint8_t *pair = (uint8_t *)ergo_alloc((size_t)pair_size);
     RefGuard g;
     RefGuardCell cell;
