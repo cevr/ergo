@@ -8,6 +8,8 @@ import strings
 let stopWaitsSysFsDarwinC = embed.File[string]("ergo_sys_fs_darwin.c")
 let stopWaitsOsDarwinC = embed.File[string]("ergo_os_darwin.c")
 let stopWaitsExecDarwinC = embed.File[string]("ergo_exec_darwin.c")
+let stopWaitsExecPipeDarwinC = embed.File[string]("ergo_exec_pipe_darwin.c")
+let stopWaitsExecDetachDarwinC = embed.File[string]("ergo_exec_detach_darwin.c")
 let stopWaitsNetDarwinC = embed.File[string]("ergo_net_darwin.c")
 
 // stopWaitsRows is every call that can switch a fiber out, outside the
@@ -15,6 +17,8 @@ let stopWaitsNetDarwinC = embed.File[string]("ergo_net_darwin.c")
 //   checked: a stop unwinds the fiber at that wait (ergo_unwind_stop)
 //   masked: the wait is not interruptible, with the reason
 //   left: a stop comes back to the program there, with the unit that has it
+// A file with no row switches no fiber out: ergo_exec_pipe.c,
+// ergo_exec_detach.c and their darwin arms call the kernel on the thread.
 let stopWaitsRows = `
 sched.h ergo_step ergo_steps_slow 1 masked: a reduction's yield is no wait; the next wait takes the stop
 ergo_std.c ergo_std_sleep ergo_sleep 1 checked: unwinds when the stop cancelled the sleep
@@ -71,6 +75,10 @@ func stopWaitsArmText(name string) string {
 		stopWaitsOsDarwinC
 	case "ergo_exec_darwin.c":
 		stopWaitsExecDarwinC
+	case "ergo_exec_pipe_darwin.c":
+		stopWaitsExecPipeDarwinC
+	case "ergo_exec_detach_darwin.c":
+		stopWaitsExecDetachDarwinC
 	case "ergo_net_darwin.c":
 		stopWaitsNetDarwinC
 	case _:
