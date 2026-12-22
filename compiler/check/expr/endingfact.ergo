@@ -146,7 +146,9 @@ func endingfactReturns(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr en
 }
 
 // endingfactNode says the endings at c, a node of fr's body: a return's
-// value, and a function literal's or a trailing block's own endings.
+// value, a function literal's own endings and a trailing block's last
+// value. A return under a trailing block is fr's: only a with block, which
+// is no function, may hold one (ReturnBarriersAreRespected).
 func endingfactNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, c dense.ID[syntax.Node]) {
 	let tr = tree(k, fr.file)
 	let kd = syntax.KindOf(tr, c)
@@ -159,13 +161,6 @@ func endingfactNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endin
 		match dense.Unpack(ce.Trailing) {
 		case option.Some[dense.ID[syntax.Node]] as b:
 			endingfactTrailing(s, k, t, idx, fr, c, ce, b.Value)
-			for ci in syntax.Children(tr, c, []uint32{}) {
-				let cc = syntax.NodeAt(tr, int(ci))
-				if cc != b.Value {
-					endingfactNode(s, k, t, idx, fr, cc)
-				}
-			}
-			return
 		case option.None:
 		}
 	}
@@ -182,12 +177,23 @@ func endingfactNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endin
 	endingfactReturns(s, k, t, idx, fr, c)
 }
 
-// endingfactTrailing says the endings of the trailing block b of the call
-// c: a function of its own, whose signature is the callee's last parameter
-// at the call's type arguments, its fails row the one the typer inferred
-// for the block when it did (BlockRows).
+// endingfactTrailing says the last value of the trailing block b of the
+// call c: a function of its own, whose signature is the callee's last
+// parameter at the call's type arguments (valueCalls holds the signature
+// the block itself instantiates), its fails row the one the typer inferred
+// for the block when it did (BlockRows). A with block has no signature: it
+// ends no function.
 func endingfactTrailing(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, outer endingfactFrame, c dense.ID[syntax.Node], ce syntax.CallExpr, b dense.ID[syntax.Node]) {
-	let sig = match substCallSig(s, k, idx, outer.file, c, ce, *t) {
+	let mut found = substCallSig(s, k, idx, outer.file, c, ce, *t)
+	if !isSome(found) {
+		let call = pnode(k, outer.file, c)
+		for vc in t.valueCalls {
+			if vc.call == call {
+				found = some(vc.sig)
+			}
+		}
+	}
+	let sig = match found {
 	case option.Some[dense.ID[store.TKey]] as v:
 		v.Value
 	case option.None:
@@ -205,7 +211,7 @@ func endingfactTrailing(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, oute
 			errs = r.Errs
 		}
 	}
-	endingfactBody(s, k, t, idx, endingfactFrame{file: outer.file, res: sigResult(*s, p), errs: errs, isLaw: false}, b)
+	endingfactTail(s, k, t, idx, endingfactFrame{file: outer.file, res: sigResult(*s, p), errs: errs, isLaw: false}, b)
 }
 
 // endingfactLit says the endings of the function literal x, by the
@@ -362,7 +368,9 @@ func endingfactFails(s mut store.Store, k Pkg, fr endingfactFrame, m dense.ID[st
 		// isErrorValue: error types T's argument decides).
 		return true
 	}
-	IsErrorType(*s, k, m)
+	// A type the function's own row names is an error type (rows.md, Error
+	// types 1), also where IsErrorType has no facts to say so.
+	endingfactWithin(*s, k, []dense.ID[store.TKey]{m}, fr.errs) || IsErrorType(*s, k, m)
 }
 
 func endingfactAllFail(s mut store.Store, k Pkg, fr endingfactFrame, ms []dense.ID[store.TKey]) bool {
@@ -396,9 +404,13 @@ func endingfactWithin(s store.Store, k Pkg, ms []dense.ID[store.TKey], set []den
 
 // endingfactSrc is the law's drawn function f: ending kind kd, relation r.
 func endingfactSrc(kd int, r int) string {
+	if kd == 9 {
+		// A return in a with block leaves the enclosing function.
+		return "type X {}\n\ntype Op {\n\tGet() int,\n}\n\ntype P { n int } implements Op\n\nfunc Get(p P) int { p.n }\n\nfunc mk() fails X { fail X }\n\nfunc f(w X, c bool) int fails X {\n\twith context { Op: P{n: 1} } {\n\t\tif c {\n\t\t\treturn w\n\t\t}\n\t\tOp.Get()\n\t}\n}\n"
+	}
 	if kd == 8 {
 		// A trailing block: a function of the callee's last parameter's type.
-		return "type X {}\n\nfunc mk() fails X { fail X }\n\nfunc run(h func() X fails X) X fails X { try h() }\n\nfunc run2(h func() int fails X) int fails X { try h() }\n\nfunc f(w X, c bool) int fails X {\n\tlet _ = c\n\tlet _ = " + (if r == 0 { "run2" } else { "run" }) + "() {\n\t\tw\n\t}\n\t0\n}\n"
+		return "type X {}\n\nfunc mk() fails X { fail X }\n\nfunc run(h func() X fails X) X fails X { try h() }\n\nfunc run2(h func() int fails X) int fails X { try h() }\n\nfunc run3[R](h func() R) R { h() }\n\nfunc f(w X, c bool) int fails X {\n\tlet _ = c\n\tlet _ = " + []string{"run2", "run", "run3"}[r] + "() {\n\t\tw\n\t}\n\t0\n}\n"
 	}
 	if kd == 7 {
 		// A method of a generic type, instantiated by a later caller.
@@ -418,8 +430,8 @@ func endingfactSrc(kd int, r int) string {
 // EndingValueFactIsTheGoCheckers: each value that ends a function,
 // drawn over the endings (a return, the last expression, a tail if's
 // branches, a tail match's arms, a catch arm's binding returned, a function
-// literal's last expression, a trailing block's last expression, a return
-// in a method of a generic type a later caller instantiates) and the relations of its type to the result
+// literal's last expression, a trailing block's last expression, a
+// return in a with block, a return in a method of a generic type a later caller instantiates) and the relations of its type to the result
 // and the fails row, has the fact stage 0 records (stmt.go
 // returnedErrorRow: Info.ReturnedValues, read by lower's isFailure): a value
 // of the result's type parameter or of no error type is the result; a
@@ -441,9 +453,12 @@ func endingfactSrc(kd int, r int) string {
 // Mutant: check-ending-fact-says-the-equation-sides.
 // Mutant: check-ending-fact-keeps-a-discarded-value.
 // Mutant: check-ending-fact-drops-the-trailing-block.
+// Mutant: check-ending-fact-skips-a-with-blocks-return.
+// Mutant: check-ending-fact-drops-a-block-that-instantiates-its-call.
+// Mutant: check-ending-fact-asks-only-the-types-error-facts.
 law EndingValueFactIsTheGoCheckers(kind uint8, rel uint8) {
-	let kd = int(kind) % 9
-	let r = if kd == 4 { 1 + int(rel)%4 } else if kd == 6 { int(rel) % 3 } else if kd == 8 { int(rel) % 2 } else { int(rel) % 6 }
+	let kd = int(kind) % 10
+	let r = if kd == 4 { 1 + int(rel)%4 } else if kd == 6 { int(rel) % 3 } else if kd == 8 { int(rel) % 3 } else { int(rel) % 6 }
 	let src = endingfactSrc(kd, r)
 	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
@@ -452,7 +467,16 @@ law EndingValueFactIsTheGoCheckers(kind uint8, rel uint8) {
 	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let t = Check(&s, k)
 	assert t.LookupDiags.Len() == 0 && t.ExactDiags.Len() == 0
-	let failing = if kd == 7 || kd == 8 { r == 0 || kd == 7 } else if kd == 6 { r == 2 } else { r == 1 || r == 2 }
+	if r == 2 && kd < 4 {
+		// The function's own row decides with no error facts of the types.
+		let bare = Pkg{..k, facts: typeFacts{..k.facts, errDecls: []bool{}}}
+		for fn in bare.Fns {
+			let row = endingfactRow(s, sigErrors(s, fn.Sig))
+			let fr = endingfactFrame{file: 0, res: sigResult(s, fn.Sig), errs: row, isLaw: false}
+			assert row.Len() == 1 && endingfactDecide(&s, bare, fr, row) == EndsFailing
+		}
+	}
+	let failing = if kd == 7 || kd == 9 { true } else if kd == 8 { r == 0 } else if kd == 6 { r == 2 } else { r == 1 || r == 2 }
 	let ending = if kd == 4 { "err" } else { "w" }
 	let p = files[0].Parsed
 	let tr = p.Tree
