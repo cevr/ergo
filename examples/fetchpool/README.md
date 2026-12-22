@@ -32,7 +32,7 @@ observable without relying on the Go scheduler.
 ```
 ergo run examples/fetchpool/cmd/fetchpool
 ergo test examples/fetchpool/cmd/fetchpool
-go run ./scripts/examples fetchpool
+./bin/ergo test ./examples/fetchpool/cmd/fetchpool --cases examples/fetchpool/cases
 ```
 
 The demo admits three of five downloads. It prints success for 0 and 1,

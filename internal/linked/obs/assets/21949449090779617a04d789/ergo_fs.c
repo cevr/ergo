@@ -2341,6 +2341,7 @@ static void sleep_for(int64_t ns) {
     if (ns <= 0) {
         return;
     }
+    ergo_stdout_flush();
     HTimespec ts = {ns / 1000000000, ns % 1000000000};
     while (ergo_sys_nanosleep(&ts, &ts) == -H_EINTR) {
     }

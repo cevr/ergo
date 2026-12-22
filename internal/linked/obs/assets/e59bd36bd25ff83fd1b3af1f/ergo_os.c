@@ -480,6 +480,7 @@ __attribute__((weak)) ErgoIoResult ergo_io_read(int32_t fd, void *buf, uint32_t 
    bytes; the next read of a stopped fiber cancels at once). Off a fiber,
    or with no reactor, the read system call, EINTR retried. */
 static int64_t in_read_once(uint8_t *buf) {
+    ergo_stdout_flush(); /* a prompt shows before the read that waits */
     if (ergo_io_read != NULL && ergo_fiber_current != NULL && ergo_fiber_current() != NULL) {
         ErgoIoResult x = ergo_io_read(0, buf, HOST_READ_CHUNK, -1);
         if (x.status != ERGO_IO_UNSUPPORTED) {
@@ -828,6 +829,7 @@ ErgoTermPeek ergo_term_peek(int64_t have) {
             return peeked(in.ended, false);
         }
         struct { int32_t fd; int16_t events, revents; } fds[2] = {{0, H_POLLIN, 0}, {(int32_t)winch_fd, H_POLLIN, 0}};
+        ergo_stdout_flush();
         int64_t r = ergo_sys_call6(ERGO_NR_PPOLL, (int64_t)(uintptr_t)fds, winch_fd >= 0 ? 2 : 1, 0, 0, 8, 0);
         if (r == -H_EINTR) {
             continue;
@@ -906,6 +908,9 @@ ErgoTermPoll ergo_term_poll(int64_t have, int64_t timeout_ns) {
                 r.stopped = term_stopping();
                 return r;
             }
+        }
+        if (timeout_ns != 0) {
+            ergo_stdout_flush();
         }
         int64_t pr = ergo_sys_call6(ERGO_NR_PPOLL, (int64_t)(uintptr_t)fds, nfds, timed ? (int64_t)(uintptr_t)&ts : 0, 0, 8, 0);
         if (pr == -H_EINTR) {

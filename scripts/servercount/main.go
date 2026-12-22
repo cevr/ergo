@@ -9,8 +9,9 @@
 //	go run ./scripts/servercount [-rounds N] [-conns N] [-procs N] [-kinds K,…] [-o FILE] [-ergo BIN] [-work DIR] [BENCH]
 //
 // BENCH (default benchmarks/server/registry) holds the program
-// (cmd/NAME, NAME its last element), control/ (net/http and
-// encoding/json) and floor/ (a raw HTTP/1.1 loop). servercount builds the
+// (cmd/NAME, NAME its last element); its rivals are
+// benchmarks/rivals/go/NAME/control (net/http and encoding/json) and
+// benchmarks/rivals/go/NAME/floor (a raw HTTP/1.1 loop). servercount builds the
 // three as scripts/opcount builds a program and its control, with
 // opcount's exit hook and a probe that ends a server when its standard
 // input ends (serve.go). Per route kind (registry.go, Kinds) it starts
@@ -35,6 +36,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -148,8 +150,9 @@ func run(args []string, stdout, stderr io.Writer) (int, error) {
 // and with the floor.
 func measure(sides []side, bench, kind string, rounds, conns, procs int, work string, limit uint64, log io.Writer) (opcount.Case, error) {
 	small, large := sizes(kind)
+	rivals := rivalsRoot + filepath.Base(bench)
 	scripts := []Script{KindScript(kind, small, conns), KindScript(kind, large, conns)}
-	c := opcount.Case{Case: kind, Unit: "request", Sizes: []int{small, large}, Rounds: rounds, Workload: &opcount.Workload{Unit: "request", Args: []string{"-conns", strconv.Itoa(conns), "-kinds", kind}, Procs: procs, Control: bench + "/control", Floor: bench + "/floor"}}
+	c := opcount.Case{Case: kind, Unit: "request", Sizes: []int{small, large}, Rounds: rounds, Workload: &opcount.Workload{Unit: "request", Args: []string{"-conns", strconv.Itoa(conns), "-kinds", kind}, Procs: procs, Control: rivals + "/control", Floor: rivals + "/floor"}}
 	values := map[string]map[string][]float64{}
 	refused := map[string]*opcount.Refused{}
 	for r := range rounds {

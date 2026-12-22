@@ -1,0 +1,7 @@
+[package]
+name = "rival-crc32"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+crc32fast = "=1.4.2"

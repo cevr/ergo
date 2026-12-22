@@ -1,0 +1,5 @@
+kind api
+generator ergo gen api
+subject depot/probe.Probe
+contract sha256:4af25c794c5d468953f122906efb2100afd5c9e8811576d9a9c154c2268295e5
+digest sha256:5172358639c4b3f4cd274ba5333d542170f970428a075f5582a2f154bb85c49e

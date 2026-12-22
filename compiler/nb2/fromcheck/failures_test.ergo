@@ -18,6 +18,34 @@ let catchWithSrc = "type E { N int }\n\nfunc f(n int) int fails E {\n\tif n > 2 
 test CatchOverAWithTakesItsBlocksFailures {
 	assert mainRunsTo(catchWithSrc, 60)
 }
+
+let fieldCatchSrc = "type E { A int, B int }\n\nfunc f(k int) int fails E {\n\tfail E{A: k, B: k + 2}\n}\n\nfunc g(k int) int {\n\tf(k) catch {\n\tcase E{A: 1, B: b}:\n\t\tb\n\tcase E{A: a, B: b} as e:\n\t\ta*100 + b*10 + e.A\n\t}\n}\n\nfunc Main(argc int) int { g(argc)*1000 + g(argc+1) }\n"
+
+// CatchArmsTestTheirFailuresFields: 2026-12-22, case MismatchError{Detail:
+// m}: was refused "catch:  is not a failure of the call" (check/summary's
+// law HeaderDigestMismatchRefused): a pattern with field patterns had no
+// failure key. g(1) is taken by the literal's arm, g(2) by the next.
+test CatchArmsTestTheirFailuresFields {
+	assert mainRunsTo(fieldCatchSrc, 3242)
+}
+
+let fieldCatchAltSrc = "type A { N int }\n\ntype B { N int }\n\nfunc f(k int) int fails A | B {\n\tif k == 1 {\n\t\tfail A{N: 5}\n\t}\n\tfail B{N: 7}\n}\n\nfunc g(k int) int {\n\tf(k) catch {\n\tcase A{N: n}, B{N: n}:\n\t\tn\n\t}\n}\n\nfunc Main(argc int) int { g(argc)*10 + g(argc+1) }\n"
+
+// CatchAlternativesBindOneName: the name n that A{N: n} and B{N: n} bind
+// is, in the arm's body, the field of whichever failure was caught.
+test CatchAlternativesBindOneName {
+	assert mainRunsTo(fieldCatchAltSrc, 57)
+}
+
+let fieldCatchPartSrc = "type A { N int }\n\ntype B { T bool }\n\nfunc f(k int) int fails A | B {\n\tif k == 3 {\n\t\tfail B{T: false}\n\t}\n\tfail A{N: k}\n}\n\nfunc g(k int) int fails A {\n\ttry f(k) catch {\n\tcase A{N: 1}:\n\t\t4\n\tcase B{T: true}:\n\t\t5\n\tcase B{T: false}:\n\t\t6\n\t}\n}\n\nfunc h(k int) int {\n\tg(k) catch {\n\tcase A{N: n}:\n\t\tn + 5\n\t}\n}\n\nfunc Main(argc int) int { h(argc)*100 + h(argc+1)*10 + h(argc+2) }\n"
+
+// CatchPassesOnWhatItsFieldsRefuse: a partial catch passes on the A its
+// literal refuses, and no B, which true and false take together, so g
+// declares no B.
+test CatchPassesOnWhatItsFieldsRefuse {
+	assert mainRunsTo(fieldCatchPartSrc, 476)
+}
+
 let rowParamTrySrc = "type A { N int }\n\ntype B { N int }\n\ntype C { N int }\n\nfunc inner(n int) int fails A | B {\n\tif n > 0 {\n\t\tfail A{N: n}\n\t}\n\tfail B{N: n}\n}\n\nfunc run[T, E](f func() T fails E) T fails E | C {\n\tlet v = try f()\n\tv\n}\n\nfunc Main(argc int) int {\n\tlet v = run() {\n\t\ttry inner(argc)\n\t} catch {\n\tcase A as a:\n\t\ta.N\n\tcase B as b:\n\t\tb.N\n\tcase C as c:\n\t\tc.N\n\t}\n\tv\n}\n"
 
 let unionCatchSrc = "type RateLimited { N int }\n\ntype Overloaded { N int }\n\ntype Failure = RateLimited | Overloaded\n\nfunc ask(n int) int fails RateLimited | Overloaded {\n\tif n > 0 {\n\t\tfail RateLimited{N: 7}\n\t}\n\tfail Overloaded{N: 9}\n}\n\nfunc name(f Failure) int {\n\tmatch f {\n\tcase RateLimited as r:\n\t\tr.N\n\tcase Overloaded as o:\n\t\to.N\n\t}\n}\n\nfunc Main(argc int) int {\n\tlet v = ask(argc) catch {\n\tcase Failure as f:\n\t\tname(f)\n\t}\n\tlet w = ask(argc) catch {\n\tcase Failure:\n\t\t1\n\t}\n\tv + w\n}\n"

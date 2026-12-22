@@ -15,8 +15,8 @@
      ergo_queue_poll(out, h, t_off)   0 a value, 1 none
      ergo_queue_slide(out, h, v, t_off)  0 none evicted, 1 evicted, 2 Closed
      ergo_queue_pop_or(out, h, t_off, fired, ctx)
-                                      0 a value, 1 Closed (or stopped),
-                                      2 fired (timeout's deadline pop)
+                                      0 a value, 1 Closed, 2 fired
+                                      (timeout's deadline pop), 3 stopped
 
    The pair (int, T) is written at out: the status at byte 0, T at t_off
    (T's zero bytes when no value comes out).
@@ -42,6 +42,16 @@ __attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
 __attribute__((weak)) void ergo_park(void);
 __attribute__((weak)) void ergo_wake(ErgoFiber *f);
 __attribute__((weak)) bool ergo_fiber_stopping(void);
+__attribute__((weak)) void ergo_unwind_stop(void);
+
+/* A Push or Pop its fiber's stop ended (Q_STOPPED), its waiter off the
+   list and the lock released: no value moved, and the fiber unwinds here
+   as Go's raises rt.Interrupted. It returns only with no boundary open. */
+__attribute__((noinline, cold)) static void q_stopped(void) {
+    if (ergo_unwind_stop != NULL) {
+        ergo_unwind_stop();
+    }
+}
 
 /* A waiting Push or Pop, on its fiber's stack. val is the Push's value
    (borrowed: the caller's until it is taken) or the Pop's slot (o +
@@ -274,6 +284,9 @@ __attribute__((noinline, cold)) static int64_t q_push_wait(ErgoQueue *q, const v
     QWaiter me = { f, (uint8_t *)v, NULL, Q_WAITING };
     uint32_t st = q_wait(q, &q->senders, &q->senders_tail, &me);
     ergo_unlock(&q->lock);
+    if (st == Q_STOPPED) {
+        q_stopped();
+    }
     return st == Q_TAKEN ? 0 : 1;
 }
 
@@ -314,6 +327,9 @@ __attribute__((noinline, cold)) static void q_pop_wait(ErgoQueue *q, uint8_t *o,
         *(int64_t *)o = 1;
     }
     ergo_unlock(&q->lock);
+    if (me.state == Q_STOPPED) {
+        q_stopped();
+    }
 }
 
 static int64_t q_in(void *h, const void *v, int offer) {
@@ -410,14 +426,15 @@ __attribute__((noinline, cold)) static void q_pop_wait_or(ErgoQueue *q, uint8_t 
         *(int64_t *)o = 0;
     } else {
         q_zero(o + t_off, q->desc->size);
-        *(int64_t *)o = me.state == Q_FIRED ? 2 : 1;
+        *(int64_t *)o = me.state == Q_FIRED ? 2 : me.state == Q_STOPPED ? 3 : 1;
     }
     ergo_unlock(&q->lock);
 }
 
 /* Pop with a second waker (timeout's ergo_deadline_pop): what is there
    first, as Pop takes it, else the watched wait above; a stopped taker
-   takes nothing (1, T's zero bytes). */
+   takes nothing (3, T's zero bytes) and returns, so its caller gives back
+   its own waiter before it unwinds. */
 void ergo_queue_pop_or(void *out, void *h, uint64_t t_off, int64_t (*fired)(void *ctx), void *ctx) {
     ErgoQueue *q = (ErgoQueue *)h;
     uint8_t *o = (uint8_t *)out;

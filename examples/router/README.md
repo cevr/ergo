@@ -63,11 +63,11 @@ The MB2 mutants were measured on the two-actor form. Of the wf10 DH1 mutants (`/
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/router/cmd/router < examples/router/cases/table/stdin
 ./bin/ergo test examples/router/route
 ./bin/ergo test examples/router/memory
-go run ./scripts/examples router
+./bin/ergo test ./examples/router/cmd/router --cases examples/router/cases
 ```
 
 ## Cases

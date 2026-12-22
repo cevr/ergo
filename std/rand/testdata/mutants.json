@@ -124,6 +124,30 @@
       }
     },
     {
+      "name": "rand-intn-not-positive-by-a-conversion",
+      "origin": "wf10 EVAL-COMPARES-A-NATIVE-THAT-ANSWERS-A-HANDLE-WITH-ITS-ROWS-BODY-BY-WHAT-ITS-METHODS-OBSERVE r1",
+      "file": "std/rand/stream.ergo",
+      "decl": "intNOverChecked",
+      "from": "\t\tdie \"invalid argument to IntN\"",
+      "to": "\t\tlet _ = uint(n - 1)",
+      "rule": "IntN of an n of zero or less is a defect with Go's text (math/rand/v2 rand.go:196), stated directly: a conversion of n - 1 does not fail for the least int, which then answered a draw.",
+      "killers": [
+        "std/rand:law:NotPositiveIsGosDefect"
+      ]
+    },
+    {
+      "name": "rand-bytes-negative-by-a-conversion",
+      "origin": "wf10 EVAL-COMPARES-A-NATIVE-THAT-ANSWERS-A-HANDLE-WITH-ITS-ROWS-BODY-BY-WHAT-ITS-METHODS-OBSERVE r1",
+      "file": "std/rand/stream.ergo",
+      "decl": "Bytes",
+      "from": "\t\tdie \"runtime error: makeslice: len out of range\"",
+      "to": "\t\tlet _ = uint(n)",
+      "rule": "Bytes of an n under zero is a defect with the text of Go's make panic, stated directly, not a conversion that happens to fail.",
+      "killers": [
+        "std/rand:law:NotPositiveIsGosDefect"
+      ]
+    },
+    {
       "name": "rand-recorded-intn-rejects-above-two-to-62",
       "origin": "wf10 STD-RAND-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS",
       "file": "std/rand/stream.ergo",

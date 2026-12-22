@@ -744,6 +744,9 @@ func (e *encoder) encFieldsLawDecl(v *LawDecl) {
 	e.encPos(v.OverPos)
 	e.encPos(v.PinPos)
 	e.encPos(v.PinEnd)
+	e.encT19(v.Pins)
+	e.encPtrIdent(v.Table)
+	e.encPtrBasicLit(v.Source)
 }
 
 func (e *encoder) encLawDecl(v LawDecl) { e.encFieldsLawDecl(&v) }
@@ -804,7 +807,7 @@ func (e *encoder) encFieldsMachineType(v *MachineType) {
 	e.encExpr(v.Signal)
 	e.encPos(v.Rbrack)
 	e.encPos(v.Lbrace)
-	e.encT19(v.Entries)
+	e.encT20(v.Entries)
 	e.encPos(v.Rbrace)
 	e.encExpr(v.Initial)
 	e.encExpr(v.Step)
@@ -812,7 +815,7 @@ func (e *encoder) encFieldsMachineType(v *MachineType) {
 	e.encExpr(v.Work)
 	e.encExpr(v.Exit)
 	e.encT15(v.Laws)
-	e.encT19(v.Fair)
+	e.encT20(v.Fair)
 }
 
 func (e *encoder) encMachineType(v MachineType) { e.encFieldsMachineType(&v) }
@@ -861,7 +864,7 @@ func (e *encoder) encPtrNeedsClause(v *NeedsClause) {
 
 func (e *encoder) encFieldsOrPattern(v *OrPattern) {
 	e.encT2(v.Alts)
-	e.encT20(v.Bars)
+	e.encT21(v.Bars)
 }
 
 func (e *encoder) encOrPattern(v OrPattern) { e.encFieldsOrPattern(&v) }
@@ -1027,7 +1030,7 @@ func (e *encoder) encFieldsSwitchStmt(v *SwitchStmt) {
 	e.encPos(v.Switch)
 	e.encExpr(v.Tag)
 	e.encPos(v.Lbrace)
-	e.encT21(v.Clauses)
+	e.encT22(v.Clauses)
 	e.encPos(v.Rbrace)
 }
 
@@ -1132,9 +1135,9 @@ func (e *encoder) encPtrTypeGuard(v *TypeGuard) {
 
 func (e *encoder) encFieldsTypeSwitchStmt(v *TypeSwitchStmt) {
 	e.encPos(v.Switch)
-	e.encT22(v.Subjects)
+	e.encT23(v.Subjects)
 	e.encPos(v.Lbrace)
-	e.encT21(v.Clauses)
+	e.encT22(v.Clauses)
 	e.encPos(v.Rbrace)
 	e.encT1(v.From)
 }
@@ -1185,7 +1188,7 @@ func (e *encoder) encFieldsVarDecl(v *VarDecl) {
 	e.encPtrExternSpec(v.Extern)
 	e.encPos(v.Var)
 	e.encPos(v.Mut)
-	e.encT23(v.Specs)
+	e.encT24(v.Specs)
 }
 
 func (e *encoder) encVarDecl(v VarDecl) { e.encFieldsVarDecl(&v) }
@@ -1372,7 +1375,7 @@ func (e *encoder) encT12(v []int) {
 	}
 	e.uint(uint64(len(v)) + 1)
 	for _, x := range v {
-		e.encT24(x)
+		e.encT25(x)
 	}
 }
 
@@ -1484,7 +1487,18 @@ func (e *encoder) encPtrLawEquation(v *LawEquation) {
 	e.uint(e.id(v))
 }
 
-func (e *encoder) encT19(v []*MachineEntry) {
+func (e *encoder) encT19(v []*TupleExpr) {
+	if v == nil {
+		e.uint(0)
+		return
+	}
+	e.uint(uint64(len(v)) + 1)
+	for _, x := range v {
+		e.encPtrTupleExpr(x)
+	}
+}
+
+func (e *encoder) encT20(v []*MachineEntry) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1495,7 +1509,7 @@ func (e *encoder) encT19(v []*MachineEntry) {
 	}
 }
 
-func (e *encoder) encT20(v []Pos) {
+func (e *encoder) encT21(v []Pos) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1506,7 +1520,7 @@ func (e *encoder) encT20(v []Pos) {
 	}
 }
 
-func (e *encoder) encT21(v []*CaseClause) {
+func (e *encoder) encT22(v []*CaseClause) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1517,7 +1531,7 @@ func (e *encoder) encT21(v []*CaseClause) {
 	}
 }
 
-func (e *encoder) encT22(v []*TypeGuard) {
+func (e *encoder) encT23(v []*TypeGuard) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1528,7 +1542,7 @@ func (e *encoder) encT22(v []*TypeGuard) {
 	}
 }
 
-func (e *encoder) encT23(v []*VarSpec) {
+func (e *encoder) encT24(v []*VarSpec) {
 	if v == nil {
 		e.uint(0)
 		return
@@ -1547,7 +1561,7 @@ func (e *encoder) encDecl(v Decl) {
 	e.uint(e.id(v))
 }
 
-func (e *encoder) encT24(v int) { e.int(int64(v)) }
+func (e *encoder) encT25(v int) { e.int(int64(v)) }
 
 // objTag is the table tag of x's type, or 0 when x is no table object.
 func objTag(x any) uint64 {
@@ -2721,6 +2735,9 @@ func (d *decoder) decFieldsLawDecl(v *LawDecl) {
 	v.OverPos = d.decPos()
 	v.PinPos = d.decPos()
 	v.PinEnd = d.decPos()
+	v.Pins = d.decT19()
+	v.Table = d.decPtrIdent()
+	v.Source = d.decPtrBasicLit()
 }
 
 func (d *decoder) decLawDecl() (v LawDecl) {
@@ -2790,7 +2807,7 @@ func (d *decoder) decFieldsMachineType(v *MachineType) {
 	v.Signal = d.decExpr()
 	v.Rbrack = d.decPos()
 	v.Lbrace = d.decPos()
-	v.Entries = d.decT19()
+	v.Entries = d.decT20()
 	v.Rbrace = d.decPos()
 	v.Initial = d.decExpr()
 	v.Step = d.decExpr()
@@ -2798,7 +2815,7 @@ func (d *decoder) decFieldsMachineType(v *MachineType) {
 	v.Work = d.decExpr()
 	v.Exit = d.decExpr()
 	v.Laws = d.decT15()
-	v.Fair = d.decT19()
+	v.Fair = d.decT20()
 }
 
 func (d *decoder) decMachineType() (v MachineType) {
@@ -2856,7 +2873,7 @@ func (d *decoder) decPtrNeedsClause() *NeedsClause {
 
 func (d *decoder) decFieldsOrPattern(v *OrPattern) {
 	v.Alts = d.decT2()
-	v.Bars = d.decT20()
+	v.Bars = d.decT21()
 }
 
 func (d *decoder) decOrPattern() (v OrPattern) {
@@ -3052,7 +3069,7 @@ func (d *decoder) decFieldsSwitchStmt(v *SwitchStmt) {
 	v.Switch = d.decPos()
 	v.Tag = d.decExpr()
 	v.Lbrace = d.decPos()
-	v.Clauses = d.decT21()
+	v.Clauses = d.decT22()
 	v.Rbrace = d.decPos()
 }
 
@@ -3175,9 +3192,9 @@ func (d *decoder) decPtrTypeGuard() *TypeGuard {
 
 func (d *decoder) decFieldsTypeSwitchStmt(v *TypeSwitchStmt) {
 	v.Switch = d.decPos()
-	v.Subjects = d.decT22()
+	v.Subjects = d.decT23()
 	v.Lbrace = d.decPos()
-	v.Clauses = d.decT21()
+	v.Clauses = d.decT22()
 	v.Rbrace = d.decPos()
 	v.From = d.decT1()
 }
@@ -3237,7 +3254,7 @@ func (d *decoder) decFieldsVarDecl(v *VarDecl) {
 	v.Extern = d.decPtrExternSpec()
 	v.Var = d.decPos()
 	v.Mut = d.decPos()
-	v.Specs = d.decT23()
+	v.Specs = d.decT24()
 }
 
 func (d *decoder) decVarDecl() (v VarDecl) {
@@ -3445,7 +3462,7 @@ func (d *decoder) decT12() []int {
 	}
 	v := make([]int, n-1)
 	for i := range v {
-		v[i] = d.decT24()
+		v[i] = d.decT25()
 	}
 	return v
 }
@@ -3570,7 +3587,19 @@ func (d *decoder) decPtrLawEquation() *LawEquation {
 	return x.(*LawEquation)
 }
 
-func (d *decoder) decT19() []*MachineEntry {
+func (d *decoder) decT19() []*TupleExpr {
+	n := d.uint()
+	if n == 0 {
+		return nil
+	}
+	v := make([]*TupleExpr, n-1)
+	for i := range v {
+		v[i] = d.decPtrTupleExpr()
+	}
+	return v
+}
+
+func (d *decoder) decT20() []*MachineEntry {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -3582,7 +3611,7 @@ func (d *decoder) decT19() []*MachineEntry {
 	return v
 }
 
-func (d *decoder) decT20() []Pos {
+func (d *decoder) decT21() []Pos {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -3594,7 +3623,7 @@ func (d *decoder) decT20() []Pos {
 	return v
 }
 
-func (d *decoder) decT21() []*CaseClause {
+func (d *decoder) decT22() []*CaseClause {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -3606,7 +3635,7 @@ func (d *decoder) decT21() []*CaseClause {
 	return v
 }
 
-func (d *decoder) decT22() []*TypeGuard {
+func (d *decoder) decT23() []*TypeGuard {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -3618,7 +3647,7 @@ func (d *decoder) decT22() []*TypeGuard {
 	return v
 }
 
-func (d *decoder) decT23() []*VarSpec {
+func (d *decoder) decT24() []*VarSpec {
 	n := d.uint()
 	if n == 0 {
 		return nil
@@ -3638,7 +3667,7 @@ func (d *decoder) decDecl() Decl {
 	return x.(Decl)
 }
 
-func (d *decoder) decT24() int { return int(d.int()) }
+func (d *decoder) decT25() int { return int(d.int()) }
 
 // newObj allocates a table object of the tag, or nil.
 func newObj(tag uint64) any {

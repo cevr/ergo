@@ -1,6 +1,6 @@
 // tailbench is INLINE-RETURN's receipt probe: a chain of fallible
 // functions, each returning the next one's call, its failures caught in a
-// loop, against the same functions in hand Go in ../../testdata/control
+// loop, against the same functions in hand Go in benchmarks/rivals/go/tailcall/control
 // (ergo record of the native-route binary on benchmarks/tailcall/chain).
 //
 //	tailbench bench chain N

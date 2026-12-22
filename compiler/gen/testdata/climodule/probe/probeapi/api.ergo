@@ -1,0 +1,247 @@
+import json
+import jsonschema
+import rpc
+import scope
+import sync
+import depot/probe
+
+// Request is one call of probe.Probe: a variant per operation, whose fields
+// are the operation's parameters. It is the request every transport carries.
+type Request = LookRequest{Path string, How probe.How}
+
+// Op is an operation of probe.Probe: what a policy matches on.
+type Op = LookOp{}
+
+// Reply is the value of an operation: a variant per operation.
+type Reply = LookReply{Value int}
+
+// Failure is a failure of an operation. No operation fails, so its one
+// variant is NoFailure, which no Call answers.
+type Failure = NoFailure{}
+
+// Outcome is what one call ends in: its operation's value or one of
+// its failures.
+type Outcome = Done{Reply Reply} | Rejected{Failure Failure}
+
+// OpOf is the operation r calls.
+func OpOf(r Request) Op {
+	match r {
+	case LookRequest:
+		LookOp
+	}
+}
+
+// Name is op's name on every transport: the operation's, in kebab case.
+func Name(op Op) string {
+	match op {
+	case LookOp:
+		"look"
+	}
+}
+
+// Doc is what op does: its doc comment, or its signature.
+func Doc(op Op) string {
+	match op {
+	case LookOp:
+		"Look counts the files under a path."
+	}
+}
+
+// Schema is the JSON schema of op's arguments: an object whose keys are
+// its parameters' JSON keys, or the fields of its one record parameter.
+func Schema(op Op) json.Value {
+	match op {
+	case LookOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"how\":{\"type\":\"object\",\"properties\":{\"deep\":{\"type\":\"boolean\",\"description\":\"Deep looks at every file.\"},\"json\":{\"type\":\"string\"}},\"required\":[\"deep\",\"json\"],\"description\":\"How is how a probe reports.\"}},\"required\":[\"path\",\"how\"]}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case LookOp:
+		json.Literal("{\"type\":\"integer\"}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case NoFailure:
+		json.Literal("false")
+	}
+}
+
+// Call answers r on the bound probe.Probe: the operation's value as its
+// Reply, or its typed failure as its Failure. It fails nothing.
+func Call(r Request) Outcome needs probe.Probe {
+	match r {
+	case LookRequest as x:
+		let v = probe.Probe.Look(x.Path, x.How)
+		Done{Reply: LookReply{Value: v}}
+	}
+}
+
+// Client provides probe.Probe by invoking typed per-operation handlers directly:
+// a direct call returns its exact value or declared failure row with no Outcome boxing.
+type Client { opLook func(string, probe.How) int } implements probe.Probe
+
+// NewClient is the probe.Probe that invokes inner directly per operation.
+func NewClient(inner probe.Probe) Client {
+	Client{
+		opLook: func(path string, how probe.How) int { inner.Look(path, how) },
+	}
+}
+
+// ClientInForce is the probe.Probe that invokes the provider currently in force.
+func ClientInForce() Client needs probe.Probe {
+	let held = scope.InForce[probe.Probe]()
+	Client{
+		opLook: func(path string, how probe.How) int { with held { probe.Probe.Look(path, how) } },
+	}
+}
+
+// Look invokes probe.Probe's Look directly.
+func Look(client Client, path string, how probe.How) int {
+	client.opLook(path, how)
+}
+
+// CheckedClient carries erased probe.Probe requests over send and validates each
+// Outcome against the requested operation, failing rpc.Transport on a
+// sibling reply or a failure outside the operation's row.
+type CheckedClient { send func(r Request) Outcome fails rpc.Transport }
+
+// NewCheckedClient is the CheckedClient that send answers.
+func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send: send} }
+
+// LookChecked sends probe.Probe's Look over send and validates its Outcome.
+func LookChecked(client CheckedClient, path string, how probe.How) int fails rpc.Transport {
+	match try client.send(LookRequest{Path: path, How: how}) {
+	case Done as done:
+		match done.Reply {
+		case LookReply as reply:
+			reply.Value
+		}
+	case Rejected:
+		return rpc.Transport{Reason: "probeapi: Look was answered with a failure outside its row"}
+	}
+}
+
+// Values holds a value of each operation's value type, so a law can
+// answer any operation.
+type Values { Look int }
+
+func inRow(op Op, f Failure) bool {
+	match op {
+	case LookOp:
+		false
+	}
+}
+
+// Given is what a law gives a call: a value of each operation's value
+// type, a failure, and whether the call fails with it.
+type Given { Values Values, Failure Failure, Failing bool }
+
+// OutcomeOf is the Outcome g gives r: its failure when g fails and the
+// failure is in the row of r's operation, else the operation's value
+// from g. It is always an Outcome r's operation can have.
+func OutcomeOf(r Request, g Given) Outcome {
+	if g.Failing && inRow(OpOf(r), g.Failure) {
+		return Rejected{Failure: g.Failure}
+	}
+	match r {
+	case LookRequest:
+		Done{Reply: LookReply{Value: g.Values.Look}}
+	}
+}
+
+func scripted(g Given, sent sync.Ref[[]Request]) Client {
+	Client{
+		opLook: func(path string, how probe.How) int {
+			sent.Update(func(rs []Request) []Request { rs.Append(LookRequest{Path: path, How: how}) })
+			g.Values.Look
+		},
+	}
+}
+
+func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
+	match r {
+	case LookRequest as x:
+		let v = LookChecked(client, x.Path, x.How) catch {
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: LookReply{Value: v}}
+	}
+}
+
+// CallIsTheOperation: Call(r) calls r's operation once, with r's
+// arguments, and answers its value or failure as r's own Outcome.
+law CallIsTheOperation(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let got = with context { probe.Probe: scripted(g, sent) } { Call(r) }
+	got == want && sent.Get() == []Request{r}
+}
+
+// ClientIsCall: a direct Client and a CheckedClient over Call both
+// answer each call as the provider Call is bound to does.
+law ClientIsCall(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let inner = scripted(g, sent)
+	let outer = NewClient(inner)
+	let got = with context { probe.Probe: outer } { Call(r) }
+	let sentChecked = sync.NewRef[[]Request]([]Request{})
+	let innerChecked = scripted(g, sentChecked)
+	let checked = NewCheckedClient(func(q Request) Outcome fails rpc.Transport {
+		with context { probe.Probe: innerChecked } { Call(q) }
+	})
+	let gotChecked = callChecked(checked, r) catch {
+	case rpc.Transport:
+		return false
+	}
+	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case LookReply as reply:
+			fitsJSON(ReplySchema(LookOp), json.Literal(rpc.Encode(reply.Value)))
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case NoFailure:
+			true
+		}
+	}
+}

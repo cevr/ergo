@@ -1,5 +1,7 @@
 // One file per rule (see prose.ergo): this file is the go-left rule.
-// Every tracked .go file must be owned by exactly one row of
+// A tracked .go file is a rival, which lives under
+// benchmarks/rivals/go/ and nowhere else (the owner, 2026-12-21), or it
+// must be owned by exactly one row of
 // compiler/hygiene/testdata/go-left.txt: its longest matching glob
 // owns it, two rows with the same glob are a finding, and a row that
 // owns no tracked .go file is stale. No new .go file may appear in
@@ -11,9 +13,9 @@
 // A row is `GLOB ROLE UNIT -- REASON`: GLOB is a folder prefix
 // ending in / or one full .go path, ROLE is one of stage0,
 // runtime, linked, cli, tool, test-runner, go-test, generated,
-// control, host, module or research, UNIT is the unit whose Done
-// deletes the files (a control row has no retiring unit and says
-// NONE with its reason), and REASON says what replaces the files.
+// host, module or research, UNIT is the unit whose Done deletes the
+// files (NONE is refused: a Go file no unit retires is a rival), and
+// REASON says what replaces the files.
 // A row whose reason carries the word frozen names a frozen
 // folder; compiler/hygiene/testdata/go-frozen.txt lists the files
 // of every frozen folder, one path per line.
@@ -46,8 +48,7 @@ type GoLeftFrozenEntry {
 // `GLOB ROLE UNIT -- REASON` with a known role, a glob that is a
 // folder prefix ending in / or a full .go path, a non-blank reason
 // and, for a frozen row, a folder prefix, is malformed and named.
-// The unit is the rest of the row before --, so a NONE unit may
-// carry its reason in the unit words.
+// The unit is the rest of the row before --; a NONE unit is malformed.
 func ParseGoLeft(path string, text string) ([]GoLeftRow, []string) {
 	let mut rows = []GoLeftRow{}
 	let mut problems = []string{}
@@ -65,6 +66,8 @@ func ParseGoLeft(path string, text string) ([]GoLeftRow, []string) {
 				problems = problems.Append("\(path):\(i + 1): want GLOB ROLE UNIT -- REASON, got \(strconv.Quote(row))")
 			} else if !goLeftRoleOK(fields[1]) {
 				problems = problems.Append("\(path):\(i + 1): unknown role \(strconv.Quote(fields[1])), got \(strconv.Quote(row))")
+			} else if strings.TrimSuffix(fields[2], ":") == "NONE" {
+				problems = problems.Append("\(path):\(i + 1): row \(fields[0]) names no retiring unit; a Go rival lives under \(goLeftRivals), and every other row names its unit")
 			} else if !goLeftGlobOK(fields[0]) {
 				problems = problems.Append("\(path):\(i + 1): glob \(strconv.Quote(fields[0])) must be a path prefix ending in / or a full .go path, got \(strconv.Quote(row))")
 			} else if strings.Contains(h.After, "frozen") && !strings.HasSuffix(fields[0], "/") {
@@ -81,7 +84,22 @@ func ParseGoLeft(path string, text string) ([]GoLeftRow, []string) {
 // goLeftRoleOK reports whether role is one of the roles a go-left
 // row may carry.
 func goLeftRoleOK(role string) bool {
-	role == "stage0" || role == "runtime" || role == "linked" || role == "cli" || role == "tool" || role == "test-runner" || role == "go-test" || role == "generated" || role == "control" || role == "host" || role == "module" || role == "research"
+	role == "stage0" || role == "runtime" || role == "linked" || role == "cli" || role == "tool" || role == "test-runner" || role == "go-test" || role == "generated" || role == "host" || role == "module" || role == "research"
+}
+
+// goLeftRivals is the one folder of the Go rivals.
+let goLeftRivals = "benchmarks/rivals/go/"
+
+// goLeftOutside is the tracked paths that are no rival: the ones a row
+// must own.
+func goLeftOutside(tracked []string) []string {
+	let mut out = []string{}
+	for path in tracked {
+		if !strings.HasPrefix(path, goLeftRivals) {
+			out = out.Append(path)
+		}
+	}
+	out
 }
 
 // goLeftGlobOK reports whether glob is a folder prefix ending in
@@ -154,8 +172,8 @@ func goLeftFrozenLines(text string) []GoLeftFrozenEntry {
 	out
 }
 
-// GoLeftFindings judges the tracked .go paths against the go-left
-// rows text and the go-frozen text: a malformed row is named by
+// GoLeftFindings judges the tracked .go paths outside the rivals'
+// folder against the go-left rows text and the go-frozen text: a malformed row is named by
 // ParseGoLeft; the owner of a path is its longest matching glob, so
 // a path no row matches or a longest glob carried by two rows is
 // named; a row that owns no tracked path is stale and named; a
@@ -164,7 +182,8 @@ func goLeftFrozenLines(text string) []GoLeftFrozenEntry {
 // frozen line that is not tracked, or under no frozen folder, is
 // stale and named. Findings are in tracked order, then row order,
 // then frozen order.
-func GoLeftFindings(tracked []string, rowsText string, frozenText string) []string {
+func GoLeftFindings(allTracked []string, rowsText string, frozenText string) []string {
+	let tracked = goLeftOutside(allTracked)
 	let rowsPath = "compiler/hygiene/testdata/go-left.txt"
 	let frozenPath = "compiler/hygiene/testdata/go-frozen.txt"
 	let (rows, problems) = ParseGoLeft(rowsPath, rowsText)
@@ -379,6 +398,49 @@ law GoLeftNamesEveryTrackedFile(seed uint64) {
 	let want = goLeftRefPartition(tracked, rows)
 	let drawnOK = slices.Equal(GoLeftFindings(tracked, goLeftText(rows), frozenText), want)
 	cleanOK && unnamedOK && staleOK && shadowOK && doubleOK && fullOK && parseOK && drawnOK
+}
+
+// GoLeftAdmitsARivalOnlyInItsFolder: over drawn tracked lists, a .go
+// file under benchmarks/rivals/go/ needs no row and every other drawn file
+// is named, a control beside its benchmark, beside its example and in
+// another language's rivals folder included; the fixed rows pin a row
+// with no retiring unit, a row with the retired control role and a row of
+// the rivals' folder, which is stale.
+//
+// These rows kill the mutants the ledger names: admitting all of
+// benchmarks/ loses the file outside the folder, and accepting a NONE
+// unit loses the row no unit retires.
+law GoLeftAdmitsARivalOnlyInItsFolder(seed uint64) {
+	let r = rand.Seeded(seed)
+	let paths = []string{
+		"benchmarks/kv/testdata/control/main.go",
+		"benchmarks/rivals/go/kv/control/main.go",
+		"benchmarks/rivals/main.go",
+		"benchmarks/rivals/rust/build.go",
+		"benchmarks/rivals/go/lru/floor/main.go",
+		"examples/lru/testdata/floor/main.go",
+	}
+	let mut tracked = []string{"a/one.go"}
+	let mut want = []string{}
+	for i, p in paths {
+		if r.IntN(4) == 0 {
+			continue
+		}
+		tracked = tracked.Append(p)
+		if i != 1 && i != 4 {
+			want = want.Append("\(p): no row in compiler/hygiene/testdata/go-left.txt names it; add a row with its role, retiring unit and reason")
+		}
+	}
+	let drawnOK = slices.Equal(GoLeftFindings(tracked, "a/ tool U1 -- a reason\n", ""), want)
+	let (_, problems) = ParseGoLeft("go-left.txt", "a/ tool NONE: kept -- a rival\nb/ tool NONE -- a rival\nc/ control U1 -- a rival\n")
+	let rowsOK = slices.Equal(problems, []string{
+		"go-left.txt:1: row a/ names no retiring unit; a Go rival lives under benchmarks/rivals/go/, and every other row names its unit",
+		"go-left.txt:2: row b/ names no retiring unit; a Go rival lives under benchmarks/rivals/go/, and every other row names its unit",
+		"go-left.txt:3: unknown role \"control\", got \"c/ control U1 -- a rival\"",
+	})
+	let staleWant = []string{"compiler/hygiene/testdata/go-left.txt:1: row benchmarks/rivals/go/ matches no tracked .go file; remove it"}
+	let staleOK = slices.Equal(GoLeftFindings([]string{"benchmarks/rivals/go/kv/control/main.go"}, "benchmarks/rivals/go/ tool U1 -- a reason\n", ""), staleWant)
+	drawnOK && rowsOK && staleOK
 }
 
 // goLeftRefInFrozen is the naive frozen-folder test of the frozen

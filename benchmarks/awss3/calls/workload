@@ -8,5 +8,5 @@
 unit round
 sizes 2000 12000
 args bench calls {n}
-control benchmarks/awss3/testdata/control
-floor benchmarks/awss3/testdata/floor
+control benchmarks/rivals/go/awss3/control
+floor benchmarks/rivals/go/awss3/floor

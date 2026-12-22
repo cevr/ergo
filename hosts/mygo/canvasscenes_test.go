@@ -84,7 +84,7 @@ func exit(err error) int {
 // window on MyGo's widgets, the canvas painted with MyGo's Painter by
 // ui.Tester at each frame and act) prints what examples/canvas-scenes prints
 // (the Ergo model and view on ui.TestHost), with the same exit status. The
-// control's model is examples/canvas-scenes/testdata/control's, which
+// control's model is benchmarks/rivals/go/canvas-scenes/control's, which
 // scripts/opcount measures the program against, so the two copies must be
 // the same file. A failing seed prints the first line that differs and its
 // replay command.
@@ -97,12 +97,12 @@ func TestCanvasScenesControlAgrees(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	theirs, err := os.ReadFile("../../examples/canvas-scenes/testdata/control/model.go")
+	theirs, err := os.ReadFile("../../benchmarks/rivals/go/canvas-scenes/control/model.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(ours, theirs) {
-		t.Fatal("controls/canvas-scenes/model.go is not examples/canvas-scenes/testdata/control/model.go: copy it again")
+		t.Fatal("controls/canvas-scenes/model.go is not benchmarks/rivals/go/canvas-scenes/control/model.go: copy it again")
 	}
 	bins, err := buildFlow()
 	if err != nil {

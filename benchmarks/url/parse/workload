@@ -4,4 +4,4 @@
 unit url
 sizes 409600 2457600
 args bench parse {n}
-control benchmarks/url/testdata/control
+control benchmarks/rivals/go/url/control

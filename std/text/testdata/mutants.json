@@ -264,6 +264,12 @@
      "rule": "stdlib.md Text spans 5 (STD-NOPRIV): text binds no runtime body, so a module can copy it; the laws stay green under this edit, only the copy check sees it.",
      "killers": [],
      "gap": "go-tree: internal/stage0/stdlib:TestStdCopyAgrees; goes with the Go"
-   }
+   },
+    {"name":"span-cut-ignores-start","origin":"wf10 SPAN1a","file":"std/text/span.ergo","from":"{ strings.Slice(s, sp.Start, sp.End) }","to":"{ strings.Slice(s, 0, sp.End) }","rule":"stdlib.md Text spans 2: Cut is the bytes from Start up to End (laws FieldsAreGoFields, ModelAgrees).","anchor":{"tests":["std/text:law:FieldsAreGoFields","std/text:law:ModelAgrees"]},"killers":["std/text:law:FieldsAreGoFields","std/text:law:ModelAgrees"]},
+    {"name":"span-sub-ignores-width","origin":"wf10 SPAN1a","file":"std/text/span.ergo","from":" || to > Width(sp) {","to":" {","rule":"stdlib.md Text spans 2: Sub is None when its offsets leave the span (law SubThenCutIsCutThenSlice).","anchor":{"tests":["std/text:law:SubThenCutIsCutThenSlice"]},"killers":["std/text:law:SubThenCutIsCutThenSlice"]},
+    {"name":"span-find-relative-offset","origin":"wf10 SPAN1a","file":"std/text/span.ergo","from":"Span{Start: sp.Start + i, End: sp.Start + i + sub.Len()}","to":"Span{Start: i, End: i + sub.Len()}","rule":"stdlib.md Text spans 2: Find's span is in the text's offsets, not the piece's (law FindIsTheFirstInside).","anchor":{"tests":["std/text:law:FindIsTheFirstInside"]},"killers":["std/text:law:FindIsTheFirstInside"]},
+    {"name":"span-fields-drops-last","origin":"wf10 SPAN1a","file":"std/text/span.ergo","from":"\tif start >= 0 {\n\t\tout = out.Append(Span{Start: start, End: s.Len()})\n\t}\n","to":"","rule":"stdlib.md Text spans 2: Fields gives every run, the last one with no space after it included (law FieldsAreGoFields).","anchor":{"tests":["std/text:law:FieldsAreGoFields"]},"killers":["std/text:law:FieldsAreGoFields"]},
+    {"name":"span-equal-unchecked","origin":"wf10 SPAN1a","file":"std/text/span.ergo","from":"{ In(s, sp) && Cut(s, sp) == lit }","to":"{ Cut(s, sp) == lit }","rule":"stdlib.md Text spans 2: Equal is false for a span outside the text, never a defect (law EqualAgreesWithCut).","anchor":{"tests":["std/text:law:EqualAgreesWithCut"]},"killers":["std/text:law:EqualAgreesWithCut"]},
+    {"name":"span-get-unchecked","origin":"wf10 SPAN1a","file":"std/text/span.ergo","from":"\tif In(s, sp) {\n\t\toption.Some[string]","to":"\tif true {\n\t\toption.Some[string]","rule":"stdlib.md Text spans 2: Get is the checked read, None outside the text (law GetIsCut).","anchor":{"tests":["std/text:law:GetIsCut"]},"killers":["std/text:law:GetIsCut"]}
 ]
 }

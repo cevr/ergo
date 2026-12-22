@@ -44,7 +44,7 @@ func stopText(s llm.Stop) string {
 }
 
 func turnOf(text string) llm.Turn {
-	llm.Turn{Text: text, Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}}
+	llm.Turn{Text: text, Calls: []llm.Call{}, Stop: llm.Ended, Usage: llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}, Reasoning: llm.NoReasoning}
 }
 
 func turnText(t llm.Turn) string {
@@ -91,16 +91,16 @@ func Main(argc int) string {
 	}
 	let one = llm.Call{Id: "c1", Name: "f", Arguments: "{}"}
 	let open = llm.Call{Id: "c2", Name: "g", Arguments: ""}
-	let ok = llm.Valid([]llm.Message{llm.User{"q"}, llm.Assistant{Text: "a", Calls: []llm.Call{one}}, llm.Result{CallId: "c1", Text: "r", Failed: false}})
-	let unanswered = llm.Valid([]llm.Message{llm.User{"q"}, llm.Assistant{Text: "a", Calls: []llm.Call{one}}})
+	let ok = llm.Valid([]llm.Message{llm.User{"q"}, llm.Assistant{Text: "a", Calls: []llm.Call{one}, Reasoning: llm.NoReasoning}, llm.Result{CallId: "c1", Text: "r", Failed: false}})
+	let unanswered = llm.Valid([]llm.Message{llm.User{"q"}, llm.Assistant{Text: "a", Calls: []llm.Call{one}, Reasoning: llm.NoReasoning}})
 	let resultFirst = llm.Valid([]llm.Message{llm.Result{CallId: "c1", Text: "r", Failed: false}})
-	let duplicate = llm.Valid([]llm.Message{llm.Assistant{Text: "a", Calls: []llm.Call{one, one}}, llm.Result{CallId: "c1", Text: "r", Failed: false}, llm.Result{CallId: "c1", Text: "s", Failed: false}})
-	let userOpen = llm.Valid([]llm.Message{llm.Assistant{Text: "a", Calls: []llm.Call{open}}, llm.User{"q"}})
-	let twice = llm.Valid([]llm.Message{llm.User{"q"}, llm.Assistant{Text: "a", Calls: []llm.Call{one}}, llm.Result{CallId: "c1", Text: "r", Failed: true}, llm.Result{CallId: "c1", Text: "s", Failed: false}})
+	let duplicate = llm.Valid([]llm.Message{llm.Assistant{Text: "a", Calls: []llm.Call{one, one}, Reasoning: llm.NoReasoning}, llm.Result{CallId: "c1", Text: "r", Failed: false}, llm.Result{CallId: "c1", Text: "s", Failed: false}})
+	let userOpen = llm.Valid([]llm.Message{llm.Assistant{Text: "a", Calls: []llm.Call{open}, Reasoning: llm.NoReasoning}, llm.User{"q"}})
+	let twice = llm.Valid([]llm.Message{llm.User{"q"}, llm.Assistant{Text: "a", Calls: []llm.Call{one}, Reasoning: llm.NoReasoning}, llm.Result{CallId: "c1", Text: "r", Failed: true}, llm.Result{CallId: "c1", Text: "s", Failed: false}})
 	let r = llm.Request{System: "", Messages: []llm.Message{}, Tools: []llm.ToolSpec{}, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 16}
 	let script = memory.NewScripted([]string{"he", "llo"}, []string{"f"}, false, []memory.Reply{memory.Fails{llm.Overloaded}})
 	let turn = script.Generate(r) catch { case llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema: turnOf("failed") }
-	let asked = llm.Request{System: "", Messages: []llm.Message{llm.User{"q"}, llm.Assistant{Text: "a", Calls: []llm.Call{}}}, Tools: []llm.ToolSpec{}, Choice: llm.NoTools, Format: llm.Prose, MaxTokens: 8}
+	let asked = llm.Request{System: "", Messages: []llm.Message{llm.User{"q"}, llm.Assistant{Text: "a", Calls: []llm.Call{}, Reasoning: llm.NoReasoning}}, Tools: []llm.ToolSpec{}, Choice: llm.NoTools, Format: llm.Prose, MaxTokens: 8}
 	let second = (script.Generate(asked) catch {
 	case llm.Overloaded:
 		turnOf("overloaded")

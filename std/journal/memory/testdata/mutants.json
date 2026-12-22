@@ -1,0 +1,6 @@
+{
+  "about": "Mutants of std journal/memory, each killed by a law or test beside it, or by an example that uses it.",
+  "mutants": [
+    {"name":"journal-memory-append-unchecked","origin":"wf10 DURABLE DUR-W1","file":"std/journal/memory/memory.ergo","from":"\t\t\t\tif l.Signals.Len() != expected {\n\t\t\t\t\treturn (l.Signals.Len(), l)\n\t\t\t\t}\n","to":"","rule":"An append under another count of signals is Stale and keeps nothing.","killers":["std/journal/memory:law:StaleAppendKeepsNothing"]}
+  ]
+}

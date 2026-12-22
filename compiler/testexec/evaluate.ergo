@@ -132,13 +132,16 @@ func pkgIndexOf(prog eval.Program, pkgPath string) int {
 // evaluator must report exactly those, each decided, or the package is
 // Undecided. stored is each obligation's ergo.cases tapes by verdict name,
 // replayed before its seeded draws.
-func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase]) EvalAnswer fails Undecided {
+func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase]) EvalAnswer fails Undecided needs VerdictSink {
 	EvaluatePackageStates(prog, pkgPath, want, sel, pats, seed, source, stored, 0)
 }
 
 // EvaluatePackageStates is EvaluatePackage with --states: a machine law
 // searches at most states states when states > 0, else machinelawsStates.
-func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase], states int) EvalAnswer fails Undecided {
+// Each obligation it decides is written to VerdictSink when it is decided:
+// its verdict line, marked EvaluatedMark, after the skip lines that stand
+// before it; an obligation it leaves undecided writes nothing.
+func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, pats EvalPatterns, seed uint64, source string, stored Map[string, []eval.StoredCase], states int) EvalAnswer fails Undecided needs VerdictSink {
 	let at = pkgIndexOf(*prog, pkgPath)
 	if at < 0 {
 		return RefusalOf(pkgPath, "", "the evaluator did not load the package")
@@ -191,6 +194,7 @@ func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string,
 	let mut firstWhy = ""
 	let mut skipResAt = []int{}
 	let mut nextSkip = 0
+	let mut writtenSkip = 0
 	for ordIdx, fnIdx in ordered {
 		for nextSkip < skipAt.Len() && skipAt[nextSkip] <= ordIdx {
 			skipResAt = skipResAt.Append(results.Len())
@@ -230,6 +234,19 @@ func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string,
 		if isLicence {
 			hasLicence = true
 		}
+		let mut wrote = strings.NewBuilder()
+		for writtenSkip < skipResAt.Len() && skipResAt[writtenSkip] <= results.Len() {
+			wrote.WriteString(skipLines[writtenSkip] + "\n")
+			writtenSkip = writtenSkip + 1
+		}
+		let line = if isLicence {
+			FormatLicenceVerdictLine(lv.Name, lv.Evidence, if lv.Evidence == "skipped" { "" } else { "eval" }, lv.Reason, lv.CasesRun)
+		} else {
+			let (l, _) = eval.FormatVerdictLine(lv, source)
+			l
+		}
+		wrote.WriteString(evaluateMarked(line))
+		VerdictSink.Verdict(wrote.String())
 		seen[lv.Name] = true
 		results = results.Append(lv)
 	}
@@ -249,6 +266,7 @@ func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string,
 			// A machine's law is decided on its graph (machinelaws.ergo).
 			let m = machinelawsDecide(prog, pkgIdx, w, source, budget, if states > 0 { states } else { machinelawsStates }, seed)
 			if m.Decided {
+				VerdictSink.Verdict(m.Text + "\n")
 				decided = decided.Append(m)
 				continue
 			}
@@ -298,17 +316,22 @@ func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string,
 			}
 			break
 		}
-		let nl = strings.Index(line, "\n")
-		if nl < 0 {
-			b.WriteString(line + EvaluatedMark() + "\n")
-		} else {
-			b.WriteString(line[0:nl] + EvaluatedMark() + line[nl:line.Len()] + "\n")
-		}
+		b.WriteString(evaluateMarked(line))
 	}
 	if undecided.Len() > 0 {
 		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: providerlessWeave(b.String(), want, noted, pless)}
 	}
 	EvalAnswer{Stdout: providerlessWeave(b.String(), want, noted, pless), Stderr: if stderr != "" { stderr + "\n" } else { "" }, Exit: exit, Ran: ran + decided.Len(), Reported: results.Len() + decided.Len(), Reach: ReachLines(pkgPath, results)}
+}
+
+// evaluateMarked is the verdict line line as the evaluated tier prints it:
+// EvaluatedMark ends its first line, and a line feed ends it.
+func evaluateMarked(line string) string {
+	let nl = strings.Index(line, "\n")
+	if nl < 0 {
+		return line + EvaluatedMark() + "\n"
+	}
+	line[0:nl] + EvaluatedMark() + line[nl:line.Len()] + "\n"
 }
 
 // formatResultsWithLicence formats results when one or more are licence runs, reporting their word and run.
@@ -380,7 +403,9 @@ func evaluateSource(src string, want []string, sel EvalSelection) EvalAnswer fai
 		return RefusalOf("main", "", errs[0].Reason)
 	}
 	let mut prog = prog0
-	try EvaluatePackage(&prog, "main", want, sel, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{})
+	with context { VerdictSink: NewVerdictRecorder() } {
+		try EvaluatePackage(&prog, "main", want, sel, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{})
+	}
 }
 
 // TestedPackageTypesPrintBare: a failed assert of a package that is not
@@ -406,9 +431,11 @@ law TestedPackageTypesPrintBare(n uint8) {
 	}
 	let (prog0, _) = eval.CompileProgram(load.LoadAll([]load.Unit{lib, main}, []types.Iface{}, 1))
 	let mut prog = prog0
-	let got = EvaluatePackage(&prog, "lib", []string{"T"}, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{}) catch {
-	case Undecided:
-		return false
+	let got = with context { VerdictSink: NewVerdictRecorder() } {
+		EvaluatePackage(&prog, "lib", []string{"T"}, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{}) catch {
+		case Undecided:
+			return false
+		}
 	}
 	strings.Contains(got.Stdout, "left Leaf{N: "+a+"}, right Leaf{N: "+b+"}")
 }
@@ -538,7 +565,9 @@ func evaluateOverPrelude(preludeSrc string, src string, want []string) EvalAnswe
 		return RefusalOf("main", "", errs[0].Reason)
 	}
 	let mut prog = prog0
-	try EvaluatePackage(&prog, "main", want, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{})
+	with context { VerdictSink: NewVerdictRecorder() } {
+		try EvaluatePackage(&prog, "main", want, EvalSelection{Law: "", Run: ""}, NoEvalPatterns(), uint64(1), "", Map[string, []eval.StoredCase]{})
+	}
 }
 
 // AnEvaluatorGapIsUndecided: an evaluator own-gap (today an extern with no

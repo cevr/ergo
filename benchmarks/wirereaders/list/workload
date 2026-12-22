@@ -4,4 +4,4 @@
 unit read
 sizes 5000 30000
 args bench list {n}
-control benchmarks/wirereaders/testdata/control
+control benchmarks/rivals/go/wirereaders/control

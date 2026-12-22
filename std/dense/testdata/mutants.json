@@ -1135,6 +1135,7 @@
       "rule": "Settling appends its offsets in amortized constant space; a chained Append copies the offsets each time (Dense stores 4).",
       "killers": [],
       "gap": "go-tree: internal/stage0/lower:TestDenseStringsCounts; goes with the Go. The mutant (intern.ergo settle, line 207) writes the two offset appends as one chain s.spans = s.spans.Append(a).Append(b) on the same place: the lowering folds the chain into the same two in-place appends as the two statements (checked: TestDenseStringsCounts receipt is unchanged at n=4096/8192, 822824/1592264 bytes and 8516/16735 allocations, and every std/dense law passes with it applied, `ergo test --fresh ./dense` exit 0), so no Ergo program on the native route observes the difference; the row guards only the Go lowering's promised in-place form (Dense stores 4) and goes with the Go."
-    }
+    },
+    {"name":"nou-capacity-wrap","origin":"wf10 NOU-DATA-REP","file":"std/dense/dense.ergo","decl":"Reserve","from":"if n < 0 || n > int(limit) {\n\t\treturn Capacity\n\t}\n\tRoom{count: n}","to":"let wrapped = int(uint32(n & 0xffffffff))\n\tif n < 0 {\n\t\treturn Capacity\n\t}\n\tRoom{count: wrapped}","rule":"A raw reservation beyond the representable row count fails before narrowing; otherwise it wraps into a small reservation. Existing dense laws construct only small valid reservations.","killers":["std/dense:law:ReserveRejectsOutOfRange"]}
   ]
 }

@@ -7,5 +7,5 @@
 unit check
 sizes 200000 1200000
 args bench verify {n}
-control benchmarks/session/testdata/control
-floor benchmarks/session/testdata/floor
+control benchmarks/rivals/go/session/control
+floor benchmarks/rivals/go/session/floor

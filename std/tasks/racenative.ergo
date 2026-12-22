@@ -1,7 +1,8 @@
 // The native route's body of tasks.Race. The Go route's Race is runtime/v1's
 // TasksRace over rt.RaceSpan (task.go); raceBody gives the same race over
-// task.Go and one inbox queue, and RaceBodyAgreesWithGo holds the two equal
-// on the Go route (docs/specs/native-backend/std-externs.md,
+// task.Go and one inbox queue. RaceBodyAgreesWithGo holds the two equal on
+// the Go route, and AgreesWithRecordedGo holds raceBody to Go's recorded
+// answers on both (docs/specs/native-backend/std-externs.md,
 // docs/spec/stdlib.md Tasks 7 to 10).
 
 import option
@@ -25,8 +26,9 @@ type raceEnd[T own, E] = raceDone[T] | raceFailed[E] | raceNone
 
 // raceBody is Race over task.Go and one inbox queue: each block runs on a
 // task of its own, the first to end decides, and every other block is
-// stopped and joined before raceBody returns, its exit actions included, so
-// no task outlives the call and a loser's owned value is released. Blocks
+// stopped at once and joined before raceBody returns, its exit actions
+// included, so no task outlives the call, a loser whose exit action runs
+// long delays no other loser's stop, and a loser's owned value is released. Blocks
 // that end at the same instant, each with its own exit before the stop
 // reaches it, tie, and the earliest of them in blocks wins. A loser's
 // failure is dropped; a defect in any block is raised. A stop of the calling
@@ -36,10 +38,13 @@ type raceEnd[T own, E] = raceDone[T] | raceFailed[E] | raceNone
 // A generic body cannot hold a container of Tasks yet (#197 Gap 42), so the
 // frames of raceChain are the container: one Task of T per frame. Every
 // block announces its own end in the inbox queue. The frames unwind in the
-// order of blocks; each stops and joins its own task and reads the shared
-// per-block state the wrapper recorded before its task ended, so the
-// lowest index whose block ended with its own exit wins a tie, and only
-// that frame takes its task's value.
+// order of blocks, so a frame's own stop would reach its task only after
+// every lower task had been joined. Each frame therefore starts a second
+// task, the stopper, that waits for one shared gate and stops the frame's
+// block: the innermost frame opens the gate at the first end, and every
+// loser is stopped then. The shared per-block state says which came first,
+// the block's own end or its stop, so the lowest index whose block ended
+// with its own exit wins a tie, and only that frame takes its task's value.
 func raceBody[T own, E, R](blocks []func() T fails E needs R) T fails E needs R defects {
 	if blocks.Len() == 0 {
 		die "tasks.Race: no blocks to race"
@@ -47,7 +52,8 @@ func raceBody[T own, E, R](blocks []func() T fails E needs R) T fails E needs R 
 	let n = blocks.Len()
 	let signals = queue.New[raceSignal](n)
 	let flags = sync.NewRef[[]int](raceZeroFlags(n))
-	match raceChain[T, E, R](blocks, n-1, signals, flags) {
+	let gate = sync.NewLatch()
+	match raceChain[T, E, R](blocks, n-1, signals, flags, gate) {
 	case raceDone[T]{Value: v}:
 		return v
 	case raceFailed[E] as f:
@@ -66,12 +72,17 @@ func raceZeroFlags(n int) []int {
 	out
 }
 
-// raceFlag records block idx's own end in flags: 1 a value, 2 a failure.
-func raceFlag(flags sync.Ref[[]int], idx int, kind int) {
-	flags.Update(func(fs []int) []int {
+// raceFlag records in flags what ended block idx: 1 its own value, 2 its own
+// failure, 3 the stop. The first record stands, and raceFlag reports
+// whether this one is it.
+func raceFlag(flags sync.Ref[[]int], idx int, kind int) bool {
+	sync.Modify(flags, func(fs []int) (bool, []int) {
+		if fs[idx] != 0 {
+			return (false, fs)
+		}
 		let mut out = fs
 		out[idx] = kind
-		out
+		(true, out)
 	})
 }
 
@@ -100,12 +111,12 @@ func raceStart[T own, E, R](blocks []func() T fails E needs R, idx int, signals 
 		let v = blocks[idx]() catch {
 		case e:
 			said = true
-			raceFlag(flags, idx, 2)
+			let _ = raceFlag(flags, idx, 2)
 			raceAnnounce(signals)
 			fail e
 		}
 		said = true
-		raceFlag(flags, idx, 1)
+		let _ = raceFlag(flags, idx, 1)
 		raceAnnounce(signals)
 		v
 	})
@@ -129,22 +140,32 @@ func raceTake[T own, E](t own Task[T, E]) raceEnd[T, E] defects {
 
 // raceChain starts block at on a task of its own, then the blocks before
 // it, one frame each, so every task has started before the innermost frame
-// waits for the first end. The frames then unwind in the order of blocks:
-// each stops and joins its own task, then either hands up the winner a lower
-// frame found or, when none did and its own block ended with its own exit,
-// takes its value or failure. A block still running when its stop reaches
-// it has flag 0 and loses. A task's defects raise as its Stop raises them.
-func raceChain[T own, E, R](blocks []func() T fails E needs R, at int, signals queue.Queue[raceSignal], flags sync.Ref[[]int]) raceEnd[T, E] needs R defects {
+// waits for the first end and opens gate. Every frame's stopper then stops
+// the frame's block, unless the block's own end came first. The frames
+// unwind in the order of blocks: each joins its stopper, then either hands
+// up the winner a lower frame found or, when none did and its own block
+// ended with its own exit, takes its value or failure. A block still
+// running when its stop reaches it has flag 3 and loses. A task's defects
+// raise in its stopper, whose Wait raises them here.
+func raceChain[T own, E, R](blocks []func() T fails E needs R, at int, signals queue.Queue[raceSignal], flags sync.Ref[[]int], gate sync.Latch) raceEnd[T, E] needs R defects {
 	if at < 0 {
 		let _ = signals.Pop() catch {
 		case queue.Closed:
 			raceSignal
 		}
+		let _ = sync.Open(gate)
 		return raceNone
 	}
 	let idx = at
 	let mine = raceStart[T, E, R](blocks, idx, signals, flags)
-	let end = raceChain[T, E, R](blocks, at-1, signals, flags)
+	let stopper = task.Go(func() {
+		sync.Await(gate)
+		if raceFlag(flags, idx, 3) {
+			mine.Stop()
+		}
+	})
+	let end = raceChain[T, E, R](blocks, at-1, signals, flags, gate)
+	stopper.Wait()
 	let flag = flags.Get()[idx]
 	match end {
 	case raceDone[T]{Value: v}:
@@ -165,6 +186,7 @@ func raceChain[T own, E, R](blocks []func() T fails E needs R, at int, signals q
 		}
 	}
 }
+
 // raceOdd is the failure a block of RaceBodyAgreesWithGo fails with,
 // carrying the block's index.
 type raceOdd { N int }

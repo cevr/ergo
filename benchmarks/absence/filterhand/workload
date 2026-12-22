@@ -4,4 +4,4 @@
 unit read
 sizes 409600 2457600
 args bench filterhand {n}
-control benchmarks/absence/testdata/control
+control benchmarks/rivals/go/absence/control

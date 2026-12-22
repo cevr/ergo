@@ -5,4 +5,4 @@
 unit write
 sizes 256 2560
 args bench {n}
-control benchmarks/hashstream/testdata/control
+control benchmarks/rivals/go/hashstream/control

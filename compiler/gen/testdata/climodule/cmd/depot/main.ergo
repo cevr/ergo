@@ -1,0 +1,201 @@
+// depot is the command line of package depot, declared as a hand-written one
+// reads: short names, a default order, its own sentences and statuses.
+
+import api
+import depot/depot
+import depot/depot/depotapi
+import depot/depot/depotcli
+import depot/probe
+import depot/probe/probeapi
+import depot/probe/probecli
+import depot/shelf
+import flag
+import io
+import option
+import os
+import slices
+import strings
+
+// line is what this binary decides of its command line.
+func line() depotcli.Policy {
+	let d = depotcli.Defaults()
+	depotcli.Policy{
+		..d,
+		Name:         "tool depot",
+		FailureText:  sentence,
+		UsageCode:    1,
+		UsageText:    usage,
+		NeedsYesCode: 0,
+		Confirm:      question,
+		YesShort:     api.Short("y"),
+		Flags:        depotcli.Flags{
+			..d.Flags,
+			Fetch: depotcli.FetchFlags{Force: api.Short("f")},
+			List:  depotcli.ListFlags{..d.Flags.List, Registry: api.Short("r"), Sort: d.Flags.List.Sort.Named("s").Or(depot.Date)},
+			Clean: depotcli.CleanFlags{..d.Flags.Clean, Days: api.Short("d")},
+		},
+	}
+}
+
+// LineIsSound: no command gives one short name to two flags.
+law LineIsSound() { depotcli.Sound(line()) }
+
+func sentence(f depotapi.Failure) option.Option[string] {
+	let text = match f {
+	case depotapi.BadSpec as b:
+		"[INVALID_SPEC] no package is named " + b.E.Spec
+	case depotapi.NotCached as n:
+		"[NOT_CACHED] not cached: " + n.E.Spec
+	case depotapi.NothingChosen:
+		"[NOTHING_CHOSEN] say --all, --days or --max-size"
+	}
+	option.Some[string]{Value: text}
+}
+
+func usage(f flag.Failure) option.Option[string] { option.Some[string]{Value: "tool depot: " + flag.Describe(f)} }
+
+func question(r depotcli.Request) option.Option[string] {
+	match r {
+	case depotapi.CleanRequest as c:
+		if c.How.All { option.Some[string]{Value: "remove every cached package?"} } else { option.None }
+	case _:
+		option.None
+	}
+}
+
+func main() fails os.Exit needs os.Ambient | io.Console {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	try api.Exit(with context { depot.Depot: shelf.Shelf } { depotcli.Run(args, line()) })
+}
+
+// read is args read under p, or None when they are refused.
+func read(args []string, p depotcli.Policy) option.Option[depotcli.Line] {
+	let got = depotcli.Parse(args, p) catch {
+	case flag.Failure:
+		return option.None
+	}
+	option.Some[depotcli.Line]{Value: got}
+}
+
+func lineOf(r depotcli.Request, asJSON bool, yes bool) option.Option[depotcli.Line] {
+	option.Some[depotcli.Line]{Value: depotcli.Line{Request: r, JSON: asJSON, Yes: yes}}
+}
+
+func listed(registry option.Option[depot.Registry], sort depot.Order) depotcli.Request {
+	depotapi.ListRequest{How: depot.ListHow{Registry: registry, Sort: sort, Kind: option.None}}
+}
+
+// ShortNamesParseAsTheirFlags: a request printed with each declared short
+// name in place of its long name, its value joined or the next word, reads
+// as the request.
+law ShortNamesParseAsTheirFlags(r depotcli.Request, apart bool) {
+	let shorts = [](string, string){("-force=", "-f"), ("-registry=", "-r"), ("-sort=", "-s"), ("-days=", "-d")}
+	let printed = depotcli.Print(r)
+	let mut args = []string{}
+	let mut open = printed[0] != "tune"
+	for a in printed {
+		if a == "--" { open = false }
+		let mut out = []string{a}
+		for s in shorts {
+			let (long, short) = s
+			if open && strings.HasPrefix(a, long) {
+				let value = strings.TrimPrefix(a, long)
+				out = if apart && short != "-f" { []string{short, value} } else { []string{short + "=" + value} }
+			}
+		}
+		args = args.Concat(out)
+	}
+	read(args, line()) == lineOf(r, false, false)
+}
+
+// GlobalFlagsAreReadAnywhere: --json and --yes, by either name, give the
+// same request and mode wherever they stand before "--", and each is refused
+// when given twice; after "--" they are words; after a flag that takes a
+// value they are its value; and a command with a json of its own keeps it,
+// the global then being read before the command only.
+law GlobalFlagsAreReadAnywhere(r depotcli.Request, i int, j int, short bool, text string) {
+	let printed = depotcli.Print(r)
+	let end = slices.Index(printed, "--")
+	let open = if end < 0 { printed.Len() } else { end }
+	let own = printed[0] == "tune"
+	let at = func(k int) int { if own { 0 } else { ((k % (open + 1)) + open + 1) % (open + 1) } }
+	let yes = if short { "-y" } else { "--yes" }
+	let put = func(xs []string, k int, x string) []string { xs[0:k].Concat([]string{x}).Concat(xs[k:]) }
+	let once = put(printed, at(i), "--json")
+	let both = put(once, at(j), yes)
+	let twice = read(put(once, 0, "--json"), line()) == option.None
+	let kept = depotapi.CleanRequest{How: depot.CleanHow{All: false, Days: option.None, MaxSize: option.Some[string]{Value: "--json"}, DryRun: false}}
+	let value = read([]string{"clean", "--max-size", "--json"}, line()) == lineOf(kept, false, false)
+	let word = read([]string{"path", "--", "--json"}, line()) == lineOf(depotapi.PathRequest{Spec: "--json"}, false, false)
+	let looked = probecli.Parse([]string{"--json", "a", "-json=" + text}, probecli.Defaults()) catch {
+	case flag.Failure:
+		return false
+	}
+	let root = looked == probecli.Line{Request: probeapi.LookRequest{Path: "a", How: probe.How{Deep: false, JSON: text}}, JSON: true, Yes: false}
+	read(once, line()) == lineOf(r, true, false) && read(both, line()) == lineOf(r, true, true) && twice && value && word && root
+}
+
+// AnOptionalChoiceFlagMayBeAbsent: an Option of a union with no fields is
+// None when its flag is left out, the variant its word names when it is
+// given, and flag.Invalid for any other word.
+law AnOptionalChoiceFlagMayBeAbsent(g depot.Registry, k depot.Order, other string) {
+	let absent = read([]string{"list"}, line()) == lineOf(listed(option.None, depot.Date), false, false)
+	let word = read([]string{"list", "--registry", depot.Wire(g)}, line()) == lineOf(listed(option.Some[depot.Registry]{Value: g}, depot.Date), false, false)
+	let kebab = match k {
+	case depot.Date:
+		"date"
+	case depot.Size:
+		"size"
+	case depot.Name:
+		"name"
+	}
+	let kind = depotapi.ListRequest{How: depot.ListHow{Registry: option.None, Sort: depot.Date, Kind: option.Some[depot.Order]{Value: k}}}
+	let plain = read([]string{"list", "--kind", kebab}, line()) == lineOf(kind, false, false)
+	let _ = depotcli.Parse([]string{"list", "--registry", "x" + other}, line()) catch {
+	case flag.Invalid as i:
+		return absent && word && plain && i.Name == "registry" && i.Text == "x"+other
+	case _:
+		return false
+	}
+	false
+}
+
+// AFlagWithADefaultMayBeAbsent: a flag left out reads as the default its
+// binary declares, for every form of flag that has one; one with none is
+// flag.Missing; and what is read prints and reads as itself.
+law AFlagWithADefaultMayBeAbsent(sort depot.Order, yes string, from depot.Registry, channel depot.Channel, tries int, weight int64, ratio []depot.Limit) {
+	let d = line()
+	let n = d.Flags.Tune
+	let tune = depotcli.TuneFlags{
+		..n,
+		Yes:     n.Yes.Or(yes),
+		From:    n.From.Or(from),
+		Channel: n.Channel.Or(channel),
+		Tries:   n.Tries.Or(tries),
+		Weight:  n.Weight.Or(weight),
+		Ratio:   n.Ratio.Or(ratio),
+		Order:   n.Order.Or(sort),
+	}
+	let p = depotcli.Policy{..d, Flags: depotcli.Flags{..d.Flags, Tune: tune}}
+	let how = depot.TuneHow{JSON: false, Yes: yes, From: from, Channel: channel, Tries: tries, Weight: weight, Ratio: ratio, Only: option.None, Until: option.None, Limit: option.None, Tags: []string{}}
+	let want = depotapi.TuneRequest{How: how, Order: sort, At: option.None}
+	let _ = depotcli.Parse([]string{"list"}, depotcli.Defaults()) catch {
+	case flag.Missing as m:
+		return m.Name == "sort" && read([]string{"tune"}, p) == lineOf(want, false, false) && depotcli.RoundTrips(want, p)
+	case _:
+		return false
+	}
+	false
+}
+
+// AnUnsoundPolicyReadsNothing: a policy that gives one short name to two
+// flags of a command ends every command line, the help too, with the
+// program's own fault, which names the letter and both flags.
+law AnUnsoundPolicyReadsNothing(r depotcli.Request) {
+	let d = line()
+	let f = d.Flags.List
+	let p = depotcli.Policy{..d, Flags: depotcli.Flags{..d.Flags, List: depotcli.ListFlags{..f, Kind: api.Short("s")}}}
+	let want = api.RefusedUnsound("this program declares -s for two flags of the command list: -sort and -kind")
+	let run = func(args []string) api.Output { with context { depot.Depot: shelf.Shelf } { depotcli.Run(args, p) } }
+	!depotcli.Sound(p) && run(depotcli.Print(r)) == want && run([]string{"--help"}) == want && want.Code == 70
+}

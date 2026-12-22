@@ -1,5 +1,8 @@
 {
   "about": "compiler/tsproj: the Ergo twin of internal/tsproj/project.go and mapper.go; Project walks a checked package (Package) and emits the TypeScript wire schemas, and mapper.ergo frames the content mapper's messages. Its laws kill the rows below; new-code rows are judged fresh.",
+  "commands": {
+    "ts-loaders": ["sh","-c","cd {root} && cp tools/ts/*.mjs compiler/tsproj/testdata/loaders/ts/ && cd compiler && {bin:ergo} test --fresh --run loadersSuite.LoadersGiveTheProjection ./tsproj"]
+  },
   "mutants": [
     {
       "name": "tsproj-project-emits-unexported",
@@ -48,6 +51,10 @@
       "killers": [
         "compiler/tsproj:law:ServeNegotiatesEncodingAndTransformsOverlayFrame"
       ]
-    }
+    },
+    {"name":"r3-bun","origin":"TYPESCRIPT-PROJECTION-AGREEMENT-IS-RUN-BY-AN-ERGO-STEP r1","file":"tools/ts/bun.mjs","from":"filter: /\\.ergo$/","to":"filter: /\\.not-ergo$/","rule":"Bun loads mapped contract runtime schemas. The command copies the loaders over the law's copies and runs LoadersGiveTheProjection.","killers":["command:ts-loaders"]},
+    {"name":"r3-node","origin":"TYPESCRIPT-PROJECTION-AGREEMENT-IS-RUN-BY-AN-ERGO-STEP r1","file":"tools/ts/node.mjs","from":".pathname.endsWith(\".ergo\")","to":".pathname.endsWith(\".not-ergo\")","rule":"Node loads mapped contract runtime schemas. The command copies the loaders over the law's copies and runs LoadersGiveTheProjection.","killers":["command:ts-loaders"]},
+    {"name":"r3-vite","origin":"TYPESCRIPT-PROJECTION-AGREEMENT-IS-RUN-BY-AN-ERGO-STEP r1","file":"tools/ts/vite.mjs","from":"if (fileName.endsWith(\".ergo\"))","to":"if (fileName.endsWith(\".not-ergo\"))","rule":"Vite bundles the contract, not a raw Ergo file. The command copies the loaders over the law's copies and runs LoadersGiveTheProjection.","killers":["command:ts-loaders"]},
+    {"name":"r3-esbuild","origin":"TYPESCRIPT-PROJECTION-AGREEMENT-IS-RUN-BY-AN-ERGO-STEP r1","file":"tools/ts/esbuild.mjs","from":"filter: /\\.ergo$/","to":"filter: /\\.not-ergo$/","rule":"esbuild loads the same contract schemas as the other adapters. The command copies the loaders over the law's copies and runs LoadersGiveTheProjection.","killers":["command:ts-loaders"]}
   ]
 }

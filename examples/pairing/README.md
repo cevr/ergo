@@ -41,12 +41,12 @@ The work and the timer run in the actor. The laws check the step's side of them 
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/pairing/cmd/pairing < examples/pairing/cases/code/stdin
 ./bin/ergo test examples/pairing/pair    # 7 laws; the 2 Devices laws are skipped here (no provider)
 ./bin/ergo test examples/pairing/pad
 ./bin/ergo test examples/pairing/memory    # the Devices laws against Devices
-go run ./scripts/examples pairing
+./bin/ergo test ./examples/pairing/cmd/pairing --cases examples/pairing/cases
 ```
 
 Cases: `code` (serial pad, a refused submit, a wrong code, a tap the serial-only screen refuses, a pairing), `strikes` (three wrong codes lock), `tap` (a tag-only screen), `timer` (an unreachable serial, the 30 s timer back to the start, an unknown tag, cancel), `left` (the script ends mid-flow: `ExitOf` is `Halted`).

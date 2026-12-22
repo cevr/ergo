@@ -114,11 +114,17 @@ func (c *checker) claimTestName(id *syntax.Ident, kind string) bool {
 
 // refuseLawClauses is S108 at each clause of d that no unit checks and runs
 // yet (grammar.md, Declarations 11), at its word, in the order needs, over
-// and pin, as compiler/check/diag's LawClausesUnchecked reports them. A runner that saw a pinned law would
-// run it without its pins.
+// and pin, as compiler/check/diag's LawClausesUnchecked reports them: the
+// needs clause of any law, and a member law's over and pin (a member law runs
+// per provider, on a tier that runs neither yet; a runner that saw a
+// pinned member law would run it without its pins). A top-level law's
+// over and pin are checked by lawclausesCheck and run by the evaluator.
 func (c *checker) refuseLawClauses(d *syntax.LawDecl) {
 	if d.NeedsPos > 0 {
 		c.errorIn(d, d.NeedsPos, d.NeedsPos+5, CodeType, "a law's needs clause is not checked yet")
+	}
+	if c.refuseLawClausesTop(d) {
+		return
 	}
 	if d.OverPos > 0 {
 		c.errorIn(d, d.OverPos, d.OverPos+4, CodeType, "an over clause is not checked yet")
@@ -126,6 +132,17 @@ func (c *checker) refuseLawClauses(d *syntax.LawDecl) {
 	if d.PinPos > 0 {
 		c.errorIn(d, d.PinPos, d.PinPos+3, CodeType, "a pin clause is not checked yet")
 	}
+}
+
+// refuseLawClausesTop reports whether d is a declaration of its file, a
+// top-level law, not a member of an operation type or a machine.
+func (c *checker) refuseLawClausesTop(d *syntax.LawDecl) bool {
+	for _, decl := range c.cur.syntax.Decls {
+		if decl == syntax.Decl(d) {
+			return true
+		}
+	}
+	return false
 }
 
 // strayAsserts reports every assert that stands outside a test body and

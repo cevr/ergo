@@ -1,0 +1,40 @@
+// Package exitsleepstop holds a stop of a task whose exit action sleeps: the
+// native route gives the Go route's end (runtime/rt runs an exit action to
+// its end, its sleeps included, and Stop returns after it).
+
+import scope
+import task
+import testing
+import time
+
+// lingering sleeps d with an exit action open that sleeps linger, depth
+// calls below its caller's frame.
+func lingering(depth int, d duration, linger duration) needs time.Scheduler {
+	if depth > 0 {
+		lingering(depth-1, d, linger)
+		return
+	}
+	scope.OnExit() {
+		time.Scheduler.Sleep(linger)
+	}
+	time.Scheduler.Sleep(d)
+}
+
+// StopWaitsForASleepingExitAction: a task asleep in its body, stopped at
+// the virtual time at, runs its exit action, which sleeps linger more; the
+// Stop returns once the action has ended, at at+linger, however many calls
+// deep the action was opened. The body's own sleep never ends the task.
+law StopWaitsForASleepingExitAction(a uint8, l uint8, more uint8, deep uint8) {
+	let at = 1 + int64(a%8)
+	let linger = 1 + int64(l%8)
+	let body = at + 1 + int64(more%16)
+	let depth = int(deep % 3)
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let start = time.Clock.Now()
+		let t = task.Go() { lingering(depth, duration(body), duration(linger)) }
+		time.Scheduler.Sleep(duration(at))
+		t.Stop()
+		int64(time.Clock.Now().Sub(start)) == at+linger
+	}
+}

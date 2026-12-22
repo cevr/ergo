@@ -7,5 +7,5 @@
 unit check
 sizes 100000 600000
 args bench verify {n}
-control benchmarks/totp/testdata/control
-floor benchmarks/totp/testdata/floor
+control benchmarks/rivals/go/totp/control
+floor benchmarks/rivals/go/totp/floor

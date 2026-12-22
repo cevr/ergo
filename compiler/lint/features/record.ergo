@@ -1,0 +1,115 @@
+// Package features writes TN1's feature record of an Ergo file: input
+// version 2, whose fields and text form modules/tn1/record.ergo states.
+// Every field is read from the syntax tree, never from the layout of the
+// text, so a reformat that keeps the lines keeps the record
+// (IndentationLeavesTheRecord).
+
+import compiler/syntax
+import strconv
+import strings
+
+// Unparsed is a source that is no Ergo file: a record is only made from a
+// syntax tree.
+type Unparsed { Line int, Column int, Message string }
+
+// Record is the text form of src's record.
+//
+// The code words of a line are the words of its bytes outside comments
+// and literals, and the neutral word of each node kind that starts on it
+// (function, type, branch, loop, handler, return, test), so Ergo's func
+// and TypeScript's function share a word. Names of imported packages stay;
+// a TypeScript host drops its namespaces, which stand on most lines.
+func Record(src string) string fails Unparsed {
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return Unparsed{Line: p.Line, Column: p.Column, Message: p.Message}
+	}
+	let t = treeOf(p)
+	let mut out = strings.NewBuilder()
+	out.WriteString("tn1-record 2 ergo\n")
+	t.linesWrite(src, &out)
+	t.nodesWrite(src, &out)
+	out.String()
+}
+
+func recordLetter(c byte) bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+
+func recordLower(c byte) byte { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+// recordSketch is the set of the bits of s's words: runs of ASCII letters,
+// split where a lower-case letter meets an upper-case one, lowercased,
+// three letters or more. A word's bit is its FNV-1a hash of 32 bits,
+// modulo 64.
+func recordSketch(s string) uint64 {
+	let mut sketch = uint64(0)
+	let mut start = -1
+	for i in 0..s.Len()+1 {
+		let ends = i == s.Len() || !recordLetter(s[i]) || start >= 0 && s[i] <= 'Z' && s[i-1] >= 'a'
+		if ends && start >= 0 {
+			if i-start >= 3 {
+				let mut h = uint32(2166136261)
+				for k in start..i {
+					h = (h ^ uint32(recordLower(s[k]))) * 16777619
+				}
+				sketch = sketch | uint64(1)<<uint64(h%64)
+			}
+			start = -1
+		}
+		if i < s.Len() && start < 0 && recordLetter(s[i]) {
+			start = i
+		}
+	}
+	sketch
+}
+
+// recordHex is v as 16 hexadecimal digits.
+func recordHex(v uint64) string {
+	let s = strconv.FormatUint(v, 16)
+	strings.Repeat("0", 16-s.Len()) + s
+}
+
+// recordPlaceless is a record without the fields that name a byte (a
+// node's offset, length and column), "" for no record.
+func recordPlaceless(src string) string {
+	let text = Record(src) catch {
+	case Unparsed:
+		return ""
+	}
+	let mut out = strings.NewBuilder()
+	for line in strings.Split(text, "\n") {
+		if strings.HasPrefix(line, "N ") {
+			for i, field in strings.Split(line, " ") {
+				if i != 2 && i != 3 && i != 5 {
+					out.WriteString(field + " ")
+				}
+			}
+		} else {
+			out.WriteString(line)
+		}
+		out.WriteString("\n")
+	}
+	out.String()
+}
+
+// IndentationLeavesTheRecord: blanks before and after a line's text move
+// a record's byte places and nothing else.
+law IndentationLeavesTheRecord(picks []int) {
+	let source = "// Total is the sum of ns.\nfunc Total(ns []int) int {\n\tlet mut sum = 0\n\t// add each one\n\tfor n in ns {\n\t\tif n > 0 {\n\t\t\tsum += n // only gains\n\t\t}\n\t}\n\tsum\n}\n"
+	let mut moved = strings.NewBuilder()
+	for i, line in strings.Split(strings.TrimSuffix(source, "\n"), "\n") {
+		let pick = if picks.Len() > 0 { (picks[i%picks.Len()]%9 + 9) % 9 } else { i % 9 }
+		let blanks = []string{"", " ", "\t  "}
+		moved.WriteString(blanks[pick%3] + line + blanks[pick/3] + "\n")
+	}
+	let want = recordPlaceless(source)
+	want != "" && recordPlaceless(moved.String()) == want
+}
+
+// LiteralsHoldNoCodeWords: the words of a literal are not code words, so
+// two texts of one length leave one record.
+law LiteralsHoldNoCodeWords(n int) {
+	let words = []string{"alpha", "gamma", "delta", "omega", "sigma"}
+	let word = words[(n%5+5)%5]
+	let want = recordPlaceless("func F() string { \"     \" }\n")
+	want != "" && recordPlaceless("func F() string { \""+word+"\" }\n") == want
+}

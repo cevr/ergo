@@ -162,6 +162,91 @@
       "killers": [
         "std/config:EnvFileRefusesDuplicate"
       ]
+    },
+    {
+      "name": "config-recorded-camel-splits-at-start",
+      "origin": "STD-CONFIG-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/config/native.ergo",
+      "decl": "splitCamel",
+      "from": "\t\tif j > 0 && utf8.IsUpper(d.Rune) {",
+      "to": "\t\tif utf8.IsUpper(d.Rune) {",
+      "rule": "A key part that starts with an upper-case letter has no empty first word: the flag of \"Port\" is \"port\", as Go recorded it.",
+      "anchor": {
+        "tests": [
+          "std/config:law:AgreesWithRecordedGo"
+        ]
+      },
+      "killers": [
+        "std/config:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "config-recorded-flag-name-keeps-case",
+      "origin": "STD-CONFIG-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/config/native.ergo",
+      "decl": "flagNameBody",
+      "from": "strings.ToLower(strings.Join(splitCamel(p), \"-\"))",
+      "to": "strings.Join(splitCamel(p), \"-\")",
+      "rule": "A flag's name is its key's words in lower case, as Go recorded it; FlagKey reads either case back, so NamesInvert does not see it.",
+      "anchor": {
+        "tests": [
+          "std/config:law:AgreesWithRecordedGo"
+        ]
+      },
+      "killers": [
+        "std/config:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "config-recorded-env-name-keeps-case",
+      "origin": "STD-CONFIG-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/config/native.ergo",
+      "decl": "envNameBody",
+      "from": "strings.ToUpper(strings.Join(splitCamel(p), \"_\"))",
+      "to": "strings.Join(splitCamel(p), \"_\")",
+      "rule": "A variable's name is its key's words in upper case, as Go recorded it; EnvKey lowers its input, so NamesInvert does not see it.",
+      "anchor": {
+        "tests": [
+          "std/config:law:AgreesWithRecordedGo"
+        ]
+      },
+      "killers": [
+        "std/config:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "config-recorded-flag-key-uppers-one-byte",
+      "origin": "STD-CONFIG-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/config/native.ergo",
+      "decl": "flagKeyBody",
+      "from": "let n = utf8.DecodeRuneInString(w).Size",
+      "to": "let n = 1",
+      "rule": "A flag word's first letter is a rune, not a byte: \"a-é\" is the key \"aÉ\", as Go recorded it.",
+      "anchor": {
+        "tests": [
+          "std/config:law:AgreesWithRecordedGo"
+        ]
+      },
+      "killers": [
+        "std/config:law:AgreesWithRecordedGo"
+      ]
+    },
+    {
+      "name": "config-recorded-env-key-uppers-one-byte",
+      "origin": "STD-CONFIG-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",
+      "file": "std/config/native.ergo",
+      "decl": "envKeyBody",
+      "from": "let n = utf8.DecodeRuneInString(w).Size",
+      "to": "let n = 1",
+      "rule": "A variable word's first letter is a rune, not a byte: \"A_É\" is the key \"aÉ\", as Go recorded it.",
+      "anchor": {
+        "tests": [
+          "std/config:law:AgreesWithRecordedGo"
+        ]
+      },
+      "killers": [
+        "std/config:law:AgreesWithRecordedGo"
+      ]
     }
   ]
 }

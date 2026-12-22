@@ -1,0 +1,157 @@
+// sizes is the native size budget step of the gate (task
+// gate-native-sizes). It reads conformance/size/native-budgets.json,
+// builds each fixture through the native route with BIN (default
+// bin/ergo-self), measures each executable's bytes, and exits 1 when a
+// fixture is over its ceiling or cannot be built.
+//
+//	sizes [-root DIR] [-ergo BIN]
+
+import compiler/sizes
+import exec
+import filepath
+import fs
+import io
+import os
+import strconv
+import strings
+
+type fixture {
+	Name    string,
+	Dir     string,
+	Package string,
+}
+
+let fixtures = []fixture{
+	fixture{Name: "hello", Dir: ".", Package: "internal/sizes/testdata/hello"},
+	fixture{Name: "pure", Dir: ".", Package: "internal/sizes/testdata/pure"},
+	fixture{Name: "unused", Dir: ".", Package: "internal/sizes/testdata/unused"},
+	fixture{Name: "kvstore", Dir: "examples/kvstore", Package: "./cmd/kvstore"},
+	fixture{Name: "deploys", Dir: "examples/deploys", Package: "./cmd/deploys"},
+}
+
+type fixtureResult {
+	Measured sizes.Measurement,
+	Problem  string,
+}
+
+func sizesMeasureOne(f fixture, root string, ergo string, work string, environ Map[string, string]) fixtureResult needs fs.Files | exec.Runner {
+	let out = filepath.Join([]string{work, f.Name})
+	let dir = filepath.Join([]string{root, f.Dir})
+	let cmd = exec.New(ergo, []string{"build", "-o", out, f.Package}).WithDir(dir).WithEnvFrom(environ)
+	let res = exec.Runner.Run(cmd) catch {
+	case exec.NotFound as nf:
+		return fixtureResult{Measured: sizes.Measurement{Fixture: f.Name, Bytes: 0}, Problem: "build: " + nf.Name + ": not found"}
+	case exec.Denied as dn:
+		return fixtureResult{Measured: sizes.Measurement{Fixture: f.Name, Bytes: 0}, Problem: "build: " + dn.Name + ": permission denied"}
+	case exec.Failed as ff:
+		return fixtureResult{Measured: sizes.Measurement{Fixture: f.Name, Bytes: 0}, Problem: "build: " + ff.Name + ": " + ff.Reason}
+	}
+	if res.Status != 0 {
+		let detail = strings.TrimSpace(res.Stderr)
+		let text = if detail == "" { strings.TrimSpace(res.Stdout) } else { detail }
+		return fixtureResult{Measured: sizes.Measurement{Fixture: f.Name, Bytes: 0}, Problem: "build: exit " + strconv.Itoa(res.Status) + ": " + text}
+	}
+	let info = fs.Files.Stat(out) catch {
+	case fs.NotFound as nf:
+		return fixtureResult{Measured: sizes.Measurement{Fixture: f.Name, Bytes: 0}, Problem: "stat: " + nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return fixtureResult{Measured: sizes.Measurement{Fixture: f.Name, Bytes: 0}, Problem: "stat: " + dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return fixtureResult{Measured: sizes.Measurement{Fixture: f.Name, Bytes: 0}, Problem: "stat: " + ff.Path + ": " + ff.Reason}
+	}
+	if info.Dir {
+		return fixtureResult{Measured: sizes.Measurement{Fixture: f.Name, Bytes: 0}, Problem: "stat: " + out + ": is a directory"}
+	}
+	fixtureResult{Measured: sizes.Measurement{Fixture: f.Name, Bytes: info.Size}, Problem: ""}
+}
+
+func sizesRun(args []string, workDir string, environ Map[string, string]) fails os.Exit needs fs.Files | fs.Writes | exec.Runner | io.Stdout | io.Stderr {
+	let mut rootArg = "."
+	let mut ergoArg = "bin/ergo-self"
+	let mut i = 0
+	for i < args.Len() {
+		if args[i] == "-root" && i+1 < args.Len() {
+			rootArg = args[i+1]
+			i = i + 2
+		} else if args[i] == "-ergo" && i+1 < args.Len() {
+			ergoArg = args[i+1]
+			i = i + 2
+		} else {
+			return os.Exit{Code: 2, Message: "usage: sizes [-root DIR] [-ergo BIN]"}
+		}
+	}
+	let root = filepath.Clean(filepath.AbsFrom(workDir, rootArg))
+	let ergo = filepath.AbsFrom(root, ergoArg)
+	let budgetPath = filepath.Join([]string{root, "conformance/size/native-budgets.json"})
+	let text = fs.Files.ReadFile(budgetPath) catch {
+	case fs.NotFound as nf:
+		return os.Exit{Code: 2, Message: "sizes: " + nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return os.Exit{Code: 2, Message: "sizes: " + dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return os.Exit{Code: 2, Message: "sizes: " + ff.Path + ": " + ff.Reason}
+	}
+	let budget = sizes.ParseBudget(text) catch {
+	case sizes.BudgetError as e:
+		return os.Exit{Code: 2, Message: "sizes: " + e.Message}
+	}
+	let work = fs.MkdirTemp("/tmp", "ergo-sizes-") catch {
+	case fs.NotFound as nf:
+		return os.Exit{Code: 2, Message: "sizes: " + nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return os.Exit{Code: 2, Message: "sizes: " + dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return os.Exit{Code: 2, Message: "sizes: " + ff.Path + ": " + ff.Reason}
+	}
+	let mut measurements = []sizes.Measurement{}
+	let mut problems = []string{}
+	for f in fixtures {
+		let one = sizesMeasureOne(f, root, ergo, work, environ)
+		if one.Problem != "" {
+			problems = problems.Append(f.Name + ": " + one.Problem)
+		} else {
+			measurements = measurements.Append(one.Measured)
+		}
+	}
+	fs.RemoveAll(work) catch {
+	case fs.Denied as dn:
+		io.Stderr.Eprintln("sizes: " + dn.Path + ": permission denied")
+	case fs.Failed as ff:
+		io.Stderr.Eprintln("sizes: " + ff.Path + ": " + ff.Reason)
+	}
+	if problems.Len() == 0 {
+		for p in sizes.Check(budget, measurements) {
+			problems = problems.Append(p)
+		}
+	}
+	for m in measurements {
+		io.Stdout.Println(m.Fixture + ": " + strconv.Itoa(m.Bytes) + " bytes")
+	}
+	for p in problems {
+		io.Stderr.Eprintln("sizes: " + p)
+	}
+	if problems.Len() > 0 {
+		return os.Exit{Code: 1, Message: "sizes: \(problems.Len()) problems"}
+	}
+	io.Stdout.Println("sizes: \(measurements.Len()) native fixtures within budget")
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let proc = os.NewHost()
+	let args = with context { os.Process: proc } { os.Process.Args() }
+	let env = with context { os.Process: proc } { os.Process.Environ() }
+	let workDir = with context { os.Process: proc } { os.Process.Getwd() } catch {
+	case os.NoWorkdir as nw:
+		return os.Exit{Code: 2, Message: "sizes: " + nw.Message}
+	}
+	with context {
+		os.Process:  proc,
+		exec.Runner: exec.NewHost().InheritEnv(env),
+		fs.Files:    fs.NewHost(),
+		fs.Writes:   fs.NewHost(),
+		io.Stdout:   io.NewHost(),
+		io.Stderr:   io.NewErrors(),
+	} {
+		try sizesRun(args, workDir, env)
+	}
+}

@@ -1039,10 +1039,13 @@ func InvokeRound2PureNative(prog mut Program, na mut NativeObjArena, inFold bool
 			return (UnitVal(), UnitVal(), "runtime error: makeslice: cap out of range", uint64(1))
 		}
 		let st = if targs.Len() > 0 { InternSlice(&prog.Types, targs[0]) } else { InternSlice(&prog.Types, TypeInt) }
-		return (MakeSliceVal(&prog.Arena, st, []Val{}, uint32(n)), UnitVal(), "", uint64(n) + uint64(1))
+		// A make materializes no slot (valueSlotFor makes each when it is
+		// written, and the VM charges it then), so it costs one step.
+		return (MakeSliceVal(&prog.Arena, st, []Val{}, uint32(n)), UnitVal(), "", uint64(1))
 	}
 	if id == NatArenaGrow {
-		return (AppendSliceValCOW(&prog.Arena, args[0], args[1]), UnitVal(), "", uint64(1))
+		let noSize = valueElemNoSize(prog.Types, args[0].Type)
+		return (AppendSliceValSized(&prog.Arena, args[0], args[1], noSize), UnitVal(), "", uint64(1))
 	}
 	if id == NatFsClone {
 		return (args[0], UnitVal(), "", uint64(1))
@@ -1476,6 +1479,22 @@ law EvalRpcTaggedNativeAgreesWithGo(tag string, object string, k int) {
 	assert rpcTaggedOutcome(&prog, &na, id, tag, "{") == "defect:RpcError: rpc.Tagged: not an object: {"
 	assert rpcTaggedOutcome(&prog, &na, id, tag, "") == "defect:RpcError: rpc.Tagged: not an object: "
 	true
+}
+
+// MakeOfNoSizeAtTheLimitHoldsNoSlot: slices.WithCapacity of rows of no
+// size at the largest uint32 (std/dense's Put, FlatRowsTakeRoomOnce) has
+// that room, costs one step and adds no slot to the arena, as Go's make of
+// rows of no size takes no memory. The smallest repro of the evaluator's
+// out-of-memory on that law (it held a slot per unit of room).
+// Mutant: eval-a-make-is-charged-its-room.
+test MakeOfNoSizeAtTheLimitHoldsNoSlot {
+	let mut prog = NewProgram()
+	let mut na = NewNativeObjArena()
+	let id = ResolveStdNativeID("slices", "WithCapacity")
+	let before = prog.Arena.SliceElems.Len()
+	let nVal = MakeIntVal(prog.Types, TypeInt, uint64(0xffffffff))
+	let (v, fl, def, work) = InvokePureNativeWithEnv(&prog, &na, false, id, []uint32{TypeVoid}, []Val{nVal})
+	assert v.Tag == TagSlice && fl.Tag == TagUnit && def == "" && ReadSliceCap(prog.Arena, v) == uint32(0xffffffff) && work == uint64(1) && prog.Arena.SliceElems.Len() == before
 }
 
 // WithCapacityNativeKeepsTypeAndCap: the slices.WithCapacity native makes

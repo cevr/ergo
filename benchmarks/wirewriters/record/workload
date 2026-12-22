@@ -6,4 +6,4 @@
 unit write
 sizes 20000 120000
 args bench record {n}
-control benchmarks/wirewriters/testdata/control
+control benchmarks/rivals/go/wirewriters/control

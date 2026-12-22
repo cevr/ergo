@@ -4,5 +4,5 @@
 unit word
 sizes 4096000 24576000
 args bench popcount {n}
-control benchmarks/level/testdata/control
+control benchmarks/rivals/go/level/control
 binary level

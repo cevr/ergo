@@ -1,0 +1,862 @@
+import api
+import flag
+import io
+import json
+import option
+import prompt
+import rpc
+import slices
+import strings
+import term
+import depot/depot
+import depot/depot/depotapi
+
+// Request is one call of depot.Depot: the hub's Request.
+type Request = depotapi.Request
+
+// Output is what Run prints: std api's Output (Out to standard output,
+// Err to standard error, and the exit status).
+type Output = api.Output
+
+// Line is a command line read: its call, and the global flags --json (the
+// answer or the failure as JSON) and --yes (every question answered yes).
+type Line { Request Request, JSON bool, Yes bool }
+
+// Commands are the commands of depot.Depot under the policy p, one per
+// operation, in its order.
+func Commands(p Policy) []flag.Command[Line] { commandsAfter(p, api.Front{JSON: option.None, Yes: option.None, Rest: []string{}}) }
+
+func commandsAfter(p Policy, g api.Front) []flag.Command[Line] {
+	[]flag.Command[Line]{commandFetch(p, g), commandList(p, g), commandRemove(p, g), commandClean(p, g), commandPath(p, g), commandTune(p, g)}
+}
+
+func globalJSON(p Policy) flag.BoolFlag { flag.Bool("json", false, "print the answer or the failure as JSON").WithShort(p.JSONShort) }
+
+func globalYes(p Policy) flag.BoolFlag { flag.Bool("yes", false, "answer every question yes").WithShort(p.YesShort) }
+
+func commandFetch(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let a0 = flag.Arg("spec", "spec (string)")
+	let f2 = flag.Bool("force", false, "Force re-fetches: the cached copy is removed first.").WithShort(p.Flags.Fetch.Force)
+	let usage = depotapi.Doc(depotapi.FetchOp)
+	flag.Command[Line]{Name: "fetch", Usage: usage, Set: flag.Set{Name: "fetch", Usage: usage, Flags: []flag.Flag{f2, asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		let t1 = a0.Text(v)
+		Line{Request: depotapi.FetchRequest{Spec: t1, How: depot.FetchHow{Force: f2.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
+}
+
+func commandList(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.OptionalChoice("registry", []string{depot.Wire(depot.GitHub), depot.Wire(depot.Npm)}, "Registry keeps one registry's packages; none keeps all.").WithShort(p.Flags.List.Registry)
+	let d2 = match p.Flags.List.Sort.Default {
+	case option.Some[depot.Order] as d:
+		let word = match d.Value {
+		case depot.Date:
+			"date"
+		case depot.Size:
+			"size"
+		case depot.Name:
+			"name"
+		}
+		flag.Choice("sort", word, []string{"date", "size", "name"}, "Sort orders the list.")
+	case option.None:
+		flag.Choice("sort", "", []string{"date", "size", "name"}, "Sort orders the list.")
+	}
+	let f2 = d2.WithShort(p.Flags.List.Sort.Short)
+	let f4 = flag.OptionalChoice("kind", []string{"date", "size", "name"}, "how.Kind (option.Option[depot.Order])").WithShort(p.Flags.List.Kind)
+	let usage = depotapi.Doc(depotapi.ListOp)
+	flag.Command[Line]{Name: "list", Usage: usage, Set: flag.Set{Name: "list", Usage: usage, Flags: []flag.Flag{f0, f2, f4, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		let u1 option.Option[depot.Registry] = match f0.Get(v) {
+		case option.Some[string] as s:
+			let word = s.Value
+			let value depot.Registry = if word == depot.Wire(depot.GitHub) {
+				depot.GitHub
+			} else if word == depot.Wire(depot.Npm) {
+				depot.Npm
+			} else {
+				return flag.Missing{Name: "registry"}
+			}
+			option.Some[depot.Registry]{Value: value}
+		case option.None:
+			option.None
+		}
+		let wordu3 = f2.Get(v)
+		let u3 depot.Order = match wordu3 {
+		case "date":
+			depot.Date
+		case "size":
+			depot.Size
+		case "name":
+			depot.Name
+		case _:
+			return flag.Missing{Name: "sort"}
+		}
+		let u5 option.Option[depot.Order] = match f4.Get(v) {
+		case option.Some[string] as s:
+			let word = s.Value
+			let value depot.Order = match word {
+			case "date":
+				depot.Date
+			case "size":
+				depot.Size
+			case "name":
+				depot.Name
+			case _:
+				return flag.Missing{Name: "kind"}
+			}
+			option.Some[depot.Order]{Value: value}
+		case option.None:
+			option.None
+		}
+		Line{Request: depotapi.ListRequest{How: depot.ListHow{Registry: u1, Sort: u3, Kind: u5}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
+}
+
+func commandRemove(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let a0 = flag.Arg("spec", "spec (string)")
+	let usage = depotapi.Doc(depotapi.RemoveOp)
+	flag.Command[Line]{Name: "remove", Usage: usage, Set: flag.Set{Name: "remove", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		let t1 = a0.Text(v)
+		Line{Request: depotapi.RemoveRequest{Spec: t1}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
+}
+
+func commandClean(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.Bool("all", false, "All removes every cached package.").WithShort(p.Flags.Clean.All)
+	let f1 = flag.OptionalInt("days", "Days removes those not used in that many days.").WithShort(p.Flags.Clean.Days)
+	let f2 = flag.OptionalString("max-size", "how.MaxSize (option.Option[string])").WithShort(p.Flags.Clean.MaxSize)
+	let f3 = flag.Bool("dry-run", false, "DryRun removes nothing and answers what would go.").WithShort(p.Flags.Clean.DryRun)
+	let usage = depotapi.Doc(depotapi.CleanOp)
+	flag.Command[Line]{Name: "clean", Usage: usage, Set: flag.Set{Name: "clean", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: depotapi.CleanRequest{How: depot.CleanHow{All: f0.Get(v), Days: f1.Get(v), MaxSize: f2.Get(v), DryRun: f3.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
+}
+
+func commandPath(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let a0 = flag.Arg("spec", "spec (string)")
+	let usage = depotapi.Doc(depotapi.PathOp)
+	flag.Command[Line]{Name: "path", Usage: usage, Set: flag.Set{Name: "path", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		let t1 = a0.Text(v)
+		Line{Request: depotapi.PathRequest{Spec: t1}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
+}
+
+func commandTune(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = g.JSON.GetOr(false)
+	let yes = g.Yes.GetOr(false)
+	let f0 = flag.Bool("json", false, "how.JSON (bool)").WithShort(p.Flags.Tune.JSON)
+	let d1 = match p.Flags.Tune.Yes.Default {
+	case option.Some[string] as d:
+		flag.String("yes", d.Value, "how.Yes (string)")
+	case option.None:
+		flag.RequiredString("yes", "how.Yes (string)")
+	}
+	let f1 = d1.WithShort(p.Flags.Tune.Yes.Short)
+	let d2 = match p.Flags.Tune.From.Default {
+	case option.Some[depot.Registry] as d:
+		let word = depot.Wire(d.Value)
+		flag.Choice("from", word, []string{depot.Wire(depot.GitHub), depot.Wire(depot.Npm)}, "how.From (depot.Registry)")
+	case option.None:
+		flag.Choice("from", "", []string{depot.Wire(depot.GitHub), depot.Wire(depot.Npm)}, "how.From (depot.Registry)")
+	}
+	let f2 = d2.WithShort(p.Flags.Tune.From.Short)
+	let d4 = match p.Flags.Tune.Channel.Default {
+	case option.Some[depot.Channel] as d:
+		flag.String("channel", string(d.Value), "how.Channel (depot.Channel)")
+	case option.None:
+		flag.RequiredString("channel", "how.Channel (depot.Channel)")
+	}
+	let f4 = d4.WithShort(p.Flags.Tune.Channel.Short)
+	let d5 = match p.Flags.Tune.Tries.Default {
+	case option.Some[int] as d:
+		flag.Int("tries", d.Value, "how.Tries (int)")
+	case option.None:
+		flag.RequiredInt("tries", "how.Tries (int)")
+	}
+	let f5 = d5.WithShort(p.Flags.Tune.Tries.Short)
+	let d6 = match p.Flags.Tune.Weight.Default {
+	case option.Some[int64] as d:
+		flag.Int("weight", int(d.Value), "how.Weight (int64)")
+	case option.None:
+		flag.RequiredInt("weight", "how.Weight (int64)")
+	}
+	let f6 = d6.WithShort(p.Flags.Tune.Weight.Short)
+	let d8 = match p.Flags.Tune.Ratio.Default {
+	case option.Some[[]depot.Limit] as d:
+		flag.String("ratio-json", json.Encode(json.Codec[[]depot.Limit]{MaxBytes: 0, MaxDepth: 0}, d.Value), "how.Ratio ([]depot.Limit, as JSON)")
+	case option.None:
+		flag.RequiredString("ratio-json", "how.Ratio ([]depot.Limit, as JSON)")
+	}
+	let f8 = d8.WithShort(p.Flags.Tune.Ratio.Short)
+	let f10 = flag.OptionalString("only", "how.Only (option.Option[depot.Channel])").WithShort(p.Flags.Tune.Only)
+	let f12 = flag.OptionalInt("until", "how.Until (option.Option[int64])").WithShort(p.Flags.Tune.Until)
+	let f15 = flag.OptionalString("limit-json", "how.Limit (depot.Limit, as JSON)").WithShort(p.Flags.Tune.Limit)
+	let f17 = flag.String("tags", "", "how.Tags ([]string)").Repeated().WithShort(p.Flags.Tune.Tags)
+	let d18 = match p.Flags.Tune.Order.Default {
+	case option.Some[depot.Order] as d:
+		let word = match d.Value {
+		case depot.Date:
+			"date"
+		case depot.Size:
+			"size"
+		case depot.Name:
+			"name"
+		}
+		flag.Choice("order", word, []string{"date", "size", "name"}, "order (depot.Order)")
+	case option.None:
+		flag.Choice("order", "", []string{"date", "size", "name"}, "order (depot.Order)")
+	}
+	let f18 = d18.WithShort(p.Flags.Tune.Order.Short)
+	let f20 = flag.OptionalChoice("at", []string{"date", "size", "name"}, "at (option.Option[depot.Order])").WithShort(p.Flags.Tune.At)
+	let usage = depotapi.Doc(depotapi.TuneOp)
+	flag.Command[Line]{Name: "tune", Usage: usage, Set: flag.Set{Name: "tune", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f4, f5, f6, f8, f10, f12, f15, f17, f18, f20}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		let wordu3 = f2.Get(v)
+		let u3 depot.Registry = if wordu3 == depot.Wire(depot.GitHub) {
+			depot.GitHub
+		} else if wordu3 == depot.Wire(depot.Npm) {
+			depot.Npm
+		} else {
+			return flag.Missing{Name: "from"}
+		}
+		let j9 = json.Decode(json.Codec[[]depot.Limit]{MaxBytes: 1048576, MaxDepth: 64}, f8.Get(v)) catch {
+		case _:
+			return flag.Invalid{Name: "ratio-json", Text: f8.Get(v), Reason: "not the JSON of a []depot.Limit"}
+		}
+		let u11 option.Option[depot.Channel] = match f10.Get(v) {
+		case option.Some[string] as s:
+			option.Some[depot.Channel]{Value: depot.Channel(s.Value)}
+		case option.None:
+			option.None
+		}
+		let u13 option.Option[int64] = match f12.Get(v) {
+		case option.Some[int] as s:
+			option.Some[int64]{Value: int64(s.Value)}
+		case option.None:
+			option.None
+		}
+		let u16 = match f15.Get(v) {
+		case option.Some[string] as s:
+			option.Some[depot.Limit]{Value: json.Decode(json.Codec[depot.Limit]{MaxBytes: 1048576, MaxDepth: 64}, s.Value) catch {
+			case _:
+				return flag.Invalid{Name: "limit-json", Text: s.Value, Reason: "not the JSON of a depot.Limit"}
+			}}
+		case option.None:
+			option.None
+		}
+		let wordu19 = f18.Get(v)
+		let u19 depot.Order = match wordu19 {
+		case "date":
+			depot.Date
+		case "size":
+			depot.Size
+		case "name":
+			depot.Name
+		case _:
+			return flag.Missing{Name: "order"}
+		}
+		let u21 option.Option[depot.Order] = match f20.Get(v) {
+		case option.Some[string] as s:
+			let word = s.Value
+			let value depot.Order = match word {
+			case "date":
+				depot.Date
+			case "size":
+				depot.Size
+			case "name":
+				depot.Name
+			case _:
+				return flag.Missing{Name: "at"}
+			}
+			option.Some[depot.Order]{Value: value}
+		case option.None:
+			option.None
+		}
+		Line{Request: depotapi.TuneRequest{How: depot.TuneHow{JSON: f0.Get(v), Yes: f1.Get(v), From: u3, Channel: depot.Channel(f4.Get(v)), Tries: f5.Get(v), Weight: int64(f6.Get(v)), Ratio: j9, Only: u11, Until: u13, Limit: u16, Tags: f17.Get(v)}, Order: u19, At: u21}, JSON: asJSON, Yes: yes}
+	}, Commands: []flag.Command[Line]{}}
+}
+
+// Parse reads args as a command line of depot.Depot under the policy p: a
+// command and its flags and arguments, with the global flags in any
+// position. It builds only the command named; the list of every command is
+// built only for help or an unknown command.
+func Parse(args []string, p Policy) Line fails flag.Failure {
+	let g = try api.FrontOf(args, globalJSON(p), globalYes(p), false)
+	let first = if g.Rest.Len() > 0 { g.Rest[0] } else { "" }
+	match first {
+	case "fetch":
+		let c = commandFetch(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " fetch"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
+	case "list":
+		let c = commandList(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " list"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
+	case "remove":
+		let c = commandRemove(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " remove"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
+	case "clean":
+		let c = commandClean(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " clean"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
+	case "path":
+		let c = commandPath(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " path"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
+	case "tune":
+		let c = commandTune(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " tune"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
+	case _:
+		try flag.ParseCommand(p.Name, "depot.Depot on a command line; every command takes --json and --yes", commandsAfter(p, g), g.Rest)
+	}
+}
+
+// Print is a command line that Parse reads as r again: the command,
+// each flag as -name=value, then "--" and the positional arguments.
+func Print(r Request) []string {
+	match r {
+	case depotapi.FetchRequest as x:
+		printFetch(x)
+	case depotapi.ListRequest as x:
+		printList(x)
+	case depotapi.RemoveRequest as x:
+		printRemove(x)
+	case depotapi.CleanRequest as x:
+		printClean(x)
+	case depotapi.PathRequest as x:
+		printPath(x)
+	case depotapi.TuneRequest as x:
+		printTune(x)
+	}
+}
+
+func printFetch(x depotapi.FetchRequest) []string {
+	let mut out = []string{"fetch"}
+	out = out.Append("-force=\(x.How.Force)")
+	out = out.Append("--")
+	out = out.Append("\(x.Spec)")
+	out
+}
+
+func printList(x depotapi.ListRequest) []string {
+	let mut out = []string{"list"}
+	match x.How.Registry {
+	case option.Some[depot.Registry] as s:
+		let word = depot.Wire(s.Value)
+		out = out.Append("-registry=" + word)
+	case option.None:
+	}
+	let printu3 = match x.How.Sort {
+	case depot.Date:
+		"date"
+	case depot.Size:
+		"size"
+	case depot.Name:
+		"name"
+	}
+	out = out.Append("-sort=" + printu3)
+	match x.How.Kind {
+	case option.Some[depot.Order] as s:
+		let word = match s.Value {
+		case depot.Date:
+			"date"
+		case depot.Size:
+			"size"
+		case depot.Name:
+			"name"
+		}
+		out = out.Append("-kind=" + word)
+	case option.None:
+	}
+	out
+}
+
+func printRemove(x depotapi.RemoveRequest) []string {
+	let mut out = []string{"remove"}
+	out = out.Append("--")
+	out = out.Append("\(x.Spec)")
+	out
+}
+
+func printClean(x depotapi.CleanRequest) []string {
+	let mut out = []string{"clean"}
+	out = out.Append("-all=\(x.How.All)")
+	match x.How.Days {
+	case option.Some[int] as s:
+		out = out.Append("-days=\(s.Value)")
+	case option.None:
+	}
+	match x.How.MaxSize {
+	case option.Some[string] as s:
+		out = out.Append("-max-size=\(s.Value)")
+	case option.None:
+	}
+	out = out.Append("-dry-run=\(x.How.DryRun)")
+	out
+}
+
+func printPath(x depotapi.PathRequest) []string {
+	let mut out = []string{"path"}
+	out = out.Append("--")
+	out = out.Append("\(x.Spec)")
+	out
+}
+
+func printTune(x depotapi.TuneRequest) []string {
+	let mut out = []string{"tune"}
+	out = out.Append("-json=\(x.How.JSON)")
+	out = out.Append("-yes=\(x.How.Yes)")
+	let printu3 = depot.Wire(x.How.From)
+	out = out.Append("-from=" + printu3)
+	out = out.Append("-channel=\(x.How.Channel)")
+	out = out.Append("-tries=\(x.How.Tries)")
+	out = out.Append("-weight=\(x.How.Weight)")
+	out = out.Append("-ratio-json=" + json.Encode(json.Codec[[]depot.Limit]{MaxBytes: 0, MaxDepth: 0}, x.How.Ratio))
+	match x.How.Only {
+	case option.Some[depot.Channel] as s:
+		out = out.Append("-only=\(s.Value)")
+	case option.None:
+	}
+	match x.How.Until {
+	case option.Some[int64] as s:
+		out = out.Append("-until=\(s.Value)")
+	case option.None:
+	}
+	match x.How.Limit {
+	case option.Some[depot.Limit] as s:
+		out = out.Append("-limit-json=" + json.Encode(json.Codec[depot.Limit]{MaxBytes: 0, MaxDepth: 0}, s.Value))
+	case option.None:
+	}
+	for e in x.How.Tags {
+		out = out.Append("-tags=\(e)")
+	}
+	let printu19 = match x.Order {
+	case depot.Date:
+		"date"
+	case depot.Size:
+		"size"
+	case depot.Name:
+		"name"
+	}
+	out = out.Append("-order=" + printu19)
+	match x.At {
+	case option.Some[depot.Order] as s:
+		let word = match s.Value {
+		case depot.Date:
+			"date"
+		case depot.Size:
+			"size"
+		case depot.Name:
+			"name"
+		}
+		out = out.Append("-at=" + word)
+	case option.None:
+	}
+	out
+}
+
+// RoundTrips reports whether Parse under p reads what Print writes of r as r.
+func RoundTrips(r Request, p Policy) bool {
+	let back = Parse(Print(r), p) catch {
+	case flag.Failure:
+		return false
+	}
+	back == Line{Request: r, JSON: false, Yes: false}
+}
+
+// ArgsRoundTrip: under every sound declaration of the flags, Parse reads
+// what Print writes as the same Request.
+law ArgsRoundTrip(r Request, f Flags, j option.Option[flag.ShortName], y option.Option[flag.ShortName]) {
+	let d = Defaults()
+	let p = Policy{..d, Flags: f, JSONShort: j, YesShort: y}
+	!Sound(p) || RoundTrips(r, p)
+}
+
+// Flags is what a binary declares of the flags of each command: a short
+// name, and for a flag that must be given the value it has when it is left
+// out.
+type Flags { Fetch FetchFlags, List ListFlags, Clean CleanFlags, Tune TuneFlags }
+
+// FetchFlags declares the flags of Fetch.
+type FetchFlags { Force option.Option[flag.ShortName] }
+
+func flagsFetch() FetchFlags { FetchFlags{Force: option.None} }
+
+// ListFlags declares the flags of List.
+type ListFlags { Registry option.Option[flag.ShortName], Sort api.Flag[depot.Order], Kind option.Option[flag.ShortName] }
+
+func flagsList() ListFlags { ListFlags{Registry: option.None, Sort: api.Required[depot.Order](), Kind: option.None} }
+
+// CleanFlags declares the flags of Clean.
+type CleanFlags { All option.Option[flag.ShortName], Days option.Option[flag.ShortName], MaxSize option.Option[flag.ShortName], DryRun option.Option[flag.ShortName] }
+
+func flagsClean() CleanFlags { CleanFlags{All: option.None, Days: option.None, MaxSize: option.None, DryRun: option.None} }
+
+// TuneFlags declares the flags of Tune.
+type TuneFlags { JSON option.Option[flag.ShortName], Yes api.Flag[string], From api.Flag[depot.Registry], Channel api.Flag[depot.Channel], Tries api.Flag[int], Weight api.Flag[int64], Ratio api.Flag[[]depot.Limit], Only option.Option[flag.ShortName], Until option.Option[flag.ShortName], Limit option.Option[flag.ShortName], Tags option.Option[flag.ShortName], Order api.Flag[depot.Order], At option.Option[flag.ShortName] }
+
+func flagsTune() TuneFlags { TuneFlags{JSON: option.None, Yes: api.Required[string](), From: api.Required[depot.Registry](), Channel: api.Required[depot.Channel](), Tries: api.Required[int](), Weight: api.Required[int64](), Ratio: api.Required[[]depot.Limit](), Only: option.None, Until: option.None, Limit: option.None, Tags: option.None, Order: api.Required[depot.Order](), At: option.None} }
+
+// Policy is what a binary decides of its command line. Name is the program
+// its help names. Code is the exit status of a typed failure (default 1)
+// and FailureText its text on standard error; Text is the text of a value.
+// UsageCode is the exit status of a usage error (default 2) and UsageText
+// its text; NeedsYesCode the status of a question nobody can answer
+// (default 2). A text that is None is the default: a basic value as its
+// text, any other as its JSON; a failure as its tag and its JSON;
+// flag.Describe. --json asks neither Text nor FailureText. Confirm is the
+// question a call asks before it runs (default None: none; --yes answers
+// it). JSONShort and YesShort are the short names of --json and --yes, and
+// Flags declares the commands' own flags.
+type Policy { Name string, Code func(f depotapi.Failure) int, Text func(r depotapi.Reply) option.Option[string], FailureText func(f depotapi.Failure) option.Option[string], UsageCode int, UsageText func(f flag.Failure) option.Option[string], NeedsYesCode int, Confirm func(r Request) option.Option[string], JSONShort option.Option[flag.ShortName], YesShort option.Option[flag.ShortName], Flags Flags }
+
+// Defaults is the Policy of a binary that decides nothing.
+func Defaults() Policy {
+	Policy{Name: "depot", Code: func(f depotapi.Failure) int { 1 }, Text: func(r depotapi.Reply) option.Option[string] { option.None }, FailureText: func(f depotapi.Failure) option.Option[string] { option.None }, UsageCode: 2, UsageText: func(f flag.Failure) option.Option[string] { option.None }, NeedsYesCode: 2, Confirm: func(r Request) option.Option[string] { option.None }, JSONShort: option.None, YesShort: option.None, Flags: Flags{Fetch: flagsFetch(), List: flagsList(), Clean: flagsClean(), Tune: flagsTune()}}
+}
+
+// Fault is what makes the policy p unsound, one short name for two flags of
+// a command, as a sentence that names the letter and both flags; or None.
+func Fault(p Policy) option.Option[string] { api.Unsound[Line](Commands(p), []flag.Flag{globalJSON(p), globalYes(p)}) }
+
+// Sound reports whether p gives each short name to one flag of a command. A
+// binary states it as a law of its policy; Run refuses an unsound one
+// before it reads an argument.
+func Sound(p Policy) bool { Fault(p) == option.None }
+
+// Show is what Run prints of the outcome o under the policy p: the value
+// (p's Text when it has one and there is no --json; else its text when it
+// is a basic value, else its JSON; its JSON with --json), or a typed
+// failure (p's FailureText when it has one and there is no --json) with
+// p's Code.
+func Show(o depotapi.Outcome, asJSON bool, p Policy) Output {
+	match o {
+	case depotapi.Done as done:
+		if !asJSON {
+			match p.Text(done.Reply) {
+			case option.Some[string] as s:
+				return Output{Out: api.OutLine(s.Value), Err: "", Code: 0}
+			case option.None:
+			}
+		}
+		match done.Reply {
+		case depotapi.FetchReply as reply:
+			showFetch(reply.Value, asJSON)
+		case depotapi.ListReply as reply:
+			showList(reply.Value, asJSON)
+		case depotapi.RemoveReply as reply:
+			showRemove(reply.Value, asJSON)
+		case depotapi.CleanReply as reply:
+			showClean(reply.Value, asJSON)
+		case depotapi.PathReply as reply:
+			showPath(reply.Value, asJSON)
+		case depotapi.TuneReply as reply:
+			showTune(reply.Value, asJSON)
+		}
+	case depotapi.Rejected as rejected:
+		let status = p.Code(rejected.Failure)
+		let text = if asJSON { option.None } else { p.FailureText(rejected.Failure) }
+		match rejected.Failure {
+		case depotapi.BadSpec as failure:
+			api.FailedAs(asJSON, rpc.Tagged("BadSpec", rpc.Encode(failure.E)), text, status)
+		case depotapi.NotCached as failure:
+			api.FailedAs(asJSON, rpc.Tagged("NotCached", rpc.Encode(failure.E)), text, status)
+		case depotapi.NothingChosen as failure:
+			api.FailedAs(asJSON, rpc.Tagged("NothingChosen", rpc.Encode(failure.E)), text, status)
+		}
+	}
+}
+
+func showFetch(v depot.Entry, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showList(v []depot.Entry, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showRemove(v depot.Entry, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showClean(v []depot.Entry, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showPath(v string, asJSON bool) Output {
+	api.Answer(asJSON, "\(v)", rpc.Encode(v))
+}
+
+func showTune(v int, asJSON bool) Output {
+	api.Answer(asJSON, "\(v)", rpc.Encode(v))
+}
+
+// Read is the outcome of r that the Output of Run with --json and its
+// default status policy says: its value's JSON on standard output with
+// status 0, or an admitted failure's tagged JSON with status 1. Invalid
+// or missing replies fail Transport, outside the operation's own row.
+func Read(r Request, out Output) depotapi.Outcome fails rpc.Transport {
+	if out.Code != 0 && out.Code != 1 {
+		return rpc.Transport{Reason: "the command line answered status \(out.Code): " + out.Err}
+	}
+	let text = strings.TrimSuffix(out.Out, "\n")
+	let done = out.Code == 0
+	match r {
+	case depotapi.FetchRequest:
+		try readFetch(text, done)
+	case depotapi.ListRequest:
+		try readList(text, done)
+	case depotapi.RemoveRequest:
+		try readRemove(text, done)
+	case depotapi.CleanRequest:
+		try readClean(text, done)
+	case depotapi.PathRequest:
+		try readPath(text, done)
+	case depotapi.TuneRequest:
+		try readTune(text, done)
+	}
+}
+
+func readFetch(text string, done bool) depotapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[depot.Entry]("value", text)
+		return depotapi.Done{Reply: depotapi.FetchReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadSpec":
+		let e = try rpc.Decode[depot.BadSpec]("failure", text)
+		depotapi.Rejected{Failure: depotapi.BadSpec{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Fetch with an undeclared failure: " + text}
+	}
+}
+
+func readList(text string, done bool) depotapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[[]depot.Entry]("value", text)
+		return depotapi.Done{Reply: depotapi.ListReply{Value: v}}
+	}
+	return rpc.Transport{Reason: "the command line answered List with an undeclared failure: " + text}
+}
+
+func readRemove(text string, done bool) depotapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[depot.Entry]("value", text)
+		return depotapi.Done{Reply: depotapi.RemoveReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadSpec":
+		let e = try rpc.Decode[depot.BadSpec]("failure", text)
+		depotapi.Rejected{Failure: depotapi.BadSpec{E: e}}
+	case "NotCached":
+		let e = try rpc.Decode[depot.NotCached]("failure", text)
+		depotapi.Rejected{Failure: depotapi.NotCached{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Remove with an undeclared failure: " + text}
+	}
+}
+
+func readClean(text string, done bool) depotapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[[]depot.Entry]("value", text)
+		return depotapi.Done{Reply: depotapi.CleanReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "NothingChosen":
+		let e = try rpc.Decode[depot.NothingChosen]("failure", text)
+		depotapi.Rejected{Failure: depotapi.NothingChosen{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Clean with an undeclared failure: " + text}
+	}
+}
+
+func readPath(text string, done bool) depotapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[string]("value", text)
+		return depotapi.Done{Reply: depotapi.PathReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "BadSpec":
+		let e = try rpc.Decode[depot.BadSpec]("failure", text)
+		depotapi.Rejected{Failure: depotapi.BadSpec{E: e}}
+	case "NotCached":
+		let e = try rpc.Decode[depot.NotCached]("failure", text)
+		depotapi.Rejected{Failure: depotapi.NotCached{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Path with an undeclared failure: " + text}
+	}
+}
+
+func readTune(text string, done bool) depotapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[int]("value", text)
+		return depotapi.Done{Reply: depotapi.TuneReply{Value: v}}
+	}
+	return rpc.Transport{Reason: "the command line answered Tune with an undeclared failure: " + text}
+}
+
+type front = asked{Line Line} | ended{O Output}
+
+func frontOf(args []string, p Policy) front {
+	match Fault(p) {
+	case option.Some[string] as s:
+		return ended{O: api.RefusedUnsound(s.Value)}
+	case option.None:
+	}
+	let line = Parse(args, p) catch {
+	case err:
+		return ended{O: api.RefusedAs(err, p.UsageText, p.UsageCode)}
+	}
+	asked{Line: line}
+}
+
+func runOver[R](args []string, p Policy, answer func(r Request) depotapi.Outcome needs R) Output needs R {
+	match frontOf(args, p) {
+	case ended as e:
+		e.O
+	case asked as a:
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
+			case option.Some[string] as q:
+				return api.NeedsYesAs(q.Value, p.NeedsYesCode)
+			case option.None:
+			}
+		}
+		Show(answer(a.Line.Request), a.Line.JSON, p)
+	}
+}
+
+// Run reads args as a command line (Parse), answers the call
+// through the hub's Call on the depot.Depot the caller binds, and is what to
+// print under the policy p: the value, a typed failure with p's Code, the
+// help (status 0) or a usage error (p's UsageCode). It asks nothing: a call p
+// asks a question of needs --yes (p's NeedsYesCode without it).
+func Run(args []string, p Policy) Output needs depot.Depot {
+	runOver(args, p, depotapi.Call)
+}
+
+// RunOnTerminal is Run that asks p's question on the terminal (std
+// prompt) when there is no --yes: a yes runs the call, a no or a cancel
+// ends with status 1, and standard input that is not a terminal ends as
+// Run does.
+func RunOnTerminal(args []string, p Policy) Output needs depot.Depot | term.Terminal | io.Stderr {
+	match frontOf(args, p) {
+	case ended as e:
+		e.O
+	case asked as a:
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
+			case option.Some[string] as q:
+				let yes = prompt.Confirm(q.Value, false) catch {
+				case prompt.NotInteractive:
+					return api.NeedsYesAs(q.Value, p.NeedsYesCode)
+				case prompt.Cancelled:
+					return api.Declined(q.Value)
+				case io.ReadFailed:
+					return Output{Out: "", Err: q.Value + ": the answer could not be read\n", Code: 2}
+				}
+				if !yes {
+					return api.Declined(q.Value)
+				}
+			case option.None:
+			}
+		}
+		Show(depotapi.Call(a.Line.Request), a.Line.JSON, p)
+	}
+}
+
+// Completion is the script that completes depot's commands in shell.
+func Completion(shell api.Shell) string {
+	api.Completion("depot", shell, []api.Entry{api.Entry{Name: depotapi.Name(depotapi.FetchOp), Doc: depotapi.Doc(depotapi.FetchOp)}, api.Entry{Name: depotapi.Name(depotapi.ListOp), Doc: depotapi.Doc(depotapi.ListOp)}, api.Entry{Name: depotapi.Name(depotapi.RemoveOp), Doc: depotapi.Doc(depotapi.RemoveOp)}, api.Entry{Name: depotapi.Name(depotapi.CleanOp), Doc: depotapi.Doc(depotapi.CleanOp)}, api.Entry{Name: depotapi.Name(depotapi.PathOp), Doc: depotapi.Doc(depotapi.PathOp)}, api.Entry{Name: depotapi.Name(depotapi.TuneOp), Doc: depotapi.Doc(depotapi.TuneOp)}})
+}
+
+// Wire is the command line as a transport of the hub's calls.
+type Wire {} implements api.Transport[Request, depotapi.Outcome, rpc.Transport]
+
+// Carry prints c with --json, runs it against answer using the default
+// status policy, and reads back the reply. Delivery can fail separately
+// from answer's outcome.
+func Carry(w Wire, c Request, answer own func(c Request) depotapi.Outcome) depotapi.Outcome fails rpc.Transport {
+	try Read(c, runOver(slices.Concat([]string{"--json"}, Print(c)), Defaults(), answer))
+}
+
+// Agrees: the command line carries every call and every outcome the
+// call can have unchanged.
+law Agrees(r Request, g depotapi.Given) { api.Agrees[Request, depotapi.Outcome, rpc.Transport](Wire, r, depotapi.OutcomeOf(r, g)) }
+
+// CodeIsThePolicy: a call's status is 0 for a value and the policy's
+// Code for a typed failure.
+law CodeIsThePolicy(r Request, g depotapi.Given, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Defaults()
+	let p = Policy{..d, Code: func(f depotapi.Failure) int { status }}
+	let o = depotapi.OutcomeOf(r, g)
+	let out = runOver(Print(r), p, func(c Request) depotapi.Outcome { o })
+	match o {
+	case depotapi.Done:
+		out.Code == 0
+	case depotapi.Rejected:
+		out.Code == status
+	}
+}
+
+// TextIsThePolicy: without --json a value prints as the policy's Text;
+// with --json every outcome prints as the wire's JSON, whatever Text says.
+law TextIsThePolicy(r Request, g depotapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, Text: func(reply depotapi.Reply) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = depotapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case depotapi.Done:
+		same && Show(o, false, p).Out == api.OutLine(t)
+	case depotapi.Rejected:
+		same && Show(o, false, p) == Show(o, false, d)
+	}
+}
+
+// FailureTextIsThePolicy: without --json a typed failure prints as the
+// policy's FailureText, a line on standard error; with --json every outcome
+// prints as the wire's JSON, whatever FailureText says.
+law FailureTextIsThePolicy(r Request, g depotapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, FailureText: func(f depotapi.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = depotapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case depotapi.Done:
+		same && Show(o, false, p) == Show(o, false, d)
+	case depotapi.Rejected:
+		same && Show(o, false, p) == Output{Out: "", Err: api.OutLine(t), Code: 1}
+	}
+}
+
+// UsageStatusAndTextAreThePolicy: a usage error ends with the policy's
+// UsageCode and prints its UsageText, or flag.Describe's text when it has
+// none, on standard error; the help keeps status 0.
+law UsageStatusAndTextAreThePolicy(r Request, g depotapi.Given, t string, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Policy{..Defaults(), UsageCode: status}
+	let p = Policy{..d, UsageText: func(f flag.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let answer = func(c Request) depotapi.Outcome { depotapi.OutcomeOf(r, g) }
+	let bad = []string{"--no such flag"}
+	let _ = Parse(bad, d) catch {
+	case err:
+		let help = runOver([]string{"--help"}, p, answer)
+		return runOver(bad, p, answer) == Output{Out: "", Err: api.OutLine(t), Code: status} && runOver(bad, d, answer) == Output{Out: "", Err: flag.Describe(err) + "\n", Code: status} && help.Code == 0 && help.Err == ""
+	}
+	false
+}

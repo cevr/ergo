@@ -215,11 +215,11 @@ func seededTurn(x int, i int) []llm.Message {
 	let id = "c\(i)"
 	match (x + i) % 3 {
 	case 0:
-		[]llm.Message{llm.Assistant{Text: "turn \(i)", Calls: []llm.Call{}}, llm.User{Text: "go on \(x % 97)"}}
+		[]llm.Message{llm.Assistant{Text: "turn \(i)", Calls: []llm.Call{}, Reasoning: llm.NoReasoning}, llm.User{Text: "go on \(x % 97)"}}
 	case 1:
-		[]llm.Message{llm.Assistant{Text: "", Calls: []llm.Call{llm.Call{Id: id, Name: "read", Arguments: "{\"path\":\"f\(i).txt\"}"}}}, llm.Result{CallId: id, Text: strings.Repeat("line \(i)\n", 1+(x+i)%5), Failed: false}}
+		[]llm.Message{llm.Assistant{Text: "", Calls: []llm.Call{llm.Call{Id: id, Name: "read", Arguments: "{\"path\":\"f\(i).txt\"}"}}, Reasoning: llm.NoReasoning}, llm.Result{CallId: id, Text: strings.Repeat("line \(i)\n", 1+(x+i)%5), Failed: false}}
 	case _:
-		[]llm.Message{llm.Assistant{Text: "two calls", Calls: []llm.Call{llm.Call{Id: id + "a", Name: "search", Arguments: "{\"query\":\"q\"}"}, llm.Call{Id: id + "b", Name: "read", Arguments: "{\"path\":\"g.txt\"}"}}}, llm.Result{CallId: id + "a", Text: "hit", Failed: false}, llm.Result{CallId: id + "b", Text: "body", Failed: (x+i)%2 == 0}}
+		[]llm.Message{llm.Assistant{Text: "two calls", Calls: []llm.Call{llm.Call{Id: id + "a", Name: "search", Arguments: "{\"query\":\"q\"}"}, llm.Call{Id: id + "b", Name: "read", Arguments: "{\"path\":\"g.txt\"}"}}, Reasoning: llm.NoReasoning}, llm.Result{CallId: id + "a", Text: "hit", Failed: false}, llm.Result{CallId: id + "b", Text: "body", Failed: (x+i)%2 == 0}}
 	}
 }
 

@@ -7,5 +7,5 @@
 unit exchange
 sizes 20000 120000
 args bench replay {n}
-control benchmarks/llm/testdata/control
-floor benchmarks/llm/testdata/floor
+control benchmarks/rivals/go/llm/control
+floor benchmarks/rivals/go/llm/floor

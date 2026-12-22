@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 int64_t ergo_sys_call6(int64_t n, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f);
+void ergo_stdout_flush(void); /* ergo_io.c: before a wait of the program */
 
 #if defined(__linux__) && defined(__x86_64__)
 enum {
@@ -118,6 +119,7 @@ int64_t ergo_exec_wait_pid_within(int64_t pid, int64_t timeout_ns, int64_t *out_
         WfTime ts = {remain / 1000000000, remain % 1000000000};
         WfPoll f = {(int32_t)pidfd, WF_POLLIN, 0};
         int64_t nf = pidfd >= 0 ? 1 : 0;
+        ergo_stdout_flush();
         int64_t pr = wf_sys(WF_X_PPOLL, pidfd >= 0 ? (int64_t)(uintptr_t)&f : 0, nf,
                             (int64_t)(uintptr_t)&ts, 0, 0);
         if (pr < 0 && pr != -WF_EINTR) {

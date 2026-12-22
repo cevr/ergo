@@ -3,6 +3,7 @@ import compiler/check/diag
 import compiler/check/load
 import compiler/check/task
 import compiler/driver
+import compiler/front
 import compiler/syntax
 import dense
 import fs
@@ -84,12 +85,13 @@ func derivingUnit(src string) load.Unit {
 // loads what it did without them. The Expander gets no extern rows (a
 // check hands it the program's, expandUnitRows).
 func ExpandUnit(u load.Unit, srcs []string, std string, mapped []load.Unit) Expanded needs fs.Files | Expander {
-	expandUnitRows(u, srcs, std, mapped, Map[string, load.ExternBody]{})
+	expandUnitRows(u, srcs, std, mapped, Map[string, load.ExternBody]{}, front.NoLocks())
 }
 
 // expandUnitRows is ExpandUnit handing the Expander rows, the program's
-// extern rows (load.StdExternRows, read once by the check).
-func expandUnitRows(u load.Unit, srcs []string, std string, mapped []load.Unit, rows Map[string, load.ExternBody]) Expanded needs fs.Files | Expander {
+// extern rows (load.StdExternRows, read once by the check), and finding
+// the modules of locks in the store.
+func expandUnitRows(u load.Unit, srcs []string, std string, mapped []load.Unit, rows Map[string, load.ExternBody], locks front.LockedModules) Expanded needs fs.Files | Expander {
 	if std == "" || !HasInlineDerive(u.Files) {
 		return Unexpanded(u, srcs)
 	}
@@ -101,7 +103,7 @@ func expandUnitRows(u load.Unit, srcs []string, std string, mapped []load.Unit, 
 		queue = queue.Concat(bind.Imports(m.Files))
 		held = held.Append(m.Path)
 	}
-	Expander.Expand(u, srcs, load.Imported(queue, held, load.ModuleOf(u.Dir), std), own, rows)
+	Expander.Expand(u, srcs, load.Imported(queue, held, load.ModuleIn(u.Dir, locks), std), own, rows)
 }
 
 // Expanded is a package after its inline derives are expanded: the unit

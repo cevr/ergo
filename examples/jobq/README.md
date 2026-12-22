@@ -28,13 +28,13 @@ The program is a module of packages (`ergo.mod`: `module jobq`), in the Go layou
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo build examples/jobq/cmd/jobq -o /tmp/jobq
 /tmp/jobq < examples/jobq/cases/basic/stdin
 /tmp/jobq -workers 4 -burst 1 -every-ms 50 -attempts 5 < examples/jobq/cases/basic/stdin
 /tmp/jobq -live < examples/jobq/cases/basic/stdin
 ./bin/ergo test examples/jobq/sched     # and jobs, limit, pool, cmd/jobq
-go run ./scripts/examples jobq
+./bin/ergo test ./examples/jobq/cmd/jobq --cases examples/jobq/cases
 ```
 
 ## Cases

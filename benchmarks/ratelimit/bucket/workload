@@ -6,5 +6,5 @@
 unit take
 sizes 200000 1200000
 args bench bucket {n}
-control benchmarks/ratelimit/testdata/control
-floor benchmarks/ratelimit/testdata/floor
+control benchmarks/rivals/go/ratelimit/control
+floor benchmarks/rivals/go/ratelimit/floor

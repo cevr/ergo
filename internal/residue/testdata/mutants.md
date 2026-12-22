@@ -54,6 +54,8 @@ Each applied by hand as above, 2026-11-12: all killed. Red at the base (19e38b73
 | --- | --- | --- |
 | `runtime/rt/trace.go identOf` unlisted (the line renamed); the runtime/v1-only scan of STD-sh lets it survive | TestUnsafeBodiesListed | `runtime/rt/trace.go identOf uses package unsafe and is not in …` |
 | `goPackageFile` reads testdata and `_`/`.` directories too | TestUnsafeBodiesListed | 270 uses flagged, the bindc fixtures' generated code among them |
+
+Known hole (2026-12-22): the filter skips `benchmarks/rivals/`, another module. A mutant that skips all of `benchmarks/` survives: no other Go file there names unsafe today, and no test holds it.
 # Private emission cache mutants (wf10 CACHE-bound)
 
 Judged by hand: the edit applied, `go test -count=1 -run TestTestsUseAPrivateErgoCache ./internal/residue` run, the file restored. The rule: no test process resolves the emission cache to the user's (docs/tooling.md, Emission cache bound).

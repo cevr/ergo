@@ -33,11 +33,11 @@ The program is a module of packages (`ergo.mod`: `module respd`), in the Go layo
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo build examples/respd/cmd/respd -o /tmp/respd
 /tmp/respd -at 1700000000 < examples/respd/cases/session/stdin
 ./bin/ergo test examples/respd/resp     # and store, memory
-go run ./scripts/examples respd
+./bin/ergo test ./examples/respd/cmd/respd --cases examples/respd/cases
 ```
 
 ## Cases

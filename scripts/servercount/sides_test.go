@@ -16,16 +16,14 @@ func needsBuild(t testing.TB) {
 	}
 }
 
-// TestSidesAnswerAsTheModel: the program, the control and the floor of
-// benchmarks/server/registry answer seeded mixed scripts (refusals
-// included, on one connection) and every route kind's script (over four
-// connections) with the model's status and body, so a receipt's three
-// sides serve the same answers. It builds Go because the property is about
-// the bytes three server binaries send over a socket, which no in-process
-// check of the lowered Go sees. Mutants servercount-control-listing-order
-// (the control lists the catalog in another order) and
-// servercount-floor-no-body-limit (the floor keeps a pin whose body is too long)
-// survive every other test. A failing seed replays with
+// TestSidesAnswerAsTheModel: the program of benchmarks/server/registry
+// answers seeded mixed scripts (refusals included, on one connection) and
+// every route kind's script (over four connections) with the model's status
+// and body. Its hand Go rivals are built and checked only where servercount
+// measures them: a wrong answer there refuses the receipt. It builds Go
+// because the property is about the bytes a server binary sends over a
+// socket, which no in-process check of the lowered Go sees. A failing seed
+// replays with
 // SERVERCOUNT_SEED=N go test -run TestSidesAnswerAsTheModel ./scripts/servercount.
 func TestSidesAnswerAsTheModel(t *testing.T) {
 	needsBuild(t)
@@ -38,7 +36,7 @@ func TestSidesAnswerAsTheModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sides, err := b.sides("benchmarks/server/registry")
+	program, _, err := b.program(filepath.Join("benchmarks", "server", "registry", "cmd", "registry"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,23 +48,21 @@ func TestSidesAnswerAsTheModel(t *testing.T) {
 		}
 		seeds = []uint64{seed}
 	}
-	for _, s := range sides {
-		check := func(tag string, script Script) {
-			got, err := serve(s.bin, work, s.name+"-"+tag, script, 4<<30, 0)
-			if err != nil {
-				t.Fatalf("%s %s: %v", s.name, tag, err)
-			}
-			if got.wrong != nil {
-				t.Errorf("%s %s: %v", s.name, tag, got.wrong)
-			} else if got.checked != script.Len() || got.run.Incomplete != "" {
-				t.Errorf("%s %s: %d of %d answers checked, run %q", s.name, tag, got.checked, script.Len(), got.run.Incomplete)
-			}
+	check := func(tag string, script Script) {
+		got, err := serve(program, work, "program-"+tag, script, 4<<30, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", tag, err)
 		}
-		for _, seed := range seeds {
-			check("mixed", MixedScript(seed, 300))
+		if got.wrong != nil {
+			t.Errorf("%s: %v", tag, got.wrong)
+		} else if got.checked != script.Len() || got.run.Incomplete != "" {
+			t.Errorf("%s: %d of %d answers checked, run %q", tag, got.checked, script.Len(), got.run.Incomplete)
 		}
-		for _, kind := range Kinds {
-			check(kind, KindScript(kind, 40, 4))
-		}
+	}
+	for _, seed := range seeds {
+		check("mixed", MixedScript(seed, 300))
+	}
+	for _, kind := range Kinds {
+		check(kind, KindScript(kind, 40, 4))
 	}
 }

@@ -24,6 +24,8 @@
       "killers": [
         "std/journal/file:law:FileIsMemory"
       ]
-    }
+    },
+    {"name":"journal-file-append-unchecked","origin":"wf10 DURABLE DUR-W1","file":"std/journal/file/file.ergo","from":"\t\t\tlet actual = kept.Get().Signals.Len()\n\t\t\tif actual != expected {","to":"\t\t\tlet actual = kept.Get().Signals.Len()\n\t\t\tif false {","rule":"A file journal's append under another count is Stale and writes nothing.","killers":["std/journal/file:law:FileIsMemory"]},
+    {"name":"journal-file-torn-line-read","origin":"wf10 DURABLE DUR-W1","file":"std/journal/file/file.ergo","from":"\t\tif !strings.HasSuffix(raw, \"\\n\") {\n\t\t\tbreak\n\t\t}\n\t\tn = n + 1\n\t\twhole","to":"\t\tn = n + 1\n\t\twhole","rule":"A file journal's Open drops a cut last line.","killers":["std/journal/file:law:FileIsMemory"]}
   ]
 }

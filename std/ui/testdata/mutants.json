@@ -5526,6 +5526,9 @@
       "killers": [
         "std/ui:law:HostKeepsAnswers"
       ]
-    }
+    },
+    {"name":"ui-slotkey-truncates-package","origin":"wf10 CALLSITE-PER-PACKAGE","file":"std/ui/frame.ergo","from":" | (np << 45) |","to":" | ((np & 63) << 45) |","rule":"UI packs both fields of a call site's identity without dropping the top bit of Pkg.","killers":["std/ui:law:SlotKeyKeepsSiteIdentity"]},
+    {"name":"ui-kept-group-sames-uncounted","origin":"wf10 batch-22 Q2","file":"std/ui/frame.ergo","from":"\tf.keptSames = f.keptSames + g.sames\n","to":"","rule":"Stats.Skipped counts the Sames inside a component group the pass writes again: their bodies did not run either.","killers":["examples:task-board"]},
+    {"name":"ui-render-view-fails","origin":"wf10 corpus H8a","file":"std/ui/frame.ergo","decl":"Render","from":"func Render[E comparable, S, R](f mut Frame[E], view func(f mut Frame[E], s S) needs R, s S) []Op[E] needs R {\n\tbegin(f)\n\tview(f, s)","to":"func Render[E comparable, S, R, F](f mut Frame[E], view func(f mut Frame[E], s S) fails F needs R, s S) []Op[E] fails F needs R {\n\tbegin(f)\n\ttry view(f, s)","rule":"Render takes a view with an empty failure row: a forgotten boundary is a compile error at the call (S108).","killers":["fixture:conformance/check/reject/std/ui-render-view-fails.ergo"]}
   ]
 }

@@ -1,6 +1,6 @@
 // measure.ts: instructions and heap bytes per event of plusthree's scenarios,
 // for the Ergo program (ergo/cmd/p3bench) and the hand-written Go control
-// (testdata/control). See README.md.
+// (benchmarks/rivals/go/machines/control). See README.md.
 //
 //   bun measure.ts <p3bench binary> <control binary> <out.json> [N]
 //

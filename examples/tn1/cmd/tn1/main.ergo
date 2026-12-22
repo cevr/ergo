@@ -1,228 +1,131 @@
-// tn1 runs TN1 networks (module ergo.dev/tn1) on feature records, writes
-// the conformance vectors other engines must reproduce, and scores a
-// network against a labelled suite.
+// tn1 is the command line of ergo.dev/tn1's Api, generated from it
+// (modules/tn1/api/apicli): the weights files of the small ternary network
+// and its findings over feature records.
 //
-//	tn1 gen control                     the narration control's weights
-//	tn1 gen control-stop                the same, reading `words stop`
-//	tn1 gen seeded SEED D F K H         a seeded network of that shape
-//	tn1 id WEIGHTS                      the model id (SHA-256 of the packed weights)
-//	tn1 run WEIGHTS RECORD              the findings: LINE SCORE PERMILLE
-//	tn1 vectors DIR                     the findings of DIR/nets/*.tn1 on DIR/records/*.record
-//	tn1 score WEIGHTS RECORDS EXPECTED [train|holdout]
-//	                                    the network on a suite's records; exit 1 below the bar
-//	tn1 probe TRAIN CALIBRATION HOLDOUT the narration probe: a network fitted on TRAIN, its
-//	                                    threshold on CALIBRATION, scored on HOLDOUT (rows files)
+//	tn1 control                             the narration control's weights
+//	tn1 control-stop                        the same, function words left out
+//	tn1 seeded SEED WIDTH FILTERS TAPS HIDDEN
+//	                                        a seeded network's weights (a SEED below 0: seeded -- -7 …)
+//	tn1 id WEIGHTS                          the model id
+//	tn1 run WEIGHTS RECORD                  the findings: LINE SCORE PERMILLE
+//	tn1 vectors DIR                         the conformance vectors' findings
+//	tn1 score --bar train|holdout WEIGHTS RECORDS EXPECTED
+//	                                        a labelled suite; exit 1 below the bar
+//	tn1 probe TRAIN CALIBRATION HOLDOUT     the narration probe
 //
-// A record is made by a host's parser (Ergo's: go run ./scripts/tn1record);
-// this program never reads source.
+// What stays here is the binary's policy, the text of each value and of
+// each failure, and the context, which chooses the host's files.
 
+import ergoapi api
 import ergo.dev/tn1
+import ergo.dev/tn1/api
+import ergo.dev/tn1/api/apiapi
+import ergo.dev/tn1/api/apicli
+import ergo.dev/tn1/suite
 import fs
 import io
+import option
 import os
-import strconv
 import strings
-import tn1/suite
 
-// Usage is the text of a usage failure.
-let Usage = "usage: tn1 gen control | tn1 gen control-stop | tn1 gen seeded SEED D F K H | tn1 id WEIGHTS | tn1 run WEIGHTS RECORD | tn1 vectors DIR | tn1 score WEIGHTS RECORDS EXPECTED [train|holdout] | tn1 probe TRAIN CALIBRATION HOLDOUT"
-
-type GenControl {}
-type GenControlStop {}
-type GenSeeded { Seed int, D int, F int, K int, H int }
-type Identify { Weights string }
-type RunOne { Weights string, Record string }
-type Vectors { Dir string }
-type Score { Weights string, Records string, Expected string, Bar suite.Bar }
-type Probe { Train string, Calibration string, Holdout string }
-type Command = GenControl | GenControlStop | GenSeeded | Identify | RunOne | Vectors | Score | Probe
-
-func usage() os.Exit { os.Exit{Code: 2, Message: Usage} }
-
-func count(s string) int fails os.Exit {
-	strconv.Atoi(s) catch {
-	case strconv.Malformed, strconv.OutOfRange:
-		return os.Exit{Code: 2, Message: "tn1: \(strconv.Quote(s)) is not a number\n\(Usage)"}
-	}
+// scored is the report of a scored network.
+func scored(s api.Scored) string {
+	"weights \(s.Weights): D=\(s.D) F=\(s.F) K=\(s.K) H=\(s.H), \(s.Packed) bytes packed, model \(s.Model)\n" + suite.Report(s.Result, s.Bar)
 }
 
-// Parse is the command of args.
-func Parse(args []string) Command fails os.Exit {
-	if args.Len() == 2 && args[0] == "gen" && args[1] == "control" {
-		return GenControl
-	}
-	if args.Len() == 2 && args[0] == "gen" && args[1] == "control-stop" {
-		return GenControlStop
-	}
-	if args.Len() == 7 && args[0] == "gen" && args[1] == "seeded" {
-		return GenSeeded{Seed: try count(args[2]), D: try count(args[3]), F: try count(args[4]), K: try count(args[5]), H: try count(args[6])}
-	}
-	if args.Len() == 2 && args[0] == "id" {
-		return Identify{Weights: args[1]}
-	}
-	if args.Len() == 3 && args[0] == "run" {
-		return RunOne{Weights: args[1], Record: args[2]}
-	}
-	if args.Len() == 2 && args[0] == "vectors" {
-		return Vectors{Dir: args[1]}
-	}
-	if (args.Len() == 4 || args.Len() == 5) && args[0] == "score" {
-		let mut bar suite.Bar = suite.Train
-		if args.Len() == 5 {
-			match args[4] {
-			case "train":
-				bar = suite.Train
-			case "holdout":
-				bar = suite.Holdout
-			case _:
-				return usage()
-			}
-		}
-		return Score{Weights: args[1], Records: args[2], Expected: args[3], Bar: bar}
-	}
-	if args.Len() == 4 && args[0] == "probe" {
-		return Probe{Train: args[1], Calibration: args[2], Holdout: args[3]}
-	}
-	return usage()
-}
-
-// read is the text of the file at path.
-func read(path string) string fails os.Exit needs fs.Files {
-	fs.Files.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return os.Exit{Code: 1, Message: "tn1: cannot read \(path)"}
-	}
-}
-
-// named is the files of dir whose names end in suffix, in name order.
-func named(dir string, suffix string) []tn1.Named fails os.Exit needs fs.Files {
-	let names = fs.Files.ReadDir(dir) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return os.Exit{Code: 1, Message: "tn1: cannot read the folder \(dir)"}
-	}
-	let mut out = []tn1.Named{}
-	for name in names {
-		if strings.HasSuffix(name, suffix) {
-			out = out.Append(tn1.Named{Name: name, Text: try read(dir + "/" + name)})
-		}
-	}
-	if out.Len() == 0 {
-		return os.Exit{Code: 1, Message: "tn1: \(dir) holds no \(suffix) file"}
-	}
-	out
-}
-
-func net(path string) tn1.Net fails os.Exit needs fs.Files {
-	tn1.ParseNet(try read(path)) catch {
-	case tn1.Malformed as m:
-		return os.Exit{Code: 1, Message: "tn1: \(path):\(m.Line): \(m.Reason)"}
-	}
-}
-
-// rows is the rows file at path.
-func rows(path string) []tn1.Row fails os.Exit needs fs.Files {
-	tn1.ParseRows(try read(path)) catch {
-	case tn1.BadRow as b:
-		return os.Exit{Code: 1, Message: "tn1: \(path):\(b.Line): \(b.Reason)"}
-	}
-}
-
-func badRow(b tn1.BadRow) os.Exit { os.Exit{Code: 1, Message: "tn1: row \(b.Line): \(b.Reason)"} }
-
-// probe is the narration probe's report.
-func probe(p Probe) string fails tn1.BadRow | os.Exit needs fs.Files {
-	let train = try rows(p.Train)
-	let calibration = try rows(p.Calibration)
-	let holdout = try rows(p.Holdout)
-	let n = tn1.ParseNet(try tn1.Fit(train, calibration)) catch {
-	case tn1.Malformed as m:
-		return os.Exit{Code: 1, Message: "tn1: the fitted weights:\(m.Line): \(m.Reason)"}
-	}
-	let control = tn1.ParseNet(tn1.NarrationControlStop()) catch {
-	case tn1.Malformed as m:
-		return os.Exit{Code: 1, Message: "tn1: the control:\(m.Line): \(m.Reason)"}
-	}
-	let raw = tn1.ParseNet(try tn1.FitUncalibrated(train)) catch {
-	case tn1.Malformed as m:
-		return os.Exit{Code: 1, Message: "tn1: the uncalibrated weights:\(m.Line): \(m.Reason)"}
-	}
-	let model = try tn1.Probe(n, holdout)
-	let baseline = try tn1.Lexical(holdout)
+// probed is the narration probe's report.
+func probed(p api.Probed) string {
 	let mut out = strings.NewBuilder()
-	out.WriteString("model \(tn1.ID(n)): \(tn1.Packed(n).Len()) bytes packed, budget \(tn1.Budget)\n")
-	out.WriteString(suite.ConfusionLine("fitted", "train", try tn1.Probe(n, train)))
-	out.WriteString(suite.ConfusionLine("fitted", "calibration", try tn1.Probe(n, calibration)))
-	out.WriteString(suite.ConfusionLine("fitted", "holdout", model))
-	out.WriteString(suite.ConfusionLine("uncalibrated", "train", try tn1.Probe(raw, train)))
-	out.WriteString(suite.ConfusionLine("uncalibrated", "holdout", try tn1.Probe(raw, holdout)))
-	out.WriteString(suite.ConfusionLine("lexical", "holdout", baseline))
-	out.WriteString(suite.ConfusionLine("control-stop", "holdout", try tn1.Probe(control, holdout)))
-	if suite.ProbePasses(model, baseline) {
-		out.WriteString("verdict PASS\n")
-	} else {
-		out.WriteString("verdict REFUTED:\(suite.Shortfall(model, baseline))\n")
+	out.WriteString("model \(p.Model): \(p.Packed) bytes packed, budget \(tn1.Budget)\n")
+	for c in p.Counts {
+		out.WriteString(suite.ConfusionLine(c.Rule, c.Split, c.Confusion))
 	}
+	out.WriteString(if p.Passes { "verdict PASS" } else { "verdict REFUTED:\(p.Shortfall)" })
 	out.String()
 }
 
-func bad(b tn1.BadFile) os.Exit { os.Exit{Code: 1, Message: "tn1: \(b.Name):\(b.Line): \(b.Reason)"} }
-
-// Run is what the command writes.
-func Run(c Command) string fails os.Exit needs fs.Files {
-	match c {
-	case GenControl:
-		tn1.NarrationControl()
-	case GenControlStop:
-		tn1.NarrationControlStop()
-	case GenSeeded as g:
-		tn1.Seeded(g.Seed, g.D, g.F, g.K, g.H)
-	case Identify as i:
-		tn1.ID(try net(i.Weights)) + "\n"
-	case RunOne as r:
-		let n = try net(r.Weights)
-		let record = tn1.ParseRecord(try read(r.Record)) catch {
-		case tn1.Malformed as m:
-			return os.Exit{Code: 1, Message: "tn1: \(r.Record):\(m.Line): \(m.Reason)"}
-		}
+// text is a value as the terminal shows it; the command line ends it with
+// a newline.
+func text(r apiapi.Reply) string {
+	let shown = match r {
+	case apiapi.ControlReply as c:
+		c.Value
+	case apiapi.ControlStopReply as c:
+		c.Value
+	case apiapi.SeededReply as s:
+		s.Value
+	case apiapi.IdReply as i:
+		i.Value
+	case apiapi.RunReply as f:
 		let mut out = strings.NewBuilder()
-		for f in tn1.Run(n, record) {
-			out.WriteString("\(f.Line) \(f.Score) \(f.Permille)\n")
+		for l in f.Value {
+			out.WriteString("\(l.Line) \(l.Score) \(l.Permille)\n")
 		}
 		out.String()
-	case Vectors as v:
-		let records = try named(v.Dir+"/records", ".record")
-		let nets = try named(v.Dir+"/nets", ".tn1")
-		tn1.Expected(records, nets) catch {
-		case tn1.BadFile as b:
-			return bad(b)
-		}
-	case Score as s:
-		let n = try net(s.Weights)
-		let want = suite.ParseExpected(try read(s.Expected)) catch {
-		case suite.BadLabel as b:
-			return os.Exit{Code: 1, Message: "tn1: \(s.Expected):\(b.Line): \(b.Reason)"}
-		}
-		let r = suite.Score(n, try named(s.Records, ".record"), want) catch {
-		case tn1.BadFile as b:
-			return bad(b)
-		}
-		let head = "weights \(s.Weights): D=\(n.D) F=\(n.F) K=\(n.K) H=\(n.H), \(tn1.Packed(n).Len()) bytes packed, model \(tn1.ID(n))\n"
-		if !suite.Passes(r, s.Bar) {
-			return os.Exit{Code: 1, Message: strings.TrimSuffix(head+suite.Report(r, s.Bar), "\n")}
-		}
-		head + suite.Report(r, s.Bar)
-	case Probe as p:
-		probe(p) catch {
-		case tn1.BadRow as b:
-			return badRow(b)
-		case os.Exit as e:
-			return e
-		}
+	case apiapi.VectorsReply as v:
+		v.Value
+	case apiapi.ScoreReply as s:
+		scored(s.Value)
+	case apiapi.ProbeReply as p:
+		probed(p.Value)
+	}
+	strings.TrimSuffix(shown, "\n")
+}
+
+// said is a failure as the terminal shows it.
+func said(f apiapi.Failure) string {
+	match f {
+	case apiapi.Unreadable as u:
+		if u.E.Folder { "tn1: cannot read the folder \(u.E.Path)" } else { "tn1: cannot read \(u.E.Path)" }
+	case apiapi.NoFiles as n:
+		"tn1: \(n.E.Dir) holds no \(n.E.Suffix) file"
+	case apiapi.BadFile as b:
+		"tn1: \(b.E.Name):\(b.E.Line): \(b.E.Reason)"
+	case apiapi.BadRow as b:
+		"tn1: row \(b.E.Line): \(b.E.Reason)"
+	case apiapi.BelowBar as b:
+		scored(b.E.Scored)
 	}
 }
 
-func main() fails os.Exit needs os.Ambient {
-	let c = try Parse(os.NewHost().Args())
-	let out = try with context { fs.Files: fs.NewHost() } { Run(c) }
-	with context { io.Stdout: io.NewHost() } { io.Stdout.Print(out) }
+func policy() apicli.Policy {
+	apicli.Policy{..apicli.Defaults(), Text: func(r apiapi.Reply) option.Option[string] { option.Some[string]{text(r)} }}
+}
+
+// refused is a command line that names no call: what is wrong with it, and
+// how to write a number below 0, which the reader takes for a flag. The
+// help is as it is.
+func refused(o apicli.Output) apicli.Output {
+	if o.Code == 0 {
+		return o
+	}
+	apicli.Output{..o, Err: o.Err + "a number below 0 goes after --: tn1 seeded -- -7 2 1 2 2; tn1 --help lists the commands"}
+}
+
+// answer is what args print: the generated command line's output, with a
+// failure as said unless --json asks for its wire form.
+func answer(args []string) apicli.Output needs api.Api {
+	let g = ergoapi.GlobalsOf(args)
+	let r = apicli.Parse(g.Rest) catch {
+	case err:
+		return refused(ergoapi.Refused(err))
+	}
+	let o = apiapi.Call(r)
+	match o {
+	case apiapi.Rejected as f:
+		if g.JSON { apicli.Show(o, true, policy()) } else { apicli.Output{Out: "", Err: said(f.Failure), Code: policy().Code(f.Failure)} }
+	case apiapi.Done:
+		apicli.Show(o, g.JSON, policy())
+	}
+}
+
+// main answers the command line on the Engine over the host's files.
+func main() fails os.Exit needs io.Console | os.Ambient {
+	let args = os.NewHost().Args()
+	let engine = with context { fs.Files: fs.NewHost() } { api.New() }
+	let o = with context { api.Api: engine } { answer(args) }
+	if o.Out != "" {
+		io.Console.Println(strings.TrimSuffix(o.Out, "\n"))
+	}
+	try ergoapi.ExitOf(o)
 }

@@ -112,6 +112,18 @@
       "killers": [
         "examples/orchestrate/server:MCPHTTPInMemorySSEPushAndEndpoints"
       ]
+    },
+    {
+      "name": "orch-ex-server-rpc-mounted-elsewhere",
+      "origin": "wf10 MODULE-ORCHESTRATE-API-HAS-ITS-RPC-TRANSPORT-AND-A-BINARY-FOR-EACH",
+      "file": "examples/orchestrate/cmd/orchestrate-server/main.ergo",
+      "decl": "Route",
+      "from": "rpc.Answer(r, \"/rpc\", orchestraterpc.Handle)",
+      "to": "rpc.Answer(r, \"/\", orchestraterpc.Handle)",
+      "rule": "orchestrate-server serves the Api's generated Effect RPC server at /rpc.",
+      "killers": [
+        "examples/orchestrate/cmd/orchestrate-server:law:RouteServesTheProject"
+      ]
     }
   ]
 }

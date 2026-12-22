@@ -1,0 +1,615 @@
+import json
+import jsonschema
+import option
+import rpc
+import scope
+import sync
+import depot/depot
+
+// Request is one call of depot.Depot: a variant per operation, whose fields
+// are the operation's parameters. It is the request every transport carries.
+type Request = FetchRequest{Spec string, How depot.FetchHow} | ListRequest{How depot.ListHow} | RemoveRequest{Spec string} | CleanRequest{How depot.CleanHow} | PathRequest{Spec string} | TuneRequest{How depot.TuneHow, Order depot.Order, At option.Option[depot.Order]}
+
+// Op is an operation of depot.Depot: what a policy matches on.
+type Op = FetchOp{} | ListOp{} | RemoveOp{} | CleanOp{} | PathOp{} | TuneOp{}
+
+// Reply is the value of an operation: a variant per operation.
+type Reply = FetchReply{Value depot.Entry} | ListReply{Value []depot.Entry} | RemoveReply{Value depot.Entry} | CleanReply{Value []depot.Entry} | PathReply{Value string} | TuneReply{Value int}
+
+// Failure is a failure of an operation: a variant per failure type of
+// any row, named like the type (its JSON tag).
+type Failure = BadSpec{E depot.BadSpec} | NotCached{E depot.NotCached} | NothingChosen{E depot.NothingChosen}
+
+// Outcome is what one call ends in: its operation's value or one of
+// its failures.
+type Outcome = Done{Reply Reply} | Rejected{Failure Failure}
+
+// OpOf is the operation r calls.
+func OpOf(r Request) Op {
+	match r {
+	case FetchRequest:
+		FetchOp
+	case ListRequest:
+		ListOp
+	case RemoveRequest:
+		RemoveOp
+	case CleanRequest:
+		CleanOp
+	case PathRequest:
+		PathOp
+	case TuneRequest:
+		TuneOp
+	}
+}
+
+// Name is op's name on every transport: the operation's, in kebab case.
+func Name(op Op) string {
+	match op {
+	case FetchOp:
+		"fetch"
+	case ListOp:
+		"list"
+	case RemoveOp:
+		"remove"
+	case CleanOp:
+		"clean"
+	case PathOp:
+		"path"
+	case TuneOp:
+		"tune"
+	}
+}
+
+// Doc is what op does: its doc comment, or its signature.
+func Doc(op Op) string {
+	match op {
+	case FetchOp:
+		"Fetch caches the source of a package and answers where it is."
+	case ListOp:
+		"List is the cached packages."
+	case RemoveOp:
+		"Remove drops a package from the cache and answers what it was."
+	case CleanOp:
+		"Clean drops the cached packages chosen by age, size or all."
+	case PathOp:
+		"Path is where a cached package is."
+	case TuneOp:
+		"Tune sets the cache's knobs."
+	}
+}
+
+// Schema is the JSON schema of op's arguments: an object whose keys are
+// its parameters' JSON keys, or the fields of its one record parameter.
+func Schema(op Op) json.Value {
+	match op {
+	case FetchOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"spec\":{\"type\":\"string\"},\"how\":{\"type\":\"object\",\"properties\":{\"force\":{\"type\":\"boolean\",\"description\":\"Force re-fetches: the cached copy is removed first.\"}},\"required\":[\"force\"],\"description\":\"FetchHow is how a fetch treats a cached copy.\"}},\"required\":[\"spec\",\"how\"]}")
+	case ListOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"registry\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\",\"description\":\"Registry is where a package comes from. Its word is its wire word on every surface: github, not git-hub.\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Registry keeps one registry's packages; none keeps all.\"},\"sort\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Date\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Size\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Name\"}},\"required\":[\"_tag\"]}],\"description\":\"Sort orders the list.\"},\"kind\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Date\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Size\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Name\"}},\"required\":[\"_tag\"]}],\"description\":\"Order is how List orders the cached packages.\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"}},\"required\":[\"registry\",\"sort\",\"kind\"],\"description\":\"ListHow narrows and orders a list.\"}")
+	case RemoveOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"spec\":{\"type\":\"string\"}},\"required\":[\"spec\"]}")
+	case CleanOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"all\":{\"type\":\"boolean\",\"description\":\"All removes every cached package.\"},\"days\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Days removes those not used in that many days.\"},\"maxSize\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"},\"dryRun\":{\"type\":\"boolean\",\"description\":\"DryRun removes nothing and answers what would go.\"}},\"required\":[\"all\",\"days\",\"maxSize\",\"dryRun\"],\"description\":\"CleanHow picks the cached packages a clean removes.\"}")
+	case PathOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"spec\":{\"type\":\"string\"}},\"required\":[\"spec\"]}")
+	case TuneOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"how\":{\"type\":\"object\",\"properties\":{\"json\":{\"type\":\"boolean\"},\"yes\":{\"type\":\"string\"},\"from\":{\"type\":\"string\",\"description\":\"Registry is where a package comes from. Its word is its wire word on every surface: github, not git-hub.\"},\"channel\":{\"type\":\"string\",\"description\":\"Channel is a release channel.\"},\"tries\":{\"type\":\"integer\"},\"weight\":{\"type\":\"integer\"},\"ratio\":{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"size\":{\"type\":\"integer\"},\"unit\":{\"type\":\"string\"}},\"required\":[\"size\",\"unit\"],\"description\":\"Limit is a size and the unit it is in.\"}},\"only\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\",\"description\":\"Channel is a release channel.\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"},\"until\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"object\",\"properties\":{\"size\":{\"type\":\"integer\"},\"unit\":{\"type\":\"string\"}},\"required\":[\"size\",\"unit\"],\"description\":\"Limit is a size and the unit it is in.\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}},\"required\":[\"json\",\"yes\",\"from\",\"channel\",\"tries\",\"weight\",\"ratio\",\"only\",\"until\",\"limit\",\"tags\"],\"description\":\"TuneHow has a field of every other form a flag takes, and a json and a yes of its own.\"},\"order\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Date\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Size\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Name\"}},\"required\":[\"_tag\"]}],\"description\":\"Order is how List orders the cached packages.\"},\"at\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Date\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Size\"}},\"required\":[\"_tag\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Name\"}},\"required\":[\"_tag\"]}],\"description\":\"Order is how List orders the cached packages.\"}},\"required\":[\"_tag\",\"value\"],\"description\":\"Some holds the present value of an Option.\"},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"],\"description\":\"None represents the absence of a value in an Option.\"}],\"description\":\"Option is a value that may be absent.\"}},\"required\":[\"how\",\"order\",\"at\"]}")
+	}
+}
+
+// ReplySchema is the JSON schema of op's reply: the value of its done
+// Outcome, null for an operation with no value.
+func ReplySchema(op Op) json.Value {
+	match op {
+	case FetchOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"spec\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"spec\",\"path\"],\"description\":\"Entry is a cached package.\"}")
+	case ListOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"spec\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"spec\",\"path\"],\"description\":\"Entry is a cached package.\"}}")
+	case RemoveOp:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"spec\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"spec\",\"path\"],\"description\":\"Entry is a cached package.\"}")
+	case CleanOp:
+		json.Literal("{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"spec\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"spec\",\"path\"],\"description\":\"Entry is a cached package.\"}}")
+	case PathOp:
+		json.Literal("{\"type\":\"string\"}")
+	case TuneOp:
+		json.Literal("{\"type\":\"integer\"}")
+	}
+}
+
+// FailureSchema is the JSON schema of f's wire JSON form: the tagged
+// object every transport writes a record failure as, or the union value
+// its variants write. NoFailure conforms to nothing.
+func FailureSchema(f Failure) json.Value {
+	match f {
+	case BadSpec:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"BadSpec\"},\"spec\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"spec\"],\"description\":\"BadSpec is a text that names no package.\"}")
+	case NotCached:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NotCached\"},\"spec\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"spec\"],\"description\":\"NotCached is a package the cache does not hold.\"}")
+	case NothingChosen:
+		json.Literal("{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"NothingChosen\"}},\"required\":[\"_tag\"],\"description\":\"NothingChosen is a clean that chooses nothing.\"}")
+	}
+}
+
+// Call answers r on the bound depot.Depot: the operation's value as its
+// Reply, or its typed failure as its Failure. It fails nothing.
+func Call(r Request) Outcome needs depot.Depot {
+	match r {
+	case FetchRequest as x:
+		let v = depot.Depot.Fetch(x.Spec, x.How) catch {
+		case depot.BadSpec as e:
+			return Rejected{Failure: BadSpec{E: e}}
+		}
+		Done{Reply: FetchReply{Value: v}}
+	case ListRequest as x:
+		let v = depot.Depot.List(x.How)
+		Done{Reply: ListReply{Value: v}}
+	case RemoveRequest as x:
+		let v = depot.Depot.Remove(x.Spec) catch {
+		case depot.BadSpec as e:
+			return Rejected{Failure: BadSpec{E: e}}
+		case depot.NotCached as e:
+			return Rejected{Failure: NotCached{E: e}}
+		}
+		Done{Reply: RemoveReply{Value: v}}
+	case CleanRequest as x:
+		let v = depot.Depot.Clean(x.How) catch {
+		case depot.NothingChosen as e:
+			return Rejected{Failure: NothingChosen{E: e}}
+		}
+		Done{Reply: CleanReply{Value: v}}
+	case PathRequest as x:
+		let v = depot.Depot.Path(x.Spec) catch {
+		case depot.BadSpec as e:
+			return Rejected{Failure: BadSpec{E: e}}
+		case depot.NotCached as e:
+			return Rejected{Failure: NotCached{E: e}}
+		}
+		Done{Reply: PathReply{Value: v}}
+	case TuneRequest as x:
+		let v = depot.Depot.Tune(x.How, x.Order, x.At)
+		Done{Reply: TuneReply{Value: v}}
+	}
+}
+
+// Client provides depot.Depot by invoking typed per-operation handlers directly:
+// a direct call returns its exact value or declared failure row with no Outcome boxing.
+type Client { opFetch func(string, depot.FetchHow) depot.Entry fails depot.BadSpec, opList func(depot.ListHow) []depot.Entry, opRemove func(string) depot.Entry fails depot.BadSpec | depot.NotCached, opClean func(depot.CleanHow) []depot.Entry fails depot.NothingChosen, opPath func(string) string fails depot.BadSpec | depot.NotCached, opTune func(depot.TuneHow, depot.Order, option.Option[depot.Order]) int } implements depot.Depot
+
+// NewClient is the depot.Depot that invokes inner directly per operation.
+func NewClient(inner depot.Depot) Client {
+	Client{
+		opFetch:  func(spec string, how depot.FetchHow) depot.Entry fails depot.BadSpec { try inner.Fetch(spec, how) },
+		opList:   func(how depot.ListHow) []depot.Entry { inner.List(how) },
+		opRemove: func(spec string) depot.Entry fails depot.BadSpec | depot.NotCached { try inner.Remove(spec) },
+		opClean:  func(how depot.CleanHow) []depot.Entry fails depot.NothingChosen { try inner.Clean(how) },
+		opPath:   func(spec string) string fails depot.BadSpec | depot.NotCached { try inner.Path(spec) },
+		opTune:   func(how depot.TuneHow, order depot.Order, at option.Option[depot.Order]) int { inner.Tune(how, order, at) },
+	}
+}
+
+// ClientInForce is the depot.Depot that invokes the provider currently in force.
+func ClientInForce() Client needs depot.Depot {
+	let held = scope.InForce[depot.Depot]()
+	Client{
+		opFetch:  func(spec string, how depot.FetchHow) depot.Entry fails depot.BadSpec { with held { try depot.Depot.Fetch(spec, how) } },
+		opList:   func(how depot.ListHow) []depot.Entry { with held { depot.Depot.List(how) } },
+		opRemove: func(spec string) depot.Entry fails depot.BadSpec | depot.NotCached { with held { try depot.Depot.Remove(spec) } },
+		opClean:  func(how depot.CleanHow) []depot.Entry fails depot.NothingChosen { with held { try depot.Depot.Clean(how) } },
+		opPath:   func(spec string) string fails depot.BadSpec | depot.NotCached { with held { try depot.Depot.Path(spec) } },
+		opTune:   func(how depot.TuneHow, order depot.Order, at option.Option[depot.Order]) int { with held { depot.Depot.Tune(how, order, at) } },
+	}
+}
+
+// Fetch invokes depot.Depot's Fetch directly.
+func Fetch(client Client, spec string, how depot.FetchHow) depot.Entry fails depot.BadSpec {
+	try client.opFetch(spec, how)
+}
+
+// List invokes depot.Depot's List directly.
+func List(client Client, how depot.ListHow) []depot.Entry {
+	client.opList(how)
+}
+
+// Remove invokes depot.Depot's Remove directly.
+func Remove(client Client, spec string) depot.Entry fails depot.BadSpec | depot.NotCached {
+	try client.opRemove(spec)
+}
+
+// Clean invokes depot.Depot's Clean directly.
+func Clean(client Client, how depot.CleanHow) []depot.Entry fails depot.NothingChosen {
+	try client.opClean(how)
+}
+
+// Path invokes depot.Depot's Path directly.
+func Path(client Client, spec string) string fails depot.BadSpec | depot.NotCached {
+	try client.opPath(spec)
+}
+
+// Tune invokes depot.Depot's Tune directly.
+func Tune(client Client, how depot.TuneHow, order depot.Order, at option.Option[depot.Order]) int {
+	client.opTune(how, order, at)
+}
+
+// CheckedClient carries erased depot.Depot requests over send and validates each
+// Outcome against the requested operation, failing rpc.Transport on a
+// sibling reply or a failure outside the operation's row.
+type CheckedClient { send func(r Request) Outcome fails rpc.Transport }
+
+// NewCheckedClient is the CheckedClient that send answers.
+func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send: send} }
+
+// FetchChecked sends depot.Depot's Fetch over send and validates its Outcome.
+func FetchChecked(client CheckedClient, spec string, how depot.FetchHow) depot.Entry fails depot.BadSpec | rpc.Transport {
+	match try client.send(FetchRequest{Spec: spec, How: how}) {
+	case Done as done:
+		match done.Reply {
+		case FetchReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "depotapi: Fetch was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case BadSpec as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "depotapi: Fetch was answered with a failure outside its row"}
+		}
+	}
+}
+
+// ListChecked sends depot.Depot's List over send and validates its Outcome.
+func ListChecked(client CheckedClient, how depot.ListHow) []depot.Entry fails rpc.Transport {
+	match try client.send(ListRequest{How: how}) {
+	case Done as done:
+		match done.Reply {
+		case ListReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "depotapi: List was answered with the value of another operation"}
+		}
+	case Rejected:
+		return rpc.Transport{Reason: "depotapi: List was answered with a failure outside its row"}
+	}
+}
+
+// RemoveChecked sends depot.Depot's Remove over send and validates its Outcome.
+func RemoveChecked(client CheckedClient, spec string) depot.Entry fails depot.BadSpec | depot.NotCached | rpc.Transport {
+	match try client.send(RemoveRequest{Spec: spec}) {
+	case Done as done:
+		match done.Reply {
+		case RemoveReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "depotapi: Remove was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case BadSpec as failure:
+			return failure.E
+		case NotCached as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "depotapi: Remove was answered with a failure outside its row"}
+		}
+	}
+}
+
+// CleanChecked sends depot.Depot's Clean over send and validates its Outcome.
+func CleanChecked(client CheckedClient, how depot.CleanHow) []depot.Entry fails depot.NothingChosen | rpc.Transport {
+	match try client.send(CleanRequest{How: how}) {
+	case Done as done:
+		match done.Reply {
+		case CleanReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "depotapi: Clean was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case NothingChosen as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "depotapi: Clean was answered with a failure outside its row"}
+		}
+	}
+}
+
+// PathChecked sends depot.Depot's Path over send and validates its Outcome.
+func PathChecked(client CheckedClient, spec string) string fails depot.BadSpec | depot.NotCached | rpc.Transport {
+	match try client.send(PathRequest{Spec: spec}) {
+	case Done as done:
+		match done.Reply {
+		case PathReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "depotapi: Path was answered with the value of another operation"}
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case BadSpec as failure:
+			return failure.E
+		case NotCached as failure:
+			return failure.E
+		case _:
+			return rpc.Transport{Reason: "depotapi: Path was answered with a failure outside its row"}
+		}
+	}
+}
+
+// TuneChecked sends depot.Depot's Tune over send and validates its Outcome.
+func TuneChecked(client CheckedClient, how depot.TuneHow, order depot.Order, at option.Option[depot.Order]) int fails rpc.Transport {
+	match try client.send(TuneRequest{How: how, Order: order, At: at}) {
+	case Done as done:
+		match done.Reply {
+		case TuneReply as reply:
+			reply.Value
+		case _:
+			return rpc.Transport{Reason: "depotapi: Tune was answered with the value of another operation"}
+		}
+	case Rejected:
+		return rpc.Transport{Reason: "depotapi: Tune was answered with a failure outside its row"}
+	}
+}
+
+// Values holds a value of each operation's value type, so a law can
+// answer any operation.
+type Values { Fetch depot.Entry, List []depot.Entry, Remove depot.Entry, Clean []depot.Entry, Path string, Tune int }
+
+func inRow(op Op, f Failure) bool {
+	match op {
+	case FetchOp:
+		match f {
+		case BadSpec:
+			true
+		case _:
+			false
+		}
+	case RemoveOp:
+		match f {
+		case BadSpec, NotCached:
+			true
+		case _:
+			false
+		}
+	case CleanOp:
+		match f {
+		case NothingChosen:
+			true
+		case _:
+			false
+		}
+	case PathOp:
+		match f {
+		case BadSpec, NotCached:
+			true
+		case _:
+			false
+		}
+	case ListOp, TuneOp:
+		false
+	}
+}
+
+// Given is what a law gives a call: a value of each operation's value
+// type, a failure, and whether the call fails with it.
+type Given { Values Values, Failure Failure, Failing bool }
+
+// OutcomeOf is the Outcome g gives r: its failure when g fails and the
+// failure is in the row of r's operation, else the operation's value
+// from g. It is always an Outcome r's operation can have.
+func OutcomeOf(r Request, g Given) Outcome {
+	if g.Failing && inRow(OpOf(r), g.Failure) {
+		return Rejected{Failure: g.Failure}
+	}
+	match r {
+	case FetchRequest:
+		Done{Reply: FetchReply{Value: g.Values.Fetch}}
+	case ListRequest:
+		Done{Reply: ListReply{Value: g.Values.List}}
+	case RemoveRequest:
+		Done{Reply: RemoveReply{Value: g.Values.Remove}}
+	case CleanRequest:
+		Done{Reply: CleanReply{Value: g.Values.Clean}}
+	case PathRequest:
+		Done{Reply: PathReply{Value: g.Values.Path}}
+	case TuneRequest:
+		Done{Reply: TuneReply{Value: g.Values.Tune}}
+	}
+}
+
+func scripted(g Given, sent sync.Ref[[]Request]) Client {
+	Client{
+		opFetch: func(spec string, how depot.FetchHow) depot.Entry fails depot.BadSpec {
+			sent.Update(func(rs []Request) []Request { rs.Append(FetchRequest{Spec: spec, How: how}) })
+			if g.Failing {
+				match g.Failure {
+				case BadSpec as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Fetch
+		},
+		opList: func(how depot.ListHow) []depot.Entry {
+			sent.Update(func(rs []Request) []Request { rs.Append(ListRequest{How: how}) })
+			g.Values.List
+		},
+		opRemove: func(spec string) depot.Entry fails depot.BadSpec | depot.NotCached {
+			sent.Update(func(rs []Request) []Request { rs.Append(RemoveRequest{Spec: spec}) })
+			if g.Failing {
+				match g.Failure {
+				case BadSpec as err:
+					return err.E
+				case NotCached as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Remove
+		},
+		opClean: func(how depot.CleanHow) []depot.Entry fails depot.NothingChosen {
+			sent.Update(func(rs []Request) []Request { rs.Append(CleanRequest{How: how}) })
+			if g.Failing {
+				match g.Failure {
+				case NothingChosen as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Clean
+		},
+		opPath: func(spec string) string fails depot.BadSpec | depot.NotCached {
+			sent.Update(func(rs []Request) []Request { rs.Append(PathRequest{Spec: spec}) })
+			if g.Failing {
+				match g.Failure {
+				case BadSpec as err:
+					return err.E
+				case NotCached as err:
+					return err.E
+				case _:
+				}
+			}
+			g.Values.Path
+		},
+		opTune: func(how depot.TuneHow, order depot.Order, at option.Option[depot.Order]) int {
+			sent.Update(func(rs []Request) []Request { rs.Append(TuneRequest{How: how, Order: order, At: at}) })
+			g.Values.Tune
+		},
+	}
+}
+
+func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
+	match r {
+	case FetchRequest as x:
+		let v = FetchChecked(client, x.Spec, x.How) catch {
+		case depot.BadSpec as e:
+			return Rejected{Failure: BadSpec{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: FetchReply{Value: v}}
+	case ListRequest as x:
+		let v = ListChecked(client, x.How) catch {
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: ListReply{Value: v}}
+	case RemoveRequest as x:
+		let v = RemoveChecked(client, x.Spec) catch {
+		case depot.BadSpec as e:
+			return Rejected{Failure: BadSpec{E: e}}
+		case depot.NotCached as e:
+			return Rejected{Failure: NotCached{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: RemoveReply{Value: v}}
+	case CleanRequest as x:
+		let v = CleanChecked(client, x.How) catch {
+		case depot.NothingChosen as e:
+			return Rejected{Failure: NothingChosen{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: CleanReply{Value: v}}
+	case PathRequest as x:
+		let v = PathChecked(client, x.Spec) catch {
+		case depot.BadSpec as e:
+			return Rejected{Failure: BadSpec{E: e}}
+		case depot.NotCached as e:
+			return Rejected{Failure: NotCached{E: e}}
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: PathReply{Value: v}}
+	case TuneRequest as x:
+		let v = TuneChecked(client, x.How, x.Order, x.At) catch {
+		case rpc.Transport as t:
+			return t
+		}
+		Done{Reply: TuneReply{Value: v}}
+	}
+}
+
+// CallIsTheOperation: Call(r) calls r's operation once, with r's
+// arguments, and answers its value or failure as r's own Outcome.
+law CallIsTheOperation(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let got = with context { depot.Depot: scripted(g, sent) } { Call(r) }
+	got == want && sent.Get() == []Request{r}
+}
+
+// ClientIsCall: a direct Client and a CheckedClient over Call both
+// answer each call as the provider Call is bound to does.
+law ClientIsCall(r Request, g Given) {
+	let want = OutcomeOf(r, g)
+	let sent = sync.NewRef[[]Request]([]Request{})
+	let inner = scripted(g, sent)
+	let outer = NewClient(inner)
+	let got = with context { depot.Depot: outer } { Call(r) }
+	let sentChecked = sync.NewRef[[]Request]([]Request{})
+	let innerChecked = scripted(g, sentChecked)
+	let checked = NewCheckedClient(func(q Request) Outcome fails rpc.Transport {
+		with context { depot.Depot: innerChecked } { Call(q) }
+	})
+	let gotChecked = callChecked(checked, r) catch {
+	case rpc.Transport:
+		return false
+	}
+	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+}
+func tagObject(tag string, v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{json.Member{Key: "_tag", Value: json.Str{Value: tag}}}
+		for m in o.Members {
+			members = members.Append(m)
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		v
+	}
+}
+
+func fitsJSON(raw json.Value, v json.Value) bool {
+	let s = jsonschema.Of(raw) catch {
+	case _:
+		return false
+	}
+	jsonschema.Conforms(s, v)
+}
+
+// ReplyFitsItsSchema: the outcome of r under g conforms to the JSON
+// schema of its operation's reply when done, and to that of its failure
+// when rejected.
+law ReplyFitsItsSchema(r Request, g Given) {
+	let o = OutcomeOf(r, g)
+	match o {
+	case Done as done:
+		match done.Reply {
+		case FetchReply as reply:
+			fitsJSON(ReplySchema(FetchOp), json.Literal(rpc.Encode(reply.Value)))
+		case ListReply as reply:
+			fitsJSON(ReplySchema(ListOp), json.Literal(rpc.Encode(reply.Value)))
+		case RemoveReply as reply:
+			fitsJSON(ReplySchema(RemoveOp), json.Literal(rpc.Encode(reply.Value)))
+		case CleanReply as reply:
+			fitsJSON(ReplySchema(CleanOp), json.Literal(rpc.Encode(reply.Value)))
+		case PathReply as reply:
+			fitsJSON(ReplySchema(PathOp), json.Literal(rpc.Encode(reply.Value)))
+		case TuneReply as reply:
+			fitsJSON(ReplySchema(TuneOp), json.Literal(rpc.Encode(reply.Value)))
+		}
+	case Rejected as rejected:
+		match rejected.Failure {
+		case BadSpec as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("BadSpec", json.Literal(rpc.Encode(failure.E))))
+		case NotCached as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NotCached", json.Literal(rpc.Encode(failure.E))))
+		case NothingChosen as failure:
+			fitsJSON(FailureSchema(rejected.Failure), tagObject("NothingChosen", json.Literal(rpc.Encode(failure.E))))
+		}
+	}
+}

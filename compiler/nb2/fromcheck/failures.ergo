@@ -59,8 +59,10 @@ type handler { node int, label int, local int, failset []int, viaWith bool }
 // failure lands in (its tag the index into the set).
 func failUnion(pb mut Pb, failset []int) int {
 	let mut ks = []string{}
+	let mut names = []string{}
 	for f in failset {
 		ks = ks.Append(pb.tab.Types[f].Key)
+		names = names.Append(pb.tab.Types[f].Name)
 	}
 	let key = "fails{" + strings.Join(ks, "|") + "}"
 	match mir.Find(pb.tab, key) {
@@ -69,7 +71,7 @@ func failUnion(pb mut Pb, failset []int) int {
 	case option.None:
 	}
 	let i = mir.Reserve(&pb.tab, key)
-	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KUnion, Name: "fails", Variants: failset})
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KUnion, Name: strings.Join(names, " | "), Variants: failset})
 	i
 }
 
@@ -319,7 +321,7 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 			// err are the failure they are.
 			let at = try pnodeIx(pb, fb, syntax.Item(tr, arm.Types, 0))
 			for i, ft in h.failset {
-				// A failure an earlier arm took (failTest, catchUnionArm)
+				// A failure an earlier arm took (failTest)
 				// never reaches the rest: f is bound only at what the
 				// checker leaves it, the row less each type and in-row
 				// union variant the arms before it cover
@@ -339,16 +341,19 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 			}
 			continue
 		}
-		if try catchUnionArm(pb, fb, h, tag, &caught, arm, d, end, ce.X) {
-			continue
-		}
 		let body = newLabel(fb)
 		let next = newLabel(fb)
 		let k = syntax.Len(arm.Types)
 		for j in 0..k {
 			let p = syntax.Item(tr, arm.Types, j)
 			let miss = if j == k-1 { next } else { newLabel(fb) }
+			if k > 1 {
+				try failuresUnionBoundBeside(pb, fb, h, p)
+			}
 			try failTest(pb, fb, p, h, tag, miss, &caught, ce.X)
+			if j > 0 {
+				try failuresMoveBinders(pb, fb, syntax.Item(tr, arm.Types, 0), p)
+			}
 			jump(fb, body)
 			if j < k-1 {
 				label(fb, miss)
@@ -381,6 +386,9 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 	}
 	for i, c in caught {
 		if c {
+			continue
+		}
+		if w < 0 && try failuresCoveredByFields(pb, fb, ce, h, i) {
 			continue
 		}
 		if w < 0 {
@@ -555,6 +563,108 @@ func failuresRunsEach(src string, want []int) string {
 	}
 }
 
+// CatchListsUnionsAndMembers: 2026-12-22, an arm that lists a union beside
+// other patterns (case DirectProviderError, http.InvalidClient:) was
+// refused "catch: DirectProviderError is not a failure of the call"
+// (atlas/providers/direct's laws): only an arm of one pattern took a
+// union's variants. Per seed, a call failing three to five types and arms
+// that list members and unions in a drawn order, by commas or by |, a
+// union at times over a type an earlier pattern took, at times with a
+// last case _. Half the calls are of an operation whose provider fails
+// with fewer types than its declared row, so a union may have no variant
+// to catch while its arm's other patterns still do. Each failure is
+// raised, and the arm that runs is the model's. A union bound beside
+// another pattern stays refused by name.
+law CatchListsUnionsAndMembers(seed int) {
+	let bound = "type A { N int }\n\ntype B { N int }\n\ntype U = A | B\n\nfunc weigh(u U) int {\n\tmatch u {\n\tcase A as a:\n\t\ta.N\n\tcase B as b:\n\t\tb.N\n\t}\n}\n\nfunc raise(i int) int fails A | B {\n\tif i == 0 {\n\t\tfail A{N: 1}\n\t}\n\tfail B{N: 2}\n}\n\nfunc score(i int) int {\n\traise(i) catch {\n\tcase A as e, U as e:\n\t\tweigh(e)\n\t}\n}\n"
+	assert failuresRunsEach(bound, []int{1, 2}) == "refused: catch: the union m.U is bound beside other patterns of its arm"
+	let mut g = failuresGen{s: seed, b: strings.NewBuilder(), want: []int{}, left: []int{}}
+	let src = g.failuresWriteLists()
+	assert failuresRunsEach(src, g.want) == ""
+	true
+}
+
+// failuresWriteLists writes one program of CatchListsUnionsAndMembers.
+func failuresWriteLists(g mut failuresGen) string {
+	let k = 3 + g.failuresNext(3)
+	let narrow = g.failuresNext(2) == 0
+	let mut row = []string{}
+	let mut own = []string{}
+	let mut can = []bool{}
+	let mut body = strings.NewBuilder()
+	for i in 0..k {
+		g.b.WriteString("type F\(i) {}\n\n")
+		row = row.Append("F\(i)")
+		let raised = !narrow || i == 0 || g.failuresNext(2) == 0
+		can = can.Append(raised)
+		if raised {
+			own = own.Append("F\(i)")
+			body.WriteString("\tif i == \(i) {\n\t\tfail F\(i)\n\t}\n")
+		}
+		g.left = g.left.Append(i)
+	}
+	// by[i] is the value of the arm that takes failure i.
+	let mut by = []int{}
+	for _ in 0..k {
+		by = by.Append(1000)
+	}
+	let mut arms = strings.NewBuilder()
+	let keep = if g.failuresNext(3) == 0 { 1 } else { 0 }
+	let mut taken = []int{}
+	let mut unions = 0
+	let mut base = 0
+	for g.left.Len() > keep {
+		base = base + 100
+		let mut pats = []string{}
+		for _ in 0..1+g.failuresNext(3) {
+			let mut vs = []int{}
+			if taken.Len() > 0 && g.failuresNext(2) == 0 {
+				vs = vs.Append(taken[g.failuresNext(taken.Len())])
+			}
+			let old = vs.Len()
+			for _ in 0..1+g.failuresNext(3) {
+				if g.left.Len() > keep {
+					let x = g.failuresTake()
+					by[x] = base
+					vs = vs.Append(x)
+				}
+			}
+			if vs.Len() == old {
+				break
+			}
+			taken = taken.Concat(vs[old:vs.Len()])
+			if vs.Len() == 1 {
+				pats = pats.Append("F\(vs[0])")
+				continue
+			}
+			let mut names = []string{}
+			for v in vs {
+				names = names.Append("F\(v)")
+			}
+			g.b.WriteString("type U\(unions) = \(strings.Join(names, " | "))\n\n")
+			pats = pats.Append("U\(unions)")
+			unions = unions + 1
+		}
+		let sep = if g.failuresNext(2) == 0 { ", " } else { " | " }
+		arms.WriteString("\tcase \(strings.Join(pats, sep)):\n\t\t\(base)\n")
+	}
+	if keep == 1 {
+		arms.WriteString("\tcase _:\n\t\t1000\n")
+	}
+	let all = strings.Join(row, " | ")
+	let some = strings.Join(own, " | ")
+	if narrow {
+		g.b.WriteString("type Op {\n\tDo(i int) int fails \(all),\n}\n\ntype P {} implements Op\n\nfunc Do(p P, i int) int fails \(some) {\n\(body.String())\t-1\n}\n\nfunc pick[R Op](r R, i int) int {\n\tr.Do(i) catch {\n\(arms.String())\t}\n}\n\nfunc score(i int) int {\n\tpick(P, i)\n}\n")
+	} else {
+		g.b.WriteString("func raise(i int) int fails \(all) {\n\(body.String())\t-1\n}\n\nfunc score(i int) int {\n\traise(i) catch {\n\(arms.String())\t}\n}\n")
+	}
+	for i in 0..k {
+		g.want = g.want.Append(if can[i] { by[i] } else { -1 })
+	}
+	g.want = g.want.Append(-1)
+	g.b.String()
+}
+
 // catchRest is whether arm is case err: one name that binds the
 // failure, not a failure type's name (the binder defines it, so it is no
 // use).
@@ -576,13 +686,31 @@ func catchRest(pb mut Pb, fb mut Fb, arm syntax.CatchArm) bool fails Refused {
 
 // failTest tests a catch arm's pattern (T, T as e, _, a | list) against
 // the caught failure: falls through on a match, else jumps to no; it
-// marks in caught each failure the pattern takes.
+// marks in caught each failure the pattern takes. A pattern with field
+// patterns (E{Detail: m}) tests the failure's type, then its fields as a
+// match does, and takes the failure only when no field can refuse it.
 func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int, no int, caught mut []bool, ceX dense.ID[syntax.Node]) fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
+	if try failuresHasFields(pb, fb, p) && try holdsFailure(pb, fb, h, p) {
+		let i = try failIndex(pb, fb, h, p)
+		if try failuresTakesAll(pb, fb, p, h.failset[i]) {
+			(*caught)[i] = true
+		}
+		try tagIs(fb, tag, i, no)
+		let pl = newLocal(fb, h.failset[i])
+		emit(fb, ins(mir.OPayload, pl, h.local, -1, -1))
+		let _ = try patTest(pb, fb, p, pl, no)
+		return
+	}
 	match syntax.ViewOf(tr, p) {
 	case syntax.AsPattern as ap:
 		let name = try patName(pb, fb, ap.X)
 		if !(try holdsFailure(pb, fb, h, ap.X)) {
+			let u = try failuresUnionOf(pb, fb, h, p)
+			if u >= 0 {
+				try failuresUnionTest(pb, fb, u, p, h, tag, no, caught, ceX)
+				return
+			}
 			try unreachedCatchAs(pb, fb, h, ap, name, no, ceX)
 			return
 		}
@@ -599,7 +727,13 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 		let k = syntax.Len(op.Alts)
 		for j in 0..k {
 			let miss = if j == k-1 { no } else { newLabel(fb) }
+			if k > 1 {
+				try failuresUnionBoundBeside(pb, fb, h, syntax.Item(tr, op.Alts, j))
+			}
 			try failTest(pb, fb, syntax.Item(tr, op.Alts, j), h, tag, miss, caught, ceX)
+			if j > 0 {
+				try failuresMoveBinders(pb, fb, syntax.Item(tr, op.Alts, 0), syntax.Item(tr, op.Alts, j))
+			}
 			jump(fb, hit)
 			if j < k-1 {
 				label(fb, miss)
@@ -617,6 +751,11 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 			return
 		}
 		if !(try holdsFailure(pb, fb, h, p)) {
+			let u = try failuresUnionOf(pb, fb, h, p)
+			if u >= 0 {
+				try failuresUnionTest(pb, fb, u, p, h, tag, no, caught, ceX)
+				return
+			}
 			try unreachedCatchName(pb, fb, h, p, no, ceX)
 			return
 		}
@@ -626,19 +765,145 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 	}
 }
 
-// catchUnionArm is whether the arm is a type test of a named union U that
-// names a failure of the call (case llm.Failure as f:): it takes each
-// variant of U the call can fail with and binds the failure at U
-// (rows.md, Catch 9). It emits the arm's tests, bodies and the label an
-// unmatched failure goes on at.
-func catchUnionArm(pb mut Pb, fb mut Fb, h handler, tag int, caught mut []bool, arm syntax.CatchArm, d int, end int, ceX dense.ID[syntax.Node]) bool fails Refused {
-	if syntax.Len(arm.Types) != 1 {
+// failuresHasFields is whether the catch pattern p is a type with field
+// patterns: E{N: n}, with or without an as name.
+func failuresHasFields(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) bool fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
+	case syntax.ParenExpr as pe:
+		try failuresHasFields(pb, fb, pe.X)
+	case syntax.AsPattern as ap:
+		try failuresHasFields(pb, fb, ap.X)
+	case syntax.CompositeLit:
+		true
+	case _:
+		false
+	}
+}
+
+// failuresTakesAll is whether the pattern p takes every value of the type
+// t: a name or _, or a record or tuple pattern each of whose parts does.
+func failuresTakesAll(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], t int) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ty = pb.tab.Types[t]
+	match syntax.ViewOf(tr, p) {
+	case syntax.ParenExpr as pe:
+		try failuresTakesAll(pb, fb, pe.X, t)
+	case syntax.AsPattern as ap:
+		try failuresTakesAll(pb, fb, ap.X, t)
+	case syntax.Name:
+		try text(pb, fb, p) == "_" || try isBinder(pb, fb, p)
+	case syntax.CompositeLit as cl:
+		if ty.Kind != mir.KRecord {
+			return false
+		}
+		for i in 0..syntax.Len(cl.Elts) {
+			let e = syntax.Item(tr, cl.Elts, i)
+			let (fi, sub) = match syntax.ViewOf(tr, e) {
+			case syntax.KeyValueExpr as kv:
+				(try fieldIndex(pb, fb, t, try text(pb, fb, kv.Key)), kv.Value)
+			case _:
+				(i, e)
+			}
+			if fi >= ty.Fields.Len() || !(try failuresTakesAll(pb, fb, sub, ty.Fields[fi].T)) {
+				return false
+			}
+		}
+		true
+	case syntax.TupleExpr as te:
+		if ty.Kind != mir.KTuple || ty.Fields.Len() != syntax.Len(te.Elts) {
+			return false
+		}
+		for i in 0..syntax.Len(te.Elts) {
+			if !(try failuresTakesAll(pb, fb, syntax.Item(tr, te.Elts, i), ty.Fields[i].T)) {
+				return false
+			}
+		}
+		true
+	case _:
+		false
+	}
+}
+
+// failuresNamesFields is whether p, or an alternative of it, is a pattern
+// with field patterns on failure i of the call.
+func failuresNamesFields(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, i int) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, p) {
+	case syntax.OrPattern as op:
+		for j in 0..syntax.Len(op.Alts) {
+			if try failuresNamesFields(pb, fb, syntax.Item(tr, op.Alts, j), h, i) {
+				return true
+			}
+		}
+		false
+	case _:
+		try failuresHasFields(pb, fb, p) && try catchFailure(pb, fb, h, p) == i
+	}
+}
+
+// failuresCoveredByFields is whether the catch's field patterns take the
+// whole of failure i together (case E{B: true}: and case E{B: false}:): a
+// failure they name that the function cannot fail with. The checker lets
+// a catch leave only what the function's row holds (rows.md, Catch 4 and
+// 5), so nothing of it is left to pass on.
+func failuresCoveredByFields(pb mut Pb, fb mut Fb, ce syntax.CatchExpr, h handler, i int) bool fails Refused {
+	if fb.open {
 		return false
 	}
-	let p = syntax.Item((try parsedOf(pb, fb)).Tree, arm.Types, 0)
+	let ft = h.failset[i]
+	for own in fb.failset {
+		if own == ft || variantIndexOf(pb, own, ft) >= 0 {
+			return false
+		}
+	}
+	let tr = (try parsedOf(pb, fb)).Tree
+	for a in 0..syntax.Len(ce.Arms) {
+		match syntax.ViewOf(tr, syntax.Item(tr, ce.Arms, a)) {
+		case syntax.CatchArm as arm:
+			for j in 0..syntax.Len(arm.Types) {
+				if try failuresNamesFields(pb, fb, syntax.Item(tr, arm.Types, j), h, i) {
+					return true
+				}
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// failuresMoveBinders moves the names a later alternative alt with field
+// patterns binds into the first alternative's, which every use in the arm
+// reads (matchOrTest).
+func failuresMoveBinders(pb mut Pb, fb mut Fb, first dense.ID[syntax.Node], alt dense.ID[syntax.Node]) fails Refused {
+	if !(try failuresHasFields(pb, fb, alt)) {
+		return
+	}
+	for b in try matchBinders(pb, fb, alt) {
+		try matchMoveBinder(pb, fb, first, b)
+	}
+}
+
+// failuresUnionOf is the union the catch pattern p names when the call
+// fails with its variants and not with the union itself, else -1.
+func failuresUnionOf(pb mut Pb, fb mut Fb, h handler, p dense.ID[syntax.Node]) int fails Refused {
 	let u = try catchUnion(pb, fb, p)
-	if u < 0 || pb.tab.Types[u].Kind != mir.KUnion || catchMember(pb, h, u) {
-		return false
+	if u < 0 || catchMember(pb, h, u) { -1 } else { u }
+}
+
+// failuresUnionTest is failTest of a pattern p that names the union u
+// (case llm.Failure:, case llm.Failure as f:): it takes each variant of u
+// the call can fail with and binds the failure at u (rows.md, Catch 9). A
+// union the call's declared row names, of which its provider fails with no
+// variant, never matches.
+func failuresUnionTest(pb mut Pb, fb mut Fb, u int, p dense.ID[syntax.Node], h handler, tag int, no int, caught mut []bool, ceX dense.ID[syntax.Node]) fails Refused {
+	let mut bound = -1
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
+	case syntax.AsPattern as ap:
+		if try text(pb, fb, ap.Name) != "_" {
+			bound = newLocal(fb, u)
+			fb.vars = fb.vars.Put(try pnodeIx(pb, fb, ap.Name), bound)
+		}
+	case _:
 	}
 	let mut todo = []int{}
 	for i, f in h.failset {
@@ -650,38 +915,46 @@ func catchUnionArm(pb mut Pb, fb mut Fb, h handler, tag int, caught mut []bool, 
 		let decl = try genericCallFailset(pb, fb, ceX, h.failset)
 		for f in decl {
 			if f == u || variantIndexOf(pb, u, f) >= 0 {
-				return true
+				if bound >= 0 {
+					emit(fb, ins(mir.OZero, bound, -1, -1, -1))
+				}
+				jump(fb, no)
+				return
 			}
 		}
-		return false
+		return refuse("catch: \(try catchKey(pb, fb, p)) is not a failure of the call")
 	}
-	let mut bind = -1
+	let hit = newLabel(fb)
+	for j, i in todo {
+		let miss = if j == todo.Len()-1 { no } else { newLabel(fb) }
+		(*caught)[i] = true
+		try tagIs(fb, tag, i, miss)
+		if bound >= 0 {
+			let f = h.failset[i]
+			let pl = newLocal(fb, f)
+			emit(fb, ins(mir.OPayload, pl, h.local, -1, -1))
+			emit(fb, ins(mir.OVariant, bound, pl, variantIndexOf(pb, u, f), -1))
+		}
+		jump(fb, hit)
+		if j < todo.Len()-1 {
+			label(fb, miss)
+		}
+	}
+	label(fb, hit)
+}
+
+// failuresUnionBoundBeside refuses a union with an as name beside other
+// patterns of its arm (case A as e, U as e:): the arm reads the first
+// pattern's binder, which is not at the patterns' join.
+func failuresUnionBoundBeside(pb mut Pb, fb mut Fb, h handler, p dense.ID[syntax.Node]) fails Refused {
 	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
 	case syntax.AsPattern as ap:
-		if try text(pb, fb, ap.Name) != "_" {
-			bind = try pnodeIx(pb, fb, ap.Name)
+		if !(try holdsFailure(pb, fb, h, ap.X)) && try failuresUnionOf(pb, fb, h, p) >= 0 {
+			let name = try catchKey(pb, fb, ap.X)
+			fail refuse("catch: the union \(name) is bound beside other patterns of its arm")
 		}
 	case _:
 	}
-	let next = newLabel(fb)
-	for j, i in todo {
-		let f = h.failset[i]
-		let vi = variantIndexOf(pb, u, f)
-		let miss = if j == todo.Len()-1 { next } else { newLabel(fb) }
-		(*caught)[i] = true
-		try tagIs(fb, tag, i, miss)
-		let pl = newLocal(fb, f)
-		emit(fb, ins(mir.OPayload, pl, h.local, -1, -1))
-		let w = newLocal(fb, u)
-		emit(fb, ins(mir.OVariant, w, pl, vi, -1))
-		if bind >= 0 {
-			fb.vars = fb.vars.Put(bind, w)
-		}
-		try armList(pb, fb, d, arm.Body)
-		jump(fb, end)
-		label(fb, miss)
-	}
-	true
 }
 
 // catchMember is whether the call's failure set holds the failure type u
@@ -784,6 +1057,13 @@ func catchKey(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) string fails Refuse
 		try catchKey(pb, fb, pe.X)
 	case syntax.AsPattern as ap:
 		try catchKey(pb, fb, ap.X)
+	case syntax.CompositeLit as cl:
+		match dense.Unpack(cl.Type) {
+		case option.Some as t:
+			try catchKey(pb, fb, t.Value)
+		case option.None:
+			""
+		}
 	case syntax.IndexExpr as ie:
 		let base = try catchKey(pb, fb, ie.X)
 		if base == "" {

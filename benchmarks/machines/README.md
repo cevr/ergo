@@ -24,7 +24,7 @@ action or per-level timer, so nothing observable differs.
   loop), `timed` (S7: `machines.RunTimed` on a `testing.VirtualClock`) and
   `actor` (S1 asks the live runner per signal; S7 moves a `time.Manual`
   one second per timer).
-- `testdata/control` is the Go reference: switch machines, and S7
+- `benchmarks/rivals/go/machines/control` is the Go reference: switch machines, and S7
   emulated as plusthree's statig and smlang drivers emulate it (a cancel
   and a schedule effect pushed into a reused buffer). `s1actor` and
   `s7actor` are the floor of the actor modes: a goroutine that owns the
@@ -37,7 +37,7 @@ action or per-level timer, so nothing observable differs.
 
 ```sh
 ergo build benchmarks/machines/ergo/cmd/p3bench -o /tmp/p3bench
-go build -o /tmp/control ./benchmarks/machines/testdata/control
+go build -C benchmarks/rivals/go -o /tmp/control ./machines/control
 ERGO_COMMIT=$(git rev-parse --short HEAD) bun benchmarks/machines/measure.ts /tmp/p3bench /tmp/control /tmp/p3.json
 ```
 

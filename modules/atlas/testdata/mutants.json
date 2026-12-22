@@ -3219,8 +3219,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/unitrun/brief.ergo",
       "decl": "threadRefusal",
-      "from": "\tif t.Script == \"\" && (bound.Input <= 0 || bound.Output <= 0) {",
-      "to": "\tif t.Script == \"\" && (bound.Input <= 0 && bound.Output <= 0) {",
+      "from": "\tif t.Script == \"\" && CostSide(bound) == 0 && (bound.Input <= 0 || bound.Output <= 0) {",
+      "to": "\tif t.Script == \"\" && CostSide(bound) == 0 && (bound.Input <= 0 && bound.Output <= 0) {",
       "rule": "A live thread (no script) runs only under a spend bound on both input and output tokens.",
       "killers": [
         "modules/atlas/unitrun:law:ABriefRunsOnTwoMakers"
@@ -7594,8 +7594,8 @@
       "name": "atlas-gateway-input-cache-subtracted-twice",
       "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
       "file": "modules/atlas/providers/direct/meter.ergo",
-      "from": "\tlet uncached = if driver == adapter.AnthropicDirect || seen.InputApart {\n",
-      "to": "\tlet uncached = if driver == adapter.AnthropicDirect {\n",
+      "from": "\t\treading(seen.Input, u.Input, \"input count\")\n",
+      "to": "\t\treading(seen.Input, u.Input-u.CacheRead, \"input count\")\n",
       "rule": "An OpenCode gateway's plain input (usage.opencode.tokens.input) is metered as billed; its cache reads are not taken from it a second time.",
       "anchor": {
         "tests": [
@@ -8389,6 +8389,497 @@
       "rule": "A scripted reply that quotes a call with no result in its turn fails the turn by the call's name, never says nothing in its place.",
       "killers": [
         "modules/atlas/unitrun:law:AScriptedReplyQuotesItsOwnCallsResults"
+      ]
+    },
+    {
+      "name": "atlas-openai-chat-omits-reasoning",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "openAIMessagesJSON",
+      "from": "}.Concat(wireOpenAIReasoningMembers(a.Reasoning))",
+      "to": "}.Concat(wireOpenAIReasoningMembers(llm.NoReasoning))",
+      "rule": "The OpenAI chat wire sends an assistant message's reasoning back under the member it came under (DeepSeek thinking mode with tools).",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire"
+      ]
+    },
+    {
+      "name": "atlas-openai-chat-sends-reasoning-for-none",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "wireOpenAIReasoningMembers",
+      "from": "\tlet mut out = []json.Member{}\n\tfor i, key in keys {",
+      "to": "\tlet mut out = []json.Member{json.Member{Key: wireOpenAIDefaultReasoningMember, Value: JSONString(\"\")}}\n\tfor i, key in keys {",
+      "rule": "An assistant message with no reasoning sends no reasoning member.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheOpenAIChatWire"
+      ]
+    },
+    {
+      "name": "atlas-anthropic-drops-signature",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "wireAnthropicReplyBlocks",
+      "from": "json.Member{Key: \"signature\", Value: JSONString(p.Opaque)},",
+      "to": "json.Member{Key: \"signature\", Value: JSONString(\"\")},",
+      "rule": "Each thinking block goes back unmodified with its signature (Anthropic, Send thinking blocks back).",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheAnthropicWire"
+      ]
+    },
+    {
+      "name": "atlas-anthropic-thinking-after-tool-use",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "appendAnthropicMessageBlocks",
+      "from": "\t\tlet mut out = wireAnthropicReplyBlocks(a.Text, a.Reasoning)\n\t\tfor c in a.Calls {\n\t\t\tout = out.Append(JSONObject([]json.Member{\n\t\t\t\tjson.Member{Key: \"type\", Value: JSONString(\"tool_use\")},\n\t\t\t\tjson.Member{Key: \"id\", Value: JSONString(c.Id)},\n\t\t\t\tjson.Member{Key: \"name\", Value: JSONString(c.Name)},\n\t\t\t\tjson.Member{Key: \"input\", Value: decodeArgsObjectOrEmpty(c.Arguments)},\n\t\t\t}))\n\t\t}\n\t\t(\"assistant\", out)",
+      "to": "\t\tlet mut out = []json.Value{}\n\t\tfor c in a.Calls {\n\t\t\tout = out.Append(JSONObject([]json.Member{\n\t\t\t\tjson.Member{Key: \"type\", Value: JSONString(\"tool_use\")},\n\t\t\t\tjson.Member{Key: \"id\", Value: JSONString(c.Id)},\n\t\t\t\tjson.Member{Key: \"name\", Value: JSONString(c.Name)},\n\t\t\t\tjson.Member{Key: \"input\", Value: decodeArgsObjectOrEmpty(c.Arguments)},\n\t\t\t}))\n\t\t}\n\t\t(\"assistant\", out.Concat(wireAnthropicReplyBlocks(a.Text, a.Reasoning)))",
+      "rule": "A reply's thinking blocks and text come before its tool_use blocks.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheAnthropicWire"
+      ]
+    },
+    {
+      "name": "atlas-anthropic-moves-a-block-before-the-text",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "wireAnthropicReplyBlocks",
+      "from": "if p.TextBefore > at && p.TextBefore <= text.Len() {",
+      "to": "if false && p.TextBefore > at && p.TextBefore <= text.Len() {",
+      "rule": "A thinking block goes back where it stood in the reply's text (reordering is a 400).",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheAnthropicWire"
+      ]
+    },
+    {
+      "name": "atlas-anthropic-keeps-the-starts-signature",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/providers/direct/wire_anthropic.ergo",
+      "decl": "onAnthContentBlockDelta",
+      "from": "Seal: if st.Blocks[slotIdx.Value].SealStreamed {",
+      "to": "Seal: if true || st.Blocks[slotIdx.Value].SealStreamed {",
+      "rule": "The first streamed signature replaces the one the block's start gave.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AReplysReasoningReachesTheNextRequestOnTheAnthropicWire"
+      ]
+    },
+    {
+      "name": "atlas-loop-message-drops-reasoning",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/loop.ergo",
+      "decl": "RunDirectLoop",
+      "from": "let nextMsgs = st.Messages.Append(so.Turn.Transcribe())",
+      "to": "let nextMsgs = st.Messages.Append(llm.Assistant{Text: so.Turn.Text, Calls: so.Turn.Calls, Reasoning: llm.NoReasoning})",
+      "rule": "The request after a tool turn carries that turn's reasoning (the loop adds a reply by llm.Transcribe).",
+      "killers": [
+        "modules/atlas/direct:law:ALoopsNextRequestCarriesTheReplysReasoning"
+      ]
+    },
+    {
+      "name": "atlas-compaction-budget-ignores-reasoning",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "messageCharLen",
+      "from": "n = n + p.Text.Len() + p.Opaque.Len()",
+      "to": "n = n + p.Opaque.Len()",
+      "rule": "A transcript's length for compaction counts the reasoning the wire sends back.",
+      "killers": [
+        "modules/atlas/direct:law:ReasoningCountsTowardTheCompactionBudget"
+      ]
+    },
+    {
+      "name": "atlas-a-cut-keeps-a-signed-part",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "compactAfterACut",
+      "from": "if p.Kind == llm.Plain {",
+      "to": "if p.Kind != llm.Redacted {",
+      "rule": "A reply kept after a cut holds no Signed or Redacted reasoning (each is bound to the messages before it).",
+      "killers": [
+        "modules/atlas/direct:law:AKeptTurnKeepsOnlyTheReasoningACutLeavesValid"
+      ]
+    },
+    {
+      "name": "atlas-a-cut-strips-a-plain-part",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "compactAfterACut",
+      "from": "kept = kept.Append(p)",
+      "to": "kept = kept.Append(llm.ReasoningPart{..p, Text: \"\"})",
+      "rule": "A reply kept after a cut keeps its Plain reasoning.",
+      "killers": [
+        "modules/atlas/direct:law:AKeptTurnKeepsOnlyTheReasoningACutLeavesValid"
+      ]
+    },
+    {
+      "name": "atlas-no-cut-strips-a-signed-part",
+      "origin": "ATLAS-A-TRANSCRIPT-KEEPS-A-REPLYS-REASONING",
+      "file": "modules/atlas/direct/compact.ergo",
+      "decl": "CompactTranscript",
+      "from": "\tif maxChars <= 0 || total <= maxChars {\n\t\treturn CompactionResult{Messages: ms,",
+      "to": "\tif maxChars <= 0 || total <= maxChars {\n\t\tlet mut all = []llm.Message{}\n\t\tfor m in ms {\n\t\t\tall = all.Append(compactAfterACut(m))\n\t\t}\n\t\treturn CompactionResult{Messages: all,",
+      "rule": "With no cut the transcript is the one given, part for part.",
+      "killers": [
+        "modules/atlas/direct:law:AKeptTurnKeepsOnlyTheReasoningACutLeavesValid"
+      ]
+    },
+    {
+      "name": "atlas-unitrun-work-once-binds-a-port-itself",
+      "origin": "ATLAS-THE-ONE-SHOT-WORKER-RUNS-ITS-CELLS-ON-A-PORT-THE-BINARY-BINDS",
+      "file": "modules/atlas/unitrun/host/work.ergo",
+      "from": "\ttry WorkPass(store, h, stopping, func(_ Saw) {})\n",
+      "to": "\twith context { tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})} } {\n\t\ttry WorkPass(store, h, stopping, func(_ Saw) {})\n\t}\n",
+      "rule": "WorkOnce runs its cells on the tools.KernelPort its caller binds, never on one it chooses (cases/one-shot-cell-runs-in-a-worker: the mark only the worker process holds).",
+      "killers": [
+        "examples/atlas:case:one-shot-cell-runs-in-a-worker"
+      ]
+    },
+    {
+      "name": "atlas-the-bound-drops-the-lanes-work",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "workspaceKeep",
+      "from": "if add.Len()+staged == 0 {",
+      "to": "if add.Len()+staged >= 0 {",
+      "rule": "The bound commits the lane's uncommitted work; it never hands back only the last committed head.",
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitEndedByItsBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-a-check-at-the-bound-calls-the-model",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "perform",
+      "from": "\t\t\tmemory.UnitHandedBack{Outcome: EndAtBound(b, run, ws, hands, steps)}",
+      "to": "\t\t\tlet _ = try hands.Turn(TurnAsk{Role: \"verifier\", Unit: b.Unit, Family: b.Implementor.Family, Model: b.Implementor.Model, Script: \"\", Round: 1, Prompt: \"\", Workspace: workspaceOf(steps), Session: run, Left: b.Spend, Rules: \"\"})\n\t\t\tmemory.UnitHandedBack{Outcome: EndAtBound(b, run, ws, hands, steps)}",
+      "rule": "No thread takes a turn after the spend bound.",
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitEndedByItsBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-a-check-at-the-bound-runs-before-the-commit",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "EndAtBound",
+      "from": "\tlet work = KeepWork(",
+      "to": "\tfor _, c in b.Checks {\n\t\tlet _ = hands.Check(c, dir)\n\t}\n\tlet work = KeepWork(",
+      "rule": "The bound commits the lane's work before any check runs, so nothing a check writes is in the commit.",
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitEndedByItsBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-the-bound-commits-a-file-outside-the-units-paths",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "workspaceKeep",
+      "from": "if workspaceAllows(path, writes) {",
+      "to": "if true || workspaceAllows(path, writes) {",
+      "rule": "An untracked file outside the unit's paths is named, not committed.",
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitEndedByItsBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-the-bound-commits-an-ignored-file",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "workspaceKeep",
+      "from": "\"--untracked-files=all\"}",
+      "to": "\"--untracked-files=all\", \"--ignored\"}",
+      "rule": "A file git ignores is never in the bound's commit.",
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitEndedByItsBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-the-bound-done-again-commits-what-a-check-left",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "workspaceKeep",
+      "from": "if !strings.Contains(last, mark) {",
+      "to": "if true || !strings.Contains(last, mark) {",
+      "rule": "A bound step done again after its commit commits nothing more.",
+      "killers": [
+        "modules/atlas/unitrun:law:AUnitEndedByItsBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-a-plans-bound-hands-back-nothing-kept",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/loop/drive.ergo",
+      "decl": "DoAct",
+      "from": "\t\tunitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: unitrun.EndAtBound(b, run, r.Spaces, r.Hands, rs)}, r.Now()) catch {",
+      "to": "\t\tlet _ = b\n\t\tunitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: memory.SpendBoundReached{Head: unitrun.LastHead(rs), Input: unitrun.SpentOf(rs).Input, Output: unitrun.SpentOf(rs).Output, Cost: json.Absent, Kept: json.Absent}}, r.Now()) catch {",
+      "rule": "A round the plan's bound ends keeps its lane's work and says its checks' exits, as a unit run does.",
+      "killers": [
+        "modules/atlas/loop:law:APlanBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-a-plans-brief-drops-the-units-paths",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/loop/plan.ergo",
+      "decl": "BriefOf",
+      "from": "Writes: json.Present[[]string]{Value: u.Writes}",
+      "to": "Writes: json.Absent",
+      "rule": "A plan's round goes by its unit's declared paths when its bound commits the lane.",
+      "killers": [
+        "modules/atlas/loop:law:APlanBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-the-next-round-is-not-told-what-the-bound-kept",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "Findings",
+      "from": "it reached its spend bound\\(unitrun.SpentLine(b.Input, b.Output, b.Cost))\\(unitrun.KeptLine(b.Kept))",
+      "to": "it reached its spend bound\\(unitrun.SpentLine(b.Input, b.Output, b.Cost))\\(if b.Input < 0 { unitrun.KeptLine(b.Kept) } else { \"\" })",
+      "rule": "The round after a bounded one is told where its work is and what its checks gave.",
+      "killers": [
+        "modules/atlas/loop:law:APlanBoundKeepsItsLanesWork"
+      ]
+    },
+    {
+      "name": "atlas-the-terminal-line-hides-what-the-bound-kept",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/termstatus/atlas.ergo",
+      "decl": "OfOutcome",
+      "from": "spend bound reached\\(spent)\\(unitrun.KeptLine(b.Kept))",
+      "to": "spend bound reached\\(spent)\\(if b.Input < 0 { unitrun.KeptLine(b.Kept) } else { \"\" })",
+      "rule": "The terminal's line of a unit stopped at its bound says the kept commit and the checks' exits.",
+      "killers": [
+        "modules/atlas/termstatus:law:AUnitStoppedAtItsBoundSaysWhatItKept"
+      ]
+    },
+    {
+      "name": "atlas-an-old-bound-hand-back-no-longer-reads",
+      "origin": "ATLAS-A-UNIT-RUN-ENDED-BY-ITS-BOUND-KEEPS-THE-LANES-WORK-AND-SAYS-WHAT-ITS-CHECKS-GIVE",
+      "file": "modules/atlas/memory/unitrun.ergo",
+      "decl": "UnitOutcome",
+      "from": "Kept json.Optional[BoundKept]}",
+      "to": "Kept option.Option[BoundKept]}",
+      "rule": "A hand-back at the bound recorded before Kept existed still reads.",
+      "killers": [
+        "modules/atlas/memory:law:ABoundHandBackReadsWithOrWithoutWhatItKept"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-chat-input-keeps-cached-tokens",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "parseOpenAIChatUsage",
+      "from": "Input: inputApart(total, cached+prev.CacheWrite)",
+      "to": "Input: total",
+      "rule": "A Chat Completions reply's Input is the input not served from cache when the reply reports cached tokens; its cached tokens are not counted again in what the turn spends.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-chat-later-chunk-forgets-the-cached-count",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "parseOpenAIChatUsage",
+      "from": "\t\tcase option.None:\n\t\t\tprev.CacheRead\n\t\t}\n\tcase option.None:\n\t\tprev.CacheRead\n",
+      "to": "\t\tcase option.None:\n\t\t\tprev.CacheRead\n\t\t}\n\tcase option.None:\n\t\t0\n",
+      "rule": "A later usage object that repeats prompt_tokens alone keeps the cached count an earlier one gave, taken from the input once.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-chat-later-chunk-loses-the-cached-input",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "parseOpenAIChatUsage",
+      "from": "\t\tSpendOf(prev).Input\n",
+      "to": "\t\tprev.Input\n",
+      "rule": "A later usage object without prompt_tokens leaves the input as the earlier one gave it; the cached tokens are not taken from it again.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-cached-above-input-goes-negative",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "inputApart",
+      "from": "if cached > total { 0 } else { total - cached }",
+      "to": "total - cached",
+      "rule": "A reply that counts more cached tokens than input leaves no input, never a negative count.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-codex-input-keeps-cached-tokens",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_codex.ergo",
+      "decl": "parseCodexUsage",
+      "from": "Input: inputApart(inTok, cachedTok)",
+      "to": "Input: inTok",
+      "rule": "A Codex reply's Input is the input not served from cache; input_tokens holds its cached tokens.",
+      "killers": [
+        "modules/atlas/providers/direct:law:EveryWiresInputLeavesItsCacheOut"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-usage-subtracts-the-cache-for-one-wire",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/meter.ergo",
+      "decl": "UsageOf",
+      "from": "reading(seen.Input, u.Input, \"input count\")",
+      "to": "reading(seen.Input, if driver == adapter.CodexDirect { u.Input - u.CacheRead } else { u.Input }, \"input count\")",
+      "rule": "The meter gives Input as the uncached count on every wire; it takes nothing from it for one.",
+      "killers": [
+        "modules/atlas/providers/direct:law:EveryWiresInputLeavesItsCacheOut"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-prices-a-cache-read-fresh",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/providers/direct/gateway.ergo",
+      "decl": "CostMicros",
+      "from": "if m.CacheRead > int64(0) { m.CacheRead } else { m.Input }",
+      "to": "m.Input",
+      "rule": "A cache read is spent at its own price, never at the fresh price.",
+      "killers": [
+        "modules/atlas/providers/direct:law:ABoundInCostCountsACacheReadAtItsPrice"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-admits-a-model-with-no-price",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/providers/direct/client.ergo",
+      "decl": "WithCostBound",
+      "from": "\t\treturn CostUnpriced{Model: string(c.model)}",
+      "to": "\t\tDirectClient{..c, costBound: int64(micros)}",
+      "rule": "A model with no listed price takes no cost bound: the bound could never fall.",
+      "killers": [
+        "modules/atlas/providers/direct:law:ABoundInCostCountsACacheReadAtItsPrice"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-rounds-a-turn-down",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/providers/direct/gateway.ergo",
+      "decl": "CostMicros",
+      "from": "int64(u.CacheWrite)*write + int64(999999)) / int64(1000000)",
+      "to": "int64(u.CacheWrite)*write) / int64(1000000)",
+      "rule": "A turn's cost is rounded up to the micro-dollar, so a bound errs to the safe side.",
+      "killers": [
+        "modules/atlas/providers/direct:law:ABoundInCostCountsACacheReadAtItsPrice"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-brief-admits-an-unpriced-model",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "threadRefusal",
+      "from": "CostSide(bound) > 0 && direct.PriceOf(driver, t.Model) == option.None",
+      "to": "CostSide(bound) < 0 && direct.PriceOf(driver, t.Model) == option.None",
+      "rule": "A brief whose cost bound is on a live model with no listed price is refused at the start, by name.",
+      "killers": [
+        "modules/atlas/unitrun:law:AnUnpricedModelTakesNoCostBound"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-prices-a-recorded-turn-again",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "CostOf",
+      "from": "Micros: c.Micros + m.Value}",
+      "to": "Micros: c.Micros + m.Value*0 + t.Input}",
+      "rule": "A turn's cost is what it recorded when it ran, never priced again.",
+      "killers": [
+        "modules/atlas/unitrun:law:ARecordedCostIsNeverPricedAgain"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-forgets-the-cost-side",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "Exhausted",
+      "from": " || (CostSide(bound) > 0 && CostSide(spent) >= CostSide(bound))",
+      "to": "",
+      "rule": "The first side of a bound to be reached ends the run, its cost among them.",
+      "killers": [
+        "modules/atlas/unitrun:law:TheFirstSideReachedEndsTheRun"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-left-ignores-the-recorded-cost",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "LeftOf",
+      "from": "c - CostSide(spent)",
+      "to": "c",
+      "rule": "A turn may cost only what the bound left after the recorded turns.",
+      "killers": [
+        "modules/atlas/unitrun:law:ACostBoundHoldsAcrossRestarts"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-plans-rounds-forget-the-plans-cost",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/loop/drive.ergo",
+      "decl": "tighterCost",
+      "from": "if left > 0 { left } else { 1 }",
+      "to": "if left > 0 { left } else { 0 }",
+      "rule": "A plan's cost bound with nothing left leaves a round one micro-dollar, never no bound.",
+      "killers": [
+        "modules/atlas/loop:law:APlansCostBoundStopsItsTurns"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-an-old-hand-back-no-longer-reads",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/memory/unitrun.ergo",
+      "decl": "UnitOutcome",
+      "from": "Cost json.Optional[SpentCost], Kept",
+      "to": "Cost option.Option[SpentCost], Kept",
+      "rule": "A hand-back at the bound recorded before costs were still reads.",
+      "killers": [
+        "modules/atlas/memory:law:ASpendRecordedWithoutACostReadsAsItWas"
+      ]
+    },
+    {
+      "name": "atlas-cost-bound-an-old-plan-bound-no-longer-reads",
+      "origin": "ATLAS-A-SPEND-BOUND-COUNTS-A-CACHE-READ-AT-ITS-PRICE-AND-NOT-AS-A-FRESH-TOKEN",
+      "file": "modules/atlas/memory/plan.ergo",
+      "decl": "PlanStep",
+      "from": "Cost json.Optional[SpentCost]}",
+      "to": "Cost option.Option[SpentCost]}",
+      "rule": "A plan's bound recorded before costs were still reads.",
+      "killers": [
+        "modules/atlas/memory:law:APlanBoundRecordedWithoutACostReadsAsItWas"
+      ]
+    },
+    {
+      "name": "atlas-unit-name-too-long-refusal-drops-the-cap",
+      "origin": "ATLAS-A-REFUSED-UNIT-NAME-SAYS-WHY-AND-NAMES-THE-CAP",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "BriefRefusal",
+      "from": "return \"unit \\(b.Unit) has \\(b.Unit.Len()) characters; a workspace name has at most \\(workspaceUnitMax)\"",
+      "to": "return \"unit \\(b.Unit) has \\(b.Unit.Len()) characters; a workspace name has too many\"",
+      "rule": "A clean unit name over the workspace cap is refused with its length and the cap.",
+      "killers": [
+        "modules/atlas/unitrun:law:ARefusedUnitNameSaysWhy"
+      ]
+    },
+    {
+      "name": "atlas-unit-name-too-long-refusal-blames-characters",
+      "origin": "ATLAS-A-REFUSED-UNIT-NAME-SAYS-WHY-AND-NAMES-THE-CAP",
+      "file": "modules/atlas/unitrun/brief.ergo",
+      "decl": "BriefRefusal",
+      "from": "\t\tif workspaceClean(b.Unit) == b.Unit && b.Unit.Len() > workspaceUnitMax {\n\t\t\treturn \"unit \\(b.Unit) has \\(b.Unit.Len()) characters; a workspace name has at most \\(workspaceUnitMax)\"\n\t\t}\n",
+      "to": "",
+      "rule": "A clean unit name over the workspace cap is refused as too long, not as having bad characters.",
+      "killers": [
+        "modules/atlas/unitrun:law:ARefusedUnitNameSaysWhy"
       ]
     }
   ]

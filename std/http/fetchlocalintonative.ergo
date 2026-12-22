@@ -153,7 +153,7 @@ func intoRest(o intoURL, base option.Option[[]string], rest string) intoURL {
 		if pathText == "" {
 			return intoURL{..o, path: intoCloneSegs(b.Value), query: query}
 		}
-		return intoURL{..o, path: intoWebPath(b.Value[0:b.Value.Len()-1], pathText), query: query}
+		return intoURL{..o, path: intoWebPath(b.Value, pathText), query: query}
 	case option.None:
 		let mut p = pathText
 		if strings.HasPrefix(p, "/") || strings.HasPrefix(p, "\\") {

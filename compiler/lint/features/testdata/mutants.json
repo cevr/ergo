@@ -1,0 +1,65 @@
+{
+  "about": "compiler/lint/features: the writer of TN1's feature records, read from the syntax tree. The conformance vectors hold the whole record (compiler/cmd/tn1record --check); these laws hold the rules a reader relies on.",
+  "mutants": [
+    {
+      "name": "tn1-features-depth-from-indentation",
+      "origin": "wf10 TN1-FEATURE-RECORDS-ARE-WRITTEN-BY-AN-ERGO-PROGRAM",
+      "file": "compiler/lint/features/lines.ergo",
+      "decl": "linesWrite",
+      "from": "\t\t\t\t\tfirst = depth\n",
+      "to": "\t\t\t\t\tfirst = i - from\n",
+      "rule": "Depth is the syntactic nesting of the line's first byte, not its indentation.",
+      "killers": [
+        "compiler/lint/features:law:IndentationLeavesTheRecord"
+      ]
+    },
+    {
+      "name": "tn1-features-literal-words",
+      "origin": "wf10 TN1-FEATURE-RECORDS-ARE-WRITTEN-BY-AN-ERGO-PROGRAM",
+      "file": "compiler/lint/features/lines.ergo",
+      "decl": "linesWrite",
+      "from": "\t\t\t\tbytes[i] = uint8(2)\n",
+      "to": "\t\t\t\tbytes[i] = uint8(0)\n",
+      "rule": "The words of a literal are not code words.",
+      "killers": [
+        "compiler/lint/features:law:LiteralsHoldNoCodeWords"
+      ]
+    },
+    {
+      "name": "tn1-features-doc-from-attachment",
+      "origin": "wf10 TN1-FEATURE-RECORDS-ARE-WRITTEN-BY-AN-ERGO-PROGRAM",
+      "file": "compiler/lint/features/lines.ergo",
+      "decl": "linesDoc",
+      "from": "\t\t\treturn true\n",
+      "to": "\t\t\treturn false\n",
+      "rule": "A comment the tree attaches to a declaration is a doc comment.",
+      "killers": [
+        "compiler/lint/features:law:ACommentOnADeclarationIsADoc"
+      ]
+    },
+    {
+      "name": "tn1-features-arm-rethrows",
+      "origin": "wf10 TN1-FEATURE-RECORDS-ARE-WRITTEN-BY-AN-ERGO-PROGRAM",
+      "file": "compiler/lint/features/nodes.ergo",
+      "decl": "nodesArm",
+      "from": "value.Text == bound",
+      "to": "value.Text != bound",
+      "rule": "An arm whose value is the failure it bound rethrows, and no other name does.",
+      "killers": [
+        "compiler/lint/features:law:AnArmRethrowsOnlyTheFailureItBinds"
+      ]
+    },
+    {
+      "name": "tn1-features-or-pattern-unexpanded",
+      "origin": "wf10 TN1-FEATURE-RECORDS-ARE-WRITTEN-BY-AN-ERGO-PROGRAM",
+      "file": "compiler/lint/features/tree.ergo",
+      "decl": "treeArm",
+      "from": "t.treeAlternatives(x)",
+      "to": "[]int{x}",
+      "rule": "A case that nests alternatives is read as the patterns it means.",
+      "killers": [
+        "compiler/lint/features:law:AnOrPatternIsTheAlternativesItMeans"
+      ]
+    }
+  ]
+}

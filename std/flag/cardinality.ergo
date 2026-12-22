@@ -8,6 +8,7 @@ import time
 // Optional flags distinguish absence from an explicit empty string or zero.
 type OptionalStringFlag { base StringFlag }
 type OptionalIntFlag { base IntFlag }
+type OptionalChoiceFlag { base ChoiceFlag }
 
 // Repeated flags have no default. Get returns the occurrences in input order.
 type RepeatedStringFlag { base StringFlag }
@@ -22,6 +23,28 @@ func OptionalString(name string, usage string) OptionalStringFlag {
 
 func OptionalInt(name string, usage string) OptionalIntFlag {
 	OptionalIntFlag{base: Int(name, 0, usage)}
+}
+
+// OptionalChoice is a Choice that may be absent: Get is None then.
+func OptionalChoice(name string, choices []string, usage string) OptionalChoiceFlag {
+	OptionalChoiceFlag{base: Choice(name, "", choices, usage)}
+}
+
+// OptionalChoiceIsAbsentOrAWord: an optional choice is None when absent,
+// the word given when it is one of the choices, and Invalid otherwise.
+law OptionalChoiceIsAbsentOrAWord(pick bool, other string) {
+	let f = OptionalChoice("pick", []string{"npm", "pypi"}, "a registry")
+	let s = Set{Name: "law", Usage: "", Flags: []Flag{f}, Args: []ArgSpec{}}
+	let word = if pick { "npm" } else { "pypi" }
+	let bad = "x" + other
+	let refused = f.Get(try Parse(s, []string{})) == option.None && f.Get(try Parse(s, []string{"-pick", word})) == option.Some[string]{Value: word}
+	let _ = Parse(s, []string{"-pick", bad}) catch {
+	case Invalid as i:
+		return refused && i.Name == "pick" && i.Text == bad
+	case _:
+		return false
+	}
+	false
 }
 
 func Repeated(f StringFlag) RepeatedStringFlag { RepeatedStringFlag{base: f} }
@@ -55,6 +78,8 @@ func scalar(f Flag) scalarFlag {
 		s.base
 	case OptionalIntFlag as n:
 		n.base
+	case OptionalChoiceFlag as c:
+		c.base
 	case RepeatedStringFlag as s:
 		s.base
 	case RepeatedIntFlag as n:
@@ -70,7 +95,7 @@ func scalar(f Flag) scalarFlag {
 
 func cardinality(f Flag) int {
 	match f {
-	case OptionalStringFlag, OptionalIntFlag:
+	case OptionalStringFlag, OptionalIntFlag, OptionalChoiceFlag:
 		1
 	case RepeatedStringFlag, RepeatedIntFlag, RepeatedBoolFlag, RepeatedDurationFlag, RepeatedChoiceFlag:
 		2
@@ -93,6 +118,14 @@ func Get(f OptionalIntFlag, v Values) option.Option[int] {
 		return option.None
 	}
 	option.Some[int]{Value: s.last.n}
+}
+
+func Get(f OptionalChoiceFlag, v Values) option.Option[string] {
+	let s = v.slots[heldFlag(f, v)]
+	if s.given == 0 {
+		return option.None
+	}
+	option.Some[string]{Value: s.last.text}
 }
 
 // items is every occurrence of a repeated f in v, in input order.
@@ -207,11 +240,35 @@ func WithAlias(f DurationFlag, a ShortName) DurationFlag                 { Durat
 func WithAlias(f ChoiceFlag, a ShortName) ChoiceFlag                     { ChoiceFlag{..f, alias: string(a)} }
 func WithAlias(f OptionalStringFlag, a ShortName) OptionalStringFlag     { OptionalStringFlag{base: f.base.WithAlias(a)} }
 func WithAlias(f OptionalIntFlag, a ShortName) OptionalIntFlag           { OptionalIntFlag{base: f.base.WithAlias(a)} }
+func WithAlias(f OptionalChoiceFlag, a ShortName) OptionalChoiceFlag     { OptionalChoiceFlag{base: f.base.WithAlias(a)} }
 func WithAlias(f RepeatedStringFlag, a ShortName) RepeatedStringFlag     { RepeatedStringFlag{base: f.base.WithAlias(a)} }
 func WithAlias(f RepeatedIntFlag, a ShortName) RepeatedIntFlag           { RepeatedIntFlag{base: f.base.WithAlias(a)} }
 func WithAlias(f RepeatedBoolFlag, a ShortName) RepeatedBoolFlag         { RepeatedBoolFlag{base: f.base.WithAlias(a)} }
 func WithAlias(f RepeatedDurationFlag, a ShortName) RepeatedDurationFlag { RepeatedDurationFlag{base: f.base.WithAlias(a)} }
 func WithAlias(f RepeatedChoiceFlag, a ShortName) RepeatedChoiceFlag     { RepeatedChoiceFlag{base: f.base.WithAlias(a)} }
+
+// shortText is the alias a declared short name is kept as: "" for none.
+func shortText(a option.Option[ShortName]) string {
+	match a {
+	case option.Some[ShortName] as s:
+		string(s.Value)
+	case option.None:
+		""
+	}
+}
+
+// WithShort is WithAlias for a short name that a program may leave out:
+// None leaves the flag with no short name.
+func WithShort(f StringFlag, a option.Option[ShortName]) StringFlag                 { StringFlag{..f, alias: shortText(a)} }
+func WithShort(f IntFlag, a option.Option[ShortName]) IntFlag                       { IntFlag{..f, alias: shortText(a)} }
+func WithShort(f BoolFlag, a option.Option[ShortName]) BoolFlag                     { BoolFlag{..f, alias: shortText(a)} }
+func WithShort(f ChoiceFlag, a option.Option[ShortName]) ChoiceFlag                 { ChoiceFlag{..f, alias: shortText(a)} }
+func WithShort(f OptionalStringFlag, a option.Option[ShortName]) OptionalStringFlag { OptionalStringFlag{base: f.base.WithShort(a)} }
+func WithShort(f OptionalIntFlag, a option.Option[ShortName]) OptionalIntFlag       { OptionalIntFlag{base: f.base.WithShort(a)} }
+func WithShort(f OptionalChoiceFlag, a option.Option[ShortName]) OptionalChoiceFlag { OptionalChoiceFlag{base: f.base.WithShort(a)} }
+func WithShort(f RepeatedStringFlag, a option.Option[ShortName]) RepeatedStringFlag { RepeatedStringFlag{base: f.base.WithShort(a)} }
+func WithShort(f RepeatedIntFlag, a option.Option[ShortName]) RepeatedIntFlag       { RepeatedIntFlag{base: f.base.WithShort(a)} }
+func WithShort(f RepeatedBoolFlag, a option.Option[ShortName]) RepeatedBoolFlag     { RepeatedBoolFlag{base: f.base.WithShort(a)} }
 
 func aliasOf(f Flag) string {
 	match f {
@@ -229,6 +286,8 @@ func aliasOf(f Flag) string {
 		s.base.alias
 	case OptionalIntFlag as n:
 		n.base.alias
+	case OptionalChoiceFlag as c:
+		c.base.alias
 	case RepeatedStringFlag as s:
 		s.base.alias
 	case RepeatedIntFlag as n:
@@ -269,7 +328,7 @@ func valueOf(f Flag, x item) value {
 		boolValue{V: x.b}
 	case DurationFlag, RepeatedDurationFlag:
 		durationValue{V: x.d}
-	case StringFlag, ChoiceFlag, OptionalStringFlag, RepeatedStringFlag, RepeatedChoiceFlag:
+	case StringFlag, ChoiceFlag, OptionalStringFlag, OptionalChoiceFlag, RepeatedStringFlag, RepeatedChoiceFlag:
 		textValue{V: x.text}
 	}
 }

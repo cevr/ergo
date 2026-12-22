@@ -319,6 +319,18 @@
       "killers": [
         "compiler/nb2/cmd/nb2:law:JudgeCommandExitsAsTheGoJudge"
       ]
+    },
+    {
+      "name": "nb2-gap-drops-the-files-a-test-embeds",
+      "origin": "wf10 NB2-GAP-CARRIES-THE-BYTES-A-TEST-FILE-EMBEDS r1",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "gap",
+      "from": "\tlet s = backend.GapWithExterns(mainGapAssets(p, dir, stdDir), rowsText)\n",
+      "to": "\tlet s = backend.GapWithExterns(p, rowsText)\n",
+      "rule": "gap reads the files a package it only loaded embeds by the bare builtin, whether or not the package imports embed: without them the report refuses functions the native test route lowers.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:GapLowersTheFileATestEmbeds"
+      ]
     }
   ]
 }

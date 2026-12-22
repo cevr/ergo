@@ -1,0 +1,6 @@
+{
+  "about": "Mutants of std sha1dc, each killed by a law or test beside it, or by an example that uses it.",
+  "mutants": [
+    {"name":"sha1dc-disables-collision-check","origin":"wf10 STD-GIT G-OID","file":"std/sha1dc/sha1dc.ergo","decl":"detectCollision","from":"\tlet dvmask = ubcCheck(m1)","to":"\tlet dvmask = uint32(0)","rule":"stdlib.md, sha1dc: detectCollision evaluates UBC filters and disturbance-vector recompression on every block (law DetectsBlessedCollision).","anchor":{"tests":["std/sha1dc:law:DetectsBlessedCollision"]},"killers":["std/sha1dc:law:DetectsBlessedCollision"]}
+  ]
+}

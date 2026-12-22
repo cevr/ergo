@@ -57,10 +57,10 @@ The program is a module of packages (`ergo.mod`: `module quiz`), in the Go layou
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/quiz/cmd/quiz < examples/quiz/cases/plants/stdin
 ./bin/ergo test examples/quiz/quiz
-go run ./scripts/examples quiz
+./bin/ergo test ./examples/quiz/cmd/quiz --cases examples/quiz/cases
 ```
 
 ## Cases

@@ -656,6 +656,81 @@ func DiscoverWorkspaceMembers(root string) PkgStore fails DiscoverError | ParseE
 	store
 }
 
+// ModulesBelow is the modules a DIR/... of dir stands for when no module
+// holds dir: every folder at or below it that discovery enters
+// (AdmitFolder), dir's own ergo.work does not skip and an ergo.mod is in,
+// sorted by path. A module inside a module is an entry of its own (its
+// parent's own walk stops at it); a source file no ergo.mod holds is in no
+// module and stands in none. Empty when a module holds dir: dir is then
+// one module's folder. As stage 0's IsWorkspaceRoot and DiscoverWorkspace,
+// a go.mod alone makes no module.
+func ModulesBelow(dir string) []string fails ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let root = filepath.Clean(dir)
+	let mut up = root
+	for true {
+		if discoverHoldsModule(up) {
+			return []string{}
+		}
+		let parent = filepath.Dir(up)
+		if parent == up {
+			break
+		}
+		up = parent
+	}
+	let mut store = NewPkgStore(root, root)
+	let workFile = filepath.Join([]string{root, "ergo.work"})
+	if existsRegularFile(workFile) {
+		store.Work = try ParseWorkFile(try fs.Files.ReadFile(workFile), workFile)
+		store.HasWork = true
+	}
+	let skips = store
+	slices.Sort(slices.Filter(Folders(root), func(d string) bool { discoverHoldsModule(d) && !skips.isSkippedDir(d) }))
+}
+
+func discoverHoldsModule(dir string) bool needs fs.Files { existsRegularFile(filepath.Join([]string{dir, "ergo.mod"})) }
+
+// ModulesBelowAreTheTreesModules: over a drawn tree (each folder a module or
+// not, one inside another, a source file and a go.mod in every folder, one
+// folder or none skipped by the root's ergo.work), ModulesBelow of a folder
+// is empty when the draw put a module at or above it, else exactly the
+// drawn modules below it, each once in path order, without those in a
+// testdata folder and, from the root, in the skip.
+law ModulesBelowAreTheTreesModules(seed int) {
+	let s = (seed%65536 + 65536) % 65536
+	let dirs = []string{"/ws", "/ws/a", "/ws/a-b", "/ws/a/b", "/ws/a/b/c", "/ws/testdata/t", "/ws/z"}
+	let skip = []string{"", "a", "a/b", "z"}[(s/128)%4]
+	let within = func(d string, top string) bool { d == top || strings.HasPrefix(d, top+"/") }
+	let m = fstest.NewMemory()
+	let mut modules = []string{}
+	let mut bits = s
+	for d in dirs {
+		m.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+		m.WriteFile(d+"/p.ergo", "func P() int { 1 }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		m.WriteFile(d+"/go.mod", "module g\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		// The root is a module in one draw of eight: a module there leaves
+		// every folder of the tree held.
+		if bits%2 == 1 && (d != "/ws" || (s/512)%4 == 0) {
+			m.WriteFile(d+"/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+			modules = modules.Append(d)
+		}
+		bits = bits / 2
+	}
+	if skip != "" {
+		m.WriteFile("/ws/ergo.work", "version 2\nskip "+skip+"\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let drawn = modules
+	!slices.Any(dirs, func(start string) bool {
+		let got = with context { fs.Files: m } {
+			ModulesBelow(start) catch { case ParseError | fs.NotFound | fs.Denied | fs.Failed: return true }
+		}
+		let held = slices.Any(drawn, func(d string) bool { within(start, d) })
+		let want = slices.Filter(drawn, func(d string) bool {
+			!held && within(d, start) && (start == "/ws/testdata/t" || !within(d, "/ws/testdata")) && !(start == "/ws" && skip != "" && within(d, "/ws/"+skip))
+		})
+		strings.Join(got, ",") != strings.Join(want, ",")
+	})
+}
+
 func ensureEnclosingModule(store mut PkgStore, dir string) uint32 fails ParseError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	match FindModuleDir(dir) {
 	case option.Some[string] as md:

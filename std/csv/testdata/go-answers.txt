@@ -1,0 +1,1606 @@
+# go1.27.4
+# Go encoding/csv answers recorded once while Go lived, by the scratch programs of unit STD-CSV-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. Fields are tab separated.
+# TEXT is hex bytes, '-' is empty. ROWS is fields joined by ',' and rows by ';'; '=' is no row, '_' a row of no field. DELIM is one hex byte.
+# ERROR is 'ok', or LINE:COLUMN, the reason and Go's whole message.
+# s LIMIT TEXT RECORDS ERROR: Reader.Read until LIMIT records (0 is no limit) or the end; each field is LINE:COLUMN:TEXT, its start as FieldPos gives it.
+# r DELIM TEXT ROWS ERROR: Reader.ReadAll with Comma DELIM; ROWS is '!' when it fails.
+# w DELIM ROWS TEXT: Writer.Write of each row with Comma DELIM; under a comma a row of one empty field is '""', the binding's one rule beside Go's.
+# b DELIM ANSWER: whether Go's reader and writer take DELIM as Comma.
+s	0	-	=	ok
+r	2c	-	=	ok
+s	0	61	1:1:61	ok
+r	2c	61	61	ok
+s	0	2c	1:1:-,1:2:-	ok
+r	2c	2c	-,-	ok
+s	0	22	=	1:2	extraneous or missing " in quoted-field	parse error on line 1, column 2: extraneous or missing " in quoted-field
+r	2c	22	!	1:2	extraneous or missing " in quoted-field	parse error on line 1, column 2: extraneous or missing " in quoted-field
+s	0	0d	=	ok
+r	2c	0d	=	ok
+s	0	0a	=	ok
+r	2c	0a	=	ok
+s	0	6161	1:1:6161	ok
+r	2c	6161	6161	ok
+s	0	612c	1:1:61,1:3:-	ok
+r	2c	612c	61,-	ok
+s	0	6122	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	6122	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	610d	1:1:61	ok
+r	2c	610d	61	ok
+s	0	610a	1:1:61	ok
+r	2c	610a	61	ok
+s	0	2c61	1:1:-,1:2:61	ok
+r	2c	2c61	-,61	ok
+s	0	2c2c	1:1:-,1:2:-,1:3:-	ok
+r	2c	2c2c	-,-,-	ok
+s	0	2c22	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	2c22	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	2c0d	1:1:-,1:2:-	ok
+r	2c	2c0d	-,-	ok
+s	0	2c0a	1:1:-,1:2:-	ok
+r	2c	2c0a	-,-	ok
+s	0	2261	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	2261	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	222c	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	222c	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	2222	1:1:-	ok
+r	2c	2222	-	ok
+s	0	220d	=	1:2	extraneous or missing " in quoted-field	parse error on line 1, column 2: extraneous or missing " in quoted-field
+r	2c	220d	!	1:2	extraneous or missing " in quoted-field	parse error on line 1, column 2: extraneous or missing " in quoted-field
+s	0	220a	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	220a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	0d61	1:1:0d61	ok
+r	2c	0d61	0d61	ok
+s	0	0d2c	1:1:0d,1:3:-	ok
+r	2c	0d2c	0d,-	ok
+s	0	0d22	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	0d22	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	0d0d	1:1:0d	ok
+r	2c	0d0d	0d	ok
+s	0	0d0a	=	ok
+r	2c	0d0a	=	ok
+s	0	0a61	2:1:61	ok
+r	2c	0a61	61	ok
+s	0	0a2c	2:1:-,2:2:-	ok
+r	2c	0a2c	-,-	ok
+s	0	0a22	=	2:2	extraneous or missing " in quoted-field	parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	2c	0a22	!	2:2	extraneous or missing " in quoted-field	parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	0	0a0d	=	ok
+r	2c	0a0d	=	ok
+s	0	0a0a	=	ok
+r	2c	0a0a	=	ok
+s	0	616161	1:1:616161	ok
+r	2c	616161	616161	ok
+s	0	61612c	1:1:6161,1:4:-	ok
+r	2c	61612c	6161,-	ok
+s	0	616122	=	1:3	bare " in non-quoted-field	parse error on line 1, column 3: bare " in non-quoted-field
+r	2c	616122	!	1:3	bare " in non-quoted-field	parse error on line 1, column 3: bare " in non-quoted-field
+s	0	61610d	1:1:6161	ok
+r	2c	61610d	6161	ok
+s	0	61610a	1:1:6161	ok
+r	2c	61610a	6161	ok
+s	0	612c61	1:1:61,1:3:61	ok
+r	2c	612c61	61,61	ok
+s	0	612c2c	1:1:61,1:3:-,1:4:-	ok
+r	2c	612c2c	61,-,-	ok
+s	0	612c22	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	612c22	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	612c0d	1:1:61,1:3:-	ok
+r	2c	612c0d	61,-	ok
+s	0	612c0a	1:1:61,1:3:-	ok
+r	2c	612c0a	61,-	ok
+s	0	612261	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	612261	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	61222c	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	61222c	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	612222	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	612222	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	61220d	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	61220d	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	61220a	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	61220a	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	610d61	1:1:610d61	ok
+r	2c	610d61	610d61	ok
+s	0	610d2c	1:1:610d,1:4:-	ok
+r	2c	610d2c	610d,-	ok
+s	0	610d22	=	1:3	bare " in non-quoted-field	parse error on line 1, column 3: bare " in non-quoted-field
+r	2c	610d22	!	1:3	bare " in non-quoted-field	parse error on line 1, column 3: bare " in non-quoted-field
+s	0	610d0d	1:1:610d	ok
+r	2c	610d0d	610d	ok
+s	0	610d0a	1:1:61	ok
+r	2c	610d0a	61	ok
+s	0	610a61	1:1:61;2:1:61	ok
+r	2c	610a61	61;61	ok
+s	0	610a2c	1:1:61	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	2c	610a2c	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	0	610a22	1:1:61	2:2	extraneous or missing " in quoted-field	parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	2c	610a22	!	2:2	extraneous or missing " in quoted-field	parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	0	610a0d	1:1:61	ok
+r	2c	610a0d	61	ok
+s	0	610a0a	1:1:61	ok
+r	2c	610a0a	61	ok
+s	0	2c6161	1:1:-,1:2:6161	ok
+r	2c	2c6161	-,6161	ok
+s	0	2c612c	1:1:-,1:2:61,1:4:-	ok
+r	2c	2c612c	-,61,-	ok
+s	0	2c6122	=	1:3	bare " in non-quoted-field	parse error on line 1, column 3: bare " in non-quoted-field
+r	2c	2c6122	!	1:3	bare " in non-quoted-field	parse error on line 1, column 3: bare " in non-quoted-field
+s	0	2c610d	1:1:-,1:2:61	ok
+r	2c	2c610d	-,61	ok
+s	0	2c610a	1:1:-,1:2:61	ok
+r	2c	2c610a	-,61	ok
+s	0	2c2c61	1:1:-,1:2:-,1:3:61	ok
+r	2c	2c2c61	-,-,61	ok
+s	0	2c2c2c	1:1:-,1:2:-,1:3:-,1:4:-	ok
+r	2c	2c2c2c	-,-,-,-	ok
+s	0	2c2c22	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	2c2c22	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	2c2c0d	1:1:-,1:2:-,1:3:-	ok
+r	2c	2c2c0d	-,-,-	ok
+s	0	2c2c0a	1:1:-,1:2:-,1:3:-	ok
+r	2c	2c2c0a	-,-,-	ok
+s	0	2c2261	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	2c2261	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	2c222c	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	2c222c	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	2c2222	1:1:-,1:2:-	ok
+r	2c	2c2222	-,-	ok
+s	0	2c220d	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	2c220d	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	2c220a	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	2c220a	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	2c0d61	1:1:-,1:2:0d61	ok
+r	2c	2c0d61	-,0d61	ok
+s	0	2c0d2c	1:1:-,1:2:0d,1:4:-	ok
+r	2c	2c0d2c	-,0d,-	ok
+s	0	2c0d22	=	1:3	bare " in non-quoted-field	parse error on line 1, column 3: bare " in non-quoted-field
+r	2c	2c0d22	!	1:3	bare " in non-quoted-field	parse error on line 1, column 3: bare " in non-quoted-field
+s	0	2c0d0d	1:1:-,1:2:0d	ok
+r	2c	2c0d0d	-,0d	ok
+s	0	2c0d0a	1:1:-,1:2:-	ok
+r	2c	2c0d0a	-,-	ok
+s	0	2c0a61	1:1:-,1:2:-	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	2c	2c0a61	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	0	2c0a2c	1:1:-,1:2:-;2:1:-,2:2:-	ok
+r	2c	2c0a2c	-,-;-,-	ok
+s	0	2c0a22	1:1:-,1:2:-	2:2	extraneous or missing " in quoted-field	parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	2c	2c0a22	!	2:2	extraneous or missing " in quoted-field	parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	0	2c0a0d	1:1:-,1:2:-	ok
+r	2c	2c0a0d	-,-	ok
+s	0	2c0a0a	1:1:-,1:2:-	ok
+r	2c	2c0a0a	-,-	ok
+s	0	226161	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	226161	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	22612c	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	22612c	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	226122	1:1:61	ok
+r	2c	226122	61	ok
+s	0	22610d	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	22610d	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	22610a	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	22610a	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	222c61	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	222c61	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	222c2c	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	222c2c	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	222c22	1:1:2c	ok
+r	2c	222c22	2c	ok
+s	0	222c0d	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	222c0d	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	222c0a	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	222c0a	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	222261	=	1:2	extraneous or missing " in quoted-field	parse error on line 1, column 2: extraneous or missing " in quoted-field
+r	2c	222261	!	1:2	extraneous or missing " in quoted-field	parse error on line 1, column 2: extraneous or missing " in quoted-field
+s	0	22222c	1:1:-,1:4:-	ok
+r	2c	22222c	-,-	ok
+s	0	222222	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	222222	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	22220d	1:1:-	ok
+r	2c	22220d	-	ok
+s	0	22220a	1:1:-	ok
+r	2c	22220a	-	ok
+s	0	220d61	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	220d61	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	220d2c	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	220d2c	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	220d22	1:1:0d	ok
+r	2c	220d22	0d	ok
+s	0	220d0d	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	220d0d	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	220d0a	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	220d0a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	220a61	=	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	2c	220a61	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	0	220a2c	=	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	2c	220a2c	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	0	220a22	1:1:0a	ok
+r	2c	220a22	0a	ok
+s	0	220a0d	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	220a0d	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	220a0a	=	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	2c	220a0a	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	0	0d6161	1:1:0d6161	ok
+r	2c	0d6161	0d6161	ok
+s	0	0d612c	1:1:0d61,1:4:-	ok
+r	2c	0d612c	0d61,-	ok
+s	0	0d6122	=	1:3	bare " in non-quoted-field	parse error on line 1, column 3: bare " in non-quoted-field
+r	2c	0d6122	!	1:3	bare " in non-quoted-field	parse error on line 1, column 3: bare " in non-quoted-field
+s	0	0d610d	1:1:0d61	ok
+r	2c	0d610d	0d61	ok
+s	0	0d610a	1:1:0d61	ok
+r	2c	0d610a	0d61	ok
+s	0	0d2c61	1:1:0d,1:3:61	ok
+r	2c	0d2c61	0d,61	ok
+s	0	0d2c2c	1:1:0d,1:3:-,1:4:-	ok
+r	2c	0d2c2c	0d,-,-	ok
+s	0	0d2c22	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	0d2c22	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	0d2c0d	1:1:0d,1:3:-	ok
+r	2c	0d2c0d	0d,-	ok
+s	0	0d2c0a	1:1:0d,1:3:-	ok
+r	2c	0d2c0a	0d,-	ok
+s	0	0d2261	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	0d2261	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	0d222c	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	0d222c	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	0d2222	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	0d2222	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	0d220d	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	0d220d	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	0d220a	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	0d220a	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	0d0d61	1:1:0d0d61	ok
+r	2c	0d0d61	0d0d61	ok
+s	0	0d0d2c	1:1:0d0d,1:4:-	ok
+r	2c	0d0d2c	0d0d,-	ok
+s	0	0d0d22	=	1:3	bare " in non-quoted-field	parse error on line 1, column 3: bare " in non-quoted-field
+r	2c	0d0d22	!	1:3	bare " in non-quoted-field	parse error on line 1, column 3: bare " in non-quoted-field
+s	0	0d0d0d	1:1:0d0d	ok
+r	2c	0d0d0d	0d0d	ok
+s	0	0d0d0a	1:1:0d	ok
+r	2c	0d0d0a	0d	ok
+s	0	0d0a61	2:1:61	ok
+r	2c	0d0a61	61	ok
+s	0	0d0a2c	2:1:-,2:2:-	ok
+r	2c	0d0a2c	-,-	ok
+s	0	0d0a22	=	2:2	extraneous or missing " in quoted-field	parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	2c	0d0a22	!	2:2	extraneous or missing " in quoted-field	parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	0	0d0a0d	=	ok
+r	2c	0d0a0d	=	ok
+s	0	0d0a0a	=	ok
+r	2c	0d0a0a	=	ok
+s	0	0a6161	2:1:6161	ok
+r	2c	0a6161	6161	ok
+s	0	0a612c	2:1:61,2:3:-	ok
+r	2c	0a612c	61,-	ok
+s	0	0a6122	=	2:2	bare " in non-quoted-field	parse error on line 2, column 2: bare " in non-quoted-field
+r	2c	0a6122	!	2:2	bare " in non-quoted-field	parse error on line 2, column 2: bare " in non-quoted-field
+s	0	0a610d	2:1:61	ok
+r	2c	0a610d	61	ok
+s	0	0a610a	2:1:61	ok
+r	2c	0a610a	61	ok
+s	0	0a2c61	2:1:-,2:2:61	ok
+r	2c	0a2c61	-,61	ok
+s	0	0a2c2c	2:1:-,2:2:-,2:3:-	ok
+r	2c	0a2c2c	-,-,-	ok
+s	0	0a2c22	=	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	2c	0a2c22	!	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+s	0	0a2c0d	2:1:-,2:2:-	ok
+r	2c	0a2c0d	-,-	ok
+s	0	0a2c0a	2:1:-,2:2:-	ok
+r	2c	0a2c0a	-,-	ok
+s	0	0a2261	=	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	2c	0a2261	!	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+s	0	0a222c	=	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	2c	0a222c	!	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+s	0	0a2222	2:1:-	ok
+r	2c	0a2222	-	ok
+s	0	0a220d	=	2:2	extraneous or missing " in quoted-field	parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	2c	0a220d	!	2:2	extraneous or missing " in quoted-field	parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	0	0a220a	=	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	2c	0a220a	!	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+s	0	0a0d61	2:1:0d61	ok
+r	2c	0a0d61	0d61	ok
+s	0	0a0d2c	2:1:0d,2:3:-	ok
+r	2c	0a0d2c	0d,-	ok
+s	0	0a0d22	=	2:2	bare " in non-quoted-field	parse error on line 2, column 2: bare " in non-quoted-field
+r	2c	0a0d22	!	2:2	bare " in non-quoted-field	parse error on line 2, column 2: bare " in non-quoted-field
+s	0	0a0d0d	2:1:0d	ok
+r	2c	0a0d0d	0d	ok
+s	0	0a0d0a	=	ok
+r	2c	0a0d0a	=	ok
+s	0	0a0a61	3:1:61	ok
+r	2c	0a0a61	61	ok
+s	0	0a0a2c	3:1:-,3:2:-	ok
+r	2c	0a0a2c	-,-	ok
+s	0	0a0a22	=	3:2	extraneous or missing " in quoted-field	parse error on line 3, column 2: extraneous or missing " in quoted-field
+r	2c	0a0a22	!	3:2	extraneous or missing " in quoted-field	parse error on line 3, column 2: extraneous or missing " in quoted-field
+s	0	0a0a0d	=	ok
+r	2c	0a0a0d	=	ok
+s	0	0a0a0a	=	ok
+r	2c	0a0a0a	=	ok
+s	0	612c620a632c640a	1:1:61,1:3:62;2:1:63,2:3:64	ok
+s	1	612c620a632c640a	1:1:61,1:3:62	ok
+s	2	612c620a632c640a	1:1:61,1:3:62;2:1:63,2:3:64	ok
+r	2c	612c620a632c640a	61,62;63,64	ok
+s	0	612c620d0a632c640d0a	1:1:61,1:3:62;2:1:63,2:3:64	ok
+s	1	612c620d0a632c640d0a	1:1:61,1:3:62	ok
+s	2	612c620d0a632c640d0a	1:1:61,1:3:62;2:1:63,2:3:64	ok
+r	2c	612c620d0a632c640d0a	61,62;63,64	ok
+s	0	612c620a632c64	1:1:61,1:3:62;2:1:63,2:3:64	ok
+s	1	612c620a632c64	1:1:61,1:3:62	ok
+s	2	612c620a632c64	1:1:61,1:3:62;2:1:63,2:3:64	ok
+r	2c	612c620a632c64	61,62;63,64	ok
+s	0	612c620a632c640d	1:1:61,1:3:62;2:1:63,2:3:64	ok
+s	1	612c620a632c640d	1:1:61,1:3:62	ok
+s	2	612c620a632c640d	1:1:61,1:3:62;2:1:63,2:3:64	ok
+r	2c	612c620a632c640d	61,62;63,64	ok
+s	0	610d622c630a	1:1:610d62,1:5:63	ok
+s	1	610d622c630a	1:1:610d62,1:5:63	ok
+s	2	610d622c630a	1:1:610d62,1:5:63	ok
+r	2c	610d622c630a	610d62,63	ok
+s	0	610d0d0a620a	1:1:610d;2:1:62	ok
+s	1	610d0d0a620a	1:1:610d	ok
+s	2	610d0d0a620a	1:1:610d;2:1:62	ok
+r	2c	610d0d0a620a	610d;62	ok
+s	0	0a0a612c620a0a0a632c640a0a	3:1:61,3:3:62;6:1:63,6:3:64	ok
+s	1	0a0a612c620a0a0a632c640a0a	3:1:61,3:3:62	ok
+s	2	0a0a612c620a0a0a632c640a0a	3:1:61,3:3:62;6:1:63,6:3:64	ok
+r	2c	0a0a612c620a0a0a632c640a0a	61,62;63,64	ok
+s	0	0d0a0d0a612c620d0a	3:1:61,3:3:62	ok
+s	1	0d0a0d0a612c620d0a	3:1:61,3:3:62	ok
+s	2	0d0a0d0a612c620d0a	3:1:61,3:3:62	ok
+r	2c	0d0a0d0a612c620d0a	61,62	ok
+s	0	0d612c620a	1:1:0d61,1:4:62	ok
+s	1	0d612c620a	1:1:0d61,1:4:62	ok
+s	2	0d612c620a	1:1:0d61,1:4:62	ok
+r	2c	0d612c620a	0d61,62	ok
+s	0	0d0d0a	1:1:0d	ok
+s	1	0d0d0a	1:1:0d	ok
+s	2	0d0d0a	1:1:0d	ok
+r	2c	0d0d0a	0d	ok
+s	0	20612c2062200a	1:1:2061,1:4:206220	ok
+s	1	20612c2062200a	1:1:2061,1:4:206220	ok
+s	2	20612c2062200a	1:1:2061,1:4:206220	ok
+r	2c	20612c2062200a	2061,206220	ok
+s	0	20200a090a	1:1:2020;2:1:09	ok
+s	1	20200a090a	1:1:2020	ok
+s	2	20200a090a	1:1:2020;2:1:09	ok
+r	2c	20200a090a	2020;09	ok
+s	0	2c0a2c0a	1:1:-,1:2:-;2:1:-,2:2:-	ok
+s	1	2c0a2c0a	1:1:-,1:2:-	ok
+s	2	2c0a2c0a	1:1:-,1:2:-;2:1:-,2:2:-	ok
+r	2c	2c0a2c0a	-,-;-,-	ok
+s	0	2c2c0a2c2c0a	1:1:-,1:2:-,1:3:-;2:1:-,2:2:-,2:3:-	ok
+s	1	2c2c0a2c2c0a	1:1:-,1:2:-,1:3:-	ok
+s	2	2c2c0a2c2c0a	1:1:-,1:2:-,1:3:-;2:1:-,2:2:-,2:3:-	ok
+r	2c	2c2c0a2c2c0a	-,-,-;-,-,-	ok
+s	0	612c0a2c620a	1:1:61,1:3:-;2:1:-,2:2:62	ok
+s	1	612c0a2c620a	1:1:61,1:3:-	ok
+s	2	612c0a2c620a	1:1:61,1:3:-;2:1:-,2:2:62	ok
+r	2c	612c0a2c620a	61,-;-,62	ok
+s	0	612c2c620a	1:1:61,1:3:-,1:4:62	ok
+s	1	612c2c620a	1:1:61,1:3:-,1:4:62	ok
+s	2	612c2c620a	1:1:61,1:3:-,1:4:62	ok
+r	2c	612c2c620a	61,-,62	ok
+s	0	2261222c2262220a	1:1:61,1:5:62	ok
+s	1	2261222c2262220a	1:1:61,1:5:62	ok
+s	2	2261222c2262220a	1:1:61,1:5:62	ok
+r	2c	2261222c2262220a	61,62	ok
+s	0	22612c62222c630a	1:1:612c62,1:7:63	ok
+s	1	22612c62222c630a	1:1:612c62,1:7:63	ok
+s	2	22612c62222c630a	1:1:612c62,1:7:63	ok
+r	2c	22612c62222c630a	612c62,63	ok
+s	0	2261222262222c630a	1:1:612262,1:8:63	ok
+s	1	2261222262222c630a	1:1:612262,1:8:63	ok
+s	2	2261222262222c630a	1:1:612262,1:8:63	ok
+r	2c	2261222262222c630a	612262,63	ok
+s	0	222222220a	1:1:22	ok
+s	1	222222220a	1:1:22	ok
+s	2	222222220a	1:1:22	ok
+r	2c	222222220a	22	ok
+s	0	222222612222220a	1:1:226122	ok
+s	1	222222612222220a	1:1:226122	ok
+s	2	222222612222220a	1:1:226122	ok
+r	2c	222222612222220a	226122	ok
+s	0	22222c22220a	1:1:-,1:4:-	ok
+s	1	22222c22220a	1:1:-,1:4:-	ok
+s	2	22222c22220a	1:1:-,1:4:-	ok
+r	2c	22222c22220a	-,-	ok
+s	0	22220a22220a	1:1:-;2:1:-	ok
+s	1	22220a22220a	1:1:-	ok
+s	2	22220a22220a	1:1:-;2:1:-	ok
+r	2c	22220a22220a	-;-	ok
+s	0	22610a62222c630a642c650a	1:1:610a62,2:4:63;3:1:64,3:3:65	ok
+s	1	22610a62222c630a642c650a	1:1:610a62,2:4:63	ok
+s	2	22610a62222c630a642c650a	1:1:610a62,2:4:63;3:1:64,3:3:65	ok
+r	2c	22610a62222c630a642c650a	610a62,63;64,65	ok
+s	0	22610d0a62222c630d0a642c650d0a	1:1:610a62,2:4:63;3:1:64,3:3:65	ok
+s	1	22610d0a62222c630d0a642c650d0a	1:1:610a62,2:4:63	ok
+s	2	22610d0a62222c630d0a642c650d0a	1:1:610a62,2:4:63;3:1:64,3:3:65	ok
+r	2c	22610d0a62222c630d0a642c650d0a	610a62,63;64,65	ok
+s	0	22610d62222c630a	1:1:610d62,1:7:63	ok
+s	1	22610d62222c630a	1:1:610d62,1:7:63	ok
+s	2	22610d62222c630a	1:1:610d62,1:7:63	ok
+r	2c	22610d62222c630a	610d62,63	ok
+s	0	22610a0a62222c22630a220a2264222c650a	1:1:610a0a62,3:4:630a;5:1:64,5:5:65	ok
+s	1	22610a0a62222c22630a220a2264222c650a	1:1:610a0a62,3:4:630a	ok
+s	2	22610a0a62222c22630a220a2264222c650a	1:1:610a0a62,3:4:630a;5:1:64,5:5:65	ok
+r	2c	22610a0a62222c22630a220a2264222c650a	610a0a62,630a;64,65	ok
+s	0	782c22610a62222c790a312c322c330a	1:1:78,1:3:610a62,2:4:79;3:1:31,3:3:32,3:5:33	ok
+s	1	782c22610a62222c790a312c322c330a	1:1:78,1:3:610a62,2:4:79	ok
+s	2	782c22610a62222c790a312c322c330a	1:1:78,1:3:610a62,2:4:79;3:1:31,3:3:32,3:5:33	ok
+r	2c	782c22610a62222c790a312c322c330a	78,610a62,79;31,32,33	ok
+s	0	2261222c62	1:1:61,1:5:62	ok
+s	1	2261222c62	1:1:61,1:5:62	ok
+s	2	2261222c62	1:1:61,1:5:62	ok
+r	2c	2261222c62	61,62	ok
+s	0	612c226222	1:1:61,1:3:62	ok
+s	1	612c226222	1:1:61,1:3:62	ok
+s	2	612c226222	1:1:61,1:3:62	ok
+r	2c	612c226222	61,62	ok
+s	0	612c2262220d	1:1:61,1:3:62	ok
+s	1	612c2262220d	1:1:61,1:3:62	ok
+s	2	612c2262220d	1:1:61,1:3:62	ok
+r	2c	612c2262220d	61,62	ok
+s	0	2261220d0a	1:1:61	ok
+s	1	2261220d0a	1:1:61	ok
+s	2	2261220d0a	1:1:61	ok
+r	2c	2261220d0a	61	ok
+s	0	612c2222	1:1:61,1:3:-	ok
+s	1	612c2222	1:1:61,1:3:-	ok
+s	2	612c2222	1:1:61,1:3:-	ok
+r	2c	612c2222	61,-	ok
+s	0	22610a22	1:1:610a	ok
+s	1	22610a22	1:1:610a	ok
+s	2	22610a22	1:1:610a	ok
+r	2c	22610a22	610a	ok
+s	0	22610d0a220d0a	1:1:610a	ok
+s	1	22610d0a220d0a	1:1:610a	ok
+s	2	22610d0a220d0a	1:1:610a	ok
+r	2c	22610d0a220d0a	610a	ok
+s	0	c3a92ce282ac0a22c3a9222c780a	1:1:c3a9,1:4:e282ac;2:1:c3a9,2:6:78	ok
+s	1	c3a92ce282ac0a22c3a9222c780a	1:1:c3a9,1:4:e282ac	ok
+s	2	c3a92ce282ac0a22c3a9222c780a	1:1:c3a9,1:4:e282ac;2:1:c3a9,2:6:78	ok
+r	2c	c3a92ce282ac0a22c3a9222c780a	c3a9,e282ac;c3a9,78	ok
+s	0	ff2c000afe2c22c3220a	1:1:ff,1:3:00;2:1:fe,2:3:c3	ok
+s	1	ff2c000afe2c22c3220a	1:1:ff,1:3:00	ok
+s	2	ff2c000afe2c22c3220a	1:1:ff,1:3:00;2:1:fe,2:3:c3	ok
+r	2c	ff2c000afe2c22c3220a	ff,00;fe,c3	ok
+s	0	efbbbf612c620a	1:1:efbbbf61,1:6:62	ok
+s	1	efbbbf612c620a	1:1:efbbbf61,1:6:62	ok
+s	2	efbbbf612c620a	1:1:efbbbf61,1:6:62	ok
+r	2c	efbbbf612c620a	efbbbf61,62	ok
+s	0	23612c620a23632c640a	1:1:2361,1:4:62;2:1:2363,2:4:64	ok
+s	1	23612c620a23632c640a	1:1:2361,1:4:62	ok
+s	2	23612c620a23632c640a	1:1:2361,1:4:62;2:1:2363,2:4:64	ok
+r	2c	23612c620a23632c640a	2361,62;2363,64	ok
+s	0	6122620a	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	1	6122620a	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	2	6122620a	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	6122620a	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	61622c6322640a	=	1:5	bare " in non-quoted-field	parse error on line 1, column 5: bare " in non-quoted-field
+s	1	61622c6322640a	=	1:5	bare " in non-quoted-field	parse error on line 1, column 5: bare " in non-quoted-field
+s	2	61622c6322640a	=	1:5	bare " in non-quoted-field	parse error on line 1, column 5: bare " in non-quoted-field
+r	2c	61622c6322640a	!	1:5	bare " in non-quoted-field	parse error on line 1, column 5: bare " in non-quoted-field
+s	0	612c620a632c64220a	1:1:61,1:3:62	2:4	bare " in non-quoted-field	parse error on line 2, column 4: bare " in non-quoted-field
+s	1	612c620a632c64220a	1:1:61,1:3:62	ok
+s	2	612c620a632c64220a	1:1:61,1:3:62	2:4	bare " in non-quoted-field	parse error on line 2, column 4: bare " in non-quoted-field
+r	2c	612c620a632c64220a	!	2:4	bare " in non-quoted-field	parse error on line 2, column 4: bare " in non-quoted-field
+s	0	0a0a612c62220a	=	3:4	bare " in non-quoted-field	parse error on line 3, column 4: bare " in non-quoted-field
+s	1	0a0a612c62220a	=	3:4	bare " in non-quoted-field	parse error on line 3, column 4: bare " in non-quoted-field
+s	2	0a0a612c62220a	=	3:4	bare " in non-quoted-field	parse error on line 3, column 4: bare " in non-quoted-field
+r	2c	0a0a612c62220a	!	3:4	bare " in non-quoted-field	parse error on line 3, column 4: bare " in non-quoted-field
+s	0	c3a9c3a92cc3a9220a	=	1:8	bare " in non-quoted-field	parse error on line 1, column 8: bare " in non-quoted-field
+s	1	c3a9c3a92cc3a9220a	=	1:8	bare " in non-quoted-field	parse error on line 1, column 8: bare " in non-quoted-field
+s	2	c3a9c3a92cc3a9220a	=	1:8	bare " in non-quoted-field	parse error on line 1, column 8: bare " in non-quoted-field
+r	2c	c3a9c3a92cc3a9220a	!	1:8	bare " in non-quoted-field	parse error on line 1, column 8: bare " in non-quoted-field
+s	0	202261220a	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	1	202261220a	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	2	202261220a	=	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	2c	202261220a	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+s	0	612c202262220a	=	1:4	bare " in non-quoted-field	parse error on line 1, column 4: bare " in non-quoted-field
+s	1	612c202262220a	=	1:4	bare " in non-quoted-field	parse error on line 1, column 4: bare " in non-quoted-field
+s	2	612c202262220a	=	1:4	bare " in non-quoted-field	parse error on line 1, column 4: bare " in non-quoted-field
+r	2c	612c202262220a	!	1:4	bare " in non-quoted-field	parse error on line 1, column 4: bare " in non-quoted-field
+s	0	22610a62222c63220a	=	2:5	bare " in non-quoted-field	record on line 1; parse error on line 2, column 5: bare " in non-quoted-field
+s	1	22610a62222c63220a	=	2:5	bare " in non-quoted-field	record on line 1; parse error on line 2, column 5: bare " in non-quoted-field
+s	2	22610a62222c63220a	=	2:5	bare " in non-quoted-field	record on line 1; parse error on line 2, column 5: bare " in non-quoted-field
+r	2c	22610a62222c63220a	!	2:5	bare " in non-quoted-field	record on line 1; parse error on line 2, column 5: bare " in non-quoted-field
+s	0	226122620a	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	1	226122620a	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	2	226122620a	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	226122620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	226122202c620a	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	1	226122202c620a	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	2	226122202c620a	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	226122202c620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	612c22622263220a	=	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+s	1	612c22622263220a	=	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+s	2	612c22622263220a	=	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+r	2c	612c22622263220a	!	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+s	0	22610a6222630a	=	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	1	22610a6222630a	=	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	2	22610a6222630a	=	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	2c	22610a6222630a	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	0	226122226222630a	=	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+s	1	226122226222630a	=	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+s	2	226122226222630a	=	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	2c	226122226222630a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+s	0	2261220d620a	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	1	2261220d620a	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	2	2261220d620a	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	2261220d620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	782c790a226122622c630a	1:1:78,1:3:79	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+s	1	782c790a226122622c630a	1:1:78,1:3:79	ok
+s	2	782c790a226122622c630a	1:1:78,1:3:79	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	2c	782c790a226122622c630a	!	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+s	0	2261	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	1	2261	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	2	2261	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	2261	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	22610a	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	1	22610a	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	2	22610a	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	22610a	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	22610a62	=	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	1	22610a62	=	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	2	22610a62	=	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	2c	22610a62	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	0	22610a620a	=	2:3	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 3: extraneous or missing " in quoted-field
+s	1	22610a620a	=	2:3	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 3: extraneous or missing " in quoted-field
+s	2	22610a620a	=	2:3	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	2c	22610a620a	!	2:3	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 3: extraneous or missing " in quoted-field
+s	0	22610a0a	=	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	1	22610a0a	=	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	2	22610a0a	=	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	2c	22610a0a	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+s	0	612c22	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	1	612c22	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	2	612c22	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	612c22	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	612c22620a	=	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+s	1	612c22620a	=	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+s	2	612c22620a	=	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	2c	612c22620a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+s	0	22612222	=	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+s	1	22612222	=	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+s	2	22612222	=	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+r	2c	22612222	!	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+s	0	226122220a	=	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+s	1	226122220a	=	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+s	2	226122220a	=	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	2c	226122220a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+s	0	22610d0a	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	1	22610d0a	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	2	22610d0a	=	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	2c	22610d0a	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+s	0	22610d	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	1	22610d	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	2	22610d	=	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	2c	22610d	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+s	0	782c790a612c22620a630a	1:1:78,1:3:79	3:3	extraneous or missing " in quoted-field	record on line 2; parse error on line 3, column 3: extraneous or missing " in quoted-field
+s	1	782c790a612c22620a630a	1:1:78,1:3:79	ok
+s	2	782c790a612c22620a630a	1:1:78,1:3:79	3:3	extraneous or missing " in quoted-field	record on line 2; parse error on line 3, column 3: extraneous or missing " in quoted-field
+r	2c	782c790a612c22620a630a	!	3:3	extraneous or missing " in quoted-field	record on line 2; parse error on line 3, column 3: extraneous or missing " in quoted-field
+s	0	612c620a630a	1:1:61,1:3:62	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	1	612c620a630a	1:1:61,1:3:62	ok
+s	2	612c620a630a	1:1:61,1:3:62	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	2c	612c620a630a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	0	612c620a632c642c650a	1:1:61,1:3:62	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	1	612c620a632c642c650a	1:1:61,1:3:62	ok
+s	2	612c620a632c642c650a	1:1:61,1:3:62	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	2c	612c620a632c642c650a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	0	610a622c630a	1:1:61	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	1	610a622c630a	1:1:61	ok
+s	2	610a622c630a	1:1:61	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	2c	610a622c630a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	0	612c620a22220a	1:1:61,1:3:62	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	1	612c620a22220a	1:1:61,1:3:62	ok
+s	2	612c620a22220a	1:1:61,1:3:62	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	2c	612c620a22220a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	0	612c620a0a0a630a	1:1:61,1:3:62	4:1	wrong number of fields	record on line 4: wrong number of fields
+s	1	612c620a0a0a630a	1:1:61,1:3:62	ok
+s	2	612c620a0a0a630a	1:1:61,1:3:62	4:1	wrong number of fields	record on line 4: wrong number of fields
+r	2c	612c620a0a0a630a	!	4:1	wrong number of fields	record on line 4: wrong number of fields
+s	0	612c620a22630a64220a	1:1:61,1:3:62	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	1	612c620a22630a64220a	1:1:61,1:3:62	ok
+s	2	612c620a22630a64220a	1:1:61,1:3:62	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	2c	612c620a22630a64220a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	0	612c620a22630a64222c652c660a780a	1:1:61,1:3:62	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	1	612c620a22630a64222c652c660a780a	1:1:61,1:3:62	ok
+s	2	612c620a22630a64222c652c660a780a	1:1:61,1:3:62	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	2c	612c620a22630a64222c652c660a780a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+s	0	612c620a632c640a650a	1:1:61,1:3:62;2:1:63,2:3:64	3:1	wrong number of fields	record on line 3: wrong number of fields
+s	1	612c620a632c640a650a	1:1:61,1:3:62	ok
+s	2	612c620a632c640a650a	1:1:61,1:3:62;2:1:63,2:3:64	ok
+r	2c	612c620a632c640a650a	!	3:1	wrong number of fields	record on line 3: wrong number of fields
+s	0	612c620a6322640a	1:1:61,1:3:62	2:2	bare " in non-quoted-field	parse error on line 2, column 2: bare " in non-quoted-field
+s	1	612c620a6322640a	1:1:61,1:3:62	ok
+s	2	612c620a6322640a	1:1:61,1:3:62	2:2	bare " in non-quoted-field	parse error on line 2, column 2: bare " in non-quoted-field
+r	2c	612c620a6322640a	!	2:2	bare " in non-quoted-field	parse error on line 2, column 2: bare " in non-quoted-field
+s	0	610a620a630a64220a	1:1:61;2:1:62;3:1:63	4:2	bare " in non-quoted-field	parse error on line 4, column 2: bare " in non-quoted-field
+s	1	610a620a630a64220a	1:1:61	ok
+s	2	610a620a630a64220a	1:1:61;2:1:62	ok
+r	2c	610a620a630a64220a	!	4:2	bare " in non-quoted-field	parse error on line 4, column 2: bare " in non-quoted-field
+s	0	312c22320a32220a332c340a352c22360a3622370a	1:1:31,1:3:320a32;3:1:33,3:3:34	5:2	extraneous or missing " in quoted-field	record on line 4; parse error on line 5, column 2: extraneous or missing " in quoted-field
+s	1	312c22320a32220a332c340a352c22360a3622370a	1:1:31,1:3:320a32	ok
+s	2	312c22320a32220a332c340a352c22360a3622370a	1:1:31,1:3:320a32;3:1:33,3:3:34	ok
+r	2c	312c22320a32220a332c340a352c22360a3622370a	!	5:2	extraneous or missing " in quoted-field	record on line 4; parse error on line 5, column 2: extraneous or missing " in quoted-field
+w	2c	=	-
+w	2c	-,61,612062,6120,2061,20,0961,09,0b61,0c61,0d61,0d,0a61,0a,0d0a,610d0a62,610a62,610d62,2c,612c62,22,2222,612262,226122,5c2e,5c2e61,615c2e,5c,2e,276127,2361,2d,30,3b,7c,00,7f,c3a9,c3,ff,c28561,8561,c2a061,a061,e19a8061,e2808061,e2808a61,e2808b61,e280a861,e280a961,e280af61,e2819f61,e3808061,efbbbf61,61e38080	2c612c6120622c61202c222061222c2220222c220961222c2209222c220b61222c220c61222c220d61222c220d222c220a61222c220a222c220d0a222c22610d0a62222c22610a62222c22610d62222c222c222c22612c62222c222222222c2222222222222c2261222262222c222222612222222c225c2e222c5c2e612c615c2e2c5c2c2e2c2761272c23612c2d2c302c3b2c7c2c002c7f2cc3a92cc32cff2c22c28561222c85612c22c2a061222ca0612c22e19a8061222c22e2808061222c22e2808a61222ce2808b612c22e280a861222c22e280a961222c22e280af61222c22e2819f61222c22e3808061222cefbbbf612c61e380800a
+w	2c	_;61;_	0a610a0a
+w	2c	61,62;63;-;-,-;642c,226522	612c620a630a22220a2c0a22642c222c222222652222220a
+w	2c	-	22220a
+w	2c	78,-;-,79	782c0a2c790a
+w	2c	61	610a
+w	2c	78,61;61,79	782c610a612c790a
+w	2c	612062	6120620a
+w	2c	78,612062;612062,79	782c6120620a6120622c790a
+w	2c	6120	61200a
+w	2c	78,6120;6120,79	782c61200a61202c790a
+w	2c	2061	222061220a
+w	2c	78,2061;2061,79	782c222061220a222061222c790a
+w	2c	20	2220220a
+w	2c	78,20;20,79	782c2220220a2220222c790a
+w	2c	0961	220961220a
+w	2c	78,0961;0961,79	782c220961220a220961222c790a
+w	2c	09	2209220a
+w	2c	78,09;09,79	782c2209220a2209222c790a
+w	2c	0b61	220b61220a
+w	2c	78,0b61;0b61,79	782c220b61220a220b61222c790a
+w	2c	0c61	220c61220a
+w	2c	78,0c61;0c61,79	782c220c61220a220c61222c790a
+w	2c	0d61	220d61220a
+w	2c	78,0d61;0d61,79	782c220d61220a220d61222c790a
+w	2c	0d	220d220a
+w	2c	78,0d;0d,79	782c220d220a220d222c790a
+w	2c	0a61	220a61220a
+w	2c	78,0a61;0a61,79	782c220a61220a220a61222c790a
+w	2c	0a	220a220a
+w	2c	78,0a;0a,79	782c220a220a220a222c790a
+w	2c	0d0a	220d0a220a
+w	2c	78,0d0a;0d0a,79	782c220d0a220a220d0a222c790a
+w	2c	610d0a62	22610d0a62220a
+w	2c	78,610d0a62;610d0a62,79	782c22610d0a62220a22610d0a62222c790a
+w	2c	610a62	22610a62220a
+w	2c	78,610a62;610a62,79	782c22610a62220a22610a62222c790a
+w	2c	610d62	22610d62220a
+w	2c	78,610d62;610d62,79	782c22610d62220a22610d62222c790a
+w	2c	2c	222c220a
+w	2c	78,2c;2c,79	782c222c220a222c222c790a
+w	2c	612c62	22612c62220a
+w	2c	78,612c62;612c62,79	782c22612c62220a22612c62222c790a
+w	2c	22	222222220a
+w	2c	78,22;22,79	782c222222220a222222222c790a
+w	2c	2222	2222222222220a
+w	2c	78,2222;2222,79	782c2222222222220a2222222222222c790a
+w	2c	612262	2261222262220a
+w	2c	78,612262;612262,79	782c2261222262220a2261222262222c790a
+w	2c	226122	222222612222220a
+w	2c	78,226122;226122,79	782c222222612222220a222222612222222c790a
+w	2c	5c2e	225c2e220a
+w	2c	78,5c2e;5c2e,79	782c225c2e220a225c2e222c790a
+w	2c	5c2e61	5c2e610a
+w	2c	78,5c2e61;5c2e61,79	782c5c2e610a5c2e612c790a
+w	2c	615c2e	615c2e0a
+w	2c	78,615c2e;615c2e,79	782c615c2e0a615c2e2c790a
+w	2c	5c	5c0a
+w	2c	78,5c;5c,79	782c5c0a5c2c790a
+w	2c	2e	2e0a
+w	2c	78,2e;2e,79	782c2e0a2e2c790a
+w	2c	276127	2761270a
+w	2c	78,276127;276127,79	782c2761270a2761272c790a
+w	2c	2361	23610a
+w	2c	78,2361;2361,79	782c23610a23612c790a
+w	2c	2d	2d0a
+w	2c	78,2d;2d,79	782c2d0a2d2c790a
+w	2c	30	300a
+w	2c	78,30;30,79	782c300a302c790a
+w	2c	3b	3b0a
+w	2c	78,3b;3b,79	782c3b0a3b2c790a
+w	2c	7c	7c0a
+w	2c	78,7c;7c,79	782c7c0a7c2c790a
+w	2c	00	000a
+w	2c	78,00;00,79	782c000a002c790a
+w	2c	7f	7f0a
+w	2c	78,7f;7f,79	782c7f0a7f2c790a
+w	2c	c3a9	c3a90a
+w	2c	78,c3a9;c3a9,79	782cc3a90ac3a92c790a
+w	2c	c3	c30a
+w	2c	78,c3;c3,79	782cc30ac32c790a
+w	2c	ff	ff0a
+w	2c	78,ff;ff,79	782cff0aff2c790a
+w	2c	c28561	22c28561220a
+w	2c	78,c28561;c28561,79	782c22c28561220a22c28561222c790a
+w	2c	8561	85610a
+w	2c	78,8561;8561,79	782c85610a85612c790a
+w	2c	c2a061	22c2a061220a
+w	2c	78,c2a061;c2a061,79	782c22c2a061220a22c2a061222c790a
+w	2c	a061	a0610a
+w	2c	78,a061;a061,79	782ca0610aa0612c790a
+w	2c	e19a8061	22e19a8061220a
+w	2c	78,e19a8061;e19a8061,79	782c22e19a8061220a22e19a8061222c790a
+w	2c	e2808061	22e2808061220a
+w	2c	78,e2808061;e2808061,79	782c22e2808061220a22e2808061222c790a
+w	2c	e2808a61	22e2808a61220a
+w	2c	78,e2808a61;e2808a61,79	782c22e2808a61220a22e2808a61222c790a
+w	2c	e2808b61	e2808b610a
+w	2c	78,e2808b61;e2808b61,79	782ce2808b610ae2808b612c790a
+w	2c	e280a861	22e280a861220a
+w	2c	78,e280a861;e280a861,79	782c22e280a861220a22e280a861222c790a
+w	2c	e280a961	22e280a961220a
+w	2c	78,e280a961;e280a961,79	782c22e280a961220a22e280a961222c790a
+w	2c	e280af61	22e280af61220a
+w	2c	78,e280af61;e280af61,79	782c22e280af61220a22e280af61222c790a
+w	2c	e2819f61	22e2819f61220a
+w	2c	78,e2819f61;e2819f61,79	782c22e2819f61220a22e2819f61222c790a
+w	2c	e3808061	22e3808061220a
+w	2c	78,e3808061;e3808061,79	782c22e3808061220a22e3808061222c790a
+w	2c	efbbbf61	efbbbf610a
+w	2c	78,efbbbf61;efbbbf61,79	782cefbbbf610aefbbbf612c790a
+w	2c	61e38080	61e380800a
+w	2c	78,61e38080;61e38080,79	782c61e380800a61e380802c790a
+r	09	6109620a6309640a	61,62;63,64	ok
+r	3b	613b620a633b640a	61,62;63,64	ok
+r	20	6120620a6320640a	61,62;63,64	ok
+r	61	6161620a6361640a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	09	6109620d0a6309640d0a	61,62;63,64	ok
+r	3b	613b620d0a633b640d0a	61,62;63,64	ok
+r	20	6120620d0a6320640d0a	61,62;63,64	ok
+r	61	6161620d0a6361640d0a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	09	6109620a630964	61,62;63,64	ok
+r	3b	613b620a633b64	61,62;63,64	ok
+r	20	6120620a632064	61,62;63,64	ok
+r	61	6161620a636164	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	09	6109620a6309640d	61,62;63,64	ok
+r	3b	613b620a633b640d	61,62;63,64	ok
+r	20	6120620a6320640d	61,62;63,64	ok
+r	61	6161620a6361640d	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	09	610d6209630a	610d62,63	ok
+r	3b	610d623b630a	610d62,63	ok
+r	20	610d6220630a	610d62,63	ok
+r	61	610d6261630a	-,0d62,63	ok
+r	09	610d0d0a620a	610d;62	ok
+r	3b	610d0d0a620a	610d;62	ok
+r	20	610d0d0a620a	610d;62	ok
+r	61	610d0d0a620a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	09	0a0a6109620a0a0a6309640a0a	61,62;63,64	ok
+r	3b	0a0a613b620a0a0a633b640a0a	61,62;63,64	ok
+r	20	0a0a6120620a0a0a6320640a0a	61,62;63,64	ok
+r	61	0a0a6161620a0a0a6361640a0a	!	6:1	wrong number of fields	record on line 6: wrong number of fields
+r	09	0d0a0d0a6109620d0a	61,62	ok
+r	3b	0d0a0d0a613b620d0a	61,62	ok
+r	20	0d0a0d0a6120620d0a	61,62	ok
+r	61	0d0a0d0a6161620d0a	-,-,62	ok
+r	09	0d6109620a	0d61,62	ok
+r	3b	0d613b620a	0d61,62	ok
+r	20	0d6120620a	0d61,62	ok
+r	61	0d6161620a	0d,-,62	ok
+r	09	2061092062200a	2061,206220	ok
+r	3b	20613b2062200a	2061,206220	ok
+r	20	2061202062200a	-,61,-,62,-	ok
+r	61	2061612062200a	20,-,206220	ok
+r	09	20200a090a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	3b	20200a090a	2020;09	ok
+r	20	20200a090a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	61	20200a090a	2020;09	ok
+r	09	090a090a	-,-;-,-	ok
+r	3b	3b0a3b0a	-,-;-,-	ok
+r	20	200a200a	-,-;-,-	ok
+r	61	610a610a	-,-;-,-	ok
+r	09	09090a09090a	-,-,-;-,-,-	ok
+r	3b	3b3b0a3b3b0a	-,-,-;-,-,-	ok
+r	20	20200a20200a	-,-,-;-,-,-	ok
+r	61	61610a61610a	-,-,-;-,-,-	ok
+r	09	61090a09620a	61,-;-,62	ok
+r	3b	613b0a3b620a	61,-;-,62	ok
+r	20	61200a20620a	61,-;-,62	ok
+r	61	61610a61620a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	09	610909620a	61,-,62	ok
+r	3b	613b3b620a	61,-,62	ok
+r	20	612020620a	61,-,62	ok
+r	61	616161620a	-,-,-,62	ok
+r	09	226122092262220a	61,62	ok
+r	3b	2261223b2262220a	61,62	ok
+r	20	226122202262220a	61,62	ok
+r	61	226122612262220a	61,62	ok
+r	09	226109622209630a	610962,63	ok
+r	3b	22613b62223b630a	613b62,63	ok
+r	20	226120622220630a	612062,63	ok
+r	61	226161622261630a	616162,63	ok
+r	09	22612222622209630a	612262,63	ok
+r	3b	2261222262223b630a	612262,63	ok
+r	20	22612222622220630a	612262,63	ok
+r	61	22612222622261630a	612262,63	ok
+r	09	222222220a	22	ok
+r	3b	222222220a	22	ok
+r	20	222222220a	22	ok
+r	61	222222220a	22	ok
+r	09	222222612222220a	226122	ok
+r	3b	222222612222220a	226122	ok
+r	20	222222612222220a	226122	ok
+r	61	222222612222220a	226122	ok
+r	09	22220922220a	-,-	ok
+r	3b	22223b22220a	-,-	ok
+r	20	22222022220a	-,-	ok
+r	61	22226122220a	-,-	ok
+r	09	22220a22220a	-;-	ok
+r	3b	22220a22220a	-;-	ok
+r	20	22220a22220a	-;-	ok
+r	61	22220a22220a	-;-	ok
+r	09	22610a622209630a6409650a	610a62,63;64,65	ok
+r	3b	22610a62223b630a643b650a	610a62,63;64,65	ok
+r	20	22610a622220630a6420650a	610a62,63;64,65	ok
+r	61	22610a622261630a6461650a	610a62,63;64,65	ok
+r	09	22610d0a622209630d0a6409650d0a	610a62,63;64,65	ok
+r	3b	22610d0a62223b630d0a643b650d0a	610a62,63;64,65	ok
+r	20	22610d0a622220630d0a6420650d0a	610a62,63;64,65	ok
+r	61	22610d0a622261630d0a6461650d0a	610a62,63;64,65	ok
+r	09	22610d622209630a	610d62,63	ok
+r	3b	22610d62223b630a	610d62,63	ok
+r	20	22610d622220630a	610d62,63	ok
+r	61	22610d622261630a	610d62,63	ok
+r	09	22610a0a62220922630a220a22642209650a	610a0a62,630a;64,65	ok
+r	3b	22610a0a62223b22630a220a2264223b650a	610a0a62,630a;64,65	ok
+r	20	22610a0a62222022630a220a22642220650a	610a0a62,630a;64,65	ok
+r	61	22610a0a62226122630a220a22642261650a	610a0a62,630a;64,65	ok
+r	09	780922610a622209790a31093209330a	78,610a62,79;31,32,33	ok
+r	3b	783b22610a62223b790a313b323b330a	78,610a62,79;31,32,33	ok
+r	20	782022610a622220790a31203220330a	78,610a62,79;31,32,33	ok
+r	61	786122610a622261790a31613261330a	78,610a62,79;31,32,33	ok
+r	09	2261220962	61,62	ok
+r	3b	2261223b62	61,62	ok
+r	20	2261222062	61,62	ok
+r	61	2261226162	61,62	ok
+r	09	6109226222	61,62	ok
+r	3b	613b226222	61,62	ok
+r	20	6120226222	61,62	ok
+r	61	6161226222	-,-,62	ok
+r	09	61092262220d	61,62	ok
+r	3b	613b2262220d	61,62	ok
+r	20	61202262220d	61,62	ok
+r	61	61612262220d	-,-,62	ok
+r	09	2261220d0a	61	ok
+r	3b	2261220d0a	61	ok
+r	20	2261220d0a	61	ok
+r	61	2261220d0a	61	ok
+r	09	61092222	61,-	ok
+r	3b	613b2222	61,-	ok
+r	20	61202222	61,-	ok
+r	61	61612222	-,-,-	ok
+r	09	22610a22	610a	ok
+r	3b	22610a22	610a	ok
+r	20	22610a22	610a	ok
+r	61	22610a22	610a	ok
+r	09	22610d0a220d0a	610a	ok
+r	3b	22610d0a220d0a	610a	ok
+r	20	22610d0a220d0a	610a	ok
+r	61	22610d0a220d0a	610a	ok
+r	09	c3a909e282ac0a22c3a92209780a	c3a9,e282ac;c3a9,78	ok
+r	3b	c3a93be282ac0a22c3a9223b780a	c3a9,e282ac;c3a9,78	ok
+r	20	c3a920e282ac0a22c3a92220780a	c3a9,e282ac;c3a9,78	ok
+r	61	c3a961e282ac0a22c3a92261780a	c3a9,e282ac;c3a9,78	ok
+r	09	ff09000afe0922c3220a	ff,00;fe,c3	ok
+r	3b	ff3b000afe3b22c3220a	ff,00;fe,c3	ok
+r	20	ff20000afe2022c3220a	ff,00;fe,c3	ok
+r	61	ff61000afe6122c3220a	ff,00;fe,c3	ok
+r	09	efbbbf6109620a	efbbbf61,62	ok
+r	3b	efbbbf613b620a	efbbbf61,62	ok
+r	20	efbbbf6120620a	efbbbf61,62	ok
+r	61	efbbbf6161620a	efbbbf,-,62	ok
+r	09	236109620a236309640a	2361,62;2363,64	ok
+r	3b	23613b620a23633b640a	2361,62;2363,64	ok
+r	20	236120620a236320640a	2361,62;2363,64	ok
+r	61	236161620a236361640a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	09	6122620a	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	3b	6122620a	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	20	6122620a	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	61	6122620a	!	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+r	09	6162096322640a	!	1:5	bare " in non-quoted-field	parse error on line 1, column 5: bare " in non-quoted-field
+r	3b	61623b6322640a	!	1:5	bare " in non-quoted-field	parse error on line 1, column 5: bare " in non-quoted-field
+r	20	6162206322640a	!	1:5	bare " in non-quoted-field	parse error on line 1, column 5: bare " in non-quoted-field
+r	61	6162616322640a	!	1:5	bare " in non-quoted-field	parse error on line 1, column 5: bare " in non-quoted-field
+r	09	6109620a630964220a	!	2:4	bare " in non-quoted-field	parse error on line 2, column 4: bare " in non-quoted-field
+r	3b	613b620a633b64220a	!	2:4	bare " in non-quoted-field	parse error on line 2, column 4: bare " in non-quoted-field
+r	20	6120620a632064220a	!	2:4	bare " in non-quoted-field	parse error on line 2, column 4: bare " in non-quoted-field
+r	61	6161620a636164220a	!	2:4	bare " in non-quoted-field	parse error on line 2, column 4: bare " in non-quoted-field
+r	09	0a0a610962220a	!	3:4	bare " in non-quoted-field	parse error on line 3, column 4: bare " in non-quoted-field
+r	3b	0a0a613b62220a	!	3:4	bare " in non-quoted-field	parse error on line 3, column 4: bare " in non-quoted-field
+r	20	0a0a612062220a	!	3:4	bare " in non-quoted-field	parse error on line 3, column 4: bare " in non-quoted-field
+r	61	0a0a616162220a	!	3:4	bare " in non-quoted-field	parse error on line 3, column 4: bare " in non-quoted-field
+r	09	c3a9c3a909c3a9220a	!	1:8	bare " in non-quoted-field	parse error on line 1, column 8: bare " in non-quoted-field
+r	3b	c3a9c3a93bc3a9220a	!	1:8	bare " in non-quoted-field	parse error on line 1, column 8: bare " in non-quoted-field
+r	20	c3a9c3a920c3a9220a	!	1:8	bare " in non-quoted-field	parse error on line 1, column 8: bare " in non-quoted-field
+r	61	c3a9c3a961c3a9220a	!	1:8	bare " in non-quoted-field	parse error on line 1, column 8: bare " in non-quoted-field
+r	09	202261220a	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	3b	202261220a	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	20	202261220a	-,61	ok
+r	61	202261220a	!	1:2	bare " in non-quoted-field	parse error on line 1, column 2: bare " in non-quoted-field
+r	09	6109202262220a	!	1:4	bare " in non-quoted-field	parse error on line 1, column 4: bare " in non-quoted-field
+r	3b	613b202262220a	!	1:4	bare " in non-quoted-field	parse error on line 1, column 4: bare " in non-quoted-field
+r	20	6120202262220a	61,-,62	ok
+r	61	6161202262220a	!	1:4	bare " in non-quoted-field	parse error on line 1, column 4: bare " in non-quoted-field
+r	09	22610a62220963220a	!	2:5	bare " in non-quoted-field	record on line 1; parse error on line 2, column 5: bare " in non-quoted-field
+r	3b	22610a62223b63220a	!	2:5	bare " in non-quoted-field	record on line 1; parse error on line 2, column 5: bare " in non-quoted-field
+r	20	22610a62222063220a	!	2:5	bare " in non-quoted-field	record on line 1; parse error on line 2, column 5: bare " in non-quoted-field
+r	61	22610a62226163220a	!	2:5	bare " in non-quoted-field	record on line 1; parse error on line 2, column 5: bare " in non-quoted-field
+r	09	226122620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	3b	226122620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	20	226122620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	61	226122620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	09	2261222009620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	3b	226122203b620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	20	2261222020620a	61,-,62	ok
+r	61	2261222061620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	09	610922622263220a	!	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+r	3b	613b22622263220a	!	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+r	20	612022622263220a	!	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+r	61	616122622263220a	!	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+r	09	22610a6222630a	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	3b	22610a6222630a	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	20	22610a6222630a	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	61	22610a6222630a	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	09	226122226222630a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	3b	226122226222630a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	20	226122226222630a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	61	226122226222630a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	09	2261220d620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	3b	2261220d620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	20	2261220d620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	61	2261220d620a	!	1:3	extraneous or missing " in quoted-field	parse error on line 1, column 3: extraneous or missing " in quoted-field
+r	09	7809790a2261226209630a	!	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	3b	783b790a226122623b630a	!	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	20	7820790a2261226220630a	!	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	61	7861790a2261226261630a	!	2:3	extraneous or missing " in quoted-field	parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	09	22610a62	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	3b	22610a62	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	20	22610a62	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	61	22610a62	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	09	22610a620a	!	2:3	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	3b	22610a620a	!	2:3	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	20	22610a620a	!	2:3	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	61	22610a620a	!	2:3	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 3: extraneous or missing " in quoted-field
+r	09	22610a0a	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	3b	22610a0a	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	20	22610a0a	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	61	22610a0a	!	2:2	extraneous or missing " in quoted-field	record on line 1; parse error on line 2, column 2: extraneous or missing " in quoted-field
+r	09	610922620a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	3b	613b22620a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	20	612022620a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	61	616122620a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	09	22612222	!	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+r	3b	22612222	!	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+r	20	22612222	!	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+r	61	22612222	!	1:5	extraneous or missing " in quoted-field	parse error on line 1, column 5: extraneous or missing " in quoted-field
+r	09	226122220a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	3b	226122220a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	20	226122220a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	61	226122220a	!	1:6	extraneous or missing " in quoted-field	parse error on line 1, column 6: extraneous or missing " in quoted-field
+r	09	22610d0a	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	3b	22610d0a	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	20	22610d0a	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	61	22610d0a	!	1:4	extraneous or missing " in quoted-field	parse error on line 1, column 4: extraneous or missing " in quoted-field
+r	09	7809790a610922620a630a	!	3:3	extraneous or missing " in quoted-field	record on line 2; parse error on line 3, column 3: extraneous or missing " in quoted-field
+r	3b	783b790a613b22620a630a	!	3:3	extraneous or missing " in quoted-field	record on line 2; parse error on line 3, column 3: extraneous or missing " in quoted-field
+r	20	7820790a612022620a630a	!	3:3	extraneous or missing " in quoted-field	record on line 2; parse error on line 3, column 3: extraneous or missing " in quoted-field
+r	61	7861790a616122620a630a	!	3:3	extraneous or missing " in quoted-field	record on line 2; parse error on line 3, column 3: extraneous or missing " in quoted-field
+r	09	6109620a630a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	3b	613b620a630a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	20	6120620a630a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	61	6161620a630a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	09	6109620a63096409650a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	3b	613b620a633b643b650a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	20	6120620a63206420650a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	61	6161620a63616461650a	-,-,62;63,64,65	ok
+r	09	610a6209630a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	3b	610a623b630a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	20	610a6220630a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	61	610a6261630a	-,-;62,63	ok
+r	09	6109620a22220a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	3b	613b620a22220a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	20	6120620a22220a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	61	6161620a22220a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	09	6109620a0a0a630a	!	4:1	wrong number of fields	record on line 4: wrong number of fields
+r	3b	613b620a0a0a630a	!	4:1	wrong number of fields	record on line 4: wrong number of fields
+r	20	6120620a0a0a630a	!	4:1	wrong number of fields	record on line 4: wrong number of fields
+r	61	6161620a0a0a630a	!	4:1	wrong number of fields	record on line 4: wrong number of fields
+r	09	6109620a22630a64220a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	3b	613b620a22630a64220a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	20	6120620a22630a64220a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	61	6161620a22630a64220a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	09	6109620a22630a6422096509660a780a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	3b	613b620a22630a64223b653b660a780a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	20	6120620a22630a6422206520660a780a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	61	6161620a22630a6422616561660a780a	!	4:1	wrong number of fields	record on line 4: wrong number of fields
+r	09	6109620a6309640a650a	!	3:1	wrong number of fields	record on line 3: wrong number of fields
+r	3b	613b620a633b640a650a	!	3:1	wrong number of fields	record on line 3: wrong number of fields
+r	20	6120620a6320640a650a	!	3:1	wrong number of fields	record on line 3: wrong number of fields
+r	61	6161620a6361640a650a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	09	6109620a6322640a	!	2:2	bare " in non-quoted-field	parse error on line 2, column 2: bare " in non-quoted-field
+r	3b	613b620a6322640a	!	2:2	bare " in non-quoted-field	parse error on line 2, column 2: bare " in non-quoted-field
+r	20	6120620a6322640a	!	2:2	bare " in non-quoted-field	parse error on line 2, column 2: bare " in non-quoted-field
+r	61	6161620a6322640a	!	2:2	bare " in non-quoted-field	parse error on line 2, column 2: bare " in non-quoted-field
+r	09	610a620a630a64220a	!	4:2	bare " in non-quoted-field	parse error on line 4, column 2: bare " in non-quoted-field
+r	3b	610a620a630a64220a	!	4:2	bare " in non-quoted-field	parse error on line 4, column 2: bare " in non-quoted-field
+r	20	610a620a630a64220a	!	4:2	bare " in non-quoted-field	parse error on line 4, column 2: bare " in non-quoted-field
+r	61	610a620a630a64220a	!	2:1	wrong number of fields	record on line 2: wrong number of fields
+r	09	310922320a32220a3309340a350922360a3622370a	!	5:2	extraneous or missing " in quoted-field	record on line 4; parse error on line 5, column 2: extraneous or missing " in quoted-field
+r	3b	313b22320a32220a333b340a353b22360a3622370a	!	5:2	extraneous or missing " in quoted-field	record on line 4; parse error on line 5, column 2: extraneous or missing " in quoted-field
+r	20	312022320a32220a3320340a352022360a3622370a	!	5:2	extraneous or missing " in quoted-field	record on line 4; parse error on line 5, column 2: extraneous or missing " in quoted-field
+r	61	316122320a32220a3361340a356122360a3622370a	!	5:2	extraneous or missing " in quoted-field	record on line 4; parse error on line 5, column 2: extraneous or missing " in quoted-field
+w	09	=	-
+w	3b	=	-
+w	20	=	-
+w	61	=	-
+w	09	-,61,612062,6120,2061,20,0961,09,0b61,0c61,0d61,0d,0a61,0a,0d0a,610d0a62,610a62,610d62,2c,612c62,22,2222,612262,226122,5c2e,5c2e61,615c2e,5c,2e,276127,2361,2d,30,3b,7c,00,7f,c3a9,c3,ff,c28561,8561,c2a061,a061,e19a8061,e2808061,e2808a61,e2808b61,e280a861,e280a961,e280af61,e2819f61,e3808061,efbbbf61,61e38080	09610961206209612009222061220922202209220961220922092209220b612209220c612209220d612209220d2209220a612209220a2209220d0a220922610d0a62220922610a62220922610d6222092c09612c6209222222220922222222222209226122226222092222226122222209225c2e22095c2e6109615c2e095c092e09276127092361092d0930093b097c0900097f09c3a909c309ff0922c28561220985610922c2a0612209a0610922e19a8061220922e2808061220922e2808a612209e2808b610922e280a861220922e280a961220922e280af61220922e2819f61220922e38080612209efbbbf610961e380800a
+w	3b	-,61,612062,6120,2061,20,0961,09,0b61,0c61,0d61,0d,0a61,0a,0d0a,610d0a62,610a62,610d62,2c,612c62,22,2222,612262,226122,5c2e,5c2e61,615c2e,5c,2e,276127,2361,2d,30,3b,7c,00,7f,c3a9,c3,ff,c28561,8561,c2a061,a061,e19a8061,e2808061,e2808a61,e2808b61,e280a861,e280a961,e280af61,e2819f61,e3808061,efbbbf61,61e38080	3b613b6120623b61203b222061223b2220223b220961223b2209223b220b61223b220c61223b220d61223b220d223b220a61223b220a223b220d0a223b22610d0a62223b22610a62223b22610d62223b2c3b612c623b222222223b2222222222223b2261222262223b222222612222223b225c2e223b5c2e613b615c2e3b5c3b2e3b2761273b23613b2d3b303b223b223b7c3b003b7f3bc3a93bc33bff3b22c28561223b85613b22c2a061223ba0613b22e19a8061223b22e2808061223b22e2808a61223be2808b613b22e280a861223b22e280a961223b22e280af61223b22e2819f61223b22e3808061223befbbbf613b61e380800a
+w	20	-,61,612062,6120,2061,20,0961,09,0b61,0c61,0d61,0d,0a61,0a,0d0a,610d0a62,610a62,610d62,2c,612c62,22,2222,612262,226122,5c2e,5c2e61,615c2e,5c,2e,276127,2361,2d,30,3b,7c,00,7f,c3a9,c3,ff,c28561,8561,c2a061,a061,e19a8061,e2808061,e2808a61,e2808b61,e280a861,e280a961,e280af61,e2819f61,e3808061,efbbbf61,61e38080	2061202261206222202261202220222061222022202220220961222022092220220b612220220c612220220d612220220d2220220a612220220a2220220d0a222022610d0a62222022610a62222022610d6222202c20612c6220222222222022222222222220226122226222202222226122222220225c2e22205c2e6120615c2e205c202e20276127202361202d2030203b207c2000207f20c3a920c320ff2022c28561222085612022c2a0612220a0612022e19a8061222022e2808061222022e2808a612220e2808b612022e280a861222022e280a961222022e280af61222022e2819f61222022e38080612220efbbbf612061e380800a
+w	61	-,61,612062,6120,2061,20,0961,09,0b61,0c61,0d61,0d,0a61,0a,0d0a,610d0a62,610a62,610d62,2c,612c62,22,2222,612262,226122,5c2e,5c2e61,615c2e,5c,2e,276127,2361,2d,30,3b,7c,00,7f,c3a9,c3,ff,c28561,8561,c2a061,a061,e19a8061,e2808061,e2808a61,e2808b61,e280a861,e280a961,e280af61,e2819f61,e3808061,efbbbf61,61e38080	61226122612261206222612261202261222061226122202261220961226122092261220b612261220c612261220d612261220d2261220a612261220a2261220d0a226122610d0a62226122610a62226122610d6222612c6122612c622261222222226122222222222261226122226222612222226122222261225c2e2261225c2e61226122615c2e22615c612e6122276127226122236122612d6130613b617c6100617f61c3a961c361ff6122c285612261228561226122c2a061226122a061226122e19a8061226122e2808061226122e2808a61226122e2808b61226122e280a861226122e280a961226122e280af61226122e2819f61226122e3808061226122efbbbf6122612261e38080220a
+w	09	_;61;_	0a610a0a
+w	3b	_;61;_	0a610a0a
+w	20	_;61;_	0a610a0a
+w	61	_;61;_	0a2261220a0a
+w	09	78,-;-,79	78090a09790a
+w	3b	78,-;-,79	783b0a3b790a
+w	20	78,-;-,79	78200a20790a
+w	61	78,-;-,79	78610a61790a
+w	09	61	610a
+w	3b	61	610a
+w	20	61	610a
+w	61	61	2261220a
+w	09	78,61;61,79	7809610a6109790a
+w	3b	78,61;61,79	783b610a613b790a
+w	20	78,61;61,79	7820610a6120790a
+w	61	78,61;61,79	78612261220a22612261790a
+w	09	612062	6120620a
+w	3b	612062	6120620a
+w	20	612062	22612062220a
+w	61	612062	22612062220a
+w	09	78,612062;612062,79	78096120620a61206209790a
+w	3b	78,612062;612062,79	783b6120620a6120623b790a
+w	20	78,612062;612062,79	782022612062220a226120622220790a
+w	61	78,612062;612062,79	786122612062220a226120622261790a
+w	09	6120	61200a
+w	3b	6120	61200a
+w	20	6120	226120220a
+w	61	6120	226120220a
+w	09	78,6120;6120,79	780961200a612009790a
+w	3b	78,6120;6120,79	783b61200a61203b790a
+w	20	78,6120;6120,79	7820226120220a2261202220790a
+w	61	78,6120;6120,79	7861226120220a2261202261790a
+w	09	2061	222061220a
+w	3b	2061	222061220a
+w	20	2061	222061220a
+w	61	2061	222061220a
+w	09	78,2061;2061,79	7809222061220a2220612209790a
+w	3b	78,2061;2061,79	783b222061220a222061223b790a
+w	20	78,2061;2061,79	7820222061220a2220612220790a
+w	61	78,2061;2061,79	7861222061220a2220612261790a
+w	09	20	2220220a
+w	3b	20	2220220a
+w	20	20	2220220a
+w	61	20	2220220a
+w	09	78,20;20,79	78092220220a22202209790a
+w	3b	78,20;20,79	783b2220220a2220223b790a
+w	20	78,20;20,79	78202220220a22202220790a
+w	61	78,20;20,79	78612220220a22202261790a
+w	09	0961	220961220a
+w	3b	0961	220961220a
+w	20	0961	220961220a
+w	61	0961	220961220a
+w	09	78,0961;0961,79	7809220961220a2209612209790a
+w	3b	78,0961;0961,79	783b220961220a220961223b790a
+w	20	78,0961;0961,79	7820220961220a2209612220790a
+w	61	78,0961;0961,79	7861220961220a2209612261790a
+w	09	09	2209220a
+w	3b	09	2209220a
+w	20	09	2209220a
+w	61	09	2209220a
+w	09	78,09;09,79	78092209220a22092209790a
+w	3b	78,09;09,79	783b2209220a2209223b790a
+w	20	78,09;09,79	78202209220a22092220790a
+w	61	78,09;09,79	78612209220a22092261790a
+w	09	0b61	220b61220a
+w	3b	0b61	220b61220a
+w	20	0b61	220b61220a
+w	61	0b61	220b61220a
+w	09	78,0b61;0b61,79	7809220b61220a220b612209790a
+w	3b	78,0b61;0b61,79	783b220b61220a220b61223b790a
+w	20	78,0b61;0b61,79	7820220b61220a220b612220790a
+w	61	78,0b61;0b61,79	7861220b61220a220b612261790a
+w	09	0c61	220c61220a
+w	3b	0c61	220c61220a
+w	20	0c61	220c61220a
+w	61	0c61	220c61220a
+w	09	78,0c61;0c61,79	7809220c61220a220c612209790a
+w	3b	78,0c61;0c61,79	783b220c61220a220c61223b790a
+w	20	78,0c61;0c61,79	7820220c61220a220c612220790a
+w	61	78,0c61;0c61,79	7861220c61220a220c612261790a
+w	09	0d61	220d61220a
+w	3b	0d61	220d61220a
+w	20	0d61	220d61220a
+w	61	0d61	220d61220a
+w	09	78,0d61;0d61,79	7809220d61220a220d612209790a
+w	3b	78,0d61;0d61,79	783b220d61220a220d61223b790a
+w	20	78,0d61;0d61,79	7820220d61220a220d612220790a
+w	61	78,0d61;0d61,79	7861220d61220a220d612261790a
+w	09	0d	220d220a
+w	3b	0d	220d220a
+w	20	0d	220d220a
+w	61	0d	220d220a
+w	09	78,0d;0d,79	7809220d220a220d2209790a
+w	3b	78,0d;0d,79	783b220d220a220d223b790a
+w	20	78,0d;0d,79	7820220d220a220d2220790a
+w	61	78,0d;0d,79	7861220d220a220d2261790a
+w	09	0a61	220a61220a
+w	3b	0a61	220a61220a
+w	20	0a61	220a61220a
+w	61	0a61	220a61220a
+w	09	78,0a61;0a61,79	7809220a61220a220a612209790a
+w	3b	78,0a61;0a61,79	783b220a61220a220a61223b790a
+w	20	78,0a61;0a61,79	7820220a61220a220a612220790a
+w	61	78,0a61;0a61,79	7861220a61220a220a612261790a
+w	09	0a	220a220a
+w	3b	0a	220a220a
+w	20	0a	220a220a
+w	61	0a	220a220a
+w	09	78,0a;0a,79	7809220a220a220a2209790a
+w	3b	78,0a;0a,79	783b220a220a220a223b790a
+w	20	78,0a;0a,79	7820220a220a220a2220790a
+w	61	78,0a;0a,79	7861220a220a220a2261790a
+w	09	0d0a	220d0a220a
+w	3b	0d0a	220d0a220a
+w	20	0d0a	220d0a220a
+w	61	0d0a	220d0a220a
+w	09	78,0d0a;0d0a,79	7809220d0a220a220d0a2209790a
+w	3b	78,0d0a;0d0a,79	783b220d0a220a220d0a223b790a
+w	20	78,0d0a;0d0a,79	7820220d0a220a220d0a2220790a
+w	61	78,0d0a;0d0a,79	7861220d0a220a220d0a2261790a
+w	09	610d0a62	22610d0a62220a
+w	3b	610d0a62	22610d0a62220a
+w	20	610d0a62	22610d0a62220a
+w	61	610d0a62	22610d0a62220a
+w	09	78,610d0a62;610d0a62,79	780922610d0a62220a22610d0a622209790a
+w	3b	78,610d0a62;610d0a62,79	783b22610d0a62220a22610d0a62223b790a
+w	20	78,610d0a62;610d0a62,79	782022610d0a62220a22610d0a622220790a
+w	61	78,610d0a62;610d0a62,79	786122610d0a62220a22610d0a622261790a
+w	09	610a62	22610a62220a
+w	3b	610a62	22610a62220a
+w	20	610a62	22610a62220a
+w	61	610a62	22610a62220a
+w	09	78,610a62;610a62,79	780922610a62220a22610a622209790a
+w	3b	78,610a62;610a62,79	783b22610a62220a22610a62223b790a
+w	20	78,610a62;610a62,79	782022610a62220a22610a622220790a
+w	61	78,610a62;610a62,79	786122610a62220a22610a622261790a
+w	09	610d62	22610d62220a
+w	3b	610d62	22610d62220a
+w	20	610d62	22610d62220a
+w	61	610d62	22610d62220a
+w	09	78,610d62;610d62,79	780922610d62220a22610d622209790a
+w	3b	78,610d62;610d62,79	783b22610d62220a22610d62223b790a
+w	20	78,610d62;610d62,79	782022610d62220a22610d622220790a
+w	61	78,610d62;610d62,79	786122610d62220a22610d622261790a
+w	09	2c	2c0a
+w	3b	2c	2c0a
+w	20	2c	2c0a
+w	61	2c	2c0a
+w	09	78,2c;2c,79	78092c0a2c09790a
+w	3b	78,2c;2c,79	783b2c0a2c3b790a
+w	20	78,2c;2c,79	78202c0a2c20790a
+w	61	78,2c;2c,79	78612c0a2c61790a
+w	09	612c62	612c620a
+w	3b	612c62	612c620a
+w	20	612c62	612c620a
+w	61	612c62	22612c62220a
+w	09	78,612c62;612c62,79	7809612c620a612c6209790a
+w	3b	78,612c62;612c62,79	783b612c620a612c623b790a
+w	20	78,612c62;612c62,79	7820612c620a612c6220790a
+w	61	78,612c62;612c62,79	786122612c62220a22612c622261790a
+w	09	22	222222220a
+w	3b	22	222222220a
+w	20	22	222222220a
+w	61	22	222222220a
+w	09	78,22;22,79	7809222222220a2222222209790a
+w	3b	78,22;22,79	783b222222220a222222223b790a
+w	20	78,22;22,79	7820222222220a2222222220790a
+w	61	78,22;22,79	7861222222220a2222222261790a
+w	09	2222	2222222222220a
+w	3b	2222	2222222222220a
+w	20	2222	2222222222220a
+w	61	2222	2222222222220a
+w	09	78,2222;2222,79	78092222222222220a22222222222209790a
+w	3b	78,2222;2222,79	783b2222222222220a2222222222223b790a
+w	20	78,2222;2222,79	78202222222222220a22222222222220790a
+w	61	78,2222;2222,79	78612222222222220a22222222222261790a
+w	09	612262	2261222262220a
+w	3b	612262	2261222262220a
+w	20	612262	2261222262220a
+w	61	612262	2261222262220a
+w	09	78,612262;612262,79	78092261222262220a22612222622209790a
+w	3b	78,612262;612262,79	783b2261222262220a2261222262223b790a
+w	20	78,612262;612262,79	78202261222262220a22612222622220790a
+w	61	78,612262;612262,79	78612261222262220a22612222622261790a
+w	09	226122	222222612222220a
+w	3b	226122	222222612222220a
+w	20	226122	222222612222220a
+w	61	226122	222222612222220a
+w	09	78,226122;226122,79	7809222222612222220a2222226122222209790a
+w	3b	78,226122;226122,79	783b222222612222220a222222612222223b790a
+w	20	78,226122;226122,79	7820222222612222220a2222226122222220790a
+w	61	78,226122;226122,79	7861222222612222220a2222226122222261790a
+w	09	5c2e	225c2e220a
+w	3b	5c2e	225c2e220a
+w	20	5c2e	225c2e220a
+w	61	5c2e	225c2e220a
+w	09	78,5c2e;5c2e,79	7809225c2e220a225c2e2209790a
+w	3b	78,5c2e;5c2e,79	783b225c2e220a225c2e223b790a
+w	20	78,5c2e;5c2e,79	7820225c2e220a225c2e2220790a
+w	61	78,5c2e;5c2e,79	7861225c2e220a225c2e2261790a
+w	09	5c2e61	5c2e610a
+w	3b	5c2e61	5c2e610a
+w	20	5c2e61	5c2e610a
+w	61	5c2e61	225c2e61220a
+w	09	78,5c2e61;5c2e61,79	78095c2e610a5c2e6109790a
+w	3b	78,5c2e61;5c2e61,79	783b5c2e610a5c2e613b790a
+w	20	78,5c2e61;5c2e61,79	78205c2e610a5c2e6120790a
+w	61	78,5c2e61;5c2e61,79	7861225c2e61220a225c2e612261790a
+w	09	615c2e	615c2e0a
+w	3b	615c2e	615c2e0a
+w	20	615c2e	615c2e0a
+w	61	615c2e	22615c2e220a
+w	09	78,615c2e;615c2e,79	7809615c2e0a615c2e09790a
+w	3b	78,615c2e;615c2e,79	783b615c2e0a615c2e3b790a
+w	20	78,615c2e;615c2e,79	7820615c2e0a615c2e20790a
+w	61	78,615c2e;615c2e,79	786122615c2e220a22615c2e2261790a
+w	09	5c	5c0a
+w	3b	5c	5c0a
+w	20	5c	5c0a
+w	61	5c	5c0a
+w	09	78,5c;5c,79	78095c0a5c09790a
+w	3b	78,5c;5c,79	783b5c0a5c3b790a
+w	20	78,5c;5c,79	78205c0a5c20790a
+w	61	78,5c;5c,79	78615c0a5c61790a
+w	09	2e	2e0a
+w	3b	2e	2e0a
+w	20	2e	2e0a
+w	61	2e	2e0a
+w	09	78,2e;2e,79	78092e0a2e09790a
+w	3b	78,2e;2e,79	783b2e0a2e3b790a
+w	20	78,2e;2e,79	78202e0a2e20790a
+w	61	78,2e;2e,79	78612e0a2e61790a
+w	09	276127	2761270a
+w	3b	276127	2761270a
+w	20	276127	2761270a
+w	61	276127	22276127220a
+w	09	78,276127;276127,79	78092761270a27612709790a
+w	3b	78,276127;276127,79	783b2761270a2761273b790a
+w	20	78,276127;276127,79	78202761270a27612720790a
+w	61	78,276127;276127,79	786122276127220a222761272261790a
+w	09	2361	23610a
+w	3b	2361	23610a
+w	20	2361	23610a
+w	61	2361	222361220a
+w	09	78,2361;2361,79	780923610a236109790a
+w	3b	78,2361;2361,79	783b23610a23613b790a
+w	20	78,2361;2361,79	782023610a236120790a
+w	61	78,2361;2361,79	7861222361220a2223612261790a
+w	09	2d	2d0a
+w	3b	2d	2d0a
+w	20	2d	2d0a
+w	61	2d	2d0a
+w	09	78,2d;2d,79	78092d0a2d09790a
+w	3b	78,2d;2d,79	783b2d0a2d3b790a
+w	20	78,2d;2d,79	78202d0a2d20790a
+w	61	78,2d;2d,79	78612d0a2d61790a
+w	09	30	300a
+w	3b	30	300a
+w	20	30	300a
+w	61	30	300a
+w	09	78,30;30,79	7809300a3009790a
+w	3b	78,30;30,79	783b300a303b790a
+w	20	78,30;30,79	7820300a3020790a
+w	61	78,30;30,79	7861300a3061790a
+w	09	3b	3b0a
+w	3b	3b	223b220a
+w	20	3b	3b0a
+w	61	3b	3b0a
+w	09	78,3b;3b,79	78093b0a3b09790a
+w	3b	78,3b;3b,79	783b223b220a223b223b790a
+w	20	78,3b;3b,79	78203b0a3b20790a
+w	61	78,3b;3b,79	78613b0a3b61790a
+w	09	7c	7c0a
+w	3b	7c	7c0a
+w	20	7c	7c0a
+w	61	7c	7c0a
+w	09	78,7c;7c,79	78097c0a7c09790a
+w	3b	78,7c;7c,79	783b7c0a7c3b790a
+w	20	78,7c;7c,79	78207c0a7c20790a
+w	61	78,7c;7c,79	78617c0a7c61790a
+w	09	00	000a
+w	3b	00	000a
+w	20	00	000a
+w	61	00	000a
+w	09	78,00;00,79	7809000a0009790a
+w	3b	78,00;00,79	783b000a003b790a
+w	20	78,00;00,79	7820000a0020790a
+w	61	78,00;00,79	7861000a0061790a
+w	09	7f	7f0a
+w	3b	7f	7f0a
+w	20	7f	7f0a
+w	61	7f	7f0a
+w	09	78,7f;7f,79	78097f0a7f09790a
+w	3b	78,7f;7f,79	783b7f0a7f3b790a
+w	20	78,7f;7f,79	78207f0a7f20790a
+w	61	78,7f;7f,79	78617f0a7f61790a
+w	09	c3a9	c3a90a
+w	3b	c3a9	c3a90a
+w	20	c3a9	c3a90a
+w	61	c3a9	c3a90a
+w	09	78,c3a9;c3a9,79	7809c3a90ac3a909790a
+w	3b	78,c3a9;c3a9,79	783bc3a90ac3a93b790a
+w	20	78,c3a9;c3a9,79	7820c3a90ac3a920790a
+w	61	78,c3a9;c3a9,79	7861c3a90ac3a961790a
+w	09	c3	c30a
+w	3b	c3	c30a
+w	20	c3	c30a
+w	61	c3	c30a
+w	09	78,c3;c3,79	7809c30ac309790a
+w	3b	78,c3;c3,79	783bc30ac33b790a
+w	20	78,c3;c3,79	7820c30ac320790a
+w	61	78,c3;c3,79	7861c30ac361790a
+w	09	ff	ff0a
+w	3b	ff	ff0a
+w	20	ff	ff0a
+w	61	ff	ff0a
+w	09	78,ff;ff,79	7809ff0aff09790a
+w	3b	78,ff;ff,79	783bff0aff3b790a
+w	20	78,ff;ff,79	7820ff0aff20790a
+w	61	78,ff;ff,79	7861ff0aff61790a
+w	09	c28561	22c28561220a
+w	3b	c28561	22c28561220a
+w	20	c28561	22c28561220a
+w	61	c28561	22c28561220a
+w	09	78,c28561;c28561,79	780922c28561220a22c285612209790a
+w	3b	78,c28561;c28561,79	783b22c28561220a22c28561223b790a
+w	20	78,c28561;c28561,79	782022c28561220a22c285612220790a
+w	61	78,c28561;c28561,79	786122c28561220a22c285612261790a
+w	09	8561	85610a
+w	3b	8561	85610a
+w	20	8561	85610a
+w	61	8561	228561220a
+w	09	78,8561;8561,79	780985610a856109790a
+w	3b	78,8561;8561,79	783b85610a85613b790a
+w	20	78,8561;8561,79	782085610a856120790a
+w	61	78,8561;8561,79	7861228561220a2285612261790a
+w	09	c2a061	22c2a061220a
+w	3b	c2a061	22c2a061220a
+w	20	c2a061	22c2a061220a
+w	61	c2a061	22c2a061220a
+w	09	78,c2a061;c2a061,79	780922c2a061220a22c2a0612209790a
+w	3b	78,c2a061;c2a061,79	783b22c2a061220a22c2a061223b790a
+w	20	78,c2a061;c2a061,79	782022c2a061220a22c2a0612220790a
+w	61	78,c2a061;c2a061,79	786122c2a061220a22c2a0612261790a
+w	09	a061	a0610a
+w	3b	a061	a0610a
+w	20	a061	a0610a
+w	61	a061	22a061220a
+w	09	78,a061;a061,79	7809a0610aa06109790a
+w	3b	78,a061;a061,79	783ba0610aa0613b790a
+w	20	78,a061;a061,79	7820a0610aa06120790a
+w	61	78,a061;a061,79	786122a061220a22a0612261790a
+w	09	e19a8061	22e19a8061220a
+w	3b	e19a8061	22e19a8061220a
+w	20	e19a8061	22e19a8061220a
+w	61	e19a8061	22e19a8061220a
+w	09	78,e19a8061;e19a8061,79	780922e19a8061220a22e19a80612209790a
+w	3b	78,e19a8061;e19a8061,79	783b22e19a8061220a22e19a8061223b790a
+w	20	78,e19a8061;e19a8061,79	782022e19a8061220a22e19a80612220790a
+w	61	78,e19a8061;e19a8061,79	786122e19a8061220a22e19a80612261790a
+w	09	e2808061	22e2808061220a
+w	3b	e2808061	22e2808061220a
+w	20	e2808061	22e2808061220a
+w	61	e2808061	22e2808061220a
+w	09	78,e2808061;e2808061,79	780922e2808061220a22e28080612209790a
+w	3b	78,e2808061;e2808061,79	783b22e2808061220a22e2808061223b790a
+w	20	78,e2808061;e2808061,79	782022e2808061220a22e28080612220790a
+w	61	78,e2808061;e2808061,79	786122e2808061220a22e28080612261790a
+w	09	e2808a61	22e2808a61220a
+w	3b	e2808a61	22e2808a61220a
+w	20	e2808a61	22e2808a61220a
+w	61	e2808a61	22e2808a61220a
+w	09	78,e2808a61;e2808a61,79	780922e2808a61220a22e2808a612209790a
+w	3b	78,e2808a61;e2808a61,79	783b22e2808a61220a22e2808a61223b790a
+w	20	78,e2808a61;e2808a61,79	782022e2808a61220a22e2808a612220790a
+w	61	78,e2808a61;e2808a61,79	786122e2808a61220a22e2808a612261790a
+w	09	e2808b61	e2808b610a
+w	3b	e2808b61	e2808b610a
+w	20	e2808b61	e2808b610a
+w	61	e2808b61	22e2808b61220a
+w	09	78,e2808b61;e2808b61,79	7809e2808b610ae2808b6109790a
+w	3b	78,e2808b61;e2808b61,79	783be2808b610ae2808b613b790a
+w	20	78,e2808b61;e2808b61,79	7820e2808b610ae2808b6120790a
+w	61	78,e2808b61;e2808b61,79	786122e2808b61220a22e2808b612261790a
+w	09	e280a861	22e280a861220a
+w	3b	e280a861	22e280a861220a
+w	20	e280a861	22e280a861220a
+w	61	e280a861	22e280a861220a
+w	09	78,e280a861;e280a861,79	780922e280a861220a22e280a8612209790a
+w	3b	78,e280a861;e280a861,79	783b22e280a861220a22e280a861223b790a
+w	20	78,e280a861;e280a861,79	782022e280a861220a22e280a8612220790a
+w	61	78,e280a861;e280a861,79	786122e280a861220a22e280a8612261790a
+w	09	e280a961	22e280a961220a
+w	3b	e280a961	22e280a961220a
+w	20	e280a961	22e280a961220a
+w	61	e280a961	22e280a961220a
+w	09	78,e280a961;e280a961,79	780922e280a961220a22e280a9612209790a
+w	3b	78,e280a961;e280a961,79	783b22e280a961220a22e280a961223b790a
+w	20	78,e280a961;e280a961,79	782022e280a961220a22e280a9612220790a
+w	61	78,e280a961;e280a961,79	786122e280a961220a22e280a9612261790a
+w	09	e280af61	22e280af61220a
+w	3b	e280af61	22e280af61220a
+w	20	e280af61	22e280af61220a
+w	61	e280af61	22e280af61220a
+w	09	78,e280af61;e280af61,79	780922e280af61220a22e280af612209790a
+w	3b	78,e280af61;e280af61,79	783b22e280af61220a22e280af61223b790a
+w	20	78,e280af61;e280af61,79	782022e280af61220a22e280af612220790a
+w	61	78,e280af61;e280af61,79	786122e280af61220a22e280af612261790a
+w	09	e2819f61	22e2819f61220a
+w	3b	e2819f61	22e2819f61220a
+w	20	e2819f61	22e2819f61220a
+w	61	e2819f61	22e2819f61220a
+w	09	78,e2819f61;e2819f61,79	780922e2819f61220a22e2819f612209790a
+w	3b	78,e2819f61;e2819f61,79	783b22e2819f61220a22e2819f61223b790a
+w	20	78,e2819f61;e2819f61,79	782022e2819f61220a22e2819f612220790a
+w	61	78,e2819f61;e2819f61,79	786122e2819f61220a22e2819f612261790a
+w	09	e3808061	22e3808061220a
+w	3b	e3808061	22e3808061220a
+w	20	e3808061	22e3808061220a
+w	61	e3808061	22e3808061220a
+w	09	78,e3808061;e3808061,79	780922e3808061220a22e38080612209790a
+w	3b	78,e3808061;e3808061,79	783b22e3808061220a22e3808061223b790a
+w	20	78,e3808061;e3808061,79	782022e3808061220a22e38080612220790a
+w	61	78,e3808061;e3808061,79	786122e3808061220a22e38080612261790a
+w	09	efbbbf61	efbbbf610a
+w	3b	efbbbf61	efbbbf610a
+w	20	efbbbf61	efbbbf610a
+w	61	efbbbf61	22efbbbf61220a
+w	09	78,efbbbf61;efbbbf61,79	7809efbbbf610aefbbbf6109790a
+w	3b	78,efbbbf61;efbbbf61,79	783befbbbf610aefbbbf613b790a
+w	20	78,efbbbf61;efbbbf61,79	7820efbbbf610aefbbbf6120790a
+w	61	78,efbbbf61;efbbbf61,79	786122efbbbf61220a22efbbbf612261790a
+w	09	61e38080	61e380800a
+w	3b	61e38080	61e380800a
+w	20	61e38080	61e380800a
+w	61	61e38080	2261e38080220a
+w	09	78,61e38080;61e38080,79	780961e380800a61e3808009790a
+w	3b	78,61e38080;61e38080,79	783b61e380800a61e380803b790a
+w	20	78,61e38080;61e38080,79	782061e380800a61e3808020790a
+w	61	78,61e38080;61e38080,79	78612261e38080220a2261e380802261790a
+b	00	refused
+b	01	taken
+b	02	taken
+b	03	taken
+b	04	taken
+b	05	taken
+b	06	taken
+b	07	taken
+b	08	taken
+b	09	taken
+b	0a	refused
+b	0b	taken
+b	0c	taken
+b	0d	refused
+b	0e	taken
+b	0f	taken
+b	10	taken
+b	11	taken
+b	12	taken
+b	13	taken
+b	14	taken
+b	15	taken
+b	16	taken
+b	17	taken
+b	18	taken
+b	19	taken
+b	1a	taken
+b	1b	taken
+b	1c	taken
+b	1d	taken
+b	1e	taken
+b	1f	taken
+b	20	taken
+b	21	taken
+b	22	refused
+b	23	taken
+b	24	taken
+b	25	taken
+b	26	taken
+b	27	taken
+b	28	taken
+b	29	taken
+b	2a	taken
+b	2b	taken
+b	2c	taken
+b	2d	taken
+b	2e	taken
+b	2f	taken
+b	30	taken
+b	31	taken
+b	32	taken
+b	33	taken
+b	34	taken
+b	35	taken
+b	36	taken
+b	37	taken
+b	38	taken
+b	39	taken
+b	3a	taken
+b	3b	taken
+b	3c	taken
+b	3d	taken
+b	3e	taken
+b	3f	taken
+b	40	taken
+b	41	taken
+b	42	taken
+b	43	taken
+b	44	taken
+b	45	taken
+b	46	taken
+b	47	taken
+b	48	taken
+b	49	taken
+b	4a	taken
+b	4b	taken
+b	4c	taken
+b	4d	taken
+b	4e	taken
+b	4f	taken
+b	50	taken
+b	51	taken
+b	52	taken
+b	53	taken
+b	54	taken
+b	55	taken
+b	56	taken
+b	57	taken
+b	58	taken
+b	59	taken
+b	5a	taken
+b	5b	taken
+b	5c	taken
+b	5d	taken
+b	5e	taken
+b	5f	taken
+b	60	taken
+b	61	taken
+b	62	taken
+b	63	taken
+b	64	taken
+b	65	taken
+b	66	taken
+b	67	taken
+b	68	taken
+b	69	taken
+b	6a	taken
+b	6b	taken
+b	6c	taken
+b	6d	taken
+b	6e	taken
+b	6f	taken
+b	70	taken
+b	71	taken
+b	72	taken
+b	73	taken
+b	74	taken
+b	75	taken
+b	76	taken
+b	77	taken
+b	78	taken
+b	79	taken
+b	7a	taken
+b	7b	taken
+b	7c	taken
+b	7d	taken
+b	7e	taken
+b	7f	taken

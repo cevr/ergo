@@ -29,11 +29,11 @@ The program is a module of packages (`ergo.mod`: `module particles`), in the Go 
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/particles/cmd/particles -- -seed 3 -frames 10
 ./bin/ergo run examples/particles/cmd/particles -- -live -frames 40   # paced by the host's clock
 ./bin/ergo test examples/particles/world
-go run ./scripts/examples particles
+./bin/ergo test ./examples/particles/cmd/particles --cases examples/particles/cases
 ```
 
 ## Cases

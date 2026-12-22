@@ -1,0 +1,10 @@
+// A law whose pins hold and whose drawn case fails: the pins run first,
+// then the drawn cases; the refuted case is reported with the line
+// "pin (…)," that keeps it (types.md, Laws 16).
+
+law StaysSmall(n int) {
+	n < 50
+} pin {
+	(1),
+	(2),
+}

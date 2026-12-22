@@ -1,0 +1,140 @@
+// Go's tasks.Race answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-TASKS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an authored
+// list of schedules in which no two blocks end at the same instant: a tie is
+// decided by the host's scheduling, so it has no one answer to record.
+
+import scope
+import strings
+import sync
+import task
+import testing
+import time
+
+// recordedAnswers is the recorded file; its comment lines name each field.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedOdd is the failure a recorded block fails with, carrying the
+// block's index.
+type recordedOdd { N int }
+
+// recordedLinger is how long the exit action of an 's' block runs.
+let recordedLinger = 50ns
+
+// recordedEnds is n ends, each "-": no exit action has run.
+func recordedEnds(n int) []string {
+	let mut out = []string{}
+	for _ in 0..n {
+		out = out.Append("-")
+	}
+	out
+}
+
+// recordedBlocks is the race's blocks: block i sleeps sleeps[i], then ends
+// as the letter kinds[i] says (testdata/go-answers.txt). Each writes the
+// virtual time its exit action ended at in ends.
+func recordedBlocks(kinds string, sleeps []int, start time.Time, ends sync.Ref[[]string]) []func() int fails recordedOdd needs time.Scheduler | time.Clock {
+	let mut blocks = []func() int fails recordedOdd needs time.Scheduler | time.Clock{}
+	for i in 0..sleeps.Len() {
+		let idx = i
+		let kind = kinds[idx]
+		let d = duration(int64(sleeps[idx]))
+		blocks = blocks.Append(func() int fails recordedOdd needs time.Scheduler | time.Clock {
+			scope.OnExit() {
+				if kind == 's' {
+					time.Scheduler.Sleep(recordedLinger)
+				}
+				let at = int64(time.Clock.Now().Sub(start))
+				ends.Update(func(es []string) []string {
+					let mut out = es
+					out[idx] = "\(at)"
+					out
+				})
+				if kind == 'x' {
+					let _ = sleeps[sleeps.Len()*2+idx]
+				}
+			}
+			time.Scheduler.Sleep(d)
+			if kind == 'f' {
+				fail recordedOdd{N: idx}
+			}
+			if kind == 'd' {
+				let _ = sleeps[sleeps.Len()+idx]
+			}
+			idx + 100
+		})
+	}
+	blocks
+}
+
+// recordedReason is a defect's reason without the "die at FILE:L:C: " a die
+// of Ergo source begins with: Go's own body had no such position to record.
+func recordedReason(reason string) string {
+	if !strings.HasPrefix(reason, "die at ") {
+		return reason
+	}
+	let parts = strings.Split(reason, ": ")
+	strings.Join(parts[1:], ": ")
+}
+
+// recordedRace runs the race of the blocks on a task of its own under a
+// fresh virtual clock and gives its outcome, each block's exit time and the
+// time the race took, tab separated as the recorded file writes them.
+func recordedRace(kinds string, sleeps []int) string {
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let start = time.Clock.Now()
+		let ends = sync.NewRef[[]string](recordedEnds(sleeps.Len()))
+		let blocks = recordedBlocks(kinds, sleeps, start, ends)
+		let t = task.Go(func() int fails recordedOdd needs time.Scheduler | time.Clock defects { raceBody(blocks) })
+		let outcome = match task.ExitOf(t) {
+		case task.Done[int] as d:
+			"value \(d.Value)"
+		case task.Failed[recordedOdd] as f:
+			"fail \(f.Error.N)"
+		case task.Defected as d:
+			"defect \(recordedReason(d.Reason))"
+		case task.Stopped:
+			"stopped"
+		}
+		let took = int64(time.Clock.Now().Sub(start))
+		"\(outcome)\t\(strings.Join(ends.Get(), ","))\t\(took)"
+	}
+}
+
+// recordedSleeps reads a comma separated list of decimal sleeps; "-" is
+// the empty list.
+func recordedSleeps(s string) []int {
+	let mut out = []int{}
+	if s == "-" {
+		return out
+	}
+	for part in strings.Split(s, ",") {
+		let mut v = 0
+		for i in 0..part.Len() {
+			v = v*10 + int(part[i]-'0')
+		}
+		out = out.Append(v)
+	}
+	out
+}
+
+// AgreesWithRecordedGo: raceBody ends as Go's Race did on every recorded
+// schedule: the same winner, failure or defect, every loser's exit action
+// ended at the same virtual time, and the race returned at the same one.
+law AgreesWithRecordedGo() {
+	let mut seen = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		assert f.Len() == 6 && f[0] == "r"
+		let got = recordedRace(if f[1] == "-" { "" } else { f[1] }, recordedSleeps(f[2]))
+		assert got == "\(f[3])\t\(f[4])\t\(f[5])"
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}

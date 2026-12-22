@@ -1,0 +1,139 @@
+// The request targets a reference URL parser gives, recorded once
+// (testdata/webtarget/targets.jsonl) by testdata/webtarget/gen.mjs: 400
+// generated URLs and 200 generated redirects, answered by the WHATWG URL
+// class of Bun 1.4.4 (docs/spec/stdlib.md names the version; Node 24's ada
+// gives the same text). The host of every row is h.test: a target does not
+// depend on it.
+
+import json
+import option
+import strings
+
+// targetRows is the recorded file, one JSON object on each line.
+let targetRows = embedded[string]("testdata/webtarget/targets.jsonl")
+
+// targetOrigin is the origin every row's URL is put on.
+let targetOrigin = "http://h.test"
+
+// targetURLRow is a URL in parts, whose host goes between Sep and Rest,
+// and its request target.
+type targetURLRow { Lead string, Scheme string, Sep string, Rest string, Trail string, Target string }
+
+// targetRedirectRow is a base path and its target, and a redirect's
+// Location and the target it resolves to against the base.
+type targetRedirectRow { Base string, BaseTarget string, Location string, Target string }
+
+// targetCase is one row as the parsers take it: an absolute URL and its
+// target, then the Location and its target when the row is a redirect.
+type targetCase { raw string, first string, redirect option.Option[(string, string)] }
+
+// targetBadRow is a line that is not a row.
+type targetBadRow {}
+
+// targetCaseOf is the case a line of the file holds.
+func targetCaseOf(line string) targetCase fails targetBadRow {
+	if strings.HasPrefix(line, "{\"base\"") {
+		let r = json.Decode(json.Codec[targetRedirectRow]{MaxBytes: 0, MaxDepth: 0}, line) catch {
+		case _:
+			return targetBadRow
+		}
+		return targetCase{raw: targetOrigin + r.Base, first: r.BaseTarget, redirect: option.Some{(r.Location, r.Target)}}
+	}
+	let r = json.Decode(json.Codec[targetURLRow]{MaxBytes: 0, MaxDepth: 0}, line) catch {
+	case _:
+		return targetBadRow
+	}
+	targetCase{raw: r.Lead + r.Scheme + ":" + r.Sep + "h.test" + r.Rest + r.Trail, first: r.Target, redirect: option.None}
+}
+
+// targetFetchHolds: the buffered fetch's parser gives c's targets.
+func targetFetchHolds(c targetCase) bool fails SendFailed {
+	let u = try fetchWebParse(c.raw)
+	if fetchURLText(u) != targetOrigin+c.first {
+		return false
+	}
+	match c.redirect {
+	case option.Some as r:
+		let (location, target) = r.Value
+		fetchURLText(try fetchResolve(u, location)) == targetOrigin+target
+	case option.None:
+		true
+	}
+}
+
+// targetIntoHolds: the streamed in-memory fetch's parser gives c's targets.
+func targetIntoHolds(c targetCase) bool fails SendFailed {
+	let u = try intoParse(c.raw)
+	if intoText(u) != targetOrigin+c.first {
+		return false
+	}
+	match c.redirect {
+	case option.Some as r:
+		let (location, target) = r.Value
+		intoText(try intoResolve(u, location)) == targetOrigin+target
+	case option.None:
+		true
+	}
+}
+
+// targetRemoteIntoHolds: the streamed remote fetch's parser gives c's
+// targets.
+func targetRemoteIntoHolds(c targetCase) bool fails SendFailed {
+	let u = try friParse(c.raw)
+	if friText(u) != targetOrigin+c.first {
+		return false
+	}
+	match c.redirect {
+	case option.Some as r:
+		let (location, target) = r.Value
+		friText(try friResolve(u, location)) == targetOrigin+target
+	case option.None:
+		true
+	}
+}
+
+// targetMiss names the parsers that do not give the recorded targets of
+// line, or is "" when all three do.
+func targetMiss(line string) string {
+	let c = targetCaseOf(line) catch {
+	case targetBadRow:
+		return "not a row"
+	}
+	let fetch = c.targetFetchHolds() catch {
+	case SendFailed:
+		false
+	}
+	let into = c.targetIntoHolds() catch {
+	case SendFailed:
+		false
+	}
+	let remoteInto = c.targetRemoteIntoHolds() catch {
+	case SendFailed:
+		false
+	}
+	(if fetch { "" } else { " fetchWebParse" }) + (if into { "" } else { " intoParse" }) + (if remoteInto { "" } else { " friParse" })
+}
+
+// WebTargetsParseAsRecorded: each of the package's three URL parsers (the
+// buffered fetch's, the in-memory streamed fetch's and the remote streamed
+// fetch's) gives the reference parser's target for every recorded URL and
+// for every recorded Location against its base: "%zz", "|" and "%2F" stay
+// as they are, and dot segments, backslashes and the percent-encode sets
+// are the standard's. A failure shows the first row missed and by which
+// parser.
+law WebTargetsParseAsRecorded() {
+	let mut seen = 0
+	let mut missed = ""
+	for line in strings.Split(targetRows, "\n") {
+		if line == "" || missed != "" {
+			continue
+		}
+		let miss = targetMiss(line)
+		if miss != "" {
+			missed = miss + ": " + line
+		}
+		seen = seen + 1
+	}
+	assert missed == ""
+	seen > 0
+}

@@ -34,11 +34,11 @@ The program is a module of packages (`ergo.mod`: `module regexengine`), in the G
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo build examples/regex/cmd/regex -o /tmp/regex
 printf 'the cat\nthe dog\n' | /tmp/regex 'c.t|d[aeiou]g'
 ./bin/ergo test examples/regex/nfa       # and syntax, backtrack, cmd/regex
-go run ./scripts/examples regex
+./bin/ergo test ./examples/regex/cmd/regex --cases examples/regex/cases
 ```
 
 ## Limits found

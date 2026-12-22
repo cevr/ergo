@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ENCDEC receipt: examples/wtcache's Set, its read-back rewritten by
 # strconv.UnquoteInvertsQuote (-rewrites=on) vs kept (-rewrites=off) vs hand
-# Go vs the floor (hand/main.go), counted as instructions:u at GOMAXPROCS=1.
+# Go vs the floor (benchmarks/rivals/go/encdec/hand), counted as instructions:u at GOMAXPROCS=1.
 #
 #   bash benchmarks/laws/encdec/count.sh [CHECKOUT] [RUNS]
 #
@@ -16,7 +16,7 @@ cd "$checkout" || exit 2
 B=$(mktemp -d "${TMPDIR:-/tmp}/encdec-count.XXXXXX") || exit 2
 echo "== checkout $checkout at $(git rev-parse --short HEAD 2>/dev/null), scratch $B"
 nice -n 19 env GOMAXPROCS=4 go build -o "$B/ergo" ./cmd/ergo || exit 1
-(cd benchmarks/laws/encdec/hand && nice -n 19 env GOMAXPROCS=4 go build -o "$B/hand" .) || exit 1
+(cd benchmarks/rivals/go/encdec/hand && nice -n 19 env GOMAXPROCS=4 go build -o "$B/hand" .) || exit 1
 (cd examples/wtcache && "$B/ergo" inspect rewrites ./cmd/wtbench) || exit 1
 nice -n 19 env GOMAXPROCS=4 "$B/ergo" build ./examples/wtcache/cmd/wtbench -o "$B/on" || exit 1
 nice -n 19 env GOMAXPROCS=4 "$B/ergo" build ./examples/wtcache/cmd/wtbench -rewrites=off -o "$B/off" || exit 1

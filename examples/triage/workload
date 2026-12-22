@@ -9,4 +9,4 @@ unit entry
 sizes 20000 200000
 input self -gen {n}
 args -by severity
-control examples/triage/testdata/control
+control benchmarks/rivals/go/triage/control

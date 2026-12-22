@@ -1,0 +1,505 @@
+// Go's answers for the wire of std/rpc, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-RPC-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an
+// authored list; the answers are runtime/v1/rpc's. The laws here call the
+// Ergo bodies alone, never the Go binding.
+
+import http
+import net
+import option
+import os
+import slices
+import strconv
+import strings
+import sync
+import task
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+// recordedKind is a kind of recorded line: the law runs once for each half
+// of each kind, so no case reads the whole file.
+type recordedKind = recordedKindTagged | recordedKindExact | recordedKindExactUint | recordedKindRequests | recordedKindTagOf | recordedKindParse | recordedKindReadExit | recordedKindExits | recordedKindCut | recordedKindDie | recordedKindRefuse | recordedKindNextID
+
+type recordedKindTagged {}
+
+type recordedKindExact {}
+
+type recordedKindExactUint {}
+
+type recordedKindRequests {}
+
+type recordedKindTagOf {}
+
+type recordedKindParse {}
+
+type recordedKindReadExit {}
+
+type recordedKindExits {}
+
+type recordedKindCut {}
+
+type recordedKindDie {}
+
+type recordedKindRefuse {}
+
+type recordedKindNextID {}
+
+// recordedLetter is the first field of the lines of kind k.
+func recordedLetter(k recordedKind) string {
+	match k {
+	case recordedKindTagged:
+		"w"
+	case recordedKindExact:
+		"x"
+	case recordedKindExactUint:
+		"y"
+	case recordedKindRequests:
+		"q"
+	case recordedKindTagOf:
+		"t"
+	case recordedKindParse:
+		"p"
+	case recordedKindReadExit:
+		"r"
+	case recordedKindExits:
+		"e"
+	case recordedKindCut:
+		"f"
+	case recordedKindDie:
+		"d"
+	case recordedKindRefuse:
+		"u"
+	case recordedKindNextID:
+		"n"
+	}
+}
+
+func recordedHexDigit(c byte) int {
+	if c >= '0' && c <= '9' {
+		return int(c - '0')
+	}
+	int(c-'a') + 10
+}
+
+// recordedText is a field's text. A backslash begins an escape: b is a
+// backslash, t, n and r the controls, xNN the byte of two hex digits, and e
+// is nothing (a field of no text is written so).
+func recordedText(s string) string {
+	let mut b = strings.NewBuilder()
+	for i, p in strings.Split(s, "\\") {
+		if i == 0 {
+			b.WriteString(p)
+			continue
+		}
+		let c = p[0]
+		if c == 'x' {
+			b.WriteString([]byte{byte(recordedHexDigit(p[1])*16 + recordedHexDigit(p[2]))}.Text())
+			b.WriteString(p.Slice(3, p.Len()))
+			continue
+		}
+		b.WriteString(if c == 'b' { "\\" } else if c == 't' { "\t" } else if c == 'n' { "\n" } else if c == 'r' { "\r" } else { "" })
+		b.WriteString(p.Slice(1, p.Len()))
+	}
+	b.String()
+}
+
+// recordedOutcome is f's outcome as one text. A Transport keeps its reason,
+// but the wording after "malformed response:" is the JSON reader's own. A
+// defect is its name and message.
+func recordedOutcome(f own func() string fails Failed | Unrepresentable | Transport defects) string {
+	let t = task.Go(func() string fails cannotFail defects { recordedValue(f) })
+	match task.ExitOf(t) {
+	case task.Done as d:
+		d.Value
+	case task.Defected as d:
+		match task.ReasonAs[dieCause](d) {
+		case option.Some[dieCause] as c:
+			"defect:" + c.Value.Name + ": " + c.Value.Message
+		case option.None:
+			"defect:" + d.Reason
+		}
+	case _:
+		"stopped"
+	}
+}
+
+func recordedValue(f own func() string fails Failed | Unrepresentable | Transport defects) string fails cannotFail defects {
+	let v = f() catch {
+	case Failed as e:
+		return "failed:" + e.Text
+	case Unrepresentable as u:
+		return "unrepresentable:" + u.Path + ":" + u.Value
+	case Transport as t:
+		if strings.HasPrefix(t.Reason, "malformed response:") {
+			return "transport:malformed response:"
+		}
+		return "transport:" + t.Reason
+	}
+	"value:" + v
+}
+
+// recordedCallOutcome is a call's outcome with its request's id written
+// @ID@. A connection or an HTTP answer that could not be read is
+// "transport:unread": its reason is the host's or the HTTP reader's own.
+func recordedCallOutcome(out string, id string) string {
+	if !strings.HasPrefix(out, "transport:") {
+		return out
+	}
+	for known in []string{"transport:status ", "transport:the server "} {
+		if strings.HasPrefix(out, known) {
+			return out
+		}
+	}
+	if out == "transport:no Exit for request "+id {
+		return "transport:no Exit for request @ID@"
+	}
+	"transport:unread"
+}
+
+// recordedBodyLength is the Content-Length of the request head, or 0.
+func recordedBodyLength(head string) int {
+	for line in strings.Split(head, "\r\n") {
+		if strings.HasPrefix(strings.ToLower(line), "content-length:") {
+			return strconv.Atoi(strings.TrimSpace(line.Slice(15, line.Len()))) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				0
+			}
+		}
+	}
+	0
+}
+
+// recordedWhole is whether raw holds a whole request.
+func recordedWhole(raw string) bool {
+	let end = strings.Index(raw, "\r\n\r\n")
+	end >= 0 && raw.Len() >= end+4+recordedBodyLength(raw.Slice(0, end))
+}
+
+// recordedRequestID is the id member of a raw request's body.
+func recordedRequestID(raw string) string {
+	let at = strings.Index(raw, "\"id\":")
+	if at < 0 {
+		return ""
+	}
+	let rest = raw.Slice(at+5, raw.Len())
+	let end = strings.Index(rest, ",\"tag\":")
+	if end < 0 { "" } else { rest.Slice(0, end) }
+}
+
+// recordedRequest is a raw request in the corpus's normal form: its request
+// line, its fields as sorted "name: value" lines with lowered names, a
+// blank line and its body with the id written @ID@. The fields of the
+// connection are left out: host, user-agent, accept-encoding, connection
+// and content-length (the server read the body by it).
+func recordedRequest(raw string) string {
+	let end = strings.Index(raw, "\r\n\r\n")
+	if end < 0 {
+		return raw
+	}
+	let mut first = ""
+	let mut fields = []string{}
+	for i, line in strings.Split(raw.Slice(0, end), "\r\n") {
+		if i == 0 {
+			first = line
+			continue
+		}
+		let colon = strings.IndexByte(line, byte(':'))
+		if colon < 0 {
+			return raw
+		}
+		let name = strings.ToLower(line.Slice(0, colon))
+		if name == "host" || name == "user-agent" || name == "accept-encoding" || name == "connection" || name == "content-length" {
+			continue
+		}
+		fields = fields.Append(name + ": " + strings.TrimSpace(line.Slice(colon+1, line.Len())))
+	}
+	let body = raw.Slice(end+4, raw.Len())
+	let id = "\"id\":" + recordedRequestID(raw) + ",\"tag\":"
+	first + "\n" + strings.Join(slices.Sort(fields), "\n") + "\n\n" + strings.ReplaceAll(body, id, "\"id\":@ID@,\"tag\":")
+}
+
+// recordedServe reads one request from l, answers it with response, @ID@
+// replaced by the request's id, closes, and is the request.
+func recordedServe(l net.Listener, response string) string {
+	let conn = l.Accept() catch {
+	case net.Failed:
+		return ""
+	}
+	let mut raw = ""
+	for !recordedWhole(raw) {
+		let more = conn.Read() catch {
+		case net.Failed:
+			""
+		}
+		if more == "" {
+			break
+		}
+		raw = raw + more
+	}
+	conn.Write(strings.ReplaceAll(response, "@ID@", recordedRequestID(raw))) catch {
+	case net.Failed:
+	}
+	conn.Close()
+	raw
+}
+
+// recordedCall is the request post sends for a call of path and the call's
+// outcome, against a loopback server that answers with response. The
+// request is the server task's value, so it is read after that task ended.
+func recordedCall(h net.Host, path string, response string, post own func(url string) string fails Failed | Unrepresentable | Transport defects) (string, string) {
+	let l = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return ("no listener", "")
+	}
+	let url = "http://" + l.Addr() + path
+	let server = task.Go() {
+		recordedServe(l, response)
+	}
+	let out = recordedOutcome(func() string fails Failed | Unrepresentable | Transport defects { try post(url) })
+	let raw = server.Wait()
+	l.Close()
+	(recordedRequest(raw), recordedCallOutcome(out, recordedRequestID(raw)))
+}
+
+// recordedFields are the header fields of a "Name: Value" line each.
+func recordedFields(text string) []http.Field {
+	let mut out = []http.Field{}
+	for line in strings.Split(text, "\n") {
+		let colon = strings.IndexByte(line, byte(':'))
+		if colon > 0 {
+			out = out.Append(http.Field{Name: line.Slice(0, colon), Value: line.Slice(colon+2, line.Len())})
+		}
+	}
+	out
+}
+
+// recordedHandle answers a call by its tag: its payload, a Failed of it,
+// or an index fault.
+func recordedHandle(tag string, payload string) string fails Failed {
+	if tag == "fail" {
+		fail Failed{Text: payload}
+	}
+	if tag == "fault" {
+		let none = []string{}
+		return none[payload.Len()]
+	}
+	payload
+}
+
+// recordedEnvelopes are the envelopes of the fields of f from at on: the
+// Tag, ID, RPC and Payload of each.
+func recordedEnvelopes(f []string, at int) []Envelope {
+	let mut out = []Envelope{}
+	let mut i = at
+	for i+3 < f.Len() {
+		out = out.Append(Envelope{Tag: recordedText(f[i]), ID: recordedText(f[i+1]), RPC: recordedText(f[i+2]), Payload: recordedText(f[i+3])})
+		i = i + 4
+	}
+	out
+}
+
+// recordedLines are the recorded lines of the kind letter, each split into
+// its fields: the lines after the comment that names the kind, up to the
+// next comment.
+func recordedLines(letter string) [][]string {
+	let mut out = [][]string{}
+	let at = strings.Index(recordedAnswers, "\n# "+letter+" ")
+	if at < 0 {
+		return out
+	}
+	let section = recordedAnswers.Slice(at+3, recordedAnswers.Len())
+	let end = strings.Index(section, "\n#")
+	for i, line in strings.Split(if end < 0 { section } else { section.Slice(0, end) }, "\n") {
+		if i > 0 && line != "" {
+			out = out.Append(strings.Split(line, "\t"))
+		}
+	}
+	out
+}
+
+func recordedExactHolds(f []string) bool {
+	let path = recordedText(f[1])
+	let n = strconv.ParseInt(f[2], 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return false
+	}
+	exactOutcome(func() fails Unrepresentable { try exactBody(path, n) }) == recordedText(f[3])
+}
+
+func recordedExactUintHolds(f []string) bool {
+	let path = recordedText(f[1])
+	let mut n = uint64(0)
+	for i in 0..f[2].Len() {
+		n = n*uint64(10) + uint64(f[2][i]-'0')
+	}
+	exactOutcome(func() fails Unrepresentable { try exactUintBody(path, n) }) == recordedText(f[3])
+}
+
+func recordedReadExitHolds(f []string) bool {
+	let status = strconv.Atoi(f[2]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return false
+	}
+	let id = recordedText(f[1])
+	let contentType = recordedText(f[3])
+	let body = recordedText(f[4])
+	recordedOutcome(func() string fails Failed | Unrepresentable | Transport defects { try readExitBody(id, status, contentType, body) }) == recordedText(f[5])
+}
+
+// recordedEmitted is the lines exitLinesBody emits for envs when emit
+// fails at its call failAt (never, below 0), and whether it failed.
+func recordedEmitted(envs []Envelope, failAt int) ([]string, bool) {
+	let got = sync.NewRef[[]string]([]string{})
+	let mut failed = false
+	exitLinesBody(envs, recordedHandle, func(line string) fails http.WriteFailed {
+		if got.Get().Len() == failAt {
+			fail http.WriteFailed{Reason: "the client left"}
+		}
+		got.Set(got.Get().Append(line))
+	}) catch {
+	case http.WriteFailed:
+		failed = true
+	}
+	(got.Get(), failed)
+}
+
+// recordedExitsHold: calls end in no fixed order, so the Exits compare as
+// a bag; exitLinesBody's are the same Exits, each ended by a newline.
+func recordedExitsHold(f []string) bool {
+	let envs = recordedEnvelopes(f, 2)
+	let want = exitsOf(recordedText(f[1]))
+	let mut wantLines = []string{}
+	for one in want {
+		if one != "" {
+			wantLines = wantLines.Append(one + "\n")
+		}
+	}
+	let lines, failed = recordedEmitted(envs, -1)
+	sameItems(exitsOf(exitsBody(envs, recordedHandle)), want) && sameItems(lines, wantLines) && !failed
+}
+
+func recordedCutHolds(f []string) bool {
+	let at = strconv.Atoi(f[1]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return false
+	}
+	let lines, failed = recordedEmitted(recordedEnvelopes(f, 4), at)
+	strconv.Itoa(lines.Len()) == f[2] && "\(failed)" == f[3]
+}
+
+// recordedDieExit is the answer to the one call 7 that f ended.
+func recordedDieExit(f own func() string fails Failed defects) string {
+	let t = task.Go(f)
+	"[" + exitLine("7", exitText(task.ExitOf(t))) + "]"
+}
+
+func recordedNextIDsHold(f []string) bool {
+	let seq = sync.NewRef[int64](0)
+	for want in strings.Split(f[1], ",") {
+		if nextIDFrom(seq) != want {
+			return false
+		}
+	}
+	true
+}
+
+func recordedLineHolds(f []string) bool {
+	match f[0] {
+	case "w":
+		taggedBody(recordedText(f[1]), recordedText(f[2])) == recordedText(f[3])
+	case "x":
+		recordedExactHolds(f)
+	case "y":
+		recordedExactUintHolds(f)
+	case "q":
+		requestBody(recordedText(f[1]), recordedText(f[2]), recordedText(f[3])) == recordedText(f[4])
+	case "t":
+		tagOfBody(recordedText(f[1])) == recordedText(f[2])
+	case "p":
+		let text = recordedText(f[2])
+		parseOutcome(func() []Envelope fails Malformed { try parseBody(text, f[1] == "1") }) == recordedText(f[3])
+	case "r":
+		recordedReadExitHolds(f)
+	case "e":
+		recordedExitsHold(f)
+	case "f":
+		recordedCutHolds(f)
+	case "d":
+		let name = recordedText(f[1])
+		let message = recordedText(f[2])
+		recordedDieExit(func() string fails Failed defects { dieBody[string](name, message) }) == recordedText(f[3])
+	case "u":
+		let u = Unrepresentable{Path: recordedText(f[1]), Value: recordedText(f[2])}
+		recordedDieExit(func() string fails Failed defects { refuseBody[string](u) }) == recordedText(f[3])
+	case "n":
+		recordedNextIDsHold(f)
+	case _:
+		false
+	}
+}
+
+// AgreesWithRecordedGo: the wire bytes, parsed envelopes, tags, ids, Exits,
+// dies and refusals of the Ergo bodies are the ones Go gave on every
+// recorded input. Each case holds every second line of one kind.
+law AgreesWithRecordedGo(kind recordedKind, second bool) {
+	let lines = recordedLines(recordedLetter(kind))
+	assert lines.Len() > 0
+	for i, f in lines {
+		assert (i%2 == 1) != second || recordedLineHolds(f)
+	}
+	true
+}
+
+// recordedLoop is what the law of the recorded calls asks of the test host.
+type recordedLoop {
+	// RecordedCallHolds is whether callVia posts the request Go posted and
+	// has the outcome Go had on a recorded call.
+	RecordedCallHolds(f []string) bool,
+
+	// CallAgreesWithRecordedGo: on every recorded call callVia posts Go's
+	// request and reads the server's answer to Go's outcome, and a URL no
+	// request reaches is a Transport. Each case holds every fourth call.
+	law CallAgreesWithRecordedGo(second bool, third bool) {
+		let calls = recordedLines("c")
+		let urls = recordedLines("k")
+		assert calls.Len() > 0 && urls.Len() > 0
+		let part = (if second { 1 } else { 0 }) + (if third { 2 } else { 0 })
+		for i, f in calls.Concat(urls) {
+			assert i%4 != part || recordedLoop.RecordedCallHolds(f)
+		}
+		true
+	},
+}
+
+type recordedLoopback { holdsOf func([]string) bool } implements recordedLoop
+
+// RecordedCallHolds is recordedLoop.RecordedCallHolds.
+func RecordedCallHolds(l recordedLoopback, f []string) bool { l.holdsOf(f) }
+
+func newRecordedLoopback() recordedLoopback needs os.TestAmbient | os.TestLoopback {
+	let h = net.NewTestHost()
+	recordedLoopback{holdsOf: func(f []string) bool { recordedCallHolds(h, f) }}
+}
+
+// recordedOnLoopback is the law's context: a loopback server and its calls.
+let recordedOnLoopback = context needs os.TestAmbient | os.TestLoopback {
+	recordedLoop: newRecordedLoopback(),
+}
+
+func recordedCallHolds(h net.Host, f []string) bool {
+	if f[0] == "k" {
+		let url = recordedText(f[1])
+		let out = recordedOutcome(func() string fails Failed | Unrepresentable | Transport defects { try callVia(h, "7", url, []http.Field{}, "Echo", "{}") })
+		return recordedCallOutcome(out, "7") == recordedText(f[2])
+	}
+	let header = recordedFields(recordedText(f[2]))
+	let tag = recordedText(f[3])
+	let payload = recordedText(f[4])
+	let request, out = recordedCall(h, recordedText(f[1]), recordedText(f[5]), func(url string) string fails Failed | Unrepresentable | Transport defects {
+		try callVia(h, "7", url, header, tag, payload)
+	})
+	request == recordedText(f[6]) && out == recordedText(f[7])
+}

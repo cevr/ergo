@@ -20,28 +20,12 @@ import slices
 import strconv
 import strings
 
-// getCmdLockName is the lock file beside ergo.mod.
-let getCmdLockName = "ergo.lock"
-
-// getCmdLockHeader is the first line ergo get writes in ergo.lock.
-let getCmdLockHeader = "# ergo.lock: written by ergo get; do not edit\n"
-
 // getCmdUsage is the usage line of an invalid invocation.
 let getCmdUsage = "usage: ergo get MODULE[@VERSION]..."
 
 // getCmdKept is the tail of a failure after the arguments were read: no
 // file of the work tree was written.
 let getCmdKept = "; ergo.lock is as it was"
-
-// getCmdLine is one line of ergo.lock: a selected module version, the h1:
-// of its files, the h1: of its ergo.mod and the commit its tag named.
-type getCmdLine {
-	Path    string,
-	Version string,
-	Sum     string,
-	ModSum  string,
-	Commit  string,
-}
 
 // getCmdFailure ends ergo get with Code after printing Message.
 type getCmdFailure {
@@ -60,7 +44,7 @@ type getCmdRepo {
 // getCmdLoaded is one fetched or stored module version: its lock line and
 // the text of its ergo.mod.
 type getCmdLoaded {
-	Line    getCmdLine,
+	Line    toolchain.LockLine,
 	ErgoMod string,
 }
 
@@ -68,7 +52,7 @@ type getCmdLoaded {
 // tags of each repository and the module versions loaded.
 type getCmdState {
 	Cache  string,
-	Locked Map[string, getCmdLine],
+	Locked Map[string, toolchain.LockLine],
 	Tags   Map[string, Map[string, string]],
 	Loaded Map[string, getCmdLoaded],
 }
@@ -126,14 +110,18 @@ func getCmdRun(args []string, workDir string, environ []string) []string fails g
 	if cache == "" {
 		return getCmdFailure{Code: 1, Message: "ergo get: no store: ERGO_CACHE, XDG_CACHE_HOME and HOME name no absolute folder"}
 	}
-	let lockPath = filepath.Join([]string{root, getCmdLockName})
+	let lockPath = filepath.Join([]string{root, toolchain.LockName})
 	let lockText = fs.Files.ReadFile(lockPath) catch {
 	case fs.NotFound:
 		""
 	case fs.Denied | fs.Failed:
 		return getCmdFailure{Code: 1, Message: "ergo get: cannot read \(lockPath)"}
 	}
-	let mut st = getCmdState{Cache: cache, Locked: try getCmdParseLock(lockText), Tags: Map[string, Map[string, string]]{}, Loaded: Map[string, getCmdLoaded]{}}
+	let locked = toolchain.ParseLock(lockText) catch {
+	case toolchain.LockError as e:
+		return getCmdFailure{Code: 1, Message: "ergo get: ergo.lock: \(e.Message)"}
+	}
+	let mut st = getCmdState{Cache: cache, Locked: locked, Tags: Map[string, Map[string, string]]{}, Loaded: Map[string, getCmdLoaded]{}}
 	let mut roots = []toolchain.ModVer{}
 	for a in asked {
 		let version = try st.Pick(a)
@@ -163,7 +151,7 @@ func getCmdRun(args []string, workDir string, environ []string) []string fails g
 	let mut chosen = Map[string, string]{}
 	for sel in selected {
 		match st.Locked.Get(sel.Path) {
-		case option.Some[getCmdLine] as held:
+		case option.Some[toolchain.LockLine] as held:
 			if held.Value.Version != sel.Version {
 				return getCmdFailure{Code: 2, Message: "ergo get: \(sel.Path) is locked at \(held.Value.Version); moving it to \(sel.Version) needs ergo.mod's require lines (docs/specs/packages.md row 2)\(getCmdKept)"}
 			}
@@ -177,7 +165,7 @@ func getCmdRun(args []string, workDir string, environ []string) []string fails g
 		}
 		chosen = chosen.Put(sel.Path, sel.Version)
 	}
-	let text = getCmdFormatLock(lines)
+	let text = toolchain.FormatLock(lines)
 	if text != lockText {
 		try getCmdWriteAtomic(lockPath, text)
 	}
@@ -379,7 +367,7 @@ func Load(st mut getCmdState, mv toolchain.ModVer) getCmdLoaded fails getCmdFail
 	if !getCmdCanonical(mv.Version) {
 		return getCmdFailure{Code: 1, Message: "ergo get: \(mv.Path) has version \(strconv.Quote(mv.Version)), which is not a semantic version\(getCmdKept)"}
 	}
-	let held = maps.GetOr(st.Locked, mv.Path, getCmdLine{Path: "", Version: "", Sum: "", ModSum: "", Commit: ""})
+	let held = maps.GetOr(st.Locked, mv.Path, toolchain.LockLine{Path: "", Version: "", Sum: "", ModSum: "", Commit: ""})
 	let lockedHere = held.Version == mv.Version
 	if lockedHere {
 		let dir = toolchain.ModuleCacheDir(st.Cache, mv, held.Sum)
@@ -413,7 +401,7 @@ func Load(st mut getCmdState, mv toolchain.ModVer) getCmdLoaded fails getCmdFail
 	}
 	try getCmdStore(st.Cache, mv, sum, files)
 	let modSum = toolchain.HashModuleFiles(mv, Map[string, string]{}.Put("ergo.mod", modText))
-	let l = getCmdLoaded{Line: getCmdLine{Path: mv.Path, Version: mv.Version, Sum: sum, ModSum: modSum, Commit: commit}, ErgoMod: modText}
+	let l = getCmdLoaded{Line: toolchain.LockLine{Path: mv.Path, Version: mv.Version, Sum: sum, ModSum: modSum, Commit: commit}, ErgoMod: modText}
 	st.Loaded = st.Loaded.Put(toolchain.ModKey(mv), l)
 	l
 }
@@ -603,35 +591,6 @@ func getCmdWriteAtomic(path string, text string) fails getCmdFailure needs fs.Wr
 	}
 }
 
-// getCmdParseLock reads ergo.lock's lines by module path.
-func getCmdParseLock(text string) Map[string, getCmdLine] fails getCmdFailure {
-	let mut out = Map[string, getCmdLine]{}
-	for raw in strings.Split(text, "\n") {
-		let line = strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		let w = strings.Fields(line)
-		if w.Len() != 7 || w[3] != "mod" || w[5] != "git" || !strings.HasPrefix(w[2], "h1:") || !strings.HasPrefix(w[4], "h1:") || out.Get(w[0]) != option.None {
-			return getCmdFailure{Code: 1, Message: "ergo get: ergo.lock: \(strconv.Quote(line)) is not one PATH VERSION h1:SUM mod h1:SUM git COMMIT line per module"}
-		}
-		out = out.Put(w[0], getCmdLine{Path: w[0], Version: w[1], Sum: w[2], ModSum: w[4], Commit: w[6]})
-	}
-	out
-}
-
-// getCmdFormatLock is ergo.lock's text: the header, then one line per
-// module sorted by path.
-func getCmdFormatLock(lines Map[string, getCmdLine]) string {
-	let mut b = strings.NewBuilder()
-	strings.WriteString(&b, getCmdLockHeader)
-	for e in maps.Entries(lines) {
-		let (_, l) = e
-		strings.WriteString(&b, "\(l.Path) \(l.Version) \(l.Sum) mod \(l.ModSum) git \(l.Commit)\n")
-	}
-	strings.String(b)
-}
-
 // getCmdServed is the scripted git source of GetLocksWhatItFetched: per
 // module version its commit and files.
 type getCmdServed {
@@ -747,7 +706,7 @@ law GetLocksWhatItFetched(versions []uint8) {
 		return false
 	}
 	let lock1 = mem.ReadFile("/proj/ergo.lock") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
-	let mut want = getCmdLockHeader
+	let mut want = toolchain.LockHeader
 	for s in served {
 		if (s.Path == "example.com/a" && s.Version == "v1.\(n - 1).0") || (s.Path == "example.com/b" && s.Version == "v1.\(wantB).0") {
 			let files = s.Files.Delete("nested/ergo.mod")

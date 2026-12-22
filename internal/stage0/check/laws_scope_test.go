@@ -134,6 +134,7 @@ var lawNoBinder = map[string]string{
 	"TypeDecl.Name": lawPackage, "TestDecl.Name": lawPackage, "VariantSpec.Name": lawPackage,
 	"MachineEntry.Value": lawPackage, "MachineType.Initial": lawPackage, "MachineType.Step": lawPackage, "MachineType.After": lawPackage, "MachineType.Work": lawPackage, "MachineType.Exit": lawPackage, "LawReach.Pred": lawPackage, "LawReach.To": lawPackage, "Harness.Name": lawPackage,
 	"LawDecl.Name":       "a law's name is in no scope (laws.go rule 1); one named like an operation is TestLawRules'",
+	"LawDecl.Table":      "an over clause's table names a package let; it binds nothing (lawclausesTable)",
 	"FactClause.Cond":    "a signature fact clause states a fact about parameters or results; it binds nothing",
 	"FactClause.When":    "a keeps clause's when condition states a preservation guard; it binds nothing",
 	"CaseClause.Written": lawWritten, "CatchArm.Written": lawWritten, "OrPattern.Alts": lawWritten,

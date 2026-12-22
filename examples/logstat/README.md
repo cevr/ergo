@@ -52,10 +52,10 @@ The program is a module of packages (`ergo.mod`: `module logstat`), in the Go la
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 ./bin/ergo run examples/logstat/cmd/logstat -- -json < examples/logstat/cases/summary/stdin
 ./bin/ergo test examples/logstat/access
-go run ./scripts/examples logstat
+./bin/ergo test ./examples/logstat/cmd/logstat --cases examples/logstat/cases
 ```
 
 ## Cases

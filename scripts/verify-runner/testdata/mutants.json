@@ -12,7 +12,7 @@
       "name": "vr-step-line-dropped",
       "origin": "wf10 H-RUNNER-COVERAGE r1",
       "file": "scripts/verify-runner/steps.txt",
-      "from": "nativert-freestanding 1800 8G make -C compiler/nativert test-freestanding\n",
+      "from": "nativert-freestanding 1800 8G make -C compiler/nativert test-free test-map test-ref\n",
       "to": "",
       "rule": "Every green compiler/nativert test target is covered by a step in steps.txt unless listed in exclusions.txt.",
       "killers": [
@@ -23,8 +23,8 @@
       "name": "runner-drops-nativert-scope-step",
       "origin": "wf10 V-RUNNER-NATIVERT-SCOPE-STEPS r1",
       "file": "scripts/verify-runner/steps.txt",
-      "from": "nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-free test-scope-asan test-scope-tsan\n",
-      "to": "nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-free test-scope-asan\n",
+      "from": "nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-asan test-scope-tsan\n",
+      "to": "nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-asan\n",
       "rule": "Every green compiler/nativert scope and heap target is a make target of a step in steps.txt, so the runner compiles and runs it.",
       "killers": [
         "command:self-test"

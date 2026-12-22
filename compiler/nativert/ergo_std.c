@@ -841,9 +841,10 @@ typedef struct ErgoIoResult {
     uint32_t status;
     uint32_t _pad;
 } ErgoIoResult;
-enum { STD_IO_UNSUPPORTED = 2 };
+enum { STD_IO_CANCELED = 1, STD_IO_UNSUPPORTED = 2 };
 __attribute__((weak)) ErgoFiber *ergo_fiber_self(void);
 __attribute__((weak)) ErgoIoResult ergo_sleep(uint64_t ns);
+__attribute__((weak)) void ergo_unwind_stop(void);
 #if defined(__APPLE__)
 typedef struct StdTimespec {
     int64_t tv_sec;
@@ -859,6 +860,10 @@ void ergo_std_sleep(int64_t d) {
     }
     if (ergo_sleep != NULL && ergo_fiber_self != NULL && ergo_fiber_self() != NULL) {
         ErgoIoResult r = ergo_sleep((uint64_t)d);
+        if (r.status == STD_IO_CANCELED && ergo_unwind_stop != NULL) {
+            /* A stop ended the sleep: the fiber unwinds here. */
+            ergo_unwind_stop();
+        }
         if (r.status != STD_IO_UNSUPPORTED) {
             return;
         }

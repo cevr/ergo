@@ -1,5 +1,12 @@
 {
-  "about": "module web's mutants (wf10 SSR WEB1): each is judged by the module's laws and tests (scripts/examples modules/web) or by cmd/ergo's diagnostics case; the law or test that kills it is named in its rule, with 'only' where no other does. Run it with go run ./scripts/mutants ./modules/web.",
+  "about": "module web's mutants (wf10 SSR WEB1): each is judged by the module's laws and tests (scripts/examples modules/web) or by a want fixture of testdata/diagnostics; the law or test that kills it is named in its rule, with 'only' where no other does. Run it with go run ./scripts/mutants ./modules/web.",
+  "commands": {
+    "want-web-failure-without-status": [
+      "sh",
+      "-c",
+      "set -eu\ntmp=$(mktemp -d)\ntrap 'rm -r \"$tmp\"' EXIT\nexport ERGO_CACHE=\"$tmp/cache\"\ncd {root}/compiler\n{bin:ergo} build -o \"$tmp/self\" ./cmd/ergo\ncd {root}\n\"$tmp/self\" check --want modules/web/testdata/diagnostics/web-failure-without-status\n"
+    ]
+  },
   "mutants": [
     {
       "name": "web1-notfound-soft",
@@ -204,17 +211,13 @@
     {
       "name": "web1-status-case-wildcard",
       "origin": "wf10 SSR WEB1",
-      "file": "cmd/ergo/testdata/diagnostics/web-failure-without-status/site.ergo",
+      "file": "modules/web/testdata/diagnostics/web-failure-without-status/site.ergo",
       "from": "\t\t\tcase gone as g:\n\t\t\t\tweb.Reply{Status: 410, Page: html.Text(g.Slug)}\n",
       "to": "\t\t\tcase _:\n\t\t\t\tweb.Reply{Status: 410, Page: html.Text(\"\")}\n",
-      "rule": "A status table answers each failure by name, so a new variant does not compile until it has a page (the diagnostics case web-failure-without-status).",
-      "anchor": {
-        "tests": [
-          "cmd/ergo:TestDiagnosticCases"
-        ]
-      },
+      "rule": "A status table answers each failure by name, so a new variant does not compile until it has a page (the want fixture testdata/diagnostics/web-failure-without-status).",
+      "gap": "Judged by hand, killed by its command: ergo verify mutants refuses the row as 'target file not in package' until VERIFY-MUTANTS-JUDGES-A-ROW-WHOSE-FILE-IS-NOT-ERGO-BY-ITS-COMMAND-KILLER loads a command row's file from disk.",
       "killers": [
-        "cmd/ergo:TestDiagnosticCases"
+        "command:want-web-failure-without-status"
       ]
     },
     {

@@ -42,7 +42,6 @@
     "TestPackageNeverWritesUnderHome": 91.1,
     "TestPlatformOfABuild": 0,
     "TestProducerSmoke": 9.3,
-    "TestReadmeSmoke": 4.8,
     "TestReplaceFormattedFileCleansTempAfterActualFailure": 0,
     "TestReplaceFormattedFileRejectsSameBytesDifferentInode": 0,
     "TestReplaceFormattedFileUsesResolvedParentForRawPath": 0,

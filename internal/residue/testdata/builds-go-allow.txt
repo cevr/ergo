@@ -26,7 +26,6 @@ internal/stage0/lower/law_run_test.go	TestLawRunLeastPackage	batch-13 law-xpkg, 
 # the repository-wide read's debt: each file's owner writes its line
 cmd/ergo/build_test.go	TestPackageNeverWritesUnderHome	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 cmd/ergo/corpus_gui_test.go	buildCorpusControl	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
-cmd/ergo/events_count_linux_test.go	buildEventsControl	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 cmd/ergo/jsonparse_test.go	buildHandControl	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 cmd/ergo/lru_count_linux_test.go	buildLRUHand	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line
 cmd/ergo/lzpack_test.go	buildExampleGo	found when the rule read the whole repository (V-RESIDUE-BUILD-AND-PIN-RULES-REPO-WIDE 2026-12-06): the file's owner writes its builds Go because line

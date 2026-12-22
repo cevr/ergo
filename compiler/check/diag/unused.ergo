@@ -427,6 +427,24 @@ func UnknownImports(files []bind.File, missing []string) []Diag {
 	out
 }
 
+// LockedImports reports S104 for each import why names, saying why the
+// program's ergo.lock gives it no package.
+func LockedImports(files []bind.File, why Map[string, string]) []Diag {
+	let mut out = []Diag{}
+	for f, file in files {
+		for im in imports(file.Parsed) {
+			match why.Get(im.path) {
+			case option.Some[string] as reason:
+				if !im.isGo {
+					out = out.Append(Diag{File: f, Offset: im.pathAt, Length: im.end - im.pathAt, Code: "S104", Message: "unknown package \"\(im.path)\": \(reason.Value)"})
+				}
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
 func d3Exempt(files []bind.File, ps bind.Parents, total int, prior []Diag) []bool {
 	let mut out = slices.Repeat([]bool{false}, total)
 	let mut anyPrior = false

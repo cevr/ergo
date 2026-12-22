@@ -1,0 +1,17 @@
+// The over law of six rows with row 3 false: the verdict names "row 3 of
+// 6 of squares" and its value (types.md, Laws 17).
+
+type vector { N int, Sq int }
+
+let squares = []vector{
+	vector{N: 1, Sq: 1},
+	vector{N: 2, Sq: 4},
+	vector{N: 3, Sq: 10},
+	vector{N: 4, Sq: 16},
+	vector{N: 5, Sq: 25},
+	vector{N: 6, Sq: 36},
+}
+
+law SquareMatchesTheTable(v vector) over squares source "OEIS A000290, n = 1..6" {
+	v.N*v.N == v.Sq
+}

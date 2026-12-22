@@ -1,0 +1,394 @@
+# go1.27.4
+# Go's answers for std/nettest's memory network (runtime/v1/net PipeNet), recorded once while Go lived, by the scratch program of unit STD-NETTEST-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1. A line is INPUT, a tab, ANSWER; INPUT is a step and its words.
+# new: a fresh network, every name forgotten. listen, listenunix, dial, dialunix NAME ADDRESS and accept NAME LISTENER make the end NAME: ok|ADDRESS, or ok|LOCAL|REMOTE. An ADDRESS '-' is empty.
+# read NAME, write NAME DATA, close NAME, unlink NAME BOOL. DATA is hex bytes, '-' none, 61*9 nine of the byte 61. An end of file reads ok|-.
+# send NAME DATA, recv NAME MAX: a frame with no descriptor. sendfds NAME DATA FDS, recvfds NAME MAX FDS: a frame with them. recv answers ok|DATA|COUNT and each descriptor's number.
+# dup FD NAME, dupfd FD FD0: a new descriptor's number. intolistener, intounixlistener, intoconn, intounixconn NAME FD: FD is consumed and becomes the end NAME.
+# failed|REASON, listenFailed|ADDRESS|REASON, dialFailed|ADDRESS|REASON: the typed failure, its text whole; no field is normalised.
+# TCP ports, names and refusals: port 0 takes the counter's next free port and never a freed one.
+new	ok
+listen a 127.0.0.1:1	ok|127.0.0.1:1
+listen b 127.0.0.1:0	ok|127.0.0.1:2
+listen x 127.0.0.1:2	listenFailed|127.0.0.1:2|address already in use
+listen x 127.0.0.1	listenFailed|127.0.0.1|missing port in address
+listen x -	listenFailed||missing port in address
+close a	ok
+listen c 127.0.0.1:0	ok|127.0.0.1:3
+close b	ok
+close c	ok
+listen d 127.0.0.1:0	ok|127.0.0.1:4
+dial x 127.0.0.1:9999	dialFailed|127.0.0.1:9999|connection refused
+dial x 127.0.0.1:0	dialFailed|127.0.0.1:0|connection refused
+dial x 127.0.0.1:1	dialFailed|127.0.0.1:1|connection refused
+dial x -	dialFailed||connection refused
+dial c1 127.0.0.1:4	ok|127.0.0.1:5|127.0.0.1:4
+listen e 127.0.0.1:0	ok|127.0.0.1:6
+listen f 127.0.0.1:7	ok|127.0.0.1:7
+listen g 127.0.0.1:0	ok|127.0.0.1:8
+listen h localhost:0	ok|localhost:9
+listen i :0	ok|:10
+listen j [::1]:0	ok|[::1]:11
+dial c2 [::1]:10	dialFailed|[::1]:10|connection refused
+close d	ok
+dial x 127.0.0.1:4	dialFailed|127.0.0.1:4|connection refused
+listen d2 127.0.0.1:4	ok|127.0.0.1:4
+dial c3 127.0.0.1:4	ok|127.0.0.1:12|127.0.0.1:4
+# Accept takes the dials in their order, and each end's bytes reach only its peer.
+new	ok
+listen l 127.0.0.1:0	ok|127.0.0.1:1
+dial c1 127.0.0.1:1	ok|127.0.0.1:2|127.0.0.1:1
+dial c2 127.0.0.1:1	ok|127.0.0.1:3|127.0.0.1:1
+dial c3 127.0.0.1:1	ok|127.0.0.1:4|127.0.0.1:1
+accept s1 l	ok|127.0.0.1:1|127.0.0.1:2
+write c2 32	ok
+write c1 31	ok
+write c3 33	ok
+accept s2 l	ok|127.0.0.1:1|127.0.0.1:3
+accept s3 l	ok|127.0.0.1:1|127.0.0.1:4
+read s1	ok|31
+read s2	ok|32
+read s3	ok|33
+write s3 7333	ok
+write s1 7331	ok
+read c1	ok|7331
+read c3	ok|7333
+close c2	ok
+read s2	ok|-
+write s2 6c617465	failed|broken pipe
+# Delivered bytes: writes join in one Read, an empty write is nothing, every byte value passes, one direction holds 64 KiB.
+new	ok
+listen l 127.0.0.1:0	ok|127.0.0.1:1
+dial c 127.0.0.1:1	ok|127.0.0.1:2|127.0.0.1:1
+accept s l	ok|127.0.0.1:1|127.0.0.1:2
+write c 6162	ok
+write c -	ok
+write c 6364	ok
+read s	ok|61626364
+write c 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff	ok
+read s	ok|000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff
+write c 61*65536	ok
+read s	ok|61*65536
+write c 62*40000	ok
+write c 62*25536	ok
+read s	ok|62*65536
+write s 63*65536	ok
+write c 64*100	ok
+read c	ok|63*65536
+read s	ok|64*100
+write c 746f	ok
+write c 6f6b	ok
+close c	ok
+read s	ok|746f6f6b
+read s	ok|-
+read s	ok|-
+write s 78	failed|broken pipe
+# A close with bytes unread resets the peer; a listener's close resets the dials it did not accept.
+new	ok
+listen l 127.0.0.1:0	ok|127.0.0.1:1
+dial c 127.0.0.1:1	ok|127.0.0.1:2|127.0.0.1:1
+accept s l	ok|127.0.0.1:1|127.0.0.1:2
+write c 6c6f7374	ok
+write s 6261636b	ok
+close s	ok
+read c	ok|6261636b
+read c	failed|connection reset by peer
+write c 78	failed|broken pipe
+read c	failed|connection reset by peer
+dial d1 127.0.0.1:1	ok|127.0.0.1:3|127.0.0.1:1
+dial d2 127.0.0.1:1	ok|127.0.0.1:4|127.0.0.1:1
+accept t1 l	ok|127.0.0.1:1|127.0.0.1:3
+write d2 71	ok
+close l	ok
+read d2	failed|connection reset by peer
+write d2 78	failed|broken pipe
+write d1 6f6b	ok
+read t1	ok|6f6b
+close d1	ok
+read t1	ok|-
+dial x 127.0.0.1:1	dialFailed|127.0.0.1:1|connection refused
+# Unix paths: a taken path, the unlink rule, a path left behind by a listener that does not unlink.
+new	ok
+listenunix x -	listenFailed||missing address
+dialunix x -	dialFailed||missing address
+dialunix x missing.sock	dialFailed|missing.sock|connection refused
+listenunix u u.sock	ok|u.sock
+listenunix x u.sock	listenFailed|u.sock|address already in use
+close u	ok
+dialunix x u.sock	dialFailed|u.sock|connection refused
+listenunix u u.sock	ok|u.sock
+unlink u false	ok
+close u	ok
+listenunix x u.sock	listenFailed|u.sock|address already in use
+dialunix x u.sock	dialFailed|u.sock|connection refused
+listenunix v v.sock	ok|v.sock
+unlink v false	ok
+unlink v true	ok
+close v	ok
+listenunix v v.sock	ok|v.sock
+listen t u.sock:0	ok|u.sock:1
+# Unix connections: names, bytes, order, end of file and reset.
+new	ok
+listenunix l a.sock	ok|a.sock
+dialunix c a.sock	ok||a.sock
+dialunix d a.sock	ok||a.sock
+accept s l	ok|a.sock|
+accept t l	ok|a.sock|
+write c 6331	ok
+write d 6431	ok
+read t	ok|6431
+read s	ok|6331
+write s 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff	ok
+read c	ok|000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff
+close s	ok
+read c	ok|-
+write c 78	failed|broken pipe
+write t 756e72656164	ok
+write d 7065657273	ok
+close d	ok
+read t	ok|7065657273
+write t 78	failed|broken pipe
+dialunix e a.sock	ok||a.sock
+close l	ok
+read e	failed|connection reset by peer
+write e 78	failed|broken pipe
+# Frames without descriptors: a frame is its length and data; failures of a short, large or absent frame.
+new	ok
+listenunix l a.sock	ok|a.sock
+dialunix c a.sock	ok||a.sock
+accept s l	ok|a.sock|
+send c 68656c6c6f	ok
+send c -	ok
+send c 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff	ok
+recv s 0	ok|68656c6c6f|0
+recv s 1	ok|-|0
+recv s 64	ok|000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff|0
+send c 61*65532	ok
+recv s 4	ok|61*65532|0
+send c 7769	ok
+read s	ok|000000027769
+write c 000000026f6b	ok
+recv s 0	ok|6f6b|0
+write s 0000	ok
+write s 0003616263	ok
+recv c 0	ok|616263|0
+recv s -1	failed|invalid maxFDs
+recv s 65	failed|invalid maxFDs
+send c 6e657874	ok
+recv s 0	ok|6e657874|0
+write c 00000005616263	ok
+close c	ok
+recv s 0	failed|unexpected EOF
+recv s 0	failed|EOF
+send s 78	failed|broken pipe
+dialunix c2 a.sock	ok||a.sock
+accept s2 l	ok|a.sock|
+write c2 0000	ok
+close c2	ok
+recv s2 0	failed|unexpected EOF
+recv s2 0	failed|EOF
+dialunix c3 a.sock	ok||a.sock
+accept s3 l	ok|a.sock|
+write c3 00400001	ok
+recv s3 0	failed|FD message frame too large
+write c3 ffffffff	ok
+recv s3 0	failed|FD message frame too large
+dialunix c4 a.sock	ok||a.sock
+accept s4 l	ok|a.sock|
+write s4 78	ok
+send c4 676f6e65	ok
+close s4	ok
+recv c4 0	failed|connection reset by peer
+recv c4 0	failed|connection reset by peer
+send c4 78	failed|broken pipe
+# Descriptors of a TCP listener: numbers from the table, the address held until the last reference closes.
+new	ok
+listen l 127.0.0.1:0	ok|127.0.0.1:1
+dup f l	ok|1001
+dup g l	ok|1002
+dupfd h f	ok|1003
+close l	ok
+listen x 127.0.0.1:1	listenFailed|127.0.0.1:1|address already in use
+dial c 127.0.0.1:1	ok|127.0.0.1:2|127.0.0.1:1
+intolistener m f	ok|127.0.0.1:1
+accept s m	ok|127.0.0.1:1|127.0.0.1:2
+write c 6869	ok
+read s	ok|6869
+close m	ok
+listen x 127.0.0.1:1	listenFailed|127.0.0.1:1|address already in use
+intoconn y g	failed|FD is not an open TCP connection
+listen x 127.0.0.1:1	listenFailed|127.0.0.1:1|address already in use
+close h	ok
+listen n 127.0.0.1:1	ok|127.0.0.1:1
+dial x 127.0.0.1:9	dialFailed|127.0.0.1:9|connection refused
+dup p n	ok|1004
+intounixlistener y p	failed|FD is not an open Unix listener
+dup q n	ok|1005
+intounixconn y q	failed|FD is not an open Unix connection
+dup r n	ok|1006
+intolistener o r	ok|127.0.0.1:1
+close n	ok
+dial d 127.0.0.1:1	ok|127.0.0.1:3|127.0.0.1:1
+close o	ok
+read d	failed|connection reset by peer
+listen n2 127.0.0.1:1	ok|127.0.0.1:1
+# Descriptors of a Unix listener.
+new	ok
+listenunix l a.sock	ok|a.sock
+dup f l	ok|1001
+dupfd g f	ok|1002
+close l	ok
+dialunix x a.sock	dialFailed|a.sock|connection refused
+listenunix l2 a.sock	ok|a.sock
+dialunix c a.sock	ok||a.sock
+accept s l2	ok|a.sock|
+intounixlistener m f	ok|a.sock
+dup k m	ok|1003
+close m	ok
+intolistener y g	failed|FD is not an open TCP listener
+intoconn y k	failed|FD is not an open TCP connection
+listenunix n n.sock	ok|n.sock
+unlink n false	ok
+dup nf n	ok|1004
+close n	ok
+dialunix d n.sock	ok||n.sock
+intounixlistener n2 nf	ok|n.sock
+accept t n2	ok|n.sock|
+write d 6869	ok
+read t	ok|6869
+close n2	ok
+dialunix x n.sock	dialFailed|n.sock|connection refused
+# Descriptors of a TCP connection: the peer reads end of file only after the last reference closes.
+new	ok
+listen l 127.0.0.1:0	ok|127.0.0.1:1
+dial c 127.0.0.1:1	ok|127.0.0.1:2|127.0.0.1:1
+accept s l	ok|127.0.0.1:1|127.0.0.1:2
+dup f c	ok|1001
+dup g c	ok|1002
+dupfd h g	ok|1003
+close g	ok
+close c	ok
+write s 746f	ok
+intoconn c2 f	ok|127.0.0.1:2|127.0.0.1:1
+read c2	ok|746f
+write c2 66726f6d	ok
+read s	ok|66726f6d
+close c2	ok
+write s 7374696c6c	ok
+intoconn c3 h	ok|127.0.0.1:2|127.0.0.1:1
+read c3	ok|7374696c6c
+close c3	ok
+read s	ok|-
+write s 78	failed|broken pipe
+dial d 127.0.0.1:1	ok|127.0.0.1:3|127.0.0.1:1
+accept t l	ok|127.0.0.1:1|127.0.0.1:3
+dup k d	ok|1004
+intolistener y k	failed|FD is not an open TCP listener
+dup m d	ok|1005
+intounixconn y m	failed|FD is not an open Unix connection
+dup n d	ok|1006
+intounixlistener y n	failed|FD is not an open Unix listener
+write d 6f6b	ok
+read t	ok|6f6b
+dup o d	ok|1007
+close d	ok
+close o	ok
+read t	ok|-
+# Descriptors of a Unix connection.
+new	ok
+listenunix l a.sock	ok|a.sock
+dialunix c a.sock	ok||a.sock
+accept s l	ok|a.sock|
+dup f c	ok|1001
+dupfd g f	ok|1002
+close f	ok
+close c	ok
+intounixconn c2 g	ok||a.sock
+send c2 6869	ok
+recv s 0	ok|6869|0
+dup h s	ok|1003
+close s	ok
+write c2 6162	ok
+intounixconn s2 h	ok|a.sock|
+read s2	ok|6162
+close s2	ok
+read c2	ok|-
+write c2 78	failed|broken pipe
+dialunix d a.sock	ok||a.sock
+dup k d	ok|1004
+intoconn y k	failed|FD is not an open TCP connection
+dup m d	ok|1005
+intounixlistener y m	failed|FD is not an open Unix listener
+dup n d	ok|1006
+intolistener y n	failed|FD is not an open TCP listener
+# Frames that carry descriptors: numbers and order, too many for the reader, references released when dropped.
+new	ok
+listenunix l a.sock	ok|a.sock
+dialunix c a.sock	ok||a.sock
+accept s l	ok|a.sock|
+listen t 127.0.0.1:0	ok|127.0.0.1:1
+listenunix u u.sock	ok|u.sock
+dup ft t	ok|1001
+dup fu u	ok|1002
+dup fc c	ok|1003
+sendfds c 74776f ft,fu	ok
+sendfds c 6f6e65 fc	ok
+recvfds s 4 rt,ru	ok|74776f|2|1001|1002
+recvfds s 1 rc	ok|6f6e65|1|1003
+close t	ok
+close u	ok
+close ft	ok
+close fu	ok
+intolistener t2 rt	ok|127.0.0.1:1
+dial tc 127.0.0.1:1	ok|127.0.0.1:2|127.0.0.1:1
+accept ts t2	ok|127.0.0.1:1|127.0.0.1:2
+write tc 6869	ok
+read ts	ok|6869
+intounixlistener u2 ru	ok|u.sock
+intounixconn c2 rc	ok||a.sock
+send c2 766961	ok
+recv s 0	ok|766961|0
+close t2	ok
+listen t3 127.0.0.1:1	ok|127.0.0.1:1
+dup f3 t3	ok|1004
+sendfds c 6f766572 f3	ok
+close f3	ok
+close t3	ok
+listen x 127.0.0.1:1	listenFailed|127.0.0.1:1|address already in use
+recvfds s 0 no	failed|received FDs exceeded maxFDs
+read s	ok|6f766572
+listen t4 127.0.0.1:1	ok|127.0.0.1:1
+dialunix d a.sock	ok||a.sock
+accept e l	ok|a.sock|
+dup f4 t4	ok|1005
+sendfds d 71 f4	ok
+sendfds d 72 f4	ok
+close f4	ok
+close t4	ok
+listen x 127.0.0.1:1	listenFailed|127.0.0.1:1|address already in use
+close e	ok
+listen t5 127.0.0.1:1	ok|127.0.0.1:1
+dup f5 t5	ok|1006
+sendfds d 78 f5	failed|broken pipe
+close f5	ok
+close t5	ok
+listen t6 127.0.0.1:1	ok|127.0.0.1:1
+dup f6 t6	ok|1007
+sendfds c - f6	ok
+dup g6 t6	ok|1008
+sendfds c 7a f6,g6	ok
+recvfds s 64 r6	ok|-|1|1007
+recvfds s 2 r7,r8	ok|7a|2|1007|1008
+close r6	ok
+close r7	ok
+close r8	ok
+close f6	ok
+close g6	ok
+close t6	ok
+listen t7 127.0.0.1:1	ok|127.0.0.1:1
+dup f7 t7	ok|1009
+sendfds c 6b f7	ok
+close f7	ok
+close t7	ok
+listen x 127.0.0.1:1	listenFailed|127.0.0.1:1|address already in use
+read s	ok|000000016b
+listen t8 127.0.0.1:1	ok|127.0.0.1:1
