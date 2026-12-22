@@ -2411,7 +2411,7 @@ func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax
 	let bad = newLabel(fb)
 	match cmp {
 	case option.Some as b:
-		let c = try binary(pb, fb, try unparen(pb, fb, x), b.Value, mir.TBool)
+		let c = try binary(pb, fb, try controlTried(pb, fb, x), b.Value, mir.TBool)
 		emit(fb, ins(mir.OBranch, -1, c, ok, bad))
 		label(fb, bad)
 		// The operands are read again only on the failing path: an
@@ -2446,9 +2446,10 @@ func assertStmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax
 
 // shownCompare is x as a comparison whose failure shows its operands (the
 // checker's ShownCompare): ==, !=, <, <=, > or >= with an operand that is
-// not a literal constant.
+// not a literal constant. A try that starts x covers the comparison and
+// hides no operand (grammar.md, Expressions 1, q105).
 func shownCompare(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) option.Option[syntax.BinaryExpr] fails Refused {
-	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, try unparen(pb, fb, x)) {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, try controlTried(pb, fb, x)) {
 	case syntax.BinaryExpr as b:
 		let tk = syntax.TokKind(try parsedOf(pb, fb), b.Op)
 		if tk != syntax.Eql && tk != syntax.Neq && tk != syntax.Lss && tk != syntax.Leq && tk != syntax.Gtr && tk != syntax.Geq {
@@ -2468,6 +2469,20 @@ func shownCompare(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) option.Option[s
 		option.Some{Value: b}
 	case _:
 		option.None
+	}
+}
+
+// controlTried is x without its parentheses and the one try that starts it:
+// try a == b is a == b. Of try (try f()) it takes the outer try only, so the
+// inner one is left; a try that does not start x (a == try f()) is inside an
+// operand and stays there.
+func controlTried(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) dense.ID[syntax.Node] fails Refused {
+	let y = try unparen(pb, fb, x)
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, y) {
+	case syntax.TryExpr as te:
+		try unparen(pb, fb, te.X)
+	case _:
+		y
 	}
 }
 
