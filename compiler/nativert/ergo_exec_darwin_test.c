@@ -32,6 +32,10 @@
 
 #include "ergo_rt.h"
 
+/* ergo_task.c's, which this link does not hold: no fiber runs here, so no
+   Wait is stopped; Mach-O's ld refuses it undefined, weak or not. */
+void ergo_unwind_stop(void) {}
+
 extern int64_t ergo_exec_pty_open(int64_t *master_fd, char *slave_path, int64_t slave_cap);
 extern int64_t ergo_exec_pty_size(int64_t fd, int64_t *rows, int64_t *cols, int64_t *xpixels, int64_t *ypixels);
 extern int64_t ergo_exec_pty_resize(int64_t fd, int64_t rows, int64_t cols, int64_t xpixels, int64_t ypixels);
