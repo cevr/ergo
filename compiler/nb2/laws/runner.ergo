@@ -3,6 +3,7 @@
 // laws (RunLoadedInterp) on mir-interp, with a scratch in-memory folder as
 // each test's ambient folder.
 
+import bits
 import compiler/check/bind
 import compiler/check/load
 import compiler/check/modcheck
@@ -61,15 +62,16 @@ func JudgeNames(prog load.Program, root string, externs string, names []string) 
 // confines each host operation of a case to the folder it is given
 // (interp.CallHostIn). runIn is run with the arguments the case reads
 // (caseArgs); run gives it the list of the source the host was made for
-// (ForSource), none until then. sockets is interp.CallSockets: the host of
-// a case in no test folder whose entry holds TestLoopback
-// (runnerSocketsHost), which holds loopback sockets and nothing else.
+// (ForSource), none until then. sockets is interp.CallFolderless: the host
+// of a case in no test folder (runnerSocketsHost), which answers the random
+// draws, with its last argument (the case's entry holds TestLoopback)
+// loopback sockets, and nothing else.
 type LawHost {
 	run          func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result,
 	runIn        func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string, caseArgs []string) interp.Result,
 	openFolder   func() string fails fs.NotFound | fs.Denied | fs.Failed,
 	removeFolder func(string) fails fs.Denied | fs.Failed,
-	sockets      func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result,
+	sockets      func(m mut interp.Machine, fi int, args []interp.V, inits bool, loopback bool) interp.Result,
 }
 
 // NewLawHost is the host of the providers in force at its call; a case's
@@ -97,8 +99,10 @@ func NewLawHost(cores int, links option.Option[fs.Host], sandbox option.Option[e
 				try fs.RemoveAll(dir)
 			}
 		},
-		sockets: func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result {
-			interp.CallSockets(m, fi, args, inits)
+		sockets: func(m mut interp.Machine, fi int, args []interp.V, inits bool, loopback bool) interp.Result {
+			with ctx {
+				interp.CallFolderless(m, fi, args, inits, loopback)
+			}
 		},
 	}
 }
@@ -135,7 +139,7 @@ law ForSourceNamesEachPackageItsOwn(a string, b string) {
 		runIn:        func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ string, caseArgs []string) interp.Result { runnerSaid(caseArgs) },
 		openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "" },
 		removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
-		sockets:      func(_ mut interp.Machine, _ int, _ []interp.V, _ bool) interp.Result { runnerSaid([]string{"sockets"}) },
+		sockets:      func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ bool) interp.Result { runnerSaid([]string{"sockets"}) },
 	}
 	let ha = h.ForSource(a)
 	let hb = h.ForSource(b)
@@ -185,60 +189,63 @@ law ACaseGetsTheHostOnlyInATestFolder(folder string, h int) {
 	got == option.Some[int]{Value: h}
 }
 
-// runnerSocketsHost is the host a law case in no test folder whose entry
-// holds TestLoopback may ask (casefolderHoldsLoopback): host's
-// sockets-only run, interp.CallSockets, which performs the case's loopback
-// socket calls on the in-memory model and refuses every other host
-// operation by name, as the Go route's test binary gets loopback sockets
-// from TestLoopback and nothing else (rows.md, Test loopback); none when
-// the runner has no host.
-func runnerSocketsHost(host option.Option[LawHost]) option.Option[LawHost] {
+// runnerSocketsHost is the host a law case in no test folder may ask when it
+// draws at random or its entry holds TestLoopback (loopback:
+// casefolderHoldsLoopback): host's folderless run, interp.CallFolderless,
+// which draws from the host's randomness as the Go route's test binary does
+// from its runtime's, with loopback performs the case's loopback socket
+// calls on the in-memory model (rows.md, Test loopback), and refuses every
+// other host operation by name; none when the runner has no host.
+func runnerSocketsHost(host option.Option[LawHost], loopback bool) option.Option[LawHost] {
 	match host {
 	case option.Some as hv:
-		option.Some[LawHost]{Value: hv.Value.runnerSocketsOnly()}
+		option.Some[LawHost]{Value: hv.Value.runnerSocketsOnly(loopback)}
 	case option.None:
 		option.None
 	}
 }
 
-// runnerSocketsOnly is h whose runs are its sockets member's.
-func runnerSocketsOnly(h LawHost) LawHost {
+// runnerSocketsOnly is h whose runs are its sockets member's, with loopback.
+func runnerSocketsOnly(h LawHost, loopback bool) LawHost {
 	let sockets = h.sockets
 	LawHost{
 		..h,
 		run: func(m mut interp.Machine, fi int, args []interp.V, inits bool, _ string) interp.Result {
-			sockets(m, fi, args, inits)
+			sockets(m, fi, args, inits, loopback)
 		},
 		runIn: func(m mut interp.Machine, fi int, args []interp.V, inits bool, _ string, _ []string) interp.Result {
-			sockets(m, fi, args, inits)
+			sockets(m, fi, args, inits, loopback)
 		},
 	}
 }
 
 // AFolderlessCaseHoldsSocketsOnlyUnderTestLoopback: a case with or
 // without a test folder, whose entry holds TestLoopback or not, performs
-// a socket, a file or a process operation (runnerOpProgram) on a runner
-// whose host answers each run it is asked with a marked value. A case in
-// a folder gets that host's answer. A case in none never asks it: its TCP socket call is performed
-// by the in-memory model (a descriptor from 3) only when its entry holds
-// TestLoopback, and every other operation is refused by its name.
+// a socket, a file or a process operation or a random draw
+// (runnerOpProgram) on a runner whose host answers each run it is asked
+// with a marked value. A case in a folder gets that host's answer. A case
+// in none never asks it: its draw is the provider's in force, its TCP
+// socket call is performed by the in-memory model (a descriptor from 3)
+// only when its entry holds TestLoopback, and every other operation is
+// refused by its name.
 //
-// Kills mutants 'laws-a-folderless-loopback-case-reaches-a-file-operation'
-// and 'laws-a-case-with-no-testloopback-gets-the-sockets-host'.
+// Kills mutants 'laws-a-folderless-loopback-case-reaches-a-file-operation',
+// 'laws-a-case-with-no-testloopback-gets-the-sockets-host' and
+// 'laws-a-folderless-draw-finds-no-host'.
 law AFolderlessCaseHoldsSocketsOnlyUnderTestLoopback(inFolder bool, loopback bool, cls uint8) {
-	let c = int(cls % 3)
+	let c = int(cls % 4)
 	let ran = interp.Result{Kind: interp.RValue, V: interp.IntV(7), Fail: -1, Msg: "the runner's host", Muts: []interp.V{}}
 	let host = LawHost{
 		run:          func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ string) interp.Result { ran },
 		runIn:        func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ string, _ []string) interp.Result { ran },
 		openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "/case" },
 		removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
-		sockets:      func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result {
-			interp.CallSockets(m, fi, args, inits)
+		sockets:      func(m mut interp.Machine, fi int, args []interp.V, inits bool, tcp bool) interp.Result {
+			with context { rand.Random: rand.Seeded(5), rand.Secure: rand.NewSeededSecure(5) } { interp.CallFolderless(m, fi, args, inits, tcp) }
 		},
 	}
 	let (judged, folders) = casefolderProgram(runnerOpProgram(c, loopback))
-	let cs = if inFolder { casefolderCase{fn: 0, capTy: 0, loopback: folders.loopback} } else { folders }
+	let cs = if inFolder { casefolderCase{..folders, fn: 0, capTy: 0} } else { folders }
 	let mut m = interp.New(judged, 100000)
 	let mut inited = false
 	let mut folder = ""
@@ -248,6 +255,9 @@ law AFolderlessCaseHoldsSocketsOnlyUnderTestLoopback(inFolder bool, loopback boo
 	}
 	if r.Msg == ran.Msg {
 		return false
+	}
+	if c == 3 {
+		return r.Kind == interp.RValue && r.V.N == int(bits.Signed64(rand.Seeded(5).Uint64()))
 	}
 	if loopback && c == 0 {
 		return r.Kind == interp.RValue && r.V.Xs.Len() == 2 && r.V.Xs[0].N == 3
@@ -264,7 +274,7 @@ law AFolderlessCaseHoldsSocketsOnlyUnderTestLoopback(inFolder bool, loopback boo
 }
 
 // runnerOpProgram is Main performing one host operation of the class cls
-// (0 a TCP socket, 1 a file write, 2 the process id) and returning its
+// (0 a TCP socket, 1 a file write, 2 the process id, 3 a random draw) and returning its
 // answer; with loopback its frame holds a TestLoopback token, as the case
 // of a context that needs it does (fromcheck's capsRunnerGrant).
 func runnerOpProgram(cls int, loopback bool) mir.Program {
@@ -279,8 +289,10 @@ func runnerOpProgram(cls int, loopback bool) mir.Program {
 		[]mir.Ins{num(0, 2), num(1, 524289), ext(2, []int{0, 1}, "ergo_net_socket"), ret(2)}
 	case 1:
 		[]mir.Ins{str(0, 0), str(1, 1), num(2, 420), num(3, 0), ext(4, []int{0, 1, 2, 3}, "ergo_fs_write_file"), ret(4)}
-	case _:
+	case 2:
 		[]mir.Ins{ext(0, []int{}, "ergo_os_getpid"), ret(0)}
+	case _:
+		[]mir.Ins{ext(0, []int{}, "ergo_rand_u64"), ret(0)}
 	}
 	let locals = []int{mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt}
 	let f = mir.NewFunc("Main", 0, if loopback { locals.Append(tl) } else { locals }, mir.TInt, []int{}, code, 0)

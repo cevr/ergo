@@ -33,7 +33,9 @@ let casefolderNativeWhy = "law: a case in a test folder runs on the interpreter 
 // entry's TestAmbient has no folder operation: Program drops an operation
 // no code calls (fromcheck's dropUncalled), as in a test whose context
 // builds a provider under TestAmbient that never asks for the folder.
-type casefolderCase { fn int, capTy int, loopback bool }
+// draws is whether the program makes a random draw of the host, which a case
+// in no folder gets (runnerSocketsHost).
+type casefolderCase { fn int, capTy int, loopback bool, draws bool }
 
 // casefolderAmbientAt is the index of prog's entry's TestAmbient
 // parameter, its last, or -1 when it takes none.
@@ -64,11 +66,11 @@ func casefolderInputs(prog mir.Program) int {
 func casefolderProgram(prog mir.Program) (mir.Program, casefolderCase) {
 	let at = casefolderAmbientAt(prog)
 	if at < 0 {
-		return (prog, casefolderCase{fn: -1, capTy: -1, loopback: casefolderHoldsLoopback(prog)})
+		return (prog, casefolderCase{fn: -1, capTy: -1, loopback: casefolderHoldsLoopback(prog), draws: interp.ProgramDraws(prog)})
 	}
 	let capTy = prog.Funcs[prog.Entry].Locals[at]
 	if prog.Types.Types[capTy].Fields.Len() == 0 {
-		return (prog, casefolderCase{fn: -1, capTy: capTy, loopback: casefolderHoldsLoopback(prog)})
+		return (prog, casefolderCase{fn: -1, capTy: capTy, loopback: casefolderHoldsLoopback(prog), draws: interp.ProgramDraws(prog)})
 	}
 	let tdTy = prog.Types.Types[prog.Types.Types[capTy].Fields[0].T].Elem
 	let code = []mir.Ins{
@@ -78,7 +80,7 @@ func casefolderProgram(prog mir.Program) (mir.Program, casefolderCase) {
 	}
 	let fn = mir.Func{..mir.NewFunc("nb2laws.lawFolder", 1, []int{mir.TString, mir.TInt, tdTy}, tdTy, []int{}, code, 0), MutArgs: []bool{false}}
 	let funcs = prog.Funcs.Append(fn)
-	(mir.Program{..prog, Funcs: funcs}, casefolderCase{fn: funcs.Len() - 1, capTy: capTy, loopback: casefolderHoldsLoopback(prog)})
+	(mir.Program{..prog, Funcs: funcs}, casefolderCase{fn: funcs.Len() - 1, capTy: capTy, loopback: casefolderHoldsLoopback(prog), draws: interp.ProgramDraws(prog)})
 }
 
 // casefolderHoldsLoopback is whether prog's entry holds the runner's
@@ -120,12 +122,16 @@ func casefolderArgs(c casefolderCase, args []interp.V, folder string) []interp.V
 
 // casefolderRun runs one case of args on m: in a folder host made for it
 // and removed at its end when c's cases take one (folder is set to it),
-// else in none (lawsHostCase's gate gives it no host).
+// else in none: a case that holds TestLoopback or draws gets the folderless
+// host (runnerSocketsHost), any other no host (lawsHostCase's gate).
 func casefolderRun(c casefolderCase, m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int, host option.Option[LawHost], folder mut string) interp.Result {
 	if !c.casefolderTakesAmbient() {
 		*folder = ""
 		if c.loopback {
-			return lawsHostCase(m, inited, reuseInits, args, steps, runnerSocketsHost(host), "")
+			return lawsHostCase(m, inited, reuseInits, args, steps, runnerSocketsHost(host, true), "")
+		}
+		if c.draws {
+			return lawsHostCase(m, inited, reuseInits, args, steps, runnerSocketsHost(host, false), "")
 		}
 		return lawsHostCase(m, inited, reuseInits, args, steps, runnerCaseHost(runnerCase{Folder: ""}, host), "")
 	}

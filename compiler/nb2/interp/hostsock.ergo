@@ -38,6 +38,7 @@ import compiler/nb2/mir
 import fs
 import fstest
 import option
+import rand
 
 // hostsockWaitOp is the answer's name of a socket call that would wait:
 // driveHost parks its fiber and asks again once another fiber ran.
@@ -1022,22 +1023,9 @@ law ASocketOutsideTheConfinementIsRefused(a uint8, b uint8, c uint8, d uint8, si
 	with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } { hostsockRefuses(ip, six, int(port), leaf) }
 }
 
-// CallSockets is CallHost of a law case that runs in no test folder under
-// a context that needs TestLoopback (rows.md, Test loopback): the case
-// holds the runtime's stream sockets on 127.0.0.1 and ::1, answered by the
-// in-memory model (hostsockDo) as a case in a test folder has them, and
-// nothing else: a Unix socket, every file, process, clock and command
-// operation is refused by name (hostsockOnly). It needs no capability, so
-// no path of it reaches the host; the model's Unix names would stat the
-// files of a memory folder of its own, which no TCP call reads.
-func CallSockets(m mut Machine, fi int, args []V, inits bool) Result {
-	let mem = fstest.NewMemory()
-	with context { fs.Files: mem, fs.Entries: mem } { hostsockOnlyRun(m, fi, args, inits) }
-}
-
-// hostsockOnlyRun is CallSockets in the memory folder in force: callHostIn
-// and driveHost with hostsockOnly as the host.
-func hostsockOnlyRun(m mut Machine, fi int, args []V, inits bool) Result needs fs.Files | fs.Entries {
+// hostsockOnlyRun is CallFolderless (randmodel.ergo) in the memory folder in
+// force: callHostIn and driveHost with hostsockOnly as the host.
+func hostsockOnlyRun(m mut Machine, fi int, args []V, inits bool, loopback bool) Result needs fs.Files | fs.Entries | rand.Random | rand.Secure {
 	m.hostWait = true
 	let mut st = newHostState()
 	if inits {
@@ -1048,7 +1036,7 @@ func hostsockOnlyRun(m mut Machine, fi int, args []V, inits bool) Result needs f
 				match stepUntilHost(m, &fb) {
 				case option.Some as req:
 					let (op, raw) = req.Value
-					let answer = hostsockOnly(&st, op, raw)
+					let answer = hostsockOnly(&st, op, raw, loopback)
 					if answer.Op == testfolderRefusedOp {
 						return defect(answer.Str)
 					}
@@ -1070,7 +1058,7 @@ func hostsockOnlyRun(m mut Machine, fi int, args []V, inits bool) Result needs f
 		match schedule(m) {
 		case option.Some as req:
 			let (op, raw) = req.Value
-			let answer = hostsockOnly(&st, op, raw)
+			let answer = hostsockOnly(&st, op, raw, loopback)
 			if answer.Op == testfolderRefusedOp {
 				m.end = defect(answer.Str)
 				m.queue = []fiber{}
@@ -1096,12 +1084,20 @@ func hostsockOnlyRun(m mut Machine, fi int, args []V, inits bool) Result needs f
 	flatResult(m.end)
 }
 
-// hostsockOnly is the sockets-only host's answer to the host operation op
-// of raw: the model's, for a socket call (hostsockTakes) of a TCP socket,
-// and a refusal that names op for anything else (a Unix socket's socket
-// call among them).
-func hostsockOnly(st mut hostState, op string, raw []V) HostOp needs fs.Files | fs.Entries {
+// hostsockOnly is the folderless host's answer to the host operation op
+// of raw: the host's, for a random draw (randmodelDraw); with loopback the
+// model's, for a socket call (hostsockTakes) of a TCP socket; and a refusal
+// that names op for anything else (a Unix socket's socket call among them).
+func hostsockOnly(st mut hostState, op string, raw []V, loopback bool) HostOp needs fs.Files | fs.Entries | rand.Random | rand.Secure {
 	let at = hostArgsText(op, raw)
+	match randmodelDraw(op, raw, at) {
+	case option.Some as d:
+		return d.Value
+	case option.None:
+	}
+	if !loopback {
+		return HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: randmodelOnlyWhy(op), Strs: []string{}}
+	}
 	if op == "ergo_net_socket" && raw[0].N == 1 {
 		return HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: hostsockOnlyUnixWhy, Strs: []string{}}
 	}
@@ -1144,7 +1140,7 @@ func hostsockOnlyProgram(cls int) mir.Program {
 	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{"f", "x"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
 
-// TheSocketsHostHoldsLoopbackTCPOnly: on CallSockets a TCP socket call is
+// TheSocketsHostHoldsLoopbackTCPOnly: on CallFolderless with loopback a TCP socket call is
 // the model's (descriptor 3, errno 0), and a Unix socket, a file write and
 // the process id are each refused by the name of what they asked; the
 // run records the one answer it gave on its tape and nothing else.
@@ -1153,7 +1149,7 @@ func hostsockOnlyProgram(cls int) mir.Program {
 law TheSocketsHostHoldsLoopbackTCPOnly(cls uint8) {
 	let c = int(cls % 4)
 	let mut m = New(hostsockOnlyProgram(c), 100000)
-	let r = CallSockets(&m, 0, []V{}, true)
+	let r = with context { rand.Random: rand.Seeded(0), rand.Secure: rand.NewSeededSecure(0) } { CallFolderless(&m, 0, []V{}, true, true) }
 	match c {
 	case 0:
 		r.Kind == RValue && r.V.Xs.Len() == 2 && r.V.Xs[0].N == 3 && r.V.Xs[1].N == 0 && m.Tape.Len() == 1
