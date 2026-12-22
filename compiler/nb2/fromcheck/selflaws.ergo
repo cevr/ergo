@@ -422,7 +422,8 @@ type boundRecv { Node dense.ID[store.TKey], Args []int }
 
 // receiverArgs is the n type arguments a generic function whose first
 // parameter is p0 takes at a receiver of instance arguments ctArgs: the
-// instance's j-th argument for each type parameter p0's j-th operand is.
+// instance's j-th argument for each type parameter p0's j-th operand is,
+// alone or as the one member of a row.
 // None when p0 is no instance of ctArgs' arity or leaves a parameter
 // unbound.
 func receiverArgs(s store.Store, p0 dense.ID[store.TKey], ctArgs []int, n int) option.Option[boundRecv] {
@@ -443,7 +444,13 @@ func receiverArgs(s store.Store, p0 dense.ID[store.TKey], ctArgs []int, n int) o
 		fa = fa.Append(-1)
 		bound = bound.Append(false)
 	}
-	for j, o in us {
+	for j, x in us {
+		// A row parameter's argument is a row: Sup[R]'s operand is the row
+		// of R alone, which R takes whole. A row of R and more is none.
+		let mut o = x
+		if store.KindOfType(s, x) == store.KRow && store.OperandsOf(s, x).Len() == 1 {
+			o = store.OperandsOf(s, x)[0]
+		}
 		if store.KindOfType(s, o) != store.KParam {
 			continue
 		}
@@ -460,6 +467,190 @@ func receiverArgs(s store.Store, p0 dense.ID[store.TKey], ctArgs []int, n int) o
 		}
 	}
 	option.Some{boundRecv{Node: u, Args: fa}}
+}
+
+// AProviderWithRowParametersBindsItsOperations: a provider whose type has
+// row parameters (std/actor's DynamicSupervisor[R], converted to Target by
+// its unexported asPeer) binds its operation at the instance's arguments,
+// each row parameter to the row at its own place, whatever its place in
+// the operation's list: the drawn program (selflawsRowProgram: type, fails
+// and needs parameters, written, left out or inferred, declared in the
+// main package or an imported one) runs on the interpreter to its value.
+law AProviderWithRowParametersBindsItsOperations(seed int) {
+	let (lib, main, want) = selflawsRowProgram(seed)
+	let (got, why) = selflawsRowRun(lib, main)
+	if why != "" || got != want {
+		assert "\(lib)\n--- main ---\n\(main)" == "\(want), not \(got) \(why)"
+	}
+	true
+}
+
+// ARowOfTwoMembersBindsNoRowParameter: of a receiver P[R], R is the
+// instance's argument; of P[R | X], what R is the instance does not say,
+// so receiverArgs is none and the provider has no such operation (the
+// checker holds the same: S106, "P[R] has no method asRead").
+test ARowOfTwoMembersBindsNoRowParameter {
+	let mut s = store.New("p", []string{})
+	let r = store.TParam(&s, 0)
+	let x = store.TBasic(&s, 2)
+	let alone = store.TRow(&s, []dense.ID[store.TKey]{r})
+	let more = store.TRow(&s, []dense.ID[store.TKey]{r, x})
+	let p = store.XRef{Import: uint32(0), Decl: uint32(0)}
+	let one = store.TInstance(&s, p, []dense.ID[store.TKey]{alone})
+	let two = store.TInstance(&s, p, []dense.ID[store.TKey]{more})
+	assert receiverArgs(s, two, []int{7}, 1) == option.None
+	match receiverArgs(s, one, []int{7}, 1) {
+	case option.Some as b:
+		assert b.Value.Args == []int{7}
+	case option.None:
+		assert false
+	}
+}
+
+// selflawsRowRun is main's Main(1) on the interpreter, with lib the
+// package lib when it is not empty, or a refusal's or a failure's text.
+func selflawsRowRun(lib string, main string) (int, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std/lib") catch { case fs.Denied | fs.Failed: return (0, "mkdir") }
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (0, "mkdir") }
+	if lib != "" {
+		mem.WriteFile("/std/lib/lib.ergo", lib) catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write lib") }
+	}
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write mod") }
+	mem.WriteFile("/m/p.ergo", main) catch { case fs.NotFound | fs.Denied | fs.Failed: return (0, "write src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (0, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (0, "check") }
+		if !r.Checked {
+			return (0, "diag: \(r.Diagnostics[0].Message)")
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused as rf: return (0, "refused: \(rf.Why)") }
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		if res.Kind != interp.RValue {
+			return (0, "interp kind \(res.Kind): \(res.Msg)")
+		}
+		(res.V.N, "")
+	}
+}
+
+// selflawsRowLib declares what every drawn provider uses: two arguments
+// of the type parameter, two failures, two capabilities, and the
+// operation type Target with its unexported operation asRead, called by
+// Ask alone (std/actor's Target and asPeer).
+let selflawsRowLib = "type A { N int }\n\ntype B { N int }\n\ntype Boom { K int }\n\ntype Oops { L string }\n\ntype Cap {\n\tGet() int,\n}\n\ntype Dog {\n\tBark() int,\n}\n\ntype Target {\n\tasRead() int,\n}\n\nfunc Ask(t Target) int { t.asRead() }\n\nfunc Held(f func() Target) int { Ask(f()) }\n\n"
+
+// selflawsRowGen is a drawn program's generator state.
+type selflawsRowGen { s int }
+
+func selflawsRowNext(g mut selflawsRowGen, n int) int {
+	g.s = (g.s*1103515245 + 12345) & 0x7fffffff
+	(g.s >> 8) % n
+}
+
+// selflawsRowOrder is xs in a drawn order.
+func selflawsRowOrder(g mut selflawsRowGen, xs []string) []string {
+	let mut ys = xs
+	for i in 1..len(ys) {
+		let j = selflawsRowNext(g, i+1)
+		let y = ys[i]
+		ys[i] = ys[j]
+		ys[j] = y
+	}
+	ys
+}
+
+// selflawsRowProgram is the seed's program (the library, the main file)
+// and the value its Main gives. The provider P has one to four parameters
+// in a drawn order, of a type (T), a fails row (E) and two needs rows (R,
+// Q); its operation asRead takes them in another drawn order and reads
+// each through a field: the values of T are the tens, whether E's function fails
+// the hundreds, the functions of R and Q the thousands. A row is drawn
+// empty only where every parameter after it is an empty row, the ones a
+// written type may leave out. The provider's type is written or inferred
+// (form 0 or 1), or becomes Target as a function literal's result (2).
+func selflawsRowProgram(seed int) (string, string, int) {
+	let mut g = selflawsRowGen{s: seed & 0x7fffffff}
+	let imported = selflawsRowNext(&g, 2) == 0
+	let form = selflawsRowNext(&g, 3)
+	let count = 1 + selflawsRowNext(&g, 4)
+	let ps = selflawsRowOrder(&g, []string{"T", "E", "R", "Q"})[0:count]
+	let fs = selflawsRowOrder(&g, ps)
+	let pre = if imported { "lib." } else { "" }
+	let n = selflawsRowNext(&g, 10)
+	let mut want = n
+	let mut written = []string{}
+	let mut params = "n int"
+	let mut fields = "n int"
+	let mut inits = "n: n"
+	let mut reads = ""
+	let mut given = Map[string, string]{}
+	let mut tail = true
+	for i in 0..count {
+		let p = ps[count-1-i]
+		let empty = tail && p != "T" && selflawsRowNext(&g, 2) == 0
+		tail = empty
+		let second = selflawsRowNext(&g, 2) == 1
+		let mut arg = ""
+		if p == "T" {
+			arg = pre + (if second { "B" } else { "A" })
+			given[p] = "[]\(arg){" + arg + "{N: 0}" + (if second { ", " + arg + "{N: 0}" } else { "" }) + "}"
+			want = want + (if second { 20 } else { 10 })
+		} else if p == "E" {
+			arg = pre + (if second { "Oops" } else { "Boom" })
+			let made = arg + (if second { "{L: \"no\"}" } else { "{K: 1}" })
+			given[p] = if empty { "func() int { 4 }" } else { "func() int fails \(arg) { return \(made) }" }
+			want = want + (if empty { 400 } else { 900 })
+		} else {
+			arg = pre + (if second { "Dog" } else { "Cap" })
+			let one = if empty { "func() int { 0 }" } else if second { "func() int needs \(arg) { \(arg).Bark() }" } else { "func() int needs \(arg) { \(arg).Get() }" }
+			let of = if empty { "[]func() int" } else { "[]func() int needs \(arg)" }
+			given[p] = of + "{" + one + (if p == "Q" { ", " + one } else { "" }) + "}"
+			want = want + (if p == "Q" { 20000 } else { 1000 })
+		}
+		if !empty {
+			written = []string{arg}.Concat(written)
+		}
+	}
+	let mut args = "\(n)"
+	for p in ps {
+		args = args + ", " + maps.GetOr(given, p, "")
+		if p == "T" {
+			fields = fields + ", t []T"
+			params = params + ", t []T"
+			inits = inits + ", t: t"
+			reads = reads + " + len(s.t)*10"
+		} else if p == "E" {
+			fields = fields + ", e func() int fails E"
+			params = params + ", e own func() int fails E"
+			inits = inits + ", e: e"
+			reads = reads + " + selfRead(s.e)*100"
+		} else {
+			let f = if p == "R" { "r" } else { "q" }
+			fields = fields + ", \(f) []func() int needs \(p)"
+			params = params + ", \(f) []func() int needs \(p)"
+			inits = inits + ", \(f): \(f)"
+			reads = reads + " + len(s.\(f))*" + (if p == "R" { "1000" } else { "10000" })
+		}
+	}
+	let ty = "P[" + strings.Join(ps, ", ") + "]"
+	let mut lib = selflawsRowLib + "func selfRead[E](f func() int fails E) int {\n\tf() catch {\n\tcase _:\n\t\t9\n\t}\n}\n\n"
+	lib = lib + "type P[" + strings.Join(ps, ", ") + "] { " + fields + " } implements Target\n\n"
+	lib = lib + "func asRead[" + strings.Join(fs, ", ") + "](s " + ty + ") int { s.n" + reads + " }\n\n"
+	lib = lib + "func Mk[" + strings.Join(ps, ", ") + "](" + params + ") " + ty + " { " + ty + "{" + inits + "} }\n"
+	let made = "\(pre)Mk(\(args))"
+	let at = "\(pre)P" + (if written.Len() > 0 { "[" + strings.Join(written, ", ") + "]" } else { "" })
+	let body = if form == 0 {
+		"func mk() \(at) { \(made) }\n\nfunc Main(argc int) int { \(pre)Ask(mk()) }\n"
+	} else if form == 1 {
+		"func Main(argc int) int {\n\tlet t = \(made)\n\t\(pre)Ask(t)\n}\n"
+	} else {
+		"func mk() \(at) { \(made) }\n\nfunc Main(argc int) int {\n\t\(pre)Held(func() \(pre)Target {\n\t\tlet t = mk()\n\t\tt\n\t})\n}\n"
+	}
+	if imported {
+		return (lib, "import lib\n\n" + body, want)
+	}
+	("", lib + "\n" + body, want)
 }
 
 // memberStub is a cmp of an order operation type and its generic
