@@ -287,46 +287,63 @@ static void alarms_deadline_main(void *arg) {
     ergo_handle_drop(host);
 }
 
-/* A settle on another worker while the owner starts its join, the two moved
-   against each other a step a round: the stop reaches the target whichever
-   comes first (testdata/tla/TaskAlarms.tla, FireReachesUntilJoined). A
-   round it misses leaves every fiber parked. */
-enum { ALARMS_MEET_ROUNDS = 4000, ALARMS_MEET_SWEEP = 64 };
+/* An alarm's stop from another worker while the owner starts its join, the
+   two moved against each other over every pair of delays: the stop reaches
+   the target whichever comes first (testdata/tla/TaskAlarms.tla,
+   FireReachesUntilJoined). One it misses leaves every fiber parked; the
+   deadline only ends that hang and names it (all_asleep is seen with one
+   worker only). */
+void ergo_task_stop_unless_ended(void *h);
+
+enum { ALARMS_MEET_SWEEP = 128 };
 
 static _Atomic uint32_t alarms_meet_ready;
 static _Atomic uint32_t alarms_meet_go;
-static uint32_t alarms_meet_settle_spin;
+static uint32_t alarms_meet_spin;
+static void *alarms_meet_task;
 
-static void alarms_meet_settler(void *arg) {
+static void alarms_spin(uint32_t n) {
+    for (volatile uint32_t i = 0; i < n; i++) {
+    }
+}
+
+static void alarms_meet_missed(ErgoIoOp *op, bool fired) {
+    (void)op;
+    if (fired) {
+        alarms_asleep();
+    }
+}
+
+static void alarms_meet_stopper(void *arg) {
     (void)arg;
     atomic_store(&alarms_meet_ready, 1u);
     while (atomic_load(&alarms_meet_go) == 0u) {
     }
-    for (volatile uint32_t i = 0; i < alarms_meet_settle_spin; i++) {
-    }
-    (void)ergo_task_alarm_settle(NULL, ergo_time_host_mono() + 7200ll * 1000000000ll);
+    alarms_spin(alarms_meet_spin);
+    ergo_task_stop_unless_ended(alarms_meet_task);
 }
 
 static void alarms_meet_main(void *arg) {
     (void)arg;
-    void *host = ergo_alarms_host();
-    alarms_step = "a settle as its join starts";
-    for (uint32_t r = 0; r < ALARMS_MEET_ROUNDS; r++) {
+    static ErgoIoOp hung;
+    alarms_step = "a stop as its join starts";
+    ergo_timer_arm(&hung, ergo_now() + 60ull * 1000000000ull, alarms_meet_missed);
+    for (uint32_t r = 0; r < ALARMS_MEET_SWEEP * ALARMS_MEET_SWEEP; r++) {
         void *k = alarms_spawn(alarms_parked, 0);
-        void *a = ergo_task_alarm_arm(host, k, 3600ll * 1000000000ll);
+        alarms_meet_task = k;
+        alarms_meet_spin = r % ALARMS_MEET_SWEEP;
         atomic_store(&alarms_meet_ready, 0u);
         atomic_store(&alarms_meet_go, 0u);
-        alarms_meet_settle_spin = r % ALARMS_MEET_SWEEP;
-        ErgoFiber *s = ergo_spawn(alarms_meet_settler, NULL);
+        ErgoFiber *s = ergo_spawn(alarms_meet_stopper, NULL);
         while (atomic_load(&alarms_meet_ready) == 0u) {
         }
         atomic_store(&alarms_meet_go, 1u);
+        alarms_spin(r / ALARMS_MEET_SWEEP);
         ergo_task_join(k);
         ergo_join(s);
-        ergo_handle_drop(a);
         ergo_handle_drop(k);
     }
-    ergo_handle_drop(host);
+    LAW("NoRoundWaitsForEver", ergo_timer_disarm(&hung));
 }
 
 /* The scheduler's end takes the alarm off the run's list: no later run's
@@ -361,9 +378,9 @@ int main(int argc, char **argv, char **envp) {
        the Cancel itself. */
     LAW("EveryCancelAnswersAsGo", alarms_rounds_ok == ALARMS_TASKS * ALARMS_ROUNDS);
     LAW("AnAlarmStopsItsTask", alarms_target_stopped == 1);
-    c.all_asleep = alarms_asleep;
     LAW("MeetSchedRuns", ergo_sched_run(&c, alarms_meet_main, NULL, NULL) == 0);
     c.workers = 1u;
+    c.all_asleep = alarms_asleep;
     LAW("DeadlineSchedRuns", ergo_sched_run(&c, alarms_deadline_main, NULL, NULL) == 0);
     alarms_end_laws();
     return failures != 0;
