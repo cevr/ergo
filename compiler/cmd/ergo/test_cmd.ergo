@@ -856,25 +856,16 @@ func testCmdCasesOutput(cases []backend.TestCase) backend.Tested fails backend.R
 	for c in cases {
 		match c.Outcome {
 		case backend.CaseUnlisted:
-			// The Go route lists no such obligation: no line, no count.
 			continue
-		case backend.CasePass as p:
-			total = total + 1
+		case backend.CasePass:
 			passed = passed + 1
-			lines = lines.Append(if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" })
-		case backend.CaseFail as f:
-			total = total + 1
+		case backend.CaseFail | backend.CaseDisagree:
 			failed = failed + 1
-			lines = lines.Append(if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" })
-		case backend.CaseRefused as r:
-			total = total + 1
+		case backend.CaseRefused:
 			refused = refused + 1
-			lines = lines.Append("REFUSED \(c.Label): \(r.Why)")
-		case backend.CaseDisagree as g:
-			total = total + 1
-			failed = failed + 1
-			lines = lines.Append("DISAGREE \(c.Label): \(g.Why)")
 		}
+		total = total + 1
+		lines = lines.Append(testCmdCaseLine(c))
 	}
 	if refused > 0 && failed == 0 {
 		lines = lines.Append("nb2 refused \(refused) of \(total) tests")
@@ -883,6 +874,23 @@ func testCmdCasesOutput(cases []backend.TestCase) backend.Tested fails backend.R
 	let ok = failed == 0 && refused == 0
 	lines = lines.Append(if ok { "PASS (\(total) tests)" } else { "FAIL (\(total - passed) of \(total) tests)" })
 	backend.Tested{Output: strings.Join(lines, "\n") + "\n", Passed: ok}
+}
+
+// testCmdCaseLine is the verdict line of the judged case c, with no line
+// feed; "" for an obligation the Go route does not list (no line, no count).
+func testCmdCaseLine(c backend.TestCase) string {
+	match c.Outcome {
+	case backend.CaseUnlisted:
+		""
+	case backend.CasePass as p:
+		if p.Note == "" { "ok \(c.Label)" } else { "ok \(c.Label) (\(p.Note))" }
+	case backend.CaseFail as f:
+		if f.At == "" { "FAIL \(c.Label): \(f.Why)" } else { "FAIL \(c.Label) \(f.At): \(f.Why)" }
+	case backend.CaseRefused as r:
+		"REFUSED \(c.Label): \(r.Why)"
+	case backend.CaseDisagree as g:
+		"DISAGREE \(c.Label): \(g.Why)"
+	}
 }
 
 // testCmdCacheRoot is the command's cache root from environ: ERGO_CACHE when
@@ -936,11 +944,11 @@ func testCmdImageRefused(label string, timingKey string, why string) testexec.Pa
 }
 
 // testCmdEmittedPackage runs one package's selected tests and laws on the
-// native test image route: image work folder under the cache root,
-// RunAssertsNative for tests and RunLoaded's native law path for laws, the
-// verdict lines backend.Direct.Test prints, -work printing and keeping
-// the folder.
-func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkgPath string, source string, cacheRoot string, loaded load.Program, stdDir string, want []string, seed uint64, revision string, receiptPath string, host option.Option[laws.LawHost], links []driver.CLink) testexec.PackageOutcome fails testCmdEmitError needs fs.Files | fs.Writes | exec.Runner | io.Stderr {
+// native test image route: image work folder under the cache root, the
+// package judged by its one linked image (laws.JudgeNativeEach), each verdict
+// line written to testexec.VerdictSink when its body's process ends, -work
+// printing and keeping the folder.
+func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkgPath string, source string, cacheRoot string, loaded load.Program, stdDir string, want []string, seed uint64, revision string, receiptPath string, host option.Option[laws.LawHost], links []driver.CLink) testexec.PackageOutcome fails testCmdEmitError needs fs.Files | fs.Writes | exec.Runner | io.Stderr | testexec.VerdictSink {
 	fs.Writes.MkdirAll(cacheRoot) catch {
 	case fs.Denied | fs.Failed:
 		fail testCmdEmitError{Message: "--emitted: cannot make cache directory " + cacheRoot}
@@ -954,7 +962,16 @@ func testCmdEmittedPackage(opts TestOptions, label string, timingKey string, pkg
 	}
 	let externs = nativeExterns(stdDir)
 	let runner = laws.NativeImageRunner{NativeDir: imageDir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host, Links: links}
-	let cases = laws.JudgeNative(runner, loaded, pkgPath, externs, want) catch {
+	let sink = InForce[testexec.VerdictSink]()
+	let said = func(c backend.TestCase) {
+		let line = testCmdCaseLine(c)
+		if line != "" {
+			with sink {
+				testexec.VerdictSink.Verdict(line + "\n")
+			}
+		}
+	}
+	let cases = laws.JudgeNativeEach(runner, loaded, pkgPath, externs, want, source, said) catch {
 	case backend.Refused as r:
 		testCmdRemoveWork(imageDir, opts.Work)
 		return testCmdImageRefused(label, timingKey, r.Why)
