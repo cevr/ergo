@@ -113,7 +113,7 @@ func PumpWorkers(c ServedCells) needs time.Scheduler {
 	for ask in c.asks.Values() {
 		match ask {
 		case servedCellStart as s:
-			let why = servedCellAttach(c.sup, s.worker)
+			let why = c.servedCellBegin(s.worker)
 			s.answer.Push(why) catch {
 			case queue.Closed:
 			}
@@ -126,21 +126,36 @@ func PumpWorkers(c ServedCells) needs time.Scheduler {
 	}
 }
 
-// servedCellAttach starts w's life under the supervisor under names and
-// waits until it runs, giving "" or why it was refused.
-func servedCellAttach(under servedCellSup, w ServedWorker) string needs time.Scheduler {
-	let begun = sync.NewLatch()
-	match under {
+// servedCellBegin starts w's life under the supervisor c's workers run
+// under, giving "" once it runs or why it was refused.
+func servedCellBegin(c ServedCells, w ServedWorker) string needs time.Scheduler {
+	match c.sup {
 	case servedCellTree{sup}:
-		StartSupervisedKernelWorker(sup, "kernel-worker", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {
-		case ServeError as e:
-			return DescribeServeError(e)
-		}
+		servedCellAttach(sup, w)
 	case servedCellOwn{hsup}:
-		StartKernelWorkerUnder(hsup, "kernel-worker", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {
-		case ServeError as e:
-			return DescribeServeError(e)
-		}
+		servedCellAttachOwn(hsup, w)
+	}
+}
+
+// servedCellAttach starts w's life under sup's handle-kernel-sup and waits
+// until it runs, giving "" or why it was refused.
+func servedCellAttach(sup DaemonSupervisor, w ServedWorker) string needs time.Scheduler {
+	let begun = sync.NewLatch()
+	StartSupervisedKernelWorker(sup, "kernel-worker", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {
+	case ServeError as e:
+		return DescribeServeError(e)
+	}
+	begun.Await()
+	""
+}
+
+// servedCellAttachOwn is servedCellAttach under hsup, a supervisor the
+// process made for itself.
+func servedCellAttachOwn(hsup actor.DynamicSupervisor, w ServedWorker) string needs time.Scheduler {
+	let begun = sync.NewLatch()
+	StartKernelWorkerUnder(hsup, "kernel-worker", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {
+	case ServeError as e:
+		return DescribeServeError(e)
 	}
 	begun.Await()
 	""
