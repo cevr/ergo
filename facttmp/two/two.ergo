@@ -1,0 +1,14 @@
+// Package two is one form of wired as a row argument.
+
+import json
+
+func run[A, R](a A, act func(a A) string needs R) string needs R { act(a) }
+
+func shown[S wire, U wire](s S, u U) string needs wired[S] | wired[U] {
+	run[int, wired[S] | wired[U]](1, func(a int) string needs wired[S] | wired[U] {
+		let _ = a
+		json.Encode(json.Codec[S]{MaxBytes: 0, MaxDepth: 0}, s) + json.Encode(json.Codec[U]{MaxBytes: 0, MaxDepth: 0}, u)
+	})
+}
+
+test T { assert shown("x", 4) == "\"x\"4" }

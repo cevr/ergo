@@ -587,6 +587,11 @@ func packRow(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store
 	let mut xs = []int{}
 	let mut ts = []int{}
 	for m in ms {
+		// wired[P] of a concrete P passes no value (wiredBound): typeIn's
+		// row holds no field for it.
+		if store.KindOfType(s, m) == store.KWiredNeeds && concrete(s, store.OperandsOf(s, m)[0], fb.subst) {
+			continue
+		}
 		if ms.Len() == 1 && (store.KindOfType(s, m) == store.KParam || store.KindOfType(s, m) == store.KWiredNeeds) {
 			// The caller's own row variable: its bundle passes as is.
 			return -1

@@ -123,6 +123,12 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			if tokensIn(pb, at, s, o) {
 				continue
 			}
+			// wired[P] at an instance is no field either: the codec of a
+			// concrete type is called directly (wiredBound), and packRow
+			// leaves the same member out of the bundle.
+			if store.KindOfType(s, o) == store.KWiredNeeds && concrete(s, store.OperandsOf(s, o)[0], subst) {
+				continue
+			}
 			for x in rowElems(pb, try typeIn(pb, at, o, subst)) {
 				if !slices.Contains(ts, x) {
 					ts = ts.Append(x)
@@ -261,6 +267,9 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 	}
 	if kind == store.KRowValue {
 		return try typesRowValue(pb, at, t, subst)
+	}
+	if kind == store.KWiredNeeds {
+		return refuse("type: wired[P\(store.ArgOf(s, store.OperandsOf(s, t)[0]))] as a row argument in \(pb.paths[at]), its type parameter bound by no instance")
 	}
 	refuse("type: kind \(kind)")
 }
@@ -416,6 +425,115 @@ func typesRowValueReport(seed int) string {
 		return ""
 	}
 	"seed \(seed): Go route (model) \(want), native route \(got) \(st)\nreplay: bin/ergo test --fresh -k ATypeArgumentThatIsARowValueLowersAsTheGoRouteRunsIt --seed \(seed) ./nb2/fromcheck\n--- program ---\n\(src)"
+}
+
+// AWiredRowArgumentLowersAsTheGoRouteRunsIt: wired[S] written in a row
+// argument, S a type parameter, lowers to what the Go route runs. Each
+// seed draws three generic functions; each passes a literal through a
+// generic function's row variable or a generic record's, the row
+// written as wired[S] alone or, in a drawn order, beside wired[U] and,
+// for the function, one or two capabilities. The literal encodes a value of each wired
+// parameter and calls each capability; the instances' types are drawn.
+// builtinEncodeProg verifies the IR, so a bundle of other fields than its
+// type's is a failure too. The reference is a model of the events, not
+// the Go route's run: that is a Go binary, which no Ergo law can build in
+// process.
+//
+// Kills mutant 'fromcheck-types-wired-row-arg-refused' (wired of a type
+// parameter as a row argument is refused) and
+// 'fromcheck-cap-wired-row-arg-not-dropped' (the call packs no bundle for
+// it).
+law AWiredRowArgumentLowersAsTheGoRouteRunsIt(seed int) {
+	assert typesWiredRowReport(seed) == ""
+	true
+}
+
+// typesWiredRowProgram is a drawn program and the model's result of its
+// Main(1): the events its literals write.
+func typesWiredRowProgram(seed int) (string, string) {
+	let mut g = typesRowGen{s: seed & 0x7fffffff}
+	let writer = builtinEncodeSource(0, "")
+	let mut b = strings.NewBuilder()
+	b.WriteString("import codec\nimport sync\n\n")
+	b.WriteString(writer[strings.Index(writer, "type Rec {"):strings.Index(writer, "func Main(")])
+	b.WriteString("type First {\n\tOne() int,\n}\n\ntype Second {\n\tTwo() int,\n}\n\ntype F { n int } implements First\n\nfunc One(f F) int { f.n }\n\ntype G { n int } implements Second\n\nfunc Two(g G) int { g.n }\n\n")
+	b.WriteString("func run[A, R](a A, act func(a A) int needs R) int needs R { act(a) }\n\ntype Box[A, R] { Act func(a A) int needs R, K A }\n\nfunc open[A, R](b Box[A, R]) int needs R { b.Act(b.K) }\n\n")
+	let one = typesRowValueNext(&g, 50)
+	let two = typesRowValueNext(&g, 50)
+	let mut body = "func Main(argc int) string {\n\tlet r = Rec{log: sync.NewRef[string](\"\")}\n\twith context { First: F{n: \(one)}, Second: G{n: \(two)} } {\n"
+	let mut want = ""
+	for k in 0..3 {
+		// The members of the row after wired[S], each drawn, and what the
+		// literal does with each.
+		let mut row = []string{"wired[S]"}
+		let mut acts = "\t\tcodec.Encode(s, r)\n"
+		let (sv, sw) = typesWiredRowArg(&g)
+		let (uv, uw) = typesWiredRowArg(&g)
+		want = want + sw
+		// A generic record's literal beside a capability is refused with no
+		// wired in the row too, so its row draws wired members alone.
+		let boxed = typesRowValueNext(&g, 2) == 1
+		let picks = typesRowValueNext(&g, if boxed { 2 } else { 8 })
+		if picks&1 != 0 {
+			row = row.Append("wired[U]")
+			acts = acts + "\t\tcodec.Encode(u, r)\n"
+			want = want + uw
+		}
+		if picks&2 != 0 {
+			row = row.Append("First")
+			acts = acts + "\t\tInt(r, int64(First.One()))\n"
+			want = want + " int:\(one)"
+		}
+		if picks&4 != 0 {
+			row = row.Append("Second")
+			acts = acts + "\t\tInt(r, int64(Second.Two()))\n"
+			want = want + " int:\(two)"
+		}
+		for i in 0..row.Len() {
+			let j = i + typesRowValueNext(&g, row.Len()-i)
+			let x = row[i]
+			row[i] = row[j]
+			row[j] = x
+		}
+		let ws = strings.Join(row, " | ")
+		let lit = "func(a int) int needs \(ws) {\n\(acts)\t\ta\n\t}"
+		let call = if !boxed { "run[int, \(ws)](\(k), \(lit))" } else { "open[int, \(ws)](Box[int, \(ws)]{Act: \(lit), K: \(k)})" }
+		b.WriteString("func site\(k)[S wire, U wire](r Rec, s S, u U) int needs \(ws) {\n\tlet _ = u\n\t\(call)\n}\n\n")
+		body = body + "\t\tInt(r, int64(site\(k)(r, \(sv), \(uv))))\n"
+		want = want + " int:\(k)"
+	}
+	b.WriteString(body + "\t}\n\tr.log.Get()\n}\n")
+	(b.String(), want)
+}
+
+// typesWiredRowArg is a drawn argument of a wired type parameter, an int
+// or a string, and the event its codec writes.
+func typesWiredRowArg(g mut typesRowGen) (string, string) {
+	let n = typesRowValueNext(g, 90)
+	if typesRowValueNext(g, 2) == 0 {
+		return ("\(n)", " int:\(n)")
+	}
+	("\"s\(n)\"", " str:s\(n)")
+}
+
+// typesWiredRowReport is "" when the native route's Main(1) of the
+// seed's program is the model's, else the seed, both results and the
+// program.
+func typesWiredRowReport(seed int) string {
+	let (src, want) = typesWiredRowProgram(seed)
+	let (mp, err) = builtinEncodeProg(src)
+	let got = match mp {
+	case option.Some as p:
+		let mut m = interp.New(p.Value, 1000000)
+		let r = interp.Call(&m, p.Value.Entry, []interp.V{interp.IntV(1)})
+		if r.Kind == interp.RValue { r.V.S } else { "kind \(r.Kind): \(r.Msg)" }
+	case option.None:
+		err
+	}
+	if got == want {
+		return ""
+	}
+	"seed \(seed): Go route (model) \(want), native route \(got)\nreplay: bin/ergo test --fresh -k AWiredRowArgumentLowersAsTheGoRouteRunsIt --seed \(seed) ./nb2/fromcheck\n--- program ---\n\(src)"
 }
 
 // typesRowValueRun lowers src with fromcheck and runs its Main(1) on the

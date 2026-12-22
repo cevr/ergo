@@ -1,0 +1,15 @@
+// Package ctc is one form of wired as a row argument.
+
+import json
+
+func run[A, R](a A, act func(a A) string needs R) string needs R { act(a) }
+
+func shown[S wire](s S) string needs wired[S] {
+	let f = func(a int) string needs wired[S] {
+		let _ = a
+		json.Encode(json.Codec[S]{MaxBytes: 0, MaxDepth: 0}, s)
+	}
+	run[int, wired[S]](1, f)
+}
+
+test T { assert shown("x") == "\"x\"" }

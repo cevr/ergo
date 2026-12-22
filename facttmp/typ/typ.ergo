@@ -1,0 +1,20 @@
+// Package typ is one form of wired as a row argument.
+
+import json
+
+type Box[A, R] { Act func(a A) string needs R, K A }
+
+func open[A, R](b Box[A, R]) string needs R { b.Act(b.K) }
+
+func shown[S wire](s S) string needs wired[S] {
+	let b = Box[int, wired[S]]{Act: func(a int) string needs wired[S] {
+		let _ = a
+		json.Encode(json.Codec[S]{MaxBytes: 0, MaxDepth: 0}, s)
+	}, K: 1}
+	open[int, wired[S]](b)
+}
+
+test T {
+	assert shown("x") == "\"x\""
+	assert shown(4) == "4"
+}

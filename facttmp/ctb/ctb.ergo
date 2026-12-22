@@ -1,0 +1,13 @@
+// Package ctb is one form of wired as a row argument.
+
+import json
+
+func shown[S wire](s S) string needs wired[S] {
+	let f = func(a int) string needs wired[S] {
+		let _ = a
+		json.Encode(json.Codec[S]{MaxBytes: 0, MaxDepth: 0}, s)
+	}
+	f(1)
+}
+
+test T { assert shown("x") == "\"x\"" }
