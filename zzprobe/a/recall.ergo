@@ -1,0 +1,196 @@
+import codec
+import json
+import option
+
+type Tree { N int, Kids []Tree }
+
+type Chain { N int, Next option.Option[Chain] }
+
+type Row { N int, Up json.Nullable[Row] }
+
+type Dict { N int, Kids Map[string, Dict] }
+
+type Expr = Leaf{N int} | Fork{L []Expr, R []Expr}
+
+type Ask { N int, As []Reply }
+
+type Reply { S string, To []Ask }
+
+type Box[X] { V X, Kids []Box[X] }
+
+type Both { I Box[int], S Box[string] }
+
+type Via { N int, P Link }
+
+type Link { vs []Via }
+
+func Wire(l Link) []Via { l.vs }
+
+func ParseLink(vs []Via) Link { Link{vs: vs} }
+
+type Bag { R json.Raw, Kids []Bag }
+
+type Hold { A Ask, L Link }
+
+func tree(text string) string {
+	let c = json.Codec[Tree]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed \(m.Offset) " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	}
+	json.Encode(c, v)
+}
+
+func chain(text string) string {
+	let c = json.Codec[Chain]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed \(m.Offset) " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	case codec.WireUnknownTag as e:
+		return "tag " + e.Path + " " + e.Tag
+	}
+	json.Encode(c, v)
+}
+
+func row(text string) string {
+	let c = json.Codec[Row]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed \(m.Offset) " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	case codec.WireUnknownTag as e:
+		return "tag " + e.Path + " " + e.Tag
+	}
+	json.Encode(c, v)
+}
+
+func dict(text string) string {
+	let c = json.Codec[Dict]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed \(m.Offset) " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	}
+	json.Encode(c, v)
+}
+
+func expr(text string) string {
+	let c = json.Codec[Expr]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed \(m.Offset) " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	case codec.WireUnknownTag as e:
+		return "tag " + e.Path + " " + e.Tag
+	}
+	json.Encode(c, v)
+}
+
+func ask(text string) string {
+	let c = json.Codec[Ask]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed \(m.Offset) " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	}
+	json.Encode(c, v)
+}
+
+func both(text string) string {
+	let c = json.Codec[Both]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed \(m.Offset) " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	}
+	json.Encode(c, v)
+}
+
+func link(text string) string {
+	let c = json.Codec[Link]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed \(m.Offset) " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	}
+	json.Encode(c, v)
+}
+
+func bag(text string) string {
+	let c = json.Codec[Bag]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed \(m.Offset) " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	case codec.WireUnknownTag as e:
+		return "tag " + e.Path + " " + e.Tag
+	}
+	json.Encode(c, v)
+}
+
+func hold(text string) string {
+	let c = json.Codec[Hold]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed \(m.Offset) " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	}
+	json.Encode(c, v)
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	out = out + tree(`{"n":1,"kids":[{"n":2,"kids":[]},{"n":3,"kids":[{"n":4,"kids":[]}]}]}`) + "\n"
+	out = out + chain(`{"n":1,"next":{"_tag":"Some","value":{"n":2,"next":{"_tag":"None"}}}}`) + "\n"
+	out = out + row(`{"n":1,"up":{"n":2,"up":null}}`) + "\n"
+	out = out + dict(`{"n":1,"kids":{"a":{"n":2,"kids":{}},"b":{"n":3,"kids":{"c":{"n":4,"kids":{}}}}}}`) + "\n"
+	out = out + expr(`{"_tag":"Fork","l":[{"_tag":"Leaf","n":1}],"r":[{"_tag":"Fork","l":[],"r":[{"_tag":"Leaf","n":2}]},{"_tag":"Leaf","n":3}]}`) + "\n"
+	out = out + ask(`{"n":1,"as":[{"s":"x","to":[{"n":2,"as":[]},{"n":3,"as":[{"s":"y","to":[]}]}]}]}`) + "\n"
+	out = out + both(`{"i":{"v":1,"kids":[{"v":2,"kids":[]}]},"s":{"v":"a","kids":[{"v":"b","kids":[]},{"v":"c","kids":[]}]}}`) + "\n"
+	out = out + link(`[{"n":1,"p":[]},{"n":2,"p":[{"n":3,"p":[]}]}]`) + "\n"
+	out = out + bag(`{"r":{"a":[1,2.50]},"kids":[{"r":"x","kids":[]},{"r":null,"kids":[]}]}`) + "\n"
+	out = out + hold(`{"a":{"n":1,"as":[{"s":"x","to":[{"n":2,"as":[]}]}]},"l":[{"n":2,"p":[{"n":3,"p":[]}]}]}`) + "\n"
+	out = out + tree(`{"n":1,"kids":[{"n":2,"kids":[]},{"n":3,"kids":[{"n":"x","kids":[]}]}]}`) + "\n"
+	out = out + tree(`{"n":1,"kids":[{"n":2,"kids":[]},{"n":3,"kids":[{"n":4,"kids":[]},{"n":5,,`) + "\n"
+	out = out + tree(`{"n":1,"kids":[{"n":2,"kids":[{"n":4}]}]}`) + "\n"
+	out = out + chain(`{"n":1,"next":{"_tag":"Some","value":{"n":2,"next":{"_tag":"Nope"}}}}`) + "\n"
+	out = out + dict(`{"n":1,"kids":{"a":{"n":2,"kids":{"b":{"n":true,"kids":{}}}}}}`) + "\n"
+	out = out + expr(`{"_tag":"Fork","l":[{"_tag":"Leaf","n":1}],"r":[{"_tag":"Fork","l":[],"r":[{"_tag":"Leaf","n":""}]}]}`) + "\n"
+	out = out + ask(`{"n":1,"as":[{"s":"x","to":[{"n":2,"as":[]},{"n":3,"as":[{"s":4,"to":[]}]}]}]}`) + "\n"
+	out = out + both(`{"i":{"v":1,"kids":[{"v":2,"kids":[]}]},"s":{"v":"a","kids":[{"v":"b","kids":[]},{"v":3,"kids":[]}]}}`) + "\n"
+	out = out + link(`[{"n":1,"p":[]},{"n":2,"p":[{"n":[],"p":[]}]}]`) + "\n"
+	out = out + hold(`{"a":{"n":1,"as":[{"s":"x","to":[{"n":2,"as":[]}]}]},"l":[{"n":2,"p":[{"n":3,"p":0}]}]}`) + "\n"
+	out
+}

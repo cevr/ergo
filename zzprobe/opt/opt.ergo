@@ -1,0 +1,29 @@
+import codec
+import io
+import json
+import option
+
+type T { N int, Next option.Option[T] }
+
+func rt(text string) string {
+	let c = json.Codec[T]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, text) catch {
+	case json.Malformed as m:
+		return "malformed " + m.Reason
+	case codec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case codec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	case codec.WireUnknownTag as e:
+		return "tag " + e.Tag
+	}
+	json.Encode(c, v)
+}
+
+law RoundTrips() {
+	let text = `{"n":1,"next":{"_tag":"Some","value":{"n":2,"next":{"_tag":"None"}}}}`
+	assert rt(text) == text
+	true
+}
+
+func main() needs io.Console { io.Console.Println(rt(`{"n":1,"next":{"_tag":"Some","value":{"n":2,"next":{"_tag":"None"}}}}`)) }

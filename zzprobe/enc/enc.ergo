@@ -1,0 +1,5 @@
+import rpc
+
+type Outcome = Done{N int} | Rejected{S string}
+
+law EncodeOnly() { rpc.Encode[Outcome](Done{N: 1}) == `{"_tag":"Done","n":1}` }

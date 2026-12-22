@@ -1,0 +1,69 @@
+import json
+import option
+import rpc
+import strings
+import zzprobe/unit
+
+type Unit { N int, Members []Unit }
+
+type Both { A Unit, B unit.Unit }
+
+type T { Kids []T }
+
+law TwoUnits() {
+	let c = json.Codec[Both]{MaxBytes: 0, MaxDepth: 0}
+	let text = `{"a":{"n":1,"members":[{"n":2,"members":[]}]},"b":{"name":"x","members":[{"name":"y","members":[]}]}}`
+	let v = json.Decode(c, text) catch {
+	case _:
+		return false
+	}
+	json.Encode(c, v) == text
+}
+
+law Rpc() {
+	let v = rpc.Decode[Unit]("reply", `{"n":1,"members":[{"n":2,"members":[]}]}`) catch {
+	case _:
+		return false
+	}
+	rpc.Encode(v) == `{"n":1,"members":[{"n":2,"members":[]}]}`
+}
+
+func nest(n int) string { strings.Repeat("{\"kids\":[", n) + strings.Repeat("]}", n) }
+
+func back(n int) string {
+	let c = json.Codec[T]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, nest(n)) catch {
+	case json.Malformed as m:
+		return m.Reason
+	case _:
+		return "other"
+	}
+	json.Encode(c, v)
+}
+
+law Deep5000() { back(5000) == nest(5000) }
+
+law Deep5001() { back(5001) == "nesting deeper than MaxDepth 10000" }
+
+type Chain { Next option.Option[Chain] }
+
+func link(n int) string {
+	strings.Repeat("{\"next\":{\"_tag\":\"Some\",\"value\":", n) + "{\"next\":{\"_tag\":\"None\"}}" + strings.Repeat("}}", n)
+}
+
+func linked(n int) string {
+	let c = json.Codec[Chain]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(c, link(n)) catch {
+	case json.Malformed as m:
+		return m.Reason
+	case _:
+		return "other"
+	}
+	json.Encode(c, v)
+}
+
+law Chain4999() { linked(4999) == link(4999) }
+
+law Chain5000() { linked(5000) == "nesting deeper than MaxDepth 10000" }
+
+law Chain20000() { linked(20000) == "nesting deeper than MaxDepth 10000" }
