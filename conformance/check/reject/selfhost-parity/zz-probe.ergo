@@ -1,0 +1,30 @@
+type E { ID int }
+
+type Clock { Now() int }
+
+func holdAny[S](v func(s S) int, s S) int { v(s) }
+
+func holdAnyLast[S](s S, v func(s S) int) int { v(s) }
+
+func holdF[S, F](s S, v func(s S) int fails F) int fails F { try v(s) }
+
+func ok(n int) int fails E { try holdF(n, func(x) int fails E { x }) }
+
+func mapTo[T, U](x T, f func(T) U) U { f(x) }
+
+func main() {
+	_ = holdAny[int](func(x) int fails E { x }, 1)
+	_ = holdAnyLast[int](1, func(x) int fails E { x })
+	_ = holdAny[int](func(x int) int fails E { x }, 1)
+	let word string = holdAny(func(x) int fails E { x }, 1)
+	_ = word
+	let f func(n int) int = func(x) int fails E { x }
+	_ = f(1)
+	_ = holdAny(func(x) int fails Missing { x }, 1)
+	_ = holdAnyLast(1, func(x) int needs Missing { x })
+	_ = holdAnyLast(1, func(x) string { "a" })
+	_ = holdAnyLast(1, func(x) { "a" })
+	_ = holdAnyLast(1, func(x, y) { x })
+	_ = mapTo(1, func(x) string fails E { "a" })
+	_ = holdAny((func(x) int fails E { x }), 1)
+}
