@@ -1,0 +1,13 @@
+import io
+import os
+import task
+import time
+
+func main() needs io.Console | os.Ambient {
+	with context { io.Stdin: io.NewStdin(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), time.Scheduler: time.NewLiveScheduler() } {
+		io.Stdout.Println("before")
+		let t = task.Go() { time.Scheduler.Sleep(2s) }
+		t.Wait()
+		io.Stdout.Println("after")
+	}
+}

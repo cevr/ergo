@@ -1,0 +1,14 @@
+import exec
+import io
+import os
+
+func main() needs io.Console | os.Ambient {
+	with context { io.Stdout: io.NewHost(), exec.Runner: exec.NewHost() } {
+		io.Stdout.Println("before")
+		let r = exec.Runner.Run(exec.New("/bin/sleep", []string{"3"})) catch {
+		case exec.NotFound | exec.Denied | exec.Failed:
+			return
+		}
+		io.Stdout.Println("after \(r.Status)")
+	}
+}
