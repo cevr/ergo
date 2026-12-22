@@ -506,11 +506,20 @@ void ergo_task_exit(void *out, void *h, uint64_t e_off) {
         k->observed = 1u;
         ergo_raise_recorded_defect(ergo_defect_cell_dup(k->defect));
     }
+    /* A stopped waiter takes no result, even of a task that ended first
+       (runtime/rt's WaitBy): the task's defect, else the interruption. */
+    ergo_unwind_stop();
     task_exit_pair(out, h, e_off);
 }
 
+static int exit_stop_pending(void);
+
 void ergo_task_exit_contained(void *out, void *h, uint64_t e_off) {
     ErgoTask *k = (ErgoTask *)h;
+    if (exit_stop_pending() && exits_now()->boundary != NULL) {
+        /* ExitOf of a stopped waiter ends as Wait does. */
+        ergo_task_exit(out, h, e_off);
+    }
     if (k->defect != NULL) {
         k->observed = 1u;
     }
