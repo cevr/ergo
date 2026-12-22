@@ -1068,12 +1068,10 @@ type capsWith {
 // capsWithBuild builds the context body (of file) for the with n of
 // block, in fb.caps, and opens its entry of fb.withs, which withCall
 // ends. A failure of the build leaves the function (rows.md, With 6),
-// never to a catch of the with, so no handler around it sees it.
+// never to a catch of the with: each entry's try is its own handler.
 func capsWithBuild(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], block dense.ID[syntax.Node], file int, body dense.ID[syntax.Node], named bool) fails Refused {
 	let sf = fb.file
-	let handlers = fb.handlers
 	fb.withs = fb.withs.Append(capsWith{file: sf, node: n, block: block, building: true, opened: false, owns: true, outer: fb.caps})
-	fb.handlers = []handler{}
 	fb.file = file
 	let add = provideContextBody(pb, fb, body, named, Map[string, bool]{}, []string{}) catch {
 	case Refused as e:
@@ -1081,7 +1079,6 @@ func capsWithBuild(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], block dense.ID
 		return e
 	}
 	fb.file = sf
-	fb.handlers = handlers
 	fb.caps = capsWithin(fb.caps, add)
 	let top = fb.withs.Len() - 1
 	fb.withs[top] = capsWith{..fb.withs[top], building: false}
