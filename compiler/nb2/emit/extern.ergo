@@ -1367,6 +1367,9 @@ func taskCtxCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 // its own order), and et's payload offset; for any other et, 0 and -1,
 // the closure failing with et alone (have empty: only the offset asked).
 func taskTags(c Ctx, have []int, et int) (int, int) fails NotEmitted {
+	if have.Len() == 1 && have[0] == et {
+		return (0, -1)
+	}
 	let ut = c.P.Types.Types[et]
 	if ut.Kind != mir.KUnion {
 		if have.Len() > 1 || (have.Len() == 1 && have[0] != et) {
@@ -1386,6 +1389,49 @@ func taskTags(c Ctx, have []int, et int) (int, int) fails NotEmitted {
 		tags = tags + (j << (8 * i))
 	}
 	(tags, ut.PayloadOff)
+}
+
+// TaskTagsNameEachFailureByItsPlaceInTheKeptType: a closure failing with
+// the kept type E alone, a record or a union, keeps its failure as given
+// (0, -1): a union carried whole holds its own tag. A closure of E's
+// variants, in either order, gives each one's index in its byte and E's
+// payload offset; a closure of E and a variant, or of a type E does not
+// hold, is refused.
+//
+// Kills 'emit-task-whole-union-refused' (a closure failing with the union
+// itself is no longer kept whole).
+law TaskTagsNameEachFailureByItsPlaceInTheKeptType(n uint8) {
+	let mut t = mir.NewTable()
+	let mut vs = []int{}
+	let k = 2 + int(n%6)
+	for i in 0..k {
+		vs = vs.Append(mkRecType(&t, "F\(i)", []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}}))
+	}
+	let other = mkRecType(&t, "Other", []mir.Field{mir.Field{Name: "B", T: mir.TInt, Off: 0}})
+	let u = mkUnionType(&t, "U", vs)
+	let c = newCtx(mir.Program{Types: t, Funcs: []mir.Func{mir.NewFunc("Main", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0)}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	let of = func(have []int, et int) (int, int) {
+		taskTags(c, have, et) catch {
+		case NotEmitted:
+			(-1, -2)
+		}
+	}
+	let mut fwd = 0
+	let mut back = 0
+	let mut rev = []int{}
+	for i in 0..k {
+		fwd = fwd + (i << (8 * i))
+		back = back + ((k - 1 - i) << (8 * i))
+		rev = rev.Append(vs[k-1-i])
+	}
+	let off = t.Types[u].PayloadOff
+	assert of([]int{u}, u) == (0, -1)
+	assert of([]int{vs[0]}, vs[0]) == (0, -1)
+	assert of(vs, u) == (fwd, off)
+	assert of(rev, u) == (back, off)
+	assert of([]int{u, vs[0]}, u) == (-1, -2)
+	assert of([]int{vs[0], other}, u) == (-1, -2)
+	true
 }
 
 // descType is the type whose descriptor local v holds: the K of the
