@@ -18,7 +18,7 @@ func named(decls []semhash.Decl, name string) []semhash.Decl { slices.Filter(dec
 func sameText(was []semhash.Decl, now []semhash.Decl, name string) bool {
 	let a = named(was, name)
 	let b = named(now, name)
-	a.Len() == b.Len() && slices.Map(a, func(d semhash.Decl) string { d.Open }) == slices.Map(b, func(d semhash.Decl) string { d.Open })
+	a.Len() == b.Len() && slices.Transform(a, func(d semhash.Decl) string { d.Open }) == slices.Transform(b, func(d semhash.Decl) string { d.Open })
 }
 
 // sameMeaning is whether the type name is the same type in both texts, the
@@ -31,7 +31,7 @@ func sameMeaning(was string, now string, name string) bool {
 
 // lawNames is the laws of a text, each by its owner (a machine) and name.
 func lawNames(text string) []string {
-	slices.Map(slices.Filter(semhash.Laws(filesOf(text)), func(l semhash.Law) bool { l.Kind == "law" }), func(l semhash.Law) string {
+	slices.Transform(slices.Filter(semhash.Laws(filesOf(text)), func(l semhash.Law) bool { l.Kind == "law" }), func(l semhash.Law) string {
 		if l.Owner == "" { l.Name } else { l.Owner + "." + l.Name }
 	})
 }
