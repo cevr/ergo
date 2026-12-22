@@ -7,7 +7,7 @@ import strings
 let Usage = "usage: landqueue status [-store DIR]\n       landqueue pass -hub DIR -remote R -store DIR -lanes DIR -lanework SCRIPT -units DIR -heads FILE [-trial DIR] [-build LINE] [-check LINE]... [-unscoped]\n       landqueue intake -hub DIR -store DIR (-trial DIR | -lanes DIR) [-check LINE]... [--check-trial] [--baseline-reds FILE] [--list FILE] [-unscoped] [ID=HASH ...]"
 
 // DefaultBuild is the tool's build in a batch's workspace.
-let DefaultBuild = "CGO_ENABLED=0 go build -trimpath -buildvcs=false -o bin/ergo ./cmd/ergo"
+let DefaultBuild = "sh scripts/build-ergo.sh"
 
 // statusCmd is landqueue status: the store's folder.
 type statusCmd { store string }

@@ -75,6 +75,7 @@
       "killers": [
         "std/crc32:law:AgreesWithRecordedGo"
       ]
-    }
+    },
+    {"name":"sen-crc-shift","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/crc32/native.ergo","decl":"updateIEEE","from":"^ (c >> uint32(8))","to":"^ (c >> uint32(7))","rule":"The table CRC shifts a byte per step, as Go's IEEE CRC.","killers":["std/crc32:law:ChecksumAgreesWithGo"],"gap":"not-run-crunch"}
   ]
 }

@@ -44,6 +44,12 @@ let lawsBudgetMsg = "nb2 interp: step budget spent"
 // (an extern c function): only the compiled tier runs it.
 let lawsCompiledOnlyMsg = "interp: a C call is native only"
 
+// lawsCountsAllocsMsg is the interpreter's defect of a case that counts heap
+// allocations (std testing/allocs' PerRun): the interpreter's own
+// allocations are not the compiled program's, so only a compiled run has
+// the count.
+let lawsCountsAllocsMsg = "nb2 interp: the runtime's ergo_std_allocs_per_run is not modelled"
+
 // HandOn is why the interpreter hands a law on to the compiled tier
 // instead of judging it: a tier boundary, never a verdict. It is born in
 // one place, lawsHandOnOf, where judgeInterp reads a case run's defect, and
@@ -54,12 +60,12 @@ type HandOn = HandOnStepBudget | HandOnCompiledOnly
 // HandOnStepBudget is a case that spent the interpreter's step budget.
 type HandOnStepBudget {}
 
-// HandOnCompiledOnly is a case that calls C, which only the compiled tier
-// runs.
+// HandOnCompiledOnly is a case only the compiled tier answers: it calls C
+// or counts heap allocations.
 type HandOnCompiledOnly {}
 
 // lawsHandOnOf is the hand-on reason of the case run r: a defect whose text
-// begins with the budget's or the C call's message (a suffix such as " (in
+// begins with the budget's, the C call's or the count's message (a suffix such as " (in
 // an exit action)" says where it happened, not what), and None for every
 // other end of a run: the run has no answer, never a different one.
 func lawsHandOnOf(r interp.Result) option.Option[HandOn] {
@@ -72,15 +78,19 @@ func lawsHandOnOf(r interp.Result) option.Option[HandOn] {
 	if strings.HasPrefix(r.Msg, lawsCompiledOnlyMsg) {
 		return option.Some[HandOn]{Value: HandOnCompiledOnly}
 	}
+	if strings.HasPrefix(r.Msg, lawsCountsAllocsMsg) {
+		return option.Some[HandOn]{Value: HandOnCompiledOnly}
+	}
 	option.None
 }
 
 // lawsHandOnDrawn is the drawn end of a case run AnInterpreterRunIsHandedOnByItsKindOnly
-// judges (kind modulo 7: held, false, failed, a body defect, a refusal, a
-// spent budget, a C call; the last three with suffix after their text), and
+// judges (kind modulo 8: held, false, failed, a body defect, a refusal, a
+// spent budget, a C call, a count of allocations; the last four with suffix
+// after their text), and
 // the reason it must be handed on for, if any.
 func lawsHandOnDrawn(kind uint8, suffix string) (interp.Result, option.Option[HandOn]) {
-	let k = int(kind) % 7
+	let k = int(kind) % 8
 	let base = interp.Result{Kind: interp.RValue, V: interp.IntV(1), Fail: -1, Msg: "", Muts: []interp.V{}}
 	if k == 1 {
 		return (interp.Result{..base, V: interp.IntV(0)}, option.None)
@@ -100,6 +110,9 @@ func lawsHandOnDrawn(kind uint8, suffix string) (interp.Result, option.Option[Ha
 	if k == 6 {
 		return (interp.Result{..base, Kind: interp.RDefect, Msg: lawsCompiledOnlyMsg + suffix}, option.Some[HandOn]{Value: HandOnCompiledOnly})
 	}
+	if k == 7 {
+		return (interp.Result{..base, Kind: interp.RDefect, Msg: lawsCountsAllocsMsg + suffix}, option.Some[HandOn]{Value: HandOnCompiledOnly})
+	}
 	(base, option.None)
 }
 
@@ -117,7 +130,7 @@ law AnInterpreterRunIsHandedOnByItsKindOnly(kind uint8, suffix string) {
 }
 
 // lawsHandOnKind is h as a number: 0 for none, 1 for a spent budget, 2
-// for a C call.
+// for a C call or a count of allocations.
 func lawsHandOnKind(h option.Option[HandOn]) int {
 	match h {
 	case option.Some as s:
@@ -1934,7 +1947,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		let r = folders.casefolderRun(&mPre, &preInited, reuseInits, args, steps, opts.Host, &folder)
 		match lawsHandOnOf(r) {
 		case option.Some as h:
-			return (lawsHandOnResult(base, plan, ran, r.Msg, h.Value), folders.casefolderJudged(judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}))
+			return (lawsHandOnResult(base, plan, ran, r.Msg, h.Value), option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}})
 		case option.None:
 		}
 		if isInterpRefusal(r) {
@@ -1997,7 +2010,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		// no answer to differ by: the law is refused with the budget.
 		match lawsHandOnOf(rs) {
 		case option.Some as h:
-			return (lawsHandOnResult(base, plan, ran, rs.Msg, h.Value), folders.casefolderJudged(judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}))
+			return (lawsHandOnResult(base, plan, ran, rs.Msg, h.Value), option.Some{Value: judgedProgram{prog: prog, plan: plan, paramTypes: paramTypes}})
 		case option.None:
 		}
 		if isInterpDisagree(rs) || isInterpRefusal(rs) {
@@ -2490,13 +2503,17 @@ func judgeNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, t
 	r
 }
 
-// lawsBudgetNative is r0, a law refused for the interpreter's step budget,
-// judged by its native run over the planned cases: held, false at a case
+// lawsBudgetNative is r0, a law the interpreter handed on (HandOn), judged by its native run over the planned cases: held, false at a case
 // (or a panic), or refused with the native refusal or a death by the run's
 // bound. The rc tier is not run: it checks the native route against a held
-// interpreter verdict, and there is none.
+// interpreter verdict, and there is none. A law whose cases take a test folder
+// runs confined to one (casefolderNative).
 func lawsBudgetNative(r0 LawResult, jp judgedProgram, cand candidate, opts Options, plan backend.HostedPlan, tag string) LawResult needs fs.Writes | exec.Runner {
-	let nr = RunNativeLinked(jp.prog, jp.prog.Entry, jp.plan.Cases, cand.sometimesSites, plan, opts.RuntimeObjs, opts.NativeDir, tag)
+	let nr = if casefolderAmbientAt(jp.prog) >= 0 {
+		casefolderNative(jp, cand.sometimesSites, opts, plan, tag)
+	} else {
+		RunNativeLinked(jp.prog, jp.prog.Entry, jp.plan.Cases, cand.sometimesSites, plan, opts.RuntimeObjs, opts.NativeDir, tag, func() string { "" })
+	}
 	let rcWhy = "rc: not run: " + r0.InterpWhy
 	let r = LawResult{..r0, RCStatus: VRefused, RCWhy: rcWhy, RCLane: LaneOfCause(r0.InterpWhy)}
 	if nr.Status == NativeHolds {
@@ -3322,6 +3339,8 @@ func lawsTapeMockHost(perCase int) LawHost {
 		},
 		openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "/mock" },
 		removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
+		sockets:      func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result { run(m, fi, args, inits, "") },
+		sandbox:      option.None,
 	}
 }
 

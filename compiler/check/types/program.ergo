@@ -32,8 +32,9 @@ type IfaceDecl { Name string, Type bool, Kinds []int, Variants []int, VarArgs []
 // name its types print with (its path's last element), and its
 // declarations in the store's order. Reexports is its type names that an
 // `// ergo:alias T` directive makes the prelude's T, which its store does
-// not declare (decl.go aliasDirective): io.Console is Console.
-type Iface { Path string, Name string, Decls []IfaceDecl, Types store.Store, Roles []Role, Claims [][]store.ClaimLayout, Foreign []Foreign, Refs []RoleRef, Reexports []Reexport, Reach []Foreign, ReachRoles []string }
+// not declare (decl.go aliasDirective): io.Console is Console. Sets is
+// the type sets its types declare, exported or not (DeclaredSet).
+type Iface { Path string, Name string, Decls []IfaceDecl, Types store.Store, Roles []Role, Claims [][]store.ClaimLayout, Foreign []Foreign, Refs []RoleRef, Reexports []Reexport, Reach []Foreign, ReachRoles []string, Sets []DeclSet }
 
 // Reexport is a type name Name of a package that is the prelude's Target,
 // and Target's parameter kinds (none for a non-generic one): an importer
@@ -108,7 +109,7 @@ func directiveForms(m int, dirs []string, decl string) []syntax.Parsed {
 
 // EmptyIface is the interface of an import the program does not hold.
 func EmptyIface(path string) Iface {
-	Iface{Path: path, Name: lastOf(path), Decls: []IfaceDecl{}, Types: store.New(path, []string{}), Roles: []Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []Foreign{}, Refs: []RoleRef{}, Reexports: []Reexport{}, Reach: []Foreign{}, ReachRoles: []string{}}
+	Iface{Path: path, Name: lastOf(path), Decls: []IfaceDecl{}, Types: store.New(path, []string{}), Roles: []Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []Foreign{}, Refs: []RoleRef{}, Reexports: []Reexport{}, Reach: []Foreign{}, ReachRoles: []string{}, Sets: []DeclSet{}}
 }
 
 // IdentityIfaces is ifaces keeping only Path, Name and each declaration's
@@ -121,7 +122,7 @@ func IdentityIfaces(ifaces []Iface) []Iface {
 		for d in ifc.Decls {
 			ds = ds.Append(IfaceDecl{Name: d.Name, Type: false, Kinds: []int{}, Variants: []int{}, VarArgs: [][]int{}, Alias: false, Print: "", Key: "", Harness: "", Extern: false, Generic: false})
 		}
-		out = out.Append(Iface{Path: ifc.Path, Name: ifc.Name, Decls: ds, Types: empty, Roles: []Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []Foreign{}, Refs: []RoleRef{}, Reexports: []Reexport{}, Reach: []Foreign{}, ReachRoles: []string{}})
+		out = out.Append(Iface{Path: ifc.Path, Name: ifc.Name, Decls: ds, Types: empty, Roles: []Role{}, Claims: [][]store.ClaimLayout{}, Foreign: []Foreign{}, Refs: []RoleRef{}, Reexports: []Reexport{}, Reach: []Foreign{}, ReachRoles: []string{}, Sets: []DeclSet{}})
 	}
 	out
 }
@@ -185,16 +186,18 @@ func Interface(s store.Store, files []syntax.Parsed, kinds Kinds, ext []Ext, for
 	}
 	let mut roles = []Role{}
 	let mut claims = [][]store.ClaimLayout{}
+	let mut sets = []DeclSet{}
 	if files.Len() > 0 {
 		let env = NewEnv(s, files, files[0], []string{}, kinds, ext, table, deps)
 		roles = Roles(&pool, env)
+		sets = functionClaimSets(&pool, env)
 		claims = LocalClaimLayouts(&pool, env, roles)
 		ImportFunctionClaims(&pool, deps, table)
 		if HasFunctionClaims(files) {
 			FunctionClaimFacts(&pool, env, roles, SolveFuncKinds(s, files, ext, kinds))
 		}
 	}
-	Iface{Path: store.PathOf(s), Name: lastOf(store.PathOf(s)), Decls: ds, Types: pool, Roles: roles, Claims: claims, Foreign: table, Refs: RoleRefs(pool, deps, roles, claims), Reexports: reexportKinds(Reexports(files), ext), Reach: reachOf(deps), ReachRoles: reachRolesOf(deps)}
+	Iface{Path: store.PathOf(s), Name: lastOf(store.PathOf(s)), Decls: ds, Types: pool, Roles: roles, Claims: claims, Foreign: table, Refs: RoleRefs(pool, deps, roles, claims), Reexports: reexportKinds(Reexports(files), ext), Reach: reachOf(deps), ReachRoles: reachRolesOf(deps), Sets: sets}
 }
 
 // variantDecls is the variants of the non-generic union d as decl
