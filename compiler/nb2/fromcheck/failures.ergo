@@ -59,8 +59,10 @@ type handler { node int, label int, local int, failset []int, viaWith bool }
 // failure lands in (its tag the index into the set).
 func failUnion(pb mut Pb, failset []int) int {
 	let mut ks = []string{}
+	let mut names = []string{}
 	for f in failset {
 		ks = ks.Append(pb.tab.Types[f].Key)
+		names = names.Append(pb.tab.Types[f].Name)
 	}
 	let key = "fails{" + strings.Join(ks, "|") + "}"
 	match mir.Find(pb.tab, key) {
@@ -69,7 +71,7 @@ func failUnion(pb mut Pb, failset []int) int {
 	case option.None:
 	}
 	let i = mir.Reserve(&pb.tab, key)
-	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KUnion, Name: "fails", Variants: failset})
+	mir.Fill(&pb.tab, i, mir.Type{..unitType(), Kind: mir.KUnion, Name: strings.Join(names, " | "), Variants: failset})
 	i
 }
 
