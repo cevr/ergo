@@ -1314,7 +1314,6 @@ func tupleCase(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], t
 func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl syntax.FuncLit, w Want) option.Option[dense.ID[store.TKey]] {
 	let asked = t.inferring
 	t.inferring = option.None
-	let byInference = isSome(asked)
 	let freeAsked = match asked {
 	case option.Some{Value: v}:
 		v
@@ -1323,7 +1322,8 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	}
 	let sig0 = types.Resolve(s, types.WithOwnParams(envOf(*s, k, *t)), fl.Type)
 	let (fillSig, omitted) = funcLitParamTypes(s, k, t, at, fl, w)
-	let sig = if (isInvalidT(*s, sig0) || byInference) && omitted {
+	// An unwritten parameter type is its context's, so its body is checked.
+	let sig = if omitted {
 		match fillSig {
 		case option.Some{Value: fs}:
 			fs
@@ -1340,7 +1340,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	// yieldingBlock).
 	// With them fixed, they are the expected type's (sig.Results =
 	// expected.Results).
-	let unwritten = byInference && omitted && ok && !writesResults(k.Parsed[t.file], fl.Type)
+	let unwritten = omitted && ok && !writesResults(k.Parsed[t.file], fl.Type)
 	let resultFree = unwritten && freeAsked
 	let expectedRes = if unwritten && !freeAsked { expectedResult(*s, w) } else { option.None }
 	let outer = t.res
@@ -1451,6 +1451,26 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 		false
 	}
 	some(store.TSigWith(s, ops[0:n-3], res, errT, useT, defects))
+}
+
+// UntypedParameterTakesItsContextsType: a function literal's parameter
+// with no written type has the type the literal's context gives it, in a
+// record's field and in a plain call's argument, and an unwritten result
+// is the context's too, so the body is checked: a match over the parameter
+// that leaves a variant out is S103, one that names each is no finding
+// (call.go funcLit). Drawn: the context, the result written or not, and
+// the arms.
+law UntypedParameterTakesItsContextsType(n int) {
+	let d = (n%8 + 8) % 8
+	let field = d/4 == 0
+	let res = if d%2 == 0 { "" } else { " string" }
+	let short = (d/2)%2 == 0
+	let last = if short { "" } else { "\tcase locked as l:\n\t\tl.Slug\n" }
+	let open = if field { "func use() plain { plain{Status: " } else { "func use() string { run(" }
+	let before = "type gone { Slug string }\ntype locked { Slug string }\ntype both = gone | locked\ntype plain { Status func(f both) string }\n\nfunc run(status func(f both) string) string { status(gone{Slug: \"a\"}) }\n\n" + open + "func(f)\(res) {\n\t"
+	let src = before + "match f {\n\tcase gone as g:\n\t\tg.Slug\n\(last)\t}\n}" + if field { "} }\n" } else { ") }\n" }
+	let want = if short { "\(before.Len()) S103 this match is not total: no case handles locked; name every variant or add case _ (rows.md, Totality 2)" } else { "" }
+	typerDiags(src) == want
 }
 
 // LiteralFailsRowIsNotAssumed: a function literal's unwritten fails

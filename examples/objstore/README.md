@@ -19,7 +19,7 @@ The program is one binary over module objstore (`go.mod` replaces it and module 
 ## Run it
 
 ```sh
-CGO_ENABLED=0 go build -o bin/ergo ./cmd/ergo
+sh scripts/build-ergo.sh
 mkdir -p /tmp/store && ./bin/ergo run examples/objstore/cmd/objstore -- race /tmp/store
 ./bin/ergo test modules/objstore/memory modules/objstore/file modules/objstore/s3 modules/objstore/gcs
 ```

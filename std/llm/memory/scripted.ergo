@@ -166,5 +166,5 @@ func turn(x Says) llm.Turn fails llm.InvalidResponse {
 			}
 		}
 	}
-	llm.Turn{Text: d.Text, Calls: d.Calls, Stop: x.Stop, Usage: x.Usage}
+	d.Settle(x.Stop, x.Usage)
 }

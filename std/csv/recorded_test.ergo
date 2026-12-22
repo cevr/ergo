@@ -1,0 +1,151 @@
+// Go's encoding/csv answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch programs of unit STD-CSV-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an
+// authored list: every text of up to three of a, comma, quote, CR and LF,
+// longer texts for each rule and refusal, and a field for each quote class.
+
+import hex
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+func recordedText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	hex.Decode(s) catch {
+	case hex.Malformed:
+		"not hexadecimal: " + s
+	}
+}
+
+func recordedField(s string) string {
+	if s == "" {
+		return "-"
+	}
+	hex.Encode(s)
+}
+
+func recordedRows(rows [][]string) string {
+	if rows.Len() == 0 {
+		return "="
+	}
+	let mut out = []string{}
+	for fields in rows {
+		let mut row = []string{}
+		for f in fields {
+			row = row.Append(recordedField(f))
+		}
+		out = out.Append(if row.Len() == 0 { "_" } else { strings.Join(row, ",") })
+	}
+	strings.Join(out, ";")
+}
+
+func recordedError(e ParseError) string {
+	if e.Reason == "" {
+		return "ok"
+	}
+	"\(e.Line):\(e.Column)\t\(e.Reason)\t\(e.Message)"
+}
+
+func recordedRecord(fields []string, at []Position) string {
+	let mut out = []string{}
+	for i, f in fields {
+		out = out.Append("\(at[i].Line):\(at[i].Column):" + recordedField(f))
+	}
+	strings.Join(out, ",")
+}
+
+func recordedParseRows(s string) [][]string {
+	let mut rows = [][]string{}
+	if s == "=" {
+		return rows
+	}
+	for r in strings.Split(s, ";") {
+		let mut row = []string{}
+		if r != "_" {
+			for f in strings.Split(r, ",") {
+				row = row.Append(recordedText(f))
+			}
+		}
+		rows = rows.Append(row)
+	}
+	rows
+}
+
+// recordedScan is scanBody's answer on text, stopped at the limit-th record.
+func recordedScan(text string, limit int) string {
+	let mut records = []string{}
+	let e = scanBody(text, func(fields []string, at []Position) bool {
+		records = records.Append(recordedRecord(fields, at))
+		records.Len() != limit
+	})
+	let shown = if records.Len() == 0 { "=" } else { strings.Join(records, ";") }
+	shown + "\t" + recordedError(e)
+}
+
+func recordedReadAll(text string) string {
+	let rows = readAllBody(text) catch {
+	case ParseError as e:
+		return "!\t" + recordedError(e)
+	}
+	recordedRows(rows) + "\tok"
+}
+
+func recordedReadAllWith(text string, delim byte) string {
+	let rows = ReadAllWith(text, delim) catch {
+	case ParseError as e:
+		return "!\t" + recordedError(e)
+	case BadDelimiter:
+		return "refused"
+	}
+	recordedRows(rows) + "\tok"
+}
+
+func recordedFormatWith(rows [][]string, delim byte) string {
+	let text = FormatWith(rows, delim) catch {
+	case BadDelimiter:
+		return "refused"
+	}
+	recordedField(text)
+}
+
+// recordedLineHolds: the bodies give the answer the line records.
+func recordedLineHolds(line string) bool {
+	let f = strings.Split(line, "\t")
+	let want = strings.Join(f.Slice(if f[0] == "b" { 2 } else { 3 }, f.Len()), "\t")
+	if f[0] == "s" {
+		return recordedScan(recordedText(f[2]), int(f[1][0]-'0')) == want
+	}
+	let delim = recordedText(f[1])[0]
+	if f[0] == "r" {
+		let text = recordedText(f[2])
+		return recordedReadAllWith(text, delim) == want && (delim != byte(',') || recordedReadAll(text) == want)
+	}
+	if f[0] == "w" {
+		let rows = recordedParseRows(f[2])
+		return recordedFormatWith(rows, delim) == want && (delim != byte(',') || recordedField(formatBody(rows)) == want)
+	}
+	let read = recordedReadAllWith("x\n", delim) == "refused"
+	let written = recordedFormatWith([][]string{[]string{"x"}}, delim) == "refused"
+	f[0] == "b" && read == (want == "refused") && written == read
+}
+
+// AgreesWithRecordedGo: the reader, the scan and the writer, with a comma
+// and with other delimiters, answer as Go's encoding/csv did on every
+// recorded input: rows, positions, errors, stops, quotes and refusals.
+law AgreesWithRecordedGo() {
+	let mut seen = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		assert recordedLineHolds(line)
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}
