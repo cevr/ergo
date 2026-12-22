@@ -1516,7 +1516,7 @@ func externalRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) r
 	if strings.HasPrefix(name, "ergo_script_") {
 		return try scriptExternRC(h, name, args, resTy)
 	}
-	if execmemOwns(name) {
+	if execmemTakesRC(h, name, args) {
 		return try execmemExternRC(h, name, args)
 	}
 	if name == "print" {
