@@ -1713,6 +1713,16 @@ func prepareMutantInputs(
 		}
 		let (ergoRows, _) = splitMutantRows(ledger.Rows)
 		let scheduledLedger = mutants.LedgerData{About: ledger.About, Env: ledger.Env, Commands: ledger.Commands, Rows: ergoRows}
+		let mut rowPaths = filePaths
+		if filepath.Clean(ledgerPath) == filepath.Clean(ownLedgerPath) {
+			let base = if store.Root != "" { store.Root } else { workDir }
+			for sf in mutantsRowSources(base, pkgDir, fileRels, ledger.Rows) {
+				rowPaths = rowPaths.Append(filepath.Join([]string{base, sf.Path}))
+				fileRels = fileRels.Append(sf.Path)
+				fileSrcs = fileSrcs.Append(sf.Src)
+				revParts = revParts.Append(sf.Path + ":" + report.Revision(sf.Src))
+			}
+		}
 		let treeHash = report.Revision(strings.Join(revParts, "\n"))
 		pkgInputs = pkgInputs.Append(mutants.PackageInput{
 			Pkg:            pkgRel,
@@ -1729,7 +1739,7 @@ func prepareMutantInputs(
 			HasLedger:      hasLedger,
 			Ledger:         ledger,
 			Derived:        derived,
-			FilePaths:      filePaths,
+			FilePaths:      rowPaths,
 			FileRels:       fileRels,
 			FileSrcs:       fileSrcs,
 			SourceTreeHash: treeHash,
@@ -2271,7 +2281,7 @@ func evaluateOneMutation(
 				restoreMutantScratchFile(scratchFile, origSrc)
 				return invalidMutantEval(item, origin, relFile, decl, gap, "command "+killerSpec.Name+" names an unknown tool: "+badTool)
 			}
-			let realFile = filepath.Join([]string{lp.PkgDir, filepath.Base(relFile)})
+			let realFile = mutantsRowPath(lp, relFile)
 			let res = mutantRunCommandKiller(workDir, lp.PkgDir, realFile, words, lp.Ledger.Env, mutatedSrc, origSrc, bound) catch {
 			case mutantsFail as mf:
 				restoreMutantScratchFile(scratchFile, origSrc)
@@ -2790,7 +2800,7 @@ func mutantsKillerHoldsUnmutated(killer string, lp loadedMutantPackage, relFile 
 		if words.Len() == 0 || mutantCommandBadTool(words.Concat(lp.Ledger.Env)) != "" {
 			return ""
 		}
-		let realFile = filepath.Join([]string{lp.PkgDir, filepath.Base(relFile)})
+		let realFile = mutantsRowPath(lp, relFile)
 		let res = mutantRunCommandKiller(workDir, lp.PkgDir, realFile, words, lp.Ledger.Env, origSrc, origSrc, bound) catch {
 		case mutantsFail as mf:
 			return mf
@@ -3126,6 +3136,65 @@ func cleanupMutantScratch(scratchDir string) needs fs.Files | fs.Writes {
 
 func toSlashPath(p string) string {
 	strings.ReplaceAll(p, "\\", "/")
+}
+
+// mutantsRowSources is the files outside the package at pkgDir that rows of
+// its own ledger mutate, each once with its source: a law of std/mapstest
+// kills a mutant of std/prelude.ergo, whose row std/maps's ledger holds. A
+// row may name a file of another package of the same module: the file is
+// mutated in the staged tree, and the killers the row names run there. A file
+// of another module, or one that does not exist, adds none, and its row is
+// INVALID by name.
+func mutantsRowSources(base string, pkgDir string, fileRels []string, rows []mutants.MutantRow) []mutants.SourceFile needs fs.Files {
+	let mut out = []mutants.SourceFile{}
+	let mut rels = fileRels
+	let module = driver.FindModuleDir(pkgDir)
+	for r in rows {
+		if !mutantRowIsErgo(r) || findMutantFileIndex(rels, r.File) != option.None {
+			continue
+		}
+		let path = filepath.Join([]string{base, r.File})
+		if driver.FindModuleDir(filepath.Dir(path)) != module {
+			continue
+		}
+		let src = fs.Files.ReadFile(path) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		rels = rels.Append(r.File)
+		out = out.Append(mutants.SourceFile{Path: r.File, Src: src})
+	}
+	out
+}
+
+// MutantsRowSourcesAreTheModulesOtherFiles: of a ledger's rows, two naming
+// one file of another folder of the package's module give that file once
+// with its source; a file of the package, of another module, or that does
+// not exist gives none.
+law MutantsRowSourcesAreTheModulesOtherFiles(seed int) {
+	let files = []string{"other/far.ergo", "pkg/calc.ergo", "std/strings/strings.ergo", "other/gone.ergo"}
+	let file = files[((seed%4)+4)%4]
+	let far = "func Far() int { \(seed) }\n"
+	let mem = mutantInputFixture()
+	mem.MkdirAll("/ws/other") catch { case fs.Denied | fs.Failed: }
+	mem.WriteFile("/ws/other/far.ergo", far) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	let rows = []mutants.MutantRow{
+		mutantsCheckTouchedRow("one", file, "Far", "a", "b", []string{}),
+		mutantsCheckTouchedRow("two", file, "Far", "a", "c", []string{}),
+	}
+	let got = with context { fs.Files: mem } { mutantsRowSources("/ws", "/ws/pkg", []string{"pkg/calc.ergo"}, rows) }
+	let want = if file == "other/far.ergo" { []mutants.SourceFile{mutants.SourceFile{Path: file, Src: far}} } else { []mutants.SourceFile{} }
+	got == want
+}
+
+// mutantsRowPath is where the row's file relFile lies in the real tree.
+func mutantsRowPath(lp loadedMutantPackage, relFile string) string {
+	match findMutantFileIndex(lp.FileRels, relFile) {
+	case option.Some{Value: i}:
+		lp.FilePaths[i]
+	case option.None:
+		filepath.Join([]string{lp.PkgDir, filepath.Base(relFile)})
+	}
 }
 
 func findMutantFileIndex(fileRels []string, target string) option.Option[int] {

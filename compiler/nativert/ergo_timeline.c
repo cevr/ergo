@@ -29,22 +29,37 @@ __attribute__((weak)) void ergo_park(void);
 __attribute__((weak)) void ergo_wake(ErgoFiber *f);
 __attribute__((weak)) void ergo_yield(void);
 __attribute__((weak)) bool ergo_fiber_stopping(void);
+__attribute__((weak)) void ergo_unwind_stop(void);
+
+/* A wait its fiber's stop ended, its waiter out of the heap and no lock
+   held: the fiber unwinds here. It returns only with no boundary open. */
+__attribute__((noinline, cold)) static void timeline_stopped(void) {
+    if (ergo_unwind_stop != NULL) {
+        ergo_unwind_stop();
+    }
+}
 __attribute__((weak)) void ergo_timer_arm_idle(ErgoIoOp *op, void (*fire)(ErgoIoOp *op, bool fired));
 __attribute__((weak)) bool ergo_timer_disarm_idle(ErgoIoOp *op);
 /* ergo_tokens.c's, linked when the program arms a StopAfter alarm. */
 __attribute__((weak)) int64_t ergo_task_alarm_settle(void *tl, int64_t now);
 __attribute__((weak)) int ergo_task_alarm_next(void *tl, int64_t *at);
+/* ergo_task_fiber.c's start-tree walk, linked when the program spawns a
+   task; weak so a program with no task still links. */
+__attribute__((weak)) int ergo_task_fiber_under(void *task, ErgoFiber *f);
 
 enum { TIMELINE_WAITING = 0, TIMELINE_DUE = 1, TIMELINE_STOPPED = 2, TIMELINE_ADVANCE = 3 };
 
 /* One parked Wait, on its own fiber's stack; index is its slot in the
-   timeline's min-heap, or (uint32_t)-1 once it is not in it. */
+   timeline's min-heap, or (uint32_t)-1 once it is not in it. sleep is 1
+   for a Wait (a task's sleep, which Asleep sees) and 0 for a PopBefore's
+   deadline waiter (whose timer holds no task). */
 typedef struct TimelineWaiter {
     ErgoFiber *fiber;
     int64_t wake_at;
     uint64_t seq;
     uint32_t state;
     uint32_t index;
+    uint32_t sleep;
 } TimelineWaiter;
 
 typedef struct TimelineTimer TimelineTimer;
@@ -279,8 +294,9 @@ static void timeline_arm_settle(ErgoTimeline *l) {
 /* Wait(d): a d of zero or less returns at once. On a fiber it parks on the
    timeline's min-heap until its deadline is reached by Advance (a
    VirtualClock's scheduler settle) or a stop wakes it; a stopped waiter
-   unlinks its node under the lock and returns, the caller observing the
-   stop at its next point. Off a fiber a VirtualClock moves its time by d
+   unlinks its node under the lock and unwinds here (ergo_unwind_stop), as
+   Go's Sleep raises its interruption: the caller runs no further code. It
+   returns only to a fiber with no boundary open. Off a fiber a VirtualClock moves its time by d
    (the single-task runtime's one legal schedule) and a Manual's wait is
    the would-park defect. */
 void ergo_timeline_wait(void *h, int64_t d) {
@@ -302,6 +318,7 @@ void ergo_timeline_wait(void *h, int64_t d) {
     ergo_lock(&l->lock);
     if (ergo_fiber_stopping != NULL && ergo_fiber_stopping()) {
         ergo_unlock(&l->lock);
+        timeline_stopped();
         return;
     }
     TimelineWaiter w;
@@ -310,6 +327,7 @@ void ergo_timeline_wait(void *h, int64_t d) {
     w.seq = l->next_seq++;
     w.state = TIMELINE_WAITING;
     w.index = (uint32_t)-1;
+    w.sleep = 1u;
     timeline_heap_push(l, &w);
     ergo_unlock(&l->lock);
     if (l->virtual != 0u) {
@@ -339,6 +357,7 @@ void ergo_timeline_wait(void *h, int64_t d) {
                 ergo_handle_drop(gone->tl);
                 ergo_free(gone);
             }
+            timeline_stopped();
             return;
         }
         ergo_unlock(&l->lock);
@@ -416,6 +435,32 @@ int64_t ergo_timeline_sleepers(void *h) {
     int64_t n = (int64_t)l->nwaiters;
     ergo_unlock(&l->lock);
     return n;
+}
+
+/* Asleep(task): whether the task cell's task, or a task started below it,
+   sleeps on the timeline (runtime/v1/time.go TimeAsleep,
+   rt.Virtual.Asleep). Only a Wait's waiter (sleep 1) is a task's sleep: a
+   PopBefore's deadline waiter holds no task. A fiber in the start tree
+   is below the task when its node or an ancestor's names the task cell's
+   fiber (ergo_task_fiber_under, which takes task_joins_mu inside this
+   timeline's lock). A task that ended has left the start tree (its
+   children went up to its starter), so it is asleep on nothing. */
+int64_t ergo_timeline_asleep(void *h, void *task) {
+    ErgoTimeline *l = (ErgoTimeline *)h;
+    if (task == NULL || ergo_task_fiber_under == NULL) {
+        return 0;
+    }
+    int64_t asleep = 0;
+    ergo_lock(&l->lock);
+    for (uint32_t i = 0; i < l->nwaiters; i++) {
+        TimelineWaiter *w = l->waiters[i];
+        if (w->sleep != 0u && ergo_task_fiber_under(task, w->fiber) != 0) {
+            asleep = 1;
+            break;
+        }
+    }
+    ergo_unlock(&l->lock);
+    return asleep;
 }
 
 /* ---- std/timeout's Deadline (runtime/v1.Deadline): one re-armable
@@ -510,7 +555,7 @@ static int64_t timeline_pop_fired(void *ctx) {
    fire, which Advance (a VirtualClock's settle) takes and wakes like a
    Wait's; whichever side wins, the waiter leaves the heap under the
    timeline's lock before the frame returns, and a fire Advance took is
-   counted settled. A stopped taker takes nothing (1, zero). Unarmed, over
+   counted settled. A stopped taker takes nothing and unwinds here. Unarmed, over
    the host's timers or off a fiber, the wait is Pop's. */
 void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off) {
     ergo_queue_poll(out, q, t_off);
@@ -531,6 +576,7 @@ void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off) {
     TimelineWaiter pw;
     pw.fiber = f;
     pw.index = (uint32_t)-1;
+    pw.sleep = 0u;
     ergo_lock(&l->lock);
     pw.wake_at = (int64_t)((uint64_t)l->start + (uint64_t)dl->fire);
     pw.seq = l->next_seq++;
@@ -564,6 +610,10 @@ void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off) {
     }
     if (*(int64_t *)out == 2) {
         dl->armed = 0u;
+    } else if (*(int64_t *)out == 3) {
+        /* Stopped: its waiter is out of the queue and of the heap. */
+        *(int64_t *)out = 1;
+        timeline_stopped();
     }
 }
 

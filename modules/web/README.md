@@ -13,7 +13,7 @@ An Ergo module of this repository (`modules/`, MK0): a web framework for server-
 - **Routes** are a closed union `R`. The site's `Routes[R]` gives `Href(r)`, a route's place (`ui.URL`), and `Parse(u)`, the route a place is, or `None`. Law `HrefParses`: `Parse(Href(r)) == Some{r}` for every route, run for every implementation. A link is `html.Href(web.To(m, Post{Slug: s}))`, so a link to a route that does not exist does not compile. A segment written with `ui.PathOf` is escaped, so a slug with `/`, `?` or `%` round-trips. An empty segment is skipped by `ui.Segments`, so a route that holds an empty slug parses from its parent's place (the fixture's `note{Slug: ""}` is `/notes`).
 - **The loader** `Load(r R) P fails F needs N` is what a route's page shows. Its `fails` row is the site's typed failures; its `needs` row is what a page may read, bound in a context by `cmd/<name>/main.ergo` or by a test.
 - **The view** `View(p P) html.Node` is pure.
-- **The status table** `Status(f F) Reply` is a function whose `match` over `F` is exhaustive, so a failure variant with no page and status does not compile (the diagnostics case `cmd/ergo/testdata/diagnostics/web-failure-without-status`).
+- **The status table** `Status(f F) Reply` is a function whose `match` over `F` is exhaustive, so a failure variant with no page and status does not compile (the want fixture `testdata/diagnostics/web-failure-without-status`).
 - **The 404 page** `NotFound(path)`.
 
 ## Fetch
