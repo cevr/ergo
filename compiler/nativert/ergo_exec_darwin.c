@@ -148,6 +148,11 @@ static int64_t xpipe(int32_t p[2]) {
     return e;
 }
 
+/* xpipe for the other Darwin units (ergo_exec_pipe_darwin.c), so a pipe
+   made there is under the one fork lock too. */
+int64_t ergo_exec_host_pipe(int32_t p[2]);
+int64_t ergo_exec_host_pipe(int32_t p[2]) { return xpipe(p); }
+
 static int64_t xfork(void) {
     ergo_lock(&fork_mu);
     int64_t pid = neg(fork());

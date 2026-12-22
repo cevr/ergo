@@ -3339,6 +3339,7 @@ func lawsTapeMockHost(perCase int) LawHost {
 		},
 		openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "/mock" },
 		removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
+		sockets:      func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result { run(m, fi, args, inits, "") },
 		sandbox:      option.None,
 	}
 }

@@ -2,4 +2,4 @@
 unit op
 sizes 409600 2457600
 args bench repeatappend {n}
-control benchmarks/nbexp/testdata/control
+control benchmarks/rivals/go/nbexp/control

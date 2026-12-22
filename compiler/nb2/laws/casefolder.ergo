@@ -5,9 +5,10 @@
 // fromcheck.ContextLawFunc gives the case), confines every host operation
 // of the case to it (interp.CallHostIn), and removes it with all it holds
 // when the case ends, whatever its end: held, refuted, defected, refused
-// or out of steps (TestFolderRemove). A case handed on to the compiled tier
-// gets its folder from casefolderNative. A case under no such context runs in
-// no folder and gets no host (runnerCaseHost).
+// or out of steps (TestFolderRemove). A case under no such context runs in
+// no folder and gets no host (runnerCaseHost), but for loopback sockets
+// when its entry holds TestLoopback (runnerSocketsHost). A case
+// handed on to the compiled tier gets its folder from casefolderNative.
 
 import compiler/check/modcheck
 import compiler/nativert
@@ -36,7 +37,7 @@ let casefolderUnconfined = "law: a compiled case in a test folder runs only in t
 // folder function casefolderProgram appended to the program and capTy
 // the type of the case's TestAmbient (-1 both when the law's entry takes
 // none).
-type casefolderCase { fn int, capTy int }
+type casefolderCase { fn int, capTy int, loopback bool }
 
 // casefolderAmbientAt is the index of prog's entry's TestAmbient
 // parameter, its last, or -1 when it takes none.
@@ -67,7 +68,7 @@ func casefolderInputs(prog mir.Program) int {
 func casefolderProgram(prog mir.Program) (mir.Program, casefolderCase) {
 	let at = casefolderAmbientAt(prog)
 	if at < 0 {
-		return (prog, casefolderCase{fn: -1, capTy: -1})
+		return (prog, casefolderCase{fn: -1, capTy: -1, loopback: casefolderHoldsLoopback(prog)})
 	}
 	let capTy = prog.Funcs[prog.Entry].Locals[at]
 	let tdTy = prog.Types.Types[prog.Types.Types[capTy].Fields[0].T].Elem
@@ -78,7 +79,21 @@ func casefolderProgram(prog mir.Program) (mir.Program, casefolderCase) {
 	}
 	let fn = mir.Func{..mir.NewFunc("nb2laws.lawFolder", 1, []int{mir.TString, mir.TInt, tdTy}, tdTy, []int{}, code, 0), MutArgs: []bool{false}}
 	let funcs = prog.Funcs.Append(fn)
-	(mir.Program{..prog, Funcs: funcs}, casefolderCase{fn: funcs.Len() - 1, capTy: capTy})
+	(mir.Program{..prog, Funcs: funcs}, casefolderCase{fn: funcs.Len() - 1, capTy: capTy, loopback: casefolderHoldsLoopback(prog)})
+}
+
+// casefolderHoldsLoopback is whether prog's entry holds the runner's
+// TestLoopback: the case builds a context whose header row lists it, and
+// its frame mints the token in a local of its own (fromcheck's
+// capsRunnerGrant), so a case in no folder gets loopback sockets
+// (runnerSocketsHost).
+func casefolderHoldsLoopback(prog mir.Program) bool {
+	for t in prog.Funcs[prog.Entry].Locals {
+		if prog.Types.Types[t].Key == "cap:prelude.TestLoopback" {
+			return true
+		}
+	}
+	false
 }
 
 // casefolderTakesAmbient is whether c's cases run in a folder.
@@ -220,6 +235,9 @@ func casefolderArgs(c casefolderCase, args []interp.V, folder string) []interp.V
 func casefolderRun(c casefolderCase, m mut interp.Machine, inited mut bool, reuseInits bool, args []interp.V, steps int, host option.Option[LawHost], folder mut string) interp.Result {
 	if c.fn < 0 {
 		*folder = ""
+		if c.loopback {
+			return lawsHostCase(m, inited, reuseInits, args, steps, runnerSocketsHost(host), "")
+		}
 		return lawsHostCase(m, inited, reuseInits, args, steps, runnerCaseHost(runnerCase{Folder: ""}, host), "")
 	}
 	let h = match host {
