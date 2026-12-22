@@ -20,9 +20,11 @@ import filepath
 import fstest
 import maps
 import option
+import os
 import slices
 import strconv
 import strings
+import testing
 
 // VHolds, VRefused, VDisagree, VLeak, and VCrash are the per-law oracle verdict kinds.
 let VHolds = 0
@@ -1708,13 +1710,97 @@ func trimProgram(loaded Loaded, rootPath string) load.Program {
 	}
 	let mut deps = []expr.Dep{}
 	let mut units = []int{}
+	let mut moved = Map[int, int]{}
 	for i, d in p.Loaded {
 		if keep.Get(d.Path) != option.None {
+			moved = moved.Put(i, deps.Len())
 			deps = deps.Append(d)
 			units = units.Append(if i < p.Units.Len() { p.Units[i] } else { i })
 		}
 	}
-	load.Program{Loaded: deps, Units: units, Assets: []load.EmbeddedAsset{}, ExternRows: Map[string, load.ExternBody]{}}
+	// A kept package's embed.File assets stay with it, at its index in the
+	// trimmed program: the law's program holds the bytes its calls read, as
+	// the loaded (and a built) program does.
+	let mut assets = []load.EmbeddedAsset{}
+	for a in p.Assets {
+		match moved.Get(a.Unit) {
+		case option.Some as u:
+			assets = assets.Append(load.EmbeddedAsset{..a, Unit: u.Value})
+		case option.None:
+		}
+	}
+	load.Program{Loaded: deps, Units: units, Assets: assets, ExternRows: Map[string, load.ExternBody]{}}
+}
+
+// lawsAssetSrc is a package whose operation type Src has the member law L,
+// run under the provider context on, that reads count (1 to 3) files
+// fI.txt, each through embed.File[string] at its drawn place (digit I of
+// places in base 3): 0 in L's body, 1 in a helper L calls, 2 in a
+// package-level let; each read equals the file's text, lawsAssetText(I, k).
+func lawsAssetSrc(count int, places int) string {
+	let mut lets = ""
+	let mut helpers = ""
+	let mut checks = "Get() == 1"
+	let mut p = places
+	for i in 0..count {
+		let read = "embed.File[string](\"f\(i).txt\")"
+		let mut use = read
+		if p%3 == 1 {
+			helpers = helpers + "\nfunc read\(i)() string { \(read) }\n"
+			use = "read\(i)()"
+		} else if p%3 == 2 {
+			lets = lets + "\nlet held\(i) = \(read)\n"
+			use = "held\(i)"
+		}
+		checks = checks + " && \(use) == want\(i)()"
+		p = p / 3
+	}
+	"import embed\n" + lets + helpers + "\ntype Src {\n\tGet() int,\n\n\tlaw L() { \(checks) },\n}\n\ntype Host {} implements Src\n\nfunc Get(h Host) int { 1 }\n\nlet on = context { Src: Host{} }\n"
+}
+
+// lawsAssetText is the text of file fI.txt for the drawn k.
+func lawsAssetText(i int, k uint16) string { "f\(i):\(k)" }
+
+// ALawsProgramHoldsTheAssetsItsEmbedCallsRead: a member law (its program
+// trimmed to the packages it reaches, trimProgram) reads one to three
+// embedded files from its body, a helper and a package-level let, and
+// holds: each read is the file's bytes, as the language's embed.File and
+// the Go route give, never a refusal for an asset the program lacks. A
+// package beside it embeds files of the same names with other texts, so
+// an asset at the wrong package's index reads the wrong bytes.
+law ALawsProgramHoldsTheAssetsItsEmbedCallsRead(n uint8, places uint8, k uint16) {
+	let count = 1 + int(n)%3
+	let mut wants = ""
+	for i in 0..count {
+		wants = wants + "\nfunc want\(i)() string { \"\(lawsAssetText(i, k))\" }\n"
+	}
+	let mem = fstest.NewMemory()
+	let mut paths = []string{"/std/embed/embed.ergo", "/ws/ergo.mod", "/ws/app/app.ergo", "/ws/app/want.ergo", "/ws/aa/aa.ergo"}
+	let mut bodies = []string{"// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n", "module sample\n", lawsAssetSrc(count, int(places)), wants, "import embed\n\nfunc Other() string { embed.File[string](\"f0.txt\") + embed.File[string](\"f1.txt\") + embed.File[string](\"f2.txt\") }\n"}
+	for i in 0..3 {
+		paths = paths.Append("/ws/aa/f\(i).txt")
+		bodies = bodies.Append("other" + lawsAssetText(i, k))
+		if i < count {
+			paths = paths.Append("/ws/app/f\(i).txt")
+			bodies = bodies.Append(lawsAssetText(i, k))
+		}
+	}
+	for i, path in paths {
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: return false }
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "/std", []string{"./..."}) catch { case LoadError: return false }
+	}
+	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
+	let mut ran = false
+	for r in sum.Results {
+		ran = ran || strings.HasPrefix(r.Name, "Src.L[under on]")
+		if r.InterpStatus != VHolds {
+			return false
+		}
+	}
+	ran
 }
 
 // lawBase is the refusal skeleton of cand's result: interp refused, and the
@@ -1905,7 +1991,7 @@ func judgeInterp(prog mir.Program, plan InputPlan, paramTypes []int, refs Map[st
 		}
 		// The SSA machine replays the pre-SSA machine's tape: the host
 		// operations of this case are asked once, by the pre-SSA run.
-		mSsa.Tape = mPre.Tape
+		let _ = lawsSyncTape(&mSsa.Tape, &mPre.Tape)
 		let rs = runInterpCase(&mSsa, &ssaInited, reuseInits, folders.casefolderArgs(args, folder), steps)
 		// An SSA run that spent the budget where the pre-SSA run ended has
 		// no answer to differ by: the law is refused with the budget.
@@ -3190,3 +3276,143 @@ law LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence(which uint8) {
 	}
 	r.InterpWhy == "refuted bounded campaign: mismatch"
 }
+
+// lawsTapeProg builds a minimal law program taking (x int, amb TestAmbient)
+// that makes perCase ergo_os_getenv host calls and returns true.
+func lawsTapeProg(perCase int) mir.Program {
+	let mut tab = mir.NewTable()
+	let td = mir.Handle(&tab, "testdir:github.com/cevr/ergo/runtime/v1.TestDirectory", mir.TUnit)
+	let folderTy = mir.FuncFails(&tab, []int{}, td, []int{})
+	let capTy = mir.Intern(&tab, mir.Type{Kind: mir.KCap, Name: "TestAmbient", Size: 8, Align: 8, Width: 8, Fields: []mir.Field{mir.Field{Name: "folder", T: folderTy, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:prelude.TestAmbient"})
+	let mut code = []mir.Ins{
+		mir.Ins{Op: mir.OStr, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	for _ in 0..perCase {
+		code = code.Append(mir.Ins{Op: mir.OExt, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{2}, S: "ergo_os_getenv"})
+	}
+	code = code.Append(mir.Ins{Op: mir.OConst, D: 4, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""})
+	code = code.Append(mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""})
+	let mainFn = mir.Func{..mir.NewFunc("Main", 2, []int{mir.TInt, capTy, mir.TString, mir.TString, mir.TBool}, mir.TBool, []int{}, code, 0), MutArgs: []bool{false, false}}
+	mir.Program{Types: tab, Funcs: []mir.Func{mainFn}, Strs: []string{"k"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// lawsTapeCases builds n single-int case input slices for lawsTapeProg.
+func lawsTapeCases(n int) [][]interp.V {
+	let mut out = [][]interp.V{}
+	for i in 0..n {
+		out = out.Append([]interp.V{interp.IntV(i)})
+	}
+	out
+}
+
+// lawsTapeMockHost builds an in-memory LawHost whose run records perCase
+// ergo_os_getenv HostOp entries (with non-empty Ints and Strs so any deep
+// clone allocates per entry) directly onto m.Tape without touching the OS.
+func lawsTapeMockHost(perCase int) LawHost {
+	let run = func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result {
+		for _ in 0..perCase {
+			m.Tape = m.Tape.Append(interp.HostOp{Op: "ergo_os_getenv", Args: "s:1:k", Ints: []int{1}, Str: "v", Strs: []string{"a"}})
+		}
+		interp.Result{Kind: interp.RValue, V: interp.IntV(1), Fail: -1, Msg: "", Muts: []interp.V{}}
+	}
+	LawHost{
+		run:   run,
+		runIn: func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string, caseArgs []string) interp.Result {
+			run(m, fi, args, inits, folder)
+		},
+		openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "/mock" },
+		removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
+		sockets:      func(m mut interp.Machine, fi int, args []interp.V, inits bool) interp.Result { run(m, fi, args, inits, "") },
+	}
+}
+
+// lawsTapeAllocs is the heap allocation counter read by
+// ACasesReplayCopiesNoEarlierCasesTape, provided under os.TestAmbient.
+type lawsTapeAllocs {
+	lawsTapePerRun(runs int, f func()) int,
+
+	// ACasesReplayCopiesNoEarlierCasesTape: judging N cases of a host law
+	// through judgeInterp copies only the current case's tape entries onto
+	// mSsa.Tape, never any earlier case's tape. Across N = 4, 8 and 16
+	// cases, heap allocations grow linearly with N rather than
+	// quadratically.
+	law ACasesReplayCopiesNoEarlierCasesTape() {
+		let perCase = 8
+		let prog = lawsTapeProg(perCase)
+		let plan4 = InputPlan{Exhaustive: false, Cases: lawsTapeCases(4)}
+		let plan8 = InputPlan{Exhaustive: false, Cases: lawsTapeCases(8)}
+		let plan16 = InputPlan{Exhaustive: false, Cases: lawsTapeCases(16)}
+		let paramTypes = []int{mir.TInt}
+		let refs = Map[string, RefinedType]{}
+		let cand = candidate{pkg: "p", pkgIdx: 0, fnIdx: 0, name: "L", label: "law L", pnames: []string{"x"}, paramRefs: []ParamRef{}, hasParamWhere: false, member: option.None, sometimesSites: []SometimesSite{}, pure: false, generic: false}
+		let opts = Options{..DefaultOptions(""), RunNative: false, Host: option.Some[LawHost]{Value: lawsTapeMockHost(perCase)}}
+		let mut ok = true
+		let mut syncDst = []interp.HostOp{}
+		let mut syncSrc = []interp.HostOp{}
+		for _ in 0..3 {
+			for _ in 0..perCase {
+				syncSrc = syncSrc.Append(interp.HostOp{Op: "ergo_os_getenv", Args: "s:1:k", Ints: []int{1}, Str: "v", Strs: []string{"a"}})
+			}
+			if lawsSyncTape(&syncDst, &syncSrc) != perCase {
+				ok = false
+			}
+		}
+		let mut excess = 1000000
+		for _ in 0..3 {
+			let a4 = lawsTapePerRun(3, func() {
+				let (r, _) = judgeInterp(prog, plan4, paramTypes, refs, cand, opts)
+				if r.InterpStatus != VHolds || r.CasesRun != 4 {
+					ok = false
+				}
+			})
+			let a8 = lawsTapePerRun(3, func() {
+				let (r, _) = judgeInterp(prog, plan8, paramTypes, refs, cand, opts)
+				if r.InterpStatus != VHolds || r.CasesRun != 8 {
+					ok = false
+				}
+			})
+			let a16 = lawsTapePerRun(3, func() {
+				let (r, _) = judgeInterp(prog, plan16, paramTypes, refs, cand, opts)
+				if r.InterpStatus != VHolds || r.CasesRun != 16 {
+					ok = false
+				}
+			})
+			let d = (a16 - a8) - 2*(a8-a4)
+			if d < excess {
+				excess = d
+			}
+		}
+		ok && excess <= 32
+	},
+}
+
+type lawsTapeHost { allocs testing.Allocs } implements lawsTapeAllocs
+
+func lawsNewTapeHost() lawsTapeHost needs os.TestAmbient {
+	lawsTapeHost{allocs: testing.NewAllocCounter()}
+}
+
+func lawsTapePerRun(h lawsTapeHost, runs int, f func()) int { h.allocs.PerRun(runs, f) }
+
+let lawsOnTapeHost = context needs os.TestAmbient { lawsTapeAllocs: lawsNewTapeHost() }
+// lawsSyncTape appends only the tape entries added to src since dst's length
+// onto dst, returning the count copied (0 when src did not grow). Taking src
+// as a borrow lets judgeInterp pass &mPre.Tape without deep-cloning earlier
+// cases' tape entries on every case.
+func lawsSyncTape(dst mut []interp.HostOp, src mut []interp.HostOp) int {
+	let start = (*dst).Len()
+	let end = (*src).Len()
+	if end < start {
+		*dst = []interp.HostOp{}
+		for i in 0..end {
+			*dst = (*dst).Append((*src)[i])
+		}
+		return end
+	}
+	for i in start..end {
+		*dst = (*dst).Append((*src)[i])
+	}
+	end - start
+}
+
+// lawsTapeCases builds n single-int case input slices for lawsTapeProg.

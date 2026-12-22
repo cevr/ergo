@@ -134,7 +134,7 @@ func settle[F](s mut stack[F], base int) {
 // with its starter's chain (newFiber), as the native route's task does.
 // budget is its step budget (std/task's LimitSteps, fiberLimitSteps): 0
 // none, b > 0 b - 1 reductions left, -1 spent (its stop ends OverSteps).
-type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V, secondaries int, firstAction bool, defectSite string, siteSet bool, body V, memberID int, tf int, tfAt int, budget int, path string, held []string }
+type fiber { id int, st stack[frame], r Result, done bool, sched bool, stopAt int, slots []V, slotGens []int, exits []V, exitFrames []int, cell int, set bool, ctx V, secondaries int, firstAction bool, defectSite string, siteSet bool, body V, memberID int, tf int, tfAt int, budget int, path string, held []string, shielded bool }
 
 func thenOf(k int) then { then{k: k, fn: -1, c: -1, acc: []V{}, args: []V{}, name: "", msg: "", baseSec: 0, baseFirst: false, baseSiteSet: false, baseSite: "", taskSite: "", setMember: 0, setPhase: 0} }
 
@@ -176,7 +176,7 @@ func pushCall(m mut Machine, fb mut fiber, caller frame, fn int, args []V) Resul
 	push(&fb.st, caller)
 	push(&fb.st, newFrame(m, fn, args))
 	if fb.budget > 0 && fb.stopAt == 0 && !fiberLeaf(m, fn) && fiberSpendStep(fb) {
-		fb.stopAt = fb.st.top
+		fb.stopAt = fiberStopsAll
 	}
 	kindOnly(rPushed)
 }
@@ -194,7 +194,7 @@ func newFiber(m mut Machine, fi int, args []V, sched bool) fiber {
 	if path != parent {
 		m.tapeCur.hosttapeBorn(path, parent)
 	}
-	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, body: unit(), memberID: 0, tf: -1, tfAt: 0, budget: 0, path: path, held: []string{}}
+	let fb = fiber{id: m.fibers, st: stack[frame]{at: []frame{}, top: 0, spill: []frame{}}, r: noResult(), done: false, sched: sched, stopAt: 0, slots: []V{}, slotGens: []int{}, exits: []V{}, exitFrames: []int{}, cell: -1, set: false, ctx: m.ctx, secondaries: 0, firstAction: false, defectSite: "", siteSet: false, body: unit(), memberID: 0, tf: -1, tfAt: 0, budget: 0, path: path, held: []string{}, shielded: false}
 	if pastBound(m, fi) {
 		return fiber{..fb, r: defect(depthRefused()), done: true}
 	}
@@ -251,11 +251,13 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 		fb.st.top = n
 		if c.k.k == kUnwind {
 			r = unwindStep(m, fb, c, r)
-		} else if n < fb.stopAt && !fiberMasked(*fb, n) && fiberStopDrains(m, c) {
-			fb.st.top = n + 1
-			fb.r = noResult()
-			return false
 		} else if n < fb.stopAt && !fiberMasked(*fb, n) {
+			fiberStopBelow(m, *fb)
+			if fiberStopDrains(m, c) {
+				fb.st.top = n + 1
+				fb.r = noResult()
+				return false
+			}
 			fb.stopAt = n
 			fiberStopWithdraws(m, c)
 			r = endFrame(m, fb, c.fi, c.mark, c.em, defect(if fb.budget == -1 { fiberOverSteps } else { stopped }))
@@ -277,6 +279,7 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 			}
 			if r.Kind == rParked {
 				fb.r = noResult()
+				fiberStopBirth(m, *fb)
 				return false
 			}
 			if r.Kind != rPushed {
@@ -299,7 +302,12 @@ func invoke(m mut Machine, fb mut fiber, fn int, args []V) Result {
 		return defect(depthRefused())
 	}
 	if fb.budget > 0 && fb.stopAt == 0 && !fiberLeaf(m, fn) && fiberSpendStep(fb) {
-		fb.stopAt = fb.st.top + 1
+		// The budget ran out at this call's entry: the callee never runs
+		// and the whole fiber stops here, so its frame goes to the heap
+		// stack and every caller left inline spills below it.
+		push(&fb.st, newFrame(m, fn, args))
+		fb.stopAt = fiberStopsAll
+		return kindOnly(rPushed)
 	}
 	let mark = m.slots.Len()
 	let em = m.exitFrames.Len()
@@ -1025,6 +1033,276 @@ law TaskStopUnwindsAParkedFiber(k uint8, kind uint8) {
 	r.Kind == RValue && r.V.N == n
 }
 
+// fiberStopBelow is a stop of fb reaching the tasks below it, as
+// runtime/rt's Task.interrupt stops every child that is not shielded and,
+// through it, that child's own (rt/task.go:285, "for c := t.first; c !=
+// nil; c = c.next { if !c.shielded { c.Interrupt() } }"): each queued
+// fiber whose spawn path (hosttape.ergo) is under fb's unwinds when its
+// next turn runs, its exit actions run and its end is Stopped, as
+// fiberStopTask's, unless it or a queued fiber between it and fb was
+// started shielded (fiberStopBirth). runFiber calls it as fb's stop
+// unwinds a frame, before fb's own exit actions run, so an action that
+// waits for a task below fb (Supervise's stop of its members) sees it end.
+func fiberStopBelow(m mut Machine, fb fiber) {
+	let pre = fb.path + "."
+	let mut shields = Map[string, bool]{}
+	for f in m.queue {
+		if f.shielded {
+			shields = shields.Put(f.path, true)
+		}
+	}
+	for i in 0..m.queue.Len() {
+		let f = m.queue[i]
+		if f.stopAt == 0 && strings.HasPrefix(f.path, pre) && !fiberStopShieldedFrom(shields, fb.path, f.path) {
+			m.queue[i] = fiber{..f, stopAt: f.st.top}
+			m.moved = true
+		}
+	}
+}
+
+// fiberStopShieldedFrom is whether a stop of the fiber of path top stops
+// short of the fiber of path below it: a fiber on the way down, below top
+// and down to that fiber itself, is in shields. A task whose starter
+// ended is reached through the starter's own starter, as rt moves an
+// ended task's children up to its parent.
+func fiberStopShieldedFrom(shields Map[string, bool], top string, path string) bool {
+	let mut p = path
+	for p.Len() > top.Len() {
+		if shields.Get(p) != option.None {
+			return true
+		}
+		p = hosttapeParent(p)
+	}
+	false
+}
+
+// fiberStopShields is whether fb runs in a region that protects it from a
+// stop: an exit action (a defect's or a stop's unwind, kUnwind, or a
+// leave's, kLeave) or a Ref's Update (kRef, fiberMasked), as rt's cleanup
+// regions are protecting (rt/regions.go shieldsBelow) and as
+// ergo_task_fiber.c's task_fiber_born reads the fiber's mask.
+func fiberStopShields(fb fiber) bool {
+	for i in 0..fb.st.top {
+		let k = fb.st.at[i].k.k
+		if k == kUnwind || k == kLeave || k == kRef {
+			return true
+		}
+	}
+	false
+}
+
+// fiberStopBirth settles the task fb started in the turn that parked it (a
+// kGiven frame on top; the new task's fiber heads the queue), as rt's
+// Task.init (rt/task.go:96, "t.shielded = shield ||
+// parent.regions.shields()"; :106, "if !t.shielded && flags&flagStopped
+// != 0 { ... t.stopped.set() }") and ergo_task_fiber.c's task_fiber_born
+// do: started while fb runs in a protecting region (fiberStopShields), it
+// is shielded, and no stop of fb or of a task above fb reaches it or the
+// tasks below it (fiberStopBelow); otherwise, with fb's stop pending, it
+// is born stopped and runs none of its body. A born-stopped task has
+// registered no exit action, so none runs.
+func fiberStopBirth(m mut Machine, fb fiber) {
+	if !fb.sched || fb.st.top == 0 || fb.st.at[fb.st.top-1].k.k != kGiven || m.queue.Len() == 0 || hosttapeParent(m.queue[0].path) != fb.path {
+		return
+	}
+	let kid = m.queue[0]
+	if fiberStopShields(fb) {
+		m.queue[0] = fiber{..kid, shielded: true}
+	} else if fb.stopAt != 0 && kid.stopAt == 0 {
+		m.queue[0] = fiber{..kid, stopAt: kid.st.top}
+	}
+}
+
+// fiberStopTreeProg builds Main for FiberStopReachesItsChildren. Main
+// makes Refs R, RAN and R2 and a queue Q nothing pushes, starts task T,
+// gives T its own handle on queue HQ when self, yields at times, stops T,
+// yields four times and gives R*10000 + RAN*100 + R2. T calls tInner,
+// which makes a FailFast Set, registers tExit and starts n members, one
+// at a time with a yield after each; when self, T stops itself before the
+// last member's start, so that member is born stopped. Each member counts
+// its run in RAN, registers an action that adds one to R (with grand: a
+// grandchild task that does the same, and an action that joins it first)
+// and waits on Q for ever. tExit, T's action, starts (with shield) a task
+// X in the action, which starts X2; both count their stop in R2, joins
+// the Set, then adds one to R. With orphan, T first starts a task that
+// starts one counting its stop in R and ends at once: its task is then
+// below T, as rt moves an ended task's children up to its parent.
+func fiberStopTreeProg(n int, grand bool, shield bool, self bool, orphan bool, at int) mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let inc = func(r int, a int, b int, c int) []mir.Ins {
+		[]mir.Ins{
+			tasksExt("ergo_ref_get", a, []int{r}),
+			tasksIns(mir.OConst, b, -1, -1, -1, 1, []int{}),
+			tasksIns(mir.OBin, c, a, b, mir.BAdd, 0, []int{}),
+			tasksExt("ergo_ref_set", -1, []int{r, c}),
+		}
+	}
+	let mut mc = []mir.Ins{
+		tasksIns(mir.OConst, 0, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_ref_new", 1, []int{0, 0}),
+		tasksExt("ergo_ref_new", 2, []int{0, 0}),
+		tasksExt("ergo_ref_new", 3, []int{0, 0}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, mir.TInt, []int{}),
+		tasksIns(mir.OConst, 5, -1, -1, -1, 1, []int{}),
+		tasksExt("ergo_queue_new", 6, []int{4, 5}),
+		tasksExt("ergo_queue_new", 7, []int{4, 5}),
+		tasksIns(mir.OClosure, 8, 1, -1, -1, 0, []int{1, 6, 7, 2, 3}),
+		tasksExt("ergo_task_spawn", 9, []int{8, 0, 0}),
+	}
+	if self {
+		mc = mc.Append(tasksExt("ergo_queue_push", 10, []int{7, 9}))
+	}
+	for _ in 0..at {
+		mc = mc.Append(tasksExt("ergo_yield", -1, []int{}))
+	}
+	mc = mc.Append(tasksExt("ergo_task_stop_join", -1, []int{9}))
+	for _ in 0..4 {
+		mc = mc.Append(tasksExt("ergo_yield", -1, []int{}))
+	}
+	mc = mc.Concat([]mir.Ins{
+		tasksExt("ergo_ref_get", 11, []int{1}),
+		tasksExt("ergo_ref_get", 12, []int{2}),
+		tasksExt("ergo_ref_get", 13, []int{3}),
+		tasksIns(mir.OConst, 14, -1, -1, -1, 100, []int{}),
+		tasksIns(mir.OBin, 11, 11, 14, mir.BMul, 0, []int{}),
+		tasksIns(mir.OBin, 11, 11, 12, mir.BAdd, 0, []int{}),
+		tasksIns(mir.OBin, 11, 11, 14, mir.BMul, 0, []int{}),
+		tasksIns(mir.OBin, 11, 11, 13, mir.BAdd, 0, []int{}),
+		tasksIns(mir.ORet, -1, 11, -1, -1, 0, []int{}),
+	})
+	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, mc, 0)
+	let tBody = mir.NewFunc("tBody", 5, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OCall, 5, 2, -1, -1, 0, []int{0, 1, 2, 3, 4}),
+		tasksIns(mir.OConst, 6, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+	}, 0)
+	let mut ic = []mir.Ins{
+		tasksIns(mir.OTypeDesc, 6, -1, -1, -1, mir.TUnit, []int{}),
+		tasksIns(mir.OConst, 7, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_set_new", 8, []int{6, 7}),
+		tasksExt("ergo_exit_enter", -1, []int{}),
+		tasksIns(mir.OClosure, 9, 3, -1, -1, 0, []int{8, 4, 1, 0}),
+		tasksExt("ergo_on_exit", -1, []int{9}),
+		tasksIns(mir.ODrop, -1, 9, -1, -1, 0, []int{}),
+	}
+	if orphan {
+		ic = ic.Append(tasksIns(mir.OClosure, 11, 9, -1, -1, 0, []int{0, 1}))
+		ic = ic.Append(tasksExt("ergo_task_spawn", 12, []int{11, 7, 7}))
+	}
+	for j in 0..n {
+		if self && j == n-1 {
+			ic = ic.Append(tasksExt("ergo_queue_pop", 10, []int{2}))
+			ic = ic.Append(tasksIns(mir.OField, 15, 10, 1, -1, 0, []int{}))
+			ic = ic.Append(tasksExt("ergo_task_stop_join", -1, []int{15}))
+		}
+		ic = ic.Append(tasksIns(mir.OClosure, 11, 4, -1, -1, 0, []int{0, 1, 3}))
+		ic = ic.Append(tasksExt("ergo_set_spawn", 12, []int{8, 11}))
+		ic = ic.Append(tasksExt("ergo_yield", -1, []int{}))
+	}
+	ic = ic.Concat([]mir.Ins{
+		tasksExt("ergo_queue_pop", 13, []int{1}),
+		tasksExt("ergo_exit_leave", -1, []int{}),
+		tasksIns(mir.OConst, 14, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 14, -1, -1, 0, []int{}),
+	})
+	let tInner = mir.NewFunc("tInner", 5, ints, mir.TInt, []int{}, ic, 0)
+	let mut xc = []mir.Ins{}
+	if shield {
+		xc = []mir.Ins{
+			tasksIns(mir.OClosure, 4, 7, -1, -1, 0, []int{1, 2}),
+			tasksIns(mir.OConst, 5, -1, -1, -1, 0, []int{}),
+			tasksExt("ergo_task_spawn", 6, []int{4, 5, 5}),
+		}
+	}
+	xc = xc.Append(tasksExt("ergo_set_join", -1, []int{0}))
+	xc = xc.Concat(inc(3, 7, 8, 9))
+	xc = xc.Append(tasksIns(mir.ORet, -1, -1, -1, -1, 0, []int{}))
+	let tExit = mir.NewFunc("tExit", 4, ints, mir.TUnit, []int{}, xc, 0)
+	let mut mm = inc(2, 3, 4, 5)
+	mm = mm.Append(tasksExt("ergo_exit_enter", -1, []int{}))
+	if grand {
+		mm = mm.Concat([]mir.Ins{
+			tasksIns(mir.OClosure, 6, 6, -1, -1, 0, []int{0, 1}),
+			tasksIns(mir.OConst, 7, -1, -1, -1, 0, []int{}),
+			tasksExt("ergo_task_spawn", 8, []int{6, 7, 7}),
+			tasksIns(mir.OClosure, 9, 8, -1, -1, 0, []int{0, 8}),
+		})
+	} else {
+		mm = mm.Append(tasksIns(mir.OClosure, 9, 5, -1, -1, 0, []int{0}))
+	}
+	mm = mm.Concat([]mir.Ins{
+		tasksExt("ergo_on_exit", -1, []int{9}),
+		tasksIns(mir.ODrop, -1, 9, -1, -1, 0, []int{}),
+		tasksExt("ergo_queue_pop", 10, []int{1}),
+		tasksExt("ergo_exit_leave", -1, []int{}),
+		tasksIns(mir.OConst, 11, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 11, -1, -1, 0, []int{}),
+	})
+	let member = mir.NewFunc("member", 3, ints, mir.TInt, []int{}, mm, 0)
+	let act = mir.NewFunc("act", 1, ints, mir.TUnit, []int{}, inc(0, 1, 2, 3).Append(tasksIns(mir.ORet, -1, -1, -1, -1, 0, []int{})), 0)
+	let park = mir.NewFunc("park", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksExt("ergo_exit_enter", -1, []int{}),
+		tasksIns(mir.OClosure, 2, 5, -1, -1, 0, []int{0}),
+		tasksExt("ergo_on_exit", -1, []int{2}),
+		tasksIns(mir.ODrop, -1, 2, -1, -1, 0, []int{}),
+		tasksExt("ergo_queue_pop", 3, []int{1}),
+		tasksExt("ergo_exit_leave", -1, []int{}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 0)
+	let joinThen = mir.NewFunc("joinThen", 2, ints, mir.TUnit, []int{}, []mir.Ins{tasksExt("ergo_task_join", -1, []int{1})}.Concat(inc(0, 2, 3, 4)).Append(tasksIns(mir.ORet, -1, -1, -1, -1, 0, []int{})), 0)
+	let x = mir.NewFunc("x", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OClosure, 2, 6, -1, -1, 0, []int{0, 1}),
+		tasksIns(mir.OConst, 3, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_spawn", 4, []int{2, 3, 3}),
+		tasksIns(mir.OCall, 5, 6, -1, -1, 0, []int{0, 1}),
+		tasksIns(mir.ORet, -1, 5, -1, -1, 0, []int{}),
+	}, 0)
+	let leaves = mir.NewFunc("leaves", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OClosure, 2, 6, -1, -1, 0, []int{0, 1}),
+		tasksIns(mir.OConst, 3, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_spawn", 4, []int{2, 3, 3}),
+		tasksIns(mir.ORet, -1, 3, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, tBody, tInner, tExit, member, act, park, x, joinThen, leaves}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// FiberStopReachesItsChildren: a stop of a task reaches every task below
+// it that is not shielded, as Go's runtime does (fiberStopBelow): Main
+// stops T at a drawn step of T's start of one to three Set members (each
+// with a grandchild when grand); T's exit action joins the Set and each
+// member's joins its grandchild, so the run ends only when each is
+// stopped, and R counts T's action and each member's and grandchild's.
+// With shield, T's action starts X, which starts X2: X is shielded, and
+// neither X nor X2 is stopped by T's stop (R2 stays 0). With self, T
+// stops itself before its last member starts: that member is born
+// stopped and runs none of its body (RAN is n - 1). With orphan, a task
+// whose starter ended is still below T and is stopped. The answers are Go's
+// rule's: rt/task.go:96, :106 and :285.
+//
+// Kills 'interp-stop-reaches-only-the-target-fiber' (T's action waits on
+// a member no stop reached: the run's deadlock),
+// 'interp-stop-reaches-children-not-grandchildren' (the orphan, whose
+// starter ended, is never stopped: R misses its action), 'interp-stop-stops-a-shielded-child'
+// and 'interp-stop-stops-below-a-shielded-child' (X, or X2, counts its
+// stop in R2), and 'interp-a-born-stopped-child-runs-its-first-step'
+// (the last member counts its run in RAN).
+law FiberStopReachesItsChildren(k uint8, at uint8, grand bool, shield bool, self bool, orphan bool) {
+	let n = 1 + int(k%3)
+	let steps = if self { 8 } else { int(at % 5) }
+	let mut m = New(fiberStopTreeProg(n, grand, shield, self, orphan, steps), 1000000)
+	let r = Run(&m, []V{})
+	if r.Kind != RValue {
+		return false
+	}
+	let rs = r.V.N / 10000
+	let ran = r.V.N / 100 % 100
+	let r2 = r.V.N % 100
+	let per = if grand { 2 } else { 1 }
+	let left = if orphan { 1 } else { 0 }
+	r2 == 0 && rs == 1+ran*per+left && ran <= n && (!self || ran == n-1) && (self || ran >= 1)
+}
+
 // fiberWithdrawProg builds Main: a queue of one holding a; a task
 // that pushes a + 1 into it, which parks in line as the queue is full;
 // Main stops the task, then Polls twice and gives local pick: 10 the
@@ -1185,6 +1463,78 @@ law LimitStepsEndsOverStepsAtItsBudget(a int8, b int8, k uint8) {
 	r.Kind == RValue && r.V.N == want
 }
 
+// fiberChainProg builds Main(b, d, k): a task calls LimitSteps(b), then
+// g(d, k), which recurses to g(0, k) (d + 1 non-leaf entries, each a
+// reduction) and calls loop(k), a leaf (its entry counts none) of k
+// back-edges that gives 7; Main joins the task and gives its exit status
+// (tasks.ergo: 0 its value, 4 OverSteps). The calls run inline below
+// HostDepth, so a charge can fall on a call whose callers are no frame
+// of the heap stack yet.
+func fiberChainProg() mir.Program {
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.NewFunc("Main", 3, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OClosure, 3, 1, -1, -1, 0, []int{0, 1, 2}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_task_spawn", 5, []int{3, 4, 4}),
+		tasksExt("ergo_task_join", -1, []int{5}),
+		tasksExt("ergo_task_exit", 6, []int{5}),
+		tasksIns(mir.OField, 7, 6, 0, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 7, -1, -1, 0, []int{}),
+	}, 0)
+	let body = mir.NewFunc("body", 3, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksExt("ergo_task_limit_steps", -1, []int{0}),
+		tasksIns(mir.OCall, 3, 2, -1, -1, 0, []int{1, 2}),
+		tasksIns(mir.ORet, -1, 3, -1, -1, 0, []int{}),
+	}, 0)
+	let g = mir.NewFunc("g", 2, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 2, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.OBin, 3, 0, 2, mir.BEq, 0, []int{}),
+		tasksIns(mir.OBranch, -1, 3, 0, 1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OCall, 6, 3, -1, -1, 0, []int{1}),
+		tasksIns(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 1, []int{}),
+		tasksIns(mir.OBin, 5, 0, 4, mir.BSub, 0, []int{}),
+		tasksIns(mir.OCall, 6, 2, -1, -1, 0, []int{5, 1}),
+		tasksIns(mir.ORet, -1, 6, -1, -1, 0, []int{}),
+	}, 2)
+	let loop = mir.NewFunc("loop", 1, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 1, -1, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 2, -1, -1, -1, 1, []int{}),
+		tasksIns(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OBin, 3, 1, 0, mir.BLt, 0, []int{}),
+		tasksIns(mir.OBranch, -1, 3, 1, 2, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		tasksIns(mir.OBin, 1, 1, 2, mir.BAdd, 0, []int{}),
+		tasksIns(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+		tasksIns(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+		tasksIns(mir.OConst, 4, -1, -1, -1, 7, []int{}),
+		tasksIns(mir.ORet, -1, 4, -1, -1, 0, []int{}),
+	}, 3)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, body, g, loop}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// ASpentBudgetStopsTheFiberAtItsCharge: a task under LimitSteps(b) that
+// runs d + 1 non-leaf entries and k back-edges (fiberChainProg) ends
+// OverSteps exactly when those d + 1 + k reductions pass b, wherever the
+// one past b falls: at a call's entry the callee never runs, and the
+// callers the interpreter ran inline unwind with it, as the compiled
+// tier's prologue trips ERGO_FIBER_OVER_STEPS (ergo_task.c).
+//
+// Kills 'interp-a-spent-call-runs-inline' (the charge at an inline call
+// marks a frame height and runs the callee: the inline callers return
+// to the task's root frame, which ends with its value).
+law ASpentBudgetStopsTheFiberAtItsCharge(a uint8, b uint8, c uint8) {
+	let budget = 1 + int(a)%40
+	let d = int(b) % 24
+	let k = int(c) % 24
+	let want = if d+1+k > budget { tasksStatusOverSteps } else { tasksStatusValue }
+	let mut m = New(fiberChainProg(), 1000000)
+	let r = Run(&m, []V{IntV(budget), IntV(d), IntV(k)})
+	r.Kind == RValue && r.V.N == want
+}
+
 // fiberStopDrains is whether frame c of a stopped fiber waits before it
 // unwinds: parked in a join (Wait's, ExitOf's or a Stop's) of a task that
 // still runs, it stops that task (fiberStopTask) and drains it, as
@@ -1237,6 +1587,13 @@ func fiberSpendStep(fb mut fiber) bool {
 	fb.budget = fb.budget - 1
 	false
 }
+
+// fiberStopsAll is the stopAt of a fiber whose step budget ran out: every
+// one of its frames unwinds when it next runs (unless masked), however
+// many frames a call left inline spill below the one that was charged.
+// A stopAt of the heap stack's height at the charge would leave the
+// charged frame and the frames above the spill point running.
+let fiberStopsAll = 9223372036854775807
 
 // fiberChildBudget is the budget an unshielded child task starts with
 // under a starter's budget b, as ergo_task_fiber.c's

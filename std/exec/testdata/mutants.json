@@ -26,7 +26,7 @@
       "to": "let label = if which == 0 { \"stderr\" } else { \"stdout\" }",
       "rule": "A sink's file that will not open fails naming its stream as Go's execStartCore does (\"stdout PATH: errno text\").",
       "killers": [
-        "std/exec:law:StartBodiesAgreeWithGo"
+        "std/exec:law:hostrunBodies.StartBodiesAgreeWithGo"
       ]
     },
     {
@@ -38,7 +38,7 @@
       "to": "\t\t\t\t\tputBack(rd, held)",
       "rule": "A break out of Lines puts back the bytes read and not given, so the next Chunks gives them, as Go's Lines does.",
       "killers": [
-        "std/exec:law:RunningBodiesAgreeWithGo"
+        "std/exec:law:hostrunBodies.RunningBodiesAgreeWithGo"
       ]
     },
     {
@@ -50,7 +50,7 @@
       "to": "\t\tfail Failed{Name: name, Reason: \"\"}",
       "rule": "A write or close of a standard input that is not open fails with Go's text (\"process has no writable stdin pipe\", \"process has no open stdin pipe\").",
       "killers": [
-        "std/exec:law:RunningBodiesAgreeWithGo"
+        "std/exec:law:hostrunBodies.RunningBodiesAgreeWithGo"
       ]
     },
     {
@@ -62,7 +62,7 @@
       "to": "errs = errs.Append(0)",
       "rule": "A replayed chunk keeps the stream it came from, as Go's ExecReplay does.",
       "killers": [
-        "std/exec:law:ReplayBodyAgreesWithGo"
+        "std/exec:law:hostrunBodies.ReplayBodyAgreesWithGo"
       ]
     },
     {
@@ -261,7 +261,7 @@
       "to": "let req = sinkRequest(outKind, outPath, outAppend, if interactive && errKind == 2 { outKind } else { errKind }, if interactive && errKind == 2 { outPath } else { errPath }, errAppend) + try hostRequest(name, args, env, dir, stdin)",
       "rule": "An interactive start's stderr file sink goes to its own file path and sink kind, as Go's ExecStartInteractive does, instead of standard output's sink.",
       "killers": [
-        "std/exec:law:StartInteractiveRoutesStreamsAsGo"
+        "std/exec:law:ptynativeBodies.StartInteractiveRoutesStreamsAsGo"
       ]
     },
     {
@@ -535,6 +535,54 @@
       "rule": "Confine narrows a confined Host only to a folder in its own: a root out of its folder fails Denied naming it (confinement never grants authority).",
       "killers": [
         "std/exec:law:confinedHeld.ConfineNarrowsAHeldHost"
+      ]
+    },
+    {
+      "name": "exec-sandbox-helper-kept-for-a-path",
+      "origin": "wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-THE-LAWS-THAT-RUN-GIT-IN-THEIR-CASE-FOLDER r1",
+      "file": "runtime/v1/exec/exec_sandbox_linux.go",
+      "decl": "execSandboxEndMoved",
+      "from": "\tmoved := ok && !h.holds(root)\n",
+      "to": "\tmoved := ok && h == nil\n",
+      "rule": "A sandbox belongs to a folder, not to a path: a folder removed and made again (or another renamed onto its path) at a root whose helper ran a command gets a helper of its own, so its commands write in it (law confinedHeld.ConfineSeesAFolderMadeAgain).",
+      "killers": [
+        "std/exec:law:confinedHeld.ConfineSeesAFolderMadeAgain"
+      ]
+    },
+    {
+      "name": "exec-pty-start-keeps-the-parents-slave",
+      "origin": "wf10 ATLAS-REX-TERMINAL-REPORTS-CASE-ENDS-WITH-ITS-EXPECTED-LINES r1",
+      "file": "std/exec/ptynative.ergo",
+      "decl": "ptynativeStartWithPTY",
+      "from": "\t\tlet launched = launch(fd, path, g, req)\n\t\tp.CloseSlave()\n",
+      "to": "\t\tlet launched = launch(fd, path, g, req)\n",
+      "rule": "A command launched on a terminal, or refused at its launch, leaves this process's own slave handle closed and the master open, as Go's releaseParentSlave does: while the parent holds the slave, the master's reads never end.",
+      "killers": [
+        "std/exec:law:PTYLaunchReleasesTheParentsSlave"
+      ]
+    },
+    {
+      "name": "exec-pty-spawn-keeps-the-parents-slave",
+      "origin": "wf10 ATLAS-REX-TERMINAL-REPORTS-CASE-ENDS-WITH-ITS-EXPECTED-LINES r1",
+      "file": "std/exec/ptynative.ergo",
+      "decl": "ptynativeSpawnWithPTY",
+      "from": "\t\tlet launched = launch(fd, path, req)\n\t\tp.CloseSlave()\n",
+      "to": "\t\tlet launched = launch(fd, path, req)\n",
+      "rule": "A command launched on a terminal, or refused at its launch, leaves this process's own slave handle closed and the master open, as Go's releaseParentSlave does: while the parent holds the slave, the master's reads never end.",
+      "killers": [
+        "std/exec:law:PTYLaunchReleasesTheParentsSlave"
+      ]
+    },
+    {
+      "name": "exec-pty-start-closes-the-master",
+      "origin": "wf10 ATLAS-REX-TERMINAL-REPORTS-CASE-ENDS-WITH-ITS-EXPECTED-LINES r1",
+      "file": "std/exec/ptynative.ergo",
+      "decl": "ptynativeStartWithPTY",
+      "from": "\t\tlet launched = launch(fd, path, g, req)\n\t\tp.CloseSlave()\n",
+      "to": "\t\tlet launched = launch(fd, path, g, req)\n\t\tp.Close()\n",
+      "rule": "A command launched on a terminal, or refused at its launch, leaves this process's own slave handle closed and the master open, as Go's releaseParentSlave does: while the parent holds the slave, the master's reads never end.",
+      "killers": [
+        "std/exec:law:PTYLaunchReleasesTheParentsSlave"
       ]
     }
   ]

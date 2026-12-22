@@ -36,6 +36,17 @@
       "killers": [
         "std/tasks:law:RaceBodyAgreesWithGo"
       ]
+    },
+    {
+      "name": "esc1-transform-nonescaping",
+      "origin": "wf10 ESC1",
+      "file": "std/tasks/tasks.ergo",
+      "from": "f own func(x A) B",
+      "to": "f func(x A) B",
+      "rule": "types.md, Function values 2: a callback that runs on other tasks at the same time is escaping, so the capture rule refuses a write to the caller's let mut (lang audit B F1, probe race).",
+      "killers": [
+        "fixture:conformance/check/reject/std/tasks-transform-callback-is-own.ergo"
+      ]
     }
   ]
 }

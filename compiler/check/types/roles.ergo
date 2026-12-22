@@ -257,26 +257,30 @@ func flattenRole(s mut store.Store, e Env, raw []Role, out mut []Role, states mu
 	let mut includes = []dense.ID[store.TKey]{}
 	let mut inherited = false
 	for inc in role.Includes {
-		let r = match Nominal(*s, inc) {
+		// A declaration of the package flattens first; any other include
+		// (an import's, or a foreign-table type such as the prelude's
+		// Closer, which names no declaration here) reads the role its
+		// interface holds.
+		let local = match Nominal(*s, inc) {
 		case option.Some{Value: o}:
-			if o.Import == uint32(0) && int(o.Decl) < raw.Len() {
-				flattenRole(s, e, raw, out, states, int(o.Decl))
-				(*out)[int(o.Decl)]
-			} else {
-				match ReadRole(s, e.deps, e.foreign, []Role{}, inc) {
-				case option.Some{Value: dep}:
-					dep
-				case option.None:
-					// An operation type no interface here holds (the
-					// prelude's Closer through core.Closer) is still
-					// included: its name is kept, its operations unread.
-					includes = includes.Append(inc)
-					continue
-				}
-			}
+			if o.Import == uint32(0) && int(o.Decl) < raw.Len() { int(o.Decl) } else { -1 }
 		case option.None:
-			includes = includes.Append(inc)
-			continue
+			-1
+		}
+		let r = if local >= 0 {
+			flattenRole(s, e, raw, out, states, local)
+			(*out)[local]
+		} else {
+			match ReadRole(s, e.deps, e.foreign, []Role{}, inc) {
+			case option.Some{Value: dep}:
+				dep
+			case option.None:
+				// An operation type no interface here holds (the
+				// prelude's Closer where the run holds no prelude) is
+				// still included: its name is kept, its operations unread.
+				includes = includes.Append(inc)
+				continue
+			}
 		}
 		role.Self = maxSelfSite(role.Self, r.Self)
 		inherited = inherited || r.Name != ""
