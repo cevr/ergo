@@ -1,0 +1,168 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import fs
+import fstest
+import strings
+
+// tryDecls declares what the drawn operands call: each fallible one fails
+// Bad{v} below zero, so which call failed is in the result. Property is the
+// harness of a test that draws (runtime.md, Tests: harnesses), whose body
+// fails with Failed only.
+let tryDecls = `import option
+
+type Bad { At int }
+
+type In { N int }
+
+type R { N int, In In }
+
+func f(v int) int fails Bad {
+	if v < 0 {
+		return Bad{At: v}
+	}
+	v
+}
+
+func g(v int) int { v + 1 }
+
+func r(v int) R fails Bad { R{N: try f(v), In: In{N: v * 3}} }
+
+func h(v int) bool fails Bad { try f(v) > 3 }
+
+func twice(x R) int { x.N * 2 }
+
+func s(v int) []int fails Bad { []int{try f(v), v + 1} }
+
+func rs(v int) []R fails Bad { []R{try r(v), try r(v + 1)} }
+
+func m(v int) Map[string, int] fails Bad { Map[string, int]{"a": try f(v)} }
+
+type Draws {
+	Draw() int,
+
+	test Property,
+}
+
+type Run { Name string, Seed uint64, Site string, Source string }
+
+type Failed { Message string }
+
+type fixed {} implements Draws
+
+func Draw(p fixed) int { 1 }
+
+func q(v int) int fails Failed {
+	if v < 0 {
+		return Failed{Message: "q"}
+	}
+	v
+}
+
+func Property(run Run, body func() fails Failed needs Draws) fails Failed {
+	with context { Draws: fixed } { body() } catch {
+	case Failed as e:
+		return Failed{Message: e.Message}
+	}
+}
+
+`
+
+// tryOption is the option package a matched Get reads, and the prelude's names
+// of it.
+let tryOption = "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"
+
+// tryGet is the builtin Get of a Map, as std/builtin.ergo declares it.
+let tryGet = "extern go github.com/cevr/ergo/runtime/v1.Get func Get[K comparable, V](m Map[K, V], k K) Option[V]\n"
+
+// tryRun lowers the program src (an entry Main of one int, a test Held and
+// a test Drawn under a harness) and runs each on the interpreter, Main with v: what each gave, its value, its
+// failure or its defect's message, or "stopped: " and what kept it from
+// running.
+func tryRun(src string, v int) string {
+	let mem = fstest.NewMemory()
+	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/option/option.ergo"}
+	let bodies = []string{"module m\n", src, tryGet, "", tryOption}
+	for i, path in paths {
+		mem.MkdirAll(path[0:strings.LastIndex(path, "/")]) catch { case fs.Denied | fs.Failed: return "stopped: mkdir" }
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "stopped: write" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "stopped: discover" }
+		let (c, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "stopped: check" }
+		if !c.Checked {
+			return "stopped: " + c.Diagnostics[0].Message
+		}
+		let mut out = ""
+		for entry in []string{"Main", "Held", "Drawn"} {
+			let prog = Program(p, "m", entry, []nativert.Row{}) catch { case Refused as rf: return "stopped: " + entry + ": " + rf.Why }
+			let mut vm = interp.New(prog, 100000)
+			let res = interp.Call(&vm, prog.Entry, if entry == "Main" { []interp.V{interp.IntV(v)} } else { []interp.V{} })
+			out = out + "\(entry) \(res.Kind) \(res.V.N) \(res.Fail) \(res.Msg);"
+		}
+		out
+	}
+}
+
+// tryValue is the int-valued operand i of x with its try in parentheses and
+// bare.
+func tryValue(i int, x string) (string, string) {
+	let open = []string{"(try f(\(x)))", "(try r(\(x))).N", "(try r(\(x))).In.N", "(try r(\(x))).twice()", "(try s(\(x)))[1]", "(try rs(\(x)))[0].In.N", "-(try f(\(x)))", "g((try r(\(x))).N)", "1 + (try r(\(x))).N * 2", "(try rs(\(x)))[1].twice() - 3"}
+	let bare = []string{"try f(\(x))", "try r(\(x)).N", "try r(\(x)).In.N", "try r(\(x)).twice()", "try s(\(x))[1]", "try rs(\(x))[0].In.N", "-try f(\(x))", "g(try r(\(x)).N)", "1 + try r(\(x)).N * 2", "try rs(\(x))[1].twice() - 3"}
+	(open[i%open.Len()], bare[i%bare.Len()])
+}
+
+// tryAssert is the asserted condition i of the literal k with its try in
+// parentheses and bare, and whether its failure shows two operands. The try
+// starts the assert, or stands at its right operand.
+func tryAssert(i int, k string) (string, string, bool) {
+	let open = []string{"(try f(\(k))) == 5", "(try r(\(k))).N < 1", "(try s(\(k))) == []int{1, 2}", "(try r(\(k))).twice() != 4", "g(1) == (try f(\(k)))", "g(1) == (try r(\(k))).twice()", "(try h(\(k)))", "!(try h(\(k)))", "(try r(\(k))).N == 2 && g(1) > 0"}
+	let bare = []string{"try f(\(k)) == 5", "try r(\(k)).N < 1", "try s(\(k)) == []int{1, 2}", "try r(\(k)).twice() != 4", "g(1) == try f(\(k))", "g(1) == try r(\(k)).twice()", "try h(\(k))", "!try h(\(k))", "try r(\(k)).N == 2 && g(1) > 0"}
+	let j = i % open.Len()
+	(open[j], bare[j], j < 6)
+}
+
+// tryProgram is the program of the let values a and b, matched Get get,
+// assert held and harnessed assert drawn.
+func tryProgram(a string, b string, get string, held string, drawn string) string {
+	tryDecls + "func body(v int, w int) int fails Bad {\n\tlet a = " + a + "\n\tlet b = " + b + "\n\tlet c = match " + get + " {\n\tcase option.Some[int] as x:\n\t\tx.Value\n\tcase option.None:\n\t\t-7\n\t}\n\ta*10000 + b*100 + c\n}\n\nfunc Main(v int) int {\n\tbody(v, v-1) catch { case Bad as e: 1000000 + e.At }\n}\n\ntest Held {\n\tassert " + held + "\n}\n\ntest Drawn {\n\tlet one = Draws.Draw()\n\tassert one == 1\n\tassert " + drawn + "\n}\n"
+}
+
+// TryParensAndSelectorAgree: `(try r(v)).N` and `try r(v).N` give one
+// result (grammar.md, Expressions 1, q105): over drawn operands (a call, a
+// selector chain, a method, an index, a matched Get), a value, a failure and
+// a failed assert's report are the same for both, the source it quotes
+// aside. A failed comparison shows its two operands whether a try starts the
+// assert or stands at the right operand, under a harness too. Until
+// 2026-12-22 `assert try f(2) == 5` showed none.
+law TryParensAndSelectorAgree(n int) {
+	let mut s = n & 0x7fffffff
+	let mut draws = []int{}
+	for _ in 0..7 {
+		s = (s*1103515245 + 12345) & 0x7fffffff
+		draws = draws.Append(s / 8)
+	}
+	let (ao, ab) = tryValue(draws[0], "v")
+	let (bo, bb) = tryValue(draws[1], "w")
+	let key = if draws[2]%2 == 0 { "a" } else { "b" }
+	let get = "m(v)).Get(\"" + key + "\")"
+	let k = draws[3]%7 - 1
+	let (ho, hb, shown) = tryAssert(draws[4], "\(k)")
+	let dk = draws[5]%4 - 1
+	let right = draws[6]%2 == 0
+	let dro = if right { "g(8) == (try q(\(dk)))" } else { "(try q(\(dk))) == 9" }
+	let drb = if right { "g(8) == try q(\(dk))" } else { "try q(\(dk)) == 9" }
+	let v = draws[3]%5 - 1
+	let open = tryRun(tryProgram(ao, bo, "(try "+get, ho, dro), v)
+	let bare = tryRun(tryProgram(ab, bb, "try m(v).Get(\""+key+"\")", hb, drb), v)
+	assert !strings.HasPrefix(open, "stopped: ")
+	assert strings.ReplaceAll(strings.ReplaceAll(open, ": "+ho, ": E"), ": "+dro, ": E") == strings.ReplaceAll(strings.ReplaceAll(bare, ": "+hb, ": E"), ": "+drb, ": E")
+	if shown && strings.Contains(bare, ": "+hb) {
+		assert strings.Contains(bare, ": "+hb+": left ")
+	}
+	if dk >= 0 {
+		assert strings.Contains(bare, ": "+drb+": left ")
+	}
+	true
+}

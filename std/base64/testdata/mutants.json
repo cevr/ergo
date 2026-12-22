@@ -57,9 +57,9 @@
       "to": "\t\t\tif j == 2 {\n\t\t\t\tif si < n && s[si] == '=' {\n\t\t\t\t\tsi = si + 1\n\t\t\t\t}\n\t\t\t}",
       "rule": "A 2-character final quantum requires two '=' padding characters; a single '=' fails Malformed.",
       "killers": [
-        "std/base64:law:DecodeAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/base64:law:DecodeAgreesWithGo",
+        "std/base64:law:AgreesWithRecordedGo"
+      ]
     },
     {
       "name": "b64-encode-trailing-bits-dropped",
@@ -84,9 +84,9 @@
       "to": "\t\t\tif false {\n\t\t\t\tfail Malformed{Offset: si}\n\t\t\t}",
       "rule": "Non-CR/LF bytes after terminal padding fail Malformed at the first trailing byte's offset.",
       "killers": [
-        "std/base64:law:DecodeAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/base64:law:DecodeAgreesWithGo",
+        "std/base64:law:AgreesWithRecordedGo"
+      ]
     },
     {
       "name": "b64-decode-padded-byte-count-check-dropped",
@@ -139,9 +139,9 @@
       "to": "\t\t\tif c == '\\n' {\n\t\t\t\tcontinue\n\t\t\t}",
       "rule": "Decode skips both CR and LF anywhere in the input, as Go's encoding/base64 does.",
       "killers": [
-        "std/base64:law:DecodeAgreesWithGo"
-      ],
-      "gap": "not-run-crunch"
+        "std/base64:law:DecodeAgreesWithGo",
+        "std/base64:law:AgreesWithRecordedGo"
+      ]
     },
     {
       "name": "np4f9-encode-std-alphabet",

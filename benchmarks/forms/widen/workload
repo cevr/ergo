@@ -4,4 +4,4 @@
 unit op
 sizes 409600 2457600
 args bench widen {n}
-control benchmarks/forms/testdata/control
+control benchmarks/rivals/go/forms/control

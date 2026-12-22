@@ -245,26 +245,25 @@ func NewObject(arch Arch) Object {
 	}
 }
 
-func padSliceTo(bs []byte, align uint32) []byte {
+func objectPadSliceTo(bs mut []byte, align uint32) {
 	if align <= uint32(1) {
-		return bs
+		return
 	}
 	let a = int(align)
-	let rem = bs.Len() % a
+	let rem = (*bs).Len() % a
 	if rem == 0 {
-		return bs
+		return
 	}
 	let pad = a - rem
-	let mut out = bs.Grow(pad)
+	*bs = (*bs).Grow(pad)
 	for _ in 0..pad {
-		out = out.Append(byte(0))
+		*bs = (*bs).Append(byte(0))
 	}
-	out
 }
 
 // AppendTextAligned appends bytes to .text padded to align and returns the start offset.
 func AppendTextAligned(o mut Object, bytes []byte, align uint32) uint32 {
-	o.Text = padSliceTo(o.Text, align)
+	objectPadSliceTo(&o.Text, align)
 	let off = uint32(o.Text.Len())
 	o.Text = o.Text.AppendBytes(bytes)
 	if align > o.TextAlign {
@@ -288,7 +287,7 @@ func AppendRodataCString(o mut Object, s string) uint32 {
 
 // AppendRodataBytes appends bytes to .rodata aligned to align and returns its offset.
 func AppendRodataBytes(o mut Object, bytes []byte, align uint32) uint32 {
-	o.Rodata = padSliceTo(o.Rodata, align)
+	objectPadSliceTo(&o.Rodata, align)
 	let off = uint32(o.Rodata.Len())
 	o.Rodata = o.Rodata.AppendBytes(bytes)
 	if align > o.RodataAlign {
@@ -299,7 +298,7 @@ func AppendRodataBytes(o mut Object, bytes []byte, align uint32) uint32 {
 
 // AppendDataBytes appends bytes to .data aligned to align and returns its offset.
 func AppendDataBytes(o mut Object, bytes []byte, align uint32) uint32 {
-	o.Data = padSliceTo(o.Data, align)
+	objectPadSliceTo(&o.Data, align)
 	let off = uint32(o.Data.Len())
 	o.Data = o.Data.AppendBytes(bytes)
 	if align > o.DataAlign {

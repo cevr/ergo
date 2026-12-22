@@ -8,5 +8,5 @@
 unit reply
 sizes 20000 120000
 args bench fenced {n}
-control benchmarks/jsonloose/testdata/control
-floor benchmarks/jsonloose/testdata/floor
+control benchmarks/rivals/go/jsonloose/control
+floor benchmarks/rivals/go/jsonloose/floor
