@@ -356,13 +356,12 @@ func isEligibleMemberLaw(d load.Typed, fp footprint.Facts, fnIdx int) option.Opt
 	// use: footprint.Needs) must be the law's own operation type:
 	// the provider a member law runs against supplies it, and a bare
 	// operation law (no x Self) takes it from the provider the case builds
-	// (fromcheck.bindOwnerCap). A law over x Self that also calls a helper
-	// needing the owner capability stays out: fromcheck binds it from no
-	// value yet, and another capability has no provider bound at all.
+	// (fromcheck.bindOwnerCap). Another capability has no provider bound at
+	// all.
 	let caps = footprint.Needs(fp, fnIdx)
 	if caps.Len() > 0 {
 		let (ownerDecl, _, hasOwner) = memberLawOwner(d, f)
-		if !hasOwner || memberLawUsesSelf(d.S, f.Sig) {
+		if !hasOwner {
 			return option.None
 		}
 		for c in caps {
@@ -3005,9 +3004,8 @@ law BareOpMemberLawRunsUnderEachProvider() {
 // operation and a helper needing its owner capability runs once for each
 // provider of the operation type. The law that holds on both providers
 // holds on both; the law whose helper refutes the second provider is caught
-// on that provider with its input. A law that needs another capability, and
-// a law over x Self that also calls the helper, have no value bound for
-// their capability and do not run at all.
+// on that provider with its input. A law that needs another capability has
+// no value bound for it and does not run at all.
 law CapabilityMemberLawRunsPerProvider() {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/demo") catch {
@@ -3018,7 +3016,7 @@ law CapabilityMemberLawRunsPerProvider() {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let src = "type Other {\n\tPing() int,\n}\n\nfunc needsOther() bool needs Other { Other.Ping() >= 0 }\n\ntype Role {\n\tGet() int,\n\n\tlaw UsesNeed() { Get() >= -100 && checkNeed() },\n\tlaw UsesNeedStrict() { Get() >= -100 && checkNeedStrict() },\n\tlaw UsesSelfNeed(x Self) { x.Get() >= 0 && checkNeed() },\n\tlaw UsesForeign() { needsOther() },\n}\n\nfunc checkNeed() bool needs Role { Role.Get() >= -100 }\n\nfunc checkNeedStrict() bool needs Role { Role.Get() >= 0 }\n\ntype Good {} implements Role\n\nfunc Get(_ Good) int { 1 }\n\ntype Bad {} implements Role\n\nfunc Get(_ Bad) int { -1 }\n"
+	let src = "type Other {\n\tPing() int,\n}\n\nfunc needsOther() bool needs Other { Other.Ping() >= 0 }\n\ntype Role {\n\tGet() int,\n\n\tlaw UsesNeed() { Get() >= -100 && checkNeed() },\n\tlaw UsesNeedStrict() { Get() >= -100 && checkNeedStrict() },\n\tlaw UsesForeign() { needsOther() },\n}\n\nfunc checkNeed() bool needs Role { Role.Get() >= -100 }\n\nfunc checkNeedStrict() bool needs Role { Role.Get() >= 0 }\n\ntype Good {} implements Role\n\nfunc Get(_ Good) int { 1 }\n\ntype Bad {} implements Role\n\nfunc Get(_ Bad) int { -1 }\n"
 	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false

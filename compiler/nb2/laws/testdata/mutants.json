@@ -364,16 +364,6 @@
       "killers": ["compiler/nb2/laws:law:CapabilityMemberLawRunsPerProvider"]
     },
     {
-      "name": "selflaws-cap-provider-accepts-self-law",
-      "origin": "wf10 X-NB2-LAW-RUNNER-RUNS-A-CAPABILITY-MEMBER-LAW-PER-PROVIDER",
-      "file": "compiler/nb2/laws/selflaws.ergo",
-      "decl": "isEligibleMemberLaw",
-      "from": "\t\tif !hasOwner || memberLawUsesSelf(d.S, f.Sig) {\n\t\t\treturn option.None\n\t\t}\n",
-      "to": "\t\tif !hasOwner {\n\t\t\treturn option.None\n\t\t}\n",
-      "rule": "A law over x Self that also calls a helper needing the owner capability has no provider capability value bound for the helper, so it stays unrun instead of lowering into a refusal.",
-      "killers": ["compiler/nb2/laws:law:CapabilityMemberLawRunsPerProvider"]
-    },
-    {
       "name": "nb2laws-test-ambient-one-folder-for-all-cases",
       "origin": "wf10 NB2-TEST-DECLARATION-HAS-ITS-TEST-AMBIENT-IN-SCOPE",
       "file": "compiler/nb2/laws/asserts.ergo",
@@ -605,6 +595,8 @@
     {"name":"laws-a-folderless-draw-finds-no-host","origin":"wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-STD-RANDS-HOST-DRAW-AND-SEEDED-STREAM-LAWS r1","file":"compiler/nb2/laws/casefolder.ergo","decl":"casefolderRun","from":"\t\tif c.draws {\n","to":"\t\tif false {\n","rule":"A law case in no test folder draws from the host's randomness, as the Go route's test binary does from its runtime's: with no host the draw is refused, and std rand's HostDrawsAgreeWithGo has no verdict.","killers":["compiler/nb2/laws:law:AFolderlessCaseHoldsSocketsOnlyUnderTestLoopback"]},
     {"name":"laws-a-slotless-compiled-case-binds-a-dropped-operation","origin":"wf10 NB2-GIVES-THE-GO-ROUTES-VERDICT-FOR-STD-RANDS-HOST-DRAW-AND-SEEDED-STREAM-LAWS r1","file":"compiler/nb2/laws/casefolder.ergo","decl":"casefolderEntry","from":"\tlet slotless = prog.Types.Types[capTy].Fields.Len() == 0\n","to":"\tlet slotless = false && prog.Types.Types[capTy].Fields.Len() == 0\n","rule":"A handed-on case whose TestAmbient lost its folder operation is compiled with none: binding one reads a field the type does not have, and the runner ends in an index defect instead of a verdict.","killers":["compiler/nb2/laws:law:ACaseTakesItsFolderWithOrWithoutTheFolderOperation"]},
     {"name":"nb2-laws-listed-run-with-a-lower-case-builder-dropped","origin":"TESTEXEC-DISCOVERY-NAMES-A-LOWER-CASE-PROVIDERS-CONSTRUCTOR-AS-THE-CHECKER-DOES r1","file":"compiler/nb2/laws/selflaws.ergo","decl":"selflawsCapCands","from":"f.Name) != load.ConstructorName(x) {","to":"f.Name) != \"New\"+x {","rule":"Every run discovery lists has a verdict line on the second tier. newR of a lower-case r builds the operation type Q (syntax.ConstructorName). A lower-case provider's builder looked up as New+name leaves Q with no builder here, so the listed run for P, whose NewP takes a Q, is dropped as one no case can feed: PASS (0 tests) where the Go route runs it.","killers":["compiler/nb2/laws:law:AConstructorTakingAnOperationIsTheGoRoutes"]},
+    {"name":"nb2-laws-select-names-a-machines-law-without-its-type","origin":"wf10 NB2-LAWS-FIND-THE-CANDIDATE-OF-A-MACHINE-TYPES-MEMBER-LAW-UNDER-EMITTED r1","file":"compiler/nb2/laws/leftout.ergo","decl":"leftoutTitle","from":"\t\tt.Value\n","to":"\t\tstrings.AfterLast(t.Value, \".\")\n","rule":"A machine type's law is named by its title, the type's name and the law's, as discovery and the plain run name it; selectLaws naming it without its type leaves the wanted label with no candidate, so a machine type's member law is no candidate under --emitted.","killers":["compiler/nb2/laws:law:AMachinesLawIsNamedByItsType"]},
+    {"name":"nb2-laws-own-program-enters-by-name","origin":"wf10 NB2-LAWS-FIND-THE-CANDIDATE-OF-A-MACHINE-TYPES-MEMBER-LAW-UNDER-EMITTED r1","file":"compiler/nb2/laws/genericlaws.ergo","decl":"ownProgramOn","from":"\ttry fromcheck.LawProgramOn(pb, cand.pkg, cand.fnIdx)\n","to":"\ttry fromcheck.ProgramOn(pb, cand.pkg, cand.name)\n","rule":"A law's program enters at the function its candidate holds; entered by its bare name, a law runs the body of the last function of that name in its package (another machine's law, or an operation type's member law) and reports that one's verdict.","killers":["compiler/nb2/laws:law:AMachinesLawIsNamedByItsType"]},
     {"name":"nb2-laws-generic-constructor-refuses-the-listed-run","origin":"wf10 TESTEXEC-AND-NB2-LAWS-ASK-ONE-TYPED-LISTING-WHICH-OBLIGATIONS-A-PACKAGE-HAS r1","file":"compiler/nb2/laws/selflaws.ergo","decl":"findProviderCtor","from":"\t\tif f.Params.Len() > 0 {\n\t\t\treturn option.None\n","to":"\t\tif f.Params.Len() > 0 {\n\t\t\treturn option.Some{Value: providerCtor{pkgPath: pkgPath, fnIdx: -1, pnames: []string{}, refs: []ParamRef{}, unrun: \"law: type parameters\"}}\n","rule":"A NewP with type parameters is no constructor (planConstructor, tests.go:541): stage 0 lists P's run and draws P from its fields; refused, a run the listing has is judged by no tier.","killers":["compiler/nb2/laws:law:ANoopFunctionFieldIsBuiltAsTheGoRoute"]}
   ]
 }
