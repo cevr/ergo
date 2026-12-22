@@ -1,9 +1,10 @@
 /* ergo_exec_test.c: the driver of ergo_exec.c's Running primitives
    (std exec's Start, its Running and Script's replay; the t row kind
-   running). runtime/v1/exec's TestNativeExecRunningAgreesWithGo builds it
-   under ASan and UBSan with the host driver's sources (the Makefile's
-   HOST_SRCS) and compares each answer with its Go twin's on the same
-   script.
+   running). The Makefile's test-exec-running builds it under ASan and
+   UBSan with the host driver's sources (HOST_SRCS) and compares its
+   answers on testdata/exec-running/script with the ones recorded from the
+   Go twins (testdata/exec-running/want). runtime/v1/exec's
+   TestNativeExecRunningAgreesWithGo compares the two live.
 
    Lines "OP HEX..." on standard input, each argument hex-encoded:
      start ROOT IA GRACE REQ   ergo_exec_start (IA "1" interactive, GRACE

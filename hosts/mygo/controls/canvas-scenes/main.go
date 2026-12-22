@@ -1,6 +1,6 @@
 // Fk-flow is the MyGo-direct control of examples/canvas-scenes (corpus wave
 // FK12c): canvas-scenes's model, paint and script host as
-// examples/canvas-scenes/testdata/control writes them in hand Go (model.go,
+// benchmarks/rivals/go/canvas-scenes/control writes them in hand Go (model.go,
 // copied), and the window on MyGo's own widgets: the scene switch, the
 // buttons and the count as MyGo's Button and Text, the canvas a box whose
 // Draw replays the scene's paint with MyGo's Painter (a rectangle as Fill,

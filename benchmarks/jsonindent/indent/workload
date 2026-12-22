@@ -3,4 +3,4 @@
 unit document
 sizes 20000 120000
 args bench {n}
-control benchmarks/jsonindent/testdata/control
+control benchmarks/rivals/go/jsonindent/control

@@ -1,0 +1,72 @@
+// One file per rule (see prose.ergo): this file is the loader-copies rule.
+// The law that runs the TypeScript loaders of tools/ts
+// (compiler/tsproj/loaders_test.ergo) embeds copies of them, since an
+// embed reads nothing out of its package. A copy that is not its source
+// would judge old code, so the two are one text.
+
+import maps
+import slices
+import strings
+
+let tsLoaderSources = "tools/ts/"
+let tsLoaderCopies = "compiler/tsproj/testdata/loaders/ts/"
+
+// TsLoaderCopyFindings reports each loader of tools/ts (a tracked .mjs file
+// right in it) whose copy under compiler/tsproj/testdata/loaders/ts is
+// missing or has another text, and each copy whose loader is gone, one
+// finding a pair, sorted. read gives a tracked file's text.
+func TsLoaderCopyFindings[R](tracked []string, read func(name string) string needs R) []string needs R {
+	let mut out = []string{}
+	for source in tracked {
+		let name = strings.TrimPrefix(source, tsLoaderSources)
+		if name == source || strings.Contains(name, "/") || !strings.HasSuffix(name, ".mjs") {
+			continue
+		}
+		let copy = tsLoaderCopies + name
+		if !slices.Contains(tracked, copy) {
+			out = out.Append("\(copy) is missing: it is the copy of \(source) that LoadersGiveTheProjection runs; cp \(source) \(copy)")
+		} else if read(source) != read(copy) {
+			out = out.Append("\(copy) is not \(source): LoadersGiveTheProjection would run old code; cp \(source) \(copy)")
+		}
+	}
+	for copy in tracked {
+		let name = strings.TrimPrefix(copy, tsLoaderCopies)
+		if name != copy && !slices.Contains(tracked, tsLoaderSources+name) {
+			out = out.Append("\(copy) is a copy of \(tsLoaderSources + name), which is gone: delete it")
+		}
+	}
+	slices.Sort(out)
+}
+
+// TsLoaderCopiesAreTheirSources: on loaders and equal copies of them there is
+// no finding; a changed copy, a missing copy and a copy whose loader is gone
+// each give exactly one, which names the pair. Another file of tools/ts
+// needs no copy.
+law TsLoaderCopiesAreTheirSources(texts []string, pick uint8, fault uint8) {
+	let n = texts.Len()%4 + 1
+	let at = int(pick) % n
+	let mut files = Map[string, string]{}
+	for i in 0..n {
+		let text = if i < texts.Len() { texts[i] } else { "" }
+		files["tools/ts/l\(i).mjs"] = text
+		files["compiler/tsproj/testdata/loaders/ts/l\(i).mjs"] = text
+	}
+	files["tools/ts/README.md"] = "no loader"
+	let source = "tools/ts/l\(at).mjs"
+	let copy = "compiler/tsproj/testdata/loaders/ts/l\(at).mjs"
+	let kind = fault % uint8(4)
+	if kind == uint8(1) {
+		files[copy] = maps.GetOr(files, copy, "") + "x"
+	}
+	let mut tracked = []string{}
+	for name, _ in files {
+		if !(kind == uint8(2) && name == copy) && !(kind == uint8(3) && name == source) {
+			tracked = tracked.Append(name)
+		}
+	}
+	let got = TsLoaderCopyFindings(tracked, func(name string) string { maps.GetOr(files, name, "") })
+	if kind == uint8(0) {
+		return got.Len() == 0
+	}
+	got.Len() == 1 && strings.Contains(got[0], source) && strings.Contains(got[0], copy)
+}
