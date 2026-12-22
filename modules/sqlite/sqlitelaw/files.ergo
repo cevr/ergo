@@ -7,13 +7,19 @@ import sql
 // Go provider implements it (modules/sqlite/sqlitetest): a law case of the
 // C provider holds c.Foreign and no test folder, so it has nowhere to make
 // a file (the harness row of the C provider follows).
-type Files {
+type Files[D] {
 	// NewPath is a path for a new database in a new folder of its own.
 	NewPath() string fails sql.Other,
 
 	// OpenPath opens the database at path with settings s (foreign keys on
 	// and synchronous NORMAL, as the default options).
-	OpenPath(path string, s Settings) Opened fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other,
+	OpenPath(path string, s Settings) D fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other,
+
+	// View is the sql.DB that d's statements run on: read-only when s was.
+	View(d D) sql.DB,
+
+	// Shutdown closes d.
+	Shutdown(d D) fails sql.Closed | sql.Other,
 
 	// DropPath removes the folder NewPath made for path and all in it.
 	DropPath(path string),
@@ -29,8 +35,8 @@ type Files {
 			DropPath(path)
 			return false
 		}
-		let ok = statementsPragma(o.DB, "journal_mode", sql.Text{if wal { "wal" } else { "delete" }}) && statementsPragma(o.DB, "busy_timeout", sql.Int{int64(ms)}) && statementsPragma(o.DB, "foreign_keys", sql.Int{1}) && statementsPragma(o.DB, "synchronous", sql.Int{1})
-		o.Closing.Shutdown() catch { case sql.Closed | sql.Other: }
+		let ok = statementsPragma(View(o), "journal_mode", sql.Text{if wal { "wal" } else { "delete" }}) && statementsPragma(View(o), "busy_timeout", sql.Int{int64(ms)}) && statementsPragma(View(o), "foreign_keys", sql.Int{1}) && statementsPragma(View(o), "synchronous", sql.Int{1})
+		Shutdown(o) catch { case sql.Closed | sql.Other: }
 		DropPath(path)
 		ok
 	},
@@ -49,13 +55,13 @@ type Files {
 		}
 		let b = OpenPath(path, s) catch {
 		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-			a.Closing.Shutdown() catch { case sql.Closed | sql.Other: }
+			Shutdown(a) catch { case sql.Closed | sql.Other: }
 			DropPath(path)
 			return false
 		}
-		let ok = filesBusy(a.DB, b.DB)
-		b.Closing.Shutdown() catch { case sql.Closed | sql.Other: }
-		a.Closing.Shutdown() catch { case sql.Closed | sql.Other: }
+		let ok = filesBusy(View(a), View(b))
+		Shutdown(b) catch { case sql.Closed | sql.Other: }
+		Shutdown(a) catch { case sql.Closed | sql.Other: }
 		DropPath(path)
 		ok
 	},
@@ -72,13 +78,13 @@ type Files {
 		}
 		let r = OpenPath(path, Settings{WAL: true, BusyTimeoutMs: 0, ReadOnly: true}) catch {
 		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-			a.Closing.Shutdown() catch { case sql.Closed | sql.Other: }
+			Shutdown(a) catch { case sql.Closed | sql.Other: }
 			DropPath(path)
 			return false
 		}
-		let ok = filesDeferred(a.DB, r.DB)
-		r.Closing.Shutdown() catch { case sql.Closed | sql.Other: }
-		a.Closing.Shutdown() catch { case sql.Closed | sql.Other: }
+		let ok = filesDeferred(View(a), View(r))
+		Shutdown(r) catch { case sql.Closed | sql.Other: }
+		Shutdown(a) catch { case sql.Closed | sql.Other: }
 		DropPath(path)
 		ok
 	},
@@ -101,13 +107,13 @@ type Files {
 		}
 		let r = OpenPath(path, Settings{..s, ReadOnly: true}) catch {
 		case sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other:
-			w.Closing.Shutdown() catch { case sql.Closed | sql.Other: }
+			Shutdown(w) catch { case sql.Closed | sql.Other: }
 			DropPath(path)
 			return false
 		}
-		let ok = filesFailedCommit(w.DB, r.DB)
-		r.Closing.Shutdown() catch { case sql.Closed | sql.Other: }
-		w.Closing.Shutdown() catch { case sql.Closed | sql.Other: }
+		let ok = filesFailedCommit(View(w), View(r))
+		Shutdown(r) catch { case sql.Closed | sql.Other: }
+		Shutdown(w) catch { case sql.Closed | sql.Other: }
 		DropPath(path)
 		ok
 	},

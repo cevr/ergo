@@ -33,6 +33,7 @@ import fs
 import hex
 import io
 import maps
+import option
 import os
 import strconv
 import strings
@@ -47,7 +48,7 @@ func main() fails os.Exit needs os.Ambient {
 		os.Process.Getwd() catch { case os.NoWorkdir: "." }
 	}
 	let home = with context { os.Process: proc, os.Self: proc } {
-		Home{Env: os.Process.Environ(), Exe: os.Self.Executable() catch { case os.NoDir: "" }, StdFlag: ""}
+		Home{Env: os.Process.Environ(), Exe: os.Self.Executable() catch { case os.NoDir: "" }, StdFlag: "", Host: os.Current()}
 	}
 	let host = fs.NewHost()
 	let code = with context {
@@ -75,7 +76,8 @@ func main() fails os.Exit needs os.Ambient {
 // Home is where a run looks for std besides the folders above its work
 // directory: the --std flag it was given, its environment (ERGO_STD) and
 // its own executable, beside which an installed std sits (stdroot.Find).
-type Home { Env Map[string, string], Exe string, StdFlag string }
+// Host is the platform the run is on (main gives os.Current()).
+type Home { Env Map[string, string], Exe string, StdFlag string, Host os.Platform }
 
 // Run is ergo-nb2 with args (the command first) in workDir, finding std
 // from home: its exit status.
@@ -518,6 +520,24 @@ func nb2CompilerID(exe string, cacheRoot string) string needs fs.Files | fs.Writ
 	id
 }
 
+// nb2CachedPlatform is the one platform the package cache's images are for:
+// backend.BuildCached emits linux/amd64 whatever Target its key names. A
+// build for any other platform goes to backend.Backend, uncached.
+let nb2CachedPlatform = "linux/amd64"
+
+// nb2DefaultPlatform is the platform build targets on host: the host's own,
+// as ergo build's default is. A host the native route has no Target for
+// (emit.TargetOf) is refused by name, never built as another platform.
+func nb2DefaultPlatform(host os.Platform) string fails Unchecked {
+	let p = host.OS + "/" + host.Arch
+	match emit.TargetOf(p) {
+	case option.Some:
+		p
+	case option.None:
+		Unchecked{Message: "no default platform for host " + strconv.Quote(p) + ": the native route builds linux/amd64, linux/arm64 and darwin/arm64", Code: 1}
+	}
+}
+
 func runBuild(args []string, workDir string, home Home) int needs fs.Files | fs.Writes | fs.Entries | fs.Scans | io.Stdout | io.Stderr | backend.Backend | modcheck.Expander {
 	let mut out = ""
 	let mut fresh = false
@@ -543,10 +563,15 @@ func runBuild(args []string, workDir string, home Home) int needs fs.Files | fs.
 	if targets.Len() > 1 {
 		return usage()
 	}
-	let cacheRoot = if fresh { "" } else { nb2CacheRoot(home.Env) }
+	let platform = nb2DefaultPlatform(home.Host) catch {
+	case Unchecked as u:
+		io.Stderr.Eprintln("ergo-nb2 build: " + u.Message)
+		return u.Code
+	}
+	let cacheRoot = if fresh || platform != nb2CachedPlatform { "" } else { nb2CacheRoot(home.Env) }
 	let compilerID = if cacheRoot != "" { nb2CompilerID(home.Exe, cacheRoot) } else { "" }
 	if cacheRoot != "" && compilerID != "" {
-		let res = pkgcacheBuild(targets, workDir, home, cacheRoot, compilerID, "linux/amd64", false, nb2CacheMaxBytes(home.Env)) catch {
+		let res = pkgcacheBuild(targets, workDir, home, cacheRoot, compilerID, platform, false, nb2CacheMaxBytes(home.Env)) catch {
 		case Unchecked as u:
 			io.Stderr.Eprintln("ergo-nb2 build: " + u.Message)
 			return u.Code

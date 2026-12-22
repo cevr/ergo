@@ -1,0 +1,38 @@
+{
+  "about": "examples/infra's mutants: the stack of package site, and what the two hosts wire; each is killed by the test, the law or the case its killers name.",
+  "mutants": [
+    {
+      "name": "site-page-outside-its-directory",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "examples/infra/site/site.ergo",
+      "from": "Dir: \"public\", Name: \"index.html\"",
+      "to": "Dir: \".\", Name: \"index.html\"",
+      "rule": "The page is in the site's directory.",
+      "killers": [
+        "examples/infra/site:SiteAppliesAndGoes"
+      ]
+    },
+    {
+      "name": "infra-mcp-serves-no-tool",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "examples/infra/cmd/infra-mcp/main.ergo",
+      "from": "Tools: apimcp.Tools()",
+      "to": "Tools: []mcp.Tool{}",
+      "rule": "The server lists every operation of the Api as a tool.",
+      "killers": [
+        "examples/infra/cmd/infra-mcp:law:ToolsAnswerAsTheApi"
+      ]
+    },
+    {
+      "name": "infra-drops-its-arguments",
+      "origin": "wf10 MODULE-INFRA-API",
+      "file": "examples/infra/cmd/infra/main.ergo",
+      "from": "apicli.Run(proc.Args(), policy())",
+      "to": "apicli.Run([]string{}, policy())",
+      "rule": "The binary runs the command line it is given.",
+      "killers": [
+        "examples/infra:case:plan"
+      ]
+    }
+  ]
+}

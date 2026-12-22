@@ -1,0 +1,98 @@
+// The test file of package api binds Api to the Engine over files in memory
+// (types.md, Laws 10): in.png, a 5 by 3 image, and bad.png, its signature
+// and header alone.
+
+import fs
+import fstest
+import github.com/cevr/ergo/modules/image/png
+import github.com/cevr/ergo/modules/image/raster
+import github.com/cevr/ergo/modules/image/resize
+import slices
+
+// drawn is a w by h image of the layout and depth k picks, its samples
+// from fill.
+func drawn(w int, h int, k int, fill []byte) raster.Image {
+	let l = raster.LayoutOf(k)
+	let d = if small(k/4, 2) == 0 { raster.Bits8 } else { raster.Bits16 }
+	let n = raster.Size(w, h, l, d)
+	let mut pix = slices.WithCapacity[byte](n)
+	for i in 0..n {
+		pix = pix.Append(if fill.Len() == 0 { byte(i * 37 & 0xff) } else { fill[i%fill.Len()] ^ byte(i*7&0xff) })
+	}
+	raster.Image{Width: w, Height: h, Layout: l, Depth: d, Pix: pix}
+}
+
+// disk is files in memory: img as in.png, and in.png's first 33 bytes as
+// bad.png.
+func disk(img raster.Image) fstest.Memory {
+	let data = png.Write(img, png.DefaultOptions()) catch {
+	case raster.BadBuffer:
+		[]byte{}
+	}
+	fstest.MemoryWith(Map[string, string]{"in.png": data.Text(), "bad.png": data[0:33].Text()}) catch {
+	case fstest.BadFixture:
+		fstest.NewMemory()
+	}
+}
+
+func over(m fstest.Memory) Engine {
+	with context { fs.Files: m, fs.Writes: m } { New() }
+}
+
+// pixels is the image in the file path of m, or a 0 by 0 one.
+func pixels(m fstest.Memory, path string) raster.Image {
+	let none = raster.Image{Width: 0, Height: 0, Layout: raster.Gray, Depth: raster.Bits8, Pix: []byte{}}
+	let text = m.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return none
+	}
+	png.Read(text.Bytes(), raster.DefaultLimits()) catch {
+	case png.NotPNG, png.BadHeader, png.BadChunk, png.BadCRC, png.MissingChunk, png.BadPalette, png.BadFilter, png.BadData, png.Short, raster.TooLarge:
+		none
+	}
+}
+
+let reference = context { Api: over(disk(drawn(5, 3, 3, []byte{}))) }
+
+// PixelsAreThePackages: the file Scale, Turn or Crop writes holds, pixel for
+// pixel, what resize.Resize, raster.RotateTurn or raster.CropRect makes of
+// the source's image, whatever its layout and depth, and the source file is
+// left as it was.
+law PixelsAreThePackages(w int, h int, k int, fill []byte, op int, a int, b int) {
+	let img = drawn(small(w, 6)+1, small(h, 5)+1, k, fill)
+	let m = disk(img)
+	let e = over(m)
+	let x = small(a, img.Width)
+	let y = small(b, img.Height)
+	let rect = raster.Rect{X: x, Y: y, Width: img.Width - x, Height: img.Height - y}
+	let filter = []resize.Filter{resize.Nearest, resize.Bilinear, resize.CatmullRom}[small(a, 3)]
+	let turn = []raster.Turn{raster.Right, raster.Half, raster.Left}[small(a, 3)]
+	let mut want = img
+	match small(op, 3) {
+	case 0:
+		let _ = e.Scale("in.png", "out.png", Scaling{Width: small(a, 8) + 1, Height: small(b, 8) + 1, Filter: filter}) catch {
+		case _:
+			return false
+		}
+		want = resize.Resize(img, small(a, 8)+1, small(b, 8)+1, filter) catch {
+		case raster.BadBuffer, resize.BadSize, raster.TooLarge:
+			return false
+		}
+	case 1:
+		let _ = e.Turn("in.png", "out.png", Turning{Turn: turn}) catch {
+		case _:
+			return false
+		}
+		want = raster.RotateTurn(img, turn)
+	case _:
+		let _ = e.Crop("in.png", "out.png", rect) catch {
+		case _:
+			return false
+		}
+		want = raster.CropRect(img, rect) catch {
+		case raster.OutOfBounds:
+			return false
+		}
+	}
+	raster.Same(pixels(m, "out.png"), want) && raster.Same(pixels(m, "in.png"), img)
+}

@@ -12,6 +12,8 @@ import exec
 import fs
 import option
 import strings
+import time
+import timeout
 
 // testsandboxPrefix starts the reason of the sandbox's own failure
 // (runtime/v1/exec sandboxReason; std exec's sandboxReason).
@@ -132,7 +134,8 @@ type testsandboxCase {
 	// read yet, the last put back first; Wait gives the exit status and
 	// nothing is read after it; two programs alive at once each read only
 	// their own input; Stop before the end ends the program by a signal
-	// (128 plus its number); a root out of the folder is Denied and
+	// (128 plus its number), and it had not ended before that and has
+	// after (WaitFor's look); a root out of the folder is Denied and
 	// starts nothing.
 	law StartedProgramsKeepTheirRule(k int, text string) {
 		let folder = testsandboxCase.Folder()
@@ -168,7 +171,9 @@ type testsandboxCase {
 			assert got == "line \(key) \(n)\n" && testsandboxStep(&st, held, "ergo_exec_running_wait", []V{IntV(key)}).N == 0
 		}
 		assert testsandboxStep(&st, held, "ergo_exec_start", testsandboxStartArgs("", true, 3, 1, "exec cat", "")).Xs[0].N == 4
+		assert testsandboxStep(&st, held, "ergo_exec_running_exited", []V{IntV(4)}).N == 0
 		assert testsandboxStep(&st, held, "ergo_exec_running_stop", []V{IntV(4)}).N > 128
+		assert testsandboxStep(&st, held, "ergo_exec_running_exited", []V{IntV(4)}).N == 1
 		assert testsandboxStep(&st, held, "ergo_exec_running_next", []V{IntV(4)}).Xs[2].N == 0
 		let outer = folder[0:strings.LastIndex(folder, "/")]
 		let denied = testsandboxStep(&st, held, "ergo_exec_start", testsandboxStartArgs(outer, false, 1, 1, "true", ""))
@@ -243,7 +248,7 @@ type testsandboxRunning { back []exec.Chunk, caller bool, done bool, status int 
 // of the Running it gives.
 func testsandboxIsOp(name string) bool {
 	match name {
-	case "ergo_exec_start" | "ergo_exec_running_next" | "ergo_exec_running_reader" | "ergo_exec_running_unread" | "ergo_exec_running_pid" | "ergo_exec_running_wait" | "ergo_exec_running_stop" | "ergo_exec_running_close" | "ergo_exec_running_write_stdin" | "ergo_exec_running_close_stdin":
+	case "ergo_exec_start" | "ergo_exec_running_next" | "ergo_exec_running_reader" | "ergo_exec_running_unread" | "ergo_exec_running_pid" | "ergo_exec_running_exited" | "ergo_exec_running_wait" | "ergo_exec_running_stop" | "ergo_exec_running_close" | "ergo_exec_running_write_stdin" | "ergo_exec_running_close_stdin":
 		true
 	case _:
 		false
@@ -251,9 +256,7 @@ func testsandboxIsOp(name string) bool {
 }
 
 // testsandboxShape is hostArgShape of a started program's operation: the
-// Running is its key (n); WaitFor's deadline (a second argument of
-// ergo_exec_running_wait, which ergo_exec.c's wait does not read) is not
-// written.
+// Running is its key (n).
 func testsandboxShape(name string) string {
 	match name {
 	case "ergo_exec_start":
@@ -327,6 +330,21 @@ func testsandboxAsk(st mut hostState, sandbox option.Option[exec.Host], op strin
 		answer = HostOp{..none, Ints: []int{key}}
 	case "ergo_exec_running_pid":
 		answer = testsandboxLend(&(*st).procs, key, HostOp{..none, Ints: []int{0}}, func(p exec.Running) HostOp { HostOp{..none, Ints: []int{p.Pid()}} })
+	case "ergo_exec_running_exited":
+		// WaitFor with no span left is exec's one look that waits for
+		// nothing; std/exec's WaitFor, the operation's one caller, waits
+		// next, so what an ended program left unread is dropped either way.
+		let over = r.done || testsandboxLend(&(*st).procs, key, HostOp{..none, Ints: []int{1}}, func(p exec.Running) HostOp {
+			let ended = with context { time.Scheduler: time.NewManual(0) } {
+				let _ = exec.WaitFor(p, 0s) catch {
+				case timeout.Expired:
+					return HostOp{..none, Ints: []int{0}}
+				}
+				1
+			}
+			HostOp{..none, Ints: []int{ended}}
+		}).Ints[0] == 1
+		answer = HostOp{..none, Ints: []int{if over { 1 } else { 0 }}}
 	case "ergo_exec_running_next":
 		answer = HostOp{..none, Ints: []int{0, 0}}
 		if !r.done && r.caller {
