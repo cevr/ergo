@@ -739,7 +739,7 @@ func runBoundEnds(lane int, declared bool) bool fails UnitFailed | fs.NotFound |
 		case memory.UnitReady | memory.UnitBlocked | memory.UnitCheckFailed:
 			false
 		}
-		let holds = lane == 0 || (runBoundSame(git.commits.Get()[1].Files, want) && git.commits.Get().Len() == 2)
+		let holds = lane == 0 || (git.commits.Get().Len() == 2 && runBoundSame(git.commits.Get()[1].Files, want))
 		said && onceMore && holds && commitsAtCheck.Get() == made && turns.Get() == 1
 	}
 }
