@@ -1,0 +1,1070 @@
+// Which member-law runs a package has, decided once over the checked
+// program: the evaluator's runner (compiler/testexec, ListedStore) and the
+// native one (compiler/nb2/laws) both list from ListObligations, so
+// neither decides from syntax what the checker's types say (an alias, an
+// imported type, a generic instance).
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+import utf8
+
+// MemberRun is one run of a member law: the law Law of the operation type
+// Owner that the package LawPkg declares, for the provider type Provider
+// of the package under test, or under its named context Context, "" for a
+// run "for Provider"; under a context Provider is the package's type it
+// builds, "" for another. The law is declared by Decl of file File of the
+// program's package Unit.
+type MemberRun { LawPkg string, Owner string, Law string, Provider string, Context string, Unit int, File int, Decl dense.ID[syntax.Node] }
+
+// Obligation is one member-law run of a package: listed, or left out of
+// the package's runs for a reason.
+type Obligation = Listed | Unlisted
+
+// Listed is a run the package has: a case can build its provider.
+type Listed { Run MemberRun }
+
+// Unlisted is a run the package does not have, and why.
+type Unlisted { Run MemberRun, Why UnlistedReason }
+
+// UnlistedReason is why a run is not the package's: one under a named
+// context because of what the context needs; one "for P" because no case
+// builds a P, and either a named context of the package does, so the run under it
+// is P's run (stage 0's builtByContext, lawcontexts.go:235), or none does
+// (stage 0's reportUnfedProviders, laws.go:937).
+type UnlistedReason = BuiltUnderContext | BuiltOnlyByConstructor | HasNoGenerator | ContextNeeds
+
+// BuiltUnderContext: the named context Context builds the provider.
+type BuiltUnderContext { Context string }
+
+// BuiltOnlyByConstructor: the provider has a field private to its package,
+// and Constructor, a function that returns one, is what a case cannot call,
+// for each reason of How (stage 0's builtOnlyBy, laws.go:850).
+type BuiltOnlyByConstructor { Constructor string, How []Uncallable }
+
+// HasNoGenerator: the provider is drawn from its fields, and Cause is what
+// it holds that no case draws (stage 0's ungeneratableFrom, tests.go:335).
+type HasNoGenerator { Cause Undrawn }
+
+// ContextNeeds: the run is under the named context Context, whose needs row
+// lists Row, which no law case provides (stage 0's skip line,
+// contextneeds.go).
+type ContextNeeds { Context string, Row string }
+
+// Uncallable is why a case cannot call a constructor: its fails row, its
+// needs row, a parameter with no generator, or its name, which is not Want,
+// the one name a case calls.
+type Uncallable = FailsRow | NeedsRow | TakesUndrawn | OtherName
+
+type FailsRow { Row string }
+
+type NeedsRow { Row string }
+
+type TakesUndrawn { Cause Undrawn }
+
+type OtherName { Want string }
+
+// Undrawn is what no case draws, each naming the type: an operation type
+// with no builder, or with several; a function type other than func(); a
+// record with a field private to another package; a machine; a borrow; a
+// type whose constructor takes a value that holds one; and a type with no
+// finite value (its one builder wraps a value of it).
+type Undrawn =
+	| NoBuilder{Type string}
+	| SeveralBuilders{Type string, Builders []string}
+	| FunctionValue{Type string}
+	| PrivateFields{Type string}
+	| MachineValue{Type string}
+	| Borrow{Type string}
+	| ConstructorCycle{Type string}
+	| NoFiniteValue{Type string}
+
+// UndrawnText is the cause u in one line, as a runner prints it.
+func UndrawnText(u Undrawn) string {
+	match u {
+	case NoBuilder as x:
+		"\(x.Type) is an operation type with no builder"
+	case SeveralBuilders as x:
+		"\(x.Type) is an operation type with more than one builder (\(strings.Join(x.Builders, ", ")))"
+	case FunctionValue as x:
+		"\(x.Type) is a function type"
+	case PrivateFields as x:
+		"\(x.Type) has an unexported field, so only its package builds it"
+	case MachineValue as x:
+		"\(x.Type) is a machine"
+	case Borrow as x:
+		"\(x.Type) is a borrow"
+	case ConstructorCycle as x:
+		"\(x.Type)'s constructor takes a value that holds a \(x.Type)"
+	case NoFiniteValue as x:
+		"\(x.Type) has no finite value"
+	}
+}
+
+// UnlistedText is the reason w in one line, for the provider p.
+func UnlistedText(p string, w UnlistedReason) string {
+	match w {
+	case BuiltUnderContext as c:
+		"the named context \(c.Context) builds \(p)"
+	case BuiltOnlyByConstructor as b:
+		let how = slices.Transform(b.How, func(u Uncallable) string {
+			match u {
+			case FailsRow as r:
+				"fails \(r.Row)"
+			case NeedsRow as r:
+				"needs \(r.Row)"
+			case TakesUndrawn as t:
+				"takes a value a case cannot draw (\(UndrawnText(t.Cause)))"
+			case OtherName as o:
+				"is not named \(o.Want)"
+			}
+		})
+		"\(p) is built only by its constructor \(b.Constructor), which \(strings.Join(how, " and "))"
+	case HasNoGenerator as g:
+		"its values have no generator: \(UndrawnText(g.Cause))"
+	case ContextNeeds as c:
+		"context \(c.Context) needs \(c.Row), which a law case does not provide"
+	}
+}
+
+// ConstructorName is the name of the constructor of the type name, as the
+// checker names it (syntax.ConstructorName,
+// internal/stage0/syntax/refine.go:92): NewP for P, newP for p, newÉ for é.
+func ConstructorName(name string) string {
+	let first = utf8.DecodeRuneInString(name)
+	if utf8.IsUpper(first.Rune) {
+		return "New" + name
+	}
+	"new" + strings.ToUpper(name[0:first.Size]) + name[first.Size:]
+}
+
+// obligationsWorld is what the listing of one package reads: the program,
+// the unit of each path (the first), and the units the package reaches by
+// its imports (stage 0's lawClosures), whose builders it sees.
+type obligationsWorld { prog Program, at Map[string, int], sees []int }
+
+// obligationsRole is an operation type: the unit that declares it and its
+// declaration there.
+type obligationsRole { unit int, decl int }
+
+// obligationsClaim is one operation type a declared type provides: the
+// type's name, whether it has type parameters, and the operation type,
+// named in its implements clause or embedded by one that is.
+type obligationsClaim { provider string, generic bool, role obligationsRole }
+
+// obligationsBinding is one entry of a named context: the context, the
+// operation type its key names, the name of the package's type its value
+// is ("" for another type), and what the context needs that no case has.
+type obligationsBinding { ctx string, role obligationsRole, provided string, lacks []string }
+
+// obligationsType is the type t of the pool s of a unit, with what its
+// type parameters stand for.
+type obligationsType { unit int, s store.Store, t dense.ID[store.TKey], args []obligationsType }
+
+// obligationsPath is the types a value on the way to this one must hold
+// (must: meeting one again is a value with no end), and the types whose
+// constructor is being read (building).
+type obligationsPath { must []string, building []string }
+
+// ListObligations is the member-law runs of the package at unit of p, by
+// the checker's types: each provider the package declares, with each law of
+// each operation type it provides (named, embedded, imported or reached
+// through an alias), and each law under each named context that binds its
+// operation type. A provider with type parameters has runs only of an
+// operation type that mentions Self (stage 0's lawProvider and
+// claimBindings). A law that is claimed by a function's implements clause
+// is no run of a declared type: discovery lists it by its receiver.
+func ListObligations(p Program, unit int) []Obligation {
+	let w = obligationsWorldOf(p, unit)
+	let claims = w.obligationsClaims(unit)
+	let binds = w.obligationsBindings(unit)
+	let mut out = []Obligation{}
+	let mut why = Map[string, []UnlistedReason]{}
+	let mut roles = []obligationsRole{}
+	for r in slices.Transform(claims, func(c obligationsClaim) obligationsRole { c.role }).Concat(slices.Transform(binds, func(b obligationsBinding) obligationsRole { b.role })) {
+		if !slices.Contains(roles, r) {
+			roles = roles.Append(r)
+		}
+	}
+	for r in roles {
+		let d = p.Loaded[r.unit]
+		let role = d.K.Roles[r.decl]
+		let claimed = types.ConstraintOnlyRole(role)
+		for ml in obligationsLaws(d, r.decl) {
+			let run = MemberRun{LawPkg: d.Path, Owner: role.Name, Law: ml.name, Provider: "", Context: "", Unit: r.unit, File: ml.file, Decl: ml.decl}
+			for c in claims {
+				if c.role != r || (c.generic && !claimed) {
+					continue
+				}
+				let own = MemberRun{..run, Provider: c.provider}
+				if c.generic || (claimed && !ml.takesSelf) {
+					out = out.Append(Listed{Run: own})
+					continue
+				}
+				if why.Get(c.provider) == option.None {
+					why[c.provider] = w.obligationsUnbuilt(unit, c.provider)
+				}
+				let unbuilt = match why.Get(c.provider) {
+				case option.Some as x:
+					x.Value
+				case option.None:
+					[]UnlistedReason{}
+				}
+				if unbuilt.Len() == 0 {
+					out = out.Append(Listed{Run: own})
+					continue
+				}
+				let mut reason = unbuilt[0]
+				for b in binds {
+					if b.role == r && b.lacks.Len() == 0 && b.provided == c.provider {
+						reason = BuiltUnderContext{Context: b.ctx}
+						break
+					}
+				}
+				out = out.Append(Unlisted{Run: own, Why: reason})
+			}
+			if claimed {
+				continue
+			}
+			for b in binds {
+				if b.role != r {
+					continue
+				}
+				let own = MemberRun{..run, Provider: b.provided, Context: b.ctx}
+				out = out.Append(if b.lacks.Len() == 0 { Listed{Run: own} } else { Unlisted{Run: own, Why: ContextNeeds{Context: b.ctx, Row: strings.Join(b.lacks, ", ")}} })
+			}
+		}
+	}
+	out
+}
+
+func obligationsWorldOf(p Program, unit int) obligationsWorld {
+	let mut at = Map[string, int]{}
+	for i, d in p.Loaded {
+		if at.Get(d.Path) == option.None {
+			at[d.Path] = i
+		}
+	}
+	let mut sees = []int{unit}
+	let mut i = 0
+	for i < sees.Len() {
+		for path in typingPaths(p.Loaded[sees[i]].Path, store.ImportPaths(p.Loaded[sees[i]].S)) {
+			match at.Get(path) {
+			case option.Some as q:
+				if !slices.Contains(sees, q.Value) {
+					sees = sees.Append(q.Value)
+				}
+			case option.None:
+			}
+		}
+		i = i + 1
+	}
+	obligationsWorld{prog: p, at: at, sees: sees}
+}
+
+// obligationsLaw is a member law: its name, its declaration, and whether it
+// takes a Self.
+type obligationsLaw { name string, file int, decl dense.ID[syntax.Node], takesSelf bool }
+
+// obligationsLaws is the member laws the operation type decl of d declares.
+func obligationsLaws(d expr.Dep, decl int) []obligationsLaw {
+	let mut out = []obligationsLaw{}
+	for f in d.K.Fns {
+		if !expr.IsOwn(f) || d.K.Parsed[f.File].Failed || syntax.KindOf(d.K.Parsed[f.File].Tree, f.Decl) != syntax.KLawDecl {
+			continue
+		}
+		let owner = match dense.Unpack(f.SelfRole) {
+		case option.Some as sr:
+			types.Nominal(d.S, sr.Value)
+		case option.None:
+			continue
+		}
+		match owner {
+		case option.Some as o:
+			if o.Value.Import != uint32(0) || int(o.Value.Decl) != decl {
+				continue
+			}
+		case option.None:
+			continue
+		}
+		let mut takes = false
+		if store.KindOfType(d.S, f.Sig) == store.KSig {
+			let ops = store.OperandsOf(d.S, f.Sig)
+			for i in 0..(ops.Len() - 3) {
+				takes = takes || store.TypeHasSelf(d.S, ops[i])
+			}
+		}
+		out = out.Append(obligationsLaw{name: types.NameText(d.K.Parsed[f.File], f.Name), file: f.File, decl: f.Decl, takesSelf: takes})
+	}
+	out
+}
+
+// obligationsRoleAt is the operation type t of unit's pool names.
+func obligationsRoleAt(w obligationsWorld, unit int, s store.Store, t dense.ID[store.TKey]) option.Option[obligationsRole] {
+	match types.Nominal(s, t) {
+	case option.Some as o:
+		let mut at = unit
+		if o.Value.Import != uint32(0) {
+			let ifs = w.prog.Loaded[unit].K.Ifaces
+			if int(o.Value.Import) > ifs.Len() {
+				return option.None
+			}
+			match w.at.Get(ifs[int(o.Value.Import)-1].Path) {
+			case option.Some as q:
+				at = q.Value
+			case option.None:
+				return option.None
+			}
+		}
+		let roles = w.prog.Loaded[at].K.Roles
+		let decl = int(o.Value.Decl)
+		if decl >= roles.Len() || roles[decl].Name == "" {
+			return option.None
+		}
+		option.Some{Value: obligationsRole{unit: at, decl: decl}}
+	case option.None:
+		option.None
+	}
+}
+
+// obligationsClaims is what each type the package at unit declares
+// provides: the operation types its implements clause names and those they
+// embed, at any depth (stage 0's declaredOps), each once.
+func obligationsClaims(w obligationsWorld, unit int) []obligationsClaim {
+	let d = w.prog.Loaded[unit]
+	let mut out = []obligationsClaim{}
+	for file, p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, dn)
+			let name = types.NameText(p, td.Name)
+			let generic = dense.Unpack(td.TypeParams) != option.None
+			let mut todo = []obligationsRole{}
+			for j in 0..syntax.Len(td.Implements) {
+				let x = syntax.Item(p.Tree, td.Implements, j)
+				for c in d.K.Claims {
+					if c.File == file && c.At == x {
+						match w.obligationsRoleAt(unit, d.S, c.T) {
+						case option.Some as r:
+							todo = todo.Append(r.Value)
+						case option.None:
+						}
+					}
+				}
+			}
+			let mut i = 0
+			for i < todo.Len() {
+				let r = todo[i]
+				i = i + 1
+				if slices.Contains(todo[0:i-1], r) {
+					continue
+				}
+				out = out.Append(obligationsClaim{provider: name, generic: generic, role: r})
+				let from = w.prog.Loaded[r.unit]
+				for inc in from.K.Roles[r.decl].Includes {
+					match w.obligationsRoleAt(r.unit, from.S, inc) {
+					case option.Some as sub:
+						todo = todo.Append(sub.Value)
+					case option.None:
+					}
+				}
+			}
+		}
+	}
+	out
+}
+
+// obligationsBindings is the entries of the package's named contexts, the
+// contexts in name order; an entry that replaces another binds nothing.
+func obligationsBindings(w obligationsWorld, unit int) []obligationsBinding {
+	let d = w.prog.Loaded[unit]
+	let mut out = []obligationsBinding{}
+	let mut typed option.Option[Typed] = option.None
+	let mut s = d.S
+	for file, p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, dn) != syntax.KContextDecl {
+				continue
+			}
+			let cd = syntax.ContextDeclOf(p.Tree, dn)
+			if syntax.KindOf(p.Tree, cd.Body) != syntax.KContextBody {
+				continue
+			}
+			let name = types.NameText(p, cd.Name)
+			let env = types.NewEnv(s, d.K.Parsed, p, []string{}, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
+			let lacks = obligationsCaseLacks(p, cd.Needs)
+			let entries = syntax.ContextBodyOf(p.Tree, cd.Body).Entries
+			for j in 0..syntax.Len(entries) {
+				let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, entries, j))
+				if e.Replace >= 0 {
+					continue
+				}
+				let mut keys = []dense.ID[syntax.Node]{e.Key}
+				for i in 0..syntax.Len(e.Keys) {
+					keys = keys.Append(syntax.Item(p.Tree, e.Keys, i))
+				}
+				for key in keys {
+					let t = types.Resolve(&s, env, key)
+					let role = match w.obligationsRoleAt(unit, s, t) {
+					case option.Some as r:
+						r.Value
+					case option.None:
+						continue
+					}
+					if slices.Any(out, func(b obligationsBinding) bool { b.ctx == name && b.role == role }) {
+						continue
+					}
+					let provided = match dense.Unpack(e.Value) {
+					case option.Some as v:
+						let ty = match typed {
+						case option.Some as have:
+							have.Value
+						case option.None:
+							let made = TypeAt(w.prog, unit)
+							typed = option.Some{Value: made}
+							made
+						}
+						obligationsProvided(ty, file, v.Value)
+					case option.None:
+						""
+					}
+					out = out.Append(obligationsBinding{ctx: name, role: role, provided: provided, lacks: lacks})
+				}
+			}
+		}
+	}
+	slices.SortFunc(out, func(a obligationsBinding, b obligationsBinding) int { strings.Compare(a.ctx, b.ctx) })
+}
+
+// obligationsCaseLacks is the capabilities the needs clause of a named
+// context lists that no law case provides (stage 0's lawCaseProvides,
+// contextneeds.go:90): each but TestAmbient, TestLoopback and go.Foreign.
+func obligationsCaseLacks(p syntax.Parsed, row dense.Opt[syntax.Node]) []string {
+	let mut out = []string{}
+	match dense.Unpack(row) {
+	case option.Some as n:
+		if syntax.KindOf(p.Tree, n.Value) != syntax.KNeedsClause {
+			return out
+		}
+		let names = syntax.NeedsClauseOf(p.Tree, n.Value).Names
+		for i in 0..syntax.Len(names) {
+			let x = syntax.Item(p.Tree, names, i)
+			let text = syntax.SourceOf(p)[syntax.NodePos(p, x):syntax.NodeEnd(p, x)]
+			if !slices.Contains([]string{"TestAmbient", "TestLoopback", "Foreign"}, strings.AfterLast(text, ".")) {
+				out = out.Append(text)
+			}
+		}
+	case option.None:
+	}
+	out
+}
+
+// obligationsProvided is the name of the package's own type the checker
+// gives the expression n of file, "" for any other type.
+func obligationsProvided(d Typed, file int, n dense.ID[syntax.Node]) string {
+	let at = bind.PNodeOf(d.K.Ps, file, n)
+	for e in d.T.Entries {
+		if e.At == at {
+			return obligationsLocal(d.S, e.T)
+		}
+	}
+	""
+}
+
+// obligationsLocal is the name of the type t when it is a declared type of
+// its pool's package with no type parameters, under any ownership wrapper;
+// "" for any other type.
+func obligationsLocal(s store.Store, t dense.ID[store.TKey]) string {
+	let u = obligationsBare(s, t)
+	if store.KindOfType(s, u) == store.KNamed { store.TypeNameText(s, store.ArgOf(s, u)) } else { "" }
+}
+
+// obligationsBare is t under its ownership and entry wrappers.
+func obligationsBare(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let mut u = t
+	for store.KindOfType(s, u) == store.KOwn || store.KindOfType(s, u) == store.KEntry {
+		u = store.OperandsOf(s, u)[0]
+	}
+	u
+}
+
+// obligationsFunc is a function of a package as the listing reads it: its
+// name, its parameters' types, its one result, its rows and the count of
+// its type parameters.
+type obligationsFunc { name string, params []dense.ID[store.TKey], result dense.ID[store.TKey], errs []dense.ID[store.TKey], uses []dense.ID[store.TKey], tparams int }
+
+// obligationsFuncs is the functions the package d declares.
+func obligationsFuncs(d expr.Dep) []obligationsFunc {
+	let mut out = []obligationsFunc{}
+	for f in d.K.Fns {
+		if !expr.IsOwn(f) || f.SelfArity > 0 || d.K.Parsed[f.File].Failed || syntax.KindOf(d.K.Parsed[f.File].Tree, f.Decl) != syntax.KFuncDecl || store.KindOfType(d.S, f.Sig) != store.KSig {
+			continue
+		}
+		let ops = store.OperandsOf(d.S, f.Sig)
+		let n = ops.Len() - 3
+		if n < 0 {
+			continue
+		}
+		out = out.Append(obligationsFunc{name: types.NameText(d.K.Parsed[f.File], f.Name), params: ops[0:n], result: ops[n], errs: obligationsRow(d.S, ops[n+1]), uses: obligationsRow(d.S, ops[n+2]), tparams: f.Params.Len()})
+	}
+	out
+}
+
+// obligationsRow is the members of the row t.
+func obligationsRow(s store.Store, t dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	if store.KindOfType(s, t) == store.KRow { store.OperandsOf(s, t) } else { []dense.ID[store.TKey]{} }
+}
+
+// obligationsText is the type t of unit as a diagnostic writes it.
+func obligationsText(w obligationsWorld, unit int, s store.Store, t dense.ID[store.TKey]) string {
+	let k = w.prog.Loaded[unit].K
+	types.Text(s, types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: strings.AfterLast(w.prog.Loaded[unit].Path, "/"), Deps: k.Ifaces}, t)
+}
+
+// obligationsRowText is the row ts of unit as its declaration writes it.
+func obligationsRowText(w obligationsWorld, unit int, ts []dense.ID[store.TKey]) string {
+	strings.Join(slices.Transform(ts, func(t dense.ID[store.TKey]) string { w.obligationsText(unit, w.prog.Loaded[unit].S, t) }), " | ")
+}
+
+// obligationsForeignOnly reports whether the needs row ts is go.Foreign
+// alone, which the harness of a law case holds (stage 0's nativeConstructor).
+func obligationsForeignOnly(w obligationsWorld, unit int, ts []dense.ID[store.TKey]) bool {
+	ts.Len() == 1 && strings.HasSuffix(w.obligationsText(unit, w.prog.Loaded[unit].S, ts[0]), "go.Foreign")
+}
+
+// obligationsUnbuilt is why no case of a law builds a value of the type
+// name of unit, none when one can: by its constructor New<name>, or, when
+// it has no field private to its package or no function that makes one, from
+// its fields (stage 0's lawProvider, laws.go:735).
+func obligationsUnbuilt(w obligationsWorld, unit int, name string) []UnlistedReason {
+	let d = w.prog.Loaded[unit]
+	if w.obligationsConstructed(unit, name, []string{}, true) {
+		return []UnlistedReason{}
+	}
+	if obligationsHasPrivate(d, name) {
+		for f in obligationsFuncs(d) {
+			if f.tparams > 0 || obligationsLocal(d.S, f.result) != name || slices.Any(f.params, func(t dense.ID[store.TKey]) bool { obligationsTakes(d.S, t, name) }) {
+				continue
+			}
+			let mut how = []Uncallable{}
+			if f.errs.Len() > 0 {
+				how = how.Append(FailsRow{Row: w.obligationsRowText(unit, f.errs)})
+			}
+			if f.uses.Len() > 0 {
+				how = how.Append(NeedsRow{Row: w.obligationsRowText(unit, f.uses)})
+			}
+			if how.Len() == 0 {
+				let path = obligationsPath{must: []string{}, building: []string{"\(unit)|\(name)"}}
+				match w.obligationsUndrawnOf(obligationsType{unit: unit, s: d.S, t: f.result, args: []obligationsType{}}, f.params, unit, path) {
+				case option.Some as c:
+					how = how.Append(TakesUndrawn{Cause: c.Value})
+				case option.None:
+					how = how.Append(OtherName{Want: ConstructorName(name)})
+				}
+			}
+			return []UnlistedReason{BuiltOnlyByConstructor{Constructor: f.name, How: how}}
+		}
+	}
+	let mut s = d.S
+	let t = match store.Lookup(s, name) {
+	case option.Some as id:
+		store.TNamed(&s, id.Value)
+	case option.None:
+		return []UnlistedReason{}
+	}
+	match w.obligationsUndrawn(obligationsType{unit: unit, s: s, t: t, args: []obligationsType{}}, unit, obligationsPath{must: []string{}, building: []string{}}) {
+	case option.Some as c:
+		[]UnlistedReason{HasNoGenerator{Cause: c.Value}}
+	case option.None:
+		[]UnlistedReason{}
+	}
+}
+
+// obligationsTakes reports whether t is the package's type name or a borrow
+// of one: a function that takes one makes one from another.
+func obligationsTakes(s store.Store, t dense.ID[store.TKey], name string) bool {
+	let u = obligationsBare(s, t)
+	obligationsLocal(s, if store.KindOfType(s, u) == store.KPointer { store.OperandsOf(s, u)[0] } else { u }) == name
+}
+
+// obligationsHasPrivate reports whether name is a record of d with a field
+// private to d.
+func obligationsHasPrivate(d expr.Dep, name string) bool {
+	for r in d.K.Recs {
+		if r.Name == name && !r.Op {
+			return slices.Any(r.Fields, func(f expr.Field) bool { !utf8.IsUpper(utf8.DecodeRuneInString(f.Name).Rune) })
+		}
+	}
+	false
+}
+
+// obligationsConstructed reports whether a case builds the type name of
+// unit by its constructor (stage 0's planConstructor, tests.go:541):
+// New<name>, whose one result is name, with no type parameters, no fails or
+// needs row and parameters a case draws without a name. A provider's may
+// need go.Foreign (foreign; nativeConstructor, laws.go:883).
+func obligationsConstructed(w obligationsWorld, unit int, name string, building []string, foreign bool) bool {
+	let d = w.prog.Loaded[unit]
+	let ctor = ConstructorName(name)
+	for f in obligationsFuncs(d) {
+		if f.name != ctor || f.tparams > 0 || obligationsLocal(d.S, f.result) != name || f.errs.Len() > 0 {
+			continue
+		}
+		if f.uses.Len() > 0 && !(foreign && w.obligationsForeignOnly(unit, f.uses)) {
+			continue
+		}
+		let path = obligationsPath{must: []string{}, building: building.Append("\(unit)|\(name)")}
+		if !slices.Any(f.params, func(t dense.ID[store.TKey]) bool { w.obligationsUndrawn(obligationsType{unit: unit, s: d.S, t: t, args: []obligationsType{}}, unit, path) != option.None }) {
+			return true
+		}
+	}
+	false
+}
+
+// obligationsUndrawn is what a value of type x holds that no case draws
+// with the authority of the unit from, none when a case draws one (stage
+// 0's ungeneratableFrom, tests.go:335). A type this program does not hold
+// is drawn: the listing leaves out only what it can name.
+func obligationsUndrawn(w obligationsWorld, x obligationsType, from int, path obligationsPath) option.Option[Undrawn] {
+	let k = store.KindOfType(x.s, x.t)
+	let ops = store.OperandsOf(x.s, x.t)
+	let free = obligationsPath{..path, must: []string{}}
+	if k == store.KEntry && store.KindOfType(x.s, ops[0]) == store.KSig {
+		return option.Some{Value: FunctionValue{Type: w.obligationsText(x.unit, x.s, x.t)}}
+	}
+	if k == store.KOwn || k == store.KEntry {
+		return w.obligationsUndrawn(obligationsType{..x, t: ops[0]}, from, path)
+	}
+	if k == store.KParam {
+		let i = store.ArgOf(x.s, x.t)
+		return if i < x.args.Len() { w.obligationsUndrawn(x.args[i], from, path) } else { option.None }
+	}
+	if k == store.KPointer {
+		return option.Some{Value: Borrow{Type: w.obligationsText(x.unit, x.s, x.t)}}
+	}
+	if k == store.KSlice || k == store.KMap || k == store.KRowValue {
+		return w.obligationsUndrawnOf(x, ops, from, free)
+	}
+	if k == store.KTuple {
+		return w.obligationsUndrawnOf(x, ops, from, path)
+	}
+	if k == store.KSig {
+		let noop = !store.SigDefects(x.s, x.t) && ops.Len() == 3 && store.KindOfType(x.s, ops[0]) == store.KTuple && store.OperandsOf(x.s, ops[0]).Len() == 0 && obligationsRow(x.s, ops[1]).Len() == 0 && obligationsRow(x.s, ops[2]).Len() == 0
+		return if noop { option.None } else { option.Some{Value: FunctionValue{Type: w.obligationsText(x.unit, x.s, x.t)}} }
+	}
+	if k != store.KNamed && k != store.KInstance {
+		return option.None
+	}
+	match types.Nominal(x.s, x.t) {
+	case option.Some as o:
+		let mut at = x.unit
+		if o.Value.Import != uint32(0) {
+			let ifs = w.prog.Loaded[x.unit].K.Ifaces
+			if int(o.Value.Import) > ifs.Len() {
+				return option.None
+			}
+			match w.at.Get(ifs[int(o.Value.Import)-1].Path) {
+			case option.Some as q:
+				at = q.Value
+			case option.None:
+				return option.None
+			}
+		}
+		w.obligationsUndrawnDecl(at, int(o.Value.Decl), x, slices.Transform(ops, func(t dense.ID[store.TKey]) obligationsType { obligationsType{..x, t: t} }), from, path)
+	case option.None:
+		option.None
+	}
+}
+
+// obligationsUndrawnOf is the first undrawn part of ts, types of x's pool.
+func obligationsUndrawnOf(w obligationsWorld, x obligationsType, ts []dense.ID[store.TKey], from int, path obligationsPath) option.Option[Undrawn] {
+	for t in ts {
+		let why = w.obligationsUndrawn(obligationsType{..x, t: t}, from, path)
+		if why != option.None {
+			return why
+		}
+	}
+	option.None
+}
+
+// obligationsUndrawnDecl is obligationsUndrawn of the type decl of the unit
+// at, written x, its type parameters args.
+func obligationsUndrawnDecl(w obligationsWorld, at int, decl int, x obligationsType, args []obligationsType, from int, path obligationsPath) option.Option[Undrawn] {
+	let d = w.prog.Loaded[at]
+	let name = store.DeclText(d.S, decl)
+	let key = "\(at)|\(name)"
+	let text = w.obligationsText(x.unit, x.s, x.t)
+	if slices.Contains(path.building, key) {
+		return option.Some{Value: ConstructorCycle{Type: text}}
+	}
+	if slices.Contains(path.must, key) {
+		return option.Some{Value: NoFiniteValue{Type: text}}
+	}
+	if slices.Contains(path.must, "seen "+key) {
+		return option.None
+	}
+	let inner = obligationsPath{..path, must: path.must.Append(key)}
+	if decl < d.K.Roles.Len() && d.K.Roles[decl].Name != "" {
+		let bs = w.obligationsBuilders(obligationsRole{unit: at, decl: decl})
+		if bs.Len() == 0 {
+			return option.Some{Value: NoBuilder{Type: text}}
+		}
+		if bs.Len() > 1 {
+			return option.Some{Value: SeveralBuilders{Type: text, Builders: slices.Transform(bs, func(b obligationsBuilder) string { w.prog.Loaded[b.unit].Path + "." + b.f.name })}}
+		}
+		let b = bs[0]
+		return w.obligationsUndrawnOf(obligationsType{unit: b.unit, s: w.prog.Loaded[b.unit].S, t: b.f.result, args: args}, b.f.params, from, inner)
+	}
+	if args.Len() == 0 && w.obligationsConstructed(at, name, path.building, false) {
+		return option.None
+	}
+	for r in d.K.Recs {
+		if r.Name != name || r.Op {
+			continue
+		}
+		if at != from && obligationsHasPrivate(d, name) {
+			return option.Some{Value: PrivateFields{Type: text}}
+		}
+		return w.obligationsUndrawnOf(obligationsType{unit: at, s: d.S, t: x.t, args: args}, slices.Transform(r.Fields, func(f expr.Field) dense.ID[store.TKey] { f.T }), from, inner)
+	}
+	w.obligationsUndrawnBody(at, name, text, args, from, obligationsPath{..path, must: path.must.Append("seen " + key)})
+}
+
+// obligationsUndrawnBody is obligationsUndrawn of a type of the unit at
+// that is no record and no operation type, by what its declaration writes:
+// a machine, a union's variants, or the type it is defined over.
+func obligationsUndrawnBody(w obligationsWorld, at int, name string, text string, args []obligationsType, from int, path obligationsPath) option.Option[Undrawn] {
+	let d = w.prog.Loaded[at]
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, dn)
+			if types.NameText(p, td.Name) != name {
+				continue
+			}
+			let spec = match dense.Unpack(td.Spec) {
+			case option.Some as sp:
+				sp.Value
+			case option.None:
+				return option.None
+			}
+			if syntax.KindOf(p.Tree, spec) == syntax.KMachineType {
+				return option.Some{Value: MachineValue{Type: text}}
+			}
+			let params = slices.Transform(types.Brackets(p, td.TypeParams), func(b types.Bracket) string { b.Name })
+			let env = types.NewEnv(d.S, d.K.Parsed, p, params, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
+			let mut s = d.S
+			let id = match store.Lookup(s, name) {
+			case option.Some as i:
+				i.Value
+			case option.None:
+				return option.None
+			}
+			let mut slots = []dense.ID[store.TKey]{}
+			for i in 0..params.Len() {
+				slots = slots.Append(store.TParam(&s, i))
+			}
+			let self = if params.Len() == 0 { store.TNamed(&s, id) } else { store.TInstance(&s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(id))}, slots) }
+			let mut parts = types.Variants(&s, env, self)
+			if parts.Len() == 0 {
+				let under = types.Resolve(&s, env, spec)
+				if under == self {
+					return option.None
+				}
+				parts = parts.Append(under)
+			}
+			return w.obligationsUndrawnOf(obligationsType{unit: at, s: s, t: self, args: args}, parts, from, path)
+		}
+	}
+	option.None
+}
+
+// obligationsBuilder is a function a case builds an operation type's value
+// by, of the unit that declares it.
+type obligationsBuilder { unit int, f obligationsFunc }
+
+// obligationsBuilders is the builders of the operation type r that the
+// package under test sees (stage 0's builderOf, builders.go:98): r's own
+// New<R>, alone when there is one; else each New<X> with no row whose X
+// provides r, declared beside r or in the package R's path + "test", but
+// one that takes an R when another does not.
+func obligationsBuilders(w obligationsWorld, r obligationsRole) []obligationsBuilder {
+	let d = w.prog.Loaded[r.unit]
+	let role = d.K.Roles[r.decl]
+	let own = store.DeclText(d.S, r.decl)
+	let mut units = []int{r.unit}
+	match w.at.Get(d.Path + "test") {
+	case option.Some as q:
+		if slices.Contains(w.sees, q.Value) {
+			units = units.Append(q.Value)
+		}
+	case option.None:
+	}
+	let mut out = []obligationsBuilder{}
+	for unit in units {
+		let at = w.prog.Loaded[unit]
+		let provides = slices.Filter(w.obligationsClaims(unit), func(c obligationsClaim) bool { c.role == r && !c.generic })
+		for f in obligationsFuncs(at) {
+			if f.errs.Len() > 0 || f.uses.Len() > 0 || !strings.HasPrefix(strings.ToLower(f.name), "new") {
+				continue
+			}
+			match types.Nominal(at.S, obligationsBare(at.S, f.result)) {
+			case option.Some as o:
+				if unit == r.unit && o.Value.Import == uint32(0) && int(o.Value.Decl) == r.decl && f.name == ConstructorName(own) && f.tparams == role.Params.Len() {
+					return []obligationsBuilder{obligationsBuilder{unit: unit, f: f}}
+				}
+			case option.None:
+			}
+			let x = obligationsLocal(at.S, f.result)
+			if role.Params.Len() == 0 && f.tparams == 0 && x != "" && f.name == ConstructorName(x) && slices.Any(provides, func(c obligationsClaim) bool { c.provider == x }) {
+				out = out.Append(obligationsBuilder{unit: unit, f: f})
+			}
+		}
+	}
+	if out.Len() < 2 {
+		return out
+	}
+	slices.Filter(out, func(b obligationsBuilder) bool {
+		!slices.Any(b.f.params, func(t dense.ID[store.TKey]) bool { w.obligationsRoleAt(b.unit, w.prog.Loaded[b.unit].S, obligationsBare(w.prog.Loaded[b.unit].S, t)) == (option.Some{Value: r}) })
+	})
+}
+
+// obligationsShapes is the count of obligationsShape's provider kinds.
+let obligationsShapes = 22
+
+// obligationsShape is the packages of one shape: m/dep, with the operation
+// type Far and the sealed record Seal, and m/app, with the operation type P
+// provides, a provider P of kind and a context onP by ctx. role is how P names
+// its operation type: Near (0), an alias of Near (1), dep.Far (2), an
+// instance of the generic Box, whose law calls Get (3), Wide, which embeds
+// Near (4). P has one
+// field: an int (0); a private one with NewP(n int) (1), with NewP(q Q),
+// Q with no builder (2), with a NewP that fails (3), with a NewP that needs
+// a capability (4), with only a function open that makes one (8); a Q, Q
+// with no builder (5), a function (6), a func() (7), dep.Seal (9); a Q with
+// two builders (10), with one that wraps a Q (11), with its own (12); a P
+// with a type parameter (13); a private one with NewP(q AQ), AQ an alias of
+// a Q with its own builder (14), with nothing that makes one (15), with a
+// NewP that has a type parameter (16), with one that takes a P (17); a
+// Q with a builder of a lower-case é (18), of an É (19), with one that needs
+// a capability (20); an int with NewP(q Q), Q with no builder (21). ctx: no
+// context (0), one that builds a P (1), one that builds a P and needs a
+// capability no case provides (2).
+func obligationsShape(role int, kind int, ctx int) (string, string) {
+	let dep = "type Far {\n\tGet() int,\n\n\tlaw Holds() { Get() == Get() },\n}\n\ntype Seal { n int }\n\nfunc Open(n int) Seal { Seal{n: n} }\n"
+	let mut b = strings.NewBuilder()
+	b.WriteString("import m/dep\n\nfunc seal(x dep.Seal) dep.Seal { x }\n\n")
+	if role == 3 {
+		b.WriteString("type Box[T] {\n\tGet() T,\n\n\tlaw Fine() {\n\t\tlet _ = Get()\n\t\ttrue\n\t},\n}\n\n")
+	} else if role != 2 {
+		b.WriteString("type Near {\n\tGet() int,\n\n\tlaw Holds() { Get() == Get() },\n}\n\ntype Alias = Near\n\n")
+	}
+	if role == 4 {
+		b.WriteString("type Wide {\n\t..Near,\n\n\tlaw Wider() { true },\n}\n\n")
+	}
+	b.WriteString("type Cap {\n\tDo() int,\n}\n\ntype Bad {}\n\ntype Q {\n\tOne() int,\n}\n\ntype AQ = Q\n\ntype R { V int } implements Q\n\nfunc One(r R) int { r.V }\n\ntype S { In Q } implements Q\n\nfunc One(s S) int { s.In.One() }\n\n")
+	if kind == 10 || kind == 12 || kind == 14 {
+		b.WriteString("func NewR(n int) R { R{V: n} }\n\n")
+	}
+	if kind == 10 {
+		b.WriteString("type R2 { V int } implements Q\n\nfunc One(r R2) int { r.V }\n\nfunc NewR2() R2 { R2{V: 2} }\n\n")
+	}
+	if kind == 11 {
+		b.WriteString("func NewS(q Q) S { S{In: q} }\n\n")
+	}
+	if kind == 18 {
+		b.WriteString("type é { V int } implements Q\n\nfunc One(r é) int { r.V }\n\nfunc newÉ(n int) é { é{V: n} }\n\n")
+	}
+	if kind == 19 {
+		b.WriteString("type É { V int } implements Q\n\nfunc One(r É) int { r.V }\n\nfunc NewÉ(n int) É { É{V: n} }\n\n")
+	}
+	if kind == 20 {
+		b.WriteString("func NewR() R needs Cap { R{V: Cap.Do()} }\n\n")
+	}
+	let heldQ = slices.Contains([]int{5, 10, 11, 12, 18, 19, 20}, kind)
+	let field = if kind == 0 || kind == 13 || kind == 21 {
+		"V int"
+	} else if heldQ {
+		"V Q"
+	} else if kind == 6 {
+		"V func() int"
+	} else if kind == 7 {
+		"V func()"
+	} else if kind == 9 {
+		"V dep.Seal"
+	} else {
+		"v int"
+	}
+	let claim = []string{"Near", "Alias", "dep.Far", "Box[int]", "Wide"}[role]
+	let head = if kind == 13 { "P[T]" } else { "P" }
+	b.WriteString("type \(head) { \(field) } implements \(claim)\n\nfunc Get\(if kind == 13 { "[T]" } else { "" })(p \(head)) int { 1 }\n\n")
+	if kind == 1 {
+		b.WriteString("func NewP(n int) P { P{v: n} }\n\n")
+	} else if kind == 2 {
+		b.WriteString("func NewP(q Q) P { P{v: q.One()} }\n\n")
+	} else if kind == 3 {
+		b.WriteString("func NewP(n int) P fails Bad { if n < 0 { fail Bad } else { P{v: n} } }\n\n")
+	} else if kind == 4 {
+		b.WriteString("func NewP() P needs Cap { P{v: Cap.Do()} }\n\n")
+	} else if kind == 8 {
+		b.WriteString("func open() P { P{v: 1} }\n\n")
+	} else if kind == 14 {
+		b.WriteString("func NewP(q AQ) P { P{v: q.One()} }\n\n")
+	} else if kind == 16 {
+		b.WriteString("func NewP[T](x T) P { P{v: 1} }\n\n")
+	} else if kind == 21 {
+		b.WriteString("func NewP(q Q) P { P{V: q.One()} }\n\n")
+	} else if kind == 17 {
+		b.WriteString("func again(p P) P { p }\n\n")
+	}
+	let value = if kind == 9 {
+		"P{V: dep.Open(1)}"
+	} else if kind == 6 {
+		"P{V: func() int { 1 }}"
+	} else if kind == 7 {
+		"P{V: func() {}}"
+	} else if heldQ {
+		"P{V: R{V: 1}}"
+	} else if kind == 8 {
+		"open()"
+	} else if field == "v int" {
+		"P{v: 1}"
+	} else {
+		"P{V: 1}"
+	}
+	if kind != 13 && ctx > 0 {
+		b.WriteString("let onP = context \(if ctx == 2 { "needs Cap " } else { "" }){ \(if claim == "Alias" { "Near" } else { claim }): \(value) }\n")
+	}
+	(dep, b.String())
+}
+
+// obligationsShapeWhy is stage 0's reason to leave out the run "for P" of
+// shape kind, "" when it lists it: lawProvider (laws.go:735) over
+// planConstructor, builtOnlyBy and ungeneratableFrom. bin/ergo test
+// prints the same runs for the rendered shapes.
+func obligationsShapeWhy(kind int) string {
+	let only = "P is built only by its constructor "
+	let none = "its values have no generator: "
+	[]string{
+		"",
+		"",
+		only + "NewP, which takes a value a case cannot draw (app.Q is an operation type with no builder)",
+		only + "NewP, which fails app.Bad",
+		only + "NewP, which needs app.Cap",
+		none + "app.Q is an operation type with no builder",
+		none + "func() int is a function type",
+		"",
+		only + "open, which is not named NewP",
+		none + "dep.Seal has an unexported field, so only its package builds it",
+		none + "app.Q is an operation type with more than one builder (m/app.NewR, m/app.NewR2)",
+		none + "app.Q has no finite value",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		"",
+		none + "app.Q is an operation type with no builder",
+		"",
+	}[kind]
+}
+
+// obligationsShapeRuns is what ListObligations lists for a shape, one line
+// a run: "OWNER.LAW for P", "OWNER.LAW under onP", and ": WHY" after an
+// unlisted one.
+func obligationsShapeRuns(role int, kind int, ctx int) []string {
+	let (dep, app) = obligationsShape(role, kind, ctx)
+	let p = LoadAll([]Unit{
+		UnitOf(TablesOf("", "@pkg prelude prelude 1\n"), []bind.File{parseBindFile("prelude.ergo", "func Id(x int) int { x }\n")}, []string{"std/prelude/prelude.ergo"}),
+		UnitOf(TablesOf("", "@pkg dep m/dep 1\n"), []bind.File{parseBindFile("dep.ergo", dep)}, []string{"m/dep/dep.ergo"}),
+		UnitOf(TablesOf("", "@pkg app m/app 1\n"), []bind.File{parseBindFile("app.ergo", app)}, []string{"m/app/app.ergo"}),
+	}, []types.Iface{}, 1)
+	let mut out = []string{}
+	for o in ListObligations(p, 2) {
+		let (run, why) = match o {
+		case Listed as l:
+			(l.Run, "")
+		case Unlisted as u:
+			(u.Run, ": " + UnlistedText(u.Run.Provider, u.Why))
+		}
+		if run.Provider == "P" || run.Context != "" {
+			out = out.Append("\(run.Owner).\(run.Law) \(if run.Context != "" { "under " + run.Context } else { "for " + run.Provider })\(why)")
+		}
+	}
+	slices.Sort(out)
+}
+
+// obligationsShapeWant is the runs stage 0 has for a shape, as
+// obligationsShapeRuns writes them: the laws of the operation type P names
+// and of those it embeds, each for P, and under onP where onP binds their
+// operation type.
+func obligationsShapeWant(role int, kind int, ctx int) []string {
+	let laws = [][]string{[]string{"Near.Holds"}, []string{"Near.Holds"}, []string{"Far.Holds"}, []string{"Box.Fine"}, []string{"Wide.Wider", "Near.Holds"}}[role]
+	let mut out = []string{}
+	for i, l in laws {
+		let bound = ctx > 0 && i == 0 && kind != 13
+		if kind != 13 {
+			let why = obligationsShapeWhy(kind)
+			out = out.Append("\(l) for P\(if why == "" { "" } else if bound && ctx == 1 { ": the named context onP builds P" } else { ": " + why })")
+		}
+		if bound {
+			out = out.Append("\(l) under onP\(if ctx == 2 { ": context onP needs Cap, which a law case does not provide" } else { "" })")
+		}
+	}
+	slices.Sort(out)
+}
+
+// ListObligationsListsStageZerosRuns: the member-law runs of a drawn
+// package (how the provider names its operation type, how a P is built, and
+// the context that builds one or none) are those stage 0 has, each unlisted
+// one for its reason. Syntax decided four of these otherwise: the alias, the
+// imported type and the generic instance a provider or a parameter names,
+// and the function a field holds.
+law ListObligationsListsStageZerosRuns(role int, kind int, ctx int) {
+	let r = modIdx(role, 5)
+	let k = modIdx(kind, obligationsShapes)
+	let c = modIdx(ctx, 3)
+	obligationsShapeRuns(r, k, c) == obligationsShapeWant(r, k, c)
+}
+
+// EachReasonIsListedAsStageZeroHasIt: the shapes by name, every way a P is
+// built with and without a context that builds one, and every way it names
+// its operation type (a direct name, an alias, an imported type, a generic
+// instance, an embed).
+law EachReasonIsListedAsStageZeroHasIt() {
+	for kind in 0..obligationsShapes {
+		for ctx in 0..3 {
+			if obligationsShapeRuns(0, kind, ctx) != obligationsShapeWant(0, kind, ctx) {
+				return false
+			}
+		}
+	}
+	for role in 1..5 {
+		for kind in []int{1, 5, 13} {
+			if obligationsShapeRuns(role, kind, 1) != obligationsShapeWant(role, kind, 1) {
+				return false
+			}
+		}
+	}
+	true
+}
