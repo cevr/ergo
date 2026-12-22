@@ -84,7 +84,7 @@ law AppendFormsThatAreNoPairAreRefused() {
 	let slug = "type Slug { Text string }\n\nfunc Wire(x Slug, into []byte) []byte"
 	let parse = "func ParseSlug(b []byte) Slug { Slug{Text: \"\"} }\n\n"
 	let refused = "refused: encode: the append pair of Slug"
-	assert codecAppendWhy(slug + " { into }\n\n" + parse) == ""
+	assert codecAppendWhy(slug+" { into }\n\n"+parse) == ""
 	assert codecAppendWhy(slug+" { into }\n\n") == refused
 	assert codecAppendWhy(slug+" { into }\n\nfunc ParseSlug(s string) Slug { Slug{Text: s} }\n\n") == refused
 	assert codecAppendWhy(slug+" fails Bad {\n\tif x.Text == \"\" {\n\t\tfail Bad{Text: \"\"}\n\t}\n\tinto\n}\n\n"+parse) == refused
@@ -102,7 +102,7 @@ law AppendFormsThatAreNoPairAreRefused() {
 // has no lowering, or "".
 func codecAppendWhy(decl string) string {
 	let head = "func Main(argc int) string {"
-	let base = strings.ReplaceAll(builtinPairEncodeSource("s", false), head, decl + "// law-exempt: Ask is a test's capability.\ntype Ask { Text() string }\n\ntype Fixed {} implements Ask\n\nfunc Text(f Fixed) string { \"\" }\n\n" + head + "\n\tcodec.Encode(Slug{Text: \"a\"}, Rec{log: sync.NewRef[string](\"\")})")
+	let base = strings.ReplaceAll(builtinPairEncodeSource("s", false), head, decl+"// law-exempt: Ask is a test's capability.\ntype Ask { Text() string }\n\ntype Fixed {} implements Ask\n\nfunc Text(f Fixed) string { \"\" }\n\n"+head+"\n\tcodec.Encode(Slug{Text: \"a\"}, Rec{log: sync.NewRef[string](\"\")})")
 	let (_, why) = builtinEncodeProg(if strings.Contains(decl, "needs Ask") { strings.ReplaceAll(base, head, "func Main(argc int) string { with context { Ask: Fixed{} } { run(argc) } }\n\nfunc run(argc int) string needs Ask {") } else { base })
 	why
 }
@@ -428,7 +428,7 @@ func codecAppendAgrees(p mir.Program) bool {
 			text = text + strconv.Itoa(i%10)
 		}
 		let back = if n == 3 { "bad 3" } else { text + ",z" }
-		assert run([]int{6, 0, 0, 0, n}) == "[\"" + text + "\",\"z\"]|" + back
+		assert run([]int{6, 0, 0, 0, n}) == "[\""+text+"\",\"z\"]|"+back
 	}
 	// The counted run: the buffers are dropped once, on the way that
 	// succeeds and on ParseX's failure.
