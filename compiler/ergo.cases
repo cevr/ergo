@@ -62,6 +62,7 @@ property compiler/nb2/interp.SlotsInterpBalancesRCAndReusesLIFO tape h1:Fd6pFwRq
 property compiler/nb2/laws.APatternRefinementsLawRunsAsTheGoRoute tape h1:03alEMzoNotXeA18w9dqQI+CPYa3suM9VmJ+GPyj0Q8= 0,215cf5d05bb31dd8
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:+uAcAe28tSyvsbRiNueSKakwkTnS9WmUnwcacqofFrM= 1
 property compiler/nb2/laws.LawRunnerFailsOnUnansweredScriptAndIncompleteEvidence tape h1:uqzFN8KHzx0ZD5GuiAnHhxMkUtBEEJwBqOUJRfSlYBU= 1
+property compiler/nb2/laws.TestAmbientCaseStaysInItsFolderAndTheFolderIsRemoved tape h1:kLxSrLThBvHBlWpZu8J8wzp8cZV/sfwFEOHi+vjZ5q4= 1,0,1
 property compiler/objfmt.PrebuiltArm64RuntimeLinks tape h1:2Dh2PsdkJc86+wJdIfzWz+W1iBIbJ9o4IHlKXcq2Qq8= -
 property compiler/syntax.SkipStartsOnlyBeforeALiteral tape h1:754QjGkO248RgCvf1Z6FDkXqyZ2PCgo5QxUvn2Mhl/s= 1,2
 property compiler/syntax.TryWrapsItsOperand tape h1:vL6cYGIbOTik0Awd3rxvJ1ZVT4jfezLvd5TcjKK1ry0= -
