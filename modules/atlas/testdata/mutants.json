@@ -7594,8 +7594,8 @@
       "name": "atlas-gateway-input-cache-subtracted-twice",
       "origin": "ATLAS-RUNS-ONE-REAL-ERGO-UNIT-IN-A-LANE-WORKSPACE",
       "file": "modules/atlas/providers/direct/meter.ergo",
-      "from": "\tlet uncached = if driver == adapter.AnthropicDirect || seen.InputApart {\n",
-      "to": "\tlet uncached = if driver == adapter.AnthropicDirect {\n",
+      "from": "\t\treading(seen.Input, u.Input, \"input count\")\n",
+      "to": "\t\treading(seen.Input, u.Input-u.CacheRead, \"input count\")\n",
       "rule": "An OpenCode gateway's plain input (usage.opencode.tokens.input) is metered as billed; its cache reads are not taken from it a second time.",
       "anchor": {
         "tests": [
@@ -8245,6 +8245,18 @@
       },
       "killers": [
         "modules/atlas/pool:law:StreamedStartIsMeteredOnce"
+      ]
+    },
+    {
+      "name": "atlas-provider-direct-chat-input-keeps-cached-tokens",
+      "origin": "ATLAS-A-CHAT-TURN-SPENDS-ITS-CACHE-READS-ONCE",
+      "file": "modules/atlas/providers/direct/wire_openai.ergo",
+      "decl": "parseOpenAIChatUsage",
+      "from": "\t\tmatch cachedSeen {\n\t\tcase option.Some[int] as c:\n\t\t\tint(v.Value) - c.Value\n\t\tcase option.None:\n\t\t\tint(v.Value)\n\t\t}\n",
+      "to": "\t\tint(v.Value)\n",
+      "rule": "A Chat Completions reply's Input is the input not served from cache when the reply reports cached tokens; its cached tokens are not counted again in what the turn spends.",
+      "killers": [
+        "modules/atlas/providers/direct:law:AChatTurnSpendsItsCacheOnce"
       ]
     }
   ]

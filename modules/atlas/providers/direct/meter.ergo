@@ -266,7 +266,7 @@ func RemoveRunSpills(spec DirectLoopRunSpec) fails fs.NotFound | fs.Denied | fs.
 	try direct.RemoveSpills(SpillDirOf(spec))
 }
 
-// UsageOf is one turn's usage as driver's provider reported it: Anthropic counts cached input as cache reads, cache-written input as cache creations and plain input as input_tokens, and so does an OpenCode gateway's usage.opencode.tokens (seen.InputApart); OpenAI's prompt tokens include its cached ones. A field the reply did not carry is unreported, never zero. Reasoning is what a provider bills outside its output count, which both drivers include in that count, so it is zero here until one reports it apart.
+// UsageOf is one turn's usage as driver's provider reported it: Input is the input not served from cache on every wire, so Anthropic's input_tokens, an OpenCode gateway's usage.opencode.tokens.input and a Chat Completions reply's prompt_tokens less its reported cached_tokens are all plain input as given (seen.InputApart), while a reply that leaves its cached count unreported leaves its uncached reading unreported too. A field the reply did not carry is unreported, never zero. Reasoning is what a provider bills outside its output count, which both drivers include in that count, so it is zero here until one reports it apart.
 func UsageOf(driver adapter.DriverKind, u llm.Usage, seen UsageSeen, body string) meter.ProviderUsage {
 	let provider = DriverPoolProviderName(driver)
 	let cached = reading(seen.CacheRead, u.CacheRead, "cached input count")
@@ -274,7 +274,7 @@ func UsageOf(driver adapter.DriverKind, u llm.Usage, seen UsageSeen, body string
 	let uncached = if driver == adapter.AnthropicDirect || seen.InputApart {
 		reading(seen.Input, u.Input, "input count")
 	} else {
-		if seen.Input && seen.CacheRead { memory.MeterReported{N: u.Input - u.CacheRead} } else { memory.MeterUnreported{Why: "the reply's input count includes cached tokens it did not count"} }
+		if seen.Input && seen.CacheRead { memory.MeterReported{N: u.Input} } else { memory.MeterUnreported{Why: "the reply's input count includes cached tokens it did not count"} }
 	}
 	meter.ProviderUsage{Provider: provider, Cached: cached, CacheWrite: cacheWrite, Uncached: uncached, Output: reading(seen.Output, u.Output, "output count"), Reasoning: memory.MeterReported{N: 0}, DurationMs: memory.MeterUnreported{Why: "the adapter measures no turn duration"}, PrevGapMs: memory.MeterUnreported{Why: "the ledger computes the gap from the turn times"}, CacheWindowMs: CacheWindowOf(driver, body), CacheReadPermille: CacheReadPermilleOf(driver), CacheWritePermille: CacheWritePermilleOf(driver, body), SlotID: ""}
 }
@@ -538,6 +538,71 @@ law AMissingCountIsUnreported(mask int) {
 	let oaWindow = if bit(m, 7) { reported(o.CacheWindowMs, 86400000) } else { unreported(o.CacheWindowMs) }
 	let oaOk = (if bit(m, 6) { reported(o.Cached, 4) } else { unreported(o.Cached) }) && (if bit(m, 4) && bit(m, 6) { reported(o.Uncached, 5) } else { unreported(o.Uncached) }) && unreported(o.CacheWrite) && (if bit(m, 5) { reported(o.Output, 2) } else { unreported(o.Output) }) && reported(o.Reasoning, 0) && oaWindow && unreported(o.CacheReadPermille) && unreported(o.CacheWritePermille)
 	anthOk && oaOk
+}
+
+// foldedUsage is the usage and the flags of one reply on st's wire whose usage objects, in order, are bodies; none when a body is not JSON. The match is exhaustive, so a new wire names its parser here.
+func foldedUsage(st wireStreamState, bodies []string) option.Option[(llm.Usage, UsageSeen)] {
+	let mut usage = llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}
+	let mut seen = noUsageSeen()
+	for body in bodies {
+		let u = DecodeJSONObject(body) catch {
+		case llm.InvalidResponse:
+			return option.None
+		}
+		match st {
+		case wsCodex:
+			let resp = json.Object{Members: []json.Member{json.Member{Key: "usage", Value: u}}}
+			usage = parseCodexUsage(resp)
+			seen = seenCodexUsage(resp)
+		case wsAnthropic:
+			usage = parseAnthropicUsage(u, usage)
+			seen = seenAnthropicUsage(u, seen)
+		case wsOpenAI:
+			usage = parseOpenAIChatUsage(u, usage)
+			seen = seenOpenAIChatUsage(u, seen)
+		}
+	}
+	option.Some[(llm.Usage, UsageSeen)]{Value: (usage, seen)}
+}
+
+// billedReplies is the usage objects st's vendor sends for one turn of plain input, cached input and cache-written input, each with the prompt tokens the vendor billed for it. The match is exhaustive, so a new wire names its replies here.
+func billedReplies(st wireStreamState, plain int, cached int, written int) [](string, int) {
+	match st {
+	case wsCodex:
+		[](string, int){("{\"input_tokens\":\(plain + cached),\"output_tokens\":7,\"input_tokens_details\":{\"cached_tokens\":\(cached)}}", plain + cached)}
+	case wsAnthropic:
+		[](string, int){("{\"input_tokens\":\(plain),\"output_tokens\":7,\"cache_read_input_tokens\":\(cached),\"cache_creation_input_tokens\":\(written)}", plain + cached + written)}
+	case wsOpenAI:
+		let chat = "\"prompt_tokens\":\(plain + cached + written),\"completion_tokens\":7,\"prompt_tokens_details\":{\"cached_tokens\":\(cached)}"
+		[](string, int){
+			("{\(chat)}", plain + cached + written),
+			("{\(chat),\"opencode\":{\"tokens\":{\"input\":\(plain),\"output\":7,\"reasoning\":0,\"cache_read\":\(cached),\"cache_write_5m\":\(written),\"cache_write_1h\":0}}}", plain + cached + written),
+		}
+	}
+}
+
+// EveryWiresInputLeavesItsCacheOut: on every wire a reply's Input is the input not served from cache: Input, CacheRead and CacheWrite add up to the prompt tokens the vendor billed, so the turn spends each once, and the meter gives Input as the uncached count and CacheRead as the cached one, taking nothing from either on any wire. A cached count of zero is a count, not a missing one.
+law EveryWiresInputLeavesItsCacheOut(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	for driver in []adapter.DriverKind{adapter.CodexDirect, adapter.AnthropicDirect, adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect} {
+		let st = newWireStreamState(driver)
+		for cached in []int{1 + (x/7)%1000, 0} {
+			for reply in billedReplies(st, 1+x%997, cached, x%3) {
+				let (body, billed) = reply
+				match foldedUsage(st, []string{body}) {
+				case option.Some[(llm.Usage, UsageSeen)] as r:
+					let (usage, seen) = r.Value
+					let m = UsageOf(driver, usage, seen, "{}")
+					if SpendOf(usage).Input != billed || usage.CacheRead != cached || !reported(m.Uncached, usage.Input) || !reported(m.Cached, cached) {
+						return false
+					}
+				case option.None:
+					return false
+				}
+			}
+		}
+	}
+	true
 }
 
 // AGatewayTurnKeepsItsInputApart: an OpenCode gateway's turn (usage.opencode.tokens: input without cache reads and writes, beside prompt_tokens that hold them) is metered with its plain input as the gateway billed it, its cache reads and writes as given, and the three add up to what the turn spends; the cached count is not taken from the plain input a second time.
