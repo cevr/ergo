@@ -1,0 +1,39 @@
+import exec
+import json
+import strings
+
+// OneShotCellDrill runs one kernel cell through `unit-run` on the command line, which works in its own process with no daemon and no model gateway: r's unit has a scripted implementor that calls the kernel tool, and its cell runs in the atlas-kernel beside atlas, here r's marked worker program beside a copy of atlas. It prints each line that run wrote of its kernel workers, the cell's answer as the run's ledger recorded it, and how the run ended. It waits only for that one process to end.
+func OneShotCellDrill(runner exec.Runner, r ServedCellRig, write func(files Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	let atlas = "\(r.Dir)/atlas"
+	let worker = "\(r.Dir)/atlas-kernel"
+	try write(servedCellFiles(r))
+	let _ = try runQuiet(runner, "worker", "mv", []string{"\(r.Dir)/worker", worker})
+	let _ = try runQuiet(runner, "worker", "chmod", []string{"+x", worker})
+	let _ = try runQuiet(runner, "atlas", "cp", []string{r.Exe, atlas})
+	let ran = runner.Run(exec.New(atlas, []string{"--store", r.StorePath, "unit-run", "--brief", "\(r.Dir)/b.json"})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return startFailed("unit-run", "cannot run atlas")
+	}
+	for _, line in strings.Split(ran.Stderr, "\n") {
+		if strings.HasPrefix(line, "kernel: ") {
+			out("one-shot cell: \(strings.TrimPrefix(line, "kernel: "))")
+		}
+	}
+	out("one-shot cell: \(try oneShotCellAnswer(ran))")
+	out("one-shot cell: exit \(ran.Status)")
+}
+
+// oneShotCellAnswer is what the implementor's turn said of its cell, read from the recorded steps unit-run answered.
+func oneShotCellAnswer(ran exec.Result) string fails DrillFailed {
+	let read = json.Decode(json.Codec[servedCellSteps]{MaxBytes: 1048576, MaxDepth: 16}, ran.Stdout) catch {
+	case _:
+		return startFailed("unit-run", "exited \(ran.Status) and answered no steps: \(strings.TrimSpace(ran.Stderr))")
+	}
+	for _, s in read.Steps {
+		let at = strings.Index(s, "c1 answered ")
+		if at >= 0 {
+			return s.Slice(at, s.Len())
+		}
+	}
+	startFailed("unit-run", "the run recorded no turn that told its cell: \(strings.TrimSpace(ran.Stderr))")
+}
