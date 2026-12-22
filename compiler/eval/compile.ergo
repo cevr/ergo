@@ -83,6 +83,7 @@ type CompileUnitCtx {
 	S               store.Store,
 	K               expr.Pkg,
 	ExprTypes       []uint32,
+	Endings         dense.Side[store.PNode, expr.EndingFact],
 	InstStart       []uint32,
 	InstLen         []uint32,
 	InstPool        []uint32,
@@ -383,6 +384,7 @@ func buildUnitCtx(prog mut Program, pkgIdx uint32, pkgPath string, d load.Typed,
 		S:               d.S,
 		K:               kSlim,
 		ExprTypes:       exprTypes,
+		Endings:         d.T.Endings,
 		InstStart:       instStart,
 		InstLen:         instLen,
 		InstPool:        instPool,
@@ -1386,7 +1388,7 @@ func compileFunctionBlock(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 	}
 	CompileStmtList(prog, ctx, fb, bs.List, wantsVal, fb.ReturnType)
 	if wantsVal {
-		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
+		EmitOp(prog, OpReturnVal, vmReturnBodyEnd, uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
 	} else {
 		EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
 	}

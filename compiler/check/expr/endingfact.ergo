@@ -1,0 +1,521 @@
+// The ending fact: for each value that ends a function (a return's value,
+// the body's last expression, through a tail if, block or match arm, and a
+// catch arm's binding returned), whether it leaves the function as its
+// failure or as its result. The Go route decides it from the checked type of
+// that expression (stage 0 stmt.go returnedErrorRow, Info.ReturnedValues;
+// lower/ir_fail.go isFailure); the checker says it once here and both tiers
+// read it (the evaluator's OpReturnVal, nb2's lowering), so a generic
+// "T fails E" at T == E or at a union T holding E's argument ends as the Go
+// route does: the static type decides, not the value.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/syntax
+import dense
+import compiler/check/types
+import option
+import strings
+
+// EndingFact is the checker's answer for a node: no ending there, a
+// failure of the function's fails row, or its result. Its domain is the
+// values that end a function: a return's value, a body's last expression
+// (through a tail block, if and match), a catch arm's binding returned, in
+// declared functions, laws and function literals. The two sides of an
+// equation law end no function, and neither does the last expression of a
+// function with no result and no fails row (it is discarded): both are
+// unsaid.
+type EndingFact = EndsUnsaid | EndsFailing | EndsValued
+
+// EndsUnsaid is a node that ends no function (an equation law's side, a
+// discarded last expression, any node inside a body): the checker says
+// nothing.
+type EndsUnsaid {}
+
+// EndsFailing is an ending value of an error type the function does not
+// return as its result: it fails the function.
+type EndsFailing {}
+
+// EndsValued is an ending value that is the function's result.
+type EndsValued {}
+
+// EndingFactAt is the checker's ending fact at the node at.
+func EndingFactAt(endings dense.Side[store.PNode, EndingFact], at dense.ID[store.PNode]) EndingFact {
+	dense.SideOf(endings, at)
+}
+
+// endingfactNone is the empty table the typer starts with.
+func endingfactNone() dense.Side[store.PNode, EndingFact] { dense.NewSide[store.PNode, EndingFact](EndsUnsaid) }
+
+// endingfactFrame is the function whose endings the pass reads: its file,
+// result (none for unit), its fails row's members, and whether it is a law
+// (a law has no result: an error value ends it as a failure).
+type endingfactFrame { file int, res option.Option[dense.ID[store.TKey]], errs []dense.ID[store.TKey], isLaw bool }
+
+// endingfactRecord says the ending fact of every value that ends a function
+// of k, its function literals' included (checkAll, after the bodies).
+func endingfactRecord(s mut store.Store, k Pkg, t mut Typer) {
+	let idx = buildMcIndex(k, *t)
+	for f in k.Fns {
+		if f.Builtin != "" || f.Alias || k.Parsed[f.File].Failed {
+			continue
+		}
+		match dense.Unpack(f.Body) {
+		case option.Some[dense.ID[syntax.Node]] as b:
+			let dk = syntax.KindOf(tree(k, f.File), f.Decl)
+			let fr = endingfactFrame{file: f.File, res: sigResult(*s, f.Sig), errs: endingfactRow(*s, sigErrors(*s, f.Sig)), isLaw: dk == syntax.KLawDecl}
+			if dk == syntax.KLawDecl && syntax.LawDeclOf(tree(k, f.File), f.Decl).Equation {
+				// The two sides of an equation law end no function: the
+				// law compares them (stage 0 lowers it to one comparison).
+				// Only its function literals have endings.
+				endingfactReturns(s, k, t, idx, fr, b.Value)
+				continue
+			}
+			endingfactBody(s, k, t, idx, fr, b.Value)
+		case option.None:
+		}
+	}
+}
+
+// endingfactRow is the members of a fails row, none for no row.
+func endingfactRow(s store.Store, row option.Option[dense.ID[store.TKey]]) []dense.ID[store.TKey] {
+	match row {
+	case option.Some[dense.ID[store.TKey]] as r:
+		store.OperandsOf(s, r.Value)
+	case option.None:
+		[]dense.ID[store.TKey]{}
+	}
+}
+
+// endingfactBody says the endings of the body b of the function fr: its
+// tail, and each return of a value in it outside a function literal (a
+// literal is a function of its own, said by endingfactLit).
+func endingfactBody(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, b dense.ID[syntax.Node]) {
+	endingfactTail(s, k, t, idx, fr, b)
+	endingfactReturns(s, k, t, idx, fr, b)
+}
+
+// endingfactTail says the ending at x, the last statement of a body: an
+// expression statement's value, through a block's last statement, an if's
+// branches and a match's arms.
+func endingfactTail(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) {
+	let tr = tree(k, fr.file)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KBlockStmt {
+		let l = syntax.BlockStmtOf(tr, x).List
+		if syntax.Len(l) > 0 {
+			endingfactTail(s, k, t, idx, fr, syntax.Item(tr, l, syntax.Len(l)-1))
+		}
+	} else if kd == syntax.KExprStmt {
+		endingfactSay(s, k, t, idx, fr, unparen(tr, syntax.ExprStmtOf(tr, x).X))
+	} else if kd == syntax.KIfStmt {
+		let i = syntax.IfStmtOf(tr, x)
+		endingfactTail(s, k, t, idx, fr, i.Body)
+		match dense.Unpack(i.Else) {
+		case option.Some[dense.ID[syntax.Node]] as e:
+			endingfactTail(s, k, t, idx, fr, e.Value)
+		case option.None:
+		}
+	} else if kd == syntax.KTypeSwitchStmt {
+		endingfactClauses(s, k, t, idx, fr, syntax.TypeSwitchStmtOf(tr, x).Clauses)
+	} else if kd == syntax.KSwitchStmt {
+		endingfactClauses(s, k, t, idx, fr, syntax.SwitchStmtOf(tr, x).Clauses)
+	}
+}
+
+// endingfactClauses says the ending of each case of a match that ends a body.
+func endingfactClauses(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, l syntax.List) {
+	let tr = tree(k, fr.file)
+	for i in 0..syntax.Len(l) {
+		let c = syntax.Item(tr, l, i)
+		if syntax.KindOf(tr, c) == syntax.KCaseClause {
+			let body = syntax.CaseClauseOf(tr, c).Body
+			if syntax.Len(body) > 0 {
+				endingfactTail(s, k, t, idx, fr, syntax.Item(tr, body, syntax.Len(body)-1))
+			}
+		}
+	}
+}
+
+// endingfactReturns says each "return v" under x (not "fail v": a failure
+// whatever its type), and each function literal under x as its own function.
+func endingfactReturns(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) {
+	let tr = tree(k, fr.file)
+	for ci in syntax.Children(tr, x, []uint32{}) {
+		endingfactNode(s, k, t, idx, fr, syntax.NodeAt(tr, int(ci)))
+	}
+}
+
+// endingfactNode says the endings at c, a node of fr's body: a return's
+// value, a function literal's own endings and a trailing block's last
+// value. A return under a trailing block is fr's: only a with block, which
+// is no function, may hold one (ReturnBarriersAreRespected).
+func endingfactNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, c dense.ID[syntax.Node]) {
+	let tr = tree(k, fr.file)
+	let kd = syntax.KindOf(tr, c)
+	if kd == syntax.KFuncLit {
+		endingfactLit(s, k, t, idx, fr, c)
+		return
+	}
+	if kd == syntax.KCallExpr {
+		let ce = syntax.CallExprOf(tr, c)
+		match dense.Unpack(ce.Trailing) {
+		case option.Some[dense.ID[syntax.Node]] as b:
+			endingfactTrailing(s, k, t, idx, fr, c, ce, b.Value)
+		case option.None:
+		}
+	}
+	if kd == syntax.KReturnStmt {
+		let rs = syntax.ReturnStmtOf(tr, c)
+		match dense.Unpack(rs.Result) {
+		case option.Some[dense.ID[syntax.Node]] as v:
+			if !rs.Fail {
+				endingfactSay(s, k, t, idx, fr, unparen(tr, v.Value))
+			}
+		case option.None:
+		}
+	}
+	endingfactReturns(s, k, t, idx, fr, c)
+}
+
+// endingfactTrailing says the last value of the trailing block b of the
+// call c: a function of its own, whose signature is the callee's last
+// parameter at the call's type arguments (valueCalls holds the signature
+// the block itself instantiates), its fails row the one the typer inferred
+// for the block when it did (BlockRows). A with block has no signature: it
+// ends no function.
+func endingfactTrailing(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, outer endingfactFrame, c dense.ID[syntax.Node], ce syntax.CallExpr, b dense.ID[syntax.Node]) {
+	let mut found = substCallSig(s, k, idx, outer.file, c, ce, *t)
+	if !isSome(found) {
+		let call = pnode(k, outer.file, c)
+		for vc in t.valueCalls {
+			if vc.call == call {
+				found = some(vc.sig)
+			}
+		}
+	}
+	let sig = match found {
+	case option.Some[dense.ID[store.TKey]] as v:
+		v.Value
+	case option.None:
+		return
+	}
+	let ops = store.OperandsOf(*s, sig)
+	if ops.Len() < 4 || store.KindOfType(*s, ops[ops.Len()-4]) != store.KSig {
+		return
+	}
+	let p = ops[ops.Len()-4]
+	let mut errs = endingfactRow(*s, sigErrors(*s, p))
+	let at = pnode(k, outer.file, b)
+	for r in t.BlockRows {
+		if r.At == at {
+			errs = r.Errs
+		}
+	}
+	endingfactTail(s, k, t, idx, endingfactFrame{file: outer.file, res: sigResult(*s, p), errs: errs, isLaw: false}, b)
+}
+
+// endingfactLit says the endings of the function literal x, by the
+// signature the typer gave it.
+func endingfactLit(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, outer endingfactFrame, x dense.ID[syntax.Node]) {
+	let tr = tree(k, outer.file)
+	match mcTypeAt(idx, k, outer.file, x) {
+	case option.Some[dense.ID[store.TKey]] as sig:
+		if store.KindOfType(*s, sig.Value) != store.KSig {
+			return
+		}
+		let fr = endingfactFrame{file: outer.file, res: sigResult(*s, sig.Value), errs: endingfactRow(*s, sigErrors(*s, sig.Value)), isLaw: false}
+		endingfactBody(s, k, t, idx, fr, syntax.FuncLitOf(tr, x).Body)
+	case option.None:
+	}
+}
+
+// endingfactSay records the fact of x, a value that ends fr.
+func endingfactSay(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) {
+	let v = endingfactMembers(s, k, *t, idx, fr, x)
+	// A catch arm's binding is a caught failure even where the row of the
+	// call it catches is not read here (a builtin's, decode[T]'s).
+	let fact = if v.caught && v.types.Len() == 0 { EndsFailing } else { endingfactDecide(s, k, fr, v.types) }
+	dense.SideSet(&t.Endings, pnode(k, fr.file, x), fact)
+}
+
+// endingfactValue is the types an ending value may be, and whether it is a
+// catch arm's binding.
+type endingfactValue { types []dense.ID[store.TKey], caught bool }
+
+// endingfactMembers is the types a value of x may be: its checked type (a
+// row value's members), or for a catch arm's binding, which the typer
+// types nowhere, the fails row of the call it catches (stage 0's
+// errorValueRow: "the variants for the binding of a catch arm"). None: the
+// checker has no type for x (an untyped constant), so it is no error value.
+func endingfactMembers(s mut store.Store, k Pkg, t Typer, idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) endingfactValue {
+	let none = endingfactValue{types: []dense.ID[store.TKey]{}, caught: false}
+	match mcTypeAtUn(idx, k, fr.file, x) {
+	case option.Some[dense.ID[store.TKey]] as ty:
+		if store.KindOfType(*s, ty.Value) == store.KRowValue {
+			return endingfactValue{types: store.OperandsOf(*s, ty.Value), caught: false}
+		}
+		return endingfactValue{types: []dense.ID[store.TKey]{ty.Value}, caught: false}
+	case option.None:
+	}
+	let tr = tree(k, fr.file)
+	if syntax.KindOf(tr, x) != syntax.KIdent {
+		return none
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, fr.file, x)) {
+	case bind.Declared as d:
+		match DefType(t, d.At) {
+		case option.Some[dense.ID[store.TKey]] as dt:
+			return endingfactValue{types: []dense.ID[store.TKey]{dt.Value}, caught: false}
+		case option.None:
+		}
+		endingfactCaught(s, k, t, idx, d.At)
+	case _:
+		none
+	}
+}
+
+// endingfactCaught is the fails row a catch arm's binding at def holds: the
+// row of the call its catch catches, with the call's type arguments in place;
+// none when def is no catch arm's binding.
+func endingfactCaught(s mut store.Store, k Pkg, t Typer, idx mcIndex, def dense.ID[store.PNode]) endingfactValue {
+	let none = endingfactValue{types: []dense.ID[store.TKey]{}, caught: false}
+	let arm = match dense.Unpack(bind.ParentOf(k.Ps, def)) {
+	case option.Some[dense.ID[store.PNode]] as a:
+		a.Value
+	case option.None:
+		return none
+	}
+	let (af, ar) = bind.RowOf(k.Ps, arm)
+	let tr = tree(k, af)
+	if syntax.KindOf(tr, syntax.NodeAt(tr, ar)) != syntax.KCatchArm {
+		return none
+	}
+	let unread = endingfactValue{types: []dense.ID[store.TKey]{}, caught: true}
+	let ce = match dense.Unpack(bind.ParentOf(k.Ps, arm)) {
+	case option.Some[dense.ID[store.PNode]] as c:
+		c.Value
+	case option.None:
+		return unread
+	}
+	let (cf, cr) = bind.RowOf(k.Ps, ce)
+	let cn = syntax.NodeAt(tr, cr)
+	if cf != af || syntax.KindOf(tr, cn) != syntax.KCatchExpr {
+		return unread
+	}
+	let call = unparen(tr, syntax.CatchExprOf(tr, cn).X)
+	if syntax.KindOf(tr, call) != syntax.KCallExpr {
+		return unread
+	}
+	match substCallSig(s, k, idx, af, call, syntax.CallExprOf(tr, call), t) {
+	case option.Some[dense.ID[store.TKey]] as sig:
+		endingfactValue{types: endingfactRow(*s, sigErrors(*s, sig.Value)), caught: true}
+	case option.None:
+		unread
+	}
+}
+
+// endingfactDecide is stage 0's decideReturnedError (stmt.go:756-778) for a
+// value whose type is one of members: a value of no error type is the
+// result; in a law or a function with no result an error value fails; else
+// it is the result when the declared result is that error type or a union
+// of error types holding it (K1, fs1), or a union with a variant of no
+// error type that holds it while the fails row does not list it
+// (variantExit); otherwise it fails.
+func endingfactDecide(s mut store.Store, k Pkg, fr endingfactFrame, members []dense.ID[store.TKey]) EndingFact {
+	let failing = members.Len() > 0 && endingfactAllFail(s, k, fr, members)
+	let r = match fr.res {
+	case option.Some[dense.ID[store.TKey]] as r:
+		r.Value
+	case option.None:
+		// No result: an error value fails a law or a function with a
+		// fails row; any other last expression is discarded.
+		return if failing && (fr.isLaw || fr.errs.Len() > 0) { EndsFailing } else { EndsUnsaid }
+	}
+	if !failing {
+		return EndsValued
+	}
+	if fr.isLaw {
+		return EndsFailing
+	}
+	let declared = if store.KindOfType(*s, r) == store.KRowValue {
+		store.OperandsOf(*s, r)
+	} else if endingfactFails(s, k, fr, r) {
+		[]dense.ID[store.TKey]{r}
+	} else {
+		unionVariantsOf(s, k, k.facts, r)
+	}
+	if declared.Len() > 0 && endingfactAllFail(s, k, fr, declared) && endingfactWithin(*s, k, members, declared) {
+		return EndsValued
+	}
+	if members.Len() == 1 && declared.Len() > 0 && !endingfactAllFail(s, k, fr, declared) && !endingfactWithin(*s, k, members, fr.errs) && endingfactWithin(*s, k, members, declared) {
+		return EndsValued
+	}
+	EndsFailing // an error value the result does not hold
+}
+
+// endingfactFails is whether a value of type m is an error value in fr: an
+// error type, a type parameter its fails row lists, or a row value of them.
+func endingfactFails(s mut store.Store, k Pkg, fr endingfactFrame, m dense.ID[store.TKey]) bool {
+	let kd = store.KindOfType(*s, m)
+	if kd == store.KRowValue {
+		return endingfactAllFail(s, k, fr, store.OperandsOf(*s, m))
+	}
+	if kd == store.KParam {
+		return endingfactWithin(*s, k, []dense.ID[store.TKey]{m}, fr.errs)
+	}
+	if kd == store.KWired {
+		// wired[T]: the shape failures of decode[T] (stage 0's
+		// isErrorValue: error types T's argument decides).
+		return true
+	}
+	// A type the function's own row names is an error type (rows.md, Error
+	// types 1), also where IsErrorType has no facts to say so.
+	endingfactWithin(*s, k, []dense.ID[store.TKey]{m}, fr.errs) || IsErrorType(*s, k, m)
+}
+
+func endingfactAllFail(s mut store.Store, k Pkg, fr endingfactFrame, ms []dense.ID[store.TKey]) bool {
+	if ms.Len() == 0 {
+		return false
+	}
+	for m in ms {
+		if !endingfactFails(s, k, fr, m) {
+			return false
+		}
+	}
+	true
+}
+
+// endingfactWithin is whether each of ms is one of set.
+func endingfactWithin(s store.Store, k Pkg, ms []dense.ID[store.TKey], set []dense.ID[store.TKey]) bool {
+	for m in ms {
+		let mut found = false
+		for e in set {
+			if identicalType(s, k, m, e) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	true
+}
+
+// endingfactSrc is the law's drawn function f: ending kind kd, relation r.
+func endingfactSrc(kd int, r int) string {
+	if kd == 9 {
+		// A return in a with block leaves the enclosing function.
+		return "type X {}\n\ntype Op {\n\tGet() int,\n}\n\ntype P { n int } implements Op\n\nfunc Get(p P) int { p.n }\n\nfunc mk() fails X { fail X }\n\nfunc f(w X, c bool) int fails X {\n\twith context { Op: P{n: 1} } {\n\t\tif c {\n\t\t\treturn w\n\t\t}\n\t\tOp.Get()\n\t}\n}\n"
+	}
+	if kd == 8 {
+		// A trailing block: a function of the callee's last parameter's type.
+		return "type X {}\n\nfunc mk() fails X { fail X }\n\nfunc run(h func() X fails X) X fails X { try h() }\n\nfunc run2(h func() int fails X) int fails X { try h() }\n\nfunc run3[R](h func() R) R { h() }\n\nfunc f(w X, c bool) int fails X {\n\tlet _ = c\n\tlet _ = " + []string{"run2", "run", "run3"}[r] + "() {\n\t\tw\n\t}\n\t0\n}\n"
+	}
+	if kd == 7 {
+		// A method of a generic type, instantiated by a later caller.
+		return "type X {}\n\ntype Box[T] { v T }\n\nfunc mk() fails X { fail X }\n\nfunc f[T, E](b Box[T], w E, c bool) T fails E {\n\tif c {\n\t\treturn w\n\t}\n\tb.v\n}\n\nfunc use() int fails X { f(Box[int]{v: 1}, X, true) }\n"
+	}
+	if kd == 6 {
+		let tail = if r == 0 { "law f(w X, z X) { w } == { z }" } else if r == 1 { "func f(w X, z X, c bool) {\n\tlet _ = c\n\tlet _ = z\n\tw\n}" } else { "func f(w X, z X, c bool) fails X {\n\tlet _ = c\n\tlet _ = z\n\tw\n}" }
+		return "type X {}\n\nfunc mk() fails X { fail X }\n\n" + tail + "\n"
+	}
+	let head = if r == 0 { "[T, E](w T, z T, c bool) T fails E" } else if r == 1 { "[T, E](w E, z T, c bool) T fails E" } else if r == 2 { "(w X, z int, c bool) int fails X" } else if r == 3 { "(w X, z X, c bool) X fails X" } else if r == 4 { "(w X, z U, c bool) U fails Q" } else { "(w int, z int, c bool) int fails X" }
+	let wty = if r == 1 { "E" } else { "X" }
+	let lit = if r <= 1 { "func() T fails E" } else if r == 2 || r == 5 { "func() int fails X" } else if r == 3 { "func() X fails X" } else { "func() U fails Q" }
+	let body = if kd == 0 { "{\n\tif c {\n\t\treturn w\n\t}\n\treturn w\n}" } else if kd == 1 { "{\n\tlet _ = c\n\tw\n}" } else if kd == 2 { "{\n\tif c {\n\t\tw\n\t} else {\n\t\tw\n\t}\n}" } else if kd == 3 { "{\n\tmatch c {\n\tcase true:\n\t\tw\n\tcase false:\n\t\tw\n\t}\n}" } else if kd == 4 { "{\n\tlet _ = c\n\tlet _ = g[" + wty + "](w) catch {\n\tcase err:\n\t\treturn err\n\t}\n\tz\n}" } else { "{\n\tlet _ = c\n\tlet h = " + lit + " { w }\n\ttry h()\n}" }
+	"type X {}\n\ntype Z {}\n\ntype Q {}\n\ntype U = X | Z\n\nfunc mk() fails X { fail X }\n\nfunc mq() fails Q { fail Q }\n\nfunc g[V](v V) int fails V { fail v }\n\nfunc f" + head + " " + body + "\n"
+}
+
+// EndingValueFactIsTheGoCheckers: each value that ends a function,
+// drawn over the endings (a return, the last expression, a tail if's
+// branches, a tail match's arms, a catch arm's binding returned, a function
+// literal's last expression, a trailing block's last expression, a
+// return in a with block, a return in a method of a generic type a later caller instantiates) and the relations of its type to the result
+// and the fails row, has the fact stage 0 records (stmt.go
+// returnedErrorRow: Info.ReturnedValues, read by lower's isFailure): a value
+// of the result's type parameter or of no error type is the result; a
+// value of the fails row's type parameter or of an error type it lists,
+// with another result, fails; an error type that is also the declared
+// result (K1), or a variant of a declared union result the row does not
+// list (variantExit), is the result. A node that ends nothing is unsaid:
+// an equation law's two sides, and the last expression of a function with
+// no result and no fails row; with a fails row an error value there fails.
+// Mutant: check-ending-fact-falls-to-a-value.
+// Mutant: check-ending-fact-drops-the-tail.
+// Mutant: check-ending-fact-drops-a-return.
+// Mutant: check-ending-fact-drops-the-match-arms.
+// Mutant: check-ending-fact-drops-the-else.
+// Mutant: check-ending-fact-drops-the-literals.
+// Mutant: check-ending-fact-drops-the-catch-binding.
+// Mutant: check-ending-fact-ignores-the-declared-result.
+// Mutant: check-ending-fact-ignores-the-variant-exit.
+// Mutant: check-ending-fact-says-the-equation-sides.
+// Mutant: check-ending-fact-keeps-a-discarded-value.
+// Mutant: check-ending-fact-drops-the-trailing-block.
+// Mutant: check-ending-fact-skips-a-with-blocks-return.
+// Mutant: check-ending-fact-drops-a-block-that-instantiates-its-call.
+// Mutant: check-ending-fact-asks-only-the-types-error-facts.
+law EndingValueFactIsTheGoCheckers(kind uint8, rel uint8) {
+	let kd = int(kind) % 10
+	let r = if kd == 4 { 1 + int(rel)%4 } else if kd == 6 { int(rel) % 3 } else if kd == 8 { int(rel) % 3 } else { int(rel) % 6 }
+	let src = endingfactSrc(kd, r)
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	assert t.LookupDiags.Len() == 0 && t.ExactDiags.Len() == 0
+	if r == 2 && kd < 4 {
+		// The function's own row decides with no error facts of the types.
+		let bare = Pkg{..k, facts: typeFacts{..k.facts, errDecls: []bool{}}}
+		for fn in bare.Fns {
+			let row = endingfactRow(s, sigErrors(s, fn.Sig))
+			let fr = endingfactFrame{file: 0, res: sigResult(s, fn.Sig), errs: row, isLaw: false}
+			assert row.Len() == 1 && endingfactDecide(&s, bare, fr, row) == EndsFailing
+		}
+	}
+	let failing = if kd == 7 || kd == 9 { true } else if kd == 8 { r == 0 } else if kd == 6 { r == 2 } else { r == 1 || r == 2 }
+	let ending = if kd == 4 { "err" } else { "w" }
+	let p = files[0].Parsed
+	let tr = p.Tree
+	let mut said = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KIdent || syntax.NodePos(p, x) < endingfactAt(src) {
+			continue
+		}
+		let name = types.NameText(p, x)
+		let fact = EndingFactAt(t.Endings, bind.PNodeOf(ps, 0, x))
+		let up = match dense.Unpack(bind.ParentOf(ps, bind.PNodeOf(ps, 0, x))) {
+		case option.Some[dense.ID[store.PNode]] as a:
+			let (_, row) = bind.RowOf(ps, a.Value)
+			syntax.KindOf(tr, syntax.NodeAt(tr, row))
+		case option.None:
+			uint8(0)
+		}
+		let atEnd = up == syntax.KReturnStmt || up == syntax.KExprStmt
+		let ends = name == ending && atEnd
+		let want = if name == "z" && atEnd && kd != 6 { 2 } else if !ends || (kd == 6 && r < 2) { 0 } else if failing { 1 } else { 2 }
+		let got = match fact {
+		case EndsUnsaid:
+			0
+		case EndsFailing:
+			1
+		case EndsValued:
+			2
+		}
+		assert got == want
+		if ends {
+			said = said + 1
+		}
+	}
+	said > 0
+}
+
+// endingfactAt is where the law's function f starts in src.
+func endingfactAt(src string) int {
+	let l = strings.Index(src, "law f(")
+	if l >= 0 { l } else { strings.Index(src, "func f") }
+}
