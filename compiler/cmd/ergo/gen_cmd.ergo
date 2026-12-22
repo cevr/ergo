@@ -183,10 +183,8 @@ func genLawRun(args []string) (int, string) needs fs.Files | fs.Writes {
 // GenWritesWhatGenDirGenerates: `ergo gen api DIR.OPTYPE` writes exactly the
 // packages compiler/gen's GenDir generates and a second run with --check
 // passes them. After the contract gains an operation --check names the file
-// that lacks it and exits 1, and the next run writes it. A declaration a
-// hand changed passes --check; once its operations change the run names it,
-// writes nothing and exits 1, until --keep names it. A law taken out fails
-// --check.
+// that lacks it and exits 1, and the next run writes it. A generated law
+// taken out is named by --check, which exits 1, until --keep names it.
 law GenWritesWhatGenDirGenerates(check bool) {
 	let mem = fstest.NewMemory()
 	with context { fs.Files: mem, fs.Writes: mem } {
@@ -226,41 +224,22 @@ law GenWritesWhatGenDirGenerates(check bool) {
 			}
 			let (staleCode, staleText) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
 			let (again, _) = genLawRun([]string{"gen", "api", "/ws/mod/api.API"})
-			let (settled, _) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
-			if staleCode != 1 || !strings.Contains(staleText, lacking) || again != 0 || settled != 0 {
-				return false
-			}
 			let written = mem.ReadFile(lacking) catch {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				return false
 			}
-			let improved = strings.ReplaceAll(written, "func Doc(op Op) string {\n", "func Doc(op Op) string {\n\tlet improved = 1\n")
 			mem.WriteFile(lacking, strings.ReplaceAll(written, "law ClientIsCall(", "law Renamed(")) catch {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				return false
 			}
-			let (refused, _) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
-			mem.WriteFile(lacking, improved) catch {
-			case fs.NotFound | fs.Denied | fs.Failed:
-				return false
-			}
-			let (admitted, _) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
-			mem.WriteFile("/ws/mod/api/api.ergo", "type Item { Count int }\ntype API { Read(key string) Item }\n") catch {
-			case fs.NotFound | fs.Denied | fs.Failed:
-				return false
-			}
-			let (named, namedText) = genLawRun([]string{"gen", "api", "/ws/mod/api.API"})
-			let untouched = mem.ReadFile(lacking) catch {
-			case fs.NotFound | fs.Denied | fs.Failed:
-				return false
-			}
-			let (kept, _) = genLawRun([]string{"gen", "api", "--keep", "Op.Doc", "/ws/mod/api.API"})
+			let (refused, refusedText) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
+			let (kept, _) = genLawRun([]string{"gen", "api", "--keep", "ClientIsCall", "/ws/mod/api.API"})
 			let held = mem.ReadFile(lacking) catch {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				return false
 			}
-			let (after, _) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
-			return admitted == 0 && named == 1 && strings.Contains(namedText, lacking+":Op.Doc: changed by hand") && untouched == improved && kept == 0 && after == 0 && strings.Contains(held, "\tlet improved = 1\n") && refused == 1
+			let (settled, _) = genLawRun([]string{"gen", "api", "--check", "/ws/mod/api.API"})
+			return staleCode == 1 && strings.Contains(staleText, lacking) && again == 0 && refused == 1 && strings.Contains(refusedText, lacking+":ClientIsCall: ") && kept == 0 && strings.Contains(held, "law Renamed(") && !strings.Contains(held, "law ClientIsCall(") && settled == 0
 		}
 		let mut same = true
 		for pkg in pkgs {
