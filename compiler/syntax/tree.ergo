@@ -180,13 +180,24 @@ func pushW(t mut Tree, w uint32) {
 // mark is the stack's height, where a list starts.
 func mark(t Tree) int { t.top }
 
+// treeAppendStack appends src[lo:hi] to *dst in place through method
+// self-updates on the mut place so *dst keeps one holder (rc == 1) and
+// grows geometrically without slicing src or copying *dst per record.
+func treeAppendStack(dst mut []uint32, src []uint32, lo int, hi int) {
+	for i in lo..hi {
+		*dst = (*dst).Append(src[i])
+	}
+}
+
 // rec appends a row whose record is the stack's words from m on: they move
 // to extra, a is where they start and b how many they are, and the stack
 // is cut back to m.
 func rec(t mut Tree, kind uint8, tok uint32, m int) uint32 {
 	let start = t.ne
 	let count = t.top - m
-	t.extra = slices.AppendAll(t.extra, t.stack[m:t.top])
+	if count > 0 {
+		treeAppendStack(&t.extra, t.stack, m, t.top)
+	}
 	t.ne = start + count
 	t.top = m
 	row(t, kind, tok, uint32(start), uint32(count))

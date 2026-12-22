@@ -1,0 +1,33 @@
+// Exercise the hub's generated Client over Call and the Engine over files in
+// memory, so the Api's laws run at the Client too.
+
+import fs
+import fstest
+import github.com/cevr/ergo/modules/image/api
+import github.com/cevr/ergo/modules/image/png
+import github.com/cevr/ergo/modules/image/raster
+
+// disk is files in memory: a 5 by 3 image as in.png, and its signature and
+// header alone as bad.png.
+func disk() fstest.Memory {
+	let img = raster.Image{Width: 5, Height: 3, Layout: raster.Gray, Depth: raster.Bits8, Pix: []byte{7}.Repeat(15)}
+	let data = png.Write(img, png.DefaultOptions()) catch {
+	case raster.BadBuffer:
+		[]byte{}
+	}
+	fstest.MemoryWith(Map[string, string]{"in.png": data.Text(), "bad.png": data[0:33].Text()}) catch {
+	case fstest.BadFixture:
+		fstest.NewMemory()
+	}
+}
+
+func engine() api.Engine {
+	let m = disk()
+	with context { fs.Files: m, fs.Writes: m } { api.New() }
+}
+
+let overEngine = context { api.Api: engine() }
+
+func apiOver() Client needs api.Api { ClientInForce() }
+
+let overHub = context { overEngine, replace api.Api: apiOver() }

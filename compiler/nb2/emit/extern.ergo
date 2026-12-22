@@ -1059,7 +1059,7 @@ func defectArity(s string) int {
 
 // byAddress is whether extern row s is a handle's (a cell, a queue,
 // a secret), whose T values cross by address (handleCall).
-func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" || strings.HasPrefix(s, "ergo_timeline_") || strings.HasPrefix(s, "ergo_slots_") || s == "ergo_deadline_pop" }
+func byAddress(s string) bool { strings.HasPrefix(s, "ergo_ref_") || strings.HasPrefix(s, "ergo_queue_") || strings.HasPrefix(s, "ergo_redacted_") || strings.HasPrefix(s, "ergo_set_") || strings.HasPrefix(s, "ergo_task_") || s == "ergo_tasks_transform" || strings.HasPrefix(s, "ergo_timeline_") || strings.HasPrefix(s, "ergo_slots_") || s == "ergo_deadline_pop" || s == "ergo_script_call" }
 
 // handleCall calls a handle's row. Redacted is a Ref nothing writes: new
 // and reveal are the Ref's new and get.
@@ -1077,9 +1077,54 @@ func handleCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmit
 		try slotsCall(c, e, ins)
 	} else if strings.HasPrefix(s, "ergo_timeline_") {
 		try timelineCall(c, e, ins)
+	} else if s == "ergo_script_call" {
+		// A Script operation's call (ergo_script.c): the operation as a
+		// word, its arguments as one value by address; the pair (bool, F)
+		// comes back in registers.
+		if ins.Xs.Len() != 2 {
+			return refuse(*c, "ext", "\(s) with \(ins.Xs.Len()) arguments")
+		}
+		try callC(c, e, rtSym(c, s), []CArg{ArgWord{V: ins.Xs[0], Off: 0, Width: 8, Signed: false}, ArgAddr{V: ins.Xs[1]}}, try resOf(c, ins.D))
 	} else {
 		try queueCall(c, e, ins)
 	}
+}
+
+// ScriptCallPassesItsArgumentsAsAQueueOfferDoes: ergo_script_call takes
+// a Script operation's arguments by address, of every kind (none, an int,
+// a string, two packed, a record with a counted field): its code is
+// ergo_queue_offer's, which takes a handle and a T's address, but for the
+// name it calls.
+law ScriptCallPassesItsArgumentsAsAQueueOfferDoes(imm int) {
+	let mut t = mir.NewTable()
+	let h = mir.Handle(&t, "queue:queue.Queue", mir.TInt)
+	let two = mir.TupleOf(&t, []int{mir.TString, mir.TInt})
+	let none = mir.TupleOf(&t, []int{})
+	let deep = mir.TupleOf(&t, []int{two, mir.TString})
+	for a in []int{none, mir.TInt, mir.TString, two, deep} {
+		let offer = scriptCallObject(t, []int{mir.TInt, h, a, mir.TInt}, "ergo_queue_offer", imm)
+		let call = scriptCallObject(t, []int{mir.TInt, h, a, mir.TInt}, "ergo_script_call", imm)
+		assert offer != ""
+		assert call == strings.ReplaceAll(offer, "ergo_queue_offer", "ergo_script_call")
+	}
+	true
+}
+
+// scriptCallObject is the object of Main, which calls s over a handle and
+// a value (an int is imm) and gives its status; "" when it is refused.
+func scriptCallObject(t mir.Table, locals []int, s string, imm int) string {
+	let ins = mir.Ins{Op: mir.OExt, D: 3, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1, 2}, S: s}
+	let mut code = []mir.Ins{}
+	if locals[2] == mir.TInt {
+		code = code.Append(mir.Ins{..ins, Op: mir.OConst, D: 2, K: imm, Xs: []int{}, S: ""})
+	}
+	code = code.Append(ins).Append(mir.Ins{..ins, Op: mir.ORet, D: -1, A: 3, Xs: []int{}, S: ""})
+	let main = mir.NewFunc("Main", 1, locals, mir.TInt, []int{}, code, 0)
+	let obj = Object(mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}, false) catch {
+	case NotEmitted:
+		return ""
+	}
+	obj.Text()
 }
 
 // timelineCall calls time.Manual's timeline rows (ergo_timeline.c;

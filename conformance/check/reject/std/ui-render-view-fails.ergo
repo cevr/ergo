@@ -1,0 +1,33 @@
+// ui.Render takes a view that cannot fail, so a view whose read can still
+// be pending or fail is refused at the call: its boundary was forgotten
+// (stdlib.md, UI, Boundaries). Ledger row ui-render-view-fails names this
+// fixture as its killer.
+
+import ui
+
+type NotFound { ID int }
+
+type User { Name string }
+
+type State { User ui.Async[User, NotFound] }
+
+func await(a ui.Async[User, NotFound]) User fails NotFound | ui.Pending {
+	match a {
+	case ui.Loading:
+		return ui.Pending
+	case ui.Ready as r:
+		return r.Value
+	case ui.Failed as e:
+		return e.Error
+	}
+}
+
+func bare(f mut ui.Frame[int], s State) fails NotFound | ui.Pending {
+	let u = try await(s.User)
+	ui.Text(f, u.Name)
+}
+
+func main() {
+	let mut f = ui.NewFrame[int]()
+	let _ = ui.Render(&f, bare, State{User: ui.Loading}) // want S108 "is wider than"
+}
