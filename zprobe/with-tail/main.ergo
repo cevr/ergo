@@ -1,0 +1,67 @@
+import io
+
+type Cap {
+	Get() int,
+}
+
+type One { N int } implements Cap
+
+func Get(o One) int { o.N }
+
+type Bad { N int }
+
+type Both { N int } implements Cap
+
+func Get(b Both) int { b.N }
+
+func withInt(k int) int fails Bad {
+	with context { Cap: One{N: 2} } {
+		let n = Cap.Get() + k
+		Bad{N: n}
+	}
+}
+
+func withBad(k int) Cap fails Bad {
+	with context { Cap: One{N: 2} } {
+		let n = Cap.Get() + k
+		Bad{N: n}
+	}
+}
+
+func withBoth(k int) Cap fails Both {
+	with context { Cap: One{N: 2} } {
+		let n = Cap.Get() + k
+		Both{N: n}
+	}
+}
+
+func ofInt(k int) int {
+	withInt(k) catch {
+	case Bad as b:
+		100 + b.N
+	}
+}
+
+func ofBad(k int) int {
+	let c = withBad(k) catch {
+	case Bad as b:
+		return 100 + b.N
+	}
+	c.Get()
+}
+
+func ofBoth(k int) int {
+	let c = withBoth(k) catch {
+	case Both as b:
+		return 100 + b.N
+	}
+	c.Get()
+}
+
+test AnIntResultFails { assert ofInt(1) == 103 }
+
+test AnOperationResultFails { assert ofBad(1) == 103 }
+
+test AProviderFailureFails { assert ofBoth(1) == 103 }
+
+func main() needs io.Console { io.Console.Println("int \(ofInt(1)) bad \(ofBad(1)) both \(ofBoth(1))") }

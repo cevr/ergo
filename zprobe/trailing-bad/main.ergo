@@ -1,0 +1,29 @@
+import io
+
+type Cap {
+	Get() int,
+}
+
+type One { N int } implements Cap
+
+func Get(o One) int { o.N }
+
+type Bad { N int }
+
+type Both { N int } implements Cap
+
+func Get(b Both) int { b.N }
+
+func via(f func() Cap fails Bad) int {
+	let c = f() catch {
+	case Bad as e:
+		return 100 + e.N
+	}
+	c.Get()
+}
+
+func block(j int) int { via() { if j == 0 { One{N: 7} } else { Bad{N: j} } } }
+
+test ABlocksLastValue { assert block(1) == 101 }
+
+func main() needs io.Console { io.Console.Println("block(0) \(block(0)) block(1) \(block(1))") }
