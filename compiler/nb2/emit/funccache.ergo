@@ -2,7 +2,6 @@ import bits
 import compiler/nb2/mir
 import compiler/nb2/rc
 import compiler/objfmt
-import compiler/objfmt/debug
 import filepath
 import fs
 import fstest
@@ -1455,7 +1454,7 @@ func placeFinished(c mut Ctx, code []byte, rels []objfmt.AsmReloc, dbg objfmt.As
 
 // --- Cached emit entry points ---
 
-// NativeCached is Native backed by the on-disk post-RC emitted-function cache.
+// NativeCached is NativeFor cache's Target backed by the on-disk post-RC emitted-function cache.
 func NativeCached(p mir.Program, rt [][]byte, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
 	try linkedRCCached(p, rt, false, false, cache)
 }
@@ -1466,35 +1465,64 @@ func linkedRCCached(p mir.Program, rt [][]byte, checkLeak bool, checkUnique bool
 		let fn = if p.Entry >= 0 && p.Entry < p.Funcs.Len() { p.Funcs[p.Entry].Name } else { "" }
 		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
 	}
-	let withRt = rt.Len() > 0
-	let (prog, stats) = try objectWithCached(p, withRt, true, checkLeak, checkUnique, cache)
-	let start = objfmt.WriteELF64(if withRt { objfmt.RuntimeStartX64("main", "ergo_rt_init") } else { objfmt.DevStartX64("main") }) catch {
-	case objfmt.ObjError as o:
-		return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
-	}
-	let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
-	case objfmt.NotLinked as n:
-		return refuse(Ctx{..newCtx(p), fn: p.Entry}, "link", n.Op+": "+n.Reason)
-	}
-	(l.Image, stats)
+	let t = try funccacheTarget(cache)
+	let (prog, stats) = try objectWithCached(p, rt.Len() > 0, true, checkLeak, checkUnique, cache)
+	(try entryLinked(t, p, prog, rt), stats)
 }
 
-// ObjectCached emits p as a relocatable ELF64 object using the function cache.
+// ObjectCached emits p as cache's Target's relocatable object using the function cache.
 func ObjectCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, checkUnique bool, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
 	try objectWithCached(p, withRt, rcMode, checkLeak, checkUnique, cache)
 }
 
+// funccacheTarget is the Target cache names: the one value the key hashes
+// and the bytes are emitted for. A platform emit has no Target for, the
+// empty one too, is refused by name.
+func funccacheTarget(cache FuncCacheOpts) Target fails NotEmitted {
+	match TargetOf(cache.Target) {
+	case option.Some as named:
+		named.Value
+	case option.None:
+		fail NotEmitted{Func: "", Op: "target", Why: "the native route has no target " + strconv.Quote(cache.Target)}
+	}
+}
+
+// objectWithCached dispatches once on cache's Target: its assembler emits
+// p's object, as linkedWithUnique's does for a fresh build.
 func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, checkUnique bool, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
+	let t = try funccacheTarget(cache)
+	match t {
+	case LinuxAmd64:
+		try funccacheObject(t, p, objfmt.NewAmd64Asm, withRt, rcMode, checkLeak, checkUnique, cache)
+	case LinuxArm64, DarwinArm64:
+		try funccacheObject(t, p, objfmt.NewArm64Asm, withRt, rcMode, checkLeak, checkUnique, cache)
+	}
+}
+
+// funccacheFinished is the code, relocations and line rows e holds, which
+// place puts in the object and the cache stores.
+func funccacheFinished[E objfmt.Emitter](c Ctx, e mut E) ([]byte, []objfmt.AsmReloc, objfmt.AsmDebug) fails NotEmitted {
+	let (code, rels) = e.Finish() catch {
+	case objfmt.UndefinedLabel:
+		return refuse(c, "finish", "a jump to a label never placed")
+	case objfmt.Unencodable as u:
+		return refuse(c, "finish", "\(u.Op) cannot encode \(u.Field) \(u.Value)")
+	}
+	(code, rels, e.Debug())
+}
+
+// funccacheObject is entryObject through the function cache: a function
+// whose key is on disk is replayed, any other is emitted for t and stored.
+func funccacheObject[E objfmt.Emitter](t Target, p mir.Program, fresh func() E, withRt bool, rcMode bool, checkLeak bool, checkUnique bool, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
 	let pWork = if rcMode { mir.Program{..p, Funcs: rc.Borrows(p)} } else { p }
-	let (c0, caps) = try initEmitCtx(pWork, withRt, rcMode)
+	let (c0, caps) = try initEmitCtxWith(t, pWork, fresh, withRt, rcMode, false)
 	let mut c = c0
 	c.checkUnique = checkUnique
 	let cacheOn = cache.Root != "" && cache.CompilerID != ""
-	let target = if cache.Target != "" { cache.Target } else { "linux/amd64" }
 	let maxBytes = if cache.MaxBytes > 0 { cache.MaxBytes } else { DefaultFuncCacheMaxBytes }
 	let keyFlags = FuncKeyFlags{
 		CompilerID:  cache.CompilerID,
-		Target:      target,
+		Target:      cache.Target,
 		WithRt:      withRt,
 		RCMode:      rcMode,
 		CheckUnique: checkUnique,
@@ -1556,16 +1584,10 @@ func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 		c.recPoison = false
 		c.recActions = []cacheAction{}
 		c.recSyms = []uint32{}
-		let mut a = objfmt.NewAmd64Asm()
+		let mut a = fresh()
 		try emitFunc(&c, &a, fi)
 		c.recActive = false
-		let (code, rels) = a.Finish() catch {
-		case objfmt.UndefinedLabel:
-			return refuse(c, "finish", "a jump to a label never placed")
-		case objfmt.Unencodable as u:
-			return refuse(c, "finish", "\(u.Op) cannot encode \(u.Field) \(u.Value)")
-		}
-		let dbg = a.Debug()
+		let (code, rels, dbg) = try funccacheFinished(c, &a)
 		placeFinished(&c, code, rels, dbg, c.fnSyms[fi])
 		let mut uwSlots = []cachedUnwindSlot{}
 		let mut uwSites = []cachedUnwindSite{}
@@ -1609,13 +1631,13 @@ func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 	for fi, n in caps {
 		if n >= 0 {
 			c.fn = fi
-			let mut a = objfmt.NewAmd64Asm()
+			let mut a = fresh()
 			try thunkOf(&c, &a, fi, n)
 			try place(&c, &a, c.fnSyms[nFuncs+fi])
 		}
 		if boxable(c.P.Funcs[fi], n) {
 			c.fn = fi
-			let mut b = objfmt.NewAmd64Asm()
+			let mut b = fresh()
 			try boxedOf(&c, &b, fi, n)
 			try place(&c, &b, c.fnSyms[2*nFuncs+fi])
 		}
@@ -1623,7 +1645,7 @@ func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 	c.fn = c.P.Entry
 	if entryNeedsHostConsole(c.P) && withRt {
 		let th = c.Obj.AddSym(objfmt.SymSpec{Name: hostConsoleThunk, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
-		let mut a = objfmt.NewAmd64Asm()
+		let mut a = fresh()
 		hostConsolePrintln(&c, &a)
 		try place(&c, &a, th)
 	}
@@ -1631,25 +1653,22 @@ func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, c
 		let tableSym = try unwindEmitTable(&c, if rcMode { uwFuncs } else { []unwindFuncRec{} })
 		tdRemember(&c, ".uw.table", tableSym)
 	}
-	let mut a = objfmt.NewAmd64Asm()
+	let mut a = fresh()
 	try entryMainWith(&c, &a, withRt, checkLeak)
 	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 	let mut bodyAt = mainAt
 	if withRt {
 		bodyAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.main", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
 		try place(&c, &a, bodyAt)
-		let mut m = objfmt.NewAmd64Asm()
+		let mut m = fresh()
 		mainOnStack(&c, &m, bodyAt)
 		try place(&c, &m, mainAt)
 	} else {
 		try place(&c, &a, mainAt)
 	}
 	let obs = ObsTable(c.Obj, c.P.Funcs, c.P.Entry, c.fnSyms, caps, mainAt, bodyAt)
-	let elf = debug.WriteELF64(c.Obj, obs) catch {
-	case objfmt.ObjError as o:
-		return refuse(c, "object", o.Reason)
-	}
-	(elf, FuncCacheStats{Reused: reused, Emitted: emitted, Skipped: skipped})
+	let obj = try entryWritten(t, c, obs)
+	(obj, FuncCacheStats{Reused: reused, Emitted: emitted, Skipped: skipped})
 }
 
 // --- On-disk cache store, atomic temp+rename, and oldest-mtime cap eviction ---
