@@ -653,7 +653,7 @@ func bareOwnerOpCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Ca
 		return option.None
 	}
 	let name = try text(pb, fb, ce.Fun)
-	let c = try capOf(pb, fb.pkg, owner)
+	let c = try capOfIn(pb, fb.pkg, owner, fb.subst)
 	// The checker reads a bare name in a member law as the owner's
 	// operation only when the owner has a member of that name (check/expr
 	// call, roleMember); any other unresolved call (a conversion, a
