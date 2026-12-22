@@ -91,7 +91,10 @@ let good = context fails Bad needs Src { A: one(1), B: try open(2) }
 
 let bad = context fails Bad needs Src { A: one(1), B: try open(-3) }
 
-let some = context fails Bad needs Src { A: one(1), B: two(try pick(-3) catch { case Other: 2 }) }
+let some = context fails Bad needs Src {
+	A: one(1),
+	B: two(try pick(-3) catch { case Other: 2 }),
+}
 
 let outer = context fails Bad needs Src { bad }
 
@@ -244,9 +247,32 @@ func ownExit(n int) int fails Bad needs Src {
 	}
 }
 
-func partly(n int) int fails Bad needs Src { let r = with plain { add(5); pick(0 - A.Get()) catch { case Other: 0 } } catch { case Bad as b: add(9); 2 - b.N }; add(6); r }
+func partly(n int) int fails Bad needs Src {
+	let r = with plain {
+		add(5)
+		pick(0 - A.Get()) catch { case Other: 0 }
+	} catch {
+	case Bad as b:
+		add(9)
+		2 - b.N
+	}
+	add(6)
+	r
+}
 
-func triedPartly(n int) int fails Bad needs Src { let r = with try some { add(5); let k = A.Get() + B.Read(); boom(k) } catch { case Bad as b: add(9); 0 - b.N }; add(6); r }
+func triedPartly(n int) int fails Bad needs Src {
+	let r = with try some {
+		add(5)
+		let k = A.Get() + B.Read()
+		boom(k)
+	} catch {
+	case Bad as b:
+		add(9)
+		0 - b.N
+	}
+	add(6)
+	r
+}
 
 type Fault { N int }
 
