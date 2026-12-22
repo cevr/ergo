@@ -4802,11 +4802,11 @@ func typerRefusesLiteral(s mut store.Store, k Pkg, t mut Typer, x dense.ID[synta
 // typerNoLiteralForm is whether no composite literal builds a value of ty:
 // ty stands for a basic type, a type parameter, a tuple, a function type, a
 // union or an operation type. A record, a slice, an array, a map and a
-// machine have a literal or a refusal of their own, and so has a refined
-// type (diag.RefineUses). A row parameter is not a type at all.
+// machine have a literal or a refusal of their own. A refined type is as
+// the type it refines; that its literal skips the where is a finding beside
+// this one (diag.RefineUses). A row parameter is not a type at all.
 func typerNoLiteralForm(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey]) bool {
-	let (refined, _, _) = isRefinedType(*s, k, k.facts, ty)
-	if refined || hasInvalidT(*s, ty, 0) {
+	if hasInvalidT(*s, ty, 0) {
 		return false
 	}
 	let u = underType(s, k, k.facts, ty)
@@ -4884,7 +4884,10 @@ func typerLiteralKinds() []typerLiteralKind {
 		typerLiteralKind{result: "Ali", lit: "Ali{}", refused: "Op", own: ""},
 		typerLiteralKind{result: "[]Op", lit: "[]Op{{}}", refused: "Op", own: ""},
 		typerLiteralKind{result: "[]int", lit: "[]int{{}}", refused: "int", own: ""},
-		typerLiteralKind{result: "Pos", lit: "Pos{1}", refused: "", own: ""},
+		typerLiteralKind{result: "Pos", lit: "Pos{}", refused: "Pos", own: ""},
+		typerLiteralKind{result: "[]Pos", lit: "[]Pos{{}}", refused: "Pos", own: ""},
+		typerLiteralKind{result: "Big", lit: "Big{1}", refused: "", own: ""},
+		typerLiteralKind{result: "[]Big", lit: "[]Big{{1}}", refused: "", own: ""},
 		typerLiteralKind{result: "Rec", lit: "Rec{1}", refused: "", own: ""},
 		typerLiteralKind{result: "[]Rec", lit: "[]Rec{{1}}", refused: "", own: ""},
 		typerLiteralKind{result: "[]int", lit: "[]int{}", refused: "", own: ""},
@@ -4898,13 +4901,12 @@ func typerLiteralKinds() []typerLiteralKind {
 
 // LiteralsNeedALiteralForm: a composite literal of a type with no literal
 // form is S108 at the literal, naming the type, whatever its elements and
-// whether its type is written or elided; one of any other type is not (a refined
-// type's own refusal, Pos here, is diag.RefineUses'). The
+// whether its type is written or elided; one of any other type is not. The
 // reference is typerLiteralKinds, the Go checker's rule as a table; the
 // seed draws the order of the kinds and so each literal's position.
 law LiteralsNeedALiteralForm(n int) {
 	let kinds = typerLiteralKinds()
-	let mut src = "type Op { Get() int }\ntype Inc { ..Op }\ntype Gen[T] { Get() T }\ntype Fn func(int) int\ntype Num int\ntype Pos int where it > 0\ntype A { X int }\ntype B { Y int }\ntype Uni = A | B\ntype Pair (int, int)\ntype Ali = Op\ntype Rec { X int }\ntype List []int\ntype Zero {}\ntype Sig { V int }\nfunc begin() Rec { Rec{0} }\nfunc next(s Rec, e Sig) Rec { s }\ntype Mach machine[Rec, Sig] { initial: begin, step: next }\n"
+	let mut src = "type Op { Get() int }\ntype Inc { ..Op }\ntype Gen[T] { Get() T }\ntype Fn func(int) int\ntype Num int\ntype Pos int where it > 0\ntype A { X int }\ntype B { Y int }\ntype Uni = A | B\ntype Pair (int, int)\ntype Ali = Op\ntype Rec { X int }\ntype Big { X int } where it.X > 0\ntype List []int\ntype Zero {}\ntype Sig { V int }\nfunc next(s Rec, e Sig) Rec { s }\ntype Mach machine[Rec, Sig] { initial: Rec{0}, step: next }\n"
 	let mut want = []string{}
 	let from = ((n % kinds.Len()) + kinds.Len()) % kinds.Len()
 	for i in 0..kinds.Len() {
