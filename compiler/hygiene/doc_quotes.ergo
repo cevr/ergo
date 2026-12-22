@@ -270,17 +270,17 @@ law DocQuoteMarkersHoldTheirBlocks() {
 	}
 	let whole = "<!-- quote examples/a.ergo -->\n```go\nlet A = 1\nlet B = 2\n```\n"
 	let one = func(marker string) []string {
-		DocQuoteFindings("d.md", whole + marker + "\n```go\nlet A = 1\n```", "examples/", read)
+		DocQuoteFindings("d.md", whole+marker+"\n```go\nlet A = 1\n```", "examples/", read)
 	}
 	let own = "d.md:7: a code block that is no quote; write <!-- quote FILE NAME... --> above it"
-	slices.Equal(one("<!-- quote examples/a.ergo A -->"), []string{}) &&
+		slices.Equal(one("<!-- quote examples/a.ergo A -->"), []string{}) &&
 		slices.Equal(one("<!-- quote examples/a.ergo 1 -->"), []string{}) &&
 		slices.Equal(one("<!-- shows examples/a -->"), []string{own}) &&
 		slices.Equal(one("<!-- quote site/a.ergo A -->"), []string{"d.md:6: a quote comes from examples/, not site/a.ergo"}) &&
 		slices.Equal(one("<!-- quote examples/b.ergo A -->"), []string{"d.md:6: cannot read examples/b.ergo"}) &&
 		slices.Equal(one("<!-- quote examples/a.ergo C -->"), []string{"d.md:6: examples/a.ergo declares no C"}) &&
 		slices.Equal(one("<!-- quote examples/a.ergo 1-3 -->"), []string{"d.md:6: examples/a.ergo has 2 lines and no range \"1-3\" (N, N-M, N< or N-M<)"}) &&
-		slices.Equal(DocQuoteFindings("d.md", whole + "<!-- shows examples/a -->\n```go\nx\n```\n", "", read), []string{}) &&
-		slices.Equal(DocQuoteFindings("d.md", whole + "<!-- quote examples/a.ergo A -->\n\nprose", "", read), []string{"d.md:6: a quote marker with no code block right below it"}) &&
+		slices.Equal(DocQuoteFindings("d.md", whole+"<!-- shows examples/a -->\n```go\nx\n```\n", "", read), []string{}) &&
+		slices.Equal(DocQuoteFindings("d.md", whole+"<!-- quote examples/a.ergo A -->\n\nprose", "", read), []string{"d.md:6: a quote marker with no code block right below it"}) &&
 		slices.Equal(DocQuoteFindings("d.md", "prose", "", read), []string{"d.md: quotes nothing; the rule that holds its quotes checks nothing"})
 }
