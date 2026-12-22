@@ -3917,7 +3917,7 @@ func assignPlace(pb mut Pb, fb mut Fb, l int, lhs dense.ID[syntax.Node], rhs den
 // it emits nothing. A root local is written by an op whose result it is (a
 // lent slot's read back too); a ref's slot by a store through a ref or by
 // a call. The place's own value, and a self-update's receiver, stay the
-// ones read before the operands (docs/spec/grammar.md, Expressions 12);
+// ones read before the operands (docs/decisions.md, 2026-12-03);
 // the self-update itself stays the last op (takeOut).
 func refreshChain(fb mut Fb, mark int, at int, keep int) {
 	let end = fb.backs.Len() - keep
