@@ -977,11 +977,19 @@ law VirtualTimeEndsAParkedBodyAtItsDeadlineAsAnAdvanceDoes(kind uint8, d uint8, 
 }
 
 // timelineLive is the tickets the waiting instructions of the queued
-// fibers hold (kRetry), but a stopped fiber's.
+// fibers hold (kRetry), but those of a frame a stop is still to unwind.
+// A stop sets stopAt to the fiber's frame count (fiberStopTask,
+// fiberStopSet, fiberStopBelow, taskAlarmFire), so until the fiber's next
+// turn top is stopAt and the wait it was stopped in is dropped. The unwind
+// lowers stopAt to the index of the frame it ends (runFiber), and that
+// frame's exit action runs above it (kUnwind, then the action's frames):
+// an action's wait runs to its end, so its ticket is live. The other
+// frames above a stopAt are of a task that stops itself inside inline
+// calls (fiberStopsItself): they run on to their end too.
 func timelineLive(m mut Machine) []int {
 	let mut live = []int{}
 	for fb in m.queue {
-		if fb.st.top > 0 && fb.stopAt == 0 {
+		if fb.st.top > fb.stopAt {
 			let k = fb.st.at[fb.st.top-1].k
 			if k.k == kRetry && k.c >= 0 {
 				live = live.Append(k.c)
@@ -989,6 +997,81 @@ func timelineLive(m mut Machine) []int {
 		}
 	}
 	live
+}
+
+// timelineExitProgram builds Main(at, asleep, linger), which gives the
+// virtual time once it has stopped, at the time at, a task asleep for
+// asleep in a function depth calls below the task's body. The function
+// holds an exit action open: by kind, it returns at once (0), sleeps
+// linger (1), or opens an exit action that sleeps linger, sleeps linger
+// and leaves (2).
+func timelineExitProgram(kind int, depth int) mir.Program {
+	let mut t = mir.NewTable()
+	let lineTy = mir.Handle(&t, "timeline", mir.TUnit)
+	let actTy = mir.FuncOf(&t, []int{}, mir.TUnit, false)
+	let taskTy = mir.Handle(&t, "task", mir.TUnit)
+	let readTy = mir.TupleOf(&t, []int{mir.TInt, mir.TInt, mir.TInt})
+	let ret = tasksIns(mir.ORet, -1, -1, -1, -1, 0, []int{})
+	let main = mir.NewFunc("Main", 3, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, lineTy, mir.TInt, actTy, taskTy, readTy, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 3, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_vtimeline_new", 4, []int{3, 3}),
+		tasksIns(mir.OTypeDesc, 5, -1, -1, -1, mir.TUnit, []int{}),
+		tasksIns(mir.OClosure, 6, 4+depth, -1, -1, 0, []int{4, 1, 2}),
+		tasksExt("ergo_task_spawn", 7, []int{6, 5, 5}),
+		tasksExt("ergo_timeline_wait", -1, []int{4, 0}),
+		tasksExt("ergo_task_stop_join", -1, []int{7}),
+		tasksExt("ergo_timeline_read", 8, []int{4}),
+		tasksIns(mir.OField, 9, 8, 2, -1, 0, []int{}),
+		tasksIns(mir.ORet, -1, 9, -1, -1, 0, []int{}),
+	}, 0)
+	let still = mir.NewFunc("still", 2, []int{lineTy, mir.TInt}, mir.TUnit, []int{}, []mir.Ins{ret}, 0)
+	let sleeper = mir.NewFunc("sleeper", 2, []int{lineTy, mir.TInt}, mir.TUnit, []int{}, []mir.Ins{
+		tasksExt("ergo_timeline_wait", -1, []int{0, 1}),
+		ret,
+	}, 0)
+	let nested = mir.NewFunc("nested", 2, []int{lineTy, mir.TInt, actTy}, mir.TUnit, []int{}, timelineExitCode(2, 1, 2, 1).Append(ret), 0)
+	let leaf = mir.NewFunc("leaf", 3, []int{lineTy, mir.TInt, mir.TInt, actTy}, mir.TUnit, []int{}, timelineExitCode(1+kind, 2, 3, 1).Append(ret), 0)
+	let calls = func(name string, fn int) mir.Func {
+		mir.NewFunc(name, 3, []int{lineTy, mir.TInt, mir.TInt}, mir.TUnit, []int{}, []mir.Ins{
+			tasksIns(mir.OCall, -1, fn, -1, -1, 0, []int{0, 1, 2}),
+			ret,
+		}, 0)
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{main, still, sleeper, nested, leaf, calls("one", 4), calls("two", 5)}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// timelineExitCode opens the exit action act on the timeline of local 0
+// and local arg (its closure in local clo), waits local d and leaves.
+func timelineExitCode(act int, arg int, clo int, d int) []mir.Ins {
+	[]mir.Ins{
+		tasksExt("ergo_exit_enter", -1, []int{}),
+		tasksIns(mir.OClosure, clo, act, -1, -1, 0, []int{0, arg}),
+		tasksExt("ergo_on_exit", -1, []int{clo}),
+		tasksIns(mir.ODrop, -1, clo, -1, -1, 0, []int{}),
+		tasksExt("ergo_timeline_wait", -1, []int{0, d}),
+		tasksExt("ergo_exit_leave", -1, []int{}),
+	}
+}
+
+// AStoppedTasksExitActionSleepsToItsEnd: a task stopped while it sleeps
+// runs its exit action to its end, the action's own sleeps included, as
+// runtime/rt's cleanup regions do: the Stop returns at the stop's time
+// plus every sleep of the action (none, one, or a sleep and the sleep of
+// an exit action the action opened), and never at the body's own later
+// deadline. The action is opened one or two calls below the task's body:
+// opened in the body itself, the stopped frame's index is 0, a stopAt that
+// reads as "not stopped", so a Stop's next try marks the fiber anew and
+// cuts the running action (fiberStopTask), which no timeline rule decides.
+//
+// Kills 'interp-a-stopped-tasks-exit-action-never-wakes' (the action's
+// sleep is dropped with the body's: every fiber waits, the run's deadlock).
+law AStoppedTasksExitActionSleepsToItsEnd(kind uint8, depth uint8, a uint8, more uint8, l uint8) {
+	let kk = int(kind % 3)
+	let at = 1 + int(a%8)
+	let linger = 1 + int(l%8)
+	let mut m = New(timelineExitProgram(kk, 1+int(depth%2)), 1000000)
+	let r = Run(&m, []V{IntV(at), IntV(at + 1 + int(more%16)), IntV(linger)})
+	r.Kind == RValue && r.V.N == at+kk*linger
 }
 
 // timelineParked is the sleeps still parked, in the order they slept: a
