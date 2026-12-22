@@ -948,11 +948,14 @@ func controlOpOwn(pb mut Pb, c capRef, op string) bool fails Refused {
 // controlLentArg is whether the name x, an argument of the call n, is
 // lent to it (resources R17: an argument to a parameter not marked own
 // stays its caller's): the callee the checker resolved takes it for a
-// parameter of a named type that its declaration marks neither own nor
-// mut, and is no Close.
+// parameter, of this package's type or another's, that its declaration
+// marks neither own nor mut, and is no Close. A call of a function value lends x unless the
+// value's signature takes it (controlValueLends). False is only a move
+// to an owner that releases it (an own parameter's frame, a Close); a
+// call this walk cannot read is refused by name, never a leak.
 func controlLentArg(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, x dense.ID[syntax.Node]) bool fails Refused {
 	if ce.Fun == x {
-		return false
+		return try controlCannotTell(pb, fb, x, "a call of it")
 	}
 	let tr = (try parsedOf(pb, fb)).Tree
 	let mut at = -1
@@ -962,40 +965,46 @@ func controlLentArg(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		}
 	}
 	if at < 0 {
-		return false
+		return try controlCannotTell(pb, fb, x, "a call it is no argument of")
 	}
 	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, n))
 	if ix == 0 {
-		return false
+		return try controlValueLends(pb, fb, ce, x, at)
 	}
 	let to = (try typedOf(pb, fb)).T.Calls[ix-1]
 	if to.Callee.Builtin != "" {
-		return false
+		return try controlCannotTell(pb, fb, x, "the builtin \(to.Callee.Builtin)")
 	}
 	let s = (try typedOf(pb, fb)).S
 	if store.KindOfType(s, to.Callee.Sig) != store.KSig {
-		return false
+		return try controlCannotTell(pb, fb, x, "a callee of no signature")
 	}
 	let ops = store.OperandsOf(s, to.Callee.Sig)
 	let i = if to.Recv { at + 1 } else { at }
-	if i >= ops.Len()-3 || store.KindOfType(s, ops[i]) != store.KNamed {
-		return false
+	if i >= ops.Len()-3 {
+		return try controlCannotTell(pb, fb, x, "a callee with fewer parameters")
+	}
+	if store.KindOfType(s, ops[i]) == store.KOwn {
+		return false // moved: the callee's frame releases its own parameter
+	}
+	if store.KindOfType(s, ops[i]) == store.KPointer {
+		return try controlCannotTell(pb, fb, x, "a borrow parameter")
 	}
 	let (pkg, fi) = calleeOf(pb, fb, to.Callee) catch {
-	case Refused:
-		return false
+	case Refused as rf:
+		return try controlCannotTell(pb, fb, x, "a callee nb2 cannot resolve (\(rf.Why))")
 	}
 	let cd = try typedAt(pb, pkg)
 	let f = cd.K.Fns[fi]
 	if f.Close {
-		return false
+		return false // moved: the Close releases it
 	}
 	let ct = cd.K.Parsed[f.File].Tree
 	let ft = match syntax.ViewOf(ct, f.Decl) {
 	case syntax.FuncDecl as fd:
 		syntax.FuncTypeOf(ct, fd.Type)
 	case _:
-		return false
+		return try controlCannotTell(pb, fb, x, "a callee that is no function declaration")
 	}
 	let fields = syntax.FieldListOf(ct, ft.Params).List
 	let mut k = 0
@@ -1003,11 +1012,108 @@ func controlLentArg(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		let fd = syntax.FieldOf(ct, syntax.Item(ct, fields, j))
 		let names = if syntax.Len(fd.Names) == 0 { 1 } else { syntax.Len(fd.Names) }
 		if i < k+names {
-			return fd.Own < 0 && fd.Mut < 0
+			if fd.Own >= 0 {
+				return false // moved: the callee's frame releases its own parameter
+			}
+			if fd.Mut >= 0 {
+				return try controlCannotTell(pb, fb, x, "a mut parameter")
+			}
+			return true
 		}
 		k = k + names
 	}
-	false
+	try controlCannotTell(pb, fb, x, "a callee with fewer declared parameters")
+}
+
+// controlValueLends is whether the argument x (at position at) of the
+// call ce of a function value is lent: the value's signature, as the
+// checker typed ce.Fun, marks its parameter neither own nor mut (the Go
+// route's CallFuncValue, internal/stage0/check/ownership.go: the
+// signature's Takes moves, every other argument lends). An own parameter
+// moves x to the value's frame, which releases it.
+func controlValueLends(pb mut Pb, fb mut Fb, ce syntax.CallExpr, x dense.ID[syntax.Node], at int) bool fails Refused {
+	let t = match try checkedType(pb, fb, ce.Fun) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		return try controlCannotTell(pb, fb, x, "an untyped function value")
+	}
+	let fs = foreignSig(pb, fb, t) catch {
+	case Refused as rf:
+		return try controlCannotTell(pb, fb, x, "a function value (\(rf.Why))")
+	}
+	let (s, sg) = match fs {
+	case option.Some as f:
+		(f.Value.s, f.Value.t)
+	case option.None:
+		let ts = (try typedOf(pb, fb)).S
+		let sig = sigOf(ts, (try typedOf(pb, fb)).K, t) catch {
+		case Refused as rf:
+			return try controlCannotTell(pb, fb, x, "a function value (\(rf.Why))")
+		}
+		(ts, sig)
+	}
+	let ops = store.OperandsOf(s, sg)
+	if at >= ops.Len()-3 {
+		return try controlCannotTell(pb, fb, x, "a function value with fewer parameters")
+	}
+	let k = store.KindOfType(s, ops[at])
+	if k == store.KOwn {
+		return false // moved: the value's frame releases its own parameter
+	}
+	if k == store.KPointer {
+		return try controlCannotTell(pb, fb, x, "a function value's borrow parameter")
+	}
+	true
+}
+
+// controlCannotTell refuses the frame that passes the Closer x to a call
+// whose parameter the walk cannot read: a leak is never lowered in silence.
+func controlCannotTell(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], what string) bool fails Refused {
+	let name = try text(pb, fb, x)
+	return refuse("control: cannot tell whether argument \(name) of \(what) is lent or moved")
+}
+
+// ControlFuncValueArgLends: a Closer local passed to a function value is
+// released exactly once, whatever the value's shape (a function-typed
+// parameter, a let bound to a literal, a record's field, a call's result)
+// and its parameter's kind: a plain parameter lends it, so the caller's
+// frame releases it; an own one moves it, so the value's frame does (the
+// Go route's CallFuncValue: the signature's Takes moves, every other
+// argument lends). Each draw is one cell, run in its own function; each
+// Close pushes its id, so the model is the cells' ids in order.
+//
+// Kills 'fromcheck-func-value-arg-never-lent' (a Closer lent to a
+// function value is never released) and
+// 'fromcheck-func-value-own-arg-lent' (one moved to it is released twice).
+law ControlFuncValueArgLends(draws []int) {
+	let n = if draws.Len() > 8 { 8 } else { draws.Len() }
+	let mut src = "import queue\n\ntype Res { Id int, Seen queue.Queue[int] } implements Closer\n\nfunc Close(r Res) {\n\tr.Seen.Push(r.Id) catch {\n\tcase queue.Closed:\n\t\treturn\n\t}\n}\n\ntype HoldP { F func(r Res) }\n\nfunc mkP() func(r Res) { func(r Res) {} }\n\nfunc viaP(seen queue.Queue[int], id int, f func(r Res)) {\n\tlet r = Res{Id: id, Seen: seen}\n\tf(r)\n}\n\ntype HoldO { F func(r own Res) }\n\nfunc mkO() func(r own Res) { func(r own Res) {} }\n\nfunc viaO(seen queue.Queue[int], id int, f func(r own Res)) {\n\tlet r = Res{Id: id, Seen: seen}\n\tf(r)\n}\n"
+	let mut main = "\nfunc Main(argc int) string {\n\tlet seen = queue.New[int](64)\n"
+	let mut want = ""
+	for i in 0..n {
+		let d = (draws[i]%8 + 8) % 8
+		let (k, t) = if d/4 == 1 { ("O", "own Res") } else { ("P", "Res") }
+		let id = 10 + i
+		let r = "\tlet r = Res{Id: \(id), Seen: seen}\n"
+		let body = match d % 4 {
+		case 0:
+			"\tvia\(k)(seen, \(id), func(r \(t)) {})\n"
+		case 1:
+			"\tlet f = func(r \(t)) {}\n" + r + "\tf(r)\n"
+		case 2:
+			"\tlet h = Hold\(k){F: func(r \(t)) {}}\n" + r + "\th.F(r)\n"
+		case _:
+			r + "\tmk\(k)()(r)\n"
+		}
+		src = src + "\nfunc cell\(i)(seen queue.Queue[int]) {\n" + body + "}\n"
+		main = main + "\tcell\(i)(seen)\n"
+		want = want + "\(id),"
+	}
+	src = src + main + "\tseen.End()\n\tlet mut out = \"\"\n\tfor true {\n\t\tlet v = seen.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\treturn out\n\t\t}\n\t\tout = out + \"\\(v),\"\n\t}\n\tout\n}\n"
+	let got = queueCloserRun(src)
+	assert got == want
+	true
 }
 
 // controlNodeOf is the node of fb's file the binding pn declares.
