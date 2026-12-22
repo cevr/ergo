@@ -146,6 +146,15 @@
       "killers": ["scripts/bootstrap:TestStagesRefuseErgoCompilerPackages"]
     },
     {
+      "name": "seed-lock-drops-native-stanza",
+      "origin": "NATIVE-SEED-IS-LOCKED-AND-FETCHED-BY-BUILD-ERGO",
+      "file": "scripts/bootstrap/lock.go",
+      "from": "if l.Native != \"\" {",
+      "to": "if false {",
+      "rule": "seed-lock prints the native seed's stanza as it was, so a bump of the Go-built seed never drops it.",
+      "killers": ["scripts/bootstrap:TestSeedLockKeepsTheNativeStanza"]
+    },
+    {
       "name": "s0-lock-row-reads-elsewhere",
       "origin": "wf10 capstone S0",
       "file": "scripts/bootstrap/capstone.go",

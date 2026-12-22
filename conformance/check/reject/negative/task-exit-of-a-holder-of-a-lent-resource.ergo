@@ -1,0 +1,29 @@
+// task.ExitOf takes its task (own): a keeper of a structured lend of a
+// listener handed to it would outlive the borrow (resources R27, R31).
+import net
+import task
+
+func accepts(l net.Listener) {
+	let conn = l.Accept() catch {
+	case net.Failed:
+		return
+	}
+	conn.Close()
+}
+
+func exited(h net.Host) bool {
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed | net.Denied:
+		return false
+	}
+	let server = task.Go() {
+		accepts(l)
+		1
+	}
+	match task.ExitOf(server) { // want S108
+	case task.Done:
+		true
+	case _:
+		false
+	}
+}
