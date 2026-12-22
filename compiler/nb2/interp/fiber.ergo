@@ -1752,6 +1752,9 @@ func waits(name string) bool {
 	if actorParks(name) {
 		return true
 	}
+	if execmemWaits(name, 1) {
+		return true
+	}
 	name == fiberExploreGet || name == fiberExploreSet || name == "ergo_task_join" || name == "ergo_task_stop_join" || name == "ergo_set_join" || name == "ergo_timeline_wait" || name == "ergo_timeline_advance" || name == "ergo_queue_push" || name == "ergo_queue_pop" || name == "ergo_deadline_pop" || name == "ergo_script_call" || name == "ergo_script_wait_call"
 }
 
@@ -1782,6 +1785,9 @@ func waitOn(m mut Machine, name string, args []V, ticket int) Result fails Defec
 	}
 	if name == "ergo_deadline_pop" {
 		return try timelinePopWaitOn(m, args, ticket)
+	}
+	if execmemWaits(name, 1) {
+		return execmemWaitOn(m, args, ticket)
 	}
 	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
 	let c = try handleRefCell(m, args[0], name)

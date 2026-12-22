@@ -2604,11 +2604,6 @@
     "TestSeedIsReproducedNotTrusted": 3.57,
     "TestStagesRefuseErgoCompilerPackages": 2.52
   },
-  "github.com/cevr/ergo/scripts/budget": {
-    "TestHeavyTakesItsDeclaredWidthInItsUnit": 0,
-    "TestLightCritComesOnlyFromTheCritFile": 0.05,
-    "TestRunsGetTheirOwnScratch": 0.04
-  },
   "github.com/cevr/ergo/scripts/buildcost": {
     "TestProbeEvidenceRule": 0.03,
     "TestProbeVerdictRule": 0.05

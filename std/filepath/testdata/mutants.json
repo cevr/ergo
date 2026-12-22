@@ -144,6 +144,7 @@
       "killers": [
         "std/filepath:law:AgreesWithRecordedGo"
       ]
-    }
+    },
+    {"name":"m1p2-split-swaps-parts","origin":"wf10 M1 part 2 (laws in place)","file":"std/filepath/filepath.ergo", "decl": "Split","from":"\tParts{Dir: dir, File: file}","to":"\tParts{Dir: file, File: dir}","rule":"stdlib.md Std laws: Split's Dir + File is the path (law SplitRebuilds, run in place).","killers":["std/filepath:law:SplitRebuilds"]}
   ]
 }

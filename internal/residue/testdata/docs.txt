@@ -150,7 +150,7 @@ docs/specs/native-backend/actor-rows.md	-	std/actor's 27 extern ops and 35 laws 
 docs/specs/native-backend/architecture.md	-	native ELF64/Mach-O64/.wasm backend architecture, 16B Perceus RC ABI, arenas, actor heaps, fiber scheduler, C & TS FFI, and Stage-0 Go deletion criteria
 docs/specs/native-backend/direct-backend.md	-	the direct backend: the owner's words, the pipeline, what is frozen, NB-7a and NB-7b, the scoreboard, the 19 constraints, targets per axis
 docs/specs/native-backend/observability.md	-	native observability for agents: tracing, allocations, replay debugging, measurement and debug tables, with their cost when off
-docs/specs/native-backend/register.md	-	every research idea for the native backend as one row: sources, status, tag, owning unit (checked by scripts/registercheck)
+docs/specs/native-backend/register.md	-	every research idea for the native backend as one row: sources, status, tag, owning unit
 docs/specs/native-backend/std-externs.md	-	the rule that gives each Go-bound std extern a native body (Ergo, a runtime primitive, or C), native.externs rows, agreement laws and round 1's count
 docs/specs/native-backend/units.md	-	ordered native backend build units NB-1 through NB-7 with owned paths, dependencies, and verification gates
 docs/specs/packages.md	-	package model without go.mod: ergo.mod, ergo.lock, fetch without Go, the mods store class and its implementation units

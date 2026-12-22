@@ -672,6 +672,7 @@
       "killers": [
         "refute:conformance/laws/refute/std/fs-entry:fs.Entries.EntryAgreesWithLstat"
       ]
-    }
+    },
+    {"name":"th1-fs-unconfined","origin":"wf10 TH1","file":"std/fs/confined.ergo","from":"string fails Denied {\n\tif h.root == \"\" {\n\t\treturn path\n\t}\n\ttry confine(h, path)","to":"string fails Denied {\n\tif true {\n\t\treturn path\n\t}\n\ttry confine(h, path)","rule":"fs.NewTestHost's Host refuses a path out of the folder.","killers":["examples:kvstore"]}
   ]
 }

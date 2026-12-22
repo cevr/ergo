@@ -1,0 +1,65 @@
+// Go's JSON to TOML answers, recorded once while Go lived
+// (testdata/go-answers.txt; its first line names the Go version) by the
+// scratch program of unit STD-TOML-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS
+// r1, whose text is in that unit's round request. The inputs are an
+// authored list of documents and refusals, every cut of one document, and
+// every byte in a value, after a backslash, in a key and as a value; the
+// answers are runtime/v1's TOMLFromJSON's: the TOML text, or the refusal's
+// Key and Reason.
+
+import strconv
+import strings
+
+// recordedAnswers is the recorded file; its comment lines name each kind
+// of line.
+let recordedAnswers = embedded[string]("testdata/go-answers.txt")
+
+func recordedHexText(s string) string {
+	if s == "-" {
+		return ""
+	}
+	let mut b = MakeSlice[byte](s.Len() / 2)
+	for i in 0..s.Len()/2 {
+		b = b.Append(byte(hexVal(s[2*i])*16 + hexVal(s[2*i+1])))
+	}
+	b.Text()
+}
+
+// recordedRefuses: fromJSONBody refuses text with that Key and Reason.
+func recordedRefuses(text string, key string, reason string) bool {
+	let _ = fromJSONBody(text) catch {
+	case Unrepresentable as e:
+		return e.Key == recordedHexText(key) && e.Reason == recordedHexText(reason)
+	}
+	false
+}
+
+func recordedLineHolds(f []string) bool {
+	if f[0] == "t" && f.Len() == 3 {
+		let got = fromJSONBody(recordedHexText(f[1])) catch { case Unrepresentable: return false }
+		return got == recordedHexText(f[2])
+	}
+	if f[0] == "x" && f.Len() == 4 {
+		return recordedRefuses(recordedHexText(f[1]), f[2], f[3])
+	}
+	if f[0] == "n" && f.Len() == 4 {
+		let count = strconv.Atoi(f[1]) catch { case _: return false }
+		return recordedRefuses("{\"a\":"+strings.Repeat("[", count), f[2], f[3])
+	}
+	false
+}
+
+// AgreesWithRecordedGo: fromJSONBody writes the TOML text, or refuses with
+// the Key and Reason, that Go gave on every recorded input.
+law AgreesWithRecordedGo() {
+	let mut seen = 0
+	for line in strings.Split(recordedAnswers, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		assert recordedLineHolds(strings.Split(line, "\t"))
+		seen = seen + 1
+	}
+	assert seen > 0
+	true
+}

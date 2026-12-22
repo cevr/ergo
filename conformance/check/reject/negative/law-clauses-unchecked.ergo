@@ -2,9 +2,9 @@
 // refuses a clause at its word until the unit that checks and runs it
 // lands (grammar.md, Declarations 11). A member law's pin or over is
 // refused on both routes (its laws run per provider on a tier that runs
-// neither yet); a top-level law's pin or over is checked and run on the
-// self-hosted route (types.md, Laws 16) and refused on the Go route until
-// Go is out.
+// neither yet); a top-level law's pin or over is checked and run on both
+// routes (types.md, Laws 16 and 17; conformance/laws/clauses holds them).
+// Every law's needs clause is refused.
 
 let rows = []int{1, 2}
 

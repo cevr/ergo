@@ -349,6 +349,9 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 			let p = syntax.Item(tr, arm.Types, j)
 			let miss = if j == k-1 { next } else { newLabel(fb) }
 			try failTest(pb, fb, p, h, tag, miss, &caught, ce.X)
+			if j > 0 {
+				try failuresMoveBinders(pb, fb, syntax.Item(tr, arm.Types, 0), p)
+			}
 			jump(fb, body)
 			if j < k-1 {
 				label(fb, miss)
@@ -381,6 +384,9 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 	}
 	for i, c in caught {
 		if c {
+			continue
+		}
+		if w < 0 && try failuresCoveredByFields(pb, fb, ce, h, i) {
 			continue
 		}
 		if w < 0 {
@@ -576,9 +582,22 @@ func catchRest(pb mut Pb, fb mut Fb, arm syntax.CatchArm) bool fails Refused {
 
 // failTest tests a catch arm's pattern (T, T as e, _, a | list) against
 // the caught failure: falls through on a match, else jumps to no; it
-// marks in caught each failure the pattern takes.
+// marks in caught each failure the pattern takes. A pattern with field
+// patterns (E{Detail: m}) tests the failure's type, then its fields as a
+// match does, and takes the failure only when no field can refuse it.
 func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int, no int, caught mut []bool, ceX dense.ID[syntax.Node]) fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
+	if try failuresHasFields(pb, fb, p) && try holdsFailure(pb, fb, h, p) {
+		let i = try failIndex(pb, fb, h, p)
+		if try failuresTakesAll(pb, fb, p, h.failset[i]) {
+			(*caught)[i] = true
+		}
+		try tagIs(fb, tag, i, no)
+		let pl = newLocal(fb, h.failset[i])
+		emit(fb, ins(mir.OPayload, pl, h.local, -1, -1))
+		let _ = try patTest(pb, fb, p, pl, no)
+		return
+	}
 	match syntax.ViewOf(tr, p) {
 	case syntax.AsPattern as ap:
 		let name = try patName(pb, fb, ap.X)
@@ -600,6 +619,9 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 		for j in 0..k {
 			let miss = if j == k-1 { no } else { newLabel(fb) }
 			try failTest(pb, fb, syntax.Item(tr, op.Alts, j), h, tag, miss, caught, ceX)
+			if j > 0 {
+				try failuresMoveBinders(pb, fb, syntax.Item(tr, op.Alts, 0), syntax.Item(tr, op.Alts, j))
+			}
 			jump(fb, hit)
 			if j < k-1 {
 				label(fb, miss)
@@ -623,6 +645,124 @@ func failTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, tag int,
 		let i = try failIndex(pb, fb, h, p)
 		(*caught)[i] = true
 		try tagIs(fb, tag, i, no)
+	}
+}
+
+// failuresHasFields is whether the catch pattern p is a type with field
+// patterns: E{N: n}, with or without an as name.
+func failuresHasFields(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) bool fails Refused {
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, p) {
+	case syntax.ParenExpr as pe:
+		try failuresHasFields(pb, fb, pe.X)
+	case syntax.AsPattern as ap:
+		try failuresHasFields(pb, fb, ap.X)
+	case syntax.CompositeLit:
+		true
+	case _:
+		false
+	}
+}
+
+// failuresTakesAll is whether the pattern p takes every value of the type
+// t: a name or _, or a record or tuple pattern each of whose parts does.
+func failuresTakesAll(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], t int) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let ty = pb.tab.Types[t]
+	match syntax.ViewOf(tr, p) {
+	case syntax.ParenExpr as pe:
+		try failuresTakesAll(pb, fb, pe.X, t)
+	case syntax.AsPattern as ap:
+		try failuresTakesAll(pb, fb, ap.X, t)
+	case syntax.Name:
+		try text(pb, fb, p) == "_" || try isBinder(pb, fb, p)
+	case syntax.CompositeLit as cl:
+		if ty.Kind != mir.KRecord {
+			return false
+		}
+		for i in 0..syntax.Len(cl.Elts) {
+			let e = syntax.Item(tr, cl.Elts, i)
+			let (fi, sub) = match syntax.ViewOf(tr, e) {
+			case syntax.KeyValueExpr as kv:
+				(try fieldIndex(pb, fb, t, try text(pb, fb, kv.Key)), kv.Value)
+			case _:
+				(i, e)
+			}
+			if fi >= ty.Fields.Len() || !(try failuresTakesAll(pb, fb, sub, ty.Fields[fi].T)) {
+				return false
+			}
+		}
+		true
+	case syntax.TupleExpr as te:
+		if ty.Kind != mir.KTuple || ty.Fields.Len() != syntax.Len(te.Elts) {
+			return false
+		}
+		for i in 0..syntax.Len(te.Elts) {
+			if !(try failuresTakesAll(pb, fb, syntax.Item(tr, te.Elts, i), ty.Fields[i].T)) {
+				return false
+			}
+		}
+		true
+	case _:
+		false
+	}
+}
+
+// failuresNamesFields is whether p, or an alternative of it, is a pattern
+// with field patterns on failure i of the call.
+func failuresNamesFields(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], h handler, i int) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, p) {
+	case syntax.OrPattern as op:
+		for j in 0..syntax.Len(op.Alts) {
+			if try failuresNamesFields(pb, fb, syntax.Item(tr, op.Alts, j), h, i) {
+				return true
+			}
+		}
+		false
+	case _:
+		try failuresHasFields(pb, fb, p) && try catchFailure(pb, fb, h, p) == i
+	}
+}
+
+// failuresCoveredByFields is whether the catch's field patterns take the
+// whole of failure i together (case E{B: true}: and case E{B: false}:): a
+// failure they name that the function cannot fail with. The checker lets
+// a catch leave only what the function's row holds (rows.md, Catch 4 and
+// 5), so nothing of it is left to pass on.
+func failuresCoveredByFields(pb mut Pb, fb mut Fb, ce syntax.CatchExpr, h handler, i int) bool fails Refused {
+	if fb.open {
+		return false
+	}
+	let ft = h.failset[i]
+	for own in fb.failset {
+		if own == ft || variantIndexOf(pb, own, ft) >= 0 {
+			return false
+		}
+	}
+	let tr = (try parsedOf(pb, fb)).Tree
+	for a in 0..syntax.Len(ce.Arms) {
+		match syntax.ViewOf(tr, syntax.Item(tr, ce.Arms, a)) {
+		case syntax.CatchArm as arm:
+			for j in 0..syntax.Len(arm.Types) {
+				if try failuresNamesFields(pb, fb, syntax.Item(tr, arm.Types, j), h, i) {
+					return true
+				}
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// failuresMoveBinders moves the names a later alternative alt with field
+// patterns binds into the first alternative's, which every use in the arm
+// reads (matchOrTest).
+func failuresMoveBinders(pb mut Pb, fb mut Fb, first dense.ID[syntax.Node], alt dense.ID[syntax.Node]) fails Refused {
+	if !(try failuresHasFields(pb, fb, alt)) {
+		return
+	}
+	for b in try matchBinders(pb, fb, alt) {
+		try matchMoveBinder(pb, fb, first, b)
 	}
 }
 
@@ -784,6 +924,13 @@ func catchKey(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node]) string fails Refuse
 		try catchKey(pb, fb, pe.X)
 	case syntax.AsPattern as ap:
 		try catchKey(pb, fb, ap.X)
+	case syntax.CompositeLit as cl:
+		match dense.Unpack(cl.Type) {
+		case option.Some as t:
+			try catchKey(pb, fb, t.Value)
+		case option.None:
+			""
+		}
 	case syntax.IndexExpr as ie:
 		let base = try catchKey(pb, fb, ie.X)
 		if base == "" {
