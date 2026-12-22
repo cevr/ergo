@@ -163,7 +163,7 @@ law AStopDuringAnActionReachesTheTasksBelow(l uint8, a uint8) {
 }
 
 // ATaskTheActionStartedIsNotStopped: a task the exit action itself started
-// before the stop belongs to the action (runtime.md, Tasks 7): it sleeps to
+// before the stop belongs to the action, not to the stopped task: it sleeps to
 // its end, which its own exit action records.
 law ATaskTheActionStartedIsNotStopped(l uint8, a uint8) {
 	let linger = lingers(l)
