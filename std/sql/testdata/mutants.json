@@ -228,6 +228,7 @@
         "fixture:conformance/check/reject/std/sql-tx-is-sealed.ergo"
       ]
     },
+    {"name":"obs-auto-sql-failed-query-not-error","origin":"OBS-3","file":"std/sql/observed.ergo","from":"\tlet rows = d.Inner.Query(stmt, args) catch {\n\tcase e:\n\t\trecordDBQuery(d.Clock, start, true)","to":"\tlet rows = d.Inner.Query(stmt, args) catch {\n\tcase e:\n\t\trecordDBQuery(d.Clock, start, false)","rule":"A failed query through ObservedDB adds 1 to db.errors on the enclosing wide event.","anchor":{"tests":["std/sql:law:ObservedDBAccumulatesQueriesTimingsAndErrors"]},"killers":["std/sql:law:ObservedDBAccumulatesQueriesTimingsAndErrors"]},
     {
       "name": "sql-recorded-stamp-drops-nanos",
       "origin": "wf10 STD-SQL-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS",

@@ -264,6 +264,9 @@
       "killers": [
         "std/rpc:law:AnswerRefusesWhatIsNotACall"
       ]
-    }
+    },
+    {"name":"sen-tagof-no-fold","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/rpc/native.ergo","decl":"tagOfBody","from":"strings.EqualFold(key, \"_tag\")","to":"key == \"_tag\"","rule":"Go's Unmarshal matches a key to the field folded, so \"_TAG\" sets the tag.","killers":["std/rpc:law:TagOfAgreesWithGo"],"gap":"not-run-crunch"},
+    {"name":"sen-tagof-null-is-error","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/rpc/native.ergo","decl":"tagOfBody","from":"} else if text[v] != 'n' {","to":"} else {","rule":"A null member leaves the tag as it was; only another value is a type error.","killers":["std/rpc:law:TagOfAgreesWithGo"],"gap":"not-run-crunch"},
+    {"name":"sen-json-leading-zero","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/rpc/native.ergo","decl":"jsonNumber","from":"k = if s[k] == '0' { k + 1 } else { jsonDigits(s, k) }","to":"k = jsonDigits(s, k)","rule":"JSON numbers have no leading zero, so 01 is a syntax error.","killers":["std/rpc:law:TagOfAgreesWithGo"],"gap":"not-run-crunch"}
   ]
 }

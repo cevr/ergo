@@ -178,6 +178,7 @@
       "killers": [],
       "gap": "go-tree: internal/stage0/stdlib/pkgs:TestStdFSScanLawsRun; goes with the Go"
     },
+    {"name":"th1-os-getwd","origin":"wf10 TH1","file":"std/os/os.ergo","from":"\t\treturn h.root","to":"\t\treturn \"\"","rule":"os.NewTestHost's Getwd is the folder.","killers":["std/os:law:Process.GetwdIsAbsolute","examples:modules/work"]},
     {
       "name": "os-recorded-errno-text",
       "origin": "wf10 STD-OS-HOLDS-A-RECORDED-CORPUS-OF-GOS-ANSWERS r1",

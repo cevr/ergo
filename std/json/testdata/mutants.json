@@ -917,6 +917,12 @@
           "std/json:law:JSON5PrintedFormsReadBack"
         ]
       }
-    }
+    },
+    {"name":"json-indent-omits-prefix","origin":"wf10 PORT-E-JSONINDENT","file":"std/json/indent.ergo","from":"\tif prefix != \"\" {\n\t\t*out = (*out).AppendString(prefix)\n\t}\n","to":"","rule":"Indent starts each added line with prefix.","anchor":{"tests":["std/json:law:IndentWritesGoForm"]},"killers":["std/json:law:IndentWritesGoForm"]},
+    {"name":"json-encodeindent-keeps-compact","origin":"wf10 PORT-E-JSONINDENT","file":"std/json/indent.ergo","from":"indented(Encode(c, v), prefix, indent)","to":"Encode(c, v)","rule":"EncodeIndent applies the same layout as Indent.","anchor":{"tests":["std/json:law:IndentDecodesAsCompact"]},"killers":["std/json:law:IndentDecodesAsCompact"]},
+    {"name":"json-indent-preserves-interior-tabs","origin":"wf10 PORT-E-JSONINDENT","file":"std/json/indent.ergo","from":"started && depth == 0 && !open","to":"started && ((depth == 0 && !open) || c == '\\t')","rule":"Indent drops interior layout whitespace, so formatting twice gives the same text.","anchor":{"tests":["std/json:law:IndentIsFixpoint"]},"killers":["std/json:law:IndentIsFixpoint"]},
+    {"name":"json-indent-skips-validation","origin":"wf10 PORT-E-JSONINDENT","file":"std/json/indent.ergo","from":"\tlet _ = try Open(text, 0, 0)\n","to":"","rule":"Indent fails Malformed on incomplete JSON.","anchor":{"tests":["std/json:law:IndentRefusesMalformed"]},"killers":["std/json:law:IndentRefusesMalformed"]},
+    {"name":"hoist-json-literal-not-null","origin":"wf10 STD-HOIST-DUPLICATES","file":"std/json/value.ergo","decl":"Literal","from":"\tcase _:\n\t\tNull\n","to":"\tcase _:\n\t\tBoolean{Value: false}\n","rule":"A text that is not one JSON value reads as Null: LiteralReadsJSONElseNull.","anchor":{"tests":["std/json:law:LiteralReadsJSONElseNull"]},"killers":["std/json:law:LiteralReadsJSONElseNull"]},
+    {"name":"hoist-json-omit-keeps-key","origin":"wf10 STD-HOIST-DUPLICATES","file":"std/json/value.ergo","decl":"Omit","from":"\t\t\tif m.Key != key {\n\t\t\t\tmembers = members.Append(m)","to":"\t\t\tif true {\n\t\t\t\tmembers = members.Append(m)","rule":"Omit leaves no member named key: OmitDropsOnlyTheKey.","anchor":{"tests":["std/json:law:OmitDropsOnlyTheKey"]},"killers":["std/json:law:OmitDropsOnlyTheKey"]}
   ]
 }
