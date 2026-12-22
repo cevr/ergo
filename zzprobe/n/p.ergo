@@ -1,0 +1,7 @@
+import fs
+
+func F(ms own []fs.Mapped, k func(own []fs.Mapped)) int {
+	let t = ms[0].Text()
+	k(ms)
+	len(t)
+}

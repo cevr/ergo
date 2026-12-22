@@ -1,0 +1,9 @@
+import fs
+
+type Box { M fs.Mapped, N int }
+
+func F(b own Box) int {
+	let t = b.M.Text()
+	b.M.Close()
+	len(t)
+}

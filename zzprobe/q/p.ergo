@@ -1,0 +1,8 @@
+import fs
+
+type Box { M fs.Mapped, N int }
+
+func F(b mut Box) int {
+	let t = b.M.Text()
+	len(t)
+}

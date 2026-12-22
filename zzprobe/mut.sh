@@ -1,0 +1,2 @@
+systemd-run --user --scope -q -p MemoryMax=16G -p MemorySwapMax=0 -E GOMAXPROCS=6 -- nice -n 19 timeout 5400s go run ./scripts/mutants -fresh -workers 2 -run '^(flow-mapped-text-use-not-checked|flow-operation-close-lends-its-receiver|flow-slice-of-text-borrows-nothing|flow-text-made-in-place-not-lent|flow-text-of-temporary-admitted|flow-text-of-let-mut-admitted|flow-text-of-mut-parameter-admitted|flow-text-known-by-its-name|flow-text-after-field-taken-admitted)$' compiler/check/diag 2>&1 | tail -30 | cut -c1-600
+sh zzprobe/tree.sh 2>&1 | grep -v "no .ergo files"

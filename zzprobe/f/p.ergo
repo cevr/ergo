@@ -1,0 +1,20 @@
+import fs
+
+func both(t fs.Text, m own fs.Mapped) int {
+	m.Close()
+	len(t)
+}
+
+func F(m own fs.Mapped) int {
+	let t = m.Text()
+	both(t, m)
+}
+
+func G(m own fs.Mapped) int { both(m.Text(), m) }
+
+func H(m own fs.Mapped) int { both(m.Text()[0:1], m) }
+
+func I(m own fs.Mapped) int {
+	let t = m.Text()
+	both(t[0:1], m)
+}

@@ -1,0 +1,3 @@
+(cd compiler && ../bin/ergo fmt ./check/diag 2>&1 | grep -v already; ../bin/ergo check ./check/diag 2>&1 | cut -c1-1500 && ../bin/ergo build -o ../bin/ergo-self ./cmd/ergo) || exit 1
+for f in zzprobe/*/p.ergo site/examples/testdata/refused/read-after-close/lines.ergo; do for t in ergo ergo-self; do CI=1 bin/$t diagnostics $f 2>&1 | grep "error S" > /tmp/$t.out; done; if diff /tmp/ergo.out /tmp/ergo-self.out > /tmp/d.out; then echo "same $f $(wc -l < /tmp/ergo.out)"; else echo "DIFF $f"; cat /tmp/d.out; fi; done
+cd compiler && ../bin/ergo test --fresh -j 2 ./check/diag 2>&1 | tail -30 | cut -c1-3000

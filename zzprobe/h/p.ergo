@@ -1,0 +1,7 @@
+import fs
+
+func F(m own fs.Mapped) int {
+	let t = m.Text()
+	let n = m
+	len(t) + n.Size()
+}
