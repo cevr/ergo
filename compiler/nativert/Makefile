@@ -436,7 +436,7 @@ test-darwin-net: $(DARWIN_SCHED_SRCS) ergo_net_darwin.c ergo_net_darwin_test.c $
 # (ergo_desc.c) and ends on a defect (ergo_task.c); those need ergo_ref.c,
 # ergo_map.c and ergo_std.c. No scheduler: the watch's forwarder is a
 # thread of its own.
-HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c ergo_exec.c ergo_net.c ergo_queue.c ergo_desc.c ergo_task.c ergo_ref.c ergo_map.c ergo_std.c
+HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c ergo_exec.c ergo_net.c ergo_queue.c ergo_desc.c ergo_unwind.c ergo_task.c ergo_ref.c ergo_map.c ergo_std.c
 
 .PHONY: test-host
 
@@ -508,15 +508,19 @@ test-exec-ptyproc-free: $(FREE_SRCS) ergo_exec_ptyproc.c ergo_exec_ptyproc_test.
 	$(BOUND) ./exec_ptyproc_test_free_bin
 	rm -f exec_ptyproc_test_free_bin
 
+# The Running primitives: a script under ASan, then testdata/exec-running's,
+# whose events must be the ones recorded from Go's twins (play.sh).
 test-exec-running: $(HOST_SRCS) ergo_exec_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) ergo_exec_test.c -o ergo_exec_test_bin
 	printf 'start  30 30 313a33303a303a313a33303a303a323a7368303a303a31333a2f7573722f62696e3a2f62696e313a32323a2d6333303a6563686f206f75743b206563686f20657272203e26323b2065786974203331383a504154483d2f7573722f62696e3a2f62696e\npid\ndrain\nwait\nstart  31 30 313a33303a303a313a33303a303a333a636174303a303a31333a2f7573722f62696e3a2f62696e313a3031383a504154483d2f7573722f62696e3a2f62696e\nwrite 696e0a\nclosein\nreader\nnext\nunread 78 31\ndrain\nstop\nreplay 37 31 61 30 62 31\ndrain\nstop\n' | $(BOUND) ./ergo_exec_test_bin
-	rm -f ergo_exec_test_bin
+	sh testdata/exec-running/play.sh $(BOUND) $(CURDIR)/ergo_exec_test_bin > exec_running_got.txt
+	diff -u testdata/exec-running/want exec_running_got.txt
+	rm -f ergo_exec_test_bin exec_running_got.txt
 
 # The agreement's driver (internal/selfhostcheck TestNativeHostPrimitivesAgreeWithGo).
 host_test_bin: $(HOST_SRCS) host_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) host_test.c -o host_test_bin
 
 clean:
-	rm -f host_test_bin host_test_asan_bin host_sched_test_bin ergo_exec_test_bin
+	rm -f host_test_bin host_test_asan_bin host_sched_test_bin ergo_exec_test_bin exec_running_got.txt
 	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_stack_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin actor_clo_test_bin actor_clo_test_asan_bin actor_clo_test_tsan_bin
