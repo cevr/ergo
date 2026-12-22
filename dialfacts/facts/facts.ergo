@@ -1,0 +1,201 @@
+// Package facts holds the laws that print each answer.
+
+import http
+import net
+import os
+
+type noSock {}
+
+func addr(h net.Host, mode int) string fails noSock {
+	match mode {
+	case 0:
+		try dropped(h)
+	case 1:
+		try closed(h)
+	case 2:
+		"127.0.0.1:1"
+	case _:
+		try maybe(h, false)
+	}
+}
+
+func dropped(h net.Host) string fails noSock {
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return noSock
+	}
+	l.Addr()
+}
+
+func closed(h net.Host) string fails noSock {
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return noSock
+	}
+	let a = l.Addr()
+	l.Close()
+	a
+}
+
+// maybe closes by hand on one path only.
+func maybe(h net.Host, close bool) string fails noSock {
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return noSock
+	}
+	let a = l.Addr()
+	if close { l.Close() }
+	a
+}
+
+// dialReason is std/net's answer: "" for a connection.
+func dialReason(h net.Host, mode int) string {
+	let a = addr(h, mode) catch {
+	case noSock:
+		return "no socket"
+	}
+	let c = h.Dial(a) catch {
+	case net.DialFailed as f:
+		return f.Reason
+	case net.Denied:
+		return "denied"
+	}
+	c.Close()
+	"connected"
+}
+
+func sendCause(h net.Host, n http.Remote, mode int) string {
+	let a = addr(h, mode) catch {
+	case noSock:
+		return "no socket"
+	}
+	let r = http.URLRequest{URL: "http://" + a + "/", Method: "GET", Header: []http.Field{}, Credentials: []http.Credential{}, Body: ""}
+	let got = n.SendURL(r) catch {
+	case http.RequestFailed as f:
+		match f.Cause {
+		case http.Refused:
+			return "Refused"
+		case http.Transport as t:
+			return "Transport " + t.Reason
+		case http.TooLarge:
+			return "TooLarge"
+		case http.Malformed:
+			return "Malformed"
+		}
+	case http.OriginRefused, http.Denied, http.RedirectLimit:
+		return "policy"
+	}
+	"status \(got.Status)"
+}
+
+type DroppedNet {
+	GotDroppedNet() string,
+	law DroppedNetIs() {
+		assert DroppedNet.GotDroppedNet() == "connect: connection refused"
+		true
+	},
+}
+
+type vDroppedNet { got string } implements DroppedNet
+
+func GotDroppedNet(v vDroppedNet) string { v.got }
+
+let onDroppedNet = context needs os.TestLoopback { DroppedNet: vDroppedNet{got: dialReason(net.NewTestHost(), 0)} }
+
+type DroppedHttp {
+	GotDroppedHttp() string,
+	law DroppedHttpIs() {
+		assert DroppedHttp.GotDroppedHttp() == "Refused"
+		true
+	},
+}
+
+type vDroppedHttp { got string } implements DroppedHttp
+
+func GotDroppedHttp(v vDroppedHttp) string { v.got }
+
+let onDroppedHttp = context fails http.InvalidClient | http.InvalidLimits needs os.TestLoopback { DroppedHttp: vDroppedHttp{got: sendCause(net.NewTestHost(), try http.NewTestNet(http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 60s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}, http.NoRedirects), 0)} }
+
+type ClosedNet {
+	GotClosedNet() string,
+	law ClosedNetIs() {
+		assert ClosedNet.GotClosedNet() == "connect: connection refused"
+		true
+	},
+}
+
+type vClosedNet { got string } implements ClosedNet
+
+func GotClosedNet(v vClosedNet) string { v.got }
+
+let onClosedNet = context needs os.TestLoopback { ClosedNet: vClosedNet{got: dialReason(net.NewTestHost(), 1)} }
+
+type ClosedHttp {
+	GotClosedHttp() string,
+	law ClosedHttpIs() {
+		assert ClosedHttp.GotClosedHttp() == "Refused"
+		true
+	},
+}
+
+type vClosedHttp { got string } implements ClosedHttp
+
+func GotClosedHttp(v vClosedHttp) string { v.got }
+
+let onClosedHttp = context fails http.InvalidClient | http.InvalidLimits needs os.TestLoopback { ClosedHttp: vClosedHttp{got: sendCause(net.NewTestHost(), try http.NewTestNet(http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 60s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}, http.NoRedirects), 1)} }
+
+type NeverNet {
+	GotNeverNet() string,
+	law NeverNetIs() {
+		assert NeverNet.GotNeverNet() == "connect: connection refused"
+		true
+	},
+}
+
+type vNeverNet { got string } implements NeverNet
+
+func GotNeverNet(v vNeverNet) string { v.got }
+
+let onNeverNet = context needs os.TestLoopback { NeverNet: vNeverNet{got: dialReason(net.NewTestHost(), 2)} }
+
+type NeverHttp {
+	GotNeverHttp() string,
+	law NeverHttpIs() {
+		assert NeverHttp.GotNeverHttp() == "Refused"
+		true
+	},
+}
+
+type vNeverHttp { got string } implements NeverHttp
+
+func GotNeverHttp(v vNeverHttp) string { v.got }
+
+let onNeverHttp = context fails http.InvalidClient | http.InvalidLimits needs os.TestLoopback { NeverHttp: vNeverHttp{got: sendCause(net.NewTestHost(), try http.NewTestNet(http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 60s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}, http.NoRedirects), 2)} }
+
+type MaybeNet {
+	GotMaybeNet() string,
+	law MaybeNetIs() {
+		assert MaybeNet.GotMaybeNet() == "connect: connection refused"
+		true
+	},
+}
+
+type vMaybeNet { got string } implements MaybeNet
+
+func GotMaybeNet(v vMaybeNet) string { v.got }
+
+let onMaybeNet = context needs os.TestLoopback { MaybeNet: vMaybeNet{got: dialReason(net.NewTestHost(), 3)} }
+
+type MaybeHttp {
+	GotMaybeHttp() string,
+	law MaybeHttpIs() {
+		assert MaybeHttp.GotMaybeHttp() == "Refused"
+		true
+	},
+}
+
+type vMaybeHttp { got string } implements MaybeHttp
+
+func GotMaybeHttp(v vMaybeHttp) string { v.got }
+
+let onMaybeHttp = context fails http.InvalidClient | http.InvalidLimits needs os.TestLoopback { MaybeHttp: vMaybeHttp{got: sendCause(net.NewTestHost(), try http.NewTestNet(http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 60s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}, http.NoRedirects), 3)} }

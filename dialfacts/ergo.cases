@@ -1,0 +1,14 @@
+property dialfacts/facts.ClosedHttp.ClosedHttpIs/for/vClosedHttp tape h1:qt5S5RkWQFcCBTlaWfzXRLAa/OqPxaTAK5x3pkyNaNA= -
+property dialfacts/facts.ClosedHttp.ClosedHttpIs/for/vClosedHttp tape h1:kfPiQlBVtqCYZ65gujXv2QjKCRZs7oJxlgHpGjzmP6c= -
+property dialfacts/facts.ClosedNet.ClosedNetIs/for/vClosedNet tape h1:BUVl6Yl+IDRPfHnpXaQzFTg26ITBdmQcIQjZv2fA9xk= -
+property dialfacts/facts.ClosedNet.ClosedNetIs/for/vClosedNet tape h1:Q6p5U+lxCzhIDr57Y+AT0JYtOlPmVvEBVoU+XQ1Qt88= -
+property dialfacts/facts.DroppedHttp.DroppedHttpIs/for/vDroppedHttp tape h1:oHCrBZYxEVmjhrb/CkGplpL4cTv5umXbO5t80qEA6oA= -
+property dialfacts/facts.DroppedHttp.DroppedHttpIs/for/vDroppedHttp tape h1:lpeZdq24g2MgoXBiWlq4u8DxvZyVca2mBk3AC8dToX4= -
+property dialfacts/facts.DroppedNet.DroppedNetIs/for/vDroppedNet tape h1:qbVlxNxAEKA5iujRlhXUvNGdUXP71isqlAGq7ZUQQVA= -
+property dialfacts/facts.DroppedNet.DroppedNetIs/for/vDroppedNet tape h1:L/HWIU5+2ZCGJBF2SDlsknU1HOm25q9bmdaELTB5QNE= -
+property dialfacts/facts.MaybeHttp.MaybeHttpIs/for/vMaybeHttp tape h1:Y0jfBXOKqXoJqVl9zMFmyio+oXOj4XQyp1OdT46LrjA= -
+property dialfacts/facts.MaybeNet.MaybeNetIs/for/vMaybeNet tape h1:Yd4LUbFWt/wu9G04lARVlmfSR9zeOs/XwSBkh7jXU5Y= -
+property dialfacts/facts.NeverHttp.NeverHttpIs/for/vNeverHttp tape h1:+FSjTJYuEecFraZ8QnNSCZ7iD8/43Qjydu/dzK1Rdt8= -
+property dialfacts/facts.NeverHttp.NeverHttpIs/for/vNeverHttp tape h1:pWxgVvg2QzrQhkW+PijtF6hlIyTFfn8xrQJYzIJcO9w= -
+property dialfacts/facts.NeverNet.NeverNetIs/for/vNeverNet tape h1:SCDdUj7tsKXBXo1Gx8I+QA+NM4MGLLBxiQL+TY2HqDM= -
+property dialfacts/facts.NeverNet.NeverNetIs/for/vNeverNet tape h1:tLkUXaLIi4AJk2TkidceZllfCiZj+a+KyNqjNb0RgYI= -

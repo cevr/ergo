@@ -1,0 +1,11 @@
+import dialfacts/forms
+import io
+import net
+import os
+
+func main() needs os.Ambient | io.Console {
+	let h = net.NewHost()
+	for f in []int{1, 6, 7} {
+		io.Console.Println("FORM \(f) peer reads the end: \(forms.Ends(h, f))")
+	}
+}

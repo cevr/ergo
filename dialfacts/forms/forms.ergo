@@ -1,0 +1,158 @@
+// Package forms binds an accepted Conn each way and reads its peer.
+
+import net
+import os
+import queue
+import task
+
+type box { c net.Conn }
+
+func newBox(c own net.Conn) box { box{c: c} }
+
+func look(c net.Conn) string { c.LocalAddr() }
+
+func serve(l net.Listener, form int, hold queue.Queue[int], ready queue.Queue[int]) {
+	let c = l.Accept() catch {
+	case net.Failed:
+		return
+	}
+	if form == 1 {
+		let _ = look(c)
+		return
+	}
+	if form == 6 {
+		match form {
+		case 6:
+			return
+		case _:
+		}
+	}
+	if form == 7 {
+		ready.Push(1) catch { case queue.Closed: }
+		let _ = hold.Pop() catch {
+		case queue.Closed:
+			0
+		}
+		let _ = c.RemoteAddr()
+	}
+}
+
+func serveBox(l net.Listener, form int) {
+	let c = l.Accept() catch {
+	case net.Failed:
+		return
+	}
+	let b = newBox(c)
+	if form == 3 {
+		let f = func() string { b.c.LocalAddr() }
+		let _ = f()
+	}
+}
+
+func ends(h net.Host, form int) bool {
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return false
+	}
+	let hold = queue.New[int](1)
+	let ready = queue.New[int](1)
+	let c = h.Dial(l.Addr()) catch {
+	case net.DialFailed, net.Denied:
+		return false
+	}
+	let t = task.Go() {
+		if form == 2 || form == 3 { serveBox(l, form) } else { serve(l, form, hold, ready) }
+	}
+	if form == 7 {
+		let _ = ready.Pop() catch { case queue.Closed: 0 }
+		t.Stop()
+	}
+	let got = c.Read() catch {
+	case net.Failed:
+		""
+	}
+	got == ""
+}
+
+type Form1 {
+	Ok1() bool,
+	law Form1Ends() { Form1.Ok1() },
+}
+
+type vForm1 { ok func() bool } implements Form1
+
+func Ok1(v vForm1) bool { v.ok() }
+
+func newForm1() vForm1 needs os.TestLoopback { 
+	let h = net.NewTestHost()
+	vForm1{ok: func() bool { ends(h, 1) }}
+}
+
+let onForm1 = context needs os.TestLoopback { Form1: newForm1() }
+
+type Form2 {
+	Ok2() bool,
+	law Form2Ends() { Form2.Ok2() },
+}
+
+type vForm2 { ok func() bool } implements Form2
+
+func Ok2(v vForm2) bool { v.ok() }
+
+func newForm2() vForm2 needs os.TestLoopback { 
+	let h = net.NewTestHost()
+	vForm2{ok: func() bool { ends(h, 2) }}
+}
+
+let onForm2 = context needs os.TestLoopback { Form2: newForm2() }
+
+type Form3 {
+	Ok3() bool,
+	law Form3Ends() { Form3.Ok3() },
+}
+
+type vForm3 { ok func() bool } implements Form3
+
+func Ok3(v vForm3) bool { v.ok() }
+
+func newForm3() vForm3 needs os.TestLoopback { 
+	let h = net.NewTestHost()
+	vForm3{ok: func() bool { ends(h, 3) }}
+}
+
+let onForm3 = context needs os.TestLoopback { Form3: newForm3() }
+
+type Form6 {
+	Ok6() bool,
+	law Form6Ends() { Form6.Ok6() },
+}
+
+type vForm6 { ok func() bool } implements Form6
+
+func Ok6(v vForm6) bool { v.ok() }
+
+func newForm6() vForm6 needs os.TestLoopback { 
+	let h = net.NewTestHost()
+	vForm6{ok: func() bool { ends(h, 6) }}
+}
+
+let onForm6 = context needs os.TestLoopback { Form6: newForm6() }
+
+type Form7 {
+	Ok7() bool,
+	law Form7Ends() { Form7.Ok7() },
+}
+
+type vForm7 { ok func() bool } implements Form7
+
+func Ok7(v vForm7) bool { v.ok() }
+
+func newForm7() vForm7 needs os.TestLoopback { 
+	let h = net.NewTestHost()
+	vForm7{ok: func() bool { ends(h, 7) }}
+}
+
+let onForm7 = context needs os.TestLoopback { Form7: newForm7() }
+
+// Ends is whether the peer reads the end after form.
+func Ends(h net.Host, form int) bool { ends(h, form) }

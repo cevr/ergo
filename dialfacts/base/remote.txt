@@ -1,0 +1,611 @@
+// The native body of http's remote fetch: runtime/v1/http.HTTPFetchRemote
+// (the policy loop of httpFetch over a live or loopback-confined socket)
+// in Ergo, held equal to Go's NewTestNet Fetch by
+// FetchRemotePolicyAndRedirectsAgreeWithGo.
+
+import config
+import net
+import option
+import os
+import strconv
+import strings
+import task
+import time
+import url
+
+// fetchRemoteBody is HTTPFetchRemote's body over the live host: the
+// policy loop of fetchRemoteVia handed net's live Host, as listenBody
+// hands net.NewHost() to listenVia.
+func fetchRemoteBody(origins []string, anyOrigin bool, loopback bool, limits Limits, hops int, method string, rawURL string, header []Field, owners []string, credentials []Field, body string) Response fails SendFailed | OriginRefused | Denied | RedirectLimit needs os.Ambient {
+	fetchRemoteVia(net.NewHost(), origins, anyOrigin, loopback, limits, hops, method, rawURL, header, owners, credentials, body)
+}
+
+// fetchRemoteVia is fetchRemoteBody over h: the policy and redirect loop
+// of runtime/v1/http's httpFetch. Each hop's origin is checked against
+// origins (or anyOrigin), a loopback-confined fetch refuses a hop whose
+// host is not the literal 127.0.0.1 or [::1] without a zone, and the
+// credentials sent are reselected per hop to those whose owner is the
+// hop's origin. A redirect (301, 302, 303, 307 or 308 with a Location)
+// is followed up to hops times, with 303 and the non-GET/HEAD 301/302
+// switching to GET and dropping the body, as Go's client does. One hop
+// is one plain-HTTP exchange over net.Dial through the wire codecs:
+// https is refused with a Transport SendFailed, and the head and body
+// budgets are limits' per response.
+func fetchRemoteVia(h net.Host, origins []string, anyOrigin bool, loopback bool, limits Limits, hops int, method string, rawURL string, header []Field, owners []string, credentials []Field, body string) Response fails SendFailed | OriginRefused | Denied | RedirectLimit {
+	if !validToken(method) || owners.Len() != credentials.Len() || hops < -1 {
+		return SendFailed{Kind: 3, Reason: "invalid network request", Limit: 0}
+	}
+	for f in header {
+		if !validToken(f.Name) || fetchRemoteBadValue(f.Value) {
+			return SendFailed{Kind: 3, Reason: "invalid network header: " + f.Name, Limit: 0}
+		}
+	}
+	for f in credentials {
+		if !validToken(f.Name) || fetchRemoteBadValue(f.Value) {
+			return SendFailed{Kind: 3, Reason: "invalid network header: " + f.Name, Limit: 0}
+		}
+	}
+	let mut bound = []string{}
+	for owner in owners {
+		let canonical = parseOrigin(owner) catch {
+		case InvalidClient:
+			return SendFailed{Kind: 3, Reason: "invalid credential origin", Limit: 0}
+		}
+		bound = bound.Append(canonical)
+	}
+	let mut current = rawURL
+	let mut curMethod = method
+	let mut curBody = body
+	let mut followed = 0
+	for {
+		let u = url.Parse(current) catch {
+		case url.Malformed:
+			return SendFailed{Kind: 3, Reason: "the URL must have an http(s) origin without user information", Limit: 0}
+		}
+		let origin = fetchRemoteOriginOf(u)
+		if origin == "" {
+			return SendFailed{Kind: 3, Reason: "the URL must have an http(s) origin without user information", Limit: 0}
+		}
+		if !anyOrigin && !fetchRemoteOriginAllowed(origin, origins) {
+			return OriginRefused{Origin: origin}
+		}
+		if loopback && !fetchLiteralLoopback(url.Hostname(u)) {
+			return Denied{Origin: fetchRemoteOriginText(u.Scheme, u.Host)}
+		}
+		let mut fields = header
+		for i in 0..credentials.Len() {
+			if bound[i] == origin {
+				fields = fields.Append(credentials[i])
+			}
+		}
+		let target = fetchRemoteTarget(u)
+		let response = try fetchRemoteExchange(h, u, target, limits, curMethod, fields, curBody)
+		let location = fetchRemoteLocation(response)
+		if location == "" || hops == -1 {
+			return response
+		}
+		if followed >= hops {
+			return RedirectLimit{URL: fetchRemoteURLText(u, target), Limit: hops}
+		}
+		let ref = url.Parse(location) catch {
+		case url.Malformed:
+			return SendFailed{Kind: 3, Reason: "invalid request URL", Limit: 0}
+		}
+		current = url.Text(url.Resolve(u, ref))
+		if (response.Status == 303 && curMethod != "HEAD") || ((response.Status == 301 || response.Status == 302) && curMethod != "GET" && curMethod != "HEAD") {
+			curMethod = "GET"
+			curBody = ""
+		}
+		followed = followed + 1
+	}
+}
+
+// fetchRemoteBadValue is whether v holds a byte no header value may
+// carry onto the wire: CR, LF or NUL.
+func fetchRemoteBadValue(v string) bool {
+	for i in 0..v.Len() {
+		let c = v[i]
+		if c == byte('\r') || c == byte('\n') || c == byte(0) {
+			return true
+		}
+	}
+	false
+}
+
+// fetchRemoteOriginOf is u's canonical origin, as canonicalOrigin reads
+// it, or "" when u has none: a non-http(s) scheme, no host, user
+// information, an opaque part, or a host or port that is not valid.
+func fetchRemoteOriginOf(u url.URL) string {
+	let hasUser = match u.User {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	match canonicalOrigin(u.Scheme, url.Hostname(u), url.Port(u), hasUser, u.Opaque) {
+	case option.Some as o:
+		o.Value
+	case option.None:
+		""
+	}
+}
+
+// fetchRemoteOriginAllowed is whether origin is one of origins.
+func fetchRemoteOriginAllowed(origin string, origins []string) bool {
+	for allowed in origins {
+		if allowed == origin {
+			return true
+		}
+	}
+	false
+}
+
+// fetchRemoteOriginText is the origin scheme://host as the url package
+// writes it back, its host escaped (a zone's "%" as "%25"), as Go's
+// (&url.URL{Scheme: scheme, Host: host}).String() does: host is a URL's
+// decoded Host, so writing it by hand would not parse back to it.
+func fetchRemoteOriginText(scheme string, host string) string {
+	url.Text(url.URL{Scheme: scheme, Opaque: "", User: option.None, Host: host, Path: "", RawPath: "", RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false})
+}
+
+// fetchRemoteURLText is u's origin as fetchRemoteOriginText writes it,
+// then target: Go's webURL.String.
+func fetchRemoteURLText(u url.URL, target string) string {
+	fetchRemoteOriginText(u.Scheme, u.Host) + target
+}
+
+// OriginTextRoundTrips: the origin the remote fetch writes (its Denied
+// origin, and the origin of its RedirectLimit URL and of the streamed
+// fetch's) is url.Text of the URL's scheme and decoded host, and parses
+// back to that scheme and host, for a name, an IPv4 literal and IPv6
+// literals with and without a zone, with and without a port.
+law OriginTextRoundTrips(hostPick uint8, portPick uint8, https bool) {
+	let scheme = if https { "https" } else { "http" }
+	let hosts = []string{"example.com", "127.0.0.2", "[::1]", "[::1%25lo]", "[fe80::1%25eth0]"}
+	let ports = []string{"", ":0", ":8080"}
+	let raw = scheme + "://" + hosts[int(hostPick)%hosts.Len()] + ports[int(portPick)%ports.Len()] + "/p"
+	let u = url.Parse(raw) catch {
+	case url.Malformed:
+		return false
+	}
+	let text = fetchRemoteOriginText(u.Scheme, u.Host)
+	let back = url.Parse(text) catch {
+	case url.Malformed:
+		return false
+	}
+	let fu = friParse(raw) catch {
+	case SendFailed:
+		return false
+	}
+	let written = url.Text(url.URL{Scheme: u.Scheme, Opaque: "", User: option.None, Host: u.Host, Path: "", RawPath: "", RawQuery: "", Fragment: "", RawFragment: "", ForceQuery: false, OmitHost: false})
+	text == written && back.Scheme == u.Scheme && back.Host == u.Host && fetchRemoteURLText(u, "/p") == text+"/p" && friOriginText(fu) == text && friText(fu) == text+friTarget(fu)
+}
+
+// fetchLiteralLoopback is whether hostname is the literal loopback:
+// 127.0.0.1, or ::1 with no interface zone, as the loopback confinement
+// reads it.
+func fetchLiteralLoopback(hostname string) bool {
+	hostname == "127.0.0.1" || hostname == "::1"
+}
+
+// fetchRemoteTarget is u's request target: its escaped path, "/" when
+// it has none, and its query behind a "?".
+func fetchRemoteTarget(u url.URL) string {
+	let path = url.EscapedPath(u)
+	let base = if path == "" { "/" } else { path }
+	if u.ForceQuery || u.RawQuery != "" {
+		base + "?" + u.RawQuery
+	} else {
+		base
+	}
+}
+
+// fetchRemoteLocation is response's redirect Location: the first
+// Location field when its status is one a client follows, or "".
+func fetchRemoteLocation(response Response) string {
+	if response.Status != 301 && response.Status != 302 && response.Status != 303 && response.Status != 307 && response.Status != 308 {
+		return ""
+	}
+	match Header(response.Header, "Location") {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		""
+	}
+}
+
+// fetchRemoteDialAddr is the host:port a dial of u reaches: its
+// hostname in brackets when it holds a colon, and its port or the
+// scheme's own.
+func fetchRemoteDialAddr(u url.URL) string {
+	let hostname = url.Hostname(u)
+	let mut port = url.Port(u)
+	if port == "" {
+		port = if u.Scheme == "https" { "443" } else { "80" }
+	}
+	if strings.Contains(hostname, ":") {
+		"[" + hostname + "]:" + port
+	} else {
+		hostname + ":" + port
+	}
+}
+
+// fetchRemoteExchange sends one plain-HTTP hop to u over h: a request
+// head (Host, the given fields, Content-Length and Connection: close)
+// and the body on one connection, then the response head and body off
+// it, within limits. A dial or read failure of the host is a Transport
+// SendFailed, a head or body past its budget a TooLarge one naming the
+// budget, and a malformed response head a Malformed one, as Go's client
+// names them. The response's fields drop the framing fields (Content-
+// Length, Transfer-Encoding) Go's transport keeps out of Header.
+func fetchRemoteExchange(h net.Host, u url.URL, target string, limits Limits, method string, fields []Field, body string) Response fails SendFailed {
+	if u.Scheme == "https" {
+		return SendFailed{Kind: 1, Reason: "https is refused: the native fetch sends plain HTTP only", Limit: 0}
+	}
+	let conn = net.Dial(h, fetchRemoteDialAddr(u)) catch {
+	case net.DialFailed as f:
+		return SendFailed{Kind: 1, Reason: f.Reason, Limit: 0}
+	case net.Denied as d:
+		return SendFailed{Kind: 1, Reason: "the host does not grant " + d.Addr, Limit: 0}
+	}
+	let mut wireFields = []Field{Field{Name: "Host", Value: u.Host}}
+	for f in fields {
+		wireFields = wireFields.Append(f)
+	}
+	wireFields = wireFields.Append(Field{Name: "Content-Length", Value: strconv.Itoa(body.Len())})
+	wireFields = wireFields.Append(Field{Name: "Connection", Value: "close"})
+	let mut wireText = ""
+	writeRequestHead(func(text string) { wireText = wireText + text }, Head{Method: method, Target: target, Status: 0, Fields: wireFields})
+	conn.Write(wireText + body) catch {
+	case net.Failed as f:
+		conn.Close()
+		return SendFailed{Kind: 1, Reason: f.Reason, Limit: 0}
+	}
+	let mut rbuf = remoteBuffer{buf: "", done: false, failed: false}
+	let head = readResponseHead(func() string { fetchRemoteNextLine(conn, &rbuf) }, limits.MaxHeaderBytes) catch {
+	case HeadTooLarge as e:
+		conn.Close()
+		return SendFailed{Kind: 2, Reason: "the response is over its MaxHeaderBytes budget", Limit: e.Limit}
+	case Malformed as e:
+		conn.Close()
+		return SendFailed{Kind: 3, Reason: e.Reason, Limit: 0}
+	}
+	let mut result Body = Buffered{Text: ""}
+	let noBody = method == "HEAD" || head.Status == 204 || head.Status == 304 || (head.Status >= 100 && head.Status < 200)
+	if noBody {
+		result = Buffered{Text: ""}
+	} else if fetchRemoteChunked(head.Fields) {
+		result = readBody(func() string { fetchRemoteNextPart(conn, &rbuf) }, 0, true, limits.MaxBodyBytes)
+	} else if fetchRemoteContentLength(head.Fields) == -2 {
+		conn.Close()
+		return SendFailed{Kind: 1, Reason: "bad Content-Length", Limit: 0}
+	} else if fetchRemoteContentLength(head.Fields) >= 0 {
+		result = readBody(func() string { fetchRemoteNextPart(conn, &rbuf) }, fetchRemoteContentLength(head.Fields), false, limits.MaxBodyBytes)
+	} else {
+		result = fetchRemoteReadToClose(conn, &rbuf, limits.MaxBodyBytes)
+	}
+	let mut text = ""
+	let mut failure = SendFailed{Kind: 0, Reason: "", Limit: 0}
+	let mut failed = false
+	match result {
+	case Buffered as b:
+		text = b.Text
+	case BodyTooLarge as e:
+		failure = SendFailed{Kind: 2, Reason: "the response is over its MaxBodyBytes budget", Limit: e.Limit}
+		failed = true
+	case BodyReadFailed as e:
+		failure = SendFailed{Kind: 1, Reason: e.Reason, Limit: 0}
+		failed = true
+	}
+	conn.Close()
+	if failed {
+		return failure
+	}
+	let mut kept = []Field{}
+	for f in head.Fields {
+		if f.Name != "Content-Length" && f.Name != "Transfer-Encoding" {
+			kept = kept.Append(f)
+		}
+	}
+	Response{Status: head.Status, Header: kept, Body: text}
+}
+
+// fetchRemoteContentLength is the Content-Length of fields, -1 when
+// there is none, and -2 when the value is not a number Go's reader
+// would take.
+func fetchRemoteContentLength(fields []Field) int {
+	match Header(fields, "Content-Length") {
+	case option.Some as v:
+		let n = strconv.Atoi(v.Value) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return -2
+		}
+		n
+	case option.None:
+		-1
+	}
+}
+
+// fetchRemoteChunked is whether fields carry a Transfer-Encoding
+// naming the chunked coding.
+func fetchRemoteChunked(fields []Field) bool {
+	match Header(fields, "Transfer-Encoding") {
+	case option.Some as v:
+		strings.Contains(strings.ToLower(v.Value), "chunked")
+	case option.None:
+		false
+	}
+}
+
+// remoteBuffer is an exchange's read so far: buf is what has come
+// but not yet been used (by the head reader, the body reader, or both
+// in turn), done is whether the connection has ended, and failed
+// whether a read failed rather than ended.
+type remoteBuffer { buf string, done bool, failed bool }
+
+// fetchRemoteFill reads one part of conn into r at once when r's buf
+// is empty, false when the connection has ended and no byte is left.
+func fetchRemoteFill(conn net.Conn, r mut remoteBuffer) bool {
+	for r.buf == "" && !r.done {
+		let part = conn.Read() catch {
+		case net.Failed:
+			r.failed = true
+			r.done = true
+			return false
+		}
+		if part == "" {
+			r.done = true
+		} else {
+			r.buf = part
+		}
+	}
+	r.buf != ""
+}
+
+// fetchRemoteNextLine is the next line of conn through r, ending
+// included, as the head reader reads lines, and "" or the rest of the
+// last line once the connection has ended. Bytes past the line stay
+// in r's buf for the body reader.
+func fetchRemoteNextLine(conn net.Conn, r mut remoteBuffer) string {
+	let mut b = strings.NewBuilder()
+	for {
+		if !fetchRemoteFill(conn, r) {
+			return b.String()
+		}
+		let nl = strings.IndexByte(r.buf, byte('\n'))
+		if nl < 0 {
+			b.WriteString(r.buf)
+			r.buf = ""
+		} else {
+			b.WriteString(r.buf[0 : nl+1])
+			r.buf = r.buf[nl+1:]
+			return b.String()
+		}
+	}
+}
+
+// fetchRemoteNextPart is the next part of conn through r for the body
+// reader: what the head reader left in r's buf, else one read of the
+// connection, and "" once the connection has ended.
+func fetchRemoteNextPart(conn net.Conn, r mut remoteBuffer) string {
+	if r.buf != "" {
+		let part = r.buf
+		r.buf = ""
+		return part
+	}
+	if r.done {
+		return ""
+	}
+	let part = conn.Read() catch {
+	case net.Failed:
+		r.failed = true
+		r.done = true
+		return ""
+	}
+	if part == "" {
+		r.done = true
+	}
+	part
+}
+
+// fetchRemoteReadToClose reads conn through r to its end within max
+// bytes: the body of a response with neither a length nor the chunked
+// coding, which HTTP delimits by the connection's close.
+func fetchRemoteReadToClose(conn net.Conn, r mut remoteBuffer, max int) Body {
+	let mut b = strings.NewBuilder()
+	for {
+		let part = fetchRemoteNextPart(conn, r)
+		if part == "" {
+			if r.failed {
+				return BodyReadFailed{Reason: "the connection failed inside a close-delimited body"}
+			}
+			return Buffered{Text: b.String()}
+		}
+		b.WriteString(part)
+		if b.Len() > max {
+			return BodyTooLarge{Limit: max}
+		}
+	}
+}
+
+// fetchRemoteEchoHandler answers every request with the marks it
+// carried, as testEcho's /echo does.
+func fetchRemoteEchoHandler(r Request) Response {
+	Response{Status: 200, Header: []Field{}, Body: testMark(r.Header, "X-Mark-A") + "/" + testMark(r.Header, "X-Mark-B")}
+}
+
+// fetchRemoteStartHandler answers /start with a redirect to /echo: to
+// the second loopback origin when crossOrigin, off loopback altogether
+// when escapeLoopback, and to its own origin otherwise. Any other path
+// is the echo.
+func fetchRemoteStartHandler(originB string, crossOrigin bool, escapeLoopback bool, r Request) Response {
+	if r.Path != "/start" {
+		return fetchRemoteEchoHandler(r)
+	}
+	let location = if escapeLoopback {
+		"http://127.0.0.2:80/escaped"
+	} else if crossOrigin {
+		originB + "/echo"
+	} else {
+		"/echo"
+	}
+	Response{Status: 307, Header: []Field{Field{Name: "Location", Value: location}}, Body: ""}
+}
+
+// fetchRemoteCheck is what the two routes saw over the two loopback
+// servers: whether the native fetchRemoteVia and Go's NewTestNet Fetch
+// gave the same outcome for the case's hops, crossing and escape.
+type fetchRemoteCheck {
+	// Agrees is whether both routes agree for the drawn case: hops is
+	// hopCount mod 3, and each route is asked for originA/start with
+	// one credential marked for originA and one for originB.
+	Agrees(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool,
+
+	// FetchRemotePolicyAndRedirectsAgreeWithGo: over two loopback
+	// servers, the native fetch and Go's fetch agree on the outcome of
+	// a start that redirects once (to its own origin, across to the
+	// second port, or off loopback to 127.0.0.2) under a hop budget of
+	// 0, 1 or 2: the same status and body when the redirect lands, the
+	// same RedirectLimit when the budget is spent, and the same Denied
+	// when it escapes loopback. A credential reaches only its owner:
+	// neither route carries originA's mark to originB.
+	law FetchRemotePolicyAndRedirectsAgreeWithGo(hopCount uint8, crossOrigin bool, escapeLoopback bool) {
+		fetchRemoteCheck.Agrees(hopCount, crossOrigin, escapeLoopback)
+	},
+}
+
+// fetchRemoteVerdict is the case's two servers behind fetchRemoteCheck:
+// a function, so the exchanges themselves reach no host beyond the
+// test host h they are handed (native.ergo's listenVerdict).
+type fetchRemoteVerdict { agreesOf func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool } implements fetchRemoteCheck
+
+func Agrees(v fetchRemoteVerdict, hopCount uint8, crossOrigin bool, escapeLoopback bool) bool {
+	v.agreesOf(hopCount, crossOrigin, escapeLoopback)
+}
+
+// newFetchRemoteVerdict is the checks on the test's host, which a law's
+// body cannot make: the test host and the Go route's Remote for each
+// hop budget a case can draw, built here, where the authority to build
+// a host provider is listed.
+func newFetchRemoteVerdict() fetchRemoteVerdict needs os.TestAmbient | os.TestLoopback {
+	let h = net.NewTestHost()
+	let limits = loopbackLimits()
+	let mut remotes = []Remote{}
+	for k in 0..3 {
+		let remote = NewTestNet(limits, Follow{MaxHops: k}) catch {
+		case InvalidClient, InvalidLimits:
+			return fetchRemoteVerdict{agreesOf: func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool { false }}
+		}
+		remotes = remotes.Append(remote)
+	}
+	fetchRemoteVerdict{
+		agreesOf: func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool { fetchRemoteAgreesOn(h, limits, remotes, hopCount, crossOrigin, escapeLoopback) },
+	}
+}
+
+// onFetchRemoteCheck is the law's host and verdict: the test's ambient
+// builds the host a law's body cannot make.
+let onFetchRemoteCheck = context needs os.TestAmbient | os.TestLoopback {
+	fetchRemoteCheck: newFetchRemoteVerdict(),
+}
+
+// fetchRemoteAgreesOn is Agrees over two fresh loopback servers on h.
+func fetchRemoteAgreesOn(h net.Host, limits Limits, remotes []Remote, hopCount uint8, crossOrigin bool, escapeLoopback bool) bool {
+	with context { time.Scheduler: time.NewManual(0) } {
+		fetchRemoteAgreesBound(h, limits, remotes, hopCount, crossOrigin, escapeLoopback)
+	}
+}
+
+// fetchRemoteAgreesBound runs both routes over the servers and compares
+// their outcomes. The Go route is the case's NewTestNet Remote (from
+// remotes, indexed by the drawn hop budget) asked through SendURL, as
+// Fetch asks the bound Network; the native route is fetchRemoteVia
+// over h. An outcome is the status and body of a response, or the
+// failure that ended the fetch: a transport's own framing headers are
+// not the policy being held equal.
+func fetchRemoteAgreesBound(h net.Host, limits Limits, remotes []Remote, hopCount uint8, crossOrigin bool, escapeLoopback bool) bool needs time.Scheduler {
+	let hops = int(hopCount) % 3
+	let lA = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return false
+	}
+	let originA = "http://" + lA.Addr()
+	let lB = net.Listen(h, "127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		lA.Close()
+		return false
+	}
+	let originB = "http://" + lB.Addr()
+	let serverA = task.Go() {
+		Serve(lA, limits, func(r Request) Response { fetchRemoteStartHandler(originB, crossOrigin, escapeLoopback, r) }) catch {
+		case InvalidLimits:
+		}
+	}
+	let serverB = task.Go() {
+		Serve(lB, limits, fetchRemoteEchoHandler) catch {
+		case InvalidLimits:
+		}
+	}
+	let start = originA + "/start"
+	let native = fetchRemoteNativeOutcome(h, limits, hops, start, []string{originA, originB}, []Field{Field{Name: "X-Mark-A", Value: "mark-A"}, Field{Name: "X-Mark-B", Value: "mark-B"}})
+	let goSide = fetchRemoteGoOutcome(remotes[hops], start, originA, originB)
+	serverA.Stop()
+	serverB.Stop()
+	native == goSide
+}
+
+// fetchRemoteNativeOutcome is fetchRemoteVia's outcome for the case as
+// text: its status and body, or the failure that ended it.
+func fetchRemoteNativeOutcome(h net.Host, limits Limits, hops int, start string, owners []string, credentials []Field) string {
+	let response = fetchRemoteVia(h, []string{}, true, true, limits, hops, "GET", start, []Field{}, owners, credentials, "") catch {
+	case SendFailed as f:
+		return "sendfailed:" + strconv.Itoa(f.Kind) + ":" + f.Reason + ":" + strconv.Itoa(f.Limit)
+	case OriginRefused as o:
+		return "originrefused:" + o.Origin
+	case Denied as d:
+		return "denied:" + d.Origin
+	case RedirectLimit as l:
+		return "redirectlimit:" + l.URL + ":" + strconv.Itoa(l.Limit)
+	}
+	"ok:" + strconv.Itoa(response.Status) + ":" + response.Body
+}
+
+// fetchRemoteGoOutcome is the same case asked through Go's fetch: the
+// loopback-confined remote with one credential marked for each origin,
+// its outcome as the same text.
+func fetchRemoteGoOutcome(remote Remote, start string, originA string, originB string) string {
+	let credA = ForOrigin(originA, "X-Mark-A", config.NewRedacted("mark-A")) catch {
+	case InvalidClient:
+		return "nocredential"
+	}
+	let credB = ForOrigin(originB, "X-Mark-B", config.NewRedacted("mark-B")) catch {
+	case InvalidClient:
+		return "nocredential"
+	}
+	let response = remote.SendURL(URLRequest{URL: start, Method: "GET", Header: []Field{}, Credentials: []Credential{credA, credB}, Body: ""}) catch {
+	case RequestFailed as f:
+		return fetchRemoteCauseText(f.Cause)
+	case OriginRefused as o:
+		return "originrefused:" + o.Origin
+	case Denied as d:
+		return "denied:" + d.Origin
+	case RedirectLimit as l:
+		return "redirectlimit:" + l.URL + ":" + strconv.Itoa(l.Limit)
+	}
+	"ok:" + strconv.Itoa(response.Status) + ":" + response.Body
+}
+
+// fetchRemoteCauseText is a RequestFailed's cause as outcome text, in
+// the same shape the native route's SendFailed failure takes.
+func fetchRemoteCauseText(c Cause) string {
+	match c {
+	case Refused as r:
+		"requestfailed:refused:" + r.Reason
+	case Transport as t:
+		"requestfailed:transport:" + t.Reason
+	case TooLarge as t:
+		"requestfailed:toolarge:" + strconv.Itoa(t.Limit)
+	case Malformed as m:
+		"requestfailed:malformed:" + m.Reason
+	}
+}

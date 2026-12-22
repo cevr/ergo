@@ -1,0 +1,100 @@
+import http
+import io
+import net
+import os
+
+type noSock {}
+
+func addr(h net.Host, mode int) string fails noSock {
+	match mode {
+	case 0:
+		try dropped(h)
+	case 1:
+		try closed(h)
+	case 2:
+		"127.0.0.1:1"
+	case _:
+		try maybe(h, false)
+	}
+}
+
+func dropped(h net.Host) string fails noSock {
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return noSock
+	}
+	l.Addr()
+}
+
+func closed(h net.Host) string fails noSock {
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return noSock
+	}
+	let a = l.Addr()
+	l.Close()
+	a
+}
+
+// maybe closes by hand on one path only.
+func maybe(h net.Host, close bool) string fails noSock {
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return noSock
+	}
+	let a = l.Addr()
+	if close { l.Close() }
+	a
+}
+
+// dialReason is std/net's answer: "" for a connection.
+func dialReason(h net.Host, mode int) string {
+	let a = addr(h, mode) catch {
+	case noSock:
+		return "no socket"
+	}
+	let c = h.Dial(a) catch {
+	case net.DialFailed as f:
+		return f.Reason
+	case net.Denied:
+		return "denied"
+	}
+	c.Close()
+	"connected"
+}
+
+func sendCause(h net.Host, n http.Remote, mode int) string {
+	let a = addr(h, mode) catch {
+	case noSock:
+		return "no socket"
+	}
+	let r = http.URLRequest{URL: "http://" + a + "/", Method: "GET", Header: []http.Field{}, Credentials: []http.Credential{}, Body: ""}
+	let got = n.SendURL(r) catch {
+	case http.RequestFailed as f:
+		match f.Cause {
+		case http.Refused:
+			return "Refused"
+		case http.Transport as t:
+			return "Transport " + t.Reason
+		case http.TooLarge:
+			return "TooLarge"
+		case http.Malformed:
+			return "Malformed"
+		}
+	case http.OriginRefused, http.Denied, http.RedirectLimit:
+		return "policy"
+	}
+	"status \(got.Status)"
+}
+
+func main() needs os.Ambient | io.Console {
+	let h = net.NewHost()
+	let n = http.NewNet(http.AnyOrigin, http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 60s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}, http.NoRedirects) catch {
+	case http.InvalidClient, http.InvalidLimits:
+		return
+	}
+	for m in 0..3 {
+		let name = []string{"dropped", "closed", "never", "maybe"}[m]
+		io.Console.Println("FACT \(name) net: \(dialReason(h, m)) | http: \(sendCause(h, n, m))")
+	}
+}
