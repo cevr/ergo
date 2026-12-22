@@ -1,0 +1,12 @@
+import option
+import ui
+
+func view[E](f mut ui.Frame[E], s int) {
+	ui.Text(f, "a \(s)")
+}
+
+law OwnView(e int) {
+	let mut g = ui.NewFrame[int]()
+	let ops = ui.Render(&g, view[int], e)
+	ops.Len() > 0
+}

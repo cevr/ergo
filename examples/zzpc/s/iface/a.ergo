@@ -1,0 +1,25 @@
+type Adder {
+	mut Add(n int),
+	Total() int,
+	sealed(),
+}
+
+func sealed(a Acc) { let _ = a }
+
+type Acc { sum int } implements Adder
+
+func Add(a mut Acc, n int) { a.sum = a.sum + n }
+
+func Total(a Acc) int { a.sum }
+
+func add[S](a mut Adder, s S) { *a = Acc{sum: 8} }
+
+func run(a mut Adder, f func(a mut Adder, s int)) { f(a, 0) }
+
+func Value() string {
+	let mut a Adder = Acc{sum: 1}
+	run(&a, add[int])
+	"\(a.Total())"
+}
+
+law V(e int) { Value() == "8" }

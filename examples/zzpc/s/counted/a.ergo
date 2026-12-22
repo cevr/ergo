@@ -1,0 +1,19 @@
+type Txt { s string, xs []string }
+
+func add[S](t mut Txt, s S) {
+	t.xs = t.xs.Append(t.s)
+	t.s = t.s + "x"
+}
+
+func run(t mut Txt, f func(t mut Txt, s int)) {
+	f(t, 0)
+	f(t, 0)
+}
+
+func Value() string {
+	let mut t = Txt{s: "a", xs: []string{}}
+	run(&t, add[int])
+	"\(t.s) \(t.xs[1])"
+}
+
+law V(e int) { Value() == "axx ax" }

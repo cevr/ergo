@@ -1,0 +1,14 @@
+type Big { a int, p int }
+
+func read(f mut Big, k int) int { f.p + k }
+
+func plain[S](f mut Big, c S) { f.a = read(f, 2) }
+
+func Value() string {
+	let mut g = Big{a: 0, p: 5}
+	let h = plain[int]
+	h(&g, 1)
+	"\(g.a)"
+}
+
+law V(e int) { Value() == "7" }

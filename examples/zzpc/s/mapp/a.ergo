@@ -1,0 +1,11 @@
+func add[S](m mut Map[string, int], s S) { (*m)["k"] = 7 }
+
+func run(m mut Map[string, int], f func(m mut Map[string, int], s int)) { f(m, 0) }
+
+func Value() string {
+	let mut m = Map[string, int]{}
+	run(&m, add[int])
+	"\(m.Len())"
+}
+
+law V(e int) { Value() == "1" }

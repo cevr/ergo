@@ -1,0 +1,4 @@
+import io
+import zzpc/s/record
+
+func main() needs io.Console { io.Console.Println(record.Value()) }

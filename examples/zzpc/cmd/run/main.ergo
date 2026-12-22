@@ -1,0 +1,20 @@
+import io
+
+type Big { a int, p int }
+
+func read(f mut Big, k int) int { f.p + k }
+
+func plain[S](f mut Big, c S) {
+	f.a = read(f, 2)
+}
+
+func render[R](f mut Big, view func(f mut Big, s int) needs R, s int) int needs R {
+	view(f, s)
+	f.a
+}
+
+func main() needs io.Console {
+	let mut g = Big{a: 0, p: 5}
+	let n = render(&g, plain[int], 2)
+	io.Console.Println("n \(n) a \(g.a) p \(g.p)")
+}

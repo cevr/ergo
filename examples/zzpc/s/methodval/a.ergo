@@ -1,0 +1,17 @@
+type Cell[T] { v T, n int }
+
+func Put[T](c mut Cell[T], v T) {
+	c.v = v
+	c.n = c.n + 1
+}
+
+func run(f func(v int)) { f(7) }
+
+func Value() string {
+	let mut c = Cell[int]{v: 1, n: 0}
+	c.n = 0
+	run(c.Put)
+	"\(c.v) \(c.n)"
+}
+
+law V(e int) { Value() == "7 1" }

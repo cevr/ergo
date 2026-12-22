@@ -1,0 +1,4 @@
+import io
+import zzpc/s/infer
+
+func main() needs io.Console { io.Console.Println(infer.Value()) }

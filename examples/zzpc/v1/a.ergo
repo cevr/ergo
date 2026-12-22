@@ -1,0 +1,15 @@
+type Big { a int, p int }
+
+func read(f mut Big, k int) int { f.p + k }
+
+func plain(f mut Big, c int) { f.a = read(f, c) }
+
+func render(f mut Big, view func(f mut Big, s int), s int) int {
+	view(f, s)
+	f.a
+}
+
+law V(e int) {
+	let mut g = Big{a: 0, p: 5}
+	render(&g, plain, 2) == 7
+}

@@ -1,0 +1,28 @@
+type Big { a int, p int }
+
+func read(f mut Big, k int) int { f.p + k }
+
+type Cause = Tag | Why
+
+type Tag { s string }
+
+type Why { n int }
+
+func plain(f mut Big, c Cause) {
+	match c {
+	case Tag:
+		f.a = read(f, 1)
+	case Why:
+		f.a = read(f, 2)
+	}
+}
+
+func render(f mut Big, view func(f mut Big, s Cause), s Cause) int {
+	view(f, s)
+	f.a
+}
+
+law V(e int) {
+	let mut g = Big{a: 0, p: 5}
+	render(&g, plain, Why{n: 1}) == 7
+}

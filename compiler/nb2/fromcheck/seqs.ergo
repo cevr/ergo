@@ -285,10 +285,32 @@ func funcInstValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ii int) int fa
 		targs = targs.Append(try typeIn(pb, fb.pkg, a, fb.subst))
 	}
 	let t = try typeOf(pb, fb, n)
-	let r = try funcRef(pb, pkg, fi, targs)
+	let r = if takesRef(pb, pb.tab.Types[t]) { try callRef(pb, pkg, fi, targs) } else { try funcRef(pb, pkg, fi, targs) }
 	let d = newLocal(fb, t)
 	emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
 	d
+}
+
+// AnInstanceTakenAsAValueWritesItsCallersPlace: F[int], a generic function
+// with mut parameters taken as a value, writes the places of the call made
+// through the value, as F itself does: passed to a function, bound to a
+// local first, held in a record's field, and passed on by a second generic
+// function, with a record, a slice and a Map as the mut parameter and with
+// two mut parameters. What each program prints is Go's arithmetic on the
+// drawn values.
+law AnInstanceTakenAsAValueWritesItsCallersPlace(x int, y int) {
+	let a = (x%50 + 50) % 50
+	let k = 1 + (y%9+9)%9
+	assert closureLoopRun(seqsInstSrc(a, k)) == "\(a + 4*k) \(4 * k)|\(k) \(a + 1)|\(k)|\(k + 1) \(k + 2)"
+	true
+}
+
+// seqsInstSrc is AnInstanceTakenAsAValueWritesItsCallersPlace's program.
+func seqsInstSrc(a int, k int) string {
+	let decls = "type Big { a int, p int }\n\nfunc read(f mut Big, k int) int { f.p + k }\n\nfunc plain[S](f mut Big, k int, s S) {\n\tf.p = read(f, k)\n\tf.a = f.a + k\n}\n\nfunc push[S](xs mut []int, k int, s S) {\n\t(*xs)[0] = k\n\t*xs = (*xs).Append(k)\n}\n\nfunc count[S](m mut Map[string, int], k int, s S) { (*m)[\"n\"] = k }\n\nfunc two[S](f mut Big, g mut Big, s S) {\n\tf.a = g.p + 1\n\tg.a = f.a + 1\n}\n\ntype Holds { f func(f mut Big, k int, s int) }\n\nfunc run(f mut Big, g func(f mut Big, k int, s int), k int) { g(f, k, 0) }\n\nfunc relay[S](f mut Big, g func(f mut Big, k int, s S), k int, s S) { g(f, k, s) }\n\n"
+	let calls = "\trun(&b, plain[int], \(k))\n\tlet f = plain[int]\n\tf(&b, \(k), 0)\n\tlet h = Holds{f: plain[int]}\n\th.f(&b, \(k), 0)\n\trelay(&b, plain[string], \(k), \"\")\n"
+	let kinds = "\tlet mut xs = []int{\(a)}\n\tfor _ in 0..\(a) {\n\t\txs = xs.Append(0)\n\t}\n\tlet p = push[int]\n\tp(&xs, \(k), 0)\n\tlet mut m = Map[string, int]{\"n\": 0}\n\tlet c = count[int]\n\tc(&m, \(k), 0)\n\tlet mut d = Big{a: 0, p: 0}\n\tlet mut e = Big{a: 0, p: \(k)}\n\tlet t = two[int]\n\tt(&d, &e, 0)\n"
+	decls + "func Main(argc int) string {\n\tlet _ = argc\n\tlet mut b = Big{a: \(a), p: 0}\n" + calls + kinds + "\t\"\\(b.a) \\(b.p)|\\(xs[0]) \\(xs.Len() - 1)|\\(m[\"n\"])|\\(d.a) \\(e.a)\"\n}\n"
 }
 
 func index(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ie syntax.IndexExpr) int fails Refused {

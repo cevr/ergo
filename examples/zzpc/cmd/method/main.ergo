@@ -1,0 +1,4 @@
+import io
+import zzpc/s/method
+
+func main() needs io.Console { io.Console.Println(method.Value()) }

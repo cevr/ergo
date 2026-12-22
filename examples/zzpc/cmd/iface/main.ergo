@@ -1,0 +1,4 @@
+import io
+import zzpc/s/iface
+
+func main() needs io.Console { io.Console.Println(iface.Value()) }

@@ -1,0 +1,21 @@
+type Big { a int, p int }
+
+func read(f mut Big, k int) int { f.p + k }
+
+func plain[S](f mut Big, c S) { f.a = read(f, 2) }
+
+func both[S](f mut Big, h mut Big, s S) {
+	f.a = h.p + 1
+	h.a = f.a + 1
+}
+
+func run(f mut Big, h mut Big, v func(f mut Big, h mut Big, s int)) { v(f, h, 0) }
+
+func Value() string {
+	let mut g = Big{a: 0, p: 5}
+	let mut h = Big{a: 0, p: 6}
+	run(&g, &h, both[int])
+	"\(g.a) \(h.a)"
+}
+
+law V(e int) { Value() == "7 8" }

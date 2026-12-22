@@ -1,0 +1,44 @@
+type Big[E] { a int, p int, es []E }
+
+type Tag { s string }
+
+type Cause[F] = Tag | Why[F]
+
+type Why[F] { f F }
+
+type Cr[S, E, F] { c Cause[F], s S, e E }
+
+func read[E](f mut Big[E], k int) int {
+	let r = f.p + k
+	f.a = f.a + 1
+	r
+}
+
+func text[E](f mut Big[E], s string) {
+	let _ = read(f, s.Len())
+	f.p = f.p + 1
+}
+
+func plain[S, E, F](f mut Big[E], c Cr[S, E, F]) {
+	match c.c {
+	case Tag as d:
+		text(f, "stop \(d.s)")
+	case Why[F]:
+		text(f, "stop")
+	}
+	text(f, "end")
+}
+
+func render[E comparable, S, R](f mut Big[E], view func(f mut Big[E], s S) needs R, s S) int needs R {
+	f.a = 0
+	view(f, s)
+	f.a*100 + f.p
+}
+
+type Boom { N int }
+
+law Small(e int) {
+	let mut g = Big[int]{a: 0, p: 5, es: []int{}}
+	let n = render(&g, plain[int, int, Boom], Cr[int, int, Boom]{c: Why[Boom]{f: Boom{N: e}}, s: 0, e: 1})
+	n == 207
+}

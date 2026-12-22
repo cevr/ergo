@@ -1,0 +1,11 @@
+func add[S](xs mut []int, s S) { *xs = (*xs).Append(7) }
+
+func run(xs mut []int, f func(xs mut []int, s int)) { f(xs, 0) }
+
+func Value() string {
+	let mut xs = []int{1}
+	run(&xs, add[int])
+	"\(xs.Len()) \(xs[1])"
+}
+
+law V(e int) { Value() == "2 7" }

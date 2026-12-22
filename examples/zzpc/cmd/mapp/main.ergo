@@ -1,0 +1,4 @@
+import io
+import zzpc/s/mapp
+
+func main() needs io.Console { io.Console.Println(mapp.Value()) }

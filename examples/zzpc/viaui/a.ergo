@@ -1,0 +1,10 @@
+import option
+import ui
+
+type Boom { N int }
+
+law Whole(e int) {
+	let mut g = ui.NewFrame[int]()
+	let ops = ui.Render(&g, ui.PlainCrash[int, int, Boom], ui.Crash[int, int, Boom]{Cause: ui.FailureCrash[Boom]{Failure: Boom{N: e}}, State: 0, Signal: option.None})
+	ops.Len() > 0
+}
