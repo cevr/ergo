@@ -76,6 +76,7 @@ litkeys=compiler/nb2/emit/testdata/litkeys.ergo
 localctx=compiler/nb2/testdata/localctx.ergo
 makeslicechain=compiler/nb2/testdata/makeslicechain.ergo
 manualadvance=compiler/nb2/testdata/manualadvance.ergo
+manualasleepcount=compiler/nb2/testdata/schedcorpus/timers/manual_asleep_count.ergo
 manualbackwards=compiler/nb2/testdata/manualbackwards.ergo
 manualclock=compiler/nb2/testdata/manualclock.ergo
 manyargs=compiler/nb2/emit/testdata/manyargs.ergo
@@ -298,6 +299,13 @@ eqnone=compiler/nb2/testdata/eqnone.ergo
 layoutkeysign=compiler/nb2/testdata/layoutkeysign.ergo
 duration_interp=compiler/nb2/testdata/refusals/duration_interp.ergo
 
+# NATIVERT-A-TASK-WAITING-FOR-A-HELD-REF-PARKS-ITS-FIBER-NOT-ITS-WORKER: a task
+# that uses a Ref another task holds parks, in arrival order; a stop does not
+# take it out of the line, and a wait nothing can end is Go's deadlock.
+refcontend=compiler/nb2/testdata/refcontend.ergo
+refwaitstop=compiler/nb2/testdata/refwaitstop.ergo
+refselfuse=compiler/nb2/testdata/refselfuse.ergo
+refcross=compiler/nb2/testdata/refcross.ergo
 # NB2-EQUALITY-WITH-UNTYPED-CALL-RESULT-WIDENS-VARIANT: a Map Get compared
 # with option.None (its Option's bare variant) and with a Some.
 mapgetnoneeq=compiler/nb2/testdata/mapgetnoneeq.ergo
@@ -334,4 +342,5 @@ scheddeferredlatch=compiler/nb2/testdata/schedcorpus/queues/sync_deferred_latch.
 taskdeep=compiler/nb2/testdata/taskdeep.ergo
 schedstoponexit=compiler/nb2/testdata/schedcorpus/cancel/stop_onexit_i2.ergo
 scriptheldstop=compiler/nb2/testdata/scriptheldstop.ergo
+stopinblock=compiler/nb2/testdata/stopinblock.ergo
 mapequal=compiler/nb2/testdata/mapequal.ergo
