@@ -1007,9 +1007,10 @@ func execspawnSeen(held exec.Host, folder string, script string) string {
 }
 
 // execspawnRunOf is the run of p's entry in st, as callHostIn runs it in a
-// test folder: its end and the steps it took.
+// test folder: its end and the steps left of 40, which end a run that
+// asks in a loop.
 func execspawnRunOf(st mut hostState, held exec.Host, p mir.Program) (Result, int) {
-	let mut m = New(p, 100000)
+	let mut m = New(p, 40)
 	m.hostWait = true
 	startMain(&m, p.Entry, []V{})
 	let disk = fstest.NewMemory()
