@@ -1,0 +1,33 @@
+// Package r2q runs a context's value that holds a queue its Close ends.
+
+import option
+import queue
+
+type verdict {
+	Held() bool,
+	law HeldOnce() { verdict.Held() },
+}
+
+type kept { held queue.Queue[bool] } implements verdict
+
+func Held(v kept) bool {
+	match v.held.Poll() {
+	case option.Some{x}:
+		v.held.Offer(x) catch {
+		case queue.Closed, queue.Full:
+		}
+		x
+	case option.None:
+		false
+	}
+}
+
+func Close(v kept) { v.held.End() }
+
+func made() kept fails queue.Closed {
+	let q = queue.New[bool](1)
+	try q.Push(true)
+	kept{held: q}
+}
+
+let onKept = context fails queue.Closed { verdict: try made() }

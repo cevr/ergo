@@ -1,0 +1,145 @@
+import gen
+import github.com/cevr/ergo/modules/board/board
+import github.com/cevr/ergo/modules/board/board/boardapi
+import github.com/cevr/ergo/modules/board/board/boardcli
+import github.com/cevr/ergo/modules/board/board/boardmcp
+import github.com/cevr/ergo/modules/board/board/boardrpc
+import github.com/cevr/ergo/modules/board/memory
+import testing
+import time
+func r2probeExplore(seed int) bool {
+	let s = (seed%50 + 50) % 50
+	let cfg = gen.Config{Seed: uint64(s + 1), Cases: 2, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
+	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
+		let refStore = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+		let refClock = time.NewManual(1000)
+		let cliStore = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+		let cliClock = time.NewManual(1000)
+		let mcpStore = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+		let mcpClock = time.NewManual(1000)
+		let rpcStore = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+		let rpcClock = time.NewManual(1000)
+		let model = testing.ApiModel[string, boardExploreAct, boardapi.Outcome]{
+			Start: snapDigest(refStore),
+			Offer: func(cur string) boardExploreAct needs gen.Draws {
+				let _ = cur
+				drawBoardAct()
+			},
+			Fold: func(cur string, act boardExploreAct) (string, boardapi.Outcome) {
+				let _ = cur
+				let step = stepOfBoardAct(act)
+				let h = board.NewHandler(refStore, step.caller, refClock, board.NewScanWaiter(refStore))
+				let out = with context { board.Api: h } { boardapi.Call(step.req) }
+				(snapDigest(refStore), out)
+			},
+		}
+		let runners = []testing.TransportRunner[boardExploreAct, boardapi.Outcome, string]{
+			testing.TransportRunner[boardExploreAct, boardapi.Outcome, string]{
+				Name:  "cli",
+				Carry: func(act boardExploreAct) boardapi.Outcome fails testing.Refused {
+					let step = stepOfBoardAct(act)
+					let h = board.NewHandler(cliStore, step.caller, cliClock, board.NewScanWaiter(cliStore))
+					try testing.CarryTransport(boardcli.Wire, step.req, func(r boardapi.Request) boardapi.Outcome {
+						with context { board.Api: h } { boardapi.Call(r) }
+					})
+				},
+				Snap: func() string { snapDigest(cliStore) },
+			},
+			testing.TransportRunner[boardExploreAct, boardapi.Outcome, string]{
+				Name:  "mcp",
+				Carry: func(act boardExploreAct) boardapi.Outcome fails testing.Refused {
+					let step = stepOfBoardAct(act)
+					let h = board.NewHandler(mcpStore, step.caller, mcpClock, board.NewScanWaiter(mcpStore))
+					try testing.CarryTransport(boardmcp.Wire, step.req, func(r boardapi.Request) boardapi.Outcome {
+						with context { board.Api: h } { boardapi.Call(r) }
+					})
+				},
+				Snap: func() string { snapDigest(mcpStore) },
+			},
+			testing.TransportRunner[boardExploreAct, boardapi.Outcome, string]{
+				Name:  "rpc",
+				Carry: func(act boardExploreAct) boardapi.Outcome fails testing.Refused {
+					let step = stepOfBoardAct(act)
+					let h = board.NewHandler(rpcStore, step.caller, rpcClock, board.NewScanWaiter(rpcStore))
+					try testing.CarryTransport(boardrpc.Wire, step.req, func(r boardapi.Request) boardapi.Outcome {
+						with context { board.Api: h } { boardapi.Call(r) }
+					})
+				},
+				Snap: func() string { snapDigest(rpcStore) },
+			},
+		}
+		testing.ExploreTransports(model, runners, 5) catch {
+		case testing.TransportDiverged[boardExploreAct, string] | testing.Refused:
+			return false
+		}
+		let refSnap = refStore.Snapshot() catch {
+		case board.StoreFailed:
+			return false
+		}
+		let cliSnap = cliStore.Snapshot() catch {
+		case board.StoreFailed:
+			return false
+		}
+		let mcpSnap = mcpStore.Snapshot() catch {
+		case board.StoreFailed:
+			return false
+		}
+		let rpcSnap = rpcStore.Snapshot() catch {
+		case board.StoreFailed:
+			return false
+		}
+		refSnap == cliSnap && refSnap == mcpSnap && refSnap == rpcSnap
+	})
+	match outcome {
+	case gen.Held:
+		true
+	case gen.Refuted | gen.GaveUp:
+		false
+	}
+}
+
+test R2ExploreUncut {
+	assert r2probeExplore(0)
+}
+
+test R2CarryCli {
+	let step = stepOfBoardAct(boardExploreAct{Kind: 9, Key: "idem-1", Body: "x"})
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let h = board.NewHandler(store, step.caller, time.NewManual(1000), board.NewScanWaiter(store))
+	let out = testing.CarryTransport(boardcli.Wire, step.req, func(r boardapi.Request) boardapi.Outcome {
+		with context { board.Api: h } { boardapi.Call(r) }
+	}) catch {
+	case testing.Refused:
+		assert false
+		return
+	}
+	let _ = out
+}
+
+test R2CarryMcp {
+	let step = stepOfBoardAct(boardExploreAct{Kind: 9, Key: "idem-1", Body: "x"})
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let h = board.NewHandler(store, step.caller, time.NewManual(1000), board.NewScanWaiter(store))
+	let out = testing.CarryTransport(boardmcp.Wire, step.req, func(r boardapi.Request) boardapi.Outcome {
+		with context { board.Api: h } { boardapi.Call(r) }
+	}) catch {
+	case testing.Refused:
+		assert false
+		return
+	}
+	let _ = out
+}
+
+test R2CarryRpc {
+	let step = stepOfBoardAct(boardExploreAct{Kind: 9, Key: "idem-1", Body: "x"})
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let h = board.NewHandler(store, step.caller, time.NewManual(1000), board.NewScanWaiter(store))
+	let out = testing.CarryTransport(boardrpc.Wire, step.req, func(r boardapi.Request) boardapi.Outcome {
+		with context { board.Api: h } { boardapi.Call(r) }
+	}) catch {
+	case testing.Refused:
+		assert false
+		return
+	}
+	let _ = out
+}

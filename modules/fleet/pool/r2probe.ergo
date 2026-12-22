@@ -1,0 +1,398 @@
+import core
+import bits
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/route
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import rand
+import sync
+import task
+import time
+
+func burn() bool {
+	let mut s = 0
+	for i in 0..3000000 { s = s + i%7 }
+	s > 0
+}
+
+
+law R5Full() { burn() && try r2Full() }
+
+func r2Full() bool fails owner.StillLeased | objstore.Unavailable {
+	let m = time.NewManual(0)
+	let store = memory.New()
+	with context { owner.Ownership: bucket.New(store), time.Clock: m, time.Scheduler: m } {
+		let name = owner.ParseName("a") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let h = try owner.Start(name, c)
+		let n = route.NewNode(h, route.NewRouter([]owner.Cell{}))
+		let tick = duration(int64(c.TTL) / 12)
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let first = try Report(store, name, Started(h.Inc, nowMs()), NoLoad)
+		let count = sync.NewRef[int](0)
+		let slow = func() (int, int) needs time.Scheduler {
+			time.Scheduler.Sleep(duration(int64(tick) * int64(1+r.IntN(20))))
+			count.Update(func(x int) int { x + 1 })
+			(count.Get(), 0)
+		}
+		let kept = task.Go() {
+			Keep(n, store, first, tick, slow) catch {
+			case owner.LeaseExpired, objstore.Unavailable:
+			}
+			true
+		}
+		let mut ok = true
+		for _ in 0..240 {
+			m.Advance(tick)
+			ok = ok && time.Clock.Now().Milliseconds() < route.Now(n).H.Lease.Lease.Until
+		}
+		kept.Stop()
+		ok
+	}
+}
+
+law R5BurnInside() { burn() && try r2BurnInside() }
+
+func r2BurnInside() bool fails owner.StillLeased | objstore.Unavailable {
+	let m = time.NewManual(0)
+	let store = memory.New()
+	with context { owner.Ownership: bucket.New(store), time.Clock: m, time.Scheduler: m } {
+		let name = owner.ParseName("a") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let h = try owner.Start(name, c)
+		let n = route.NewNode(h, route.NewRouter([]owner.Cell{}))
+		let tick = duration(int64(c.TTL) / 12)
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let first = try Report(store, name, Started(h.Inc, nowMs()), NoLoad)
+		let count = sync.NewRef[int](0)
+		let slow = func() (int, int) needs time.Scheduler {
+			time.Scheduler.Sleep(duration(int64(tick) * int64(1+r.IntN(20))))
+			count.Update(func(x int) int { x + 1 })
+			(count.Get(), 0)
+		}
+		let kept = task.Go() {
+			Keep(n, store, first, tick, slow) catch {
+			case owner.LeaseExpired, objstore.Unavailable:
+			}
+			true
+		}
+		let mut ok = burn()
+		for _ in 0..240 {
+			m.Advance(tick)
+			ok = ok && time.Clock.Now().Milliseconds() < route.Now(n).H.Lease.Lease.Until
+		}
+		kept.Stop()
+		ok
+	}
+}
+
+law R5TickConst() { burn() && try r2TickConst() }
+
+func r2TickConst() bool fails owner.StillLeased | objstore.Unavailable {
+	let m = time.NewManual(0)
+	let store = memory.New()
+	with context { owner.Ownership: bucket.New(store), time.Clock: m, time.Scheduler: m } {
+		let name = owner.ParseName("a") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let h = try owner.Start(name, c)
+		let n = route.NewNode(h, route.NewRouter([]owner.Cell{}))
+		let tick = 250ms
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let first = try Report(store, name, Started(h.Inc, nowMs()), NoLoad)
+		let count = sync.NewRef[int](0)
+		let slow = func() (int, int) needs time.Scheduler {
+			time.Scheduler.Sleep(duration(int64(tick) * int64(1+r.IntN(20))))
+			count.Update(func(x int) int { x + 1 })
+			(count.Get(), 0)
+		}
+		let kept = task.Go() {
+			Keep(n, store, first, tick, slow) catch {
+			case owner.LeaseExpired, objstore.Unavailable:
+			}
+			true
+		}
+		let mut ok = true
+		for _ in 0..240 {
+			m.Advance(tick)
+			ok = ok && time.Clock.Now().Milliseconds() < route.Now(n).H.Lease.Lease.Until
+		}
+		kept.Stop()
+		ok
+	}
+}
+
+law R5SleepConst() { burn() && try r2SleepConst() }
+
+func r2SleepConst() bool fails owner.StillLeased | objstore.Unavailable {
+	let m = time.NewManual(0)
+	let store = memory.New()
+	with context { owner.Ownership: bucket.New(store), time.Clock: m, time.Scheduler: m } {
+		let name = owner.ParseName("a") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let h = try owner.Start(name, c)
+		let n = route.NewNode(h, route.NewRouter([]owner.Cell{}))
+		let tick = duration(int64(c.TTL) / 12)
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let first = try Report(store, name, Started(h.Inc, nowMs()), NoLoad)
+		let count = sync.NewRef[int](0)
+		let slow = func() (int, int) needs time.Scheduler {
+			time.Scheduler.Sleep(duration(int64(250ms) * int64(1+r.IntN(20))))
+			count.Update(func(x int) int { x + 1 })
+			(count.Get(), 0)
+		}
+		let kept = task.Go() {
+			Keep(n, store, first, tick, slow) catch {
+			case owner.LeaseExpired, objstore.Unavailable:
+			}
+			true
+		}
+		let mut ok = true
+		for _ in 0..240 {
+			m.Advance(tick)
+			ok = ok && time.Clock.Now().Milliseconds() < route.Now(n).H.Lease.Lease.Until
+		}
+		kept.Stop()
+		ok
+	}
+}
+
+law R5EveryConst() { burn() && try r2EveryConst() }
+
+func r2EveryConst() bool fails owner.StillLeased | objstore.Unavailable {
+	let m = time.NewManual(0)
+	let store = memory.New()
+	with context { owner.Ownership: bucket.New(store), time.Clock: m, time.Scheduler: m } {
+		let name = owner.ParseName("a") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let h = try owner.Start(name, c)
+		let n = route.NewNode(h, route.NewRouter([]owner.Cell{}))
+		let tick = duration(int64(c.TTL) / 12)
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let first = try Report(store, name, Started(h.Inc, nowMs()), NoLoad)
+		let count = sync.NewRef[int](0)
+		let slow = func() (int, int) needs time.Scheduler {
+			time.Scheduler.Sleep(duration(int64(tick) * int64(1+r.IntN(20))))
+			count.Update(func(x int) int { x + 1 })
+			(count.Get(), 0)
+		}
+		let kept = task.Go() {
+			Keep(n, store, first, 250ms, slow) catch {
+			case owner.LeaseExpired, objstore.Unavailable:
+			}
+			true
+		}
+		let mut ok = true
+		for _ in 0..240 {
+			m.Advance(tick)
+			ok = ok && time.Clock.Now().Milliseconds() < route.Now(n).H.Lease.Lease.Until
+		}
+		kept.Stop()
+		ok
+	}
+}
+
+law R5AdvConst() { burn() && try r2AdvConst() }
+
+func r2AdvConst() bool fails owner.StillLeased | objstore.Unavailable {
+	let m = time.NewManual(0)
+	let store = memory.New()
+	with context { owner.Ownership: bucket.New(store), time.Clock: m, time.Scheduler: m } {
+		let name = owner.ParseName("a") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let h = try owner.Start(name, c)
+		let n = route.NewNode(h, route.NewRouter([]owner.Cell{}))
+		let tick = duration(int64(c.TTL) / 12)
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let first = try Report(store, name, Started(h.Inc, nowMs()), NoLoad)
+		let count = sync.NewRef[int](0)
+		let slow = func() (int, int) needs time.Scheduler {
+			time.Scheduler.Sleep(duration(int64(tick) * int64(1+r.IntN(20))))
+			count.Update(func(x int) int { x + 1 })
+			(count.Get(), 0)
+		}
+		let kept = task.Go() {
+			Keep(n, store, first, tick, slow) catch {
+			case owner.LeaseExpired, objstore.Unavailable:
+			}
+			true
+		}
+		let mut ok = true
+		for _ in 0..240 {
+			m.Advance(250ms)
+			ok = ok && time.Clock.Now().Milliseconds() < route.Now(n).H.Lease.Lease.Until
+		}
+		kept.Stop()
+		ok
+	}
+}
+
+law R5OneTick() { burn() && try r2OneTick() }
+
+func r2OneTick() bool fails owner.StillLeased | objstore.Unavailable {
+	let m = time.NewManual(0)
+	let store = memory.New()
+	with context { owner.Ownership: bucket.New(store), time.Clock: m, time.Scheduler: m } {
+		let name = owner.ParseName("a") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let h = try owner.Start(name, c)
+		let n = route.NewNode(h, route.NewRouter([]owner.Cell{}))
+		let tick = duration(int64(c.TTL) / 12)
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let first = try Report(store, name, Started(h.Inc, nowMs()), NoLoad)
+		let count = sync.NewRef[int](0)
+		let slow = func() (int, int) needs time.Scheduler {
+			time.Scheduler.Sleep(duration(int64(tick) * int64(1+r.IntN(20))))
+			count.Update(func(x int) int { x + 1 })
+			(count.Get(), 0)
+		}
+		let kept = task.Go() {
+			Keep(n, store, first, tick, slow) catch {
+			case owner.LeaseExpired, objstore.Unavailable:
+			}
+			true
+		}
+		let mut ok = true
+		for _ in 0..1 {
+			m.Advance(tick)
+			ok = ok && time.Clock.Now().Milliseconds() < route.Now(n).H.Lease.Lease.Until
+		}
+		kept.Stop()
+		ok
+	}
+}
+
+law R5ThreeTicks() { burn() && try r2ThreeTicks() }
+
+func r2ThreeTicks() bool fails owner.StillLeased | objstore.Unavailable {
+	let m = time.NewManual(0)
+	let store = memory.New()
+	with context { owner.Ownership: bucket.New(store), time.Clock: m, time.Scheduler: m } {
+		let name = owner.ParseName("a") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let h = try owner.Start(name, c)
+		let n = route.NewNode(h, route.NewRouter([]owner.Cell{}))
+		let tick = duration(int64(c.TTL) / 12)
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let first = try Report(store, name, Started(h.Inc, nowMs()), NoLoad)
+		let count = sync.NewRef[int](0)
+		let slow = func() (int, int) needs time.Scheduler {
+			time.Scheduler.Sleep(duration(int64(tick) * int64(1+r.IntN(20))))
+			count.Update(func(x int) int { x + 1 })
+			(count.Get(), 0)
+		}
+		let kept = task.Go() {
+			Keep(n, store, first, tick, slow) catch {
+			case owner.LeaseExpired, objstore.Unavailable:
+			}
+			true
+		}
+		let mut ok = true
+		for _ in 0..3 {
+			m.Advance(tick)
+			ok = ok && time.Clock.Now().Milliseconds() < route.Now(n).H.Lease.Lease.Until
+		}
+		kept.Stop()
+		ok
+	}
+}
+
+law R5FourTicks() { burn() && try r2FourTicks() }
+
+func r2FourTicks() bool fails owner.StillLeased | objstore.Unavailable {
+	let m = time.NewManual(0)
+	let store = memory.New()
+	with context { owner.Ownership: bucket.New(store), time.Clock: m, time.Scheduler: m } {
+		let name = owner.ParseName("a") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let h = try owner.Start(name, c)
+		let n = route.NewNode(h, route.NewRouter([]owner.Cell{}))
+		let tick = duration(int64(c.TTL) / 12)
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let first = try Report(store, name, Started(h.Inc, nowMs()), NoLoad)
+		let count = sync.NewRef[int](0)
+		let slow = func() (int, int) needs time.Scheduler {
+			time.Scheduler.Sleep(duration(int64(tick) * int64(1+r.IntN(20))))
+			count.Update(func(x int) int { x + 1 })
+			(count.Get(), 0)
+		}
+		let kept = task.Go() {
+			Keep(n, store, first, tick, slow) catch {
+			case owner.LeaseExpired, objstore.Unavailable:
+			}
+			true
+		}
+		let mut ok = true
+		for _ in 0..4 {
+			m.Advance(tick)
+			ok = ok && time.Clock.Now().Milliseconds() < route.Now(n).H.Lease.Lease.Until
+		}
+		kept.Stop()
+		ok
+	}
+}
+
+law R5TwelveTicks() { burn() && try r2TwelveTicks() }
+
+func r2TwelveTicks() bool fails owner.StillLeased | objstore.Unavailable {
+	let m = time.NewManual(0)
+	let store = memory.New()
+	with context { owner.Ownership: bucket.New(store), time.Clock: m, time.Scheduler: m } {
+		let name = owner.ParseName("a") catch {
+		case core.Unsatisfied:
+			return false
+		}
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let h = try owner.Start(name, c)
+		let n = route.NewNode(h, route.NewRouter([]owner.Cell{}))
+		let tick = duration(int64(c.TTL) / 12)
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let first = try Report(store, name, Started(h.Inc, nowMs()), NoLoad)
+		let count = sync.NewRef[int](0)
+		let slow = func() (int, int) needs time.Scheduler {
+			time.Scheduler.Sleep(duration(int64(tick) * int64(1+r.IntN(20))))
+			count.Update(func(x int) int { x + 1 })
+			(count.Get(), 0)
+		}
+		let kept = task.Go() {
+			Keep(n, store, first, tick, slow) catch {
+			case owner.LeaseExpired, objstore.Unavailable:
+			}
+			true
+		}
+		let mut ok = true
+		for _ in 0..12 {
+			m.Advance(tick)
+			ok = ok && time.Clock.Now().Milliseconds() < route.Now(n).H.Lease.Lease.Until
+		}
+		kept.Stop()
+		ok
+	}
+}

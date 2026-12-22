@@ -1,0 +1,22 @@
+// Package r2m passes a mut argument to the call whose trailing block captures it.
+
+type frame { n int }
+
+func column(f mut frame, body func()) {
+	f.n = f.n + 1
+	body()
+}
+
+func count(f mut frame, n int) { f.n = f.n + n }
+
+func view(f mut frame) {
+	column(f) {
+		count(f, 2)
+	}
+}
+
+test ABlockWritesTheFrameItsCallGets {
+	let mut f = frame{n: 0}
+	view(&f)
+	assert f.n == 3
+}

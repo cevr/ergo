@@ -1,0 +1,25 @@
+// Package r2t2 is r2t with the generic callee in the package itself.
+
+type gone {}
+
+type carrier[C, O, F] { Carry(c C, answer own func(c C) O) O fails F }
+
+type clean {} implements carrier[int, int]
+
+func Carry(w clean, c int, answer own func(c int) int) int { let _ = w; answer(c) }
+
+func carried[C, O, F](t carrier[C, O, F], c C, answer own func(c C) O) O fails gone {
+	t.Carry(c, answer) catch {
+	case _:
+		return gone
+	}
+}
+
+test ACarrierWithACallbackInfers {
+	let out = carried(clean, 1, func(r int) int { r }) catch {
+	case gone:
+		assert false
+		return
+	}
+	assert out == 1
+}

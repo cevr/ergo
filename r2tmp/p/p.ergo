@@ -1,0 +1,114 @@
+// Package r2p renews a deadline each second on a manual clock beside a slow sleeper.
+
+import bits
+import rand
+import sync
+import task
+import time
+
+func renew(until sync.Ref[int64]) bool needs time.Clock | time.Scheduler {
+	let mut next = time.Clock.Now().Milliseconds() + int64(1000)
+	for {
+		let wait = next - time.Clock.Now().Milliseconds()
+		if wait > int64(0) { time.Scheduler.Sleep(duration(wait * int64(1000000))) }
+		next = time.Clock.Now().Milliseconds() + int64(1000)
+		until.Set(time.Clock.Now().Milliseconds() + int64(3000))
+	}
+}
+
+func slow(draw func() int) bool needs time.Scheduler {
+	for {
+		time.Scheduler.Sleep(250ms)
+		time.Scheduler.Sleep(duration(int64(250ms) * int64(draw())))
+	}
+}
+
+func burn() bool {
+	let mut s = 0
+	for i in 0..3000000 { s = s + i%7 }
+	s > 0
+}
+
+law AloneOneTick() {
+	let m = time.NewManual(0)
+	with context { time.Clock: m, time.Scheduler: m } {
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let draw = func() int { 1 + r.IntN(20) }
+		let until = sync.NewRef[int64](3000)
+		let kept = task.Go() {
+			let _ = draw
+			renew(until)
+		}
+		let mut ok = burn()
+		for _ in 0..1 {
+			m.Advance(250ms)
+			ok = ok && time.Clock.Now().Milliseconds() < until.Get()
+		}
+		kept.Stop()
+		ok
+	}
+}
+
+law Alone() {
+	let m = time.NewManual(0)
+	with context { time.Clock: m, time.Scheduler: m } {
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let draw = func() int { 1 + r.IntN(20) }
+		let until = sync.NewRef[int64](3000)
+		let kept = task.Go() {
+			let _ = draw
+			renew(until)
+		}
+		let mut ok = burn()
+		for _ in 0..240 {
+			m.Advance(250ms)
+			ok = ok && time.Clock.Now().Milliseconds() < until.Get()
+		}
+		kept.Stop()
+		ok
+	}
+}
+
+law BesideOneTick() {
+	let m = time.NewManual(0)
+	with context { time.Clock: m, time.Scheduler: m } {
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let draw = func() int { 1 + r.IntN(20) }
+		let until = sync.NewRef[int64](3000)
+		let kept = task.Go() {
+			let side = task.Go() { slow(draw) }
+			let x = renew(until)
+			side.Stop()
+			x
+		}
+		let mut ok = burn()
+		for _ in 0..1 {
+			m.Advance(250ms)
+			ok = ok && time.Clock.Now().Milliseconds() < until.Get()
+		}
+		kept.Stop()
+		ok
+	}
+}
+
+law Beside() {
+	let m = time.NewManual(0)
+	with context { time.Clock: m, time.Scheduler: m } {
+		let r = rand.Seeded(bits.Unsigned64(int64(1)))
+		let draw = func() int { 1 + r.IntN(20) }
+		let until = sync.NewRef[int64](3000)
+		let kept = task.Go() {
+			let side = task.Go() { slow(draw) }
+			let x = renew(until)
+			side.Stop()
+			x
+		}
+		let mut ok = burn()
+		for _ in 0..240 {
+			m.Advance(250ms)
+			ok = ok && time.Clock.Now().Milliseconds() < until.Get()
+		}
+		kept.Stop()
+		ok
+	}
+}

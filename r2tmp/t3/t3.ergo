@@ -1,0 +1,30 @@
+// Package r2t3 carries a call over another package's transport.
+
+import r2t3/wires
+import testing
+
+type hub { Answer(n int) int }
+
+type same {} implements hub
+
+func Answer(s same, n int) int { let _ = s; n }
+
+test AnImportedTransport {
+	let out = testing.CarryTransport(wires.Clean, wires.Ask{N: 1}, func(r wires.Ask) wires.Said { wires.Said{N: r.N} }) catch {
+	case testing.Refused:
+		assert false
+		return
+	}
+	assert out.N == 1
+}
+
+test AnImportedTransportUnderAContext {
+	let out = testing.CarryTransport(wires.Clean, wires.Ask{N: 1}, func(r wires.Ask) wires.Said {
+		with context { hub: same } { wires.Said{N: hub.Answer(r.N)} }
+	}) catch {
+	case testing.Refused:
+		assert false
+		return
+	}
+	assert out.N == 1
+}

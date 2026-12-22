@@ -1,0 +1,47 @@
+// Package r2a advances a manual clock right after it starts a task that sleeps on it.
+
+import sync
+import task
+import time
+
+func burn() bool {
+	let mut s = 0
+	for i in 0..3000000 { s = s + i%7 }
+	s > 0
+}
+
+func woken() bool {
+	let m = time.NewManual(0)
+	with context { time.Clock: m, time.Scheduler: m } {
+		let woke = sync.NewRef[bool](false)
+		let side = task.Go() {
+			time.Scheduler.Sleep(1s)
+			woke.Set(true)
+			true
+		}
+		let ok = true
+		m.Advance(1s)
+		side.Stop()
+		ok && woke.Get()
+	}
+}
+
+func wokenAfterALoop() bool {
+	let m = time.NewManual(0)
+	with context { time.Clock: m, time.Scheduler: m } {
+		let woke = sync.NewRef[bool](false)
+		let side = task.Go() {
+			time.Scheduler.Sleep(1s)
+			woke.Set(true)
+			true
+		}
+		let ok = burn()
+		m.Advance(1s)
+		side.Stop()
+		ok && woke.Get()
+	}
+}
+
+law AdvanceWakesATaskJustStarted() { burn() && woken() }
+
+law AdvanceWakesATaskStartedLongAgo() { wokenAfterALoop() }

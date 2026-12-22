@@ -1,0 +1,21 @@
+// Package r2t carries a call over a transport through std/testing.
+
+import api
+import testing
+
+type ask { N int }
+
+type said { N int }
+
+type clean {} implements api.Transport[ask, said]
+
+func Carry(w clean, c ask, answer own func(c ask) said) said { let _ = w; answer(c) }
+
+test CarryTransportInfersTheRow {
+	let out = testing.CarryTransport(clean, ask{N: 1}, func(r ask) said { said{N: r.N} }) catch {
+	case testing.Refused:
+		assert false
+		return
+	}
+	assert out.N == 1
+}
