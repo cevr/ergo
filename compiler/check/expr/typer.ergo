@@ -4904,7 +4904,8 @@ func typerLiteralKinds() []typerLiteralKind {
 // LiteralsNeedALiteralForm: a composite literal of a type with no literal
 // form is S108 at the literal, naming the type, whatever its elements and
 // whether its type is written or elided; one of any other type is not. The
-// reference is typerLiteralKinds, the Go checker's rule as a table; the
+// reference is typerLiteralKinds, the Go checker's rule as a table (Def, a
+// type over a union, has only its declaration's refusal, the last line); the
 // seed draws the order of the kinds and so each literal's position.
 law LiteralsNeedALiteralForm(n int) {
 	let kinds = typerLiteralKinds()
@@ -4922,6 +4923,7 @@ law LiteralsNeedALiteralForm(n int) {
 		}
 		src = src + head + c.lit + " }\n"
 	}
+	want = want.Append("\(strings.Index(src, "Def Uni") + 4) S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Uni is a union; use Uni directly (types.md, Defined types)")
 	typerDiags(src) == strings.Join(want, "\n")
 }
 
