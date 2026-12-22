@@ -2362,7 +2362,7 @@
       "name": "emit-macho-entry-is-start-not-main",
       "origin": "bite-1 NB2-EMIT-WRITES-MACH-O-FOR-DARWIN-ARM64 r1",
       "file": "compiler/nb2/emit/entry.ergo",
-      "decl": "linkedWithUnique",
+      "decl": "entryLinked",
       "from": "\t\tlet l = objfmt.LinkExecutable(objfmt.LinkMachO64, [][]byte{start, prog}.Concat(rt), \"_main\") catch {\n",
       "to": "\t\tlet l = objfmt.LinkExecutable(objfmt.LinkMachO64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {\n",
       "rule": "dyld enters a darwin/arm64 image at _main, the C main the Mach-O start defines; Linux's _start is no symbol there.",
