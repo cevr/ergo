@@ -1807,8 +1807,9 @@ func machineRecord(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, p
 		return refuse("machine: \(name) is typed \(tt.Name), no Machine or InputMachine")
 	}
 	let members = syntax.MachineTypeOf(p.Tree, spec).Members
+	let reads = (try closuresShapeOf(pb, try closuresArgView(pb, fb, n))).parts
 	let mut xs = []int{}
-	for f in tt.Fields {
+	for at, f in tt.Fields {
 		let clause = if f.Name == "Start" { "initial" } else { strings.ToLower(f.Name) }
 		let mut value = -1
 		for j in 0..syntax.Len(members) {
@@ -1845,7 +1846,13 @@ func machineRecord(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, p
 			xs = xs.Append(l)
 			continue
 		}
-		xs = xs.Append(try machineEntryFunc(pb, fb, n, pkg, file, v, name, f.Name, f.T))
+		// The conversion's work row W joins the work's, the exit's and the
+		// Every timer's (machineViewType), so a clause's function can need
+		// less than its field says. It is taken here to the field's row:
+		// from here on a function value's own row is the row of its static
+		// type, which the walk at a call argument (rebundled) relies on; a
+		// plain widening still breaks that (closuresAdapt).
+		xs = xs.Append(try machineEntryFunc(pb, fb, n, pkg, file, v, name, f.Name, f.T, reads[at]))
 	}
 	let d = newLocal(fb, t)
 	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
@@ -1871,8 +1878,9 @@ func exprMachineInitial(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node], want int)
 
 // machineEntryFunc is the value of the function a machine clause names
 // (the node v of file), as the Machine field field of type ft: the
-// function as it is when its type is the field's.
-func machineEntryFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], pkg int, file int, v dense.ID[syntax.Node], name string, field string, ft int) int fails Refused {
+// function as it is when its type is the field's, taken from its own rows
+// to the field's, to (closuresAdapt: itself when they are the same).
+func machineEntryFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], pkg int, file int, v dense.ID[syntax.Node], name string, field string, ft int, to closuresView) int fails Refused {
 	let k = (try typedAt(pb, pkg)).K
 	let tr = k.Parsed[file].Tree
 	if syntax.KindOf(tr, v) != syntax.KIdent {
@@ -1888,19 +1896,20 @@ func machineEntryFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], pkg int, fi
 		return refuse("machine: \(name)'s \(field) clause names no function of its package")
 	}
 	let r = try funcRef(pb, pkg, fi, []int{})
-	let own = try typeIn(pb, pkg, k.Fns[fi].Sig, if pkg == fb.pkg { fb.subst } else { []int{} })
+	let from = closuresView{at: pkg, t: k.Fns[fi].Sig, sub: if pkg == fb.pkg { fb.subst } else { []int{} }, args: []closuresView{}}
+	let own = try typeIn(pb, pkg, from.t, from.sub)
 	if own != ft && field == "After" {
 		return try machineEveryAfter(pb, fb, n, r, own, ft, name)
 	}
 	if own != ft && field == "Work" {
-		return try exprMachineWork(pb, fb, r, own, ft, name)
+		return try exprMachineWork(pb, fb, n, r, own, ft, name, from, to)
 	}
 	if own != ft {
 		return refuse("machine: \(name)'s \(field) is \(pb.tab.Types[own].Key), not the field's \(pb.tab.Types[ft].Key)")
 	}
 	let d = newLocal(fb, ft)
 	emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
-	d
+	try closuresAdapt(pb, fb, n, d, from, to, []string{})
 }
 
 // exprMachineWork (AMachinesWorkFunctionIsTakenAsItsFieldsFunction) is
@@ -1908,10 +1917,9 @@ func machineEntryFunc(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], pkg int, fi
 // Option of a work record, as Go's lowering makes it (machineWork): a
 // function of the field's type ft that calls r and gives the Start of its
 // record, the record's one field (std machines.Work's, or that of a
-// program's record of its shape), or None. A needs row is no part of a
-// lowered function type, so the record's Start is the field's function
-// whatever the rows the checker matched.
-func exprMachineWork(pb mut Pb, fb mut Fb, r int, own int, ft int, name string) int fails Refused {
+// program's record of its shape), or None. The Start is taken from its
+// row in r's own type, from, to the field's, to (closuresAdapt).
+func exprMachineWork(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], r int, own int, ft int, name string, from closuresView, to closuresView) int fails Refused {
 	let ot = pb.tab.Types[own]
 	let f = pb.tab.Types[ft]
 	let whole = "machine: \(name)'s Work is \(ot.Key), neither the field's \(f.Key) nor a function giving an Option of its work record"
@@ -1927,15 +1935,21 @@ func exprMachineWork(pb mut Pb, fb mut Fb, r int, own int, ft int, name string) 
 		}
 	}
 	let mut start = -1
-	for v in pb.tab.Types[f.Elem].Variants {
+	let mut startAt = -1
+	for i, v in pb.tab.Types[f.Elem].Variants {
 		if pb.tab.Types[v].Name == "Some" && pb.tab.Types[v].Fields.Len() == 1 {
+			startAt = i
 			start = pb.tab.Types[v].Fields[0].T
 		}
 	}
 	if some < 0 || start < 0 || pb.tab.Types[rec].Kind != mir.KRecord || pb.tab.Types[rec].Fields.Len() != 1 || pb.tab.Types[rec].Fields[0].T != start {
 		return refuse(whole)
 	}
-	let key = "nb2.machine.work[" + pb.keys[r] + "|" + f.Key + "]"
+	let gives = try closuresShapeOf(pb, (try closuresShapeOf(pb, from)).parts[1])
+	let reads = try closuresShapeOf(pb, (try closuresShapeOf(pb, to)).parts[1])
+	let fromStart = (try closuresShapeOf(pb, (try closuresShapeOf(pb, gives.parts[some])).parts[0])).parts[0]
+	let toStart = (try closuresShapeOf(pb, reads.parts[startAt])).parts[0]
+	let key = "nb2.machine.work[" + pb.keys[r] + "|" + f.Key + "|" + closuresViewKey(pb, toStart) + "]"
 	let a = match pb.byKey.Get(key) {
 	case option.Some as i:
 		i.Value
@@ -1957,7 +1971,8 @@ func exprMachineWork(pb mut Pb, fb mut Fb, r int, own int, ft int, name string) 
 		emit(&af, ins(mir.OField, w, p, 0, -1))
 		let st = newLocal(&af, start)
 		emit(&af, ins(mir.OField, st, w, 0, -1))
-		emit(&af, ins(mir.ORet, -1, try optionOf(pb, &af, f.Elem, "Some", st), -1, -1))
+		let taken = try closuresAdapt(pb, &af, n, st, fromStart, toStart, []string{})
+		emit(&af, ins(mir.ORet, -1, try optionOf(pb, &af, f.Elem, "Some", taken), -1, -1))
 		label(&af, none)
 		emit(&af, ins(mir.ORet, -1, try optionOf(pb, &af, f.Elem, "None", -1), -1, -1))
 		let i = pb.funcs.Len()

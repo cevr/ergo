@@ -85,6 +85,168 @@ law ActorExitRunsOncePerEntryAtItsLastState(seed int, n uint8, drain bool, die b
 	r.V.N == h
 }
 
+// AnExitActionRunsWithItsWorkRowsCapabilities: a machine's exit action
+// is a function of its work row W (std/prelude.ergo, Machine.Exit), and
+// the runner runs it with W's capabilities as the context the actor was
+// started in bound them, whatever the step's row R is. A drawn actor
+// (actorsLeaveCapsSource: W of 1 to 4 capabilities in a drawn order, R
+// equal to W in another order, narrower than W, or empty) is started by a
+// generic launcher shaped as std/actor's StartMachine
+// (actorsLeaveCapsStd), from its functions, whose exit action needs all
+// of W, or from a machine declaration, whose exit action needs a strict
+// part of W, all of it in another order, or nothing, and whose work the
+// launcher runs once with the rest. Sent n Enters and stopped, it runs
+// its exit action at each entry's end; the action calls one drawn
+// capability of its row with the state it leaves plus one, the work calls
+// one of its own with 1000, and the step calls each of R's with 0. The
+// providers bound at the start saw exactly those calls: (n+1)(n+2)/2 at
+// the exit's, 1000 at the work's, 0 at every other.
+//
+// Kills mutant 'fromcheck-exit-action-given-the-step-rows-capabilities'
+// (a value is passed on as the caller made it) and
+// 'fromcheck-machine-clause-taken-at-the-conversions-row' (a declared
+// machine's function that needs less than W is taken as one that takes
+// all of it), 'fromcheck-machine-work-taken-at-the-conversions-row' (its
+// work is) and 'fromcheck-walk-adapts-the-same-row' (a function whose row
+// is the one it is read at is wrapped all the same).
+law AnExitActionRunsWithItsWorkRowsCapabilities(seed int, n uint8) {
+	let c = actorsLeaveCapsDraw(((seed % 1000003) + 1000003) % 1000003)
+	let (mp, err) = actorsLeaveProgOf(actorsLeaveCapsSource(c), actorsLeaveStd+actorsLeaveCapsStd)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let m0 = int(n) % 14
+	let mut m = interp.New(prog, 1000000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{interp.IntV(m0)})
+	assert r.Kind == interp.RValue
+	let mut want = 0
+	let mut unit = 1
+	for i in 0..4 {
+		if c.exit.Len() > 0 && i == c.exit[0] {
+			want = want + unit*((m0+1)*(m0+2)/2)
+		}
+		if c.work.Len() > 0 && i == c.work[0] {
+			want = want + unit*1000
+		}
+		unit = unit * 10000
+	}
+	assert r.V.N == want
+	assert actorsLeaveWidened(prog) == (c.declared && (c.exit.Len() < c.bound.Len() || c.work.Len() < c.bound.Len()))
+	true
+}
+
+// actorsLeaveWidened is whether the program holds an adapter from one
+// row's capabilities to another's, each passed on its own: what a machine
+// clause's function that needs less than the machine's row W is given,
+// and one that needs exactly W is not.
+func actorsLeaveWidened(prog mir.Program) bool {
+	for f in prog.Funcs {
+		if strings.HasPrefix(f.Name, "nb2.rebundle[") && !strings.Contains(f.Name, "row{") {
+			return true
+		}
+	}
+	false
+}
+
+// actorsLeaveCapsStd is the law's launchers: StartM, std/actor's
+// launchLive cut to its rows, the step a value of row R and the exit
+// action a literal of row W, both passed to Start, whose leave and step
+// take its row R; and StartMachine, which starts a machine's record so
+// and runs its first state's work once.
+let actorsLeaveCapsStd = "\nfunc StartM[S, E, D, F, R, W](initial S, step own func(s S, e E) D fails F needs R, fire own func(at S, s S) D, kind own func(d D) int, next own func(s S, d D) S, exit own func(s S) func() needs W) Actor[S, E, D, F] needs R | W {\n\tlet first = initial\n\tStart(initial, func() S { first }, 0, func() duration { -1ns }, step, fire, func(s S) duration { duration(int64(-9223372036854775807) - int64(1)) }, func(s S) bool { false }, func(w bool) bool { w }, func(w bool, send entry func(e E)) {}, func(s S) bool { true }, func(s S) needs W {\n\t\tlet x = exit(s)\n\t\tx()\n\t}, kind, next, func(d D) {}, 2)\n}\n\nfunc StartMachine[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) Actor[S, E, Decision[S, O], F] needs R | W {\n\tmatch m.Work(m.Initial) {\n\tcase Some[func(send func(e E)) needs W] as w:\n\t\tw.Value(func(e E) {})\n\tcase None:\n\t}\n\tStartM(m.Initial, m.Step, func(at S, s S) Decision[S, O] { Ignore{} }, func(d Decision[S, O]) int {\n\t\tmatch d {\n\t\tcase Enter[S]:\n\t\t\t0\n\t\tcase _:\n\t\t\t3\n\t\t}\n\t}, func(s S, d Decision[S, O]) S {\n\t\tmatch d {\n\t\tcase Enter[S] as x:\n\t\t\tx.Next\n\t\tcase _:\n\t\t\ts\n\t\t}\n\t}, func(s S) func() needs W {\n\t\tmatch m.Exit(s) {\n\t\tcase Some[func() needs W] as x:\n\t\t\tx.Value\n\t\tcase None:\n\t\t\tfunc() needs W {}\n\t\t}\n\t})\n}\n"
+
+// actorsLeavePrelude is the prelude the fixtures of this file mount: what
+// a machine's record is made of, as std declares it.
+let actorsLeavePrelude = "type Closer {\n\town Close(),\n}\n\ntype Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n\ntype Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n\ntype Timeout[E] { In duration, Signal E }\n\ntype Machine[S, E, O, F, R, W] {\n\tInitial S,\n\tStep    func(s S, e E) Decision[S, O] fails F needs R,\n\tAfter   func(s S) Option[Timeout[E]],\n\tWork    func(s S) Option[func(send func(e E)) needs W],\n\tExit    func(s S) Option[func() needs W],\n}\n"
+
+// actorsLeaveCaps is a drawn actor of the law: the capabilities its
+// context binds, in order, and the rows of its step, its exit action and
+// its work, by number; declared is whether a machine declaration makes it.
+// The exit action and the work call the first of their own row.
+type actorsLeaveCaps { bound []int, step []int, exit []int, work []int, declared bool }
+
+// actorsLeaveCapsDraw is the actor the draw x0 makes.
+func actorsLeaveCapsDraw(x0 int) actorsLeaveCaps {
+	let mut x = x0
+	let mut draws = []int{}
+	for _ in 0..8 {
+		x = actorsLeaveNext(x)
+		draws = draws.Append(x / 1024)
+	}
+	let k = 1 + draws[0]%4
+	let mut order = []int{0, 1, 2, 3}
+	for i in 0..3 {
+		let j = i + draws[i+1]%(4-i)
+		let t = order[i]
+		order[i] = order[j]
+		order[j] = t
+	}
+	order = order[0:k]
+	let mut back = []int{}
+	for i in 0..k {
+		back = back.Append(order[k-1-i])
+	}
+	let step = [][]int{back, order[1:k], []int{}}[draws[4]%3]
+	let part = 1 + draws[5]%k
+	let exits = [][]int{order[0:part], order, back, []int{}}[draws[6]%4]
+	if draws[7]%3 == 0 {
+		return actorsLeaveCaps{bound: back, step: step, exit: order, work: []int{}, declared: false}
+	}
+	let rest = if exits.Len() == k { order[k-1 : k] } else { order[exits.Len():k] }
+	actorsLeaveCaps{bound: back, step: step, exit: exits, work: rest, declared: true}
+}
+
+// actorsLeaveCapsRow is the needs clause of the capabilities cs, in
+// order, none for none.
+func actorsLeaveCapsRow(cs []int) string {
+	let mut row = ""
+	for i, c in cs {
+		row = row + (if i > 0 { " | " } else { " needs " }) + "C\(c)"
+	}
+	row
+}
+
+// actorsLeaveCapsSource is the package of the drawn actor c: Main starts
+// it, sends it n Enters, stops it, and gives what each provider was
+// called with, four digits each.
+func actorsLeaveCapsSource(c actorsLeaveCaps) string {
+	let mut b = "import actor\nimport sync\n\ntype Dec { K int, N int }\n"
+	for i in 0..4 {
+		b = b + "\ntype C\(i) {\n\tHit\(i)(x int),\n}\n\ntype P\(i) { n sync.Ref[int] } implements C\(i)\n\nfunc Hit\(i)(p P\(i), x int) { p.n.Set(p.n.Get() + x) }\n"
+	}
+	let mut hits = ""
+	for i in c.step {
+		hits = hits + "\tC\(i).Hit\(i)(0)\n"
+	}
+	let act = "func()" + actorsLeaveCapsRow(c.exit)
+	let does = act + (if c.exit.Len() > 0 { " { C\(c.exit[0]).Hit\(c.exit[0])(s + 1) }" } else { " {}" })
+	let start = if c.declared {
+		let work = "Work[int" + (if c.work.Len() > 0 { ", " + strings.TrimPrefix(actorsLeaveCapsRow(c.work), " needs ") } else { "" }) + "]"
+		b = b + "\ntype Work[E, R] { Start func(send func(e E)) needs R }\n\nfunc xstep(s int, e int) Decision[int, int]" + actorsLeaveCapsRow(c.step) + " {\n" + hits + "\tEnter[int]{Next: s + 1}\n}\n"
+		b = b + "\nfunc xexit(s int) Option[" + act + "] { Some[" + act + "]{Value: " + does + "} }\n"
+		b = b + "\nfunc xwork(s int) Option[" + work + "] { Some[" + work + "]{Value: " + work + "{Start: func(send func(e int))" + actorsLeaveCapsRow(c.work) + " { C\(c.work[0]).Hit\(c.work[0])(1000) }}} }\n"
+		b = b + "\ntype M machine[int, int] {\n\tinitial: 0,\n\tstep:    xstep,\n\twork:    xwork,\n\texit:    xexit,\n}\n"
+		"actor.StartMachine(M)"
+	} else {
+		b = b + "\nfunc xstep(s int, e int) Dec" + actorsLeaveCapsRow(c.step) + " {\n" + hits + "\tDec{K: 0, N: s + 1}\n}\n"
+		b = b + "\nfunc xexit(s int) " + act + " { " + does + " }\n"
+		"actor.StartM(0, xstep, func(at int, s int) Dec { Dec{K: 3, N: s} }, func(d Dec) int { d.K }, func(s int, d Dec) int { d.N }, xexit)"
+	}
+	b = b + "\nfunc Main(n int) int {\n"
+	let mut binds = ""
+	for i in 0..4 {
+		b = b + "\tlet r\(i) = sync.NewRef[int](0)\n"
+	}
+	for j, i in c.bound {
+		binds = binds + (if j > 0 { ", " } else { "" }) + "C\(i): P\(i){n: r\(i)}"
+	}
+	b + "\twith context { " + binds + " } {\n\t\tlet a = " + start + "\n\t\tfor _ in 0..n {\n\t\t\ta.Send(0) catch {\n\t\t\tcase actor.Stopped:\n\t\t\t}\n\t\t}\n\t\tlet _ = a.State()\n\t\ta.Stop()\n\t}\n\t((r3.Get()*10000 + r2.Get())*10000 + r1.Get())*10000 + r0.Get()\n}\n"
+}
+
 // actorsLeaveNext is the law's signal source: the next draw after x.
 func actorsLeaveNext(x int) int { (x*1103515245 + 12345) % 2147483648 }
 
@@ -134,13 +296,17 @@ let actorsLeaveSrc = "import actor\nimport sync\n\ntype Dec { K int, N int }\n\n
 
 // actorsLeaveProg is actorsLeaveSrc lowered from Main, with the std it
 // mounts, verified; or why not.
-func actorsLeaveProg() (option.Option[mir.Program], string) {
+func actorsLeaveProg() (option.Option[mir.Program], string) { actorsLeaveProgOf(actorsLeaveSrc, actorsLeaveStd) }
+
+// actorsLeaveProgOf is the package src lowered from Main over the std
+// actor package std, verified; or why not.
+func actorsLeaveProgOf(src string, std string) (option.Option[mir.Program], string) {
 	let mem = fstest.NewMemory()
 	for d in []string{"/m", "/std/core", "/std/sync", "/std/actor"} {
 		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (option.None, "mkdir " + d) }
 	}
 	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/core/core.ergo", "/std/sync/sync.ergo", "/std/actor/actor.ergo"}
-	let bodies = []string{"module m\n", actorsLeaveSrc, "", "type Closer {\n\town Close(),\n}\n", owedIndexStdCore, owedIndexStdSync, actorsLeaveStd}
+	let bodies = []string{"module m\n", src, "", actorsLeavePrelude, owedIndexStdCore, owedIndexStdSync, std}
 	for i, path in paths {
 		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write " + path) }
 	}

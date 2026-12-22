@@ -26,6 +26,9 @@ func callArgs(pb mut Pb, fb mut Fb, argNodes []dense.ID[syntax.Node], ops []dens
 		if args[i] < 0 {
 			let _ = try typeIn(pb, fb.pkg, ops[i], sub)
 			let lit = try bundledLit(pb, fb, an, ops[i], sub)
+			if lit < 0 {
+				try closuresMutArg(pb, fb, an, ops[i], sub)
+			}
 			args[i] = if lit >= 0 { lit } else { try mutPlace(pb, fb, an) }
 		}
 	}

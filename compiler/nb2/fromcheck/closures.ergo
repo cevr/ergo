@@ -38,7 +38,9 @@ func funcLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails 
 // sig (its type parameters standing for sub) whose needs row has a row
 // variable bound to concrete capabilities: the literal lowers against sig,
 // taking the bundle and reading its capabilities from it (closureCaps).
-// -1 when n is no literal or sig binds no such row.
+// -1 when n is no literal or sig binds no such row, or binds one in a
+// parameter or its result too: the literal is then lowered as its own type
+// says and taken to sig's (rebundled).
 func bundledLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int) int fails Refused {
 	let fl = match syntax.ViewOf((try parsedOf(pb, fb)).Tree, n) {
 	case syntax.FuncLit as x:
@@ -59,10 +61,21 @@ func bundledLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], sig dense.ID[stor
 			bound = true
 		}
 	}
-	if !bound {
+	if !bound || try closuresNestedRow(pb, fb, ops, sub) {
 		return -1
 	}
 	try closureOf(pb, fb, n, fl.Body, try paramNames(pb, fb, fl.Type), sig, sub, false)
+}
+
+// closuresNestedRow is whether a parameter or the result of the signature
+// of the operands ops names a row variable bound by sub.
+func closuresNestedRow(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], sub []int) bool fails Refused {
+	for t in ops[0 : ops.Len()-2] {
+		if try closuresNamesRow(pb, closuresView{at: fb.pkg, t: t, sub: sub, args: []closuresView{}}) {
+			return true
+		}
+	}
+	false
 }
 
 // ownedSig is t with its own and entry wrappers taken off (an own func
@@ -75,188 +88,514 @@ func ownedSig(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
 	t
 }
 
-// rebundled is the function value v (the argument n) passed for a
-// parameter of type sig (its type parameters standing for sub) whose
-// needs row has a row variable bound to concrete capabilities, while v
-// takes each capability of its own type's row on its own (no literal,
-// so bundledLit did not lower it against sig): a closure over v that
-// takes what the instance passes, bundles included, and calls v with
-// the capabilities it takes read from them (touched for CALL). v itself
-// when sig binds no such row or v takes a bundle already.
+// rebundled is the value v (the argument n) passed for a parameter of
+// type sig, whose type parameters stand for sub: v as the instance reads
+// it (closuresAdapt), from n's own type in fb's frame. A function whose
+// row the instance binds takes that row's bundle there, wherever v holds
+// it; v itself when nothing of it differs.
 func rebundled(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], v int, sig dense.ID[store.TKey], sub []int) int fails Refused {
-	let s = (try typedOf(pb, fb)).S
-	// A slice of such functions (the blocks of tasks.raceBody) is adapted
-	// element by element: a new slice of the adapter over each element
-	// (closuresEachRebundled). Slices are values, so the copy changes
-	// nothing a caller sees.
-	let slice = store.KindOfType(s, ownedSig(s, sig)) == store.KSlice
-	let sg = if slice { ownedSig(s, store.OperandsOf(s, ownedSig(s, sig))[0]) } else { ownedSig(s, sig) }
-	if !closuresRowBound(pb, s, sg, sub) {
+	let to = closuresView{at: fb.pkg, t: sig, sub: sub, args: []closuresView{}}
+	if !(try closuresNamesRow(pb, to)) {
 		return v
 	}
-	let ops = store.OperandsOf(s, sg)
-	let prow = ops[ops.Len()-1]
-	let vt = match try checkedType(pb, fb, n) {
-	case option.Some as t:
-		if slice {
-			let vs = ownedSig(s, t.Value)
-			if store.KindOfType(s, vs) != store.KSlice {
-				return v
-			}
-			try sigOf(s, (try typedOf(pb, fb)).K, store.OperandsOf(s, vs)[0])
-		} else {
-			try sigOf(s, (try typedOf(pb, fb)).K, t.Value)
-		}
-	case option.None:
-		return refuse("untyped: the checker left a function argument untyped")
-	}
-	let cty = if slice { pb.tab.Types[fb.locals[v]].Elem } else { fb.locals[v] }
-	let vops = store.OperandsOf(s, vt)
-	let vrow = vops[vops.Len()-1]
-	let mut vmembers = []dense.ID[store.TKey]{}
-	if store.KindOfType(s, vrow) == store.KRow {
-		let vall = rowMembers(pb, fb.pkg, s, vrow)
-		for t in vall {
-			// v takes the bundle as is when its row is the row variable
-			// alone; beside other members, v's bundle is repacked below.
-			if bundleType(pb, s, t, fb.subst) >= 0 && vall.Len() == 1 {
-				return v
-			}
-			if !wiredBound(s, t, []dense.ID[store.TKey]{}, fb.subst) {
-				vmembers = vmembers.Append(t)
-			}
-		}
-	}
-	let mut pmembers = []dense.ID[store.TKey]{}
-	for t in rowMembers(pb, fb.pkg, s, prow) {
-		if !wiredBound(s, t, []dense.ID[store.TKey]{}, sub) {
-			pmembers = pmembers.Append(t)
-		}
-	}
-	let mut ptys = []int{}
-	for t in pmembers {
-		let b = bundleType(pb, s, t, sub)
-		ptys = ptys.Append(if b >= 0 { b } else { try capType(pb, try capOf(pb, fb.pkg, t)) })
-	}
-	let mut vkeys = []string{}
-	for t in vmembers {
-		let vb = bundleType(pb, s, t, fb.subst)
-		vkeys = vkeys.Append((try capOf(pb, fb.pkg, t)).key + (if vb >= 0 { "=" + pb.tab.Types[vb].Key } else { "" }))
-	}
-	let ct = pb.tab.Types[cty]
-	let mut key = "nb2.rebundle[" + ct.Key + ";"
-	for p in ptys {
-		key = key + pb.tab.Types[p].Key + ","
-	}
-	key = key + ";" + strings.Join(vkeys, ",") + "]"
-	let fi = match pb.byKey.Get(key) {
-	case option.Some as i:
-		i.Value
-	case option.None:
-		let np = 1 + ct.Params.Len() + ptys.Len()
-		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
-		af.pos = fb.pos
-		let f = newLocal(&af, cty)
-		let mut xs = []int{}
-		for p in ct.Params {
-			xs = xs.Append(newLocal(&af, p))
-		}
-		let mut ps = []int{}
-		for p in ptys {
-			ps = ps.Append(newLocal(&af, p))
-		}
-		let mut have = Map[string, int]{}
-		for j, t in pmembers {
-			if bundleType(pb, s, t, sub) < 0 {
-				have = have.Put((try capOf(pb, fb.pkg, t)).key, ps[j])
-				continue
-			}
-			for k, fd in pb.tab.Types[ptys[j]].Fields {
-				let fk = pb.tab.Types[fd.T].Key
-				if !strings.HasPrefix(fk, "cap:") {
-					return refuse("capability: a bundle field of type \(pb.tab.Types[fd.T].Name)")
-				}
-				let part = newLocal(&af, fd.T)
-				emit(&af, ins(mir.OField, part, ps[j], k, -1))
-				have = have.Put(fk[4:fk.Len()], part)
-			}
-		}
-		let mut cs = []int{}
-		for j, k in vkeys {
-			let vb = bundleType(pb, s, vmembers[j], fb.subst)
-			if vb >= 0 {
-				let mut parts = []int{}
-				for fd in pb.tab.Types[vb].Fields {
-					let fk = pb.tab.Types[fd.T].Key
-					match have.Get(fk[4:fk.Len()]) {
-					case option.Some as l:
-						parts = parts.Append(l.Value)
-					case option.None:
-						return refuse("capability: \(fk) is in no bundle the instance passes")
-					}
-				}
-				let b = newLocal(&af, vb)
-				emit(&af, mir.Ins{..ins(mir.ORec, b, -1, -1, -1), Xs: parts})
-				cs = cs.Append(b)
-				continue
-			}
-			match have.Get(k) {
-			case option.Some as l:
-				cs = cs.Append(l.Value)
-			case option.None:
-				return refuse("capability: \(k) is in no bundle the instance passes")
-			}
-		}
-		af.result = ct.Elem
-		af.failset = ct.Variants
-		let d = newLocal(&af, ct.Elem)
-		try fallibleCall(pb, &af, n, mir.Ins{..ins(mir.OCallClo, d, f, -1, -1), Xs: xs.Concat(cs)}, ct.Variants, 0)
-		emit(&af, ins(mir.ORet, -1, if ct.Elem == mir.TUnit { -1 } else { d }, -1, -1))
-		let mut muts = []bool{}
-		for _ in 0..np {
-			muts = muts.Append(false)
-		}
-		let i = pb.funcs.Len()
-		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos})
-		pb.keys = pb.keys.Append(key)
-		pb.byKey = pb.byKey.Put(key, i)
-		i
-	}
-	if slice {
-		return try closuresEachRebundled(pb, fb, v, fi)
-	}
-	let a = newLocal(fb, fb.locals[v])
-	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{v}})
-	a
+	try closuresAdapt(pb, fb, n, v, try closuresArgView(pb, fb, n), to, []string{})
 }
 
-// closuresRowBound is whether sg is a function signature whose needs row
-// has a row variable bound (by sub) to concrete capabilities: the
-// instance calls a value of it with that row's bundle.
-func closuresRowBound(pb mut Pb, s store.Store, sg dense.ID[store.TKey], sub []int) bool {
-	if store.KindOfType(s, sg) != store.KSig {
+// closuresArgView is the type of the argument n as fb's frame reads it: a
+// machine declaration's is the Machine the checker converted it to.
+func closuresArgView(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) closuresView fails Refused {
+	let own = match try machineConv(pb, fb, n) {
+	case option.Some as c:
+		option.Some{c.Value}
+	case option.None:
+		try checkedType(pb, fb, n)
+	}
+	match own {
+	case option.Some as t:
+		closuresView{at: fb.pkg, t: t.Value, sub: fb.subst, args: []closuresView{}}
+	case option.None:
+		refuse("untyped: the checker left an argument over a row variable untyped")
+	}
+}
+
+// closuresMutArg refuses the mut argument n of a parameter of type sig
+// when rebundled would adapt it: the callee writes the caller's place
+// itself, which holds one value for both.
+func closuresMutArg(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], sig dense.ID[store.TKey], sub []int) fails Refused {
+	let to = closuresView{at: fb.pkg, t: sig, sub: sub, args: []closuresView{}}
+	if try closuresNamesRow(pb, to) && try closuresDiffer(pb, try closuresArgView(pb, fb, n), to, []string{}) {
+		return refuse("closure: a function over a row variable held in a mut argument's place")
+	}
+}
+
+// unbundledResult is the result d of the call n of a generic instance
+// whose declared result is sig, its type parameters standing for sub: d
+// as the caller reads it (closuresAdapt, rebundled's walk the other way),
+// so each function in d the instance made over its row's bundle takes the
+// capabilities of the caller's own view of the row.
+func unbundledResult(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], d int, sig dense.ID[store.TKey], sub []int) int fails Refused {
+	let from = closuresView{at: fb.pkg, t: sig, sub: sub, args: []closuresView{}}
+	if !(try closuresNamesRow(pb, from)) {
+		return d
+	}
+	match try checkedType(pb, fb, n) {
+	case option.Some as t:
+		try closuresAdapt(pb, fb, n, d, from, closuresView{at: fb.pkg, t: t.Value, sub: fb.subst, args: []closuresView{}}, []string{})
+	case option.None:
+		refuse("untyped: the checker left a call untyped")
+	}
+}
+
+// closuresView is a type as one side of a call reads it: the checker's
+// type t of package at, whose type parameter i is args[i] when the type
+// was reached through a declaration (a field of Machine[…, W] names
+// Machine's own parameters), and else stands for sub[i] in the frame that
+// names it. A lowered function type holds no needs row (types.ergo), so
+// what a function value takes is read here, from its checker type.
+type closuresView { at int, t dense.ID[store.TKey], sub []int, args []closuresView }
+
+// closuresNamesRow is whether v names a type parameter bound to a row: a
+// generic instance reads a value of v by that row's bundle.
+func closuresNamesRow(pb mut Pb, v closuresView) bool fails Refused {
+	let s = (try typedAt(pb, v.at)).S
+	let mut stack = []dense.ID[store.TKey]{v.t}
+	for stack.Len() > 0 {
+		let t = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if bundleType(pb, s, t, v.sub) >= 0 {
+			return true
+		}
+		let ops = store.OperandsOf(s, t)
+		stack = stack.Concat(if store.KindOfType(s, t) == store.KArray { ops[ops.Len()-1 : ops.Len()] } else { ops })
+	}
+	false
+}
+
+// closuresHead is v with its own, entry and mut marks taken off and a
+// declaration's parameter followed to its argument.
+func closuresHead(pb mut Pb, v closuresView) closuresView fails Refused {
+	let s = (try typedAt(pb, v.at)).S
+	let k = store.KindOfType(s, v.t)
+	if k == store.KOwn || k == store.KEntry || k == store.KPointer {
+		return try closuresHead(pb, closuresView{..v, t: store.OperandsOf(s, v.t)[0]})
+	}
+	if k == store.KParam && store.ArgOf(s, v.t) < v.args.Len() {
+		return try closuresHead(pb, v.args[store.ArgOf(s, v.t)])
+	}
+	v
+}
+
+// closuresShape is what a value of a type is made of, for the walk.
+// key names the type (its declaration and arguments), "" for one written
+// in place; parts are its parts' types, and keys, a sum's variants' names.
+type closuresShape { kind int, key string, parts []closuresView, keys []string }
+
+// The kinds of a closuresShape: no function in it the walk reads, a
+// function (parts: its signature's operands), a record or a tuple, a
+// union, a slice, and a holder whose parts the walk cannot rebuild.
+let closuresLeaf = 0
+
+let closuresFunc = 1
+
+let closuresProduct = 2
+
+let closuresSum = 3
+
+let closuresSlice = 4
+
+let closuresHolder = 5
+
+// closuresShapeOf is the shape of v.
+func closuresShapeOf(pb mut Pb, v0 closuresView) closuresShape fails Refused {
+	let v = try closuresHead(pb, v0)
+	let d = try typedAt(pb, v.at)
+	let s = d.S
+	let k = store.KindOfType(s, v.t)
+	let leaf = closuresShape{kind: closuresLeaf, key: "", parts: []closuresView{}, keys: []string{}}
+	if k == store.KSig {
+		return closuresShape{..leaf, kind: closuresFunc, parts: closuresParts(v, store.OperandsOf(s, v.t))}
+	}
+	if k == store.KSlice {
+		return closuresShape{..leaf, kind: closuresSlice, parts: closuresParts(v, store.OperandsOf(s, v.t))}
+	}
+	if k == store.KTuple {
+		return closuresShape{..leaf, kind: closuresProduct, parts: closuresParts(v, store.OperandsOf(s, v.t))}
+	}
+	if k == store.KMap {
+		return closuresShape{..leaf, kind: closuresHolder, key: capsKindName(k), parts: closuresParts(v, store.OperandsOf(s, v.t))}
+	}
+	if k == store.KArray {
+		// An array's first operand is its length, no type.
+		let ops = store.OperandsOf(s, v.t)
+		return closuresShape{..leaf, kind: closuresHolder, key: capsKindName(k), parts: closuresParts(v, ops[ops.Len()-1:ops.Len()])}
+	}
+	if k != store.KNamed && k != store.KForeign && k != store.KInstance {
+		return leaf
+	}
+	// dv is how the declaration's own types are read: a named type is no
+	// instance, so its declaration names this package's types in v's frame.
+	let mut dv = v
+	let mut name = ""
+	let mut args = []int{}
+	if k == store.KNamed {
+		name = store.TypeNameText(s, store.ArgOf(s, v.t))
+	} else {
+		let (path, nm, targs) = instanceOf(pb, v.at, d, v.t)
+		if nm == "" || path == "c" || path == "go" || nm == "Context" {
+			return leaf
+		}
+		name = nm
+		for a in targs {
+			args = args.Append(try typeIn(pb, v.at, a, v.sub))
+		}
+		dv = closuresView{at: try pkgIndex(pb, path), t: v.t, sub: args, args: closuresParts(v, targs)}
+	}
+	let key = pb.paths[dv.at] + "." + name + argKey(pb, args)
+	let vs = try variantsIn(pb, v.at, v.t)
+	if vs.Len() > 0 {
+		return try closuresSumOf(pb, key, closuresParts(v, vs))
+	}
+	match try handleTypeOf(pb, dv.at, name, args) {
+	case option.Some:
+		return closuresShape{..leaf, kind: closuresHolder, key: key, parts: dv.args}
+	case option.None:
+	}
+	if key == "prelude.Task"+argKey(pb, args) {
+		return closuresShape{..leaf, kind: closuresHolder, key: key, parts: dv.args}
+	}
+	let ovs = try ownVariants(pb, dv.at, name, args.Len())
+	if ovs.Len() > 0 {
+		return try closuresSumOf(pb, key, closuresParts(dv, ovs))
+	}
+	for r in (try typedAt(pb, dv.at)).K.Recs {
+		if r.Name == name {
+			if r.Op {
+				return closuresShape{..leaf, kind: closuresHolder, key: key, parts: dv.args}
+			}
+			let mut fs = []dense.ID[store.TKey]{}
+			if !r.Provider {
+				for f in r.Fields {
+					fs = fs.Append(f.T)
+				}
+			}
+			return closuresShape{..leaf, kind: closuresProduct, key: key, parts: closuresParts(dv, fs)}
+		}
+	}
+	match try declaredUnder(pb, dv.at, name) {
+	case option.Some as u:
+		return try closuresShapeOf(pb, closuresView{..dv, t: u.Value})
+	case option.None:
+	}
+	closuresShape{..leaf, kind: closuresHolder, key: key, parts: dv.args}
+}
+
+// closuresParts is the types ts as v's frame reads them.
+func closuresParts(v closuresView, ts []dense.ID[store.TKey]) []closuresView {
+	let mut out = []closuresView{}
+	for t in ts {
+		out = out.Append(closuresView{..v, t: t})
+	}
+	out
+}
+
+// closuresSumOf is the shape of the union key of the variants vs, each
+// known by its declaration's name.
+func closuresSumOf(pb mut Pb, key string, vs []closuresView) closuresShape fails Refused {
+	let mut keys = []string{}
+	for v in vs {
+		keys = keys.Append(try closuresDeclName(pb, v))
+	}
+	closuresShape{kind: closuresSum, key: key, parts: vs, keys: keys}
+}
+
+// closuresDeclName is the name of the declaration v's type is of, with no
+// arguments, "" for a type written in place.
+func closuresDeclName(pb mut Pb, v0 closuresView) string fails Refused {
+	let v = try closuresHead(pb, v0)
+	let d = try typedAt(pb, v.at)
+	let k = store.KindOfType(d.S, v.t)
+	if k == store.KNamed {
+		return pb.paths[v.at] + "." + store.TypeNameText(d.S, store.ArgOf(d.S, v.t))
+	}
+	if k != store.KForeign && k != store.KInstance {
+		return ""
+	}
+	let (path, name, _) = instanceOf(pb, v.at, d, v.t)
+	path + "." + name
+}
+
+// closuresFromVariants is, for each variant of the union to, the type a
+// value of type from has there: from's variant of that declaration, from
+// itself when the checker typed the value as one variant, and to's own
+// for a variant from has not (no value of it comes).
+func closuresFromVariants(pb mut Pb, from closuresView, f closuresShape, to closuresShape) []closuresView fails Refused {
+	let mut out = []closuresView{}
+	let one = if f.kind == closuresSum { "" } else { try closuresDeclName(pb, from) }
+	for i, k in to.keys {
+		let mut v = to.parts[i]
+		if one != "" && one == k {
+			v = from
+		}
+		for j, fk in f.keys {
+			if fk == k {
+				v = f.parts[j]
+			}
+		}
+		out = out.Append(v)
+	}
+	out
+}
+
+// closuresSlot is one value a function takes for its needs row after its
+// parameters: a capability, or (bundle) the bundle of a row variable.
+type closuresSlot { key string, sort string, ty int, bundle bool }
+
+// closuresSlots is what a function whose needs row is v takes for it, in
+// the order every caller passes them (rowMembers'): a declaration's
+// parameter gives its argument's members, a row variable bound in the
+// frame its one bundle.
+func closuresSlots(pb mut Pb, v closuresView) []closuresSlot fails Refused {
+	let mut out = []closuresSlot{}
+	try closuresSlotsInto(pb, v, &out)
+	slices.SortFunc(out, func(a closuresSlot, b closuresSlot) int { strings.Compare(a.sort, b.sort) })
+}
+
+func closuresSlotsInto(pb mut Pb, v0 closuresView, out mut []closuresSlot) fails Refused {
+	let v = try closuresHead(pb, v0)
+	let s = (try typedAt(pb, v.at)).S
+	let k = store.KindOfType(s, v.t)
+	if k == store.KRow {
+		for t in store.OperandsOf(s, v.t) {
+			try closuresSlotsInto(pb, closuresView{..v, t: t}, out)
+		}
+		return
+	}
+	if k == store.KWiredNeeds {
+		// A codec of a concrete type is called directly (wiredBound).
+		let p = try closuresHead(pb, closuresView{..v, t: store.OperandsOf(s, v.t)[0]})
+		if concrete((try typedAt(pb, p.at)).S, p.t, p.sub) {
+			return
+		}
+	}
+	let b = bundleType(pb, s, v.t, v.sub)
+	let c = try capOfIn(pb, v.at, v.t, v.sub)
+	let sl = closuresSlot{key: c.key, sort: if v.args.Len() > 0 { c.key } else { (try capOf(pb, v.at, v.t)).key }, ty: if b >= 0 { b } else { try capType(pb, c) }, bundle: b >= 0}
+	for o in *out {
+		if o.key == sl.key {
+			return
+		}
+	}
+	*out = (*out).Append(sl)
+}
+
+// closuresSameSlots is whether a function that takes from is one that
+// takes to: the same values in the same order.
+func closuresSameSlots(from []closuresSlot, to []closuresSlot) bool {
+	if from.Len() != to.Len() {
 		return false
 	}
-	let ops = store.OperandsOf(s, sg)
-	let prow = ops[ops.Len()-1]
-	if store.KindOfType(s, prow) != store.KRow {
+	for i, a in from {
+		if a.ty != to[i].ty || a.bundle != to[i].bundle {
+			return false
+		}
+	}
+	true
+}
+
+// closuresHoldsFunc is whether a value of the lowered type t can hold a
+// function (a capability's operations are its interface's, not values).
+func closuresHoldsFunc(tab mir.Table, t int) bool {
+	let mut seen = Map[int, bool]{}
+	let mut stack = []int{t}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if x < 0 || seen.Get(x) != option.None {
+			continue
+		}
+		seen = seen.Put(x, true)
+		let tt = tab.Types[x]
+		if tt.Kind == mir.KFunc {
+			return true
+		}
+		if tt.Kind == mir.KCap {
+			continue
+		}
+		stack = stack.Concat(tt.Variants).Append(tt.Elem).Append(tt.Value)
+		for f in tt.Fields {
+			stack = stack.Append(f.T)
+		}
+	}
+	false
+}
+
+// closuresDiffer is whether a value of type from has to be adapted to be
+// read as one of type to: some function in it takes other values for its
+// needs row. path is the declared types around it: one met again inside
+// itself differs only where it did already. A type the frames cannot
+// match is refused by name, never read as it is.
+func closuresDiffer(pb mut Pb, from closuresView, to closuresView, path []string) bool fails Refused {
+	let tt = try typeIn(pb, to.at, to.t, to.sub)
+	if !closuresHoldsFunc(pb.tab, tt) {
 		return false
 	}
-	for t in store.OperandsOf(s, prow) {
-		if bundleType(pb, s, t, sub) >= 0 {
+	let f = try closuresShapeOf(pb, from)
+	let t = try closuresShapeOf(pb, to)
+	if f.kind == closuresLeaf || t.kind == closuresLeaf || t.key != "" && slices.Contains(path, t.key) {
+		return false
+	}
+	let inner = if t.key != "" { path.Append(t.key) } else { path }
+	let fs = if t.kind == closuresSum { try closuresFromVariants(pb, from, f, t) } else { f.parts }
+	if t.kind != closuresSum && f.kind != t.kind || fs.Len() != t.parts.Len() {
+		return refuse("closure: a \(pb.tab.Types[tt].Name) over a row variable from a value of another shape")
+	}
+	if t.kind == closuresFunc {
+		let last = fs.Len() - 1
+		for i in 0..last-1 {
+			if try closuresDiffer(pb, fs[i], t.parts[i], inner) {
+				return true
+			}
+		}
+		if try closuresFailsDiffer(pb, fs[last-1], t.parts[last-1], inner) {
+			return true
+		}
+		return !closuresSameSlots(try closuresSlots(pb, fs[last]), try closuresSlots(pb, t.parts[last]))
+	}
+	for i, p in t.parts {
+		// A holder's row argument names what its operations take, no value
+		// it holds: only instances of the same row read them.
+		if t.kind == closuresHolder && try closuresIsRow(pb, p) {
+			continue
+		}
+		if try closuresDiffer(pb, fs[i], p, inner) {
 			return true
 		}
 	}
 	false
 }
 
-// closuresEachRebundled is a new slice holding, for each element of the
-// slice v, a closure of the adapter fi over it (rebundled's slice case).
-func closuresEachRebundled(pb mut Pb, fb mut Fb, v int, fi int) int fails Refused {
-	let st = fb.locals[v]
-	let et = pb.tab.Types[st].Elem
+// closuresIsRow is whether v is a row, not a value's type.
+func closuresIsRow(pb mut Pb, v0 closuresView) bool fails Refused {
+	let v = try closuresHead(pb, v0)
+	let ty = pb.tab.Types[try typeIn(pb, v.at, v.t, v.sub)]
+	ty.Kind == mir.KCap || strings.HasPrefix(ty.Key, "row{")
+}
+
+// closuresFailsDiffer is whether a failure of the fails row from holds a
+// function that differs in to's failure of the same type.
+func closuresFailsDiffer(pb mut Pb, from closuresView, to closuresView, path []string) bool fails Refused {
+	let mut fs = []closuresView{}
+	try closuresMembersInto(pb, from, &fs)
+	let mut ts = []closuresView{}
+	try closuresMembersInto(pb, to, &ts)
+	for t in ts {
+		let name = try closuresDeclName(pb, t)
+		for f in fs {
+			if name != "" && try closuresDeclName(pb, f) == name && try closuresDiffer(pb, f, t, path) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// closuresMembersInto adds the members of the fails row v to out.
+func closuresMembersInto(pb mut Pb, v0 closuresView, out mut []closuresView) fails Refused {
+	let v = try closuresHead(pb, v0)
+	let s = (try typedAt(pb, v.at)).S
+	if store.KindOfType(s, v.t) != store.KRow {
+		*out = (*out).Append(v)
+		return
+	}
+	for t in store.OperandsOf(s, v.t) {
+		try closuresMembersInto(pb, closuresView{..v, t: t}, out)
+	}
+}
+
+// closuresAdapt is the one walk that takes the local l from the type from
+// to the type to: every function in l whose needs row takes other values
+// in to (closuresSlots) becomes a closure over it that takes to's and
+// gives it from's (closuresAdapter), in a function's parameters and
+// result, a record's fields, a tuple's, a union's payloads and a slice's
+// elements. l itself, and no code, when nothing differs. A map, an array,
+// a mut place, a handle and an operation value are refused by name, and
+// so is a type that holds itself (path: the types being rebuilt). Values
+// are values, so the rebuilt copy changes nothing its owner sees.
+//
+// It trusts that from is l's own row. A function a plain widening gave a
+// wider static row before it came here (let f func() needs A | B = g,
+// where g needs A) still takes only its own: no lowering adapts that yet
+// (known-reds.md, 2026-12-21), and this walk does not cover it.
+func closuresAdapt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], l int, from closuresView, to closuresView, path []string) int fails Refused {
+	if !(try closuresDiffer(pb, from, to, []string{})) {
+		return l
+	}
+	let ty = fb.locals[l]
+	let tt = pb.tab.Types[ty]
+	let f = try closuresShapeOf(pb, from)
+	let t = try closuresShapeOf(pb, to)
+	if t.kind == closuresHolder {
+		return refuse("closure: a function over a row variable held in a \(t.key)")
+	}
+	if t.key != "" && slices.Contains(path, t.key) {
+		return refuse("closure: a function over a row variable held in the recursive type \(t.key)")
+	}
+	let inner = if t.key != "" { path.Append(t.key) } else { path }
+	if t.kind == closuresFunc && tt.Kind == mir.KFunc {
+		let fi = try closuresAdapter(pb, fb, n, ty, from, to)
+		let a = newLocal(fb, ty)
+		emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{l}})
+		return a
+	}
+	if t.kind == closuresProduct && tt.Fields.Len() == t.parts.Len() {
+		let mut xs = []int{}
+		for i, p in t.parts {
+			let x = newLocal(fb, tt.Fields[i].T)
+			emit(fb, ins(mir.OField, x, l, i, -1))
+			xs = xs.Append(try closuresAdapt(pb, fb, n, x, f.parts[i], p, inner))
+		}
+		let d = newLocal(fb, ty)
+		emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
+		return d
+	}
+	if t.kind == closuresSum && tt.Variants.Len() == t.parts.Len() {
+		let fs = try closuresFromVariants(pb, from, f, t)
+		let out = newLocal(fb, ty)
+		emit(fb, ins(mir.OMove, out, l, -1, -1))
+		let tag = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OTag, tag, l, -1, -1))
+		let end = newLabel(fb)
+		for i, p in t.parts {
+			if !(try closuresDiffer(pb, fs[i], p, []string{})) {
+				continue
+			}
+			let next = newLabel(fb)
+			statusIs(fb, tag, i, next)
+			let x = newLocal(fb, tt.Variants[i])
+			emit(fb, ins(mir.OPayload, x, l, -1, -1))
+			let y = try closuresAdapt(pb, fb, n, x, fs[i], p, inner)
+			let d = newLocal(fb, ty)
+			emit(fb, ins(mir.OVariant, d, y, i, -1))
+			emit(fb, ins(mir.OMove, out, d, -1, -1))
+			jump(fb, end)
+			label(fb, next)
+		}
+		jump(fb, end)
+		label(fb, end)
+		return out
+	}
+	if t.kind == closuresSlice && tt.Kind == mir.KSlice {
+		return try closuresAdaptEach(pb, fb, n, l, f.parts[0], t.parts[0], inner)
+	}
+	refuse("closure: a function over a row variable held in a \(tt.Name)")
+}
+
+// closuresAdaptEach is a new slice of each element of the slice l, taken
+// from the type from to the type to (closuresAdapt).
+func closuresAdaptEach(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], l int, from closuresView, to closuresView, path []string) int fails Refused {
+	let st = fb.locals[l]
 	let count = newLocal(fb, mir.TInt)
-	emit(fb, ins(mir.OLen, count, v, -1, -1))
+	emit(fb, ins(mir.OLen, count, l, -1, -1))
 	let out = try zeroOf(pb, fb, st)
 	let top = newLabel(fb)
 	let body = newLabel(fb)
@@ -266,10 +605,9 @@ func closuresEachRebundled(pb mut Pb, fb mut Fb, v int, fi int) int fails Refuse
 	label(fb, top)
 	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, count, mir.BLt), body, end))
 	label(fb, body)
-	let e = newLocal(fb, et)
-	emit(fb, ins(mir.OIndex, e, v, i, -1))
-	let a = newLocal(fb, et)
-	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{e}})
+	let e = newLocal(fb, pb.tab.Types[st].Elem)
+	emit(fb, ins(mir.OIndex, e, l, i, -1))
+	let a = try closuresAdapt(pb, fb, n, e, from, to, path)
 	let d = newLocal(fb, st)
 	emit(fb, ins(mir.OAppend, d, out, a, -1))
 	emit(fb, ins(mir.OMove, out, d, -1, -1))
@@ -279,151 +617,352 @@ func closuresEachRebundled(pb mut Pb, fb mut Fb, v int, fi int) int fails Refuse
 	out
 }
 
-// unbundledResult is the result d of the call n of a generic instance whose
-// declared result sig (its type parameters standing for sub) is a function
-// type whose needs row has a row variable bound to concrete capabilities:
-// the instance's closure takes that bundle, while the caller calls the
-// value with each capability of its own view of the row on its own
-// (callValue's capArgs). A closure over d that takes those capabilities,
-// packs each bundle the instance's closure takes (bundleType's order) and
-// calls it. d itself when sig binds no such row, or when the caller's own
-// view is its own bound row variable alone (it passes that bundle as is).
-// A function held in a tuple, a struct or an option is not adapted here.
-func unbundledResult(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], d int, sig dense.ID[store.TKey], sub []int) int fails Refused {
-	let s = (try typedOf(pb, fb)).S
-	let sg = ownedSig(s, sig)
-	if store.KindOfType(s, sg) != store.KSig {
-		return d
+// closuresAdapter is the function closuresAdapt closes over a function of
+// the lowered type cty and the type from: it takes the parameters and to's
+// slots, reads each capability out of the slots (a bundle's by its
+// fields), and calls the function with from's slots, each bundle packed in
+// its own order. A parameter is adapted the other way (the caller gives
+// to's, the function takes from's), the result as the value is.
+func closuresAdapter(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cty int, from closuresView, to closuresView) int fails Refused {
+	let fs = (try closuresShapeOf(pb, from)).parts
+	let ts = (try closuresShapeOf(pb, to)).parts
+	let last = fs.Len() - 1
+	let takes = try closuresSlots(pb, ts[last])
+	let gives = try closuresSlots(pb, fs[last])
+	let ct = pb.tab.Types[cty]
+	let mut key = "nb2.rebundle[" + ct.Key + ";"
+	for p in takes {
+		key = key + pb.tab.Types[p.ty].Key + ","
 	}
-	let ops = store.OperandsOf(s, sg)
-	let prow = ops[ops.Len()-1]
-	let mut bound = false
-	for t in capMembers(s, prow) {
-		if bundleType(pb, s, t, sub) >= 0 {
-			bound = true
-		}
+	key = key + ";"
+	for p in gives {
+		key = key + pb.tab.Types[p.ty].Key + ","
 	}
-	if !bound {
-		return d
+	if try closuresFailsDiffer(pb, fs[last-1], ts[last-1], []string{}) {
+		return refuse("closure: a failure holding a function over a row variable")
 	}
-	let vt = match try checkedType(pb, fb, n) {
-	case option.Some as t:
-		try sigOf(s, (try typedOf(pb, fb)).K, t.Value)
+	let mut nested = false
+	for i in 0..last-1 {
+		nested = nested || try closuresDiffer(pb, fs[i], ts[i], []string{})
+	}
+	if nested {
+		key = key + ";" + closuresViewKey(pb, from) + ">" + closuresViewKey(pb, to)
+	}
+	key = key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
 	case option.None:
-		return refuse("untyped: the checker left a call untyped")
 	}
-	let vops = store.OperandsOf(s, vt)
-	let vrow = vops[vops.Len()-1]
-	let mut vmembers = []dense.ID[store.TKey]{}
-	if store.KindOfType(s, vrow) == store.KRow {
-		let vall = rowMembers(pb, fb.pkg, s, vrow)
-		for t in vall {
-			// The caller takes the instance's bundle as is when its row is
-			// its own bound row variable alone; beside other members, its
-			// bundle's capabilities are read out below.
-			if bundleType(pb, s, t, fb.subst) >= 0 && vall.Len() == 1 {
-				return d
-			}
-			if !wiredBound(s, t, []dense.ID[store.TKey]{}, fb.subst) {
-				vmembers = vmembers.Append(t)
-			}
-		}
+	// Its place is taken first: a function type that gives itself reaches
+	// this adapter again from its own body.
+	let at = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0), Pos: fb.pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, at)
+	let np = 1 + ct.Params.Len() + takes.Len()
+	let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
+	af.pos = fb.pos
+	let f = newLocal(&af, cty)
+	let mut ps = []int{}
+	for p in ct.Params {
+		ps = ps.Append(newLocal(&af, p))
 	}
-	let mut vtys = []int{}
-	for t in vmembers {
-		let b = bundleType(pb, s, t, fb.subst)
-		vtys = vtys.Append(if b >= 0 { b } else { try capType(pb, try capOf(pb, fb.pkg, t)) })
+	let mut have = Map[string, int]{}
+	let mut taken = []int{}
+	for p in takes {
+		taken = taken.Append(newLocal(&af, p.ty))
 	}
-	let mut pmembers = []dense.ID[store.TKey]{}
-	let mut pkeys = []string{}
-	for t in rowMembers(pb, fb.pkg, s, prow) {
-		if wiredBound(s, t, []dense.ID[store.TKey]{}, sub) {
+	for j, p in takes {
+		if !p.bundle {
+			have = have.Put(p.key, taken[j])
 			continue
 		}
-		pmembers = pmembers.Append(t)
-		let b = bundleType(pb, s, t, sub)
-		pkeys = pkeys.Append(if b >= 0 { "=" + pb.tab.Types[b].Key } else { (try capOf(pb, fb.pkg, t)).key })
+		for k, fd in pb.tab.Types[p.ty].Fields {
+			let part = newLocal(&af, fd.T)
+			emit(&af, ins(mir.OField, part, taken[j], k, -1))
+			have = have.Put(try closuresCapKey(pb, fd.T), part)
+		}
 	}
-	let ct = pb.tab.Types[fb.locals[d]]
-	let mut key = "nb2.unbundle[" + ct.Key + ";"
-	for p in vtys {
-		key = key + pb.tab.Types[p].Key + ","
+	let mut xs = []int{}
+	for i, p in ps {
+		xs = xs.Append(try closuresAdapt(pb, &af, n, p, ts[i], fs[i], []string{}))
 	}
-	key = key + ";" + strings.Join(pkeys, ",") + "]"
-	let fi = match pb.byKey.Get(key) {
-	case option.Some as i:
-		i.Value
+	for p in gives {
+		if !p.bundle {
+			xs = xs.Append(try closuresHave(have, p.key))
+			continue
+		}
+		let mut parts = []int{}
+		for fd in pb.tab.Types[p.ty].Fields {
+			let l = try closuresHave(have, try closuresCapKey(pb, fd.T))
+			parts = parts.Append(l)
+		}
+		let b = newLocal(&af, p.ty)
+		emit(&af, mir.Ins{..ins(mir.ORec, b, -1, -1, -1), Xs: parts})
+		xs = xs.Append(b)
+	}
+	af.result = ct.Elem
+	af.failset = ct.Variants
+	let r = newLocal(&af, ct.Elem)
+	try fallibleCall(pb, &af, n, mir.Ins{..ins(mir.OCallClo, r, f, -1, -1), Xs: xs}, ct.Variants, 0)
+	let d = try closuresAdapt(pb, &af, n, r, fs[last-2], ts[last-2], []string{})
+	emit(&af, ins(mir.ORet, -1, if ct.Elem == mir.TUnit { -1 } else { d }, -1, -1))
+	let mut muts = []bool{}
+	for _ in 0..np {
+		muts = muts.Append(false)
+	}
+	pb.funcs[at] = mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos}
+	at
+}
+
+// closuresCapKey is the key of the capability a bundle's field of type t
+// holds.
+func closuresCapKey(pb mut Pb, t int) string fails Refused {
+	let k = pb.tab.Types[t].Key
+	if !strings.HasPrefix(k, "cap:") {
+		return refuse("capability: a bundle field of type \(pb.tab.Types[t].Name)")
+	}
+	k[4:k.Len()]
+}
+
+// closuresHave is the local of the capability key among those an adapter
+// takes.
+func closuresHave(have Map[string, int], key string) int fails Refused {
+	match have.Get(key) {
+	case option.Some as l:
+		l.Value
 	case option.None:
-		let np = 1 + ct.Params.Len() + vtys.Len()
-		let mut af = try newFb(pb, fb.pkg, fb.file, []int{}, np)
-		af.pos = fb.pos
-		let f = newLocal(&af, fb.locals[d])
-		let mut xs = []int{}
-		for p in ct.Params {
-			xs = xs.Append(newLocal(&af, p))
-		}
-		let mut have = Map[string, int]{}
-		for j, t in vmembers {
-			let l = newLocal(&af, vtys[j])
-			if bundleType(pb, s, t, fb.subst) < 0 {
-				have = have.Put((try capOf(pb, fb.pkg, t)).key, l)
-				continue
-			}
-			for k, fd in pb.tab.Types[vtys[j]].Fields {
-				let fk = pb.tab.Types[fd.T].Key
-				if !strings.HasPrefix(fk, "cap:") {
-					return refuse("capability: a bundle field of type \(pb.tab.Types[fd.T].Name)")
-				}
-				let part = newLocal(&af, fd.T)
-				emit(&af, ins(mir.OField, part, l, k, -1))
-				have = have.Put(fk[4:fk.Len()], part)
-			}
-		}
-		let mut cs = []int{}
-		for t in pmembers {
-			let pb0 = bundleType(pb, s, t, sub)
-			if pb0 < 0 {
-				let k = (try capOf(pb, fb.pkg, t)).key
-				match have.Get(k) {
-				case option.Some as l:
-					cs = cs.Append(l.Value)
-				case option.None:
-					return refuse("capability: \(k) is in no capability the caller passes")
-				}
-				continue
-			}
-			let mut parts = []int{}
-			for fd in pb.tab.Types[pb0].Fields {
-				let fk = pb.tab.Types[fd.T].Key
-				match have.Get(fk[4:fk.Len()]) {
-				case option.Some as l:
-					parts = parts.Append(l.Value)
-				case option.None:
-					return refuse("capability: \(fk) is in no capability the caller passes")
-				}
-			}
-			let b = newLocal(&af, pb0)
-			emit(&af, mir.Ins{..ins(mir.ORec, b, -1, -1, -1), Xs: parts})
-			cs = cs.Append(b)
-		}
-		af.result = ct.Elem
-		af.failset = ct.Variants
-		let r = newLocal(&af, ct.Elem)
-		try fallibleCall(pb, &af, n, mir.Ins{..ins(mir.OCallClo, r, f, -1, -1), Xs: xs.Concat(cs)}, ct.Variants, 0)
-		emit(&af, ins(mir.ORet, -1, if ct.Elem == mir.TUnit { -1 } else { r }, -1, -1))
-		let mut muts = []bool{}
-		for _ in 0..np {
-			muts = muts.Append(false)
-		}
-		let i = pb.funcs.Len()
-		pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, np, af.locals, ct.Elem, ct.Variants, af.code, af.labels), MutArgs: muts, Pos: af.pos})
-		pb.keys = pb.keys.Append(key)
-		pb.byKey = pb.byKey.Put(key, i)
-		i
+		refuse("capability: \(key) is in nothing the caller passes")
 	}
-	let a = newLocal(fb, try typeIn(pb, fb.pkg, vt, fb.subst))
-	emit(fb, mir.Ins{..ins(mir.OClosure, a, fi, -1, -1), Xs: []int{d}})
-	a
+}
+
+// closuresViewKey names v apart from every other view: its type's place in
+// its package's pool, and what its parameters stand for.
+func closuresViewKey(pb mut Pb, v closuresView) string {
+	let mut k = "\(v.at):\(dense.Index(v.t))" + argKey(pb, v.sub)
+	for a in v.args {
+		k = k + "(" + closuresViewKey(pb, a) + ")"
+	}
+	k
+}
+
+// closuresHeld is a drawn program of the law below: the capabilities of
+// its row, in the order the row and the leaf name them, and the shapes
+// around the leaf from the inside out (closuresHeldType).
+type closuresHeld { row []int, shapes []int }
+
+// closuresHeldNames is the needs row of the program's capabilities.
+func closuresHeldNames(h closuresHeld) string {
+	let mut out = []string{}
+	for c in h.row {
+		out = out.Append("C\(c)")
+	}
+	strings.Join(out, " | ")
+}
+
+// closuresHeldType is the type of the first n shapes over a function of
+// the row w: a record's field (1), a union's payload with its type
+// argument the function (2), a function's result (3), a slice's elements
+// (4), a tuple's (5), the result of a function that needs w itself (6), a
+// union's variant over w (7) and a function's own function parameter (8).
+func closuresHeldType(h closuresHeld, n int, w string) string {
+	if n == 0 {
+		return "func() int needs " + w
+	}
+	let t = closuresHeldType(h, n-1, w)
+	match h.shapes[n-1] {
+	case 1:
+		"Rec\(n)[" + w + "]"
+	case 2:
+		"Opt[" + t + "]"
+	case 3:
+		"func(k int) " + t
+	case 4:
+		"[]" + t
+	case 5:
+		"(int, " + t + ")"
+	case 6:
+		"func(k int) " + t + " needs " + w
+	case 7:
+		"Sum\(n)[" + w + "]"
+	case _:
+		"func(h func(y " + t + ") int needs " + w + ") int needs " + w
+	}
+}
+
+// closuresHeldValue is the value of the first n shapes the concrete
+// caller makes, extra added to the leaf's answer.
+func closuresHeldValue(h closuresHeld, n int, extra string) string {
+	let w = closuresHeldNames(h)
+	if n == 0 {
+		let mut b = "0"
+		for c in h.row {
+			b = "(" + b + ")*100 + C\(c).Ask\(c)()"
+		}
+		return "func() int needs " + w + " { " + b + extra + " }"
+	}
+	let v = closuresHeldValue(h, n-1, if h.shapes[n-1] == 6 { extra + " + z\(n)" } else { extra })
+	let t = closuresHeldType(h, n-1, w)
+	match h.shapes[n-1] {
+	case 1:
+		"Rec\(n)[" + w + "]{F: " + v + ", N: 1}"
+	case 2:
+		"Some[" + t + "]{Value: " + v + "}"
+	case 3:
+		"func(k\(n) int) " + t + " { " + v + " }"
+	case 4:
+		"[]" + t + "{" + v + ", " + v + "}"
+	case 5:
+		"(5, " + v + ")"
+	case 6:
+		"func(k\(n) int) " + t + " needs " + w + " {\n\tlet z\(n) = C\(h.row[h.row.Len()-1]).Ask\(h.row[h.row.Len()-1])()\n\t" + v + "\n}"
+	case 7:
+		"Held\(n)[" + w + "]{F: " + v + "}"
+	case _:
+		"func(h\(n) func(y " + t + ") int needs " + w + ") int needs " + w + " { h\(n)(" + v + ") }"
+	}
+}
+
+// closuresHeldOpen is the function \(f)\(n) that takes a value of the
+// first n shapes, over the row w, down to its leaf and calls it.
+func closuresHeldOpen(h closuresHeld, n int, f string, params string, w string) string {
+	let head = "func " + f + "\(n)" + params + "(x " + closuresHeldType(h, n, w) + ") int needs " + w + " {\n\t"
+	if n == 0 {
+		return head + "x()\n}\n\n"
+	}
+	let g = f + "\(n - 1)"
+	let t = closuresHeldType(h, n-1, w)
+	head + (match h.shapes[n-1] {
+	case 1:
+		g + "(x.F)*3 + x.N"
+	case 2:
+		"match x {\n\tcase Some[" + t + "] as p:\n\t\t" + g + "(p.Value)*3 + 2\n\tcase None:\n\t\t0\n\t}"
+	case 3:
+		g + "(x(1))*3 + 3"
+	case 4:
+		"let mut s = 4\n\tfor y in x {\n\t\ts = s + " + g + "(y)\n\t}\n\ts"
+	case 5:
+		"let (a, y) = x\n\t" + g + "(y)*3 + a"
+	case 6:
+		g + "(x(1))*3 + 6"
+	case 7:
+		"match x {\n\tcase Held\(n)[" + w + "] as p:\n\t\t" + g + "(p.F)*3 + 7\n\tcase Bare\(n):\n\t\t0\n\t}"
+	case _:
+		"x(func(y " + t + ") int needs " + w + " { " + g + "(y) })*3 + 8"
+	}) + "\n}\n\n"
+}
+
+// closuresHeldSource is the drawn program: Main makes the value, a
+// generic instance opens it, one hands it back to the concrete caller,
+// who opens that, and a second instance opens the one handed back.
+func closuresHeldSource(h closuresHeld) string {
+	let n = h.shapes.Len()
+	let w = closuresHeldNames(h)
+	let mut b = "type Some[T own] { Value T }\n\ntype None {}\n\ntype Opt[T own] = Some[T] | None\n\n"
+	let mut binds = []string{}
+	for c in 0..3 {
+		b = b + "type C\(c) {\n\tAsk\(c)() int,\n}\n\ntype P\(c) { v int } implements C\(c)\n\nfunc Ask\(c)(p P\(c)) int { p.v }\n\n"
+		binds = binds.Append("C\(c): P\(c){v: n + \(11 + c)}")
+	}
+	for i, s in h.shapes {
+		let t = closuresHeldType(h, i, "W")
+		if s == 1 {
+			b = b + "type Rec\(i + 1)[W] { F " + t + ", N int }\n\n"
+		}
+		if s == 7 {
+			b = b + "type Held\(i + 1)[W] { F " + t + " }\n\ntype Bare\(i + 1) {}\n\ntype Sum\(i + 1)[W] = Held\(i + 1)[W] | Bare\(i + 1)\n\n"
+		}
+	}
+	for i in 0..n+1 {
+		b = b + closuresHeldOpen(h, i, "gen", "[W]", "W") + closuresHeldOpen(h, i, "con", "", w)
+	}
+	b = b + "func back[W](x own " + closuresHeldType(h, n, "W") + ") " + closuresHeldType(h, n, "W") + " { x }\n\n"
+	b = b + "func Main(n int, p string) string {\n\tlet x " + closuresHeldType(h, n, w) + " = " + closuresHeldValue(h, n, "") + "\n"
+	b + "\twith context { " + strings.Join(binds, ", ") + " } {\n\t\t\"\\(gen\(n)(x))|\\(con\(n)(back(x)))|\\(gen\(n)(back(x)))\"\n\t}\n}\n"
+}
+
+// closuresHeldWant is the answer of each opening at Main's n.
+func closuresHeldWant(h closuresHeld, n int) int {
+	let mut v = 0
+	for c in h.row {
+		v = v*100 + n + 11 + c
+	}
+	for s in h.shapes {
+		if s == 6 {
+			v = v + n + 11 + h.row[h.row.Len()-1]
+		}
+	}
+	for s in h.shapes {
+		v = if s == 4 { v*2 + 4 } else { v*3 + s }
+	}
+	v
+}
+
+// FunctionsAValueHoldsTakeTheirReadersRow: a function over a row variable
+// that a value holds, at any place the walk reaches (closuresHeldType's
+// shapes, up to two around it), is called with the capabilities it needs
+// by whoever reads the value: a generic instance the concrete caller
+// passes it to, by its row's bundle, and the concrete caller an instance
+// hands it back to, each on its own. The leaf's answer is its row's
+// capabilities' values in order, two digits each, so a value given in
+// another's place shows. Each seed draws a row of 1 to 3 capabilities in
+// a drawn order and the shapes.
+//
+// Kills mutant 'fromcheck-walk-skips-record-fields',
+// 'fromcheck-walk-skips-union-payloads',
+// 'fromcheck-walk-bundle-in-callers-order' and
+// 'fromcheck-walk-parameter-the-results-way'.
+law FunctionsAValueHoldsTakeTheirReadersRow(seed int) {
+	let mut x = seed & 0x7fffffff
+	let mut row = []int{0, 1, 2}
+	for i in 0..3 {
+		x = actorsLeaveNext(x)
+		let j = i + x/64%(3-i)
+		let t = row[i]
+		row[i] = row[j]
+		row[j] = t
+	}
+	x = actorsLeaveNext(x)
+	let k = 1 + x/64%3
+	let mut shapes = []int{}
+	x = actorsLeaveNext(x)
+	let depth = x / 64 % 3
+	for _ in 0..depth {
+		x = actorsLeaveNext(x)
+		shapes = shapes.Append(1 + x/64%8)
+	}
+	let h = closuresHeld{row: row[0:k], shapes: shapes}
+	let (out, err) = mixedRowRun(closuresHeldSource(h), k, "")
+	let w = "\(closuresHeldWant(h, k))"
+	let got = if err == "" { out } else { err + "\n" + closuresHeldSource(h) }
+	assert got == w+"|"+w+"|"+w
+	true
+}
+
+// closuresUnreached is each shape the walk refuses: the parameter type a
+// generic function opens to call a function over its row variable, how it
+// opens it, and the value a concrete caller passes.
+let closuresUnreached = []string{
+	"Map[string, func() int needs W]@let mut s = 0\n\tfor _, f in x {\n\t\ts = s + f()\n\t}\n\ts@let v = Map[string, func() int needs C1 | C0]{\"a\": leaf}",
+	"[1]func() int needs W@x[0]()@let v = [1]func() int needs C1 | C0{leaf}",
+	"Tree[W]@x.F()@let v = Tree[C1 | C0]{F: leaf, Kids: []Tree[C1 | C0]{}}",
+}
+
+// AFunctionTheWalkCannotReachIsRefused: a function over a row variable
+// held where the walk rebuilds nothing (closuresUnreached: a map, an
+// array, a type that holds itself) is refused by name, never passed as
+// the caller made it, which would call it with a bundle in its first
+// capability's place.
+//
+// Kills mutant 'fromcheck-walk-passes-what-it-cannot-reach'.
+law AFunctionTheWalkCannotReachIsRefused(k uint8) {
+	let f = strings.Split(closuresUnreached[int(k)%closuresUnreached.Len()], "@")
+	let src = "type C0 {\n\tAsk0() int,\n}\n\ntype C1 {\n\tAsk1() int,\n}\n\ntype P0 { v int } implements C0\n\nfunc Ask0(p P0) int { p.v }\n\ntype P1 { v int } implements C1\n\nfunc Ask1(p P1) int { p.v }\n\ntype Tree[W] { F func() int needs W, Kids []Tree[W] }\n\nfunc leaf() int needs C1 | C0 { C1.Ask1()*100 + C0.Ask0() }\n\nfunc open[W](x " + f[0] + ") int needs W {\n\t" + f[1] + "\n}\n\nfunc Main(n int, p string) string {\n\t" + f[2] + "\n\twith context { C0: P0{v: 1}, C1: P1{v: 2} } { \"\\(open(v))\" }\n}\n"
+	let (out, err) = mixedRowRun(src, 0, "")
+	let want = "refused: closure: a function over a row variable held in "
+	assert (if strings.HasPrefix(err, want) { "" } else { out + err + "\n" + src }) == ""
+	true
 }
 
 // returnedRowSrc returns, from Wrap, a closure over Wrap's row variable R
@@ -547,6 +1086,9 @@ func closureOf(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], body dense.ID[syn
 	let np = ops.Len() - 3
 	if np != names.Len() {
 		return refuse("closure: \(names.Len()) parameter names for \(np) parameters")
+	}
+	if !own && try closuresNestedRow(pb, fb, ops, sub) {
+		return refuse("closure: a trailing block giving a function over a row variable")
 	}
 	let (keys, held) = try capturesOf(pb, fb, body)
 	// A slot (fb.refs) is shared by its ref with a literal that stays; one
