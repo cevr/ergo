@@ -210,7 +210,7 @@ func readmeBlocksWants(name string, src string) []string {
 			continue
 		}
 		let (codes, quoted) = strings.CutOrAll(strings.TrimPrefix(line[at:], open), " \"")
-		let message = strconv.Unquote("\""+quoted) catch { case strconv.Malformed: "" }
+		let message = strconv.Unquote("\"" + quoted) catch { case strconv.Malformed: "" }
 		for code in strings.Fields(codes) {
 			out = out.Append("\(name):\(i + 1): error \(code): \(message)")
 		}
@@ -367,11 +367,11 @@ func readmeBlocksCase(seed uint64) (string, Map[string, string]) {
 	let doc = "# R\n\n\(shows)\n<!-- receipts -->\n\(table)\n<!-- case d/case -->\n```console\n$ tsc -p ts\n\(tsc)```\n"
 	let near = "{\"head\":\"ergo\",\"base\":\"floor\",\"counter\":\"N\",\"ratio\":7},{\"head\":\"ergo\",\"base\":\"control\",\"counter\":\"M\",\"ratio\":8}"
 	let sources = Map[string, string]{
-		"d/no/a.ergo":           program,
-		"d/ran/expected.out":    ran,
-		"d/case/expected.out":   tsc,
-		readmeBlocksShown:       "receipt\tcase\tcounter\tbase\tlabel\nw\tk\tN\tcontrol\thand\n",
-		"site/receipts/w.json":  "{\"cases\":[{\"case\":\"j\",\"comparisons\":[]},{\"case\":\"k\",\"comparisons\":[\(near),{\"head\":\"ergo\",\"base\":\"control\",\"counter\":\"N\",\"ratio\":0.\(cents)3}]}]}",
+		"d/no/a.ergo":          program,
+		"d/ran/expected.out":   ran,
+		"d/case/expected.out":  tsc,
+		readmeBlocksShown:      "receipt\tcase\tcounter\tbase\tlabel\nw\tk\tN\tcontrol\thand\n",
+		"site/receipts/w.json": "{\"cases\":[{\"case\":\"j\",\"comparisons\":[]},{\"case\":\"k\",\"comparisons\":[\(near),{\"head\":\"ergo\",\"base\":\"control\",\"counter\":\"N\",\"ratio\":0.\(cents)3}]}]}",
 	}
 	(doc, sources)
 }
