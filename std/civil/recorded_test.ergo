@@ -32,7 +32,8 @@ func recordedBufferHolds(n int, size int, text string, appended string) bool {
 
 // recordedDayHolds: the text Go wrote for the day reads back from
 // civilBuffer, and is the text render writes into it for a day of the
-// calendar; a day past the calendar's ends is its first or last Date.
+// calendar. A day past the calendar's ends is its first or last Date, and
+// its text is no date of civil's.
 func recordedDayHolds(day int64, text string, f DateTimeFormat) bool {
 	let mut b = civilBuffer(32)
 	for c in strings.Bytes(text) {
@@ -42,13 +43,18 @@ func recordedDayHolds(day int64, text string, f DateTimeFormat) bool {
 		return false
 	}
 	let d = FromUnixDays(day)
-	if day < minDay() {
-		return d == MinDate()
-	}
-	if day > maxDay() {
-		return d == MaxDate()
+	if day < minDay() || day > maxDay() {
+		return d == (if day < minDay() { MinDate() } else { MaxDate() }) && recordedRefused(strings.Split(text, " ")[0])
 	}
 	UnixDays(d) == day && render(civilBuffer(32), d, TimeOfDay{ns: 0}, noZone(), f.fields, f.names).Text() == text
+}
+
+func recordedRefused(text string) bool {
+	let _ = ParseISODate(text) catch {
+	case ParseError:
+		return true
+	}
+	false
 }
 
 // recordedParseHolds: ParseISODate names the day Go's time.Parse names and
