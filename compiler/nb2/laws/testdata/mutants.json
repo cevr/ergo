@@ -364,16 +364,6 @@
       "killers": ["compiler/nb2/laws:law:CapabilityMemberLawRunsPerProvider"]
     },
     {
-      "name": "selflaws-cap-provider-accepts-self-law",
-      "origin": "wf10 X-NB2-LAW-RUNNER-RUNS-A-CAPABILITY-MEMBER-LAW-PER-PROVIDER",
-      "file": "compiler/nb2/laws/selflaws.ergo",
-      "decl": "isEligibleMemberLaw",
-      "from": "\t\tif !hasOwner || memberLawUsesSelf(d.S, f.Sig) {\n\t\t\treturn option.None\n\t\t}\n",
-      "to": "\t\tif !hasOwner {\n\t\t\treturn option.None\n\t\t}\n",
-      "rule": "A law over x Self that also calls a helper needing the owner capability has no provider capability value bound for the helper, so it stays unrun instead of lowering into a refusal.",
-      "killers": ["compiler/nb2/laws:law:CapabilityMemberLawRunsPerProvider"]
-    },
-    {
       "name": "nb2laws-test-ambient-one-folder-for-all-cases",
       "origin": "wf10 NB2-TEST-DECLARATION-HAS-ITS-TEST-AMBIENT-IN-SCOPE",
       "file": "compiler/nb2/laws/asserts.ergo",

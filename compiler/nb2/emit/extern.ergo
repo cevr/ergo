@@ -1479,6 +1479,18 @@ law TaskTagsNameEachFailureByItsPlaceInTheKeptType(n uint8) {
 	true
 }
 
+// mkRecType interns in t a record type of the given fields and gives its
+// index: the laws and tests of this package build their small type tables
+// with it.
+func mkRecType(t mut mir.Table, name string, fs []mir.Field) int {
+	mir.Intern(t, mir.Type{Kind: mir.KRecord, Name: name, Size: 0, Align: 1, Width: 0, Fields: fs, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t." + name})
+}
+
+// mkUnionType interns in t a union of the variants vs and gives its index.
+func mkUnionType(t mut mir.Table, name string, vs []int) int {
+	mir.Intern(t, mir.Type{Kind: mir.KUnion, Name: name, Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: vs, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t." + name})
+}
+
 // descType is the type whose descriptor local v holds: the K of the
 // OTypeDesc that defines v in this function.
 func descType(c Ctx, v int) int fails NotEmitted {
