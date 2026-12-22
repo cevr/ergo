@@ -229,7 +229,11 @@ std/ergo.laws
 internal/stage0front/stdsnap/std.snap
 internal/stage0front/stdsnap_gen.go
 runtime/v1/files_gen.go
-compiler/nativert/prebuilt_linux_amd64.ergo'
+compiler/nativert/prebuilt_linux_amd64.ergo
+compiler/nativert/prebuilt_linux_amd64_hosted.ergo
+compiler/nativert/prebuilt_linux_arm64.ergo
+compiler/nativert/prebuilt_linux_arm64_hosted.ergo
+compiler/nativert/prebuilt_darwin_arm64_live.ergo'
 
 derived() {
   # -f: split the list into words without letting '*' name files here.
@@ -1736,7 +1740,7 @@ prebuilt_inputs() {
 prebuilt_make() {
   [ -z "$PREFLIGHT" ] || PF_STEP="the prebuilt runtime"
   [ "$STEP_FAILED" = 0 ] || return "$STEP_FAILED"
-  ch=$({ prebuilt_inputs "$P"; prebuilt_inputs HEAD; echo compiler/nativert/prebuilt_linux_amd64.ergo; } |
+  ch=$({ prebuilt_inputs "$P"; prebuilt_inputs HEAD; printf '%s\n' "$DERIVED_GLOBS" | grep '^compiler/nativert/prebuilt_'; } |
     sort -u | xargs git diff --name-only "$P" HEAD -- | tr '\n' ' ')
   if [ -z "$ch" ]; then
     echo "-- the prebuilt runtime: no input changed"

@@ -242,14 +242,15 @@ func call(m mut Machine, fi int, args []V) Result {
 	fb.r
 }
 
-// runFiber runs fb until its last frame ends (true, its end in fb.r) or
-// it parks (false). A stop ends the wait fb parked in. When that wait is
-// masked (fiberMasked) the stop reaches the tasks below fb at once and is
-// held for fb itself (fiberStopHeld). An exit action's frame ends by it
-// once its actions have run (fiberLeaveStops), as runtime/rt's ScopeExit
+// runFiber runs fb until its last frame ends (true, its end in fb.r) or it
+// parks (false). A stop ends the wait fb parked in. When that wait is masked
+// (fiberMasked) or for a held Ref the stop reaches the tasks below fb at once
+// and is held for fb itself (fiberStopHeld). An exit action's frame ends by
+// it once its actions have run (fiberLeaveStops), as runtime/rt's ScopeExit
 // lets a stop win over a value or a failure; a defect stands. After a Ref's
-// Update what follows runs on (late) to the next wait fb parks in, however
-// deep. A spent budget needs no wait: it ends each unmasked frame.
+// Update, or a use of a Ref fb waited for (handleRefWaits), what follows runs
+// on (late) to the next wait fb parks in, however deep. A spent budget needs
+// no wait: it ends each unmasked frame.
 func runFiber(m mut Machine, fb mut fiber) bool {
 	let mut r = fb.r
 	let mut late = false
@@ -259,7 +260,7 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 		fb.st.top = n
 		if c.k.k == kUnwind {
 			r = unwindStep(m, fb, c, r)
-		} else if n < fb.stopAt && (!late || fb.budget == -1) && !fiberMasked(*fb, n) {
+		} else if n < fb.stopAt && (!late || fb.budget == -1) && !fiberMasked(*fb, n) && !(fb.sched && handleRefWaits(m, c)) {
 			fiberStopBelow(m, *fb)
 			if fiberStopDrains(m, c) {
 				// A drain is a wait: with every other fiber waiting too,
@@ -418,8 +419,10 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 	if t.k == kRef {
 		if got.Kind == rNone {
 			let cell = handleRefCell(m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
+			m.refHeld = m.refHeld.Put(cell, fb.id)
 			return feed(m, fb, frame{..c, k: then{..t, c: cell}}, a[1], []V{m.cells[cell]})
 		}
+		m.refHeld = m.refHeld.Delete(t.c)
 		if got.Kind == RDefect {
 			m.poisoned[t.c] = true
 			return defect(got.Msg)
@@ -584,9 +587,11 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 // extern and gives the extern its result: inline while in reach of
 // HostDepth (each result taken counts a level, so a long Transform moves
 // to the heap stack as a deep recursion does), else as a heap frame; the
-// refusal past the bound is that call's result.
+// refusal past the bound is that call's result. Under a step budget an
+// exit action's or a Ref function's call is a heap frame, so that its
+// extern's frame below it says that it runs masked (fiberSpendStep).
 func feed(m mut Machine, fb mut fiber, c frame, f V, args []V) Result {
-	if m.hostDepth >= HostDepth {
+	if m.hostDepth >= HostDepth || fb.budget > 0 && (c.k.k == kLeave || c.k.k == kRef) {
 		let p = pushCall(m, fb, c, f.N, xsOf(f).Concat(args))
 		if p.Kind == rPushed {
 			return p
@@ -1721,9 +1726,12 @@ func fiberLimitSteps(fb mut fiber, n int) {
 }
 
 // fiberSpendStep counts one reduction of fb against its budget: true when
-// none was left, the budget is then spent and the caller stops fb.
+// none was left, the budget is then spent and the caller stops fb. A
+// masked region (an exit action, a Ref's Update: fiberStopShields) is no
+// interruption point, so it counts none and a budget never cuts it
+// (runtime.md I2).
 func fiberSpendStep(fb mut fiber) bool {
-	if fb.budget <= 0 {
+	if fb.budget <= 0 || fiberStopShields(*fb) {
 		return false
 	}
 	if fb.budget == 1 {
@@ -1732,6 +1740,67 @@ func fiberSpendStep(fb mut fiber) bool {
 	}
 	fb.budget = fb.budget - 1
 	false
+}
+
+// fiberExitBudgetProg builds Main(b, k, j): a task calls LimitSteps(b),
+// registers the exit action act(ref, k), leaves that scope, so act runs
+// (loop(k), k back-edges, then the Ref is set to 1), and then calls
+// loop(j), j back-edges. Main joins the task and gives 10 times the Ref's
+// value plus the task's exit status.
+func fiberExitBudgetProg() mir.Program {
+	let chain = fiberChainProg()
+	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.NewFunc("Main", 3, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksIns(mir.OConst, 3, -1, -1, -1, 0, []int{}),
+		tasksExt("ergo_ref_new", 4, []int{3, 3}),
+		tasksIns(mir.OClosure, 5, 1, -1, -1, 0, []int{0, 1, 2, 4}),
+		tasksExt("ergo_task_spawn", 6, []int{5, 3, 3}),
+		tasksExt("ergo_task_join", -1, []int{6}),
+		tasksExt("ergo_task_exit", 7, []int{6}),
+		tasksIns(mir.OField, 8, 7, 0, -1, 0, []int{}),
+		tasksExt("ergo_ref_get", 9, []int{4}),
+		tasksIns(mir.OConst, 10, -1, -1, -1, 10, []int{}),
+		tasksIns(mir.OBin, 11, 9, 10, mir.BMul, 0, []int{}),
+		tasksIns(mir.OBin, 12, 11, 8, mir.BAdd, 0, []int{}),
+		tasksIns(mir.ORet, -1, 12, -1, -1, 0, []int{}),
+	}, 0)
+	let body = mir.NewFunc("body", 4, ints, mir.TInt, []int{}, []mir.Ins{
+		tasksExt("ergo_task_limit_steps", -1, []int{0}),
+		tasksExt("ergo_exit_enter", -1, []int{}),
+		tasksIns(mir.OClosure, 4, 2, -1, -1, 0, []int{3, 1}),
+		tasksExt("ergo_on_exit", -1, []int{4}),
+		tasksIns(mir.ODrop, -1, 4, -1, -1, 0, []int{}),
+		tasksExt("ergo_exit_leave", -1, []int{}),
+		tasksIns(mir.OCall, 5, 3, -1, -1, 0, []int{2}),
+		tasksIns(mir.ORet, -1, 5, -1, -1, 0, []int{}),
+	}, 0)
+	let act = mir.NewFunc("act", 2, ints, mir.TUnit, []int{}, []mir.Ins{
+		tasksIns(mir.OCall, 2, 3, -1, -1, 0, []int{1}),
+		tasksIns(mir.OConst, 3, -1, -1, -1, 1, []int{}),
+		tasksExt("ergo_ref_set", -1, []int{0, 3}),
+		tasksIns(mir.ORet, -1, -1, -1, -1, 0, []int{}),
+	}, 0)
+	mir.Program{..chain, Funcs: []mir.Func{main, body, act, chain.Funcs[3]}}
+}
+
+// ABudgetNeverCutsAnExitAction: a task under LimitSteps(b) whose scope is
+// left normally runs its exit action whole, whatever the action's k
+// back-edges, and pays nothing for it: the task ends OverSteps exactly
+// when the j back-edges after the action pass b. An exit action is masked
+// (runtime.md I2), so it has no interruption point to charge.
+//
+// Kills 'interp-a-budget-counts-an-exit-action' (the action's reductions
+// spend the budget: it is cut before it sets the Ref) and
+// 'interp-a-budgeted-exit-action-runs-inline' (no frame says that the
+// action is masked, so its reductions are counted).
+law ABudgetNeverCutsAnExitAction(a uint8, b uint8, c uint8) {
+	let budget = 1 + int(a)%20
+	let k = int(b) % 40
+	let j = int(c) % 40
+	let status = if j > budget { tasksStatusOverSteps } else { tasksStatusValue }
+	let mut m = New(fiberExitBudgetProg(), 1000000)
+	let r = Run(&m, []V{IntV(budget), IntV(k), IntV(j)})
+	r.Kind == RValue && r.V.N == 10+status
 }
 
 // fiberStopsAll is the stopAt of a fiber whose step budget ran out: every
@@ -2368,7 +2437,7 @@ func fiberExploreStill(m mut Machine, fb fiber) bool {
 		let q = m.cells[c]
 		return q.F == 0.0 && xsOf(q).Len() == 0 && sendersOf(m, c).Len() == 0
 	}
-	false
+	handleRefOp(ins.S) && m.refHeld.Get(c) != option.None
 }
 
 // fiberExploreStep is fiber fb's step at a point: a read or write of the

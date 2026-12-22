@@ -891,7 +891,23 @@ func seqPlainEq(p mir.Program, ty int, a V, b V) bool {
 	}
 }
 
-// MapEqualityIsByKeyAndValue: on both tiers, two Maps of the same
+// seqMapBinEq is the counted tier's == of the Maps a and b by the operator
+// itself (binaryRC, an OBin's), when its != is the opposite; "both" when
+// the two operators agree.
+func seqMapBinEq(h mut rcHeap, ty int, a rv, b rv) string {
+	let eq = binaryRC(h, ty, mir.BEq, a, b) catch {
+	case Defect:
+		return "defect"
+	}
+	let ne = binaryRC(h, ty, mir.BNe, a, b) catch {
+	case Defect:
+		return "defect"
+	}
+	if (eq.n == 1) == (ne.n == 1) { "both" } else if eq.n == 1 { "equal" } else { "unequal" }
+}
+
+// MapEqualityIsByKeyAndValue: on both tiers, and by the counted tier's
+// operator (binaryRC) as by deepEqRC, two Maps of the same
 // drawn entries are == whatever the order they were put in and whatever
 // tombstones they hold, and one changed value, one missing key or one
 // extra key makes them differ; {} == {k: 0} is false. The model is the
@@ -951,6 +967,9 @@ law MapEqualityIsByKeyAndValue(keys []uint8, vals []int8, change uint8) {
 	// The plain tier's == (interpEqTyped) on the same Maps, as fromRV
 	// hands them to it.
 	let (pf, pb, po) = (fromRV(&h, mt, rf), fromRV(&h, mt, rb), fromRV(&h, mt, other))
+	if seqMapBinEq(&h, mt, rf, rb) != "equal" || seqMapBinEq(&h, mt, rf, other) != "unequal" || seqMapBinEq(&h, mt, other, rb) != "unequal" {
+		return false
+	}
 	!deepEqRC(&h, mt, rf, other) && !deepEqRC(&h, mt, other, rb) && seqPlainEq(p, mt, pf, pb) && !seqPlainEq(p, mt, pf, po) && !seqPlainEq(p, mt, po, pb)
 }
 
@@ -1388,8 +1407,9 @@ func binaryRC(h mut rcHeap, ty int, op int, a rv, b rv) rv fails Defect {
 			rvBool(a.f >= b.f)
 		}
 	}
-	// A slice compared is an array (fromcheck's arrayOf): elementwise.
-	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice {
+	// A slice compared is an array (fromcheck's arrayOf): elementwise. A
+	// Map compares by its lengths, keys and values.
+	if k == mir.KRecord || k == mir.KTuple || k == mir.KUnion || k == mir.KSlice || k == mir.KMap {
 		return if op == mir.BEq { rvBool(deepEqRC(h, ty, a, b)) } else { rvBool(!deepEqRC(h, ty, a, b)) }
 	}
 	let x = a.n

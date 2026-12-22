@@ -626,6 +626,7 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 	let fp = footprint.Of(d.S, d.K, d.T)
 	let mut out = []candidate{}
 	let mut left = []leftOut{}
+	let titles = leftoutMachineTitles(d)
 	for i, f in d.K.Fns {
 		if !expr.IsOwn(f) || f.SelfArity > 0 {
 			continue
@@ -635,7 +636,7 @@ func selectLaws(loaded Loaded, byPath Map[string, int], refs mut Map[string, Ref
 			continue
 		}
 		let ld = syntax.LawDeclOf(p.Tree, f.Decl)
-		let nm = syntax.NameText(p, f.Name)
+		let nm = leftoutTitle(titles, p, f)
 		let cause = lawRefusal(d, i, p, ld)
 		if cause != "" {
 			left = left.Append(leftOut{pkg: pkgPath, name: nm, cause: cause})
