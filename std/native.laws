@@ -19,8 +19,8 @@ github.com/cevr/ergo/runtime/v1.FSIsLink	fs.EntriesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSReadlink	fs.EntriesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSSymlink	fs.EntriesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSResolve	fs.EntriesAgreeWithGo
-github.com/cevr/ergo/runtime/v1.FSLockFile	fs.LocksAgreeWithGo
-github.com/cevr/ergo/runtime/v1.FSSameFile	fs.LocksAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSLockFile	fs.WriteAgreesWithRecordedGo
+github.com/cevr/ergo/runtime/v1.FSSameFile	fs.WriteAgreesWithRecordedGo
 strconv.FormatUint	strconv.FormatAgreesWithGo
 strconv.Itoa	strconv.FormatAgreesWithGo
 strconv.FormatBool	strconv.FormatAgreesWithGo
@@ -207,8 +207,8 @@ github.com/cevr/ergo/runtime/v1.FSHostReadFile	fs.HostBodiesAgreeWithGo	ergo_fs_
 github.com/cevr/ergo/runtime/v1.FSHostReadDir	fs.HostBodiesAgreeWithGo	ergo_fs_read_dir
 github.com/cevr/ergo/runtime/v1.FSHostStat	fs.HostBodiesAgreeWithGo	ergo_fs_stat
 github.com/cevr/ergo/runtime/v1.FSHostLstat	fs.HostBodiesAgreeWithGo	ergo_fs_lstat
-github.com/cevr/ergo/runtime/v1.FSHostConfine	fs.ConfineAgreesWithGo	ergo_fs_confine
-github.com/cevr/ergo/runtime/v1.FSHostConfineLast	fs.ConfineAgreesWithGo	ergo_fs_confine_last
+github.com/cevr/ergo/runtime/v1.FSHostConfine	fs.TreeAgreesWithRecordedGo	ergo_fs_confine
+github.com/cevr/ergo/runtime/v1.FSHostConfineLast	fs.TreeAgreesWithRecordedGo	ergo_fs_confine_last
 github.com/cevr/ergo/runtime/v1.OSEnvEntries	os.EnvironAgreesWithGo	ergo_os_env_entries
 github.com/cevr/ergo/runtime/v1.OSHostGetwd	os.GetwdAgreesWithGo	ergo_os_getcwd
 github.com/cevr/ergo/runtime/v1.OSPid	os.PidIsPositiveOnTheHost	ergo_os_getpid
@@ -232,8 +232,8 @@ github.com/cevr/ergo/runtime/v1.FSHostFileOp	fs.DurableAgreesWithGo	ergo_fs_file
 github.com/cevr/ergo/runtime/v1.FSHostMkdir	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_mkdir
 github.com/cevr/ergo/runtime/v1.FSHostChmod	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_chmod
 github.com/cevr/ergo/runtime/v1.FSHostRename	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_rename
-github.com/cevr/ergo/runtime/v1.FSHostLink	fs.LinkAndExchangeAgreeWithGo	ergo_fs_link
-github.com/cevr/ergo/runtime/v1.FSHostExchange	fs.LinkAndExchangeAgreeWithGo	ergo_fs_exchange
+github.com/cevr/ergo/runtime/v1.FSHostLink	fs.TreeAgreesWithRecordedGo	ergo_fs_link
+github.com/cevr/ergo/runtime/v1.FSHostExchange	fs.TreeAgreesWithRecordedGo	ergo_fs_exchange
 github.com/cevr/ergo/runtime/v1.FSHostRemove	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_remove
 github.com/cevr/ergo/runtime/v1.FSHostCloneFile	fs.CloneFileMatchesCopyOrUnsupported	ergo_fs_clone
 github.com/cevr/ergo/runtime/v1.IOEprint	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_eprint
@@ -356,8 +356,8 @@ github.com/cevr/ergo/runtime/v1.FSHostDirPage	fs.EntriesAgreeWithGo	ergo_fs_dir_
 github.com/cevr/ergo/runtime/v1.FSHostResolve	fs.EntriesAgreeWithGo	ergo_fs_resolve
 github.com/cevr/ergo/runtime/v1.FSHostReadlink	fs.EntriesAgreeWithGo	ergo_fs_readlink
 github.com/cevr/ergo/runtime/v1.FSHostSymlink	fs.EntriesAgreeWithGo	ergo_fs_symlink
-github.com/cevr/ergo/runtime/v1.FSHostLockFile	fs.LocksAgreeWithGo	ergo_fs_lock
-github.com/cevr/ergo/runtime/v1.FSUnlockFile	fs.LocksAgreeWithGo	ergo_fs_unlock
+github.com/cevr/ergo/runtime/v1.FSHostLockFile	fs.WriteAgreesWithRecordedGo	ergo_fs_lock
+github.com/cevr/ergo/runtime/v1.FSUnlockFile	fs.WriteAgreesWithRecordedGo	ergo_fs_unlock
 github.com/cevr/ergo/runtime/v1.HostRoot.Name	fs.RootAgreesWithGo	ergo_root_name
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadFile	fs.RootAgreesWithGo
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadDir	fs.RootAgreesWithGo
@@ -426,8 +426,8 @@ github.com/cevr/ergo/runtime/v1.TOMLFromJSON	toml.FromJSONAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSErrnoGoText	os.ErrnoTextIsGos
 github.com/cevr/ergo/runtime/v1.OSEnviron	os.EnvironAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSGetwd	os.GetwdAgreesWithGo
-github.com/cevr/ergo/runtime/v1.FSConfine	fs.ConfineAgreesWithGo
-github.com/cevr/ergo/runtime/v1.FSConfineLast	fs.ConfineAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSConfine	fs.TreeAgreesWithRecordedGo
+github.com/cevr/ergo/runtime/v1.FSConfineLast	fs.TreeAgreesWithRecordedGo
 github.com/cevr/ergo/runtime/v1.FSOpenTestRoot	fs.OpeningIsConfined
 github.com/cevr/ergo/runtime/v1.FSReadFile	fs.HostBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSReadDir	fs.HostBodiesAgreeWithGo
@@ -442,8 +442,8 @@ github.com/cevr/ergo/runtime/v1.FSAppendFile	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSChmod	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSRename	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSRemove	fs.WriteBodiesAgreeWithGo
-github.com/cevr/ergo/runtime/v1.FSLink	fs.LinkAndExchangeAgreeWithGo
-github.com/cevr/ergo/runtime/v1.FSExchange	fs.LinkAndExchangeAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSLink	fs.TreeAgreesWithRecordedGo
+github.com/cevr/ergo/runtime/v1.FSExchange	fs.TreeAgreesWithRecordedGo
 github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs.OwnershipAgreesWithGo
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	testing.SleepAdvancesExactly	ergo_timeline_new
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net.LoopbackAddressAgreesWithGo

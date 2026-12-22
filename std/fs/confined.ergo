@@ -66,27 +66,6 @@ func confineLastHost(root string, path string) string fails Denied needs os.Ambi
 	try confinedOf(path, p, ok)
 }
 
-// ConfineAgreesWithGo: the bodies over the host primitives give what
-// Go's bindings give, Denied included, for the paths of seed k in a
-// folder that need not exist (the primitives' agreement on a seeded
-// tree with links: internal/selfhostcheck
-// TestNativeHostPrimitivesAgreeWithGo). The law calls the primitives and
-// Go's bindings itself: a law holds no host provider.
-law ConfineAgreesWithGo(k int) {
-	let paths = []string{"", ".", "..", "../x", "a//b/./../c/", "/", "/nonexistent/loop-probe-x/y", "/proc/self/cwd", "x/../../y", "/nonexistent/loop-probe-xy"}
-	let p = paths[((k%paths.Len())+paths.Len())%paths.Len()]
-	let root = "/nonexistent/loop-probe-x"
-	assert confineOutcome(func() string fails Denied {
-		let (q, ok) = rawConfine(root, p)
-		try confinedOf(p, q, ok)
-	}) == confineOutcome(func() string fails Denied { try goConfine(root, p) })
-	assert confineOutcome(func() string fails Denied {
-		let (q, ok) = rawConfineLast(root, p)
-		try confinedOf(p, q, ok)
-	}) == confineOutcome(func() string fails Denied { try goConfineLast(root, p) })
-	true
-}
-
 func confineOutcome(f func() string fails Denied) string {
 	let c = f() catch {
 	case Denied as d:

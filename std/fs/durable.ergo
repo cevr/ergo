@@ -460,17 +460,18 @@ type RootDurable {
 	},
 }
 
-// RawWriteNewAndSyncContract: rawWriteFile's three new hows, over a
-// folder of a fresh name in /tmp. How 5 (WriteNewFile's primitive) of an
-// existing file is EEXIST (17) and leaves its bytes; how 6 (SyncFile's)
-// of a directory is EISDIR (21) and leaves the directory; how 7
-// (SyncDir's) of a regular file is ENOTDIR (20) and leaves its bytes. The
-// folder is removed before the assertion.
-law RawWriteNewAndSyncContract() {
-	let (id, e) = rawReadFile("/proc/sys/kernel/random/uuid")
-	if e == 0 {
-		let base = "/tmp/ergo-fs-durable-" + strings.TrimSpace(id)
-		let _ = rawMkdir(base, 448)
+// durableBodies is the test's folder the laws of the durable primitives
+// run in, over the raw primitives themselves.
+type durableBodies {
+	durableFolder() string,
+
+	// RawWriteNewAndSyncContract: rawWriteFile's three new hows. How 5
+	// (WriteNewFile's primitive) of an existing file is EEXIST (17) and leaves
+	// its bytes; how 6 (SyncFile's) of a directory is EISDIR (21) and leaves
+	// the directory; how 7 (SyncDir's) of a regular file is ENOTDIR (20) and
+	// leaves its bytes.
+	law RawWriteNewAndSyncContract() {
+		let base = durableFolder()
 		let _ = rawMkdir(base+"/d", 448)
 		let _ = rawWriteFile(base+"/f", "keep", 420, 0)
 		let e5 = rawWriteFile(base+"/f", "new", 384, 5)
@@ -479,14 +480,20 @@ law RawWriteNewAndSyncContract() {
 		let (_, mode6, _, _, s6) = rawLstat(base + "/d")
 		let e7 = rawWriteFile(base+"/f", "", 0, 7)
 		let (after7, r7) = rawReadFile(base + "/f")
-		let (left, _) = rawReadDir(base)
-		for n in left {
-			let _ = rawRemove(base + "/" + n)
-		}
-		let _ = rawRemove(base)
 		assert e5 == 17 && r5 == 0 && after5 == "keep"
 		assert e6 == 21 && s6 == 0 && isDirMode(mode6)
 		assert e7 == 20 && r7 == 0 && after7 == "keep"
-	}
-	true
+		true
+	},
 }
+
+type durableCase { folder string } implements durableBodies
+
+func durableFolder(c durableCase) string { c.folder }
+
+// durableCaseOf is the test's folder as a durableBodies. It is the one way to
+// make a durableCase, so no law case draws a folder that is not one.
+func durableCaseOf() durableCase needs TestAmbient { durableCase{folder: TestFolder()} }
+
+// durableOnCase is the context the laws of durableBodies run under.
+let durableOnCase = context needs TestAmbient { durableBodies: durableCaseOf() }
