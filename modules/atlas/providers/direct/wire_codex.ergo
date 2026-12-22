@@ -220,6 +220,7 @@ func resolveCodexSSEKind(evType string, sseEvent string) codexSSEKind {
 	codexEvIgnored
 }
 
+// parseCodexUsage reads a Responses usage: input_tokens holds the cached tokens, so Input is what is left without input_tokens_details.cached_tokens.
 func parseCodexUsage(respVal json.Value) llm.Usage {
 	match JSONField(respVal, "usage") {
 	case option.Some[json.Value] as uVal:
@@ -231,7 +232,7 @@ func parseCodexUsage(respVal json.Value) llm.Usage {
 		case option.None:
 			0
 		}
-		llm.Usage{Input: inTok, Output: outTok, CacheRead: cachedTok, CacheWrite: 0}
+		llm.Usage{Input: inputApart(inTok, cachedTok), Output: outTok, CacheRead: cachedTok, CacheWrite: 0}
 	case option.None:
 		llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0}
 	}
