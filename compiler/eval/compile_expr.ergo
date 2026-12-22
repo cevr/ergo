@@ -2911,6 +2911,18 @@ func emitPkgOrNativeCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		compileNativeArgsAndCall(prog, ctx, fb, nat, argsList, targRun, callNode)
 		return true
 	}
+	// An import go name is of Go's package, which has no package number (its
+	// pkgNum is 0): it never names a function of the Ergo package at 0, nor
+	// the caller's own.
+	if pkgNum == uint32(0) && externrowsGoImport(parsedAt(ctx, fb.File), callNode) {
+		match externrowsCallee(*prog, pkgPath+"."+symName, uint32(syntax.Len(argsList))) {
+		case option.Some as c:
+			emitDirectFnCall(prog, ctx, fb, c.Value, argsList, targRun, callNode)
+		case option.None:
+			externrowsRefuse(prog, fb.File, pkgPath+"."+symName, callNode)
+		}
+		return true
+	}
 	match prog.FnByKey.Get("\(pkgNum):\(symName)") {
 	case option.Some{Value: fnIdx}:
 		let fnMeta = prog.Fns[int(fnIdx)]
