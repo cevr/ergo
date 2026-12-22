@@ -24,6 +24,10 @@ int64_t ergo_exec_pipe_read(int64_t fd, uint8_t *buf, int64_t n);
 int64_t ergo_exec_pipe_write(int64_t fd, const uint8_t *buf, int64_t n);
 int64_t ergo_exec_pipe_close(int64_t fd);
 
+/* ergo_task.c's, which this link does not hold: Mach-O's ld refuses a weak
+   declaration no linked file defines as undefined at a static link. */
+void ergo_unwind_stop(void) {}
+
 static int failures;
 
 #define LAW(name, cond)                                                                    \

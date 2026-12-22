@@ -12,7 +12,9 @@ import strings
 // Sum is the SHA-256 digest of the bytes of s: 32 raw bytes, as Go's
 // Sum256. hex.Encode(Sum(s)) is its usual text.
 func Sum(s string) string {
-	let d = sum256(strings.Bytes(s))
+	let mut h = newHasher()
+	h.write(s)
+	let d = h.nativeDigestBytes()
 	strings.FromBytes(d[:])
 }
 

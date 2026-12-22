@@ -1,0 +1,13 @@
+// The set of the prelude's ordered is read from its declaration
+// (std/prelude.ergo; types.md, Generics 2): a string is in it and a bool is
+// not. The ledger row c1-prelude-ordered-drifts, which takes ~string out of
+// the declaration, names this fixture as its killer.
+
+func low[T ordered](a T, b T) T { if a < b { a } else { b } }
+
+func main() {
+	let word = low("a", "b")
+	let flag = low(true, false) // want S108 "bool is not in ordered's type set"
+	_ = word
+	_ = flag
+}
