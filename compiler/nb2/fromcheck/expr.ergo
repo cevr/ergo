@@ -430,7 +430,20 @@ law AUnionValueWidensIntoTheUnionThatHoldsItsVariants(nv uint8, order uint8, fla
 
 // lowerExpr lowers the expression n; want is the type its context
 // expects (-1: none), read only where the checker leaves a literal to it.
+// A function value the checker accepted for a wider needs row is adapted
+// to it here, where every lowering of n passes (closuresRowConverted).
 func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
+	if fb.rowed {
+		let l = try closuresRowConverted(pb, fb, n, want)
+		if l >= 0 {
+			return l
+		}
+	}
+	try exprAsWritten(pb, fb, n, want)
+}
+
+// exprAsWritten is lowerExpr's value of n at n's own type.
+func exprAsWritten(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let np = try nodePos(pb, fb, n)
 	fb.curPos = np
