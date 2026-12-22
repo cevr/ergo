@@ -523,7 +523,6 @@
       "to": "\tif false && x.state.Get() == 1 {\n",
       "rule": "End writes the last chunk of a stream once: omitting it leaves the chunked body unterminated, so a raw client cannot read the body whole.",
       "killers": [
-        "std/http:law:ServeAnswersAsGoOverThePipeNetwork",
         "std/http:law:ServeAgreesWithRecordedGo"
       ]
     },
