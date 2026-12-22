@@ -1,0 +1,29 @@
+// stage0opt_owed WITNESS: a call that binds an operation type's type
+// parameter to a named type whose operations are package functions goes to
+// a copy of the callee for that type, with no witness parameter, and each
+// operation call in the copy is a direct call (lower/witspec.go).
+type Sink {
+	mut Put(n int),
+	mut Total() int,
+}
+
+type Counter { sum int } implements Sink
+
+func Put(c mut Counter, n int) { c.sum = c.sum + n }
+
+func Total(c mut Counter) int { c.sum }
+
+func conv[S Sink](s mut S, k int) int {
+	s.Put(k)
+	s.Total()
+}
+
+func Main(argc int) string {
+	let mut c = Counter{0}
+	let got = conv(&c, 5)
+	if got == 5 && c.sum == 5 {
+		"ok\n"
+	} else {
+		"FAIL \(got) \(c.sum)\n"
+	}
+}

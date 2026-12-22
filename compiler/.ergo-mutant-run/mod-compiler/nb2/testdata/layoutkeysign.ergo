@@ -1,0 +1,24 @@
+// Edge (SWARM-W2 n16p01, N-MIR-LAYOUTKEY-SIGN): a generic function's
+// instance is keyed by its type arguments' layout (mir.LayoutKey); when
+// int32 and uint32, int8 and uint8, int and uint shared a key, the second
+// instantiation reused the first's body and compared with its signedness.
+// The full repro (with Div, which the Go route refuses at default
+// fallback) is in the unit folder.
+func Less[T ordered](a T, b T) bool { a < b }
+
+func Greater[T ordered](a T, b T) bool { a > b }
+
+func Main(argc int) string {
+	let big32 uint32 = 4294967293
+	let big64 uint = 18446744073709551613
+	let l32 = Less[int32](int32(-3), int32(argc+1))
+	let u32 = Less[uint32](big32, uint32(argc+1))
+	let l8 = Less[int8](int8(-3), int8(argc+1))
+	let u8 = Less[uint8](uint8(253), uint8(argc+1))
+	let lu = Less[uint](big64, uint(argc+1))
+	let li = Less[int](-3, argc+1)
+	let g8 = Greater[uint8](uint8(200), uint8(argc+1))
+	let g32 = Greater[uint32](big32, uint32(argc+1))
+	let gi = Greater[int](-3, argc+1)
+	"\(l32) \(u32) \(l8) \(u8) \(lu) \(li) \(g8) \(g32) \(gi)"
+}

@@ -1,0 +1,28 @@
+import bits
+
+// convkeep is the oracle program of conversions that keep their value
+// (types.md, Conversions 5 and 6): masks the checker proves, which the
+// native tier folds into the narrow store; checked conversions of values
+// that fit; std's sign changes; and a
+// sign change this package declares itself, called and as a function
+// value.
+
+// flip is the bits of x as a uint16.
+//
+// ergo:builtin intbits
+func flip(x int16) uint16 {
+	let low = uint16(x & 0x7fff)
+	if x < 0 { low | 0x8000 } else { low }
+}
+
+func Main(argc int) string {
+	let w = uint32(0xA1B2C3D4) + uint32(argc)
+	// Each is widened to int to print: the native tier prints an unsigned
+	// narrower than 64 bits through its signed text (a base gap).
+	let packed = "\(int(byte(w >> 24))) \(int(byte((w >> 16) & 0xff))) \(int(byte((w >> 8) & 0xff))) \(int(byte(w & 0xff)))"
+	let n = 0 - 1000*argc
+	let kept = "\(int16(n)) \(int32(n)) \(int(uint16(n + 1000))) \(int8(n % 100))"
+	let toU = flip
+	let sign = "\(int(bits.Unsigned32(int32(n)))) \(int(toU(-1))) \(bits.Signed8(200)) \(bits.Int(bits.Uint(n))) \(int(flip(-2))) \(int(flip(int16(n))))"
+	"\(packed)\n\(kept)\n\(sign)\n"
+}

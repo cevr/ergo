@@ -1,0 +1,209 @@
+{
+  "about": "compiler/nb2/judge: Ergo parse of the nb2 oracle outcome files (ParseOutcomes and ParseCost) with the judge's acceptance and error texts, plus the pure-Ergo parse of the nb2 oracle excuse-row lists and the interpreter-bound list.",
+  "mutants": [
+    {
+      "name": "judge-outcomes-native-accepts-leak",
+      "origin": "NB2-JUDGE-PARSES-OUTCOMES-IN-ERGO",
+      "file": "compiler/nb2/judge/outcomes.ergo",
+      "decl": "allowsKind",
+      "from": "\tif tier == \"interp\" || tier == \"native\" {\n\t\treturn kind == \"disagree\"\n\t}\n",
+      "to": "\tif tier == \"interp\" || tier == \"native\" {\n\t\treturn kind == \"disagree\" || tier == \"native\" && kind == \"leak\"\n\t}\n",
+      "rule": "ParseOutcomes refuses a leak outcome on native, as the Go judge does.",
+      "killers": [
+        "compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"
+      ]
+    },
+    {
+      "name": "judge-outcomes-repeat-overwrites",
+      "origin": "NB2-JUDGE-PARSES-OUTCOMES-IN-ERGO",
+      "file": "compiler/nb2/judge/outcomes.ergo",
+      "decl": "ParseOutcomes",
+      "from": "\t\tif got.Get(key) != option.None {\n\t\t\treturn BadInput{Message: \"outcomes line \\(i + 1): \\(name) \\(tier) repeats\"}\n\t\t}\n",
+      "to": "\t\tif false && got.Get(key) != option.None {\n\t\t\treturn BadInput{Message: \"outcomes line \\(i + 1): \\(name) \\(tier) repeats\"}\n\t\t}\n",
+      "rule": "ParseOutcomes refuses a repeated (name, tier) line instead of letting it overwrite the first.",
+      "killers": [
+        "compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"
+      ]
+    },
+    {
+      "name": "judge-outcomes-laws-accepts-agree",
+      "origin": "NB2-JUDGE-PARSES-OUTCOMES-IN-ERGO",
+      "file": "compiler/nb2/judge/outcomes.ergo",
+      "decl": "ParseOutcomes",
+      "from": "\t\tif !ok || laws && !failing(kind) {\n",
+      "to": "\t\tif !ok {\n",
+      "rule": "In laws mode ParseOutcomes refuses a non-failing kind such as agree, as the Go judge does.",
+      "killers": [
+        "compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"
+      ]
+    },
+    {
+      "name": "judge-outcomes-detail-cut-at-space",
+      "origin": "NB2-JUDGE-PARSES-OUTCOMES-IN-ERGO",
+      "file": "compiler/nb2/judge/outcomes.ergo",
+      "decl": "ParseOutcomes",
+      "from": "\t\tlet f = strings.SplitN(line, \" \", 4)\n",
+      "to": "\t\tlet f = strings.Split(line, \" \")\n",
+      "rule": "ParseOutcomes keeps the whole detail to the end of the line, spaces included: only the first three fields split off.",
+      "killers": [
+        "compiler/nb2/judge:law:OutcomesParseAsTheGoJudge"
+      ]
+    },
+    {
+      "name": "judge-rows-text-ends-at-last-separator",
+      "origin": "judge",
+      "file": "compiler/nb2/judge/rows.ergo",
+      "decl": "ParseRows",
+      "from": "\t\tlet cut = strings.Index(line, \" -- \")\n",
+      "to": "\t\tlet cut = strings.LastIndex(line, \" -- \")\n",
+      "rule": "TEXT ends at the first \" -- \"; a REASON holding \" -- \" is kept whole.",
+      "killers": [
+        "compiler/nb2/judge:law:RowsParseAsTheGoJudge"
+      ]
+    },
+    {
+      "name": "judge-rows-seen-not-carried",
+      "origin": "judge",
+      "file": "compiler/nb2/judge/rows.ergo",
+      "decl": "ParseRows",
+      "from": "\tlet mut grown = seen\n",
+      "to": "\tlet mut grown = Map[string, bool]{}\n",
+      "rule": "A (NAME, tier) pair named by an earlier list is refused a second row in a later list parsed through the grown seen.",
+      "killers": [
+        "compiler/nb2/judge:law:RowsParseAsTheGoJudge"
+      ]
+    },
+    {
+      "name": "judge-rows-leak-on-any-tier",
+      "origin": "judge",
+      "file": "compiler/nb2/judge/rows.ergo",
+      "decl": "tierHasKind",
+      "from": "\tif tier == \"interp\" || tier == \"native\" {\n\t\treturn kind == \"disagree\"\n\t}\n",
+      "to": "\tif tier == \"interp\" || tier == \"native\" {\n\t\treturn kind == \"disagree\" || kind == \"leak\" || kind == \"crash\"\n\t}\n",
+      "rule": "leak and crash are failures of rcnative only; interp and native carry disagree alone.",
+      "killers": [
+        "compiler/nb2/judge:law:RowsParseAsTheGoJudge"
+      ]
+    },
+    {
+      "name": "judge-verdict-row-excuses-every-tier",
+      "origin": "NB2-JUDGE-JUDGES-A-RUN-IN-ERGO",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "judgeExcuses",
+      "from": "\thasStr(r.Tiers, tier) && r.Kind == o.Kind && strings.Contains(o.Detail, r.Text)\n",
+      "to": "\tr.Kind == o.Kind && strings.Contains(o.Detail, r.Text)\n",
+      "rule": "A row excuses a failure only on a tier it names; dropping the tier test lets one row hide every tier's failure of its kind.",
+      "killers": [
+        "compiler/nb2/judge:law:JudgeExcusesOnlyWhatARowNames"
+      ]
+    },
+    {
+      "name": "judge-verdict-stale-row-passes",
+      "origin": "NB2-JUDGE-JUDGES-A-RUN-IN-ERGO",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\tif failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0 && staleC == 0 {\n",
+      "to": "\tif failI == 0 && failN == 0 && leak == 0 && crash == 0 && rcdis == 0 {\n",
+      "rule": "A stale row fails the run even when no failure counts.",
+      "killers": [
+        "compiler/nb2/judge:law:JudgeExcusesOnlyWhatARowNames"
+      ]
+    },
+    {
+      "name": "judge-verdict-text-equality",
+      "origin": "NB2-JUDGE-JUDGES-A-RUN-IN-ERGO",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "judgeExcuses",
+      "from": "\thasStr(r.Tiers, tier) && r.Kind == o.Kind && strings.Contains(o.Detail, r.Text)\n",
+      "to": "\thasStr(r.Tiers, tier) && r.Kind == o.Kind && o.Detail == r.Text\n",
+      "rule": "A row's TEXT must occur in the failure's DETAIL, not equal it whole.",
+      "killers": [
+        "compiler/nb2/judge:law:JudgeExcusesOnlyWhatARowNames"
+      ]
+    },
+    {
+      "name": "judge-verdict-interp-row-hides-rcnative-crash",
+      "origin": "NB2-JUDGE-JUDGES-A-RUN-IN-ERGO",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\t\t\t\tif judgeExcuses(r, tier, o) {\n",
+      "to": "\t\t\t\tif r.Name == name {\n",
+      "rule": "The excuse search honors tier, kind and text: an interp row does not hide an rcnative crash (the taskheap bug).",
+      "killers": [
+        "compiler/nb2/judge:JudgeMatchesTheGoCases"
+      ]
+    },
+    {
+      "name": "judge-verdict-detail-fields-only",
+      "origin": "wf10 NB2-JUDGE-LAW-DRAWS-ESCAPED-AND-PIPED-DETAILS",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "judgeExcuses",
+      "from": "\thasStr(r.Tiers, tier) && r.Kind == o.Kind && strings.Contains(o.Detail, r.Text)\n",
+      "to": "\thasStr(r.Tiers, tier) && r.Kind == o.Kind && hasStr(strings.Fields(o.Detail), r.Text)\n",
+      "rule": "A row's TEXT occurring anywhere in DETAIL excuses, even glued inside a whitespace-delimited field by an escaped newline.",
+      "killers": [
+        "compiler/nb2/judge:law:JudgeExcusesOnlyWhatARowNames"
+      ]
+    },
+    {
+      "name": "judge-no-oracle-single-tier-fails",
+      "origin": "AGREE-GENERATED-PROGRAMS-ARE-JUDGED-ACROSS-NATIVE-TIERS-P1",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\t\t\t\tif !haveBase {\n\t\t\t\t\thaveBase = true\n\t\t\t\t\tbaseTier = tier\n\t\t\t\t\tbaseDetail = o.Detail\n\t\t\t\t\tif tier == \"interp\" {\n\t\t\t\t\t\tagreeI += 1\n\t\t\t\t\t} else if tier == \"native\" {\n\t\t\t\t\t\tagreeN += 1\n\t\t\t\t\t} else {\n\t\t\t\t\t\tagreeRC += 1\n\t\t\t\t\t}\n\t\t\t\t\tcontinue\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif !haveBase {\n\t\t\t\t\thaveBase = true\n\t\t\t\t\tbaseTier = tier\n\t\t\t\t\tbaseDetail = o.Detail\n\t\t\t\t\tfailI += 1\n\t\t\t\t\tcontinue\n\t\t\t\t}\n",
+      "rule": "The first non-refused observation of a program with no oracle row is the baseline and counts agree, alone or among its tiers; counting it as a disagreement fails a program with a single non-refused tier.",
+      "killers": [
+        "compiler/nb2/judge:law:TiersWithNoOracleMustAgreeWithEachOther"
+      ]
+    },
+    {
+      "name": "judge-no-oracle-double-counts-with-oracle",
+      "origin": "AGREE-GENERATED-PROGRAMS-ARE-JUDGED-ACROSS-NATIVE-TIERS-P1",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\t\tlet noOracle = !v.Laws && !judgeRanAt(v, name, \"go\") && !judgeRanAt(v, name, \"record\")\n",
+      "to": "\t\tlet noOracle = !v.Laws\n",
+      "rule": "With a go or record oracle row the tiers count against the oracle only; applying the pairwise pass there too double-counts tiers whose agree details differ from each other as disagreements.",
+      "killers": [
+        "compiler/nb2/judge:law:TiersWithNoOracleMustAgreeWithEachOther"
+      ]
+    },
+    {
+      "name": "judge-no-oracle-compares-refused",
+      "origin": "AGREE-GENERATED-PROGRAMS-ARE-JUDGED-ACROSS-NATIVE-TIERS-P1",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\t\t\tif o.Kind == \"refused\" {\n\t\t\t\tif pin {\n",
+      "to": "\t\t\tif o.Kind == \"refused\" && !noOracle {\n\t\t\t\tif pin {\n",
+      "rule": "A refused tier counts as refused and is never compared as an observation; letting it fall into the pairwise pass counts its refusal detail as a disagreement in its tier.",
+      "killers": [
+        "compiler/nb2/judge:law:TiersWithNoOracleMustAgreeWithEachOther"
+      ]
+    },
+    {
+      "name": "nb2-judge-record-disagree-ignored",
+      "origin": "AGREE-AUTHORED-PROGRAMS-RECORD-THEIR-OBSERVATION-P1",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "Judge",
+      "from": "\tif recDisagree > 0 {\n",
+      "to": "\tif false {\n",
+      "rule": "A record disagreement fails the run even when no other failure counts.",
+      "killers": [
+        "compiler/nb2/judge:law:RecordTierSummaryCountsAndFailsOnDisagree"
+      ]
+    },
+    {
+      "name": "nb2-judge-record-oracle-any-kind",
+      "origin": "AGREE-AUTHORED-PROGRAMS-RECORD-THEIR-OBSERVATION-P1",
+      "file": "compiler/nb2/judge/judge.ergo",
+      "decl": "judgeRecordOracleAt",
+      "from": "\t\tout = o.Value.Kind == \"oracle\"\n",
+      "to": "\t\tout = o.Value.Kind != \"\"\n",
+      "rule": "A record row is the oracle only when its kind is oracle; a record agree or disagree row neither becomes the oracle nor switches off the no-oracle pairwise judgement.",
+      "killers": [
+        "compiler/nb2/judge:law:RecordTierSummaryCountsAndFailsOnDisagree"
+      ]
+    }
+  ]
+}

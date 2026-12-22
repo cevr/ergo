@@ -1,0 +1,259 @@
+// The provider cell's rules (types.md, Interface assignability 6; owner
+// q121, 2026-11-11: "the cell is task-confined"; the Go checker's
+// cells.go). A cell is the one mutable value an operation type's holder
+// writes in place, so nothing that holds one reaches another task:
+//   - an escaping frame never captures a local that holds one (Cells,
+//     through the capture rule's frames: captures.ergo);
+//   - no type argument holds one: a generic body, a queue, a Ref or a
+//     Task could carry it to another task;
+//   - no package let holds one: every task reads a package let;
+//   - a value that holds one converts to no other operation type, which
+//     would hide the cell from these rules (expr's noteConv).
+// What holds a cell is decided once, from the declarations, by
+// expr.HoldsCell, which every rule reads.
+//
+// Prior art: Swift's non-Sendable classes stay in their isolation domain
+// (a @Sendable closure may not capture one); Rust's Rc and RefCell are
+// !Send, so thread::spawn refuses a closure that captures one. Gleam,
+// Elixir and ReScript have no mutable cell a process shares.
+
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// Cells is S108 at each use of a local that holds a provider cell in an
+// escaping frame, at each call whose type argument holds one, and at
+// each package let that holds one. It reads the package's files and
+// declarations (k), the typer's local types, calls and instantiations
+// (t), and walks the types in a copy of s.
+func Cells(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
+	let mut st = s
+	let mut out = []Diag{}
+	let own = capturesOwnOperands(s, t.Calls)
+	for f, file in k.Files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let w = capturesWalkOf(k.Files, k.U, k.Ps, f, own)
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+				continue
+			}
+			let uses = usesOf(w.cf, x)
+			if uses.Len() == 0 {
+				continue
+			}
+			let fr = w.capturesFrameOf(x)
+			let mut held option.Option[string] = option.None
+			for use in uses {
+				match w.capturesEscFrom(use, fr) {
+				case option.Some{_}:
+					let h = match held {
+					case option.Some{Value: v}:
+						v
+					case option.None:
+						cellsHeldAt(&st, k, t, f, x)
+					}
+					held = option.Some{Value: h}
+					if h != "" {
+						let at = syntax.NodePos(p, use)
+						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, use) - at, Code: CodeType, Message: "\(syntax.NodeText(p, use)) holds the provider cell \(h), which is confined to the task that made it, and this function literal or block may outlive the call that made it or run on another task; use the cell outside the literal, or make a new one inside it (types.md, Interface assignability 6)"})
+					}
+				case option.None:
+				}
+			}
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.VarDecl as vd:
+				let sp = syntax.VarSpecOf(p.Tree, vd.Spec)
+				for j in 0..syntax.Len(sp.Names) {
+					let n = syntax.Item(p.Tree, sp.Names, j)
+					let name = syntax.NodeText(p, n)
+					let h = cellsLetHeld(&st, k, t, f, n, name)
+					if h.Len() > 0 {
+						let at = syntax.NodePos(p, n)
+						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, n) - at, Code: CodeType, Message: "the package let \(name) holds the provider cell \(h), which is confined to the task that made it, and every task reads a package let (types.md, Interface assignability 6)"})
+					}
+				}
+			case _:
+			}
+		}
+	}
+	for c in t.Insts {
+		let params = if c.Fn >= 0 && c.Fn < k.Fns.Len() { k.Fns[c.Fn].Params } else { []string{} }
+		for a in c.Args {
+			let h = expr.HoldsCell(&st, k, a)
+			if h == "" {
+				continue
+			}
+			let (f, row) = bind.RowOf(k.Ps, c.At)
+			let p = k.Parsed[f]
+			let n = syntax.NodeAt(p.Tree, row)
+			let at = syntax.NodePos(p, n)
+			let arg = types.Text(st, types.Names{Params: params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, a)
+			out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, n) - at, Code: CodeType, Message: "\(arg) holds the provider cell \(h), which is confined to the task that made it, and a type argument may carry it to another task (a generic body, a queue, a Ref, a Task) (types.md, Interface assignability 6)"})
+			break
+		}
+	}
+	out
+}
+
+// cellsHeldAt is the cell the local declared at the name node x of file f
+// holds (expr.HoldsCell of the type the typer gave it), or "".
+func cellsHeldAt(s mut store.Store, k expr.Pkg, t expr.Typer, f int, x dense.ID[syntax.Node]) string {
+	match expr.DefType(t, bind.PNodeOf(k.Ps, f, x)) {
+	case option.Some{Value: ty}:
+		expr.HoldsCell(s, k, ty)
+	case option.None:
+		""
+	}
+}
+
+// cellsLetHeld is the cell the package let name, declared at n, holds:
+// its type is the typer's at n, else the package's (k.Lets).
+func cellsLetHeld(s mut store.Store, k expr.Pkg, t expr.Typer, f int, n dense.ID[syntax.Node], name string) string {
+	let h = cellsHeldAt(s, k, t, f, n)
+	if h != "" {
+		return h
+	}
+	for l in k.Lets {
+		if l.Name == name {
+			return expr.HoldsCell(s, k, l.T)
+		}
+	}
+	""
+}
+
+// cellsHolder is a type of the cell model: its text, a value of it
+// written from c (a cell) and b (a provider value), and whether it holds
+// a cell.
+type cellsHolder { typ string, value string, holds bool }
+
+let cellsHolders = []cellsHolder{cellsHolder{typ: "Bag", value: "c", holds: true}, cellsHolder{typ: "Holder", value: "Holder{c: c, n: 1}", holds: true}, cellsHolder{typ: "[]Bag", value: "[]Bag{c}", holds: true}, cellsHolder{typ: "(Bag, int)", value: "(c, 1)", holds: true}, cellsHolder{typ: "Shape", value: "Round{c: c}", holds: true}, cellsHolder{typ: "[]Holder", value: "[]Holder{Holder{c: c, n: 2}}", holds: true}, cellsHolder{typ: "Node", value: "Node{c: c, next: []Node{}}", holds: true}, cellsHolder{typ: "Box", value: "b", holds: false}, cellsHolder{typ: "Plain", value: "Plain{b: b}", holds: false}, cellsHolder{typ: "Tree", value: "Tree{b: b, kids: []Tree{}}", holds: false}, cellsHolder{typ: "[]int", value: "[]int{1}", holds: false}, cellsHolder{typ: "int", value: "3", holds: false}}
+
+// cellsModel is the declarations of the cell model's programs: Bag is a
+// cell type (sealed, provided by Box through a mut receiver), Open is no
+// cell type, and the rest nest a cell or a provider value.
+let cellsModel = "type Bag {\n\t..Open,\n\tseal(),\n}\n\ntype Open {\n\tmut Add(n int),\n\tTotal() int,\n}\n\ntype Box { n int } implements Bag, Open\n\nfunc Add(b mut Box, n int) { b.n = b.n + n }\n\nfunc Total(b Box) int { b.n }\n\nfunc seal(b Box) {}\n\nfunc mkBag() Bag { Box{n: 0} }\n\ntype Holder { c Bag, n int }\n\ntype Round { c Bag }\n\ntype Square { n int }\n\ntype Shape = Round | Square\n\ntype Plain { b Box }\n\ntype Node { c Bag, next []Node }\n\ntype Tree { b Box, kids []Tree }\n\nfunc id[T](x T) T { x }\n\nfunc keep(f own func()) { f() }\n\nfunc inPlace(f func()) { f() }\n\n"
+
+// cellsProgram is the cell model's program of seed m (each draw reads
+// the high bits of a linear congruential step, whose low bits cycle): drawn package lets
+// and drawn locals, each used at a drawn site, and the lines a correct
+// checker refuses: a package let that holds a cell, and a use that holds
+// one in an escaping literal, as a type argument or converted to Open.
+func cellsProgram(m int) (string, []int) {
+	let mut r = m
+	let mut b = strings.NewBuilder()
+	b.WriteString(cellsModel)
+	let mut line = strings.Count(cellsModel, "\n") + 1
+	let mut want = []int{}
+	for i in 0..r/65536%3 {
+		r = (r*1103515245 + 12345) % 2147483648
+		let h = cellsHolders[r/65536%cellsHolders.Len()]
+		let v = strings.ReplaceAll(strings.ReplaceAll(h.value, "c", "mkBag()"), "b", "Box{n: 0}")
+		b.WriteString("let p\(i) \(h.typ) = \(v)\n\n")
+		if h.holds {
+			want = want.Append(line)
+		}
+		line = line + 2
+	}
+	b.WriteString("func main() {\n\tlet b = Box{n: 0}\n\tlet c Bag = Box{n: 1}\n")
+	line = line + 3
+	r = (r*1103515245 + 12345) % 2147483648
+	for i in 0..3+r/65536%5 {
+		r = (r*1103515245 + 12345) % 2147483648
+		let h = cellsHolders[r/65536%cellsHolders.Len()]
+		b.WriteString("\tlet x\(i) \(h.typ) = \(h.value)\n")
+		line = line + 1
+		r = (r*1103515245 + 12345) % 2147483648
+		let site = r / 65536 % 6
+		if site == 0 {
+			b.WriteString("\tkeep(func() {\n\t\tlet _ = x\(i)\n\t})\n")
+			if h.holds {
+				want = want.Append(line + 1)
+			}
+			line = line + 3
+		} else if site == 1 {
+			b.WriteString("\tlet _ = id(x\(i))\n")
+			if h.holds {
+				want = want.Append(line)
+			}
+			line = line + 1
+		} else if site == 2 {
+			b.WriteString("\tinPlace(func() {\n\t\tlet _ = x\(i)\n\t})\n")
+			line = line + 3
+		} else if site == 3 {
+			b.WriteString("\tlet g\(i) = func() {\n\t\tlet _ = x\(i)\n\t}\n\tg\(i)()\n")
+			line = line + 4
+		} else if site == 4 && h.typ == "Bag" {
+			b.WriteString("\tlet o\(i) Open = x\(i)\n\tlet _ = o\(i)\n")
+			want = want.Append(line)
+			line = line + 2
+		} else {
+			b.WriteString("\tlet _ = x\(i)\n")
+			line = line + 1
+		}
+	}
+	b.WriteString("\tlet _ = b\n\tlet _ = c\n}\n")
+	(b.String(), want)
+}
+
+// cellsLines is the lines of the cell diagnostics of the one-file
+// package src: Cells' and the typer's (a conversion, expr's noteConv).
+func cellsLines(src string) []int {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	let mut offsets = []int{}
+	for d in Cells(s, k, t) {
+		offsets = offsets.Append(d.Offset)
+	}
+	for d in t.ExactDiags {
+		if d.Code == CodeType && strings.Contains(d.Message, "holds the provider cell") {
+			offsets = offsets.Append(d.Offset)
+		}
+	}
+	let lines = strings.Split(src, "\n")
+	let mut out = []int{}
+	for o in offsets {
+		let mut start = 0
+		let mut at = 0
+		for i, l in lines {
+			if start <= o {
+				at = i + 1
+			}
+			start = start + l.Len() + 1
+		}
+		out = out.Append(at)
+	}
+	out
+}
+
+// CellsStayOnTheirTask: over drawn programs (a cell, or a provider value,
+// nested in records, slices, tuples, unions and recursive records, used
+// at a drawn site), the checker refuses a value exactly when it holds a
+// cell and the site may take it to another task (an escaping literal, a
+// type argument, a package let) or hides it in an operation type that is
+// no cell type; a let, a literal that runs in place and a local function
+// value are admitted.
+law CellsStayOnTheirTask(n int) {
+	let (src, want) = cellsProgram((n%100000 + 100000) % 100000)
+	let got = cellsLines(src)
+	let mut ok = got.Len() == want.Len()
+	for l in want {
+		ok = ok && slices.Contains(got, l)
+	}
+	ok
+}

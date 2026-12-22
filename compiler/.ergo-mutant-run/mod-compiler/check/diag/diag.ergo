@@ -1,0 +1,83 @@
+// Package diag is the self-hosted checker's diagnostics (capstone S3: the
+// checker swaps when its diagnostics are the Go checker's, text, position
+// and order). A Diag is located by file and byte offset; a printer that
+// holds the source gives it its line and column (syntax.PositionOf).
+//
+// This first part is S110's unused locals and imports (S3-DIAG), decided
+// from bind's Uses alone.
+
+import cmp
+import compiler/syntax
+import slices
+
+// The codes this package reports (internal/stage0/check/codes.go).
+let CodeUnused = "S110"
+
+// Diag is a diagnostic: the index of its file in the package's files, its
+// byte offset and length there, its code and its message.
+type Diag { File int, Offset int, Length int, Code string, Message string }
+
+// Before is the Go checker's order of diagnostics in a package (check.go
+// Check): by file, then offset, length, code and message.
+func Before(a Diag, b Diag) int {
+	if a.File != b.File {
+		return a.File - b.File
+	}
+	if a.Offset != b.Offset {
+		return a.Offset - b.Offset
+	}
+	if a.Length != b.Length {
+		return a.Length - b.Length
+	}
+	let c = cmp.Compare(a.Code, b.Code)
+	if c != 0 {
+		return c
+	}
+	cmp.Compare(a.Message, b.Message)
+}
+
+// Sorted is ds in the Go checker's order.
+func Sorted(ds []Diag) []Diag { slices.SortStableFunc(ds, Before) }
+
+// FirstLine is the length of a span of n bytes at at in p as the Go
+// checker reports it (check.go report): a span stays on its first line,
+// cut before a comment that ends that line and before the blanks in front
+// of it, so `keep(1) {` is underlined where the call's block opens; and it
+// ends at the start of a rune.
+func FirstLine(p syntax.Parsed, at int, n int) int {
+	let src = syntax.SourceOf(p)
+	if at < 0 || at > src.Len() {
+		return n
+	}
+	let mut m = if n > 0 { n } else { 0 }
+	let mut nl = -1
+	for i in at..at+m {
+		if i >= src.Len() {
+			break
+		}
+		if src[i] == '\n' {
+			nl = i - at
+			break
+		}
+	}
+	if nl >= 0 {
+		m = nl
+		let c = syntax.CommentsOf(p)
+		for i in 0..syntax.NumComments(c) {
+			let cs = syntax.CommentStart(c, syntax.CommentAt(c, i))
+			if cs > at {
+				if cs < at+m {
+					m = cs - at
+				}
+				break
+			}
+		}
+		for m > 0 && (src[at+m-1] == ' ' || src[at+m-1] == '\t') {
+			m = m - 1
+		}
+	}
+	for m > 0 && at+m < src.Len() && (src[at+m]&0xC0) == 0x80 {
+		m = m + 1
+	}
+	m
+}

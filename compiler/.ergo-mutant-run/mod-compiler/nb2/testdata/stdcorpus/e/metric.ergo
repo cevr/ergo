@@ -1,0 +1,122 @@
+// metric: std/metric's pure data surface: counter, gauge, histogram,
+// frequency and summary descriptors with their specs, series keys and
+// canonical label order, a capture of writes into a recorder, the
+// OpenMetrics text and JSON snapshot that come back, boundary and quantile
+// helpers, and each checked failure, folded into one line.
+import metric
+import strconv
+
+func floats(xs []float64) string {
+	let mut out = ""
+	for x in xs {
+		out = out + strconv.FormatFloat(x, 'g', -1) + ","
+	}
+	out
+}
+
+func specText(s metric.Spec) string {
+	let mut out = s.Name + "|" + s.Help + "|" + s.Unit + "|"
+	for l in s.Labels {
+		out = out + l.Key + "=" + l.Value + ","
+	}
+	out
+}
+
+// descriptors builds the five descriptors from the linear boundaries.
+func descriptors(linear []float64) (metric.Counter, metric.Gauge, metric.Histogram, metric.Frequency, metric.Summary) fails metric.InvalidMetric | metric.InvalidBoundaries | metric.InvalidBudget | metric.InvalidSummary {
+	let c = try metric.NewCounterWithUnit("http.requests", "Requests", "1")
+	let g = try metric.NewGauge("queue.depth", "Depth")
+	let h = try metric.NewHistogramWithUnit("latency", "Latency", "s", linear)
+	let f = try metric.NewFrequencyBounded("error.kind", "Kind", 4)
+	let s = try metric.NewSummary("pay", "Payment", []float64{0.5, 0.9}, 8, 1m)
+	(c, g, h, f, s)
+}
+
+// refused reports each descriptor the package refuses.
+func refused() string {
+	let one = metric.NewCounter("", "none") catch {
+	case metric.InvalidMetric as e:
+		return "invalid:" + e.Reason
+	}
+	let two = metric.NewHistogram("h", "h", []float64{2.0, 1.0}) catch {
+	case metric.InvalidMetric as e:
+		return "invalid:" + e.Reason
+	case metric.InvalidBoundaries as e:
+		return "bounds:" + e.Reason
+	}
+	let three = metric.NewSummary("q", "q", []float64{0.5, 1.5}, 4, 0ns) catch {
+	case metric.InvalidMetric as e:
+		return "invalid:" + e.Reason
+	case metric.InvalidSummary as e:
+		return "summary:" + e.Reason
+	}
+	strconv.Itoa(metric.SummaryQuantiles(three).Len()) + strconv.Itoa(metric.HistogramBoundaries(two).Len()) + metric.CounterSpec(one).Name
+}
+
+func Main(argc int) string {
+	let linear = metric.LinearBoundaries(0.0, 0.5, 4) catch {
+	case metric.InvalidBoundaries as e:
+		return "linear: " + e.Reason
+	}
+	let (c, g, h, f, s) = descriptors(linear) catch {
+	case metric.InvalidMetric as e:
+		return "invalid: " + e.Reason
+	case metric.InvalidBoundaries as e:
+		return "bounds: " + e.Reason
+	case metric.InvalidBudget as e:
+		return "budget: " + e.Reason
+	case metric.InvalidSummary as e:
+		return "summary: " + e.Reason
+	}
+	let env = []metric.Label{metric.LabelOf(" env ", "prod"), metric.LabelOf("zone", "a"), metric.LabelOf("env", "stage")}
+	let canon = metric.NormalizeLabels(env)
+	let (_, snap) = metric.CaptureDefault(func() bool needs metric.Sink {
+		metric.Inc(c)
+		metric.AddInt(c, int64(argc+3), []metric.Label{metric.LabelOf("env", "prod")})
+		metric.AddFloat(c, 0.5, []metric.Label{metric.LabelOf("env", "dev")})
+		metric.SetInt(g, int64(-argc), []metric.Label{})
+		metric.Add(g, 2.5, []metric.Label{})
+		metric.Observe(h, 0.25, []metric.Label{})
+		metric.ObserveDuration(h, 1500ms, []metric.Label{metric.LabelOf("kind", "slow")})
+		metric.Record(f, "timeout", []metric.Label{})
+		metric.RecordCount(f, "timeout", int64(2), []metric.Label{})
+		metric.Record(f, "denied", []metric.Label{})
+		metric.Sample(s, 3.5, []metric.Label{})
+		metric.Sample(s, 1.5, []metric.Label{})
+		metric.Sample(s, 2.5, []metric.Label{})
+		true
+	})
+	let js = metric.EncodeJSON(snap)
+	let back = metric.DecodeJSON(js) catch {
+	case metric.InvalidSnapshot as e:
+		return "snapshot: " + e.Reason
+	}
+	let strict = metric.StrictBudget(1) catch {
+	case metric.InvalidBudget as e:
+		return "budget: " + e.Reason
+	}
+	let (_, capped) = metric.Capture(strict, func() bool needs metric.Sink {
+		metric.Inc(c)
+		metric.TryAddInt(c, int64(1), []metric.Label{metric.LabelOf("n", "1")}) catch {
+		case metric.BudgetExceeded:
+			metric.AddInt(c, int64(-1000), []metric.Label{})
+		case metric.InvalidDelta:
+			metric.AddInt(c, int64(-2000), []metric.Label{})
+		}
+		true
+	})
+	let (_, badDelta) = metric.CaptureDefault(func() bool needs metric.Sink {
+		metric.TryAddInt(c, int64(-1), []metric.Label{}) catch {
+		case metric.InvalidDelta as e:
+			metric.SetInt(g, 0, []metric.Label{metric.LabelOf("delta", e.Reason)})
+		case metric.BudgetExceeded:
+			metric.SetInt(g, 1, []metric.Label{})
+		}
+		true
+	})
+	let exp = metric.ExponentialBoundaries(1.0, 2.0, 3) catch {
+	case metric.InvalidBoundaries as e:
+		return "exponential: " + e.Reason
+	}
+	"\(specText(metric.CounterSpec(c)))|\(specText(metric.GaugeSpec(g)))|\(specText(metric.HistogramSpec(h)))|\(specText(metric.FrequencySpec(f)))|\(specText(metric.SummarySpec(s)))|\(specText(metric.Spec{Name: "canon", Help: "", Unit: "", Labels: canon}))|\(metric.SeriesKey("http.requests", env))|\(floats(linear))|\(floats(exp))|\(floats(metric.DefaultSummaryQuantiles()))|\(metric.SummaryQuantiles(s).Len())|\(metric.FrequencyMaxKeys(f))|\(metric.MaxSeries(strict))|\(len(metric.FormatOpenMetrics(snap)))|\(len(metric.FormatOpenMetricsWithBudget(snap)))|\(metric.FormatOpenMetrics(snap) == metric.FormatOpenMetrics(back))|\(js.Len())|\(metric.EncodeJSON(back) == js)|\(metric.Stats(metric.DefaultRecorder()).MaxSeries)|\(refused())|\(len(metric.FormatOpenMetrics(capped)))|\(len(metric.FormatOpenMetrics(badDelta)))\n"
+}

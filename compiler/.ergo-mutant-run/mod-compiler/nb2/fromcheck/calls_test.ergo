@@ -1,0 +1,11 @@
+let convLib = "type Code string where len(it) == 2\n"
+
+let convMain = "import m/lib\n\ntype Short string where len(it) == 1\n\ntype Id string\n\ntype Wide int\n\nfunc Main(argc int) int {\n\tlet s = string(Short(\"v\")) + string(Id(\"w\")) + string(lib.Code(\"ab\"))\n\tlet n = if s == \"vwab\" { 4 } else { 0 }\n\tint(Wide(argc)) + 40 + n\n}\n"
+
+// ConversionToANamedTypeIsItsValue: 2026-12-04, a conversion to a named
+// type (Id("w"), a refined Short("v"), an imported flag.ShortName("v"),
+// Wide(argc)) was refused as an unresolved call ("call: unresolved
+// selector ShortName"; Go v; refusals_s/refined_conv).
+test ConversionToANamedTypeIsItsValue {
+	assert packagesRunTo([]string{".", "./lib"}, []string{convMain, convLib}, 45)
+}

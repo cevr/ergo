@@ -1,0 +1,8 @@
+exit 0 |alpha text 10 [R/a]
+ 0 [R/e]
+TooLarge R/a 10 4
+NotRegular R
+NotFound R/none
+true false NotFound R/none
+false alpha text
+false []

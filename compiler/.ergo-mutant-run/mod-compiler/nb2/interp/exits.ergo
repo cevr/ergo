@@ -1,0 +1,42 @@
+// Exit actions (scope.OnExit; touched for MIR, CALL): the reference model
+// of the frames fromcheck's exitFrames brackets. ergo_exit_enter opens a
+// frame's segment of the exit stack, ergo_on_exit(action) puts the action
+// on the innermost segment, and ergo_exit_leave runs the segment's
+// actions, last registered first, each taken off before it runs, and
+// closes it. A frame that ends by a defect runs its open segments' actions
+// the same way (endFrame, endFrameRC), before its pinned slots end. An action
+// cannot fail (func() needs R); one that dies does not stop the others.
+// The report is the first defect's: the frame's own when it unwinds, else
+// the first action's that died, ending " (in an exit action)" as the Go
+// route's does (the native route's ergo_exit_defect keeps the first).
+
+// ergo_exit_leave calls the actions as frames of the fiber (fiber.ergo,
+// extStep; rcfiber.ergo, extStepRC), and a frame that ends by a defect runs
+// its open segments' actions there too (endFrame, unwindStep; endFrameRC,
+// unwindStepRC).
+func exitExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_exit_enter" {
+		m.exitFrames = m.exitFrames.Append(m.exits.Len())
+	} else if name == "ergo_on_exit" {
+		m.exits = m.exits.Append(args[0])
+	} else {
+		fail Defect{"nb2 interp: no exit operation " + name}
+	}
+	unit()
+}
+
+func exitExternRC(h mut rcHeap, name string, args []rv, argTys []int) rv fails Defect {
+	if name == "ergo_exit_enter" {
+		h.exitFrames = h.exitFrames.Append(h.exits.Len())
+	} else if name == "ergo_on_exit" {
+		// The stack holds a reference: OExt borrows its argument.
+		h.exits = h.exits.Append(dupVal(h, argTys[0], args[0], "exit:push"))
+		h.exitTys = h.exitTys.Append(argTys[0])
+	} else {
+		fail Defect{"nb2 interp: no exit operation " + name}
+	}
+	rvZero()
+}
+
+// inAction ends the report of a defect an exit action raised.
+let inAction = " (in an exit action)"

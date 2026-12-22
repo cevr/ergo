@@ -1,0 +1,141 @@
+// The darwin/arm64 absent-unit refusal's law: absentUnitOf and buildDirect's
+// diagnostic that names both the missing runtime unit and the needed symbol.
+
+import compiler/check/modcheck
+import compiler/nativert
+import compiler/nb2/emit
+import compiler/obs
+import compiler/objfmt
+import fs
+import fstest
+import strings
+
+// absentLawObject is a synthetic x86-64 ELF64 relocatable object whose one
+// undefined symbol is sym (none when sym is ""): the object absentUnitOf
+// decodes for its undefined symbols.
+func absentLawObject(sym string) ([]byte, bool) {
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	if sym != "" {
+		let _ = o.EnsureUndefSym(sym)
+	}
+	let raw = objfmt.WriteELF64(o) catch {
+	case objfmt.ObjError:
+		return ([]byte{}, false)
+	}
+	(raw, raw.Len() > 0)
+}
+
+// absentLawBuild writes a program needing sym through the test/rt.Call row
+// in an in-memory std and builds it for darwin/arm64: buildDirect must refuse
+// it as NotLowered naming both unit and sym, never link it short.
+func absentLawBuild(unit string, sym string) bool {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let src = "extern go test/rt.Call func call() int\n\nfunc Main(argc int) int {\n\tcall() + argc\n}\n"
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let row = "test/rt.Call\tc\t" + sym + "\t\tint\n"
+	mem.WriteFile("/std/native.externs", row) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let _ = buildDirect("/m", "/m", "/std", emit.DarwinArm64, nativert.PrebuiltDarwinArm64()) catch {
+		case obs.Refused as r:
+			match r.Refusal {
+			case obs.NotLowered as l:
+				return strings.Contains(l.Reason, unit) && strings.Contains(l.Reason, sym)
+			case obs.NoCounter | obs.Multiplexed | obs.ClockUnsynced | obs.PtraceDenied | obs.NotOnThisOs | obs.NoDebugFile | obs.ReplayDiverged | obs.ReplayForeignThread | obs.Lossy | obs.DifferentInputs | obs.DifferentToolchain | obs.NotEquivalent | obs.NotRecorded | obs.Ambiguous | obs.NoObject | obs.StoreFailed:
+				return false
+			}
+		}
+		false
+	}
+}
+
+// absentLawPureBuilds is a pure Main program on a fresh darwin/arm64 table:
+// buildDirect must not refuse it as needing an absent runtime unit.
+func absentLawPureBuilds() bool {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", "func Main(argc int) int { argc + 1 }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let _ = buildDirect("/m", "/m", "", emit.DarwinArm64, nativert.PrebuiltDarwinArm64()) catch {
+		case obs.Refused as r:
+			match r.Refusal {
+			case obs.NotLowered as l:
+				return !strings.Contains(l.Reason, "prebuilt runtime has no")
+			case obs.NoCounter | obs.Multiplexed | obs.ClockUnsynced | obs.PtraceDenied | obs.NotOnThisOs | obs.NoDebugFile | obs.ReplayDiverged | obs.ReplayForeignThread | obs.Lossy | obs.DifferentInputs | obs.DifferentToolchain | obs.NotEquivalent | obs.NotRecorded | obs.Ambiguous | obs.NoObject | obs.StoreFailed:
+				return false
+			}
+		}
+		true
+	}
+}
+
+// absentLawControls: a pure object and one needing memcpy (ergo_mem.c,
+// served by libSystem and not refused here) are never refused by
+// absentUnitOf, and a pure Main program builds on a fresh darwin table.
+func absentLawControls() bool {
+	let (pure, okPure) = absentLawObject("")
+	if !okPure {
+		return false
+	}
+	let (u0, s0) = absentUnitOf(pure)
+	if u0 != "" || s0 != "" {
+		return false
+	}
+	let (memcpyObj, okMem) = absentLawObject("memcpy")
+	if !okMem {
+		return false
+	}
+	let (u1, s1) = absentUnitOf(memcpyObj)
+	if u1 != "" || s1 != "" {
+		return false
+	}
+	if !nativert.PrebuiltDarwinArm64IsFresh() {
+		return true
+	}
+	absentLawPureBuilds()
+}
+
+// absentLawCase holds one unit's symbol against absentUnitOf and, when the
+// darwin/arm64 table is fresh, buildDirect's NotLowered reason. A unit that
+// has gained a darwin arm is served (("", "")) and passes.
+func absentLawCase(unit string, sym string) bool {
+	let (obj, ok) = absentLawObject(sym)
+	if !ok {
+		return false
+	}
+	let (gotUnit, gotSym) = absentUnitOf(obj)
+	if gotUnit == "" {
+		return gotSym == ""
+	}
+	if gotUnit != unit || gotSym != sym {
+		return false
+	}
+	if !nativert.PrebuiltDarwinArm64IsFresh() {
+		return true
+	}
+	absentLawBuild(unit, sym)
+}
+
+// DarwinAbsentUnitRefusalNamesUnitAndSymbol: a darwin/arm64 program needing
+// a symbol an absent runtime unit defines is refused with NotLowered naming
+// both the unit and the symbol, while pure and memcpy programs are not
+// refused by absentUnitOf. Draws one seventh of the cases into the check so
+// the in-memory ELF symbol scans stay within the evaluator's step budget; a
+// stale darwin/arm64 table refuses every darwin build before absentUnitOf
+// runs, so the pair is checked directly there and buildDirect's reason when
+// the table is fresh.
+law DarwinAbsentUnitRefusalNamesUnitAndSymbol(k uint8) {
+	if int(k)%8 != 0 {
+		return true
+	}
+	let units = []string{"ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "ergo_exec.c", "ergo_net.c"}
+	let syms = []string{"ergo_sys_openat", "ergo_fs_read_file", "ergo_os_getenv", "ergo_exec_run", "ergo_net_socket"}
+	let pick = (int(k) / 8) % 7
+	if pick < 5 {
+		return absentLawCase(units[pick], syms[pick])
+	}
+	absentLawControls()
+}

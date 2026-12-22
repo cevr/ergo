@@ -1,0 +1,215 @@
+import compiler/check/modcheck
+import compiler/nativert
+import compiler/nb2/backend
+import exec
+import fs
+import fstest
+import option
+import os
+import strings
+
+let onPackageHost = context needs os.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+// pkgimageHome is the test's folder, "" for none.
+func pkgimageHome() string needs os.Self {
+	os.Self.HomeDir() catch {
+	case os.NoDir:
+		""
+	}
+}
+
+// pkgimageOnLinux is whether this host runs a linux/amd64 image, the
+// runtime these tests link.
+func pkgimageOnLinux() bool {
+	let p = os.Current()
+	p.OS == "linux" && p.Arch == "amd64"
+}
+
+// pkgimageWord is the kind and text of c as this file compares two routes.
+func pkgimageWord(c backend.TestCase) string {
+	c.Label + ": " + match c.Outcome {
+	case backend.CasePass:
+		"ok"
+	case backend.CaseFail as f:
+		"FAIL " + f.At + ": " + f.Why
+	case backend.CaseRefused as r:
+		"REFUSED " + r.Why
+	case backend.CaseDisagree as d:
+		"DISAGREE " + d.Why
+	case backend.CaseUnlisted:
+		"unlisted"
+	}
+}
+
+// pkgimageOneBody judges loaded by the one-body route (the differential:
+// RunAssertsNative and RunLoaded), a case as runner.ergo reports it.
+func pkgimageOneBody(loaded Loaded, dir string) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
+	let opts = Options{..DefaultOptions(dir), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
+	let mut out = []backend.TestCase{}
+	for r in RunAssertsNative(loaded, opts).Results {
+		let outcome = match r.Status {
+		case AssertPass:
+			backend.CasePass{""}
+		case AssertFail:
+			backend.CaseFail{Why: r.Msg, At: ""}
+		case AssertRefused:
+			backend.CaseRefused{r.Msg}
+		case AssertDisagree:
+			backend.CaseDisagree{r.Msg}
+		}
+		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Name, Outcome: outcome})
+	}
+	for r in RunLoaded(loaded, opts).Results {
+		out = out.Append(backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawNativeOutcome(r)})
+	}
+	out
+}
+
+// pkgimageRoutesSource is a package whose tests and laws pass, fail and
+// panic over types, texts, a package let and functions they share.
+let pkgimageRoutesSource = "type Two int where it >= 0 && it <= 19\n\n" +
+	"type Shape = Dot | Box\n\ntype Dot {}\n\ntype Box { side int, inner []Box }\n\n" +
+	"let start = twice(4)\n\n" +
+	"func twice(n int) int { n + n }\n\n" +
+	"func area(s Shape) int {\n\tmatch s {\n\tcase Dot:\n\t\t0\n\tcase Box as b:\n\t\tb.side * b.side + b.inner.Len()\n\t}\n}\n\n" +
+	"func at(xs []int, i int) int { xs[i] }\n\n" +
+	"test Passes {\n\tassert area(Box{side: start, inner: []Box{}}) == 64\n}\n\n" +
+	"test Fails {\n\tassert twice(start) == 17\n}\n\n" +
+	"test Panics {\n\tassert at([]int{1, 2}, start) == 0\n}\n\n" +
+	"law Holds(b bool) { area(if b { Dot } else { Box{side: 1, inner: []Box{}} }) < start }\n\n" +
+	"law False(n Two) { twice(int(n)) != 24 }\n\n" +
+	"law Grows(xs []int) { xs.Append(start).Len() == xs.Len() + 1 }\n"
+
+// PackageImageVerdictsEqualTheOneBodyRoute: the package's one image gives
+// each test and law the kind, the text and the falsifying case the one-body
+// route gives it.
+test PackageImageVerdictsEqualTheOneBodyRoute {
+	if !pkgimageOnLinux() {
+		return
+	}
+	let loaded = match demoModule(pkgimageRoutesSource) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		assert false
+		return
+	}
+	let mut one = []string{}
+	let mut whole = []string{}
+	with onPackageHost {
+		let dir = pkgimageHome()
+		for c in pkgimageOneBody(loaded, dir + "/one") {
+			one = one.Append(pkgimageWord(c))
+		}
+		for c in pkgimageJudge(loaded, Options{..DefaultOptions(dir + "/image"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}, "", func(_ backend.TestCase) {}).Cases {
+			whole = whole.Append(pkgimageWord(c))
+		}
+	}
+	assert strings.Join(whole, "\n") == strings.Join(one, "\n")
+	assert one.Len() == 7
+}
+
+// PackageImageJudgesABodyThatSpendsTheInterpretersBudget: a test and a law
+// whose body runs past the interpreter's step budget get the verdict of
+// their compiled run, and a law the runner refuses is refused by itself.
+test PackageImageJudgesABodyThatSpendsTheInterpretersBudget {
+	if !pkgimageOnLinux() {
+		return
+	}
+	let src = "func last(n int) int {\n\tlet mut s = 0\n\tfor i in 0..n {\n\t\ts = s ^ i\n\t}\n\ts\n}\n\n" +
+		"test Long {\n\tassert last(4000000) == 0\n}\n\n" +
+		"test LongFails {\n\tassert last(4000000) == 1\n}\n\n" +
+		"law LongHolds(b bool) { last(4000000) == 0 || b }\n\n" +
+		"extern go m.nope func nope(n int) int\n\n" +
+		"law Asks(b bool) { b || nope(1) == 1 }\n"
+	let loaded = match demoModule(src) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		assert false
+		return
+	}
+	let (_, _, spent) = runnerJudgeOn(loaded.Program, loaded.Targets[0], "", "", []string{}, option.None) catch {
+	case backend.Refused:
+		assert false
+		return
+	}
+	assert strings.Join(spent, " ") == "Long LongFails LongHolds"
+	let mut got = []string{}
+	with onPackageHost {
+		for c in pkgimageJudge(loaded, Options{..DefaultOptions(pkgimageHome()), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}, "", func(_ backend.TestCase) {}).Cases {
+			got = got.Append(pkgimageWord(c))
+		}
+	}
+	assert got.Len() == 4
+	assert got[0] == "Long: ok"
+	assert strings.HasPrefix(got[1], "LongFails: FAIL : assert")
+	assert got[2] == "law LongHolds: ok"
+	assert strings.HasPrefix(got[3], "law Asks: REFUSED")
+}
+
+// pkgimageOwing is a package of one law whose case returns true and owes the
+// runner: a Script release no call took (0), whose operation the body has
+// dropped by its end, or incomplete (1) or refuted (2) evidence.
+func pkgimageOwing(k int) option.Option[Loaded] {
+	if k > 0 {
+		return caseEndModule(uint8(k))
+	}
+	let mem = fstest.NewMemory()
+	if !MountFixtureStd(mem) {
+		return option.None
+	}
+	for d in []string{"/std/strings", "/std/sync", "/std/testing", "/ws/demo"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return option.None }
+	}
+	let files = [](string, string){
+		("/std/prelude.ergo", caseEndPrelude),
+		("/std/native.externs", caseEndExterns),
+		("/std/strings/strings.ergo", "extern go strings.Index func Index(s string, sub string) int\nfunc Contains(s string, sub string) bool { Index(s, sub) >= 0 }\n"),
+		("/std/sync/sync.ergo", caseEndSyncSrc),
+		("/std/testing/testing.ergo", caseEndTestingSrc),
+		("/ws/ergo.mod", "module demo\n"),
+		("/ws/demo/demo.ergo", "import testing\n\ntype store {\n\tGet(k string) int,\n}\n\nlaw ReleasesEarly() {\n\tlet s = testing.Script[store]{}\n\ts.Get.Release(func(_ string) int { 1 })\n\ttrue\n}\n"),
+	}
+	for f in files {
+		let (path, text) = f
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		option.Some{Value: LoadPackages("/ws", "", []string{"./demo"}) catch { case LoadError: return option.None }}
+	}
+}
+
+// PackageImageJudgesWhatACaseStillOwes: a law whose case returns true fails
+// in the image when a Script release was left unanswered, and when it recorded
+// incomplete or refuted CaseEvidence, in the interpreted run's words.
+test PackageImageJudgesWhatACaseStillOwes {
+	if !pkgimageOnLinux() {
+		return
+	}
+	let mut want = []string{}
+	let mut got = []string{}
+	with onPackageHost {
+		for k in 0..3 {
+			let loaded = match pkgimageOwing(k) {
+			case option.Some as l:
+				l.Value
+			case option.None:
+				continue
+			}
+			for r in RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false}).Results {
+				want = want.Append(pkgimageWord(pkgimageLawCase(r)))
+			}
+			for c in pkgimageJudge(loaded, Options{..DefaultOptions(pkgimageHome() + "/\(k)"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}, "", func(_ backend.TestCase) {}).Cases {
+				got = got.Append(pkgimageWord(c))
+			}
+		}
+	}
+	assert want.Len() == 3
+	assert strings.Join(got, "\n") == strings.Join(want, "\n")
+}

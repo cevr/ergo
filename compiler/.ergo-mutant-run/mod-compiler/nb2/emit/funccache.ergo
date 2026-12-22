@@ -1,0 +1,1999 @@
+import bits
+import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/objfmt
+import compiler/objfmt/debug
+import filepath
+import fs
+import fstest
+import hex
+import maps
+import option
+import sha256
+import slices
+import strconv
+import strings
+import time
+
+// DefaultFuncCacheMaxBytes is the default cap on nb2/funcs/ when neither
+// ERGO_NB2_CACHE_MAX nor a smaller ERGO_CACHE_MAX is set: 512 MiB.
+let DefaultFuncCacheMaxBytes int = 536870912
+
+// FuncCacheOpts configures the on-disk post-RC emitted-function cache
+// under Root/nb2/funcs. An empty Root or empty CompilerID disables caching.
+type FuncCacheOpts {
+	Root       string,
+	CompilerID string,
+	Target     string,
+	MaxBytes   int,
+}
+
+// FuncCacheStats counts how many functions a cached build served from disk
+// versus ran RC insertion and native emission for.
+type FuncCacheStats {
+	Reused  int,
+	Emitted int,
+	Skipped int,
+}
+
+// FuncKeyFlags carries the non-MIR inputs that affect post-RC emission.
+type FuncKeyFlags {
+	CompilerID  string,
+	Target      string,
+	WithRt      bool,
+	RCMode      bool,
+	CheckUnique bool,
+	Guard       bool,
+	Steps       bool,
+}
+
+let actRt uint8 = uint8(1)
+let actStr uint8 = uint8(2)
+let actRodataRaw uint8 = uint8(3)
+let actStaticText uint8 = uint8(4)
+let actIndexOob uint8 = uint8(5)
+let actConvFault uint8 = uint8(6)
+let actClosureDrop uint8 = uint8(7)
+let actValDrop uint8 = uint8(8)
+let actBoxDrop uint8 = uint8(9)
+let actBoxEq uint8 = uint8(10)
+let actEq uint8 = uint8(11)
+let actZeroBuf uint8 = uint8(12)
+let actCoerceThunk uint8 = uint8(13)
+let actTypeDesc uint8 = uint8(14)
+let actBoxDesc uint8 = uint8(15)
+let actCapDesc uint8 = uint8(16)
+let actIfaceThunk uint8 = uint8(17)
+let actTypeDescMethods uint8 = uint8(18)
+let actTupleOf uint8 = uint8(19)
+
+let relAction uint8 = uint8(1)
+let relFn uint8 = uint8(2)
+let relClo uint8 = uint8(3)
+let relBoxed uint8 = uint8(4)
+let relGlobal uint8 = uint8(5)
+let relDefect uint8 = uint8(6)
+
+type cacheAction {
+	Kind     uint8,
+	Flag     bool,
+	Idx      int,
+	Text     string,
+	Prefix   string,
+	TypeKey  string,
+	TypeKey2 string,
+	Keys     []string,
+	Ints     []int,
+}
+
+type cachedReloc {
+	Off        uint32,
+	Kind       uint8,
+	Addend     uint64,
+	TargetKind uint8,
+	TargetIdx  int,
+	TargetName string,
+}
+
+type cachedLine {
+	Pc      uint32,
+	FileIdx int,
+	Line    uint32,
+	Col     uint32,
+	Stmt    bool,
+}
+
+type cachedUnwindSlot {
+	FpOff       int,
+	DropKind    uint32,
+	DescTypeKey string,
+}
+
+type cachedUnwindSite {
+	RetOff   uint32,
+	SlotBits []int,
+}
+
+type cachedFunc {
+	Code        []byte,
+	Actions     []cacheAction,
+	Rels        []cachedReloc,
+	Files       []string,
+	Lines       []cachedLine,
+	UnwindSlots []cachedUnwindSlot,
+	UnwindSites []cachedUnwindSite,
+}
+
+func emptyCacheAction() cacheAction {
+	cacheAction{Kind: uint8(0), Flag: false, Idx: 0, Text: "", Prefix: "", TypeKey: "", TypeKey2: "", Keys: []string{}, Ints: []int{}}
+}
+
+func makeActSimple(kind uint8) cacheAction {
+	cacheAction{..emptyCacheAction(), Kind: kind}
+}
+
+func makeActRt(name string) cacheAction {
+	cacheAction{..emptyCacheAction(), Kind: actRt, Text: name}
+}
+
+func makeActRodataRaw(prefix string, text string) cacheAction {
+	cacheAction{..emptyCacheAction(), Kind: actRodataRaw, Prefix: prefix, Text: text}
+}
+
+func makeActStaticText(prefix string, text string) cacheAction {
+	cacheAction{..emptyCacheAction(), Kind: actStaticText, Prefix: prefix, Text: text}
+}
+
+func makeActConvFault(signed bool) cacheAction {
+	cacheAction{..emptyCacheAction(), Kind: actConvFault, Flag: signed}
+}
+
+func makeActZeroBuf(size int) cacheAction {
+	cacheAction{..emptyCacheAction(), Kind: actZeroBuf, Idx: size}
+}
+
+func typeKeyAt(t mir.Table, ty int) string {
+	if ty < 0 || ty >= t.Types.Len() {
+		return ""
+	}
+	t.Types[ty].Key
+}
+
+func makeActTypeKey(kind uint8, t mir.Table, ty int) cacheAction {
+	cacheAction{..emptyCacheAction(), Kind: kind, TypeKey: typeKeyAt(t, ty)}
+}
+
+func makeActCoerceThunk(t mir.Table, from int, to int) cacheAction {
+	cacheAction{..emptyCacheAction(), Kind: actCoerceThunk, TypeKey: typeKeyAt(t, from), TypeKey2: typeKeyAt(t, to)}
+}
+
+func makeActCapDesc(t mir.Table, cs []int) cacheAction {
+	let mut keys = []string{}
+	for x in cs {
+		keys = keys.Append(typeKeyAt(t, x))
+	}
+	cacheAction{..emptyCacheAction(), Kind: actCapDesc, Keys: keys}
+}
+
+func makeActTupleOf(t mir.Table, elems []int) cacheAction {
+	let mut keys = []string{}
+	for x in elems {
+		keys = keys.Append(typeKeyAt(t, x))
+	}
+	cacheAction{..emptyCacheAction(), Kind: actTupleOf, Keys: keys}
+}
+
+func makeActIfaceThunk(c Ctx, srcTy int, opTyIdx int, fi int, opFails []int) cacheAction {
+	let opKey = if opTyIdx >= 0 && opTyIdx < c.P.Types.Types.Len() { typeKeyAt(c.P.Types, opTyIdx) } else { "" }
+	let fnName = if fi >= 0 && fi < c.P.Funcs.Len() { c.P.Funcs[fi].Name } else { "" }
+	let mut failKeys = []string{}
+	for ft in opFails {
+		failKeys = failKeys.Append(typeKeyAt(c.P.Types, ft))
+	}
+	cacheAction{..emptyCacheAction(), Kind: actIfaceThunk, TypeKey: typeKeyAt(c.P.Types, srcTy), TypeKey2: opKey, Text: fnName, Keys: failKeys}
+}
+
+func recEnter(c mut Ctx) bool {
+	if !c.recActive || c.recDepth > 0 {
+		return false
+	}
+	c.recDepth = 1
+	true
+}
+
+func cacheActionEqual(a cacheAction, b cacheAction) bool {
+	if a.Kind != b.Kind || a.Flag != b.Flag || a.Idx != b.Idx || a.Text != b.Text || a.Prefix != b.Prefix || a.TypeKey != b.TypeKey || a.TypeKey2 != b.TypeKey2 {
+		return false
+	}
+	if a.Keys.Len() != b.Keys.Len() || a.Ints.Len() != b.Ints.Len() {
+		return false
+	}
+	for i in 0..a.Keys.Len() {
+		if a.Keys[i] != b.Keys[i] {
+			return false
+		}
+	}
+	for i in 0..a.Ints.Len() {
+		if a.Ints[i] != b.Ints[i] {
+			return false
+		}
+	}
+	true
+}
+
+func recAdd(c mut Ctx, act cacheAction, sym uint32) {
+	c.recActions = c.recActions.Append(act)
+	c.recSyms = c.recSyms.Append(sym)
+}
+
+func recAddOnce(c mut Ctx, act cacheAction, sym uint32) {
+	for i in 0..c.recActions.Len() {
+		if cacheActionEqual(c.recActions[i], act) {
+			if c.recSyms[i] != sym {
+				c.recPoison = true
+			}
+			return
+		}
+	}
+	recAdd(c, act, sym)
+}
+
+func recFinish(c mut Ctx, rec bool, act cacheAction, sym uint32) uint32 {
+	if rec {
+		c.recDepth = 0
+		recAdd(c, act, sym)
+	}
+	sym
+}
+
+func recFinishOnce(c mut Ctx, rec bool, act cacheAction, sym uint32) uint32 {
+	if rec {
+		c.recDepth = 0
+		recAddOnce(c, act, sym)
+	}
+	sym
+}
+
+func funcStrRefs(p mir.Program, fi int) []int {
+	let f = p.Funcs[fi]
+	let mut refs = []int{}
+	for ins in f.Code {
+		if ins.Op == mir.OStr && ins.A >= 0 && ins.A < p.Strs.Len() && p.Strs[ins.A] != "" {
+			if !slices.Contains(refs, ins.A) {
+				refs = refs.Append(ins.A)
+			}
+		}
+	}
+	refs
+}
+
+func recFinishStr(c mut Ctx, rec bool, strIdx int, sym uint32) uint32 {
+	if rec {
+		c.recDepth = 0
+		let refs = funcStrRefs(c.P, c.fn)
+		let ord = slices.Index(refs, strIdx)
+		if ord < 0 {
+			c.recPoison = true
+		} else {
+			recAddOnce(c, cacheAction{..emptyCacheAction(), Kind: actStr, Idx: ord, Text: c.P.Strs[strIdx]}, sym)
+		}
+	}
+	sym
+}
+
+func recFinishTypeDesc(c mut Ctx, rec bool, ty int, methods []uint32, sym uint32) uint32 {
+	if !rec {
+		return sym
+	}
+	c.recDepth = 0
+	if methods.Len() == 0 {
+		recAddOnce(c, makeActTypeKey(actTypeDesc, c.P.Types, ty), sym)
+		return sym
+	}
+	let mut actIdxs = []int{}
+	for mSym in methods {
+		let mut found = -1
+		let mut j = c.recSyms.Len() - 1
+		for j >= 0 {
+			if c.recSyms[j] == mSym {
+				found = j
+				break
+			}
+			j = j - 1
+		}
+		if found < 0 {
+			c.recPoison = true
+			return sym
+		}
+		actIdxs = actIdxs.Append(found)
+	}
+	recAdd(c, cacheAction{..emptyCacheAction(), Kind: actTypeDescMethods, TypeKey: typeKeyAt(c.P.Types, ty), Ints: actIdxs}, sym)
+	sym
+}
+
+// --- Binary buffer helpers (little-endian) ---
+
+func bufPutU8(b mut []byte, v uint8) {
+	*b = (*b).Append(byte(v))
+}
+
+func bufPutBool(b mut []byte, v bool) {
+	*b = (*b).Append(if v { byte(1) } else { byte(0) })
+}
+
+func bufPutU32(b mut []byte, v uint32) {
+	*b = (*b).Append(byte(v & uint32(0xff))).Append(byte((v >> uint32(8)) & uint32(0xff))).Append(byte((v >> uint32(16)) & uint32(0xff))).Append(byte((v >> uint32(24)) & uint32(0xff)))
+}
+
+func bufPutU64(b mut []byte, v uint64) {
+	bufPutU32(b, uint32(v&uint64(0xffffffff)))
+	bufPutU32(b, uint32(v>>uint64(32)))
+}
+
+func bufPutInt(b mut []byte, v int) {
+	bufPutU64(b, bits.Unsigned64(int64(v)))
+}
+
+func bufPutStr(b mut []byte, s string) {
+	bufPutU32(b, uint32(s.Len()))
+	*b = (*b).AppendBytes(s.Bytes())
+}
+
+func bufPutBytes(b mut []byte, bs []byte) {
+	bufPutU32(b, uint32(bs.Len()))
+	*b = (*b).AppendBytes(bs)
+}
+
+func bufPutVarU(b mut []byte, v uint64) {
+	let mut x = v
+	for x >= uint64(0x80) {
+		*b = (*b).Append(byte((x & uint64(0x7f)) | uint64(0x80)))
+		x = x >> uint64(7)
+	}
+	*b = (*b).Append(byte(x))
+}
+
+func bufPutVarI(b mut []byte, v int) {
+	let u = bits.Unsigned64(int64(v))
+	let zz = if v < 0 { (^u << uint64(1)) | uint64(1) } else { u << uint64(1) }
+	bufPutVarU(b, zz)
+}
+
+// sha256Raw is FIPS 180-4 SHA-256 returning 32 raw bytes, inlined over local
+// slices so native builds avoid per-round global RC traffic and rotr calls.
+func sha256Raw(s string) string {
+	let rk = []uint32{
+		uint32(0x428A2F98), uint32(0x71374491), uint32(0xB5C0FBCF), uint32(0xE9B5DBA5), uint32(0x3956C25B), uint32(0x59F111F1), uint32(0x923F82A4), uint32(0xAB1C5ED5),
+		uint32(0xD807AA98), uint32(0x12835B01), uint32(0x243185BE), uint32(0x550C7DC3), uint32(0x72BE5D74), uint32(0x80DEB1FE), uint32(0x9BDC06A7), uint32(0xC19BF174),
+		uint32(0xE49B69C1), uint32(0xEFBE4786), uint32(0x0FC19DC6), uint32(0x240CA1CC), uint32(0x2DE92C6F), uint32(0x4A7484AA), uint32(0x5CB0A9DC), uint32(0x76F988DA),
+		uint32(0x983E5152), uint32(0xA831C66D), uint32(0xB00327C8), uint32(0xBF597FC7), uint32(0xC6E00BF3), uint32(0xD5A79147), uint32(0x06CA6351), uint32(0x14292967),
+		uint32(0x27B70A85), uint32(0x2E1B2138), uint32(0x4D2C6DFC), uint32(0x53380D13), uint32(0x650A7354), uint32(0x766A0ABB), uint32(0x81C2C92E), uint32(0x92722C85),
+		uint32(0xA2BFE8A1), uint32(0xA81A664B), uint32(0xC24B8B70), uint32(0xC76C51A3), uint32(0xD192E819), uint32(0xD6990624), uint32(0xF40E3585), uint32(0x106AA070),
+		uint32(0x19A4C116), uint32(0x1E376C08), uint32(0x2748774C), uint32(0x34B0BCB5), uint32(0x391C0CB3), uint32(0x4ED8AA4A), uint32(0x5B9CCA4F), uint32(0x682E6FF3),
+		uint32(0x748F82EE), uint32(0x78A5636F), uint32(0x84C87814), uint32(0x8CC70208), uint32(0x90BEFFFA), uint32(0xA4506CEB), uint32(0xBEF9A3F7), uint32(0xC67178F2),
+	}
+	let mut h0 = uint32(0x6A09E667)
+	let mut h1 = uint32(0xBB67AE85)
+	let mut h2 = uint32(0x3C6EF372)
+	let mut h3 = uint32(0xA54FF53A)
+	let mut h4 = uint32(0x510E527F)
+	let mut h5 = uint32(0x9B05688C)
+	let mut h6 = uint32(0x1F83D9AB)
+	let mut h7 = uint32(0x5BE0CD19)
+	let n = s.Len()
+	let rem = n % 64
+	let fullEnd = n - rem
+	let padLen = if rem < 56 { 64 } else { 128 }
+	let mut tail = []byte{byte(0)}.Repeat(padLen)
+	for i in 0..rem {
+		tail[i] = s[fullEnd+i]
+	}
+	tail[rem] = byte(0x80)
+	let bitLen = uint64(n) * uint64(8)
+	for i in 0..8 {
+		tail[padLen-8+i] = byte((bitLen >> uint64(56-8*i)) & uint64(0xff))
+	}
+	let mut w = []uint32{uint32(0)}.Repeat(64)
+	let total = fullEnd + padLen
+	let mut at = 0
+	for at < total {
+		if at < fullEnd {
+			for t in 0..16 {
+				let j = at + 4*t
+				w[t] = (uint32(s[j]) << uint32(24)) | (uint32(s[j+1]) << uint32(16)) | (uint32(s[j+2]) << uint32(8)) | uint32(s[j+3])
+			}
+		} else {
+			let off = at - fullEnd
+			for t in 0..16 {
+				let j = off + 4*t
+				w[t] = (uint32(tail[j]) << uint32(24)) | (uint32(tail[j+1]) << uint32(16)) | (uint32(tail[j+2]) << uint32(8)) | uint32(tail[j+3])
+			}
+		}
+		for t in 16..64 {
+			let x0 = w[t-15]
+			let s0 = ((x0 >> uint32(7)) | (x0 << uint32(25))) ^ ((x0 >> uint32(18)) | (x0 << uint32(14))) ^ (x0 >> uint32(3))
+			let x1 = w[t-2]
+			let s1 = ((x1 >> uint32(17)) | (x1 << uint32(15))) ^ ((x1 >> uint32(19)) | (x1 << uint32(13))) ^ (x1 >> uint32(10))
+			w[t] = w[t-16] + s0 + w[t-7] + s1
+		}
+		let mut a = h0
+		let mut bb = h1
+		let mut c = h2
+		let mut d = h3
+		let mut e = h4
+		let mut f = h5
+		let mut g = h6
+		let mut hh = h7
+		for t in 0..64 {
+			let s1 = ((e >> uint32(6)) | (e << uint32(26))) ^ ((e >> uint32(11)) | (e << uint32(21))) ^ ((e >> uint32(25)) | (e << uint32(7)))
+			let t1 = hh + s1 + ((e & f) ^ (^e & g)) + rk[t] + w[t]
+			let s0 = ((a >> uint32(2)) | (a << uint32(30))) ^ ((a >> uint32(13)) | (a << uint32(19))) ^ ((a >> uint32(22)) | (a << uint32(10)))
+			let t2 = s0 + ((a & bb) ^ (a & c) ^ (bb & c))
+			hh = g
+			g = f
+			f = e
+			e = d + t1
+			d = c
+			c = bb
+			bb = a
+			a = t1 + t2
+		}
+		h0 = h0 + a
+		h1 = h1 + bb
+		h2 = h2 + c
+		h3 = h3 + d
+		h4 = h4 + e
+		h5 = h5 + f
+		h6 = h6 + g
+		h7 = h7 + hh
+		at = at + 64
+	}
+	let mut out = MakeSlice[byte](32)
+	let hs = []uint32{h0, h1, h2, h3, h4, h5, h6, h7}
+	for x in hs {
+		out = out.Append(byte(x >> uint32(24))).Append(byte((x >> uint32(16)) & uint32(0xff))).Append(byte((x >> uint32(8)) & uint32(0xff))).Append(byte(x & uint32(0xff)))
+	}
+	out.Text()
+}
+
+type binReader {
+	data string,
+	pos  int,
+	ok   bool,
+}
+
+func rdU8(r mut binReader) uint8 {
+	if !r.ok || r.pos >= r.data.Len() {
+		r.ok = false
+		return uint8(0)
+	}
+	let v = uint8(r.data[r.pos])
+	r.pos = r.pos + 1
+	v
+}
+
+func rdBool(r mut binReader) bool {
+	let v = rdU8(r)
+	if v > uint8(1) {
+		r.ok = false
+		return false
+	}
+	v == uint8(1)
+}
+
+func rdU32(r mut binReader) uint32 {
+	if !r.ok || r.pos+4 > r.data.Len() {
+		r.ok = false
+		return uint32(0)
+	}
+	let p = r.pos
+	let v = uint32(r.data[p]) | (uint32(r.data[p+1]) << uint32(8)) | (uint32(r.data[p+2]) << uint32(16)) | (uint32(r.data[p+3]) << uint32(24))
+	r.pos = p + 4
+	v
+}
+
+func rdU64(r mut binReader) uint64 {
+	let lo = uint64(rdU32(r))
+	let hi = uint64(rdU32(r))
+	lo | (hi << uint64(32))
+}
+
+func rdInt(r mut binReader) int {
+	int(bits.Signed64(rdU64(r)))
+}
+
+func rdStr(r mut binReader) string {
+	let n = int(rdU32(r))
+	if !r.ok || n < 0 || r.pos+n > r.data.Len() {
+		r.ok = false
+		return ""
+	}
+	let s = r.data[r.pos : r.pos+n]
+	r.pos = r.pos + n
+	s
+}
+
+func rdBytes(r mut binReader) []byte {
+	let n = int(rdU32(r))
+	if !r.ok || n < 0 || r.pos+n > r.data.Len() {
+		r.ok = false
+		return []byte{}
+	}
+	let s = r.data[r.pos : r.pos+n]
+	r.pos = r.pos + n
+	s.Bytes()
+}
+
+// --- FuncCacheKey (SHA-256 over FuncKey + borrows + pos + globals/typedescs + compilerID + target/flags) ---
+
+func typeDigest(t mir.Table, ty int, memo mut []string) string {
+	if ty < 0 || ty >= t.Types.Len() {
+		return ""
+	}
+	for (*memo).Len() < t.Types.Len() {
+		*memo = (*memo).Append("")
+	}
+	if (*memo)[ty] != "" {
+		return (*memo)[ty]
+	}
+	let mut buf = MakeSlice[byte](64)
+	let mut visiting = []int{}
+	let _ = hashTypeStruct(&buf, t, ty, &visiting, memo)
+	if (*memo)[ty] != "" {
+		return (*memo)[ty]
+	}
+	let d = sha256Raw(buf.Text())
+	(*memo)[ty] = d
+	d
+}
+
+func hashTypeStruct(b mut []byte, t mir.Table, ty int, visiting mut []int, memo mut []string) int {
+	let myDepth = (*visiting).Len()
+	if ty < 0 || ty >= t.Types.Len() {
+		bufPutU8(b, uint8(0))
+		return myDepth
+	}
+	let back = slices.Index(*visiting, ty)
+	if back >= 0 {
+		bufPutU8(b, uint8(2))
+		bufPutVarU(b, uint64(myDepth-back))
+		return back
+	}
+	if ty < (*memo).Len() && (*memo)[ty] != "" {
+		bufPutU8(b, uint8(3))
+		*b = (*b).AppendBytes((*memo)[ty].Bytes())
+		return myDepth
+	}
+	let mut sub = MakeSlice[byte](64)
+	*visiting = (*visiting).Append(ty)
+	let mut esc = myDepth
+	let tt = t.Types[ty]
+	bufPutU8(&sub, tt.Kind)
+	bufPutStr(&sub, tt.Name)
+	bufPutStr(&sub, tt.Key)
+	bufPutVarI(&sub, tt.Size)
+	bufPutVarI(&sub, tt.Align)
+	bufPutVarI(&sub, tt.Width)
+	bufPutVarI(&sub, tt.PayloadOff)
+	bufPutBool(&sub, tt.Desc.Drop)
+	bufPutBool(&sub, tt.Desc.Share)
+	bufPutU64(&sub, tt.Desc.Hash)
+	bufPutVarU(&sub, uint64(tt.Fields.Len()))
+	for j, fld in tt.Fields {
+		bufPutStr(&sub, fld.Name)
+		bufPutVarI(&sub, fld.Off)
+		bufPutBool(&sub, mir.Boxed(t, ty, j))
+		let e = hashTypeStruct(&sub, t, fld.T, visiting, memo)
+		if e < esc {
+			esc = e
+		}
+	}
+	bufPutVarU(&sub, uint64(tt.Variants.Len()))
+	for vi, vTy in tt.Variants {
+		bufPutBool(&sub, mir.VariantBoxed(t, ty, vi))
+		let e = hashTypeStruct(&sub, t, vTy, visiting, memo)
+		if e < esc {
+			esc = e
+		}
+	}
+	if tt.Elem >= 0 {
+		bufPutU8(&sub, uint8(1))
+		let e = hashTypeStruct(&sub, t, tt.Elem, visiting, memo)
+		if e < esc {
+			esc = e
+		}
+	} else {
+		bufPutU8(&sub, uint8(0))
+	}
+	if tt.Value >= 0 {
+		bufPutU8(&sub, uint8(1))
+		let e = hashTypeStruct(&sub, t, tt.Value, visiting, memo)
+		if e < esc {
+			esc = e
+		}
+	} else {
+		bufPutU8(&sub, uint8(0))
+	}
+	bufPutVarU(&sub, uint64(tt.Params.Len()))
+	for pTy in tt.Params {
+		let e = hashTypeStruct(&sub, t, pTy, visiting, memo)
+		if e < esc {
+			esc = e
+		}
+	}
+	*visiting = (*visiting)[0:myDepth]
+	if esc >= myDepth {
+		let d = sha256Raw(sub.Text())
+		if ty < (*memo).Len() {
+			(*memo)[ty] = d
+		}
+		bufPutU8(b, uint8(3))
+		*b = (*b).AppendBytes(d.Bytes())
+	} else {
+		bufPutU8(b, uint8(1))
+		*b = (*b).AppendBytes(sub)
+	}
+	esc
+}
+
+func hashTypeRef(b mut []byte, t mir.Table, ty int, memo mut []string) {
+	let d = typeDigest(t, ty, memo)
+	if d == "" {
+		bufPutU8(b, uint8(0))
+		return
+	}
+	bufPutU8(b, uint8(1))
+	*b = (*b).AppendBytes(d.Bytes())
+}
+
+func capturesLight(p mir.Program) []int {
+	let mut caps = []int{-1}.Repeat(p.Funcs.Len())
+	for f in p.Funcs {
+		for ins in f.Code {
+			if (ins.Op == mir.OClosure || ins.Op == mir.OFuncRef) && ins.A >= 0 && ins.A < caps.Len() {
+				caps[ins.A] = if ins.Op == mir.OClosure { ins.Xs.Len() } else { 0 }
+			}
+		}
+	}
+	caps
+}
+
+func hashFuncKey(b mut []byte, p mir.Program, fi int, caps []int, memo mut []string) {
+	let f = p.Funcs[fi]
+	bufPutU64(b, FuncKey(p, fi))
+	bufPutStr(b, f.Name)
+	bufPutVarI(b, f.Params)
+	bufPutVarI(b, f.Labels)
+	bufPutBool(b, f.ByLayout)
+	bufPutBool(b, f.SSA)
+	bufPutVarU(b, uint64(f.Locals.Len()))
+	for v in f.Locals {
+		hashTypeRef(b, p.Types, v, memo)
+	}
+	hashTypeRef(b, p.Types, f.Result, memo)
+	bufPutVarU(b, uint64(f.Fails.Len()))
+	for x in f.Fails {
+		hashTypeRef(b, p.Types, x, memo)
+	}
+	bufPutVarU(b, uint64(f.LabelParams.Len()))
+	for lp in f.LabelParams {
+		bufPutVarU(b, uint64(lp.Len()))
+		for x in lp {
+			bufPutVarI(b, x)
+		}
+	}
+	bufPutVarU(b, uint64(f.EdgeA.Len()))
+	for ea in f.EdgeA {
+		bufPutVarU(b, uint64(ea.Len()))
+		for x in ea {
+			bufPutVarI(b, x)
+		}
+	}
+	bufPutVarU(b, uint64(f.EdgeB.Len()))
+	for eb in f.EdgeB {
+		bufPutVarU(b, uint64(eb.Len()))
+		for x in eb {
+			bufPutVarI(b, x)
+		}
+	}
+	bufPutVarU(b, uint64(f.Outs.Len()))
+	for o in f.Outs {
+		bufPutVarU(b, uint64(o.Len()))
+		for x in o {
+			bufPutVarI(b, x)
+		}
+	}
+	bufPutVarU(b, uint64(f.Code.Len()))
+	for ins in f.Code {
+		bufPutU8(b, ins.Op)
+		bufPutVarI(b, ins.D)
+		bufPutVarI(b, ins.B)
+		bufPutVarI(b, ins.C)
+		if ins.Op != mir.OTypeDesc && ins.Op != mir.OIfaceIs {
+			bufPutVarI(b, ins.K)
+		}
+		if ins.F != 0.0 {
+			bufPutU8(b, uint8(1))
+			bufPutU64(b, floatBits(ins.F, 11, 52))
+		} else {
+			bufPutU8(b, uint8(0))
+		}
+		if ins.S != "" {
+			bufPutU8(b, uint8(1))
+			bufPutStr(b, ins.S)
+		} else {
+			bufPutU8(b, uint8(0))
+		}
+		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < p.Funcs.Len() {
+			let g = p.Funcs[ins.A]
+			bufPutStr(b, g.Name)
+			bufPutVarI(b, g.Params)
+			for q in 0..g.Params {
+				hashTypeRef(b, p.Types, g.Locals[q], memo)
+			}
+			hashTypeRef(b, p.Types, g.Result, memo)
+			bufPutVarU(b, uint64(g.Fails.Len()))
+			for gf in g.Fails {
+				hashTypeRef(b, p.Types, gf, memo)
+			}
+			if ins.Op == mir.OFuncRef || ins.Op == mir.OClosure {
+				let cn = if ins.A < caps.Len() { caps[ins.A] } else { -1 }
+				bufPutVarI(b, cn)
+				bufPutBool(b, boxable(g, cn))
+				if ins.D >= 0 && ins.D < f.Locals.Len() {
+					let ft = f.Locals[ins.D]
+					let ftt = p.Types.Types[ft]
+					if g.Fails.Len() > 0 || ftt.Variants.Len() > 0 || strings.HasSuffix(ftt.Key, "!") {
+						bufPutBool(b, calledThrough(p, ft))
+						let (want, ok) = valueFails(p, ft, g.Fails)
+						bufPutBool(b, ok)
+						bufPutVarU(b, uint64(want.Len()))
+						for w in want {
+							hashTypeRef(b, p.Types, w, memo)
+						}
+						let tf = thunkFails(p, ins.A)
+						bufPutVarU(b, uint64(tf.Len()))
+						for x in tf {
+							hashTypeRef(b, p.Types, x, memo)
+						}
+					}
+				}
+			}
+		} else if (ins.Op == mir.OStr || ins.Op == mir.ODefect) && ins.A >= 0 && ins.A < p.Strs.Len() {
+			bufPutStr(b, p.Strs[ins.A])
+		} else {
+			bufPutVarI(b, ins.A)
+		}
+		if ins.Op == mir.OConv && ins.B == 1 && ins.K >= 0 && ins.K < p.Strs.Len() {
+			bufPutStr(b, p.Strs[ins.K])
+		}
+		bufPutVarU(b, uint64(ins.Xs.Len()))
+		for x in ins.Xs {
+			bufPutVarI(b, x)
+		}
+	}
+}
+
+func hashFuncBorrows(b mut []byte, p mir.Program, fi int) {
+	let f = p.Funcs[fi]
+	bufPutVarU(b, uint64(f.BorrowedArgs.Len()))
+	for x in f.BorrowedArgs {
+		bufPutBool(b, x)
+	}
+	bufPutVarU(b, uint64(f.MutArgs.Len()))
+	for x in f.MutArgs {
+		bufPutBool(b, x)
+	}
+	for ins in f.Code {
+		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < p.Funcs.Len() {
+			let g = p.Funcs[ins.A]
+			bufPutVarU(b, uint64(g.BorrowedArgs.Len()))
+			for x in g.BorrowedArgs {
+				bufPutBool(b, x)
+			}
+			bufPutVarU(b, uint64(g.MutArgs.Len()))
+			for x in g.MutArgs {
+				bufPutBool(b, x)
+			}
+		}
+	}
+}
+
+func hashFuncPos(b mut []byte, f mir.Func) {
+	bufPutStr(b, f.Pos.Def)
+	bufPutStr(b, f.Pos.File)
+	bufPutVarI(b, f.Pos.Line)
+	bufPutVarI(b, f.Pos.Col)
+	let mut lastFile = f.Pos.File
+	let mut lastLine = f.Pos.Line
+	let mut lastCol = f.Pos.Col
+	bufPutVarU(b, uint64(f.Code.Len()))
+	for at in 0..f.Code.Len() {
+		let pos = mir.InsPos(f, at)
+		if pos.File == lastFile && pos.Line == lastLine && pos.Col == lastCol {
+			continue
+		}
+		bufPutVarI(b, at)
+		if pos.File != lastFile {
+			bufPutU8(b, uint8(1))
+			bufPutStr(b, pos.File)
+			lastFile = pos.File
+		} else {
+			bufPutU8(b, uint8(0))
+		}
+		bufPutVarI(b, pos.Line)
+		bufPutVarI(b, pos.Col)
+		lastLine = pos.Line
+		lastCol = pos.Col
+	}
+}
+
+func hashFuncGlobalsAndTypeDescs(b mut []byte, p mir.Program, fi int, memo mut []string) {
+	let f = p.Funcs[fi]
+	for ins in f.Code {
+		if (ins.Op == mir.OGlobal || ins.Op == mir.OSetGlobal) && ins.A >= 0 && ins.A < p.Globals.Len() {
+			bufPutU8(b, uint8(71))
+			bufPutVarI(b, ins.A)
+			hashTypeRef(b, p.Types, p.Globals[ins.A], memo)
+		}
+		if (ins.Op == mir.OTypeDesc || ins.Op == mir.OIfaceIs) && ins.K >= 0 && ins.K < p.Types.Types.Len() {
+			bufPutU8(b, uint8(84))
+			hashTypeRef(b, p.Types, ins.K, memo)
+		}
+	}
+}
+
+func hashFuncUnwind(b mut []byte, f mir.Func) {
+	bufPutVarU(b, uint64(f.UnwindSlots.Len()))
+	for l in f.UnwindSlots {
+		bufPutVarI(b, l)
+	}
+	bufPutVarU(b, uint64(f.UnwindSites.Len()))
+	for s in f.UnwindSites {
+		bufPutVarI(b, s.Block)
+		bufPutVarI(b, s.Ins)
+		bufPutVarU(b, uint64(s.LiveLocals.Len()))
+		for l in s.LiveLocals {
+			bufPutVarI(b, l)
+		}
+	}
+}
+
+func hashCompilerID(b mut []byte, compilerID string) {
+	bufPutStr(b, compilerID)
+}
+
+func hashTargetAndFlags(b mut []byte, flags FuncKeyFlags) {
+	bufPutStr(b, flags.Target)
+	bufPutBool(b, flags.WithRt)
+	bufPutBool(b, flags.RCMode)
+	bufPutBool(b, flags.CheckUnique)
+	bufPutBool(b, flags.Guard)
+	bufPutBool(b, flags.Steps)
+}
+
+func funcCacheKeyWith(p mir.Program, fi int, caps []int, flags FuncKeyFlags, memo mut []string) string {
+	let mut buf = MakeSlice[byte](256)
+	bufPutStr(&buf, "nb2-func-cache-v2")
+	hashFuncKey(&buf, p, fi, caps, memo)
+	hashFuncBorrows(&buf, p, fi)
+	hashFuncPos(&buf, p.Funcs[fi])
+	hashFuncGlobalsAndTypeDescs(&buf, p, fi, memo)
+	hashFuncUnwind(&buf, p.Funcs[fi])
+	hashCompilerID(&buf, flags.CompilerID)
+	hashTargetAndFlags(&buf, flags)
+	hex.Encode(sha256Raw(buf.Text()))
+}
+
+// FuncCacheKey is the SHA-256 hex cache key of function fi of post-Borrows p.
+func FuncCacheKey(p mir.Program, fi int, flags FuncKeyFlags) string {
+	let mut memo = []string{""}.Repeat(p.Types.Types.Len())
+	funcCacheKeyWith(p, fi, capturesLight(p), flags, &memo)
+}
+
+// --- CachedFunc encode / decode ---
+
+let nb2fMagic = "NB2F0002"
+
+func encodeCachedFunc(cf cachedFunc) string {
+	let mut b = MakeSlice[byte](cf.Code.Len() + 128)
+	b = b.AppendBytes(nb2fMagic.Bytes())
+	bufPutBytes(&b, cf.Code)
+	bufPutU32(&b, uint32(cf.Actions.Len()))
+	for act in cf.Actions {
+		bufPutU8(&b, act.Kind)
+		bufPutBool(&b, act.Flag)
+		bufPutInt(&b, act.Idx)
+		bufPutStr(&b, act.Text)
+		bufPutStr(&b, act.Prefix)
+		bufPutStr(&b, act.TypeKey)
+		bufPutStr(&b, act.TypeKey2)
+		bufPutU32(&b, uint32(act.Keys.Len()))
+		for k in act.Keys {
+			bufPutStr(&b, k)
+		}
+		bufPutU32(&b, uint32(act.Ints.Len()))
+		for x in act.Ints {
+			bufPutInt(&b, x)
+		}
+	}
+	bufPutU32(&b, uint32(cf.Rels.Len()))
+	for r in cf.Rels {
+		bufPutU32(&b, r.Off)
+		bufPutU8(&b, r.Kind)
+		bufPutU64(&b, r.Addend)
+		bufPutU8(&b, r.TargetKind)
+		bufPutInt(&b, r.TargetIdx)
+		bufPutStr(&b, r.TargetName)
+	}
+	bufPutU32(&b, uint32(cf.Files.Len()))
+	for fl in cf.Files {
+		bufPutStr(&b, fl)
+	}
+	bufPutU32(&b, uint32(cf.Lines.Len()))
+	for ln in cf.Lines {
+		bufPutU32(&b, ln.Pc)
+		bufPutInt(&b, ln.FileIdx)
+		bufPutU32(&b, ln.Line)
+		bufPutU32(&b, ln.Col)
+		bufPutBool(&b, ln.Stmt)
+	}
+	bufPutU32(&b, uint32(cf.UnwindSlots.Len()))
+	for sl in cf.UnwindSlots {
+		bufPutInt(&b, sl.FpOff)
+		bufPutU32(&b, sl.DropKind)
+		bufPutStr(&b, sl.DescTypeKey)
+	}
+	bufPutU32(&b, uint32(cf.UnwindSites.Len()))
+	for s in cf.UnwindSites {
+		bufPutU32(&b, s.RetOff)
+		bufPutU32(&b, uint32(s.SlotBits.Len()))
+		for bit in s.SlotBits {
+			bufPutInt(&b, bit)
+		}
+	}
+	b.Text()
+}
+
+func decodeCachedFunc(raw string) option.Option[cachedFunc] {
+	if raw.Len() < 8 || raw[0:8] != nb2fMagic {
+		return option.None
+	}
+	let mut r = binReader{data: raw, pos: 8, ok: true}
+	let code = rdBytes(&r)
+	let nAct = int(rdU32(&r))
+	if !r.ok || nAct < 0 || nAct > 100000 {
+		return option.None
+	}
+	let mut actions = []cacheAction{}
+	for _ in 0..nAct {
+		let kind = rdU8(&r)
+		let flag = rdBool(&r)
+		let idx = rdInt(&r)
+		let text = rdStr(&r)
+		let prefix = rdStr(&r)
+		let tk = rdStr(&r)
+		let tk2 = rdStr(&r)
+		let nKeys = int(rdU32(&r))
+		if !r.ok || nKeys < 0 || nKeys > 10000 {
+			return option.None
+		}
+		let mut keys = []string{}
+		for _ in 0..nKeys {
+			keys = keys.Append(rdStr(&r))
+		}
+		let nInts = int(rdU32(&r))
+		if !r.ok || nInts < 0 || nInts > 10000 {
+			return option.None
+		}
+		let mut ints = []int{}
+		for _ in 0..nInts {
+			ints = ints.Append(rdInt(&r))
+		}
+		if !r.ok {
+			return option.None
+		}
+		actions = actions.Append(cacheAction{Kind: kind, Flag: flag, Idx: idx, Text: text, Prefix: prefix, TypeKey: tk, TypeKey2: tk2, Keys: keys, Ints: ints})
+	}
+	let nRel = int(rdU32(&r))
+	if !r.ok || nRel < 0 || nRel > 1000000 {
+		return option.None
+	}
+	let mut rels = []cachedReloc{}
+	for _ in 0..nRel {
+		let off = rdU32(&r)
+		let kind = rdU8(&r)
+		let addend = rdU64(&r)
+		let tk = rdU8(&r)
+		let tidx = rdInt(&r)
+		let tname = rdStr(&r)
+		if !r.ok {
+			return option.None
+		}
+		rels = rels.Append(cachedReloc{Off: off, Kind: kind, Addend: addend, TargetKind: tk, TargetIdx: tidx, TargetName: tname})
+	}
+	let nFiles = int(rdU32(&r))
+	if !r.ok || nFiles < 0 || nFiles > 100000 {
+		return option.None
+	}
+	let mut files = []string{}
+	for _ in 0..nFiles {
+		files = files.Append(rdStr(&r))
+	}
+	let nLines = int(rdU32(&r))
+	if !r.ok || nLines < 0 || nLines > 1000000 {
+		return option.None
+	}
+	let mut lines = []cachedLine{}
+	for _ in 0..nLines {
+		let pc = rdU32(&r)
+		let fidx = rdInt(&r)
+		let line = rdU32(&r)
+		let col = rdU32(&r)
+		let stmt = rdBool(&r)
+		if !r.ok {
+			return option.None
+		}
+		lines = lines.Append(cachedLine{Pc: pc, FileIdx: fidx, Line: line, Col: col, Stmt: stmt})
+	}
+	let nUwSlots = int(rdU32(&r))
+	if !r.ok || nUwSlots < 0 || nUwSlots > 100000 {
+		return option.None
+	}
+	let mut uwSlots = []cachedUnwindSlot{}
+	for _ in 0..nUwSlots {
+		let fpOff = rdInt(&r)
+		let dk = rdU32(&r)
+		let tk = rdStr(&r)
+		if !r.ok {
+			return option.None
+		}
+		uwSlots = uwSlots.Append(cachedUnwindSlot{FpOff: fpOff, DropKind: dk, DescTypeKey: tk})
+	}
+	let nUwSites = int(rdU32(&r))
+	if !r.ok || nUwSites < 0 || nUwSites > 1000000 {
+		return option.None
+	}
+	let mut uwSites = []cachedUnwindSite{}
+	for _ in 0..nUwSites {
+		let retOff = rdU32(&r)
+		let nBits = int(rdU32(&r))
+		if !r.ok || nBits < 0 || nBits > 100000 {
+			return option.None
+		}
+		let mut slotBits = []int{}
+		for _ in 0..nBits {
+			slotBits = slotBits.Append(rdInt(&r))
+		}
+		if !r.ok {
+			return option.None
+		}
+		uwSites = uwSites.Append(cachedUnwindSite{RetOff: retOff, SlotBits: slotBits})
+	}
+	if !r.ok || r.pos != r.data.Len() {
+		return option.None
+	}
+	option.Some{cachedFunc{Code: code, Actions: actions, Rels: rels, Files: files, Lines: lines, UnwindSlots: uwSlots, UnwindSites: uwSites}}
+}
+
+// --- Build / Replay ---
+
+func findRecSym(syms []uint32, target uint32) int {
+	let mut i = syms.Len() - 1
+	for i >= 0 {
+		if syms[i] == target {
+			return i
+		}
+		i = i - 1
+	}
+	-1
+}
+
+func unwindCachedSlotMeta(t mir.Table, ty int) (uint32, string) {
+	let lt = t.Types[ty]
+	let k = lt.Kind
+	if k == mir.KHandle {
+		return (unwindDropHandle, "")
+	}
+	if k == mir.KFunc {
+		return (unwindDropClosure, "")
+	}
+	if k == mir.KMap {
+		return (unwindDropMap, "")
+	}
+	if k == mir.KString {
+		return (unwindDropRc, "")
+	}
+	if k == mir.KSlice {
+		let et = t.Types[lt.Elem]
+		if !et.Desc.Drop {
+			return (unwindDropRc, "")
+		}
+		return (unwindDropDesc, typeKeyAt(t, ty))
+	}
+	(unwindDropDesc, typeKeyAt(t, ty))
+}
+
+func buildCachedFunc(c Ctx, code []byte, rels []objfmt.AsmReloc, dbg objfmt.AsmDebug, uwSlots []cachedUnwindSlot, uwSites []cachedUnwindSite, fnByName Map[string, int], symToFn Map[uint32, int], symToClo Map[uint32, int], symToBoxed Map[uint32, int], symToGlobal Map[uint32, int]) option.Option[cachedFunc] {
+	if c.recPoison {
+		return option.None
+	}
+	for sl in uwSlots {
+		if sl.DropKind == unwindDropDesc && (sl.DescTypeKey == "" || mir.Find(c.P.Types, sl.DescTypeKey) == option.None) {
+			return option.None
+		}
+	}
+	// Verify every recorded type key and callee name resolves unambiguously.
+	for act in c.recActions {
+		if act.Kind == actIfaceThunk {
+			if maps.GetOr(fnByName, act.Text, -1) < 0 {
+				return option.None
+			}
+		}
+		if act.TypeKey != "" && mir.Find(c.P.Types, act.TypeKey) == option.None {
+			return option.None
+		}
+		if act.TypeKey2 != "" && mir.Find(c.P.Types, act.TypeKey2) == option.None {
+			return option.None
+		}
+		for k in act.Keys {
+			if k == "" || mir.Find(c.P.Types, k) == option.None {
+				return option.None
+			}
+		}
+	}
+	let mut cRels = []cachedReloc{}
+	for r in rels {
+		let aIdx = findRecSym(c.recSyms, r.Sym)
+		if aIdx >= 0 {
+			cRels = cRels.Append(cachedReloc{Off: r.Off, Kind: r.Kind, Addend: r.Addend, TargetKind: relAction, TargetIdx: aIdx, TargetName: ""})
+			continue
+		}
+		if r.Sym == c.defectAt {
+			cRels = cRels.Append(cachedReloc{Off: r.Off, Kind: r.Kind, Addend: r.Addend, TargetKind: relDefect, TargetIdx: 0, TargetName: ""})
+			continue
+		}
+		let fnIdx = maps.GetOr(symToFn, r.Sym, -1)
+		if fnIdx >= 0 {
+			let nm = c.P.Funcs[fnIdx].Name
+			if maps.GetOr(fnByName, nm, -1) != fnIdx {
+				return option.None
+			}
+			cRels = cRels.Append(cachedReloc{Off: r.Off, Kind: r.Kind, Addend: r.Addend, TargetKind: relFn, TargetIdx: 0, TargetName: nm})
+			continue
+		}
+		let cloIdx = maps.GetOr(symToClo, r.Sym, -1)
+		if cloIdx >= 0 {
+			let nm = c.P.Funcs[cloIdx].Name
+			if maps.GetOr(fnByName, nm, -1) != cloIdx {
+				return option.None
+			}
+			cRels = cRels.Append(cachedReloc{Off: r.Off, Kind: r.Kind, Addend: r.Addend, TargetKind: relClo, TargetIdx: 0, TargetName: nm})
+			continue
+		}
+		let boxIdx = maps.GetOr(symToBoxed, r.Sym, -1)
+		if boxIdx >= 0 {
+			let nm = c.P.Funcs[boxIdx].Name
+			if maps.GetOr(fnByName, nm, -1) != boxIdx {
+				return option.None
+			}
+			cRels = cRels.Append(cachedReloc{Off: r.Off, Kind: r.Kind, Addend: r.Addend, TargetKind: relBoxed, TargetIdx: 0, TargetName: nm})
+			continue
+		}
+		let gIdx = maps.GetOr(symToGlobal, r.Sym, -1)
+		if gIdx >= 0 {
+			cRels = cRels.Append(cachedReloc{Off: r.Off, Kind: r.Kind, Addend: r.Addend, TargetKind: relGlobal, TargetIdx: gIdx, TargetName: ""})
+			continue
+		}
+		// Unencodable symbol shape: skip caching to preserve byte-for-byte soundness.
+		return option.None
+	}
+	let mut files = []string{}
+	let mut lines = []cachedLine{}
+	for i in 0..dbg.PosPc.Len() {
+		let fl = dbg.PosFile[i]
+		let mut fidx = slices.Index(files, fl)
+		if fidx < 0 {
+			fidx = files.Len()
+			files = files.Append(fl)
+		}
+		lines = lines.Append(cachedLine{Pc: dbg.PosPc[i], FileIdx: fidx, Line: dbg.PosLine[i], Col: dbg.PosCol[i], Stmt: dbg.PosStmt[i]})
+	}
+	option.Some{cachedFunc{Code: code, Actions: c.recActions, Rels: cRels, Files: files, Lines: lines, UnwindSlots: uwSlots, UnwindSites: uwSites}}
+}
+
+func findTypeOrNeg(t mir.Table, key string) int {
+	match mir.Find(t, key) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		-1
+	}
+}
+
+func canReplayCachedFunc(c Ctx, cf cachedFunc, fnByName Map[string, int], strRefs []int) bool {
+	let nFuncs = c.P.Funcs.Len()
+	for i, act in cf.Actions {
+		if act.Kind == actRt || act.Kind == actRodataRaw || act.Kind == actStaticText || act.Kind == actIndexOob || act.Kind == actConvFault || act.Kind == actClosureDrop || act.Kind == actZeroBuf {
+			continue
+		}
+		if act.Kind == actStr {
+			if act.Idx < 0 || act.Idx >= strRefs.Len() || c.P.Strs[strRefs[act.Idx]] != act.Text {
+				return false
+			}
+			continue
+		}
+		if act.Kind == actValDrop || act.Kind == actBoxDrop || act.Kind == actBoxEq || act.Kind == actEq || act.Kind == actTypeDesc || act.Kind == actBoxDesc {
+			if findTypeOrNeg(c.P.Types, act.TypeKey) < 0 {
+				return false
+			}
+			continue
+		}
+		if act.Kind == actCoerceThunk {
+			if findTypeOrNeg(c.P.Types, act.TypeKey) < 0 || findTypeOrNeg(c.P.Types, act.TypeKey2) < 0 {
+				return false
+			}
+			continue
+		}
+		if act.Kind == actCapDesc || act.Kind == actTupleOf {
+			for k in act.Keys {
+				if findTypeOrNeg(c.P.Types, k) < 0 {
+					return false
+				}
+			}
+			continue
+		}
+		if act.Kind == actIfaceThunk {
+			if findTypeOrNeg(c.P.Types, act.TypeKey) < 0 {
+				return false
+			}
+			if act.TypeKey2 != "" && findTypeOrNeg(c.P.Types, act.TypeKey2) < 0 {
+				return false
+			}
+			if maps.GetOr(fnByName, act.Text, -1) < 0 {
+				return false
+			}
+			for k in act.Keys {
+				if findTypeOrNeg(c.P.Types, k) < 0 {
+					return false
+				}
+			}
+			continue
+		}
+		if act.Kind == actTypeDescMethods {
+			if findTypeOrNeg(c.P.Types, act.TypeKey) < 0 {
+				return false
+			}
+			for mIdx in act.Ints {
+				if mIdx < 0 || mIdx >= i {
+					return false
+				}
+			}
+			continue
+		}
+		return false
+	}
+	for r in cf.Rels {
+		if r.TargetKind == relAction {
+			if r.TargetIdx < 0 || r.TargetIdx >= cf.Actions.Len() {
+				return false
+			}
+		} else if r.TargetKind == relFn {
+			if maps.GetOr(fnByName, r.TargetName, -1) < 0 {
+				return false
+			}
+		} else if r.TargetKind == relClo {
+			let j = maps.GetOr(fnByName, r.TargetName, -1)
+			if j < 0 || nFuncs+j >= c.fnSyms.Len() || c.fnSyms[nFuncs+j] == uint32(0) {
+				return false
+			}
+		} else if r.TargetKind == relBoxed {
+			let j = maps.GetOr(fnByName, r.TargetName, -1)
+			if j < 0 || 2*nFuncs+j >= c.fnSyms.Len() || c.fnSyms[2*nFuncs+j] == uint32(0) {
+				return false
+			}
+		} else if r.TargetKind == relGlobal {
+			if r.TargetIdx < 0 || r.TargetIdx >= c.GlobalSyms.Len() {
+				return false
+			}
+		} else if r.TargetKind == relDefect {
+		} else {
+			return false
+		}
+	}
+	for ln in cf.Lines {
+		if ln.FileIdx < 0 || ln.FileIdx >= cf.Files.Len() {
+			return false
+		}
+	}
+	for sl in cf.UnwindSlots {
+		if sl.DropKind == unwindDropDesc && findTypeOrNeg(c.P.Types, sl.DescTypeKey) < 0 {
+			return false
+		}
+	}
+	for s in cf.UnwindSites {
+		for bit in s.SlotBits {
+			if bit < 0 || bit >= cf.UnwindSlots.Len() {
+				return false
+			}
+		}
+	}
+	true
+}
+
+func replayCachedFunc(c mut Ctx, fi int, cf cachedFunc, fnByName Map[string, int], uwFuncs mut []unwindFuncRec) bool fails NotEmitted {
+	let strRefs = funcStrRefs(c.P, fi)
+	if !canReplayCachedFunc(*c, cf, fnByName, strRefs) {
+		return false
+	}
+	c.fn = fi
+	c.recActive = false
+	c.recDepth = 0
+	let mut syms = []uint32{}
+	for act in cf.Actions {
+		let mut sym = uint32(0)
+		if act.Kind == actRt {
+			sym = rtSym(c, act.Text)
+		} else if act.Kind == actStr {
+			sym = strSym(c, strRefs[act.Idx])
+		} else if act.Kind == actRodataRaw {
+			let off = c.Obj.AppendRodataBytes(act.Text.Bytes(), uint32(1))
+			sym = c.Obj.AddLocalRodata(act.Prefix+"\(off)", uint64(off), uint64(act.Text.Len()))
+		} else if act.Kind == actStaticText {
+			sym = staticText(c, act.Prefix+"\(c.Obj.Rodata.Len())", act.Text)
+		} else if act.Kind == actIndexOob {
+			sym = try ensureIndexOobSym(c)
+		} else if act.Kind == actConvFault {
+			sym = try ensureConvFaultSym(c, act.Flag)
+		} else if act.Kind == actClosureDrop {
+			sym = try closureDropSym(c)
+		} else if act.Kind == actValDrop {
+			sym = try ensureValDropFn(c, findTypeOrNeg(c.P.Types, act.TypeKey))
+		} else if act.Kind == actBoxDrop {
+			sym = try ensureBoxDropFn(c, findTypeOrNeg(c.P.Types, act.TypeKey))
+		} else if act.Kind == actBoxEq {
+			sym = try ensureBoxEqFn(c, findTypeOrNeg(c.P.Types, act.TypeKey))
+		} else if act.Kind == actEq {
+			sym = try ensureEqFn(c, findTypeOrNeg(c.P.Types, act.TypeKey))
+		} else if act.Kind == actZeroBuf {
+			sym = ensureZeroBuf(c, act.Idx)
+		} else if act.Kind == actCoerceThunk {
+			sym = try coerceThunk(c, findTypeOrNeg(c.P.Types, act.TypeKey), findTypeOrNeg(c.P.Types, act.TypeKey2))
+		} else if act.Kind == actTypeDesc {
+			sym = try TypeDescSym(c, findTypeOrNeg(c.P.Types, act.TypeKey))
+		} else if act.Kind == actBoxDesc {
+			sym = try BoxDescSym(c, findTypeOrNeg(c.P.Types, act.TypeKey))
+		} else if act.Kind == actCapDesc {
+			let mut cs = []int{}
+			for k in act.Keys {
+				cs = cs.Append(findTypeOrNeg(c.P.Types, k))
+			}
+			sym = capDesc(c, cs)
+		} else if act.Kind == actTupleOf {
+			let mut elems = []int{}
+			for k in act.Keys {
+				elems = elems.Append(findTypeOrNeg(c.P.Types, k))
+			}
+			let _ = mir.TupleOf(&c.P.Types, elems)
+		} else if act.Kind == actIfaceThunk {
+			let srcTy = findTypeOrNeg(c.P.Types, act.TypeKey)
+			let opTy = if act.TypeKey2 == "" { -1 } else { findTypeOrNeg(c.P.Types, act.TypeKey2) }
+			let calleeFi = maps.GetOr(fnByName, act.Text, -1)
+			let mut opFails = []int{}
+			for k in act.Keys {
+				opFails = opFails.Append(findTypeOrNeg(c.P.Types, k))
+			}
+			sym = try ifaceMethodThunk(c, srcTy, opTy, calleeFi, opFails)
+		} else if act.Kind == actTypeDescMethods {
+			let srcTy = findTypeOrNeg(c.P.Types, act.TypeKey)
+			let mut meths = []uint32{}
+			for mIdx in act.Ints {
+				meths = meths.Append(syms[mIdx])
+			}
+			sym = try TypeDescSymWithMethods(c, srcTy, meths)
+		}
+		syms = syms.Append(sym)
+	}
+	let nFuncs = c.P.Funcs.Len()
+	let off = c.Obj.AppendText(cf.Code)
+	let fnSym = c.fnSyms[fi]
+	c.Obj.SymValue[int(fnSym)] = uint64(off)
+	c.Obj.SymSize[int(fnSym)] = uint64(cf.Code.Len())
+	for r in cf.Rels {
+		let targetSym = if r.TargetKind == relAction {
+			syms[r.TargetIdx]
+		} else if r.TargetKind == relFn {
+			c.fnSyms[maps.GetOr(fnByName, r.TargetName, 0)]
+		} else if r.TargetKind == relClo {
+			c.fnSyms[nFuncs+maps.GetOr(fnByName, r.TargetName, 0)]
+		} else if r.TargetKind == relBoxed {
+			c.fnSyms[2*nFuncs+maps.GetOr(fnByName, r.TargetName, 0)]
+		} else if r.TargetKind == relGlobal {
+			c.GlobalSyms[r.TargetIdx]
+		} else {
+			c.defectAt
+		}
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecText, Off: off + r.Off, Kind: r.Kind, Sym: targetSym, Addend: r.Addend})
+	}
+	for ln in cf.Lines {
+		c.Obj.AddLine(off+ln.Pc, cf.Files[ln.FileIdx], ln.Line, ln.Col, ln.Stmt)
+	}
+	if c.rcMode && !c.probing && cf.UnwindSlots.Len() > 0 {
+		let mut slots = []unwindDropSlotRec{}
+		for sl in cf.UnwindSlots {
+			let dSym = if sl.DropKind == unwindDropDesc {
+				try TypeDescSym(c, findTypeOrNeg(c.P.Types, sl.DescTypeKey))
+			} else {
+				uint32(0)
+			}
+			slots = slots.Append(unwindDropSlotRec{fpOff: sl.FpOff, dropKind: sl.DropKind, descSym: dSym})
+		}
+		if cf.UnwindSites.Len() > 0 {
+			let fnOff = uint32(c.Obj.SymValue[int(fnSym)])
+			let fnSize = uint32(c.Obj.SymSize[int(fnSym)])
+			let mut sites = []unwindSiteRec{}
+			for s in cf.UnwindSites {
+				sites = sites.Append(unwindSiteRec{fnSym: fnSym, textOff: fnOff, retOff: s.RetOff, slotBits: s.SlotBits})
+			}
+			*uwFuncs = (*uwFuncs).Append(unwindFuncRec{fnSym: fnSym, textOff: fnOff, codeLen: fnSize, slots: slots, sites: sites})
+		}
+	}
+	true
+}
+
+func placeFinished(c mut Ctx, code []byte, rels []objfmt.AsmReloc, dbg objfmt.AsmDebug, sym uint32) {
+	let off = c.Obj.AppendText(code)
+	c.Obj.SymValue[int(sym)] = uint64(off)
+	c.Obj.SymSize[int(sym)] = uint64(code.Len())
+	for r in rels {
+		c.Obj.AddReloc(objfmt.RelocSpec{Sec: objfmt.SecText, Off: off + r.Off, Kind: r.Kind, Sym: r.Sym, Addend: r.Addend})
+	}
+	for i in 0..dbg.PosPc.Len() {
+		c.Obj.AddLine(off+dbg.PosPc[i], dbg.PosFile[i], dbg.PosLine[i], dbg.PosCol[i], dbg.PosStmt[i])
+	}
+}
+
+// --- Cached emit entry points ---
+
+// NativeCached is Native backed by the on-disk post-RC emitted-function cache.
+func NativeCached(p mir.Program, rt [][]byte, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
+	try linkedRCCached(p, rt, false, false, cache)
+}
+
+func linkedRCCached(p mir.Program, rt [][]byte, checkLeak bool, checkUnique bool, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
+	let bad = mir.ProgramLayoutErrs(p)
+	if bad.Len() > 0 {
+		let fn = if p.Entry >= 0 && p.Entry < p.Funcs.Len() { p.Funcs[p.Entry].Name } else { "" }
+		return NotEmitted{Func: fn, Op: "layout", Why: bad[0]}
+	}
+	let withRt = rt.Len() > 0
+	let (prog, stats) = try objectWithCached(p, withRt, true, checkLeak, checkUnique, cache)
+	let start = objfmt.WriteELF64(if withRt { objfmt.RuntimeStartX64("main", "ergo_rt_init") } else { objfmt.DevStartX64("main") }) catch {
+	case objfmt.ObjError as o:
+		return refuse(Ctx{..newCtx(p), fn: p.Entry}, "object", o.Reason)
+	}
+	let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog}.Concat(rt), objfmt.DevStartSym) catch {
+	case objfmt.NotLinked as n:
+		return refuse(Ctx{..newCtx(p), fn: p.Entry}, "link", n.Op+": "+n.Reason)
+	}
+	(l.Image, stats)
+}
+
+// ObjectCached emits p as a relocatable ELF64 object using the function cache.
+func ObjectCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, checkUnique bool, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
+	try objectWithCached(p, withRt, rcMode, checkLeak, checkUnique, cache)
+}
+
+func objectWithCached(p mir.Program, withRt bool, rcMode bool, checkLeak bool, checkUnique bool, cache FuncCacheOpts) ([]byte, FuncCacheStats) fails NotEmitted needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
+	let pWork = if rcMode { mir.Program{..p, Funcs: rc.Borrows(p)} } else { p }
+	let (c0, caps) = try initEmitCtx(pWork, withRt, rcMode)
+	let mut c = c0
+	c.checkUnique = checkUnique
+	let cacheOn = cache.Root != "" && cache.CompilerID != ""
+	let target = if cache.Target != "" { cache.Target } else { "linux/amd64" }
+	let maxBytes = if cache.MaxBytes > 0 { cache.MaxBytes } else { DefaultFuncCacheMaxBytes }
+	let keyFlags = FuncKeyFlags{
+		CompilerID:  cache.CompilerID,
+		Target:      target,
+		WithRt:      withRt,
+		RCMode:      rcMode,
+		CheckUnique: checkUnique,
+		Guard:       c.guard,
+		Steps:       c.steps,
+	}
+	let nFuncs = c.P.Funcs.Len()
+	let mut fnByName = Map[string, int]{}
+	let mut symToFn = Map[uint32, int]{}
+	let mut symToClo = Map[uint32, int]{}
+	let mut symToBoxed = Map[uint32, int]{}
+	let mut symToGlobal = Map[uint32, int]{}
+	if cacheOn {
+		for i in 0..nFuncs {
+			let nm = c.P.Funcs[i].Name
+			if maps.GetOr(fnByName, nm, -1) == -1 {
+				fnByName = fnByName.Put(nm, i)
+			} else {
+				fnByName = fnByName.Put(nm, -2)
+			}
+			symToFn = symToFn.Put(c.fnSyms[i], i)
+			if c.fnSyms[nFuncs+i] != uint32(0) {
+				symToClo = symToClo.Put(c.fnSyms[nFuncs+i], i)
+			}
+			if c.fnSyms[2*nFuncs+i] != uint32(0) {
+				symToBoxed = symToBoxed.Put(c.fnSyms[2*nFuncs+i], i)
+			}
+		}
+		for gi, gs in c.GlobalSyms {
+			symToGlobal = symToGlobal.Put(gs, gi)
+		}
+	}
+	let mut typeMemo = []string{""}.Repeat(c.P.Types.Types.Len())
+	let mut uwFuncs = []unwindFuncRec{}
+	let mut reused = 0
+	let mut emitted = 0
+	let mut skipped = 0
+	let mut writtenBytes = 0
+	let mut writeSeq = 0
+	for fi in 0..nFuncs {
+		let key = if cacheOn { funcCacheKeyWith(pWork, fi, caps, keyFlags, &typeMemo) } else { "" }
+		let hit = if cacheOn { readFuncCache(cache.Root, key) } else { option.None }
+		let mut didReplay = false
+		match hit {
+		case option.Some as cf:
+			didReplay = try replayCachedFunc(&c, fi, cf.Value, fnByName, &uwFuncs)
+		case option.None:
+		}
+		if didReplay {
+			reused = reused + 1
+			continue
+		}
+		if rcMode {
+			let rf = rc.InsertFuncIn(c.P.Types, pWork.Funcs, c.P.Funcs[fi])
+			c.P.Funcs[fi] = rf
+		}
+		c.recActive = cacheOn
+		c.recDepth = 0
+		c.recPoison = false
+		c.recActions = []cacheAction{}
+		c.recSyms = []uint32{}
+		let mut a = objfmt.NewAmd64Asm()
+		try emitFunc(&c, &a, fi)
+		c.recActive = false
+		let (code, rels) = a.Finish() catch {
+		case objfmt.UndefinedLabel:
+			return refuse(c, "finish", "a jump to a label never placed")
+		case objfmt.Unencodable as u:
+			return refuse(c, "finish", "\(u.Op) cannot encode \(u.Field) \(u.Value)")
+		}
+		let dbg = a.Debug()
+		placeFinished(&c, code, rels, dbg, c.fnSyms[fi])
+		let mut uwSlots = []cachedUnwindSlot{}
+		let mut uwSites = []cachedUnwindSite{}
+		if c.rcMode && !c.probing && c.P.Funcs[fi].UnwindSlots.Len() > 0 && c.P.Funcs[fi].UnwindSites.Len() > 0 {
+			let f = c.P.Funcs[fi]
+			for l in f.UnwindSlots {
+				let fpOff = slotOff(c.homes[l])
+				let (dk, tk) = unwindCachedSlotMeta(c.P.Types, f.Locals[l])
+				uwSlots = uwSlots.Append(cachedUnwindSlot{FpOff: fpOff, DropKind: dk, DescTypeKey: tk})
+			}
+			match try unwindFinishFunc(&c, fi, c.fnSyms[fi]) {
+			case option.Some as rec:
+				uwFuncs = uwFuncs.Append(rec.Value)
+				for s in rec.Value.sites {
+					uwSites = uwSites.Append(cachedUnwindSite{RetOff: s.retOff, SlotBits: s.slotBits})
+				}
+			case option.None:
+			}
+		}
+		emitted = emitted + 1
+		if cacheOn {
+			match buildCachedFunc(c, code, rels, dbg, uwSlots, uwSites, fnByName, symToFn, symToClo, symToBoxed, symToGlobal) {
+			case option.Some as cf:
+				let encoded = encodeCachedFunc(cf.Value)
+				if writeFuncCacheRaw(cache.Root, key, encoded, writeSeq) {
+					writeSeq = writeSeq + 1
+					writtenBytes = writtenBytes + encoded.Len()
+					if writtenBytes >= maxBytes/2 {
+						trimFuncCache(cache.Root, maxBytes)
+						writtenBytes = 0
+					}
+				}
+			case option.None:
+				skipped = skipped + 1
+			}
+		}
+	}
+	if cacheOn && writtenBytes > 0 {
+		trimFuncCache(cache.Root, maxBytes)
+	}
+	for fi, n in caps {
+		if n >= 0 {
+			c.fn = fi
+			let mut a = objfmt.NewAmd64Asm()
+			try thunkOf(&c, &a, fi, n)
+			try place(&c, &a, c.fnSyms[nFuncs+fi])
+		}
+		if boxable(c.P.Funcs[fi], n) {
+			c.fn = fi
+			let mut b = objfmt.NewAmd64Asm()
+			try boxedOf(&c, &b, fi, n)
+			try place(&c, &b, c.fnSyms[2*nFuncs+fi])
+		}
+	}
+	c.fn = c.P.Entry
+	if entryNeedsHostConsole(c.P) && withRt {
+		let th = c.Obj.AddSym(objfmt.SymSpec{Name: hostConsoleThunk, Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+		let mut a = objfmt.NewAmd64Asm()
+		hostConsolePrintln(&c, &a)
+		try place(&c, &a, th)
+	}
+	if withRt {
+		let tableSym = try unwindEmitTable(&c, if rcMode { uwFuncs } else { []unwindFuncRec{} })
+		tdRemember(&c, ".uw.table", tableSym)
+	}
+	let mut a = objfmt.NewAmd64Asm()
+	try entryMainWith(&c, &a, withRt, checkLeak)
+	let mainAt = c.Obj.AddSym(objfmt.SymSpec{Name: "main", Bind: objfmt.BindGlobal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let mut bodyAt = mainAt
+	if withRt {
+		bodyAt = c.Obj.AddSym(objfmt.SymSpec{Name: "nb2.main", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+		try place(&c, &a, bodyAt)
+		let mut m = objfmt.NewAmd64Asm()
+		mainOnStack(&c, &m, bodyAt)
+		try place(&c, &m, mainAt)
+	} else {
+		try place(&c, &a, mainAt)
+	}
+	let obs = ObsTable(c.Obj, c.P.Funcs, c.P.Entry, c.fnSyms, caps, mainAt, bodyAt)
+	let elf = debug.WriteELF64(c.Obj, obs) catch {
+	case objfmt.ObjError as o:
+		return refuse(c, "object", o.Reason)
+	}
+	(elf, FuncCacheStats{Reused: reused, Emitted: emitted, Skipped: skipped})
+}
+
+// --- On-disk cache store, atomic temp+rename, and oldest-mtime cap eviction ---
+
+func funcCacheDir(root string) string {
+	filepath.Join([]string{root, "nb2", "funcs"})
+}
+
+func funcCachePath(root string, key string) string {
+	let shard = if key.Len() >= 2 { key[0:2] } else { "00" }
+	filepath.Join([]string{root, "nb2", "funcs", shard, key + ".nb2f"})
+}
+
+func readFuncCache(root string, key string) option.Option[cachedFunc] needs fs.Files {
+	if root == "" || key.Len() < 2 {
+		return option.None
+	}
+	let raw = fs.Files.ReadFile(funcCachePath(root, key)) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	decodeCachedFunc(raw)
+}
+
+func writeFuncCacheRaw(root string, key string, data string, seq int) bool needs fs.Writes {
+	if root == "" || key.Len() < 2 {
+		return false
+	}
+	let path = funcCachePath(root, key)
+	let dir = filepath.Dir(path)
+	fs.Writes.MkdirAll(dir) catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	let tmp = filepath.Join([]string{dir, ".tmp-" + key + "-" + strconv.Itoa(seq)})
+	fs.Writes.WriteFile(tmp, data) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	fs.Writes.Rename(tmp, path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice:
+		fs.Writes.Remove(tmp) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+		return false
+	}
+	true
+}
+
+type cacheFileItem {
+	Path  string,
+	Size  int,
+	MTime int,
+}
+
+func trimFuncCache(root string, maxBytes int) needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
+	if root == "" || maxBytes <= 0 {
+		return
+	}
+	let base = funcCacheDir(root)
+	let shards = fs.Scans.ReadDirEntries(base) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return
+	}
+	let mut items = []cacheFileItem{}
+	let mut total = 0
+	for sh in shards {
+		let isDir = match sh.Entry.Kind {
+		case fs.DirEntry:
+			true
+		case _:
+			false
+		}
+		if !isDir {
+			continue
+		}
+		let shDir = filepath.Join([]string{base, sh.Name})
+		let entries = fs.Scans.ReadDirEntries(shDir) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			[]fs.DirChild{}
+		}
+		for ent in entries {
+			if !strings.HasSuffix(ent.Name, ".nb2f") {
+				continue
+			}
+			let sz = ent.Entry.Size
+			let mt = int(time.UnixSeconds(ent.Entry.ModTime))*1000000000 + int(time.Nanosecond(ent.Entry.ModTime))
+			items = items.Append(cacheFileItem{Path: filepath.Join([]string{shDir, ent.Name}), Size: sz, MTime: mt})
+			total = total + sz
+		}
+	}
+	if total <= maxBytes {
+		return
+	}
+	items = slices.SortFunc(items, func(a cacheFileItem, b cacheFileItem) int {
+		if a.MTime < b.MTime {
+			return -1
+		}
+		if a.MTime > b.MTime {
+			return 1
+		}
+		strings.Compare(a.Path, b.Path)
+	})
+	for it in items {
+		if total <= maxBytes {
+			break
+		}
+		fs.Writes.Remove(it.Path) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+		}
+		total = total - it.Size
+	}
+}
+
+func putFuncCache(root string, key string, data string, maxBytes int) bool needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
+	if !writeFuncCacheRaw(root, key, data, 0) {
+		return false
+	}
+	trimFuncCache(root, maxBytes)
+	true
+}
+
+func funcCacheBytes(root string) int needs fs.Files | fs.Entries | fs.Scans {
+	let base = funcCacheDir(root)
+	let shards = fs.Scans.ReadDirEntries(base) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return 0
+	}
+	let mut total = 0
+	for sh in shards {
+		let isDir = match sh.Entry.Kind {
+		case fs.DirEntry:
+			true
+		case _:
+			false
+		}
+		if !isDir {
+			continue
+		}
+		let entries = fs.Scans.ReadDirEntries(filepath.Join([]string{base, sh.Name})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			[]fs.DirChild{}
+		}
+		for ent in entries {
+			if strings.HasSuffix(ent.Name, ".nb2f") {
+				total = total + ent.Entry.Size
+			}
+		}
+	}
+	total
+}
+
+func funcCacheHasTmp(root string) bool needs fs.Files | fs.Entries | fs.Scans {
+	let base = funcCacheDir(root)
+	let shards = fs.Scans.ReadDirEntries(base) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	for sh in shards {
+		let entries = fs.Scans.ReadDirEntries(filepath.Join([]string{base, sh.Name})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			[]fs.DirChild{}
+		}
+		for ent in entries {
+			if strings.HasPrefix(ent.Name, ".tmp-") {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// FuncCacheStaysUnderByteCap: writing a sequence of .nb2f entries under a
+// byte cap keeps total bytes <= cap, evicts oldest-mtime entries first,
+// retains newest entries, and leaves no temporary files behind.
+law FuncCacheStaysUnderByteCap(seed int) {
+	let mut s = seed % 1000003
+	if s < 0 {
+		s = -s
+	}
+	let n = 6 + (s % 5)
+	let m = fstest.NewMemory()
+	let root = "/cache"
+	let mut keys = []string{}
+	let mut sizes = []int{}
+	let mut maxOne = 0
+	for i in 0..n {
+		let k = hex.Encode(sha256.Sum("entry-\(s)-\(i)"))
+		let sz = 80 + ((s*31 + i*53) % 120)
+		if sz > maxOne {
+			maxOne = sz
+		}
+		keys = keys.Append(k)
+		sizes = sizes.Append(sz)
+	}
+	let capBytes = maxOne * 3
+	with context { fs.Files: m, fs.Writes: m, fs.Entries: m, fs.Scans: m } {
+		for i in 0..n {
+			let payload = strings.Repeat("a", sizes[i])
+			if sha256Raw(payload) != sha256.Sum(payload) {
+				return false
+			}
+			if !putFuncCache(root, keys[i], payload, capBytes) {
+				return false
+			}
+			if funcCacheBytes(root) > capBytes {
+				return false
+			}
+			if funcCacheHasTmp(root) {
+				return false
+			}
+		}
+		let lastKey = keys[n-1]
+		let lastText = fs.Files.ReadFile(funcCachePath(root, lastKey)) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		if lastText.Len() != sizes[n-1] {
+			return false
+		}
+		let mut oldestGone = false
+		let _ = fs.Files.ReadFile(funcCachePath(root, keys[0])) catch {
+		case fs.NotFound:
+			oldestGone = true
+			""
+		case fs.Denied | fs.Failed:
+			""
+		}
+		let mut totalSizes = 0
+		for sz in sizes {
+			totalSizes = totalSizes + sz
+		}
+		if totalSizes > capBytes && !oldestGone {
+			return false
+		}
+		true
+	}
+}
+
+func unwindCacheTestProg(useSlice bool, bump int) mir.Program {
+	let mut t = mir.NewTable()
+	let slStr = mir.SliceOf(&t, mir.TString)
+	let callee = mir.Func{
+		..mir.NewFunc("callee", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+			mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: bump, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 2, A: 0, B: 1, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		}, 0),
+		MutArgs: []bool{false},
+	}
+	let mainF = if useSlice {
+		mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, slStr, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.OSlice, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+				mir.Ins{Op: mir.OCall, D: 3, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+				mir.Ins{Op: mir.OLen, D: 4, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.OBin, D: 5, A: 3, B: 4, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.ORet, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			}, 0),
+			MutArgs: []bool{false},
+		}
+	} else {
+		mir.Func{
+			..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+				mir.Ins{Op: mir.OStr, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.OCall, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+				mir.Ins{Op: mir.OLen, D: 3, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.OBin, D: 4, A: 2, B: 3, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+				mir.Ins{Op: mir.ORet, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			}, 0),
+			MutArgs: []bool{false},
+		}
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{callee, mainF}, Strs: []string{"unwind-live"}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// FuncCacheKeyCoversUnwind: FuncCacheKey distinguishes changes to UnwindSlots
+// and UnwindSites, and ObjectCached replays the function's unwind slots and
+// sites into ErgoUnwindTable byte-for-byte identically to ObjectRC on both
+// cold and warm hits (including when a sibling function edit shifts offsets).
+law FuncCacheKeyCoversUnwind(useSlice bool, editCallee bool) {
+	let bump = if editCallee { 7 } else { 3 }
+	let p = unwindCacheTestProg(useSlice, bump)
+	let pRC = rc.Insert(p)
+	if pRC.Funcs[1].UnwindSlots.Len() == 0 || pRC.Funcs[1].UnwindSites.Len() == 0 {
+		return false
+	}
+	let flags = FuncKeyFlags{CompilerID: "comp-uw", Target: "linux/amd64", WithRt: true, RCMode: true, CheckUnique: false, Guard: true, Steps: false}
+	let kFull = FuncCacheKey(pRC, 1, flags)
+	let mut noUwFuncs = pRC.Funcs
+	noUwFuncs[1] = mir.Func{..noUwFuncs[1], UnwindSlots: []int{}, UnwindSites: []mir.UnwindSite{}}
+	let kNoUw = FuncCacheKey(mir.Program{..pRC, Funcs: noUwFuncs}, 1, flags)
+	if kFull == kNoUw {
+		return false
+	}
+	let mut trimSites = pRC.Funcs[1].UnwindSites
+	trimSites[0] = mir.UnwindSite{..trimSites[0], LiveLocals: []int{}}
+	let mut trimFuncs = pRC.Funcs
+	trimFuncs[1] = mir.Func{..trimFuncs[1], UnwindSites: trimSites}
+	let kTrim = FuncCacheKey(mir.Program{..pRC, Funcs: trimFuncs}, 1, flags)
+	if kFull == kTrim {
+		return false
+	}
+	let fresh = ObjectRC(pRC, true) catch {
+	case NotEmitted:
+		return false
+	}
+	let m = fstest.NewMemory()
+	let opts = FuncCacheOpts{Root: "/cache", CompilerID: "comp-uw", Target: "linux/amd64", MaxBytes: DefaultFuncCacheMaxBytes}
+	with context { fs.Files: m, fs.Writes: m, fs.Entries: m, fs.Scans: m } {
+		let (cold, stCold) = ObjectCached(p, true, true, false, false, opts) catch {
+		case NotEmitted:
+			return false
+		}
+		if cold != fresh || stCold.Emitted != 2 || stCold.Reused != 0 {
+			return false
+		}
+		let (warm, stWarm) = ObjectCached(p, true, true, false, false, opts) catch {
+		case NotEmitted:
+			return false
+		}
+		if warm != fresh || stWarm.Emitted != 0 || stWarm.Reused != 2 {
+			return false
+		}
+		let dec = objfmt.DecodeELF64(warm) catch {
+		case objfmt.DecodeError:
+			return false
+		}
+		if !slices.Contains(dec.SymNames, ".L.nb2.unwind.funcs") || !slices.Contains(dec.SymNames, ".L.nb2.unwind.sites") {
+			return false
+		}
+		if editCallee {
+			let p2 = unwindCacheTestProg(useSlice, bump+1000)
+			let fresh2 = ObjectRC(rc.Insert(p2), true) catch {
+			case NotEmitted:
+				return false
+			}
+			let (edit2, stEdit) = ObjectCached(p2, true, true, false, false, opts) catch {
+			case NotEmitted:
+				return false
+			}
+			if edit2 != fresh2 || stEdit.Emitted != 1 || stEdit.Reused != 1 {
+				return false
+			}
+		}
+		true
+	}
+}

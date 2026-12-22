@@ -1,0 +1,48 @@
+// A Go executable keeps its function table in .gopclntab even stripped
+// (go build -ldflags=-s, as ergo build links): the runtime reads it for
+// its own tracebacks. goFuncs reads its names and address ranges, so a
+// sampled address of a Go-route binary resolves to the Go function that
+// holds it.
+
+// goPclnMagic is the table's first word since Go 1.20.
+let goPclnMagic uint32 = uint32(0xfffffff1)
+
+// goFuncs is each function of the Go 1.20+ function table tab (the
+// .gopclntab section's bytes): its name, its address and its size (to the
+// next function's address). text is the .text section's address, the
+// table's textStart when it records none (Go 1.22+ fills it at run time).
+func goFuncs(tab []byte, text uint64) ([]string, []uint64, []uint64) fails BadTable {
+	let mut c = newCursor(tab, 0, "gopclntab")
+	if try u32(&c) != goPclnMagic {
+		return bad("gopclntab", "not a Go 1.20+ function table", 0)
+	}
+	c.at = 7
+	if try u8(&c) != uint32(8) {
+		return bad("gopclntab", "pointers are not 8 bytes", 7)
+	}
+	let nfunc = int(try u64(&c))
+	let _ = try u64(&c)
+	let start = try u64(&c)
+	let names = int(try u64(&c))
+	let _ = try u64(&c)
+	let _ = try u64(&c)
+	let _ = try u64(&c)
+	let pcln = int(try u64(&c))
+	let base = if start == uint64(0) { text } else { start }
+	let mut name = []string{}
+	let mut addr = []uint64{}
+	let mut size = []uint64{}
+	for i in 0..nfunc {
+		c.at = pcln + 8*i
+		let entry = try u32(&c)
+		let off = int(try u32(&c))
+		let next = try u32(&c)
+		c.at = pcln + off + 4
+		let nameOff = int(try u32(&c))
+		c.at = names + nameOff
+		name = name.Append(try cstr(&c))
+		addr = addr.Append(base + uint64(entry))
+		size = size.Append(if next > entry { uint64(next - entry) } else { uint64(0) })
+	}
+	(name, addr, size)
+}

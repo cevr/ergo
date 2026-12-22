@@ -1,0 +1,70 @@
+S 0 0 0 0:
+P 1
+D 4:out
+ 4:err
+ 2
+W 3
+C 0 0 0:
+W 3
+S 0 0 0 0:
+D 11:in texterr
+ 0: 1
+W 0
+S 0 0 0 0:
+C 0 0 0:
+W 2
+Z
+S 0 0 0 0:
+I 0 0 3:cat 0:
+I 0 0 3:cat 0:
+V
+C 1 0 11:hello
+world
+U
+C 1 1 1:x
+C 1 0 0:
+C 0 0 0:
+C 0 0 0:
+I 1 0 3:cat 0:
+I 1 0 3:cat 0:
+W 0
+W 0
+Z
+P 1
+S 0 0 0 0:
+P 1
+W 143
+S 0 0 0 0:
+R 1
+Z
+W 137
+S 0 0 0 0:
+Z
+C 0 0 0:
+W 137
+I 1 0 5:sleep 0:
+S 0 0 0 0:
+D 46:in
+refused
+/tmp/ergo-exec-running.XXXXXX/root
+ 0: 1
+W 4
+R
+P 0
+C 1 0 1:a
+U
+C 1 0 1:c
+C 1 1 2:b
+
+W 7
+C 0 0 0:
+W 7
+R
+C 0 0 0:
+W 5
+S 1 0 0 0:
+S 4 13 0 0:
+S 5 2 0 0:
+S 7 0 0 0:
+S 4 22 0 0:
+F to file

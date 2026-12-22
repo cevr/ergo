@@ -1,0 +1,113 @@
+{
+  "about": "compiler/nb2/cmd/nb2rccost: the direct backend's static RC cost receipt (functions, ODup/ODrop after rc.Insert, and the variable and field touches they stand against).",
+  "mutants": [
+    {
+      "name": "nb2rccost-drop-not-counted",
+      "origin": "wf10 S-DS-NB2-RCCOST r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "CountInserted",
+      "from": "\tc.RcOps = c.Dups + c.Drops + c.RefDrops\n",
+      "to": "\tc.RcOps = c.Dups + c.RefDrops\n",
+      "rule": "rc_ops counts every reference operation: dups plus drops plus refdrops, not dups plus refdrops alone.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:RCOpsAreDupDropAndRefDrop"
+      ]
+    },
+    {
+      "name": "nb2rccost-touches-counted-as-ops",
+      "origin": "wf10 S-DS-NB2-RCCOST r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "CountInserted",
+      "from": "\tc.RcOps = c.Dups + c.Drops + c.RefDrops\n",
+      "to": "\tc.RcOps = c.Dups + c.Drops + c.RefDrops + c.Touches\n",
+      "rule": "A touch is a counted variable or field read or write, not a reference operation: rc_ops never includes touches.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:RCOpsAreDupDropAndRefDrop"
+      ]
+    },
+    {
+      "name": "nb2rccost-counts-first-function-only",
+      "origin": "wf10 S-DS-NB2-RCCOST r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "CountProgram",
+      "from": "\tfor i in 0..before.Funcs.Len() {\n\t\tif i < inserted.Funcs.Len() {\n",
+      "to": "\tfor i in 0..before.Funcs.Len() {\n\t\tif i < inserted.Funcs.Len() && i == 0 {\n",
+      "rule": "A package's counts are every function's counts added, not the first function's.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:CountsAddOverFunctions"
+      ]
+    },
+    {
+      "name": "nb2rccost-skips-blocks-after-a-label",
+      "origin": "wf10 S-DS-NB2-RCCOST r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "Touches",
+      "from": "\tfor ins in f.Code {\n\t\tn = n + touch(t, f, ins)\n\t}\n",
+      "to": "\tfor ins in f.Code {\n\t\tif ins.Op == mir.OLabel {\n\t\t\tbreak\n\t\t}\n\t\tn = n + touch(t, f, ins)\n\t}\n",
+      "rule": "Every block of a function's code is counted: a counted copy after a label is a touch.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:TouchesFollowEveryBlock"
+      ]
+    },
+    {
+      "name": "nb2rccost-every-drop-is-a-ref-drop",
+      "origin": "wf10 S-DS-NB2-RCCOST r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "CountInserted",
+      "from": "\t\t\tif refLocal(t, inserted, ins.A) {\n",
+      "to": "\t\t\tif true {\n",
+      "rule": "An ODrop of a value is a drop; only a reference local's ODrop is a refdrop.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:DropsAreNotRefDrops"
+      ]
+    },
+    {
+      "name": "nb2rccost-ceiling-ins-not-counted",
+      "origin": "wf10 RIFF-NB2-RCCOST-CEILINGS-AND-SCOREBOARD r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "CountInserted",
+      "from": "\tc.Ins = inserted.Code.Len()\n",
+      "to": "\tc.Ins = 0\n",
+      "rule": "Ins is the MIR instruction count after rc.Insert, not 0: dups_per_ins divides by it.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:ScalarFunctionsCountNothing"
+      ]
+    },
+    {
+      "name": "nb2rccost-against-drops-same-key-check",
+      "origin": "wf10 RCCOST-HOLDS-UNCHANGED-PACKAGES-AGAINST-A-BASE r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "Compare",
+      "from": "\t\tif b.Src != now.Src {\n",
+      "to": "\t\tif false {\n",
+      "rule": "-against holds only a package whose src key matches its base row's: a row with a different key never fails the run, however its counts rose.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:AgainstHoldsOnlyUnchangedPackages"
+      ]
+    },
+    {
+      "name": "nb2rccost-against-key-leaves-a-file-out",
+      "origin": "wf10 RCCOST-HOLDS-UNCHANGED-PACKAGES-AGAINST-A-BASE r1",
+      "file": "compiler/nb2/cmd/nb2rccost/count.ergo",
+      "decl": "SourceKey",
+      "from": "\t\tif !strings.HasSuffix(f.Name, \"_test.ergo\") {\n",
+      "to": "\t\tif !strings.HasSuffix(f.Name, \"_test.ergo\") && f.Name != \"b.ergo\" {\n",
+      "rule": "Every counted production file is in the src key: leaving one out hides a change to that file.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:SourceKeyChangesWithAnyCountedFile"
+      ]
+    },
+    {
+      "name": "nb2rccost-unwind-ignores-hot-text-growth",
+      "origin": "wf10 BENCH-NATIVE-UNWIND-HOT-PATH-ZERO-OVERHEAD r1",
+      "file": "compiler/nb2/cmd/nb2rccost/unwind_cost.ergo",
+      "decl": "unwindCostFromObjects",
+      "from": "\tlet hotWith = unwindCostHotTextBytes(dWith)\n",
+      "to": "\tlet hotWith = unwindCostHotTextBytes(dWithout)\n",
+      "rule": "MeasureUnwindCost measures hot-path .text bytes independently on the with-unwind and without-unwind objects (dWith vs dWithout); reading dWithout for both ignores any hot .text byte growth caused by unwind emission.",
+      "killers": [
+        "compiler/nb2/cmd/nb2rccost:law:UnwindZeroHotPathOverhead"
+      ]
+    }
+  ]
+}

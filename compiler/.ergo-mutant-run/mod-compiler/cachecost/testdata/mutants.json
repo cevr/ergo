@@ -1,0 +1,7 @@
+{
+  "about": "compiler/cachecost mutant ledger: every top-level entry of the cache root is measured with du -sb and sorted descending, and -ceiling exits 1 with OVER: when the total exceeds MachineCap.",
+  "mutants": [
+    {"name":"cachecost-drops-first-class","origin":"wf10 CACHECOST-STORE-CEILING-HAS-ERGO-TWIN","file":"compiler/cachecost/cachecost.ergo","decl":"MeasureClasses","from":"\tfor name in entries {\n\t\targs = args.Append(filepath.Join([]string{root, name}))\n\t}\n","to":"\tfor name in entries[1:entries.Len()] {\n\t\targs = args.Append(filepath.Join([]string{root, name}))\n\t}\n","rule":"Every top-level entry of the cache root is passed to du -sb as one class of the table.","killers":["compiler/cachecost:law:CacheCostCoversEveryClassLaw"]},
+    {"name":"cachecost-ceiling-over-exits-zero","origin":"wf10 CACHECOST-STORE-CEILING-HAS-ERGO-TWIN","file":"compiler/cachecost/cachecost.ergo","decl":"Run","from":"\tif ceiling && total > limit {\n\t\tio.Stdout.Println(\"OVER: \" + GroupBytes(total) + \" bytes, ceiling \" + GroupBytes(limit))\n\t\treturn 1\n\t}\n","to":"\tif ceiling && total > limit {\n\t\tio.Stdout.Println(\"OVER: \" + GroupBytes(total) + \" bytes, ceiling \" + GroupBytes(limit))\n\t\treturn 0\n\t}\n","rule":"When -ceiling is set and the total bytes exceed the ceiling, cachecost prints OVER: and exits 1.","killers":["compiler/cachecost:law:CacheCostCoversEveryClassLaw"]}
+  ]
+}

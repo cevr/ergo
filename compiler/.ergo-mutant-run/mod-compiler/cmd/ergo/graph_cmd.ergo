@@ -1,0 +1,655 @@
+import codegraph
+import compiler/check/load
+import compiler/driver
+import compiler/lint
+import compiler/lint/copystore
+import exec
+import fs
+import fstest
+import graph
+import io
+import json
+import option
+import slices
+import strconv
+import strings
+
+// graphFail is an `ergo graph` refusal: its exit status (1 the program
+// cannot be read, 2 an invalid invocation, as stage 0's graph command
+// answers) and the line it prints on standard error.
+type graphFail {
+	Code    int,
+	Message string,
+}
+
+// graphArgs is the leading `--in DIR` (stage 0's graph command takes it
+// only first), the subcommand and the words after it.
+type graphArgs {
+	Dir     string,
+	Command string,
+	Rest    []string,
+}
+
+// graphLoad is the rows of the checked program and, when its imports
+// cycle (so the checked load refused it), the cycle's chain: the rows
+// then are the untyped load's, which still hold every import.
+type graphLoad {
+	Rows  codegraph.Rows,
+	Cycle string,
+}
+
+// graphHelpText is `ergo graph --help`: the three commands this entry
+// answers, as stage 0's graph help states them, plus waves.
+func graphHelpText() string {
+		"usage: ergo graph [--in DIR|DIR/...] COMMAND [--json] [ARGS]\n\n" +
+		"ergo graph reads the graph of the program in DIR (the current folder by\n" +
+		"default), or of every package below DIR with DIR/..., as the checker's\n" +
+		"rows (docs/spec/graph.md), and answers what depends on what.\n\n" +
+		"Commands:\n" +
+		"  export                          the rows: node rows (modules, packages,\n" +
+		"                                  files, declarations, tasks) and edge rows\n" +
+		"                                  (contains, imports, uses, needs, fails,\n" +
+		"                                  provides, reexports, testof, lawof,\n" +
+		"                                  input), each by a dense id\n" +
+		"  cycles [--level L] [--tests]    each set of packages (L package, the\n" +
+		"                                  default), files of one package (file) or\n" +
+		"                                  top-level declarations (decl) that depend\n" +
+		"                                  on one another, with one closing path;\n" +
+		"                                  without --tests an import only tests and\n" +
+		"                                  laws use is left out\n" +
+		"  waves                           the packages in wave order: every package\n" +
+		"                                  after the packages it imports, one wave\n" +
+		"                                  per line\n\n" +
+		"With --json each command prints JSON. A package that does not check gives\n" +
+		"the rows the checker resolved and no tasks.\n\n" +
+		"Exit status: 0 answered; 1 the program cannot be read (or, for waves, a\n" +
+		"cycle keeps it from being scheduled); 2 invalid invocation.\n"
+}
+
+// parseGraphLeading is args[0] as stage 0's graph command reads it: an
+// optional leading --in DIR or --in=DIR, then the subcommand.
+func parseGraphLeading(args []string) graphArgs fails graphFail {
+	let mut dir = ""
+	let mut i = 0
+	if args.Len() > 0 && (args[0] == "--in" || strings.HasPrefix(args[0], "--in=")) {
+		if strings.HasPrefix(args[0], "--in=") {
+			dir = args[0][5:args[0].Len()]
+			i = 1
+		} else if args.Len() < 2 {
+			return graphFail{Code: 2, Message: "ergo graph: --in takes a folder"}
+		} else {
+			dir = args[1]
+			i = 2
+		}
+	}
+	if i >= args.Len() {
+		return graphFail{Code: 2, Message: "ergo graph: supply a command: export, cycles, waves"}
+	}
+	graphArgs{Dir: dir, Command: args[i], Rest: args[i+1 : args.Len()]}
+}
+
+// RunGraph executes `ergo graph [--in DIR|DIR/...] export|cycles|waves
+// [--json]`: it checks the program in DIR (the working folder by
+// default) once, builds its rows with compiler/lint's graph, and prints
+// the rows (export, as stage 0's text or JSON), the import cycles
+// (cycles, through std codegraph), or the packages in wave order
+// (waves, each wave scheduled by driver.ScheduleWaves over the package
+// level graph). Exit 0 answered; 1 the program cannot be read (or a
+// cycle cannot be scheduled into waves); 2 an invalid invocation.
+func RunGraph(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let parsed = parseGraphLeading(args) catch {
+	case graphFail as gf:
+		io.Stderr.Eprintln(gf.Message)
+		return gf.Code
+	}
+	if parsed.Command == "--help" || parsed.Command == "-h" || parsed.Command == "help" {
+		io.Stdout.Print(graphHelpText())
+		return 0
+	}
+	match parsed.Command {
+	case "export":
+		runGraphExport(parsed.Rest, parsed.Dir, workDir, environ, tooling)
+	case "cycles":
+		runGraphCycles(parsed.Rest, parsed.Dir, workDir, environ, tooling)
+	case "waves":
+		runGraphWaves(parsed.Rest, parsed.Dir, workDir, environ, tooling)
+	case _:
+		io.Stderr.Eprintln("ergo graph: unknown command " + parsed.Command)
+		2
+	}
+}
+
+// graphLoadRows is the rows of the program at target (the working
+// folder's default target when target is ""), checked once as
+// RunCheckWith checks: loadLintWorkspace with the program typed. When
+// the imports cycle, the checked load refuses the program as ergo check
+// does, so the rows fall back to the untyped load (every import row is
+// still there) and Cycle names the cycle for waves to refuse.
+func graphLoadRows(target string, workDir string, environ []string, tooling Tooling) graphLoad fails graphFail needs fs.Files | fs.Writes {
+	let paths = if target == "" { []string{} } else { []string{target} }
+	let opts = LintOptions{
+		Paths:         paths,
+		Presets:       []string{},
+		LintConfig:    "",
+		LintConfigSet: false,
+		Rules:         []string{},
+		Gate:          0,
+		GateSet:       false,
+		Strict:        false,
+		Json:          false,
+		Fresh:         false,
+		Jobs:          if tooling.Workers > 0 { tooling.Workers } else { 1 },
+		StdDir:        "",
+		Help:          false,
+		HelpAll:       false,
+		SelfExe:       tooling.Self.Exe,
+	}
+	let loaded = loadLintWorkspace(opts, workDir, environ, Map[string, string]{}, true, false, false, copystore.None(), Map[string, lintPackageRead]{}) catch {
+	case driver.CycleError as ce:
+		let rows = try graphUntypedRows(paths, workDir)
+		return graphLoad{Rows: rows, Cycle: driver.FormatCycle(ce)}
+	case driver.DiscoverError as de:
+		return graphFail{Code: 1, Message: "ergo graph: " + de.Path + ": " + de.Reason}
+	case driver.ParseError as pe:
+		return graphFail{Code: 1, Message: "ergo graph: " + driver.FormatParseError(pe)}
+	case fs.NotFound as nf:
+		return graphFail{Code: 1, Message: "ergo graph: " + nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return graphFail{Code: 1, Message: "ergo graph: " + dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return graphFail{Code: 1, Message: "ergo graph: " + ff.Path + ": " + ff.Reason}
+	}
+	graphLoad{Rows: lint.BuildProgramGraph(loaded.Input).Rows, Cycle: ""}
+}
+
+// graphUntypedRows is the rows of the program at paths with no typed
+// unit: the loadLintWorkspace units as it reads them before typing, for
+// a program whose import cycle kept the typed load from running.
+func graphUntypedRows(paths []string, workDir string) codegraph.Rows fails graphFail needs fs.Files {
+	let store = driver.Discover(workDir, paths) catch {
+	case driver.DiscoverError as de:
+		return graphFail{Code: 1, Message: "ergo graph: " + de.Path + ": " + de.Reason}
+	case driver.ParseError as pe:
+		return graphFail{Code: 1, Message: "ergo graph: " + driver.FormatParseError(pe)}
+	case fs.NotFound as nf:
+		return graphFail{Code: 1, Message: "ergo graph: " + nf.Path + ": not found"}
+	case fs.Denied as dn:
+		return graphFail{Code: 1, Message: "ergo graph: " + dn.Path + ": permission denied"}
+	case fs.Failed as ff:
+		return graphFail{Code: 1, Message: "ergo graph: " + ff.Path + ": " + ff.Reason}
+	}
+	let mut ids = []uint32{}
+	for u in 0..int(store.PkgCount) {
+		ids = ids.Append(uint32(u))
+	}
+	let memo = copystore.NoMemo()
+	let mut reads = []lintPackageRead{}
+	for u in ids {
+		let (r, _) = readLintPackage(store, u, workDir, false, copystore.None(), memo, false) catch {
+		case fs.NotFound as nf:
+			return graphFail{Code: 1, Message: "ergo graph: " + nf.Path + ": not found"}
+		case fs.Denied as dn:
+			return graphFail{Code: 1, Message: "ergo graph: " + dn.Path + ": permission denied"}
+		case fs.Failed as ff:
+			return graphFail{Code: 1, Message: "ergo graph: " + ff.Path + ": " + ff.Reason}
+		}
+		reads = reads.Append(r)
+	}
+	// Read immutably from here, as loadLintWorkspace does: a closure
+	// handed an element of a let mut copies it, its trees with it.
+	let read = reads
+	let built = slices.Transform(ids, func(uid uint32) lintPackageBuilt { buildLintPackage(store, uid, workDir, read[int(uid)]) })
+	let mut modDirs = Map[string, string]{}
+	for mi in 0..int(store.ModCount) {
+		let mName = store.ModNames[mi]
+		if mName != "" {
+			modDirs = modDirs.Put(mName, store.ModDirs[mi])
+		}
+	}
+	let inp = lint.Input{
+		Checked:    false,
+		Closed:     true,
+		ModuleDirs: modDirs,
+		Glossaries: Map[string, string]{},
+		Units:      lintUnitInputs(built, slices.Repeat([]option.Option[load.Typed]{option.None}, built.Len())),
+	}
+	lint.BuildProgramGraph(inp).Rows
+}
+
+// graphExportArgs is `ergo graph export` parsed: its folder (the
+// positional DIR when given, else --in's) and --json.
+type graphExportArgs {
+	Target string,
+	Json   bool,
+}
+
+func parseGraphExportArgs(rest []string, dir string) graphExportArgs fails graphFail {
+	let mut asJSON = false
+	let mut dirs = []string{}
+	for a in rest {
+		if a == "--json" {
+			asJSON = true
+		} else if a == "--help" || a == "-h" {
+			asJSON = false
+		} else if strings.HasPrefix(a, "-") {
+			return graphFail{Code: 2, Message: "ergo graph export: unknown option " + a}
+		} else {
+			dirs = dirs.Append(a)
+		}
+	}
+	if dirs.Len() > 1 {
+		return graphFail{Code: 2, Message: "ergo graph export: supply one folder, DIR or DIR/..."}
+	}
+	let target = if dirs.Len() == 1 { dirs[0] } else { dir }
+	graphExportArgs{Target: target, Json: asJSON}
+}
+
+func runGraphExport(rest []string, dir string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if slices.Contains(rest, "--help") || slices.Contains(rest, "-h") {
+		io.Stdout.Print(graphHelpText())
+		return 0
+	}
+	let opts = parseGraphExportArgs(rest, dir) catch {
+	case graphFail as gf:
+		io.Stderr.Eprintln(gf.Message)
+		return gf.Code
+	}
+	let loaded = graphLoadRows(opts.Target, workDir, environ, tooling) catch {
+	case graphFail as gf:
+		io.Stderr.Eprintln(gf.Message)
+		return gf.Code
+	}
+	if opts.Json {
+		io.Stdout.Print(graphExportJSON(loaded.Rows))
+	} else {
+		io.Stdout.Print(graphExportText(loaded.Rows))
+	}
+	0
+}
+
+// graphExportText is stage 0's graphrows Text over rows: a line per
+// node (`n<ID> <kind>[/<sub>] <name> [in n<parent>]`) and per edge
+// (`<kind>[/<how>] n<from> -> n<to> [file:line:column]`), edges in
+// lint graph's canonical order.
+func graphExportText(rows codegraph.Rows) string {
+	let mut b = ""
+	for i, n in rows.Nodes {
+		b = b + "n" + strconv.Itoa(i) + " " + n.Kind
+		if n.Sub != "" {
+			b = b + "/" + n.Sub
+		}
+		b = b + " " + n.Name
+		if n.Parent >= 0 {
+			b = b + " in n" + strconv.Itoa(n.Parent)
+		}
+		b = b + "\n"
+	}
+	for e in rows.Edges {
+		b = b + e.Kind
+		if e.Kind == "uses" {
+			b = b + "/" + e.How
+		}
+		b = b + " n" + strconv.Itoa(e.From) + " -> n" + strconv.Itoa(e.To)
+		if e.File >= 0 && e.File < rows.Nodes.Len() {
+			b = b + " " + rows.Nodes[e.File].Name + ":" + strconv.Itoa(e.Line) + ":" + strconv.Itoa(e.Column)
+		}
+		b = b + "\n"
+	}
+	b
+}
+
+// graphExportJSON is stage 0's rows JSON over rows: every field of
+// every row, kinds by name, a missing node -1, version 2.
+func graphExportJSON(rows codegraph.Rows) string {
+	let mut nodes = []string{}
+	for n in rows.Nodes {
+		nodes = nodes.Append(
+				"{\"id\":" + strconv.Itoa(n.Id) +
+				",\"kind\":" + jsonQuote(n.Kind) +
+				",\"sub\":" + jsonQuote(n.Sub) +
+				",\"parent\":" + strconv.Itoa(n.Parent) +
+				",\"name\":" + jsonQuote(n.Name) +
+				",\"digest\":" + jsonQuote(n.Digest) +
+				",\"subject\":" + strconv.Itoa(n.Subject) +
+				",\"lines\":" + strconv.Itoa(n.Lines) +
+				",\"file\":" + strconv.Itoa(n.File) +
+				",\"offset\":" + strconv.Itoa(n.Offset) +
+				",\"line\":" + strconv.Itoa(n.Line) +
+				",\"column\":" + strconv.Itoa(n.Column) + "}")
+	}
+	let mut edges = []string{}
+	for e in rows.Edges {
+		let how = if e.Kind == "uses" { e.How } else { "" }
+		edges = edges.Append(
+				"{\"kind\":" + jsonQuote(e.Kind) +
+				",\"how\":" + jsonQuote(how) +
+				",\"from\":" + strconv.Itoa(e.From) +
+				",\"to\":" + strconv.Itoa(e.To) +
+				",\"file\":" + strconv.Itoa(e.File) +
+				",\"offset\":" + strconv.Itoa(e.Offset) +
+				",\"line\":" + strconv.Itoa(e.Line) +
+				",\"column\":" + strconv.Itoa(e.Column) + "}")
+	}
+	"{\"version\":2,\"nodes\":[" + strings.Join(nodes, ",") + "],\"edges\":[" + strings.Join(edges, ",") + "]}\n"
+}
+
+// graphCyclesArgs is `ergo graph cycles` parsed as stage 0's linked
+// query parses it: --json, --tests and --level package|file|decl.
+type graphCyclesArgs {
+	Json  bool,
+	Tests bool,
+	Level codegraph.Level,
+}
+
+func parseGraphCyclesArgs(rest []string) graphCyclesArgs fails graphFail {
+	let mut asJSON = false
+	let mut tests = false
+	let mut level codegraph.Level = codegraph.Packages
+	let mut i = 0
+	for i < rest.Len() {
+		let a = rest[i]
+		i = i + 1
+		match a {
+		case "--json":
+			asJSON = true
+		case "--tests":
+			tests = true
+		case "--level":
+			if i >= rest.Len() {
+				return graphFail{Code: 2, Message: "ergo graph: --level takes package, file or decl"}
+			}
+			let v = rest[i]
+			i = i + 1
+			match v {
+			case "package":
+				level = codegraph.Packages
+			case "file":
+				level = codegraph.Files
+			case "decl":
+				level = codegraph.Decls
+			case _:
+				return graphFail{Code: 2, Message: "ergo graph: --level takes package, file or decl, not " + v}
+			}
+		case _:
+			if strings.HasPrefix(a, "-") {
+				return graphFail{Code: 2, Message: "ergo graph: unknown option " + a}
+			}
+			return graphFail{Code: 2, Message: "ergo graph: cycles takes no argument"}
+		}
+	}
+	graphCyclesArgs{Json: asJSON, Tests: tests, Level: level}
+}
+
+// graphCycleOut is a cycle by name: its nodes and a closed path, as
+// stage 0's linked query prints it.
+type graphCycleOut {
+	Nodes []string,
+	Path  []string,
+}
+
+func graphNamesOf(rows codegraph.Rows, ids []int) []string {
+	let mut out = []string{}
+	for id in ids {
+		out = out.Append(codegraph.NameOf(rows, id))
+	}
+	out
+}
+
+func runGraphCycles(rest []string, dir string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if slices.Contains(rest, "--help") || slices.Contains(rest, "-h") {
+		io.Stdout.Print(graphHelpText())
+		return 0
+	}
+	let opts = parseGraphCyclesArgs(rest) catch {
+	case graphFail as gf:
+		io.Stderr.Eprintln(gf.Message)
+		return gf.Code
+	}
+	let loaded = graphLoadRows(dir, workDir, environ, tooling) catch {
+	case graphFail as gf:
+		io.Stderr.Eprintln(gf.Message)
+		return gf.Code
+	}
+	let mut out = []graphCycleOut{}
+	for c in codegraph.Cycles(loaded.Rows, opts.Level, opts.Tests) {
+		out = out.Append(graphCycleOut{Nodes: graphNamesOf(loaded.Rows, c.Nodes), Path: graphNamesOf(loaded.Rows, c.Path)})
+	}
+	if opts.Json {
+		io.Stdout.Println(json.Encode(json.Codec[[]graphCycleOut]{MaxBytes: 1 << 40, MaxDepth: 16}, out))
+	} else if out.Len() == 0 {
+		io.Stdout.Print("no cycle\n")
+	} else {
+		for c in out {
+			io.Stdout.Println(strings.Join(c.Path, " -> "))
+		}
+	}
+	0
+}
+
+func parseGraphWavesArgs(rest []string) bool fails graphFail {
+	let mut asJSON = false
+	for a in rest {
+		if a == "--json" {
+			asJSON = true
+		} else if strings.HasPrefix(a, "-") {
+			return graphFail{Code: 2, Message: "ergo graph: unknown option " + a}
+		} else {
+			return graphFail{Code: 2, Message: "ergo graph: waves takes no argument"}
+		}
+	}
+	asJSON
+}
+
+// runGraphWaves prints the packages of the program in wave order: the
+// package level graph of std codegraph scheduled by
+// driver.ScheduleWaves, one wave per line (`wave N: pkg ...`, packages
+// in a wave by path), or as a JSON list of waves with --json. A cycle
+// has no wave order: it prints the cycle and exits 1.
+func runGraphWaves(rest []string, dir string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if slices.Contains(rest, "--help") || slices.Contains(rest, "-h") {
+		io.Stdout.Print(graphHelpText())
+		return 0
+	}
+	let asJSON = parseGraphWavesArgs(rest) catch {
+	case graphFail as gf:
+		io.Stderr.Eprintln(gf.Message)
+		return gf.Code
+	}
+	let loaded = graphLoadRows(dir, workDir, environ, tooling) catch {
+	case graphFail as gf:
+		io.Stderr.Eprintln(gf.Message)
+		return gf.Code
+	}
+	if loaded.Cycle != "" {
+		io.Stderr.Eprintln("ergo graph waves: " + loaded.Cycle)
+		return 1
+	}
+	let lg = codegraph.LevelOf(loaded.Rows, codegraph.Packages, true)
+	let mut pkgPaths = []string{}
+	for id in lg.Nodes {
+		pkgPaths = pkgPaths.Append(codegraph.NameOf(loaded.Rows, id))
+	}
+	let rawDeps = slices.Transform(lintIndices(pkgPaths.Len()), func(i int) []uint32 { slices.Transform(graph.Succ(lg.Graph, i), func(v int) uint32 { uint32(v) }) })
+	let sched = driver.ScheduleWaves(driver.BuildCSRFromEdges(pkgPaths, rawDeps)) catch {
+	case driver.CycleError as ce:
+		io.Stderr.Eprintln("ergo graph waves: " + driver.FormatCycle(ce))
+		return 1
+	}
+	let mut waves = [][]string{}
+	for w in 0..int(sched.WaveCount) {
+		let mut names = []string{}
+		for k in int(sched.WaveStart[w])..int(sched.WaveStart[w+1]) {
+			names = names.Append(pkgPaths[int(sched.Order[k])])
+		}
+		waves = waves.Append(names)
+	}
+	if asJSON {
+		io.Stdout.Println(json.Encode(json.Codec[[][]string]{MaxBytes: 1 << 40, MaxDepth: 16}, waves))
+	} else {
+		for wi, names in waves {
+			io.Stdout.Println("wave \(wi): " + strings.Join(names, " "))
+		}
+	}
+	0
+}
+
+// graphLawBit is the k-th drawn edge bit: edges cycled, bits low first,
+// so every draw of the law has a definite answer, the empty draw none.
+func graphLawBit(edges []uint8, k int) bool {
+	if edges.Len() == 0 {
+		return false
+	}
+	let b = edges[k%edges.Len()]
+	let shift = (k / edges.Len()) % 8
+	(int(b)>>shift)&1 == 1
+}
+
+// GraphExportsCyclesAndWaves: over a memory module whose four packages
+// import each other by the drawn edges (only p<i> importing p<j> for
+// j > i, so cycles are removed; the chain p0 imports p1 imports p2
+// imports p3 is always drawn), `ergo graph export --json` holds one
+// imports edge per drawn import (and export's text one imports line per
+// import), cycles answers "no cycle", and waves lists every package
+// once, each after the packages it imports. Catches mutant
+// cmd-ergo-graph-waves-ignore-imports (waves printed in sorted load
+// order, ignoring imports): the always-drawn chain puts p0 before its
+// import p1 in that order on every draw.
+law GraphExportsCyclesAndWaves(edges []uint8) {
+	let mem = fstest.NewMemory()
+	let pairs = []int{0, 1, 0, 2, 0, 3, 1, 2, 1, 3, 2, 3}
+	let mut importsOf = [][]int{[]int{}, []int{}, []int{}, []int{}}
+	let mut expected = []string{}
+	for pi in 0..pairs.Len()/2 {
+		let i = pairs[2*pi]
+		let j = pairs[2*pi+1]
+		let chained = j == i+1
+		if chained || graphLawBit(edges, pi) {
+			importsOf[i] = importsOf[i].Append(j)
+			expected = expected.Append("m/p\(i)->m/p\(j)")
+		}
+	}
+	mem.MkdirAll("/ws") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module m\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	for i in 0..4 {
+		let mut src = ""
+		let mut calls = []string{}
+		for j in importsOf[i] {
+			src = src + "import m/p\(j)\n\n"
+			calls = calls.Append("p\(j).V\(j)()")
+		}
+		src = src + "func V\(i)() int {\n\t\(i)\n}\n"
+		if calls.Len() > 0 {
+			src = src + "\nfunc Use\(i)() int {\n\t" + strings.Join(calls, " + ") + "\n}\n"
+		}
+		mem.MkdirAll("/ws/p\(i)") catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+		mem.WriteFile("/ws/p\(i)/p\(i).ergo", src) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let runGraph = func(gargs []string) (int, string) {
+		let rec = io.NewRecorder()
+		let code = with context {
+			exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+			fs.Files:    mem,
+			fs.Writes:   mem,
+			io.Stdout:   rec,
+			io.Stderr:   rec,
+		} {
+			RunGraph(gargs, "/ws", []string{}, MemoryTooling("process:graph"))
+		}
+		(code, rec.Text())
+	}
+
+	let (exportCode, exportJSON) = runGraph([]string{"export", "--json"})
+	if exportCode != 0 {
+		return false
+	}
+	let rows = codegraph.Decode(exportJSON) catch {
+	case codegraph.BadRows:
+		return false
+	}
+	let mut actual = []string{}
+	for e in rows.Edges {
+		if e.Kind == "imports" {
+			let fromPkg = rows.Nodes[e.From].Parent
+			if fromPkg < 0 || fromPkg >= rows.Nodes.Len() {
+				return false
+			}
+			actual = actual.Append(rows.Nodes[fromPkg].Name + "->" + rows.Nodes[e.To].Name)
+		}
+	}
+	if actual.Len() != expected.Len() {
+		return false
+	}
+	for want in expected {
+		if !slices.Contains(actual, want) {
+			return false
+		}
+	}
+
+	let (textCode, exportText) = runGraph([]string{"export"})
+	if textCode != 0 {
+		return false
+	}
+	let mut importLines = 0
+	for line in strings.Split(exportText, "\n") {
+		if strings.HasPrefix(line, "imports ") {
+			importLines = importLines + 1
+		}
+	}
+	if importLines != expected.Len() {
+		return false
+	}
+
+	let (cyclesCode, cyclesText) = runGraph([]string{"cycles"})
+	if cyclesCode != 0 || cyclesText != "no cycle\n" {
+		return false
+	}
+
+	let (wavesCode, wavesText) = runGraph([]string{"waves"})
+	if wavesCode != 0 {
+		return false
+	}
+	let mut place = []int{-1, -1, -1, -1}
+	let mut at = 0
+	for line in strings.Split(wavesText, "\n") {
+		for tok in strings.Fields(line) {
+			if tok == "wave" || strings.HasSuffix(tok, ":") {
+				continue
+			}
+			let mut found = -1
+			for i in 0..4 {
+				if tok == "m/p\(i)" {
+					found = i
+				}
+			}
+			if found < 0 || place[found] >= 0 {
+				return false
+			}
+			place[found] = at
+			at = at + 1
+		}
+	}
+	if at != 4 {
+		return false
+	}
+	for pi in 0..pairs.Len()/2 {
+		let i = pairs[2*pi]
+		let j = pairs[2*pi+1]
+		let drawn = j == i+1 || graphLawBit(edges, pi)
+		if drawn && !(place[j] < place[i]) {
+			return false
+		}
+	}
+	true
+}

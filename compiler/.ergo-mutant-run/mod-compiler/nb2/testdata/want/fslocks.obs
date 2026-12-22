@@ -1,0 +1,11 @@
+exit 0 |held true
+again none none
+other none gate false
+other none gate true
+after some some
+dir some new some under NotFound R/nope/x file Failed R/f/x not a directory
+gate to nowhere NotFound R/f2.gate
+true false
+true false
+false true
+NotFound R/nope NotFound R/nope

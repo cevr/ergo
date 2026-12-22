@@ -1,0 +1,48 @@
+// io: std io's memory providers on the native route: the recording Recorder
+// for both output streams and the Input for standard input (its Ergo body
+// of Go's bufio line reader): writes in order, empty input, a last line with
+// no line feed, a carriage return kept, empty lines, and the text as it is.
+import io
+import strings
+
+func lines(input io.Input) string {
+	let mut out = []string{}
+	for l in input.Lines() {
+		out = out.Append("[" + l + "]")
+	}
+	strings.Join(out, ",")
+}
+
+func readAll(input io.Input) string {
+	let t = input.ReadAll() catch {
+	case io.ReadFailed as f:
+		return "failed " + f.Reason
+	}
+	"[" + t + "]"
+}
+
+func Main(argc int) string {
+	let r = io.NewRecorder()
+	r.Print("a")
+	r.Println("b")
+	r.Eprint("c")
+	r.Eprintln("d")
+	r.Print("")
+	let recorded = io.Text(r)
+	let empty = io.NewInput("")
+	let one = io.NewInput("x")
+	let feed = io.NewInput("a\n\nb\n")
+	let crlf = io.NewInput("a\r\nb\r")
+	let tail = io.NewInput("one\ntwo")
+	let rows = []string{
+		"rec [" + recorded + "] len \(recorded.Len())",
+		"term \(r.IsTerminal()) \(empty.IsTerminal())",
+		"empty lines [\(lines(empty))] all \(readAll(empty))",
+		"one lines [\(lines(one))] all \(readAll(one))",
+		"feed lines [\(lines(feed))] all \(readAll(feed))",
+		"crlf lines [\(lines(crlf))] all \(readAll(crlf))",
+		"tail lines [\(lines(tail))] all \(readAll(tail))",
+		"text [" + io.NewInput("x\ny").Text + "]",
+	}
+	strings.Join(rows, "\n") + "\nargc \(argc)\n"
+}

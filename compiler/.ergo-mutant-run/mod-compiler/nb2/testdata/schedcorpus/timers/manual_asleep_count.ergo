@@ -1,0 +1,38 @@
+// manual_asleep_count: Sleepers counts the timers asleep on one
+// time.Manual and time.Asleep names whether a task, or a task it started,
+// is one of them; a stopped sleeper's sleep ends and is removed, and a
+// task that ended sleeps on nothing. (docs/spec/stdlib.md, time 6: Asleep
+// is m's sleeper or a task started below it, a stop of the sleeping task
+// ends the sleep and removes it, and a task that ended sleeps on nothing.)
+import task
+import time
+
+func Main(argc int) string {
+	let m = time.NewManual(int64(0))
+	let ended = task.Go() { 4 }
+	let a = task.Go() {
+		m.Sleep(5s)
+		1
+	}
+	let b = task.Go() {
+		m.Sleep(5s)
+		2
+	}
+	let c = task.Go() {
+		m.Sleep(9s)
+		3
+	}
+	let d = task.Go() {
+		m.Sleep(20s)
+		5
+	}
+	m.Advance(0s)
+	let s0 = "\(m.Sleepers()) \(m.Asleep(a)) \(m.Asleep(c)) \(m.Asleep(ended))"
+	d.Stop()
+	let s1 = "\(m.Sleepers()) \(m.Asleep(d))"
+	m.Advance(5s)
+	let s2 = "\(m.Sleepers()) \(m.Asleep(a)) \(m.Asleep(c))"
+	m.Advance(4s)
+	let s3 = "\(m.Sleepers()) \(m.Asleep(c))"
+	"\(s0) | \(s1) | \(s2) | \(s3) | \(a.Wait()) \(b.Wait()) \(c.Wait()) \(ended.Wait())\n"
+}

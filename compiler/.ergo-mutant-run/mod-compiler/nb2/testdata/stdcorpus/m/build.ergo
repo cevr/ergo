@@ -1,0 +1,55 @@
+// build: std/build's questions a built program asks, in the one shape its
+// rule allows: a function that branches on InFold, Known or Hole gives
+// results a program cannot tell apart, so the builder branch and the
+// concatenation branch below agree, and the routes must compile and link
+// every question over every shape. The Go route is the oracle.
+import build
+import strings
+
+// Cell is a record Known and Hole take as a whole.
+type Cell { n int, s string }
+
+// twice is s twice, by + in a fold and through a builder in a built
+// program: the shape std/build's rule asks for.
+func twice(s string) string {
+	if build.InFold() && build.Known(s) {
+		return s + s
+	}
+	let mut b = strings.NewBuilder()
+	b.WriteString(s)
+	b.WriteString(s)
+	b.String()
+}
+
+// shown is n's text either way: the two branches agree, so a fold and a
+// built program print the same.
+func shown(n int) string {
+	if build.InFold() && build.Known(n) {
+		return "\(n)"
+	}
+	"\(n)"
+}
+
+// lifted is s either way: Hole's branch and the other agree.
+func lifted(s string) string {
+	if build.Hole(s) {
+		return s
+	}
+	s
+}
+
+func Main(argc int) string {
+	let cell = Cell{n: 4, s: "x"}
+	let xs = []int{1, 2, 3}
+	let e0 = twice("")
+	let e1 = twice("a")
+	let e2 = twice("ab")
+	let e3 = twice(cell.s + shown(xs.Len()))
+	let h0 = lifted("")
+	let h1 = lifted("x")
+	let h2 = lifted(cell.s)
+		"twice [\(e0)] [\(e1)] [\(e2)] [\(e3)]\n" +
+		"shown \(shown(0)) \(shown(-7)) \(shown(1 << 40)) \(shown(cell.n))\n" +
+		"lifted [\(h0)] [\(h1)] [\(h2)]\n" +
+		"pairs \(twice(shown(cell.n))) \(shown(xs[0] + xs[2]))"
+}

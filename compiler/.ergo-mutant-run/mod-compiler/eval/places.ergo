@@ -1,0 +1,69 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import strconv
+import strings
+
+// placesVerdictLines is the verdict lines EvalPackageLaws reports for
+// the package main (its source mainSrc) and, when libSrc is not empty,
+// the package lib it imports.
+func placesVerdictLines(libSrc string, mainSrc string) []string {
+	let mut units = []load.Unit{}
+	if libSrc != "" {
+		units = units.Append(placesUnit("lib", libSrc))
+	}
+	units = units.Append(placesUnit("main", mainSrc))
+	let (prog0, _) = CompileProgram(load.LoadAll(units, []types.Iface{}, 1))
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	let mut out = []string{}
+	for v in vs {
+		out = out.Append(v.VerdictLine)
+	}
+	out
+}
+
+// placesUnit is the package at path (main: the root, in .) of one file.
+func placesUnit(path string, src string) load.Unit {
+	let name = if path == "main" { "p.ergo" } else { path + ".ergo" }
+	load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: name, Parsed: syntax.Parse(src)}},
+		Paths: []string{name},
+		Path:  path,
+		Dir:   if path == "main" { "." } else { path },
+	}
+}
+
+// AFieldWriteThroughAMutParameterReachesTheCallersRecord: c.n = c.n + 1
+// (or c.n += 1) through c mut Count[...] writes the caller's record, as
+// Swift's inout and the Go route's *Count do: after k calls the count is
+// k. Drawn: generic or not, one or two type parameters, the field first
+// or last, the write's form, the count of calls, the declaration in the
+// caller's package or in a package lib it imports. The caller's record
+// Holder holds an instance of Count, and in the caller's package Holder
+// is declared before Count, so the instance is made before Count's
+// fields are registered, as a package bin/ergo-self test loads before
+// its dependency (std/dense Next, called from compiler/syntax) made it.
+// Before the fix the instance kept no fields and the write refused
+// "missing record field in assignment".
+// Mutant: eval-generic-instance-before-its-declaration-has-no-fields.
+law AFieldWriteThroughAMutParameterReachesTheCallersRecord(generic bool, two bool, last bool, plusEq bool, calls uint8, imported bool) {
+	let k = int(calls % uint8(4))
+	let params = if !generic { "" } else if two { "[K, V]" } else { "[K]" }
+	let args = if !generic { "" } else if two { "[int, string]" } else { "[int]" }
+	let fields = if last { "pad int, n uint32" } else { "n uint32, pad int" }
+	let lit = if last { "pad: 7, n: uint32(0)" } else { "n: uint32(0), pad: 7" }
+	let write = if plusEq { "c.n += 1" } else { "c.n = c.n + 1" }
+	let decl = "type Count" + params + " { " + fields + " }\n\nfunc NewCount" + params + "() Count" + params + " { Count" + params + "{" + lit + "} }\n\nfunc Next" + params + "(c mut Count" + params + ") {\n\t" + write + "\n}\n\nfunc Total" + params + "(c Count" + params + ") int { int(c.n) + c.pad - 7 }\n"
+	let n = strconv.Itoa(k)
+	let lines = if imported {
+		let main = "import lib\n\ntype Holder { H lib.Count" + args + " }\n\ntest P {\n\tlet mut hd = Holder{H: lib.NewCount" + args + "()}\n\tfor _ in 0.." + n + " {\n\t\tlib.Next" + args + "(&hd.H)\n\t}\n\tassert lib.Total" + args + "(hd.H) == " + n + "\n}\n"
+		placesVerdictLines(decl, main)
+	} else {
+		let main = "type Holder { H Count" + args + " }\n\n" + decl + "\ntest P {\n\tlet mut hd = Holder{H: NewCount" + args + "()}\n\tfor _ in 0.." + n + " {\n\t\tNext" + args + "(&hd.H)\n\t}\n\tassert Total" + args + "(hd.H) == " + n + "\n}\n"
+		placesVerdictLines("", main)
+	}
+	strings.Join(lines, "|") == "ok P"
+}

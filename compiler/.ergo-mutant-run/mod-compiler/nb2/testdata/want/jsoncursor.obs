@@ -1,0 +1,6 @@
+value flag=true|n=-42|u=18446744073709551615|f=1.5|nan=true|pinf=true|ninf=true|sb=11|pair=x=7,y=hi|tag=Hit:9|arr=tn=true:arr:arr[0],fn=false:10:arr[1]|miss:bad:_tag|x:an integer|{"k": [1, 2]}|{
+  "a": [
+    1,
+    2
+  ]
+}|-12.5e1|3:the text is longer than MaxBytes 3|1:nesting deeper than MaxDepth 1|5:no colon after an object key|2:text after the value

@@ -1,0 +1,159 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// ContextUses is S108 at a context, named or local, passed as an argument
+// to a function of the package whose parameter is not written as a
+// Context[R] (the Go checker's contextValue; rows.md, Context 9): a
+// context is used only by with, embedded in a context, or where a
+// Context[R] is expected. Its other places outside these are not read
+// here.
+func ContextUses(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
+	let mut out = []Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let c = overlapCtx{p: p, f: f, u: u, ps: ps, files: files}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			let call = match syntax.ViewOf(p.Tree, x) {
+			case syntax.CallExpr as call:
+				call
+			case _:
+				continue
+			}
+			if syntax.KindOf(p.Tree, call.Fun) != syntax.KIdent {
+				continue
+			}
+			let params = match funcParams(c, call.Fun) {
+			case option.Some{Value: l}:
+				l
+			case option.None:
+				continue
+			}
+			for j in 0..syntax.Len(call.Args) {
+				let a = syntax.Item(p.Tree, call.Args, j)
+				if syntax.KindOf(p.Tree, a) != syntax.KIdent || !isContext(c, a) || j >= params.Len() || strings.HasPrefix(params[j], "Context") {
+					continue
+				}
+				let at = syntax.NodePos(p, a)
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, a) - at, Code: CodeType, Message: "a context is used only by with, embedded in a context, or where a Context[R] is expected: with w { … }, context { w, … } or let v Context[R] = w"})
+			}
+		}
+	}
+	out
+}
+
+// contextUseDiags is ContextUses' lines on the one-file package src,
+// as "CODE:Message".
+func contextUseDiags(src string) []string {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut out = []string{}
+	for d in ContextUses(files, k.U, k.Ps) {
+		out = out.Append("\(d.Code):\(d.Message)")
+	}
+	out
+}
+
+// ContextMayGoWhereContextExpected: a named context passed where a
+// Context[R] is expected is no S108 (Context 9; r4-context-arg-type).
+test ContextMayGoWhereContextExpected {
+	let got = contextUseDiags("type S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nlet W = context { S: M }\nfunc take(c Context[int]) int { 1 }\nfunc f() int { take(W) }\n")
+	assert got.Len() == 0
+}
+
+// ContextOnlyLiteralLetIsContext: a let of a context literal passed
+// where no Context[R] is expected is S108, and a plain let of a value
+// passed there is not (Context 9; r4-context-is-local).
+test ContextOnlyLiteralLetIsContext {
+	let got = contextUseDiags("type S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc takeInt(n int) int { n }\nfunc f() int {\n\tlet w = context { S: M }\n\tlet n = 3\n\ttakeInt(w)\n\ttakeInt(n)\n}\n")
+	assert got.Len() == 1 && authHas(got, "S108", "a context is used only by with")
+}
+
+func funcParams(c overlapCtx, fun dense.ID[syntax.Node]) option.Option[[]string] {
+	let d = match ovDeclOf(c, fun) {
+	case option.Some{Value: d}:
+		d
+	case option.None:
+		return option.None
+	}
+	let up = match parentNode(c, d) {
+	case option.Some{Value: up}:
+		up
+	case option.None:
+		return option.None
+	}
+	let (q, ux) = nodeOf(c, up)
+	let fd = match syntax.ViewOf(q.Tree, ux) {
+	case syntax.FuncDecl as fd:
+		fd
+	case _:
+		return option.None
+	}
+	if has(fd.Recv) || has(fd.TypeParams) {
+		return option.None
+	}
+	let mut out = []string{}
+	match syntax.ViewOf(q.Tree, syntax.FuncTypeOf(q.Tree, fd.Type).Params) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(q.Tree, syntax.Item(q.Tree, fl.List, i)) {
+			case syntax.Field as field:
+				let t = match dense.Unpack(field.Type) {
+				case option.Some{Value: t}:
+					syntax.SourceOf(q).Slice(syntax.NodePos(q, t), syntax.NodeEnd(q, t))
+				case option.None:
+					return option.None
+				}
+				let n = if syntax.Len(field.Names) == 0 { 1 } else { syntax.Len(field.Names) }
+				for _ in 0..n {
+					out = out.Append(t)
+				}
+			case _:
+				return option.None
+			}
+		}
+	case _:
+		return option.None
+	}
+	option.Some{Value: out}
+}
+
+func isContext(c overlapCtx, x dense.ID[syntax.Node]) bool {
+	let d = match ovDeclOf(c, x) {
+	case option.Some{Value: d}:
+		d
+	case option.None:
+		return false
+	}
+	match parentNode(c, d) {
+	case option.Some{Value: up}:
+		let (q, ux) = nodeOf(c, up)
+		match syntax.ViewOf(q.Tree, ux) {
+		case syntax.ContextDecl:
+			true
+		case syntax.VarSpec as sp:
+			match dense.Unpack(sp.Value) {
+			case option.Some{Value: v}:
+				syntax.KindOf(q.Tree, v) == syntax.KContextLit && syntax.Len(sp.Names) == 1 && !has(sp.Type)
+			case option.None:
+				false
+			}
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}

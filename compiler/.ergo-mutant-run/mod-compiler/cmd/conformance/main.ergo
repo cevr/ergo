@@ -1,0 +1,119 @@
+// conformance is the Ergo command entry for compiler/conformance: it
+// binds the host process, runner, files and streams, and exits with the
+// code conformance.Run returns. The host filesystem is rooted at the
+// enclosing repository (the folder with go.mod), so the capability the
+// conformance check reads sees the checkout at "/", as the mapping and
+// Foldkit checks expect, while the runner inherits the checkout's real
+// path through PWD.
+
+import compiler/conformance
+import core
+import exec
+import filepath
+import fs
+import io
+import os
+import strings
+
+// confMainAt is path below root, both in the host filesystem.
+func confMainAt(root string, path string) string {
+	if root == "" || root == "/" {
+		return path
+	}
+	if path == "" || path == "/" {
+		return root
+	}
+	if strings.HasPrefix(path, "/") {
+		return root + path
+	}
+	root + "/" + path
+}
+
+// confMainFiles is the host filesystem rooted at root: the checkout the
+// conformance checks read, with "/" naming its top.
+type confMainFiles { base fs.Files, root string } implements fs.Files
+
+func ReadFile(f confMainFiles, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	return try f.base.ReadFile(confMainAt(f.root, path))
+}
+
+func ReadDir(f confMainFiles, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	return try f.base.ReadDir(confMainAt(f.root, path))
+}
+
+func Stat(f confMainFiles, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	return try f.base.Stat(confMainAt(f.root, path))
+}
+
+func Lstat(f confMainFiles, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	return try f.base.Lstat(confMainAt(f.root, path))
+}
+
+func confMainHasGoMod(host fs.Files, dir string) bool {
+	let path = if dir == "." { "go.mod" } else if dir == "/" { "/go.mod" } else { dir + "/go.mod" }
+	let _ = host.Stat(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+// confMainRoot is repositoryRoot: the enclosing folder with go.mod, or
+// start when none is found.
+func confMainRoot(host fs.Files, start string) string {
+	let cleaned = if start == "" { "." } else { filepath.Clean(start) }
+	let mut dir = cleaned
+	for {
+		if confMainHasGoMod(host, dir) {
+			return dir
+		}
+		let parent = filepath.Dir(dir)
+		if parent == dir {
+			return cleaned
+		}
+		dir = parent
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let proc = os.NewHost()
+	let args = with context { os.Process: proc } { os.Process.Args() }
+	let envMap = with context { os.Process: proc } { os.Process.Environ() }
+	let wd = with context { os.Process: proc } {
+		os.Process.Getwd() catch {
+		case os.NoWorkdir:
+			"."
+		}
+	}
+	let raw = fs.NewHost()
+	let repoRoot = confMainRoot(raw, wd)
+	let mut env = []string{}
+	let mut pwdSet = false
+	for k, v in envMap {
+		if k == "PWD" {
+			env = env.Append("PWD=" + repoRoot)
+			pwdSet = true
+		} else {
+			env = env.Append(k + "=" + v)
+		}
+	}
+	if !pwdSet {
+		env = env.Append("PWD=" + repoRoot)
+	}
+	let code = with context {
+		exec.Runner: exec.NewHost().InheritEnv(envMap),
+		fs.Files:    confMainFiles{base: raw, root: repoRoot},
+		io.Stdout:   io.NewHost(),
+		io.Stderr:   io.NewErrors(),
+	} {
+		conformance.Run(args, env)
+	}
+	if code == 0 {
+		return
+	}
+	let parsed = os.ParseCode(code) catch {
+	case core.Unsatisfied:
+		return os.Exit{Code: 1, Message: ""}
+	}
+	os.Exit{Code: parsed, Message: ""}
+}

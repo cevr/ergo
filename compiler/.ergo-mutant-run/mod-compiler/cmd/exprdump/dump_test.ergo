@@ -1,0 +1,68 @@
+// Exprdump's Ergo tests: the unit pipeline expands inline derives and
+// loads packages outside -std as outside units.
+
+import compiler/check/modcheck
+import fs
+import fstest
+import io
+import os
+import strings
+
+func exprdumpTestMkdir(m fstest.Memory, dir string) bool {
+	m.MkdirAll(dir) catch { case fs.Denied | fs.Failed: return false }
+	true
+}
+
+func exprdumpTestWrite(m fstest.Memory, path string, text string) bool {
+	m.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	true
+}
+
+// exprdumpDeriveAndStd runs exprdump -corpus on a package outside -std
+// that derives a type inline and imports a std unit (helpers): the
+// derived type's function must be expanded before typing and helpers
+// must be loaded as an outside unit (load.OutsideUnits).
+func exprdumpDeriveAndStd(n int) bool {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std", "/std/helpers", "/ws", "/ws/app"} {
+		if !exprdumpTestMkdir(mem, d) {
+			return false
+		}
+	}
+	let appSrc = "import helpers\n\ntype T derive \(n)\n\nfunc ReadBox(b helpers.Box) int {\n\tmatch b {\n\tcase helpers.Box{Val: x}:\n\t\tx + Derived() + helpers.Make(1).Val\n\t}\n}\n"
+	let paths = []string{"/std/builtin.ergo", "/std/prelude.ergo", "/std/helpers/helpers.ergo", "/ws/ergo.mod", "/ws/app/a.ergo", "/ws/ext", "/ws/foreign", "/ws/manifest"}
+	let texts = []string{
+		"",
+		"",
+		"type Box { Val int }\n\nfunc Make(v int) Box { Box{Val: v} }\n",
+		"module sample\n",
+		appSrc,
+		"",
+		"",
+		"sample/app /ws/ext /ws/foreign /ws/app/a.ergo\n",
+	}
+	for i, p in paths {
+		if !exprdumpTestWrite(mem, p, texts[i]) {
+			return false
+		}
+	}
+	let rec = io.NewRecorder()
+	let out = with context { fs.Files: mem, io.Stdout: rec, modcheck.Expander: exprDeriver } {
+		run([]string{"-std", "/std", "-corpus", "/ws/manifest"}) catch { case os.Exit: return false }
+		rec.Text()
+	}
+	let xAt = strings.Index(appSrc, "x + Derived()")
+	let callAt = strings.Index(appSrc, "Derived()")
+	let makeAt = strings.Index(appSrc, "helpers.Make(1)")
+	let valAt = strings.Index(appSrc, "helpers.Make(1).Val")
+	strings.Contains(out, "derived.ergo") && xAt >= 0 && callAt >= 0 && makeAt >= 0 && valAt >= 0 && strings.Contains(out, "E a.ergo \(xAt) \(xAt + 1) int\n") && strings.Contains(out, "E a.ergo \(callAt) \(callAt + 9) int\n") && strings.Contains(out, "E a.ergo \(makeAt) \(makeAt + 15) helpers.Box\n") && strings.Contains(out, "E a.ergo \(valAt) \(valAt + 19) int\n") && !strings.Contains(out, "\nD ") && !strings.Contains(out, "\nU ") && !strings.Contains(out, "no value")
+}
+
+// ExprdumpExpandsInlineDerivesAndLoadsOutsideUnits: an inline derive is
+// expanded before typing and a std import outside the run unit is loaded
+// as an outside unit, so the derived function and the import's record
+// field and call type cleanly.
+test ExprdumpExpandsInlineDerivesAndLoadsOutsideUnits {
+	assert exprdumpDeriveAndStd(1)
+	assert exprdumpDeriveAndStd(3)
+}

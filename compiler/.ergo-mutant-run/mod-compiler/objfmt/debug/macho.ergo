@@ -1,0 +1,72 @@
+import compiler/objfmt
+
+func machoSection(raw []byte, d objfmt.DecodedMachO, seg string, sect string) ([]byte, uint64, bool) {
+	let (i, ok) = objfmt.MachOSectionByName(d, seg, sect)
+	if !ok {
+		return ([]byte{}, uint64(0), false)
+	}
+	let off = int(d.SecOffsets[int(i)])
+	(raw[off : off+int(d.SecSizes[int(i)])], d.SecAddrs[int(i)], true)
+}
+
+// MachOCarriesTheTables: each seeded x86-64 or arm64 object written as
+// Mach-O64 decodes as
+// a valid MH_OBJECT whose __DWARF,__debug_line maps every byte of every
+// function (at its symbol's address, text at 0) to the position the
+// builder set, whose __TEXT,__eh_frame gives every byte the frame rule its
+// instructions make, and whose __ERGO,__obs reads back the object's tables.
+law MachOCarriesTheTables(seed uint32, arm64 bool) {
+	let mut r = newGen(seed)
+	let so = sampleObject(&r, 0, 1, seed%uint32(2) == uint32(0), false, arm64) catch {
+	case objfmt.UndefinedLabel, objfmt.Unencodable:
+		return false
+	}
+	let raw = WriteMachO64(so.o, so.obs) catch {
+	case objfmt.ObjError:
+		return false
+	}
+	let d = objfmt.DecodeMachO64(raw) catch {
+	case objfmt.DecodeError:
+		return false
+	}
+	let (lineBytes, _, hasLine) = machoSection(raw, d, "__DWARF", "__debug_line")
+	let (ehBytes, ehAddr, hasEh) = machoSection(raw, d, "__TEXT", "__eh_frame")
+	let (obsBytes, _, hasObs) = machoSection(raw, d, "__ERGO", "__obs")
+	if !hasLine || !hasEh || !hasObs {
+		return false
+	}
+	let lines = DecodeLines(lineBytes) catch {
+	case BadTable:
+		return false
+	}
+	let frames = DecodeFrames(ehBytes, ehAddr) catch {
+	case BadTable:
+		return false
+	}
+	let obs = DecodeObs(obsBytes) catch {
+	case BadTable:
+		return false
+	}
+	if obs != so.obs {
+		return false
+	}
+	for fn in so.fns {
+		let (si, ok) = objfmt.MachOSymbolIndex(d, fn.sym)
+		if !ok {
+			return false
+		}
+		let base = d.SymValues[int(si)]
+		for off in 0..fn.size {
+			let (row, has) = RowAt(lines, base+uint64(off))
+			let want = samplePosAt(fn, off)
+			if !has || lines.Line[row] != fn.posLine[want] || lines.Col[row] != fn.posCol[want] || lines.File[row] != fn.file {
+				return false
+			}
+			let (cfa, hasCfa) = CfaAt(frames, base+uint64(off), sampleFp(fn))
+			if !hasCfa || cfa != sampleCfa(fn, off) {
+				return false
+			}
+		}
+	}
+	true
+}

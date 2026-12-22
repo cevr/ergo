@@ -1,0 +1,150 @@
+// Package externs reads an ExternsFile's text (native.externs at a
+// module root, docs/specs/native-backend/std-externs.md): the one parser
+// of its shapes, which compiler/nativert's ParseRows (the native route's
+// table) and compiler/check/load's ExternRows (the evaluator's) both map.
+
+import strings
+
+// File is the name of the table of extern rows a module root may hold.
+let File = "native.externs"
+
+// SymbolPrefix starts every symbol a c row or an acquire column names:
+// the runtime's (compiler/nativert), resolved by the link with its
+// objects.
+let SymbolPrefix = "ergo_"
+
+// Row is one row of an ExternsFile: the extern it is about, PATH.NAME
+// split at its last dot (Path the Go package path, Name the function),
+// and its shape.
+type Row { Path string, Name string, Shape Shape }
+
+// Shape is what a row says of its extern: a c row, a t row or an Ergo
+// row.
+type Shape = CRow | TRow | ErgoRow
+
+// CRow is "PATH.NAME, c, SYMBOL, PARAMS, RESULTS": the runtime symbol and
+// its parameter and result types in the IR's spelling.
+type CRow { Symbol string, Params []string, Results []string }
+
+// TRow is "PATH.NAME, t, KIND": the runtime type's kind.
+type TRow { Kind string }
+
+// ErgoRow is "PATH.NAME, PACKAGE, FUNCTION" with an optional fourth
+// column "acquire SYMBOL" (Acquire the symbol, else empty): the function
+// of the std package that is the extern's body.
+type ErgoRow { Package string, Function string, Acquire string }
+
+// Malformed is a line of an ExternsFile that is none of its shapes: its
+// number, from one, and why.
+type Malformed { Line int, Why string }
+
+// Parse is the rows of an ExternsFile's text, tab-separated, one a line;
+// an empty line and a line starting '#' (a comment) are none. The first
+// line that is no shape refuses the text.
+func Parse(text string) []Row fails Malformed {
+	let mut out = []Row{}
+	for i, line in strings.Split(text, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let cols = strings.Split(line, "\t")
+		let dot = strings.LastIndex(cols[0], ".")
+		if dot <= 0 || cols.Len() < 3 {
+			return Malformed{Line: i + 1, Why: "want PATH.NAME and two or four more columns"}
+		}
+		let path = cols[0][0:dot]
+		let name = cols[0][dot+1 : cols[0].Len()]
+		if cols[1] == "c" {
+			if cols.Len() != 5 || !strings.HasPrefix(cols[2], SymbolPrefix) {
+				return Malformed{Line: i + 1, Why: "a c row is PATH.NAME, c, a symbol starting \(SymbolPrefix), params, results"}
+			}
+			out = out.Append(Row{Path: path, Name: name, Shape: CRow{Symbol: cols[2], Params: rowsTypeList(cols[3]), Results: rowsTypeList(cols[4])}})
+		} else if cols[1] == "t" {
+			if cols.Len() != 3 {
+				return Malformed{Line: i + 1, Why: "a t row is PATH.NAME, t, the runtime type's kind"}
+			}
+			out = out.Append(Row{Path: path, Name: name, Shape: TRow{Kind: cols[2]}})
+		} else {
+			let mut acquire = ""
+			if cols.Len() == 4 && strings.HasPrefix(cols[3], "acquire "+SymbolPrefix) {
+				acquire = cols[3][8:cols[3].Len()]
+			} else if cols.Len() != 3 {
+				return Malformed{Line: i + 1, Why: "an Ergo row is PATH.NAME, the package, the function and an optional \"acquire SYMBOL\""}
+			}
+			out = out.Append(Row{Path: path, Name: name, Shape: ErgoRow{Package: cols[1], Function: cols[2], Acquire: acquire}})
+		}
+	}
+	out
+}
+
+func rowsTypeList(s string) []string {
+	if s == "" { []string{} } else { strings.Split(s, ",") }
+}
+
+// rowsLine is the line of a drawn table at index i of kind k (0 a c row,
+// 1 a t row, 2 an Ergo row, 3 one with an acquire column, 4 a comment),
+// or a malformed line of that kind when broken.
+func rowsLine(i int, k uint32, broken bool) string {
+	let ext = "p/q\(i).F\(i)"
+	if k == 0 {
+		if broken { "\(ext)\tc\tergo_s\(i)\tint,h" } else { "\(ext)\tc\tergo_s\(i)\tint,h\t" }
+	} else if k == 1 {
+		if broken { "\(ext)\tt\tcell\tmore" } else { "\(ext)\tt\tcell" }
+	} else if k == 2 {
+		if broken { "\(ext)\tpk\(i)\tfn\(i)\ta\tb" } else { "\(ext)\tpk\(i)\tfn\(i)" }
+	} else if k == 3 {
+		if broken { "\(ext)\tpk\(i)\tfn\(i)\tacquire close" } else { "\(ext)\tpk\(i)\tfn\(i)\tacquire ergo_close" }
+	} else {
+		if broken { "nodot\tpk\tfn" } else { "# note \(i)" }
+	}
+}
+
+// rowsShapeOk is whether r is the row rowsLine writes at index i of kind
+// k, unbroken.
+func rowsShapeOk(r Row, i int, k uint32) bool {
+	if r.Path != "p/q\(i)" || r.Name != "F\(i)" {
+		return false
+	}
+	match r.Shape {
+	case CRow as c:
+		k == 0 && c.Symbol == "ergo_s\(i)" && c.Params.Len() == 2 && c.Params[0] == "int" && c.Params[1] == "h" && c.Results.Len() == 0
+	case TRow as t:
+		k == 1 && t.Kind == "cell"
+	case ErgoRow as e:
+		e.Package == "pk\(i)" && e.Function == "fn\(i)" && (k == 2 && e.Acquire == "" || k == 3 && e.Acquire == "ergo_close")
+	}
+}
+
+// A drawn table of c, t, Ergo, acquire and comment lines parses to each
+// row in its shape, in order, comments dropped; one malformed line among
+// them (of any kind) refuses the table with that line's number.
+// Mutant: nativeabi-externs-acquire-keeps-its-word.
+// Mutant: nativeabi-externs-line-counts-from-zero.
+law ParseKeepsEachShapeAndRefusesTheMalformedLine(seed uint32, n uint8, bad uint8) {
+	let count = int(n % 10)
+	let at = int(bad % 12)
+	let mut text = "# drawn\n"
+	let mut kept = []int{}
+	let mut kinds = []uint32{}
+	for i in 0..count {
+		let k = (seed >> uint32(i*3%30)) % 5
+		kinds = kinds.Append(k)
+		if k != 4 {
+			kept = kept.Append(i)
+		}
+		text = text + rowsLine(i, k, i == at) + "\n"
+	}
+	let rows = Parse(text) catch {
+	case Malformed as m:
+		return at < count && m.Line == at+2
+	}
+	if at < count || rows.Len() != kept.Len() {
+		return false
+	}
+	for j, r in rows {
+		if !rowsShapeOk(r, kept[j], kinds[kept[j]]) {
+			return false
+		}
+	}
+	true
+}

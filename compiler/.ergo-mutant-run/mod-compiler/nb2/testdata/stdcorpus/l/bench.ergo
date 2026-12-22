@@ -1,0 +1,109 @@
+// bench: std/bench/stats decides a benchmark's verdict from paired
+// counters: the exact, counted and timed kinds at planned and fixed looks,
+// the Change bound and NoWorseThan margin, refusals for too few, too many
+// and non-finite pairs and for an unstable exact counter, and the interval
+// statistics behind a verdict.
+import bench
+import math
+import option
+
+func x1000(x float64) int { int(math.Round(x * 1000.0)) }
+
+func of(d bench.Difference) string {
+	"n=\(d.Pairs),log=\(if d.Log { "1" } else { "0" }),est=\(x1000(d.Estimate)),lo=\(x1000(d.Low)),hi=\(x1000(d.High)),cov=\(x1000(d.Coverage)),p=\(x1000(d.P))"
+}
+
+func why(w bench.Refusal) string {
+	match w {
+	case bench.NoCounter:
+		return "nocounter"
+	case bench.Multiplexed:
+		return "multiplexed"
+	case bench.RunIncomplete:
+		return "incomplete"
+	case bench.NotEquivalent:
+		return "notequiv"
+	case bench.CounterUnstable:
+		return "unstable"
+	case bench.NoMetric:
+		return "nometric"
+	case bench.FewPairs as f:
+		return "few:\(f.Pairs)"
+	case bench.TooManyPairs as t:
+		return "many:\(t.Pairs)"
+	case bench.NotFinite as n:
+		return "notfinite:\(n.Pair)"
+	case bench.SharedRunner:
+		return "shared"
+	}
+}
+
+func verdict(v bench.Verdict) string {
+	match v {
+	case bench.Better as b:
+		return "better " + of(b.Of)
+	case bench.Worse as w:
+		return "worse " + of(w.Of)
+	case bench.Same as s:
+		return "same " + of(s.Of)
+	case bench.NoWorse as s:
+		return "noworse " + of(s.Of)
+	case bench.Unclear as u:
+		let need = match u.Needed {
+		case option.Some as n:
+			"\(n.Value)"
+		case option.None:
+			"-"
+		}
+		return "unclear " + of(u.Of) + " need=" + need
+	case bench.Underpowered as u:
+		return "under " + of(u.Of) + " need=\(u.Needed)"
+	case bench.Refused as r:
+		return "refused " + why(r.Why)
+	}
+}
+
+func pairs(n int, base float64, head float64) []bench.Pair {
+	let mut out = []bench.Pair{}
+	for i in 0..n {
+		out = out.Append(bench.Pair{Base: base + float64(i), Head: head + float64(i)})
+	}
+	out
+}
+
+func Main(argc int) string {
+	let mut out = "m:\(bench.MinPairs()):\(bench.MaxPairs()):\(bench.PairsFor(0.95)):\(bench.Quantile(0.95)):\(x1000(bench.Level(bench.Planned))):\(x1000(bench.Level(bench.Fixed{8})))\n"
+	let mut looks = ""
+	for n in bench.Looks(bench.Planned) {
+		looks = looks + "\(n):\(if bench.IsLook(bench.Planned, n) { "1" } else { "0" }):"
+	}
+	out = out + "looks:" + looks + "\(if bench.IsLook(bench.Planned, 8) { "1" } else { "0" })\(if bench.IsLook(bench.Fixed{8}, 9) { "0" } else { "1" })\n"
+	let change = bench.Change{0.02}
+	let noworse = bench.NoWorseThan{0.05}
+	out = out + "few " + verdict(bench.Decide([]bench.Pair{}, bench.Counted, change, 0.95))
+	out = out + "\nmany " + verdict(bench.Decide(pairs(401, 1.0, 1.0), bench.Timed, change, 0.95))
+	let mut nan = pairs(6, 1.0, 1.0)
+	nan[2] = bench.Pair{Base: math.NaN(), Head: 1.0}
+	out = out + "\nnan " + verdict(bench.Decide(nan, bench.Counted, change, 0.95))
+	out = out + "\nbetter " + verdict(bench.Decide(pairs(10, 100.0, 90.0), bench.Counted, change, 0.95))
+	out = out + "\nworse " + verdict(bench.Decide(pairs(10, 90.0, 100.0), bench.Counted, change, 0.95))
+	out = out + "\nsame " + verdict(bench.Decide(pairs(10, 100.0, 100.0), bench.Timed, change, 0.95))
+	out = out + "\nnoworse " + verdict(bench.Decide(pairs(10, 100.0, 101.0), bench.Counted, noworse, 0.95))
+	out = out + "\nunclear " + verdict(bench.Decide(pairs(10, 100.0, 120.0), bench.Counted, change, 0.999999))
+	out = out + "\nexact " + verdict(bench.Decide([]bench.Pair{bench.Pair{Base: 100.0, Head: 100.0}, bench.Pair{Base: 100.0, Head: 100.0}}, bench.Exact, change, 0.95))
+	out = out + "\nexactmove " + verdict(bench.Decide([]bench.Pair{bench.Pair{Base: 100.0, Head: 80.0}}, bench.Exact, change, 0.95))
+	out = out + "\nunstable " + verdict(bench.Decide([]bench.Pair{bench.Pair{Base: 100.0, Head: 80.0}, bench.Pair{Base: 100.0, Head: 70.0}}, bench.Exact, change, 0.95))
+	out = out + "\nlog " + verdict(bench.Decide(pairs(10, 100.0, 50.0), bench.Timed, change, 0.95))
+	out = out + "\n"
+	let ds = []float64{1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 9.0, 10.0, 11.0}
+	out = out + "med:\(x1000(bench.Median(ds))):\(x1000(bench.Spread(ds))):\(x1000(bench.SignedRankP(ds)))\n"
+	let e = bench.HodgesLehmann(ds, 0.95)
+	out = out + "hl:\(x1000(e.Center)):\(x1000(e.Low)):\(x1000(e.High)):\(x1000(e.Coverage))\n"
+	let holm = bench.Holm([]float64{0.01, 0.04, 0.03, 0.5, 0.2}, 0.05)
+	let mut kept = ""
+	for b in holm {
+		kept = kept + if b { "1" } else { "0" }
+	}
+	out = out + "holm:" + kept + ":\(x1000(bench.Median([]float64{})))\n"
+	"\(argc):" + out
+}

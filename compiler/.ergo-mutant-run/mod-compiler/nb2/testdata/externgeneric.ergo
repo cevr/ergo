@@ -1,0 +1,19 @@
+// externgeneric: a generic extern whose native row is a generic Ergo body
+// (slices.Sort to sortBody[T], SortFunc to sortFuncBody[T]) lowers that
+// body at the extern's type arguments.
+import slices
+
+type pair { k int, v string }
+
+func byK(a pair, b pair) int { a.k - b.k }
+
+func Main(argc int) int {
+	let xs = slices.Sort([]int{5, argc, 9, 2, 7})
+	let ps = slices.SortStableFunc([]pair{pair{k: 3, v: "c"}, pair{k: argc, v: "a"}, pair{k: 3, v: "b"}}, byK)
+	let ws = slices.Sort([]string{"pear", "fig", "apple"})
+	let mut n = 0
+	for x in xs {
+		n = n*10 + x
+	}
+	n*100 + ps[0].k*10 + ps[2].v.Len() + ws[0].Len()
+}

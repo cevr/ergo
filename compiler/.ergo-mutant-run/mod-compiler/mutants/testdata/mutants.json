@@ -1,0 +1,367 @@
+{
+  "about": "Pure-Ergo mutant anchor, derived generator, planner, and verdict reporter (DoD floor).",
+  "mutants": [
+    {
+      "name": "selfhost-mutants-store-reset-ints",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/store.ergo",
+      "decl": "ResetScratch",
+      "from": "\tdense.Cut(&s.Ints, 0)\n",
+      "to": "\tdense.Cut(&s.Ints, dense.Mark(s.Ints))\n",
+      "rule": "ResetScratch must truncate scratch int stack cursor back to zero",
+      "killers": ["compiler/mutants:law:StoreScratchPreservesOrder"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:StoreScratchPreservesOrder"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-checktext-blank-gap",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/checktext.ergo",
+      "decl": "hasBlankLineBetween",
+      "from": "\t\t\tif nl >= 2 {\n\t\t\t\treturn true\n\t\t\t}\n",
+      "to": "\t\t\tif nl >= 1 {\n\t\t\t\treturn true\n\t\t\t}\n",
+      "rule": "Only two or more newlines create a blank-line gap separator in CheckText",
+      "killers": ["compiler/mutants:law:CheckTextSeparatesBlankLines"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:CheckTextSeparatesBlankLines"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-anchor-3way-parse",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/anchor.ergo",
+      "decl": "verifyAppliedOutcome",
+      "from": "\t\tif p.Failed {\n\t\t\treturn AnchorConflict{Reason: \"mutated .ergo syntax error: \\(p.Message)\"}\n\t\t}\n",
+      "to": "\t\tif !p.Failed {\n\t\t\treturn AnchorConflict{Reason: \"mutated .ergo syntax error: \\(p.Message)\"}\n\t\t}\n",
+      "rule": "3-way anchor verification must reject parse failures on mutated .ergo output",
+      "killers": ["compiler/mutants:TestGoAndErgoDeclExtractionAnd3Way"],
+      "anchor": {
+        "tests": ["compiler/mutants:TestGoAndErgoDeclExtractionAnd3Way"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-anchor-go-recv",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/anchor.ergo",
+      "decl": "extractGoReceiverType",
+      "from": "\tlet brk = strings.IndexByte(recv, '[')\n",
+      "to": "\tlet brk = -1\n",
+      "rule": "Go receiver type extraction must strip generic type arguments before whitespace splitting",
+      "killers": ["compiler/mutants:TestGoAndErgoDeclExtractionAnd3Way"],
+      "anchor": {
+        "tests": ["compiler/mutants:TestGoAndErgoDeclExtractionAnd3Way"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-ledger-unknown-field",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/ledger.ergo",
+      "decl": "ParseLedger",
+      "from": "\t\t} else {\n\t\t\treturn UnknownField{Path: \"$\", Field: k}\n\t\t}\n",
+      "to": "\t\t} else {\n\t\t\tlet _ = k\n\t\t}\n",
+      "rule": "Strict ledger parsing must refuse unrecognized JSON root keys",
+      "killers": ["compiler/mutants:law:LedgerRejectsUnknownField"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:LedgerRejectsUnknownField"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-ledger-duplicate-row",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/ledger.ergo",
+      "decl": "validateLedger",
+      "from": "\t\tif isSomeOpt(dense.FindText(seenRows, r.Name)) {\n\t\t\treturn DuplicateRow{Name: r.Name}\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\treturn DuplicateRow{Name: r.Name}\n\t\t}\n",
+      "rule": "Ledger validation must reject duplicate mutant row names",
+      "killers": ["compiler/mutants:TestParseAndValidateMutantsJSON"],
+      "anchor": {
+        "tests": ["compiler/mutants:TestParseAndValidateMutantsJSON"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-derive-cmp-swap",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/derive.ergo",
+      "decl": "swapBinaryOp",
+      "from": "\tif tk == syntax.Lss {\n\t\treturn \"<=\"\n\t}\n",
+      "to": "\tif tk == syntax.Lss {\n\t\treturn \"\"\n\t}\n",
+      "rule": "cmp-swap derived operator must mutate less-than comparisons to <=",
+      "killers": ["compiler/mutants:TestDeriveOperatorsDuplicatesAndStrict"],
+      "anchor": {
+        "tests": ["compiler/mutants:TestDeriveOperatorsDuplicatesAndStrict"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-derive-strict-law",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/derive.ergo",
+      "decl": "CheckDerivedStrict",
+      "from": "\t\tif strings.HasPrefix(d.Decl, \"law:\") && !isSomeStrID(dense.FindText(killed, d.ID)) {\n",
+      "to": "\t\tif false && strings.HasPrefix(d.Decl, \"law:\") && !isSomeStrID(dense.FindText(killed, d.ID)) {\n",
+      "rule": "Derived strict check must report surviving derived mutants inside law declarations",
+      "killers": ["compiler/mutants:law:StrictRefusesSurvivingLaw"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:StrictRefusesSurvivingLaw"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-plan-test-prefix",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "ParseKillerSpec",
+      "from": "\tif strings.HasPrefix(rest, \"test:\") {\n\t\treturn KillerFormatError{Raw: raw, Reason: \"omit test: prefix; write DIR:TestName\"}\n\t}\n",
+      "to": "\tif false {\n\t\treturn KillerFormatError{Raw: raw, Reason: \"omit test: prefix; write DIR:TestName\"}\n\t}\n",
+      "rule": "Killer parser must reject explicit DIR:test:Name prefixes",
+      "killers": ["compiler/mutants:TestPlannerGroupingAndKillerResolution"],
+      "anchor": {
+        "tests": ["compiler/mutants:TestPlannerGroupingAndKillerResolution"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-plan-test-before-law",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "ReachingObligations",
+      "from": "\t\tif a.kind != b.kind {\n\t\t\treturn if a.kind < b.kind { -1 } else { 1 }\n\t\t}\n",
+      "to": "\t\tif a.kind != b.kind {\n\t\t\treturn if a.kind > b.kind { -1 } else { 1 }\n\t\t}\n",
+      "rule": "ReachingObligations must schedule tests before laws",
+      "killers": ["compiler/mutants:law:PlanOrderTestsBeforeLaws"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:PlanOrderTestsBeforeLaws"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-report-timeout-unjudged",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/report.ergo",
+      "decl": "JudgeEvaluation",
+      "from": "\t\t\t\tunjudgedWhy = if a.TimedOut { \"timeout\" } else { a.Why }\n\t\t\t}\n\t\t\tcontinue\n",
+      "to": "\t\t\t\tunjudgedWhy = if a.TimedOut { \"timeout\" } else { a.Why }\n\t\t\t}\n",
+      "rule": "Timed-out obligation attempts must never count as mutant kills",
+      "killers": ["compiler/mutants:law:TimeoutNeverCountsAsKill"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:TimeoutNeverCountsAsKill"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-report-unique-singleton",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/report.ergo",
+      "decl": "JudgeEvaluation",
+      "from": "\t\tlet uniq = if actual.Len() == 1 { actual[0] } else { \"\" }\n",
+      "to": "\t\tlet uniq = actual[0]\n",
+      "rule": "UniqueKiller must only be recorded when a single killer caught the mutant",
+      "killers": ["compiler/mutants:law:UniqueKillerCountsSingletonsOnly"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:UniqueKillerCountsSingletonsOnly"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-report-strict-ok",
+      "origin": "selfhost-mutants",
+      "file": "compiler/mutants/report.ergo",
+      "decl": "AggregateReport",
+      "from": "\t\thandSurvived == 0 && handInvalid == 0 && handUnjudged == 0 && dSurvived == 0 && dLawSurvived == 0 && dInvalid == 0 && dUnjudged == 0\n",
+      "to": "\t\thandSurvived == 0 && handInvalid == 0 && handUnjudged == 0 && dLawSurvived == 0 && dInvalid == 0 && dUnjudged == 0\n",
+      "rule": "Strict report mode must fail when any non-law derived mutant survives",
+      "killers": ["compiler/mutants:law:StrictRejectsAnyDerivedSurvivor"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:StrictRejectsAnyDerivedSurvivor"]
+      }
+    },
+    {
+      "name": "selfhost-mutants-make-killer-missing",
+      "origin": "wf10 MUTANTS-MAKE-KILLER",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "ResolveKillers",
+      "from": "\t\tif parsed.Kind == OblKindMake {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A make:DIR:TARGET killer is the make tool's, not a package obligation: it resolves as written, as scripts/mutants runs it.",
+      "killers": ["compiler/mutants:TestPlannerGroupingAndKillerResolution"]
+    },
+    {
+      "name": "selfhost-mutants-hangs-dropped",
+      "origin": "wf10 MUTANTS-MAKE-KILLER",
+      "file": "compiler/mutants/ledger.ergo",
+      "decl": "encodeMutantRow",
+      "from": "\tif r.Hangs != \"\" {\n\t\tt.Key(\"hangs\")\n",
+      "to": "\tif false {\n\t\tt.Key(\"hangs\")\n",
+      "rule": "A row's hangs (scripts/mutants Mutant.Hangs) survives a round trip of the ledger.",
+      "killers": ["compiler/mutants:law:LedgerRoundTripPreservesRows"]
+    },
+    {
+      "name": "mutants-derive-conform-drop-stmt-catch-arm",
+      "origin": "wf10 V-MUTANTS-DERIVER-CONFORMANCE",
+      "file": "compiler/mutants/derive.ergo",
+      "decl": "visitCatchArm",
+      "from": "\t\temitDropStmt(ctx, st, isLast && valueTail, false)\n\t\tvisitStmt(ctx, st, isLast && valueTail, false)\n",
+      "to": "\t\tlet _ = isLast && valueTail\n\t\tvisitStmt(ctx, st, isLast && valueTail, false)\n",
+      "rule": "drop-stmt visits catch arm bodies (dropping AssignStmt and non-tail ExprStmt), matching internal/stage0/mutantderive.",
+      "killers": ["compiler/mutants:TestDropStmtCoversVoidTailCaseAndCatchArms"],
+      "anchor": {
+        "tests": ["compiler/mutants:TestDropStmtCoversVoidTailCaseAndCatchArms"]
+      }
+    },
+    {
+      "name": "mutants-derive-conform-return-zero-whole-body",
+      "origin": "wf10 V-MUTANTS-DERIVER-CONFORMANCE",
+      "file": "compiler/mutants/derive.ergo",
+      "decl": "collectReturnZero",
+      "from": "\tif ctx.normalRetCount == 0 {\n\t\tlet repl = \"{}\"\n",
+      "to": "\tif false && ctx.normalRetCount == 0 {\n\t\tlet repl = \"{}\"\n",
+      "rule": "return-zero replaces the whole function body with {} for zero-result functions (and {<zero>} for 1-result functions), matching internal/stage0/mutantderive.",
+      "killers": ["compiler/mutants:TestReturnZeroReplacesWholeBody"],
+      "anchor": {
+        "tests": ["compiler/mutants:TestReturnZeroReplacesWholeBody"]
+      }
+    },
+    {
+      "name": "mutants-derive-conform-drop-fails-returned-skip",
+      "origin": "wf10 V-MUTANTS-DERIVER-CONFORMANCE",
+      "file": "compiler/mutants/derive.ergo",
+      "decl": "DeriveFiles",
+      "from": "\t\tif hasNewDiag(mutChecked.k.Parsed, baseChecked.diagKeys, mutChecked.diagKeys) {\n",
+      "to": "\t\tif false && hasNewDiag(mutChecked.k.Parsed, baseChecked.diagKeys, mutChecked.diagKeys) {\n",
+      "rule": "drop-fails keeps a failure type the body returns: the recheck of each candidate is the one place that decides, as a drop of a returned type adds a diagnostic, matching internal/stage0/mutantderive.",
+      "killers": ["compiler/mutants:TestDropFailsDropsOnlyUnreturnedErrors"],
+      "anchor": {
+        "tests": ["compiler/mutants:TestDropFailsDropsOnlyUnreturnedErrors"]
+      }
+    },
+    {
+      "name": "mutants-shared-cmds-redeclare-allowed",
+      "origin": "mutants-shared-commands-table-merge-ergo-twin",
+      "file": "compiler/mutants/shared_cmds.ergo",
+      "decl": "MergeSharedCommands",
+      "from": "\t\t\tif c.Name == s.Name {\n",
+      "to": "\t\t\tif false && c.Name == s.Name {\n",
+      "rule": "MergeSharedCommands refuses a ledger that redeclares a shared command (scripts/mutants readLedger)",
+      "killers": ["compiler/mutants:law:SharedCommandsMergeRejectRedeclareAndStrip"]
+    },
+    {
+      "name": "mutants-shared-cmds-strip-drops-local",
+      "origin": "mutants-shared-commands-table-merge-ergo-twin",
+      "file": "compiler/mutants/shared_cmds.ergo",
+      "decl": "StripSharedCommands",
+      "from": "\t\tif !sharedHasName(shared, c.Name) {\n",
+      "to": "\t\tif sharedHasName(shared, c.Name) {\n",
+      "rule": "StripSharedCommands keeps the ledger's own commands and removes only shared names (scripts/mutants writeLedger)",
+      "killers": ["compiler/mutants:law:SharedCommandsMergeRejectRedeclareAndStrip"]
+    },
+    {
+      "name": "mutants-shared-cmds-colon-name-allowed",
+      "origin": "mutants-shared-commands-table-merge-ergo-twin",
+      "file": "compiler/mutants/shared_cmds.ergo",
+      "decl": "ParseSharedCommands",
+      "from": "\t\tif c.Name == \"\" || strings.IndexAny(c.Name, \" \\t\\n:\") >= 0 {\n",
+      "to": "\t\tif c.Name == \"\" || strings.IndexAny(c.Name, \" \\t\\n\") >= 0 {\n",
+      "rule": "ParseSharedCommands rejects a shared command name holding a colon (scripts/mutants loadSharedCommands)",
+      "killers": ["compiler/mutants:law:SharedCommandsMergeRejectRedeclareAndStrip"]
+    },
+    {
+      "name": "mutants-ledger-schema-anchor-file-key",
+      "origin": "mutants-ledger-schema-matches-scripts-mutants",
+      "file": "compiler/mutants/ledger.ergo",
+      "decl": "parseAnchorSpec",
+      "from": "\t\tif k == \"file\" {\n",
+      "to": "\t\tif k == \"text\" {\n",
+      "rule": "ParseLedger reads anchor.file into AnchorSpec.File (scripts/mutants Anchor.File)",
+      "killers": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"]
+      }
+    },
+    {
+      "name": "mutants-ledger-schema-regenerate-argv-key",
+      "origin": "mutants-ledger-schema-matches-scripts-mutants",
+      "file": "compiler/mutants/ledger.ergo",
+      "decl": "parseRegenerateSpec",
+      "from": "\t\t} else if k == \"argv\" {\n",
+      "to": "\t\t} else if k == \"argvs\" {\n",
+      "rule": "ParseLedger reads regenerate.argv into RegenerateSpec.Argv (scripts/mutants Regenerate.Argv)",
+      "killers": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"]
+      }
+    },
+    {
+      "name": "mutants-ledger-schema-refused-reason-encoded",
+      "origin": "mutants-ledger-schema-matches-scripts-mutants",
+      "file": "compiler/mutants/ledger.ergo",
+      "decl": "encodeMutantRow",
+      "from": "\t\tt.String(r.Refused)\n",
+      "to": "\t\tt.String(\"\")\n",
+      "rule": "EncodeLedger emits the Refused reason text, not an empty string (scripts/mutants Mutant.Refused)",
+      "killers": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:LedgerSchemaMatchesGoAnchorRegenAndRefused"]
+      }
+    },
+    {
+      "name": "mutants-plan-killer-outside-module-accepted",
+      "origin": "mutants-ergo-runs-a-killer-in-the-killers-package-p1",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "ResolveKillerInModule",
+      "from": "\tif strings.HasPrefix(pkg, root+\"/\") {\n",
+      "to": "\tif strings.HasPrefix(pkg, root) {\n",
+      "rule": "ResolveKillerInModule refuses a killer whose package only shares the module root as a name prefix (compilerx for compiler): the subpackage test needs the slash",
+      "killers": ["compiler/mutants:law:ResolveKillerInModuleMapsSameSiblingAndOutsidePackages"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:ResolveKillerInModuleMapsSameSiblingAndOutsidePackages"]
+      }
+    },
+    {
+      "name": "mutants-check-touched-filter-keeps-all",
+      "origin": "wf10 MUTANTS-ERGO-CHECK-TOUCHED-JUDGES-ROWS-OF-CHANGED-FILES",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "FilterTouchedPlan",
+      "from": "\t\t\tif changed.Get(it.File) != (option.Some[bool]{Value: true}) {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "to": "\t\t\tif false {\n\t\t\t\tcontinue\n\t\t\t}\n",
+      "rule": "--check-touched keeps only the rows whose file changed since BASE, so an untouched row's killer is never run and a kept row without a killer fails the run.",
+      "killers": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"],
+      "anchor": {
+        "tests": ["compiler/cmd/ergo:law:MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles"]
+      }
+    },
+    {
+      "name": "mutants-report-unjudged-killer-skipped",
+      "origin": "wf10 MUTANTS-ERGO-JUDGES-EXAMPLES-KILLERS-BY-RECORDED-CASES",
+      "file": "compiler/mutants/report.ergo",
+      "decl": "JudgeEvaluation",
+      "from": "\tif strings.HasPrefix(ev.SkippedReason, \"unjudged:\") {\n",
+      "to": "\tif false {\n",
+      "rule": "a row whose killer says unjudged: is unjudged and fails the run (exit 1), never a skipped row that passes.",
+      "killers": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"],
+      "anchor": {
+        "tests": ["compiler/cmd/ergo:law:MutantExamplesKillerRunsTheRecordedCases"]
+      }
+    },
+    {
+      "name": "mutants-anchor-law-test-decl-names",
+      "origin": "mutants-ergo-anchor-names-a-law-and-a-test-as-the-go-anchor-does",
+      "file": "compiler/mutants/anchor.ergo",
+      "decl": "ergoDeclsAST",
+      "from": "\t\t\t\tname = base + \"#law\"\n",
+      "to": "\t\t\t\tname = \"law:\" + base\n",
+      "rule": "Law declarations are named Name#law and test declarations Name#test, as the Go anchor names them.",
+      "killers": ["compiler/mutants:law:LawAndTestDeclNamesAgreeWithLocate"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:LawAndTestDeclNamesAgreeWithLocate"]
+      }
+    },
+    {
+      "name": "mutants-explored-drops-flags",
+      "origin": "mutant-judge-runs-a-row-under-its-schedule-search",
+      "file": "compiler/mutants/explored.ergo",
+      "decl": "ExploredArgs",
+      "from": "\tfor f in l.Flags {\n",
+      "to": "\tfor f in l.Flags[0:0] {\n",
+      "rule": "A planned search passes its explored line's flags (dfs --preempt 1, pct --seed 1): without them the search is not the one the explored file names.",
+      "killers": ["compiler/mutants:law:ExploredKillerRunsUnderItsSearch"],
+      "anchor": {
+        "tests": ["compiler/mutants:law:ExploredKillerRunsUnderItsSearch"]
+      }
+    }
+  ]
+}

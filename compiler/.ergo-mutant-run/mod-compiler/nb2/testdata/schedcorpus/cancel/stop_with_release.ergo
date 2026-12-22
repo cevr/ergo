@@ -1,0 +1,42 @@
+// stop_with_release: docs/spec/runtime.md, I2 rule 3: the scope of a with ends on a stop, and its
+// release (a checked Close body) runs masked to the end.
+// The worker acquires a Tape in a with, uses it once, then waits to be stopped; the stop ends the
+// block, the with releases the Tape, and both of Close's marks are in the log after Stop returns.
+import core
+import queue
+import sync
+import task
+
+// Sink is the capability the with provides: a place that takes one text.
+type Sink { Put(s string) }
+
+// Tape is Sink's provider and a resource: the with builds it, so the with releases it.
+type Tape { log sync.Ref[string] } implements Sink, core.Closer
+
+// Put is Sink's one operation.
+func Put(t Tape, s string) { t.log.Update(func(x string) string { x + s }) }
+
+// Close is Tape's release, written in two steps so the log says whether a stop cut it short.
+func Close(t Tape) {
+	t.log.Update(func(x string) string { x + "<" })
+	t.log.Update(func(x string) string { x + ">" })
+}
+
+// work builds the provider inside a with and waits inside the block, so the stop ends the block.
+func work(log sync.Ref[string], gate sync.Latch, ready queue.Queue[bool]) {
+	with context { Sink: Tape{log} } {
+		Sink.Put("s")
+		ready.Push(true) catch { case queue.Closed: }
+		sync.Await(gate)
+	}
+}
+
+func Main(argc int) string {
+	let log = sync.NewRef[string]("")
+	let gate = sync.NewLatch()
+	let ready = queue.New[bool](0)
+	let worker = task.Go() { work(log, gate, ready) }
+	let _ = ready.Pop() catch { case queue.Closed: false }
+	worker.Stop()
+	"\(log.Get())\n"
+}

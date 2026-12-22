@@ -1,0 +1,125 @@
+{
+  "about": "compiler/wayfinder: the canonical snapshot JSON form and list helpers, the Ergo twin of cmd/wayfinder/canonical.go.",
+  "mutants": [
+    {
+      "name": "wayfinder-canonical-keys-unsorted",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P1",
+      "file": "compiler/wayfinder/canonical.ergo",
+      "decl": "writeObject",
+      "from": "\tlet ordered = if sortKeys { sortFields(fields) } else { fields }",
+      "to": "\tlet ordered = if false { sortFields(fields) } else { fields }",
+      "rule": "sorted snapshot objects sort their keys stably, and insertion-order objects keep their order.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderCanonicalJsonLaw"
+      ]
+    },
+    {
+      "name": "wayfinder-canonical-control-unescaped",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P1",
+      "file": "compiler/wayfinder/canonical.ergo",
+      "decl": "writeString",
+      "from": "\t\t} else if r < rune(0x20) {",
+      "to": "\t\t} else if false {",
+      "rule": "strings escape every control code below 0x20 as JSON requires.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderCanonicalJsonLaw"
+      ]
+    },
+    {
+      "name": "wayfinder-snapshot-extra-key-accepted",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P2",
+      "file": "compiler/wayfinder/snapshot.ergo",
+      "decl": "SchemaErrors",
+      "from": "\tif topKeysBad {",
+      "to": "\tif false && topKeysBad {",
+      "rule": "a snapshot whose top-level keys are not exactly the schema keys is rejected, extra keys included.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderSnapshotSchemaLaw"
+      ]
+    },
+    {
+      "name": "wayfinder-snapshot-bad-sha-accepted",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P2",
+      "file": "compiler/wayfinder/snapshot.ergo",
+      "decl": "SchemaErrors",
+      "from": "\t\tif shaBad {",
+      "to": "\t\tif false && shaBad {",
+      "rule": "a bodySha256 that is not a lowercase 64-hex digest is flagged.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderSnapshotSchemaLaw"
+      ]
+    },
+    {
+      "name": "wayfinder-foreign-child-dropped-from-rollup",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P3",
+      "file": "compiler/wayfinder/check.ergo",
+      "decl": "IssueStatus",
+      "from": "\tif checkOpenForeignCount(issue.ForeignChildren) > 0 || checkHasOpenLocalChild(doc, issue.Number) {",
+      "to": "\tif checkHasOpenLocalChild(doc, issue.Number) {",
+      "rule": "An open foreign sub-issue keeps its parent in rollup status and off the frontier.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderCheckAndFrontierLaw"
+      ]
+    },
+    {
+      "name": "wayfinder-frontier-leaks-hitl",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P3",
+      "file": "compiler/wayfinder/check.ergo",
+      "decl": "Frontier",
+      "from": "\t\tif status == \"ready\" || (includeHITL && status == \"hitl\") {",
+      "to": "\t\tif status == \"ready\" || status == \"hitl\" {",
+      "rule": "The default frontier excludes human-in-the-loop tickets unless --all is passed.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderCheckAndFrontierLaw"
+      ]
+    },
+    {
+      "name": "wayfinder-check-skips-map-references",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P3",
+      "file": "compiler/wayfinder/check.ergo",
+      "decl": "CheckDocument",
+      "from": "\t\tif !checkHasIssue(issues, reference) {",
+      "to": "\t\tif false && !checkHasIssue(issues, reference) {",
+      "rule": "check fails when an issue number referenced in the map body is missing from the map.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderCheckAndFrontierLaw"
+      ]
+    },
+    {
+      "name": "wayfinder-check-skips-blocked-by-cycle",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P3",
+      "file": "compiler/wayfinder/check.ergo",
+      "decl": "CheckDocument",
+      "from": "\tif blockedCycle.Len() > 0 {",
+      "to": "\tif false && blockedCycle.Len() > 0 {",
+      "rule": "check reports a cycle in blockedBy edges as a structural error.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderCheckAndFrontierLaw"
+      ]
+    },
+    {
+      "name": "wayfinder-help-omits-a-subcommand",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P4",
+      "file": "compiler/wayfinder/cli.ergo",
+      "decl": "cliHelp",
+      "from": "\tfor i in 0..cliCommandNames.Len() {",
+      "to": "\tfor i in 0..cliCommandNames.Len()-1 {",
+      "rule": "The help names every subcommand the dispatcher accepts.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderCliSnapshotAndHelpLaw"
+      ]
+    },
+    {
+      "name": "wayfinder-cli-drift-ignored",
+      "origin": "W1214D WAYFINDER-SNAPSHOT-CHECK-RUNS-WITHOUT-GO-P4",
+      "file": "compiler/wayfinder/cli.ergo",
+      "decl": "cliRunCheck",
+      "from": "\tlet doc = ParseSnapshot(text) catch {\n\tcase WayfinderError as failure:\n\t\tio.Stderr.Eprintln(\"wayfinder: invalid snapshot \" + path + \": \" + failure.Message)\n\t\treturn 1\n\t}",
+      "to": "\tlet doc = ParseSnapshot(text) catch {\n\tcase WayfinderError as failure:\n\t\tio.Stderr.Eprintln(\"wayfinder: invalid snapshot \" + path + \": \" + failure.Message)\n\t\treturn 0\n\t}",
+      "rule": "check exits 1 when a snapshot's schema or canonical bytes are invalid, not silently accepting the drift.",
+      "killers": [
+        "compiler/wayfinder:law:WayfinderCliSnapshotAndHelpLaw"
+      ]
+    }
+  ]
+}

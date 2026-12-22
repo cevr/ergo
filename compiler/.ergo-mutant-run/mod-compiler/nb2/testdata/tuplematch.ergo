@@ -1,0 +1,99 @@
+// A match whose subject is a tuple literal, lowered element by element
+// (the checker types no tuple literal subject: checker-asks.md ask 11):
+// two and three elements, a nested tuple, unions inside a tuple with field
+// and as patterns, literal patterns and binders, the elements evaluated
+// once, left to right, and a failing element (wf10 NB2-FRONT-CORE r6;
+// task.same, expr.identicalType and eleven more refused "untyped: the
+// checker left a node of kind 48 untyped").
+type Dot {}
+
+type Shape = Dot | Box{w int, h int}
+
+type Bad { at int }
+
+type Log { xs []int }
+
+func area(a Shape, b Shape) int {
+	match (a, b) {
+	case (Dot, Dot):
+		0
+	case (Box{w: w, h: h}, Dot):
+		w * h
+	case (Dot, Box as x):
+		x.w + x.h
+	case (Box as x, Box as y):
+		x.w * y.h
+	}
+}
+
+func three(a int, b bool, c string) int {
+	match (a, b, c) {
+	case (0, true, _):
+		1
+	case (n, false, "x"):
+		n * 10
+	case (_, _, s):
+		s.Len() + 100
+	}
+}
+
+func nested(a int, b int, c int) int {
+	match ((a, b), c) {
+	case ((0, 0), k):
+		k
+	case ((x, 1), _):
+		x + 50
+	case ((_, y), k):
+		y * k
+	}
+}
+
+// note appends k to the log: the elements' order shows in it.
+func note(l mut Log, k int) int {
+	l.xs = l.xs.Append(k)
+	k
+}
+
+func ordered(l mut Log) int {
+	match (note(l, 1), note(l, 2), note(l, 3)) {
+	case (1, 2, 4):
+		-1
+	case (a, b, c):
+		a*100 + b*10 + c
+	}
+}
+
+func even(v int) int fails Bad {
+	if v%2 == 1 {
+		fail Bad{at: v}
+	}
+	v
+}
+
+func checked(a int, b int) int fails Bad {
+	match (try even(a), try even(b)) {
+	case (0, _):
+		0
+	case (x, y):
+		x + y
+	}
+}
+
+func Main(argc int) int {
+	let box = Box{w: 3, h: 4}
+	let mut l = Log{xs: []int{}}
+	let o = ordered(&l)
+	let mut order = 0
+	for x in l.xs {
+		order = order*10 + x
+	}
+	let f1 = checked(2, 4) catch {
+	case Bad as b:
+		1000 * b.at
+	}
+	let f2 = checked(2, 5) catch {
+	case Bad as b:
+		1000 * b.at
+	}
+	area(Dot, Dot) + area(box, Dot) + area(Dot, box)*10 + area(box, Box{w: 1, h: 5})*100 + three(0, true, "q") + three(argc, false, "x") + three(2, true, "abc") + nested(0, 0, 7) + nested(9, 1, 0) + nested(4, 3, 2) + o*1000 + order*10000 + f1 + f2
+}

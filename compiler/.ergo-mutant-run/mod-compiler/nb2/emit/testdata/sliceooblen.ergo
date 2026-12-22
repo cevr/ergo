@@ -1,0 +1,6 @@
+// Adversarial oracle: slice index at exact len.
+func Main(argc int) int {
+	let xs = []int{10, 20}
+	let i = xs.Len() + argc - 1
+	xs[i]
+}

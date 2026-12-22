@@ -1,0 +1,15 @@
+// A Mapped of MapText (wf10 NB2-FRONT-CORE r6, the t row kind mapped):
+// its text, its size in bytes, no physical path, a clone that outlives
+// it, and Close.
+
+import fs
+import strconv
+
+func Main(argc int) string {
+	let m = fs.MapText("héllo \(argc)")
+	let c = fs.Clone(m.Text())
+	let n = m.Size()
+	let p = m.PhysicalPath()
+	m.Close()
+	"\(c) \(strconv.Itoa(n)) [\(p)]\n"
+}

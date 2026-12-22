@@ -1,0 +1,29 @@
+{
+  "about": "compiler/stdcount mutants covering startup-cancelled per-op slope subtraction and Ergo/Go ratio direction.",
+  "mutants": [
+    {
+      "name": "stdcount-slope-keeps-startup-cost",
+      "origin": "wf10 STDCOUNT-RECEIPT-AND-SLOPE-HAVE-ERGO-TWIN",
+      "file": "compiler/stdcount/receipt.ergo",
+      "decl": "ComputePerOpSlope",
+      "from": "\t(countAtN - countAtNQuarter) / denom\n",
+      "to": "\tcountAtN / float64(n)\n",
+      "rule": "ComputePerOpSlope must subtract countAtNQuarter from countAtN and divide by N - N/4 so startup cost cancels.",
+      "killers": [
+        "compiler/stdcount:law:StdCountSlopeLaw"
+      ]
+    },
+    {
+      "name": "stdcount-ergo-go-ratio-inverted",
+      "origin": "wf10 STDCOUNT-RECEIPT-AND-SLOPE-HAVE-ERGO-TWIN",
+      "file": "compiler/stdcount/receipt.ergo",
+      "decl": "formatRatio",
+      "from": "\tstrconv.FormatFloat(ergoInstr/goInstr, 'f', 2) + \"x\"\n",
+      "to": "\tstrconv.FormatFloat(goInstr/ergoInstr, 'f', 2) + \"x\"\n",
+      "rule": "Ergo/Go ratio divides Ergo instructions by Go instructions so values above 1.00x indicate Ergo does more work.",
+      "killers": [
+        "compiler/stdcount:law:StdCountSlopeLaw"
+      ]
+    }
+  ]
+}

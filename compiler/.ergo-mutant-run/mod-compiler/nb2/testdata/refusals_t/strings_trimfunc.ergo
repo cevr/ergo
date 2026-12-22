@@ -1,0 +1,8 @@
+// strings.TrimFunc is a std extern with no native row
+// (std/strings/strings.ergo:53-55); the std extern bump lane
+// T-EXT-PURE-STD-CORPUS owns it.
+import strings
+
+func Main(argc int) string {
+	strings.TrimFunc("  x  ", func(r rune) bool { r == ' ' })
+}

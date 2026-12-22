@@ -1,0 +1,5 @@
+exit 0 |pid true
+home /home/exedev
+cache /home/exedev/.cache
+config /home/exedev/.config
+exe true

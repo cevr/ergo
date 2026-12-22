@@ -1,0 +1,43 @@
+{
+  "header": "sqlite3.h",
+  "header_sha256": "cd7cf6c77d8b8401ed30127cffa46d44b4884e2eaaa4f051abb5f8769ee9417f",
+  "go": {
+    "package": "sqlite3",
+    "import_path": "ergo.local/bind/sqlite3"
+  },
+  "prefixes": {
+    "function": "sqlite3_",
+    "macro": "SQLITE_",
+    "type": "sqlite3_"
+  },
+  "status": {
+    "type": "sqlite3_status",
+    "macro_prefix": "SQLITE_",
+    "success": "SQLITE_OK",
+    "exclude": []
+  },
+  "abi": {
+    "function": "sqlite3_abi_version",
+    "macro": "SQLITE_ABI_VERSION"
+  },
+  "handles": [
+    {
+      "type": "sqlite3",
+      "create": "sqlite3_open",
+      "out": "ppDb",
+      "destroy": "sqlite3_close",
+      "thread": "owner"
+    }
+  ],
+  "autofill": [],
+  "buffers": {
+    "length_names": [],
+    "byte_length_names": ["{name}_len"],
+    "capacity_names": [],
+    "count_names": [],
+    "out_prefix": "out_"
+  },
+  "callbacks": [],
+  "exceptions": [],
+  "skips": []
+}

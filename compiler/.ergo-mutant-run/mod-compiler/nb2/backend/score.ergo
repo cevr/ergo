@@ -1,0 +1,2385 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/check/types
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import fs
+import fstest
+import maps
+import option
+import slices
+import strings
+
+// CauseRow is one grouped refusal cause in a scoreboard: stage ("lower"
+// or "emit"), normalized cause key, owning lane, and how many functions
+// hit it.
+type CauseRow { Stage string, Cause string, Lane string, Count int }
+
+// PkgScore is one package's per-function lowering and emission counts.
+type PkgScore { Path string, Lowered int, Emitted int, Refusals []Refusal }
+
+// Scoreboard is the per-function lowering and native emission count over
+// a checked program, plus every refusal, per-package counts, and the
+// grouped cause table.
+type Scoreboard {
+	Packages       int,
+	Total          int,
+	Lowered        int,
+	Emitted        int,
+	InstTotal      int,
+	InstLowered    int,
+	InstEmitted    int,
+	Refusals       []Refusal,
+	ByPkg          []PkgScore,
+	Causes         []CauseRow,
+	PkgErrors      []string,
+	Uninstantiated []string,
+	Link           LinkSummary,
+	// Reach is what the build closure's lowered functions call beyond the
+	// declarations the closure lists (emptyReach for a wide scoreboard).
+	Reach ReachSummary,
+	// Tier is the build closure on the counted tier (emptyTier until
+	// measured; a wide scoreboard holds only its counted pass's refusals).
+	Tier TierSummary,
+	// SelfHolding names each type of the lowered program that holds itself
+	// by value (mir.SelfHolding): its layout needs a box on its cycle.
+	SelfHolding []string,
+}
+
+// ClosureFilter restricts a scoreboard to the packages and functions listed
+// by a scripts/nb2closure table (scripts/nb2closure/lean.funcs or a
+// Markdown closure report).
+type ClosureFilter {
+	ByFunc   bool,
+	Packages []string,
+	PkgSet   Map[string, bool],
+	Funcs    []string,
+	FuncWant Map[string, int],
+}
+
+type fnOutcome {
+	Pkg       string,
+	Name      string,
+	DeclKey   string,
+	IsFunc    bool,
+	IsGeneric bool,
+	InBuild   bool,
+	Lowered   bool,
+	Emitted   bool,
+	HasRef    bool,
+	Ref       Refusal,
+}
+
+type instOutcome {
+	DeclKey string,
+	InstKey string,
+	Display string,
+	InBuild bool,
+	Lowered bool,
+	Emitted bool,
+	HasRef  bool,
+	Ref     Refusal,
+	Func    mir.Func,
+}
+
+type declMeta {
+	At          int,
+	Fi          int,
+	Pkg         string,
+	Name        string,
+	DeclKey     string,
+	IsFunc      bool,
+	IsGeneric   bool,
+	IsMemberLaw bool,
+	RoleKey     string,
+	InBuild     bool,
+	IsExtern    bool,
+	IsBuiltin   bool,
+	IsPrelude   bool,
+	// InlineIntrinsic marks a generic declaration fromcheck lowers inline
+	// at every call site and never queues a mir.Func body for.
+	InlineIntrinsic bool,
+}
+
+type memberOpSpec {
+	name string,
+	pkg  int,
+	fn   int,
+}
+
+type memberProvider {
+	roleKey  string,
+	provPkg  int,
+	provName string,
+	ops      []memberOpSpec,
+	err      string,
+}
+
+// LawAtProvider lowers an operation-type member law at one concrete
+// provider type selfTy and its operation implementations ops.
+func LawAtProvider(pb mut fromcheck.Pb, pkg int, fn int, targs []int, selfTy int, ops Map[string, fromcheck.OpImpl]) mir.Func fails fromcheck.Refused {
+	fromcheck.BindSelf(pb, selfTy, ops)
+	let f = fromcheck.Func(pb, pkg, fn, targs) catch {
+	case fromcheck.Refused as rf:
+		fromcheck.BindSelf(pb, -1, Map[string, fromcheck.OpImpl]{})
+		fail rf
+	}
+	fromcheck.BindSelf(pb, -1, Map[string, fromcheck.OpImpl]{})
+	f
+}
+
+// ParseClosure reads a scripts/nb2closure table: either the tab-separated
+// function table ("pkg\tPATH\tKIND\tN" / "fn\tPATH\tNAME", written by
+// "go run ./scripts/nb2closure -write-lean") or a Markdown closure report
+// ("| PATH | KIND | N / M | ... |").
+func ParseClosure(text string) ClosureFilter {
+	let mut byFunc = false
+	let mut pkgs = []string{}
+	let mut pkgSet = Map[string, bool]{}
+	let mut funcs = []string{}
+	let mut funcWant = Map[string, int]{}
+	for raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "fn\t") {
+			let cols = strings.Split(line, "\t")
+			if cols.Len() >= 3 {
+				byFunc = true
+				let pkg = cols[1]
+				let key = pkg + "\t" + cols[2]
+				if pkgSet.Get(pkg) == option.None {
+					pkgSet = pkgSet.Put(pkg, true)
+					pkgs = pkgs.Append(pkg)
+				}
+				let prev = maps.GetOr(funcWant, key, 0)
+				if prev == 0 {
+					funcs = funcs.Append(key)
+				}
+				funcWant = funcWant.Put(key, prev+1)
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "pkg\t") {
+			let cols = strings.Split(line, "\t")
+			if cols.Len() >= 2 && pkgSet.Get(cols[1]) == option.None {
+				pkgSet = pkgSet.Put(cols[1], true)
+				pkgs = pkgs.Append(cols[1])
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "|") {
+			let cells = strings.Split(line, "|")
+			if cells.Len() >= 5 {
+				let kind = strings.TrimSpace(cells[2])
+				if kind == "compiler" || kind == "std" || kind == "module" {
+					let pkg = strings.TrimSpace(cells[1])
+					if pkg != "" && pkgSet.Get(pkg) == option.None {
+						pkgSet = pkgSet.Put(pkg, true)
+						pkgs = pkgs.Append(pkg)
+					}
+				}
+			}
+		}
+	}
+	ClosureFilter{ByFunc: byFunc, Packages: pkgs, PkgSet: pkgSet, Funcs: funcs, FuncWant: funcWant}
+}
+
+// HasClosure is whether cl names at least one package or function.
+func HasClosure(cl ClosureFilter) bool {
+	cl.Packages.Len() > 0 || cl.Funcs.Len() > 0
+}
+
+// CauseKey is a refusal's family: its form without the names it mentions,
+// so counts group by form; a type kind keeps its number.
+func CauseKey(why string) string {
+	// An extern's refusal is read for the extern it names, so it keeps
+	// the name whole: no cut, and no digit of its path made N.
+	if strings.HasPrefix(why, "extern: ") {
+		return why
+	}
+	if strings.HasPrefix(why, "builtin wrapper body lowered: ") {
+		return "builtin wrapper body lowered"
+	}
+	if strings.HasPrefix(why, "type: kind ") || strings.HasPrefix(why, "type: basic ") {
+		return why
+	}
+	if strings.HasPrefix(why, "name: ") {
+		return if strings.Contains(why, "(global") { "name: a package-level value (global)" } else { "name: a name the checker typed as no local, function or value" }
+	}
+	if strings.HasPrefix(why, "type: named type ") || strings.HasPrefix(why, "type: imported ") && strings.HasSuffix(why, "is no record") {
+		return "type: a named type that is no record or union"
+	}
+	if strings.HasPrefix(why, "type: an extern go type") || strings.HasPrefix(why, "type: a generic operation type") {
+		return why[0 : strings.Index(why[6:why.Len()], ":")+6]
+	}
+	if strings.HasPrefix(why, "try: failure ") {
+		return "try: a failure not in the function's fails row"
+	}
+	let mut out = strings.NewBuilder()
+	for i in 0..why.Len() {
+		let c = why[i]
+		if c >= '0' && c <= '9' {
+			out.WriteString("N")
+			continue
+		}
+		out.WriteString(why[i : i+1])
+		if out.Len() > 60 {
+			break
+		}
+	}
+	out.String()
+}
+
+// Gap lowers every function of every non-prelude package in p alone
+// through fromcheck and tallies lowered functions and refusal causes.
+func Gap(p load.Program) Scoreboard {
+	let emptyCl = emptyClosure()
+	let (_, s) = score(p, "", false, emptyCl, false)
+	s
+}
+
+// GapWithExterns is Gap with std/native.externs text applied to fromcheck
+// when externsText is non-empty.
+func GapWithExterns(p load.Program, externsText string) Scoreboard {
+	let emptyCl = emptyClosure()
+	let (_, s) = score(p, externsText, false, emptyCl, false)
+	s
+}
+
+// SelfScore lowers every function of every non-prelude package in p
+// through fromcheck and probes native emission through emit, returning
+// the full scoreboard (Total, Lowered, Emitted, and grouped refusal
+// causes with owning lanes).
+func SelfScore(p load.Program, externsText string) Scoreboard {
+	let emptyCl = emptyClosure()
+	let (_, s) = score(p, externsText, true, emptyCl, false)
+	s
+}
+
+// SelfScorePair lowers and probes every function in p once, returning both
+// the build-closure scoreboard filtered by cl and the wide scoreboard over
+// all loaded packages.
+func SelfScorePair(p load.Program, externsText string, cl ClosureFilter) (Scoreboard, Scoreboard) {
+	score(p, externsText, true, cl, HasClosure(cl))
+}
+
+func emptyClosure() ClosureFilter {
+	ClosureFilter{ByFunc: false, Packages: []string{}, PkgSet: Map[string, bool]{}, Funcs: []string{}, FuncWant: Map[string, int]{}}
+}
+
+func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter, hasCl bool) (Scoreboard, Scoreboard) {
+	let mut pb = fromcheck.NewPb(p, true)
+	scoreUnownGenericRoleLaws(&pb, p)
+	let mut pkgErrs = []string{}
+	if externsText != "" {
+		let rows = fromcheck.Rows(externsText) catch {
+		case fromcheck.Refused as bad:
+			pkgErrs = pkgErrs.Append("externs: " + bad.Why)
+			[]nativert.Row{}
+		}
+		fromcheck.SetRows(&pb, rows)
+	}
+	let noRef = Refusal{Func: "", Stage: "", Node: "", Lane: "", Why: ""}
+	let mut metas = []declMeta{}
+	let mut metaByKey = Map[string, int]{}
+	let mut seenCl = Map[string, int]{}
+	let mut pkgOrder = []string{}
+	let mut roleByKey = Map[string, types.Role]{}
+	let mut byPath = Map[string, int]{}
+	for at in 0..p.Loaded.Len() {
+		if byPath.Get(p.Loaded[at].Path) == option.None {
+			byPath = byPath.Put(p.Loaded[at].Path, at)
+		}
+	}
+	for at in 0..p.Loaded.Len() {
+		let dep = p.Loaded[at]
+		let isPrelude = dep.Path == "prelude"
+		if !isPrelude {
+			pkgOrder = pkgOrder.Append(dep.Path)
+		}
+		for fi, fnDecl in dep.K.Fns {
+			// An alias of a prelude function is the prelude's: not this
+			// package's to lower or count.
+			if fromcheck.IsPreludeAlias(&pb, at, fi) {
+				continue
+			}
+			let name = syntax.NameText(dep.K.Parsed[fnDecl.File], fnDecl.Name)
+			let isFunc = isNonExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
+			let isExtern = isExternFunc(dep.K.Parsed[fnDecl.File].Tree, fnDecl.Decl)
+			let isBuiltin = isBuiltinWrapper(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
+			let inlineIntrinsic = isInlineIntrinsic(dep, fnDecl, name)
+			let isGeneric = fnDecl.Params.Len() > 0
+			let (roleIdx, roleName, isMemberLaw) = if isPrelude { (-1, "", false) } else { scoreMemberLawOwner(dep, fnDecl) }
+			let roleKey = if isMemberLaw { dep.Path + "." + roleName } else { "" }
+			if isMemberLaw && roleByKey.Get(roleKey) == option.None {
+				roleByKey = roleByKey.Put(roleKey, dep.K.Roles[roleIdx])
+			}
+			let mut inBuild = false
+			if hasCl && isFunc && !isPrelude {
+				if cl.ByFunc {
+					let key = dep.Path + "\t" + name
+					let want = maps.GetOr(cl.FuncWant, key, 0)
+					let seen = maps.GetOr(seenCl, key, 0)
+					if seen < want {
+						seenCl = seenCl.Put(key, seen+1)
+						inBuild = true
+					}
+				} else if cl.PkgSet.Get(dep.Path) != option.None {
+					inBuild = true
+				}
+			}
+			let dKey = "\(at)#\(fi)"
+			metaByKey = metaByKey.Put(dKey, metas.Len())
+			metas = metas.Append(declMeta{At: at, Fi: fi, Pkg: dep.Path, Name: name, DeclKey: dKey, IsFunc: isFunc, IsGeneric: isGeneric, IsMemberLaw: isMemberLaw, RoleKey: roleKey, InBuild: inBuild, IsExtern: isExtern, IsBuiltin: isBuiltin, IsPrelude: isPrelude, InlineIntrinsic: inlineIntrinsic})
+		}
+	}
+	let providersByRole = collectMemberProviders(p, byPath, roleByKey)
+	let mut outcomes = []fnOutcome{}
+	let mut lowerFuncs = []mir.Func{}
+	let mut lowerOutIdx = []int{}
+	let mut insts = []instOutcome{}
+	let mut seenInst = Map[string, bool]{}
+	let mut memberSelfTy = Map[string, int]{}
+	let mut memberSelfErr = Map[string, string]{}
+	for _ in metas {
+		outcomes = outcomes.Append(fnOutcome{Pkg: "", Name: "", DeclKey: "", IsFunc: false, IsGeneric: false, InBuild: false, Lowered: false, Emitted: false, HasRef: false, Ref: noRef})
+	}
+	// Phase 1A/2A: lower non-generic functions (build-closure first so
+	// Phase 1B captures the exact transitive build-closure generic instances).
+	for phase in 0..2 {
+		if phase == 0 && !hasCl {
+			continue
+		}
+		for mi, m in metas {
+			if phase == 0 && !m.InBuild {
+				continue
+			}
+			if phase == 1 && hasCl && m.InBuild {
+				continue
+			}
+			if m.IsPrelude && !(m.IsFunc || m.IsExtern) {
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: m.IsGeneric, InBuild: false, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
+				continue
+			}
+			if m.IsGeneric && !m.IsMemberLaw && isTopLawDecl(p, m.At, m.Fi) {
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
+				insts = insts.Append(lawAtInt(&pb, metas, metaByKey, m))
+				continue
+			}
+			if m.IsMemberLaw {
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
+				let provs = match providersByRole.Get(m.RoleKey) {
+				case option.Some as xs:
+					xs.Value
+				case option.None:
+					[]memberProvider{}
+				}
+				for prov in provs {
+					let instKey = "law:" + m.DeclKey + ":" + prov.provName
+					let disp = m.Pkg + "." + m.Name + "[" + prov.provName + "]"
+					if prov.err != "" {
+						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(prov.err), Lane: LaneOfLower(prov.err), Why: prov.err}
+						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+						continue
+					}
+					let provKey = "\(prov.provPkg):" + prov.provName
+					let (selfTy, selfErr) = resolveProviderSelf(&pb, &memberSelfTy, &memberSelfErr, provKey, prov.ops)
+					if selfErr != "" {
+						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(selfErr), Lane: LaneOfLower(selfErr), Why: selfErr}
+						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+						continue
+					}
+					let opsMap = memberOpsMap(&pb, prov.ops) catch {
+					case fromcheck.Refused as rf:
+						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+						continue
+					}
+					// A law of a parameterized role (Functor[T]) is lowered at
+					// int for each of the role's type parameters, as Go's
+					// licence run instantiates a generic law.
+					let lawTargs = fromcheck.IntTargs(&pb, m.At, m.Fi) catch {
+					case fromcheck.Refused as rf:
+						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+						continue
+					}
+					let f = LawAtProvider(&pb, m.At, m.Fi, lawTargs, selfTy, opsMap) catch {
+					case fromcheck.Refused as rf:
+						let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+						insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+						continue
+					}
+					insts = insts.Append(instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: true, Emitted: false, HasRef: false, Ref: noRef, Func: f})
+				}
+				continue
+			}
+			if m.IsGeneric {
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: true, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: false, Ref: noRef}
+				continue
+			}
+			let f = fromcheck.Func(&pb, m.At, m.Fi, []int{}) catch {
+			case fromcheck.Refused as rf:
+				let item = builtinBody(m.IsBuiltin, Refusal{
+					Func:  m.Pkg + "." + m.Name,
+					Stage: "lower",
+					Node:  NodeOfLower(rf.Why),
+					Lane:  LaneOfLower(rf.Why),
+					Why:   rf.Why,
+				})
+				outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: false, InBuild: m.InBuild, Lowered: false, Emitted: false, HasRef: true, Ref: item}
+				continue
+			}
+			outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: false, InBuild: m.InBuild, Lowered: true, Emitted: false, HasRef: false, Ref: noRef}
+			if checkEmit {
+				lowerFuncs = lowerFuncs.Append(f)
+				lowerOutIdx = lowerOutIdx.Append(mi)
+			}
+		}
+		// Phase 1B/2B: drain generic instances transitively queued in this phase.
+		let inBuildPhase = phase == 0
+		let mut work = fromcheck.DrainPending(&pb)
+		for work.Len() > 0 {
+			let mut nextWork = []fromcheck.Pending{}
+			for w in work {
+				if w.Targs.Len() == 0 {
+					continue
+				}
+				if seenInst.Get(w.Key) != option.None {
+					continue
+				}
+				seenInst = seenInst.Put(w.Key, true)
+				let dKey = "\(w.Pkg)#\(w.Fn)"
+				let disp = instDisplayName(&pb, metas, metaByKey, dKey, w.Targs)
+				let f = fromcheck.LowerPending(&pb, w) catch {
+				case fromcheck.Refused as rf:
+					let item = builtinBody(declIsBuiltin(metas, metaByKey, dKey), Refusal{
+						Func:  disp,
+						Stage: "lower",
+						Node:  NodeOfLower(rf.Why),
+						Lane:  LaneOfLower(rf.Why),
+						Why:   rf.Why,
+					})
+					insts = insts.Append(instOutcome{DeclKey: dKey, InstKey: w.Key, Display: disp, InBuild: inBuildPhase, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()})
+					for nw in fromcheck.DrainPending(&pb) {
+						nextWork = nextWork.Append(nw)
+					}
+					continue
+				}
+				insts = insts.Append(instOutcome{DeclKey: dKey, InstKey: w.Key, Display: disp, InBuild: inBuildPhase, Lowered: true, Emitted: false, HasRef: false, Ref: noRef, Func: f})
+				for nw in fromcheck.DrainPending(&pb) {
+					nextWork = nextWork.Append(nw)
+				}
+			}
+			work = nextWork
+		}
+	}
+	// Phase 3: probe emission for every lowered non-generic function and every
+	// lowered generic instance, collecting emitted build-closure functions for
+	// the whole-program link check.
+	let mut emittedBuildFuncs = []mir.Func{}
+	let mut emittedByName = Map[string, mir.Func]{}
+	let mut counted = []countedRow{}
+	let mut countedOK = Map[string, bool]{}
+	let mut linkSnap = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	if checkEmit {
+		linkSnap = fromcheck.Snapshot(&pb)
+		for li, f in lowerFuncs {
+			let oi = lowerOutIdx[li]
+			match probeEmitOne(&linkSnap, f) {
+			case option.Some as er:
+				outcomes[oi] = fnOutcome{..outcomes[oi], Emitted: false, HasRef: true, Ref: er.Value}
+			case option.None:
+				outcomes[oi] = fnOutcome{..outcomes[oi], Emitted: true}
+				let mKey = "\(metas[oi].Pkg)#\(metas[oi].Fi)"
+				emittedByName = emittedByName.Put(mKey, f)
+				match probeCountedOne(&linkSnap, f) {
+				case option.Some as cr:
+					if !metas[oi].IsPrelude {
+						counted = counted.Append(countedRow{ref: Refusal{..cr.Value, Func: metas[oi].Pkg + "." + metas[oi].Name}, inBuild: outcomes[oi].InBuild})
+					}
+				case option.None:
+					countedOK = countedOK.Put(mKey, true)
+				}
+				if (!hasCl && !metas[oi].IsPrelude) || outcomes[oi].InBuild {
+					emittedBuildFuncs = emittedBuildFuncs.Append(f)
+				}
+			}
+		}
+		for ii, inst in insts {
+			if !inst.Lowered {
+				continue
+			}
+			match probeEmitOne(&linkSnap, inst.Func) {
+			case option.Some as er:
+				let named = Refusal{..er.Value, Func: inst.Display}
+				insts[ii] = instOutcome{..inst, Emitted: false, HasRef: true, Ref: named}
+			case option.None:
+				insts[ii] = instOutcome{..inst, Emitted: true}
+				if inst.InstKey != "" {
+					emittedByName = emittedByName.Put(inst.InstKey, inst.Func)
+				}
+				match probeCountedOne(&linkSnap, inst.Func) {
+				case option.Some as cr:
+					if !declIsPrelude(metas, metaByKey, inst.DeclKey) {
+						counted = counted.Append(countedRow{ref: Refusal{..cr.Value, Func: inst.Display}, inBuild: inst.InBuild && !declIsExtern(metas, metaByKey, inst.DeclKey)})
+					}
+				case option.None:
+					countedOK = countedOK.Put(inst.InstKey, true)
+				}
+				if (!hasCl && !declIsPrelude(metas, metaByKey, inst.DeclKey)) || inst.InBuild {
+					emittedBuildFuncs = emittedBuildFuncs.Append(inst.Func)
+				}
+			}
+		}
+	}
+	// Phase 4: tally wide scoreboard (keeping mutant anchors intact) and build scoreboard.
+	let mut instByDecl = Map[string, []int]{}
+	for ii, inst in insts {
+		let prev = match instByDecl.Get(inst.DeclKey) {
+		case option.Some as xs:
+			xs.Value
+		case option.None:
+			[]int{}
+		}
+		instByDecl = instByDecl.Put(inst.DeclKey, prev.Append(ii))
+	}
+	let mut total = 0
+	let mut lowered = 0
+	let mut emitted = 0
+	let mut instTotal = 0
+	let mut instLowered = 0
+	let mut instEmitted = 0
+	let mut refusals = []Refusal{}
+	let mut uninst = []string{}
+	let mut pkgLow = Map[string, int]{}
+	let mut pkgEm = Map[string, int]{}
+	let mut pkgRf = Map[string, []Refusal]{}
+	for oi, o in outcomes {
+		if metas[oi].IsPrelude {
+			continue
+		}
+		if o.IsGeneric {
+			let is = match instByDecl.Get(o.DeclKey) {
+			case option.Some as xs:
+				xs.Value
+			case option.None:
+				[]int{}
+			}
+			if is.Len() == 0 {
+				if !metas[oi].InlineIntrinsic {
+					uninst = uninst.Append(o.Pkg + "." + o.Name)
+				}
+				continue
+			}
+			total = total + 1
+			let mut allLow = true
+			let mut allEm = true
+			for ii in is {
+				let inst = insts[ii]
+				instTotal = instTotal + 1
+				if inst.Lowered {
+					instLowered = instLowered + 1
+				} else {
+					allLow = false
+				}
+				if inst.Emitted {
+					instEmitted = instEmitted + 1
+				} else {
+					allEm = false
+				}
+				if inst.HasRef {
+					refusals = refusals.Append(inst.Ref)
+					pkgRf = appendPkgRef(pkgRf, o.Pkg, inst.Ref)
+				}
+			}
+			if allLow {
+				pkgLow = pkgLow.Put(o.Pkg, maps.GetOr(pkgLow, o.Pkg, 0)+1)
+				lowered = lowered + 1
+			}
+			if allLow && allEm {
+				pkgEm = pkgEm.Put(o.Pkg, maps.GetOr(pkgEm, o.Pkg, 0)+1)
+				emitted = emitted + 1
+			}
+			continue
+		}
+		total = total + 1
+		if o.Lowered {
+			pkgLow = pkgLow.Put(o.Pkg, maps.GetOr(pkgLow, o.Pkg, 0)+1)
+			lowered = lowered + 1
+		}
+		if o.Emitted {
+			pkgEm = pkgEm.Put(o.Pkg, maps.GetOr(pkgEm, o.Pkg, 0)+1)
+			emitted = emitted + 1
+		}
+		if o.HasRef {
+			refusals = refusals.Append(o.Ref)
+			pkgRf = appendPkgRef(pkgRf, o.Pkg, o.Ref)
+		}
+	}
+	let mut byPkg = []PkgScore{}
+	for path in pkgOrder {
+		let rfs = match pkgRf.Get(path) {
+		case option.Some as xs:
+			xs.Value
+		case option.None:
+			[]Refusal{}
+		}
+		byPkg = byPkg.Append(PkgScore{Path: path, Lowered: maps.GetOr(pkgLow, path, 0), Emitted: maps.GetOr(pkgEm, path, 0), Refusals: rfs})
+	}
+	let wide = Scoreboard{
+		Packages:       p.Loaded.Len(),
+		Total:          total,
+		Lowered:        lowered,
+		Emitted:        emitted,
+		InstTotal:      instTotal,
+		InstLowered:    instLowered,
+		InstEmitted:    instEmitted,
+		Refusals:       refusals,
+		ByPkg:          byPkg,
+		Causes:         groupCauses(refusals),
+		PkgErrors:      pkgErrs,
+		Uninstantiated: uninst,
+		SelfHolding:    selfHolding(fromcheck.TableOf(pb)),
+		Link:           emptyLinkSummary(),
+		Reach:          emptyReach(),
+		Tier:           emptyTier(),
+	}
+	let mut inlineKeys = Map[string, bool]{}
+	for m in metas {
+		if m.IsGeneric && m.InlineIntrinsic {
+			inlineKeys = inlineKeys.Put(m.DeclKey, true)
+		}
+	}
+	let mut build = if hasCl {
+		filterScoreboard(outcomes, insts, instByDecl, cl, pkgErrs, inlineKeys)
+	} else {
+		wide
+	}
+	if checkEmit {
+		let root = closureRootOf(p, cl, hasCl)
+		let mut entryEmitted = false
+		for o in outcomes {
+			if o.Pkg == root && (o.Name == "main" || o.Name == "Main") && o.Emitted {
+				entryEmitted = true
+			}
+		}
+		if hasCl {
+			build = withReach(build, reachOf(metas, outcomes, lowerFuncs, lowerOutIdx, insts, metaByKey, linkSnap))
+		}
+		let allEmitted = build.Total > 0 && build.Emitted == build.Total
+		build = Scoreboard{..build, Link: linkClosure(p, root, externsText, &linkSnap, emittedBuildFuncs, emittedByName, entryEmitted, allEmitted, build.Reach)}
+		let mut allCounted = []Refusal{}
+		let mut buildCounted = []Refusal{}
+		for c in counted {
+			allCounted = allCounted.Append(c.ref)
+			if c.inBuild {
+				buildCounted = buildCounted.Append(c.ref)
+			}
+		}
+		let wideTier = TierSummary{..emptyTier(), Checked: true, Counted: allCounted}
+		if hasCl {
+			let mut bodies = Map[string, mir.Func]{}
+			for key, f in emittedByName {
+				if countedOK.Get(key) != option.None {
+					bodies = bodies.Put(key, f)
+				}
+			}
+			build = Scoreboard{..build, Tier: wholeTier(p, root, externsText, &linkSnap, bodies, build.Refusals.Len(), build.Reach, globalsRefusal(linkSnap), buildCounted, scoreHiddenDecls(metas, outcomes))}
+			return (build, Scoreboard{..wide, Tier: wideTier})
+		}
+		build = Scoreboard{..build, Tier: wideTier}
+	}
+	(build, if hasCl { wide } else { build })
+}
+
+// reachOf is buildReach over this score's outcomes: every non-generic
+// declaration by its slot key (PATH#INDEX) and every instance by its
+// instance key; the counted roots are the build closure's lowered
+// functions and instances.
+func reachOf(metas []declMeta, outcomes []fnOutcome, lowerFuncs []mir.Func, lowerOutIdx []int, insts []instOutcome, metaByKey Map[string, int], snap mir.Program) ReachSummary {
+	let mut codeOf = Map[int, []mir.Ins]{}
+	for li, f in lowerFuncs {
+		codeOf = codeOf.Put(lowerOutIdx[li], f.Code)
+	}
+	let mut nodes = Map[string, reachNode]{}
+	let mut roots = []string{}
+	for oi, o in outcomes {
+		let m = metas[oi]
+		if m.IsGeneric || !(m.IsFunc || m.IsExtern) {
+			continue
+		}
+		let key = m.Pkg + "#\(m.Fi)"
+		let code = match codeOf.Get(oi) {
+		case option.Some as c:
+			c.Value
+		case option.None:
+			[]mir.Ins{}
+		}
+		let counted = m.IsFunc && m.InBuild
+		nodes = nodes.Put(key, reachNode{display: m.Pkg + "." + m.Name, lowered: o.Lowered, hasRef: o.HasRef, ref: o.Ref, isExt: m.IsExtern, counted: counted, code: code})
+		if counted && o.Lowered {
+			roots = roots.Append(key)
+		}
+	}
+	for inst in insts {
+		let isExt = match metaByKey.Get(inst.DeclKey) {
+		case option.Some as mi:
+			metas[mi.Value].IsExtern
+		case option.None:
+			false
+		}
+		let counted = inst.InBuild && !isExt
+		nodes = nodes.Put(inst.InstKey, reachNode{display: inst.Display, lowered: inst.Lowered, hasRef: inst.HasRef, ref: inst.Ref, isExt: isExt, counted: counted, code: inst.Func.Code})
+		if counted && inst.Lowered {
+			roots = roots.Append(inst.InstKey)
+		}
+	}
+	let mut names = []string{}
+	for f in snap.Funcs {
+		names = names.Append(f.Name)
+		// A function literal, a range-over-func body or a front-end helper
+		// is lowered into its slot as its parent lowers: a body on this road.
+		if f.Code.Len() > 0 && nodes.Get(f.Name) == option.None {
+			nodes = nodes.Put(f.Name, reachNode{display: f.Name, lowered: true, hasRef: false, ref: Refusal{Func: f.Name, Stage: "", Node: "", Lane: "", Why: ""}, isExt: false, counted: false, code: f.Code})
+		}
+	}
+	buildReach(nodes, roots, names)
+}
+
+// withReach adds r to the build scoreboard s: each refused callee that
+// "lowered A of B" does not count joins s's refusals and cause table.
+func withReach(s Scoreboard, r ReachSummary) Scoreboard {
+	let mut refs = s.Refusals
+	for row in r.Refused {
+		if !row.Counted {
+			refs = refs.Append(row.Ref)
+		}
+	}
+	Scoreboard{..s, Refusals: refs, Causes: groupCauses(refs), Reach: r}
+}
+
+func appendPkgRef(m Map[string, []Refusal], pkg string, r Refusal) Map[string, []Refusal] {
+	let prev = match m.Get(pkg) {
+	case option.Some as xs:
+		xs.Value
+	case option.None:
+		[]Refusal{}
+	}
+	m.Put(pkg, prev.Append(r))
+}
+
+func emptyMirFunc() mir.Func {
+	mir.NewFunc("", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0)
+}
+
+func instDisplayName(pb mut fromcheck.Pb, metas []declMeta, metaByKey Map[string, int], dKey string, targs []int) string {
+	let base = match metaByKey.Get(dKey) {
+	case option.Some as mi:
+		metas[mi.Value].Pkg + "." + metas[mi.Value].Name
+	case option.None:
+		dKey
+	}
+	let mut parts = []string{}
+	for t in targs {
+		parts = parts.Append(fromcheck.TypeName(pb, t))
+	}
+	base + "[" + strings.Join(parts, ", ") + "]"
+}
+
+func filterScoreboard(outcomes []fnOutcome, insts []instOutcome, instByDecl Map[string, []int], cl ClosureFilter, pkgErrs []string, inline Map[string, bool]) Scoreboard {
+	let mut bTotal = 0
+	let mut bLowered = 0
+	let mut bEmitted = 0
+	let mut bInstTotal = 0
+	let mut bInstLowered = 0
+	let mut bInstEmitted = 0
+	let mut bRefs = []Refusal{}
+	let mut bUninst = []string{}
+	let mut seenFunc = Map[string, int]{}
+	for o in outcomes {
+		if o.Pkg == "prelude" {
+			continue
+		}
+		if !o.IsFunc {
+			continue
+		}
+		if cl.ByFunc {
+			let key = o.Pkg + "\t" + o.Name
+			let want = maps.GetOr(cl.FuncWant, key, 0)
+			let seen = maps.GetOr(seenFunc, key, 0)
+			if seen >= want {
+				continue
+			}
+			seenFunc = seenFunc.Put(key, seen+1)
+		} else {
+			if cl.PkgSet.Get(o.Pkg) == option.None {
+				continue
+			}
+		}
+		if o.IsGeneric {
+			let allIs = match instByDecl.Get(o.DeclKey) {
+			case option.Some as xs:
+				xs.Value
+			case option.None:
+				[]int{}
+			}
+			let mut buildIs = []int{}
+			for ii in allIs {
+				if insts[ii].InBuild {
+					buildIs = buildIs.Append(ii)
+				}
+			}
+			if buildIs.Len() == 0 {
+				if inline.Get(o.DeclKey) == option.None {
+					bUninst = bUninst.Append(o.Pkg + "." + o.Name)
+				}
+				continue
+			}
+			bTotal = bTotal + 1
+			let mut allLow = true
+			let mut allEm = true
+			for ii in buildIs {
+				let inst = insts[ii]
+				bInstTotal = bInstTotal + 1
+				if inst.Lowered {
+					bInstLowered = bInstLowered + 1
+				} else {
+					allLow = false
+				}
+				if inst.Emitted {
+					bInstEmitted = bInstEmitted + 1
+				} else {
+					allEm = false
+				}
+				if inst.HasRef {
+					bRefs = bRefs.Append(inst.Ref)
+				}
+			}
+			if allLow {
+				bLowered = bLowered + 1
+			}
+			if allLow && allEm {
+				bEmitted = bEmitted + 1
+			}
+			continue
+		}
+		bTotal = bTotal + 1
+		if o.Lowered {
+			bLowered = bLowered + 1
+		}
+		if o.Emitted {
+			bEmitted = bEmitted + 1
+		}
+		if o.HasRef {
+			bRefs = bRefs.Append(o.Ref)
+		}
+	}
+	if cl.ByFunc {
+		for key in cl.Funcs {
+			let want = maps.GetOr(cl.FuncWant, key, 0)
+			let seen = maps.GetOr(seenFunc, key, 0)
+			for _ in seen..want {
+				bTotal = bTotal + 1
+				let fnName = strings.ReplaceAll(key, "\t", ".")
+				bRefs = bRefs.Append(Refusal{Func: fnName, Stage: "lower", Node: "closure", Lane: "MIR", Why: "closure: function not loaded"})
+			}
+		}
+	}
+	Scoreboard{
+		Packages:       cl.Packages.Len(),
+		Total:          bTotal,
+		Lowered:        bLowered,
+		Emitted:        bEmitted,
+		InstTotal:      bInstTotal,
+		InstLowered:    bInstLowered,
+		InstEmitted:    bInstEmitted,
+		Refusals:       bRefs,
+		ByPkg:          []PkgScore{},
+		Causes:         groupCauses(bRefs),
+		PkgErrors:      pkgErrs,
+		Uninstantiated: bUninst,
+		SelfHolding:    []string{},
+		Link:           emptyLinkSummary(),
+		Reach:          emptyReach(),
+		Tier:           emptyTier(),
+	}
+}
+
+// selfHolding names the types of t that hold themselves by value.
+func selfHolding(t mir.Table) []string {
+	let mut out = []string{}
+	for i in mir.SelfHolding(t) {
+		out = out.Append(t.Types[i].Key)
+	}
+	out
+}
+
+func probeEmitOne(snap mut mir.Program, f mir.Func) option.Option[Refusal] {
+	let prog = buildTrimmedProbe(snap, f)
+	let layoutErrs = mir.ProgramLayoutErrs(prog)
+	if layoutErrs.Len() > 0 {
+		return option.Some{Refusal{Func: f.Name, Stage: "emit", Node: "layout", Lane: LaneOfEmit("layout", layoutErrs[0]), Why: layoutErrs[0]}}
+	}
+	let res = emit.ProbeFuncs(prog, []int{0})
+	if res.Len() == 0 {
+		return option.None
+	}
+	match res[0] {
+	case option.Some as n:
+		option.Some{Refusal{Func: n.Value.Func, Stage: "emit", Node: n.Value.Op, Lane: LaneOfEmit(n.Value.Op, n.Value.Why), Why: n.Value.Why}}
+	case option.None:
+		option.None
+	}
+}
+
+// buildTrimmedProbe constructs a minimal mir.Program for probing f alone:
+// f at index 0, deduplicated callee stubs, only the strings/globals f
+// references, and only the transitive mir.Types f and its stubs reference
+// (so emit's value-passed Ctx clones ~15 types instead of thousands).
+func buildTrimmedProbe(snap mut mir.Program, f mir.Func) mir.Program {
+	buildTrimmedProbeWith(snap, f, Map[string, string]{})
+}
+
+// buildTrimmedProbeWith is buildTrimmedProbe whose stub for a callee key
+// in missing first calls the undefined symbol missing names: a callee
+// with no body on this road stays a reference the link cannot resolve.
+func buildTrimmedProbeWith(snap mut mir.Program, f mir.Func, missing Map[string, string]) mir.Program {
+	let mut fs = []mir.Func{f}
+	let mut strs = []string{}
+	let mut globals = []int{}
+	let mut stubIdx = Map[string, int]{}
+	let ifaceRecv = ifaceRecvTypes(f)
+	let mut code = []mir.Ins{}
+	let mut changed = false
+	for ins in f.Code {
+		if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
+			changed = true
+			let mut st = probeStubFor(snap, f, ins, ifaceRecv)
+			match missing.Get(st.Name) {
+			case option.Some as sym:
+				st.Code = []mir.Ins{mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: sym.Value}}.Concat(st.Code)
+			case option.None:
+			}
+			let sk = probeStubKey(st)
+			let next = match stubIdx.Get(sk) {
+			case option.Some as at:
+				at.Value
+			case option.None:
+				let idx = fs.Len()
+				fs = fs.Append(st)
+				stubIdx = stubIdx.Put(sk, idx)
+				idx
+			}
+			code = code.Append(mir.Ins{..ins, A: next})
+		} else if (ins.Op == mir.OStr || ins.Op == mir.ODefect) && ins.A >= 0 && ins.A < snap.Strs.Len() {
+			changed = true
+			let next = strs.Len()
+			strs = strs.Append(snap.Strs[ins.A])
+			code = code.Append(mir.Ins{..ins, A: next})
+		} else if ins.Op == mir.OConv && ins.B == 1 && ins.K >= 0 && ins.K < snap.Strs.Len() {
+			// a checked conversion's fault text is Strs[K] (mir.OConv)
+			changed = true
+			let next = strs.Len()
+			strs = strs.Append(snap.Strs[ins.K])
+			code = code.Append(mir.Ins{..ins, K: next})
+		} else if (ins.Op == mir.OGlobal || ins.Op == mir.OSetGlobal) && ins.A >= 0 && ins.A < snap.Globals.Len() {
+			changed = true
+			let next = globals.Len()
+			globals = globals.Append(snap.Globals[ins.A])
+			code = code.Append(mir.Ins{..ins, A: next})
+		} else {
+			code = code.Append(ins)
+		}
+	}
+	if changed {
+		fs[0] = mir.Func{..f, Code: code}
+	}
+	trimProbeTypes(&snap.Types, fs, strs, globals)
+}
+
+func trimProbeTypes(full mut mir.Table, fs []mir.Func, strs []string, globals []int) mir.Program {
+	let mut tt = typeTrim{tab: mir.NewTable(), remap: Map[int, int]{}}
+	for i in 0..tt.tab.Types.Len() {
+		if i < full.Types.Len() {
+			tt.remap = tt.remap.Put(i, i)
+		}
+	}
+	let mut newGlobals = []int{}
+	for g in globals {
+		newGlobals = newGlobals.Append(remapType(full, &tt, g))
+	}
+	let mut newFs = []mir.Func{}
+	for fn in fs {
+		let mut newLocals = []int{}
+		for lt in fn.Locals {
+			newLocals = newLocals.Append(remapType(full, &tt, lt))
+		}
+		let newRes = remapType(full, &tt, fn.Result)
+		let mut newFails = []int{}
+		for fl in fn.Fails {
+			newFails = newFails.Append(remapType(full, &tt, fl))
+		}
+		let mut newLP = [][]int{}
+		for lp in fn.LabelParams {
+			let mut row = []int{}
+			for t in lp {
+				row = row.Append(remapType(full, &tt, t))
+			}
+			newLP = newLP.Append(row)
+		}
+		let mut newCode = []mir.Ins{}
+		let mut codeChanged = false
+		for ins in fn.Code {
+			if (ins.Op == mir.OIfaceIs || ins.Op == mir.OTypeDesc) && ins.K >= 0 && ins.K < full.Types.Len() {
+				codeChanged = true
+				let nt = remapType(full, &tt, ins.K)
+				newCode = newCode.Append(mir.Ins{..ins, K: nt})
+			} else {
+				newCode = newCode.Append(ins)
+			}
+		}
+		newFs = newFs.Append(mir.Func{
+			..fn,
+			Locals:      newLocals,
+			Result:      newRes,
+			Fails:       newFails,
+			LabelParams: newLP,
+			Code:        if codeChanged { newCode } else { fn.Code },
+		})
+	}
+	mir.Program{Types: tt.tab, Funcs: newFs, Strs: strs, Entry: 0, Globals: newGlobals, Inits: []int{}}
+}
+
+type typeTrim { tab mir.Table, remap Map[int, int] }
+
+func remapType(full mut mir.Table, tt mut typeTrim, ty int) int {
+	if ty < 0 || ty >= full.Types.Len() {
+		return ty
+	}
+	match tt.remap.Get(ty) {
+	case option.Some as at:
+		return at.Value
+	case option.None:
+	}
+	let orig = full.Types[ty]
+	let id = tt.tab.Types.Len()
+	tt.remap = tt.remap.Put(ty, id)
+	tt.tab.Types = tt.tab.Types.Append(orig)
+	let newElem = remapType(full, tt, orig.Elem)
+	let newVal = remapType(full, tt, orig.Value)
+	let mut newParams = []int{}
+	for p in orig.Params {
+		newParams = newParams.Append(remapType(full, tt, p))
+	}
+	let mut newFields = []mir.Field{}
+	for fl in orig.Fields {
+		newFields = newFields.Append(mir.Field{..fl, T: remapType(full, tt, fl.T)})
+	}
+	let mut newVars = []int{}
+	for v in orig.Variants {
+		newVars = newVars.Append(remapType(full, tt, v))
+	}
+	tt.tab.Types[id] = mir.Type{..orig, Elem: newElem, Value: newVal, Params: newParams, Fields: newFields, Variants: newVars}
+	mir.CopyBoxes(*full, ty, &tt.tab, id)
+	id
+}
+
+func buildProbeProgram(snap mut mir.Program, funcs []mir.Func) (mir.Program, []int) {
+	let mut fs = []mir.Func{}
+	let mut targets = []int{}
+	let mut stubIdx = Map[string, int]{}
+	for f in funcs {
+		let targetIdx = fs.Len()
+		targets = targets.Append(targetIdx)
+		fs = fs.Append(f)
+		let ifaceRecv = ifaceRecvTypes(f)
+		let mut code = []mir.Ins{}
+		let mut changed = false
+		for ins in f.Code {
+			if (ins.Op == mir.OCall || ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 {
+				changed = true
+				let st = probeStubFor(snap, f, ins, ifaceRecv)
+				let sk = probeStubKey(st)
+				let next = match stubIdx.Get(sk) {
+				case option.Some as at:
+					at.Value
+				case option.None:
+					let idx = fs.Len()
+					fs = fs.Append(st)
+					stubIdx = stubIdx.Put(sk, idx)
+					idx
+				}
+				code = code.Append(mir.Ins{..ins, A: next})
+			} else {
+				code = code.Append(ins)
+			}
+		}
+		if changed {
+			fs[targetIdx] = mir.Func{..f, Code: code}
+		}
+	}
+	(mir.Program{Types: snap.Types, Funcs: fs, Strs: snap.Strs, Entry: 0, Globals: snap.Globals, Inits: []int{}}, targets)
+}
+
+func probeStubKey(st mir.Func) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString(st.Name)
+	b.WriteString("|")
+	for i in 0..st.Params {
+		b.WriteString("\(st.Locals[i]),")
+	}
+	b.WriteString("->\(st.Result)!")
+	for fl in st.Fails {
+		b.WriteString("\(fl),")
+	}
+	b.String()
+}
+
+func ifaceRecvTypes(f mir.Func) Map[int, int] {
+	let mut recv = Map[int, int]{}
+	for ins in f.Code {
+		if ins.Op == mir.OIfaceMake && ins.A >= 0 && ins.A < f.Locals.Len() {
+			let srcTy = f.Locals[ins.A]
+			for m in ins.Xs {
+				recv = recv.Put(m, srcTy)
+			}
+		}
+	}
+	recv
+}
+
+func probeStubFor(snap mut mir.Program, f mir.Func, ins mir.Ins, ifaceRecv Map[int, int]) mir.Func {
+	let name = if ins.A >= 0 && ins.A < snap.Funcs.Len() { snap.Funcs[ins.A].Name } else { "nb2.probe.callee" }
+	let mut locals = []int{}
+	let mut muts = []bool{}
+	for x in ins.Xs {
+		let ty = if x >= 0 && x < f.Locals.Len() { f.Locals[x] } else { mir.TInt }
+		locals = locals.Append(ty)
+		muts = muts.Append(false)
+	}
+	let mut res = mir.TUnit
+	let mut failset = []int{}
+	if ins.Op == mir.OCall {
+		if ins.D >= 0 && ins.D < f.Locals.Len() {
+			res = f.Locals[ins.D]
+		}
+		if ins.B >= 0 && ins.C >= 0 && ins.C < f.Locals.Len() {
+			failset = snap.Types.Types[f.Locals[ins.C]].Variants
+		}
+	} else {
+		if ins.Op == mir.OFuncRef {
+			match ifaceRecv.Get(ins.D) {
+			case option.Some as srcTy:
+				locals = locals.Append(srcTy.Value)
+				muts = muts.Append(false)
+			case option.None:
+			}
+		}
+		if ins.D >= 0 && ins.D < f.Locals.Len() {
+			let ft = snap.Types.Types[f.Locals[ins.D]]
+			if ft.Kind == mir.KFunc {
+				for pt in ft.Params {
+					locals = locals.Append(pt)
+					muts = muts.Append(false)
+				}
+				res = ft.Elem
+			}
+		}
+	}
+	let params = locals.Len()
+	let mut retArg = -1
+	if res != mir.TUnit {
+		retArg = locals.Len()
+		locals = locals.Append(res)
+	}
+	mir.Func{
+		..mir.NewFunc(name, params, locals, res, failset, []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: retArg, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0),
+		MutArgs: muts,
+	}
+}
+
+func groupCauses(refusals []Refusal) []CauseRow {
+	let mut counts = Map[string, int]{}
+	let mut metaStage = Map[string, string]{}
+	let mut metaCause = Map[string, string]{}
+	let mut metaLane = Map[string, string]{}
+	for r in refusals {
+		let cause = if r.Stage == "emit" { emitCauseKey(r.Node, r.Why) } else { CauseKey(r.Why) }
+		let k = r.Stage + "\t" + r.Lane + "\t" + cause
+		let prev = match counts.Get(k) {
+		case option.Some as n:
+			n.Value
+		case option.None:
+			0
+		}
+		counts = counts.Put(k, prev+1)
+		if prev == 0 {
+			metaStage = metaStage.Put(k, r.Stage)
+			metaCause = metaCause.Put(k, cause)
+			metaLane = metaLane.Put(k, r.Lane)
+		}
+	}
+	let mut rows = []CauseRow{}
+	for k, cnt in counts {
+		let st = maps.GetOr(metaStage, k, "")
+		let cs = maps.GetOr(metaCause, k, "")
+		let ln = maps.GetOr(metaLane, k, "")
+		rows = rows.Append(CauseRow{Stage: st, Cause: cs, Lane: ln, Count: cnt})
+	}
+	sortCauses(rows)
+}
+
+// emitCauseKey groups an emit refusal while keeping each MIR op's name
+// distinct ("core op bin: not emitted yet (E1: core)", never collapsing
+// different ops into "core op NN").
+func emitCauseKey(node string, why string) string {
+	let opAt = strings.Index(node, " op ")
+	if opAt >= 0 {
+		let fam = node[0:opAt]
+		let rest = node[opAt+4 : node.Len()]
+		let named = resolveEmitOp(rest)
+		let head = fam + " op " + named
+		if strings.HasPrefix(why, "not emitted yet") {
+			return head + ": " + why
+		}
+		return head + ": " + CauseKey(why)
+	}
+	CauseKey(node + ": " + why)
+}
+
+func resolveEmitOp(rest string) string {
+	let paren = strings.Index(rest, " (")
+	if paren > 0 && strings.HasSuffix(rest, ")") {
+		return rest[0:paren]
+	}
+	let n = parseNonNegInt(rest)
+	if n >= 0 && n <= 255 {
+		return mirOpName(uint8(n))
+	}
+	rest
+}
+
+func parseNonNegInt(s string) int {
+	if s == "" {
+		return -1
+	}
+	let mut n = 0
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c < '0' || c > '9' {
+			return -1
+		}
+		n = n*10 + int(c-'0')
+	}
+	n
+}
+
+func mirOpName(op uint8) string {
+	let one = mir.Ins{Op: op, D: -1, A: 0, B: 0, C: 0, K: 0, F: 0.0, Xs: []int{}, S: ""}
+	let lines = strings.Split(mir.FuncText(mir.NewTable(), mir.NewFunc("", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{one}, 0)), "\n")
+	let words = if lines.Len() > 1 { strings.Fields(lines[1]) } else { []string{} }
+	if words.Len() > 0 { words[0] } else { "op\(op)" }
+}
+
+func causeBefore(a CauseRow, b CauseRow) bool {
+	if a.Count != b.Count {
+		return a.Count > b.Count
+	}
+	if a.Stage != b.Stage {
+		return a.Stage < b.Stage
+	}
+	if a.Lane != b.Lane {
+		return a.Lane < b.Lane
+	}
+	a.Cause < b.Cause
+}
+
+func sortCauses(rows []CauseRow) []CauseRow {
+	let mut out = rows
+	for i in 1..out.Len() {
+		let key = out[i]
+		let mut j = i
+		for j > 0 && causeBefore(key, out[j-1]) {
+			out[j] = out[j-1]
+			j = j - 1
+		}
+		out[j] = key
+	}
+	out
+}
+
+// isBuiltinWrapper reports a function whose doc carries the line
+// "// ergo:builtin NAME": its body calls a builtin the checker binds, which
+// stage 0 never checks as ordinary Ergo.
+func isBuiltinWrapper(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.FuncDecl as fd:
+		if fd.Doc < 0 {
+			return false
+		}
+		let text = syntax.SourceOf(p)[syntax.GroupPos(p, fd.Doc):syntax.GroupEnd(p, fd.Doc)]
+		for l in strings.Split(text, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(l), "// ergo:builtin ") {
+				return true
+			}
+		}
+		false
+	case _:
+		false
+	}
+}
+
+// builtinKindText is the NAME of the declaration d's "// ergo:builtin
+// NAME" doc line, "" when it carries none.
+func builtinKindText(p syntax.Parsed, d dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.FuncDecl as fd:
+		if fd.Doc < 0 {
+			return ""
+		}
+		let text = syntax.SourceOf(p)[syntax.GroupPos(p, fd.Doc):syntax.GroupEnd(p, fd.Doc)]
+		for l in strings.Split(text, "\n") {
+			let t = strings.TrimSpace(l)
+			if strings.HasPrefix(t, "// ergo:builtin ") {
+				return strings.TrimSpace(t[16:])
+			}
+		}
+		""
+	case _:
+		""
+	}
+}
+
+// isCoreIntrinsic reports the name of one of core's generic slice and map
+// functions: fromcheck's seqs.ergo lowers every call of them to a MIR
+// OSlice*/OMap* instruction and never queues a mir.Func body.
+func isCoreIntrinsic(name string) bool {
+	match name {
+	case "Append" | "Clone" | "Delete" | "Get" | "Put" | "Reserve" | "Slice" | "Take" | "TakeAt":
+		true
+	case "mapClone" | "mapGet" | "mapPut" | "mapTake" | "reserveSlice" | "sliceConcat" | "sliceRepeat" | "sliceTakeAt" | "sliceWindow":
+		true
+	case _:
+		false
+	}
+}
+
+// isWireMarker reports d as a WireForm claim whose single result is
+// WireOmittable or WireNullable: the checker's codec protocol reads it for
+// the type it is declared on, and fromcheck encodes and decodes that type
+// from its wire facts, so no call ever reaches the marker.
+func isWireMarker(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+		return false
+	}
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.FuncDecl as fd:
+		if syntax.KindOf(p.Tree, fd.Type) != syntax.KFuncType {
+			return false
+		}
+		let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+		match dense.Unpack(ft.Results) {
+		case option.Some{Value: rs}:
+			if syntax.KindOf(p.Tree, rs) != syntax.KFieldList {
+				return false
+			}
+			let fields = syntax.FieldListOf(p.Tree, rs).List
+			if syntax.Len(fields) != 1 {
+				return false
+			}
+			let f0 = syntax.Item(p.Tree, fields, 0)
+			if syntax.KindOf(p.Tree, f0) != syntax.KField {
+				return false
+			}
+			match dense.Unpack(syntax.FieldOf(p.Tree, f0).Type) {
+			case option.Some{Value: rt}:
+				let nm = match syntax.ViewOf(p.Tree, rt) {
+				case syntax.SelectorExpr as se:
+					syntax.NameText(p, se.Sel)
+				case syntax.Name:
+					syntax.NameText(p, rt)
+				case _:
+					""
+				}
+				nm == "WireOmittable" || nm == "WireNullable"
+			case option.None:
+				false
+			}
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// isInlineIntrinsic reports a generic declaration fromcheck lowers inline
+// at every call site and never queues a mir.Func body for: core's slice
+// and map intrinsics, the hash and embedded builtins, and the WireForm
+// claim markers. It has no instance to count, so it is not an
+// uninstantiated generic.
+func isInlineIntrinsic(dep expr.Dep, fnDecl expr.Fn, name string) bool {
+	if dep.Path == "core" && isCoreIntrinsic(name) {
+		return true
+	}
+	let kind = builtinKindText(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
+	if kind == "hash" || kind == "embedded" {
+		return true
+	}
+	name == "WireForm" && isWireMarker(dep.K.Parsed[fnDecl.File], fnDecl.Decl)
+}
+
+// builtinBody is r, or when the refused function is a builtin wrapper
+// (isBuiltinWrapper) its own row: the wrapper's body was lowered, which
+// is the front end's builtin-call unit's to bind, whatever the body's
+// first refusal says.
+func builtinBody(builtin bool, r Refusal) Refusal {
+	if !builtin {
+		return r
+	}
+	Refusal{..r, Node: "builtin", Lane: "NB2-BUILTIN-CALLS", Why: "builtin wrapper body lowered: " + r.Why}
+}
+
+func declIsPrelude(metas []declMeta, metaByKey Map[string, int], dKey string) bool {
+	match metaByKey.Get(dKey) {
+	case option.Some as mi:
+		metas[mi.Value].IsPrelude
+	case option.None:
+		false
+	}
+}
+
+func scoreHiddenDecls(metas []declMeta, outcomes []fnOutcome) Map[string, hiddenDecl] {
+	let mut decls = hiddenDecls(metas, outcomes)
+	for m in metas {
+		if m.IsPrelude && (m.IsFunc || m.IsExtern) {
+			let k = m.Pkg + "#\(m.Fi)"
+			match decls.Get(k) {
+			case option.Some as hd:
+				decls = decls.Put(k, hiddenDecl{..hd.Value, generic: true})
+			case option.None:
+			}
+		}
+	}
+	decls
+}
+
+func declIsBuiltin(metas []declMeta, metaByKey Map[string, int], dKey string) bool {
+	match metaByKey.Get(dKey) {
+	case option.Some as mi:
+		metas[mi.Value].IsBuiltin
+	case option.None:
+		false
+	}
+}
+
+func isExternFunc(t syntax.Tree, d dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(t, d) != syntax.KFuncDecl {
+		return false
+	}
+	match syntax.ViewOf(t, d) {
+	case syntax.FuncDecl as fd:
+		dense.Unpack(fd.Extern) != option.None
+	case _:
+		false
+	}
+}
+
+func isNonExternFunc(t syntax.Tree, d dense.ID[syntax.Node]) bool {
+	if syntax.KindOf(t, d) != syntax.KFuncDecl {
+		return false
+	}
+	match syntax.ViewOf(t, d) {
+	case syntax.FuncDecl as fd:
+		dense.Unpack(fd.Extern) == option.None
+	case _:
+		false
+	}
+}
+
+// SummaryLine is the stable single-line self-build scoreboard summary.
+func SummaryLine(s Scoreboard) string {
+	"self: lowered \(s.Lowered) of \(s.Total), emitted \(s.Emitted) of \(s.Total)"
+}
+
+// BuildSummaryLine is the build-closure headline printed ahead of SummaryLine.
+func BuildSummaryLine(s Scoreboard) string {
+	"self build: lowered \(s.Lowered) of \(s.Total), emitted \(s.Emitted) of \(s.Total)"
+}
+
+// InstancesLine is the wide generic-instance headline printed beside SummaryLine.
+func InstancesLine(s Scoreboard) string {
+	"self: needed instances lowered \(s.InstLowered) of \(s.InstTotal), emitted \(s.InstEmitted) of \(s.InstTotal)"
+}
+
+// BuildInstancesLine is the build-closure generic-instance headline.
+func BuildInstancesLine(s Scoreboard) string {
+	"self build: needed instances lowered \(s.InstLowered) of \(s.InstTotal), emitted \(s.InstEmitted) of \(s.InstTotal)"
+}
+
+// FormatTable renders a scoreboard's refusal table by stage, count,
+// owning lane, and normalized cause, sorted by descending count.
+func FormatTable(s Scoreboard) string {
+	let mut out = strings.NewBuilder()
+	for e in s.PkgErrors {
+		out.WriteString(e + "\n")
+	}
+	for row in s.Causes {
+		out.WriteString("\(row.Stage)\t\(row.Count)\t\(row.Lane)\t\(row.Cause)\n")
+	}
+	out.String()
+}
+
+func closureRootOf(p load.Program, cl ClosureFilter, hasCl bool) string {
+	if hasCl && cl.Packages.Len() > 0 {
+		return cl.Packages[0]
+	}
+	for dep in p.Loaded {
+		if dep.Path != "prelude" && entryFuncName(dep) != "" {
+			return dep.Path
+		}
+	}
+	""
+}
+
+// FormatByCause renders the self-build refusal tables in Markdown for
+// lowering and for emission (refusal cause, owning lane, functions),
+// each sorted by descending function count.
+func FormatByCause(s Scoreboard) string {
+	let mut out = strings.NewBuilder()
+	out.WriteString("# Self-build refusals by cause\n\n")
+	out.WriteString(SummaryLine(s) + "\n")
+	out.WriteString(InstancesLine(s) + "\n")
+	if s.Link.Checked {
+		out.WriteString(BuildLinkLine(s) + "\n")
+	}
+	for e in s.PkgErrors {
+		out.WriteString("\n" + e + "\n")
+	}
+	writeUndefinedTable(&out, "Undefined link symbols", s.Link)
+	writeStageTable(&out, "Lowering refusals", "lower", stageCount(s.Causes, "lower"), s.Causes)
+	writeStageTable(&out, "Emission refusals", "emit", stageCount(s.Causes, "emit"), s.Causes)
+	writeUninstantiated(&out, "Uninstantiated generics", s.Uninstantiated)
+	out.String()
+}
+
+// FormatByCausePair renders both the build-closure and wide refusal tables
+// in Markdown, with the build-closure headline and tables first.
+func FormatByCausePair(build Scoreboard, wide Scoreboard) string {
+	let mut out = strings.NewBuilder()
+	if build.Tier.Checked {
+		out.WriteString(Headline(build) + "\n")
+		out.WriteString(ClosureHeadline(build) + "\n")
+		out.WriteString(ReachLine(build) + "\n\n")
+	}
+	out.WriteString("# Self-build refusals by cause\n\n")
+	out.WriteString(BuildSummaryLine(build) + "\n")
+	out.WriteString(BuildInstancesLine(build) + "\n")
+	if build.Link.Checked {
+		out.WriteString(BuildLinkLine(build) + "\n")
+	}
+	if build.Reach.Checked {
+		out.WriteString(ExternsLine(build) + "\n")
+		out.WriteString(CalleesLine(build) + "\n")
+	}
+	if build.Link.Checked {
+		out.WriteString(MissingLine(build) + "\n")
+	}
+	out.WriteString(SummaryLine(wide) + "\n")
+	out.WriteString(InstancesLine(wide) + "\n")
+	if build.Tier.Checked {
+		out.WriteString(CountedLine(build) + "\n")
+		out.WriteString(SizeLine(build) + "\n")
+	}
+	for e in wide.PkgErrors {
+		out.WriteString("\n" + e + "\n")
+	}
+	writeUndefinedTable(&out, "Build-closure undefined symbols", build.Link)
+	writeStageTable(&out, "Build-closure lowering refusals", "lower", stageCount(build.Causes, "lower"), build.Causes)
+	writeStageTable(&out, "Build-closure emission refusals", "emit", stageCount(build.Causes, "emit"), build.Causes)
+	writeUninstantiated(&out, "Build-closure uninstantiated generics", build.Uninstantiated)
+	writeRefusalSites(&out, "Build-closure refusals by function", build.Refusals)
+	writeCallees(&out, build.Reach)
+	writeMissing(&out, build.Link)
+	if build.Tier.Checked {
+		let tierCauses = groupCauses(build.Tier.Counted.Concat(build.Tier.Globals).Concat(build.Tier.Whole))
+		writeStageTable(&out, "Build-closure counted-tier refusals (the uncounted emitter takes them)", "counted", build.Tier.Counted.Len(), tierCauses)
+		writeStageTable(&out, "Build-closure global placement", "globals", build.Tier.Globals.Len(), tierCauses)
+		writeStageTable(&out, "Build-closure whole program (entry/inits first refusal only; counted whole-program emission)", "whole", build.Tier.Whole.Len(), tierCauses)
+		writeUndefinedTable(&out, "Whole-program counted object undefined symbols", LinkSummary{..build.Link, Undefined: build.Tier.Undefined, LinkError: ""})
+		writeRows(&out, build)
+		writeReachByPkg(&out, build)
+		writeHidden(&out, build.Tier.Hidden)
+		writeLargest(&out, build)
+	}
+	writeStageTable(&out, "Wide lowering refusals", "lower", stageCount(wide.Causes, "lower"), wide.Causes)
+	writeStageTable(&out, "Wide emission refusals", "emit", stageCount(wide.Causes, "emit"), wide.Causes)
+	writeUninstantiated(&out, "Wide uninstantiated generics", wide.Uninstantiated)
+	if wide.Tier.Checked {
+		writeStageTable(&out, "Wide counted-tier refusals (the uncounted emitter takes them)", "counted", wide.Tier.Counted.Len(), groupCauses(wide.Tier.Counted))
+	}
+	if build.Tier.Checked {
+		out.WriteString("\n" + LastLine(build) + "\n")
+	}
+	out.String()
+}
+
+func stageCount(causes []CauseRow, stage string) int {
+	let mut n = 0
+	for row in causes {
+		if row.Stage == stage {
+			n = n + row.Count
+		}
+	}
+	n
+}
+
+func writeUninstantiated(out mut strings.Builder, title string, names []string) {
+	if names.Len() == 0 {
+		return
+	}
+	out.WriteString("\n## \(title) (\(names.Len()) functions)\n\n")
+	for nm in names {
+		out.WriteString("- \(nm)\n")
+	}
+}
+func writeStageTable(out mut strings.Builder, title string, stage string, total int, causes []CauseRow) {
+	out.WriteString("\n## \(title) (\(total) functions)\n\n")
+	out.WriteString("| refusal cause | owning lane | functions |\n")
+	out.WriteString("|---|---|---|\n")
+	for row in causes {
+		if row.Stage != stage {
+			continue
+		}
+		let cell = strings.ReplaceAll(row.Cause, "|", "\\|")
+		out.WriteString("| \(cell) | \(row.Lane) | \(row.Count) |\n")
+	}
+}
+
+func writeRefusalSites(out mut strings.Builder, title string, refusals []Refusal) {
+	if refusals.Len() == 0 {
+		return
+	}
+	out.WriteString("\n## \(title) (\(refusals.Len()) functions)\n\n")
+	for r in refusals {
+		out.WriteString("- " + FormatRefusal(r) + "\n")
+	}
+}
+
+// FormatRefusalList renders a build's refusal diagnostics, one per
+// refused construct with its owning lane, followed by a count summary.
+func FormatRefusalList(extra []Refusal, s Scoreboard) string {
+	let mut lines = []string{}
+	let mut seen = Map[string, bool]{}
+	for r in extra {
+		let line = FormatRefusal(r)
+		if seen.Get(line) == option.None {
+			seen = seen.Put(line, true)
+			lines = lines.Append(line)
+		}
+	}
+	for r in s.Refusals {
+		let line = FormatRefusal(r)
+		if seen.Get(line) == option.None {
+			seen = seen.Put(line, true)
+			lines = lines.Append(line)
+		}
+	}
+	lines = lines.Append("nb2 refused \(lines.Len()) construct(s)")
+	strings.Join(lines, "\n")
+}
+
+func scoreMemberLawOwner(d expr.Dep, f expr.Fn) (int, string, bool) {
+	let p = d.K.Parsed[f.File]
+	if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KLawDecl || f.SelfArity <= 0 {
+		return (-1, "", false)
+	}
+	match dense.Unpack(f.SelfRole) {
+	case option.Some as sr:
+		match types.Nominal(d.S, sr.Value) {
+		case option.Some as o:
+			if o.Value.Import != uint32(0) {
+				return (-1, "", false)
+			}
+			let idx = int(o.Value.Decl)
+			if idx < 0 || idx >= d.K.Roles.Len() || d.K.Roles[idx].Name == "" {
+				return (-1, "", false)
+			}
+			let role = d.K.Roles[idx]
+			if !scoreHasSelfParam(d.S, f.Sig) && !scoreHasBareOpCall(p, f, role) {
+				return (-1, "", false)
+			}
+			(idx, role.Name, true)
+		case option.None:
+			(-1, "", false)
+		}
+	case option.None:
+		(-1, "", false)
+	}
+}
+
+// scoreUnownGenericRoleLaws clears, in pb's typing, the owner role of each
+// member law of a parameterized operation type (Functor[T]). Such a law's
+// SelfRole is a local instance, which lowering cannot bind as a capability
+// ("capability: a type of kind 10"). It clears after the package is typed
+// (fromcheck.ClearSelfRole): the checker types the law's Self operation
+// calls (x.Put(k, v)) through that role, so clearing it in p before
+// typing left them untyped (checker ask 10 in GAP 572); the typed Self
+// calls lower against the provider bound by LawAtProvider.
+func scoreUnownGenericRoleLaws(pb mut fromcheck.Pb, p load.Program) {
+	for at, d in p.Loaded {
+		if d.Path == "prelude" {
+			continue
+		}
+		for i, f in d.K.Fns {
+			let (idx, _, ok) = scoreMemberLawOwner(d, f)
+			if ok && d.K.Roles[idx].Params.Len() > 0 {
+				let _ = fromcheck.ClearSelfRole(pb, at, i)
+			}
+		}
+	}
+}
+
+// GenericRoleLawLowersItsChainedSelfCalls: a member law of a
+// parameterized operation type whose Self operation's result receives
+// another (x.Grow(n).Size(), as core's ReserveKeepsLength) lowers at its
+// provider: its role is cleared after typing, so the checker typed
+// x.Grow(n) through it (GAP 572's "untyped" member laws of core).
+law GenericRoleLawLowersItsChainedSelfCalls() {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let src = "type Grower[E own] {\n\tSize() int,\n\town Grow(k int) Self,\n\n\tlaw GrowKeepsSize(x Self, k int) { x.Grow(k).Size() == x.Size() },\n}\n\nfunc Size[T own](xs []T) int implements Grower[T] {\n\tlet mut c = 0\n\tfor _ in xs {\n\t\tc = c + 1\n\t}\n\tc\n}\n\nfunc Grow[T own](xs own []T, k int) []T implements Grower[T] { xs }\n"
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, prog) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let g = Gap(prog)
+		for rf in g.Refusals {
+			if strings.Contains(rf.Func, "GrowKeepsSize") {
+				return false
+			}
+		}
+		g.InstLowered >= 1
+	}
+}
+
+func scoreHasSelfParam(s store.Store, sig dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, sig) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, sig)
+	if ops.Len() < 3 {
+		return false
+	}
+	for i in 0..(ops.Len() - 3) {
+		if store.TypeHasSelf(s, ops[i]) {
+			return true
+		}
+	}
+	false
+}
+
+func scoreHasBareOpCall(p syntax.Parsed, f expr.Fn, role types.Role) bool {
+	let body = match dense.Unpack(f.Body) {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return false
+	}
+	let mut memberNames = Map[string, bool]{}
+	for m in role.Members {
+		memberNames = memberNames.Put(m.Name, true)
+	}
+	let tr = p.Tree
+	let mut stack = []uint32{uint32(dense.Index(body))}
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		if syntax.KindOf(tr, x) == syntax.KCallExpr {
+			let ce = syntax.CallExprOf(tr, x)
+			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent {
+				let nm = syntax.NameText(p, ce.Fun)
+				if memberNames.Get(nm) != option.None {
+					return true
+				}
+			}
+		}
+		stack = syntax.Children(tr, x, stack)
+	}
+	false
+}
+
+func collectMemberProviders(p load.Program, byPath Map[string, int], roleByKey Map[string, types.Role]) Map[string, []memberProvider] {
+	let mut out = Map[string, []memberProvider]{}
+	let mut seen = Map[string, bool]{}
+	for at in 0..p.Loaded.Len() {
+		let d = p.Loaded[at]
+		if d.Path == "prelude" {
+			continue
+		}
+		for file, pf in d.K.Parsed {
+			if pf.Failed {
+				continue
+			}
+			for dn in syntax.TopDecls(pf) {
+				if syntax.KindOf(pf.Tree, dn) != syntax.KTypeDecl {
+					continue
+				}
+				let td = syntax.TypeDeclOf(pf.Tree, dn)
+				if syntax.Len(td.Implements) == 0 {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some as sp:
+					if syntax.KindOf(pf.Tree, sp.Value) == syntax.KInterfaceType {
+						continue
+					}
+				case option.None:
+				}
+				let typeName = syntax.NameText(pf, td.Name)
+				let pParams = types.Brackets(pf, td.TypeParams)
+				let provDisp = if pParams.Len() == 0 {
+					d.Path + "." + typeName
+				} else {
+					d.Path + "." + typeName + "[" + strings.Join(slices.Repeat([]string{"int"}, pParams.Len()), ", ") + "]"
+				}
+				for j in 0..syntax.Len(td.Implements) {
+					let x = syntax.Item(pf.Tree, td.Implements, j)
+					match scoreClaimTypeForNode(d, file, x) {
+					case option.Some as ct:
+						for rk in scoreExpandClaimRoles(d, d.Path, ct.Value) {
+							match roleByKey.Get(rk) {
+							case option.Some as role:
+								let dedup = rk + "\t" + provDisp
+								if seen.Get(dedup) == option.None {
+									seen = seen.Put(dedup, true)
+									let (ops, err) = scoreTypeClaimOps(d, at, typeName, role.Value)
+									out = appendMemberProvider(out, rk, memberProvider{roleKey: rk, provPkg: at, provName: provDisp, ops: ops, err: err})
+								}
+							case option.None:
+							}
+						}
+					case option.None:
+					}
+				}
+			}
+		}
+		let fcCount = store.FunctionClaimCount(d.S)
+		for ci in 0..fcCount {
+			let g = store.FunctionClaimAt(d.S, ci)
+			match scoreRoleSlotKey(d.S, d.K.Ifaces, d.Path, g.Role) {
+			case option.Some as rk:
+				match roleByKey.Get(rk.Value) {
+				case option.Some as role:
+					let (ops, firstParams, err) = scoreFunctionClaimOps(p, byPath, role.Value, g)
+					let provDisp = scoreFormatStoreType(d.S, g.Receiver, slices.Repeat([]string{"int"}, firstParams.Len()))
+					let dedup = rk.Value + "\t" + provDisp
+					if seen.Get(dedup) == option.None {
+						seen = seen.Put(dedup, true)
+						out = appendMemberProvider(out, rk.Value, memberProvider{roleKey: rk.Value, provPkg: at, provName: provDisp, ops: ops, err: err})
+					}
+				case option.None:
+				}
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+func appendMemberProvider(m Map[string, []memberProvider], rk string, p memberProvider) Map[string, []memberProvider] {
+	let prev = match m.Get(rk) {
+	case option.Some as xs:
+		xs.Value
+	case option.None:
+		[]memberProvider{}
+	}
+	m.Put(rk, prev.Append(p))
+}
+
+func scoreClaimTypeForNode(d expr.Dep, file int, at dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	for c in d.K.Claims {
+		if c.File == file && c.At == at {
+			return option.Some{c.T}
+		}
+	}
+	option.None
+}
+
+func scoreRoleSlotKey(s store.Store, ifaces []types.Iface, pkgPath string, t dense.ID[store.TKey]) option.Option[string] {
+	match types.Nominal(s, t) {
+	case option.Some as o:
+		if o.Value.Import == uint32(0) {
+			return option.Some{pkgPath + "." + store.DeclText(s, int(o.Value.Decl))}
+		}
+		let imp = int(o.Value.Import)
+		if imp >= 1 && imp <= ifaces.Len() {
+			let ifc = ifaces[imp-1]
+			let di = int(o.Value.Decl)
+			if di >= 0 && di < ifc.Decls.Len() {
+				return option.Some{ifc.Path + "." + ifc.Decls[di].Name}
+			}
+		}
+		option.None
+	case option.None:
+		option.None
+	}
+}
+
+// scoreExpandClaimRoles is the role keys a claim of rootT provides: rootT's
+// own and every role it embeds, followed through each embedded role's own
+// embeddings (Leaf embeds Mid embeds Root), each key once. The checker
+// flattens a role's embeddings where it reads the embedded role; one it
+// could not read keeps only its name, so the walk reads each embedded role
+// again and goes on from it, a visited set ending a cycle.
+func scoreExpandClaimRoles(d expr.Dep, pkgPath string, rootT dense.ID[store.TKey]) []string {
+	let mut sm = d.S
+	let mut out = []string{}
+	let mut visited = Map[string, bool]{}
+	let mut stack = []dense.ID[store.TKey]{rootT}
+	for stack.Len() > 0 {
+		let t = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let rk = match scoreRoleSlotKey(sm, d.K.Ifaces, pkgPath, t) {
+		case option.Some as k:
+			k.Value
+		case option.None:
+			continue
+		}
+		if visited.Get(rk) != option.None {
+			continue
+		}
+		visited = visited.Put(rk, true)
+		out = out.Append(rk)
+		match types.ReadRole(&sm, d.K.Ifaces, d.K.Foreign, d.K.Roles, t) {
+		case option.Some as r:
+			let args = store.OperandsOf(sm, t)
+			let incs = r.Value.Includes
+			for i in 0..incs.Len() {
+				stack = stack.Append(store.TSubst(&sm, incs[incs.Len()-1-i], args))
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+func scoreTypeClaimOps(d expr.Dep, pkgIdx int, typeName string, ownerRole types.Role) ([]memberOpSpec, string) {
+	let mut specs = []memberOpSpec{}
+	for m in ownerRole.Members {
+		let fi = scoreFindTypeClaimOp(d, typeName, m.Name)
+		if fi < 0 {
+			return ([]memberOpSpec{}, "law: provider \(typeName) has no operation \(m.Name)")
+		}
+		specs = specs.Append(memberOpSpec{name: m.Name, pkg: pkgIdx, fn: fi})
+	}
+	(specs, "")
+}
+
+func scoreFunctionClaimOps(p load.Program, byPath Map[string, int], ownerRole types.Role, g store.ClaimHead) ([]memberOpSpec, []string, string) {
+	if g.Members.Len() != ownerRole.Members.Len() {
+		return ([]memberOpSpec{}, []string{}, "law: function claim member count mismatch for \(ownerRole.Name)")
+	}
+	let mut specs = []memberOpSpec{}
+	let mut firstParams = []string{}
+	for j, m in ownerRole.Members {
+		let fm = g.Members[j]
+		let opPkgIdx = match byPath.Get(fm.Path) {
+		case option.Some as idx:
+			idx.Value
+		case option.None:
+			return ([]memberOpSpec{}, []string{}, "law: provider package \(fm.Path) not loaded")
+		}
+		let opD = p.Loaded[opPkgIdx]
+		let fi = scoreFindFnByDecl(opD, int(fm.File), int(fm.Decl))
+		if fi < 0 {
+			return ([]memberOpSpec{}, []string{}, "law: provider function \(m.Name) not found in \(fm.Path)")
+		}
+		let fn = opD.K.Fns[fi]
+		if j == 0 {
+			firstParams = fn.Params
+		}
+		specs = specs.Append(memberOpSpec{name: m.Name, pkg: opPkgIdx, fn: fi})
+	}
+	(specs, firstParams, "")
+}
+
+func scoreFindFnByDecl(d expr.Dep, file int, decl int) int {
+	for i, f in d.K.Fns {
+		if expr.IsOwn(f) && f.File == file && dense.Index(f.Decl) == decl {
+			return i
+		}
+	}
+	-1
+}
+
+func scoreFindTypeClaimOp(d expr.Dep, typeName string, opName string) int {
+	for i, f in d.K.Fns {
+		if !expr.IsOwn(f) || f.SelfArity > 0 {
+			continue
+		}
+		let p = d.K.Parsed[f.File]
+		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
+			continue
+		}
+		if syntax.NameText(p, f.Name) != opName {
+			continue
+		}
+		if scoreFirstParamMatchesNamed(d.S, f.Sig, typeName) {
+			return i
+		}
+	}
+	-1
+}
+
+func scoreFirstParamMatchesNamed(s store.Store, sig dense.ID[store.TKey], typeName string) bool {
+	if store.KindOfType(s, sig) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, sig)
+	if ops.Len() < 4 {
+		return false
+	}
+	let mut t = ops[0]
+	for true {
+		let k = store.KindOfType(s, t)
+		if k == store.KOwn || k == store.KEntry || k == store.KPointer {
+			let sub = store.OperandsOf(s, t)
+			if sub.Len() == 0 {
+				return false
+			}
+			t = sub[0]
+		} else {
+			break
+		}
+	}
+	let k = store.KindOfType(s, t)
+	if k == store.KNamed {
+		return store.TypeNameText(s, store.ArgOf(s, t)) == typeName
+	}
+	if k == store.KInstance {
+		let o = store.OriginOfType(s, t)
+		return o.Import == uint32(0) && store.DeclText(s, int(o.Decl)) == typeName
+	}
+	false
+}
+
+func scoreFormatStoreType(s store.Store, t dense.ID[store.TKey], params []string) string {
+	let k = store.KindOfType(s, t)
+	if k == store.KBasic {
+		return types.BasicName(store.ArgOf(s, t))
+	}
+	if k == store.KOwn || k == store.KEntry || k == store.KPointer {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() > 0 {
+			return scoreFormatStoreType(s, ops[0], params)
+		}
+		return ""
+	}
+	if k == store.KParam {
+		let i = store.ArgOf(s, t)
+		if i >= 0 && i < params.Len() {
+			return params[i]
+		}
+		return "T\(i)"
+	}
+	if k == store.KSlice {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() > 0 {
+			return "[]" + scoreFormatStoreType(s, ops[0], params)
+		}
+		return "[]"
+	}
+	if k == store.KArray {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() > 0 {
+			return "[\(store.ArrayLen(s, t))]" + scoreFormatStoreType(s, ops[ops.Len()-1], params)
+		}
+		return "[]"
+	}
+	if k == store.KMap {
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() >= 2 {
+			return "Map[" + scoreFormatStoreType(s, ops[0], params) + ", " + scoreFormatStoreType(s, ops[1], params) + "]"
+		}
+		return "Map"
+	}
+	if k == store.KTuple {
+		let mut parts = []string{}
+		for o in store.OperandsOf(s, t) {
+			parts = parts.Append(scoreFormatStoreType(s, o, params))
+		}
+		return "(" + strings.Join(parts, ", ") + ")"
+	}
+	if k == store.KNamed {
+		return store.TypeNameText(s, store.ArgOf(s, t))
+	}
+	if k == store.KInstance {
+		let o = store.OriginOfType(s, t)
+		let base = if o.Import == uint32(0) { store.DeclText(s, int(o.Decl)) } else { "T" }
+		let ops = store.OperandsOf(s, t)
+		if ops.Len() == 0 {
+			return base
+		}
+		let mut parts = []string{}
+		for a in ops {
+			parts = parts.Append(scoreFormatStoreType(s, a, params))
+		}
+		return base + "[" + strings.Join(parts, ", ") + "]"
+	}
+	"_"
+}
+
+// memberOpsMap binds each provider operation of ops to its function at
+// the member law's type arguments (fromcheck.OpTargs).
+func memberOpsMap(pb mut fromcheck.Pb, ops []memberOpSpec) Map[string, fromcheck.OpImpl] fails fromcheck.Refused {
+	let mut out = Map[string, fromcheck.OpImpl]{}
+	for sp in ops {
+		out = out.Put(sp.name, fromcheck.OpImpl{Pkg: sp.pkg, Fn: sp.fn, Targs: try fromcheck.OpTargs(pb, sp.pkg, sp.fn)})
+	}
+	out
+}
+
+func resolveProviderSelf(pb mut fromcheck.Pb, cache mut Map[string, int], errCache mut Map[string, string], provKey string, ops []memberOpSpec) (int, string) {
+	match (*cache).Get(provKey) {
+	case option.Some as ty:
+		return (ty.Value, "")
+	case option.None:
+	}
+	match (*errCache).Get(provKey) {
+	case option.Some as err:
+		return (-1, err.Value)
+	case option.None:
+	}
+	let mut firstErr = ""
+	for sp in ops {
+		let targs = fromcheck.OpTargs(pb, sp.pkg, sp.fn) catch {
+		case fromcheck.Refused as rf:
+			if firstErr == "" {
+				firstErr = rf.Why
+			}
+			continue
+		}
+		let f0 = fromcheck.Func(pb, sp.pkg, sp.fn, targs) catch {
+		case fromcheck.Refused as rf:
+			if firstErr == "" {
+				firstErr = rf.Why
+			}
+			continue
+		}
+		if f0.Params >= 1 && f0.Locals.Len() >= 1 {
+			let selfTy = f0.Locals[0]
+			*cache = (*cache).Put(provKey, selfTy)
+			return (selfTy, "")
+		}
+	}
+	let msg = if firstErr != "" { firstErr } else { "law: no provider operation lowered" }
+	*errCache = (*errCache).Put(provKey, msg)
+	(-1, msg)
+}
+
+// CauseKeyNormalizesDigits: CauseKey replaces decimal digits with N so
+// numeric ids group into one family.
+law CauseKeyNormalizesDigits(n int) {
+	let a = if n < 0 { -n } else { n }
+	let k = CauseKey("kind \(a) item")
+	!strings.Contains(k, "0") && !strings.Contains(k, "1") && !strings.Contains(k, "2") && !strings.Contains(k, "3") && !strings.Contains(k, "4") && !strings.Contains(k, "5") && !strings.Contains(k, "6") && !strings.Contains(k, "7") && !strings.Contains(k, "8") && !strings.Contains(k, "9") && strings.Contains(k, "N")
+}
+
+// CauseKeyKeepsAnExternNameWhole: an extern's refusal keeps the extern's
+// name whole, past 60 characters and with its digits (runtime/v1), so a
+// REFUSED line names the extern it waits on.
+law CauseKeyKeepsAnExternNameWhole(n int) {
+	let a = if n < 0 { -n } else { n }
+	let why = "extern: no native.externs row for github.com/cevr/ergo/runtime/v1.Actor.member\(a)"
+	CauseKey(why) == why
+}
+
+test SelfScoreBoundsHold {
+	let one = "func Main(argc int) int { 42 }\n"
+	let u1 = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(one)}}, []string{"p/p.ergo"})
+	let s1 = SelfScore(load.LoadAll([]load.Unit{u1}, []types.Iface{}, 1), "")
+	assert s1.Lowered >= 0 && s1.Lowered <= s1.Total
+	assert s1.Emitted >= 0 && s1.Emitted <= s1.Lowered
+	assert strings.HasPrefix(SummaryLine(s1), "self: lowered ")
+
+	let multi = "func Const(x int) int { 42 }\nfunc Add(a int, b int) int { a + b }\nfunc Main(argc int) int { Const(argc) }\n"
+	let u2 = load.UnitOf(load.TablesOf("", "@pkg q q 1\n"), []bind.File{bind.File{Name: "q.ergo", Parsed: syntax.Parse(multi)}}, []string{"q/q.ergo"})
+	let s2 = SelfScore(load.LoadAll([]load.Unit{u2}, []types.Iface{}, 1), "")
+	assert s2.Lowered >= 0 && s2.Lowered <= s2.Total
+	assert s2.Emitted >= 0 && s2.Emitted <= s2.Lowered
+	assert strings.HasPrefix(SummaryLine(s2), "self: lowered ")
+}
+
+test BuildClosureFiltersAndMatchesHeadline {
+	let src = "type A { X int }\ntype B { X int }\nfunc Keep(a A) int { a.X + 1 }\nfunc Keep(b B) int { b.X + 2 }\nfunc Drop(x int) int { x + 3 }\ntest KeepTest { assert Keep(A{X: 1}) == 2 }\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let cl = ParseClosure("# Build closure\npkg\tp\tcompiler\t2\nfn\tp\tKeep\nfn\tp\tKeep\n")
+	assert HasClosure(cl)
+	let (build, wide) = SelfScorePair(prog, "", cl)
+	assert build.Total == 2 && build.Lowered == 2
+	assert wide.Total == 4
+	assert BuildSummaryLine(build) == "self build: lowered 2 of 2, emitted \(build.Emitted) of 2"
+	let md = FormatByCausePair(build, wide)
+	let iBuild = strings.Index(md, "self build: lowered ")
+	let iWide = strings.Index(md, "\nself: lowered ")
+	let iBuildTbl = strings.Index(md, "## Build-closure lowering refusals")
+	let iWideTbl = strings.Index(md, "## Wide lowering refusals")
+	assert iBuild >= 0 && iWide > iBuild
+	assert iBuildTbl >= 0 && iWideTbl > iBuildTbl
+}
+
+test EmitOpRefusalNamesEachOp {
+	let refs = []Refusal{
+		Refusal{Func: "p.a", Stage: "emit", Node: "core op 3", Lane: "E1", Why: "not emitted yet (E1: core)"},
+		Refusal{Func: "p.b", Stage: "emit", Node: "core op bin (3)", Lane: "E1", Why: "not emitted yet (E1: core)"},
+		Refusal{Func: "p.c", Stage: "emit", Node: "core op 4", Lane: "E1", Why: "not emitted yet (E1: core)"},
+	}
+	let rows = groupCauses(refs)
+	assert rows.Len() == 2
+	assert rows[0].Cause == "core op bin: not emitted yet (E1: core)" && rows[0].Count == 2
+	assert rows[1].Cause == "core op un: not emitted yet (E1: core)" && rows[1].Count == 1
+}
+
+test ProbeStubForIfaceOpIncludesReceiver {
+	let mut tab = mir.NewTable()
+	let zeroArgOp = mir.FuncOf(&tab, []int{}, mir.TInt, false)
+	let ifaceTy = mir.Intern(&tab, mir.Type{Kind: mir.KCap, Name: "I", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "Get", T: zeroArgOp, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:pkg.I"})
+	let dummyCallee = mir.NewFunc("pkg#1", 0, []int{}, mir.TInt, []int{}, []mir.Ins{mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}}, 0)
+	let f = mir.NewFunc(
+		"pkg.BoxZeroArg",
+		1,
+		[]int{mir.TInt, zeroArgOp, ifaceTy},
+		mir.TUnit,
+		[]int{},
+		[]mir.Ins{
+			mir.Ins{Op: mir.OFuncRef, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OIfaceMake, D: 2, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{1}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		0,
+	)
+	let mut snap = mir.Program{Types: tab, Funcs: []mir.Func{dummyCallee}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let res = probeEmitOne(&snap, f)
+	assert res == option.None
+}
+
+test ProbeFuncsSharesContextAndCountsOnce {
+	let tab = mir.NewTable()
+	let fGood = mir.NewFunc("p.Good", 0, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 0, A: -1, B: -1, C: -1, K: 42, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let fBad = mir.NewFunc("p.Bad", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{
+		mir.Ins{Op: uint8(255), D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}, 0)
+	let mut snap = mir.Program{Types: tab, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let (prog, targets) = buildProbeProgram(&snap, []mir.Func{fGood, fBad, fGood})
+	assert targets.Len() == 3
+	let res = emit.ProbeFuncs(prog, targets)
+	assert res.Len() == 3
+	assert res[0] == option.None
+	assert res[1] != option.None
+	assert res[2] == option.None
+}
+
+test GenericScoredByInstancesAndUninstantiated {
+	let src = strings.Join([]string{
+		"func id[T](x T) T { x }",
+		"func UseId() int { id(7) }",
+		"func eqOf[T](a T, b T) bool { a == b }",
+		"func UseGood() bool { eqOf(1, 2) }",
+		"func UseBad(m Map[string, int]) bool { eqOf(m, m) }",
+		"func Unused[T](x T) T { x }",
+	}, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let prog = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "p")
+	let (build, wide) = SelfScorePair(prog, "", cl)
+	// Non-generic funcs: UseId, UseGood, UseBad (3).
+	// Instantiated generics: id (1 instance: int -> lowers & emits),
+	// eqOf (2 instances: int emits, Map[string, int] refuses emit).
+	// Uninstantiated generic: Unused (0 instances -> leaves denominator).
+	assert build.Total == 5
+	assert build.Lowered == 5
+	assert build.Emitted == 4
+	assert build.Refusals.Len() == 1
+	assert build.Refusals[0].Func == "p.eqOf[Map]"
+	assert build.Refusals[0].Stage == "emit"
+	assert !strings.Contains(build.Refusals[0].Why, "P0")
+	assert build.Uninstantiated.Len() == 1 && build.Uninstantiated[0] == "p.Unused"
+	assert wide.Uninstantiated.Len() == 1 && wide.Uninstantiated[0] == "p.Unused"
+	assert build.InstTotal == 3 && build.InstLowered == 3 && build.InstEmitted == 2
+	assert wide.InstTotal == 3 && wide.InstLowered == 3 && wide.InstEmitted == 2
+	assert BuildInstancesLine(build) == "self build: needed instances lowered 3 of 3, emitted 2 of 3"
+	assert InstancesLine(wide) == "self: needed instances lowered 3 of 3, emitted 2 of 3"
+}
+
+// ScoreResolvesPreludeAliasCallees proves that non-extern prelude functions
+// are lowered into buildReach and probe-link objects without distorting
+// non-prelude package totals, so a closure call to a prelude function
+// produces 0 "no function of this road lowers prelude#" refusals and links.
+law ScoreResolvesPreludeAliasCallees(seed int) {
+	let c = (seed%97 + 97) % 97
+	let preludeSrc = if c%2 == 0 {
+		"func Helper() int { 7 }\n"
+	} else {
+		"func Helper() int { 7 }\nfunc Alias() int { Helper() }\n"
+	}
+	let callExpr = if c%2 == 0 { "Helper()" } else { "Alias()" }
+	let appSrc = "func Main(argc int) int { \(callExpr) + argc + \(c) }\n"
+	let uPrelude = load.UnitOf(load.TablesOf("", "@pkg prelude prelude 1\n"), []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preludeSrc)}}, []string{"std/prelude/prelude.ergo"})
+	let uApp = load.UnitOf(load.TablesOf("", "@pkg app app 1\n"), []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}}, []string{"app/app.ergo"})
+	let prog = load.LoadAll([]load.Unit{uPrelude, uApp}, []types.Iface{}, 1)
+	let cl = BuildClosureOf(prog, "app")
+	let (build, wide) = SelfScorePair(prog, "", cl)
+	let md = FormatByCausePair(build, wide)
+	let single = FormatByCause(build)
+	build.Total == 1 && build.Lowered == 1 && build.Emitted == 1 && wide.Total == 1 && wide.Lowered == 1 && wide.Emitted == 1 && wide.ByPkg.Len() == 1 && wide.ByPkg[0].Path == "app" && build.Reach.Checked && build.Reach.Refused.Len() == 0 && build.Link.Checked && build.Link.Links && build.Link.Missing.Len() == 0 && build.Link.Undefined.Len() == 0 && build.Tier.Real && build.Tier.Links && !Unsound(build) && !strings.Contains(md, "no function of this road lowers prelude#") && !strings.Contains(md, "ergo_missing.prelude#") && !strings.Contains(single, "no function of this road lowers prelude#")
+}
+
+// isTopLawDecl reports whether function fi of loaded package at is a
+// top-level law declaration: generic, it has type parameters of its own
+// (a rewrite law over functions), which no call instantiates.
+func isTopLawDecl(p load.Program, at int, fi int) bool {
+	let dep = p.Loaded[at]
+	let f = dep.K.Fns[fi]
+	syntax.KindOf(dep.K.Parsed[f.File].Tree, f.Decl) == syntax.KLawDecl
+}
+
+// lawAtInt is the generic top-level law m instantiated at int, each of
+// its type parameters (fromcheck.IntTargs), as Go's licence run
+// instantiates it; the generic functions its sides call are queued on pb
+// and drained with the phase's other instances.
+func lawAtInt(pb mut fromcheck.Pb, metas []declMeta, metaByKey Map[string, int], m declMeta) instOutcome {
+	let noRef = Refusal{Func: "", Stage: "", Node: "", Lane: "", Why: ""}
+	let instKey = "law:" + m.DeclKey + ":int"
+	let targs = fromcheck.IntTargs(pb, m.At, m.Fi) catch {
+	case fromcheck.Refused as rf:
+		let item = Refusal{Func: m.Pkg + "." + m.Name, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+		return instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: m.Pkg + "." + m.Name, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()}
+	}
+	let disp = instDisplayName(pb, metas, metaByKey, m.DeclKey, targs)
+	let f = fromcheck.Func(pb, m.At, m.Fi, targs) catch {
+	case fromcheck.Refused as rf:
+		let item = Refusal{Func: disp, Stage: "lower", Node: NodeOfLower(rf.Why), Lane: LaneOfLower(rf.Why), Why: rf.Why}
+		return instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: false, Emitted: false, HasRef: true, Ref: item, Func: emptyMirFunc()}
+	}
+	instOutcome{DeclKey: m.DeclKey, InstKey: instKey, Display: disp, InBuild: false, Lowered: true, Emitted: false, HasRef: false, Ref: noRef, Func: f}
+}

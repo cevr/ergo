@@ -1,0 +1,1050 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/nativeabi/externs
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// ExternBody is the Ergo function a native.externs row names for an
+// extern (docs/specs/native-backend/std-externs.md, "The rule", form (a)):
+// the function Function of the package whose import path is Package, with
+// the extern's parameters and results.
+type ExternBody { Package string, Function string }
+
+// CompileProgramRows compiles loadProg as CompileProgram does, and runs a
+// call of an extern the evaluator has no native for by the Ergo function
+// its native.externs row names: the rows loadProg holds
+// (load.FillExternRows, the rows of the table the native route lowers the
+// same calls by), and over them rows, a table a law passes by hand (an
+// extern's PATH.NAME to its row's package and function). An extern with a
+// native keeps it; one whose row is missing or whose function does not
+// resolve stays the refusal naming it.
+func CompileProgramRows(loadProg load.Program, rows Map[string, ExternBody]) (Program, []EvalError) {
+	let (prog, errs, _) = compileProgramTracked(loadProg, rows)
+	(prog, errs)
+}
+
+// externrowsOf is the rows a compile of lp runs externs by: lp's own,
+// each replaced by the row passed names for the same extern.
+func externrowsOf(lp load.Program, passed Map[string, ExternBody]) Map[string, ExternBody] {
+	let mut out = Map[string, ExternBody]{}
+	for k, b in lp.ExternRows {
+		out[k] = ExternBody{Package: b.Package, Function: b.Function}
+	}
+	for k, b in passed {
+		out[k] = b
+	}
+	out
+}
+
+// externrowsTarget is the PATH.NAME a Go-bound extern names (ext, the
+// declaration's extern clause), none for an extern c.
+func externrowsTarget(p syntax.Parsed, ext dense.Opt[syntax.Node]) option.Option[string] {
+	match dense.Unpack(ext) {
+	case option.Some{Value: ex}:
+		let spec = syntax.ExternSpecOf(p.Tree, ex)
+		if spec.C {
+			return option.None
+		}
+		let src = syntax.SourceOf(p)
+		option.Some{src[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]}
+	case option.None:
+		option.None
+	}
+}
+
+// externrowsCallee is the index of the function the row of target names,
+// none when no row names target, its package is not loaded, or it is not a
+// plain function of paramCount parameters.
+func externrowsCallee(prog Program, target string, paramCount uint32) option.Option[uint32] {
+	match prog.ExternRows.Get(target) {
+	case option.Some as r:
+		for i, path in prog.PkgPaths {
+			if path == r.Value.Package {
+				match prog.FnByKey.Get("\(i):\(r.Value.Function)") {
+				case option.Some as fi:
+					let fm = prog.Fns[int(fi.Value)]
+					if fm.Kind == FnKindFunc && !fm.IsMethod && fm.ParamCount == paramCount {
+						return option.Some{fi.Value}
+					}
+				case option.None:
+				}
+			}
+		}
+		option.None
+	case option.None:
+		option.None
+	}
+}
+
+// externrowsCompileCall emits, as the body of the extern at fnIdx (ext its
+// extern clause, tpIDs its type parameters), the call of its row's
+// function on its parameters and type arguments, whose result or failure
+// is the extern's; false, with nothing emitted, when externrowsCallee
+// finds none.
+func externrowsCompileCall(prog mut Program, p syntax.Parsed, ext dense.Opt[syntax.Node], tpIDs []uint32, fnIdx uint32, f uint32, dc dense.ID[syntax.Node]) bool {
+	let fm = prog.Fns[int(fnIdx)]
+	if fm.IsMethod {
+		return false
+	}
+	let target = match externrowsTarget(p, ext) {
+	case option.Some as t:
+		t.Value
+	case option.None:
+		return false
+	}
+	let callee = match externrowsCallee(*prog, target, fm.ParamCount) {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		return false
+	}
+	for i in 0..int(fm.ParamCount) {
+		EmitOp(prog, OpLoadLocal, uint8(0), uint32(i), uint32(0), uint32(0), f, dc)
+	}
+	let run = AddTypeArgRun(prog, tpIDs)
+	let cm = prog.Fns[int(callee)]
+	if cm.IsNative {
+		EmitOp(prog, OpCallNative, uint8(0), cm.NativeID, fm.ParamCount, run, f, dc)
+	} else {
+		EmitOp(prog, OpCall, uint8(0), callee, fm.ParamCount, run, f, dc)
+	}
+	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), f, dc)
+	true
+}
+
+// externrowsVerdicts is the verdict lines of the tests of mainSrc (package
+// main), compiled with the package lib of libSrc beside it and rows.
+func externrowsVerdicts(libSrc string, mainSrc string, rows Map[string, ExternBody]) []LawVerdict {
+	let lib = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(libSrc)}},
+		Paths: []string{"lib.ergo"},
+		Path:  "lib",
+		Dir:   "lib",
+	}
+	let main = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(mainSrc)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgramRows(load.LoadAll([]load.Unit{lib, main}, []types.Iface{}, 1), rows)
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	vs
+}
+
+// externrowsAllOk is whether every verdict of vs is ok, and there are n.
+func externrowsAllOk(vs []LawVerdict, n int) bool {
+	vs.Len() == n && slices.All(vs, func(v LawVerdict) bool { strings.HasPrefix(v.VerdictLine, "ok ") })
+}
+
+// externrowsModule is a module of four externs with no native, each with a
+// row naming a body beside it: a plain one, a generic one, one that fails
+// and one with a need; each test holds the extern's call equal to its
+// body's, at the arguments a, b and first.
+func externrowsModule(a int, b int, first bool) string {
+	let decls = "type Bad { N int }\n\ntype Base {\n\tGet() int,\n}\n\ntype fixed { n int } implements Base\n\nfunc Get(f fixed) int { f.n }\n\nextern go example.com/x.Up func up(a int, b int) int\n\nextern go example.com/x.Pick func pick[T](a T, b T, first bool) T\n\nextern go example.com/x.Check func check(a int) int fails Bad\n\nextern go example.com/x.Plus func plus(a int) int needs Base\n\nfunc upBody(a int, b int) int { a*3 - b }\n\nfunc pickBody[T](a T, b T, first bool) T {\n\tif first { a } else { b }\n}\n\nfunc checkBody(a int) int fails Bad {\n\tif a < 0 {\n\t\treturn Bad{N: a}\n\t}\n\ta + 1\n}\n\nfunc plusBody(a int) int needs Base { a + Base.Get() }\n\n"
+	let tests = "test Up {\n\tassert up(\(a), \(b)) == upBody(\(a), \(b))\n}\n\ntest Pick {\n\tassert pick(\"x\", \"y\", \(first)) == pickBody(\"x\", \"y\", \(first)) && pick(\(a), \(b), \(first)) == pickBody(\(a), \(b), \(first))\n}\n\ntest Check {\n\tlet got = check(\(a)) catch {\n\tcase Bad as e:\n\t\te.N - 7\n\t}\n\tlet want = checkBody(\(a)) catch {\n\tcase Bad as e:\n\t\te.N - 7\n\t}\n\tlet caught = check(-1 - \(a * a)) catch {\n\tcase Bad as e:\n\t\te.N - 7\n\t}\n\tassert got == want && caught == -8 - \(a * a)\n}\n\ntest Plus {\n\twith context { Base: fixed{n: \(b)} } {\n\t\tassert plus(\(a)) == plusBody(\(a))\n\t}\n}\n"
+	decls + tests
+}
+
+// externrowsModuleRows is externrowsModule's rows.
+let externrowsModuleRows = Map[string, ExternBody]{
+	"example.com/x.Up":    ExternBody{Package: "main", Function: "upBody"},
+	"example.com/x.Pick":  ExternBody{Package: "main", Function: "pickBody"},
+	"example.com/x.Check": ExternBody{Package: "main", Function: "checkBody"},
+	"example.com/x.Plus":  ExternBody{Package: "main", Function: "plusBody"},
+}
+
+// An extern with no native runs the body its row names: the call's answer
+// is the body's own, for a plain, a generic, a failing (its failure reaches
+// the catch at the call) and a needing extern.
+// Mutant: eval-externrows-row-is-not-read.
+law ExternRunsItsRowsBody(a int16, b int16, first bool) {
+	externrowsAllOk(externrowsVerdicts("", externrowsModule(int(a), int(b), first), externrowsModuleRows), 4)
+}
+
+// A row may name a function of another package than the extern's: its
+// unexported body runs. (The in-memory loader names both units "main", so
+// the row's package is the first of them, lib, not the extern's.)
+// Mutant: eval-externrows-row-package-is-the-externs.
+law ExternRunsARowsBodyInAnotherPackage(a int16) {
+	let src = "extern go example.com/x.Dbl func dbl(a int) int\n\ntest Dbl {\n\tassert dbl(\(a)) == \(int(a)*2 + 1)\n}\n"
+	let rows = Map[string, ExternBody]{"example.com/x.Dbl": ExternBody{Package: "main", Function: "twice"}}
+	externrowsAllOk(externrowsVerdicts("func twice(a int) int { a*2 + 1 }\n", src, rows), 1)
+}
+
+// A program holding a table's rows (load.FillExternRows) runs an extern
+// with no native by its row's body under CompileProgram, which is passed
+// no table; the table's c, t and acquire rows reach no extern.
+// Mutant: eval-compileprogram-empty-row-table.
+law ARowOnlyExternRunsUnderEveryCompile(a int16) {
+	let src = "extern go example.com/x.Dbl func dbl(a int) int\n\nfunc dblBody(a int) int { a*2 + 1 }\n\ntest Dbl {\n\tassert dbl(\(a)) == \(int(a)*2 + 1)\n}\n"
+	let unit = load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}
+	let table = "# rows\nexample.com/x.Dbl\tmain\tdblBody\nexample.com/x.G\tc\tergo_g\tint\tint\nexample.com/x.T\tt\tcell\nexample.com/x.H\tmain\thBody\tacquire ergo_close\n"
+	let lp = load.FillExternRows(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1), table) catch {
+	case externs.Malformed:
+		return false
+	}
+	let (prog0, errs) = CompileProgram(lp)
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	errs.Len() == 0 && slices.Any(vs, func(v LawVerdict) bool { strings.HasPrefix(v.VerdictLine, "ok ") && strings.Contains(v.VerdictLine, "Dbl") }) && !slices.Any(vs, func(v LawVerdict) bool { strings.Contains(v.VerdictLine, "Dbl") && !strings.HasPrefix(v.VerdictLine, "ok ") })
+}
+
+// An extern no row serves stays the refusal naming it, word for word: no
+// row, a row whose function is missing, one whose package is not loaded,
+// and one whose function takes other parameters.
+// Mutant: eval-externrows-any-arity-resolves.
+test ExternWithNoServingRowIsTheRefusal {
+	let src = "extern go example.com/x.None func none(a int) int\n\nextern go example.com/x.Gone func gone(a int) int\n\nextern go example.com/x.Far func far(a int) int\n\nextern go example.com/x.Arity func arity(a int) int\n\nfunc two(a int, b int) int { a + b }\n\ntest A {\n\tassert none(1) == 1\n}\n\ntest B {\n\tassert gone(1) == 1\n}\n\ntest C {\n\tassert far(1) == 1\n}\n\ntest D {\n\tassert arity(1) == 1\n}\n"
+	let rows = Map[string, ExternBody]{
+		"example.com/x.Gone":  ExternBody{Package: "main", Function: "missing"},
+		"example.com/x.Far":   ExternBody{Package: "nowhere", Function: "two"},
+		"example.com/x.Arity": ExternBody{Package: "main", Function: "two"},
+	}
+	let vs = externrowsVerdicts("", src, rows)
+	let names = []string{"none", "gone", "far", "arity"}
+	assert vs.Len() == 4
+	for i, v in vs {
+		assert v.Status == StatusDefect && strings.Contains(v.Reason+v.Message, "the evaluator has no native for extern main."+names[i])
+	}
+}
+
+// externrowsDecl is an extern go function a std source declares: Pkg the
+// package that declares it (a gostd/src binding by its Go path), Name its
+// name and Target the PATH.NAME it binds.
+type externrowsDecl { Pkg string, Name string, Target string }
+
+// externrowsDeclsOf is the extern go functions, methods aside, that the
+// source text of the package pkg declares, read from its lines.
+func externrowsDeclsOf(pkg string, text string) []externrowsDecl {
+	let mut out = []externrowsDecl{}
+	for line in strings.Split(text, "\n") {
+		if !strings.HasPrefix(line, "extern go ") {
+			continue
+		}
+		let rest = line[10:line.Len()]
+		let at = strings.Index(rest, " func ")
+		if at <= 0 {
+			continue
+		}
+		let name = rest[at+6 : rest.Len()]
+		let mut end = 0
+		for end < name.Len() && name[end] != '(' && name[end] != '[' && name[end] != ' ' {
+			end += 1
+		}
+		if end > 0 {
+			out = out.Append(externrowsDecl{Pkg: pkg, Name: name[0:end], Target: rest[0:at]})
+		}
+	}
+	out
+}
+
+// externrowsPair is an extern the evaluator runs by its native Nat that
+// also has an Ergo row, Row: two ways to one answer.
+type externrowsPair { Decl externrowsDecl, Nat uint32, Row ExternBody }
+
+// externrowsNativeOf is the native the evaluator binds the extern d to, as
+// compileProgramTracked binds a declared extern (ResolveExternNativeID);
+// NatNone for none.
+func externrowsNativeOf(d externrowsDecl) uint32 {
+	ResolveExternNativeID(d.Pkg, d.Name, d.Target)
+}
+
+// externrowsPairsOf is each extern of decls that has both a native and a
+// row in rows, once by its package and name.
+func externrowsPairsOf(decls []externrowsDecl, rows Map[string, ExternBody]) []externrowsPair {
+	let mut out = []externrowsPair{}
+	let mut seen = Map[string, bool]{}
+	for d in decls {
+		let key = d.Pkg + "." + d.Name
+		if option.IsSome(seen.Get(key)) {
+			continue
+		}
+		match rows.Get(d.Target) {
+		case option.Some as r:
+			let nat = externrowsNativeOf(d)
+			if nat != NatNone {
+				seen[key] = true
+				out = out.Append(externrowsPair{Decl: d, Nat: nat, Row: r.Value})
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+// externrowsReport is what externrowsAgree finds over its pairs: how many
+// (Pairs) and how many agreed on every drawn case (Agreed); for each that
+// did not, a line naming the extern, the arguments and both answers
+// (Disagree); the externs a parameter type of which has no generator
+// (NotDrawn), whose native answers a host object the body's value cannot
+// be compared with (Handles), whose row's function is not in the program (NoBody), or
+// whose run did not finish in the budget (Unfinished); and each pair's
+// steps over its cases, the native's and the body's (Steps).
+type externrowsReport { Pairs int, Agreed int, Disagree []string, NotDrawn []string, Handles []string, NoBody []string, Unfinished []string, Steps []string }
+
+// externrowsCases is the cases drawn for each pair.
+let externrowsCases = 100
+
+// externrowsBudget is one run's budget: wider than a law case's, so a
+// body's loop ends where its native takes a step.
+func externrowsBudget() Budget {
+	Budget{Steps: uint64(20000000), Depth: uint32(1024), Bytes: uint64(268435456), CaseLimit: uint32(100)}
+}
+
+// externrowsWrap adds to prog a function of parameters ps (result res,
+// failures failT) whose body calls, with the type arguments targs, the
+// native callee (op OpCallNative) or the function at callee (OpCall) on
+// them and answers what it answers; its index.
+func externrowsWrap(prog mut Program, ps []uint32, res uint32, failT uint32, op uint8, callee uint32, targs []uint32) uint32 {
+	let start = uint32(prog.Insns.Len())
+	let n = uint32(ps.Len())
+	for i in 0..ps.Len() {
+		prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(i), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	}
+	let run = AddTypeArgRun(prog, targs)
+	prog.Insns = prog.Insns.Append(Insn{Op: op, Aux: uint8(0), A: callee, B: n, C: run, File: uint32(0), Node: uint32(0)})
+	let ret = if res == TypeVoid { OpReturn } else { OpReturnVal }
+	prog.Insns = prog.Insns.Append(Insn{Op: ret, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	externrowsAddFn(prog, ps, n, start, res, failT)
+}
+
+// externrowsAddFn adds to prog the function of parameters ps, slots
+// local slots, code from start on, result res and failures failT that
+// externrowsWrap and externrowsWrapSteps emit; its index.
+func externrowsAddFn(prog mut Program, ps []uint32, slots uint32, start uint32, res uint32, failT uint32) uint32 {
+	let n = uint32(ps.Len())
+	let pStart = uint32(prog.ParamTypes.Len())
+	for pt in ps {
+		prog.ParamTypes = prog.ParamTypes.Append(pt)
+		prog.ParamMut = prog.ParamMut.Append(false)
+		prog.ParamNames = prog.ParamNames.Append("")
+	}
+	let idx = uint32(prog.Fns.Len())
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "externrowsWrap",
+		Pkg:        uint32(0),
+		Kind:       FnKindFunc,
+		TypeIdx:    TypeVoid,
+		ParamCount: n,
+		ParamStart: pStart,
+		CapCount:   uint32(0),
+		SlotCount:  slots,
+		CodeStart:  start,
+		CodeLen:    uint32(prog.Insns.Len()) - start,
+		FailsType:  failT,
+		ReturnType: res,
+		File:       uint32(0),
+		Node:       uint32(0),
+		Line:       uint32(1),
+		Col:        uint32(1),
+		FileName:   "externrows",
+		IsNative:   false,
+		NativeID:   NatNone,
+		IsMethod:   false,
+		RecvName:   "",
+		IsEqLaw:    false,
+		GuardNode:  uint32(0),
+		HasGuard:   false,
+		HasParams:  n > uint32(0),
+	})
+	idx
+}
+
+// externrowsOutcome is one run's end: Kind 0 a value, 1 a failure, 2 a
+// defect, 3 the budget ran out; V the value or the failure, Text the
+// defect's reason, Steps the steps it took.
+type externrowsOutcome { Kind int, V Val, Text string, Steps uint64 }
+
+// externrowsRun runs the function fn of prog on args.
+func externrowsRun(prog mut Program, fn uint32, args []Val) externrowsOutcome {
+	let mut vm = NewVM(*prog, externrowsBudget())
+	let v = ExecuteFunction(prog, &vm, fn, args)
+	let kind = if vm.Ctl == CtlNone { 0 } else if vm.Ctl == CtlFail || vm.Ctl == CtlEscape { 1 } else if vm.Ctl == CtlIncomplete { 3 } else { 2 }
+	externrowsOutcome{Kind: kind, V: if kind == 1 { vm.ErrVal } else { v }, Text: vm.Reason, Steps: vm.StepsUsed}
+}
+
+// externrowsShow is an outcome as a line of the report shows it.
+func externrowsShow(prog Program, o externrowsOutcome) string {
+	if o.Kind == 0 {
+		FormatArgument(prog, prog.Arena, o.V.Type, o.V)
+	} else if o.Kind == 1 {
+		"fails " + FormatArgument(prog, prog.Arena, o.V.Type, o.V)
+	} else if o.Kind == 2 {
+		"defect: " + o.Text
+	} else {
+		"unfinished: " + o.Text
+	}
+}
+
+// externrowsSame is whether two outcomes are one answer: an equal value,
+// an equal failure, or both a defect; two values that print alike are
+// equal (a NaN is its own float).
+func externrowsSame(prog Program, a externrowsOutcome, b externrowsOutcome) bool {
+	a.Kind == b.Kind && (a.Kind == 2 || EqualVals(prog.Types, prog.Arena, a.V, b.V) || externrowsShow(prog, a) == externrowsShow(prog, b))
+}
+
+// externrowsDraw is a drawn value of type t, by the law runner's
+// generators: a callback as a law's parameter draws one; false when t has
+// no generator.
+func externrowsDraw(prog mut Program, tab RefinementTable, r mut GenStream, t uint32) (Val, bool) {
+	if isSimpleCallback(prog.Types, t) {
+		let variant = StreamIntn(r, TestGenCallbackVariants)
+		let resT = prog.Types.Elem[int(t)]
+		let (a, okA) = GenerateVal(prog, tab, r, resT, TestGenDepth)
+		let (b, okB) = GenerateVal(prog, tab, r, resT, TestGenDepth)
+		if !okA || !okB {
+			return (UnitVal(), false)
+		}
+		return (AddSyntheticCallback(prog, uint32(variant), a, b, t), true)
+	}
+	GenerateVal(prog, tab, r, t, TestGenDepth)
+}
+
+// externrowsDrawAll is a drawn value of each of ts; false when one has no
+// generator.
+func externrowsDrawAll(prog mut Program, tab RefinementTable, r mut GenStream, ts []uint32) ([]Val, bool) {
+	let mut out = []Val{}
+	for t in ts {
+		let (v, ok) = externrowsDraw(prog, tab, r, t)
+		if !ok {
+			return ([]Val{}, false)
+		}
+		out = out.Append(v)
+	}
+	(out, true)
+}
+
+// externrowsBodyOf is the index of the function the row of p names in
+// prog, none when it is not there.
+func externrowsBodyOf(prog Program, p externrowsPair) option.Option[uint32] {
+	for i, path in prog.PkgPaths {
+		if path == p.Row.Package {
+			match prog.FnByKey.Get("\(i):\(p.Row.Function)") {
+			case option.Some as fi:
+				return option.Some{fi.Value}
+			case option.None:
+			}
+		}
+	}
+	option.None
+}
+
+// externrowsOne is one pair's end in externrowsAgree: its name (for one
+// not compared, "NAME: why"), the types of its parameters and result
+// (Types), how it ended (Kind: 0 agreed, 1 disagreed, 2 unfinished, 3 not
+// compared, 4 no body), the report's line for a disagreement or an
+// unfinished run (Line), its steps (Steps) and whether it was compared
+// through the handle its native answers (ByHandle).
+type externrowsOne { Name string, Types []uint32, Kind int, Line string, Steps string, ByHandle bool }
+
+// externrowsPinVal is the value of the scalar type t whose bits are raw: a
+// float's IEEE bits, an integer's two's complement.
+func externrowsPinVal(prog Program, t uint32, raw uint64) Val {
+	if UnderlyingKind(prog.Types, t) == KindFloat { MakeFloatVal(prog.Types, t, Float64FromBits(raw)) } else { MakeIntVal(prog.Types, t, raw) }
+}
+
+// externrowsAgree runs, for each pair, its native and its row's body on
+// the same arguments of the body's parameter types (a type parameter
+// drawn as int): first each of the pair's pins (pins, by the pair's
+// PATH.NAME: the bits of each scalar argument), then drawn ones, case
+// after case, and reports where they part. A type is a host object's when
+// a native answers a value of it whose tag is at or above TagBuilder (its
+// value is the VM's, not an Ergo value the body can make): the pair whose
+// native answers it is compared through the handle
+// (externrowsThroughHandle) and listed under Handles; another pair with
+// such a type among its parameters or its result is not compared, and is
+// listed under NotDrawn with why, as is a pair a parameter type of which
+// has no generator.
+func externrowsAgree(prog mut Program, pairs []externrowsPair, seed uint64, pins Map[string, [][]uint64]) externrowsReport {
+	let mut out = externrowsReport{Pairs: pairs.Len(), Agreed: 0, Disagree: []string{}, NotDrawn: []string{}, Handles: []string{}, NoBody: []string{}, Unfinished: []string{}, Steps: []string{}}
+	let mut hosts = Map[uint32, bool]{}
+	let mut ones = []externrowsOne{}
+	for p in pairs {
+		let one = externrowsAgreeOne(prog, p, seed, pins, &hosts)
+		ones = ones.Append(one)
+	}
+	for one in ones {
+		if one.Kind == 4 {
+			out.NoBody = out.NoBody.Append(one.Name)
+		} else if one.Kind == 3 {
+			out.NotDrawn = out.NotDrawn.Append(one.Name)
+		} else if !one.ByHandle && slices.Any(one.Types, func(t uint32) bool { option.IsSome(hosts.Get(t)) }) {
+			out.NotDrawn = out.NotDrawn.Append(one.Name + ": a parameter or its result is a host handle another native answers")
+		} else {
+			if one.ByHandle {
+				out.Handles = out.Handles.Append(one.Name)
+			}
+			if one.Kind == 0 {
+				out.Agreed = out.Agreed + 1
+			} else if one.Kind == 1 {
+				out.Disagree = out.Disagree.Append(one.Line)
+			} else {
+				out.Unfinished = out.Unfinished.Append(one.Line)
+			}
+			out.Steps = out.Steps.Append(one.Steps)
+		}
+	}
+	out
+}
+
+// externrowsAgreeOne is externrowsAgree's run of the pair p, adding to
+// hosts each type a native answered a host object of.
+func externrowsAgreeOne(prog mut Program, p externrowsPair, seed uint64, pins Map[string, [][]uint64], hosts mut Map[uint32, bool]) externrowsOne {
+	let name = p.Decl.Pkg + "." + p.Decl.Name
+	let body = match externrowsBodyOf(*prog, p) {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return externrowsOne{Name: name, Types: []uint32{}, Kind: 4, Line: "", Steps: "", ByHandle: false}
+	}
+	let bm = prog.Fns[int(body)]
+	let mut generic = bm.ReturnType != TypeVoid && externrowsGeneric(prog.Types, bm.ReturnType)
+	let mut raw = []uint32{}
+	for i in 0..int(bm.ParamCount) {
+		let t = prog.ParamTypes[int(bm.ParamStart)+i]
+		generic = generic || externrowsGeneric(prog.Types, t)
+		raw = raw.Append(t)
+	}
+	let targs = if generic { []uint32{TypeInt, TypeInt, TypeInt, TypeInt} } else { []uint32{} }
+	let mut ps = []uint32{}
+	for t in raw {
+		ps = ps.Append(substGenericRuntimeType(&prog.Types, t, targs))
+	}
+	let res = substGenericRuntimeType(&prog.Types, bm.ReturnType, targs)
+	let failT = substGenericRuntimeType(&prog.Types, bm.FailsType, targs)
+	let types = ps.Append(res)
+	let native = externrowsWrap(prog, ps, res, failT, OpCallNative, p.Nat, targs)
+	let viaBody = externrowsWrap(prog, ps, res, failT, OpCall, body, targs)
+	let tab = prog.RefSpecs
+	let plan = externrowsPlanOf(prog, res)
+	let mut r = NewGenStream(seed, name, externrowsBudget().Steps)
+	let mut handle = false
+	let mut kind = 0
+	let mut line = ""
+	let mut stepsN = uint64(0)
+	let mut stepsB = uint64(0)
+	let pinned = match pins.Get(name) {
+	case option.Some as pv:
+		pv.Value
+	case option.None:
+		[][]uint64{}
+	}
+	let mark = MarkValArena(prog.Arena)
+	for k in 0..pinned.Len()+externrowsCases {
+		RewindValArena(&prog.Arena, mark)
+		let mut args = []Val{}
+		let mut again = []Val{}
+		if k < pinned.Len() {
+			for i, t in ps {
+				args = args.Append(externrowsPinVal(*prog, t, pinned[k][i]))
+			}
+			again = args
+		} else {
+			StreamStart(&r, uint32(k-pinned.Len()+1))
+			StreamRecord(&r)
+			let (drawnArgs, ok) = externrowsDrawAll(prog, tab, &r, ps)
+			if !ok {
+				kind = 3
+				break
+			}
+			args = drawnArgs
+			let tape = StreamTape(r)
+			StreamReplay(&r, tape)
+			let (replayed, _) = externrowsDrawAll(prog, tab, &r, ps)
+			StreamEndReplay(&r)
+			again = replayed
+		}
+		let shown = strings.Join(slices.Transform(formatLawArguments(*prog, slices.Transform(ps, func(_ uint32) string { "_" }), ps, args), func(a LawArg) string { a.Value }), ", ")
+		let a = externrowsRun(prog, native, args)
+		let b = externrowsRun(prog, viaBody, again)
+		stepsN = stepsN + a.Steps
+		stepsB = stepsB + b.Steps
+		if a.Kind == 0 && a.V.Tag >= TagBuilder {
+			handle = true
+			break
+		}
+		if a.Kind == 3 || b.Kind == 3 {
+			kind = 2
+			line = name + "(" + shown + "): native " + externrowsShow(*prog, a) + ", body " + externrowsShow(*prog, b)
+			break
+		}
+		if !externrowsSame(*prog, a, b) {
+			kind = 1
+			line = name + "(" + shown + "): native " + externrowsShow(*prog, a) + ", body " + externrowsShow(*prog, b)
+			break
+		}
+	}
+	RewindValArena(&prog.Arena, mark)
+	if handle {
+		(*hosts)[res] = true
+		return externrowsThroughHandle(prog, name, types, ps, failT, p.Nat, body, targs, plan, seed)
+	}
+	let shownName = if kind == 3 { name + ": one of its parameter types has no generator" } else { name }
+	externrowsOne{Name: shownName, Types: types, Kind: kind, Line: line, Steps: "\(name) native \(stepsN) body \(stepsB)", ByHandle: false}
+}
+
+// externrowsMethod is one method of a handle's extern type that
+// externrowsThroughHandle calls: its name, the name's string in the arena
+// (Str, the operand of OpCallMethod), the types of its arguments and of
+// its result, and the index of the argument that is a length (Len, -1 for
+// none), which is drawn in 0..externrowsLengthBound and its edges.
+type externrowsMethod { Name string, Str uint32, Args []uint32, Res uint32, Len int }
+
+// externrowsPlan is how externrowsThroughHandle drives the handles of a
+// type: every method its extern type declares, or why it cannot (Why, ""
+// when it can).
+type externrowsPlan { Methods []externrowsMethod, Why string }
+
+// externrowsLengths is, by PATH.NAME.Method, the argument of a handle's
+// method that is a length of what it answers: the native allocates and
+// fills that much outside the step budget (rand's Stream.Bytes(n) makes n
+// bytes, eight from each draw), so a whole drawn int would ask it for
+// exabytes; every other int argument is drawn whole.
+let externrowsLengths = Map[string, int]{
+	"github.com/cevr/ergo/runtime/v1/rand.Stream.Bytes": 0,
+}
+
+// externrowsLengthBound is the largest length externrowsLengths' arguments
+// are drawn at.
+let externrowsLengthBound = 4096
+
+// externrowsHandleCases is the sequences drawn for a pair compared
+// through its handle.
+let externrowsHandleCases = 50
+
+// externrowsHandleSteps is the most method calls a drawn sequence makes.
+let externrowsHandleSteps = 6
+
+// externrowsPlanOf is the plan of the handles a row's body answers as res:
+// the methods of the extern type a native.externs row maps to res, each by
+// the function of res's package it runs (vmReceiverMethod), the method's
+// own arguments after the receiver.
+func externrowsPlanOf(prog mut Program, res uint32) externrowsPlan {
+	let none = externrowsPlan{Methods: []externrowsMethod{}, Why: "it answers a host handle no native.externs row maps to an Ergo type"}
+	if res == TypeVoid || int(res) >= prog.Types.Name.Len() || int(prog.Types.Pkg[int(res)]) >= prog.PkgPaths.Len() {
+		return none
+	}
+	let path = prog.PkgPaths[int(prog.Types.Pkg[int(res)])]
+	let base, _ = strings.CutOrAll(prog.Types.Name[int(res)], "[")
+	let mut target = ""
+	for k, r in prog.ExternRows {
+		if r.Package == path && r.Function == base {
+			target = k
+		}
+	}
+	if target == "" {
+		return none
+	}
+	let names = externrowsMethodNames(*prog, target)
+	if names.Len() == 0 {
+		return externrowsPlan{Methods: []externrowsMethod{}, Why: "its type \(target) declares no method to observe it by"}
+	}
+	let mut out = []externrowsMethod{}
+	for name in names {
+		let fn = match vmReceiverMethod(*prog, res, name) {
+		case option.Some as m:
+			m.Value.Fn
+		case option.None:
+			return externrowsPlan{Methods: []externrowsMethod{}, Why: "method \(name) has no function in \(path)"}
+		}
+		let fm = prog.Fns[int(fn)]
+		let mut args = []uint32{}
+		for i in 1..int(fm.ParamCount) {
+			args = args.Append(prog.ParamTypes[int(fm.ParamStart)+i])
+		}
+		if fm.ReturnType == res || externrowsGeneric(prog.Types, fm.ReturnType) || slices.Any(args, func(t uint32) bool { externrowsGeneric(prog.Types, t) }) {
+			return externrowsPlan{Methods: []externrowsMethod{}, Why: "method \(name) answers a handle or is generic"}
+		}
+		let at = match externrowsLengths.Get(target + "." + name) {
+		case option.Some as l:
+			l.Value
+		case option.None:
+			-1
+		}
+		out = out.Append(externrowsMethod{Name: name, Str: AllocStrVal(&prog.Arena, TypeString, name).Aux, Args: args, Res: fm.ReturnType, Len: at})
+	}
+	externrowsPlan{Methods: out, Why: ""}
+}
+
+// externrowsMethodNames is the methods the extern go type of PATH.NAME
+// target declares, runtimeOnly aside, in their order.
+func externrowsMethodNames(prog Program, target string) []string {
+	let mut out = []string{}
+	for files in prog.FileParsed {
+		for p in files {
+			if p.Failed {
+				continue
+			}
+			for node in syntax.TopDecls(p) {
+				if syntax.KindOf(p.Tree, node) != syntax.KTypeDecl {
+					continue
+				}
+				let td = syntax.TypeDeclOf(p.Tree, node)
+				let named = match externrowsTarget(p, td.Extern) {
+				case option.Some as tg:
+					tg.Value == target
+				case option.None:
+					false
+				}
+				if !named {
+					continue
+				}
+				match dense.Unpack(td.Spec) {
+				case option.Some as s:
+					if syntax.KindOf(p.Tree, s.Value) != syntax.KInterfaceType {
+						continue
+					}
+					let ifc = syntax.InterfaceTypeOf(p.Tree, s.Value)
+					for i in 0..syntax.Len(ifc.Members) {
+						let mem = syntax.Item(p.Tree, ifc.Members, i)
+						if syntax.KindOf(p.Tree, mem) != syntax.KField {
+							continue
+						}
+						let fld = syntax.FieldOf(p.Tree, mem)
+						for ni in 0..syntax.Len(fld.Names) {
+							let mn = syntax.NameText(p, syntax.Item(p.Tree, fld.Names, ni))
+							if mn != "runtimeOnly" {
+								out = out.Append(mn)
+							}
+						}
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	out
+}
+
+// externrowsStep is one call of a drawn sequence: the plan's method
+// (Method), the handle it calls (Which: 0, or 1 of two made alike) and the
+// parameter slots of its arguments.
+type externrowsStep { Method int, Which int, Slots []uint32 }
+
+// externrowsHandleCase is one drawn sequence: the arguments of the
+// constructor then of every step (Args, of Types), its steps, whether two
+// handles are made from the same arguments (Two), and why it could not be
+// drawn (Why, "" when it was).
+type externrowsHandleCase { Args []Val, Types []uint32, Steps []externrowsStep, Two bool, Why string }
+
+// externrowsDrawArg is a drawn argument of type t: an int whole, or one
+// of its edges (0, 1, -1, the largest and the least) one time in three; a
+// length (externrowsLengths) in 0..externrowsLengthBound or one of 0, 1,
+// -1 and the bound; any other type by externrowsDraw.
+func externrowsDrawArg(prog mut Program, tab RefinementTable, r mut GenStream, t uint32, length bool) (Val, bool) {
+	if t != TypeInt {
+		return externrowsDraw(prog, tab, r, t)
+	}
+	if length {
+		let edges = []uint64{uint64(0), uint64(1), ^uint64(0), uint64(externrowsLengthBound)}
+		let k = StreamIntn(r, edges.Len()+1)
+		let raw = if k < edges.Len() { edges[k] } else { uint64(StreamIntn(r, externrowsLengthBound+1)) }
+		return (MakeIntVal(prog.Types, TypeInt, raw), true)
+	}
+	if StreamIntn(r, 3) == 0 {
+		let edges = []uint64{uint64(0), uint64(1), ^uint64(0), ^uint64(0) >> 1, ^(^uint64(0) >> 1)}
+		return (MakeIntVal(prog.Types, TypeInt, edges[StreamIntn(r, edges.Len())]), true)
+	}
+	externrowsDraw(prog, tab, r, t)
+}
+
+// externrowsDrawHandleCase draws a sequence of plan's methods on handles
+// made by a constructor of parameter types ps.
+func externrowsDrawHandleCase(prog mut Program, tab RefinementTable, r mut GenStream, ps []uint32, plan externrowsPlan) externrowsHandleCase {
+	let (ctor, ok) = externrowsDrawAll(prog, tab, r, ps)
+	if !ok {
+		return externrowsHandleCase{Args: []Val{}, Types: ps, Steps: []externrowsStep{}, Two: false, Why: "one of its parameter types has no generator"}
+	}
+	let two = StreamBool(r)
+	let n = StreamIntn(r, externrowsHandleSteps) + 1
+	let mut args = ctor
+	let mut types = ps
+	let mut steps = []externrowsStep{}
+	for _ in 0..n {
+		let mi = StreamIntn(r, plan.Methods.Len())
+		let m = plan.Methods[mi]
+		let which = if two { StreamIntn(r, 2) } else { 0 }
+		let mut slots = []uint32{}
+		for i, t in m.Args {
+			let (v, okV) = externrowsDrawArg(prog, tab, r, t, i == m.Len)
+			if !okV {
+				return externrowsHandleCase{Args: []Val{}, Types: ps, Steps: []externrowsStep{}, Two: false, Why: "method \(m.Name)'s argument \(i + 1) has no generator"}
+			}
+			slots = slots.Append(uint32(args.Len()))
+			args = args.Append(v)
+			types = types.Append(t)
+		}
+		steps = steps.Append(externrowsStep{Method: mi, Which: which, Slots: slots})
+	}
+	externrowsHandleCase{Args: args, Types: types, Steps: steps, Two: two, Why: ""}
+}
+
+// externrowsWrapSteps adds to prog a function of the parameters c.Types
+// that makes one handle, or two when c.Two, by calling the constructor
+// (op OpCallNative on the native callee, or OpCall on the function at
+// callee; its parameters the first nCtor, its failures failT) and then
+// calls the first k steps of c on them, answering the last step's answer;
+// its index.
+func externrowsWrapSteps(prog mut Program, c externrowsHandleCase, k int, nCtor int, failT uint32, op uint8, callee uint32, targs []uint32, plan externrowsPlan) uint32 {
+	let start = uint32(prog.Insns.Len())
+	let h = uint32(c.Types.Len())
+	let run = AddTypeArgRun(prog, targs)
+	let plain = AddTypeArgRun(prog, []uint32{})
+	let made = if c.Two { 2 } else { 1 }
+	for w in 0..made {
+		for i in 0..nCtor {
+			prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: uint32(i), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+		}
+		prog.Insns = prog.Insns.Append(Insn{Op: op, Aux: uint8(0), A: callee, B: uint32(nCtor), C: run, File: uint32(0), Node: uint32(0)})
+		prog.Insns = prog.Insns.Append(Insn{Op: OpStoreLocal, Aux: uint8(0), A: h + uint32(w), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	}
+	for si in 0..k {
+		let s = c.Steps[si]
+		prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: h + uint32(s.Which), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+		for sl in s.Slots {
+			prog.Insns = prog.Insns.Append(Insn{Op: OpLoadLocal, Aux: uint8(0), A: sl, B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+		}
+		prog.Insns = prog.Insns.Append(Insn{Op: OpCallMethod, Aux: uint8(0), A: plan.Methods[s.Method].Str, B: uint32(s.Slots.Len()), C: plain, File: uint32(0), Node: uint32(0)})
+		if si < k-1 {
+			prog.Insns = prog.Insns.Append(Insn{Op: OpPop, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+		}
+	}
+	let res = plan.Methods[c.Steps[k-1].Method].Res
+	let ret = if res == TypeVoid { OpReturn } else { OpReturnVal }
+	prog.Insns = prog.Insns.Append(Insn{Op: ret, Aux: uint8(0), A: uint32(0), B: uint32(0), C: uint32(0), File: uint32(0), Node: uint32(0)})
+	externrowsAddFn(prog, c.Types, h+uint32(2), start, res, failT)
+}
+
+// externrowsShowCase is a drawn sequence as a report's line shows it:
+// the constructor's arguments, then each step on its handle.
+func externrowsShowCase(prog Program, c externrowsHandleCase, nCtor int, plan externrowsPlan) string {
+	let mut out = []string{}
+	for i in 0..nCtor {
+		out = out.Append(FormatArgument(prog, prog.Arena, c.Types[i], c.Args[i]))
+	}
+	let mut text = "(" + strings.Join(out, ", ") + ")"
+	for s in c.Steps {
+		let shown = slices.Transform(s.Slots, func(sl uint32) string { FormatArgument(prog, prog.Arena, c.Types[int(sl)], c.Args[int(sl)]) })
+		text = text + " h\(s.Which).\(plan.Methods[s.Method].Name)(" + strings.Join(shown, ", ") + ")"
+	}
+	text
+}
+
+// externrowsThroughHandle compares the native nat that answers a handle
+// with its row's body by what the handle's methods observe: for each of
+// externrowsHandleCases drawn sequences of plan's methods (two handles
+// made from one constructor's arguments, driven in turn, half the time),
+// the native's handles and the body's run every prefix of the sequence in
+// one run each, and each prefix's last answer (a value, a failure or a
+// defect) is one on both sides. A sequence that cannot be drawn, or a
+// method that answers another host handle, leaves the pair not compared,
+// with why.
+func externrowsThroughHandle(prog mut Program, name string, types []uint32, ps []uint32, failT uint32, nat uint32, body uint32, targs []uint32, plan externrowsPlan, seed uint64) externrowsOne {
+	let notCompared = func(why string) externrowsOne { externrowsOne{Name: name + ": " + why, Types: types, Kind: 3, Line: "", Steps: "", ByHandle: false} }
+	if plan.Why != "" {
+		return notCompared(plan.Why)
+	}
+	let tab = prog.RefSpecs
+	let mut r = NewGenStream(seed, name+" handle", externrowsBudget().Steps)
+	let mut stepsN = uint64(0)
+	let mut stepsB = uint64(0)
+	let mark = MarkValArena(prog.Arena)
+	for k in 0..externrowsHandleCases {
+		RewindValArena(&prog.Arena, mark)
+		StreamStart(&r, uint32(k+1))
+		StreamRecord(&r)
+		let drawn = externrowsDrawHandleCase(prog, tab, &r, ps, plan)
+		if drawn.Why != "" {
+			RewindValArena(&prog.Arena, mark)
+			return notCompared(drawn.Why)
+		}
+		let tape = StreamTape(r)
+		for j in 1..drawn.Steps.Len()+1 {
+			StreamReplay(&r, tape)
+			let forNative = externrowsDrawHandleCase(prog, tab, &r, ps, plan)
+			StreamEndReplay(&r)
+			StreamReplay(&r, tape)
+			let forBody = externrowsDrawHandleCase(prog, tab, &r, ps, plan)
+			StreamEndReplay(&r)
+			let wn = externrowsWrapSteps(prog, forNative, j, ps.Len(), failT, OpCallNative, nat, targs, plan)
+			let wb = externrowsWrapSteps(prog, forBody, j, ps.Len(), failT, OpCall, body, targs, plan)
+			let shown = name + externrowsShowCase(*prog, externrowsHandleCase{Args: drawn.Args, Types: drawn.Types, Steps: drawn.Steps[0:j], Two: drawn.Two, Why: ""}, ps.Len(), plan)
+			let a = externrowsRun(prog, wn, forNative.Args)
+			let b = externrowsRun(prog, wb, forBody.Args)
+			stepsN = stepsN + a.Steps
+			stepsB = stepsB + b.Steps
+			if a.Kind == 0 && a.V.Tag >= TagBuilder {
+				RewindValArena(&prog.Arena, mark)
+				return notCompared("method \(plan.Methods[drawn.Steps[j-1].Method].Name) answers a host handle")
+			}
+			let line = shown + ": native " + externrowsShow(*prog, a) + ", body " + externrowsShow(*prog, b)
+			if a.Kind == 3 || b.Kind == 3 || !externrowsSame(*prog, a, b) {
+				RewindValArena(&prog.Arena, mark)
+				let kind = if a.Kind == 3 || b.Kind == 3 { 2 } else { 1 }
+				return externrowsOne{Name: name, Types: types, Kind: kind, Line: line, Steps: "\(name) native \(stepsN) body \(stepsB)", ByHandle: true}
+			}
+		}
+	}
+	RewindValArena(&prog.Arena, mark)
+	externrowsOne{Name: name, Types: types, Kind: 0, Line: "", Steps: "\(name) native \(stepsN) body \(stepsB)", ByHandle: true}
+}
+
+// externrowsWhy is a native the agreement law names instead of comparing:
+// its id (Nat), why no law compares it (a reason a reader can check) and
+// what takes it off the list (RemovedBy).
+type externrowsWhy { Nat uint32, Reason string, RemovedBy string }
+
+// externrowsNotCompared is the closed list of natives with a row that the
+// agreement law does not compare, by PACKAGE.NAME. A native is a second
+// body of its row: it stands only while a law compares it, on drawn
+// arguments or through its handle, or while this list says why not. An
+// entry the law can compare, or whose native is gone, fails the law.
+let externrowsNotCompared = Map[string, externrowsWhy]{
+	"tasks.Race": externrowsWhy{Nat: NatTasksRace, Reason: "its parameter blocks []func() T fails E needs R has no generator; only RaceOfOneBlockIsItsExit (natives_tasks.ergo) runs the native, on one block or none, and it does not run the row's body", RemovedBy: "deleting NatTasksRace, or a generator of a slice of callbacks with failures and needs"},
+}
+
+// externrowsGeneric is whether t names a type parameter.
+func externrowsGeneric(tp TypePool, t uint32) bool {
+	let mut seen = Map[uint32, bool]{}
+	mentionsSubstParam(tp, t, 64, &seen)
+}
+
+// externrowsReportText is the report's lines that fail a law: each
+// disagreement, each extern whose row's function is missing, each run
+// that did not finish, and each native the closed list
+// externrowsNotCompared holds wrong (externrowsReportTextBy); "" when
+// none.
+func externrowsReportText(rep externrowsReport) string {
+	externrowsReportTextBy(rep, externrowsNotCompared)
+}
+
+// externrowsReportTextBy is externrowsReportText under the closed list
+// listed: a native not compared that listed does not name ("not compared:
+// NAME: why"), and a name of listed whose native was compared ("listed and
+// compared") or is not among the pairs ("listed and gone").
+func externrowsReportTextBy(rep externrowsReport, listed Map[string, externrowsWhy]) string {
+	let mut out = []string{}
+	for d in rep.Disagree {
+		out = out.Append("disagrees: " + d)
+	}
+	for n in rep.NoBody {
+		out = out.Append("no body: " + n)
+	}
+	for u in rep.Unfinished {
+		out = out.Append("unfinished: " + u)
+	}
+	let mut uncompared = []string{}
+	for n in rep.NotDrawn {
+		let name, _ = strings.CutOrAll(n, ": ")
+		uncompared = uncompared.Append(name)
+		if !option.IsSome(listed.Get(name)) {
+			out = out.Append("not compared: " + n)
+		}
+	}
+	let compared = slices.Transform(rep.Steps, func(s string) string {
+		let name, _ = strings.CutOrAll(s, " native ")
+		name
+	})
+	let mut names = []string{}
+	for name, _ in listed {
+		names = names.Append(name)
+	}
+	for name in slices.Sort(names) {
+		if slices.Contains(compared, name) {
+			out = out.Append("listed and compared: " + name)
+		} else if !slices.Contains(uncompared, name) {
+			out = out.Append("listed and gone: " + name)
+		}
+	}
+	strings.Join(out, "\n")
+}
+
+// externrowsFixture is a package strings whose externs have natives (by
+// their package and names) and rows: Contains's row a body that answers
+// false, HasPrefix's a true copy, and Index's taking an operation type,
+// which no generator draws.
+let externrowsFixture = "type H {\n\tGet() int,\n}\n\nextern go strings.Contains func Contains(s string, sub string) bool\n\nextern go strings.HasPrefix func HasPrefix(s string, p string) bool\n\nextern go strings.Index func Index(h H, sub string) int\n\nfunc containsFalse(s string, sub string) bool { false }\n\nfunc hasPrefixBody(s string, p string) bool { p.Len() <= s.Len() && s[0:p.Len()] == p }\n\nfunc indexBody(h H, sub string) int { 0 }\n"
+
+// externrowsFixtureRows is externrowsFixture's rows.
+let externrowsFixtureRows = Map[string, ExternBody]{
+	"strings.Contains":  ExternBody{Package: "strings", Function: "containsFalse"},
+	"strings.HasPrefix": ExternBody{Package: "strings", Function: "hasPrefixBody"},
+	"strings.Index":     ExternBody{Package: "strings", Function: "indexBody"},
+}
+
+// A native and its row's body run on the same drawn arguments: a body
+// that answers otherwise is a disagreement naming the extern, one that
+// answers alike agrees, and one whose parameter type has no generator is
+// listed as not drawn, never counted as agreeing.
+// Mutant: eval-externrows-agree-runs-the-native-twice.
+// Mutant: eval-externrows-undrawn-counts-as-agreeing.
+law ANativeIsComparedWithItsRowsBody() {
+	let mut tab = load.TablesOf("", "")
+	tab.PkgPath = "strings"
+	tab.PkgName = "strings"
+	let lib = load.Unit{Tab: tab, Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(externrowsFixture)}}, Paths: []string{"lib.ergo"}, Path: "strings", Dir: "strings"}
+	let (prog0, _) = CompileProgramRows(load.LoadAll([]load.Unit{lib}, []types.Iface{}, 1), externrowsFixtureRows)
+	let mut prog = prog0
+	let pairs = externrowsPairsOf(externrowsDeclsOf("strings", externrowsFixture), externrowsFixtureRows)
+	let rep = externrowsAgree(&prog, pairs, uint64(1), Map[string, [][]uint64]{})
+	rep.Pairs == 3 && rep.Agreed == 1 && rep.Disagree.Len() == 1 && strings.HasPrefix(rep.Disagree[0], "strings.Contains(") && rep.NotDrawn.Len() == 1 && strings.HasPrefix(rep.NotDrawn[0], "strings.Index: ")
+}
+
+// externrowsHandleFixture is a package rand whose extern newStream has a
+// native (rand's, which answers a host Stream) and a row whose body is no
+// stream of Go's: Uint64 counts up from the seed and IntN answers 0.
+let externrowsHandleFixture = "extern go github.com/cevr/ergo/runtime/v1/rand.Stream type Stream {\n\truntimeOnly(),\n\tUint64() uint64,\n\tIntN(n int) int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1/rand.NewStream func newStream(seed uint64) Stream\n\ntype stream { n uint64 }\n\nfunc newStreamBody(seed uint64) stream { stream{n: seed} }\n\nfunc Uint64(st mut stream) uint64 {\n\tst.n = st.n + 1\n\tst.n\n}\n\nfunc IntN(st mut stream, n int) int { 0 }\n"
+
+// externrowsHandleFixtureRows is externrowsHandleFixture's rows: the
+// extern type's and its constructor's.
+let externrowsHandleFixtureRows = Map[string, ExternBody]{
+	"github.com/cevr/ergo/runtime/v1/rand.Stream":    ExternBody{Package: "rand", Function: "stream"},
+	"github.com/cevr/ergo/runtime/v1/rand.NewStream": ExternBody{Package: "rand", Function: "newStreamBody"},
+}
+
+// externrowsFixtureReport is externrowsAgree over the externs of the
+// package pkg of source src with the rows rows, compiled alone.
+func externrowsFixtureReport(pkg string, src string, rows Map[string, ExternBody]) externrowsReport {
+	let mut tab = load.TablesOf("", "")
+	tab.PkgPath = pkg
+	tab.PkgName = pkg
+	let lib = load.Unit{Tab: tab, Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse(src)}}, Paths: []string{"lib.ergo"}, Path: pkg, Dir: pkg}
+	let (prog0, _) = CompileProgramRows(load.LoadAll([]load.Unit{lib}, []types.Iface{}, 1), rows)
+	let mut prog = prog0
+	externrowsAgree(&prog, externrowsPairsOf(externrowsDeclsOf(pkg, src), rows), uint64(1), Map[string, [][]uint64]{})
+}
+
+// A native with a row is compared on drawn arguments, compared through the
+// handle it answers (the native's and the body's handles driven by one
+// drawn sequence of the type's methods: a body whose methods observe
+// otherwise disagrees), or named in the closed list; one in none of the
+// three is reported as not compared, with why, and an entry of the list
+// whose native the law compares, or that no pair has, is reported too.
+// Mutant: eval-externrows-handle-native-listed-not-compared.
+// Mutant: eval-externrows-undrawn-skipped-without-a-reason.
+// Mutant: eval-externrows-listed-and-compared-not-reported.
+// Mutant: eval-externrows-listed-and-gone-not-reported.
+law EveryNativeWithARowIsComparedOrNamedWhyNot() {
+	let hand = externrowsFixtureReport("rand", externrowsHandleFixture, externrowsHandleFixtureRows)
+	let plain = externrowsFixtureReport("strings", externrowsFixture, externrowsFixtureRows)
+	let why = externrowsWhy{Nat: NatNone, Reason: "a fixture's", RemovedBy: "nothing"}
+	let one = Map[string, externrowsWhy]{"strings.Index": why}
+	let wide = Map[string, externrowsWhy]{"strings.Index": why, "strings.HasPrefix": why, "strings.Gone": why}
+	let bare = externrowsReportTextBy(plain, Map[string, externrowsWhy]{})
+	let named = externrowsReportTextBy(plain, one)
+	let stale = externrowsReportTextBy(plain, wide)
+	assert hand.Handles == []string{"rand.newStream"} && hand.Disagree.Len() == 1 && strings.HasPrefix(hand.Disagree[0], "rand.newStream(")
+	assert strings.Contains(bare, "not compared: strings.Index: ")
+	assert !strings.Contains(named, "not compared") && !strings.Contains(named, "listed and")
+	assert strings.Contains(stale, "listed and compared: strings.HasPrefix") && strings.Contains(stale, "listed and gone: strings.Gone") && !strings.Contains(stale, "listed and compared: strings.Index")
+	true
+}

@@ -1,0 +1,206 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import slices
+
+func unwindIns(op uint8, d int, a int, b int, c int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: []int{}, S: ""}
+}
+
+// unwindId takes a string and returns it: its parameter is not lent, so
+// a caller passing it a dead string moves the reference into the callee.
+func unwindId() mir.Func {
+	mir.Func{..mir.NewFunc("unwind.id", 1, []int{mir.TString}, mir.TString, []int{}, []mir.Ins{
+		unwindIns(mir.ORet, -1, 0, -1, -1),
+	}, 0), MutArgs: []bool{false}}
+}
+
+// unwindEntryProgram exercises a moved call argument (sMove passed dead to
+// unwindId), a dead borrowed OExt argument and a live counted local (sKeep)
+// across both sites.
+func unwindEntryProgram(extBorrow bool) mir.Program {
+	let locals = []int{mir.TString, mir.TString, mir.TString, mir.TInt, mir.TString, mir.TInt}
+	let mut code = []mir.Ins{}
+	code = code.Append(unwindIns(mir.OStr, 0, 0, -1, -1))
+	code = code.Append(unwindIns(mir.OStr, 1, 1, -1, -1))
+	code = code.Append(mir.Ins{..unwindIns(mir.OCall, 2, 1, -1, -1), Xs: []int{0}})
+	if extBorrow {
+		code = code.Append(unwindIns(mir.OStr, 4, 2, -1, -1))
+		code = code.Append(mir.Ins{..unwindIns(mir.OExt, 5, -1, -1, -1), Xs: []int{4, 4}, S: "ergo_std_find_substring"})
+	}
+	code = code.Append(unwindIns(mir.OLen, 3, 1, -1, -1))
+	code = code.Append(unwindIns(mir.ORet, -1, 3, -1, -1))
+	let entry = mir.Func{..mir.NewFunc("unwind.entry", 0, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{}}
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{entry, unwindId()}, Strs: []string{"m", "k", "e"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// unwindOpsProgram exercises recovery of a dead borrowed slice operand of
+// OIndex, a counted local live across OIndex, OSub and OBin BDiv, and a
+// def local that is unowned during each op.
+func unwindOpsProgram() mir.Program {
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let locals = []int{mir.TString, ints, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TString, mir.TInt, mir.TInt, mir.TInt}
+	let mut code = []mir.Ins{}
+	code = code.Append(unwindIns(mir.OStr, 0, 0, -1, -1))
+	code = code.Append(mir.Ins{..unwindIns(mir.OConst, 4, -1, -1, -1), K: 7})
+	code = code.Append(mir.Ins{..unwindIns(mir.OSlice, 1, -1, -1, -1), Xs: []int{4}})
+	code = code.Append(mir.Ins{..unwindIns(mir.OConst, 2, -1, -1, -1), K: 0})
+	code = code.Append(unwindIns(mir.OIndex, 3, 1, 2, -1))
+	code = code.Append(unwindIns(mir.OSub, 6, 0, -1, -1))
+	code = code.Append(mir.Ins{..unwindIns(mir.OConst, 9, -1, -1, -1), K: 2})
+	code = code.Append(unwindIns(mir.OBin, 7, 4, 9, mir.BDiv))
+	code = code.Append(unwindIns(mir.OLen, 5, 0, -1, -1))
+	code = code.Append(unwindIns(mir.ORet, -1, 5, -1, -1))
+	let f = mir.Func{..mir.NewFunc("unwind.ops", 0, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"live"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// unwindChainProgram is a chain of d callers, each holding a counted local
+// across its call to the next, ending in a defect-capable OIndex site.
+func unwindChainProgram(d int) mir.Program {
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let mut fs = []mir.Func{}
+	for i in 0..d-1 {
+		let locals = []int{mir.TString, mir.TInt, mir.TInt}
+		let mut code = []mir.Ins{}
+		code = code.Append(unwindIns(mir.OStr, 0, 0, -1, -1))
+		code = code.Append(mir.Ins{..unwindIns(mir.OCall, 1, i+1, -1, -1), Xs: []int{}})
+		code = code.Append(unwindIns(mir.OLen, 2, 0, -1, -1))
+		code = code.Append(unwindIns(mir.ORet, -1, 2, -1, -1))
+		fs = fs.Append(mir.Func{..mir.NewFunc("unwind.chain\(i)", 0, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{}})
+	}
+	let locals = []int{mir.TString, ints, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let mut code = []mir.Ins{}
+	code = code.Append(unwindIns(mir.OStr, 0, 0, -1, -1))
+	code = code.Append(mir.Ins{..unwindIns(mir.OConst, 4, -1, -1, -1), K: 7})
+	code = code.Append(mir.Ins{..unwindIns(mir.OSlice, 1, -1, -1, -1), Xs: []int{4}})
+	code = code.Append(mir.Ins{..unwindIns(mir.OConst, 2, -1, -1, -1), K: 0})
+	code = code.Append(unwindIns(mir.OIndex, 3, 1, 2, -1))
+	code = code.Append(unwindIns(mir.OLen, 5, 0, -1, -1))
+	code = code.Append(unwindIns(mir.ORet, -1, 5, -1, -1))
+	fs = fs.Append(mir.Func{..mir.NewFunc("unwind.chainEnd", 0, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{}})
+	mir.Program{Types: t, Funcs: fs, Strs: []string{"chain"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// unwindWitness builds the program that runs f to site, drops the site's
+// recorded LiveLocals (and any owned result local it excludes), and
+// returns 0, so interp.CheckRC judges the recorded set against the counted
+// interpreter's own frame ownership: a missing local leaks, an extra one
+// double-drops.
+func unwindWitness(rcp mir.Program, fi int, site mir.UnwindSite, counted []bool) mir.Program {
+	let f = rcp.Funcs[fi]
+	let ins = f.Code[site.Ins]
+	let mut locals = slices.Clone(f.Locals)
+	let ret = locals.Len()
+	locals = locals.Append(mir.TInt)
+	let mut code = []mir.Ins{}
+	let upto = if ins.Op == mir.ODefect { site.Ins } else { site.Ins + 1 }
+	for i in 0..upto {
+		code = code.Append(f.Code[i])
+	}
+	for l in site.LiveLocals {
+		code = code.Append(unwindIns(mir.ODrop, -1, l, -1, -1))
+	}
+	if ins.Op != mir.ODefect {
+		let d = insDef(ins)
+		if d >= 0 && d < counted.Len() && counted[d] && !slices.Contains(site.LiveLocals, d) {
+			code = code.Append(unwindIns(mir.ODrop, -1, d, -1, -1))
+		}
+		for o in mir.OutsAt(f, site.Ins) {
+			if o >= 0 && o < counted.Len() && counted[o] && !slices.Contains(site.LiveLocals, o) {
+				code = code.Append(unwindIns(mir.ODrop, -1, o, -1, -1))
+			}
+		}
+	}
+	code = code.Append(mir.Ins{..unwindIns(mir.OConst, ret, -1, -1, -1), K: 0})
+	code = code.Append(unwindIns(mir.ORet, -1, ret, -1, -1))
+	let wf = mir.Func{..f, Locals: locals, Code: code}
+	let mut fs = []mir.Func{}
+	for i, g in rcp.Funcs {
+		if i == fi {
+			fs = fs.Append(wf)
+		} else {
+			fs = fs.Append(g)
+		}
+	}
+	mir.Program{..rcp, Funcs: fs, Entry: fi, Inits: []int{}}
+}
+
+func unwindSameSlots(a []int, b []int) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	let mut ok = true
+	for i in 0..a.Len() {
+		ok = ok && a[i] == b[i]
+	}
+	ok
+}
+
+// unwindCheckForm records and checks every reachable site of p's counted
+// form (plain or SSA): each site op has a site, and dropping its recorded
+// LiveLocals balances under interp.CheckRC.
+func unwindCheckForm(p mir.Program) string {
+	let rcp = Insert(p)
+	let want = interp.Result{Kind: interp.RValue, V: interp.IntV(0), Fail: -1, Msg: "", Muts: []interp.V{}}
+	for fi in 0..rcp.Funcs.Len() {
+		let f = rcp.Funcs[fi]
+		let counted = countedLocals(rcp.Types, f)
+		if !unwindSameSlots(f.UnwindSlots, insertUnwindSlots(counted)) {
+			return f.Name + ": UnwindSlots mismatch"
+		}
+		let mut siteOps = 0
+		for ins in f.Code {
+			if insertUnwindSiteOp(ins) {
+				siteOps = siteOps + 1
+			}
+		}
+		if f.UnwindSites.Len() != siteOps {
+			return "\(f.Name): \(f.UnwindSites.Len()) sites for \(siteOps) site ops"
+		}
+		for site in f.UnwindSites {
+			if site.Ins < 0 || site.Ins >= f.Code.Len() || !insertUnwindSiteOp(f.Code[site.Ins]) {
+				return "\(f.Name)@\(site.Ins): not a site op"
+			}
+			for l in site.LiveLocals {
+				if l < 0 || l >= counted.Len() || !counted[l] {
+					return "\(f.Name)@\(site.Ins): live local \(l) is not counted"
+				}
+			}
+			let wp = unwindWitness(rcp, fi, site, counted)
+			let why = interp.CheckRC(wp, []interp.V{}, want, "")
+			if why != "" {
+				return "\(f.Name)@\(site.Ins): " + why
+			}
+		}
+	}
+	""
+}
+
+func unwindCheckProgram(p mir.Program) string {
+	let plain = unwindCheckForm(p)
+	if plain != "" {
+		return "plain " + plain
+	}
+	let ssa = unwindCheckForm(mir.ProgramToSSA(p))
+	if ssa != "" {
+		return "ssa " + ssa
+	}
+	""
+}
+
+// UnwindLiveMatchesInterpCountedFrames: at every call and defect-capable
+// site of a counted program (both plain and SSA forms, at call depth
+// 1+int(depth%4) and with or without a dead borrowed OExt argument), the
+// recorded LiveLocals set is exactly the counted interpreter's caller-owned
+// frame locals: dropping it at the site leaves 0 leaked blocks and 0
+// double-drops under interp.CheckRC. A moved internal-call argument wrongly
+// recorded double-drops; an omitted dead borrowed OExt argument leaks.
+law UnwindLiveMatchesInterpCountedFrames(depth uint8, extBorrow bool) {
+	let d = 1 + int(depth%4)
+	assert unwindCheckProgram(unwindEntryProgram(extBorrow)) == ""
+	assert unwindCheckProgram(unwindOpsProgram()) == ""
+	assert unwindCheckProgram(unwindChainProgram(d)) == ""
+	true
+}

@@ -1,0 +1,283 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// CodeEntry is the code of main's rules (rows.md, Capability rows 4).
+let CodeEntry = "S113"
+
+// Entry is S113 for the package's main (the Go checker's checkEntry and
+// its call of main, internal/stage0/check/entry.go and call.go): main
+// takes no type parameters and no parameters, returns no value but an
+// error row, declares no defects, and only the host calls it.
+func Entry(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	let mut declared = false
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			if has(fd.Recv) || syntax.NodeText(p, fd.Name) != "main" {
+				continue
+			}
+			declared = true
+			match dense.Unpack(fd.TypeParams) {
+			case option.Some[dense.ID[syntax.Node]] as tp:
+				if entryListLen(p, tp.Value) > 0 {
+					out = out.Append(entryAt(f, p, tp.Value, "main takes no type parameters; the runtime calls it (rows.md, Capability rows 4)"))
+				}
+			case option.None:
+			}
+			match syntax.ViewOf(p.Tree, fd.Type) {
+			case syntax.FuncType as ft:
+				if entryListLen(p, ft.Params) > 0 {
+					out = out.Append(entryAt(f, p, ft.Params, "main takes no parameters; the runtime calls it (rows.md, Capability rows 4)"))
+				}
+				match dense.Unpack(ft.Results) {
+				case option.Some[dense.ID[syntax.Node]] as rs:
+					match valueResult(p, rs.Value) {
+					case option.Some[dense.ID[syntax.Node]] as r:
+						out = out.Append(entryAt(f, p, r.Value, "main returns no value; only an error row is allowed, as Go's main returns nothing (rows.md, Capability rows 4; README Gap 4)"))
+					case option.None:
+					}
+				case option.None:
+				}
+				if ft.Defects >= 0 {
+					out = out.Append(entryAt(f, p, fd.Type, "main cannot declare defects: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf"))
+				}
+			case _:
+			}
+		}
+	}
+	if !declared {
+		return out
+	}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, x) != syntax.KCallExpr {
+				continue
+			}
+			let fun = unparenRef(p.Tree, syntax.CallExprOf(p.Tree, x).Fun)
+			if syntax.KindOf(p.Tree, fun) == syntax.KIdent && syntax.NodeText(p, fun) == "main" {
+				out = out.Append(entryAt(f, p, x, "main is called only by the host (rows.md, Capability rows 4)"))
+			}
+		}
+	}
+	out
+}
+
+// EntryNeeds is S109 at main's name for each capability its needs row
+// lists that the host does not provide: the host provides the prelude's
+// Console and Ambient, and the build go.Foreign and c.Foreign (the Go checker's
+// checkEntry; rows.md, Capability rows 4).
+func EntryNeeds(s store.Store, k expr.Pkg) []Diag {
+	let mut out = []Diag{}
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
+				continue
+			}
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			if has(fd.Recv) || syntax.NodeText(p, fd.Name) != "main" {
+				continue
+			}
+			let clause = match syntax.ViewOf(p.Tree, fd.Type) {
+			case syntax.FuncType as ft:
+				ft.Needs
+			case _:
+				continue
+			}
+			let n = match dense.Unpack(clause) {
+			case option.Some{n}:
+				n
+			case option.None:
+				continue
+			}
+			if syntax.KindOf(p.Tree, n) != syntax.KNeedsClause {
+				continue
+			}
+			let env = types.NewEnv(s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+			let mut st = s
+			let caps = syntax.NeedsClauseOf(p.Tree, n).Names
+			for i in 0..syntax.Len(caps) {
+				let t = types.Resolve(&st, env, syntax.Item(p.Tree, caps, i))
+				if !hostProvides(st, k, t) {
+					let at = syntax.NodePos(p, fd.Name)
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, fd.Name) - at, Code: "S109", Message: "main needs \(types.Text(st, names, t)), and the host provides only Console and Ambient; bind it with a with block inside main"})
+				}
+			}
+		}
+	}
+	out
+}
+
+// hostProvides is whether the entry's host provides the capability t: the
+// prelude's Console or Ambient, or go.Foreign or c.Foreign. A type that did not resolve
+// is reported where it is written.
+func hostProvides(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KBasic && store.ArgOf(s, t) == 0 {
+		return true
+	}
+	if kind != store.KForeign {
+		return false
+	}
+	let fi = store.ArgOf(s, t)
+	if fi < 0 || fi >= k.Foreign.Len() {
+		return false
+	}
+	let fr = k.Foreign[fi]
+	types.ForeignAuthority(fr) || ((fr.Path == "prelude" || fr.Path == "-") && (fr.Name == "Console" || fr.Name == "Ambient"))
+}
+
+func entryAt(f int, p syntax.Parsed, x dense.ID[syntax.Node], message string) Diag {
+	let at = syntax.NodePos(p, x)
+	Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeEntry, Message: message}
+}
+
+func entryListLen(p syntax.Parsed, list dense.ID[syntax.Node]) int {
+	match syntax.ViewOf(p.Tree, list) {
+	case syntax.FieldList as fl:
+		syntax.Len(fl.List)
+	case _:
+		0
+	}
+}
+
+func valueResult(p syntax.Parsed, list dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	match syntax.ViewOf(p.Tree, list) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some[dense.ID[syntax.Node]] as t:
+					match syntax.ViewOf(p.Tree, t.Value) {
+					case syntax.ErrorRow:
+					case _:
+						return option.Some{Value: t.Value}
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+		option.None
+	case _:
+		option.None
+	}
+}
+
+// diag9Span is the Diag code reports at the first text in src: the
+// span a law expects, as the checker prints it (a byte offset and length).
+func diag9Span(src string, text string, code string, msg string) Diag {
+	Diag{File: 0, Offset: strings.Index(src, text), Length: text.Len(), Code: code, Message: msg}
+}
+
+// diag9SpanLast is diag9Span at text's last occurrence: a name written
+// twice is the second one's to report.
+func diag9SpanLast(src string, text string, code string, msg string) Diag {
+	Diag{File: 0, Offset: strings.LastIndex(src, text), Length: text.Len(), Code: code, Message: msg}
+}
+
+// diag9Typed is the one-package program of files, typed by load, as the
+// checker's passes read it.
+func diag9Typed(files []bind.File) load.Typed {
+	load.TypeAt(load.LoadAll([]load.Unit{diag9Unit(files)}, []types.Iface{}, 1), 0)
+}
+
+// diag9WithDep is the typed root package of rootFiles importing the
+// package depPath of depFiles.
+func diag9WithDep(depPath string, depFiles []bind.File, rootFiles []bind.File) load.Typed {
+	let mut dep = diag9Unit(depFiles)
+	dep.Path = depPath
+	let prog = load.LoadAll([]load.Unit{dep, diag9Unit(rootFiles)}, []types.Iface{}, 1)
+	load.TypeAt(prog, 1)
+}
+
+// diag9Unit is the load unit of files, parsed, at their paths.
+func diag9Unit(files []bind.File) load.Unit {
+	let mut paths = []string{}
+	for f in files {
+		paths = paths.Append("/p/" + f.Name)
+	}
+	load.UnitOf(load.TablesOf("", ""), files, paths)
+}
+
+// MainTakesNoParameters: a main of seed n's 1 to 3 parameters is S113 at
+// its parameter list, since the runtime calls it with none.
+law MainTakesNoParameters(n int) {
+	let count = 1 + (n%3+3)%3
+	let names = []string{"a", "b", "c"}
+	let types = []string{"int", "string", "bool"}
+	let mut list = ""
+	for i in 0..count {
+		if i > 0 {
+			list = list + ", "
+		}
+		list = list + names[i] + " " + types[i]
+	}
+	let src = "func main(" + list + ") {}\n"
+	let p = syntax.Parse(src)
+	let want = []Diag{diag9Span(src, "("+list+")", CodeEntry, "main takes no parameters; the runtime calls it (rows.md, Capability rows 4)")}
+	!p.Failed && Entry([]syntax.Parsed{p}) == want
+}
+
+// MainReturnsNoValue: a main of seed n's result, an ordinary type (int or
+// string), is S113 at that type: only an error row is allowed. The error
+// row itself is no value.
+law MainReturnsNoValue(n int) {
+	let typed = if n%2 == 0 { "int" } else { "string" }
+	let src = "func main() " + typed + " {}\n"
+	let p = syntax.Parse(src)
+	!p.Failed && Entry([]syntax.Parsed{p}) == []Diag{diag9Span(src, typed, CodeEntry, "main returns no value; only an error row is allowed, as Go's main returns nothing (rows.md, Capability rows 4; README Gap 4)")}
+}
+
+// MainIsCalledOnlyByTheHost: seed n's call of main, in a function, a
+// function literal or a conditional of one, is S113 at the call.
+law MainIsCalledOnlyByTheHost(n int) {
+	let place = (n%3 + 3) % 3
+	let src = if place == 0 {
+		"func main() {}\n\nfunc other() {\n\tmain()\n}\n"
+	} else if place == 1 {
+		"func main() {}\n\nfunc other() {\n\tlet f = func() {\n\t\tmain()\n\t}\n\tf()\n}\n"
+	} else {
+		"func main() {}\n\nfunc other(b bool) {\n\tif b {\n\t\tmain()\n\t}\n}\n"
+	}
+	let p = syntax.Parse(src)
+	let want = []Diag{diag9SpanLast(src, "main()", CodeEntry, "main is called only by the host (rows.md, Capability rows 4)")}
+	!p.Failed && Entry([]syntax.Parsed{p}) == want
+}
+
+// MainNeedsOnlyTheHostsCapabilities: a main that needs a capability the
+// host does not provide, A of the package (seed n's pick of a row with a
+// provided capability before or after it), is S109 at main's name; the
+// provided Ambient of the same row reports nothing.
+law MainNeedsOnlyTheHostsCapabilities(n int) {
+	let row = if n%3 == 0 { "A" } else if n%3 == 1 { "Ambient | A" } else { "A | Ambient" }
+	let src = "type A { Run() int }\n\nfunc main() needs " + row + " {}\n"
+	let files = []bind.File{
+		bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)},
+	}
+	let t = diag9Typed(files)
+	let want = []Diag{diag9Span(src, "main", "S109", "main needs "+"A"+", and the host provides only Console and Ambient; bind it with a with block inside main")}
+	EntryNeeds(t.S, t.K) == want
+}

@@ -1,0 +1,215 @@
+{
+  "about": "Mutants of compiler/obs/native: ergo record's Recorder on this host, judged by RecordsTheFolderModule (a module at the test folder's root, built on the native route through the relative store root \"store\" and sampled). The law obs.Recorder.RunsAreWhole draws a RecordTarget, so half its cases reach the build instead of a refusal.",
+  "mutants": [
+    {
+      "name": "obs-native-dir-as-binary",
+      "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "Record",
+      "from": "if info.Dir { try n.build(path, abs, cwd) } else { try n.given(path, abs) }",
+      "to": "if !info.Dir { try n.build(path, abs, cwd) } else { try n.given(path, abs) }",
+      "rule": "A folder is built on the native route and a file is run as given, never the other way.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-clean-relative",
+      "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "clean",
+      "from": "\t\"/\" + strings.Join(parts, \"/\")\n",
+      "to": "\tstrings.Join(parts, \"/\")\n",
+      "rule": "A recorded path is made absolute against the working folder before it is read.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-module-wrong-directive",
+      "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "moduleOf",
+      "from": "if f.Len() == 2 && f[0] == \"module\" {",
+      "to": "if f.Len() == 2 && f[0] == \"go\" {",
+      "rule": "The module path is the ergo.mod's module line.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-sources-not-ergo",
+      "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "sourcesIn",
+      "from": "if strings.HasSuffix(name, \".ergo\") && ",
+      "to": "if strings.HasSuffix(name, \".go\") && ",
+      "rule": "A package's sources are its .ergo files.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-route-named-binary",
+      "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "build",
+      "from": "(exe, image, \"native\", []string{})",
+      "to": "(exe, image, \"binary\", []string{})",
+      "rule": "A program built here names the native route.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-relative-root-uncleaned",
+      "origin": "wf10 V-OBS-NATIVE-SAMPLE-PATH-ABS",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "build",
+      "from": "\tlet storeRoot = if strings.HasPrefix(n.root, \"/\") { clean(n.root) } else { clean(cwd + \"/\" + n.root) }\n",
+      "to": "\tlet storeRoot = n.root\n",
+      "rule": "A relative store root is resolved against the working folder before the executable is written and run, so the path profile.Sample stats is the one the build wrote.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-exe-is-folder",
+      "origin": "wf10 U-H-LEDGER-OBS-NATIVE",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "build",
+      "from": "\tlet exe = at + \"/\" + base(dir)\n",
+      "to": "\tlet exe = at\n",
+      "rule": "The executable is written inside its digest folder, named after its package.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:RecordsTheFolderModule"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:RecordsTheFolderModule"
+      ]
+    },
+    {
+      "name": "obs-native-direct-build",
+      "origin": "wf10 W-OBS-NATIVE-ON-DIRECT",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "buildDirect",
+      "from": "\tlet target = if dir == root { \".\" } else { \"./\" + strings.TrimPrefix(dir, root+\"/\") }\n",
+      "to": "\tlet target = \".\"\n",
+      "rule": "buildDirect passes the relative subpackage target to nb2.Check so packages below the module root build through the direct backend.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:law:RecorderBuildsAPackage"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:law:RecorderBuildsAPackage"
+      ]
+    },
+    {
+      "name": "obs-native-std-skips-installed",
+      "origin": "wf10 GOFREE-RECORD-FINDS-STD-BY-STDROOT",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "resolveStdWith",
+      "from": "\twith context { fs.Files: files } { stdroot.Find(\"\", env, exe, root, workDir) }\n",
+      "to": "\tlet _ = exe\n\twith context { fs.Files: files } { stdroot.Find(\"\", env, \"\", root, workDir) }\n",
+      "rule": "The recorder's std is the one stdroot.Find names, the copy installed beside the executable included.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:law:RecordFindsStdWhereCheckFindsIt"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:law:RecordFindsStdWhereCheckFindsIt"
+      ]
+    },
+    {
+      "name": "obs-native-prebuilt-arm64-runs-cc",
+      "origin": "wf10 OBS-RECORD-LINKS-THE-PREBUILT-RUNTIME-ON-LINUX-ARM64",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "runtimeFor",
+      "from": "\tcase (\"linux\", \"arm64\"):\n\t\tnativert.PrebuiltLinuxArm64()\n",
+      "to": "\tcase (\"linux\", \"arm64x\"):\n\t\tnativert.PrebuiltLinuxArm64()\n",
+      "rule": "A linux/arm64 build links compiler/nativert's prebuilt arm64 runtime and runs no C compiler.",
+      "anchor": {
+        "tests": [
+          "compiler/obs/native:law:RecordTakesThePrebuiltRuntimeWhereOneExists"
+        ]
+      },
+      "killers": [
+        "compiler/obs/native:law:RecordTakesThePrebuiltRuntimeWhereOneExists"
+      ]
+    },
+    {
+      "name": "obs-native-unnamed-platform-falls-back-to-amd64",
+      "origin": "bite-1 NB2-EMIT-START-OBJECT-IS-THE-TARGETS r1",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "targetFor",
+      "from": "\tcase option.None:\n\t\treturn refuse(path, obs.NotLowered{Path: path, Reason: \"the direct backend builds linux/amd64, linux/arm64 and darwin/arm64 executables, not \\(plat.OS)/\\(plat.Arch)\", Fix: fixNative})\n",
+      "to": "\tcase option.None:\n\t\temit.LinuxAmd64\n",
+      "rule": "A platform with no Target is refused, never built as a linux/amd64 executable it cannot run.",
+      "killers": ["compiler/obs/native:law:RecordBuildsOnlyForANamedTarget"]
+    },
+    {
+      "name": "native-darwin-stale-table-builds-on",
+      "origin": "wf10-hel NATIVERT-STALE-DARWIN-TABLE-REFUSES-AT-BUILD-NOT-AT-CHECK r1",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "darwinTableIsFresh",
+      "from": "\tif !fresh {\n\t\treturn refuse(path, obs.NotLowered{Path: path, Reason: \"the darwin/arm64 runtime objects are older than the runtime's sources (compiler/nativert's prebuilt_darwin_arm64.ergo records another SHA-256 than its declared C sources have)\", Fix: \"rebuild them on a darwin/arm64 Mac: go run ./scripts/nativert-prebuilt -target darwin/arm64\"})\n\t}\n",
+      "to": "",
+      "rule": "A darwin/arm64 build whose prebuilt runtime table is older than the runtime's sources is refused by name, never linked (ruling 44).",
+      "killers": ["compiler/obs/native:law:DarwinBuildRefusesAStaleRuntimeTable"]
+    },
+    {
+      "name": "obs-native-darwin-absent-drops-symbol",
+      "origin": "wf10 W1215M OBS-NATIVE-DARWIN-ABSENT-UNIT-REFUSAL-LAW r1",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "absentUnitOf",
+      "from": "\t\t\t\treturn (defUnits[j], sym)\n",
+      "to": "\t\t\t\treturn (defUnits[j], \"\")\n",
+      "rule": "A darwin/arm64 program needing a symbol of an absent runtime unit is refused naming both the unit and the symbol.",
+      "killers": ["compiler/obs/native:law:DarwinAbsentUnitRefusalNamesUnitAndSymbol"]
+    },
+    {
+      "name": "obs-native-target-of-refuses-darwin-arm64",
+      "origin": "wf10 W1215M NB2-EMIT-TARGET-OF-NAMES-DARWIN-ARM64 r1",
+      "file": "compiler/obs/native/native.ergo",
+      "decl": "targetFor",
+      "from": "\tmatch emit.TargetOf(plat.OS + \"/\" + plat.Arch) {\n",
+      "to": "\tmatch emit.TargetOf(if plat.OS == \"darwin\" { \"\" } else { plat.OS + \"/\" + plat.Arch }) {\n",
+      "rule": "The Recorder builds darwin/arm64 for emit.DarwinArm64; only unnamed platforms are refused as NotLowered.",
+      "killers": ["compiler/obs/native:law:RecordBuildsOnlyForANamedTarget"]
+    }
+  ]
+}

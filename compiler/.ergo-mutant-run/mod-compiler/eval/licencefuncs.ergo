@@ -1,0 +1,387 @@
+import compiler/syntax
+import dense
+import option
+import slices
+import strconv
+
+// The licence run of a law over function parameters, as the Go route runs
+// it (internal/stage0/eval/licencefuncs.go; types.md, Laws 14):
+//
+//  1. A law's own type parameters are read at int (licencefuncsAtInt): each
+//     parameter's type has every one of them replaced by int, through
+//     slices, maps, tuples and function types, and the law's frame carries
+//     int for each, so a closure in its body sees int too. A type parameter
+//     whose constraint int does not satisfy is a named skip.
+//  2. A parameter of a function type of one or two int parameters and an
+//     int or bool result takes a family of pure functions as its classes
+//     and its drawn values (licencefuncsFamily): the identity, a shift, a
+//     scale, a constant and one that raises a defect on some arguments; for
+//     a predicate a threshold, a parity, the two constants and one that
+//     raises a defect.
+//  3. The right side runs where the build places it, under v1.FuseOr: a
+//     defect of the right side runs the left side again, so a case whose
+//     run raised a defect passes unless the left side raised it and the
+//     right side returns a value (licencefuncsFusedCase).
+
+// licencefuncsNative is the native name of a family member's closure; its
+// BoundRecv is the member's code (licencefuncsMember).
+let licencefuncsNative = "__licence_fn"
+
+// licencefuncsShape is a family's shape: 0 one int to int, 1 two ints to
+// int, 2 one int to bool, 3 two ints to bool. A member's code is
+// shape*16 + its index.
+func licencefuncsNames(shape uint32) []string {
+	if shape == uint32(0) {
+		return []string{"func x", "func x + 1", "func x * 3", "func 7", "func defect at odd x"}
+	}
+	if shape == uint32(1) {
+		return []string{"func a + x", "func a * 3 + x", "func a", "func x", "func 7", "func defect at odd x"}
+	}
+	if shape == uint32(2) {
+		return []string{"func x > 0", "func x is even", "func true", "func false", "func defect at x < 0"}
+	}
+	[]string{"func a < x", "func a == x", "func true", "func false", "func defect at x < 0"}
+}
+
+// licencefuncsMember is the name of the member with code, "" when no
+// member has it.
+func licencefuncsMember(code uint32) string {
+	let names = licencefuncsNames(code / uint32(16))
+	let k = int(code % uint32(16))
+	if code/uint32(16) > uint32(3) || k >= names.Len() { "" } else { names[k] }
+}
+
+// licencefuncsShapeOf is the family shape of the function type t, false
+// when the run has no family for it.
+func licencefuncsShapeOf(tp TypePool, t uint32) (uint32, bool) {
+	if int(t) >= tp.Kind.Len() || tp.Kind[int(t)] != KindFunc || tp.Fails[int(t)] != TypeVoid {
+		return (uint32(0), false)
+	}
+	let n = int(tp.Count[int(t)])
+	if n < 1 || n > 2 {
+		return (uint32(0), false)
+	}
+	let start = int(tp.Aux[int(t)])
+	for i in 0..n {
+		if tp.FieldType[start+i] != TypeInt {
+			return (uint32(0), false)
+		}
+	}
+	let res = tp.Elem[int(t)]
+	if res == TypeInt {
+		return (uint32(n - 1), true)
+	}
+	if res == TypeBool {
+		return (uint32(n + 1), true)
+	}
+	(uint32(0), false)
+}
+
+// licencefuncsValue is the closure of the member with code, of type t.
+func licencefuncsValue(prog mut Program, code uint32, t uint32) Val {
+	let clIdx = uint32(prog.Arena.Closures.Len())
+	prog.Arena.Closures = prog.Arena.Closures.Append(ClosureObj{
+		FnIdx:        uint32(0),
+		CapStart:     uint32(0),
+		CapCount:     uint32(0),
+		TypeArgStart: uint32(0),
+		TypeArgCount: uint32(0),
+		BoundRecv:    code,
+		HasRecv:      false,
+		NativeName:   licencefuncsNative,
+		IsNative:     true,
+		IsMethodVal:  false,
+	})
+	Val{Tag: TagFunc, Type: t, Aux: clIdx, Data: uint64(code)}
+}
+
+// licencefuncsFamily is the family of pure functions a parameter of the
+// function type t takes, as classes labelled with prefix; false when the
+// run has none for t.
+func licencefuncsFamily(prog mut Program, t uint32, prefix string) ([]LicenceClassSpec, bool) {
+	let (shape, ok) = licencefuncsShapeOf(prog.Types, t)
+	if !ok {
+		return ([]LicenceClassSpec{}, false)
+	}
+	let names = licencefuncsNames(shape)
+	let mut out = slices.WithCapacity[LicenceClassSpec](names.Len())
+	for k, nm in names {
+		let label = if prefix != "" { prefix + ": " + nm } else { nm }
+		out = out.Append(LicenceClassSpec{Name: label, Value: licencefuncsValue(prog, shape*uint32(16)+uint32(k), t)})
+	}
+	(out, true)
+}
+
+// licencefuncsGenerate draws a value of t: a member of t's family at
+// random when it has one, else GenerateVal's.
+func licencefuncsGenerate(prog mut Program, refTab RefinementTable, r mut GenStream, t uint32) (Val, bool) {
+	let (shape, ok) = licencefuncsShapeOf(prog.Types, t)
+	if !ok {
+		return GenerateVal(prog, refTab, r, t, TestGenDepth)
+	}
+	let k = StreamIntn(r, licencefuncsNames(shape).Len())
+	(licencefuncsValue(prog, shape*uint32(16)+uint32(k), t), true)
+}
+
+// licencefuncsCall runs the member with code on args (one or two ints;
+// the last is x, the first a), pushing its value or raising its defect.
+func licencefuncsCall(prog mut Program, vm mut VM, code uint32, args []Val, file uint32, node uint32) {
+	if !chargeSteps(vm, uint64(1), file, node) {
+		return
+	}
+	let n = args.Len()
+	let xb = if n > 0 { args[n-1].Data } else { uint64(0) }
+	let ab = if n > 1 { args[0].Data } else { xb }
+	let x = Int64FromBits(xb)
+	let a = Int64FromBits(ab)
+	let shape = code / uint32(16)
+	let k = code % uint32(16)
+	if shape == uint32(0) {
+		if k == uint32(0) {
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, xb))
+		} else if k == uint32(1) {
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, xb+uint64(1)))
+		} else if k == uint32(2) {
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, xb*uint64(3)))
+		} else if k == uint32(3) {
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, uint64(7)))
+		} else if x%int64(2) != int64(0) {
+			setVMFault(vm, CtlDefect, "odd \(x)", file, node)
+		} else {
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, ((xb>>uint64(1))|(xb&u64SignBit))))
+		}
+		return
+	}
+	if shape == uint32(1) {
+		if k == uint32(0) {
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, ab+xb))
+		} else if k == uint32(1) {
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, ab*uint64(3)+xb))
+		} else if k == uint32(2) {
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, ab))
+		} else if k == uint32(3) {
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, xb))
+		} else if k == uint32(4) {
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, uint64(7)))
+		} else if x%int64(2) != int64(0) {
+			setVMFault(vm, CtlDefect, "odd \(x)", file, node)
+		} else {
+			pushVMVal(vm, MakeIntVal(prog.Types, TypeInt, ab+((xb>>uint64(1))|(xb&u64SignBit))))
+		}
+		return
+	}
+	if shape == uint32(2) {
+		if k == uint32(0) {
+			pushVMVal(vm, BoolVal(TypeBool, x > int64(0)))
+		} else if k == uint32(1) {
+			pushVMVal(vm, BoolVal(TypeBool, x%int64(2) == int64(0)))
+		} else if k == uint32(2) {
+			pushVMVal(vm, BoolVal(TypeBool, true))
+		} else if k == uint32(3) {
+			pushVMVal(vm, BoolVal(TypeBool, false))
+		} else if x < int64(0) {
+			setVMFault(vm, CtlDefect, "negative \(x)", file, node)
+		} else {
+			pushVMVal(vm, BoolVal(TypeBool, x > int64(2)))
+		}
+		return
+	}
+	if k == uint32(0) {
+		pushVMVal(vm, BoolVal(TypeBool, a < x))
+	} else if k == uint32(1) {
+		pushVMVal(vm, BoolVal(TypeBool, a == x))
+	} else if k == uint32(2) {
+		pushVMVal(vm, BoolVal(TypeBool, true))
+	} else if k == uint32(3) {
+		pushVMVal(vm, BoolVal(TypeBool, false))
+	} else if x < int64(0) {
+		setVMFault(vm, CtlDefect, "negative \(x)", file, node)
+	} else {
+		pushVMVal(vm, BoolVal(TypeBool, a > x))
+	}
+}
+
+// licencefuncsArgument is v as a refuted case shows it: a family member's
+// name, else FormatArgument's text.
+func licencefuncsArgument(prog Program, t uint32, v Val) string {
+	if v.Tag == TagFunc && int(v.Aux) < prog.Arena.Closures.Len() {
+		let cl = prog.Arena.Closures[int(v.Aux)]
+		if cl.IsNative && cl.NativeName == licencefuncsNative {
+			return licencefuncsMember(cl.BoundRecv)
+		}
+	}
+	FormatArgument(prog, prog.Arena, t, v)
+}
+
+// licencefuncsIntSatisfies reports whether int satisfies the constraint
+// written as text ("" when the type parameter has none).
+func licencefuncsIntSatisfies(text string) bool {
+	text == "" || text == "any" || text == "comparable" || text == "ordered" || text == "cmp.Ordered"
+}
+
+// licencefuncsConstraints are the names and constraint texts of the law
+// fm's own type parameters, in order; none when fm is no law with them.
+func licencefuncsConstraints(prog Program, fm FnMeta) ([]string, []string) {
+	let mut names = []string{}
+	let mut texts = []string{}
+	let pi = int(fm.Pkg)
+	let fi = int(fm.File)
+	if pi >= prog.FileParsed.Len() || fi >= prog.FileParsed[pi].Len() {
+		return (names, texts)
+	}
+	let p = prog.FileParsed[pi][fi]
+	let decl = syntax.NodeAt(p.Tree, int(fm.Node))
+	if syntax.KindOf(p.Tree, decl) != syntax.KLawDecl {
+		return (names, texts)
+	}
+	match dense.Unpack(syntax.LawDeclOf(p.Tree, decl).TypeParams) {
+	case option.Some{Value: tpNode}:
+		if syntax.KindOf(p.Tree, tpNode) != syntax.KFieldList {
+			return (names, texts)
+		}
+		let fl = syntax.FieldListOf(p.Tree, tpNode).List
+		for i in 0..syntax.Len(fl) {
+			let fd = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, fl, i))
+			let text = match dense.Unpack(fd.Type) {
+			case option.Some{Value: tn}:
+				if syntax.KindOf(p.Tree, tn) == syntax.KSelectorExpr {
+					let se = syntax.SelectorExprOf(p.Tree, tn)
+					syntax.NameText(p, se.X) + "." + syntax.NameText(p, se.Sel)
+				} else {
+					let nt = syntax.NameText(p, tn)
+					if nt != "" { nt } else { syntax.NodeText(p, tn) }
+				}
+			case option.None:
+				""
+			}
+			for j in 0..syntax.Len(fd.Names) {
+				names = names.Append(syntax.NameText(p, syntax.Item(p.Tree, fd.Names, j)))
+				texts = texts.Append(text)
+			}
+		}
+	case option.None:
+	}
+	(names, texts)
+}
+
+// licencefuncsAtInt is the type arguments the law fm's licence run binds
+// its own type parameters to (int for each; none when it has none), or why
+// it has no instance at int.
+func licencefuncsAtInt(prog Program, fm FnMeta) ([]uint32, string) {
+	let (names, texts) = licencefuncsConstraints(prog, fm)
+	let mut targs = slices.WithCapacity[uint32](names.Len())
+	for i, text in texts {
+		if !licencefuncsIntSatisfies(text) {
+			return ([]uint32{}, "its type parameter " + names[i] + " has no instance at int: " + text)
+		}
+		targs = targs.Append(TypeInt)
+	}
+	(targs, "")
+}
+
+// licencefuncsSubst is t with each type parameter of position below n
+// read at int, through slices, arrays, maps, pointers, tuples, function
+// types and generic records.
+func licencefuncsSubst(tp mut TypePool, t uint32, n int) uint32 {
+	if n == 0 || int(t) >= tp.Kind.Len() {
+		return t
+	}
+	let k = tp.Kind[int(t)]
+	if k == KindParam {
+		if int(tp.Aux[int(t)]) < n {
+			return TypeInt
+		}
+		return t
+	}
+	if k == KindSlice {
+		return InternSlice(tp, licencefuncsSubst(tp, tp.Elem[int(t)], n))
+	}
+	if k == KindArray {
+		return InternArray(tp, tp.Aux[int(t)], licencefuncsSubst(tp, tp.Elem[int(t)], n))
+	}
+	if k == KindPointer {
+		return InternPointer(tp, licencefuncsSubst(tp, tp.Elem[int(t)], n))
+	}
+	if k == KindMap {
+		let key = licencefuncsSubst(tp, tp.Elem[int(t)], n)
+		return InternMap(tp, key, licencefuncsSubst(tp, tp.Aux[int(t)], n))
+	}
+	if k == KindTuple || k == KindFunc {
+		let start = int(tp.Aux[int(t)])
+		let cnt = int(tp.Count[int(t)])
+		let mut elems = slices.WithCapacity[uint32](cnt)
+		for i in 0..cnt {
+			elems = elems.Append(licencefuncsSubst(tp, tp.FieldType[start+i], n))
+		}
+		if k == KindTuple {
+			return InternTuple(tp, elems)
+		}
+		let res = licencefuncsSubst(tp, tp.Elem[int(t)], n)
+		return InternFunc(tp, elems, res, tp.Fails[int(t)])
+	}
+	let mut ints = slices.WithCapacity[uint32](n)
+	for i in 0..n {
+		let _ = i
+		ints = ints.Append(TypeInt)
+	}
+	substGenericRuntimeType(tp, t, ints)
+}
+
+// licencefuncsRunRange runs the code of law fnIdx from start to end in a
+// frame of its own over vals and targs, and gives the VM it ended in.
+func licencefuncsRunRange(prog mut Program, budget Budget, fnIdx uint32, vals []Val, targs []uint32, start uint32, end uint32) VM {
+	let fm = prog.Fns[int(fnIdx)]
+	let mut vm = NewVM(*prog, budget)
+	if !pushFnFrame(*prog, &vm, fnIdx, vals, targs, uint32(0), false, fm.File, fm.Node) {
+		return vm
+	}
+	vm.Frames[0].PC = start
+	vm.Frames[0].EndPC = end
+	runVMLoop(prog, &vm, 0)
+	vm
+}
+
+// licencefuncsFusedCase decides a case whose run of law fnIdx raised a
+// defect, as v1.FuseOr gives it: it passes when the right side raised it
+// (the left side runs again and gives its value) or both sides raise one;
+// it is refuted, with the reason, when the left side raises one and the
+// right side returns a value. The steps it used come last.
+func licencefuncsFusedCase(prog mut Program, budget Budget, fnIdx uint32, vals []Val, targs []uint32) (bool, string, uint64) {
+	let sides = match prog.EqLawSides.Get(fnIdx) {
+	case option.Some{Value: s}:
+		s
+	case option.None:
+		return (false, "", uint64(0))
+	}
+	let fm = prog.Fns[int(fnIdx)]
+	let left = licencefuncsRunRange(prog, budget, fnIdx, vals, targs, fm.CodeStart, sides.Start)
+	if left.Ctl != CtlDefect {
+		return (true, "", left.StepsUsed)
+	}
+	let right = licencefuncsRunRange(prog, budget, fnIdx, vals, targs, sides.Start, sides.Start+sides.Len)
+	let steps = left.StepsUsed + right.StepsUsed
+	if right.Ctl == CtlDefect {
+		return (true, "", steps)
+	}
+	(false, "the law is false: its left side gave the defect " + strconv.Quote(left.Reason) + ", and its right side, which the build places under v1.FuseOr, gives a value", steps)
+}
+
+// licencefuncsSource is a generic map and two rewrite laws over it with
+// type parameters of their own: MapFuses holds (its sides raise their
+// defects in another order, which v1.FuseOr admits), MapIsIdentity does
+// not.
+let licencefuncsSource = "func mapAll[T, U](xs []T, f func(x T) U) []U {\n\tlet mut out = []U{}\n\tfor x in xs {\n\t\tout = out.Append(f(x))\n\t}\n\tout\n}\n\nlaw MapFuses[T, U, V comparable](xs []T, f func(x T) U, g func(x U) V) { mapAll(mapAll(xs, f), g) } == { mapAll(xs, func(x T) V { g(f(x)) }) }\n\nlaw MapIsIdentity[T comparable](xs []T, f func(x T) T) { mapAll(xs, f) } == { xs }\n"
+
+// LicenceRunOfALawWithItsOwnTypeParametersRunsAtInt: the licence run of a
+// rewrite law with type parameters of its own reads them at int, gives its
+// function parameters the family of pure functions, and decides a case
+// whose sides raise defects in another order as v1.FuseOr does: MapFuses
+// is validated by eval over its cases, MapIsIdentity refuted.
+law LicenceRunOfALawWithItsOwnTypeParametersRunsAtInt() {
+	let fuses = law_runnerLicenceRun(licencefuncsSource, "MapFuses")
+	let identity = law_runnerLicenceRun(licencefuncsSource, "MapIsIdentity")
+	assert fuses.Evidence+" "+fuses.Reason == "validated "
+	assert fuses.CasesRun > uint32(0)
+	assert identity.Evidence == "refuted"
+	true
+}

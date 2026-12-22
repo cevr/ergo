@@ -1,0 +1,91 @@
+// machines: std/machines' pure fold. A Machine is its initial state, step,
+// timer, work and exit; Run and From are the fold over signals (no clock,
+// no work), Next reads a decision's next state, Can asks whether a step
+// takes a signal, LastState reads a run's state, and Initial reads a
+// machine's. Every decision variant and every outcome is here. The Go
+// route is the oracle.
+import machines
+import option
+
+// step: 0 enters s+e, 1 stays at s+1, 2 is ignored, 3 is rejected, 4
+// emits s and moves to s-1, 5 is done with 2s.
+func step(s int, e int) Decision[int, int] {
+	match ((e % 6) + 6) % 6 {
+	case 0:
+		machines.Enter{s + e}
+	case 1:
+		machines.Stay{s + 1}
+	case 2:
+		machines.Ignore
+	case 3:
+		machines.Reject
+	case 4:
+		machines.Emit[int, int]{Next: s - 1, Output: s}
+	case _:
+		machines.Done{s * 2}
+	}
+}
+
+func noTimer(s int) option.Option[Timeout[int]] { option.None }
+
+func noWork(s int) option.Option[func(send func(e int))] { option.None }
+
+func noExit(s int) option.Option[func()] { option.None }
+
+func plain() Machine[int, int, int] {
+	Machine[int, int, int]{Initial: 0, Step: step, After: noTimer, Work: noWork, Exit: noExit}
+}
+
+func ints(xs []int) string {
+	let mut t = "["
+	for i, x in xs {
+		if i > 0 {
+			t = t + " "
+		}
+		t = t + "\(x)"
+	}
+	t + "]"
+}
+
+func told(o machines.Outcome[int, int]) string {
+	match o {
+	case machines.Finished[int, int] as f:
+		"finished \(f.State) \(f.Output) \(ints(f.Emitted))"
+	case machines.Running[int, int] as r:
+		"running \(r.State) \(ints(r.Emitted))"
+	}
+}
+
+func ran(m Machine[int, int, int], xs []int) string {
+	let o = machines.Run(m, xs) catch { case machines.Rejected as r: return "rejected \(r.At)" }
+	told(o)
+}
+
+func from(m Machine[int, int, int], s int, xs []int) string {
+	let o = machines.From(m, s, xs) catch { case machines.Rejected as r: return "rejected \(r.At)" }
+	told(o)
+}
+
+func Main(argc int) string {
+	let m = plain()
+	let mut runs = ""
+	for xs in [][]int{[]int{}, []int{0, 0, 1}, []int{0, 0, 4, 4}, []int{1, 2}, []int{1, 3}, []int{0, 5}, []int{0, 4, 5, 0}} {
+		runs = runs + " " + ran(m, xs)
+	}
+	let mut can = ""
+	for e in 0..7 {
+		can = can + " \(e):\(machines.Can(step, 3, e))"
+	}
+	let mut next = ""
+	for d in []Decision[int, int]{machines.Enter{7}, machines.Stay{8}, machines.Ignore, machines.Reject, machines.Emit[int, int]{Next: 9, Output: 2}, machines.Tell[int, int]{Next: 10, Output: 3}, machines.Done{11}} {
+		next = next + " \(machines.Next(3, d))"
+	}
+	let doneRun = machines.Run(m, []int{0, 5}) catch { case machines.Rejected as r: return "rejected \(r.At)" }
+	let runningRun = machines.Run(m, []int{0, 1}) catch { case machines.Rejected as r: return "rejected \(r.At)" }
+	let runningDone = machines.Run(m, []int{0, 4}) catch { case machines.Rejected as r: return "rejected \(r.At)" }
+		"runs\(runs)\n" +
+		"can\(can)\n" +
+		"next\(next)\n" +
+		"from \(from(m, 4, []int{1, 1})) \(from(m, 4, []int{3})) \(from(m, 4, []int{4}))\n" +
+		"last \(machines.Initial(m)) \(machines.LastState(doneRun)) \(machines.LastState(runningRun)) \(machines.LastState(runningDone))"
+}

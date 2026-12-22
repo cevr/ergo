@@ -1,0 +1,1822 @@
+// One file per rule (see prose.ergo): this file is the mutant ledger
+// rule, the Ergo twin of internal/residue's LedgerEditsApplyOnce,
+// mergeSharedCommands, ergoKillerMissing and lawDeclared (ledger.go)
+// and judgeKillers (ledger_killers.go). The Go rule stays the
+// reference until hygiene_cmd.ergo calls LedgerFindings.
+
+import compiler/syntax
+import dense
+import json
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// ledgerAnchorSpec holds the decoded anchor object of one mutant row.
+type ledgerAnchorSpec {
+	File  string,
+	Text  string,
+	Tests []string,
+}
+
+// ledgerMutantRow holds one decoded row of testdata/mutants.json.
+type ledgerMutantRow {
+	Name    string,
+	Origin  string,
+	File    string,
+	Decl    string,
+	From    string,
+	To      string,
+	Rule    string,
+	Killers []string,
+	Gap     string,
+	Hangs   string,
+	Refused string,
+	Anchor  ledgerAnchorSpec,
+}
+
+// ledgerFileData holds the decoded mutants.json ledger.
+type ledgerFileData {
+	About    string,
+	Env      []string,
+	Commands Map[string, []string],
+	Rows     []ledgerMutantRow,
+}
+
+// ledgerTestFile summarizes one _test.go file's build tag and func names.
+type ledgerTestFile {
+	Tag         string,
+	Constrained bool,
+	Funcs       Map[string, bool],
+}
+
+// ledgerLexeme is one non-blank token span used for respaced anchor matching.
+type ledgerLexeme {
+	Text  string,
+	Start int,
+	End   int,
+}
+
+// ledgerDeclSpan is the byte span of one top-level Go or Ergo declaration.
+type ledgerDeclSpan {
+	Name  string,
+	Kind  uint8,
+	Start int,
+	End   int,
+}
+
+type ledgerDelimState {
+	Next  int,
+	Brace int,
+	Paren int,
+}
+
+// LedgerFindings checks one testdata/mutants.json ledger at ledgerPath
+// with raw text ledgerJSON against the tree snapshot files and shared
+// command table sharedCommands. It reports JSON/schema errors, local
+// commands colliding with sharedCommands, missing or unresolved killers
+// (including Ergo PKG:TestName and PKG:law:LawName killers), duplicate
+// or empty row names, missing target files, no-op edits (from == to),
+// and edits whose from occurs != 1 times.
+func LedgerFindings(ledgerPath string, ledgerJSON string, files Map[string, string], sharedCommands Map[string, []string]) []string {
+	let (ledger, decodeErr) = ledgerDecode(ledgerPath, ledgerJSON)
+	if decodeErr != "" {
+		return []string{decodeErr}
+	}
+	let mut out = []string{}
+	let (merged, redeclared) = ledgerMergeSharedCommands(ledger.Commands, sharedCommands)
+	for name in redeclared {
+		out = out.Append("\(ledgerPath): command \(strconv.Quote(name)) redeclares the shared command in scripts/mutants/commands.json")
+	}
+	for f in ledgerJudgeKillers(ledgerPath, ledger.Rows, merged, files) {
+		out = out.Append(f)
+	}
+	let mut seen = Map[string, bool]{}
+	for i, m in ledger.Rows {
+		if m.Name == "" {
+			out = out.Append("\(ledgerPath): mutant \(i) has no name")
+		} else if seen.Get(m.Name) != option.None {
+			out = out.Append("\(ledgerPath): two mutants are named \(strconv.Quote(m.Name))")
+		} else if m.File == "" || m.From == "" {
+			out = out.Append("\(ledgerPath): mutant \(strconv.Quote(m.Name)) needs a file and a from")
+		} else if m.From == m.To {
+			out = out.Append("\(ledgerPath): mutant \(strconv.Quote(m.Name)) changes nothing")
+		}
+		seen[m.Name] = true
+		if m.File == "" || m.From == "" {
+			continue
+		}
+		match ledgerLookupFile(files, m.File) {
+		case option.None:
+			out = out.Append("\(ledgerPath): \(m.Name): open \(m.File): file does not exist")
+		case option.Some{Value: src}:
+			let locErr = ledgerLocateError(m.File, src, m.Decl, m.From)
+			if locErr != "" {
+				out = out.Append("\(ledgerPath): \(m.Name): \(locErr), want exactly once")
+			}
+		}
+	}
+	out
+}
+
+// LedgerSharedCommands decodes scripts/mutants/commands.json, the
+// commands every ledger shares; the second value names what is malformed.
+func LedgerSharedCommands(text string) (Map[string, []string], string) {
+	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let v = json.Decode(codec, text) catch {
+	case json.Malformed as e:
+		return (Map[string, []string]{}, "scripts/mutants/commands.json: \(e.Reason)")
+	case _:
+		return (Map[string, []string]{}, "scripts/mutants/commands.json: malformed json")
+	}
+	ledgerDecodeCommands(v, "scripts/mutants/commands.json")
+}
+
+// LedgerFaultKey is the drift key (LEDGER-DIR, NAME, CLASS, tab-separated)
+// of a LedgerFindings finding a drift ratchet may hold: a row whose edit
+// does not apply once (from) or whose killer names no test (killer). Any
+// other finding is "": a schema fault is never held.
+func LedgerFaultKey(ledgerPath string, finding string) string {
+	let prefix = ledgerPath + ": "
+	if !strings.HasPrefix(finding, prefix) {
+		return ""
+	}
+	match strings.Cut(finding[prefix.Len():], ": ") {
+	case option.None:
+		return ""
+	case option.Some{Value: c}:
+		if c.Before == "" || strings.Contains(c.Before, " ") || strings.HasPrefix(c.After, "open ") || strings.Contains(c.After, "the ledger has no command") {
+			return ""
+		}
+		let dir = strings.TrimSuffix(strings.TrimSuffix(ledgerPath, "testdata/mutants.json"), "/")
+		let class = if strings.HasSuffix(c.After, ", want exactly once") { "from" } else { "killer" }
+		return "\(if dir == "" { "." } else { dir })\t\(c.Before)\t\(class)"
+	}
+}
+
+// ledgerEmptyData returns an empty decoded ledger.
+func ledgerEmptyData() ledgerFileData {
+	ledgerFileData{
+		About:    "",
+		Env:      []string{},
+		Commands: Map[string, []string]{},
+		Rows:     []ledgerMutantRow{},
+	}
+}
+
+// ledgerDecode decodes ledgerJSON with DisallowUnknownFields semantics.
+func ledgerDecode(ledgerPath string, ledgerJSON string) (ledgerFileData, string) {
+	let codec = json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}
+	let root = json.Decode(codec, ledgerJSON) catch {
+	case json.Malformed as e:
+		return (ledgerEmptyData(), "\(ledgerPath): \(e.Reason)")
+	case _:
+		return (ledgerEmptyData(), "\(ledgerPath): malformed json")
+	}
+	let (obj, objErr) = ledgerAsObject(root, "$")
+	if objErr != "" {
+		return (ledgerEmptyData(), "\(ledgerPath): \(objErr)")
+	}
+	let mut data = ledgerEmptyData()
+	for m in obj.Members {
+		if m.Key == "about" {
+			let (v, err) = ledgerAsOptString(m.Value, "$.about")
+			if err != "" {
+				return (ledgerEmptyData(), "\(ledgerPath): \(err)")
+			}
+			data.About = v
+		} else if m.Key == "env" {
+			if !ledgerIsNull(m.Value) {
+				let (arr, err) = ledgerAsStringSlice(m.Value, "$.env")
+				if err != "" {
+					return (ledgerEmptyData(), "\(ledgerPath): \(err)")
+				}
+				data.Env = arr
+			}
+		} else if m.Key == "commands" {
+			if !ledgerIsNull(m.Value) {
+				let (cmds, err) = ledgerDecodeCommands(m.Value, "$.commands")
+				if err != "" {
+					return (ledgerEmptyData(), "\(ledgerPath): \(err)")
+				}
+				data.Commands = cmds
+			}
+		} else if m.Key == "mutants" {
+			if !ledgerIsNull(m.Value) {
+				let (rows, err) = ledgerDecodeRows(m.Value, "$.mutants")
+				if err != "" {
+					return (ledgerEmptyData(), "\(ledgerPath): \(err)")
+				}
+				data.Rows = rows
+			}
+		} else {
+			return (ledgerEmptyData(), "\(ledgerPath): json: unknown field \(strconv.Quote(m.Key))")
+		}
+	}
+	(data, "")
+}
+
+// ledgerDecodeCommands parses the $.commands object into a map.
+func ledgerDecodeCommands(v json.Value, path string) (Map[string, []string], string) {
+	let (obj, err) = ledgerAsObject(v, path)
+	if err != "" {
+		return (Map[string, []string]{}, err)
+	}
+	let mut cmds = Map[string, []string]{}
+	for m in obj.Members {
+		if ledgerIsNull(m.Value) {
+			cmds[m.Key] = []string{}
+		} else {
+			let (words, wErr) = ledgerAsStringSlice(m.Value, "\(path).\(m.Key)")
+			if wErr != "" {
+				return (Map[string, []string]{}, wErr)
+			}
+			cmds[m.Key] = words
+		}
+	}
+	(cmds, "")
+}
+
+// ledgerDecodeRows parses the $.mutants array of mutant rows.
+func ledgerDecodeRows(v json.Value, path string) ([]ledgerMutantRow, string) {
+	let (arr, err) = ledgerAsArray(v, path)
+	if err != "" {
+		return ([]ledgerMutantRow{}, err)
+	}
+	let mut rows = []ledgerMutantRow{}
+	for i in 0..arr.Items.Len() {
+		let (row, rErr) = ledgerDecodeRow(arr.Items[i], "\(path)[\(i)]")
+		if rErr != "" {
+			return ([]ledgerMutantRow{}, rErr)
+		}
+		rows = rows.Append(row)
+	}
+	(rows, "")
+}
+
+// ledgerDecodeRow parses one mutant row object.
+func ledgerDecodeRow(v json.Value, path string) (ledgerMutantRow, string) {
+	let mut row = ledgerMutantRow{
+		Name:    "",
+		Origin:  "",
+		File:    "",
+		Decl:    "",
+		From:    "",
+		To:      "",
+		Rule:    "",
+		Killers: []string{},
+		Gap:     "",
+		Hangs:   "",
+		Refused: "",
+		Anchor:  ledgerAnchorSpec{File: "", Text: "", Tests: []string{}},
+	}
+	let (obj, err) = ledgerAsObject(v, path)
+	if err != "" {
+		return (row, err)
+	}
+	for m in obj.Members {
+		if m.Key == "name" {
+			let (s, e) = ledgerAsOptString(m.Value, "\(path).name")
+			if e != "" {
+				return (row, e)
+			}
+			row.Name = s
+		} else if m.Key == "origin" {
+			let (s, e) = ledgerAsOptString(m.Value, "\(path).origin")
+			if e != "" {
+				return (row, e)
+			}
+			row.Origin = s
+		} else if m.Key == "file" {
+			let (s, e) = ledgerAsOptString(m.Value, "\(path).file")
+			if e != "" {
+				return (row, e)
+			}
+			row.File = s
+		} else if m.Key == "decl" {
+			let (s, e) = ledgerAsOptString(m.Value, "\(path).decl")
+			if e != "" {
+				return (row, e)
+			}
+			row.Decl = s
+		} else if m.Key == "from" {
+			let (s, e) = ledgerAsOptString(m.Value, "\(path).from")
+			if e != "" {
+				return (row, e)
+			}
+			row.From = s
+		} else if m.Key == "to" {
+			let (s, e) = ledgerAsOptString(m.Value, "\(path).to")
+			if e != "" {
+				return (row, e)
+			}
+			row.To = s
+		} else if m.Key == "rule" {
+			let (s, e) = ledgerAsOptString(m.Value, "\(path).rule")
+			if e != "" {
+				return (row, e)
+			}
+			row.Rule = s
+		} else if m.Key == "killers" {
+			if !ledgerIsNull(m.Value) {
+				let (xs, e) = ledgerAsStringSlice(m.Value, "\(path).killers")
+				if e != "" {
+					return (row, e)
+				}
+				row.Killers = xs
+			}
+		} else if m.Key == "gap" {
+			let (s, e) = ledgerAsOptString(m.Value, "\(path).gap")
+			if e != "" {
+				return (row, e)
+			}
+			row.Gap = s
+		} else if m.Key == "hangs" {
+			let (s, e) = ledgerAsOptString(m.Value, "\(path).hangs")
+			if e != "" {
+				return (row, e)
+			}
+			row.Hangs = s
+		} else if m.Key == "refused" {
+			let (s, e) = ledgerAsOptString(m.Value, "\(path).refused")
+			if e != "" {
+				return (row, e)
+			}
+			row.Refused = s
+		} else if m.Key == "anchor" {
+			if !ledgerIsNull(m.Value) {
+				let (a, e) = ledgerDecodeAnchor(m.Value, "\(path).anchor")
+				if e != "" {
+					return (row, e)
+				}
+				row.Anchor = a
+			}
+		} else if m.Key == "regenerate" {
+			if !ledgerIsNull(m.Value) {
+				let e = ledgerCheckRegenerate(m.Value, "\(path).regenerate")
+				if e != "" {
+					return (row, e)
+				}
+			}
+		} else {
+			return (row, "json: unknown field \(strconv.Quote(m.Key))")
+		}
+	}
+	(row, "")
+}
+
+// ledgerDecodeAnchor parses an anchor object of a mutant row.
+func ledgerDecodeAnchor(v json.Value, path string) (ledgerAnchorSpec, string) {
+	let mut a = ledgerAnchorSpec{File: "", Text: "", Tests: []string{}}
+	let (obj, err) = ledgerAsObject(v, path)
+	if err != "" {
+		return (a, err)
+	}
+	for m in obj.Members {
+		if m.Key == "file" {
+			let (s, e) = ledgerAsOptString(m.Value, "\(path).file")
+			if e != "" {
+				return (a, e)
+			}
+			a.File = s
+		} else if m.Key == "text" {
+			let (s, e) = ledgerAsOptString(m.Value, "\(path).text")
+			if e != "" {
+				return (a, e)
+			}
+			a.Text = s
+		} else if m.Key == "tests" {
+			if !ledgerIsNull(m.Value) {
+				let (xs, e) = ledgerAsStringSlice(m.Value, "\(path).tests")
+				if e != "" {
+					return (a, e)
+				}
+				a.Tests = xs
+			}
+		} else {
+			return (a, "json: unknown field \(strconv.Quote(m.Key))")
+		}
+	}
+	(a, "")
+}
+
+// ledgerCheckRegenerate validates the schema of a regenerate object.
+func ledgerCheckRegenerate(v json.Value, path string) string {
+	let (obj, err) = ledgerAsObject(v, path)
+	if err != "" {
+		return err
+	}
+	for m in obj.Members {
+		if m.Key == "dir" {
+			let (_, e) = ledgerAsOptString(m.Value, "\(path).dir")
+			if e != "" {
+				return e
+			}
+		} else if m.Key == "argv" {
+			if !ledgerIsNull(m.Value) {
+				let (_, e) = ledgerAsStringSlice(m.Value, "\(path).argv")
+				if e != "" {
+					return e
+				}
+			}
+		} else {
+			return "json: unknown field \(strconv.Quote(m.Key))"
+		}
+	}
+	""
+}
+
+func ledgerIsNull(v json.Value) bool {
+	match v {
+	case json.Null:
+		true
+	case _:
+		false
+	}
+}
+
+func ledgerJsonKind(v json.Value) string {
+	match v {
+	case json.Null:
+		"null"
+	case json.Boolean:
+		"bool"
+	case json.Num:
+		"number"
+	case json.Str:
+		"string"
+	case json.Array:
+		"array"
+	case json.Object:
+		"object"
+	}
+}
+
+func ledgerAsObject(v json.Value, path string) (json.Object, string) {
+	match v {
+	case json.Object as o:
+		(o, "")
+	case _:
+		(json.Object{Members: []json.Member{}}, "cannot unmarshal \(ledgerJsonKind(v)) into \(path) of type object")
+	}
+}
+
+func ledgerAsArray(v json.Value, path string) (json.Array, string) {
+	match v {
+	case json.Array as a:
+		(a, "")
+	case _:
+		(json.Array{Items: []json.Value{}}, "cannot unmarshal \(ledgerJsonKind(v)) into \(path) of type array")
+	}
+}
+
+func ledgerAsOptString(v json.Value, path string) (string, string) {
+	match v {
+	case json.Null:
+		("", "")
+	case json.Str as s:
+		(s.Value, "")
+	case _:
+		("", "cannot unmarshal \(ledgerJsonKind(v)) into \(path) of type string")
+	}
+}
+
+func ledgerAsStringSlice(v json.Value, path string) ([]string, string) {
+	let (arr, err) = ledgerAsArray(v, path)
+	if err != "" {
+		return ([]string{}, err)
+	}
+	let mut out = []string{}
+	for i in 0..arr.Items.Len() {
+		let (s, sErr) = ledgerAsOptString(arr.Items[i], "\(path)[\(i)]")
+		if sErr != "" {
+			return ([]string{}, sErr)
+		}
+		out = out.Append(s)
+	}
+	(out, "")
+}
+
+// ledgerMergeSharedCommands folds shared into local and returns the merged
+// map together with the sorted names redeclared by local. Shared words win.
+func ledgerMergeSharedCommands(local Map[string, []string], shared Map[string, []string]) (Map[string, []string], []string) {
+	let mut merged = Map[string, []string]{}
+	for name, words in local {
+		merged[name] = words
+	}
+	let mut redeclared = []string{}
+	for name, words in shared {
+		if local.Get(name) != option.None {
+			redeclared = redeclared.Append(name)
+		}
+		merged[name] = words
+	}
+	(merged, slices.Sort(redeclared))
+}
+
+// ledgerJudgeKillers validates every killer and anchor test of rows.
+func ledgerJudgeKillers(ledgerPath string, rows []ledgerMutantRow, commands Map[string, []string], files Map[string, string]) []string {
+	let mut out = []string{}
+	let mut testCache = Map[string, []ledgerTestFile]{}
+	for m in rows {
+		let mut tests = slices.Clone(m.Killers)
+		for t in m.Anchor.Tests {
+			tests = tests.Append(t)
+		}
+		for k in tests {
+			if !strings.Contains(k, ":") {
+				out = out.Append("\(ledgerPath): mutant \(strconv.Quote(m.Name)): test \(strconv.Quote(k)) is not SUITE:NAME")
+				continue
+			}
+			if strings.HasPrefix(k, "command:") {
+				let rest = strings.TrimPrefix(k, "command:")
+				let name = ledgerCutBefore(rest, " ")
+				match commands.Get(name) {
+				case option.None:
+					out = out.Append("\(ledgerPath): \(m.Name): killer \(strconv.Quote(k)): the ledger has no command \(strconv.Quote(name))")
+				case option.Some{Value: words}:
+					if words.Len() == 0 {
+						out = out.Append("\(ledgerPath): \(m.Name): killer \(strconv.Quote(k)): the ledger has no command \(strconv.Quote(name))")
+					}
+				}
+				continue
+			}
+			let (resolved, resolveErr) = ledgerResolveSuite(k, files)
+			if resolveErr != "" {
+				out = out.Append("\(ledgerPath): \(m.Name): \(resolveErr)")
+				continue
+			}
+			let (suite, testName) = ledgerSplitSuite(resolved)
+			let why = ledgerKillerMissing(suite, testName, files, &testCache)
+			if why != "" {
+				out = out.Append("\(ledgerPath): \(m.Name): killer \(strconv.Quote(k)): \(why)")
+			}
+		}
+	}
+	out
+}
+
+// ledgerResolveSuite translates legacy suite aliases matching suitename.Resolve.
+func ledgerResolveSuite(id string, files Map[string, string]) (string, string) {
+	match strings.Cut(id, ":") {
+	case option.None:
+		("", "test \(strconv.Quote(id)) is not SUITE:NAME")
+	case option.Some{Value: cut}:
+		let name = cut.Before
+		let testName = cut.After
+		let trimmed = strings.TrimPrefix(name, "./")
+		let base = ledgerCutBefore(trimmed, "[")
+		if base == "" || base == "." || base == ".." || strings.HasPrefix(base, "../") || strings.HasPrefix(base, "/") || strings.Contains(base, "\\") || ledgerCleanPath(base) != base {
+			return ("", "test \(strconv.Quote(id)) needs a checkout-relative suite directory")
+		}
+		let aliasDir = ledgerSuiteAlias(name)
+		if aliasDir == "" {
+			return (id, "")
+		}
+		if ledgerDirHasTestsOrErgo(files, name) {
+			return ("", "ambiguous test \(strconv.Quote(id)): use \(strconv.Quote("./" + name + ":" + testName)) or \(strconv.Quote(aliasDir + ":" + testName))")
+		}
+		(aliasDir + ":" + testName, "")
+	}
+}
+
+func ledgerSuiteAlias(name string) string {
+	if name == "check" {
+		"internal/stage0/check"
+	} else if name == "lower" {
+		"internal/stage0/lower"
+	} else if name == "std" {
+		"internal/stage0/stdlib"
+	} else if name == "api" {
+		"internal/stage0/api"
+	} else if name == "ergo" {
+		"cmd/ergo"
+	} else {
+		""
+	}
+}
+
+func ledgerSplitSuite(id string) (string, string) {
+	match strings.Cut(id, ":") {
+	case option.None:
+		(strings.TrimPrefix(id, "./"), "")
+	case option.Some{Value: cut}:
+		let suite = strings.TrimPrefix(cut.Before, "./")
+		let testName = ledgerCutBefore(cut.After, " ")
+		(suite, testName)
+	}
+}
+
+func ledgerDirHasTestsOrErgo(files Map[string, string], dir string) bool {
+	let prefix = dir + "/"
+	for path, _ in files {
+		if strings.HasPrefix(path, prefix) {
+			let rest = path[prefix.Len():]
+			if !strings.Contains(rest, "/") && (strings.HasSuffix(rest, "_test.go") || strings.HasSuffix(rest, ".ergo")) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// ledgerKillerMissing reports why suite:testName names no runnable test, or "".
+func ledgerKillerMissing(suite string, testName string, files Map[string, string], cache mut Map[string, []ledgerTestFile]) string {
+	if suite == "make" {
+		match strings.Cut(testName, ":") {
+		case option.None:
+			return "not make:DIR:TARGET"
+		case option.Some{Value: cut}:
+			let dir = cut.Before
+			let target = cut.After
+			if dir == "" || target == "" {
+				return "not make:DIR:TARGET"
+			}
+			let mkPath = ledgerCleanPath(dir) + "/Makefile"
+			match ledgerLookupFile(files, mkPath) {
+			case option.None:
+				return "no Makefile in " + dir
+			case option.Some{Value: data}:
+				if !ledgerMakefileHasTarget(data, target) {
+					return "the Makefile of " + dir + " has no rule for " + target
+				}
+				return ""
+			}
+		}
+	}
+	if suite == "examples" {
+		let mut modPath = "examples/" + testName + "/ergo.mod"
+		let mut name = testName
+		if strings.HasPrefix(testName, "modules/") {
+			let mod = strings.TrimPrefix(testName, "modules/")
+			modPath = "modules/" + mod + "/ergo.mod"
+			name = mod
+		}
+		if name == "" || strings.Contains(name, "/") || ledgerLookupFile(files, modPath) == option.None {
+			return "no example program " + testName + " (want examples:PROGRAM or examples:modules/MODULE, a directory with an ergo.mod)"
+		}
+		return ""
+	}
+	if suite == "fixture" {
+		if !strings.HasPrefix(testName, "conformance/check/reject/") || !strings.HasSuffix(testName, ".ergo") || ledgerLookupFile(files, testName) == option.None {
+			return "no reject fixture " + testName + " (want fixture:conformance/check/reject/PATH.ergo, a file of the corpus)"
+		}
+		return ""
+	}
+	if suite == "refute" {
+		let colon = strings.LastIndex(testName, ":")
+		let path = if colon > 0 { testName[0:colon] } else { "" }
+		if !strings.HasPrefix(path, "conformance/laws/refute/") || colon+1 >= testName.Len() || ledgerLookupFile(files, path+"/ergo.mod") == option.None {
+			return "no refute fixture " + testName + " (want refute:conformance/laws/refute/PATH:LAW, a folder of the corpus with an ergo.mod)"
+		}
+		return ""
+	}
+	if strings.HasPrefix(suite, "examples/") && strings.HasPrefix(testName, "case:") {
+		let prog = strings.TrimPrefix(suite, "examples/")
+		let one = strings.TrimPrefix(testName, "case:")
+		if one == "" || strings.Contains(prog, "/") || strings.Contains(one, "/") || strings.Contains(prog+one, "\\") || !ledgerHasCaseDir(files, prog, one) {
+			return "no case " + one + " of examples/" + prog + " (want examples/PROGRAM:case:CASE, a folder of its cases)"
+		}
+		return ""
+	}
+	let mut dir = suite
+	let mut tag = ""
+	match strings.Cut(suite, "[") {
+	case option.Some{Value: cut}:
+		dir = cut.Before
+		tag = strings.TrimSuffix(cut.After, "]")
+	case option.None:
+	}
+	let goTests = ledgerGoTestFiles(dir, files, cache)
+	if goTests.Len() == 0 {
+		let ergoFiles = ledgerDirErgoFiles(dir, files)
+		if ergoFiles.Len() > 0 && tag == "" {
+			return ledgerErgoKillerMissing(dir, testName, ergoFiles, files)
+		}
+		return "no test package " + dir + " (want DIR:Test, DIR[TAG]:Test, DIR:ErgoTest, DIR:law:L, an ergo suite, or examples:PROGRAM)"
+	}
+	for tf in goTests {
+		if tf.Funcs.Get(testName) != option.None {
+			if tf.Constrained && tf.Tag != tag {
+				return "its file is built with tag " + strconv.Quote(tf.Tag) + ", the id names " + strconv.Quote(tag)
+			}
+			return ""
+		}
+	}
+	"no func " + testName + " in " + dir
+}
+
+func ledgerHasCaseDir(files Map[string, string], prog string, one string) bool {
+	let prefix = "examples/" + prog + "/cases/" + one + "/"
+	for path, _ in files {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+	false
+}
+
+func ledgerMakefileHasTarget(data string, target string) bool {
+	for line in strings.Split(data, "\n") {
+		let raw = strings.TrimRight(line, "\r")
+		if raw == "" {
+			continue
+		}
+		let first = raw[0]
+		if first == ' ' || first == '\t' || first == '#' || first == '=' || first == ':' {
+			continue
+		}
+		let colon = strings.IndexByte(raw, ':')
+		if colon <= 0 {
+			continue
+		}
+		if colon+1 < raw.Len() && raw[colon+1] == '=' {
+			continue
+		}
+		let left = raw[0:colon]
+		if strings.Contains(left, "=") || strings.Contains(left, "#") {
+			continue
+		}
+		for w in strings.Fields(left) {
+			if w == target {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func ledgerGoTestFiles(dir string, files Map[string, string], cache mut Map[string, []ledgerTestFile]) []ledgerTestFile {
+	match (*cache).Get(dir) {
+	case option.Some{Value: cached}:
+		return cached
+	case option.None:
+	}
+	let mut out = []ledgerTestFile{}
+	if dir == "" || strings.HasPrefix(dir, ".") {
+		(*cache)[dir] = out
+		return out
+	}
+	let prefix = ledgerCleanPath(dir) + "/"
+	let mut paths = []string{}
+	for path, _ in files {
+		if strings.HasPrefix(path, prefix) {
+			let rest = path[prefix.Len():]
+			if !strings.Contains(rest, "/") && strings.HasSuffix(rest, "_test.go") {
+				paths = paths.Append(path)
+			}
+		}
+	}
+	paths = slices.Sort(paths)
+	for path in paths {
+		match files.Get(path) {
+		case option.None:
+		case option.Some{Value: text}:
+			let mut tag = ""
+			let mut constrained = false
+			let headLimit = if text.Len() < 4096 { text.Len() } else { 4096 }
+			let headLines = strings.Split(text[0:headLimit], "\n")
+			let maxLines = if headLines.Len() < 3 { headLines.Len() } else { 3 }
+			for i in 0..maxLines {
+				let line = strings.TrimRight(headLines[i], "\r")
+				if strings.HasPrefix(line, "//go:build ") {
+					constrained = true
+					let word = strings.TrimPrefix(line, "//go:build ")
+					if !ledgerHasBuildExprOps(word) && !ledgerIsHostWord(word) {
+						tag = word
+					}
+				}
+			}
+			out = out.Append(ledgerTestFile{
+				Tag:         tag,
+				Constrained: constrained,
+				Funcs:       ledgerGoFuncNames(text),
+			})
+		}
+	}
+	(*cache)[dir] = out
+	out
+}
+
+func ledgerHasBuildExprOps(word string) bool {
+	strings.Contains(word, " ") || strings.Contains(word, "!") || strings.Contains(word, "|") || strings.Contains(word, "&") || strings.Contains(word, "(") || strings.Contains(word, ")")
+}
+
+func ledgerIsHostWord(word string) bool {
+	word == "linux" || word == "darwin" || word == "unix" || word == "windows" || word == "amd64" || word == "arm64" || word == "cgo"
+}
+
+func ledgerGoFuncNames(text string) Map[string, bool] {
+	let mut out = Map[string, bool]{}
+	let mut i = 0
+	let n = text.Len()
+	for i < n {
+		let rel = strings.Index(text[i:n], "func ")
+		if rel < 0 {
+			break
+		}
+		let at = i + rel
+		i = at + 5
+		if at > 0 && text[at-1] != '\n' {
+			continue
+		}
+		let mut end = i
+		for end < n && ledgerIsWordByte(text[end]) {
+			end = end + 1
+		}
+		if end > i && end < n && text[end] == '(' {
+			let name = text[i:end]
+			out[name] = true
+			let idx = strings.LastIndex(name, "Part")
+			if idx > 0 && idx+4 < name.Len() && ledgerAllDigits(name[idx+4:]) {
+				out[name[0:idx]] = true
+			}
+		}
+	}
+	out
+}
+
+func ledgerAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i in 0..s.Len() {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	true
+}
+
+// ledgerDirErgoFiles returns sorted paths of *.ergo files directly under dir.
+func ledgerDirErgoFiles(dir string, files Map[string, string]) []string {
+	let clean = ledgerCleanPath(dir)
+	let prefix = if clean == "." || clean == "" { "" } else { clean + "/" }
+	let mut out = []string{}
+	for path, _ in files {
+		if prefix == "" {
+			if !strings.Contains(path, "/") && strings.HasSuffix(path, ".ergo") {
+				out = out.Append(path)
+			}
+		} else if strings.HasPrefix(path, prefix) {
+			let rest = path[prefix.Len():]
+			if !strings.Contains(rest, "/") && strings.HasSuffix(rest, ".ergo") {
+				out = out.Append(path)
+			}
+		}
+	}
+	slices.Sort(out)
+}
+
+// ledgerErgoKillerMissing checks an Ergo test or law killer in dir.
+func ledgerErgoKillerMissing(dir string, testName string, ergoFiles []string, files Map[string, string]) string {
+	if strings.HasPrefix(testName, "law:") {
+		let lawName = strings.TrimPrefix(testName, "law:")
+		if ledgerLawDeclared(dir, lawName, ergoFiles, files) {
+			return ""
+		}
+		return "no Ergo law " + lawName + " declared for " + dir
+	}
+	for f in ergoFiles {
+		match files.Get(f) {
+		case option.None:
+		case option.Some{Value: text}:
+			if ledgerHasErgoTest(text, testName) {
+				return ""
+			}
+		}
+	}
+	"no Ergo test or law " + testName + " in " + dir
+}
+
+// ledgerHasErgoTest reports whether text declares test <name> {.
+func ledgerHasErgoTest(text string, name string) bool {
+	for line in strings.Split(text, "\n") {
+		let raw = strings.TrimRight(line, "\r")
+		if !strings.HasPrefix(raw, "test ") {
+			continue
+		}
+		let rest = raw[5:]
+		let mut end = 0
+		for end < rest.Len() && !ledgerIsSpaceByte(rest[end]) && rest[end] != '{' {
+			end = end + 1
+		}
+		if end == 0 || rest[0:end] != name {
+			continue
+		}
+		let mut j = end
+		for j < rest.Len() && ledgerIsSpaceByte(rest[j]) {
+			j = j + 1
+		}
+		if j < rest.Len() && rest[j] == '{' {
+			return true
+		}
+	}
+	false
+}
+
+// ledgerLawDeclared checks whether law L, T.L, or pkg.T.L is declared in
+// dir or in an imported package dir (matching lawledger.LawDeclared).
+func ledgerLawDeclared(dir string, lawName string, ergoFiles []string, files Map[string, string]) bool {
+	let parts = strings.Split(lawName, ".")
+	let lawIdent = parts[parts.Len()-1]
+	if lawIdent == "" {
+		return false
+	}
+	let searchDirs = if parts.Len() == 3 {
+		ledgerImportedDirs(dir, parts[0], ergoFiles, files)
+	} else {
+		[]string{dir}
+	}
+	for d in searchDirs {
+		let dFiles = if d == dir { ergoFiles } else { ledgerDirErgoFiles(d, files) }
+		for f in dFiles {
+			match files.Get(f) {
+			case option.None:
+			case option.Some{Value: text}:
+				if ledgerFileHasLaw(text, lawIdent) {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// ledgerFileHasLaw reports whether any line declares law <lawIdent> with a word boundary.
+func ledgerFileHasLaw(text string, lawIdent string) bool {
+	for line in strings.Split(text, "\n") {
+		let trimmed = ledgerTrimLeftSpace(line)
+		if !strings.HasPrefix(trimmed, "law ") {
+			continue
+		}
+		let rest = trimmed[4:]
+		let mut end = 0
+		for end < rest.Len() && ledgerIsWordByte(rest[end]) {
+			end = end + 1
+		}
+		if end > 0 && rest[0:end] == lawIdent {
+			return true
+		}
+	}
+	false
+}
+
+// ledgerImportedDirs resolves the package dirs imported under pkg by dir's .ergo files.
+func ledgerImportedDirs(dir string, pkg string, ergoFiles []string, files Map[string, string]) []string {
+	let mut out = []string{}
+	let (modDir, modName) = ledgerModuleOf(dir, files)
+	for f in ergoFiles {
+		match files.Get(f) {
+		case option.None:
+		case option.Some{Value: text}:
+			for line in strings.Split(text, "\n") {
+				let raw = strings.TrimRight(line, "\r")
+				if !strings.HasPrefix(raw, "import ") && !strings.HasPrefix(raw, "import\t") {
+					continue
+				}
+				let fields = strings.Fields(raw[6:])
+				if fields.Len() == 0 || fields[0] == "go" {
+					continue
+				}
+				let imp = strings.TrimSuffix(strings.TrimPrefix(fields[fields.Len()-1], "\""), "\"")
+				if ledgerPathBase(imp) != pkg {
+					continue
+				}
+				let stdCandidate = "std/" + imp
+				if ledgerDirErgoFiles(stdCandidate, files).Len() > 0 {
+					out = out.Append(stdCandidate)
+				} else if modName != "" && imp == modName {
+					out = out.Append(modDir)
+				} else if modName != "" && strings.HasPrefix(imp, modName+"/") {
+					let sub = strings.TrimPrefix(imp, modName+"/")
+					let candidate = if modDir == "." || modDir == "" { sub } else { modDir + "/" + sub }
+					out = out.Append(candidate)
+				}
+			}
+		}
+	}
+	out
+}
+
+// ledgerModuleOf finds the nearest ergo.mod at or above dir in files.
+func ledgerModuleOf(dir string, files Map[string, string]) (string, string) {
+	let mut d = ledgerCleanPath(dir)
+	for _ in 0..64 {
+		let modPath = if d == "." || d == "" { "ergo.mod" } else { d + "/ergo.mod" }
+		match files.Get(modPath) {
+		case option.Some{Value: data}:
+			for line in strings.Split(data, "\n") {
+				let trimmed = strings.TrimSpace(line)
+				if strings.HasPrefix(trimmed, "module ") {
+					return (d, strings.TrimSpace(strings.TrimPrefix(trimmed, "module ")))
+				}
+			}
+			return ("", "")
+		case option.None:
+		}
+		if d == "." || d == "" {
+			return ("", "")
+		}
+		let slash = strings.LastIndex(d, "/")
+		if slash < 0 {
+			d = "."
+		} else {
+			d = d[0:slash]
+		}
+	}
+	("", "")
+}
+
+// ledgerLocateError locates from in src (within decl if non-empty), returning ""
+// iff it occurs once.
+func ledgerLocateError(file string, src string, decl string, from string) string {
+	if decl == "" {
+		let c = strings.Count(src, from)
+		if c != 1 {
+			return "its from occurs \(c) times in \(file)"
+		}
+		return ""
+	}
+	let ds = ledgerDecls(file, src)
+	let mut matches = []ledgerDeclSpan{}
+	for d in ds {
+		if ledgerDeclMatches(d, decl) {
+			matches = matches.Append(d)
+		}
+	}
+	if matches.Len() != 1 {
+		return "\(file) has \(matches.Len()) declarations named \(decl)"
+	}
+	let d = matches[0]
+	let sub = src[d.Start:d.End]
+	let c = strings.Count(sub, from)
+	if c != 1 {
+		if c > 1 {
+			return "its from occurs \(c) times in \(decl) of \(file)"
+		}
+		let rc = ledgerRespaceCount(sub, from)
+		if rc != 1 {
+			return "its from occurs \(rc) times in \(decl) of \(file)"
+		}
+	}
+	""
+}
+
+func ledgerDeclMatches(d ledgerDeclSpan, decl string) bool {
+	if d.Name == decl {
+		return true
+	}
+	if d.Kind == uint8(2) {
+		let bare = strings.TrimPrefix(d.Name, "law:")
+		return decl == bare+"#law" || decl == bare
+	}
+	if d.Kind == uint8(3) {
+		return decl == d.Name+"#test"
+	}
+	false
+}
+
+// ledgerDecls extracts top-level declaration spans from .ergo or .go source.
+func ledgerDecls(file string, src string) []ledgerDeclSpan {
+	if strings.HasSuffix(file, ".ergo") {
+		return ledgerErgoDecls(src)
+	}
+	if strings.HasSuffix(file, ".go") {
+		return ledgerGoDecls(src)
+	}
+	[]ledgerDeclSpan{}
+}
+
+func ledgerErgoDecls(src string) []ledgerDeclSpan {
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return []ledgerDeclSpan{}
+	}
+	let tr = p.Tree
+	// A span starts at its doc comment, the comment lines right above
+	// it, and runs to the next declaration's start, its trailing blanks
+	// trimmed: as scripts/mutants/anchor's ErgoDecls reads formatted
+	// source, an import line a boundary too.
+	let mut all = []ledgerDeclSpan{}
+	for d in syntax.TopDecls(p) {
+		let kd = syntax.KindOf(tr, d)
+		if kd == syntax.KImportDecl {
+			all = all.Append(ledgerDeclSpan{Name: "", Kind: uint8(0), Start: ledgerDocStart(src, ledgerLineStart(src, syntax.NodePos(p, d))), End: 0})
+			continue
+		}
+		let mut name = ""
+		let mut kind = uint8(1)
+		if kd == syntax.KFuncDecl {
+			let fd = syntax.FuncDeclOf(tr, d)
+			let base = ledgerNodeIdent(p, fd.Name)
+			match dense.Unpack(fd.Recv) {
+			case option.Some{Value: recNode}:
+				let rs = syntax.NodePos(p, recNode)
+				let re = syntax.NodeEnd(p, recNode)
+				let recRaw = if rs >= 0 && re >= rs && re <= src.Len() { src[rs:re] } else { "" }
+				let recType = ledgerExtractGoReceiver(recRaw)
+				name = if recType == "" { base } else { recType + "." + base }
+			case option.None:
+				name = base
+			}
+		} else if kd == syntax.KTypeDecl {
+			name = ledgerNodeIdent(p, syntax.TypeDeclOf(tr, d).Name)
+		} else if kd == syntax.KVarDecl {
+			let vs = syntax.VarSpecOf(tr, syntax.VarDeclOf(tr, d).Spec)
+			if syntax.Len(vs.Names) > 0 {
+				name = ledgerNodeIdent(p, syntax.Item(tr, vs.Names, 0))
+			}
+		} else if kd == syntax.KContextDecl {
+			name = ledgerNodeIdent(p, syntax.ContextDeclOf(tr, d).Name)
+		} else if kd == syntax.KTestDecl {
+			kind = uint8(3)
+			name = ledgerNodeIdent(p, syntax.TestDeclOf(tr, d).Name)
+		} else if kd == syntax.KLawDecl {
+			kind = uint8(2)
+			name = "law:" + ledgerNodeIdent(p, syntax.LawDeclOf(tr, d).Name)
+		}
+		if name == "law:" {
+			name = ""
+		}
+		all = all.Append(ledgerDeclSpan{Name: name, Kind: kind, Start: ledgerDocStart(src, ledgerLineStart(src, syntax.NodePos(p, d))), End: 0})
+	}
+	let mut out = []ledgerDeclSpan{}
+	for i, d in all {
+		if d.Name == "" {
+			continue
+		}
+		let mut end = if i+1 < all.Len() { all[i+1].Start } else { src.Len() }
+		for end > d.Start && (src[end-1] == '\n' || src[end-1] == ' ' || src[end-1] == '\t' || src[end-1] == '\r') {
+			end = end - 1
+		}
+		out = out.Append(ledgerDeclSpan{Name: d.Name, Kind: d.Kind, Start: d.Start, End: end})
+	}
+	out
+}
+
+// ledgerDocStart is the start of the comment lines right above the line
+// at lineStart, or lineStart when none is.
+func ledgerDocStart(src string, lineStart int) int {
+	let mut start = lineStart
+	for start > 0 {
+		let prev = ledgerLineStart(src, start-1)
+		if !strings.HasPrefix(src[prev:start], "//") {
+			break
+		}
+		start = prev
+	}
+	start
+}
+
+func ledgerNodeIdent(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	if syntax.KindOf(p.Tree, id) != syntax.KIdent {
+		return ""
+	}
+	syntax.TokText(p, syntax.NameOf(p.Tree, id).Tok)
+}
+
+func ledgerLineStart(src string, off int) int {
+	let mut i = off
+	for i > 0 && src[i-1] != '\n' {
+		i = i - 1
+	}
+	i
+}
+
+func ledgerGoDecls(src string) []ledgerDeclSpan {
+	let mut out = []ledgerDeclSpan{}
+	let n = src.Len()
+	let mut i = 0
+	let mut brace = 0
+	let mut paren = 0
+	let mut docStart = -1
+	for i < n {
+		if brace == 0 && paren == 0 {
+			let ls = i
+			let mut le = ls
+			for le < n && src[le] != '\n' {
+				le = le + 1
+			}
+			let nextI = if le < n { le + 1 } else { le }
+			let rawLine = strings.TrimRight(src[ls:le], "\r")
+			let trimmed = strings.TrimSpace(rawLine)
+			if trimmed == "" {
+				docStart = -1
+				i = nextI
+				continue
+			}
+			if strings.HasPrefix(trimmed, "//") {
+				if docStart < 0 {
+					docStart = ls
+				}
+				i = nextI
+				continue
+			}
+			if strings.HasPrefix(trimmed, "/*") {
+				docStart = -1
+				i = ledgerSkipGoBlockComment(src, ls)
+				continue
+			}
+			let hitName = ledgerGoTopDeclName(rawLine, src[nextI:])
+			if hitName != "" {
+				let start = if docStart >= 0 { docStart } else { ls }
+				let end = ledgerScanDeclEnd(src, ls)
+				out = out.Append(ledgerDeclSpan{Name: hitName, Kind: uint8(1), Start: start, End: end})
+				docStart = -1
+				i = end
+				continue
+			}
+			docStart = -1
+			let adv = ledgerAdvanceLineDelims(src, ls, nextI, brace, paren)
+			brace = adv.Brace
+			paren = adv.Paren
+			i = adv.Next
+		} else {
+			let adv = ledgerAdvanceChar(src, i, brace, paren)
+			brace = adv.Brace
+			paren = adv.Paren
+			i = adv.Next
+		}
+	}
+	out
+}
+
+func ledgerGoTopDeclName(line string, rest string) string {
+	// A grouped declaration is named by its first spec, as go/ast's
+	// GenDecl is: the first line of the group that is no comment.
+	for kw in []string{"var (", "const (", "type ("} {
+		if strings.TrimRight(line, " \t\r") == kw {
+			let mut rem = rest
+			for rem != "" {
+				let nl = strings.IndexByte(rem, '\n')
+				let t = strings.TrimSpace(if nl < 0 { rem } else { rem[0:nl] })
+				rem = if nl < 0 { "" } else { rem[nl+1:] }
+				if t != "" && !strings.HasPrefix(t, "//") {
+					return ledgerFirstIdent(t)
+				}
+			}
+			return ""
+		}
+	}
+	if strings.HasPrefix(line, "func ") {
+		let after = strings.TrimSpace(line[5:])
+		if strings.HasPrefix(after, "(") {
+			let close = ledgerFindMatchingParen(after, 0)
+			if close > 0 && close+1 < after.Len() {
+				let recv = ledgerExtractGoReceiver(after[1:close])
+				let fnName = ledgerFirstIdent(strings.TrimSpace(after[close+1:]))
+				if fnName != "" {
+					return if recv == "" { fnName } else { recv + "." + fnName }
+				}
+			}
+			return ""
+		}
+		return ledgerFirstIdent(after)
+	}
+	if strings.HasPrefix(line, "type ") {
+		return ledgerFirstIdent(strings.TrimSpace(line[5:]))
+	}
+	if strings.HasPrefix(line, "var ") {
+		return ledgerFirstIdent(strings.TrimSpace(line[4:]))
+	}
+	if strings.HasPrefix(line, "const ") {
+		return ledgerFirstIdent(strings.TrimSpace(line[6:]))
+	}
+	""
+}
+
+func ledgerExtractGoReceiver(recv string) string {
+	let brk = strings.IndexByte(recv, '[')
+	let trimmed = if brk >= 0 { recv[0:brk] } else { recv }
+	let parts = strings.Fields(trimmed)
+	if parts.Len() == 0 {
+		return ""
+	}
+	let raw = if parts.Len() >= 2 { parts[parts.Len()-1] } else { parts[0] }
+	ledgerFirstIdent(strings.TrimLeft(raw, "*"))
+}
+
+func ledgerFindMatchingParen(s string, open int) int {
+	let mut depth = 0
+	for i in open..s.Len() {
+		if s[i] == '(' {
+			depth = depth + 1
+		} else if s[i] == ')' {
+			depth = depth - 1
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	-1
+}
+
+func ledgerFirstIdent(s string) string {
+	if s == "" {
+		return ""
+	}
+	let mut end = 0
+	for end < s.Len() {
+		let c = s[end]
+		let isAlpha = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'
+		let isDigit = c >= '0' && c <= '9'
+		if end == 0 && !isAlpha {
+			return ""
+		}
+		if end > 0 && !isAlpha && !isDigit {
+			break
+		}
+		end = end + 1
+	}
+	if end == 0 { "" } else { s[0:end] }
+}
+
+// ledgerScanDeclEnd is the end of the Go declaration that starts at
+// start: the end of its last token before the first line end outside
+// every brace, paren, string, raw string and comment, as go/ast's End.
+func ledgerScanDeclEnd(src string, start int) int {
+	let n = src.Len()
+	let mut i = start
+	let mut brace = 0
+	let mut paren = 0
+	let mut last = start
+	for i < n {
+		if src[i] == '\n' && brace == 0 && paren == 0 {
+			return last
+		}
+		let c = src[i]
+		let comment = c == '/' && i+1 < n && (src[i+1] == '/' || src[i+1] == '*')
+		let adv = ledgerAdvanceChar(src, i, brace, paren)
+		if !comment && c != ' ' && c != '\t' && c != '\r' && c != '\n' {
+			last = adv.Next
+		}
+		brace = adv.Brace
+		paren = adv.Paren
+		i = adv.Next
+		if brace == 0 && paren == 0 && src[i-1] == '\n' {
+			return last
+		}
+	}
+	last
+}
+
+// LedgerGoDeclsEndWhereGoSaysLaw: a Go declaration's span runs to its
+// last token, as go/ast's End (a body past the signature's parens is
+// inside it, a raw string's text is no declaration, a group is named by
+// its first spec), an Ergo one starts at its doc comment, and a key a row
+// repeats is decoded last-wins, as encoding/json decodes it.
+law LedgerGoDeclsEndWhereGoSaysLaw() {
+	let tick = "`"
+	let src = "package p\n\n// f doubles.\nfunc f(a int) int {\n\tx := a + a\n\treturn x\n}\n\nvar raw = " + tick + "\nfunc g() {\n" + tick + "\n\nvar (\n\t// k is one.\n\tk = 1\n\tm = 2\n)\n\nfunc h() {}\n"
+	assert ledgerLocateError("p.go", src, "f", "\treturn x\n") == ""
+	assert strings.Contains(ledgerLocateError("p.go", src, "g", "x"), "0 declarations named g")
+	assert ledgerLocateError("p.go", src, "k", "m = 2") == ""
+	assert ledgerLocateError("p.go", src, "h", "func h() {}") == ""
+	assert ledgerLocateError("p.ergo", "import strings\n\n// F doubles.\nfunc F(a int) int {\n\ta + a\n}\n", "F", "// F doubles.\n") == ""
+	let (data, err) = ledgerDecode("x/testdata/mutants.json", "{\"mutants\": [{\"name\": \"r\", \"file\": \"a\", \"from\": \"b\", \"to\": \"c\", \"killers\": [\"x:Y\"], \"killers\": [\"x:Z\"]}]}")
+	assert err == ""
+	data.Rows.Len() == 1 && data.Rows[0].Killers.Len() == 1 && data.Rows[0].Killers[0] == "x:Z"
+}
+
+func ledgerAdvanceLineDelims(src string, from int, to int, brace0 int, paren0 int) ledgerDelimState {
+	let mut i = from
+	let mut b = brace0
+	let mut p = paren0
+	for i < to {
+		let st = ledgerAdvanceChar(src, i, b, p)
+		b = st.Brace
+		p = st.Paren
+		i = st.Next
+	}
+	ledgerDelimState{Next: i, Brace: b, Paren: p}
+}
+
+func ledgerAdvanceChar(src string, i int, brace int, paren int) ledgerDelimState {
+	let n = src.Len()
+	if i >= n {
+		return ledgerDelimState{Next: n, Brace: brace, Paren: paren}
+	}
+	let c = src[i]
+	if c == '/' && i+1 < n && src[i+1] == '/' {
+		let mut j = i + 2
+		for j < n && src[j] != '\n' {
+			j = j + 1
+		}
+		return ledgerDelimState{Next: if j < n { j + 1 } else { j }, Brace: brace, Paren: paren}
+	}
+	if c == '/' && i+1 < n && src[i+1] == '*' {
+		return ledgerDelimState{Next: ledgerSkipGoBlockComment(src, i), Brace: brace, Paren: paren}
+	}
+	if c == '"' || c == '\'' {
+		return ledgerDelimState{Next: ledgerSkipQuotedLine(src, i, c), Brace: brace, Paren: paren}
+	}
+	if c == byte(96) {
+		let mut j = i + 1
+		for j < n && src[j] != byte(96) {
+			j = j + 1
+		}
+		return ledgerDelimState{Next: if j < n { j + 1 } else { n }, Brace: brace, Paren: paren}
+	}
+	if c == '{' {
+		return ledgerDelimState{Next: i + 1, Brace: brace + 1, Paren: paren}
+	}
+	if c == '}' {
+		return ledgerDelimState{Next: i + 1, Brace: if brace > 0 { brace - 1 } else { 0 }, Paren: paren}
+	}
+	if c == '(' {
+		return ledgerDelimState{Next: i + 1, Brace: brace, Paren: paren + 1}
+	}
+	if c == ')' {
+		return ledgerDelimState{Next: i + 1, Brace: brace, Paren: if paren > 0 { paren - 1 } else { 0 }}
+	}
+	ledgerDelimState{Next: i + 1, Brace: brace, Paren: paren}
+}
+
+func ledgerSkipGoBlockComment(src string, start int) int {
+	let n = src.Len()
+	let mut j = start + 2
+	for j+1 < n {
+		if src[j] == '*' && src[j+1] == '/' {
+			return j + 2
+		}
+		j = j + 1
+	}
+	n
+}
+
+func ledgerSkipQuotedLine(src string, start int, quote byte) int {
+	let n = src.Len()
+	let mut j = start + 1
+	for j < n {
+		if src[j] == '\\' {
+			j = j + 2
+			continue
+		}
+		if src[j] == quote || src[j] == '\n' {
+			return j + 1
+		}
+		j = j + 1
+	}
+	n
+}
+
+func ledgerRespaceCount(text string, from string) int {
+	let want = ledgerLexemes(from)
+	if want.Len() == 0 {
+		return 0
+	}
+	let have = ledgerLexemes(text)
+	let mut count = 0
+	let mut i = 0
+	for i+want.Len() <= have.Len() {
+		let mut ok = true
+		for j in 0..want.Len() {
+			if have[i+j].Text != want[j].Text {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			count = count + 1
+		}
+		i = i + 1
+	}
+	count
+}
+
+func ledgerLexemes(text string) []ledgerLexeme {
+	let mut out = []ledgerLexeme{}
+	let n = text.Len()
+	let mut i = 0
+	for i < n {
+		if ledgerIsSpaceByte(text[i]) {
+			i = i + 1
+			continue
+		}
+		let start = i
+		for i < n && !ledgerIsSpaceByte(text[i]) {
+			let ch = text[i]
+			if ch == '"' {
+				i = ledgerQuotedEnd(text, i)
+			} else if ch == byte(96) {
+				let close = strings.IndexByte(text[i+1:], byte(96))
+				if close >= 0 {
+					i = i + 1 + close + 1
+				} else {
+					i = n
+				}
+			} else if ch == '\'' {
+				i = ledgerRuneEnd(text, i)
+			} else if ch == '/' {
+				i = ledgerCommentEnd(text, i)
+			} else {
+				i = i + 1
+			}
+		}
+		out = out.Append(ledgerLexeme{Text: text[start:i], Start: start, End: i})
+	}
+	out
+}
+
+func ledgerQuotedEnd(text string, start int) int {
+	let n = text.Len()
+	let mut i = start + 1
+	for i < n {
+		if text[i] == '\\' {
+			i = i + 2
+			continue
+		}
+		if text[i] == '"' {
+			return i + 1
+		}
+		i = i + 1
+	}
+	n
+}
+
+func ledgerRuneEnd(text string, start int) int {
+	let n = text.Len()
+	let mut i = start + 1
+	for i < n {
+		if text[i] == '\\' {
+			i = i + 2
+			continue
+		}
+		if text[i] == '\'' {
+			return i + 1
+		}
+		if text[i] == '\n' {
+			return i
+		}
+		i = i + 1
+	}
+	n
+}
+
+func ledgerCommentEnd(text string, start int) int {
+	let n = text.Len()
+	if start+1 >= n {
+		return start + 1
+	}
+	if text[start+1] == '/' {
+		let nl = strings.IndexByte(text[start:], '\n')
+		if nl >= 0 {
+			return start + nl
+		}
+		return n
+	}
+	if text[start+1] == '*' {
+		let close = strings.Index(text[start+2:], "*/")
+		if close >= 0 {
+			return start + 2 + close + 2
+		}
+		return n
+	}
+	start + 1
+}
+
+func ledgerLookupFile(files Map[string, string], path string) option.Option[string] {
+	match files.Get(path) {
+	case option.Some{Value: v}:
+		option.Some[string]{Value: v}
+	case option.None:
+		files.Get(ledgerCleanPath(path))
+	}
+}
+
+func ledgerCleanPath(p string) string {
+	if p == "" {
+		return "."
+	}
+	let leadingSlash = strings.HasPrefix(p, "/")
+	let parts = strings.Split(p, "/")
+	let mut stack = []string{}
+	for part in parts {
+		if part == "" || part == "." {
+			continue
+		}
+		if part == ".." {
+			if stack.Len() > 0 && stack[stack.Len()-1] != ".." {
+				stack = slices.Slice(stack, 0, stack.Len()-1)
+			} else if !leadingSlash {
+				stack = stack.Append("..")
+			}
+			continue
+		}
+		stack = stack.Append(part)
+	}
+	let joined = strings.Join(stack, "/")
+	if leadingSlash {
+		"/" + joined
+	} else if joined == "" {
+		"."
+	} else {
+		joined
+	}
+}
+
+func ledgerPathBase(p string) string {
+	let clean = ledgerCleanPath(p)
+	let slash = strings.LastIndex(clean, "/")
+	if slash < 0 {
+		clean
+	} else {
+		clean[slash+1:]
+	}
+}
+
+func ledgerCutBefore(s string, sep string) string {
+	match strings.Cut(s, sep) {
+	case option.None:
+		s
+	case option.Some{Value: cut}:
+		cut.Before
+	}
+}
+
+func ledgerTrimLeftSpace(s string) string {
+	let mut i = 0
+	for i < s.Len() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\f' || s[i] == '\v') {
+		i = i + 1
+	}
+	s[i:]
+}
+
+func ledgerIsSpaceByte(b byte) bool {
+	b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+func ledgerIsWordByte(b byte) bool {
+	(b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_'
+}
+
+// LedgerEditsApplyOnceLaw: on seeded ledgers, valid rows with unique edits,
+// non-colliding shared/local commands, and declared Ergo test/law/member-law
+// killers produce no findings, while missing or duplicated from edits,
+// from == to, duplicate row names, shared-command collisions, missing target
+// files, and missing Ergo test/law killers are each diagnosed.
+law LedgerEditsApplyOnceLaw(seed uint64) {
+	let r = rand.Seeded(seed)
+	let n = r.IntN(1000)
+	let pkg = []string{"compiler/sample", "modules/demo", "pkg/rule"}[r.IntN(3)]
+	let modName = if pkg == "compiler/sample" { "compiler" } else if pkg == "modules/demo" { "demo" } else { "pkg" }
+	let modDir = if pkg == "compiler/sample" { "compiler" } else if pkg == "modules/demo" { "modules/demo" } else { "pkg" }
+	let srcPath = "\(pkg)/subject_\(n).ergo"
+	let fnName = "compute\(n)"
+	let testName = "Computes\(n)"
+	let lawName = "Preserves\(n)"
+	let opLawName = "Holds\(n)"
+	let sharedName = "sharedcmd\(n)"
+	let localName = "localcmd\(n)"
+	let mutName = "row-\(n)"
+	let opPkg = "opmod\(n)"
+	let opDir = if modDir == "." { opPkg } else { "\(modDir)/\(opPkg)" }
+	let opImp = if modName == "" { opPkg } else { "\(modName)/\(opPkg)" }
+
+	let srcText = "import \(opImp)\n\n" +
+		"func \(fnName)(x int) int {\n" +
+		"\tlet a = x + 1\n" +
+		"\tlet b = x + 2\n" +
+		"\tlet dup = x + 0\n" +
+		"\tlet dup2 = x + 0\n" +
+		"\ta + b + dup + dup2\n" +
+		"}\n\n" +
+		"test \(testName) {\n" +
+		"\t\(fnName)(1) == 5\n" +
+		"}\n\n" +
+		"law \(lawName)(k int) {\n" +
+		"\t\(fnName)(k) == (k + 1) + (k + 2)\n" +
+		"}\n"
+
+	let opText = "type Store {\n" +
+		"\tGet() int,\n" +
+		"\tlaw \(opLawName)() { true },\n" +
+		"}\n"
+
+	let mut files = Map[string, string]{}
+	files[srcPath] = srcText
+	files["\(opDir)/op.ergo"] = opText
+	files["\(modDir)/ergo.mod"] = "module \(modName)\n"
+	files["conformance/check/reject/std/sealed.ergo"] = "func main() {}\n"
+	files["conformance/laws/refute/std/broken/ergo.mod"] = "module broken\n"
+
+	let mut shared = Map[string, []string]{}
+	shared[sharedName] = []string{"go", "run", "./scripts/residue"}
+
+	let useDecl = if r.IntN(2) == 0 { fnName } else { "" }
+	let ledgerPath = "\(pkg)/testdata/mutants.json"
+
+	let validJSON = "{\n" +
+		"  \"about\": \"seeded\",\n" +
+		"  \"commands\": {\"\(localName)\": [\"sh\", \"-c\", \"true\"]},\n" +
+		"  \"mutants\": [\n" +
+		"    {\n" +
+		"      \"name\": \"\(mutName)\",\n" +
+		"      \"file\": \"\(srcPath)\",\n" +
+		"      \"decl\": \"\(useDecl)\",\n" +
+		"      \"from\": \"\\tlet a = x + 1\\n\",\n" +
+		"      \"to\": \"\\tlet a = x + 9\\n\",\n" +
+		"      \"killers\": [\n" +
+		"        \"\(pkg):\(testName)\",\n" +
+		"        \"\(pkg):law:\(lawName)\",\n" +
+		"        \"\(pkg):law:\(opPkg).Store.\(opLawName)\",\n" +
+		"        \"command:\(localName)\",\n" +
+		"        \"command:\(sharedName)\",\n" +
+		"        \"fixture:conformance/check/reject/std/sealed.ergo\",\n" +
+		"        \"refute:conformance/laws/refute/std/broken:std.Store.Holds\"\n" +
+		"      ]\n" +
+		"    }\n" +
+		"  ]\n" +
+		"}\n"
+	if LedgerFindings(ledgerPath, validJSON, files, shared).Len() != 0 {
+		return false
+	}
+
+	let zeroJSON = "{\n" +
+		"  \"mutants\": [{\"name\": \"\(mutName)\", \"file\": \"\(srcPath)\", \"decl\": \"\(useDecl)\", \"from\": \"\\tlet missing = 1\\n\", \"to\": \"\\tlet missing = 2\\n\", \"killers\": [\"\(pkg):\(testName)\"]}]\n" +
+		"}\n"
+	let zeroFindings = LedgerFindings(ledgerPath, zeroJSON, files, shared)
+	if zeroFindings.Len() != 1 || !strings.Contains(zeroFindings[0], "0 times") {
+		return false
+	}
+
+	let dupMatchJSON = "{\n" +
+		"  \"mutants\": [{\"name\": \"\(mutName)\", \"file\": \"\(srcPath)\", \"decl\": \"\(useDecl)\", \"from\": \"x + 0\", \"to\": \"x + 7\", \"killers\": [\"\(pkg):\(testName)\"]}]\n" +
+		"}\n"
+	let dupMatchFindings = LedgerFindings(ledgerPath, dupMatchJSON, files, shared)
+	if dupMatchFindings.Len() != 1 || !strings.Contains(dupMatchFindings[0], "2 times") {
+		return false
+	}
+
+	let noopJSON = "{\n" +
+		"  \"mutants\": [{\"name\": \"\(mutName)\", \"file\": \"\(srcPath)\", \"from\": \"\\tlet a = x + 1\\n\", \"to\": \"\\tlet a = x + 1\\n\", \"killers\": [\"\(pkg):\(testName)\"]}]\n" +
+		"}\n"
+	let noopFindings = LedgerFindings(ledgerPath, noopJSON, files, shared)
+	if noopFindings.Len() != 1 || !strings.Contains(noopFindings[0], "changes nothing") {
+		return false
+	}
+
+	let dupNameJSON = "{\n" +
+		"  \"mutants\": [\n" +
+		"    {\"name\": \"\(mutName)\", \"file\": \"\(srcPath)\", \"from\": \"\\tlet a = x + 1\\n\", \"to\": \"\\tlet a = x + 9\\n\", \"killers\": [\"\(pkg):\(testName)\"]},\n" +
+		"    {\"name\": \"\(mutName)\", \"file\": \"\(srcPath)\", \"from\": \"\\tlet b = x + 2\\n\", \"to\": \"\\tlet b = x + 9\\n\", \"killers\": [\"\(pkg):\(testName)\"]}\n" +
+		"  ]\n" +
+		"}\n"
+	let dupNameFindings = LedgerFindings(ledgerPath, dupNameJSON, files, shared)
+	if dupNameFindings.Len() != 1 || !strings.Contains(dupNameFindings[0], "two mutants are named") {
+		return false
+	}
+
+	let missingFileJSON = "{\n" +
+		"  \"mutants\": [{\"name\": \"\(mutName)\", \"file\": \"\(pkg)/absent.ergo\", \"from\": \"x\", \"to\": \"y\", \"killers\": [\"\(pkg):\(testName)\"]}]\n" +
+		"}\n"
+	let missingFileFindings = LedgerFindings(ledgerPath, missingFileJSON, files, shared)
+	if missingFileFindings.Len() != 1 || !strings.Contains(missingFileFindings[0], "does not exist") {
+		return false
+	}
+
+	let collideCmdJSON = "{\n" +
+		"  \"commands\": {\"\(sharedName)\": [\"sh\", \"-c\", \"local\"]},\n" +
+		"  \"mutants\": [{\"name\": \"\(mutName)\", \"file\": \"\(srcPath)\", \"from\": \"\\tlet a = x + 1\\n\", \"to\": \"\\tlet a = x + 9\\n\", \"killers\": [\"command:\(sharedName)\"]}]\n" +
+		"}\n"
+	let collideFindings = LedgerFindings(ledgerPath, collideCmdJSON, files, shared)
+	if collideFindings.Len() != 1 || !strings.Contains(collideFindings[0], "redeclares the shared command") {
+		return false
+	}
+
+	let missingTestJSON = "{\n" +
+		"  \"mutants\": [{\"name\": \"\(mutName)\", \"file\": \"\(srcPath)\", \"from\": \"\\tlet a = x + 1\\n\", \"to\": \"\\tlet a = x + 9\\n\", \"killers\": [\"\(pkg):NoSuchTest\"]}]\n" +
+		"}\n"
+	let missingTestFindings = LedgerFindings(ledgerPath, missingTestJSON, files, shared)
+	if missingTestFindings.Len() != 1 || !strings.Contains(missingTestFindings[0], "no Ergo test or law") {
+		return false
+	}
+
+	let missingLawJSON = "{\n" +
+		"  \"mutants\": [{\"name\": \"\(mutName)\", \"file\": \"\(srcPath)\", \"from\": \"\\tlet a = x + 1\\n\", \"to\": \"\\tlet a = x + 9\\n\", \"killers\": [\"\(pkg):law:NoSuchLaw\"]}]\n" +
+		"}\n"
+	let missingLawFindings = LedgerFindings(ledgerPath, missingLawJSON, files, shared)
+	if missingLawFindings.Len() != 1 || !strings.Contains(missingLawFindings[0], "no Ergo law") {
+		return false
+	}
+
+	let missingFixtureJSON = "{\n" +
+		"  \"mutants\": [{\"name\": \"\(mutName)\", \"file\": \"\(srcPath)\", \"from\": \"\\tlet a = x + 1\\n\", \"to\": \"\\tlet a = x + 9\\n\", \"killers\": [\"fixture:conformance/check/reject/std/absent.ergo\"]}]\n" +
+		"}\n"
+	let missingFixtureFindings = LedgerFindings(ledgerPath, missingFixtureJSON, files, shared)
+	if missingFixtureFindings.Len() != 1 || !strings.Contains(missingFixtureFindings[0], "no reject fixture conformance/check/reject/std/absent.ergo") {
+		return false
+	}
+
+	let missingRefuteJSON = "{\n" +
+		"  \"mutants\": [{\"name\": \"\(mutName)\", \"file\": \"\(srcPath)\", \"from\": \"\\tlet a = x + 1\\n\", \"to\": \"\\tlet a = x + 9\\n\", \"killers\": [\"refute:conformance/laws/refute/std/absent:std.Store.Holds\"]}]\n" +
+		"}\n"
+	let missingRefuteFindings = LedgerFindings(ledgerPath, missingRefuteJSON, files, shared)
+	if missingRefuteFindings.Len() != 1 || !strings.Contains(missingRefuteFindings[0], "no refute fixture conformance/laws/refute/std/absent:std.Store.Holds") {
+		return false
+	}
+
+	true
+}

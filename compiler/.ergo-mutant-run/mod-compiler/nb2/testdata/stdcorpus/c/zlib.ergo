@@ -1,0 +1,120 @@
+// zlib is an oracle program for std/zlib (wf10 N-DS-STDCORPUS-C): Adler-32
+// one shot and incremental; Deflate, DeflateLevel and DeflateRaw on empty,
+// short, repeated and 1000-byte inputs at levels 0, 1, 6 and 9; the round
+// trip through Inflate and InflateRawPrefix; two concatenated members
+// through InflatePrefix; gzip through Gzip, GzipLevel and Gunzip; and one
+// corrupted stream per failure type.
+import zlib
+
+func gen(n int) []byte {
+	let mut out = []byte{}
+	for i in 0..n {
+		out = out.Append(byte((i*37 + 11) & 0xff))
+	}
+	out
+}
+
+func trip(src []byte, level int) string {
+	let z = zlib.DeflateLevel(src, level)
+	let raw = zlib.DeflateRaw(src, level)
+	let back = zlib.Inflate(z, src.Len()+64) catch {
+	case zlib.BadHeader | zlib.UnsupportedDict | zlib.BadBlock | zlib.BadDistance | zlib.BadHuffman | zlib.BadChecksum | zlib.Truncated | zlib.TrailingData | zlib.LimitExceeded:
+		return "/\(src.Len()):\(level):fail"
+	}
+	"/\(src.Len()):\(level):\(z.Len()):\(back.Len() == src.Len() && zlib.Adler32(back) == zlib.Adler32(src)):\(z[0]):\(z[1]):\(raw.Len())"
+}
+
+func tryInflate(z []byte, max int, raw bool) string {
+	if raw {
+		let d = zlib.InflateRawPrefix(z, max) catch {
+		case zlib.BadBlock | zlib.BadDistance | zlib.BadHuffman | zlib.Truncated | zlib.LimitExceeded:
+			return "raw fail"
+		}
+		return "raw \(d.Data.Len()) \(d.Consumed) \(zlib.Adler32(d.Data))"
+	}
+	let d = zlib.Inflate(z, max) catch {
+	case zlib.BadHeader as e:
+		return "badheader \(e.Cmf) \(e.Flg)"
+	case zlib.UnsupportedDict:
+		return "unsupporteddict"
+	case zlib.BadBlock as e:
+		return "badblock \(e.Kind)"
+	case zlib.BadDistance as e:
+		return "baddistance \(e.Distance) \(e.OutputLen)"
+	case zlib.BadHuffman as e:
+		return "badhuffman \(e.Reason)"
+	case zlib.BadChecksum as e:
+		return "badchecksum \(e.Expected) \(e.Actual)"
+	case zlib.Truncated as e:
+		return "truncated \(e.Offset)"
+	case zlib.TrailingData as e:
+		return "trailing \(e.Offset) \(e.Extra)"
+	case zlib.LimitExceeded as e:
+		return "limit \(e.Limit)"
+	}
+	"ok \(d.Len()) \(zlib.Adler32(d))"
+}
+
+func prefix(z []byte, max int) (int, string) {
+	let d = zlib.InflatePrefix(z, max) catch {
+	case zlib.BadHeader as e:
+		return (0, "badheader \(e.Cmf)")
+	case zlib.UnsupportedDict:
+		return (0, "unsupporteddict")
+	case zlib.BadBlock as e:
+		return (0, "badblock \(e.Kind)")
+	case zlib.BadDistance as e:
+		return (0, "baddistance \(e.Distance)")
+	case zlib.BadHuffman as e:
+		return (0, "badhuffman \(e.Reason)")
+	case zlib.BadChecksum as e:
+		return (0, "badchecksum \(e.Expected)")
+	case zlib.Truncated as e:
+		return (0, "truncated \(e.Offset)")
+	case zlib.LimitExceeded as e:
+		return (0, "limit \(e.Limit)")
+	}
+	(d.Consumed, "ok \(d.Data.Len()) \(zlib.Adler32(d.Data))")
+}
+
+func tryGunzip(z []byte, max int) string {
+	let d = zlib.Gunzip(z, max) catch {
+	case zlib.BadGzip as e:
+		return "badgzip \(e.Offset) \(e.Reason)"
+	case zlib.BadBlock | zlib.BadDistance | zlib.BadHuffman | zlib.BadChecksum | zlib.Truncated | zlib.LimitExceeded:
+		return "gzip fail"
+	}
+	"ok \(d.Len()) \(zlib.Adler32(d))"
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let abc = "abc".Bytes()
+	let empty = []byte{}
+	let rep = ("ababababab" + "cccccccc" + "ababababab").Bytes()
+	let big = gen(1000)
+	let mut adler = "\(zlib.Adler32(empty)) \(zlib.Adler32("a".Bytes())) \(zlib.Adler32(abc)) \(zlib.Adler32("Wikipedia".Bytes())) \(zlib.Adler32(big[0:100]))"
+	adler = adler + " \(zlib.UpdateAdler32(zlib.Adler32(abc[0:1]), abc[1:3]) == zlib.Adler32(abc))"
+	let mut trips = ""
+	for src in [][]byte{empty, abc, rep, big} {
+		for level in []int{0, 1, 6, 9} {
+			trips = trips + trip(src, level)
+		}
+	}
+	let dflt = zlib.Deflate(rep)
+	let ca = zlib.Deflate(abc)
+	let stream = ca.Concat(zlib.DeflateLevel(rep, 0)).Concat([]byte{9, 8, 7})
+	let (usedA, outA) = prefix(stream, abc.Len()+64)
+	let (usedB, outB) = prefix(stream[usedA:], rep.Len()+64)
+	let gz = zlib.Gzip(abc)
+	let mut badHeader = zlib.Deflate(abc)
+	badHeader[0] = byte(0x79)
+	let mut dict = zlib.Deflate(abc)
+	dict[0] = byte(0x78)
+	dict[1] = byte(0x20)
+	let mut trailer = zlib.Deflate(abc)
+	trailer[trailer.Len()-1] = trailer[trailer.Len()-1] ^ byte(1)
+	let mut corrupt = zlib.Deflate(abc)
+	corrupt[2] = byte(0xff)
+	"adler \(adler) trips \(trips) dflt \(dflt.Len()) \(tryInflate(dflt, 64, false)) prefix \(usedA) \(outA) \(usedB) \(outB) gz \(gz.Len()) \(gz[0]) \(gz[1]) \(gz[2]) \(tryGunzip(gz, 64)) \(tryGunzip(zlib.GzipLevel(big, 9), big.Len()+64)) raw \(tryInflate(zlib.DeflateRaw(rep, 1), rep.Len()+64, true)) empty \(tryInflate(empty, 64, false)) short \(tryInflate([]byte{byte(0x78), byte(0x9c)}, 64, false)) badHeader \(tryInflate(badHeader, 64, false)) dict \(tryInflate(dict, 64, false)) trailer \(tryInflate(trailer, 64, false)) corrupt \(tryInflate(corrupt, 64, false)) over \(tryInflate(dflt, rep.Len(), false)) trunc \(tryInflate(zlib.Deflate(rep)[0:3], 64, false)) tail \(tryInflate(dflt.Concat([]byte{1}), 64, false)) notgz \(tryGunzip(abc, 64)) block \(tryInflate([]byte{7}, 64, true))\n"
+}

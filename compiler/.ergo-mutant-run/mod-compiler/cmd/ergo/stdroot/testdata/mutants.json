@@ -1,0 +1,29 @@
+{
+  "about": "compiler/cmd/ergo/stdroot: resolving std from --std or ERGO_STD, the installed layout and the nearest marked std above the work directory.",
+  "mutants": [
+    {
+      "name": "std-given-taken-without-isstd",
+      "origin": "ERGO-SELF-REFUSES-A-GIVEN-STD-THAT-IS-NOT-STD r1",
+      "file": "compiler/cmd/ergo/stdroot/stdroot.ergo",
+      "decl": "stdrootGivenOf",
+      "from": "\tif IsStd(path) {\n",
+      "to": "\tif true {\n",
+      "rule": "A given --std or ERGO_STD folder is answered as std exactly when IsStd holds for it; one that is not std is refused.",
+      "killers": [
+        "compiler/cmd/ergo/stdroot:law:AGivenStdThatIsNotStdIsRefusedByName"
+      ]
+    },
+    {
+      "name": "std-refusal-omits-source",
+      "origin": "ERGO-SELF-REFUSES-A-GIVEN-STD-THAT-IS-NOT-STD r1",
+      "file": "compiler/cmd/ergo/stdroot/stdroot.ergo",
+      "decl": "GivenRefusal",
+      "from": "\tCode + \": \" + given.Source + \"=\" + shown + \" is not std: \" + given.Why\n",
+      "to": "\tCode + \": DIR=\" + shown + \" is not std: \" + given.Why\n",
+      "rule": "The E_STD refusal names whether --std or ERGO_STD named the folder that is not std.",
+      "killers": [
+        "compiler/cmd/ergo/stdroot:law:AGivenStdThatIsNotStdIsRefusedByName"
+      ]
+    }
+  ]
+}

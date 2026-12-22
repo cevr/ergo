@@ -1,0 +1,11 @@
+// Indices of integer types other than int: a uint32 and a byte index a
+// slice and a string, and bound a slice expression.
+func Main(argc int) string {
+	let xs = []int{10, 20, 30, 40, 50}
+	let s = "abcdef"
+	let i = uint32(argc + 1)
+	let b = byte(argc)
+	let w = xs[i:uint32(4)]
+	let t = s[b:i]
+	"\(xs[i]) \(xs[b]) \(s[i]) \(w.Len()) \(w[0]) \(t)"
+}

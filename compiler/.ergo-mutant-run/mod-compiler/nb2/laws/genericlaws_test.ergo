@@ -1,0 +1,75 @@
+import compiler/check/modcheck
+import compiler/nativert
+import fs
+import fstest
+import os
+import strings
+
+// GenericTopLevelLawsLowerAndRun: a top-level rewrite law with type
+// parameters of its own, which no call instantiates, runs at int (as Go's
+// licence run instantiates it) on mir-interp, the native route and the
+// counted native route, with the generic helper its side calls
+// instantiated through it. A law over function parameters whose sides
+// call a generic with them runs and holds the same way: the checker types
+// a generic law's calls (their argument and result types and their
+// instance), so its sides lower at int with nothing refused.
+test GenericTopLevelLawsLowerAndRun {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let src = strings.Join([]string{
+		"func idOf[T](x T) T { x }",
+		"",
+		"func mapOf[T, U](xs []T, f func(x T) U) []U {",
+		"	let mut out = []U{}",
+		"	for x in xs {",
+		"		out = out.Append(f(x))",
+		"	}",
+		"	out",
+		"}",
+		"",
+		"law IdOfKeeps[A comparable](xs []A) { idOf(xs) } == { xs }",
+		"",
+		"law MapFuses[A, B, C comparable](xs []A, f func(a A) B, g func(b B) C) { mapOf(mapOf(xs, f), g) } == { mapOf(xs, func(a A) C { g(f(a)) }) }",
+	}, "\n") + "\n"
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			assert false
+			return
+		}
+	}
+	let sum = with onNativeHost {
+		let dir = os.Self.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		RunLoaded(loaded, Options{..DefaultOptions(dir), SeededCases: 16, RuntimeObjs: nativert.PrebuiltLinuxAmd64()})
+	}
+	assert sum.Total == 2
+	let mut ran = false
+	let mut fused = false
+	for r in sum.Results {
+		if r.Label == "law IdOfKeeps" {
+			ran = r.InterpStatus == VHolds && r.NativeStatus == VHolds && r.RCStatus == VHolds && r.CasesRun > 0
+		}
+		if r.Label == "law MapFuses" {
+			fused = r.InterpStatus == VHolds && r.NativeStatus == VHolds && r.RCStatus == VHolds && r.CasesRun > 0
+		}
+	}
+	assert ran
+	assert fused
+}

@@ -1,0 +1,503 @@
+import compiler/objfmt
+
+let lineBase = -5
+let lineRange = 14
+let opcodeBase = 13
+
+let dwFormString uint32 = uint32(0x08)
+let dwFormData1 uint32 = uint32(0x0b)
+let dwFormData2 uint32 = uint32(0x05)
+let dwFormData4 uint32 = uint32(0x06)
+let dwFormUdata uint32 = uint32(0x0f)
+let dwLnctPath uint64 = uint64(1)
+
+// Lines is a decoded line table: a row starts at Addr the position
+// File:Line:Col (Stmt at a statement's first instruction); a row with End
+// closes its sequence at Addr.
+type Lines {
+	Addr []uint64,
+	File []string,
+	Line []uint32,
+	Col  []uint32,
+	Stmt []bool,
+	End  []bool,
+}
+
+func newLines() Lines {
+	Lines{Addr: []uint64{}, File: []string{}, Line: []uint32{}, Col: []uint32{}, Stmt: []bool{}, End: []bool{}}
+}
+
+// fnRange is one function of an object: its symbol and its .text span.
+type fnRange { sym uint32, start uint32, end uint32 }
+
+func objFuncs(o objfmt.Object) []fnRange {
+	let mut out = []fnRange{}
+	for i in 0..o.SymNameID.Len() {
+		if o.SymKind[i] != objfmt.SymFunc || o.SymSec[i] != objfmt.SecText || o.SymSize[i] == uint64(0) {
+			continue
+		}
+		let f = fnRange{sym: uint32(i), start: uint32(o.SymValue[i]), end: uint32(o.SymValue[i] + o.SymSize[i])}
+		out = out.Append(f)
+		let mut at = out.Len() - 1
+		for at > 0 && out[at-1].start > f.start {
+			out[at] = out[at-1]
+			out[at-1] = f
+			at = at - 1
+		}
+	}
+	out
+}
+
+// relocs are an encoder's data relocations, in ExtraSection's columns.
+type relocs {
+	off    []uint32,
+	kind   []uint8,
+	target []uint32,
+	addend []uint64,
+}
+
+func newRelocs() relocs {
+	relocs{off: []uint32{}, kind: []uint8{}, target: []uint32{}, addend: []uint64{}}
+}
+
+// addr64 writes the address of target+addend: resolved when the writer
+// knows target's address (base), else zero with a relocation.
+func addr64(w mut objfmt.Buf, rs mut relocs, resolved bool, base uint64, target uint32, addend uint64) {
+	if resolved {
+		objfmt.U64(w, base+addend)
+		return
+	}
+	rs.off = rs.off.Append(uint32(objfmt.Size(*w)))
+	rs.kind = rs.kind.Append(objfmt.DataAbs64)
+	rs.target = rs.target.Append(target)
+	rs.addend = rs.addend.Append(addend)
+	objfmt.U64(w, uint64(0))
+}
+
+func secOff32(w mut objfmt.Buf, rs mut relocs, resolved bool, target uint32) {
+	if !resolved {
+		rs.off = rs.off.Append(uint32(objfmt.Size(*w)))
+		rs.kind = rs.kind.Append(objfmt.DataAbs32)
+		rs.target = rs.target.Append(target)
+		rs.addend = rs.addend.Append(uint64(0))
+	}
+	objfmt.U32(w, uint32(0))
+}
+
+// rowsOf is the line rows of fn: o's rows inside it, with a row at its
+// first byte (the first row's position, not a statement) when the first
+// row starts later, so every byte of fn has a position.
+func rowsOf(o objfmt.Object, fn fnRange) []int {
+	let mut out = []int{}
+	for i in 0..o.LinePc.Len() {
+		if o.LinePc[i] >= fn.start && o.LinePc[i] < fn.end {
+			out = out.Append(i)
+		}
+	}
+	out
+}
+
+func fileNames(o objfmt.Object) []string {
+	let n = int(objfmt.Count(o.Files))
+	let mut out = []string{}
+	if n <= 1 {
+		return out
+	}
+	out = out.Append(objfmt.At(o.Files, uint32(1)))
+	for i in 1..n {
+		out = out.Append(objfmt.At(o.Files, uint32(i)))
+	}
+	out
+}
+
+func lineHeader(w mut objfmt.Buf, files []string) int {
+	objfmt.U32(w, uint32(0))
+	objfmt.U16(w, uint32(5))
+	objfmt.U8(w, uint32(8))
+	objfmt.U8(w, uint32(0))
+	let hdrLenAt = objfmt.Size(*w)
+	objfmt.U32(w, uint32(0))
+	objfmt.U8(w, uint32(1))
+	objfmt.U8(w, uint32(1))
+	objfmt.U8(w, uint32(1))
+	objfmt.U8(w, uint32(lineBase&0xff))
+	objfmt.U8(w, uint32(lineRange))
+	objfmt.U8(w, uint32(opcodeBase))
+	for n in []int{0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1} {
+		objfmt.U8(w, uint32(n))
+	}
+	objfmt.U8(w, uint32(1))
+	putULEB(w, dwLnctPath)
+	putULEB(w, uint64(dwFormString))
+	putULEB(w, uint64(1))
+	objfmt.CString(w, "")
+	objfmt.U8(w, uint32(2))
+	putULEB(w, dwLnctPath)
+	putULEB(w, uint64(dwFormString))
+	putULEB(w, uint64(2))
+	putULEB(w, uint64(dwFormData1))
+	putULEB(w, uint64(files.Len()))
+	for f in files {
+		objfmt.CString(w, f)
+		objfmt.U8(w, uint32(0))
+	}
+	objfmt.Put32(w, hdrLenAt, uint32(objfmt.Size(*w)-hdrLenAt-4))
+	hdrLenAt
+}
+
+func lineRow(w mut objfmt.Buf, st mut lineState, pc uint32, file uint32, line uint32, col uint32, stmt bool) {
+	if file != st.file {
+		objfmt.U8(w, uint32(4))
+		putULEB(w, uint64(file))
+		st.file = file
+	}
+	if col != st.col {
+		objfmt.U8(w, uint32(5))
+		putULEB(w, uint64(col))
+		st.col = col
+	}
+	if stmt != st.stmt {
+		objfmt.U8(w, uint32(6))
+		st.stmt = stmt
+	}
+	let addrDelta = int(pc - st.pc)
+	let lineDelta = int(line) - int(st.line)
+	let special = (lineDelta - lineBase) + lineRange*addrDelta + opcodeBase
+	if lineDelta >= lineBase && lineDelta < lineBase+lineRange && special <= 255 {
+		objfmt.U8(w, uint32(special))
+	} else {
+		if addrDelta > 0 {
+			objfmt.U8(w, uint32(2))
+			putULEB(w, uint64(addrDelta))
+		}
+		if lineDelta != 0 {
+			objfmt.U8(w, uint32(3))
+			putSLEB(w, lineDelta)
+		}
+		objfmt.U8(w, uint32(1))
+	}
+	st.pc = pc
+	st.line = line
+}
+
+type lineState { pc uint32, file uint32, line uint32, col uint32, stmt bool }
+
+// lineTable is o's DWARF 5 .debug_line: one unit, the file table of o's
+// Files (entry 0 repeats entry 1, the primary file), and a sequence per
+// function that has rows, from its first byte to its end. With resolved,
+// text is at address textAddr and the table holds no relocation; without,
+// each sequence's start is a DataAbs64 relocation against .text.
+func lineTable(o objfmt.Object, resolved bool, textAddr uint64) ([]byte, relocs) {
+	let mut w = objfmt.NewBufCap(64 + 8*o.LinePc.Len())
+	let mut rs = newRelocs()
+	let files = fileNames(o)
+	if files.Len() == 0 {
+		return ([]byte{}, rs)
+	}
+	let _ = lineHeader(&w, files)
+	for fn in objFuncs(o) {
+		let rows = rowsOf(o, fn)
+		if rows.Len() == 0 {
+			continue
+		}
+		objfmt.U8(&w, uint32(0))
+		putULEB(&w, uint64(9))
+		objfmt.U8(&w, uint32(2))
+		addr64(&w, &rs, resolved, textAddr, objfmt.SecText, uint64(fn.start))
+		let mut st = lineState{pc: fn.start, file: uint32(1), line: uint32(1), col: uint32(0), stmt: true}
+		let first = rows[0]
+		if o.LinePc[first] > fn.start {
+			lineRow(&w, &st, fn.start, o.LineFile[first], o.LineLine[first], o.LineCol[first], false)
+		}
+		for i in rows {
+			lineRow(&w, &st, o.LinePc[i], o.LineFile[i], o.LineLine[i], o.LineCol[i], o.LineStmt[i])
+		}
+		if fn.end > st.pc {
+			objfmt.U8(&w, uint32(2))
+			putULEB(&w, uint64(fn.end-st.pc))
+		}
+		objfmt.U8(&w, uint32(0))
+		putULEB(&w, uint64(1))
+		objfmt.U8(&w, uint32(1))
+	}
+	objfmt.Put32(&w, 0, uint32(objfmt.Size(w)-4))
+	(objfmt.Bytes(w), rs)
+}
+
+// abbrevTable is the .debug_abbrev every unit of this package uses: 1 the
+// compile unit (producer, name, stmt_list, low_pc, high_pc as a length), 2
+// a subprogram (name, low_pc, high_pc).
+func abbrevTable() []byte {
+	let mut w = objfmt.NewBuf()
+	for x in []int{1, 0x11, 1, 0x25, 0x08, 0x03, 0x08, 0x10, 0x17, 0x11, 0x01, 0x12, 0x07, 0, 0, 2, 0x2e, 0, 0x03, 0x08, 0x11, 0x01, 0x12, 0x07, 0, 0, 0} {
+		putULEB(&w, uint64(x))
+	}
+	objfmt.Bytes(w)
+}
+
+// infoTable is o's .debug_info: one DWARF 5 compile unit naming its line
+// table and a subprogram per function that has rows, named by the
+// definition id obs gives its symbol (else the symbol). The abbrev and
+// stmt_list offsets relocate against the extras abbrevK and lineK.
+func infoTable(o objfmt.Object, obs Obs, resolved bool, textAddr uint64, abbrevK uint32, lineK uint32) ([]byte, relocs) {
+	let mut w = objfmt.NewBuf()
+	let mut rs = newRelocs()
+	let files = fileNames(o)
+	if files.Len() == 0 {
+		return ([]byte{}, rs)
+	}
+	objfmt.U32(&w, uint32(0))
+	objfmt.U16(&w, uint32(5))
+	objfmt.U8(&w, uint32(1))
+	objfmt.U8(&w, uint32(8))
+	secOff32(&w, &rs, resolved, abbrevK)
+	putULEB(&w, uint64(1))
+	objfmt.CString(&w, "ergo")
+	objfmt.CString(&w, files[0])
+	secOff32(&w, &rs, resolved, lineK)
+	addr64(&w, &rs, resolved, textAddr, objfmt.SecText, uint64(0))
+	objfmt.U64(&w, uint64(o.Text.Len()))
+	for fn in objFuncs(o) {
+		if rowsOf(o, fn).Len() == 0 {
+			continue
+		}
+		let sym = objfmt.SymName(o, fn.sym)
+		let mut name = sym
+		let (d, ok) = DefOf(obs, sym)
+		if ok {
+			name = obs.DefId[int(d)]
+		}
+		putULEB(&w, uint64(2))
+		objfmt.CString(&w, name)
+		addr64(&w, &rs, resolved, textAddr, objfmt.SecText, uint64(fn.start))
+		objfmt.U64(&w, uint64(fn.end-fn.start))
+	}
+	objfmt.U8(&w, uint32(0))
+	objfmt.Put32(&w, 0, uint32(objfmt.Size(w)-4))
+	(objfmt.Bytes(w), rs)
+}
+
+func formValue(c mut cursor, form uint32) (string, uint64) fails BadTable {
+	if form == dwFormString {
+		return (try cstr(c), uint64(0))
+	}
+	if form == dwFormData1 {
+		return ("", uint64(try u8(c)))
+	}
+	if form == dwFormData2 {
+		return ("", uint64(try u16(c)))
+	}
+	if form == dwFormData4 {
+		return ("", uint64(try u32(c)))
+	}
+	if form == dwFormUdata {
+		return ("", try uleb(c))
+	}
+	bad(c.table, "unsupported form \(form) in the line header", c.at)
+}
+
+func entryTable(c mut cursor) []string fails BadTable {
+	let nf = int(try u8(c))
+	let mut kinds = []uint64{}
+	let mut forms = []uint32{}
+	for _ in 0..nf {
+		kinds = kinds.Append(try uleb(c))
+		forms = forms.Append(uint32(try uleb(c)))
+	}
+	let n = int(try uleb(c))
+	let mut out = []string{}
+	for _ in 0..n {
+		let mut name = ""
+		for k in 0..nf {
+			let (s, _) = try formValue(c, forms[k])
+			if kinds[k] == dwLnctPath {
+				name = s
+			}
+		}
+		out = out.Append(name)
+	}
+	out
+}
+
+func pushRow(ls mut Lines, addr uint64, file string, line uint32, col uint32, stmt bool, end bool) {
+	ls.Addr = ls.Addr.Append(addr)
+	ls.File = ls.File.Append(file)
+	ls.Line = ls.Line.Append(line)
+	ls.Col = ls.Col.Append(col)
+	ls.Stmt = ls.Stmt.Append(stmt)
+	ls.End = ls.End.Append(end)
+}
+
+func fileAt(files []string, i uint64) string {
+	if int(i) < files.Len() {
+		return files[int(i)]
+	}
+	""
+}
+
+func decodeUnit(c mut cursor, ls mut Lines) fails BadTable {
+	let start = c.at
+	let length = int(try u32(c))
+	let end = c.at + length
+	if length == 0 || end > c.data.Len() {
+		return bad(c.table, "unit length outside the section", start)
+	}
+	if (try u16(c)) != uint32(5) {
+		return bad(c.table, "not a DWARF 5 line table", start+4)
+	}
+	if (try u8(c)) != uint32(8) {
+		return bad(c.table, "address size is not 8", start+6)
+	}
+	let _ = try u8(c)
+	let hdrLen = int(try u32(c))
+	let progAt = c.at + hdrLen
+	let minInst = uint64(try u8(c))
+	let _ = try u8(c)
+	let defStmt = (try u8(c)) != uint32(0)
+	let lb = int(try u8(c))
+	let base = if lb >= 128 { lb - 256 } else { lb }
+	let rng = int(try u8(c))
+	let opBase = int(try u8(c))
+	if rng == 0 || opBase == 0 {
+		return bad(c.table, "line_range or opcode_base is zero", start)
+	}
+	let mut lens = []int{}
+	for _ in 1..opBase {
+		lens = lens.Append(int(try u8(c)))
+	}
+	let _ = try entryTable(c)
+	let files = try entryTable(c)
+	c.at = progAt
+	let mut addr = uint64(0)
+	let mut file = uint64(1)
+	let mut line = 1
+	let mut col = uint64(0)
+	let mut stmt = defStmt
+	for c.at < end {
+		let op = int(try u8(c))
+		if op >= opBase {
+			let adj = op - opBase
+			addr = addr + minInst*uint64(adj/rng)
+			line = line + base + adj%rng
+			pushRow(ls, addr, fileAt(files, file), uint32(line), uint32(col), stmt, false)
+		} else if op == 0 {
+			let n = int(try uleb(c))
+			let next = c.at + n
+			let ext = try u8(c)
+			if ext == uint32(1) {
+				pushRow(ls, addr, fileAt(files, file), uint32(line), uint32(col), stmt, true)
+				addr = uint64(0)
+				file = uint64(1)
+				line = 1
+				col = uint64(0)
+				stmt = defStmt
+			} else if ext == uint32(2) {
+				addr = try u64(c)
+			}
+			c.at = next
+		} else if op == 1 {
+			pushRow(ls, addr, fileAt(files, file), uint32(line), uint32(col), stmt, false)
+		} else if op == 2 {
+			addr = addr + minInst*(try uleb(c))
+		} else if op == 3 {
+			line = line + (try sleb(c))
+		} else if op == 4 {
+			file = try uleb(c)
+		} else if op == 5 {
+			col = try uleb(c)
+		} else if op == 6 {
+			stmt = !stmt
+		} else if op == 8 {
+			addr = addr + minInst*uint64((255-opBase)/rng)
+		} else if op == 9 {
+			addr = addr + uint64(try u16(c))
+		} else {
+			for _ in 0..lens[op-1] {
+				let _ = try uleb(c)
+			}
+		}
+	}
+	c.at = end
+}
+
+// DecodeLines reads a .debug_line section, one DWARF 5 unit or several
+// (a link concatenates one an object), into its rows.
+func DecodeLines(data []byte) Lines fails BadTable {
+	let mut c = newCursor(data, 0, ".debug_line")
+	let mut ls = newLines()
+	for c.at < data.Len() {
+		try decodeUnit(&c, &ls)
+	}
+	ls
+}
+
+// RowAt is the row whose range holds pc: its Addr at or below pc and the
+// next row of its sequence above it.
+func RowAt(ls Lines, pc uint64) (int, bool) {
+	for r in 0..ls.Addr.Len()-1 {
+		if !ls.End[r] && ls.Addr[r] <= pc && pc < ls.Addr[r+1] {
+			return (r, true)
+		}
+	}
+	(0, false)
+}
+
+// LineTableNamesEveryPc: in a seeded native program for x86-64 or arm64 (one
+// to three objects
+// written with their tables, linked in process with the dev-tier start),
+// every address of every function the objects define lies in exactly one
+// STT_FUNC symbol, and the linked line table maps it to the position the
+// program set last at or before it, inside the function's span: its file,
+// line, column and statement flag. Every function symbol has exactly one
+// .ergo_obs row, which its symbol and its definition id both name, and the
+// image's build id is the digest of the image.
+law LineTableNamesEveryPc(seed uint32, arm64 bool) {
+	let p = buildSample(seed, false, arm64) catch {
+	case objfmt.UndefinedLabel, objfmt.Unencodable, objfmt.ObjError:
+		return false
+	}
+	let l = objfmt.LinkExecutable(objfmt.LinkELF64, p.raws, objfmt.DevStartSym) catch {
+	case objfmt.NotLinked:
+		return false
+	}
+	let img = ReadImage(l.Image) catch {
+	case BadTable:
+		return false
+	}
+	if img.BuildId != l.BuildId || img.BuildId != objfmt.LinkBuildId(l.Image, img.BuildIdAt) {
+		return false
+	}
+	for so in p.objs {
+		for fn in so.fns {
+			let (fi, found) = img.FuncNamed(fn.sym)
+			if !found || img.FuncSize[fi] != uint64(fn.size) {
+				return false
+			}
+			let (d, hasDef) = DefOf(img.Obs, fn.sym)
+			let (d2, hasId) = DefOf(img.Obs, fn.id)
+			if !hasDef || !hasId || d != d2 || countOf(img.Obs.DefSym, fn.sym) != 1 {
+				return false
+			}
+			let base = img.FuncAddr[fi]
+			for off in 0..fn.size {
+				let pc = base + uint64(off)
+				if img.FuncsHolding(pc) != 1 {
+					return false
+				}
+				let (r, ok) = RowAt(img.Lines, pc)
+				if !ok {
+					return false
+				}
+				let want = samplePosAt(fn, off)
+				let stmt = fn.posStmt[want] && fn.posAt[want] <= off
+				if img.Lines.File[r] != fn.file || img.Lines.Line[r] != fn.posLine[want] || img.Lines.Col[r] != fn.posCol[want] || img.Lines.Stmt[r] != stmt {
+					return false
+				}
+				if img.Lines.Line[r] < fn.line || img.Lines.Line[r] > fn.endLine {
+					return false
+				}
+			}
+		}
+	}
+	true
+}

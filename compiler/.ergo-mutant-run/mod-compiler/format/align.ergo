@@ -1,0 +1,380 @@
+// Rendering: the cells of each column block are aligned and the lines
+// joined, after the output's size is known.
+
+import cmp
+import math
+import slices
+import strings
+import utf8
+
+// OutputLimit is the refusal of an output larger than the caller's bound.
+// Built is the bytes of text built before the refusal: none, since the
+// size is known first (Steps reports it, so a test observes it).
+type OutputLimit { Limit int, Built int }
+
+// Rendered is the text of a layout and the bytes written to build it: a
+// refusal builds none.
+type Rendered { Text string, Built int }
+
+// Alignment sections follow go/printer's exprList heuristic on every
+// column: a cell whose width differs from the geometric mean of its
+// section's non-empty widths by a factor of alignRatio or more starts a new
+// section, unless both it and the previous non-empty cell are at most
+// alignSmall wide. An empty cell may share a section only while the
+// section's width is at most alignSmall, and a section that holds an empty
+// cell ends before a cell wider than alignSmall. In a section whose widest
+// cell is wider than alignSmall, every non-empty cell is wider than the
+// widest over alignRatio, so the output is linear in the input.
+let alignRatio = 2.5
+let alignSmall = 40
+
+// Grid is a finished layout's cells as Finish reads them: the text they
+// are ranges of, the width in runes of each cell but a line's last, and
+// the padded width of each cell but a line's last (0 is no padding).
+type Grid {
+	Text  string,
+	Width []uint32,
+	Pad   []uint32,
+}
+
+func allocZero32(n int) []uint32 {
+	let mut out = slices.WithCapacity[uint32](n)
+	for _ in 0..n {
+		out = out.Append(uint32(0))
+	}
+	out
+}
+
+// Finish ends a layout: it aligns the cells of each column block and joins
+// the lines. A column block is a run of adjacent lines with the same
+// indentation that all have a cell in that column followed by another
+// cell; blocks of a column nest inside the blocks of the column before it.
+// Cells are padded with spaces to the block's widest cell plus one; a
+// block of empty cells takes no width. A positive limit bounds the output
+// in bytes: the size is computed before any text is built, and a larger
+// output is OutputLimit with no text. It closes l's open line.
+func Finish(l mut Layout, limit int) Rendered fails OutputLimit {
+	l.endLine()
+	let text = l.Buf.String()
+	let nlines = l.LineIndent.Len()
+	if l.MaxCells <= 1 {
+		let mut first = 0
+		for first < nlines && simpleLineLen(l, first) == 0 {
+			first += 1
+		}
+		if limit > 0 {
+			let mut size = 0
+			for i in first..nlines {
+				size += simpleLineLen(l, i) + 1
+				if size > limit {
+					return OutputLimit{Limit: limit, Built: 0}
+				}
+			}
+		}
+		let out = buildSimple(l, text, first)
+		return Rendered{Text: out, Built: out.Len()}
+	}
+	let n = l.CellA.Len()
+	let mut c = Grid{Text: text, Width: allocZero32(n), Pad: allocZero32(n)}
+	for i in 0..nlines {
+		let a = int(l.LineFirst[i])
+		let b = a + int(l.LineN[i]) - 1
+		for k in a..b {
+			c.Width[k] = uint32(utf8.RuneCount(strings.Slice(text, int(l.CellA[k]), int(l.CellB[k]))))
+		}
+	}
+	c.align(l, 0, nlines, 0)
+	let mut first = 0
+	for first < nlines && lineLen(l, c, first) == 0 {
+		first += 1
+	}
+	if limit > 0 && sizeOver(l, c, first, limit) {
+		return OutputLimit{Limit: limit, Built: 0}
+	}
+	let out = build(l, c, first)
+	Rendered{Text: out, Built: out.Len()}
+}
+
+func simpleLineLen(l mut Layout, i int) int {
+	let mut n = cmp.Max(int(l.LineIndent[i])-1, 0)
+	if l.LineN[i] > uint32(0) {
+		let a = int(l.LineFirst[i])
+		n += int(l.CellB[a]) - int(l.CellA[a])
+	}
+	n
+}
+
+let tabRun = "\t\t\t\t\t\t\t\t"
+let spaceRun = "                "
+
+func writeTabs(out mut strings.Builder, tabs int) {
+	let mut n = tabs
+	for n >= 8 {
+		out.WriteString(tabRun)
+		n -= 8
+	}
+	if n > 0 {
+		out.WriteString(strings.Slice(tabRun, 0, n))
+	}
+}
+
+func writeSpaces(out mut strings.Builder, spaces int) {
+	let mut n = spaces
+	for n >= 16 {
+		out.WriteString(spaceRun)
+		n -= 16
+	}
+	if n > 0 {
+		out.WriteString(strings.Slice(spaceRun, 0, n))
+	}
+}
+
+func buildSimple(l mut Layout, text string, first int) string {
+	let nlines = l.LineIndent.Len()
+	let mut size = 0
+	for i in first..nlines {
+		size += simpleLineLen(l, i) + 1
+	}
+	let mut out = strings.NewBuilder()
+	out.Grow(size)
+	for i in first..nlines {
+		let tabs = int(l.LineIndent[i]) - 1
+		if tabs > 0 {
+			writeTabs(&out, tabs)
+		}
+		if l.LineN[i] > uint32(0) {
+			let a = int(l.LineFirst[i])
+			out.WriteString(strings.Slice(text, int(l.CellA[a]), int(l.CellB[a])))
+		}
+		out.WriteByte('\n')
+	}
+	out.String()
+}
+
+func sizeOver(l mut Layout, c Grid, first int, limit int) bool {
+	let mut size = 0
+	for i in first..l.LineIndent.Len() {
+		size += lineLen(l, c, i) + 1
+		if size > limit {
+			return true
+		}
+	}
+	false
+}
+
+// LimitRefusesOneBelowTheSize: a positive limit one byte below an aligned
+// text's size is refused with that limit; the size itself gives the text.
+law LimitRefusesOneBelowTheSize(n int) {
+	let w = 1 + ((n%3)+3)%3
+	let word = strings.Slice("aaaa", 0, w)
+	let commands = []Command{
+		Emit{false}, Write{word}, Separator, Emit{false}, Write{"b"}, Newline,
+		Emit{false}, Write{"c"}, Separator, Emit{false}, Write{word + word}, Newline,
+	}
+	let full = Steps(commands, 0) catch { case OutputLimit: return false }
+	let size = full.Text.Len()
+	let _ = Steps(commands, size-1) catch {
+	case OutputLimit as o:
+		return o.Limit == size-1 && o.Built == 0
+	}
+	false
+}
+
+// AlignCountsRunesNotBytes: a multi-byte cell and an ASCII cell with
+// the same number of runes take the same padding, so the next column
+// starts alike on both lines.
+law AlignCountsRunesNotBytes(n int) {
+	let w = 1 + ((n%3)+3)%3
+	let mut mb = strings.NewBuilder()
+	for _ in 0..w {
+		mb.WriteString("é")
+	}
+	let asc = strings.Slice("aaaa", 0, w)
+	let commands = []Command{
+		Emit{false}, Put{mb.String()}, Separator, Emit{false}, Put{"b"}, Newline,
+		Emit{false}, Put{asc}, Separator, Emit{false}, Put{"c"}, Newline,
+	}
+	let full = Steps(commands, 0) catch { case OutputLimit: return false }
+	full.Text == mb.String()+" b\n"+asc+" c\n"
+}
+
+// AlignTaperAndEmptyColumnHold: tapering cell widths break the column
+// section once the widest is at least alignRatio times the narrowest,
+// so narrow cells are not overpadded to a wide neighbour; and a
+// column block of empty cells takes no width.
+law AlignTaperAndEmptyColumnHold(n int) {
+	let scale = 1 + ((n%2)+2)%2
+	let base = []int{44, 55, 82, 123}
+	let mut commands = []Command{}
+	let mut want = strings.NewBuilder()
+	for i in 0..4 {
+		let w = base[i] * scale
+		let mut word = strings.NewBuilder()
+		for _ in 0..w {
+			word.WriteString("a")
+		}
+		commands = commands.Append(Emit{false})
+		commands = commands.Append(Put{word.String()})
+		commands = commands.Append(Separator)
+		commands = commands.Append(Emit{false})
+		commands = commands.Append(Put{"x"})
+		commands = commands.Append(Newline)
+		let pad = if i < 3 { 82*scale + 1 } else { 123*scale + 1 }
+		want.WriteString(word.String())
+		for _ in 0..(pad - w) {
+			want.WriteString(" ")
+		}
+		want.WriteString("x\n")
+	}
+	let lines = 2 + ((n%2)+2)%2
+	let texts = []string{"b", "c", "d"}
+	let mut emptyCmds = []Command{}
+	let mut emptyWant = strings.NewBuilder()
+	for i in 0..lines {
+		emptyCmds = emptyCmds.Append(Emit{false})
+		emptyCmds = emptyCmds.Append(Separator)
+		emptyCmds = emptyCmds.Append(Emit{false})
+		emptyCmds = emptyCmds.Append(Put{texts[i]})
+		emptyCmds = emptyCmds.Append(Newline)
+		emptyWant.WriteString(texts[i] + "\n")
+	}
+	let full = Steps(commands, 0) catch { case OutputLimit: return false }
+	let eg = Steps(emptyCmds, 0) catch { case OutputLimit: return false }
+	full.Text == want.String() && eg.Text == emptyWant.String()
+}
+
+// FinishUnderLimitBuildsZeroBytes: a positive limit below the size is
+// refused from the computed size, before any text is built, whatever
+// the limit: the refusal reports the limit and zero bytes built.
+law FinishUnderLimitBuildsZeroBytes(n int) {
+	let w = 1 + ((n%3)+3)%3
+	let word = strings.Slice("aaaa", 0, w)
+	let commands = []Command{
+		Emit{false}, Put{word}, Separator, Emit{false}, Put{"b"}, Newline,
+		Emit{false}, Put{"c"}, Separator, Emit{false}, Put{word + word}, Newline,
+	}
+	let full = Steps(commands, 0) catch { case OutputLimit: return false }
+	let size = full.Text.Len()
+	let mut ok = true
+	for lim in []int{1, size / 2, size - 1} {
+		ok = ok && limitRefusesClean(commands, lim)
+	}
+	ok
+}
+
+func limitRefusesClean(commands []Command, lim int) bool {
+	let _ = Steps(commands, lim) catch {
+	case OutputLimit as o:
+		return o.Limit == lim && o.Built == 0
+	}
+	false
+}
+
+func build(l mut Layout, c Grid, first int) string {
+	let mut size = 0
+	for i in first..l.LineIndent.Len() {
+		size += lineLen(l, c, i) + 1
+	}
+	let mut out = strings.NewBuilder()
+	out.Grow(size)
+	for i in first..l.LineIndent.Len() {
+		let tabs = int(l.LineIndent[i]) - 1
+		if tabs > 0 {
+			writeTabs(&out, tabs)
+		}
+		let a = int(l.LineFirst[i])
+		let b = a + int(l.LineN[i])
+		for k in a..b {
+			out.WriteString(strings.Slice(c.Text, int(l.CellA[k]), int(l.CellB[k])))
+			if k < b-1 {
+				let pad = int(c.Pad[k]) - int(c.Width[k])
+				if pad > 0 {
+					writeSpaces(&out, pad)
+				}
+			}
+		}
+		out.WriteByte('\n')
+	}
+	out.String()
+}
+
+func lineLen(l mut Layout, c Grid, i int) int {
+	let mut n = cmp.Max(int(l.LineIndent[i])-1, 0)
+	let a = int(l.LineFirst[i])
+	let b = a + int(l.LineN[i])
+	for k in a..b {
+		n += int(l.CellB[k]) - int(l.CellA[k])
+		if k < b-1 && c.Pad[k] > uint32(0) {
+			n += int(c.Pad[k]) - int(c.Width[k])
+		}
+	}
+	n
+}
+
+func align(c mut Grid, l mut Layout, from int, to int, column int) {
+	let mut i = from
+	for i < to {
+		if int(l.LineN[i]) <= column+1 {
+			i += 1
+			continue
+		}
+		let mut j = i + 1
+		let mut prev = int(c.Width[int(l.LineFirst[i])+column])
+		let mut widest = prev
+		let mut narrowest = prev
+		let mut hasEmpty = prev == 0
+		let mut lnsum = 0.0
+		let mut count = 0
+		if prev > 0 {
+			lnsum = math.Log(float64(prev))
+			count = 1
+		}
+		for j < to && int(l.LineN[j]) > column+1 && l.LineIndent[j] == l.LineIndent[i] {
+			let s = int(c.Width[int(l.LineFirst[j])+column])
+			if s == 0 {
+				if widest > alignSmall {
+					break
+				}
+				hasEmpty = true
+				j += 1
+				continue
+			}
+			if hasEmpty && s > alignSmall {
+				break
+			}
+			if count > 0 && (s > alignSmall || prev > alignSmall) {
+				let ratio = float64(s) / math.Exp(lnsum/float64(count))
+				if ratio*alignRatio <= 1.0 || ratio >= alignRatio {
+					break
+				}
+			}
+			if count > 0 {
+				let hi = cmp.Max(widest, s)
+				let lo = cmp.Min(narrowest, s)
+				if hi > alignSmall && float64(hi) >= alignRatio*float64(lo) {
+					break
+				}
+				narrowest = lo
+			} else {
+				narrowest = s
+			}
+			lnsum += math.Log(float64(s))
+			count += 1
+			prev = s
+			widest = cmp.Max(widest, s)
+			j += 1
+		}
+		let mut width = 0
+		for k in i..j {
+			width = cmp.Max(width, int(c.Width[int(l.LineFirst[k])+column]))
+		}
+		if width > 0 {
+			width += 1
+		}
+		for k in i..j {
+			c.Pad[int(l.LineFirst[k])+column] = uint32(width)
+		}
+		c.align(l, i, j, column+1)
+		i = j
+	}
+}

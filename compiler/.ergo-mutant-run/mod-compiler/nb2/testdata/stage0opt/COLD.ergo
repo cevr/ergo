@@ -1,0 +1,20 @@
+// stage0opt COLD: a hot append helper's growth guard is written as one
+// cold Go function and called from every inlined site, not copied per site
+// (lower/coldhead.go). pushW's guard runs once per doubling.
+type Stack { top int, xs []int }
+
+func pushW(s mut Stack, v int) {
+	if s.top >= s.xs.Len() {
+		s.xs = s.xs.Append(0).Append(0)
+	}
+	s.xs[s.top] = v
+	s.top = s.top + 1
+}
+
+func Main(argc int) string {
+	let mut s = Stack{top: 0, xs: []int{}}
+	for i in 0..40 { pushW(&s, i) }
+	let mut total = 0
+	for i in 0..s.top { total = total + s.xs[i] }
+	if s.top == 40 && total == 780 { "ok\n" } else { "FAIL \(s.top) \(total)\n" }
+}

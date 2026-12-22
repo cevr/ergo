@@ -1,0 +1,109 @@
+// markdown: std/markdown parses CommonMark with the GitHub extensions into
+// one row table and writes it as HTML (HTML, ToHTML, WriteHTML) and
+// back through Rows, End, Work and View: headings, emphasis, code, links,
+// images, lists, task items, block quotes, tables, strikethrough,
+// autolinks, HTML blocks, hard and soft breaks, under GFM and CommonMark.
+import markdown
+import strings
+
+func align(a markdown.Align) string {
+	match a {
+	case markdown.AlignNone:
+		"-"
+	case markdown.AlignLeft:
+		"l"
+	case markdown.AlignCenter:
+		"c"
+	case markdown.AlignRight:
+		"r"
+	}
+}
+
+func element(e markdown.Element) string {
+	match e {
+	case markdown.Document:
+		"doc"
+	case markdown.BlockQuote:
+		"quote"
+	case markdown.List as x:
+		"list:\(x.Ordered):\(x.Start):\(x.Tight):\(x.Marker)"
+	case markdown.Item as x:
+		"item:\(x.Task):\(x.Checked)"
+	case markdown.Paragraph:
+		"p"
+	case markdown.Heading as x:
+		"h\(x.Level)"
+	case markdown.CodeBlock as x:
+		"code:\(x.Fenced):\(x.Info):\(x.Body)"
+	case markdown.HTMLBlock as x:
+		"block:" + x.Body
+	case markdown.ThematicBreak:
+		"hr"
+	case markdown.Table as x:
+		"table:\(x.Columns)"
+	case markdown.TableRow as x:
+		"row:\(x.Head)"
+	case markdown.TableCell as x:
+		"cell:" + align(x.Align) + ":\(x.Head)"
+	case markdown.Text as x:
+		"text:" + x.Body
+	case markdown.SoftBreak:
+		"soft"
+	case markdown.HardBreak:
+		"hard"
+	case markdown.Code as x:
+		"c:" + x.Body
+	case markdown.Emphasis:
+		"em"
+	case markdown.Strong:
+		"strong"
+	case markdown.Strikethrough:
+		"strike"
+	case markdown.Link as x:
+		"link:" + x.Dest + ":" + x.Title
+	case markdown.Image as x:
+		"image:" + x.Dest + ":" + x.Title
+	case markdown.HTMLSpan as x:
+		"span:" + x.Body
+	}
+}
+
+func rows(d markdown.Doc) string {
+	let mut out = "R:\(markdown.Rows(d)):\(markdown.Work(d))"
+	for i in 0..markdown.Rows(d) {
+		out = out + "|" + element(markdown.View(d, i)) + ":\(markdown.End(d, i))"
+	}
+	out
+}
+
+func page(src string, o markdown.Options) string {
+	let d = markdown.Parse(src, o) catch {
+	case markdown.TooLarge as t:
+		return "toolarge:\(t.Len):\(t.Max)"
+	}
+	let straight = markdown.HTML(src, o) catch {
+	case markdown.TooLarge as t:
+		return "toolarge:" + "\(t.Len):\(t.Max)"
+	}
+	let mut b = strings.NewBuilder()
+	markdown.WriteHTML(&b, d)
+	"P:" + straight + "\nT:" + markdown.ToHTML(d) + "\nW:" + b.String() + "\n" + rows(d) + "\n"
+}
+
+func Main(argc int) string {
+	let gfm = markdown.GFM()
+	let plain = markdown.CommonMark()
+	let texts = []string{
+		"# Head\n\nA *r* **s** ~~t~~ `c` [l](https://x \"ti\") ![i](/p \"q\") <https://auto> <b>raw</b> &amp; \\*x\\*\n",
+		"- a\n- [x] b\n- [ ] c\n\n1. one\n2. two\n",
+		"| a | b |\n| :- | -: |\n| 1 | 2 |\n",
+		"> q\n\n---\n\n    indented\n\n```ergo\nlet x = 1\n```\n\nSetext\n======\n",
+		"<div>\nblock\n</div>\n\nline  \nbreak\nsoft\n",
+		"",
+	}
+	let mut out = ""
+	for text in texts {
+		out = out + "G:" + page(text, gfm) + "C:" + page(text, plain) + "\n"
+	}
+	"\(argc):" + out
+}

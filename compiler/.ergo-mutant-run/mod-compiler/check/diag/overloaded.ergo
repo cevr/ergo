@@ -1,0 +1,219 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+
+// Overloaded is S108 at a plain reference to a name several functions of
+// the package share (the Go checker's overloadedText, the shared-name rule): each
+// one's first parameter is a distinct named type of the package, so the
+// name is reached only by the dot form x.f(…). When one of them is a
+// plain function (its first parameter no type of the package), the name
+// is that one, and nothing is reported. Nor is it at ops, the bare calls
+// the typer reads as an operation of a member law's operation type
+// (expr.MemberLawOperations): bind's scope lacks an operation embedded
+// from another package's operation type (..core.Closer).
+func Overloaded(files []bind.File, u bind.Uses, ps bind.Parents, ops []dense.ID[store.PNode]) []Diag {
+	let mut spared = Map[int, bool]{}
+	for o in ops {
+		spared[dense.Index(o)] = true
+	}
+	let mut typeNames = Map[string, bool]{}
+	for file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				typeNames[syntax.NodeText(p, td.Name)] = true
+			case _:
+			}
+		}
+	}
+	let mut count = Map[string, int]{}
+	let mut plain = Map[string, bool]{}
+	for file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.FuncDecl as fd:
+				let name = syntax.NodeText(p, fd.Name)
+				let n = match count.Get(name) {
+				case option.Some{Value: c}:
+					c
+				case option.None:
+					0
+				}
+				count[name] = n + 1
+				if !keyed(p, fd, typeNames) {
+					plain[name] = true
+				}
+			case _:
+			}
+		}
+	}
+	let mut out = []Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let c = overlapCtx{p: p, f: f, u: u, ps: ps, files: files}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+				continue
+			}
+			let name = syntax.NodeText(p, x)
+			match count.Get(name) {
+			case option.Some{Value: n}:
+				if n < 2 || isSomeBool(plain.Get(name)) || !declaredFunc(c, x) || selected(c, x) || isSomeBool(spared.Get(dense.Index(bind.PNodeOf(ps, f, x)))) {
+					continue
+				}
+				let at = syntax.NodePos(p, x)
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: "several functions are named \(name); call it as x.\(name)(…)"})
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+// OverloadedNamesReachRight: a plain call of a name one plain function
+// shares with a keyed one, and the dot form of a name only keyed
+// functions share, give no S108; a plain call of that shared name does
+// ("several functions are named <drawn>; call it as x.<drawn>(…)").
+// Seed rotates the three shared names through the three roles.
+law OverloadedNamesReachRight(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let k = m % 3
+	let plain = []string{"speak", "talk", "fetch"}[k]
+	let dot = []string{"speak", "talk", "fetch"}[(k+1)%3]
+	let amb = []string{"speak", "talk", "fetch"}[(k+2)%3]
+	let src = "type Cat { name string }\n\ntype Dog { name string }\n\nfunc \(plain)(c Cat) string { \"c\" }\n\nfunc \(plain)(n int) string { \"n\" }\n\nfunc \(dot)(c Cat) string { \"c\" }\n\nfunc \(dot)(d Dog) string { \"d\" }\n\nfunc \(amb)(c Cat) string { \"c\" }\n\nfunc \(amb)(d Dog) string { \"d\" }\n\nfunc Use() string {\n\tlet c = Cat{name: \"a\"}\n\tlet d = Dog{name: \"b\"}\n\tc.\(dot)() + \(plain)(1) + \(amb)(c) + d.\(dot)()\n}\n"
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let pkg = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, pkg)
+	let want = "several functions are named \(amb); call it as x.\(amb)(…)"
+	let mut hits = 0
+	let mut other = 0
+	for d in Overloaded(files, pkg.U, ps, expr.MemberLawOperations(&s, pkg, t)) {
+		if d.Message == want {
+			hits = hits + 1
+		} else {
+			other = other + 1
+		}
+	}
+	!files[0].Parsed.Failed && hits == 1 && other == 0
+}
+
+// OverloadedSparesMemberLawOperations: a bare call in a member law of an
+// operation its type embeds, from this package (..Base) or from an
+// imported operation type (..dep.Shut), is that operation, not the
+// package functions sharing its name: no S108 there, while a plain call
+// of the shared name outside the law keeps its S108. Seed draws the names.
+law OverloadedSparesMemberLawOperations(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let names = []string{"speak", "talk", "fetch"}
+	let here = names[m%3]
+	let there = names[(m+1)%3]
+	let depParsed = syntax.Parse("type Shut {\n\t\(there)() int,\n}\n")
+	let depS = bind.Collect("dep", []bind.File{bind.File{Name: "dep.ergo", Parsed: depParsed}})
+	let depList = []syntax.Parsed{depParsed}
+	let depIface = types.Interface(depS, depList, types.SolveKinds(depS, depList, []types.Ext{}), []types.Ext{}, []types.Foreign{}, []types.Iface{})
+	let src = "import dep\n\ntype Cat { name string }\n\ntype Dog { name string }\n\ntype Base {\n\t\(here)() int,\n}\n\ntype View {\n\t..Base,\n\t..dep.Shut,\n\n\tlaw Same() {\n\t\t\(here)() == \(here)() && \(there)() == \(there)()\n\t},\n}\n\nfunc \(here)(c Cat) int { 0 }\n\nfunc \(here)(d Dog) int { 1 }\n\nfunc \(there)(c Cat) int { 0 }\n\nfunc \(there)(d Dog) int { 1 }\n\nfunc Use() int {\n\t\(there)(Cat{name: \"a\"})\n}\n"
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let pkg = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{depIface}, false)
+	let t = expr.Check(&s, pkg)
+	let want = "several functions are named \(there); call it as x.\(there)(…)"
+	let mut hits = 0
+	let mut other = 0
+	for d in Overloaded(files, pkg.U, ps, expr.MemberLawOperations(&s, pkg, t)) {
+		if d.Message == want {
+			hits = hits + 1
+		} else {
+			other = other + 1
+		}
+	}
+	!files[0].Parsed.Failed && hits == 1 && other == 0
+}
+
+func isSomeBool(o option.Option[bool]) bool {
+	match o {
+	case option.Some{Value: _}:
+		true
+	case option.None:
+		false
+	}
+}
+
+func keyed(p syntax.Parsed, fd syntax.FuncDecl, typeNames Map[string, bool]) bool {
+	let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+	match syntax.ViewOf(p.Tree, ft.Params) {
+	case syntax.FieldList as fl:
+		if syntax.Len(fl.List) == 0 {
+			return false
+		}
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
+		case syntax.Field as field:
+			match dense.Unpack(field.Type) {
+			case option.Some{Value: t}:
+				let base = match syntax.ViewOf(p.Tree, t) {
+				case syntax.StarExpr as se:
+					se.X
+				case _:
+					t
+				}
+				syntax.KindOf(p.Tree, base) == syntax.KIdent && isSomeBool(typeNames.Get(syntax.NodeText(p, base)))
+			case option.None:
+				false
+			}
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+func declaredFunc(c overlapCtx, x dense.ID[syntax.Node]) bool {
+	match ovDeclOf(c, x) {
+	case option.Some{Value: d}:
+		match parentNode(c, d) {
+		case option.Some{Value: up}:
+			let (q, ux) = nodeOf(c, up)
+			syntax.KindOf(q.Tree, ux) == syntax.KFuncDecl
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+func selected(c overlapCtx, x dense.ID[syntax.Node]) bool {
+	match upNode(c, x) {
+	case option.Some{Value: up}:
+		match syntax.ViewOf(c.p.Tree, up) {
+		case syntax.SelectorExpr as s:
+			s.Sel == x
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}

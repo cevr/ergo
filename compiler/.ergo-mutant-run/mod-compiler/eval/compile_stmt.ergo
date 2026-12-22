@@ -1,0 +1,2059 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import strconv
+import strings
+import utf8
+
+// synthSeqYield marks a PendingClosure whose body is the yield closure of a
+// for over a Seq function: its NodeIdx names the range statement, Callee is
+// the enclosing function's return type, and NoneT its fails type.
+let synthSeqYield = uint8(5)
+
+func buildAssertMeta(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, stmtNode dense.ID[syntax.Node], exprNode dense.ID[syntax.Node]) uint32 {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let xPos = syntax.NodePos(p, exprNode)
+	let xEnd = syntax.NodeEnd(p, exprNode)
+	let src = syntax.SourceOf(p)
+	let exprText = if xPos >= 0 && xEnd <= src.Len() && xPos <= xEnd { src[xPos:xEnd] } else { "" }
+	let mut binNode = uint32(0xffffffff)
+	let mut leftT = TypeVoid
+	let mut rightT = TypeVoid
+	let ux = unparenNode(tr, exprNode)
+	if syntax.KindOf(tr, ux) == syntax.KBinaryExpr {
+		let b = syntax.BinaryExprOf(tr, ux)
+		let op = syntax.TokKind(p, b.Op)
+		if op == syntax.Eql || op == syntax.Neq || op == syntax.Lss || op == syntax.Leq || op == syntax.Gtr || op == syntax.Geq {
+			binNode = uint32(dense.Index(ux))
+			leftT = ResolveExprType(prog, ctx, fb, b.X, TypeVoid)
+			rightT = ResolveExprType(prog, ctx, fb, b.Y, TypeVoid)
+		}
+	}
+	let mut fname = ""
+	let mut ln = uint32(1)
+	let mut cl = uint32(1)
+	if int(ctx.PkgIdx) < prog.FileNames.Len() && int(fb.File) < prog.FileNames[int(ctx.PkgIdx)].Len() {
+		fname = prog.FileNames[int(ctx.PkgIdx)][int(fb.File)]
+		let pos = syntax.PositionOf(prog.FileLines[int(ctx.PkgIdx)][int(fb.File)], syntax.NodePos(p, stmtNode))
+		ln = uint32(pos.Line)
+		cl = uint32(pos.Column)
+	}
+	AddAssertMeta(prog, exprText, binNode, leftT, rightT, fname, ln, cl)
+}
+
+// CompileStmtList compiles a statement list, optionally producing a tail expression value.
+func CompileStmtList(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, list syntax.List, wantsVal bool, wantType uint32) {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let n = syntax.Len(list)
+	releaseOpen(prog, fb, syntax.Root(tr))
+	if n == 0 {
+		if wantsVal {
+			EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, syntax.Root(tr))
+		}
+		releaseClose(prog, fb, syntax.Root(tr))
+		return
+	}
+	for i in 0..n {
+		let st = syntax.Item(tr, list, i)
+		releaseDisown(prog, ctx, fb, st)
+		if i == n-1 && wantsVal {
+			CompileTailStmtNode(prog, ctx, fb, st, wantType)
+		} else {
+			CompileStmtNode(prog, ctx, fb, st)
+		}
+	}
+	releaseClose(prog, fb, syntax.Item(tr, list, n-1))
+}
+
+// CompileBlockStmtNode compiles a BlockStmt, optionally preserving its final value.
+func CompileBlockStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantsVal bool, wantType uint32, isTail bool) {
+	let tr = parsedAt(ctx, fb.File).Tree
+	if syntax.KindOf(tr, id) != syntax.KBlockStmt {
+		CompileStmtNode(prog, ctx, fb, id)
+		if wantsVal {
+			EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		}
+		return
+	}
+	let _ = isTail
+	noteKind(prog, ctx.PkgIdx, int(syntax.KBlockStmt))
+	CompileStmtList(prog, ctx, fb, syntax.BlockStmtOf(tr, id).List, wantsVal, wantType)
+}
+
+// CompileTailStmtNode compiles the final statement of a value-producing block.
+func CompileTailStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
+	let tr = parsedAt(ctx, fb.File).Tree
+	let kd = syntax.KindOf(tr, id)
+	noteKind(prog, ctx.PkgIdx, int(kd))
+	if kd == syntax.KExprStmt {
+		CompileExprNode(prog, ctx, fb, syntax.ExprStmtOf(tr, id).X, wantType, true)
+		return
+	}
+	if kd == syntax.KIfStmt {
+		CompileIfStmtNode(prog, ctx, fb, id, true, wantType, true)
+		return
+	}
+	if kd == syntax.KSwitchStmt {
+		CompileSwitchStmtNode(prog, ctx, fb, id, true, wantType, true)
+		return
+	}
+	if kd == syntax.KTypeSwitchStmt {
+		CompileTypeSwitchStmtNode(prog, ctx, fb, id, true, wantType, true)
+		return
+	}
+	if kd == syntax.KBlockStmt {
+		CompileBlockStmtNode(prog, ctx, fb, id, true, wantType, true)
+		return
+	}
+	CompileStmtNode(prog, ctx, fb, id)
+	EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+}
+
+// CompileStmtNode compiles a statement that produces no value on the stack.
+func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node]) {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let kd = syntax.KindOf(tr, id)
+	noteKind(prog, ctx.PkgIdx, int(kd))
+	if kd == syntax.KExprStmt {
+		CompileExprNode(prog, ctx, fb, syntax.ExprStmtOf(tr, id).X, TypeVoid, false)
+		EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		return
+	}
+	if kd == syntax.KDeclStmt {
+		let ds = syntax.DeclStmtOf(tr, id)
+		if syntax.KindOf(tr, ds.Decl) == syntax.KVarDecl {
+			compileLocalVarDecl(prog, ctx, fb, syntax.VarDeclOf(tr, ds.Decl).Spec, id)
+		}
+		return
+	}
+	if kd == syntax.KAssignStmt {
+		compileAssignStmtNode(prog, ctx, fb, id)
+		return
+	}
+	if kd == syntax.KReturnStmt {
+		let rs = syntax.ReturnStmtOf(tr, id)
+		if fb.IsSeqYield {
+			match dense.Unpack(rs.Result) {
+			case option.Some{Value: res}:
+				if rs.Fail {
+					CompileExprNode(prog, ctx, fb, res, fb.SeqFailsType, true)
+					EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+					return
+				}
+				CompileExprNode(prog, ctx, fb, res, fb.SeqRetType, false)
+				emitSeqRetStore(prog, fb, fb.File, id)
+			case option.None:
+			}
+			EmitOp(prog, OpBool, uint8(0), uint32(1), uint32(0), uint32(0), fb.File, id)
+			emitSeqStateStore(prog, fb, fb.File, id)
+			EmitOp(prog, OpBool, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			return
+		}
+		match dense.Unpack(rs.Result) {
+		case option.Some{Value: res}:
+			if rs.Fail {
+				// fail e (q106): a failure whatever the result type is.
+				CompileExprNode(prog, ctx, fb, res, fb.FailsType, true)
+				EmitOp(prog, OpReturnFail, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+				return
+			}
+			// The checked type of the returned value, when it decides,
+			// rides on the instruction (vmReturnFails, vm.ergo).
+			let fact = compileStmtReturnFact(prog.Types, LookupNodeType(*ctx, fb.File, res), fb.FailsType, fb.ReturnType)
+			let want = if fact == vmReturnFactFailure { fb.FailsType } else { fb.ReturnType }
+			CompileExprNode(prog, ctx, fb, res, want, true)
+			EmitOp(prog, OpReturnVal, fact, uint32(0), uint32(0), uint32(0), fb.File, id)
+		case option.None:
+			EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		}
+		return
+	}
+	if kd == syntax.KBlockStmt {
+		CompileBlockStmtNode(prog, ctx, fb, id, false, TypeVoid, false)
+		return
+	}
+	if kd == syntax.KIfStmt {
+		CompileIfStmtNode(prog, ctx, fb, id, false, TypeVoid, false)
+		return
+	}
+	if kd == syntax.KSwitchStmt {
+		CompileSwitchStmtNode(prog, ctx, fb, id, false, TypeVoid, false)
+		return
+	}
+	if kd == syntax.KTypeSwitchStmt {
+		CompileTypeSwitchStmtNode(prog, ctx, fb, id, false, TypeVoid, false)
+		return
+	}
+	if kd == syntax.KForStmt {
+		compileForStmtNode(prog, ctx, fb, id)
+		return
+	}
+	if kd == syntax.KRangeStmt {
+		compileRangeStmtNode(prog, ctx, fb, id)
+		return
+	}
+	if kd == syntax.KBranchStmt {
+		compileBranchStmtNode(prog, ctx, fb, id)
+		return
+	}
+	if kd == syntax.KAssertStmt {
+		let a = syntax.AssertStmtOf(tr, id)
+		let aMeta = buildAssertMeta(prog, ctx, fb, id, a.X)
+		CompileExprNode(prog, ctx, fb, a.X, TypeBool, false)
+		EmitOp(prog, OpAssert, uint8(0), aMeta, uint32(0), uint32(0), fb.File, a.X)
+		return
+	}
+	if kd == syntax.KAlwaysStmt {
+		let a = syntax.AlwaysStmtOf(tr, id)
+		let aMeta = buildAssertMeta(prog, ctx, fb, id, a.X)
+		CompileExprNode(prog, ctx, fb, a.X, TypeBool, false)
+		EmitOp(prog, OpAlways, uint8(0), aMeta, uint32(0), uint32(0), fb.File, a.X)
+		return
+	}
+	if kd == syntax.KSometimesStmt {
+		let s = syntax.SometimesStmtOf(tr, id)
+		CompileExprNode(prog, ctx, fb, s.X, TypeBool, false)
+		EmitOp(prog, OpSometimes, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		return
+	}
+	if kd == syntax.KSkipStmt {
+		let s = syntax.SkipStmtOf(tr, id)
+		let msg = if s.Reason >= 0 {
+			unescapeStringSegment(syntax.String, syntax.TokText(p, s.Reason))
+		} else {
+			""
+		}
+		let cIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, msg))
+		EmitOp(prog, OpSkip, uint8(0), cIdx, uint32(0), uint32(0), fb.File, id)
+		return
+	}
+	if kd == syntax.KDieStmt {
+		let d = syntax.DieStmtOf(tr, id)
+		CompileExprNode(prog, ctx, fb, d.X, TypeVoid, false)
+		EmitOp(prog, OpDie, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, d.X)
+		return
+	}
+}
+
+func compileLocalVarDecl(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, specNode dense.ID[syntax.Node], declNode dense.ID[syntax.Node]) {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	if syntax.KindOf(tr, specNode) != syntax.KVarSpec {
+		return
+	}
+	let vs = syntax.VarSpecOf(tr, specNode)
+	let inLoop = fb.Loops.Len() > 0
+	let mut writtenT = TypeVoid
+	match dense.Unpack(vs.Type) {
+	case option.Some{Value: tyNode}:
+		writtenT = ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, tyNode)
+	case option.None:
+	}
+	match dense.Unpack(vs.Pattern) {
+	case option.Some{Value: patNode}:
+		let patT = if writtenT != TypeVoid {
+			writtenT
+		} else {
+			match dense.Unpack(vs.Value) {
+			case option.Some{Value: rhs}:
+				ResolveExprType(prog, ctx, fb, rhs, TypeVoid)
+			case option.None:
+				TypeVoid
+			}
+		}
+		let patIdx = CompilePatternNode(prog, ctx, fb, patNode, patT)
+		compileStmtBindPattern(prog, fb, patIdx, declNode)
+		match dense.Unpack(vs.Value) {
+		case option.Some{Value: rhs}:
+			CompileExprNode(prog, ctx, fb, rhs, patT, false)
+		case option.None:
+			EmitOp(prog, OpZero, uint8(0), patT, uint32(0), uint32(0), fb.File, declNode)
+		}
+		EmitOp(prog, OpBindPat, uint8(0), patIdx, uint32(0), uint32(0), fb.File, declNode)
+		return
+	case option.None:
+	}
+	let n = syntax.Len(vs.Names)
+	if n == 0 {
+		return
+	}
+	if n == 1 {
+		let nmNode = syntax.Item(tr, vs.Names, 0)
+		let nmText = textOfNameNode(p, nmNode)
+		let mut varT = writtenT
+		if varT == TypeVoid {
+			varT = LookupNodeType(*ctx, fb.File, nmNode)
+		}
+		if varT == TypeVoid {
+			match dense.Unpack(vs.Value) {
+			case option.Some{Value: rhs}:
+				varT = ResolveExprType(prog, ctx, fb, rhs, TypeVoid)
+			case option.None:
+			}
+		}
+		if nmText == "_" {
+			match dense.Unpack(vs.Value) {
+			case option.Some{Value: rhs}:
+				CompileExprNode(prog, ctx, fb, rhs, varT, false)
+				EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, declNode)
+			case option.None:
+			}
+			return
+		}
+		let dp = bind.PNodeOf(ctx.K.Ps, int(fb.File), nmNode)
+		let slot = AllocLocalSlot(fb, dense.OptOf(dp), varT, false)
+		if inLoop {
+			EmitOp(prog, OpRebindCell, uint8(0), slot, uint32(0), uint32(0), fb.File, nmNode)
+		}
+		// A borrow of a place bound by a let is that place (compileExprAlias).
+		match dense.Unpack(vs.Value) {
+		case option.Some{Value: rhs}:
+			if compileExprAliasLet(prog, ctx, fb, rhs, dp, varT) {
+				return
+			}
+		case option.None:
+		}
+		match dense.Unpack(vs.Value) {
+		case option.Some{Value: rhs}:
+			CompileExprNode(prog, ctx, fb, rhs, varT, false)
+		case option.None:
+			EmitOp(prog, OpZero, uint8(0), varT, uint32(0), uint32(0), fb.File, nmNode)
+		}
+		EmitOp(prog, OpStoreLocal, uint8(0), slot, uint32(0), uint32(0), fb.File, declNode)
+		releaseOwnLet(prog, ctx, fb, nmNode, slot)
+		return
+	}
+	let mut elemTs = []uint32{}
+	let mut slots = []uint32{}
+	let mut discards = []bool{}
+	for i in 0..n {
+		let nmNode = syntax.Item(tr, vs.Names, i)
+		let nmText = textOfNameNode(p, nmNode)
+		let mut et = LookupNodeType(*ctx, fb.File, nmNode)
+		if et == TypeVoid { et = writtenT }
+		elemTs = elemTs.Append(et)
+		if nmText == "_" {
+			discards = discards.Append(true)
+			slots = slots.Append(uint32(0))
+		} else {
+			discards = discards.Append(false)
+			let slot = AllocLocalSlot(fb, dense.OptOf(bind.PNodeOf(ctx.K.Ps, int(fb.File), nmNode)), et, false)
+			if inLoop {
+				EmitOp(prog, OpRebindCell, uint8(0), slot, uint32(0), uint32(0), fb.File, nmNode)
+			}
+			slots = slots.Append(slot)
+		}
+	}
+	let tupT = InternTuple(&prog.Types, elemTs)
+	match dense.Unpack(vs.Value) {
+	case option.Some{Value: rhs}:
+		CompileExprNode(prog, ctx, fb, rhs, tupT, false)
+		let tmp = AllocLocalSlot(fb, dense.NoID[store.PNode](), tupT, false)
+		EmitOp(prog, OpStoreLocal, uint8(0), tmp, uint32(0), uint32(0), fb.File, declNode)
+		for i in 0..n {
+			if !discards[i] {
+				EmitOp(prog, OpLoadLocal, uint8(0), tmp, uint32(0), uint32(0), fb.File, declNode)
+				EmitOp(prog, OpGetField, uint8(0), uint32(i), uint32(0), uint32(0), fb.File, declNode)
+				EmitOp(prog, OpStoreLocal, uint8(0), slots[i], uint32(0), uint32(0), fb.File, declNode)
+			}
+		}
+	case option.None:
+		for i in 0..n {
+			if !discards[i] {
+				EmitOp(prog, OpZero, uint8(0), elemTs[i], uint32(0), uint32(0), fb.File, declNode)
+				EmitOp(prog, OpStoreLocal, uint8(0), slots[i], uint32(0), uint32(0), fb.File, declNode)
+			}
+		}
+	}
+}
+
+func compoundAssignBinOp(tokKind uint8) uint8 {
+	if tokKind == syntax.AddAssign { return syntax.Add }
+	if tokKind == syntax.SubAssign { return syntax.Sub }
+	if tokKind == syntax.MulAssign { return syntax.Mul }
+	if tokKind == syntax.QuoAssign { return syntax.Quo }
+	if tokKind == syntax.RemAssign { return syntax.Rem }
+	if tokKind == syntax.AndAssign { return syntax.And }
+	if tokKind == syntax.OrAssign { return syntax.Or }
+	if tokKind == syntax.XorAssign { return syntax.Xor }
+	if tokKind == syntax.ShlAssign { return syntax.Shl }
+	if tokKind == syntax.ShrAssign { return syntax.Shr }
+	if tokKind == syntax.AndNotAssign { return syntax.AndNot }
+	uint8(0)
+}
+
+func tryCompileSelfAppend(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, lhsSlot uint32, lhsPNode dense.ID[store.PNode], rhs dense.ID[syntax.Node], assignNode dense.ID[syntax.Node]) bool {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let ru = unparenNode(tr, rhs)
+	if syntax.KindOf(tr, ru) != syntax.KCallExpr {
+		return false
+	}
+	let ce = syntax.CallExprOf(tr, ru)
+	if syntax.Len(ce.Args) != 1 {
+		return false
+	}
+	let fun = unparenNode(tr, ce.Fun)
+	if syntax.KindOf(tr, fun) != syntax.KSelectorExpr {
+		return false
+	}
+	let se = syntax.SelectorExprOf(tr, fun)
+	if textOfNameNode(p, se.Sel) != "Append" {
+		return false
+	}
+	let recv = unparenNode(tr, se.X)
+	if syntax.KindOf(tr, recv) != syntax.KIdent {
+		return false
+	}
+	let rpn = bind.PNodeOf(ctx.K.Ps, int(fb.File), recv)
+	match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, rpn) {
+	case bind.Declared as d:
+		if dense.Index(d.At) != dense.Index(lhsPNode) {
+			return false
+		}
+	case _:
+		return false
+	}
+	let arg = syntax.Item(tr, ce.Args, 0)
+	if nodeMentionsDef(*ctx, int(fb.File), arg, lhsPNode) {
+		return false
+	}
+	let lt = fb.LocalTypes[int(lhsSlot)]
+	let elemT = if int(lt) < prog.Types.Kind.Len() && UnderlyingKind(prog.Types, lt) == KindSlice {
+		prog.Types.Elem[int(UnwrapType(prog.Types, lt))]
+	} else {
+		TypeVoid
+	}
+	EmitOp(prog, OpTakeLocal, uint8(0), lhsSlot, uint32(0), uint32(0), fb.File, recv)
+	CompileExprNode(prog, ctx, fb, arg, elemT, false)
+	EmitOp(prog, OpCallNative, uint8(0), NatAppend, uint32(2), uint32(0), fb.File, rhs)
+	EmitOp(prog, OpStoreLocal, uint8(0), lhsSlot, uint32(0), uint32(0), fb.File, assignNode)
+	true
+}
+
+func nodeMentionsDef(ctx CompileUnitCtx, file int, root dense.ID[syntax.Node], targetDef dense.ID[store.PNode]) bool {
+	let tr = ctx.K.Parsed[file].Tree
+	let wantIdx = dense.Index(targetDef)
+	let mut stack = []uint32{uint32(dense.Index(root))}
+	for stack.Len() > 0 {
+		let curIdx = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let cur = syntax.NodeAt(tr, int(curIdx))
+		if syntax.KindOf(tr, cur) == syntax.KIdent {
+			let pn = bind.PNodeOf(ctx.K.Ps, file, cur)
+			match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, pn) {
+			case bind.Declared as d:
+				if dense.Index(d.At) == wantIdx {
+					return true
+				}
+			case _:
+			}
+		}
+		stack = syntax.Children(tr, cur, stack)
+	}
+	false
+}
+
+func compileAssignStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node]) {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let a = syntax.AssignStmtOf(tr, id)
+	let tok = syntax.TokKind(p, a.Tok)
+	let binOp = compoundAssignBinOp(tok)
+	let lhs = unparenNode(tr, a.Lhs)
+	if syntax.KindOf(tr, lhs) == syntax.KIdent {
+		if textOfNameNode(p, lhs) == "_" {
+			CompileExprNode(prog, ctx, fb, a.Rhs, TypeVoid, false)
+			EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			return
+		}
+		let pn = bind.PNodeOf(ctx.K.Ps, int(fb.File), lhs)
+		match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, pn) {
+		case bind.Declared as d:
+			let lk = LocalDefKey(d.At)
+			match fb.LocalByDef.Get(lk) {
+			case option.Some{Value: slot}:
+				if binOp == uint8(0) && tryCompileSelfAppend(prog, ctx, fb, slot, d.At, a.Rhs, id) {
+					return
+				}
+				let lt = fb.LocalTypes[int(slot)]
+				if binOp != uint8(0) {
+					EmitOp(prog, OpLoadLocal, uint8(0), slot, uint32(0), uint32(0), fb.File, lhs)
+					let rhsW = if binOp == syntax.Shl || binOp == syntax.Shr { TypeInt } else { lt }
+					CompileExprNode(prog, ctx, fb, a.Rhs, rhsW, false)
+					EmitOp(prog, OpBinary, binOp, lt, uint32(0), uint32(0), fb.File, id)
+				} else {
+					CompileExprNode(prog, ctx, fb, a.Rhs, lt, false)
+				}
+				EmitOp(prog, OpStoreLocal, uint8(0), slot, uint32(0), uint32(0), fb.File, id)
+				return
+			case option.None:
+			}
+			match fb.CapByDef.Get(lk) {
+			case option.Some{Value: capIdx}:
+				let ct = fb.CapTypes[int(capIdx)]
+				if binOp != uint8(0) {
+					EmitOp(prog, OpLoadCap, uint8(0), capIdx, uint32(0), uint32(0), fb.File, lhs)
+					let rhsW = if binOp == syntax.Shl || binOp == syntax.Shr { TypeInt } else { ct }
+					CompileExprNode(prog, ctx, fb, a.Rhs, rhsW, false)
+					EmitOp(prog, OpBinary, binOp, ct, uint32(0), uint32(0), fb.File, id)
+				} else {
+					CompileExprNode(prog, ctx, fb, a.Rhs, ct, false)
+				}
+				EmitOp(prog, OpStoreCap, uint8(0), capIdx, uint32(0), uint32(0), fb.File, id)
+				return
+			case option.None:
+			}
+		case _:
+		}
+	}
+	if syntax.KindOf(tr, lhs) == syntax.KStarExpr && !option.IsSome(compileExprAliasOf(ctx, *fb, syntax.StarExprOf(tr, lhs).X)) {
+		let targetExpr = syntax.StarExprOf(tr, lhs).X
+		let elemT = ResolveExprType(prog, ctx, fb, lhs, TypeVoid)
+		CompileExprNode(prog, ctx, fb, targetExpr, TypeVoid, false)
+		if binOp != uint8(0) {
+			EmitOp(prog, OpDup, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, lhs)
+			EmitOp(prog, OpDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, lhs)
+			let rhsW = if binOp == syntax.Shl || binOp == syntax.Shr { TypeInt } else { elemT }
+			CompileExprNode(prog, ctx, fb, a.Rhs, rhsW, false)
+			EmitOp(prog, OpBinary, binOp, elemT, uint32(0), uint32(0), fb.File, id)
+		} else {
+			CompileExprNode(prog, ctx, fb, a.Rhs, elemT, false)
+		}
+		EmitOp(prog, OpStoreDeref, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		return
+	}
+	compilePlaceChainAssign(prog, ctx, fb, lhs, a.Rhs, binOp, id, int64(-1))
+}
+
+func compilePlaceChainAssign(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, lhs dense.ID[syntax.Node], rhs dense.ID[syntax.Node], binOp uint8, assignNode dense.ID[syntax.Node], fromSlot int64) {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let mut revNodes = []dense.ID[syntax.Node]{}
+	let mut cur = lhs
+	for {
+		cur = unparenNode(tr, cur)
+		let ck = syntax.KindOf(tr, cur)
+		if ck == syntax.KSelectorExpr {
+			revNodes = revNodes.Append(cur)
+			cur = syntax.SelectorExprOf(tr, cur).X
+		} else if ck == syntax.KIndexExpr {
+			revNodes = revNodes.Append(cur)
+			cur = syntax.IndexExprOf(tr, cur).X
+		} else if ck == syntax.KStarExpr {
+			revNodes = revNodes.Append(cur)
+			cur = syntax.StarExprOf(tr, cur).X
+		} else {
+			break
+		}
+	}
+	let mut rootKind = uint8(0)
+	let mut rootIdx = uint32(0)
+	let mut curT = TypeVoid
+	let mut steps = []PlaceStep{}
+	// A place rooted in an alias is rooted in the alias's place: its steps
+	// and its index operands come first, and a deref of the alias itself
+	// (*s = v, (*s).f) is the place.
+	let alias = compileExprAliasOf(ctx, *fb, cur)
+	match alias {
+	case option.Some as al:
+		rootKind = al.Value.RootKind
+		rootIdx = al.Value.RootIdx
+		curT = al.Value.ElemT
+		for k in al.Value.Keys {
+			EmitOp(prog, OpLoadLocal, uint8(0), k, uint32(0), uint32(0), fb.File, lhs)
+		}
+		steps = al.Value.Steps
+	case option.None:
+	}
+	if !option.IsSome(alias) {
+		let pn = bind.PNodeOf(ctx.K.Ps, int(fb.File), cur)
+		match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, pn) {
+		case bind.Declared as d:
+			let lk = LocalDefKey(d.At)
+			match fb.LocalByDef.Get(lk) {
+			case option.Some{Value: slot}:
+				rootKind = uint8(0)
+				rootIdx = slot
+				curT = fb.LocalTypes[int(slot)]
+			case option.None:
+				match fb.CapByDef.Get(lk) {
+				case option.Some{Value: capIdx}:
+					rootKind = uint8(1)
+					rootIdx = capIdx
+					curT = fb.CapTypes[int(capIdx)]
+				case option.None:
+				}
+			}
+		case _:
+		}
+	}
+	let nSteps = revNodes.Len()
+	for i in 0..nSteps {
+		let stepNode = revNodes[nSteps-1-i]
+		let sk = syntax.KindOf(tr, stepNode)
+		if sk == syntax.KSelectorExpr {
+			let se = syntax.SelectorExprOf(tr, stepNode)
+			let selName = textOfNameNode(p, se.Sel)
+			let fi = FieldIndexByName(prog.Types, curT, selName)
+			if fi >= 0 {
+				steps = steps.Append(PlaceStep{Kind: PlaceFieldIdx, FieldIdx: uint32(fi), NameStr: uint32(0)})
+				let u = UnwrapType(prog.Types, curT)
+				curT = prog.Types.FieldType[int(prog.Types.Aux[int(u)])+fi]
+			} else {
+				let sIdx = AllocStrVal(&prog.Arena, TypeString, selName).Aux
+				steps = steps.Append(PlaceStep{Kind: PlaceFieldName, FieldIdx: uint32(0), NameStr: sIdx})
+				curT = TypeVoid
+			}
+		} else if sk == syntax.KIndexExpr {
+			let ie = syntax.IndexExprOf(tr, stepNode)
+			let u = UnwrapType(prog.Types, curT)
+			let mut keyWant = TypeInt
+			let mut nextElemT = TypeVoid
+			if int(u) < prog.Types.Kind.Len() {
+				let uk = prog.Types.Kind[int(u)]
+				if uk == KindMap {
+					keyWant = prog.Types.Elem[int(u)]
+					nextElemT = prog.Types.Aux[int(u)]
+				} else if uk == KindSlice || uk == KindArray {
+					nextElemT = prog.Types.Elem[int(u)]
+				}
+			}
+			if syntax.Len(ie.Indices) > 0 {
+				CompileExprNode(prog, ctx, fb, syntax.Item(tr, ie.Indices, 0), keyWant, false)
+			} else {
+				EmitOp(prog, OpZero, uint8(0), keyWant, uint32(0), uint32(0), fb.File, stepNode)
+			}
+			steps = steps.Append(PlaceStep{Kind: PlaceIndex, FieldIdx: uint32(0), NameStr: uint32(0)})
+			curT = nextElemT
+		} else if sk == syntax.KStarExpr && !(i == 0 && option.IsSome(alias)) {
+			steps = steps.Append(PlaceStep{Kind: PlaceDeref, FieldIdx: uint32(0), NameStr: uint32(0)})
+			if int(curT) < prog.Types.Kind.Len() && prog.Types.Kind[int(curT)] == KindPointer {
+				curT = prog.Types.Elem[int(curT)]
+			}
+		}
+	}
+	let planStart = uint32(prog.Places.Len())
+	prog.Places = prog.Places.Concat(steps)
+	if binOp != uint8(0) {
+		EmitOp(prog, OpPlaceLoad, rootKind, planStart, uint32(steps.Len()), rootIdx, fb.File, lhs)
+		let rhsW = if binOp == syntax.Shl || binOp == syntax.Shr { TypeInt } else { curT }
+		CompileExprNode(prog, ctx, fb, rhs, rhsW, false)
+		EmitOp(prog, OpBinary, binOp, curT, uint32(0), uint32(0), fb.File, assignNode)
+	} else if fromSlot >= 0 {
+		EmitOp(prog, OpLoadLocal, uint8(0), uint32(fromSlot), uint32(0), uint32(0), fb.File, lhs)
+	} else {
+		CompileExprNode(prog, ctx, fb, rhs, curT, false)
+	}
+	EmitOp(prog, OpPlaceStore, rootKind, planStart, uint32(steps.Len()), rootIdx, fb.File, assignNode)
+}
+
+// CompileIfStmtNode compiles an if statement or expression.
+func CompileIfStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantsVal bool, wantType uint32, isTail bool) {
+	let tr = parsedAt(ctx, fb.File).Tree
+	let ifs = syntax.IfStmtOf(tr, id)
+	CompileExprNode(prog, ctx, fb, ifs.Cond, TypeBool, false)
+	let elseJmp = EmitJumpOp(prog, OpJumpIfFalse, fb.File, ifs.Cond)
+	CompileBlockStmtNode(prog, ctx, fb, ifs.Body, wantsVal, wantType, isTail)
+	match dense.Unpack(ifs.Else) {
+	case option.Some{Value: elseNode}:
+		let endJmp = EmitJumpOp(prog, OpJump, fb.File, id)
+		PatchJumpTarget(prog, elseJmp, CurrentPC(*prog))
+		let ek = syntax.KindOf(tr, elseNode)
+		if ek == syntax.KIfStmt {
+			CompileIfStmtNode(prog, ctx, fb, elseNode, wantsVal, wantType, isTail)
+		} else if ek == syntax.KBlockStmt {
+			CompileBlockStmtNode(prog, ctx, fb, elseNode, wantsVal, wantType, isTail)
+		} else {
+			if wantsVal {
+				CompileTailStmtNode(prog, ctx, fb, elseNode, wantType)
+			} else {
+				CompileStmtNode(prog, ctx, fb, elseNode)
+			}
+		}
+		PatchJumpTarget(prog, endJmp, CurrentPC(*prog))
+	case option.None:
+		if wantsVal {
+			let endJmp = EmitJumpOp(prog, OpJump, fb.File, id)
+			PatchJumpTarget(prog, elseJmp, CurrentPC(*prog))
+			EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			PatchJumpTarget(prog, endJmp, CurrentPC(*prog))
+		} else {
+			PatchJumpTarget(prog, elseJmp, CurrentPC(*prog))
+		}
+	}
+}
+
+func compileForStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node]) {
+	let tr = parsedAt(ctx, fb.File).Tree
+	let fs = syntax.ForStmtOf(tr, id)
+	// An ordinary loop owns no iterator: its IterDepth sits one above the
+	// enclosing depth so a break in its body pops only the ranges opened inside
+	// it (compileBranchStmtNode adds one for the loop's own iterator), never the
+	// enclosing range's.
+	fb.Loops = fb.Loops.Append(LoopPatch{Breaks: []uint32{}, Continues: []uint32{}, IterDepth: fb.IterDepth + uint32(1), ScopeLocalLen: fb.SlotCount, IsSeq: false})
+	let startPC = CurrentPC(*prog)
+	let mut condExit = uint32(0)
+	let mut hasCond = false
+	match dense.Unpack(fs.Cond) {
+	case option.Some{Value: condExpr}:
+		hasCond = true
+		CompileExprNode(prog, ctx, fb, condExpr, TypeBool, false)
+		condExit = EmitJumpOp(prog, OpJumpIfFalse, fb.File, condExpr)
+	case option.None:
+	}
+	CompileBlockStmtNode(prog, ctx, fb, fs.Body, false, TypeVoid, false)
+	let contPC = startPC
+	let lp = fb.Loops[fb.Loops.Len()-1]
+	for cJmp in lp.Continues {
+		PatchJumpTarget(prog, cJmp, contPC)
+	}
+	let backJmp = EmitJumpOp(prog, OpJump, fb.File, id)
+	PatchJumpTarget(prog, backJmp, startPC)
+	let exitPC = CurrentPC(*prog)
+	if hasCond {
+		PatchJumpTarget(prog, condExit, exitPC)
+	}
+	for bJmp in lp.Breaks {
+		PatchJumpTarget(prog, bJmp, exitPC)
+	}
+	fb.Loops = fb.Loops[0 : fb.Loops.Len()-1]
+}
+
+func emitSeqStateLoad(prog mut Program, fb mut FnBuilder, file uint32, node dense.ID[syntax.Node]) {
+	if fb.IsSeqYield {
+		EmitOp(prog, OpLoadCap, uint8(0), fb.SeqStateCap, uint32(0), uint32(0), file, node)
+	} else {
+		EmitOp(prog, OpLoadLocal, uint8(0), fb.SeqStateSlot, uint32(0), uint32(0), file, node)
+	}
+}
+
+func emitSeqStateStore(prog mut Program, fb mut FnBuilder, file uint32, node dense.ID[syntax.Node]) {
+	if fb.IsSeqYield {
+		EmitOp(prog, OpStoreCap, uint8(0), fb.SeqStateCap, uint32(0), uint32(0), file, node)
+	} else {
+		EmitOp(prog, OpStoreLocal, uint8(0), fb.SeqStateSlot, uint32(0), uint32(0), file, node)
+	}
+}
+
+func emitSeqRetLoad(prog mut Program, fb mut FnBuilder, file uint32, node dense.ID[syntax.Node]) {
+	if fb.IsSeqYield {
+		EmitOp(prog, OpLoadCap, uint8(0), fb.SeqRetCap, uint32(0), uint32(0), file, node)
+	} else {
+		EmitOp(prog, OpLoadLocal, uint8(0), fb.SeqRetSlot, uint32(0), uint32(0), file, node)
+	}
+}
+
+func emitSeqRetStore(prog mut Program, fb mut FnBuilder, file uint32, node dense.ID[syntax.Node]) {
+	if fb.IsSeqYield {
+		EmitOp(prog, OpStoreCap, uint8(0), fb.SeqRetCap, uint32(0), uint32(0), file, node)
+	} else {
+		EmitOp(prog, OpStoreLocal, uint8(0), fb.SeqRetSlot, uint32(0), uint32(0), file, node)
+	}
+}
+
+// seqRangeOver reports whether a for-in operand type colT is a function
+// (a Seq), whose loop calls it with a yield closure, rather than a slice,
+// Map or string read by the VM's range iterator.
+func seqRangeOver(colT uint32, tp TypePool) bool {
+	UnderlyingKind(tp, colT) == KindFunc
+}
+
+func compileSeqRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], rs syntax.RangeStmt, colT uint32) {
+	let p = parsedAt(ctx, fb.File)
+	let uCol = UnwrapType(prog.Types, colT)
+	let yT = if int(uCol) < prog.Types.Kind.Len() && prog.Types.Count[int(uCol)] == uint32(1) {
+		prog.Types.FieldType[int(prog.Types.Aux[int(uCol)])]
+	} else {
+		TypeVoid
+	}
+	let uYield = UnwrapType(prog.Types, yT)
+	let valueT = if int(uYield) < prog.Types.Kind.Len() && prog.Types.Kind[int(uYield)] == KindFunc && prog.Types.Count[int(uYield)] == uint32(1) {
+		prog.Types.FieldType[int(prog.Types.Aux[int(uYield)])]
+	} else {
+		TypeVoid
+	}
+	let baseRet = if fb.IsSeqYield { fb.SeqRetType } else { fb.ReturnType }
+	let baseFails = if fb.IsSeqYield { fb.SeqFailsType } else { fb.FailsType }
+	CompileExprNode(prog, ctx, fb, rs.X, colT, false)
+	let capStart = uint32(prog.CapRefs.Len())
+	let mut col = capCollector{
+		Seen:     Map[string, bool]{},
+		CapDefs:  []dense.ID[store.PNode]{},
+		CapTypes: []uint32{},
+		CapIsRef: []bool{},
+	}
+	collectFreeVarsInNode(ctx, fb, rs.Body, &col, prog)
+	if fb.IsSeqYield {
+		prog.CapRefs = prog.CapRefs.Append(ClosureCapRef{FromUpval: true, Idx: fb.SeqStateCap})
+		prog.CapRefs = prog.CapRefs.Append(ClosureCapRef{FromUpval: true, Idx: fb.SeqRetCap})
+	} else {
+		if !fb.HasSeqState {
+			fb.HasSeqState = true
+			fb.SeqStateSlot = AllocLocalSlot(fb, dense.NoID[store.PNode](), TypeBool, false)
+			fb.SeqRetSlot = AllocLocalSlot(fb, dense.NoID[store.PNode](), fb.ReturnType, false)
+		}
+		prog.CapRefs = prog.CapRefs.Append(ClosureCapRef{FromUpval: false, Idx: fb.SeqStateSlot})
+		prog.CapRefs = prog.CapRefs.Append(ClosureCapRef{FromUpval: false, Idx: fb.SeqRetSlot})
+	}
+	col.CapTypes = col.CapTypes.Append(TypeBool)
+	col.CapTypes = col.CapTypes.Append(baseRet)
+	col.CapIsRef = col.CapIsRef.Append(false)
+	col.CapIsRef = col.CapIsRef.Append(false)
+	let totalCaps = uint32(prog.CapRefs.Len()) - capStart
+	let tplIdx = uint32(prog.ClosureTpls.Len())
+	prog.ClosureTpls = prog.ClosureTpls.Append(RunSpan{Start: capStart, Len: totalCaps})
+	let pStart = uint32(prog.ParamTypes.Len())
+	prog.ParamTypes = prog.ParamTypes.Append(valueT)
+	prog.ParamMut = prog.ParamMut.Append(false)
+	prog.ParamNames = prog.ParamNames.Append("v")
+	let fnIdx = uint32(prog.Fns.Len())
+	let (fname, ln, cl) = resolveDeclSite(*prog, ctx.PkgIdx, fb.File, p, id)
+	prog.Fns = prog.Fns.Append(FnMeta{
+		Name:       "seqYield@\(ln):\(cl)",
+		Pkg:        ctx.PkgIdx,
+		Kind:       FnKindClosure,
+		TypeIdx:    InternFunc(&prog.Types, []uint32{valueT}, TypeBool, TypeVoid),
+		ParamCount: uint32(1),
+		ParamStart: pStart,
+		CapCount:   totalCaps,
+		SlotCount:  uint32(1),
+		CodeStart:  uint32(0),
+		CodeLen:    uint32(0),
+		FailsType:  TypeVoid,
+		ReturnType: TypeBool,
+		File:       fb.File,
+		Node:       uint32(dense.Index(id)),
+		Line:       ln,
+		Col:        cl,
+		FileName:   fname,
+		IsNative:   false,
+		NativeID:   NatNone,
+		IsMethod:   false,
+		RecvName:   "",
+		IsEqLaw:    false,
+		GuardNode:  uint32(0),
+		HasGuard:   false,
+		HasParams:  false,
+	})
+	ctx.PendingClosures = ctx.PendingClosures.Append(PendingClosure{
+		FnIdx:       fnIdx,
+		File:        fb.File,
+		NodeIdx:     uint32(dense.Index(id)),
+		CapDefs:     col.CapDefs,
+		CapTypes:    col.CapTypes,
+		CapIsRef:    col.CapIsRef,
+		TypeParams:  fb.TypeParams,
+		TypeParamID: fb.TypeParamID,
+		Synth:       synthSeqYield,
+		Callee:      baseRet,
+		NoneT:       baseFails,
+		SomeT:       TypeVoid,
+		Why:         uint32(0),
+	})
+	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, tplIdx, AddTypeArgRun(prog, fb.TypeParamID), fb.File, id)
+	EmitOp(prog, OpBool, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	emitSeqStateStore(prog, fb, fb.File, id)
+	EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(1), uint32(0), fb.File, id)
+	EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	emitSeqStateLoad(prog, fb, fb.File, id)
+	let skip = EmitJumpOp(prog, OpJumpIfFalse, fb.File, id)
+	if fb.IsSeqYield {
+		EmitOp(prog, OpBool, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	} else if fb.ReturnType == TypeVoid {
+		EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	} else {
+		emitSeqRetLoad(prog, fb, fb.File, id)
+		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	}
+	PatchJumpTarget(prog, skip, CurrentPC(*prog))
+}
+
+func compileSeqYieldBody(prog mut Program, ctx mut CompileUnitCtx, pc PendingClosure) {
+	let fnMeta = prog.Fns[int(pc.FnIdx)]
+	let p = parsedAt(ctx, pc.File)
+	let tr = p.Tree
+	let node = syntax.NodeAt(tr, int(pc.NodeIdx))
+	let rs = syntax.RangeStmtOf(tr, node)
+	let mut fb = newBuilder(ctx.PkgIdx, pc.File, pc.FnIdx, fnMeta.FailsType, fnMeta.ReturnType, pc.TypeParams, pc.TypeParamID, false)
+	for ci, defP in pc.CapDefs {
+		fb.CapByDef[LocalDefKey(defP)] = uint32(ci)
+	}
+	for ci in 0..int(pc.CapTypes.Len()) {
+		fb.CapTypes = fb.CapTypes.Append(pc.CapTypes[ci])
+		fb.CapIsRef = fb.CapIsRef.Append(pc.CapIsRef[ci])
+	}
+	let userCaps = uint32(pc.CapDefs.Len())
+	fb.IsSeqYield = true
+	fb.SeqStateCap = userCaps
+	fb.SeqRetCap = userCaps + uint32(1)
+	fb.SeqRetType = pc.Callee
+	fb.SeqFailsType = pc.NoneT
+	let valT = if int(fnMeta.ParamStart) < prog.ParamTypes.Len() { prog.ParamTypes[int(fnMeta.ParamStart)] } else { TypeVoid }
+	let mut defOpt = dense.NoID[store.PNode]()
+	if syntax.KindOf(tr, rs.Value) == syntax.KIdent && textOfNameNode(p, rs.Value) != "_" {
+		defOpt = dense.OptOf(bind.PNodeOf(ctx.K.Ps, int(pc.File), rs.Value))
+	}
+	let _ = AllocLocalSlot(&fb, defOpt, valT, false)
+	fb.ParamCount = uint32(1)
+	fb.Loops = fb.Loops.Append(LoopPatch{Breaks: []uint32{}, Continues: []uint32{}, IterDepth: fb.IterDepth, ScopeLocalLen: fb.SlotCount, IsSeq: true})
+	CompileBlockStmtNode(prog, ctx, &fb, rs.Body, false, TypeVoid, false)
+	EmitOp(prog, OpBool, uint8(0), uint32(1), uint32(0), uint32(0), pc.File, rs.Body)
+	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), pc.File, rs.Body)
+	prog.Fns[int(pc.FnIdx)].SlotCount = fb.SlotCount
+}
+
+// AClosureTheEvaluatorMakesInAGenericFunctionCarriesItsTypeArguments:
+// every closure the evaluator makes inside a generic function runs at that
+// function's type arguments, so a type that names a type parameter means
+// the same inside the closure as outside it. A drawn generic function
+// builds a generic record, a Map and a slice of its parameter type inside
+// each closure-making construct and compares each with == to the same
+// value built outside: the body of a for over a Seq (the yield closure),
+// a function literal, a call's trailing block, and a machine value's step
+// (a clause function) and omitted after, work and exit (the functions the
+// evaluator makes for them), read by generic readers. Every answer is the
+// Go route's: true (wf10 NB2-HOLDS-STD-JOBS-FILES-FILEISMEMORY-THE-GO-ROUTE-
+// PASSES: std/jobs/file's Open replays its log in a for over
+// strings.Lines, and a dead letter built there was not == the memory
+// queue's). Mutants: eval-seq-yield-closure-drops-type-args.
+law AClosureTheEvaluatorMakesInAGenericFunctionCarriesItsTypeArguments(which uint8, v uint8) {
+	let n = int(v)%50 + 1
+	let k = int(which) % 3
+	let lit = if k == 0 { "\(n)" } else if k == 1 { "\"s\(n)\"" } else if n%2 == 0 { "true" } else { "false" }
+	compileStmtClosureFailing(lit, n) == []string{}
+}
+
+// compileStmtClosureForms is the generic functions of
+// compileStmtClosureMain, one closure-making construct each.
+let compileStmtClosureForms = []string{"InFor", "InLiteral", "InTrailing", "ViaMachine"}
+
+// compileStmtClosureFailing is each form of the law's program, called at
+// lit and n, that did not pass, with its reason.
+func compileStmtClosureFailing(lit string, n int) []string {
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(machineLawPrelude)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let unit = func(path string, src string) load.Unit {
+		load.Unit{
+			Tab:   load.Tables{Ext: ext, Foreign: foreign, PkgName: path, PkgPath: path},
+			Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}},
+			Paths: []string{path + ".ergo"},
+			Path:  path,
+			Dir:   path,
+		}
+	}
+	let mut tests = ""
+	for f in compileStmtClosureForms {
+		tests = tests + "\ntest " + f + "Holds {\n\tassert " + f + "(" + lit + ", \(n))\n}\n"
+	}
+	let units = []load.Unit{prelude, unit("main", machineLawProgram+compileStmtClosureMain+tests)}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll(units, []types.Iface{}, 1), DefaultBudget())
+	if errs.Len() > 0 {
+		return []string{"compile: " + errs[0].Reason}
+	}
+	let mut bad = []string{}
+	for o in rpt.Outcomes {
+		if o.Status != StatusPassed {
+			bad = bad.Append(o.Name + ": " + StatusName(o.Status) + " " + o.Reason)
+		}
+	}
+	if rpt.Outcomes.Len() != compileStmtClosureForms.Len() {
+		bad = bad.Append("outcomes: \(rpt.Outcomes.Len())")
+	}
+	bad
+}
+
+// compileStmtClosureMain is the law's main package after
+// machineLawProgram: one generic function per construct.
+let compileStmtClosureMain = "\ntype M machine[St, Ev] {\n\tinitial: A,\n\tstep:    step,\n}\n\ntype Row[T] { V T, N int }\n\ntype Seq[T own] func(yield func(v T) bool)\n\nfunc one() Seq[int] {\n\tSeq[int](func(yield func(v int) bool) {\n\t\tlet _ = yield(1)\n\t})\n}\n\nfunc InFor[T](x T, n int) bool {\n\tlet mut r = Row[T]{V: x, N: 0}\n\tlet mut m = Map[int, T]{}\n\tlet mut s = []T{}\n\tfor i in one() {\n\t\tr = Row[T]{V: x, N: n + i - 1}\n\t\tm = Map[int, T]{i: x}\n\t\ts = []T{x}\n\t}\n\tr == Row[T]{V: x, N: n} && m == Map[int, T]{1: x} && s == []T{x}\n}\n\nfunc InLiteral[T](x T, n int) bool {\n\tlet f = func() Row[T] { Row[T]{V: x, N: n} }\n\tlet g = func() Map[int, T] { Map[int, T]{1: x} }\n\tlet h = func() []T { []T{x} }\n\tf() == Row[T]{V: x, N: n} && g() == Map[int, T]{1: x} && h() == []T{x}\n}\n\nfunc call0[R](f func() R) R { f() }\n\nfunc InTrailing[T](x T, n int) bool {\n\tlet r = call0() { Row[T]{V: x, N: n} }\n\tlet m = call0() { Map[int, T]{1: x} }\n\tlet s = call0() { []T{x} }\n\tr == Row[T]{V: x, N: n} && m == Map[int, T]{1: x} && s == []T{x}\n}\n\nfunc ViaMachine[T](x T, n int) bool {\n\tidx(initialOf(M)) == 0 && idx(run(M, []Ev{X})) == 1 && nones(M) == 3 && Row[T]{V: x, N: n} == Row[T]{V: x, N: n}\n}\n"
+
+func compileRangeStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node]) {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let rs = syntax.RangeStmtOf(tr, id)
+	let rx = unparenNode(tr, rs.X)
+	let mut isIntRange = false
+	let mut bindKind = uint8(0)
+	if syntax.KindOf(tr, rx) == syntax.KBinaryExpr {
+		let bx = syntax.BinaryExprOf(tr, rx)
+		if syntax.TokKind(p, bx.Op) == syntax.DotDot {
+			isIntRange = true
+			let mut boundT = LookupNodeType(*ctx, fb.File, rs.Value)
+			if boundT == TypeVoid {
+				boundT = ResolveExprType(prog, ctx, fb, bx.X, TypeInt)
+			}
+			CompileExprNode(prog, ctx, fb, bx.X, boundT, false)
+			CompileExprNode(prog, ctx, fb, bx.Y, boundT, false)
+			EmitOp(prog, OpRangeInit, uint8(0), boundT, uint32(0), uint32(0), fb.File, rx)
+		}
+	}
+	if !isIntRange {
+		let colT = ResolveExprType(prog, ctx, fb, rs.X, TypeVoid)
+		if seqRangeOver(colT, prog.Types) {
+			compileSeqRangeStmtNode(prog, ctx, fb, id, rs, colT)
+			return
+		}
+		CompileExprNode(prog, ctx, fb, rs.X, colT, false)
+		EmitOp(prog, OpRangeInit, uint8(1), colT, uint32(0), uint32(0), fb.File, rs.X)
+	}
+	let mut keySlot = uint32(0)
+	let mut hasKeySlot = false
+	let mut valSlot = uint32(0)
+	let mut hasValSlot = false
+	let hasKeyNode = isSomeOpt(rs.Key)
+	if hasKeyNode {
+		bindKind = uint8(2)
+		match dense.Unpack(rs.Key) {
+		case option.Some{Value: kn}:
+			if syntax.KindOf(tr, kn) == syntax.KIdent && textOfNameNode(p, kn) != "_" {
+				hasKeySlot = true
+				let kt = LookupNodeType(*ctx, fb.File, kn)
+				keySlot = AllocLocalSlot(fb, dense.OptOf(bind.PNodeOf(ctx.K.Ps, int(fb.File), kn)), kt, false)
+			}
+		case option.None:
+		}
+		if syntax.KindOf(tr, rs.Value) == syntax.KIdent && textOfNameNode(p, rs.Value) != "_" {
+			hasValSlot = true
+			let vt = LookupNodeType(*ctx, fb.File, rs.Value)
+			valSlot = AllocLocalSlot(fb, dense.OptOf(bind.PNodeOf(ctx.K.Ps, int(fb.File), rs.Value)), vt, false)
+		}
+	} else {
+		bindKind = uint8(1)
+		if syntax.KindOf(tr, rs.Value) == syntax.KIdent && textOfNameNode(p, rs.Value) != "_" {
+			hasValSlot = true
+			let vt = LookupNodeType(*ctx, fb.File, rs.Value)
+			valSlot = AllocLocalSlot(fb, dense.OptOf(bind.PNodeOf(ctx.K.Ps, int(fb.File), rs.Value)), vt, false)
+		}
+	}
+	fb.IterDepth = fb.IterDepth + uint32(1)
+	fb.Loops = fb.Loops.Append(LoopPatch{Breaks: []uint32{}, Continues: []uint32{}, IterDepth: fb.IterDepth, ScopeLocalLen: fb.SlotCount, IsSeq: false})
+	let loopPC = CurrentPC(*prog)
+	let nextJmp = EmitOp(prog, OpRangeNext, bindKind, uint32(0), uint32(0), uint32(0), fb.File, id)
+	if hasKeySlot {
+		EmitOp(prog, OpRebindCell, uint8(0), keySlot, uint32(0), uint32(0), fb.File, id)
+	}
+	if hasValSlot {
+		EmitOp(prog, OpRebindCell, uint8(0), valSlot, uint32(0), uint32(0), fb.File, id)
+	}
+	if bindKind == uint8(2) {
+		if hasValSlot {
+			EmitOp(prog, OpStoreLocal, uint8(0), valSlot, uint32(0), uint32(0), fb.File, id)
+		} else {
+			EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		}
+		if hasKeySlot {
+			EmitOp(prog, OpStoreLocal, uint8(0), keySlot, uint32(0), uint32(0), fb.File, id)
+		} else {
+			EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		}
+	} else {
+		if hasValSlot {
+			EmitOp(prog, OpStoreLocal, uint8(0), valSlot, uint32(0), uint32(0), fb.File, id)
+		} else {
+			EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		}
+	}
+	CompileBlockStmtNode(prog, ctx, fb, rs.Body, false, TypeVoid, false)
+	let lp = fb.Loops[fb.Loops.Len()-1]
+	for cJmp in lp.Continues {
+		PatchJumpTarget(prog, cJmp, loopPC)
+	}
+	let backJmp = EmitJumpOp(prog, OpJump, fb.File, id)
+	PatchJumpTarget(prog, backJmp, loopPC)
+	let exitPC = CurrentPC(*prog)
+	PatchJumpTarget(prog, nextJmp, exitPC)
+	for bJmp in lp.Breaks {
+		PatchJumpTarget(prog, bJmp, exitPC)
+	}
+	fb.Loops = fb.Loops[0 : fb.Loops.Len()-1]
+	fb.IterDepth = fb.IterDepth - uint32(1)
+}
+
+func compileBranchStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node]) {
+	let p = parsedAt(ctx, fb.File)
+	let bs = syntax.BranchStmtOf(p.Tree, id)
+	let tk = syntax.TokKind(p, bs.Tok)
+	if fb.Loops.Len() == 0 {
+		return
+	}
+	let lpIdx = fb.Loops.Len() - 1
+	let lp = fb.Loops[lpIdx]
+	releaseBranch(prog, fb, id)
+	if lp.IsSeq {
+		let keep = if tk == syntax.Break { uint32(0) } else { uint32(1) }
+		EmitOp(prog, OpBool, uint8(0), keep, uint32(0), uint32(0), fb.File, id)
+		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		return
+	}
+	if tk == syntax.Break {
+		if fb.IterDepth > uint32(0) && fb.IterDepth >= lp.IterDepth {
+			let extra = if lp.IterDepth > uint32(0) { uint32(1) } else { uint32(0) }
+			let totalPop = (fb.IterDepth - lp.IterDepth) + extra
+			if totalPop > uint32(0) {
+				EmitOp(prog, OpRangePop, uint8(0), uint32(0), totalPop, uint32(0), fb.File, id)
+			}
+		}
+		let j = EmitJumpOp(prog, OpJump, fb.File, id)
+		fb.Loops[lpIdx].Breaks = fb.Loops[lpIdx].Breaks.Append(j)
+		return
+	}
+	if tk == syntax.Continue {
+		if fb.IterDepth > lp.IterDepth {
+			EmitOp(prog, OpRangePop, uint8(0), uint32(0), fb.IterDepth-lp.IterDepth, uint32(0), fb.File, id)
+		}
+		let j = EmitJumpOp(prog, OpJump, fb.File, id)
+		fb.Loops[lpIdx].Continues = fb.Loops[lpIdx].Continues.Append(j)
+	}
+}
+
+// CompileSwitchStmtNode compiles a value match switch statement or expression.
+func CompileSwitchStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantsVal bool, wantType uint32, isTail bool) {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let sw = syntax.SwitchStmtOf(tr, id)
+	let tagT = ResolveExprType(prog, ctx, fb, sw.Tag, TypeVoid)
+	CompileExprNode(prog, ctx, fb, sw.Tag, tagT, false)
+	let tagSlot = AllocLocalSlot(fb, dense.NoID[store.PNode](), tagT, false)
+	EmitOp(prog, OpStoreLocal, uint8(0), tagSlot, uint32(0), uint32(0), fb.File, sw.Tag)
+	let mut endJmps = []uint32{}
+	let nClauses = syntax.Len(sw.Clauses)
+	let _ = isTail
+	for i in 0..nClauses {
+		let cNode = syntax.Item(tr, sw.Clauses, i)
+		if syntax.KindOf(tr, cNode) != syntax.KCaseClause {
+			continue
+		}
+		let cc = syntax.CaseClauseOf(tr, cNode)
+		let nExprs = syntax.Len(cc.List)
+		let mut isDefault = nExprs == 0
+		if nExprs == 1 {
+			let first = syntax.Item(tr, cc.List, 0)
+			if syntax.KindOf(tr, first) == syntax.KIdent && textOfNameNode(p, first) == "_" {
+				isDefault = true
+			}
+		}
+		if isDefault {
+			CompileStmtList(prog, ctx, fb, cc.Body, wantsVal, wantType)
+			endJmps = endJmps.Append(EmitJumpOp(prog, OpJump, fb.File, cNode))
+			continue
+		}
+		let mut hitJmps = []uint32{}
+		for j in 0..nExprs {
+			let patExpr = syntax.Item(tr, cc.List, j)
+			if syntax.KindOf(tr, patExpr) == syntax.KIdent && textOfNameNode(p, patExpr) == "_" {
+				hitJmps = hitJmps.Append(EmitJumpOp(prog, OpJump, fb.File, patExpr))
+				break
+			}
+			EmitOp(prog, OpLoadLocal, uint8(0), tagSlot, uint32(0), uint32(0), fb.File, patExpr)
+			CompileExprNode(prog, ctx, fb, patExpr, tagT, false)
+			EmitOp(prog, OpBinary, syntax.Eql, TypeBool, uint32(0), uint32(0), fb.File, patExpr)
+			hitJmps = hitJmps.Append(EmitJumpOp(prog, OpJumpIfTrue, fb.File, patExpr))
+		}
+		let nextClauseJmp = EmitJumpOp(prog, OpJump, fb.File, cNode)
+		let armPC = CurrentPC(*prog)
+		for hj in hitJmps {
+			PatchJumpTarget(prog, hj, armPC)
+		}
+		CompileStmtList(prog, ctx, fb, cc.Body, wantsVal, wantType)
+		endJmps = endJmps.Append(EmitJumpOp(prog, OpJump, fb.File, cNode))
+		PatchJumpTarget(prog, nextClauseJmp, CurrentPC(*prog))
+	}
+	if wantsVal {
+		EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	}
+	let endPC = CurrentPC(*prog)
+	for ej in endJmps {
+		PatchJumpTarget(prog, ej, endPC)
+	}
+}
+
+// CompileTypeSwitchStmtNode compiles a union/pattern match statement or expression.
+func CompileTypeSwitchStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantsVal bool, wantType uint32, isTail bool) {
+	let tr = parsedAt(ctx, fb.File).Tree
+	let sw = syntax.TypeSwitchStmtOf(tr, id)
+	let subjT = ResolveExprType(prog, ctx, fb, sw.Subject, TypeVoid)
+	CompileExprNode(prog, ctx, fb, sw.Subject, subjT, false)
+	let mut endJmps = []uint32{}
+	let nClauses = syntax.Len(sw.Clauses)
+	let _ = isTail
+	for i in 0..nClauses {
+		let cNode = syntax.Item(tr, sw.Clauses, i)
+		if syntax.KindOf(tr, cNode) != syntax.KCaseClause {
+			continue
+		}
+		let cc = syntax.CaseClauseOf(tr, cNode)
+		let patIdx = CompilePatternList(prog, ctx, fb, cc.List, subjT)
+		compileStmtBindPattern(prog, fb, patIdx, cNode)
+		EmitOp(prog, OpMatchPat, uint8(0), patIdx, uint32(0), uint32(0), fb.File, cNode)
+		let missJmp = EmitJumpOp(prog, OpJumpIfFalse, fb.File, cNode)
+		EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, cNode)
+		CompileStmtList(prog, ctx, fb, cc.Body, wantsVal, wantType)
+		endJmps = endJmps.Append(EmitJumpOp(prog, OpJump, fb.File, cNode))
+		PatchJumpTarget(prog, missJmp, CurrentPC(*prog))
+	}
+	EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	let msgIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, "match failed: no matching case"))
+	EmitOp(prog, OpConst, uint8(0), msgIdx, uint32(0), uint32(0), fb.File, id)
+	EmitOp(prog, OpDie, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+	let endPC = CurrentPC(*prog)
+	for ej in endJmps {
+		PatchJumpTarget(prog, ej, endPC)
+	}
+}
+
+func appendPatNode(prog mut Program, node PatNode) uint32 {
+	let idx = uint32(prog.Pats.Len())
+	prog.Pats = prog.Pats.Append(node)
+	idx
+}
+
+// CompilePatternList compiles a comma-separated pattern list into a single Or PatNode index.
+func CompilePatternList(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, list syntax.List, subjT uint32) uint32 {
+	let tr = parsedAt(ctx, fb.File).Tree
+	let n = syntax.Len(list)
+	if n == 0 {
+		noteKind(prog, ctx.PkgIdx, patternBase+int(PatWild))
+		return appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
+	}
+	if n == 1 {
+		return CompilePatternNode(prog, ctx, fb, syntax.Item(tr, list, 0), subjT)
+	}
+	let mut children = []uint32{}
+	let mut shared = Map[string, uint32]{}
+	for i in 0..n {
+		let c = CompilePatternNode(prog, ctx, fb, syntax.Item(tr, list, i), subjT)
+		shareAltBinders(prog, fb, c, &shared)
+		children = children.Append(c)
+	}
+	let cStart = uint32(prog.PatChildren.Len())
+	for c in children { prog.PatChildren = prog.PatChildren.Append(c) }
+	noteKind(prog, ctx.PkgIdx, patternBase+int(PatOr))
+	appendPatNode(prog, PatNode{Kind: PatOr, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: cStart, ChildCount: uint32(children.Len()), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
+}
+
+// A field pattern binds what the field read gives (wf10, 2026-12-01: a
+// positional field pattern bound nothing, and the second alternative of
+// `case A{n}, B{n}` bound a slot the arm never read, so both read 0): for
+// a union of two records of 1 to 3 int fields, matching the second
+// variant by a positional or keyed pattern, alone or after an alternative,
+// binds field k to the value b.Fk reads.
+law FieldPatternBindsTheFieldRead(fields uint8, k uint8, keyed bool, alt bool, x int16) {
+	let n = 1 + int(fields%uint8(3))
+	let at = int(k) % n
+	let mut decl = []string{}
+	let mut lit = []string{}
+	let mut pat = []string{}
+	for i in 0..n {
+		decl = decl.Append("F\(i) int")
+		lit = lit.Append("F\(i): \(int(x) + i)")
+		let binder = if i == at { "v" } else { "_" }
+		pat = pat.Append(if keyed { "F\(i): \(binder)" } else { binder })
+	}
+	let fs = strings.Join(decl, ", ")
+	let ps = strings.Join(pat, ", ")
+	let arm = if alt { "case A{\(ps)}, B{\(ps)}:" } else { "case A{\(ps)}:\n\t\t-1\n\tcase B{\(ps)}:" }
+	let src = "type W = A{\(fs)} | B{\(fs)}\n\nfunc get(w W) int {\n\tmatch w {\n\t\(arm)\n\t\tv\n\t}\n}\n\ntest Binds {\n\tlet b = B{\(strings.Join(lit, ", "))}\n\tassert get(b) == b.F\(at)\n}\n"
+	let lines = verdictLinesOf(src)
+	lines.Len() == 1 && lines[0] == "ok Binds"
+}
+
+// The smallest repro of the one-field variant pattern binding 0 (wf10
+// RSI-MUT-SLICE-AND-PATTERNS repros/one-field-positional).
+test OneFieldVariantPatternsBindTheField {
+	let src = "type Wide = Small{N int} | Big{N int}\n\nfunc two(w Wide) int {\n\tmatch w {\n\tcase Small{n}:\n\t\tn\n\tcase Big{n}:\n\t\tn\n\t}\n}\n\nfunc keyed(w Wide) int {\n\tmatch w {\n\tcase Small{N: n}, Big{N: n}:\n\t\tn\n\t}\n}\n\ntest Two {\n\tassert two(Big{2}) == 2\n}\n\ntest Keyed {\n\tassert keyed(Big{2}) == 2\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 2
+	assert lines[0] == "ok Two"
+	assert lines[1] == "ok Keyed"
+}
+
+// shareAltBinders gives each name pattern idx binds the slot the first
+// alternative gave that name, so the arm's body reads the name from one
+// slot whichever alternative matched.
+func shareAltBinders(prog mut Program, fb mut FnBuilder, idx uint32, shared mut Map[string, uint32]) {
+	let pat = prog.Pats[int(idx)]
+	if (pat.Kind == PatBind || pat.Kind == PatAs) && pat.Binds != "" {
+		match (*shared).Get(pat.Binds) {
+		case option.Some{s}:
+			if s != pat.Slot {
+				for k, v in fb.LocalByDef {
+					if v == pat.Slot {
+						fb.LocalByDef[k] = s
+					}
+				}
+				prog.Pats[int(idx)].Slot = s
+			}
+		case option.None:
+			(*shared)[pat.Binds] = pat.Slot
+		}
+	}
+	if pat.Kind == PatAs {
+		shareAltBinders(prog, fb, pat.ChildStart, shared)
+	}
+	if pat.Kind == PatOr || pat.Kind == PatTuple {
+		for i in 0..int(pat.ChildCount) {
+			shareAltBinders(prog, fb, prog.PatChildren[int(pat.ChildStart)+i], shared)
+		}
+	}
+	if pat.Kind == PatRecord {
+		for i in 0..int(pat.FieldCount) {
+			shareAltBinders(prog, fb, prog.PatFields[int(pat.FieldStart)+i].PatIdx, shared)
+		}
+	}
+}
+
+func compilePatternConstVal(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], subjT uint32) (uint32, bool) {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let kd = syntax.KindOf(tr, id)
+	if kd == syntax.KParenExpr {
+		return compilePatternConstVal(prog, ctx, fb, syntax.ParenExprOf(tr, id).X, subjT)
+	}
+	if kd == syntax.KBasicLit {
+		let bl = syntax.BasicLitOf(tr, id)
+		let tk = syntax.TokKind(p, bl.Tok)
+		let raw = syntax.TokText(p, bl.Tok)
+		let targetT = if subjT != TypeVoid { subjT } else { ResolveExprType(prog, ctx, fb, id, TypeVoid) }
+		if tk == syntax.Int {
+			let (bits, _) = ParseIntLiteral(raw)
+			return (AddConst(prog, MakeIntVal(prog.Types, targetT, bits)), true)
+		}
+		if tk == syntax.Float {
+			let f = strconv.ParseFloat(raw) catch {
+			case _:
+				0.0
+			}
+			return (AddConst(prog, MakeFloatVal(prog.Types, targetT, f)), true)
+		}
+		if tk == syntax.Rune {
+			let uq = strconv.Unquote(raw) catch {
+			case _:
+				raw
+			}
+			let r = if uq.Len() > 0 { utf8.DecodeRuneInString(uq).Rune } else { rune(0) }
+			let rt = if targetT == TypeVoid { TypeInt32 } else { targetT }
+			return (AddConst(prog, MakeIntVal(prog.Types, rt, uint64(int64(r)))), true)
+		}
+		if tk == syntax.String {
+			let uq = strconv.Unquote(raw) catch {
+			case _:
+				raw
+			}
+			return (AddConst(prog, AllocStrVal(&prog.Arena, TypeString, uq)), true)
+		}
+	}
+	if kd == syntax.KUnaryExpr {
+		let u = syntax.UnaryExprOf(tr, id)
+		if syntax.TokKind(p, u.Op) == syntax.Sub {
+			let (innerC, ok) = compilePatternConstVal(prog, ctx, fb, u.X, subjT)
+			if ok {
+				let (neg, err) = EvalUnary(prog.Types, prog.Arena, syntax.Sub, prog.Consts[int(innerC)])
+				if err == "" {
+					return (AddConst(prog, neg), true)
+				}
+			}
+		}
+	}
+	if kd == syntax.KIdent {
+		let nm = textOfNameNode(p, id)
+		if nm == "true" { return (AddConst(prog, BoolVal(TypeBool, true)), true) }
+		if nm == "false" { return (AddConst(prog, BoolVal(TypeBool, false)), true) }
+	}
+	(uint32(0), false)
+}
+
+func resolvePatternTypeNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], subjT uint32) (uint32, string, uint32) {
+	let p = parsedAt(ctx, fb.File)
+	let mut ty = ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, id)
+	let tr = p.Tree
+	let ux = unparenNode(tr, id)
+	let mut bare = ""
+	let mut pkg = ctx.PkgIdx
+	if syntax.KindOf(tr, ux) == syntax.KIdent {
+		bare = textOfNameNode(p, ux)
+		match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(fb.File), ux)) {
+		case bind.Imported as im:
+			pkg = resolveImportPkgIndex(*ctx, im.Ref.Import)
+		case bind.Outside:
+			if bare == "Some" || bare == "None" {
+				pkg = match ctx.PkgMap.Get("option") {
+				case option.Some{Value: pi}:
+					pi
+				case option.None:
+					uint32(0)
+				}
+			} else {
+				pkg = aliasedPatternPkg(*prog, *ctx, fb.File, ux, ty, pkg)
+			}
+		case _:
+		}
+	} else if syntax.KindOf(tr, ux) == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(tr, ux)
+		bare = textOfNameNode(p, se.Sel)
+		let (isPkg, pNum, _) = isImportNamespaceExpr(*ctx, fb.File, se.X)
+		if isPkg { pkg = pNum }
+	} else if syntax.KindOf(tr, ux) == syntax.KIndexExpr {
+		let ie = syntax.IndexExprOf(tr, ux)
+		if syntax.KindOf(tr, ie.X) == syntax.KIdent {
+			bare = textOfNameNode(p, ie.X)
+			pkg = aliasedPatternPkg(*prog, *ctx, fb.File, ie.X, ty, pkg)
+		} else if syntax.KindOf(tr, ie.X) == syntax.KSelectorExpr {
+			let se = syntax.SelectorExprOf(tr, ie.X)
+			bare = textOfNameNode(p, se.Sel)
+			let (isPkg, pNum, _) = isImportNamespaceExpr(*ctx, fb.File, se.X)
+			if isPkg { pkg = pNum }
+		}
+	}
+	if bare != "" && subjT != TypeVoid {
+		if ty == TypeVoid || prog.Types.Name[int(ty)] == bare {
+			let refined = instantiateWithWant(prog, pkg, bare, ty, subjT)
+			if refined != TypeVoid {
+				ty = refined
+			}
+		}
+	}
+	(ty, bare, pkg)
+}
+
+// aliasedPatternPkg is the package a pattern's type head names: a head
+// no declaration of the package binds (an "ergo:alias" stub, as std/
+// machines' Stay, declares nothing) names the prelude type ty resolved
+// to, so its variant is matched in ty's package, not in the stub's; any
+// other head keeps pkg.
+func aliasedPatternPkg(prog Program, ctx CompileUnitCtx, file uint32, head dense.ID[syntax.Node], ty uint32, pkg uint32) uint32 {
+	if ty == TypeVoid || int(ty) >= prog.Types.Pkg.Len() {
+		let p = ctx.K.Parsed[int(file)]
+		let nm = textOfNameNode(p, head)
+		if nm != "" {
+			for fr in ctx.K.Foreign {
+				if fr.Qual == "-" && fr.Name == nm {
+					match ctx.PkgMap.Get(fr.Path) {
+					case option.Some{Value: pi}:
+						return pi
+					case option.None:
+						return uint32(0)
+					}
+				}
+			}
+		}
+		return pkg
+	}
+	match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(file), head)) {
+	case bind.Outside:
+		prog.Types.Pkg[int(ty)]
+	case _:
+		pkg
+	}
+}
+
+func isPatternTypeRef(ctx CompileUnitCtx, file uint32, id dense.ID[syntax.Node]) bool {
+	let p = ctx.K.Parsed[int(file)]
+	let tr = p.Tree
+	let kd = syntax.KindOf(tr, id)
+	if kd == syntax.KSelectorExpr || kd == syntax.KIndexExpr {
+		return true
+	}
+	if kd != syntax.KIdent {
+		return false
+	}
+	let nm = textOfNameNode(p, id)
+	if nm == "_" || nm == "true" || nm == "false" {
+		return false
+	}
+	if BasicFromName(nm) != TypeVoid || nm == "Some" || nm == "None" || nm == "Unsatisfied" || nm == "NoMatch" {
+		return true
+	}
+	let pn = bind.PNodeOf(ctx.K.Ps, int(file), id)
+	let defKind = bind.DefOf(ctx.K.U, pn)
+	match defKind {
+	case bind.Local:
+		return false
+	case _:
+	}
+	match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, pn) {
+	case bind.Declared as d:
+		if store.KindOfName(ctx.S, nm) == 3 {
+			return true
+		}
+		let (uf, urow) = bind.RowOf(ctx.K.Ps, d.At)
+		let q = ctx.K.Parsed[uf]
+		let uNode = syntax.NodeAt(q.Tree, urow)
+		let _ = uNode
+		return dense.Index(d.At) != dense.Index(pn) && store.KindOfName(ctx.S, nm) == 3
+	case bind.Outside:
+		// A name no declaration binds that the prelude's tables hold is
+		// the prelude's type (an "ergo:alias" stub's Ignore), never a
+		// binder.
+		for fr in ctx.K.Foreign {
+			if fr.Qual == "-" && fr.Name == nm {
+				return true
+			}
+		}
+	case _:
+	}
+	false
+}
+
+// CompilePatternNode compiles one pattern AST node into the Program.Pats pool.
+func CompilePatternNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], subjT uint32) uint32 {
+	let idx = compilePatternNodeBody(prog, ctx, fb, id, subjT)
+	if int(idx) < prog.Pats.Len() {
+		noteKind(prog, ctx.PkgIdx, patternBase+int(prog.Pats[int(idx)].Kind))
+	}
+	idx
+}
+
+func compilePatternNodeBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], subjT uint32) uint32 {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	let kd = syntax.KindOf(tr, id)
+	if kd == syntax.KParenExpr {
+		return CompilePatternNode(prog, ctx, fb, syntax.ParenExprOf(tr, id).X, subjT)
+	}
+	if kd == syntax.KOrPattern {
+		let op = syntax.OrPatternOf(tr, id)
+		return CompilePatternList(prog, ctx, fb, op.Alts, subjT)
+	}
+	if kd == syntax.KAsPattern {
+		let ap = syntax.AsPatternOf(tr, id)
+		let subPat = CompilePatternNode(prog, ctx, fb, ap.X, subjT)
+		let nm = textOfNameNode(p, ap.Name)
+		if nm == "_" {
+			return subPat
+		}
+		let vt = if LookupNodeType(*ctx, fb.File, ap.Name) != TypeVoid {
+			LookupNodeType(*ctx, fb.File, ap.Name)
+		} else if prog.Pats[int(subPat)].TypeIdx != TypeVoid {
+			prog.Pats[int(subPat)].TypeIdx
+		} else {
+			subjT
+		}
+		let slot = AllocLocalSlot(fb, dense.OptOf(bind.PNodeOf(ctx.K.Ps, int(fb.File), ap.Name)), vt, false)
+		return appendPatNode(prog, PatNode{Kind: PatAs, TypeIdx: vt, ConstIdx: uint32(0), Slot: slot, ChildStart: subPat, ChildCount: uint32(1), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: nm})
+	}
+	if kd == syntax.KTupleExpr {
+		let te = syntax.TupleExprOf(tr, id)
+		let n = syntax.Len(te.Elts)
+		let u = UnwrapType(prog.Types, subjT)
+		let mut cs = []uint32{}
+		for i in 0..n {
+			let et = if subjT != TypeVoid && int(u) < prog.Types.Kind.Len() && prog.Types.Kind[int(u)] == KindTuple && i < int(prog.Types.Count[int(u)]) {
+				prog.Types.FieldType[int(prog.Types.Aux[int(u)])+i]
+			} else {
+				TypeVoid
+			}
+			cs = cs.Append(CompilePatternNode(prog, ctx, fb, syntax.Item(tr, te.Elts, i), et))
+		}
+		let cStart = uint32(prog.PatChildren.Len())
+		for c in cs { prog.PatChildren = prog.PatChildren.Append(c) }
+		return appendPatNode(prog, PatNode{Kind: PatTuple, TypeIdx: subjT, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: cStart, ChildCount: uint32(n), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
+	}
+	if kd == syntax.KCompositeLit {
+		let cl = syntax.CompositeLitOf(tr, id)
+		let mut recT = TypeVoid
+		let mut bare = ""
+		let mut pkg = ctx.PkgIdx
+		match dense.Unpack(cl.Type) {
+		case option.Some{Value: tn}:
+			let (rt, bn, pk) = resolvePatternTypeNode(prog, ctx, fb, tn, subjT)
+			recT = rt
+			bare = bn
+			pkg = pk
+		case option.None:
+			recT = subjT
+		}
+		let mut fields = []PatField{}
+		for i in 0..syntax.Len(cl.Elts) {
+			let el = syntax.Item(tr, cl.Elts, i)
+			if syntax.KindOf(tr, el) == syntax.KKeyValueExpr {
+				let kv = syntax.KeyValueExprOf(tr, el)
+				let fnm = textOfNameNode(p, kv.Key)
+				let fi = if recT != TypeVoid { FieldIndexByName(prog.Types, recT, fnm) } else { -1 }
+				let ft = if fi >= 0 {
+					let ru = UnwrapType(prog.Types, recT)
+					prog.Types.FieldType[int(prog.Types.Aux[int(ru)])+fi]
+				} else {
+					TypeVoid
+				}
+				let fPat = CompilePatternNode(prog, ctx, fb, kv.Value, ft)
+				fields = fields.Append(PatField{Name: fnm, FieldIdx: if fi >= 0 { uint32(fi) } else { uint32(0xffffffff) }, PatIdx: fPat})
+			} else {
+				let ru = UnwrapType(prog.Types, recT)
+				let known = recT != TypeVoid && int(ru) < prog.Types.Kind.Len() && i < int(prog.Types.Count[int(ru)])
+				let ft = if known { prog.Types.FieldType[int(prog.Types.Aux[int(ru)])+i] } else { TypeVoid }
+				let fnm = if known { prog.Types.FieldName[int(prog.Types.Aux[int(ru)])+i] } else { "" }
+				let fPat = CompilePatternNode(prog, ctx, fb, el, ft)
+				fields = fields.Append(PatField{Name: fnm, FieldIdx: uint32(i), PatIdx: fPat})
+			}
+		}
+		let fStart = uint32(prog.PatFields.Len())
+		for pf in fields { prog.PatFields = prog.PatFields.Append(pf) }
+		return appendPatNode(prog, PatNode{Kind: PatRecord, TypeIdx: recT, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: fStart, FieldCount: uint32(fields.Len()), PkgIdx: pkg, BareName: bare, Binds: ""})
+	}
+	let (cIdx, isConstVal) = compilePatternConstVal(prog, ctx, fb, id, subjT)
+	if isConstVal {
+		return appendPatNode(prog, PatNode{Kind: PatConst, TypeIdx: subjT, ConstIdx: cIdx, Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
+	}
+	if kd == syntax.KIdent && textOfNameNode(p, id) == "_" {
+		return appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
+	}
+	if isPatternTypeRef(*ctx, fb.File, id) {
+		let (pt, bare, pkg) = resolvePatternTypeNode(prog, ctx, fb, id, subjT)
+		return appendPatNode(prog, PatNode{Kind: PatType, TypeIdx: pt, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: pkg, BareName: bare, Binds: ""})
+	}
+	if kd == syntax.KIdent {
+		let bt = if LookupNodeType(*ctx, fb.File, id) != TypeVoid { LookupNodeType(*ctx, fb.File, id) } else { subjT }
+		let slot = AllocLocalSlot(fb, dense.OptOf(bind.PNodeOf(ctx.K.Ps, int(fb.File), id)), bt, false)
+		return appendPatNode(prog, PatNode{Kind: PatBind, TypeIdx: bt, ConstIdx: uint32(0), Slot: slot, ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: textOfNameNode(p, id)})
+	}
+	appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
+}
+// SeqRangeRecognizesASeqFunction: a for-in over a function type (a Seq
+// function taking a yield func) compiles as a call with a yield closure,
+// not as the VM's slice iterator, which read length 0 and ran no body for
+// std/collections' SeqThenStops (law refuted at collections.ergo:245).
+// Mutant: eval-seq-range-reads-no-values.
+law SeqRangeRecognizesASeqFunction() {
+	let mut tp = NewTypePool()
+	let yieldT = InternFunc(&tp, []uint32{TypeInt}, TypeBool, TypeVoid)
+	let seqT = InternFunc(&tp, []uint32{yieldT}, TypeVoid, TypeVoid)
+	let sliceT = InternSlice(&tp, TypeInt)
+	seqRangeOver(seqT, tp) && seqRangeOver(yieldT, tp) && !seqRangeOver(sliceT, tp) && !seqRangeOver(TypeInt, tp)
+}
+
+// compileStmtWithContext compiles `with context { K: p, … } { body }`
+// (parsed as the call `with(…) { body }`, syntax.parseWith) when fun is the
+// `with` keyword, and reports whether it did. As stage 0's withExpr: each
+// operand's providers are built in order, seeing the bindings outside it
+// (an inline context's entries are lexical), then bound, innermost first,
+// for the operands after it and the block; the block's value is the
+// with's. Each provider moves into a cell (OpIntoCell) the binding and
+// every operation call share. The block's end unbinds them (OpCtxPop); a
+// return, a failure and a defect unbind them in the VM (vm.ergo, vmCtx).
+// An operand of type Context[R] (scope.InForce's value) binds the
+// providers it holds (inforce.ergo). A form this does not lower (a named
+// context, an entry without a provider or with replace, a break out of
+// the block) is a refusal naming it, never a guess.
+func compileStmtWithContext(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], fun dense.ID[syntax.Node], wantType uint32) bool {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	if syntax.KindOf(tr, fun) != syntax.KIdent || textOfNameNode(p, fun) != "with" {
+		return false
+	}
+	let ce = syntax.CallExprOf(tr, id)
+	let body = match dense.Unpack(ce.Trailing) {
+	case option.Some{Value: b}:
+		b
+	case option.None:
+		return false
+	}
+	let vals = inforceValueOperands(prog, ctx, fb, ce)
+	let why = compileStmtWithRefusal(p, ce, vals)
+	if why != "" {
+		let s = AllocStrVal(&prog.Arena, TypeString, why).Aux
+		EmitOp(prog, OpCtxPush, uint8(1), uint32(0), s, uint32(0), fb.File, id)
+		EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+		return true
+	}
+	let mut counts = []int{}
+	for ai in 0..syntax.Len(ce.Args) {
+		let arg = unparenNode(tr, syntax.Item(tr, ce.Args, ai))
+		if vals[ai] {
+			CompileExprNode(prog, ctx, fb, arg, TypeVoid, false)
+			EmitOp(prog, OpCtxPush, uint8(2), uint32(0), uint32(0), uint32(0), fb.File, arg)
+			counts = counts.Append(0 - 1)
+			continue
+		}
+		let cb = syntax.ContextBodyOf(tr, syntax.ContextLitOf(tr, arg).Body)
+		let mut keys = []uint32{}
+		for ei in 0..syntax.Len(cb.Entries) {
+			let ent = syntax.ContextEntryOf(tr, syntax.Item(tr, cb.Entries, ei))
+			let mut names = []dense.ID[syntax.Node]{ent.Key}
+			for ki in 0..syntax.Len(ent.Keys) {
+				names = names.Append(syntax.Item(tr, ent.Keys, ki))
+			}
+			match dense.Unpack(ent.Value) {
+			case option.Some{Value: v}:
+				CompileExprNode(prog, ctx, fb, v, TypeVoid, false)
+			case option.None:
+			}
+			// Cells what no Conv row names: an entry of several keys
+			// (typer.ergo's contextEntry notes one key only), whose one
+			// provider every key's binding shares; a celled value passes.
+			EmitOp(prog, OpIntoCell, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
+			for ni, nm in names {
+				if ni+1 < names.Len() {
+					EmitOp(prog, OpDup, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, nm)
+				}
+				keys = keys.Append(ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, nm))
+			}
+		}
+		let mut k = keys.Len()
+		for k > 0 {
+			k = k - 1
+			EmitOp(prog, OpCtxPush, uint8(0), keys[k], uint32(0), uint32(0), fb.File, arg)
+		}
+		counts = counts.Append(keys.Len())
+	}
+	CompileBlockStmtNode(prog, ctx, fb, body, true, wantType, false)
+	inforceEmitUnbinds(prog, *fb, counts, id)
+	true
+}
+
+// compileStmtWithRefusal is why the evaluator does not lower the with ce,
+// or "" when it does: every operand a Context value (vals) or an inline
+// context literal whose entries each bind names to a provider, and no
+// break or continue leaving the block.
+func compileStmtWithRefusal(p syntax.Parsed, ce syntax.CallExpr, vals []bool) string {
+	let tr = p.Tree
+	if syntax.Len(ce.Args) == 0 {
+		return "a with without a context"
+	}
+	for ai in 0..syntax.Len(ce.Args) {
+		let arg = unparenNode(tr, syntax.Item(tr, ce.Args, ai))
+		if vals[ai] {
+			continue
+		}
+		if syntax.KindOf(tr, arg) != syntax.KContextLit {
+			return "a named context or a Context value"
+		}
+		let cb = syntax.ContextBodyOf(tr, syntax.ContextLitOf(tr, arg).Body)
+		for ei in 0..syntax.Len(cb.Entries) {
+			let ent = syntax.ContextEntryOf(tr, syntax.Item(tr, cb.Entries, ei))
+			if ent.Replace >= 0 || dense.Unpack(ent.Value) == option.None {
+				return "a context entry without a provider or with replace"
+			}
+		}
+	}
+	match dense.Unpack(ce.Trailing) {
+	case option.Some{Value: b}:
+		if compileStmtBranchLeaves(tr, b) {
+			return "a break or continue out of a with block"
+		}
+	case option.None:
+	}
+	""
+}
+
+// compileStmtBranchLeaves reports whether a break or continue under n
+// leaves it: one not inside a loop or a function literal under n.
+func compileStmtBranchLeaves(tr syntax.Tree, n dense.ID[syntax.Node]) bool {
+	let k = syntax.KindOf(tr, n)
+	if k == syntax.KBranchStmt {
+		return true
+	}
+	if k == syntax.KForStmt || k == syntax.KRangeStmt || k == syntax.KFuncLit {
+		return false
+	}
+	for c in syntax.Children(tr, n, []uint32{}) {
+		if c != uint32(0) && compileStmtBranchLeaves(tr, syntax.NodeAt(tr, int(c))) {
+			return true
+		}
+	}
+	false
+}
+
+// compileStmtOpCall compiles `Op.Name(args)`, an operation called by its
+// operation type's name (gen's Draws.Begin(label)), when fun is that
+// selector, and reports whether it did: the arguments, then OpCtxCall on
+// the provider the innermost with binds for Op.
+func compileStmtOpCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], fun dense.ID[syntax.Node], targRun uint32) bool {
+	let p = parsedAt(ctx, fb.File)
+	let tr = p.Tree
+	if syntax.KindOf(tr, fun) != syntax.KSelectorExpr {
+		return false
+	}
+	let se = syntax.SelectorExprOf(tr, fun)
+	let x = unparenNode(tr, se.X)
+	if !isTypeConversionTarget(*prog, *ctx, *fb, x) {
+		return false
+	}
+	let opT = ResolveSyntaxTypeNode(prog, ctx, fb, fb.File, x)
+	if int(opT) >= prog.Types.Kind.Len() || prog.Types.Kind[int(opT)] != KindOp {
+		return false
+	}
+	let ce = syntax.CallExprOf(tr, id)
+	let argN = syntax.Len(ce.Args)
+	for i in 0..argN {
+		CompileExprNode(prog, ctx, fb, syntax.Item(tr, ce.Args, i), TypeVoid, false)
+	}
+	let m = AllocStrVal(&prog.Arena, TypeString, textOfNameNode(p, se.Sel)).Aux
+	EmitOp(prog, OpCtxCall, uint8(argN), opT, m, targRun, fb.File, id)
+	true
+}
+
+// compileStmtReturnFact is the static fact OpReturnVal carries for a
+// return statement in a generic function: the checked type st of the
+// returned value is in the fails row and not the result type (a failure),
+// or the reverse (a value), as the Go route decides (check.returnedErrorRow,
+// lower's isFailure). A type parameter of the row matches no value at run
+// time, and at T == E both do; the fact settles "return e" of an E there.
+func compileStmtReturnFact(tp TypePool, st uint32, failsT uint32, retT uint32) uint8 {
+	if failsT == TypeVoid || st == TypeVoid || int(st) >= tp.Kind.Len() {
+		return vmReturnFactNone
+	}
+	if !compileStmtHasParam(tp, failsT) && !compileStmtHasParam(tp, retT) {
+		return vmReturnFactNone
+	}
+	let inFails = MatchesType(tp, st, failsT)
+	let inRet = MatchesType(tp, st, retT)
+	if inFails && !inRet {
+		return vmReturnFactFailure
+	}
+	if inRet && !inFails {
+		return vmReturnFactValue
+	}
+	vmReturnFactNone
+}
+
+// compileStmtHasParam reports a type parameter, or a union with one among
+// its members.
+func compileStmtHasParam(tp TypePool, t uint32) bool {
+	if int(t) >= tp.Kind.Len() {
+		return false
+	}
+	if tp.Kind[int(t)] == KindParam {
+		return true
+	}
+	if tp.Kind[int(t)] == KindUnion {
+		let start = int(tp.Aux[int(t)])
+		for i in 0..int(tp.Count[int(t)]) {
+			if tp.Kind[int(tp.FieldType[start+i])] == KindParam {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// compileStmtWithSrc is the operation types and providers the with laws
+// share: Num with the provider fixed, Tag with named, both provides both.
+let compileStmtWithSrc = "type Num {\n\tGet() int,\n}\n\ntype Tag {\n\tName() string,\n}\n\ntype fixed { n int } implements Num\n\nfunc Get(f fixed) int { f.n }\n\ntype named { s string } implements Tag\n\nfunc Name(t named) string { t.s }\n\ntype both { n int, s string } implements Num, Tag\n\nfunc Get(b both) int { b.n }\n\nfunc Name(b both) string { b.s }\n\ntype Bad {}\n\nfunc read() int needs Num { Num.Get() }\n\n"
+
+// WithInnermostBindingWins: an operation called by its type's name in a
+// with block calls the provider the innermost with binds, and once an
+// inner block ends, the outer one's again (stage 0's withExpr restores
+// fr.caps; its run of this program gives the same line).
+// Mutant: eval-with-block-end-keeps-its-bindings.
+law WithInnermostBindingWins(a uint8, b uint8) {
+	let x = int(a)%50 + 1
+	let y = int(b)%50 + 60
+	let src = compileStmtWithSrc + "test T {\n\tlet r = with context { Num: fixed{n: \(x)} } {\n\t\tlet p = Num.Get()\n\t\tlet q = with context { Num: fixed{n: \(y)} } { Num.Get() }\n\t\tp * 10000 + q * 100 + Num.Get()\n\t}\n\tassert r == \(x*10000 + y*100 + x)\n}\n"
+	verdictLinesOf(src) == []string{"ok T"}
+}
+
+// WithBindsForEveryCallInTheBlock: a function the block calls, and a
+// function literal it calls, made under another binding, run with the
+// caller's bindings (stage 0: callee.caps = fr.caps, and callerCaps for a
+// literal, whose type names each capability its body uses).
+// Mutant: eval-with-callee-starts-unbound.
+law WithBindsForEveryCallInTheBlock(a uint8, b uint8) {
+	let x = int(a)%9 + 1
+	let y = int(b)%9 + 1
+	let src = compileStmtWithSrc + "test T {\n\tlet r = with context { Num: fixed{n: \(x)} } {\n\t\tlet f = func() int { Num.Get() }\n\t\twith context { Num: fixed{n: \(y)} } { read() * 10 + f() }\n\t}\n\tassert r == \(y * 11)\n}\n"
+	verdictLinesOf(src) == []string{"ok T"}
+}
+
+// WithEndsAtAReturnOrAFailureLeavingItsFunction: a return and a failure
+// out of a with block in a called function leave the caller's binding in
+// force (stage 0 restores fr.caps on every exit of withExpr).
+// Mutant: eval-with-frame-exit-keeps-its-bindings.
+law WithEndsAtAReturnOrAFailureLeavingItsFunction(a uint8, fail bool) {
+	let x = int(a)%50 + 1
+	let leave = if fail { "return Bad" } else { "return 0" }
+	let src = compileStmtWithSrc + "func out() int fails Bad needs Num {\n\twith context { Num: fixed{n: 99} } {\n\t\tif Num.Get() > 0 {\n\t\t\t" + leave + "\n\t\t}\n\t}\n\tNum.Get()\n}\n\ntest T {\n\tlet r = with context { Num: fixed{n: \(x)} } {\n\t\tlet _ = out() catch {\n\t\tcase Bad:\n\t\t\t0\n\t\t}\n\t\tNum.Get()\n\t}\n\tassert r == \(x)\n}\n"
+	verdictLinesOf(src) == []string{"ok T"}
+}
+
+// WithEndsAtAFailureItsFunctionCatches: a failure out of a with block
+// that a catch of the same function takes leaves the binding outside the
+// block in force in the catch's arm and after it.
+// Mutant: eval-with-catch-keeps-the-blocks-bindings.
+law WithEndsAtAFailureItsFunctionCatches(a uint8) {
+	let x = int(a)%50 + 1
+	let src = compileStmtWithSrc + "func bad(k int) int fails Bad {\n\tif k > 0 {\n\t\treturn Bad\n\t}\n\t0\n}\n\ntest T {\n\tlet r = with context { Num: fixed{n: \(x)} } {\n\t\tlet c = with context { Num: fixed{n: 99} } { bad(1) } catch {\n\t\tcase Bad:\n\t\t\tNum.Get()\n\t\t}\n\t\tc * 100 + Num.Get()\n\t}\n\tassert r == \(x * 101)\n}\n"
+	verdictLinesOf(src) == []string{"ok T"}
+}
+
+// WithBindsEachOperationTypeOfAnEntry: one block binds several operation
+// types, by one entry each or by one entry of several names whose
+// provider claims them all.
+// Mutant: eval-with-entry-binds-only-its-first-name.
+law WithBindsEachOperationTypeOfAnEntry(a uint8, joint bool) {
+	let x = int(a)%50 + 1
+	let ents = if joint { "Num, Tag: both{n: \(x), s: \"t\"}" } else { "Num: fixed{n: \(x)}, Tag: named{s: \"t\"}" }
+	let src = compileStmtWithSrc + "test T {\n\tlet r = with context { " + ents + " } { Tag.Name() + \"\\(Num.Get())\" }\n\tassert r == \"t\(x)\"\n}\n"
+	verdictLinesOf(src) == []string{"ok T"}
+}
+
+// MachineStepBareVariantPatternFindsItsCase: a match over a machine
+// step's Decision[S, O] whose case names a generic prelude variant bare
+// (Emit, Tell, Enter) finds its case, as stage 0 does. Before the fix a
+// bare generic prelude pattern resolved no type (types.Resolve needs its
+// arguments) and kept the matching package's index, so neither the
+// pattern type nor the bare-variant fallback matched the value's prelude
+// variant (std/lsp LifecycleGraphComplete and NothingBeforeInitialize:
+// "match failed: no matching case" at lifecycle.ergo:148).
+// Mutant: eval-bare-generic-prelude-variant-pattern-pkg.
+law MachineStepBareVariantPatternFindsItsCase(variant uint8, v int) {
+	let k = if v < 0 { 0 - (v % 1000) } else { v % 1000 }
+	let w = int(variant) % 3
+	let srcS = if k%2 == 0 { "A" } else { "B" }
+	let dec = if w == 0 {
+		"Emit[S, O]{Next: A, Output: Y}"
+	} else if w == 1 {
+		"Tell[S, O]{Next: B, Output: X}"
+	} else {
+		"Enter[S]{Next: A}"
+	}
+	let preludeSrc = "type Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n"
+	let mainSrc = "type A {}\ntype B {}\ntype X {}\ntype Y {}\ntype S = A | B\ntype O = X | Y\n\nfunc step(s S, o O) Decision[S, O] {\n\t" + dec + "\n}\n\nfunc out(s S, o O) int {\n\tmatch step(s, o) {\n\tcase Emit as d:\n\t\tmatch d.Output {\n\t\tcase Y:\n\t\t\t1\n\t\tcase _:\n\t\t\t0\n\t\t}\n\tcase Tell as d:\n\t\tmatch d.Output {\n\t\tcase X:\n\t\t\t2\n\t\tcase _:\n\t\t\t0\n\t\t}\n\tcase Enter as d:\n\t\tmatch d.Next {\n\t\tcase A:\n\t\t\t3\n\t\tcase _:\n\t\t\t0\n\t\t}\n\tcase _:\n\t\t0\n\t}\n}\n\ntest T {\n\tassert out(\(srcS), X) == \(w + 1)\n}\n"
+	let prelude = load.Unit{
+		Tab:   load.TablesOf("", "@pkg prelude prelude 1\n"),
+		Files: []bind.File{bind.File{Name: "prelude.ergo", Parsed: syntax.Parse(preludeSrc)}},
+		Paths: []string{"prelude.ergo"},
+		Path:  "prelude",
+		Dir:   "prelude",
+	}
+	let (ext, foreign) = load.Prelude(load.LoadAll([]load.Unit{prelude}, []types.Iface{}, 1))
+	let main = load.Unit{
+		Tab:   load.Tables{..load.TablesOf("", "@pkg main main 1\n"), Ext: ext, Foreign: foreign},
+		Files: []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(mainSrc)}},
+		Paths: []string{"main.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (rpt, errs) = EvalAndRunLoad(load.LoadAll([]load.Unit{prelude, main}, []types.Iface{}, 1), DefaultBudget())
+	errs.Len() == 0 && rpt.Outcomes.Len() == 1 && rpt.Outcomes[0].Status == StatusPassed
+}
+
+// compileStmtBindPattern gives each slot pattern patIdx binds a fresh cell
+// in a loop, before the pattern binds, as a let's name gets one
+// (compileLocalVarDecl's OpRebindCell): a closure made in one turn keeps
+// that turn's value, as the Go route's per-turn variable does. Every
+// pattern binder calls it: a let with a pattern, a match arm and a catch
+// arm.
+func compileStmtBindPattern(prog mut Program, fb mut FnBuilder, patIdx uint32, node dense.ID[syntax.Node]) {
+	if fb.Loops.Len() == 0 {
+		return
+	}
+	let mut slots = []uint32{}
+	let mut stack = []uint32{patIdx}
+	for stack.Len() > 0 {
+		let idx = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		if int(idx) >= prog.Pats.Len() {
+			continue
+		}
+		let pat = prog.Pats[int(idx)]
+		let mut seen = false
+		for s in slots {
+			seen = seen || s == pat.Slot
+		}
+		if (pat.Kind == PatBind || pat.Kind == PatAs) && !seen {
+			slots = slots.Append(pat.Slot)
+		}
+		if pat.Kind == PatAs {
+			stack = stack.Append(pat.ChildStart)
+		}
+		if pat.Kind == PatOr || pat.Kind == PatTuple {
+			for i in 0..int(pat.ChildCount) {
+				stack = stack.Append(prog.PatChildren[int(pat.ChildStart)+i])
+			}
+		}
+		if pat.Kind == PatRecord {
+			for i in 0..int(pat.FieldCount) {
+				stack = stack.Append(prog.PatFields[int(pat.FieldStart)+i].PatIdx)
+			}
+		}
+	}
+	for s in slots {
+		EmitOp(prog, OpRebindCell, uint8(0), s, uint32(0), uint32(0), fb.File, node)
+	}
+}
+
+// compileStmtBindGen draws the loops and binder forms of a
+// BindersInALoopKeepEachTurnsValue program.
+type compileStmtBindGen { x uint64 }
+
+// compileStmtBindPick is a draw in 0..m-1.
+func compileStmtBindPick(g mut compileStmtBindGen, m int) int {
+	g.x = g.x*6364136223846793005 + 1442695040888963407
+	int((g.x >> 33) % uint64(m))
+}
+
+// compileStmtBindForms is each binder form's statement, W its turn's
+// value and N its name: a let, a let of a tuple, a let with a record
+// pattern, a match arm's "case T as n", a tuple pattern's bare name, a
+// variant field pattern of two alternatives, a catch arm's binding, and
+// for-in's value over a slice and over a range.
+let compileStmtBindForms = []string{
+	"let N = W\nfs = fs.Append(func() int { N })\n",
+	"let (N, Ny) = (W, 0)\nfs = fs.Append(func() int { N + Ny })\n",
+	"let P{a: N, b: _} = P{a: W, b: 0}\nfs = fs.Append(func() int { N })\n",
+	"match mk(W) {\ncase A as N:\nfs = fs.Append(func() int { N.n })\ncase B as N:\nfs = fs.Append(func() int { N.n })\n}\n",
+	"match (W, 0) {\ncase (N, _):\nfs = fs.Append(func() int { N })\n}\n",
+	"match mk(W) {\ncase A{n: N}, B{n: N}:\nfs = fs.Append(func() int { N })\n}\n",
+	"let _ = fail(W) catch {\ncase E as N:\nfs = fs.Append(func() int { N.n })\n0\n}\n",
+	"for N in []int{W} {\nfs = fs.Append(func() int { N })\n}\n",
+	"for N in W..(W + 1) {\nfs = fs.Append(func() int { N })\n}\n",
+}
+
+// compileStmtBindProgram is a drawn program: one to four turns of a loop,
+// nested once in another or not, whose body binds one to three drawn
+// forms and keeps a closure over each binding; the test calls them after
+// the loop. The model is the Go route's: each closure gives the value of
+// its turn (a binding is a new variable each time it binds).
+func compileStmtBindProgram(seed uint64) string {
+	let mut g = compileStmtBindGen{x: seed}
+	let outer = g.compileStmtBindPick(4) + 1
+	let nested = g.compileStmtBindPick(2) == 1
+	let inner = if nested { g.compileStmtBindPick(4) + 1 } else { 1 }
+	let mut forms = []int{}
+	for _ in 0..g.compileStmtBindPick(3)+1 {
+		forms = forms.Append(g.compileStmtBindPick(compileStmtBindForms.Len()))
+	}
+	let w = if nested { "i*10 + j" } else { "i" }
+	let mut body = ""
+	for k, f in forms {
+		body = body + strings.ReplaceAll(strings.ReplaceAll(compileStmtBindForms[f], "W", w), "N", "x\(k)")
+	}
+	let mut want = []string{}
+	for i in 0..outer {
+		for j in 0..inner {
+			for _ in forms {
+				want = want.Append(if nested { "\(i*10 + j)" } else { "\(i)" })
+			}
+		}
+	}
+	let loops = if nested { "for i in 0..\(outer) {\nfor j in 0..\(inner) {\n" + body + "}\n}\n" } else { "for i in 0..\(outer) {\n" + body + "}\n" }
+	"type V = A{n int} | B{n int}\n\ntype P { a int, b int }\n\ntype E { n int }\n\nfunc mk(n int) V {\nif n%2 == 0 {\nreturn A{n: n}\n}\nB{n: n}\n}\n\nfunc fail(n int) int fails E {\nif n >= 0 {\nreturn E{n: n}\n}\nn\n}\n\nfunc run() []int {\nlet mut fs = []func() int{}\n" + loops + "let mut got = []int{}\nfor f in fs {\ngot = got.Append(f())\n}\ngot\n}\n\ntest Binds {\nassert run() == []int{" + strings.Join(want, ", ") + "}\n}\n"
+}
+
+// BindersInALoopKeepEachTurnsValue: in a drawn loop of one to four turns,
+// nested once or not, a closure made in a turn over a name a binder form
+// bound gives that turn's value when it is called after the loop, as on
+// the Go route, for every form: a let (of a name, a tuple, a record
+// pattern), a match arm's bindings (as, a bare name, variant fields of
+// two alternatives), a catch arm's binding and for-in's value.
+// Mutants: eval-match-arm-binding-shares-its-cell-across-turns,
+// eval-catch-arm-binding-shares-its-cell-across-turns,
+// eval-let-pattern-binding-shares-its-cell-across-turns.
+law BindersInALoopKeepEachTurnsValue(seed uint64) {
+	verdictLinesOf(compileStmtBindProgram(seed)) == []string{"ok Binds"}
+}

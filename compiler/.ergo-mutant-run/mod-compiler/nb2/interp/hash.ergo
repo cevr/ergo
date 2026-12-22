@@ -1,0 +1,154 @@
+// The hash(k) builtin behind maps.Hash on the interpreter (types.md,
+// Maps 4): the extern ergo_hash that fromcheck lowers hash(k) to.
+
+import compiler/nb2/mir
+import math
+
+// hashSeed is this tier's seed of hash(k). The spec seeds hash per process
+// and neither machine carries a run's seed, so the interpreter hashes
+// under this fixed one: its numbers are this tier's and differ from the
+// Go route's and the compiled tier's.
+let hashSeed uint64 = 0x9e3779b97f4a7c15
+
+// hashExtern is ergo_hash(desc, k): hashTyped of k at the type desc names
+// (a type descriptor is its type's index on the interpreter).
+func hashExtern(t mir.Table, args []V) V fails Defect {
+	if args.Len() != 2 {
+		fail Defect{Msg: "nb2 interp: ergo_hash with \(args.Len()) arguments"}
+	}
+	IntV(hashWord(try hashTyped(t, args[0].N, args[1])))
+}
+
+// hashBits is the bits of n as a uint64, hashWord's inverse.
+func hashBits(n int) uint64 {
+	if n >= 0 { uint64(n) } else { uint64(n+9223372036854775807+1) | uint64(1)<<63 }
+}
+
+// hashWord is h as the interpreter holds a uint64: its bits in an int.
+func hashWord(h uint64) int {
+	let low = int(h & uint64(0x7fffffffffffffff))
+	if h>>63 == uint64(0) { low } else { low + (-9223372036854775807 - 1) }
+}
+
+// hashTyped is hash(v) for v of type ty: an FNV-1a fold of what
+// interpEqTyped compares, so a == b implies equal hashes: a record's or
+// tuple's fields, a union's tag and payload, a slice's or array's length
+// and elements, each by its own type, and of any other value what deepEq
+// compares, its N, its F (0 as +0, since -0.0 == 0.0) and its S. The one
+// definition for the plain machine and, through fromRV, the counted one.
+func hashTyped(t mir.Table, ty int, v V) uint64 fails Defect {
+	let mut h = hashSeed
+	let mut work = []hashItem{hashItem{ty: ty, v: v}}
+	for work.Len() > 0 {
+		let w = work[work.Len()-1]
+		work = work.Slice(0, work.Len()-1)
+		if w.ty < 0 || w.ty >= t.Types.Len() {
+			fail Defect{Msg: "nb2 interp: hash of a value without its type"}
+		}
+		let tt = t.Types[w.ty]
+		let k = tt.Kind
+		if k == mir.KRecord || k == mir.KTuple {
+			let xs = xsOf(w.v)
+			let n = tt.Fields.Len()
+			for i in 0..n {
+				let j = n - 1 - i
+				work = work.Append(hashItem{ty: tt.Fields[j].T, v: interpEqPart(t, tt.Fields[j].T, xs, j, mir.Boxed(t, w.ty, j))})
+			}
+		} else if k == mir.KUnion {
+			let tag = w.v.N
+			h = hashMix(h, hashBits(tag))
+			let xs = xsOf(w.v)
+			if xs.Len() > 0 && tag >= 0 && tag < tt.Variants.Len() {
+				let vt = tt.Variants[tag]
+				work = work.Append(hashItem{ty: vt, v: interpEqPart(t, vt, xs, 0, mir.VariantBoxed(t, w.ty, tag))})
+			}
+		} else if k == mir.KSlice {
+			let xs = xsOf(w.v)
+			h = hashMix(h, uint64(xs.Len()))
+			for i in 0..xs.Len() {
+				work = work.Append(hashItem{ty: tt.Elem, v: xs[xs.Len()-1-i]})
+			}
+		} else if k == mir.KMap {
+			h = hashMix(h, uint64(xsOf(w.v).Len()))
+		} else {
+			h = hashMix(h, hashBits(w.v.N))
+			h = hashMix(h, if w.v.F == 0.0 { uint64(0) } else { math.Float64bits(w.v.F) })
+			h = hashMix(h, uint64(w.v.S.Len()))
+			for i in 0..w.v.S.Len() {
+				h = hashMix(h, uint64(w.v.S[i]))
+			}
+		}
+	}
+	h
+}
+
+// hashItem is a part hashTyped has still to fold: a value and its type.
+type hashItem { ty int, v V }
+
+// hashMix folds the word w into h, FNV-1a's step on a word.
+func hashMix(h uint64, w uint64) uint64 { (h ^ w) * uint64(0x100000001b3) }
+
+// hashRecordOf is a record of an int, a string and a float, and a union
+// of it, an int and two empty variants, in a fresh table: the types
+// HashTypedFollowsEquality draws values of.
+func hashRecordOf(t mut mir.Table) (int, int) {
+	let fl = mir.Float(t, 8)
+	let rec = mir.Intern(t, mir.Type{Kind: mir.KRecord, Name: "R", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TString, Off: 0}, mir.Field{Name: "C", T: fl, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "hash.R"})
+	let none = mir.Intern(t, mir.Type{Kind: mir.KRecord, Name: "None", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "hash.None"})
+	let num = mir.Intern(t, mir.Type{Kind: mir.KRecord, Name: "Num", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "hash.Num"})
+	let other = mir.Intern(t, mir.Type{Kind: mir.KRecord, Name: "Other", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "hash.Other"})
+	let u = mir.Intern(t, mir.Type{Kind: mir.KUnion, Name: "U", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{none, num, rec, other}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "hash.U"})
+	(rec, u)
+}
+
+// hashRecordV is the record value of hashRecordOf for n: its fields drawn
+// from n's low bits, so two draws are often equal, and its float 0 as -0
+// or +0 by another bit.
+func hashRecordV(n int) V {
+	let f = if n%4 == 0 { 0.0 } else if n%4 == 1 { -0.0 } else { float64(n % 3) }
+	V{..IntV(0), Xs: []V{IntV(n % 2), V{..IntV(0), S: "k\(n % 3 % 2)"}, V{..IntV(0), F: f}}}
+}
+
+// hashUnionV is the union value of hashRecordOf for n: its variant n % 3
+// (none, an int, the record) and that variant's payload.
+func hashUnionV(n int) V {
+	let tag = n % 3
+	if tag == 0 { return IntV(0) }
+	if tag == 1 { return V{..IntV(1), Xs: []V{V{..IntV(0), Xs: []V{IntV(n / 3 % 2)}}}} }
+	V{..IntV(2), Xs: []V{hashRecordV(n / 3)}}
+}
+
+// HashTypedFollowsEquality: over drawn pairs of records, unions of them,
+// slices of them and scalars, two values interpEqTyped finds equal hash to
+// one number; sixteen distinct ints, and sixteen records apart in their
+// first field, give more than one hash, and two empty variants two hashes.
+law HashTypedFollowsEquality(x uint16, y uint16) {
+	let mut t = mir.NewTable()
+	let (rec, u) = hashRecordOf(&t)
+	let sl = mir.SliceOf(&t, u)
+	let fl = mir.Float(&t, 8)
+	let a = int(x)
+	let b = int(y)
+	let pairs = []hashItem{hashItem{ty: rec, v: hashRecordV(a)}, hashItem{ty: rec, v: hashRecordV(b)}, hashItem{ty: u, v: hashUnionV(a)}, hashItem{ty: u, v: hashUnionV(b)}, hashItem{ty: sl, v: V{..IntV(0), Xs: []V{hashUnionV(a), hashUnionV(b)}}}, hashItem{ty: sl, v: V{..IntV(0), Xs: []V{hashUnionV(b), hashUnionV(a)}}}, hashItem{ty: fl, v: V{..IntV(0), F: if a%2 == 0 { 0.0 } else { -0.0 }}}, hashItem{ty: fl, v: V{..IntV(0), F: if b%2 == 0 { 0.0 } else { -0.0 }}}}
+	let mut i = 0
+	for i+1 < pairs.Len() {
+		let p = pairs[i]
+		let q = pairs[i+1]
+		let eq = interpEqTyped(t, p.ty, p.v, q.v) catch { case Defect: return false }
+		let hp = hashTyped(t, p.ty, p.v) catch { case Defect: return false }
+		let hq = hashTyped(t, q.ty, q.v) catch { case Defect: return false }
+		if eq && hp != hq {
+			return false
+		}
+		i = i + 2
+	}
+	let mut seen = Map[uint64, bool]{}
+	let mut rs = Map[uint64, bool]{}
+	for j in 0..16 {
+		seen[hashTyped(t, mir.TInt, IntV(a+j)) catch { case Defect: return false }] = true
+		rs[hashTyped(t, rec, V{..IntV(0), Xs: []V{IntV(a + j), V{..IntV(0), S: ""}, IntV(0)}}) catch { case Defect: return false }] = true
+	}
+	let none = hashTyped(t, u, IntV(0)) catch { case Defect: return false }
+	let other = hashTyped(t, u, IntV(3)) catch { case Defect: return false }
+	seen.Len() > 1 && rs.Len() > 1 && none != other
+}

@@ -1,0 +1,32 @@
+// stage0opt OPT8: a leaf that returns a union in interface form and is
+// larger than Go's inline budget is written at a site on a loop path only
+// (lower/inline.go, Size): big has more than 24 syntax nodes.
+type Ok { v int }
+
+type Nil {}
+
+type Res = Ok | Nil
+
+func big(n int) Res {
+	let a = n + 1
+	let b = a * 2
+	let c = b - 3
+	let d = c * c
+	let e = d + n
+	let f = e % 97
+	let g = f + a + b + c + d
+	if g%2 == 0 { Ok{g} } else { Nil }
+}
+
+func Main(argc int) string {
+	let mut total = 0
+	for i in 0..40 {
+		total = total + (match big(i) {
+		case Ok as o:
+			o.v
+		case Nil:
+			0
+		})
+	}
+	if total > 0 { "ok\n" } else { "FAIL \(total)\n" }
+}

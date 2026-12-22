@@ -1,0 +1,6 @@
+{
+  "about": "compiler/codeplan: ergo code plan, apply and recover over the self-hosted checker (SelfChecker).",
+  "mutants": [
+    {"name":"codeplan-plan-skips-post-edit-recheck","origin":"wf10 ERGO-CODE-PLAN-APPLY-RECOVER-RUN-WITHOUT-GO","file":"compiler/codeplan/plan.ergo","decl":"Check","from":"try c.loader.Load(c.root, planOverlay{base: c.files, root: filepath.Clean(c.root), over: planTexts(sources)})","to":"try c.loader.Load(c.root, c.files)","rule":"SelfChecker.Check checks the edited overlay (the plan's sources laid over the workspace's files), not the files on disk: with the overlay dropped the post-edit check gives the base's diagnostics, so a change that adds a diagnostic (a second declaration of a name) is planned Ready.","killers":["compiler/codeplan:law:SelfCheckerPlansAndAppliesRenameWithoutStaleOverwrite"]}
+  ]
+}

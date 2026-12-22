@@ -1,0 +1,36 @@
+// sync_deferred_latch: docs/spec/stdlib.md, Sync and STM, rule 1: a Deferred's Wait gives the value another task completes it with, and a Latch's Await returns to every waiter after another task opens it.
+import sync
+import task
+
+// awaitLatch waits for the open and reads it after the wait.
+func awaitLatch(l sync.Latch) bool {
+	sync.Await(l)
+	sync.IsOpen(l)
+}
+
+// store completes d with 42 and reports whether this call stored it.
+func store(d sync.Deferred[int]) bool { sync.Complete(d, 42) }
+
+func Main(argc int) string {
+	let _ = argc
+	let d = sync.NewDeferred[int]()
+	let w = task.Go() { sync.Wait(d) }
+	let c = task.Go() { store(d) }
+	let value = w.Wait()
+	let first = c.Wait()
+	let second = sync.Complete(d, 43)
+	let peeked = match sync.Peek(d) {
+	case Some as s:
+		s.Value
+	case None:
+		-1
+	}
+	let l = sync.NewLatch()
+	let a = task.Go() { awaitLatch(l) }
+	let b = task.Go() { awaitLatch(l) }
+	let opened = sync.Open(l)
+	let ra = a.Wait()
+	let rb = b.Wait()
+	let again = sync.Open(l)
+	"value=\(value) first=\(first) second=\(second) peek=\(peeked) opened=\(opened) waiters=\(ra),\(rb) again=\(again)\n"
+}

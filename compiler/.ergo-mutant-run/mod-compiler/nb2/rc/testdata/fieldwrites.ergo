@@ -1,0 +1,20 @@
+type S { xs []int }
+
+type U { at S, n int }
+
+func set(s mut S, i int, v int) { s.xs[i] = v }
+
+func round(u mut U, r int) {
+	for i in 0..8 {
+		set(&u.at, i, r+i)
+		u.at.xs[i+8] = r - i
+	}
+}
+
+func Main(argc int) int {
+	let mut u = U{at: S{[]int{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}, n: 0}
+	for r in 0..argc {
+		round(&u, r)
+	}
+	u.at.xs[3] + u.at.xs[11]
+}

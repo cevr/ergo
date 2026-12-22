@@ -1,0 +1,127 @@
+// codegraph: std/codegraph reads the checker's graph rows and answers what
+// depends on what. This program builds a small three-package program with a
+// test, an import cycle, a hidden use and a re-export; writes its rows as
+// JSON, decodes them, and prints each level, the cycles, a why chain, what
+// a change affects, what changed, the hidden uses, the import chains, the
+// imports that go up a layering, the fan, the covered imports and the
+// cohesion, with the versions and rows it refuses.
+import codegraph
+import json
+import option
+
+func node(id int, kind string, sub string, parent int, name string, digest string, subject int) codegraph.NodeRow {
+	codegraph.NodeRow{Id: id, Kind: kind, Sub: sub, Parent: parent, Name: name, Digest: digest, Subject: subject, Lines: 0, File: -1, Offset: 0, Line: 0, Column: 0}
+}
+
+func edge(kind string, how string, from int, to int) codegraph.EdgeRow {
+	codegraph.EdgeRow{Kind: kind, How: how, From: from, To: to, File: -1, Offset: 0, Line: 0, Column: 0}
+}
+
+func rows() codegraph.Rows {
+	let nodes = []codegraph.NodeRow{node(0, "module", "", -1, "m", "", -1), node(1, "package", "", 0, "m/a", "", -1), node(2, "package", "", 0, "m/b", "", -1), node(3, "package", "", 0, "m/c", "", -1), node(4, "file", "", 1, "a/x.ergo", "", -1), node(5, "file", "", 2, "b/y.ergo", "", -1), node(6, "file", "", 3, "c/z.ergo", "", -1), node(7, "decl", "func", 4, "A", "d1", -1), node(8, "decl", "func", 5, "B", "d2", -1), node(9, "decl", "func", 6, "C", "d3", -1), node(10, "decl", "test", 4, "A#test", "d4", -1), node(11, "task", "test", 1, "test A", "", 10), node(12, "decl", "field", 7, "A.Mem", "", -1), node(13, "package", "", 0, "m/d", "", -1), node(14, "file", "", 13, "d/w.ergo", "", -1), node(15, "decl", "func", 14, "D", "d5", -1)}
+	let edges = []codegraph.EdgeRow{edge("imports", "", 4, 2), edge("imports", "", 5, 3), edge("imports", "", 6, 1), edge("imports", "", 4, 3), edge("uses", "call", 7, 8), edge("uses", "call", 8, 9), edge("uses", "call", 9, 7), edge("uses", "read", 10, 7), edge("uses", "call", 7, 15), edge("uses", "field", 7, 12), edge("reexports", "", 8, 15), edge("input", "", 11, 10), edge("input", "", 11, 8)}
+	codegraph.Rows{Version: 2, Nodes: nodes, Edges: edges}
+}
+
+func ids(xs []int) string {
+	let mut out = ""
+	for x in xs {
+		out = out + "\(x),"
+	}
+	out
+}
+
+func viewText(r codegraph.Rows, id int) string {
+	match codegraph.View(r, id) {
+	case codegraph.Module as m:
+		"module:" + m.Path
+	case codegraph.Package as p:
+		"package:" + p.Path
+	case codegraph.File as f:
+		"file:" + f.Path
+	case codegraph.Decl as d:
+		"decl:\(d.Package):" + d.Kind + ":" + d.Name
+	case codegraph.Task as t:
+		"task:" + t.Kind + ":\(t.Subject)"
+	}
+}
+
+func whyText(r codegraph.Rows, a int, b int) string {
+	match codegraph.Why(r, a, b) {
+	case option.None:
+		"none"
+	case option.Some{steps}:
+		let mut out = ""
+		for s in steps {
+			out = out + s.Kind + ":\(s.From)>\(s.To);"
+		}
+		out
+	}
+}
+
+func reject(text string) string {
+	let r = codegraph.Decode(text) catch { case codegraph.BadRows as b: return b.Reason }
+	"\(r.Nodes.Len())/\(r.Edges.Len())"
+}
+
+func Main(argc int) string {
+	let r = rows()
+	let text = json.Encode(json.Codec[codegraph.Rows]{MaxBytes: 0, MaxDepth: 0}, r)
+	let back = codegraph.Decode(text) catch { case codegraph.BadRows as b: return "decode:" + b.Reason }
+	let mut out = "decoded:\(text.Len()):\(back.Nodes.Len()):\(back.Edges.Len())\n"
+	let mut views = ""
+	for i in 0..back.Nodes.Len() {
+		views = views + viewText(back, i) + ";"
+	}
+	out = out + "views:" + views + "\n"
+	out = out + "names:" + codegraph.NameOf(back, 0) + ":" + codegraph.NameOf(back, 7) + ":" + codegraph.NameOf(back, 8) + ":" + codegraph.NameOf(back, 4) + ":" + ids(codegraph.Find(back, "m/a.A")) + ":" + ids(codegraph.Find(back, "m/a")) + ":" + ids(codegraph.Find(back, "nope")) + "\n"
+	let packages = codegraph.LevelOf(back, codegraph.Packages, true)
+	let notests = codegraph.LevelOf(back, codegraph.Packages, false)
+	let decls = codegraph.LevelOf(back, codegraph.Decls, true)
+	out = out + "levels:\(packages.Graph.Size):\(notests.Graph.Size):\(decls.Graph.Size):" + ids(packages.Nodes) + "\n"
+	let cycles = codegraph.Cycles(back, codegraph.Packages, true)
+	out = out + "cycles:\(cycles.Len()):"
+	for c in cycles {
+		out = out + ids(c.Nodes) + "|" + ids(c.Path) + ";"
+	}
+	out = out + "\n"
+	out = out + "why:" + whyText(back, 7, 9) + "|" + whyText(back, 10, 7) + "|" + whyText(back, 9, 15) + "|" + whyText(back, 0, 15) + "|" + whyText(back, 7, 7) + "\n"
+	let affected = codegraph.Affected(back, []int{7, 10})
+	out = out + "affected:\(affected.Len()):"
+	for a in affected {
+		out = out + "\(a.Node)/" + a.By.Kind + ";\n"
+	}
+	let mut nodes = back.Nodes
+	let mut edited = nodes[8]
+	edited.Digest = "d2b"
+	nodes[8] = edited
+	let newer = codegraph.Rows{Version: 2, Nodes: nodes.Append(node(nodes.Len(), "decl", "func", 5, "B2", "d6", -1)), Edges: back.Edges}
+	out = out + "changed:" + ids(codegraph.Changed(back, back)) + ":" + ids(codegraph.Changed(back, newer)) + "\n"
+	let hidden = codegraph.Hidden(back)
+	out = out + "hidden:\(hidden.Len()):"
+	for h in hidden {
+		out = out + "\(h.From)>\(h.To)/\(h.Package)/\(h.Via)/" + h.How + ";"
+	}
+	out = out + "\n"
+	let fan = codegraph.Fan(back, codegraph.Packages, true)
+	out = out + "fan:"
+	for f in fan {
+		out = out + "\(f.Node)/\(f.In)/\(f.Out);"
+	}
+	out = out + "\n"
+	let reduce = codegraph.Reduce(back)
+	out = out + "reduce:\(reduce.Len()):"
+	for s in reduce {
+		out = out + "\(s.From)>\(s.To);"
+	}
+	out = out + "\n"
+	out = out + "cohesion:" + "\(codegraph.Cohesion(back, 1)):\(codegraph.Cohesion(back, 2)):\(codegraph.Cohesion(back, 0)):\(codegraph.Cohesion(back, 13)):\(codegraph.Cohesion(back, 3))" + "\n"
+	let wrongVersion = codegraph.Rows{Version: 3, Nodes: back.Nodes, Edges: back.Edges}
+	let mut badId = back.Nodes
+	let mut first = badId[0]
+	first.Id = 4
+	badId[0] = first
+	let badEdge = []codegraph.EdgeRow{edge("uses", "call", 0, 99)}
+	out = out + "reject:" + reject(json.Encode(json.Codec[codegraph.Rows]{MaxBytes: 0, MaxDepth: 0}, wrongVersion)) + "|" + reject(json.Encode(json.Codec[codegraph.Rows]{MaxBytes: 0, MaxDepth: 0}, codegraph.Rows{Version: 2, Nodes: badId, Edges: []codegraph.EdgeRow{}})) + "|" + reject(json.Encode(json.Codec[codegraph.Rows]{MaxBytes: 0, MaxDepth: 0}, codegraph.Rows{Version: 2, Nodes: back.Nodes, Edges: badEdge})) + "|" + reject("{}")
+	out
+}

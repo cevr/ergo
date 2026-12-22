@@ -1,0 +1,37 @@
+// stop_onexit_i2: docs/spec/runtime.md, I2 rule 4: a stop that arrives before or during a release does not end it.
+// The worker is stopped at its wait, before any exit action has run. The actions still run masked to
+// their last step, in this order: the last registered first. Stop returns only after the last of them.
+import queue
+import scope
+import sync
+import task
+
+// work registers three exit actions on its own frame and then waits to be stopped. Each action
+// appends its marks to log, so the log says which actions ran and how far each one got.
+func work(log sync.Ref[string], gate sync.Latch, ready queue.Queue[bool]) {
+	scope.OnExit() {
+		log.Update(func(s string) string { s + "a" })
+	}
+	scope.OnExit() {
+		log.Update(func(s string) string { s + "b" })
+	}
+	scope.OnExit() {
+		log.Update(func(s string) string { s + "c" })
+		log.Update(func(s string) string { s + "d" })
+	}
+	ready.Push(true) catch { case queue.Closed: }
+	sync.Await(gate)
+}
+
+// stopped runs work once, stops it at its wait, and gives the log its exit actions left.
+func stopped() string {
+	let log = sync.NewRef[string]("")
+	let gate = sync.NewLatch()
+	let ready = queue.New[bool](0)
+	let worker = task.Go() { work(log, gate, ready) }
+	let _ = ready.Pop() catch { case queue.Closed: false }
+	worker.Stop()
+	log.Get()
+}
+
+func Main(argc int) string { "\(stopped()) \(stopped())\n" }

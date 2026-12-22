@@ -1,0 +1,47 @@
+// nettest: std/nettest's memory network, Pipe, which needs no host and no
+// Ambient. Two listeners (a TCP address with a port 0, and a unix path)
+// take a dial, transfer bytes in one direction, and read to the peer's
+// end; the address a port 0 chose is not printed. The Go route is the
+// oracle.
+import net
+import nettest
+
+func readUnix(c net.UnixConn) string fails net.Failed | net.Unsupported {
+	let mut out = ""
+	let mut part = try c.Read()
+	for part != "" {
+		out = out + part
+		part = try c.Read()
+	}
+	out
+}
+
+func Main(argc int) string {
+	let p = nettest.NewPipe()
+	let l = p.Listen("127.0.0.1:0") catch { case net.ListenFailed: return "listen-failed" }
+	let addr = l.Addr()
+	let c = p.Dial(addr) catch { case net.DialFailed: return "dial-failed" }
+	let s = l.Accept() catch { case net.Failed: return "accept-failed" }
+	c.Write("hello") catch { case net.Failed: return "write-failed" }
+	c.Close()
+	let got = net.ReadAll(s) catch { case net.Failed: return "read-failed" }
+	s.Close()
+	l.Close()
+	let l2 = p.Listen("127.0.0.1:0") catch { case net.ListenFailed: return "listen-failed" }
+	let c2 = p.Dial(l2.Addr()) catch { case net.DialFailed: return "dial-failed" }
+	let s2 = l2.Accept() catch { case net.Failed: return "accept-failed" }
+	s2.Write("world") catch { case net.Failed: return "write-failed" }
+	s2.Close()
+	let back = net.ReadAll(c2) catch { case net.Failed: return "read-failed" }
+	c2.Close()
+	l2.Close()
+	let ul = p.ListenUnix("ctl.sock") catch { case net.ListenFailed: return "ulisten-failed" }
+	let uc = p.DialUnix("ctl.sock") catch { case net.DialFailed: return "udial-failed" }
+	let us = ul.Accept() catch { case net.Failed | net.Unsupported: return "uaccept-failed" }
+	uc.Write("unix") catch { case net.Failed | net.Unsupported: return "uwrite-failed" }
+	uc.Close()
+	let udata = readUnix(us) catch { case net.Failed | net.Unsupported: return "uread-failed" }
+	us.Close()
+	ul.Close()
+	"pipe \(got) \(back) \(udata) \(addr.Len() > 0)"
+}

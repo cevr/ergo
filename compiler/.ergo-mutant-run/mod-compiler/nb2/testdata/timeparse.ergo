@@ -1,0 +1,44 @@
+// timeparse: std time's Parse on the native route (wf10 NB2-FRONT-POLY
+// r4: its Ergo body of Go's ParseInLocation in UTC): every kind of chunk,
+// zones by offset, Z and name, a fraction the layout does not name, years
+// in the expanded form, and the ParseError of each way a read fails. No
+// line prints a backslash pair: nb2agree.sh's echo would read it.
+import strings
+import time
+
+func show(l time.Layout, v string) string {
+	let t = time.Parse(l, v) catch {
+	case time.ParseError as e:
+		return "error " + e.Layout + " | " + e.Value + " | " + e.Message
+	}
+	"\(t.UnixSeconds()).\(t.Nanosecond())"
+}
+
+func Main(argc int) string {
+	let n = if argc > 0 { "" } else { "x" }
+	let rows = []string{
+		show(time.RFC3339, "2023-11-14T22:13:20Z"+n),
+		show(time.RFC3339, "2023-11-14T22:13:20+05:30"),
+		show(time.RFC3339Nano, "2023-11-14T22:13:20.123456789-07:00"),
+		show(time.RFC3339, "+012023-11-14T22:13:20Z"),
+		show(time.RFC3339, "-000001-12-31T23:59:59Z"),
+		show(time.RFC3339, "+002023-11-14T22:13:20Z"),
+		show(time.DateTime, "2006-01-02 15:04:05.5"),
+		show(time.DateOnly, "2024-02-30"),
+		show(time.TimeOnly, "24:00:00"),
+		show(time.Custom{Text: "Mon Jan _2 15:04:05 MST 2006"}, "Tue Feb  3 01:02:03 PST 2004"),
+		show(time.Custom{Text: "Monday, 02-January-06 3:4:5 PM"}, "friday, 09-MARCH-79 12:4:5 am"),
+		show(time.Custom{Text: "2006 002 15"}, "2024 060 07"),
+		show(time.Custom{Text: "2006 __2 Jan"}, "2023  60 Mar"),
+		show(time.Custom{Text: "2006 002"}, "2023 366"),
+		show(time.Custom{Text: "2006-01-02 Z07:00:00"}, "2006-01-02 -01:02:03"),
+		show(time.Custom{Text: "2006-01-02 -0700 MST"}, "2006-01-02 +2500 UTC"),
+		show(time.Custom{Text: "2006-01-02 GMT"}, "2006-01-02 GMT+7"),
+		show(time.Custom{Text: "2006-01-02 .000"}, "2006-01-02 .12"),
+		show(time.Custom{Text: "2006-01-02 ,999"}, "2006-01-02 ,1234567891"),
+		show(time.Custom{Text: "2006-01-02"}, "2006-01-02 extra \"\xff\x01"),
+		show(time.Custom{Text: "2006-01-02 15:04"}, "2006-01-02 15:61"),
+		show(time.Custom{Text: "Jan 2"}, "Jax 2"),
+	}
+	strings.Join(rows, "\n") + "\n"
+}

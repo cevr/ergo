@@ -1,0 +1,30 @@
+// sha256hasher exercises sha256.Hasher over its pure-Ergo native body:
+// incremental writes across 64-byte block boundaries, alias identity
+// when passed by value to a helper that writes to it, non-mutating
+// Digest between writes, independent Clone forks, Close, and empty digest.
+import hex
+import sha256
+import strings
+
+func feed(h sha256.Hasher, s string) {
+	h.Write(s)
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let empty = hex.Encode(sha256.New().Digest())
+	let h = sha256.New()
+	h.Write("ab")
+	feed(h, strings.Repeat("c", 63))
+	let mid = hex.Encode(h.Digest())
+	let k = h.Clone()
+	h.Write("tail-a")
+	feed(k, "tail-b")
+	let dh = hex.Encode(h.Digest())
+	let dk = hex.Encode(k.Digest())
+	let sumA = hex.Encode(sha256.Sum("ab" + strings.Repeat("c", 63) + "tail-a"))
+	let sumB = hex.Encode(sha256.Sum("ab" + strings.Repeat("c", 63) + "tail-b"))
+	h.Close()
+	k.Close()
+	"\(empty)|\(mid)|\(dh)|\(dk)|\(dh == sumA)|\(dk == sumB)\n"
+}

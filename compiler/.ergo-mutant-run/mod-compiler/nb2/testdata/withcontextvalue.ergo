@@ -1,0 +1,84 @@
+// package prog
+import io
+import log
+import option
+import task
+
+// withcontextvalue: std log's annotations, read as the running task sees
+// them: nested withs of one key and of two, a task started inside (its
+// value read after the block ends), and the binding in force after each
+// way out of a block: its end, a return, a failure passed on, and a
+// failure the with's own catch takes.
+
+type Boom {}
+
+func shown(key string) string {
+	match log.Annotation(key) {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		"-"
+	}
+}
+
+func returning(key string) string {
+	with log.Annotate(key, "r") {
+		let v = shown(key)
+		if v != "" {
+			return v
+		}
+	}
+	"none"
+}
+
+func failing(key string, n int) int fails Boom {
+	with log.Annotate(key, "f") {
+		if n > 0 {
+			fail Boom
+		}
+		n
+	}
+}
+
+func caught(key string) int {
+	with log.Annotate(key, "c") {
+		failing(key, 1)
+	} catch {
+	case Boom:
+		if shown(key) == "c" { 99 } else { 7 }
+	}
+}
+
+func pairs() string {
+	let mut s = ""
+	for a in log.Annotations() {
+		s = s + a.Key + "=" + a.Text + ";"
+	}
+	s
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("outside " + shown("req") + "\n")
+		let t = with log.Annotate("req", "a1") {
+			io.Stdout.Print("outer " + shown("req") + "\n")
+			with log.Annotate("req", "a2") {
+				io.Stdout.Print("shadow " + shown("req") + " " + pairs() + "\n")
+			}
+			let t = with log.Annotate("user", "u1") {
+				io.Stdout.Print("two " + shown("req") + " " + shown("user") + " " + pairs() + "\n")
+				task.Go() { shown("req") + "/" + shown("user") }
+			}
+			io.Stdout.Print("after " + shown("req") + " " + shown("user") + "\n")
+			io.Stdout.Print("return " + returning("req") + " then " + shown("req") + "\n")
+			let x = failing("req", 1) catch {
+			case Boom:
+				5
+			}
+			io.Stdout.Print("fail \(x) then " + shown("req") + "\n")
+			io.Stdout.Print("caught \(caught("req")) then " + shown("req") + "\n")
+			t
+		}
+		io.Stdout.Print("task " + t.Wait() + " end " + shown("req") + "\n")
+	}
+}

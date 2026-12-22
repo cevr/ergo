@@ -1,0 +1,45 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/interp
+import fs
+import fstest
+
+let ctxProgram = "type Clock {\n\tNow() int,\n}\n\ntype Fixed { Base int } implements Clock\n\nfunc Now(f Fixed) int { f.Base + 1 }\n\nlet Live = context { Clock: Fixed{Base: 7} }\n\nfunc viaLocal(base int) int {\n\tlet live = context { Clock: Fixed{Base: base} }\n\twith live { Clock.Now() }\n}\n\nfunc viaValue(base int) int {\n\tlet v Context[Clock] = context { Clock: Fixed{Base: base} }\n\twith v { Clock.Now() }\n}\n\nfunc fromLocal(base int) int {\n\tlet live = context { Clock: Fixed{Base: base} }\n\tlet v Context[Clock] = live\n\twith v { Clock.Now() }\n}\n\nfunc makeContext(base int) Context[Clock] {\n\tcontext { Clock: Fixed{Base: base} }\n}\n\nfunc viaCall(base int) int {\n\twith makeContext(base) { Clock.Now() }\n}\n\nfunc viaNamed() int {\n\tlet v Context[Clock] = Live\n\twith v { Clock.Now() }\n}\n\nfunc Main(argc int) int {\n\tviaLocal(10) + viaValue(20) + fromLocal(30) + viaCall(40) + viaNamed()\n}\n"
+
+// ContextsRunTo: a local context is its literal at each with, and a
+// Context[Clock] value made from a literal, from a local context, from a
+// named context and by a function's return installs its providers:
+// 11 + 21 + 31 + 41 + 8 = 112.
+// Mutants fromcheck-local-ctx-let-binds-value (the let lowers the literal
+// as a value and refuses), fromcheck-local-ctx-with-ignores-literal (a
+// with of a local looks the name up as a named context and refuses) and
+// fromcheck-cap-scope-context-installs-under-key (a bundle field is bound
+// under a key no operation names).
+test ContextsRunTo {
+	assert ctxRunsTo(ctxProgram, 112)
+}
+
+// ctxRunsTo is mainRunsTo with the prelude the Context type is declared
+// in: a std directory holds builtin.ergo and prelude.ergo, which
+// BootstrapUnit reads.
+func ctxRunsTo(src string, want int) bool {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return false }
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "type Context[R] { install func() needs R }\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return false }
+		if !r.Checked {
+			return false
+		}
+		let prog = Program(p, "m", "Main", []nativert.Row{}) catch { case Refused: return false }
+		let mut m = interp.New(prog, 100000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		res.Kind == interp.RValue && res.V.N == want
+	}
+}

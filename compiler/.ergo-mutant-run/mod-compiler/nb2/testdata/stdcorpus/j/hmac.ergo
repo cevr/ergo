@@ -1,0 +1,68 @@
+// hmac is an oracle program for std/hmac (wf10 N-DS-STDCORPUS-J): the tag
+// size of each hash the package names, the union closed over its three
+// hashes, and the size laws SumHasSize states. The hashing half (Sum, Key,
+// Tag, Equal) is bound to the host (extern go .../v1/digest), so what this
+// package computes in Ergo is Size; it is folded over the union, its
+// variants and the values a caller reads back.
+import hmac
+
+// Sizes lists the hashes in the order RFC 2104's users name them.
+func hashes() []hmac.Hash {
+	[]hmac.Hash{hmac.SHA1, hmac.SHA256, hmac.SHA512}
+}
+
+// name is the hash's name, so every variant the loop visits shows in the
+// output even where two sizes agreed.
+func name(h hmac.Hash) string {
+	match h {
+	case hmac.SHA1:
+		"SHA1"
+	case hmac.SHA256:
+		"SHA256"
+	case hmac.SHA512:
+		"SHA512"
+	}
+}
+
+// tagOf is the tag size written as the type tag it is, 20, 32 or 64, in
+// decimal digits taken from the integer rather than a table.
+func tagOf(h hmac.Hash) string {
+	let n = hmac.Size(h)
+	let mut digits = ""
+	let mut rest = n
+	for rest > 0 {
+		digits = "\(rest % 10)" + digits
+		rest = rest / 10
+	}
+	digits
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let mut rows = ""
+	let mut total = 0
+	for h in hashes() {
+		let size = hmac.Size(h)
+		total = total + size
+		rows = rows + "\(name(h))=\(tagOf(h))/"
+	}
+	// A second walk reads each variant through a value the caller holds,
+	// as an app picks a hash from configuration would.
+	let mut picked = ""
+	for h in hashes() {
+		picked = picked + "\(hmac.Size(h))" + ","
+	}
+	let s1 = hmac.Size(hmac.SHA1)
+	let s256 = hmac.Size(hmac.SHA256)
+	let s512 = hmac.Size(hmac.SHA512)
+	// The sizes are distinct blocks of bytes and each is a whole number of
+	// 4-byte words, the three facts an app relies on to size a tag.
+	let distinct = s1 != s256 && s256 != s512 && s1 != s512
+	let whole = s1%4 == 0 && s256%4 == 0 && s512%4 == 0
+	// SHA512's tag is two SHA256 tags and SHA256's is not whole SHA1
+	// tags: the ratio of the blocks, folded.
+	let ratio = s512 / s256
+	let leftover = s256 % s1
+	let big = s1 < s256 && s256 < s512
+	"rows \(rows) total \(total) picked \(picked) distinct \(distinct) whole \(whole) ratio \(ratio) leftover \(leftover) ordered \(big) sum \(s1 + s256 + s512)\n"
+}

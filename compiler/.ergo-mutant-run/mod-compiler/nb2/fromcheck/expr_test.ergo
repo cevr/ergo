@@ -1,0 +1,18 @@
+// AListenersAcceptLowersToItsConnBody: the shape std/net's servesPath
+// and devAcceptLoop take, cut to a fixture: an FD converts (mut,
+// fallible) into a Listener, Accept (fallible, caught into a let)
+// gives a Conn, and the conn writes and reads back. The listener and
+// conn bodies share one layout, so the result of Accept must wrap in
+// the Conn handle the checker typed the call with, never the
+// receiver's Listener type; keeping the listener's type is mutant
+// fromcheck-extern-body-accept-keeps-the-listeners-type, which the
+// non-fallible cross-type law ErgoHandleMethodWrapsCrossTypeReturn
+// does not reach (its Accept neither fails nor is caught).
+let acceptStd = "type Failed { Reason string }\n\nextern go example.com/ext.Listener type Listener {\n\truntimeOnly(),\n\tAccept() Conn fails Failed,\n\tAddr() string,\n}\n\nextern go example.com/ext.Conn type Conn {\n\truntimeOnly(),\n\tRead() string fails Failed,\n\tWrite(data string) fails Failed,\n\tClose(),\n}\n\nextern go example.com/ext.FD type FD {\n\truntimeOnly(),\n\tIntoListener() Listener fails Failed,\n}\n\nextern go example.com/ext.NewFD func NewFD() FD\n\ntype listener { s string }\n\ntype conn { s string }\n\ntype fd { s string }\n\nfunc newFD() fd { fd{s: \"hello\"} }\n\nfunc intoListener(f mut fd) listener fails Failed { listener{s: f.s} }\n\nfunc accept(l listener) conn fails Failed { conn{s: l.s} }\n\nfunc addr(l listener) string { l.s }\n\nfunc read(c conn) string fails Failed { c.s }\n\nfunc write(c mut conn, data string) fails Failed { c.s = data }\n\nfunc close(c mut conn) { c.s = \"\" }\n"
+
+let acceptRows = "example.com/ext.Listener\text\tlistener\nexample.com/ext.Conn\text\tconn\nexample.com/ext.FD\text\tfd\nexample.com/ext.NewFD\text\tnewFD\n"
+
+law AListenersAcceptLowersToItsConnBody() {
+	let src = "import ext\n\nfunc Main(argc int) string {\n\tlet f = ext.NewFD()\n\tlet l = f.IntoListener() catch {\n\tcase ext.Failed:\n\t\treturn \"failed\"\n\t}\n\tlet c = l.Accept() catch {\n\tcase ext.Failed:\n\t\treturn \"failed\"\n\t}\n\tc.Write(\"reply\") catch {\n\tcase ext.Failed:\n\t\treturn \"failed\"\n\t}\n\tlet got = c.Read() catch {\n\tcase ext.Failed:\n\t\treturn \"failed\"\n\t}\n\tc.Close()\n\tgot + \"|\" + l.Addr()\n}\n"
+	handlesTypeRun(acceptStd, acceptRows, src) == "reply|hello"
+}

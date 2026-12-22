@@ -1,0 +1,166 @@
+// A file descriptor of the runtime's ergo_net_open_file (std net's
+// OpenFileFD, std/net/native.ergo's openFileVia), as the interpreter's
+// host answers it. compiler/nativert's C opens path read-only and fstats
+// it, answering (descriptor, errno, regular):
+//   a regular file: (fd, 0, 1);
+//   a directory, or any file not regular: (fd, 0, 0), and openFileVia
+//     closes it (ergo_net_close) and fails "is not a regular file";
+//   a path that is not there: (-1, ENOENT, 0); in a test folder, a path
+//     out of it: (-1, EACCES, 0), as every other file operation is Denied
+//     there (testfolderGate).
+// The interpreter holds no host descriptor: open_file performs the stat
+// of the path (statInts) and gives the lowest number from 3 up that the
+// run does not hold, keeping the absolute path it opened (hostState's
+// fds). The descriptor's read is std fs's MapFD, ergo_fs_open_bounded of
+// /dev/fd/N: a held N is read as its path (hostfdPath), and that path is
+// asked of the test folder again, so a read by descriptor never leaves
+// the folder (a file renamed over the path after the open is read as the
+// path's, where the C runtime reads the file it opened). ergo_net_close
+// of a held number frees it (0) and of any other answers EBADF, as
+// close(2) does.
+
+import fs
+import fstest
+import option
+import strconv
+import strings
+
+// hostfdDevPrefix is the folder Linux and macOS name an open descriptor
+// in (std fs's MapFD reads /dev/fd/N).
+let hostfdDevPrefix = "/dev/fd/"
+
+// hostfdIsOp reports whether name is a descriptor operation of the host
+// tape.
+func hostfdIsOp(name string) bool { name == "ergo_net_open_file" || name == "ergo_net_close" }
+
+// hostfdGate is testfolderGate of the host operation op of raw (at its
+// tape text) in the run of st, after a read of a descriptor st holds is
+// made the read of its path (hostfdPath).
+func hostfdGate(st hostState, op string, raw []V, at string, cwd string) testfolderVerdict needs fs.Entries {
+	testfolderGate(st.folder, op, hostfdPath(st, op, raw), at, cwd)
+}
+
+// hostfdPath is raw with the path /dev/fd/N of ergo_fs_open_bounded made
+// the path open_file opened as N, when the run of st holds N; any other
+// arguments as they are.
+func hostfdPath(st hostState, op string, raw []V) []V {
+	if op != "ergo_fs_open_bounded" || !strings.HasPrefix(raw[0].S, hostfdDevPrefix) {
+		return raw
+	}
+	let n = strconv.Atoi(strings.TrimPrefix(raw[0].S, hostfdDevPrefix)) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return raw
+	}
+	match st.fds.Get(n) {
+	case option.Some as p:
+		let mut out = raw
+		out[0] = V{..raw[0], S: p.Value}
+		out
+	case option.None:
+		raw
+	}
+}
+
+// hostfdPerform performs the descriptor operation op of args (confined
+// already) in the run of st, in the C runtime's layout: open_file's Ints
+// [fd, errno, regular], close's [errno].
+func hostfdPerform(st mut hostState, op string, args []V, at string, cwd string) HostOp needs fs.Files | fs.Entries {
+	let none = HostOp{Op: op, Args: at, Ints: []int{0}, Str: "", Strs: []string{}}
+	if op == "ergo_net_close" {
+		let fd = args[0].N
+		match (*st).fds.Get(fd) {
+		case option.Some:
+			(*st).fds = (*st).fds.Delete(fd)
+			return none
+		case option.None:
+			return HostOp{..none, Ints: []int{9}}
+		}
+	}
+	let path = args[0].S
+	let s = statInts(path, true)
+	if s[4] != 0 {
+		return HostOp{..none, Ints: []int{-1, s[4], 0}}
+	}
+	let mut fd = 3
+	for hostfdHeld(*st, fd) {
+		fd = fd + 1
+	}
+	(*st).fds = (*st).fds.Put(fd, absUnder(cwd, path))
+	HostOp{..none, Ints: []int{fd, 0, if s[1]&61440 == 32768 { 1 } else { 0 }}}
+}
+
+// hostfdHeld reports whether the run of st holds the descriptor fd, a
+// file's or a socket's (hostsock.ergo: one table).
+func hostfdHeld(st hostState, fd int) bool {
+	if st.socks.hostsockEndOf(fd) >= 0 {
+		return true
+	}
+	match st.fds.Get(fd) {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+}
+
+// hostfdAsk is performHostFullOp's file system tier for the law: op of
+// raw in the run of st, gated as performHostFullOp gates it (hostfdGate),
+// over std fs's capabilities alone.
+func hostfdAsk(st mut hostState, op string, raw []V) HostOp needs fs.Files | fs.Writes | fs.Entries {
+	let at = hostArgsText(op, raw)
+	let args = match hostfdGate(*st, op, raw, at, "/") {
+	case testfolderAnswered as a:
+		return a.Answer
+	case testfolderPaths as p:
+		p.Args
+	}
+	if hostfdIsOp(op) {
+		return hostfdPerform(st, op, args, at, "/")
+	}
+	performHostFsOp(op, args, at, "/", option.None)
+}
+
+func hostfdS(s string) V { V{..unit(), S: s} }
+
+// hostfdHolds is AnOpenedFileDescriptorReadsItsFile in the test folder
+// /t of the capabilities in force: name holds body, d is a directory and
+// /o/secret a file out of the folder.
+func hostfdHolds(name string, body string) bool needs fs.Files | fs.Writes | fs.Entries {
+	for d in []string{"/t", "/t/d", "/o"} {
+		let _ = performHostFsOp("ergo_fs_mkdir", []V{hostfdS(d), IntV(493)}, "", "/", option.None)
+	}
+	let _ = performHostFsOp("ergo_fs_write_file", []V{hostfdS("/o/secret"), hostfdS(body), IntV(0), IntV(0)}, "", "/", option.None)
+	let mut st = hostState{..newHostState(), folder: "/t"}
+	let wrote = hostfdAsk(&st, "ergo_fs_write_file", []V{hostfdS(name), hostfdS(body), IntV(0), IntV(0)}).Ints == []int{0}
+	let opened = hostfdAsk(&st, "ergo_net_open_file", []V{hostfdS(name)}).Ints == []int{3, 0, 1}
+	let dev = hostfdS(hostfdDevPrefix + "3")
+	let read = hostfdAsk(&st, "ergo_fs_open_bounded", []V{dev, IntV(1 << 20)})
+	let readOk = read.Ints[4] == 0 && read.Str == body && read.Args == hostArgsText("ergo_fs_open_bounded", []V{dev, IntV(1 << 20)})
+	let dir = hostfdAsk(&st, "ergo_net_open_file", []V{hostfdS("d")}).Ints == []int{4, 0, 0}
+	let closed = hostfdAsk(&st, "ergo_net_close", []V{IntV(3)}).Ints == []int{0}
+	let twice = hostfdAsk(&st, "ergo_net_close", []V{IntV(3)}).Ints == []int{9}
+	// A closed descriptor's /dev/fd/N is a path out of the folder.
+	let gone = hostfdAsk(&st, "ergo_fs_open_bounded", []V{dev, IntV(1 << 20)}).Ints[4] == 13
+	let missing = hostfdAsk(&st, "ergo_net_open_file", []V{hostfdS("missing")}).Ints == []int{-1, 2, 0}
+	let mut outside = true
+	for out in []string{"/o/secret", "../o/secret"} {
+		outside = outside && hostfdAsk(&st, "ergo_net_open_file", []V{hostfdS(out)}).Ints == []int{-1, 13, 0}
+	}
+	// The lowest free number is given again.
+	let again = hostfdAsk(&st, "ergo_net_open_file", []V{hostfdS(name)}).Ints == []int{3, 0, 1}
+	wrote && opened && readOk && dir && closed && twice && gone && missing && outside && again
+}
+
+// AnOpenedFileDescriptorReadsItsFile: in a test folder, open_file of a
+// file written through the modelled write gives a regular file's
+// descriptor, and its read (MapFD's open_bounded of /dev/fd/N) gives the
+// text, on the tape as the program asked it; a directory gives a
+// descriptor that is not regular, a missing path ENOENT and a path out
+// of the folder EACCES, each as compiler/nativert's ergo_net_open_file
+// answers; a closed descriptor is EBADF to close and out of the folder to
+// read.
+law AnOpenedFileDescriptorReadsItsFile(nameIdx uint8, body string) {
+	let names = []string{"f", "notes.txt", "a b", "./c"}
+	let mem = fstest.NewMemory()
+	with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } { hostfdHolds(names[int(nameIdx)%names.Len()], body) }
+}

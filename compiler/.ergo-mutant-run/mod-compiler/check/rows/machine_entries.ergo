@@ -1,0 +1,474 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// machineEntries is S105 at each call in a machine's entry whose failure
+// nothing handles, and S102 at each call that needs a capability (the Go
+// checker's machineentry.go checkEntryExpr): an entry is computed once, at
+// start, in a closed context as a package let's value is, so a failure has
+// no target to escape to and no row provides a capability. The after and
+// exit entries' types are checked as well (machineEntriesAfter,
+// machineEntriesExit).
+func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []diag.Diag {
+	let mut out = []diag.Diag{}
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)) {
+			case syntax.MachineEntry as me:
+				let mut w = walker{
+					file:       f,
+					errs:       []dense.ID[store.TKey]{},
+					uses:       []dense.ID[store.TKey]{},
+					errIDs:     []uint32{},
+					useIDs:     []uint32{},
+					known:      []bool{false, true},
+					tries:      0,
+					quiet:      0,
+					sites:      []site{},
+					lit:        false,
+					inLaw:      false,
+					rowParams:  []bool{},
+					block:      false,
+					depth:      0,
+					result:     option.None,
+					meter:      store.NewMeter(bodyCap),
+					declSigs:   true,
+					escaped:    []dense.ID[store.TKey]{},
+					frames:     [][]dense.ID[store.TKey]{},
+					withs:      []WithFact{},
+					catching:   option.None,
+					catchFails: false,
+					caughtBy:   Map[int, dense.ID[syntax.Node]]{},
+					releases:   false,
+				}
+				walk(env, &w, s, k, me.Value)
+				if w.meter.Out {
+					continue
+				}
+				match stepMismatch(env, s, k, f, me, names) {
+				case option.Some{Value: d}:
+					out = out.Append(d)
+				case option.None:
+				}
+				match machineEntriesShape(s, k, f, me, names) {
+				case option.Some{Value: d}:
+					out = out.Append(d)
+				case option.None:
+				}
+				let entry = syntax.TokText(p, me.Name)
+				let owner = if entry == "initial" { "the initial value of \(machineEntriesName(k, f, me))" } else { "the \(entry) of \(machineEntriesName(k, f, me))" }
+				for st in w.sites {
+					if st.lit {
+						continue
+					}
+					let at = syntax.NodePos(p, st.at)
+					if isUnhandled(st.kind) {
+						out = out.Append(unhandledSite(s, names, w.caughtBy, p, f, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st))
+					} else if st.kind == kUses {
+						let msg = "\(chargeSubject(st, "this call")) requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(owner) and no with provides it"
+						out = out.Append(diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, st.at)), Code: "S102", Message: msg})
+					}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// machineEntriesName is the name of the machine declaration whose entry
+// me is, "" when me is in none.
+func machineEntriesName(k expr.Pkg, f int, me syntax.MachineEntry) string {
+	match machineEntriesDecl(k, f, me) {
+	case option.Some{Value: d}:
+		d.name
+	case option.None:
+		""
+	}
+}
+
+// machineEntriesOf is a machine declaration: its name and its type.
+type machineEntriesOf { name string, mt syntax.MachineType }
+
+// machineEntriesDecl is the machine declaration whose entry me is.
+func machineEntriesDecl(k expr.Pkg, f int, me syntax.MachineEntry) option.Option[machineEntriesOf] {
+	let p = k.Parsed[f]
+	match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, f, me.Value))) {
+	case option.Some{Value: up}:
+		match dense.Unpack(bind.ParentOf(k.Ps, up)) {
+		case option.Some{Value: g}:
+			let (_, row) = bind.RowOf(k.Ps, g)
+			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, row)) {
+			case syntax.MachineType as m:
+				option.Some{Value: machineEntriesOf{name: declName(p, k.Ps, f, g), mt: m}}
+			case _:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// machineEntriesType is the type of the entry expression x read from the
+// declared signatures: a package function's name is its signature, a call
+// of a package function its result. A generic function's result that is
+// one of its type parameters is the type of the argument written for a
+// parameter of that type (same(leave) is leave's type); any other entry
+// has no type here.
+func machineEntriesType(s store.Store, k expr.Pkg, f int, x dense.ID[syntax.Node], depth int) option.Option[dense.ID[store.TKey]] {
+	let tr = k.Parsed[f].Tree
+	let y = un(tr, x)
+	if depth > 8 {
+		return option.None
+	}
+	if syntax.KindOf(tr, y) == syntax.KIdent {
+		return declSig(k, f, y)
+	}
+	if syntax.KindOf(tr, y) != syntax.KCallExpr {
+		return option.None
+	}
+	let c = syntax.CallExprOf(tr, y)
+	let fun = un(tr, c.Fun)
+	if syntax.KindOf(tr, fun) != syntax.KIdent {
+		return option.None
+	}
+	let sig = match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, f, fun)) {
+	case bind.Declared as d:
+		let i = expr.FnAt(k, d.At)
+		if i < 0 {
+			return option.None
+		}
+		k.Fns[i].Sig
+	case _:
+		return option.None
+	}
+	let ops = store.OperandsOf(s, sig)
+	if ops.Len() < 3 {
+		return option.None
+	}
+	let np = ops.Len() - 3
+	let res = ops[np]
+	if store.KindOfType(s, res) == store.KParam {
+		for j in 0..np {
+			if ops[j] == res && j < syntax.Len(c.Args) {
+				return machineEntriesType(s, k, f, syntax.Item(tr, c.Args, j), depth+1)
+			}
+		}
+		return option.None
+	}
+	if store.KindOfType(s, res) == store.KSig && machineEntriesClosed(s, res) {
+		return option.Some{Value: res}
+	}
+	option.None
+}
+
+// machineEntriesClosed is whether t holds no type parameter.
+func machineEntriesClosed(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) == store.KParam {
+		return false
+	}
+	for o in store.OperandsOf(s, t) {
+		if !machineEntriesClosed(s, o) {
+			return false
+		}
+	}
+	true
+}
+
+// machineEntriesShape checks the after and exit entries of a machine (the
+// Go checker's checkEntryExpr and checkMachineAfter, checkMachineExit): an
+// entry other than the step has no rows of its own, so a function value
+// with a row is S108 as an assignment to the row-free type is; else the
+// after has the type func(S) Option[Timeout[E]] or func(S)
+// Option[Every[E]] (runtime.md, Machines and actors 9) and the exit
+// func(S) Option[func() needs R], the action with no error row (Machines
+// and actors 12a), each S108 at the entry when it has another.
+func machineEntriesShape(s store.Store, k expr.Pkg, f int, me syntax.MachineEntry, names types.Names) option.Option[diag.Diag] {
+	let p = k.Parsed[f]
+	let entry = syntax.TokText(p, me.Name)
+	if entry != "after" && entry != "exit" {
+		return option.None
+	}
+	let decl = match machineEntriesDecl(k, f, me) {
+	case option.Some{Value: d}:
+		d
+	case option.None:
+		return option.None
+	}
+	let ty = match machineEntriesType(s, k, f, me.Value, 0) {
+	case option.Some{Value: t}:
+		t
+	case option.None:
+		return option.None
+	}
+	if store.KindOfType(s, ty) != store.KSig {
+		return option.None
+	}
+	let at = syntax.NodePos(p, me.Value)
+	let length = spanLen(p, at, syntax.NodeEnd(p, me.Value))
+	let ops = store.OperandsOf(s, ty)
+	let np = ops.Len() - 3
+	let errs = store.OperandsOf(s, ops[np+1])
+	let uses = store.OperandsOf(s, ops[np+2])
+	if errs.Len() > 0 || uses.Len() > 0 {
+		let mut s2 = s
+		let empty = store.TRow(&s2, []dense.ID[store.TKey]{})
+		let want = store.TSig(&s2, ops[0:np], ops[np], empty, empty)
+		let why = if errs.Len() > 0 { "its error row {\(types.RowText(s2, names, errs))} is wider than {}" } else { "its capability row {\(types.RowText(s2, names, uses))} is wider than {}" }
+		return option.Some{Value: diag.Diag{File: f, Offset: at, Length: length, Code: "S108", Message: "cannot use \(types.Text(s2, names, ty)) as \(types.Text(s2, names, want)) in machine \(decl.name)'s \(entry): \(why)"}}
+	}
+	// The state and signal types are the step's parameters: a step that
+	// has no type here leaves the shape unread.
+	let stepSig = match machineEntriesStep(s, k, f, decl.mt) {
+	case option.Some{Value: st}:
+		st
+	case option.None:
+		return option.None
+	}
+	let sops = store.OperandsOf(s, stepSig)
+	if sops.Len() != 5 {
+		return option.None
+	}
+	let state = srcOf(p, decl.mt.State)
+	let signal = srcOf(p, decl.mt.Signal)
+	let label = if syntax.KindOf(p.Tree, un(p.Tree, me.Value)) == syntax.KIdent { srcOf(p, un(p.Tree, me.Value)) + " " } else { "" }
+	let oneState = np == 1 && ops[0] == sops[0]
+	if entry == "after" {
+		if oneState && (machineEntriesTimeout(s, k, ops[np], sops[1]) || machineEntriesEvery(s, k, ops[np], sops[1])) {
+			return option.None
+		}
+		return option.Some{Value: diag.Diag{File: f, Offset: at, Length: length, Code: "S108", Message: "the after \(label)of machine \(decl.name) must have the type func(\(state)) Option[Timeout[\(signal)]], or Option[machines.Every[\(signal)]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)"}}
+	}
+	if oneState && machineEntriesAction(s, k, ops[np]) {
+		return option.None
+	}
+	option.Some{Value: diag.Diag{File: f, Offset: at, Length: length, Code: "S108", Message: "the exit \(label)of machine \(decl.name) must have the type func(\(state)) Option[func() needs R], with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)"}}
+}
+
+// machineEntriesOption is the argument of the Option instance t.
+func machineEntriesOption(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let ops = store.OperandsOf(s, t)
+	if machineEntriesTypeName(s, k, t) != "Option" || ops.Len() != 1 {
+		return option.None
+	}
+	option.Some{Value: ops[0]}
+}
+
+// machineEntriesTimeout is whether t is Option[Timeout[E]], E the signal.
+func machineEntriesTimeout(s store.Store, k expr.Pkg, t dense.ID[store.TKey], signal dense.ID[store.TKey]) bool {
+	match machineEntriesOption(s, k, t) {
+	case option.Some{Value: to}:
+		let args = store.OperandsOf(s, to)
+		machineEntriesTypeName(s, k, to) == "Timeout" && args.Len() == 1 && args[0] == signal
+	case option.None:
+		false
+	}
+}
+
+// machineEntriesTypeName is the declared name of the instance or foreign
+// type t as it prints, without its package's qualifier and its type
+// arguments (Option of Option[machines.Timeout[E]]); "" for a type that
+// prints no name.
+func machineEntriesTypeName(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) string {
+	let kind = store.KindOfType(s, t)
+	if kind != store.KInstance && kind != store.KNamed && kind != store.KForeign {
+		return ""
+	}
+	let full = types.Text(s, types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, t)
+	let open = strings.Index(full, "[")
+	let head = if open >= 0 { full[0:open] } else { full }
+	head[strings.LastIndex(head, ".")+1 : head.Len()]
+}
+
+// machineEntriesStep is the type of the machine mt's step entry.
+func machineEntriesStep(s store.Store, k expr.Pkg, f int, mt syntax.MachineType) option.Option[dense.ID[store.TKey]] {
+	let p = k.Parsed[f]
+	for j in 0..syntax.Len(mt.Members) {
+		let it = syntax.Item(p.Tree, mt.Members, j)
+		match syntax.ViewOf(p.Tree, it) {
+		case syntax.MachineEntry as e:
+			if syntax.TokText(p, e.Name) == "step" {
+				return machineEntriesType(s, k, f, e.Value, 0)
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+// machineEntriesAction is whether t is Option[func() needs R]: an action
+// that takes nothing, gives nothing and has no error row.
+func machineEntriesAction(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
+	let act = match machineEntriesOption(s, k, t) {
+	case option.Some{Value: a}:
+		a
+	case option.None:
+		return false
+	}
+	if store.KindOfType(s, act) != store.KSig || store.SigDefects(s, act) {
+		return false
+	}
+	let ops = store.OperandsOf(s, act)
+	if ops.Len() != 3 {
+		return false
+	}
+	let res = ops[0]
+	let unit = store.KindOfType(s, res) == store.KTuple && store.OperandsOf(s, res).Len() == 0
+	unit && store.OperandsOf(s, ops[1]).Len() == 0
+}
+
+// machineEntriesEvery is whether t is Option[X[E]], E the signal and X an
+// Every timer by its shape (the Go checker's IsEvery): a record of one
+// type parameter whose fields are In and Signal, a function, wherever it
+// is declared (std has no privileges).
+func machineEntriesEvery(s store.Store, k expr.Pkg, t dense.ID[store.TKey], signal dense.ID[store.TKey]) bool {
+	let ev = match machineEntriesOption(s, k, t) {
+	case option.Some{Value: e}:
+		e
+	case option.None:
+		return false
+	}
+	if store.KindOfType(s, ev) != store.KInstance {
+		return false
+	}
+	let args = store.OperandsOf(s, ev)
+	if args.Len() != 1 || args[0] != signal {
+		return false
+	}
+	let ref = store.OriginOfType(s, ev)
+	let name = machineEntriesTypeName(s, k, ev)
+	let mut recs = k.Recs
+	if ref.Import != uint32(0) {
+		let paths = store.ImportPaths(s)
+		let ii = int(ref.Import) - 1
+		if ii >= paths.Len() {
+			return false
+		}
+		let mut found = false
+		for d in k.Deps {
+			if d.Path == paths[ii] {
+				recs = d.K.Recs
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	for r in recs {
+		if r.Name == name {
+			return r.Params.Len() == 1 && r.Fields.Len() == 2 && r.Fields[0].Name == "In" && r.Fields[1].Name == "Signal"
+		}
+	}
+	false
+}
+
+// MachineEntryFailuresAreUnhandled: an entry is computed in a closed
+// context, so a failure in a computed initial entry is S105
+// (machineEntries).
+test MachineEntryFailuresAreUnhandled {
+	let src = "import machines\n\ntype A {}\ntype S { N int }\ntype E = Ping {}\n\nfunc boot() S fails A { fail A{} }\nfunc Step(s S, e E) machines.Decision[S, int] { machines.Enter[S]{Next: s} }\n\ntype M machine[S, E] {\n\tinitial: boot(),\n\tstep: Step,\n}\n"
+	assert diagLines(src) == []string{"\(strings.Index(src, "initial: boot()") + 9) S105"}
+}
+
+// stepMismatch is S108 at a computed step entry (a call) whose type is no
+// func(S, E) Decision[S, O] of the machine's state S and signal E (the Go
+// checker's checkMachineStep; runtime.md, Machines and actors 1), read by
+// the texts of the types. A step written as a name is not read here.
+func stepMismatch(env rowEnv, s store.Store, k expr.Pkg, f int, me syntax.MachineEntry, names types.Names) option.Option[diag.Diag] {
+	let p = k.Parsed[f]
+	if syntax.TokText(p, me.Name) != "step" || syntax.KindOf(p.Tree, me.Value) != syntax.KCallExpr {
+		return option.None
+	}
+	let mut tname = ""
+	let mt = match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, f, me.Value))) {
+	case option.Some{Value: up}:
+		match dense.Unpack(bind.ParentOf(k.Ps, up)) {
+		case option.Some{Value: g}:
+			let (_, row) = bind.RowOf(k.Ps, g)
+			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, row)) {
+			case syntax.MachineType as m:
+				tname = declName(p, k.Ps, f, g)
+				m
+			case _:
+				return option.None
+			}
+		case option.None:
+			return option.None
+		}
+	case option.None:
+		return option.None
+	}
+	let ty = match declSig(k, f, syntax.CallExprOf(p.Tree, me.Value).Fun) {
+	case option.Some{Value: sig}:
+		let sops = store.OperandsOf(s, sig)
+		sops[sops.Len()-3]
+	case option.None:
+		return option.None
+	}
+	if store.KindOfType(s, ty) != store.KSig {
+		return option.None
+	}
+	let state = srcOf(p, mt.State)
+	let signal = srcOf(p, mt.Signal)
+	let ops = store.OperandsOf(s, ty)
+	let ok = ops.Len() == 5 && types.Text(s, names, ops[0]) == state && types.Text(s, names, ops[1]) == signal && strings.HasPrefix(types.Text(s, names, ops[2]), "Decision[\(state), ")
+	if ok {
+		return option.None
+	}
+	let at = syntax.NodePos(p, me.Value)
+	option.Some{Value: diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, me.Value)), Code: "S108", Message: "the step of machine \(tname) must have the type func(\(state), \(signal)) Decision[\(state), O], with any error and capability rows; it has the type \(types.Text(s, names, ty)) (runtime.md, Machines and actors 1)"}}
+}
+
+// ComputedStepShapeIsChecked: a computed step has the type
+// func(S, E) Decision[S, O]; a step entry calling a function of a
+// wrong shape is S108 (stepMismatch).
+test ComputedStepShapeIsChecked {
+	let src = "import machines\n\ntype S { N int }\ntype E = Ping {}\n\nfunc Step2(s S, e E) int { s.N }\nfunc Mk() func(S, E) int { Step2 }\nfunc Step(s S, e E) machines.Decision[S, int] { machines.Enter[S]{Next: s} }\n\ntype M machine[S, E] {\n\tinitial: S{N: 0},\n\tstep: Mk(),\n}\n"
+	assert diagLines(src) == []string{"\(strings.Index(src, "step: Mk()") + 6) S108"}
+}
+
+func srcOf(p syntax.Parsed, x dense.ID[syntax.Node]) string { syntax.SourceOf(p).Slice(syntax.NodePos(p, x), syntax.NodeEnd(p, x)) }
+
+func declName(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PNode]) string {
+	match dense.Unpack(bind.ParentOf(ps, n)) {
+	case option.Some{Value: up}:
+		let (_, row) = bind.RowOf(ps, up)
+		match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, row)) {
+		case syntax.TypeDecl as td:
+			srcOf(p, td.Name)
+		case _:
+			""
+		}
+	case option.None:
+		""
+	}
+}
+
+// declSig is the declared signature of the package function fun names,
+// when it has no type parameters.
+func declSig(k expr.Pkg, file int, fun dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	if syntax.KindOf(k.Parsed[file].Tree, fun) != syntax.KIdent {
+		return option.None
+	}
+	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, fun)) {
+	case bind.Declared as d:
+		let i = expr.FnAt(k, d.At)
+		if i >= 0 && k.Fns[i].Params.Len() == 0 { option.Some{Value: k.Fns[i].Sig} } else { option.None }
+	case _:
+		option.None
+	}
+}

@@ -1,0 +1,154 @@
+// dense is an oracle program for std/dense (wf10 N-DS-STDCORPUS-J): the
+// append-only table (Put, At, Get, Set, Has, IDOf, Rows, Len) with an id
+// past the end as a None, Reserve and WithCap at the id limit and past it,
+// the Count that makes ids for hand columns, a Col and a Side of them, the
+// two-word Opt, a Pool of runs, the Sparse set (insertion order, a remove
+// moving the last member), the 128-bit Keys set (the zero key stored as
+// (0, 1)), the Interner (one id per value), and the Counted set (a count of
+// holders, an id reused once it falls to zero). Each answer feeds the
+// string Main returns. Each and IDs return core.Seq, which nb2 refuses
+// (checker ask 21), so the program walks Rows and Members instead.
+import dense
+import option
+
+type nothing {}
+
+func show(xs []int) string {
+	let mut s = ""
+	for x in xs {
+		s = s + "\(x),"
+	}
+	s
+}
+
+func showIDs(ids []dense.ID[int]) string {
+	let mut s = ""
+	for id in ids {
+		s = s + "\(dense.Index(id)),"
+	}
+	s
+}
+
+func join(xs []string) string {
+	let mut s = ""
+	for x in xs {
+		s = s + x + "/"
+	}
+	s
+}
+
+func optStringID(o option.Option[dense.ID[string]]) string {
+	match o {
+	case option.Some{id}:
+		"\(dense.Index(id))"
+	case option.None:
+		"none"
+	}
+}
+
+func optID(o option.Option[dense.ID[int]]) string {
+	match o {
+	case option.Some{id}:
+		"\(dense.Index(id))"
+	case option.None:
+		"none"
+	}
+}
+
+func opt(xs option.Option[int]) string {
+	match xs {
+	case option.Some{v}:
+		"some \(v)"
+	case option.None:
+		"none"
+	}
+}
+
+func reserve(n int) string {
+	let _ = dense.Reserve(n) catch { case dense.Capacity: return "no" }
+	"ok"
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let mut t = dense.New[int]()
+	let mut puts = ""
+	for i in 0..4 {
+		let id = t.Put(i * 10)
+		puts = puts + "\(dense.Index(id)):\(dense.Len(t)),"
+	}
+	let first = dense.IDOf(t, 0)
+	let last = dense.IDOf(t, 3)
+	t.Set(first, 99)
+	let got = opt(dense.Get(t, first)) + "|" + opt(dense.Get(t, last)) + "|" + "\(dense.At(t, last)):\(dense.Has(t, first)):\(dense.Has(t, dense.IDOf(t, 3))):\(show(dense.Rows(t)))"
+	let mut five = dense.New[int]()
+	for i in 0..5 {
+		_ = five.Put(i)
+	}
+	let past = dense.Get(t, dense.IDOf(five, 4))
+	let room4 = dense.Reserve(4) catch { case dense.Capacity: return "room4" }
+	let room0 = dense.Reserve(0) catch { case dense.Capacity: return "room0" }
+	let mut capped = dense.WithCap[int](room4)
+	_ = capped.Put(7)
+	let emptyCap = dense.WithCap[int](room0)
+	let mut flats = dense.New[nothing]()
+	let flat0 = flats.Put(nothing)
+	let flat1 = flats.Put(nothing)
+	let reserveOut = reserve(-1) + "," + reserve(4294967296) + "," + reserve(3) + "," + reserve(4294967295)
+	let mut ids = dense.NewCount[int]()
+	let mut counts = ""
+	for _ in 0..3 {
+		let id = ids.Next()
+		counts = counts + "\(dense.Index(id)):"
+	}
+	let id0 = dense.IDAt(ids, 0)
+	let id2 = dense.IDAt(ids, 2)
+	let cols = "\(dense.Total(ids)):\(dense.Index(id2))"
+	let mut col = dense.NewCol[int, string]()
+	col.Push("a")
+	col.Push("bb")
+	let of = dense.Of(col, id0) + ":" + dense.Of(col, dense.IDAt(ids, 1)) + ":" + "\(dense.In(col, id0)):\(dense.In(col, id2))"
+	col.SetOf(dense.IDAt(ids, 1), "z")
+	let withCap = dense.ColWithCap[int, int](3)
+	let cappedIn = "\(dense.In(withCap, id0)):\(dense.In(col, dense.IDAt(ids, 1)))"
+	let mut side = dense.NewSide[int, int](0)
+	side.SideSet(id2, 5)
+	let sideOf = "\(dense.SideOf(side, id2)):\(dense.SideOf(side, id0))"
+	let opt0 = dense.NoID[int]()
+	let opt2 = dense.OptOf(id2)
+	let ors = "\(dense.Index(dense.Or(opt0, id2))):\(dense.Index(dense.Or(opt2, id0))):\(optID(dense.Unpack(opt0))):\(optID(dense.Unpack(opt2)))"
+	let mut pool = dense.NewPool[string]()
+	let run = pool.PutList([]string{"a", "bb", "ccc"})
+	let run2 = pool.PutList([]string{""})
+	let pooled = "\(dense.RunLen(run)):\(dense.Items(pool)):" + join(pool.List(run)) + "|" + join(pool.List(run2)) + "\(dense.RunLen(run2))"
+	let mut sp = dense.NewSparse[int]()
+	sp.Insert(id2)
+	sp.Insert(id0)
+	sp.Insert(dense.IDAt(ids, 5))
+	let spSizes = "\(dense.Contains(sp, id2)):\(dense.Contains(sp, dense.IDAt(ids, 1))):\(dense.Size(sp)):" + showIDs(dense.Members(sp))
+	sp.Remove(id0)
+	sp.Insert(dense.IDAt(ids, 1))
+	let spAfter = "\(dense.Size(sp)):" + showIDs(dense.Members(sp))
+	let mut ks = dense.NewKeys()
+	let newA = ks.AddKey(1, 2)
+	let newB = ks.AddKey(1, 2)
+	let zero = ks.AddKey(0, 0)
+	let zeroOne = ks.AddKey(0, 1)
+	let keys = "\(newA):\(newB):\(zero):\(zeroOne):\(dense.HasKey(ks, 0, 0)):\(dense.HasKey(ks, 1, 2)):\(dense.HasKey(ks, 3, 4)):\(dense.KeyCount(ks))"
+	let mut intern = dense.NewInterner[string]()
+	let a1 = intern.Intern("a")
+	let b1 = intern.Intern("b")
+	let a2 = intern.Intern("a")
+	let interner = "\(dense.Index(a1)):\(dense.Index(b1)):\(dense.Index(a2)):\(dense.Interned(intern)):\(dense.Value(intern, b1)):\(optStringID(dense.Lookup(intern, "z"))):\(optStringID(dense.Lookup(intern, "a")))"
+	let mut cnt = dense.NewCounted[int]()
+	let x = cnt.Add(5)
+	let y = cnt.Add(7)
+	let x2 = cnt.Add(5)
+	cnt.Use(x)
+	cnt.UseN(y, 3)
+	let used = "\(dense.Index(x)):\(dense.Index(y)):\(dense.Index(x2)):\(dense.Uses(cnt, x)):\(dense.Uses(cnt, y)):\(dense.Live(cnt)):\(dense.Slots(cnt))"
+	cnt.Release(x)
+	let z = cnt.Add(9)
+	let counted = "\(dense.Index(z)):\(dense.Member(cnt, z)):\(dense.Live(cnt)):\(optID(dense.Find(cnt, 5))):\(optID(dense.Find(cnt, 9))):\(dense.Uses(cnt, y))"
+	"puts \(puts) got \(got) past \(opt(past)) capped \(dense.Len(capped)):\(dense.Len(emptyCap)) flats \(dense.Index(flat0)):\(dense.Index(flat1)):\(dense.Len(flats)) reserve \(reserveOut) counts \(counts) cols \(cols) of \(of):\(cappedIn) side \(sideOf) ors \(ors) pooled \(pooled) sparse \(spSizes)|\(spAfter) keys \(keys) interner \(interner) used \(used) counted \(counted)\n"
+}

@@ -1,0 +1,76 @@
+// package prog
+import exec
+import io
+import strings
+
+// execstart: std exec's Start through the host provider, a native handle
+// (the t row kind running): an interactive cat written and closed, a
+// break out of its Lines and the rest read by Chunks, a write after the
+// close, its Wait; a sleep stopped with a grace (SIGTERM, 143); a start
+// that fails NotFound; standard error merged into standard output.
+
+type Stop { Code int }
+
+func started(h exec.Host) string fails Stop needs exec.Runner {
+	let mut out = []string{}
+	let p = h.StartInteractive(exec.New("cat", []string{}), exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		fail Stop{Code: 1}
+	}
+	p.WriteStdin("a\nb\nc\ntail") catch {
+	case exec.Failed as f:
+		out = out.Append("w:" + f.Reason)
+	}
+	p.CloseStdin() catch {
+	case exec.Failed as f:
+		out = out.Append("c:" + f.Reason)
+	}
+	for l in p.Lines() {
+		out = out.Append("L" + l.Text)
+		break
+	}
+	let mut rest = ""
+	for c in p.Chunks() {
+		rest = rest + c.Text
+	}
+	out = out.Append("rest:" + rest)
+	p.WriteStdin("x") catch {
+	case exec.Failed as f:
+		out = out.Append("w2:" + f.Name + ":" + f.Reason)
+	}
+	out = out.Append("status \(p.Wait())")
+	let q = exec.Runner.Start(exec.New("sleep", []string{"5"}).WithGrace(1s), exec.Streams{Stdout: exec.Discard, Stderr: exec.Discard}) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		fail Stop{Code: 2}
+	}
+	out = out.Append("pid \(q.Pid() > 0)")
+	out = out.Append("stopped \(q.Stop())")
+	let t = exec.Runner.Start(exec.New("no-such-program", []string{}), exec.Streams{Stdout: exec.Discard, Stderr: exec.Discard}) catch {
+	case exec.NotFound as n:
+		out = out.Append("NotFound " + n.Name)
+		let v = exec.Runner.Start(exec.New("true", []string{}), exec.Streams{Stdout: exec.Discard, Stderr: exec.Discard}) catch {
+		case exec.NotFound, exec.Denied, exec.Failed:
+			fail Stop{Code: 3}
+		}
+		v
+	case exec.Denied, exec.Failed:
+		fail Stop{Code: 4}
+	}
+	out = out.Append("true \(t.Wait())")
+	let s = exec.Runner.Start(exec.New("sh", []string{"-c", "echo out; echo err >&2"}), exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToStdout}) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		fail Stop{Code: 5}
+	}
+	for l in s.Lines() {
+		out = out.Append("M\(l.Stderr) " + l.Text)
+	}
+	out = out.Append("merged \(s.Wait())")
+	strings.Join(out, "\n")
+}
+
+func main() fails Stop needs Ambient {
+	let h = exec.NewHost().InheritEnv(Map[string, string]{"PATH": "/usr/bin:/bin"})
+	with context { io.Stdout: io.NewHost(), exec.Runner: h } {
+		io.Stdout.Print(try started(h) + "\n")
+	}
+}

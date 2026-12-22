@@ -1,0 +1,27 @@
+// package prog
+
+// copynestedmap: NB2-SYNC-REF-IN-STORE-LOSES-WRITES family: (c) a Map inside a nested record. The copy
+// keeps its own value: a write through the copy changes it, never the
+// original, and is never lost.
+type In { m Map[string, int] }
+
+type S { inner In }
+
+func get(m Map[string, int], k string) int {
+	match m.Get(k) {
+	case Some as v:
+		v.Value
+	case None:
+		-1
+	}
+}
+
+func Main(argc int) string {
+	let mut m0 = Map[string, int]{}
+	m0["x"] = 1
+	let s = S{inner: In{m: m0}}
+	let mut s2 = s
+	s2.inner.m["y"] = 2
+	s2.inner.m["x"] = 5
+	"s \(s.inner.m.Len()) \(get(s.inner.m, "x")) | s2 \(s2.inner.m.Len()) \(get(s2.inner.m, "x")) \(get(s2.inner.m, "y")) | argc \(argc)"
+}

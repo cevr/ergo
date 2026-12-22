@@ -1,0 +1,32 @@
+// package prog
+import io
+
+// rangeorder: a range's start is read before its end is evaluated, left
+// to right, as every operand is (design.md): an end whose call writes the
+// field the start reads leaves the start as it was. The Go route reads
+// the start after the call (gc's order for a field read against a call in
+// one composite literal, which Go leaves unspecified), so this program is
+// on oracle-wrong.txt; the three nb2 tiers are held to the left-to-right
+// value (direct-backend.md, Differs from Go on purpose).
+
+type Ctr { K int }
+
+func lim(c mut Ctr) int {
+	c.K = c.K + 3
+	10
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let mut st = Ctr{K: 0}
+		let mut n = 0
+		let mut first = -1
+		for i in st.K..lim(&st) {
+			if first < 0 {
+				first = i
+			}
+			n = n + i
+		}
+		io.Stdout.Print("start \(first) sum \(n) after \(st.K)\n")
+	}
+}

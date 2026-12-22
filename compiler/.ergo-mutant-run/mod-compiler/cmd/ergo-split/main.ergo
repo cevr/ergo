@@ -1,0 +1,33 @@
+// ergo-split is work's Ergo language plugin, level 1: it reads work's
+// requests on standard input, one JSON object a line, and writes one
+// answer a line, in order (modules/work/work/plugin.ergo). It answers
+// UnitsOf by compiler/worksplit's Splitter; every other request is
+// NotProvided, never an empty answer (level 1, like the Go plugin).
+// It lives in module compiler with the other tools over a compiler
+// package (compiler/cmd/scandump and friends): compiler/ holds no
+// go.mod, so no package outside it can require compiler/worksplit.
+//
+//	[language.ergo]
+//	command = "ergo run ./compiler/cmd/ergo-split"
+//	files = ["*.ergo"]
+
+import compiler/worksplit
+import io
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	with context {
+		io.Stdout: io.NewHost(),
+		io.Stdin:  io.NewStdin(),
+	} {
+		try run()
+	}
+}
+
+func run() fails os.Exit needs io.Stdout | io.Stdin {
+	let text = io.Stdin.ReadAll() catch {
+	case io.ReadFailed:
+		return os.Exit{Code: 1, Message: "ergo-split: cannot read standard input"}
+	}
+	io.Stdout.Print(worksplit.Serve(text))
+}

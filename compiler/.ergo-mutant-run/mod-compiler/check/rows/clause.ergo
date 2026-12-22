@@ -1,0 +1,557 @@
+// The clause a body's sites ask for (the Go checker's clausefix.go
+// clauseReport, clauseFix and signatureText): every site of one clause
+// prints one text, the declaration's signature with all of that clause's
+// missing elements written, its words joined by one space.
+
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// report is the diagnostics of the sites of the declaration f's body.
+func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDecl) []diag.Diag {
+	if w.sites.Len() == 0 {
+		return []diag.Diag{}
+	}
+	let p = k.Parsed[f.File]
+	let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut missing = [][]dense.ID[store.TKey]{[]dense.ID[store.TKey]{}, []dense.ID[store.TKey]{}}
+	for st in w.sites {
+		if st.lit || isUnhandled(st.kind) || st.kind == kInfallible {
+			continue
+		}
+		let mk = if st.kind == kUsesAt { kUses } else { st.kind }
+		for e in st.extra {
+			if !slices.Contains(missing[mk], e) {
+				missing[mk] = missing[mk].Append(e)
+			}
+		}
+	}
+	let mut writes = []string{"", ""}
+	for kind in 0..2 {
+		if missing[kind].Len() > 0 {
+			writes[kind] = "write: " + signature(s, names, p, fd, kind, missing[kind]) + importHints(s, k, p, missing[kind])
+		}
+	}
+	let fname = "function " + types.NameText(p, f.Name)
+	let mut out = []diag.Diag{}
+	for st in w.sites {
+		let at = syntax.NodePos(p, st.at)
+		let length = spanLen(p, at, syntax.NodeEnd(p, st.at))
+		if st.kind == kInfallible {
+			out = out.Append(infallible(f.File, at, length))
+			continue
+		}
+		if isUnhandled(st.kind) {
+			out = out.Append(unhandledSite(s, names, w.caughtBy, p, f.File, at, length, st))
+			continue
+		}
+		if st.lit {
+			// A literal is no declaration: its sites carry no clause to
+			// write (pend; rows.go escape and chargeAs).
+			let msg = if st.kind == kErrors {
+				"\(rowText(s, names, st.extra)) escapes \(litName(st)), whose error row \(rowText(s, names, st.decl)) does not list it"
+			} else {
+				"\(chargeSubject(st, "this call")) requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(litName(st)) and no with provides it"
+			}
+			out = out.Append(diag.Diag{File: f.File, Offset: at, Length: length, Code: if st.kind == kErrors { "S101" } else { "S102" }, Message: msg})
+			continue
+		}
+		if st.kind == kErrors {
+			let msg = "\(rowText(s, names, st.extra)) escapes \(fname), whose error row \(rowText(s, names, w.errs)) does not list it; \(writes[kErrors])"
+			out = out.Append(diag.Diag{File: f.File, Offset: at, Length: length, Code: "S101", Message: msg})
+		} else {
+			let plain = if st.kind == kUsesAt { "this expression" } else { "this call" }
+			let msg = "\(chargeSubject(st, plain)) requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(fname) and no with provides it; \(writes[kUses])"
+			out = out.Append(diag.Diag{File: f.File, Offset: at, Length: length, Code: "S102", Message: msg})
+		}
+	}
+	out
+}
+
+// importHints is the "(import P to write it)" suffixes of a clause whose
+// missing elements ts name packages the file p does not import, one for
+// each such path in order (the Go checker's clauseReport appends them
+// after the signature).
+func importHints(s store.Store, k expr.Pkg, p syntax.Parsed, ts []dense.ID[store.TKey]) string {
+	let mut paths = []string{}
+	for t in ts {
+		for path in typeImports(s, k, t) {
+			if !slices.Contains(paths, path) {
+				paths = paths.Append(path)
+			}
+		}
+	}
+	let imports = fileImportPaths(p)
+	let mut hints = ""
+	for path in slices.Sort(paths) {
+		if !slices.Contains(imports, path) {
+			hints = hints + " (import \(path) to write it)"
+		}
+	}
+	hints
+}
+
+// typeImports is the paths of the packages an element t of a clause names
+// that the file must import to write it: a reached package's type is a
+// foreign row (its Path), an import's an instance whose origin is the
+// import. A prelude, universe or go type is written without an import.
+func typeImports(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) []string {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KForeign {
+		let i = store.ArgOf(s, t)
+		if i >= k.Foreign.Len() {
+			return []string{}
+		}
+		let f = k.Foreign[i]
+		if types.IsPredeclaredForeign(f) || f.Path == "go" || f.Path == "" || f.Path == "-" || f.Path == "prelude" {
+			return []string{}
+		}
+		return []string{f.Path}
+	}
+	let mut out = []string{}
+	if kind == store.KInstance {
+		let o = store.OriginOfType(s, t)
+		if int(o.Import) != store.ForeignBit && o.Import != uint32(0) && int(o.Import) <= k.Ifaces.Len() {
+			out = out.Append(k.Ifaces[int(o.Import)-1].Path)
+		}
+	}
+	for x in store.OperandsOf(s, t) {
+		for path in typeImports(s, k, x) {
+			if !slices.Contains(out, path) {
+				out = out.Append(path)
+			}
+		}
+	}
+	out
+}
+
+// fileImportPaths is the paths of the Ergo packages file p imports: a Go
+// import binds no Ergo type.
+func fileImportPaths(p syntax.Parsed) []string {
+	let mut out = []string{}
+	if p.Failed {
+		return out
+	}
+	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, i)
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let is = syntax.ImportSpecOf(p.Tree, spec)
+		if is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go {
+			continue
+		}
+		let j = syntax.TokStartingAt(p, syntax.NodePos(p, is.Path))
+		out = out.Append(strings.TrimRight(strings.TrimLeft(if j < 0 { "" } else { syntax.TokText(p, j) }, "\""), "\""))
+	}
+	out
+}
+
+// ClauseFixNamesUnimportedForeignPackage: a clause that must name a
+// package's type the file does not import is written with
+// "(import P to write it)" after the signature, once for each such path
+// (clausefix.go clauseReport): mid's Work requires cap.Cap, so use's clause
+// takes cap's import when use writes only mid, and none when it imports
+// cap too.
+law ClauseFixNamesUnimportedForeignPackage(n int) {
+	let reached = clauseRows(false)
+	let imported = clauseRows(true)
+	let want = "write: func Run() int needs cap.Cap (import s102/cap to write it)"
+	let mut hit = false
+	for d in reached {
+		hit = hit || d.Code == "S102" && strings.Contains(d.Message, want)
+	}
+	let mut plain = false
+	for d in imported {
+		plain = plain || d.Code == "S102" && strings.Contains(d.Message, "write: func Run() int needs cap.Cap") && !strings.Contains(d.Message, "to write it")
+	}
+	hit && plain && (n%2+2)%2 >= 0
+}
+
+// clauseRows types a package use that calls mid's Work (which needs
+// cap.Cap) and returns its row diagnostics: with cap imported it writes
+// the clause without a hint, without it with the hint.
+func clauseRows(withCap bool) []diag.Diag {
+	let capP = syntax.Parse("type Cap { M() }\n")
+	let capFiles = []bind.File{bind.File{Name: "cap.ergo", Parsed: capP}}
+	let capParsed = []syntax.Parsed{capP}
+	let capCollected = bind.Collect("s102/cap", capFiles)
+	let capKinds = types.SolveKinds(capCollected, capParsed, []types.Ext{})
+	let capIface = types.Interface(capCollected, capParsed, capKinds, []types.Ext{}, []types.Foreign{}, []types.Iface{})
+	let capPs = bind.BuildParents(capFiles)
+	let (capBound, capU) = bind.Bind(capCollected, []store.Frozen{}, capPs, capFiles, 1)
+	let mut capS = capBound
+	let capK = expr.Load(&capS, capFiles, capU, capPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let midP = syntax.Parse("import s102/cap\n\nfunc Work() int needs cap.Cap { 0 }\n")
+	let midFiles = []bind.File{bind.File{Name: "mid.ergo", Parsed: midP}}
+	let midParsed = []syntax.Parsed{midP}
+	let midCollected = bind.Collect("s102/mid", midFiles)
+	let midExt = types.ExtOf(midCollected, []types.Iface{capIface})
+	let midKinds = types.SolveKinds(midCollected, midParsed, midExt)
+	let midIface = types.Interface(midCollected, midParsed, midKinds, midExt, []types.Foreign{}, []types.Iface{capIface})
+	let midPs = bind.BuildParents(midFiles)
+	let (midBound, midU) = bind.Bind(midCollected, []store.Frozen{store.Freeze(capS)}, midPs, midFiles, 1)
+	let mut midS = midBound
+	let midK = expr.Load(&midS, midFiles, midU, midPs, midExt, []types.Foreign{}, []types.Iface{capIface}, false)
+	let src = if withCap {
+		"import s102/mid\nimport s102/cap\n\nfunc Run() int {\n\tmid.Work()\n}\n"
+	} else {
+		"import s102/mid\n\nfunc Run() int {\n\tmid.Work()\n}\n"
+	}
+	let files = []bind.File{bind.File{Name: "use.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let collected = bind.Collect("s102/use", files)
+	let ifaces = if withCap { []types.Iface{capIface, midIface} } else { []types.Iface{midIface} }
+	let frozens = if withCap { []store.Frozen{store.Freeze(capS), store.Freeze(midS)} } else { []store.Frozen{store.Freeze(midS)} }
+	let (bound, u) = bind.Bind(collected, frozens, ps, files, 1)
+	let mut s = bound
+	let deps = []expr.Dep{expr.Dep{Path: "s102/cap", S: capS, K: capK}, expr.Dep{Path: "s102/mid", S: midS, K: midK}}
+	let k0 = expr.Load(&s, files, u, ps, types.ExtOf(collected, ifaces), []types.Foreign{}, ifaces, false)
+	let k = expr.WithReachDeps(expr.WithDeps(k0, deps), deps)
+	let t = expr.Check(&s, k)
+	Rows(s, k, t)
+}
+
+// LiteralSitesNameNoClause: a literal's escaping failure or unlisted
+// charge is reported as the literal's, with no clause to write.
+law LiteralSitesNameNoClause(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type Ea {}\ntype Cap { M() }\nfunc boom() int fails Ea { 1 }\nfunc work() int needs Cap { 1 }\nfunc run(f func() int) int { f() }\n"
+	let src = head + if m == 0 { "func G() int {\n\trun(func() int { try boom() })\n}\n" } else { "func G() int {\n\trun(func() int { work() })\n}\n" }
+	let lines = rowsLines(src)
+	if lines.Len() != 1 {
+		return false
+	}
+	if m == 0 {
+		strings.Contains(lines[0], "escapes this function literal") && !strings.Contains(lines[0], "write:")
+	} else {
+		strings.Contains(lines[0], "not in the capability row of this function literal") && !strings.Contains(lines[0], "write:")
+	}
+}
+
+// LiteralErrorRowMakesErrorType: a type a function literal's written
+// error row lists is an error type, so a value of it escaping a function
+// that does not list it is S101.
+law LiteralErrorRowMakesErrorType(n int) {
+	let m = (n%3 + 3) % 3
+	let lit = "let _ = func() fails Bang { return Bang }\n"
+	let named = "func mark() fails Bang { return Bang }\n"
+	let src = "type Bang {}\n" + (if m == 1 { named } else if m == 2 { lit + named } else { lit }) + "func Id(v Bang) int { return v }\n"
+	let lines = rowsLines(src)
+	let mut hit = false
+	for l in lines {
+		hit = hit || strings.Contains(l, "escapes function Id")
+	}
+	hit
+}
+
+// reportTest is the diagnostics of the sites of the test f's body: a test
+// has no clause to write (pend asks for one only of a function), so its
+// messages end at the row.
+func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag {
+	let p = k.Parsed[f.File]
+	let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut out = []diag.Diag{}
+	// A test with no parameters runs a body that needs a capability with a
+	// harness under it (runtime.md, Tests: harnesses 2; check harness.go
+	// chargeHarness): the charge is admitted, and one of a second harness
+	// is S102.
+	let harnessable = syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl && !isSome(dense.Unpack(syntax.TestDeclOf(p.Tree, f.Decl).Params))
+	let mut firstCap = ""
+	let mut firstHarness = ""
+	for st in w.sites {
+		let at = syntax.NodePos(p, st.at)
+		if st.kind == kInfallible {
+			out = out.Append(infallible(f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at))))
+			continue
+		}
+		if isUnhandled(st.kind) {
+			out = out.Append(unhandledSite(s, names, w.caughtBy, p, f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st))
+			continue
+		}
+		if st.kind == kErrors {
+			// Only a literal's: the test's own failures are not read.
+			let msg = "\(rowText(s, names, st.extra)) escapes \(litName(st)), whose error row \(rowText(s, names, st.decl)) does not list it"
+			out = out.Append(diag.Diag{File: f.File, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, st.at)), Code: "S101", Message: msg})
+			continue
+		}
+		let mut extra = st.extra
+		if harnessable && !st.lit {
+			let mut rest = []dense.ID[store.TKey]{}
+			for c in st.extra {
+				let (cname, h) = harnessOf(s, k, c)
+				if h == "" {
+					rest = rest.Append(c)
+				} else if firstHarness == "" {
+					firstCap = cname
+					firstHarness = h
+				} else if cname != firstCap || h != firstHarness {
+					let one = "a test body runs under one harness; test \(types.NameText(p, f.Name)) needs \(firstCap) (harness \(firstHarness)) and \(cname) (harness \(h))"
+					out = out.Append(diag.Diag{File: f.File, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, st.at)), Code: "S102", Message: one})
+				}
+			}
+			if rest.Len() == 0 {
+				continue
+			}
+			extra = rest
+		}
+		let owner = if st.lit { litName(st) } else { "test " + types.NameText(p, f.Name) }
+		let msg = "this call requires \(types.RowText(s, names, extra)), which is not in the capability row of \(owner) and no with provides it"
+		out = out.Append(diag.Diag{File: f.File, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, st.at)), Code: "S102", Message: msg})
+	}
+	out
+}
+
+// HarnessCapabilityAdmittedInTests: a test with no parameters may
+// charge a capability that has a harness; a test with parameters may not.
+law HarnessCapabilityAdmittedInTests(n int) {
+	let m = (n%2 + 2) % 2
+	let head = "type RunRec { Name string, Seed uint64, Site string, Source string }\ntype Err { Message string }\ntype GoodCap { test goodRun, Run() int }\nfunc goodRun(r RunRec, body func() fails Err needs GoodCap) fails Err {}\nfunc useIt() int needs GoodCap { GoodCap.Run() }\n"
+	let src = head + if m == 0 { "test Admits { useIt() }\n" } else { "test Admits(seed int) { useIt() }\n" }
+	let lines = rowsLines(src)
+	if m == 0 {
+		return lines.Len() == 0
+	}
+	lines.Len() == 1 && strings.Contains(lines[0], "not in the capability row of test Admits")
+}
+
+// reportLaw is the diagnostics of the sites of the law f's body: only its
+// unhandled failures, since its rows are the law runner's.
+func reportLaw(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag {
+	let p = k.Parsed[f.File]
+	let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut out = []diag.Diag{}
+	for st in w.sites {
+		if isUnhandled(st.kind) {
+			let at = syntax.NodePos(p, st.at)
+			out = out.Append(unhandledSite(s, names, w.caughtBy, p, f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st))
+		}
+	}
+	out
+}
+
+// spanLen is the length of a report from at to end (diag.FirstLine), so
+// `try e catch { //want` is underlined at `try e catch {`.
+func spanLen(p syntax.Parsed, at int, end int) int { diag.FirstLine(p, at, end-at) }
+
+// rowText is a row as a message writes it, in braces (typeops.go rowText).
+func unhandled(s store.Store, names types.Names, file int, at int, length int, errs []dense.ID[store.TKey]) diag.Diag {
+	diag.Diag{File: file, Offset: at, Length: length, Code: "S105", Message: "the failure \(rowText(s, names, errs)) of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"}
+}
+
+// isUnhandled is whether a site of kind is an unhandled failure.
+func isUnhandled(kind int) bool { kind == kUnhandled || kind == kCaughtArg || kind == kCaughtArgOnly }
+
+// unhandledSite is the S105 of an unhandled site st at its span: an
+// argument's of a call a catch catches names both calls (handlers.go
+// catchValid, rows.md Catch 5).
+func unhandledSite(s store.Store, names types.Names, caughtBy Map[int, dense.ID[syntax.Node]], p syntax.Parsed, file int, at int, length int, st site) diag.Diag {
+	if st.kind == kUnhandled {
+		return unhandled(s, names, file, at, length, st.extra)
+	}
+	let callee = match caughtBy.Get(dense.Index(st.at)) {
+	case option.Some{Value: c}:
+		funText(p, c)
+	case option.None:
+		"this expression"
+	}
+	let arg = funText(p, st.at)
+	let msg = if st.kind == kCaughtArg {
+		"the failure \(rowText(s, names, st.extra)) of this expression is not handled: use try, catch or return; the catch handles the failures of \(callee)(…), not of its argument \(arg)(…) (rows.md, Error rows 3; Catch 5)"
+	} else {
+		"a catch handles the failures of \(callee)(…), not of its argument \(arg)(…); catch \(arg)(…) first (rows.md, Catch 5)"
+	}
+	diag.Diag{File: file, Offset: at, Length: length, Code: "S105", Message: msg}
+}
+
+// funText is the Go checker's text of the callee of the call x (expr.go
+// exprText): a name, or a selector path of one; else "this expression".
+func funText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	if syntax.KindOf(p.Tree, x) != syntax.KCallExpr {
+		return "this expression"
+	}
+	pathText(p, syntax.CallExprOf(p.Tree, x).Fun)
+}
+
+func pathText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let kind = syntax.KindOf(p.Tree, x)
+	if kind == syntax.KIdent {
+		types.NameText(p, x)
+	} else if kind == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, x)
+		pathText(p, se.X) + "." + types.NameText(p, se.Sel)
+	} else if kind == syntax.KParenExpr {
+		pathText(p, syntax.ParenExprOf(p.Tree, x).X)
+	} else {
+		"this expression"
+	}
+}
+
+func infallible(file int, at int, length int) diag.Diag {
+	diag.Diag{File: file, Offset: at, Length: length, Code: "S108", Message: "try on an expression that cannot fail (rows.md, Error rows 6)"}
+}
+
+func rowText(s store.Store, names types.Names, xs []dense.ID[store.TKey]) string {
+	if xs.Len() == 0 {
+		return "{}"
+	}
+	"{" + types.RowText(s, names, xs) + "}"
+}
+
+// ClauseFixSortsAddedElements: the elements a clause adds are sorted
+// by spelling, whatever their order of declaration.
+law ClauseFixSortsAddedElements(n int) {
+	let m = (n%4 + 4) % 4
+	let ehead = "type Zed {}\ntype Apple {}\nfunc mz() int fails Zed { 1 }\nfunc ma() int fails Apple { 1 }\n"
+	let chead = "type Zcap { M() }\ntype Acap { M() }\nfunc wz() int needs Zcap { 1 }\nfunc wa() int needs Acap { 1 }\n"
+	let swap = m%2 == 1
+	let tries = if swap { "try ma()\n\ttry mz()" } else { "try mz()\n\ttry ma()" }
+	let src = if m < 2 { ehead + "func G() int {\n\t\(tries)\n\t0\n}\n" } else { chead + "func G() int {\n\t\(if swap { "wa()\n\twz()" } else { "wz()\n\twa()" })\n\t0\n}\n" }
+	let want = if m < 2 { "write: func G() int fails Apple | Zed" } else { "write: func G() int needs Acap | Zcap" }
+	let lines = rowsLines(src)
+	let mut hit = false
+	for l in lines {
+		hit = hit || strings.Contains(l, want)
+	}
+	hit
+}
+
+// ClauseFixJoinsWrittenClause: elements missing from a written clause
+// are added to it, not written as a second clause.
+law ClauseFixJoinsWrittenClause(n int) {
+	let m = (n%2 + 2) % 2
+	let src = if m == 0 {
+		"type Zed {}\ntype Apple {}\nfunc mz() int fails Zed { 1 }\nfunc ma() int fails Apple { 1 }\nfunc G() int fails Apple {\n\ttry mz()\n\ttry ma()\n\t0\n}\n"
+	} else {
+		"type Zcap { M() }\ntype Acap { M() }\nfunc wz() int needs Zcap { 1 }\nfunc G() int needs Acap {\n\twz()\n\t0\n}\n"
+	}
+	let want = if m == 0 { "write: func G() int fails Apple | Zed" } else { "write: func G() int needs Acap | Zcap" }
+	let lines = rowsLines(src)
+	lines.Len() == 1 && strings.Contains(lines[0], want)
+}
+
+// signature is the header of fd with the elements missing of the clause
+// kind added: after the written elements of that clause, or as a new
+// clause after the results (fails) or after the fails clause (needs).
+func signature(s store.Store, names types.Names, p syntax.Parsed, fd syntax.FuncDecl, kind int, missing []dense.ID[store.TKey]) string {
+	let tr = p.Tree
+	let ft = syntax.FuncTypeOf(tr, fd.Type)
+	let mut add = []string{}
+	for e in missing {
+		add = add.Append(types.Text(s, names, e))
+	}
+	let joined = strings.Join(slices.Sort(add), " | ")
+	let clause = if kind == kErrors { "fails" } else { "needs" }
+	let mut insertAt = syntax.NodeEnd(p, ft.Params)
+	let mut written = -1
+	match dense.Unpack(ft.Results) {
+	case option.Some[dense.ID[syntax.Node]] as r:
+		let fl = syntax.FieldListOf(tr, r.Value).List
+		for i in 0..syntax.Len(fl) {
+			match dense.Unpack(syntax.FieldOf(tr, syntax.Item(tr, fl, i)).Type) {
+			case option.Some[dense.ID[syntax.Node]] as ty:
+				let e = syntax.NodeEnd(p, ty.Value)
+				if e > insertAt {
+					insertAt = e
+				}
+				if kind == kErrors && syntax.KindOf(tr, ty.Value) == syntax.KErrorRow {
+					let er = syntax.ErrorRowOf(tr, ty.Value)
+					let n = syntax.Len(er.Types)
+					if n > 0 {
+						written = syntax.NodeEnd(p, syntax.Item(tr, er.Types, n-1))
+					}
+				}
+			case option.None:
+			}
+		}
+	case option.None:
+	}
+	if kind == kUses {
+		match dense.Unpack(ft.Needs) {
+		case option.Some[dense.ID[syntax.Node]] as nd:
+			let nc = syntax.NeedsClauseOf(tr, nd.Value)
+			let n = syntax.Len(nc.Names)
+			if n > 0 {
+				written = syntax.NodeEnd(p, syntax.Item(tr, nc.Names, n-1))
+			}
+		case option.None:
+		}
+	}
+	let text = if written >= 0 { " | " + joined } else { " " + clause + " " + joined }
+	let at = if written >= 0 { written } else { insertAt }
+	let src = syntax.SourceOf(p)
+	let start = syntax.TokPos(p, fd.Func)
+	let end = match dense.Unpack(fd.Body) {
+	case option.Some[dense.ID[syntax.Node]] as b:
+		syntax.TokPos(p, syntax.BlockStmtOf(tr, b.Value).Lbrace)
+	case option.None:
+		at
+	}
+	strings.Join(strings.Fields(src[start:at]+text+src[at:end]), " ")
+}
+
+// harnessOf is the type name of the capability c and the H of its harness
+// member `test H` of the shape (types.Harness; an import's from its
+// interface), or "" for H when it has none.
+func harnessOf(s store.Store, k expr.Pkg, c dense.ID[store.TKey]) (string, string) {
+	let kind = store.KindOfType(s, c)
+	if kind == store.KNamed {
+		let name = store.TypeNameText(s, store.ArgOf(s, c))
+		return (name, types.Harness(k.Parsed, name))
+	}
+	if kind != store.KInstance || store.OperandsOf(s, c).Len() != 0 {
+		return ("", "")
+	}
+	let o = store.OriginOfType(s, c)
+	if o.Import == uint32(0) {
+		let name = store.DeclText(s, int(o.Decl))
+		return (name, types.Harness(k.Parsed, name))
+	}
+	if int(o.Import) == store.ForeignBit || int(o.Import) > k.Ifaces.Len() {
+		return ("", "")
+	}
+	let ds = k.Ifaces[int(o.Import)-1].Decls
+	if int(o.Decl) >= ds.Len() {
+		return ("", "")
+	}
+	(ds[int(o.Decl)].Name, ds[int(o.Decl)].Harness)
+}
+
+// chargeSubject is the subject of a charge site's message: a release's
+// Close (releases.ergo), else plain, the site's own.
+func chargeSubject(st site, plain string) string { if st.what != "" { st.what } else { plain } }
+
+// BlockSitesNameThisBlock: a trailing block's sites name it this block.
+law BlockSitesNameThisBlock(n int) {
+	let m = (n%2 + 2) % 2
+	let src = if m == 0 {
+		"type Ea {}\nfunc boom() int fails Ea { 1 }\nfunc run(f func() int) int { f() }\nfunc G() int {\n\trun() { try boom() }\n}\n"
+	} else {
+		"type Cap { M() }\nfunc work() int needs Cap { 1 }\nfunc run(f func() int) int { f() }\nfunc G() int {\n\trun() { work() }\n}\n"
+	}
+	let lines = rowsLines(src)
+	if lines.Len() != 1 {
+		return false
+	}
+	if m == 0 {
+		strings.Contains(lines[0], "escapes this block")
+	} else {
+		strings.Contains(lines[0], "not in the capability row of this block")
+	}
+}
+
+// litName is how a site's literal is named: a trailing block is "this
+// block" (call.go blockLit's target).
+func litName(st site) string { if st.block { "this block" } else { "this function literal" } }

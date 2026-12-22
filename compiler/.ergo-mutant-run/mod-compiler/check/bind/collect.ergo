@@ -1,0 +1,454 @@
+// Package bind collects one package's declarations into its store and
+// resolves its names (capstone S3b; C0/plan.md §2.2, §2.3 and §7.2). It
+// reads the files as compiler/syntax rows and writes compiler/check/store
+// tables; it types nothing.
+
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// File is one parsed file of the package, with its name for dumps.
+type File { Name string, Parsed syntax.Parsed }
+
+// text is the text of a Name row, "_" for another row. It reads the row's
+// kind and its first token, not its view: a view is a union value, made
+// per call.
+func text(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	if syntax.KindOf(p.Tree, id) != syntax.KIdent {
+		return "_"
+	}
+	syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, id)))
+}
+
+// parseName is the name of the parse function a refinement of the type
+// name derives (syntax/refine.go ParseName): ParsePort for Port,
+// parsePort for port.
+func parseName(name string) string {
+	if name.Len() > 0 && name[0] >= 65 && name[0] <= 90 {
+		return "Parse" + name
+	}
+	"parse" + strings.ToUpper(name[0:1]) + name[1:name.Len()]
+}
+
+// declare puts a package-level declaration named by the Name row id of
+// file f.
+func declare(s mut store.Store, p syntax.Parsed, f int, id dense.ID[syntax.Node], kind int) {
+	declareAs(s, p, f, id, text(p, id), kind)
+}
+
+// declareAs puts a package-level declaration of name text at the Name row
+// id of file f: a derived declaration stands at its origin's name.
+func declareAs(s mut store.Store, p syntax.Parsed, f int, id dense.ID[syntax.Node], text string, kind int) {
+	let n = store.Name(s, text)
+	if text == "_" {
+		return
+	}
+	let t = store.Unset(s)
+	let o = if kind == 1 {
+		store.FuncObj{Row: store.Func{Name: n, Sig: t}}
+	} else if kind == 2 {
+		store.VarObj{Row: store.Var{Name: n, Type: t}}
+	} else if kind == 3 {
+		store.TypeNameObj{Row: store.TypeName{Name: n, Type: t}}
+	} else if kind == 5 {
+		store.ContextObj{Row: store.Context{Name: n}}
+	} else {
+		store.PkgNameObj{Row: store.PkgName{Name: n, Import: uint32(0)}}
+	}
+	let _ = store.Declare(s, n, f, dense.Index(id), o)
+}
+
+// declareImport puts the import of name text at row id of file f: imp is
+// its place in the store's import list plus one, 0 for a Go import.
+func declareImport(s mut store.Store, f int, id dense.ID[syntax.Node], text string, imp int) {
+	if text == "_" {
+		return
+	}
+	let n = store.Name(s, text)
+	let _ = store.Declare(s, n, f, dense.Index(id), store.PkgNameObj{Row: store.PkgName{Name: n, Import: uint32(imp)}})
+}
+
+// importSpec is an import's path, the name it binds and whether it is a
+// Go import (import go PATH), which no Ergo package answers.
+type importSpec { path string, name string, isGo bool }
+
+// importOf is the import is reads: import go [ALIAS] PATH has the go word
+// as its NamePos, with an alias or without.
+func importOf(p syntax.Parsed, is syntax.ImportSpec) importSpec {
+	let path = strings.TrimRight(strings.TrimLeft(syntax.NodeText(p, is.Path), "\""), "\"")
+	let mut last = path[strings.LastIndex(path, "/")+1 : path.Len()]
+	if strings.HasPrefix(path, "./") || strings.HasPrefix(path, "../") {
+		let dot = strings.LastIndex(last, ".")
+		if dot > 0 {
+			last = last[0:dot]
+		}
+	}
+	let isGo = is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
+	match dense.Unpack(is.Name) {
+	case option.Some{n}:
+		let alias = text(p, n)
+		if alias == "go" { importSpec{path: path, name: last, isGo: true} } else { importSpec{path: path, name: alias, isGo: isGo} }
+	case option.None:
+		importSpec{path: path, name: last, isGo: isGo}
+	}
+}
+
+// GoImportWithAliasIsNoErgoImport is the smallest repro of the bug where a
+// Go import written with an alias, import go gobits math/bits (std strconv
+// uscale.ergo), counted as an Ergo import: the native front then refused
+// the program, its strconv importing math/bits, no package of it.
+test GoImportWithAliasIsNoErgoImport {
+	let src = "import go gobits math/bits\nimport go math\nimport strings\n\nfunc f() int { 1 }\n"
+	let got = Imports([]File{File{Name: "f.ergo", Parsed: syntax.Parse(src)}})
+	assert got == []string{"strings"}
+}
+
+// Imports is the Ergo import paths of the package's files, sorted, once
+// each: the store's import list, whose place plus one is an XRef's import.
+func Imports(files []File) []string {
+	let mut out = []string{}
+	for file in files {
+		let p = file.Parsed
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+				continue
+			}
+			let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+			if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+				continue
+			}
+			let im = importOf(p, syntax.ImportSpecOf(p.Tree, spec))
+			if !im.isGo && !slices.Contains(out, im.path) {
+				out = out.Append(im.path)
+			}
+		}
+	}
+	slices.Sort(out)
+}
+
+// Collect is the store of the package at path with each file's
+// package-level declarations, in file order then source order, each with
+// the prints of the top-level declaration it comes from (prints.ergo).
+func Collect(path string, files []File) store.Store {
+	let mut s = store.New(path, Imports(files))
+	for f, file in files {
+		for d in topDecls(file.Parsed) {
+			let from = store.NumDecls(s)
+			collectDecl(&s, file.Parsed, f, d)
+			setPrints(&s, file.Parsed, d, from)
+		}
+	}
+	// A let with a pattern declares its names once every type is
+	// declared, so a type name in it tests the value (D-B3 rule 1).
+	for f, file in files {
+		let p = file.Parsed
+		for d in topDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.VarDecl as vd:
+				match syntax.ViewOf(p.Tree, vd.Spec) {
+				case syntax.VarSpec as vs:
+					match dense.Unpack(vs.Pattern) {
+					case option.Some{Value: pat}:
+						let from = store.NumDecls(s)
+						patternNames(&s, p, f, pat)
+						setPrints(&s, p, d, from)
+					case option.None:
+					}
+				case _:
+				}
+			case _:
+			}
+		}
+	}
+	s
+}
+
+// UsesNameTheirDeclarations: a use that resolves in the package names a
+// Name row of its own text, a local's row comes before the use in the use's
+// file, and a package declaration's row is the store's row for that name.
+// Each assembly takes fragment 2 (F, whose c resolves), so the law is never
+// vacuous.
+law UsesNameTheirDeclarations(picks []int) {
+	let files = packageOf(picks.Append(2))
+	let s = Collect("p", files)
+	let ps = BuildParents(files)
+	let u = BindUses(s, ps, files)
+	let mut ok = true
+	let mut resolved = 0
+	for f, file in files {
+		let p = file.Parsed
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, i)
+			match ResolutionOf(u, ps, PNodeOf(ps, f, id)) {
+			case Declared as d:
+				resolved = resolved + 1
+				let (df, dn) = RowOf(ps, d.At)
+				let dp = files[df].Parsed
+				let did = syntax.NodeAt(dp.Tree, dn)
+				let t = text(p, id)
+				ok = ok && text(dp, did) == t
+				let pkg = match store.Lookup(s, t) {
+				case option.Some[dense.ID[store.Decl]] as x:
+					let row = store.DeclOf(s, x.Value)
+					int(row.File) == df && int(row.Node) == dense.Index(did)
+				case option.None:
+					false
+				}
+				ok = ok && (pkg || (df == f && dn < i))
+			case _:
+			}
+		}
+	}
+	ok && resolved > 0
+}
+
+// JoinIsThreadFree: binding the package as one task and as up to 8 tasks
+// over up to 16 pieces gives the same Uses, Defs, local names and package
+// names (C0/plan.md §3 rule 4, equal bytes at 1 and 8 threads), and each
+// local's name is its row's text. Each assembly takes fragment 2 (F, with
+// locals), so the law is never vacuous.
+law JoinIsThreadFree(picks []int, t int, k int) {
+	let files = packageOf(picks.Append(2))
+	let s = Collect("p", files)
+	let ps = BuildParents(files)
+	let (s1, u1) = bindIn(s, []store.Frozen{}, ps, files, 1, 1)
+	let (sn, un) = bindIn(s, []store.Frozen{}, ps, files, 1+((t%8)+8)%8, 1+((k%16)+16)%16)
+	let mut ok = store.NumNames(s1) == store.NumNames(sn)
+	let mut locals = 0
+	for f, file in files {
+		let p = file.Parsed
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, i)
+			let n = PNodeOf(ps, f, id)
+			ok = ok && dense.SideOf(u1.at, n) == dense.SideOf(un.at, n) && dense.SideOf(u1.defs, n) == dense.SideOf(un.defs, n)
+			match (LocalName(u1, n), LocalName(un, n)) {
+			case (option.Some[dense.ID[dense.Str]] as a, option.Some[dense.ID[dense.Str]] as b):
+				locals = locals + 1
+				ok = ok && a.Value == b.Value && store.Text(s1, a.Value) == text(p, id) && store.Text(sn, b.Value) == text(p, id)
+			case (option.None, option.None):
+			case _:
+				ok = false
+			}
+		}
+	}
+	ok && locals > 0
+}
+
+// PrintsIgnoreLayout: a package and the same package relaid give every
+// declaration the same prints, every declaration has a print, and two declarations have one Fp exactly
+// when their declarations' source texts are one text.
+law PrintsIgnoreLayout(picks []int) {
+	let files = packageOf(picks)
+	let moved = packageIn(picks, relaid)
+	let s = Collect("p", files)
+	let t = Collect("p", moved)
+	let n = store.NumDecls(s)
+	let mut ok = n == store.NumDecls(t)
+	for i in 0..n {
+		if !ok {
+			break
+		}
+		let a = store.PrintsOf(s, store.DeclAt(s, i))
+		ok = a == store.PrintsOf(t, store.DeclAt(t, i)) && a.Fp != store.Print{Hi: uint64(0), Lo: uint64(0)}
+		for j in 0..i {
+			let b = store.PrintsOf(s, store.DeclAt(s, j))
+			ok = ok && (a.Fp == b.Fp) == (topText(s, files, i) == topText(s, files, j))
+		}
+	}
+	ok
+}
+
+// relaid is src with other layout: a comment line ahead of it (every
+// position moves), a newline for each written semicolon (the scanner
+// inserts it back), a comment and a blank line after each line, and two
+// spaces for one (no fragment has a space in a string).
+func relaid(src string) string {
+	let lines = strings.ReplaceAll(src, "; ", "\n")
+	"// moved\n\n" + strings.ReplaceAll(strings.ReplaceAll(lines, " ", "  "), "\n", "\n// note\n\n")
+}
+
+// topText is the token texts of the top-level declaration that holds
+// declaration i's name (the fragments write no layout but newlines).
+func topText(s store.Store, files []File, i int) string {
+	let d = store.DeclOf(s, store.DeclAt(s, i))
+	let p = files[int(d.File)].Parsed
+	let mut top = syntax.NodeAt(p.Tree, int(d.Node))
+	for t in topDecls(p) {
+		if syntax.NodePos(p, t) <= syntax.NodePos(p, top) && syntax.NodeEnd(p, top) <= syntax.NodeEnd(p, t) {
+			top = t
+		}
+	}
+	let mut out = strings.NewBuilder()
+	let mut j = syntax.TokStartingAt(p, syntax.NodePos(p, top))
+	for j >= 0 && syntax.TokPos(p, j) < syntax.NodeEnd(p, top) {
+		out.WriteString(syntax.TokText(p, j) + " ")
+		j = j + 1
+	}
+	out.String()
+}
+
+// topDecls is the top-level declaration rows of a parsed file, none when
+// it failed to parse.
+func topDecls(p syntax.Parsed) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	if p.Failed {
+		return out
+	}
+	match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+	case syntax.File as root:
+		for i in 0..syntax.Len(root.Decls) {
+			out = out.Append(syntax.Item(p.Tree, root.Decls, i))
+		}
+	case _:
+	}
+	out
+}
+
+// patternNames declares the names a package-level pattern binds, in
+// source order (patterns.go patternNames): a name that is not a package
+// type (which tests; a prelude name never tests at a let), the values of
+// a record pattern, the elements of a tuple and an as pattern's name.
+func patternNames(s mut store.Store, p syntax.Parsed, f int, x dense.ID[syntax.Node]) {
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.Name:
+		if store.KindOfName(*s, text(p, x)) != 3 {
+			declare(s, p, f, x, 2)
+		}
+	case syntax.ParenExpr as e:
+		patternNames(s, p, f, e.X)
+	case syntax.TupleExpr as e:
+		for i in 0..syntax.Len(e.Elts) {
+			patternNames(s, p, f, syntax.Item(p.Tree, e.Elts, i))
+		}
+	case syntax.CompositeLit as e:
+		for i in 0..syntax.Len(e.Elts) {
+			let el = syntax.Item(p.Tree, e.Elts, i)
+			match syntax.ViewOf(p.Tree, el) {
+			case syntax.KeyValueExpr as kv:
+				patternNames(s, p, f, kv.Value)
+			case _:
+				patternNames(s, p, f, el)
+			}
+		}
+	case syntax.AsPattern as e:
+		patternNames(s, p, f, e.X)
+		declare(s, p, f, e.Name, 2)
+	case _:
+	}
+}
+
+// Aliased reports an `// ergo:alias` line with an argument above
+// declaration d, read by position (syntax.DirectiveAbove at d's
+// position), so that the `//` form (prose and directives in one group)
+// and the `///` form (a doc string, then the directive lines) answer
+// alike, and a declaration with no doc string answers too.
+func Aliased(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
+	match syntax.DirectiveAbove(p, syntax.NodePos(p, d), "ergo:alias") {
+	case option.Some{a}:
+		a != ""
+	case option.None:
+		false
+	}
+}
+
+// AliasReadsAlikeInBothForms: a type under seed n's directive lines (an
+// alias with or without its argument, a was and a lint line, each by n,
+// in either order), in the `//` form and the `///` form
+// (directiveForms): Aliased reads the alias the same in both, and only
+// with its argument.
+law AliasReadsAlikeInBothForms(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let alias = if m%3 == 1 { "// ergo:alias Al" } else if m%3 == 2 { "// ergo:alias" } else { "" }
+	let all = []string{alias, if m/4%2 == 1 { "// ergo:was Old" } else { "" }, if m/8%2 == 1 { "// ergo-lint-disable-next-line no-comments" } else { "" }}
+	let mut dirs = []string{}
+	for i in 0..3 {
+		let d = all[if m/16%2 == 1 { 2 - i } else { i }]
+		if d != "" {
+			dirs = dirs.Append(d)
+		}
+	}
+	let mut ok = true
+	for p in directiveForms(m, dirs, "type T {}\n") {
+		ok = ok && !p.Failed && Aliased(p, lastDecl(p)) == (m%3 == 1)
+	}
+	ok
+}
+
+// directiveForms is declaration decl under the directive lines dirs in
+// the two forms of seed m: the `//` form (prose, a bare `//` line by m
+// and the directives, one group) and the `///` form (a doc string, then
+// the directive lines), after an earlier declaration by m.
+func directiveForms(m int, dirs []string, decl string) []syntax.Parsed {
+	let lead = if m/64%2 == 1 { "let Z = 1\n\n" } else { "" }
+	let below = strings.Join(dirs, "\n") + (if dirs.Len() > 0 { "\n" } else { "" }) + decl
+	[]syntax.Parsed{syntax.Parse(lead + "// Prose.\n" + (if m/128%2 == 1 { "//\n" } else { "" }) + below), syntax.Parse(lead + "/// Prose.\n" + below)}
+}
+
+// lastDecl is p's last top-level declaration.
+func lastDecl(p syntax.Parsed) dense.ID[syntax.Node] {
+	let ds = syntax.TopDecls(p)
+	ds[ds.Len()-1]
+}
+
+// collectDecl puts the declarations of one top-level declaration row.
+func collectDecl(s mut store.Store, p syntax.Parsed, f int, d dense.ID[syntax.Node]) {
+	match syntax.ViewOf(p.Tree, d) {
+	case syntax.FuncDecl as fd:
+		declare(s, p, f, fd.Name, 1)
+	case syntax.TypeDecl as td:
+		if Aliased(p, d) {
+			return
+		}
+		declare(s, p, f, td.Name, 3)
+		// A refinement of a type with no type parameters derives its
+		// parse function, at the type's name (syntax/refine.go).
+		if dense.Unpack(td.Where) != option.None && dense.Unpack(td.TypeParams) == option.None {
+			declareAs(s, p, f, td.Name, parseName(text(p, td.Name)), 1)
+		}
+		match dense.Unpack(td.Spec) {
+		case option.Some{Value: spec}:
+			match syntax.ViewOf(p.Tree, spec) {
+			case syntax.InterfaceType as it:
+				for i in 0..syntax.Len(it.Members) {
+					match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, i)) {
+					case syntax.VariantSpec as vs:
+						declare(s, p, f, vs.Name, 3)
+					case _:
+					}
+				}
+			case _:
+			}
+		case option.None:
+		}
+	case syntax.VarDecl as vd:
+		match syntax.ViewOf(p.Tree, vd.Spec) {
+		case syntax.VarSpec as vs:
+			for i in 0..syntax.Len(vs.Names) {
+				declare(s, p, f, syntax.Item(p.Tree, vs.Names, i), 2)
+			}
+		case _:
+		}
+	case syntax.ContextDecl as cd:
+		declare(s, p, f, cd.Name, 5)
+	case syntax.ImportDecl as id:
+		match syntax.ViewOf(p.Tree, id.Spec) {
+		case syntax.ImportSpec as is:
+			// An import binds its name, or its path's last element, in
+			// the package scope; the Go checker records no Def for it.
+			let im = importOf(p, is)
+			let at = match dense.Unpack(is.Name) {
+			case option.Some{Value: n}:
+				if im.isGo { is.Path } else { n }
+			case option.None:
+				is.Path
+			}
+			let imp = if im.isGo { 0 } else { store.ImportIndex(*s, im.path) + 1 }
+			declareImport(s, f, at, im.name, imp)
+		case _:
+		}
+	case _:
+	}
+}

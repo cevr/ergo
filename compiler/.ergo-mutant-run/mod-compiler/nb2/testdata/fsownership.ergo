@@ -1,0 +1,63 @@
+// package prog
+import fs
+import io
+import strings
+
+// fsownership: fs.ReadOwnership through the host provider on the Go route
+// and the native tiers (wf10 STD-FS-OWNERSHIP-HAS-A-NATIVE-ROW): a fresh
+// regular file, an empty file, a directory, a symlink to the file, and a
+// missing name. Prints only allocation-independent facts (failure kind/path,
+// Measured, Shared <= Allocated, Shared == 0, Allocated >= 0). Removes what
+// it made.
+
+type Stop { Code int }
+
+func ownLine(h fs.Host, p string) string {
+	let o = fs.ReadOwnership(h, p) catch {
+	case fs.NotFound as n:
+		return "NotFound " + n.Path
+	case fs.Denied as d:
+		return "Denied " + d.Path
+	case fs.Failed as x:
+		return "Failed " + x.Path + " " + x.Reason
+	}
+	let m = match o.Method {
+	case fs.Extents:
+		"extents"
+	case fs.Unmeasured:
+		"unmeasured"
+	}
+	"ok measured=\(m) alloc_nonneg=\(o.Allocated >= 0) shared_bounded=\(o.Shared >= 0 && o.Shared <= o.Allocated) shared_zero=\(o.Shared == 0) excl_ok=\(fs.Exclusive(o) == o.Allocated-o.Shared)"
+}
+
+func run(h fs.Host, r string) string fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.NotRegular | fs.TooLarge | fs.CrossDevice needs fs.Writes {
+	try fs.Writes.Mkdir(r, fs.PrivateDir())
+	try fs.Writes.Mkdir(r+"/d", fs.PrivateDir())
+	try fs.Writes.WriteFile(r+"/f", strings.Repeat("x", 4096))
+	try fs.Writes.WriteFile(r+"/empty", "")
+	try fs.Symlink(h, "f", r+"/l")
+	let mut out = strings.NewBuilder()
+	for p in []string{r + "/f", r + "/empty", r + "/d", r + "/l", r + "/missing"} {
+		out.WriteString(p + ": " + ownLine(h, p) + "\n")
+	}
+	for n in []string{"l", "d", "empty", "f"} {
+		try fs.Writes.Remove(r + "/" + n)
+	}
+	try fs.Writes.Remove(r)
+	out.String()
+}
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost() } {
+		let id = fs.Files.ReadFile("/proc/sys/kernel/random/uuid") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			fail Stop{Code: 3}
+		}
+		let r = "/tmp/nb2-fsownership-" + strings.TrimSpace(id)
+		let text = run(fs.NewHost(), r) catch {
+		case fs.NotFound, fs.Denied, fs.Failed, fs.Exists, fs.NotRegular, fs.TooLarge, fs.CrossDevice:
+			fail Stop{Code: 4}
+		}
+		io.Stdout.Print(strings.ReplaceAll(text, r, "R"))
+	}
+}

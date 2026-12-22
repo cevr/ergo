@@ -1,0 +1,48 @@
+// proc_bytes_go_floor: the Go route's floor for process.Limits.Bytes. The
+// owner asked the native runtime to end a child that passes a byte limit
+// with a catchable OverBytes; on the Go route an in-process process.Run
+// ignores Bytes, so a child that allocates past the limit still runs to its
+// end. nb2agree runs this program on the Go route as the floor the native
+// runtime's memory limit is compared with. Every cause of process.Run's
+// Exit union prints its own line, so the day the union carries OverBytes
+// this program reports it.
+
+import process
+import time
+
+func Main(argc int) string {
+	let l = process.Limits{..process.Unlimited, Bytes: 4096}
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let under = process.Run(l) {
+			let xs = []int{2, 3, 5, 7}
+			let mut s = 0
+			for x in xs {
+				s = s + x
+			}
+			"under-limit child: ok \(s)"
+		} catch {
+		case process.OverTime as o:
+			"under-limit child: over time \(o.Limit)"
+		case process.OverSteps as o:
+			"under-limit child: over steps \(o.Limit)"
+		case process.Crashed as c:
+			"under-limit child: crashed \(c.Reason)"
+		}
+		let over = process.Run(l) {
+			let mut xs = []int{}
+			for i in 0..100000 {
+				xs = xs.Append(i)
+			}
+			"over-limit child: ran to its end \(xs.Len())"
+		} catch {
+		case process.OverTime as o:
+			"over-limit child: OverTime \(o.Limit)"
+		case process.OverSteps as o:
+			"over-limit child: OverSteps \(o.Limit)"
+		case process.Crashed as c:
+			"over-limit child: Crashed \(c.Reason)"
+		}
+		under + "\n" + over + "\n"
+	}
+}

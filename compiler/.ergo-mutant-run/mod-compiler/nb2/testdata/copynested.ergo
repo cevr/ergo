@@ -1,0 +1,16 @@
+// package prog
+
+// copynested: NB2-SYNC-REF-IN-STORE-LOSES-WRITES family: (b) a nested record's scalar field. The copy
+// keeps its own value: a write through the copy changes it, never the
+// original, and is never lost.
+type In { n int, k int }
+
+type S { inner In }
+
+func Main(argc int) string {
+	let s = S{inner: In{n: 1, k: 2}}
+	let mut s2 = s
+	s2.inner.n = 5
+	s2.inner.k += 10
+	"s \(s.inner.n) \(s.inner.k) | s2 \(s2.inner.n) \(s2.inner.k) | argc \(argc)"
+}

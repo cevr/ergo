@@ -1,0 +1,111 @@
+// The pure rules of std/workflow on the native route: create (once),
+// admit (a first key, a duplicate, a run that ended, a run that never
+// started), load from a cursor, claim the earliest due run, commit at a
+// cursor (the next one, a stale one, a fenced claim), settle, give back,
+// and the events a load folds.
+import option
+import time
+import workflow
+
+func admissionText(a workflow.Admission) string {
+	match a {
+	case workflow.Kept as k:
+		"kept\(k.At)"
+	case workflow.Duplicate:
+		"duplicate"
+	case workflow.RunEnded:
+		"runended"
+	case workflow.NoSuchRun:
+		"missing"
+	}
+}
+
+func grantText(g workflow.Grant) string { "\(g.Run):\(g.Rev):\(g.Epoch):\(time.UnixSeconds(g.Until))" }
+
+func outcomeText(o workflow.Outcome) string {
+	match o {
+	case workflow.Created as c:
+		"created\(c.New)"
+	case workflow.Admitted as a:
+		admissionText(a.As)
+	case workflow.Granted as g:
+		match g.Grant {
+		case option.Some as x:
+			"granted:" + grantText(x.Value)
+		case option.None:
+			"granted:none"
+		}
+	case workflow.Committed as c:
+		"committed\(c.Next)"
+	case workflow.Behind as b:
+		"behind\(b.Expected):\(b.Actual)"
+	case workflow.Unfenced as u:
+		"unfenced:\(u.Run)"
+	case workflow.Done:
+		"done"
+	}
+}
+
+func loadedText(l workflow.Loaded) string {
+	let wake = match l.Wake {
+	case option.Some as w:
+		"\(w.Value.Rev)"
+	case option.None:
+		"none"
+	}
+	"\(l.Next):\(l.Events.Len()):\(wake)"
+}
+
+func admissionOf(o workflow.Outcome) workflow.Admission {
+	match o {
+	case workflow.Admitted as a:
+		a.As
+	case _:
+		workflow.NoSuchRun
+	}
+}
+
+func grantOf(o workflow.Outcome) option.Option[workflow.Grant] {
+	match o {
+	case workflow.Granted as g:
+		g.Grant
+	case _:
+		option.None
+	}
+}
+
+func Main(argc int) string {
+	let t0 = time.Unix(int64(2000000+argc), 0)
+	let run = workflow.RunID("run-a")
+	let run2 = workflow.RunID("run-b")
+	let (created, s1, createdChanged) = workflow.ApplyCreate(workflow.Empty(), run, workflow.Started{Payload: "{}", Version: "v1", At: t0}, t0)
+	let (again, s2, againChanged) = workflow.Apply(s1, workflow.Creating{Run: run, First: workflow.Started{Payload: "x", Version: "v2", At: t0}, Now: t0})
+	let (admittedOutcome, s3, admittedChanged) = workflow.Apply(s2, workflow.Admitting{Run: run, Key: "k1", Signal: "go", Value: "1", Now: t0.Add(1s)})
+	let admitted = admissionOf(admittedOutcome)
+	let (duplicate, s4, duplicateChanged) = workflow.Apply(s3, workflow.Admitting{Run: run, Key: "k1", Signal: "go", Value: "2", Now: t0.Add(2s)})
+	let (missing, s5, missingChanged) = workflow.Apply(s4, workflow.Admitting{Run: run2, Key: "k", Signal: "s", Value: "v", Now: t0})
+	let loaded = workflow.LoadOf(s5, run, workflow.Cursor(0))
+	let tail = workflow.LoadOf(s5, run, workflow.Cursor(1))
+	let (claimed, s6, claimedChanged) = workflow.Apply(s5, workflow.Claiming{Now: t0.Add(2s), Lease: 1m})
+	let grant = match grantOf(claimed) {
+	case option.Some as g:
+		g.Value
+	case option.None:
+		return "claim gave no grant"
+	}
+	let (committed, s7, committedChanged) = workflow.Apply(s6, workflow.Committing{Grant: grant, Expected: workflow.Cursor(2), Events: []workflow.Event{workflow.StepDone{Op: "op", N: 1, Result: "r"}, workflow.TimerSet{Name: "t", Due: t0.Add(3s)}}, Next: option.Some{t0.Add(3s)}})
+	let (stale, s8, staleChanged) = workflow.Apply(s7, workflow.Committing{Grant: grant, Expected: workflow.Cursor(0), Events: []workflow.Event{workflow.StepFailed{Op: "op", N: 2, Failure: "no"}}, Next: option.None})
+	let late = workflow.Grant{Run: run, Rev: 99, Epoch: 99, Until: t0}
+	let (fenced, s9, fencedChanged) = workflow.Apply(s8, workflow.Committing{Grant: late, Expected: workflow.Cursor(2), Events: []workflow.Event{}, Next: option.None})
+	let afterCommit = workflow.LoadOf(s9, run, workflow.Cursor(0))
+	let (settled, s10, settledChanged) = workflow.Apply(s9, workflow.Settling{Grant: grant})
+	let (lateSettle, s11, lateSettleChanged) = workflow.Apply(s10, workflow.Settling{Grant: grant})
+	let (back, s12, backChanged) = workflow.Apply(s11, workflow.GivingBack{Grant: grant})
+	let afterSettle = workflow.LoadOf(s12, run, workflow.Cursor(0))
+	let (reclaim, _, reclaimChanged) = workflow.Apply(s12, workflow.Claiming{Now: t0.Add(4s), Lease: 1m})
+		"created\(created)\(createdChanged) \(outcomeText(again))\(againChanged)|\(outcomeText(admittedOutcome))\(admittedChanged) \(admissionText(admitted))|\(admissionText(admissionOf(duplicate)))\(duplicateChanged) \(admissionText(admissionOf(missing)))\(missingChanged)|" +
+		"\(loadedText(loaded))|\(loadedText(tail))|\(outcomeText(claimed))\(claimedChanged):\(grantText(grant))|" +
+		"\(outcomeText(committed))\(committedChanged) \(outcomeText(stale))\(staleChanged) \(outcomeText(fenced))\(fencedChanged)|" +
+		"\(loadedText(afterCommit))|\(outcomeText(settled))\(settledChanged) \(outcomeText(lateSettle))\(lateSettleChanged) \(outcomeText(back))\(backChanged)|\(loadedText(afterSettle))|" +
+		"\(outcomeText(reclaim))\(reclaimChanged)"
+}

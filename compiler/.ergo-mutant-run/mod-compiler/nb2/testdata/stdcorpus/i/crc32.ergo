@@ -1,0 +1,58 @@
+// crc32: std/crc32's IEEE CRC-32 over the empty text, ASCII, a UTF-8
+// text and the bytes that pad or break UTF-8, on texts and on the byte
+// slice forms; a checksum carried in every two-part split, and one
+// carried from an arbitrary crc. The Go route is the oracle.
+
+import crc32
+import strings
+
+// hex8 is c as eight lower-case hexadecimal digits.
+func hex8(c uint32) string {
+	let digits = "0123456789abcdef"
+	let mut out = ""
+	for i in 0..8 {
+		let shift = uint32(28 - 4*i)
+		out = out + strings.FromByte(digits[int((c>>shift)&uint32(15))])
+	}
+	out
+}
+
+// split is s's checksum, then every two-part split's carried checksum and
+// the byte form's checksum of the same pieces: Update(Checksum(a), b) is
+// Checksum(a+b) and the []byte forms agree with the text forms.
+func split(s string) string {
+	let mut out = hex8(crc32.Checksum(s)) + ":" + hex8(crc32.Update(0, s))
+	for k in 0..s.Len()+1 {
+		let head = strings.Slice(s, 0, k)
+		let tail = strings.Slice(s, k, s.Len())
+		out = out + "|" + hex8(crc32.Update(crc32.Checksum(head), tail))
+		out = out + ":" + hex8(crc32.UpdateBytes(crc32.ChecksumBytes(head.Bytes()), tail.Bytes()))
+	}
+	out
+}
+
+// bytesText is data's checksum and the checksum carried over it from zero.
+func bytesText(data []byte) string {
+	hex8(crc32.ChecksumBytes(data)) + ":" + hex8(crc32.UpdateBytes(0, data))
+}
+
+func Main(argc int) string {
+	let texts = []string{"", "a", "abc", "123456789", "The quick brown fox jumps over the lazy dog", "\u65e5\u672c\u8a9e", "a\u0000b", "\u00ff\u00fe"}
+	let mut out = "N"
+	for s in texts {
+		out = out + "\n" + split(s)
+	}
+	let mut data = []byte{}
+	data = data.Append(byte(0))
+	data = data.Append(byte(1))
+	data = data.Append(byte(0x7f))
+	data = data.Append(byte(0x80))
+	data = data.Append(byte(0xff))
+	let empty = []byte{}
+	let mut made = MakeSlice[byte](3)
+	made = made.Append(byte(0xc3)).Append(byte(0x28)).Append(byte(0xa0))
+	out = out + "\nB:" + bytesText(data) + ":" + bytesText(empty) + ":" + bytesText(made)
+	out = out + "\nC:" + hex8(crc32.Update(crc32.Checksum("a"), "bc")) + ":" + hex8(crc32.Update(crc32.Checksum("ab"), "c"))
+	out = out + "\nR:" + hex8(crc32.Update(uint32(0xff), "x")) + ":" + hex8(crc32.Update(uint32(0xffffffff), "x"))
+	out + "\nA:" + "\\(argc)"
+}

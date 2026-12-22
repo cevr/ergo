@@ -1,0 +1,81 @@
+import compiler/check/expr
+import compiler/check/footprint
+import compiler/check/load
+import compiler/check/store
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+
+// selectGenericLaws is the pure top-level rewrite laws of package d with
+// type parameters of their own (law L[T, U](xs []T, f func(x T) U) { lhs }
+// == { rhs }). Each runs at int as the equation lhs == rhs, a function
+// parameter drawn as an int that picks one of a family of pure functions
+// (fromcheck.EquationProgramOn), as Go's licence run instantiates such a
+// law at int and draws its functions from families
+// (internal/stage0/eval/licence.go).
+func selectGenericLaws(d load.Typed, pkgPath string, pkgIdx int) []candidate {
+	let fp = footprint.Of(d.S, d.K, d.T)
+	let mut out = []candidate{}
+	for i, f in d.K.Fns {
+		if !expr.IsOwn(f) || f.SelfArity > 0 || f.Params.Len() == 0 {
+			continue
+		}
+		let p = d.K.Parsed[f.File]
+		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KLawDecl {
+			continue
+		}
+		let ld = syntax.LawDeclOf(p.Tree, f.Decl)
+		if !ld.Equation || ld.Quant >= 0 || dense.Unpack(ld.Reach) != option.None {
+			continue
+		}
+		if dense.Unpack(ld.Body) == option.None {
+			continue
+		}
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if store.KindOfType(d.S, f.Sig) != store.KSig || ops.Len() < 3 {
+			continue
+		}
+		let n = ops.Len() - 3
+		if footprint.Needs(fp, i).Len() > 0 {
+			continue
+		}
+		let mut capParam = false
+		let mut pnames = []string{}
+		let mut paramRefs = []ParamRef{}
+		for pi in 0..n {
+			if isOpParam(d, ops[pi]) {
+				capParam = true
+				break
+			}
+			paramRefs = paramRefs.Append(emptyParamRef())
+			let nm = if pi < f.Names.Len() {
+				match dense.Unpack(f.Names[pi]) {
+				case option.Some as id:
+					syntax.NameText(p, id.Value)
+				case option.None:
+					"_"
+				}
+			} else {
+				"_"
+			}
+			pnames = pnames.Append(nm)
+		}
+		if capParam {
+			continue
+		}
+		let nm = syntax.NameText(p, f.Name)
+		out = out.Append(candidate{pkg: pkgPath, pkgIdx: pkgIdx, fnIdx: i, name: nm, label: "law " + nm, pnames: pnames, paramRefs: paramRefs, hasParamWhere: false, member: option.None, sometimesSites: []SometimesSite{}, pure: footprint.Caps(fp, i).Len() == 0, generic: true})
+	}
+	out
+}
+
+// ownProgramOn lowers a top-level law's program on pb: a generic rewrite
+// law's as its equation at int, any other law's as itself.
+func ownProgramOn(pb mut fromcheck.Pb, cand candidate) mir.Program fails fromcheck.Refused {
+	if cand.generic {
+		return try fromcheck.EquationProgramOn(pb, cand.pkg, cand.name)
+	}
+	try fromcheck.ProgramOn(pb, cand.pkg, cand.name)
+}

@@ -1,0 +1,4 @@
+value V1:a!:1|V2:b:2|V2:d:4|V1:sw0:7|V1:sw1:8|V1:e:5
+V1:init!:11|V1:init:11|V2:d:4|V1:init:11|V2:sw2:9|V2:f:6
+V3:base|V2:b:2|V1:c:3|V3:base|V3:sw3|V3:base
+V1:init!:11|V2:b:2|V2:d:4|V1:init:11|V3:sw3|V1:init:11

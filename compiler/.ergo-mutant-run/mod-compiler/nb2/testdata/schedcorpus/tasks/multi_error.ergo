@@ -1,0 +1,43 @@
+// Rule: docs/spec/runtime.md, Tasks 2, 4 and 9: a task's error row is its body's whole failure row, several failure types joined, and Wait gives the one typed failure the body ended with.
+//
+// multi_error spawns one child per failure type. pick's row joins Bad and
+// Worse, so each Task[int, Bad | Worse] carries both, and each Wait's
+// catch names both arms. The value printed depends only on argc: a child
+// cannot change the other's outcome, and each join names the one failure
+// that child ended with. A scheduler that folds the two failures of a
+// join into one type would change the answer or lose an arm, so the route
+// must keep the row's several types apart. Each child also has a value
+// path, so the task's value type is int on every run.
+import task
+
+type Bad { N int }
+
+type Worse { N int }
+
+func pick(k int) int fails Bad | Worse {
+	if k == 1 {
+		fail Bad{N: k}
+	}
+	if k == 2 {
+		fail Worse{N: k}
+	}
+	k * 10
+}
+
+func Main(argc int) string {
+	let bad = task.Go() { pick(argc - 1) }
+	let worse = task.Go() { pick(argc) }
+	let a = bad.Wait() catch {
+	case Bad as b:
+		b.N
+	case Worse as w:
+		0 - w.N
+	}
+	let b = worse.Wait() catch {
+	case Bad as x:
+		x.N
+	case Worse as w:
+		0 - w.N
+	}
+	"\(a)|\(b)\n"
+}

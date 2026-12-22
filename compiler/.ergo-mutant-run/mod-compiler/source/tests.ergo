@@ -1,0 +1,27 @@
+import option
+
+// memoryHost is a Host over texts in memory, the provider Host's law runs
+// at until the host provider lands on std's file handle.
+type memoryHost { Files Map[string, string] } implements Host
+
+func Stat(h memoryHost, path string) Node fails Unreadable {
+	match h.Files.Get(path) {
+	case option.Some[string] as t:
+		Node{Regular: true, Size: t.Value.Len()}
+	case option.None:
+		return Unreadable{Path: path, Reason: "no such file"}
+	}
+}
+
+func Read(h memoryHost, path string, limit int) string fails Unreadable {
+	let text = match h.Files.Get(path) {
+	case option.Some[string] as t:
+		t.Value
+	case option.None:
+		return Unreadable{Path: path, Reason: "no such file"}
+	}
+	if limit > 0 && text.Len() > limit {
+		return text[:limit]
+	}
+	text
+}

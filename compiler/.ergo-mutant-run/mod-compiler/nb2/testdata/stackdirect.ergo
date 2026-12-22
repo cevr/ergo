@@ -1,0 +1,11 @@
+// stackdirect: unbounded direct recursion. Go ends it past its
+// goroutine stack limit with "fatal error: stack overflow", exit 2; nb2's
+// prologue compare ends it the same way (NB2-MAIN-STACK).
+
+func down(n int) int {
+	down(n+1) + 1
+}
+
+func Main(argc int) int {
+	down(argc)
+}

@@ -1,0 +1,16 @@
+// std/temporal's Formula holds itself through its variants' fields: a
+// formula built, checked over a run and its verdict printed.
+import temporal
+import time
+
+func Main(argc int) string {
+	let pos = temporal.Named("pos", func(s int) bool { s > 0 })
+	let small = temporal.Named("small", func(s int) bool { s < 10 })
+	let f = temporal.And(temporal.Always(pos), temporal.Not(temporal.Always(small)))
+	let mut run = []temporal.Seen[int]{}
+	for i in 0..5 {
+		run = run.Append(temporal.Seen[int]{State: argc + i*4, At: time.Unix(int64(i), 0)})
+	}
+	let g = temporal.Implies(temporal.Next(pos), temporal.Or(small, temporal.Not(small)))
+	temporal.FormatVerdict(temporal.Check(f, run, temporal.Idle)) + " " + temporal.FormatVerdict(temporal.Check(g, run, temporal.Cut)) + "\n"
+}

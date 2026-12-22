@@ -1,0 +1,17 @@
+// Adversarial oracle (oracle-wrong): slice value leak via s[lo:hi] past len.
+// Two values (s and t = s[0:3]) share a backing array after s appends 99
+// into spare room; t is [10, 20, 30] (len 3), so 99 is not part of t.
+// Slicing t past its own length (t[0:4]) reads 99 on the Go route, leaking
+// s's element through Go's capacity extension; nb2 (interpreter and native)
+// defects because hi > t.Len().
+func Main(argc int) int {
+	let mut s = []int{}
+	s = s.Append(10)
+	s = s.Append(20)
+	s = s.Append(30)
+	s = s.Append(99)
+	let t = s[0:3]
+	let hi = t.Len() + argc
+	let v = t[0:hi]
+	v[3] + s[0] - s[0]
+}

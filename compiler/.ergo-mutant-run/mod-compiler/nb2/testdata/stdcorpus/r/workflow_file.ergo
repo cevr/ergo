@@ -1,0 +1,107 @@
+// workflow_file: std/workflow/file over an in-memory disk: Create, Admit
+// (kept, duplicate, no such run), Load, Claim and GiveBack, Work's Commit
+// and Settle, the replay a reopen makes, and a crash cut that leaves a
+// partial line Open drops. The same sequence runs on the memory store and
+// the two answers must match.
+import fstest
+import option
+import time
+import workflow
+import workflow/file
+import workflow/memory
+
+func mainRun() workflow.RunID { "main" }
+
+func otherRun() workflow.RunID { "other" }
+
+func wakeText(w option.Option[workflow.Wake]) string {
+	match w {
+	case option.Some[workflow.Wake] as x:
+		"\(x.Value.Rev)@\(time.UnixSeconds(x.Value.Due))"
+	case option.None:
+		"none"
+	}
+}
+
+func loadText(l workflow.Loaded) string {
+	"\(l.Events.Len())>\(int(l.Next))/" + wakeText(l.Wake)
+}
+
+func admText(a workflow.Admission) string {
+	match a {
+	case workflow.Kept as k:
+		"kept\(int(k.At))"
+	case workflow.Duplicate:
+		"dup"
+	case workflow.RunEnded:
+		"ended"
+	case workflow.NoSuchRun:
+		"norun"
+	}
+}
+
+func grantText(g workflow.Grant) string {
+	"\(g.Rev)/\(g.Epoch)/\(time.UnixSeconds(g.Until))"
+}
+
+func events(now time.Time) []workflow.Event {
+	[]workflow.Event{workflow.StepAsked{Op: "op", N: 0, Digest: "d", Input: "in"}, workflow.SignalIn{Signal: "go", Value: "v"}, workflow.TimerSet{Name: "t", Due: now.Add(3s)}}
+}
+
+func sequence(s workflow.Store, now time.Time) (string, string) fails workflow.Failed | workflow.Conflict | workflow.Fenced {
+	let mut out = "c1=\(try s.Create(mainRun(), workflow.Started{Payload: "p", Version: "1", At: now}, now))"
+	out = out + ":c2=\(try s.Create(mainRun(), workflow.Started{Payload: "p", Version: "1", At: now}, now))"
+	out = out + ":a1=" + admText(try s.Admit(mainRun(), "k", "go", "v", now))
+	out = out + ":a2=" + admText(try s.Admit(mainRun(), "k", "go", "v", now))
+	out = out + ":a3=" + admText(try s.Admit(otherRun(), "k", "go", "v", now))
+	let l0 = try s.Load(mainRun(), 0)
+	out = out + ":l0=" + loadText(l0)
+	let claimed = try s.Claim(now, 1s)
+	match claimed {
+	case option.Some[workflow.Grant] as g:
+		out = out + ":claim=" + grantText(g.Value)
+		s.GiveBack(g.Value) catch { case workflow.Failed: out = out + ":back-failed" }
+	case option.None:
+		out = out + ":claim=none"
+	}
+	let worked = try workflow.Work(s, now, 1s, func(c own workflow.Claimed) fails workflow.Failed | workflow.Conflict | workflow.Fenced {
+		let _ = try s.Commit(c, l0.Next, events(now), option.Some{now.Add(2s)})
+		try s.Settle(c)
+	})
+	out = out + ":w=\(worked)"
+	let last = try s.Load(mainRun(), 0)
+	(out + ":l1=" + loadText(last), loadText(last))
+}
+
+func cutLine(s workflow.Store, now time.Time) string {
+	let created = s.Create(mainRun(), workflow.Started{Payload: "p", Version: "1", At: now}, now) catch { case workflow.Failed as f: return "failed:" + f.Reason }
+	if created { "created" } else { "exists" }
+}
+
+func Main(argc int) string {
+	let now = time.Unix(1000, 0)
+	let disk = fstest.NewMemory()
+	let log = file.Open(disk, disk, "runs.log") catch { case workflow.Failed as f: return "open:" + f.Reason }
+	let (want, wantLoad) = sequence(memory.NewStore(), now) catch {
+	case workflow.Failed as f:
+		return "mem:" + f.Reason
+	case workflow.Conflict | workflow.Fenced:
+		return "mem:conflict"
+	}
+	let (got, gotLoad) = sequence(log, now) catch {
+	case workflow.Failed as f:
+		return "file:" + f.Reason
+	case workflow.Conflict | workflow.Fenced:
+		return "file:conflict"
+	}
+	let reopened = file.Open(disk, disk, "runs.log") catch { case workflow.Failed as f: return "reopen:" + f.Reason }
+	let replayed = file.Replayed(reopened)
+	let restored = reopened.Load(mainRun(), 0) catch { case workflow.Failed as f: return "load:" + f.Reason }
+	let torn = fstest.NewMemory()
+	let crashing = file.Crashing(torn, torn, "cut.log", 5) catch { case workflow.Failed as f: return "crash:" + f.Reason }
+	let cut = cutLine(crashing, now)
+	let back = file.Open(torn, torn, "cut.log") catch { case workflow.Failed as f: return "torn:" + f.Reason }
+	let empty = back.Load(mainRun(), 0) catch { case workflow.Failed as f: return "load2:" + f.Reason }
+	let out = "same=\(got == want)/\(gotLoad == wantLoad):reopen=\(loadText(restored) == gotLoad)/\(replayed):cut=\(cut):torn=" + loadText(empty)
+	out + "\n"
+}

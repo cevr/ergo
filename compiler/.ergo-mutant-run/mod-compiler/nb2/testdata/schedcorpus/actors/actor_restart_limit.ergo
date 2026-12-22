@@ -1,0 +1,58 @@
+// Rule: docs/spec/runtime.md, Machines and actors 18 rules 1 and 2: a defect ends an incarnation and a fresh one starts from the initial state while fewer than Limit restarts were made; the defect that finds the budget spent ends the actor as Defected.
+//
+// actor_restart_limit asks a supervised actor through three crashes with a
+// budget of two restarts. Each ask waits for its step, so the restarts and
+// the state after them are the same on every schedule, and the last crash
+// leaves the actor Defected with its typed payload, which ExitOf reports.
+import actor
+import machines
+import option
+import tasks
+import time
+
+type Fault { Signal int }
+
+func crashes(e int) bool { ((e%10)+10)%10 == 9 }
+
+func countingStep(s int, e int) machines.Decision[int, int] defects {
+	if crashes(e) {
+		die Fault{Signal: e}
+	}
+	machines.Stay{s + e}
+}
+
+func untimed(s int) option.Option[machines.Timeout[int]] { option.None }
+
+func unworked(s int) option.Option[func(send entry func(e int)) defects] { option.None }
+
+func unexited(s int) option.Option[func()] { option.None }
+
+func counting() actor.LiveMachine[int, int, int] {
+	actor.LiveMachine[int, int, int]{Initial: 0, Step: countingStep, After: untimed, Work: unworked, Exit: unexited}
+}
+
+func Main(argc int) string {
+	with context { time.Scheduler: time.NewManual(0) } {
+		let a = actor.SuperviseLive(counting(), 1, func(o int) {}, tasks.Restart{Limit: 2})
+		let _ = a.Ask(1) catch { case actor.Stopped: machines.Ignore }
+		let _ = a.Ask(9) catch { case actor.Stopped: machines.Ignore }
+		let _ = a.Ask(1) catch { case actor.Stopped: machines.Ignore }
+		let _ = a.Ask(9) catch { case actor.Stopped: machines.Ignore }
+		let _ = a.Ask(1) catch { case actor.Stopped: machines.Ignore }
+		let _ = a.Ask(9) catch { case actor.Stopped: machines.Ignore }
+		let restarts = actor.Restarts(a)
+		let state = a.State()
+		let signal = match actor.ExitOf(a) {
+		case actor.Defected as d:
+			match actor.ReasonAs[Fault](d) {
+			case option.Some as f:
+				f.Value.Signal
+			case option.None:
+				-1
+			}
+		case _:
+			-1
+		}
+		"restarts \(restarts) state \(state) defected \(signal)\n"
+	}
+}

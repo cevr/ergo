@@ -1,0 +1,58 @@
+// package prog
+
+// fieldwrite: a write through a field of a mut parameter is in place
+// (T-OPUS-NATIVE-APPEND-COST), and still a write to a value: a copy taken
+// before it keeps its own elements, and a write whose index or value fails
+// leaves the place as it was. Go: 9 2 5 | 1 2 3 | 7 2 3 | 2 1 0.
+type E { N int }
+
+type S { xs []int, m Map[string, int] }
+
+type Box { s S, k int }
+
+func set(s mut S, i int, v int) { s.xs[i] = v }
+
+func pick(i int) int fails E {
+	if i > 2 {
+		return E{i}
+	}
+	i
+}
+
+func put(s mut S, i int, v int) fails E { s.xs[try pick(i)] = try pick(v) }
+
+func nested(b mut Box, i int, v int) { b.s.xs[i] = v }
+
+func get(m Map[string, int], k string) int {
+	match m.Get(k) {
+	case Some as s:
+		s.Value
+	case None:
+		0
+	}
+}
+
+func mark(s mut S, k string) { s.m[k] = get(s.m, k) + 1 }
+
+func show(xs []int) string {
+	let mut out = ""
+	for i, x in xs {
+		out = out + (if i > 0 { " " } else { "" }) + "\(x)"
+	}
+	out
+}
+
+func Main(argc int) string {
+	let mut s = S{xs: []int{1, 2, 3}, m: Map[string, int]{}}
+	let snap = s
+	set(&s, 0, 9)
+	set(&s, 2, 5)
+	put(&s, 5, 1) catch { case E: }
+	put(&s, 1, 7) catch { case E: }
+	let mut b = Box{s: snap, k: 0}
+	nested(&b, 0, 7)
+	mark(&s, "a")
+	mark(&s, "a")
+	mark(&b.s, "b")
+	"\(show(s.xs)) | \(show(snap.xs)) | \(show(b.s.xs)) | \(get(s.m, "a")) \(get(b.s.m, "b")) \(snap.m.Len())"
+}

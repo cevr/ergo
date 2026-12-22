@@ -1,0 +1,861 @@
+// The values the typer reads besides a function body's expressions
+// (CHECK-VALUE-TYPES): a package let, typed once, at its first use or in
+// declaration order; and an if, a match or a catch in value position,
+// whose branches yield one value (the Go checker's tails.go branches and
+// yieldList, handlers.go catch).
+//
+// A value if or match with an expected type has that type, whatever its
+// branches yield. Without one, the first branch with a value fixes the
+// type, and a later branch's constant takes it; a branch that leaves
+// (return, break, continue, die) yields nothing and joins any
+// type, and when every branch leaves the value is no value. Branches of
+// different types join to the declared union that lists them
+// (types.Join); a value whose context the typer does not read is left
+// untyped. A catch's
+// value has the type of the call it catches; its arms yield that type.
+
+import compiler/check/bind
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+
+// pkgLet is a let of the package: its file and its spec.
+type pkgLet { file int, spec dense.ID[syntax.Node] }
+
+// packageLets is the package's lets in declaration order, and the index of
+// each name's row among them.
+func packageLets(k Pkg) ([]pkgLet, Map[int, int]) {
+	let mut out = []pkgLet{}
+	let mut at = Map[int, int]{}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, d) != syntax.KVarDecl {
+				continue
+			}
+			let spec = syntax.VarDeclOf(p.Tree, d).Spec
+			if syntax.KindOf(p.Tree, spec) != syntax.KVarSpec {
+				continue
+			}
+			let names = syntax.VarSpecOf(p.Tree, spec).Names
+			for j in 0..syntax.Len(names) {
+				at[dense.Index(pnode(k, f, syntax.Item(p.Tree, names, j)))] = out.Len()
+			}
+			out = out.Append(pkgLet{file: f, spec: spec})
+		}
+	}
+	(out, at)
+}
+
+// LetType is a package let's name and its type, in its package's pool.
+type LetType { Name string, T dense.ID[store.TKey] }
+
+// WithLetTypes is k with Lets, the types of its package lets as Check
+// types them (a written type or the value's); a let it cannot type is
+// left out. An importer reads them (importedLet: conf.Total).
+func WithLetTypes(s mut store.Store, k Pkg) Pkg {
+	// A recording typer: a let's value reads its bad-node marks.
+	let mut t = newTyper(s, k, true)
+	let mut out = []LetType{}
+	for i in 0..t.lets.Len() {
+		packageLet(s, k, &t, i)
+		let l = t.lets[i]
+		let p = k.Parsed[l.file]
+		let names = syntax.VarSpecOf(p.Tree, l.spec).Names
+		for j in 0..syntax.Len(names) {
+			let x = syntax.Item(p.Tree, names, j)
+			match dense.Unpack(dense.Of(t.defs, pnode(k, l.file, x))) {
+			case option.Some[dense.ID[store.TKey]] as ty:
+				out = out.Append(LetType{Name: types.NameText(p, x), T: ty.Value})
+			case option.None:
+			}
+		}
+	}
+	Pkg{..k, Lets: out}
+}
+
+// packageLet types the package's let i once, outside any function: its
+// written type, or its value's. A let its own value uses (a cycle, which
+// the Go checker refuses) is left untyped.
+func packageLet(s mut store.Store, k Pkg, t mut Typer, i int) {
+	if t.letState[i] != 0 {
+		return
+	}
+	t.letState[i] = 1
+	let file = t.file
+	let fn = t.fn
+	let res = t.res
+	let errs = t.errs
+	let what = t.what
+	let inLit = t.inFuncLit
+	t.file = t.lets[i].file
+	t.fn = -1
+	t.res = option.None
+	t.errs = option.None
+	t.what = ""
+	t.inFuncLit = false
+	letSpec(s, k, t, t.lets[i].spec)
+	t.file = file
+	t.fn = fn
+	t.res = res
+	t.errs = errs
+	t.what = what
+	t.inFuncLit = inLit
+	t.letState[i] = 2
+}
+
+// packageContexts types the entries of the package's context
+// declarations, outside any function, for the conversions of their
+// providers (contextEntry; Info.Implicit at the provider). Their
+// diagnostics are diag/contexts' (S106, S109, S111), so the typer keeps
+// none of its own here, nor their capability calls (the context's needs).
+func packageContexts(s mut store.Store, k Pkg, t mut Typer) {
+	let (nd, nl, ne, nc) = (t.Diags.Len(), t.LookupDiags.Len(), t.ExactDiags.Len(), t.Caps.Len())
+	let file = t.file
+	let fn = t.fn
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, d) != syntax.KContextDecl {
+				continue
+			}
+			t.file = f
+			t.fn = -1
+			walk(s, k, t, syntax.ContextDeclOf(p.Tree, d).Body)
+			let cd = syntax.ContextDeclOf(p.Tree, d)
+			match dense.Unpack(cd.Fails) {
+			case option.Some{r}:
+				if syntax.KindOf(p.Tree, r) == syntax.KErrorRow {
+					let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+					let xs = rowItems(p, r)
+					t.Headers = t.Headers.Append(DecodeRow{Call: pnode(k, f, cd.Name), Errs: types.RowElems(s, env, xs)})
+				}
+			case option.None:
+			}
+			let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+			match dense.Unpack(cd.Needs) {
+			case option.Some{n}:
+				if syntax.KindOf(p.Tree, n) == syntax.KNeedsClause {
+					let names = syntax.NeedsClauseOf(p.Tree, n).Names
+					let mut caps = []dense.ID[store.TKey]{}
+					for j in 0..syntax.Len(names) {
+						caps = caps.Append(types.Resolve(s, env, syntax.Item(p.Tree, names, j)))
+					}
+					t.Provides = t.Provides.Append(DecodeRow{Call: pnode(k, f, n), Errs: caps})
+				}
+			case option.None:
+			}
+			match syntax.ViewOf(p.Tree, cd.Body) {
+			case syntax.ContextBody as cb:
+				for j in 0..syntax.Len(cb.Entries) {
+					let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, cb.Entries, j))
+					if !option.IsSome(dense.Unpack(e.Value)) {
+						continue
+					}
+					let mut caps = []dense.ID[store.TKey]{types.Resolve(s, env, e.Key)}
+					for x in 0..syntax.Len(e.Keys) {
+						caps = caps.Append(types.Resolve(s, env, syntax.Item(p.Tree, e.Keys, x)))
+					}
+					t.Provides = t.Provides.Append(DecodeRow{Call: pnode(k, f, e.Key), Errs: caps})
+				}
+			case _:
+			}
+		}
+	}
+	t.file = file
+	t.fn = fn
+	t.Diags = t.Diags[0:nd]
+	t.LookupDiags = t.LookupDiags[0:nl]
+	t.ExactDiags = t.ExactDiags[0:ne]
+	t.Caps = t.Caps[0:nc]
+}
+
+// ownParams is the bracket parameters of the function being typed, none
+// for a package let.
+func ownParams(k Pkg, t Typer) []string { if t.fn >= 0 { k.Fns[t.fn].Params } else { []string{} } }
+
+// sink is where the branches of a value if, match or catch yield: the
+// expected type (want), else the type the first branch with a value gives
+// (join); valued is whether a branch gave a value, bad whether a branch's
+// value is not the join's or is not known.
+type sink { want option.Option[dense.ID[store.TKey]], join option.Option[dense.ID[store.TKey]], valued bool, bad bool, needValue bool }
+
+// tailWant is what a branch's tail is assigned to: the expected type,
+// else the join so far; Free before any; Unsure once the join is lost.
+func tailWant(k sink) Want {
+	if k.bad {
+		return Unsure
+	}
+	match k.want {
+	case option.Some[dense.ID[store.TKey]] as w:
+		Exactly{T: w.Value}
+	case option.None:
+		match k.join {
+		case option.Some[dense.ID[store.TKey]] as j:
+			Exactly{T: j.Value}
+		case option.None:
+			Free
+		}
+	}
+}
+
+// branches types an if or match in value position in w. In a context the
+// typer does not read, its branches are walked and it is left untyped.
+func branches(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] {
+	let mut kk = match w {
+	case Exactly as e:
+		sink{want: some(e.T), join: option.None, valued: false, bad: false, needValue: true}
+	case Free:
+		sink{want: option.None, join: option.None, valued: false, bad: false, needValue: true}
+	case Unsure:
+		sink{want: option.None, join: option.None, valued: false, bad: true, needValue: false}
+	}
+	yieldStmt(s, k, t, x, &kk)
+	match kk.want {
+	case option.Some[dense.ID[store.TKey]]:
+		kk.want
+	case option.None:
+		if kk.bad {
+			option.None
+		} else if kk.valued {
+			kk.join
+		} else {
+			// Every branch leaves: no value.
+			some(infer.NoValue(s))
+		}
+	}
+}
+
+// blockValue types a block in value position whose context the typer
+// does not read (with … { body }): its last statement's value, as a
+// branch's, the join of its branches'. In w's expected type its tail is
+// that type, as a block's tail is elsewhere: a tuple tail's elements take
+// the expected tuple's parts (the Go checker's with, context.go, passes its
+// hint into the block, and the block's tail tuple takes the parts,
+// expr.go tupleValue).
+func blockValue(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] {
+	let mut kk = match w {
+	case Exactly as e:
+		sink{want: some(e.T), join: option.None, valued: false, bad: false, needValue: false}
+	case _:
+		sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
+	}
+	yieldBlock(s, k, t, b, &kk)
+	if kk.bad {
+		option.None
+	} else if kk.valued {
+		// The tail took the expected type (joinBranch), else the join.
+		match kk.want {
+		case option.Some[dense.ID[store.TKey]]:
+			kk.want
+		case option.None:
+			kk.join
+		}
+	} else {
+		// A body that leaves no value (it ends in a return) stays no value:
+		// the caller refuses it against the expected type, as it does with
+		// no expectation.
+		some(infer.NoValue(s))
+	}
+}
+
+// yieldList types a statement list whose last statement yields to k.
+func yieldList(s mut store.Store, k Pkg, t mut Typer, l syntax.List, kk mut sink) {
+	let tr = tree(k, t.file)
+	let n = syntax.Len(l)
+	if n == 0 {
+		kk.bad = true
+		return
+	}
+	for i in 0..n-1 {
+		stmt(s, k, t, syntax.Item(tr, l, i))
+	}
+	yieldStmt(s, k, t, syntax.Item(tr, l, n-1), kk)
+}
+
+// yieldStmt types the last statement x of a branch: an expression gives
+// its value, an if or match its branches', and a return, break or
+// continue none. Any other leaves the value unknown here.
+func yieldStmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], kk mut sink) {
+	let tr = tree(k, t.file)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KExprStmt {
+		let e = syntax.ExprStmtOf(tr, x).X
+		if unreachableCall(k, t.file, e) {
+			// Unreachable(…) leaves the branch: no value, any type. Its
+			// reason is walked; the call is not typed.
+			args(s, k, t, syntax.CallExprOf(tr, unparen(tr, e)), []dense.ID[store.TKey]{})
+			return
+		}
+		let prevDeferBranch = t.deferBranchHint
+		if !isSome(kk.want) {
+			t.deferBranchHint = true
+		}
+		let ty = expr(s, k, t, e, tailWant(*kk))
+		t.deferBranchHint = prevDeferBranch
+		let prevBad = kk.bad
+		let prevJoin = kk.join
+		joinBranch(s, k, *t, kk, ty)
+		if kk.bad && !prevBad {
+			match prevJoin {
+			case option.Some[dense.ID[store.TKey]] as j:
+				let prevWhat = t.what
+				t.what = "value"
+				checkExprExpect(s, k, t, e, j.Value, ty)
+				t.what = prevWhat
+			case option.None:
+			}
+		}
+	} else if kd == syntax.KIfStmt {
+		let i = syntax.IfStmtOf(tr, x)
+		expr(s, k, t, i.Cond, Exactly{T: store.TBasic(s, bBool)})
+		yieldBlock(s, k, t, i.Body, kk)
+		match dense.Unpack(i.Else) {
+		case option.Some[dense.ID[syntax.Node]] as e:
+			if syntax.KindOf(tr, e.Value) == syntax.KIfStmt {
+				yieldStmt(s, k, t, e.Value, kk)
+			} else {
+				yieldBlock(s, k, t, e.Value, kk)
+			}
+		case option.None:
+			if kk.needValue {
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a value if needs an else: without one it has no value (D-C2)"})
+			}
+			kk.bad = true
+		}
+	} else if kd == syntax.KSwitchStmt || kd == syntax.KTypeSwitchStmt {
+		// A match's subject fixes the arguments of a generic pattern
+		// written bare; a match on a value's case values bind nothing.
+		let subj = if kd == syntax.KTypeSwitchStmt { subjectOf(s, k, t, syntax.TypeSwitchStmtOf(tr, x).Subject) } else { option.None }
+		let l = if kd == syntax.KSwitchStmt {
+			let ss = syntax.SwitchStmtOf(tr, x)
+			expr(s, k, t, ss.Tag, Unsure)
+			ss.Clauses
+		} else {
+			syntax.TypeSwitchStmtOf(tr, x).Clauses
+		}
+		for i in 0..syntax.Len(l) {
+			let c = syntax.Item(tr, l, i)
+			if syntax.KindOf(tr, c) == syntax.KCaseClause {
+				let cc = syntax.CaseClauseOf(tr, c)
+				patterns(s, k, t, cc.List, subj)
+				yieldList(s, k, t, cc.Body, kk)
+			} else {
+				stmt(s, k, t, c)
+			}
+		}
+	} else if kd == syntax.KReturnStmt || kd == syntax.KBranchStmt {
+		stmt(s, k, t, x)
+	} else if kd == syntax.KDieStmt {
+		stmt(s, k, t, x)
+	} else {
+		stmt(s, k, t, x)
+		kk.bad = true
+	}
+}
+
+// LeavingBranchesYieldAnyType: an if whose branch leaves by return with
+// no value joins the other branch's type, and so does one that calls
+// Unreachable, whose call is not typed (tails.go branches; yieldStmt).
+law LeavingBranchesYieldAnyType(n int) {
+	let ret = "func f(p int) int {\n\tlet x = if p > \(n % 5) {\n\t\treturn 1\n\t} else {\n\t\t2\n\t}\n\tx\n}\n"
+	let never = "func f(p int) int {\n\tlet x = if p > \(n % 5) {\n\t\tUnreachable(\"why\")\n\t} else {\n\t\t2\n\t}\n\tx\n}\n"
+	let (rt, rd) = branchJoinCheck(ret, "x")
+	let (ut, ud) = branchJoinCheck(never, "x")
+	rt == "int" && rd == 0 && ut == "int" && ud == 0
+}
+
+// yieldBlock types a branch's block.
+func yieldBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node], kk mut sink) {
+	let tr = tree(k, t.file)
+	if syntax.KindOf(tr, b) == syntax.KBlockStmt {
+		yieldList(s, k, t, syntax.BlockStmtOf(tr, b).List, kk)
+	} else {
+		stmt(s, k, t, b)
+		kk.bad = true
+	}
+}
+
+// header types a match's subject as walk would: an expression in a
+// context the typer does not read. It is the subject's type, if known.
+func header(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let kind = syntax.KindOf(tree(k, t.file), x)
+	if kind >= syntax.KIdent && kind <= syntax.KCatchExpr && kind != syntax.KFuncLit && kind != syntax.KKeyValueExpr || kind == syntax.KTupleExpr || kind == syntax.KInterpolatedString {
+		expr(s, k, t, x, Unsure)
+	} else {
+		stmt(s, k, t, x)
+		option.None
+	}
+}
+
+// joinBranch joins a branch's value ty into kk: with an expected type any value
+// goes; the first value fixes the join; a later one is the join's type, a
+// variant of the union it is, or a variant of one union with it, which
+// becomes the join (types.Join).
+func joinBranch(s mut store.Store, k Pkg, t Typer, kk mut sink, ty option.Option[dense.ID[store.TKey]]) {
+	if isSome(kk.want) {
+		kk.valued = true
+		return
+	}
+	match ty {
+	case option.Some[dense.ID[store.TKey]] as v:
+		match kk.join {
+		case option.Some[dense.ID[store.TKey]] as j:
+			if j.Value != v.Value {
+				let e = envOf(*s, k, t)
+				if !types.Has(types.Variants(s, e, j.Value), v.Value) {
+					match types.Join(s, e, j.Value, v.Value) {
+					case option.Some[dense.ID[store.TKey]] as u:
+						kk.join = u
+					case option.None:
+						let joined = match importJoin(s, k, j.Value, v.Value) {
+						case option.Some[dense.ID[store.TKey]] as ij:
+							ij
+						case option.None:
+							optionJoin(s, k, j.Value, v.Value)
+						}
+						match joined {
+						case option.Some[dense.ID[store.TKey]] as o:
+							kk.join = o
+						case option.None:
+							kk.bad = true
+						}
+					}
+				}
+			}
+		case option.None:
+			kk.join = ty
+		}
+		kk.valued = true
+	case option.None:
+		kk.bad = true
+	}
+}
+
+// UnionBranchesJoinToTheUnion: an if whose arms name variants of one
+// declared union joins to that union, and a later arm that is one of its
+// variants keeps the join (join.go unionJoin; yieldStmt joinBranch).
+law UnionBranchesJoinToTheUnion(n int) {
+	let src = "type A {}\ntype B {}\ntype U = A | B\n\nfunc f(p int) U {\n\tlet x = if p == \(n % 2) {\n\t\tA\n\t} else if p > 3 {\n\t\tB\n\t} else {\n\t\tA\n\t}\n\tx\n}\n"
+	let (ty, ds) = branchJoinCheck(src, "x")
+	ty == "U" && ds == 0
+}
+
+// branchJoinCheck is the type name of the first local named name in src's
+// first package, the way joinBranch leaves it, and the count of the
+// typer's diagnostics.
+func branchJoinCheck(src string, name string) (string, int) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut out = "none"
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let node = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, node) == syntax.KIdent && syntax.NameText(files[0].Parsed, node) == name {
+			match DefType(t, bind.PNodeOf(ps, 0, node)) {
+			case option.Some as tk:
+				if seen == 0 {
+					out = types.Text(s, types.Names{Pkg: "", Deps: k.Ifaces, Foreign: k.Foreign, Params: []string{}}, tk.Value)
+				}
+				seen = seen + 1
+			case option.None:
+			}
+		}
+	}
+	(out, t.LookupDiags.Len() + t.ExactDiags.Len())
+}
+
+// importedBranchJoinCheck is branchJoinCheck of name in appSrc, the
+// package app importing dep built from depSrc (a Dep attached, not only
+// its interface).
+func importedBranchJoinCheck(depSrc string, appSrc string, name string) (string, int) {
+	let depParsed = syntax.Parse(depSrc)
+	let depFiles = []bind.File{bind.File{Name: "dep.ergo", Parsed: depParsed}}
+	let depPs = bind.BuildParents(depFiles)
+	let (depBound, depU) = bind.Bind(bind.Collect("dep", depFiles), []store.Frozen{}, depPs, depFiles, 1)
+	let mut sDep = depBound
+	let kDep = Load(&sDep, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifc = types.Interface(sDep, []syntax.Parsed{depParsed}, kDep.Kinds, kDep.Ext, kDep.Foreign, []types.Iface{})
+	let dep = Dep{Path: "dep", S: sDep, K: kDep}
+	let appFiles = []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}}
+	let appPs = bind.BuildParents(appFiles)
+	let (bound, u) = bind.Bind(bind.Collect("app", appFiles), []store.Frozen{store.Freeze(sDep)}, appPs, appFiles, 1)
+	let mut s = bound
+	let k0 = Load(&s, appFiles, u, appPs, types.ExtOf(s, []types.Iface{ifc}), []types.Foreign{}, []types.Iface{ifc}, false)
+	let k = WithDeps(k0, []Dep{dep})
+	let t = Check(&s, k)
+	let tr = appFiles[0].Parsed.Tree
+	let mut out = "none"
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let node = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, node) == syntax.KIdent && syntax.NameText(appFiles[0].Parsed, node) == name {
+			match DefType(t, bind.PNodeOf(appPs, 0, node)) {
+			case option.Some as tk:
+				if seen == 0 {
+					out = types.Text(s, types.Names{Pkg: "", Deps: k.Ifaces, Foreign: k.Foreign, Params: []string{}}, tk.Value)
+				}
+				seen = seen + 1
+			case option.None:
+			}
+		}
+	}
+	(out, t.LookupDiags.Len() + t.ExactDiags.Len())
+}
+
+// ImportedGenericUnionBranchesJoinWithUnionAndThreeArms: an if whose arms
+// name an import's generic union instance and a variant of that union
+// keeps the instance as its join, in either order, and across three
+// branches (importJoin).
+law ImportedGenericUnionBranchesJoinWithUnionAndThreeArms(n int) {
+	let dep = "type Present[T] { Value T }\ntype Absent {}\ntype Optional[T] = Present[T] | Absent\n"
+	let three = "import dep\n\nfunc f(c1 bool, c2 bool, k int) dep.Optional[int] {\n\tlet x = if c1 && k > \(n) {\n\t\tdep.Present{Value: k}\n\t} else if c2 {\n\t\tdep.Absent\n\t} else {\n\t\tdep.Absent\n\t}\n\tx\n}\n"
+	let (t3, d3) = importedBranchJoinCheck(dep, three, "x")
+	let left = "import dep\n\nfunc f(c bool, y dep.Optional[int]) dep.Optional[int] {\n\tlet x = if c {\n\t\ty\n\t} else {\n\t\tdep.Absent\n\t}\n\tx\n}\n"
+	let (tl, dl) = importedBranchJoinCheck(dep, left, "x")
+	let right = "import dep\n\nfunc f(c bool, y dep.Optional[int]) dep.Optional[int] {\n\tlet x = if c {\n\t\tdep.Absent\n\t} else {\n\t\ty\n\t}\n\tx\n}\n"
+	let (tr, dr) = importedBranchJoinCheck(dep, right, "x")
+	t3 == "dep.Optional[int]" && d3 == 0 && tl == "dep.Optional[int]" && dl == 0 && tr == "dep.Optional[int]" && dr == 0
+}
+
+// BranchJoinOfAVariantAndASameUnionsLiteral: an if whose arms name a
+// variant and a positional or keyed literal of another variant of the one
+// union joins to the union's instance at the literal's element types
+// (types.Join, importJoin); two branches of unrelated types have no join,
+// and the checker reports the mismatch rather than typing the let.
+test BranchJoinOfAVariantAndASameUnionsLiteral {
+	let decls = "type Some[T own] { Value T }\ntype None {}\ntype Option[T own] = Some[T] | None\n\n"
+	let pos = decls + "func pick(pi int, xs []int) Option[int] {\n\tlet remap = if pi < 1 { None } else { Some{xs[pi-1]} }\n\tremap\n}\n"
+	let keyed = decls + "func keyed(pi int) Option[int] {\n\tlet remap = if pi < 1 { None } else { Some[int]{Value: pi} }\n\tremap\n}\n"
+	let (pt, pd) = branchJoinCheck(pos, "remap")
+	let (kt, kd) = branchJoinCheck(keyed, "remap")
+	assert pd == 0 && pt == "Option[int]"
+	assert kd == 0 && kt == "Option[int]"
+	let mixed = "func mixed(c bool) int {\n\tlet m = if c { 1 } else { \"x\" }\n\t0\n}\n"
+	let (mt, md) = branchJoinCheck(mixed, "m")
+	assert md > 0 && mt == "none"
+}
+
+// importJoin is the instance of an import's generic union whose variants
+// cur and next are (join.go unionJoin over the package of cur's record):
+// json.Present[int] and json.Absent join to json.Optional[int]. The
+// unions are read from the import's package (k.Deps), whose interface
+// does not say which parameters a variant takes; none unless exactly one
+// union lists both.
+func importJoin(s mut store.Store, k Pkg, cur dense.ID[store.TKey], next dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let (path, _, _) = importedRec(*s, k, cur)
+	let (npath, nextName, nextArgs) = importedRec(*s, k, next)
+	let di = if path == "" || npath != path { -1 } else { depOf(k, path) }
+	if di < 0 || k.Deps[di].K.Parsed.Len() == 0 {
+		return option.None
+	}
+	let d = k.Deps[di]
+	let mut ds = d.S
+	let de = types.NewEnv(ds, d.K.Parsed, d.K.Parsed[0], []string{}, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
+	let mut found = []dense.ID[store.TKey]{}
+	for g in types.GenericUnions(&ds, de) {
+		let mut ms = []dense.ID[store.TKey]{}
+		for m in g.Members {
+			match port(s, k, d, m) {
+			case option.Some{Value: pm}:
+				ms = ms.Append(pm)
+			case option.None:
+			}
+		}
+		if ms.Len() != g.Members.Len() {
+			continue
+		}
+		let ref = match types.ImportRef(*s, k.Ifaces, path, g.Name) {
+		case option.Some{Value: r}:
+			r
+		case option.None:
+			continue
+		}
+		if nextName == g.Name && nextArgs.Len() == g.N {
+			let mut vs = []dense.ID[store.TKey]{}
+			for m in ms {
+				vs = vs.Append(store.TSubst(s, m, nextArgs))
+			}
+			if types.Has(vs, cur) {
+				return some(next)
+			}
+		}
+		match types.JoinArgs(s, g.N, ms, []dense.ID[store.TKey]{cur, next}) {
+		case option.Some{Value: targs}:
+			found = found.Append(store.TInstance(s, ref, targs))
+		case option.None:
+		}
+	}
+	if found.Len() == 1 { some(found[0]) } else { option.None }
+}
+
+func optionForeign(k Pkg, name string) int {
+	let f = foreignAt(k, "option", name)
+	if f >= 0 { f } else { foreignAt(k, "prelude", name) }
+}
+
+func optionTypeKind(s store.Store, k Pkg, t dense.ID[store.TKey]) (string, dense.ID[store.TKey]) {
+	let u = infer.Unmarked(s, t)
+	match typeDeclIdentity(s, k, u) {
+	case option.Some{Value: id}:
+		if id.Path == "option" {
+			let ops = store.OperandsOf(s, u)
+			if id.Name == "None" && ops.Len() == 0 {
+				return ("None", u)
+			}
+			if (id.Name == "Some" || id.Name == "Option") && ops.Len() == 1 {
+				return (id.Name, ops[0])
+			}
+		}
+	case option.None:
+	}
+	("", t)
+}
+
+func makeOptionType(s mut store.Store, k Pkg, elem dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	match types.ImportRef(*s, k.Ifaces, "option", "Option") {
+	case option.Some{Value: ref}:
+		return some(store.TInstance(s, ref, []dense.ID[store.TKey]{elem}))
+	case option.None:
+	}
+	let fo = optionForeign(k, "Option")
+	if fo >= 0 {
+		return some(store.TInstance(s, store.XRef{Import: uint32(store.ForeignBit), Decl: uint32(fo)}, []dense.ID[store.TKey]{elem}))
+	}
+	if store.PathOf(*s) == "option" || store.PathOf(*s) == "prelude" {
+		match store.Lookup(*s, "Option") {
+		case option.Some{Value: d}:
+			return some(store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(d))}, []dense.ID[store.TKey]{elem}))
+		case option.None:
+		}
+	}
+	option.None
+}
+
+// optionJoin is the prelude's generic union join (check/join.go
+// joinInstance) for its Option: Some[T] and None join to Option[T], and
+// an Option[T] stands with either (the first branch's type); none for any
+// other pair.
+func optionJoin(s mut store.Store, k Pkg, cur dense.ID[store.TKey], next dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let (k1, a1) = optionTypeKind(*s, k, cur)
+	let (k2, a2) = optionTypeKind(*s, k, next)
+	if (k1 == "Some" && k2 == "None") || (k1 == "None" && k2 == "Some") || (k1 == "None" && k2 == "Option") || (k1 == "Some" && k2 == "Option" && identicalType(*s, k, a1, a2)) {
+		if k2 == "Option" {
+			return some(next)
+		}
+		return makeOptionType(s, k, if k1 == "Some" { a1 } else { a2 })
+	}
+	if k1 == "Option" && (k2 == "None" || (k2 == "Some" && identicalType(*s, k, a2, a1))) {
+		return some(cur)
+	}
+	option.None
+}
+
+// lawImportedJoinType is the type name of the first local named name in
+// src's first package, checked against a package at path with depSrc:
+// attach holds it as a parsed dependency too (a generic union's join reads
+// its declarations). The count is the typer's diagnostics.
+func lawImportedJoinType(path string, depSrc string, src string, attach bool, foreign0 []types.Foreign, name string) (string, int) {
+	let depParsed = syntax.Parse(depSrc)
+	let depFiles = []bind.File{bind.File{Name: path + ".ergo", Parsed: depParsed}}
+	let depPs = bind.BuildParents(depFiles)
+	let (depBound, depU) = bind.Bind(bind.Collect(path, depFiles), []store.Frozen{}, depPs, depFiles, 1)
+	let mut sDep = depBound
+	let kDep = Load(&sDep, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifc = types.Interface(sDep, []syntax.Parsed{depParsed}, kDep.Kinds, kDep.Ext, kDep.Foreign, []types.Iface{})
+	let dep = Dep{Path: path, S: sDep, K: kDep}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(sDep)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), foreign0, []types.Iface{ifc}, false)
+	let k = if attach { WithDeps(k0, []Dep{dep}) } else { k0 }
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut out = "none"
+	for i in 0..syntax.NumNodes(tr) {
+		let node = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, node) == syntax.KIdent && syntax.NameText(files[0].Parsed, node) == name {
+			match DefType(t, bind.PNodeOf(ps, 0, node)) {
+			case option.Some as tk:
+				out = types.Text(s, types.Names{Pkg: "", Deps: k.Ifaces, Foreign: k.Foreign, Params: []string{}}, tk.Value)
+			case option.None:
+			}
+		}
+	}
+	(out, t.LookupDiags.Len() + t.ExactDiags.Len() + t.Diags.Len())
+}
+
+// lawPreludeForeign is the foreign table of a prelude whose option
+// package declares Some[T] and None, with Option itself (the table names
+// the types of the package option, as the prelude's does).
+func lawPreludeForeign() []types.Foreign {
+	[]types.Foreign{
+		types.Foreign{Qual: "", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Some", Arity: 1, Path: "option", Print: "Some", Key: "option.Some", Variants: []int{}, VarArgs: [][]int{}},
+	}
+}
+
+// lawPreludeCheck types src against a prelude package declaring Some[T]
+// and None (its Option in the foreign table alone, as nothing imports it),
+// and is its store, package, typer and parents.
+func lawPreludeCheck(src string) (store.Store, Pkg, Typer, []bind.File, bind.Parents) {
+	let depParsed = syntax.Parse("type Some[T own] { Value T }\ntype None {}\n")
+	let depFiles = []bind.File{bind.File{Name: "option.ergo", Parsed: depParsed}}
+	let depPs = bind.BuildParents(depFiles)
+	let (depBound, depU) = bind.Bind(bind.Collect("option", depFiles), []store.Frozen{}, depPs, depFiles, 1)
+	let mut sDep = depBound
+	let kDep = Load(&sDep, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifc = types.Interface(sDep, []syntax.Parsed{depParsed}, kDep.Kinds, kDep.Ext, kDep.Foreign, []types.Iface{})
+	let dep = Dep{Path: "option", S: sDep, K: kDep}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(sDep)}, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), lawPreludeForeign(), []types.Iface{ifc}, false)
+	let k = WithDeps(k0, []Dep{dep})
+	let t = Check(&s, k)
+	(s, k, t, files, ps)
+}
+
+// OptionBranchesJoinToTheOption: an import's Some[T] and None branches
+// join to its option.Option[T]: the import declares the variants, and the
+// join names Option from the prelude's table (check/join.go joinInstance;
+// optionJoin).
+law OptionBranchesJoinToTheOption(n int) {
+	let dep = "type Some[T own] { Value T }\ntype None {}\n"
+	let foreign = []types.Foreign{
+		types.Foreign{Qual: "", Name: "None", Arity: 0, Path: "option", Print: "None", Key: "option.None", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Option", Arity: 1, Path: "option", Print: "Option", Key: "option.Option", Variants: []int{}, VarArgs: [][]int{}},
+		types.Foreign{Qual: "", Name: "Some", Arity: 1, Path: "option", Print: "Some", Key: "option.Some", Variants: []int{}, VarArgs: [][]int{}},
+	}
+	let src = "import option\n\nfunc f(p int) int {\n\tlet o = if p > \(n % 5) {\n\t\toption.Some[int]{Value: 1}\n\t} else {\n\t\toption.None\n\t}\n\tmatch o {\n\tcase option.Some as s:\n\t\ts.Value\n\tcase option.None:\n\t\t0\n\t}\n}\n"
+	let (ty, ds) = lawImportedJoinType("option", dep, src, true, foreign, "o")
+	let _ = ds
+	ty == "Option[int]"
+}
+
+// BarePreludeRecordsAreTheirValues: the prelude's generic record written
+// bare (Some) is its value, typed as its declaration names (expr.go
+// ident): the name alone is typed.
+test BarePreludeRecordsAreTheirValues {
+	let src = "func f() int {\n\tlet x = Some\n\t0\n}\n"
+	let (s, k, t, files, ps) = lawPreludeCheck(src)
+	let _ = k
+	let _ = s
+	let tr = files[0].Parsed.Tree
+	let mut typed = false
+	for i in 0..syntax.NumNodes(tr) {
+		let node = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, node) == syntax.KIdent && syntax.NameText(files[0].Parsed, node) == "Some" {
+			let at = bind.PNodeOf(ps, 0, node)
+			for e in t.Entries {
+				typed = typed || e.At == at
+			}
+		}
+	}
+	assert typed && t.LookupDiags.Len()+t.ExactDiags.Len()+t.Diags.Len() == 0
+}
+
+// ImportedUnionBranchesJoinToTheUnion: an import's generic union joins
+// its variants, Present[int] and Absent to Optional[int], read from the
+// import's package (check/join.go unionJoin; importJoin).
+law ImportedUnionBranchesJoinToTheUnion(n int) {
+	let dep = "type Present[T own] { Value T }\ntype Absent {}\ntype Optional[T own] = Absent | Present[T]\n"
+	let src = "import json\n\nfunc f(p int) int {\n\tlet o = if p > \(n % 5) {\n\t\tjson.Present[int]{Value: 1}\n\t} else {\n\t\tjson.Absent\n\t}\n\tmatch o {\n\tcase json.Present as r:\n\t\tr.Value\n\tcase json.Absent:\n\t\t0\n\t}\n}\n"
+	let (ty, ds) = lawImportedJoinType("json", dep, src, true, []types.Foreign{}, "o")
+	ty == "json.Optional[int]" && ds == 0
+}
+
+// unreachableCall is whether x is a call of the prelude's Unreachable.
+func unreachableCall(k Pkg, file int, x0 dense.ID[syntax.Node]) bool {
+	let tr = tree(k, file)
+	let x = unparen(tr, x0)
+	if syntax.KindOf(tr, x) != syntax.KCallExpr {
+		return false
+	}
+	let fun = unparen(tr, syntax.CallExprOf(tr, x).Fun)
+	if syntax.KindOf(tr, fun) != syntax.KIdent {
+		return false
+	}
+	let p = k.Parsed[file]
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, file, fun)) {
+	case bind.Outside:
+		syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, fun))) == "Unreachable"
+	case _:
+		false
+	}
+}
+
+// caught types `x catch { … }`: its value has the type of the call it
+// catches, typed in w; each arm yields that type. A discarded catch's arms
+// discard their values; in a context the typer does not read, the arms'
+// tails are left untyped.
+func caught(s mut store.Store, k Pkg, t mut Typer, ce syntax.CatchExpr, w Want, discard bool) option.Option[dense.ID[store.TKey]] {
+	let tr = tree(k, t.file)
+	let xt = expr(s, k, t, ce.X, w)
+	for i in 0..syntax.Len(ce.Arms) {
+		let a = syntax.Item(tr, ce.Arms, i)
+		if syntax.KindOf(tr, a) != syntax.KCatchArm {
+			stmt(s, k, t, a)
+			continue
+		}
+		let ca = syntax.CatchArmOf(tr, a)
+		patterns(s, k, t, ca.Types, option.None)
+		let read = match w {
+		case Unsure:
+			false
+		case _:
+			true
+		}
+		match xt {
+		case option.Some[dense.ID[store.TKey]] as v:
+			if !read {
+				stmts(s, k, t, ca.Body)
+			} else if discard {
+				discarded(s, k, t, ca.Body)
+			} else {
+				let mut kk = sink{want: some(v.Value), join: option.None, valued: false, bad: false, needValue: false}
+				yieldList(s, k, t, ca.Body, &kk)
+			}
+		case option.None:
+			stmts(s, k, t, ca.Body)
+		}
+	}
+	xt
+}
+
+// discarded types a statement list whose value is dropped: its last
+// expression is a statement too.
+// rowItems is the types the error row r writes, in order.
+func rowItems(p syntax.Parsed, r dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let l = syntax.ErrorRowOf(p.Tree, r).Types
+	let mut out = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.Len(l) {
+		out = out.Append(syntax.Item(p.Tree, l, i))
+	}
+	out
+}
+
+func discarded(s mut store.Store, k Pkg, t mut Typer, l syntax.List) {
+	for i in 0..syntax.Len(l) {
+		stmt(s, k, t, syntax.Item(tree(k, t.file), l, i))
+	}
+}

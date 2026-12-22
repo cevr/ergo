@@ -1,0 +1,151 @@
+// ergo_fs_write_file's durable hows (std fs's Durable on a Host,
+// fs/hostdurable.ergo; runtime/v1.FSHostWriteFile): how 3 WriteDurable,
+// 4 WriteDurableMode, 5 WriteNewFile, 6 SyncFile and 7 SyncDir. The
+// interpreter's capabilities (fs.Writes) have no durable write, so each
+// is the std fs function of the same name on the run's Host, the one the
+// Go route runs, answered in the errno std fs's errnoFails maps back
+// (EEXIST for Exists). The path is the one the test folder confined
+// (testfolderGate). A run that holds no Host refuses the how by name: a
+// durable write has no fallback, so an invented errno would make a law
+// false for a cause that is the interpreter's.
+
+import fs
+import fstest
+import option
+
+// hostwriteDurable is ergo_fs_write_file of path, text, perm and how
+// (3 to 7) on h, at its tape text at.
+func hostwriteDurable(path string, text string, perm int, how int, at string, h option.Option[fs.Host]) HostOp {
+	let host = match h {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return HostOp{Op: testfolderRefusedOp, Args: at, Ints: []int{}, Str: "nb2 interp: the runtime's ergo_fs_write_file how \(how) (a durable write) needs the run's Host, which this run does not hold", Strs: []string{}}
+	}
+	HostOp{Op: "ergo_fs_write_file", Args: at, Ints: []int{hostwriteErrno(host, path, text, perm, how)}, Str: "", Strs: []string{}}
+}
+
+// hostwriteErrno is the errno of how on host: 0, ENOENT, EACCES, EEXIST,
+// the errno of a Failed's reason, or EINVAL for a mode a std fs Mode
+// cannot write (writeFileErrno's rule).
+func hostwriteErrno(host fs.Host, path string, text string, perm int, how int) int {
+	let mode = match modeOf(perm) {
+	case option.Some as m:
+		m.Value
+	case option.None:
+		if how == 4 || how == 5 {
+			return 22
+		}
+		fs.Private()
+	}
+	hostwriteAct(host, path, text, mode, how) catch {
+	case fs.NotFound:
+		return 2
+	case fs.Denied:
+		return 13
+	case fs.Exists:
+		return 17
+	case fs.Failed as f:
+		return errnoOf(f.Reason)
+	}
+	0
+}
+
+// hostwriteAct is how's std fs Durable function on host.
+func hostwriteAct(host fs.Host, path string, text string, mode fs.Mode, how int) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {
+	match how {
+	case 3:
+		try host.WriteDurable(path, text)
+	case 4:
+		try host.WriteDurableMode(path, text, mode)
+	case 5:
+		try host.WriteNewFile(path, text, mode)
+	case 6:
+		try host.SyncFile(path)
+	case _:
+		try host.SyncDir(path)
+	}
+}
+
+// hostwriteProbe is DurableHowsAnswerAsTheRuntime's verdict: what
+// performHostFsOp answers for each durable how on a test's Host.
+type hostwriteProbe {
+	Steps(k int, text string) []string,
+	// DurableHowsAnswerAsTheRuntime: on a test's Host, ergo_fs_write_file
+	// answers each durable how as runtime/v1.FSHostWriteFile does: a
+	// WriteNewFile makes the file with its text and mode and a second one
+	// is EEXIST and keeps both; SyncFile of the file keeps its text, of a
+	// folder is EISDIR; SyncDir of the file is ENOTDIR; WriteDurableMode
+	// gives the mode and WriteDurable replaces the whole text keeping it;
+	// a path under a missing folder is ENOENT.
+	law DurableHowsAnswerAsTheRuntime(k int, text string) {
+		assert hostwriteProbe.Steps(k, text) == hostwriteWant(k, text)
+		true
+	},
+}
+
+// hostwriteDisk holds the steps its maker built over the test's Host
+// (plantHost's shape in std/fs): the context that needs TestAmbient makes
+// the Host, so Steps builds none and only calls what that maker built.
+type hostwriteDisk { steps func(int, string) []string } implements hostwriteProbe
+
+let hostwriteOnDisk = context needs TestAmbient { hostwriteProbe: hostwriteNewDisk() }
+
+// hostwriteNewDisk is the law's disk: the steps over a test's Host in the
+// case's folder.
+func hostwriteNewDisk() hostwriteDisk needs TestAmbient {
+	let h = fs.NewTestHost()
+	let dir = TestFolder()
+	hostwriteDisk{steps: func(k int, text string) []string { hostwriteSteps(h, dir, k, text) }}
+}
+
+func Steps(d hostwriteDisk, k int, text string) []string { d.steps(k, text) }
+
+// hostwritePerm is the modes the law draws: Private and Shared.
+func hostwritePerm(k int) int { if k%2 == 0 { fs.Perm(fs.Private()) } else { fs.Perm(fs.Shared()) } }
+
+// hostwriteWant is the runtime's answers, in Steps' order, for k and text.
+func hostwriteWant(k int, text string) []string {
+	let perm = hostwritePerm(k)
+	[]string{"0", "17", text, "\(perm)", "0", text, "21", "20", "0", "\(perm)", "0", "x" + text, "\(perm)", "2"}
+}
+
+// hostwriteSteps runs the durable hows on a fresh name in dir, the
+// folder of h, and answers each errno, text read back and permission in
+// hostwriteWant's order.
+func hostwriteSteps(h fs.Host, dir string, k int, text string) []string {
+	let n = ((k % 4) + 4) % 4
+	let a = dir + "/w\(n)"
+	let b = dir + "/d\(n)"
+	let perm = hostwritePerm(k)
+	let other = hostwritePerm(k + 1)
+	let host = option.Some[fs.Host]{Value: h}
+	let mem = fstest.NewMemory()
+	let ask = func(p string, t string, mode int, how int) string {
+		let op = with context { fs.Files: mem, fs.Writes: mem, fs.Entries: mem } {
+			performHostFsOp("ergo_fs_write_file", []V{V{..unit(), S: p}, V{..unit(), S: t}, IntV(mode), IntV(how)}, "", "/", host)
+		}
+		"\(op.Ints[0])"
+	}
+	let read = func(p string) string {
+		let got = h.ReadFile(p) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return "unread"
+		}
+		got
+	}
+	let permOf = func(p string) string {
+		let info = h.Stat(p) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return "unstated"
+		}
+		"\(info.Perm)"
+	}
+	let mut out = []string{ask(a, text, perm, 5), ask(a, "other", other, 5), read(a), permOf(a), ask(a, "", 0, 6), read(a)}
+	h.Mkdir(a+".d", fs.PrivateDir()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.Exists:
+	}
+	out = out.Concat([]string{ask(a+".d", "", 0, 6), ask(a, "", 0, 7)})
+	out = out.Concat([]string{ask(b, text, perm, 4), permOf(b), ask(b, "x"+text, 0, 3), read(b), permOf(b), ask(dir+"/missing/w", text, 0, 3)})
+	out
+}

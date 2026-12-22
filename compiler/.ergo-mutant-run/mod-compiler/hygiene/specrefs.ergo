@@ -1,0 +1,662 @@
+// Package hygiene holds the pure repository rules that survive Go's
+// removal (NB-7b), one file per rule: a pure function from text to
+// findings, each finding the exact text the Go rule prints, so the
+// units share no type. This file holds the spec-reference finder and
+// rewriter: a reference to a spec document's section (interop.md, Lowering 9)
+// is the doc's name (bare, or a
+// Markdown link to it), a comma, the section's title and its item
+// numbers ("9", "1 and 6", "9-13", "3a"). The lines of one comment
+// block (// lines in Go or Ergo sources) and of one Markdown paragraph
+// are one joined text, so a reference wrapped across two lines is read
+// whole, and every number keeps its original byte offsets so a
+// renumbering can rewrite it in place.
+//
+// std/regex exports no string matcher, so the reference pattern is
+// matched by hand over the joined bytes, exactly as Go's regexp matches
+// it: leftmost and non-overlapping, \b and \s and \d as Go reads them,
+// the section's spaces as \s+, and the number list greedy with
+// backtracking to its last end on a word boundary. A match's text is
+// its joined bytes with white space runs collapsed to one space, as Go
+// prints it with strings.Fields.
+
+import option
+import rand
+import slices
+import strings
+
+// SpecRefSpan is the [Start, End) byte range in the original text of one
+// item number of a reference ("9", "3a").
+type SpecRefSpan {
+	Start int,
+	End   int,
+}
+
+// SpecRefMatch is one reference: the line of its first byte, its text
+// with line breaks read as spaces, and the original byte ranges of its
+// item numbers in order.
+type SpecRefMatch {
+	Line    int,
+	Text    string,
+	Numbers []SpecRefSpan,
+}
+
+// specRefHit is one match while the joined buffer is scanned: its
+// [Start, End) byte range in joined, and the joined ranges of its
+// numbers before they are mapped to the original text.
+type specRefHit {
+	Start int,
+	End   int,
+	Nums  []SpecRefSpan,
+}
+
+// FindSpecRefs returns every reference to doc's section in text, in
+// order. A comment's // lines (markdown false: lines whose only
+// non-blank prefix is //) or in Markdown a paragraph's non-blank lines
+// (markdown true) are joined with a space, each joined byte keeping its
+// offset in text; a code line or blank line flushes the joined block.
+func FindSpecRefs(text string, markdown bool, doc string, section string) []SpecRefMatch {
+	let mut refs = []SpecRefMatch{}
+	let mut joined = []byte{}
+	let mut offsets = []int{}
+	let mut at = 0
+	for line in strings.Split(text, "\n") {
+		let start = at
+		at = at + line.Len() + 1
+		let body = strings.TrimRight(line, "\r")
+		let mut content = ""
+		let mut from = 0
+		let mut keep = true
+		if markdown {
+			if strings.TrimSpace(body) == "" {
+				keep = false
+			} else {
+				content = body
+				from = start
+			}
+		} else {
+			let i = strings.Index(body, "//")
+			if i < 0 {
+				keep = false
+			} else if strings.TrimSpace(body[:i]) != "" {
+				keep = false
+			} else {
+				content = body[i+2:]
+				from = start + i + 2
+			}
+		}
+		if !keep {
+			refs = specRefsFlush(refs, joined, offsets, text, doc, section)
+			joined = []byte{}
+			offsets = []int{}
+			continue
+		}
+		if joined.Len() > 0 {
+			joined = joined.Append(byte(' '))
+			offsets = offsets.Append(from)
+		}
+		for k in 0..content.Len() {
+			joined = joined.Append(content[k])
+			offsets = offsets.Append(from + k)
+		}
+	}
+	specRefsFlush(refs, joined, offsets, text, doc, section)
+}
+
+// specRefsFlush scans one joined block for references and appends them
+// to refs with their original line, text and number offsets.
+func specRefsFlush(refs []SpecRefMatch, joined []byte, offsets []int, text string, doc string, section string) []SpecRefMatch {
+	let mut out = refs
+	let d = doc.Bytes()
+	let s = section.Bytes()
+	let mut from = 0
+	for from < joined.Len() {
+		match matchSpecRefAt(joined, from, d, s) {
+		case option.Some{Value: hit}:
+			let line = 1 + strings.Count(text[:offsets[hit.Start]], "\n")
+			let matched = strings.Join(strings.Fields(joined[hit.Start:hit.End].Text()), " ")
+			let mut nums = []SpecRefSpan{}
+			for sp in hit.Nums {
+				nums = nums.Append(SpecRefSpan{Start: offsets[sp.Start], End: offsets[sp.End-1] + 1})
+			}
+			out = out.Append(SpecRefMatch{Line: line, Text: matched, Numbers: nums})
+			from = hit.End
+		case option.None:
+			from += 1
+		}
+	}
+	out
+}
+
+// RewriteSpecRefs replaces each number of refs whose original text in
+// text is a key of moves with that key's value, all at once, and reports
+// whether any changed. refs must come from FindSpecRefs over text.
+func RewriteSpecRefs(text string, refs []SpecRefMatch, moves Map[string, string]) (string, bool) {
+	let mut out = ""
+	let mut last = 0
+	let mut changed = false
+	for r in refs {
+		for sp in r.Numbers {
+			let number = text[sp.Start:sp.End]
+			match moves.Get(number) {
+			case option.Some{Value: to}:
+				out = out + text[last:sp.Start] + to
+				last = sp.End
+				changed = true
+			case option.None:
+			}
+		}
+	}
+	out = out + text[last:]
+	(out, changed)
+}
+
+// matchSpecRefAt attempts Go's reference pattern at start in b: the
+// optional '[' is greedy, so a matching '[' is tried first and then the
+// bare doc at start.
+func matchSpecRefAt(b []byte, start int, doc []byte, section []byte) option.Option[specRefHit] {
+	if start < b.Len() && b[start] == byte('[') {
+		match matchSpecRefBody(b, start+1, start, doc, section) {
+		case option.Some{Value: h}:
+			return option.Some[specRefHit]{Value: h}
+		case option.None:
+		}
+	}
+	matchSpecRefBody(b, start, start, doc, section)
+}
+
+// matchSpecRefBody matches the word boundary, doc, optional ']' and optional link
+// target of the pattern at pos, then tries the reference's tail. The
+// optional ']' and link target are greedy and backtrack when the tail
+// fails.
+func matchSpecRefBody(b []byte, pos int, matchStart int, doc []byte, section []byte) option.Option[specRefHit] {
+	if !specWordBoundary(b, pos) {
+		return option.None
+	}
+	if pos+doc.Len() > b.Len() {
+		return option.None
+	}
+	for k in 0..doc.Len() {
+		if b[pos+k] != doc[k] {
+			return option.None
+		}
+	}
+	let p = pos + doc.Len()
+	if p < b.Len() && b[p] == byte(']') {
+		match specRefAfterDoc(b, p+1, matchStart, section) {
+		case option.Some{Value: h}:
+			return option.Some[specRefHit]{Value: h}
+		case option.None:
+		}
+	}
+	specRefAfterDoc(b, p, matchStart, section)
+}
+
+// specRefAfterDoc matches the optional Markdown link target "(...)" at
+// pos, whose inside holds neither ')' nor Go's \s, backtracking to no
+// target when the tail after it fails, then matches the tail.
+func specRefAfterDoc(b []byte, pos int, matchStart int, section []byte) option.Option[specRefHit] {
+	let n = b.Len()
+	if pos < n && b[pos] == byte('(') {
+		let mut j = pos + 1
+		for j < n && b[j] != byte(')') && !isSpaceByte(b[j]) {
+			j += 1
+		}
+		if j < n && b[j] == byte(')') {
+			match specRefTail(b, j+1, matchStart, section) {
+			case option.Some{Value: h}:
+				return option.Some[specRefHit]{Value: h}
+			case option.None:
+			}
+		}
+	}
+	specRefTail(b, pos, matchStart, section)
+}
+
+// specRefTail matches the comma, the whitespace, the section, the
+// whitespace and the number list of the pattern at pos.
+func specRefTail(b []byte, pos int, matchStart int, section []byte) option.Option[specRefHit] {
+	if pos >= b.Len() || b[pos] != byte(',') {
+		return option.None
+	}
+	let (q, ok) = matchSpecSection(b, pos+1, section)
+	if !ok {
+		return option.None
+	}
+	matchSpecNumberList(b, q, matchStart)
+}
+
+// specWordBoundary reports whether pos is Go regexp's ASCII \b: exactly
+// one of the bytes before and at pos is a word byte.
+func specWordBoundary(b []byte, pos int) bool {
+	let before = pos > 0 && isWordByte(b[pos-1])
+	let after = pos < b.Len() && isWordByte(b[pos])
+	before != after
+}
+
+// matchSpecSection matches \s+ section \s+ at pos, where each ASCII
+// space of section is \s+ and every other byte is literal. Adjacent
+// \s+ tokens greedily consume one maximal whitespace run and need it to
+// hold at least as many bytes as there are tokens.
+func matchSpecSection(b []byte, pos int, section []byte) (int, bool) {
+	let n = b.Len()
+	let mut p = pos
+	let mut need = 1
+	for k in 0..section.Len() {
+		let c = section[k]
+		if c == byte(' ') {
+			need += 1
+			continue
+		}
+		if need > 0 {
+			let mut q = p
+			for q < n && isSpaceByte(b[q]) {
+				q += 1
+			}
+			if q-p < need {
+				return (0, false)
+			}
+			p = q
+			need = 0
+		}
+		if p >= n || b[p] != c {
+			return (0, false)
+		}
+		p += 1
+	}
+	need += 1
+	if need > 0 {
+		let mut q = p
+		for q < n && isSpaceByte(b[q]) {
+			q += 1
+		}
+		if q-p < need {
+			return (0, false)
+		}
+		p = q
+	}
+	(p, true)
+}
+
+// specNumberEnd is the end of one \d+[a-z]? number at pos, or -1 when
+// no digit stands there.
+func specNumberEnd(b []byte, pos int) int {
+	let n = b.Len()
+	let mut p = pos
+	for p < n && isDigitByte(b[p]) {
+		p += 1
+	}
+	if p == pos {
+		return -1
+	}
+	if p < n && isLowerByte(b[p]) {
+		p += 1
+	}
+	p
+}
+
+// specHasWordAt reports whether word stands at pos in b.
+func specHasWordAt(b []byte, pos int, word string) bool {
+	pos >= 0 && pos+word.Len() <= b.Len() && b[pos:pos+word.Len()].Text() == word
+}
+
+// matchSpecNumberList matches group 1 of the pattern at start: a number
+// followed by repetitions of ",", "and", "to" or "-" and another
+// number, greedy, then \b with Go's backtracking to the last end on a
+// word boundary.
+func matchSpecNumberList(b []byte, start int, matchStart int) option.Option[specRefHit] {
+	let n = b.Len()
+	let firstEnd = specNumberEnd(b, start)
+	if firstEnd < 0 {
+		return option.None
+	}
+	let mut ends = []int{firstEnd}
+	let mut nums = []SpecRefSpan{SpecRefSpan{Start: start, End: firstEnd}}
+	let mut pos = firstEnd
+	for {
+		let mut next = -1
+		if pos < n && b[pos] == byte(',') {
+			let mut q = pos + 1
+			for q < n && isSpaceByte(b[q]) {
+				q += 1
+			}
+			let e = specNumberEnd(b, q)
+			if e >= 0 {
+				next = e
+				nums = nums.Append(SpecRefSpan{Start: q, End: e})
+			}
+		} else if pos < n && isSpaceByte(b[pos]) {
+			let mut q = pos
+			for q < n && isSpaceByte(b[q]) {
+				q += 1
+			}
+			let mut wordEnd = -1
+			if specHasWordAt(b, q, "and") {
+				wordEnd = q + 3
+			} else if specHasWordAt(b, q, "to") {
+				wordEnd = q + 2
+			}
+			if wordEnd >= 0 {
+				let mut r = wordEnd
+				for r < n && isSpaceByte(b[r]) {
+					r += 1
+				}
+				if r > wordEnd {
+					let e = specNumberEnd(b, r)
+					if e >= 0 {
+						next = e
+						nums = nums.Append(SpecRefSpan{Start: r, End: e})
+					}
+				}
+			}
+		} else if pos < n && b[pos] == byte('-') {
+			let e = specNumberEnd(b, pos+1)
+			if e >= 0 {
+				next = e
+				nums = nums.Append(SpecRefSpan{Start: pos + 1, End: e})
+			}
+		}
+		if next < 0 {
+			break
+		}
+		ends = ends.Append(next)
+		pos = next
+	}
+	let mut k = ends.Len() - 1
+	for k >= 0 {
+		let e = ends[k]
+		if e == n || !isWordByte(b[e]) {
+			return option.Some[specRefHit]{Value: specRefHit{Start: matchStart, End: e, Nums: slices.Slice(nums, 0, k+1)}}
+		}
+		k -= 1
+	}
+	option.None
+}
+
+// specRefsSpansEqual reports whether a and b name the same byte ranges
+// in order.
+func specRefsSpansEqual(a []SpecRefSpan, b []SpecRefSpan) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].Start != b[i].Start || a[i].End != b[i].End {
+			return false
+		}
+	}
+	true
+}
+
+// specRefsEqual reports whether a and b hold the same references.
+func specRefsEqual(a []SpecRefMatch, b []SpecRefMatch) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].Line != b[i].Line || a[i].Text != b[i].Text || !specRefsSpansEqual(a[i].Numbers, b[i].Numbers) {
+			return false
+		}
+	}
+	true
+}
+
+// specRefsFixedComment checks TestWrappedReferencesMove's comment source
+// and its moved output.
+func specRefsFixedComment() bool {
+	let src = "package p\n\n// Go builtins (interop.md" + ", Lowering\n// 9) and interop.md" + ", Lowering 13;\n// [interop.md](interop.md#lowering), Lowering 9 and 2.\nvar x = \"interop.md" + ", Lowering 9\"\n\n// interop.md" + ", Levels 9\n"
+	let refs = FindSpecRefs(src, false, "interop.md", "Lowering")
+	if refs.Len() != 3 {
+		return false
+	}
+	let wantTexts = []string{"interop.md" + ", Lowering 9", "interop.md" + ", Lowering 13", "[interop.md](interop.md#lowering), Lowering 9 and 2"}
+	let wantLines = []int{3, 4, 5}
+	let wantNums = [][]string{[]string{"9"}, []string{"13"}, []string{"9", "2"}}
+	for i in 0..refs.Len() {
+		if refs[i].Text != wantTexts[i] || refs[i].Line != wantLines[i] || refs[i].Numbers.Len() != wantNums[i].Len() {
+			return false
+		}
+		for j in 0..refs[i].Numbers.Len() {
+			let sp = refs[i].Numbers[j]
+			if src[sp.Start:sp.End] != wantNums[i][j] {
+				return false
+			}
+		}
+	}
+	let (out, changed) = RewriteSpecRefs(src, refs, Map[string, string]{"9": "13", "13": "9", "2": "5"})
+	let wantOut = "package p\n\n// Go builtins (interop.md" + ", Lowering\n// 13) and interop.md" + ", Lowering 9;\n// [interop.md](interop.md#lowering), Lowering 13 and 5.\nvar x = \"interop.md" + ", Lowering 9\"\n\n// interop.md" + ", Levels 9\n"
+	changed && out == wantOut
+}
+
+// specRefsFixedMarkdown checks TestWrappedReferencesMove's wrapped
+// Markdown paragraphs and its moved output.
+func specRefsFixedMarkdown() bool {
+	let md = "See interop.md" + ", Lowering\n9 for builtins.\n\nAnd interop.md,\nLowering 2.\n"
+	let refs = FindSpecRefs(md, true, "interop.md", "Lowering")
+	if refs.Len() != 2 {
+		return false
+	}
+	let wantTexts = []string{"interop.md" + ", Lowering 9", "interop.md" + ", Lowering 2"}
+	let wantLines = []int{1, 4}
+	let wantNums = []string{"9", "2"}
+	for i in 0..refs.Len() {
+		if refs[i].Text != wantTexts[i] || refs[i].Line != wantLines[i] || refs[i].Numbers.Len() != 1 {
+			return false
+		}
+		let sp = refs[i].Numbers[0]
+		if md[sp.Start:sp.End] != wantNums[i] {
+			return false
+		}
+	}
+	let (out, changed) = RewriteSpecRefs(md, refs, Map[string, string]{"9": "13", "2": "5"})
+	let wantOut = "See interop.md" + ", Lowering\n13 for builtins.\n\nAnd interop.md,\nLowering 5.\n"
+	changed && out == wantOut
+}
+
+// specRefsFixedMisc checks a section with a space wrapped across comment
+// lines, a letter suffix on a number, literal doc and section
+// metacharacters, and decoys (wrong section, wrong doc, no word
+// boundary before the doc, a trailing letter before a word, a code line,
+// and a Markdown decoy).
+func specRefsFixedMisc() bool {
+	let spaced = FindSpecRefs("// notes.md"+", Open\n// Items 1 and 2\n", false, "notes.md", "Open Items")
+	if spaced.Len() != 1 || spaced[0].Line != 1 || spaced[0].Text != "notes.md"+", Open Items 1 and 2" || spaced[0].Numbers.Len() != 2 {
+		return false
+	}
+	if spaced[0].Numbers[0].Start != 27 || spaced[0].Numbers[0].End != 28 || spaced[0].Numbers[1].Start != 33 || spaced[0].Numbers[1].End != 34 {
+		return false
+	}
+	let suf = FindSpecRefs("// interop.md"+", Lowering 9x and 10\n", false, "interop.md", "Lowering")
+	if suf.Len() != 1 || suf[0].Text != "interop.md"+", Lowering 9x and 10" || suf[0].Numbers.Len() != 2 {
+		return false
+	}
+	if suf[0].Numbers[0].Start != 24 || suf[0].Numbers[0].End != 26 || suf[0].Numbers[1].Start != 31 || suf[0].Numbers[1].End != 33 {
+		return false
+	}
+	let lit = FindSpecRefs("// a+b.md"+", A (old) 1\n", false, "a+b.md", "A (old)")
+	if lit.Len() != 1 || lit[0].Text != "a+b.md"+", A (old) 1" || lit[0].Numbers.Len() != 1 {
+		return false
+	}
+	if FindSpecRefs("// interop.md"+", Levels 9\n", false, "interop.md", "Lowering").Len() != 0 {
+		return false
+	}
+	if FindSpecRefs("// other.md"+", Lowering 9\n", false, "interop.md", "Lowering").Len() != 0 {
+		return false
+	}
+	if FindSpecRefs("// xinterop.md"+", Lowering 9\n", false, "interop.md", "Lowering").Len() != 0 {
+		return false
+	}
+	if FindSpecRefs("// interop.md"+", Lowering 9xy\n", false, "interop.md", "Lowering").Len() != 0 {
+		return false
+	}
+	if FindSpecRefs("let s = \"interop.md"+", Lowering 9\"\n", false, "interop.md", "Lowering").Len() != 0 {
+		return false
+	}
+	FindSpecRefs("See interop.md"+", Lowering 9xy.\n", true, "interop.md", "Lowering").Len() == 0
+}
+
+// specContainsInt reports whether xs holds v.
+func specContainsInt(xs []int, v int) bool {
+	for x in xs {
+		if x == v {
+			return true
+		}
+	}
+	false
+}
+
+// specRefsSeededMoves draws a subset of number strings to move to other
+// strings, at least one.
+func specRefsSeededMoves(seed uint64) Map[string, string] {
+	let mut r = rand.SplitMix(seed + 17)
+	let keys = []string{"1", "2", "9", "13", "3a"}
+	let values = []string{"4", "5", "10", "14", "3b"}
+	let mut moves = Map[string, string]{}
+	for i in 0..keys.Len() {
+		if r.IntN(2) == 0 {
+			moves[keys[i]] = values[i]
+		}
+	}
+	if moves.Len() == 0 {
+		moves[keys[0]] = values[0]
+	}
+	moves
+}
+
+// specRefsDrawnMode draws comment-block or Markdown-paragraph text with
+// drawn bare/linked references, wrapped across lines or single-line,
+// with single numbers and multi-number lists, plus decoy blocks, and
+// the matches that text must yield.
+func specRefsDrawnMode(seed uint64, markdown bool) (string, []SpecRefMatch) {
+	let mut r = rand.SplitMix(seed)
+	let pool = []string{"1", "2", "9", "13", "3a"}
+	let seps = []string{", ", " and ", " to ", "-"}
+	let fillers = []string{"", "See ", "And "}
+	let commentDecoys = []string{"// interop.md" + ", Levels 9", "// other.md" + ", Lowering 9", "let s = \"interop.md" + ", Lowering 9\"", "// xinterop.md" + ", Lowering 9", "// interop.md" + ", Lowering 9xy"}
+	let markdownDecoys = []string{"See interop.md" + ", Levels 9.", "See other.md" + ", Lowering 9.", "See xinterop.md" + ", Lowering 9.", "See interop.md" + ", Lowering 9xy."}
+	let mut text = ""
+	let mut refs = []SpecRefMatch{}
+	let blocks = 2 + r.IntN(3)
+	for b in 0..blocks {
+		let fake = r.IntN(5) == 4
+		if fake {
+			let decoy = if markdown {
+				markdownDecoys[r.IntN(markdownDecoys.Len())]
+			} else {
+				commentDecoys[r.IntN(commentDecoys.Len())]
+			}
+			text = text + decoy
+		} else {
+			let linked = r.IntN(2) == 0
+			let nNums = 1 + r.IntN(3)
+			let mut canonical = if linked { "[interop.md](interop.md#lowering), Lowering " } else { "interop.md" + ", Lowering " }
+			let mut relSpans = []SpecRefSpan{}
+			for k in 0..nNums {
+				if k > 0 {
+					let sep = seps[r.IntN(seps.Len())]
+					canonical = canonical + sep
+				}
+				let num = pool[r.IntN(pool.Len())]
+				let s = canonical.Len()
+				let e = s + num.Len()
+				relSpans = relSpans.Append(SpecRefSpan{Start: s, End: e})
+				canonical = canonical + num
+			}
+			let mut spaces = []int{}
+			for i in 0..canonical.Len() {
+				if canonical[i] == byte(' ') {
+					spaces = spaces.Append(i)
+				}
+			}
+			let mut wraps = []int{}
+			if spaces.Len() > 0 {
+				let nw = r.IntN(3)
+				for _ in 0..nw {
+					let p = spaces[r.IntN(spaces.Len())]
+					if !specContainsInt(wraps, p) {
+						wraps = wraps.Append(p)
+					}
+				}
+			}
+			let mut refString = ""
+			let mut before = []int{}
+			for i in 0..canonical.Len() {
+				before = before.Append(refString.Len())
+				if canonical[i] == byte(' ') && specContainsInt(wraps, i) {
+					if markdown {
+						refString = refString + "\n"
+					} else {
+						refString = refString + "\n// "
+					}
+				} else {
+					refString = refString + canonical[i:i+1]
+				}
+			}
+			before = before.Append(refString.Len())
+			let filler = fillers[r.IntN(fillers.Len())]
+			let prefix = if markdown { filler } else { "// " + filler }
+			text = text + prefix
+			let line = 1 + strings.Count(text, "\n")
+			let base = text.Len()
+			let mut numbers = []SpecRefSpan{}
+			for rel in relSpans {
+				numbers = numbers.Append(SpecRefSpan{Start: base + before[rel.Start], End: base + before[rel.End]})
+			}
+			refs = refs.Append(SpecRefMatch{Line: line, Text: canonical, Numbers: numbers})
+			text = text + refString
+		}
+		if b+1 < blocks {
+			text = text + "\n\n"
+		} else {
+			text = text + "\n"
+		}
+	}
+	(text, refs)
+}
+
+// specRefsModelRewrite is the law's model of RewriteSpecRefs: replace
+// every listed number span of every reference with moves' value.
+func specRefsModelRewrite(text string, refs []SpecRefMatch, moves Map[string, string]) (string, bool) {
+	let mut out = ""
+	let mut last = 0
+	let mut changed = false
+	for r in refs {
+		for span in r.Numbers {
+			let number = text[span.Start:span.End]
+			match moves.Get(number) {
+			case option.Some{Value: to}:
+				out = out + text[last:span.Start] + to
+				last = span.End
+				changed = true
+			case option.None:
+			}
+		}
+	}
+	out = out + text[last:]
+	(out, changed)
+}
+
+// specRefsRewriteOK checks RewriteSpecRefs against the model on drawn text.
+func specRefsRewriteOK(text string, refs []SpecRefMatch, moves Map[string, string]) bool {
+	let (wantOut, wantChanged) = specRefsModelRewrite(text, refs, moves)
+	let (gotOut, gotChanged) = RewriteSpecRefs(text, refs, moves)
+	gotOut == wantOut && gotChanged == wantChanged
+}
+
+// SpecRefsWrappedLaw: references to a document's section in Go-style //
+// comment blocks and wrapped Markdown paragraphs are found and moved as
+// FindSpecRefs finds and moves them: wrapped references join
+// across lines, bare and linked references and multi-number lists are
+// read whole with their original byte offsets, code lines, wrong
+// sections or docs and non-boundary decoys are not references, and a
+// move rewrites every listed number of every reference at once.
+// Mutants: hygiene-specrefs-lines-unjoined (flushing before joining a
+// continuation line) and hygiene-specrefs-move-first-only (breaking
+// after rewriting the first number span of a reference).
+law SpecRefsWrappedLaw(seed uint64) {
+	let fixed = specRefsFixedComment() && specRefsFixedMarkdown() && specRefsFixedMisc()
+	let moves = specRefsSeededMoves(seed)
+	let (commentText, commentRefs) = specRefsDrawnMode(seed, false)
+	let (mdText, mdRefs) = specRefsDrawnMode(seed+1, true)
+	let commentFound = FindSpecRefs(commentText, false, "interop.md", "Lowering")
+	let mdFound = FindSpecRefs(mdText, true, "interop.md", "Lowering")
+	fixed && specRefsEqual(commentFound, commentRefs) && specRefsRewriteOK(commentText, commentFound, moves) && specRefsEqual(mdFound, mdRefs) && specRefsRewriteOK(mdText, mdFound, moves)
+}

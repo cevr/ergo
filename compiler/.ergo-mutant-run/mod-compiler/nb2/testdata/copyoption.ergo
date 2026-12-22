@@ -1,0 +1,33 @@
+// package prog
+
+// copyoption: NB2-SYNC-REF-IN-STORE-LOSES-WRITES family: (d) an Option holding a record, written back through the copy. The copy
+// keeps its own value: a write through the copy changes it, never the
+// original, and is never lost.
+type R { m Map[string, int], n int }
+
+type S { o Option[R] }
+
+func size(o Option[R]) string {
+	match o {
+	case Some as r:
+		"\(r.Value.m.Len())/\(r.Value.n)"
+	case None:
+		"none"
+	}
+}
+
+func Main(argc int) string {
+	let mut m0 = Map[string, int]{}
+	m0["x"] = 1
+	let s = S{o: Some{Value: R{m: m0, n: 1}}}
+	let mut s2 = s
+	match s2.o {
+	case Some as r:
+		let mut r2 = r.Value
+		r2.m["y"] = 2
+		r2.n = 7
+		s2.o = Some{Value: r2}
+	case None:
+	}
+	"s \(size(s.o)) | s2 \(size(s2.o)) | argc \(argc)"
+}

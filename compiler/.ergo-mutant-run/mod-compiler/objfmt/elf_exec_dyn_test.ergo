@@ -1,0 +1,431 @@
+import compiler/nativert
+import exec
+import fs
+import option
+import os
+import strings
+
+// Hosted sample objects: one main that calls the undefined C symbol abs
+// with -42 and returns its result, so the link must give abs a PLT stub
+// and a GOT slot with an R_X86_64_GLOB_DAT relocation.
+
+func xedAbsCallObject(seed uint32) []byte fails UndefinedLabel | ObjError | Unencodable {
+	let mut o = NewObject(ArchX86_64)
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(0))
+	a.MovImm64(X64Rdi, uint64(seed)%uint64(100))
+	a.CallSym(o.EnsureUndefSym("abs"))
+	a.Epilogue(uint32(0))
+	let _ = try EmitAmd64Func(&o, "main", BindGlobal, &a)
+	try WriteELF64(o)
+}
+
+func xedAbsCallObjectAt(seed uint32) []byte {
+	xedAbsCallObject(seed) catch {
+	case UndefinedLabel | ObjError | Unencodable:
+		[]byte{}
+	}
+}
+
+func xedU64(img []byte, at int) uint64 {
+	let v = ReadU64At(img, at) catch {
+	case Short as s:
+		return uint64(s.At)
+	}
+	v
+}
+
+func xedU32(img []byte, at int) uint64 {
+	let v = ReadU32At(img, at) catch {
+	case Short as s:
+		return uint64(s.At)
+	}
+	uint64(v)
+}
+
+func xedU16(img []byte, at int) uint64 {
+	let v = ReadU16At(img, at) catch {
+	case Short as s:
+		return uint64(s.At)
+	}
+	uint64(v)
+}
+
+// xedPhdrs are the program headers of img: kind, flags, offset, vaddr,
+// filesz, memsz, align.
+type xedPhdr { kind uint32, flags uint32, off uint64, addr uint64, fileSz uint64, memSz uint64, align uint64 }
+
+func xedPhdrsOf(img []byte) []xedPhdr {
+	let phoff = int(xedU64(img, 32))
+	let phnum = int(xedU16(img, 56))
+	let mut out = []xedPhdr{}
+	for k in 0..phnum {
+		let at = phoff + k*56
+		out = out.Append(xedPhdr{kind: uint32(xedU32(img, at)), flags: uint32(xedU32(img, at+4)), off: xedU64(img, at+8), addr: xedU64(img, at+16), fileSz: xedU64(img, at+32), memSz: xedU64(img, at+40), align: xedU64(img, at+48)})
+	}
+	out
+}
+
+func xedOffOfAddr(phs []xedPhdr, addr uint64) int {
+	for p in phs {
+		if p.kind == 1 && addr >= p.addr && addr < p.addr+p.memSz {
+			return int(p.off + (addr - p.addr))
+		}
+	}
+	-1
+}
+
+func xedCString(img []byte, at int) string {
+	let mut e = at
+	for e < img.Len() && img[e] != byte(0) {
+		e = e + 1
+	}
+	img[at:e].Text()
+}
+
+// xedDyn is the decoded dynamic section of a hosted image: the needed
+// library names from .dynstr, the dynsym import names, its GOT range and
+// the GLOB_DAT relocations.
+type xedDyn {
+	ok        bool,
+	needed    []string,
+	imports   []string,
+	gotAddr   uint64,
+	gotSize   uint64,
+	relaOk    bool,
+	globAt    []uint64,
+	globSym   []uint32,
+	relaSz    uint64,
+	flags     uint64,
+	bindNow   bool,
+	hasInterp bool,
+	interp    string,
+	hasTls    bool,
+	tlsMem    uint64,
+}
+
+func xedDecodeDyn(img []byte) xedDyn {
+	let phs = xedPhdrsOf(img)
+	let mut hasInterp = false
+	let mut interp = ""
+	let mut dynAddr = uint64(0)
+	let mut dynSz = uint64(0)
+	let mut hasTls = false
+	let mut tlsMem = uint64(0)
+	for p in phs {
+		if p.kind == 3 {
+			hasInterp = true
+			if int(p.off) < img.Len() {
+				interp = xedCString(img, int(p.off))
+			}
+		}
+		if p.kind == 2 {
+			dynAddr = p.addr
+			dynSz = p.fileSz
+		}
+		if p.kind == 7 {
+			hasTls = true
+			tlsMem = p.memSz
+		}
+	}
+	let mut out = xedDyn{ok: false, needed: []string{}, imports: []string{}, gotAddr: 0, gotSize: 0, relaOk: false, globAt: []uint64{}, globSym: []uint32{}, relaSz: 0, flags: 0, bindNow: false, hasInterp: hasInterp, interp: interp, hasTls: hasTls, tlsMem: tlsMem}
+	let dynOff = xedOffOfAddr(phs, dynAddr)
+	if dynOff < 0 || dynSz == uint64(0) {
+		return out
+	}
+	let mut strAddr = uint64(0)
+	let mut symAddr = uint64(0)
+	let mut relaAddr = uint64(0)
+	let mut relaSz = uint64(0)
+	let mut symEnt = uint64(0)
+	let mut neededOffs = []uint64{}
+	let mut flags = uint64(0)
+	let mut bindNow = false
+	let mut i = 0
+	for i < int(dynSz/16) {
+		let at = dynOff + i*16
+		let tag = xedU64(img, at)
+		let val = xedU64(img, at+8)
+		if tag == 0 {
+			break
+		}
+		if tag == 1 {
+			neededOffs = neededOffs.Append(val)
+		} else if tag == 4 {
+		} else if tag == 5 {
+			strAddr = val
+		} else if tag == 6 {
+			symAddr = val
+		} else if tag == 7 {
+			relaAddr = val
+		} else if tag == 8 {
+			relaSz = val
+		} else if tag == 11 {
+			symEnt = val
+		} else if tag == 24 {
+			bindNow = true
+		} else if tag == 30 {
+			flags = val
+		}
+		i = i + 1
+	}
+	let strOff = xedOffOfAddr(phs, strAddr)
+	let symOff = xedOffOfAddr(phs, symAddr)
+	let relaOff = xedOffOfAddr(phs, relaAddr)
+	if strOff < 0 || symOff < 0 || relaOff < 0 || symEnt != uint64(24) {
+		return out
+	}
+	let mut needed = []string{}
+	for o in neededOffs {
+		needed = needed.Append(xedCString(img, strOff+int(o)))
+	}
+	let mut imports = []string{}
+	let nSyms = int((strAddr - symAddr) / symEnt)
+	let mut k = 1
+	for k < nSyms {
+		let at = symOff + k*24
+		let nm = xedCString(img, strOff+int(xedU32(img, at)))
+		if nm != "" {
+			imports = imports.Append(nm)
+		}
+		k = k + 1
+	}
+	// Find the .got section from the section headers by name.
+	let shoff = int(xedU64(img, 40))
+	let shnum = int(xedU16(img, 60))
+	let shstrndx = int(xedU16(img, 62))
+	let shstrOff = int(xedU64(img, shoff+shstrndx*64+24))
+	let mut gotAddr = uint64(0)
+	let mut gotSize = uint64(0)
+	for s in 0..shnum {
+		let at = shoff + s*64
+		let name = xedCString(img, shstrOff+int(xedU32(img, at)))
+		if name == ".got" {
+			gotAddr = xedU64(img, at+16)
+			gotSize = xedU64(img, at+32)
+		}
+	}
+	let mut rels = []uint64{}
+	let mut syms = []uint32{}
+	let mut globAt = []uint64{}
+	let mut globSym = []uint32{}
+	if relaSz > uint64(0) && relaOff >= 0 {
+		let nRela = int(relaSz / uint64(24))
+		for r in 0..nRela {
+			let at = relaOff + r*24
+			let off = xedU64(img, at)
+			let info = xedU64(img, at+8)
+			rels = rels.Append(off)
+			syms = syms.Append(uint32(info >> uint64(32)))
+			if (info & uint64(0xffffffff)) == uint64(6) {
+				globAt = globAt.Append(off)
+				globSym = globSym.Append(uint32(info >> uint64(32)))
+			}
+		}
+	}
+	let relaOk = relaSz == uint64(24*globAt.Len()) && gotSize > uint64(0)
+	let mut good = true
+	for g in globAt {
+		if g < gotAddr || g >= gotAddr+gotSize || (g-gotAddr)%uint64(8) != uint64(0) {
+			good = false
+		}
+	}
+	// Every import symbol (1..n) has one GOT relocation naming it.
+	let mut k2 = 1
+	for k2 < nSyms {
+		let mut found = false
+		for idx in 0..globSym.Len() {
+			if int(globSym[idx]) == k2 {
+				found = true
+			}
+		}
+		if !found {
+			good = false
+		}
+		k2 = k2 + 1
+	}
+	out = xedDyn{ok: good && relaOk, needed: needed, imports: imports, gotAddr: gotAddr, gotSize: gotSize, relaOk: relaOk, globAt: globAt, globSym: globSym, relaSz: relaSz, flags: flags, bindNow: bindNow, hasInterp: hasInterp, interp: interp, hasTls: hasTls, tlsMem: tlsMem}
+	out
+}
+
+// HostedImageNamesEveryNeededLibraryOnceAndRelocatesEveryImport: the
+// dynamic section of a hosted image built by LinkHostedExecutable names
+// libc.so.6 and each shared link c library once, puts each imported symbol
+// in .dynsym with a GOT slot and an R_X86_64_GLOB_DAT relocation, sets
+// DT_FLAGS DF_BIND_NOW, and has PT_INTERP naming the linux-amd64 loader.
+// The mutant that clears DT_FLAGS loses bindNow here; one that omits an
+// import's GOT relocation leaves an import with no GOT slot.
+law HostedImageNamesEveryNeededLibraryOnceAndRelocatesEveryImport() {
+	let obj = xedAbsCallObjectAt(7)
+	let linked = LinkHostedExecutable([][]byte{obj}, "main", []string{"libsqlite3.so.0"}, [][]byte{}) catch {
+	case NotLinked as n:
+		return n.Reason == ""
+	}
+	let img = linked.Image
+	let d = xedDecodeDyn(img)
+	let mut hasAbs = false
+	for nm in d.imports {
+		if nm == "abs" {
+			hasAbs = true
+		}
+	}
+	let libcOnce = d.needed.Len() == 2 && d.needed[0] == "libc.so.6" && d.needed[1] == "libsqlite3.so.0"
+	d.imports.Len() > 0 && hasAbs && libcOnce && d.ok && d.hasInterp && d.interp == "/lib64/ld-linux-x86-64.so.2" && d.bindNow && (d.flags&uint64(8)) == uint64(8)
+}
+
+// HostedLinkRefusesLinuxArm64ByName: an AArch64 object is refused with the
+// EXTERNC-EMIT-AAPCS64-LINUX reason, never linked as if amd64.
+test HostedLinkRefusesLinuxArm64ByName {
+	let obj = xedAbsCallObjectAt(3)
+	let mut arm = obj.Clone()
+	if arm.Len() > 19 {
+		arm[18] = byte(183)
+		arm[19] = byte(0)
+	}
+	let mut why = ""
+	let _ = LinkHostedExecutable([][]byte{arm}, "main", []string{}, [][]byte{}) catch {
+	case NotLinked as n:
+		why = n.Reason
+		Linked{Image: []byte{}, Entry: uint64(0), Syms: Map[string, uint64]{}, Stats: LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}, BuildId: []byte{}}
+	}
+	assert strings.Contains(why, "EXTERNC-EMIT-AAPCS64-LINUX")
+}
+
+func xedErgoMainObject(seed uint32) []byte {
+	let mut o = NewObject(ArchX86_64)
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(0))
+	a.MovImm64(X64Rax, uint64(seed))
+	a.Epilogue(uint32(0))
+	let _ = EmitAmd64Func(&o, "ergo_main", BindGlobal, &a) catch {
+	case UndefinedLabel:
+		return []byte{}
+	}
+	WriteELF64(o) catch {
+	case ObjError:
+		return []byte{}
+	}
+}
+
+// HostedRuntimeLinksAtErgoMain: the hosted linux/amd64 runtime objects
+// (nativert.PrebuiltLinuxAmd64Hosted) link with a program object defining
+// ergo_main into a dynamic image whose loader is PT_INTERP, whose TLS
+// segment holds the runtime's thread locals, and whose imports are libc
+// functions with GOT slots and GLOB_DAT relocations.
+law HostedRuntimeLinksAtErgoMain() {
+	let prog = xedErgoMainObject(42)
+	let objs = [][]byte{prog}.Concat(nativert.PrebuiltLinuxAmd64Hosted())
+	let linked = LinkHostedExecutable(objs, "main", []string{}, [][]byte{}) catch {
+	case NotLinked as n:
+		return n.Reason == ""
+	}
+	let d = xedDecodeDyn(linked.Image)
+	d.ok && d.hasInterp && d.hasTls && d.tlsMem > uint64(0) && d.bindNow && d.imports.Len() > 0 && (d.flags&uint64(8)) == uint64(8)
+}
+
+let xedOnHost = context needs os.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+func xedRunHosted(seed uint32) int needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let prog = xedErgoMainObject(seed)
+	let objs = [][]byte{prog}.Concat(nativert.PrebuiltLinuxAmd64Hosted())
+	let linked = LinkHostedExecutable(objs, "main", []string{}, [][]byte{}) catch {
+	case NotLinked:
+		return 1
+	}
+	fs.Writes.WriteFileMode("hosted_prog", linked.Image.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return 2
+	}
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		return 3
+	}
+	let res = exec.Runner.Run(exec.New(dir+"/hosted_prog", []string{})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return 4
+	}
+	if res.Status != int(seed) {
+		return 5
+	}
+	0
+}
+
+// HostedRuntimeExecutesThroughLibc: the linked hosted image runs under the
+// host loader and returns the program's exit status, because no in-process
+// check can prove the loader maps the segments and resolves the GLOB_DAT
+// GOT slots.
+test HostedRuntimeExecutesThroughLibc {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with xedOnHost { xedRunHosted(42) }
+	assert rep == 0
+}
+
+func xedCallerObject() []byte {
+	let mut o = NewObject(ArchX86_64)
+	let foo = o.EnsureUndefSym("xed_archive_foo")
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(0))
+	a.CallSym(foo)
+	a.Epilogue(uint32(0))
+	let _ = EmitAmd64Func(&o, "main", BindGlobal, &a) catch {
+	case UndefinedLabel:
+		return []byte{}
+	}
+	WriteELF64(o) catch {
+	case ObjError:
+		return []byte{}
+	}
+}
+
+func xedArchiveMemberObject() []byte {
+	let mut o = NewObject(ArchX86_64)
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(0))
+	a.MovImm64(X64Rax, uint64(42))
+	a.Epilogue(uint32(0))
+	let _ = EmitAmd64Func(&o, "xed_archive_foo", BindGlobal, &a) catch {
+	case UndefinedLabel:
+		return []byte{}
+	}
+	WriteELF64(o) catch {
+	case ObjError:
+		return []byte{}
+	}
+}
+
+// StaticArchiveMemberJoinsTheLink: a static link c line's archive
+// contributes the member that defines a symbol the objects reference, as
+// an ld archive does; without the archive the link refuses the symbol.
+// The archive reader is compiler/objfmt/ar.ergo's WriteArchive/ReadArchive.
+law StaticArchiveMemberJoinsTheLink() {
+	let main = xedCallerObject()
+	let member = xedArchiveMemberObject()
+	let archive = WriteArchive([]ArMember{ArMember{Name: "xed_foo.o", Bytes: member}}, []ArSymbol{ArSymbol{Name: "xed_archive_foo", Member: 0}})
+	let mut refusedWithout = false
+	let _ = LinkExecutable(LinkELF64, [][]byte{main}, "main") catch {
+	case NotLinked as n:
+		if strings.Contains(n.Reason, "xed_archive_foo") {
+			refusedWithout = true
+		}
+		Linked{Image: []byte{}, Entry: uint64(0), Syms: Map[string, uint64]{}, Stats: LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}, BuildId: []byte{}}
+	}
+	let linked = LinkExecutableWithArchives(LinkELF64, [][]byte{main}, "main", [][]byte{archive}) catch {
+	case NotLinked:
+		Linked{Image: []byte{}, Entry: uint64(0), Syms: Map[string, uint64]{}, Stats: LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}, BuildId: []byte{}}
+	}
+	let hasFoo = match linked.Syms.Get("xed_archive_foo") {
+	case option.Some{Value: _}:
+		true
+	case option.None:
+		false
+	}
+	refusedWithout && hasFoo
+}

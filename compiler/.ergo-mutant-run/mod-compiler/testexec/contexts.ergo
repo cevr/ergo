@@ -1,0 +1,73 @@
+import compiler/syntax
+import dense
+import strings
+
+// ContextClaim is one key of a named context a file declares: the context
+// (Harness), the package that declares the key's operation type (Path: the
+// import path the file's imports give the key's qualifier, the qualifier
+// itself when no import spells it, "" for a name of the file's own package),
+// the type's name (Type) and the entry's value (Value, the provider the
+// context binds). Both readers of a context take its claims from here:
+// discovery, for its obligations "law T.L under <context>"
+// (internal/stage0/check/lawcontexts.go, planLawContexts), and the native
+// law runner (compiler/nb2/laws, selflawsCtxEntries), so neither matches a
+// key by the text after its last dot.
+type ContextClaim {
+	Harness string,
+	Path    string,
+	Type    string,
+	Value   dense.Opt[syntax.Node],
+}
+
+// ContextClaimsOf is every claim of the named contexts of the file parsed,
+// in source order; an entry that replaces another claims nothing.
+func ContextClaimsOf(parsed syntax.Parsed) []ContextClaim {
+	let mut imports = Map[string, string]{}
+	let mut out = []ContextClaim{}
+	for dn in syntax.TopDecls(parsed) {
+		match syntax.ViewOf(parsed.Tree, dn) {
+		case syntax.ImportDecl as idecl:
+			imports = addImport(parsed, idecl, imports)
+		case syntax.ContextDecl as cd:
+			out = out.Concat(contextsOfDecl(parsed, imports, cd))
+		case _:
+		}
+	}
+	out
+}
+
+// contextsOfDecl is the claims of the named context cd, its keys resolved
+// through the file's imports.
+func contextsOfDecl(parsed syntax.Parsed, imports Map[string, string], cd syntax.ContextDecl) []ContextClaim {
+	let mut out = []ContextClaim{}
+	let harness = nodeTextName(parsed, cd.Name)
+	let cb = match syntax.ViewOf(parsed.Tree, cd.Body) {
+	case syntax.ContextBody as b:
+		b
+	case _:
+		return out
+	}
+	for k in 0..syntax.Len(cb.Entries) {
+		let ce = match syntax.ViewOf(parsed.Tree, syntax.Item(parsed.Tree, cb.Entries, k)) {
+		case syntax.ContextEntry as e:
+			e
+		case _:
+			continue
+		}
+		if ce.Replace >= 0 {
+			continue
+		}
+		let mut keys = []dense.ID[syntax.Node]{ce.Key}
+		for m in 0..syntax.Len(ce.Keys) {
+			keys = keys.Append(syntax.Item(parsed.Tree, ce.Keys, m))
+		}
+		for key in keys {
+			let full = nodeTextName(parsed, key)
+			let name = strings.AfterLast(full, ".")
+			if name != "" {
+				out = out.Append(ContextClaim{Harness: harness, Path: claimQualifier(imports, full), Type: name, Value: ce.Value})
+			}
+		}
+	}
+	out
+}

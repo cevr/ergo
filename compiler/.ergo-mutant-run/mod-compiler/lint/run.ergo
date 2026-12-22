@@ -1,0 +1,919 @@
+import compiler/check/bind
+import compiler/syntax
+import json
+import option
+import slices
+import strconv
+import strings
+
+func stampFinding(rule string, sev uint8, base Finding) Finding {
+	let (code, instead, prec, hasPrec) = match RuleByName(rule) {
+	case (m, true):
+		(m.Code, m.Instead, m.Precision, m.HasPrecision)
+	case (_, false):
+		("L000", "", 0, false)
+	}
+	Finding{
+		..base,
+		Code:         code,
+		Rule:         rule,
+		Severity:     sev,
+		Instead:      instead,
+		Precision:    prec,
+		HasPrecision: hasPrec,
+	}
+}
+
+func runCommentRules(conf Configuration, p syntax.Parsed, fi FileIndex, rel string, out mut []Finding) {
+	match RuleIndex("no-comments") {
+	case option.Some{Value: idx}:
+		let sev = conf.Severities[idx]
+		if sev != SeverityOff {
+			let mut tmp = []Finding{}
+			CheckNoComments(p, fi, rel, &tmp)
+			for f in tmp {
+				*out = (*out).Append(stampFinding("no-comments", sev, f))
+			}
+		}
+	case option.None:
+	}
+	match RuleIndex("narration-comment") {
+	case option.Some{Value: idx}:
+		let sev = conf.Severities[idx]
+		if sev != SeverityOff {
+			let mut tmp = []Finding{}
+			CheckNarrationComment(p, fi, rel, &tmp)
+			for f in tmp {
+				*out = (*out).Append(stampFinding("narration-comment", sev, f))
+			}
+		}
+	case option.None:
+	}
+	match RuleIndex("commented-code") {
+	case option.Some{Value: idx}:
+		let sev = conf.Severities[idx]
+		if sev != SeverityOff {
+			let mut tmp = []Finding{}
+			CheckCommentedCode(p, fi, rel, &tmp)
+			for f in tmp {
+				*out = (*out).Append(stampFinding("commented-code", sev, f))
+			}
+		}
+	case option.None:
+	}
+}
+
+func runComplexityRules(conf Configuration, p syntax.Parsed, b Bindings, fi FileIndex, rel string, module string, out mut []Finding, readings mut []MetricReading) {
+	let mut measured = []Finding{}
+	let mut found = []MetricReading{}
+	CheckBodyMetrics(conf, p, b, fi, rel, &measured, &found)
+	for r in found {
+		*readings = (*readings).Append(MetricReading{..r, Module: module})
+	}
+	for f in measured {
+		match RuleIndex(f.Rule) {
+		case option.Some{Value: idx}:
+			*out = (*out).Append(stampFinding(f.Rule, conf.Severities[idx], f))
+		case option.None:
+		}
+	}
+	match RuleIndex("halstead-difficulty") {
+	case option.Some{Value: idx}:
+		let sev = conf.Severities[idx]
+		if sev != SeverityOff {
+			let maxVal = match conf.Options[idx] {
+			case OptMax as m:
+				m.V.Max
+			case _:
+				defaultCapVal("halstead-difficulty")
+			}
+			let mut tmp = []Finding{}
+			CheckComplexity(p, b, fi, rel, "halstead-difficulty", maxVal, &tmp)
+			for f in tmp {
+				*out = (*out).Append(stampFinding("halstead-difficulty", sev, f))
+			}
+		}
+	case option.None:
+	}
+}
+
+func runStringlyErrorRules(conf Configuration, p syntax.Parsed, fi FileIndex, rel string, out mut []Finding) {
+	match RuleIndex("stringly-error-branch") {
+	case option.Some{Value: idx}:
+		let sev = conf.Severities[idx]
+		if sev != SeverityOff {
+			CheckStringlyErrorBranch(p, fi, rel, sev, out)
+		}
+	case option.None:
+	}
+}
+
+func runFileCaseRules(conf Configuration, inp Input, f FileInput, fi FileIndex, out mut []Finding) {
+	if conf.FileNameCaseActive {
+		match RuleIndex("file-name-case") {
+		case option.Some{Value: idx}:
+			let sev = conf.Severities[idx]
+			if sev != SeverityOff {
+				let (msg, _, hit) = CheckFileNameCase(inp.Units, f.Rel, conf.FileNameCaseOpts)
+				if hit {
+					let pos = syntax.PositionOf(fi.Lines, fi.FirstDeclPos)
+					*out = (*out).Append(stampFinding("file-name-case", sev, Finding{
+						..EmptyFinding(),
+						File:    f.Rel,
+						Offset:  fi.FirstDeclPos,
+						Length:  0,
+						Line:    pos.Line,
+						Column:  pos.Column,
+						Message: msg,
+					}))
+				}
+			}
+		case option.None:
+		}
+	}
+	match RuleIndex("concept-file-names") {
+	case option.Some{Value: idx}:
+		let sev = conf.Severities[idx]
+		if sev != SeverityOff {
+			let suffixes = match conf.Options[idx] {
+			case OptSuffixes as so:
+				so.V.Suffixes
+			case _:
+				DefaultConceptSuffixes()
+			}
+			let (suf, hit) = KindSuffix(f.Rel, suffixes)
+			if hit {
+				let pos = syntax.PositionOf(fi.Lines, fi.FirstDeclPos)
+				let msg = "filename \(SlashBase(f.Rel)) ends with generic kind suffix \(strconv.Quote(suf))"
+				*out = (*out).Append(stampFinding("concept-file-names", sev, Finding{
+					..EmptyFinding(),
+					File:    f.Rel,
+					Offset:  fi.FirstDeclPos,
+					Length:  0,
+					Line:    pos.Line,
+					Column:  pos.Column,
+					Message: msg,
+				}))
+			}
+		}
+	case option.None:
+	}
+}
+
+func ruleHasRunner(name string) bool {
+		name == "banned-words" ||
+		name == "capability-outside-owner" ||
+		name == "cognitive-complexity" ||
+		name == "commented-code" ||
+		name == "concept-file-names" ||
+		name == "console-outside-entry" ||
+		name == "cyclomatic-complexity" ||
+		name == "declaration-tangle" ||
+		name == "deprecated" ||
+		name == "domain-imports-implementation" ||
+		name == "duplicate-shape" ||
+		name == "duplicate-test" ||
+		name == "file-cycle" ||
+		name == "file-name-case" ||
+		name == "foreign-error-public" ||
+		name == "foreign-outside-adapter" ||
+		name == "foreign-record-field-write" ||
+		name == "foreign-where-std" ||
+		name == "halstead-difficulty" ||
+		name == "hidden-dependency" ||
+		name == "identical-arms" ||
+		name == "layer" ||
+		name == "long-file" ||
+		name == "long-parameter-list" ||
+		name == "member-traversal-depth" ||
+		name == "narration-comment" ||
+		name == "nesting-depth" ||
+		name == "no-comments" ||
+		name == "npath-complexity" ||
+		name == "orphan-package" ||
+		name == "polling-sleep-in-loop" ||
+		name == "production-uses-test-support" ||
+		name == "prefer-option-combinator" ||
+		name == "seam-entrypoints" ||
+		name == "self-assignment" ||
+		name == "sibling-folder-cycle" ||
+		name == "silent-catch" ||
+		name == "stringly-error-branch" ||
+		name == "test-reads-unexported" ||
+		name == "unbuilt-variant" ||
+		name == "unused-declaration" ||
+		name == "unused-type-parameter" ||
+		name == "vacuous-test" ||
+		name == "wide-directory" ||
+		name == "wildcard-catch" ||
+		name == "wide-observed-interface" ||
+		name == "wire-key-quote" ||
+		name == "with-at-entry"
+}
+
+func computeRuleStatuses(conf Configuration, inp Input, workspace bool) []RuleStatus {
+	let mut statuses = ConfigStatuses(conf)
+	for i, st in statuses {
+		if st.Severity == "off" {
+			continue
+		}
+		match allRulesList[i].Reach {
+		case WorkspaceReach:
+			statuses[i] = if workspace {
+				RuleStatus{..st, Status: StatusCompleted, Reason: ""}
+			} else {
+				RuleStatus{..st, Status: StatusNotEvaluated, Reason: ReasonOutsideReach}
+			}
+			continue
+		case FileReach, ProgramReach:
+		}
+		if !inp.Checked {
+			statuses[i] = RuleStatus{..st, Status: StatusNotEvaluated, Reason: ReasonUnchecked}
+			continue
+		}
+		if ruleHasRunner(st.Rule) {
+			statuses[i] = RuleStatus{..st, Status: StatusCompleted, Reason: ""}
+			continue
+		}
+		statuses[i] = RuleStatus{..st, Status: StatusNotEvaluated, Reason: ReasonFactsUnavailable}
+	}
+	statuses
+}
+
+func suppressionFinding(d ParsedDirective, msg string) Finding {
+	Finding{
+		Code:         CodeSuppression,
+		Rule:         "",
+		Severity:     SeverityError,
+		Message:      msg,
+		Instead:      "",
+		File:         d.File,
+		Module:       "",
+		Offset:       d.Offset,
+		Length:       d.Length,
+		Line:         d.Line,
+		Column:       d.Column,
+		Precision:    0,
+		HasPrecision: false,
+		HasFix:       false,
+		Fix:          EmptyFix(),
+		Related:      []Related{},
+	}
+}
+
+func applySuppressions(
+	statuses []RuleStatus,
+	inp Input,
+	g option.Option[ProgramGraph],
+	raw []Finding,
+	wsNames [][]string,
+) ([]Finding, []Suppression) {
+	let mut dirs = []ParsedDirective{}
+	let indexes = match g {
+	case option.Some{Value: pg}:
+		pg.FileIndexes
+	case option.None:
+		[][]FileIndex{}
+	}
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed || uIdx >= indexes.Len() && !KeepsTree(f) {
+				continue
+			}
+			let fi = if uIdx < indexes.Len() { indexes[uIdx][fIdx] } else { BuildFileIndex(f.Parsed) }
+			let wsName = if uIdx < wsNames.Len() && fIdx < wsNames[uIdx].Len() { wsNames[uIdx][fIdx] } else { "" }
+			for d in DirectivesOf(f.Parsed, fi, f.Rel) {
+				dirs = dirs.Append(if wsName != "" && slices.Contains(WorkspaceReachRules, d.Rule) { ParsedDirective{..d, File: wsName} } else { d })
+			}
+		}
+	}
+	if dirs.Len() == 0 {
+		return (raw, []Suppression{})
+	}
+	let mut suppressed = slices.Repeat([]bool{false}, raw.Len())
+	let mut dirMap = Map[string, []int]{}
+	for fiIdx, f in raw {
+		if f.Code == CodeRunner || f.Code == CodeSuppression {
+			continue
+		}
+		let k = "\(f.File)\x00\(f.Line)\x00\(f.Rule)"
+		match dirMap.Get(k) {
+		case option.Some{Value: lst}:
+			dirMap[k] = lst.Append(fiIdx)
+		case option.None:
+			dirMap[k] = []int{fiIdx}
+		}
+	}
+	let mut extra = []Finding{}
+	let mut supOut = []Suppression{}
+	for d in dirs {
+		if d.Form == FormMalformed {
+			extra = extra.Append(suppressionFinding(d, "malformed suppression comment; write // \(DirectiveWord) RULE -- REASON"))
+			continue
+		}
+		if d.Form == FormQualified {
+			if IsReservedNamespace(d.Namespace) {
+				extra = extra.Append(suppressionFinding(d, "cannot suppress reserved namespace \(d.Namespace)"))
+			} else {
+				supOut = supOut.Append(Suppression{
+					Rule:    d.Rule,
+					Status:  SuppressionNotEvaluated,
+					Reason:  ReasonPackNotSelected,
+					File:    d.File,
+					Offset:  d.Offset,
+					Length:  d.Length,
+					Line:    d.Line,
+					Column:  d.Column,
+					Covered: d.Line + 1,
+				})
+			}
+			continue
+		}
+		if IsReservedRuleName(d.Rule) {
+			extra = extra.Append(suppressionFinding(d, "cannot suppress reserved rule \(d.Rule)"))
+			continue
+		}
+		let rIdx = match RuleIndex(d.Rule) {
+		case option.Some{Value: i}:
+			i
+		case option.None:
+			extra = extra.Append(suppressionFinding(d, "unknown lint rule \(d.Rule)"))
+			continue
+		}
+		let rs = statuses[rIdx]
+		if rs.Severity == "off" {
+			supOut = supOut.Append(Suppression{
+				Rule:    d.Rule,
+				Status:  SuppressionNotEvaluated,
+				Reason:  ReasonRuleOff,
+				File:    d.File,
+				Offset:  d.Offset,
+				Length:  d.Length,
+				Line:    d.Line,
+				Column:  d.Column,
+				Covered: d.Line + 1,
+			})
+			continue
+		}
+		if rs.Status != StatusCompleted {
+			supOut = supOut.Append(Suppression{
+				Rule:    d.Rule,
+				Status:  SuppressionNotEvaluated,
+				Reason:  rs.Reason,
+				File:    d.File,
+				Offset:  d.Offset,
+				Length:  d.Length,
+				Line:    d.Line,
+				Column:  d.Column,
+				Covered: d.Line + 1,
+			})
+			continue
+		}
+		let k = "\(d.File)\x00\(d.Line + 1)\x00\(d.Rule)"
+		match dirMap.Get(k) {
+		case option.Some{Value: hits}:
+			for hi in hits {
+				suppressed[hi] = true
+			}
+			supOut = supOut.Append(Suppression{
+				Rule:    d.Rule,
+				Status:  SuppressionApplied,
+				Reason:  "",
+				File:    d.File,
+				Offset:  d.Offset,
+				Length:  d.Length,
+				Line:    d.Line,
+				Column:  d.Column,
+				Covered: d.Line + 1,
+			})
+		case option.None:
+			supOut = supOut.Append(Suppression{
+				Rule:    d.Rule,
+				Status:  SuppressionUnused,
+				Reason:  "",
+				File:    d.File,
+				Offset:  d.Offset,
+				Length:  d.Length,
+				Line:    d.Line,
+				Column:  d.Column,
+				Covered: d.Line + 1,
+			})
+			extra = extra.Append(suppressionFinding(d, "unused suppression for rule \(d.Rule) on line \(d.Line + 1)"))
+		}
+	}
+	let mut finalOut = slices.WithCapacity[Finding](raw.Len() + extra.Len())
+	for i, f in raw {
+		if !suppressed[i] {
+			finalOut = finalOut.Append(f)
+		}
+	}
+	for ef in extra {
+		finalOut = finalOut.Append(ef)
+	}
+	(finalOut, supOut)
+}
+
+// Run executes all configured lint rules over inp and returns canonically sorted Result.
+func Run(conf Configuration, inp Input) Result {
+	let g = BuildProgramGraph(inp)
+	RunWithGraph(conf, inp, g)
+}
+
+// RunWithGraph executes all configured lint rules reusing a prebuilt ProgramGraph.
+// A workspace-reach rule is not evaluated: the run has no Workspace.
+func RunWithGraph(conf Configuration, inp Input, g ProgramGraph) Result {
+	runWith(conf, inp, g, option.None)
+}
+
+// RunWithWorkspace executes all configured lint rules, the workspace-reach
+// rules over ws, whose packages are units of inp.
+// A run whose rules read no further than the Workspace (NeedsProgram
+// false) builds no ProgramGraph.
+func RunWithWorkspace(conf Configuration, inp Input, ws Workspace) Result {
+	if !NeedsProgram(conf) {
+		let statuses = computeRuleStatuses(conf, inp, true)
+		let raw = workspaceFindings(conf, inp, ws)
+		let (kept, supps) = applySuppressions(statuses, inp, option.None, raw, wsNamesOf(inp, option.Some[Workspace]{Value: ws}))
+		return Result{
+			Checked:        inp.Checked,
+			Complete:       true,
+			Findings:       dedupeFindings(SortFindings(kept)),
+			Rules:          statuses,
+			Suppressions:   supps,
+			MetricReadings: []MetricReading{},
+		}
+	}
+	runWith(conf, inp, BuildProgramGraph(inp), option.Some[Workspace]{Value: ws})
+}
+
+// ReadsOnlyCopies reports that a RunWithWorkspace of conf reads a
+// package's files no further than its PackageCopies and the trees
+// KeepsTree keeps: every rule conf turns on declares it reads no more
+// (RuleMeta.Stored).
+func ReadsOnlyCopies(conf Configuration) bool {
+	if NeedsProgram(conf) {
+		return false
+	}
+	for i, meta in allRulesList {
+		if conf.Severities[i] != SeverityOff && !meta.Stored {
+			return false
+		}
+	}
+	true
+}
+
+// KeepsTree reports a file whose tree a run that ReadsOnlyCopies still
+// reads: one that failed to parse, or one holding a suppression directive.
+func KeepsTree(f FileInput) bool { keepsTreeOf(f.Parsed, f.Src) }
+
+func keepsTreeOf(p syntax.Parsed, src string) bool { p.Failed || strings.Contains(src, DirectiveWord) }
+
+func wsNamesOf(inp Input, ws option.Option[Workspace]) [][]string {
+	let mut wsNames = slices.Repeat([][]string{[]string{}}, inp.Units.Len())
+	match ws {
+	case option.Some{Value: w}:
+		for p in w.Packages {
+			if p.Unit >= 0 && p.Unit < wsNames.Len() {
+				wsNames[p.Unit] = p.Files
+			}
+		}
+	case option.None:
+	}
+	wsNames
+}
+
+func workspaceFindings(conf Configuration, inp Input, w Workspace) []Finding {
+	let mut raw = []Finding{}
+	match RuleIndex("duplicate-func") {
+	case option.Some{Value: idx}:
+		CheckDuplicateFuncs(inp, w, conf.Severities[idx], &raw)
+	case option.None:
+	}
+	CheckRecordLiterals(inp, w, RuleSeverity(conf, "one-field-key"), RuleSeverity(conf, "redundant-type-args"), &raw)
+	CheckCompactCatch(inp, w, RuleSeverity(conf, "compact-catch"), &raw)
+	CheckWorthlessTests(inp, w, RuleSeverity(conf, "worthless-test"), &raw)
+	CheckCaseCommas(inp, w, RuleSeverity(conf, "case-commas"), &raw)
+	let rows = RuleSeverity(conf, "table-rows")
+	let subsumed = RuleSeverity(conf, "subsumed-law")
+	let kills = RuleSeverity(conf, "duplicate-kill-set")
+	if rows != SeverityOff || subsumed != SeverityOff || kills != SeverityOff {
+		let copies = TestsOf(inp, w)
+		CheckTableRows(inp, w, TableRowGroups(copies), rows, &raw)
+		CheckSubsumedLaws(inp, w, copies, subsumed, &raw)
+		CheckKillSets(inp, w, copies, kills, &raw)
+	}
+	raw
+}
+
+// dedupeFindings keeps the first of each finding that stands and says
+// the same: the same module, file, line, column, code and message is one
+// finding, however many rules or units reported it.
+func dedupeFindings(fs []Finding) []Finding {
+	let mut out = []Finding{}
+	let mut seen = Map[string, bool]{}
+	for f in fs {
+		let key = "\(f.Module)|\(f.File)|\(f.Line)|\(f.Column)|\(f.Code)|\(f.Message)"
+		match seen.Get(key) {
+		case option.Some:
+		case option.None:
+			seen[key] = true
+			out = out.Append(f)
+		}
+	}
+	out
+}
+
+func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Workspace]) Result {
+	let hasWs = match ws {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	let statuses = computeRuleStatuses(conf, inp, hasWs)
+	let wsNames = wsNamesOf(inp, ws)
+	let mut raw = match ws {
+	case option.Some{Value: w}:
+		workspaceFindings(conf, inp, w)
+	case option.None:
+		[]Finding{}
+	}
+	let mut readings = []MetricReading{}
+	if !inp.Checked {
+		let (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)
+		return Result{
+			Checked:        false,
+			Complete:       true,
+			Findings:       dedupeFindings(SortFindings(kept)),
+			Rules:          statuses,
+			Suppressions:   supps,
+			MetricReadings: []MetricReading{},
+		}
+	}
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		let unitBindings = match u.Typed {
+		case option.Some{Value: td}:
+			Bindings{Typed: true, File: 0, U: td.K.U, Ps: td.K.Ps}
+		case option.None:
+			NoBindings()
+		}
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed {
+				continue
+			}
+			let fi = g.FileIndexes[uIdx][fIdx]
+			// A source rule records the file's module-relative path; the
+			// unit's module names the root it is relative to, so two
+			// modules that hold the same relative path stay two files.
+			let mut fileFinds = []Finding{}
+			runFileCaseRules(conf, inp, f, fi, &fileFinds)
+			runCommentRules(conf, f.Parsed, fi, f.Rel, &fileFinds)
+			runComplexityRules(conf, f.Parsed, Bindings{..unitBindings, File: fIdx}, fi, f.Rel, u.Module, &fileFinds, &readings)
+			runStringlyErrorRules(conf, f.Parsed, fi, f.Rel, &fileFinds)
+			for ff in fileFinds {
+				raw = raw.Append(Finding{..ff, Module: u.Module})
+			}
+		}
+	}
+	RunGraphLayoutRules(conf, inp, g, &raw)
+	match RuleIndex("duplicate-test") {
+	case option.Some{Value: idx}:
+		CheckDuplicateTests(inp, g, conf.Severities[idx], &raw)
+	case option.None:
+	}
+	match RuleIndex("duplicate-shape") {
+	case option.Some{Value: idx}:
+		CheckDuplicateShape(inp, g, conf.Severities[idx], &raw)
+	case option.None:
+	}
+	match RuleIndex("identical-arms") {
+	case option.Some{Value: idx}:
+		CheckIdenticalArms(inp, g, conf.Severities[idx], &raw)
+	case option.None:
+	}
+	match RuleIndex("prefer-option-combinator") {
+	case option.Some{Value: idx}:
+		CheckPreferOptionCombinator(inp, g, conf.Severities[idx], &raw)
+	case option.None:
+	}
+	match RuleIndex("unbuilt-variant") {
+	case option.Some{Value: idx}:
+		CheckUnbuiltVariant(inp, g, conf.Severities[idx], &raw)
+	case option.None:
+	}
+	match RuleIndex("polling-sleep-in-loop") {
+	case option.Some{Value: idx}:
+		CheckPollingSleepInLoop(inp, g, conf.Severities[idx], &raw)
+	case option.None:
+	}
+	RunSemanticRules(conf, inp, g, &raw)
+	let (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)
+	Result{
+		Checked:        inp.Checked,
+		Complete:       true,
+		Findings:       dedupeFindings(SortFindings(kept)),
+		Rules:          statuses,
+		Suppressions:   supps,
+		MetricReadings: readings,
+	}
+}
+
+// ApplyFixes applies non-overlapping source fixes sorted by byte offset and returns updated source.
+func ApplyFixes(src string, fixes []Fix) string {
+	if fixes.Len() == 0 {
+		return src
+	}
+	let sorted = slices.SortFunc(fixes, func(a Fix, b Fix) int {
+		if a.InsertAt != b.InsertAt {
+			return a.InsertAt - b.InsertAt
+		}
+		a.Replace - b.Replace
+	})
+	let mut parts = []string{}
+	let mut cursor = 0
+	for fx in sorted {
+		if fx.InsertAt < cursor || fx.Replace < 0 || fx.InsertAt+fx.Replace > src.Len() {
+			continue
+		}
+		parts = parts.Append(src[cursor:fx.InsertAt])
+		parts = parts.Append(fx.Text)
+		cursor = fx.InsertAt + fx.Replace
+	}
+	parts = parts.Append(src[cursor:])
+	strings.Join(parts, "")
+}
+
+// ParseChangedLines extracts 1-based added/modified line numbers per normalized path from unified diff text.
+func ParseChangedLines(diffText string) Map[string, Map[int, bool]] {
+	let mut out = Map[string, Map[int, bool]]{}
+	let mut curFile = ""
+	let mut curLine = 0
+	for raw in strings.Split(diffText, "\n") {
+		let line = strings.TrimRight(raw, "\r")
+		if strings.HasPrefix(line, "+++ ") {
+			let mut p = strings.TrimSpace(line[4:])
+			if strings.HasPrefix(p, "b/") {
+				p = p[2:]
+			}
+			curFile = if p == "/dev/null" { "" } else { CleanSlashPath(p) }
+			continue
+		}
+		if strings.HasPrefix(line, "@@ ") {
+			match strings.Cut(line, "+") {
+			case option.Some{Value: c1}:
+				let rest = match strings.Cut(c1.After, " ") {
+				case option.Some{Value: c2}:
+					c2.Before
+				case option.None:
+					c1.After
+				}
+				let numText = match strings.Cut(rest, ",") {
+				case option.Some{Value: c3}:
+					c3.Before
+				case option.None:
+					rest
+				}
+				curLine = strconv.Atoi(numText) catch {
+				case _:
+					0
+				}
+			case option.None:
+			}
+			continue
+		}
+		if curFile == "" || curLine <= 0 {
+			continue
+		}
+		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
+			let mut m = match out.Get(curFile) {
+			case option.Some{Value: existing}:
+				existing
+			case option.None:
+				Map[int, bool]{}
+			}
+			m[curLine] = true
+			out[curFile] = m
+			curLine += 1
+		} else if !strings.HasPrefix(line, "-") {
+			curLine += 1
+		}
+	}
+	out
+}
+
+test RunnerProducesSortedFindingsAndAppliesSuppressions {
+	let src = "// comment removed\nfunc F() int {\n\tlet mut a = 1\n\t// ergo-lint-disable-next-line self-assignment -- keep\n\ta = a\n\ta = a\n\t// ergo-lint-disable-next-line long-file -- unused\n\ta\n}\n"
+	let p = syntax.Parse(src)
+	assert !p.Failed
+	let cfg = ParseConfig(`{"version":1,"extends":["strict"],"rules":{"no-comments":"error"}}`) catch {
+	case _:
+		assert false
+		return
+	}
+	let conf = Configure(cfg, []string{}, Map[string, string]{}) catch {
+	case _:
+		assert false
+		return
+	}
+	let inp = Input{
+		Checked:    true,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      []UnitInput{UnitInput{
+			Module:     "m", Path: "m/p", Dir: "p", Name: "p",
+			Dependency: false, HasEntry: false,
+			Files:      []FileInput{FileInput{Rel: "p/a.ergo", Src: src, Parsed: p}},
+			BindFiles:  []bind.File{}, Typed: option.None,
+		}},
+	}
+	let res = Run(conf, inp)
+	assert res.Complete
+	let mut sawNoComments = false
+	let mut l159Count = 0
+	for f in res.Findings {
+		if f.Code == "L163" {
+			sawNoComments = true
+		}
+		if f.Code == "L159" {
+			l159Count += 1
+		}
+	}
+	assert sawNoComments && l159Count == 1
+	assert ApplyFixes("abc// hi\ndef", []Fix{Fix{Rule: "no-comments", InsertAt: 3, Replace: 5, Text: ""}}) == "abc\ndef"
+	let diff = ParseChangedLines("+++ b/p/a.ergo\n@@ -1,0 +5,2 @@\n+line5\n+line6\n")
+	match diff.Get("p/a.ergo") {
+	case option.Some{Value: lm}:
+		assert lm.Get(5) != option.None && lm.Get(6) != option.None
+	case option.None:
+		assert false
+	}
+	let j = FormatResultJSON(res)
+	assert strings.Contains(j, `"findings"`) && strings.Contains(j, `"complete":true`)
+}
+
+// RunEmitsEachFindingOnce: a run whose input holds one file twice (and
+// another package's file besides) emits each finding once: no two of a
+// Result's findings stand and say the same, so a walk that lints a
+// package and its imports never prints a finding twice.
+law RunEmitsEachFindingOnce(a int, b int) {
+	let conf = Configure(fileReachDoc(), []string{}, Map[string, string]{}) catch {
+	case BadConfig:
+		return false
+	}
+	let inp = reachInput([]UnitInput{
+		reachUnit("m/p", []FileInput{reachFile("p/a.ergo", pickSrc(a)), reachFile("p/a.ergo", pickSrc(a))}),
+		reachUnit("m/q", []FileInput{reachFile("q/a.ergo", pickSrc(b))}),
+	})
+	let res = Run(conf, inp)
+	let mut seen = Map[string, bool]{}
+	for f in res.Findings {
+		let key = "\(f.Module)|\(f.File)|\(f.Line)|\(f.Column)|\(f.Code)|\(f.Message)"
+		match seen.Get(key) {
+		case option.Some:
+			return false
+		case option.None:
+			seen[key] = true
+		}
+	}
+	true
+}
+
+// FormatResultJSON encodes Result as canonical JSON text.
+func FormatResultJSON(r Result) string {
+	let t = json.NewText()
+	t.BeginObject(5)
+	t.Key("checked")
+	t.Bool(r.Checked)
+	t.Key("complete")
+	t.Bool(r.Complete)
+	t.Key("findings")
+	t.BeginList(r.Findings.Len())
+	for f in r.Findings {
+		let mut fc = 12
+		if f.HasPrecision {
+			fc += 1
+		}
+		if f.HasFix {
+			fc += 1
+		}
+		if f.Related.Len() > 0 {
+			fc += 1
+		}
+		t.BeginObject(fc)
+		t.Key("code")
+		t.String(f.Code)
+		t.Key("rule")
+		t.String(f.Rule)
+		t.Key("severity")
+		t.String(SeverityName(f.Severity))
+		t.Key("message")
+		t.String(f.Message)
+		t.Key("instead")
+		t.String(f.Instead)
+		t.Key("file")
+		t.String(f.File)
+		t.Key("offset")
+		t.Int(int64(f.Offset))
+		t.Key("length")
+		t.Int(int64(f.Length))
+		t.Key("line")
+		t.Int(int64(f.Line))
+		t.Key("column")
+		t.Int(int64(f.Column))
+		t.Key("hasPrecision")
+		t.Bool(f.HasPrecision)
+		t.Key("hasFix")
+		t.Bool(f.HasFix)
+		if f.HasPrecision {
+			t.Key("precision")
+			t.Int(int64(f.Precision))
+		}
+		if f.HasFix {
+			t.Key("fix")
+			t.BeginObject(4)
+			t.Key("rule")
+			t.String(f.Fix.Rule)
+			t.Key("insertAt")
+			t.Int(int64(f.Fix.InsertAt))
+			t.Key("replace")
+			t.Int(int64(f.Fix.Replace))
+			t.Key("text")
+			t.String(f.Fix.Text)
+			t.EndObject()
+		}
+		if f.Related.Len() > 0 {
+			t.Key("related")
+			t.BeginList(f.Related.Len())
+			for rel in f.Related {
+				t.BeginObject(6)
+				t.Key("message")
+				t.String(rel.Message)
+				t.Key("file")
+				t.String(rel.File)
+				t.Key("offset")
+				t.Int(int64(rel.Offset))
+				t.Key("length")
+				t.Int(int64(rel.Length))
+				t.Key("line")
+				t.Int(int64(rel.Line))
+				t.Key("column")
+				t.Int(int64(rel.Column))
+				t.EndObject()
+			}
+			t.EndList()
+		}
+		t.EndObject()
+	}
+	t.EndList()
+	t.Key("rules")
+	t.BeginList(r.Rules.Len())
+	for rs in r.Rules {
+		t.BeginObject(5)
+		t.Key("rule")
+		t.String(rs.Rule)
+		t.Key("code")
+		t.String(rs.Code)
+		t.Key("severity")
+		t.String(rs.Severity)
+		t.Key("status")
+		t.String(rs.Status)
+		t.Key("reason")
+		t.String(rs.Reason)
+		t.EndObject()
+	}
+	t.EndList()
+	t.Key("suppressions")
+	t.BeginList(r.Suppressions.Len())
+	for sp in r.Suppressions {
+		t.BeginObject(9)
+		t.Key("rule")
+		t.String(sp.Rule)
+		t.Key("status")
+		t.String(sp.Status)
+		t.Key("reason")
+		t.String(sp.Reason)
+		t.Key("file")
+		t.String(sp.File)
+		t.Key("offset")
+		t.Int(int64(sp.Offset))
+		t.Key("length")
+		t.Int(int64(sp.Length))
+		t.Key("line")
+		t.Int(int64(sp.Line))
+		t.Key("column")
+		t.Int(int64(sp.Column))
+		t.Key("covered")
+		t.Int(int64(sp.Covered))
+		t.EndObject()
+	}
+	t.EndList()
+	t.EndObject()
+	t.Written()
+}

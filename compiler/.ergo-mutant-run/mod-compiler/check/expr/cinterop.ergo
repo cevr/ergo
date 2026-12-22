@@ -1,0 +1,89 @@
+// C interop's predeclared names under the c qualifier (interop.md, C
+// interop: extern c): the function c.Text(p c.Chars) string, which copies
+// C's NUL-terminated text, the conversion c.CString(s string), and the fields of the failures c.Status{Code
+// int64} and c.InteriorNul{Param string}. Their types are the foreign
+// table's (types.QualifierForeign); no import declares them.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+
+// The basic ordinal of int64 (types.BasicName).
+let cinteropInt64 = 7
+
+// cinteropCallee is the name the callee fun calls under the qualifier c,
+// Text or CString, when no local, package name or import of the file
+// binds c; else "".
+func cinteropCallee(k Pkg, t Typer, fun dense.ID[syntax.Node]) string { CinteropCallee(k, t.file, fun) }
+
+// CinteropCallee is cinteropCallee for the callee fun of file: the
+// checker's one rule for what makes a call c.Text or c.CString, which the
+// native lowering reads instead of the selector's name.
+func CinteropCallee(k Pkg, file int, fun dense.ID[syntax.Node]) string {
+	let tr = tree(k, file)
+	if syntax.KindOf(tr, fun) != syntax.KSelectorExpr {
+		return ""
+	}
+	let se = syntax.SelectorExprOf(tr, fun)
+	if syntax.KindOf(tr, se.X) != syntax.KIdent {
+		return ""
+	}
+	let p = k.Parsed[file]
+	let sel = types.NameText(p, se.Sel)
+	if types.NameText(p, se.X) != "c" || sel != "Text" && sel != "CString" || types.HasImport(p, "c") {
+		return ""
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, file, se.X)) {
+	case bind.Outside:
+		sel
+	case _:
+		""
+	}
+}
+
+// cinteropCall types the call c.Text(p), one c.Chars to a string (a copy
+// to C's NUL), or c.CString(s), one string to the c.CString an extern c
+// parameter takes (the call makes the NUL-terminated copy, and fails
+// c.InteriorNul on an interior NUL).
+func cinteropCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, name string) option.Option[dense.ID[store.TKey]] {
+	let chars = foreignAt(k, "c", "Chars")
+	let cstring = foreignAt(k, "c", "CString")
+	if syntax.Len(c.Args) != 1 || chars < 0 || cstring < 0 {
+		let form = if name == "Text" { "c.Text takes one c.Chars and copies C's text to its NUL: c.Text(p)" } else { "c.CString takes one string: c.CString(s)" }
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: form + " (interop.md, C interop: extern c)"})
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		return option.None
+	}
+	if name == "Text" {
+		args(s, k, t, c, []dense.ID[store.TKey]{store.TForeign(s, chars)})
+		return some(store.TBasic(s, bString))
+	}
+	args(s, k, t, c, []dense.ID[store.TKey]{store.TBasic(s, bString)})
+	some(store.TForeign(s, cstring))
+}
+
+// cinteropField is the type of the field name of ty when ty is c.Status
+// (Code int64) or c.InteriorNul (Param string), else none.
+func cinteropField(s mut store.Store, k Pkg, ty dense.ID[store.TKey], name string) option.Option[dense.ID[store.TKey]] {
+	if store.KindOfType(*s, ty) != store.KForeign {
+		return option.None
+	}
+	let fi = store.ArgOf(*s, ty)
+	if fi < 0 || fi >= k.Foreign.Len() {
+		return option.None
+	}
+	let f = k.Foreign[fi]
+	if f.Qual != "c" || !types.IsPredeclaredForeign(f) {
+		return option.None
+	}
+	if f.Name == "Status" && name == "Code" {
+		return some(store.TBasic(s, cinteropInt64))
+	}
+	if f.Name == "InteriorNul" && name == "Param" {
+		return some(store.TBasic(s, bString))
+	}
+	option.None
+}

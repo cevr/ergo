@@ -1,0 +1,79 @@
+// An expression union that holds itself by value: evaluated, simplified
+// (a new tree; the old one is unchanged), compared, matched five deep, and
+// kept in a slice and a Map.
+type Expr = Num{v int} | Add{a Expr, b Expr} | Mul{a Expr, b Expr} | Neg{e Expr}
+
+func eval(e Expr) int {
+	match e {
+	case Num as n:
+		n.v
+	case Add as x:
+		eval(x.a) + eval(x.b)
+	case Mul as x:
+		eval(x.a) * eval(x.b)
+	case Neg as x:
+		0 - eval(x.e)
+	}
+}
+
+func simp(e Expr) Expr {
+	match e {
+	case Add{a: Num{v: 0}, b: b}:
+		simp(b)
+	case Mul{a: Num{v: 1}, b: b}:
+		simp(b)
+	case Neg{e: Neg{e: x}}:
+		simp(x)
+	case Add as x:
+		Add{a: simp(x.a), b: simp(x.b)}
+	case Mul as x:
+		Mul{a: simp(x.a), b: simp(x.b)}
+	case Neg as x:
+		Neg{e: simp(x.e)}
+	case Num:
+		e
+	}
+}
+
+func show(e Expr) string {
+	match e {
+	case Num as n:
+		"\(n.v)"
+	case Add as x:
+		"(" + show(x.a) + "+" + show(x.b) + ")"
+	case Mul as x:
+		"(" + show(x.a) + "*" + show(x.b) + ")"
+	case Neg as x:
+		"-" + show(x.e)
+	}
+}
+
+func deep(e Expr) string {
+	match e {
+	case Neg{e: Neg{e: Neg{e: Neg{e: Neg{e: Num as n}}}}}:
+		"five \(n.v)"
+	case Neg{e: Neg}:
+		"two"
+	case _:
+		"other"
+	}
+}
+
+func Main(argc int) string {
+	let x = Add{a: Num{v: 0}, b: Mul{a: Num{v: 1}, b: Neg{e: Neg{e: Add{a: Num{v: argc}, b: Num{v: 4}}}}}}
+	let old = x
+	let s = simp(x)
+	let negs = Neg{e: Neg{e: Neg{e: Neg{e: Neg{e: Num{v: 7}}}}}}
+	let es = []Expr{x, s, negs, Num{v: 3}}
+	let mut m = Map[string, Expr]{}
+	m = m.Put("x", x).Put("s", s)
+	let mut evals = 0
+	for e in es {
+		evals = evals + eval(e)
+	}
+	let mut mm = 0
+	for _, e in m {
+		mm = mm + eval(e)
+	}
+	"\(show(old)) \(show(s)) \(old == x) \(s == x) \(simp(s) == s) \(eval(x) == eval(s)) \(evals) \(mm) \(deep(negs)) \(deep(es[1])) \(deep(Neg{e: Neg{e: Num{v: 1}}}))\n"
+}

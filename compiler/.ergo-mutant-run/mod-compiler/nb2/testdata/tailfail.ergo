@@ -1,0 +1,26 @@
+// package prog
+
+// tailfail: the tail of a function with no result that fails E is its
+// failure when it is of a failure type, through a final if and as a call
+// (rows.md, Totality 3): Go 715; nb2 dropped each tail as a statement (15).
+type E { N int }
+
+func mk(n int) E { E{N: n} }
+
+func viaCall(n int) fails E { mk(n) }
+
+func viaIf(n int) fails E {
+	if n > 3 {
+		E{N: n}
+	} else {
+		E{N: 1}
+	}
+}
+
+func Main(argc int) int {
+	let mut out = 0
+	viaIf(argc + 4) catch { case E as e: out = out + e.N }
+	viaIf(argc) catch { case E as e: out = out + e.N*10 }
+	viaCall(argc + 6) catch { case E as e: out = out + e.N*100 }
+	out
+}

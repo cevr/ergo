@@ -1,0 +1,57 @@
+// evalorder: a later closure call in one expression writes a let mut the expression already
+// read. Left to right (argc = 1) each case is: (a) 21, (b) 166, (c) 44131, (d) 15; a read
+// taken after the later call gives 121, 666, 44433 and 25.
+type Pair { A int, B int }
+
+func caseBinary(argc int) int {
+	let mut n = argc
+	let bump = func() int {
+		n = n + 10
+		n
+	}
+	n*10 + bump()
+}
+
+func caseArgs(argc int) int {
+	let mut n = argc
+	let bump = func() int {
+		n = n + 5
+		n
+	}
+	let f = func(a int, b int, c int) int { a*100 + b*10 + c }
+	f(n, bump(), n)
+}
+
+func caseLiteral(argc int) int {
+	let mut n = argc
+	let bump = func() int {
+		n = n + 2
+		n
+	}
+	let p = Pair{A: n, B: bump()}
+	let mut m = argc
+	let bumpm = func() int {
+		m = m + 3
+		m
+	}
+	let xs = []int{m, bumpm(), m}
+	p.A + p.B*10 + xs[0]*100 + xs[1]*1000 + xs[2]*10000
+}
+
+func caseIndex(argc int) int {
+	let xs = []int{10, 20, 30}
+	let mut i = argc - 1
+	let move = func() int {
+		i = i + 1
+		5
+	}
+	xs[i] + move()
+}
+
+func Main(argc int) string {
+	let a = caseBinary(argc)
+	let b = caseArgs(argc)
+	let c = caseLiteral(argc)
+	let d = caseIndex(argc)
+	"\(a) \(b) \(c) \(d)"
+}

@@ -1,0 +1,40 @@
+// atomiccell: std/atomic's Int64 and Bool, runtime handles (NB2-EXTERN):
+// Load, Store, Add, Swap and CompareAndSwap, once through a handle and
+// once through a copy of it, so a write through either names the one cell.
+// nb2agree runs it with -pkg atomiccell=….
+import atomic
+
+func flag(b bool) string {
+	if b {
+		"T"
+	} else {
+		"F"
+	}
+}
+
+func intText(c atomic.Int64) string {
+	let a = c.Load()
+	c.Store(a + 2)
+	let sum = c.Add(3)
+	let old = c.Swap(10)
+	let hit = c.CompareAndSwap(10, 4)
+	let miss = c.CompareAndSwap(10, 5)
+	"\(a) \(c.Load()) \(sum) \(old) \(flag(hit)) \(flag(miss))"
+}
+
+func boolText(f atomic.Bool) string {
+	let a = f.Load()
+	f.Store(true)
+	let was = f.Swap(false)
+	let hit = f.CompareAndSwap(false, true)
+	let miss = f.CompareAndSwap(false, false)
+	"\(flag(a)) \(flag(f.Load())) \(flag(was)) \(flag(hit)) \(flag(miss))"
+}
+
+func Main(argc int) string {
+	let n = atomic.NewInt64(int64(argc))
+	let copy = n
+	let f = atomic.NewBool(false)
+	let alias = f
+	"\(intText(n)) \(intText(copy)) \(boolText(f)) \(boolText(alias)) \(n.Load()) \(flag(f.Load()))\n"
+}

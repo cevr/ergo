@@ -1,0 +1,48 @@
+import strings
+
+// WhereText is the predicate sub as one line, as the Go route's derived
+// parse function states it (stage 0's tokenText rule,
+// internal/stage0/syntax/refine.go:43 tokenText, :64 WhereText): its
+// tokens one space apart, none inside parentheses or after a unary
+// operator. nb2/fromcheck's whereOf, cmd/ergo's inspectWhereText (ergo
+// inspect facts) and the evaluator's derived parse function read it.
+// lawledger.WhereText is another rule on purpose (every token one space
+// apart, a law's statement as the ledger keys it), not this one.
+func WhereText(sub string) string {
+	let sc = Scan(sub)
+	let n = NumToks(sc.Toks)
+	let mut b = strings.NewBuilder()
+	let mut prev = uint8(0)
+	let mut kinds = []uint8{}
+	for i in 0..n {
+		let t = TokAt(sc.Toks, i)
+		let k = Kind(sc.Toks, t)
+		if k == EOF {
+			break
+		}
+		let start = Start(sc.Toks, t)
+		let end = End(sub, k, start)
+		if k == Semicolon || end <= start {
+			continue
+		}
+		let unary = (prev == Sub || prev == Add) && whereUnaryAt(kinds)
+		let tight = prev == LParen || k == RParen || prev == Not || unary
+		if prev != uint8(0) && !tight {
+			b.WriteString(" ")
+		}
+		b.WriteString(sub[start:end])
+		kinds = kinds.Append(k)
+		prev = k
+	}
+	b.String()
+}
+
+// whereUnaryAt is whether the last of kinds, a + or -, is a sign: it starts the
+// predicate or follows an operator or (.
+func whereUnaryAt(kinds []uint8) bool {
+	if kinds.Len() < 2 {
+		return true
+	}
+	let before = kinds[kinds.Len()-2]
+	before == LParen || before == Not || before == Land || before == Lor || before == Eql || before == Neq || before == Lss || before == Leq || before == Gtr || before == Geq || before == Add || before == Sub || before == Mul || before == Quo || before == Rem
+}

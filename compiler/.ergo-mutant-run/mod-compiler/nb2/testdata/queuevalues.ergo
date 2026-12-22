@@ -1,0 +1,19 @@
+import queue
+
+// Main pushes 7 and argc, ends the queue and counts and lists what
+// for v in q.Values() gives: the loop body writes locals of Main, which
+// the Seq's yield reaches through their slots (2026-12-06: nb2 gave 0 and
+// an empty list when it captured them by value).
+func Main(argc int) string {
+	let q = queue.New[int](2)
+	q.Push(7) catch { case queue.Closed: return "closed\n" }
+	q.Push(argc) catch { case queue.Closed: return "closed\n" }
+	q.End()
+	let mut n = 0
+	let mut s = ""
+	for v in q.Values() {
+		n = n + 1
+		s = s + "\(v),"
+	}
+	"\(n) \(s)\n"
+}

@@ -1,0 +1,276 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/syntax
+import dense
+import filepath
+import fs
+import fstest
+import option
+import strings
+
+// CLink is one validated `link c` directive of ergo.mod: a static archive
+// or object path, or a shared library's SONAME with an optional darwin
+// install name.
+type CLink {
+	Name   string,
+	Kind   string,
+	Target string,
+	Darwin string,
+	Line   int,
+}
+
+// CLinkError reports a malformed `link c` directive.
+type CLinkError {
+	Line    int,
+	Message string,
+}
+
+// CLinkModule pairs a module folder with the link c lines of its ergo.mod.
+type CLinkModule {
+	Dir   string,
+	Links []CLink,
+}
+
+let clinkShape = "link expects: link c LIB static PATH or link c LIB shared SONAME [darwin INSTALLNAME]"
+
+// ParseCLinkLine parses the words of one `link c LIB static PATH` or
+// `link c LIB shared SONAME [darwin INSTALLNAME]` line of ergo.mod.
+func ParseCLinkLine(words []string, lineNo int) CLink fails CLinkError {
+	if words.Len() < 5 || words[1] != "c" {
+		return CLinkError{Line: lineNo, Message: clinkShape}
+	}
+	let name = words[2]
+	if !isValidErgoIdent(name) {
+		return CLinkError{Line: lineNo, Message: "invalid link c library name: " + name}
+	}
+	let kind = words[3]
+	if kind == "static" {
+		if words.Len() != 5 {
+			return CLinkError{Line: lineNo, Message: clinkShape}
+		}
+		let raw = words[4]
+		let cleaned = filepath.Clean(raw)
+		if strings.HasPrefix(raw, "/") || strings.Contains(raw, "\\") || cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") {
+			return CLinkError{Line: lineNo, Message: "invalid link c static path \"" + raw + "\": must be a relative path inside the module"}
+		}
+		return CLink{Name: name, Kind: "static", Target: cleaned, Darwin: "", Line: lineNo}
+	}
+	if kind == "shared" {
+		if words.Len() != 5 && !(words.Len() == 7 && words[5] == "darwin") {
+			return CLinkError{Line: lineNo, Message: clinkShape}
+		}
+		let soname = words[4]
+		if soname == "" || strings.Contains(soname, "\\") {
+			return CLinkError{Line: lineNo, Message: "invalid link c shared soname \"" + soname + "\""}
+		}
+		let darwin = if words.Len() == 7 { words[6] } else { "" }
+		return CLink{Name: name, Kind: "shared", Target: soname, Darwin: darwin, Line: lineNo}
+	}
+	CLinkError{Line: lineNo, Message: "link c expects static or shared, found \"" + kind + "\""}
+}
+
+// FormatCLink renders l in canonical ergo.mod form, without its newline.
+func FormatCLink(l CLink) string {
+	if l.Kind == "static" {
+		return "link c " + l.Name + " static " + l.Target
+	}
+	let base = "link c " + l.Name + " shared " + l.Target
+	if l.Darwin != "" {
+		return base + " darwin " + l.Darwin
+	}
+	base
+}
+
+// RootCLinks returns the link c lines of the root module only: a
+// dependency's ergo.mod lines do not count.
+func RootCLinks(mods []CLinkModule, rootDir string) []CLink {
+	let clean = filepath.Clean(rootDir)
+	for m in mods {
+		if filepath.Clean(m.Dir) == clean {
+			return m.Links
+		}
+	}
+	[]CLink{}
+}
+
+// PackageRootCLinks is the link c lines of the ergo.mod of the module
+// package uid of store belongs to, the root of its check and its link: a
+// line of another module, a dependency's, does not count, and a package
+// outside every module has none.
+func PackageRootCLinks(store PkgStore, uid uint32) []CLink {
+	let modID = store.PkgModID[int(uid)]
+	if modID == NoIndex() {
+		return []CLink{}
+	}
+	RootCLinks(store.ModCLinks, store.ModDirs[int(modID)])
+}
+
+// PackageCLinkDiags is ExternCLinkDiags over files, the files of package
+// uid of store, under the package's root lines (PackageRootCLinks): the
+// call ergo check makes for each package it diagnoses.
+func PackageCLinkDiags(store PkgStore, uid uint32, files []bind.File) []diag.Diag {
+	ExternCLinkDiags(files, PackageRootCLinks(store, uid))
+}
+
+// CLinkIsKnown reports whether lib may link under rootLinks: libc always
+// does, and any other library needs a link c line of the root module.
+func CLinkIsKnown(rootLinks []CLink, lib string) bool {
+	if lib == "libc" {
+		return true
+	}
+	for l in rootLinks {
+		if l.Name == lib {
+			return true
+		}
+	}
+	false
+}
+
+func clinkLibOf(target string) string {
+	let dot = strings.Index(target, ".")
+	if dot >= 0 {
+		return target[0:dot]
+	}
+	target
+}
+
+func clinkExternDiagOf(p syntax.Parsed, f int, ex dense.ID[syntax.Node], rootLinks []CLink) option.Option[diag.Diag] {
+	let spec = syntax.ExternSpecOf(p.Tree, ex)
+	let lib = clinkLibOf(syntax.NodeText(p, spec.Target))
+	if lib == "" || CLinkIsKnown(rootLinks, lib) {
+		return option.None
+	}
+	let at = syntax.NodePos(p, ex)
+	option.Some[diag.Diag]{Value: diag.Diag{
+		File:    f,
+		Offset:  at,
+		Length:  syntax.NodeEnd(p, ex) - at,
+		Code:    "S108",
+		Message: lib + " names no link c line of the root ergo.mod",
+	}}
+}
+
+// ExternCLinkDiags is S108 at each extern c declaration whose LIB is not
+// libc and has no link c line in the root ergo.mod.
+func ExternCLinkDiags(files []bind.File, rootLinks []CLink) []diag.Diag {
+	let mut out = []diag.Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, i)
+			let k = syntax.KindOf(p.Tree, id)
+			if k == syntax.KFuncDecl {
+				match dense.Unpack(syntax.FuncDeclOf(p.Tree, id).Extern) {
+				case option.Some{Value: ex}:
+					if syntax.ExternIsC(p.Tree, ex) {
+						match clinkExternDiagOf(p, f, ex, rootLinks) {
+						case option.Some{Value: d}:
+							out = out.Append(d)
+						case option.None:
+						}
+					}
+				case option.None:
+				}
+			} else if k == syntax.KTypeDecl {
+				match dense.Unpack(syntax.TypeDeclOf(p.Tree, id).Extern) {
+				case option.Some{Value: ex}:
+					if syntax.ExternIsC(p.Tree, ex) {
+						match clinkExternDiagOf(p, f, ex, rootLinks) {
+						case option.Some{Value: d}:
+							out = out.Append(d)
+						case option.None:
+						}
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+	diag.Sorted(out)
+}
+
+// ExternCLibNeedsARootLinkLine: a seeded extern c function and type of a
+// dependency library without a root ergo.mod line are S108, while a
+// dependency's own line does not satisfy them, libc links without one, and a
+// root line does.
+law ExternCLibNeedsARootLinkLine(seed int) {
+	let a = ((seed % 89) + 89) % 89
+	let libs = []string{"sqlite3", "m", "z", "ssl_1"}
+	let lib = libs[a%libs.Len()]
+	let rootSrc = "module app\n"
+	let depSrc = "module dep\nlink c " + lib + " shared lib" + lib + ".so.0\n"
+	let root = ParseModFile(rootSrc, "ergo.mod") catch {
+	case ParseError:
+		return false
+	}
+	let dep = ParseModFile(depSrc, "ergo.mod") catch {
+	case ParseError:
+		return false
+	}
+	let rootLinks = RootCLinks([]CLinkModule{CLinkModule{Dir: "/ws/app", Links: root.CLinks}, CLinkModule{Dir: "/ws/dep", Links: dep.CLinks}}, "/ws/app")
+	let src = "extern c " + lib + ".doIt func doIt(x int32) int32 needs c.Foreign\n\nextern c " + lib + " type Db\n\nextern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n"
+	let parsed = syntax.Parse(src)
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: parsed}}
+	let got = ExternCLinkDiags(files, rootLinks)
+	let msg = lib + " names no link c line of the root ergo.mod"
+	let missing = !parsed.Failed && got.Len() == 2 && got[0].Code == "S108" && got[0].Message == msg && got[1].Code == "S108" && got[1].Message == msg && got[0].File == 0 && got[1].File == 0
+	let withRoot = RootCLinks([]CLinkModule{CLinkModule{Dir: "/ws/app", Links: dep.CLinks}, CLinkModule{Dir: "/ws/dep", Links: []CLink{}}}, "/ws/app")
+	let allowed = ExternCLinkDiags(files, withRoot).Len() == 0
+	let cOnly = ExternCLinkDiags([]bind.File{bind.File{Name: "c.ergo", Parsed: syntax.Parse("extern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n")}}, rootLinks).Len() == 0
+	missing && allowed && cOnly
+}
+
+// PackageRootCLinksAreTheOwnModules: discovered beside a dependency module
+// whose ergo.mod names a seeded library, the root package has no line of it
+// and the dependency's package has its own, while a root line is the root
+// package's.
+law PackageRootCLinksAreTheOwnModules(seed int) {
+	let a = ((seed % 97) + 97) % 97
+	let libs = []string{"sqlite3", "m", "z", "ssl_1"}
+	let lib = libs[a%libs.Len()]
+	let line = "link c " + lib + " shared lib" + lib + ".so.0\n"
+	let depOnly = clinkStoreOf("module app\n", "module dep\n"+line)
+	let rooted = clinkStoreOf("module app\n"+line, "module dep\n")
+	let appOf = func(s PkgStore) []CLink {
+		match s.PkgDirIndex.Get("/ws/app") {
+		case option.Some{Value: u}:
+			PackageRootCLinks(s, u)
+		case option.None:
+			[]CLink{CLink{Name: "absent", Kind: "", Target: "", Darwin: "", Line: 0}}
+		}
+	}
+	let depOf = func(s PkgStore) []CLink {
+		match s.PkgDirIndex.Get("/ws/dep") {
+		case option.Some{Value: u}:
+			PackageRootCLinks(s, u)
+		case option.None:
+			[]CLink{}
+		}
+	}
+	let fromDep = appOf(depOnly)
+	let own = depOf(depOnly)
+	let fromRoot = appOf(rooted)
+	fromDep.Len() == 0 && own.Len() == 1 && own[0].Name == lib && fromRoot.Len() == 1 && fromRoot[0].Name == lib && depOf(rooted).Len() == 0
+}
+
+// clinkStoreOf is the store Discover makes at /ws/app over ./... and
+// ../dep/... with the root module /ws/app and the dependency /ws/dep
+// written with the ergo.mod texts rootMod and depMod.
+func clinkStoreOf(rootMod string, depMod string) PkgStore {
+	let mem = fstest.NewMemory()
+	let files = []string{"/ws/app/ergo.mod", rootMod, "/ws/app/main.ergo", "func Main() int { 1 }\n", "/ws/dep/ergo.mod", depMod, "/ws/dep/d.ergo", "func D() int { 2 }\n"}
+	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: }
+	mem.MkdirAll("/ws/dep") catch { case fs.Denied | fs.Failed: }
+	for i in 0..files.Len()/2 {
+		mem.WriteFile(files[2*i], files[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	with context { fs.Files: mem } {
+		Discover("/ws/app", []string{"./...", "../dep/..."}) catch {
+		case DiscoverError | ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			NewPkgStore("/ws", "/ws")
+		}
+	}
+}

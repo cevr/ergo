@@ -1,0 +1,82 @@
+exit 0 err false done|1 ok
+2 ok
+3 ok
+4 ok
+5 ok
+6 ok
+7 ok
+8 ok
+9 ok
+10 two
+11 Failed R/f file exists
+12 Failed R/e2 file exists
+13 Failed R/e file exists
+14 Failed R/e2 not a directory
+15 Failed R/d invalid argument
+16 ok
+17 Failed R/f/x not a directory
+18 Failed R/f not a directory
+19 [d,e,e2,f]
+20 Exists R/d
+21 Exists R/f
+22 Failed R/f/x not a directory
+23 NotFound R/no/x
+24 Failed R/f/x/y not a directory
+25 Failed R/f/x/y not a directory
+26 Failed R/f not a directory
+27 NotFound R/no
+28 Failed R/d directory not empty
+29 Failed R/f/x not a directory
+30 NotFound R/no/x
+31 ok
+32 ok
+33 ok
+34 Denied R/d/new
+35 Denied R/d/new
+36 Denied R/d/new
+37 Denied R/d/in
+38 in
+39 Denied R/d/sub
+40 Denied R/d/sub/x
+41 Denied R/d/sub/x
+42 Denied R/f
+43 Denied R/d/in
+44 Denied R/d/in
+45 [in]
+46 ok
+47 ok
+48 ok
+49 Denied R/f
+50 ok
+51 mode
+52 Failed R/d is a directory
+53 Failed R/d is a directory
+54 Failed R/d is a directory
+55 [d,e,e2,f]
+56 Failed R/ab invalid argument
+57 Failed R/ab invalid argument
+58 Failed R/ab invalid argument
+59 Failed R/ab invalid argument
+60 Failed R/ab invalid argument
+61 Failed R/ab invalid argument
+62 Failed R/ab invalid argument
+63 Failed R/f invalid argument
+64 Failed R/ab invalid argument
+65 Failed R/Laaaaaa file name too long
+66 Failed R/Laaaaaa file name too long
+67 ok
+68 Failed R/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L file name too long
+69 Failed R/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L file name too long
+70 Failed R/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L file name too long
+71 Failed R/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L file name too long
+72 Failed R/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L file name too long
+73 Failed R/f file name too long
+74 Failed R/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L file name too long
+75 Failed R/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L/L file name too long
+76 NotFound 
+77 NotFound 
+78 Failed  no such file or directory
+79 NotFound 
+80 NotFound 
+81 [L,d,e,e2,f]
+unread

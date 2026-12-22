@@ -1,0 +1,46 @@
+// package prog
+
+// mapfield: a write to a record's Map field, st.m[k] = v, is seen through
+// st (types.md, Bindings 1): Go 1 2 1 3 (fresh, put, the argument kept,
+// a Map local); nb2 dropped the field write (0 0 0 3).
+type box { m Map[string, int] }
+
+func fresh(k string, v int) box {
+	let mut st = box{Map[string, int]{}}
+	st.m[k] = v
+	st
+}
+
+func put(b box, k string, v int) box {
+	let mut st = b
+	st.m[k] = v
+	st
+}
+
+func mapPut(m Map[string, int], k string, v int) Map[string, int] {
+	let mut out = m
+	out[k] = v
+	out
+}
+
+func get(b box, k string) int {
+	match b.m.Get(k) {
+	case Some as s:
+		s.Value
+	case None:
+		0
+	}
+}
+
+func Main(argc int) string {
+	let a = fresh("a", 1)
+	let b = put(a, "a", 2)
+	let m = mapPut(Map[string, int]{}, "c", 3)
+	let n = match m.Get("c") {
+	case Some as s:
+		s.Value
+	case None:
+		0
+	}
+	"\(get(a, "a")) \(get(b, "a")) \(get(a, "a")) \(n)"
+}

@@ -1,0 +1,20 @@
+// testdir: a TestDirectory (the test runner's folder, the t row kind
+// testdir) is a type a program may name and pass on, and Name its one
+// operation (wf10 NB2-FRONT-CORE). Only the runner makes one, so a program
+// outside a test holds none: the slice stays empty and Name never runs.
+import io
+
+func names(ds []TestDirectory) string {
+	let mut out = ""
+	for d in ds {
+		out = out + d.Name() + ";"
+	}
+	out
+}
+
+func main() needs Ambient {
+	let ds = []TestDirectory{}
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("\(ds.Len()) [\(names(ds))]\n")
+	}
+}

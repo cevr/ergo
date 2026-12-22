@@ -1,0 +1,29 @@
+{
+  "about": "compiler/dodfloor mutants covering spread denominator (median vs arithmetic mean) and baseline delta sign.",
+  "mutants": [
+    {
+      "name": "dodfloor-spread-uses-mean-not-median",
+      "origin": "wf10 DODFLOOR-RECEIPT-AND-ROLLUP-HAVE-ERGO-TWIN",
+      "file": "compiler/dodfloor/rollup.ergo",
+      "decl": "ComputeSpread",
+      "from": "\tlet med = ComputeMedian(xs)\n",
+      "to": "\tlet mut sum = 0.0\n\tfor x in xs {\n\t\tsum = sum + x\n\t}\n\tlet med = sum / float64(xs.Len())\n",
+      "rule": "ComputeSpread divides (max - min) by the median of xs, not the arithmetic mean.",
+      "killers": [
+        "compiler/dodfloor:law:DodFloorRollupAndReceiptLaw"
+      ]
+    },
+    {
+      "name": "dodfloor-delta-sign-inverted",
+      "origin": "wf10 DODFLOOR-RECEIPT-AND-ROLLUP-HAVE-ERGO-TWIN",
+      "file": "compiler/dodfloor/rollup.ergo",
+      "decl": "ComputeDeltaPercent",
+      "from": "\t((cur - base) / base) * 100.0\n",
+      "to": "\t((base - cur) / base) * 100.0\n",
+      "rule": "ComputeDeltaPercent is positive when cur exceeds base and negative when cur improves below base.",
+      "killers": [
+        "compiler/dodfloor:law:DodFloorRollupAndReceiptLaw"
+      ]
+    }
+  ]
+}

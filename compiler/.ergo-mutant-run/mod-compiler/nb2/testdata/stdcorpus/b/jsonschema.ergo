@@ -1,0 +1,66 @@
+// jsonschema: std/jsonschema's constructors (Any, Null, Bool, String,
+// Integer, Number, ConstString, Array, FixedArray, Tuple, Object,
+// ObjectAny, Record, AnyOf, NewEncoded) each write their JSON text, parse
+// back to the same schema, read as a Value, wrap as Encoded and answer
+// Conforms over a grid of JSON values; documents that are no schema fail
+// Invalid with Path and Reason.
+import json
+import jsonschema
+
+let values = []string{"null", "true", "false", "0", "1", "-2", "1.5", "\"x\"", "\"y\"", "[]", "[1]", "[1,2]", "[\"a\",\"b\"]", "[1,2,3]", "{}", "{\"name\":\"n\",\"age\":3}", "{\"name\":\"n\"}", "{\"age\":3}", "{\"a\":\"A\",\"b\":\"B\"}", "{\"a\":1,\"z\":2}", "[null,\"s\",true]"}
+
+func conforms(s jsonschema.Schema) string {
+	let mut out = ""
+	for v in values {
+		out = out + if jsonschema.Conforms(s, json.Literal(v)) { "1" } else { "0" }
+	}
+	out
+}
+
+func one(name string, s jsonschema.Schema) string {
+	let text = jsonschema.Text(s)
+	let back = jsonschema.Parse(text) catch {
+	case jsonschema.Invalid as e:
+		return name + ":bad:" + e.Path + ":" + e.Reason
+	}
+	let of = jsonschema.Of(jsonschema.Value(s)) catch {
+	case jsonschema.Invalid as e:
+		return name + ":value:" + e.Path + ":" + e.Reason
+	}
+	let e = jsonschema.Encode(s)
+	name + ":" + "\(back == s):\(of == s):\(jsonschema.TextOf(e) == text):\(jsonschema.SchemaOf(e) == s):" + conforms(s)
+}
+
+func parsed(text string) string {
+	let s = jsonschema.Parse(text) catch {
+	case jsonschema.Invalid as e:
+		return "invalid:" + e.Path + ":" + e.Reason
+	}
+	"ok:" + jsonschema.Text(s) + ":" + conforms(s)
+}
+
+func Main(argc int) string {
+	let name = jsonschema.Prop{Key: "name", Schema: jsonschema.String()}
+	let age = jsonschema.Prop{Key: "age", Schema: jsonschema.Integer()}
+	let object = jsonschema.Object([]jsonschema.Prop{name, age}, []string{"name"})
+	let mut out = one("any", jsonschema.Any()) + "\n"
+	out = out + one("null", jsonschema.Null()) + "\n"
+	out = out + one("bool", jsonschema.Bool()) + "\n"
+	out = out + one("string", jsonschema.String()) + "\n"
+	out = out + one("integer", jsonschema.Integer()) + "\n"
+	out = out + one("number", jsonschema.Number()) + "\n"
+	out = out + one("const", jsonschema.ConstString("x")) + "\n"
+	out = out + one("array", jsonschema.Array(jsonschema.String())) + "\n"
+	out = out + one("fixed", jsonschema.FixedArray(jsonschema.Integer(), 2)) + "\n"
+	out = out + one("tuple", jsonschema.Tuple([]jsonschema.Schema{jsonschema.String(), jsonschema.Integer(), jsonschema.Bool()})) + "\n"
+	out = out + one("object", object) + "\n"
+	out = out + one("objectany", jsonschema.ObjectAny()) + "\n"
+	out = out + one("record", jsonschema.Record(jsonschema.Bool())) + "\n"
+	out = out + one("anyof", jsonschema.AnyOf(jsonschema.Integer(), []jsonschema.Schema{jsonschema.String(), jsonschema.Null()})) + "\n"
+	out = out + one("newencoded", jsonschema.SchemaOf(jsonschema.NewEncoded([]string{"a", "b", "a"}))) + "\n"
+	let texts = []string{"not json", "", "[]", "true", "false", "{\"type\":\"bogus\"}", "{\"type\":[]}", "{\"properties\":[]}", "{\"prefixItems\":[]}", "{\"required\":[1]}", "{\"minItems\":-1}", "{\"items\":{\"type\":\"bogus\"}}", "{\"$ref\":\"#/$defs/nope\"}", "{\"$ref\":\"#/$defs/ok\",\"$defs\":{\"ok\":{\"type\":\"integer\"}}}"}
+	for t in texts {
+		out = out + "P:" + parsed(t) + "\n"
+	}
+	"\(argc):" + out
+}

@@ -1,0 +1,20 @@
+// package prog
+import io
+import time
+
+// timehost: std time's host clock on the native route (wf10
+// NB2-FRONT-POLY r4: hostNow's and hostMono's rows): the reads move
+// forward, the instant is past 2023, and Since a read is not negative.
+// Their values differ between the two programs, so only the relations
+// are printed.
+
+type Stop { Code int }
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost(), time.Clock: time.NewHost() } {
+		let a = time.Clock.Now()
+		let b = time.Clock.Now()
+		let since = time.Since(a)
+		io.Stdout.Print("forward \(!b.Before(a)) past2023 \(a.UnixSeconds() > int64(1700000000)) since \(int64(since) >= int64(0)) nsec \(a.Nanosecond() < int64(1000000000))\n")
+	}
+}

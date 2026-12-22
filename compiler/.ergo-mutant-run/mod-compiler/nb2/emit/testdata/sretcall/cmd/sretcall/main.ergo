@@ -1,0 +1,20 @@
+// sretcall prints what the runtime made through a hidden result pointer:
+// "sret-result".Bytes() is ergo_std_str_bytes, whose ErgoBytes result
+// (24 bytes) the C ABI returns through memory the caller passes (x8 on
+// arm64, the first argument register on x86-64). The append and the
+// subslice are ergo_slice_append and ergo_slice_sub, which also take a
+// 24-byte slice argument (by address on arm64, on the stack on x86-64).
+
+import io
+import os
+import strconv
+
+func main() fails os.Exit needs os.Ambient {
+	let b = "sret-result".Bytes()
+	let mut xs = []int{1, 2}
+	xs = xs.Append(3)
+	let ys = xs[1:3]
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print(strconv.Itoa(b.Len()) + " " + b.Text() + " " + strconv.Itoa(xs.Len()) + " " + strconv.Itoa(ys[1]) + "\n")
+	}
+}

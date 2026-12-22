@@ -1,0 +1,16 @@
+// stage0opt CUT: a cut of a fresh value is fresh: a let mut that takes it
+// shares an array no binding holds, so the append after it does not copy the
+// cut (lower/cut.go, w.freshCut).
+func build(k int) []int {
+	let mut xs = []int{}
+	for i in 0..4 { xs = xs.Append(k + i) }
+	xs
+}
+
+func Main(argc int) string {
+	let mut ys = build(10)[0:4]
+	ys = ys.Append(14)
+	let mut total = 0
+	for y in ys { total = total + y }
+	if ys.Len() == 5 && ys[4] == 14 && total == 60 { "ok\n" } else { "FAIL \(ys.Len()) \(total)\n" }
+}

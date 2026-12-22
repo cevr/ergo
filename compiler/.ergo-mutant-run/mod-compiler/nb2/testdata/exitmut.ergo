@@ -1,0 +1,45 @@
+// exitmut: exit actions and shared mut parameters: an action that
+// writes a mut parameter (one a literal shares, so it lives in a slot)
+// runs before the slot is read back into the parameter, so the caller
+// sees the action's write, on a return and on a failure, as through Go's
+// pointer parameter.
+import io
+import scope
+
+type Stop { Code int }
+
+type Ctx { n int }
+
+func bump(c mut Ctx, d int) needs io.Stdout {
+	let seen = func() int { c.n }
+	scope.OnExit() {
+		c.n = c.n * 10
+		io.Stdout.Print("exit sees \(seen())\n")
+	}
+	c.n = c.n + d
+}
+
+func failing(c mut Ctx) int fails Ctx needs io.Stdout {
+	let seen = func() int { c.n }
+	scope.OnExit() {
+		c.n = c.n + 100
+	}
+	c.n = c.n + 1
+	if seen() > 0 {
+		fail Ctx{n: seen()}
+	}
+	seen()
+}
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		let mut c = Ctx{n: 1}
+		bump(&c, 2)
+		let x = failing(&c) catch {
+		case Ctx as e:
+			e.n
+		}
+		io.Stdout.Print("\(c.n) \(x)\n")
+		return Stop{Code: c.n % 50}
+	}
+}

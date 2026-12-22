@@ -1,0 +1,40 @@
+// cache is an oracle program for std/cache (wf10 N-DS-STDCORPUS-C) through
+// the functions that read no clock: New and NewReleasing's BadConfig
+// refusals with their exact reason text, and StatsOf, Invalidate and
+// InvalidateAll on fresh caches. Get, Peek, Put and Prune read time.Clock
+// and are not run here.
+import cache
+
+func refused(cfg cache.Config) string {
+	cache.New[int, int](cfg) catch { case cache.BadConfig as b: return b.Reason }
+	"ok"
+}
+
+func releasingRefused(cfg cache.Config) string {
+	cache.NewReleasing[int, int](cfg, func(k int, v int) {}) catch { case cache.BadConfig as b: return b.Reason }
+	"ok"
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let mut caps = ""
+	for n in []int{-3, -1, 0} {
+		caps = caps + "\(n)=\(refused(cache.Config{Capacity: n, Life: 0s, Idle: 0s}))|"
+	}
+	let life = refused(cache.Config{Capacity: 1, Life: duration(int64(-1)), Idle: 0s})
+	let idle = refused(cache.Config{Capacity: 1, Life: 0s, Idle: duration(int64(-1))})
+	let both = refused(cache.Config{Capacity: 0, Life: duration(int64(-2)), Idle: duration(int64(-3))})
+	let same = releasingRefused(cache.Config{Capacity: 2, Life: duration(int64(-1)), Idle: 0s})
+	let c = cache.New[int, string](cache.Config{Capacity: 3, Life: 0s, Idle: 0s}) catch { case cache.BadConfig as b: return "bad \(b.Reason)" }
+	let s0 = cache.StatsOf(c)
+	let had = cache.Invalidate(c, 5)
+	let s1 = cache.StatsOf(c)
+	let hadAll = cache.Invalidate(c, 5)
+	cache.InvalidateAll(c)
+	let s2 = cache.StatsOf(c)
+	let r = cache.NewReleasing[int, int](cache.Config{Capacity: 1, Life: 0s, Idle: 0s}, func(k int, v int) {}) catch { case cache.BadConfig as b: return "bad \(b.Reason)" }
+	let rs0 = cache.StatsOf(r)
+	cache.InvalidateAll(r)
+	let rs1 = cache.StatsOf(r)
+	"caps \(caps) life \(life)| idle \(idle)| both \(both)| same \(same)| s0 \(s0.Hits),\(s0.Misses),\(s0.Size) had \(had) \(hadAll) s1 \(s1.Hits),\(s1.Misses),\(s1.Size) s2 \(s2.Size) rs0 \(rs0.Size) rs1 \(rs1.Size) invalid \(cache.Invalidate(r, 0))\n"
+}

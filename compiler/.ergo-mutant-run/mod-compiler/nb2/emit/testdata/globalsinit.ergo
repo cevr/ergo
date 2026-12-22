@@ -1,0 +1,21 @@
+type G { A int8, B int, C int16 }
+
+let g8 = int8(-7)
+
+let g16 = uint16(65000)
+
+let g32 = int32(-2000000000)
+
+let base = 40
+
+let derived = base*3 + 2
+
+let rec = G{A: int8(5), B: derived, C: int16(-3)}
+
+let word = "global"
+
+let table = []int{base, derived, 7}
+
+func Main(argc int) int {
+	int(g8) + int(g16) + int(g32) + derived*argc + rec.B + int(rec.A) + int(rec.C) + word.Len() + table[1] + table.Len()
+}

@@ -1,0 +1,331 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nativert
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/objfmt
+import exec
+import fs
+import fstest
+import option
+import os
+import strings
+// darwinGuardProgram is Main(argc) calling f(argc, 6, 7) = argc*6+7: a
+// multi-argument non-leaf program whose every prologue takes the stack
+// guard (and, when it spawns, the step count) through the thread block.
+func darwinGuardProgram() mir.Program {
+	let t = mir.NewTable()
+	let f = mir.Func{..mir.NewFunc("f", 3, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		targetIns(mir.OBin, 3, 0, 1, mir.BMul),
+		targetIns(mir.OBin, 3, 3, 2, mir.BAdd),
+		targetIns(mir.ORet, -1, 3, -1, -1),
+	}, 0), MutArgs: []bool{false, false, false}}
+	let mainF = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{..targetIns(mir.OConst, 1, -1, -1, -1), K: 6},
+		mir.Ins{..targetIns(mir.OConst, 2, -1, -1, -1), K: 7},
+		mir.Ins{..targetIns(mir.OCall, 3, 1, -1, -1), Xs: []int{0, 1, 2}},
+		targetIns(mir.ORet, -1, 3, -1, -1),
+	}, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{mainF, f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// darwinSpawnProgram is Main running one bump closure over a Ref on a
+// fresh ErgoThread through ergo_darwin_call_on_thread (which joins
+// before returning) and returning the ref: bump's emitted entry runs
+// first on that new thread, after thread_entry took its block eagerly
+// and before any C helper of that thread could take it for it. The
+// scheduler's task path is not the vehicle: a spawning program's bump
+// fiber never runs to its ref write on darwin/arm64 today (the CLI
+// spin program hangs on its spin), a scheduler defect outside this
+// unit; the thread block is what this program proves.
+func darwinSpawnProgram() mir.Program {
+	let mut t = mir.NewTable()
+	let busy = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Busy", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t.Busy"})
+	let ref = mir.Handle(&t, "cell:t.Ref", mir.TInt)
+	let ft = mir.FuncFails(&t, []int{}, mir.TInt, []int{busy})
+	let tk = mir.Handle(&t, "task.Task", mir.TInt)
+	let bump = mir.Func{..mir.NewFunc("bump", 1, []int{ref, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{busy}, []mir.Ins{
+		mir.Ins{..targetIns(mir.OExt, 1, -1, -1, -1), Xs: []int{0}, S: "ergo_ref_get"},
+		mir.Ins{..targetIns(mir.OConst, 2, -1, -1, -1), K: 1},
+		targetIns(mir.OBin, 3, 1, 2, mir.BAdd),
+		mir.Ins{..targetIns(mir.OExt, -1, -1, -1, -1), Xs: []int{0, 3}, S: "ergo_ref_set"},
+		targetIns(mir.ORet, -1, 3, -1, -1),
+	}, 0), MutArgs: []bool{false}}
+	let mainF = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt, ref, mir.TInt, ft, tk, mir.TInt, mir.TInt, mir.TBool}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{..targetIns(mir.OTypeDesc, 1, -1, -1, -1), K: mir.TInt},
+		mir.Ins{..targetIns(mir.OTypeDesc, 2, -1, -1, -1), K: busy},
+		mir.Ins{..targetIns(mir.OConst, 4, -1, -1, -1), K: 0},
+		mir.Ins{..targetIns(mir.OExt, 3, -1, -1, -1), Xs: []int{1, 4}, S: "ergo_ref_new"},
+		mir.Ins{..targetIns(mir.OClosure, 5, 0, -1, -1), Xs: []int{3}},
+		mir.Ins{..targetIns(mir.OExt, -1, -1, -1, -1), Xs: []int{5}, S: "ergo_darwin_call_on_thread"},
+		mir.Ins{..targetIns(mir.OExt, 7, -1, -1, -1), Xs: []int{3}, S: "ergo_ref_get"},
+		targetIns(mir.ORet, -1, 7, -1, -1),
+	}, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{bump, mainF}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// darwinRunNative builds p for darwin/arm64 with the prebuilt runtime
+// and runs it: its exit status and standard output.
+func darwinRunNative(name string, p mir.Program) (int, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	let img = try NativeFor(DarwinArm64, p, nativert.PrebuiltDarwinArm64())
+	try fs.Writes.WriteFileMode(name, img.Text(), testExeMode)
+	let dir = try os.Self.HomeDir()
+	let r = try exec.Runner.Run(exec.New(dir+"/"+name, []string{}).WithEnv("PATH", "/usr/bin:/bin"))
+	(r.Status, r.Stdout)
+}
+
+// darwinStepProgram is darwinGuardProgram with one OExt spawn marker:
+// spawns() then turns on the reduction count, so every non-leaf
+// prologue emits CountStepTSD beside its guard.
+func darwinStepProgram() mir.Program {
+	let mut t = mir.NewTable()
+	let setT = mir.Handle(&t, "tasks.Set", mir.TInt)
+	let clo = mir.FuncFails(&t, []int{}, mir.TUnit, []int{})
+	let f = mir.Func{..mir.NewFunc("f", 3, []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		targetIns(mir.OBin, 3, 0, 1, mir.BMul),
+		targetIns(mir.OBin, 3, 3, 2, mir.BAdd),
+		targetIns(mir.ORet, -1, 3, -1, -1),
+	}, 0), MutArgs: []bool{false, false, false}}
+	let mainF = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, setT, clo, mir.TInt, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{..targetIns(mir.OExt, 3, -1, -1, -1), Xs: []int{1, 2}, S: "ergo_set_spawn"},
+		mir.Ins{..targetIns(mir.OConst, 4, -1, -1, -1), K: 6},
+		mir.Ins{..targetIns(mir.OConst, 5, -1, -1, -1), K: 7},
+		mir.Ins{..targetIns(mir.OCall, 6, 1, -1, -1), Xs: []int{0, 4, 5}},
+		targetIns(mir.ORet, -1, 6, -1, -1),
+	}, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{mainF, f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// darwinBigFrameProgram is Main calling a routine with a 1 GiB + 1 MiB
+// local frame; the unused function's ergo_set_spawn ext marks the program
+// as spawning so the guard's slow path is the aligned ergo_stack_grow_trap
+// (ergo_stack_grow_slow calls ergo_stack_overflow) rather than the
+// arm64 non-spawning path's pre-call sp adjustment. The guard compares
+// sp - use with the running thread block's stack_limit, which on the real
+// darwin thread sits behind the TSD slot pointer (not at the slot
+// address): with the block read through the slot the guard trips and the
+// run exits 2 with ergo_stack_overflow's message; reading the slot array
+// instead sees 0, passes the guard, and the frame write faults below the
+// mapped stack.
+func darwinBigFrameProgram() mir.Program {
+	let mut t = mir.NewTable()
+	let setT = mir.Handle(&t, "tasks.Set", mir.TInt)
+	let clo = mir.FuncFails(&t, []int{}, mir.TUnit, []int{})
+	let big = t.Types.Len()
+	t.Types = t.Types.Append(mir.Type{Kind: mir.KRecord, Name: "Big", Size: 1074790400, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t.Big"})
+	let deep = mir.NewFunc("deep", 0, []int{big, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{..targetIns(mir.OConst, 1, -1, -1, -1), K: 3},
+		targetIns(mir.ORet, -1, 1, -1, -1),
+	}, 0)
+	let unused = mir.NewFunc("unused", 1, []int{setT, clo, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{..targetIns(mir.OExt, 2, -1, -1, -1), Xs: []int{0, 1}, S: "ergo_set_spawn"},
+		mir.Ins{..targetIns(mir.OConst, 2, -1, -1, -1), K: 0},
+		targetIns(mir.ORet, -1, 2, -1, -1),
+	}, 0)
+	let mainF = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		mir.Ins{..targetIns(mir.OCall, 1, 0, -1, -1), Xs: []int{}},
+		targetIns(mir.ORet, -1, 1, -1, -1),
+	}, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{deep, unused, mainF}, Strs: []string{}, Entry: 2, Globals: []int{}, Inits: []int{}}
+}
+
+// darwinRunNativeStatus is darwinRunNative without reading stdout: the
+// guard law only needs the status.
+func darwinRunNativeStatus(name string, p mir.Program) (int, string) fails NotEmitted | fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed | os.NoDir needs fs.Writes | exec.Runner | os.Self {
+	let img = try NativeFor(DarwinArm64, p, nativert.PrebuiltDarwinArm64())
+	try fs.Writes.WriteFileMode(name, img.Text(), testExeMode)
+	let dir = try os.Self.HomeDir()
+	let r = try exec.Runner.Run(exec.New(dir+"/"+name, []string{}).WithEnv("PATH", "/usr/bin:/bin"))
+	(r.Status, r.Stderr)
+}
+
+// DarwinArm64GuardReadsStackLimitThroughSlot: on a darwin/arm64 Mac the
+// emitted prologue of a 1 GiB + 1 MiB frame routine reads the running
+// thread's ErgoThreadBlock.stack_limit through the pthread TSD slot
+// (whose stored pointer differs from the slot's own address): the guard
+// trips before the frame is written and the run exits 2 with
+// ergo_stack_overflow's message. Without the slot load the guard reads a
+// zero neighbouring slot word, passes, and the frame faults below the
+// mapped stack.
+test DarwinArm64GuardReadsStackLimitThroughSlot {
+	let plat = os.Current()
+	if plat.OS != "darwin" || plat.Arch != "arm64" {
+		return
+	}
+	with onEmitHost {
+		let (st, err) = try darwinRunNativeStatus("darwslot", darwinBigFrameProgram())
+		assert st == 2
+		assert strings.Contains(err, "fatal error: stack overflow\n")
+	}
+}
+
+// DarwinArm64CountStepLoadsThreadBlockFromSlot: a spawning darwin/arm64
+// program's CountStepTSD loads the ErgoThreadBlock pointer from the TSD
+// slot before touching steps_remaining: ldr x16, [x16] (0xF9400210)
+// immediately before ldr x17, [x16, #8] (0xF9400611). Without the load
+// the count decrements a neighbouring slot word instead of the block's
+// sched.steps_remaining.
+test DarwinArm64CountStepLoadsThreadBlockFromSlot {
+	let obj = objectWithUnique(DarwinArm64, darwinStepProgram(), objfmt.NewArm64Asm, true, false, false, false) catch {
+	case NotEmitted:
+		[]byte{}
+	}
+	let mut loadsBlock = false
+	let n = obj.Len() / 4
+	for i in 0..n {
+		if i+1 < n && elfLE(obj, i*4, 4) == uint64(0xF9400210) && elfLE(obj, (i+1)*4, 4) == uint64(0xF9400611) {
+			loadsBlock = true
+		}
+	}
+	assert obj.Len() > 0 && loadsBlock
+}
+
+// DarwinArm64PrologueReadsTPIDRROInBytes: a darwin/arm64 object's
+// guarded prologues read the thread block through TPIDRRO_EL0 (Go's
+// load_g prefix, mrs x16, TPIDRRO_EL0 = 0xD53BD070) and never through
+// TPIDR_EL0 (mrs any, TPIDR_EL0: 0xD53BD040 with the register masked
+// out), which is 0 on macOS and traps in __PAGEZERO. Runnable on any
+// host: it reads emitted bytes, no execution.
+test DarwinArm64PrologueReadsTPIDRROInBytes {
+	let obj = objectWithUnique(DarwinArm64, darwinGuardProgram(), objfmt.NewArm64Asm, true, false, false, false) catch {
+	case NotEmitted:
+		[]byte{}
+	}
+	let mut hasTpidrro = false
+	let mut hasTpidr = false
+	for i in 0..obj.Len()/4 {
+		let w = elfLE(obj, i*4, 4)
+		if w == uint64(0xD53BD070) {
+			hasTpidrro = true
+		}
+		if w&uint64(0xFFFFFFE0) == uint64(0xD53BD040) {
+			hasTpidr = true
+		}
+	}
+	assert obj.Len() > 0 && hasTpidrro && !hasTpidr
+}
+
+// DarwinArm64PrologueReadsThreadBlockAndRuns: on a darwin/arm64 Mac,
+// the signed Mach-O executables NativeFor links run: a plain non-leaf
+// program exits 0 printing its computed result, and a program whose
+// second thread enters emitted code first (bump, over a Ref) does the
+// same, neither with EXC_BAD_ACCESS in __PAGEZERO.
+// Off that host the test passes trivially (the byte test above still
+// holds on any host).
+test DarwinArm64PrologueReadsThreadBlockAndRuns {
+	let plat = os.Current()
+	if plat.OS != "darwin" || plat.Arch != "arm64" {
+		return
+	}
+	with onEmitHost {
+		assert try darwinRunNative("darwguard", darwinGuardProgram()) == (0, "13\n")
+		assert try darwinRunNative("darwspawn", darwinSpawnProgram()) == (0, "1\n")
+	}
+}
+
+// darwinSourcePrelude is the minimal prelude the source-built tests lower
+// against: the Task handle type, its Closer/Keeping contracts and Wait.
+let darwinSourcePrelude = "type Closer {\n\town Close(),\n}\n\ntype Keeping[T own] {\n\town drain() []T,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n\t..Keeping[T],\n}\n"
+
+// darwinSourceTask is the std/task subset the source tests import: Go, the
+// step budget, OutcomeOf (which reads exitOf's status 4 as OverSteps), and
+// the Outcome variants.
+let darwinSourceTask = "// Task is the prelude's.\n//\n// ergo:alias Task\ntype Task[T own, E] {}\n\ntype Done[T own] { Value T }\n\ntype Failed[E] { Error E }\n\ntype Defected {}\n\ntype Stopped {}\n\ntype OverSteps {}\n\ntype Outcome[T own, E] = Done[T] | Failed[E] | Defected | OverSteps | Stopped\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R defects) Task[T, E] needs R\n\nextern go github.com/cevr/ergo/runtime/v1.TaskLimitSteps func LimitSteps(n int)\n\nextern go github.com/cevr/ergo/runtime/v1.TaskExit func exitOf[T own, E](t Task[T, E]) int fails E\n\nextern go github.com/cevr/ergo/runtime/v1.TaskValue func exitValue[T own, E](t own Task[T, E]) T\n\nfunc OutcomeOf[T own, E](t own Task[T, E]) Outcome[T, E] {\n\tlet k = exitOf(t) catch {\n\tcase err:\n\t\treturn Failed[E]{Error: err}\n\t}\n\tif k == 4 {\n\t\treturn OverSteps\n\t}\n\tif k == 3 || k == 2 {\n\t\treturn Stopped\n\t}\n\tDone[T]{Value: exitValue(t)}\n}\n"
+
+// darwinSourceQueue is the std/queue subset queuepingpong imports.
+let darwinSourceQueue = "extern go github.com/cevr/ergo/runtime/v1.Closed type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Queue type Queue[T own] {\n\truntimeOnly(),\n\tPush(v own T) fails Closed,\n\tPop() T fails Closed,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.New func New[T own](capacity int) Queue[T]\n"
+
+// darwinSourceRows are the native.externs rows those programs lower to:
+// queue operations, and the darwin-only LimitSteps wrapper.
+let darwinSourceRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Push\tc\tergo_queue_push\th,T\tstatus:ok/Closed\ngithub.com/cevr/ergo/runtime/v1.Queue.Pop\tc\tergo_queue_pop\th\tstatus:ok/Closed,T\ngithub.com/cevr/ergo/runtime/v1.TaskLimitSteps\tc\tergo_darwin_limit_steps\tint\t\n"
+
+// darwinJoinSource is case 1: Main starts a task whose sum loop runs 10,000
+// backedges (well past ERGO_SCHED_QUANTUM's 2,000, so the fiber yields),
+// joins it, and prints its value; the Go route gives 49995000.
+let darwinJoinSource = "import task\n\nfunc sum(n int) int {\n\tlet mut s = 0\n\tfor i in 0..n {\n\t\ts = s + i\n\t}\n\ts\n}\n\nfunc Main(argc int) int {\n\tlet t = task.Go() { sum(10000) }\n\tt.Wait()\n}\n"
+
+// darwinPingSource is case 2, compiler/nb2/testdata/queuepingpong.ergo:
+// two tasks hand a value back and forth over queues three times; the Go
+// route gives 506.
+let darwinPingSource = "// pingpong: two tasks hand a value back and forth.\nimport queue\nimport task\n\nfunc player(from queue.Queue[int], to queue.Queue[int], rounds int) int {\n\tlet mut last = 0\n\tfor _ in 0..rounds {\n\t\tlet v = from.Pop() catch {\n\t\tcase queue.Closed:\n\t\t\treturn -1\n\t\t}\n\t\tlast = v\n\t\tto.Push(v + 1) catch {\n\t\tcase queue.Closed:\n\t\t\treturn -2\n\t\t}\n\t}\n\tlast\n}\n\nfunc Main(argc int) int {\n\tlet a = queue.New[int](1)\n\tlet b = queue.New[int](1)\n\tlet x = task.Go() { player(a, b, 3) }\n\tlet y = task.Go() { player(b, a, 3) }\n\ta.Push(argc) catch {\n\tcase queue.Closed:\n\t\treturn -3\n\t}\n\tx.Wait()*100 + y.Wait()\n}\n"
+
+// darwinLimitSource is case 3: the std task step-limit program's budget
+// (LimitSteps(4) on a 1,000,000 loop ends OverSteps; LimitSteps(1,000,000)
+// on a 100 loop gives Done), reported as ints (1 OverSteps, 4 Done) so no
+// int string interpolation is exercised; the Go route gives 14.
+let darwinLimitSource = "import task\n\ntype Budget { At int }\n\nfunc counted(n int, limit int) int fails Budget {\n\ttask.LimitSteps(limit)\n\tlet mut i = 0\n\tfor i < n {\n\t\ti = i + 1\n\t\tif i < 0 {\n\t\t\tfail Budget{i}\n\t\t}\n\t}\n\ti\n}\n\nfunc code(t own task.Task[int, Budget]) int {\n\tmatch task.OutcomeOf(t) {\n\tcase task.OverSteps:\n\t\t1\n\tcase task.Stopped:\n\t\t2\n\tcase task.Defected:\n\t\t3\n\tcase task.Done[int]:\n\t\t4\n\tcase task.Failed[Budget]:\n\t\t5\n\t}\n}\n\nfunc Main(argc int) int {\n\tlet over = task.Go() { try counted(1000000, 4) }\n\tlet under = task.Go() { try counted(100, 1000000) }\n\tcode(over)*10 + code(under)\n}\n"
+
+// darwinSourceProgram lowers one Ergo program against darwinSourcePrelude
+// and darwinSourceTask/Queue in a memory std, through the checker and
+// fromcheck, as the self-hosted compiler does.
+func darwinSourceProgram(src string) (option.Option[mir.Program], string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "src") }
+	mem.MkdirAll("/std/task") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir task") }
+	mem.MkdirAll("/std/queue") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir queue") }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
+	mem.WriteFile("/std/prelude.ergo", darwinSourcePrelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
+	mem.WriteFile("/std/task/task.ergo", darwinSourceTask) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write task") }
+	mem.WriteFile("/std/queue/queue.ergo", darwinSourceQueue) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write queue") }
+	let rows = fromcheck.Rows(darwinSourceRows) catch {
+	case fromcheck.Refused as rf:
+		return (option.None, "rows: " + rf.Why)
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (option.None, "check") }
+		if !r.Checked {
+			return (option.None, "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = fromcheck.Program(p, "m", "Main", rows) catch {
+		case fromcheck.Refused as rf:
+			return (option.None, "refused: " + rf.Why)
+		}
+		(option.Some{prog}, "")
+	}
+}
+
+// DarwinArm64SpawnedTaskRunsAndJoins: on a darwin/arm64 Mac the
+// self-hosted compiler lowers and links three programs for darwin/arm64
+// and each runs with the stdout and exit of the Go route: (1) Main spawns
+// a looping task with task.Go, joins it and prints 49995000; (2) two tasks
+// hand a value back and forth over queues three times and Main prints 506;
+// (3) a task under LimitSteps(4) is stopped OverSteps and one under
+// 1,000,000 gives 100, printing 14. Off that host it passes trivially.
+test DarwinArm64SpawnedTaskRunsAndJoins {
+	let plat = os.Current()
+	if plat.OS != "darwin" || plat.Arch != "arm64" {
+		return
+	}
+	with onEmitHost {
+		let (p1, w1) = darwinSourceProgram(darwinJoinSource)
+		let prog1 = match p1 {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			assert w1 == ""
+			return
+		}
+		assert try darwinRunNative("darwjoin", prog1) == (0, "49995000\n")
+		let (p2, w2) = darwinSourceProgram(darwinPingSource)
+		let prog2 = match p2 {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			assert w2 == ""
+			return
+		}
+		assert try darwinRunNative("darwping", prog2) == (0, "506\n")
+		let (p3, w3) = darwinSourceProgram(darwinLimitSource)
+		let prog3 = match p3 {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			assert w3 == ""
+			return
+		}
+		assert try darwinRunNative("darwlimit", prog3) == (0, "14\n")
+	}
+}

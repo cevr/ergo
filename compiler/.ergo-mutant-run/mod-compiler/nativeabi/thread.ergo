@@ -1,0 +1,183 @@
+import bits
+
+// The thread form of a native executable linked with compiler/nativert's
+// freestanding runtime (nativelower.LinkProgram; nativert/ergo_os.h,
+// NB-5A r7). It has no ELF thread-local section: objfmt's linker refuses
+// SHF_TLS, so there is no initial-exec offset to resolve.
+//
+// - The thread pointer (%fs base on amd64, TPIDR_EL0 on arm64) is the
+//   runtime's: it holds the running thread's block, ErgoThreadBlock, and
+//   nothing else writes it. Lowered code reads it and never sets it.
+// - The block: its own address at ThreadBlockSelfOff (so code that needs
+//   the block's address reads %fs:0 or loads TPIDR_EL0), the scheduler's
+//   ErgoSchedTLS at ThreadBlockSchedOff (sched.ergo's fields, so
+//   steps_remaining is %fs:8 and stack_limit %fs:16: StepsPairAMD64 and
+//   StackCheckAMD64 with tpoff ThreadBlockSchedOff), then the runtime's own
+//   words (actor.c's record pool, the block lists) and the allocator's heap
+//   at ThreadBlockHeapOff. Emitted code may read only self and the
+//   ErgoSchedTLS words; the rest is the runtime's and may move.
+// - Who sets it: objfmt.RuntimeStartX64 (RuntimeStartArm64) calls
+//   ThreadInitSymbol(argc, argv, envp) before main; it points the thread
+//   pointer at the static thread-0 block (arch_prctl ARCH_SET_FS on amd64,
+//   msr TPIDR_EL0 on arm64) and keeps envp for getenv. Every other thread
+//   is started by ergo_thread_start: clone(2) with ThreadCloneFlags and its
+//   tls argument the new thread's block, taken from a pool (blocks are never
+//   unmapped: a block keeps its heap's chunks for the next thread).
+// - Before ThreadInitSymbol runs the thread pointer is 0, so a read of the
+//   block reads below ThreadBlockBound: page zero, which Linux never maps
+//   (vm.mmap_min_addr), so it traps (nativelower's FreeSchedulerLinksAndRuns).
+// - The hosted build leaves the thread pointer to libc: there a
+//   thread-local pointer (ergo_tb_cur) names a pooled block, and the same
+//   accessor (ergo_tb, ERGO_TB_FIELD) reads through it, while the
+//   scheduler's ErgoSchedTLS is a thread-local of its own, ergo_sched_tls
+//   (sched.h's hosted arm), not the block's. ASan and TSan check the
+//   runtime in that form, and on Linux a program whose closure holds an
+//   extern c of libc or of a shared library is linked in it
+//   (docs/spec/interop.md, C interop: extern c, Linking). Its contract:
+//
+// The hosted Linux form (emit's Ctx.hosted; never set by a flag):
+// - The thread pointer (%fs base, TPIDR_EL0) is libc's: no Ergo code
+//   writes it, and C's thread-local storage (errno, malloc's arenas)
+//   lives behind it.
+// - Lowered code reads only the scheduler's two words, steps_remaining
+//   and stack_limit (HostedLinuxSchedStepsOff, HostedLinuxSchedStackLimitOff),
+//   in the runtime's initial-exec thread-local HostedLinuxSchedVarSymbol
+//   (ergo_sched_tls), where the hosted scheduler and its traps keep them.
+//   The thread's block stays the runtime's own: no lowered code reads it.
+// - An initial-exec variable of the executable sits at one offset from the
+//   thread pointer on every thread (the TLS ABI's static block), fixed when
+//   the image is loaded, so nativert's hosted main publishes that offset,
+//   as its first statement and before ThreadInitSymbol, in the word
+//   HostedLinuxSchedSlotSymbol (ergo_linux_sched_offset: &ergo_sched_tls
+//   minus the thread pointer, modulo 2^64; below it on amd64, above it on
+//   arm64), then calls the program's entry, HostedEntrySymbol.
+// - A prologue reads the words as HostedLinuxSlotOf says: the thread
+//   pointer's value (on amd64 the word at %fs:0, which the x86-64 TLS ABI
+//   makes the thread pointer itself) plus the published offset is the
+//   variable's address, and each word is at its field offset there. This
+//   is sched.h's "cmpq %fs:ergo_sched_tls@tpoff+8" with the offset loaded
+//   from the published word in place of the @tpoff relocation.
+// - Where darwin differs: a darwin prologue reaches the same two words
+//   through the block (DarwinThreadBlockSymbol: the TSD slot holds the
+//   block, and the words are at its ThreadBlockSchedOff), because the
+//   darwin runtime is the freestanding sources, whose ErgoSchedTLS is the
+//   block's; the hosted runtime's is its own thread-local.
+// - ergo_thread_start starts every runtime thread with pthread_create, so
+//   C sees a C thread on every thread. A thread C starts itself entering
+//   lowered code is not built here (the callback row).
+
+// ThreadInitSymbol sets thread 0's block; the runtime start calls it.
+let ThreadInitSymbol = "ergo_rt_init"
+
+// DarwinThreadBlockSymbol is the darwin/arm64 name of the byte offset
+// of ergo_tb_slow's pthread TSD slot in libpthread's TSD array:
+// ergo_darwin_tb_offset (compiler/nativert/ergo_os_darwin.c), published
+// by ergo_darwin_tb_init before any emitted code runs. Darwin reserves
+// TPIDR_EL0 (it is 0 on macOS), and TPIDRRO_EL0 & ~7 is that array, so
+// a darwin prologue reads the block as Go's load_g reads g on
+// darwin/arm64 (go 1.27 src/runtime/tls_arm64.s): mrs x16, TPIDRRO_EL0;
+// and x16, x16, #-8; load this offset from the global; add; then load
+// through it. No call, only x16/x17 clobbered.
+let DarwinThreadBlockSymbol = "_ergo_darwin_tb_offset"
+
+// DarwinThreadVarSymbol is the thread-local pointer ergo_tb_slow names
+// the block by on darwin (ergo_os.h's Apple arm): _ergo_tb_cur, whose
+// descriptor dyld initializes over TPIDRRO_EL0 once
+// MH_HAS_TLV_DESCRIPTORS is set. Lowered code does not call through
+// it: the TSD offset above is the prologue's read.
+let DarwinThreadVarSymbol = "_ergo_tb_cur"
+
+// HostedLinuxSchedSlotSymbol is the hosted Linux build's word that
+// holds the byte offset of HostedLinuxSchedVarSymbol from the thread
+// pointer (compiler/nativert/hosted_main.c), published before any emitted
+// code runs.
+let HostedLinuxSchedSlotSymbol = "ergo_linux_sched_offset"
+
+// HostedLinuxSchedVarSymbol is the hosted runtime's initial-exec
+// thread-local ErgoSchedTLS (compiler/nativert/sched.c).
+let HostedLinuxSchedVarSymbol = "ergo_sched_tls"
+
+// HostedLinuxSchedStepsOff is steps_remaining's offset in
+// HostedLinuxSchedVarSymbol: ErgoSchedTLS's own, with no block before it.
+let HostedLinuxSchedStepsOff = SchedTLSStepsOff
+
+// HostedLinuxSchedStackLimitOff is stack_limit's offset in
+// HostedLinuxSchedVarSymbol.
+let HostedLinuxSchedStackLimitOff = SchedTLSStackLimitOff
+
+// HostedEntrySymbol is the C-ABI entry of a hosted program's object:
+// libc's start calls main, nativert's hosted main (hosted_main.c), which
+// publishes HostedLinuxSchedSlotSymbol, calls ThreadInitSymbol and then
+// this, so the program's own entry is not named main.
+let HostedEntrySymbol = "ergo_main"
+
+// HostedLinuxSlotOf is the address of HostedLinuxSchedVarSymbol on a
+// thread whose thread pointer is tp, given the published offset: tp plus
+// the offset, modulo 2^64 (on amd64 the offset is below the thread
+// pointer, so the word is its two's complement).
+func HostedLinuxSlotOf(tp uint64, offset uint64) uint64 { tp + offset }
+
+// HostedLinuxSchedWordsAreReachedThroughTheirTlsSlot: for a thread
+// pointer tp and a static variable at off bytes from it (below tp on
+// amd64, TLS variant II; at or above tp+16 on arm64, variant I), the
+// published offset (off as a word) leads HostedLinuxSlotOf back to the
+// variable on that thread, and two threads' thread pointers to two; the
+// two words are at ErgoSchedTLS's own offsets (SchedLayoutHolds ties
+// those to the C layout), not the block's; the hosted words are named
+// apart from the freestanding and darwin ones and the hosted entry is not
+// libc's main.
+law HostedLinuxSchedWordsAreReachedThroughTheirTlsSlot(tpPage uint32, gap uint16, below bool) {
+	let tp = uint64(tpPage)*uint64(4096) + uint64(1)<<uint64(40)
+	let tp2 = tp + uint64(1)<<uint64(24)
+	let mag = int64(gap)*int64(8) + int64(8)
+	let off = if below { -mag } else { int64(16) + mag - int64(8) }
+	let word = bits.Unsigned64(off)
+	let slot = bits.Unsigned64(int64(tp) + off)
+		HostedLinuxSlotOf(tp, word) == slot && HostedLinuxSlotOf(tp2, word) == bits.Unsigned64(int64(tp2)+off) &&
+		HostedLinuxSlotOf(tp, word) != HostedLinuxSlotOf(tp2, word) &&
+		HostedLinuxSchedStepsOff == SchedTLSStepsOff && HostedLinuxSchedStackLimitOff == SchedTLSStackLimitOff &&
+		HostedLinuxSchedSlotSymbol != DarwinThreadBlockSymbol && HostedLinuxSchedVarSymbol != HostedLinuxSchedSlotSymbol &&
+		HostedLinuxSchedSlotSymbol != ThreadInitSymbol && HostedEntrySymbol != "main" && HostedEntrySymbol != ThreadInitSymbol
+}
+
+// ThreadBlockSelfOff is offsetof(ErgoThreadBlock, self): the block's address.
+let ThreadBlockSelfOff = uint32(0)
+
+// ThreadBlockSchedOff is offsetof(ErgoThreadBlock, sched): the ErgoSchedTLS
+// words (sched.ergo) at this offset from the thread pointer.
+let ThreadBlockSchedOff = uint32(8)
+
+// ThreadBlockHeapOff is offsetof(ErgoThreadBlock, heap): the allocator's
+// per-thread heap, on a cache line of its own.
+let ThreadBlockHeapOff = uint32(64)
+
+// ThreadBlockBound bounds sizeof(ErgoThreadBlock): every field lies in the
+// first page, so a read through a thread pointer of 0 traps.
+let ThreadBlockBound = uint32(4096)
+
+// ThreadCloneFlags are the clone(2) flags of a runtime thread: CLONE_VM,
+// CLONE_FS, CLONE_FILES, CLONE_SIGHAND, CLONE_THREAD, CLONE_SYSVSEM,
+// CLONE_SETTLS (the tls argument is the thread's block), CLONE_PARENT_SETTID
+// and CLONE_CHILD_CLEARTID (the kernel clears the tid word and wakes its
+// futex at the thread's end: the join).
+let ThreadCloneFlags = uint64(4001536)
+
+// ThreadFormHolds checks the block's prefix against the C11 layout ergo_os.h
+// declares (its _Static_asserts check the C side) and the clone flags
+// against their bits.
+law ThreadFormHolds() {
+	let prefix = ComputeStructLayout([]FieldSpec{
+		FieldSpec{Name: "self", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "sched", Size: SchedTLSSize, Align: PtrAlign},
+		FieldSpec{Name: "actor_pool", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "all_next", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "pool_next", Size: PtrSize, Align: PtrAlign},
+	}) catch {
+	case InvalidLayout:
+		return false
+	}
+	let bits = uint64(256) | uint64(512) | uint64(1024) | uint64(2048) | uint64(65536) | uint64(262144) | uint64(524288) | uint64(1048576) | uint64(2097152)
+		prefix.FieldOffsets[0] == ThreadBlockSelfOff && prefix.FieldOffsets[1] == ThreadBlockSchedOff &&
+		prefix.Size <= ThreadBlockHeapOff && ThreadBlockHeapOff%uint32(64) == uint32(0) && ThreadBlockHeapOff < ThreadBlockBound &&
+		ThreadCloneFlags == bits
+}

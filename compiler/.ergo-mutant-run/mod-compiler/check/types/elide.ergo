@@ -1,0 +1,600 @@
+// This file gives a generic record or variant written without its type
+// arguments the type its context fixes (grammar.md, Patterns 6; the one
+// spelling of OPTION-ONE): `Some{Value: 1}` where an Option[int] is
+// expected, and `case Some as s:` or `case Some{Value: s}:` on an
+// Option[int] subject, are Some[int] (the Go checker's elided-argument
+// inference, literal.go and patterns.go).
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import slices
+
+// Elided is the type the bare type name x has where the context's type
+// ctx fixes its arguments: ctx itself when ctx instantiates x, or x's
+// instance when x is a variant of the union ctx instantiates, its
+// arguments the union's that it takes. None when ctx fixes nothing (no
+// instance) or names a union the tables do not describe. An instance at
+// the enclosing function's type parameters fixes them (Some{Value: v}
+// where an Option[E] is expected is Some[E]).
+func Elided(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let mut base = ctx
+	if store.KindOfType(*s, ctx) != store.KInstance {
+		if store.KindOfType(*s, ctx) != store.KOwn && store.KindOfType(*s, ctx) != store.KPointer && store.KindOfType(*s, ctx) != store.KEntry {
+			return option.None
+		}
+		for _ in 0..64 {
+			let k = store.KindOfType(*s, base)
+			if k != store.KOwn && k != store.KPointer && k != store.KEntry {
+				break
+			}
+			let ops = store.OperandsOf(*s, base)
+			if ops.Len() == 0 {
+				return option.None
+			}
+			base = ops[0]
+		}
+	}
+	if store.KindOfType(*s, base) != store.KInstance {
+		return option.None
+	}
+	let o = store.OriginOfType(*s, base)
+	let args = store.OperandsOf(*s, base)
+	match headOf(*s, e, x) {
+	case HForeign as f:
+		let ref = foreignRef(f.At)
+		if ref.Import == o.Import && ref.Decl == o.Decl {
+			return option.Some{Value: base}
+		}
+		if o.Import == uint32(0) {
+			return localMember(s, e, int(o.Decl), ref, args)
+		}
+		if o.Import != uint32(store.ForeignBit) || int(o.Decl) >= e.foreign.Len() {
+			return option.None
+		}
+		// A variant of a foreign generic union takes the union's arguments
+		// its member names (VarArgs: Decision[State, string]'s Done is
+		// Done[string]); a table that records no member's (selfhostcheck's
+		// lists the variants that take the union's parameters in their
+		// order) gives one of the union's arity the union's arguments.
+		let u = e.foreign[int(o.Decl)]
+		if u.Arity != args.Len() {
+			return option.None
+		}
+		let at = slices.Index(u.Variants, f.At)
+		if at < 0 {
+			return option.None
+		}
+		let ps = if u.VarArgs.Len() == u.Variants.Len() { u.VarArgs[at] } else { inOrder(args.Len()) }
+		variantOf(s, ref, args, ps, e.foreign[f.At].Arity)
+	case HLocal as l:
+		let ref = store.XRef{Import: uint32(0), Decl: uint32(dense.Index(l.Decl))}
+		if ref.Import == o.Import && ref.Decl == o.Decl {
+			return option.Some{Value: base}
+		}
+		if o.Import != uint32(0) {
+			return option.None
+		}
+		localVariant(s, e, l, ref, int(o.Decl), args)
+	case HImport as hi:
+		// An import's generic type, where an instance of it is expected;
+		// or a variant of an import's generic union: as for a foreign one,
+		// a variant takes the union's arguments its member names
+		// (case opt.Some{Value: d} against an opt.Opt[T]).
+		if hi.Ref.Import == o.Import && hi.Ref.Decl == o.Decl {
+			return option.Some{Value: base}
+		}
+		if o.Import == uint32(0) {
+			return localMember(s, e, int(o.Decl), hi.Ref, args)
+		}
+		let imp = int(o.Import)
+		if hi.Ref.Import != o.Import || imp < 1 || imp > e.deps.Len() {
+			return option.None
+		}
+		let ds = e.deps[imp-1].Decls
+		let ui = int(o.Decl)
+		let vi = int(hi.Ref.Decl)
+		if ui >= ds.Len() || vi >= ds.Len() {
+			return option.None
+		}
+		let ud = ds[ui]
+		let at = slices.Index(ud.Variants, vi)
+		if ud.Kinds.Len() != args.Len() || at < 0 {
+			return option.None
+		}
+		let ps = if ud.VarArgs.Len() == ud.Variants.Len() { ud.VarArgs[at] } else { inOrder(args.Len()) }
+		variantOf(s, hi.Ref, args, ps, ds[vi].Kinds.Len())
+	case _:
+		option.None
+	}
+}
+
+func elideTestOperandCount(s store.Store, got option.Option[dense.ID[store.TKey]]) int {
+	match got {
+	case option.Some{Value: v}:
+		store.OperandsOf(s, v).Len()
+	case option.None:
+		-1
+	}
+}
+
+func elideTestIs(got option.Option[dense.ID[store.TKey]], want dense.ID[store.TKey]) bool {
+	match got {
+	case option.Some{Value: v}:
+		v == want
+	case option.None:
+		false
+	}
+}
+
+test BareLocalRecordTakesContextArgs {
+	let src = "type Box[T] { V T }\ntype Use Box[int8]\n"
+	let p = syntax.Parse(src)
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let e = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let defs = Defined(p)
+	let ctx = Resolve(&s, e, defs[0].Base)
+	let got = Elided(&s, e, syntax.IndexExprOf(p.Tree, defs[0].Base).X, ctx)
+	assert elideTestIs(got, ctx)
+}
+
+test BareRecordInOpenContextTakesContextArgs {
+	let src = "type Box[T] { V T }\ntype Use Box[E]\n"
+	let p = syntax.Parse(src)
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let e = NewEnv(s, files, p, []string{"E"}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let defs = Defined(p)
+	let ctx = Resolve(&s, e, defs[0].Base)
+	let got = Elided(&s, e, syntax.IndexExprOf(p.Tree, defs[0].Base).X, ctx)
+	assert elideTestIs(got, ctx)
+}
+
+test BareForeignVariantTakesUnionArgs {
+	let src = "type Ctx Option[int]\ntype Use Some\n"
+	let p = syntax.Parse(src)
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let foreign = []Foreign{
+		Foreign{Qual: "-", Name: "Option", Arity: 1, Path: "", Print: "Option", Key: "Option", Variants: []int{1}, VarArgs: [][]int{}},
+		Foreign{Qual: "-", Name: "Some", Arity: 1, Path: "", Print: "Some", Key: "Some", Variants: []int{}, VarArgs: [][]int{}},
+	}
+	let e = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, foreign, []Iface{})
+	let defs = Defined(p)
+	let ctx = Resolve(&s, e, defs[0].Base)
+	let got = Elided(&s, e, defs[1].Base, ctx)
+	assert isSome(got)
+}
+
+test BareLocalVariantTakesOnlyMentionedArgs {
+	let src = "type U[A, B] = VA[A]{x A} | VB[B]{y B}\ntype Use U[int8, string]\ntype UseV VA\n"
+	let p = syntax.Parse(src)
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let e = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let defs = Defined(p)
+	let ctx = Resolve(&s, e, defs[0].Base)
+	let got = Elided(&s, e, defs[1].Base, ctx)
+	assert elideTestOperandCount(s, got) == 1
+}
+
+// ElidedVariantWithSubsetArityResolvesToInstance: a bare variant of a
+// generic union U[S, O] whose member takes fewer of the union's
+// parameters, or takes them out of order (A[O] | B[S], as Decision[S, O]
+// lists Enter[S] and Done[O]), is, where a U[int, string] is expected, the
+// variant's instance at the arguments its member names (A[string] when A
+// takes O), for the package's own union, an Ergo import's and a foreign
+// table's (the prelude's): Stage 0 types Enter{s} against a
+// Decision[State, string] as Enter[State].
+law ElidedVariantWithSubsetArityResolvesToInstance(seed int) {
+	let k = if seed%2 == 0 { 0 } else { 1 }
+	let pn = []string{"S", "O"}
+	let lib = "type U[S, O] = A[\(pn[k])] | B[\(pn[1-k])] | C[S, O] | D\n\ntype A[T] { N T }\n\ntype B[T] { M T }\n\ntype C[S, O] { N S, M O }\n\ntype D { k int }\n"
+	let lp = syntax.Parse(lib)
+	let lfiles = []syntax.Parsed{lp}
+	let ls = bind.Collect("ex/lib", []bind.File{bind.File{Name: "lib.ergo", Parsed: lp}})
+	let li = Interface(ls, lfiles, SolveKinds(ls, lfiles, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	// The foreign table as the prelude's loader writes it: each type of
+	// the package a row, a union's variants and what each takes.
+	let mut foreign = []Foreign{}
+	let mut at = []int{}
+	for d in li.Decls {
+		at = at.Append(if d.Type { foreign.Len() } else { -1 })
+		if d.Type {
+			foreign = foreign.Append(Foreign{Qual: "-", Name: d.Name, Arity: d.Kinds.Len(), Path: "ex/lib", Print: d.Name, Key: "ex/lib." + d.Name, Variants: []int{}, VarArgs: [][]int{}})
+		}
+	}
+	for i, d in li.Decls {
+		if at[i] >= 0 && d.Variants.Len() > 0 {
+			let mut vs = []int{}
+			for v in d.Variants {
+				vs = vs.Append(at[v])
+			}
+			foreign[at[i]] = Foreign{..foreign[at[i]], Variants: vs, VarArgs: KeptParams(d, at)}
+		}
+	}
+	let mut ok = true
+	for c in 0..3 {
+		let src = if c == 0 { lib + "\ntype W = A\n\ntype X = B\n" } else if c == 1 { "import ex/lib\n\ntype W = lib.A\n\ntype X = lib.B\n" } else { "type W = A\n\ntype X = B\n" }
+		let p = syntax.Parse(src)
+		let files = []syntax.Parsed{p}
+		let mut s = bind.Collect("ex/app", []bind.File{bind.File{Name: "app.ergo", Parsed: p}})
+		let deps = if c == 1 { []Iface{li} } else { []Iface{} }
+		let table = if c == 2 { foreign } else { []Foreign{} }
+		let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, table, deps)
+		let refOf = func(name string) store.XRef {
+			if c == 0 {
+				let i = match store.Lookup(s, name) {
+				case option.Some{Value: d}:
+					dense.Index(d)
+				case option.None:
+					-1
+				}
+				store.XRef{Import: uint32(0), Decl: uint32(i)}
+			} else if c == 1 {
+				store.XRef{Import: uint32(1), Decl: uint32(declOf(li, name))}
+			} else {
+				foreignRef(at[declOf(li, name)])
+			}
+		}
+		let args = []dense.ID[store.TKey]{store.TBasic(&s, basicOrdinal("int")), store.TBasic(&s, basicOrdinal("string"))}
+		let ctx = store.TInstance(&s, refOf("U"), args)
+		for j, name in []string{"W", "X"} {
+			let want = store.TInstance(&s, refOf(if j == 0 { "A" } else { "B" }), []dense.ID[store.TKey]{args[if j == 0 { k } else { 1 - k }]})
+			match store.Lookup(s, name) {
+			case option.Some{Value: d}:
+				match aliasTarget(s, d, files) {
+				case option.Some{Value: a}:
+					ok = ok && Elided(&s, env, a.x, ctx) == option.Some{Value: want}
+				case option.None:
+					ok = false
+				}
+			case option.None:
+				ok = false
+			}
+		}
+	}
+	ok
+}
+
+// ElidedResolvesMultiArgImportedAndOwnedContextVariants: Elided unwraps an
+// own, pointer or entry context to the instance beneath it, and a local
+// generic union resolves its multi-argument member and its imported or
+// foreign member.
+func elideWrappedMatches(s mut store.Store, e Env, x dense.ID[syntax.Node], ctx dense.ID[store.TKey], want dense.ID[store.TKey]) bool {
+	let own = store.TOwn(s, ctx)
+	let pointer = store.TPointer(s, ctx)
+	let entry = store.TEntry(s, ctx)
+	Elided(s, e, x, ctx) == option.Some{Value: want} && Elided(s, e, x, own) == option.Some{Value: want} && Elided(s, e, x, pointer) == option.Some{Value: want} && Elided(s, e, x, entry) == option.Some{Value: want}
+}
+
+law ElidedResolvesMultiArgImportedAndOwnedContextVariants(seed int) {
+	let lib = "type U[S, O] = A[S] | C[S, O]\n\ntype A[T] { N T }\n\ntype C[S, O] { N S, M O }\n"
+	let lp = syntax.Parse(lib)
+	let lfiles = []syntax.Parsed{lp}
+	let ls = bind.Collect("ex/lib", []bind.File{bind.File{Name: "lib.ergo", Parsed: lp}})
+	let li = Interface(ls, lfiles, SolveKinds(ls, lfiles, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let mut foreign = []Foreign{}
+	let mut at = []int{}
+	for d in li.Decls {
+		at = at.Append(if d.Type { foreign.Len() } else { -1 })
+		if d.Type {
+			foreign = foreign.Append(Foreign{Qual: "-", Name: d.Name, Arity: d.Kinds.Len(), Path: "ex/lib", Print: d.Name, Key: "ex/lib." + d.Name, Variants: []int{}, VarArgs: [][]int{}})
+		}
+	}
+	for i, d in li.Decls {
+		if at[i] >= 0 && d.Variants.Len() > 0 {
+			let mut vs = []int{}
+			for v in d.Variants {
+				vs = vs.Append(at[v])
+			}
+			foreign[at[i]] = Foreign{..foreign[at[i]], Variants: vs, VarArgs: KeptParams(d, at)}
+		}
+	}
+	let local = "type U[S, O] = A[S] | C[S, O]\ntype A[T] { N T }\ntype C[S, O] { N S, M O }\ntype Res[T] = A[T] | LocalErr{msg string}\ntype Res2[S, O] = C[S, O] | LocalErr{msg string}\ntype W = C\ntype Bx = A\n"
+	let imported = "import ex/lib\n\ntype Res[T] = lib.A[T] | LocalErr{msg string}\ntype Res2[S, O] = lib.C[S, O] | LocalErr{msg string}\ntype W = lib.C\ntype Bx = lib.A\n"
+	let reached = "type Res[T] = A[T] | LocalErr{msg string}\ntype Res2[S, O] = C[S, O] | LocalErr{msg string}\ntype W = C\ntype Bx = A\n"
+	let mut ok = true
+	for c in 0..3 {
+		let src = if c == 0 { local } else if c == 1 { imported } else { reached }
+		let p = syntax.Parse(src)
+		let files = []syntax.Parsed{p}
+		let mut s = bind.Collect("ex/app", []bind.File{bind.File{Name: "app.ergo", Parsed: p}})
+		let deps = if c == 1 { []Iface{li} } else { []Iface{} }
+		let table = if c == 2 { foreign } else { []Foreign{} }
+		let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, table, deps)
+		let refOf = func(name string) store.XRef {
+			if c == 0 {
+				let i = match store.Lookup(s, name) {
+				case option.Some{Value: d}:
+					dense.Index(d)
+				case option.None:
+					-1
+				}
+				store.XRef{Import: uint32(0), Decl: uint32(i)}
+			} else if c == 1 {
+				store.XRef{Import: uint32(1), Decl: uint32(declOf(li, name))}
+			} else {
+				foreignRef(at[declOf(li, name)])
+			}
+		}
+		let localRef = func(name string) store.XRef {
+			let i = match store.Lookup(s, name) {
+			case option.Some{Value: d}:
+				dense.Index(d)
+			case option.None:
+				-1
+			}
+			store.XRef{Import: uint32(0), Decl: uint32(i)}
+		}
+		let xOf = func(name string) option.Option[dense.ID[syntax.Node]] {
+			match store.Lookup(s, name) {
+			case option.Some{Value: d}:
+				match aliasTarget(s, d, files) {
+				case option.Some{Value: a}:
+					option.Some{Value: a.x}
+				case option.None:
+					option.None
+				}
+			case option.None:
+				option.None
+			}
+		}
+		match xOf("Bx") {
+		case option.Some{Value: xB}:
+			match xOf("W") {
+			case option.Some{Value: xW}:
+				let intT = store.TBasic(&s, basicOrdinal("int"))
+				let strT = store.TBasic(&s, basicOrdinal("string"))
+				let wantA = store.TInstance(&s, refOf("A"), []dense.ID[store.TKey]{intT})
+				let wantC = store.TInstance(&s, refOf("C"), []dense.ID[store.TKey]{intT, strT})
+				let ctxRes = store.TInstance(&s, localRef("Res"), []dense.ID[store.TKey]{intT})
+				let ctxRes2 = store.TInstance(&s, localRef("Res2"), []dense.ID[store.TKey]{intT, strT})
+				let ctxU = store.TInstance(&s, refOf("U"), []dense.ID[store.TKey]{intT, strT})
+				ok = ok && elideWrappedMatches(&s, env, xB, ctxRes, wantA)
+				ok = ok && elideWrappedMatches(&s, env, xW, ctxRes2, wantC)
+				ok = ok && elideWrappedMatches(&s, env, xW, ctxU, wantC)
+				ok = ok && elideWrappedMatches(&s, env, xB, wantA, wantA)
+			case option.None:
+				ok = false
+			}
+		case option.None:
+			ok = false
+		}
+	}
+	ok
+}
+
+// variantOf is the instance of the variant ref of arity arity that takes
+// the union's arguments args at the indexes ps; none when it takes none
+// (a variant of no parameters has no instance) or ps names an argument
+// the union does not have.
+func variantOf(s mut store.Store, ref store.XRef, args []dense.ID[store.TKey], ps []int, arity int) option.Option[dense.ID[store.TKey]] {
+	if ps.Len() == 0 || ps.Len() != arity {
+		return option.None
+	}
+	let mut vargs = []dense.ID[store.TKey]{}
+	for i in ps {
+		if i < 0 || i >= args.Len() {
+			return option.None
+		}
+		vargs = vargs.Append(args[i])
+	}
+	option.Some{Value: store.TInstance(s, ref, vargs)}
+}
+
+// inOrder is the indexes of n parameters in their order.
+func inOrder(n int) []int {
+	let mut out = []int{}
+	for i in 0..n {
+		out = out.Append(i)
+	}
+	out
+}
+
+// localUnionDecl is the package's generic union declaration at declaration
+// index union: its file, parameter names and member nodes.
+type localUnionDecl { p syntax.Parsed, params []string, members []dense.ID[syntax.Node] }
+
+func localUnion(s mut store.Store, e Env, union int) option.Option[localUnionDecl] {
+	let d = match store.Lookup(*s, store.DeclText(*s, union)) {
+	case option.Some{Value: d}:
+		d
+	case option.None:
+		return option.None
+	}
+	let row = store.DeclOf(*s, d)
+	if int(row.File) >= e.files.Len() {
+		return option.None
+	}
+	let p = e.files[int(row.File)]
+	let td = match dense.Unpack(parentDecl(p, int(row.Node))) {
+	case option.Some{Value: dn}:
+		match syntax.ViewOf(p.Tree, dn) {
+		case syntax.TypeDecl as td:
+			td
+		case _:
+			return option.None
+		}
+	case option.None:
+		return option.None
+	}
+	let params = match dense.Unpack(td.TypeParams) {
+	case option.Some{Value: tp}:
+		let (names, _) = bracketNames(p, tp)
+		names
+	case option.None:
+		return option.None
+	}
+	let members = match dense.Unpack(td.Spec) {
+	case option.Some{Value: sp}:
+		match syntax.ViewOf(p.Tree, sp) {
+		case syntax.InterfaceType as it:
+			listIDs(p, it.Members)
+		case _:
+			return option.None
+		}
+	case option.None:
+		return option.None
+	}
+	option.Some{Value: localUnionDecl{p: p, params: params, members: members}}
+}
+
+// localMember is the instance of the local generic union whose declaration
+// index is union whose member names ref (an imported or foreign type),
+// instantiated with the union's arguments args.
+func localMember(s mut store.Store, e Env, union int, ref store.XRef, args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let u = match localUnion(s, e, union) {
+	case option.Some{Value: u}:
+		u
+	case option.None:
+		return option.None
+	}
+	if u.params.Len() != args.Len() {
+		return option.None
+	}
+	for m in u.members {
+		match syntax.ViewOf(u.p.Tree, m) {
+		case syntax.VariantSpec:
+			continue
+		case _:
+			let t = Resolve(s, Env{..e, p: u.p, params: u.params}, m)
+			if isInvalid(*s, t) {
+				continue
+			}
+			let k = store.KindOfType(*s, t)
+			if k == store.KInstance {
+				let o = store.OriginOfType(*s, t)
+				if o.Import == ref.Import && o.Decl == ref.Decl {
+					return option.Some{Value: store.TSubst(s, t, args)}
+				}
+			}
+			if k == store.KForeign {
+				let o = foreignRef(store.ArgOf(*s, t))
+				if o.Import == ref.Import && o.Decl == ref.Decl {
+					return option.Some{Value: store.TSubst(s, t, args)}
+				}
+			}
+		}
+	}
+	option.None
+}
+
+// localVariant is the instance of the package's variant l in the package's
+// generic union whose declaration index is union, instantiated with args:
+// an inline variant takes the union's parameters its fields mention, in
+// the union's order (records.go Records); a member written as l[…] is that
+// type with the union's arguments for its parameters.
+func localVariant(s mut store.Store, e Env, l HLocal, ref store.XRef, union int, args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let u = match localUnion(s, e, union) {
+	case option.Some{Value: u}:
+		u
+	case option.None:
+		return option.None
+	}
+	if u.params.Len() != args.Len() {
+		return option.None
+	}
+	let arity = localKinds(e, l.Decl).Len()
+	for m in u.members {
+		match syntax.ViewOf(u.p.Tree, m) {
+		case syntax.VariantSpec as vs:
+			if nameText(u.p, vs.Name) != l.Name {
+				continue
+			}
+			let used = mentioned(u.p, vs.Fields)
+			let mut vargs = []dense.ID[store.TKey]{}
+			for i, n in u.params {
+				if contains(used, n) {
+					vargs = vargs.Append(args[i])
+				}
+			}
+			if vargs.Len() == 0 || vargs.Len() != arity {
+				return option.None
+			}
+			return option.Some{Value: store.TInstance(s, ref, vargs)}
+		case syntax.IndexExpr as ix:
+			if syntax.Len(ix.Indices) == 0 {
+				continue
+			}
+			let t = Resolve(s, Env{..e, p: u.p, params: u.params}, m)
+			if isInvalid(*s, t) {
+				continue
+			}
+			if store.KindOfType(*s, t) == store.KInstance && store.OriginOfType(*s, t) == ref {
+				return option.Some{Value: store.TSubst(s, t, args)}
+			}
+		case _:
+			let t = Resolve(s, Env{..e, p: u.p, params: u.params}, m)
+			if isInvalid(*s, t) {
+				continue
+			}
+			if store.KindOfType(*s, t) == store.KInstance && store.OriginOfType(*s, t) == ref {
+				return option.Some{Value: store.TSubst(s, t, args)}
+			}
+			if store.KindOfType(*s, t) == store.KNamed && t == store.TNamed(s, l.Decl) {
+				return option.Some{Value: store.TSubst(s, t, args)}
+			}
+		}
+	}
+	option.None
+}
+
+// Bare is a generic type named without its type arguments: its
+// declaration and, per type parameter, whether it is a row parameter.
+type Bare { Ref store.XRef, Rows []bool }
+
+// BareOf is the generic type the name x names, or none when x names no
+// generic type of the package or of an import.
+func BareOf(s store.Store, e Env, x dense.ID[syntax.Node]) option.Option[Bare] {
+	let (ref, kinds, arity) = match headOf(s, e, x) {
+	case HLocal as l:
+		let ks = localKinds(e, l.Decl)
+		(store.XRef{Import: uint32(0), Decl: uint32(dense.Index(l.Decl))}, ks, ks.Len())
+	case HImport as hi:
+		let ks = importDecl(e.deps, hi.Ref).Kinds
+		(hi.Ref, ks, ks.Len())
+	case HForeign as f:
+		(foreignRef(f.At), extKinds(e, f.Text), e.foreign[f.At].Arity)
+	case _:
+		return option.None
+	}
+	if arity == 0 {
+		return option.None
+	}
+	let mut rows = []bool{}
+	for i in 0..arity {
+		let k = if i < kinds.Len() { kinds[i] } else { kindType }
+		rows = rows.Append(k == kindErrors || k == kindUses)
+	}
+	option.Some{Value: Bare{Ref: ref, Rows: rows}}
+}
+
+// TypeParamNames is the names of the type parameters of the type tname
+// that files declare, none when it declares no generic type of the name.
+func TypeParamNames(files []syntax.Parsed, tname string) []string {
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			if nameText(p, td.Name) != tname {
+				continue
+			}
+			match dense.Unpack(td.TypeParams) {
+			case option.Some{Value: tp}:
+				return BracketNames(p, tp)
+			case option.None:
+				return []string{}
+			}
+		}
+	}
+	[]string{}
+}

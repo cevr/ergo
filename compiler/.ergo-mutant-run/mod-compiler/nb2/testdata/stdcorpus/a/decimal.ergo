@@ -1,0 +1,98 @@
+// decimal: std/decimal's exact 128-bit coefficient arithmetic: Parse and
+// Text at every scale, Add, Sub, Mul, Cmp, Equal, Neg, Abs, Div and Round
+// at each mode, and the Malformed, Overflow and DivideByZero failures.
+import decimal
+
+func dout(d decimal.Decimal) string { "\(decimal.Text(d)):\(decimal.Scale(d)):\(decimal.Sign(d))" }
+
+func d(s string) decimal.Decimal {
+	decimal.Parse(s) catch {
+	case decimal.Malformed:
+		decimal.Zero()
+	case decimal.Overflow:
+		decimal.Zero()
+	}
+}
+
+func parseD(s string) string {
+	let dv = decimal.Parse(s) catch {
+	case decimal.Malformed as m:
+		return "bad:\(m.At)"
+	case decimal.Overflow:
+		return "over"
+	}
+	"ok:" + dout(dv) + ":" + if decimal.Text(dv) == s { "rt" } else { "norm" }
+}
+
+func bin(op int, a string, b string) string {
+	let r = match op {
+	case 0:
+		decimal.Add(d(a), d(b)) catch { case decimal.Overflow: return "over" }
+	case 1:
+		decimal.Sub(d(a), d(b)) catch { case decimal.Overflow: return "over" }
+	case _:
+		decimal.Mul(d(a), d(b)) catch { case decimal.Overflow: return "over" }
+	}
+	dout(r)
+}
+
+func div(a string, b string, scale int, mode decimal.RoundingMode) string {
+	let r = decimal.Div(d(a), d(b), scale, mode) catch {
+	case decimal.DivideByZero:
+		return "divzero"
+	case decimal.Overflow:
+		return "over"
+	}
+	dout(r)
+}
+
+func roundOut(dv decimal.Decimal, scale int, mode decimal.RoundingMode) string {
+	let r = decimal.Round(dv, scale, mode) catch { case decimal.Overflow: return "over" }
+	dout(r)
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	for s in []string{"12.50", "-0.001", "0", "-0", "00", "1.", ".5", "1e3", "-", "", "1.2.3", "123456789012345678901234567890123456789", "99999999999999999999999999999999999999", "0.00000000000000000000000000000000000001", "0.000000000000000000000000000000000000001"} {
+		out = out + "p:" + parseD(s) + "\n"
+	}
+	let ops = []string{
+		bin(0, "1.5", "2.25"), bin(0, "-1.5", "2.25"), bin(0, "1.5", "-2.25"), bin(0, "-1.5", "-2.25"),
+		bin(0, "99999999999999999999999999999999999999", "1"), bin(0, "1.5", "2.50"),
+		bin(1, "1.5", "2.25"), bin(1, "1.5", "-2.25"),
+		bin(2, "2", "3"), bin(2, "-2.5", "4"), bin(2, "999999999999999999", "999999999999999999"),
+		bin(2, "999999999999999999", "99999999999999999999999999999999999999"),
+	}
+	for s in ops {
+		out = out + "b:" + s + "\n"
+	}
+	let cmps = []string{"1.5", "1.50", "-1.5", "1.51", "0", "-0.00"}
+	for a in cmps {
+		let mut row = "c:" + a
+		for b in cmps {
+			row = row + ":\(decimal.Cmp(d(a), d(b)))" + if decimal.Equal(d(a), d(b)) { "=" } else { "!" }
+		}
+		out = out + row + "\n"
+	}
+	let modes = []decimal.RoundingMode{decimal.HalfUp, decimal.HalfEven, decimal.Down, decimal.Up, decimal.Floor, decimal.Ceil}
+	for v in []string{"2.5", "-2.5", "1.25", "-1.25", "1.15", "-0.5", "99.95", "0.049"} {
+		let mut row = "r:" + v
+		for mode in modes {
+			row = row + ":" + roundOut(d(v), 1, mode) + ":" + roundOut(d(v), 0, mode)
+		}
+		out = out + row + "\n"
+	}
+	let divs = []string{
+		div("1", "8", 2, decimal.HalfEven), div("1", "8", 2, decimal.HalfUp), div("1", "3", 5, decimal.HalfEven),
+		div("-1", "8", 2, decimal.HalfUp), div("2", "3", 0, decimal.Down), div("2", "3", 0, decimal.Up),
+		div("-2", "3", 0, decimal.Floor), div("-2", "3", 0, decimal.Ceil), div("1", "0", 2, decimal.Down),
+		div("10", "4", 1, decimal.HalfEven), div("1", "7", 8, decimal.HalfEven),
+	}
+	for s in divs {
+		out = out + "d:" + s + "\n"
+	}
+	let n = decimal.New(1250, 2) catch { case decimal.Overflow: return "new-failed" }
+	let z = decimal.New(1, 39) catch { case decimal.Overflow: decimal.FromInt(-7) }
+	out = out + "z:" + dout(decimal.Zero()) + ":" + dout(decimal.FromInt(-42)) + ":" + dout(decimal.Neg(decimal.FromInt(-42))) + ":" + dout(decimal.Abs(decimal.FromInt(-42))) + ":" + "\(decimal.MaxScale())" + ":" + dout(n) + ":" + dout(z)
+	"\(argc):" + out
+}

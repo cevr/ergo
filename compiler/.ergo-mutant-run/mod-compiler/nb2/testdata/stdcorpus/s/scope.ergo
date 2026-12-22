@@ -1,0 +1,59 @@
+// scope: std/scope's OnExit on the native route. An exit action runs when
+// the innermost enclosing function returns, last registered first, on the
+// failure path too, and reads its variables then.
+import scope
+
+func order() string {
+	let mut s = ""
+	let f = func() {
+		scope.OnExit() { s = s + "a" }
+		scope.OnExit() { s = s + "b" }
+	}
+	f()
+	s
+}
+
+func nested() string {
+	let mut s = ""
+	let outer = func() {
+		scope.OnExit() { s = s + "O" }
+		let inner = func() {
+			scope.OnExit() { s = s + "i" }
+			s = s + "x"
+		}
+		inner()
+		s = s + "y"
+	}
+	outer()
+	s
+}
+
+func many(n int) string {
+	let mut s = ""
+	let f = func() {
+		for i in 0..n {
+			scope.OnExit() { s = s + "\(i)" }
+		}
+	}
+	f()
+	s
+}
+
+type boom {}
+
+func onFail() string {
+	let mut s = ""
+	let f = func() string fails boom {
+		scope.OnExit() { s = s + "E" }
+		fail boom
+	}
+	let got = f() catch {
+	case boom:
+		"boom"
+	}
+	s + ":" + got
+}
+
+func Main(argc int) string {
+	"\(order())|\(nested())|\(many(4))|\(onFail())|\(argc)"
+}

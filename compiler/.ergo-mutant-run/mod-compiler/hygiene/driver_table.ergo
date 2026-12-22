@@ -1,0 +1,444 @@
+// DriverTableFindings is the Ergo twin of DriverTableIsWorks
+// (internal/residue/driver_table.go): the three texts that carry
+// this repository's merge-driver table --- modules/work/classes'
+// ClassNames, work's DriverSettings in merge.ergo and the driver
+// table in the header of .gitattributes --- must name the same
+// classes in the same order with the same settings, and every
+// merge=ergo-CLASS attribute in .gitattributes must name a class
+// work merges. Each finding is the exact text the Go rule prints;
+// a Go Fatalf is the last finding, after any finding already made,
+// and stops the scan there.
+//
+// std/regex exposes no submatch matcher, so the Go patterns are
+// matched by hand over lines and bytes here, in Go's order: the
+// ClassNames declaration of classes.ergo, the class loop of the
+// .gitattributes header, the name and driver settings of both
+// DriverSettings and the header, then every pattern line of
+// .gitattributes. The placeholders pass through their Go
+// replacements: the merge placeholder (a backslash, then (c))
+// and the header placeholder $c both become CLASS, and the
+// settings are compared name first, then driver (the Go map
+// range has no order, and the patterns admit no other key).
+
+import slices
+import strconv
+import strings
+
+// driverTableQuote is the double-quote byte as text.
+let driverTableQuote = "\""
+
+// driverTableBackslash is the backslash byte as text: with (c) it
+// is work's class placeholder in DriverSettings.
+let driverTableBackslash = "\\"
+
+// DriverTableFindings returns the findings of the driver-table
+// rule for the three source texts, in Go's order.
+func DriverTableFindings(classesSrc string, mergeSrc string, attrs string) []string {
+	let (work, foundClasses) = driverTableWorkClasses(classesSrc)
+	if !foundClasses {
+		return []string{"modules/work/classes/classes.ergo declares no `let ClassNames = []string{...}`"}
+	}
+	let (header, foundHeader) = driverTableHeaderClasses(attrs)
+	if !foundHeader {
+		return []string{".gitattributes has no `#   for c in CLASSES; do` line in its driver table"}
+	}
+	let mut out = []string{}
+	if !slices.Equal(header, work) {
+		out = out.Append(".gitattributes's driver table names the classes " + driverTableFmtSlice(header) + ", work's classes.ClassNames " + driverTableFmtSlice(work) + ": make the header's loop name work's")
+	}
+	let (wantName, hasWantName) = driverTableMergeValue(mergeSrc, "name")
+	let (wantDriver, hasWantDriver) = driverTableMergeValue(mergeSrc, "driver")
+	let mut wantCount = 0
+	if hasWantName {
+		wantCount = wantCount + 1
+	}
+	if hasWantDriver {
+		wantCount = wantCount + 1
+	}
+	if wantCount != 2 {
+		return out.Append("merge.ergo's DriverSettings gives \(wantCount) ergo-CLASS settings, want name and driver: " + driverTableFmtSettings(wantName, wantDriver, hasWantName, hasWantDriver))
+	}
+	let (gotName, hasGotName) = driverTableAttrsValue(attrs, "name")
+	let (gotDriver, hasGotDriver) = driverTableAttrsValue(attrs, "driver")
+	let mut gotNameValue = ""
+	if hasGotName {
+		gotNameValue = gotName
+	}
+	let mut gotDriverValue = ""
+	if hasGotDriver {
+		gotDriverValue = gotDriver
+	}
+	if gotNameValue != wantName {
+		out = out.Append(".gitattributes's driver table sets merge.ergo-$c.name to " + strconv.Quote(gotNameValue) + ", work's DriverSettings to " + strconv.Quote(wantName))
+	}
+	if gotDriverValue != wantDriver {
+		out = out.Append(".gitattributes's driver table sets merge.ergo-$c.driver to " + strconv.Quote(gotDriverValue) + ", work's DriverSettings to " + strconv.Quote(wantDriver))
+	}
+	for line in strings.Split(attrs, "\n") {
+		let (cls, isDriver) = driverTablePatternClass(line)
+		if isDriver && !slices.Contains(work, cls) {
+			out = out.Append(".gitattributes gives a file merge=ergo-" + cls + ", a class work merge-file does not have (" + driverTableFmtSlice(work) + ")")
+		}
+	}
+	out
+}
+
+// driverTableFmtSlice formats xs as Go's %v formats a []string.
+func driverTableFmtSlice(xs []string) string {
+	"[" + strings.Join(xs, " ") + "]"
+}
+
+// driverTableFmtSettings formats the settings Go's Fatalf prints
+// with %v: a map, its keys in sorted order, driver before name.
+func driverTableFmtSettings(nameValue string, driverValue string, hasName bool, hasDriver bool) string {
+	let mut parts = []string{}
+	if hasDriver {
+		parts = parts.Append("driver:" + driverValue)
+	}
+	if hasName {
+		parts = parts.Append("name:" + nameValue)
+	}
+	"map[" + strings.Join(parts, " ") + "]"
+}
+
+// driverTableWorkClasses reads the class names of the first
+// let ClassNames = []string{...} declaration at a line start of
+// classesSrc, up to its closing brace: the comma-separated fields
+// of the brace body, trimmed of space and quotes, skipping empty
+// fields, as Go reads them. The second result is false when no
+// such declaration stands in the text.
+func driverTableWorkClasses(classesSrc string) ([]string, bool) {
+	let prefix = "let ClassNames = []string{"
+	let n = classesSrc.Len()
+	for i in 0..n {
+		if i > 0 && classesSrc[i-1] != byte(10) {
+			continue
+		}
+		if !strings.HasPrefix(classesSrc[i:], prefix) {
+			continue
+		}
+		let start = i + prefix.Len()
+		let mut end = start
+		for end < n && classesSrc[end] != byte(125) {
+			end = end + 1
+		}
+		if end >= n {
+			return ([]string{}, false)
+		}
+		let mut work = []string{}
+		for field in strings.Split(classesSrc[start:end], ",") {
+			let s = strings.TrimRight(strings.TrimLeft(strings.TrimSpace(field), driverTableQuote), driverTableQuote)
+			if s != "" {
+				work = work.Append(s)
+			}
+		}
+		return (work, true)
+	}
+	([]string{}, false)
+}
+
+// driverTableHeaderClasses reads the classes of the first
+// for-c-in header line of attrs.
+func driverTableHeaderClasses(attrs string) ([]string, bool) {
+	for line in strings.Split(attrs, "\n") {
+		let (classes, ok) = driverTableHeaderLine(line)
+		if ok {
+			return (classes, true)
+		}
+	}
+	([]string{}, false)
+}
+
+// driverTableHeaderLine reads one header line of .gitattributes:
+// '#', whitespace, then for c in, the classes (lowercase letters
+// and spaces, at least one), then ; do at the end of the line.
+func driverTableHeaderLine(line string) ([]string, bool) {
+	let n = line.Len()
+	if n == 0 || line[0] != byte(35) {
+		return ([]string{}, false)
+	}
+	let mut i = 1
+	let spacesStart = i
+	for i < n && isSpaceByte(line[i]) {
+		i = i + 1
+	}
+	if i == spacesStart || !strings.HasPrefix(line[i:], "for c in ") {
+		return ([]string{}, false)
+	}
+	i = i + "for c in ".Len()
+	let captureStart = i
+	for i < n && ((line[i] >= byte(97) && line[i] <= byte(122)) || line[i] == byte(32)) {
+		i = i + 1
+	}
+	if i == captureStart || i+4 != n || !strings.HasPrefix(line[i:], "; do") {
+		return ([]string{}, false)
+	}
+	(strings.Fields(line[captureStart:i]), true)
+}
+
+// driverTableMergeValue reads work's setting key (name or driver)
+// from mergeSrc: the last "merge.ergo-<placeholder>.key", "value"
+// pair, its value with the placeholder replaced by CLASS. The
+// second result is false when no such pair stands in the text.
+func driverTableMergeValue(mergeSrc string, key string) (string, bool) {
+	let prefix = driverTableQuote + "merge.ergo-" + driverTableBackslash + "(c)." + key + driverTableQuote + ", " + driverTableQuote
+	let placeholder = driverTableBackslash + "(c)"
+	let n = mergeSrc.Len()
+	let mut value = ""
+	let mut found = false
+	let mut i = 0
+	for i < n {
+		if strings.HasPrefix(mergeSrc[i:], prefix) {
+			let start = i + prefix.Len()
+			let mut end = start
+			for end < n && mergeSrc[end] != byte(34) {
+				end = end + 1
+			}
+			if end < n {
+				value = strings.ReplaceAll(mergeSrc[start:end], placeholder, "CLASS")
+				found = true
+				i = end + 1
+				continue
+			}
+		}
+		i = i + 1
+	}
+	(value, found)
+}
+
+// driverTableAttrsValue reads the header's setting key (name or
+// driver) from attrs: the last git config line of the header loop
+// for that key, its value with $c replaced by CLASS.
+func driverTableAttrsValue(attrs string, key string) (string, bool) {
+	let mut value = ""
+	let mut found = false
+	for line in strings.Split(attrs, "\n") {
+		let (lineValue, ok) = driverTableAttrsLine(line, key)
+		if ok {
+			value = lineValue
+			found = true
+		}
+	}
+	(value, found)
+}
+
+// driverTableAttrsLine reads one header settings line: '#',
+// whitespace, git config merge.ergo-$c.key, a space, the quoted
+// value and nothing after its closing quote.
+func driverTableAttrsLine(line string, key string) (string, bool) {
+	let n = line.Len()
+	if n == 0 || line[0] != byte(35) {
+		return ("", false)
+	}
+	let mut i = 1
+	let spacesStart = i
+	for i < n && isSpaceByte(line[i]) {
+		i = i + 1
+	}
+	if i == spacesStart {
+		return ("", false)
+	}
+	let prefix = "git config merge.ergo-$c." + key + " " + driverTableQuote
+	if !strings.HasPrefix(line[i:], prefix) {
+		return ("", false)
+	}
+	let start = i + prefix.Len()
+	let mut end = start
+	for end < n && line[end] != byte(34) {
+		end = end + 1
+	}
+	if end+1 != n {
+		return ("", false)
+	}
+	(strings.ReplaceAll(line[start:end], "$c", "CLASS"), true)
+}
+
+// driverTablePatternClass reads the class of one pattern line of
+// .gitattributes: the line is no comment and starts with no
+// whitespace, its first token is followed by whitespace, and
+// later on the line stands a word-bounded merge=ergo-CLASS whose
+// class ends at a word boundary---the last such class on the
+// line, as Go's greedy pattern takes it. The second result is
+// false when the line gives no merge driver.
+func driverTablePatternClass(line string) (string, bool) {
+	let n = line.Len()
+	if n == 0 || line[0] == byte(35) || isSpaceByte(line[0]) {
+		return ("", false)
+	}
+	let mut i = 1
+	for i < n && !isSpaceByte(line[i]) {
+		i = i + 1
+	}
+	if i >= n {
+		return ("", false)
+	}
+	let marker = "merge=ergo-"
+	let mut cls = ""
+	let mut found = false
+	let mut p = i
+	for p < n {
+		if strings.HasPrefix(line[p:], marker) && !isWordByte(line[p-1]) {
+			let start = p + marker.Len()
+			let mut end = start
+			for end < n && line[end] >= byte(97) && line[end] <= byte(122) {
+				end = end + 1
+			}
+			if end > start && (end >= n || !isWordByte(line[end])) {
+				cls = line[start:end]
+				found = true
+				p = end
+				continue
+			}
+		}
+		p = p + 1
+	}
+	(cls, found)
+}
+
+// driverTableStep advances a seeded stream by one draw.
+func driverTableStep(state mut uint64) uint64 {
+	let mul uint64 = 6364136223846793005
+	let add uint64 = 1442695040888963407
+	*state = (*state * mul) + add
+	*state
+}
+
+// driverTableDraw draws a number in 0..n-1 from the seeded stream.
+func driverTableDraw(state mut uint64, n uint64) int {
+	int((driverTableStep(state) >> 16) % n)
+}
+
+// driverTableSeededClasses draws a seeded permutation of the
+// classes cases, externs, laws, mutants and tsv, and takes a
+// seeded nonempty prefix of it as the work classes of the case.
+func driverTableSeededClasses(seed uint64) []string {
+	let mix uint64 = 11400714819323198485
+	let mut rng = seed ^ mix
+	if rng == uint64(0) {
+		rng = uint64(1)
+	}
+	let mut pool = slices.Clone([]string{"cases", "externs", "laws", "mutants", "tsv"})
+	let mut i = pool.Len() - 1
+	for i > 0 {
+		let j = driverTableDraw(&rng, uint64(i+1))
+		let tmp = pool[i]
+		pool[i] = pool[j]
+		pool[j] = tmp
+		i = i - 1
+	}
+	let count = 1 + driverTableDraw(&rng, uint64(5))
+	slices.Clone(pool[:count])
+}
+
+// driverTableClassesSrc writes the classes.ergo text declaring
+// work, in the shape modules/work/classes writes it.
+func driverTableClassesSrc(work []string) string {
+	let mut quoted = []string{}
+	for c in work {
+		quoted = quoted.Append(driverTableQuote + c + driverTableQuote)
+	}
+	"let ClassNames = []string{" + strings.Join(quoted, ", ") + "}\n"
+}
+
+// driverTableMergeSrc writes work's DriverSettings pairs for the
+// name and the driver, with the class placeholder standing in
+// both keys and values.
+func driverTableMergeSrc() string {
+	let ph = driverTableBackslash + "(c)"
+	let q = driverTableQuote
+	let mut out = q + "merge.ergo-" + ph + ".name" + q + ", " + q + "work merge-file " + ph + q + "\n"
+	out = out + q + "merge.ergo-" + ph + ".driver" + q + ", " + q + "work merge-file -path %P " + ph + " %O %A %B >&2" + q + "\n"
+	out
+}
+
+// driverTableAttrsBody writes the .gitattributes lines after the
+// header loop: the two settings lines with the given values, one
+// pattern line naming work's first class, and the extra lines.
+func driverTableAttrsBody(work []string, nameValue string, driverValue string, extra string) string {
+	let q = driverTableQuote
+	let mut out = "#   git config merge.ergo-$c.name " + q + nameValue + q + "\n"
+	out = out + "#   git config merge.ergo-$c.driver " + q + driverValue + q + "\n"
+	if work.Len() > 0 {
+		out = out + "planted.txt merge=ergo-" + work[0] + "\n"
+	}
+	out = out + extra
+	out
+}
+
+// driverTableAttrs writes a whole .gitattributes text: the header
+// loop naming header, then the body lines.
+func driverTableAttrs(work []string, header []string, nameValue string, driverValue string, extra string) string {
+	"#   for c in " + strings.Join(header, " ") + "; do\n" + driverTableAttrsBody(work, nameValue, driverValue, extra)
+}
+
+// driverTableSwappedHead swaps the first two classes of work, or
+// names a rogue class when work holds fewer than two.
+func driverTableSwappedHead(work []string) []string {
+	if work.Len() < 2 {
+		return []string{"rogue"}
+	}
+	let mut out = slices.Clone(work)
+	let tmp = out[0]
+	out[0] = out[1]
+	out[1] = tmp
+	out
+}
+
+// driverTableCase builds one seeded case of the law: the valid
+// triple of work, perturbed by kind, with the findings the rule
+// must return for it. Kinds: 0 clean; 1 the header loop names
+// other classes; 2 the header's name setting drifted; 3 its
+// driver setting drifted; 4 a pattern line names an unknown
+// class; 5 a comment names an unknown class; 6 classes.ergo
+// declares no ClassNames; 7 .gitattributes has no header loop.
+func driverTableCase(work []string, kind int) (string, string, string, []string) {
+	let nameValue = "work merge-file $c"
+	let driverValue = "work merge-file -path %P $c %O %A %B >&2"
+	let mut classesSrc = driverTableClassesSrc(work)
+	let mut attrs = driverTableAttrs(work, work, nameValue, driverValue, "")
+	let mut want = []string{}
+	if kind == 1 {
+		let header = driverTableSwappedHead(work)
+		attrs = driverTableAttrs(work, header, nameValue, driverValue, "")
+		want = []string{".gitattributes's driver table names the classes " + driverTableFmtSlice(header) + ", work's classes.ClassNames " + driverTableFmtSlice(work) + ": make the header's loop name work's"}
+	} else if kind == 2 {
+		attrs = driverTableAttrs(work, work, "renamed $c", driverValue, "")
+		want = []string{".gitattributes's driver table sets merge.ergo-$c.name to " + strconv.Quote("renamed CLASS") + ", work's DriverSettings to " + strconv.Quote("work merge-file CLASS")}
+	} else if kind == 3 {
+		attrs = driverTableAttrs(work, work, nameValue, driverValue+" --drift", "")
+		want = []string{".gitattributes's driver table sets merge.ergo-$c.driver to " + strconv.Quote("work merge-file -path %P CLASS %O %A %B >&2 --drift") + ", work's DriverSettings to " + strconv.Quote("work merge-file -path %P CLASS %O %A %B >&2")}
+	} else if kind == 4 {
+		attrs = driverTableAttrs(work, work, nameValue, driverValue, "planted-rogue.txt merge=ergo-rogue\n")
+		want = []string{".gitattributes gives a file merge=ergo-rogue, a class work merge-file does not have (" + driverTableFmtSlice(work) + ")"}
+	} else if kind == 5 {
+		attrs = driverTableAttrs(work, work, nameValue, driverValue, "# merge=ergo-rogue\n")
+	} else if kind == 6 {
+		classesSrc = "let OtherNames = []string{}\n"
+		want = []string{"modules/work/classes/classes.ergo declares no `let ClassNames = []string{...}`"}
+	} else if kind == 7 {
+		attrs = driverTableAttrsBody(work, nameValue, driverValue, "")
+		want = []string{".gitattributes has no `#   for c in CLASSES; do` line in its driver table"}
+	}
+	(classesSrc, driverTableMergeSrc(), attrs, want)
+}
+
+// DriverTableMatchesWorkClasses: on a seeded subset and
+// permutation of the classes cases, externs, laws, mutants and
+// tsv, DriverTableFindings returns exactly the findings of the
+// perturbation planted in the triple---none when clean or when
+// only a comment names a rogue class, the class-order finding
+// when the header loop is swapped, the drifted setting's finding
+// when its template drifted, the unknown class's finding for a
+// rogue pattern line, and the single fatal finding when the
+// ClassNames declaration or the header loop is missing.
+law DriverTableMatchesWorkClasses(seed uint64) {
+	let work = driverTableSeededClasses(seed)
+	let mut ok = true
+	for kind in 0..8 {
+		let (classesSrc, mergeSrc, attrs, want) = driverTableCase(work, kind)
+		if !slices.Equal(DriverTableFindings(classesSrc, mergeSrc, attrs), want) {
+			ok = false
+		}
+	}
+	ok
+}

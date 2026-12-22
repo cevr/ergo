@@ -1,0 +1,153 @@
+import compiler/objfmt
+
+// BadTable is the typed refusal of a reader: Table names the table
+// (.debug_line, .eh_frame, .ergo_obs, the image), Reason what is wrong and
+// Offset where.
+type BadTable {
+	Table  string,
+	Reason string,
+	Offset uint32,
+}
+
+func bad(table string, reason string, at int) BadTable {
+	BadTable{Table: table, Reason: reason, Offset: uint32(at)}
+}
+
+func putULEB(w mut objfmt.Buf, v uint64) {
+	let mut x = v
+	for {
+		let b = uint32(x & uint64(0x7f))
+		x = x >> uint64(7)
+		if x == uint64(0) {
+			objfmt.U8(w, b)
+			return
+		}
+		objfmt.U8(w, b|uint32(0x80))
+	}
+}
+
+func putSLEB(w mut objfmt.Buf, v int) {
+	let mut x = v
+	for {
+		let b = uint32(x & 0x7f)
+		x = x >> 7
+		let signSet = (b & uint32(0x40)) != uint32(0)
+		if (x == 0 && !signSet) || (x == -1 && signSet) {
+			objfmt.U8(w, b)
+			return
+		}
+		objfmt.U8(w, b|uint32(0x80))
+	}
+}
+
+// cursor reads a table: at is the offset, table the name a refusal gives.
+type cursor {
+	data  []byte,
+	at    int,
+	table string,
+}
+
+func newCursor(data []byte, at int, table string) cursor {
+	cursor{data: data, at: at, table: table}
+}
+
+func u8(c mut cursor) uint32 fails BadTable {
+	if c.at >= c.data.Len() {
+		return bad(c.table, "truncated", c.at)
+	}
+	let v = uint32(c.data[c.at])
+	c.at = c.at + 1
+	v
+}
+
+func u16(c mut cursor) uint32 fails BadTable {
+	let lo = try u8(c)
+	let hi = try u8(c)
+	lo | (hi << uint32(8))
+}
+
+func u32(c mut cursor) uint32 fails BadTable {
+	let lo = try u16(c)
+	let hi = try u16(c)
+	lo | (hi << uint32(16))
+}
+
+func u64(c mut cursor) uint64 fails BadTable {
+	let lo = try u32(c)
+	let hi = try u32(c)
+	uint64(lo) | (uint64(hi) << uint64(32))
+}
+
+func uleb(c mut cursor) uint64 fails BadTable {
+	let mut v = uint64(0)
+	let mut shift = uint64(0)
+	for {
+		if shift > uint64(63) {
+			return bad(c.table, "LEB128 longer than 64 bits", c.at)
+		}
+		let b = try u8(c)
+		v = v | (uint64(b&uint32(0x7f)) << shift)
+		shift = shift + uint64(7)
+		if (b & uint32(0x80)) == uint32(0) {
+			return v
+		}
+	}
+}
+
+func sleb(c mut cursor) int fails BadTable {
+	let mut v = 0
+	let mut shift = 0
+	for {
+		if shift > 63 {
+			return bad(c.table, "LEB128 longer than 64 bits", c.at)
+		}
+		let b = try u8(c)
+		v = v | (int(b&uint32(0x7f)) << shift)
+		shift = shift + 7
+		if (b & uint32(0x80)) == uint32(0) {
+			if shift < 64 && (b&uint32(0x40)) != uint32(0) {
+				v = v | (-1 << shift)
+			}
+			return v
+		}
+	}
+}
+
+func cstr(c mut cursor) string fails BadTable {
+	let start = c.at
+	for c.at < c.data.Len() {
+		if c.data[c.at] == byte(0) {
+			let s = c.data[start:c.at].Text()
+			c.at = c.at + 1
+			return s
+		}
+		c.at = c.at + 1
+	}
+	bad(c.table, "string without NUL", start)
+}
+
+func bytesAt(c mut cursor, n int) []byte fails BadTable {
+	if n < 0 || c.at+n > c.data.Len() {
+		return bad(c.table, "truncated", c.at)
+	}
+	let out = c.data[c.at : c.at+n].Clone()
+	c.at = c.at + n
+	out
+}
+
+// LebRoundTrips: an unsigned and a signed LEB128 read back the value written.
+law LebRoundTrips(u uint64, s int) {
+	let mut w = objfmt.NewBuf()
+	putULEB(&w, u)
+	putSLEB(&w, s)
+	let mut c = newCursor(objfmt.Bytes(w), 0, "leb")
+	let gu = uleb(&c) catch {
+	case BadTable:
+		return false
+	}
+	let gs = sleb(&c) catch {
+	case BadTable:
+		return false
+	}
+	gu == u && gs == s && c.at == c.data.Len()
+}

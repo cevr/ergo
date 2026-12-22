@@ -1,0 +1,41 @@
+// boxlong20k: boxlong's list at 20,000 cells, built in a loop, walked and
+// dropped twice: the size the agreement list affords on the interpreter
+// (1.6M steps), where a build or walk that copies the chain shows as a
+// quadratic cost (FOUND 4). boxlong keeps 1,000,000 cells for the native
+// drop depth.
+type List = Nil | Cons{head int, tail List}
+
+type Nil {}
+
+func build(n int) List {
+	let mut l List = Nil
+	for i in 0..n {
+		l = Cons{head: i, tail: l}
+	}
+	l
+}
+
+func walk(l0 List) int {
+	let mut l = l0
+	let mut s = 0
+	for {
+		match l {
+		case Nil:
+			return s
+		case Cons as c:
+			s = (s + c.head) % 1000003
+			l = c.tail
+		}
+	}
+}
+
+func once(n int) int {
+	let l = build(n)
+	walk(l)
+}
+
+func Main(argc int) string {
+	let a = once(20000 * argc)
+	let b = once(20000 * argc)
+	"\(a) \(b)\n"
+}

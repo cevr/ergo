@@ -1,0 +1,17 @@
+// stage0opt CELL: a value provider that converts to its sealed operation
+// type moves into a cell; each operation on it takes the cell's field, and
+// the provider's proved laws rewrite a window on it (lower/cells.go).
+type Base { Get(k int) int }
+
+type Mem { n int } implements Base
+
+func Get(m Mem, k int) int { m.n + k }
+
+func viaBase(k int) string needs Base { "\(Base.Get(k))" }
+
+func Main(argc int) string {
+	with context { Base: Mem{7} } {
+		let got = viaBase(5)
+		if got == "12" { "ok\n" } else { "FAIL \(got)\n" }
+	}
+}

@@ -1,0 +1,105 @@
+// zlib: std/zlib compresses and decompresses RFC 1950 zlib streams and
+// raw RFC 1951 DEFLATE streams and checksums them with Adler-32 at every
+// level, besides the classified failures of malformed, dictionary-flagged,
+// truncated, corrupted, trailing and over-limit streams. The Go route is
+// the oracle (compiler/nb2/testdata/stdcorpus).
+import slices
+import zlib
+
+func sums(b []byte) string { "\(b.Len())/\(zlib.Adler32(b))" }
+
+func inflated(z []byte, limit int) string {
+	let data = zlib.Inflate(z, limit) catch {
+	case zlib.BadHeader as e:
+		return "BadHeader:\(int(e.Cmf)):\(int(e.Flg))"
+	case zlib.UnsupportedDict:
+		return "UnsupportedDict"
+	case zlib.BadBlock as e:
+		return "BadBlock:\(e.Kind)"
+	case zlib.BadDistance as e:
+		return "BadDistance:\(e.Distance):\(e.OutputLen)"
+	case zlib.BadHuffman as e:
+		return "BadHuffman:" + e.Reason
+	case zlib.BadChecksum as e:
+		return "BadChecksum:\(e.Expected):\(e.Actual)"
+	case zlib.Truncated as e:
+		return "Truncated:\(e.Offset)"
+	case zlib.TrailingData as e:
+		return "TrailingData:\(e.Offset):\(e.Extra)"
+	case zlib.LimitExceeded as e:
+		return "LimitExceeded:\(e.Limit)"
+	}
+	"ok:" + sums(data)
+}
+
+func rawin(z []byte, limit int) string {
+	let r = zlib.InflateRawPrefix(z, limit) catch {
+	case zlib.BadBlock | zlib.BadDistance | zlib.BadHuffman | zlib.Truncated | zlib.LimitExceeded:
+		return "e"
+	}
+	"ok:\(r.Consumed):" + sums(r.Data)
+}
+
+func prefixed(z []byte, limit int) string {
+	let r = zlib.InflatePrefix(z, limit) catch {
+	case zlib.BadHeader | zlib.UnsupportedDict | zlib.BadBlock | zlib.BadDistance | zlib.BadHuffman | zlib.BadChecksum | zlib.Truncated | zlib.LimitExceeded:
+		return "e"
+	}
+	"ok:\(r.Consumed):" + sums(r.Data)
+}
+
+func levels(data []byte) string {
+	let mut out = ""
+	for level in []int{zlib.NoCompression, zlib.BestSpeed, zlib.DefaultLevel, zlib.BestCompression} {
+		let z = zlib.DeflateLevel(data, level)
+		let back = zlib.Inflate(z, data.Len()+64) catch {
+		case zlib.BadHeader | zlib.UnsupportedDict | zlib.BadBlock | zlib.BadDistance | zlib.BadHuffman | zlib.BadChecksum | zlib.Truncated | zlib.TrailingData | zlib.LimitExceeded:
+			return out + "|e"
+		}
+		let same = if slices.Equal(back, data) { "1" } else { "0" }
+		out = out + "|\(level):" + sums(z) + ":" + same
+	}
+	out
+}
+
+func Main(argc int) string {
+	let samples = []string{"", "a", "ab", "abc", "abcdefghij", "aaaaaaaaaaaaaaaaaaaaaaaa", "abcabcabcabcabcabcabcabcabcabc", "the quick brown fox jumps over the lazy dog"}
+	let mut out = ""
+	for s in samples {
+		let data = s.Bytes()
+		out = out + "d:\(s.Len()):" + levels(data) + "\n"
+		let z = zlib.Deflate(data)
+		out = out + "i:" + inflated(z, data.Len()+64) + "\n"
+		out = out + "r:" + rawin(zlib.DeflateRaw(data, zlib.DefaultLevel), data.Len()+64) + "\n"
+	}
+	let wiki = "Wikipedia".Bytes()
+	let mut chained = zlib.Adler32([]byte{})
+	chained = zlib.UpdateAdler32(chained, wiki.Slice(0, 4))
+	chained = zlib.UpdateAdler32(chained, wiki.Slice(4, wiki.Len()))
+	out = out + "a:\(zlib.Adler32(wiki)):\(chained):\(zlib.Adler32([]byte{}))\n"
+	let a = "first".Bytes()
+	let b = "second".Bytes()
+	let ca = zlib.Deflate(a)
+	let cb = zlib.DeflateLevel(b, zlib.NoCompression)
+	let mut stream = slices.WithCapacity[byte](ca.Len() + cb.Len() + 2)
+	stream = stream.AppendBytes(ca)
+	stream = stream.AppendBytes(cb)
+	let p1 = zlib.InflatePrefix(stream, a.Len()+32) catch {
+	case zlib.BadHeader | zlib.UnsupportedDict | zlib.BadBlock | zlib.BadDistance | zlib.BadHuffman | zlib.BadChecksum | zlib.Truncated | zlib.LimitExceeded:
+		return "p:e"
+	}
+	let p2 = zlib.InflatePrefix(stream.Slice(p1.Consumed, stream.Len()), b.Len()+32) catch {
+	case zlib.BadHeader | zlib.UnsupportedDict | zlib.BadBlock | zlib.BadDistance | zlib.BadHuffman | zlib.BadChecksum | zlib.Truncated | zlib.LimitExceeded:
+		return "p:e"
+	}
+	out = out + "p:\(p1.Consumed):" + sums(p1.Data) + ":\(p2.Consumed):" + sums(p2.Data) + "\n"
+	let z = zlib.Deflate("payload".Bytes())
+	let mut corrupt = z
+	let last = corrupt.Len() - 1
+	corrupt[last] = corrupt[last] ^ byte(1)
+	let none = []byte{}
+	out = out + "f:" + inflated(none, 8) + ":" + inflated([]byte{byte(0x77), byte(0)}, 8) + ":" + inflated([]byte{byte(0x78), byte(0x20)}, 8) + "\n"
+	out = out + "g:" + inflated(z.Slice(0, z.Len()-1), 8) + ":" + inflated(corrupt, 8) + ":" + inflated(z.Append(byte(42)), 8) + ":" + inflated(z, 1) + "\n"
+	out = out + "h:" + rawin([]byte{byte(7)}, 8) + ":" + rawin(none, 8) + ":" + prefixed(z, -1) + ":" + prefixed(z, 1) + "\n"
+	"\(argc):" + out
+}

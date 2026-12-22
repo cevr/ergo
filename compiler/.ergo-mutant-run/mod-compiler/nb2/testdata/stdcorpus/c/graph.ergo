@@ -1,0 +1,89 @@
+// graph is an oracle program for std/graph (wf10 N-DS-STDCORPUS-C): one
+// DAG and one graph with cycles, through Of (an edge outside the ids is
+// dropped, a repeated edge is kept), Succ, Edges, Reverse, Reach, Path,
+// Components, Cycles, Order, Chains, Reduce and FanOf. Every count, sum and
+// bit Main folds into the string it returns, so a wrong answer on any route
+// changes the output.
+import graph
+import option
+
+func sum(xs []int) int {
+	let mut s = 0
+	for x in xs {
+		s = s + x
+	}
+	s
+}
+
+func show(xs []int) string {
+	"\(xs.Len()):\(sum(xs))"
+}
+
+func showOpt(o option.Option[[]int]) string {
+	match o {
+	case option.Some{v}:
+		"\(v.Len()):\(sum(v))"
+	case option.None:
+		"none"
+	}
+}
+
+func bits(bs []bool) string {
+	let mut s = ""
+	for b in bs {
+		if b {
+			s = s + "1"
+		} else {
+			s = s + "0"
+		}
+	}
+	s
+}
+
+func Main(argc int) string {
+	let _ = argc
+	// 0 -> 1, 2, 1 again; 1 -> 3; 2 -> 3; 3 -> 4; 7 -> 8 is outside 0..4.
+	let dag = graph.Of(5, []graph.Edge{
+		graph.Edge{From: 0, To: 1},
+		graph.Edge{From: 0, To: 2},
+		graph.Edge{From: 0, To: 1},
+		graph.Edge{From: 1, To: 3},
+		graph.Edge{From: 2, To: 3},
+		graph.Edge{From: 3, To: 4},
+		graph.Edge{From: 7, To: 8},
+	})
+	// 0 -> 1 -> 2 -> 0, 2 -> 3, and 4 -> 4: two components close a cycle.
+	let cyc = graph.Of(6, []graph.Edge{
+		graph.Edge{From: 0, To: 1},
+		graph.Edge{From: 1, To: 2},
+		graph.Edge{From: 2, To: 0},
+		graph.Edge{From: 2, To: 3},
+		graph.Edge{From: 4, To: 4},
+	})
+	let mut comps = ""
+	for c in graph.Components(cyc) {
+		comps = comps + "/" + show(c)
+	}
+	let mut leaves = ""
+	for c in graph.Components(dag) {
+		leaves = leaves + "/" + show(c)
+	}
+	let mut cycles = ""
+	for c in graph.Cycles(cyc) {
+		cycles = cycles + "/" + show(c.Nodes) + "@" + show(c.Path)
+	}
+	let mut chains = ""
+	for c in graph.Chains(dag, 2) {
+		chains = chains + "/" + show(c)
+	}
+	let mut short = ""
+	for c in graph.Chains(dag, 5) {
+		short = short + "/" + show(c)
+	}
+	let mut reduced = ""
+	for e in graph.Reduce(dag) {
+		reduced = reduced + "/\(e.From)-\(e.To)"
+	}
+	let fan = graph.FanOf(cyc)
+	"size \(dag.Size) succ0 \(show(graph.Succ(dag, 0))) succ5 \(show(graph.Succ(dag, 5))) edges \(graph.Edges(dag).Len()) rev1 \(show(graph.Succ(graph.Reverse(dag), 1))) reach0 \(bits(graph.Reach(dag, []int{0}))) reach4 \(bits(graph.Reach(dag, []int{4}))) reach04 \(bits(graph.Reach(dag, []int{0, 4}))) path04 \(showOpt(graph.Path(dag, 0, 4))) path40 \(showOpt(graph.Path(dag, 4, 0))) singleton \(leaves) comps \(comps) order \(showOpt(graph.Order(dag))) cycorder \(showOpt(graph.Order(cyc))) cycles \(graph.Cycles(dag).Len()) \(cycles) chains \(chains) short \(short) reduce \(reduced) fan \(show(fan.In)) \(show(fan.Out))\n"
+}

@@ -1,0 +1,30 @@
+// Rule: docs/spec/runtime.md, Tasks 2, 4, 7 and 9: task.Go starts a child task, Wait joins it, and the join gives the body's value whatever order the children finish in.
+//
+// spawn_join starts three children over copies of argc, then joins them in
+// the order they were started. Each child's value is a fixed function of
+// argc, so the printed result follows the join order and never the
+// finishing order; the Go route may run the children in any order and on
+// any number of threads and print the same line. Under structured tasks
+// the children all have ended when Main returns (rule 8), whether or not
+// it waited for them, so a scheduler that lets one outlive Main is wrong.
+import task
+
+func first(x int) int { x + 1 }
+
+func second(x int) int { x * 2 }
+
+func third(x int) int { x + 10 }
+
+func joinFirst(argc int) string {
+	let a = task.Go() { first(argc) }
+	let b = task.Go() { second(argc) }
+	let c = task.Go() { third(argc) }
+	let x = a.Wait()
+	let y = b.Wait()
+	let z = c.Wait()
+	"\(x) \(y) \(z)"
+}
+
+func Main(argc int) string {
+	"joined \(joinFirst(argc))\n"
+}

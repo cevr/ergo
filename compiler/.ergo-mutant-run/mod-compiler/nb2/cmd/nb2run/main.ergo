@@ -1,0 +1,354 @@
+// nb2run is nb2's interpreter as a route of the native oracle
+// (internal/selfhostcheck/testdata/native_routes.txt):
+//
+//	nb2run DIR [ARGS...]
+//
+// runs the program whose module is DIR (ergo.mod "module prog", the root
+// package's prog.ergo, each other package in its folder) as its executable
+// would, given ARGS: the checker's result lowered to mir
+// (compiler/nb2/fromcheck), put in SSA form and verified (mir.ToSSA,
+// mir.Verify), and run by mir's interpreter in both forms. An entry
+// Main(argc int) runs on argc = 1 + len(ARGS): an int result is the exit
+// status (its low byte), a string result is printed. A func main runs as
+// written: its output, a failure's report on standard error (os.Exit's
+// message and code, else "error: " and the failure's text, status 1), a
+// defect's "panic: " line with status 2. What nb2 cannot lower it refuses:
+// status 1 and "refused: WHY" on standard error. When the SSA form does
+// not verify or does not run as the plain form does, it says so on
+// standard error with status 3 (a fault of nb2, never a refusal).
+// std is the folder "std" in DIR or a folder above it, else above the
+// working folder.
+
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/contentmap
+import compiler/nb2
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import filepath
+import fs
+import fstest
+import io
+import option
+import os
+import strings
+
+func refuse(why string) fails os.Exit needs io.Stderr {
+	io.Stderr.Eprint("refused: " + why + "\n")
+	return os.Exit{Code: 1, Message: ""}
+}
+
+func fault(why string) fails os.Exit needs io.Stderr {
+	io.Stderr.Eprint("nb2: " + why + "\n")
+	return os.Exit{Code: 3, Message: ""}
+}
+
+// stdAbove is the folder std in from or a folder above it ("": none).
+func stdAbove(from string) string needs fs.Files {
+	let mut cur = filepath.Clean(from)
+	for true {
+		let cand = filepath.Join([]string{cur, "std"})
+		let st = fs.Files.Stat(cand) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+		}
+		if st.Dir {
+			return cand
+		}
+		let parent = filepath.Dir(cur)
+		if parent == cur {
+			return ""
+		}
+		cur = parent
+	}
+	""
+}
+
+// packages is "." and each folder under dir that holds a prog.ergo,
+// relative to dir.
+func packages(dir string, rel string) []string needs fs.Files {
+	let mut out = []string{}
+	let here = if rel == "." { dir } else { filepath.Join([]string{dir, rel}) }
+	let names = fs.Files.ReadDir(here) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		[]string{}
+	}
+	if names.Len() > 0 && rel == "." || fileIn(here, "prog.ergo") {
+		out = out.Append(rel)
+	}
+	for n in names {
+		let st = fs.Files.Stat(filepath.Join([]string{here, n})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+		}
+		if st.Dir {
+			let sub = if rel == "." { "./" + n } else { rel + "/" + n }
+			for p in packages(dir, sub) {
+				if p != "." {
+					out = out.Append(p)
+				}
+			}
+		}
+	}
+	out
+}
+
+func fileIn(dir string, name string) bool needs fs.Files {
+	let st = fs.Files.Stat(filepath.Join([]string{dir, name})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	!st.Dir
+}
+
+// outcome is one run's result and output.
+type outcome { r interp.Result, out string }
+
+func run(p mir.Program, args []interp.V) outcome {
+	let mut m = interp.New(p, 100000000)
+	let r = interp.Call(&m, p.Entry, args)
+	outcome{r: r, out: m.Out.String()}
+}
+
+func sameVal(a interp.V, b interp.V) bool {
+	if a.N != b.N || a.F != b.F || a.S != b.S || a.Xs.Len() != b.Xs.Len() {
+		return false
+	}
+	for i in 0..a.Xs.Len() {
+		if !sameVal(a.Xs[i], b.Xs[i]) {
+			return false
+		}
+	}
+	true
+}
+
+func same(a outcome, b outcome) bool {
+	a.out == b.out && a.r.Kind == b.r.Kind && a.r.Msg == b.r.Msg && a.r.Fail == b.r.Fail && sameVal(a.r.V, b.r.V)
+}
+
+// hasMainFunc reports whether src declares a package-level func main.
+func hasMainFunc(src string) bool {
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return false
+	}
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) == syntax.KFuncDecl {
+			let fd = syntax.FuncDeclOf(p.Tree, d)
+			if fd.Recv == dense.NoID[syntax.Node]() && syntax.NameText(p, fd.Name) == "main" {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// dirHasMain reports whether the package in dir declares func main in
+// progSrc or any other .ergo file of the folder.
+func dirHasMain(dir string, progSrc string) bool needs fs.Files {
+	if hasMainFunc(progSrc) {
+		return true
+	}
+	let names = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		[]string{}
+	}
+	for n in names {
+		if n != "prog.ergo" && strings.HasSuffix(n, ".ergo") {
+			let src = fs.Files.ReadFile(filepath.Join([]string{dir, n})) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				continue
+			}
+			if hasMainFunc(src) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// rootPathOf is the module path of dir, or "prog" when dir is in no module.
+func rootPathOf(dir string) string needs fs.Files {
+	match load.ModuleOf(filepath.Clean(dir)) {
+	case option.Some[load.Module] as m:
+		m.Value.Path
+	case option.None:
+		"prog"
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), modcheck.Expander: contentmap.Expanding } {
+		let args = os.Process.Args()
+		if args.Len() == 0 {
+			try refuse("usage: nb2run DIR [ARGS...]")
+			return
+		}
+		let dir = args[0]
+		let mut std = stdAbove(dir)
+		if std == "" {
+			let wd = os.Process.Getwd() catch {
+			case os.NoWorkdir:
+				""
+			}
+			std = stdAbove(wd)
+		}
+		let src = fs.Files.ReadFile(filepath.Join([]string{dir, "prog.ergo"})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			try refuse("cannot read \(dir)/prog.ergo")
+			return
+		}
+		let isMain = dirHasMain(dir, src)
+		let prog = nb2.Compile(dir, std, packages(dir, "."), rootPathOf(dir), if isMain { "main" } else { "Main" }) catch {
+		case fromcheck.Refused as r:
+			try refuse(r.Why)
+			return
+		case nb2.CheckFailed as c:
+			try refuse("by the checker: " + nb2.FindingLine(c.Findings[0]))
+			return
+		}
+		let bad = mir.ProgramLayoutErrs(prog)
+		if bad.Len() > 0 {
+			try refuse("layout: " + bad[0])
+			return
+		}
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				try fault("ssa invalid: " + errs[0])
+				return
+			}
+		}
+		let entryArgs = if isMain { []interp.V{} } else { []interp.V{interp.IntV(args.Len())} }
+		let pre = run(prog, entryArgs)
+		let post = run(ssa, entryArgs)
+		if !same(pre, post) {
+			try fault("ssa differs from the plain form")
+			return
+		}
+		let r = post.r
+		if r.Kind == interp.RDefect && !strings.HasPrefix(r.Msg, "panic: ") {
+			try refuse(r.Msg)
+			return
+		}
+		io.Stdout.Print(post.out)
+		if r.Kind == interp.RDefect {
+			io.Stderr.Eprint(r.Msg + "\n")
+			try exitWith(exitCodeOf(0, r.V.N, exitDefect))
+			return
+		}
+		if !isMain {
+			if r.Kind == interp.RFail {
+				try refuse("a failing Main")
+				return
+			}
+			if prog.Funcs[prog.Entry].Result == mir.TString {
+				io.Stdout.Print(r.V.S)
+				return
+			}
+			// The one exit os.Exit cannot carry: an int result's low byte may be
+			// 126..128 or 193..255, outside os.Code, and the executable exits
+			// with it.
+			try exitWith(exitCodeOf(0, r.V.N, exitIntResult))
+			return
+		}
+		if r.Kind == interp.RValue {
+			return
+		}
+		let f = prog.Funcs[prog.Entry]
+		let ft = prog.Types.Types[f.Fails[r.Fail]]
+		if strings.HasPrefix(ft.Key, "exit:") {
+			let code = r.V.Xs[0].N
+			let msg = r.V.Xs[1].S
+			if code >= 1 && code <= 125 || code >= 129 && code <= 192 {
+				if msg != "" {
+					io.Stderr.Eprint(msg + "\n")
+				}
+			} else {
+				io.Stderr.Eprint((if msg != "" { msg } else { "error: os.Exit code \(code) is outside 1..125 and 129..192" }) + "\n")
+			}
+			try exitWith(exitCodeOf(code, r.V.N, exitOsExit))
+			return
+		}
+		io.Stderr.Eprint("error: " + interp.TextOf(prog.Types, f.Fails[r.Fail], r.V, f.Name) + "\n")
+		try exitWith(exitCodeOf(0, r.V.N, exitOtherFailure))
+	}
+}
+
+func exitRecordV(code int, msg string) interp.V {
+	interp.V{N: 0, F: 0.0, S: "", Xs: []interp.V{interp.IntV(code), interp.V{N: 0, F: 0.0, S: msg, Xs: []interp.V{}, Cap: 0, Box: Map[int, interp.V]{}}}, Cap: 0, Box: Map[int, interp.V]{}}
+}
+
+func payloadOutcome(code int, msg string) outcome {
+	let r = interp.Result{Kind: interp.RValue, V: exitRecordV(code, msg), Fail: -1, Msg: "", Muts: []interp.V{}}
+	outcome{r: r, out: ""}
+}
+
+// EntryModuleAndOutcomeComparisonHold: the entry is found by parsing the
+// folder's .ergo sources (not a substring in prog.ergo), the root path is
+// the folder's module path (not always "prog"), and the two interpreter
+// forms compare the whole payload, including a record's fields.
+law EntryModuleAndOutcomeComparisonHold(code int) {
+	if !hasMainFunc("func main() {\n}\n") {
+		return false
+	}
+	if !hasMainFunc("func main ( ) {\n}\n") {
+		return false
+	}
+	if !hasMainFunc("\n\tfunc main() {\n\t}\n") {
+		return false
+	}
+	if !hasMainFunc("func main() {\r\n}\r\n") {
+		return false
+	}
+	if hasMainFunc("func Main(argc int) int {\n\tlet s = \"\nfunc main()\"\n\t// \nfunc main()\n\targc\n}\n") {
+		return false
+	}
+	if hasMainFunc("func (r T) main() {\n}\n") {
+		return false
+	}
+	let m = fstest.NewMemory()
+	m.MkdirAll("/mod") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	m.WriteFile("/mod/ergo.mod", "module custom\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	m.WriteFile("/mod/prog.ergo", "func Main(argc int) int {\n\targc\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	m.WriteFile("/mod/extra.ergo", "func main() {\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let sib = with context { fs.Files: m } { dirHasMain("/mod", "func Main(argc int) int {\n\targc\n}\n") }
+	if !sib {
+		return false
+	}
+	let root = with context { fs.Files: m } { rootPathOf("/mod") }
+	if root != "custom" {
+		return false
+	}
+	let other = with context { fs.Files: m } { rootPathOf("/other") }
+	if other != "prog" {
+		return false
+	}
+	let a = 1 + code%5
+	if !same(payloadOutcome(a, "stop"), payloadOutcome(a, "stop")) {
+		return false
+	}
+	if same(payloadOutcome(a, "stop"), payloadOutcome(a+1, "stop")) {
+		return false
+	}
+	if same(payloadOutcome(a, "stop"), payloadOutcome(a, "other")) {
+		return false
+	}
+	true
+}

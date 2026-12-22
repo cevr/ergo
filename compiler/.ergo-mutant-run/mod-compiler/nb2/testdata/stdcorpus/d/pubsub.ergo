@@ -1,0 +1,78 @@
+// pubsub: std/pubsub's fan-out over std/queue with no task. A hub is made
+// with a capacity; subscriptions join before and after values; each live
+// subscriber gets every value published after it joined, in order; Len and
+// Subscribers count; a closed subscription leaves the hub, so later
+// publishes do not wait for it; End ends the hub, keeps the values already
+// queued and makes a later Publish Closed. A capacity of one is drained
+// between publishes, so no publish waits for a full queue. The Go route is
+// the oracle.
+
+import pubsub
+import queue
+
+// drained takes s's values until Take fails Closed, which is after the
+// hub or s ended.
+func drained(s pubsub.Subscription[int]) string {
+	let mut out = ""
+	for {
+		let v = pubsub.Take(s) catch { case queue.Closed: return out }
+		out = out + "\(v),"
+	}
+}
+
+// pushed is whether v reached p, or that p ended.
+func pushed(p pubsub.PubSub[int], v int) string {
+	pubsub.Publish(p, v) catch { case queue.Closed: return "closed" }
+	"ok"
+}
+
+// got is one Take of s, or -1 when it fails Closed.
+func got(s pubsub.Subscription[int]) int {
+	pubsub.Take(s) catch { case queue.Closed: return -1 }
+}
+
+func Main(argc int) string {
+	let wide = pubsub.New[int](4)
+	let early = pubsub.Subscribe(wide)
+	for v in []int{1, 2, 3} {
+		let _ = pushed(wide, v)
+	}
+	let late = pubsub.Subscribe(wide)
+	let _ = pushed(wide, 4)
+	let mut out = "subs \(pubsub.Subscribers(wide)) len \(pubsub.Len(early)) \(pubsub.Len(late))"
+	pubsub.End(wide)
+	out = out + " end \(pubsub.Subscribers(wide)) \(drained(early)) \(drained(late)) \(drained(late))"
+	out = out + " pub \(pushed(wide, 9))\n"
+	let one = pubsub.New[int](1)
+	let kept = pubsub.Subscribe(one)
+	let gone = pubsub.Subscribe(one)
+	let _ = pushed(one, 7)
+	let a = got(kept)
+	let g7 = got(gone)
+	let _ = pushed(one, 8)
+	let b = got(kept)
+	pubsub.Close(gone)
+	let _ = pushed(one, 9)
+	let subs = pubsub.Subscribers(one)
+	pubsub.End(one)
+	out = out + "bounded \(a)\(g7)\(b)\(got(kept))\(got(kept)) subs \(subs) \(pubsub.Subscribers(one))\n"
+	let skip = pubsub.New[int](2)
+	let watcher = pubsub.Subscribe(skip)
+	let short = pubsub.Subscribe(skip)
+	let _ = pushed(skip, 5)
+	let five = got(short)
+	let w5 = got(watcher)
+	let _ = pushed(skip, 6)
+	pubsub.Close(short)
+	let after = pubsub.Subscribers(skip)
+	let _ = pushed(skip, 7)
+	pubsub.End(skip)
+	out = out + "skip \(five)\(w5) \(after) \(pubsub.Subscribers(skip)) \(drained(watcher))\n"
+	let stopHub = pubsub.New[int](3)
+	let stop = pubsub.Subscribe(stopHub)
+	for v in []int{10, 11, 12} {
+		let _ = pushed(stopHub, v)
+	}
+	pubsub.End(stopHub)
+	out + "stop \(drained(stop))\n"
+}

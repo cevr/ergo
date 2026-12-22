@@ -1,0 +1,155 @@
+// The value of an embedded[T](pattern) call (stdlib.md, embed; ORACLE
+// O15), as stage 0's evaluator gives it (internal/stage0/eval,
+// nativesembed.go): the checker's asset snapshot, never the host's files.
+// The loader reads each asset once, when the program is loaded for the run
+// (load.FillAssets, relative to the declaring package's folder), and the
+// bytes travel in load.Program's Assets; the compiler turns each call into
+// a constant. A string or a []byte is the one file's bytes; an embed.FS is
+// a read-only tree with io/fs's rules: a file's mode 0444, a directory's
+// 0555, ReadDir's names sorted, and every failure fs.NotFound with the name
+// asked for. A call the loader read no asset for (a pattern that names no
+// file is the checker's diagnostic) keeps no value here.
+
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import dense
+import fs
+import fstest
+import option
+import slices
+import strings
+
+// embeddedTreeObj is the NativeObj kind of an embed.FS tree: Aux is its
+// index in Program.Embeds.
+let embeddedTreeObj = uint64(32)
+
+// embeddedIndex maps each asset's call, "package:PNode", to its index.
+func embeddedIndex(assets []load.EmbeddedAsset) Map[string, uint32] {
+	let mut out = Map[string, uint32]{}
+	for i, a in assets {
+		out["\(a.Unit):\(dense.Index(a.Call))"] = uint32(i)
+	}
+	out
+}
+
+// embeddedCompileCall compiles the call id as the constant of the asset the
+// loader read for it, and is false when it read none (no embedded call).
+func embeddedCompileCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) bool {
+	if prog.Embeds.Len() == 0 {
+		return false
+	}
+	let pn = bind.PNodeOf(ctx.K.Ps, int(fb.File), id)
+	let mut at = uint32(0)
+	match prog.EmbedAt.Get("\(ctx.PkgIdx):\(dense.Index(pn))") {
+	case option.Some{Value: i}:
+		at = i
+	case option.None:
+		return false
+	}
+	let a = prog.Embeds[int(at)]
+	let t = ResolveExprType(prog, ctx, fb, id, wantType)
+	let v = if a.IsTree {
+		Val{Tag: TagNativeObj, Type: t, Aux: at, Data: embeddedTreeObj}
+	} else if t != TypeVoid && UnderlyingKind(prog.Types, t) == KindSlice {
+		let mut elems = slices.WithCapacity[Val](a.Bytes.Len())
+		for b in a.Bytes {
+			elems = elems.Append(MakeIntVal(prog.Types, TypeUint8, uint64(b)))
+		}
+		MakeSliceVal(&prog.Arena, t, elems, uint32(0))
+	} else {
+		AllocStrVal(&prog.Arena, t, a.Bytes.Text())
+	}
+	EmitOp(prog, OpConst, uint8(0), AddConst(prog, v), uint32(0), uint32(0), fb.File, id)
+	true
+}
+
+// embeddedTreeCall runs the fs.Files operation name of the embed.FS tree
+// recv: ReadFile, ReadDir, Stat and Lstat (a tree holds no links).
+func embeddedTreeCall(prog mut Program, vm mut VM, recv Val, name string, args []Val, file uint32, node uint32) {
+	let p = if args.Len() > 0 { ReadStr(prog.Arena, args[0]) } else { "" }
+	for x in args {
+		ReleaseVal(&prog.Arena, x)
+	}
+	let files = if int(recv.Aux) < prog.Embeds.Len() { prog.Embeds[int(recv.Aux)].Tree } else { []load.AssetFile{} }
+	let mut hit = -1
+	let mut names = []string{}
+	for i, f in files {
+		if f.RelPath == p {
+			hit = i
+		}
+		let rest = if p == "." { f.RelPath } else if strings.HasPrefix(f.RelPath, p+"/") { f.RelPath[p.Len()+1:] } else { "" }
+		if rest != "" {
+			let (first, _) = strings.CutOrAll(rest, "/")
+			names = names.Append(first)
+		}
+	}
+	let dir = hit < 0 && names.Len() > 0
+	if name == "ReadFile" && hit >= 0 {
+		pushVMVal(vm, AllocStrVal(&prog.Arena, TypeString, files[hit].Bytes.Text()))
+		return
+	}
+	if name == "ReadDir" && dir {
+		let mut elems = []Val{}
+		let mut last = ""
+		for n in slices.Sort(names) {
+			if elems.Len() == 0 || n != last {
+				elems = elems.Append(AllocStrVal(&prog.Arena, TypeString, n))
+				last = n
+			}
+		}
+		pushVMVal(vm, MakeSliceVal(&prog.Arena, InternSlice(&prog.Types, TypeString), elems, uint32(0)))
+		return
+	}
+	if (name == "Stat" || name == "Lstat") && (hit >= 0 || dir) {
+		let base = if strings.Contains(p, "/") { strings.AfterLast(p, "/") } else { p }
+		let size = if hit >= 0 { files[hit].Bytes.Len() } else { 0 }
+		let perm = if dir { 0o555 } else { 0o444 }
+		let fields = []Val{AllocStrVal(&prog.Arena, TypeString, base), MakeIntVal(prog.Types, TypeInt, uint64(size)), BoolVal(TypeBool, dir), MakeIntVal(prog.Types, TypeInt, uint64(perm))}
+		pushVMVal(vm, makeStdErr(prog, "fs", "Info", []string{"Name", "Size", "Dir", "Perm"}, []uint32{TypeString, TypeInt, TypeBool, TypeInt}, fields))
+		return
+	}
+	if name != "ReadFile" && name != "ReadDir" && name != "Stat" && name != "Lstat" {
+		setVMFault(vm, CtlDefect, "runtime error: the embed.FS operation \(name) is not supported", file, node)
+		return
+	}
+	vm.ErrVal = makeStdErr(prog, "fs", "NotFound", []string{"Path"}, []uint32{TypeString}, []Val{AllocStrVal(&prog.Arena, TypeString, p)})
+	vm.Ctl = CtlFail
+}
+
+// embeddedProgram is the program of a package whose lets embed a.txt as a
+// string (through embed.File and bare) and as a []byte, its assets read
+// from a memory module holding text; after the load a.txt holds other
+// text, which the run never sees.
+func embeddedProgram(text string) Program {
+	let m = fstest.NewMemory()
+	m.MkdirAll("/mod/pkg") catch { case fs.Denied | fs.Failed: return NewProgram() }
+	m.WriteFile("/mod/pkg/a.txt", text) catch { case fs.NotFound | fs.Denied | fs.Failed: return NewProgram() }
+	let embedSrc = "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n"
+	let pkgSrc = "import embed\n\nlet text = embed.File[string](\"a.txt\")\n\nlet raw = embed.File[[]byte](\"a.txt\")\n\nlet bare = embedded[string](\"a.txt\")\n\nfunc Holds(want string, n int) bool { text == want && bare == want && raw.Len() == n && raw.Text() == want }\n"
+	let embedUnit = load.UnitOf(load.TablesOf("", "@pkg embed embed 1\n"), []bind.File{bind.File{Name: "embed.ergo", Parsed: syntax.Parse(embedSrc)}}, []string{"/std/embed/embed.ergo"})
+	let pkgUnit = load.UnitOf(load.TablesOf("", "@pkg pkg sample/pkg 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(pkgSrc)}}, []string{"/mod/pkg/p.ergo"})
+	let units = []load.Unit{embedUnit, pkgUnit}
+	let prog0 = load.LoadAll(units, []types.Iface{}, 1)
+	let typed = load.TypeAt(prog0, 1)
+	let (loaded, _) = with context { fs.Files: m } {
+		load.FillAssets(prog0, units, []option.Option[load.Typed]{option.None, option.Some{typed}}, []bool{})
+	}
+	m.WriteFile("/mod/pkg/a.txt", text+"!") catch { case fs.NotFound | fs.Denied | fs.Failed: return NewProgram() }
+	let (prog, _) = CompileProgram(loaded)
+	prog
+}
+
+// EmbeddedValueHoldsTheFile: a package-level let of embed.File[string], one
+// of the bare builtin embedded[string] and one of embed.File[[]byte] hold
+// the file's bytes and length as the loader read them once, before the run
+// (a later write is not seen), on every call.
+law EmbeddedValueHoldsTheFile(text string) {
+	let mut prog = embeddedProgram(text)
+	let args = []Val{AllocStrVal(&prog.Arena, TypeString, text), MakeIntVal(prog.Types, TypeInt, uint64(text.Len()))}
+	let fn = foldValueFnIndex(prog, "Holds")
+	let first = FoldValueFn(&prog, fn, args, DefaultBudget())
+	let again = FoldValueFn(&prog, fn, args, DefaultBudget())
+	fn != uint32(0) && first.Ok && first.ConstText == "true" && again.Ok && again.ConstText == "true"
+}

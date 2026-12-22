@@ -1,0 +1,49 @@
+// The contexts the typer does not read, and what a bare generic literal
+// keeps there (call.ergo composite, its open match).
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+
+// literalTypeAt is the type the typer recorded at the k-th composite
+// literal in source order of the first package of src, "none" when it
+// recorded none.
+func literalTypeAt(src string, k int) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let pk = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, pk)
+	let tr = files[0].Parsed.Tree
+	let mut seen = 0
+	for i in 0..syntax.NumNodes(tr) {
+		let n = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, n) != syntax.KCompositeLit {
+			continue
+		}
+		if seen == k {
+			let at = bind.PNodeOf(ps, 0, n)
+			for e in t.Entries {
+				if e.At == at {
+					return types.Text(s, types.Names{Pkg: "", Deps: pk.Ifaces, Foreign: pk.Foreign, Params: []string{}}, e.T)
+				}
+			}
+			return "none"
+		}
+		seen = seen + 1
+	}
+	"none"
+}
+
+// A bare generic literal in a context the typer does not read is left
+// untyped, never typed by its values: the expectation may fix other
+// arguments (Some[eval.IntV] for Some[eval.Value]) (row
+// option-one-self-2-infer-under-expectation). Where nothing is expected
+// it still infers its arguments from its values.
+test BareGenericLiteralUnderAnUnreadContextStaysUntyped {
+	let decls = "type Box[T own] { V T }\n"
+	assert literalTypeAt(decls+"func f() {\n\t_ = (Box{1})\n}\n", 0) == "none"
+	assert literalTypeAt(decls+"func f() {\n\tlet b = (Box{1})\n\t_ = b\n}\n", 0) == "Box[int]"
+}

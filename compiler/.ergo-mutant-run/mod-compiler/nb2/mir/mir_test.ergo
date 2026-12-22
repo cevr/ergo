@@ -1,0 +1,15 @@
+test LayoutKeyRecursiveRecordThroughSlice {
+	// Smallest repro for the LayoutKey stack overflow on a recursive record
+	// through a slice (found running ergo-nb2 self on compiler/nb2/emit).
+	let mut t = NewTable()
+	let a = Reserve(&t, "p.NodeA")
+	let sa = SliceOf(&t, a)
+	Fill(&t, a, Type{..scalar(KRecord, "NodeA", 0, 1), Fields: []Field{Field{Name: "v", T: TInt, Off: 0}, Field{Name: "kids", T: sa, Off: 0}}})
+	let b = Reserve(&t, "p.NodeB")
+	let sb = SliceOf(&t, b)
+	Fill(&t, b, Type{..scalar(KRecord, "NodeB", 0, 1), Fields: []Field{Field{Name: "w", T: TInt, Off: 0}, Field{Name: "kids", T: sb, Off: 0}}})
+	let ka = LayoutKey(t, a)
+	let kb = LayoutKey(t, b)
+	assert ka != ""
+	assert ka == kb
+}

@@ -1,0 +1,46 @@
+// html: std/html writes documents from functions: elements, attributes,
+// text escaping, Each, When, Raw and Trust, the URL-typed Href, Src and
+// Action (ParseURL, LocalURL, Scheme, URLText), Script and Style, Doc,
+// Template, Static, Render and Write into one builder.
+import html
+import strings
+
+func link(s string) string {
+	let u = html.ParseURL(s) catch {
+	case html.UnsafeURL as e:
+		return "unsafe:" + e.URL + ":" + e.Scheme + ":" + html.Scheme(s)
+	}
+	html.Render(html.A([]html.Child{html.Href(u), html.Text("l")})) + ":" + html.Scheme(s) + ":" + html.URLText(u)
+}
+
+func picture(s string) string {
+	return html.Render(html.Img([]html.Attr{html.Src(html.LocalURL(s)), html.Alt("a"), html.Flag("hidden")})) + ":" + html.URLText(html.LocalURL(s))
+}
+
+func node(n html.Node) string { "[" + html.Render(n) + "]:" + if html.Static(n) { "s" } else { "l" } }
+
+func Main(argc int) string {
+	let kids = []html.Child{html.Class("c d"), html.Id("i"), html.Data("k", "v"), html.Aria("label", "x"), html.Attribute("rel", "nofollow"), html.Text("a<b>&\"c"), html.Int(-42), html.Raw(html.Trust("<b>x</b>")), html.P([]html.Child{html.Text("p")}), html.Div([]html.Child{html.Span([]html.Child{html.Text("s")})})}
+	let page = html.Doc(html.Body(kids))
+	let mut b = strings.NewBuilder()
+	html.Write(&b, page)
+	let rows = []string{"a", "", "b&c"}
+	let each = html.Ul([]html.Child{html.Each(rows, func(s string) html.Node { html.Li([]html.Child{html.Text(s)}) })})
+	let ints = html.Ul([]html.Child{html.Each([]int{1, 2, 3}, func(n int) html.Node { html.Li([]html.Child{html.Int(n)}) })})
+	let when = html.Div([]html.Child{html.When(true, html.Text("t")), html.When(false, html.Text("f"))})
+	let table = html.Table([]html.Child{html.Tr([]html.Child{html.Th([]html.Child{html.Text("h")}), html.Td([]html.Child{html.Text("d")})})})
+	let voids = html.Div([]html.Child{html.Br([]html.Attr{}), html.Hr([]html.Attr{}), html.Input([]html.Attr{html.Name("n"), html.Value("v")}), html.Source([]html.Attr{html.Src(html.LocalURL("/s.png"))}), html.Meta([]html.Attr{html.Charset("utf-8")})})
+	let raw = html.Div([]html.Child{html.Script([]html.Attr{html.Type("module")}, html.Trust("let x = 1 < 2;")), html.Style([]html.Attr{}, html.Trust("b{color:red}"))})
+	let tpl = html.Template(html.Trust("<x>"), []html.Child{html.Class("k"), html.Text("hole"), html.When(true, html.Text("w"))}, html.Trust(">"), html.Trust("</x>"))
+	let urls = []string{"/p", "", "#f", "https://x/y", "mailto:a@b", "tel:1", "javascript:alert(1)", "JaVa\tScRiPt:", "data:text/html,x", "//host/p", "/\\host", "a b"}
+	let mut out = "D:" + "[" + b.String() + "]:" + node(page) + "\n"
+	out = out + "E:" + node(html.Div([]html.Child{html.Text("x<y")})) + node(html.Div([]html.Child{html.Text(rows[0])})) + "\n"
+	out = out + "A:" + node(each) + node(ints) + "\n"
+	out = out + "W:" + node(when) + node(table) + "\n"
+	out = out + "V:" + node(voids) + "\n"
+	out = out + "R:" + node(raw) + node(tpl) + "\n"
+	for s in urls {
+		out = out + "U:" + link(s) + "|" + picture(s) + "\n"
+	}
+	out + "X:" + html.Escape("a<b>&\"c'd") + ":" + html.Escape("plain") + ":" + node(html.Text("&amp;"))
+}

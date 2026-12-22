@@ -1,0 +1,44 @@
+// sync: std/sync's operations that need no second task and no clock: a
+// Ref's Get, Set, Update and Modify (Update calls its function once), a
+// Latch that opens once, and a Deferred whose first Complete wins. One
+// task runs every line.
+import option
+import sync
+
+func shown(o option.Option[int]) string {
+	match o {
+	case option.Some[int] as s:
+		"\(s.Value)"
+	case option.None:
+		"none"
+	}
+}
+
+func Main(argc int) string {
+	let r = sync.NewRef(argc * 10)
+	let mut out = "r:" + "\(r.Get())"
+	r.Set(r.Get() + 5)
+	out = out + ":\(r.Get())"
+	r.Update(func(v int) int { v * 2 })
+	out = out + ":\(r.Get())"
+	let old = sync.Modify(r, func(v int) (int, int) { (v, v - 3) })
+	out = out + ":\(old):\(r.Get())"
+	let calls = sync.NewRef(0)
+	r.Update(func(v int) int {
+		calls.Update(func(n int) int { n + 1 })
+		v + 1
+	})
+	out = out + ":calls=\(calls.Get()):\(r.Get())"
+	let l = sync.NewLatch()
+	let closed = !sync.IsOpen(l)
+	let first = sync.Open(l)
+	let second = sync.Open(l)
+	sync.Await(l)
+	out = out + ":latch=\(closed),\(first),\(second),\(sync.IsOpen(l))"
+	let d = sync.NewDeferred[int]()
+	let empty = sync.Peek(d)
+	let kept = sync.Complete(d, 41)
+	let again = sync.Complete(d, 99)
+	out = out + ":def=\(shown(empty)),\(kept),\(again),\(shown(sync.Peek(d))),\(sync.Wait(d))"
+	out + "\n"
+}

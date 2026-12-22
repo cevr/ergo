@@ -1,0 +1,10 @@
+// refpoison is an oracle program for a defect in a Ref's Update
+// function: the run panics as the Go route's does.
+import sync
+
+// Main divides by zero inside Update.
+func Main(argc int) int {
+	let r = sync.NewRef(argc)
+	r.Update(func(v int) int { v / (argc - 1) })
+	r.Get()
+}

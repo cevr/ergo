@@ -1,0 +1,1024 @@
+import compiler/nb2/mir
+import option
+import slices
+import strconv
+import strings
+
+// A handle (mir.KHandle) is 1 + the index N of a cell of the machine (a
+// zero handle names no cell): every
+// copy of the value names the same cell, so a write through one copy is
+// seen through all (sync.Ref's "every copy is the same cell"). The cell
+// holds the value; poisoned marks a Ref whose Update or Modify function
+// raised a defect: every later operation of it raises one too.
+//
+// The runtime operations are the native.externs c rows' symbols:
+//   ergo_ref_new(desc, v) handle   ergo_ref_get(h) T     ergo_ref_set(h, v)
+//   ergo_ref_update(h, f)          ergo_ref_modify(h, f) R
+// f is a closure value (interp: its function in N, its captures in Xs);
+// Update's f takes T and gives T, Modify's gives the tuple (R, T); both
+// call f as a frame of the fiber (fiber.ergo, extStep).
+
+// newCell adds a cell of a T of type ty holding v and gives its handle.
+func newCell(m mut Machine, ty int, v V) V {
+	m.cells = m.cells.Append(v)
+	m.poisoned = m.poisoned.Append(false)
+	m.cellTys = m.cellTys.Append(ty)
+	IntV(m.cells.Len())
+}
+
+// refPoisoned is the defect every operation of a Ref poisoned by a defect
+// in its Update or Modify raises: the runtime's text
+// (compiler/nativert/ergo_ref.c's ref_poisoned_text, runtime/v1's
+// refPoisoned with the Go route's "panic: " head).
+let refPoisoned = "panic: sync.Ref is poisoned: a defect in an earlier Update or Modify may have left its value half written"
+
+// handleRefCell is the index of Ref cell h for operation op, or its defect;
+// it borrows the Machine, so an operation never copies the interpreter.
+func handleRefCell(m mut Machine, h V, op string) int fails Defect {
+	let c = h.N - 1
+	if c < 0 || c >= m.cells.Len() {
+		return Defect{Msg: "nb2 interp: \(op) of no Ref cell \(c)"}
+	}
+	if m.poisoned[c] {
+		return Defect{Msg: refPoisoned}
+	}
+	c
+}
+
+func refExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_ref_new" {
+		return newCell(m, args[0].N, args[1])
+	}
+	let c = try handleRefCell(m, args[0], name)
+	if name == "ergo_ref_get" {
+		return m.cells[c]
+	}
+	if name == "ergo_ref_set" {
+		m.cells[c] = args[1]
+		return unit()
+	}
+	fail fiberUnmodelled(m, name)
+}
+
+// raises is whether the Ref operation name raises a defect.
+func raises(m mut Machine, name string, args []V) bool {
+	let _ = refExtern(m, name, args) catch {
+	case Defect:
+		return true
+	}
+	false
+}
+
+// refExternRC is the Ref operations under reference counting (CheckRC):
+// the cell is counted like any other (a copy of the handle dups it, the
+// last drop frees it and drops the value it holds). Arguments are
+// borrowed, so the cell keeps its own count of a value Set or New stores;
+// a function an Update or Modify calls takes the value over.
+func refExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
+	if name == "ergo_ref_new" {
+		let ty = args[0].n
+		let v = dupVal(h, ty, args[1], "ref:new")
+		let id = allocCell(h, rcCell{kind: rcKindRef, str: "", elems: []rv{v}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: ty, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) {
+		return Defect{Msg: "nb2 interp: \(name) of no Ref cell"}
+	}
+	let c = h.cells[id]
+	if c.kind == rcKindRefPoisoned {
+		return Defect{Msg: refPoisoned}
+	}
+	if name == "ergo_ref_get" {
+		return dupVal(h, c.elemTy, c.elems[0], "ref:get")
+	}
+	if name == "ergo_ref_set" {
+		let v = dupVal(h, c.elemTy, args[1], "ref:set")
+		dropVal(h, c.elemTy, c.elems[0], "ref:set")
+		h.cells[id] = rcCell{..c, elems: []rv{v}}
+		return rvZero()
+	}
+	fail fiberUnmodelledRC(h, name)
+}
+
+// atomicExternRC is the atomic cells' operations under reference counting
+// (atomicExtern): the cell holds one scalar, which is copied by value, so
+// a load dups it and a store drops the old one (no work for a scalar).
+func atomicExternRC(h mut rcHeap, name string, args []rv, argTys []int, resTy int) rv fails Defect {
+	if name == "ergo_atomic_new_int64" || name == "ergo_atomic_new_bool" {
+		let ty = if argTys.Len() > 0 { argTys[0] } else { mir.TInt }
+		let id = allocCell(h, rcCell{kind: rcKindRef, str: "", elems: []rv{args[0]}, capTys: []int{}, entries: []rcMapEntry{}, elemTy: ty, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) {
+		return Defect{Msg: "nb2 interp: \(name) of no atomic cell"}
+	}
+	let c = h.cells[id]
+	match name {
+	case "ergo_atomic_int64_load" | "ergo_atomic_bool_load":
+		dupVal(h, c.elemTy, c.elems[0], "atomic:load")
+	case "ergo_atomic_int64_store" | "ergo_atomic_bool_store":
+		let v = dupVal(h, c.elemTy, args[1], "atomic:store")
+		dropVal(h, c.elemTy, c.elems[0], "atomic:store")
+		h.cells[id] = rcCell{..c, elems: []rv{v}}
+		rvZero()
+	case "ergo_atomic_int64_add":
+		let v = rvInt(c.elems[0].n + args[1].n)
+		dropVal(h, c.elemTy, c.elems[0], "atomic:add")
+		h.cells[id] = rcCell{..c, elems: []rv{v}}
+		dupVal(h, c.elemTy, v, "atomic:add")
+	case "ergo_atomic_int64_swap" | "ergo_atomic_bool_swap":
+		let v = dupVal(h, c.elemTy, args[1], "atomic:swap")
+		let old = c.elems[0]
+		h.cells[id] = rcCell{..c, elems: []rv{v}}
+		old
+	case "ergo_atomic_int64_compare_and_swap" | "ergo_atomic_bool_compare_and_swap":
+		if c.elems[0].n == args[1].n {
+			let v = dupVal(h, c.elemTy, args[2], "atomic:cas")
+			dropVal(h, c.elemTy, c.elems[0], "atomic:cas")
+			h.cells[id] = rcCell{..c, elems: []rv{v}}
+			rvInt(1)
+		} else {
+			rvInt(0)
+		}
+	case _:
+		fail fiberUnmodelledRC(h, name)
+	}
+}
+
+// An atomic cell (std/atomic's Int64 and Bool, t row kind cell) is a cell
+// of one scalar, the runtime operations the c rows' symbols:
+//   ergo_atomic_new_int64(v) h      ergo_atomic_new_bool(v) h
+//   ergo_atomic_int64_load(h) int64 ergo_atomic_bool_load(h) bool
+//   ergo_atomic_int64_store(h, v)   ergo_atomic_bool_store(h, v)
+//   ergo_atomic_int64_add(h, d) int64
+//   ergo_atomic_int64_swap(h, v) int64  ergo_atomic_bool_swap(h, v) bool
+//   ergo_atomic_{int64,bool}_compare_and_swap(h, old, v) bool
+// A bool is an int 0 or 1, as the interpreter's values hold it.
+func atomicExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_atomic_new_int64" || name == "ergo_atomic_new_bool" {
+		return newCell(m, mir.TInt, args[0])
+	}
+	let c = try handleRefCell(m, args[0], name)
+	match name {
+	case "ergo_atomic_int64_load" | "ergo_atomic_bool_load":
+		m.cells[c]
+	case "ergo_atomic_int64_store" | "ergo_atomic_bool_store":
+		m.cells[c] = args[1]
+		unit()
+	case "ergo_atomic_int64_add":
+		let sum = m.cells[c].N + args[1].N
+		m.cells[c] = IntV(sum)
+		IntV(sum)
+	case "ergo_atomic_int64_swap" | "ergo_atomic_bool_swap":
+		let old = m.cells[c]
+		m.cells[c] = args[1]
+		old
+	case "ergo_atomic_int64_compare_and_swap" | "ergo_atomic_bool_compare_and_swap":
+		if m.cells[c].N == args[1].N {
+			m.cells[c] = args[2]
+			IntV(1)
+		} else {
+			IntV(0)
+		}
+	case _:
+		fail fiberUnmodelled(m, name)
+	}
+}
+
+// A queue's cell (std/queue Queue and OpenQueue): N its capacity, F 1.0
+// once ended, Xs its values oldest first. The runtime operations:
+//   ergo_queue_new(desc, cap) h          ergo_queue_end(h)
+//   ergo_queue_push(h, v) int            0 in, 1 Closed
+//   ergo_queue_offer(h, v) int           0 in, 1 Closed, 2 Full
+//   ergo_queue_pop(h) (int, T)           0 a value, 1 Closed
+//   ergo_queue_poll(h) (int, T)          0 a value, 1 none
+//   ergo_queue_slide(h, v) (int, T)      0 none evicted, 1 the evicted T, 2 Closed
+//   ergo_queue_cap(h) int, ergo_queue_len(h) int
+//   ergo_queue_drain(h) []T              ends the queue, gives its values
+// A failure is a status word (OExt has no failure edge); the T beside a
+// nonzero status is T's zero. INTERIM LIMIT (not a planned difference from
+// Go): on a fiber the run queue does not run (Call, an initializer),
+// nothing can wake a Push on a full queue or a Pop on an open empty one,
+// and each is a defect where the Go route parks. On a scheduled fiber
+// they wait (fiber.ergo, waitOn): a Push in line with its value
+// (senders), which the next Pop, Poll or End settles.
+func queueExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_queue_new" {
+		if args[1].N < 0 {
+			return Defect{Msg: "panic: queue: negative capacity"}
+		}
+		return newCell(m, args[0].N, V{..unit(), N: args[1].N})
+	}
+	let c = try handleRefCell(m, args[0], name)
+	let q = m.cells[c]
+	let qs = xsOf(q)
+	let n = qs.Len()
+	let ended = q.F != 0.0
+	let line = sendersOf(m, c)
+	let full = n >= q.N || line.Len() > 0
+	let pair = func(s int, v V) V { V{..unit(), Xs: []V{IntV(s), v}} }
+	let none = zeroVal(m.P.Types, m.cellTys[c])
+	if name == "ergo_queue_push" || name == "ergo_queue_offer" {
+		if ended {
+			return IntV(1)
+		}
+		if full && name == "ergo_queue_offer" {
+			return IntV(2)
+		}
+		if full {
+			return Defect{Msg: wouldPark("Push on a full queue")}
+		}
+		m.cells[c] = withXs(q, qs.Append(args[1]))
+		return IntV(0)
+	}
+	if name == "ergo_queue_pop" || name == "ergo_queue_poll" {
+		if n > 0 {
+			// The room goes to the oldest waiting Push.
+			m.cells[c] = withXs(q, if line.Len() > 0 { qs[1:n].Append(takeSender(m, c)) } else { qs[1:n] })
+			return pair(0, qs[0])
+		}
+		if line.Len() > 0 {
+			// Capacity 0, a rendezvous: the oldest waiting Push's value.
+			return pair(0, takeSender(m, c))
+		}
+		if ended || name == "ergo_queue_poll" {
+			return pair(1, none)
+		}
+		return Defect{Msg: wouldPark("Pop on an open, empty queue")}
+	}
+	if name == "ergo_queue_slide" {
+		if ended {
+			return pair(2, none)
+		}
+		if q.N == 0 {
+			return Defect{Msg: "panic: queue: Slide on a queue of capacity 0"}
+		}
+		if full {
+			m.cells[c] = withXs(q, qs[1:n].Append(args[1]))
+			return pair(1, qs[0])
+		}
+		m.cells[c] = withXs(q, qs.Append(args[1]))
+		return pair(0, none)
+	}
+	if name == "ergo_queue_end" {
+		refuseSenders(m, c)
+		m.cells[c] = V{..q, F: 1.0}
+		return unit()
+	}
+	if name == "ergo_queue_cap" {
+		return IntV(q.N)
+	}
+	if name == "ergo_queue_len" {
+		return IntV(n)
+	}
+	if name == "ergo_qended" {
+		return boolV(ended)
+	}
+	if name == "ergo_queue_drain" {
+		refuseSenders(m, c)
+		m.cells[c] = withXs(V{..q, F: 1.0}, []V{})
+		return V{..unit(), Xs: qs}
+	}
+	fail fiberUnmodelled(m, name)
+}
+
+// takeSender takes the oldest waiting Push of queue cell c out of line,
+// its value taken: that value.
+func takeSender(m mut Machine, c int) V {
+	let line = m.senders[c]
+	m.senders[c] = line[1:line.Len()]
+	m.sent[line[0].N] = sentTaken
+	m.moved = true
+	xsOf(line[0])[0]
+}
+
+// refuseSenders ends the waiting Pushes of queue cell c: each gives Closed.
+func refuseSenders(m mut Machine, c int) {
+	for s in sendersOf(m, c) {
+		m.sent[s.N] = sentRefused
+	}
+	if c < m.senders.Len() {
+		m.senders[c] = []V{}
+	}
+}
+
+// wouldPark is the defect of an operation that waits with no other task
+// to wake it (the interim limit above).
+func wouldPark(what string) string { "fatal error: all goroutines are asleep - deadlock! (nb2 interp: \(what) would park; interim limit until tasks)" }
+
+// queueExternRC is the queue operations under reference counting: the
+// cell holds its own count of each value in it (Push and Offer dup the
+// borrowed argument); Pop, Poll and Slide move the value they give out of
+// the cell; Drain moves them all into a new slice.
+func queueExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if name == "ergo_queue_new" {
+		if args[1].n < 0 {
+			return Defect{Msg: "panic: queue: negative capacity"}
+		}
+		let id = allocCell(h, rcCell{kind: rcKindQueue, str: "", elems: []rv{}, capTys: []int{args[1].n, 0}, entries: []rcMapEntry{}, elemTy: args[0].n, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindQueue {
+		return Defect{Msg: "nb2 interp: \(name) of no queue cell"}
+	}
+	let q = h.cells[id]
+	let capacity = q.capTys[0]
+	let ended = q.capTys[1] != 0
+	let n = q.elems.Len()
+	let full = n >= capacity
+	let pair = func(s int, v rv) rv { rv{..rvZero(), xs: []rv{rvInt(s), v}} }
+	let none = zeroRV(h.p.Types, q.elemTy)
+	if name == "ergo_queue_push" || name == "ergo_queue_offer" {
+		if ended {
+			return rvInt(1)
+		}
+		if full && name == "ergo_queue_offer" {
+			return rvInt(2)
+		}
+		if full {
+			return Defect{Msg: wouldPark("Push on a full queue")}
+		}
+		let v = dupVal(h, q.elemTy, args[1], name)
+		h.cells[id] = rcCell{..q, elems: q.elems.Append(v)}
+		return rvInt(0)
+	}
+	if name == "ergo_queue_pop" || name == "ergo_queue_poll" {
+		if n > 0 {
+			h.cells[id] = rcCell{..q, elems: q.elems[1:n]}
+			return pair(0, q.elems[0])
+		}
+		if ended || name == "ergo_queue_poll" {
+			return pair(1, none)
+		}
+		return Defect{Msg: wouldPark("Pop on an open, empty queue")}
+	}
+	if name == "ergo_queue_slide" {
+		if ended {
+			return pair(2, none)
+		}
+		if capacity == 0 {
+			return Defect{Msg: "panic: queue: Slide on a queue of capacity 0"}
+		}
+		let v = dupVal(h, q.elemTy, args[1], name)
+		if full {
+			h.cells[id] = rcCell{..q, elems: q.elems[1:n].Append(v)}
+			return pair(1, q.elems[0])
+		}
+		h.cells[id] = rcCell{..q, elems: q.elems.Append(v)}
+		return pair(0, none)
+	}
+	if name == "ergo_queue_end" {
+		h.cells[id] = rcCell{..q, capTys: []int{capacity, 1}}
+		return rvZero()
+	}
+	if name == "ergo_queue_cap" {
+		return rvInt(capacity)
+	}
+	if name == "ergo_queue_len" {
+		return rvInt(n)
+	}
+	if name == "ergo_qended" {
+		return rvInt(if ended { 1 } else { 0 })
+	}
+	if name == "ergo_queue_drain" {
+		h.cells[id] = rcCell{..q, elems: []rv{}, capTys: []int{capacity, 1}}
+		return allocSlice(h, q.elemTy, q.elems, false)
+	}
+	fail fiberUnmodelledRC(h, name)
+}
+
+// QueuesAreFirstInFirstOut: the cell's queue against std/queue's rules on
+// one task: values leave in the order they came; Offer fails Full at the
+// capacity, Slide then evicts the oldest; End closes admission and Pop
+// drains what is left, then reports Closed; Push on a full queue parks.
+law QueuesAreFirstInFirstOut(a int, b int, c int) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let op = func(mm mut Machine, name string, args []V) V {
+		queueExtern(mm, name, args) catch { case Defect: IntV(-99) }
+	}
+	let q = op(&m, "ergo_queue_new", []V{IntV(mir.TInt), IntV(2)})
+	let in1 = op(&m, "ergo_queue_push", []V{q, IntV(a)}).N
+	let in2 = op(&m, "ergo_queue_offer", []V{q, IntV(b)}).N
+	let full = op(&m, "ergo_queue_offer", []V{q, IntV(c)}).N
+	let parks = op(&m, "ergo_queue_push", []V{q, IntV(c)}).N
+	let slid = op(&m, "ergo_queue_slide", []V{q, IntV(c)})
+	let n = op(&m, "ergo_queue_len", []V{q}).N
+	let _ = op(&m, "ergo_queue_end", []V{q})
+	let closed = op(&m, "ergo_queue_push", []V{q, IntV(a)}).N
+	let p1 = op(&m, "ergo_queue_pop", []V{q})
+	let p2 = op(&m, "ergo_queue_pop", []V{q})
+	let p3 = op(&m, "ergo_queue_pop", []V{q})
+	let polled = op(&m, "ergo_queue_poll", []V{q})
+	in1 == 0 && in2 == 0 && full == 2 && parks == -99 && slid.Xs[0].N == 1 && slid.Xs[1].N == a && n == 2 && closed == 1 && p1.Xs[0].N == 0 && p1.Xs[1].N == b && p2.Xs[1].N == c && p3.Xs[0].N == 1 && polled.Xs[0].N == 1
+}
+
+// A secret (a handle of the t row kind secret, named "secret:…") is a cell's
+// cell nothing writes after NewRedacted: ergo_redacted_new(desc, v) h and
+// ergo_redacted_reveal(h) T. That no text form shows it is the checker's
+// (S108) and the descriptor's REDACTED flag (DESC), not the cell's.
+func redactedAsRef(name string) string {
+	if name == "ergo_redacted_new" {
+		return "ergo_ref_new"
+	}
+	if name == "ergo_redacted_reveal" {
+		return "ergo_ref_get"
+	}
+	"ergo_ref_none"
+}
+
+// RedactedRevealsTheValue: Reveal gives the value NewRedacted was given
+// (std/config's RevealIsTheValue on the interpreter's cell).
+law RedactedRevealsTheValue(v int) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let r = external(&m, "ergo_redacted_new", []V{IntV(mir.TInt), IntV(v)}) catch { case Defect: return false }
+	let got = external(&m, "ergo_redacted_reveal", []V{r}) catch { case Defect: return false }
+	got.N == v
+}
+
+// HandleCopiesShareTheCell: a Set through one copy of a Ref is seen
+// through another; Update and Modify act on the cell; a defect in an
+// Update function poisons the cell, so a later Get raises.
+law HandleCopiesShareTheCell(a int, b int) {
+	let mut t = mir.NewTable()
+	let ref = mir.Handle(&t, "cell:t.Ref", mir.TInt)
+	let ins = func(op uint8, d int, xs []int, s string) mir.Ins { mir.Ins{Op: op, D: d, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: xs, S: s} }
+	// p.inc(v int) int { v + 1 }; p.boom(v int) int { 1 / 0 };
+	// p.pair(v int) (int, int) { (v, v * 2) }
+	let tup = mir.TupleOf(&t, []int{mir.TInt, mir.TInt})
+	let one = mir.Ins{..ins(mir.OConst, 1, []int{}, ""), K: 1}
+	let inc = mir.NewFunc("p.inc", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{one, mir.Ins{..ins(mir.OBin, 2, []int{}, ""), A: 0, B: 1, C: mir.BAdd}, mir.Ins{..ins(mir.ORet, -1, []int{}, ""), A: 2}}, 0)
+	let boom = mir.NewFunc("p.boom", 1, []int{mir.TInt}, mir.TInt, []int{}, []mir.Ins{mir.Ins{..ins(mir.ODefect, -1, []int{}, ""), A: 0}}, 0)
+	let two = mir.Ins{..ins(mir.OConst, 1, []int{}, ""), K: 2}
+	let pair = mir.NewFunc("p.pair", 1, []int{mir.TInt, mir.TInt, mir.TInt, tup}, tup, []int{}, []mir.Ins{two, mir.Ins{..ins(mir.OBin, 2, []int{}, ""), A: 0, B: 1, C: mir.BMul}, ins(mir.ORec, 3, []int{0, 2}, ""), mir.Ins{..ins(mir.ORet, -1, []int{}, ""), A: 3}}, 0)
+	// upd(h, f) { Update(h, f) }; mod(h, f) int { Modify(h, f) }: Update
+	// and Modify call f as a frame of the fiber, so they run from a frame.
+	let upd = mir.NewFunc("upd", 2, []int{ref, mir.TInt}, mir.TUnit, []int{}, []mir.Ins{ins(mir.OExt, -1, []int{0, 1}, "ergo_ref_update"), ins(mir.ORet, -1, []int{}, "")}, 0)
+	let mod = mir.NewFunc("mod", 2, []int{ref, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{ins(mir.OExt, 2, []int{0, 1}, "ergo_ref_modify"), mir.Ins{..ins(mir.ORet, -1, []int{}, ""), A: 2}}, 0)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{inc, boom, pair, upd, mod}, Strs: []string{"panic: boom"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 100000)
+	let fn = func(i int) V { V{..unit(), N: i} }
+	let h = refExtern(&m, "ergo_ref_new", []V{IntV(mir.TInt), IntV(a)}) catch { case Defect: return false }
+	let copy = h
+	let _ = refExtern(&m, "ergo_ref_set", []V{copy, IntV(b)}) catch { case Defect: return false }
+	let seen = (refExtern(&m, "ergo_ref_get", []V{h}) catch { case Defect: return false }).N == b
+	let updated = Call(&m, 3, []V{h, fn(0)}).Kind == RValue
+	let got = Call(&m, 4, []V{copy, fn(2)}).V.N
+	let after = (refExtern(&m, "ergo_ref_get", []V{h}) catch { case Defect: return false }).N
+	let poisonedByF = Call(&m, 3, []V{h, fn(1)}).Kind == RDefect
+	let raisesAfter = raises(&m, "ergo_ref_get", []V{copy})
+	seen && updated && got == b+1 && after == (b+1)*2 && poisonedByF && raisesAfter
+}
+
+// AtomicCellsShareAndSwap: an atomic cell starts at the value it was given,
+// operations through two copies of its handle see one value, as std/atomic's
+// laws state for the Go route: Store's value is what a Load reads, Add gives
+// the sum, Swap the value it replaced, and CompareAndSwap changes the cell
+// only when it holds old.
+law AtomicCellsShareAndSwap(a int, b int) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut m = New(p, 1000)
+	let h = external(&m, "ergo_atomic_new_int64", []V{IntV(a)}) catch { case Defect: return false }
+	let initN = (external(&m, "ergo_atomic_int64_load", []V{h}) catch { case Defect: return false }).N
+	let copy = h
+	let _ = external(&m, "ergo_atomic_int64_store", []V{copy, IntV(b)}) catch { case Defect: return false }
+	let seen = (external(&m, "ergo_atomic_int64_load", []V{h}) catch { case Defect: return false }).N
+	let sum = (external(&m, "ergo_atomic_int64_add", []V{copy, IntV(3)}) catch { case Defect: return false }).N
+	let old = (external(&m, "ergo_atomic_int64_swap", []V{h, IntV(a)}) catch { case Defect: return false }).N
+	let swapped = (external(&m, "ergo_atomic_int64_compare_and_swap", []V{copy, IntV(a), IntV(b)}) catch { case Defect: return false }).N
+	let unchanged = (external(&m, "ergo_atomic_int64_compare_and_swap", []V{h, IntV(b + 1), IntV(a)}) catch { case Defect: return false }).N
+	let after = (external(&m, "ergo_atomic_int64_load", []V{copy}) catch { case Defect: return false }).N
+	let flag = external(&m, "ergo_atomic_new_bool", []V{IntV(1)}) catch { case Defect: return false }
+	let initB = (external(&m, "ergo_atomic_bool_load", []V{flag}) catch { case Defect: return false }).N
+	let _ = external(&m, "ergo_atomic_bool_store", []V{flag, IntV(0)}) catch { case Defect: return false }
+	let held = (external(&m, "ergo_atomic_bool_load", []V{flag}) catch { case Defect: return false }).N
+	let was = (external(&m, "ergo_atomic_bool_swap", []V{flag, IntV(1)}) catch { case Defect: return false }).N
+	let changed = (external(&m, "ergo_atomic_bool_compare_and_swap", []V{flag, IntV(1), IntV(0)}) catch { case Defect: return false }).N
+	let flagZero = external(&m, "ergo_atomic_new_bool", []V{IntV(0)}) catch { case Defect: return false }
+	let initZero = (external(&m, "ergo_atomic_bool_load", []V{flagZero}) catch { case Defect: return false }).N
+	initN == a && seen == b && sum == b+3 && old == b+3 && swapped == 1 && unchanged == 0 && after == b && initB == 1 && held == 0 && was == 0 && changed == 1 && (external(&m, "ergo_atomic_bool_load", []V{flag}) catch { case Defect: return false }).N == 0 && initZero == 0
+}
+
+// AtomicCellsShareAndSwapRC: under reference counting (atomicExternRC), a new
+// cell holds the value it was given, copies of its handle created with dupVal
+// and released with dropVal share one cell across loads, stores, adds, swaps
+// and compare-and-swaps, and dropping all copies frees the cell with zero
+// live cells and no RC errors.
+law AtomicCellsShareAndSwapRC(a int, b int) {
+	let mut t = mir.NewTable()
+	let hc = mir.Handle(&t, "cell:atomic", mir.TInt)
+	let hb = mir.Handle(&t, "cell:atomic", mir.TBool)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut h = newRCHeap(p, 1000)
+	let cell = externalRC(&h, "ergo_atomic_new_int64", []rv{rvInt(a)}, []int{mir.TInt}, hc) catch { case Defect: return false }
+	let initN = (externalRC(&h, "ergo_atomic_int64_load", []rv{cell}, []int{hc}, mir.TInt) catch { case Defect: return false }).n
+	let copy = dupVal(&h, hc, cell, "law:dup")
+	let _ = externalRC(&h, "ergo_atomic_int64_store", []rv{copy, rvInt(b)}, []int{hc, mir.TInt}, mir.TUnit) catch { case Defect: return false }
+	let seen = (externalRC(&h, "ergo_atomic_int64_load", []rv{cell}, []int{hc}, mir.TInt) catch { case Defect: return false }).n
+	dropVal(&h, hc, cell, "law:drop-orig")
+	let sum = (externalRC(&h, "ergo_atomic_int64_add", []rv{copy, rvInt(3)}, []int{hc, mir.TInt}, mir.TInt) catch { case Defect: return false }).n
+	let old = (externalRC(&h, "ergo_atomic_int64_swap", []rv{copy, rvInt(a)}, []int{hc, mir.TInt}, mir.TInt) catch { case Defect: return false }).n
+	let swapped = (externalRC(&h, "ergo_atomic_int64_compare_and_swap", []rv{copy, rvInt(a), rvInt(b)}, []int{hc, mir.TInt, mir.TInt}, mir.TBool) catch { case Defect: return false }).n
+	let unchanged = (externalRC(&h, "ergo_atomic_int64_compare_and_swap", []rv{copy, rvInt(b + 1), rvInt(a)}, []int{hc, mir.TInt, mir.TInt}, mir.TBool) catch { case Defect: return false }).n
+	let after = (externalRC(&h, "ergo_atomic_int64_load", []rv{copy}, []int{hc}, mir.TInt) catch { case Defect: return false }).n
+	dropVal(&h, hc, copy, "law:drop-copy")
+
+	let flag = externalRC(&h, "ergo_atomic_new_bool", []rv{rvInt(1)}, []int{mir.TBool}, hb) catch { case Defect: return false }
+	let initB = (externalRC(&h, "ergo_atomic_bool_load", []rv{flag}, []int{hb}, mir.TBool) catch { case Defect: return false }).n
+	let flagCopy = dupVal(&h, hb, flag, "law:dup-bool")
+	let _ = externalRC(&h, "ergo_atomic_bool_store", []rv{flagCopy, rvInt(0)}, []int{hb, mir.TBool}, mir.TUnit) catch { case Defect: return false }
+	let held = (externalRC(&h, "ergo_atomic_bool_load", []rv{flag}, []int{hb}, mir.TBool) catch { case Defect: return false }).n
+	let was = (externalRC(&h, "ergo_atomic_bool_swap", []rv{flag, rvInt(1)}, []int{hb, mir.TBool}, mir.TBool) catch { case Defect: return false }).n
+	let changed = (externalRC(&h, "ergo_atomic_bool_compare_and_swap", []rv{flagCopy, rvInt(1), rvInt(0)}, []int{hb, mir.TBool, mir.TBool}, mir.TBool) catch { case Defect: return false }).n
+	let afterB = (externalRC(&h, "ergo_atomic_bool_load", []rv{flag}, []int{hb}, mir.TBool) catch { case Defect: return false }).n
+	dropVal(&h, hb, flag, "law:drop-bool1")
+	dropVal(&h, hb, flagCopy, "law:drop-bool2")
+
+	let flagZero = externalRC(&h, "ergo_atomic_new_bool", []rv{rvInt(0)}, []int{mir.TBool}, hb) catch { case Defect: return false }
+	let initZero = (externalRC(&h, "ergo_atomic_bool_load", []rv{flagZero}, []int{hb}, mir.TBool) catch { case Defect: return false }).n
+	dropVal(&h, hb, flagZero, "law:drop-bool0")
+
+	initN == a && seen == b && sum == b+3 && old == b+3 && swapped == 1 && unchanged == 0 && after == b && initB == 1 && held == 0 && was == 0 && changed == 1 && afterB == 0 && initZero == 0 && h.live == 0 && h.errors.Len() == 0
+}
+
+// A scriptop cell (std/testing Op[A, F]) holds the operation's calls,
+// read cursor, answer closure, hold flag, held calls and early releases.
+// scriptMetaKey is its Box key in m.cells[c]; rcKindScriptOp its RC cell
+// kind (beyond seq.ergo's 0..11, timeline's 12, mapped's 13, tokens's
+// 14..15).
+let scriptMetaKey = 2
+let rcKindScriptOp = uint8(16)
+
+func newScriptCellV(script string, op string) V {
+	let empty = V{..unit(), Xs: []V{}}
+	let meta = V{N: 0, F: 0.0, S: script, Xs: []V{V{..unit(), S: op}}, Cap: 0, Box: Map[int, V]{}}
+	V{N: 0, F: 0.0, S: "", Xs: []V{empty, unit(), empty, empty}, Cap: 0, Box: Map[int, V]{}.Put(scriptMetaKey, meta)}
+}
+
+func scriptCell(m mut Machine, h V, op string) int fails Defect {
+	let c = try handleRefCell(m, h, op)
+	if m.cells[c].Box.Get(scriptMetaKey) == option.None {
+		return Defect{Msg: "nb2 interp: \(op) of no scriptop cell"}
+	}
+	c
+}
+
+func scriptMeta(v V) V {
+	match v.Box.Get(scriptMetaKey) {
+	case option.Some as m:
+		m.Value
+	case option.None:
+		unit()
+	}
+}
+
+func withScriptParts(v V, read int, calls []V, answer V, held []V, early []V, meta V) V {
+	let xs = []V{V{..unit(), Xs: calls}, answer, V{..unit(), Xs: held}, V{..unit(), Xs: early}}
+	V{..v, N: read, Xs: xs, Box: v.Box.Put(scriptMetaKey, meta)}
+}
+
+func nextScriptTouch(m mut Machine) int {
+	let mut top = 0
+	for v in m.cells {
+		match v.Box.Get(scriptMetaKey) {
+		case option.Some as meta:
+			if meta.Value.N > top {
+				top = meta.Value.N
+			}
+		case option.None:
+		}
+	}
+	top + 1
+}
+
+func scriptHeldClause(script string, op string, heldLen int, earlyLen int) string {
+	let mut parts = []string{}
+	if heldLen == 1 {
+		parts = parts.Append("\(script): \(op) has a held call that no Release answered")
+	} else if heldLen > 1 {
+		parts = parts.Append("\(script): \(op) has \(strconv.Itoa(heldLen)) held calls that no Release answered")
+	}
+	if earlyLen == 1 {
+		parts = parts.Append("\(script): \(op) was released with no held call")
+	} else if earlyLen > 1 {
+		parts = parts.Append("\(script): \(op) was released \(strconv.Itoa(earlyLen)) times with no held call")
+	}
+	strings.Join(parts, "; ")
+}
+
+func scriptHeldArgs(held []V) []V {
+	let mut out = []V{}
+	for e in held {
+		out = out.Append(if e.Xs.Len() > 0 { e.Xs[0] } else { e })
+	}
+	out
+}
+
+// scriptWaitOn implements fiber parking for ergo_script_wait_call and
+// ergo_script_call when scheduled on the run queue.
+func scriptWaitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
+	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
+	if name == "ergo_script_wait_call" {
+		let c = try scriptCell(m, args[0], name)
+		let v = m.cells[c]
+		return if v.Xs[0].Xs.Len() <= v.N { parked(-1) } else { noResult() }
+	}
+	if ticket >= 0 {
+		let st = m.cells[ticket-1]
+		return if st.N == 0 { parked(ticket) } else { valueOf(V{..unit(), Xs: []V{IntV(1), st.Xs[0]}}) }
+	}
+	let c = try scriptCell(m, args[0], name)
+	let v = m.cells[c]
+	let meta = scriptMeta(v)
+	let calls = v.Xs[0].Xs
+	let answer = v.Xs[1]
+	let held = v.Xs[2].Xs
+	let early = v.Xs[3].Xs
+	if (meta.Cap&2) == 0 || early.Len() > 0 {
+		return noResult()
+	}
+	let tc = newCell(m, mir.TUnit, V{..unit(), N: 0, Xs: []V{unit()}})
+	let heldEntry = V{..unit(), N: tc.N, Xs: []V{args[1]}}
+	m.cells[c] = withScriptParts(v, v.N, calls.Append(args[1]), answer, held.Append(heldEntry), early, meta)
+	m.moved = true
+	parked(tc.N)
+}
+
+// scriptExtern models the ergo_script_* runtime operations for testing.Op
+// and testing.Unanswered on the MIR Machine.
+func scriptExtern(m mut Machine, name string, args []V) V fails Defect {
+	if name == "ergo_script_new_op" {
+		if args.Len() == 3 {
+			return newCell(m, args[0].N, newScriptCellV(args[1].S, args[2].S))
+		}
+		if args.Len() == 2 {
+			return newCell(m, mir.TUnit, newScriptCellV(args[0].S, args[1].S))
+		}
+		return Defect{Msg: "nb2 interp: ergo_script_new_op of \(args.Len()) arguments"}
+	}
+	if name == "ergo_script_unanswered" {
+		let mut touched = []int{}
+		for i in 0..m.cells.Len() {
+			match m.cells[i].Box.Get(scriptMetaKey) {
+			case option.Some as meta:
+				if meta.Value.N > 0 {
+					touched = touched.Append(i)
+				}
+			case option.None:
+			}
+		}
+		slices.SortFunc(touched, func(a int, b int) int {
+			scriptMeta(m.cells[a]).N - scriptMeta(m.cells[b]).N
+		})
+		let mut parts = []string{}
+		for i in touched {
+			let v = m.cells[i]
+			let meta = scriptMeta(v)
+			let clause = scriptHeldClause(meta.S, meta.Xs[0].S, v.Xs[2].Xs.Len(), v.Xs[3].Xs.Len())
+			if clause != "" {
+				parts = parts.Append(clause)
+			}
+		}
+		return V{..unit(), S: strings.Join(parts, "; ")}
+	}
+	let c = try scriptCell(m, args[0], name)
+	let v = m.cells[c]
+	let meta = scriptMeta(v)
+	let calls = v.Xs[0].Xs
+	let answer = v.Xs[1]
+	let held = v.Xs[2].Xs
+	let early = v.Xs[3].Xs
+	let flags = meta.Cap
+	let touch = meta.N
+	match name {
+	case "ergo_script_answer":
+		let nmeta = V{..meta, Cap: (flags | 1) & ^2}
+		m.cells[c] = withScriptParts(v, v.N, calls, args[1], held, early, nmeta)
+		m.moved = true
+		unit()
+	case "ergo_script_calls":
+		m.cells[c] = withScriptParts(v, calls.Len(), calls, answer, held, early, meta)
+		sharedV(slices.Clone(calls), 0)
+	case "ergo_script_unread":
+		sharedV(slices.Clone(calls[v.N:calls.Len()]), 0)
+	case "ergo_script_hold":
+		let ntouch = if touch == 0 { nextScriptTouch(m) } else { touch }
+		let nmeta = V{..meta, N: ntouch, Cap: flags | 2}
+		m.cells[c] = withScriptParts(v, v.N, calls, answer, held, early, nmeta)
+		unit()
+	case "ergo_script_release":
+		if held.Len() == 0 {
+			let ntouch = if touch == 0 { nextScriptTouch(m) } else { touch }
+			let nmeta = V{..meta, N: ntouch}
+			m.cells[c] = withScriptParts(v, v.N, calls, answer, held, early.Append(args[1]), nmeta)
+		} else {
+			if held[0].N > 0 {
+				m.cells[held[0].N-1] = V{..unit(), N: 1, Xs: []V{args[1]}}
+			}
+			m.cells[c] = withScriptParts(v, v.N, calls, answer, held[1:held.Len()], early, meta)
+		}
+		m.moved = true
+		unit()
+	case "ergo_script_held":
+		sharedV(scriptHeldArgs(held), 0)
+	case "ergo_script_wait_call":
+		if calls.Len() > v.N {
+			return unit()
+		}
+		Defect{Msg: wouldPark("WaitCall on an Op with no unread call")}
+	case "ergo_script_call":
+		let calls2 = calls.Append(args[1])
+		m.moved = true
+		if (flags & 2) == 0 {
+			let has = (flags & 1) != 0
+			m.cells[c] = withScriptParts(v, v.N, calls2, answer, held, early, meta)
+			return V{..unit(), Xs: []V{IntV(if has { 1 } else { 0 }), if has { answer } else { unit() }}}
+		}
+		if early.Len() > 0 {
+			let f = early[0]
+			m.cells[c] = withScriptParts(v, v.N, calls2, answer, held, early[1:early.Len()], meta)
+			return V{..unit(), Xs: []V{IntV(1), f}}
+		}
+		let heldEntry = V{..unit(), N: 0, Xs: []V{args[1]}}
+		m.cells[c] = withScriptParts(v, v.N, calls2, answer, held.Append(heldEntry), early, meta)
+		Defect{Msg: wouldPark("Call on a held Op")}
+	case _:
+		fail fiberUnmodelled(m, name)
+	}
+}
+
+// ScriptOpsRecordHoldReleaseRC: under reference counting (externalRC and
+// scriptExternRC), a scriptop cell records calls, tracks unread calls,
+// honors Hold and early Release FIFO order, reports Unanswered, and drops
+// cleanly with zero live cells and no RC errors.
+law ScriptOpsRecordHoldReleaseRC(a int, b int) {
+	let mut t = mir.NewTable()
+	let fnTy = mir.FuncOf(&t, []int{mir.TInt}, mir.TInt, false)
+	let opTy = mir.Intern(&t, mir.Type{Kind: mir.KHandle, Name: "scriptop:op", Size: 8, Align: 8, Width: 0, Fields: []mir.Field{}, Variants: []int{}, PayloadOff: 0, Elem: mir.TInt, Value: fnTy, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "scriptop:op[int,func(int)int]"})
+	let fnSlice = mir.SliceOf(&t, mir.TInt)
+	let p = mir.Program{Types: t, Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut h = newRCHeap(p, 1000)
+	let sName = allocStr(&h, "Script[S]")
+	let opName = allocStr(&h, "Get")
+	let op = externalRC(&h, "ergo_script_new_op", []rv{rvInt(mir.TInt), sName, opName}, []int{mir.TInt, mir.TString, mir.TString}, opTy) catch { case Defect: return false }
+	dropVal(&h, mir.TString, sName, "law:drop-s")
+	dropVal(&h, mir.TString, opName, "law:drop-op")
+	let copy = dupVal(&h, opTy, op, "law:dup")
+	let f0 = allocClosure(&h, 0, []int{}, []rv{})
+	let _ = externalRC(&h, "ergo_script_answer", []rv{copy, f0}, []int{opTy, fnTy}, mir.TUnit) catch { case Defect: return false }
+	dropVal(&h, fnTy, f0, "law:drop-f0")
+	let c0 = externalRC(&h, "ergo_script_call", []rv{op, rvInt(a)}, []int{opTy, mir.TInt}, mir.TUnit) catch { case Defect: return false }
+	dropVal(&h, fnTy, c0.xs[1], "law:drop-c0")
+	let _ = externalRC(&h, "ergo_script_hold", []rv{op}, []int{opTy}, mir.TUnit) catch { case Defect: return false }
+	let f1 = allocClosure(&h, 1, []int{mir.TInt}, []rv{rvInt(1)})
+	let f2 = allocClosure(&h, 2, []int{mir.TInt}, []rv{rvInt(2)})
+	let _ = externalRC(&h, "ergo_script_release", []rv{copy, f1}, []int{opTy, fnTy}, mir.TUnit) catch { case Defect: return false }
+	let _ = externalRC(&h, "ergo_script_release", []rv{copy, f2}, []int{opTy, fnTy}, mir.TUnit) catch { case Defect: return false }
+	dropVal(&h, fnTy, f1, "law:drop-f1")
+	dropVal(&h, fnTy, f2, "law:drop-f2")
+	let earlyU = externalRC(&h, "ergo_script_unanswered", []rv{}, []int{}, mir.TString) catch { case Defect: return false }
+	let hasEarly = strings.Contains(strOfRC(&h, earlyU, "law:u"), "was released 2 times with no held call")
+	dropVal(&h, mir.TString, earlyU, "law:drop-u")
+	let c1 = externalRC(&h, "ergo_script_call", []rv{copy, rvInt(b)}, []int{opTy, mir.TInt}, mir.TUnit) catch { case Defect: return false }
+	let firstTag = h.cells[c1.xs[1].cell].elems[0].n
+	dropVal(&h, fnTy, c1.xs[1], "law:drop-c1")
+	let c2 = externalRC(&h, "ergo_script_call", []rv{op, rvInt(a + b)}, []int{opTy, mir.TInt}, mir.TUnit) catch { case Defect: return false }
+	let secondTag = h.cells[c2.xs[1].cell].elems[0].n
+	dropVal(&h, fnTy, c2.xs[1], "law:drop-c2")
+	let unread = externalRC(&h, "ergo_script_unread", []rv{op}, []int{opTy}, fnSlice) catch { case Defect: return false }
+	let calls = externalRC(&h, "ergo_script_calls", []rv{copy}, []int{opTy}, fnSlice) catch { case Defect: return false }
+	let held = externalRC(&h, "ergo_script_held", []rv{op}, []int{opTy}, fnSlice) catch { case Defect: return false }
+	let afterU = externalRC(&h, "ergo_script_unanswered", []rv{}, []int{}, mir.TString) catch { case Defect: return false }
+	let afterEmpty = strOfRC(&h, afterU, "law:u2") == ""
+	dropVal(&h, mir.TString, afterU, "law:drop-u2")
+	let okCounts = unread.slen == 3 && calls.slen == 3 && held.slen == 0 && c0.xs[0].n == 1 && c1.xs[0].n == 1 && c2.xs[0].n == 1
+	dropVal(&h, fnSlice, unread, "law:drop-unread")
+	dropVal(&h, fnSlice, calls, "law:drop-calls")
+	dropVal(&h, fnSlice, held, "law:drop-held")
+	dropVal(&h, opTy, op, "law:drop-op1")
+	dropVal(&h, opTy, copy, "law:drop-op2")
+	hasEarly && firstTag == 1 && secondTag == 2 && afterEmpty && okCounts && h.live == 0 && h.errors.Len() == 0
+}
+
+func nextScriptTouchRC(h rcHeap) int {
+	let mut top = 0
+	for c in h.cells {
+		if c.kind == rcKindScriptOp && !c.freed && c.capTys[1] > top {
+			top = c.capTys[1]
+		}
+	}
+	top + 1
+}
+
+func scriptSplitNames(s string) (string, string) {
+	let tab = strings.IndexByte(s, byte(9))
+	if tab < 0 {
+		return (s, "")
+	}
+	(s[0:tab], s[tab+1 : s.Len()])
+}
+
+// scriptExternRC is scriptExtern's reference-counting twin.
+func scriptExternRC(h mut rcHeap, name string, args []rv, resTy int) rv fails Defect {
+	if name == "ergo_script_new_op" {
+		let (ty, script, op) = if args.Len() == 3 {
+			(args[0].n, strOfRC(h, args[1], name), strOfRC(h, args[2], name))
+		} else if args.Len() == 2 {
+			(mir.TUnit, strOfRC(h, args[0], name), strOfRC(h, args[1], name))
+		} else {
+			return Defect{Msg: "nb2 interp: ergo_script_new_op of \(args.Len()) arguments"}
+		}
+		let fTy = if resTy >= 0 && resTy < h.p.Types.Types.Len() { h.p.Types.Types[resTy].Value } else { -1 }
+		let id = allocCell(h, rcCell{kind: rcKindScriptOp, str: script + "\t" + op, elems: []rv{rvZero()}, capTys: []int{0, 0, 0, 0}, entries: []rcMapEntry{}, elemTy: ty, keyTy: 0, valTy: fTy, rc: 1, shared: true, freed: false})
+		return rv{..rvZero(), cell: id}
+	}
+	if name == "ergo_script_unanswered" {
+		let mut touched = []int{}
+		for i in 1..h.cells.Len() {
+			let c = h.cells[i]
+			if c.kind == rcKindScriptOp && !c.freed && c.capTys[1] > 0 {
+				touched = touched.Append(i)
+			}
+		}
+		slices.SortFunc(touched, func(a int, b int) int {
+			h.cells[a].capTys[1] - h.cells[b].capTys[1]
+		})
+		let mut parts = []string{}
+		for i in touched {
+			let c = h.cells[i]
+			let (script, op) = scriptSplitNames(c.str)
+			let earlyLen = c.elems.Len() - 1 - c.capTys[2] - c.capTys[3]
+			let clause = scriptHeldClause(script, op, c.capTys[3], earlyLen)
+			if clause != "" {
+				parts = parts.Append(clause)
+			}
+		}
+		return allocStr(h, strings.Join(parts, "; "))
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindScriptOp {
+		return Defect{Msg: "nb2 interp: \(name) of no scriptop cell"}
+	}
+	let c = h.cells[id]
+	let flags = c.capTys[0]
+	let touch = c.capTys[1]
+	let callsN = c.capTys[2]
+	let heldN = c.capTys[3]
+	let read = c.keyTy
+	let calls = c.elems[1 : 1+callsN]
+	let held = c.elems[1+callsN : 1+callsN+heldN]
+	let early = c.elems[1+callsN+heldN : c.elems.Len()]
+	match name {
+	case "ergo_script_answer":
+		let f = if c.valTy >= 0 { dupVal(h, c.valTy, args[1], name) } else { args[1] }
+		if (flags&1) != 0 && c.valTy >= 0 {
+			dropVal(h, c.valTy, c.elems[0], name)
+		}
+		let elems = []rv{f}.Concat(calls).Concat(held).Concat(early)
+		h.cells[id] = rcCell{..c, elems: elems, capTys: []int{(flags | 1) & ^2, touch, callsN, heldN}}
+		rvZero()
+	case "ergo_script_calls":
+		let mut out = []rv{}
+		for x in calls {
+			out = out.Append(dupVal(h, c.elemTy, x, name))
+		}
+		h.cells[id] = rcCell{..c, keyTy: callsN}
+		allocSlice(h, c.elemTy, out, false)
+	case "ergo_script_unread":
+		let mut out = []rv{}
+		for x in calls[read:callsN] {
+			out = out.Append(dupVal(h, c.elemTy, x, name))
+		}
+		allocSlice(h, c.elemTy, out, false)
+	case "ergo_script_hold":
+		let ntouch = if touch == 0 { nextScriptTouchRC(*h) } else { touch }
+		h.cells[id] = rcCell{..c, capTys: []int{flags | 2, ntouch, callsN, heldN}}
+		rvZero()
+	case "ergo_script_release":
+		let f = if c.valTy >= 0 { dupVal(h, c.valTy, args[1], name) } else { args[1] }
+		if heldN == 0 {
+			let ntouch = if touch == 0 { nextScriptTouchRC(*h) } else { touch }
+			let elems = []rv{c.elems[0]}.Concat(calls).Concat(held).Concat(early.Append(f))
+			h.cells[id] = rcCell{..c, elems: elems, capTys: []int{flags, ntouch, callsN, heldN}}
+		} else {
+			dropVal(h, c.elemTy, held[0], name)
+			if c.valTy >= 0 {
+				dropVal(h, c.valTy, f, name)
+			}
+			let elems = []rv{c.elems[0]}.Concat(calls).Concat(held[1:heldN]).Concat(early)
+			h.cells[id] = rcCell{..c, elems: elems, capTys: []int{flags, touch, callsN, heldN - 1}}
+		}
+		rvZero()
+	case "ergo_script_held":
+		let mut out = []rv{}
+		for x in held {
+			out = out.Append(dupVal(h, c.elemTy, x, name))
+		}
+		allocSlice(h, c.elemTy, out, false)
+	case "ergo_script_wait_call":
+		if callsN > read {
+			return rvZero()
+		}
+		Defect{Msg: wouldPark("WaitCall on an Op with no unread call")}
+	case "ergo_script_call":
+		let a = dupVal(h, c.elemTy, args[1], name)
+		let calls2 = calls.Append(a)
+		if (flags & 2) == 0 {
+			let has = (flags & 1) != 0
+			let elems = []rv{c.elems[0]}.Concat(calls2).Concat(held).Concat(early)
+			h.cells[id] = rcCell{..c, elems: elems, capTys: []int{flags, touch, callsN + 1, heldN}}
+			let f = if has && c.valTy >= 0 { dupVal(h, c.valTy, c.elems[0], name) } else if has { c.elems[0] } else { rvZero() }
+			return rv{..rvZero(), xs: []rv{rvInt(if has { 1 } else { 0 }), f}}
+		}
+		if early.Len() > 0 {
+			let f = early[0]
+			let elems = []rv{c.elems[0]}.Concat(calls2).Concat(held).Concat(early[1:early.Len()])
+			h.cells[id] = rcCell{..c, elems: elems, capTys: []int{flags, touch, callsN + 1, heldN}}
+			return rv{..rvZero(), xs: []rv{rvInt(1), f}}
+		}
+		let held2 = held.Append(dupVal(h, c.elemTy, a, name))
+		let elems = []rv{c.elems[0]}.Concat(calls2).Concat(held2).Concat(early)
+		h.cells[id] = rcCell{..c, elems: elems, capTys: []int{flags, touch, callsN + 1, heldN + 1}}
+		Defect{Msg: wouldPark("Call on a held Op")}
+	case _:
+		fail fiberUnmodelledRC(h, name)
+	}
+}
+
+// A HostRoot (the t row kind root: std fs's HostRoot) is a cell holding
+// the index RunHost opened its root at (hostState.roots), its name and
+// whether the program closed it: the plain cell's N, S and F (1 once
+// closed), the counted cell's capTys [index, closed] and str. Its
+// operations are the native.externs c rows' symbols and the acquire row's
+// release:
+//   ergo_root_open(dir) (h,int,string)    ergo_root_name(h) string
+//   ergo_root_open_root(h,dir) (h,…)      ergo_root_close(h)
+//   ergo_root_read_file(h,path)           ergo_root_read_dir(h,path)
+//   ergo_root_stat(h,path,follow)
+// The openings and reads are host-tape operations (isRootHostOp) naming
+// the root by its rootKey; its Name and its close are the cell's own, and
+// a closed root's reads answer "file already closed" without the host
+// (performRootOp), as Go's closed os.Root and ergo_fs.c do.
+
+// rootCell is the plain cell of the root opened at idx with name name.
+func rootCell(idx int, name string) V { V{..unit(), N: idx, S: name} }
+
+// rcKindRoot is a HostRoot's cell. Its number is its own among the cell
+// kinds (seq.ergo's 0..11 and the others' 12..18).
+let rcKindRoot = uint8(19)
+
+func rootExtern(m mut Machine, name string, args []V) V fails Defect {
+	if isRootHostOp(name) {
+		return hostValueIn(m, try hostTake(m, name, rootArgs(*m, name, args)))
+	}
+	let c = args[0].N - 1
+	if c < 0 || c >= m.cells.Len() {
+		return Defect{Msg: "nb2 interp: \(name) of no HostRoot cell"}
+	}
+	if name == "ergo_root_name" {
+		return V{..unit(), S: m.cells[c].S}
+	}
+	if name == "ergo_root_close" {
+		m.cells[c] = V{..m.cells[c], F: 1.0}
+		return unit()
+	}
+	fail fiberUnmodelled(m, name)
+}
+
+func rootExternRC(h mut rcHeap, name string, args []rv) rv fails Defect {
+	if isRootHostOp(name) {
+		return hostValueRC(h, try hostTakeRC(h, name, args))
+	}
+	let id = args[0].cell
+	if id <= 0 || id >= h.cells.Len() || !checkCellLive(h, id, name) || h.cells[id].kind != rcKindRoot {
+		return Defect{Msg: "nb2 interp: \(name) of no HostRoot cell"}
+	}
+	let c = h.cells[id]
+	if name == "ergo_root_name" {
+		return allocStr(h, c.str)
+	}
+	if name == "ergo_root_close" {
+		h.cells[id] = rcCell{..c, capTys: []int{c.capTys[0], 1}}
+		return rvZero()
+	}
+	fail fiberUnmodelledRC(h, name)
+}
+
+// rootKeyRC is rootKey of the counted HostRoot v: "-1" for no root cell.
+func rootKeyRC(h mut rcHeap, v rv) string {
+	let id = v.cell
+	if id <= 0 || id >= h.cells.Len() || h.cells[id].kind != rcKindRoot {
+		return "-1"
+	}
+	rootKey(h.cells[id].capTys[0], h.cells[id].capTys[1] != 0)
+}
+
+// rootCellRC is a new counted HostRoot cell opened at idx with name name.
+func rootCellRC(h mut rcHeap, idx int, name string) rv {
+	let id = allocCell(h, rcCell{kind: rcKindRoot, str: name, elems: []rv{}, capTys: []int{idx, 0}, entries: []rcMapEntry{}, elemTy: -1, keyTy: -1, valTy: -1, rc: 1, shared: true, freed: false})
+	rv{..rvZero(), cell: id}
+}

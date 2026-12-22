@@ -1,0 +1,37 @@
+// downstream is the downstream check's Ergo entry: it builds pinned
+// commits of the repositories that ergo must not break, with the
+// checkout's own compiler (compiler/downstream's Run, the twin of
+// scripts/downstream), exiting 0, 1 or 2 as that program does.
+//
+//	downstream fetch [NAME...]   bring each pinned commit into the cache (network)
+//	downstream [NAME...]         check each pin from the cache (no network)
+
+import compiler/downstream
+import core
+import exec
+import fs
+import io
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	let proc = os.NewHost()
+	let args = with context { os.Process: proc } { os.Process.Args() }
+	let env = with context { os.Process: proc } { os.Process.Environ() }
+	let code = with context {
+		exec.Runner: exec.NewHost().InheritEnv(env),
+		fs.Files:    fs.NewHost(),
+		fs.Writes:   fs.NewHost(),
+		io.Stdout:   io.NewHost(),
+		io.Stderr:   io.NewErrors(),
+	} {
+		downstream.Run(args, env)
+	}
+	if code == 0 {
+		return
+	}
+	let parsed = os.ParseCode(code) catch {
+	case core.Unsatisfied:
+		return os.Exit{Code: 1, Message: ""}
+	}
+	return os.Exit{Code: parsed, Message: ""}
+}

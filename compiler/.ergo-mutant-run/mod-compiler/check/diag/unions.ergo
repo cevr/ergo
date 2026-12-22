@@ -1,0 +1,300 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// UnionVariants is S108 for each entry of a union of the package k that
+// stage 0's unionType (internal/stage0/check/decl.go) refuses, in its
+// order (types.md, Unions 1): an entry whose type resolves to a type of
+// another package (wrapped, as another package's record is); a union of
+// the package that lists the declaring union again, itself or through
+// others (a listing cycle has no variants); a basic type or a declaration
+// of the package that is no record. An entry that resolves to no type has
+// its own diagnostic and none here.
+func UnionVariants(s store.Store, k expr.Pkg) []Diag {
+	let mut shapes = Map[string, string]{}
+	let mut lists = Map[string, []string]{}
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
+				let td = syntax.TypeDeclOf(p.Tree, d)
+				let name = syntax.NodeText(p, td.Name)
+				shapes[name] = specNoun(p, td.Spec)
+				match unionsEntries(p, td) {
+				case option.Some{Value: ms}:
+					let mut heads = []string{}
+					for m in ms {
+						heads = heads.Append(unionsHead(p, m))
+					}
+					lists[name] = heads
+				case option.None:
+				}
+			}
+		}
+	}
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut st = s
+	let mut out = []Diag{}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			let ms = match unionsEntries(p, td) {
+			case option.Some{Value: ms}:
+				ms
+			case option.None:
+				continue
+			}
+			let un = syntax.NodeText(p, td.Name)
+			let pnames = match dense.Unpack(td.TypeParams) {
+			case option.Some{Value: tp}:
+				types.BracketNames(p, tp)
+			case option.None:
+				[]string{}
+			}
+			let env = types.NewEnv(st, k.Parsed, p, pnames, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+			for m in ms {
+				if syntax.KindOf(p.Tree, m) == syntax.KVariantSpec {
+					continue
+				}
+				let at = syntax.NodePos(p, m)
+				let span = syntax.NodeEnd(p, m) - at
+				let t = types.Resolve(&st, env, m)
+				if unionsForeign(st, t) {
+					let tt = types.Text(st, names, t)
+					let o = unionsHead(p, m)
+					out = out.Append(Diag{File: f, Offset: at, Length: span, Code: CodeType, Message: "a union's variants are records of its package; wrap \(tt): type \(un) = … | \(o){ Cause \(tt) }"})
+					continue
+				}
+				let name = unionsHead(p, m)
+				if store.KindOfType(st, t) == store.KParam {
+					let pn = types.Names{Params: pnames, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+					out = out.Append(Diag{File: f, Offset: at, Length: span, Code: CodeType, Message: "a union variant is a record declared in this package, not \(types.Text(st, pn, t)) (types.md, Unions 1)"})
+					continue
+				}
+				if isSome(lists.Get(name)) {
+					let mut seen = Map[string, bool]{}
+					if unionsReaches(lists, name, un, &seen) {
+						out = out.Append(Diag{File: f, Offset: at, Length: span, Code: CodeType, Message: "\(un) lists \(name), which lists \(un) again: a union that lists itself has no variants (types.md, Unions 1)"})
+					}
+					continue
+				}
+				if syntax.KindOf(p.Tree, m) != syntax.KIdent {
+					continue
+				}
+				match shapes.Get(name) {
+				case option.Some{Value: noun}:
+					if noun != "a record" && noun != "a union" {
+						out = out.Append(Diag{File: f, Offset: at, Length: span, Code: CodeType, Message: "a union variant is a record declared in this package; \(name) is \(noun) (types.md, Unions 1)"})
+					}
+				case option.None:
+					if isBasicName(name) {
+						out = out.Append(Diag{File: f, Offset: at, Length: span, Code: CodeType, Message: "a union variant is a record declared in this package, not \(name) (types.md, Unions 1)"})
+					}
+				}
+			}
+		}
+	}
+	out
+}
+
+// UnionEntriesAreRefusedAsStageZeroRefusesThem: one entry of seed n's
+// form in a union U (an own record, an own generic record's instance,
+// an imported record spec.Rec, an unknown Nope
+// or spec.Nope, U's type parameter, U itself) gives what stage 0's
+// unionType gives at it from this pass: the wrap line for a type of
+// another package, the cycle line for U, the record line for T, and
+// nothing for an own record or a name that resolves to no type (its own
+// S104 is another pass's).
+law UnionEntriesAreRefusedAsStageZeroRefusesThem(n int) {
+	let i = (n%7 + 7) % 7
+	let entry = []string{"R1", "Box[int]", "spec.Rec", "Nope", "spec.Nope", "T", "U"}[i]
+	let params = if i == 5 { "[T]" } else { "" }
+	let src = "import spec\n\ntype R1 { V int }\n\ntype Box[T] { V T }\n\ntype U\(params) = \(entry) | X1{}\n\nfunc use(r spec.Rec) spec.Rec { r }\n"
+	let dep = "type Rec { V int }\n"
+	let t = diag9WithDep("spec", []bind.File{bind.File{Name: "spec.ergo", Parsed: syntax.Parse(dep)}}, []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}})
+	let at = strings.Index(src, "= \(entry) |") + 2
+	let msg = match i {
+	case 2:
+		"a union's variants are records of its package; wrap spec.Rec: type U = … | Rec{ Cause spec.Rec }"
+	case 5:
+		"a union variant is a record declared in this package, not T (types.md, Unions 1)"
+	case 6:
+		"U lists U, which lists U again: a union that lists itself has no variants (types.md, Unions 1)"
+	case _:
+		""
+	}
+	let want = if msg == "" { "" } else { "0 \(at) \(entry.Len()) \(CodeType) \(msg)\n" }
+	let mut got = ""
+	for d in UnionVariants(t.S, t.K) {
+		got = got + "\(d.File) \(d.Offset) \(d.Length) \(d.Code) \(d.Message)\n"
+	}
+	assert got == want
+	true
+}
+
+// unionsEntries is the entries of the declaration td when it declares a
+// union: one entry that is no inline variant is an alias (types.md,
+// Unions 7: type BoardID = string), no union.
+func unionsEntries(p syntax.Parsed, td syntax.TypeDecl) option.Option[[]dense.ID[syntax.Node]] {
+	if specNoun(p, td.Spec) != "a union" {
+		return option.None
+	}
+	match dense.Unpack(td.Spec) {
+	case option.Some{Value: sp}:
+		match syntax.ViewOf(p.Tree, sp) {
+		case syntax.InterfaceType as it:
+			if syntax.Len(it.Members) == 1 && syntax.KindOf(p.Tree, syntax.Item(p.Tree, it.Members, 0)) != syntax.KVariantSpec {
+				return option.None
+			}
+			let mut ms = []dense.ID[syntax.Node]{}
+			for i in 0..syntax.Len(it.Members) {
+				ms = ms.Append(syntax.Item(p.Tree, it.Members, i))
+			}
+			option.Some{Value: ms}
+		case _:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// unionsHead is the declaration name an entry writes: L of L, L[T] and
+// pkg.L; "" for any other entry.
+func unionsHead(p syntax.Parsed, m dense.ID[syntax.Node]) string {
+	if syntax.KindOf(p.Tree, m) == syntax.KIdent {
+		return syntax.NodeText(p, m)
+	}
+	match syntax.ViewOf(p.Tree, m) {
+	case syntax.IndexExpr as ix:
+		unionsHead(p, ix.X)
+	case syntax.SelectorExpr as se:
+		syntax.NodeText(p, se.Sel)
+	case _:
+		""
+	}
+}
+
+// unionsForeign is whether t is a named type of another package: an
+// instance of an imported or foreign-table origin (Import is past 0; the
+// prelude's Option[int]), or a foreign-table type.
+func unionsForeign(s store.Store, t dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KForeign {
+		return true
+	}
+	if kind != store.KInstance {
+		return false
+	}
+	store.OriginOfType(s, t).Import > uint32(0)
+}
+
+// unionsReaches is whether the union from lists target, itself or through
+// other unions of the package, read from the entries' names (decl.go
+// unionReaches).
+func unionsReaches(lists Map[string, []string], from string, target string, seen mut Map[string, bool]) bool {
+	if from == target {
+		return true
+	}
+	if isSome((*seen).Get(from)) {
+		return false
+	}
+	(*seen)[from] = true
+	match lists.Get(from) {
+	case option.Some{Value: heads}:
+		for h in heads {
+			if isSome(lists.Get(h)) && unionsReaches(lists, h, target, seen) {
+				return true
+			}
+		}
+		false
+	case option.None:
+		false
+	}
+}
+
+// UnionVariantsRefuseNonRecordsOnly: a union naming an operation type
+// of the package and a union naming a basic type each give their S108
+// at the variant, with the variant's drawn noun or name; a one-member
+// alias (type BoardID = <basic>) is no union and gives none. Seed
+// draws the record, operation and basic names.
+law UnionVariantsRefuseNonRecordsOnly(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let rec = []string{"Rec", "Box", "Item"}[m%3]
+	let op = []string{"Op", "Cap", "Svc"}[m%3]
+	let basic = []string{"string", "int", "bool"}[m/3%3]
+	let alias = []string{"string", "int", "bool"}[m/9%3]
+	let src = "type \(rec) { V int }\n\ntype \(op) {\n\tGet() int,\n}\n\ntype A = \(op) | \(rec)\n\ntype B = \(basic) | \(rec)\n\ntype BoardID = \(alias)\n"
+	let p = syntax.Parse(src)
+	let shapeMsg = "a union variant is a record declared in this package; \(op) is an operation type (types.md, Unions 1)"
+	let basicMsg = "a union variant is a record declared in this package, not \(basic) (types.md, Unions 1)"
+	let mut shape = 0
+	let mut bas = 0
+	let mut other = 0
+	let t = diag9Typed([]bind.File{bind.File{Name: "main.ergo", Parsed: p}})
+	for d in UnionVariants(t.S, t.K) {
+		if d.Message == shapeMsg {
+			shape = shape + 1
+		} else if d.Message == basicMsg {
+			bas = bas + 1
+		} else {
+			other = other + 1
+		}
+	}
+	!p.Failed && shape == 1 && bas == 1 && other == 0
+}
+
+func specNoun(p syntax.Parsed, spec dense.Opt[syntax.Node]) string {
+	match dense.Unpack(spec) {
+	case option.Some{Value: sp}:
+		match syntax.ViewOf(p.Tree, sp) {
+		case syntax.StructType:
+			"a record"
+		case syntax.InterfaceType as it:
+			for i in 0..syntax.Len(it.Members) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, i)) {
+				case syntax.Field:
+					return "an operation type"
+				case syntax.LawDecl:
+					return "an operation type"
+				case syntax.TestDecl:
+					return "an operation type"
+				case _:
+				}
+			}
+			if syntax.Len(it.Members) == 0 { "an operation type" } else { "a union" }
+		case syntax.MachineType:
+			"a machine"
+		case _:
+			"a defined type"
+		}
+	case option.None:
+		"a defined type"
+	}
+}
+
+func isBasicName(name string) bool {
+	let mut i = 1
+	let mut b = types.BasicName(i)
+	for b != "invalid type" {
+		if b == name {
+			return true
+		}
+		i = i + 1
+		b = types.BasicName(i)
+	}
+	false
+}

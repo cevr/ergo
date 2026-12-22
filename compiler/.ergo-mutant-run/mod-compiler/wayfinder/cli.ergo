@@ -1,0 +1,800 @@
+// Package wayfinder's CLI: the snapshot-mode twin of
+// cmd/wayfinder/main.go's Run, plus the binary entry's help text. Every
+// command reads the committed snapshot through fs.Files (live GitHub
+// reads are not performed), prints to io.Stdout and reports errors on
+// io.Stderr, and returns the exit code main reports.
+
+import fs
+import fstest
+import io
+import option
+import rand
+import slices
+import strconv
+import strings
+
+let cliDefaultSnapshot = "docs/wayfinder/snapshot.json"
+let cliSchema = "ergo-wayfinder-snapshot/1"
+let cliCommandNames = []string{"frontier", "list", "tree", "show", "check", "snapshot"}
+let cliLawSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+// cliOptions is one parsed command line, before the command runs.
+type cliOptions {
+	Command     string,
+	Snapshot    option.Option[string],
+	JSON        bool,
+	All         bool,
+	Number      int,
+	Repo        string,
+	Output      string,
+	CheckOutput bool,
+	Help        bool,
+}
+
+// HelpText is the top-level help text: usage, the command table naming
+// every accepted subcommand, and the derived statuses.
+func HelpText() string {
+	cliHelp("")
+}
+
+// Run dispatches one wayfinder command line and returns its exit code:
+// 0 on success or help, 1 on a failed check or read, 2 on a usage error.
+// The snapshot commands read the committed snapshot file; the live
+// GitHub commands (and snapshot writing) answer with an error because
+// this entry has no network or process capability.
+func Run(args []string) int needs fs.Files | io.Stdout | io.Stderr {
+	let (opts, parseErr) = cliParse(args)
+	if opts.Help {
+		if opts.Command == "" || opts.Command == "help" {
+			io.Stdout.Print(cliHelp(""))
+		} else {
+			io.Stdout.Print(cliHelp(opts.Command))
+		}
+		return 0
+	}
+	if parseErr != "" {
+		io.Stderr.Eprintln(cliUsage(opts.Command))
+		let name = if opts.Command == "" { "wayfinder" } else { "wayfinder " + opts.Command }
+		io.Stderr.Eprintln(name + ": error: " + parseErr)
+		return 2
+	}
+	let path = match opts.Snapshot {
+	case option.Some[string] as chosen:
+		chosen.Value
+	case option.None:
+		""
+	}
+	if opts.Command == "check" {
+		return cliRunCheck(path, opts.JSON)
+	}
+	if opts.Command == "frontier" {
+		return cliRunEmit(path, opts.Command, opts.All, opts.JSON)
+	}
+	if opts.Command == "list" || opts.Command == "tree" {
+		return cliRunEmit(path, opts.Command, false, opts.JSON)
+	}
+	if opts.Command == "show" {
+		return cliRunShow(path, opts.Number, opts.JSON)
+	}
+	if opts.Command == "snapshot" {
+		if path != "" {
+			io.Stderr.Eprintln("wayfinder: snapshot reads GitHub; it cannot take --snapshot")
+		} else {
+			io.Stderr.Eprintln("wayfinder: snapshot needs live GitHub reads, which this command does not perform")
+		}
+		return 1
+	}
+	0
+}
+
+func cliHelp(command string) string {
+	let mut out = cliUsage(command) + "\n\n"
+	if command == "" {
+		out = out + "Read the Wayfinder map. GitHub is canonical; docs/wayfinder/snapshot.json is a derived offline mirror.\n\ncommands:\n"
+		for i in 0..cliCommandNames.Len() {
+			let name = cliCommandNames[i]
+			out = out + "  " + cliPad(name, 9) + " " + cliCommandSummary(name) + "\n"
+		}
+		out = out + "\nstatuses: map closed claimed blocked rollup hitl ready\nThe frontier is the ready tickets.\n"
+		return out
+	}
+	out = out + cliCommandSummary(command) + "\n\noptions:\n"
+	out = out + "  --repo REPO        GitHub repository (default cevr/ergo)\n"
+	out = out + "  --snapshot [PATH]  read the committed snapshot instead of GitHub (default path " + cliDefaultSnapshot + ")\n"
+	if command != "snapshot" {
+		out = out + "  --json             print JSON\n"
+	}
+	if command == "frontier" {
+		out = out + "  --all              include HITL tickets (grilling/prototype/research)\n"
+	}
+	if command == "snapshot" {
+		out = out + "  --output OUTPUT    snapshot path (default " + cliDefaultSnapshot + ")\n"
+		out = out + "  --check            exit 1 if the file differs from live GitHub; write nothing\n"
+	}
+	out
+}
+
+func cliUsage(command string) string {
+	if command == "" {
+		return "usage: wayfinder [-h] {" + strings.Join(cliCommandNames, ",") + "} ..."
+	}
+	let flags = if command == "frontier" {
+		"[-h] [--repo REPO] [--snapshot [PATH]] [--json] [--all]"
+	} else if command == "list" || command == "tree" {
+		"[-h] [--repo REPO] [--snapshot [PATH]] [--json]"
+	} else if command == "show" {
+		"[-h] [--repo REPO] [--snapshot [PATH]] [--json] number"
+	} else if command == "check" {
+		"[-h] [--repo REPO] [--snapshot [PATH]] [--json]"
+	} else if command == "snapshot" {
+		"[-h] [--repo REPO] [--snapshot [PATH]] [--output OUTPUT] [--check]"
+	} else {
+		"[-h]"
+	}
+	"usage: wayfinder " + command + " " + flags
+}
+
+func cliCommandSummary(name string) string {
+	if name == "frontier" {
+		return "open, unclaimed, unblocked leaf tickets (--all adds HITL tickets)"
+	}
+	if name == "list" {
+		return "every ticket under the map with its derived status"
+	}
+	if name == "tree" {
+		return "every ticket under the map with its derived status (alias of list)"
+	}
+	if name == "show" {
+		return "one ticket; snapshot reads show its relationships"
+	}
+	if name == "check" {
+		return "structural check: references, cycles, labels, parent state"
+	}
+	if name == "snapshot" {
+		return "write the derived snapshot from GitHub (--check: exit 1 if it differs; write nothing)"
+	}
+	""
+}
+
+func cliQuotedCommands() string {
+	let mut quoted = []string{}
+	for name in cliCommandNames {
+		quoted = quoted.Append("'" + name + "'")
+	}
+	strings.Join(quoted, ", ")
+}
+
+func cliIsOption(token string) bool {
+	strings.HasPrefix(token, "-") && token != "-"
+}
+
+func cliResolveOption(name string) string {
+	if name == "-h" || name == "--help" {
+		return "--help"
+	}
+	name
+}
+
+func cliCommandHasOption(command string, optionName string) bool {
+	if optionName == "--snapshot" {
+		return command != "help"
+	}
+	if optionName == "--repo" {
+		return command == "frontier" || command == "list" || command == "tree" || command == "show" || command == "check" || command == "snapshot"
+	}
+	if optionName == "--json" {
+		return command == "frontier" || command == "list" || command == "tree" || command == "show" || command == "check"
+	}
+	if optionName == "--all" {
+		return command == "frontier"
+	}
+	if optionName == "--output" || optionName == "--check" {
+		return command == "snapshot"
+	}
+	false
+}
+
+func cliOptionTakesValue(optionName string) bool {
+	optionName == "--repo" || optionName == "--output"
+}
+
+func cliParse(args []string) (cliOptions, string) {
+	let mut opts = cliOptions{
+		Command: "", Snapshot: option.None, JSON: false, All: false,
+		Number:  0, Repo: "cevr/ergo", Output: cliDefaultSnapshot, CheckOutput: false, Help: false,
+	}
+	if args.Len() == 0 {
+		return (opts, "the following arguments are required: command")
+	}
+	let first = args[0]
+	if first == "-h" || first == "--help" || first == "help" {
+		opts.Help = true
+		opts.Command = "help"
+		return (opts, "")
+	}
+	if cliIsOption(first) {
+		return (opts, "the following arguments are required: command")
+	}
+	opts.Command = first
+	if !slices.Contains(cliCommandNames, first) {
+		return (opts, "argument command: invalid choice: '" + first + "' (choose from " + cliQuotedCommands() + ")")
+	}
+	let mut positionals = []string{}
+	let mut stopped = false
+	let mut i = 1
+	for i < args.Len() {
+		let token = args[i]
+		i = i + 1
+		if stopped {
+			positionals = positionals.Append(token)
+			continue
+		}
+		if token == "--" {
+			stopped = true
+			continue
+		}
+		if !cliIsOption(token) {
+			positionals = positionals.Append(token)
+			continue
+		}
+		let mut name = token
+		let mut inlineValue = ""
+		let mut hasInline = false
+		let eq = strings.Index(token, "=")
+		if eq >= 0 {
+			name = token[0:eq]
+			inlineValue = token[eq+1 : token.Len()]
+			hasInline = true
+		}
+		let optionName = cliResolveOption(name)
+		if optionName == "--help" {
+			opts.Help = true
+			return (opts, "")
+		}
+		if !cliCommandHasOption(opts.Command, optionName) {
+			return (opts, "unrecognized arguments: " + name)
+		}
+		if optionName == "--snapshot" {
+			if hasInline {
+				opts.Snapshot = option.Some[string]{Value: inlineValue}
+			} else if i < args.Len() && !cliIsOption(args[i]) {
+				opts.Snapshot = option.Some[string]{Value: args[i]}
+				i = i + 1
+			} else {
+				opts.Snapshot = option.Some[string]{Value: cliDefaultSnapshot}
+			}
+			continue
+		}
+		if cliOptionTakesValue(optionName) {
+			let mut value = ""
+			if hasInline {
+				value = inlineValue
+			} else {
+				if i >= args.Len() || cliIsOption(args[i]) {
+					return (opts, "argument " + optionName + ": expected one argument")
+				}
+				value = args[i]
+				i = i + 1
+			}
+			if optionName == "--repo" {
+				opts.Repo = value
+			} else {
+				opts.Output = value
+			}
+			continue
+		}
+		if hasInline {
+			return (opts, "argument " + optionName + ": ignored explicit argument '" + inlineValue + "'")
+		}
+		if optionName == "--json" {
+			opts.JSON = true
+		} else if optionName == "--all" {
+			opts.All = true
+		} else if optionName == "--check" {
+			opts.CheckOutput = true
+		}
+	}
+	if opts.Command == "show" {
+		if positionals.Len() == 0 {
+			return (opts, "the following arguments are required: number")
+		}
+		let numberText = strings.TrimSpace(positionals[0])
+		let parsed = strconv.Atoi(numberText) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return (opts, "argument number: invalid int value: '" + positionals[0] + "'")
+		}
+		opts.Number = parsed
+		positionals = positionals[1:]
+	}
+	if positionals.Len() > 0 {
+		return (opts, "unrecognized arguments: " + strings.Join(positionals, " "))
+	}
+	(opts, "")
+}
+
+func cliReadFile(path string) (string, string) needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		return ("", "wayfinder: cannot read snapshot " + path + ": no such file or directory")
+	case fs.Denied:
+		return ("", "wayfinder: cannot read snapshot " + path + ": permission denied")
+	case fs.Failed as failure:
+		return ("", "wayfinder: cannot read snapshot " + path + ": " + failure.Reason)
+	}
+	(text, "")
+}
+
+func cliEmptyDocument() Document {
+	Document{Repository: "", Map: 0, MapReferences: []int{}, Issues: []Issue{}}
+}
+
+func cliLoadDocument(path string) (Document, string) needs fs.Files {
+	let (text, readErr) = cliReadFile(path)
+	if readErr != "" {
+		return (cliEmptyDocument(), readErr)
+	}
+	let doc = ParseSnapshot(text) catch {
+	case WayfinderError as failure:
+		return (cliEmptyDocument(), "wayfinder: invalid snapshot " + path + ": " + failure.Message)
+	}
+	(doc, "")
+}
+
+func cliRunCheck(path string, jsonOut bool) int needs fs.Files | io.Stdout | io.Stderr {
+	if path == "" {
+		io.Stderr.Eprintln("wayfinder: check needs --snapshot <path> (live GitHub reads are not available)")
+		return 1
+	}
+	let (text, readErr) = cliReadFile(path)
+	if readErr != "" {
+		io.Stderr.Eprintln(readErr)
+		return 1
+	}
+	let doc = ParseSnapshot(text) catch {
+	case WayfinderError as failure:
+		io.Stderr.Eprintln("wayfinder: invalid snapshot " + path + ": " + failure.Message)
+		return 1
+	}
+	let (errs, warnings) = CheckDocument(doc)
+	if jsonOut {
+		let fields = []JsonField{
+			JsonField{Key: "errors", Value: cliStringArrayValue(errs)},
+			JsonField{Key: "valid", Value: JsonBool{Value: errs.Len() == 0}},
+			JsonField{Key: "warnings", Value: cliStringArrayValue(warnings)},
+		}
+		io.Stdout.Println(RenderCanonicalJSON(JsonObject{Fields: fields, AlwaysSort: false}, false))
+		if errs.Len() > 0 {
+			return 1
+		}
+		return 0
+	}
+	for warning in warnings {
+		io.Stderr.Eprintln("warning: " + warning)
+	}
+	for problem in errs {
+		io.Stderr.Eprintln("error: " + problem)
+	}
+	if errs.Len() > 0 {
+		io.Stderr.Eprintln("wayfinder: " + strconv.Itoa(errs.Len()) + " error(s) in snapshot " + path)
+		return 1
+	}
+	io.Stdout.Println("wayfinder: " + strconv.Itoa(doc.Issues.Len()) + " issues valid (snapshot " + path + ")")
+	0
+}
+
+func cliRunEmit(path string, command string, includeAll bool, jsonOut bool) int needs fs.Files | io.Stdout | io.Stderr {
+	if path == "" {
+		io.Stderr.Eprintln("wayfinder: " + command + " needs --snapshot <path> (live GitHub reads are not available)")
+		return 1
+	}
+	let (doc, loadErr) = cliLoadDocument(path)
+	if loadErr != "" {
+		io.Stderr.Eprintln(loadErr)
+		return 1
+	}
+	let mut issues = []Issue{}
+	if command == "frontier" {
+		issues = Frontier(doc, includeAll)
+	} else {
+		for issue in doc.Issues {
+			if issue.Number != doc.Map {
+				issues = issues.Append(issue)
+			}
+		}
+	}
+	if jsonOut {
+		cliEmitIssuesJSON(doc, issues)
+	} else {
+		for issue in issues {
+			io.Stdout.Println(cliIssueLine(doc, issue))
+		}
+	}
+	0
+}
+
+func cliRunShow(path string, number int, jsonOut bool) int needs fs.Files | io.Stdout | io.Stderr {
+	if path == "" {
+		io.Stderr.Eprintln("wayfinder: show needs --snapshot <path> (live GitHub reads are not available)")
+		return 1
+	}
+	let (doc, loadErr) = cliLoadDocument(path)
+	if loadErr != "" {
+		io.Stderr.Eprintln(loadErr)
+		return 1
+	}
+	let mut found option.Option[Issue] = option.None
+	for issue in doc.Issues {
+		if issue.Number == number {
+			found = option.Some{Value: issue}
+		}
+	}
+	match found {
+	case option.Some{Value: issue}:
+		if jsonOut {
+			cliEmitShowJSON(doc, issue)
+		} else {
+			cliEmitShowText(doc, issue)
+		}
+		0
+	case option.None:
+		io.Stderr.Eprintln("wayfinder: #" + strconv.Itoa(number) + " is not in the map")
+		1
+	}
+}
+
+func cliPad(text string, width int) string {
+	if text.Len() >= width {
+		text
+	} else {
+		text + strings.Repeat(" ", width-text.Len())
+	}
+}
+
+func cliOpenBlockers(doc Document, issue Issue) []int {
+	let mut result = []int{}
+	for number in issue.BlockedBy {
+		let mut open = true
+		for item in doc.Issues {
+			if item.Number == number && item.State == "closed" {
+				open = false
+			}
+		}
+		if open {
+			result = result.Append(number)
+		}
+	}
+	result
+}
+
+func cliOpenChildren(doc Document, parent int) []int {
+	let mut result = []int{}
+	for item in doc.Issues {
+		match item.Parent {
+		case option.Some{Value: p}:
+			if p == parent && item.State == "open" {
+				result = result.Append(item.Number)
+			}
+		case option.None:
+		}
+	}
+	result
+}
+
+func cliHasBlockedBy(issue Issue, number int) bool {
+	for item in issue.BlockedBy {
+		if item == number {
+			return true
+		}
+	}
+	false
+}
+
+func cliForeignNames(refs []ForeignRef, openOnly bool) []string {
+	let mut result = []string{}
+	for ref in refs {
+		if !openOnly || ref.Open {
+			result = result.Append(ref.Name)
+		}
+	}
+	result
+}
+
+func cliRefs(numbers []int) string {
+	let mut parts = []string{}
+	for number in numbers {
+		parts = parts.Append("#" + strconv.Itoa(number))
+	}
+	strings.Join(parts, ",")
+}
+
+func cliQualified(local []int, foreign []string) string {
+	let mut parts = []string{}
+	let localText = cliRefs(local)
+	if localText != "" {
+		parts = parts.Append(localText)
+	}
+	for name in foreign {
+		parts = parts.Append(name)
+	}
+	strings.Join(parts, ",")
+}
+
+func cliIssueLine(doc Document, issue Issue) string {
+	let status = IssueStatus(doc, issue)
+	let detail = if status == "blocked" {
+		" (blocked by " + cliQualified(cliOpenBlockers(doc, issue), cliForeignNames(issue.ForeignBlockers, true)) + ")"
+	} else if status == "claimed" {
+		let mut logins = []string{}
+		for login in issue.Assignees {
+			logins = logins.Append("@" + login)
+		}
+		" (claimed by " + strings.Join(logins, ",") + ")"
+	} else if status == "rollup" {
+		" (open children " + cliQualified(cliOpenChildren(doc, issue.Number), cliForeignNames(issue.ForeignChildren, true)) + ")"
+	} else {
+		""
+	}
+	"#" + cliPad(strconv.Itoa(issue.Number), 4) + " " + cliPad(status, 8) + " " + cliPad(IssueKind(issue), 10) + " " + issue.Title + detail
+}
+
+func cliOrDash(text string) string {
+	if text == "" {
+		"-"
+	} else {
+		text
+	}
+}
+
+func cliStringArrayValue(values []string) JsonValue {
+	let mut items = []JsonValue{}
+	for value in values {
+		items = items.Append(JsonString{Value: value})
+	}
+	JsonArray{Items: items}
+}
+
+func cliIntArrayValue(values []int) JsonValue {
+	let mut items = []JsonValue{}
+	for value in values {
+		items = items.Append(JsonInt{Value: value})
+	}
+	JsonArray{Items: items}
+}
+
+func cliOptionStringValue(value option.Option[string]) JsonValue {
+	match value {
+	case option.Some{Value: s}:
+		JsonString{Value: s}
+	case option.None:
+		JsonNull
+	}
+}
+
+func cliOptionIntValue(value option.Option[int]) JsonValue {
+	match value {
+	case option.Some{Value: n}:
+		JsonInt{Value: n}
+	case option.None:
+		JsonNull
+	}
+}
+
+func cliIssueFields(issue Issue) []JsonField {
+	[]JsonField{
+		JsonField{Key: "assignees", Value: cliStringArrayValue(issue.Assignees)},
+		JsonField{Key: "blockedBy", Value: cliIntArrayValue(issue.BlockedBy)},
+		JsonField{Key: "bodySha256", Value: JsonString{Value: issue.BodySHA256}},
+		JsonField{Key: "labels", Value: cliStringArrayValue(issue.Labels)},
+		JsonField{Key: "number", Value: JsonInt{Value: issue.Number}},
+		JsonField{Key: "parent", Value: cliOptionIntValue(issue.Parent)},
+		JsonField{Key: "state", Value: JsonString{Value: issue.State}},
+		JsonField{Key: "stateReason", Value: cliOptionStringValue(issue.StateReason)},
+		JsonField{Key: "title", Value: JsonString{Value: issue.Title}},
+		JsonField{Key: "updatedAt", Value: JsonString{Value: issue.UpdatedAt}},
+		JsonField{Key: "url", Value: JsonString{Value: issue.URL}},
+	}
+}
+
+func cliEmitIssuesJSON(doc Document, issues []Issue) needs io.Stdout {
+	let mut items = []JsonValue{}
+	for issue in issues {
+		let status = IssueStatus(doc, issue)
+		let fields = cliIssueFields(issue).Append(JsonField{Key: "status", Value: JsonString{Value: status}})
+		items = items.Append(JsonObject{Fields: fields, AlwaysSort: false})
+	}
+	io.Stdout.Println(RenderCanonicalJSON(JsonArray{Items: items}, false))
+}
+
+func cliShowRelationships(doc Document, issue Issue) ([]int, []int) {
+	let mut children = []int{}
+	let mut blocking = []int{}
+	for item in doc.Issues {
+		match item.Parent {
+		case option.Some{Value: p}:
+			if p == issue.Number {
+				children = children.Append(item.Number)
+			}
+		case option.None:
+		}
+		if cliHasBlockedBy(item, issue.Number) {
+			blocking = blocking.Append(item.Number)
+		}
+	}
+	(children, blocking)
+}
+
+func cliEmitShowJSON(doc Document, issue Issue) needs io.Stdout {
+	let status = IssueStatus(doc, issue)
+	let (children, blocking) = cliShowRelationships(doc, issue)
+	let mut fields = cliIssueFields(issue)
+	fields = fields.Append(JsonField{Key: "status", Value: JsonString{Value: status}})
+	fields = fields.Append(JsonField{Key: "children", Value: cliIntArrayValue(children)})
+	fields = fields.Append(JsonField{Key: "blocking", Value: cliIntArrayValue(blocking)})
+	io.Stdout.Println(RenderCanonicalJSON(JsonObject{Fields: fields, AlwaysSort: false}, false))
+}
+
+func cliEmitShowText(doc Document, issue Issue) needs io.Stdout {
+	let status = IssueStatus(doc, issue)
+	let (children, blocking) = cliShowRelationships(doc, issue)
+	let reason = match issue.StateReason {
+	case option.Some{Value: text}:
+		" (" + text + ")"
+	case option.None:
+		""
+	}
+	let mut parent = "-"
+	match issue.Parent {
+	case option.Some{Value: p}:
+		if p != 0 {
+			parent = cliRefs([]int{p})
+		}
+	case option.None:
+	}
+	if parent == "-" {
+		match issue.ForeignParent {
+		case option.Some{Value: ref}:
+			parent = ref.Name
+		case option.None:
+		}
+	}
+	let childText = cliQualified(children, cliForeignNames(issue.ForeignChildren, false))
+	let blockedByText = cliQualified(issue.BlockedBy, cliForeignNames(issue.ForeignBlockers, false))
+	io.Stdout.Println("#" + strconv.Itoa(issue.Number) + " " + issue.Title)
+	io.Stdout.Println(issue.URL)
+	io.Stdout.Println("status: " + status + "  state: " + issue.State + reason)
+	io.Stdout.Println("labels: " + cliOrDash(strings.Join(issue.Labels, ", ")) + "  assignees: " + cliOrDash(strings.Join(issue.Assignees, ", ")))
+	io.Stdout.Println("parent: " + parent + "  children: " + cliOrDash(childText))
+	io.Stdout.Println("blocked by: " + cliOrDash(blockedByText) + "  blocking: " + cliOrDash(cliRefs(blocking)))
+}
+
+func cliLawIssue(number int, title string, state string, labels []string, parent option.Option[int]) Issue {
+	Issue{
+		Number:        number, Title: title, State: state, StateReason: option.None,
+		Labels:        labels, Assignees: []string{}, Parent: parent, BlockedBy: []int{},
+		URL:           "https://github.com/cevr/" + "ergo/issues/" + strconv.Itoa(number),
+		UpdatedAt:     "2026-01-01T00:00:00Z", BodySHA256: cliLawSha,
+		ForeignParent: option.None, ForeignBlockers: []ForeignRef{}, ForeignChildren: []ForeignRef{},
+	}
+}
+
+func cliLawRun(args []string, mem fstest.Memory) (int, string, string) {
+	let out = io.NewRecorder()
+	let errOut = io.NewRecorder()
+	let code = with context {
+		fs.Files:  mem,
+		io.Stdout: out,
+		io.Stderr: errOut,
+	} {
+		Run(args)
+	}
+	(code, out.Text(), errOut.Text())
+}
+
+// WayfinderCliSnapshotAndHelpLaw: check --snapshot accepts a clean
+// canonical snapshot (default and explicit paths), exits 1 on structural,
+// schema and canonical-byte drift, and help names every accepted
+// subcommand with its own usage. Kills wayfinder-help-omits-a-subcommand
+// and wayfinder-cli-drift-ignored.
+law WayfinderCliSnapshotAndHelpLaw(seed uint64) {
+	let mut r = rand.SplitMix(seed)
+	let tag = strconv.Itoa(r.IntN(1000000))
+	let doc = Document{
+		Repository:    "cevr/ergo",
+		Map:           1,
+		MapReferences: []int{2},
+		Issues:        []Issue{
+			cliLawIssue(1, "Map "+tag, "open", []string{"wayfinder:map"}, option.None),
+			cliLawIssue(2, "Ready "+tag, "open", []string{"wayfinder:task"}, option.Some{Value: 1}),
+		},
+	}
+	let clean = RenderDocument(doc)
+	let structural = RenderDocument(Document{
+		Repository:    "cevr/ergo",
+		Map:           1,
+		MapReferences: []int{999},
+		Issues:        doc.Issues,
+	})
+	let schemaDrift = "{\n  \"issues\": [],\n  \"map\": 1\n}\n"
+	let canonicalDrift = " " + clean
+	let mem = fstest.MemoryWith(Map[string, string]{
+		"docs/wayfinder/snapshot.json": clean,
+		"/clean.json":                  clean,
+		"/structural.json":             structural,
+		"/schema.json":                 schemaDrift,
+		"/canonical.json":              canonicalDrift,
+	}) catch {
+	case fstest.BadFixture:
+		return false
+	}
+
+	let (defaultCode, defaultOut, defaultErr) = cliLawRun([]string{"check", "--snapshot"}, mem)
+	if defaultCode != 0 || !strings.Contains(defaultOut, "issues valid") || defaultErr != "" {
+		return false
+	}
+	let (explicitCode, explicitOut, explicitErr) = cliLawRun([]string{"check", "--snapshot", "/clean.json"}, mem)
+	if explicitCode != 0 || !strings.Contains(explicitOut, "issues valid") || explicitErr != "" {
+		return false
+	}
+	let (inlineCode, inlineOut, _) = cliLawRun([]string{"check", "--snapshot=/clean.json"}, mem)
+	if inlineCode != 0 || !strings.Contains(inlineOut, "issues valid") {
+		return false
+	}
+	let (structuralCode, _, _) = cliLawRun([]string{"check", "--snapshot", "/structural.json"}, mem)
+	if structuralCode != 1 {
+		return false
+	}
+	let (schemaCode, _, _) = cliLawRun([]string{"check", "--snapshot", "/schema.json"}, mem)
+	if schemaCode != 1 {
+		return false
+	}
+	let (canonicalCode, _, _) = cliLawRun([]string{"check", "--snapshot", "/canonical.json"}, mem)
+	if canonicalCode != 1 {
+		return false
+	}
+	let (missingCode, _, _) = cliLawRun([]string{"check", "--snapshot", "/missing.json"}, mem)
+	if missingCode != 1 {
+		return false
+	}
+
+	let (frontierCode, frontierOut, _) = cliLawRun([]string{"frontier", "--snapshot", "/clean.json"}, mem)
+	if frontierCode != 0 || !strings.Contains(frontierOut, "Ready "+tag) {
+		return false
+	}
+	let (treeCode, treeOut, _) = cliLawRun([]string{"tree", "--snapshot", "/clean.json"}, mem)
+	if treeCode != 0 || !strings.Contains(treeOut, "Ready "+tag) {
+		return false
+	}
+	let (showCode, showOut, _) = cliLawRun([]string{"show", "2", "--snapshot", "/clean.json"}, mem)
+	if showCode != 0 || !strings.Contains(showOut, "status: ready") {
+		return false
+	}
+
+	let text = HelpText()
+	let (helpCode, helpOut, _) = cliLawRun([]string{"help"}, mem)
+	if helpCode != 0 || helpOut != text {
+		return false
+	}
+	let (dashHCode, dashHOut, _) = cliLawRun([]string{"-h"}, mem)
+	if dashHCode != 0 || dashHOut != text {
+		return false
+	}
+	let (dashHelpCode, dashHelpOut, _) = cliLawRun([]string{"--help"}, mem)
+	if dashHelpCode != 0 || dashHelpOut != text {
+		return false
+	}
+	for name in cliCommandNames {
+		if !strings.Contains(text, "\n  "+name+" ") {
+			return false
+		}
+		let (nameCode, nameOut, _) = cliLawRun([]string{name, "--help"}, mem)
+		if nameCode != 0 || !strings.HasPrefix(nameOut, "usage: wayfinder "+name+" ") {
+			return false
+		}
+	}
+	for status in []string{"map", "closed", "claimed", "blocked", "rollup", "hitl", "ready"} {
+		if !strings.Contains(text, status) {
+			return false
+		}
+	}
+	true
+}

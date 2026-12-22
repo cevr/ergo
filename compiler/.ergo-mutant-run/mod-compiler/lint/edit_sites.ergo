@@ -1,0 +1,74 @@
+import compiler/syntax
+import option
+import strings
+
+type editSite { file int, at span, text string }
+
+func editSitesOf(u UnitInput, find func(syntax.Parsed, string, int) []editSite) []editSite {
+	let mut sites = []editSite{}
+	if u.Dependency {
+		return sites
+	}
+	let binds = u.BindFiles.Len() == u.Files.Len()
+	for fIdx, f in u.Files {
+		let p = if binds { u.BindFiles[fIdx].Parsed } else { f.Parsed }
+		if !p.Failed {
+			sites = sites.Concat(find(p, f.Src, fIdx))
+		}
+	}
+	sites
+}
+
+func editFindings(inp Input, w Workspace, rule string, sev uint8, message string, stored func(PackageCopies) []editSite, find func(syntax.Parsed, string, int) []editSite, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for wp in w.Packages {
+		if wp.Generated || wp.Unit < 0 || wp.Unit >= inp.Units.Len() {
+			continue
+		}
+		let sites = match wp.Copies {
+		case option.Some{c}:
+			stored(c)
+		case option.None:
+			editSitesOf(inp.Units[wp.Unit], find)
+		}
+		for s in sites {
+			if s.file >= wp.Files.Len() {
+				continue
+			}
+			*out = (*out).Append(stampFinding(rule, sev, Finding{
+				..EmptyFinding(),
+				File:    wp.Files[s.file],
+				Offset:  s.at.at,
+				Length:  s.at.end - s.at.at,
+				Line:    s.at.line,
+				Column:  s.at.column,
+				Message: message,
+				HasFix:  true,
+				Fix:     Fix{Rule: rule, InsertAt: s.at.at, Replace: s.at.end - s.at.at, Text: s.text},
+			}))
+		}
+	}
+}
+
+func putEditSites(b mut strings.Builder, sites []editSite) {
+	putInt(b, sites.Len())
+	for s in sites {
+		putInt(b, s.file)
+		putSpan(b, s.at)
+		PutField(b, s.text)
+	}
+}
+
+func readEditSites(r mut copiesReader) []editSite fails badCopiesText {
+	let n = try readCount(r)
+	let mut out = []editSite{}
+	for _ in 0..n {
+		let file = try readInt(r)
+		let at = try readSpan(r)
+		let text = try readField(r)
+		out = out.Append(editSite{file: file, at: at, text: text})
+	}
+	out
+}

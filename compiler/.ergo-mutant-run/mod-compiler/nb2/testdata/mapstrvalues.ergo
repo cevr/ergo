@@ -1,0 +1,10 @@
+// A for with one name over a Map[string, int] binds the int value, not
+// the string key; the sum does not depend on the order.
+func Main(argc int) int {
+	let m = Map[string, int]{"a": 100, "bb": 20 * argc, "ccc": 3}
+	let mut acc = 0
+	for v in m {
+		acc = acc + v
+	}
+	acc
+}

@@ -1,0 +1,21 @@
+// joinlater: a task joined after its starter went on.
+import queue
+import task
+
+func half(q queue.Queue[int]) int {
+	let v = q.Pop() catch {
+	case queue.Closed:
+		return -1
+	}
+	v * 2
+}
+
+func Main(argc int) int {
+	let q = queue.New[int](4)
+	let t = task.Go() { half(q) }
+	q.Push(argc + 20) catch {
+	case queue.Closed:
+		return -3
+	}
+	t.Wait()
+}

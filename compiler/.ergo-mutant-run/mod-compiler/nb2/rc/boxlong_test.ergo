@@ -1,0 +1,80 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+
+// longList is a program of n's list, as boxlong builds it (each link
+// Cons{head: i, tail: Nil} with its tail then set to the list so far:
+// a write through a unique box), walked to the sum of its heads (entry
+// 0), or returned (entry 1).
+func longList() mir.Program {
+	let mut t = mir.NewTable()
+	let (list, nilT, cons) = listTypes(&t)
+	// 0 n, 1 l, 2 i, 3 one, 4 i < n, 5 link, 6 nil, 7 sum, 8 tag,
+	// 9 head, 10 zero, 11 payload, 12 tail, 13 an empty list.
+	let locals = []int{mir.TInt, list, mir.TInt, mir.TInt, mir.TBool, cons, nilT, mir.TInt, mir.TInt, mir.TInt, mir.TInt, cons, list, list}
+	let build = []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 10, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OMove, D: 2, A: 10, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORec, D: 6, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OVariant, D: 1, A: 6, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OJump, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 4, A: 2, B: 0, C: mir.BLt, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBranch, D: -1, A: 4, B: 1, C: 2, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORec, D: 6, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OVariant, D: 13, A: 6, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORec, D: 5, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{2, 13}, S: ""},
+		mir.Ins{Op: mir.OSetField, D: 5, A: 1, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OVariant, D: 1, A: 5, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 2, A: 2, B: 3, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OJump, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let walk = []mir.Ins{
+		mir.Ins{Op: mir.OMove, D: 7, A: 10, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OJump, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OTag, D: 8, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBranch, D: -1, A: 8, B: 4, C: 5, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OPayload, D: 11, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OField, D: 9, A: 11, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 7, A: 7, B: 9, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OField, D: 12, A: 11, B: 1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OMove, D: 1, A: 12, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OJump, D: -1, A: 3, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 5, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let sum = mir.NewFunc("contract.longsum", 1, locals, mir.TInt, []int{}, build.Concat(walk), 6)
+	let made = mir.NewFunc("contract.longlist", 1, locals, list, []int{}, build.Append(mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}), 3)
+	mir.Program{Types: t, Funcs: []mir.Func{sum, made}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// LongListsCopyOneLinkPerStep is FOUND NB2-FRONT-SEQ 4's growth guard: a
+// list of n links built and walked costs O(n) on both interpreters,
+// counted, never timed. The plain one makes two boxes per link (the link
+// and the write into it) and a copy of the whole list copies a bounded
+// number of value nodes (interp.CopySize; before the box was a Map, the
+// chain nested inline and every move copied all n links). The counted one
+// makes one box per link: the write into a fresh link's box is in place.
+test LongListsCopyOneLinkPerStep {
+	let p = longList()
+	let post = Insert(p)
+	for n in []int{8, 64, 256} {
+		let args = []interp.V{interp.IntV(n)}
+		let mut m = interp.New(p, 1000000)
+		let r = interp.Call(&m, 0, args)
+		assert r.V.N == n*(n-1)/2
+		assert m.Boxes == 2*n
+		let (rr, _, st) = interp.CallChecked(post, 0, args, 1000000)
+		assert rr.V.N == n*(n-1)/2
+		assert st.Boxes == n
+		assert st.LiveCells == 0
+		assert st.Errors.Len() == 0
+		let mut lm = interp.New(p, 1000000)
+		let l = interp.Call(&lm, 1, args)
+		assert interp.CopySize(l.V) <= 4
+	}
+}

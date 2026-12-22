@@ -1,0 +1,59 @@
+// rand: std/rand's pure seeded stream, SplitMix64. Its numbers are
+// splitmix64.c's, so the reference values are exact; a copy draws the same
+// numbers from where it was copied, IntN is the next Uint64 modulo n, and
+// Float64 is the top 53 bits over 2^53. The Go route is the oracle.
+import rand
+import strconv
+
+// draws is the first n numbers of the stream from seed.
+func draws(seed uint64, n int) string {
+	let mut m = rand.SplitMix(seed)
+	let mut out = ""
+	for _ in 0..n {
+		out = out + " " + "\(m.Uint64())"
+	}
+	out
+}
+
+// ints is the stream from seed summed through IntN at each n.
+func ints(seed uint64, ns []int) string {
+	let mut m = rand.SplitMix(seed)
+	let mut out = ""
+	for n in ns {
+		out = out + " \(n):\(m.IntN(n))"
+	}
+	out
+}
+
+func Main(argc int) string {
+	let mut m = rand.SplitMix(1234567)
+	let a = m.Uint64()
+	let b = m.Uint64()
+	let mut c = rand.SplitMix(1234567)
+	let ca = c.Uint64()
+	// A copy draws the same numbers as the original from where it was
+	// copied, and the original draws on without them.
+	let mut d = c
+	let mut e = c
+	let x = d.Uint64()
+	let y = e.Uint64()
+	let z = c.Uint64()
+	// IntN takes one draw and reduces it.
+	let mut g = rand.SplitMix(9)
+	let u = g.Uint64()
+	let mut h = rand.SplitMix(9)
+	let i = h.IntN(97)
+	let mut w = rand.SplitMix(0)
+	let f0 = w.Float64()
+	let f1 = w.Float64()
+	let f2 = w.Float64()
+	// The shortest text of the same bits, from strconv, beside the
+	// interpolation's text.
+	let floats = "\(f0) \(f1) \(f2) " + strconv.FormatFloat(f0, 'g', -1)
+		"ref \(a) \(b) \(ca) \(x) \(y) \(z)" +
+		" int \(u) \(i) \(uint64(97))" +
+		" ints\(ints(0, []int{1, 2, 7, 100, 1000}))" +
+		" float\(floats)" +
+		" seeds\(draws(0, 3))\(draws(0xffffffffffffffff, 2))" +
+		" seed7\(draws(7, 4))"
+}

@@ -1,0 +1,9 @@
+// An imported package function used as a value (strconv.Itoa) refuses: the
+// selector has a value only at a call (fromcheck/records.ergo:35,
+// expr.ergo:330).
+import strconv
+
+func Main(argc int) string {
+	let f = strconv.Itoa
+	f(2)
+}

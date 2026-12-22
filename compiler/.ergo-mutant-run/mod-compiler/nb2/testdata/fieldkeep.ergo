@@ -1,0 +1,16 @@
+// package prog
+
+// fieldkeep: f(&s.xs, s) passes s as it was before f writes through its
+// mut field: Go 19.
+type S { xs []int }
+
+func f(xs mut []int, s S) int {
+	(*xs)[0] = 9
+	s.xs[0]
+}
+
+func Main(argc int) int {
+	let mut s = S{[]int{1, 2}}
+	let r = f(&s.xs, s)
+	r*10 + s.xs[0]
+}

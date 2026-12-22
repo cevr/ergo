@@ -1,0 +1,35 @@
+// Positional record values and a derived provider's operation field
+// (call.ergo composite and callMember): the field type a positional
+// value takes, and the own mark an operation's function-typed
+// parameter keeps in the callee's recorded type.
+
+import compiler/syntax
+import strings
+
+// PositionalRecordValuesTakeFieldTypes: a record's values written in
+// order take its fields' types, so Some{if c { a } else { b }} in an
+// Option[Off] context (a tail, a typed let's initializer, a call's
+// argument) types the if as Off, and an int branch is refused against
+// the field (composite's positional row; std/tz rule.ergo's
+// Some{if ... { s.Dst } else { s.Std }}).
+law PositionalRecordValuesTakeFieldTypes(n int) {
+	let pad = if n%2 == 0 { "" } else { "// seeded\n" }
+	let pre = pad + "type Some[T] { Value T }\n\ntype None[T] {}\n\ntype Option[T] = Some[T] | None[T]\n\ntype Off { Sec int }\n\ntype Season { Std Off, Dst Off }\n\n"
+	let value = "if c { s.Dst } else { s.Std }"
+	let tail = pre + "func f(s Season, c bool) Option[Off] {\n\tSome{\(value)}\n}\n"
+	let letSrc = pre + "func f(s Season, c bool) Option[Off] {\n\tlet o Option[Off] = Some{\(value)}\n\to\n}\n"
+	let argSrc = pre + "func take(o Option[Off]) Option[Off] { o }\n\nfunc f(s Season, c bool) Option[Off] {\n\ttake(Some{\(value)})\n}\n"
+	let bad = pre + "func f(s Season, c bool) Option[Off] {\n\tlet o Option[Off] = Some{if c { s.Dst } else { \(1 + ((n%7)+7)%7) }}\n\to\n}\n"
+	exprTypes(tail, syntax.KIfStmt) == "Off" && exprTypes(letSrc, syntax.KIfStmt) == "Off" && exprTypes(argSrc, syntax.KIfStmt) == "Off" && exprTypes(tail, syntax.KCompositeLit) == "Some[Off]" && typerDiags(tail) == "" && typerDiags(letSrc) == "" && strings.Contains(typerDiags(bad), "S108 cannot use int as Off in field")
+}
+
+// DerivedProviderOperationFieldOwnFuncArg: an operation's parameter
+// declared as a type parameter and bound to a function type is own in
+// the recorded callee type of a derived provider's operation field
+// call (s.Get.Answer(f) of Op[A, F]: func(own func(string) int)),
+// while a parameterless operation records its plain signature
+// (callMember's derivedProviderOwnFuncArgs).
+law DerivedProviderOperationFieldOwnFuncArg(n int) {
+	let src = "type Op[A, F] {\n\tAnswer(f F),\n\tHold(),\n}\n\ntype NoArgs {}\n\ntype Store {\n\tGet(k string) int,\n}\n\ntype Script[S] derive Provider(Of[S](), Of[Op](), Of[NoArgs]())\n\nfunc f() int {\n\tlet s = Script[Store]{}\n\ts.Get.Answer(func(k string) int { len(k) + \(n % 5) })\n\ts.Get.Hold()\n\t0\n}\n"
+	entryTextOf("p", src, "s.Get.Answer") == "func(own func(string) int)" && entryTextOf("p", src, "s.Get.Hold") == "func()" && typerDiags(src) == ""
+}

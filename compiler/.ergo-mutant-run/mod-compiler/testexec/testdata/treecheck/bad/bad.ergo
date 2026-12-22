@@ -1,0 +1,7 @@
+func one(x int) int {
+	x
+}
+
+func Bad() int {
+	one(1, 2)
+}

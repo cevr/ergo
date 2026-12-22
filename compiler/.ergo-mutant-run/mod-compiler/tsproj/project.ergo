@@ -1,0 +1,1086 @@
+// Package tsproj projects checked wire contracts to Effect RPC schemas:
+// the Ergo twin of internal/tsproj/project.go. It emits declarations for
+// TypeScript's content mapper and JavaScript for runtime loaders from one
+// walk. It never lowers Ergo functions to JavaScript.
+//
+// Project reads a checked package, never reparsing a signature: Package
+// below carries the checker facts the Go emitter reads, one field per fact:
+//
+//	check.Package.Types (TypeName objects)   Package.Types entries of KindNamed
+//	check.Named (Obj.Name, TParams, TArgs)   Type{Name, TParams, TArgs}
+//	check.Named.Underlying / Alias           Type{Under, HasUnder, Alias, HasAlias}
+//	check.Struct / check.Field               Type{KindStruct, Fields}, Field
+//	check.Union variants                     Type{KindUnion, Variants}
+//	check.Interface methods (rpcgen.Ops)     Type{KindInterface, Methods}
+//	check.Basic kinds                        Type{KindBasic, Name}
+//	check.Slice / Map / Tuple                Type{KindSlice, KindMap, KindTuple}
+//	check.WireFormOf                         Type{WireForm} on the named entry
+//	check.WireType                           wireWalk below
+//	check.WireFieldName (explicit key)       Field.Key ("" reads implicit)
+//	rpcgen.PayloadOf / FieldName             payloadOf / fieldName below
+//	check.IsProviderMap, Obj.Refine, the
+//	  by-name Wire pair                      Type{ProviderMap, Refined, ByName, Base}
+//	syntax File local type declarations      Type{Local}
+//	Obj.Pos, Obj.Doc                         Type{Pos, Doc} (Doc lines keep "//")
+//
+// Two Go facts have no carrier here yet, and so no projection: HTTP tables
+// (httpTables reads the package's own table variables and file var decls)
+// and the mapper's Transform/Serve (mapper.go, which checks a file itself).
+// Builders of Package from the self-hosted checker's store are a later
+// unit; until then the caller fills these fields from its checked facts.
+
+import option
+import strconv
+import strings
+import utf8
+
+// Options is Project's knobs, as Go's tsproj.Options.
+type Options { JavaScript bool, Encoding string }
+
+// Output is TypeScript 7.1's MappedOutput. Mapping kinds follow its
+// protocol: Verbatim=0, Atom=1, Alias=2. Generated scaffolding has no
+// mapping.
+type Output { Text string, Extension string, Mappings [][]int, Diagnostics []Diagnostic }
+
+// Diagnostic is one mapper diagnostic.
+type Diagnostic { Message string, Start int, Length int, Code int }
+
+// ProjectionFailure is Project's refusal: the first wire shape it cannot
+// project, or an unsupported encoding.
+type ProjectionFailure { Message string }
+
+// The pool-entry kinds of Type, as the Go checker's type implementations.
+let KindInvalid uint8 = uint8(0)
+let KindBasic uint8 = uint8(1)
+let KindSlice uint8 = uint8(2)
+let KindMap uint8 = uint8(3)
+let KindTuple uint8 = uint8(4)
+let KindStruct uint8 = uint8(5)
+let KindUnion uint8 = uint8(6)
+let KindNamed uint8 = uint8(7)
+let KindInterface uint8 = uint8(8)
+
+// The wire forms of a named type, in the Go checker's const order.
+let WireDefault uint8 = uint8(0)
+let WireOmittable uint8 = uint8(1)
+let WireNullable uint8 = uint8(2)
+let WireBare uint8 = uint8(3)
+let WireNumberText uint8 = uint8(4)
+let WireMembers uint8 = uint8(5)
+
+// Field is one record field of a checked struct: its name, its type's pool
+// index, its key position in the source (-1 for none), and its explicit
+// wire key ("" when the key is the implicit lowering of the name).
+type Field { Name string, Type int, Pos int, Key string }
+
+// Param is one operation parameter: its name and its type's pool index.
+type Param { Name string, Type int }
+
+// Method is one operation of an operation type (an interface underlying):
+// its name, parameters, result type index (HasResult false for none) and
+// failure type indices, in order.
+type Method { Name string, Params []Param, Result int, HasResult bool, Fails []int }
+
+// Type is one entry of a checked package's type pool. A Named entry names
+// its underlying entry (Under, or Alias when HasAlias holds, as Go's
+// declare reads the alias target); basic entries carry the basic kind's
+// name in Name; slice and map entries carry Elem (and Key, for a map);
+// tuple entries carry Elems; struct entries carry Fields; union entries
+// carry Variants (each a Named entry); interface entries carry Methods.
+type Type {
+	Kind        uint8,
+	Name        string,
+	PkgPath     string,
+	Elem        int,
+	Key         int,
+	Elems       []int,
+	Fields      []Field,
+	Variants    []int,
+	Under       int,
+	HasUnder    bool,
+	Alias       int,
+	HasAlias    bool,
+	TArgs       []int,
+	TParams     int,
+	Methods     []Method,
+	WireForm    uint8,
+	Refined     bool,
+	ByName      bool,
+	Base        int,
+	HasBase     bool,
+	ProviderMap bool,
+	Pos         int,
+	Doc         []string,
+	Local       bool,
+}
+
+// Package is a checked package: its type pool, its own named types in
+// declaration order, and its path. A named entry of another package (a
+// prelude or imported type a field reaches) carries that package's path
+// in PkgPath, so Project reaches it without declaring it as the
+// package's own.
+type Package { Types []Type, Path string }
+
+// emitter is Project's walk state, as Go's emitter: the output builder,
+// the source mappings, the schema name of each named type index, the
+// declare state (1 while declaring, 2 done), the failure marks and the
+// first refusal.
+type emitter {
+	pkg     Package,
+	source  string,
+	options Options,
+	b       strings.Builder,
+	maps    [][]int,
+	names   Map[int, string],
+	state   Map[int, int],
+	failure Map[int, bool],
+	err     string,
+}
+
+// Project reads the checked package pkg, never reparsing a signature.
+// Every mapped file exposes its package's operation types and exported
+// wire records and unions, under their Ergo names. Reachable imported
+// types are embedded under private schema names, so their Ergo import
+// paths need no TypeScript path translation. source is the file pkg was
+// checked from, for the source mappings; options.Encoding is "utf-8" or
+// "utf-16" ("" means utf-8).
+func Project(pkg Package, source string, options Options) Output fails ProjectionFailure {
+	let encoding = if options.Encoding == "" { "utf-8" } else { options.Encoding }
+	if encoding != "utf-8" && encoding != "utf-16" {
+		return ProjectionFailure{Message: "unsupported position encoding " + strconv.Quote(encoding)}
+	}
+	let mut opts = options
+	opts.Encoding = encoding
+	let mut g = emitter{
+		pkg:     pkg,
+		source:  source,
+		options: opts,
+		b:       strings.NewBuilder(),
+		maps:    [][]int{},
+		names:   Map[int, string]{},
+		state:   Map[int, int]{},
+		failure: Map[int, bool]{},
+		err:     "",
+	}
+	let mut contracts = []int{}
+	let mut data = []int{}
+	for i in 0..pkg.Types.Len() {
+		let t = pkg.Types[i]
+		if t.Kind != KindNamed || t.PkgPath != pkg.Path {
+			continue
+		}
+		if !public(t.Name) {
+			continue
+		}
+		if t.TParams > 0 {
+			if plainUnderlying(pkg, i).Kind == KindInterface {
+				return ProjectionFailure{Message: t.Name + " is generic; an RPC contract names its types"}
+			}
+			continue
+		} // instances are reached from contracts
+		g.names = g.names.Put(i, t.Name)
+		let u = plainUnderlying(pkg, i)
+		if u.Kind == KindInterface {
+			contracts = contracts.Append(i)
+		} else if u.Kind == KindStruct || u.Kind == KindUnion {
+			if wireType(pkg, i) {
+				data = data.Append(i)
+			}
+		}
+	}
+	// Tags are a property of the wire position, not a TypeScript naming rule.
+	for c in contracts {
+		for op in opsOf(&g, c) {
+			for f in op.Fails {
+				markFailure(&g, f)
+			}
+		}
+	}
+	writeText(&g, "import { Schema as $Schema } from \"effect\";\nimport { Rpc as $Rpc, RpcGroup as $RpcGroup } from \"effect/rpc\";\n")
+	// Standalone wire declarations need no synthetic operation type.
+	for n in data {
+		schema(&g, n)
+	}
+	for c in contracts {
+		let typeName = pkg.Types[c].Name
+		let ops = opsOf(&g, c)
+		for op in ops {
+			for p in op.Params {
+				fieldSchema(&g, p.Type)
+			}
+			if op.HasResult {
+				schema(&g, op.Result)
+			}
+			for f in op.Fails {
+				schema(&g, f)
+			}
+		}
+		writeDoc(&g, c)
+		writeText(&g, "export class ")
+		writeName(&g, typeName, typeName, pkg.Types[c].Pos, pkg.Types[c].Local)
+		writeText(&g, " extends $RpcGroup.make(\n")
+		for op in ops {
+			writeText(&g, "$Rpc.make("+strconv.Quote(op.Name)+", { payload: { ")
+			for p in op.Params {
+				writeText(&g, strconv.Quote(wireFieldName(Field{Name: fieldName(p.Name), Type: -1, Pos: -1, Key: ""}))+": "+fieldSchema(&g, p.Type)+", ")
+			}
+			writeText(&g, "}, success: ")
+			if !op.HasResult {
+				writeText(&g, "$Schema.Void")
+			} else {
+				writeText(&g, schema(&g, op.Result))
+			}
+			if op.Fails.Len() > 0 {
+				writeText(&g, ", error: ")
+				let mut fs = []string{}
+				for f in op.Fails {
+					fs = fs.Append(errorSchema(&g, f))
+				}
+				writeText(&g, unionOf(fs))
+			}
+			writeText(&g, " }),\n")
+		}
+		writeText(&g, ") {}\n")
+	}
+	if g.err != "" {
+		return ProjectionFailure{Message: g.err}
+	}
+	let ext = if opts.JavaScript { ".js" } else { ".ts" }
+	Output{Text: g.b.String(), Extension: ext, Mappings: g.maps, Diagnostics: []Diagnostic{}}
+}
+
+// public reports whether s begins with an uppercase letter, as Go's
+// tsproj.public (unicode.IsUpper of the first rune).
+func public(s string) bool {
+	let dec = utf8.DecodeRuneInString(s)
+	if dec.Size <= 0 || (dec.Rune == rune(0xFFFD) && dec.Size == 1) {
+		return false
+	}
+	utf8.IsUpper(dec.Rune)
+}
+
+// units is the length of s in the position encoding enc: its byte length
+// for utf-8, its UTF-16 code-unit count for utf-16.
+func units(s string, enc string) int {
+	if enc != "utf-16" {
+		return s.Len()
+	}
+	let mut n = 0
+	let mut i = 0
+	for i < s.Len() {
+		let dec = utf8.DecodeRuneInString(s[i:s.Len()])
+		if dec.Rune > rune(0xFFFF) {
+			n = n + 2
+		} else {
+			n = n + 1
+		}
+		let step = if dec.Size > 0 { dec.Size } else { 1 }
+		i = i + step
+	}
+	n
+}
+
+// writeText appends s to the output being built.
+func writeText(g mut emitter, s string) { g.b.WriteString(s) }
+
+// writeName writes text, recording its source mapping when original
+// stands at pos in the checked file of a local declaration: verbatim (0)
+// when text is original, an alias (2) when it differs.
+func writeName(g mut emitter, text string, original string, pos int, local bool) {
+	if local && pos >= 0 && pos+original.Len() <= g.source.Len() && g.source[pos:pos+original.Len()] == original {
+		let kind = if text != original { 2 } else { 0 }
+		g.maps = g.maps.Append([]int{
+			units(g.b.String(), g.options.Encoding),
+			units(text, g.options.Encoding),
+			units(g.source[0:pos], g.options.Encoding),
+			units(original, g.options.Encoding),
+			kind,
+		})
+	}
+	writeText(g, text)
+}
+
+// fail records the first projection refusal for type t and returns "".
+func fail(g mut emitter, t int, why string) string {
+	if g.err == "" {
+		g.err = "TypeScript wire projection of " + typeLabel(g.pkg, t) + ": " + why
+	}
+	""
+}
+
+// typeLabel names pool entry t as a Go %s on a checked type would, for a
+// refusal's text: the entry's name, qualified by main (the package name
+// Go's checker prints) when it is the package's own named type, or its
+// index when it has none.
+func typeLabel(pkg Package, t int) string {
+	if t >= 0 && t < pkg.Types.Len() && pkg.Types[t].Kind == KindNamed && pkg.Types[t].PkgPath == pkg.Path && pkg.Types[t].Name != "" {
+		return "main." + pkg.Types[t].Name
+	}
+	if t >= 0 && t < pkg.Types.Len() && pkg.Types[t].Name != "" {
+		return pkg.Types[t].Name
+	}
+	if t >= 0 && t < pkg.Types.Len() {
+		return typedKindName(pkg.Types[t].Kind)
+	}
+	"type " + strconv.Itoa(t)
+}
+
+func typedKindName(kind uint8) string {
+	if kind == KindBasic {
+		return "basic"
+	}
+	if kind == KindSlice {
+		return "slice"
+	}
+	if kind == KindMap {
+		return "map"
+	}
+	if kind == KindTuple {
+		return "tuple"
+	}
+	if kind == KindStruct {
+		return "struct"
+	}
+	if kind == KindUnion {
+		return "union"
+	}
+	if kind == KindInterface {
+		return "interface"
+	}
+	"invalid"
+}
+
+// isIntBasic reports whether the basic kind name is an integer or
+// duration kind the wire projects to $Schema.Int beside uintptr.
+func isIntBasic(name string) bool {
+	match name {
+	case "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "duration":
+		true
+	case _:
+		false
+	}
+}
+
+// isWireBasic reports whether the basic kind name has a wire form.
+func isWireBasic(name string) bool {
+	match name {
+	case "bool", "string", "float32", "float64":
+		true
+	case _:
+		isIntBasic(name) && name != "uintptr" && name != "duration"
+	}
+}
+
+// typeAt is pool entry t, or an invalid entry when t is outside the pool.
+func typeAt(pkg Package, t int) Type {
+	if t >= 0 && t < pkg.Types.Len() {
+		return pkg.Types[t]
+	}
+	invalidType()
+}
+
+func invalidType() Type {
+	Type{
+		Kind:        KindInvalid,
+		Name:        "",
+		PkgPath:     "",
+		Elem:        -1,
+		Key:         -1,
+		Elems:       []int{},
+		Fields:      []Field{},
+		Variants:    []int{},
+		Under:       -1,
+		HasUnder:    false,
+		Alias:       -1,
+		HasAlias:    false,
+		TArgs:       []int{},
+		TParams:     0,
+		Methods:     []Method{},
+		WireForm:    WireDefault,
+		Refined:     false,
+		ByName:      false,
+		Base:        -1,
+		HasBase:     false,
+		ProviderMap: false,
+		Pos:         -1,
+		Doc:         []string{},
+		Local:       false,
+	}
+}
+
+// plainUnderlying is entry t's underlying entry without alias resolution:
+// the named entry's Under, or t itself when t is not named.
+func plainUnderlying(pkg Package, t int) Type {
+	let e = typeAt(pkg, t)
+	if e.Kind == KindNamed && e.HasUnder {
+		return typeAt(pkg, e.Under)
+	}
+	e
+}
+
+// effectiveUnderlying is the entry Go's declare projects: the alias
+// target when t declares one, else its underlying entry.
+func effectiveUnderlying(pkg Package, t int) Type {
+	let e = typeAt(pkg, t)
+	if e.Kind == KindNamed && e.HasAlias {
+		return typeAt(pkg, e.Alias)
+	}
+	plainUnderlying(pkg, t)
+}
+
+// nameOf is the schema name of named entry t in names ("" when none
+// was assigned).
+func nameOf(names Map[int, string], t int) string {
+	match names.Get(t) {
+	case option.Some{v}:
+		v
+	case option.None:
+		""
+	}
+}
+
+// stateOf is the declare state of entry n in state (0 when unmarked).
+func stateOf(state Map[int, int], n int) int {
+	match state.Get(n) {
+	case option.Some{v}:
+		v
+	case option.None:
+		0
+	}
+}
+
+// markFailure marks t a failure name: a named union marks each variant.
+func markFailure(g mut emitter, t int) {
+	let e = typeAt(g.pkg, t)
+	if e.Kind != KindNamed {
+		return
+	}
+	let u = plainUnderlying(g.pkg, t)
+	if u.Kind == KindUnion {
+		for v in u.Variants {
+			markFailure(g, v)
+		}
+		return
+	}
+	g.failure = g.failure.Put(t, true)
+}
+
+// isFailure reports whether named entry t is marked in failure.
+func isFailure(failure Map[int, bool], t int) bool {
+	match failure.Get(t) {
+	case option.Some{v}:
+		v
+	case option.None:
+		false
+	}
+}
+
+// unionOf joins error schemas as Go's union: one alone, else a Union.
+func unionOf(xs []string) string {
+	if xs.Len() == 1 {
+		return xs[0]
+	}
+	"$Schema.Union([" + strings.Join(xs, ", ") + "])"
+}
+
+// schema is the Effect schema expression of pool entry t.
+func schema(g mut emitter, t int) string {
+	let arg = formPayload(g.pkg, t, WireNullable)
+	if arg >= 0 {
+		return "$Schema.NullOr(" + schema(g, arg) + ")"
+	}
+	// A bare union (std json.Value) is written as its variant's value
+	// itself, untagged, so its projection is any JSON value, as the hub's
+	// schema of it is any value.
+	if wireFormOf(g.pkg, t) == WireBare {
+		return "$Schema.Json"
+	}
+	let e = typeAt(g.pkg, t)
+	if e.Kind == KindBasic {
+		if e.Name == "string" {
+			return "$Schema.String"
+		}
+		if e.Name == "bool" {
+			return "$Schema.Boolean"
+		}
+		if isIntBasic(e.Name) {
+			return "$Schema.Int"
+		}
+		// Effect's Number JSON codec is std json's float form: a finite
+		// JSON number, or "NaN", "Infinity" or "-Infinity".
+		if e.Name == "float64" {
+			return "$Schema.Number"
+		}
+		if e.Name == "float32" {
+			return fail(g, t, "a float32 rounds when decoded; a JavaScript number has no float32 form")
+		}
+	}
+	if e.Kind == KindSlice {
+		return "$Schema.Array(" + schema(g, e.Elem) + ")"
+	}
+	if e.Kind == KindMap {
+		let k = typeAt(g.pkg, e.Key)
+		if k.Kind != KindBasic || k.Name != "string" {
+			return fail(g, t, "only string map keys are supported")
+		}
+		return "$Schema.Record($Schema.String, " + schema(g, e.Elem) + ")"
+	}
+	if e.Kind == KindTuple {
+		let mut xs = []string{}
+		for el in e.Elems {
+			xs = xs.Append(schema(g, el))
+		}
+		return "$Schema.Tuple([" + strings.Join(xs, ", ") + "])"
+	}
+	if e.Kind == KindNamed {
+		if e.ProviderMap {
+			// The projection of a Map with a provider (its stored keys,
+			// decoded through the provider) is a follow-up; the table's
+			// record is not its wire form.
+			return fail(g, t, "a Map with a provider has no projection yet (S109; types.md, Maps 7)")
+		}
+		if isOption("option", e) || isOption("prelude", e) {
+			return "$Schema.Option(" + schema(g, e.TArgs[0]) + ")"
+		}
+		declare(g, t)
+		if isFailure(g.failure, t) {
+			return "$value" + nameOf(g.names, t)
+		}
+		return nameOf(g.names, t)
+	}
+	fail(g, t, "unsupported wire shape")
+}
+
+// isOption reports whether named entry e is option.Option or the
+// prelude's Option of the one argument, in package path path.
+func isOption(path string, e Type) bool {
+	e.PkgPath == path && e.Name == "Option" && e.TArgs.Len() == 1
+}
+
+// declare topologically emits the schema declaration of named entry n.
+// Recursive schemas need an explicit recursive TS type and are diagnosed
+// until that projection is supported.
+func declare(g mut emitter, n int) {
+	let st = stateOf(g.state, n)
+	if st == 2 {
+		return
+	}
+	if st == 1 {
+		fail(g, n, "recursive schemas are not supported yet")
+		return
+	}
+	g.state = g.state.Put(n, 1)
+	let e = typeAt(g.pkg, n)
+	let mut name = nameOf(g.names, n)
+	if name == "" {
+		name = "ergoType" + strconv.Itoa(g.names.Len())
+		g.names = g.names.Put(n, name)
+	}
+	if e.Refined {
+		fail(g, n, "refinement predicates are not projected")
+		return
+	}
+	// A by-name codec is not a structural record codec. Refuse it rather
+	// than silently constructing a schema for the wrong wire form.
+	if e.ByName {
+		fail(g, n, "by-name codecs need an explicit wire projection")
+		return
+	}
+	let underIndex = effectiveUnderIndex(g.pkg, n)
+	let under = typeAt(g.pkg, underIndex)
+	// Resolve dependencies first; schema() can emit a declaration.
+	if under.Kind == KindStruct {
+		for f in under.Fields {
+			fieldSchema(g, f.Type)
+		}
+	} else if under.Kind == KindUnion {
+		for v in under.Variants {
+			schema(g, v)
+		}
+	} else {
+		schema(g, underIndex)
+	}
+	writeDoc(g, n)
+	let mut export = ""
+	if nameOf(g.names, n) == e.Name {
+		export = "export "
+	}
+	let local = e.Local
+	if isFailure(g.failure, n) {
+		if under.Kind != KindStruct {
+			fail(g, n, "failure is not a record")
+			return
+		}
+		let mut className = name
+		let mut classExport = export
+		if keyMap(g.pkg, underIndex) != "" {
+			className = "$error" + name
+			classExport = ""
+		}
+		writeText(g, classExport+"class ")
+		writeName(g, className, e.Name, e.Pos, local)
+		writeText(g, " extends $Schema.TaggedError")
+		if !g.options.JavaScript {
+			writeText(g, "<"+className+">")
+		}
+		writeText(g, "()("+strconv.Quote(e.Name)+", ")
+		writeFields(g, underIndex, local)
+		writeText(g, ") {}\n")
+		if className != name {
+			writeText(g, export+"const ")
+			writeName(g, name, e.Name, e.Pos, local)
+			writeText(g, " = "+className)
+			writeKeys(g, underIndex)
+			writeText(g, ";\n")
+			if !g.options.JavaScript {
+				writeText(g, export+"type "+name+" = $Schema.Schema.Type<typeof "+name+">;\n")
+			}
+		}
+		writeText(g, "const $value"+name+" = $Schema.Struct(")
+		writeFields(g, underIndex, local)
+		writeText(g, ")")
+		writeKeys(g, underIndex)
+		writeText(g, ";\n")
+	} else {
+		writeText(g, export+"const ")
+		writeName(g, name, e.Name, e.Pos, local)
+		writeText(g, " = ")
+		if under.Kind == KindStruct {
+			writeText(g, "$Schema.Struct(")
+			writeFields(g, underIndex, local)
+			writeText(g, ")")
+			writeKeys(g, underIndex)
+		} else if under.Kind == KindUnion {
+			writeText(g, "$Schema.Union([")
+			for v in under.Variants {
+				let ve = typeAt(g.pkg, v)
+				if ve.Kind != KindNamed {
+					fail(g, v, "union variant is not named")
+					continue
+				}
+				let vstIndex = effectiveUnderIndex(g.pkg, v)
+				let vst = typeAt(g.pkg, vstIndex)
+				if vst.Kind != KindStruct {
+					fail(g, v, "union variant is not a record")
+					continue
+				}
+				writeText(g, "$Schema.TaggedStruct("+strconv.Quote(ve.Name)+", ")
+				writeFields(g, vstIndex, ve.Local)
+				writeText(g, ")")
+				writeKeys(g, vstIndex)
+				writeText(g, ", ")
+			}
+			writeText(g, "])")
+		} else {
+			writeText(g, schema(g, underIndex))
+		}
+		writeText(g, ";\n")
+		if !g.options.JavaScript {
+			writeText(g, export+"type "+name+" = $Schema.Schema.Type<typeof "+name+">;\n")
+		}
+	}
+	g.state = g.state.Put(n, 2)
+}
+
+// effectiveUnderIndex is the pool index of entry t's effective
+// underlying: the alias target when t declares one, else its named
+// underlying, else t.
+func effectiveUnderIndex(pkg Package, t int) int {
+	let e = typeAt(pkg, t)
+	if e.Kind == KindNamed && e.HasAlias {
+		return e.Alias
+	}
+	if e.Kind == KindNamed && e.HasUnder {
+		return e.Under
+	}
+	t
+}
+
+// errorSchema is the schema name of failure type t: a union's variants
+// joined, else the named type's schema name.
+func errorSchema(g mut emitter, t int) string {
+	let e = typeAt(g.pkg, t)
+	if e.Kind != KindNamed {
+		return fail(g, t, "failure is not named")
+	}
+	let u = plainUnderlying(g.pkg, t)
+	if u.Kind == KindUnion {
+		let mut xs = []string{}
+		for v in u.Variants {
+			xs = xs.Append(errorSchema(g, v))
+		}
+		return unionOf(xs)
+	}
+	nameOf(g.names, t)
+}
+
+// writeFields writes the "{ "name": schema, }" object of struct entry s.
+func writeFields(g mut emitter, s int, local bool) {
+	let st = typeAt(g.pkg, s)
+	writeText(g, "{ ")
+	for fi in 0..st.Fields.Len() {
+		let f = st.Fields[fi]
+		writeText(g, "\"")
+		writeName(g, projectedFieldName(g.pkg, s, fi), f.Name, f.Pos, local)
+		writeText(g, "\": "+fieldSchema(g, f.Type)+", ")
+	}
+	writeText(g, "}")
+}
+
+// fieldSchema is the schema of a field or parameter of type t.
+func fieldSchema(g mut emitter, t int) string {
+	// JSON's field form depends on the instantiated field type, not its
+	// spelling. Optional remains tagged in a slice, a tuple or an
+	// operation's result.
+	let arg = formPayload(g.pkg, t, WireOmittable)
+	if arg >= 0 {
+		return "$Schema.optionalKey(" + schema(g, arg) + ")"
+	}
+	schema(g, t)
+}
+
+// formPayload is the payload of t when t declares the JSON form form
+// (WireNullable, WireOmittable), read as the hub reads it, or -1.
+func formPayload(pkg Package, t int, form uint8) int {
+	if wireFormOf(pkg, t) != form {
+		return -1
+	}
+	payloadOf(pkg, t)
+}
+
+// wireFormOf is the wire form a named type declares, WireDefault for any
+// other entry.
+func wireFormOf(pkg Package, t int) uint8 {
+	let e = typeAt(pkg, t)
+	if e.Kind != KindNamed {
+		return WireDefault
+	}
+	e.WireForm
+}
+
+// payloadOf is the type of the one field of the single-field variant of a
+// two-variant union t, or -1.
+func payloadOf(pkg Package, t int) int {
+	let u = effectiveUnderlying(pkg, t)
+	if u.Kind != KindUnion {
+		return -1
+	}
+	for v in u.Variants {
+		let vu = effectiveUnderlying(pkg, v)
+		if vu.Kind == KindStruct && vu.Fields.Len() == 1 {
+			return vu.Fields[0].Type
+		}
+	}
+	-1
+}
+
+// projectedFieldName is the projected property of field fi of struct s.
+// Projected properties keep the default name. When explicit keys make a
+// record wire whose default names collide (ID and Id), those properties
+// keep their source spelling instead: a projection must not drop a field.
+func projectedFieldName(pkg Package, s int, fi int) string {
+	let st = typeAt(pkg, s)
+	let f = st.Fields[fi]
+	let name = implicitKey(f.Name)
+	for oi in 0..st.Fields.Len() {
+		if oi != fi && implicitKey(st.Fields[oi].Name) == name {
+			return f.Name
+		}
+	}
+	name
+}
+
+// keyMap is the encodeKeys entries of struct s: each field whose wire
+// key differs from its projected property name, as name: key pairs.
+func keyMap(pkg Package, s int) string {
+	let st = typeAt(pkg, s)
+	let mut entries = []string{}
+	for fi in 0..st.Fields.Len() {
+		let f = st.Fields[fi]
+		let name = projectedFieldName(pkg, s, fi)
+		let key = wireFieldName(f)
+		if key != name {
+			entries = entries.Append(strconv.Quote(name) + ": " + strconv.Quote(key))
+		}
+	}
+	strings.Join(entries, ", ")
+}
+
+// writeKeys writes the struct-level encodeKeys transform of s, as Effect
+// 4 supplies it, when any of its fields carries an explicit key. The
+// same checked keys supply ordinary records, tagged variants and errors.
+func writeKeys(g mut emitter, s int) {
+	let keys = keyMap(g.pkg, s)
+	if keys != "" {
+		writeText(g, ".pipe($Schema.encodeKeys({ "+keys+" }))")
+	}
+}
+
+// writeDoc writes named entry t's doc comment, when it stands in the
+// checked file.
+func writeDoc(g mut emitter, t int) {
+	let e = typeAt(g.pkg, t)
+	if !e.Local || e.Doc.Len() == 0 {
+		return
+	}
+	writeText(g, "/**\n")
+	for line in e.Doc {
+		writeText(g, " * "+strings.ReplaceAll(strings.TrimPrefix(line, "//"), "*/", "* /")+"\n")
+	}
+	writeText(g, " */\n")
+}
+
+// opsOf is the operations of contract entry c: its interface methods, in
+// order. An unexported method, or a parameter without a lower-case name,
+// records the refusal rpcgen.Ops reports and is skipped.
+func opsOf(g mut emitter, c int) []Method {
+	let u = plainUnderlying(g.pkg, c)
+	let mut ops = []Method{}
+	for m in u.Methods {
+		if !public(m.Name) {
+			fail(g, c, m.Name+" is unexported; an RPC operation is exported")
+			continue
+		}
+		let mut bad = false
+		for pi in 0..m.Params.Len() {
+			let pn = m.Params[pi].Name
+			if pn == "" || pn == "_" || pn[0] < byte('a') || pn[0] > byte('z') {
+				fail(g, c, m.Name+": parameter "+strconv.Itoa(pi+1)+" needs a name that starts with a lower-case letter; it is the payload's key")
+				bad = true
+			}
+		}
+		if !bad {
+			ops = ops.Append(m)
+		}
+	}
+	ops
+}
+
+// fieldName is the Request field of an operation parameter: the name with
+// its first letter raised, so its wire key is the parameter's name, as
+// Effect's payload struct names it.
+func fieldName(param string) string {
+	if param == "" || param[0] < byte('a') || param[0] > byte('z') {
+		return param
+	}
+	strings.ToUpper(param[0:1]) + param[1:param.Len()]
+}
+
+// wireFieldName is a field's key on the wire: its explicit key, otherwise
+// its name with its leading run of capitals lowered.
+func wireFieldName(f Field) string {
+	if f.Key != "" {
+		return f.Key
+	}
+	implicitKey(f.Name)
+}
+
+// implicitKey lowers name's leading run of capitals for the wire: Port
+// as port, ID as id, HTTPStatus as httpStatus (a run a lower-case letter
+// follows keeps its last capital, which starts the next word).
+func implicitKey(name string) string {
+	let mut n = 0
+	for n < name.Len() && name[n] >= byte('A') && name[n] <= byte('Z') {
+		n = n + 1
+	}
+	if n > 1 && n < name.Len() && name[n] >= byte('a') && name[n] <= byte('z') {
+		n = n - 1
+	}
+	strings.ToLower(name[0:n]) + name[n:name.Len()]
+}
+
+// wireType reports whether a fully checked type satisfies the wire
+// constraint, as Go's check.WireType admits it.
+func wireType(pkg Package, t int) bool {
+	let mut seen = makeSeen(pkg)
+	wireWalk(pkg, t, &seen)
+}
+
+func makeSeen(pkg Package) []bool {
+	let mut seen = []bool{}
+	for _ in 0..pkg.Types.Len() {
+		seen = seen.Append(false)
+	}
+	seen
+}
+
+// wireWalk reports whether t has a wire form, holding the named types on
+// the way in seen, so a recursive type is wire when its other parts are.
+func wireWalk(pkg Package, t int, seen mut []bool) bool {
+	let e = typeAt(pkg, t)
+	if e.ProviderMap {
+		return false
+	}
+	if e.Refined {
+		return true
+	}
+	if e.ByName {
+		if e.HasBase {
+			return wireWalk(pkg, e.Base, seen)
+		}
+		return true
+	}
+	if e.Kind == KindNamed && t >= 0 && t < (*seen).Len() {
+		if (*seen)[t] {
+			return true
+		}
+		(*seen)[t] = true
+	}
+	let u = plainUnderlying(pkg, t)
+	if u.Kind == KindBasic {
+		return isWireBasic(u.Name)
+	}
+	if u.Kind == KindStruct {
+		for f in u.Fields {
+			if !public(f.Name) {
+				return false
+			}
+		}
+		if !wireKeysDistinct(u, false) {
+			return false
+		}
+		for f in u.Fields {
+			if !wireWalk(pkg, f.Type, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	if u.Kind == KindUnion {
+		for v in u.Variants {
+			let vu = plainUnderlying(pkg, v)
+			if vu.Kind == KindStruct && !wireKeysDistinct(vu, true) {
+				return false
+			}
+			if !wireWalk(pkg, v, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	if u.Kind == KindSlice {
+		return wireWalk(pkg, u.Elem, seen)
+	}
+	if u.Kind == KindMap {
+		let k = typeAt(pkg, u.Key)
+		if k.Kind != KindBasic || k.Name != "string" {
+			return false
+		}
+		return wireWalk(pkg, u.Elem, seen)
+	}
+	if u.Kind == KindTuple {
+		for el in u.Elems {
+			if !wireWalk(pkg, el, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	false
+}
+
+// wireKeysDistinct reports whether struct entry s's wire keys are
+// distinct, with the tag reserved when tagged holds.
+func wireKeysDistinct(s Type, tagged bool) bool {
+	let mut keys = []string{}
+	for f in s.Fields {
+		let k = wireFieldName(f)
+		if tagged && k == "_tag" {
+			return false
+		}
+		for other in keys {
+			if other == k {
+				return false
+			}
+		}
+		keys = keys.Append(k)
+	}
+	true
+}
+
+// basicEntry is a basic pool entry of kind name.
+func basicEntry(name string) Type {
+	let mut t = invalidType()
+	t.Kind = KindBasic
+	t.Name = name
+	t
+}
+
+// fieldEntry is a record field of type ty with no explicit wire key.
+func fieldEntry(name string, ty int) Field {
+	Field{Name: name, Type: ty, Pos: -1, Key: ""}
+}
+
+// recordEntry is a struct pool entry of the given fields.
+func recordEntry(fields []Field) Type {
+	let mut t = invalidType()
+	t.Kind = KindStruct
+	t.Fields = fields
+	t
+}
+
+// namedEntry is a named pool entry of name over underlying entry under.
+func namedEntry(name string, under int) Type {
+	let mut t = invalidType()
+	t.Kind = KindNamed
+	t.Name = name
+	t.Under = under
+	t.HasUnder = true
+	t.Pos = -1
+	t
+}
+
+// drawnPackage is a drawn checked package: nExp exported records and
+// nHidden unexported ones, each an Alpha and a Beta field (swapped when
+// swap holds), over the string and int basics at indices 0 and 1. It
+// returns the package and the exported and unexported record names.
+func drawnPackage(nExp int, nHidden int, swap bool) (Package, []string, []string) {
+	let mut types = []Type{basicEntry("string"), basicEntry("int")}
+	let first = if swap { 1 } else { 0 }
+	let second = if swap { 0 } else { 1 }
+	let mut expNames = []string{}
+	let mut hiddenNames = []string{}
+	for i in 0..nExp {
+		let rec = recordEntry([]Field{fieldEntry("Alpha", first), fieldEntry("Beta", second)})
+		types = types.Append(rec)
+		let name = "Rec" + strconv.Itoa(i)
+		types = types.Append(namedEntry(name, types.Len()-1))
+		expNames = expNames.Append(name)
+	}
+	for i in 0..nHidden {
+		let rec = recordEntry([]Field{fieldEntry("Alpha", first), fieldEntry("Beta", second)})
+		types = types.Append(rec)
+		let name = "hidden" + strconv.Itoa(i)
+		types = types.Append(namedEntry(name, types.Len()-1))
+		hiddenNames = hiddenNames.Append(name)
+	}
+	(Package{Types: types, Path: ""}, expNames, hiddenNames)
+}
+
+// ProjectDeclaresEachExportedTypeOnce: on a drawn package of exported
+// and unexported records, each exported record is declared once, with
+// each of its fields once, and no unexported record is declared at all.
+law ProjectDeclaresEachExportedTypeOnce(names []string, seed int) {
+	let nExp = names.Len()%3 + 1
+	let nHidden = ((seed%3)+3)%3 + 1
+	let swap = seed%2 != 0
+	let (pkg, expNames, hiddenNames) = drawnPackage(nExp, nHidden, swap)
+	let out = Project(pkg, "", Options{JavaScript: false, Encoding: ""}) catch {
+	case ProjectionFailure:
+		return false
+	}
+	let wantAlpha = if swap { "\"alpha\": $Schema.Int" } else { "\"alpha\": $Schema.String" }
+	let wantBeta = if swap { "\"beta\": $Schema.String" } else { "\"beta\": $Schema.Int" }
+	let mut ok = out.Extension == ".ts" &&
+		strings.HasPrefix(out.Text, "import { Schema as $Schema } from \"effect\";") &&
+		strings.Count(out.Text, wantAlpha) == nExp &&
+		strings.Count(out.Text, wantBeta) == nExp
+	for name in expNames {
+		ok = ok && strings.Count(out.Text, "export const "+name+" =") == 1 &&
+			strings.Count(out.Text, "export type "+name+" =") == 1
+	}
+	for name in hiddenNames {
+		ok = ok && !strings.Contains(out.Text, name)
+	}
+	ok
+}

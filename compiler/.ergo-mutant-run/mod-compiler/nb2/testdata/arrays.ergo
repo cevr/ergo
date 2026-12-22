@@ -1,0 +1,37 @@
+// arrays is an oracle program for fixed-length arrays, which nb2 lowers
+// as slices of their length (orchestrator ruling, wf10 q14): the zero
+// value is n zero elements, Len is n, == compares the elements, and a copy
+// is its own value. nb2agree runs it with -pkg arrays=…; arraysoob is the
+// out-of-range index.
+
+// Cell holds an array.
+type Cell { tag string, xs [4]int }
+
+func fill(a mut [4]int, v int) {
+	for i in 0..4 {
+		(*a)[i] = v + i
+	}
+}
+
+func sum(a [4]int) int {
+	let mut s = 0
+	for x in a {
+		s = s + x
+	}
+	s
+}
+
+// Main writes what the arrays hold.
+func Main(argc int) string {
+	let z = [4]int{}
+	let mut a = [4]int{argc, 2, 0, 0}
+	let b = a
+	a[3] = 9
+	fill(&a, 10)
+	let c = [4]int{10, 11, 12, 13}
+	let mut cell = Cell{tag: "t", xs: [4]int{}}
+	cell.xs[1] = 5
+	let words = [3]string{"x", "", "y"}
+	let part = a[1:3]
+	"\(z.Len()) \(z[0]) \(z[3]) \(b[0]) \(b[1]) \(b[3]) \(a[0]) \(a[3]) \(a == c) \(b == c) \(sum(c)) \(cell.xs[1]) \(cell.xs[2]) \(words.Len()) \(words[0])|\(words[2])| \(part.Len()) \(part[0])\n"
+}

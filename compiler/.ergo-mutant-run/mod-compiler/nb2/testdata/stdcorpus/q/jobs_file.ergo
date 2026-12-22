@@ -1,0 +1,146 @@
+// jobs_file: std/jobs/file over std/fstest's disk in memory, with manual
+// times. An enqueue is its ID; a reserve leases the ready job with the
+// earliest ready time, the lower ID first, and None when nothing is ready;
+// the lease names its job and its end; an ack moves it to done and a second
+// ack is Unknown; a fail retries it at once under Recurs or makes it a dead
+// letter under Recurs(0); Count keeps waiting, leased, done and dead; a
+// reopen replays the log, a cut last line is dropped, and a whole line that
+// is not an operation makes Open fail naming it. No clock, no task. The Go
+// route is the oracle.
+
+import fs
+import fstest
+import jobs
+import jobs/file
+import option
+import schedule
+import time
+
+// enq is q's answer to an enqueue of job at sec.
+func enq(q file.Queue[string], job string, sec int64) string {
+	let id = q.EnqueueAt(job, time.Unix(sec, 0)) catch {
+	case jobs.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"\(id)"
+}
+
+// reserve is the lease of q at sec, or "none".
+func reserve(q file.Queue[string], sec int64) string {
+	let held = q.ReserveAt(time.Unix(sec, 0)) catch {
+	case jobs.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	match held {
+	case option.Some[jobs.Lease[string]] as l:
+		"\(l.Value.Ticket.ID).\(l.Value.Ticket.Attempt):\(l.Value.Job)@\(time.UnixSeconds(l.Value.Until))"
+	case option.None:
+		"none"
+	}
+}
+
+// ack is q's answer to an ack of t at sec.
+func ack(q file.Queue[string], t jobs.Ticket, sec int64) string {
+	q.AckAt(t, time.Unix(sec, 0)) catch {
+	case jobs.Unknown as u:
+		return "unknown \(u.Ticket.ID).\(u.Ticket.Attempt)"
+	case jobs.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"ok"
+}
+
+// failed is q's answer to a fail of t at sec.
+func failed(q file.Queue[string], t jobs.Ticket, why string, sec int64) string {
+	q.FailAt(t, why, time.Unix(sec, 0)) catch {
+	case jobs.Unknown as u:
+		return "unknown \(u.Ticket.ID).\(u.Ticket.Attempt)"
+	case jobs.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"ok"
+}
+
+// counts is q's four counts.
+func counts(q file.Queue[string]) string {
+	let c = q.Count() catch {
+	case jobs.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"\(c.Waiting)/\(c.Leased)/\(c.Done)/\(c.Dead)"
+}
+
+// dead is q's dead letters in the order they died.
+func dead(q file.Queue[string]) string {
+	let list = q.DeadLetters() catch {
+	case jobs.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	let mut out = ""
+	for d in list {
+		out = out + "\(d.ID):\(d.Job):\(d.Attempts):\(d.Why);"
+	}
+	"[" + out + "]"
+}
+
+// openFailure is why path does not open, or "opened".
+func openFailure(disk fstest.Memory, path string, p jobs.Policy) string {
+	file.Open[string](disk, disk, path, p, file.Text) catch {
+	case jobs.Failed as f:
+		return f.Reason
+	}
+	"opened"
+}
+
+func Main(argc int) string {
+	let p = jobs.Policy{Retry: schedule.Recurs(2), Lease: 1s}
+	let disk = fstest.NewMemory()
+	let path = "jobs.log"
+	let q = file.Open[string](disk, disk, path, p, file.Text) catch {
+	case jobs.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	let mut out = "empty " + counts(q) + " " + reserve(q, 4) + " " + dead(q)
+	out = out + "\nenq " + enq(q, "a", 10) + enq(q, "b", 5) + enq(q, "c", 5) + " " + counts(q)
+	out = out + "\nreserve " + reserve(q, 4) + " " + reserve(q, 5) + " " + counts(q)
+	let b = jobs.Ticket{ID: 2, Attempt: 1}
+	out = out + "\nack " + ack(q, b, 5) + " " + ack(q, b, 5) + " " + counts(q)
+	out = out + "\nreserve " + reserve(q, 5) + " " + counts(q)
+	let c = jobs.Ticket{ID: 3, Attempt: 1}
+	out = out + "\nfail " + failed(q, c, "boom", 6) + " " + failed(q, c, "boom", 6) + " " + counts(q)
+	out = out + "\nretry " + reserve(q, 6) + " " + ack(q, jobs.Ticket{ID: 3, Attempt: 2}, 6) + " " + counts(q)
+	out = out + "\na " + reserve(q, 9) + " " + reserve(q, 10) + " " + failed(q, jobs.Ticket{ID: 1, Attempt: 1}, "no", 11) + " " + reserve(q, 11)
+	out = out + " " + ack(q, jobs.Ticket{ID: 1, Attempt: 2}, 11) + " " + counts(q) + " " + dead(q)
+	let back = file.Open[string](disk, disk, path, p, file.Text) catch {
+	case jobs.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	out = out + "\nreopen " + counts(back) + " " + reserve(back, 11) + " " + enq(back, "d", 12) + " " + reserve(back, 12)
+	disk.AppendFile(path, "enq\t") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "torn append"
+	}
+	let torn = file.Open[string](disk, disk, path, p, file.Text) catch {
+	case jobs.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	out = out + "\ntorn " + counts(torn) + " " + reserve(torn, 12)
+	let dying = jobs.Policy{Retry: schedule.Recurs(0), Lease: 1s}
+	let dq = file.Open[string](fstest.NewMemory(), fstest.NewMemory(), "x", dying, file.Text) catch {
+	case jobs.Failed:
+		return "failed"
+	}
+	let _ = enq(dq, "dead", 0)
+	let _ = reserve(dq, 0)
+	out = out + "\ndying " + failed(dq, jobs.Ticket{ID: 1, Attempt: 1}, "gone", 1) + " " + counts(dq) + " " + dead(dq)
+	let bad = fstest.NewMemory()
+	let seeded = enq(file.Open[string](bad, bad, "bad.log", p, file.Text) catch {
+	case jobs.Failed:
+		return "failed"
+	}, "j", 0)
+	bad.AppendFile("bad.log", "nonsense\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "bad append"
+	}
+	out + "\nbad " + seeded + " " + openFailure(bad, "bad.log", p) + " argc \(argc)"
+}

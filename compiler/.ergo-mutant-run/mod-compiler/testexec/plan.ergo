@@ -1,0 +1,455 @@
+import compiler/driver
+import filepath
+import fs
+import fstest
+import os
+import slices
+import strconv
+import strings
+
+// PlanError reports a build, platform, output-path, or library configuration failure.
+type PlanError {
+	Code    string,
+	Message string,
+}
+
+// BuildPlanRequest specifies parameters for planning a build, run, or library action.
+type BuildPlanRequest {
+	Mode        driver.TargetMode,
+	Source      string,
+	PkgPath     string,
+	Files       []driver.FileDigest,
+	ExplicitOut string,
+	Platform    string,
+	Locked      bool,
+	Debug       bool,
+	Release     bool,
+	Environ     []string,
+}
+
+// BuildExecPlan captures resolved outputs, flags, action cache key, and emitted files for a build or run action.
+type BuildExecPlan {
+	Mode          driver.TargetMode,
+	TargetName    string,
+	Platform      string,
+	IsPhone       bool,
+	OutputPath    string,
+	ActionKey     string,
+	Files         []EmittedFile,
+	EmittedDigest string,
+}
+
+// KnownPlatforms returns the primary desktop and server OS/ARCH target triples supported by the driver.
+func KnownPlatforms() []string {
+	[]string{
+		"linux/amd64",
+		"linux/arm64",
+		"darwin/amd64",
+		"darwin/arm64",
+		"windows/amd64",
+		"windows/arm64",
+	}
+}
+
+// IsPhonePlatform reports whether platform names a mobile toolchain package target.
+func IsPhonePlatform(platform string) bool {
+	platform == "ios/arm64" || platform == "android/arm64"
+}
+
+// DefaultPlatform is the platform a build targets when --platform is
+// not given: host's, as Go's GOOS/GOARCH default to the toolchain's, so
+// ergo build on a Mac builds for darwin/arm64. A host the driver does not
+// build for has no default and asks for --platform.
+func DefaultPlatform(host os.Platform) string fails PlanError {
+	let p = host.OS + "/" + host.Arch
+	for k in KnownPlatforms() {
+		if p == k {
+			return p
+		}
+	}
+	PlanError{Code: "E_PLATFORM", Message: "no default platform for host " + strconv.Quote(p) + ": pass --platform, such as linux/amd64"}
+}
+
+// ValidatePlatform validates raw OS/ARCH[/LEVEL] target syntax against
+// supported targets; "" is the DefaultPlatform of the platform this
+// program was built for.
+func ValidatePlatform(raw string) string fails PlanError {
+	if raw == "" {
+		return try DefaultPlatform(os.Current())
+	}
+	let parts = strings.Split(raw, "/")
+	if parts.Len() < 2 || parts.Len() > 3 || parts[0] == "" || parts[1] == "" {
+		return PlanError{Code: "E_PLATFORM", Message: "--platform takes OS/ARCH or OS/ARCH/LEVEL, such as linux/arm64 or linux/amd64/v3, not " + strconv.Quote(raw)}
+	}
+	if parts.Len() == 3 {
+		let lvl = parts[2]
+		if parts[1] != "amd64" || (lvl != "v2" && lvl != "v3" && lvl != "v4") {
+			return PlanError{Code: "E_PLATFORM", Message: "unsupported microarchitecture level in --platform " + strconv.Quote(raw)}
+		}
+	}
+	let base = parts[0] + "/" + parts[1]
+	if IsPhonePlatform(base) && parts.Len() == 2 {
+		return base
+	}
+	for p in KnownPlatforms() {
+		if base == p {
+			return raw
+		}
+	}
+	PlanError{Code: "E_PLATFORM", Message: "E_PLATFORM: unsupported platform " + raw}
+}
+
+// DefaultTargetName derives the canonical binary or library identifier name from a source path or directory.
+func DefaultTargetName(source string) string {
+	let clean = filepath.Clean(source)
+	if strings.HasSuffix(clean, ".ergo") {
+		let base = filepath.Base(clean)
+		return strings.TrimSuffix(base, ".ergo")
+	}
+	let base = filepath.Base(clean)
+	if base == "" || base == "." || base == "/" {
+		return "app"
+	}
+	base
+}
+
+// ResolveOutputPath resolves explicit -o output paths or defaults to dist/<targetName>, rejecting trailing directory slashes.
+func ResolveOutputPath(targetName string, explicitOut string) string fails PlanError {
+	if explicitOut == "" {
+		return filepath.Join([]string{"dist", targetName})
+	}
+	if strings.HasSuffix(explicitOut, "/") {
+		return PlanError{Code: "E_OUTPUT", Message: "output " + explicitOut + " names a directory; name the file to write"}
+	}
+	filepath.Clean(explicitOut)
+}
+
+// CheckOutputNotDirectory fails E_OUTPUT if an existing directory resides at outPath.
+func CheckOutputNotDirectory(outPath string) fails PlanError needs fs.Files {
+	let info = fs.Files.Stat(outPath) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return
+	}
+	if info.Dir {
+		return PlanError{Code: "E_OUTPUT", Message: "output " + outPath + " is a directory; name the file to write"}
+	}
+}
+
+// BoundedChildEnv adds deterministic memory cap variables to child environments when memLimitBytes > 0.
+func BoundedChildEnv(environ []string, memLimitBytes uint64) []string {
+	let mut out = []string{}
+	let mut hasGoMem = false
+	let mut hasErgoMem = false
+	for kv in environ {
+		if strings.HasPrefix(kv, "GOMEMLIMIT=") {
+			hasGoMem = true
+		}
+		if strings.HasPrefix(kv, "ERGO_PROGRAM_MEMORY=") {
+			hasErgoMem = true
+		}
+		out = out.Append(kv)
+	}
+	if memLimitBytes > uint64(0) {
+		let limitStr = u64Decimal(memLimitBytes)
+		if !hasGoMem {
+			out = out.Append("GOMEMLIMIT=" + limitStr + "B")
+		}
+		if !hasErgoMem {
+			out = out.Append("ERGO_PROGRAM_MEMORY=" + limitStr)
+		}
+	}
+	slices.Sort(out)
+}
+
+// PlanBuildExecution validates options and constructs a deterministic
+// BuildExecPlan for build, run, or --lib modes. A build or run emits no
+// file: the native route lowers and links the program itself.
+func PlanBuildExecution(req BuildPlanRequest) BuildExecPlan fails PlanError {
+	let targetName = DefaultTargetName(req.Source)
+	let platform = try ValidatePlatform(req.Platform)
+	let isPhone = IsPhonePlatform(platform)
+
+	let mut isLib = false
+	let mut isBuild = false
+	match req.Mode {
+	case driver.ModeLib:
+		isLib = true
+	case driver.ModeBuild:
+		isBuild = true
+	case driver.ModeRun, driver.ModeTest:
+	}
+
+	if isLib {
+		if req.ExplicitOut == "" {
+			return PlanError{Code: "E_OUTPUT", Message: "usage: ergo build --lib [PATH] -o DIR"}
+		}
+		if !ValidateLibPackageName(targetName) {
+			return PlanError{Code: "E_LIB_NAME", Message: "ergo build --lib: " + strconv.Quote(targetName) + " is not a Go package name; rename the file or folder"}
+		}
+	}
+
+	if isBuild && isPhone {
+		if req.Release {
+			return PlanError{Code: "E_PHONE_RELEASE", Message: "--release builds an executable; " + platform + " is a phone platform"}
+		}
+		if req.ExplicitOut != "" {
+			return PlanError{Code: "E_PHONE_OUTPUT", Message: "-o names an executable, and a build for " + platform + " links none"}
+		}
+	}
+
+	let outPath = if isLib {
+		filepath.Clean(req.ExplicitOut)
+	} else {
+		try ResolveOutputPath(targetName, req.ExplicitOut)
+	}
+
+	let libName = if isLib { targetName } else { "" }
+	let actionKey = driver.BuildActionKey(driver.BuildActionInput{
+		Action: driver.ActionInput{
+			Compiler:    "ergo-selfhost",
+			Target:      driver.TargetModeLabel(req.Mode),
+			PkgPath:     req.PkgPath,
+			Files:       req.Files,
+			DepKeys:     []string{},
+			Flags:       []string{},
+			Environ:     req.Environ,
+			Experiments: []string{},
+		},
+		Mode:     req.Mode,
+		LibName:  libName,
+		Platform: platform,
+		Locked:   req.Locked,
+		Debug:    req.Debug,
+		Release:  req.Release,
+	})
+
+	// The native route writes every file itself: build lowers and links an
+	// executable, build --lib the archive and header the direct backend makes.
+	let files = []EmittedFile{}
+
+	BuildExecPlan{
+		Mode:          req.Mode,
+		TargetName:    targetName,
+		Platform:      platform,
+		IsPhone:       isPhone,
+		OutputPath:    outPath,
+		ActionKey:     actionKey,
+		Files:         files,
+		EmittedDigest: EmittedDigest(files),
+	}
+}
+
+// ExecuteEmptyTestTarget handles packages with zero runnable tests/laws, enforcing --run/--law errors and writing receipts.
+func ExecuteEmptyTestTarget(pkgLabel string, timingKey string, revision string, sel SelectionResult, seed uint64, receiptPath string, target string) PackageOutcome fails fs.NotFound | fs.Denied | fs.Failed needs fs.Writes {
+	let effectiveSeed = if seed == uint64(0) { uint64(1) } else { seed }
+	if sel.HasError && sel.ErrorCode == 2 {
+		return PackageOutcome{
+			Label:      pkgLabel,
+			TimingKey:  timingKey,
+			Passed:     0,
+			Failed:     0,
+			Skipped:    0,
+			ExitCode:   2,
+			DurationMs: int64(0),
+			Replays:    []string{},
+			Stdout:     "",
+			Stderr:     sel.ErrorMessage + "\n",
+		}
+	}
+	let skipCount = if !sel.HasError && !sel.FilterUnmatched && sel.ResolvedSkipLaw != "" && sel.SkippedIDs.Len() > 0 { 1 } else { 0 }
+	if receiptPath != "" {
+		let dir = filepath.Dir(receiptPath)
+		if dir != "" && dir != "." {
+			fs.Writes.MkdirAll(dir) catch {
+			case fs.Denied, fs.Failed:
+				return fs.Failed{Path: dir, Reason: "cannot create receipt directory"}
+			}
+		}
+		let entries = if skipCount > 0 {
+			[]LawReceiptEntry{LawReceiptEntry{Run: "law " + sel.ResolvedSkipLaw, Status: "skipped", Cases: -1, Why: "--skip-law", Counterexample: ""}}
+		} else {
+			[]LawReceiptEntry{}
+		}
+		try fs.Writes.WriteFile(receiptPath, FormatLawReceiptJSON(pkgLabel, revision, effectiveSeed, target, entries))
+	}
+	if sel.HasError {
+		return PackageOutcome{
+			Label:      pkgLabel,
+			TimingKey:  timingKey,
+			Passed:     0,
+			Failed:     1,
+			Skipped:    0,
+			ExitCode:   1,
+			DurationMs: int64(0),
+			Replays:    []string{},
+			Stdout:     sel.ErrorMessage + "\n",
+			Stderr:     "",
+		}
+	}
+	if sel.FilterUnmatched {
+		return PackageOutcome{
+			Label:      pkgLabel,
+			TimingKey:  timingKey,
+			Passed:     0,
+			Failed:     0,
+			Skipped:    0,
+			ExitCode:   1,
+			DurationMs: int64(0),
+			Replays:    []string{},
+			Stdout:     "FAIL no test or law matches filter\n",
+			Stderr:     "",
+		}
+	}
+	if skipCount > 0 {
+		return PackageOutcome{
+			Label:      pkgLabel,
+			TimingKey:  timingKey,
+			Passed:     0,
+			Failed:     0,
+			Skipped:    skipCount,
+			ExitCode:   0,
+			DurationMs: int64(0),
+			Replays:    []string{},
+			Stdout:     "skip law " + sel.ResolvedSkipLaw + ": --skip-law\nPASS (0 tests, 1 skipped)\n",
+			Stderr:     "",
+		}
+	}
+	PackageOutcome{
+		Label:      pkgLabel,
+		TimingKey:  timingKey,
+		Passed:     0,
+		Failed:     0,
+		Skipped:    sel.SkippedIDs.Len(),
+		ExitCode:   0,
+		DurationMs: int64(0),
+		Replays:    []string{},
+		Stdout:     "PASS (0 tests)\n",
+		Stderr:     "",
+	}
+}
+
+// OutputNamingAndLibValidation: default outputs resolve to dist/<name>, trailing slashes fail E_OUTPUT, and ModeLib enforces -o and valid identifiers.
+law OutputNamingAndLibValidation(name string, badDir string) {
+	let cleanName = if name == "" { "app" } else { name }
+	let def = ResolveOutputPath(cleanName, "") catch {
+	case PlanError:
+		return false
+	}
+	if def != filepath.Join([]string{"dist", cleanName}) {
+		return false
+	}
+	let dirProbe = if badDir == "" { "out/" } else { badDir + "/" }
+	let _ = ResolveOutputPath(cleanName, dirProbe) catch {
+	case PlanError as pe:
+		if pe.Code != "E_OUTPUT" {
+			return false
+		}
+		let reqMissingOut = BuildPlanRequest{
+			Mode:        driver.ModeLib,
+			Source:      "validpkg",
+			PkgPath:     "app/validpkg",
+			Files:       []driver.FileDigest{},
+			ExplicitOut: "",
+			Platform:    "",
+			Locked:      false,
+			Debug:       false,
+			Release:     false,
+			Environ:     []string{},
+		}
+		let _ = PlanBuildExecution(reqMissingOut) catch {
+		case PlanError as libErr:
+			return libErr.Code == "E_OUTPUT"
+		}
+		return false
+	}
+	false
+}
+
+// BuildPlanDeterministic: normalization of source paths keeps identical EmittedDigest, OutputPath, and ActionKey.
+law BuildPlanDeterministic(locked bool, debug bool, release bool) {
+	let files = []driver.FileDigest{driver.FileDigest{Path: "main.ergo", ContentDigest: "abc123"}}
+	let r1 = BuildPlanRequest{
+		Mode:        driver.ModeBuild,
+		Source:      "./cmd/tool",
+		PkgPath:     "app/cmd/tool",
+		Files:       files,
+		ExplicitOut: "",
+		Platform:    "linux/amd64",
+		Locked:      locked,
+		Debug:       debug,
+		Release:     release,
+		Environ:     []string{},
+	}
+	let r2 = BuildPlanRequest{..r1, Source: "cmd/tool"}
+	let p1 = PlanBuildExecution(r1) catch {
+	case PlanError:
+		return false
+	}
+	let p2 = PlanBuildExecution(r2) catch {
+	case PlanError:
+		return false
+	}
+	p1.OutputPath == p2.OutputPath && p1.ActionKey == p2.ActionKey && p1.EmittedDigest == p2.EmittedDigest
+}
+
+test PlanBuildsLibRunAndRunner {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	let emptyRes = with context { fs.Writes: mem } {
+		ExecuteEmptyTestTarget("app/empty", "app/empty", "rev0", SelectionResult{
+			KeepIDs:             []uint32{},
+			SkippedIDs:          []uint32{},
+			TotalCandidates:     0,
+			Empty:               true,
+			FilterUnmatched:     false,
+			HasError:            false,
+			ErrorCode:           0,
+			ErrorMessage:        "",
+			ResolvedRun:         "",
+			ResolvedSkipLaw:     "",
+			ResolvedSelectNames: "",
+		}, uint64(5), "/ws/receipt.json", "evaluated") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			assert false
+			return
+		}
+	}
+	assert emptyRes.ExitCode == 0
+	assert emptyRes.Stdout == "PASS (0 tests)\n"
+	let rJson = mem.ReadFile("/ws/receipt.json") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+		return
+	}
+	assert strings.Contains(rJson, "\"seed\": 5")
+
+	let libPlan = PlanBuildExecution(BuildPlanRequest{
+		Mode:        driver.ModeLib,
+		Source:      "/ws/calc",
+		PkgPath:     "app/calc",
+		Files:       []driver.FileDigest{},
+		ExplicitOut: "/ws/outlib",
+		Platform:    "",
+		Locked:      true,
+		Debug:       false,
+		Release:     false,
+		Environ:     []string{},
+	}) catch {
+	case PlanError:
+		assert false
+		return
+	}
+	assert libPlan.TargetName == "calc"
+	assert libPlan.Files.Len() == 0
+
+	let _ = ValidatePlatform("bogus/arch") catch {
+	case PlanError:
+		let env = BoundedChildEnv([]string{"PATH=/bin"}, uint64(67108864))
+		assert slices.Contains(env, "ERGO_PROGRAM_MEMORY=67108864")
+		return
+	}
+	assert false
+}

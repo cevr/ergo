@@ -1,0 +1,7 @@
+// MakeSlice's result takes a chained method call: an empty slice with room
+// for n, then Append and Len on it.
+func Main(argc int) string {
+	let n = MakeSlice[byte](4).Append('a').Len()
+	let xs = MakeSlice[int](argc).Append(argc * 7).Append(9)
+	"\(n) \(xs.Len()) \(xs[0]) \(xs[1])"
+}

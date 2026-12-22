@@ -1,0 +1,78 @@
+import sha256
+import strings
+
+// Kind is the kind of an object of the store: a recording, an experiment
+// or the stops of a replay.
+type Kind = Recording{} | Experiment{} | Stops{}
+
+// Id is a store id: the kind's prefix ("rec", "exp", "pt"), "_", and the
+// first 12 base32 characters of the digest of the object's header.
+type Id string
+
+// Prefix is the store id prefix of k.
+func Prefix(k Kind) string {
+	match k {
+	case Recording:
+		"rec"
+	case Experiment:
+		"exp"
+	case Stops:
+		"pt"
+	}
+}
+
+// KindOf is the kind a store id names by its prefix, if it has one.
+func KindOf(word string) Option[Kind] {
+	for k in kinds {
+		if strings.HasPrefix(word, Prefix(k)+"_") {
+			return Some[Kind]{Value: k}
+		}
+	}
+	None
+}
+
+let kinds = []Kind{Recording, Experiment, Stops}
+
+let base32 = "abcdefghijklmnopqrstuvwxyz234567"
+
+// IdOf is the store id of an object of kind k whose header is header.
+func IdOf(k Kind, header string) Id {
+	let d = sha256.Sum(header)
+	let mut w = uint64(0)
+	for i in 0..8 {
+		w = (w << 8) | uint64(d[i])
+	}
+	let mut out = strings.NewBuilder()
+	out.WriteString(Prefix(k) + "_")
+	for i in 0..12 {
+		out.WriteByte(base32[int((w>>uint64(59-5*i))&31)])
+	}
+	Id(out.String())
+}
+
+// Resolve is the one id of ids that prefix starts, or Ambiguous with
+// every candidate, or NoObject when none does.
+func Resolve(ids []Id, prefix string) Id fails Ambiguous | NoObject {
+	let mut found = []string{}
+	for id in ids {
+		if strings.HasPrefix(string(id), prefix) && !has(found, string(id)) {
+			found = found.Append(string(id))
+		}
+	}
+	if found.Len() == 1 {
+		return Id(found[0])
+	}
+	if found.Len() == 0 {
+		return NoObject{Id: prefix, Reason: "no object of the store has an id that starts " + prefix, Fix: "ergo record PATH makes a recording; its answer names the rec_ id"}
+	}
+	Ambiguous{Prefix: prefix, Candidates: found, Reason: "\(found.Len()) objects have an id that starts " + prefix, Fix: "give more characters of the id"}
+}
+
+func has(xs []string, x string) bool {
+	for y in xs {
+		if y == x {
+			return true
+		}
+	}
+	false
+}

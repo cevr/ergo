@@ -1,0 +1,79 @@
+// package prog
+import io
+
+// contextinclude: a context literal (local and inline) or named context
+// that includes a named context Base and replaces one capability evaluates
+// Base's un-replaced initialisers first in Base's order, skips replaced
+// initialisers of Base, and then evaluates its own initialisers in order.
+type CapA {
+	GetA() int,
+}
+
+type CapB {
+	GetB() int,
+}
+
+type CapC {
+	GetC() int,
+}
+
+type ProvA { v int } implements CapA
+
+type ProvB { v int } implements CapB
+
+type ProvC { v int } implements CapC
+
+func GetA(p ProvA) int { p.v }
+
+func GetB(p ProvB) int { p.v }
+
+func GetC(p ProvC) int { p.v }
+
+func mkA(tag string, v int) ProvA needs io.Stdout {
+	io.Stdout.Print("mkA \(tag)\n")
+	ProvA{v: v}
+}
+
+func mkB(tag string, v int) ProvB needs io.Stdout {
+	io.Stdout.Print("mkB \(tag)\n")
+	ProvB{v: v}
+}
+
+func mkC(tag string, v int) ProvC needs io.Stdout {
+	io.Stdout.Print("mkC \(tag)\n")
+	ProvC{v: v}
+}
+
+let Base = context needs io.Stdout { CapA: mkA("base", 1), CapB: mkB("base", 2) }
+
+let NamedOver = context needs io.Stdout { Base, replace CapA: mkA("named", 30) }
+
+func readAB() string needs CapA | CapB {
+	"\(CapA.GetA()) \(CapB.GetB())"
+}
+
+func readABC() string needs CapA | CapB | CapC {
+	"\(CapA.GetA()) \(CapB.GetB()) \(CapC.GetC())"
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("-- Base --\n")
+		with Base {
+			io.Stdout.Print(readAB() + "\n")
+		}
+		io.Stdout.Print("-- Over local --\n")
+		let Over = context { Base, replace CapA: mkA("local", 10), CapC: mkC("local", 100) }
+		with Over {
+			io.Stdout.Print(readABC() + "\n")
+		}
+		io.Stdout.Print("-- Over inline reordered --\n")
+		with context { CapC: mkC("inline", 200), Base, replace CapA: mkA("inline", 20) } {
+			io.Stdout.Print(readABC() + "\n")
+		}
+		io.Stdout.Print("-- NamedOver --\n")
+		with NamedOver {
+			io.Stdout.Print(readAB() + "\n")
+		}
+	}
+}

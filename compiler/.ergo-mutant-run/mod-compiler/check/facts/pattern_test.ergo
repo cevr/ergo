@@ -1,0 +1,61 @@
+// The recorded Go answers of the pattern compiler: a fixed corpus the
+// test build embeds (its testdata stays out of the library the compiler
+// binary links, internal/linked), held here as a test.
+
+import strconv
+import strings
+
+// patternRecorded is the Go checker's answers (internal/stage0/check,
+// CompilePattern and Match), recorded once while it lives
+// (testdata/pattern-go-answers.txt; its first line names how). Each line
+// is a pattern and an input, quoted, and Go's answer: 1 or 0, or the
+// refusal's offset and message; a "states" line is the count of states of
+// the pattern's minimal automaton.
+let patternRecorded = embedded[string]("testdata/pattern-go-answers.txt")
+
+// patternRecordedHolds is whether the recorded line f answers here as Go
+// answered it.
+func patternRecordedHolds(f []string) bool {
+	let pat = strconv.Unquote(f[1]) catch { case strconv.Malformed: return false }
+	let compiled = CompilePattern(pat)
+	if f[0] == "states" {
+		return match compiled {
+		case PatternBuilt as b:
+			"\(b.Pattern.States.Len())" == f[2]
+		case PatternRefused:
+			false
+		}
+	}
+	if f[0] == "refused" {
+		return match compiled {
+		case PatternBuilt:
+			false
+		case PatternRefused as r:
+			"\(r.Offset)" == f[2] && r.Message == f[3]
+		}
+	}
+	let input = strconv.Unquote(f[2]) catch { case strconv.Malformed: return false }
+	match compiled {
+	case PatternBuilt as b:
+		(if b.Pattern.Admits(input) { "1" } else { "0" }) == f[3]
+	case PatternRefused:
+		false
+	}
+}
+
+// AgreesWithRecordedGo: the automaton admits every recorded input as the
+// Go checker's matcher did, refuses every recorded pattern at its offset
+// with its message, and has as many states as Go's for the recorded
+// patterns of the tree (flag.ShortName, domain-search's Label).
+test AgreesWithRecordedGo {
+	let mut seen = 0
+	for line in strings.Split(patternRecorded, "\n") {
+		if line.Len() == 0 || line[0] == '#' {
+			continue
+		}
+		let f = strings.Split(line, "\t")
+		assert (if patternRecordedHolds(f) { "" } else { line }) == ""
+		seen = seen + 1
+	}
+	assert seen > 0
+}

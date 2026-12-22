@@ -1,0 +1,5 @@
+exit 0 |R/f: ok measured=extents alloc_nonneg=true shared_bounded=true shared_zero=true excl_ok=true
+R/empty: ok measured=extents alloc_nonneg=true shared_bounded=true shared_zero=true excl_ok=true
+R/d: ok measured=unmeasured alloc_nonneg=true shared_bounded=true shared_zero=true excl_ok=true
+R/l: ok measured=unmeasured alloc_nonneg=true shared_bounded=true shared_zero=true excl_ok=true
+R/missing: NotFound R/missing

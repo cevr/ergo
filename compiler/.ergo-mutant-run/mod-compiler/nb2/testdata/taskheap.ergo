@@ -1,0 +1,59 @@
+// package prog
+// taskheap: task results holding heap values (a slice of strings, a map, a
+// record of both), taken by Wait; a failure carrying a
+// string; nested tasks (a task that starts and waits for tasks, a
+// Transform inside a Transform).
+import task
+import tasks
+
+type Pack { Name string, Items []string, Index Map[string, int] }
+
+type Lost { Why string }
+
+func pack(k int) Pack fails Lost {
+	if k == 7 {
+		fail Lost{Why: "seven \(k)"}
+	}
+	let mut items = []string{}
+	let mut index = Map[string, int]{}
+	for i in 0..k {
+		items = items.Append("it\(i)")
+		index = index.Put("it\(i)", i)
+	}
+	Pack{Name: "p\(k)", Items: items, Index: index}
+}
+
+func inner(k int) string {
+	let t = task.Go() { "in\(k)" }
+	let u = task.Go() { try pack(k) }
+	let p = u.Wait() catch {
+	case Lost as l:
+		return l.Why
+	}
+	t.Wait() + "/" + p.Name + "/\(p.Items.Len())"
+}
+
+func Main(argc int) string {
+	let a = task.Go() { try pack(argc + 3) }
+	let b = task.Go() { try pack(7) }
+	let pa = a.Wait() catch {
+	case Lost as l:
+		Pack{Name: l.Why, Items: []string{}, Index: Map[string, int]{}}
+	}
+	let pb = b.Wait() catch {
+	case Lost as l:
+		Pack{Name: l.Why, Items: []string{}, Index: Map[string, int]{}}
+	}
+	let eb = pb.Name
+	let nest = task.Go() { inner(argc) + " " + inner(7) }
+	let grid = tasks.Transform([]int{1, 2, 3}, 2, func(r int) []string {
+		tasks.Transform([]int{0, 1}, 2, func(c int) string { "\(r)\(c)" })
+	})
+	let mut g = ""
+	for row in grid {
+		for cell in row {
+			g = g + cell + ","
+		}
+	}
+	"\(pa.Name) \(pa.Items.Len()) \(pa.Index.Len()) \(eb) \(nest.Wait()) \(g)\n"
+}

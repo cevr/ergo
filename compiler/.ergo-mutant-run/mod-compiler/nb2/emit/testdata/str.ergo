@@ -1,0 +1,8 @@
+func Main(argc int) int {
+	let a = "hello"
+	let b = "world"
+	if a < b {
+		return a.Len()
+	}
+	b.Len()
+}

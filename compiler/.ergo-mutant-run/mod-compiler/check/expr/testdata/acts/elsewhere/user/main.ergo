@@ -1,0 +1,7 @@
+// The refused cross-package fixture: an instance of a call derive is
+// written in the package that declares it, so elsewhere.Calls[elsewhere.Store]
+// here is refused (patterns.md, Call derives 3 and 7).
+import elsewhere
+
+// held keeps a call record of the derive of package elsewhere.
+func held(c elsewhere.Calls[elsewhere.Store]) elsewhere.Calls[elsewhere.Store] { c } // want S108 "Calls[elsewhere.Store] cannot be derived here: an instance is written in the package that declares Calls (patterns.md, Call derives 7)"

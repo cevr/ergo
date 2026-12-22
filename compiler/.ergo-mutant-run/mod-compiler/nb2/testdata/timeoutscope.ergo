@@ -1,0 +1,191 @@
+// timeoutscope: std/timeout (After, PopWithin, Deadline), std/machines
+// firing on a deadline (RunTimed over VirtualClock), and std/scope's
+// OnExit LIFO order on normal and failure exits, agreed across tiers.
+import machines
+import option
+import queue
+import scope
+import testing
+import time
+import timeout
+
+type Boom {}
+
+func boom() int fails Boom { fail Boom }
+
+func runAfterCases() string {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let a = timeout.After(1h) { 7 } catch {
+		case timeout.Expired:
+			-1
+		}
+		let b = timeout.After(1ms) {
+			m.Advance(2ms)
+			8
+		} catch {
+		case timeout.Expired:
+			-1
+		}
+		let c = timeout.After(1h) { try boom() } catch {
+		case Boom:
+			5
+		case timeout.Expired:
+			-1
+		}
+		"\(a),\(b),\(c)"
+	}
+}
+
+func runPopWithinCases() string {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let q1 = queue.New[int](1)
+		q1.Push(42) catch {
+		case queue.Closed:
+		}
+		let r = timeout.PopWithin(q1, 0ns) catch {
+		case timeout.Expired:
+			-1
+		case queue.Closed:
+			-2
+		}
+
+		let q2 = queue.New[int](1)
+		q2.End()
+		let c = timeout.PopWithin(q2, 0ns) catch {
+		case timeout.Expired:
+			-2
+		case queue.Closed:
+			-1
+		}
+
+		let q3 = queue.New[int](1)
+		let e = timeout.PopWithin(q3, 0ns) catch {
+		case timeout.Expired:
+			-1
+		case queue.Closed:
+			-2
+		}
+		"\(r),\(c),\(e)"
+	}
+}
+
+func runDeadlineCases() string {
+	let m = time.NewManual(0)
+	with context { time.Scheduler: m } {
+		let q = queue.New[int](1)
+		let dl = timeout.NewDeadline()
+		dl.Arm(5ms)
+		let a0 = if dl.Armed() { 1 } else { 0 }
+		q.Push(42) catch {
+		case queue.Closed:
+		}
+		let v1 = timeout.PopBefore(q, dl) catch {
+		case timeout.Expired:
+			-1
+		case queue.Closed:
+			-2
+		}
+		let a1 = if dl.Armed() { 1 } else { 0 }
+		dl.Stop()
+		let a2 = if dl.Armed() { 1 } else { 0 }
+
+		dl.Arm(5ms)
+		m.Advance(10ms)
+		let v2 = timeout.PopBefore(q, dl) catch {
+		case timeout.Expired:
+			-1
+		case queue.Closed:
+			-2
+		}
+		let a3 = if dl.Armed() { 1 } else { 0 }
+
+		dl.Arm(5ms)
+		m.Advance(10ms)
+		q.End()
+		let v3 = timeout.PopBefore(q, dl) catch {
+		case timeout.Expired:
+			-1
+		case queue.Closed:
+			-2
+		}
+		"\(a0)\(a1)\(a2)\(a3):\(v1),\(v2),\(v3)"
+	}
+}
+
+type Pulse { Count int }
+
+func pulseStep(s Pulse, e int) Decision[Pulse, int] {
+	if e == 0 {
+		return Done[int]{Output: s.Count}
+	}
+	let n = Pulse{Count: s.Count + 1}
+	if e == 1 {
+		return Stay[Pulse]{Next: n}
+	}
+	Emit[Pulse, int]{Next: n, Output: n.Count}
+}
+
+func pulseTimer(s Pulse) option.Option[Timeout[int]] {
+	option.Some[Timeout[int]]{Value: Timeout[int]{In: 10ms, Signal: 0}}
+}
+
+func pulseWork(s Pulse) option.Option[func(send func(e int))] { option.None }
+
+func pulseExit(s Pulse) option.Option[func()] { option.None }
+
+func pulseMach() Machine[Pulse, int, int] {
+	Machine[Pulse, int, int]{
+		Initial: Pulse{Count: 0},
+		Step:    pulseStep,
+		After:   pulseTimer,
+		Work:    pulseWork,
+		Exit:    pulseExit,
+	}
+}
+
+func runMachineCase() string {
+	let mach = pulseMach()
+	let trace = []machines.Timed[int]{
+		machines.Timed[int]{At: 4ms, Signal: 2},
+		machines.Timed[int]{At: 8ms, Signal: 1},
+		machines.Timed[int]{At: 20ms, Signal: 1},
+	}
+	let clk = testing.NewVirtualClock(0)
+	let out = with context { time.Scheduler: clk, time.Clock: clk } {
+		machines.RunTimed(mach, trace, 30ms)
+	} catch {
+	case machines.Rejected as r:
+		return "rej:\(r.At)"
+	}
+	match out {
+	case machines.Finished[Pulse, int] as f:
+		"fin:\(f.Output):\(f.Emitted.Len())"
+	case machines.Running[Pulse, int] as r:
+		"run:\(r.State.Count):\(r.Emitted.Len())"
+	}
+}
+
+func runScopeCase() string {
+	let mut order = ""
+	let normal = func() {
+		scope.OnExit() { order = order + "a" }
+		scope.OnExit() { order = order + "b" }
+	}
+	normal()
+	let failPath = func() fails Boom {
+		scope.OnExit() { order = order + "c" }
+		scope.OnExit() { order = order + "d" }
+		let _ = try boom()
+	}
+	failPath() catch {
+	case Boom:
+	}
+	order
+}
+
+func Main(argc int) string {
+	let _ = argc
+	"after=\(runAfterCases()) pop=\(runPopWithinCases()) dl=\(runDeadlineCases()) mach=\(runMachineCase()) scope=\(runScopeCase())\n"
+}

@@ -1,0 +1,38 @@
+import compiler/nb2/mir
+
+// AlarmsAndDeadlineCellsReleaseTheirPayloadsInRC: an AlarmClock cell
+// holds the timeline it reads and a deadline cell the AlarmClock it
+// arms on, each by the reference its constructor took; dropping the
+// cells, in any order, releases each payload exactly once (as
+// ergo_tokens.c's ergo_alarms_drop_payload and ergo_timeline.c's
+// deadline drop do), so the counted heap ends with no live cell and no
+// error, and the counted now agrees with the plain interpreter's.
+law AlarmsAndDeadlineCellsReleaseTheirPayloadsInRC(start int32, step int32, clocks uint8, order uint8) {
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let x = if int(step) < 0 { -int(step) } else { int(step) }
+	let n = 1 + int(clocks)%3
+	let mut m = New(p, 1000)
+	let tl = timelineExtern(&m, "ergo_vtimeline_new", []V{IntV(int(start)), IntV(0)}) catch { case Defect: return false }
+	let al = timelineExtern(&m, "ergo_timeline_alarms", []V{tl}) catch { case Defect: return false }
+	let _ = timelineExtern(&m, "ergo_timeline_advance", []V{tl, IntV(x)}) catch { case Defect: return false }
+	let now = tokenExtern(&m, "ergo_alarms_now", []V{al}) catch { case Defect: return false }
+	let mut h = newRCHeap(p, 1000)
+	let rtl = timelineExternRC(&h, "ergo_vtimeline_new", []rv{rvInt(int(start)), rvInt(0)}) catch { case Defect: return false }
+	let mut cells = []int{rtl.cell}
+	let mut rnow = -1
+	for i in 0..n {
+		let ral = timelineExternRC(&h, "ergo_timeline_alarms", []rv{rtl}) catch { case Defect: return false }
+		let rdl = deadlineExternRC(&h, "ergo_deadline_new", []rv{ral}) catch { case Defect: return false }
+		if i == 0 {
+			let _ = timelineExternRC(&h, "ergo_timeline_advance", []rv{rtl, rvInt(x)}) catch { case Defect: return false }
+			let got = tokenExternRC(&h, "ergo_alarms_now", []rv{ral}) catch { case Defect: return false }
+			rnow = got.n
+		}
+		cells = cells.Append(ral.cell).Append(rdl.cell)
+	}
+	let k = cells.Len()
+	for j in 0..k {
+		dropCell(&h, cells[(j+int(order))%k], "law")
+	}
+	rnow == now.N && rnow == x && h.live == 0 && h.errors.Len() == 0
+}

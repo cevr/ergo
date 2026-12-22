@@ -1,0 +1,284 @@
+// The walk's law over std's externs: every extern std declares, read from
+// std's folder, gets the walk's verdict the evaluator's own table gives.
+// It lives in this test file so the provider over std on disk is not in
+// the compiler binary.
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/eval
+import compiler/nativeabi/externs
+import compiler/syntax
+import dense
+import fs
+import option
+import os
+import slices
+import strings
+
+// purityStd is std's folder as the walk's law reads it.
+type purityStd {
+	// Packages are the import paths of std's packages that hold source
+	// files (the root's is prelude), the Go standard library's bindings
+	// (gostd, reached only through import go, which a mapper cannot use)
+	// and testdata aside: none when no std is found.
+	Packages() []string,
+
+	// Files are the source files of the std package at path, test files
+	// aside.
+	Files(path string) []SourceFile,
+
+	// Rows are the rows of std's native.externs the evaluator runs
+	// (load.ExternRowsOf): none when std holds no table or it does not
+	// parse.
+	Rows() Map[string, load.ExternBody],
+
+	// WalkAdmitsTheStdExternsTheEvaluatorRuns: of every extern go function
+	// std declares, the walk admits exactly those the evaluator has a
+	// native for (eval.ResolveStdNativeID) and that need nothing and
+	// declare no defects, which the Go route's walk admits too
+	// (internal/stage0/eval/mapper.go walkFunc: a std extern is admitted
+	// unless it needs a capability). One with a native and a needs row is
+	// a purity refusal; with no rows, one with no native is the ffi
+	// refusal naming it (WalkWalksARowOnlyExternsBody walks with std's
+	// rows).
+	law WalkAdmitsTheStdExternsTheEvaluatorRuns() {
+		let paths = Packages()
+		if paths.Len() == 0 {
+			return true
+		}
+		let mut admitted = 0
+		for path in paths {
+			let pkg = BuildParsedPackage(path, Files(path))
+			for i in 0..dense.Total(pkg.DeclCount) {
+				let id = dense.IDAt(pkg.DeclCount, i)
+				let p = pkg.Files[int(dense.Of(pkg.DeclFile, id))].Parsed
+				let declID = syntax.NodeAt(p.Tree, int(dense.Of(pkg.DeclNode, id)))
+				match syntax.ViewOf(p.Tree, declID) {
+				case syntax.FuncDecl as fd:
+					if dense.Unpack(fd.Extern) == option.None || dense.Unpack(fd.Recv) != option.None {
+						continue
+					}
+					let name = syntax.NodeText(p, fd.Name)
+					let pure = match syntax.ViewOf(p.Tree, fd.Type) {
+					case syntax.FuncType as ft:
+						dense.Unpack(ft.Needs) == option.None && ft.Defects < 0
+					case _:
+						true
+					}
+					let native = eval.ResolveStdNativeID(path, name) != eval.NatNone
+					let want = if !native { "ffi" } else if pure { "" } else { "purity" }
+					if want == "" {
+						admitted = admitted + 1
+					}
+					assert path+"."+name+" "+purityVerdict(BuildPackageGraph([]ParsedPackage{pkg}), Map[string, load.ExternBody]{}, uint32(0), uint32(i)) == path+"."+name+" "+want
+				case _:
+				}
+			}
+		}
+		assert admitted > 0
+		true
+	},
+
+	// WalkWalksARowOnlyExternsBody: over std's native.externs rows, the
+	// walk's verdict for a mapper that reaches a pure extern with no native
+	// whose row names an Ergo body is its verdict for a mapper that reaches
+	// that body, since the evaluator runs the body (the Go route's walkFunc
+	// admits every std extern that needs nothing). A refused body refuses
+	// the extern, naming the chain; the file-asset route carries the rows
+	// to the walk, so a mapper whose asset calls a row-only extern maps.
+	// Mutants: contentmap-purity-row-admitted-unwalked,
+	// contentmap-purity-row-body-refusal-dropped,
+	// contentmap-file-asset-request-drops-rows.
+	law WalkWalksARowOnlyExternsBody() {
+		let paths = Packages()
+		let rows = Rows()
+		if paths.Len() == 0 || rows.Len() == 0 {
+			return true
+		}
+		let g = BuildPackageGraph(slices.Transform(paths, func(path string) ParsedPackage { BuildParsedPackage(path, Files(path)) }))
+		let mut admitted = 0
+		for pi, pkg in g.Pkgs {
+			for i in 0..dense.Total(pkg.DeclCount) {
+				let id = dense.IDAt(pkg.DeclCount, i)
+				let p = pkg.Files[int(dense.Of(pkg.DeclFile, id))].Parsed
+				match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, int(dense.Of(pkg.DeclNode, id)))) {
+				case syntax.FuncDecl as fd:
+					let name = pkg.Path + "." + syntax.NodeText(p, fd.Name)
+					let pure = match syntax.ViewOf(p.Tree, fd.Type) {
+					case syntax.FuncType as ft:
+						dense.Unpack(ft.Needs) == option.None && ft.Defects < 0
+					case _:
+						true
+					}
+					if !pure || dense.Unpack(fd.Recv) != option.None || eval.ResolveStdNativeID(pkg.Path, syntax.NodeText(p, fd.Name)) != eval.NatNone {
+						continue
+					}
+					match purityRowOf(g, rows, p, fd) {
+					case option.Some{Value: body}:
+						let got = purityVerdict(g, rows, uint32(pi), uint32(i))
+						assert name+" "+got == name+" "+purityVerdict(g, rows, body.Pkg, body.Row)
+						if got == "" {
+							admitted = admitted + 1
+						}
+					case option.None:
+					}
+				case _:
+				}
+			}
+		}
+		assert admitted > 0
+		let rx = BuildParsedPackage("rowx", []SourceFile{SourceFile{Name: "x.ergo", Src: purityRowxText}})
+		let mapper = BuildParsedPackage("app/m", []SourceFile{SourceFile{Name: "m.ergo", Src: purityRowMapperText("Twice")}})
+		let mut refused = ""
+		ValidateMapperPurity(BuildPackageGraph([]ParsedPackage{rx, mapper}), purityRowxRows, "app/m", "Map") catch {
+		case EvalError as e:
+			refused = e.Message
+		}
+		assert refused == "content mapper Map cannot call extern Go declaration raw at check time (through the native.externs row of rowx.Twice: rowx.twiceBody)"
+		let m = testStd()
+		m.MkdirAll("/ws/m") catch { case fs.Denied | fs.Failed: assert false }
+		m.MkdirAll("/std/rowx") catch { case fs.Denied | fs.Failed: assert false }
+		m.WriteFile("/ws/ergo.mod", "module app\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+		m.WriteFile("/std/rowx/x.ergo", purityRowxText) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+		m.WriteFile("/ws/m/m.ergo", purityRowMapperText("Plain")) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+		let imported = with context { fs.Files: m } { load.Imported([]string{"app/m", "content", "rowx"}, []string{}, load.ModuleOf("/ws"), "/std") }
+		let mapped = Expanding.MapAsset(modcheck.Asset{..assetOf("x"), Rows: purityRowxRows}, imported)
+		mapped.Ok && mapped.Source == "func Size() int { 42 }\n"
+	},
+}
+
+// purityRowxText is a std package rowx of the law's: Plain and Twice
+// have rows (purityRowxRows) and no native; Twice's body calls raw, which
+// has neither.
+let purityRowxText = "extern go example.com/rowx.Plain func Plain(n int) int\n\nextern go example.com/rowx.Twice func Twice(n int) int\n\nextern go example.com/rowx.Raw func raw(n int) int\n\nfunc plainBody(n int) int { n + n }\n\nfunc twiceBody(n int) int { raw(n) + raw(n) }\n"
+
+// purityRowxRows are the rows of rowx's Plain and Twice.
+let purityRowxRows = Map[string, load.ExternBody]{"example.com/rowx.Plain": load.ExternBody{Package: "rowx", Function: "plainBody"}, "example.com/rowx.Twice": load.ExternBody{Package: "rowx", Function: "twiceBody"}}
+
+// purityRowMapperText is the mapper app/m.Map, which writes Size as
+// rowx's extern fn of 21.
+func purityRowMapperText(fn string) string {
+	"import content\nimport rowx\n\nfunc Map(input content.ContentInput) content.MappedErgo {\n\tcontent.MappedErgo{Source: \"func Size() int { \\(rowx." + fn + "(21)) }\\n\", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"
+}
+
+// purityRowOf is the body the row of the extern fd (of p) names, found in
+// g by the row's package and function, apart from the walk's own lookup:
+// none when fd is no Go extern, rows hold no row for its target, or g
+// holds no such function.
+func purityRowOf(g PackageGraph, rows Map[string, load.ExternBody], p syntax.Parsed, fd syntax.FuncDecl) option.Option[purityRowTarget] {
+	match dense.Unpack(fd.Extern) {
+	case option.Some{Value: ex}:
+		let spec = syntax.ExternSpecOf(p.Tree, ex)
+		if spec.C {
+			return option.None
+		}
+		match rows.Get(syntax.SourceOf(p)[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]) {
+		case option.Some as r:
+			match LookupPkgIndex(g, r.Value.Package) {
+			case option.Some{Value: idx}:
+				for dr in findNamedTopDecls(g.Pkgs[int(idx)], r.Value.Function, topDeclFunc) {
+					return option.Some{purityRowTarget{Pkg: idx, Row: dr, Name: r.Value.Package + "." + r.Value.Function}}
+				}
+				option.None
+			case option.None:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// purityVerdict is the kind the walk with rows refuses the declaration
+// at row of the package at pkg of g with (EvalErrorKindName), "" when it
+// admits it: the walk of a mapper that reaches it, with every package's
+// initializers taken as walked.
+func purityVerdict(g PackageGraph, rows Map[string, load.ExternBody], pkg uint32, row uint32) string {
+	let mut w = purityWalker{
+		Graph:       g,
+		Rows:        rows,
+		Label:       "Map",
+		Visited:     dense.NewStrings(),
+		SeenPkgs:    slices.Repeat([]bool{true}, g.Pkgs.Len()),
+		ChildrenBuf: slices.WithCapacity[uint32](32),
+	}
+	validatePurityDecl(&w, pkg, row) catch {
+	case EvalError as e:
+		return EvalErrorKindName(e.Kind)
+	}
+	""
+}
+
+// purityStdOnDisk is std's folder read only (fs.NewTestStd).
+type purityStdOnDisk { std fs.Files } implements purityStd
+
+func Packages(s purityStdOnDisk) []string {
+	let mut out = []string{}
+	if s.Files("prelude").Len() > 0 {
+		out = out.Append("prelude")
+	}
+	s.purityDirs(".", "", &out)
+	out
+}
+
+func Rows(s purityStdOnDisk) Map[string, load.ExternBody] {
+	let text = s.std.ReadFile("native.externs") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return Map[string, load.ExternBody]{}
+	}
+	load.ExternRowsOf(text) catch {
+	case externs.Malformed:
+		Map[string, load.ExternBody]{}
+	}
+}
+
+func Files(s purityStdOnDisk, path string) []SourceFile {
+	let dir = if path == "prelude" { "." } else { path }
+	let names = s.std.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return []SourceFile{}
+	}
+	let mut out = []SourceFile{}
+	for name in slices.Sort(names) {
+		if !strings.HasSuffix(name, ".ergo") || strings.HasSuffix(name, "_test.ergo") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
+			continue
+		}
+		let text = s.std.ReadFile(dir + "/" + name) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		out = out.Append(SourceFile{Name: name, Src: text})
+	}
+	out
+}
+
+// purityDirs appends to out the import path of each folder below dir (at
+// the import path prefix) that holds source files, gostd and testdata
+// aside.
+func purityDirs(s purityStdOnDisk, dir string, prefix string, out mut []string) {
+	let names = s.std.ReadDir(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return
+	}
+	for name in slices.Sort(names) {
+		if strings.HasSuffix(name, ".ergo") || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "gostd" {
+			continue
+		}
+		let child = if dir == "." { name } else { dir + "/" + name }
+		let path = if prefix == "" { name } else { prefix + "/" + name }
+		let _ = s.std.ReadDir(child) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if s.Files(path).Len() > 0 {
+			*out = (*out).Append(path)
+		}
+		s.purityDirs(child, path, out)
+	}
+}
+
+// onPurityStdOnDisk runs purityStd's law on the real std, read only.
+let onPurityStdOnDisk = context needs os.TestAmbient {
+	purityStd: purityStdOnDisk{std: fs.NewTestStd()},
+}

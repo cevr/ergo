@@ -1,0 +1,619 @@
+import cmp
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import option
+import slices
+
+// NoID is the sentinel unsigned 32-bit index for an absent dense row.
+let NoID = uint32(4294967295)
+
+// CodeRunner is the diagnostic code for a lint-runner failure.
+let CodeRunner = "L000"
+
+// CodeSuppression is the diagnostic code for an invalid or unused suppression directive.
+let CodeSuppression = "L001"
+
+// DirectiveWord introduces a suppression comment on the line above a finding.
+let DirectiveWord = "ergo-lint-disable-next-line"
+
+// ConfigVersion is the supported schema version of ergo.lint.json.
+let ConfigVersion = 1
+
+// ConfigFile is the default configuration filename beside ergo.mod.
+let ConfigFile = "ergo.lint.json"
+
+// MaxConfigBytes is the byte cap for a configuration document.
+let MaxConfigBytes = 1048576
+
+// SeverityOff disables a rule.
+let SeverityOff = uint8(0)
+
+// SeverityHint marks an advisory finding.
+let SeverityHint = uint8(1)
+
+// SeverityInformation marks an informational finding.
+let SeverityInformation = uint8(2)
+
+// SeverityWarning marks a warning finding.
+let SeverityWarning = uint8(3)
+
+// SeverityError marks a policy-failing error finding.
+let SeverityError = uint8(4)
+
+// Recommended names the default base preset.
+let Recommended = "recommended"
+
+// Justifiers names the preset for legal code that requires a justification.
+let Justifiers = "justifiers"
+
+// Strict names the preset for complexity, dead code, and anti-slop rules.
+let Strict = "strict"
+
+// Layout names the preset for Go layout and deep-module rules.
+let Layout = "layout"
+
+// Advisory names the preset for advisory comment hints.
+let Advisory = "advisory"
+
+// Speed names the preset for performance hints.
+let Speed = "speed"
+
+// Change names the preset for diff-scoped change rules.
+let Change = "change"
+
+// StatusOff marks a rule turned off by configuration.
+let StatusOff = "off"
+
+// StatusCompleted marks a rule that evaluated cleanly.
+let StatusCompleted = "completed"
+
+// StatusFailed marks a rule whose execution failed.
+let StatusFailed = "failed"
+
+// StatusNotEvaluated marks an enabled rule skipped for missing inputs.
+let StatusNotEvaluated = "not-evaluated"
+
+// ReasonUnchecked explains a rule or suppression skipped on unchecked source.
+let ReasonUnchecked = "unchecked-source"
+
+// ReasonRuleOff explains a suppression targeting a disabled rule.
+let ReasonRuleOff = "rule-off"
+
+// ReasonFactsUnavailable explains a rule or suppression lacking checker facts.
+let ReasonFactsUnavailable = "facts-unavailable"
+
+// ReasonOutsideReach explains a rule whose reach the run does not load, such as a workspace-reach rule in a program run.
+let ReasonOutsideReach = "outside-reach"
+
+// ReasonPackNotSelected explains a suppression naming an unselected pack.
+let ReasonPackNotSelected = "pack-not-selected"
+
+// SuppressionApplied records a directive that matched at least one finding.
+let SuppressionApplied = "applied"
+
+// SuppressionUnused records a directive whose covered line had no matching finding.
+let SuppressionUnused = "unused"
+
+// SuppressionNotEvaluated records a directive whose rule was not evaluated.
+let SuppressionNotEvaluated = "not-evaluated"
+
+// PrecisionBar is the minimum published precision in hundredths for the default preset.
+let PrecisionBar = 80
+
+// PrecisionCap is the maximum published precision in hundredths.
+let PrecisionCap = 95
+
+// SeverityName returns the wire name for a severity rank.
+func SeverityName(sev uint8) string {
+	if sev == SeverityOff {
+		return "off"
+	}
+	if sev == SeverityHint {
+		return "hint"
+	}
+	if sev == SeverityInformation {
+		return "information"
+	}
+	if sev == SeverityWarning {
+		return "warning"
+	}
+	if sev == SeverityError {
+		return "error"
+	}
+	"off"
+}
+
+// ParseSeverity parses a configuration severity string.
+func ParseSeverity(word string) uint8 fails BadConfig {
+	if word == "off" {
+		return SeverityOff
+	}
+	if word == "hint" {
+		return SeverityHint
+	}
+	if word == "information" {
+		return SeverityInformation
+	}
+	if word == "warning" {
+		return SeverityWarning
+	}
+	if word == "error" {
+		return SeverityError
+	}
+	BadConfig{Message: "unknown lint severity \(word)"}
+}
+
+// BadConfig is a typed failure returned when a configuration document or setting is invalid.
+type BadConfig {
+	// Message describes what failed validation.
+	Message string,
+}
+
+// Fix is an exact source replacement offered by a rule with safe auto-fixes.
+type Fix {
+	// Rule names the rule producing the fix.
+	Rule string,
+	// InsertAt is the byte offset where the replacement begins.
+	InsertAt int,
+	// Replace is the byte length replaced at InsertAt.
+	Replace int,
+	// Text is the replacement string.
+	Text string,
+}
+
+// Related points to another source location relevant to a finding.
+type Related {
+	// Message explains the related location's role.
+	Message string,
+	// File is the module-relative file path.
+	File string,
+	// Offset is the zero-based byte offset.
+	Offset int,
+	// Length is the byte span length.
+	Length int,
+	// Line is the one-based line number.
+	Line int,
+	// Column is the one-based column number.
+	Column int,
+}
+
+// Finding is a single diagnostic emitted by the linter.
+type Finding {
+	// Code is the stable rule or runner code such as L172.
+	Code string,
+	// Rule is the kebab-case rule name.
+	Rule string,
+	// Severity is the effective severity rank.
+	Severity uint8,
+	// Message explains the finding.
+	Message string,
+	// Instead states the recommended action.
+	Instead string,
+	// File is the path where the finding stands, relative to the root of
+	// Module when Module is set.
+	File string,
+	// Module is the name of the module File is relative to, set for a
+	// source-rule finding whose file, alone, names no one module; empty
+	// when File is the run's display path.
+	Module string,
+	// Offset is the zero-based byte offset of the finding span.
+	Offset int,
+	// Length is the byte length of the finding span.
+	Length int,
+	// Line is the one-based start line.
+	Line int,
+	// Column is the one-based start column.
+	Column int,
+	// Precision holds the published precision in hundredths when HasPrecision is true.
+	Precision int,
+	// HasPrecision reports whether Precision is known for this rule.
+	HasPrecision bool,
+	// HasFix reports whether Fix carries an actionable edit.
+	HasFix bool,
+	// Fix holds the replacement edit when HasFix is true.
+	Fix Fix,
+	// Related lists auxiliary source locations referenced by the finding.
+	Related []Related,
+}
+
+// RuleStatus summarizes one rule's status in a lint run.
+type RuleStatus {
+	// Rule is the kebab-case rule name.
+	Rule string,
+	// Code is the rule code.
+	Code string,
+	// Severity is the configured severity name.
+	Severity string,
+	// Status is off, completed, failed, or not-evaluated.
+	Status string,
+	// Reason names why a rule was not evaluated when applicable.
+	Reason string,
+}
+
+// Suppression records the outcome of one suppression directive.
+type Suppression {
+	// Rule is the rule named in the directive.
+	Rule string,
+	// Status is applied, unused, or not-evaluated.
+	Status string,
+	// Reason explains why a directive was not evaluated when applicable.
+	Reason string,
+	// File is the module-relative file containing the directive.
+	File string,
+	// Offset is the zero-based byte offset of the directive comment.
+	Offset int,
+	// Length is the byte length of the directive comment.
+	Length int,
+	// Line is the one-based directive line.
+	Line int,
+	// Column is the one-based directive column.
+	Column int,
+	// Covered is the one-based line number guarded by the directive.
+	Covered int,
+}
+
+// Result is the complete output of linting an Input.
+// MetricReading is one function's body metric as a run measured it. It is
+// kept, not only the finding a value over the rule's threshold makes, so a
+// per-function complexity ratchet can hold a ceiling under that threshold
+// and read a function a unit has improved.
+type MetricReading {
+	// Rule is the body metric rule, such as cognitive-complexity.
+	Rule string,
+	// File is the path relative to the module root, as a finding prints it.
+	File string,
+	// Module is the module File is relative to.
+	Module string,
+	// Func is the measured function's name.
+	Func string,
+	// Value is the measured metric.
+	Value float64,
+	// Line is the one-based line of the function's name.
+	Line int,
+}
+
+type Result {
+	// Checked reports whether the input passed type checking.
+	Checked bool,
+	// Complete reports whether every enabled rule ran without error.
+	Complete bool,
+	// Findings holds all unsuppressed findings sorted canonically.
+	Findings []Finding,
+	// Rules holds the evaluation status of every built-in rule.
+	Rules []RuleStatus,
+	// Suppressions holds the status of every valid suppression directive.
+	Suppressions []Suppression,
+	// MetricReadings holds each function's measured body metric for every
+	// body metric rule the run turned on.
+	MetricReadings []MetricReading,
+}
+
+// PolicyPassed reports whether the run passed under normal or strict severity policy.
+func PolicyPassed(r Result, strict bool) bool {
+	if !r.Checked || !r.Complete {
+		return false
+	}
+	for f in r.Findings {
+		if f.Severity == SeverityError {
+			return false
+		}
+		if strict && f.Severity == SeverityWarning {
+			return false
+		}
+	}
+	true
+}
+
+// FileInput describes one source file in a linted package.
+type FileInput {
+	// Rel is the path relative to the module root with forward slashes.
+	Rel string,
+	// Src is the full UTF-8 source text.
+	Src string,
+	// Parsed is the self-hosted syntax tree and token stream for Src.
+	Parsed syntax.Parsed,
+}
+
+// UnitInput describes one package in a lint run.
+// TypedForLint is the program's package i typed (load.TypeAt), without
+// the dependencies typing read. Typing reads each dependency with its
+// lets typed for this importer, a copy of the dependency's store per
+// importer, and a run that keeps every package's Typed for its rules
+// would hold one copy per importer of every dependency: on modules/atlas,
+// 4.0 GiB of typed packages against 1.3 GiB without them (std read as
+// interfaces), and over 8 GiB against 1.8 GiB with std loaded as units.
+func TypedForLint(prog load.Program, i int) load.Typed {
+	let t = load.TypeAt(prog, i)
+	load.Typed{S: t.S, K: expr.WithDeps(t.K, []expr.Dep{}), T: t.T}
+}
+
+// TypedForLintDropsDependencyCopies: the lint copy of a package keeps no
+// dependency copies: typing read each dependency per importer, and a run
+// holding them all would exceed its memory. Catches mutant
+// lint-agree-typed-without-dep-copies.
+law TypedForLintDropsDependencyCopies() {
+	let pParsed = syntax.Parse("import m/q\ntype P { Q q.Q }\n")
+	let qParsed = syntax.Parse("type Q { N int }\n")
+	assert !pParsed.Failed && !qParsed.Failed
+	let pFiles = []bind.File{bind.File{Name: "p.ergo", Parsed: pParsed}}
+	let qFiles = []bind.File{bind.File{Name: "q.ergo", Parsed: qParsed}}
+	let mut pUnit = load.UnitOf(load.TablesOf("", "@pkg p m/p 1\n"), pFiles, []string{"p/p.ergo"})
+	pUnit.Path = "m/p"
+	let mut qUnit = load.UnitOf(load.TablesOf("", "@pkg q m/q 1\n"), qFiles, []string{"q/q.ergo"})
+	qUnit.Path = "m/q"
+	let prog = load.LoadAll([]load.Unit{pUnit, qUnit}, []types.Iface{}, 1)
+	let mut pi = -1
+	for k, ui in prog.Units {
+		if ui == 0 {
+			pi = k
+		}
+	}
+	assert pi >= 0
+	assert load.TypeAt(prog, pi).K.Deps.Len() > 0
+	TypedForLint(prog, pi).K.Deps.Len() == 0
+}
+
+// Typings is packages of a program typed for a lint run (TypedOnce):
+// Typed[k] is the package at[k] typed, and Below the number of copies
+// they hold of the packages below their imports: the shared ones and
+// any typing kept its own of.
+type Typings { Typed []load.Typed, Below int }
+
+// TypedOnce is the program's packages at, each typed once (load.TypeAt),
+// sharing between them the packages below their imports. TypeAt reads
+// such a package as expr.Reached of its loaded form, a fresh copy per
+// importer, so a run that keeps every package's Typed for its rules held
+// one copy per importer of every package below an import (the root's
+// lint: 3.3 GiB of the 6.1 GiB live at its peak). Every such copy of a
+// package is the same value, Reached of the one loaded package, so the
+// first is kept for all: Below is at most one per loaded package.
+func TypedOnce(prog load.Program, at []int) Typings {
+	let whole = wholeByPath(prog)
+	let mut below = Map[string, expr.Dep]{}
+	let mut own = 0
+	// A Transform, not appends to a let mut: a Typed appended is copied
+	// whole, its shared deps with it (types.md, Bindings 2).
+	let out = slices.Transform(at, func(li int) load.Typed {
+		let t = load.TypeAt(prog, li)
+		for d in t.K.Deps {
+			if !reachedForm(whole, d) {
+				continue
+			}
+			match below.Get(d.Path) {
+			case option.Some{_}:
+			case option.None:
+				below = below.Put(d.Path, d)
+			}
+		}
+		let deps = slices.Transform(t.K.Deps, func(d expr.Dep) expr.Dep {
+			if !reachedForm(whole, d) {
+				return d
+			}
+			match below.Get(d.Path) {
+			case option.Some{kept}:
+				kept
+			case option.None:
+				own = own + 1
+				d
+			}
+		})
+		load.Typed{S: t.S, K: expr.WithDeps(t.K, deps), T: t.T}
+	})
+	Typings{Typed: out, Below: below.Len() + own}
+}
+
+// TypedOnceHoldsEachPackageBelowOnce: over a drawn chain of packages,
+// each importing the next, with or without a second importer of the
+// chain's second package (a diamond), the typings hold one copy of each
+// package below an importer's imports, where a copy per importer counts
+// each once for every importer that reaches it. Catches mutant
+// lint-typed-once-shares-nothing.
+law TypedOnceHoldsEachPackageBelowOnce(size uint8, fork bool) {
+	let imps = drawnImports(2+int(size%8), fork)
+	let mut units = []load.Unit{}
+	for i, own in imps {
+		let mut src = ""
+		let mut fields = "N int"
+		for j in own {
+			src = src + "import m/p\(j)\n"
+			fields = fields + ", F\(j) p\(j).T\(j)"
+		}
+		src = src + "\ntype T\(i) { " + fields + " }\n"
+		let parsed = syntax.Parse(src)
+		assert !parsed.Failed
+		let mut u = load.UnitOf(load.TablesOf("", "@pkg p\(i) m/p\(i) 1\n"), []bind.File{bind.File{Name: "p\(i).ergo", Parsed: parsed}}, []string{"p\(i)/p\(i).ergo"})
+		u.Path = "m/p\(i)"
+		units = units.Append(u)
+	}
+	let prog = load.LoadAll(units, []types.Iface{}, 1)
+	let mut at = []int{}
+	for li in 0..prog.Units.Len() {
+		at = at.Append(li)
+	}
+	let got = TypedOnce(prog, at)
+	got.Typed.Len() == imps.Len() && got.Below == belowCount(imps)
+}
+
+// drawnImports is the imports of a chain of n packages, package i
+// importing i+1, and with fork one more package importing package 1.
+func drawnImports(n int, fork bool) [][]int {
+	let mut imps = [][]int{}
+	for i in 0..n {
+		imps = imps.Append(if i < n-1 { []int{i + 1} } else { []int{} })
+	}
+	if fork {
+		imps = imps.Append([]int{1})
+	}
+	imps
+}
+
+// belowCount is the number of distinct packages below an importer's
+// imports in imps: reached through an import's imports, and neither the
+// importer nor one it imports.
+func belowCount(imps [][]int) int {
+	let mut below = slices.Repeat([]bool{false}, imps.Len())
+	for x, own in imps {
+		let mut seen = slices.Repeat([]bool{false}, imps.Len())
+		let mut work = []int{}
+		for j in own {
+			work = slices.Concat(work, imps[j])
+		}
+		for work.Len() > 0 {
+			let y = work[work.Len()-1]
+			work = work[0 : work.Len()-1]
+			if seen[y] {
+				continue
+			}
+			seen[y] = true
+			work = slices.Concat(work, imps[y])
+		}
+		for y in 0..imps.Len() {
+			if seen[y] && y != x && !slices.Contains(own, y) {
+				below[y] = true
+			}
+		}
+	}
+	slices.Fold(below, 0, func(n int, b bool) int { if b { n + 1 } else { n } })
+}
+
+// wholeByPath is whether each package the program loaded holds its trees.
+func wholeByPath(prog load.Program) Map[string, bool] {
+	let mut whole = Map[string, bool]{}
+	for e in prog.Loaded {
+		whole = whole.Put(e.Path, holdsTrees(e))
+	}
+	whole
+}
+
+// reachedForm is whether d is a package as load.TypeAt reads one below
+// an importer's imports: without its trees (expr.Reached), where the
+// program loaded it whole.
+func reachedForm(whole Map[string, bool], d expr.Dep) bool { !holdsTrees(d) && whole.Get(d.Path) == option.Some{true} }
+
+// holdsTrees is whether each of d's files holds its syntax tree.
+func holdsTrees(d expr.Dep) bool { d.K.Files.Len() > 0 && slices.All(d.K.Files, func(f bind.File) bool { syntax.NumNodes(f.Parsed.Tree) > 0 }) }
+
+type UnitInput {
+	// Module is the owning module path from ergo.mod.
+	Module string,
+	// Path is the package import path.
+	Path string,
+	// Dir is the filesystem directory of the package.
+	Dir string,
+	// Name is the package name.
+	Name string,
+	// Dependency marks required modules loaded only as evidence.
+	Dependency bool,
+	// HasEntry marks packages containing a main entry point.
+	HasEntry bool,
+	// Files holds the parsed source files of the package in canonical order.
+	Files []FileInput,
+	// BindFiles holds bind inputs aligned with Files when checked.
+	BindFiles []bind.File,
+	// Typed holds the type-checked package tables when available.
+	Typed option.Option[load.Typed],
+}
+
+// Input holds all packages and check status for one lint run.
+type Input {
+	// Checked reports whether the program passed compilation and checking.
+	Checked bool,
+	// Closed reports whether the run includes a main entry package.
+	Closed bool,
+	// ModuleDirs maps module names to their root directories when known.
+	ModuleDirs Map[string, string],
+	// Glossaries maps resolved relative or absolute paths to GLOSSARY.md text.
+	Glossaries Map[string, string],
+	// Units lists dependency units followed by subject units.
+	Units []UnitInput,
+}
+
+// CompareFinding defines the canonical diagnostic ordering by file, offset, length, code, and message.
+func CompareFinding(a Finding, b Finding) int {
+	let fc = cmp.Compare(a.File, b.File)
+	if fc != 0 {
+		return fc
+	}
+	if a.Offset != b.Offset {
+		return a.Offset - b.Offset
+	}
+	if a.Length != b.Length {
+		return a.Length - b.Length
+	}
+	let cc = cmp.Compare(a.Code, b.Code)
+	if cc != 0 {
+		return cc
+	}
+	cmp.Compare(a.Message, b.Message)
+}
+
+// SortFindings sorts findings in canonical diagnostic order.
+func SortFindings(fs []Finding) []Finding {
+	slices.SortStableFunc(fs, CompareFinding)
+}
+
+law SeverityRoundTrips(n int) {
+	let s = uint8((n%5 + 5) % 5)
+	let name = SeverityName(s)
+	let parsed = ParseSeverity(name) catch {
+	case _:
+		return false
+	}
+	parsed == s
+}
+
+// EmptyFix returns an empty Fix value.
+func EmptyFix() Fix {
+	Fix{Rule: "", InsertAt: 0, Replace: 0, Text: ""}
+}
+
+// EmptyFinding returns a zeroed Finding template.
+func EmptyFinding() Finding {
+	Finding{
+		Code:         "",
+		Rule:         "",
+		Severity:     SeverityOff,
+		Message:      "",
+		Instead:      "",
+		File:         "",
+		Module:       "",
+		Offset:       0,
+		Length:       0,
+		Line:         0,
+		Column:       0,
+		Precision:    0,
+		HasPrecision: false,
+		HasFix:       false,
+		Fix:          EmptyFix(),
+		Related:      []Related{},
+	}
+}
+
+test PolicyRejectsErrorAndStrictWarning {
+	let base = EmptyFinding()
+	let okRes = Result{
+		Checked:  true,
+		Complete: true,
+		Findings: []Finding{
+			Finding{..base, Severity: SeverityHint, File: "a.ergo"},
+			Finding{..base, Severity: SeverityWarning, File: "b.ergo"},
+		},
+		Rules:          []RuleStatus{},
+		Suppressions:   []Suppression{},
+		MetricReadings: []MetricReading{},
+	}
+	assert PolicyPassed(okRes, false)
+	assert !PolicyPassed(okRes, true)
+	let errRes = Result{
+		Checked:        true,
+		Complete:       true,
+		Findings:       []Finding{Finding{..base, Severity: SeverityError, File: "a.ergo"}},
+		Rules:          []RuleStatus{},
+		Suppressions:   []Suppression{},
+		MetricReadings: []MetricReading{},
+	}
+	assert !PolicyPassed(errRes, false)
+}

@@ -1,0 +1,18 @@
+// package prog
+// escpass: a writing closure passed down (not escaping): called by a
+// higher-order function many times, then the slot read.
+func times(n int, f func(int)) {
+	for i in 0..n {
+		f(i)
+	}
+}
+
+func Main(argc int) string {
+	let mut s = ""
+	let mut sum = 0
+	times(20+argc, func(i int) {
+		s = s + "\(i % 10)"
+		sum = sum + i
+	})
+	"\(s) \(sum)\n"
+}

@@ -1,0 +1,12 @@
+// stage0opt OPT6b (known records): a call that passes a record it knows,
+// for a record parameter of its callee, goes to a copy of the callee where
+// the field's function is called directly (lower/record.go).
+type Step { f func(int) int }
+
+func apply(s Step, n int) int { s.f(n) }
+
+func Main(argc int) string {
+	let step = Step{func(v int) int { v + 1 }}
+	let got = apply(step, 4) + apply(Step{func(v int) int { v * 2 }}, 3)
+	if got == 11 { "ok\n" } else { "FAIL \(got)\n" }
+}

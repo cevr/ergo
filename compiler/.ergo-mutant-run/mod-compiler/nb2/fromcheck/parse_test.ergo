@@ -1,0 +1,69 @@
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nb2/interp
+import compiler/nb2/mir
+import fs
+import fstest
+import strings
+
+let parsePrelude = "type Unsatisfied { Type string, Where string }\n\nfunc unsatisfied(u Unsatisfied) fails Unsatisfied { u }\n"
+
+// ParseRefinedAfterSidesAgrees: a package's refinements cached beside its
+// typing in pb.sides by typedAt survive sidesOf filling the dense node
+// sides, so both a lowered ParseT call (ProgramOn -> newFb -> sidesOf ->
+// parseCall -> isParseFunc, parseFuncOf) and a subsequent WhereLawProgramOn
+// on the same Pb accept exactly values in [lo, hi].
+// Kills mutant 'fromcheck-sidesof-drops-refinements'.
+law ParseRefinedAfterSidesAgrees(a int8, b int8) {
+	let x = int(a % 16)
+	let y = int(b % 16)
+	let lo = if x <= y { x } else { y }
+	let hi = if x <= y { y } else { x }
+	assert parseRefinedReport(lo, hi) == ""
+	true
+}
+
+func parseRefinedReport(lo int, hi int) string {
+	let src = "type Band int where \(lo) <= it && it <= \(hi)\n\nfunc Main(argc int) int {\n\tlet v = ParseBand(argc) catch {\n\tcase Unsatisfied:\n\t\treturn -999\n\t}\n\tint(v)\n}\n"
+	let mem = fstest.NewMemory()
+	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo"}
+	let bodies = []string{"module m\n", src, "", parsePrelude}
+	for i, path in paths {
+		mem.MkdirAll(path[0:strings.LastIndex(path, "/")]) catch { case fs.Denied | fs.Failed: return "mkdir \(path)" }
+		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(path)" }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return "discover" }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return "check" }
+		if !r.Checked {
+			return "diag: \(r.Diagnostics[0].Message)\n\(src)"
+		}
+		let mut pb = NewPb(p, false)
+		let mainProg = ProgramOn(&pb, "m", "Main") catch { case Refused as rf: return "refused main: \(rf.Why)" }
+		let lawProg = WhereLawProgramOn(&pb, "m", "Band") catch { case Refused as rf: return "refused law: \(rf.Why)" }
+		let probes = []int{lo - 1, lo, hi, hi + 1}
+		for v in probes {
+			let inRange = lo <= v && v <= hi
+			let wantMain = if inRange { v } else { -999 }
+			let gotMain = parseRunInt(mainProg, v)
+			if gotMain != "\(wantMain)" {
+				return "main(\(v)) = \(gotMain), want \(wantMain)"
+			}
+			let wantLaw = if inRange { 1 } else { 0 }
+			let gotLaw = parseRunInt(lawProg, v)
+			if gotLaw != "\(wantLaw)" {
+				return "law(\(v)) = \(gotLaw), want \(wantLaw)"
+			}
+		}
+		""
+	}
+}
+
+func parseRunInt(prog mir.Program, arg int) string {
+	let mut m = interp.New(prog, 100000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(arg)})
+	if res.Kind != interp.RValue {
+		return "interp kind \(res.Kind): \(res.Msg)"
+	}
+	"\(res.V.N)"
+}

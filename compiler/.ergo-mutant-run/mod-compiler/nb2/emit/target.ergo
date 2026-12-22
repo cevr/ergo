@@ -1,0 +1,57 @@
+import compiler/objfmt
+import option
+
+// Target is the platform a native image is built for: it picks the
+// assembler every function is emitted with, the start object and the
+// linker (NativeFor, LinkedFor, LinkedRCFor). objfmt.LinkFormat names a
+// file format only; the instruction set is emit's choice. DarwinArm64 is
+// a Mach-O executable that dyld loads, linked in process and signed ad
+// hoc; TargetOf names it for ergo build's darwin/arm64.
+type Target = LinuxAmd64{} | LinuxArm64{} | DarwinArm64{}
+
+// TargetOf is the Target of a build platform as ergo build names it
+// ("linux/amd64", "linux/arm64", "darwin/arm64"), or None for one the
+// native route does not build.
+func TargetOf(platform string) option.Option[Target] {
+	if platform == "linux/amd64" {
+		return option.Some[Target]{Value: LinuxAmd64}
+	}
+	if platform == "linux/arm64" {
+		return option.Some[Target]{Value: LinuxArm64}
+	}
+	if platform == "darwin/arm64" {
+		return option.Some[Target]{Value: DarwinArm64}
+	}
+	option.None
+}
+
+// TargetOfNamesTheThreePlatforms: TargetOf names linux/amd64,
+// linux/arm64 and darwin/arm64 by their Targets, and None for any other
+// platform.
+law TargetOfNamesTheThreePlatforms(k uint8) {
+	let plats = []string{"linux/amd64", "linux/arm64", "darwin/arm64", "darwin/amd64", "linux/386", "windows/amd64", "freebsd/amd64", ""}
+	let p = plats[int(k)%plats.Len()]
+	match TargetOf(p) {
+	case option.Some as t:
+		match t.Value {
+		case LinuxAmd64:
+			p == "linux/amd64"
+		case LinuxArm64:
+			p == "linux/arm64"
+		case DarwinArm64:
+			p == "darwin/arm64"
+		}
+	case option.None:
+		p != "linux/amd64" && p != "linux/arm64" && p != "darwin/arm64"
+	}
+}
+
+// targetArch is the instruction set of t.
+func targetArch(t Target) objfmt.Arch {
+	match t {
+	case LinuxAmd64:
+		objfmt.ArchX86_64
+	case LinuxArm64, DarwinArm64:
+		objfmt.ArchARM64
+	}
+}

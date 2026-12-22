@@ -1,0 +1,205 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import strings
+
+func lcgNext(s int) int { (s*1103515245 + 12345) % 2147483648 }
+
+// UnusedLocalsAndParamsMatchModel: on a seeded 2-file package with locals,
+// assignments, parameters, resource holds, match/catch/or-pattern bindings,
+// imports, D3 priors, unused expression statements and multiline spans,
+// UnusedWithDiags, UnknownImports, UnusedValues and FirstLine match the
+// reference model.
+law UnusedLocalsAndParamsMatchModel(n int) {
+	let mut s = (n%1000000 + 1000000) % 1000000
+	s = lcgNext(s)
+	let readX = (s/65536)%2 == 0
+	s = lcgNext(s)
+	let readMv = (s/65536)%2 == 0
+	s = lcgNext(s)
+	let readJson = (s/65536)%2 == 0
+	s = lcgNext(s)
+	let readCl2 = (s/65536)%2 == 0
+	s = lcgNext(s)
+	let readGo = (s/65536)%2 == 0
+	s = lcgNext(s)
+	let readDup = (s/65536)%2 == 0
+
+	let mut b0 = strings.NewBuilder()
+	let mut want0 = []Diag{}
+
+	let jsonAt = b0.Len() + "import ".Len()
+	b0.WriteString("import std/json\n")
+	let jsonEnd = b0.Len() - 1
+	if !readJson {
+		want0 = want0.Append(Diag{File: 0, Offset: jsonAt, Length: jsonEnd - jsonAt, Code: CodeUnused, Message: "package json is imported and not used"})
+	}
+
+	let missPathAt = b0.Len() + "import ".Len()
+	b0.WriteString("import no/suchpkg\n")
+	let missPathEnd = b0.Len() - 1
+
+	let goAt = b0.Len() + "import go ".Len()
+	b0.WriteString("import go myos no/suchpkg\n")
+	let goEnd = b0.Len() - 1
+	if !readGo {
+		want0 = want0.Append(Diag{File: 0, Offset: goAt, Length: goEnd - goAt, Code: CodeUnused, Message: "package myos is imported and not used"})
+	}
+
+	let badAliasAt = b0.Len() + "import ".Len()
+	b0.WriteString("import al std/alpha\n")
+	let badAliasEnd = b0.Len() - 1
+	want0 = want0.Append(Diag{File: 0, Offset: badAliasAt, Length: badAliasEnd - badAliasAt, Code: CodeType, Message: "an import alias is only for a name clash; write import std/alpha"})
+
+	let cl2At = b0.Len() + "import ".Len()
+	b0.WriteString("import cl2 std/clash2\n")
+	let cl2End = b0.Len() - 1
+	if !readCl2 {
+		want0 = want0.Append(Diag{File: 0, Offset: cl2At, Length: cl2End - cl2At, Code: CodeUnused, Message: "package cl2 is imported and not used"})
+	}
+
+	let clashAt = b0.Len() + "import ".Len()
+	b0.WriteString("import std/clash\n")
+	let clashEnd = b0.Len() - 1
+	want0 = want0.Append(Diag{File: 0, Offset: clashAt, Length: clashEnd - clashAt, Code: CodeType, Message: "clash clashes with let clash; alias the import (import t std/clash)"})
+
+	let dup1At = b0.Len() + "import ".Len()
+	b0.WriteString("import std/dup\n")
+	let dup1End = b0.Len() - 1
+	if !readDup {
+		want0 = want0.Append(Diag{File: 0, Offset: dup1At, Length: dup1End - dup1At, Code: CodeUnused, Message: "package dup is imported and not used"})
+	}
+	let dup2At = b0.Len() + "import ".Len()
+	b0.WriteString("import std/dup\n")
+	let dup2End = b0.Len() - 1
+	want0 = want0.Append(Diag{File: 0, Offset: dup2At, Length: dup2End - dup2At, Code: CodeType, Message: "dup is imported twice"})
+
+	b0.WriteString("import std/pure\n\n")
+
+	b0.WriteString("let clash = 1\n")
+	b0.WriteString("let clash2 = 1\n")
+	b0.WriteString("type Closer { mut Close() }\n")
+	b0.WriteString("type Res { n int } implements Closer\n")
+	b0.WriteString("func Close(r mut Res) {}\n")
+	b0.WriteString("type Opt = Some{v int} | None{}\n")
+	b0.WriteString("type Wide = W1{w int} | W2{w int}\n")
+	b0.WriteString("type Err { code int }\n")
+	b0.WriteString("func fall() int fails Err { 1 }\n\n")
+
+	b0.WriteString("func run(p int, b Opt, w Wide) int {\n")
+	if readJson {
+		b0.WriteString("\tlet _ = json.X\n")
+	}
+	if readCl2 {
+		b0.WriteString("\tlet _ = cl2.X\n")
+	}
+	if readGo {
+		b0.WriteString("\tlet _ = myos.X\n")
+	}
+	if readDup {
+		b0.WriteString("\tlet _ = dup.X\n")
+	}
+	b0.WriteString("\tlet _ = pure.X\n")
+	b0.WriteString("\tlet _ = pkgfmt.X\n")
+
+	let xAt = b0.Len() + "\tlet ".Len()
+	b0.WriteString("\tlet x = 1\n")
+	if !readX {
+		want0 = want0.Append(Diag{File: 0, Offset: xAt, Length: 1, Code: CodeUnused, Message: "x is declared and not used"})
+	}
+
+	let aAt = b0.Len() + "\tlet mut ".Len()
+	b0.WriteString("\tlet mut a = 1\n\ta = 2\n")
+	want0 = want0.Append(Diag{File: 0, Offset: aAt, Length: 1, Code: CodeUnused, Message: "a is declared and not used"})
+
+	b0.WriteString("\tlet mut c = 1\n\tc += 2\n")
+	b0.WriteString("\tlet fn = func(fp int) int { 1 }\n")
+	b0.WriteString("\tlet r = Res{n: 1}\n")
+	b0.WriteString("\tlet d3v = ")
+	let d3ErrAt = b0.Len()
+	b0.WriteString("99\n")
+	b0.WriteString("\tlet W1{wn} | W2{wn} = w\n")
+
+	b0.WriteString("\tlet m1 = match b {\n\tcase Some{")
+	let mvAt = b0.Len()
+	b0.WriteString("mv}:\n")
+	if readMv {
+		b0.WriteString("\t\tmv\n")
+	} else {
+		want0 = want0.Append(Diag{File: 0, Offset: mvAt, Length: 2, Code: CodeUnused, Message: "the binding mv is read nowhere in its arm; write _ in its place (rows.md, Totality 1)"})
+		b0.WriteString("\t\t1\n")
+	}
+	b0.WriteString("\tcase None:\n\t\t0\n\t}\n")
+
+	b0.WriteString("\tlet m2 = match b {\n\tcase Some{_} as ")
+	let avAt = b0.Len()
+	b0.WriteString("av:\n\t\t1\n\tcase ")
+	let capAt = b0.Len()
+	b0.WriteString("Cap:\n\t\t2\n\t}\n")
+	want0 = want0.Append(Diag{File: 0, Offset: avAt, Length: 2, Code: CodeUnused, Message: "the binding av is read nowhere in its arm; drop `as av` (rows.md, Totality 1)"})
+	want0 = want0.Append(Diag{File: 0, Offset: capAt, Length: 3, Code: CodeUnused, Message: "the binding Cap is read nowhere in its arm; write _ in its place; no type is named Cap, so the pattern binds a new name (rows.md, Totality 1)"})
+
+	b0.WriteString("\tlet m3 = match b {\n\tcase Some{p1}, Some{p2}:\n\t\tp1\n\tcase None:\n\t\t0\n\t}\n")
+
+	b0.WriteString("\tlet m4 = fall() catch {\n\tcase ")
+	let errAt = b0.Len()
+	b0.WriteString("err:\n\t\t1\n\t}\n")
+	want0 = want0.Append(Diag{File: 0, Offset: errAt, Length: 3, Code: CodeUnused, Message: "the binding err is read nowhere in its arm; write case _ (rows.md, Totality 1)"})
+
+	let tailRead = if readX { " + x" } else { "" }
+	b0.WriteString("\tclash2 + fn(0) + wn + m1 + m2 + m3 + m4" + tailRead + "\n}\n")
+
+	let src0 = b0.String()
+	let src1 = "import std/pkgfmt\n\nfunc other() int { clash }\n"
+	let want1 = Diag{File: 1, Offset: "import ".Len(), Length: "std/pkgfmt".Len(), Code: CodeUnused, Message: "package pkgfmt is imported and not used"}
+
+	let files = []bind.File{
+		bind.File{Name: "a.ergo", Parsed: syntax.Parse(src0)},
+		bind.File{Name: "b.ergo", Parsed: syntax.Parse(src1)},
+	}
+	assert !files[0].Parsed.Failed
+	assert !files[1].Parsed.Failed
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut st = bound
+	let k = expr.Load(&st, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&st, k)
+	let prior = []Diag{Diag{File: 0, Offset: d3ErrAt, Length: 2, Code: "S108", Message: "err"}}
+	let missing = []string{"no/suchpkg"}
+	let got = UnusedWithDiags(files, st, u, ps, missing, Held(st, k, t, Map[string, Map[string, bool]]{}), []expr.UsedImport{}, prior)
+	let want = want0.Append(want1)
+	let gotU = UnknownImports(files, missing)
+	let wantU = []Diag{Diag{File: 0, Offset: missPathAt, Length: missPathEnd - missPathAt, Code: "S104", Message: "unknown package \"no/suchpkg\""}}
+
+	// Check FirstLine on multiline & comment-terminated lines.
+	let flSrc = "func f() {\n\tkeep(1) { // note\n\t\t2\n\t}\n}\n"
+	let flP = syntax.Parse(flSrc)
+	let flAt = strings.Index(flSrc, "keep")
+	let flGot = FirstLine(flP, flAt, flSrc.Len()-flAt)
+	let flWant = "keep(1) {".Len()
+
+	// Check UnusedValues on non-tail pure expression statement.
+	let uvSrc = "func f(x int) int {\n\tx + 1\n\tx\n}\n"
+	let uvP = syntax.Parse(uvSrc)
+	let uvGot = UnusedValues([]syntax.Parsed{uvP})
+	let uvAt = strings.Index(uvSrc, "x + 1")
+	let uvWant = []Diag{Diag{File: 0, Offset: uvAt, Length: 5, Code: CodeUnused, Message: "this value is not used; an expression statement is a call, try, catch or with"}}
+
+	// Check pattern with func type argument (KFuncType inside CaseClause).
+	let patFnSrc = "type Box[T] { v T }\nfunc g(b Box[func(int) int]) int {\n\tmatch b {\n\tcase Box[func(fp int) int]:\n\t\t1\n\t}\n}\n"
+	let patP = syntax.Parse(patFnSrc)
+	assert !patP.Failed
+	let patFiles = []bind.File{bind.File{Name: "p.ergo", Parsed: patP}}
+	let patPs = bind.BuildParents(patFiles)
+	let (patS, patU) = bind.Bind(bind.Collect("q", patFiles), []store.Frozen{}, patPs, patFiles, 1)
+	let patGot = Unused(patFiles, patS, patU, patPs, []string{}, NoneHeld)
+
+	assert got == want
+	assert gotU == wantU
+	assert !flP.Failed && flGot == flWant
+	assert !uvP.Failed && uvGot == uvWant
+	assert patGot.Len() == 0
+	true
+}

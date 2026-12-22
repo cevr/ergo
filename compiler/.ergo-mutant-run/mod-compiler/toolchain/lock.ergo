@@ -1,0 +1,58 @@
+// ergo.lock's text (docs/specs/packages.md, Lockfile 1): one line per
+// selected module, read by one parser and written by one formatter.
+
+import maps
+import option
+import strconv
+import strings
+
+// LockName is the lock file beside ergo.mod.
+let LockName = "ergo.lock"
+
+// LockHeader is the first line ergo get writes in ergo.lock.
+let LockHeader = "# ergo.lock: written by ergo get; do not edit\n"
+
+// LockLine is one line of ergo.lock: a selected module version, the h1:
+// of its files, the h1: of its ergo.mod and the commit its tag named.
+type LockLine {
+	Path    string,
+	Version string,
+	Sum     string,
+	ModSum  string,
+	Commit  string,
+}
+
+// LockError is a line of ergo.lock, counted from 1, that is not a module's.
+type LockError {
+	Line    int,
+	Message string,
+}
+
+// ParseLock reads ergo.lock's lines by module path.
+func ParseLock(text string) Map[string, LockLine] fails LockError {
+	let mut out = Map[string, LockLine]{}
+	for i, raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let w = strings.Fields(line)
+		if w.Len() != 7 || w[3] != "mod" || w[5] != "git" || !strings.HasPrefix(w[2], "h1:") || !strings.HasPrefix(w[4], "h1:") || out.Get(w[0]) != option.None {
+			return LockError{Line: i + 1, Message: "\(strconv.Quote(line)) is not one PATH VERSION h1:SUM mod h1:SUM git COMMIT line per module"}
+		}
+		out = out.Put(w[0], LockLine{Path: w[0], Version: w[1], Sum: w[2], ModSum: w[4], Commit: w[6]})
+	}
+	out
+}
+
+// FormatLock is ergo.lock's text: the header, then one line per module
+// sorted by path.
+func FormatLock(lines Map[string, LockLine]) string {
+	let mut b = strings.NewBuilder()
+	strings.WriteString(&b, LockHeader)
+	for e in maps.Entries(lines) {
+		let (_, l) = e
+		strings.WriteString(&b, "\(l.Path) \(l.Version) \(l.Sum) mod \(l.ModSum) git \(l.Commit)\n")
+	}
+	strings.String(b)
+}

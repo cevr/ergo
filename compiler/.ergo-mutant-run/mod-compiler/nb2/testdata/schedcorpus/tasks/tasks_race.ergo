@@ -1,0 +1,31 @@
+// Rule: docs/spec/stdlib.md, Tasks 7: tasks.Race waits for the first block to end, gives its value, and stops and waits for every other block before returning.
+//
+// tasks_race gives Race two blocks: one returns a value built from argc,
+// and one parks on a Pop of an empty queue, which nothing ever pushes to,
+// so only the first block can end. The winner is therefore fixed by the
+// program, not by timing, and the printed value is the same on any
+// schedule. The loser is stopped and drained before Race returns, so a
+// route that waits it out would hang here instead of printing.
+//
+// gate is a capacity-zero queue, so Pop has no value to take and parks;
+// the loser therefore ends only when Race's stop reaches it. parked is a
+// plain function so the block reads the queue handle it was handed, and
+// the winner reads only its copy of argc.
+import queue
+import tasks
+
+func parked(gate queue.Queue[int]) int fails queue.Closed {
+	try gate.Pop()
+}
+
+func Main(argc int) string {
+	let gate = queue.New[int](0)
+	let won = tasks.Race([]func() int fails queue.Closed{
+		func() int fails queue.Closed { argc + 40 },
+		func() int fails queue.Closed { try parked(gate) },
+	}) catch {
+	case queue.Closed:
+		return "closed\n"
+	}
+	"race \(won)\n"
+}

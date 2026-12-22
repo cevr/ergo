@@ -1,0 +1,1006 @@
+// The snapshot schema validator, decoder and canonical document
+// renderer: the Ergo twin of cmd/wayfinder/model.go's snapshot
+// records, schemaErrors and decodeDocument. A snapshot document
+// (ergo-wayfinder-snapshot/1) validates against exact top-level and
+// issue keys, ascending issue numbers and the per-issue rules, and
+// renders back through the canonical JSON form of canonical.ergo.
+
+import json
+import option
+import rand
+import strconv
+import strings
+import utf8
+
+// WayfinderError is a snapshot validation failure: its Message holds
+// the joined diagnostics, one per problem.
+type WayfinderError { Message string }
+
+// ForeignRef is an issue in another repository, kept qualified
+// (OWNER/NAME#N) so it never aliases an issue of this repository.
+// Snapshot records carry none; live views do.
+type ForeignRef { Name string, Open bool }
+
+// Issue is one snapshot record.
+type Issue {
+	Number          int,
+	Title           string,
+	State           string,
+	StateReason     option.Option[string],
+	Labels          []string,
+	Assignees       []string,
+	Parent          option.Option[int],
+	BlockedBy       []int,
+	URL             string,
+	UpdatedAt       string,
+	BodySHA256      string,
+	ForeignParent   option.Option[ForeignRef],
+	ForeignBlockers []ForeignRef,
+	ForeignChildren []ForeignRef,
+}
+
+// Document is the map: the snapshot schema, whether read live or
+// from the committed mirror.
+type Document {
+	Repository    string,
+	Map           int,
+	MapReferences []int,
+	Issues        []Issue,
+}
+
+let schemaID = "ergo-wayfinder-snapshot/1"
+let documentKeys = []string{"issues", "map", "mapReferences", "repository", "schema"}
+let issueKeys = []string{"assignees", "blockedBy", "bodySha256", "labels", "number", "parent", "state", "stateReason", "title", "updatedAt", "url"}
+
+// RenderDocument writes doc in the snapshot's canonical form:
+// RenderCanonicalJSON with sorted keys and a trailing newline.
+func RenderDocument(doc Document) string {
+	RenderCanonicalJSON(documentValue(doc), true) + "\n"
+}
+
+func documentValue(doc Document) JsonValue {
+	let mut issues = []JsonValue{}
+	for issue in doc.Issues {
+		issues = issues.Append(issueValue(issue))
+	}
+	JsonObject{Fields: []JsonField{
+		JsonField{Key: "schema", Value: JsonString{Value: schemaID}},
+		JsonField{Key: "repository", Value: JsonString{Value: doc.Repository}},
+		JsonField{Key: "map", Value: JsonInt{Value: doc.Map}},
+		JsonField{Key: "mapReferences", Value: intArrayValue(doc.MapReferences)},
+		JsonField{Key: "issues", Value: JsonArray{Items: issues}},
+	}, AlwaysSort: false}
+}
+
+func issueValue(issue Issue) JsonValue {
+	JsonObject{Fields: []JsonField{
+		JsonField{Key: "number", Value: JsonInt{Value: issue.Number}},
+		JsonField{Key: "title", Value: JsonString{Value: issue.Title}},
+		JsonField{Key: "state", Value: JsonString{Value: issue.State}},
+		JsonField{Key: "stateReason", Value: optionStringValue(issue.StateReason)},
+		JsonField{Key: "labels", Value: stringArrayValue(issue.Labels)},
+		JsonField{Key: "assignees", Value: stringArrayValue(issue.Assignees)},
+		JsonField{Key: "parent", Value: optionIntValue(issue.Parent)},
+		JsonField{Key: "blockedBy", Value: intArrayValue(issue.BlockedBy)},
+		JsonField{Key: "url", Value: JsonString{Value: issue.URL}},
+		JsonField{Key: "updatedAt", Value: JsonString{Value: issue.UpdatedAt}},
+		JsonField{Key: "bodySha256", Value: JsonString{Value: issue.BodySHA256}},
+	}, AlwaysSort: false}
+}
+
+func stringArrayValue(values []string) JsonValue {
+	let mut items = []JsonValue{}
+	for value in values {
+		items = items.Append(JsonString{Value: value})
+	}
+	JsonArray{Items: items}
+}
+
+func intArrayValue(values []int) JsonValue {
+	let mut items = []JsonValue{}
+	for value in values {
+		items = items.Append(JsonInt{Value: value})
+	}
+	JsonArray{Items: items}
+}
+
+func optionStringValue(value option.Option[string]) JsonValue {
+	match value {
+	case option.Some{Value: s}:
+		JsonString{Value: s}
+	case option.None:
+		JsonNull
+	}
+}
+
+func optionIntValue(value option.Option[int]) JsonValue {
+	match value {
+	case option.Some{Value: n}:
+		JsonInt{Value: n}
+	case option.None:
+		JsonNull
+	}
+}
+
+// SchemaErrors lists every way val breaks the snapshot schema, in
+// model.go's order and words; an empty list means val is schema-valid.
+func SchemaErrors(val JsonValue) []string {
+	let docFields = match val {
+	case JsonObject as o:
+		o.Fields
+	case _:
+		return []string{"snapshot keys must be exactly " + PyList(documentKeys)}
+	}
+	let topKeysBad = !sameSnapshotKeys(docFields, documentKeys)
+	if topKeysBad {
+		return []string{"snapshot keys must be exactly " + PyList(documentKeys)}
+	}
+	let mut problems = []string{}
+	if snapshotString(fieldValue(docFields, "schema")) != schemaID {
+		problems = problems.Append("schema must be '" + schemaID + "'")
+	}
+	let repoValue = fieldValue(docFields, "repository")
+	let repoBad = match repoValue {
+	case JsonString as s:
+		countSlash(s.Value) != 1
+	case _:
+		true
+	}
+	if repoBad {
+		problems = problems.Append("repository must be OWNER/NAME")
+	}
+	let mapBad = match asIntOpt(fieldValue(docFields, "map")) {
+	case option.Some:
+		false
+	case option.None:
+		true
+	}
+	if mapBad {
+		problems = problems.Append("map must be an issue number")
+	}
+	if !isSortedIntsValue(fieldValue(docFields, "mapReferences")) {
+		problems = problems.Append("mapReferences must be sorted unique issue numbers")
+	}
+	let issueItems = match fieldValue(docFields, "issues") {
+	case JsonArray as a:
+		a.Items
+	case _:
+		return problems.Append("issues must be a non-empty list")
+	}
+	if issueItems.Len() == 0 {
+		return problems.Append("issues must be a non-empty list")
+	}
+	let mut previous = 0
+	for position, item in issueItems {
+		let issueFields = match item {
+		case JsonObject as o:
+			o.Fields
+		case _:
+			problems = problems.Append("issues[" + strconv.Itoa(position) + "] keys must be exactly " + PyList(issueKeys))
+			continue
+		}
+		if !sameSnapshotKeys(issueFields, issueKeys) {
+			problems = problems.Append("issues[" + strconv.Itoa(position) + "] keys must be exactly " + PyList(issueKeys))
+			continue
+		}
+		let number = match asIntOpt(fieldValue(issueFields, "number")) {
+		case option.Some{Value: n}:
+			n
+		case option.None:
+			problems = problems.Append("issues[" + strconv.Itoa(position) + "] numbers must be positive, unique and ascending")
+			continue
+		}
+		if number <= previous {
+			problems = problems.Append("issues[" + strconv.Itoa(position) + "] numbers must be positive, unique and ascending")
+			continue
+		}
+		previous = number
+		let prefix = "#" + strconv.Itoa(number) + " "
+		let titleBad = match fieldValue(issueFields, "title") {
+		case JsonString as s:
+			s.Value == ""
+		case _:
+			true
+		}
+		if titleBad {
+			problems = problems.Append(prefix + "title must be a non-empty string")
+		}
+		let stateBad = match fieldValue(issueFields, "state") {
+		case JsonString as s:
+			s.Value != "open" && s.Value != "closed"
+		case _:
+			true
+		}
+		if stateBad {
+			problems = problems.Append(prefix + "state must be open or closed")
+		}
+		match fieldValue(issueFields, "stateReason") {
+		case JsonNull:
+		case JsonString as s:
+			if !isLowercaseText(s.Value) {
+				problems = problems.Append(prefix + "stateReason must be null or a lowercase reason")
+			}
+		case _:
+			problems = problems.Append(prefix + "stateReason must be null or a lowercase reason")
+		}
+		for key in []string{"labels", "assignees"} {
+			if !isSortedStringsValue(fieldValue(issueFields, key)) {
+				problems = problems.Append(prefix + key + " must be sorted unique strings")
+			}
+		}
+		match fieldValue(issueFields, "parent") {
+		case JsonNull:
+		case _:
+			let parentBad = match asIntOpt(fieldValue(issueFields, "parent")) {
+			case option.Some:
+				false
+			case option.None:
+				true
+			}
+			if parentBad {
+				problems = problems.Append(prefix + "parent must be null or an issue number")
+			}
+		}
+		if !isSortedIntsValue(fieldValue(issueFields, "blockedBy")) {
+			problems = problems.Append(prefix + "blockedBy must be sorted unique issue numbers")
+		}
+		let wantURL = "https://github.com/" + pyStrValue(repoValue) + "/issues/" + strconv.Itoa(number)
+		let urlBad = match fieldValue(issueFields, "url") {
+		case JsonString as u:
+			u.Value != wantURL
+		case _:
+			true
+		}
+		if urlBad {
+			problems = problems.Append(prefix + "url must be the issue's GitHub URL")
+		}
+		let tsBad = match fieldValue(issueFields, "updatedAt") {
+		case JsonString as s:
+			!isTimestampText(s.Value)
+		case _:
+			true
+		}
+		if tsBad {
+			problems = problems.Append(prefix + "updatedAt must be an ISO-8601 UTC timestamp")
+		}
+		let shaText = snapshotString(fieldValue(issueFields, "bodySha256"))
+		let shaBad = !isSha256HexText(shaText)
+		if shaBad {
+			problems = problems.Append(prefix + "bodySha256 must be a lowercase SHA-256 digest")
+		}
+	}
+	problems
+}
+
+// ParseSnapshot reads one canonical snapshot text: it decodes the
+// JSON, reports every schema problem, requires the text to be the
+// canonical rendering byte for byte, and decodes the Document.
+func ParseSnapshot(text string) Document fails WayfinderError {
+	let parsed = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case json.Malformed as m:
+		return WayfinderError{"snapshot is not JSON at byte \(m.Offset): \(m.Reason)"}
+	case _:
+		return WayfinderError{"snapshot is not JSON"}
+	}
+	let val = jsonValueFromJSON(parsed)
+	let mut problems = SchemaErrors(val)
+	if problems.Len() == 0 && RenderCanonicalJSON(val, true)+"\n" != text {
+		problems = problems.Append("snapshot is not canonical; regenerate it with `go run ./cmd/wayfinder snapshot`")
+	}
+	if problems.Len() > 0 {
+		return WayfinderError{"invalid snapshot:\n  " + joinSnapshot(problems, "\n  ")}
+	}
+	decodeDocumentValue(val)
+}
+
+func jsonValueFromJSON(value json.Value) JsonValue {
+	match value {
+	case json.Null:
+		JsonNull
+	case json.Boolean as b:
+		JsonBool{Value: b.Value}
+	case json.Num as n:
+		JsonNumber{Text: n.Wire()}
+	case json.Str as s:
+		JsonString{Value: s.Value}
+	case json.Array as a:
+		let mut items = []JsonValue{}
+		for item in a.Items {
+			items = items.Append(jsonValueFromJSON(item))
+		}
+		JsonArray{Items: items}
+	case json.Object as o:
+		let mut fields = []JsonField{}
+		for member in o.Members {
+			fields = fields.Append(JsonField{Key: member.Key, Value: jsonValueFromJSON(member.Value)})
+		}
+		JsonObject{Fields: fields, AlwaysSort: false}
+	}
+}
+
+func decodeDocumentValue(val JsonValue) Document {
+	let fields = match val {
+	case JsonObject as o:
+		o.Fields
+	case _:
+		[]JsonField{}
+	}
+	let mut issues = []Issue{}
+	let items = match fieldValue(fields, "issues") {
+	case JsonArray as a:
+		a.Items
+	case _:
+		[]JsonValue{}
+	}
+	for item in items {
+		let issueFields = match item {
+		case JsonObject as o:
+			o.Fields
+		case _:
+			[]JsonField{}
+		}
+		issues = issues.Append(decodeIssueValue(issueFields))
+	}
+	Document{
+		Repository:    snapshotString(fieldValue(fields, "repository")),
+		Map:           intOrZero(asIntOpt(fieldValue(fields, "map"))),
+		MapReferences: intsOfValue(fieldValue(fields, "mapReferences")),
+		Issues:        issues,
+	}
+}
+
+func decodeIssueValue(fields []JsonField) Issue {
+	let reason = match fieldValue(fields, "stateReason") {
+	case JsonString as s:
+		option.Some{Value: s.Value}
+	case _:
+		option.None
+	}
+	Issue{
+		Number:          intOrZero(asIntOpt(fieldValue(fields, "number"))),
+		Title:           snapshotString(fieldValue(fields, "title")),
+		State:           snapshotString(fieldValue(fields, "state")),
+		StateReason:     reason,
+		Labels:          stringsOfValue(fieldValue(fields, "labels")),
+		Assignees:       stringsOfValue(fieldValue(fields, "assignees")),
+		Parent:          asIntOpt(fieldValue(fields, "parent")),
+		BlockedBy:       intsOfValue(fieldValue(fields, "blockedBy")),
+		URL:             snapshotString(fieldValue(fields, "url")),
+		UpdatedAt:       snapshotString(fieldValue(fields, "updatedAt")),
+		BodySHA256:      snapshotString(fieldValue(fields, "bodySha256")),
+		ForeignParent:   option.None,
+		ForeignBlockers: []ForeignRef{},
+		ForeignChildren: []ForeignRef{},
+	}
+}
+
+func fieldValue(fields []JsonField, key string) JsonValue {
+	for field in fields {
+		if field.Key == key {
+			return field.Value
+		}
+	}
+	JsonNull
+}
+
+func snapshotString(value JsonValue) string {
+	match value {
+	case JsonString as s:
+		s.Value
+	case _:
+		""
+	}
+}
+
+func asIntOpt(value JsonValue) option.Option[int] {
+	match value {
+	case JsonInt as n:
+		option.Some{Value: n.Value}
+	case JsonNumber as n:
+		if !isIntegerText(n.Text) {
+			return option.None
+		}
+		let parsed = strconv.Atoi(n.Text) catch {
+		case _:
+			return option.None
+		}
+		option.Some{Value: parsed}
+	case _:
+		option.None
+	}
+}
+
+func intOrZero(value option.Option[int]) int {
+	match value {
+	case option.Some{Value: n}:
+		n
+	case option.None:
+		0
+	}
+}
+
+func intsOfValue(value JsonValue) []int {
+	let mut result = []int{}
+	match value {
+	case JsonArray as a:
+		for item in a.Items {
+			result = result.Append(intOrZero(asIntOpt(item)))
+		}
+	case _:
+	}
+	result
+}
+
+func stringsOfValue(value JsonValue) []string {
+	let mut result = []string{}
+	match value {
+	case JsonArray as a:
+		for item in a.Items {
+			result = result.Append(snapshotString(item))
+		}
+	case _:
+	}
+	result
+}
+
+func sameSnapshotKeys(fields []JsonField, keys []string) bool {
+	if fields.Len() != keys.Len() {
+		return false
+	}
+	for key in keys {
+		let mut found = false
+		for field in fields {
+			if field.Key == key {
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	true
+}
+
+func isSortedIntsValue(value JsonValue) bool {
+	match value {
+	case JsonArray as a:
+		let mut previous = 0
+		for index, item in a.Items {
+			let n = match asIntOpt(item) {
+			case option.Some{Value: v}:
+				v
+			case option.None:
+				return false
+			}
+			if index > 0 && n <= previous {
+				return false
+			}
+			previous = n
+		}
+		true
+	case _:
+		false
+	}
+}
+
+func isSortedStringsValue(value JsonValue) bool {
+	match value {
+	case JsonArray as a:
+		let mut previous = ""
+		for index, item in a.Items {
+			let text = match item {
+			case JsonString as s:
+				s.Value
+			case _:
+				return false
+			}
+			if index > 0 && text <= previous {
+				return false
+			}
+			previous = text
+		}
+		true
+	case _:
+		false
+	}
+}
+
+// isLowercaseText matches Python's str.islower: at least one cased
+// character and no upper- or title-case one.
+func isLowercaseText(text string) bool {
+	let mut cased = false
+	let mut i = 0
+	for i < text.Len() {
+		let d = utf8.DecodeRuneInString(strings.Slice(text, i, text.Len()))
+		let r = d.Rune
+		let step = if d.Size > 0 { d.Size } else { 1 }
+		let rs = utf8.RuneText(r)
+		if strings.ToLower(rs) != rs {
+			return false
+		}
+		if strings.ToUpper(rs) != rs {
+			cased = true
+		}
+		i = i + step
+	}
+	cased
+}
+
+func countSlash(text string) int {
+	let mut n = 0
+	let mut i = 0
+	for i < text.Len() {
+		if text[i] == '/' {
+			n = n + 1
+		}
+		i = i + 1
+	}
+	n
+}
+
+// isTimestampText is model.go's timestamp pattern: four digits, dash,
+// two digits, dash, two digits, T, two digits, colon, two digits,
+// colon, two digits, Z.
+func isTimestampText(text string) bool {
+	if text.Len() != 20 {
+		return false
+	}
+	let mut i = 0
+	for i < 20 {
+		let c = text[i]
+		let ok = if i == 4 || i == 7 {
+			c == '-'
+		} else if i == 10 {
+			c == 'T'
+		} else if i == 13 || i == 16 {
+			c == ':'
+		} else if i == 19 {
+			c == 'Z'
+		} else {
+			c >= '0' && c <= '9'
+		}
+		if !ok {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+// isSha256HexText is model.go's lowercase 64-hex digest pattern.
+func isSha256HexText(text string) bool {
+	if text.Len() != 64 {
+		return false
+	}
+	let mut i = 0
+	for i < text.Len() {
+		let c = text[i]
+		if !(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f') {
+			return false
+		}
+		i = i + 1
+	}
+	true
+}
+
+func pyStrValue(value JsonValue) string {
+	match value {
+	case JsonNull:
+		"None"
+	case JsonBool as b:
+		if b.Value {
+			"True"
+		} else {
+			"False"
+		}
+	case JsonString as s:
+		s.Value
+	case JsonInt as n:
+		strconv.Itoa(n.Value)
+	case JsonNumber as n:
+		n.Text
+	case JsonArray as a:
+		"[" + joinSnapshot(mapSnapshot(a.Items), " ") + "]"
+	case JsonObject as o:
+		let mut parts = []string{}
+		for field in sortFields(o.Fields) {
+			parts = parts.Append(field.Key + ":" + fmtSnapshotValue(field.Value))
+		}
+		"map[" + joinSnapshot(parts, " ") + "]"
+	}
+}
+
+func fmtSnapshotValue(value JsonValue) string {
+	match value {
+	case JsonNull:
+		"<nil>"
+	case JsonBool as b:
+		if b.Value {
+			"true"
+		} else {
+			"false"
+		}
+	case JsonString as s:
+		s.Value
+	case JsonInt as n:
+		strconv.Itoa(n.Value)
+	case JsonNumber as n:
+		n.Text
+	case JsonArray as a:
+		"[" + joinSnapshot(mapSnapshot(a.Items), " ") + "]"
+	case JsonObject as o:
+		let mut parts = []string{}
+		for field in sortFields(o.Fields) {
+			parts = parts.Append(field.Key + ":" + fmtSnapshotValue(field.Value))
+		}
+		"map[" + joinSnapshot(parts, " ") + "]"
+	}
+}
+
+func mapSnapshot(values []JsonValue) []string {
+	let mut result = []string{}
+	for value in values {
+		result = result.Append(fmtSnapshotValue(value))
+	}
+	result
+}
+
+func joinSnapshot(parts []string, sep string) string {
+	let mut out = ""
+	for index, part in parts {
+		if index > 0 {
+			out = out + sep
+		}
+		out = out + part
+	}
+	out
+}
+
+func documentEquals(a Document, b Document) bool {
+	if a.Repository != b.Repository || a.Map != b.Map {
+		return false
+	}
+	if !equalInts(a.MapReferences, b.MapReferences) {
+		return false
+	}
+	if a.Issues.Len() != b.Issues.Len() {
+		return false
+	}
+	for i in 0..a.Issues.Len() {
+		if !issueEquals(a.Issues[i], b.Issues[i]) {
+			return false
+		}
+	}
+	true
+}
+
+func issueEquals(a Issue, b Issue) bool {
+	if a.Number != b.Number || a.Title != b.Title || a.State != b.State {
+		return false
+	}
+	if !equalOptStrings(a.StateReason, b.StateReason) || !equalOptInts(a.Parent, b.Parent) {
+		return false
+	}
+	if !equalStrings(a.Labels, b.Labels) || !equalStrings(a.Assignees, b.Assignees) {
+		return false
+	}
+	if !equalInts(a.BlockedBy, b.BlockedBy) {
+		return false
+	}
+	if a.URL != b.URL || a.UpdatedAt != b.UpdatedAt || a.BodySHA256 != b.BodySHA256 {
+		return false
+	}
+	match a.ForeignParent {
+	case option.Some{Value: fa}:
+		match b.ForeignParent {
+		case option.Some{Value: fb}:
+			if fa.Name != fb.Name || fa.Open != fb.Open {
+				return false
+			}
+		case option.None:
+			return false
+		}
+	case option.None:
+		match b.ForeignParent {
+		case option.Some:
+			return false
+		case option.None:
+		}
+	}
+	equalForeignRefs(a.ForeignBlockers, b.ForeignBlockers) && equalForeignRefs(a.ForeignChildren, b.ForeignChildren)
+}
+
+func equalForeignRefs(a []ForeignRef, b []ForeignRef) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i].Name != b[i].Name || a[i].Open != b[i].Open {
+			return false
+		}
+	}
+	true
+}
+
+func equalInts(a []int, b []int) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+func equalStrings(a []string, b []string) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+func equalOptStrings(a option.Option[string], b option.Option[string]) bool {
+	match a {
+	case option.Some{Value: x}:
+		match b {
+		case option.Some{Value: y}:
+			x == y
+		case option.None:
+			false
+		}
+	case option.None:
+		match b {
+		case option.Some:
+			false
+		case option.None:
+			true
+		}
+	}
+}
+
+func equalOptInts(a option.Option[int], b option.Option[int]) bool {
+	match a {
+	case option.Some{Value: x}:
+		match b {
+		case option.Some{Value: y}:
+			x == y
+		case option.None:
+			false
+		}
+	case option.None:
+		match b {
+		case option.Some:
+			false
+		case option.None:
+			true
+		}
+	}
+}
+
+func pad2(n int) string {
+	if n < 10 {
+		"0" + strconv.Itoa(n)
+	} else {
+		strconv.Itoa(n)
+	}
+}
+
+func drawSortedInts(r mut rand.SplitMix64, max int) []int {
+	let mut result = []int{}
+	let n = r.IntN(max + 1)
+	let mut cur = r.IntN(10)
+	for i in 0..n {
+		let _ = i
+		cur = cur + 1 + r.IntN(20)
+		result = result.Append(cur)
+	}
+	result
+}
+
+func drawSortedStrings(r mut rand.SplitMix64) []string {
+	let pool = []string{"alice", "bob", "carol", "dave", "erin", "wayfinder:map", "wayfinder:task", "x"}
+	let mut result = []string{}
+	for value in pool {
+		if r.IntN(2) == 0 {
+			result = result.Append(value)
+		}
+	}
+	result
+}
+
+func drawDigest(r mut rand.SplitMix64) string {
+	let mut b = strings.NewBuilder()
+	let mut i = 0
+	for i < 64 {
+		strings.WriteByte(&b, hexDigits[r.IntN(16)])
+		i = i + 1
+	}
+	b.String()
+}
+
+func drawTimestamp(r mut rand.SplitMix64) string {
+	strconv.Itoa(1990+r.IntN(40)) + "-" + pad2(1+r.IntN(12)) + "-" + pad2(1+r.IntN(28)) + "T" + pad2(r.IntN(24)) + ":" + pad2(r.IntN(60)) + ":" + pad2(r.IntN(60)) + "Z"
+}
+
+func drawDocument(r mut rand.SplitMix64) Document {
+	let owners = []string{"cevr", "octo-cat", "a", "owner1"}
+	let names = []string{"ergo", "wayfinder", "x", "repo-2"}
+	let repo = owners[r.IntN(owners.Len())] + "/" + names[r.IntN(names.Len())]
+	let titles = []string{"Fix the thing", "Éclair café", "a quoted title", "x", "line break", "wayfinder: map the work"}
+	let reasons = []string{"completed", "not planned", "duplicate"}
+	let states = []string{"open", "closed"}
+	let mut issues = []Issue{}
+	let mut number = r.IntN(10)
+	let count = 2 + r.IntN(2)
+	for i in 0..count {
+		let _ = i
+		number = number + 1 + r.IntN(20)
+		let reason = if r.IntN(2) == 0 {
+			option.Some{Value: reasons[r.IntN(reasons.Len())]}
+		} else {
+			option.None
+		}
+		let parent = if r.IntN(2) == 0 {
+			option.Some{Value: 1 + r.IntN(number)}
+		} else {
+			option.None
+		}
+		issues = issues.Append(Issue{
+			Number:          number,
+			Title:           titles[r.IntN(titles.Len())],
+			State:           states[r.IntN(states.Len())],
+			StateReason:     reason,
+			Labels:          drawSortedStrings(r),
+			Assignees:       drawSortedStrings(r),
+			Parent:          parent,
+			BlockedBy:       drawSortedInts(r, 4),
+			URL:             "https://github.com/" + repo + "/issues/" + strconv.Itoa(number),
+			UpdatedAt:       drawTimestamp(r),
+			BodySHA256:      drawDigest(r),
+			ForeignParent:   option.None,
+			ForeignBlockers: []ForeignRef{},
+			ForeignChildren: []ForeignRef{},
+		})
+	}
+	Document{
+		Repository:    repo,
+		Map:           1 + r.IntN(1000),
+		MapReferences: drawSortedInts(r, 4),
+		Issues:        issues,
+	}
+}
+
+func objectFieldsOf(value JsonValue) []JsonField {
+	match value {
+	case JsonObject as o:
+		o.Fields
+	case _:
+		[]JsonField{}
+	}
+}
+
+func replaceSnapshotField(value JsonValue, key string, newValue JsonValue) JsonValue {
+	let mut fields = []JsonField{}
+	for field in objectFieldsOf(value) {
+		if field.Key == key {
+			fields = fields.Append(JsonField{Key: key, Value: newValue})
+		} else {
+			fields = fields.Append(field)
+		}
+	}
+	JsonObject{Fields: fields, AlwaysSort: false}
+}
+
+func removeSnapshotField(value JsonValue, key string) JsonValue {
+	let mut fields = []JsonField{}
+	for field in objectFieldsOf(value) {
+		if field.Key != key {
+			fields = fields.Append(field)
+		}
+	}
+	JsonObject{Fields: fields, AlwaysSort: false}
+}
+
+func appendSnapshotField(value JsonValue, key string, newValue JsonValue) JsonValue {
+	let mut fields = objectFieldsOf(value)
+	fields = fields.Append(JsonField{Key: key, Value: newValue})
+	JsonObject{Fields: fields, AlwaysSort: false}
+}
+
+func withSnapshotIssue(doc JsonValue, index int, issue JsonValue) JsonValue {
+	let items = match fieldValue(objectFieldsOf(doc), "issues") {
+	case JsonArray as a:
+		a.Items
+	case _:
+		[]JsonValue{}
+	}
+	let mut replaced = []JsonValue{}
+	for i, item in items {
+		if i == index {
+			replaced = replaced.Append(issue)
+		} else {
+			replaced = replaced.Append(item)
+		}
+	}
+	replaceSnapshotField(doc, "issues", JsonArray{Items: replaced})
+}
+
+func issueAt(doc JsonValue, index int) JsonValue {
+	match fieldValue(objectFieldsOf(doc), "issues") {
+	case JsonArray as a:
+		a.Items[index]
+	case _:
+		JsonNull
+	}
+}
+
+func containsMessage(messages []string, want string) bool {
+	for message in messages {
+		if message == want {
+			return true
+		}
+	}
+	false
+}
+
+// WayfinderSnapshotSchemaLaw: drawn valid Documents round-trip
+// ParseSnapshot(RenderDocument(doc)) and carry no schema errors, and
+// SchemaErrors flags extra and missing keys, unsorted labels and
+// blockedBy, non-ascending numbers, a bad updatedAt and a
+// non-64-hex bodySha256 with model.go's exact messages.
+law WayfinderSnapshotSchemaLaw(seed uint64) {
+	let mut r = rand.SplitMix(seed)
+	for round in 0..6 {
+		let _ = round
+		let doc = drawDocument(&r)
+		let parsed = ParseSnapshot(RenderDocument(doc)) catch {
+		case WayfinderError:
+			return false
+		}
+		if !documentEquals(parsed, doc) {
+			return false
+		}
+		if SchemaErrors(documentValue(doc)).Len() != 0 {
+			return false
+		}
+	}
+	let doc = drawDocument(&r)
+	let base = documentValue(doc)
+	let n0 = doc.Issues[0].Number
+	let n1 = doc.Issues[1].Number
+	let prefix = "#" + strconv.Itoa(n0) + " "
+	let keysMessage = "snapshot keys must be exactly " + PyList(documentKeys)
+	if !containsMessage(SchemaErrors(appendSnapshotField(base, "extra", JsonInt{Value: 1})), keysMessage) {
+		return false
+	}
+	if !containsMessage(SchemaErrors(removeSnapshotField(base, "schema")), keysMessage) {
+		return false
+	}
+	let issue0 = issueAt(base, 0)
+	let unsortedLabels = JsonArray{Items: []JsonValue{JsonString{Value: "b"}, JsonString{Value: "a"}}}
+	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 0, replaceSnapshotField(issue0, "labels", unsortedLabels))), prefix+"labels must be sorted unique strings") {
+		return false
+	}
+	let unsortedBlocked = JsonArray{Items: []JsonValue{JsonInt{Value: n1}, JsonInt{Value: 1}}}
+	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 0, replaceSnapshotField(issue0, "blockedBy", unsortedBlocked))), prefix+"blockedBy must be sorted unique issue numbers") {
+		return false
+	}
+	let issue1 = issueAt(base, 1)
+	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 1, replaceSnapshotField(issue1, "number", JsonInt{Value: n0}))), "issues[1] numbers must be positive, unique and ascending") {
+		return false
+	}
+	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 0, replaceSnapshotField(issue0, "updatedAt", JsonString{Value: "2024-01-02 03:04:05"}))), prefix+"updatedAt must be an ISO-8601 UTC timestamp") {
+		return false
+	}
+	if !containsMessage(SchemaErrors(withSnapshotIssue(base, 0, replaceSnapshotField(issue0, "bodySha256", JsonString{Value: "not-a-sha"}))), prefix+"bodySha256 must be a lowercase SHA-256 digest") {
+		return false
+	}
+	true
+}

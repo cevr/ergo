@@ -1,0 +1,229 @@
+import compiler/cachekey
+import slices
+import strconv
+import strings
+import utf8
+
+// EmittedFile represents one deterministic generated file inside a build, test, or library module.
+type EmittedFile {
+	Path    string,
+	Content string,
+}
+
+// LawReceiptEntry is one law run of a schema-1 test receipt, as stage 0's
+// test runner records it (internal/stage0/lower/tests.go $Record): the run
+// label ("law Name"), its status (proved, tested, refuted, skipped or
+// incomplete), its cases when Cases is not negative, and its why and its
+// counterexample when not empty.
+type LawReceiptEntry {
+	Run            string,
+	Status         string,
+	Cases          int,
+	Why            string,
+	Counterexample string,
+}
+
+func u64Decimal(v uint64) string {
+	let zero = uint64(0)
+	let ten = uint64(10)
+	if v == zero {
+		return "0"
+	}
+	let mut cur = v
+	let mut out = ""
+	for cur > zero {
+		out = strconv.Itoa(int(cur%ten)) + out
+		cur = cur / ten
+	}
+	out
+}
+
+func quoteArgIfNeeded(s string) string {
+	if s == "" {
+		return "\"\""
+	}
+	let mut plain = true
+	for i in 0..s.Len() {
+		let b = s[i]
+		if b <= ' ' || b == '"' || b == '\'' || b == '\\' {
+			plain = false
+			break
+		}
+	}
+	if plain {
+		return s
+	}
+	strconv.Quote(s)
+}
+
+// FormatReplayCommand formats the exact CLI command that replays one failing test or law.
+func FormatReplayCommand(source string, title string, isLaw bool, seed uint64) string {
+	let srcPart = quoteArgIfNeeded(source)
+	let titlePart = quoteArgIfNeeded(title)
+	let flagPart = if isLaw { "--law " + titlePart } else { "--run " + titlePart }
+	let seedPart = if seed > uint64(0) { " --seed " + u64Decimal(seed) } else { "" }
+	"ergo test " + srcPart + " " + flagPart + seedPart
+}
+
+// FormatReplayLine formats an indented replay diagnostic line matching runner output.
+func FormatReplayLine(source string, title string, isLaw bool, seed uint64) string {
+	"\treplay: " + FormatReplayCommand(source, title, isLaw, seed)
+}
+
+// receiptStringJSON is s as stage 0's receipt writes a string ($JSON):
+// quotes, backslashes and control bytes escaped, and each byte that is not
+// UTF-8 written as U+FFFD.
+func receiptStringJSON(s string) string {
+	let hexDigits = "0123456789abcdef"
+	let mut b = strings.NewBuilder()
+	b.WriteString("\"")
+	let mut i = 0
+	for i < s.Len() {
+		let c = s[i]
+		if c == '"' || c == '\\' {
+			b.WriteString("\\" + s[i:i+1])
+			i = i + 1
+		} else if c < byte(0x20) {
+			b.WriteString("\\u00" + hexDigits[int(c>>4):int(c>>4)+1] + hexDigits[int(c&byte(15)):int(c&byte(15))+1])
+			i = i + 1
+		} else if c < byte(0x80) {
+			b.WriteString(s[i : i+1])
+			i = i + 1
+		} else {
+			let n = receiptRuneLen(s, i)
+			if n == 0 {
+				b.WriteString("\uFFFD")
+				i = i + 1
+			} else {
+				b.WriteString(s[i : i+n])
+				i = i + n
+			}
+		}
+	}
+	b.WriteString("\"")
+	b.String()
+}
+
+// receiptRuneLen is the length of the UTF-8 sequence at s[i], or 0 when the
+// bytes there are not one.
+func receiptRuneLen(s string, i int) int {
+	for n in []int{2, 3, 4} {
+		if i+n <= s.Len() && utf8.ValidString(s[i:i+n]) && utf8.RuneCount(s[i:i+n]) == 1 {
+			return n
+		}
+	}
+	0
+}
+
+// FormatLawReceiptJSON is the schema-1 test receipt, byte for byte as stage
+// 0's test runner writes it ($WriteReceipt): the source, its revision, the
+// seed, the target (the route that judged the laws) and one line per law run.
+func FormatLawReceiptJSON(source string, revision string, seed uint64, target string, entries []LawReceiptEntry) string {
+	let mut rows = []string{}
+	for e in entries {
+		let mut row = "{\"run\": " + receiptStringJSON(e.Run) + ", \"status\": " + receiptStringJSON(e.Status)
+		if e.Cases >= 0 {
+			row = row + ", \"cases\": " + strconv.Itoa(e.Cases)
+		}
+		if e.Why != "" {
+			row = row + ", \"why\": " + receiptStringJSON(e.Why)
+		}
+		if e.Counterexample != "" {
+			row = row + ", \"counterexample\": " + receiptStringJSON(e.Counterexample)
+		}
+		rows = rows.Append(row + "}")
+	}
+	let laws = if rows.Len() == 0 { "" } else { "\n    " + strings.Join(rows, ",\n    ") + "\n  " }
+		"{\n  \"schema\": 1,\n  \"source\": " + receiptStringJSON(source) +
+		",\n  \"revision\": " + receiptStringJSON(revision) +
+		",\n  \"seed\": " + u64Decimal(seed) +
+		",\n  \"target\": " + receiptStringJSON(target) +
+		",\n  \"laws\": [" + laws + "]\n}\n"
+}
+
+func sortEmittedFiles(files []EmittedFile) []EmittedFile {
+	let mut copy = []EmittedFile{}
+	for f in files {
+		copy = copy.Append(f)
+	}
+	slices.SortFunc(copy, func(a EmittedFile, b EmittedFile) int {
+		if a.Path < b.Path {
+			return -1
+		}
+		if a.Path > b.Path {
+			return 1
+		}
+		0
+	})
+}
+
+// EmittedDigest computes a deterministic content digest over emitted module files.
+func EmittedDigest(files []EmittedFile) string {
+	let sorted = sortEmittedFiles(files)
+	let mut parts = []string{}
+	for f in sorted {
+		parts = parts.Append(f.Path)
+		parts = parts.Append(f.Content)
+	}
+	cachekey.Framed(parts)
+}
+
+func isGoKeyword(name string) bool {
+	let kws = []string{
+		"break", "case", "chan", "const", "continue",
+		"default", "defer", "else", "fallthrough", "for",
+		"func", "go", "goto", "if", "import",
+		"interface", "map", "package", "range", "return",
+		"select", "struct", "switch", "type", "var",
+	}
+	for k in kws {
+		if name == k {
+			return true
+		}
+	}
+	false
+}
+
+func isIdentStartByte(b byte) bool {
+	(b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_'
+}
+
+func isIdentBodyByte(b byte) bool {
+	isIdentStartByte(b) || (b >= '0' && b <= '9')
+}
+
+// ValidateLibPackageName reports whether name is a valid non-main Go identifier for ergo build --lib.
+func ValidateLibPackageName(name string) bool {
+	if name == "" || name == "main" || name == "_" || isGoKeyword(name) {
+		return false
+	}
+	if !isIdentStartByte(name[0]) {
+		return false
+	}
+	for i in 1..name.Len() {
+		if !isIdentBodyByte(name[i]) {
+			return false
+		}
+	}
+	true
+}
+
+// ReplayCommandValid: replay commands always begin with `ergo test`, carry the source and flag, and encode non-zero seeds.
+law ReplayCommandValid(isLaw bool, seed uint64) {
+	let cmd = FormatReplayCommand("pkg/store.ergo", "Store.Preserved", isLaw, seed)
+	let hasFlag = if isLaw { strings.Contains(cmd, " --law ") } else { strings.Contains(cmd, " --run ") }
+	let hasSeed = if seed > uint64(0) { strings.Contains(cmd, " --seed "+u64Decimal(seed)) } else { !strings.Contains(cmd, "--seed") }
+	strings.HasPrefix(cmd, "ergo test ") && strings.Contains(cmd, "pkg/store.ergo") && hasFlag && hasSeed
+}
+
+// ValidateLibPackageNameRejectsInvalid: empty, `main`, keywords, digits-first, and hyphenated library names are rejected.
+law ValidateLibPackageNameRejectsInvalid(idx uint32) {
+	let bad = []string{"", "main", "_", "1pkg", "bad-name", "func", "type", "package", "go"}
+	let b = bad[int(idx%uint32(bad.Len()))]
+	!ValidateLibPackageName(b) && ValidateLibPackageName("valid_pkg_1")
+}
+
+test HarnessDispatchLibraryAndReplay {
+	assert FormatReplayLine("a.ergo", "MyLaw", true, uint64(7)) == "\treplay: ergo test a.ergo --law MyLaw --seed 7"
+	assert FormatReplayCommand("sub dir/a.ergo", "MyTest", false, uint64(0)) == "ergo test \"sub dir/a.ergo\" --run MyTest"
+}

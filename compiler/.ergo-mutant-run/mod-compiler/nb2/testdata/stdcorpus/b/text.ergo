@@ -1,0 +1,117 @@
+// text: std/text's spans and display widths: Locate, In/Whole/Width/Cut/
+// Get/Sub/Equal/Find at and past the edges, Fields and Collect/Spans, and
+// Cells, Pad, Truncate, Wrap and Columns over ASCII, wide, emoji and styled text.
+import option
+import strconv
+import strings
+import text
+
+func vis(s string) string {
+	let mut out = ""
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c == '\n' {
+			out = out + "\\n"
+		} else if c < ' ' || c == 0x7f {
+			out = out + "\\x" + strconv.Itoa(int(c))
+		} else {
+			out = out + strings.Slice(s, i, i+1)
+		}
+	}
+	out
+}
+
+func spanText(sp text.Span) string { "\(sp.Start):\(sp.End):\(text.Width(sp))" }
+
+func optSpan(o option.Option[text.Span]) string {
+	match o {
+	case option.Some as s:
+		"some:" + spanText(s.Value)
+	case option.None:
+		"none"
+	}
+}
+
+func optText(o option.Option[string]) string {
+	match o {
+	case option.Some as s:
+		"some:" + vis(s.Value)
+	case option.None:
+		"none"
+	}
+}
+
+func spanCases(src string) string {
+	let whole = text.Whole(src)
+	let some = text.Span{Start: 2, End: 5}
+	let none = text.Span{Start: 2, End: 9}
+	let empty = text.Span{Start: 0, End: 0}
+	let mut out = "w:\(text.In(src, whole)):\(spanText(whole)):\(vis(text.Cut(src, whole)))"
+	out = out + "|s:\(text.In(src, some)):\(vis(text.Cut(src, some))):\(text.Equal(src, some, vis(text.Cut(src, some))))"
+	out = out + "|n:\(text.In(src, none)):\(optText(text.Get(src, none)))"
+	out = out + "|e:\(text.In(src, empty)):[\(text.Cut(src, empty))]:\(optText(text.Get(src, empty)))"
+	out = out + "|sub:" + optSpan(text.Sub(src, whole, 1, 3)) + "," + optSpan(text.Sub(src, whole, 3, 1)) + "," + optSpan(text.Sub(src, whole, -1, 2)) + "," + optSpan(text.Sub(src, whole, 0, 9))
+	out = out + "|find:" + optSpan(text.Find(src, whole, "cd")) + "," + optSpan(text.Find(src, whole, "zz")) + "," + optSpan(text.Find(src, whole, "")) + "," + optSpan(text.Find(src, some, "\n"))
+	out + "|eq:\(text.Equal(src, whole, "ab\ncd\nef")):\(text.Equal(src, some, "\ncd")):\(text.Equal(src, some, "\n"))"
+}
+
+func fieldsText(src string) string {
+	let spans = text.Fields(src)
+	let mut out = "\(spans.Len())"
+	for sp in spans {
+		out = out + ":[" + vis(text.Cut(src, sp)) + ":" + spanText(sp) + "]"
+	}
+	out
+}
+
+func collectText(src string, at []text.Span) string {
+	match text.Collect(src, at) {
+	case option.Some as d:
+		let mut out = "\(text.Source(d.Value).Len()):\(text.Count(d.Value))"
+		for i in 0..text.Count(d.Value) {
+			out = out + ":[" + vis(text.At(d.Value, i)) + ":" + spanText(text.SpanAt(d.Value, i)) + "]"
+		}
+		out
+	case option.None:
+		"none"
+	}
+}
+
+func wrapText(s string, w int) string {
+	let mut out = "\(text.Cells(s))@\(w)"
+	for line in text.Wrap(s, w) {
+		out = out + "|[" + vis(line) + ":" + "\(text.Cells(line))" + "]"
+	}
+	out
+}
+
+func Main(argc int) string {
+	let src = "ab\ncd\nef"
+	let mut out = "L:"
+	for i in 0..src.Len()+1 {
+		let m = text.Locate(src, i, "why")
+		out = out + "\(m.Offset):\(m.Line):\(m.Col):\(m.Reason)/"
+	}
+	out = out + "\nS:" + spanCases(src) + "\n"
+	let texts = []string{"", " ", "\t\r\n", "  a  b\tc ", " a\u00a0b ", "one", "\u00a0"}
+	for s in texts {
+		out = out + "F:" + vis(s) + ":" + fieldsText(s) + "\n"
+	}
+	out = out + "C:" + collectText(src, []text.Span{text.Span{Start: 0, End: 2}, text.Span{Start: 3, End: 5}}) + ":" + collectText(src, []text.Span{text.Span{Start: 0, End: 2}, text.Span{Start: 7, End: 8}}) + ":" + collectText(src, []text.Span{}) + "\n"
+	let cells = []string{"", "abc", "a\tb", "\u65e5\u672c", "e\u0301", "\u00e9", "\U0001F600", "\U0001F468\u200d\U0001F469\u200d\U0001F467", "\U0001F1FA\U0001F1F8", "#\ufe0f\u20e3", "\x1b[31mred\x1b[0m", "\u200b", "\n", "\uff76", "\u0436", "\uac00"}
+	for s in cells {
+		out = out + "W:" + vis(s) + ":\(text.Cells(s))\n"
+	}
+	out = out + "P:" + "[" + vis(text.Pad("", 3)) + "][" + vis(text.Pad("abc", 2)) + "][" + vis(text.Pad("ab", 2)) + "][" + vis(text.Pad("\x1b[31mab\x1b[0m", 4)) + "]\n"
+	out = out + "T:" + vis(text.Truncate("hello world", 8, "\u2026")) + "|" + vis(text.Truncate("hello", 5, "\u2026")) + "|" + vis(text.Truncate("hello", 0, "\u2026")) + "|" + vis(text.Truncate("abc", 1, "..")) + "|" + vis(text.Truncate("\u65e5\u672c\u8a9e", 5, "\u2026")) + "\n"
+	let wraps = []string{"the quick brown fox jumps over the lazy dog", "a  b", "", "aa\n\nbb", "abcdefghij", "\u65e5\u672c"}
+	for s in wraps {
+		out = out + "R:" + wrapText(s, 10) + "\n"
+	}
+	out = out + "R2:" + wrapText("\u65e5\u672c", 1) + wrapText("abc def", 0) + "\n"
+	let rows = [][]string{[]string{"a", "bbb", "c"}, []string{"aaaa", "b", ""}, []string{"x"}, []string{"\u65e5\u672c", "z"}}
+	for line in text.Columns(rows, "|") {
+		out = out + "X:[" + line + ":" + "\(text.Cells(line))" + "]\n"
+	}
+	"\(argc):" + out
+}

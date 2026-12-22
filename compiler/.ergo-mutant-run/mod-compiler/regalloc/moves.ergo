@@ -1,0 +1,89 @@
+// Parallel moves: the copies a function's entry (parameters from their
+// arrival registers into their slots' registers) or a call needs, all
+// reading the registers as they were before any of them.
+
+// Move copies register Src into register Dst.
+type Move {
+	Dst uint8,
+	Src uint8,
+}
+
+func readBy(moves []Move, r uint8) bool {
+	for m in moves {
+		if m.Src == r {
+			return true
+		}
+	}
+	false
+}
+
+// Sequence orders the parallel moves (each Dst at most once) as moves one
+// after another that give each Dst its Src's old value; a cycle goes
+// through scratch, which no move names. A move of a register to itself is
+// dropped.
+func Sequence(moves []Move, scratch uint8) []Move {
+	let mut pending = []Move{}
+	for m in moves {
+		if m.Dst != m.Src {
+			pending = pending.Append(m)
+		}
+	}
+	let mut out = []Move{}
+	for pending.Len() > 0 {
+		let mut pick = -1
+		for i, m in pending {
+			if pick < 0 && !readBy(pending, m.Dst) {
+				pick = i
+			}
+		}
+		if pick < 0 {
+			let d = pending[0].Dst
+			out = out.Append(Move{Dst: scratch, Src: d})
+			let mut next = []Move{}
+			for m in pending {
+				next = next.Append(if m.Src == d { Move{Dst: m.Dst, Src: scratch} } else { m })
+			}
+			pending = next
+			pick = 0
+		}
+		out = out.Append(pending[pick])
+		pending = pending[0:pick].Concat(pending[pick+1 : pending.Len()])
+	}
+	out
+}
+
+// SequenceIsParallel: for drawn parallel moves over eight registers,
+// cycles and fan-outs included, running the sequence one move at a time
+// leaves every register as the parallel move does, the scratch aside.
+law SequenceIsParallel(codes []int) {
+	let scratch = uint8(9)
+	let mut moves = []Move{}
+	let mut taken = []bool{false}.Repeat(8)
+	for c0 in codes {
+		let c = if c0 < 0 { -(c0 % 1000000) } else { c0 % 1000000 }
+		let d = c % 8
+		if !taken[d] {
+			taken[d] = true
+			moves = moves.Append(Move{Dst: uint8(d), Src: uint8((c / 8) % 8)})
+		}
+	}
+	let mut want = []int{}
+	for r in 0..10 {
+		want = want.Append(100 + r)
+	}
+	for m in moves {
+		want[int(m.Dst)] = 100 + int(m.Src)
+	}
+	let mut got = []int{}
+	for r in 0..10 {
+		got = got.Append(100 + r)
+	}
+	for m in Sequence(moves, scratch) {
+		got[int(m.Dst)] = got[int(m.Src)]
+	}
+	let mut ok = true
+	for r in 0..9 {
+		ok = ok && got[r] == want[r]
+	}
+	ok
+}

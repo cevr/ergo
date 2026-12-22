@@ -1,0 +1,390 @@
+// One file per rule (see prose.ergo): this file is the comments-name-
+// ledger-rows rule, the Ergo twin of internal/residue's
+// TestCommentsNameLedgerRows core (mutant_names.go): every kebab-case
+// mutant name (or prefix* wildcard) a test comment names in a sentence
+// that says mutant or mutants is a row of some package's mutant
+// ledger, or an exact path<TAB>name row of testdata/mutant-names-
+// allow.txt, and an allowlist row that names no unknown mutant is
+// stale. Each run of // lines is read as one text, so a sentence
+// wrapped across lines is read whole; a name holds a lowercase letter,
+// so a numeric range is none. std/regex exposes no string matcher, so
+// Go's mutantWord and mutantShape patterns are matched by hand over
+// each comment run, leftmost and non-overlapping as Go's regexp
+// matches them.
+//
+// The Go rule stays the reference until the hygiene command wires this
+// function (a later unit).
+
+import option
+import rand
+import slices
+import strconv
+import strings
+
+// MutantNameRef is one mutant name a comment gives, at the first line
+// of the comment run it sits in.
+type MutantNameRef {
+	Name string,
+	Line int,
+}
+
+// CommentMutantNames is Go's commentMutantNames: each run of // lines
+// is one text, so a sentence wrapped across lines is read whole. After
+// a word mutant or mutants (any case) and up to a dot or a semicolon
+// every word is scanned for Go's mutantShape names; a name that has no
+// lowercase ASCII letter is ignored, and a trailing * is part of it.
+func CommentMutantNames(src string) []MutantNameRef {
+	let mut out = []MutantNameRef{}
+	let mut group = []string{}
+	let mut start = 0
+	for i, line in strings.Split(src, "\n") {
+		let trimmed = strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "//") {
+			if group.Len() > 0 {
+				out = mutantNamesFromGroup(strings.Join(group, " "), start, out)
+				group = []string{}
+			}
+			continue
+		}
+		if group.Len() == 0 {
+			start = i + 1
+		}
+		group = group.Append(trimmed[2:])
+	}
+	if group.Len() > 0 {
+		out = mutantNamesFromGroup(strings.Join(group, " "), start, out)
+	}
+	out
+}
+
+// mutantNamesFromGroup scans one joined comment run for mutant names,
+// appending each at the run's first line.
+func mutantNamesFromGroup(text string, start int, out []MutantNameRef) []MutantNameRef {
+	let mut result = out
+	for m in mutantWordMatches(text) {
+		for word in strings.Fields(text[m.start:m.end]) {
+			for name in mutantShapeNames(word) {
+				if mutantNameHasLetter(name) {
+					result = result.Append(MutantNameRef{Name: name, Line: start})
+				}
+			}
+		}
+	}
+	result
+}
+
+// mutantNameHasLetter reports whether name holds a lowercase ASCII
+// letter, so a date or a numeric range is no name.
+func mutantNameHasLetter(name string) bool {
+	for i in 0..name.Len() {
+		if isLowerByte(name[i]) {
+			return true
+		}
+	}
+	false
+}
+
+// mutantWordMatch is one mutantWord match: the byte span of the words
+// after mutant or mutants, up to a dot or a semicolon.
+type mutantWordMatch {
+	start int,
+	end   int,
+}
+
+// mutantWordMatches is Go's (?i)\bmutants?\b([^.;]*) found leftmost
+// and non-overlapping.
+func mutantWordMatches(text string) []mutantWordMatch {
+	let mut out = []mutantWordMatch{}
+	let n = text.Len()
+	let mut i = 0
+	for i < n {
+		let k = mutantKeyAt(text, i)
+		if k == 0 {
+			i += 1
+			continue
+		}
+		let start = i + k
+		let mut end = start
+		for end < n && text[end] != byte('.') && text[end] != byte(';') {
+			end += 1
+		}
+		out = out.Append(mutantWordMatch{start: start, end: end})
+		i = end
+	}
+	out
+}
+
+// mutantKeyAt is the length of Go's \bmutants?\b at i in text: 6 for
+// mutant, 7 for mutants, or 0 when the pattern does not match there.
+func mutantKeyAt(text string, i int) int {
+	let n = text.Len()
+	if i+6 > n || (i > 0 && isWordByte(text[i-1])) {
+		return 0
+	}
+	if lowerByte(text[i]) != byte('m') || lowerByte(text[i+1]) != byte('u') ||
+		lowerByte(text[i+2]) != byte('t') || lowerByte(text[i+3]) != byte('a') ||
+		lowerByte(text[i+4]) != byte('n') || lowerByte(text[i+5]) != byte('t') {
+		return 0
+	}
+	if i+6 < n && lowerByte(text[i+6]) == byte('s') {
+		if i+7 < n && isWordByte(text[i+7]) {
+			return 0
+		}
+		return 7
+	}
+	if i+6 < n && isWordByte(text[i+6]) {
+		return 0
+	}
+	6
+}
+
+// mutantShapeNames is Go's mutantShape found leftmost and
+// non-overlapping in " " + word + " ", answering each captured name.
+func mutantShapeNames(word string) []string {
+	let s = " " + word + " "
+	let n = s.Len()
+	let mut out = []string{}
+	let mut pos = 0
+	for pos < n {
+		let mut p = pos
+		let mut found = false
+		for p < n && !found {
+			let mut name = ""
+			let mut end = -1
+			if p == 0 {
+				let (zeroName, zeroEnd) = mutantShapeToken(s, 0)
+				if zeroName != "" {
+					name = zeroName
+					end = zeroEnd
+				}
+			}
+			if name == "" && isMutantLeadDelim(s[p]) {
+				let (delimName, delimEnd) = mutantShapeToken(s, p+1)
+				if delimName != "" {
+					name = delimName
+					end = delimEnd
+				}
+			}
+			if name != "" {
+				out = out.Append(name)
+				pos = end
+				found = true
+			} else {
+				p += 1
+			}
+		}
+		if !found {
+			break
+		}
+	}
+	out
+}
+
+// mutantShapeToken is Go's mutantShape match at token position t: its
+// [a-z0-9]+(?:-[a-z0-9]+)+\*? token followed by the pattern's trailing
+// end or delimiter. It answers the name and the index after the whole
+// match, or ("", -1) when there is no match.
+func mutantShapeToken(s string, t int) (string, int) {
+	let n = s.Len()
+	if t >= n || !isMutantShapeByte(s[t]) {
+		return ("", -1)
+	}
+	let mut e = t
+	for e < n && isMutantShapeByte(s[e]) {
+		e += 1
+	}
+	let mut segments = 0
+	for e < n && s[e] == byte('-') && e+1 < n && isMutantShapeByte(s[e+1]) {
+		e += 1
+		for e < n && isMutantShapeByte(s[e]) {
+			e += 1
+		}
+		segments += 1
+	}
+	if segments == 0 {
+		return ("", -1)
+	}
+	let mut tokenEnd = e
+	if tokenEnd < n && s[tokenEnd] == byte('*') {
+		tokenEnd += 1
+	}
+	if tokenEnd == n {
+		return (s[t:tokenEnd], tokenEnd)
+	}
+	if isMutantTrailDelim(s[tokenEnd]) {
+		return (s[t:tokenEnd], tokenEnd + 1)
+	}
+	("", -1)
+}
+
+// isMutantShapeByte is the token class [a-z0-9].
+func isMutantShapeByte(c byte) bool {
+	isLowerByte(c) || isDigitByte(c)
+}
+
+// isMutantLeadDelim is Go's leading delimiter class \s ( , ( ) backtick quote.
+func isMutantLeadDelim(c byte) bool {
+	isSpaceByte(c) || c == byte(40) || c == byte(44) || c == byte(96) || c == byte(39) || c == byte(34)
+}
+
+// isMutantTrailDelim is Go's trailing delimiter class \s , ) : backtick quote.
+func isMutantTrailDelim(c byte) bool {
+	isSpaceByte(c) || c == byte(44) || c == byte(41) || c == byte(58) || c == byte(96) || c == byte(39) || c == byte(34)
+}
+
+// MutantNameFindings is Go's TestCommentsNameLedgerRows judgment over
+// the test files' (path, text) pairs, the ledger row names, and the
+// allowlist's text and path. Each comment mutant name is a row, or a
+// prefix when it ends in *, or an exact path<TAB>name allowlist row;
+// otherwise it is named in Go's words. Every allowlist row not used
+// by a finding is stale and named after the unknown names, in file
+// order; a malformed allowlist row (no tab) is named in Go's read
+// words and skipped. The Go rule stops on a malformed row; this pure
+// core reports it and goes on.
+func MutantNameFindings(files [](string, string), ledgerRows Map[string, bool], allowText string, allowPath string) []string {
+	let mut allowed = Map[string, bool]{}
+	let mut order = []string{}
+	let mut out = []string{}
+	for _, line in strings.Split(allowText, "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if !strings.Contains(line, "\t") {
+			out = out.Append("\(allowPath): row \(strconv.Quote(line)) is not path<TAB>name")
+			continue
+		}
+		if allowed.Get(line) == option.None {
+			order = order.Append(line)
+		}
+		allowed[line] = true
+	}
+	let mut used = Map[string, bool]{}
+	for i in 0..files.Len() {
+		let (path, text) = files[i]
+		for ref in CommentMutantNames(text) {
+			if mutantNameIsLedgerRow(ref.Name, ledgerRows) {
+				continue
+			}
+			let key = path + "\t" + ref.Name
+			if allowed.Get(key) != option.None {
+				used[key] = true
+				continue
+			}
+			out = out.Append("\(path):\(ref.Line): the comment names mutant \(ref.Name), which no testdata/mutants.json has; name the ledger row, add it, or drop the claim")
+		}
+	}
+	for row in order {
+		if used.Get(row) == option.None {
+			out = out.Append("\(allowPath): the row \(strconv.Quote(row)) names no unknown mutant now; remove it")
+		}
+	}
+	out
+}
+
+// mutantNameIsLedgerRow is Go's isLedgerRow: name is a row, or, ending
+// in *, the prefix of one.
+func mutantNameIsLedgerRow(name string, rows Map[string, bool]) bool {
+	if strings.HasSuffix(name, "*") {
+		let prefix = name[0 : name.Len()-1]
+		for row, present in rows {
+			if present && strings.HasPrefix(row, prefix) {
+				return true
+			}
+		}
+		return false
+	}
+	match rows.Get(name) {
+	case option.Some{Value: present}:
+		return present
+	case option.None:
+		return false
+	}
+}
+
+// mutantNamesSeededCase plants one comment file -- a wrapped comment
+// naming a ledger row, a wildcard prefix, a date, a drawn unknown
+// mutant (allowlisted or not), and a drawn stale allowlist row -- and
+// returns the files, the ledger rows, the allowlist text, its path and
+// the findings the planting itself knows.
+func mutantNamesSeededCase(seed uint64) ([](string, string), Map[string, bool], string, string, []string) {
+	let r = rand.Seeded(seed)
+	let k = r.IntN(1000)
+	let path = "pkg/planted_\(k)_test.go"
+	let allowPath = "testdata/mutant-names-allow.txt"
+	let row1 = "hygiene-\(k)-alpha"
+	let row2 = "hygiene-\(k)-beta"
+	let ghost = "hygiene-\(k)-ghost"
+	let mut rows = Map[string, bool]{}
+	rows[row1] = true
+	rows[row2] = true
+	let mut lines = []string{}
+	let mut want = []string{}
+	let mut allowLines = []string{}
+	lines = lines.Append("// kills mutant")
+	lines = lines.Append("// \(row1)")
+	lines = lines.Append("")
+	lines = lines.Append("// mutant hygiene-\(k)*")
+	lines = lines.Append("")
+	let unknownLine = lines.Len() + 1
+	let allowUnknown = r.IntN(2) == 0
+	if allowUnknown {
+		allowLines = allowLines.Append(path + "\t" + ghost)
+	}
+	lines = lines.Append("// mutant 2026-12-\(k) and \(ghost)")
+	lines = lines.Append("")
+	if !allowUnknown {
+		want = want.Append("\(path):\(unknownLine): the comment names mutant \(ghost), which no testdata/mutants.json has; name the ledger row, add it, or drop the claim")
+	}
+	if r.IntN(2) == 0 {
+		let staleRow = path + "\t" + "hygiene-\(k)-stale"
+		allowLines = allowLines.Append(staleRow)
+		want = want.Append("\(allowPath): the row \(strconv.Quote(staleRow)) names no unknown mutant now; remove it")
+	}
+	([](string, string){(path, strings.Join(lines, "\n"))}, rows, strings.Join(allowLines, "\n"), allowPath, want)
+}
+
+// TestCommentsNameLedgerRowsLaw: a wrapped comment names its mutants
+// at the group's first line, plural mutants and delimiters match, a
+// numeric range holds no name, code lines break a comment run, a
+// wildcard prefix matches a ledger row while one naming none is
+// flagged, an allowlisted unknown name is silent, an unused allowlist
+// row is stale in Go's words, a malformed allowlist row is named, and
+// the seeded cases plant one of each drawn form. These rows kill the
+// mutants the ledger names: ignoring the trailing * prefix flags a
+// wildcard that names a row, and keeping a stale allowlist row drops
+// its finding.
+law TestCommentsNameLedgerRowsLaw(seed uint64) {
+	let src = "// fixes mutant\n// alpha-beta-one, MUTANTS gamma-two*; ignored-delta\nlet x = 1 // mutant epsilon-zeta\n// mutant 2026-12-14 and (eta-theta)\n// tail\n"
+	let refsOK = slices.Equal(CommentMutantNames(src), []MutantNameRef{
+		MutantNameRef{Name: "alpha-beta-one", Line: 1},
+		MutantNameRef{Name: "gamma-two*", Line: 1},
+		MutantNameRef{Name: "eta-theta", Line: 4},
+	})
+	let pluralOK = slices.Equal(CommentMutantNames("// Mutants delta-foo\n"), []MutantNameRef{
+		MutantNameRef{Name: "delta-foo", Line: 1},
+	})
+	let allowPath = "testdata/mutant-names-allow.txt"
+	let mut rows = Map[string, bool]{}
+	rows["hygiene-alpha-one"] = true
+	rows["hygiene-beta-two"] = true
+	let wildOK = slices.Equal(MutantNameFindings([](string, string){("pkg/a_test.go", "// kills mutant hygiene-alpha-one and hygiene-alpha*\n")}, rows, "", allowPath), []string{})
+	let unknownWant = []string{"pkg/b_test.go:3: the comment names mutant hygiene-ghost-three, which no testdata/mutants.json has; name the ledger row, add it, or drop the claim"}
+	let unknownOK = slices.Equal(MutantNameFindings([](string, string){("pkg/b_test.go", "// clean mutant hygiene-alpha-one\nlet ok = true\n// names mutant hygiene-ghost-three\n")}, rows, "", allowPath), unknownWant)
+	let missWant = []string{"pkg/c_test.go:1: the comment names mutant hygiene-gamma*, which no testdata/mutants.json has; name the ledger row, add it, or drop the claim"}
+	let missOK = slices.Equal(MutantNameFindings([](string, string){("pkg/c_test.go", "// mutant hygiene-gamma*\n")}, rows, "", allowPath), missWant)
+	let allowText = "pkg/d_test.go\thygiene-ghost-four\n"
+	let allowOK = slices.Equal(MutantNameFindings([](string, string){("pkg/d_test.go", "// mutant hygiene-ghost-four\n")}, rows, allowText, allowPath), []string{})
+	let staleRow = "pkg/d_test.go\thygiene-ghost-four"
+	let staleWant = []string{"\(allowPath): the row \(strconv.Quote(staleRow)) names no unknown mutant now; remove it"}
+	let staleOK = slices.Equal(MutantNameFindings([](string, string){("pkg/d_test.go", "// clean mutant hygiene-alpha-one\n")}, rows, allowText, allowPath), staleWant)
+	let dupRow = "pkg/e_test.go\thygiene-ghost-five"
+	let dupText = dupRow + "\n" + dupRow + "\n"
+	let dupWant = []string{"\(allowPath): the row \(strconv.Quote(dupRow)) names no unknown mutant now; remove it"}
+	let dupOK = slices.Equal(MutantNameFindings([](string, string){}, rows, dupText, allowPath), dupWant)
+	let badText = "not-a-row\n"
+	let badWant = []string{"\(allowPath): row \(strconv.Quote(badText[0 : badText.Len()-1])) is not path<TAB>name"}
+	let badOK = slices.Equal(MutantNameFindings([](string, string){}, rows, badText, allowPath), badWant)
+	let (seededFiles, seededRows, seededAllow, seededAllowPath, seededWant) = mutantNamesSeededCase(seed)
+	let seededOK = slices.Equal(MutantNameFindings(seededFiles, seededRows, seededAllow, seededAllowPath), seededWant)
+	refsOK && pluralOK && wildOK && unknownOK && missOK && allowOK && staleOK && dupOK && badOK && seededOK
+}

@@ -1,0 +1,46 @@
+// concatlinear is an oracle program for the counted tier's concat and
+// AppendBytes (NB2-SEQ-LINEAR): a 512-byte block appended argc*64 times
+// onto one buffer (small: the interpreters copy on every append), which
+// appends in place natively while the buffer is unique, and
+// the reference-count edges of that path: the left operand kept and read
+// after the concat (shared), the right operand the left itself, an empty
+// right, and elements that are counted (strings). It prints only lengths
+// and sums, true under any growth policy.
+
+func sum(xs []byte) int {
+	let mut s = 0
+	for i, x in xs {
+		s = s + int(x)*(i%7+1)
+	}
+	s
+}
+
+func Main(argc int) string {
+	let mut block = []byte{}
+	for i in 0..512 {
+		block = block.Append(byte(i % 251))
+	}
+	let mut buf = []byte{}
+	for i in 0..argc*64 {
+		if i%2 == 0 {
+			buf = buf.AppendBytes(block)
+		} else {
+			buf = buf.Concat(block)
+		}
+	}
+	let kept = buf
+	let grown = buf.Concat(block[0:10])
+	let twice = kept.Concat(kept[0:5])
+	let same = grown.Concat([]byte{})
+	let mut self = []byte{1, 2, 3}
+	self = self.Concat(self)
+	self = self.Concat(self)
+	let mut names = []string{"a"}
+	for i in 0..200 {
+		names = names.Concat([]string{"n\(i)"})
+	}
+	let old = names
+	names = names.Concat([]string{"last"})
+	let more = old.Concat(old[0:2])
+	"\(buf.Len()) \(sum(buf[0:9000])) \(kept.Len()) \(grown.Len()) \(sum(grown[grown.Len()-20 : grown.Len()])) \(twice.Len()) \(sum(twice[twice.Len()-8 : twice.Len()])) \(same.Len()) \(sum(self)) \(self.Len()) \(names.Len()) \(old.Len()) \(old[200]) \(names[201]) \(more.Len()) \(more[202])"
+}

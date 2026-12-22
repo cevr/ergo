@@ -1,0 +1,63 @@
+// kv: std/kv over std/kv/memory. Text under keys: a put, its get, the last
+// put of a key wins, a delete is whether the key held a value, Scan under
+// a prefix yields the entries by key in byte order with an early stop, and
+// the typed view kv.Of keeps a record's JSON: it round trips, a key with
+// no value is None, a delete removes it, and a text that is not the
+// record's JSON is Malformed. No file and no clock. The Go route is the
+// oracle.
+
+import kv
+import kv/memory
+import option
+
+// put is s's answer to a put.
+func put(s kv.Store, key string, value string) string {
+	s.Put(key, value) catch { case kv.Failed as f: return "failed \(f.Reason)" }
+	"ok"
+}
+
+// get is key's value or "none".
+func get(s kv.Store, key string) string {
+	let held = s.Get(key) catch { case kv.Failed as f: return "failed \(f.Reason)" }
+	match held {
+	case option.Some[string] as v:
+		v.Value
+	case option.None:
+		"none"
+	}
+}
+
+// del is a delete: whether key held a value.
+func del(s kv.Store, key string) string {
+	let had = s.Delete(key) catch { case kv.Failed as f: return "failed \(f.Reason)" }
+	if had { "yes" } else { "no" }
+}
+
+// scan is prefix's entries by key, the first n of them when n is above
+// zero.
+func scan(s kv.Store, prefix string, n int) string {
+	let seq = s.Scan(prefix) catch { case kv.Failed as f: return "failed \(f.Reason)" }
+	let mut out = ""
+	let mut seen = 0
+	for e in seq {
+		seen = seen + 1
+		out = out + "\(e.Key)=\(e.Value);"
+		if n > 0 && seen >= n {
+			break
+		}
+	}
+	out
+}
+
+func Main(argc int) string {
+	let store = memory.New()
+	let bpre = "b/"
+	let none = ""
+	let cpre = "c"
+	let mut out = "put " + put(store, "b/2", "two") + put(store, "a", "one") + put(store, "b/1", "uno") + put(store, "b/10", "ten")
+	out = out + " get " + get(store, "a") + "/" + get(store, "b/2") + "/" + get(store, "zz")
+	out = out + " over " + put(store, "a", "again") + get(store, "a")
+	out = out + " del " + del(store, "a") + del(store, "a") + get(store, "a") + "\n"
+	out = out + "scan " + scan(store, bpre, 0) + " \(scan(store, bpre, 2)) \(scan(store, none, 0)) \(scan(store, cpre, 0))\n"
+	out + "scan2 \(scan(store, none, 0))\n"
+}

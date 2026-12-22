@@ -1,0 +1,3 @@
+test Good {
+	assert 1 == 1
+}

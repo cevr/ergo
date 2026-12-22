@@ -1,0 +1,20 @@
+// clink: an extern c call into a library other than libc, named by a link
+// c line of the program's own ergo.mod ("link c m shared libm.so.6").
+// The native build reads the root module's link c lines and hands them to
+// the hosted link, which names libm.so.6 in the executable's DT_NEEDED; the
+// loader maps it and resolves hypot. It is built and run because no law can
+// watch the loader resolve a symbol: the backend's law
+// ARootModulesLinkLinesReachTheHostedPlan sees the plan and the image, not
+// the load. Standard output is "5".
+
+import io
+
+// ergo:wait none (vouched: hypot reads its two arguments and nothing else)
+extern c m.hypot func cHypot(x float64, y float64) float64 needs c.Foreign
+
+func main() needs Ambient | c.Foreign {
+	let h = cHypot(3.0, 4.0)
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("\(int(h))\n")
+	}
+}

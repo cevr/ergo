@@ -1,0 +1,28 @@
+// Package hypot is the evidence that a law's image links a library the
+// root module names by a link c line (../ergo.mod: "link c m shared
+// libm.so.6"): Hyp's law OnAnAxis runs for CHyp, whose operation calls
+// libm's hypot through extern c, on the compiled tier, whose image the
+// hosted plan links with libm.so.6 as ergo build links a program.
+
+// ergo:wait none (vouched: hypot reads its two arguments and nothing else)
+extern c m.hypot func cHypot(x float64, y float64) float64 needs c.Foreign
+
+// Hyp is the length of a vector. Its one law: on an axis the length is
+// the coordinate's absolute value, and the 3-4-5 triangle's is 5.
+type Hyp {
+	Of(x float64, y float64) float64,
+
+	law OnAnAxis(x int8) {
+		let a = float64(int(x))
+		let want = if x < int8(0) { -a } else { a }
+		Of(a, 0.0) == want && Of(0.0, a) == want && Of(3.0, 4.0) == 5.0
+	},
+}
+
+// CHyp is Hyp answered by the C library's math.
+type CHyp {} implements Hyp
+
+// Of calls libm's hypot.
+func Of(_ CHyp, x float64, y float64) float64 needs c.Foreign {
+	cHypot(x, y)
+}

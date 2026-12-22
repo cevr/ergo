@@ -1,0 +1,13 @@
+import fs
+
+// gitTreeOfMemory is a GitTreeFS over a tree held in memory, built with no
+// git process: a folder, a file and a link to it.
+func gitTreeOfMemory() GitTreeFS {
+	let raw = "100644 blob h1\tapp/main.ergo\x00120000 blob hlink\tapp/link.ergo\x00"
+	let blobs = Map[string, string]{"app/main.ergo": "func main() {}\n", "app/link.ergo": "main.ergo"}
+	let (gt, _) = NewGitTreeFromMemory("/repo", "HEAD", raw, blobs)
+	gt
+}
+
+// The context fs.Files's laws run under at GitTreeFS.
+let overMemoryTree = context { fs.Files: gitTreeOfMemory() }

@@ -1,0 +1,177 @@
+{
+  "about": "Pure-Ergo toolchain patching, shared IR cache keying, eviction, and sumdb verification guards.",
+  "mutants": [
+    {
+      "name": "selfhost-toolchain-apply-no-offset",
+      "origin": "selfhost-toolchain-runtime",
+      "file": "compiler/toolchain/patch.ergo",
+      "decl": "findHunkAt",
+      "from": "\tfor d in 0..(lines.Len() + 1) {",
+      "to": "\tfor d in 0..1 {",
+      "rule": "Unified diff application must search nearest offset lines when target lines moved.",
+      "killers": ["compiler/toolchain:TestApplyPatchMovedAndRejectedHunks"],
+      "anchor": {
+        "tests": ["compiler/toolchain:TestApplyPatchMovedAndRejectedHunks"]
+      }
+    },
+    {
+      "name": "selfhost-toolchain-sumdb-root-unchecked",
+      "origin": "selfhost-toolchain-runtime",
+      "file": "compiler/toolchain/sumdb.ergo",
+      "decl": "ProveRecord",
+      "from": "\tif !bytesEq(root, t.Root) {",
+      "to": "\tif root.Len() != t.Root.Len() {",
+      "rule": "SumDB Merkle verification must refuse tile proofs that reconstruct a different tree root.",
+      "killers": ["compiler/toolchain:TestSumDBVerifyNoteAndProveRecord"],
+      "anchor": {
+        "tests": ["compiler/toolchain:TestSumDBVerifyNoteAndProveRecord"]
+      }
+    },
+    {
+      "name": "selfhost-toolchain-sumdb-verify-unheeded",
+      "origin": "selfhost-toolchain-runtime",
+      "file": "compiler/toolchain/sumdb.ergo",
+      "decl": "VerifyNote",
+      "from": "\t\t\tif ed25519.Verify(pub, text.Bytes(), sig[4:68]) {",
+      "to": "\t\t\tif ed25519.Verify(pub, text.Bytes(), sig[4:68]) || true {",
+      "rule": "A signed tree head is accepted only when ed25519.Verify says its signature is valid.",
+      "killers": ["compiler/toolchain:TestSumDBVerifyNoteAndProveRecord"],
+      "anchor": {
+        "tests": ["compiler/toolchain:TestSumDBVerifyNoteAndProveRecord"]
+      }
+    },
+    {
+      "name": "selfhost-toolchain-irc-key-drops-unknown-env",
+      "origin": "selfhost-toolchain-runtime",
+      "file": "compiler/toolchain/irc.ergo",
+      "decl": "IRCInputs",
+      "from": "\t\tinputs = inputs.Put(\"env \"+name, value)",
+      "to": "\t\tinputs = inputs.Put(\"env \"+name, value[0:0])",
+      "rule": "Unknown GO*/CGO_* environment variables visible to the build must participate in IRCInputs.",
+      "killers": ["compiler/toolchain:TestIRCInputsManifestEvictAndPinset"],
+      "anchor": {
+        "tests": ["compiler/toolchain:TestIRCInputsManifestEvictAndPinset"]
+      }
+    },
+    {
+      "name": "selfhost-toolchain-mvs-picks-lower",
+      "origin": "modfetch-native-get",
+      "file": "compiler/toolchain/mvs.ergo",
+      "decl": "ResolveMVS",
+      "from": "\t\tif cur == \"\" || CompareSemver(mv.Version, cur) > 0 {",
+      "to": "\t\tif cur == \"\" || CompareSemver(mv.Version, cur) < 0 {",
+      "rule": "MVS selects the maximum required version of every reachable module path, never a lower one.",
+      "killers": ["compiler/toolchain:law:MvsResolutionIsDeterministic"],
+      "anchor": {
+        "tests": ["compiler/toolchain:law:MvsResolutionIsDeterministic"]
+      }
+    },
+    {
+      "name": "selfhost-toolchain-modfetch-skips-dirhash",
+      "origin": "modfetch-native-get",
+      "file": "compiler/toolchain/modfetch.ergo",
+      "decl": "recordNames",
+      "from": "\t\tif fields.Len() >= 3 && fields[0] == mv.Path && fields[1] == mv.Version && fields[2] == h1 {",
+      "to": "\t\tif fields.Len() >= 3 && fields[0] == mv.Path && fields[1] == mv.Version && fields[2] != \"\" {",
+      "rule": "A fetched module zip is stored only when the sumdb record names its own h1: dirhash.",
+      "killers": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"],
+      "anchor": {
+        "tests": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"]
+      }
+    },
+    {
+      "name": "selfhost-toolchain-modfetch-skips-sumdb",
+      "origin": "modfetch-native-get",
+      "file": "compiler/toolchain/modfetch.ergo",
+      "decl": "sumProofHolds",
+      "from": "\tif !signedAndTreeHeld(db, proof) {",
+      "to": "\tif !signedAndTreeHeld(db, proof) && false {",
+      "rule": "A fetched module is stored only after its sumdb note signature and Merkle inclusion proof verify.",
+      "killers": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"],
+      "anchor": {
+        "tests": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"]
+      }
+    },
+    {
+      "name": "selfhost-toolchain-modfetch-zip-prefix",
+      "origin": "modfetch-native-get",
+      "file": "compiler/toolchain/modfetch.ergo",
+      "decl": "PlanModuleZip",
+      "from": "\t\tif !strings.HasPrefix(ent.Path, prefix) {",
+      "to": "\t\tif !strings.HasPrefix(ent.Path, prefix) && false {",
+      "rule": "Every module zip entry is a regular file below <path>@<version>/.",
+      "killers": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"],
+      "anchor": {
+        "tests": ["compiler/toolchain:law:TamperedZipOrNoteLeavesStoreUnchanged"]
+      }
+    },
+    {
+      "name": "toolchain-semver-valid-before-nonversion",
+      "origin": "mvs-total-semver-order",
+      "file": "compiler/toolchain/mvs.ergo",
+      "decl": "CompareSemver",
+      "from": "\t\tif parsesVersion(b) {\n\t\t\treturn 1\n\t\t}",
+      "to": "\t\tif parsesVersion(b) {\n\t\t\treturn -1\n\t\t}",
+      "rule": "A non-version sorts after a valid version, so the pair never ties or reverses.",
+      "killers": [
+        "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+        ]
+      }
+    },
+    {
+      "name": "toolchain-semver-nonversion-text-fallback",
+      "origin": "mvs-total-semver-order",
+      "file": "compiler/toolchain/mvs.ergo",
+      "decl": "CompareSemver",
+      "from": "\t\tif parsesVersion(b) {\n\t\t\treturn 1\n\t\t}\n\t\treturn strings.Compare(a, b)",
+      "to": "\t\treturn strings.Compare(a, b)",
+      "rule": "A non-version is ordered after a version, never by the bytes of the pair.",
+      "killers": [
+        "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+        ]
+      }
+    },
+    {
+      "name": "toolchain-semver-valid-before-nonversion-ties",
+      "origin": "mvs-total-semver-order",
+      "file": "compiler/toolchain/mvs.ergo",
+      "decl": "CompareSemver",
+      "from": "\t\treturn -1",
+      "to": "\t\treturn 0",
+      "rule": "A valid version is less than a non-version, not equal to it.",
+      "killers": [
+        "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+        ]
+      }
+    },
+    {
+      "name": "toolchain-semver-nonversion-parses",
+      "origin": "mvs-total-semver-order",
+      "file": "compiler/toolchain/mvs.ergo",
+      "decl": "parsesVersion",
+      "from": "\t\treturn false",
+      "to": "\t\treturn true",
+      "rule": "A text that semver.Parse rejects is not a version.",
+      "killers": [
+        "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/toolchain:law:CompareSemverIsTotalAndTransitive"
+        ]
+      }
+    }
+  ]
+}

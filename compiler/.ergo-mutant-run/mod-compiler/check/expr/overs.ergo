@@ -1,0 +1,186 @@
+// The checks of a law's over clause (types.md, Laws 17): a law of one
+// parameter whose table is a non-empty slice literal of that parameter's
+// type, declared as a let of this package, and whose source is a plain
+// string that says where the rows come from.
+
+import compiler/check/bind
+import compiler/check/infer
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import strings
+
+// oversCheck checks the over clause of the top-level law f (a member
+// law's is diag's LawClausesUnchecked S108 alone, as its pin is): a
+// sometimes law, a rewrite law, a law of other than one parameter and a
+// law with a pin take no over clause, S108 at the word; the table names
+// a let of this package (an unknown name is the S104 a name gets), whose
+// value is a non-empty slice literal typed as a slice of the parameter's
+// type, as a let's value is; the source is not empty (an interpolated
+// one is the parser's S001). It is whether the law has an over clause.
+func oversCheck(s mut store.Store, k Pkg, t mut Typer, f Fn, p syntax.Parsed, x syntax.LawDecl) bool {
+	if x.Over < 0 {
+		return false
+	}
+	let name = syntax.NodeText(p, x.Name)
+	let word = ExactDiag{File: f.File, Offset: syntax.TokPos(p, x.Over), Length: 4, Code: "S108", Message: ""}
+	if x.Quant >= 0 && syntax.TokText(p, x.Quant) == "sometimes" {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{..word, Message: "a sometimes law takes no over clause: law \(name) holds when one case holds, and an over law holds for every row of its table"})
+		return true
+	}
+	if x.Rewrite || x.Equation {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{..word, Message: "a rewrite law takes no over clause: law \(name) holds for every value of its parameters, not for the rows of a table"})
+		return true
+	}
+	let ops = store.OperandsOf(*s, f.Sig)
+	let n = if ops.Len() >= 3 { ops.Len() - 3 } else { 0 }
+	if n != 1 {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{..word, Message: "an over law takes one parameter, the row: law \(name) takes \(n)"})
+		return true
+	}
+	if x.Pin >= 0 {
+		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: f.File, Offset: syntax.TokPos(p, x.Pin), Length: 3, Code: "S108", Message: "an over law takes no pin: law \(name) runs every row of its table, so the case is a row"})
+	}
+	match dense.Unpack(x.Table) {
+	case option.Some{Value: tb}:
+		oversTable(s, k, t, f, p, name, tb, infer.Unmarked(*s, ops[0]))
+	case option.None:
+	}
+	match dense.Unpack(x.Source) {
+	case option.Some{Value: src}:
+		if syntax.NodeText(p, src).Len() <= 2 {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: f.File, At: src, Code: "S108", Message: "the source of law \(name) is empty: say where its rows come from"})
+		}
+	case option.None:
+	}
+	true
+}
+
+// oversTable checks the table tb of law name, whose parameter is of type
+// v: a let of this package whose value is a non-empty slice literal,
+// typed as []v as a let's value is.
+func oversTable(s mut store.Store, k Pkg, t mut Typer, f Fn, p syntax.Parsed, name string, tb dense.ID[syntax.Node], v dense.ID[store.TKey]) {
+	let tn = syntax.NodeText(p, tb)
+	let at = LookupDiag{File: f.File, At: tb, Code: "S108", Message: ""}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, f.File, tb)) {
+	case bind.Declared as d:
+		match t.letAt.Get(dense.Index(d.At)) {
+		case option.Some{Value: li}:
+			let pl = t.lets[li]
+			let lp = k.Parsed[pl.file]
+			let vs = syntax.VarSpecOf(lp.Tree, pl.spec)
+			let lit = match dense.Unpack(vs.Value) {
+			case option.Some{Value: val}:
+				if syntax.Len(vs.Names) == 1 && syntax.KindOf(lp.Tree, val) == syntax.KCompositeLit { option.Some{Value: val} } else { option.None }
+			case option.None:
+				option.None
+			}
+			match lit {
+			case option.Some{Value: val}:
+				let before = t.LookupDiags.Len() + t.ExactDiags.Len() + t.Diags.Len()
+				let prevWhat = t.what
+				t.what = "the table of law \(name)"
+				expr(s, k, t, tb, Exactly{T: store.TSlice(s, v)})
+				t.what = prevWhat
+				if t.LookupDiags.Len()+t.ExactDiags.Len()+t.Diags.Len() == before && syntax.Len(syntax.CompositeLitOf(lp.Tree, val).Elts) == 0 {
+					t.LookupDiags = t.LookupDiags.Append(LookupDiag{..at, Message: "the table \(tn) of law \(name) has no row: an over law runs every row, and an empty table decides nothing"})
+				}
+			case option.None:
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{..at, Message: "the table \(tn) of law \(name) is not a slice literal: its rows are written in the let, []V{…}"})
+			}
+		case option.None:
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{..at, Message: "the table \(tn) of law \(name) is not a let of this package"})
+		}
+	case _:
+		expr(s, k, t, tb, Unsure)
+	}
+}
+
+// OverIsTypedByItsLaw: a drawn top-level law with an over clause (fault
+// 0) is accepted when it has one parameter, its table is a non-empty
+// slice literal of that parameter's type declared as a let of this
+// package and its source a plain non-empty string; each of the other
+// drawn faults is one diagnostic at the word it is about: a sometimes
+// law, a rewrite law, a law of another arity, a pin (S108 at the word);
+// an empty table, a table that is no slice literal or no let (S108 at
+// the table's name); a table of another type (the message a let's value
+// of that type gets, "cannot use []int as []Pt in …", in the table); the law's own parameter as the table (S104, it is
+// outside the parameters); an empty source (S108 at it). An interpolated
+// source is the parser's S001: the file does not parse.
+// Mutants: expr-over-empty-table-accepted, expr-over-table-type-not-checked,
+// expr-over-pin-accepted, expr-over-arity-not-checked,
+// bind-law-over-table-not-walked.
+law OverIsTypedByItsLaw(ff uint8, rr uint8, two bool) {
+	let fault = int(ff % 12)
+	let m = int(rr%5) + 1
+	let mut rows = []string{}
+	for i in 0..m {
+		rows = rows.Append("Pt{X: \(i)}")
+	}
+	let head = "type Pt { X int }\n\nlet seven = 7\n\nlet origin = Pt{X: 0}\n\n"
+	let table = if fault == 5 {
+		"let rows = []Pt{}\n\n"
+	} else if fault == 6 {
+		"let rows = []int{1}\n\n"
+	} else if fault == 7 {
+		"let base = []Pt{\(strings.Join(rows, ", "))}\n\nlet rows = base\n\n"
+	} else if fault == 8 {
+		"func rows() []Pt { []Pt{} }\n\n"
+	} else {
+		"let rows = []Pt{\(strings.Join(rows, ", "))}\n\n"
+	}
+	let name = if fault == 1 { "L sometimes" } else { "L" }
+	let params = if fault == 3 { if two { "v Pt, w int" } else { "" } } else { "v Pt" }
+	let tname = if fault == 9 { "v" } else { "rows" }
+	let source = if fault == 10 { "\"\"" } else if fault == 11 { "\"RFC \\(seven)\"" } else { "\"RFC 1\"" }
+	let body = if fault == 3 && !two {
+		"{\n\ttrue\n}"
+	} else if fault == 2 {
+		"{ v } == { v }"
+	} else if fault == 4 {
+		"{\n\tv.X == v.X\n} pin {\n\t(origin),\n}"
+	} else {
+		"{\n\tv.X == v.X\n}"
+	}
+	let src = head + table + "law \(name)(\(params)) over \(tname) source \(source) \(body)\n"
+	let got = typerDiags(src)
+	let over = strings.Index(src, " over ") + 1
+	let at = over + 5
+	let lit = strings.Index(src, " source ") + 8
+	if fault == 0 {
+		return got == ""
+	}
+	if fault == 1 {
+		return got == "\(over) S108 a sometimes law takes no over clause: law L holds when one case holds, and an over law holds for every row of its table"
+	}
+	if fault == 2 {
+		return got == "\(over) S108 a rewrite law takes no over clause: law L holds for every value of its parameters, not for the rows of a table"
+	}
+	if fault == 3 {
+		return got == "\(over) S108 an over law takes one parameter, the row: law L takes \(if two { 2 } else { 0 })"
+	}
+	if fault == 4 {
+		return got == "\(strings.LastIndex(src, " pin {") + 1) S108 an over law takes no pin: law L runs every row of its table, so the case is a row"
+	}
+	if fault == 5 {
+		return got == "\(at) S108 the table rows of law L has no row: an over law runs every row, and an empty table decides nothing"
+	}
+	if fault == 6 {
+		let ref = typerDiags(head + table + "func use() []Pt {\n\tlet x []Pt = rows\n\tx\n}\n")
+		return strings.HasSuffix(ref, " S108 cannot use []int as []Pt in let x") && got == "\(at) S108 cannot use []int as []Pt in the table of law L"
+	}
+	if fault == 7 {
+		return got == "\(at) S108 the table rows of law L is not a slice literal: its rows are written in the let, []V{…}"
+	}
+	if fault == 8 {
+		return got == "\(at) S108 the table rows of law L is not a let of this package"
+	}
+	if fault == 9 {
+		return got == "\(at) S104 unknown name v"
+	}
+	if fault == 10 {
+		return got == "\(lit) S108 the source of law L is empty: say where its rows come from"
+	}
+	syntax.Parse(src).Failed
+}

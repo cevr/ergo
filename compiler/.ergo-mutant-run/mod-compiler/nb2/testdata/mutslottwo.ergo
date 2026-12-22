@@ -1,0 +1,22 @@
+// Two mut parameters captured by one closure that writes both; the two
+// places are distinct and each caller variable sees its own writes.
+type P { x int }
+
+func swapAdd(a mut P, b mut P, k int) int {
+	let f = func() {
+		let t = a.x
+		a.x = b.x + k
+		b.x = t * 2
+	}
+	f()
+	a.x = a.x + 1
+	f()
+	a.x*1000 + b.x
+}
+
+func Main(argc int) string {
+	let mut p = P{x: argc}
+	let mut q = P{x: 10}
+	let r = swapAdd(&p, &q, 3)
+	"\(r) \(p.x) \(q.x)\n"
+}

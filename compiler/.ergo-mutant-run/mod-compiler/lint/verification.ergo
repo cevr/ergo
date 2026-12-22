@@ -1,0 +1,433 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strconv
+
+type exportedDeclRef {
+	fIdx   int,
+	declID int,
+	name   string,
+	pi     int,
+}
+
+// IsVerificationOnlyPackage reports whether u declares at least one law or
+// test and zero unreferenced exported func or let production declarations.
+// Such a package is a verification root for ergo test, never an orphan.
+func IsVerificationOnlyPackage(u UnitInput) bool {
+	let fileIndexes = slices.Transform(u.Files, func(f FileInput) FileIndex { BuildFileIndex(f.Parsed) })
+	let mut hasVerification = false
+	let mut exports = []exportedDeclRef{}
+	let mut declCounter = 0
+	for fIdx, f in u.Files {
+		if f.Parsed.Failed {
+			continue
+		}
+		let t = f.Parsed.Tree
+		let fi = fileIndexes[fIdx]
+		for dr in fi.Decls {
+			declCounter += 1
+			if dr.Kind == syntax.KTestDecl || dr.Kind == syntax.KLawDecl {
+				hasVerification = true
+				continue
+			}
+			let dNode = syntax.NodeAt(t, int(dr.Node))
+			if dr.Kind == syntax.KFuncDecl {
+				let fd = syntax.FuncDeclOf(t, dNode)
+				if dense.Unpack(fd.Extern) != option.None || dense.Unpack(fd.Body) == option.None {
+					continue
+				}
+				let fname = NodeText(f.Parsed, fd.Name)
+				if isExportedIdent(fname) {
+					exports = exports.Append(exportedDeclRef{fIdx: fIdx, declID: declCounter, name: fname, pi: -1})
+				}
+			} else if dr.Kind == syntax.KVarDecl {
+				let vd = syntax.VarDeclOf(t, dNode)
+				if dense.Unpack(vd.Extern) != option.None {
+					continue
+				}
+				let vs = syntax.VarSpecOf(t, vd.Spec)
+				for j in 0..syntax.Len(vs.Names) {
+					let vn = syntax.Item(t, vs.Names, j)
+					let vname = NodeText(f.Parsed, vn)
+					if isExportedIdent(vname) {
+						exports = exports.Append(exportedDeclRef{fIdx: fIdx, declID: declCounter, name: vname, pi: -1})
+					}
+				}
+			}
+		}
+	}
+	if !hasVerification {
+		return false
+	}
+	if exports.Len() == 0 {
+		return true
+	}
+	match u.Typed {
+	case option.Some{Value: typed}:
+		verificationExportsReferencedTyped(u, fileIndexes, typed)
+	case option.None:
+		verificationExportsReferencedSyntax(u, fileIndexes, exports)
+	}
+}
+
+func verificationExportsReferencedSyntax(u UnitInput, fileIndexes []FileIndex, exports []exportedDeclRef) bool {
+	// Track each name's referencing declarations: 0 unseen, >0 seen only in
+	// that single declID, -1 seen in at least two distinct declarations.
+	let mut refGen = Map[string, int]{}
+	let markRef = func(name string, curGen int) {
+		match refGen.Get(name) {
+		case option.None:
+			refGen[name] = curGen
+		case option.Some{Value: prev}:
+			if prev > 0 && prev != curGen {
+				refGen[name] = -1
+			}
+		}
+	}
+	let mut curGen = 0
+	for fIdx, f in u.Files {
+		if f.Parsed.Failed {
+			continue
+		}
+		let t = f.Parsed.Tree
+		let fi = fileIndexes[fIdx]
+		for dr in fi.Decls {
+			curGen += 1
+			for ii in int(dr.IdentStart)..int(dr.IdentEnd) {
+				let idNode = syntax.NodeAt(t, int(fi.Idents[ii]))
+				markRef(NodeText(f.Parsed, idNode), curGen)
+			}
+			for si in int(dr.SelStart)..int(dr.SelEnd) {
+				let se = syntax.SelectorExprOf(t, syntax.NodeAt(t, int(fi.Selectors[si])))
+				markRef(NodeText(f.Parsed, se.Sel), curGen)
+			}
+		}
+	}
+	for ex in exports {
+		match refGen.Get(ex.name) {
+		case option.None:
+			return false
+		case option.Some{Value: g}:
+			if g > 0 && g == ex.declID {
+				return false
+			}
+		}
+	}
+	true
+}
+
+func verificationExportsReferencedTyped(u UnitInput, fileIndexes []FileIndex, typed load.Typed) bool {
+	let pTotal = bind.Written(typed.K.Ps) + 1
+	let (_, pnodeCalls, _) = buildUnitTypedCols(typed)
+	let mut usedElsewhere = slices.Repeat([]bool{false}, pTotal)
+	let mut ownGen = slices.Repeat([]int{0}, pTotal)
+	let mut fnRetByPNode = slices.Repeat([]string{""}, pTotal)
+	let mut ufcsByKey = Map[string, int]{}
+	let mut exportNodes = []int{}
+	for fIdx, f in u.Files {
+		if f.Parsed.Failed {
+			continue
+		}
+		let t = f.Parsed.Tree
+		let fi = fileIndexes[fIdx]
+		for dr in fi.Decls {
+			let dNode = syntax.NodeAt(t, int(dr.Node))
+			if dr.Kind == syntax.KFuncDecl {
+				let fd = syntax.FuncDeclOf(t, dNode)
+				let ft = syntax.FuncTypeOf(t, fd.Type)
+				let pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, fd.Name))
+				if pi >= 0 && pi < pTotal {
+					fnRetByPNode[pi] = funcReturnTypeLastIdent(f.Parsed, t, ft)
+					if dense.Unpack(fd.Recv) == option.None && dense.Unpack(fd.Extern) == option.None && dense.Unpack(fd.Body) != option.None {
+						let fname = NodeText(f.Parsed, fd.Name)
+						let recv0 = firstParamTypeLastIdent(f.Parsed, t, ft)
+						if recv0 != "" {
+							ufcsByKey[recv0+"\x00"+fname+"\x00"+strconv.Itoa(funcParamCount(t, ft))] = pi
+						}
+						if isExportedIdent(fname) {
+							exportNodes = exportNodes.Append(pi)
+						}
+					} else if dense.Unpack(fd.Extern) == option.None && dense.Unpack(fd.Body) != option.None && isExportedIdent(NodeText(f.Parsed, fd.Name)) {
+						exportNodes = exportNodes.Append(pi)
+					}
+				}
+			} else if dr.Kind == syntax.KVarDecl {
+				let vd = syntax.VarDeclOf(t, dNode)
+				if dense.Unpack(vd.Extern) != option.None {
+					continue
+				}
+				let vs = syntax.VarSpecOf(t, vd.Spec)
+				for j in 0..syntax.Len(vs.Names) {
+					let vn = syntax.Item(t, vs.Names, j)
+					if isExportedIdent(NodeText(f.Parsed, vn)) {
+						let pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, vn))
+						if pi < 0 || pi >= pTotal {
+							return false
+						}
+						exportNodes = exportNodes.Append(pi)
+					}
+				}
+			}
+		}
+	}
+	if exportNodes.Len() == 0 {
+		return true
+	}
+	let mut curGen = 0
+	for fIdx, f in u.Files {
+		if f.Parsed.Failed {
+			continue
+		}
+		let t = f.Parsed.Tree
+		let fi = fileIndexes[fIdx]
+		for dr in fi.Decls {
+			curGen += 1
+			let dNode = syntax.NodeAt(t, int(dr.Node))
+			if dr.Kind == syntax.KFuncDecl {
+				let fd = syntax.FuncDeclOf(t, dNode)
+				let pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, fd.Name))
+				if pi >= 0 && pi < pTotal {
+					ownGen[pi] = curGen
+				}
+			} else if dr.Kind == syntax.KTypeDecl {
+				let td = syntax.TypeDeclOf(t, dNode)
+				let pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, td.Name))
+				if pi >= 0 && pi < pTotal {
+					ownGen[pi] = curGen
+				}
+			} else if dr.Kind == syntax.KVarDecl {
+				let vs = syntax.VarSpecOf(t, syntax.VarDeclOf(t, dNode).Spec)
+				for j in 0..syntax.Len(vs.Names) {
+					let pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, syntax.Item(t, vs.Names, j)))
+					if pi >= 0 && pi < pTotal {
+						ownGen[pi] = curGen
+					}
+				}
+			} else if dr.Kind == syntax.KContextDecl {
+				let cd = syntax.ContextDeclOf(t, dNode)
+				let pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, cd.Name))
+				if pi >= 0 && pi < pTotal {
+					ownGen[pi] = curGen
+				}
+			} else if dr.Kind == syntax.KTestDecl {
+				let td = syntax.TestDeclOf(t, dNode)
+				let pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, td.Name))
+				if pi >= 0 && pi < pTotal {
+					ownGen[pi] = curGen
+				}
+			} else if dr.Kind == syntax.KLawDecl {
+				let ld = syntax.LawDeclOf(t, dNode)
+				let pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, ld.Name))
+				if pi >= 0 && pi < pTotal {
+					ownGen[pi] = curGen
+				}
+			}
+			for ii in int(dr.IdentStart)..int(dr.IdentEnd) {
+				let idNode = syntax.NodeAt(t, int(fi.Idents[ii]))
+				let pn = bind.PNodeOf(typed.K.Ps, fIdx, idNode)
+				match bind.ResolutionOf(typed.K.U, typed.K.Ps, pn) {
+				case bind.Declared as dec:
+					let di = dense.Index(dec.At)
+					if di >= 0 && di < pTotal && ownGen[di] != curGen {
+						usedElsewhere[di] = true
+					}
+				case _:
+				}
+			}
+			for ci in int(dr.CallStart)..int(dr.CallEnd) {
+				let cNode = syntax.NodeAt(t, int(fi.Calls[ci]))
+				let pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, cNode))
+				if pi < 0 || pi >= pnodeCalls.Len() {
+					continue
+				}
+				let targetFn = resolveLocalCalledFnIdx(typed, pnodeCalls[pi])
+				if targetFn >= 0 {
+					let tf = typed.K.Fns[targetFn]
+					if tf.File >= 0 && tf.File < u.Files.Len() && !u.Files[tf.File].Parsed.Failed && validTreeNode(u.Files[tf.File].Parsed, tf.Name) {
+						let tpi = dense.Index(bind.PNodeOf(typed.K.Ps, tf.File, tf.Name))
+						if tpi >= 0 && tpi < pTotal && ownGen[tpi] != curGen {
+							usedElsewhere[tpi] = true
+						}
+					}
+				} else if syntax.KindOf(t, cNode) == syntax.KCallExpr {
+					let ce = syntax.CallExprOf(t, cNode)
+					if syntax.KindOf(t, ce.Fun) == syntax.KSelectorExpr {
+						let se = syntax.SelectorExprOf(t, ce.Fun)
+						let mut recvType = ""
+						let xk = syntax.KindOf(t, se.X)
+						if xk == syntax.KCallExpr {
+							let rc = syntax.CallExprOf(t, se.X)
+							if syntax.KindOf(t, rc.Fun) == syntax.KIdent {
+								match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, fIdx, rc.Fun)) {
+								case bind.Declared as dec:
+									let rpi = dense.Index(dec.At)
+									if rpi >= 0 && rpi < pTotal {
+										recvType = fnRetByPNode[rpi]
+									}
+								case _:
+								}
+							}
+						} else if xk == syntax.KCompositeLit {
+							match dense.Unpack(syntax.CompositeLitOf(t, se.X).Type) {
+							case option.Some{Value: ty}:
+								recvType = typeNodeLastIdent(f.Parsed, t, ty)
+							case option.None:
+							}
+						}
+						if recvType != "" {
+							let mname = NodeText(f.Parsed, se.Sel)
+							let ukey = recvType + "\x00" + mname + "\x00" + strconv.Itoa(syntax.Len(ce.Args)+1)
+							match ufcsByKey.Get(ukey) {
+							case option.Some{Value: tpi}:
+								if tpi >= 0 && tpi < pTotal && ownGen[tpi] != curGen {
+									usedElsewhere[tpi] = true
+								}
+							case option.None:
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	for pi in exportNodes {
+		if !usedElsewhere[pi] {
+			return false
+		}
+	}
+	true
+}
+
+type semUnitSpec {
+	path    string,
+	dir     string,
+	name    string,
+	isEntry bool,
+	isDep   bool,
+	files   [](string, string),
+}
+
+func semBuildInput(specs []semUnitSpec, checked bool) Input {
+	let mut pkgFiles = slices.WithCapacity[[]FileInput](specs.Len())
+	let mut pkgBind = slices.WithCapacity[[]bind.File](specs.Len())
+	let mut loadUnits = slices.WithCapacity[load.Unit](specs.Len())
+	for sp in specs {
+		let mut files = []FileInput{}
+		let mut bfiles = []bind.File{}
+		let mut paths = []string{}
+		for pair in sp.files {
+			let (rel, src) = pair
+			let p = syntax.Parse(src)
+			files = files.Append(FileInput{Rel: rel, Src: src, Parsed: p})
+			bfiles = bfiles.Append(bind.File{Name: SlashBase(rel), Parsed: p})
+			paths = paths.Append(rel)
+		}
+		pkgFiles = pkgFiles.Append(files)
+		pkgBind = pkgBind.Append(bfiles)
+		let mut lu = load.UnitOf(load.TablesOf("", "@pkg \(sp.name) \(sp.path) 1\n"), bfiles, paths)
+		lu.Path = sp.path
+		lu.Dir = sp.dir
+		loadUnits = loadUnits.Append(lu)
+	}
+	let mut typedOf = slices.Repeat([]option.Option[load.Typed]{option.None}, specs.Len())
+	if checked && loadUnits.Len() > 0 {
+		let prog = load.LoadAll(loadUnits, []types.Iface{}, 1)
+		let mut k = prog.Units.Len() - 1
+		for k >= 0 {
+			let uIdx = prog.Units[k]
+			if uIdx >= 0 && uIdx < specs.Len() {
+				typedOf[uIdx] = option.Some[load.Typed]{TypedForLint(prog, k)}
+			}
+			k -= 1
+		}
+	}
+	let mut units = slices.WithCapacity[UnitInput](specs.Len())
+	for i, sp in specs {
+		units = units.Append(UnitInput{
+			Module:     "m",
+			Path:       sp.path,
+			Dir:        sp.dir,
+			Name:       sp.name,
+			Dependency: sp.isDep,
+			HasEntry:   sp.isEntry,
+			Files:      pkgFiles[i],
+			BindFiles:  pkgBind[i],
+			Typed:      typedOf[i],
+		})
+	}
+	Input{
+		Checked:    checked,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      units,
+	}
+}
+
+test VerificationOnlyPackageIsNotAnOrphan {
+	// Catches mutant lint-verif-pkg-ignores-unreferenced-export.
+	let onlyTests = semBuildInput([]semUnitSpec{
+		semUnitSpec{
+			path:  "m/laws", dir: "laws", name: "laws", isEntry: false, isDep: false,
+			files: [](string, string){
+				("laws/laws.ergo", "func helper(n int) int { n + 1 }\n\nlaw IdWorks(n int) { helper(n) == n+1 }\n"),
+			},
+		},
+	}, true)
+	assert IsVerificationOnlyPackage(onlyTests.Units[0])
+
+	let withUsedExport = semBuildInput([]semUnitSpec{
+		semUnitSpec{
+			path:  "m/suite", dir: "suite", name: "suite", isEntry: false, isDep: false,
+			files: [](string, string){
+				("suite/suite.ergo", "func Fixture(n int) int { n + 1 }\n\ntest FixtureWorks { assert Fixture(1) == 2 }\n"),
+			},
+		},
+	}, true)
+	assert IsVerificationOnlyPackage(withUsedExport.Units[0])
+
+	let withUnrefExportFunc = semBuildInput([]semUnitSpec{
+		semUnitSpec{
+			path:  "m/prod", dir: "prod", name: "prod", isEntry: false, isDep: false,
+			files: [](string, string){
+				("prod/prod.ergo", "func ExportedAPI(n int) int { n + 1 }\n\ntest Smoke { assert 1 == 1 }\n"),
+			},
+		},
+	}, true)
+	assert !IsVerificationOnlyPackage(withUnrefExportFunc.Units[0])
+
+	let withUnrefExportLet = semBuildInput([]semUnitSpec{
+		semUnitSpec{
+			path:  "m/prodlet", dir: "prodlet", name: "prodlet", isEntry: false, isDep: false,
+			files: [](string, string){
+				("prodlet/prod.ergo", "let ExportedConst = 42\n\ntest Smoke { assert 1 == 1 }\n"),
+			},
+		},
+	}, true)
+	assert !IsVerificationOnlyPackage(withUnrefExportLet.Units[0])
+
+	let noTestsOrLaws = semBuildInput([]semUnitSpec{
+		semUnitSpec{
+			path:  "m/lib", dir: "lib", name: "lib", isEntry: false, isDep: false,
+			files: [](string, string){
+				("lib/lib.ergo", "func helper(n int) int { n + 1 }\n"),
+			},
+		},
+	}, true)
+	assert !IsVerificationOnlyPackage(noTestsOrLaws.Units[0])
+
+	// Also verify untyped UnitInput path.
+	let untypedUnref = semBuildInput([]semUnitSpec{
+		semUnitSpec{
+			path:  "m/untyped", dir: "untyped", name: "untyped", isEntry: false, isDep: false,
+			files: [](string, string){
+				("untyped/u.ergo", "func Unused(n int) int { n }\n\ntest T { assert 1 == 1 }\n"),
+			},
+		},
+	}, false)
+	assert !IsVerificationOnlyPackage(untypedUnref.Units[0])
+}

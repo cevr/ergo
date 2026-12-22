@@ -1,0 +1,110 @@
+import compiler/check/modcheck
+import compiler/nb2
+import compiler/nb2/fromcheck
+import exec
+import fs
+import fstest
+import io
+import os
+import rand
+import strings
+import time
+
+// dropCorpusSources removes the source folder an earlier run left, so a
+// folder filled again holds only the sources this run writes and the
+// checker reads one declaration per name.
+func dropCorpusSources(src string) needs fs.Files | fs.Writes {
+	fs.RemoveAll(src) catch {
+	case fs.Denied | fs.Failed:
+	}
+}
+
+// CorpusReusedOutReplacesStaleSource: checkSources clears the source folder
+// an earlier run left, so a reused OUT holds one declaration and the checker
+// does not refuse the entry "Main is already declared".
+test CorpusReusedOutReplacesStaleSource {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/out/src/demo") catch {
+	case fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	mem.WriteFile("/out/src/demo/prog.ergo", "func Main(argc int) string { \"stale\" }\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+		return
+	}
+	let mut ok = true
+	with context { fs.Files: mem, fs.Writes: mem, modcheck.Expander: modcheck.NoDerives } {
+		let fresh = "func Main(argc int) string { \"fresh\" }\n"
+		checkSources("/out/src/demo", "", []Source{Source{Path: "prog", Text: fresh}}, "demo.ergo") catch {
+		case nb2.CheckFailed:
+			ok = false
+		case fromcheck.Refused:
+			ok = false
+		}
+	}
+	assert ok
+}
+
+// CorpusShardFailsOnACheckerRefusal: nb2 corpus -shard I/K fails, naming
+// the program, when its shard holds one the checker refuses (an unused
+// import), as the unsharded command does, and still writes manifest-I.txt;
+// a shard of clean programs does not fail (the bug: -shard returned before
+// the report, so the agreement run read a refusal as a fold fault). A test,
+// not a law: the interpreter's hosts (os.Process, exec.Runner) come from
+// the runner's TestAmbient, which no law case provides.
+test CorpusShardFailsOnACheckerRefusal {
+	let clean = "func Main(argc int) string {\n\t\"x\"\n}\n"
+	let bad = "import strings\n\nfunc Main(argc int) string {\n\t\"x\"\n}\n"
+	with onNb2Test {
+		let (refused, wrote) = shardRun([]string{clean, bad})
+		assert strings.Contains(refused, "nb2: p1: refused by the checker: ")
+		assert wrote
+		let (none, _) = shardRun([]string{clean})
+		assert none == ""
+	}
+}
+
+// shardRun runs nb2 corpus -shard 0/1 on the programs srcs (named p0, p1,
+// ...) in memory: its failure's message ("" when it does not fail) and
+// whether it wrote the shard's manifest.
+func shardRun(srcs []string) (string, bool) needs io.Stderr | os.Process | os.Self | time.Clock | exec.Runner | rand.Random | rand.Secure {
+	let mem = fstest.NewMemory()
+	let mut args = []string{"-o", "/out", "-std", "/std", "-only-srcgen", "-shard", "0/1"}
+	for i, src in srcs {
+		mem.MkdirAll("/in") catch {
+		case fs.Denied | fs.Failed:
+			return ("cannot make /in", false)
+		}
+		mem.WriteFile("/in/p\(i).ergo", src) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return ("cannot write /in/p\(i).ergo", false)
+		}
+		args = args.Concat([]string{"-pkg", "p\(i)=/in/p\(i).ergo"})
+	}
+	mem.MkdirAll("/std/strings") catch {
+	case fs.Denied | fs.Failed:
+		return ("cannot make /std", false)
+	}
+	mem.WriteFile("/std/native.externs", "") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ("cannot write /std/native.externs", false)
+	}
+	mem.WriteFile("/std/strings/strings.ergo", "func Len(s string) int {\n\t0\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return ("cannot write /std/strings", false)
+	}
+	let mut msg = ""
+	with context { fs.Files: mem, fs.Writes: mem, modcheck.Expander: modcheck.NoDerives } {
+		corpus(args, 1) catch {
+		case os.Exit as e:
+			msg = e.Message
+		}
+	}
+	let wrote = mem.ReadFile("/out/manifest-0.txt") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	(msg, wrote.Len() > 0)
+}

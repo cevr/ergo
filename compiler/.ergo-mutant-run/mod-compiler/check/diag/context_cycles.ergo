@@ -1,0 +1,197 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+
+// ContextCycles is S108 at each named context whose build can reach
+// itself (the Go checker's checkContextCycles; rows.md, Context 5): its
+// body names it, or names another context, or calls a package function
+// whose body does so, transitively. A context's successors are the
+// contexts its build reaches without crossing another context; one on a
+// cycle of that graph is reported at its name. A capability method's
+// providers are not followed here, so the rule reports a subset.
+func ContextCycles(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
+	let mut ctxs = []dense.ID[store.PNode]{}
+	let mut bodies = []dense.ID[syntax.Node]{}
+	let mut fileOf = []int{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.ContextDecl as cd:
+				ctxs = ctxs.Append(bind.PNodeOf(ps, f, cd.Name))
+				bodies = bodies.Append(cd.Body)
+				fileOf = fileOf.Append(f)
+			case _:
+			}
+		}
+	}
+	if ctxs.Len() == 0 {
+		return []Diag{}
+	}
+	let mut succ = [][]int{}
+	for i in 0..ctxs.Len() {
+		let c = overlapCtx{p: files[fileOf[i]].Parsed, f: fileOf[i], u: u, ps: ps, files: files}
+		let seen = []dense.ID[store.PNode]{}
+		let (r, _) = reached(c, ctxs, bodies[i], seen, []int{})
+		succ = succ.Append(r)
+	}
+	let mut out = []Diag{}
+	for i in 0..ctxs.Len() {
+		if !reachesSelf(succ, i) {
+			continue
+		}
+		let (f, row) = bind.RowOf(ps, ctxs[i])
+		let p = files[f].Parsed
+		let n = syntax.NodeAt(p.Tree, row)
+		let name = syntax.NodeText(p, n)
+		let at = syntax.NodePos(p, n)
+		out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, n) - at, Code: CodeType, Message: "context \(name) can reach itself while it is built (a with or an embedding of \(name) through its providers); a context's build may not enter itself (rows.md, Context 5)"})
+	}
+	out
+}
+
+// cycleDiags is ContextCycles' lines on the one-file package src, as
+// "CODE:Message".
+func cycleDiags(src string) []string {
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut out = []string{}
+	for d in ContextCycles(files, k.U, k.Ps) {
+		out = out.Append("\(d.Code):\(d.Message)")
+	}
+	out
+}
+
+// ContextSelfCycleRefused: a named context whose build reaches itself
+// is S108 at its name (Context 5; r4-cycle-self).
+test ContextSelfCycleRefused {
+	let got = cycleDiags("let C = context { C }\n")
+	assert authHas(got, "S108", "context C can reach itself")
+}
+
+func reachesSelf(succ [][]int, i int) bool {
+	let mut todo = succ[i]
+	let mut seen = []int{}
+	for todo.Len() > 0 {
+		let v = todo[todo.Len()-1]
+		todo = todo[0 : todo.Len()-1]
+		if v == i {
+			return true
+		}
+		if slices.Contains(seen, v) {
+			continue
+		}
+		seen = seen.Append(v)
+		todo = todo.Concat(succ[v])
+	}
+	false
+}
+
+// ContextCycleThroughFuncRefused: a build that names a context and
+// then calls a package function keeps the contexts named before the
+// call among its successors, so A through B to A is a cycle and both
+// are S108 (Context 5; r4-cycle-through-func).
+test ContextCycleThroughFuncRefused {
+	let got = cycleDiags("type S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc make() M { M }\nlet B = context { S: M, A }\nlet A = context { B, S: make() }\n")
+	assert authHas(got, "S108", "context A can reach itself") && authHas(got, "S108", "context B can reach itself")
+}
+
+func reached(c overlapCtx, ctxs []dense.ID[store.PNode], x dense.ID[syntax.Node], seen []dense.ID[store.PNode], acc []int) ([]int, []dense.ID[store.PNode]) {
+	let mut out = acc
+	if syntax.KindOf(c.p.Tree, x) == syntax.KIdent {
+		match ovDeclOf(c, x) {
+		case option.Some{Value: d}:
+			for j, w in ctxs {
+				if w == d {
+					return (if slices.Contains(out, j) { out } else { out.Append(j) }, seen)
+				}
+			}
+			if slices.Contains(seen, d) {
+				return (out, seen)
+			}
+			match parentNode(c, d) {
+			case option.Some{Value: up}:
+				let (q, ux) = nodeOf(c, up)
+				let (fq, _) = bind.RowOf(c.ps, up)
+				match syntax.ViewOf(q.Tree, ux) {
+				case syntax.FuncDecl as fd:
+					match dense.Unpack(fd.Body) {
+					case option.Some{Value: b}:
+						let cq = overlapCtx{p: q, f: fq, u: c.u, ps: c.ps, files: c.files}
+						return reached(cq, ctxs, b, seen.Append(d), out)
+					case option.None:
+					}
+				case _:
+				}
+			case option.None:
+			}
+		case option.None:
+			let name = syntax.NodeText(c.p, x)
+			for j, w in ctxs {
+				let (wf, row) = bind.RowOf(c.ps, w)
+				let q = c.files[wf].Parsed
+				if outsideName(c, x) && syntax.NodeText(q, syntax.NodeAt(q.Tree, row)) == name && !slices.Contains(out, j) {
+					return (out.Append(j), seen)
+				}
+			}
+		}
+		return (out, seen)
+	}
+	let mut sn = seen
+	for ch in syntax.Children(c.p.Tree, x, []uint32{}) {
+		let (o, s2) = reached(c, ctxs, syntax.NodeAt(c.p.Tree, int(ch)), sn, out)
+		out = o
+		sn = s2
+	}
+	(out, sn)
+}
+
+// ContextEmbeddingCycleRefused: an embedding names a context the
+// build enters, so A through B to A by embeddings alone is a cycle
+// and both are S108 (Context 5; r4-cycle-with-operand).
+test ContextEmbeddingCycleRefused {
+	let got = cycleDiags("let A = context { B }\nlet B = context { A }\n")
+	assert authHas(got, "S108", "context A can reach itself") && authHas(got, "S108", "context B can reach itself")
+}
+
+// ContextWithOperandCycleRefused: a with operand names a context the
+// build enters, so a provider calling a function that enters the
+// context with itself is S108 at it (Context 5; r4-cycle-with-call).
+test ContextWithOperandCycleRefused {
+	let got = cycleDiags("type S { G() int }\ntype M {} implements S\nfunc G(m M) int { 1 }\nfunc make() M {\n\twith C { M }\n}\nlet C = context { S: make() }\n")
+	assert authHas(got, "S108", "context C can reach itself")
+}
+
+func outsideName(c overlapCtx, x dense.ID[syntax.Node]) bool {
+	match bind.ResolutionOf(c.u, c.ps, bind.PNodeOf(c.ps, c.f, x)) {
+	case bind.Outside:
+		true
+	case bind.NotUse:
+		match upNode(c, x) {
+		case option.Some{Value: up}:
+			match syntax.ViewOf(c.p.Tree, up) {
+			case syntax.CallExpr as call:
+				call.Fun != x && syntax.KindOf(c.p.Tree, call.Fun) == syntax.KIdent && (syntax.NodeText(c.p, call.Fun) == "with" || syntax.NodeText(c.p, call.Fun) == "within")
+			case syntax.ContextEntry:
+				true
+			case _:
+				false
+			}
+		case option.None:
+			false
+		}
+	case _:
+		false
+	}
+}

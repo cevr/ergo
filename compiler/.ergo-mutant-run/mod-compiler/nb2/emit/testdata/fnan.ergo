@@ -1,0 +1,5 @@
+func Main(argc int) int {
+	let z = 0.0 * float64(argc)
+	let n = z / z
+	int(n) + int(int8(n))*10 + int(uint64(n))*100 + int(uint8(n))*1000
+}

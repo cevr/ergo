@@ -1,0 +1,17 @@
+// with_multi: one with binding two providers.
+type Store { Get() int }
+type Box { Value() int }
+type Holder { V int } implements Store
+type HBox { V int } implements Box
+
+func Get(h Holder) int { h.V }
+func Value(b HBox) int { b.V }
+
+func read() int needs Store | Box { Store.Get() + Box.Value() }
+
+func Main(argc int) string {
+	let a = with context { Store: Holder{argc} }, context { Box: HBox{argc + 1} } {
+		read()
+	}
+	"\(a)"
+}

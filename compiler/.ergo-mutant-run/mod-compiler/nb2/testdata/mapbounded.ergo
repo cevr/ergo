@@ -1,0 +1,83 @@
+// package prog
+import fs
+import io
+import strings
+
+// mapbounded: fs.MapBounded and fs.SameAs on the host (wf10 NB2-FRONT-CORE
+// r6, the open-once and fstat-identity primitive): a regular file's text,
+// size and physical path; TooLarge over the limit, NotRegular for a
+// directory, NotFound; SameAs on the path mapped, after another file is
+// renamed over it, on another file, and for a Mapped of MapText. The
+// folder is cut to R. It removes what it made.
+
+type Stop { Code int }
+
+func show(h fs.Host, path string, limit int) string {
+	let m = fs.MapBounded(h, path, limit) catch {
+	case fs.NotFound as n:
+		return "NotFound \(n.Path)"
+	case fs.Denied as d:
+		return "Denied \(d.Path)"
+	case fs.Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	case fs.NotRegular as r:
+		return "NotRegular \(r.Path)"
+	case fs.TooLarge as t:
+		return "TooLarge \(t.Path) \(t.Size) \(t.Limit)"
+	}
+	let out = "\(fs.Clone(m.Text())) \(m.Size()) [\(m.PhysicalPath())]"
+	m.Close()
+	out
+}
+
+func same(h fs.Host, m fs.Mapped, path string) string {
+	let s = fs.SameAs(h, m, path) catch {
+	case fs.NotFound as n:
+		return "NotFound \(n.Path)"
+	case fs.Denied as d:
+		return "Denied \(d.Path)"
+	case fs.Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
+	}
+	"\(s)"
+}
+
+func run(h fs.Host, r string) string fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists | fs.NotRegular | fs.TooLarge | fs.CrossDevice needs fs.Writes {
+	try fs.Writes.Mkdir(r, fs.PrivateDir())
+	try fs.Writes.WriteFile(r+"/a", "alpha text")
+	try fs.Writes.WriteFile(r+"/b", "beta")
+	try fs.Writes.WriteFile(r+"/e", "")
+	let mut out = strings.NewBuilder()
+	out.WriteString(show(h, r+"/a", 64) + "\n")
+	out.WriteString(show(h, r+"/e", 0) + "\n")
+	out.WriteString(show(h, r+"/a", 4) + "\n")
+	out.WriteString(show(h, r, 64) + "\n")
+	out.WriteString(show(h, r+"/none", 64) + "\n")
+	let m = try fs.MapBounded(h, r+"/a", 64)
+	out.WriteString(same(h, m, r+"/a") + " " + same(h, m, r+"/b") + " " + same(h, m, r+"/none") + "\n")
+	try fs.Writes.Rename(r+"/b", r+"/a")
+	out.WriteString(same(h, m, r+"/a") + " " + fs.Clone(m.Text()) + "\n")
+	let t = fs.MapText("held")
+	out.WriteString(same(h, t, r+"/a") + " [\(t.PhysicalPath())]\n")
+	m.Close()
+	t.Close()
+	try fs.Writes.Remove(r + "/a")
+	try fs.Writes.Remove(r + "/e")
+	try fs.Writes.Remove(r)
+	out.String()
+}
+
+func main() fails Stop needs Ambient {
+	with context { io.Stdout: io.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost() } {
+		let id = fs.Files.ReadFile("/proc/sys/kernel/random/uuid") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			fail Stop{Code: 3}
+		}
+		let r = "/tmp/nb2-mapbounded-" + strings.TrimSpace(id)
+		let text = run(fs.NewHost(), r) catch {
+		case fs.NotFound, fs.Denied, fs.Failed, fs.Exists, fs.NotRegular, fs.TooLarge, fs.CrossDevice:
+			fail Stop{Code: 4}
+		}
+		io.Stdout.Print(strings.ReplaceAll(text, r, "R"))
+	}
+}

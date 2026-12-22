@@ -1,0 +1,43 @@
+// mcp_stdio: std/mcp/stdio's Transport over in-memory streams: Messages
+// splits the input's lines (an empty line stays one, a last line without
+// its line feed is a line, empty input has none, a trailing line feed adds
+// none), Send writes each message and a line feed, a break ends a seq
+// early, and every read of an Input sees all of its text again.
+import io
+import mcp/stdio
+
+func drain(t stdio.Transport) string {
+	let mut out = ""
+	for line in stdio.Messages(t) {
+		out = out + "\(line.Len()):" + line + ";"
+	}
+	out
+}
+
+func first(t stdio.Transport) string {
+	let mut out = ""
+	for line in stdio.Messages(t) {
+		out = out + line
+		break
+	}
+	out
+}
+
+func Main(argc int) string {
+	let rec = io.NewRecorder()
+	let t = stdio.NewFrom(io.NewInput("a\nbb\n\nccc"), rec)
+	let got = drain(t)
+	let twice = drain(t)
+	stdio.Send(t, "one")
+	stdio.Send(t, "")
+	stdio.Send(t, "three\nfour")
+	let sent = io.Text(rec)
+	let empty = stdio.NewFrom(io.NewInput(""), io.NewRecorder())
+	let none = drain(empty)
+	let trailing = stdio.NewFrom(io.NewInput("x\ny\n"), io.NewRecorder())
+	let two = drain(trailing)
+	let split = stdio.NewFrom(io.NewInput("p\nq\nr"), io.NewRecorder())
+	let one = first(split)
+	let rest = drain(split)
+	"got=\(got)|twice=\(twice == got)|none=[\(none)]|two=[\(two)]|first=\(one)|rest=[\(rest)]|sent=\(sent)\n"
+}

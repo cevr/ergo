@@ -1,0 +1,518 @@
+// Package hygiene holds the pure repository rules that survive Go's
+// removal (NB-7b), one file per rule: a pure function from text to
+// findings, each finding the exact text the Go rule prints, so the
+// units share no type. This file is the Ergo twin of
+// internal/residue/issue_refs.go's NoIssueRefs core (issueFactsOf,
+// linkRow and judgeIssueFacts), which stays the reference and keeps
+// judging the tree until the hygiene command wires IssueRefFindings
+// (a later unit): no tracked file links an issue of this repository,
+// no message of non-test Go names an item tag of the v1 goal, and the
+// files that still carry a reference are exactly the two allowlists'
+// rows, each with the unit that removes it.
+//
+// std/regex has no string matcher, so the issue link pattern and the
+// item-tag scan are matched by hand over the text, exactly as Go's
+// pattern matches them: the URL form is a plain substring, and the
+// owner/repo#N form needs a word boundary before it and a digit after
+// the # (the isWordByte class of bytes.ergo). The needles are built
+// by concatenation, so this file names none of them itself. Two
+// determinism calls, where Go ranges a map: findings come back
+// sorted (judgeIssueFacts sorts its own, and the parse problems Go
+// reports as test errors are merged into the same sorted list), and
+// a directory link row names its file by the longest matching row
+// (Go takes whichever row its map reaches first).
+
+import option
+import rand
+import slices
+import strconv
+import strings
+
+let issueLinksAllowPath = "testdata/issue-links-allow.txt"
+let issueTagsAllowPath = "testdata/issue-tags-allow.txt"
+
+// issueTagNeedle is the v1 goal's issue number, the digit run an
+// item tag starts with.
+let issueTagNeedle = "19" + "6"
+
+// issueLinkURLNeedle is the issues URL of this repository.
+let issueLinkURLNeedle = "github.com/" + "cevr/ergo" + "/issues"
+
+// issueLinkHashNeedle is the owner/repo# form, before its digit.
+let issueLinkHashNeedle = "cevr/ergo#"
+
+// issueMirroredMessages starts the unit column of a tag row whose
+// messages are copied into the generated std bindings.
+let issueMirroredMessages = "STD-REGEN"
+
+// issueRefFacts is what the rule reads of one file: the lines that
+// link an issue, the lines of non-test Go whose code names an item
+// tag, and the number of item tags in the whole text.
+type issueRefFacts {
+	Links []string,
+	Code  []string,
+	Tags  int,
+}
+
+// issueAllowRows reads a tab-separated allowlist text of fields
+// columns, first column to the rest of the row, as Go's
+// readIssueAllow does: a comment row and an empty row are skipped, a
+// row of the wrong shape is named, and a second row for a name is
+// named and takes the first row's place.
+func issueAllowRows(allowPath string, text string, fields int) (Map[string, string], []string) {
+	let mut out = Map[string, string]{}
+	let mut problems = []string{}
+	for i, row in strings.Split(text, "\n") {
+		if row == "" || strings.HasPrefix(row, "#") {
+			continue
+		}
+		let cols = strings.Split(row, "\t")
+		if cols.Len() != fields || cols[0] == "" || strings.TrimSpace(cols[fields-1]) == "" {
+			problems = problems.Append("\(allowPath):\(i + 1): want \(fields) tab-separated columns, got \(strconv.Quote(row))")
+			continue
+		}
+		if out.Get(cols[0]) != option.None {
+			problems = problems.Append("\(allowPath):\(i + 1): a second row for \(cols[0])")
+		}
+		out[cols[0]] = strings.Join(slices.Slice(cols, 1, cols.Len()), "\t")
+	}
+	(out, problems)
+}
+
+// ParseIssueLinksAllow reads the issue-links allowlist text
+// (path<TAB>unit rows): the rows as Go's readIssueAllow reads them,
+// and its problems in Go's words.
+func ParseIssueLinksAllow(allowPath string, text string) (Map[string, string], []string) {
+	let (rows, problems) = issueAllowRows(allowPath, text, 2)
+	(rows, problems)
+}
+
+// ParseIssueTagsAllow reads the issue-tags allowlist text
+// (path<TAB>count<TAB>unit rows): each path's exact tag count, the
+// rows whose unit starts with the mirrored-messages mark, and the
+// problems in Go's words (the count problems in path order; Go
+// ranges its map there). A row whose count is no positive number is
+// named and still read, as Go reads it.
+func ParseIssueTagsAllow(allowPath string, text string) (Map[string, int], Map[string, bool], []string) {
+	let (rows, problems) = issueAllowRows(allowPath, text, 3)
+	let mut counts = Map[string, int]{}
+	let mut mirrored = Map[string, bool]{}
+	let mut allProblems = problems
+	let mut names = []string{}
+	for name, _ in rows {
+		names = names.Append(name)
+	}
+	for name in slices.Sort(names) {
+		let mut rest = ""
+		match rows.Get(name) {
+		case option.Some{Value: v}:
+			rest = v
+		case option.None:
+		}
+		let cols = strings.Split(rest, "\t")
+		let unit = if cols.Len() > 1 { cols[1] } else { "" }
+		let n = strconv.Atoi(cols[0]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			0
+		}
+		if n <= 0 {
+			allProblems = allProblems.Append("\(allowPath): row \(name): the count \(strconv.Quote(rest)) is not a positive number")
+		}
+		counts[name] = n
+		mirrored[name] = strings.HasPrefix(unit, issueMirroredMessages)
+	}
+	(counts, mirrored, allProblems)
+}
+
+// issueIsMirrored reports whether mirrored admits name's message
+// tags: the caller derived it (ParseIssueTagsAllow reads it off the
+// rows), and IssueRefFindings holds it authoritative.
+func issueIsMirrored(mirrored Map[string, bool], name string) bool {
+	let mut yes = false
+	match mirrored.Get(name) {
+	case option.Some{Value: v}:
+		yes = v
+	case option.None:
+	}
+	yes
+}
+
+// issueLinkRow is the allow row of a path: the exact row, else the
+// longest directory row (one ending in "/") that prefixes it.
+func issueLinkRow(allow Map[string, string], name string) (string, bool) {
+	if allow.Get(name) != option.None {
+		return (name, true)
+	}
+	let mut best = ""
+	for row, _ in allow {
+		if strings.HasSuffix(row, "/") && strings.HasPrefix(name, row) && row.Len() > best.Len() {
+			best = row
+		}
+	}
+	(best, best != "")
+}
+
+// issueLinkMatches reports whether line matches Go's issueLink
+// pattern: the issues URL substring anywhere, or the owner/repo#
+// form at a word boundary before a digit.
+func issueLinkMatches(line string) bool {
+	if strings.Contains(line, issueLinkURLNeedle) {
+		return true
+	}
+	let mut i = 0
+	for i < line.Len() {
+		let at = strings.Index(line[i:], issueLinkHashNeedle)
+		if at < 0 {
+			return false
+		}
+		let pos = i + at
+		let after = pos + issueLinkHashNeedle.Len()
+		if (pos == 0 || !isWordByte(line[pos-1])) && after < line.Len() && isDigitByte(line[after]) {
+			return true
+		}
+		i = pos + 1
+	}
+	false
+}
+
+// issueTagAt reports whether the tag number at i of text is an item
+// tag: its number and one lowercase letter, as Go's tagAt reads it.
+// A word byte, ';', '#' or '[' before it is another token, and so is
+// a word byte after the letter.
+func issueTagAt(text string, i int) bool {
+	if i > 0 {
+		let c = text[i-1]
+		if isWordByte(c) || c == byte(';') || c == byte('#') || c == byte('[') {
+			return false
+		}
+	}
+	if i+3 >= text.Len() {
+		return false
+	}
+	let letter = text[i+3]
+	if letter < byte('a') || letter > byte('z') {
+		return false
+	}
+	i+4 == text.Len() || !isWordByte(text[i+4])
+}
+
+// issueCountTags is the number of item tags in text.
+func issueCountTags(text string) int {
+	let mut n = 0
+	let mut i = 0
+	for i < text.Len() {
+		let at = strings.Index(text[i:], issueTagNeedle)
+		if at < 0 {
+			return n
+		}
+		i = i + at
+		if issueTagAt(text, i) {
+			n = n + 1
+		}
+		i = i + 1
+	}
+	n
+}
+
+// issueCodeTag reports whether a line of non-test Go names an item
+// tag outside its comment, as Go's codeTag does.
+func issueCodeTag(line string) bool {
+	let mut code = line
+	let at = strings.Index(line, "//")
+	if at >= 0 {
+		code = line[0:at]
+	}
+	let mut i = 0
+	for i < code.Len() {
+		let found = strings.Index(code[i:], issueTagNeedle)
+		if found < 0 {
+			return false
+		}
+		i = i + found
+		if issueTagAt(code, i) {
+			return true
+		}
+		i = i + 1
+	}
+	false
+}
+
+// issueDocExempt reports whether name is outside the non-testdata set
+// whose item tags are counted: the vendored corpus, the shared
+// checker corpus and any testdata folder (Go's docExempt).
+func issueDocExempt(name string) bool {
+	strings.HasPrefix(name, "conformance/upstream/") || strings.HasPrefix(name, "conformance/check/") || strings.Contains("/"+name, "/testdata/")
+}
+
+// issueRefFactsOf reads one file's text, as Go's issueFactsOf does:
+// links on any line, then nothing more of a testdata file, code tags
+// of non-test Go only, and the tag count of the whole text.
+func issueRefFactsOf(name string, text string) issueRefFacts {
+	let mut links = []string{}
+	if strings.Contains(text, "cevr/ergo") {
+		for i, line in strings.Split(text, "\n") {
+			if issueLinkMatches(line) {
+				links = links.Append("\(name):\(i + 1) links an issue; name what it stood for in words: \(strings.TrimSpace(line))")
+			}
+		}
+	}
+	if issueDocExempt(name) {
+		return issueRefFacts{Links: links, Code: []string{}, Tags: 0}
+	}
+	let mut code = []string{}
+	if strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go") && strings.Contains(text, issueTagNeedle) {
+		for i, line in strings.Split(text, "\n") {
+			if issueCodeTag(line) {
+				code = code.Append("\(name):\(i + 1): a message names an item tag of the v1 goal; say the rule in words: \(strings.TrimSpace(line))")
+			}
+		}
+	}
+	issueRefFacts{Links: links, Code: code, Tags: issueCountTags(text)}
+}
+
+// IssueRefFindings holds files (path, text pairs) to the two
+// allowlist texts, as Go's judgeIssueRefs holds them: a file with
+// issue links stands unless a links row admits it (exactly, or by
+// directory); a testdata file's tags are not counted; a mirrored
+// file's code tags are admitted; a listed file's tag count is exact
+// (above its row or below it, the row is set to the count); an
+// unlisted file with tags is named; and a row no file uses is stale.
+// The mirrored map is the caller's, read off the tags rows by
+// ParseIssueTagsAllow. The findings are sorted, parse problems
+// included. Selecting the tracked text files (and skipping binaries)
+// is the caller's, as in Go.
+func IssueRefFindings(files [](string, string), linksAllowText string, tagsAllowText string, mirrored Map[string, bool]) []string {
+	let (links, linksProblems) = ParseIssueLinksAllow(issueLinksAllowPath, linksAllowText)
+	let (tags, _, tagsProblems) = ParseIssueTagsAllow(issueTagsAllowPath, tagsAllowText)
+	let mut problems = []string{}
+	for _, problem in linksProblems {
+		problems = problems.Append(problem)
+	}
+	for _, problem in tagsProblems {
+		problems = problems.Append(problem)
+	}
+	let mut factsByName = Map[string, issueRefFacts]{}
+	for i in 0..files.Len() {
+		let (name, text) = files[i]
+		factsByName[name] = issueRefFactsOf(name, text)
+	}
+	let mut names = []string{}
+	for name, _ in factsByName {
+		names = names.Append(name)
+	}
+	let mut usedLinks = Map[string, bool]{}
+	let mut seenTags = Map[string, bool]{}
+	for name in slices.Sort(names) {
+		let mut f = issueRefFacts{Links: []string{}, Code: []string{}, Tags: 0}
+		match factsByName.Get(name) {
+		case option.Some{Value: v}:
+			f = v
+		case option.None:
+		}
+		if f.Links.Len() > 0 {
+			let (row, ok) = issueLinkRow(links, name)
+			if ok {
+				usedLinks[row] = true
+			} else {
+				for _, link in f.Links {
+					problems = problems.Append(link)
+				}
+			}
+		}
+		if issueDocExempt(name) {
+			continue
+		}
+		if !issueIsMirrored(mirrored, name) {
+			for _, code in f.Code {
+				problems = problems.Append(code)
+			}
+		}
+		match tags.Get(name) {
+		case option.Some{Value: want}:
+			seenTags[name] = true
+			if f.Tags != want {
+				problems = problems.Append("\(issueTagsAllowPath): \(name) has \(f.Tags) item tags, its row says \(want); set the row to \(f.Tags) (0: remove it)")
+			}
+		case option.None:
+			if f.Tags > 0 {
+				problems = problems.Append("\(name) has \(f.Tags) item tags of the v1 goal (its number and a letter); name the rule in words")
+			}
+		}
+	}
+	let mut linkRows = []string{}
+	for row, _ in links {
+		linkRows = linkRows.Append(row)
+	}
+	for row in slices.Sort(linkRows) {
+		if usedLinks.Get(row) == option.None {
+			problems = problems.Append("\(issueLinksAllowPath): row \(row) admits no issue link; remove it")
+		}
+	}
+	let mut tagRows = []string{}
+	for row, _ in tags {
+		tagRows = tagRows.Append(row)
+	}
+	for row in slices.Sort(tagRows) {
+		if seenTags.Get(row) == option.None {
+			problems = problems.Append("\(issueTagsAllowPath): row \(row) names no tracked file; remove it")
+		}
+	}
+	let sorted = slices.Sort(problems)
+	sorted
+}
+
+// NoIssueRefsLaw: the fixed rows port internal/residue's
+// TestIssueRefsRules judge case and the matching edges of its table
+// (the pull and other-repo URLs, the hash form at and off a word
+// boundary, the colour and word-prefixed non-tags, a tag in a
+// comment only, a tag at the very end), and the parse rows pin both
+// allowlist readers. The seed draws, over the same planted files
+// (a clean file, unallowed and admitted issue links, code-line
+// tags, a testdata file, a mirrored file): each links row present
+// or absent (exact and directory), a stale row of each list, each
+// listed file's row at, above and below its planted tag count or
+// absent, the mirrored file admitted or not, and one drawn file of
+// zero to three planted tags against a drawn row. Mutant:
+// hygiene-issue-refs-excess-tag-count-ignored (a listed file over
+// its row's count goes unreported).
+law NoIssueRefsLaw(seed uint64) {
+	let tagA = issueTagNeedle + "a"
+	let tagB = issueTagNeedle + "b"
+	let tagC = issueTagNeedle + "c"
+	let tagL = issueTagNeedle + "l"
+	let tagM = issueTagNeedle + "m"
+	let tagU = issueTagNeedle + "u"
+	let linkURL = "https://github.com/cevr/" + "ergo/issues/"
+	let hashRef = "cevr/" + "ergo#"
+	let aText = "[#1](" + linkURL + "1)"
+	let bText = linkURL + "2"
+	let cText = "package c\n\nvar m = \"(" + tagU + ")\" // " + tagU + "\n"
+	let cTestText = "var m = \"(" + tagU + ")\"\n"
+	let dText = tagB + " and " + tagM + "\n"
+	let eText = "var m = \"" + tagU + " " + linkURL + "3\"\n"
+	let fText = "package f\n\nvar m = \"(" + tagC + ")\"\n"
+	let aLinkWant = "a.md:1 links an issue; name what it stood for in words: [#1](" + linkURL + "1)"
+	let bLinkWant = "old/b.md:1 links an issue; name what it stood for in words: " + linkURL + "2"
+	let cCodeWant = "c.go:3: a message names an item tag of the v1 goal; say the rule in words: var m = \"(" + tagU + ")\" // " + tagU
+	let eLinkWant = "x/testdata/e.go:1 links an issue; name what it stood for in words: var m = \"" + tagU + " " + linkURL + "3\""
+	let fCodeWant = "f.go:3: a message names an item tag of the v1 goal; say the rule in words: var m = \"(" + tagC + ")\""
+	let linksStaleWant = "testdata/issue-links-allow.txt: row gone.md admits no issue link; remove it"
+	let tagsStaleWant = "testdata/issue-tags-allow.txt: row gone.md names no tracked file; remove it"
+	let mut fixedFiles = [](string, string){("a.md", aText), ("old/b.md", bText), ("c.go", cText), ("c_test.go", cTestText), ("d.md", dText), ("x/testdata/e.go", eText), ("conformance/check/a.ergo", "// " + tagU + "\n"), ("f.go", fText)}
+	let fixedLinksText = "old/\tDEL\ngone.md\tDEL\n"
+	let fixedTagsText = "c.go\t2\tU\nc_test.go\t1\tU\nd.md\t1\tU\ngone.md\t1\tU\nf.go\t1\tU\n"
+	let fixedWant = []string{aLinkWant, cCodeWant, linksStaleWant, "testdata/issue-tags-allow.txt: d.md has 2 item tags, its row says 1; set the row to 2 (0: remove it)", tagsStaleWant, eLinkWant}
+	let fixedOK = slices.Equal(IssueRefFindings(fixedFiles, fixedLinksText, fixedTagsText, Map[string, bool]{"f.go": true}), slices.Sort(fixedWant))
+	let noMatchOK = slices.Equal(IssueRefFindings([](string, string){("a.md", "https://github.com/cevr/" + "ergo/pull/3 and https://github.com/cevr/" + "ergo\n"), ("b.md", "https://github.com/other/ergo/issues/4\n")}, "", "", Map[string, bool]{}), []string{}) && slices.Equal(IssueRefFindings([](string, string){("a.md", "x" + hashRef + "12\n")}, "", "", Map[string, bool]{}), []string{}) && slices.Equal(IssueRefFindings([](string, string){("a.md", "\"[38;5;" + issueTagNeedle + "m\" and 0x" + issueTagNeedle + "a and a" + issueTagNeedle + "b and #" + issueTagNeedle + "c and (" + issueTagNeedle + "ab)\n")}, "", "", Map[string, bool]{}), []string{})
+	let hashOK = slices.Equal(IssueRefFindings([](string, string){("a.md", "see " + hashRef + "12 for it\n")}, "", "", Map[string, bool]{}), []string{"a.md:1 links an issue; name what it stood for in words: see " + hashRef + "12 for it"})
+	let commentOnlyOK = slices.Equal(IssueRefFindings([](string, string){("g.go", "x := 1 // stage " + tagB + ", as " + tagL + " says\n")}, "", "", Map[string, bool]{}), []string{"g.go has 2 item tags of the v1 goal (its number and a letter); name the rule in words"})
+	let refusalsText = "refusals" + issueTagNeedle + "u(" + tagU + ")\n"
+	let refusalsOK = slices.Equal(IssueRefFindings([](string, string){("h.go", refusalsText)}, "", "", Map[string, bool]{}), slices.Sort([]string{"h.go:1: a message names an item tag of the v1 goal; say the rule in words: refusals" + issueTagNeedle + "u(" + tagU + ")", "h.go has 1 item tags of the v1 goal (its number and a letter); name the rule in words"}))
+	let tagAtEndOK = slices.Equal(IssueRefFindings([](string, string){("t.md", "word (" + tagA)}, "", "", Map[string, bool]{}), []string{"t.md has 1 item tags of the v1 goal (its number and a letter); name the rule in words"})
+	let admittedOK = slices.Equal(IssueRefFindings([](string, string){("a.md", aText)}, "a.md\tU\n", "", Map[string, bool]{}), []string{}) && slices.Equal(IssueRefFindings([](string, string){("a.md", "plain words\n")}, "", "", Map[string, bool]{}), []string{})
+	let (pLinks, pLinksProblems) = ParseIssueLinksAllow(issueLinksAllowPath, "# note\n\na.md\tU\nbad-row\nb.md\t\n\town\ndup.md\tone\ndup.md\ttwo\n")
+	let linksParseOK = slices.Equal(pLinksProblems, []string{"testdata/issue-links-allow.txt:4: want 2 tab-separated columns, got \"bad-row\"", "testdata/issue-links-allow.txt:5: want 2 tab-separated columns, got \"b.md\\t\"", "testdata/issue-links-allow.txt:6: want 2 tab-separated columns, got \"\\town\"", "testdata/issue-links-allow.txt:8: a second row for dup.md"}) && pLinks.Len() == 2 && pLinks.Get("a.md") == option.Some{Value: "U"} && pLinks.Get("dup.md") == option.Some{Value: "two"} && pLinks.Get("b.md") == option.None
+	let (pCounts, pMirrored, pTagsProblems) = ParseIssueTagsAllow(issueTagsAllowPath, "a.md\t2\tU\nb.md\tx\tU\nc.go\t0\tU\nd.go\t-1\tSTD-REGEN note\ne.go\t3\tpre STD-REGEN\nbad-row\n")
+	let tagsParseOK = slices.Equal(pTagsProblems, []string{"testdata/issue-tags-allow.txt:6: want 3 tab-separated columns, got \"bad-row\"", "testdata/issue-tags-allow.txt: row b.md: the count \"x\\tU\" is not a positive number", "testdata/issue-tags-allow.txt: row c.go: the count \"0\\tU\" is not a positive number", "testdata/issue-tags-allow.txt: row d.go: the count \"-1\\tSTD-REGEN note\" is not a positive number"}) && pCounts.Len() == 5 && pCounts.Get("a.md") == option.Some{Value: 2} && pCounts.Get("b.md") == option.Some{Value: 0} && pCounts.Get("d.go") == option.Some{Value: -1} && pCounts.Get("e.go") == option.Some{Value: 3} && pMirrored.Get("d.go") == option.Some{Value: true} && pMirrored.Get("a.md") == option.Some{Value: false} && pMirrored.Get("e.go") == option.Some{Value: false}
+	let r = rand.Seeded(seed)
+	let mut seedLinksText = ""
+	let mut seedTagsText = ""
+	let mut seedMirrored = Map[string, bool]{}
+	let mut seedWant = []string{cCodeWant, eLinkWant}
+	let aAdmitted = r.IntN(2) == 0
+	if aAdmitted {
+		seedLinksText = seedLinksText + "a.md\tDEL\n"
+	}
+	if !aAdmitted {
+		seedWant = seedWant.Append(aLinkWant)
+	}
+	let bAdmitted = r.IntN(2) == 0
+	if bAdmitted {
+		seedLinksText = seedLinksText + "old/\tDEL\n"
+	}
+	if !bAdmitted {
+		seedWant = seedWant.Append(bLinkWant)
+	}
+	let staleLink = r.IntN(2) == 0
+	if staleLink {
+		seedLinksText = seedLinksText + "gone.md\tDEL\n"
+		seedWant = seedWant.Append(linksStaleWant)
+	}
+	let cChoice = r.IntN(4)
+	if cChoice == 0 {
+		seedTagsText = seedTagsText + "c.go\t2\tU\n"
+	}
+	if cChoice == 1 {
+		seedTagsText = seedTagsText + "c.go\t1\tU\n"
+		seedWant = seedWant.Append("testdata/issue-tags-allow.txt: c.go has 2 item tags, its row says 1; set the row to 2 (0: remove it)")
+	}
+	if cChoice == 2 {
+		seedTagsText = seedTagsText + "c.go\t3\tU\n"
+		seedWant = seedWant.Append("testdata/issue-tags-allow.txt: c.go has 2 item tags, its row says 3; set the row to 2 (0: remove it)")
+	}
+	if cChoice == 3 {
+		seedWant = seedWant.Append("c.go has 2 item tags of the v1 goal (its number and a letter); name the rule in words")
+	}
+	let dChoice = r.IntN(4)
+	if dChoice == 0 {
+		seedTagsText = seedTagsText + "d.md\t2\tU\n"
+	}
+	if dChoice == 1 {
+		seedTagsText = seedTagsText + "d.md\t1\tU\n"
+		seedWant = seedWant.Append("testdata/issue-tags-allow.txt: d.md has 2 item tags, its row says 1; set the row to 2 (0: remove it)")
+	}
+	if dChoice == 2 {
+		seedTagsText = seedTagsText + "d.md\t3\tU\n"
+		seedWant = seedWant.Append("testdata/issue-tags-allow.txt: d.md has 2 item tags, its row says 3; set the row to 2 (0: remove it)")
+	}
+	if dChoice == 3 {
+		seedWant = seedWant.Append("d.md has 2 item tags of the v1 goal (its number and a letter); name the rule in words")
+	}
+	let ctChoice = r.IntN(2)
+	if ctChoice == 0 {
+		seedTagsText = seedTagsText + "c_test.go\t1\tU\n"
+	}
+	if ctChoice == 1 {
+		seedWant = seedWant.Append("c_test.go has 1 item tags of the v1 goal (its number and a letter); name the rule in words")
+	}
+	seedTagsText = seedTagsText + "f.go\t1\tU\n"
+	let fMirrored = r.IntN(2) == 0
+	if fMirrored {
+		seedMirrored["f.go"] = true
+	}
+	if !fMirrored {
+		seedWant = seedWant.Append(fCodeWant)
+	}
+	let staleTags = r.IntN(2) == 0
+	if staleTags {
+		seedTagsText = seedTagsText + "gone.md\t1\tU\n"
+		seedWant = seedWant.Append(tagsStaleWant)
+	}
+	let nTags = r.IntN(4)
+	let mut plainParts = []string{}
+	for _ in 0..nTags {
+		plainParts = plainParts.Append(tagA)
+	}
+	let mut plainText = "plain words\n"
+	if nTags > 0 {
+		plainText = strings.Join(plainParts, " ") + "\n"
+	}
+	let plainChoice = r.IntN(3)
+	if plainChoice == 0 && nTags > 0 {
+		seedWant = seedWant.Append("plain.md has \(nTags) item tags of the v1 goal (its number and a letter); name the rule in words")
+	}
+	if plainChoice == 1 && nTags > 0 {
+		seedTagsText = seedTagsText + "plain.md\t\(nTags)\tU\n"
+	}
+	if plainChoice == 1 && nTags == 0 {
+		seedTagsText = seedTagsText + "plain.md\t1\tU\n"
+		seedWant = seedWant.Append("testdata/issue-tags-allow.txt: plain.md has 0 item tags, its row says 1; set the row to 0 (0: remove it)")
+	}
+	if plainChoice == 2 {
+		seedTagsText = seedTagsText + "plain.md\t\(nTags + 1)\tU\n"
+		seedWant = seedWant.Append("testdata/issue-tags-allow.txt: plain.md has \(nTags) item tags, its row says \(nTags + 1); set the row to \(nTags) (0: remove it)")
+	}
+	fixedFiles = fixedFiles.Append(("plain.md", plainText))
+	let seededOK = slices.Equal(IssueRefFindings(fixedFiles, seedLinksText, seedTagsText, seedMirrored), slices.Sort(seedWant))
+	fixedOK && noMatchOK && hashOK && commentOnlyOK && refusalsOK && tagAtEndOK && admittedOK && linksParseOK && tagsParseOK && seededOK
+}

@@ -1,0 +1,87 @@
+// json: std json's Text writer on the native route (its Ergo events on
+// text's provider, std/json's value appenders, which have Ergo bodies in
+// std/native.externs): every value kind, the comma state between top-level
+// events and inside nested lists and objects, the escapes of a string (quotes,
+// controls, U+2028, invalid UTF-8), the HTML Text's three extra escapes, and
+// the float forms encoding/json writes.
+import json
+import math
+import strings
+
+func values(t json.Text) string {
+	t.Int(-9223372036854775807 - 1)
+	t.Int(9223372036854775807)
+	t.Int(0)
+	t.Uint(^uint64(0))
+	t.Uint(uint64(1) << uint64(63))
+	t.Float(1.5)
+	t.Float(-0.0)
+	t.Float(1e21)
+	t.Float(1e-7)
+	t.Float(5e-324)
+	t.Float(1.7976931348623157e308)
+	t.Float(math.NaN())
+	t.Float(math.Inf(1))
+	t.Float(math.Inf(-1))
+	t.Bool(true)
+	t.Bool(false)
+	t.Null()
+	t.Number("-0")
+	t.Number("1e400")
+	t.String("a\"b\\c\nd\te\bf\fg\rh\ti\u0001\u001f")
+	t.String("h\xe9llo \xe4\xb8\x96\xe7\x95\x8c \xf0\x9f\x98\x80 \xe2\x80\xa8\xe2\x80\xa9")
+	t.StringBytes("\xff\x01\x80".Bytes())
+	t.Written()
+}
+
+func nested(t json.Text) string {
+	t.BeginObject(4)
+	t.Tag("A")
+	t.Key("list")
+	t.BeginList(3)
+	t.Int(1)
+	t.BeginList(1)
+	t.Null()
+	t.EndList()
+	t.String("x")
+	t.EndList()
+	t.Key("empty")
+	t.BeginList(0)
+	t.EndList()
+	t.Key("object")
+	t.BeginObject(1)
+	t.Tag("B")
+	t.EndObject()
+	t.Key("d")
+	t.Float(-2.5e-10)
+	t.EndObject()
+	t.Written()
+}
+
+func Main(argc int) string {
+	let a = json.NewText()
+	let top = values(a)
+	let b = json.NewText()
+	let tree = nested(b)
+	let plain = json.NewText()
+	plain.String("<&>\xe2\x80\xa8\xff")
+	let htmlText = json.NewHTMLText()
+	htmlText.String("<&>\xe2\x80\xa8\xff")
+	let after = json.NewText()
+	after.BeginList(2)
+	after.Int(1)
+	let mid = after.Written()
+	after.Int(2)
+	after.EndList()
+	let end = after.Written()
+	let rows = []string{
+		"top " + top,
+		"tree " + tree,
+		"plain " + plain.Written(),
+		"html " + htmlText.Written(),
+		"mid " + mid,
+		"end " + end,
+		"argc \(argc)",
+	}
+	strings.Join(rows, "\n") + "\n"
+}

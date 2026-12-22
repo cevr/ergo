@@ -1,0 +1,170 @@
+// Comments: each is printed before the first token after it, by
+// structure, not by its source column.
+
+import compiler/syntax
+import strings
+
+func flushComments(p mut Printer, at int) {
+	if at <= p.NextComment {
+		return
+	}
+	p.flushCommentsSlow(at)
+}
+
+func flushCommentsSlow(p mut Printer, at int) {
+	for p.NextComment < at {
+		p.comment(at)
+	}
+}
+
+func flushClauseComments(p mut Printer, at int) {
+	if at <= p.NextComment {
+		return
+	}
+	for p.NextComment < at {
+		let slash = p.NextComment
+		if p.LastEnd >= 0 && p.ln(slash)-p.LastEndLine >= 2 {
+			return
+		}
+		p.comment(at)
+	}
+}
+
+func commentRawText(src string, slash int, end int) (string, bool) {
+	let raw = strings.Slice(src, slash, end)
+	let isLine = strings.HasPrefix(raw, "//")
+	if strings.IndexByte(raw, '\r') < 0 {
+		return (if isLine { trimLineEnd(raw) } else { raw }, isLine)
+	}
+	let cleaned = if isLine { trimCR(raw) } else { strings.ReplaceAll(raw, "\r", "") }
+	(if isLine { trimLineEnd(cleaned) } else { cleaned }, isLine)
+}
+
+func comment(p mut Printer, limit int) {
+	let ci = p.Ci
+	let slash = p.NextComment
+	let end = syntax.CommentEndAt(p.P, ci)
+	let nextCi = ci + 1
+	let nxt = if nextCi < p.Nc { syntax.CommentStartAt(p.P, nextCi) } else { p.EOF + 2 }
+	let mut next = limit
+	if nxt < limit {
+		next = nxt
+	}
+	p.Ci = nextCi
+	p.NextComment = nxt
+	let (text, isLine) = commentRawText(p.Src, slash, end)
+	let trailing = p.LastEnd >= 0 && p.ln(slash) == p.LastEndLine
+	if trailing && p.L.PendingNL > 0 {
+		let nl = p.L.PendingNL
+		let noBlank = p.L.NoBlank
+		p.L.PendingNL = 0
+		p.L.PendingSpace = false
+		p.emit(slash)
+		p.L.sep()
+		p.L.put(text)
+		p.L.PendingNL = nl
+		p.L.NoBlank = noBlank
+	} else if trailing {
+		p.space()
+		p.emit(slash)
+		p.L.put(text)
+		if isLine {
+			p.newline()
+		} else {
+			p.space()
+		}
+	} else {
+		if p.LastEnd >= 0 {
+			p.newline()
+		}
+		p.emit(slash)
+		p.write(text)
+		if isLine || p.ln(next) > p.ln(end) {
+			p.newline()
+		} else {
+			p.space()
+		}
+	}
+	p.LastEnd = end
+	p.LastEndLine = p.ln(end)
+}
+
+// ---------------------------------------------------------------- comment laws
+
+// TrailingCommentsAlign: adjacent declarations whose lines end with a
+// comment print the comments at one column, the declaration cells padded
+// as an aligned table.
+law TrailingCommentsAlign(n int) {
+	let src = if n%2 == 1 {
+		"func F() int {\n\tlet a = 1 // one\n\tlet longer = 2 // two\n\tlet bb = 3 // three\n\t1\n}\n"
+	} else {
+		"func G() int {\n\tlet a = 1 // one\n\tlet bb = 2 // two\n\tlet longer = 3 // three\n\t1\n}\n"
+	}
+	let out = Source(src, 0) catch {
+	case SyntaxFailure, OutputLimit:
+		return false
+	}
+	if CheckLaws(src) != "ok\n" {
+		return false
+	}
+	let cols = commentColumns(out)
+	cols.Len() == 3 && cols[0] == cols[1] && cols[1] == cols[2]
+}
+
+// ClauseCommentGapKept: a comment between a clause's last statement and
+// the next case belongs to the next clause when a blank line separates it
+// from the statement above, and to the clause above when one line break
+// does.
+law ClauseCommentGapKept(n int) {
+	let body = if n%2 == 1 { "\t\tlet b = 2\n" } else { "\t\tlet b = 2\n\t\tlet c = 3\n" }
+	let src = "func F(x int) int {\n\tmatch x {\n\tcase 1:\n\t\tlet a = 1\n\n\t\t// detached\n\tcase 2:\n" + body + "\t\t// joined\n\tcase _:\n\t\t0\n\t}\n}\n"
+	let out = Source(src, 0) catch {
+	case SyntaxFailure, OutputLimit:
+		return false
+	}
+	if CheckLaws(src) != "ok\n" {
+		return false
+	}
+	clauseCommentGaps(out)
+}
+
+// commentColumns is the column of each // that ends a line, in order.
+func commentColumns(text string) []int {
+	let mut cols = []int{}
+	for line in strings.Split(text, "\n") {
+		let mut i = 0
+		for i+1 < line.Len() {
+			if line[i] == '/' && line[i+1] == '/' {
+				cols = cols.Append(i)
+				break
+			}
+			i += 1
+		}
+	}
+	cols
+}
+
+// clauseCommentGaps reports that out keeps the detached comment on its own
+// line at the clause's indentation, with the blank line above it, and the
+// joined comment at the clause body's indentation, with none.
+func clauseCommentGaps(out string) bool {
+	let lines = strings.Split(out, "\n")
+	let mut detached = false
+	let mut joined = false
+	for i in 0..lines.Len() {
+		let line = lines[i]
+		if strings.TrimSpace(line) == "// detached" {
+			if i == 0 || lines[i-1] != "" || !strings.HasPrefix(line, "\t// detached") {
+				return false
+			}
+			detached = true
+		}
+		if strings.TrimSpace(line) == "// joined" {
+			if i == 0 || lines[i-1] == "" || !strings.HasPrefix(line, "\t\t// joined") {
+				return false
+			}
+			joined = true
+		}
+	}
+	detached && joined
+}

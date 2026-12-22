@@ -1,0 +1,22 @@
+value 1700000000.0
+1699980200.0
+1700025200.123456789
+317269520000.0
+-62167219201.0
+error 2006-01-02T15:04:05Z07:00 | +002023-11-14T22:13:20Z | parsing time "+002023-11-14T22:13:20Z" as "2006-01-02T15:04:05Z07:00": cannot parse "+002023-11-14T22:13:20Z" as "2006"
+1136214245.500000000
+error 2006-01-02 | 2024-02-30 | parsing time "2024-02-30": day out of range
+error 15:04:05 | 24:00:00 | parsing time "24:00:00": hour out of range
+1075770123.0
+error Monday, 02-January-06 3:4:5 PM | friday, 09-MARCH-79 12:4:5 am | parsing time "friday, 09-MARCH-79 12:4:5 am" as "Monday, 02-January-06 3:4:5 PM": cannot parse "am" as "PM"
+1709190000.0
+1677628800.0
+error 2006 002 | 2023 366 | parsing time "2023 366": day-of-year out of range
+1136163723.0
+error 2006-01-02 -0700 MST | 2006-01-02 +2500 UTC | parsing time "2006-01-02 +2500 UTC": time zone offset hour out of range
+error 2006-01-02 GMT | 2006-01-02 GMT+7 | parsing time "2006-01-02 GMT+7": extra text: "+7"
+error 2006-01-02 .000 | 2006-01-02 .12 | parsing time "2006-01-02 .12" as "2006-01-02 .000": cannot parse ".12" as ".000"
+1136160000.123456789
+error 2006-01-02 | 2006-01-02 extra "ÿ | parsing time "2006-01-02 extra \"\xff\x01": extra text: " extra \"\xff\x01"
+error 2006-01-02 15:04 | 2006-01-02 15:61 | parsing time "2006-01-02 15:61": minute out of range
+error Jan 2 | Jax 2 | parsing time "Jax 2" as "Jan 2": cannot parse "Jax 2" as "Jan"

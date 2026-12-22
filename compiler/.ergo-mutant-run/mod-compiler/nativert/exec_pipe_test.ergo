@@ -1,0 +1,44 @@
+import embed
+import exec
+import fs
+import os
+
+let pipeC = embed.File[string]("ergo_exec_pipe.c")
+let pipeTestC = embed.File[string]("ergo_exec_pipe_test.c")
+
+// runExecPipeSuite compiles the current Headers() and Freestanding() C
+// sources plus ergo_exec_pipe.c, links ergo_exec_pipe_test.c with them
+// with no libc, and runs it under a kernel-enforced memory bound.
+func runExecPipeSuite() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	for h in Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
+	}
+	let mut objs = []string{}
+	for s in Freestanding() {
+		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
+		if err != "" {
+			return err
+		}
+		objs = objs.Append(s.Name + ".o")
+	}
+	let serr = compileFreestandingUnit("free_start.c", freeStartC, dir, []string{})
+	if serr != "" {
+		return serr
+	}
+	objs = objs.Append("free_start.c.o")
+	runFreestandingDriver("ergo_exec_pipe_test.c", pipeTestC, dir, objs, []string{}, "--as=268435456", []string{})
+}
+
+// ExecPipeFreestandingOpenDupReattachAndBrokenPipe builds C because the
+// prebuilt objects hide a source mutant (nativert-exec-pipe-open-drops-cloexec):
+// it compiles ergo_exec_pipe.c freestanding, links its driver with no
+// libc, and runs it (full tier).
+test ExecPipeFreestandingOpenDupReattachAndBrokenPipe {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with onFreestandingHost { runExecPipeSuite() }
+	assert rep == ""
+}

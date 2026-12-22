@@ -1,0 +1,345 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import slices
+
+// Borrows is p's functions, each with its read-only parameters marked in
+// BorrowedArgs: Perceus borrow inference (Ullrich and de Moura 2019, Lean
+// 4's inferBorrow), a greatest fixpoint over the call graph. A counted
+// value parameter is lent when its function only ever reads it: no
+// instruction defines it, takes its address, updates it in place, passes
+// it at a mut slot or along an edge, or consumes it (an owned slot of a
+// call counts as a consume until its callee lends that slot). Every
+// candidate starts lent; a function's taken parameters stop being lent,
+// which may make its callers' parameters taken in turn, until nothing
+// changes. Only a function every caller calls directly lends: one named
+// by OFuncRef or OClosure (called through a value, owned), the entry and
+// the initialisers (called by the runtime) lend nothing, nor does one
+// without a body (its callers cannot see what it reads).
+func Borrows(p mir.Program) []mir.Func {
+	let n = p.Funcs.Len()
+	let mut direct = newBoolVec(n)
+	for i, f in p.Funcs {
+		direct[i] = f.Code.Len() > 0 && i != p.Entry && !slices.Contains(p.Inits, i)
+	}
+	for f in p.Funcs {
+		for ins in f.Code {
+			if (ins.Op == mir.OFuncRef || ins.Op == mir.OClosure) && ins.A >= 0 && ins.A < n {
+				direct[ins.A] = false
+			}
+		}
+	}
+	let mut fs = []mir.Func{}
+	for i, f in p.Funcs {
+		let mut lent = []bool{}
+		for q in 0..f.Params {
+			lent = lent.Append(direct[i] && !isMutParam(f, q) && isCounted(p.Types, f, q))
+		}
+		fs = fs.Append(mir.Func{..f, BorrowedArgs: lent})
+	}
+	// callers[g] is the functions that call g directly: when g stops
+	// lending a slot, only they can take more.
+	let mut callers = [][]int{}
+	for _ in 0..n {
+		callers = callers.Append([]int{})
+	}
+	for i, f in p.Funcs {
+		for ins in f.Code {
+			if ins.Op == mir.OCall && ins.A >= 0 && ins.A < n && !endsWith(callers[ins.A], i) {
+				callers[ins.A] = callers[ins.A].Append(i)
+			}
+		}
+	}
+	let mut queued = newBoolVec(n)
+	let mut work = []int{}
+	for i in 0..n {
+		if slices.Contains(fs[i].BorrowedArgs, true) {
+			queued[i] = true
+			work = work.Append(i)
+		}
+	}
+	let mut at = 0
+	for at < work.Len() {
+		let i = work[at]
+		at = at + 1
+		queued[i] = false
+		let (kept, dropped) = keptBorrows(fs, fs[i])
+		if !dropped {
+			continue
+		}
+		fs[i] = mir.Func{..fs[i], BorrowedArgs: kept}
+		for c in callers[i] {
+			if !queued[c] && slices.Contains(fs[c].BorrowedArgs, true) {
+				queued[c] = true
+				work = work.Append(c)
+			}
+		}
+	}
+	let mut out = []mir.Func{}
+	for f in fs {
+		out = out.Append(unalias(fs, f))
+	}
+	out
+}
+
+// unalias is f with each local a call passes both at a mut slot and at a
+// slot its callee borrows copied first (OMove into a fresh local) and the
+// copy passed at the borrowed slot: the copy is lent (mir.LentAt) and
+// dropped after the call, and the callee's update through the mut slot
+// sees a shared value, so it copies before it writes.
+func unalias(funcs []mir.Func, f mir.Func) mir.Func {
+	let mut aliased = false
+	for ins in f.Code {
+		for i in 0..ins.Xs.Len() {
+			if borrowedSlot(funcs, ins, i) && !mir.LentAt(funcs, ins, i) {
+				aliased = true
+			}
+		}
+	}
+	if !aliased {
+		return f
+	}
+	let sides = f.EdgeA.Len() == f.Code.Len() && f.EdgeB.Len() == f.Code.Len()
+	let outs = f.Outs.Len() == f.Code.Len()
+	let mut locals = slices.Clone(f.Locals)
+	let mut code = []mir.Ins{}
+	let mut ea = [][]int{}
+	let mut eb = [][]int{}
+	let mut os = [][]int{}
+	for idx, ins in f.Code {
+		let mut call = ins
+		for i, x in ins.Xs {
+			if borrowedSlot(funcs, call, i) && !mir.LentAt(funcs, call, i) {
+				let tmp = locals.Len()
+				locals = locals.Append(f.Locals[x])
+				code = code.Append(rcIns(mir.OMove, tmp, x, -1, -1))
+				ea = ea.Append([]int{})
+				eb = eb.Append([]int{})
+				os = os.Append([]int{})
+				let mut xs = slices.Clone(call.Xs)
+				xs[i] = tmp
+				call = mir.Ins{..call, Xs: xs}
+			}
+		}
+		code = code.Append(call)
+		ea = ea.Append(if sides { f.EdgeA[idx] } else { []int{} })
+		eb = eb.Append(if sides { f.EdgeB[idx] } else { []int{} })
+		os = os.Append(if outs { f.Outs[idx] } else { []int{} })
+	}
+	mir.Func{..f, Locals: locals, Code: code, EdgeA: if sides { ea } else { f.EdgeA }, EdgeB: if sides { eb } else { f.EdgeB }, Outs: if outs { os } else { f.Outs }}
+}
+
+// borrowedSlot reports whether the callee of the call ins borrows slot i.
+func borrowedSlot(funcs []mir.Func, ins mir.Ins, i int) bool {
+	if ins.Op != mir.OCall || ins.A < 0 || ins.A >= funcs.Len() {
+		return false
+	}
+	let g = funcs[ins.A]
+	mir.LentParam(g, i)
+}
+
+func endsWith(xs []int, x int) bool { xs.Len() > 0 && xs[xs.Len()-1] == x }
+
+// keptBorrows is f's lent parameters less those some instruction of f
+// takes (takenAt), in the program funcs, and whether any was dropped.
+func keptBorrows(funcs []mir.Func, f mir.Func) ([]bool, bool) {
+	let mut kept = slices.Clone(f.BorrowedArgs)
+	let mut dropped = false
+	for ps in f.LabelParams {
+		for q in ps {
+			if mir.LentParam(f, q) && kept[q] {
+				kept[q] = false
+				dropped = true
+			}
+		}
+	}
+	for idx, ins in f.Code {
+		for q in takenAt(funcs, f, idx, ins) {
+			if mir.LentParam(f, q) && kept[q] {
+				kept[q] = false
+				dropped = true
+			}
+		}
+	}
+	(kept, dropped)
+}
+
+// takenAt is the locals the instruction at idx of f does more than read:
+// defines (its D, a failing call's C, the new names of its mut arguments),
+// consumes, pins (OLocalRef), updates in place (OSetField and OSetIndex
+// with no C), passes at a mut slot, counts (an RC op) or passes along an
+// SSA edge.
+func takenAt(funcs []mir.Func, f mir.Func, idx int, ins mir.Ins) []int {
+	let op = ins.Op
+	let mut out = addLoc(insConsumesIn(f, funcs, ins), insDef(ins)).Concat(mir.OutsAt(f, idx))
+	if op == mir.OLocalRef || op == mir.ODup || op == mir.ODrop || op == mir.OShare || op == mir.OIsUnique {
+		out = addLoc(out, ins.A)
+	}
+	if (op == mir.OSetField || op == mir.OSetIndex) && ins.C < 0 {
+		out = addLoc(out, ins.D)
+	}
+	if (op == mir.OCall || op == mir.OCallClo || op == mir.OIfaceCall) && ins.B >= 0 {
+		out = addLoc(out, ins.C)
+	}
+	let muts = calleeMuts(funcs, ins)
+	for i, x in ins.Xs {
+		if i < muts.Len() && muts[i] {
+			out = addLoc(out, x)
+		}
+	}
+	if idx < f.EdgeA.Len() {
+		out = out.Concat(f.EdgeA[idx])
+	}
+	if idx < f.EdgeB.Len() {
+		out = out.Concat(f.EdgeB[idx])
+	}
+	out
+}
+
+func callIns(d int, f int, xs []int) mir.Ins { mir.Ins{..rcIns(mir.OCall, d, f, -1, -1), Xs: xs} }
+
+func constIns(d int, k int) mir.Ins { mir.Ins{..rcIns(mir.OConst, d, -1, -1, -1), K: k} }
+
+// lentReport is "" when p, run on args, keeps its plain value and balances
+// after Insert in both forms (pre-SSA and SSA); else what broke.
+func lentReport(p mir.Program, args []interp.V) string {
+	let mut m = interp.New(p, 100000)
+	let plain = interp.Call(&m, p.Entry, args)
+	if plain.Kind != interp.RValue {
+		return "plain: " + plain.Msg
+	}
+	let pre = interp.CheckRC(Insert(p), args, plain, m.Out.String())
+	if pre != "" {
+		return "pre-SSA: " + pre
+	}
+	let post = interp.CheckRC(Insert(mir.ProgramToSSA(p)), args, plain, m.Out.String())
+	if post != "" {
+		return "SSA: " + post
+	}
+	""
+}
+
+func countOps(f mir.Func, op uint8) int {
+	let mut n = 0
+	for ins in f.Code {
+		if ins.Op == op {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// readTwice is main calling read(x) twice on one string x, read taking
+// its length: the shape of emit's helpers taking (c Ctx, ins mir.Ins).
+func readTwice() mir.Program {
+	let read = mir.Func{..mir.NewFunc("lent.read", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{rcIns(mir.OLen, 1, 0, -1, -1), rcIns(mir.ORet, -1, 1, -1, -1)}, 0), MutArgs: []bool{false}}
+	let main = mir.NewFunc("lent.main", 0, []int{mir.TString, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		rcIns(mir.OStr, 0, 0, -1, -1),
+		callIns(1, 1, []int{0}),
+		callIns(2, 1, []int{0}),
+		rcIns(mir.OBin, 3, 1, 2, mir.BAdd),
+		rcIns(mir.ORet, -1, 3, -1, -1),
+	}, 0)
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main, read}, Strs: []string{"lent"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// ReadOnlyParametersCountNothing: a parameter its function only reads is
+// lent (Borrows): its caller keeps the value it passes and copies it for
+// no call, the callee releases nothing, and the run keeps its value and
+// balances in both forms.
+law ReadOnlyParametersCountNothing() {
+	let p = readTwice()
+	let out = Insert(p)
+	assert lentReport(p, []interp.V{}) == ""
+	out.Funcs[1].BorrowedArgs.Len() == 1 && out.Funcs[1].BorrowedArgs[0] && countOps(out.Funcs[0], mir.ODup) == 0 && countOps(out.Funcs[1], mir.ODrop) == 0
+}
+
+// aliasedUpdate is main calling g(x, &x): g updates its mut slice in place
+// and then reads its read-only one.
+func aliasedUpdate() mir.Program {
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let g = mir.Func{..mir.NewFunc("lent.g", 2, []int{ints, ints, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		constIns(2, 0),
+		constIns(3, 9),
+		rcIns(mir.OSetIndex, 1, 3, 2, -1),
+		rcIns(mir.OIndex, 4, 0, 2, -1),
+		rcIns(mir.ORet, -1, 4, -1, -1),
+	}, 0), MutArgs: []bool{false, true}}
+	let main = mir.NewFunc("lent.main", 0, []int{mir.TInt, ints, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		constIns(0, 1),
+		mir.Ins{..rcIns(mir.OSlice, 1, -1, -1, -1), Xs: []int{0}},
+		callIns(2, 1, []int{1, 1}),
+		rcIns(mir.ORet, -1, 2, -1, -1),
+	}, 0)
+	mir.Program{Types: t, Funcs: []mir.Func{main, g}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// LentArgumentsNeverAliasAnUpdate: g(x, &x), g's first parameter lent:
+// x goes to g's mut slot too, so a copy of it is lent instead (unalias,
+// mir.LentAt), and g's update of x in place cannot change what g reads.
+law LentArgumentsNeverAliasAnUpdate() {
+	assert lentReport(aliasedUpdate(), []interp.V{}) == ""
+	true
+}
+
+// takers is main(p0 string) calling functions that take their parameter
+// in each way but a read: id returns it, upd updates it in place, viaVal
+// is called through a function value, a passes it to b, b to c, and c
+// returns it (b and c come after a, so c's taking reaches a only through
+// b). main only reads p0, but the runtime calls main.
+func takers() mir.Program {
+	let mut t = mir.NewTable()
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let fv = mir.FuncOf(&t, []int{mir.TString}, mir.TInt, false)
+	let s1 = []int{mir.TString, mir.TString}
+	let id = mir.Func{..mir.NewFunc("lent.id", 1, s1, mir.TString, []int{}, []mir.Ins{rcIns(mir.ORet, -1, 0, -1, -1)}, 0), MutArgs: []bool{false}}
+	let upd = mir.Func{..mir.NewFunc("lent.upd", 1, []int{ints, mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, []mir.Ins{
+		constIns(1, 0),
+		constIns(2, 7),
+		rcIns(mir.OSetIndex, 0, 2, 1, -1),
+		rcIns(mir.OIndex, 3, 0, 1, -1),
+		rcIns(mir.ORet, -1, 3, -1, -1),
+	}, 0), MutArgs: []bool{false}}
+	let viaVal = mir.Func{..mir.NewFunc("lent.viaval", 1, []int{mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{rcIns(mir.OLen, 1, 0, -1, -1), rcIns(mir.ORet, -1, 1, -1, -1)}, 0), MutArgs: []bool{false}}
+	let a = mir.Func{..mir.NewFunc("lent.a", 1, s1, mir.TString, []int{}, []mir.Ins{callIns(1, 5, []int{0}), rcIns(mir.ORet, -1, 1, -1, -1)}, 0), MutArgs: []bool{false}}
+	let b = mir.Func{..mir.NewFunc("lent.b", 1, s1, mir.TString, []int{}, []mir.Ins{callIns(1, 6, []int{0}), rcIns(mir.ORet, -1, 1, -1, -1)}, 0), MutArgs: []bool{false}}
+	let c = mir.Func{..mir.NewFunc("lent.c", 1, s1, mir.TString, []int{}, []mir.Ins{rcIns(mir.ORet, -1, 0, -1, -1)}, 0), MutArgs: []bool{false}}
+	// main's locals: 0 p0, 1 x, 2 y, 3 |x|, 4 xs, 5 three, 6 upd's, 7 f,
+	// 8 viaVal's, 9 z, 10 |z|, 11 |p0|, 12 xs[0], 13 zero, 14 |y|, 15 sum.
+	let locals = []int{mir.TString, mir.TString, mir.TString, mir.TInt, ints, mir.TInt, mir.TInt, fv, mir.TInt, mir.TString, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let main = mir.Func{..mir.NewFunc("lent.main", 1, locals, mir.TInt, []int{}, []mir.Ins{
+		rcIns(mir.OStr, 1, 0, -1, -1),
+		callIns(2, 1, []int{1}),
+		rcIns(mir.OLen, 3, 1, -1, -1),
+		constIns(5, 3),
+		constIns(13, 0),
+		mir.Ins{..rcIns(mir.OSlice, 4, -1, -1, -1), Xs: []int{5, 5}},
+		callIns(6, 2, []int{4}),
+		rcIns(mir.OIndex, 12, 4, 13, -1),
+		rcIns(mir.OFuncRef, 7, 3, -1, -1),
+		mir.Ins{..rcIns(mir.OCallValue, 8, 7, -1, -1), Xs: []int{1}},
+		callIns(9, 4, []int{1}),
+		rcIns(mir.OLen, 10, 9, -1, -1),
+		rcIns(mir.OLen, 11, 0, -1, -1),
+		rcIns(mir.OLen, 14, 2, -1, -1),
+		rcIns(mir.OBin, 15, 3, 6, mir.BAdd),
+		rcIns(mir.OBin, 15, 15, 12, mir.BAdd),
+		rcIns(mir.OBin, 15, 15, 8, mir.BAdd),
+		rcIns(mir.OBin, 15, 15, 10, mir.BAdd),
+		rcIns(mir.OBin, 15, 15, 11, mir.BAdd),
+		rcIns(mir.OBin, 15, 15, 14, mir.BAdd),
+		rcIns(mir.ORet, -1, 15, -1, -1),
+	}, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{main, id, upd, viaVal, a, b, c}, Strs: []string{"lent"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// OnlyReadParametersAreLent: a parameter its function returns, updates in
+// place, or passes to a callee that takes it, and every parameter of a
+// function called through a value or by the runtime, stays owned: the
+// program keeps its value and balances in both forms, and of takers'
+// functions none lends.
+law OnlyReadParametersAreLent() {
+	let p = takers()
+	assert lentReport(p, []interp.V{interp.V{..interp.IntV(0), S: "arg"}}) == ""
+	!slices.Any(Borrows(p), func(f mir.Func) bool { slices.Contains(f.BorrowedArgs, true) })
+}

@@ -1,0 +1,52 @@
+// deadline_pop_before: one timeout.Deadline armed for 3s on a
+// time.Manual bounds two waits on a queue's front. A value pushed at 2s is
+// taken by PopBefore and leaves the deadline armed; the wait that reaches
+// the fire at 3s fails Expired and takes the fire, so the deadline is no
+// longer armed. (docs/spec/runtime.md, Timeouts 11: a value PopBefore
+// takes before the fire leaves the deadline armed, and the Expired of
+// PopBefore takes the fire, so the deadline is then not armed.)
+import queue
+import strings
+import sync
+import task
+import time
+import timeout
+
+func Main(argc int) string {
+	let m = time.NewManual(int64(0))
+	let got = sync.NewRef[[]string]([]string{})
+	with context { time.Scheduler: m } {
+		let q = queue.New[int](1)
+		let dl = timeout.NewDeadline()
+		dl.Arm(3s)
+		let producer = task.Go() {
+			m.Sleep(2s)
+			q.Push(7) catch { case queue.Closed: }
+		}
+		let consumer = task.Go() {
+			let before = timeout.PopBefore(q, dl) catch {
+			case timeout.Expired:
+				-1
+			case queue.Closed:
+				-2
+			}
+			got.Update(func(xs []string) []string { xs.Append("\(before) \(dl.Armed())") })
+			let after = timeout.PopBefore(q, dl) catch {
+			case timeout.Expired:
+				-1
+			case queue.Closed:
+				-2
+			}
+			got.Update(func(xs []string) []string { xs.Append("\(after) \(dl.Armed())") })
+		}
+		m.Advance(0s)
+		let armed = m.Sleepers()
+		m.Advance(2s)
+		let still = dl.Armed()
+		m.Advance(1s)
+		let gone = dl.Armed()
+		producer.Wait()
+		consumer.Wait()
+		"\(armed) \(still) | \(gone) | \(strings.Join(got.Get(), " | ")) \(m.Sleepers())\n"
+	}
+}

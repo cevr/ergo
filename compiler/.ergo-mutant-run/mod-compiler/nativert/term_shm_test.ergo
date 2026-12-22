@@ -1,0 +1,155 @@
+import exec
+import fs
+import os
+import strings
+
+let termShmTestLines = []string{
+	"#include \"ergo_rt.h\"",
+	"",
+	"static int failures;",
+	"",
+	"static void out_u64(uint64_t v) {",
+	"    uint8_t buf[20];",
+	"    int i = 20;",
+	"    do {",
+	"        buf[--i] = (uint8_t)('0' + (v % 10u));",
+	"        v /= 10u;",
+	"    } while (v != 0u);",
+	"    (void)ergo_write(2, buf + i, (int64_t)(20 - i));",
+	"}",
+	"",
+	"static void fail_line(int line) {",
+	"    (void)ergo_write(2, (const uint8_t *)\"FAIL line \", 10);",
+	"    out_u64((uint64_t)line);",
+	"    (void)ergo_write(2, (const uint8_t *)\"\\n\", 1);",
+	"    failures++;",
+	"}",
+	"",
+	"#define CHECK(cond) do { if (!(cond)) { fail_line(__LINE__); } } while (0)",
+	"",
+	"int main(void) {",
+	"    ergo_term_wake();",
+	"    ErgoTermPoll p = ergo_term_poll(0, 100000000);",
+	"    CHECK(p.woke);",
+	"    CHECK(!p.stopped);",
+	"    ErgoTermPoll q = ergo_term_poll(0, 0);",
+	"    CHECK(!q.woke);",
+	"    void *shm = ergo_shm_create(128);",
+	"    CHECK(shm != NULL);",
+	"    if (shm != NULL) {",
+	"        uint8_t src[8] = {10, 20, 30, 40, 50, 60, 70, 80};",
+	"        CHECK(ergo_shm_write(shm, 0, src, 8) == 0);",
+	"        uint8_t dst[8] = {0};",
+	"        CHECK(ergo_shm_read(shm, 0, dst, 8) == 0);",
+	"        for (int i = 0; i < 8; i++) {",
+	"            CHECK(dst[i] == src[i]);",
+	"        }",
+	"        int64_t fd = ergo_shm_fd(shm);",
+	"        CHECK(fd >= 0);",
+	"        if (fd >= 0) {",
+	"            CHECK(ergo_sys_close((int32_t)fd) == 0);",
+	"        }",
+	"        CHECK(ergo_shm_resize(shm, 256) == 0);",
+	"        uint8_t tail[4] = {1, 2, 3, 4};",
+	"        CHECK(ergo_shm_write(shm, 252, tail, 4) == 0);",
+	"        uint8_t got[4] = {0};",
+	"        CHECK(ergo_shm_read(shm, 252, got, 4) == 0);",
+	"        CHECK(got[0] == 1 && got[1] == 2 && got[2] == 3 && got[3] == 4);",
+	"        uint8_t rgba[16] = {10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160};",
+	"        CHECK(ergo_shm_write_bgra(shm, 1, 1, 2, 2, rgba, 8, 16) == 0);",
+	"        uint8_t out[8] = {0};",
+	"        CHECK(ergo_shm_read(shm, 20, out, 8) == 0);",
+	"        uint8_t row1[8] = {30, 20, 10, 40, 70, 60, 50, 80};",
+	"        for (int i = 0; i < 8; i++) {",
+	"            CHECK(out[i] == row1[i]);",
+	"        }",
+	"        CHECK(ergo_shm_read(shm, 36, out, 8) == 0);",
+	"        uint8_t row2[8] = {110, 100, 90, 120, 150, 140, 130, 160};",
+	"        for (int i = 0; i < 8; i++) {",
+	"            CHECK(out[i] == row2[i]);",
+	"        }",
+	"        ergo_shm_close(shm);",
+	"        ergo_shm_close(shm);",
+	"    }",
+	"    void *shm2 = ergo_shm_create(16);",
+	"    CHECK(shm2 != NULL);",
+	"    if (shm2 != NULL) {",
+	"        ergo_shm_close(shm2);",
+	"    }",
+	"    return failures == 0 ? 0 : 1;",
+	"}",
+}
+
+let termShmTestC = strings.Join(termShmTestLines, "\n") + "\n"
+
+let termShmSources = []string{"ergo_sys.c", "ergo_mem.c", "ergo_alloc.c", "ergo_rc.c", "ergo_rc_alloc.c", "ergo_os.c", "ergo_mapped.c", "ergo_thread.c", "ergo_io.c"}
+let termShmFlags = []string{"-O0", "-ffunction-sections", "-fdata-sections"}
+
+func termShmSource(name string) bool {
+	for s in termShmSources {
+		if s == name {
+			return true
+		}
+	}
+	false
+}
+
+func runTermShmSuite() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	for h in Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
+	}
+	let mut objs = []string{}
+	for s in Freestanding() {
+		if !termShmSource(s.Name) {
+			continue
+		}
+		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, termShmFlags)
+		if err != "" {
+			return err
+		}
+		objs = objs.Append(s.Name + ".o")
+	}
+	let serr = compileFreestandingUnit("free_start.c", freeStartC, dir, termShmFlags)
+	if serr != "" {
+		return serr
+	}
+	objs = objs.Append("free_start.c.o")
+	termShmRunDriver("term_shm_test_driver.c", termShmTestC, dir, objs)
+}
+
+func termShmRunDriver(name string, text string, dir string, unitObjs []string) string needs fs.Writes | exec.Runner {
+	let err = compileFreestandingUnit(name, text, dir, termShmFlags)
+	if err != "" {
+		return err
+	}
+	let bin = name + ".bin"
+	let linkArgs = []string{"-nostdlib", "-static", "-no-pie", "-Wl,--gc-sections", "-o", bin}.Concat(unitObjs).Append(name + ".o")
+	let lr = runHostTool("/usr/bin/cc", linkArgs) catch { case exec.NotFound | exec.Denied | exec.Failed: return "link \(name)" }
+	if lr.Status != 0 {
+		return "link \(name) status \(lr.Status): \(lr.Stderr)"
+	}
+	let rr = runHostTool("/usr/bin/prlimit", []string{"--as=268435456", "--", dir + "/" + bin}) catch { case exec.NotFound | exec.Denied | exec.Failed: return "run \(name)" }
+	if rr.Status != 0 {
+		return "run \(name) status \(rr.Status) stdout=\(rr.Stdout) stderr=\(rr.Stderr)"
+	}
+	""
+}
+
+// TermWakeAndShmBgraFreestanding builds C because the freestanding
+// terminal wake/poll and shared-memory primitives make eventfd2, ppoll,
+// memfd_create and MAP_SHARED system calls that no in-process check can
+// observe: it links ergo_os.c and ergo_mapped.c with free_start.c and no
+// libc and runs a driver under prlimit with a kernel-enforced memory
+// bound (a wake makes a 100ms wait answer woke, a zero timeout drains it,
+// and create/write/read/resize/fd/close and the BGRA rectangle swizzle
+// hold; the nativert-term-poll-ignores-wake-fd and
+// nativert-shm-bgra-skips-rb-swap mutants fail it).
+test TermWakeAndShmBgraFreestanding {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with onFreestandingHost { runTermShmSuite() }
+	assert rep == ""
+}

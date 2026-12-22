@@ -1,0 +1,13 @@
+type Pair { X int, Y int }
+
+type Wide { A int, B int, C int }
+
+func Main(argc int) int {
+	let p = Pair{X: argc, Y: 42}
+	let q = Pair{..p, X: 7}
+	let w = Wide{A: q.X, B: q.Y, C: 99}
+	if p != q {
+		return w.B
+	}
+	w.C
+}

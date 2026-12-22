@@ -1,0 +1,4 @@
+func main() {
+	let s = "ab"
+	let _ = s[5]
+}

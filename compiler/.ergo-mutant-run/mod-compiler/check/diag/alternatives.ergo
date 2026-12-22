@@ -1,0 +1,140 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+
+// Alternatives is S108 for a let's or a for's or-pattern whose alternatives
+// bind different names (rows.md, Totality 1; the Go checker's
+// alternativeNames, internal/stage0/check/patterns.go): every alternative
+// binds the names its first alternative binds. A name only a later
+// alternative binds is reported at that name; the first name a later
+// alternative leaves out, at that alternative. A nested or-pattern binds
+// what its first alternative binds, and is checked on its own. A binder
+// is a name bind declares a local for.
+func Alternatives(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
+	let mut out = []Diag{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let alt = altCtx{p: p, f: f, u: u, ps: ps}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, i)
+			let k = syntax.KindOf(p.Tree, id)
+			if k == syntax.KVarSpec {
+				match dense.Unpack(syntax.VarSpecOf(p.Tree, id).Pattern) {
+				case option.Some{pat}:
+					altPattern(alt, pat, "let", &out)
+				case option.None:
+				}
+			} else if k == syntax.KRangeStmt {
+				altPattern(alt, syntax.RangeStmtOf(p.Tree, id).Value, "for", &out)
+			}
+		}
+	}
+	out
+}
+
+// AlternativesBindTheSameNames: a let's or-pattern whose later
+// alternative binds a drawn name the first does not gives that name's
+// S108 at the name, and the first alternative's drawn name it leaves
+// out gives its S108 at the alternative; a for's or-pattern leaving
+// the first name out of two later alternatives gives one at each.
+// Seed draws both names.
+law AlternativesBindTheSameNames(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let na = []string{"r", "n", "k"}[m%3]
+	let nb = []string{"q", "m", "s"}[m%3]
+	let src = "type Shape = Circle{R int} | Square{S int} | Dot{}\n\nfunc Names(sh Shape) int {\n\tlet Circle{\(na)} | Square{\(nb)} = sh\n\t\(na)\n}\n\nfunc Each(shs []Shape) int {\n\tlet mut t = 0\n\tfor Circle{\(na)} | Square{_} | Dot in shs {\n\t\tt = t + \(na)\n\t}\n\tt\n}\n"
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let laterMsg = "\(nb) is bound by this alternative and not by the first; every alternative of a let pattern binds the same names (rows.md, Totality 1)"
+	let missLet = "\(na) is bound by the first alternative and not by this one; every alternative of a let pattern binds the same names (rows.md, Totality 1)"
+	let missFor = "\(na) is bound by the first alternative and not by this one; every alternative of a for pattern binds the same names (rows.md, Totality 1)"
+	let mut later = 0
+	let mut missL = 0
+	let mut missF = 0
+	let mut other = 0
+	for d in Alternatives(files, u, ps) {
+		if d.Message == laterMsg {
+			later = later + 1
+		} else if d.Message == missLet {
+			missL = missL + 1
+		} else if d.Message == missFor {
+			missF = missF + 1
+		} else {
+			other = other + 1
+		}
+	}
+	let _ = bound
+	!files[0].Parsed.Failed && later == 1 && missL == 1 && missF == 2 && other == 0
+}
+
+type altCtx { p syntax.Parsed, f int, u bind.Uses, ps bind.Parents }
+
+// altPattern checks each or-pattern in the pattern x of a let or a for.
+func altPattern(c altCtx, x dense.ID[syntax.Node], from string, out mut []Diag) {
+	let tr = c.p.Tree
+	if syntax.KindOf(tr, x) == syntax.KOrPattern {
+		let alts = syntax.OrPatternOf(tr, x).Alts
+		let first = altIdents(c, syntax.Item(tr, alts, 0))
+		for j in 1..syntax.Len(alts) {
+			let a = syntax.Item(tr, alts, j)
+			let ids = altIdents(c, a)
+			for id in ids {
+				let name = syntax.NodeText(c.p, id)
+				if !altHas(c, first, name) {
+					*out = (*out).Append(Diag{File: c.f, Offset: syntax.NodePos(c.p, id), Length: name.Len(), Code: CodeType, Message: "\(name) is bound by this alternative and not by the first; every alternative of a \(from) pattern binds the same names (rows.md, Totality 1)"})
+				}
+			}
+			for id in first {
+				let name = syntax.NodeText(c.p, id)
+				if !altHas(c, ids, name) {
+					let at = syntax.NodePos(c.p, a)
+					*out = (*out).Append(Diag{File: c.f, Offset: at, Length: syntax.NodeEnd(c.p, a) - at, Code: CodeType, Message: "\(name) is bound by the first alternative and not by this one; every alternative of a \(from) pattern binds the same names (rows.md, Totality 1)"})
+					break
+				}
+			}
+		}
+	}
+	for r in syntax.Children(tr, x, []uint32{}) {
+		altPattern(c, syntax.NodeAt(tr, int(r)), from, out)
+	}
+}
+
+// altIdents is the binders of the alternative x, in source order; of a
+// nested or-pattern, its first alternative's.
+func altIdents(c altCtx, x dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let tr = c.p.Tree
+	let k = syntax.KindOf(tr, x)
+	if k == syntax.KOrPattern {
+		return altIdents(c, syntax.Item(tr, syntax.OrPatternOf(tr, x).Alts, 0))
+	}
+	if k == syntax.KIdent {
+		let n = bind.PNodeOf(c.ps, c.f, x)
+		match bind.DefOf(c.u, n) {
+		case bind.Local:
+			return []dense.ID[syntax.Node]{x}
+		case _:
+			return []dense.ID[syntax.Node]{}
+		}
+	}
+	let mut out = []dense.ID[syntax.Node]{}
+	for r in syntax.Children(tr, x, []uint32{}) {
+		out = out.Concat(altIdents(c, syntax.NodeAt(tr, int(r))))
+	}
+	out
+}
+
+// altHas is whether one of ids is named name.
+func altHas(c altCtx, ids []dense.ID[syntax.Node], name string) bool {
+	for id in ids {
+		if syntax.NodeText(c.p, id) == name {
+			return true
+		}
+	}
+	false
+}

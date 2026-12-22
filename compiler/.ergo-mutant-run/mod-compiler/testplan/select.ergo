@@ -1,0 +1,32 @@
+// Regular expressions for the -k, --filter and --skip selection flags: std
+// regex's run-time door (a foreign-free linear-time Pike NFA, the engine
+// derived regex.Pattern types match with), shared by compiler/testexec and
+// the native backend (compiler/nb2/backend) without pulling the evaluator.
+
+import regex
+
+// PatternError reports an invalid regular expression supplied to --filter or --skip.
+type PatternError {
+	Flag    string,
+	Pattern string,
+	Reason  string,
+}
+
+// RegexProg holds a selection pattern compiled by std regex.
+type RegexProg {
+	re regex.Regex,
+}
+
+// CompileRegex compiles pattern for the selection flag flag or fails with PatternError.
+func CompileRegex(flag string, pattern string) RegexProg fails PatternError {
+	let re = regex.Compile(pattern) catch {
+	case regex.Malformed as m:
+		return PatternError{Flag: flag, Pattern: pattern, Reason: m.Reason}
+	}
+	RegexProg{re: re}
+}
+
+// MatchRegex reports whether compiled prog matches any substring of text.
+func MatchRegex(prog RegexProg, text string) bool {
+	regex.Match(prog.re, text)
+}

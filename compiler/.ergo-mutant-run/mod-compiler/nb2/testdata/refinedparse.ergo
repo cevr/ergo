@@ -1,0 +1,46 @@
+// refinedparse: a refined type's derived parse function: os.ParseCode
+// (two spans), a local refinement with a negative bound, and one on len.
+import core
+import os
+
+type Temp int where -40 <= it && it <= 120
+
+type Short string where len(it) <= 3
+
+func code(n int) int {
+	let c = os.ParseCode(n) catch {
+	case core.Unsatisfied:
+		return 0
+	}
+	int(c)
+}
+
+func temp(n int) int {
+	let t = ParseTemp(n) catch {
+	case core.Unsatisfied:
+		return 999
+	}
+	int(t)
+}
+
+func short(s string) int {
+	let v = ParseShort(s) catch {
+	case core.Unsatisfied:
+		return 9
+	}
+	string(v).Len()
+}
+
+func Main(argc int) int {
+	let mut acc = 0
+	for n in []int{0, 1, 125, 126, 128, 129, 192, 193, argc + 2} {
+		acc = acc*7 + code(n)
+	}
+	for n in []int{-41, -40, 0, 120, 121} {
+		acc = acc*3 + temp(n)
+	}
+	for s in []string{"", "abc", "abcd"} {
+		acc = acc*5 + short(s)
+	}
+	acc % 1000000007
+}

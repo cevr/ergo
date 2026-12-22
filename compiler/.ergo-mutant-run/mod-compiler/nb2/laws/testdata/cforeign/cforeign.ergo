@@ -1,0 +1,28 @@
+// Package cforeign is the evidence that a member law runs against a C
+// function: Abs's law NonNegative runs for the provider CAbs, whose
+// operation calls the C library's abs through extern c. A law case's
+// harness holds c.Foreign as it holds go.Foreign (docs/spec/rows.md,
+// Capability rows 4; docs/spec/interop.md, Rows), and the case runs on the
+// tier that can call C. The folder has its own module file, so no walk of
+// the compiler module reaches it.
+
+// ergo:wait none (vouched: abs reads its argument and nothing else)
+extern c libc.abs func cAbs(x int32) int32 needs c.Foreign
+
+// Abs is an absolute value. Its one law: the result is never negative,
+// but for the one int32 whose absolute value does not fit.
+type Abs {
+	Of(x int32) int32,
+
+	law NonNegative(x int32) {
+		x == int32(-2147483648) || Of(x) >= int32(0)
+	},
+}
+
+// CAbs is Abs answered by the C library.
+type CAbs {} implements Abs
+
+// Of calls the C library's abs.
+func Of(_ CAbs, x int32) int32 needs c.Foreign {
+	cAbs(x)
+}

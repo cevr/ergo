@@ -1,0 +1,10 @@
+value 6 1 5 0 31 4
+end var up: 4 2
+start var: 19 21
+both: 4 0 6
+len end: 6 0 20
+mut field: -6 21
+local field: 8 4
+call end: 31 3
+slice: 1 10
+nested: 24 21

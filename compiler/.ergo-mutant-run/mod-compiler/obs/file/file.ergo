@@ -1,0 +1,333 @@
+// Package file is the obs Store on a disk and the Machine of this host.
+// The store is the folder obs under Ergo's store root: an object is the
+// folder obs/ID, owner-only, holding its header, written once, and its
+// segments file, which a writer appends to and never rewrites; a reader
+// maps the segments file read-only. Internal/store lists the folder as
+// the kind "obs object", under the store's cap.
+
+import compiler/obs
+import fs
+import os
+import strings
+
+// Store is the obs store under a store root.
+type Store { dir string, files fs.Host } implements obs.Store
+
+// New is the obs store under root, read and written through files.
+func New(root string, files fs.Host) Store { Store{dir: root + "/obs", files: files} }
+
+func Create(s Store, k obs.Kind, header string) obs.Id fails obs.StoreFailed {
+	let id = k.IdOf(header)
+	let at = s.dir + "/" + string(id)
+	let exists = s.files.Stat(at + "/header") catch {
+	case fs.NotFound:
+		try s.create(at, header)
+		return id
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+	let _ = exists
+	id
+}
+
+func create(s Store, at string, header string) fails obs.StoreFailed {
+	s.files.MkdirAllMode(at, fs.PrivateDir()) catch {
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+	try s.write(at+"/segments", "")
+	try s.write(at+"/header", header)
+}
+
+func write(s Store, path string, text string) fails obs.StoreFailed {
+	s.files.WriteFileMode(path, text, fs.Private()) catch {
+	case fs.NotFound as n:
+		return obs.StoreFailed{Path: n.Path, Reason: "not found"}
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+}
+
+func Append(s Store, id obs.Id, seg obs.Segment) fails obs.NoObject | obs.StoreFailed {
+	let _ = try s.Header(id)
+	s.files.AppendFile(s.dir+"/"+string(id)+"/segments", seg.Encode()) catch {
+	case fs.NotFound:
+		return missing(id)
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+}
+
+func Header(s Store, id obs.Id) string fails obs.NoObject | obs.StoreFailed {
+	s.files.ReadFile(s.dir + "/" + string(id) + "/header") catch {
+	case fs.NotFound:
+		return missing(id)
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+}
+
+func Segments(s Store, id obs.Id) obs.Read fails obs.NoObject | obs.StoreFailed {
+	let m = s.files.MapFile(s.dir + "/" + string(id) + "/segments") catch {
+	case fs.NotFound:
+		return missing(id)
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+	let r = obs.Decode(m.Text(), m.Size())
+	m.Close()
+	r
+}
+
+func Export(s Store, id obs.Id, name string, data []byte) string fails obs.NoObject | obs.StoreFailed {
+	let _ = try s.Header(id)
+	let path = s.dir + "/" + string(id) + "/" + strings.ReplaceAll(name, "/", "_")
+	try s.write(path, strings.FromBytes(data))
+	path
+}
+
+func Ids(s Store) []obs.Id fails obs.StoreFailed {
+	let names = s.files.ReadDir(s.dir) catch {
+	case fs.NotFound:
+		return []obs.Id{}
+	case fs.Denied as d:
+		return obs.StoreFailed{Path: d.Path, Reason: "denied"}
+	case fs.Failed as f:
+		return obs.StoreFailed{Path: f.Path, Reason: f.Reason}
+	}
+	let mut out = []obs.Id{}
+	for n in names {
+		if obs.KindOf(n) != None {
+			out = out.Append(obs.Id(n))
+		}
+	}
+	out
+}
+
+func Usage(s Store) []obs.StoreRow fails obs.StoreFailed {
+	let ids = try s.Ids()
+	let mut rows = []obs.StoreRow{}
+	for k in []obs.Kind{obs.Recording, obs.Experiment, obs.Stops} {
+		let mut n = 0
+		let mut bytes = uint64(0)
+		for id in ids {
+			if strings.HasPrefix(string(id), k.Prefix()+"_") {
+				n = n + 1
+				for part in []string{"header", "segments"} {
+					let info = s.files.Stat(s.dir + "/" + string(id) + "/" + part) catch {
+					case fs.NotFound, fs.Denied, fs.Failed:
+						continue
+					}
+					bytes = bytes + uint64(info.Size)
+				}
+			}
+		}
+		rows = rows.Append(obs.StoreRow{Class: k.Prefix(), Objects: n, Bytes: bytes, Cap: uint64(0)})
+	}
+	rows
+}
+
+func missing(id obs.Id) obs.NoObject {
+	obs.NoObject{Id: string(id), Reason: "the store has no object " + string(id), Fix: "ergo query host lists the store's objects by kind"}
+}
+
+type storeDisk {
+	files() fs.Host,
+
+	// NewStoresUnderObs: New places the store's objects under <root>/obs.
+	law NewStoresUnderObs(root string, header string) { newStoresUnderObs(files(), root, header) },
+
+	// HeaderReturnsCreated: Header returns the header an object was created with.
+	law HeaderReturnsCreated(header string) { headerReturnsCreated(files(), header) },
+
+	// AppendRequiresCreatedObject: Append to an object that was never created fails with NoObject.
+	law AppendRequiresCreatedObject(name string) { appendRequiresCreatedObject(files(), name) },
+
+	// ExportWithSlashReadsBack: Export replaces "/" with "_" under the object and writes data byte-equal.
+	law ExportWithSlashReadsBack(header string, dir string, leaf string, data []byte) { exportWithSlashReadsBack(files(), header, dir, leaf, data) },
+
+	// UsageCountsCreatedObjects: Usage counts every created object and its bytes by kind.
+	law UsageCountsCreatedObjects(headers []string) { usageCountsCreatedObjects(files(), headers) },
+}
+
+func safeWord(s string) string {
+	let mut out = []byte{}
+	for i in 0..s.Len() {
+		if out.Len() >= 24 {
+			break
+		}
+		let c = s[i]
+		let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+		if ok {
+			out = out.Append(c)
+		}
+	}
+	if out.Len() == 0 {
+		return "x"
+	}
+	strings.FromBytes(out)
+}
+
+func newStoresUnderObs(files fs.Host, root string, header string) bool {
+	let r = "root_" + safeWord(root)
+	let h = "hdr:" + header
+	let s = New(r, files)
+	let id = s.Create(obs.Recording, h) catch { case obs.StoreFailed: return false }
+	let got = files.ReadFile(r + "/obs/" + string(id) + "/header") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let exp = s.Export(id, "probe.txt", []byte{}) catch { case obs.NoObject | obs.StoreFailed: return false }
+	got == h && strings.HasPrefix(exp, r+"/obs/"+string(id)+"/")
+}
+
+func headerReturnsCreated(files fs.Host, header string) bool {
+	let h = "hdr:" + header
+	let s = New("store", files)
+	let id = s.Create(obs.Recording, h) catch { case obs.StoreFailed: return false }
+	let got = s.Header(id) catch { case obs.NoObject | obs.StoreFailed: return false }
+	got == h
+}
+
+func appendRequiresCreatedObject(files fs.Host, name string) bool {
+	let s = New("store", files)
+	let _ = s.Create(obs.Recording, "seed") catch { case obs.StoreFailed: return false }
+	let seg = obs.Segment{[]obs.Column{}}
+	let mut emptyRejected = false
+	s.Append(obs.Id(""), seg) catch {
+	case obs.NoObject:
+		emptyRejected = true
+	case obs.StoreFailed:
+		return false
+	}
+	let missingId = obs.Id("rec_never_" + safeWord(name))
+	let mut missingRejected = false
+	s.Append(missingId, seg) catch {
+	case obs.NoObject as n:
+		missingRejected = n.Id == string(missingId)
+	case obs.StoreFailed:
+		return false
+	}
+	emptyRejected && missingRejected
+}
+
+func exportWithSlashReadsBack(files fs.Host, header string, dir string, leaf string, data []byte) bool {
+	let s = New("store", files)
+	let id = s.Create(obs.Recording, "exp:"+header) catch { case obs.StoreFailed: return false }
+	let d = safeWord(dir)
+	let l = safeWord(leaf)
+	let path = s.Export(id, d+"/"+l, data) catch { case obs.NoObject | obs.StoreFailed: return false }
+	if path != "store/obs/"+string(id)+"/"+d+"_"+l {
+		return false
+	}
+	let got = files.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	got == strings.FromBytes(data)
+}
+
+func usageCountsCreatedObjects(files fs.Host, headers []string) bool {
+	let s = New("store", files)
+	let kinds = []obs.Kind{obs.Recording, obs.Experiment, obs.Stops}
+	let mut seen = Map[string, int]{}
+	let seedId = s.Create(obs.Recording, "seed") catch { case obs.StoreFailed: return false }
+	seen[string(seedId)] = 4
+	for i, h in headers {
+		let k = kinds[i%kinds.Len()]
+		let id = s.Create(k, h) catch { case obs.StoreFailed: return false }
+		seen[string(id)] = h.Len()
+	}
+	let rows = s.Usage() catch { case obs.StoreFailed: return false }
+	if rows.Len() != kinds.Len() {
+		return false
+	}
+	for i, k in kinds {
+		let prefix = k.Prefix()
+		let mut wantN = 0
+		let mut wantBytes = uint64(0)
+		for id, sz in seen {
+			if strings.HasPrefix(id, prefix+"_") {
+				wantN = wantN + 1
+				wantBytes = wantBytes + uint64(sz)
+			}
+		}
+		if rows[i].Class != prefix || rows[i].Objects != wantN || rows[i].Bytes != wantBytes {
+			return false
+		}
+	}
+	true
+}
+
+// Machine is this host: its files under /proc and /sys and its
+// environment.
+type Machine { files fs.Host, process os.Host } implements obs.Machine
+
+// NewMachine is the machine whose files are read through files and whose
+// environment is process's.
+func NewMachine(files fs.Host, process os.Host) Machine { Machine{files: files, process: process} }
+
+func Os(m Machine) string { os.Current().OS }
+
+func Setting(m Machine, path string) Option[string] {
+	let text = m.files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return None
+	}
+	Some[string]{Value: strings.TrimSpace(text)}
+}
+
+func Env(m Machine, key string) Option[string] { m.process.Getenv(key) }
+
+type machineDisk {
+	files() fs.Host,
+	process() os.Host,
+
+	// OsMatchesCurrent: Os equals os.Current().OS.
+	law OsMatchesCurrent() { osMatchesCurrent(files(), process()) },
+
+	// SettingReturnsTrimmedText: Setting returns the trimmed text written and None when absent.
+	law SettingReturnsTrimmedText(name string, body string) { settingReturnsTrimmed(files(), process(), name, body) },
+
+	// EnvMatchesProcess: Env returns the process value for a set key and None for an unset one.
+	law EnvMatchesProcess(unset string) { envMatchesProcess(files(), process(), unset) },
+}
+
+func osMatchesCurrent(files fs.Host, process os.Host) bool {
+	let m = NewMachine(files, process)
+	m.Os() == os.Current().OS && m.Os() != ""
+}
+
+func settingReturnsTrimmed(files fs.Host, process os.Host, name string, body string) bool {
+	let p = "setting_" + safeWord(name)
+	let trimmed = "val_" + safeWord(body)
+	files.WriteFile(p, " \t"+trimmed+"\n ") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let m = NewMachine(files, process)
+	m.Setting(p) == Some{trimmed} && m.Setting("missing_"+safeWord(name)) == None
+}
+
+func envMatchesProcess(files fs.Host, process os.Host, unset string) bool {
+	let m = NewMachine(files, process)
+	let home = m.Env("HOME")
+	let homeSet = match home {
+	case Some as v:
+		v.Value != ""
+	case None:
+		false
+	}
+	homeSet && home == process.Getenv("HOME") && m.Env("TMPDIR") == process.Getenv("TMPDIR") && m.Env("PWD") == process.Getenv("PWD") && m.Env("ERGO_OBS_UNSET_"+safeWord(unset)) == None
+}
+
+type diskHost { files fs.Host, process os.Host } implements storeDisk, machineDisk
+
+func newDiskHost(files fs.Host, process os.Host) diskHost { diskHost{files: files, process: process} }
+
+func files(h diskHost) fs.Host { h.files }
+
+func process(h diskHost) os.Host { h.process }

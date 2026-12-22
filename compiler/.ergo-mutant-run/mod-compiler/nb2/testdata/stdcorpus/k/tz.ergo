@@ -1,0 +1,117 @@
+// tz is an oracle program for std/tz: a TZif zone built in the program
+// (two offsets, two changes), read by FromTZif and refused when its bytes
+// are bad; FixedOffset with BadOffset; UTC; Name, OffsetAt and Civil at
+// the changes; Resolve's Unique, Gap and Overlap; Zoned's Text, Wall, Add,
+// AddDuration and FormatZoned; and the RFC 9557 round trip through
+// ParseText with a Zones provider.
+import bits
+import civil
+import time
+import tz
+
+func be(d []byte, v uint32) []byte { bits.AppendUint32BE(d, v) }
+
+func prefix(version byte) []byte {
+	let mut d = "TZif".Bytes()
+	d = d.Append(version)
+	for _ in 0..15 {
+		d = d.Append(byte(0))
+	}
+	d = be(d, uint32(0))
+	d = be(d, uint32(0))
+	d = be(d, uint32(0))
+	d = be(d, uint32(2))
+	d = be(d, uint32(2))
+	d = be(d, uint32(8))
+	d
+}
+
+func blob() []byte {
+	let mut d = prefix(byte(0))
+	d = be(d, uint32(100000))
+	d = be(d, uint32(200000))
+	d = d.Append(byte(1))
+	d = d.Append(byte(0))
+	d = be(d, uint32(3600))
+	d = d.Append(byte(0))
+	d = d.Append(byte(0))
+	d = be(d, uint32(7200))
+	d = d.Append(byte(1))
+	d = d.Append(byte(4))
+	d.AppendBytes([]byte{83, 84, 68, 0, 68, 83, 84, 0})
+}
+
+func offsetText(o tz.Offset) string { "\(o.Seconds)/\(o.DST)/\(o.Abbreviation)" }
+
+func atText(z tz.Zone, sec int64) string { offsetText(tz.OffsetAt(z, time.Unix(sec, 0))) }
+
+func two(n int) string { if n < 10 { "0\(n)" } else { "\(n)" } }
+
+func wallText(dt civil.DateTime) string {
+	"\(civil.Text(dt.Date))T\(two(civil.Hour(dt.Time))):\(two(civil.Minute(dt.Time))):\(two(civil.Second(dt.Time)))"
+}
+
+func resolveText(z tz.Zone, u int64) string {
+	let w = civil.DateTimeOf(time.Unix(u, 0))
+	match tz.Resolve(z, w) {
+	case tz.Unique as x:
+		"unique \(time.UnixSeconds(x.At))"
+	case tz.Gap as g:
+		"gap \(time.UnixSeconds(g.Before))/\(time.UnixSeconds(g.After))/\(time.UnixSeconds(g.Start))"
+	case tz.Overlap as o:
+		"overlap \(time.UnixSeconds(o.Earlier))/\(time.UnixSeconds(o.Later))"
+	}
+}
+
+func fixedText(seconds int) string {
+	let z = tz.FixedOffset(seconds) catch { case tz.BadOffset as e: return "bad \(e.Seconds)" }
+	"\(tz.Name(z)) \(offsetText(tz.OffsetAt(z, time.Unix(0, 0)))) \(wallText(tz.Civil(z, time.Unix(int64(seconds), 0))))"
+}
+
+func badText(name string, data string) string {
+	let _ = tz.FromTZif(name, data) catch { case tz.BadData as e: return "\(e.Name):\(e.Reason)" }
+	"ok"
+}
+
+type fixedZones {} implements tz.Zones
+
+func Load(_ fixedZones, name string) tz.Zone fails tz.UnknownZone {
+	if name != "Test" {
+		return tz.UnknownZone{name}
+	}
+	tz.FromTZif(name, blob().Text()) catch { case tz.BadData: return tz.UnknownZone{name} }
+}
+
+func unknownText() string {
+	let _ = with context { tz.Zones: fixedZones } {
+		tz.ParseText("2020-01-02T03:04:05+01:00[Nowhere]") catch {
+		case civil.ParseError as e:
+			return "parse \(e.Reason)"
+		case tz.UnknownZone as e:
+			return "unknown \(e.Name)"
+		}
+	}
+	"loaded"
+}
+
+// Main folds every zone result into one line.
+func Main(argc int) string {
+	let z = tz.FromTZif("Test", blob().Text()) catch { case tz.BadData as e: return "tz bad \(e.Name):\(e.Reason)\n" }
+	let t = time.Unix(150000, 0)
+	let zoned = tz.Zoned{At: t, Zone: z}
+	let text = tz.Text(zoned)
+	let back = with context { tz.Zones: fixedZones } {
+		tz.ParseText(text) catch {
+		case civil.ParseError as e:
+			return "parse \(e.Reason)\n"
+		case tz.UnknownZone as e:
+			return "unknown \(e.Name)\n"
+		}
+	}
+	let noZone = unknownText()
+	let utc = tz.UTC()
+	let added = tz.Add(zoned, civil.Period{Years: 0, Months: 0, Weeks: 0, Days: 1})
+	let plus = tz.AddDuration(zoned, duration(int64(3600)*1000000000))
+	let zfmt = tz.FormatZoned(zoned, civil.RFC3339Seconds)
+	"tz \(tz.Name(z)) \(atText(z, -1)) \(atText(z, 150000)) \(atText(z, 250000)) \(wallText(tz.Civil(z, t))) \(resolveText(z, 105000)) \(resolveText(z, 150000)) \(resolveText(z, 205000)) \(tz.Name(utc))/\(atText(utc, 0)) \(fixedText(19800)) \(fixedText(3661)) \(fixedText(86400)) \(fixedText(-86400)) \(text) \(wallText(tz.Wall(zoned))) \(tz.Text(back)) \(time.UnixSeconds(back.At)) \(noZone) \(tz.Text(added)) \(tz.Text(plus)) \(zfmt) \(badText("X", "nope")) \(badText("Y", prefix(byte(57)).Text())) \(badText("Z", blob().Text().Slice(0, 50)))\n"
+}

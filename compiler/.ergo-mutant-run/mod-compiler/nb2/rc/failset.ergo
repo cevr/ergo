@@ -1,0 +1,106 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+
+// orderedSubset is the n-th (mod 15) ordered, non-empty subset of xs (3
+// types): its 3 singletons, 6 ordered pairs and 6 permutations.
+func orderedSubset(xs []int, n int) []int {
+	let mut all = [][]int{}
+	for a in 0..3 {
+		all = all.Append([]int{xs[a]})
+	}
+	for a in 0..3 {
+		for b in 0..3 {
+			if a != b {
+				all = all.Append([]int{xs[a], xs[b]})
+			}
+		}
+	}
+	for a in 0..3 {
+		for b in 0..3 {
+			let c = 3 - a - b
+			if a != b && c >= 0 && c < 3 && c != a && c != b {
+				all = all.Append([]int{xs[a], xs[b], xs[c]})
+			}
+		}
+	}
+	all[(n%all.Len()+all.Len())%all.Len()]
+}
+
+// failsetProgram is an interface Store { get(int) int fails F } (F =
+// int | string | bool) made of a method failing with method (a failset of
+// its own) with its failure pick, called through the operation; main
+// gives the tag of the failure its handler sees.
+func failsetProgram(method []int, pick int, viaClosure bool) (mir.Program, []int) {
+	let mut t = mir.NewTable()
+	let opFails = []int{mir.TInt, mir.TString, mir.TBool}
+	let u = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "fails", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: opFails, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "fails{int|string|bool}"})
+	let opTy = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, opFails)
+	let fnTy = mir.FuncFails(&t, []int{mir.TInt, mir.TInt}, mir.TInt, method)
+	let capTy = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Store", Size: 0, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "get", T: opTy, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "p.Store"})
+	let ins = func(op uint8, d int, a int, b int, c int, k int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: []int{}, S: ""} }
+	let ft = method[pick]
+	let val = if ft == mir.TString { ins(mir.OStr, 2, 0, -1, -1, 0) } else { ins(mir.OConst, 2, -1, -1, -1, 1) }
+	let get = mir.NewFunc("p.Rev.get", 2, []int{mir.TInt, mir.TInt, ft}, mir.TInt, method, []mir.Ins{val, ins(mir.OFail, -1, 2, pick, -1, 0)}, 0)
+	let code = []mir.Ins{
+		ins(mir.OConst, 0, -1, -1, -1, 5),
+		ins(mir.OFuncRef, 1, 1, -1, -1, 0),
+		mir.Ins{..ins(mir.OIfaceMake, 2, 0, -1, -1, 0), Xs: []int{1}},
+		ins(mir.OConst, 3, -1, -1, -1, 1),
+		mir.Ins{..ins(mir.OIfaceCall, 4, 2, 0, 5, 0), Xs: []int{3}, S: "get"},
+		ins(mir.ORet, -1, 4, -1, -1, 0),
+		ins(mir.OLabel, -1, 0, -1, -1, 0),
+		ins(mir.OTag, 6, 5, -1, -1, 0),
+		ins(mir.ORet, -1, 6, -1, -1, 0),
+	}
+	// Through a function value instead: a closure of the method over the
+	// receiver, typed with the method's failset, moved to a value of the
+	// operation's function type (FailsWithin) and called.
+	let haveTy = mir.FuncFails(&t, []int{mir.TInt}, mir.TInt, method)
+	let cloCode = []mir.Ins{
+		ins(mir.OConst, 0, -1, -1, -1, 5),
+		mir.Ins{..ins(mir.OClosure, 7, 1, -1, -1, 0), Xs: []int{0}},
+		ins(mir.OMove, 8, 7, -1, -1, 0),
+		ins(mir.OConst, 3, -1, -1, -1, 1),
+		mir.Ins{..ins(mir.OCallClo, 4, 8, 0, 5, 0), Xs: []int{3}},
+		ins(mir.ORet, -1, 4, -1, -1, 0),
+		ins(mir.OLabel, -1, 0, -1, -1, 0),
+		ins(mir.OTag, 6, 5, -1, -1, 0),
+		ins(mir.ORet, -1, 6, -1, -1, 0),
+	}
+	let main = mir.NewFunc("p.main", 0, []int{mir.TInt, fnTy, capTy, mir.TInt, mir.TInt, u, mir.TInt, haveTy, opTy}, mir.TInt, []int{}, if viaClosure { cloCode } else { code }, 1)
+	(mir.Program{Types: t, Funcs: []mir.Func{main, get}, Strs: []string{"s"}, Entry: 0, Globals: []int{}, Inits: []int{}}, opFails)
+}
+
+// MethodFailuresMapByType: a method (called through an interface
+// operation, or through a function value of the operation's type) whose failset is any ordered subset
+// of its interface operation's (another order, fewer failures) fails, and
+// the operation's handler sees the failure as the operation's own variant
+// of the same type, in both interpreters and both forms; Verify accepts
+// it, and refuses a method that also fails with a type outside the
+// operation's failset (OIfaceMake), or that a function value moved to
+// the operation's type cannot fail with (OMove, mir.FailsWithin).
+law MethodFailuresMapByType(perm int, pick int, viaClosure bool) {
+	let method = orderedSubset([]int{mir.TInt, mir.TString, mir.TBool}, perm)
+	let j = (pick%method.Len() + method.Len()) % method.Len()
+	let (p, opFails) = failsetProgram(method, j, viaClosure)
+	let mut want = -1
+	for i, x in opFails {
+		if x == method[j] {
+			want = i
+		}
+	}
+	let mut m = interp.New(p, 1000)
+	let r = interp.Call(&m, 0, []interp.V{})
+	let rcErr = interp.CheckRC(Insert(p), []interp.V{}, r, "")
+	let ssaErr = interp.CheckRC(Insert(mir.ProgramToSSA(p)), []interp.V{}, r, "")
+	let ssa = mir.ProgramToSSA(p)
+	let (bad, _) = failsetProgram(method.Append(mir.TUnit), j, viaClosure)
+	// The same bad closure made straight into the operation's type: the
+	// OClosure itself is refused.
+	let mut direct = bad.Funcs[0].Code
+	direct[1] = mir.Ins{..direct[1], D: 8}
+	direct[2] = mir.Ins{..direct[2], Op: mir.OConst, D: 3, A: -1, K: 1}
+	let directBad = mir.Program{..bad, Funcs: []mir.Func{mir.Func{..bad.Funcs[0], Code: direct}, bad.Funcs[1]}}
+	let directRefused = !viaClosure || mir.Verify(mir.ProgramToSSA(directBad), 0).Len() > 0
+	directRefused && r.Kind == interp.RValue && r.V.N == want && rcErr == "" && ssaErr == "" && mir.Verify(ssa, 0).Len() == 0 && mir.Verify(mir.ProgramToSSA(bad), 0).Len() > 0
+}

@@ -1,0 +1,509 @@
+import compiler/check/bind
+import compiler/syntax
+import dense
+import option
+import strings
+
+// optPat is one arm pattern of a two-arm match read as an option shape:
+// some says the pattern names Some (else None, when ok), field is the
+// payload name Some{v} or Some{Value: v} binds (empty when it binds
+// nothing or a wildcard), whole is the name Some as s binds (empty
+// when none), and ok says the pattern is exactly that one variant.
+type optPat { some bool, ok bool, field string, whole string }
+
+// variantNameOf reads a type-name node (an identifier, a selector such
+// as option.Some, or either under type arguments) as Some or None.
+func variantNameOf(p syntax.Parsed, id dense.ID[syntax.Node]) string {
+	let t = p.Tree
+	let mut cur = Unparen(t, id)
+	for syntax.KindOf(t, cur) == syntax.KIndexExpr {
+		cur = Unparen(t, syntax.IndexExprOf(t, cur).X)
+	}
+	let k = syntax.KindOf(t, cur)
+	if k == syntax.KIdent {
+		let name = NodeText(p, cur)
+		if name == "Some" || name == "None" {
+			return name
+		}
+		return ""
+	}
+	if k == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(t, cur)
+		if NodeText(p, Unparen(t, sel.X)) == "option" {
+			let name = NodeText(p, sel.Sel)
+			if name == "Some" || name == "None" {
+				return name
+			}
+		}
+	}
+	""
+}
+
+// classifyOptionPattern reads one match pattern as Some or None in its
+// written forms: bare (Some, option.Some), under type arguments
+// (Some[T]), a record pattern (Some{v}, Some{Value: v}, None{}), and
+// any of those under an as name. An or-pattern, a tuple, a wildcard
+// and every other pattern are not one.
+func classifyOptionPattern(p syntax.Parsed, pat dense.ID[syntax.Node]) optPat {
+	let t = p.Tree
+	let mut whole = ""
+	let mut cur = Unparen(t, pat)
+	if syntax.KindOf(t, cur) == syntax.KAsPattern {
+		let ap = syntax.AsPatternOf(t, cur)
+		whole = NodeText(p, ap.Name)
+		cur = Unparen(t, ap.X)
+	}
+	let k = syntax.KindOf(t, cur)
+	if k == syntax.KCompositeLit {
+		let cl = syntax.CompositeLitOf(t, cur)
+		let name = match dense.Unpack(cl.Type) {
+		case option.Some{Value: ty}:
+			variantNameOf(p, ty)
+		case option.None:
+			""
+		}
+		if name == "" {
+			return optPat{some: false, ok: false, field: "", whole: whole}
+		}
+		if name == "None" {
+			if syntax.Len(cl.Elts) == 0 {
+				return optPat{some: false, ok: true, field: "", whole: whole}
+			}
+			return optPat{some: false, ok: false, field: "", whole: whole}
+		}
+		let mut field = ""
+		if syntax.Len(cl.Elts) == 1 {
+			let elt = Unparen(t, syntax.Item(t, cl.Elts, 0))
+			if syntax.KindOf(t, elt) == syntax.KKeyValueExpr {
+				let kv = syntax.KeyValueExprOf(t, elt)
+				let v = Unparen(t, kv.Value)
+				if NodeText(p, kv.Key) == "Value" && syntax.KindOf(t, v) == syntax.KIdent && NodeText(p, v) != "_" {
+					field = NodeText(p, v)
+				}
+			} else if syntax.KindOf(t, elt) == syntax.KIdent && NodeText(p, elt) != "_" {
+				field = NodeText(p, elt)
+			}
+		}
+		if syntax.Len(cl.Elts) > 1 {
+			return optPat{some: true, ok: false, field: "", whole: whole}
+		}
+		return optPat{some: true, ok: true, field: field, whole: whole}
+	}
+	let name = variantNameOf(p, cur)
+	if name == "Some" {
+		return optPat{some: true, ok: true, field: "", whole: whole}
+	}
+	if name == "None" {
+		return optPat{some: false, ok: true, field: "", whole: whole}
+	}
+	optPat{some: false, ok: false, field: "", whole: whole}
+}
+
+// armExprOf reads a case body that is exactly one expression statement:
+// a return, a branch, a die, a block and every multi-statement body
+// are not one, so a fix never turns a jump into a value (or the
+// reverse) where the match stands as a statement.
+func armExprOf(p syntax.Parsed, body syntax.List) option.Option[dense.ID[syntax.Node]] {
+	let t = p.Tree
+	if syntax.Len(body) != 1 {
+		return option.None
+	}
+	let stmt = syntax.Item(t, body, 0)
+	if syntax.KindOf(t, stmt) != syntax.KExprStmt {
+		return option.None
+	}
+	option.Some{Value: syntax.ExprStmtOf(t, stmt).X}
+}
+
+// boolLitOf reads an expression that is exactly the literal true or
+// false (under parentheses).
+func boolLitOf(p syntax.Parsed, expr option.Option[dense.ID[syntax.Node]]) (string, bool) {
+	let t = p.Tree
+	if expr == option.None {
+		return ("", false)
+	}
+	let e = match expr {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		syntax.NodeAt(t, 0)
+	}
+	let n = Unparen(t, e)
+	let nk = syntax.KindOf(t, n)
+	if nk != syntax.KBasicLit && nk != syntax.KIdent {
+		return ("", false)
+	}
+	let txt = NodeText(p, n)
+	if txt == "true" || txt == "false" {
+		return (txt, true)
+	}
+	("", false)
+}
+
+// isPureFallback reports whether expr is a single pure value a call
+// argument may hold without changing when it runs: a literal, an
+// identifier, a field projection on an identifier (a.b.c reads names
+// alone), a negated literal, or an empty slice or record literal.
+// Every other shape - above all a call, a try and a catch - is not
+// pure: GetOr evaluates its argument eagerly, so rewriting a None arm
+// holding f() to GetOr(f()) would run f() on the Some path too.
+func isPureFallback(p syntax.Parsed, expr option.Option[dense.ID[syntax.Node]]) bool {
+	let t = p.Tree
+	if expr == option.None {
+		return false
+	}
+	let e = match expr {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		syntax.NodeAt(t, 0)
+	}
+	let mut cur = Unparen(t, e)
+	let k = syntax.KindOf(t, cur)
+	if k == syntax.KBasicLit || k == syntax.KIdent {
+		return true
+	}
+	if k == syntax.KSelectorExpr {
+		for syntax.KindOf(t, cur) == syntax.KSelectorExpr {
+			cur = Unparen(t, syntax.SelectorExprOf(t, cur).X)
+		}
+		return syntax.KindOf(t, cur) == syntax.KIdent
+	}
+	if k == syntax.KUnaryExpr {
+		let inner = Unparen(t, syntax.UnaryExprOf(t, cur).X)
+		return syntax.KindOf(t, inner) == syntax.KBasicLit
+	}
+	if k == syntax.KCompositeLit {
+		let cl = syntax.CompositeLitOf(t, cur)
+		if syntax.Len(cl.Elts) != 0 {
+			return false
+		}
+		match dense.Unpack(cl.Base) {
+		case option.Some:
+			return false
+		case option.None:
+		}
+		return true
+	}
+	false
+}
+
+// armReturnsPayload reports whether the Some arm expression is solely
+// the payload it binds: the field name (v, from Some{v} or
+// Some{Value: v}) or s.Value (from Some as s).
+func armReturnsPayload(p syntax.Parsed, expr option.Option[dense.ID[syntax.Node]], info optPat) bool {
+	let t = p.Tree
+	if expr == option.None {
+		return false
+	}
+	let e = match expr {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		syntax.NodeAt(t, 0)
+	}
+	let n = Unparen(t, e)
+	if info.field != "" && syntax.KindOf(t, n) == syntax.KIdent && NodeText(p, n) == info.field {
+		return true
+	}
+	if info.whole != "" && syntax.KindOf(t, n) == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(t, n)
+		let x = Unparen(t, sel.X)
+		return syntax.KindOf(t, x) == syntax.KIdent && NodeText(p, x) == info.whole && NodeText(p, sel.Sel) == "Value"
+	}
+	false
+}
+
+// optionSubjectText is the match subject source text, parenthesized
+// when the subject is a binary, unary, star, try, catch or match
+// expression, so the combinator call binds to the whole subject:
+// (x + y).GetOr(0), not x + (y.GetOr(0)).
+func optionSubjectText(p syntax.Parsed, tag dense.ID[syntax.Node]) string {
+	let t = p.Tree
+	let txt = strings.TrimSpace(NodeText(p, tag))
+	let k = syntax.KindOf(t, tag)
+	if k == syntax.KBinaryExpr || k == syntax.KUnaryExpr || k == syntax.KStarExpr || k == syntax.KTryExpr || k == syntax.KCatchExpr || k == syntax.KSwitchStmt || k == syntax.KTypeSwitchStmt || k == syntax.KIfStmt {
+		return "(" + txt + ")"
+	}
+	txt
+}
+
+// preferOptionCombinatorFix reads a match node as a two-arm match over
+// Some and None - exactly two arms, one pattern each, no third arm and
+// no guard (a case head holding anything past its one pattern is not
+// read) - and gives the combinator text that says the same, or empty
+// when the match is no such shape:
+//
+//   - Some to true and None to false (either order) is
+//     subject.IsSome(), and the swapped booleans are
+//     !subject.IsSome();
+//   - Some returning solely its payload and None a single pure value
+//     (isPureFallback) is subject.GetOr(none value), which runs the
+//     fallback exactly when the match None arm would - the purity
+//     check is what keeps an eager GetOr(f()) from running f() on the
+//     Some path, where the match never reaches it.
+//
+// A match whose arm is a statement (return and the like), whose Some
+// arm computes from the payload, or whose None arm calls, tries or
+// catches is left alone.
+func preferOptionCombinatorFix(p syntax.Parsed, sw dense.ID[syntax.Node]) (string, bool) {
+	let t = p.Tree
+	let isTypeSwitch = syntax.KindOf(t, sw) == syntax.KTypeSwitchStmt
+	let clauses = if isTypeSwitch { syntax.TypeSwitchStmtOf(t, sw).Clauses } else { syntax.SwitchStmtOf(t, sw).Clauses }
+	if syntax.Len(clauses) != 2 {
+		return ("", false)
+	}
+	let mut someInfo = optPat{some: false, ok: false, field: "", whole: ""}
+	let mut noneInfo = optPat{some: false, ok: false, field: "", whole: ""}
+	let mut someExpr option.Option[dense.ID[syntax.Node]] = option.None
+	let mut noneExpr option.Option[dense.ID[syntax.Node]] = option.None
+	for ci in 0..2 {
+		let cNode = syntax.Item(t, clauses, ci)
+		if syntax.KindOf(t, cNode) != syntax.KCaseClause {
+			return ("", false)
+		}
+		let cc = syntax.CaseClauseOf(t, cNode)
+		if syntax.Len(cc.List) != 1 {
+			return ("", false)
+		}
+		let info = classifyOptionPattern(p, syntax.Item(t, cc.List, 0))
+		if !info.ok {
+			return ("", false)
+		}
+		let expr = armExprOf(p, cc.Body)
+		if expr == option.None {
+			return ("", false)
+		}
+		if info.some {
+			if someInfo.ok {
+				return ("", false)
+			}
+			someInfo = info
+			someExpr = expr
+		} else {
+			if noneInfo.ok {
+				return ("", false)
+			}
+			noneInfo = info
+			noneExpr = expr
+		}
+	}
+	if !someInfo.ok || !noneInfo.ok {
+		return ("", false)
+	}
+	let tag = if isTypeSwitch { syntax.TypeSwitchStmtOf(t, sw).Subject } else { syntax.SwitchStmtOf(t, sw).Tag }
+	let subj = optionSubjectText(p, tag)
+	let (someBool, someIsBool) = boolLitOf(p, someExpr)
+	let (noneBool, noneIsBool) = boolLitOf(p, noneExpr)
+	if someIsBool && noneIsBool && someBool != noneBool {
+		if someBool == "true" {
+			return (subj + ".IsSome()", true)
+		}
+		return ("!" + subj + ".IsSome()", true)
+	}
+	if !armReturnsPayload(p, someExpr, someInfo) {
+		return ("", false)
+	}
+	if noneInfo.whole != "" {
+		return ("", false)
+	}
+	if !isPureFallback(p, noneExpr) {
+		return ("", false)
+	}
+	let noneText = match noneExpr {
+	case option.Some{Value: e}:
+		strings.TrimSpace(NodeText(p, e))
+	case option.None:
+		""
+	}
+	(subj + ".GetOr(" + noneText + ")", true)
+}
+
+// CheckPreferOptionCombinator emits prefer-option-combinator (L188)
+// findings: a two-arm match over Some and None that IsSome or GetOr
+// says in one call, with a safe fix writing that call. It reads source
+// alone, over the checked program files; a generated file is not
+// read. The fix replaces the whole match expression, so it stands
+// wherever the match stood as an expression; a match whose arms are
+// statements is never one (preferOptionCombinatorFix).
+func CheckPreferOptionCombinator(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		if uIdx < 0 || uIdx >= g.FileIndexes.Len() {
+			continue
+		}
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed || fIdx < 0 || fIdx >= g.FileIndexes[uIdx].Len() {
+				continue
+			}
+			let fi = g.FileIndexes[uIdx][fIdx]
+			if fi.Generated {
+				continue
+			}
+			let t = f.Parsed.Tree
+			for swRow in fi.Switches {
+				let swNode = syntax.NodeAt(t, int(swRow))
+				let swKind = syntax.KindOf(t, swNode)
+				if swKind != syntax.KSwitchStmt && swKind != syntax.KTypeSwitchStmt {
+					continue
+				}
+				let (text, ok) = preferOptionCombinatorFix(f.Parsed, swNode)
+				if !ok {
+					continue
+				}
+				let off = syntax.NodePos(f.Parsed, swNode)
+				let end = syntax.NodeEnd(f.Parsed, swNode)
+				let pos = syntax.PositionOf(fi.Lines, off)
+				*out = (*out).Append(stampFinding("prefer-option-combinator", sev, Finding{
+					..EmptyFinding(),
+					File:    f.Rel,
+					Offset:  off,
+					Length:  end - off,
+					Line:    pos.Line,
+					Column:  pos.Column,
+					Message: "a two-arm match over Some and None: write the option combinator (IsSome or GetOr) instead",
+					HasFix:  true,
+					Fix:     Fix{Rule: "prefer-option-combinator", InsertAt: off, Replace: end - off, Text: text},
+				}))
+			}
+		}
+	}
+}
+
+// optCombinatorVec is one drawn case of the law below: a typed program
+// holding a two-arm match over Some and None (both arm orders, bare
+// and bound Some patterns, an as pattern, literal, identifier, field
+// and empty-slice fallbacks, an identifier, selector and call subject)
+// and the combinator text its fix must write.
+func optCombinatorVec(idx int) (string, string) {
+	if idx == 1 {
+		return ("import option\nfunc f(o option.Option[int]) bool {\n\tmatch o {\n\tcase option.None:\n\t\ttrue\n\tcase option.Some:\n\t\tfalse\n\t}\n}\n", "!o.IsSome()")
+	}
+	if idx == 2 {
+		return ("import option\nfunc f(o option.Option[int]) int {\n\tmatch o {\n\tcase option.Some{Value: v}:\n\t\tv\n\tcase option.None:\n\t\t7\n\t}\n}\n", "o.GetOr(7)")
+	}
+	if idx == 3 {
+		return ("import option\nfunc f(o option.Option[int], d int) int {\n\tmatch o {\n\tcase option.Some{Value: v}:\n\t\tv\n\tcase option.None:\n\t\td\n\t}\n}\n", "o.GetOr(d)")
+	}
+	if idx == 4 {
+		return ("import option\ntype Box { Opt option.Option[int], Fallback int }\nfunc f(b Box) int {\n\tmatch b.Opt {\n\tcase option.Some{v}:\n\t\tv\n\tcase option.None:\n\t\tb.Fallback\n\t}\n}\n", "b.Opt.GetOr(b.Fallback)")
+	}
+	if idx == 5 {
+		return ("import option\nfunc f(o option.Option[int]) int {\n\tmatch o {\n\tcase option.Some as s:\n\t\ts.Value\n\tcase option.None:\n\t\t0\n\t}\n}\n", "o.GetOr(0)")
+	}
+	if idx == 6 {
+		return ("import option\nfunc f(o option.Option[[]int]) []int {\n\tmatch o {\n\tcase option.Some{Value: v}:\n\t\tv\n\tcase option.None:\n\t\t[]int{}\n\t}\n}\n", "o.GetOr([]int{})")
+	}
+	if idx == 7 {
+		return ("import option\nfunc id(o option.Option[int]) option.Option[int] { o }\nfunc f(o option.Option[int]) int {\n\tmatch id(o) {\n\tcase option.None:\n\t\t3\n\tcase option.Some{Value: v}:\n\t\tv\n\t}\n}\n", "id(o).GetOr(3)")
+	}
+	("import option\nfunc f(o option.Option[int]) bool {\n\tmatch o {\n\tcase option.Some:\n\t\ttrue\n\tcase option.None:\n\t\tfalse\n\t}\n}\n", "o.IsSome()")
+}
+
+// optCombinatorCount is how many prefer-option-combinator findings a
+// typed source draws.
+func optCombinatorCount(src string) int {
+	let (_, inp, ws) = sourceRuleInput(src)
+	let _ = ws
+	let g = BuildProgramGraph(inp)
+	let mut fs = []Finding{}
+	CheckPreferOptionCombinator(inp, g, SeverityWarning, &fs)
+	fs.Len()
+}
+
+// optParenCaseOk holds when a binary subject is parenthesized in the
+// fix: (x + y).GetOr(0) parses, where x + y.GetOr(0) would not say it.
+// The source is read untyped, as the check reads any file's syntax.
+func optParenCaseOk() bool {
+	let src = "func f(x int, y int) int {\n\tmatch x + y {\n\tcase Some{v}:\n\t\tv\n\tcase None:\n\t\t0\n\t}\n}\n"
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return false
+	}
+	let inp = Input{
+		Checked:    false,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      []UnitInput{UnitInput{
+			Module:     "m", Path: "m/p", Dir: "p", Name: "p",
+			Dependency: false, HasEntry: false,
+			Files:      []FileInput{FileInput{Rel: "p/a.ergo", Src: src, Parsed: p}},
+			BindFiles:  []bind.File{}, Typed: option.None,
+		}},
+	}
+	let g = BuildProgramGraph(inp)
+	let mut fs = []Finding{}
+	CheckPreferOptionCombinator(inp, g, SeverityWarning, &fs)
+	if fs.Len() != 1 {
+		return false
+	}
+	let fixed = ApplyFixes(src, []Fix{fs[0].Fix})
+	if syntax.Parse(fixed).Failed {
+		return false
+	}
+	strings.Contains(fixed, "(x + y).GetOr(0)")
+}
+
+// PreferOptionCombinatorFixPreservesValueAndSkipsEffects: the fix
+// ApplyFixes writes for a drawn two-arm Some/None match is valid,
+// typed Ergo holding exactly the combinator that says the match
+// (IsSome for the boolean arms, GetOr with the None arm value for the
+// payload arm), re-checks with no finding left, and a None arm that
+// calls, tries or returns draws zero findings - GetOr would evaluate
+// such a fallback eagerly, on the Some path too.
+law PreferOptionCombinatorFixPreservesValueAndSkipsEffects(pick int) {
+	let idx = ((pick % 8) + 8) % 8
+	let (src, want) = optCombinatorVec(idx)
+	let (diags, inp, ws) = sourceRuleInput(src)
+	let _ = ws
+	if diags != 0 {
+		return false
+	}
+	let g = BuildProgramGraph(inp)
+	let mut fs = []Finding{}
+	CheckPreferOptionCombinator(inp, g, SeverityWarning, &fs)
+	if fs.Len() != 1 {
+		return false
+	}
+	if !fs[0].HasFix || fs[0].Code != "L188" {
+		return false
+	}
+	let fixed = ApplyFixes(src, []Fix{fs[0].Fix})
+	if syntax.Parse(fixed).Failed {
+		return false
+	}
+	if !strings.Contains(fixed, want) {
+		return false
+	}
+	let (diags2, inp2, ws2) = sourceRuleInput(fixed)
+	let _ = inp2
+	let _ = ws2
+	if diags2 != 0 {
+		return false
+	}
+	if optCombinatorCount(fixed) != 0 {
+		return false
+	}
+	let callSrc = "import option\nfunc e() int { 1 }\nfunc f(o option.Option[int]) int {\n\tmatch o {\n\tcase option.Some{Value: v}:\n\t\tv\n\tcase option.None:\n\t\te()\n\t}\n}\n"
+	if optCombinatorCount(callSrc) != 0 {
+		return false
+	}
+	let trySrc = "import option\ntype Bad {}\nfunc e() int fails Bad {\n\t1\n}\nfunc f(o option.Option[int]) int fails Bad {\n\tmatch o {\n\tcase option.Some{Value: v}:\n\t\tv\n\tcase option.None:\n\t\ttry e()\n\t}\n}\n"
+	if optCombinatorCount(trySrc) != 0 {
+		return false
+	}
+	let returnSrc = "import option\nfunc f(o option.Option[int]) int {\n\tmatch o {\n\tcase option.Some{Value: v}:\n\t\tv\n\tcase option.None:\n\t\treturn 0\n\t}\n}\n"
+	if optCombinatorCount(returnSrc) != 0 {
+		return false
+	}
+	if !optParenCaseOk() {
+		return false
+	}
+	true
+}

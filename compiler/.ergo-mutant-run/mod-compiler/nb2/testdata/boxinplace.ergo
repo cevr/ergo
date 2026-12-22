@@ -1,0 +1,56 @@
+// A self-holding record kept in a slice, a Map value and an Option, each
+// written in place (an element, an entry, a rebuilt Option); the other
+// holders of the same value keep theirs.
+type R { v int, sub Sub }
+
+type Sub = Nil | Has{r R}
+
+type Nil {}
+
+func sum(r R) int {
+	match r.sub {
+	case Nil:
+		r.v
+	case Has as h:
+		r.v + sum(h.r)
+	}
+}
+
+func sumOf(o Option[R]) int {
+	match o {
+	case Some as s:
+		sum(s.Value)
+	case None:
+		-1
+	}
+}
+
+func chain(n int) R {
+	if n == 0 { R{v: 0, sub: Nil} } else { R{v: n, sub: Has{r: chain(n - 1)}} }
+}
+
+func Main(argc int) string {
+	let base = chain(4 + argc)
+	let mut xs = []R{base, base}
+	xs[0].v = 1000
+	xs[1].sub = Has{r: chain(2)}
+	let mut m = Map[string, R]{}
+	m = m.Put("a", base).Put("b", base)
+	m["a"] = R{v: 7, sub: Has{r: base}}
+	let mut o Option[R] = Some{Value: base}
+	o = match o {
+	case Some as s:
+		Some{Value: R{v: s.Value.v + 1, sub: s.Value.sub}}
+	case None:
+		None
+	}
+	let ov = match o {
+	case Some as s:
+		sum(s.Value)
+	case None:
+		-1
+	}
+	let ma = sumOf(m.Get("a"))
+	let mb = sumOf(m.Get("b"))
+	"\(sum(base)) \(sum(xs[0])) \(sum(xs[1])) \(ma) \(mb) \(ov)\n"
+}

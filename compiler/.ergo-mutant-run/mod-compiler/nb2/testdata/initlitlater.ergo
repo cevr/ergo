@@ -1,0 +1,18 @@
+// package prog
+// initlitlater (swarm finding m16p02):
+// immediately-invoked package-level func literals read computed globals
+// declared later; the native init walk does not follow their OClosure bodies
+// while the Go route records those reads, so one route may see a zero value.
+func scale(n int) int { n*5 + 3 }
+
+let a = (func(k int) int { return k + depth })(2)
+
+let b = (func() int { return a*10 + bonus })()
+
+let depth = scale(4)
+
+let bonus = scale(1) + depth
+
+func Main(argc int) string {
+	"\(a) \(b) \(depth) \(bonus) \(a*1000 + b*10 + argc)"
+}

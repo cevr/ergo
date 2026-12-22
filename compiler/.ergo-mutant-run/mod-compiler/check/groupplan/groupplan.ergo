@@ -1,0 +1,1094 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/readfoot
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// Group and projection call-site planning: which calls of a package go
+// through the frame package's group protocol, and on which parts of
+// their arguments the group may skip. The protocol is discovered, never
+// named: for a frame type (a generic record T of some package), the
+// package is scanned once per frame origin for a function of the shape
+//
+//	group[E, A](f mut T[E], args A, body func(), at Site)
+//
+// and one of the shape
+//
+//	groupBy[E, A](f mut T[E], args A, same func(A, A) bool, cheap func(A, A) bool, keep func(A) A, body func(), at Site)
+//
+// each reached in that package's call graph by at least one top-level
+// law, the law the skip rests on. A call site is planned when the callee
+// has no result, no fails row and no needs-row, a body outside the frame's own
+// package, no trailing block, a first argument that is a plain name of
+// the mutable frame type, and every later argument row-free and
+// task-free. Each later argument is intersected with its read footprint
+// in the callee (compiler/check/readfoot): an unread argument is
+// omitted, a partly read record argument is projected to the field
+// paths read (each leaf equatable and value-free), and any other
+// argument is compared whole. A part whose type compares with == stays
+// shallow; a slice, a Map or a record holding one goes by, through the
+// groupBy form. Anything else is a refusal with a reason. This package
+// only plans: it has no caller outside its own laws.
+let Refuse = 0
+
+// UseGroup is the plan of a call that goes through the group form: every
+// kept part compares with ==.
+let UseGroup = 1
+
+// UseGroupBy is the plan of a call that goes through the groupBy form:
+// some kept part needs generated structural equality.
+let UseGroupBy = 2
+
+// Part is one kept piece of argument Arg of a planned call: the whole
+// argument (Path "") or the value at the dotted field Path of it. By is
+// whether the part needs the groupBy form.
+type Part { Arg int, Path string, By bool }
+
+// Site is the plan of one call in the package: the enclosing frame Fn,
+// the callee Fn (-1 when not resolved inside the package), the decision
+// and, for a refusal, its reason.
+type Site {
+	File   int,
+	At     dense.ID[syntax.Node],
+	Fn     int,
+	Callee int,
+	Use    int,
+	Reason string,
+	Parts  []Part,
+}
+
+// Facts is every planned call site of the typed package, with the work
+// Of did: visits counts each candidate call examined, each declaration
+// scanned while discovering a protocol (once per frame origin) and each
+// call-graph edge of a law-reachability walk; calls is the candidate
+// calls examined and decls the declarations scanned (the package's own
+// frames plus each discovered frame package's).
+type Facts {
+	sites  []Site,
+	visits int,
+	calls  int,
+	decls  int,
+}
+
+// Sites returns every call site's plan, in body order.
+func Sites(fs Facts) []Site { fs.sites }
+
+// Visits is the work Of did.
+func Visits(fs Facts) int { fs.visits }
+
+// Calls is the number of call sites Of examined.
+func Calls(fs Facts) int { fs.calls }
+
+// Decls is the number of declarations Of scanned.
+func Decls(fs Facts) int { fs.decls }
+
+// proto is one frame origin's discovered protocol: the indices in the
+// frame package's Fns of its lawed group and groupBy forms, -1 for none.
+type proto { Group int, GroupBy int }
+
+// origin is a frame type's identity: its package path and its record
+// name there, with the package that declares it.
+type origin { Path string, Name string, S store.Store, K expr.Pkg, Ok bool }
+
+// state is Of's working set: the typed package, its expression types
+// and resolved calls by package node, the read footprints, the protocol
+// cache by origin key, and the work counters.
+type state {
+	s      store.Store,
+	k      expr.Pkg,
+	t      expr.Typer,
+	types  dense.Col[store.PNode, dense.Opt[store.TKey]],
+	calls  dense.Col[store.PNode, int],
+	protos Map[string, proto],
+	visits int,
+	callsN int,
+	decls  int,
+}
+
+// Of plans every call of the typed package k. rf is k's read footprints
+// (readfoot.Of); deps answers the footprints of imported callees, as in
+// readfoot.
+func Of(s store.Store, k expr.Pkg, t expr.Typer, rf readfoot.Facts, deps readfoot.DepReadResolver) Facts {
+	let mut rows = 0
+	for p in k.Parsed {
+		if !p.Failed {
+			rows = rows + syntax.NumNodes(p.Tree)
+		}
+	}
+	let mut st = state{s: s, k: k, t: t, types: dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows), calls: dense.ColWithCap[store.PNode, int](rows), protos: Map[string, proto]{}, visits: 0, callsN: 0, decls: 0}
+	for _ in 0..rows {
+		dense.Push(&st.types, dense.NoID[store.TKey]())
+		dense.Push(&st.calls, 0)
+	}
+	for e in t.Entries {
+		if dense.In(st.types, e.At) {
+			dense.SetOf(&st.types, e.At, dense.OptOf(e.T))
+		}
+	}
+	for i, c in t.Calls {
+		if dense.In(st.calls, c.Call) {
+			dense.SetOf(&st.calls, c.Call, i+1)
+		}
+	}
+	st.decls = st.decls + k.Fns.Len()
+	let mut sites = []Site{}
+	for i, f in k.Fns {
+		if f.Builtin != "" || f.Alias {
+			continue
+		}
+		match dense.Unpack(f.Body) {
+		case option.Some{Value: b}:
+			if !k.Parsed[f.File].Failed {
+				sites = walkSites(&st, rf, deps, i, f.File, b, sites)
+			}
+		case option.None:
+		}
+	}
+	Facts{sites: sites, visits: st.visits, calls: st.callsN, decls: st.decls}
+}
+
+// walkSites walks one frame body, classifying each call it meets.
+func walkSites(st mut state, rf readfoot.Facts, deps readfoot.DepReadResolver, fn int, file int, b dense.ID[syntax.Node], sites0 []Site) []Site {
+	let tr = st.k.Parsed[file].Tree
+	let mut stack = []uint32{uint32(dense.Index(b))}
+	let mut sites = sites0
+	for stack.Len() > 0 {
+		let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		if syntax.KindOf(tr, x) == syntax.KCallExpr {
+			st.callsN = st.callsN + 1
+			st.visits = st.visits + 1
+			sites = sites.Append(classify(st, rf, deps, fn, file, x))
+		} else {
+			stack = syntax.Children(tr, x, stack)
+		}
+	}
+	sites
+}
+
+func unparen(st state, file int, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let tr = st.k.Parsed[file].Tree
+	let mut y = x
+	for syntax.KindOf(tr, y) == syntax.KParenExpr {
+		y = syntax.ParenExprOf(tr, y).X
+	}
+	y
+}
+
+// typeAt is the typed expression type of node x, if the typer recorded one.
+func typeAt(st state, file int, x dense.ID[syntax.Node]) dense.Opt[store.TKey] {
+	let n = bind.PNodeOf(st.k.Ps, file, x)
+	if dense.In(st.types, n) { dense.Of(st.types, n) } else { dense.NoID[store.TKey]() }
+}
+
+// callAt is the index in t.Calls of the call at node x, -1 for none.
+func callAt(st state, file int, x dense.ID[syntax.Node]) int {
+	let n = bind.PNodeOf(st.k.Ps, file, x)
+	if dense.In(st.calls, n) { dense.Of(st.calls, n) - 1 } else { -1 }
+}
+
+// sigOps is a signature's operands: its parameters, result, fails row
+// and needs-row, in that order.
+func sigOps(s store.Store, sig dense.ID[store.TKey]) []dense.ID[store.TKey] { store.OperandsOf(s, sig) }
+
+// rowEmpty is whether a fails or needs row type holds no element.
+func rowEmpty(s store.Store, row dense.ID[store.TKey]) bool { store.OperandsOf(s, row).Len() == 0 }
+
+// noResult is whether a signature's result is the empty tuple.
+func noResult(s store.Store, sig dense.ID[store.TKey]) bool {
+	let ops = sigOps(s, sig)
+	if ops.Len() < 3 {
+		return false
+	}
+	let r = ops[ops.Len()-3]
+	store.KindOfType(s, r) == store.KTuple && store.OperandsOf(s, r).Len() == 0
+}
+
+// sigRowsEmpty is whether a signature declares no fails and no needs.
+func sigRowsEmpty(s store.Store, sig dense.ID[store.TKey]) bool {
+	let ops = sigOps(s, sig)
+	ops.Len() >= 3 && rowEmpty(s, ops[ops.Len()-2]) && rowEmpty(s, ops[ops.Len()-1])
+}
+
+// calleePkg is the store and package declaring callee cf of k, and its
+// path: k itself for k's own functions.
+func calleePkg(st state, cf expr.Fn) (store.Store, expr.Pkg, string) {
+	let d = expr.DepOf(cf)
+	if d >= 0 && d < st.k.Deps.Len() {
+		let dep = st.k.Deps[d]
+		return (dep.S, dep.K, dep.Path)
+	}
+	return (st.s, st.k, store.Path(st.s))
+}
+
+// calleePkgK is the package declaring callee cf of k.
+func calleePkgK(st state, cf expr.Fn) expr.Pkg {
+	let (_, k, _) = calleePkg(st, cf)
+	k
+}
+
+// classify plans the call at callNode in frame fn of file.
+func classify(st mut state, rf readfoot.Facts, deps readfoot.DepReadResolver, fn int, file int, callNode dense.ID[syntax.Node]) Site {
+	let tr = st.k.Parsed[file].Tree
+	let base = Site{File: file, At: callNode, Fn: fn, Callee: -1, Use: Refuse, Reason: "", Parts: []Part{}}
+	let ci = callAt(*st, file, callNode)
+	if ci < 0 {
+		return Site{..base, Reason: "unresolved-call"}
+	}
+	let to = st.t.Calls[ci]
+	if to.Recv {
+		return Site{..base, Reason: "receiver-call"}
+	}
+	// The callee's index inside its own package, for reporting and for
+	// its read footprint when it is one of k's own frames.
+	let ownIdx = if expr.DepOf(to.Callee) < 0 { expr.FnAt(st.k, bind.PNodeOf(st.k.Ps, to.Callee.File, to.Callee.Name)) } else { -1 }
+	let ce = syntax.CallExprOf(tr, callNode)
+	match dense.Unpack(ce.Trailing) {
+	case option.Some{Value: _}:
+		return Site{..base, Callee: ownIdx, Reason: "trailing-block"}
+	case option.None:
+	}
+	if syntax.Len(ce.Args) == 0 {
+		return Site{..base, Reason: "no-frame-argument"}
+	}
+	let (cs, ck, cpath) = calleePkg(*st, to.Callee)
+	let base2 = Site{..base, Callee: ownIdx}
+	if to.Callee.Builtin != "" || to.Callee.Alias {
+		return Site{..base2, Reason: "builtin-or-alias-callee"}
+	}
+	if !hasBody(cs, ck, to.Callee) {
+		return Site{..base2, Reason: "extern-or-bodiless-callee"}
+	}
+	let ops = sigOps(st.s, to.Callee.Sig)
+	if ops.Len() < 3 {
+		return Site{..base2, Reason: "bad-signature"}
+	}
+	let np = ops.Len() - 3
+	let nargs = syntax.Len(ce.Args)
+	if np != nargs {
+		return Site{..base2, Reason: "argument-count"}
+	}
+	if !noResult(st.s, to.Callee.Sig) {
+		return Site{..base2, Reason: "has-results"}
+	}
+	if !sigRowsEmpty(st.s, to.Callee.Sig) {
+		return Site{..base2, Reason: "fails-or-needs-row"}
+	}
+	let arg0 = unparen(*st, file, syntax.Item(tr, ce.Args, 0))
+	if syntax.KindOf(tr, arg0) != syntax.KIdent {
+		return Site{..base2, Reason: "frame-argument-not-a-name"}
+	}
+	let a0ty = match dense.Unpack(typeAt(*st, file, arg0)) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return Site{..base2, Reason: "frame-argument-untyped"}
+	}
+	if store.KindOfType(st.s, a0ty) != store.KPointer {
+		return Site{..base2, Reason: "frame-argument-not-mutable"}
+	}
+	let inner = store.OperandsOf(st.s, a0ty)
+	if inner.Len() != 1 {
+		return Site{..base2, Reason: "frame-argument-shape"}
+	}
+	let frame = originOf(st.s, st.k, inner[0])
+	if !frame.Ok {
+		return Site{..base2, Reason: "frame-argument-shape"}
+	}
+	if cpath == frame.Path {
+		return Site{..base2, Reason: "callee-in-frame-package"}
+	}
+	if !paramMatchesFrame(st.s, st.k, ops[0], frame) {
+		return Site{..base2, Reason: "frame-parameter-mismatch"}
+	}
+	return planArgs(st, rf, deps, base2, cpath, to.Callee, ownIdx, ops, ce, file, frame)
+}
+
+// hasBody is whether cf is a plain function declaration with a body: no
+// receiver, no extern specification, and a body of its own.
+func hasBody(s store.Store, k expr.Pkg, cf expr.Fn) bool {
+	if cf.File < 0 || cf.File >= k.Parsed.Len() {
+		return false
+	}
+	let p = k.Parsed[cf.File]
+	if p.Failed || syntax.KindOf(p.Tree, cf.Decl) != syntax.KFuncDecl {
+		return false
+	}
+	let fd = syntax.FuncDeclOf(p.Tree, cf.Decl)
+	if option.IsSome(dense.Unpack(fd.Extern)) || option.IsSome(dense.Unpack(fd.Recv)) {
+		return false
+	}
+	option.IsSome(dense.Unpack(cf.Body))
+}
+
+// paramMatchesFrame is whether the callee's first parameter type is the
+// mutable frame type: a pointer to a one-argument instance of the frame
+// record, named under its own package's origin.
+func paramMatchesFrame(s store.Store, k expr.Pkg, p0 dense.ID[store.TKey], frame origin) bool {
+	if store.KindOfType(s, p0) != store.KPointer {
+		return false
+	}
+	let ops = store.OperandsOf(s, p0)
+	if ops.Len() != 1 {
+		return false
+	}
+	let o = originOf(s, k, ops[0])
+	o.Ok && o.Name == frame.Name && o.Path == frame.Path
+}
+
+// originOf is the origin of a possibly generic named type t in package
+// k (typed in store s): the package path and record name it instantiates.
+func originOf(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) origin {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KNamed {
+		let name = store.TypeNameText(s, store.ArgOf(s, t))
+		return origin{Path: store.Path(s), Name: name, S: s, K: k, Ok: true}
+	}
+	if kind != store.KInstance {
+		return origin{Path: "", Name: "", S: s, K: k, Ok: false}
+	}
+	let o = store.OriginOfType(s, t)
+	if int(o.Import) == store.ForeignBit {
+		return origin{Path: "", Name: "", S: s, K: k, Ok: false}
+	}
+	if int(o.Import) == 0 {
+		return origin{Path: store.Path(s), Name: store.DeclText(s, int(o.Decl)), S: s, K: k, Ok: true}
+	}
+	let imp = int(o.Import) - 1
+	if imp < 0 || imp >= k.Ifaces.Len() {
+		return origin{Path: "", Name: "", S: s, K: k, Ok: false}
+	}
+	let iface = k.Ifaces[imp]
+	if int(o.Decl) >= iface.Decls.Len() {
+		return origin{Path: "", Name: "", S: s, K: k, Ok: false}
+	}
+	let name = iface.Decls[int(o.Decl)].Name
+	let path = iface.Path
+	for d in k.Deps {
+		if d.Path == path {
+			return origin{Path: path, Name: name, S: d.S, K: d.K, Ok: true}
+		}
+	}
+	origin{Path: path, Name: name, S: s, K: k, Ok: false}
+}
+
+// planArgs intersects each argument after the frame with the callee's
+// read footprint and chooses the group form.
+func planArgs(st mut state, rf readfoot.Facts, deps readfoot.DepReadResolver, base Site, cpath string, cf expr.Fn, ownIdx int, ops []dense.ID[store.TKey], ce syntax.CallExpr, file int, frame origin) Site {
+	let tr = st.k.Parsed[file].Tree
+	let mut parts = []Part{}
+	let mut anyBy = false
+	for j in 1..syntax.Len(ce.Args) {
+		let arg = syntax.Item(tr, ce.Args, j)
+		if !plainOperand(st.k, file, arg) && !rowFree(st, file, arg) {
+			return Site{..base, Reason: "argument-has-a-row"}
+		}
+		let foot = footOf(*st, rf, deps, cf, calleePkgK(*st, cf), cpath, ownIdx, j)
+		if foot.Mode == readfoot.ReadNone {
+			// An unread argument is not compared at all.
+		} else if foot.Mode == readfoot.ReadPaths {
+			let ty = typeAt(*st, file, arg)
+			let projected = projectParts(st.s, st.k, ops[j], ty, expr.DepOf(cf) < 0, j, foot)
+			match projected {
+			case option.Some{Value: ps}:
+				for p in ps {
+					anyBy = anyBy || p.By
+					parts = parts.Append(p)
+				}
+			case option.None:
+				let whole = wholePart(*st, file, arg, j)
+				match whole {
+				case option.Some{Value: wp}:
+					anyBy = anyBy || wp.By
+					parts = parts.Append(wp)
+				case option.None:
+					return Site{..base, Reason: "argument-not-comparable"}
+				}
+			}
+		} else {
+			let whole = wholePart(*st, file, arg, j)
+			match whole {
+			case option.Some{Value: wp}:
+				anyBy = anyBy || wp.By
+				parts = parts.Append(wp)
+			case option.None:
+				return Site{..base, Reason: "argument-not-comparable"}
+			}
+		}
+	}
+	if anyBy {
+		let pr = protoOf(st, frame)
+		if pr.GroupBy < 0 {
+			return Site{..base, Reason: "no-lawed-groupby-form"}
+		}
+		return Site{..base, Use: UseGroupBy, Reason: "", Parts: parts}
+	}
+	let pr = protoOf(st, frame)
+	if pr.Group < 0 {
+		return Site{..base, Reason: "no-lawed-group-form"}
+	}
+	Site{..base, Use: UseGroup, Reason: "", Parts: parts}
+}
+
+// footOf is parameter j of the callee cf: from k's own read footprints
+// for a frame of k, else through the dependency resolver.
+func footOf(st state, rf readfoot.Facts, deps readfoot.DepReadResolver, cf expr.Fn, ck expr.Pkg, cpath string, ownIdx int, j int) readfoot.Foot {
+	if expr.DepOf(cf) < 0 {
+		if ownIdx >= 0 && j < readfoot.Params(rf, ownIdx) {
+			return readfoot.FootOf(rf, ownIdx, j)
+		}
+		return readfoot.Foot{Mode: readfoot.ReadAll, Paths: [][]string{}}
+	}
+	let name = if cf.File >= 0 && cf.File < ck.Parsed.Len() && !ck.Parsed[cf.File].Failed { syntax.NameText(ck.Parsed[cf.File], cf.Name) } else { "" }
+	deps.Read(readfoot.Callee{Path: cpath, Name: name, Fn: cf}, j)
+}
+
+// wholePart is the part comparing the whole argument j: shallow when
+// its type compares with ==, by when it is equatable and value-free
+// without a type parameter, and none otherwise.
+func wholePart(st state, file int, arg dense.ID[syntax.Node], j int) option.Option[Part] {
+	match dense.Unpack(typeAt(st, file, arg)) {
+	case option.Some{Value: ty}:
+		if shallow(st.s, st.k, ty, Map[string, bool]{}) {
+			return option.Some{Value: Part{Arg: j, Path: "", By: false}}
+		}
+		if equatableBy(st.s, st.k, ty) {
+			return option.Some{Value: Part{Arg: j, Path: "", By: true}}
+		}
+	case option.None:
+	}
+	option.None
+}
+
+// projectParts projects argument j to the foot.paths read of the
+// callee's parameter type: some parts when the parameter is a
+// non-generic record (the argument has exactly that type when own),
+// every path resolves through its fields and every leaf is equatable,
+// value-free and free of type parameters; none otherwise.
+func projectParts(s store.Store, k expr.Pkg, paramTy dense.ID[store.TKey], argTy dense.Opt[store.TKey], own bool, j int, foot readfoot.Foot) option.Option[[]Part] {
+	if own {
+		match dense.Unpack(argTy) {
+		case option.Some{Value: a}:
+			if a != paramTy {
+				return option.None
+			}
+		case option.None:
+			return option.None
+		}
+	}
+	if !isPlainRecord(s, k, paramTy) {
+		return option.None
+	}
+	let mut parts = []Part{}
+	for p in foot.Paths {
+		let leaf = leafType(s, k, paramTy, p)
+		match dense.Unpack(leaf) {
+		case option.Some{Value: lt}:
+			let (ls, lk, okLeaf) = leafPool(s, k, paramTy, p)
+			if !okLeaf || !equatableBy(ls, lk, lt) {
+				return option.None
+			}
+			parts = parts.Append(Part{Arg: j, Path: strings.Join(p, "."), By: !shallow(ls, lk, lt, Map[string, bool]{})})
+		case option.None:
+			return option.None
+		}
+	}
+	option.Some{Value: parts}
+}
+
+// leafType is the type at the field path p of record type t, in t's own
+// pool, when every step is a field of a plain record.
+func leafType(s store.Store, k expr.Pkg, t dense.ID[store.TKey], p []string) dense.Opt[store.TKey] {
+	let (_, _, lt, ok) = leafWalk(s, k, t, p)
+	if ok { dense.OptOf(lt) } else { dense.NoID[store.TKey]() }
+}
+
+// leafPool is the store and package the leaf at p is typed in.
+func leafPool(s store.Store, k expr.Pkg, t dense.ID[store.TKey], p []string) (store.Store, expr.Pkg, bool) {
+	let (ls, lk, _, ok) = leafWalk(s, k, t, p)
+	(ls, lk, ok)
+}
+
+func leafWalk(s store.Store, k expr.Pkg, t dense.ID[store.TKey], p []string) (store.Store, expr.Pkg, dense.ID[store.TKey], bool) {
+	let mut cs = s
+	let mut ck = k
+	let mut ct = t
+	for seg in p {
+		let (rs, rk, fields, ok) = recFields(cs, ck, ct)
+		if !ok {
+			return (cs, ck, ct, false)
+		}
+		let mut found = false
+		for f in fields {
+			if f.Name == seg {
+				ct = f.T
+				cs = rs
+				ck = rk
+				found = true
+				break
+			}
+		}
+		if !found {
+			return (cs, ck, ct, false)
+		}
+	}
+	(cs, ck, ct, true)
+}
+
+// isPlainRecord is whether t names a non-generic record in its pool.
+func isPlainRecord(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KNamed {
+		let (_, _, _, ok) = recFields(s, k, t)
+		return ok
+	}
+	if kind == store.KInstance {
+		if store.OperandsOf(s, t).Len() != 0 {
+			return false
+		}
+		let (_, _, _, ok) = recFields(s, k, t)
+		return ok
+	}
+	false
+}
+
+// recFields is the fields of the plain record t, with the store and
+// package they are typed in.
+func recFields(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) (store.Store, expr.Pkg, []expr.Field, bool) {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KNamed {
+		let name = store.TypeNameText(s, store.ArgOf(s, t))
+		for r in k.Recs {
+			if r.Name == name && !r.Op {
+				return (s, k, r.Fields, true)
+			}
+		}
+		return (s, k, []expr.Field{}, false)
+	}
+	if kind != store.KInstance || store.OperandsOf(s, t).Len() != 0 {
+		return (s, k, []expr.Field{}, false)
+	}
+	let o = store.OriginOfType(s, t)
+	if int(o.Import) == 0 && int(o.Import) != store.ForeignBit {
+		let name = store.DeclText(s, int(o.Decl))
+		for r in k.Recs {
+			if r.Name == name && !r.Op {
+				return (s, k, r.Fields, true)
+			}
+		}
+		return (s, k, []expr.Field{}, false)
+	}
+	let imp = int(o.Import) - 1
+	if imp < 0 || imp >= k.Ifaces.Len() {
+		return (s, k, []expr.Field{}, false)
+	}
+	let iface = k.Ifaces[imp]
+	if int(o.Decl) >= iface.Decls.Len() {
+		return (s, k, []expr.Field{}, false)
+	}
+	let name = iface.Decls[int(o.Decl)].Name
+	for d in k.Deps {
+		if d.Path == iface.Path {
+			for r in d.K.Recs {
+				if r.Name == name && !r.Op && r.Params.Len() == 0 {
+					return (d.S, d.K, r.Fields, true)
+				}
+			}
+			return (s, k, []expr.Field{}, false)
+		}
+	}
+	(s, k, []expr.Field{}, false)
+}
+
+// shallow is whether values of t compare with == and hold no pointer
+// and no type parameter: a basic, or a tuple, array or plain record of
+// such.
+func shallow(s store.Store, k expr.Pkg, t dense.ID[store.TKey], seen0 Map[string, bool]) bool {
+	let mut seen = seen0
+	let key = store.Path(s) + "/" + "\(dense.Index(t))"
+	match seen.Get(key) {
+	case option.Some{Value: _}:
+		return true
+	case option.None:
+	}
+	seen[key] = true
+	let kind = store.KindOfType(s, t)
+	if kind == store.KBasic {
+		return store.ArgOf(s, t) != 0
+	}
+	if kind == store.KArray {
+		let ops = store.OperandsOf(s, t)
+		return ops.Len() == 2 && shallow(s, k, ops[1], seen)
+	}
+	if kind == store.KTuple {
+		for o in store.OperandsOf(s, t) {
+			if !shallow(s, k, o, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	if kind == store.KNamed || kind == store.KInstance {
+		if isMapType(s, k, t) {
+			return false
+		}
+		let (rs, rk, fields, ok) = recFields(s, k, t)
+		if !ok {
+			return false
+		}
+		for f in fields {
+			if !shallow(rs, rk, f.T, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	false
+}
+
+// equatableBy is whether values of t have a generated structural
+// equality the groupBy form may keep: equatable, value-free and free
+// of type parameters, through slices, Maps and plain records.
+func equatableBy(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
+	equatable(s, k, t, Map[string, bool]{}) && valueFree(s, k, t, Map[string, bool]{}) && !mentionsParam(s, t, Map[string, bool]{})
+}
+
+func equatable(s store.Store, k expr.Pkg, t dense.ID[store.TKey], seen0 Map[string, bool]) bool {
+	let mut seen = seen0
+	let key = store.Path(s) + "/" + "\(dense.Index(t))"
+	match seen.Get(key) {
+	case option.Some{Value: _}:
+		return true
+	case option.None:
+	}
+	seen[key] = true
+	let kind = store.KindOfType(s, t)
+	if kind == store.KBasic {
+		return store.ArgOf(s, t) != 0
+	}
+	if kind == store.KSlice || kind == store.KMap || kind == store.KArray {
+		for o in store.OperandsOf(s, t) {
+			if !equatable(s, k, o, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	if kind == store.KTuple {
+		for o in store.OperandsOf(s, t) {
+			if !equatable(s, k, o, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	if kind == store.KNamed || kind == store.KInstance {
+		if isMapType(s, k, t) {
+			for o in store.OperandsOf(s, t) {
+				if !equatable(s, k, o, seen) {
+					return false
+				}
+			}
+			return true
+		}
+		let (rs, rk, fields, ok) = recFields(s, k, t)
+		if !ok {
+			return false
+		}
+		for f in fields {
+			if !equatable(rs, rk, f.T, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	false
+}
+
+// valueFree is whether no value of t reaches a function, a pointer or
+// an own or entry mark: through slices, Maps, tuples, arrays and plain
+// records, so a kept copy shares nothing with the caller's value.
+func valueFree(s store.Store, k expr.Pkg, t dense.ID[store.TKey], seen0 Map[string, bool]) bool {
+	let mut seen = seen0
+	let key = store.Path(s) + "/" + "\(dense.Index(t))"
+	match seen.Get(key) {
+	case option.Some{Value: _}:
+		return true
+	case option.None:
+	}
+	seen[key] = true
+	let kind = store.KindOfType(s, t)
+	if kind == store.KBasic {
+		return store.ArgOf(s, t) != 0
+	}
+	if kind == store.KSlice || kind == store.KMap || kind == store.KArray || kind == store.KTuple {
+		for o in store.OperandsOf(s, t) {
+			if !valueFree(s, k, o, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	if kind == store.KNamed || kind == store.KInstance {
+		if isMapType(s, k, t) {
+			for o in store.OperandsOf(s, t) {
+				if !valueFree(s, k, o, seen) {
+					return false
+				}
+			}
+			return true
+		}
+		let (rs, rk, fields, ok) = recFields(s, k, t)
+		if !ok {
+			return false
+		}
+		for f in fields {
+			if !valueFree(rs, rk, f.T, seen) {
+				return false
+			}
+		}
+		return true
+	}
+	false
+}
+
+// mentionsParam is whether t mentions a type parameter (or Self)
+// anywhere in its operands.
+func mentionsParam(s store.Store, t dense.ID[store.TKey], seen0 Map[string, bool]) bool {
+	let mut seen = seen0
+	let key = store.Path(s) + "/" + "\(dense.Index(t))"
+	match seen.Get(key) {
+	case option.Some{Value: _}:
+		return false
+	case option.None:
+	}
+	seen[key] = true
+	let kind = store.KindOfType(s, t)
+	if kind == store.KParam || kind == store.KSelf || kind == store.KReapplied {
+		return true
+	}
+	for o in store.OperandsOf(s, t) {
+		if mentionsParam(s, o, seen) {
+			return true
+		}
+	}
+	false
+}
+
+// isMapType is whether t is a Map type in pool s: the map kind, or an
+// instance of a record named Map.
+func isMapType(s store.Store, k expr.Pkg, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) == store.KMap {
+		return true
+	}
+	if store.KindOfType(s, t) != store.KInstance {
+		return false
+	}
+	let o = store.OriginOfType(s, t)
+	if int(o.Import) == 0 {
+		return store.DeclText(s, int(o.Decl)) == "Map"
+	}
+	let imp = int(o.Import) - 1
+	if imp < 0 || imp >= k.Ifaces.Len() || int(o.Decl) >= k.Ifaces[imp].Decls.Len() {
+		return false
+	}
+	k.Ifaces[imp].Decls[int(o.Decl)].Name == "Map"
+}
+
+// plainOperand is whether x is a name, a field selection of one, or a
+// constant: an operand evaluated twice gives one value.
+func plainOperand(k expr.Pkg, file int, x0 dense.ID[syntax.Node]) bool {
+	let tr = k.Parsed[file].Tree
+	let mut y = x0
+	for syntax.KindOf(tr, y) == syntax.KParenExpr {
+		y = syntax.ParenExprOf(tr, y).X
+	}
+	let kind = syntax.KindOf(tr, y)
+	if kind == syntax.KIdent || kind == syntax.KBasicLit {
+		return true
+	}
+	if kind == syntax.KSelectorExpr {
+		return plainOperand(k, file, syntax.SelectorExprOf(tr, y).X)
+	}
+	false
+}
+
+// rowFree is whether evaluating x can neither fail nor use a
+// capability nor start a task: no try or catch, no function literal,
+// and no call with a row or a trailing block, outside the plain
+// operands the caller has already accepted.
+func rowFree(st mut state, file int, x dense.ID[syntax.Node]) bool {
+	let tr = st.k.Parsed[file].Tree
+	let mut stack = []uint32{uint32(dense.Index(x))}
+	let mut free = true
+	for stack.Len() > 0 && free {
+		let n = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		st.visits = st.visits + 1
+		let kind = syntax.KindOf(tr, n)
+		if kind == syntax.KTryExpr || kind == syntax.KCatchExpr || kind == syntax.KFuncLit {
+			free = false
+		} else if kind == syntax.KCallExpr {
+			let ce = syntax.CallExprOf(tr, n)
+			if option.IsSome(dense.Unpack(ce.Trailing)) {
+				free = false
+			} else {
+				let ci = callAt(*st, file, n)
+				if ci < 0 {
+					free = false
+				} else {
+					if !sigRowsEmpty(st.s, st.t.Calls[ci].Callee.Sig) {
+						free = false
+					}
+				}
+			}
+			stack = syntax.Children(tr, n, stack)
+		} else {
+			stack = syntax.Children(tr, n, stack)
+		}
+	}
+	free
+}
+
+// protoOf is the frame origin's protocol, discovered once and cached:
+// the frame package is scanned for the two shapes below and each kept
+// only when a top-level law of that package reaches it.
+func protoOf(st mut state, frame origin) proto {
+	let key = frame.Path + "/" + frame.Name
+	match st.protos.Get(key) {
+	case option.Some{Value: p}:
+		return p
+	case option.None:
+	}
+	st.decls = st.decls + frame.K.Fns.Len()
+	st.visits = st.visits + frame.K.Fns.Len()
+	let mut found = proto{Group: -1, GroupBy: -1}
+	let adj = lawGraph(st, frame)
+	for i, g in frame.K.Fns {
+		if groupShape(frame.S, frame.K, g, frame.Name, false) && lawed(adj, frame.K, i) {
+			if found.Group < 0 {
+				found.Group = i
+			}
+		}
+		if groupShape(frame.S, frame.K, g, frame.Name, true) && lawedBy(adj, frame.K, i) {
+			if found.GroupBy < 0 {
+				found.GroupBy = i
+			}
+		}
+	}
+	st.protos[key] = found
+	found
+}
+
+// lawGraph is the call-mention graph of the frame package: edge i -> j
+// when frame i's body names frame j (a call, or a function value passed
+// on, which is how a law reaches a group through a renderer).
+func lawGraph(st mut state, frame origin) [][]int {
+	let k = frame.K
+	let mut adj = slices.WithCapacity[[]int](k.Fns.Len())
+	for i, f in k.Fns {
+		adj = adj.Append([]int{})
+		if f.File < 0 || f.File >= k.Parsed.Len() || k.Parsed[f.File].Failed {
+			continue
+		}
+		match dense.Unpack(f.Body) {
+		case option.Some{Value: b}:
+			let tr = k.Parsed[f.File].Tree
+			let mut stack = []uint32{uint32(dense.Index(b))}
+			for stack.Len() > 0 {
+				let x = syntax.NodeAt(tr, int(stack[stack.Len()-1]))
+				stack = stack[0 : stack.Len()-1]
+				if syntax.KindOf(tr, x) == syntax.KIdent {
+					match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, f.File, x)) {
+					case bind.Declared as d:
+						let j = expr.FnAt(k, d.At)
+						if j >= 0 && j != i && !slices.Contains(adj[i], j) {
+							adj[i] = adj[i].Append(j)
+							st.visits = st.visits + 1
+						}
+					case _:
+					}
+				} else {
+					stack = syntax.Children(tr, x, stack)
+				}
+			}
+		case option.None:
+		}
+	}
+	adj
+}
+
+// isLawFn is whether f is a top-level law (not an equation or rewrite).
+func isLawFn(k expr.Pkg, f expr.Fn) bool {
+	if f.File < 0 || f.File >= k.Parsed.Len() || k.Parsed[f.File].Failed {
+		return false
+	}
+	let p = k.Parsed[f.File]
+	if syntax.KindOf(p.Tree, f.Decl) != syntax.KLawDecl {
+		return false
+	}
+	let ld = syntax.LawDeclOf(p.Tree, f.Decl)
+	!ld.Equation && !ld.Rewrite
+}
+
+func lawed(adj [][]int, k expr.Pkg, target int) bool { reachesLaw(adj, k, target) }
+
+func lawedBy(adj [][]int, k expr.Pkg, target int) bool { reachesLaw(adj, k, target) }
+
+// reachesLaw is whether a top-level law of the package reaches target
+// through adj (forward edges): a breadth-first walk from every law.
+func reachesLaw(adj [][]int, k expr.Pkg, target int) bool {
+	let mut seen = slices.Repeat([]bool{false}, adj.Len())
+	let mut queue = []int{}
+	for i, f in k.Fns {
+		if isLawFn(k, f) {
+			queue = queue.Append(i)
+			seen[i] = true
+		}
+	}
+	let mut head = 0
+	for head < queue.Len() {
+		let v = queue[head]
+		head = head + 1
+		if v == target {
+			return true
+		}
+		for to in adj[v] {
+			if !seen[to] {
+				seen[to] = true
+				queue = queue.Append(to)
+			}
+		}
+	}
+	false
+}
+
+// groupShape is whether g has the group (by=false) or groupBy
+// (by=true) protocol shape over the frame record named frameName of
+// its own package: two type parameters, the mutable frame first, the
+// second type parameter as the arguments, the callback shapes, and a
+// named site type last, with no result.
+func groupShape(s store.Store, k expr.Pkg, g expr.Fn, frameName string, by bool) bool {
+	if g.Builtin != "" || g.Alias || !hasBody(s, k, g) {
+		return false
+	}
+	let p = k.Parsed[g.File]
+	let fd = syntax.FuncDeclOf(p.Tree, g.Decl)
+	if typeParamCount(p, fd.TypeParams) != 2 {
+		return false
+	}
+	let ops = sigOps(s, g.Sig)
+	if ops.Len() < 3 || !noResult(s, g.Sig) {
+		return false
+	}
+	let params = ops[0 : ops.Len()-3]
+	if by {
+		if params.Len() != 7 {
+			return false
+		}
+	} else if params.Len() != 4 {
+		return false
+	}
+	if !isFrameParam(s, params[0], frameName) {
+		return false
+	}
+	if !isParam(s, params[1], 1) {
+		return false
+	}
+	if by {
+		return isSameSig(s, params[2]) && isSameSig(s, params[3]) && isKeepSig(s, params[4]) && isBodySig(s, params[5]) && isNamedType(s, params[6])
+	}
+	isBodySig(s, params[2]) && isNamedType(s, params[3])
+}
+
+// typeParamCount is the number of names in a type parameter list.
+func typeParamCount(p syntax.Parsed, tp dense.Opt[syntax.Node]) int {
+	match dense.Unpack(tp) {
+	case option.Some{Value: t}:
+		match syntax.ViewOf(p.Tree, t) {
+		case syntax.FieldList as fl:
+			let mut n = 0
+			for i in 0..syntax.Len(fl.List) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+				case syntax.Field as fd:
+					n = n + syntax.Len(fd.Names)
+				case _:
+				}
+			}
+			n
+		case _:
+			0
+		}
+	case option.None:
+		0
+	}
+}
+
+// isParam is whether t is type parameter i.
+func isParam(s store.Store, t dense.ID[store.TKey], i int) bool {
+	store.KindOfType(s, t) == store.KParam && store.ArgOf(s, t) == i
+}
+
+// isFrameParam is whether t is a pointer to the frame record of this
+// package instantiated at type parameter 0.
+func isFrameParam(s store.Store, t dense.ID[store.TKey], frameName string) bool {
+	if store.KindOfType(s, t) != store.KPointer {
+		return false
+	}
+	let ops = store.OperandsOf(s, t)
+	if ops.Len() != 1 {
+		return false
+	}
+	let inner = ops[0]
+	if store.KindOfType(s, inner) != store.KInstance {
+		return false
+	}
+	let args = store.OperandsOf(s, inner)
+	if args.Len() != 1 || !isParam(s, args[0], 0) {
+		return false
+	}
+	let o = store.OriginOfType(s, inner)
+	int(o.Import) == 0 && store.DeclText(s, int(o.Decl)) == frameName
+}
+
+// isBodySig is whether t is a signature func() with no result.
+func isBodySig(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, t)
+	ops.Len() >= 3 && ops.Len() == 3
+}
+
+// isSameSig is whether t is func(a A, b A) bool for the second type
+// parameter A: two parameters of that type and a basic result.
+func isSameSig(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, t)
+	ops.Len() == 5 && isParam(s, ops[0], 1) && isParam(s, ops[1], 1) && store.KindOfType(s, ops[2]) == store.KBasic
+}
+
+// isKeepSig is whether t is func(a A) A for the second type parameter.
+func isKeepSig(s store.Store, t dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, t) != store.KSig {
+		return false
+	}
+	let ops = store.OperandsOf(s, t)
+	ops.Len() == 4 && isParam(s, ops[0], 1) && isParam(s, ops[1], 1)
+}
+
+// isNamedType is whether t is a named type (the site type), in any of
+// its pool forms.
+func isNamedType(s store.Store, t dense.ID[store.TKey]) bool {
+	let kind = store.KindOfType(s, t)
+	kind == store.KNamed || kind == store.KInstance || kind == store.KForeign
+}
+
+// NumParts is the number of kept parts of site s.
+func NumParts(s Site) int { s.Parts.Len() }

@@ -1,0 +1,42 @@
+import compiler/check/load
+import compiler/check/modcheck
+import fs
+import strings
+
+// MapAssetRunsTheMapperOnTheAssetAndPlacesItsDiagnostic: the mapper runs
+// on compiler/eval with the asset's bytes and its companions; a
+// diagnostic it gives stands in the asset, never at the import, and a
+// clean asset maps to the source the mapper writes.
+test MapAssetRunsTheMapperOnTheAssetAndPlacesItsDiagnostic {
+	let m = testStd()
+	m.MkdirAll("/ws/m") catch { case fs.Denied | fs.Failed: assert false }
+	m.WriteFile("/ws/ergo.mod", "module app\n") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	m.WriteFile("/ws/m/m.ergo", assetMapperText) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+	let imported = with context { fs.Files: m } { load.Imported([]string{"app/m", "content", "strconv"}, []string{}, load.ModuleOf("/ws"), "/std") }
+	let bad = Expanding.MapAsset(assetOf("BAD\nrest"), imported)
+	assert !bad.Ok && bad.Findings.Len() == 1
+	let b = bad.Findings[0]
+	assert b.File == "data/q.txt" && b.Line == 1 && b.Column == 1 && b.Length == 3 && b.Code == "S108" && b.Message == "T001: BAD is refused (imported from use/use.ergo:1:8)"
+	let clean = Expanding.MapAsset(assetOf("SELECT"), imported)
+	assert clean.Ok && clean.Findings.Len() == 0 && clean.Source == "func Size() int { 1 }\n"
+}
+
+// ExpandUnitIsDeterministicAndPointsAtTheDerive: a derive expands on
+// compiler/eval to the file its mapper writes, twice the same; the shell
+// keeps every offset of the file as written; a diagnostic in the
+// generated file stands inside the derive's string, at the bytes its
+// span maps; one in the package's own file stays where it is.
+test ExpandUnitIsDeterministicAndPointsAtTheDerive {
+	let src = "import rec\n\ntype User derive rec.Rec(\"Name\")\n\nfunc main() {}\n"
+	let m = testStd()
+	let (a, b) = with context { fs.Files: m } { (ExpandUnit(patternUnit(src), []string{src}, "/std"), ExpandUnit(patternUnit(src), []string{src}, "/std")) }
+	assert a.Diags.Len() == 0 && a.Gen.Len() == 1 && a.Orig == 1
+	assert a.Gen[0].Source == b.Gen[0].Source
+	assert strings.HasPrefix(a.Gen[0].Source, "type User { Name string }") && strings.Contains(a.Gen[0].Source, "func ParseUser(")
+	assert a.Srcs[0].Len() == src.Len() && a.Unit.Files.Len() == 2 && strings.Contains(a.Srcs[0], "let _ = ")
+	let at = strings.Index(src, "\"Name\"") + 1
+	let (f, off, n, _) = modcheck.RemapOf(a, 1, 12, 4, "S104", "gen")
+	assert f == 0 && off == at && n == 4
+	let (f0, off0, n0, m0) = modcheck.RemapOf(a, 0, 7, 2, "S104", "own")
+	assert f0 == 0 && off0 == 7 && n0 == 2 && m0 == "own"
+}

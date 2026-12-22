@@ -1,0 +1,633 @@
+import compiler/check/bind
+import compiler/semhash
+import compiler/syntax
+import dense
+import maps
+import option
+import slices
+import strings
+
+// The duplicate tests and laws (LINT-DUPLICATE-TESTS-AND-LAWS), three
+// workspace-reach rules over every test and law the linted paths hold
+// (compiler/semhash.Laws), member laws of operation types and machines
+// included: table-rows (L175), tests or laws of one SHAPE hash in one
+// package or across packages, rows of one table or one seeded property;
+// subsumed-law (L176), a law whose statement is another law's of the same
+// type with a narrower generator; duplicate-kill-set (L177), from a
+// ledger's testdata/killsets.json (scripts/mutants -killsets), tests that
+// kill one set of mutants, and a test whose set is a strict subset of
+// another's.
+
+// TestCopy is one test or law of the workspace: its package (an index of
+// the Workspace's packages) and its hashes.
+type TestCopy { Pkg int, L semhash.Law }
+
+// TestsOf is every test and law of ws's packages, in package order, a
+// generated one included (a generator that writes the same test twice is
+// the place to fix it).
+func TestsOf(inp Input, ws Workspace) []TestCopy {
+	let mut out = []TestCopy{}
+	for pi, p in ws.Packages {
+		if p.Unit < 0 || p.Unit >= inp.Units.Len() {
+			continue
+		}
+		let u = inp.Units[p.Unit]
+		let files = if u.BindFiles.Len() == u.Files.Len() {
+			u.BindFiles
+		} else {
+			slices.Transform(u.Files, func(f FileInput) bind.File { bind.File{Name: f.Rel, Parsed: f.Parsed} })
+		}
+		for l in semhash.Laws(files) {
+			out = out.Append(TestCopy{Pkg: pi, L: l})
+		}
+	}
+	out
+}
+
+// TableRows is one table-rows group: its members, of one SHAPE hash, and
+// whether they also hold one EXACT hash (the same test twice) or differ in
+// their literals.
+type TableRows { Members []TestCopy, Exact bool }
+
+// TableRowGroups is the groups of two or more of copies of one SHAPE
+// hash, in the order of each group's first member.
+func TableRowGroups(copies []TestCopy) []TableRows {
+	let mut by = Map[string, []int]{}
+	let mut keys = []string{}
+	for i, c in copies {
+		match by.Get(c.L.Shape) {
+		case option.Some{Value: is}:
+			by[c.L.Shape] = is.Append(i)
+		case option.None:
+			by[c.L.Shape] = []int{i}
+			keys = keys.Append(c.L.Shape)
+		}
+	}
+	let mut out = []TableRows{}
+	for k in keys {
+		let is = maps.GetOr(by, k, []int{})
+		if is.Len() < 2 {
+			continue
+		}
+		let ms = slices.Transform(is, func(i int) TestCopy { copies[i] })
+		let exact = slices.All(ms, func(m TestCopy) bool { m.L.Exact == ms[0].L.Exact })
+		out = out.Append(TableRows{Members: ms, Exact: exact})
+	}
+	out
+}
+
+// CheckTableRows reports each member of each group at its name, with the
+// other members as related places: one test twice at sev, tests apart in
+// their literals as a hint.
+func CheckTableRows(inp Input, ws Workspace, groups []TableRows, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for g in groups {
+		for i, m in g.Members {
+			let other = g.Members[if i == 0 { 1 } else { 0 }]
+			let (level, msg) = if g.Exact {
+				(sev, "\(m.L.Kind) \(qualName(m)) has the meaning of \(g.Members.Len() - 1) other test(s) or law(s), as \(testPlace(ws, other)): rows of one table or one seeded property")
+			} else {
+				(SeverityHint, "\(m.L.Kind) \(qualName(m)) is \(testPlace(ws, other)) but for its literals: rows of one table or one seeded property")
+			}
+			*out = (*out).Append(testFinding(inp, ws, "table-rows", level, m, msg, slices.Filter(g.Members, func(o TestCopy) bool { !sameCopy(o, m) })))
+		}
+	}
+}
+
+func sameCopy(a TestCopy, b TestCopy) bool { a.Pkg == b.Pkg && a.L.File == b.L.File && a.L.Line == b.L.Line && a.L.Name == b.L.Name }
+
+func qualName(c TestCopy) string { if c.L.Owner == "" { c.L.Name } else { c.L.Owner + "." + c.L.Name } }
+
+// testPlace names a test or law as FILE:LINE NAME.
+func testPlace(ws Workspace, c TestCopy) string {
+	let name = if c.L.Owner == "" { c.L.Name } else { c.L.Owner + "." + c.L.Name }
+	"\(ws.Packages[c.Pkg].Files[c.L.File]):\(c.L.Line) \(name)"
+}
+
+// testName is the file (as the workspace names it), offset and length of
+// a test's or law's name.
+func testName(inp Input, ws Workspace, c TestCopy) (string, int, int) {
+	let f = inp.Units[ws.Packages[c.Pkg].Unit].Files[c.L.File]
+	let t = f.Parsed.Tree
+	let name = match syntax.ViewOf(t, c.L.Row) {
+	case syntax.TestDecl as v:
+		v.Name
+	case syntax.LawDecl as v:
+		v.Name
+	case _:
+		c.L.Row
+	}
+	(ws.Packages[c.Pkg].Files[c.L.File], syntax.NodePos(f.Parsed, name), c.L.Name.Len())
+}
+
+func testFinding(inp Input, ws Workspace, rule string, level uint8, m TestCopy, msg string, others []TestCopy) Finding {
+	let (rel, at, length) = testName(inp, ws, m)
+	let src = inp.Units[ws.Packages[m.Pkg].Unit].Files[m.L.File].Src
+	let pos = syntax.PositionOf(syntax.LinesOf(src), at)
+	let mut related = []Related{}
+	for o in others {
+		let (orel, oat, olen) = testName(inp, ws, o)
+		let osrc = inp.Units[ws.Packages[o.Pkg].Unit].Files[o.L.File].Src
+		let opos = syntax.PositionOf(syntax.LinesOf(osrc), oat)
+		related = related.Append(Related{Message: "a copy", File: orel, Offset: oat, Length: olen, Line: opos.Line, Column: opos.Column})
+	}
+	stampFinding(rule, level, Finding{..EmptyFinding(), Message: msg, File: rel, Offset: at, Length: length, Line: pos.Line, Column: pos.Column, Related: related})
+}
+
+// PlanTableRowDeletes plans the one table-rows fix, the deletion of an
+// exact copy that stands in the same package as another: the copies of
+// one EXACT hash in one package keep one and lose the others, with the
+// comment lines above them and any import only they used. The one kept
+// is the one beside the declaration the copies are about, decided as
+// follows, and every other case is ambiguous and stays, said why:
+//
+//   - member laws of one type: the first;
+//   - top-level tests or laws in one file: the first;
+//   - top-level tests or laws in several files: the one whose file
+//     declares a name the copies use, when exactly one copy's file does.
+//
+// Copies in several packages, copies apart in their literals, and member
+// laws of several types (or a member law and a top-level one) never move.
+func PlanTableRowDeletes(inp Input, ws Workspace, groups []TableRows) ([]Edit, []Unmoved) {
+	let mut cutsBy = Map[string, [](int, int)]{}
+	let mut fileOf = Map[string, FileInput]{}
+	let mut left = []Unmoved{}
+	for g in groups {
+		let mut parts = []string{}
+		for m in g.Members {
+			let key = "\(m.Pkg) " + m.L.Exact
+			if !slices.Contains(parts, key) {
+				parts = parts.Append(key)
+			}
+		}
+		for key in parts {
+			let ms = slices.Filter(g.Members, func(m TestCopy) bool { "\(m.Pkg) "+m.L.Exact == key })
+			if ms.Len() < 2 {
+				continue
+			}
+			match keptOf(inp, ws, ms) {
+			case option.Some{Value: k}:
+				for i, m in ms {
+					if i == k {
+						continue
+					}
+					let f = inp.Units[ws.Packages[m.Pkg].Unit].Files[m.L.File]
+					let path = ws.Packages[m.Pkg].Files[m.L.File]
+					fileOf[path] = f
+					cutsBy[path] = maps.GetOr(cutsBy, path, [](int, int){}).Append(lineSpan(f.Src, syntax.NodePos(f.Parsed, m.L.Row), syntax.NodeEnd(f.Parsed, m.L.Row)))
+				}
+			case option.None:
+				let m = ms[0]
+				left = left.Append(Unmoved{Name: m.L.Name, File: ws.Packages[m.Pkg].Files[m.L.File], Line: m.L.Line, Why: "the copies are not beside one declaration they are about: " + strings.Join(slices.Transform(ms, func(c TestCopy) string { testPlace(ws, c) }), ", ")})
+			}
+		}
+	}
+	let mut edits = []Edit{}
+	let mut files = []string{}
+	for k, _ in cutsBy {
+		files = files.Append(k)
+	}
+	for path in slices.Sort(files) {
+		let cuts = maps.GetOr(cutsBy, path, [](int, int){})
+		let f = maps.GetOr(fileOf, path, FileInput{Rel: "", Src: "", Parsed: syntax.Parse("")})
+		for im in semhash.FileImports(f.Parsed) {
+			if !usedOutside(f, im, cuts) {
+				let (s, e) = lineSpan(f.Src, im.At, im.End)
+				edits = edits.Append(Edit{File: path, Fix: Fix{Rule: "table-rows", InsertAt: s, Replace: e - s, Text: ""}})
+			}
+		}
+		for c in cuts {
+			let (s, e) = c
+			edits = edits.Append(Edit{File: path, Fix: Fix{Rule: "table-rows", InsertAt: s, Replace: e - s, Text: ""}})
+		}
+	}
+	(edits, left)
+}
+
+// keptOf is the index of the copy of ms, one package's copies of one
+// EXACT hash, that stays, or none when that is ambiguous.
+func keptOf(inp Input, ws Workspace, ms []TestCopy) option.Option[int] {
+	let owner = ms[0].L.Owner
+	if !slices.All(ms, func(m TestCopy) bool { m.L.Owner == owner }) {
+		return option.None
+	}
+	let file = ms[0].L.File
+	if slices.All(ms, func(m TestCopy) bool { m.L.File == file }) {
+		return option.Some[int]{Value: 0}
+	}
+	if owner != "" {
+		return option.None
+	}
+	let mut beside = []int{}
+	for i, m in ms {
+		let f = inp.Units[ws.Packages[m.Pkg].Unit].Files[m.L.File]
+		let declared = declaredNames(f)
+		if slices.Any(usedNames(f, m.L.Row), func(n string) bool { slices.Contains(declared, n) }) {
+			beside = beside.Append(i)
+		}
+	}
+	if beside.Len() == 1 { option.Some[int]{Value: beside[0]} } else { option.None }
+}
+
+// declaredNames is the names of the functions, types, lets and contexts f
+// declares at top level.
+func declaredNames(f FileInput) []string {
+	let mut out = []string{}
+	if f.Parsed.Failed {
+		return out
+	}
+	let t = f.Parsed.Tree
+	let fl = syntax.FileOf(t, syntax.Root(t))
+	for i in 0..syntax.Len(fl.Decls) {
+		let d = syntax.Item(t, fl.Decls, i)
+		let k = syntax.KindOf(t, d)
+		if k == syntax.KTestDecl || k == syntax.KLawDecl || k == syntax.KImportDecl {
+			continue
+		}
+		out = out.Append(semhash.DeclName(f.Parsed, d))
+	}
+	out
+}
+
+// usedNames is the text of every name under row.
+func usedNames(f FileInput, row dense.ID[syntax.Node]) []string {
+	let p = f.Parsed
+	let s = syntax.NodePos(p, row)
+	let e = syntax.NodeEnd(p, row)
+	let mut out = []string{}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let n = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, n) != syntax.KIdent {
+			continue
+		}
+		let at = syntax.NodePos(p, n)
+		if at >= s && at < e {
+			out = out.Append(syntax.TokText(p, syntax.NameOf(p.Tree, n).Tok))
+		}
+	}
+	out
+}
+
+// CheckSubsumedLaws reports each law of a package that states another law
+// of the package over a narrower generator, at the narrower law's name,
+// the wider law related. Both laws are members of one operation type or
+// machine, or both are at top level. Three narrowings are recognised and
+// nothing else (a narrower type, a changed expression, a guard anywhere
+// but the front, are not reported):
+//
+//   - an admission: the parameters have the same types, each of the wide
+//     law's admissions is the narrow law's, and the narrow law adds one;
+//   - a guard: the narrow law's body is one or more statements `if c {
+//     return true }` or `if c { skip "…" }`, then the wide law's body;
+//   - a fixed parameter: the narrow law's parameters are the first of the
+//     wide law's, and its body binds each of the rest, in order, with
+//     `let x = e`, then is the wide law's body.
+//
+// An admission and a guard may come together. A rewrite law and a law
+// without a block body take no part; two laws of one statement are
+// table-rows', not this rule's.
+func CheckSubsumedLaws(inp Input, ws Workspace, copies []TestCopy, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for n in copies {
+		if n.L.Kind != "law" || n.L.Stmts.Len() == 0 {
+			continue
+		}
+		for w in copies {
+			if w.Pkg != n.Pkg || w.L.Kind != "law" || w.L.Stmts.Len() == 0 || w.L.Owner != n.L.Owner || sameCopy(w, n) {
+				continue
+			}
+			let by = narrowing(n.L, w.L)
+			if by != "" {
+				*out = (*out).Append(testFinding(inp, ws, "subsumed-law", sev, n, "\(n.L.Kind) \(qualName(n)) \(by) of \(testPlace(ws, w)): the wider law states it", []TestCopy{w}))
+			}
+		}
+	}
+}
+
+// narrowing is how n narrows w, "" when it does not by a narrowing
+// CheckSubsumedLaws recognises.
+func narrowing(n semhash.Law, w semhash.Law) string {
+	let np = n.Params.Len()
+	let wp = w.Params.Len()
+	if np < wp {
+		let d = wp - np
+		if !slices.Equal(n.Params, w.Params[0:np]) || !slices.Equal(n.Admits, w.Admits[0:np]) || n.Stmts.Len() != w.Stmts.Len()+d {
+			return ""
+		}
+		for k in 0..d {
+			if !n.Lets[k] {
+				return ""
+			}
+		}
+		if !slices.Equal(n.Stmts[d:n.Stmts.Len()], w.Stmts) {
+			return ""
+		}
+		return "fixes a parameter"
+	}
+	if np != wp || !slices.Equal(n.Params, w.Params) || n.Stmts.Len() < w.Stmts.Len() {
+		return ""
+	}
+	let mut added = 0
+	for k in 0..np {
+		if w.Admits[k] == n.Admits[k] {
+			continue
+		}
+		if w.Admits[k] != "" {
+			return ""
+		}
+		added = added + 1
+	}
+	let g = n.Stmts.Len() - w.Stmts.Len()
+	for k in 0..g {
+		if !n.Guards[k] {
+			return ""
+		}
+	}
+	if !slices.Equal(n.Stmts[g:n.Stmts.Len()], w.Stmts) {
+		return ""
+	}
+	let mut by = []string{}
+	if added > 0 {
+		by = by.Append("adds an admission")
+	}
+	if g > 0 {
+		by = by.Append("adds a guard")
+	}
+	strings.Join(by, " and ")
+}
+
+// CheckKillSets reports, from each package's killsets.json (format
+// killsets-v1, written by scripts/mutants -killsets beside the ledger),
+// each group of "same" (tests of one non-empty kill set), every member at
+// sev with the others related, and each pair of "subsets" (a test whose
+// set is a strict subset of another's) as a hint at that test. A test is
+// found by its killer name's last part among the package's tests and laws
+// (Type.Law for a member law); a Go test, or one not found, is reported at
+// the file. The file is derived: it is read as it is, and a file that
+// cannot be read is one finding.
+func CheckKillSets(inp Input, ws Workspace, copies []TestCopy, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for pi, p in ws.Packages {
+		if p.KillSets == "" || p.Files.Len() == 0 {
+			continue
+		}
+		let dir = p.Files[0][0 : strings.LastIndex(p.Files[0], "/")+1]
+		let file = dir + "testdata/killsets.json"
+		let ledger = dir + "testdata/mutants.json"
+		let read = ReadKillSets(p.KillSets) catch {
+		case BadConfig as e:
+			*out = (*out).Append(stampFinding("duplicate-kill-set", sev, Finding{..EmptyFinding(), Message: "\(file) cannot be read: \(e.Message)", File: file, Line: 1, Column: 1}))
+			continue
+		}
+		let mine = slices.Filter(copies, func(c TestCopy) bool { c.Pkg == pi })
+		for same in read.Same {
+			for t in same {
+				*out = (*out).Append(killFinding(inp, ws, mine, file, sev, t, "\(t) kills the same mutants of \(ledger) as "+strings.Join(slices.Filter(same, func(o string) bool { o != t }), ", "), slices.Filter(same, func(o string) bool { o != t })))
+			}
+		}
+		for s in read.Subsets {
+			let (t, of) = s
+			*out = (*out).Append(killFinding(inp, ws, mine, file, SeverityHint, t, "\(t) kills a strict subset of the mutants of \(ledger) that \(of) kills", []string{of}))
+		}
+	}
+}
+
+func killFinding(inp Input, ws Workspace, mine []TestCopy, file string, level uint8, killer string, msg string, others []string) Finding {
+	let mut related = []Related{}
+	for o in others {
+		match killerCopy(mine, o) {
+		case option.Some{Value: c}:
+			let (orel, oat, olen) = testName(inp, ws, c)
+			let osrc = inp.Units[ws.Packages[c.Pkg].Unit].Files[c.L.File].Src
+			let opos = syntax.PositionOf(syntax.LinesOf(osrc), oat)
+			related = related.Append(Related{Message: "a test of the set", File: orel, Offset: oat, Length: olen, Line: opos.Line, Column: opos.Column})
+		case option.None:
+		}
+	}
+	match killerCopy(mine, killer) {
+	case option.Some{Value: c}:
+		let f = testFinding(inp, ws, "duplicate-kill-set", level, c, msg, []TestCopy{})
+		Finding{..f, Related: related}
+	case option.None:
+		stampFinding("duplicate-kill-set", level, Finding{..EmptyFinding(), Message: msg, File: file, Line: 1, Column: 1, Related: related})
+	}
+}
+
+// killerCopy is the test or law a killer name names: its last part after
+// ":", Name or Type.Name.
+func killerCopy(mine []TestCopy, killer string) option.Option[TestCopy] {
+	let last = killer[strings.LastIndex(killer, ":")+1 : killer.Len()]
+	let dot = strings.LastIndex(last, ".")
+	let (owner, name) = if dot < 0 { ("", last) } else { (last[0:dot], last[dot+1 : last.Len()]) }
+	for c in mine {
+		if c.L.Name == name && c.L.Owner == owner {
+			return option.Some[TestCopy]{Value: c}
+		}
+	}
+	option.None
+}
+
+// KillSets is what CheckKillSets reads of a killsets.json: the groups of
+// one kill set, and the (test, of) pairs of a strict subset.
+type KillSets { Same [][]string, Subsets [](string, string) }
+
+// ReadKillSets reads killsets.json text (format killsets-v1); a file of
+// another version or form is refused.
+func ReadKillSets(text string) KillSets fails BadConfig {
+	let root = try ParseStrictJSON(text)
+	let members = match root {
+	case JObj as o:
+		o.Members
+	case _:
+		return BadConfig{Message: "the file is not an object"}
+	}
+	let mut out = KillSets{Same: [][]string{}, Subsets: [](string, string){}}
+	for m in members {
+		if m.Key == "version" && jstr(m.Value) != "killsets-v1" {
+			return BadConfig{Message: "version is not killsets-v1"}
+		}
+		if m.Key == "same" {
+			for g in try jitems(m.Value, "same") {
+				let mut tests = []string{}
+				for x in try jitems(g, "a group of same") {
+					match x {
+					case JStr as s:
+						tests = tests.Append(s.V)
+					case _:
+						return BadConfig{Message: "a group of same holds a non-string"}
+					}
+				}
+				out.Same = out.Same.Append(tests)
+			}
+		}
+		if m.Key == "subsets" {
+			for s in try jitems(m.Value, "subsets") {
+				out.Subsets = out.Subsets.Append((try jfield(s, "test"), try jfield(s, "of")))
+			}
+		}
+	}
+	out
+}
+
+func jitems(v JVal, what string) []JVal fails BadConfig {
+	match v {
+	case JArr as a:
+		a.Items
+	case JNull:
+		[]JVal{}
+	case _:
+		BadConfig{Message: what + " is not a list"}
+	}
+}
+
+func jstr(v JVal) string {
+	match v {
+	case JStr as s:
+		s.V
+	case _:
+		""
+	}
+}
+
+func jfield(v JVal, key string) string fails BadConfig {
+	match v {
+	case JObj as o:
+		for m in o.Members {
+			if m.Key == key {
+				match m.Value {
+				case JStr as s:
+					return s.V
+				case _:
+				}
+			}
+		}
+		BadConfig{Message: "a subset has no string " + key}
+	case _:
+		BadConfig{Message: "a subset is not an object"}
+	}
+}
+
+// rowsWorkspace is two packages, m/a and m/b, of the files given; m/a
+// imports nothing, m/b imports m/a.
+func rowsWorkspace(a [](string, string), b [](string, string)) (Input, Workspace) {
+	workspaceOf([]wsPkg{
+		wsPkg{path: "m/a", imports: []int{}, entry: false, files: a},
+		wsPkg{path: "m/b", imports: []int{0}, entry: false, files: b},
+	}, []string{})
+}
+
+func rowTest(name string, local string, n int, callee string, o string) string {
+	"test \(name) {\n\tlet \(local) = \(callee)(\(n))\n\tassert(\(local) \(o) 1 > \(n))\n}\n"
+}
+
+func pickText(xs []string, i int) string { xs[((i%xs.Len())+xs.Len())%xs.Len()] }
+
+func groupNames(ws Workspace, g TableRows) []string { slices.Transform(g.Members, func(m TestCopy) string { testPlace(ws, m) }) }
+
+// RowsOfOneTableGroup: tests that differ only in their constants and
+// local names are one group across packages, whatever their names; a test
+// with another operator or callee stands alone; a group of one EXACT
+// hash is exact, one apart in its literals is not.
+law RowsOfOneTableGroup(a0 int, b0 int, k int) {
+	let a = ((a0 % 1000) + 1000) % 1000
+	let b = ((b0 % 1000) + 1000) % 1000
+	let one = "func f(n int) int { n * 2 }\nfunc g(n int) int { n * 2 }\n" + rowTest("T1", "x", a, "f", "+") + rowTest("T2", "y", b, "f", "+")
+	let two = "func f(n int) int { n * 2 }\nfunc g(n int) int { n + 3 }\n" + rowTest("T3", "z", a+b, "f", "+") + rowTest("T4", "x", a, pickText([]string{"f", "g", "f"}, k), pickText([]string{"-", "+", "+"}, k))
+	let (inp, ws) = rowsWorkspace([](string, string){("a/a.ergo", one)}, [](string, string){("b/b.ergo", two)})
+	let gs = TableRowGroups(TestsOf(inp, ws))
+	let joins = ((k%3)+3)%3 == 2
+	let want = if joins { []string{"ws/a/a.ergo:3 T1", "ws/a/a.ergo:7 T2", "ws/b/b.ergo:3 T3", "ws/b/b.ergo:7 T4"} } else { []string{"ws/a/a.ergo:3 T1", "ws/a/a.ergo:7 T2", "ws/b/b.ergo:3 T3"} }
+	gs.Len() == 1 && slices.Equal(groupNames(ws, gs[0]), want) && gs[0].Exact == (a == b && a+b == a)
+}
+
+// NarrowLawsNameTheWide: a law over the wide law's body narrowed by an
+// admission, a front guard or a fixed parameter is reported against it;
+// the wide law against the narrow one, a law with another statement, a
+// front statement that returns false, and a law of another type are not.
+law NarrowLawsNameTheWide(k int, n int) {
+	let wide = "\tlaw Wide(a int, b int) {\n\t\tlet c = Add(a, b)\n\t\tc >= a\n\t},\n"
+	let narrow = pickText([]string{
+		"\tlaw Narrow(a int, b int where b > 0) {\n\t\tlet c = Add(a, b)\n\t\tc >= a\n\t},\n",
+		"\tlaw Narrow(a int, b int) {\n\t\tif b < \(n) {\n\t\t\treturn true\n\t\t}\n\t\tlet c = Add(a, b)\n\t\tc >= a\n\t},\n",
+		"\tlaw Narrow(a int) {\n\t\tlet b = \(n)\n\t\tlet c = Add(a, b)\n\t\tc >= a\n\t},\n",
+		"\tlaw Narrow(a int, b int where b > 0) {\n\t\tlet c = Add(b, a)\n\t\tc >= a\n\t},\n",
+		"\tlaw Narrow(a int, b int) {\n\t\tif b < \(n) {\n\t\t\treturn false\n\t\t}\n\t\tlet c = Add(a, b)\n\t\tc >= a\n\t},\n",
+	}, k)
+	let src = "type S {\n\tAdd(a int, b int) int,\n" + wide + narrow + "}\ntype R {\n\tAdd(a int, b int) int,\n\tlaw Other(a int) {\n\t\tlet b = 1\n\t\tlet c = Add(a, b)\n\t\tc >= a\n\t},\n}\n"
+	let (inp, ws) = rowsWorkspace([](string, string){("a/s.ergo", src)}, [](string, string){})
+	let mut out = []Finding{}
+	CheckSubsumedLaws(inp, ws, TestsOf(inp, ws), SeverityWarning, &out)
+	let want = pickText([]string{"adds an admission", "adds a guard", "fixes a parameter", "", ""}, k)
+	if want == "" {
+		return out.Len() == 0
+	}
+	out.Len() == 1 && out[0].Message == "law S.Narrow "+want+" of ws/a/s.ergo:3 S.Wide: the wider law states it" && out[0].Line == 7 && out[0].Related.Len() == 1
+}
+
+// A hand-made killsets.json in the format scripts/mutants writes gives one
+// finding per member of a same group, at the test it names, and one hint
+// per subset pair; a file of another version is one finding.
+test KillSetsAreReadAsWritten {
+	let src = "test A {\n\tassert(1 == 1)\n}\nlaw B(x int) { x == x }\ntest C {\n\tassert(2 == 2)\n}\n"
+	let (inp, ws0) = rowsWorkspace([](string, string){("a/a.ergo", src)}, [](string, string){})
+	let mut ws = ws0
+	ws.Packages[0] = WorkspacePackage{..ws.Packages[0], KillSets: sampleKillSets}
+	let mut out = []Finding{}
+	CheckKillSets(inp, ws, TestsOf(inp, ws), SeverityWarning, &out)
+	assert slices.Equal(slices.Transform(out, func(f Finding) string { "\(f.File):\(f.Line) \(f.Severity) \(f.Message)" }), []string{
+		"ws/a/a.ergo:1 \(SeverityWarning) m/a:A kills the same mutants of ws/a/testdata/mutants.json as m/a:law:B",
+		"ws/a/a.ergo:4 \(SeverityWarning) m/a:law:B kills the same mutants of ws/a/testdata/mutants.json as m/a:A",
+		"ws/a/a.ergo:5 \(SeverityHint) m/a:C kills a strict subset of the mutants of ws/a/testdata/mutants.json that m/a:A kills",
+		"ws/a/testdata/killsets.json:1 \(SeverityHint) m/a:TestGo kills a strict subset of the mutants of ws/a/testdata/mutants.json that m/a:law:B kills",
+	})
+	let counts = DuplicateCountsOf(out, "duplicate-kill-set")
+	assert counts.Exact == 1 && counts.Similar == 2
+	ws.Packages[0] = WorkspacePackage{..ws.Packages[0], KillSets: `{"version": "killsets-v0", "tests": []}`}
+	let mut bad = []Finding{}
+	CheckKillSets(inp, ws, TestsOf(inp, ws), SeverityWarning, &bad)
+	assert bad.Len() == 1 && bad[0].File == "ws/a/testdata/killsets.json" && strings.Contains(bad[0].Message, "killsets-v1")
+}
+
+let sampleKillSets = `{
+  "about": "hand-made",
+  "version": "killsets-v1",
+  "tests": [
+    {"test": "m/a:A", "killed": ["r1", "r2"]},
+    {"test": "m/a:law:B", "killed": ["r1", "r2"], "passed": ["r3"]},
+    {"test": "m/a:C", "killed": ["r1"]},
+    {"test": "m/a:TestGo", "killed": ["r2"]}
+  ],
+  "unjudged": [{"name": "r4", "why": "not judged on the schemata tree"}],
+  "same": [["m/a:A", "m/a:law:B"]],
+  "subsets": [{"test": "m/a:C", "of": "m/a:A"}, {"test": "m/a:TestGo", "of": "m/a:law:B"}]
+}
+`
+
+// ergo fix deletes an exact copy in the package of another: in one file
+// the later copy goes, with its comment and an import only it used; over
+// two files the copy whose file declares what they test stays. Copies in
+// two packages, copies apart in their literals, and copies over two files
+// neither of which declares their subject stay, the last said why.
+test TableRowsFixDeletesTheExactCopy {
+	let lib = "func Twice(n int) int { n * 2 }\n"
+	let t1 = "test Doubles {\n\tassert(Twice(2) == 4)\n}\n"
+	let uses = "test Doubles {\n\tassert(Twice(strings.Count(\"aa\", \"a\")) == 4)\n}\n"
+	let t2 = "import strings\n\n// again\ntest DoublesAgain {\n\tassert(Twice(strings.Count(\"aa\", \"a\")) == 4)\n}\n\ntest Trims {\n\tassert(1 == 1)\n}\n"
+	let near = "import strings\n\ntest Rows {\n\tassert(Twice(strings.Count(\"aaa\", \"a\")) == 6)\n}\n"
+	let (inp, ws) = rowsWorkspace([](string, string){("a/twice.ergo", "import strings\n\n" + lib + uses), ("a/more.ergo", t2), ("a/near.ergo", near)}, [](string, string){("b/b.ergo", "import strings\n\n" + lib + uses)})
+	let groups = TableRowGroups(TestsOf(inp, ws))
+	let (edits, left) = PlanTableRowDeletes(inp, ws, groups)
+	assert left.Len() == 0
+	let more = ApplyFixes(inp.Units[0].Files[1].Src, slices.Transform(slices.Filter(edits, func(e Edit) bool { e.File == "ws/a/more.ergo" }), func(e Edit) Fix { e.Fix }))
+	assert more == "\ntest Trims {\n\tassert(1 == 1)\n}\n"
+	assert slices.All(edits, func(e Edit) bool { e.File == "ws/a/more.ergo" })
+	let (inp2, ws2) = rowsWorkspace([](string, string){("a/x.ergo", lib), ("a/y.ergo", t1), ("a/z.ergo", t1)}, [](string, string){})
+	let (edits2, left2) = PlanTableRowDeletes(inp2, ws2, TableRowGroups(TestsOf(inp2, ws2)))
+	assert edits2.Len() == 0 && left2.Len() == 1 && strings.HasPrefix(left2[0].Why, "the copies are not beside one declaration")
+}

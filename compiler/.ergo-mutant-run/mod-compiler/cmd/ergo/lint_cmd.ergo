@@ -1,0 +1,2454 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/types
+import compiler/cmd/ergo/stdroot
+import compiler/driver
+import compiler/evict
+import compiler/gen
+import compiler/lint
+import compiler/lint/copystore
+import compiler/syntax
+import exec
+import filepath
+import fs
+import fstest
+import io
+import json
+import option
+import slices
+import strconv
+import strings
+
+// LintOptions captures parsed command-line flags and targets for ergo lint.
+type LintOptions {
+	Paths         []string,
+	Presets       []string,
+	LintConfig    string,
+	LintConfigSet bool,
+	Rules         []string,
+	Gate          float64,
+	GateSet       bool,
+	Strict        bool,
+	Json          bool,
+	Fresh         bool,
+	Jobs          int,
+	StdDir        string,
+	Help          bool,
+	HelpAll       bool,
+	// SelfExe is the running ergo's executable, beside which an installed
+	// std sits (stdroot.Installed); "" when unknown.
+	SelfExe string,
+}
+
+type lintLoadOutcome {
+	Input       lint.Input,
+	Workspace   lint.Workspace,
+	CheckDiags  []CheckFinding,
+	AnyParseErr bool,
+	Parses      int,
+}
+
+type lintConfigFail {
+	Code    int,
+	Message string,
+}
+
+func parseLintGateValue(raw string) float64 fails FlagError {
+	let lower = strings.ToLower(strings.TrimSpace(raw))
+	if lower == "nan" || lower == "inf" || lower == "+inf" || lower == "-inf" {
+		return FlagError{Code: 2, Message: "ergo lint: --gate needs a precision from 0 to 1, not " + raw}
+	}
+	let p = strconv.ParseFloat(raw) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return FlagError{Code: 2, Message: "ergo lint: --gate needs a precision from 0 to 1, not " + raw}
+	}
+	if p != p || p < 0.0 || p > 1.0 {
+		return FlagError{Code: 2, Message: "ergo lint: --gate needs a precision from 0 to 1, not " + raw}
+	}
+	p
+}
+
+// ParseLintOptions parses flags and targets for ergo lint.
+func ParseLintOptions(args []string) LintOptions fails FlagError {
+	let u = try ParseUnifiedOptions("lint", args)
+	let mut gateVal = 0.0
+	if u.GateSet {
+		gateVal = try parseLintGateValue(u.Gate)
+	}
+	LintOptions{
+		Paths:         u.Paths,
+		Presets:       u.Presets,
+		LintConfig:    u.LintConfig,
+		LintConfigSet: u.LintConfigSet,
+		Rules:         u.Rules,
+		StdDir:        u.StdDir,
+		Gate:          gateVal,
+		GateSet:       u.GateSet,
+		Strict:        u.Strict,
+		Json:          u.Json,
+		Fresh:         u.Fresh,
+		Jobs:          u.Jobs,
+		Help:          u.Help,
+		HelpAll:       u.HelpAll,
+		SelfExe:       "",
+	}
+}
+
+// LintGatePasses reports whether every finding with published precision sits below threshold.
+func LintGatePasses(findings []lint.Finding, threshold float64) bool {
+	for f in findings {
+		if f.HasPrecision {
+			let prec = float64(f.Precision) / 100.0
+			if prec >= threshold {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// RunLint executes `ergo lint` across workspace packages using compiler/lint,
+// with the type check of the same paths over tooling's store (lintChecked).
+func RunLint(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if args.Len() > 0 && args[0] == "rules" {
+		return runLintRules(args[1:args.Len()], workDir)
+	}
+	let parsed = ParseLintOptions(args) catch {
+	case FlagError as fe:
+		io.Stderr.Eprintln(fe.Message)
+		return fe.Code
+	}
+	let opts = LintOptions{..parsed, SelfExe: tooling.Self.Exe}
+	if opts.Help || opts.HelpAll {
+		io.Stdout.Print(LintHelp())
+		return 0
+	}
+	for manifestPath in opts.Rules {
+		let absManifest = filepath.Clean(filepath.AbsFrom(workDir, manifestPath))
+		let _ = fs.Files.ReadFile(absManifest) catch {
+		case fs.NotFound:
+			io.Stderr.Eprintln("ergo lint: " + manifestPath + ": not found")
+			return 2
+		case fs.Denied:
+			io.Stderr.Eprintln("ergo lint: " + manifestPath + ": permission denied")
+			return 2
+		case fs.Failed as ff:
+			io.Stderr.Eprintln("ergo lint: " + manifestPath + ": " + ff.Reason)
+			return 2
+		}
+		io.Stderr.Eprintln("ergo lint: external rule packs from --rules (" + manifestPath + ") require the host pack runner")
+		return 2
+	}
+	let (conf, glossaries) = resolveLintConfiguration(workDir, opts.Paths, opts.LintConfig, opts.LintConfigSet, opts.Presets) catch {
+	case lintConfigFail as cf:
+		emitLintInvocationError(opts.Json, cf.Message)
+		return cf.Code
+	}
+	let wantWorkspace = lint.WorkspaceRulesOn(conf)
+	let copiesOnly = wantWorkspace && lint.ReadsOnlyCopies(conf)
+	let copies = if copiesOnly { copystore.Open(environ, tooling.Self.Exe, tooling.Self.UnderGoTest, "\(tooling.Self.Pid)", tooling.Self.Disk) } else { copystore.None() }
+	let loaded = lintChecked(opts, workDir, environ, glossaries, conf, wantWorkspace, copiesOnly, copies, tooling) catch {
+	case driver.DiscoverError as de:
+		emitLintInvocationError(opts.Json, de.Path+": "+de.Reason)
+		return 2
+	case driver.ParseError as pe:
+		emitLintInvocationError(opts.Json, driver.FormatParseError(pe))
+		return 1
+	case driver.CycleError as ce:
+		emitLintInvocationError(opts.Json, driver.FormatCycle(ce))
+		return 1
+	case fs.NotFound as nf:
+		emitLintInvocationError(opts.Json, nf.Path+": not found")
+		return 2
+	case fs.Denied as dn:
+		emitLintInvocationError(opts.Json, dn.Path+": permission denied")
+		return 2
+	case fs.Failed as ff:
+		emitLintInvocationError(opts.Json, ff.Path+": "+ff.Reason)
+		return 2
+	}
+	saySaid(evict.Drain(copies.Evict), opts.Json)
+	let ran = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
+	// A program rule may run when the program parsed and at least one unit
+	// typed: the rules read the typed units, and a unit the check refused
+	// carries Typed None, so no rule reads it. The run still says unchecked
+	// when the check found a diagnostic, so no reader is told an unchecked
+	// source passed.
+	let typedUnits = slices.Fold(loaded.Input.Units, 0, func(n int, u lint.UnitInput) int {
+		if option.IsSome(u.Typed) { n + 1 } else { n }
+	})
+	let programRan = !loaded.AnyParseErr && typedUnits > 0
+	let res0 = if loaded.CheckDiags.Len() > 0 { lint.Result{..ran, Checked: false} } else { ran }
+	let groups = if wantWorkspace { groupRatchets(workDir, opts.Paths, conf, res0) } else { ratchetHold{refusals: []string{}, held: []string{}, writes: []ratchetWrite{}} }
+	for line in groups.refusals {
+		io.Stderr.Eprintln(line)
+	}
+	let ratchetOk = groups.refusals.Len() == 0
+	let (res, ceilingOk, held) = holdCeilingsOn(workDir, opts.Paths, conf, res0, programRan, loaded.AnyParseErr, loaded.CheckDiags)
+	if !opts.Json {
+		for line in groups.held.Concat(held) {
+			io.Stdout.Println(line)
+		}
+	}
+	let policyOk = lint.PolicyPassed(res, opts.Strict) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk && ceilingOk
+	let gateOk = if opts.GateSet { LintGatePasses(res.Findings, opts.Gate) } else { true }
+	let passed = policyOk && gateOk
+	if opts.Json {
+		io.Stdout.Println(formatLintCommandJSON(res, opts.GateSet, opts.Gate, gateOk))
+	} else {
+		emitLintText(loaded.CheckDiags, res, opts.Strict, opts.GateSet, opts.Gate, gateOk)
+	}
+	if passed {
+		return 0
+	}
+	1
+}
+
+// lintChecked is lint's load of opts with the type check of the same
+// paths in it, so the result says checked only when the check ran and
+// found nothing. A configuration whose rules read the typed program
+// checks as it loads; any other first makes the pipeline's type-check
+// request (CheckAll, answered from tooling's store when its key is kept,
+// nothing written to the tree), whose working set ends before lint reads.
+func lintChecked(opts LintOptions, workDir string, environ []string, glossaries Map[string, string], conf lint.Configuration, wantWorkspace bool, copiesOnly bool, copies copystore.Store, tooling Tooling) lintLoadOutcome fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | io.Stderr {
+	if lint.NeedsProgram(conf) {
+		return try loadLintWorkspace(opts, workDir, environ, glossaries, true, wantWorkspace, copiesOnly, copies, Map[string, lintPackageRead]{})
+	}
+	let copts = CheckOptions{Paths: opts.Paths, Strict: false, Json: false, Fresh: opts.Fresh, Jobs: opts.Jobs, JobsSet: opts.Jobs > 0, Seed: 0, StdDir: opts.StdDir, SelfExe: opts.SelfExe, EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}
+	let run = CheckRun{..RunOf(copts, tooling, workDir, environ), Write: false, Select: Selection{Format: false, Lint: false, Types: true}}
+	// A cycle fails the run as lint's own load reports it, after that load
+	// kept the copies it read.
+	let rep = try typeCheckOf(copts, workDir, environ, run) catch {
+	case driver.CycleError as ce:
+		let _ = try loadLintWorkspace(opts, workDir, environ, glossaries, false, wantWorkspace, copiesOnly, copies, Map[string, lintPackageRead]{})
+		return ce
+	}
+	SaveCheckStore(run.Store)
+	let loaded = try loadLintWorkspace(opts, workDir, environ, glossaries, false, wantWorkspace, copiesOnly, copies, Map[string, lintPackageRead]{})
+	let mut ds = rep.Diagnostics
+	for d in loaded.CheckDiags {
+		if !slices.Contains(ds, d) {
+			ds = ds.Append(d)
+		}
+	}
+	lintLoadOutcome{..loaded, Input: lint.Input{..loaded.Input, Checked: rep.Checked && ds.Len() == 0}, CheckDiags: ds}
+}
+
+// Lint says checked only with the check's diagnostics of the same files in
+// its result: over a program with no error, an unknown name, a type
+// mismatch or a parse failure, under a configuration whose rules read only
+// copies or the typed program, lint's JSON says checked exactly when the
+// type check of the same paths finds nothing, a finding fails the run, and
+// lint's text names each finding the check names (the 2026-12-01 defect:
+// a copies-only lint said checked without type-checking).
+law LintSaysCheckedOnlyWithTheCheck(seed int) {
+	let s = (seed%1000 + 1000) % 1000
+	let bodies = []string{
+		"func Add(a int, b int) int { a + b }\n",
+		"func Use() int { missing }\n",
+		"func Bad(n int) string { n }\n",
+		"func Broken( int {\n",
+	}
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/p") catch { case fs.Denied | fs.Failed: }
+	mem.WriteFile("/ws/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	mem.WriteFile("/ws/p/p.ergo", bodies[s%bodies.Len()]) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	if (s/bodies.Len())%2 == 1 {
+		mem.WriteFile("/ws/ergo.lint.json", `{"version":1,"rules":{"no-comments":"warning"}}`) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	let quiet = io.NewRecorder()
+	let none = CheckReport{Checked: false, PolicyPassed: false, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []CheckFinding{}}
+	let checked = with context { fs.Files: mem, fs.Writes: mem, io.Stderr: quiet } {
+		executeCheck(CheckOptions{Paths: []string{}, Strict: false, Json: false, Fresh: false, Jobs: 1, JobsSet: true, Seed: 0, StdDir: "", SelfExe: "", EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}, "/ws", []string{}) catch {
+		case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			none
+		}
+	}
+	let clean = checked.Checked && checked.Diagnostics.Len() == 0
+	let asJSON = io.NewRecorder()
+	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: asJSON, io.Stderr: quiet } {
+		RunLint([]string{"--json"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert strings.Contains(asJSON.Text(), `"checked":true`) == clean
+	assert clean || code == 1
+	let text = io.NewRecorder()
+	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: text, io.Stderr: quiet } {
+		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	!slices.Any(checked.Diagnostics, func(d CheckFinding) bool { !strings.Contains(text.Text(), d.File+":"+strconv.Itoa(d.Line)+":"+strconv.Itoa(d.Column)+": error "+d.Code) })
+}
+
+func runLintRules(args []string, workDir string) int needs fs.Files | io.Stdout | io.Stderr {
+	let opts = ParseLintOptions(args) catch {
+	case FlagError as fe:
+		io.Stderr.Eprintln(fe.Message)
+		return fe.Code
+	}
+	if opts.Help || opts.HelpAll {
+		io.Stdout.Print(LintHelp())
+		return 0
+	}
+	if opts.Paths.Len() > 0 {
+		io.Stderr.Eprintln("ergo lint rules: unexpected argument " + opts.Paths[0])
+		return 2
+	}
+	if opts.Rules.Len() > 0 {
+		io.Stderr.Eprintln("ergo lint rules: external rule packs from --rules require the host pack runner")
+		return 2
+	}
+	let (conf, _) = resolveLintConfiguration(workDir, []string{}, opts.LintConfig, opts.LintConfigSet, opts.Presets) catch {
+	case lintConfigFail as cf:
+		io.Stderr.Eprintln("ergo lint rules: " + cf.Message)
+		return cf.Code
+	}
+	let statuses = lint.ConfigStatuses(conf)
+	let t = json.NewText()
+	t.BeginList(statuses.Len())
+	for st in statuses {
+		t.BeginObject(6)
+		t.Key("rule")
+		t.String(st.Rule)
+		t.Key("reach")
+		t.String(lint.ReachName(lint.ReachOf(st.Rule)))
+		t.Key("code")
+		t.String(st.Code)
+		t.Key("severity")
+		t.String(st.Severity)
+		t.Key("status")
+		t.String(st.Status)
+		t.Key("reason")
+		t.String(st.Reason)
+		t.EndObject()
+	}
+	t.EndList()
+	io.Stdout.Println(t.Written())
+	0
+}
+
+// RunLintExec is RunLint with the exec.Runner its metrics --diff needs to
+// read REV through git; every other lint run is RunLint unchanged.
+func RunLintExec(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	if args.Len() > 0 && args[0] == "metrics" {
+		return runLintMetrics(args[1:args.Len()], workDir, environ)
+	}
+	RunLint(args, workDir, environ, tooling)
+}
+
+// runLintMetrics executes `ergo lint metrics [PATH...] [--json] [--diff[=REV]]`:
+// the deterministic worst-first per-function complexity table over the
+// collectors in compiler/lint, with optional deltas against REV (HEAD
+// when --diff names none) read through `git show`.
+func runLintMetrics(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | io.Stdout | io.Stderr {
+	let mut asJSON = false
+	let mut diff = false
+	let mut rev = "HEAD"
+	let mut paths = []string{}
+	for a in args {
+		if a == "--json" {
+			asJSON = true
+		} else if a == "--diff" {
+			diff = true
+		} else if strings.HasPrefix(a, "--diff=") {
+			diff = true
+			let prefix = "--diff="
+			rev = a[prefix.Len():a.Len()]
+			if rev == "" {
+				rev = "HEAD"
+			}
+		} else if a == "--help" || a == "-h" || a == "help" {
+			io.Stdout.Print("usage: ergo lint metrics [PATH...] [--json] [--diff[=REV]]\n\nPrint the worst-first per-function complexity table (cognitive, npath, nesting, traversal, params, lines) for PATH (default .). --diff shows each metric's delta against REV (HEAD when omitted).\n")
+			return 0
+		} else if strings.HasPrefix(a, "--") {
+			io.Stderr.Eprintln("ergo lint metrics: unknown flag " + a)
+			return 2
+		} else {
+			paths = paths.Append(a)
+		}
+	}
+	if paths.Len() == 0 {
+		paths = []string{"."}
+	}
+	let mut files = []string{}
+	for pth in paths {
+		let abs = filepath.Clean(filepath.AbsFrom(workDir, pth))
+		let st = fs.Files.Stat(abs) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			io.Stderr.Eprintln("ergo lint metrics: " + pth + ": not found")
+			return 2
+		}
+		if st.Dir {
+			walkLintMetricsDir(abs, &files)
+		} else if driver.AdmitSourceFile(st.Name) {
+			files = files.Append(abs)
+		}
+	}
+	let mut rows = []lint.FuncMetrics{}
+	let mut oldRows = []lint.FuncMetrics{}
+	for f in files {
+		let src = fs.Files.ReadFile(f) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		let rel = lintMetricsRelPath(workDir, f)
+		let pkg = lintMetricsPackageOf(f)
+		for r in lint.CollectFuncMetricsFromSource(pkg, rel, src) {
+			rows = rows.Append(r)
+		}
+		if diff {
+			let oldSrc = lintMetricsGitShow(workDir, environ, rev, rel)
+			for r in lint.CollectFuncMetricsFromSource(pkg, rel, oldSrc) {
+				oldRows = oldRows.Append(r)
+			}
+		}
+	}
+	rows = lint.SortFuncMetrics(rows)
+	if diff {
+		let deltas = lint.DiffFuncMetrics(oldRows, rows)
+		if asJSON {
+			io.Stdout.Println(formatLintMetricsJSON(deltas, true))
+		} else {
+			io.Stdout.Print(formatLintMetricsTextDeltas(deltas))
+		}
+		return 0
+	}
+	if asJSON {
+		let deltas = lint.DiffFuncMetrics(rows, rows)
+		io.Stdout.Println(formatLintMetricsJSON(deltas, false))
+	} else {
+		io.Stdout.Print(formatLintMetricsText(rows))
+	}
+	0
+}
+
+func walkLintMetricsDir(dir string, out mut []string) needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
+	for name in entries {
+		let child = filepath.Join([]string{dir, name})
+		let st = fs.Files.Stat(child) catch { case fs.NotFound | fs.Denied | fs.Failed: continue }
+		if st.Dir {
+			if driver.AdmitFolder(name) {
+				walkLintMetricsDir(child, out)
+			}
+		} else if driver.AdmitSourceFile(name) {
+			*out = (*out).Append(child)
+		}
+	}
+}
+
+func lintMetricsRelPath(workDir string, abs string) string {
+	let rel = filepath.Rel(workDir, abs) catch { case filepath.NotRelative: return abs }
+	lint.CleanSlashPath(rel)
+}
+
+func lintMetricsPackageOf(abs string) string {
+	filepath.Base(filepath.Dir(abs))
+}
+
+func lintMetricsGitShow(workDir string, environ []string, rev string, rel string) string needs exec.Runner {
+	if rel == "" || strings.HasPrefix(rel, "../") || rel == ".." {
+		return ""
+	}
+	let cmd = exec.New("git", []string{"-C", workDir, "show", rev + ":./" + rel}).WithDir(workDir).WithEnvFrom(envListToMap(environ))
+	let res = exec.Runner.Run(cmd) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return ""
+	}
+	if res.Status != 0 {
+		return ""
+	}
+	res.Stdout
+}
+
+func lintMetricsSigned(v int64) string {
+	if v > 0 {
+		return "+" + strconv.FormatInt(v, 10)
+	}
+	strconv.FormatInt(v, 10)
+}
+
+func formatLintMetricsText(rows []lint.FuncMetrics) string {
+	let mut out = "cognitive npath nesting traversal params lines cyclomatic package func file:line\n"
+	for r in rows {
+		out += strconv.Itoa(r.Cognitive) + " " + strconv.FormatUint(r.Npath, 10) + " " + strconv.Itoa(r.Nesting) + " " + strconv.Itoa(r.Traversal) + " " + strconv.Itoa(r.Params) + " " + strconv.Itoa(r.Lines) + " " + strconv.Itoa(r.Cyclomatic) + " " + r.Package + " " + r.Func + " " + r.File + ":" + strconv.Itoa(r.Line) + "\n"
+	}
+	out
+}
+
+func formatLintMetricsTextDeltas(deltas []lint.FuncMetricsDelta) string {
+	let mut out = "cognitive npath nesting traversal params lines cyclomatic dcognitive dnpath dnesting dtraversal dparams dlines package func file:line\n"
+	for d in deltas {
+		let r = d.Row
+		out += strconv.Itoa(r.Cognitive) + " " + strconv.FormatUint(r.Npath, 10) + " " + strconv.Itoa(r.Nesting) + " " + strconv.Itoa(r.Traversal) + " " + strconv.Itoa(r.Params) + " " + strconv.Itoa(r.Lines) + " " + strconv.Itoa(r.Cyclomatic) + " " + lintMetricsSigned(int64(d.CognitiveDelta)) + " " + lintMetricsSigned(int64(d.NpathDelta)) + " " + lintMetricsSigned(int64(d.NestingDelta)) + " " + lintMetricsSigned(int64(d.TraversalDelta)) + " " + lintMetricsSigned(int64(d.ParamsDelta)) + " " + lintMetricsSigned(int64(d.LinesDelta)) + " " + r.Package + " " + r.Func + " " + r.File + ":" + strconv.Itoa(r.Line) + "\n"
+	}
+	out
+}
+
+func formatLintMetricsJSON(deltas []lint.FuncMetricsDelta, withDiff bool) string {
+	let t = json.NewText()
+	t.BeginList(deltas.Len())
+	for d in deltas {
+		let r = d.Row
+		t.BeginObject(if withDiff { 18 } else { 12 })
+		t.Key("package")
+		t.String(r.Package)
+		t.Key("func")
+		t.String(r.Func)
+		t.Key("file")
+		t.String(r.File)
+		t.Key("line")
+		t.Int(int64(r.Line))
+		t.Key("cognitive")
+		t.Int(int64(r.Cognitive))
+		t.Key("cyclomatic")
+		t.Int(int64(r.Cyclomatic))
+		t.Key("npath")
+		t.Number(strconv.FormatUint(r.Npath, 10))
+		t.Key("nesting")
+		t.Int(int64(r.Nesting))
+		t.Key("traversal")
+		t.Int(int64(r.Traversal))
+		t.Key("params")
+		t.Int(int64(r.Params))
+		t.Key("lines")
+		t.Int(int64(r.Lines))
+		t.Key("exits")
+		t.Int(int64(r.Exits))
+		if withDiff {
+			t.Key("cognitiveDelta")
+			t.Int(int64(d.CognitiveDelta))
+			t.Key("npathDelta")
+			t.Int(int64(d.NpathDelta))
+			t.Key("nestingDelta")
+			t.Int(int64(d.NestingDelta))
+			t.Key("traversalDelta")
+			t.Int(int64(d.TraversalDelta))
+			t.Key("paramsDelta")
+			t.Int(int64(d.ParamsDelta))
+			t.Key("linesDelta")
+			t.Int(int64(d.LinesDelta))
+		}
+		t.EndObject()
+	}
+	t.EndList()
+	t.Written()
+}
+
+func resolveLintConfiguration(
+	workDir string,
+	paths []string,
+	configFlag string,
+	configSet bool,
+	presets []string,
+) (lint.Configuration, Map[string, string]) fails lintConfigFail needs fs.Files {
+	let mut doc = lint.DefaultConfig()
+	if configSet {
+		let absPath = filepath.Clean(filepath.AbsFrom(workDir, configFlag))
+		let data = fs.Files.ReadFile(absPath) catch {
+		case fs.NotFound:
+			return lintConfigFail{Code: 2, Message: configFlag + ": not found"}
+		case fs.Denied:
+			return lintConfigFail{Code: 2, Message: configFlag + ": permission denied"}
+		case fs.Failed as ff:
+			return lintConfigFail{Code: 2, Message: configFlag + ": " + ff.Reason}
+		}
+		let parsed = lint.ParseConfig(data) catch {
+		case lint.BadConfig as bc:
+			return lintConfigFail{Code: 2, Message: configFlag + ": " + bc.Message}
+		}
+		doc = lint.Config{
+			Version: parsed.Version,
+			Packs:   parsed.Packs,
+			Extends: parsed.Extends,
+			Rules:   parsed.Rules,
+			Dir:     filepath.Dir(absPath),
+		}
+	} else {
+		let startDir = resolveConfigSearchDir(workDir, paths)
+		let cfgDirOpt = findConfigDir(startDir)
+		match cfgDirOpt {
+		case option.Some{cfgDir}:
+			let cfgPath = filepath.Join([]string{cfgDir, lint.ConfigFile})
+			if lintRegularFileExists(cfgPath) {
+				let data = fs.Files.ReadFile(cfgPath) catch {
+				case fs.NotFound:
+					""
+				case fs.Denied:
+					return lintConfigFail{Code: 2, Message: cfgPath + ": permission denied"}
+				case fs.Failed as ff:
+					return lintConfigFail{Code: 2, Message: cfgPath + ": " + ff.Reason}
+				}
+				if data != "" {
+					let parsed = lint.ParseConfig(data) catch {
+					case lint.BadConfig as bc:
+						return lintConfigFail{Code: 2, Message: cfgPath + ": " + bc.Message}
+					}
+					if parsed.Packs.Len() > 0 {
+						return lintConfigFail{Code: 2, Message: cfgPath + " selects rule packs, which require --lint-config"}
+					}
+					doc = lint.Config{
+						Version: parsed.Version,
+						Packs:   parsed.Packs,
+						Extends: parsed.Extends,
+						Rules:   parsed.Rules,
+						Dir:     cfgDir,
+					}
+				}
+			}
+		case option.None:
+		}
+	}
+	let glossaries = loadConfiguredGlossaries(doc) catch { case lintConfigFail as cf: return cf }
+	let conf = lint.Configure(doc, presets, glossaries) catch {
+	case lint.BadConfig as bc:
+		return lintConfigFail{Code: 2, Message: lint.ConfigFile + ": " + bc.Message}
+	}
+	(enableCeilings(workDir, paths, conf), glossaries)
+}
+
+// ratchetDir is the directory a run's ratchets sit in: the directory of
+// the lint configuration the run reads, else workDir.
+func ratchetDir(workDir string, paths []string) string needs fs.Files {
+	match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
+	case option.Some{d}:
+		d
+	case option.None:
+		filepath.Clean(workDir)
+	}
+}
+
+// enableCeilings is conf with each ceiling rule a ratchet file in
+// ratchetDir names turned on: a default-off rule is counted and held at
+// its ratchet rather than skipped, the ratchet file being the request
+// for its count.
+func enableCeilings(workDir string, paths []string, conf lint.Configuration) lint.Configuration needs fs.Files {
+	let dir = ratchetDir(workDir, paths)
+	let mut severities = conf.Severities
+	for rule in ceilingRules {
+		match lint.RuleIndex(rule) {
+		case option.Some{idx}:
+			if severities[idx] != lint.SeverityOff || !ceilingRatchetAt(dir, rule) {
+				continue
+			}
+			let (meta, ok) = lint.RuleByName(rule)
+			severities[idx] = if ok && meta.Default != lint.SeverityOff { meta.Default } else { lint.SeverityWarning }
+		case option.None:
+		}
+	}
+	lint.Configuration{..conf, Severities: severities}
+}
+
+// ceilingRatchetAt reports whether dir holds rule's ceiling ratchet. A
+// file this run cannot read still turns the rule on, so holdCeilings
+// reports the refusal.
+func ceilingRatchetAt(dir string, rule string) bool needs fs.Files {
+	let _ = fs.Files.ReadFile(filepath.Join([]string{dir, RatchetFileOf(rule)})) catch {
+	case fs.NotFound:
+		return false
+	case fs.Denied | fs.Failed:
+		return true
+	}
+	true
+}
+
+func resolveConfigSearchDir(workDir string, paths []string) string needs fs.Files {
+	let mut base = filepath.Clean(workDir)
+	if paths.Len() > 0 {
+		let first = paths[0]
+		if first != "" && first != "..." && first != "./..." && !strings.HasSuffix(first, "/...") {
+			let cand = filepath.Clean(filepath.AbsFrom(workDir, first))
+			let info = fs.Files.Stat(cand) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
+			}
+			if info.Dir {
+				base = cand
+			} else if info.Name != "" {
+				base = filepath.Dir(cand)
+			}
+		} else if strings.HasSuffix(first, "/...") {
+			base = filepath.Clean(filepath.AbsFrom(workDir, strings.TrimSuffix(first, "/...")))
+		}
+	}
+	base
+}
+
+func findConfigDir(startDir string) option.Option[string] needs fs.Files {
+	match driver.FindModuleDir(startDir) {
+	case option.Some{modDir}:
+		return option.Some[string]{modDir}
+	case option.None:
+	}
+	match driver.FindWorkRoot(startDir) {
+	case option.Some{workRoot}:
+		return option.Some[string]{workRoot}
+	case option.None:
+	}
+	if lintRegularFileExists(filepath.Join([]string{startDir, lint.ConfigFile})) {
+		return option.Some[string]{startDir}
+	}
+	option.None
+}
+
+func lintRegularFileExists(path string) bool needs fs.Files {
+	let info = fs.Files.Stat(path) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	!info.Dir && info.Name != ""
+}
+
+func loadConfiguredGlossaries(doc lint.Config) Map[string, string] fails lintConfigFail needs fs.Files {
+	let mut glossaries = Map[string, string]{}
+	match doc.Rules.Get("banned-words") {
+	case option.Some{s}:
+		if s.HasOptions {
+			match s.Options {
+			case lint.JObj as obj:
+				for m in obj.Members {
+					if m.Key == "glossary" {
+						match m.Value {
+						case lint.JStr as gv:
+							if gv.V != "" {
+								let gPath = if strings.HasPrefix(gv.V, "/") || doc.Dir == "" {
+									gv.V
+								} else {
+									lint.CleanSlashPath(doc.Dir + "/" + gv.V)
+								}
+								let gTxt = fs.Files.ReadFile(gPath) catch {
+								case fs.NotFound:
+									return lintConfigFail{Code: 2, Message: "glossary " + gPath + ": not found"}
+								case fs.Denied:
+									return lintConfigFail{Code: 2, Message: "glossary " + gPath + ": permission denied"}
+								case fs.Failed as ff:
+									return lintConfigFail{Code: 2, Message: "glossary " + gPath + ": " + ff.Reason}
+								}
+								glossaries = glossaries.Put(gPath, gTxt)
+							}
+						case _:
+						}
+					}
+				}
+			case _:
+			}
+		}
+	case option.None:
+	}
+	glossaries
+}
+
+func loadLintWorkspace(
+	opts LintOptions,
+	workDir string,
+	environ []string,
+	glossaries Map[string, string],
+	needsProgram bool,
+	wantWorkspace bool,
+	copiesOnly bool,
+	copies copystore.Store,
+	done Map[string, lintPackageRead],
+) lintLoadOutcome fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+	let store = if wantWorkspace { try driver.DiscoverAcross(workDir, opts.Paths) } else { try driver.Discover(workDir, opts.Paths) }
+	let mut ids = []uint32{}
+	for u in 0..int(store.PkgCount) {
+		ids = ids.Append(uint32(u))
+	}
+	let memo = if copiesOnly { copystore.Load(copies, store.Root) } else { copystore.NoMemo() }
+	let mut kept = copystore.Begin(memo)
+	let mut reads = []lintPackageRead{}
+	for u in ids {
+		let none option.Option[copystore.Entry] = option.None
+		let (r, entry) = match done.Get(driver.PackageDir(store, u)) {
+		case option.Some{d}:
+			(d, none)
+		case option.None:
+			try readLintPackage(store, u, workDir, copiesOnly, copies, memo, opts.Fresh)
+		}
+		match entry {
+		case option.Some{e}:
+			copystore.Put(&kept, e)
+		case option.None:
+		}
+		reads = reads.Append(r)
+	}
+	// Read immutably from here: a closure handed an element of a let mut
+	// copies it, its trees with it.
+	let read = reads
+	let graph = driver.BuildCSRFromEdges(store.PkgPaths, slices.Transform(read, func(r lintPackageRead) []uint32 { r.Deps }))
+	let sched = try driver.ScheduleWaves(graph)
+	let stdDir = stdroot.Find(opts.StdDir, envListToMap(environ), opts.SelfExe, store.Root, workDir)
+
+	let mut modDirs = Map[string, string]{}
+	for mi in 0..int(store.ModCount) {
+		let mName = store.ModNames[mi]
+		if mName != "" {
+			modDirs = modDirs.Put(mName, store.ModDirs[mi])
+		}
+	}
+
+	let mut bootUnits = []load.Unit{}
+	let mut bootSrcs = [][]string{}
+	let mut userSet = Map[string, bool]{}
+	for uid in sched.Order {
+		userSet = userSet.Put(driver.PackagePath(store, uid), true)
+	}
+	if needsProgram && stdDir != "" {
+		for bPath in []string{"collections", "option", "core", "prelude"} {
+			if userSet.Get(bPath) != option.None {
+				continue
+			}
+			match modcheck.BootstrapUnit(stdDir, bPath) {
+			case option.Some{bu}:
+				bootUnits = bootUnits.Append(bu)
+				bootSrcs = bootSrcs.Append([]string{})
+			case option.None:
+			}
+		}
+	}
+	let bootstrapCount = bootUnits.Len()
+	let (boot, pext, pforeign) = modcheck.Bootstrapped(bootUnits, if opts.Jobs > 0 { opts.Jobs } else { 1 })
+
+	// Each package's trees reach the program and the lint input without a
+	// copy: built by a Transform and a function, not appended to a let
+	// mut, where each append copied every tree (types.md, Bindings 2): the
+	// root's run held the trees five times over.
+	let built = slices.Transform(sched.Order, func(uid uint32) lintPackageBuilt { buildLintPackage(store, uid, workDir, read[int(uid)]) })
+	let mut anyParseErr = false
+	let mut checkDiags = []CheckFinding{}
+	for b in built {
+		for d in b.parseDiags {
+			anyParseErr = true
+			checkDiags = checkDiags.Append(d)
+		}
+	}
+	let userUnits = if !needsProgram {
+		[]load.Unit{}
+	} else {
+		slices.Transform(built, func(b lintPackageBuilt) load.Unit {
+			load.Unit{
+				Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: b.name, PkgPath: b.path},
+				Files: b.binds,
+				Paths: b.filePaths,
+				Path:  b.path,
+				Dir:   b.dir,
+			}
+		})
+	}
+	let checkedUnits = slices.Concat(boot, userUnits)
+	let allSrcs = slices.Concat(bootSrcs, if needsProgram { slices.Transform(built, func(b lintPackageBuilt) []string { b.srcs }) } else { [][]string{} })
+	let pkgModules = slices.Transform(built, func(b lintPackageBuilt) string { b.module })
+	let pkgHasEntry = slices.Transform(built, func(b lintPackageBuilt) bool { b.hasEntry })
+	let pkgDisp = slices.Transform(built, func(b lintPackageBuilt) []string { b.disps })
+
+	let nUser = sched.Order.Len()
+	let typesProgram = needsProgram && !anyParseErr && nUser > 0
+	// The units the program loads: the checked ones, then the packages
+	// outside them they import.
+	let outside = if typesProgram { load.OutsideUnits(checkedUnits, stdDir) } else { []load.Unit{} }
+	let units = slices.Concat(checkedUnits, outside)
+	let typedOf = if !typesProgram {
+		slices.Repeat([]option.Option[load.Typed]{option.None}, nUser)
+	} else {
+		let checkedEnd = bootstrapCount + nUser
+		let mut known = Map[string, bool]{}
+		for i in 0..units.Len() {
+			known = known.Put(units[i].Path, true)
+		}
+		let threads = if opts.Jobs > 0 { opts.Jobs } else { 1 }
+		let prog = load.LoadAll(units, []types.Iface{}, threads)
+		let mut deps = Map[string, Map[string, bool]]{}
+		for e in prog.Loaded {
+			let r = diag.Resources(e.S, e.K, deps)
+			deps = deps.Put(e.Path, r)
+		}
+		// Each checked unit typed once, for its check and its rules, the
+		// packages below the imports shared (lint.TypedOnce).
+		let mut typedByUnit = slices.Repeat([]int{-1}, units.Len())
+		let mut at = []int{}
+		for li, uIdx in prog.Units {
+			if uIdx < bootstrapCount || uIdx >= checkedEnd {
+				continue
+			}
+			typedByUnit[uIdx] = at.Len()
+			at = at.Append(li)
+		}
+		let typings = lint.TypedOnce(prog, at)
+		let mut refused = slices.Repeat([]bool{false}, units.Len())
+		for k, li in at {
+			let uIdx = prog.Units[li]
+			let typed = typings.Typed[k]
+			let mut miss = []string{}
+			for imp in bind.Imports(typed.K.Files) {
+				if known.Get(imp) == option.None {
+					miss = miss.Append(imp)
+				}
+			}
+			// The unit was bound without its inline derives expanded:
+			// a name a derive generates reads as unknown (S104) and the
+			// binding it would reach as unread (S110), findings ergo
+			// check, which expands them, makes. Those two codes are not
+			// this check's here; every other diagnostic is.
+			let unexpandedDerive = modcheck.HasInlineDerive(units[uIdx].Files)
+			let ds = modcheck.Diags(typed, modcheck.Unexpanded(units[uIdx], allSrcs[uIdx]), miss, deps)
+			let mut lines = []syntax.Lines{}
+			for s in allSrcs[uIdx] {
+				lines = lines.Append(syntax.LinesOf(s))
+			}
+			for g in ds {
+				if unexpandedDerive && (g.Code == "S104" || g.Code == "S110") {
+					continue
+				}
+				let fIdx = g.File
+				let disp = if fIdx < typed.K.Files.Len() { typed.K.Files[fIdx].Name } else { units[uIdx].Path }
+				let pos = if fIdx < lines.Len() { syntax.PositionOf(lines[fIdx], g.Offset) } else { syntax.Position{Line: 1, Column: 1} }
+				refused[uIdx] = true
+				checkDiags = checkDiags.Append(CheckFinding{
+					Code:    g.Code,
+					File:    disp,
+					Line:    pos.Line,
+					Column:  pos.Column,
+					Message: g.Message,
+				})
+			}
+		}
+		let typedAt = typedByUnit
+		let checked = slices.Transform(refused, func(r bool) bool { !r })
+		slices.Transform(lintIndices(nUser), func(pi int) option.Option[load.Typed] {
+			let ui = bootstrapCount + pi
+			if typedAt[ui] >= 0 && checked[ui] { option.Some[load.Typed]{typings.Typed[typedAt[ui]]} } else { option.None }
+		})
+	}
+	let unitInputs = lintUnitInputs(built, typedOf)
+
+	let _ = environ
+	let ws = if wantWorkspace {
+		let mut std = Map[string, bool]{}
+		if stdDir != "" {
+			stdPackages(stdDir, "", &std)
+		}
+		let imports = slices.Transform(built, func(b lintPackageBuilt) []string {
+			match read[int(b.uid)].Copies {
+			case option.Some{c}:
+				c.Imports
+			case option.None:
+				bind.Imports(b.binds)
+			}
+		})
+		let imported = try importedStd(stdDir, imports, userSet, std, copies, memo, opts.Fresh, &kept)
+		let w = lintWorkspaceOf(store, graph, sched.Order, pkgModules, pkgHasEntry, pkgDisp, slices.Transform(sched.Order, func(uid uint32) option.Option[lint.PackageCopies] { read[int(uid)].Copies }), std)
+		lint.Workspace{..w, Imported: imported}
+	} else {
+		lint.Workspace{Packages: []lint.WorkspacePackage{}, Std: Map[string, bool]{}, Imported: []lint.ImportedPackage{}}
+	}
+	copystore.Finish(kept)
+	lintLoadOutcome{
+		Workspace: ws,
+		Input:     lint.Input{
+			// Checked says the program loaded, so the program rules read
+			// the units whose check found nothing; a unit the checker
+			// refused keeps Typed None and no rule reads it.
+			Checked:    !anyParseErr,
+			Closed:     true,
+			ModuleDirs: modDirs,
+			Glossaries: glossaries,
+			Units:      unitInputs,
+		},
+		CheckDiags:  checkDiags,
+		AnyParseErr: anyParseErr,
+		Parses:      slices.Fold(read, 0, func(n int, r lintPackageRead) int { n + r.Parses }),
+	}
+}
+
+// lintPackageBuilt is package uid as a lint run reads it, built from
+// its lintPackageRead (buildLintPackage): its files named for the binder
+// and for the rules, the trees shared between them, and its parse
+// failures.
+type lintPackageBuilt {
+	uid        uint32,
+	module     string,
+	path       string,
+	dir        string,
+	name       string,
+	filePaths  []string,
+	srcs       []string,
+	disps      []string,
+	hasEntry   bool,
+	binds      []bind.File,
+	files      []lint.FileInput,
+	parseDiags []CheckFinding,
+}
+
+func buildLintPackage(store driver.PkgStore, uid uint32, workDir string, rd lintPackageRead) lintPackageBuilt {
+	let pkgPath = driver.PackagePath(store, uid)
+	let modID = store.PkgModID[int(uid)]
+	let modName = if modID != driver.NoIndex() { store.ModNames[int(modID)] } else { "" }
+	let modDir = if modID != driver.NoIndex() { store.ModDirs[int(modID)] } else { "" }
+	let filePaths = driver.PackageFiles(store, uid)
+	let mut rels = []string{}
+	let mut disps = []string{}
+	let mut hasEntry = false
+	let mut parseDiags = []CheckFinding{}
+	for fi, fp in filePaths {
+		let rel = lintFileRelPath(workDir, modDir, fp)
+		if lint.IsEntryFile(rel) || filePaths.Len() == 1 && modName == "" {
+			hasEntry = true
+		}
+		let disp = modcheck.DisplayPath(workDir, fp)
+		let parsed = rd.Parsed[fi]
+		if parsed.Failed {
+			parseDiags = parseDiags.Append(CheckFinding{
+				Code:    parsed.Code,
+				File:    disp,
+				Line:    parsed.Line,
+				Column:  parsed.Column,
+				Message: parsed.Message,
+			})
+		}
+		rels = rels.Append(rel)
+		disps = disps.Append(disp)
+	}
+	lintPackageBuilt{
+		uid:        uid,
+		module:     modName,
+		path:       pkgPath,
+		dir:        driver.PackageDir(store, uid),
+		name:       modcheck.PkgName(pkgPath),
+		filePaths:  filePaths,
+		srcs:       rd.Srcs,
+		disps:      disps,
+		hasEntry:   hasEntry,
+		binds:      lintBindFiles(disps, rd.Parsed),
+		files:      lintFileInputs(rels, rd.Srcs, rd.Parsed),
+		parseDiags: parseDiags,
+	}
+}
+
+// lintBindFiles is the trees parsed, each named by names.
+func lintBindFiles(names []string, parsed []syntax.Parsed) []bind.File {
+	slices.Transform(lintIndices(parsed.Len()), func(i int) bind.File { bind.File{Name: names[i], Parsed: parsed[i]} })
+}
+
+// lintFileInputs is the files of texts srcs and trees parsed, at rels.
+func lintFileInputs(rels []string, srcs []string, parsed []syntax.Parsed) []lint.FileInput {
+	slices.Transform(lintIndices(parsed.Len()), func(i int) lint.FileInput { lint.FileInput{Rel: rels[i], Src: srcs[i], Parsed: parsed[i]} })
+}
+
+// lintUnitInputs is the lint input of each package built, typed[i] the
+// typed program of built[i].
+func lintUnitInputs(built []lintPackageBuilt, typed []option.Option[load.Typed]) []lint.UnitInput {
+	slices.Transform(lintIndices(built.Len()), func(i int) lint.UnitInput {
+		lint.UnitInput{
+			Module:     built[i].module,
+			Path:       built[i].path,
+			Dir:        built[i].dir,
+			Name:       built[i].name,
+			Dependency: false,
+			HasEntry:   built[i].hasEntry,
+			Files:      built[i].files,
+			BindFiles:  built[i].binds,
+			Typed:      typed[i],
+		}
+	})
+}
+
+func lintIndices(n int) []int {
+	let mut out = slices.WithCapacity[int](n)
+	for i in 0..n {
+		out = out.Append(i)
+	}
+	out
+}
+
+// lintPackageRead is one package as the loader read it: its files' text
+// and trees, the packages it imports and, for a run that reads only
+// copies, its Copies, each tree dropped that lint.KeepsTree does not keep.
+type lintPackageRead { Srcs []string, Parsed []syntax.Parsed, Deps []uint32, Copies option.Option[lint.PackageCopies], Parses int }
+
+func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly bool, copies copystore.Store, memo copystore.Memo, fresh bool) (lintPackageRead, option.Option[copystore.Entry]) fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let paths = driver.PackageFiles(store, u)
+	let srcs = try slices.Transform(paths, func(fp string) string fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files { try fs.Files.ReadFile(fp) })
+	if !copiesOnly {
+		let parsed = slices.Transform(srcs, syntax.Parse)
+		let files = slices.Transform(parsed, func(p syntax.Parsed) bind.File { bind.File{Name: "", Parsed: p} })
+		let deps = slices.FilterMap(bind.Imports(files), func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) })
+		return (lintPackageRead{Srcs: srcs, Parsed: parsed, Deps: deps, Copies: option.None, Parses: srcs.Len()}, option.None)
+	}
+	let modID = store.PkgModID[int(u)]
+	let modDir = if modID != driver.NoIndex() { store.ModDirs[int(modID)] } else { "" }
+	let mut sources = []copystore.Source{}
+	for i, fp in paths {
+		sources = sources.Append(copystore.Source{Rel: lintFileRelPath(workDir, modDir, fp), Name: modcheck.DisplayPath(workDir, fp), Src: srcs[i]})
+	}
+	let read = copystore.Read(copies, memo, driver.PackageDir(store, u), sources, fresh)
+	let deps = slices.FilterMap(read.Copies.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) })
+	(lintPackageRead{Srcs: srcs, Parsed: read.Parsed, Deps: deps, Copies: option.Some{read.Copies}, Parses: read.Parses}, option.Some{read.Entry})
+}
+
+// lintPackageOf is package u of store as the loader reads it, from texts
+// srcs and binds, the files' trees named as lint names them (a caller that
+// already parsed them, binds[i] the tree of srcs[i]): its imports and, for
+// a run that reads only copies, its PackageCopies (whose entry, under
+// copies' key of the files, the store keeps), each tree dropped that
+// lint.KeepsTree does not keep (copystore.Computed, as a miss of
+// copystore.Read computes it).
+func lintPackageOf(store driver.PkgStore, u uint32, workDir string, copiesOnly bool, copies copystore.Store, srcs []string, binds []bind.File) (lintPackageRead, option.Option[copystore.Entry]) {
+	if !copiesOnly {
+		let deps = slices.FilterMap(bind.Imports(binds), func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) })
+		return (lintPackageRead{Srcs: srcs, Parsed: slices.Transform(binds, func(b bind.File) syntax.Parsed { b.Parsed }), Deps: deps, Copies: option.None, Parses: 0}, option.None)
+	}
+	let sources = lintSourcesOf(store, u, workDir, srcs)
+	let pkg = driver.PackageDir(store, u)
+	let (p, kept) = copystore.Computed(pkg, sources, binds)
+	let key = if copies.Dir == "" { "" } else { copystore.Key(copies, sources) }
+	(lintPackageRead{
+		Srcs:   srcs,
+		Parsed: kept,
+		Deps:   slices.FilterMap(p.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) }),
+		Copies: option.Some[lint.PackageCopies]{p},
+		Parses: 0,
+	}, option.Some{copystore.Entry{Pkg: pkg, Key: key, Text: "", Copies: option.Some[lint.PackageCopies]{p}}})
+}
+
+// lintSourcesOf is package u's files with texts srcs, named as lint and
+// the command line name them.
+func lintSourcesOf(store driver.PkgStore, u uint32, workDir string, srcs []string) []copystore.Source {
+	let modID = store.PkgModID[int(u)]
+	let modDir = if modID != driver.NoIndex() { store.ModDirs[int(modID)] } else { "" }
+	let mut sources = []copystore.Source{}
+	for i, fp in driver.PackageFiles(store, u) {
+		sources = sources.Append(copystore.Source{Rel: lintFileRelPath(workDir, modDir, fp), Name: modcheck.DisplayPath(workDir, fp), Src: srcs[i]})
+	}
+	sources
+}
+
+// copiesHeld reports whether memo holds package u's entry under copies'
+// key of sources: a run that reads only copies then parses none of them
+// for lint (copystore.Read).
+func copiesHeld(copies copystore.Store, memo copystore.Memo, pkg string, sources []copystore.Source) bool {
+	if copies.Dir == "" {
+		return false
+	}
+	let key = copystore.Key(copies, sources)
+	slices.Any(memo.Entries, func(e copystore.Entry) bool { e.Pkg == pkg && e.Key == key })
+}
+
+// lintWorkspaceOf is the Workspace of the linted packages, in the order of
+// the run's units: each package's module, path, folder, whether its
+// generator's marker holds, whether it is an entry, the linted packages it
+// imports and its files as the command line names them; and std's
+// package paths.
+func lintWorkspaceOf(
+	store driver.PkgStore,
+	graph driver.CSRGraph,
+	order []uint32,
+	modules []string,
+	entries []bool,
+	files [][]string,
+	copies []option.Option[lint.PackageCopies],
+	std Map[string, bool],
+) lint.Workspace needs fs.Files {
+	let mut at = Map[uint32, int]{}
+	for pi, uid in order {
+		at[uid] = pi
+	}
+	let mut pkgs = []lint.WorkspacePackage{}
+	for pi, uid in order {
+		let mut imports = []int{}
+		for k in int(graph.Head[int(uid)])..int(graph.Head[int(uid)+1]) {
+			match at.Get(graph.Edges[k]) {
+			case option.Some{q}:
+				imports = imports.Append(q)
+			case option.None:
+			}
+		}
+		let dir = driver.PackageDir(store, uid)
+		pkgs = pkgs.Append(lint.WorkspacePackage{
+			Unit:      pi,
+			Module:    modules[pi],
+			Path:      driver.PackagePath(store, uid),
+			Dir:       dir,
+			Generated: gen.CheckMarkerDir(dir),
+			Entry:     entries[pi],
+			Imports:   imports,
+			Files:     files[pi],
+			KillSets:  killSetsOf(dir),
+			Copies:    copies[pi],
+		})
+	}
+	lint.Workspace{Packages: pkgs, Std: std, Imported: []lint.ImportedPackage{}}
+}
+
+// stdPackages adds the package path of each folder under dir that holds
+// sources, prefix being dir's own path.
+func stdPackages(dir string, prefix string, out mut Map[string, bool]) needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
+	if prefix != "" && driver.HasErgoFiles(dir) {
+		(*out)[prefix] = true
+	}
+	for name in entries {
+		if !driver.AdmitFolder(name) {
+			continue
+		}
+		let child = filepath.Join([]string{dir, name})
+		let st = fs.Files.Stat(child) catch { case fs.NotFound | fs.Denied | fs.Failed: continue }
+		if st.Dir {
+			stdPackages(child, if prefix == "" { name } else { prefix + "/" + name }, out)
+		}
+	}
+}
+
+// RatchetFileOf is the file beside the lint configuration that records a
+// workspace-reach rule's groups, per set of linted paths: its group
+// lines, and a "PATHS group" line for a key that holds none; the record
+// only falls.
+func RatchetFileOf(rule string) string { rule + ".ratchet" }
+
+// killSetsOf is the text of dir's testdata/killsets.json, "" when there
+// is none.
+func killSetsOf(dir string) string needs fs.Files {
+	fs.Files.ReadFile(filepath.Join([]string{dir, "testdata", "killsets.json"})) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+}
+
+type ratchetWrite { file string, text string }
+
+type ratchetHold { refusals []string, held []string, writes []ratchetWrite }
+
+// groupRatchets holds the groups of res of each workspace-reach rule conf
+// enables to its ratchet and writes nothing: a group the record does not
+// name is a refusal, each such group named by its sites and destination;
+// a fall, or the first record of a run that names no path (the whole
+// workspace), is a write ergo fix makes and a line ergo lint prints. A run
+// over the paths of no record records nothing. A record in the old form,
+// a count line, is refused and its group lines are the write ergo fix
+// makes, so one merge that carries the form back fails and migrates.
+func groupRatchets(workDir string, paths []string, conf lint.Configuration, res lint.Result) ratchetHold needs fs.Files {
+	let dir = ratchetDir(workDir, paths)
+	let key = strings.Join(slices.Sort(slices.Transform(if paths.Len() == 0 { []string{"."} } else { paths }, func(p string) string { lint.CleanSlashPath(p) })), ",")
+	let mut hold = ratchetHold{refusals: []string{}, held: []string{}, writes: []ratchetWrite{}}
+	for rule in lint.WorkspaceReachRules {
+		if lint.RuleSeverity(conf, rule) == lint.SeverityOff || slices.Contains(ceilingRules, rule) {
+			continue
+		}
+		let file = filepath.Join([]string{dir, RatchetFileOf(rule)})
+		let text = fs.Files.ReadFile(file) catch {
+		case fs.NotFound:
+			""
+		case fs.Denied | fs.Failed:
+			hold.refusals = hold.refusals.Append("ergo lint: " + file + ": cannot read the " + rule + " ratchet")
+			continue
+		}
+		let (was, oldForm) = lint.ParseRatchet(file, text)
+		if oldForm.Len() > 0 {
+			for said in oldForm {
+				hold.refusals = hold.refusals.Append("ergo lint: " + said)
+			}
+			let migrated = lint.FormatRatchet(was)
+			if migrated != text {
+				hold.writes = hold.writes.Append(ratchetWrite{file: file, text: migrated})
+			}
+			continue
+		}
+		if paths.Len() > 0 && was.Groups.Get(key) == option.None {
+			continue
+		}
+		let now = lint.RatchetGroupsOf(res.Findings, rule)
+		let counts = lint.CountsOfGroups(now)
+		let (after, arrived) = lint.Ratcheted(was, key, now)
+		if arrived.Len() > 0 {
+			hold.refusals = hold.refusals.Append("ergo lint: " + rule + " groups rose above " + file + " for " + key + ": exact " + strconv.Itoa(counts.Exact) + ", similar " + strconv.Itoa(counts.Similar) + "; arrived:")
+			for g in arrived {
+				hold.refusals = hold.refusals.Append("  " + (if g.Similar { "similar" } else { "exact" }) + ": " + g.Sites + "; " + g.Dest)
+			}
+			continue
+		}
+		let written = lint.FormatRatchet(after)
+		if written != text {
+			hold.writes = hold.writes.Append(ratchetWrite{file: file, text: written})
+			let nowText = "exact " + strconv.Itoa(counts.Exact) + ", similar " + strconv.Itoa(counts.Similar)
+			hold.held = hold.held.Append(match was.Groups.Get(key) {
+			case option.Some{named}:
+				let exact = slices.Filter(named, func(id string) bool { strings.HasPrefix(id, "exact ") }).Len()
+				rule + ": " + nowText + " under the ratchet's exact " + strconv.Itoa(exact) + ", similar " + strconv.Itoa(named.Len()-exact) + " (" + file + ", " + key + "); ergo fix records it"
+			case option.None:
+				rule + ": " + nowText + ", which " + file + " does not record for " + key + "; ergo fix records it"
+			})
+		}
+	}
+	hold
+}
+
+// importedStd is the packages every program sees (the prelude, core,
+// option and collections) and the std packages the linted packages
+// import (imports, in the run's order), outside them, as a record-literal
+// rule reads them: from the store's entry of each when its files are
+// unchanged, else from their trees, each entry kept for the next run;
+// none without a std folder.
+func importedStd(
+	stdDir string,
+	imports [][]string,
+	user Map[string, bool],
+	std Map[string, bool],
+	copies copystore.Store,
+	memo copystore.Memo,
+	fresh bool,
+	kept mut copystore.Writer,
+) []lint.ImportedPackage fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+	if stdDir == "" {
+		return []lint.ImportedPackage{}
+	}
+	let mut paths = []string{"collections", "option", "core", "prelude"}
+	let mut seen = Map[string, bool]{"collections": true, "option": true, "core": true, "prelude": true}
+	for list in imports {
+		for p in list {
+			if seen.Get(p) == option.None && user.Get(p) == option.None && std.Get(p) != option.None {
+				seen[p] = true
+				paths = paths.Append(p)
+			}
+		}
+	}
+	let mut out = []lint.ImportedPackage{}
+	for p in paths {
+		let dir = if p == "prelude" { stdDir } else { filepath.Join([]string{stdDir, p}) }
+		let names = if p == "prelude" {
+			[]string{"builtin.ergo", "prelude.ergo"}
+		} else {
+			let entries = fs.Files.ReadDir(dir) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				continue
+			}
+			slices.Sort(slices.Filter(entries, driver.AdmitSourceFile))
+		}
+		if names.Len() == 0 {
+			continue
+		}
+		let mut files = []copystore.Source{}
+		for name in names {
+			let src = try fs.Files.ReadFile(filepath.Join([]string{dir, name}))
+			files = files.Append(copystore.Source{Rel: name, Name: name, Src: src})
+		}
+		let read = copystore.Read(copies, memo, copystore.StdPkg(p), files, fresh)
+		copystore.Put(kept, read.Entry)
+		out = out.Append(lint.ImportedPackage{Path: p, Facts: read.Copies.Records})
+	}
+	out
+}
+
+// ceilingRules are the rules a ratchet file beside the lint configuration
+// may hold. A file whose one line is "ceiling N" holds the rule's count:
+// while its sites are at most N, the run prints one line for the rule in
+// place of its findings, its count even at 0, so a reader never takes an
+// uncounted rule for a rule with no sites; above N it fails. A body metric
+// rule's file may instead be a per-function complexity ratchet (lint's
+// ComplexityRatchet): an optional "mode advisory" header and a ceiling row
+// per function, which only falls (complexitySitesOf, holdCeilingsOn). A run whose count falls leaves the file: only the unit that
+// adopts the rule lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS). A
+// rule here with no file (worthless-test, at 0) is an ordinary rule whose
+// findings fail the run, with no group ratchet. enableCeilings turns a
+// rule the configuration leaves off on when its file exists, so the file
+// counts the rule either way.
+let ceilingRules = []string{"bare-call-on-type", "case-commas", "cognitive-complexity", "compact-catch", "concept-file-names", "domain-imports-implementation", "foreign-outside-adapter", "law-ignores-parameter", "law-names-test-decl", "member-traversal-depth", "nesting-depth", "npath-complexity", "one-field-key", "orphan-package", "redundant-type-args", "with-at-entry", "worthless-test"}
+
+// holdCeilings is holdCeilingsOn for a caller that does not know the
+// load's check diagnostics: the run's own checked state answers whether
+// the program rules ran.
+func holdCeilings(workDir string, paths []string, conf lint.Configuration, res lint.Result) (lint.Result, bool, []string) needs fs.Files | io.Stderr {
+	holdCeilingsOn(workDir, paths, conf, res, res.Checked, false, []CheckFinding{})
+}
+
+// holdCeilingsOn is res with the findings of each rule a ratchet holds
+// taken out, whether every held rule is under its ratchet, and the line
+// each held rule prints. Legacy ceremony ratchets hold one line
+// "ceiling N"; structural ratchets hold sorted "site <canonical-key>"
+// lines (or are empty) and allow shrinking while refusing any site
+// absent from the ratchet. A program rule may run when programRan (the
+// program parsed and at least one unit typed); otherwise it says "not run"
+// with why, never a count of 0.
+func holdCeilingsOn(workDir string, paths []string, conf lint.Configuration, res lint.Result, programRan bool, parseErr bool, diags []CheckFinding) (lint.Result, bool, []string) needs fs.Files | io.Stderr {
+	let dir = ratchetDir(workDir, paths)
+	let mut findings = res.Findings
+	let mut ok = true
+	let mut lines = []string{}
+	let mut modDirsLoaded = false
+	let mut modDirs = Map[string, string]{}
+	let mut parsedCache = Map[string, syntax.Parsed]{}
+	for rule in ceilingRules {
+		if lint.RuleSeverity(conf, rule) == lint.SeverityOff {
+			continue
+		}
+		// A program rule on a run with nothing typed judged nothing:
+		// say so, with the reason and the first diagnostic, rather than
+		// count 0 sites.
+		if !programRan && !slices.Contains(lint.WorkspaceReachRules, rule) {
+			let why = if parseErr {
+				"the program did not parse"
+			} else if diags.Len() > 0 {
+				strconv.Itoa(diags.Len()) + " check diagnostics, first " + diags[0].File + ":" + strconv.Itoa(diags[0].Line) + " " + diags[0].Code
+			} else {
+				"no unit typed"
+			}
+			io.Stderr.Eprintln("ergo lint: " + rule + " not run (" + why + "): a run that did not check is no count")
+			ok = false
+			continue
+		}
+		let file = filepath.Join([]string{dir, RatchetFileOf(rule)})
+		let text = fs.Files.ReadFile(file) catch {
+		case fs.NotFound:
+			continue
+		case fs.Denied | fs.Failed:
+			io.Stderr.Eprintln("ergo lint: " + file + ": cannot read the " + rule + " ratchet")
+			ok = false
+			continue
+		}
+		// The count covers the units that typed; name the diagnostics that
+		// left a package out, so a held ceiling is never read as a clean one.
+		let note = if diags.Len() > 0 {
+			"; " + strconv.Itoa(diags.Len()) + " check diagnostics (first " + diags[0].File + ":" + strconv.Itoa(diags[0].Line) + " " + diags[0].Code + ") leave those packages out"
+		} else {
+			""
+		}
+		if lint.IsComplexityRatchetRule(rule) {
+			let (ratchet, isComplexity, refused) = lint.ParseComplexityRatchet(file, text)
+			if isComplexity {
+				if refused.Len() > 0 {
+					for said in refused {
+						io.Stderr.Eprintln(said)
+					}
+					ok = false
+					continue
+				}
+				let sites = complexitySitesOf(dir, rule, res)
+				let (passed, saidLines) = lint.ComplexityRatchetHold(file, rule, ratchet, lint.RuleThreshold(conf, rule), sites)
+				for said in saidLines {
+					io.Stderr.Eprintln("ergo lint: " + said)
+				}
+				let mut kept = []lint.Finding{}
+				for f in findings {
+					if f.Rule != rule {
+						kept = kept.Append(f)
+					}
+				}
+				findings = kept
+				ok = ok && passed
+				if passed {
+					let mode = if ratchet.Advisory { "advisory" } else { "enforce" }
+					lines = lines.Append(rule + ": " + strconv.Itoa(ratchet.Ceilings.Len()) + " functions under the ratchet (" + file + ", mode " + mode + ")" + note)
+				}
+				continue
+			}
+		}
+		let ceiling = ceilingOf(text)
+		if ceiling >= 0 {
+			let mut kept = []lint.Finding{}
+			let mut n = 0
+			for f in findings {
+				if f.Rule == rule {
+					n = n + 1
+				} else {
+					kept = kept.Append(f)
+				}
+			}
+			if n > ceiling {
+				io.Stderr.Eprintln("ergo lint: " + rule + " sites rose above " + file + ": " + strconv.Itoa(n) + " > ceiling " + strconv.Itoa(ceiling) + "; ergo fix converts them")
+				ok = false
+				continue
+			}
+			findings = kept
+			lines = lines.Append(rule + ": " + strconv.Itoa(n) + " sites under the ratchet (ceiling " + strconv.Itoa(ceiling) + ", " + file + ")" + note + "; ergo fix converts them")
+			continue
+		}
+		let (heldSites, validSites, errMsg) = parseSiteRatchet(file, rule, text)
+		if !validSites {
+			io.Stderr.Eprintln(errMsg)
+			ok = false
+			continue
+		}
+		let held = heldSites.Len()
+		let mut kept = []lint.Finding{}
+		let mut seenSites = Map[string, bool]{}
+		let mut unratcheted = Map[string, bool]{}
+		let mut unratchetedList = []string{}
+		for f in findings {
+			if f.Rule == rule {
+				let key = canonicalSiteKey(dir, f, &modDirsLoaded, &modDirs, &parsedCache)
+				seenSites[key] = true
+				if heldSites.Get(key) == option.None && unratcheted.Get(key) == option.None {
+					unratcheted[key] = true
+					unratchetedList = unratchetedList.Append(key)
+				}
+			} else {
+				kept = kept.Append(f)
+			}
+		}
+		let n = seenSites.Len()
+		if unratchetedList.Len() > 0 {
+			let sorted = slices.Sort(unratchetedList)
+			io.Stderr.Eprintln("ergo lint: " + rule + " has unratcheted sites outside " + file + " (" + strconv.Itoa(n) + " sites, ceiling " + strconv.Itoa(held) + "): " + strings.Join(sorted, ", "))
+			ok = false
+			continue
+		}
+		findings = kept
+		lines = lines.Append(rule + ": " + strconv.Itoa(n) + " sites under the ratchet (ceiling " + strconv.Itoa(held) + ", " + file + ")" + note + "; ergo fix converts them")
+	}
+	(lint.Result{..res, Findings: findings}, ok, lines)
+}
+
+// complexitySitesOf is a run's measured sites of one body metric rule,
+// each keyed as the run prints its file and marked when a lint directive
+// covers its line, so a complexity ratchet judges what a reader sees.
+func complexitySitesOf(dir string, rule string, res lint.Result) []lint.ComplexitySite needs fs.Files {
+	let mut modDirsLoaded = false
+	let mut modDirs = Map[string, string]{}
+	let mut parsedCache = Map[string, syntax.Parsed]{}
+	let mut sites = []lint.ComplexitySite{}
+	for r in res.MetricReadings {
+		if r.Rule != rule {
+			continue
+		}
+		let file = canonicalSiteKey(dir, lint.Finding{..lint.EmptyFinding(), File: r.File, Module: r.Module}, &modDirsLoaded, &modDirs, &parsedCache)
+		let mut suppressed = false
+		for s in res.Suppressions {
+			if s.Status == lint.SuppressionApplied && s.Rule == rule && s.File == r.File && s.Covered == r.Line {
+				suppressed = true
+			}
+		}
+		sites = sites.Append(lint.ComplexitySite{Key: file + ":" + r.Func, Value: r.Value, Line: r.Line, Suppressed: suppressed})
+	}
+	sites
+}
+
+func parseSiteRatchet(file string, rule string, text string) (Map[string, bool], bool, string) {
+	let mut sites = Map[string, bool]{}
+	for raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "site ") {
+			let key = strings.TrimSpace(line["site ".Len():line.Len()])
+			if key == "" {
+				return (Map[string, bool]{}, false, "ergo lint: " + file + ": empty site key in " + rule + " ratchet")
+			}
+			sites[key] = true
+			continue
+		}
+		return (Map[string, bool]{}, false, "ergo lint: " + file + ": the " + rule + " ratchet holds \"site <key>\" lines (or \"ceiling N\" for legacy ceremony ratchets)")
+	}
+	(sites, true, "")
+}
+
+func canonicalSiteKey(
+	dir string,
+	f lint.Finding,
+	modDirsLoaded mut bool,
+	modDirs mut Map[string, string],
+	parsedCache mut Map[string, syntax.Parsed],
+) string needs fs.Files {
+	let mut relFile = lint.CleanSlashPath(f.File)
+	if f.Module != "" && lintRegularFileExists(filepath.Join([]string{dir, "ergo.work"})) {
+		if !(*modDirsLoaded) {
+			*modDirsLoaded = true
+			collectWorkspaceModuleDirs(dir, "", modDirs)
+		}
+		match (*modDirs).Get(f.Module) {
+		case option.Some{Value: relMod}:
+			if relMod != "" && relMod != "." {
+				relFile = lint.CleanSlashPath(relMod + "/" + relFile)
+			}
+		case option.None:
+		}
+	}
+	// An orphan package is the site: the rule anchors its finding at the
+	// package's first file, so a file key would rename the site whenever
+	// an added file sorted before the anchor.
+	if f.Rule == "orphan-package" && strings.HasSuffix(relFile, ".ergo") {
+		return lint.CleanSlashPath(filepath.Dir(relFile))
+	}
+	if f.Rule == "with-at-entry" {
+		let declName = findingEnclosingDecl(filepath.Join([]string{dir, relFile}), f.Offset, parsedCache)
+		if declName != "" {
+			return relFile + ":" + declName
+		}
+	}
+	relFile
+}
+
+func collectWorkspaceModuleDirs(root string, rel string, out mut Map[string, string]) needs fs.Files {
+	let curDir = if rel == "" { root } else { filepath.Join([]string{root, rel}) }
+	let modPath = filepath.Join([]string{curDir, "ergo.mod"})
+	let modText = fs.Files.ReadFile(modPath) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	if modText != "" {
+		let modName = parseGoOrErgoModuleName(modText)
+		if modName != "" {
+			(*out)[modName] = if rel == "" { "." } else { lint.CleanSlashPath(rel) }
+		}
+	}
+	let entries = fs.Files.ReadDir(curDir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return
+	}
+	for name in entries {
+		if !driver.AdmitFolder(name) || name == "std" || name == "tmp" || name == "bin" || name == "toolchain" || name == "runtime" {
+			continue
+		}
+		let childRel = if rel == "" { name } else { rel + "/" + name }
+		let st = fs.Files.Stat(filepath.Join([]string{root, childRel})) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			continue
+		}
+		if st.Dir {
+			collectWorkspaceModuleDirs(root, childRel, out)
+		}
+	}
+}
+
+func parseGoOrErgoModuleName(text string) string {
+	for raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if strings.HasPrefix(line, "module ") {
+			return strings.TrimSpace(line["module ".Len():line.Len()])
+		}
+	}
+	""
+}
+
+func findingEnclosingDecl(absPath string, offset int, parsedCache mut Map[string, syntax.Parsed]) string needs fs.Files {
+	let p = match (*parsedCache).Get(absPath) {
+	case option.Some{Value: cached}:
+		cached
+	case option.None:
+		let src = fs.Files.ReadFile(absPath) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return ""
+		}
+		let parsed = syntax.Parse(src)
+		(*parsedCache)[absPath] = parsed
+		parsed
+	}
+	if p.Failed || syntax.NumNodes(p.Tree) == 0 {
+		return ""
+	}
+	let t = p.Tree
+	let file = syntax.FileOf(t, syntax.Root(t))
+	let nd = syntax.Len(file.Decls)
+	for i in 0..nd {
+		let dNode = syntax.Item(t, file.Decls, i)
+		let dStart = syntax.NodePos(p, dNode)
+		let dEnd = syntax.NodeEnd(p, dNode)
+		if offset < dStart || offset >= dEnd {
+			continue
+		}
+		let k = syntax.KindOf(t, dNode)
+		if k == syntax.KFuncDecl {
+			return lint.NodeText(p, syntax.FuncDeclOf(t, dNode).Name)
+		}
+		if k == syntax.KContextDecl {
+			return lint.NodeText(p, syntax.ContextDeclOf(t, dNode).Name)
+		}
+	}
+	""
+}
+
+// ceilingOf is N of a ceiling ratchet's text, "ceiling N", or -1.
+func ceilingOf(text string) int {
+	let line = strings.TrimSpace(text)
+	if !strings.HasPrefix(line, "ceiling ") {
+		return -1
+	}
+	strconv.Atoi(strings.TrimSpace(line["ceiling ".Len():line.Len()])) catch { case _: -1 }
+}
+
+// A ceiling ratchet for a rule the configuration leaves off counts that
+// rule and holds it at its ceiling; a site above the ceiling fails the
+// run, and with no ratchet the rule stays off and prints no line.
+test LintCmdHoldsCeilingOfDefaultOffRule {
+	let mem = fstest.NewMemory()
+	let files = [](string, string){
+		("/ws/ergo.mod", "module m\n"),
+		("/ws/pkg/clean.ergo", "func Add(a int, b int) int {\n\ta + b\n}\n"),
+		("/ws/pkg/greeting_service.ergo", "func Greet() int {\n\t1\n}\n"),
+	}
+	for f in files {
+		let (path, text) = f
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	let tryLint = func() (string, int) {
+		let rec = io.NewRecorder()
+		let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+			RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+		}
+		(rec.Text(), code)
+	}
+	let record = func(text string) {
+		mem.WriteFile("/ws/"+RatchetFileOf("concept-file-names"), text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+		}
+	}
+	let (offText, offCode) = tryLint()
+	assert offCode == 0 && !strings.Contains(offText, "concept-file-names")
+	record("ceiling 1\n")
+	let (heldText, heldCode) = tryLint()
+	assert heldCode == 0
+	assert strings.Contains(heldText, "concept-file-names: 1 sites under the ratchet")
+	assert !strings.Contains(heldText, "[concept-file-names]")
+	record("ceiling 0\n")
+	let (roseText, roseCode) = tryLint()
+	assert roseCode == 1
+	assert strings.Contains(roseText, "concept-file-names sites rose above /ws/concept-file-names.ratchet: 1 > ceiling 0")
+}
+
+// Catches mutants lint-site-ratchet-count-only and lint-site-ratchet-decl-dropped.
+test NamedSiteRatchetReportsAddedSiteAndAllowsShrink {
+	let mem = fstest.NewMemory()
+	let writeFile = func(path string, text string) {
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	let deleteFile = func(path string) {
+		mem.Remove(path) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	writeFile("/ws/ergo.mod", "module m\n")
+	writeFile("/ws/pkg/first_service.ergo", "func First() int { 1 }\n")
+	writeFile("/ws/pkg/second_service.ergo", "func Second() int { 2 }\n")
+	writeFile("/ws/domain/svc.ergo", "type Svc { Get() int }\n")
+	writeFile("/ws/impl/impl.ergo", "import m/domain\n\ntype Impl {} implements domain.Svc\n\nfunc Get(_ Impl) int { 1 }\n")
+	writeFile("/ws/use/use.ergo", "import m/domain\nimport m/impl\n\nfunc Run() int {\n\twith context { domain.Svc: impl.Impl{} } {\n\t\tdomain.Svc.Get()\n\t}\n}\n")
+
+	let tryLint = func() (string, int) {
+		let rec = io.NewRecorder()
+		let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+			RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+		}
+		(rec.Text(), code)
+	}
+
+	writeFile("/ws/"+RatchetFileOf("concept-file-names"), "site pkg/first_service.ergo\nsite pkg/second_service.ergo\n")
+	writeFile("/ws/"+RatchetFileOf("with-at-entry"), "site use/use.ergo:Run\n")
+
+	// Exact match passes.
+	let (okText, okCode) = tryLint()
+	assert okCode == 0
+	assert strings.Contains(okText, "concept-file-names: 2 sites under the ratchet (ceiling 2, /ws/concept-file-names.ratchet)")
+	assert strings.Contains(okText, "with-at-entry: 1 sites under the ratchet (ceiling 1, /ws/with-at-entry.ratchet)")
+
+	// Line shifts in use/use.ergo keep passing because site keys carry no line numbers.
+	writeFile("/ws/use/use.ergo", "import m/domain\nimport m/impl\n\n\n\nfunc Run() int {\n\twith context { domain.Svc: impl.Impl{} } {\n\t\tdomain.Svc.Get()\n\t}\n}\n")
+	let (_, shiftedCode) = tryLint()
+	assert shiftedCode == 0
+
+	// Replacing a site keeps count at 2 == held 2, yet fails naming the unratcheted site.
+	deleteFile("/ws/pkg/second_service.ergo")
+	writeFile("/ws/pkg/added_service.ergo", "func Added() int { 3 }\n")
+	let (addedText, addedCode) = tryLint()
+	assert addedCode == 1
+	assert strings.Contains(addedText, "pkg/added_service.ergo")
+
+	// Adding a second with-at-entry declaration fails naming the new <file>:<DeclName>.
+	writeFile("/ws/use/use.ergo", "import m/domain\nimport m/impl\n\nfunc Run() int {\n\twith context { domain.Svc: impl.Impl{} } {\n\t\tdomain.Svc.Get()\n\t}\n}\n\nfunc Extra() int {\n\twith context { domain.Svc: impl.Impl{} } {\n\t\tdomain.Svc.Get()\n\t}\n}\n")
+	let (addedDeclText, addedDeclCode) = tryLint()
+	assert addedDeclCode == 1
+	assert strings.Contains(addedDeclText, "use/use.ergo:Extra")
+
+	// Shrinking sites below held passes cleanly.
+	deleteFile("/ws/pkg/added_service.ergo")
+	writeFile("/ws/use/use.ergo", "import m/domain\nimport m/impl\n\nfunc Run() int {\n\twith context { domain.Svc: impl.Impl{} } {\n\t\tdomain.Svc.Get()\n\t}\n}\n")
+	let (shrinkText, shrinkCode) = tryLint()
+	assert shrinkCode == 0
+	assert strings.Contains(shrinkText, "concept-file-names: 1 sites under the ratchet (ceiling 2, /ws/concept-file-names.ratchet)")
+
+	// Empty site ratchet admits 0 sites and refuses 1 unratcheted site.
+	writeFile("/ws/"+RatchetFileOf("concept-file-names"), "")
+	let (emptyFailText, emptyFailCode) = tryLint()
+	assert emptyFailCode == 1
+	assert strings.Contains(emptyFailText, "pkg/first_service.ergo")
+	deleteFile("/ws/pkg/first_service.ergo")
+	let (emptyOkText, emptyOkCode) = tryLint()
+	assert emptyOkCode == 0
+	assert strings.Contains(emptyOkText, "concept-file-names: 0 sites under the ratchet (ceiling 0, /ws/concept-file-names.ratchet)")
+}
+
+// OrphanPackageRatchetKeyIsThePackage: an orphan-package site is the
+// package's directory, not the file the rule anchored the finding at.
+// Adding a file to a ratcheted package keeps its site, and an
+// unratcheted package is named by its directory alone.
+// Catches mutant cmd-ergo-orphan-site-key-uses-file: with the file key
+// back, pkg/aaa.ergo sorts before pkg/zzz.ergo and the run fails naming a
+// site the ratchet already holds.
+law OrphanPackageRatchetKeyIsThePackage() {
+	let mem = memoryOf(Map[string, string]{
+		"/ws/ergo.mod":               "module m\n",
+		"/ws/cmd/app/main.ergo":      "func main() {\n\treturn\n}\n",
+		"/ws/pkg/zzz.ergo":           "func Value() int {\n\t1\n}\n",
+		"/ws/other/file.ergo":        "func Other() int {\n\t2\n}\n",
+		"/ws/orphan-package.ratchet": "site other\nsite pkg\n",
+	})
+	let writeFile = func(path string, text string) {
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	let tryLint = func() (string, int) {
+		let rec = io.NewRecorder()
+		let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+			RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+		}
+		(rec.Text(), code)
+	}
+	let heldLine = "orphan-package: 2 sites under the ratchet (ceiling 2, /ws/orphan-package.ratchet)"
+	// Both orphan packages are held: the run passes.
+	let (heldText, heldCode) = tryLint()
+	assert heldCode == 0
+	assert strings.Contains(heldText, heldLine)
+	// A file sorting before the anchor keeps pkg's site: still 2 sites.
+	writeFile("/ws/pkg/aaa.ergo", "func Aaa() int {\n\t3\n}\n")
+	let (sortedText, sortedCode) = tryLint()
+	assert sortedCode == 0
+	assert strings.Contains(sortedText, heldLine)
+	// An unratcheted package fails named by its directory, not its file.
+	writeFile("/ws/newpg/x.ergo", "func X() int {\n\t4\n}\n")
+	let (newText, newCode) = tryLint()
+	newCode == 1 && strings.Contains(newText, "has unratcheted sites outside /ws/orphan-package.ratchet (3 sites, ceiling 2): newpg")
+}
+
+// LintCountsALawNamingATestDecl: the lint command counts, and fails on, a
+// product-file law that names a declaration of a test file of its package,
+// while another package of the same run has a check diagnostic; and it
+// counts none, and passes, for the same law naming a product-file
+// declaration. The rule's own law builds its Input by hand; this one runs
+// the command's load over fs.Files, so a load that stopped typing the
+// program for the rules would count nothing here.
+// Catches mutant cmd-ergo-lint-law-test-decl-skips-unchecked-program: with
+// the global gate back, the planted package stops typing for the rules and
+// the run counts 0 where 1 is due.
+law LintCountsALawNamingATestDecl() {
+	let planted = memoryOf(Map[string, string]{
+		"/ws/ergo.mod":                    "module m\n",
+		"/ws/law-names-test-decl.ratchet": "ceiling 0\n",
+		"/ws/pkg/a.ergo":                  "law UsesTestHelper(n int) {\n\ttestHelper(n) == n\n}\n",
+		"/ws/pkg/a_test.ergo":             "func testHelper(n int) int { n }\n",
+		"/ws/other/other.ergo":            "func Broken() int {\n\t\"text\"\n}\n",
+	})
+	let plantedOut = io.NewRecorder()
+	let plantedCode = with context { fs.Files: planted, fs.Writes: planted, io.Stdout: plantedOut, io.Stderr: plantedOut } {
+		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	// The premise: the case's own files check clean. The only check
+	// diagnostic is the other package's (an "error S" line), so the run
+	// stays unchecked while the law's finding is the case's own.
+	assert strings.Contains(plantedOut.Text(), "other/other.ergo:")
+	assert !strings.Contains(plantedOut.Text(), "pkg/a.ergo:2:2: error S")
+	assert !strings.Contains(plantedOut.Text(), "pkg/a_test.ergo:")
+	assert plantedCode == 1
+	assert strings.Contains(plantedOut.Text(), "law-names-test-decl sites rose above /ws/law-names-test-decl.ratchet: 1 > ceiling 0")
+	let spared = memoryOf(Map[string, string]{
+		"/ws/ergo.mod":                    "module m\n",
+		"/ws/law-names-test-decl.ratchet": "ceiling 0\n",
+		"/ws/pkg/a.ergo":                  "law UsesProdHelper(n int) {\n\tprodHelper(n) == n\n}\n",
+		"/ws/pkg/b.ergo":                  "func prodHelper(n int) int { n }\n",
+	})
+	let sparedOut = io.NewRecorder()
+	let sparedCode = with context { fs.Files: spared, fs.Writes: spared, io.Stdout: sparedOut, io.Stderr: sparedOut } {
+		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	// Passes: the check left no diagnostic (policy fails on any), and the
+	// law's product-file declaration is spared.
+	assert sparedCode == 0
+	assert strings.Contains(sparedOut.Text(), "law-names-test-decl: 0 sites under the ratchet")
+	true
+}
+
+func lintFileRelPath(workDir string, modDir string, fp string) string {
+	let cleanFP = filepath.Clean(fp)
+	if modDir != "" {
+		let cleanMod = filepath.Clean(modDir)
+		let prefix = if strings.HasSuffix(cleanMod, "/") { cleanMod } else { cleanMod + "/" }
+		if strings.HasPrefix(cleanFP, prefix) {
+			return lint.CleanSlashPath(cleanFP[prefix.Len():cleanFP.Len()])
+		}
+	}
+	lint.CleanSlashPath(modcheck.DisplayPath(workDir, cleanFP))
+}
+
+func formatLintCommandJSON(res lint.Result, gateSet bool, gateVal float64, gatePassed bool) string {
+	let base = lint.FormatResultJSON(res)
+	if !gateSet {
+		return base
+	}
+	if !strings.HasSuffix(base, "}") {
+		return base
+	}
+	let prefix = base[0 : base.Len()-1]
+	prefix + ",\"gate\":{\"precision\":" + strconv.FormatFloat(gateVal, byte('g'), -1) + ",\"passed\":" + strconv.FormatBool(gatePassed) + "}}"
+}
+
+func emitLintInvocationError(asJSON bool, msg string) needs io.Stdout | io.Stderr {
+	if asJSON {
+		let t = json.NewText()
+		t.BeginObject(3)
+		t.Key("checked")
+		t.Bool(false)
+		t.Key("complete")
+		t.Bool(false)
+		t.Key("error")
+		t.String(msg)
+		t.EndObject()
+		io.Stdout.Println(t.Written())
+	} else {
+		io.Stderr.Eprintln("ergo lint: " + msg)
+	}
+}
+
+func emitLintText(
+	checkDiags []CheckFinding,
+	res lint.Result,
+	strict bool,
+	gateSet bool,
+	gateVal float64,
+	gateOk bool,
+) needs io.Stdout | io.Stderr {
+	for l in LintLines(checkDiags, res) {
+		io.Stdout.Println(l.Text)
+	}
+	if checkDiags.Len() > 0 {
+		io.Stderr.Eprintln("ergo lint: unchecked source")
+		return
+	}
+	if gateSet && !gateOk {
+		io.Stderr.Eprintln("ergo lint: failed precision gate >= " + strconv.FormatFloat(gateVal, byte('g'), -1))
+		return
+	}
+	if !lint.PolicyPassed(res, strict) {
+		io.Stderr.Eprintln("ergo lint: policy failed")
+	}
+}
+
+// LintLines is what ergo lint prints for checkDiags and res, a line per
+// diagnostic and per finding (with its "instead" line), with its place.
+func LintLines(checkDiags []CheckFinding, res lint.Result) []Remaining {
+	let mut out = []Remaining{}
+	for d in checkDiags {
+		out = out.Append(Remaining{File: d.File, Line: d.Line, Column: d.Column, Code: d.Code, Text: d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": error " + d.Code + ": " + d.Message})
+	}
+	for f in res.Findings {
+		let sev = lint.SeverityName(f.Severity)
+		let precTag = if f.HasPrecision { " (p" + formatPrecisionRatio(f.Precision) + ")" } else { "" }
+		let loc = if f.File != "" {
+			f.File + ":" + strconv.Itoa(f.Line) + ":" + strconv.Itoa(f.Column) + ": "
+		} else {
+			""
+		}
+		let base = loc + sev + " " + f.Code + " [" + f.Rule + "]" + precTag + ": " + f.Message
+		let text = if f.Instead != "" { base + "\n  instead: " + f.Instead } else { base }
+		out = out.Append(Remaining{File: f.File, Line: f.Line, Column: f.Column, Code: f.Code, Text: text})
+	}
+	out
+}
+
+func formatPrecisionRatio(hundredths int) string {
+	let whole = hundredths / 100
+	let rem = hundredths % 100
+	let remStr = if rem < 10 { "0" + strconv.Itoa(rem) } else { strconv.Itoa(rem) }
+	strconv.Itoa(whole) + "." + remStr
+}
+
+// LintGatePreservesNonPrecision: findings without published precision never trip LintGatePasses at threshold 0.0.
+law LintGatePreservesNonPrecision(thresholdIdx uint32) {
+	let thresholds = []float64{0.0, 0.5, 0.8, 0.95, 1.0}
+	let thr = thresholds[int(thresholdIdx%uint32(thresholds.Len()))]
+	let f = lint.Finding{
+		Code:         "L163",
+		Rule:         "no-comments",
+		Severity:     lint.SeverityError,
+		Message:      "comment",
+		Instead:      "say it in code",
+		File:         "a.ergo",
+		Module:       "",
+		Offset:       0,
+		Length:       2,
+		Line:         1,
+		Column:       1,
+		Precision:    0,
+		HasPrecision: false,
+		HasFix:       false,
+		Fix:          lint.EmptyFix(),
+		Related:      []lint.Related{},
+	}
+	LintGatePasses([]lint.Finding{f}, thr)
+}
+
+test LintCmdStrictAndGateAndRulesAndInvalidConfig {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/ergo.lint.json", `{"version":1,"extends":["strict"],"rules":{"no-comments":{"severity":"error"}}}`) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/pkg/clean.ergo", "func Add(a int, b int) int {\n\ta + b\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let recOK = io.NewRecorder()
+	let codeOK = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recOK,
+		io.Stderr: recOK,
+	} {
+		RunLint([]string{"--strict", "--json"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert codeOK == 0
+	assert strings.Contains(recOK.Text(), `"checked":true`)
+
+	mem.WriteFile("/ws/pkg/bad.ergo", "func Bad(n uint8) int {\n\t// bad comment\n\tint(n)\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let recFail = io.NewRecorder()
+	let codeFail = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recFail,
+		io.Stderr: recFail,
+	} {
+		RunLint([]string{"--strict", "--json"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert codeFail == 1
+	assert strings.Contains(recFail.Text(), `"rule":"no-comments"`)
+
+	let recGate = io.NewRecorder()
+	let codeGate = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recGate,
+		io.Stderr: recGate,
+	} {
+		RunLint([]string{"--gate", "0.90", "--json"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert codeGate == 1
+	assert strings.Contains(recGate.Text(), `"gate":{"precision":0.9,"passed":`)
+
+	let recBadGate = io.NewRecorder()
+	let codeBadGate = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recBadGate,
+		io.Stderr: recBadGate,
+	} {
+		RunLint([]string{"--gate", "1.5"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert codeBadGate == 2
+
+	let recMissingCfg = io.NewRecorder()
+	let codeMissingCfg = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recMissingCfg,
+		io.Stderr: recMissingCfg,
+	} {
+		RunLint([]string{"--lint-config", "/ws/missing.json"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert codeMissingCfg == 2
+
+	let recRules = io.NewRecorder()
+	let codeRules = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recRules,
+		io.Stderr: recRules,
+	} {
+		RunLint([]string{"rules"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert codeRules == 0
+	assert strings.Contains(recRules.Text(), `"rule":"no-comments","reach":"file"`) && strings.Contains(recRules.Text(), `"rule":"duplicate-func","reach":"workspace"`)
+
+	mem.WriteFile("/ws/pkg/bad.ergo", "func ShapeValue() int {\n\t1\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let recWarnNoStrict = io.NewRecorder()
+	let codeWarnNoStrict = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recWarnNoStrict,
+		io.Stderr: recWarnNoStrict,
+	} {
+		RunLint([]string{"--json"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert codeWarnNoStrict == 0
+	assert strings.Contains(recWarnNoStrict.Text(), `"findings":[{"code":"L111","rule":"banned-words"`)
+
+	let recWarnStrict = io.NewRecorder()
+	let codeWarnStrict = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recWarnStrict,
+		io.Stderr: recWarnStrict,
+	} {
+		RunLint([]string{"--strict", "--json"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert codeWarnStrict == 1
+
+	let recGateEq = io.NewRecorder()
+	let codeGateEq = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recGateEq,
+		io.Stderr: recGateEq,
+	} {
+		RunLint([]string{"--gate", "0.33", "--json"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert codeGateEq == 1
+	assert strings.Contains(recGateEq.Text(), `"gate":{"precision":0.33,"passed":false}`)
+
+	let recGateAbove = io.NewRecorder()
+	let codeGateAbove = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: recGateAbove,
+		io.Stderr: recGateAbove,
+	} {
+		RunLint([]string{"--gate", "0.34", "--json"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert codeGateAbove == 0
+	assert strings.Contains(recGateAbove.Text(), `"gate":{"precision":0.34,"passed":true}`)
+}
+
+// duplicatesWorkspace is a module m with no lint configuration whose
+// packages a and b hold one function twice, over m/app's type and
+// m/util's Add.
+test LintCmdMetricsTableWorstFirstJSONAndDiff {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/pkg") catch { case fs.Denied | fs.Failed: assert false }
+	mem.WriteFile("/ws/pkg/a.ergo", "func Plain(n int) int { n }\n\nfunc Bad(c bool, xs []int) int {\n\tlet mut s = 0\n\tfor x in xs {\n\t\tif c && x > s {\n\t\t\ts = x\n\t\t} else if c {\n\t\t\ts = -x\n\t\t}\n\t}\n\ts\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		RunLintExec([]string{"metrics", "--json", "./pkg"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert code == 0
+	let text = rec.Text()
+	assert strings.Contains(text, "\"func\":\"Bad\"")
+	assert strings.Contains(text, "\"cognitive\"")
+	assert strings.Index(text, "\"Bad\"") < strings.Index(text, "\"Plain\"")
+	let recDiff = io.NewRecorder()
+	let codeDiff = with context {
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   recDiff,
+		io.Stderr:   recDiff,
+	} {
+		RunLintExec([]string{"metrics", "--diff", "./pkg"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert codeDiff == 0
+	assert strings.Contains(recDiff.Text(), "dcognitive")
+	assert strings.Contains(recDiff.Text(), " Bad ")
+}
+
+func duplicatesWorkspace() fstest.Memory {
+	let mem = fstest.NewMemory()
+	let files = [](string, string){
+		("/ws/ergo.mod", "module m\n"),
+		("/ws/util/util.ergo", "func Add(a int, b int) int { a + b }\n"),
+		("/ws/app/app.ergo", "import m/util\n\ntype Item { N int }\n\nfunc One() int { util.Add(0, 1) }\n"),
+		("/ws/a/a.ergo", "import m/app\nimport m/util\n\nfunc total(xs []app.Item) int {\n\tlet mut s = 0\n\tfor x in xs {\n\t\ts = util.Add(s, x.N)\n\t}\n\ts\n}\n\nfunc Sum(xs []app.Item) int { total(xs) }\n"),
+		("/ws/b/b.ergo", "import m/app\nimport m/util\n\nfunc total(items []app.Item) int {\n\tlet mut acc = 0\n\tfor it in items {\n\t\tacc = util.Add(acc, it.N)\n\t}\n\tacc\n}\n\nfunc Count(xs []app.Item) int { total(xs) }\n"),
+	}
+	for f in files {
+		let (path, text) = f
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	mem
+}
+
+// Plain ergo lint runs table-rows over the module and writes no ratchet;
+// plain ergo fix (which also moves the tests beside Twice) records the
+// group and deletes the exact copy; the next lint finds none and says the
+// count is under the record, and the next fix writes the fall.
+test LintAndFixCmdHoldTableRows {
+	let mem = fstest.NewMemory()
+	let files = [](string, string){
+		("/ws/ergo.mod", "module m\n"),
+		("/ws/ergo.lint.json", `{"version":1,"rules":{"table-rows":"warning"}}`),
+		("/ws/p/twice.ergo", "func Twice(n int) int { n * 2 }\n\ntest Doubles {\n\tassert Twice(2) == 4\n}\n"),
+		("/ws/p/more.ergo", "test DoublesAgain {\n\tassert Twice(2) == 4\n}\n\ntest Trims {\n\tassert Twice(0) == 0 && Twice(1) == 2\n}\n"),
+	}
+	for f in files {
+		let (path, text) = f
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+	let read = func(path string) string {
+		with context { fs.Files: mem } {
+			fs.Files.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+		}
+	}
+	let rec = io.NewRecorder()
+	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert code == 0 && strings.Contains(rec.Text(), "[table-rows]") && strings.Contains(rec.Text(), "rows of one table")
+	assert read("/ws/"+RatchetFileOf("table-rows")) == ""
+	let frec = io.NewRecorder()
+	let fixed = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: frec, io.Stderr: frec } {
+		RunFix([]string{}, "/ws", []string{}, "")
+	}
+	assert fixed == 0
+	let kept = read("/ws/p/twice.ergo")
+	assert strings.Count(kept, "assert Twice(2) == 4") == 1 && strings.Contains(kept, "test Trims") && strings.Contains(frec.Text(), "table-rows")
+	assert strings.HasPrefix(read("/ws/"+RatchetFileOf("table-rows")), ". group exact ")
+	let again = io.NewRecorder()
+	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: again, io.Stderr: again } {
+		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert !strings.Contains(again.Text(), "[table-rows]") && strings.Contains(again.Text(), "table-rows: exact 0, similar 0 under the ratchet's exact 1")
+	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
+		RunFix([]string{}, "/ws", []string{}, "")
+	}
+	assert read("/ws/"+RatchetFileOf("table-rows")) == ". group\n"
+}
+
+// Plain ergo lint over a module with no lint configuration runs the
+// workspace-reach rule, names the destination and exits 0, and writes no
+// ratchet: the run over the whole workspace says ergo fix records the
+// group, and a run that finds a group the record does not name fails,
+// naming both sites and the destination. Over a record that names one
+// more group, lint says the count is under it and exits 0; ergo fix
+// writes the fall.
+test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
+	let mem = duplicatesWorkspace()
+	let ratchet = func() string {
+		with context { fs.Files: mem } {
+			fs.Files.ReadFile("/ws/" + RatchetFileOf("duplicate-func")) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				""
+			}
+		}
+	}
+	let part = io.NewRecorder()
+	// The type check of a and b alone cannot load m/app here (no std, so
+	// load.Imported reads no other package of the module): only the
+	// ratchet is asked of this run.
+	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: part, io.Stderr: part } {
+		RunLint([]string{"a", "b"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert ratchet() == "" && !strings.Contains(part.Text(), "ergo fix records it")
+	let rec = io.NewRecorder()
+	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert code == 0
+	assert strings.Contains(rec.Text(), "[duplicate-func]") && strings.Contains(rec.Text(), "hoist it into m/app")
+	assert strings.Contains(rec.Text(), "duplicate-func: exact 1, similar 0, which /ws/duplicate-func.ratchet does not record for .; ergo fix records it")
+	assert ratchet() == ""
+	let record = func(text string) {
+		mem.WriteFile("/ws/"+RatchetFileOf("duplicate-func"), text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return
+		}
+	}
+	record(". group exact a/a.ergo:other b/b.ergo:other\na,b group exact a/a.ergo:other b/b.ergo:other\n")
+	// A path-scoped run over a key the record holds refuses a group it
+	// does not name, as the whole-workspace run does (the record holds no
+	// count a rise could be read from).
+	let heldPart = io.NewRecorder()
+	let heldPartCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: heldPart, io.Stderr: heldPart } {
+		RunLint([]string{"a", "b"}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert heldPartCode == 1 && strings.Contains(heldPart.Text(), "duplicate-func groups rose above /ws/duplicate-func.ratchet for a,b")
+	let rose = io.NewRecorder()
+	let roseCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rose, io.Stderr: rose } {
+		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert roseCode == 1 && strings.Contains(rose.Text(), "duplicate-func groups rose")
+	assert strings.Contains(rose.Text(), "exact: a/a.ergo:4 total, b/b.ergo:4 total; hoist it into m/app")
+	let wide = ". group exact a/a.ergo:other b/b.ergo:other\n. group exact a/a.ergo:total b/b.ergo:total\n"
+	record(wide)
+	let under = io.NewRecorder()
+	let underCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: under, io.Stderr: under } {
+		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
+	}
+	assert underCode == 0 && ratchet() == wide
+	assert strings.Contains(under.Text(), "duplicate-func: exact 1, similar 0 under the ratchet's exact 2, similar 0 (/ws/duplicate-func.ratchet, .); ergo fix records it")
+	let fixed = io.NewRecorder()
+	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: fixed, io.Stderr: fixed } {
+		RunFix([]string{}, "/ws", []string{}, "")
+	}
+	assert ratchet() == ". group exact a/a.ergo:total b/b.ergo:total\n"
+}
+
+let warmFiles = []string{"/ws/util/util.ergo", "/ws/app/app.ergo", "/ws/a/a.ergo", "/ws/b/b.ergo"}
+
+let warmLiteral = "/ws/a/lit.ergo"
+
+func warmEdit(mem fstest.Memory, files mut []string, op int, j int, k int, round int) {
+	let a = j % (*files).Len()
+	let b = k % (*files).Len()
+	let pa = (*files)[a]
+	let read = func(path string) string {
+		with context { fs.Files: mem } {
+			fs.Files.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+		}
+	}
+	let sa = read(pa)
+	match op {
+	case 0:
+		mem.WriteFile(pa, sa+"\nfunc added\(round)(n int) int {\n\tlet m = n * \(round)\n\tlet o = m + 1\n\to\n}\n") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+		}
+	case 1:
+		let to = filepath.Dir(pa) + "/moved\(round).ergo"
+		mem.Rename(pa, to) catch { case fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice: }
+		(*files)[a] = to
+	case 2:
+		if (*files).Len() > 1 {
+			mem.Remove(pa) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+			*files = slices.Concat((*files)[0:a], (*files)[a+1:(*files).Len()])
+		}
+	case 4:
+		for f in *files {
+			let text = read(f)
+			let one = "type Item { N int }"
+			let two = "type Item { N int, M int }"
+			let next = if strings.Contains(text, one) { strings.ReplaceAll(text, one, two) } else { strings.ReplaceAll(text, two, one) }
+			if next != text {
+				mem.WriteFile(f, next) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+			}
+		}
+	case _:
+		let pb = (*files)[b]
+		let sb = read(pb)
+		mem.WriteFile(pa, sb) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+		mem.WriteFile(pb, sa) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	}
+}
+
+func warmLint(mem fstest.Memory, self HostSelf, environ []string) (int, string) {
+	let rec = io.NewRecorder()
+	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+		RunLint([]string{"--json"}, "/ws", environ, Tooling{..MemoryTooling("process:lint"), Self: self})
+	}
+	(code, rec.Text())
+}
+
+// warmEvict does to the store's files what an eviction or a crash may:
+// by pick, nothing, each file removed, or each file cut to half its bytes.
+func warmEvict(mem fstest.Memory, pick int) {
+	let dir = "/cache/" + copystore.DirName
+	let names = with context { fs.Files: mem } {
+		fs.Files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
+	}
+	for name in names {
+		let path = dir + "/" + name
+		match (pick%3 + 3) % 3 {
+		case 1:
+			mem.Remove(path) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+		case 2:
+			let text = with context { fs.Files: mem } {
+				fs.Files.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+			}
+			mem.WriteFile(path, text[0:text.Len()/2]) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+			}
+		case _:
+		}
+	}
+}
+
+// WarmLintIsFreshLint: over a seeded sequence of edits to a workspace (a
+// file's bytes changed, a file moved, a file deleted, two files' bytes
+// swapped, a record of m/app given a second field or its one field again,
+// which another package's literal of it reads), each followed by nothing, an eviction of the store's files or
+// a cut of them, plain ergo lint through the copies store that kept every
+// earlier run's answer prints and exits as the same lint with no store
+// over the same edits: the entries are only a cache. The store holds a
+// file at the end exactly when the configuration reads only copies.
+law WarmLintIsFreshLint(ops []int, picks []int) {
+	let warm = duplicatesWorkspace()
+	let cold = duplicatesWorkspace()
+	warm.MkdirAll("/bin") catch { case fs.Denied | fs.Failed: return false }
+	warm.WriteFile("/bin/ergo", "the tool") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let self = HostSelf{Exe: "/bin/ergo", UnderGoTest: true, Pid: 7, Disk: evict.NewMemoryDisk()}
+	let environ = []string{"ERGO_CACHE=/cache"}
+	for mem in []fstest.Memory{warm, cold} {
+		mem.WriteFile(warmLiteral, "import m/app\n\nfunc lit() app.Item { app.Item{N: 1} }\n") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut wf = warmFiles.Append(warmLiteral)
+	let mut cf = warmFiles.Append(warmLiteral)
+	for round in 0..ops.Len()+1 {
+		if round > 0 {
+			let p = if picks.Len() > 0 { picks[round%picks.Len()] } else { round }
+			let op = (ops[round-1]%5 + 5) % 5
+			let j = (p%5 + 5) % 5
+			let k = (p/5%5 + 5) % 5
+			warmEdit(warm, &wf, op, j, k, round)
+			warmEdit(cold, &cf, op, j, k, round)
+			warmEvict(warm, p)
+		}
+		if warmLint(warm, self, environ) != warmLint(cold, NoHostSelf(), []string{}) {
+			return false
+		}
+	}
+	let copiesOnly = with context { fs.Files: cold } {
+		let (conf, _) = resolveLintConfiguration("/ws", []string{}, "", false, []string{}) catch {
+		case lintConfigFail:
+			return false
+		}
+		lint.ReadsOnlyCopies(conf)
+	}
+	let kept = warm.ReadDir("/cache/" + copystore.DirName) catch {
+	case fs.NotFound:
+		[]string{}
+	case fs.Denied | fs.Failed:
+		return false
+	}
+	(kept.Len() > 0) == copiesOnly
+}
+
+func warmLoad(mem fstest.Memory, copies copystore.Store, args []string) int {
+	let opts = ParseLintOptions(args) catch { case FlagError: return -1 }
+	let loaded = with context { fs.Files: mem, fs.Writes: mem } {
+		loadLintWorkspace(opts, "/ws", []string{}, Map[string, string]{}, false, true, true, copies, Map[string, lintPackageRead]{}) catch {
+		case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return -1
+		}
+	}
+	loaded.Parses
+}
+
+// A warm lint with no edit parses no file; after one function of a/a.ergo
+// changes, it parses that package's file alone; a lint of one package
+// after a lint of all reads that package's entry, and keeps the others'.
+test WarmLintParsesOnlyWhatChanged {
+	let mem = duplicatesWorkspace()
+	let copies = copystore.Store{Dir: "/cache/lint", Tool: "t", Exe: "/bin/ergo", Run: "7", Evict: evict.Off()}
+	assert warmLoad(mem, copies, []string{}) == warmFiles.Len()
+	assert warmLoad(mem, copies, []string{}) == 0
+	assert warmLoad(mem, copies, []string{"./a"}) == 0
+	let mut files = warmFiles
+	warmEdit(mem, &files, 0, 2, 0, 1)
+	assert warmLoad(mem, copies, []string{"./a"}) == 1
+	assert warmLoad(mem, copies, []string{}) == 0
+}

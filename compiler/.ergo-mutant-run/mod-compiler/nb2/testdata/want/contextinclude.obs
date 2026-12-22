@@ -1,0 +1,18 @@
+exit 0 |-- Base --
+mkA base
+mkB base
+1 2
+-- Over local --
+mkB base
+mkA local
+mkC local
+10 2 100
+-- Over inline reordered --
+mkB base
+mkC inline
+mkA inline
+20 2 200
+-- NamedOver --
+mkB base
+mkA named
+30 2

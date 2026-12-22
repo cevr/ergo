@@ -1,0 +1,1348 @@
+// The package image (a package judged natively by itself): one linked
+// executable holds every selected test's and law's body, and each body runs
+// in a process of its own (image NAME). A body is lowered and wrapped as the
+// one-body route does (nativeMain, WrapForNativeWithSometimes) to a program
+// of its own, so a body the lowering or the emitter refuses is refused
+// alone, by name. The programs are then merged: a type, a text, a global
+// slot and a function two bodies share is in the image once. The verdict is
+// the process's end and nothing else (no interpreter runs), and it is said
+// when the process ends.
+//
+// The image is the counted tier (what ergo build links) with the check of
+// live blocks at exit, which judges laws only.
+
+import compiler/check/load
+import compiler/nativert
+import compiler/nb2/backend
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/interp
+import compiler/nb2/mir
+import compiler/nb2/rc
+import exec
+import fs
+import fstest
+import math
+import option
+import strings
+import sync
+
+// pkgimageUnconfined is the refusal of a law whose cases take a test
+// folder: its image runs only in the folder's sandbox.
+let pkgimageUnconfined = "law: a compiled case in a test folder runs only in the folder's sandbox, and this runner has none"
+
+// pkgimageOwed begins the report of a case whose body held and that still
+// owes a failure (pkgimageCaseEnd).
+let pkgimageOwed = "nb2 case end: "
+
+// pkgimageBody is one test or law in the image: the argument that names it,
+// its case folder ("" for a law), its cases and sometimes sites (a law's),
+// and its wrapped main and initialisers in the merge.
+type pkgimageBody {
+	Name   string,
+	Folder string,
+	Cases  int,
+	Sites  []SometimesSite,
+	Main   int,
+	Inits  []int,
+}
+
+// pkgimageMerge is the bodies' programs merged so far. typeBy and funcBy
+// hold the merged types of a key and functions of a name, as the bodies
+// write them: bodies may lower one name differently (a capability keeps the
+// operations its own body calls), and then each form is in the image.
+type pkgimageMerge {
+	tab      mir.Table,
+	typeBy   Map[string, []int],
+	funcs    []mir.Func,
+	funcBy   Map[string, []int],
+	strs     []string,
+	strAt    Map[string, int],
+	globals  []int,
+	globalAt Map[string, int],
+}
+
+func pkgimageNew() pkgimageMerge {
+	let tab = mir.NewTable()
+	let mut typeBy = Map[string, []int]{}
+	for i, t in tab.Types {
+		typeBy = typeBy.Put(t.Key, []int{i})
+	}
+	pkgimageMerge{tab: tab, typeBy: typeBy, funcs: []mir.Func{}, funcBy: Map[string, []int]{}, strs: []string{}, strAt: Map[string, int]{}, globals: []int{}, globalAt: Map[string, int]{}}
+}
+
+func pkgimageFill(n int, v int) []int {
+	let mut out = []int{}
+	for _ in 0..n {
+		out = out.Append(v)
+	}
+	out
+}
+
+// pkgimageGroups is the strongly connected groups of the graph whose node n
+// refers to refs[n], a group after every group it refers to (Tarjan).
+func pkgimageGroups(refs [][]int) [][]int {
+	let n = refs.Len()
+	let mut num = pkgimageFill(n, 0)
+	let mut low = pkgimageFill(n, 0)
+	let mut held = pkgimageFill(n, 0)
+	let mut next = pkgimageFill(n, 0)
+	let mut stack = []int{}
+	let mut count = 0
+	let mut out = [][]int{}
+	for root in 0..n {
+		if num[root] != 0 {
+			continue
+		}
+		let mut path = []int{root}
+		for path.Len() > 0 {
+			let v = path[path.Len()-1]
+			if num[v] == 0 {
+				count = count + 1
+				num[v] = count
+				low[v] = count
+				held[v] = 1
+				stack = stack.Append(v)
+			}
+			let mut down = -1
+			for next[v] < refs[v].Len() {
+				let w = refs[v][next[v]]
+				next[v] = next[v] + 1
+				if num[w] == 0 {
+					down = w
+					break
+				}
+				if held[w] == 1 && num[w] < low[v] {
+					low[v] = num[w]
+				}
+			}
+			if down >= 0 {
+				path = path.Append(down)
+				continue
+			}
+			path = path[0 : path.Len()-1]
+			if path.Len() > 0 {
+				let u = path[path.Len()-1]
+				if low[v] < low[u] {
+					low[u] = low[v]
+				}
+			}
+			if low[v] != num[v] {
+				continue
+			}
+			let mut group = []int{}
+			for {
+				let w = stack[stack.Len()-1]
+				stack = stack[0 : stack.Len()-1]
+				held[w] = 0
+				group = group.Append(w)
+				if w == v {
+					break
+				}
+			}
+			out = out.Append(group)
+		}
+	}
+	out
+}
+
+// pkgimageMatch is where the merge already holds the group of node first: a
+// merged node for each node of the group, from the first candidate whose
+// every part is equal (same) with each reference of n going where its
+// partner's goes. to holds the nodes placed before (-1 for none), which are
+// matched as they were placed. It is empty when no candidate is the group.
+func pkgimageMatch(first int, cands []int, to []int, refs [][]int, same func(n int, m int) bool, refsAt func(m int) []int) Map[int, int] {
+	for c in cands {
+		let mut met = Map[int, int]{}
+		let mut todo = [](int, int){(first, c)}
+		let mut ok = true
+		for ok && todo.Len() > 0 {
+			let (n, m) = todo[todo.Len()-1]
+			todo = todo[0 : todo.Len()-1]
+			if to[n] >= 0 {
+				ok = to[n] == m
+				continue
+			}
+			match met.Get(n) {
+			case option.Some as was:
+				ok = was.Value == m
+				continue
+			case option.None:
+			}
+			if !same(n, m) {
+				ok = false
+				continue
+			}
+			met = met.Put(n, m)
+			let theirs = refsAt(m)
+			if theirs.Len() != refs[n].Len() {
+				ok = false
+				continue
+			}
+			for k, r in refs[n] {
+				todo = todo.Append((r, theirs[k]))
+			}
+		}
+		if ok {
+			return met
+		}
+	}
+	Map[int, int]{}
+}
+
+// pkgimageTypeRefs is the types t is made of, in one order.
+func pkgimageTypeRefs(t mir.Type) []int {
+	let mut out = []int{}
+	for f in t.Fields {
+		if f.T >= 0 {
+			out = out.Append(f.T)
+		}
+	}
+	for i in t.Variants.Concat(t.Params).Append(t.Elem).Append(t.Value) {
+		if i >= 0 {
+			out = out.Append(i)
+		}
+	}
+	out
+}
+
+// pkgimageTypeMoved is t with each type it is made of moved by to.
+func pkgimageTypeMoved(t mir.Type, to []int) mir.Type {
+	let mut fields = []mir.Field{}
+	for f in t.Fields {
+		fields = fields.Append(mir.Field{..f, T: pkgimageAt(to, f.T)})
+	}
+	mir.Type{..t, Fields: fields, Variants: pkgimageMoved(t.Variants, to), Params: pkgimageMoved(t.Params, to), Elem: pkgimageAt(to, t.Elem), Value: pkgimageAt(to, t.Value)}
+}
+
+// pkgimageAt is where to moves i: a negative i stands for none and stays.
+func pkgimageAt(to []int, i int) int { if i >= 0 { to[i] } else { i } }
+
+func pkgimageMoved(xs []int, to []int) []int {
+	let mut out = []int{}
+	for x in xs {
+		out = out.Append(pkgimageAt(to, x))
+	}
+	out
+}
+
+// pkgimageSameType is whether type n of a and type m of b are equal but for
+// their keys and which types they are made of.
+func pkgimageSameType(a mir.Table, n int, b mir.Table, m int) bool {
+	let x = a.Types[n]
+	let y = b.Types[m]
+	if x.Kind != y.Kind || x.Name != y.Name || x.Size != y.Size || x.Align != y.Align || x.Width != y.Width || x.PayloadOff != y.PayloadOff || x.Desc != y.Desc {
+		return false
+	}
+	if x.Fields.Len() != y.Fields.Len() || x.Variants.Len() != y.Variants.Len() || x.Params.Len() != y.Params.Len() || (x.Elem < 0) != (y.Elem < 0) || (x.Value < 0) != (y.Value < 0) {
+		return false
+	}
+	for j, f in x.Fields {
+		let g = y.Fields[j]
+		if f.Name != g.Name || f.Off != g.Off || (f.T < 0) != (g.T < 0) || mir.Boxed(a, n, j) != mir.Boxed(b, m, j) {
+			return false
+		}
+	}
+	for j in 0..x.Variants.Len() {
+		if mir.VariantBoxed(a, n, j) != mir.VariantBoxed(b, m, j) {
+			return false
+		}
+	}
+	true
+}
+
+// pkgimageTypes puts the types of from in the merge and is where each went.
+// A second form of one key gets a key of its own.
+func pkgimageTypes(m mut pkgimageMerge, from mir.Table) []int {
+	let mut refs = [][]int{}
+	for t in from.Types {
+		refs = refs.Append(pkgimageTypeRefs(t))
+	}
+	let tab = m.tab
+	let same = func(n int, k int) bool { pkgimageSameType(from, n, tab, k) }
+	let refsAt = func(k int) []int { pkgimageTypeRefs(tab.Types[k]) }
+	let mut to = pkgimageFill(from.Types.Len(), -1)
+	let mut fresh = []int{}
+	for group in pkgimageGroups(refs) {
+		let met = pkgimageMatch(group[0], m.typeBy.Get(from.Types[group[0]].Key).GetOr([]int{}), to, refs, same, refsAt)
+		for n in group {
+			match met.Get(n) {
+			case option.Some as k:
+				to[n] = k.Value
+			case option.None:
+				to[n] = tab.Types.Len() + fresh.Len()
+				fresh = fresh.Append(n)
+			}
+		}
+	}
+	let mut keys = []string{}
+	for n in fresh {
+		let key = from.Types[n].Key
+		let forms = m.typeBy.Get(key).GetOr([]int{})
+		let own = if forms.Len() == 0 { key } else { "\(key)\t\(forms.Len())" }
+		keys = keys.Append(own)
+		let _ = mir.Reserve(&m.tab, own)
+		m.typeBy = m.typeBy.Put(key, forms.Append(to[n]))
+	}
+	for n in fresh {
+		mir.Abandon(&m.tab, to[n])
+	}
+	for i, n in fresh {
+		m.tab.Types[to[n]] = mir.Type{..pkgimageTypeMoved(from.Types[n], to), Key: keys[i]}
+		mir.CopyBoxes(from, n, &m.tab, to[n])
+	}
+	to
+}
+
+// pkgimageText is the merge's index of the text s.
+func pkgimageText(m mut pkgimageMerge, s string) int {
+	match m.strAt.Get(s) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	m.strs = m.strs.Append(s)
+	m.strAt = m.strAt.Put(s, m.strs.Len()-1)
+	m.strs.Len() - 1
+}
+
+// pkgimageGlobals puts p's global slots in the merge and is where each went:
+// a slot is named by the function whose value p's initialisers store in it
+// (a package let's), so the bodies that read one let read one slot; a slot
+// no initialiser fills (a sometimes site's) by its number.
+func pkgimageGlobals(m mut pkgimageMerge, p mir.Program, types []int) []int {
+	let mut names = Map[int, string]{}
+	for fi in p.Inits {
+		let mut made = Map[int, string]{}
+		for x in p.Funcs[fi].Code {
+			if x.Op == mir.OCall {
+				made = made.Put(x.D, p.Funcs[x.A].Name)
+			}
+			if x.Op == mir.OSetGlobal {
+				names = names.Put(x.A, made.Get(x.B).GetOr(""))
+			}
+		}
+	}
+	let mut to = []int{}
+	let mut used = Map[string, bool]{}
+	for k, ty in p.Globals {
+		let mut key = names.Get(k).GetOr("") + "\t\(types[ty])"
+		if strings.HasPrefix(key, "\t") || used.Get(key) != option.None {
+			key = key + "\t\(k)"
+		}
+		used = used.Put(key, true)
+		match m.globalAt.Get(key) {
+		case option.Some as at:
+			to = to.Append(at.Value)
+		case option.None:
+			m.globals = m.globals.Append(types[ty])
+			m.globalAt = m.globalAt.Put(key, m.globals.Len()-1)
+			to = to.Append(m.globals.Len() - 1)
+		}
+	}
+	to
+}
+
+// pkgimageNamesFunc is whether instruction x names a function (its A).
+func pkgimageNamesFunc(x mir.Ins) bool { x.Op == mir.OCall || x.Op == mir.OFuncRef || x.Op == mir.OClosure }
+
+// pkgimageFuncRefs is the functions f names, in code order.
+func pkgimageFuncRefs(f mir.Func) []int {
+	let mut out = []int{}
+	for x in f.Code {
+		if pkgimageNamesFunc(x) {
+			out = out.Append(x.A)
+		}
+	}
+	out
+}
+
+// pkgimageFuncMoved is f naming each function to says.
+func pkgimageFuncMoved(f mir.Func, to []int) mir.Func {
+	let mut code = []mir.Ins{}
+	for x in f.Code {
+		code = code.Append(if pkgimageNamesFunc(x) { mir.Ins{..x, A: to[x.A]} } else { x })
+	}
+	mir.Func{..f, Code: code}
+}
+
+// pkgimageFuncRead is f with the types, texts (texts[i], the body's text i)
+// and global slots it names as the merge has them; the functions it names
+// stay the body's own.
+func pkgimageFuncRead(f mir.Func, types []int, texts []int, slots []int) mir.Func {
+	let mut code = []mir.Ins{}
+	for x in f.Code {
+		code = code.Append(
+			if x.Op == mir.OTypeDesc || x.Op == mir.OIfaceIs {
+				mir.Ins{..x, K: pkgimageAt(types, x.K)}
+			} else if x.Op == mir.OStr || x.Op == mir.ODefect {
+				mir.Ins{..x, A: pkgimageAt(texts, x.A)}
+			} else if x.Op == mir.OConv && x.B == 1 {
+				mir.Ins{..x, K: pkgimageAt(texts, x.K)}
+			} else if x.Op == mir.OGlobal || x.Op == mir.OSetGlobal {
+				mir.Ins{..x, A: pkgimageAt(slots, x.A)}
+			} else {
+				x
+			},
+		)
+	}
+	mir.Func{..f, Locals: pkgimageMoved(f.Locals, types), Result: pkgimageAt(types, f.Result), Fails: pkgimageMoved(f.Fails, types), Code: code}
+}
+
+// pkgimageSameFunc is whether f and g are one function but for which
+// functions they name.
+func pkgimageSameFunc(f mir.Func, g mir.Func) bool {
+	if f.Code.Len() != g.Code.Len() || f.Params != g.Params || f.Result != g.Result || f.Labels != g.Labels || f.ByLayout != g.ByLayout || f.Locals != g.Locals || f.Fails != g.Fails || f.MutArgs != g.MutArgs {
+		return false
+	}
+	for i, x in f.Code {
+		let y = g.Code[i]
+		if x.Op != y.Op || x.D != y.D || x.B != y.B || x.C != y.C || x.K != y.K || x.S != y.S || math.Float64bits(x.F) != math.Float64bits(y.F) || x.Xs != y.Xs || (x.A != y.A && !pkgimageNamesFunc(x)) {
+			return false
+		}
+	}
+	true
+}
+
+// pkgimageAdd puts p in the merge and is where each function of p went.
+func pkgimageAdd(m mut pkgimageMerge, p mir.Program) []int {
+	let types = m.pkgimageTypes(p.Types)
+	let mut texts = []int{}
+	for s in p.Strs {
+		texts = texts.Append(m.pkgimageText(s))
+	}
+	let slots = m.pkgimageGlobals(p, types)
+	let mut read = []mir.Func{}
+	let mut refs = [][]int{}
+	for f in p.Funcs {
+		read = read.Append(pkgimageFuncRead(f, types, texts, slots))
+		refs = refs.Append(pkgimageFuncRefs(f))
+	}
+	let all = m.funcs
+	let mine = read
+	let same = func(n int, k int) bool { pkgimageSameFunc(mine[n], all[k]) }
+	let refsAt = func(k int) []int { pkgimageFuncRefs(all[k]) }
+	let mut to = pkgimageFill(p.Funcs.Len(), -1)
+	let mut fresh = []int{}
+	for group in pkgimageGroups(refs) {
+		let met = pkgimageMatch(group[0], m.funcBy.Get(p.Funcs[group[0]].Name).GetOr([]int{}), to, refs, same, refsAt)
+		for n in group {
+			match met.Get(n) {
+			case option.Some as k:
+				to[n] = k.Value
+			case option.None:
+				to[n] = all.Len() + fresh.Len()
+				fresh = fresh.Append(n)
+			}
+		}
+	}
+	for n in fresh {
+		let name = p.Funcs[n].Name
+		m.funcs = m.funcs.Append(pkgimageFuncMoved(mine[n], to))
+		m.funcBy = m.funcBy.Put(name, m.funcBy.Get(name).GetOr([]int{}).Append(to[n]))
+	}
+	to
+}
+
+// pkgimageProgram is the image's program over bodies: its entry finds the
+// body its first argument names, runs that body's own initialisers and then
+// its main with the argument count the body's runner gave it (the image's
+// less the name and the source, pkgimageCommand), so a body
+// runs as it does in an image of its own. A function no body reaches is
+// left out. at is where each function of the merge went, -1 for one left
+// out.
+func pkgimageProgram(m pkgimageMerge, bodies []pkgimageBody) (mir.Program, []int) {
+	let mut at = pkgimageFill(m.funcs.Len(), -1)
+	let mut funcs = []mir.Func{}
+	let mut todo = []int{}
+	for b in bodies {
+		todo = todo.Concat(b.Inits).Append(b.Main)
+	}
+	let mut kept = []int{}
+	for todo.Len() > 0 {
+		let f = todo[todo.Len()-1]
+		todo = todo[0 : todo.Len()-1]
+		if at[f] >= 0 {
+			continue
+		}
+		at[f] = kept.Len()
+		kept = kept.Append(f)
+		todo = todo.Concat(pkgimageFuncRefs(m.funcs[f]))
+	}
+	for f in kept {
+		funcs = funcs.Append(pkgimageFuncMoved(m.funcs[f], at))
+	}
+	let mut tab = m.tab
+	let argsTy = mir.SliceOf(&tab, mir.TString)
+	let mut strs = m.strs
+	let mut wb = wrapBuilder{tab: tab, strs: strs, strAt: Map[string, int]{}, locals: []int{mir.TInt}, code: []mir.Ins{}, labels: 0}
+	let args = wbLocal(&wb, argsTy)
+	wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OExt, args, -1, -1, -1), S: "ergo_os_args"})
+	let zero = wbConst(&wb, 0)
+	let name = wbLocal(&wb, mir.TString)
+	wb.code = wb.code.Append(wbIns(mir.OIndex, name, args, zero, -1))
+	let own = wbConst(&wb, 3)
+	let node = wbBin(&wb, mir.BSub, 0, own)
+	for b in bodies {
+		strs = strs.Append(b.Name)
+		let run = wbLabel(&wb)
+		let next = wbLabel(&wb)
+		let want = wbLocal(&wb, mir.TString)
+		wb.code = wb.code.Append(wbIns(mir.OStr, want, strs.Len()-1, -1, -1))
+		let is = wbLocal(&wb, mir.TBool)
+		wb.code = wb.code.Append(wbIns(mir.OBin, is, name, want, mir.BEq))
+		wb.code = wb.code.Append(wbIns(mir.OBranch, -1, is, run, next))
+		wb.code = wb.code.Append(wbIns(mir.OLabel, -1, run, -1, -1))
+		for fi in b.Inits {
+			wb.code = wb.code.Append(wbIns(mir.OCall, -1, at[fi], -1, -1))
+		}
+		let r = wbLocal(&wb, mir.TInt)
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OCall, r, at[b.Main], -1, -1), Xs: []int{node}})
+		wb.code = wb.code.Append(wbIns(mir.ORet, -1, r, -1, -1))
+		wb.code = wb.code.Append(wbIns(mir.OLabel, -1, next, -1, -1))
+	}
+	strs = strs.Append("panic: nb2: the package image holds no body of this name")
+	wb.code = wb.code.Append(wbIns(mir.ODefect, -1, strs.Len()-1, -1, -1))
+	funcs = funcs.Append(mir.Func{..mir.NewFunc("nb2package.Main", 1, wb.locals, mir.TInt, []int{}, wb.code, wb.labels), MutArgs: []bool{false}})
+	(mir.Program{Types: tab, Funcs: funcs, Strs: strs, Entry: funcs.Len() - 1, Globals: m.globals, Inits: []int{}}, at)
+}
+
+// pkgimageCaseEnd is prog whose entry, when its body ends, still answers for
+// what the case owes: a failure that leaves the body, a Script operation
+// left unanswered (scriptUnanswered) and recorded CaseEvidence that is
+// refuted or incomplete (caseEvidenceWhy) stop the process with their
+// report. A test owes the first only, as its interpreted run does.
+func pkgimageCaseEnd(prog0 mir.Program, isLaw bool) mir.Program {
+	let evidence = if isLaw { programFuncIndex(prog0, "testing.TakeCaseEvidence") } else { -1 }
+	let script = isLaw && pkgimageScripts(prog0)
+	let (prog, held) = if script { pkgimageHeld(prog0) } else { (prog0, []int{}) }
+	let body = prog.Funcs[prog.Entry]
+	if body.Fails.Len() == 0 && evidence < 0 && !script {
+		return prog
+	}
+	let mut wb = wrapBuilder{tab: prog.Types, strs: prog.Strs, strAt: Map[string, int]{}, locals: body.Locals[0:body.Params], code: []mir.Ins{}, labels: 0}
+	let mut xs = []int{}
+	let mut muts = []bool{}
+	for i in 0..body.Params {
+		xs = xs.Append(i)
+		muts = muts.Append(false)
+	}
+	let ret = if body.Result == mir.TUnit { -1 } else { wbLocal(&wb, body.Result) }
+	let failed = wbLabel(&wb)
+	let mut union = -1
+	if body.Fails.Len() > 0 {
+		union = wbLocal(&wb, pkgimageFailUnion(&wb.tab, body.Fails))
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OCall, ret, prog.Entry, failed, union), Xs: xs})
+	} else {
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OCall, ret, prog.Entry, -1, -1), Xs: xs})
+	}
+	if script {
+		let owed = wbLocal(&wb, mir.TString)
+		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OExt, owed, -1, -1, -1), S: "ergo_script_unanswered"})
+		wb.pkgimageOwe(owed, "")
+		for slot in held {
+			let none = wbLocal(&wb, prog.Globals[slot])
+			wb.code = wb.code.Append(wbIns(mir.OZero, none, -1, -1, -1))
+			wb.code = wb.code.Append(wbIns(mir.OSetGlobal, -1, slot, none, -1))
+		}
+	}
+	if evidence >= 0 {
+		wb.pkgimageEvidence(prog, evidence)
+	}
+	wb.code = wb.code.Append(wbIns(mir.ORet, -1, ret, -1, -1))
+	if union >= 0 {
+		wb.code = wb.code.Append(wbIns(mir.OLabel, -1, failed, -1, -1))
+		wb.pkgimageEscaped(body, union, if isLaw { "panic: " + pkgimageOwed + "unexpected failure: " } else { "panic: unhandled failure: " })
+	}
+	let entry = mir.Func{..mir.NewFunc("nb2laws.caseEnd", body.Params, wb.locals, body.Result, []int{}, wb.code, wb.labels), MutArgs: muts}
+	mir.Program{..prog, Types: wb.tab, Strs: wb.strs, Funcs: prog.Funcs.Append(entry), Entry: prog.Funcs.Len()}
+}
+
+// pkgimageScripts is whether prog runs a Script operation, the only ones
+// that can be left unanswered.
+func pkgimageScripts(prog mir.Program) bool {
+	for f in prog.Funcs {
+		for x in f.Code {
+			if x.Op == mir.OExt && strings.HasPrefix(x.S, "ergo_script_") {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// pkgimageHeld is prog with every Script operation it makes also held by a
+// global slot, and those slots: the runtime forgets an operation's
+// unanswered calls when its last holder drops it, and the body drops its
+// own before the case ends.
+func pkgimageHeld(prog mir.Program) (mir.Program, []int) {
+	let mut tab = prog.Types
+	let mut globals = prog.Globals
+	let mut slotOf = Map[int, int]{}
+	let mut slots = []int{}
+	let mut funcs = prog.Funcs
+	for fi, f in prog.Funcs {
+		let mut locals = f.Locals
+		let mut code = []mir.Ins{}
+		let mut poses = []mir.Pos{}
+		for at, x in f.Code {
+			code = code.Append(x)
+			if x.Op == mir.OExt && x.S == "ergo_script_new_op" {
+				let ty = locals[x.D]
+				let slot = match slotOf.Get(ty) {
+				case option.Some as s:
+					s.Value
+				case option.None:
+					globals = globals.Append(mir.SliceOf(&tab, ty))
+					slotOf = slotOf.Put(ty, globals.Len()-1)
+					slots = slots.Append(globals.Len() - 1)
+					globals.Len() - 1
+				}
+				let l = locals.Len()
+				locals = locals.Append(globals[slot]).Append(globals[slot])
+				code = code.Append(wbIns(mir.OGlobal, l, slot, -1, -1)).Append(wbIns(mir.OAppend, l+1, l, x.D, -1)).Append(wbIns(mir.OSetGlobal, -1, slot, l+1, -1))
+			}
+			if f.CodePos.Len() == f.Code.Len() {
+				for poses.Len() < code.Len() {
+					poses = poses.Append(f.CodePos[at])
+				}
+			}
+		}
+		if code.Len() > f.Code.Len() {
+			funcs[fi] = mir.Func{..f, Locals: locals, Code: code, CodePos: poses}
+		}
+	}
+	(mir.Program{..prog, Types: tab, Globals: globals, Funcs: funcs}, slots)
+}
+
+// pkgimageFailUnion is the type a caught failure of failset lands in, as
+// fromcheck makes it.
+func pkgimageFailUnion(tab mut mir.Table, failset []int) int {
+	let mut keys = []string{}
+	for f in failset {
+		keys = keys.Append(tab.Types[f].Key)
+	}
+	let key = "fails{" + strings.Join(keys, "|") + "}"
+	match mir.Find(*tab, key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let i = mir.Reserve(tab, key)
+	mir.Fill(tab, i, mir.Type{..mir.NewTable().Types[mir.TUnit], Kind: mir.KUnion, Name: "fails", Variants: failset})
+	i
+}
+
+func pkgimageStr(wb mut wrapBuilder, s string) int {
+	wb.strs = wb.strs.Append(s)
+	let l = wbLocal(wb, mir.TString)
+	wb.code = wb.code.Append(wbIns(mir.OStr, l, wb.strs.Len()-1, -1, -1))
+	l
+}
+
+// pkgimageOwe stops the case with the report head and then the text in
+// local why, unless why is empty.
+func pkgimageOwe(wb mut wrapBuilder, why int, head string) {
+	let owes = wbLabel(wb)
+	let clean = wbLabel(wb)
+	let empty = wb.pkgimageStr("")
+	let is = wbLocal(wb, mir.TBool)
+	wb.code = wb.code.Append(wbIns(mir.OBin, is, why, empty, mir.BEq))
+	wb.code = wb.code.Append(wbIns(mir.OBranch, -1, is, clean, owes))
+	wb.code = wb.code.Append(wbIns(mir.OLabel, -1, owes, -1, -1))
+	let first = wb.pkgimageStr(pkgimageOwed + head)
+	let text = wbLocal(wb, mir.TString)
+	wb.code = wb.code.Append(wbIns(mir.OBin, text, first, why, mir.BAdd))
+	wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OExt, -1, -1, -1, -1), Xs: []int{text}, S: "ergo_assert_failed"})
+	wb.code = wb.code.Append(wbIns(mir.OJump, -1, clean, -1, -1))
+	wb.code = wb.code.Append(wbIns(mir.OLabel, -1, clean, -1, -1))
+}
+
+// pkgimageEvidence takes the case's CaseEvidence (testing.TakeCaseEvidence,
+// function take of prog) and stops the case for a refuted or incomplete one
+// in evidenceWhyOf's words.
+func pkgimageEvidence(wb mut wrapBuilder, prog mir.Program, take int) {
+	let took = prog.Funcs[take].Result
+	let types = prog.Types.Types
+	if types[took].Fields.Len() < 2 || types[types[took].Fields[1].T].Fields.Len() < 6 {
+		return
+	}
+	let evTy = types[took].Fields[1].T
+	let stTy = types[evTy].Fields[5].T
+	let r = wbLocal(wb, took)
+	wb.code = wb.code.Append(wbIns(mir.OCall, r, take, -1, -1))
+	let active = wbLocal(wb, mir.TBool)
+	wb.code = wb.code.Append(wbIns(mir.OField, active, r, 0, -1))
+	let given = wbLabel(wb)
+	let end = wbLabel(wb)
+	wb.code = wb.code.Append(wbIns(mir.OBranch, -1, active, given, end))
+	wb.code = wb.code.Append(wbIns(mir.OLabel, -1, given, -1, -1))
+	let ev = wbLocal(wb, evTy)
+	wb.code = wb.code.Append(wbIns(mir.OField, ev, r, 1, -1))
+	let st = wbLocal(wb, stTy)
+	wb.code = wb.code.Append(wbIns(mir.OField, st, ev, 5, -1))
+	let tag = wbLocal(wb, mir.TInt)
+	wb.code = wb.code.Append(wbIns(mir.OTag, tag, st, -1, -1))
+	for vi, vt in types[stTy].Variants {
+		let refuted = strings.Contains(types[vt].Name, "Refuted")
+		if !refuted && !strings.Contains(types[vt].Name, "Incomplete") {
+			continue
+		}
+		let head = if refuted { "refuted bounded campaign: " } else { "incomplete bounded campaign: " }
+		let bare = if refuted { "bounded campaign refuted" } else { "bounded campaign hit a hard cap" }
+		let mine = wbLabel(wb)
+		let next = wbLabel(wb)
+		let is = wbLocal(wb, mir.TBool)
+		wb.code = wb.code.Append(wbIns(mir.OBin, is, tag, wbConst(wb, vi), mir.BEq))
+		wb.code = wb.code.Append(wbIns(mir.OBranch, -1, is, mine, next))
+		wb.code = wb.code.Append(wbIns(mir.OLabel, -1, mine, -1, -1))
+		if types[vt].Fields.Len() > 0 && types[vt].Fields[0].T == mir.TString {
+			let part = wbLocal(wb, vt)
+			wb.code = wb.code.Append(wbIns(mir.OPayload, part, st, -1, -1))
+			let why = wbLocal(wb, mir.TString)
+			wb.code = wb.code.Append(wbIns(mir.OField, why, part, 0, -1))
+			wb.pkgimageOwe(why, head)
+		}
+		let plain = wb.pkgimageStr(bare)
+		wb.pkgimageOwe(plain, head)
+		wb.code = wb.code.Append(wbIns(mir.OJump, -1, next, -1, -1))
+		wb.code = wb.code.Append(wbIns(mir.OLabel, -1, next, -1, -1))
+	}
+	wb.code = wb.code.Append(wbIns(mir.OJump, -1, end, -1, -1))
+	wb.code = wb.code.Append(wbIns(mir.OLabel, -1, end, -1, -1))
+}
+
+// pkgimageEscaped stops the case for the failure of body in local union,
+// naming its type after head.
+func pkgimageEscaped(wb mut wrapBuilder, body mir.Func, union int, head string) {
+	let tag = wbLocal(wb, mir.TInt)
+	wb.code = wb.code.Append(wbIns(mir.OTag, tag, union, -1, -1))
+	for i, ft in body.Fails {
+		let mine = wbLabel(wb)
+		let next = wbLabel(wb)
+		let is = wbLocal(wb, mir.TBool)
+		wb.code = wb.code.Append(wbIns(mir.OBin, is, tag, wbConst(wb, i), mir.BEq))
+		wb.code = wb.code.Append(wbIns(mir.OBranch, -1, is, mine, next))
+		wb.code = wb.code.Append(wbIns(mir.OLabel, -1, mine, -1, -1))
+		wb.strs = wb.strs.Append(head + wb.tab.Types[ft].Name)
+		wb.code = wb.code.Append(wbIns(mir.ODefect, -1, wb.strs.Len()-1, -1, -1))
+		wb.code = wb.code.Append(wbIns(mir.OLabel, -1, next, -1, -1))
+	}
+	wb.strs = wb.strs.Append(head + "one of no type")
+	wb.code = wb.code.Append(wbIns(mir.ODefect, -1, wb.strs.Len()-1, -1, -1))
+}
+
+// pkgimageTestMain is the test prog's main over folder (nativeMain): a body
+// that needs the test's ambient and asks nothing of it gets one with no
+// operation. It is none for an entry that takes anything else.
+func pkgimageTestMain(prog0 mir.Program, folder string) option.Option[mir.Program] {
+	let prog = pkgimageCaseEnd(prog0, false)
+	if ambientEntry(prog) {
+		return option.Some{Value: nativeMain(prog, folder)}
+	}
+	let t = prog.Funcs[prog.Entry]
+	if t.Params != 1 || prog.Types.Types[t.Locals[0]].Key != "cap:prelude.TestAmbient" || prog.Types.Types[t.Locals[0]].Fields.Len() != 0 {
+		return option.None
+	}
+	let code = []mir.Ins{
+		wbIns(mir.OZero, 1, -1, -1, -1),
+		mir.Ins{..wbIns(mir.OIfaceMake, 2, 1, -1, -1), Xs: []int{}},
+		mir.Ins{..wbIns(mir.OCall, -1, prog.Entry, -1, -1), Xs: []int{2}},
+		wbIns(mir.OConst, 3, -1, -1, -1),
+		wbIns(mir.ORet, -1, 3, -1, -1),
+	}
+	let entry = mir.Func{..mir.NewFunc("nb2asserts.Main", 1, []int{mir.TInt, mir.TUnit, t.Locals[0], mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	option.Some{Value: mir.Program{..prog, Funcs: prog.Funcs.Append(entry), Entry: prog.Funcs.Len()}}
+}
+
+// pkgimageLinked is a linked image, or why bodies are not in one: refused
+// holds the bodies the emitter refuses, by their place, each with its reason.
+type pkgimageLinked { Text string, Refused Map[int, string] }
+
+// pkgimageLink links bodies' program into one image: hosted by plan when it
+// is (a body that calls C), else the counted freestanding image with its
+// live-blocks check. A refusal of the emitter is laid on the bodies that
+// reach a function it refuses, or on every body when no function of the
+// program is refused by itself.
+func pkgimageLink(m pkgimageMerge, bodies []pkgimageBody, plan backend.HostedPlan, rt [][]byte) pkgimageLinked {
+	let (prog, at) = m.pkgimageProgram(bodies)
+	let mut why = ""
+	let hosted = backend.HostedLink(emit.LinuxAmd64, prog, plan, "nb2package.Main") catch {
+	case backend.Refused as r:
+		why = r.Why
+		option.None
+	}
+	match hosted {
+	case option.Some as image:
+		return pkgimageLinked{Text: image.Value.Text(), Refused: Map[int, string]{}}
+	case option.None:
+	}
+	if why == "" {
+		let image = emit.LinkedRC(rc.Insert(prog), rt, true) catch {
+		case emit.NotEmitted as ne:
+			why = ClassifyEmitRefusal(ne.Op, ne.Why)
+			[]byte{}
+		}
+		if why == "" {
+			return pkgimageLinked{Text: image.Text(), Refused: Map[int, string]{}}
+		}
+	}
+	let mut all = []int{}
+	for i in 0..prog.Funcs.Len() {
+		all = all.Append(i)
+	}
+	let mut bad = Map[int, string]{}
+	if backend.UnlinkedWhy(plan) == option.None {
+		for i, res in emit.ProbeFuncs(prog, all) {
+			match res {
+			case option.Some as ne:
+				bad = bad.Put(i, ClassifyEmitRefusal(ne.Value.Op, ne.Value.Why))
+			case option.None:
+			}
+		}
+	}
+	let mut refused = Map[int, string]{}
+	for i, b in bodies {
+		let w = pkgimageReaches(prog, at, b, bad)
+		if w != "" {
+			refused = refused.Put(i, w)
+		}
+	}
+	if refused.Len() == 0 {
+		for i in 0..bodies.Len() {
+			refused = refused.Put(i, why)
+		}
+	}
+	pkgimageLinked{Text: "", Refused: refused}
+}
+
+// pkgimageReaches is the reason of the first function of bad that body b
+// reaches in prog, "" for none.
+func pkgimageReaches(prog mir.Program, at []int, b pkgimageBody, bad Map[int, string]) string {
+	if bad.Len() == 0 {
+		return ""
+	}
+	let mut seen = Map[int, bool]{}
+	let mut todo = pkgimageMoved(b.Inits.Append(b.Main), at)
+	for todo.Len() > 0 {
+		let f = todo[todo.Len()-1]
+		todo = todo[0 : todo.Len()-1]
+		if seen.Get(f) != option.None {
+			continue
+		}
+		seen = seen.Put(f, true)
+		match bad.Get(f) {
+		case option.Some as w:
+			return w.Value
+		case option.None:
+		}
+		todo = todo.Concat(pkgimageFuncRefs(prog.Funcs[f]))
+	}
+	""
+}
+
+// pkgimageNamed is runner for one body of the image: it runs a node of the
+// one-body route (nodeCommand) as the same node of the body name, with the
+// arguments an interpreted case reads (runnerCaseArgs: the package's source,
+// os.TestSource).
+type pkgimageNamed { runner Context[exec.Runner], source string, name string } implements exec.Runner
+
+func pkgimageCommand(p pkgimageNamed, c exec.Command) exec.Command {
+	exec.Command{..c, Args: c.Args[0:4].Append(p.name).Append("--source").Append(p.source).Concat(c.Args[4:c.Args.Len()])}
+}
+
+func Run(p pkgimageNamed, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	with p.runner {
+		try exec.Runner.Run(p.pkgimageCommand(c))
+	}
+}
+
+func Start(p pkgimageNamed, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	with p.runner {
+		try exec.Runner.Start(p.pkgimageCommand(c), s)
+	}
+}
+
+func Env(p pkgimageNamed) Map[string, string] {
+	with p.runner {
+		exec.Runner.Env()
+	}
+}
+
+// pkgimageTestEnd is a test's verdict from its process's end: exit 0 passes,
+// a panic fails with its report, a report of the compiler's own ("nb2: ")
+// and any other end (a kill by the bound, no memory under it) are refusals.
+// The live-blocks line comes after a body that ended well, and judges laws
+// only.
+func pkgimageTestEnd(x exec.Result) backend.CaseOutcome {
+	let at = if strings.HasPrefix(x.Stderr, "panic: ") { 0 } else { strings.Index(x.Stderr, "\npanic: ") + 1 }
+	if x.Status == 0 || (x.Status == 2 && strings.Contains(x.Stderr, "live blocks at exit") && !strings.HasPrefix(x.Stderr[at:x.Stderr.Len()], "panic: ")) {
+		return backend.CasePass{""}
+	}
+	if x.Status == 2 && strings.HasPrefix(x.Stderr[at:x.Stderr.Len()], "panic: ") {
+		let why = strings.TrimRight(x.Stderr[at+7:x.Stderr.Len()], "\n")
+		return if strings.HasPrefix(why, "nb2: ") { backend.CaseRefused{why} } else { backend.CaseFail{Why: why, At: ""} }
+	}
+	let first, _ = strings.CutOrAll(strings.TrimSpace(x.Stderr), "\n")
+	backend.CaseRefused{pkgimageBound + "exit \(x.Status): " + first}
+}
+
+let pkgimageBound = "native: ended by the run's bound (256 MiB, 10 s of CPU) or by no verdict: "
+
+// pkgimageTest runs the test body b of the image bin in its case folder,
+// made empty for it and removed when it ends.
+func pkgimageTest(b pkgimageBody, bin string) backend.CaseOutcome needs fs.Files | fs.Writes | exec.Runner {
+	fs.Writes.MkdirAll(b.Folder) catch {
+	case fs.Denied | fs.Failed:
+		return backend.CaseRefused{"native: cannot make the case folder " + b.Folder}
+	}
+	let mut why = ""
+	let x = exec.Runner.Run(nodeCommand(bin, 1)) catch {
+	case exec.NotFound | exec.Denied:
+		why = "native: failed to execute"
+		exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	case exec.Failed as f:
+		why = "native: failed to execute: " + f.Reason
+		exec.Result{Status: 0, Stdout: "", Stderr: ""}
+	}
+	fs.RemoveAll(b.Folder) catch {
+	case fs.Denied:
+	case fs.Failed:
+	}
+	if why != "" { backend.CaseRefused{why} } else { pkgimageTestEnd(x) }
+}
+
+// pkgimageLaw is a selected law: its candidate, its result so far, its body
+// in the image (-1 when it has none, and then r is its result), and what
+// names a case: its planned inputs over the merge's types.
+type pkgimageLaw {
+	cand  candidate,
+	r     LawResult,
+	body  int,
+	plan  InputPlan,
+	types []int,
+}
+
+// pkgimageLawEnd is law l's result from its run nr: held, false at a case, a
+// defect of the body or a case that owes a failure at its case, a site no
+// case hit or a leak; and refused when a case ended with no verdict.
+func pkgimageLawEnd(l pkgimageLaw, tab mir.Table, nr NativeResult) LawResult {
+	let r = LawResult{..l.r, Exhaustive: l.plan.Exhaustive, CasesRun: l.plan.Cases.Len()}
+	if nr.Status == NativeHolds {
+		return LawResult{..r, InterpStatus: VHolds, InterpWhy: ""}
+	}
+	let at = if nr.FailCase >= 0 && nr.FailCase < l.plan.Cases.Len() { FormatArgs(tab, l.cand.pnames, l.types, l.plan.Cases[nr.FailCase]) } else { "" }
+	let told = strings.TrimPrefix(nr.Why, "rc native defect: ")
+	if told != nr.Why && strings.HasPrefix(told, "panic: nb2: ") {
+		return LawResult{..r, InterpStatus: VRefused, InterpWhy: told[7:told.Len()]}
+	}
+	if nr.Status == NativeRefused {
+		return LawResult{..r, InterpStatus: VRefused, InterpWhy: nr.Why}
+	}
+	if strings.HasPrefix(nr.Why, "rc native exit ") {
+		return LawResult{..r, InterpStatus: VRefused, InterpWhy: pkgimageBound + nr.Why[10:nr.Why.Len()] + (if at == "" { "" } else { " at " + at })}
+	}
+	let why = if strings.HasPrefix(nr.Why, "rc native returned false") {
+		"interp returned false"
+	} else if strings.HasPrefix(told, "panic: "+pkgimageOwed) {
+		told[7+pkgimageOwed.Len():told.Len()]
+	} else if told != nr.Why {
+		"native defect: " + told
+	} else {
+		nr.Why
+	}
+	LawResult{..r, InterpStatus: VDisagree, InterpWhy: why, Input: at}
+}
+
+// pkgimageShared is the bodies of the targets lowered together, a lowering
+// for each target; at is where the body of "pkg name" is: its lowering and
+// its place there.
+type pkgimageShared { of []fromcheck.Bodies, at Map[string, (int, int)] }
+
+// pkgimageLower lowers the selected tests and plain laws of each target
+// together, so a function many bodies reach is lowered once
+// (fromcheck.BodiesOn).
+func pkgimageLower(loaded Loaded, pb mut fromcheck.Pb, sel lawsSelection, laws []candidate) pkgimageShared {
+	let mut out = pkgimageShared{of: []fromcheck.Bodies{}, at: Map[string, (int, int)]{}}
+	for dep in loaded.Program.Loaded {
+		if !strings.Contains("\n"+strings.Join(loaded.Targets, "\n")+"\n", "\n"+dep.Path+"\n") {
+			continue
+		}
+		let mut names = []string{}
+		for c in selectTests(dep, dep.Path) {
+			if sel.lawsKeeps(c.name, c.name) {
+				names = names.Append(c.name)
+			}
+		}
+		for c in laws {
+			if c.pkg == dep.Path && pkgimagePlain(c) {
+				names = names.Append(c.name)
+			}
+		}
+		let of = fromcheck.BodiesOn(pb, dep.Path, names) catch {
+		case fromcheck.Refused:
+			continue
+		}
+		for k, name in names {
+			out.at = out.at.Put(dep.Path+" "+name, (out.of.Len(), k))
+		}
+		out.of = out.of.Append(of)
+	}
+	out
+}
+
+// pkgimagePlain is whether the law c is lowered as an entry of its package
+// as it is written: no provider's, no refinement's and no rewrite law.
+func pkgimagePlain(c candidate) bool { c.member == option.None && !c.generic && !c.hasParamWhere && c.fnIdx != whereLawFn }
+
+// pkgimageLowered is the program of the body name of pkg, none when it was
+// not lowered with the others or reaches a function the lowering refused:
+// it is then lowered alone, for its own refusal.
+func pkgimageLowered(s pkgimageShared, pkg string, name string) option.Option[mir.Program] {
+	match s.at.Get(pkg + " " + name) {
+	case option.Some as at:
+		let (of, k) = at.Value
+		let p = fromcheck.BodyProgram(s.of[of], k) catch {
+		case fromcheck.Refused:
+			return option.None
+		}
+		option.Some{Value: p}
+	case option.None:
+		option.None
+	}
+}
+
+// pkgimageRun is a package judged by its image: its cases in the order the
+// one-body route lists them, the bodies' names in the image, and how many
+// links it took.
+type pkgimageRun { Cases []backend.TestCase, Links int }
+
+// pkgimageJudge judges the tests and laws of loaded that opts selects by
+// one linked image, and says each case when it is decided: a body that is
+// in no image in its turn, any other when its process ends. A run "for P"
+// that a context's run may stand for (selflawsDropBuilt) is said last.
+// source is the package's source as its cases read it.
+func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend.TestCase)) pkgimageRun needs fs.Files | fs.Writes | exec.Runner {
+	let sel = lawsSelect(opts)
+	let mut merge = pkgimageNew()
+	let mut bodies = []pkgimageBody{}
+	let mut names = Map[string, bool]{}
+	let mut tests = []assertCandidate{}
+	let mut testBody = []int{}
+	let mut testWhy = []string{}
+	let mut pb = fromcheck.NewPb(loaded.Program, false)
+	fromcheck.SetRows(&pb, loaded.Rows)
+	let (cands, refs0, left) = collectCandidates(loaded)
+	let (selected, keep) = sel.selflawsSelect(cands)
+	let shared = pkgimageLower(loaded, &pb, sel, selected)
+	for dep in loaded.Program.Loaded {
+		if !strings.Contains("\n"+strings.Join(loaded.Targets, "\n")+"\n", "\n"+dep.Path+"\n") {
+			continue
+		}
+		for c in selectTests(dep, dep.Path) {
+			if !sel.lawsKeeps(c.name, c.name) {
+				continue
+			}
+			tests = tests.Append(c)
+			let mut why = ""
+			let prog = match shared.pkgimageLowered(c.pkg, c.name) {
+			case option.Some as p:
+				p.Value
+			case option.None:
+				fromcheck.ProgramOn(&pb, c.pkg, c.name) catch {
+				case fromcheck.Refused as rf:
+					why = rf.Why
+					ambientBody()
+				}
+			}
+			let folder = opts.NativeDir + "/case_\(tests.Len())"
+			let main = if why == "" { pkgimageTestMain(prog, folder) } else { option.None }
+			match main {
+			case option.Some as p:
+				let body = merge.pkgimageBodyOf(p.Value, &names, "test "+c.name)
+				bodies = bodies.Append(pkgimageBody{..body, Folder: folder})
+				testBody = testBody.Append(bodies.Len() - 1)
+			case option.None:
+				why = if why == "" { "test: its entry takes more than the test's ambient" } else { why }
+				testBody = testBody.Append(-1)
+			}
+			testWhy = testWhy.Append(why)
+		}
+	}
+	let mut laws = []pkgimageLaw{}
+	if selected.Len() > 0 {
+		let mut own = loaded
+		let mut trimmed = load.EmptyProgram()
+		let mut last = ""
+		for c in selected {
+			let (r, planned) = shared.pkgimagePlan(&own, &pb, &trimmed, &last, refs0, c, opts)
+			let none = pkgimageLaw{cand: c, r: r, body: -1, plan: InputPlan{Exhaustive: false, Cases: [][]interp.V{}}, types: []int{}}
+			let jp = match planned {
+			case option.Some as p:
+				p.Value
+			case option.None:
+				laws = laws.Append(none)
+				continue
+			}
+			let ended = pkgimageCaseEnd(jp.prog, true)
+			let (wrapped, err) = WrapForNativeWithSometimes(ended, ended.Entry, jp.plan.Cases, c.sometimesSites.Len())
+			if err != "" {
+				laws = laws.Append(pkgimageLaw{..none, r: LawResult{..r, InterpWhy: err}})
+				continue
+			}
+			let body = merge.pkgimageBodyOf(wrapped, &names, c.label)
+			bodies = bodies.Append(pkgimageBody{..body, Cases: jp.plan.Cases.Len(), Sites: c.sometimesSites})
+			laws = laws.Append(pkgimageLaw{..none, body: bodies.Len() - 1, plan: jp.plan, types: pkgimageMoved(jp.paramTypes, merge.pkgimageTypes(jp.prog.Types))})
+		}
+	}
+	let bin = opts.NativeDir + "/package"
+	let image = merge.pkgimageWrite(bodies, lawsImagePlan(loaded, opts), opts, bin)
+	let runner = InForce[exec.Runner]()
+	let mut out = []backend.TestCase{}
+	for i, c in tests {
+		let bi = testBody[i]
+		let why = if bi < 0 { testWhy[i] } else { image.Refused.Get(bi).GetOr("") }
+		let mut outcome = pkgimageRefused(why)
+		if why == "" {
+			with context { exec.Runner: pkgimageNamed{runner: runner, source: source, name: bodies[bi].Name} } {
+				outcome = bodies[bi].pkgimageTest(bin)
+			}
+		}
+		let done = backend.TestCase{Name: c.name, Label: c.name, Outcome: outcome}
+		said(done)
+		out = out.Append(done)
+	}
+	let mut results = []LawResult{}
+	let mut held = Map[string, bool]{}
+	for i, l in laws {
+		let refusal = if l.body >= 0 { image.Refused.Get(l.body).GetOr("") } else { "" }
+		let r = if l.body < 0 {
+			l.r
+		} else if refusal != "" {
+			LawResult{..l.r, InterpStatus: VRefused, InterpWhy: refusal}
+		} else {
+			let b = bodies[l.body]
+			let (nr, _) = with context { exec.Runner: pkgimageNamed{runner: runner, source: source, name: b.Name} } {
+				judgeNodes(bin, b.Cases, b.Sites, true)
+			}
+			l.pkgimageLawEnd(merge.tab, nr)
+		}
+		results = results.Append(r)
+		if i < keep && r.InterpStatus == VRefused && (selflawsCannotBuild(l.cand, r) || selflawsUnfed(l.cand, r)) {
+			held = held.Put(r.Label, true)
+		} else if i < keep {
+			said(pkgimageLawCase(r))
+		}
+	}
+	unlinkBin(bin)
+	let (kept, dropped) = selflawsDropBuilt(selected, keep, results)
+	for r in kept {
+		out = out.Append(pkgimageLawCase(r))
+		if held.Get(r.Label) != option.None {
+			said(pkgimageLawCase(r))
+		}
+	}
+	for lo in left {
+		if !sel.lawsKeeps(lo.name, "law "+lo.name) {
+			continue
+		}
+		let done = pkgimageLawCase(refusedResult(lo))
+		said(done)
+		out = out.Append(done)
+	}
+	pkgimageRun{Cases: out.Concat(runnerUnlistedCases(Summary{..summarize(kept), Judged: laws.Len(), Unlisted: dropped})), Links: image.Links}
+}
+
+func pkgimageRefused(why string) backend.CaseOutcome {
+	backend.CaseRefused{why}
+}
+
+func pkgimageLawCase(r LawResult) backend.TestCase {
+	backend.TestCase{Name: r.Name, Label: r.Label, Outcome: runnerLawOutcome(r)}
+}
+
+// pkgimagePlan lowers the law cand and plans its cases as judgeCached does,
+// with no run; its result is the refusal when it has no plan. A law whose
+// cases take a test folder is refused (pkgimageUnconfined).
+func pkgimagePlan(shared pkgimageShared, loaded mut Loaded, pb mut fromcheck.Pb, trimmed mut load.Program, last mut string, refs Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
+	let (r0, lowered) = shared.pkgimageLowerLaw(loaded, pb, trimmed, last, cand)
+	let lp = match lowered {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		return (r0, option.None)
+	}
+	let (planned, pr) = match lawsPatternWhere(loaded.Program, refs, cand) {
+	case option.Some as pw:
+		lawsPlanPattern(pw.Value, cand, opts)
+	case option.None:
+		planLaw(lp, refs, cand, opts)
+	}
+	match planned {
+	case option.Some as p:
+		if casefolderAmbientAt(lp.prog) >= 0 {
+			return (LawResult{..r0, InterpWhy: pkgimageUnconfined}, option.None)
+		}
+		(r0, option.Some{Value: judgedProgram{prog: lp.prog, plan: p.Value, paramTypes: lp.paramTypes}})
+	case option.None:
+		(pr, option.None)
+	}
+}
+
+// pkgimageLowerLaw is lowerLaw for a law that may be lowered with the
+// others already.
+func pkgimageLowerLaw(shared pkgimageShared, loaded mut Loaded, pb mut fromcheck.Pb, trimmed mut load.Program, last mut string, cand candidate) (LawResult, option.Option[loweredLaw]) {
+	if pkgimagePlain(cand) {
+		match shared.pkgimageLowered(cand.pkg, cand.name) {
+		case option.Some as p:
+			let mut paramTypes = []int{}
+			for i in 0..casefolderInputs(p.Value) {
+				paramTypes = paramTypes.Append(p.Value.Funcs[p.Value.Entry].Locals[i])
+			}
+			return (lawBase(cand), option.Some{Value: loweredLaw{prog: p.Value, paramTypes: paramTypes}})
+		case option.None:
+		}
+	}
+	lowerLaw(loaded, pb, trimmed, last, cand)
+}
+
+// pkgimageBodyOf puts the wrapped program p in the merge as the body label,
+// numbered when names holds one of that label already.
+func pkgimageBodyOf(m mut pkgimageMerge, p mir.Program, names mut Map[string, bool], label string) pkgimageBody {
+	let to = m.pkgimageAdd(p)
+	let name = if (*names).Get(label) == option.None { label } else { "\(label) #\((*names).Len())" }
+	*names = (*names).Put(name, true)
+	pkgimageBody{Name: name, Folder: "", Cases: 0, Sites: []SometimesSite{}, Main: to[p.Entry], Inits: pkgimageMoved(p.Inits, to)}
+}
+
+// pkgimageWritten is an image on disk: the bodies it does not hold, each
+// with its reason, and how many links made it.
+type pkgimageWritten { Refused Map[int, string], Links int }
+
+// pkgimageWrite links bodies into one image and writes it to bin. Bodies
+// the emitter refuses are left out, and the others are linked without them.
+func pkgimageWrite(m pkgimageMerge, bodies []pkgimageBody, plan backend.HostedPlan, opts Options, bin string) pkgimageWritten needs fs.Writes {
+	let mut refused = Map[int, string]{}
+	let mut links = 0
+	for refused.Len() < bodies.Len() {
+		let mut at = []int{}
+		let mut live = []pkgimageBody{}
+		for i, b in bodies {
+			if refused.Get(i) == option.None {
+				at = at.Append(i)
+				live = live.Append(b)
+			}
+		}
+		let image = if opts.NativeDir == "" || opts.RuntimeObjs.Len() == 0 { pkgimageLinked{Text: "", Refused: Map[int, string]{}} } else { m.pkgimageLink(live, plan, opts.RuntimeObjs) }
+		if image.Refused.Len() > 0 {
+			for k, w in image.Refused {
+				refused = refused.Put(at[k], w)
+			}
+			continue
+		}
+		let mut why = if image.Text == "" { "no link" } else { "" }
+		if why == "" {
+			links = links + 1
+			why = pkgimageStore(opts.NativeDir, bin, image.Text)
+		}
+		if why != "" {
+			for i in at {
+				refused = refused.Put(i, why)
+			}
+		}
+		break
+	}
+	pkgimageWritten{Refused: refused, Links: links}
+}
+
+// pkgimageStore writes the image text to bin in dir: "", or why it could not.
+func pkgimageStore(dir string, bin string, text string) string needs fs.Writes {
+	fs.Writes.MkdirAll(dir) catch {
+	case fs.Denied | fs.Failed:
+		return "native: cannot make " + dir
+	}
+	fs.Writes.WriteFileMode(bin, text, nativeExeMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "native: cannot write " + bin
+	}
+	""
+}
+
+// pkgimageLog is an exec.Runner that runs nothing: it logs the image and
+// the body of each command and answers that the body held.
+type pkgimageLog { lines sync.Ref[[]string] } implements exec.Runner
+
+func pkgimageLogged(l pkgimageLog, line string) {
+	sync.Modify(l.lines, func(was []string) ([]string, []string) { (was, was.Append(line)) })
+}
+
+func Run(l pkgimageLog, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	l.pkgimageLogged("run " + c.Args[3] + " " + c.Args[4])
+	exec.Result{Status: 0, Stdout: "0\n", Stderr: ""}
+}
+
+func Start(l pkgimageLog, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.Ended(try l.Run(c), s)
+}
+
+func Env(_ pkgimageLog) Map[string, string] { Map[string, string]{} }
+
+// pkgimageHeldRun judges a package of n tests and n laws, whose processes
+// all hold, over a memory folder: its run, and the log of its processes
+// and of the cases it said, in order.
+func pkgimageHeldRun(n int) (pkgimageRun, []string) {
+	let mut src = "func twice(n int) int { n + n }\n"
+	for i in 0..n {
+		src = src + "\ntest T\(i) {\n\tassert twice(\(i)) == \(2 * i)\n}\n\nlaw L\(i)(b bool) { twice(\(i)) == \(2 * i) || b }\n"
+	}
+	let log = pkgimageLog{lines: sync.NewRef[[]string]([]string{})}
+	let mem = fstest.NewMemory()
+	let run = match demoModule(src) {
+	case option.Some as loaded:
+		with context { fs.Files: mem, fs.Writes: mem, exec.Runner: log } {
+			pkgimageJudge(loaded.Value, Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}, "", func(c backend.TestCase) {
+				log.pkgimageLogged("said " + c.Label)
+			})
+		}
+	case option.None:
+		pkgimageRun{Cases: []backend.TestCase{}, Links: 0}
+	}
+	(run, log.lines.Get())
+}
+
+// PackageImageLinksOnceForEveryTestAndLaw: a package of one test and one
+// law, or of two and two, is judged by one link, and every process runs
+// that one image, once for each body, by its name.
+law PackageImageLinksOnceForEveryTestAndLaw(two bool) {
+	let n = if two { 2 } else { 1 }
+	let (run, log) = pkgimageHeldRun(n)
+	let mut want = []string{}
+	for i in 0..n {
+		want = want.Append("run /native/package test T\(i)")
+	}
+	for i in 0..n {
+		want = want.Append("run /native/package law L\(i)")
+	}
+	let mut ran = []string{}
+	for line in log {
+		if strings.HasPrefix(line, "run ") {
+			ran = ran.Append(line)
+		}
+	}
+	run.Links == 1 && run.Cases.Len() == 2*n && ran == want
+}
+
+// PackageImageSaysAVerdictBeforeTheNextBodyRuns: each body's verdict is
+// said between its process and the next body's.
+law PackageImageSaysAVerdictBeforeTheNextBodyRuns(two bool) {
+	let (run, log) = pkgimageHeldRun(if two { 2 } else { 1 })
+	if log.Len() != 2*run.Cases.Len() {
+		return false
+	}
+	for i, c in run.Cases {
+		if !strings.HasPrefix(log[2*i], "run ") || log[2*i+1] != "said "+c.Label {
+			return false
+		}
+	}
+	true
+}

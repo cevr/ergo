@@ -1,0 +1,133 @@
+// kv_file: std/kv/file over std/fstest's disk in memory. A fresh store has
+// no entry; a put is read back, the last put of a key wins, an empty value
+// is a value, keys keep every byte; a delete is whether the key held one; a
+// reopen replays the log; Compact rewrites it as one put per key in key
+// order; Scan walks a prefix by key and stops; a cut last line is dropped
+// and a whole line that is not a record makes Open fail naming it. No host
+// disk, no clock. The Go route is the oracle.
+
+import fs
+import fstest
+import kv
+import kv/file
+import option
+
+// put is s's answer to a put of value under key.
+func put(s file.Store, key string, value string) string {
+	s.Put(key, value) catch {
+	case kv.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"ok"
+}
+
+// get is key's value in brackets, or "none".
+func get(s file.Store, key string) string {
+	let held = s.Get(key) catch {
+	case kv.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	match held {
+	case option.Some[string] as v:
+		"[" + v.Value + "]"
+	case option.None:
+		"none"
+	}
+}
+
+// del is whether a delete of key found it.
+func del(s file.Store, key string) string {
+	let had = s.Delete(key) catch {
+	case kv.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	if had { "yes" } else { "no" }
+}
+
+// scan is the entries under prefix by key, as key=value;.
+func scan(s file.Store, prefix string) string {
+	let seq = s.Scan(prefix) catch {
+	case kv.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	let mut out = ""
+	for e in seq {
+		out = out + e.Key + "=" + e.Value + ";"
+	}
+	"[" + out + "]"
+}
+
+// compact is s's answer to a compact.
+func compact(s file.Store) string {
+	s.Compact() catch {
+	case kv.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"ok"
+}
+
+// log is the text of path, or a word when it cannot be read.
+func log(disk fstest.Memory, path string) string {
+	disk.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "unread"
+	}
+}
+
+// openFailure is why path does not open, or "opened".
+func openFailure(disk fstest.Memory, path string) string {
+	file.Open(disk, disk, path) catch {
+	case kv.Failed as f:
+		return f.Reason
+	}
+	"opened"
+}
+
+// seed writes one put at path on a fresh disk.
+func seed(disk fstest.Memory, path string) string {
+	let s = file.Open(disk, disk, path) catch {
+	case kv.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	put(s, "k", "v")
+}
+
+func Main(argc int) string {
+	let disk = fstest.NewMemory()
+	let path = "kv.log"
+	let s = file.Open(disk, disk, path) catch {
+	case kv.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	let mut out = "empty " + get(s, "a") + " " + scan(s, "")
+	out = out + "\nput " + put(s, "b/2", "two") + put(s, "a", "one") + put(s, "b/1", "uno") + put(s, "b/10", "ten") + put(s, "c", "")
+	out = out + "\nget " + get(s, "a") + get(s, "c") + get(s, "zz") + get(s, "b/")
+	out = out + "\nover " + put(s, "a", "quote \"and\t tab\n") + get(s, "a")
+	out = out + "\nuni " + put(s, "unié", "café ☃") + get(s, "unié")
+	out = out + "\ndel " + del(s, "a") + " " + del(s, "a") + " " + del(s, "zz") + get(s, "a")
+	out = out + "\nscan " + scan(s, "b/") + scan(s, "") + scan(s, "b/1") + scan(s, "x")
+	let back = file.Open(disk, disk, path) catch {
+	case kv.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	out = out + "\nreopen " + scan(back, "") + " " + get(back, "b/10")
+	let _ = put(back, "d", "dee")
+	let _ = del(back, "c")
+	out = out + "\ncompact " + compact(back) + " " + log(disk, path)
+	disk.AppendFile(path, "put\t\"cut") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "torn append"
+	}
+	let after = file.Open(disk, disk, path) catch {
+	case kv.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	out = out + "\ntorn " + scan(after, "") + " " + put(after, "f", "fin") + " " + log(disk, path)
+	let bad = fstest.NewMemory()
+	let seeded = seed(bad, "bad.log")
+	bad.AppendFile("bad.log", "nonsense line\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "bad append"
+	}
+	out + "\nseeded " + seeded + " bad " + openFailure(bad, "bad.log") + " argc \(argc)"
+}

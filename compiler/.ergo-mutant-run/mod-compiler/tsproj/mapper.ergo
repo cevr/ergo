@@ -1,0 +1,313 @@
+// The content mapper: Transform, which projects a checked file to
+// TypeScript, and the Content-Length framing its JSON-RPC loop reads. The
+// Ergo twin of internal/tsproj/mapper.go:17-55 and :157-194. Serve
+// (:67-155) is a later unit (tsmap_cmd.ergo), so only what it calls is
+// here.
+
+import compiler/report
+import filepath
+import option
+import os
+import strconv
+import strings
+
+// TransformSource is the checked folder a Transform projects: the root
+// package's files as slash-separated names relative to the module root, its
+// checked facts, and the overlay check's diagnostics. The self-hosted
+// overlay check (stage0front.CheckTreeOverlay) and the builder of Package
+// from its analysis are later units, so this takes what they give, as
+// project.ergo's Package takes the checker's facts.
+type TransformSource {
+	Files       []string,
+	Package     Package,
+	Diagnostics []report.Diagnostic,
+}
+
+// TransformFailure is Transform's refusal: a relative path it cannot make
+// absolute because the working directory cannot be read (the host's
+// reason, as Go's filepath.Abs returns os.Getwd's error), or a file that
+// is not one of the checked package's sources.
+type TransformFailure { Message string }
+
+// Transform projects checked, requested file fileName, whose text is the
+// editor's content, to the content mapper's output. The check's diagnostics
+// become TS diagnostics of code 1001 at the same text; a diagnostic in a
+// dependency has no span here, so it is placed at the start and its message
+// names its source. With no diagnostics, the root package's checked facts
+// project through Project, and Project's refusal is a code 1002 diagnostic.
+// fileName is made absolute as Go's filepath.Abs does: an absolute name is
+// cleaned, without reading the working directory; a relative one is joined
+// to it. The separator is '/' on every target (std filepath), so the
+// absolute name is already slash-separated.
+func Transform(fileName string, content string, src TransformSource, options Options) Output fails TransformFailure needs os.Process {
+	let slash = if filepath.IsAbs(fileName) {
+		filepath.Clean(fileName)
+	} else {
+		let wd = os.Process.Getwd() catch {
+		case os.NoWorkdir as e:
+			return TransformFailure{Message: e.Message}
+		}
+		filepath.AbsFrom(wd, fileName)
+	}
+	if src.Diagnostics.Len() > 0 {
+		return Output{
+			Text:        "export {};\n",
+			Extension:   ".ts",
+			Mappings:    [][]int{},
+			Diagnostics: transformDiagnostics(slash, content, src.Diagnostics, options.Encoding),
+		}
+	}
+	for rel in src.Files {
+		if strings.HasSuffix(slash, "/"+rel) {
+			let out = Project(src.Package, content, options) catch {
+			case ProjectionFailure as f:
+				return Output{
+					Text:        "export {};\n",
+					Extension:   ".ts",
+					Mappings:    [][]int{},
+					Diagnostics: []Diagnostic{Diagnostic{Message: f.Message, Start: 0, Length: 0, Code: 1002}},
+				}
+			}
+			return out
+		}
+	}
+	TransformFailure{Message: fileName + " is not a package source file"}
+}
+
+// transformDiagnostics projects the overlay check's diagnostics as the
+// mapper's TS diagnostics: code 1001, at the diagnostic's own span counted
+// in the position encoding. A span outside content, and every diagnostic of
+// another file, starts at 0 with length 0.
+func transformDiagnostics(slash string, content string, diags []report.Diagnostic, encoding string) []Diagnostic {
+	let mut out = []Diagnostic{}
+	for d in diags {
+		let mut start = d.Span.Offset
+		let mut length = d.Span.Length
+		let mut message = d.Code + ": " + d.Message
+		if !strings.HasSuffix(slash, "/"+d.File) {
+			start = 0
+			length = 0
+			message = d.File + ":" + strconv.Itoa(d.Span.Line) + ":" + strconv.Itoa(d.Span.Column) + ": " + message
+		}
+		if start < 0 || start+length > content.Len() {
+			start = 0
+			length = 0
+		}
+		out = out.Append(Diagnostic{
+			Message: message,
+			Start:   units(content[0:start], encoding),
+			Length:  units(content[start:start+length], encoding),
+			Code:    1001,
+		})
+	}
+	out
+}
+
+// maxFrame bounds one mapper frame's body, as Go's readFrame (maxFrame).
+let maxFrame = 16 << 20
+
+// maxHeader bounds one mapper frame's header, every line of it counted, as
+// Go's readFrame.
+let maxHeader = 8192
+
+// maxLine bounds one header line: Go's readFrame reads lines through a
+// bufio.Reader whose 4096-byte buffer refuses a longer line before the
+// 8192-byte header bound can be reached.
+let maxLine = 4096
+
+// FrameFailure is a mapper framing refusal: a header this protocol cannot
+// read or a body its length cannot deliver.
+type FrameFailure { Message string }
+
+// writeFrame frames body as one mapper message: its byte length in a
+// Content-Length header, a blank line, then the body.
+func writeFrame(body string) string {
+	"Content-Length: " + strconv.Itoa(body.Len()) + "\r\n\r\n" + body
+}
+
+// readFrame reads one frame through read, which hands back at most n bytes
+// and "" at the end of the input. None is a clean end of input at a frame
+// boundary; a failure is a header or body the protocol refuses, with Go's
+// message. The body's 16 MiB bound is checked before anything is read for
+// it.
+func readFrame(read func(n int) string) option.Option[string] fails FrameFailure {
+	let mut used = 0
+	let mut length = -1
+	for {
+		let (line, atEOF) = try readHeaderLine(read)
+		if atEOF {
+			if used == 0 {
+				return option.None
+			}
+			return FrameFailure{Message: "mapper header: EOF"}
+		}
+		used = used + line.Len()
+		if used > maxHeader {
+			return FrameFailure{Message: "mapper header exceeds 8192 bytes"}
+		}
+		let header = strings.TrimSpace(line)
+		if header == "" {
+			break
+		}
+		match strings.Cut(header, ":") {
+		case option.Some[strings.Halves] as kv:
+			if strings.EqualFold(kv.Value.Before, "Content-Length") {
+				if length != -1 {
+					return FrameFailure{Message: "duplicate mapper Content-Length"}
+				}
+				length = strconv.Atoi(strings.TrimSpace(kv.Value.After)) catch {
+				case strconv.Malformed | strconv.OutOfRange:
+					return FrameFailure{Message: "invalid mapper Content-Length"}
+				}
+				if length < 0 || length > maxFrame {
+					return FrameFailure{Message: "invalid mapper Content-Length"}
+				}
+			}
+		case option.None:
+			return FrameFailure{Message: "malformed mapper header"}
+		}
+	}
+	if length < 0 {
+		return FrameFailure{Message: "mapper Content-Length missing"}
+	}
+	let mut body = strings.NewBuilder()
+	let mut left = length
+	for left > 0 {
+		let chunk = read(left)
+		if chunk == "" {
+			return FrameFailure{Message: "unexpected EOF"}
+		}
+		body.WriteString(chunk)
+		left = left - chunk.Len()
+	}
+	option.Some[string]{Value: body.String()}
+}
+
+// readHeaderLine reads one header line through read, through its newline.
+// It reports atEOF when the input ends before the line's first byte, which
+// readFrame alone can read as a clean frame end. A line past the Go reader's
+// buffer fails as Go's does.
+func readHeaderLine(read func(n int) string) (string, bool) fails FrameFailure {
+	let mut line = strings.NewBuilder()
+	for {
+		if line.Len() == maxLine {
+			return FrameFailure{Message: "mapper header: bufio: buffer full"}
+		}
+		let next = read(1)
+		if next == "" {
+			if line.Len() == 0 {
+				return ("", true)
+			}
+			return FrameFailure{Message: "mapper header: EOF"}
+		}
+		line.WriteString(next)
+		if next == "\n" {
+			return (line.String(), false)
+		}
+	}
+}
+
+// MapperFrameRoundTrips: a drawn payload written as a frame reads back as
+// it, to the frame's end, and the next read is a clean end of input; a
+// header past 8192 bytes, a line past the reader's buffer, a duplicate or
+// a missing Content-Length fails with Go's message.
+law MapperFrameRoundTrips(payload string) {
+	let frame = writeFrame(payload)
+	let mut at = 0
+	let read = func(n int) string {
+		let stop = if at+n > frame.Len() { frame.Len() } else { at + n }
+		let part = frame[at:stop]
+		at = stop
+		part
+	}
+	let body = readFrame(read) catch {
+	case FrameFailure:
+		return false
+	}
+	let readBack = match body {
+	case option.Some[string] as b:
+		b.Value == payload && at == frame.Len()
+	case option.None:
+		false
+	}
+	let next = readFrame(read) catch {
+	case FrameFailure:
+		return false
+	}
+	let drained = match next {
+	case option.None:
+		true
+	case option.Some[string]:
+		false
+	}
+		readBack && drained &&
+		frameFailure("Content-Length: 0\r\n"+strings.Repeat("X-Pad: "+strings.Repeat("y", 200)+"\r\n", 40)) == "mapper header exceeds 8192 bytes" &&
+		frameFailure("X: "+strings.Repeat("y", 5000)+"\r\n\r\n") == "mapper header: bufio: buffer full" &&
+		frameFailure("Content-Length: 1\r\nContent-Length: 1\r\n\r\nx") == "duplicate mapper Content-Length" &&
+		frameFailure("X: y\r\n\r\n") == "mapper Content-Length missing"
+}
+
+// frameFailure is readFrame's refusal message for text read whole, or ""
+// when text reads as a frame.
+func frameFailure(text string) string {
+	let mut at = 0
+	let read = func(n int) string {
+		let stop = if at+n > text.Len() { text.Len() } else { at + n }
+		let part = text[at:stop]
+		at = stop
+		part
+	}
+	let _ = readFrame(read) catch {
+	case FrameFailure as f:
+		return f.Message
+	}
+	""
+}
+
+// TransformOfAnAbsoluteNameReadsNoWorkdir: an absolute file name is
+// resolved without the working directory, so Transform answers the same
+// under a process whose Getwd fails as under one whose Getwd succeeds;
+// a relative name reads it, and Getwd's failure is Transform's, with the
+// host's reason.
+law TransformOfAnAbsoluteNameReadsNoWorkdir(name string, content string, files []string, diagnosed bool) {
+	let diags = if diagnosed { []report.Diagnostic{report.Diagnostic{Code: "E1", File: name, Message: "m", Span: report.NoSpan()}} } else { []report.Diagnostic{} }
+	let src = TransformSource{Files: files, Package: Package{Types: []Type{}, Path: ""}, Diagnostics: diags}
+	let abs = "/" + name
+	let gone = with context { os.Process: workdir{dir: "", removed: true} } { transformOutcome(abs, content, src) }
+	let here = with context { os.Process: workdir{dir: "w", removed: false} } { transformOutcome(abs, content, src) }
+	let relGone = with context { os.Process: workdir{dir: "", removed: true} } { transformOutcome(name, content, src) }
+	let relHere = with context { os.Process: workdir{dir: "w", removed: false} } { transformOutcome(name, content, src) }
+	gone == here && (filepath.IsAbs(name) || (relGone == "fail: removed" && relHere != relGone))
+}
+
+// transformOutcome is Transform's answer as text: its failure's message, or
+// the output's text and each diagnostic's code, place and message.
+func transformOutcome(fileName string, content string, src TransformSource) string needs os.Process {
+	let out = Transform(fileName, content, src, Options{JavaScript: false, Encoding: ""}) catch {
+	case TransformFailure as f:
+		return "fail: " + f.Message
+	}
+	let mut b = strings.NewBuilder()
+	b.WriteString(out.Text)
+	for d in out.Diagnostics {
+		b.WriteString(strconv.Itoa(d.Code) + ":" + strconv.Itoa(d.Start) + ":" + strconv.Itoa(d.Length) + ":" + d.Message + "\n")
+	}
+	b.String()
+}
+
+// workdir is the Process of Transform's law: no arguments or environment,
+// and the working directory "/" + dir, or none when removed.
+type workdir { dir string, removed bool } implements os.Process
+
+func Args(_ workdir) []string { []string{} }
+
+func Getenv(_ workdir, _ string) option.Option[string] { option.None }
+
+func Environ(_ workdir) Map[string, string] { Map[string, string]{} }
+
+func Getwd(w workdir) string fails os.NoWorkdir {
+	if w.removed {
+		return os.NoWorkdir{Message: "removed"}
+	}
+	"/" + w.dir
+}

@@ -1,0 +1,136 @@
+// session_file: std/session/file over std/fstest's disk in memory, with a
+// policy in milliseconds and manual times. A session established under a
+// digest is Valid while young, Renew when its renewAfter has passed, and
+// Invalid when idle, too old, rotated away or revoked; a second establish
+// of a digest is Conflict; a rotate moves a live session and refuses an old
+// one; a revoke is whether it ended one; RevokeAll ends a subject's
+// sessions below a revision; a reopen replays the log, a cut last line is
+// dropped, and a whole line that is not a change makes Open fail naming it.
+// No clock, no task. The Go route is the oracle.
+
+import fs
+import fstest
+import session
+import session/file
+import time
+
+// rec is a record's subject, revision and times.
+func rec(prefix string, r session.Record) string {
+	prefix + " " + r.Subject + "/\(r.Revision)/\(time.UnixSeconds(r.Created)).\(time.Nanosecond(r.Created))/\(time.UnixSeconds(r.Renewed)).\(time.Nanosecond(r.Renewed))"
+}
+
+// established is s's answer to keeping d as a session of subject.
+func established(s file.Store, d session.Digest, subject string, revision int, ms int64) string {
+	s.Establish(d, subject, revision, time.UnixMilli(ms)) catch {
+	case session.Conflict:
+		return "conflict"
+	case session.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"ok"
+}
+
+// verified is s's verdict on d at ms.
+func verified(s file.Store, d session.Digest, ms int64) string {
+	let v = s.Verify(d, time.UnixMilli(ms)) catch {
+	case session.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	match v {
+	case session.Valid as l:
+		rec("valid", l.Record)
+	case session.Renew as l:
+		rec("renew", l.Record)
+	case session.Invalid:
+		"invalid"
+	}
+}
+
+// rotated is s's answer to moving old to next at ms.
+func rotated(s file.Store, old session.Digest, next session.Digest, ms int64) string {
+	let r = s.Rotate(old, next, time.UnixMilli(ms)) catch {
+	case session.Conflict:
+		return "conflict"
+	case session.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	rec("moved", r)
+}
+
+// revoked is whether s ended d.
+func revoked(s file.Store, d session.Digest) string {
+	let held = s.Revoke(d) catch {
+	case session.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	if held { "held" } else { "gone" }
+}
+
+// revokedAll is s's answer to RevokeAll of subject below revision.
+func revokedAll(s file.Store, subject string, revision int) string {
+	s.RevokeAll(subject, revision) catch {
+	case session.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	"ok"
+}
+
+// openFailure is why path does not open, or "opened".
+func openFailure(disk fstest.Memory, path string, p session.Policy) string {
+	file.Open(disk, disk, path, p) catch {
+	case session.Failed as f:
+		return f.Reason
+	}
+	"opened"
+}
+
+func Main(argc int) string {
+	let p = session.PolicyMillis(10, 20, 70)
+	let t1 = session.DigestOf(session.TokenOf("t1"))
+	let t2 = session.DigestOf(session.TokenOf("t2"))
+	let t3 = session.DigestOf(session.TokenOf("t3"))
+	let t4 = session.DigestOf(session.TokenOf("t4"))
+	let disk = fstest.NewMemory()
+	let path = "sessions.log"
+	let s = file.Open(disk, disk, path, p) catch {
+	case session.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	let mut out = "digest " + session.DigestText(t1) + " " + session.DigestText(session.DigestOf(session.TokenOf("")))
+	out = out + "\nempty " + verified(s, t1, 0) + " " + revoked(s, t1)
+	out = out + "\nestablish " + established(s, t1, "s", 1, 0) + " " + established(s, t1, "s", 1, 5) + " " + verified(s, t1, 0)
+	out = out + "\nyoung " + verified(s, t1, 9) + " " + verified(s, t1, 10) + " " + verified(s, t1, 31) + " " + verified(s, t1, 100)
+	out = out + "\nrotate " + rotated(s, t2, t3, 10) + " " + rotated(s, t1, t2, 10) + " " + verified(s, t1, 10) + " " + verified(s, t2, 10)
+	out = out + "\nrotate2 " + rotated(s, t2, t3, 11) + " " + rotated(s, t2, t1, 12) + " " + verified(s, t1, 12) + " " + verified(s, t2, 12)
+	out = out + "\nrevoke " + revoked(s, t1) + " " + revoked(s, t1) + " " + verified(s, t1, 13)
+	out = out + "\nrev2 " + established(s, t1, "s", 2, 20) + " " + established(s, t3, "s", 3, 21) + " " + verified(s, t1, 21) + " " + verified(s, t3, 21)
+	out = out + "\nall " + revokedAll(s, "s", 3) + " " + verified(s, t1, 22) + " " + verified(s, t3, 22) + " " + verified(s, t3, 121)
+	let back = file.Open(disk, disk, path, p) catch {
+	case session.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	out = out + "\nreopen " + verified(back, t3, 22) + " " + verified(back, t1, 22) + " " + established(back, t4, "s", 4, 30) + " " + verified(back, t4, 30)
+	out = out + "\nlog " + (disk.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "unread"
+	})
+	disk.AppendFile(path, "rot\t") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "torn append"
+	}
+	let torn = file.Open(disk, disk, path, p) catch {
+	case session.Failed as f:
+		return "failed \(f.Reason)"
+	}
+	out = out + "\ntorn " + verified(torn, t3, 22) + " " + established(torn, t2, "s", 5, 40)
+	let bad = fstest.NewMemory()
+	let seeded = established(file.Open(bad, bad, "bad.log", p) catch {
+	case session.Failed:
+		return "failed"
+	}, t1, "s", 1, 0)
+	bad.AppendFile("bad.log", "nonsense\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "bad append"
+	}
+	out + "\nbad " + seeded + " " + openFailure(bad, "bad.log", p) + " argc \(argc)"
+}

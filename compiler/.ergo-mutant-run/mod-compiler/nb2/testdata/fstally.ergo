@@ -1,0 +1,58 @@
+// std/fs's TallyTree over std/fstest's Memory, called where the context
+// binds its providers and from a function whose own row holds more of
+// std/fs's capabilities. TallyTree needs Pages | Owns, which std/fs's pool
+// interns in the other order than this package's (T-DS-STDCORPUS-Q 2:
+// each provider reached the other's slot, "ssa invalid" and a panic of
+// the interpreter).
+import fs
+import fstest
+import option
+
+// line is what the tally of root counted, or the failure as a word.
+func line(root string, limit int) string needs fs.Pages | fs.Owns {
+	let t = fs.TallyTree(root, fs.TallyOptions{Exclusive: true, Stop: []string{}, StopPrefixes: []string{}, StopFiles: []string{"b.txt"}, PageLimit: limit}) catch {
+	case fs.NotFound:
+		return "nf"
+	case fs.Denied | fs.Failed:
+		return "bad"
+	}
+	let stopped = match t.Stopped {
+	case option.Some[string] as s:
+		s.Value
+	case option.None:
+		"-"
+	}
+	"files \(t.Files) dirs \(t.Dirs) alloc \(t.Allocated) excl \(t.Exclusive) measured \(t.Measured) stopped \(stopped) peak \(t.PeakPending)"
+}
+
+// wide reads root's text and tallies it from a row of four capabilities.
+func wide(root string) string needs fs.Files | fs.Writes | fs.Pages | fs.Owns {
+	fs.Writes.WriteFile(root+"/c.txt", "three") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write failed"
+	}
+	let text = fs.Files.ReadFile(root + "/c.txt") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "read failed"
+	}
+	text + " " + line(root, 2)
+}
+
+func Main(argc int) string {
+	let m = fstest.NewMemory()
+	m.MkdirAll("/d/e") catch { case fs.Denied | fs.Failed: return "mkdir failed\n" }
+	m.WriteFile("/d/a.txt", "one \(argc)") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write failed\n"
+	}
+	m.WriteFile("/d/e/b.txt", "two") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return "write failed\n"
+	}
+	with context { fs.Pages: m, fs.Owns: m } {
+		let direct = line("/d", 1) + "\n" + line("/d/a.txt", 1) + "\n" + line("/none", 1)
+		with context { fs.Files: m, fs.Writes: m } {
+			direct + "\n" + wide("/d") + "\n"
+		}
+	}
+}

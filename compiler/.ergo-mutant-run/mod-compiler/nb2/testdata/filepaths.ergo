@@ -1,0 +1,20 @@
+// std filepath and strings.Join on the native route (their Ergo rows in
+// std/native.externs): Clean, Split, Base, Dir, Ext, IsAbs, Join, and
+// Rel with its NotRelative failure.
+
+import filepath
+import strings
+
+func rel(b string, t string) string {
+	filepath.Rel(b, t) catch {
+	case filepath.NotRelative as e:
+		return "!" + e.Base + ">" + e.Target
+	}
+}
+
+func Main(argc int) string {
+	let p = "/a/./b/../c\(argc)//d.txt"
+	let s = filepath.Split(p)
+	let xs = []string{filepath.Clean(p), s.Dir, s.File, filepath.Base(p), filepath.Dir(p), filepath.Ext(p), "\(filepath.IsAbs(p))", filepath.Join([]string{"x", "", "../y", "z/"}), rel("/a/b", "/a/c/d"), rel("a", "/b"), rel("../a", "b"), filepath.Base(""), filepath.Dir("e")}
+	strings.Join(xs, ",")
+}

@@ -1,0 +1,8 @@
+// std/crc32 passes Go's package variable IEEETable to hash/crc32.Update
+// (std/crc32/crc32.ergo:16,24); a package-level value bound to the host has
+// no native binding (std/native.externs has only the two functions).
+import crc32
+
+func Main(argc int) string {
+	"\(crc32.Update(0, "abc"))"
+}

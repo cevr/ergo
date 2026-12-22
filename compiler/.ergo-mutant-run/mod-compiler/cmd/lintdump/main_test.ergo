@@ -1,0 +1,45 @@
+import fs
+import fstest
+import io
+import strings
+
+func lintdumpTestMkdir(m fstest.Memory, dir string) bool {
+	m.MkdirAll(dir) catch { case _: return false }
+	true
+}
+
+func lintdumpTestWrite(m fstest.Memory, path string, text string) bool {
+	m.WriteFile(path, text) catch { case _: return false }
+	true
+}
+
+func lintdumpTryRun(argv []string) int needs fs.Files | io.Stdout {
+	run(argv) catch { case _: return 1 }
+	0
+}
+
+// LintdumpLoadsStdAsUnitsForSilentCatch: lintdump loads the packages
+// outside the run from std as units, so the typer types their calls and
+// silent-catch reads a std function with a footprint (outbox.Shout,
+// which needs Sink) in a catch arm as leaving a trace, as the Go rule's
+// check.CallAddsFootprint does: the arm is not reported. Loaded as
+// interfaces instead, no call of the outside package is typed, the
+// footprint is invisible and the arm is falsely reported. Catches
+// mutant lint-agree-lintdump-std-units.
+test LintdumpLoadsStdAsUnitsForSilentCatch {
+	let m = fstest.NewMemory()
+	let _ = lintdumpTestMkdir(m, "/std/outbox")
+	let _ = lintdumpTestMkdir(m, "/work/p")
+	let _ = lintdumpTestWrite(m, "/std/ergo.mod", "module github.com/cevr/ergo/std\n")
+	let _ = lintdumpTestWrite(m, "/std/builtin.ergo", "")
+	let _ = lintdumpTestWrite(m, "/std/prelude.ergo", "type Console {\n\tPrintln(line string),\n}\n")
+	let _ = lintdumpTestWrite(m, "/std/outbox/outbox.ergo", "type Sink { Send(s string) }\nfunc Shout(s string) needs Sink { Sink.Send(s) }\n")
+	let _ = lintdumpTestWrite(m, "/work/ergo.mod", "module sample\n")
+	let pSrc = "import outbox\ntype Bad {}\nfunc failer() int fails Bad { return Bad{} }\nfunc Run() int needs outbox.Sink {\n\tfailer() catch {\n\tcase Bad:\n\t\toutbox.Shout(\"x\")\n\t\t0\n\t}\n}\n"
+	let _ = lintdumpTestWrite(m, "/work/p/a.ergo", pSrc)
+	let _ = lintdumpTestWrite(m, "/work/corpus.txt", "sample m/p /work/p p - - - p/a.ergo=/work/p/a.ergo\n")
+	let _ = lintdumpTestWrite(m, "/work/lint.json", "{\"version\":1,\"rules\":{\"silent-catch\":{\"severity\":\"warning\"}}}\n")
+	let rec = io.NewRecorder()
+	let _ = with context { fs.Files: m, io.Stdout: rec } { lintdumpTryRun([]string{"-std", "/std", "-config", "/work/lint.json", "-corpus", "/work/corpus.txt"}) }
+	assert !strings.Contains(rec.Text(), "\"code\":\"L101\",\"rule\":\"silent-catch\"")
+}

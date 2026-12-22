@@ -1,0 +1,43 @@
+import bits
+
+// NatConfigNewRedacted implements config.NewRedacted.
+let NatConfigNewRedacted = uint32(365)
+
+// NativeObjRedacted identifies a config.Redacted native object handle in
+// NativeObjArena.RedactedVals.
+let NativeObjRedacted = uint64(4)
+
+// nativesConfigNewRedacted wraps v as config.Redacted[T]: the secret keeps
+// the value in NativeObjArena.RedactedVals, and Reveal is its one read.
+func nativesConfigNewRedacted(prog mut Program, na mut NativeObjArena, args []Val) (Val, Val, string, uint64) {
+	let held = if args.Len() > 0 { args[0] } else { UnitVal() }
+	let elemT = if args.Len() > 0 { args[0].Type } else { TypeVoid }
+	let t = findPkgTypeByName(prog, "config", "Redacted", []uint32{elemT})
+	let id = uint32(na.RedactedVals.Len())
+	RetainVal(&prog.Arena, held)
+	na.RedactedVals = na.RedactedVals.Append(held)
+	(Val{Tag: TagNativeObj, Type: t, Aux: id, Data: NativeObjRedacted}, UnitVal(), "", uint64(1))
+}
+
+// RedactedExternsRunTheStdRedactedLaw: the evaluator has a native for
+// config's extern NewRedacted and Reveal returns the value the secret was
+// made with, as std/config's RevealIsTheValue states; a Redacted never
+// shows the value in its text.
+law ConfigRedactedExternKeepsTheValue(v string, n int) {
+	assert ResolveStdNativeID("config", "NewRedacted") == NatConfigNewRedacted
+	assert ResolveStdNativeID("std/config", "NewRedacted") == NatConfigNewRedacted
+	assert ResolveStdNativeID("github.com/cevr/ergo/std/config", "NewRedacted") == NatConfigNewRedacted
+	let mut prog = NewProgram()
+	let mut vm = NewVM(prog, DefaultBudget())
+	let sv = AllocStrVal(&prog.Arena, TypeString, v)
+	let nv = MakeIntVal(prog.Types, TypeInt, bits.Unsigned64(int64(n)))
+	execNativeCall(&prog, &vm, NatConfigNewRedacted, []uint32{TypeString}, []Val{sv}, uint32(0), uint32(0))
+	let rs = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, rs, "Reveal", []Val{}, uint32(0), uint32(0), uint32(0))
+	let gotS = popVMVal(&vm)
+	execNativeCall(&prog, &vm, NatConfigNewRedacted, []uint32{}, []Val{nv}, uint32(0), uint32(0))
+	let rn = popVMVal(&vm)
+	execDynamicMethodCall(&prog, &vm, rn, "Reveal", []Val{}, uint32(0), uint32(0), uint32(0))
+	let gotN = popVMVal(&vm)
+	gotS.Tag == TagStr && ReadStr(prog.Arena, gotS) == v && gotN.Tag == TagInt && Int64FromBits(gotN.Data) == int64(n) && rs.Tag == TagNativeObj && rn.Tag == TagNativeObj && DescribeVal(prog.Types, prog.Arena, rs) == "<Redacted>"
+}

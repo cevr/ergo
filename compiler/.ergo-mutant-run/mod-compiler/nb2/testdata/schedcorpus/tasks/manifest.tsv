@@ -1,0 +1,7 @@
+name	target_unit	spec_rule	go_answer	nb2_interp_today	nb2_native_today
+spawn_join	S-SCHED-INTERP-FIBERS	docs/spec/runtime.md Tasks 1, 2, 4, 7, 8 and 9	joined 2 2 11	value joined 2 2 11	joined 2 2 11
+multi_error	S-SCHED-MULTIERR-SET-DEFECT	docs/spec/runtime.md Tasks 2, 4 and 9	0|1	refused try: failure Bad is not in the function's fails row	refused try: failure Bad is not in the function's fails row
+defect_exitof	S-SCHED-MULTIERR-SET-DEFECT	docs/spec/runtime.md Tasks 13 and G2 2	defect 6 1	refused die at defect_exitof.ergo:16:3: (prog.Bomb) 0x0	panic: die at defect_exitof.ergo:16:3: (prog.Bomb) 0x0
+set_restart	S-SCHED-MULTIERR-SET-DEFECT	docs/spec/runtime.md G4 2 and docs/spec/stdlib.md Tasks 13	restarted 3	refused fatal error: nb2: a tasks.Set policy other than FailFast (interim limit until tasks)	refused fatal error: nb2: a tasks.Set policy other than FailFast (interim limit until tasks)
+set_logfail	S-SCHED-MULTIERR-SET-DEFECT	docs/spec/runtime.md G4 2 and docs/spec/stdlib.md Tasks 13	logged 2	refused fatal error: nb2: a tasks.Set policy other than FailFast (interim limit until tasks)	refused fatal error: nb2: a tasks.Set policy other than FailFast (interim limit until tasks)
+tasks_race	S-SCHED-MULTIERR-SET-DEFECT	docs/spec/stdlib.md Tasks 7	race 41	refused extern: no native.externs row for github.com/cevr/ergo/runtime/v1.TasksRace	refused extern: no native.externs row for github.com/cevr/ergo/runtime/v1.TasksRace

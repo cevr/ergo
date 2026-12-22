@@ -1,0 +1,304 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/nativert
+import compiler/nb2/emit
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import compiler/nb2/rc
+import compiler/syntax
+import fs
+import fstest
+import option
+import strconv
+import strings
+
+// BuildCached lowers prog from root's main (or Main) through fromcheck and
+// emits + links the counted native ELF64 executable using the on-disk
+// post-RC emitted-function cache configured by cache.
+func BuildCached(prog load.Program, root string, externs string, cache emit.FuncCacheOpts) (string, emit.FuncCacheStats) fails Refused needs fs.Files | fs.Writes | fs.Entries | fs.Scans {
+	let at = loadedIndex(prog, root)
+	if at < 0 {
+		return Refused{FormatRefusal(Refusal{Func: root, Stage: "lower", Node: "package", Lane: "CORE", Why: "package \(root) is not loaded"})}
+	}
+	let entry = entryFuncName(prog.Loaded[at])
+	if entry == "" {
+		let s = GapWithExterns(prog, externs)
+		let missing = Refusal{Func: root, Stage: "lower", Node: "entry", Lane: "CORE", Why: "no func main or Main in \(root)"}
+		return Refused{FormatRefusalList([]Refusal{missing}, s)}
+	}
+	let rows = if externs != "" {
+		fromcheck.Rows(externs) catch {
+		case fromcheck.Refused as r:
+			let s = Gap(prog)
+			let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}
+			return Refused{FormatRefusalList([]Refusal{top}, s)}
+		}
+	} else {
+		[]nativert.Row{}
+	}
+	let mp = fromcheck.Program(prog, root, entry, rows) catch {
+	case fromcheck.Refused as r:
+		let s = GapWithExterns(prog, externs)
+		let top = Refusal{Func: root + "." + entry, Stage: "lower", Node: NodeOfLower(r.Why), Lane: LaneOfLower(r.Why), Why: r.Why}
+		return Refused{FormatRefusalList([]Refusal{top}, s)}
+	}
+	match layoutRefusal(mp, root+"."+entry) {
+	case option.Some as why:
+		fail Refused{why.Value}
+	case option.None:
+	}
+	let (image, stats) = emit.NativeCached(mp, nativert.PrebuiltLinuxAmd64(), cache) catch {
+	case emit.NotEmitted as n:
+		let refs = collectEmitRefusals(mp, n)
+		let mut lines = []string{}
+		for rf in refs {
+			lines = lines.Append(FormatRefusal(rf))
+		}
+		lines = lines.Append("nb2 refused \(refs.Len()) construct(s)")
+		return Refused{strings.Join(lines, "\n")}
+	}
+	(image.Text(), stats)
+}
+
+func cacheTestProg(src string) load.Program {
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+}
+
+func multiFuncSrc(k0 int, extraBlank bool, borrowBreak bool, shiftStr bool) string {
+	let mut lines = []string{}
+	lines = lines.Append("let gBase = 10")
+	lines = lines.Append("func peek(s string) int { s.Len() }")
+	lines = lines.Append("func usePeek(s string) int { peek(s) + s.Len() }")
+	if shiftStr {
+		lines = lines.Append("func h0(x int) int { let t = \"prepended\"; x + \(k0) + t.Len() }")
+	} else {
+		lines = lines.Append("func h0(x int) int { let xs = []int{1, 2, 3}; let t = \"alpha\"; xs[0] + x + \(k0) + t.Len() }")
+	}
+	if extraBlank {
+		lines = lines.Append("")
+		lines = lines.Append("")
+	}
+	for i in 1..12 {
+		let body = if i == 1 {
+			"let xs = []int{\(i), \(i + 1)}; let s = \"beta\(i)\"; xs[0] + x + s.Len() + gBase"
+		} else if i == 2 {
+			"let f = func(a int) int { a + x }; f(\(i))"
+		} else {
+			"let s = \"str\(i)\"; x + \(i * 3) + s.Len()"
+		}
+		lines = lines.Append("func h\(i)(x int) int { " + body + " }")
+	}
+	if borrowBreak {
+		lines = lines.Append("func takePeek(s string) int { let f = peek; f(s) }")
+	}
+	let mut sumExpr = "h0(argc) + usePeek(\"hello\")"
+	for i in 1..12 {
+		sumExpr = sumExpr + " + h\(i)(argc)"
+	}
+	if borrowBreak {
+		sumExpr = sumExpr + " + takePeek(\"world\")"
+	}
+	lines = lines.Append("func Main(argc int) int { " + sumExpr + " }")
+	strings.Join(lines, "\n") + "\n"
+}
+
+func mkCacheRec(t mut mir.Table, name string, key string, fields []mir.Field) int {
+	mir.Intern(t, mir.Type{Kind: mir.KRecord, Name: name, Size: 0, Align: 0, Width: 0, Fields: fields, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: key})
+}
+
+func typeDescProg(big bool) mir.Program {
+	let mut t = mir.NewTable()
+	let recFields = if big {
+		[]mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TString, Off: 8}}
+	} else {
+		[]mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}}
+	}
+	let recTy = mkCacheRec(&t, "Box", "rec:Box", recFields)
+	let code = []mir.Ins{
+		mir.Ins{Op: mir.OTypeDesc, D: 1, A: -1, B: -1, C: -1, K: recTy, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let f = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func globalLayoutProg(big bool) mir.Program {
+	let mut t = mir.NewTable()
+	let recFields = if big {
+		[]mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}, mir.Field{Name: "B", T: mir.TString, Off: 8}}
+	} else {
+		[]mir.Field{mir.Field{Name: "A", T: mir.TInt, Off: 0}}
+	}
+	let recTy = mkCacheRec(&t, "Glob", "rec:Glob", recFields)
+	let code = []mir.Ins{
+		mir.Ins{Op: mir.OGlobal, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let f = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, recTy}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{recTy}, Inits: []int{}}
+}
+
+func stepsProg(withSpawn bool) mir.Program {
+	let mut t = mir.NewTable()
+	let loopCode = []mir.Ins{
+		mir.Ins{Op: mir.OLabel, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 0, A: 0, B: 1, C: mir.BSub, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OConst, D: 2, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBin, D: 3, A: 0, B: 2, C: mir.BGt, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OBranch, D: -1, A: 3, B: 0, C: 1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.OLabel, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let work = mir.Func{..mir.NewFunc("work", 1, []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool}, mir.TInt, []int{}, loopCode, 2), MutArgs: []bool{false}}
+	let mainCode = []mir.Ins{
+		mir.Ins{Op: mir.OCall, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	let mainF = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{}, mainCode, 0), MutArgs: []bool{false}}
+	let mut fs = []mir.Func{work, mainF}
+	if withSpawn {
+		let busy = mkCacheRec(&t, "Busy", "rec:Busy", []mir.Field{mir.Field{Name: "N", T: mir.TInt, Off: 0}})
+		let ft = mir.FuncFails(&t, []int{}, mir.TInt, []int{busy})
+		let tk = mir.Handle(&t, "cache.Task", mir.TInt)
+		let body = mir.Func{..mir.NewFunc("body", 1, []int{mir.TInt, mir.TInt}, mir.TInt, []int{busy}, []mir.Ins{
+			mir.Ins{Op: mir.OCall, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		}, 0), MutArgs: []bool{false}}
+		let spCode = []mir.Ins{
+			mir.Ins{Op: mir.OTypeDesc, D: 1, A: -1, B: -1, C: -1, K: mir.TInt, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OTypeDesc, D: 2, A: -1, B: -1, C: -1, K: busy, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OClosure, D: 3, A: 2, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0}, S: ""},
+			mir.Ins{Op: mir.OExt, D: 4, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{3, 1, 2}, S: "ergo_task_spawn"},
+			mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{4}, S: "ergo_task_join"},
+			mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		}
+		let sp = mir.Func{..mir.NewFunc("spawner", 1, []int{mir.TInt, mir.TInt, mir.TInt, ft, tk}, mir.TInt, []int{}, spCode, 0), MutArgs: []bool{false}}
+		fs = fs.Append(body).Append(sp)
+	}
+	mir.Program{Types: t, Funcs: fs, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+// CachedBuildMatchesFreshBytes: across seeded multi-function programs and
+// edits to body constants, borrows, source positions, global/typedesc layouts,
+// compiler identity, target/flags, and string/helper ordering, BuildCached
+// equals Direct.Build byte for byte and re-emits <= 1 function on a
+// 1-function body edit (reused >= 10 * emitted).
+law CachedBuildMatchesFreshBytes(a bool, b bool, c bool) {
+	let idx = (if a { 4 } else { 0 }) + (if b { 2 } else { 0 }) + (if c { 1 } else { 0 })
+	let kind = if idx == 7 { 0 } else { idx }
+	let k0 = if idx == 7 { 29 } else { 7 + idx*3 }
+	let m = fstest.NewMemory()
+	let opts = emit.FuncCacheOpts{Root: "/cache", CompilerID: "comp-v1", Target: "linux/amd64", MaxBytes: emit.DefaultFuncCacheMaxBytes}
+	with context { fs.Files: m, fs.Writes: m, fs.Entries: m, fs.Scans: m } {
+		if kind == 0 {
+			// Cold, warm full hit, and 1-function body edit in N >= 11 program.
+			let p1 = cacheTestProg(multiFuncSrc(k0, false, false, false))
+			let fresh1 = Direct.Build(p1, "p", "") catch { case Refused: return false }
+			let (cold1, stCold) = BuildCached(p1, "p", "", opts) catch { case Refused: return false }
+			if cold1 != fresh1 || stCold.Emitted < 13 || stCold.Reused != 0 {
+				return false
+			}
+			let (warm1, stWarm) = BuildCached(p1, "p", "", opts) catch { case Refused: return false }
+			if warm1 != fresh1 || stWarm.Emitted != 0 || stWarm.Reused < 13 {
+				return false
+			}
+			let p2 = cacheTestProg(multiFuncSrc(k0+1, false, false, false))
+			let fresh2 = Direct.Build(p2, "p", "") catch { case Refused: return false }
+			let (edit2, stEdit) = BuildCached(p2, "p", "", opts) catch { case Refused: return false }
+			return edit2 == fresh2 && stEdit.Emitted <= 1 && stEdit.Reused >= 10*stEdit.Emitted && stEdit.Reused >= 12
+		}
+		if kind == 1 {
+			// Borrow change: taking OFuncRef of peek stops lending without editing peek/usePeek.
+			let p1 = cacheTestProg(multiFuncSrc(k0, false, false, false))
+			let (c1, _) = BuildCached(p1, "p", "", opts) catch { case Refused: return false }
+			let f1 = Direct.Build(p1, "p", "") catch { case Refused: return false }
+			if c1 != f1 {
+				return false
+			}
+			let p2 = cacheTestProg(multiFuncSrc(k0, false, true, false))
+			let f2 = Direct.Build(p2, "p", "") catch { case Refused: return false }
+			let (c2, _) = BuildCached(p2, "p", "", opts) catch { case Refused: return false }
+			return c2 == f2
+		}
+		if kind == 2 {
+			// Position shift: blank lines change f.Pos / InsPos (.debug_line).
+			let p1 = cacheTestProg(multiFuncSrc(k0, false, false, false))
+			let _ = BuildCached(p1, "p", "", opts) catch { case Refused: return false }
+			let p2 = cacheTestProg(multiFuncSrc(k0, true, false, false))
+			let f2 = Direct.Build(p2, "p", "") catch { case Refused: return false }
+			let (c2, _) = BuildCached(p2, "p", "", opts) catch { case Refused: return false }
+			return c2 == f2
+		}
+		if kind == 3 {
+			// OTypeDesc and OGlobal layout changes at identical indices and type keys.
+			let rt = nativert.PrebuiltLinuxAmd64()
+			let mp1 = typeDescProg(false)
+			let (c1, _) = emit.NativeCached(mp1, rt, opts) catch { case emit.NotEmitted: return false }
+			let f1 = emit.Native(mp1, rt) catch { case emit.NotEmitted: return false }
+			if c1 != f1 {
+				return false
+			}
+			let mp2 = typeDescProg(true)
+			let f2 = emit.Native(mp2, rt) catch { case emit.NotEmitted: return false }
+			let (c2, st2) = emit.NativeCached(mp2, rt, opts) catch { case emit.NotEmitted: return false }
+			if c2 != f2 || st2.Reused != 0 || st2.Emitted != 1 {
+				return false
+			}
+			let gp1 = globalLayoutProg(false)
+			let gp2 = globalLayoutProg(true)
+			let (gc1, _) = emit.ObjectCached(gp1, true, true, false, false, opts) catch { case emit.NotEmitted: return false }
+			let gf1 = emit.ObjectRC(rc.Insert(gp1), true) catch { case emit.NotEmitted: return false }
+			let (gc2, gst2) = emit.ObjectCached(gp2, true, true, false, false, opts) catch { case emit.NotEmitted: return false }
+			let gf2 = emit.ObjectRC(rc.Insert(gp2), true) catch { case emit.NotEmitted: return false }
+			return gc1 == gf1 && gc2 == gf2 && gst2.Reused == 0 && gst2.Emitted == 1
+		}
+		if kind == 4 {
+			// Compiler ID change must invalidate every cached function.
+			let p1 = cacheTestProg(multiFuncSrc(k0, false, false, false))
+			let _ = BuildCached(p1, "p", "", opts) catch { case Refused: return false }
+			let opts2 = emit.FuncCacheOpts{..opts, CompilerID: "comp-v2-" + strconv.Itoa(k0)}
+			let f1 = Direct.Build(p1, "p", "") catch { case Refused: return false }
+			let (c2, st2) = BuildCached(p1, "p", "", opts2) catch { case Refused: return false }
+			return c2 == f1 && st2.Reused == 0 && st2.Emitted >= 13
+		}
+		if kind == 5 {
+			// Target and emitter flags (withRt, rcMode, checkUnique, guard, steps).
+			let mp1 = stepsProg(false)
+			let mp2 = stepsProg(true)
+			let (o1, _) = emit.ObjectCached(mp1, true, true, false, false, opts) catch { case emit.NotEmitted: return false }
+			let f1 = emit.ObjectRC(rc.Insert(mp1), true) catch { case emit.NotEmitted: return false }
+			if o1 != f1 {
+				return false
+			}
+			let (o2, _) = emit.ObjectCached(mp2, true, true, false, false, opts) catch { case emit.NotEmitted: return false }
+			let f2 = emit.ObjectRC(rc.Insert(mp2), true) catch { case emit.NotEmitted: return false }
+			if o2 != f2 {
+				return false
+			}
+			let optsArm = emit.FuncCacheOpts{..opts, Target: "linux/arm64"}
+			let (_, stArm) = emit.ObjectCached(mp1, true, true, false, false, optsArm) catch { case emit.NotEmitted: return false }
+			if stArm.Reused != 0 {
+				return false
+			}
+			let base = emit.FuncKeyFlags{CompilerID: "c1", Target: "linux/amd64", WithRt: true, RCMode: true, CheckUnique: false, Guard: true, Steps: false}
+			let kBase = emit.FuncCacheKey(mp1, 0, base)
+			let kTgt = emit.FuncCacheKey(mp1, 0, emit.FuncKeyFlags{..base, Target: "linux/arm64"})
+			let kRt = emit.FuncCacheKey(mp1, 0, emit.FuncKeyFlags{..base, WithRt: false})
+			let kRc = emit.FuncCacheKey(mp1, 0, emit.FuncKeyFlags{..base, RCMode: false})
+			let kUniq = emit.FuncCacheKey(mp1, 0, emit.FuncKeyFlags{..base, CheckUnique: true})
+			let kGuard = emit.FuncCacheKey(mp1, 0, emit.FuncKeyFlags{..base, Guard: false})
+			let kSteps = emit.FuncCacheKey(mp1, 0, emit.FuncKeyFlags{..base, Steps: true})
+			return kBase != kTgt && kBase != kRt && kBase != kRc && kBase != kUniq && kBase != kGuard && kBase != kSteps
+		}
+		// kind == 6: string index shift (.L.sN) + lazy helper (.L.nb2.index_oob) first-creator shift.
+		let p1 = cacheTestProg(multiFuncSrc(k0, false, false, false))
+		let _ = BuildCached(p1, "p", "", opts) catch { case Refused: return false }
+		let p2 = cacheTestProg(multiFuncSrc(k0, false, false, true))
+		let f2 = Direct.Build(p2, "p", "") catch { case Refused: return false }
+		let (c2, st2) = BuildCached(p2, "p", "", opts) catch { case Refused: return false }
+		c2 == f2 && st2.Reused >= 11 && st2.Emitted <= 3
+	}
+}

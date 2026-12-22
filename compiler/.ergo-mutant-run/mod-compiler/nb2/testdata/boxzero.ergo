@@ -1,0 +1,25 @@
+// A self-holding union whose recursive variant is never built: values
+// that only ever hold the leaf, compared, copied and kept in a slice and
+// a record.
+type Tree = Leaf | Node{left Tree, key int, right Tree}
+
+type Leaf {}
+
+type Holder { n int, t Tree }
+
+func size(t Tree) int {
+	match t {
+	case Leaf:
+		0
+	case Node as n:
+		size(n.left) + 1 + size(n.right)
+	}
+}
+
+func Main(argc int) string {
+	let t Tree = Leaf
+	let h = Holder{n: argc, t: Leaf}
+	let hs = []Holder{h, Holder{n: 2, t: t}}
+	let copy = h
+	"\(size(t)) \(size(h.t)) \(hs.Len()) \(copy == h) \(hs[0] == hs[1]) \(t == Leaf)\n"
+}

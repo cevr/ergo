@@ -1,0 +1,60 @@
+{
+  "about": "Mutants of compiler/cmd/exprdump, killed by its Ergo laws.",
+  "mutants": [
+    {
+      "name": "r12-exprdump-whole-load",
+      "origin": "wf10 CHECK-SELFHOST-CUTOVER-R3 memory (c): exprdump -corpus held every package of the corpus at once (load.LoadAll) and exceeded the Expr test's 2 GiB",
+      "file": "compiler/cmd/exprdump/main.ergo",
+      "decl": "corpusWithStats",
+      "from": "\tif plan.Whole {\n\t\tlet p = load.LoadAll(",
+      "to": "\tif true || plan.Whole {\n\t\tlet p = load.LoadAll(",
+      "rule": "exprdump -corpus checks one package at a time in import order (load.PlanOf, load.Step) and drops a package's art after its last importer, so its peak holds one wave, not the corpus (measured 2.01 GB to 0.85 GB peak RSS, output byte-identical).",
+      "killers": [
+        "compiler/cmd/exprdump:law:CorpusStepsAcyclicChainOneWaveAtATime"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/cmd/exprdump:law:CorpusStepsAcyclicChainOneWaveAtATime"
+        ]
+      }
+    },
+    {
+      "name": "exprdump-skips-inline-derive-expand",
+      "origin": "wf10 SELFHOSTCHECK-EXPR-TYPES-AGREE-WITH-THE-GO-CHECKER (G12)",
+      "file": "compiler/cmd/exprdump/main.ergo",
+      "decl": "expandDerives",
+      "from": "\t\tif modcheck.HasInlineDerive(u.Files) {\n\t\t\tskips = skips.Append(deriveSpansOf(u))\n\t\t\tlet srcs = slices.Transform(u.Files, func(f bind.File) string { syntax.SourceOf(f.Parsed) })\n\t\t\tout = out.Append(modcheck.ExpandUnit(u, srcs, std, []load.Unit{}).Unit)\n\t\t} else {",
+      "to": "\t\tif false && modcheck.HasInlineDerive(u.Files) {\n\t\t\tskips = skips.Append(deriveSpansOf(u))\n\t\t\tlet srcs = slices.Transform(u.Files, func(f bind.File) string { syntax.SourceOf(f.Parsed) })\n\t\t\tout = out.Append(modcheck.ExpandUnit(u, srcs, std, []load.Unit{}).Unit)\n\t\t} else {",
+      "rule": "exprdump expands inline derives before typechecking so derived types and functions exist in pattern_test.ergo.",
+      "killers": [
+        "compiler/cmd/exprdump:ExprdumpExpandsInlineDerivesAndLoadsOutsideUnits",
+        "compiler/cmd/exprdump:law:CorpusExpandsInlineDerivesAndTypesOutsideStructs"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/cmd/exprdump:ExprdumpExpandsInlineDerivesAndLoadsOutsideUnits",
+          "compiler/cmd/exprdump:law:CorpusExpandsInlineDerivesAndTypesOutsideStructs"
+        ]
+      }
+    },
+    {
+      "name": "exprdump-skips-outside-units",
+      "origin": "wf10 SELFHOSTCHECK-EXPR-TYPES-AGREE-WITH-THE-GO-CHECKER (G13)",
+      "file": "compiler/cmd/exprdump/main.ergo",
+      "decl": "corpusWithStats",
+      "from": "\tlet outUnits = if std != \"\" { load.OutsideUnits(units, std) } else { []load.Unit{} }",
+      "to": "\tlet outUnits = []load.Unit{}",
+      "rule": "exprdump prepares Arts for outside module dependencies (modules/*) after std/ is loaded so pattern binders against imported structs get typed.",
+      "killers": [
+        "compiler/cmd/exprdump:ExprdumpExpandsInlineDerivesAndLoadsOutsideUnits",
+        "compiler/cmd/exprdump:law:CorpusExpandsInlineDerivesAndTypesOutsideStructs"
+      ],
+      "anchor": {
+        "tests": [
+          "compiler/cmd/exprdump:ExprdumpExpandsInlineDerivesAndLoadsOutsideUnits",
+          "compiler/cmd/exprdump:law:CorpusExpandsInlineDerivesAndTypesOutsideStructs"
+        ]
+      }
+    }
+  ]
+}

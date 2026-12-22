@@ -1,0 +1,46 @@
+import embed
+import exec
+import fs
+import os
+
+let detachC = embed.File[string]("ergo_exec_detach.c")
+let detachTestC = embed.File[string]("ergo_exec_detach_test.c")
+
+// runExecDetachSuite compiles Headers() and Freestanding() with
+// ergo_exec_detach.c, links ergo_exec_detach_test.c with no libc and
+// runs it under a kernel-enforced memory bound.
+func runExecDetachSuite() string needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	for h in Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch { case fs.NotFound | fs.Denied | fs.Failed: return "write \(h.Name)" }
+	}
+	let mut objs = []string{}
+	for s in Freestanding() {
+		let err = compileFreestandingUnit(s.Name, s.Bytes.Text(), dir, []string{})
+		if err != "" {
+			return err
+		}
+		objs = objs.Append(s.Name + ".o")
+	}
+	let serr = compileFreestandingUnit("free_start.c", freeStartC, dir, []string{})
+	if serr != "" {
+		return serr
+	}
+	objs = objs.Append("free_start.c.o")
+	runFreestandingDriver("ergo_exec_detach_test.c", detachTestC, dir, objs, []string{}, "--as=268435456", []string{})
+}
+
+// ExecDetachedRunFreestandingHandoffLeavesChildAlive builds C because
+// the prebuilt objects carry no ergo_exec_detach.c: ergo_exec_detach_test.c
+// (linked with no libc, run under a kernel-enforced memory bound waiting
+// for pipe bytes and a child exit) shows one-shot take_stdout, Close
+// closing only untaken stdin and stderr, the taken stdout still
+// readable after Close, buffered stdout and stderr preserved, and the
+// detached child still alive after Close and IntoDetached.
+test ExecDetachedRunFreestandingHandoffLeavesChildAlive {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	assert with onFreestandingHost { runExecDetachSuite() } == ""
+}

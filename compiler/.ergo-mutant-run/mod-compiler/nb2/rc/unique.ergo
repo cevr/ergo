@@ -1,0 +1,390 @@
+import compiler/nb2/interp
+import compiler/nb2/mir
+import slices
+
+// uniqueLocals decides, per local of counted function f (ODups present),
+// whether it is statically unique by five facts, one per way a receiver can be
+// shared: every definition of it is fresh (a new or updated slice, never a
+// move, a read from a container or a parameter), no ODup names it (it is never
+// copied, around a loop or before a later read), no OLocalRef pins it, no
+// OSub, OExt or OClosure takes it, and no call takes it at a mut slot or
+// lends it to a callee that can hand a view of its block back out
+// (uniqueLentAliases): a lent pass alone shares nothing, so a callee that
+// only reads keeps the caller's update in place.
+func uniqueLocals(funcs []mir.Func, f mir.Func) []bool {
+	let nl = f.Locals.Len()
+	let mut shared = newBoolVec(nl)
+	let mut defined = newBoolVec(nl)
+	for p in 0..f.Params {
+		if p < nl {
+			shared[p] = true
+		}
+	}
+	for ins in f.Code {
+		let op = ins.Op
+		let d = insDef(ins)
+		if d >= 0 && d < nl {
+			defined[d] = true
+			if !freshDef(op) {
+				shared[d] = true
+			}
+		}
+		if (op == mir.ODup || op == mir.OLocalRef) && ins.A >= 0 && ins.A < nl {
+			shared[ins.A] = true
+		}
+		if op == mir.OSub || op == mir.OExt || op == mir.OClosure {
+			for u in insUses(ins) {
+				if u >= 0 && u < nl {
+					shared[u] = true
+				}
+			}
+		}
+		if op == mir.OCall {
+			let muts = calleeMuts(funcs, ins)
+			for i, x in ins.Xs {
+				if x < 0 || x >= nl {
+					continue
+				}
+				if i < muts.Len() && muts[i] {
+					shared[x] = true
+				} else if mir.LentAt(funcs, ins, i) && uniqueLentAliases(funcs, ins.A, i) {
+					shared[x] = true
+				}
+			}
+		}
+	}
+	let mut uniq = newBoolVec(nl)
+	for i in 0..nl {
+		uniq[i] = defined[i] && !shared[i]
+	}
+	uniq
+}
+
+// UniqueSites counts the OAppend and OSetIndex sites of f, a function the
+// counting pass has run on (its ODups present), whose program's functions
+// are funcs, and of them those whose receiver uniqueLocals proves unique.
+func UniqueSites(funcs []mir.Func, f mir.Func) (int, int) {
+	let uniq = uniqueLocals(funcs, f)
+	let nl = uniq.Len()
+	let mut sites = 0
+	let mut unique = 0
+	for ins in f.Code {
+		let r = receiverOf(ins)
+		if r == -2 {
+			continue
+		}
+		sites = sites + 1
+		if r >= 0 && r < nl && uniq[r] {
+			unique = unique + 1
+		}
+	}
+	(sites, unique)
+}
+
+// markUniqueSetIndex marks every OSetIndex site of counted function f with
+// K = 1 when uniqueLocals proves its receiver unique, and K = 0 otherwise.
+func markUniqueSetIndex(funcs []mir.Func, f mir.Func) mir.Func {
+	let uniq = uniqueLocals(funcs, f)
+	let nl = uniq.Len()
+	let mut changed = false
+	let mut code = []mir.Ins{}
+	for ins in f.Code {
+		if ins.Op == mir.OSetIndex {
+			let r = receiverOf(ins)
+			let k = if r >= 0 && r < nl && uniq[r] { 1 } else { 0 }
+			if ins.K != k {
+				code = code.Append(mir.Ins{..ins, K: k})
+				changed = true
+				continue
+			}
+		}
+		code = code.Append(ins)
+	}
+	if !changed {
+		return f
+	}
+	mir.Func{..f, Code: code}
+}
+
+// receiverOf is the slice an OAppend or OSetIndex updates, -2 for any
+// other op.
+func receiverOf(ins mir.Ins) int {
+	if ins.Op == mir.OAppend {
+		return ins.A
+	}
+	if ins.Op == mir.OSetIndex {
+		return if ins.C >= 0 { ins.C } else { ins.D }
+	}
+	-2
+}
+
+// uniqueLentAliases reports whether function g, lent its parameter q, can
+// hand a view of q's block back to its caller: q is used by anything but a
+// read that copies no block out (OIndex, OLen, OCap, OSliceClone, OBin,
+// OIsUnique) or a lent slot of a callee that cannot either. An OSub is such
+// a view: the runtime gives s[:j] the same block with one more count
+// (compiler/nativert/ergo_desc.c ergo_slice_sub), so the caller's slice is
+// shared after the call (roc#14033). A callee out of range aliases.
+func uniqueLentAliases(funcs []mir.Func, g int, q int) bool {
+	// todoF[k] and todoP[k] are the k-th (function, parameter) to read.
+	let mut todoF = []int{g}
+	let mut todoP = []int{q}
+	let mut at = 0
+	for at < todoF.Len() {
+		let fn = todoF[at]
+		let p = todoP[at]
+		if fn < 0 || fn >= funcs.Len() {
+			return true
+		}
+		let mut again = false
+		for k in 0..at {
+			again = again || todoF[k] == fn && todoP[k] == p
+		}
+		at = at + 1
+		if again {
+			continue
+		}
+		for ins in funcs[fn].Code {
+			if !slices.Contains(insUses(ins), p) {
+				continue
+			}
+			let op = ins.Op
+			if op == mir.OIndex || op == mir.OLen || op == mir.OCap || op == mir.OSliceClone || op == mir.OBin || op == mir.OIsUnique {
+				continue
+			}
+			if op != mir.OCall {
+				return true
+			}
+			for i, x in ins.Xs {
+				if x != p {
+					continue
+				}
+				if !mir.LentAt(funcs, ins, i) {
+					return true
+				}
+				todoF = todoF.Append(ins.A)
+				todoP = todoP.Append(i)
+			}
+		}
+	}
+	false
+}
+
+func freshDef(op uint8) bool {
+	op == mir.OSlice || op == mir.OSliceMake || op == mir.OSliceClone || op == mir.OSliceRepeat || op == mir.OSliceGrow || op == mir.OAppend || op == mir.OSetIndex
+}
+
+// uniqueCase is UniqueSites over a counted function that builds a slice
+// literal, appends to it extra+1 times and returns its length, with the
+// sharing case planted (0: none; 1: the slice is a parameter's copy; 2:
+// read after an append, so ODup'd; 3: pinned; 4: taken by OSub; 5: passed
+// at a mut slot).
+func uniqueCase(plant int, extra int) (int, int) {
+	let mut t = mir.NewTable()
+	let st = mir.SliceOf(&t, mir.TInt)
+	// Locals: 0 n, 1 param slice, 2 s, 3 x, 4 len, 5 sub, 6 ref, 7 unit.
+	let locals = []int{mir.TInt, st, st, mir.TInt, mir.TInt, st, mir.RefOf(&t, st), mir.TUnit}
+	let mut code = []mir.Ins{rcIns(mir.OConst, 3, -1, -1, -1)}
+	code = code.Append(if plant == 1 { mkMove(2, 1) } else { mir.Ins{..rcIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{3}} })
+	if plant == 3 {
+		code = code.Append(rcIns(mir.OLocalRef, 6, 2, -1, -1))
+	}
+	if plant == 4 {
+		code = code.Append(rcIns(mir.OSub, 5, 2, 3, 3))
+	}
+	if plant == 5 {
+		code = code.Append(mir.Ins{..rcIns(mir.OCall, 7, 1, -1, -1), Xs: []int{2}})
+	}
+	for _ in 0..extra+1 {
+		code = code.Append(rcIns(mir.OAppend, (if plant == 2 { 5 } else { 2 }), 2, 3, -1))
+	}
+	code = code.Append(rcIns(mir.OLen, 4, 2, -1, -1)).Append(rcIns(mir.ORet, -1, 4, -1, -1))
+	let f = mir.Func{..mir.NewFunc("grow", 2, locals, mir.TInt, []int{}, code, 0), MutArgs: []bool{false, false}}
+	let callee = mir.Func{..mir.NewFunc("touch", 1, []int{st}, mir.TUnit, []int{}, []mir.Ins{rcIns(mir.ORet, -1, -1, -1, -1)}, 0), MutArgs: []bool{true}}
+	let funcs = []mir.Func{f, callee}
+	UniqueSites(funcs, insertFunc(t, funcs, f))
+}
+
+// UniqueSitesNameTheFiveCases: a fresh slice appended to in place is
+// unique at every site; each of the five ways a receiver is shared (a
+// copied parameter, an ODup, a pin, a sub-slice, a mut slot) takes every
+// site out of the count, and no site is lost from the total.
+law UniqueSitesNameTheFiveCases(extra uint8) {
+	let k = int(extra % 8)
+	let (n0, u0) = uniqueCase(0, k)
+	let mut ok = n0 == k+1 && u0 == k+1
+	for plant in 1..6 {
+		let (n, u) = uniqueCase(plant, k)
+		ok = ok && n == k+1 && u == 0
+	}
+	ok
+}
+
+// uniqueChecked is p with every OSetIndex marked K = 1 preceded by the
+// runtime uniqueness check the emitter's checked mode makes (emit's
+// checkUnique): an OIsUnique of the receiver and a defect, Strs[0], when
+// it is shared. p is in the pre-SSA form, whose code has no parallel edges.
+func uniqueChecked(p mir.Program) mir.Program {
+	let mut fs = []mir.Func{}
+	for f in p.Funcs {
+		let mut locals = f.Locals
+		let mut labels = f.Labels
+		let mut code = []mir.Ins{}
+		for ins in f.Code {
+			if ins.Op == mir.OSetIndex && ins.K == 1 {
+				let flag = locals.Len()
+				locals = locals.Append(mir.TBool)
+				code = code.Append(rcIns(mir.OIsUnique, flag, receiverOf(ins), -1, -1)).Append(rcIns(mir.OBranch, -1, flag, labels, labels+1)).Append(mkLabel(labels + 1)).Append(rcIns(mir.ODefect, -1, 0, -1, -1)).Append(mkLabel(labels))
+				labels = labels + 2
+			}
+			code = code.Append(ins)
+		}
+		fs = fs.Append(mir.Func{..f, Locals: locals, Code: code, Labels: labels})
+	}
+	mir.Program{..p, Funcs: fs}
+}
+
+// uniqueLending is main building s := []int{1, 2, 3}, lending s to each
+// callee of calls (1 whole: returns it, so owned; 2 head: s[:2]; 3 tail:
+// s[1:]; 4 none: a new []int{len(s)}; 5 on: head(s)), writing s[at] = 9
+// and returning s[at] then each result's first element, base 10.
+func uniqueLending(calls []int, at int) mir.Program {
+	let mut t = mir.NewTable()
+	let st = mir.SliceOf(&t, mir.TInt)
+	// Locals: 0..2 elements, 3 s, 4 at, 5 nine, 6 and 7 results, 8 acc,
+	// 9 zero, 10 ten, 11 a result's first element.
+	let locals = []int{mir.TInt, mir.TInt, mir.TInt, st, mir.TInt, mir.TInt, st, st, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
+	let mut code = []mir.Ins{constIns(0, 1), constIns(1, 2), constIns(2, 3), mir.Ins{..rcIns(mir.OSlice, 3, -1, -1, -1), Xs: []int{0, 1, 2}}}
+	for j, g in calls {
+		code = code.Append(callIns(6+j, g, []int{3}))
+	}
+	code = code.Append(constIns(4, at)).Append(constIns(5, 9)).Append(rcIns(mir.OSetIndex, 3, 5, 4, -1))
+	code = code.Append(constIns(9, 0)).Append(constIns(10, 10)).Append(rcIns(mir.OIndex, 8, 3, 4, -1))
+	for j in 0..calls.Len() {
+		code = code.Append(rcIns(mir.OBin, 8, 8, 10, mir.BMul)).Append(rcIns(mir.OIndex, 11, 6+j, 9, -1)).Append(rcIns(mir.OBin, 8, 8, 11, mir.BAdd))
+	}
+	code = code.Append(rcIns(mir.ORet, -1, 8, -1, -1))
+	let main = mir.NewFunc("lend.main", 0, locals, mir.TInt, []int{}, code, 0)
+	let sub = []int{st, mir.TInt, st}
+	let callee = func(name string, ls []int, body []mir.Ins) mir.Func {
+		mir.Func{..mir.NewFunc(name, 1, ls, st, []int{}, body, 0), MutArgs: []bool{false}}
+	}
+	let funcs = []mir.Func{
+		main,
+		callee("lend.whole", []int{st}, []mir.Ins{rcIns(mir.ORet, -1, 0, -1, -1)}),
+		callee("lend.head", sub, []mir.Ins{constIns(1, 2), rcIns(mir.OSub, 2, 0, -1, 1), rcIns(mir.ORet, -1, 2, -1, -1)}),
+		callee("lend.tail", sub, []mir.Ins{constIns(1, 1), rcIns(mir.OSub, 2, 0, 1, -1), rcIns(mir.ORet, -1, 2, -1, -1)}),
+		callee("lend.none", sub, []mir.Ins{rcIns(mir.OLen, 1, 0, -1, -1), mir.Ins{..rcIns(mir.OSlice, 2, -1, -1, -1), Xs: []int{1}}, rcIns(mir.ORet, -1, 2, -1, -1)}),
+		callee("lend.on", []int{st, st}, []mir.Ins{callIns(1, 2, []int{0}), rcIns(mir.ORet, -1, 1, -1, -1)}),
+	}
+	mir.Program{Types: t, Funcs: funcs, Strs: []string{"nb2: static-unique: OSetIndex receiver is shared"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// uniqueCheckedReport is "" when p, counted and checked (uniqueChecked),
+// keeps the value the plain interpreter gives and balances; else what broke.
+func uniqueCheckedReport(p mir.Program) string {
+	let mut m = interp.New(p, 100000)
+	let plain = interp.Call(&m, p.Entry, []interp.V{})
+	if plain.Kind != interp.RValue {
+		return "plain: " + plain.Msg
+	}
+	interp.CheckRC(uniqueChecked(Insert(p)), []interp.V{}, plain, m.Out.String())
+}
+
+// uniqueMarked is how many OSetIndex sites of p's entry Insert marks K = 1.
+func uniqueMarked(p mir.Program) int {
+	let mut n = 0
+	for ins in Insert(p).Funcs[p.Entry].Code {
+		if ins.Op == mir.OSetIndex && ins.K == 1 {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// InPlaceUpdateNeverWritesABlockACalleeStillHolds: a fresh slice lent to
+// zero, one or two callees (one returning it whole, its prefix s[:2], its
+// tail s[1:], nothing of it, or its prefix through a second lent callee),
+// then updated at index at: run with the runtime check forced on at every
+// site marked K = 1 (uniqueChecked), no such site finds its block shared
+// and the run keeps the plain value; and a site whose callees hand back no
+// view of the block (none, or no call) stays K = 1, in place unchecked.
+law InPlaceUpdateNeverWritesABlockACalleeStillHolds(at uint8) {
+	let k = int(at % 3)
+	let mut lists = [][]int{[]int{}}
+	for g in 1..6 {
+		lists = lists.Append([]int{g})
+		for h in 1..6 {
+			lists = lists.Append([]int{g, h})
+		}
+	}
+	let mut bad = ""
+	for calls in lists {
+		let p = uniqueLending(calls, k)
+		let mut named = ""
+		for g in calls {
+			named = named + " \(g)"
+		}
+		let why = uniqueCheckedReport(p)
+		if why != "" {
+			bad = bad + "calls\(named) at \(k): \(why); "
+		}
+		let mut viewless = true
+		for g in calls {
+			viewless = viewless && g == 4
+		}
+		if viewless && uniqueMarked(p) != 1 {
+			bad = bad + "calls\(named): the update is not in place; "
+		}
+	}
+	assert bad == ""
+	true
+}
+
+// uniqueLiteralTwice is main evaluating the literal []int{1, 2, 3} twice in
+// a loop, adding 10 to its first element in place each time and summing
+// what it reads: 22 when each evaluation is a new block, 33 when the
+// first write reached the second evaluation (a static literal written in
+// place, otp#12289).
+func uniqueLiteralTwice() mir.Program {
+	let mut t = mir.NewTable()
+	let st = mir.SliceOf(&t, mir.TInt)
+	// Locals: 0..2 elements, 3 s, 4 zero, 5 ten, 6 x, 7 acc, 8 i, 9 two, 10 one, 11 cond.
+	let locals = []int{mir.TInt, mir.TInt, mir.TInt, st, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TBool}
+	let code = []mir.Ins{
+		constIns(4, 0), constIns(5, 10), constIns(7, 0), constIns(8, 0), constIns(9, 2), constIns(10, 1),
+		mkLabel(0),
+		rcIns(mir.OBin, 11, 8, 9, mir.BLt),
+		rcIns(mir.OBranch, -1, 11, 1, 2),
+		mkLabel(1),
+		constIns(0, 1), constIns(1, 2), constIns(2, 3),
+		mir.Ins{..rcIns(mir.OSlice, 3, -1, -1, -1), Xs: []int{0, 1, 2}},
+		rcIns(mir.OIndex, 6, 3, 4, -1),
+		rcIns(mir.OBin, 6, 6, 5, mir.BAdd),
+		rcIns(mir.OSetIndex, 3, 6, 4, -1),
+		rcIns(mir.OIndex, 6, 3, 4, -1),
+		rcIns(mir.OBin, 7, 7, 6, mir.BAdd),
+		rcIns(mir.OBin, 8, 8, 10, mir.BAdd),
+		mkJump(0),
+		mkLabel(2),
+		rcIns(mir.ORet, -1, 7, -1, -1),
+	}
+	let main = mir.NewFunc("literal.main", 0, locals, mir.TInt, []int{}, code, 3)
+	mir.Program{Types: t, Funcs: []mir.Func{main}, Strs: []string{"nb2: static-unique: OSetIndex receiver is shared"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// FreshDefNeverYieldsAStaticBlock: no op freshDef names is one whose block
+// the native route can place in .rodata as a static literal (OStr: emit's
+// strSym; OGlobal: a constant global, GSecRodata; OConst and OZero: no
+// block); and a slice literal evaluated twice and updated in place at a
+// site marked K = 1 gives each evaluation its own block: run checked, it
+// keeps the plain value.
+law FreshDefNeverYieldsAStaticBlock() {
+	for op in []uint8{mir.OStr, mir.OGlobal, mir.OConst, mir.OZero, mir.OMove, mir.OField, mir.OIndex} {
+		assert !freshDef(op)
+	}
+	let p = uniqueLiteralTwice()
+	assert uniqueMarked(p) == 1
+	assert uniqueCheckedReport(p) == ""
+	true
+}

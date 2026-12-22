@@ -1,0 +1,1046 @@
+import exec
+import fs
+import option
+import os
+
+// elfDynTypeDyn is the ELF file type of a shared object (ET_DYN).
+let elfDynTypeDyn uint32 = uint32(3)
+
+// elfDynPage is the page size a shared object's segments align to on x86-64.
+let elfDynPage uint64 = uint64(4096)
+
+// elfDynPhdrs is the number of program headers a shared object writes:
+// two PT_LOAD segments, PT_DYNAMIC and PT_GNU_STACK.
+let elfDynPhdrs = 4
+
+// elfDynHdrSize is the ELF64 header and program header table size.
+let elfDynHdrSize uint64 = uint64(64 + 4*56)
+
+// elfDynSecNames are the section names of a shared object: index 0 is the
+// null section, then the output sections.
+let elfDynSecNames = []string{"", ".text", ".rodata", ".data", ".bss", ".eh_frame", ".hash", ".dynsym", ".dynstr", ".rela.dyn", ".dynamic", ".shstrtab"}
+
+let elfDynShnum uint32 = uint32(12)
+let elfDynShtHash uint32 = uint32(5)
+let elfDynShtDynamic uint32 = uint32(6)
+let elfDynShtDynsym uint32 = uint32(11)
+let elfDynPTypeLoad uint32 = uint32(1)
+let elfDynPTypeDynamic uint32 = uint32(2)
+let elfDynPTypeGnuStack uint32 = uint32(0x6474e551)
+let elfDynPfX uint32 = uint32(1)
+let elfDynPfW uint32 = uint32(2)
+let elfDynPfR uint32 = uint32(4)
+let elfDynDtNull uint64 = uint64(0)
+let elfDynDtHash uint64 = uint64(4)
+let elfDynDtStrtab uint64 = uint64(5)
+let elfDynDtSymtab uint64 = uint64(6)
+let elfDynDtRela uint64 = uint64(7)
+let elfDynDtRelasz uint64 = uint64(8)
+let elfDynDtRelaent uint64 = uint64(9)
+let elfDynDtStrsz uint64 = uint64(10)
+let elfDynDtSyment uint64 = uint64(11)
+let elfDynDtInit uint64 = uint64(12)
+let elfDynDtSoname uint64 = uint64(14)
+let elfDynDtRelacount uint64 = uint64(0x6ffffff9)
+let elfDynRx86Relative uint32 = uint32(8)
+let elfDynRa64Relative uint32 = uint32(1027)
+
+// elfDynExport is one dynamic symbol a shared object exports.
+type elfDynExport {
+	input   int,
+	sym     int,
+	name    string,
+	nameOff uint64,
+	bind    uint8,
+	kind    uint8,
+	class   uint8,
+	shndx   uint32,
+	size    uint64,
+}
+
+// elfDynLayout is a shared object's section layout: the loaded classes plus
+// the dynamic metadata, section header table and data segment placement.
+type elfDynLayout {
+	size       []uint64,
+	align      []uint64,
+	fileOff    []uint64,
+	addr       []uint64,
+	gotOff     uint64,
+	rxEnd      uint64,
+	dataOff    uint64,
+	hashOff    uint64,
+	hashSize   uint64,
+	dynsymOff  uint64,
+	dynsymSize uint64,
+	dynstrOff  uint64,
+	dynstrSize uint64,
+	relaOff    uint64,
+	relaSize   uint64,
+	dynOff     uint64,
+	dynSize    uint64,
+	shstrOff   uint64,
+	shstrSize  uint64,
+	shdrOff    uint64,
+}
+
+func elfDynHash(name string) uint32 {
+	let mut h = uint32(0)
+	for i in 0..name.Len() {
+		h = (h << uint32(4)) + uint32(name[i])
+		let g = h & uint32(0xf0000000)
+		if g != uint32(0) {
+			h = h ^ (g >> uint32(24))
+			h = h & (uint32(0xffffffff) ^ g)
+		}
+	}
+	h
+}
+
+func elfDynRelType(mach uint32) uint32 {
+	if mach == ElfMachineAArch64 {
+		return elfDynRa64Relative
+	}
+	elfDynRx86Relative
+}
+
+// elfDynSectionIndex is the section header index a dynamic symbol of class
+// c names.
+func elfDynSectionIndex(c uint8, shndx uint32) uint32 {
+	if shndx == shnAbs {
+		return shnAbs
+	}
+	if c == lkText {
+		return uint32(1)
+	}
+	if c == lkRodata {
+		return uint32(2)
+	}
+	if c == lkData {
+		return uint32(3)
+	}
+	if c == lkBss {
+		return uint32(4)
+	}
+	if c == lkEh {
+		return uint32(5)
+	}
+	uint32(0)
+}
+
+// elfDynRelocCount counts the relative relocations a shared object writes:
+// each active 64-bit absolute relocation and each GOT slot. An active
+// absolute 32-bit relocation is refused: a load base above 4 GiB moves it.
+func elfDynRelocCount(ins []linkIn, mach uint32, gotSlots int) int fails NotLinked {
+	let mut n = gotSlots
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for r in 0..d.RelocTypes.Len() {
+			let sec = int(d.RelocSecIdx[r])
+			if sec >= ins[i].class.Len() {
+				continue
+			}
+			let c = ins[i].class[sec]
+			if c == lkSkip || c == lkBss {
+				continue
+			}
+			let t = d.RelocTypes[r]
+			if (mach == ElfMachineX86_64 && t == RX86_64_64) || (mach == ElfMachineAArch64 && t == RAArch64Abs64) {
+				n = n + 1
+			} else if mach == ElfMachineX86_64 && (t == RX86_64_32 || t == RX86_64_32S) {
+				return linkRefuse("reloc", "input \(i): relocation \(r) writes an absolute 32-bit address, which a shared object cannot relocate")
+			} else if mach == ElfMachineAArch64 && t == RAArch64Abs32 {
+				return linkRefuse("reloc", "input \(i): relocation \(r) writes an absolute 32-bit address, which a shared object cannot relocate")
+			}
+		}
+	}
+	n
+}
+
+// elfDynCollectExports gathers the defined global and weak symbols of ins
+// in input and symbol order, interning their names in dynstr.
+func elfDynCollectExports(ins []linkIn, defs Map[string, linkDef], dynstr mut StrPool) []elfDynExport {
+	let mut out = []elfDynExport{}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in 1..d.SymNames.Len() {
+			if d.SymBinds[s] == BindLocal {
+				continue
+			}
+			let sh = d.SymShndx[s]
+			if sh == uint32(0) || sh == shnCommon || sh >= shnLoReserve {
+				continue
+			}
+			if int(sh) >= ins[i].class.Len() {
+				continue
+			}
+			let c = ins[i].class[int(sh)]
+			if c == lkSkip {
+				continue
+			}
+			let name = d.SymNames[s]
+			let own = match defs.Get(name) {
+			case option.Some{Value: def}:
+				def.input == i && def.sym == s
+			case option.None:
+				true
+			}
+			if !own {
+				continue
+			}
+			let id = dynstr.Intern(name)
+			let off = uint64(dynstr.OffsetOf(id))
+			out = out.Append(elfDynExport{
+				input:   i,
+				sym:     s,
+				name:    name,
+				nameOff: off,
+				bind:    d.SymBinds[s],
+				kind:    d.SymKinds[s],
+				class:   c,
+				shndx:   sh,
+				size:    d.SymSizes[s],
+			})
+		}
+	}
+	out
+}
+
+func elfDynLayoutOf(ls mut linkSet, gotSlots int, hashSize uint64, dynsymSize uint64, dynstrSize uint64, relaSize uint64, dynSize uint64, shstrSize uint64, page uint64) elfDynLayout fails NotLinked {
+	let mut size = MakeSlice[uint64](lkClasses)
+	let mut align = MakeSlice[uint64](lkClasses)
+	for _ in 0..lkClasses {
+		size = size.Append(uint64(0))
+		align = align.Append(uint64(1))
+	}
+	for i in 0..ls.ins.Len() {
+		for s in 0..int(ls.ins[i].d.ShNum) {
+			let c = int(ls.ins[i].class[s])
+			if c == int(lkSkip) {
+				continue
+			}
+			let mut a = ls.ins[i].d.SecAligns[s]
+			if a == uint64(0) {
+				a = uint64(1)
+			}
+			if a > page {
+				return linkRefuse("layout", "input \(i): section \(ls.ins[i].d.SecNames[s]) asks for alignment \(a), above the page")
+			}
+			let at = AlignUpUint64(size[c], uint32(a))
+			ls.ins[i].off[s] = at
+			size[c] = at + ls.ins[i].d.SecSizes[s]
+			if a > align[c] {
+				align[c] = a
+			}
+		}
+	}
+	let d = int(lkData)
+	let b = int(lkBss)
+	let mut gotOff = uint64(0)
+	if gotSlots > 0 {
+		gotOff = AlignUpUint64(size[d], uint32(8))
+		size[d] = gotOff + uint64(8*gotSlots)
+		if align[d] < uint64(8) {
+			align[d] = uint64(8)
+		}
+	}
+	// A RW segment always carries a file byte: an empty PT_LOAD maps no page.
+	if size[d] == uint64(0) {
+		size[d] = uint64(1)
+	}
+	let eh = int(lkEh)
+	if size[eh] > uint64(0) {
+		size[eh] = AlignUpUint64(size[eh], uint32(4)) + uint64(4)
+		if align[eh] < uint64(4) {
+			align[eh] = uint64(4)
+		}
+	}
+	let mut fileOff = MakeSlice[uint64](lkClasses)
+	let mut addr = MakeSlice[uint64](lkClasses)
+	for _ in 0..lkClasses {
+		fileOff = fileOff.Append(uint64(0))
+		addr = addr.Append(uint64(0))
+	}
+	let t = int(lkText)
+	let ro = int(lkRodata)
+	let mut at = elfDynHdrSize
+	fileOff[t] = AlignUpUint64(at, uint32(align[t]))
+	at = fileOff[t] + size[t]
+	fileOff[ro] = AlignUpUint64(at, uint32(align[ro]))
+	at = fileOff[ro] + size[ro]
+	fileOff[eh] = AlignUpUint64(at, uint32(align[eh]))
+	at = fileOff[eh] + size[eh]
+	let hashOff = AlignUpUint64(at, uint32(8))
+	at = hashOff + hashSize
+	let dynsymOff = AlignUpUint64(at, uint32(8))
+	at = dynsymOff + dynsymSize
+	let dynstrOff = at
+	at = dynstrOff + dynstrSize
+	let relaOff = AlignUpUint64(at, uint32(8))
+	at = relaOff + relaSize
+	let dynOff = AlignUpUint64(at, uint32(8))
+	at = dynOff + dynSize
+	let shstrOff = at
+	at = shstrOff + shstrSize
+	let shdrOff = AlignUpUint64(at, uint32(8))
+	let rxEnd = shdrOff + uint64(elfDynShnum)*uint64(64)
+	let dataOff = AlignUpUint64(rxEnd, uint32(page))
+	addr[t] = fileOff[t]
+	addr[ro] = fileOff[ro]
+	addr[eh] = fileOff[eh]
+	fileOff[d] = dataOff
+	addr[d] = dataOff
+	fileOff[b] = dataOff + size[d]
+	addr[b] = AlignUpUint64(dataOff+size[d], uint32(align[b]))
+	elfDynLayout{
+		size:       size,
+		align:      align,
+		fileOff:    fileOff,
+		addr:       addr,
+		gotOff:     gotOff,
+		rxEnd:      rxEnd,
+		dataOff:    dataOff,
+		hashOff:    hashOff,
+		hashSize:   hashSize,
+		dynsymOff:  dynsymOff,
+		dynsymSize: dynsymSize,
+		dynstrOff:  dynstrOff,
+		dynstrSize: dynstrSize,
+		relaOff:    relaOff,
+		relaSize:   relaSize,
+		dynOff:     dynOff,
+		dynSize:    dynSize,
+		shstrOff:   shstrOff,
+		shstrSize:  shstrSize,
+		shdrOff:    shdrOff,
+	}
+}
+
+// elfDynCollectNamed exports the local or global symbols symbols under the
+// C names names.
+func elfDynCollectNamed(ins []linkIn, names []string, symbols []string, dynstr mut StrPool) []elfDynExport {
+	let mut out = []elfDynExport{}
+	for k in 0..names.Len() {
+		if k >= symbols.Len() {
+			continue
+		}
+		let want = symbols[k]
+		let mut found = false
+		for i in 0..ins.Len() {
+			if found {
+				break
+			}
+			let d = ins[i].d
+			for s in 0..d.SymNames.Len() {
+				if d.SymNames[s] != want {
+					continue
+				}
+				let sh = d.SymShndx[s]
+				if sh == uint32(0) || sh == shnCommon || sh >= shnLoReserve {
+					continue
+				}
+				if int(sh) >= ins[i].class.Len() || ins[i].class[int(sh)] == lkSkip {
+					continue
+				}
+				let cname = names[k]
+				let id = dynstr.Intern(cname)
+				let off = uint64(dynstr.OffsetOf(id))
+				out = out.Append(elfDynExport{
+					input:   i,
+					sym:     s,
+					name:    cname,
+					nameOff: off,
+					bind:    BindGlobal,
+					kind:    d.SymKinds[s],
+					class:   ins[i].class[int(sh)],
+					shndx:   sh,
+					size:    d.SymSizes[s],
+				})
+				found = true
+				break
+			}
+		}
+	}
+	out
+}
+
+func elfDynEntryAddr(ins []linkIn, defs Map[string, linkDef], name string) (uint64, bool) {
+	match defs.Get(name) {
+	case option.Some{Value: def}:
+		if def.input < ins.Len() {
+			return (ins[def.input].symAt[def.sym], true)
+		}
+	case option.None:
+	}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for s in 0..d.SymNames.Len() {
+			if d.SymNames[s] != name {
+				continue
+			}
+			let sh = d.SymShndx[s]
+			if sh == uint32(0) || sh == shnCommon || sh >= shnLoReserve {
+				continue
+			}
+			if int(sh) >= ins[i].class.Len() || ins[i].class[int(sh)] == lkSkip {
+				continue
+			}
+			let a = ins[i].symAt[s]
+			if a != linkUnplaced {
+				return (a, true)
+			}
+		}
+	}
+	(uint64(0), false)
+}
+
+func elfDynPhdr(w mut Buf, at int, kind uint32, flags uint32, off uint64, addr uint64, fileSz uint64, memSz uint64, align uint64) {
+	w.Put32(at, kind)
+	w.Put32(at+4, flags)
+	w.Put64(at+8, off)
+	w.Put64(at+16, addr)
+	w.Put64(at+24, addr)
+	w.Put64(at+32, fileSz)
+	w.Put64(at+40, memSz)
+	w.Put64(at+48, align)
+}
+
+func elfDynWriteHead(w mut Buf, mach uint32, shoff uint64) {
+	w.Put32(0, uint32(0x464c457f))
+	w.b[4] = byte(2)
+	w.b[5] = byte(1)
+	w.b[6] = byte(1)
+	w.Put16(16, elfDynTypeDyn)
+	w.Put16(18, mach)
+	w.Put32(20, uint32(1))
+	w.Put64(24, uint64(0))
+	w.Put64(32, uint64(64))
+	w.Put64(40, shoff)
+	w.Put16(52, uint32(64))
+	w.Put16(54, uint32(56))
+	w.Put16(56, uint32(elfDynPhdrs))
+	w.Put16(58, uint32(64))
+	w.Put16(60, elfDynShnum)
+	w.Put16(62, uint32(elfDynShnum-uint32(1)))
+}
+
+// elfDynLinkELF64Shared links the relocatable objects objs into an ELF64
+// shared object (ET_DYN): position-independent, with a dynamic symbol
+// table and SysV hash for its exported global functions, relative
+// relocations for its absolute pointers and GOT slots, and DT_INIT naming
+// its entry, which the loader runs once when it loads the image. soname,
+// when non-empty, is written as DT_SONAME.
+func elfDynLinkELF64Shared(objs [][]byte, entry string, soname string, names []string, symbols []string) Linked fails NotLinked {
+	let decoded = try linkDecode(objs)
+	if decoded.Len() == 0 {
+		return linkRefuse("input", "no objects to link")
+	}
+	let mut ins = []linkIn{}
+	for i in 0..decoded.Len() {
+		let li = decoded[i]
+		let mut cls = li.class.Clone()
+		for s in 0..cls.Len() {
+			if linkIsDebug(cls[s]) {
+				cls[s] = lkSkip
+			}
+		}
+		let li2 = linkIn{raw: li.raw, d: li.d, class: cls, off: li.off, symAt: li.symAt, gotSlot: li.gotSlot}
+		ins = ins.Append(li2)
+	}
+	let mach = ins[0].d.Machine
+	let page = if mach == ElfMachineAArch64 { uint64(65536) } else { elfDynPage }
+	let mut st = LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}
+	for i in 0..ins.Len() {
+		st.InputRelocs = st.InputRelocs + ins[i].d.RelocTypes.Len()
+		for s in 0..int(ins[i].d.ShNum) {
+			let c = ins[i].class[s]
+			if c != lkSkip && c != lkBss {
+				st.InputSections = st.InputSections + 1
+				st.InputBytes = st.InputBytes + ins[i].d.SecSizes[s]
+			}
+		}
+	}
+	let mut ls = linkSet{ins: ins}
+	st.GotSlots = linkAssignGot(&ls)
+	let defs = try linkGlobals(ls.ins)
+	let mut dynstr = NewStrPool()
+	let _ = dynstr.Intern("")
+	let exports = if names.Len() > 0 {
+		elfDynCollectNamed(ls.ins, names, symbols, &dynstr)
+	} else {
+		elfDynCollectExports(ls.ins, defs, &dynstr)
+	}
+	let mut sonameOff = uint64(0)
+	if soname != "" {
+		let id = dynstr.Intern(soname)
+		sonameOff = uint64(dynstr.OffsetOf(id))
+	}
+	let nExports = exports.Len()
+	let dynsymSize = uint64(24 * (nExports + 1))
+	let dynstrSize = uint64(dynstr.Data.Len())
+	let nchain = uint64(nExports + 1)
+	let nbucket = nchain
+	let hashSize = uint64(8) + uint64(4)*nbucket + uint64(4)*nchain
+	let relCount = try elfDynRelocCount(ls.ins, mach, st.GotSlots)
+	let relaSize = uint64(24 * relCount)
+	let nDyn = 12 + if soname != "" { 1 } else { 0 }
+	let dynSize = uint64(16 * nDyn)
+	let mut shstr = NewStrPool()
+	let mut nameOffs = []uint32{}
+	for nm in elfDynSecNames {
+		let id = shstr.Intern(nm)
+		nameOffs = nameOffs.Append(shstr.OffsetOf(id))
+	}
+	let shstrSize = uint64(shstr.Data.Len())
+	let lay = try elfDynLayoutOf(&ls, st.GotSlots, hashSize, dynsymSize, dynstrSize, relaSize, dynSize, shstrSize, page)
+	let lay0 = linkLayout{size: lay.size, align: lay.align, fileOff: lay.fileOff, addr: lay.addr, gotOff: lay.gotOff, noteOff: uint64(0), rxEnd: lay.rxEnd}
+	linkDefined(&ls, lay0)
+	if mach == ElfMachineAArch64 {
+		try linkResolveArm64(&ls, defs)
+	} else {
+		try linkResolve(&ls, defs)
+	}
+	ins = ls.ins
+	let (entryAt, hasEntry) = elfDynEntryAddr(ins, defs, entry)
+	if !hasEntry {
+		return linkRefuse("entry", "entry symbol \(entry) is not defined")
+	}
+	let totalSize = int(lay.dataOff + lay.size[int(lkData)])
+	let mut w = NewBufCap(totalSize + 1024)
+	w.Zeros(int(elfDynHdrSize))
+	linkCopyClass(&w, ins, lay0, lkText, &st)
+	linkCopyClass(&w, ins, lay0, lkRodata, &st)
+	linkCopyClass(&w, ins, lay0, lkEh, &st)
+	w.Zeros(int(lay.hashOff) - w.Size())
+	w.Zeros(int(lay.hashSize))
+	w.Zeros(int(lay.dynsymOff) - w.Size())
+	w.Zeros(int(lay.dynsymSize))
+	w.Zeros(int(lay.dynstrOff) - w.Size())
+	w.RawBytes(dynstr.Data)
+	w.Zeros(int(lay.relaOff) - w.Size())
+	w.Zeros(int(lay.relaSize))
+	w.Zeros(int(lay.dynOff) - w.Size())
+	w.Zeros(int(lay.dynSize))
+	w.Zeros(int(lay.shstrOff) - w.Size())
+	w.RawBytes(shstr.Data)
+	w.Zeros(int(lay.shdrOff) - w.Size())
+	let t = int(lkText)
+	let ro = int(lkRodata)
+	let d = int(lkData)
+	let b = int(lkBss)
+	let eh = int(lkEh)
+	linkSecHdr(&w, nameOffs[0], ShtNull, uint64(0), uint64(0), uint64(0), uint64(0), uint32(0), uint32(0), uint64(0), uint64(0))
+	linkSecHdr(&w, nameOffs[1], ShtProgbits, ShfAlloc|ShfExecInstr, lay.addr[t], lay.fileOff[t], lay.size[t], uint32(0), uint32(0), lay.align[t], uint64(0))
+	linkSecHdr(&w, nameOffs[2], ShtProgbits, ShfAlloc, lay.addr[ro], lay.fileOff[ro], lay.size[ro], uint32(0), uint32(0), lay.align[ro], uint64(0))
+	linkSecHdr(&w, nameOffs[3], ShtProgbits, ShfAlloc|ShfWrite, lay.addr[d], lay.fileOff[d], lay.size[d], uint32(0), uint32(0), lay.align[d], uint64(0))
+	linkSecHdr(&w, nameOffs[4], ShtNobits, ShfAlloc|ShfWrite, lay.addr[b], lay.fileOff[b], lay.size[b], uint32(0), uint32(0), lay.align[b], uint64(0))
+	linkSecHdr(&w, nameOffs[5], ShtProgbits, ShfAlloc, lay.addr[eh], lay.fileOff[eh], lay.size[eh], uint32(0), uint32(0), lay.align[eh], uint64(0))
+	linkSecHdr(&w, nameOffs[6], elfDynShtHash, ShfAlloc, lay.hashOff, lay.hashOff, lay.hashSize, uint32(7), uint32(0), uint64(8), uint64(4))
+	linkSecHdr(&w, nameOffs[7], elfDynShtDynsym, ShfAlloc, lay.dynsymOff, lay.dynsymOff, lay.dynsymSize, uint32(8), uint32(1), uint64(8), uint64(24))
+	linkSecHdr(&w, nameOffs[8], ShtStrtab, ShfAlloc, lay.dynstrOff, lay.dynstrOff, lay.dynstrSize, uint32(0), uint32(0), uint64(1), uint64(0))
+	linkSecHdr(&w, nameOffs[9], ShtRela, ShfAlloc, lay.relaOff, lay.relaOff, lay.relaSize, uint32(7), uint32(0), uint64(8), uint64(24))
+	linkSecHdr(&w, nameOffs[10], elfDynShtDynamic, ShfAlloc, lay.dynOff, lay.dynOff, lay.dynSize, uint32(8), uint32(0), uint64(8), uint64(16))
+	linkSecHdr(&w, nameOffs[11], ShtStrtab, uint64(0), uint64(0), lay.shstrOff, lay.shstrSize, uint32(0), uint32(0), uint64(1), uint64(0))
+	w.Zeros(int(lay.dataOff) - w.Size())
+	linkCopyClass(&w, ins, lay0, lkData, &st)
+	w.Zeros(int(lay.dataOff+lay.size[d]) - w.Size())
+	try linkApply(&w, ins, lay0, &st)
+	// Dynamic symbol table and SysV hash.
+	let mut buckets = []uint32{}
+	for _ in 0..int(nbucket) {
+		buckets = buckets.Append(uint32(0))
+	}
+	let mut chains = []uint32{}
+	for _ in 0..int(nchain) {
+		chains = chains.Append(uint32(0))
+	}
+	for k in 0..nExports {
+		let ex = exports[k]
+		let idx = uint32(k + 1)
+		let base = int(lay.dynsymOff + uint64(24)*uint64(idx))
+		w.Put32(base, uint32(ex.nameOff))
+		w.b[base+4] = byte((uint32(ex.bind) << uint32(4)) | uint32(ex.kind))
+		w.b[base+5] = byte(0)
+		w.Put16(base+6, elfDynSectionIndex(ex.class, ex.shndx))
+		let val = ins[ex.input].symAt[ex.sym]
+		w.Put64(base+8, val)
+		w.Put64(base+16, ex.size)
+		let h = elfDynHash(ex.name)
+		let bi = int(h % uint32(nbucket))
+		chains[int(idx)] = buckets[bi]
+		buckets[bi] = idx
+	}
+	w.Put32(int(lay.hashOff), uint32(nbucket))
+	w.Put32(int(lay.hashOff)+4, uint32(nchain))
+	for bi in 0..int(nbucket) {
+		w.Put32(int(lay.hashOff)+8+4*bi, buckets[bi])
+	}
+	for ci in 0..int(nchain) {
+		w.Put32(int(lay.hashOff)+8+4*int(nbucket)+4*ci, chains[ci])
+	}
+	// Relative relocations for absolute pointers and GOT slots.
+	let relType = uint64(elfDynRelType(mach))
+	let mut ri = 0
+	for i in 0..ins.Len() {
+		let dsc = ins[i].d
+		for r in 0..dsc.RelocTypes.Len() {
+			let sec = int(dsc.RelocSecIdx[r])
+			if sec >= ins[i].class.Len() {
+				continue
+			}
+			let c = ins[i].class[sec]
+			if c == lkSkip || c == lkBss {
+				continue
+			}
+			let typ = dsc.RelocTypes[r]
+			let isAbs = (mach == ElfMachineX86_64 && typ == RX86_64_64) || (mach == ElfMachineAArch64 && typ == RAArch64Abs64)
+			if !isAbs {
+				continue
+			}
+			let off = lay.addr[int(c)] + ins[i].off[sec] + dsc.RelocOffs[r]
+			let sym = int(dsc.RelocSyms[r])
+			let addend = ins[i].symAt[sym] + dsc.RelocAdds[r]
+			let base = int(lay.relaOff + uint64(24)*uint64(ri))
+			w.Put64(base, off)
+			w.Put64(base+8, relType)
+			w.Put64(base+16, addend)
+			ri = ri + 1
+		}
+	}
+	for slot in 0..st.GotSlots {
+		let slotAddr = lay.addr[d] + lay.gotOff + uint64(8*slot)
+		let fileAt = int(lay.fileOff[d] + lay.gotOff + uint64(8*slot))
+		let addend = ReadU64At(w.b, fileAt) catch {
+		case Short:
+			return linkRefuse("reloc", "GOT slot \(slot) is past the data section")
+		}
+		let base = int(lay.relaOff + uint64(24)*uint64(ri))
+		w.Put64(base, slotAddr)
+		w.Put64(base+8, relType)
+		w.Put64(base+16, addend)
+		ri = ri + 1
+	}
+	// Dynamic section.
+	let mut dp = int(lay.dynOff)
+	w.Put64(dp, elfDynDtHash)
+	w.Put64(dp+8, lay.hashOff)
+	dp = dp + 16
+	w.Put64(dp, elfDynDtStrtab)
+	w.Put64(dp+8, lay.dynstrOff)
+	dp = dp + 16
+	w.Put64(dp, elfDynDtSymtab)
+	w.Put64(dp+8, lay.dynsymOff)
+	dp = dp + 16
+	w.Put64(dp, elfDynDtStrsz)
+	w.Put64(dp+8, lay.dynstrSize)
+	dp = dp + 16
+	w.Put64(dp, elfDynDtSyment)
+	w.Put64(dp+8, uint64(24))
+	dp = dp + 16
+	if soname != "" {
+		w.Put64(dp, elfDynDtSoname)
+		w.Put64(dp+8, sonameOff)
+		dp = dp + 16
+	}
+	w.Put64(dp, elfDynDtRela)
+	w.Put64(dp+8, lay.relaOff)
+	dp = dp + 16
+	w.Put64(dp, elfDynDtRelasz)
+	w.Put64(dp+8, lay.relaSize)
+	dp = dp + 16
+	w.Put64(dp, elfDynDtRelaent)
+	w.Put64(dp+8, uint64(24))
+	dp = dp + 16
+	w.Put64(dp, elfDynDtRelacount)
+	w.Put64(dp+8, uint64(relCount))
+	dp = dp + 16
+	w.Put64(dp, elfDynDtInit)
+	w.Put64(dp+8, entryAt)
+	dp = dp + 16
+	w.Put64(dp, elfDynDtNull)
+	w.Put64(dp+8, uint64(0))
+	// ELF header and program headers.
+	elfDynWriteHead(&w, mach, lay.shdrOff)
+	let rwFileSz = lay.size[d]
+	let rwMemSz = if lay.size[b] > uint64(0) {
+		lay.addr[b] + lay.size[b] - lay.addr[d]
+	} else {
+		rwFileSz
+	}
+	elfDynPhdr(&w, 64, elfDynPTypeLoad, elfDynPfR|elfDynPfX, uint64(0), uint64(0), lay.dataOff, lay.dataOff, page)
+	elfDynPhdr(&w, 64+56, elfDynPTypeLoad, elfDynPfR|elfDynPfW, lay.dataOff, lay.dataOff, rwFileSz, rwMemSz, page)
+	elfDynPhdr(&w, 64+112, elfDynPTypeDynamic, elfDynPfR, lay.dynOff, lay.dynOff, lay.dynSize, lay.dynSize, uint64(8))
+	elfDynPhdr(&w, 64+168, elfDynPTypeGnuStack, elfDynPfR|elfDynPfW, uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))
+	let mut syms = Map[string, uint64]{}
+	for ex in exports {
+		syms[ex.name] = ins[ex.input].symAt[ex.sym]
+	}
+	Linked{Image: w.b, Entry: entryAt, Syms: syms, Stats: st, BuildId: []byte{}}
+}
+
+// LinkSharedObject is LinkExecutable for a shared object with a DT_SONAME
+// soname and, when names is non-empty, exactly the symbols symbols exported
+// under the C names names (instead of every global symbol).
+func LinkSharedObject(format LinkFormat, objs [][]byte, entry string, soname string, names []string, symbols []string) Linked fails NotLinked {
+	match format {
+	case LinkELF64Shared:
+		return try elfDynLinkELF64Shared(objs, entry, soname, names, symbols)
+	case LinkELF64:
+		return linkRefuse("format", "a shared object request names LinkELF64Shared, not LinkELF64")
+	case LinkMachO64:
+		return linkRefuse("format", "a shared object request names LinkELF64Shared, not LinkMachO64")
+	}
+}
+
+// elfDynExportName is the exported function name at index j in
+// elfDynSampleObject.
+func elfDynExportName(j int) string {
+	"shared_fn_\(j)"
+}
+
+// elfDynSampleObject builds the seeded object of
+// ASharedObjectExportsItsFunctions: a local init function that writes a
+// magic word into data, one to three exported functions, one to three
+// local functions, and a data pointer relocated to the first exported
+// function.
+func elfDynSampleObject(seed uint64) Object fails UndefinedLabel {
+	let magic = uint64(7000) + seed%uint64(200)
+	let nExp = 1 + int(seed%uint64(3))
+	let nLoc = 1 + int((seed/uint64(3))%uint64(3))
+	let mut o = NewObject(ArchX86_64)
+	let stateOff = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let stateSym = o.AddLocalData("shared_state", uint64(stateOff), uint64(8))
+	let mut ia = NewAmd64Asm()
+	ia.Prologue(uint32(0))
+	ia.MovImm64(X64Rax, magic)
+	ia.LeaRipSym(X64Rcx, stateSym, uint64(0))
+	ia.StoreMem(X64Rax, X64Rcx, 0)
+	ia.Epilogue(uint32(0))
+	let _ = try EmitAmd64Func(&o, "shared_init", BindLocal, &ia)
+	let mut expSyms = []uint32{}
+	for j in 0..nExp {
+		let mut a = NewAmd64Asm()
+		a.Prologue(uint32(0))
+		if j == 0 {
+			a.LeaRipSym(X64Rcx, stateSym, uint64(0))
+			a.LoadMem(X64Rax, X64Rcx, 0)
+		} else {
+			a.MovImm64(X64Rax, magic+uint64(j))
+		}
+		a.Epilogue(uint32(0))
+		let sym = try EmitAmd64Func(&o, elfDynExportName(j), BindGlobal, &a)
+		expSyms = expSyms.Append(sym)
+	}
+	for j in 0..nLoc {
+		let mut a = NewAmd64Asm()
+		a.Prologue(uint32(0))
+		a.MovImm64(X64Rax, uint64(1000+j))
+		a.Epilogue(uint32(0))
+		let _ = try EmitAmd64Func(&o, "shared_local_\(j)", BindLocal, &a)
+	}
+	let ptrOff = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let _ = o.AddLocalData("shared_ptr", uint64(ptrOff), uint64(8))
+	o.AddReloc(RelocSpec{Sec: SecData, Off: ptrOff, Kind: RelocAbs64, Sym: expSyms[0], Addend: uint64(0)})
+	o
+}
+
+// elfDynSeg is one loaded PT_LOAD segment of a shared object image.
+type elfDynSeg {
+	vaddr  uint64,
+	memSz  uint64,
+	fileSz uint64,
+	off    uint64,
+	flags  uint32,
+}
+
+func elfDynSegHolds(segs []elfDynSeg, addr uint64, width uint64) bool {
+	for s in segs {
+		if addr >= s.vaddr && addr-s.vaddr <= s.memSz && width <= s.memSz-(addr-s.vaddr) {
+			return true
+		}
+	}
+	false
+}
+
+func elfDynCStringAt(img []byte, at uint64) string {
+	if at >= uint64(img.Len()) {
+		return ""
+	}
+	let start = int(at)
+	for i in start..img.Len() {
+		if img[i] == byte(0) {
+			return img[start:i].Text()
+		}
+	}
+	""
+}
+
+// ASharedObjectExportsItsFunctions: a seeded relocatable object with
+// exported and local symbols linked as a shared object is an ELF64 ET_DYN
+// whose program headers cover the file, whose init entry is DT_INIT and
+// lies in an executable segment, whose dynamic symbol table and SysV hash
+// hold exactly the exported functions (no local one), and whose relative
+// relocations target loaded segments.
+law ASharedObjectExportsItsFunctions(seed uint64) {
+	let obj = elfDynSampleObject(seed) catch {
+	case UndefinedLabel:
+		return false
+	}
+	let raw = WriteELF64(obj) catch {
+	case ObjError:
+		return false
+	}
+	let l = LinkExecutable(LinkELF64Shared, [][]byte{raw}, "shared_init") catch {
+	case NotLinked:
+		return false
+	}
+	let img = l.Image
+	if img.Len() < 64 || img[0] != byte(127) || img[1] != byte(69) || img[2] != byte(76) || img[3] != byte(70) {
+		return false
+	}
+	if img[4] != byte(2) || img[5] != byte(1) || img[6] != byte(1) {
+		return false
+	}
+	let eType = ReadU16At(img, 16) catch { case Short: return false }
+	let eMach = ReadU16At(img, 18) catch { case Short: return false }
+	if uint32(eType) != elfDynTypeDyn || uint32(eMach) != ElfMachineX86_64 {
+		return false
+	}
+	let phOff = ReadU64At(img, 32) catch { case Short: return false }
+	let phentsize = uint64(ReadU16At(img, 54) catch { case Short: return false })
+	let phnum = int(ReadU16At(img, 56) catch { case Short: return false })
+	if phentsize != uint64(56) || phnum <= 0 {
+		return false
+	}
+	let mut segs = []elfDynSeg{}
+	let mut cursor = uint64(0)
+	let mut hasDyn = false
+	let mut dynOff = uint64(0)
+	let mut dynSize = uint64(0)
+	for pi in 0..phnum {
+		let base = int(phOff + uint64(pi)*phentsize)
+		let kind = ReadU32At(img, base) catch { case Short: return false }
+		let flags = ReadU32At(img, base+4) catch { case Short: return false }
+		let off = ReadU64At(img, base+8) catch { case Short: return false }
+		let vaddr = ReadU64At(img, base+16) catch { case Short: return false }
+		let fileSz = ReadU64At(img, base+32) catch { case Short: return false }
+		let memSz = ReadU64At(img, base+40) catch { case Short: return false }
+		if kind == elfDynPTypeLoad {
+			if off != cursor || fileSz > memSz {
+				return false
+			}
+			cursor = cursor + fileSz
+			segs = segs.Append(elfDynSeg{vaddr: vaddr, memSz: memSz, fileSz: fileSz, off: off, flags: flags})
+		}
+		if kind == elfDynPTypeDynamic {
+			hasDyn = true
+			dynOff = off
+			dynSize = fileSz
+		}
+	}
+	if segs.Len() == 0 || cursor != uint64(img.Len()) || !hasDyn {
+		return false
+	}
+	if !elfDynSegHolds(segs, dynOff, dynSize) {
+		return false
+	}
+	// Dynamic tags.
+	let mut hashAddr = uint64(0)
+	let mut strAddr = uint64(0)
+	let mut symAddr = uint64(0)
+	let mut relaAddr = uint64(0)
+	let mut relaSz = uint64(0)
+	let mut initAddr = uint64(0)
+	let mut hasInit = false
+	let nDyn = int(dynSize / uint64(16))
+	for di in 0..nDyn {
+		let base = int(dynOff + uint64(di)*uint64(16))
+		let tag = ReadU64At(img, base) catch { case Short: return false }
+		let val = ReadU64At(img, base+8) catch { case Short: return false }
+		if tag == elfDynDtNull {
+			break
+		}
+		if tag == elfDynDtHash {
+			hashAddr = val
+		} else if tag == elfDynDtStrtab {
+			strAddr = val
+		} else if tag == elfDynDtSymtab {
+			symAddr = val
+		} else if tag == elfDynDtRela {
+			relaAddr = val
+		} else if tag == elfDynDtRelasz {
+			relaSz = val
+		} else if tag == elfDynDtInit {
+			hasInit = true
+			initAddr = val
+		}
+	}
+	if hashAddr == uint64(0) || strAddr == uint64(0) || symAddr == uint64(0) || !hasInit {
+		return false
+	}
+	if !hasInit || initAddr != l.Entry || !elfDynSegHolds(segs, initAddr, uint64(1)) {
+		return false
+	}
+	let hashAt = int(hashAddr)
+	let nbucket = uint64(ReadU32At(img, hashAt) catch { case Short: return false })
+	let nchain = uint64(ReadU32At(img, hashAt+4) catch { case Short: return false })
+	let nExp = 1 + int(seed%uint64(3))
+	if nchain != uint64(nExp+1) || nbucket == uint64(0) {
+		return false
+	}
+	let mut expected = Map[string, bool]{}
+	for j in 0..nExp {
+		expected[elfDynExportName(j)] = true
+	}
+	let mut seen = Map[string, bool]{}
+	for k in 1..int(nchain) {
+		let base = int(symAddr + uint64(24)*uint64(k))
+		let nameOff = uint64(ReadU32At(img, base) catch { case Short: return false })
+		let info = img[base+4]
+		let name = elfDynCStringAt(img, strAddr+nameOff)
+		if expected.Get(name) == option.None || seen.Get(name) != option.None {
+			return false
+		}
+		if (uint32(info) >> uint32(4)) == uint32(BindLocal) {
+			return false
+		}
+		let value = ReadU64At(img, base+8) catch { case Short: return false }
+		if !elfDynSegHolds(segs, value, uint64(1)) {
+			return false
+		}
+		if value < segs[0].vaddr || value >= segs[0].vaddr+segs[0].memSz {
+			return false
+		}
+		seen[name] = true
+		// The SysV hash finds this symbol.
+		let h = elfDynHash(name)
+		let bi = int(h % uint32(nbucket))
+		let bucketAt = int(hashAddr + uint64(8) + uint64(4)*uint64(bi))
+		let chainAt = int(hashAddr + uint64(8) + uint64(4)*nbucket)
+		let mut cur = uint64(ReadU32At(img, bucketAt) catch { case Short: return false })
+		let mut steps = 0
+		let mut found = false
+		for _ in 0..int(nchain) {
+			if cur == uint64(0) {
+				break
+			}
+			if cur == uint64(k) {
+				found = true
+				break
+			}
+			cur = uint64(ReadU32At(img, chainAt+int(4*cur)) catch { case Short: return false })
+			steps = steps + 1
+		}
+		if !found {
+			return false
+		}
+	}
+	if seen.Len() != nExp {
+		return false
+	}
+	if relaSz == uint64(0) || relaSz%uint64(24) != uint64(0) {
+		return false
+	}
+	let nRela = int(relaSz / uint64(24))
+	for ri in 0..nRela {
+		let base = int(relaAddr + uint64(24)*uint64(ri))
+		let off = ReadU64At(img, base) catch { case Short: return false }
+		let info = ReadU64At(img, base+8) catch { case Short: return false }
+		let addend = ReadU64At(img, base+16) catch { case Short: return false }
+		if (info>>uint64(32)) != uint64(0) || uint32(info&uint64(0xffffffff)) != elfDynRx86Relative {
+			return false
+		}
+		if !elfDynSegHolds(segs, off, uint64(8)) || !elfDynSegHolds(segs, addend, uint64(1)) {
+			return false
+		}
+	}
+	true
+}
+
+let elfDynDriverC = "#include <dlfcn.h>\n#include <stdio.h>\ntypedef int (*fn_t)(void);\nint main(int argc, char **argv) {\n\tif (argc < 2) return 2;\n\tvoid *h = dlopen(argv[1], RTLD_NOW);\n\tif (!h) { fprintf(stderr, \"%s\\n\", dlerror()); return 3; }\n\tfn_t f = (fn_t)dlsym(h, \"shared_fn_0\");\n\tif (!f) { fprintf(stderr, \"%s\\n\", dlerror()); return 4; }\n\tint got = f();\n\tif (got != 7007) { fprintf(stderr, \"got %d\\n\", got); return 5; }\n\tfn_t g = (fn_t)dlsym(h, \"shared_local_0\");\n\tif (g != NULL) { fprintf(stderr, \"local exported\\n\"); return 6; }\n\tdlclose(h);\n\treturn 0;\n}\n"
+
+let elfDynOnHost = context needs os.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+func elfDynRunCC(args []string) exec.Result fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	let cmd = exec.New("/usr/bin/cc", args).WithEnv("PATH", "/usr/bin:/bin")
+	try exec.Runner.Run(cmd)
+}
+
+func elfDynLoadSuite() int needs fs.Writes | exec.Runner | os.Self {
+	let probe = elfDynRunCC([]string{"--version"}) catch {
+	case exec.NotFound:
+		return 0
+	case exec.Denied:
+		return 0
+	case exec.Failed:
+		return 0
+	}
+	if probe.Status != 0 {
+		return 0
+	}
+	let obj = elfDynSampleObject(uint64(7)) catch {
+	case UndefinedLabel:
+		return 1
+	}
+	let raw = WriteELF64(obj) catch {
+	case ObjError:
+		return 1
+	}
+	let lib = LinkExecutable(LinkELF64Shared, [][]byte{raw}, "shared_init") catch {
+	case NotLinked:
+		return 1
+	}
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		return 1
+	}
+	fs.Writes.WriteFile("elf_dyn_sample.so", lib.Image.Text()) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return 1
+	}
+	fs.Writes.WriteFile("elf_dyn_driver.c", elfDynDriverC) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return 1
+	}
+	let comp = elfDynRunCC([]string{"-o", "elf_dyn_driver", "elf_dyn_driver.c", "-ldl"}) catch {
+	case exec.NotFound:
+		return 0
+	case exec.Denied:
+		return 0
+	case exec.Failed:
+		return 0
+	}
+	if comp.Status != 0 {
+		return 1
+	}
+	let run = exec.Runner.Run(exec.New(dir+"/elf_dyn_driver", []string{dir + "/elf_dyn_sample.so"})) catch {
+	case exec.NotFound:
+		return 1
+	case exec.Denied:
+		return 1
+	case exec.Failed:
+		return 1
+	}
+	if run.Status != 0 {
+		return 1
+	}
+	0
+}
+
+// SharedObjectLoadsInAProgram builds a shared object and a C program that
+// dlopens it and calls an exported function, because the in-process law
+// cannot prove the system loader accepts the image. It builds and runs the
+// C program only when /usr/bin/cc is on the host; a host with no C
+// compiler skips it.
+test SharedObjectLoadsInAProgram {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let rep = with elfDynOnHost { elfDynLoadSuite() }
+	assert rep == 0
+}

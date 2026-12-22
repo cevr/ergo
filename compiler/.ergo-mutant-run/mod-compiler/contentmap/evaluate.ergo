@@ -1,0 +1,426 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/task
+import compiler/check/types
+import compiler/eval
+import compiler/syntax
+import content
+import option
+import slices
+import strconv
+import strings
+
+// deriveEvalFile is the file the evaluator adds to a derive's Phase-1
+// package: the two entry points it calls on compiler/eval. Each returns
+// its result as one text (deriveField's length-prefixed fields), which
+// decodePlan and decodeMapped read back, so no value crosses the VM's
+// boundary but a string.
+let deriveEvalFile = "__ergo_derive_eval.ergo"
+
+let deriveEvalSource = evalHeader + "func __ergoDerivePlan() string {\n\tlet p = __ergo_derive_val\n\tlet mut out = __ergoDeriveField(p.MediaKind) + __ergoDeriveField(p.Bytes.Text()) + __ergoDeriveNum(p.Companions.Len())\n\tfor c in p.Companions {\n\t\tout = out + __ergoDeriveField(c.Path) + __ergoDeriveField(c.Bytes.Text())\n\t}\n\tout\n}\n\nfunc __ergoDeriveRun(target string, pkg string, file string, line uint32, col uint32, mk string) string {\n\tlet p = __ergo_derive_val\n\t__ergoDeriveMapped(p.Mapper(content.ContentInput{\n\t\tTarget:     target,\n\t\tOrigin:     content.InlineDerive{Package: pkg, File: file, Target: target, Line: line, Col: col},\n\t\tMediaKind:  mk,\n\t\tBytes:      p.Bytes,\n\t\tCompanions: p.Companions,\n\t}))\n}\n"
+
+// evalHeader is the imports and the encoders an evaluation file starts
+// with: deriveField's length-prefixed fields and __ergoDeriveMapped, a
+// content.MappedErgo as one text (decodeMapped reads it back).
+let evalHeader = "import content\nimport strconv\n\nfunc __ergoDeriveField(s string) string {\n\tstrconv.Itoa(s.Len()) + \":\" + s\n}\n\nfunc __ergoDeriveNum(n int) string {\n\tstrconv.Itoa(n) + \",\"\n}\n\nfunc __ergoDeriveComp(c Option[uint32]) string {\n\tmatch c {\n\tcase Some as v:\n\t\t__ergoDeriveNum(int(v.Value))\n\tcase None:\n\t\t__ergoDeriveNum(-1)\n\t}\n}\n\nfunc __ergoDeriveMapped(m content.MappedErgo) string {\n\tlet mut out = __ergoDeriveField(m.Source) + __ergoDeriveNum(m.Spans.Entries.Len())\n\tfor e in m.Spans.Entries {\n\t\tout = out + __ergoDeriveNum(int(e.Generated.Start)) + __ergoDeriveNum(int(e.Generated.End)) + __ergoDeriveComp(e.Companion) + __ergoDeriveNum(int(e.Source.Start)) + __ergoDeriveNum(int(e.Source.End)) + __ergoDeriveField(e.Label)\n\t}\n\tout = out + __ergoDeriveNum(m.Diags.Len())\n\tfor d in m.Diags {\n\t\tlet warn = match d.Severity {\n\t\tcase content.Warning:\n\t\t\t1\n\t\tcase content.Error:\n\t\t\t0\n\t\t}\n\t\tout = out + __ergoDeriveNum(warn) + __ergoDeriveComp(d.Companion) + __ergoDeriveNum(int(d.Span.Start)) + __ergoDeriveNum(int(d.Span.End)) + __ergoDeriveField(d.Code) + __ergoDeriveField(d.Message) + __ergoDeriveField(d.Hint)\n\t}\n\tout + __ergoDeriveField(m.Digest.Text())\n}\n\n"
+
+// assetEvalFile is the file the evaluator adds to a file asset's mapper
+// package: __ergoAssetRun calls the mapper (assetEvalSource's MAPPER) on
+// the asset's text and companions, the companions one text of
+// length-prefixed paths and texts, and returns the mapper's output as
+// deriveEvalSource's run does.
+let assetEvalFile = "__ergo_asset_eval.ergo"
+
+let assetEvalSource = evalHeader + "func __ergoAssetComps(s string) []content.CompanionAsset {\n\tlet mut out = []content.CompanionAsset{}\n\tlet mut at = 0\n\tfor at < s.Len() {\n\t\tlet (path, next) = __ergoAssetField(s, at)\n\t\tlet (text, after) = __ergoAssetField(s, next)\n\t\tout = out.Append(content.CompanionAsset{Path: path, Bytes: text.Bytes()})\n\t\tat = after\n\t}\n\tout\n}\n\nfunc __ergoAssetField(s string, at int) (string, int) {\n\tlet mut i = at\n\tlet mut n = 0\n\tfor s[i] != 58 {\n\t\tn = n*10 + int(s[i]) - 48\n\t\ti = i + 1\n\t}\n\t(s[i+1 : i+1+n], i+1+n)\n}\n\nfunc __ergoAssetRun(target string, pkg string, path string, mk string, text string, comps string) string {\n\t__ergoDeriveMapped(MAPPER(content.ContentInput{\n\t\tTarget:     target,\n\t\tOrigin:     content.FileAsset{Path: path, Package: pkg},\n\t\tMediaKind:  mk,\n\t\tBytes:      text.Bytes(),\n\t\tCompanions: __ergoAssetComps(comps),\n\t}))\n}\n"
+
+// reader walks a text deriveEvalSource wrote.
+type reader { text string, at int, ok bool }
+
+func readNum(r mut reader, stop uint8) int {
+	let mut n = 0
+	let mut neg = false
+	let mut digits = 0
+	for (*r).at < (*r).text.Len() {
+		let c = (*r).text[(*r).at]
+		(*r).at = (*r).at + 1
+		if c == stop {
+			if digits == 0 {
+				(*r).ok = false
+			}
+			return if neg { -n } else { n }
+		}
+		if c == 45 && digits == 0 && !neg {
+			neg = true
+		} else if c >= 48 && c <= 57 {
+			n = n*10 + int(c) - 48
+			digits = digits + 1
+		} else {
+			(*r).ok = false
+			return 0
+		}
+	}
+	(*r).ok = false
+	0
+}
+
+func readField(r mut reader) string {
+	let n = readNum(r, 58)
+	if !(*r).ok || n < 0 || (*r).at+n > (*r).text.Len() {
+		(*r).ok = false
+		return ""
+	}
+	let s = (*r).text[(*r).at : (*r).at+n]
+	(*r).at = (*r).at + n
+	s
+}
+
+// FieldReadsBack: a length-prefixed field, as deriveEvalSource writes
+// one, reads back as its text and leaves the reader at its end.
+law FieldReadsBack(s string, t string) {
+	let text = "\(s.Len()):" + s + "\(t.Len()):" + t
+	let mut r = reader{text: text, at: 0, ok: true}
+	let a = readField(&r)
+	let b = readField(&r)
+	r.ok && a == s && b == t && r.at == text.Len()
+}
+
+func readCount(r mut reader) int {
+	let n = readNum(r, 44)
+	if n < 0 {
+		(*r).ok = false
+		return 0
+	}
+	n
+}
+
+func readU32(r mut reader) uint32 {
+	let n = readNum(r, 44)
+	if n < 0 {
+		(*r).ok = false
+		return uint32(0)
+	}
+	uint32(n)
+}
+
+func readCompanion(r mut reader) Option[uint32] {
+	let n = readNum(r, 44)
+	if n < 0 { None } else { Some[uint32]{Value: uint32(n)} }
+}
+
+// planText is what __ergoDerivePlan returns, read back.
+type planText { MediaKind string, Bytes []byte, Companions []content.CompanionAsset }
+
+func decodePlan(text string) option.Option[planText] {
+	let mut r = reader{text: text, at: 0, ok: true}
+	let mk = readField(&r)
+	let bs = readField(&r)
+	let n = readCount(&r)
+	let mut comps = []content.CompanionAsset{}
+	for _ in 0..n {
+		if !r.ok {
+			break
+		}
+		let path = readField(&r)
+		let cb = readField(&r)
+		comps = comps.Append(content.CompanionAsset{Path: path, Bytes: cb.Bytes()})
+	}
+	if !r.ok || r.at != text.Len() {
+		return option.None
+	}
+	option.Some[planText]{Value: planText{MediaKind: mk, Bytes: bs.Bytes(), Companions: comps}}
+}
+
+func decodeMapped(text string) option.Option[content.MappedErgo] {
+	let mut r = reader{text: text, at: 0, ok: true}
+	let src = readField(&r)
+	let ns = readCount(&r)
+	let mut spans = []content.SpanMapping{}
+	for _ in 0..ns {
+		if !r.ok {
+			break
+		}
+		let gs = readU32(&r)
+		let ge = readU32(&r)
+		let comp = readCompanion(&r)
+		let ss = readU32(&r)
+		let se = readU32(&r)
+		let label = readField(&r)
+		spans = spans.Append(content.SpanMapping{Generated: content.NewSpan(gs, ge), Companion: comp, Source: content.NewSpan(ss, se), Label: label})
+	}
+	let nd = readCount(&r)
+	let mut diags = []content.MapperDiag{}
+	for _ in 0..nd {
+		if !r.ok {
+			break
+		}
+		let warn = readCount(&r)
+		let comp = readCompanion(&r)
+		let ss = readU32(&r)
+		let se = readU32(&r)
+		let code = readField(&r)
+		let msg = readField(&r)
+		let hint = readField(&r)
+		let sev = if warn == 1 { content.Warning } else { content.Error }
+		diags = diags.Append(content.MapperDiag{Severity: sev, Companion: comp, Span: content.NewSpan(ss, se), Code: code, Message: msg, Hint: hint})
+	}
+	let digest = readField(&r)
+	if !r.ok || r.at != text.Len() {
+		return option.None
+	}
+	option.Some[content.MappedErgo]{Value: content.MappedErgo{Source: src, Spans: content.SourceSpanMap{Entries: spans}, Diags: diags, Digest: digest.Bytes()}}
+}
+
+// vmStepsPerStep is how many VM instructions one mapper budget step
+// buys: the budget's steps are the Go evaluator's (one per expression
+// evaluated), and the VM counts each instruction, several per
+// expression. std regex's UniEmail derive (examples/regex/pattern) runs
+// past 1,000,000 VM instructions within the Go evaluator's default.
+let vmStepsPerStep = uint64(16)
+
+func vmBudget(b MapperBudget) eval.Budget {
+	let n = NormalizeBudget(b)
+	eval.Budget{Steps: uint64(n.Steps) * vmStepsPerStep, Depth: n.Depth, Bytes: uint64(n.Bytes), CaseLimit: uint32(100)}
+}
+
+// vmProgramOf compiles src (one file, the package main) for runEntry.
+func vmProgramOf(src string) eval.Program {
+	let unit = load.Unit{Tab: load.TablesOf("", ""), Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, Paths: []string{"p.ergo"}, Path: "main", Dir: "."}
+	let (prog0, _) = eval.CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	prog0
+}
+
+// VmBudgetBuysSeveralInstructionsPerStep: a mapper that spends more VM
+// instructions than its MapperBudget has steps still runs, because one
+// step buys vmStepsPerStep instructions, as one Go-evaluator expression
+// does. The function ramps k times (k from the seed); the budget is the
+// steps its unbounded run of instructions rounds up to.
+law VmBudgetBuysSeveralInstructionsPerStep(n uint32) {
+	let k = int(uint32(4) + n%uint32(16))
+	let prog = vmProgramOf("func steps() int {\n\tlet mut i = 0\n\tlet mut s = 0\n\tfor i < \(k) {\n\t\ts = s + i\n\t\ti = i + 1\n\t}\n\ts\n}\n")
+	let wide = runEntry(prog, "steps", []eval.Val{}, eval.Budget{Steps: uint64(1000000), Depth: uint32(1024), Bytes: uint64(16777216), CaseLimit: uint32(100)})
+	let steps = uint32((wide.Steps + vmStepsPerStep - uint64(1)) / vmStepsPerStep)
+	let narrow = runEntry(prog, "steps", []eval.Val{}, vmBudget(MapperBudget{Steps: steps, Depth: uint32(0), Bytes: uint32(0), MaxInput: uint32(0), MaxOutput: uint32(0), MaxSpans: uint32(0), MaxDiags: uint32(0)}))
+	wide.Ok && narrow.Ok && wide.Steps > uint64(steps) && narrow.Steps == wide.Steps
+}
+
+// ran is one entry point run on the VM: its text, or why it has none.
+type ran { Ok bool, Text string, Kind EvalErrorKind, Reason string, Steps uint64, Bytes uint64 }
+
+func runEntry(prog0 eval.Program, name string, args []eval.Val, budget eval.Budget) ran {
+	let mut prog = prog0
+	match prog.FnByKey.Get("\(prog.RootPkg):\(name)") {
+	case option.Some{Value: fnIdx}:
+		let mut vm = eval.NewVM(prog, budget)
+		let out = eval.ExecuteFunction(&prog, &vm, fnIdx, args)
+		if vm.Ctl != eval.CtlNone {
+			let kind = if vm.Ctl == eval.CtlIncomplete { BudgetExceeded } else if vm.Ctl == eval.CtlFail || vm.Ctl == eval.CtlEscape { MapperFailure } else { RuntimeDefect }
+			return ran{Ok: false, Text: "", Kind: kind, Reason: vm.Reason, Steps: vm.StepsUsed, Bytes: vm.BytesUsed}
+		}
+		ran{Ok: true, Text: eval.ReadStr(prog.Arena, out), Kind: RuntimeDefect, Reason: "", Steps: vm.StepsUsed, Bytes: vm.BytesUsed}
+	case option.None:
+		ran{Ok: false, Text: "", Kind: ContractViolation, Reason: "the derive's evaluation has no \(name)", Steps: uint64(0), Bytes: uint64(0)}
+	}
+}
+
+func clampU32(n uint64) uint32 {
+	if n > uint64(4294967295) { uint32(4294967295) } else { uint32(n) }
+}
+
+// Evaluator is the DeriveEvaluator on compiler/eval: it compiles the
+// derive's Phase-1 package (its files, the expression as the package's
+// __ergo_derive_val, and deriveEvalFile) after std, the std packages the
+// derive reads with their bodies (the rest, outside, as interfaces),
+// evaluates the expression to its content.Plan, and runs the plan's
+// Mapper on the
+// ContentInput the expander gives its Runner. tab is the deriving
+// package's tables. Only a derive whose expression is a content.Plan
+// (the form std's derives have) evaluates; any other fails to compile.
+// The program holds rows, the extern rows a call of an extern with no
+// native runs by (its row's Ergo body).
+func Evaluator(std []load.Unit, outside []types.Iface, tab load.Tables, rows Map[string, load.ExternBody]) DeriveEvaluator {
+	DeriveEvaluator{
+		Call: func(req Phase1DeriveRequest) DerivePlanResult {
+			evaluatePhase1(std, outside, tab, rows, req)
+		},
+	}
+}
+
+func evalFailed(kind EvalErrorKind, msg string) DerivePlanResult {
+	DeriveEvalFailed{Err: makeEvalErr(kind, msg)}
+}
+
+func evaluatePhase1(std []load.Unit, outside []types.Iface, tab load.Tables, rows Map[string, load.ExternBody], req Phase1DeriveRequest) DerivePlanResult {
+	let mut files = []bind.File{}
+	let mut names = []string{}
+	for sf in req.Phase1Files {
+		let p = syntax.Parse(sf.Src)
+		if p.Failed {
+			return evalFailed(ContractViolation, "derive \(req.Target): \(sf.Name): \(p.Message)")
+		}
+		files = files.Append(bind.File{Name: sf.Name, Parsed: p})
+		names = names.Append(sf.Name)
+	}
+	files = files.Append(bind.File{Name: deriveEvalFile, Parsed: syntax.Parse(deriveEvalSource)})
+	names = names.Append(deriveEvalFile)
+	let mut units = std
+	units = units.Append(load.Unit{Tab: tab, Files: files, Paths: names, Path: req.PkgPath, Dir: "."})
+	let lp = load.LoadAll(units, outside, 1)
+	let (prog, errs) = eval.CompileProgram(load.Program{..lp, ExternRows: rows})
+	if errs.Len() > 0 {
+		return evalFailed(ContractViolation, "derive \(req.Target) does not compile for evaluation: \(errs[0].Reason)")
+	}
+	let budget = vmBudget(DefaultBudget())
+	let planRun = runEntry(prog, "__ergoDerivePlan", []eval.Val{}, budget)
+	if !planRun.Ok {
+		return evalFailed(planRun.Kind, "derive \(req.Target): \(planRun.Reason)")
+	}
+	let plan = match decodePlan(planRun.Text) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return evalFailed(ContractViolation, "derive \(req.Target) is not a content.Plan")
+	}
+	let runner = MapperRunner{
+		Call: func(b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
+			runMapper(prog, b, input)
+		},
+	}
+	DerivePlanMapper{
+		MapperPkg:   "",
+		MapperFn:    "",
+		Plan:        content.Plan{Mapper: unusedMapper, MediaKind: plan.MediaKind, Bytes: plan.Bytes, Companions: plan.Companions},
+		ByteOrigins: []ByteOrigin{},
+		Steps:       clampU32(planRun.Steps),
+		BytesUsed:   clampU32(planRun.Bytes),
+		Runner:      runner,
+	}
+}
+
+// unusedMapper stands for the plan's Mapper, which runs on the VM
+// (the Runner), never here.
+func unusedMapper(_ content.ContentInput) content.MappedErgo {
+	content.MappedErgo{Source: "", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}
+
+func runMapper(prog0 eval.Program, b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
+	let mut prog = prog0
+	let (pkg, file, line, col) = match input.Origin {
+	case content.InlineDerive as o:
+		(o.Package, o.File, o.Line, o.Col)
+	case content.FileAsset as o:
+		(o.Package, o.Path, uint32(0), uint32(0))
+	}
+	let args = []eval.Val{
+		eval.AllocStrVal(&prog.Arena, eval.TypeString, input.Target),
+		eval.AllocStrVal(&prog.Arena, eval.TypeString, pkg),
+		eval.AllocStrVal(&prog.Arena, eval.TypeString, file),
+		eval.MakeIntVal(prog.Types, eval.TypeUint32, uint64(line)),
+		eval.MakeIntVal(prog.Types, eval.TypeUint32, uint64(col)),
+		eval.AllocStrVal(&prog.Arena, eval.TypeString, input.MediaKind),
+	}
+	mappedOf(runEntry(prog, "__ergoDeriveRun", args, vmBudget(b)), input.Target)
+}
+
+// assetRunner runs the mapper fn of the package mapper, one of units
+// (the packages the mapper reaches, the rest, outside, as interfaces),
+// on compiler/eval: the package compiles with assetEvalFile, once a
+// ContentInput comes to run on, in a program holding rows, the extern
+// rows a call of an extern with no native runs by.
+func assetRunner(units []load.Unit, outside []types.Iface, mapper string, fn string, rows Map[string, load.ExternBody]) MapperRunner {
+	MapperRunner{
+		Call: func(b MapperBudget, input content.ContentInput) MapperInvokeOutcome {
+			let held = slices.Filter(units, func(v load.Unit) bool { v.Path != mapper })
+			let mut u = match slices.Find(units, func(v load.Unit) bool { v.Path == mapper }) {
+			case option.Some{u}:
+				u
+			case option.None:
+				return InvokeFailed{Err: makeEvalErr(ContractViolation, "missing mapper package \(mapper)")}
+			}
+			u.Files = u.Files.Append(bind.File{Name: assetEvalFile, Parsed: syntax.Parse(strings.ReplaceAll(assetEvalSource, "MAPPER(", fn+"("))})
+			u.Paths = u.Paths.Append(assetEvalFile)
+			let (prog0, errs) = eval.CompileProgram(load.Program{..load.LoadAll(held.Append(u), outside, 1), ExternRows: rows})
+			if errs.Len() > 0 {
+				return InvokeFailed{Err: makeEvalErr(ContractViolation, "content mapper for \(input.Target) does not compile for evaluation: \(errs[0].Reason)")}
+			}
+			let mut prog = prog0
+			let path = match input.Origin {
+			case content.FileAsset as o:
+				o.Path
+			case content.InlineDerive as o:
+				o.File
+			}
+			let pkg = match input.Origin {
+			case content.FileAsset as o:
+				o.Package
+			case content.InlineDerive as o:
+				o.Package
+			}
+			let mut comps = strings.NewBuilder()
+			for c in input.Companions {
+				comps.WriteString(strconv.Itoa(c.Path.Len()) + ":" + c.Path + strconv.Itoa(c.Bytes.Len()) + ":" + c.Bytes.Text())
+			}
+			let args = slices.Transform([]string{input.Target, pkg, path, input.MediaKind, input.Bytes.Text(), comps.String()}, func(s string) eval.Val { eval.AllocStrVal(&prog.Arena, eval.TypeString, s) })
+			mappedOf(runEntry(prog, "__ergoAssetRun", args, vmBudget(b)), input.Target)
+		},
+	}
+}
+
+// evaluateStringsText is a std strings that declares only Contains, the
+// extern the evaluator has a native for.
+let evaluateStringsText = "extern go strings.Contains func Contains(s string, sub string) bool\n"
+
+// evaluateMapperText is the mapper package xr: Rec's plan maps with
+// mapRec, which calls Twice (an extern with no native, whose row body is
+// twiceBody, 2k+1 of k) on k and strings.Contains (an extern with a
+// native) and writes V "row" when Twice answered its row body's value and
+// C "native" when Contains answered its native's.
+func evaluateMapperText(k int) string {
+	"import content\nimport strings\n\nextern go example.com/x.Twice func Twice(n int) int\n\nfunc twiceBody(n int) int { n + n + 1 }\n\nfunc containsFalse(s string, sub string) bool { false }\n\nfunc Rec(field string) content.Plan {\n\tcontent.Plan{Mapper: mapRec, MediaKind: \"rec\", Bytes: field.Bytes(), Companions: []content.CompanionAsset{}}\n}\n\nfunc mapRec(input content.ContentInput) content.MappedErgo {\n\tlet v = if Twice(\(k)) == \(2*k + 1) { \"row\" } else { \"other\" }\n\tlet c = if strings.Contains(\"ab\", \"b\") { \"native\" } else { \"body\" }\n\tlet src = \"type \" + input.Target + \" { f string }\\n\\nlet V = \\\"\" + v + \"\\\"\\n\\nlet C = \\\"\" + c + \"\\\"\\n\"\n\tcontent.MappedErgo{Source: src, Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}\n}\n"
+}
+
+// evaluatePackage is the std package path whose one file has the text
+// src.
+func evaluatePackage(path string, src string) task.Package {
+	task.Package{Path: path, Files: []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}}}
+}
+
+// MapperRunsARowOnlyExtern: an inline derive's mapper evaluated at check
+// time (Expand) that calls an extern with no native runs the row's Ergo
+// body when the program's rows hold one, and is refused naming the
+// extern when they do not; an extern with a native answers its native's
+// value whether or not a row names it.
+// Mutant: contentmap-mapper-compile-rows-dropped.
+law MapperRunsARowOnlyExtern(n int, rowTwice bool, rowContains bool) {
+	let k = n % 1000
+	let mut rows = Map[string, load.ExternBody]{}
+	if rowTwice {
+		rows["example.com/x.Twice"] = load.ExternBody{Package: "xr", Function: "twiceBody"}
+	}
+	if rowContains {
+		rows["strings.Contains"] = load.ExternBody{Package: "xr", Function: "containsFalse"}
+	}
+	let imported = []task.Package{evaluatePackage("content", contentText), evaluatePackage("xr", evaluateMapperText(k)), evaluatePackage("strings", evaluateStringsText)}
+	let src = "import xr\n\ntype User derive xr.Rec(\"f\")\n\nfunc main() {}\n"
+	let x = Expanding.Expand(patternUnit(src), []string{src}, imported, []load.Unit{}, rows)
+	let refusal = "the evaluator has no native for extern xr.Twice"
+	if rowTwice {
+		let ran = func(s string) bool { strings.Contains(s, "let V = \"row\"") && strings.Contains(s, "let C = \"native\"") }
+		x.Diags.Len() == 0 && x.Gen.Len() == 1 && ran(x.Gen[0].Source)
+	} else {
+		x.Diags.Len() == 1 && strings.Contains(x.Diags[0].Message, refusal)
+	}
+}
+
+// mappedOf is the outcome of a run r of the mapper for target: the
+// content.MappedErgo its text decodes to, or why there is none.
+func mappedOf(r ran, target string) MapperInvokeOutcome {
+	if !r.Ok {
+		return InvokeFailed{Err: makeEvalErr(r.Kind, "content mapper for \(target): \(r.Reason)")}
+	}
+	match decodeMapped(r.Text) {
+	case option.Some{Value: out}:
+		InvokeOutput{Out: out, Steps: clampU32(r.Steps), BytesUsed: clampU32(r.Bytes)}
+	case option.None:
+		InvokeFailed{Err: makeEvalErr(ContractViolation, "content mapper for \(target) did not return a content.MappedErgo")}
+	}
+}

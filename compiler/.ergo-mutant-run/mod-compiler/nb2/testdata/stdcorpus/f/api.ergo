@@ -1,0 +1,84 @@
+// api: std/api's shared command-line surface. This program reads and
+// writes an Output and its Exit, kebab-cases operation names, writes
+// completion scripts for three shells, reads global flags, answers values
+// and failures in both forms, splits and joins a command line, and runs a
+// session script.
+import api
+import os
+import strings
+
+func output(o api.Output) string { "\(o.Code):\(o.Out.Len()):\(o.Err.Len()):" + o.Out + "|" + o.Err }
+
+func exitOf(code int, out string, err string) string {
+	api.ExitOf(api.Output{Out: out, Err: err, Code: code}) catch {
+	case os.Exit as e:
+		return "\(e.Code)/" + e.Message
+	}
+	"ok"
+}
+
+func names() string {
+	let mut out = ""
+	for name in []string{"RunOf", "ID", "IDCard", "x", "", "already-kebab", "ABc", "HTTPRequest", "A1B2"} {
+		out = out + api.Kebab(name) + ","
+	}
+	out
+}
+
+func completion(shell api.Shell) string {
+	let commands = []api.Entry{api.Entry{Name: "run", Doc: "Run the thing: now\nmore"}, api.Entry{Name: "build-all", Doc: "It's built"}, api.Entry{Name: "x", Doc: ""}}
+	api.Completion("prog", shell, commands)
+}
+
+func globals(args []string) string {
+	let g = api.GlobalsOf(args)
+	let mut rest = ""
+	for r in g.Rest {
+		rest = rest + r + ";"
+	}
+	"\(g.JSON):\(g.Yes):" + rest
+}
+
+func words(text string) string {
+	let ws = api.Words(text) catch { case api.Unclosed as u: return "unclosed:" + u.Quote }
+	let mut out = ""
+	for w in ws {
+		out = out + "[" + w + "]"
+	}
+	out
+}
+
+func quoted(args []string) string {
+	let line = api.Line(args)
+	let ws = api.Words(line) catch { case api.Unclosed as u: return line + "|unclosed:" + u.Quote }
+	line + "|\(ws == args)"
+}
+
+func session() string {
+	let steps = api.Session([]string{"# a comment", "", "echo hi", "quote 'x y'", "bad \"quote", "run --json", "after"}, func(args []string) api.Output {
+		if strings.Join(args, " ") == "bad" {
+			return api.Output{Out: "", Err: "boom\n", Code: 1}
+		}
+		api.Output{Out: "ran " + strings.Join(args, " ") + "\n", Err: "", Code: 0}
+	})
+	let mut out = ""
+	for s in steps {
+		out = out + "\(s.Line):" + s.Text + ":" + output(s.Output) + "\n"
+	}
+	out
+}
+
+func Main(argc int) string {
+	let mut out = "exit:" + exitOf(0, "ok\n", "") + ":" + exitOf(1, "", "bad thing\n") + ":" + exitOf(200, "", "") + ":" + exitOf(130, "", "stopped\n") + ":" + exitOf(-4, "", "neg\n") + "\n"
+	out = out + "kebab:" + names() + "\n"
+	out = out + "bash:" + completion(api.Bash) + "zsh:" + completion(api.Zsh) + "fish:" + completion(api.Fish) + "\n"
+	out = out + "globals:" + globals([]string{}) + "|" + globals([]string{"--json", "-yes", "cmd", "--json", "x"}) + "|" + globals([]string{"-yes", "go", "--", "--json"}) + "\n"
+	out = out + "jsonfirst:" + globals(api.JSONFirst([]string{"cmd", "a", "--json", "b"})) + "|" + globals(api.JSONFirst([]string{"cmd", "--", "--json"})) + "|" + globals(api.JSONFirst([]string{"--json", "cmd"})) + "\n"
+	out = out + "outline:[" + api.OutLine("") + "][" + api.OutLine("x") + "]\n"
+	out = out + "answer:" + output(api.Answer(false, "value", "{\"v\":1}")) + ":" + output(api.Answer(true, "value", "{\"v\":1}")) + "\n"
+	out = out + "failed:" + output(api.Failed(false, "{\"_tag\":\"api.NotFound\",\"x\":1}", 3)) + ":" + output(api.Failed(true, "{\"_tag\":\"api.NotFound\",\"x\":1}", 3)) + "\n"
+	out = out + "ask:" + output(api.NeedsYes("Do it?")) + ":" + output(api.Declined("Do it?")) + "\n"
+	out = out + "words:" + words("") + "|" + words("a  b\tc") + "|" + words("'a b' \"c d\" e") + "|" + words("-why=\"no longer needed\"") + "|" + words("a\\ b \\\"q\\\" 'it'\\''s'") + "|" + words("'open") + "|" + words("\"open") + "\n"
+	out = out + "line:" + quoted([]string{}) + "|" + quoted([]string{"a", "b c", "", "d'e", "f\"g", "h\ti"}) + "|" + quoted([]string{"-why=no longer needed"}) + "\n"
+	out + "session:\n" + session()
+}

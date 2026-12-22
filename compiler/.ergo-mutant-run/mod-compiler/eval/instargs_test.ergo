@@ -1,0 +1,25 @@
+import strconv
+import strings
+
+// InstanceBuiltInAGenericFunctionIsTheCallersInstance: a generic type
+// built inside a generic function is the instance the caller's literal
+// carries, its declaration at the arguments programInstantiateIn recorded
+// (TypePool.InstArgs), so == holds as on the Go route: (i) a record whose
+// parameter is phantom (no field names it, as dense.ID[K]), (ii) an
+// inline variant of a generic union (as jobs.Reserved[J]), and (iii) a
+// phantom record of another package wrapped in that package's generic
+// union. Before the fix the arguments were recovered from fields alone,
+// so (i) and (iii) kept the type at its parameter and (ii) got a fresh
+// copy under the old name: each == was false. Mutant:
+// eval-instance-recorded-args-ignored.
+law InstanceBuiltInAGenericFunctionIsTheCallersInstance(n uint8) {
+	let v = strconv.Itoa(int(n))
+	let phantom = "type Idx[K] { n uint32 }\n\nfunc mkIdx[K](n uint32) Idx[K] { Idx[K]{n: n} }\n\ntest T {\n\tassert mkIdx[int](uint32(" + v + ")) == Idx[int]{n: uint32(" + v + ")}\n}\n"
+	assert strings.Join(verdictLinesOf(phantom), "|") == "ok T"
+	let variant = "type Box[J] { V J }\n\ntype Opt[T] = Some[T]{Value T} | None{}\n\ntype Out[J] = Got[J]{L Opt[Box[J]]} | Nothing{}\n\nfunc empty[J](k int) Out[J] {\n\tif k < 0 {\n\t\treturn Nothing{}\n\t}\n\tGot[J]{L: None{}}\n}\n\ntest T {\n\tassert empty[string](" + v + ") == (Got[string]{L: None{}})\n}\n"
+	assert strings.Join(verdictLinesOf(variant), "|") == "ok T"
+	let lib = "type ID[K] { n uint32 }\n\ntype Opt[T] = Some[T]{Value T} | None{}\n\nfunc Mk[K](n uint32) ID[K] { ID[K]{n: n} }\n\nfunc Wrap[K](id ID[K]) Opt[ID[K]] { Some[ID[K]]{Value: ID[K]{n: id.n}} }\n"
+	let main = "import lib\n\ntest T {\n\tlet id = lib.Mk[int](uint32(" + v + "))\n\tassert lib.Wrap(id) == lib.Some[lib.ID[int]]{Value: id}\n}\n"
+	assert strings.Join(verdictLinesOf2(lib, main), "|") == "ok T"
+	true
+}

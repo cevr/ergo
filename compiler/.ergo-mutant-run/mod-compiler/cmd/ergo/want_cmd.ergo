@@ -1,0 +1,52 @@
+import slices
+import strings
+
+// wantCmdCodes are the codes the law below draws a marker or a
+// diagnostic from.
+let wantCmdCodes = []string{"S104", "S102"}
+
+// wantCmdKey is the CODE@LINE a drawn byte stands for: a code of
+// wantCmdCodes on one of four fixture lines.
+func wantCmdKey(b uint8) string { "\(wantCmdCodes[(int(b)/4)%2])@\(int(b)%4 + 1)" }
+
+// CheckWantHoldsMarkersAndDiagnosticsEqual: over a drawn set of // want
+// markers (two codes may share a line) and a drawn scripted check result,
+// wantDiffers is "" exactly when the multisets of CODE@LINE are equal and
+// the quoted text of the first marked line is part of a message there;
+// else it names both multisets, sorted, so each difference shows once.
+law CheckWantHoldsMarkersAndDiagnosticsEqual(marks []uint8, diags []uint8, quoted bool, held bool) {
+	let mut lines = []string{}
+	let mut quotedLine = 0
+	for l in 0..4 {
+		let mut codes = []string{}
+		for m in marks {
+			if int(m)%4 == l {
+				codes = codes.Append(wantCmdCodes[(int(m)/4)%2])
+			}
+		}
+		let mut line = "\treturn x"
+		if codes.Len() > 0 {
+			line = line + " // want " + strings.Join(codes, " ")
+			if quoted && quotedLine == 0 {
+				quotedLine = l + 1
+				line = line + " \"ne\\\"edle\""
+			}
+		}
+		lines = lines.Append(line)
+	}
+	let message = if held { "a ne\"edle here" } else { "a needle here" }
+	let found = slices.Transform(diags, func(d uint8) CheckFinding {
+		CheckFinding{Code: wantCmdCodes[(int(d)/4)%2], File: "f.ergo", Line: int(d)%4 + 1, Column: 1, Message: message}
+	})
+	let wanted = slices.Sort(slices.Transform(marks, wantCmdKey))
+	let have = slices.Sort(slices.Transform(diags, wantCmdKey))
+	let equal = strings.Join(wanted, " ") == strings.Join(have, " ")
+	let got = wantDiffers(strings.Join(lines, "\n"), found)
+	if !equal {
+		return got == "want ["+strings.Join(wanted, " ")+"], got ["+strings.Join(have, " ")+"]"
+	}
+	if quotedLine > 0 && !held {
+		return got == "line \(quotedLine): no message there holds \"ne\\\"edle\""
+	}
+	got == ""
+}

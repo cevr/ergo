@@ -1,0 +1,10 @@
+// A catch in statement position lowers as unit, then binds the unit arm to
+// the fallible call's result type and refuses "coerce: unit to int"
+// (fromcheck/failures.ergo:195 binds fb.locals[d] without checking want).
+import strconv
+
+func Main(argc int) int {
+	let mut r = 1
+	strconv.Atoi("x") catch { case strconv.Malformed | strconv.OutOfRange: r = 9 }
+	r
+}

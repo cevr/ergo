@@ -1,0 +1,400 @@
+import compiler/nativert
+import exec
+import fs
+import os
+import strconv
+import strings
+
+let fsDurableRootBenchHost = context needs os.TestAmbient {
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
+	os.Self:     os.NewTestHost(),
+}
+
+func fsDurableRootBenchStartC() string {
+	strings.Join([]string{
+		"#include \"ergo_os.h\"",
+		"__asm__(",
+		"    \".text\\n\"",
+		"    \".globl _start\\n\"",
+		"    \"_start:\\n\"",
+		"    \"\\txor %ebp, %ebp\\n\"",
+		"    \"\\tmov (%rsp), %r12\\n\"",
+		"    \"\\tlea 8(%rsp), %r13\\n\"",
+		"    \"\\tlea 8(%r13,%r12,8), %r14\\n\"",
+		"    \"\\tand $-16, %rsp\\n\"",
+		"    \"\\tmov %r12, %rdi\\n\"",
+		"    \"\\tmov %r13, %rsi\\n\"",
+		"    \"\\tmov %r14, %rdx\\n\"",
+		"    \"\\tcall ergo_rt_init\\n\"",
+		"    \"\\tmov %r12, %rdi\\n\"",
+		"    \"\\tmov %r13, %rsi\\n\"",
+		"    \"\\tmov %r14, %rdx\\n\"",
+		"    \"\\tcall main\\n\"",
+		"    \"\\tmov %eax, %edi\\n\"",
+		"    \"\\tmov $231, %eax\\n\"",
+		"    \"\\tsyscall\\n\"",
+		"    \"\\thlt\\n\");",
+	}, "\n") + "\n"
+}
+
+func fsDurableRootBenchAuditC() string {
+	strings.Join([]string{
+		"#include \"ergo_os.h\"",
+		"#include \"ergo_rt.h\"",
+		"",
+		"typedef struct ErgoRootOpen {",
+		"    void *h;",
+		"    int64_t err;",
+		"    ErgoStr reason;",
+		"} ErgoRootOpen;",
+		"",
+		"typedef struct ErgoRootWriteRes {",
+		"    int64_t slot;",
+		"    int64_t err;",
+		"    ErgoStr reason;",
+		"} ErgoRootWriteRes;",
+		"",
+		"ErgoRootOpen ergo_root_open(const uint8_t *p, int64_t n);",
+		"void ergo_root_close(void *h);",
+		"void ergo_root_drop_payload(void *h);",
+		"ErgoRootWriteRes ergo_root_write(void *h, const uint8_t *p, int64_t n, const uint8_t *q, int64_t m, int64_t perm, int64_t how);",
+		"int64_t ergo_sys_write(int32_t fd, const void *buf, size_t n);",
+		"",
+		"static size_t cstr_len(const char *s) {",
+		"    size_t n = 0;",
+		"    while (s[n] != 0) n++;",
+		"    return n;",
+		"}",
+		"",
+		"static void put_str(const char *s) {",
+		"    (void)ergo_sys_write(1, s, cstr_len(s));",
+		"}",
+		"",
+		"static void put_i64(int64_t v) {",
+		"    char buf[32];",
+		"    int n = 0;",
+		"    uint64_t uv = v < 0 ? (uint64_t)(-v) : (uint64_t)v;",
+		"    if (uv == 0) buf[n++] = '0';",
+		"    while (uv > 0) { buf[n++] = (char)('0' + (uv % 10u)); uv /= 10u; }",
+		"    if (v < 0) buf[n++] = '-';",
+		"    for (int i = 0; i < n / 2; i++) {",
+		"        char t = buf[i]; buf[i] = buf[n - 1 - i]; buf[n - 1 - i] = t;",
+		"    }",
+		"    (void)ergo_sys_write(1, buf, (size_t)n);",
+		"}",
+		"",
+		"static int str_eq(ErgoStr s, const char *lit) {",
+		"    size_t n = cstr_len(lit);",
+		"    return s.len == (int64_t)n && (n == 0u || (s.ptr != NULL && __builtin_memcmp(s.ptr, lit, n) == 0));",
+		"}",
+		"",
+		"static void drop_str(ErgoStr s) {",
+		"    (void)ergo_rc_share((void *)(uintptr_t)s.ptr);",
+		"    (void)ergo_rc_dup((void *)(uintptr_t)s.ptr);",
+		"    ergo_rc_drop((void *)(uintptr_t)s.ptr, NULL);",
+		"    ergo_rc_drop((void *)(uintptr_t)s.ptr, NULL);",
+		"}",
+		"",
+		"static void emit_ok_row(const char *tag, ErgoRootWriteRes r, uint64_t allocs) {",
+		"    put_str(tag);",
+		"    put_str(\"=\");",
+		"    put_i64(r.err);",
+		"    put_str(\",\");",
+		"    put_i64(r.reason.len);",
+		"    put_str(\",\");",
+		"    put_i64((int64_t)allocs);",
+		"    put_str(\" \");",
+		"}",
+		"",
+		"int main(int argc, char **argv) {",
+		"    if (argc < 2) return 2;",
+		"    const char *work = argv[1];",
+		"    const uint8_t *pay = (const uint8_t *)\"abc\";",
+		"    uint64_t live0 = ergo_alloc_stats().live_blocks;",
+		"",
+		"    ErgoRootOpen ro = ergo_root_open((const uint8_t *)work, (int64_t)cstr_len(work));",
+		"    if (ro.err != 0) return 3;",
+		"    drop_str(ro.reason);",
+		"",
+		"    uint64_t a0 = ergo_alloc_stats().allocs;",
+		"    ErgoRootWriteRes rwd = ergo_root_write(ro.h, (const uint8_t *)\"rwd\", 3, pay, 3, 0, 3);",
+		"    uint64_t a1 = ergo_alloc_stats().allocs;",
+		"    emit_ok_row(\"rwd\", rwd, a1 - a0);",
+		"    drop_str(rwd.reason);",
+		"",
+		"    a0 = ergo_alloc_stats().allocs;",
+		"    ErgoRootWriteRes rwd_sub = ergo_root_write(ro.h, (const uint8_t *)\"sub/rwd\", 7, pay, 3, 0, 3);",
+		"    a1 = ergo_alloc_stats().allocs;",
+		"    emit_ok_row(\"rwd_sub\", rwd_sub, a1 - a0);",
+		"    drop_str(rwd_sub.reason);",
+		"",
+		"    a0 = ergo_alloc_stats().allocs;",
+		"    ErgoRootWriteRes rwdm = ergo_root_write(ro.h, (const uint8_t *)\"rwdm\", 4, pay, 3, 0600, 4);",
+		"    a1 = ergo_alloc_stats().allocs;",
+		"    emit_ok_row(\"rwdm\", rwdm, a1 - a0);",
+		"    drop_str(rwdm.reason);",
+		"",
+		"    a0 = ergo_alloc_stats().allocs;",
+		"    ErgoRootWriteRes rwnf = ergo_root_write(ro.h, (const uint8_t *)\"rwnf\", 4, pay, 3, 0600, 5);",
+		"    a1 = ergo_alloc_stats().allocs;",
+		"    emit_ok_row(\"rwnf\", rwnf, a1 - a0);",
+		"    drop_str(rwnf.reason);",
+		"",
+		"    a0 = ergo_alloc_stats().allocs;",
+		"    ErgoRootWriteRes rwnf_sub = ergo_root_write(ro.h, (const uint8_t *)\"sub/rwnf\", 8, pay, 3, 0600, 5);",
+		"    a1 = ergo_alloc_stats().allocs;",
+		"    emit_ok_row(\"rwnf_sub\", rwnf_sub, a1 - a0);",
+		"    drop_str(rwnf_sub.reason);",
+		"",
+		"    a0 = ergo_alloc_stats().allocs;",
+		"    ErgoRootWriteRes rsd_dot = ergo_root_write(ro.h, (const uint8_t *)\".\", 1, pay, 0, 0, 7);",
+		"    a1 = ergo_alloc_stats().allocs;",
+		"    emit_ok_row(\"rsd_dot\", rsd_dot, a1 - a0);",
+		"    drop_str(rsd_dot.reason);",
+		"",
+		"    a0 = ergo_alloc_stats().allocs;",
+		"    ErgoRootWriteRes rsd_sub = ergo_root_write(ro.h, (const uint8_t *)\"sub\", 3, pay, 0, 0, 7);",
+		"    a1 = ergo_alloc_stats().allocs;",
+		"    emit_ok_row(\"rsd_sub\", rsd_sub, a1 - a0);",
+		"    drop_str(rsd_sub.reason);",
+		"",
+		"    a0 = ergo_alloc_stats().allocs;",
+		"    ErgoRootWriteRes rwd_dotdot = ergo_root_write(ro.h, (const uint8_t *)\"sub/../rwd\", 10, pay, 3, 0, 3);",
+		"    a1 = ergo_alloc_stats().allocs;",
+		"    emit_ok_row(\"rwd_dotdot\", rwd_dotdot, a1 - a0);",
+		"    drop_str(rwd_dotdot.reason);",
+		"",
+		"    int fail_ok = 1;",
+		"    char long_pool[700];",
+		"    int lp = 0;",
+		"    for (int k = 0; k < 280; k++) { long_pool[lp++] = '.'; long_pool[lp++] = '/'; }",
+		"    long_pool[lp++] = 'r'; long_pool[lp++] = 'w'; long_pool[lp++] = 'd';",
+		"    ErgoRootWriteRes r_pool_spill = ergo_root_write(ro.h, (const uint8_t *)long_pool, lp, pay, 3, 0, 3);",
+		"    if (r_pool_spill.err != 0 || r_pool_spill.reason.len != 0) fail_ok = 0;",
+		"    drop_str(r_pool_spill.reason);",
+		"",
+		"    char long_spans[300];",
+		"    int ls = 0;",
+		"    for (int k = 0; k < 18; k++) {",
+		"        long_spans[ls++] = 's'; long_spans[ls++] = 'u'; long_spans[ls++] = 'b'; long_spans[ls++] = '/';",
+		"        long_spans[ls++] = '.'; long_spans[ls++] = '.'; long_spans[ls++] = '/';",
+		"    }",
+		"    long_spans[ls++] = 'r'; long_spans[ls++] = 'w'; long_spans[ls++] = 'd';",
+		"    ErgoRootWriteRes r_spans_spill = ergo_root_write(ro.h, (const uint8_t *)long_spans, ls, pay, 3, 0, 3);",
+		"    if (r_spans_spill.err != 0 || r_spans_spill.reason.len != 0) fail_ok = 0;",
+		"    drop_str(r_spans_spill.reason);",
+		"    ErgoRootWriteRes f_esc_wd = ergo_root_write(ro.h, (const uint8_t *)\"../outside\", 10, pay, 3, 0, 3);",
+		"    if (f_esc_wd.slot != -1 || f_esc_wd.err != -1 || !str_eq(f_esc_wd.reason, \"path escapes from parent\")) fail_ok = 0;",
+		"    drop_str(f_esc_wd.reason);",
+		"",
+		"    ErgoRootWriteRes f_esc_wnf = ergo_root_write(ro.h, (const uint8_t *)\"../outside\", 10, pay, 3, 0600, 5);",
+		"    if (f_esc_wnf.slot != -1 || f_esc_wnf.err != -1 || !str_eq(f_esc_wnf.reason, \"path escapes from parent\")) fail_ok = 0;",
+		"    drop_str(f_esc_wnf.reason);",
+		"",
+		"    ErgoRootWriteRes f_esc_sd = ergo_root_write(ro.h, (const uint8_t *)\"../outside\", 10, pay, 0, 0, 7);",
+		"    if (f_esc_sd.slot != -1 || f_esc_sd.err != -1 || !str_eq(f_esc_sd.reason, \"path escapes from parent\")) fail_ok = 0;",
+		"    drop_str(f_esc_sd.reason);",
+		"",
+		"    ErgoRootWriteRes f_empty = ergo_root_write(ro.h, (const uint8_t *)\"\", 0, pay, 3, 0, 3);",
+		"    if (f_empty.slot != -1 || f_empty.err != -1 || !str_eq(f_empty.reason, \"empty path\")) fail_ok = 0;",
+		"    drop_str(f_empty.reason);",
+		"",
+		"    ErgoRootWriteRes f_exist = ergo_root_write(ro.h, (const uint8_t *)\"rwnf\", 4, pay, 3, 0600, 5);",
+		"    if (f_exist.slot != -1 || f_exist.err != 17 || !str_eq(f_exist.reason, \"\")) fail_ok = 0;",
+		"    drop_str(f_exist.reason);",
+		"",
+		"    ergo_root_close(ro.h);",
+		"    ErgoRootWriteRes f_closed_sd = ergo_root_write(ro.h, (const uint8_t *)\".\", 1, pay, 0, 0, 7);",
+		"    if (f_closed_sd.slot != -1 || f_closed_sd.err != -1 || !str_eq(f_closed_sd.reason, \"file already closed\")) fail_ok = 0;",
+		"    drop_str(f_closed_sd.reason);",
+		"",
+		"    ErgoRootWriteRes f_closed_wd = ergo_root_write(ro.h, (const uint8_t *)\"rwd\", 3, pay, 3, 0, 3);",
+		"    if (f_closed_wd.slot != -1 || f_closed_wd.err != -1 || !str_eq(f_closed_wd.reason, \"file already closed\")) fail_ok = 0;",
+		"    drop_str(f_closed_wd.reason);",
+		"",
+		"    ergo_rc_drop(ro.h, ergo_root_drop_payload);",
+		"    uint64_t live1 = ergo_alloc_stats().live_blocks;",
+		"    put_str(\"fail_ok=\");",
+		"    put_i64((int64_t)fail_ok);",
+		"    put_str(\" leak=\");",
+		"    put_i64((int64_t)(live1 - live0));",
+		"    put_str(\"\\n\");",
+		"    return 0;",
+		"}",
+	}, "\n") + "\n"
+}
+
+func fsDurableRootBenchParseTuple(line string, tag string) ([]int, bool) {
+	let prefix = tag + "="
+	for tok in strings.Fields(line) {
+		if !strings.HasPrefix(tok, prefix) {
+			continue
+		}
+		let rest = tok[prefix.Len():tok.Len()]
+		let parts = strings.Split(rest, ",")
+		let mut vals = []int{}
+		for p in parts {
+			let v = strconv.Atoi(p) catch {
+			case strconv.Malformed | strconv.OutOfRange:
+				return ([]int{}, false)
+			}
+			vals = vals.Append(v)
+		}
+		return (vals, vals.Len() == 3)
+	}
+	([]int{}, false)
+}
+
+func fsDurableRootBenchParseInt(line string, tag string) (int, bool) {
+	let prefix = tag + "="
+	for tok in strings.Fields(line) {
+		if !strings.HasPrefix(tok, prefix) {
+			continue
+		}
+		let rest = tok[prefix.Len():tok.Len()]
+		let v = strconv.Atoi(rest) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			return (0, false)
+		}
+		return (v, true)
+	}
+	(0, false)
+}
+
+func fsDurableRootBenchCheckLine(line string) (bool, string) {
+	let tags = []string{"rwd", "rwd_sub", "rwdm", "rwnf", "rwnf_sub", "rsd_dot", "rsd_sub", "rwd_dotdot"}
+	for tag in tags {
+		let (vals, ok) = fsDurableRootBenchParseTuple(line, tag)
+		if !ok {
+			return (false, "missing or malformed " + tag + " in: " + line)
+		}
+		if vals[0] != 0 || vals[1] != 0 || vals[2] != 0 {
+			return (false, tag + " want err=0,reason_len=0,allocs=0 got " + line)
+		}
+	}
+	let (failOk, okFail) = fsDurableRootBenchParseInt(line, "fail_ok")
+	if !okFail || failOk != 1 {
+		return (false, "failing root calls lost reason text: " + line)
+	}
+	let (leak, okLeak) = fsDurableRootBenchParseInt(line, "leak")
+	if !okLeak || leak != 0 {
+		return (false, "root calls leaked heap blocks: " + line)
+	}
+	(true, "")
+}
+
+func fsDurableRootBenchRun() (bool, string) needs fs.Writes | exec.Runner | os.Self {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return (true, "")
+	}
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		return (false, "no homedir")
+	}
+	fs.Writes.MkdirAll("rootwork/sub") catch {
+	case fs.Denied | fs.Failed:
+		return (false, "mkdir rootwork/sub")
+	}
+	for h in nativert.Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return (false, "write header " + h.Name)
+		}
+	}
+	let mut wroteFsC = false
+	for s in nativert.Freestanding() {
+		if s.Name == "ergo_fs.c" {
+			fs.Writes.WriteFile("ergo_fs.c", s.Bytes.Text()) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				return (false, "write ergo_fs.c")
+			}
+			wroteFsC = true
+		}
+	}
+	if !wroteFsC {
+		return (false, "missing ergo_fs.c in nativert.Freestanding")
+	}
+	let ccFs = exec.Runner.Run(exec.New("/usr/bin/cc", nativert.FreestandingFlagsFor("ergo_fs.c", dir).Concat([]string{"-c", "-o", "ergo_fs.c.o", "ergo_fs.c"}))) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "cc ergo_fs.c")
+	}
+	if ccFs.Status != 0 {
+		return (false, "cc ergo_fs.c failed: " + ccFs.Stderr)
+	}
+	let names = nativert.PrebuiltLinuxAmd64Names()
+	let prebuilt = nativert.PrebuiltLinuxAmd64()
+	if names.Len() != prebuilt.Len() {
+		return (false, "prebuilt names/objects length mismatch")
+	}
+	let mut objs = []string{}
+	for i, b in prebuilt {
+		if names[i] == "ergo_fs.c" {
+			objs = objs.Append("ergo_fs.c.o")
+			continue
+		}
+		let objName = "rt_" + strconv.Itoa(i) + ".o"
+		fs.Writes.WriteFile(objName, b.Text()) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return (false, "write " + objName)
+		}
+		objs = objs.Append(objName)
+	}
+	fs.Writes.WriteFile("free_start.c", fsDurableRootBenchStartC()) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (false, "write free_start.c")
+	}
+	fs.Writes.WriteFile("root_audit.c", fsDurableRootBenchAuditC()) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (false, "write root_audit.c")
+	}
+	let ccStart = exec.Runner.Run(exec.New("/usr/bin/cc", nativert.FreestandingFlagsFor("free_start.c", dir).Concat([]string{"-c", "-o", "free_start.c.o", "free_start.c"}))) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "cc free_start.c")
+	}
+	if ccStart.Status != 0 {
+		return (false, "cc free_start.c failed: " + ccStart.Stderr)
+	}
+	let ccAudit = exec.Runner.Run(exec.New("/usr/bin/cc", nativert.FreestandingFlagsFor("root_audit.c", dir).Concat([]string{"-c", "-o", "root_audit.c.o", "root_audit.c"}))) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "cc root_audit.c")
+	}
+	if ccAudit.Status != 0 {
+		return (false, "cc root_audit.c failed: " + ccAudit.Stderr)
+	}
+	let linkArgs = []string{
+		"-nostdlib",
+		"-static",
+		"-no-pie",
+		"-o",
+		"root_audit_drv",
+	}.Concat(objs).Concat([]string{"free_start.c.o", "root_audit.c.o"})
+	let lr = exec.Runner.Run(exec.New("/usr/bin/cc", linkArgs)) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "link root_audit_drv")
+	}
+	if lr.Status != 0 {
+		return (false, "link root_audit_drv failed: " + lr.Stderr)
+	}
+	let sr = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=20", "--", dir + "/root_audit_drv", dir + "/rootwork"})) catch {
+	case exec.NotFound | exec.Denied | exec.Failed:
+		return (false, "exec root_audit_drv")
+	}
+	if sr.Status != 0 {
+		return (false, "root_audit_drv status=\(sr.Status) stderr=\(sr.Stderr)")
+	}
+	fsDurableRootBenchCheckLine(strings.TrimSpace(sr.Stdout))
+}
+
+// NativeRootWriteAllocatesNothingOnSuccess: proves on Linux amd64 that the
+// native runtime's ergo_root_write (WriteDurable, WriteDurableMode,
+// WriteNewFile, SyncDir "." and subdir) allocates 0 heap blocks on success
+// via ergo_alloc_stats().allocs, while failing calls (escapes, empty path,
+// closed root, EEXIST) still carry their reason text and drop with 0 leaked
+// blocks. Kills nativert-root-reason-allocates-on-success.
+test NativeRootWriteAllocatesNothingOnSuccess {
+	let (ok, why) = with fsDurableRootBenchHost { fsDurableRootBenchRun() }
+	assert why == ""
+	assert ok
+}

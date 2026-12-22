@@ -1,0 +1,5 @@
+import orphan/deadchild
+
+func Unused() int {
+	deadchild.Step(1)
+}

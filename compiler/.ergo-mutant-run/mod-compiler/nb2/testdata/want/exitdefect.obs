@@ -1,0 +1,6 @@
+exit 2 panic: runtime error: index out of range [22] with length 3 (in an exit action)|ok b 2
+ok a
+failing a
+2 20
+dies a
+main a

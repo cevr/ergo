@@ -1,0 +1,12 @@
+// stage0opt CF1: a call whose callee's row is empty and whose operands are
+// constants is computed while the program is built and written as its
+// value (lower/ir_constfold.go, the check-time evaluator).
+func twice(n int) int { n * 2 }
+
+func label(n int) string { "n" + "=" + "\(n)" }
+
+func Main(argc int) string {
+	let got = twice(21)
+	let text = label(7)
+	if got == 42 && text == "n=7" { "ok\n" } else { "FAIL \(got) \(text)\n" }
+}

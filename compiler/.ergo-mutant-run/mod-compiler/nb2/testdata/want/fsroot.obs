@@ -1,0 +1,38 @@
+exit 0 |held f: inside | Failed f not a directory | f false 420
+after f: Failed f file already closed | Failed f file already closed | Failed f file already closed
+name R/r
+open Failed R/r/f not a directory
+open NotFound R/nope
+open NotFound 
+open R/r
+f: inside | Failed f not a directory | f false 420
+d: Failed d is a directory | g | d true 448
+d/g: deep | Failed d/g not a directory | g false 420
+l: inside | Failed l not a directory | l false 420
+ld/g: deep | Failed ld/g not a directory | g false 420
+ld/../f: inside | Failed ld/../f not a directory | f false 420
+up/f: inside | Failed up/f not a directory | f false 420
+out: Escapes out | Escapes out | Escapes out
+abs: Escapes abs | Escapes abs | Escapes abs
+loop: Failed loop too many levels of symbolic links | Failed loop too many levels of symbolic links | Failed loop too many levels of symbolic links
+dang: NotFound dang | NotFound dang | NotFound dang
+: Failed  empty path | Failed  empty path | Failed  empty path
+.: Failed . is a directory | abs,d,dang,f,l,ld,loop,out,s,up | . true 448
+..: Escapes .. | Escapes .. | Escapes ..
+../outside: Escapes ../outside | Escapes ../outside | Escapes ../outside
+d/../f: inside | Failed d/../f not a directory | f false 420
+d/../../outside: Escapes d/../../outside | Escapes d/../../outside | Escapes d/../../outside
+d/./g: deep | Failed d/./g not a directory | g false 420
+f/: Failed f/ not a directory | Failed f/ not a directory | Failed f/ not a directory
+d/: Failed d/ is a directory | g | d true 448
+l/: Failed l/ not a directory | Failed l/ not a directory | Failed l/ not a directory
+f/x: Failed f/x not a directory | Failed f/x not a directory | Failed f/x not a directory
+/f: Escapes /f | Escapes /f | Escapes /f
+nope: NotFound nope | NotFound nope | NotFound nope
+nope/x: NotFound nope/x | NotFound nope/x | NotFound nope/x
+X300: Failed X300 file name too long | Failed X300 file name too long | Failed X300 file name too long
+X300/X300: Failed X300/X300 file name too long | Failed X300/X300 file name too long | Failed X300/X300 file name too long
+s/g: deep | Failed s/g not a directory | g false 420
+swapped s: Escapes s | Escapes s | Escapes s
+gone .: Failed . is a directory | NotFound . | . true 448
+gone x: NotFound x | NotFound x | NotFound x

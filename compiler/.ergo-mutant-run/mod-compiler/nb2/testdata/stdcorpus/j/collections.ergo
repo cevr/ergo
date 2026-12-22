@@ -1,0 +1,98 @@
+// collections is an oracle program for std/collections (wf10
+// N-DS-STDCORPUS-J): Map, Then and Fold over slices, through the free
+// functions' method form the Chainable and MapFold claims buy, on empty,
+// one-element and many-element slices; the composition the claims state
+// (two Maps against one Map of the composition, Then then Then against a
+// composed Then, Fold over a Map against one composed Fold); and a failing
+// Map and Fold that carry a row and its Neg failure. The Seq half
+// (FromSlice, Collect, Map, Then, Fold over Seq) is refused by both nb2
+// routes as a function value of a generic type whose instance the checker
+// does not record (checker ask 21), so it is filed as a finding and the
+// program exercises the slice half.
+import collections
+
+type Neg { N int }
+
+func triple(x int) int { x * 3 }
+
+func minus7(x int) int { x - 7 }
+
+func spread(x int) []int { []int{x, x + 1} }
+
+func single(x int) []int { []int{x} }
+
+// checked squares x, or fails Neg for a negative one, so Map carries a row
+// that is not empty.
+func checked(x int) int fails Neg {
+	if x < 0 {
+		fail Neg{N: x}
+	}
+	x * x
+}
+
+// accumulate folds by 10s and fails on a negative element.
+func accumulate(acc int, x int) int fails Neg {
+	if x < 0 {
+		fail Neg{N: x}
+	}
+	acc*10 + x
+}
+
+func sum(xs []int) int {
+	let mut s = 0
+	for x in xs {
+		s = s + x
+	}
+	s
+}
+
+func show(xs []int) string {
+	let mut s = ""
+	for x in xs {
+		s = s + "\(x),"
+	}
+	s
+}
+
+func joined(xs []string) string {
+	let mut s = ""
+	for x in xs {
+		s = s + x + "/"
+	}
+	s
+}
+
+func Main(argc int) string {
+	let _ = argc
+	let none = []int{}
+	let one = []int{5}
+	let many = []int{1, 2, 3, 4}
+	let mixed = []int{7, -2, 3, -8}
+	let mut maps = ""
+	for xs in [][]int{none, one, many} {
+		maps = maps + "\(show(xs.Map(triple))):\(show(xs.Then(spread))):\(xs.Fold(0, func(acc int, x int) int { acc*10 + x })):"
+	}
+	let method = "\(show(many.Map(triple))):\(show(many.Then(spread))):\(many.Fold(1, func(acc int, x int) int { acc * x }))"
+	let fused = "\(show(many.Map(triple).Map(minus7))):\(show(many.Map(func(v int) int { minus7(triple(v)) })))"
+	let chained = "\(show(many.Then(spread).Then(single))):\(show(many.Then(func(v int) []int { spread(v).Then(single) })))"
+	let folded = "\(many.Map(triple).Fold(0, func(acc int, x int) int { acc + x })):\(many.Fold(0, func(acc int, v int) int { acc + triple(v) }))"
+	let good = []int{1, 2, 3}.Map(checked) catch { case Neg as e: []int{e.N} }
+	let bad = mixed.Map(checked) catch { case Neg as e: []int{100 + e.N} }
+	let sumFail = mixed.Fold(0, accumulate) catch { case Neg as e: e.N }
+	let words = []string{"ab", "c", ""}
+	let lens = words.Map(func(w string) int { w.Len() })
+	let texts = []int{3, -1}.Map(func(n int) string { stringsRepeated(n) })
+	let groups = []string{"x", "yz"}.Then(func(w string) []string { []string{w, w + w} })
+	let order = []int{4, 3, 2, 1}.Fold("", func(acc string, x int) string { acc + "\(x)" })
+	"maps \(maps) method \(method) fused \(fused) chained \(chained) folded \(folded) good \(show(good)) bad \(show(bad)) sumFail \(sumFail) lens \(show(lens)) texts \(joined(texts)) groups \(joined(groups)) order \(order) empties \(none.Map(triple).Len()):\(none.Then(spread).Len()):\(sum(none.Map(triple)))\n"
+}
+
+// stringsRepeated is n copies of a dash, so a Map to strings has a value
+// that is not a literal of its input.
+func stringsRepeated(n int) string {
+	let mut s = ""
+	for _ in 0..n {
+		s = s + "-"
+	}
+	s
+}

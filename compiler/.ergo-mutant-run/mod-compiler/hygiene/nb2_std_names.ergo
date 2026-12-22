@@ -1,0 +1,208 @@
+import option
+import slices
+import strings
+
+// StdDeclaredTypes is the std half of the Ergo twin of the Go residue
+// rule Nb2NamesNoStdType (internal/residue/nb2_std_names.go): the
+// exported "pkg.Name" entries for the type declarations of one std
+// package's source, each line matching the Go pattern for a plain
+// "type Name" or an "extern go <token> type Name" declaration, Name
+// starting upper-case. An unexported "type name" declares nothing here.
+func StdDeclaredTypes(pkg string, src string) []string {
+	let mut out = []string{}
+	for line in strings.Split(src, "\n") {
+		let (typ, ok) = nb2StdDeclType(line)
+		if ok {
+			out = out.Append(pkg + "." + typ)
+		}
+	}
+	out
+}
+
+// nb2StdDeclType reads the declared type name of one source line, by
+// hand for the Go pattern ^(?:extern go \S+ )?type ([A-Z]\w*): the
+// extern token is the run up to the next space and holds no whitespace.
+func nb2StdDeclType(line string) (string, bool) {
+	let mut rest = line
+	if strings.HasPrefix(rest, "extern go ") {
+		let after = rest[10:]
+		let sp = strings.IndexByte(after, byte(32))
+		if sp <= 0 {
+			return ("", false)
+		}
+		for t in 0..sp {
+			if isSpaceByte(after[t]) {
+				return ("", false)
+			}
+		}
+		rest = after[sp+1:]
+	}
+	if !strings.HasPrefix(rest, "type ") {
+		return ("", false)
+	}
+	let start = 5
+	if start >= rest.Len() || !(rest[start] >= 'A' && rest[start] <= 'Z') {
+		return ("", false)
+	}
+	let mut end = start + 1
+	for end < rest.Len() && isWordByte(rest[end]) {
+		end += 1
+	}
+	(rest[start:end], true)
+}
+
+// Nb2StdTypeFindings is the nb2 half of the Ergo twin: for one file's
+// name and text, one finding for each string literal that names a std
+// type (a "P.Name" or "P.Name[...]" literal whose P.Name is in
+// stdTypes), exactly as the Go rule words it. A non-.ergo name, a
+// _test.ergo name and any name under a /testdata/ directory give none,
+// as does a literal on a // comment line. Literals are scanned by hand
+// for the Go pattern "([a-z][a-z0-9_]*)\.([A-Z][A-Za-z0-9_]*)(?:\[[^"]*)?".
+func Nb2StdTypeFindings(name string, src string, stdTypes Map[string, bool]) []string {
+	if !strings.HasSuffix(name, ".ergo") || strings.HasSuffix(name, "_test.ergo") || strings.Contains("/"+name, "/testdata/") {
+		return []string{}
+	}
+	let mut out = []string{}
+	for i, line in strings.Split(src, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "//") {
+			continue
+		}
+		let mut at = 0
+		for at < line.Len() {
+			if line[at] != byte(34) {
+				at += 1
+				continue
+			}
+			let (pkg, typ, end, ok) = nb2StdLitAt(line, at)
+			if !ok {
+				at += 1
+				continue
+			}
+			if stdTypes.Get(pkg+"."+typ) != option.None {
+				out = out.Append("\(name):\(i + 1): names the std type \(line[at:end]); read it from std's rows (handles-from-rows.md)")
+			}
+			at = end
+		}
+	}
+	out
+}
+
+// nb2StdLitAt matches the Go literal pattern at the opening quote at
+// start: it returns the package and type names and the index just
+// past the closing quote, or false when no literal starts there.
+func nb2StdLitAt(line string, start int) (string, string, int, bool) {
+	let n = line.Len()
+	let mut j = start + 1
+	if j >= n || !(line[j] >= 'a' && line[j] <= 'z') {
+		return ("", "", start, false)
+	}
+	let pkgStart = j
+	for j < n && ((line[j] >= 'a' && line[j] <= 'z') || isDigitByte(line[j]) || line[j] == '_') {
+		j += 1
+	}
+	let pkg = line[pkgStart:j]
+	if j >= n || line[j] != byte(46) {
+		return ("", "", start, false)
+	}
+	j += 1
+	if j >= n || !(line[j] >= 'A' && line[j] <= 'Z') {
+		return ("", "", start, false)
+	}
+	let typStart = j
+	j += 1
+	for j < n && isWordByte(line[j]) {
+		j += 1
+	}
+	let typ = line[typStart:j]
+	if j < n && line[j] == byte(34) {
+		return (pkg, typ, j + 1, true)
+	}
+	if j < n && line[j] == byte(91) {
+		let mut k = j + 1
+		for k < n && line[k] != byte(34) {
+			k += 1
+		}
+		if k >= n {
+			return ("", "", start, false)
+		}
+		return (pkg, typ, k + 1, true)
+	}
+	("", "", start, false)
+}
+
+// nb2StdStep advances a seeded stream by one draw.
+func nb2StdStep(state mut uint64) uint64 {
+	let mul uint64 = 6364136223846793005
+	let add uint64 = 1442695040888963407
+	*state = (*state * mul) + add
+	*state
+}
+
+// nb2StdDraw draws a number in 0..n-1 from the seeded stream.
+func nb2StdDraw(state mut uint64, n uint64) int {
+	int((nb2StdStep(state) >> 16) % n)
+}
+
+// nb2StdSeededMatchesModel plants one seeded file -- a line naming a
+// std type plainly or generically, an unknown "mir.Block" literal, or
+// a // comment line naming a std type, under 0..2 filler comment
+// lines -- and checks the findings are exactly the one naming line or
+// none.
+func nb2StdSeededMatchesModel(seed uint64, stdTypes Map[string, bool]) bool {
+	let name = "compiler/nb2/planted.ergo"
+	let mix uint64 = 1099511628211
+	let mut rng = seed ^ mix
+	if rng == uint64(0) {
+		rng = uint64(1)
+	}
+	let filler = nb2StdDraw(&rng, uint64(3))
+	let kind = nb2StdDraw(&rng, uint64(4))
+	let litLine = if kind == 0 {
+		"let a = \"strings.Builder\"\n"
+	} else if kind == 1 {
+		"let a = \"sync.Ref[int]\"\n"
+	} else if kind == 2 {
+		"let a = \"mir.Block\"\n"
+	} else {
+		"// \"strings.Builder\"\n"
+	}
+	let src = strings.Repeat("// filler\n", filler) + litLine
+	let mut want = []string{}
+	if kind == 0 {
+		want = want.Append("\(name):\(filler + 1): names the std type \"strings.Builder\"; read it from std's rows (handles-from-rows.md)")
+	}
+	if kind == 1 {
+		want = want.Append("\(name):\(filler + 1): names the std type \"sync.Ref[int]\"; read it from std's rows (handles-from-rows.md)")
+	}
+	slices.Equal(Nb2StdTypeFindings(name, src, stdTypes), want)
+}
+
+// Nb2LiteralsNameNoStdType: a literal naming a declared std type is
+// flagged, plainly, generically and twice on one line, while test
+// files, testdata, // comment lines, unknown literals and literals
+// StdDeclaredTypes never declared (unexported types, indented types)
+// stay clean.
+law Nb2LiteralsNameNoStdType(seed uint64) {
+	let mut stdTypes = Map[string, bool]{}
+	for t in StdDeclaredTypes("strings", "type Builder struct{}\ntype private int\n") {
+		stdTypes[t] = true
+	}
+	for t in StdDeclaredTypes("runtime", "extern go runtime/v1.File type File\ntype Stream int\ntype hidden int\n") {
+		stdTypes[t] = true
+	}
+	for t in StdDeclaredTypes("sync", "type Ref struct{}\n") {
+		stdTypes[t] = true
+	}
+	let declOK = slices.Equal(StdDeclaredTypes("strings", "type Builder struct{}\ntype private int\nextern go os.File type File\n  type Indented int\ntype HTTP2Server struct{}\n"), []string{"strings.Builder", "strings.File", "strings.HTTP2Server"}) && slices.Equal(StdDeclaredTypes("runtime", "extern go runtime/v1.File type File\ntype Stream int\n"), []string{"runtime.File", "runtime.Stream"})
+	let name = "compiler/nb2/a.ergo"
+	let src = "let a = \"strings.Builder\"\n// \"strings.Builder\"\n   // \"runtime.File\"\nlet b = \"sync.Ref[int]\"\nlet c = \"strings.Builder\" + \"runtime.File\"\nlet d = \"mir.Block\"\nlet e = \"strings.Unknown\"\nlet f = \"strings.builder\"\n"
+	let want = []string{
+		"compiler/nb2/a.ergo:1: names the std type \"strings.Builder\"; read it from std's rows (handles-from-rows.md)",
+		"compiler/nb2/a.ergo:4: names the std type \"sync.Ref[int]\"; read it from std's rows (handles-from-rows.md)",
+		"compiler/nb2/a.ergo:5: names the std type \"strings.Builder\"; read it from std's rows (handles-from-rows.md)",
+		"compiler/nb2/a.ergo:5: names the std type \"runtime.File\"; read it from std's rows (handles-from-rows.md)",
+	}
+	let fixedOK = slices.Equal(Nb2StdTypeFindings(name, src, stdTypes), want)
+	let filesOK = slices.Equal(Nb2StdTypeFindings("compiler/nb2/a_test.ergo", src, stdTypes), []string{}) && slices.Equal(Nb2StdTypeFindings("compiler/nb2/testdata/a.ergo", src, stdTypes), []string{}) && slices.Equal(Nb2StdTypeFindings("compiler/nb2/a.txt", src, stdTypes), []string{})
+	declOK && fixedOK && filesOK && nb2StdSeededMatchesModel(seed, stdTypes)
+}

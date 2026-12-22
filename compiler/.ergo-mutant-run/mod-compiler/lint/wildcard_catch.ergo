@@ -1,0 +1,313 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+type caughtType { pkg string, name string }
+
+type catchRowCols {
+	types   []dense.Opt[store.TKey],
+	calls   []int,
+	decodes Map[int, int],
+}
+
+func catchCols(typed load.Typed) catchRowCols {
+	let (tys, calls, _) = buildUnitTypedCols(typed)
+	let mut decodes = Map[int, int]{}
+	for i, d in typed.T.Decodes {
+		decodes[dense.Index(d.Call)] = i
+	}
+	catchRowCols{types: tys, calls: calls, decodes: decodes}
+}
+
+func unparenNode(t syntax.Tree, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let mut cur = x
+	for syntax.KindOf(t, cur) == syntax.KParenExpr {
+		cur = syntax.ParenExprOf(t, cur).X
+	}
+	cur
+}
+
+func colType(col []dense.Opt[store.TKey], pi int) option.Option[dense.ID[store.TKey]] {
+	if pi < 0 || pi >= col.Len() {
+		return option.None
+	}
+	dense.Unpack(col[pi])
+}
+
+func caughtCallSig(typed load.Typed, cols catchRowCols, fIdx int, t syntax.Tree, call dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	let pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, call))
+	if pi >= 0 && pi < cols.calls.Len() {
+		let ci = cols.calls[pi]
+		if ci >= 0 && ci < typed.T.Calls.Len() {
+			return option.Some{Value: typed.T.Calls[ci].Callee.Sig}
+		}
+	}
+	let fun = unparenNode(t, syntax.CallExprOf(t, call).Fun)
+	match colType(cols.types, dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, fun))) {
+	case option.Some{Value: ty}:
+		if store.KindOfType(typed.S, ty) == store.KSig { option.Some{Value: ty} } else { option.None }
+	case option.None:
+		option.None
+	}
+}
+
+func caughtRow(typed load.Typed, uPath string, cols catchRowCols, fIdx int, t syntax.Tree, operand dense.ID[syntax.Node]) option.Option[[]caughtType] {
+	let x = unparenNode(t, operand)
+	if syntax.KindOf(t, x) != syntax.KCallExpr {
+		return option.None
+	}
+	let pi = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, x))
+	let errs = match cols.decodes.Get(pi) {
+	case option.Some{Value: di}:
+		typed.T.Decodes[di].Errs
+	case option.None:
+		match caughtCallSig(typed, cols, fIdx, t, x) {
+		case option.Some{Value: sig}:
+			let ops = store.OperandsOf(typed.S, sig)
+			if store.KindOfType(typed.S, sig) != store.KSig || ops.Len() < 3 {
+				return option.None
+			}
+			store.OperandsOf(typed.S, ops[ops.Len()-2])
+		case option.None:
+			return option.None
+		}
+	}
+	if errs.Len() == 0 {
+		return option.None
+	}
+	let mut out = slices.WithCapacity[caughtType](errs.Len())
+	for e in errs {
+		let (pkg, name, _) = nominalTypeOwner(typed, uPath, e)
+		if name == "" {
+			return option.None
+		}
+		out = out.Append(caughtType{pkg: pkg, name: name})
+	}
+	option.Some{Value: out}
+}
+
+type armTake = TakesType{T caughtType} | TakesPart{} | TakesRest{Binding dense.Opt[syntax.Node]} | TakesUnknown{}
+
+func armItemTake(typed load.Typed, uPath string, fIdx int, p syntax.Parsed, aliases Map[string, string], te dense.ID[syntax.Node]) armTake {
+	let t = p.Tree
+	let u = unparenNode(t, te)
+	let core = if syntax.KindOf(t, u) == syntax.KAsPattern { unparenNode(t, syntax.AsPatternOf(t, u).X) } else { u }
+	let k = syntax.KindOf(t, core)
+	if k == syntax.KCompositeLit {
+		return TakesPart
+	}
+	if k == syntax.KIdent {
+		if NodeText(p, core) == "_" {
+			return TakesRest{Binding: dense.NoID[syntax.Node]()}
+		}
+		match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, fIdx, core)) {
+		case bind.Declared:
+		case bind.Imported:
+		case _:
+			return TakesRest{Binding: dense.OptOf(core)}
+		}
+	}
+	if k != syntax.KIdent && k != syntax.KSelectorExpr {
+		return TakesUnknown
+	}
+	let (pkg, name, _) = resolveTypeExprOwner(uPath, fIdx, typed, p, aliases, core)
+	if name == "" {
+		return TakesUnknown
+	}
+	TakesType{T: caughtType{pkg: pkg, name: name}}
+}
+
+func bodyReadsBinding(typed load.Typed, fIdx int, t syntax.Tree, arm syntax.CatchArm, binding dense.ID[syntax.Node]) bool {
+	let bound = dense.Index(bind.PNodeOf(typed.K.Ps, fIdx, binding))
+	let mut stack = []uint32{}
+	let mut kids = slices.WithCapacity[uint32](8)
+	for si in 0..syntax.Len(arm.Body) {
+		stack = stack.Append(uint32(dense.Index(syntax.Item(t, arm.Body, si))))
+	}
+	for stack.Len() > 0 {
+		let cur = syntax.NodeAt(t, int(stack[stack.Len()-1]))
+		stack = stack[:stack.Len()-1]
+		if syntax.KindOf(t, cur) == syntax.KIdent {
+			match bind.ResolutionOf(typed.K.U, typed.K.Ps, bind.PNodeOf(typed.K.Ps, fIdx, cur)) {
+			case bind.Declared as dec:
+				if dense.Index(dec.At) == bound {
+					return true
+				}
+			case _:
+			}
+		}
+		kids = syntax.Children(t, cur, kids[:0])
+		for c in kids {
+			stack = stack.Append(c)
+		}
+	}
+	false
+}
+
+func caughtTypeText(uPath string, c caughtType) string {
+	if c.pkg == uPath || c.pkg == "" { c.name } else { SlashBase(c.pkg) + "." + c.name }
+}
+
+func wildcardCatchArms(typed load.Typed, uPath string, cols catchRowCols, fIdx int, f FileInput, fi FileIndex, sev uint8, out mut []Finding) {
+	let p = f.Parsed
+	let t = p.Tree
+	let aliases = unitFileImportAliases(p, fi)
+	for cRow in fi.Catches {
+		let ce = syntax.CatchExprOf(t, syntax.NodeAt(t, int(cRow)))
+		let row = match caughtRow(typed, uPath, cols, fIdx, t, ce.X) {
+		case option.Some{Value: r}:
+			r
+		case option.None:
+			continue
+		}
+		let mut covered = slices.Repeat([]bool{false}, row.Len())
+		for ai in 0..syntax.Len(ce.Arms) {
+			let armNode = syntax.Item(t, ce.Arms, ai)
+			if syntax.KindOf(t, armNode) != syntax.KCatchArm {
+				break
+			}
+			let arm = syntax.CatchArmOf(t, armNode)
+			let mut stop = false
+			for ti in 0..syntax.Len(arm.Types) {
+				match armItemTake(typed, uPath, fIdx, p, aliases, syntax.Item(t, arm.Types, ti)) {
+				case TakesType as tt:
+					let mut found = false
+					for ri, c in row {
+						if c == tt.T {
+							covered[ri] = true
+							found = true
+						}
+					}
+					if !found {
+						stop = true
+					}
+				case TakesPart:
+				case TakesUnknown:
+					stop = true
+				case TakesRest as tr:
+					stop = true
+					let read = match dense.Unpack(tr.Binding) {
+					case option.Some{Value: b}:
+						bodyReadsBinding(typed, fIdx, t, arm, b)
+					case option.None:
+						false
+					}
+					let mut dropped = []string{}
+					for ri, c in row {
+						if !covered[ri] {
+							let txt = caughtTypeText(uPath, c)
+							if !slices.Contains(dropped, txt) {
+								dropped = dropped.Append(txt)
+							}
+						}
+					}
+					if !read && dropped.Len() > 0 {
+						let off = syntax.TokPos(p, arm.Case)
+						let endOff = syntax.TokEnd(p, arm.Colon)
+						let spanLen = if endOff >= off { endOff - off } else { 1 }
+						*out = (*out).Append(semFinding("wildcard-catch", sev, f.Rel, fi, off, spanLen, "this arm takes \(strings.Join(dropped, ", ")) and never reads which it was", []Related{}))
+					}
+				}
+			}
+			if stop {
+				break
+			}
+		}
+	}
+}
+
+// CheckWildcardCatch emits wildcard-catch (L173) findings: a catch arm that
+// takes the rest of a closed failure row (case _, or case err: it never
+// reads) and so throws away which failure it was, named in the message.
+func CheckWildcardCatch(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		let typed = match u.Typed {
+		case option.Some{Value: td}:
+			td
+		case option.None:
+			continue
+		}
+		let uPath = unitPkgPath(u)
+		let cols = catchCols(typed)
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed {
+				continue
+			}
+			wildcardCatchArms(typed, uPath, cols, fIdx, f, g.FileIndexes[uIdx][fIdx], sev, out)
+		}
+	}
+}
+
+func wildcardCatchMessages(src string) []string {
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return []string{"parse failed"}
+	}
+	let bfiles = []bind.File{bind.File{Name: "a.ergo", Parsed: p}}
+	let mut lu = load.UnitOf(load.TablesOf("", ""), bfiles, []string{"p/a.ergo"})
+	lu.Path = "m/p"
+	let prog = load.LoadAll([]load.Unit{lu}, []types.Iface{}, 1)
+	if prog.Units.Len() == 0 {
+		return []string{"not loaded"}
+	}
+	let mut li = 0
+	for i, ui in prog.Units {
+		if ui == 0 {
+			li = i
+		}
+	}
+	let inp = Input{
+		Checked:    true,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      []UnitInput{UnitInput{
+			Module:     "m", Path: "m/p", Dir: "p", Name: "p",
+			Dependency: false, HasEntry: false,
+			Files:      []FileInput{FileInput{Rel: "p/a.ergo", Src: src, Parsed: p}},
+			BindFiles:  bfiles, Typed: option.Some{Value: load.TypeAt(prog, li)},
+		}},
+	}
+	let mut out = []Finding{}
+	CheckWildcardCatch(inp, BuildProgramGraph(inp), SeverityWarning, &out)
+	let mut msgs = []string{}
+	for fd in out {
+		msgs = msgs.Append("\(fd.Line) \(fd.Code) \(fd.Message)")
+	}
+	msgs
+}
+
+let wildcardCatchFailures = "type NotFound {}\ntype Denied { Path string }\ntype Busy {}\nfunc read(n int) int fails NotFound | Denied | Busy {\n\tif n == 0 {\n\t\treturn NotFound{}\n\t}\n\tif n == 1 {\n\t\treturn Denied{Path: \"p\"}\n\t}\n\tif n == 2 {\n\t\treturn Busy{}\n\t}\n\tn\n}\n"
+
+test WildcardCatchNamesTheFailuresARestArmDrops {
+	let src = wildcardCatchFailures + "func all(n int) int {\n\tread(n) catch {\n\tcase _:\n\t\t0\n\t}\n}\nfunc some(n int) int {\n\tread(n) catch {\n\tcase NotFound:\n\t\t1\n\tcase _:\n\t\t0\n\t}\n}\nfunc part(n int) int {\n\tread(n) catch {\n\tcase Denied{Path: \"x\"}:\n\t\t1\n\tcase NotFound, Busy:\n\t\t2\n\tcase _:\n\t\t0\n\t}\n}\nfunc unread(n int) int {\n\tread(n) catch {\n\tcase err:\n\t\t0\n\t}\n}\n"
+	let got = wildcardCatchMessages(src)
+	assert got == []string{
+		"18 L173 this arm takes NotFound, Denied, Busy and never reads which it was",
+		"26 L173 this arm takes Denied, Busy and never reads which it was",
+		"36 L173 this arm takes Denied and never reads which it was",
+		"42 L173 this arm takes NotFound, Denied, Busy and never reads which it was",
+	}
+}
+
+test WildcardCatchSparesArmsThatReadOrNameTheFailure {
+	let src = wildcardCatchFailures + "func named(n int) int {\n\tread(n) catch {\n\tcase NotFound, Denied:\n\t\t1\n\tcase Busy:\n\t\t2\n\t}\n}\nfunc rethrow(n int) int fails NotFound | Denied | Busy {\n\tread(n) catch {\n\tcase NotFound:\n\t\t1\n\tcase err:\n\t\treturn err\n\t}\n}\ntype ReadFailure = NotFound | Denied | Busy\ntype Wrapped { Cause ReadFailure }\nfunc wrap(n int) int fails Wrapped {\n\tread(n) catch {\n\tcase err:\n\t\treturn Wrapped{Cause: err}\n\t}\n}\nfunc pick(n int) int {\n\tmatch n {\n\tcase 0:\n\t\t1\n\tcase _:\n\t\t2\n\t}\n}\n"
+	assert wildcardCatchMessages(src) == []string{}
+}
+
+test WildcardCatchSparesAnOpenRow {
+	let src = "type Stop {}\nfunc retry[E](f func() int fails E | Stop) int {\n\tf() catch {\n\tcase _:\n\t\t0\n\t}\n}\nfunc part(n int) int {\n\tread(n) catch {\n\tcase Denied{Path: \"x\"}:\n\t\t1\n\tcase NotFound, Busy:\n\t\t2\n\tcase _:\n\t\t0\n\t}\n}\nfunc unread(n int) int {\n\tread(n) catch {\n\tcase err:\n\t\t0\n\t}\n}\n"
+	assert wildcardCatchMessages(src) == []string{}
+}
