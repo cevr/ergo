@@ -256,7 +256,7 @@ law MapComparisonIsTheEqualityHelpersAnswer(equal bool, ne bool) {
 	c.regs = regsOf(m)
 	emitFunc(&c, &m, 0) catch { case NotEmitted: return false }
 	let out = amd64model.RunCalling(m, []uint64{uint64(4096), uint64(8192)}, 1000, func(_ uint32, _ []uint64) (uint64, uint64) { (if equal { uint64(1) } else { uint64(0) }, uint64(0)) }) catch { case _: return false }
-	(out.Ret0 & uint64(255) == uint64(1)) == (equal != ne)
+	(out.Ret0&uint64(255) == uint64(1)) == (equal != ne)
 }
 
 // arithOf is the Emitter's Arith operator of mir's BAdd, BSub, BMul, BAnd,
