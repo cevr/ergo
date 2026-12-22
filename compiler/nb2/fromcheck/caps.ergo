@@ -3519,8 +3519,10 @@ func capsFaultWant(ns []capsFaultNode, t mut capsFaultTape, i int, depth int, ze
 }
 
 // capsFaultReport is "" when the failure drawn from seed is the Go
-// route's, value and draws, else both, the program and its replay; past
-// is capsFaultTape's.
+// route's, value and draws, else both, the program and its replay, on
+// one line: the native runner refuses an assert of a multi-line string
+// (refuseMultiline), so a failure would be no verdict. past is
+// capsFaultTape's.
 func capsFaultReport(seed uint32, past bool) string {
 	let mut g = capsFaultTape{state: int(seed % uint32(2147483648)), log: 0, past: false, broke: false}
 	let mut ns = []capsFaultNode{}
@@ -3543,7 +3545,8 @@ func capsFaultReport(seed uint32, past bool) string {
 		got = "\(r.Kind) \(r.V.N) \(r.Msg)"
 	case option.None:
 	}
-	"seed \(seed) past \(past): Go route (model) \(if t.broke { "a defect" } else { "\(want)" }), native route \(got)\nreplay: bin/ergo test --fresh -k DerivedFaultDrawsAsTheGoRoute ./nb2/fromcheck\n--- source\n\(src)"
+	let report = "seed \(seed) past \(past): Go route (model) \(if t.broke { "a defect" } else { "\(want)" }), native route \(got)\nreplay: bin/ergo test --fresh -k DerivedFaultDrawsAsTheGoRoute ./nb2/fromcheck\n--- source\n\(src)"
+	strings.ReplaceAll(report, "\n", "\\n")
 }
 
 // DerivedFaultDrawsAsTheGoRoute: a wrapping derived provider's injected
