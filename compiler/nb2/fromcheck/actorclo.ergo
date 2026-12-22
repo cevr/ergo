@@ -40,11 +40,27 @@ import strings
 // the compiled tier until actor_clo.c's end does) refuses every commit of
 // a state with an exit action, and start refuses such a first state, so
 // none is ever skipped.
+//
+// Timers and work (AR-6, actors_work.ergo) run in the turn too: the entry
+// next made is opened (its timer armed, its work started, both on tasks
+// of their own) before the turn answers, as the Go route's open arms and
+// starts before it publishes, and is left (ergo_actor_clo_quit) before its
+// exit action. A message's kind (ergo_actor_clo_msg) says which turn runs:
+// a signal's step, a timer's fire (its box holds the state the entry
+// opened in), or the first entry's opening, which the loop asks for
+// before its first take. A runtime that opens no entry
+// (ergo_actor_clo_opens answers no: the compiled tier) refuses an entry
+// with a timer or a work by name, as above.
 
 // actorcloRefused is the turn's kind for a refusal: actor_clo.c ends the
 // actor DEFECTED with the text box and the run refused
 // (ergo_actor_clo_refuse); the interpreter ends the run refused.
 let actorcloRefused = 7
+
+// actorcloMsgTimer and actorcloMsgOpen are the kinds of a turn's message
+// that is no signal (ergo_actor_clo_msg; interp/actor.ergo's actorMsg*).
+let actorcloMsgTimer = 1
+let actorcloMsgOpen = 2
 
 // actorcloStopped and actorcloFailed are actor.h's ERGO_SEND_STOPPED and
 // ERGO_SEND_FAILED.
@@ -138,8 +154,9 @@ func actorcloStart(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], name string
 	label(fb, refused)
 	let _ = actorsExt(fb, -1, "ergo_actor_clo_refuse", []int{actorcloBox(fb, mir.TString, constStr(pb, fb, actorcloEndWhy))})
 	label(fb, checked)
+	try actorcloFirst(pb, fb, ops)
 	let cl = newLocal(fb, mir.FuncFails(&pb.tab, []int{actorcloTurnType(pb)}, actorcloOutType(pb), []int{mir.TInt}))
-	emit(fb, mir.Ins{..ins(mir.OClosure, cl, fi, -1, -1), Xs: []int{4, 12, 13, 14, 6, 7, 8, 10, 11}.Concat(caps)})
+	emit(fb, mir.Ins{..ins(mir.OClosure, cl, fi, -1, -1), Xs: []int{4, 12, 13, 14, 6, 7, 8, 10, 11, 5, 9}.Concat(caps)})
 	let s0 = actorcloBox(fb, fb.locals[0], 0)
 	// The descriptors of S and D follow for the interpreter's model (its
 	// zero answers); actor_clo.c's entry takes the first three.
@@ -147,15 +164,39 @@ func actorcloStart(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], name string
 	emit(fb, ins(mir.ORet, -1, h, -1, -1))
 }
 
+// actorcloFirst refuses, in start's body fb, a first state (parameter 0)
+// with a timer or a work where the runtime opens no entry
+// (ergo_actor_clo_opens): elsewhere the loop's opening turn opens it.
+func actorcloFirst(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey]) fails Refused {
+	let opens = actorsExt(fb, mir.TBool, "ergo_actor_clo_opens", []int{})
+	let asks = newLabel(fb)
+	let past = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, opens, past, asks))
+	label(fb, asks)
+	let (timed, worked) = try actorsTimed(pb, fb, ops, 6, 7, 8, 0)
+	let refuseTimed = newLabel(fb)
+	let untimed = newLabel(fb)
+	let refuseWork = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, timed, refuseTimed, untimed))
+	label(fb, refuseTimed)
+	let _ = actorsExt(fb, -1, "ergo_actor_clo_refuse", []int{actorcloBox(fb, mir.TString, constStr(pb, fb, actorcloTimerWhy))})
+	label(fb, untimed)
+	emit(fb, ins(mir.OBranch, -1, worked, refuseWork, past))
+	label(fb, refuseWork)
+	let _ = actorsExt(fb, -1, "ergo_actor_clo_refuse", []int{actorcloBox(fb, mir.TString, constStr(pb, fb, actorcloWorkWhy))})
+	label(fb, past)
+}
+
 // actorcloEndWhy is the refusal of a state with an exit action on a
 // runtime whose actor's end does not run it (ergo_actor_clo_end answers
 // no: the compiled tier until actor_clo.c's end calls the end probe).
 let actorcloEndWhy = "actor: a state's exit action at the actor's end waits on ergo_actor_clo_end"
 
-// actorcloTimerWhy and actorcloWorkWhy are the turn's refusals of an
-// entry with a timer or a work (AR-6).
-let actorcloTimerWhy = "actor.start: a state with a timer (After) waits on AR-6"
-let actorcloWorkWhy = "actor.start: a state with a work waits on AR-6"
+// actorcloTimerWhy and actorcloWorkWhy are the refusals of an entry with a
+// timer or a work on a runtime that opens none (ergo_actor_clo_opens
+// answers no: the compiled tier until actor_clo.c has AR-6's calls).
+let actorcloTimerWhy = "actor.start: a state with a timer (After) waits on ergo_actor_clo_opens (AR-6 in actor_clo.c)"
+let actorcloWorkWhy = "actor.start: a state with a work waits on ergo_actor_clo_opens (AR-6 in actor_clo.c)"
 
 // ActorTurnRefusals are the texts the turn refuses with (kind 7): the end
 // entry's, a timer's and a work's, in that order.
@@ -172,6 +213,27 @@ func actorcloEnds(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], hasExit int,
 	emit(fb, ins(mir.OBranch, -1, hx, asked, past))
 	label(fb, asked)
 	emit(fb, ins(mir.OBranch, -1, ends, past, refused))
+	label(fb, past)
+}
+
+// actorcloEntry opens, in the turn fb, the entry of the state s that next
+// made (its timer, then its work: actorsWorkOpen), db the box of the
+// decision; where the runtime opens none (ergo_actor_clo_opens answers
+// no) an entry with a timer or a work goes to its refusal.
+func actorcloEntry(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], s int, hk actorsWorkHooks, db int, refuseTimed int, refuseWork int) fails Refused {
+	let opens = actorsExt(fb, mir.TBool, "ergo_actor_clo_opens", []int{})
+	let open = newLabel(fb)
+	let asks = newLabel(fb)
+	let past = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, opens, open, asks))
+	label(fb, asks)
+	let (timed, worked) = try actorsTimed(pb, fb, ops, hk.delay, hk.workOf, hk.hasWork, s)
+	let untimed = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, timed, refuseTimed, untimed))
+	label(fb, untimed)
+	emit(fb, ins(mir.OBranch, -1, worked, refuseWork, past))
+	label(fb, open)
+	try actorsWorkOpen(pb, fb, ops, s, hk, db)
 	label(fb, past)
 }
 
@@ -192,7 +254,7 @@ func actorcloLeave(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], hasExit int
 
 // actorcloTurn is the function of start's turn at sf's instance: over
 // the captures (step, kind, next, out, delay, workOf, hasWork, hasExit,
-// leave) and start's capabilities, its one parameter the turn.
+// leave, fire, work) and start's capabilities, its one parameter the turn.
 func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string, pos mir.Pos) int fails Refused {
 	let mut key = "nb2.actor.turn[" + name
 	for t in sf.locals[0:sf.params] {
@@ -204,10 +266,10 @@ func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 		return i.Value
 	case option.None:
 	}
-	let mut fb = try newFb(pb, sf.pkg, sf.file, sf.subst, 9)
+	let mut fb = try newFb(pb, sf.pkg, sf.file, sf.subst, 11)
 	fb.pos = pos
 	let mut cs = []int{}
-	for p in []int{4, 12, 13, 14, 6, 7, 8, 10, 11} {
+	for p in []int{4, 12, 13, 14, 6, 7, 8, 10, 11, 5, 9} {
 		cs = cs.Append(newLocal(&fb, sf.locals[p]))
 	}
 	let step = cs[0]
@@ -217,6 +279,10 @@ func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	let hasExit = cs[7]
 	let leave = cs[8]
 	try capParams(pb, &fb, ops[ops.Len()-1])
+	let mut caps = []int{}
+	for i in cs.Len()..fb.params {
+		caps = caps.Append(i)
+	}
 	let t = newLocal(&fb, actorcloTurnType(pb))
 	fb.params = fb.params + 1
 	fb.result = actorcloOutType(pb)
@@ -231,13 +297,34 @@ func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	let ow = actorsExt(&fb, mir.TInt, "ergo_actor_clo_owner", []int{sb})
 	let probe = newLabel(&fb)
 	actorsIf(&fb, mb, 0, probe)
+	let hk = actorsWorkHooks{h: ow, delay: cs[4], workOf: cs[5], hasWork: cs[6], work: cs[10], caps: caps, key: key}
+	let refuseEnd = newLabel(&fb)
+	let refuseTimed = newLabel(&fb)
+	let refuseWork = newLabel(&fb)
 	let s = actorcloOpen(&fb, tS, sb)
-	let e = actorcloOpen(&fb, tE, mb)
+	let what = actorsExt(&fb, mir.TInt, "ergo_actor_clo_msg", []int{mb})
+	let openL = newLabel(&fb)
+	actorsIf(&fb, what, actorcloMsgOpen, openL)
 	// The open entry owes its exit action until it is left: a step's
 	// defect before then is refused by name (interp/actor_leave.ergo).
 	let owes = try actorsCall(pb, &fb, ops[10], hasExit, []int{s})
 	let _ = actorsExt(&fb, -1, "ergo_actor_clo_owe", []int{ow, owes})
-	let d = try actorcloStep(pb, &fb, ops[4], step, s, e)
+	// A timer's signal carries the state its entry opened in: fire(at, s)
+	// steps it, as step(s, e) steps any other signal.
+	let sg = try actorsSig(pb, &fb, ops[4])
+	let d = newLocal(&fb, try typeIn(pb, fb.pkg, sg[sg.Len()-3], fb.subst))
+	let fireL = newLabel(&fb)
+	let stepped = newLabel(&fb)
+	actorsIf(&fb, what, actorcloMsgTimer, fireL)
+	let e = actorcloOpen(&fb, tE, mb)
+	let sd = try actorcloStep(pb, &fb, ops[4], step, s, e)
+	emit(&fb, ins(mir.OMove, d, sd, -1, -1))
+	jump(&fb, stepped)
+	label(&fb, fireL)
+	let at = actorcloOpen(&fb, tS, mb)
+	let fd = try actorcloStep(pb, &fb, ops[5], cs[9], at, s)
+	emit(&fb, ins(mir.OMove, d, fd, -1, -1))
+	label(&fb, stepped)
 	let kd = try actorsCall(pb, &fb, ops[12], kind, []int{d})
 	let db = actorcloBox(&fb, fb.locals[d], d)
 	let zero = constInt(&fb, mir.TInt, 0)
@@ -256,26 +343,21 @@ func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	let _ = try actorsCall(pb, &fb, ops[14], out, []int{d})
 	label(&fb, untold)
 	// An Enter (0) or an Emit (2) ends the entry: after its output, its
-	// exit action, then next and the commit (runtime/v1 actor.go:966-980).
+	// timer and work stop, then its exit action runs, then next, and the
+	// next entry's timer and work start before its commit shows
+	// (runtime/v1 handle and open: stopTimer, stopWork, leaveEntry, next,
+	// arm, startWork, publish).
 	let entered = newLabel(&fb)
 	let stays = newLabel(&fb)
 	actorsIf(&fb, kd, 0, entered)
 	actorsIf(&fb, kd, 2, entered)
 	jump(&fb, stays)
 	label(&fb, entered)
-	let refuseEnd = newLabel(&fb)
+	actorsWorkLeave(&fb, ow)
 	try actorcloLeave(pb, &fb, ops, hasExit, leave, ow, s)
 	let s2 = try actorsCall(pb, &fb, ops[13], next, []int{s, d})
 	try actorcloEnds(pb, &fb, ops, hasExit, s2, refuseEnd)
-	let (timed, worked) = try actorsTimed(pb, &fb, ops, cs[4], cs[5], cs[6], s2)
-	let refuseTimed = newLabel(&fb)
-	let refuseWork = newLabel(&fb)
-	let untimed = newLabel(&fb)
-	let unworked = newLabel(&fb)
-	emit(&fb, ins(mir.OBranch, -1, timed, refuseTimed, untimed))
-	label(&fb, untimed)
-	emit(&fb, ins(mir.OBranch, -1, worked, refuseWork, unworked))
-	label(&fb, unworked)
+	try actorcloEntry(pb, &fb, ops, s2, hk, db, refuseTimed, refuseWork)
 	actorcloAnswer(pb, &fb, kd, actorcloBox(&fb, tS, s2), db)
 	// A Stay (1) or a Tell (6) commits and keeps the entry.
 	label(&fb, stays)
@@ -296,11 +378,20 @@ func actorcloTurn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], name string,
 	label(&fb, refuseWork)
 	actorcloRefuse(pb, &fb, actorcloWorkWhy, db)
 	// The end probe (at a Done, a failed step's end, a Stop or a drained
-	// queue): the open entry's exit action with the state it holds.
+	// queue): the open entry's timer and work stop, then its exit action
+	// runs with the state it holds (runtime/v1 finish).
 	label(&fb, probe)
+	actorsWorkLeave(&fb, ow)
 	let sl = actorcloOpen(&fb, tS, sb)
 	try actorcloLeave(pb, &fb, ops, hasExit, leave, ow, sl)
 	actorcloAnswer(pb, &fb, constInt(&fb, mir.TInt, 3), constInt(&fb, mir.TInt, 0), constInt(&fb, mir.TInt, 0))
+	// The first entry's opening, before the first take; start refused a
+	// first state the runtime cannot open, so no refusal label is shared.
+	label(&fb, openL)
+	let _ = actorsExt(&fb, -1, "ergo_actor_box_drop", []int{mb})
+	let none = constInt(&fb, mir.TInt, 0)
+	try actorsWorkOpen(pb, &fb, ops, s, hk, none)
+	actorcloAnswer(pb, &fb, constInt(&fb, mir.TInt, 3), none, none)
 	let mut muts = []bool{}
 	for _ in 0..fb.params {
 		muts = muts.Append(false)
@@ -514,7 +605,8 @@ type actorcloLowering {
 
 	// TurnHandsEachBoxOnOnce: the turn start writes drops or hands on
 	// every box it holds exactly once on each of its paths (every
-	// decision kind 0 to 6, the refusals, the end probe and a failing
+	// decision kind 0 to 6, a timer's fire, the refusals, the end probe,
+	// the first entry's opening and a failing
 	// step's tag 1), reads none it gave away, and holds none when it
 	// answers: the state and message boxes it takes, the next state's and
 	// the decision's boxes it makes, the failure's box it fails with.

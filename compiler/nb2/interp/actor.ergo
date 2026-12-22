@@ -67,7 +67,7 @@ let actorLive = 4
 
 // actorParks is whether the actor call name may wait on a scheduled fiber.
 func actorParks(name string) bool {
-	name == "ergo_actor_m_send" || name == "ergo_actor_m_ask" || name == "ergo_actor_m_state" || name == "ergo_actor_m_live" || name == "ergo_actor_m_stop" || name == "ergo_actor_m_drain" || name == "ergo_actor_m_take" || actorExitParks(name) || actorChangesParks(name) || name == "ergo_actor_clo_send" || name == "ergo_actor_clo_ask" || name == "ergo_actor_clo_state" || name == "ergo_actor_clo_stop" || name == "ergo_actor_clo_drain"
+	name == "ergo_actor_m_send" || name == "ergo_actor_m_ask" || name == "ergo_actor_m_state" || name == "ergo_actor_m_live" || name == "ergo_actor_m_stop" || name == "ergo_actor_m_drain" || name == "ergo_actor_m_take" || actorExitParks(name) || actorChangesParks(name) || actorWorkParks(name) || name == "ergo_actor_clo_send" || name == "ergo_actor_clo_ask" || name == "ergo_actor_clo_state" || name == "ergo_actor_clo_stop" || name == "ergo_actor_clo_drain"
 }
 
 func actorGet(m mut Machine, c int, k int) V {
@@ -124,6 +124,7 @@ func actorCell(m mut Machine, h V, name string) int fails Defect {
 		try actorLeaveDied(m, c, t)
 		try actorExitDied(m, c, t)
 	}
+	try actorWorkDied(m, actorWorkEntryTasks(m, c))
 	c
 }
 
@@ -131,7 +132,7 @@ func actorCell(m mut Machine, h V, name string) int fails Defect {
 // ticket it waits on) while it waits, its value once it has one, or
 // rNone when actorExtern runs it now.
 func actorWaitOn(m mut Machine, name string, args []V, ticket int) Result fails Defect {
-	if strings.HasPrefix(name, "ergo_actor_clo_") {
+	if strings.HasPrefix(name, "ergo_actor_clo_") && !actorWorkOwns(name) {
 		return try actorCloWaitOn(m, name, args, ticket)
 	}
 	let c = try actorCell(m, args[0], name)
@@ -194,7 +195,7 @@ func actorWaitOn(m mut Machine, name string, args []V, ticket int) Result fails 
 // not wait (actorWaitOn) or off a scheduled fiber, where a wait is the
 // interpreter's interim defect (wouldPark).
 func actorExtern(m mut Machine, name string, args []V) V fails Defect {
-	if strings.HasPrefix(name, "ergo_actor_box_") || strings.HasPrefix(name, "ergo_actor_clo_") || name == "ergo_actor_m_turn_arg" || name == "ergo_actor_m_turned" || name == "ergo_actor_m_failed" || name == "ergo_actor_m_failure" || name == "ergo_actor_m_probe_arg" || name == "ergo_actor_m_probed" {
+	if strings.HasPrefix(name, "ergo_actor_box_") || strings.HasPrefix(name, "ergo_actor_clo_") && !actorWorkOwns(name) || name == "ergo_actor_m_turn_arg" || name == "ergo_actor_m_open_arg" || name == "ergo_actor_m_turned" || name == "ergo_actor_m_failed" || name == "ergo_actor_m_failure" || name == "ergo_actor_m_probe_arg" || name == "ergo_actor_m_probed" {
 		return try actorCloExtern(m, name, args)
 	}
 	if name == "ergo_actor_m_new" {
@@ -372,6 +373,11 @@ func actorEnd(m mut Machine, c int) {
 //   ergo_actor_m_failure(h) box              the failure that ended the actor
 //   ergo_actor_m_probe_arg(h) (S box, 0)     the end probe's turn
 //   ergo_actor_m_probed(h, out) int          0 the end, 2 ended (refused)
+//   ergo_actor_m_open_arg(h) (S box, box)    the first entry's opening turn
+//   ergo_actor_clo_msg(box) int              the message's kind (actorMsgSignal
+//                                            to actorMsgOpen)
+//   ergo_actor_clo_opens() bool              true: an entry's timer and work
+//                                            run (actor_work.ergo)
 //   ergo_actor_clo_owner(S box) h            the state box's actor
 //   ergo_actor_clo_owe(h, b)                 the exit action's mark
 //   ergo_actor_clo_end() bool                true: the end runs the probe
@@ -381,6 +387,14 @@ func actorEnd(m mut Machine, c int) {
 // Failed's value); actorExitFailedKind is exitKind's Failed.
 let actorKFailure = 7110
 let actorExitFailedKind = 2
+
+// The kinds of a turn's message (ergo_actor_clo_msg), which ride second in
+// its box: a signal to step, a timer's (the box holds the state its entry
+// opened in, which the turn gives to fire), and the first entry's opening
+// (runtime/v1 MachineStart), before the first take.
+let actorMsgSignal = 0
+let actorMsgTimer = 1
+let actorMsgOpen = 2
 
 // actorLoopName is the model loop's function name in the program.
 let actorLoopName = "nb2.interp.actor.loop"
@@ -484,6 +498,12 @@ func actorCloExtern(m mut Machine, name string, args []V) V fails Defect {
 		// The model loop calls the end probe at every end.
 		return boolV(true)
 	}
+	if name == "ergo_actor_clo_opens" {
+		return boolV(true)
+	}
+	if name == "ergo_actor_clo_msg" {
+		return if args[0].Xs.Len() > 1 { args[0].Xs[1] } else { IntV(actorMsgSignal) }
+	}
 	if name == "ergo_actor_clo_refuse" {
 		return actorCloRefusal(m, actorUnbox(args[0]).S)
 	}
@@ -498,7 +518,11 @@ func actorCloExtern(m mut Machine, name string, args []V) V fails Defect {
 		return Defect{Msg: wouldPark("an actor's State")}
 	}
 	if name == "ergo_actor_m_turn_arg" {
-		return V{..unit(), Xs: []V{actorCloStateBox(m, c, args[0]), actorBox(actorGet(m, c, actorKCur).Xs[0])}}
+		let cur = actorGet(m, c, actorKCur)
+		return V{..unit(), Xs: []V{actorCloStateBox(m, c, args[0]), actorMsgBox(cur.Xs[0], if cur.N == actorWorkTimer { actorMsgTimer } else { actorMsgSignal })}}
+	}
+	if name == "ergo_actor_m_open_arg" {
+		return V{..unit(), Xs: []V{actorCloStateBox(m, c, args[0]), actorMsgBox(unit(), actorMsgOpen)}}
 	}
 	if name == "ergo_actor_m_probe_arg" {
 		return V{..unit(), Xs: []V{actorCloStateBox(m, c, args[0]), IntV(0)}}
@@ -561,6 +585,9 @@ func actorCloStateBox(m mut Machine, c int, h V) V {
 	V{..b, Xs: b.Xs.Append(h)}
 }
 
+// actorMsgBox is the box of the message v of the kind k.
+func actorMsgBox(v V, k int) V { V{..actorBox(v), Xs: []V{v, IntV(k)}} }
+
 // actorCloRefusal ends the run refused by why, as fiberUnmodelled keeps
 // a refusal (the first of the run), and is the Defect its site raises:
 // the turn's refusal (kind 7) ends the run, as actor_clo.c's does on the
@@ -615,8 +642,9 @@ func actorCloTurned(m mut Machine, c int, o V) V fails Defect {
 
 // actorLoopFunc is the model loop's function in the machine's program,
 // added at the first start: loop(h, turn) takes each signal, calls the
-// turn, does what it says, and at the end runs the end probe, the OnEnd
-// actions and the end.
+// turn, does what it says, and at the end runs the end probe, stops the
+// sources, and runs the OnEnd actions and the end. Before the first take
+// it calls the turn to open the first entry.
 func actorLoopFunc(m mut Machine) int {
 	for i in 0..m.P.Funcs.Len() {
 		let j = m.P.Funcs.Len() - 1 - i
@@ -629,15 +657,33 @@ func actorLoopFunc(m mut Machine) int {
 	let call = func(d int, f int, arg int, fail int, u int) mir.Ins { mir.Ins{Op: mir.OCallClo, D: d, A: f, B: fail, C: u, K: 0, F: 0.0, Xs: if arg < 0 { []int{} } else { []int{arg} }, S: ""} }
 	// Locals: 0 h, 1 turn, 2 k, 3 a bool, 4 the turn's argument, 5 its
 	// answer, 6 its failure, 7 a status, 8 zero, 9 one, 10 (int, action),
-	// 11 an action, 12 unit.
+	// 11 an action or a source, 12 unit, 13 a feed's kind, 14 unit's
+	// descriptor, 15 a source's task.
 	let code = []mir.Ins{
 		o(mir.OConst, 8, -1, -1, -1, 0),
 		o(mir.OConst, 9, -1, -1, -1, 1),
+		o(mir.OConst, 13, -1, -1, -1, actorWorkFeed),
+		o(mir.OConst, 14, -1, -1, -1, mir.TUnit),
+		// The first entry opens before the first take.
+		x("ergo_actor_m_open_arg", 4, []int{0}),
+		call(5, 1, 4, -1, -1),
+		x("ergo_actor_m_probed", 7, []int{0, 5}),
+		o(mir.OBin, 3, 7, 8, mir.BEq, 0),
+		o(mir.OBranch, -1, 3, 0, 6, 0),
 		o(mir.OLabel, -1, 0, -1, -1, 0),
 		x("ergo_actor_m_take", 2, []int{0}),
 		o(mir.OBin, 3, 2, 8, mir.BEq, 0),
 		o(mir.OBranch, -1, 3, 1, 2, 0),
 		o(mir.OLabel, -1, 2, -1, -1, 0),
+		// A feed's start: its source runs on a task of its own, no turn.
+		o(mir.OBin, 3, 2, 13, mir.BEq, 0),
+		o(mir.OBranch, -1, 3, 11, 12, 0),
+		o(mir.OLabel, -1, 11, -1, -1, 0),
+		x("ergo_actor_m_signal", 11, []int{0}),
+		x("ergo_task_spawn", 15, []int{11, 14, 14}),
+		x("ergo_actor_m_feed_bind", 12, []int{0, 15}),
+		o(mir.OJump, -1, 0, -1, -1, 0),
+		o(mir.OLabel, -1, 12, -1, -1, 0),
 		x("ergo_actor_m_turn_arg", 4, []int{0}),
 		call(5, 1, 4, 3, 6),
 		x("ergo_actor_m_turned", 7, []int{0, 5}),
@@ -660,8 +706,10 @@ func actorLoopFunc(m mut Machine) int {
 		x("ergo_actor_m_probed", 7, []int{0, 5}),
 		o(mir.OBin, 3, 7, 8, mir.BEq, 0),
 		o(mir.OBranch, -1, 3, 4, 6, 0),
-		// The end: its actions, in the order they came, then the end.
+		// The end: its sources stop, then its actions run, in the order they
+		// came, then the end.
 		o(mir.OLabel, -1, 4, -1, -1, 0),
+		x("ergo_actor_m_feeds_stop", 12, []int{0}),
 		x("ergo_actor_m_end_take", 12, []int{0}),
 		o(mir.OLabel, -1, 5, -1, -1, 0),
 		x("ergo_actor_m_end_next", 10, []int{0}),
@@ -681,8 +729,8 @@ func actorLoopFunc(m mut Machine) int {
 	// failTag finds the variant by type (a step's failure in a local of no
 	// union would defect the runner and end the actor Defected).
 	let failed = mir.Intern(&m.P.Types, mir.Type{..m.P.Types.Types[mir.TUnit], Kind: mir.KUnion, Name: "fails", Variants: []int{mir.TInt}, Key: "fails{" + m.P.Types.Types[mir.TInt].Key + "}"})
-	let locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, failed, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TUnit}
-	let f = mir.NewFunc(actorLoopName, 2, locals, mir.TUnit, []int{}, code, 11)
+	let locals = []int{mir.TInt, mir.TInt, mir.TInt, mir.TBool, mir.TInt, mir.TInt, failed, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TUnit, mir.TInt, mir.TInt, mir.TInt}
+	let f = mir.NewFunc(actorLoopName, 2, locals, mir.TUnit, []int{}, code, 13)
 	let mut at = []int{}
 	for _ in 0..f.Labels {
 		at = at.Append(-1)

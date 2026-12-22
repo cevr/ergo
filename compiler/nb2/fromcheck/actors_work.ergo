@@ -10,16 +10,16 @@ import option
 
 // std/actor's timers, works and feeds on the native route
 // (docs/specs/native-backend/actor-rows.md, AR-6: row 3's after,
-// work_of and work_run hooks, and row 12, feed), beside start's runner
-// (actors.ergo). The Go route's runner is the oracle (runtime/v1/actor.go,
+// work_of and work_run hooks, and row 12, feed), beside start's turn
+// (actorclo.ergo). The Go route's runner is the oracle (runtime/v1/actor.go,
 // rules 5 to 7, 10 and 14):
 //
-//   - An entry opens after the commit of the state that opens it (the
-//     first state, an Enter, an Emit): its timer is armed first, then its
-//     work starts (open, actor.go:1000-1022). The timer is a task that
+//   - An entry opens in the turn that makes its state (the first state's
+//     opening turn, an Enter, an Emit), before the commit shows: its timer
+//     is armed first, then its work starts (open, actor.go:1000-1022). The timer is a task that
 //     sleeps the entry's delay on the Scheduler in force, then pushes a
 //     timer signal tagged with the entry's epoch (arm and actorTimer,
-//     actor.go:1335-1417); the runner steps it with fire(at, s), at the
+//     actor.go:1335-1417); a turn steps it with fire(at, s), at the
 //     state the entry opened in (handle, actor.go:905-906). The work is a
 //     task that runs work(w, send); its send pushes a work signal tagged
 //     with the epoch (startWork, actor.go:1036-1098).
@@ -30,42 +30,37 @@ import option
 //     finish, actor.go:1611-1619). This comes before the entry's exit
 //     action (leaveEntry, actor.go:965, rule 18), which a commit runs
 //     after actorsWorkLeave.
-//   - Feed admits a source as an envelope in the inbox; the runner takes
+//   - Feed admits a source as an envelope in the inbox; the loop takes
 //     it and starts the source on a task of its own, whose sends are a
 //     sender's, in the source's order (ActorFeed and startFeed,
 //     actor.go:1507-1567). At the end, after the exit action, admission
 //     is closed and the sources are stopped and waited for, before the
 //     end's actions and the end (finish, actor.go:1626-1633).
 //
-// The interpreter models the cell's side (interp/actor_work.ergo):
+// The turn makes these calls on its actor (the interpreter's cell:
+// interp/actor_work.ergo); a state or a signal crosses as a box:
 //
-//   ergo_actor_m_epoch(h) int            the open entry's epoch
-//   ergo_actor_m_timer_bind(h, t)        the open entry's timer task
-//   ergo_actor_m_work_bind(h, t)         the open entry's work task
-//   ergo_actor_m_quit(h)                 the entry is left: its timer and
-//                                        work stopped and ended, its epoch over
-//   ergo_actor_m_tpush(h, ep, at) int    a timer's signal (take kind 5)
-//   ergo_actor_m_wpush(h, ep, e) int     a work's signal (take kind 6)
-//   ergo_actor_m_feed(h, run) int        0 admitted (take kind 7), 1 Stopped
-//   ergo_actor_m_fsend(h, e)             a source's send
-//   ergo_actor_m_feed_bind(h, t)         a started source's task
-//   ergo_actor_m_feeds_stop(h)           admission closed, the sources stopped
+//   ergo_actor_clo_epoch(h) int         the open entry's epoch
+//   ergo_actor_clo_timer_bind(h, t)     the open entry's timer task
+//   ergo_actor_clo_work_bind(h, t)      the open entry's work task
+//   ergo_actor_clo_quit(h)              the entry is left: its timer and
+//                                       work stopped and ended, its epoch over
+//   ergo_actor_clo_fire(h, ep, at) int  a timer's signal
+//   ergo_actor_clo_tell(h, ep, e) int   a work's signal
+//   ergo_actor_clo_feed(h, run) int     a source: 0 admitted, 1 Stopped
+//   ergo_actor_clo_fsend(h, e) int      a source's send
 //
-// The compiled tier refuses these calls with AR-4b's name, as it refuses
-// the rest of the cell (emit/extern.ergo).
+// actor_clo.c has none of them yet: on the compiled tier
+// ergo_actor_clo_opens answers no, so the turn refuses an entry with a
+// timer or a work by name before it reaches one, and feed is refused at
+// its call (emit/actor.ergo).
 
 let actorsWorkFeed = "github.com/cevr/ergo/runtime/v1.ActorFeed"
 
-// The take's kinds of a timer's signal and of a feed's start
-// (interp/actor_work.ergo's envelopes; a work's signal steps as a Send's).
-let actorsWorkTimerKind = 5
-
-let actorsWorkFeedKind = 7
-
-// actorsWorkHooks is what the runner's timers and works are made of: the
-// runner's locals of the actor, fire, delay, workOf, hasWork and work,
-// its capability locals, and the key of its instance.
-type actorsWorkHooks { h int, fire int, delay int, workOf int, hasWork int, hasExit int, work int, caps []int, key string }
+// actorsWorkHooks is what the turn's timers and works are made of: the
+// turn's locals of its actor (the word ergo_actor_clo_owner gives), delay,
+// workOf, hasWork and work, its capability locals, and its key.
+type actorsWorkHooks { h int, delay int, workOf int, hasWork int, work int, caps []int, key string }
 
 // actorsWorkFunc is whether actors_work.ergo lowers the std/actor extern
 // target (feed).
@@ -122,7 +117,7 @@ func actorsWorkFeedBody(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], pos mi
 		sf.pos = pos
 		let sh = newLocal(&sf, tA)
 		let e = newLocal(&sf, tE)
-		let _ = actorsExt(&sf, mir.TInt, "ergo_actor_m_fsend", []int{sh, e})
+		let _ = actorsExt(&sf, mir.TInt, "ergo_actor_clo_fsend", []int{sh, actorcloBox(&sf, tE, e)})
 		emit(&sf, ins(mir.ORet, -1, -1, -1, -1))
 		let si = actorsWorkFinish(pb, &sf, key+".send", pos)
 		let mut rf = try newFb(pb, fb.pkg, fb.file, fb.subst, 2)
@@ -137,7 +132,7 @@ func actorsWorkFeedBody(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], pos mi
 	}
 	let cl = newLocal(fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
 	emit(fb, mir.Ins{..ins(mir.OClosure, cl, fi, -1, -1), Xs: []int{1, 0}})
-	let st = actorsExt(fb, mir.TInt, "ergo_actor_m_feed", []int{0, cl})
+	let st = actorsExt(fb, mir.TInt, "ergo_actor_clo_feed", []int{0, cl})
 	let no = newLabel(fb)
 	statusIs(fb, st, 0, no)
 	emit(fb, ins(mir.ORet, -1, -1, -1, -1))
@@ -145,26 +140,19 @@ func actorsWorkFeedBody(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], pos mi
 	failWith(fb, fb.failset[0], 0)
 }
 
-// actorsWorkLeave leaves the open entry of the actor local h (in fb): its
+// actorsWorkLeave leaves the open entry of the actor word h (in the turn fb): its
 // timer and work are stopped and waited for, and its epoch ends, before
 // the entry's exit action runs and before the next entry opens.
 func actorsWorkLeave(fb mut Fb, h int) {
-	let _ = actorsExt(fb, -1, "ergo_actor_m_quit", []int{h})
+	let _ = actorsExt(fb, -1, "ergo_actor_clo_quit", []int{h})
 }
 
-// actorsWorkEnd closes the admission of the actor local h (in fb) and
-// stops its sources, waiting for their ends: after the last entry's exit
-// action, before the end's actions and the end.
-func actorsWorkEnd(fb mut Fb, h int) {
-	let _ = actorsExt(fb, -1, "ergo_actor_m_feeds_stop", []int{h})
-}
-
-// actorsWorkOpen opens the entry of the committed state local s (in fb,
-// the runner): its timer, when delay(s) is not noTimer, then its work,
-// when hasWork(workOf(s)). A delay that is not positive ends the actor
-// with a refusal: the Go route's defect (MachineTimerDefect, which prints
-// the state) has no text on this tier yet.
-func actorsWorkOpen(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], s int, hk actorsWorkHooks) fails Refused {
+// actorsWorkOpen opens, in the turn fb, the entry of the state local s:
+// its timer, when delay(s) is not noTimer, then its work, when
+// hasWork(workOf(s)). A delay that is not positive is the turn's refusal
+// (kind 7, the decision's box db dropped): the Go route's defect
+// (MachineTimerDefect, which prints the state) has no text on this tier yet.
+func actorsWorkOpen(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], s int, hk actorsWorkHooks, db int) fails Refused {
 	let dl = try actorsCall(pb, fb, ops[6], hk.delay, []int{s})
 	let untimed = newLabel(fb)
 	let timed = newLabel(fb)
@@ -178,28 +166,26 @@ func actorsWorkOpen(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], s int, hk 
 	let bad = newLabel(fb)
 	emit(fb, ins(mir.OBranch, -1, positive, arm, bad))
 	label(fb, bad)
-	let _ = actorsExt(fb, -1, "ergo_actor_m_refuse", []int{hk.h, constStr(pb, fb, "actor.start: a timer that is not positive (MachineTimerDefect) waits on AR-2's defect text")})
-	emit(fb, ins(mir.ORet, -1, -1, -1, -1))
+	actorcloRefuse(pb, fb, "actor.start: a timer that is not positive (MachineTimerDefect) waits on AR-2's defect text", db)
 	label(fb, arm)
 	if !(try actorsWorkHasScheduler(pb, fb, ops)) {
-		let _ = actorsExt(fb, -1, "ergo_actor_m_refuse", []int{hk.h, constStr(pb, fb, "actor.start: a timer with no Scheduler in its row")})
-		emit(fb, ins(mir.ORet, -1, -1, -1, -1))
+		actorcloRefuse(pb, fb, "actor.start: a timer with no Scheduler in its row", db)
 		label(fb, untimed)
 		try actorsWorkStart(pb, fb, ops, s, hk)
 		return
 	}
-	let ep = actorsExt(fb, mir.TInt, "ergo_actor_m_epoch", []int{hk.h})
+	let ep = actorsExt(fb, mir.TInt, "ergo_actor_clo_epoch", []int{hk.h})
 	let ti = try actorsWorkTimerFn(pb, fb, ops, s, dl, hk)
 	let tc = newLocal(fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
 	emit(fb, mir.Ins{..ins(mir.OClosure, tc, ti, -1, -1), Xs: []int{hk.h, ep, s, dl}.Concat(hk.caps)})
 	let tt = actorsWorkSpawn(fb, tc)
-	let _ = actorsExt(fb, -1, "ergo_actor_m_timer_bind", []int{hk.h, tt})
+	let _ = actorsExt(fb, -1, "ergo_actor_clo_timer_bind", []int{hk.h, tt})
 	label(fb, untimed)
 	try actorsWorkStart(pb, fb, ops, s, hk)
 }
 
 // actorsWorkStart starts the work of the entry of the committed state
-// local s (in fb, the runner), when hasWork(workOf(s)).
+// local s (in the turn fb), when hasWork(workOf(s)).
 func actorsWorkStart(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], s int, hk actorsWorkHooks) fails Refused {
 	let w = try actorsCall(pb, fb, ops[7], hk.workOf, []int{s})
 	let hw = try actorsCall(pb, fb, ops[8], hk.hasWork, []int{w})
@@ -207,17 +193,17 @@ func actorsWorkStart(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], s int, hk
 	let idle = newLabel(fb)
 	emit(fb, ins(mir.OBranch, -1, hw, start, idle))
 	label(fb, start)
-	let wep = actorsExt(fb, mir.TInt, "ergo_actor_m_epoch", []int{hk.h})
+	let wep = actorsExt(fb, mir.TInt, "ergo_actor_clo_epoch", []int{hk.h})
 	let wi = try actorsWorkWorkFn(pb, fb, ops, w, hk)
 	let wc = newLocal(fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
 	emit(fb, mir.Ins{..ins(mir.OClosure, wc, wi, -1, -1), Xs: []int{hk.h, wep, w, hk.work}.Concat(hk.caps)})
 	let wt = actorsWorkSpawn(fb, wc)
-	let _ = actorsExt(fb, -1, "ergo_actor_m_work_bind", []int{hk.h, wt})
+	let _ = actorsExt(fb, -1, "ergo_actor_clo_work_bind", []int{hk.h, wt})
 	label(fb, idle)
 }
 
 // actorsWorkHasScheduler is whether start's needs row (ops' last) at fb
-// holds a Scheduler. A start without one lowers, and its runner refuses
+// holds a Scheduler. A start without one lowers, and its turn refuses
 // by name when an entry arms a timer.
 func actorsWorkHasScheduler(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey]) bool fails Refused {
 	let s = (try typedAt(pb, fb.pkg)).S
@@ -269,7 +255,7 @@ func actorsWorkTimerFn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], at int,
 	let sched = try actorsWorkScheduler(pb, &fb, ops)
 	try callOp(pb, pb.tab.Types[fb.locals[sched]].Key+"\tSleep")
 	emit(&fb, mir.Ins{..ins(mir.OIfaceCall, unitLocal(&fb), sched, -1, -1), Xs: []int{d}, S: "Sleep"})
-	let _ = actorsExt(&fb, mir.TInt, "ergo_actor_m_tpush", []int{h, ep, a})
+	let _ = actorsExt(&fb, mir.TInt, "ergo_actor_clo_fire", []int{h, ep, actorcloBox(&fb, fb.locals[a], a)})
 	emit(&fb, ins(mir.ORet, -1, -1, -1, -1))
 	actorsWorkFinish(pb, &fb, key, sf.pos)
 }
@@ -290,7 +276,7 @@ func actorsWorkWorkFn(pb mut Pb, sf mut Fb, ops []dense.ID[store.TKey], w int, h
 	let eh = newLocal(&ef, sf.locals[hk.h])
 	let eep = newLocal(&ef, mir.TInt)
 	let e = newLocal(&ef, tE)
-	let _ = actorsExt(&ef, mir.TInt, "ergo_actor_m_wpush", []int{eh, eep, e})
+	let _ = actorsExt(&ef, mir.TInt, "ergo_actor_clo_tell", []int{eh, eep, actorcloBox(&ef, tE, e)})
 	emit(&ef, ins(mir.ORet, -1, -1, -1, -1))
 	let si = actorsWorkFinish(pb, &ef, key+".send", sf.pos)
 	let mut fb = try newFb(pb, sf.pkg, sf.file, sf.subst, 4)

@@ -20,13 +20,21 @@ import strings
 // is no (actor.c's end does not call the turn's end probe yet, so the turn
 // refuses every state with an exit action by name), and so no state the
 // turn opens owes one: ergo_actor_clo_owner is 0 and ergo_actor_clo_owe
-// emits nothing. Every other ergo_actor_ call (the interpreter's model's,
+// emits nothing. An entry's timer and work (AR-6) are the same:
+// ergo_actor_clo_opens is no, so the turn refuses such an entry by name;
+// ergo_actor_clo_msg is 0, as actor.c sends signals only;
+// ergo_actor_clo_quit has nothing to stop; and the calls only an opened
+// entry makes (actorUnopened) are a defect that names them. Every other ergo_actor_ call (the interpreter's model's,
 // and the exit readers', OnEnd's and Changes' calls that no entry of
 // actor_clo.c serves yet) is refused by name with the entry it waits on.
 
 // actorEntries are the actor calls the compiled tier emits, each its own
 // actor_clo.c entry.
 let actorEntries = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain", "ergo_actor_clo_refuse"}
+
+// actorUnopened are the calls of an entry the runtime opened: the turn
+// never reaches one here, as ergo_actor_clo_opens answers no.
+let actorUnopened = []string{"ergo_actor_clo_epoch", "ergo_actor_clo_timer_bind", "ergo_actor_clo_work_bind", "ergo_actor_clo_fire", "ergo_actor_clo_tell"}
 
 // actorWaits is why the actor call s is not emitted: the actor_clo.c
 // entry it waits on, named first (nb2 laws cuts a cause short), or that it is the interpreter's model's alone.
@@ -40,6 +48,9 @@ func actorWaits(s string) string {
 	if strings.HasPrefix(s, "ergo_actor_m_changes_") || s == "ergo_actor_m_held" || s == "ergo_actor_m_shown" {
 		return "ergo_actor_clo_changes is not in actor_clo.c: \(s) waits on it (AR-8: actor.c has no change stream, G8)"
 	}
+	if s == "ergo_actor_clo_feed" || s == "ergo_actor_clo_fsend" {
+		return "\(s) is not in actor_clo.c (AR-6's C half: a source's task, started at its take and stopped at the end)"
+	}
 	"\(s): the interpreter's actor model has no compiled form"
 }
 
@@ -51,10 +62,14 @@ func actorDarwinAbsent() bool { slices.Contains(nativert.DarwinAbsent(), "actor_
 func actorCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let s = ins.S
 	let x = ins.Xs
-	if s == "ergo_actor_clo_owe" {
+	if s == "ergo_actor_clo_owe" || s == "ergo_actor_clo_quit" {
 		return
 	}
-	if s == "ergo_actor_clo_end" || s == "ergo_actor_clo_owner" {
+	if slices.Contains(actorUnopened, s) {
+		defect(c, e, "\(s) is not in actor_clo.c")
+		return
+	}
+	if s == "ergo_actor_clo_end" || s == "ergo_actor_clo_owner" || s == "ergo_actor_clo_opens" || s == "ergo_actor_clo_msg" {
 		if ins.D >= 0 {
 			let t = scratch(*c, 0)
 			e.MoveImm(t, uint64(0))

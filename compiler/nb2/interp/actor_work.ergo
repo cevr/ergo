@@ -1,9 +1,12 @@
 import compiler/nb2/mir
 import option
+import strings
 
 // std/actor's timers, works and feeds on the interpreter tier
 // (docs/specs/native-backend/actor-rows.md, AR-6), beside the actor cell
-// of actor.ergo; fromcheck's actors_work.ergo lowers to these calls. The
+// of actor.ergo. The turn (fromcheck's actorclo.ergo, actors_work.ergo) and
+// feed's body make the clo_ calls, the model loop (actorLoopFunc) the m_
+// ones; a pushed state or signal crosses as a box. The
 // cell keeps the open entry's epoch and the tasks of its timer and work,
 // and the tasks of the sources Feed started. The order is the Go route's
 // (runtime/v1/actor.go, rules 5, 6 and 14):
@@ -11,7 +14,7 @@ import option
 //   - a timer's and a work's signal carry the epoch of the entry that
 //     armed or started them; one whose entry was left is dropped at the
 //     take and counted, never stepped (handle, actor.go:897-901);
-//   - leaving an entry (ergo_actor_m_quit) stops its timer's and its
+//   - leaving an entry (ergo_actor_clo_quit) stops its timer's and its
 //     work's tasks and waits for their ends, then ends its epoch
 //     (stopTimer and stopWork, actor.go:1293-1302 and :1434);
 //   - a feed's start and a source's sends are admitted as a Send is, in
@@ -20,11 +23,11 @@ import option
 //     makes (the Go route's send raises rt.Interrupted there, and finish
 //     stops each source and waits for it, actor.go:1626-1633).
 //
-//   ergo_actor_m_epoch(h) int           ergo_actor_m_timer_bind(h, task)
-//   ergo_actor_m_work_bind(h, task)     ergo_actor_m_feed_bind(h, task)
-//   ergo_actor_m_quit(h)                ergo_actor_m_feeds_stop(h)
-//   ergo_actor_m_tpush(h, ep, at) int   ergo_actor_m_wpush(h, ep, e) int
-//   ergo_actor_m_feed(h, run) int       ergo_actor_m_fsend(h, e)
+//   ergo_actor_clo_epoch(h) int           ergo_actor_clo_timer_bind(h, task)
+//   ergo_actor_clo_work_bind(h, task)     ergo_actor_m_feed_bind(h, task)
+//   ergo_actor_clo_quit(h)                ergo_actor_m_feeds_stop(h)
+//   ergo_actor_clo_fire(h, ep, at) int   ergo_actor_clo_tell(h, ep, e) int
+//   ergo_actor_clo_feed(h, run) int       ergo_actor_clo_fsend(h, e)
 //
 // A push gives 0 once admitted (on a rendezvous, once taken) and 1 once
 // the actor no longer admits (a timer's and a work's push are then lost,
@@ -48,16 +51,16 @@ let actorWorkFeed = 7
 
 // actorWorkOwns is whether the actor call name is one of AR-6's.
 func actorWorkOwns(name string) bool {
-	name == "ergo_actor_m_epoch" || name == "ergo_actor_m_timer_bind" || name == "ergo_actor_m_work_bind" || name == "ergo_actor_m_feed_bind" || actorWorkParks(name)
+	name == "ergo_actor_clo_epoch" || name == "ergo_actor_clo_timer_bind" || name == "ergo_actor_clo_work_bind" || name == "ergo_actor_m_feed_bind" || actorWorkParks(name)
 }
 
 // actorWorkParks is whether AR-6's call name may wait.
 func actorWorkParks(name string) bool {
-	name == "ergo_actor_m_quit" || name == "ergo_actor_m_feeds_stop" || actorWorkPushes(name)
+	name == "ergo_actor_clo_quit" || name == "ergo_actor_m_feeds_stop" || actorWorkPushes(name)
 }
 
 func actorWorkPushes(name string) bool {
-	name == "ergo_actor_m_tpush" || name == "ergo_actor_m_wpush" || name == "ergo_actor_m_feed" || name == "ergo_actor_m_fsend"
+	name == "ergo_actor_clo_fire" || name == "ergo_actor_clo_tell" || name == "ergo_actor_clo_feed" || name == "ergo_actor_clo_fsend"
 }
 
 // actorWorkDrops is whether the envelope env, taken from cell c's inbox,
@@ -113,13 +116,27 @@ func actorWorkStop(m mut Machine, ts []V) bool {
 	live
 }
 
+// actorWorkDied refuses the run by name when one of the tasks ts (an
+// entry's timer and work, or the sources) ended by a defect: the Go route
+// ends the actor Defected with it, pushed as a workDefect envelope or
+// joined at the stop (runtime/v1 startWork, stopWork, finish), and the
+// exit record here holds a runner's defect only.
+func actorWorkDied(m mut Machine, ts []V) fails Defect {
+	for t in ts {
+		let tc = t.N - 1
+		if tc >= 0 && tc < m.cells.Len() && m.cells[tc].N == tasksStatusDefect {
+			return actorCloRefusal(m, "actor: the defect of a timer, a work or a source ends the actor Defected, which waits on AR-5's exit record: "+tasksPlainRecordGet(m.cells[tc]).reason)
+		}
+	}
+}
+
 // actorWorkEntryTasks is the open entry's timer and work tasks of cell c.
 func actorWorkEntryTasks(m mut Machine, c int) []V { []V{actorGet(m, c, actorWorkKTimer), actorGet(m, c, actorWorkKWork)} }
 
 // actorWorkWaitOn is waitOn for AR-6's call name on cell c in phase.
 func actorWorkWaitOn(m mut Machine, c int, phase int, name string, args []V, ticket int) Result fails Defect {
 	let parked = func(t int) Result { Result{..kindOnly(rParked), Fail: t} }
-	if name == "ergo_actor_m_quit" {
+	if name == "ergo_actor_clo_quit" {
 		if actorWorkStop(m, actorWorkEntryTasks(m, c)) {
 			return parked(-1)
 		}
@@ -132,11 +149,12 @@ func actorWorkWaitOn(m mut Machine, c int, phase int, name string, args []V, tic
 		if actorWorkStop(m, actorGet(m, c, actorWorkKFeeds).Xs) {
 			return parked(-1)
 		}
+		try actorWorkDied(m, actorGet(m, c, actorWorkKFeeds).Xs)
 		actorPut(m, c, actorWorkKFeeds, unit())
 		return valueOf(unit())
 	}
 	// A source's send once admission closed waits for its task's stop.
-	let closed = if name == "ergo_actor_m_fsend" { parked(-1) } else { valueOf(IntV(1)) }
+	let closed = if name == "ergo_actor_clo_fsend" { parked(-1) } else { valueOf(IntV(1)) }
 	if ticket >= 0 {
 		return match actorAnswered(m, c, ticket) {
 		case option.Some as a:
@@ -160,13 +178,16 @@ func actorWorkWaitOn(m mut Machine, c int, phase int, name string, args []V, tic
 
 // actorWorkPush queues the envelope of the push name (args): its ticket.
 func actorWorkPush(m mut Machine, c int, name string, args []V) int {
-	if name == "ergo_actor_m_tpush" {
-		return actorWorkQueue(m, c, actorWorkTimer, args[2], args[1].N)
+	if name == "ergo_actor_clo_fire" {
+		return actorWorkQueue(m, c, actorWorkTimer, actorUnbox(args[2]), args[1].N)
 	}
-	if name == "ergo_actor_m_wpush" {
-		return actorWorkQueue(m, c, actorWorkSignal, args[2], args[1].N)
+	if name == "ergo_actor_clo_tell" {
+		return actorWorkQueue(m, c, actorWorkSignal, actorUnbox(args[2]), args[1].N)
 	}
-	actorWorkQueue(m, c, if name == "ergo_actor_m_feed" { actorWorkFeed } else { actorSend }, args[1], 0)
+	if name == "ergo_actor_clo_feed" {
+		return actorWorkQueue(m, c, actorWorkFeed, args[1], 0)
+	}
+	actorWorkQueue(m, c, actorSend, actorUnbox(args[1]), 0)
 }
 
 // actorWorkQuit ends the open entry of cell c, whose timer and work have
@@ -181,18 +202,18 @@ func actorWorkQuit(m mut Machine, c int) V {
 // actorWorkExtern runs AR-6's call name on cell c in phase, as it runs
 // off a scheduled fiber, where a wait is the interpreter's interim defect.
 func actorWorkExtern(m mut Machine, c int, phase int, name string, args []V) V fails Defect {
-	if name == "ergo_actor_m_epoch" {
+	if name == "ergo_actor_clo_epoch" {
 		return IntV(actorN(m, c, actorWorkKEpoch))
 	}
-	if name == "ergo_actor_m_timer_bind" || name == "ergo_actor_m_work_bind" {
-		actorPut(m, c, if name == "ergo_actor_m_timer_bind" { actorWorkKTimer } else { actorWorkKWork }, args[1])
+	if name == "ergo_actor_clo_timer_bind" || name == "ergo_actor_clo_work_bind" {
+		actorPut(m, c, if name == "ergo_actor_clo_timer_bind" { actorWorkKTimer } else { actorWorkKWork }, args[1])
 		return unit()
 	}
 	if name == "ergo_actor_m_feed_bind" {
 		actorPut(m, c, actorWorkKFeeds, V{..unit(), Xs: actorGet(m, c, actorWorkKFeeds).Xs.Append(args[1])})
 		return unit()
 	}
-	if name == "ergo_actor_m_quit" {
+	if name == "ergo_actor_clo_quit" {
 		if actorWorkStop(m, actorWorkEntryTasks(m, c)) {
 			return Defect{Msg: wouldPark("an actor's leave of an entry")}
 		}
@@ -209,7 +230,7 @@ func actorWorkExtern(m mut Machine, c int, phase int, name string, args []V) V f
 		return unit()
 	}
 	if phase != actorRunning {
-		if name == "ergo_actor_m_fsend" {
+		if name == "ergo_actor_clo_fsend" {
 			return Defect{Msg: wouldPark("a source's send after the end")}
 		}
 		return IntV(1)
@@ -248,7 +269,7 @@ law ActorWorkTakesInOrder(ops []uint8) {
 	for i, o in ops {
 		let op = int(o) % 6
 		if op == 4 {
-			let _ = actorExtern(&m, "ergo_actor_m_quit", []V{h}) catch {
+			let _ = actorExtern(&m, "ergo_actor_clo_quit", []V{h}) catch {
 			case Defect:
 				return false
 			}
@@ -264,9 +285,9 @@ law ActorWorkTakesInOrder(ops []uint8) {
 				model = model[1:model.Len()]
 			}
 		} else {
-			let name = if op == 0 { "ergo_actor_m_send" } else if op == 1 { "ergo_actor_m_fsend" } else if op == 2 { "ergo_actor_m_tpush" } else { "ergo_actor_m_wpush" }
+			let name = if op == 0 { "ergo_actor_m_send" } else if op == 1 { "ergo_actor_clo_fsend" } else if op == 2 { "ergo_actor_clo_fire" } else { "ergo_actor_clo_tell" }
 			let ep = if op == 2 { epoch } else { epoch - i%2 }
-			let args = if op < 2 { []V{h, IntV(i)} } else { []V{h, IntV(ep), IntV(i)} }
+			let args = if op == 0 { []V{h, IntV(i)} } else if op == 1 { []V{h, actorBox(IntV(i))} } else { []V{h, IntV(ep), actorBox(IntV(i))} }
 			let r = actorExtern(&m, name, args) catch {
 			case Defect:
 				return false
@@ -303,7 +324,7 @@ func actorWorkTakes(m mut Machine, h V, want actorWorkDrawn) bool {
 
 // actorWorkLeaveProg builds Main: an actor cell whose open entry's work is
 // a task parked on a queue's Pop that nothing pushes; Main leaves the
-// entry (ergo_actor_m_quit) and gives the epoch after it.
+// entry (ergo_actor_clo_quit) and gives the epoch after it.
 func actorWorkLeaveProg() mir.Program {
 	let ints = []int{mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt, mir.TInt}
 	let main = mir.NewFunc("Main", 0, ints, mir.TInt, []int{}, []mir.Ins{
@@ -314,9 +335,9 @@ func actorWorkLeaveProg() mir.Program {
 		tasksExt("ergo_queue_new", 4, []int{1, 2}),
 		tasksIns(mir.OClosure, 5, 1, -1, -1, 0, []int{4}),
 		tasksExt("ergo_task_spawn", 6, []int{5, 0, 0}),
-		tasksExt("ergo_actor_m_work_bind", -1, []int{3, 6}),
-		tasksExt("ergo_actor_m_quit", -1, []int{3}),
-		tasksExt("ergo_actor_m_epoch", 7, []int{3}),
+		tasksExt("ergo_actor_clo_work_bind", -1, []int{3, 6}),
+		tasksExt("ergo_actor_clo_quit", -1, []int{3}),
+		tasksExt("ergo_actor_clo_epoch", 7, []int{3}),
 		tasksIns(mir.ORet, -1, 7, -1, -1, 0, []int{}),
 	}, 0)
 	let park = mir.NewFunc("park", 1, ints, mir.TInt, []int{}, []mir.Ins{
@@ -337,4 +358,24 @@ law ActorWorkLeaveStopsTheWork() {
 	let mut m = New(actorWorkLeaveProg(), 1000000)
 	let r = Run(&m, []V{})
 	r.Kind == RValue && r.V.N == 1
+}
+
+// actorWorkDefectProg builds Main: an actor cell whose open entry's work
+// is a task that ends by a defect; Main leaves the entry
+// (ergo_actor_clo_quit) and gives 1.
+func actorWorkDefectProg() mir.Program {
+	let p = actorWorkLeaveProg()
+	let bad = mir.NewFunc("bad", 1, p.Funcs[1].Locals, mir.TInt, []int{}, []mir.Ins{tasksIns(mir.ODefect, -1, 0, -1, -1, 0, []int{})}, 0)
+	mir.Program{..p, Funcs: []mir.Func{p.Funcs[0], bad}, Strs: []string{"panic: drawn"}}
+}
+
+// ActorWorkDefectIsNotDropped: an entry whose work ended by a defect ends
+// the run refused by name, with the defect's reason, at the leave: the Go
+// route ends the actor Defected (runtime/v1 startWork pushes a workDefect,
+// never dropped, rule 10), so an actor that goes on is a wrong answer.
+// Kills interp-actor-work-drops-the-works-defect.
+law ActorWorkDefectIsNotDropped() {
+	let mut m = New(actorWorkDefectProg(), 1000000)
+	let r = Run(&m, []V{})
+	r.Kind == RDefect && strings.HasPrefix(r.Msg, "actor: the defect of a timer, a work or a source") && strings.Contains(r.Msg, "drawn")
 }

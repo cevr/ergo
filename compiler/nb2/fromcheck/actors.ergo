@@ -18,9 +18,9 @@ import strings
 // compiler/nativert/actor_clo.c (emit/actor.ergo).
 //
 // What is not lowered is refused by name with its unit: a limit above 0
-// (supervision, AR-9) and a state with a timer or a work (AR-6). A
-// state's exit action runs in the turn where the Go route's runner runs
-// it (actorclo.ergo, AR-7).
+// (supervision, AR-9). A state's exit action (AR-7) and an entry's timer
+// and work (AR-6, actors_work.ergo) run in the turn where the Go route's
+// runner runs them (actorclo.ergo).
 
 let actorsStart = "github.com/cevr/ergo/runtime/v1.MachineSupervise"
 
@@ -192,9 +192,6 @@ func actorsStartBody(pb mut Pb, fb mut Fb, ops []dense.ID[store.TKey], targs []i
 	let limited = newLocal(fb, mir.TBool)
 	emit(fb, ins(mir.OBin, limited, 2, constInt(fb, mir.TInt, 0), mir.BNe))
 	actorsRefused(pb, fb, limited, "actor.start with a limit above 0 (supervision) waits on AR-9")
-	let (timed, worked) = try actorsTimed(pb, fb, ops, 6, 7, 8, 0)
-	actorsRefused(pb, fb, timed, "actor.start: a state with a timer (After) waits on AR-6")
-	actorsRefused(pb, fb, worked, "actor.start: a state with a work waits on AR-6")
 	try actorcloStart(pb, fb, ops, name, pos)
 }
 

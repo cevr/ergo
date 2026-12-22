@@ -14,11 +14,11 @@ import strings
 // actorTestSyms are the actor calls fromcheck lowers (actorclo.ergo,
 // actors_exit.ergo, actors_changes.ergo): the closure form's entries and
 // the model's calls on the handle that no actor_clo.c entry serves yet.
-let actorTestSyms = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain", "ergo_actor_m_onend", "ergo_actor_m_ended", "ergo_actor_m_exit_kind", "ergo_actor_m_final", "ergo_actor_m_failure", "ergo_actor_m_defect_text", "ergo_actor_m_defect", "ergo_actor_m_changes_open", "ergo_actor_m_changes_next", "ergo_actor_m_changes_close", "ergo_actor_m_held", "ergo_actor_m_shown", "ergo_actor_m_take", "ergo_actor_clo_refuse", "ergo_actor_clo_end", "ergo_actor_clo_owner", "ergo_actor_clo_owe"}
+let actorTestSyms = []string{"ergo_actor_box_new", "ergo_actor_box_value", "ergo_actor_box_dup", "ergo_actor_box_drop", "ergo_actor_clo_start", "ergo_actor_clo_send", "ergo_actor_clo_ask", "ergo_actor_clo_state", "ergo_actor_clo_stop", "ergo_actor_clo_drain", "ergo_actor_m_onend", "ergo_actor_m_ended", "ergo_actor_m_exit_kind", "ergo_actor_m_final", "ergo_actor_m_failure", "ergo_actor_m_defect_text", "ergo_actor_m_defect", "ergo_actor_m_changes_open", "ergo_actor_m_changes_next", "ergo_actor_m_changes_close", "ergo_actor_m_held", "ergo_actor_m_shown", "ergo_actor_m_take", "ergo_actor_clo_refuse", "ergo_actor_clo_end", "ergo_actor_clo_owner", "ergo_actor_clo_owe", "ergo_actor_clo_opens", "ergo_actor_clo_msg", "ergo_actor_clo_quit", "ergo_actor_clo_epoch", "ergo_actor_clo_timer_bind", "ergo_actor_clo_work_bind", "ergo_actor_clo_fire", "ergo_actor_clo_tell", "ergo_actor_clo_feed", "ergo_actor_clo_fsend"}
 
 // actorTestAnswered are the exit action's questions emit answers itself
 // (no actor_clo.c entry, never refused).
-let actorTestAnswered = []string{"ergo_actor_clo_end", "ergo_actor_clo_owner", "ergo_actor_clo_owe"}
+let actorTestAnswered = []string{"ergo_actor_clo_end", "ergo_actor_clo_owner", "ergo_actor_clo_owe", "ergo_actor_clo_opens", "ergo_actor_clo_msg", "ergo_actor_clo_quit", "ergo_actor_clo_epoch", "ergo_actor_clo_timer_bind", "ergo_actor_clo_work_bind", "ergo_actor_clo_fire", "ergo_actor_clo_tell"}
 
 func actorTestIns(op uint8, d int, a int, xs []int, s string, k int) mir.Ins { mir.Ins{Op: op, D: d, A: a, B: -1, C: -1, K: k, F: 0.0, Xs: xs, S: s} }
 
@@ -162,10 +162,13 @@ type actorTestSuite {
 	// kind 7 and the end's notice, ergo_actor_clo_refuse), C the
 	// interpreter does not run. A Send enters a state the turn refuses
 	// (pick, drawn from fromcheck.ActorTurnRefusals): the compiled run
-	// ends "refused: <the refusal>" with exit 1, never a value; for a
-	// timer and a work the interpreter tier ends with the same words and
-	// exit; for an exit action, which the interpreter tier runs, the
-	// compiled tier's is the end entry's refusal.
+	// ends "refused: <the refusal>" with exit 1, never a value. The
+	// interpreter tier runs all three, so the two tiers differ on purpose
+	// until actor_clo.c has the end's probe and an entry's timer and work
+	// calls; then this law is plain agreement again. Its answer is 41 for
+	// an exit action and a work; for a timer it is the refusal of a start
+	// with no Scheduler in its row, which actorTestStd's has not
+	// (fromcheck's ActorWorkTimerAndFeedAgreeWithGo runs the timers).
 	//
 	// Kills nativert-actor-clo-kind-7-drops-its-text,
 	// nativert-actor-clo-kind-7-ends-as-a-value and
@@ -182,7 +185,7 @@ type actorTestSuite {
 		let (inter, got) = Run(k)
 		let want = "exit 1: refused: " + fromcheck.ActorTurnRefusals[k] + "\n"
 		assert got == want
-		k == 0 && inter == "int:41" || inter == want
+		inter == if k == 1 { "exit 1: refused: actor.start: a timer with no Scheduler in its row\n" } else { "int:41" }
 	},
 }
 
