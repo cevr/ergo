@@ -204,26 +204,17 @@ func parseOpenCodeTokens(usageVal json.Value) option.Option[llm.Usage] {
 	option.Some[llm.Usage]{Value: llm.Usage{Input: n("input"), Output: n("output"), CacheRead: n("cache_read"), CacheWrite: n("cache_write_5m") + n("cache_write_1h")}}
 }
 
-// parseOpenAIChatUsage reads a Chat Completions usage; an OpenCode gateway's billed tokens (usage.opencode.tokens: input without cache reads and writes, output with reasoning) win over the prompt and completion counts.
+// inputApart is the input a reply left for the model to read when total, its input count, holds cached tokens of it: the rest, and none when the reply counts more cached tokens than input.
+func inputApart(total int, cached int) int { if cached > total { 0 } else { total - cached } }
+
+// parseOpenAIChatUsage reads a Chat Completions usage into prev, the usage the reply's earlier chunks gave; an OpenCode gateway's billed tokens (usage.opencode.tokens: input without cache reads and writes, output with reasoning) win over the prompt and completion counts. Otherwise prompt_tokens holds the cached tokens, so Input is what is left without them; a count this usage leaves out is prev's.
 func parseOpenAIChatUsage(usageVal json.Value, prev llm.Usage) llm.Usage {
 	match parseOpenCodeTokens(usageVal) {
 	case option.Some[llm.Usage] as u:
 		return u.Value
 	case option.None:
 	}
-	let inTok = match JSONIntField(usageVal, "prompt_tokens") {
-	case option.Some[int64] as v:
-		int(v.Value)
-	case option.None:
-		prev.Input
-	}
-	let outTok = match JSONIntField(usageVal, "completion_tokens") {
-	case option.Some[int64] as v:
-		int(v.Value)
-	case option.None:
-		prev.Output
-	}
-	let cachedTok = match JSONField(usageVal, "prompt_tokens_details") {
+	let cached = match JSONField(usageVal, "prompt_tokens_details") {
 	case option.Some[json.Value] as det:
 		match JSONIntField(det.Value, "cached_tokens") {
 		case option.Some[int64] as cv:
@@ -234,7 +225,68 @@ func parseOpenAIChatUsage(usageVal json.Value, prev llm.Usage) llm.Usage {
 	case option.None:
 		prev.CacheRead
 	}
-	llm.Usage{Input: inTok, Output: outTok, CacheRead: cachedTok, CacheWrite: prev.CacheWrite}
+	let total = match JSONIntField(usageVal, "prompt_tokens") {
+	case option.Some[int64] as v:
+		int(v.Value)
+	case option.None:
+		SpendOf(prev).Input
+	}
+	let outTok = match JSONIntField(usageVal, "completion_tokens") {
+	case option.Some[int64] as v:
+		int(v.Value)
+	case option.None:
+		prev.Output
+	}
+	llm.Usage{Input: inputApart(total, cached+prev.CacheWrite), Output: outTok, CacheRead: cached, CacheWrite: prev.CacheWrite}
+}
+
+// AChatTurnSpendsItsCacheOnce: a Chat Completions reply counts its cached tokens inside prompt_tokens. When it reports cached_tokens (zero included), Input is the rest and the turn spends prompt_tokens, each cached token once, whether one usage object holds both counts or a stream sends them in two, in either order, or repeats one count alone. When it reports none, Input stays prompt_tokens and the uncached reading is unreported. A cached count above prompt_tokens leaves no input, never a negative one. A usage.opencode block is taken as given, and a plain repeat of its counts after it changes nothing.
+law AChatTurnSpendsItsCacheOnce(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let prompt = 2 + x%997
+	let st = newWireStreamState(adapter.OpenCodeGoDirect)
+	let total = "{\"prompt_tokens\":\(prompt),\"completion_tokens\":7}"
+	for n in []int{(x / 3) % (prompt + 1), 0, prompt, prompt + 1 + x%5} {
+		let details = "\"prompt_tokens_details\":{\"cached_tokens\":\(n)}"
+		let whole = "{\"prompt_tokens\":\(prompt),\"completion_tokens\":7,\(details)}"
+		let left = if n > prompt { 0 } else { prompt - n }
+		for chunks in [][]string{[]string{whole}, []string{whole, total}, []string{total, whole}, []string{total, "{\(details)}"}, []string{"{\(details)}", total}, []string{whole, "{\"completion_tokens\":7}"}} {
+			match foldedUsage(st, chunks) {
+			case option.Some[(llm.Usage, UsageSeen)] as r:
+				let (usage, seen) = r.Value
+				let m = UsageOf(adapter.OpenCodeGoDirect, usage, seen, "{}")
+				if usage != (llm.Usage{Input: left, Output: 7, CacheRead: n, CacheWrite: 0}) || SpendOf(usage).Input != left+n || !reported(m.Uncached, left) || !reported(m.Cached, n) {
+					return false
+				}
+			case option.None:
+				return false
+			}
+		}
+	}
+	let bare = match foldedUsage(st, []string{total}) {
+	case option.Some[(llm.Usage, UsageSeen)] as r:
+		let (usage, seen) = r.Value
+		let m = UsageOf(adapter.OpenCodeGoDirect, usage, seen, "{}")
+		usage == llm.Usage{Input: prompt, Output: 7, CacheRead: 0, CacheWrite: 0} && unreported(m.Uncached) && unreported(m.Cached)
+	case option.None:
+		false
+	}
+	let cached = (x / 11) % 500
+	let written = x % 3
+	let counts = "\"prompt_tokens\":\(prompt + cached + written),\"completion_tokens\":7,\"prompt_tokens_details\":{\"cached_tokens\":\(cached)}"
+	let block = "{\(counts),\"opencode\":{\"tokens\":{\"input\":\(prompt),\"output\":7,\"reasoning\":0,\"cache_read\":\(cached),\"cache_write_5m\":\(written),\"cache_write_1h\":0}}}"
+	for chunks in [][]string{[]string{block}, []string{block, "{\(counts)}"}} {
+		match foldedUsage(st, chunks) {
+		case option.Some[(llm.Usage, UsageSeen)] as r:
+			let (usage, _) = r.Value
+			if usage != (llm.Usage{Input: prompt, Output: 7, CacheRead: cached, CacheWrite: written}) {
+				return false
+			}
+		case option.None:
+			return false
+		}
+	}
+	bare
 }
 
 func mapOpenAIChatErrorFailure(payload json.Value) llm.Failure {
