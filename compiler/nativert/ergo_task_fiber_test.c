@@ -1089,14 +1089,13 @@ static int die_wait_child_reports_as_go(void) {
 /* A Set under Restart: member A defects on every run; its decide closure
    restarts it once (wait 0) and then gives up (-1), which ends the Set:
    the sibling B, asleep for an hour, is stopped (its sleep wakes at once
-   on the scheduler's clock, it sees the stop, and its stop unwinds it to
-   its member boundary, running its exit action), and the Set's Wait
+   on the scheduler's clock and unwinds it to its member boundary, running
+   its exit action), and the Set's Wait
    raises A's defect in the owner, a task of its own. */
 static int64_t restart_runs;
 static int64_t decide_calls;
-static int64_t sibling_saw_stopping;
 static int64_t sibling_went_on;
-static uint64_t sibling_slept;
+static uint64_t sibling_slept_at;
 
 static int64_t restarting_member(void *clo, const void *arg, void *out) {
     (void)clo;
@@ -1121,11 +1120,8 @@ static int64_t sleeping_member(void *clo, const void *arg, void *out) {
     (void)out;
     ergo_exit_enter();
     defer_action(log_action, 9);
-    uint64_t t0 = ergo_now();
+    sibling_slept_at = ergo_now() + 1u;
     ergo_std_sleep(3600LL * 1000000000LL);
-    sibling_slept = ergo_now() - t0;
-    sibling_saw_stopping = ergo_fiber_stopping() ? 1 : 0;
-    ergo_unwind_stop();
     sibling_went_on = 1;
     ergo_exit_leave();
     return 0;
@@ -1156,9 +1152,8 @@ static void set_restart_main(void *arg) {
     (void)arg;
     restart_runs = 0;
     decide_calls = 0;
-    sibling_saw_stopping = 0;
     sibling_went_on = 0;
-    sibling_slept = 0;
+    sibling_slept_at = 0;
     dlen = 0;
     Clo *o = clo_new(set_owner_body, 0, NULL, NULL);
     void *k = ergo_task_spawn(o, &ergo_desc_int64, &ergo_desc_int64, 0u, -1);
@@ -1169,7 +1164,7 @@ static void set_restart_main(void *arg) {
     void *d = ergo_task_defect(k);
     LAW("RestartRunsAgainUntilDecideGivesUp", restart_runs == 2 && decide_calls == 2);
     LAW("SetWaitRaisesItsMembersDefect", ex.st == 2 && defect_msg_is(d, "member") && held_handle == NULL);
-    LAW("GiveUpStopsTheSiblings", sibling_saw_stopping == 1 && sibling_slept < 3600ull * 1000000000ull);
+    LAW("GiveUpStopsTheSiblings", sibling_slept_at != 0 && ergo_now() + 1u - sibling_slept_at < 3600ull * 1000000000ull);
     LAW("StoppedMemberUnwindsToItsBoundary", sibling_went_on == 0 && dlen == 1 && dlog[0] == 9);
     ergo_defect_drop(d);
     ergo_handle_drop(k);
