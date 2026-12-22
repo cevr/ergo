@@ -1723,8 +1723,8 @@ law VerifyHygieneWritesTheSurfaceBlock() {
 	assert strings.Contains(staleOut, "docs/spec/README.md: no README row for the word skip (run ergo verify hygiene --write")
 
 	let (writeCode, writeOut) = hygieneRun(mem, []string{"--root", "/repo", "--write"}, "/repo")
-	assert writeOut == ""
 	assert writeCode == 0
+	assert writeOut == ""
 	let written = mem.ReadFile("/repo/docs/spec/README.md") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		""
