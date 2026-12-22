@@ -1,0 +1,76 @@
+
+// capsWithHead is the head of the with-scope laws' programs: One and Two
+// are resources whose Close pushes 91 and 72 on a trace, Pair holds a One
+// in a field, and open fails for a negative argument after it pushed 1.
+let capsWithHead = "import scope\nimport sync\n\ntype Bad { N int }\n\ntype A { Get() int }\n\ntype B { Read() int }\n\ntype One { id int, log sync.Ref[int] } implements A, Closer\n\nfunc Get(o One) int { o.id }\n\nfunc Close(o One) { o.log.Update(func(v int) int { v*100 + 90 + o.id }) }\n\ntype Two { id int, log sync.Ref[int] } implements B, Closer\n\nfunc Read(t Two) int { t.id }\n\nfunc Close(t Two) { t.log.Update(func(v int) int { v*100 + 70 + t.id }) }\n\ntype Pair { one One } implements B\n\nfunc Read(p Pair) int { p.one.id }\n\ntype Src { Log() sync.Ref[int] }\n\ntype Held { c sync.Ref[int] } implements Src\n\nfunc Log(h Held) sync.Ref[int] { h.c }\n\nfunc add(n int) needs Src { Src.Log().Update(func(v int) int { v*100 + n }) }\n\nfunc one(n int) One needs Src { One{id: n, log: Src.Log()} }\n\nfunc two(n int) Two needs Src { Two{id: n, log: Src.Log()} }\n\nfunc open(n int) Two fails Bad needs Src {\n\tadd(1)\n\tif n < 0 {\n\t\tfail Bad{N: n}\n\t}\n\ttwo(n)\n}\n\nfunc boom(n int) int fails Bad {\n\tif n < 0 {\n\t\tfail Bad{N: n}\n\t}\n\tn\n}\n\nfunc lend(o One) int needs Src { with context { A: o } { add(5); A.Get() } }\n\nfunc lendExit(o One) int needs Src { with context { A: o } { let c = Src.Log(); scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }; A.Get() } }\n\nlet plain = context needs Src { A: one(1) }\n\nlet both = context needs Src { A: one(1), B: two(2) }\n\nlet good = context fails Bad needs Src { A: one(1), B: try open(2) }\n\nlet bad = context fails Bad needs Src { A: one(1), B: try open(-3) }\n\nlet outer = context fails Bad needs Src { bad }\n\nfunc Main(argc int) int {\n\tlet log = sync.NewRef[int](0)\n\twith context { Src: Held{c: log} } {\n\t\tlet r = body(argc) catch {\n\t\tcase Bad as b:\n\t\t\t10 - b.N\n\t\t}\n\t\tadd(8)\n\t\tlog.Get()*100 + r\n\t}\n}\n\n"
+
+// capsWithRun runs capsWithHead with body on the interpreter: the trace
+// the program left, then its result's two digits (a Bad{N} body fails with
+// is 10-N).
+func capsWithRun(body string) string { controlFrameRun(capsWithHead + "func body(n int) int fails Bad needs Src " + body + "\n") }
+
+// WithReleasesItsProvidersAtItsEnd: a with owns the resources it builds
+// and releases them when its block ends, last built first, on every way
+// out of the block, before what follows the with (resources.md, Context
+// ownership as built 3). A lent one it leaves (4). Each want is the Go
+// route's; testdata/withtry.ergo adds a defect and a stop, and the built
+// program.
+law WithReleasesItsProvidersAtItsEnd() {
+	let cases = [](string, string){
+		("{ with both { add(5); A.Get() + B.Read() } }", "572910803"),
+		("{ let r = with plain { add(5); A.Get() }; add(6); r }", "591060801"),
+		("{ with context { B: Pair{one: one(3)} } { add(5); B.Read() } }", "5930803"),
+		("{ with plain { let k = with plain { A.Get() }; add(6); k + A.Get() } }", "9106910802"),
+		("{ with plain { if A.Get() == n { return Src.Log().Get() + 5 }; 0 } }", "910805"),
+		("{ with both { add(5); boom(A.Get() - B.Read() - 3) } }", "572910814"),
+		("{ let r = with plain { add(5); boom(0 - A.Get()) } catch { case Bad as b: add(9); 2 - b.N }; add(6); r }", "59109060803"),
+		("{ let r = with plain { let a = A.Get(); with context { B: two(2) } { add(5); let k = B.Read(); boom(0 - a - k) } } catch { case Bad as b: add(9); 2 - b.N }; add(6); r }", "5729109060805"),
+		("{ let o = one(4); let r = lend(o); add(6); r }", "506940804"),
+	}
+	for c in cases {
+		let (body, want) = c
+		assert (body, capsWithRun(body)) == (body, want)
+	}
+	true
+}
+
+// WithTryLeavesBeforeItsBlock: a failure of a fallible context's build
+// leaves the function that tries it with that failure, before the block
+// runs and past the block's own catch, after the providers already built
+// and then the caller's own resources are released (rows.md, With 6).
+law WithTryLeavesBeforeItsBlock() {
+	let cases = [](string, string){
+		("{ with try good { add(5); A.Get() + B.Read() } }", "10572910803"),
+		("{ with try bad { add(5); A.Get() + B.Read() } }", "1910813"),
+		("{ with try outer { add(5); A.Get() + B.Read() } }", "1910813"),
+		("{ let r = with try bad { add(5); let k = A.Get() + B.Read(); boom(k) } catch { case Bad as b: add(9); 0 - b.N }; add(6); r }", "1910813"),
+		("{ let o = one(4); let r = with try bad { add(5); A.Get() + B.Read() }; r + o.id }", "191940813"),
+		("{ let o = two(5); let r = with plain { let k = with try bad { add(5); A.Get() + B.Read() }; k + A.Get() }; r + o.id }", "19191750813"),
+	}
+	for c in cases {
+		let (body, want) = c
+		assert (body, capsWithRun(body)) == (body, want)
+	}
+	true
+}
+
+// WithRefusesAnExitActionInItsScope: a scope.OnExit runs at the function's
+// end, which the with's own segment of the exit stack ends before, so one
+// in the block of a with that owns a resource is refused by name, however
+// deep; a with that owns none and a function of its own take it.
+law WithRefusesAnExitActionInItsScope() {
+	let act = "let c = Src.Log(); scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }"
+	let no = "refused: with: an exit action in the block of a with that owns a resource"
+	for body in []string{"{ with plain { \(act); A.Get() } }", "{ with plain { if A.Get() == n { \(act) }; 0 } }", "{ with plain { with context { B: two(2) } { \(act); A.Get() + B.Read() } } }"} {
+		assert (body, strings.HasPrefix(capsWithRun(body), no)) == (body, true)
+	}
+	let cases = [](string, string){
+		("{ let o = one(4); let r = lendExit(o); add(6); r }", "3306940804"),
+		("{ with plain { let f = func() int { \(act); 4 }; f() + A.Get() } }", "33910805"),
+	}
+	for c in cases {
+		let (body, want) = c
+		assert (body, capsWithRun(body)) == (body, want)
+	}
+	true
+}

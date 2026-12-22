@@ -417,6 +417,10 @@ func catchExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CatchExp
 		let p = newLocal(fb, ft)
 		emit(fb, ins(mir.OPayload, p, h.local, -1, -1))
 		emit(fb, ins(mir.OVariant, to, p, slices.Index(set, ft), -1))
+		if fb.handlers[w].viaWith {
+			// It leaves the with's block for the with's own catch (forward).
+			try closeOutTo(pb, fb, n, fb.handlers[w].node)
+		}
 		jump(fb, fb.handlers[w].label)
 		label(fb, miss)
 	}

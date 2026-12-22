@@ -13,6 +13,8 @@ import task
 
 type Bad { N int }
 
+type Other {}
+
 type A { Get() int }
 
 type B { Read() int }
@@ -71,6 +73,16 @@ func lendExit(o One) int needs Src {
 	}
 }
 
+func pick(n int) int fails Bad | Other {
+	if n < 0 {
+		fail Bad{N: n}
+	}
+	if n > 8 {
+		fail Other{}
+	}
+	n
+}
+
 let plain = context needs Src { A: one(1) }
 
 let both = context needs Src { A: one(1), B: two(2) }
@@ -78,6 +90,8 @@ let both = context needs Src { A: one(1), B: two(2) }
 let good = context fails Bad needs Src { A: one(1), B: try open(2) }
 
 let bad = context fails Bad needs Src { A: one(1), B: try open(-3) }
+
+let some = context fails Bad needs Src { A: one(1), B: two(try pick(-3) catch { case Other: 2 }) }
 
 let outer = context fails Bad needs Src { bad }
 
@@ -230,6 +244,10 @@ func ownExit(n int) int fails Bad needs Src {
 	}
 }
 
+func partly(n int) int fails Bad needs Src { let r = with plain { add(5); pick(0 - A.Get()) catch { case Other: 0 } } catch { case Bad as b: add(9); 2 - b.N }; add(6); r }
+
+func triedPartly(n int) int fails Bad needs Src { let r = with try some { add(5); let k = A.Get() + B.Read(); boom(k) } catch { case Bad as b: add(9); 0 - b.N }; add(6); r }
+
 type Fault { N int }
 
 func dies(n int) int needs Src defects {
@@ -300,6 +318,8 @@ func Main(argc int) string {
 	out = out + shown("triedNested", argc, triedNested)
 	out = out + shown("lentExit", argc, lentExit)
 	out = out + shown("ownExit", argc, ownExit)
+	out = out + shown("partly", argc, partly)
+	out = out + shown("triedPartly", argc, triedPartly)
 	out = out + shown("defected", argc, defected)
 	out = out + shown("stopped", argc, stopped)
 	out
