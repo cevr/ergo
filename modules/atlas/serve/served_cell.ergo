@@ -28,15 +28,21 @@ import task
 import tasks
 import time
 
-// ServedCells is a serving daemon's kernel door: the tree whose
-// handle-kernel-sup its workers run under, the starts its engines ask the
-// pump for, and the gate a quiesce closes.
+// ServedCells is a process's kernel door: the supervisor its workers run
+// under (a serving daemon's handle-kernel-sup, or one of the process's
+// own), the starts its engines ask the pump for, and the gate a quiesce
+// closes.
 type ServedCells {
-	sup  DaemonSupervisor,
+	sup  servedCellSup,
 	asks queue.Queue[servedCellAsk],
 	gate sync.Ref[servedCellGate],
 	idle queue.Queue[int],
 }
+
+// servedCellSup is the supervisor served cells' workers run under: the
+// handle-kernel-sup a daemon's tree holds now, or one its process made for
+// itself (NewKernelWorkerSup).
+type servedCellSup = servedCellTree{sup DaemonSupervisor} | servedCellOwn{hsup actor.DynamicSupervisor}
 
 // servedCellGate is whether the cells drain and how many run now.
 type servedCellGate { draining bool, inflight int }
@@ -82,8 +88,16 @@ type ServedKernelPort {
 
 // NewServedCells is the kernel door of the daemon whose tree is tree,
 // before any worker started; PumpWorkers serves its starts.
-func NewServedCells(tree DaemonTree) ServedCells {
-	ServedCells{sup: tree.Sup, asks: queue.New[servedCellAsk](64), gate: sync.NewRef(servedCellGate{draining: false, inflight: 0}), idle: queue.New[int](1)}
+func NewServedCells(tree DaemonTree) ServedCells { servedCellsOver(servedCellTree{sup: tree.Sup}) }
+
+// NewServedCellsUnder is the kernel door of a process that is no daemon,
+// before any worker started: its workers run under hsup, a supervisor
+// NewKernelWorkerSup made, which the process shuts down itself. It boots
+// nothing and takes no lease, so it may stand beside a daemon on one store.
+func NewServedCellsUnder(hsup actor.DynamicSupervisor) ServedCells { servedCellsOver(servedCellOwn{hsup: hsup}) }
+
+func servedCellsOver(sup servedCellSup) ServedCells {
+	ServedCells{sup: sup, asks: queue.New[servedCellAsk](64), gate: sync.NewRef(servedCellGate{draining: false, inflight: 0}), idle: queue.New[int](1)}
 }
 
 // ServedCellsQuiescing is why a cell asked for while the cells drain is
@@ -112,13 +126,21 @@ func PumpWorkers(c ServedCells) needs time.Scheduler {
 	}
 }
 
-// servedCellAttach starts w's life under sup's handle-kernel-sup and waits
-// until it runs, giving "" or why it was refused.
-func servedCellAttach(sup DaemonSupervisor, w ServedWorker) string needs time.Scheduler {
+// servedCellAttach starts w's life under the supervisor under names and
+// waits until it runs, giving "" or why it was refused.
+func servedCellAttach(under servedCellSup, w ServedWorker) string needs time.Scheduler {
 	let begun = sync.NewLatch()
-	StartSupervisedKernelWorker(sup, "kernel-worker", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {
-	case ServeError as e:
-		return DescribeServeError(e)
+	match under {
+	case servedCellTree{sup}:
+		StartSupervisedKernelWorker(sup, "kernel-worker", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {
+		case ServeError as e:
+			return DescribeServeError(e)
+		}
+	case servedCellOwn{hsup}:
+		StartKernelWorkerUnder(hsup, "kernel-worker", func() task.Task[int, kernel.WorkerNotStarted] needs time.Scheduler { task.Go() { servedCellLife(w, begun) } }) catch {
+		case ServeError as e:
+			return DescribeServeError(e)
+		}
 	}
 	begun.Await()
 	""
@@ -143,8 +165,7 @@ func servedCellLife(w ServedWorker, begun sync.Latch) int fails kernel.WorkerNot
 func End(c ServedCells) { c.asks.End() }
 
 // Drain is the quiesce of c: no cell starts from now, the cells in flight
-// finish, and then every worker life under the daemon's handle-kernel-sup
-// is stopped.
+// finish, and then every worker life under c's supervisor is stopped.
 func Drain(c ServedCells) {
 	c.gate.Update(func(g servedCellGate) servedCellGate { servedCellGate{..g, draining: true} })
 	for c.gate.Get().inflight > 0 {
@@ -153,9 +174,14 @@ func Drain(c ServedCells) {
 			0
 		}
 	}
-	let hsup = kernelWorkerHandleSup(c.sup) catch {
-	case ServeError:
-		return
+	let hsup = match c.sup {
+	case servedCellTree{sup}:
+		kernelWorkerHandleSup(sup) catch {
+		case ServeError:
+			return
+		}
+	case servedCellOwn{hsup}:
+		hsup
 	}
 	for id in actor.Children(hsup) {
 		actor.StopChild(hsup, id) catch {

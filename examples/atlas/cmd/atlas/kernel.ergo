@@ -7,11 +7,15 @@ import github.com/cevr/ergo/modules/atlas/handles
 import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/kernel/host
 import github.com/cevr/ergo/modules/atlas/kernel/workerproc
+import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/serve
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/tools
+import github.com/cevr/ergo/modules/atlas/unitrun
+import units github.com/cevr/ergo/modules/atlas/unitrun/host
 import io
 import option
+import scope
 import os
 import strconv
 import strings
@@ -206,6 +210,54 @@ func runKernelCell(rest []string, cwd string, beside string) fails os.Exit needs
 	serving.Wait()
 	if failed > 0 {
 		return failExit(1, "atlas kernel-cell: \(failed) cell(s) did not complete")
+	}
+}
+
+// oneShotWork is one pass of the one-shot worker over store's open work
+// (units.WorkOnce), a unit run or a plan asked on the command line: it binds
+// the port the pass's cells run on, as the daemon's worker's is bound (an
+// engine for each thread's session, servedEngine, its worker the atlas-kernel
+// at program started at the session's first cell, its tools reading under
+// cwd). This process is no daemon and takes no daemon's lease, so its workers
+// run under a supervisor of its own, as kernel-cell's do. However the pass
+// ends, its cells are drained and every worker stopped before it is left. A
+// worker that began, one whose program did not start, and what the supervisor
+// runs once the pass ended are told on standard error; a pass that ran no cell
+// starts no worker and says nothing of them.
+func oneShotWork(store memory.Store, h units.Host, program string, cwd string) []string fails unitrun.UnitFailed needs os.Ambient | io.Console {
+	let errs = io.NewErrors()
+	let sched = time.NewLiveScheduler()
+	let hsup = with context { time.Scheduler: sched, time.Clock: time.NewHost() } {
+		serve.NewKernelWorkerSup()
+	}
+	let runs = func() string { "its supervisor runs \(kernelChildren(hsup))" }
+	let told = sync.NewRef(false)
+	let cells = serve.NewServedCellsUnder(hsup)
+	let pumping = task.Go() {
+		with context { time.Scheduler: sched } {
+			cells.PumpWorkers()
+		}
+	}
+	let say = func(line string) {
+		told.Set(true)
+		errs.Eprintln(line)
+	}
+	let on = servedHost{Sessions: exec.NewHost(), Files: fs.NewHost(), Clock: time.NewHost(), Sched: sched, Cwd: cwd, Program: program, Say: say, Runs: runs}
+	let port = serve.NewServedKernelPort(cells, func(session string) serve.ServedEngine { servedEngine(cells, on, session) })
+	scope.OnExit() {
+		cells.Drain()
+		if told.Get() {
+			errs.Eprintln("kernel: the pass ended; \(runs())")
+		}
+		port.Close()
+		cells.End()
+		pumping.Stop()
+		actor.Shutdown(hsup) catch {
+		case supervise.GaveUp:
+		}
+	}
+	with context { tools.KernelPort: port } {
+		try units.WorkOnce(store, h, sync.NewRef(false))
 	}
 }
 

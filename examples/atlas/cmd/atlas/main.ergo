@@ -31,7 +31,6 @@ import scope
 import signal
 import strings
 import task
-import sync
 import time
 
 func parseExitCode(code int) os.Code {
@@ -293,7 +292,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let out = serve.RunCLI(srv, parsed.Rest)
 	let op = opOf(parsed.Rest)
 	if op == "unit-run" || op == "plan-run" {
-		drainWork(store, unitHost)
+		drainWork(process, store, unitHost)
 		try ergoapi.Exit(serve.RunCLI(srv, parsed.Rest))
 		return
 	}
@@ -310,9 +309,17 @@ func opOf(rest []string) string {
 	""
 }
 
-// drainWork is the CLI's worker: a unit run or a plan asked on the command line runs in this process until it ends or the owner holds atlas down, each line of what the worker saw on standard error; the CLI then asks again, which reads where it stands.
-func drainWork(store memory.Store, h units.Host) needs io.Console | os.Ambient {
-	let lines = units.WorkOnce(store, h, sync.NewRef(false)) catch {
+// drainWork is the CLI's worker: a unit run or a plan asked on the command line runs in this process until it ends or the owner holds atlas down, its kernel cells in worker processes of the atlas-kernel beside this atlas (oneShotWork), each line of what the worker saw on standard error; the CLI then asks again, which reads where it stands.
+func drainWork(process os.Host, store memory.Store, h units.Host) needs io.Console | os.Ambient {
+	let cwd = process.Getwd() catch {
+	case os.NoWorkdir:
+		""
+	}
+	let exe = process.Executable() catch {
+	case os.NoDir:
+		""
+	}
+	let lines = oneShotWork(store, h, parentDir(exe)+"/atlas-kernel", cwd) catch {
 	case unitrun.UnitFailed as f:
 		[]string{"work failed: \(f.Reason)"}
 	}
@@ -394,19 +401,56 @@ func runServedCellDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.
 	case os.NoWorkdir:
 		return failExit(1, "atlas served-cell-drill: no working directory")
 	}
-	let env = e.Process.Environ()
+	let run = cellDrillHost(e.Process)
+	let files = fs.NewHost()
+	let rig = drill.ServedCellRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: rest[0], Dir: "\(cwd)/served-cell", Mark: servedCellMark()}
+	drill.ServedCellDrill(run, run, rig, func(texts Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(files, texts) }, io.NewHost().Println) catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas served-cell-drill: \(f.Stage): \(f.Reason)")
+	}
+}
+
+// cellDrillHost runs a cell drill's programs with this process's PATH and ATLAS_NOW, nothing else of its environment.
+func cellDrillHost(process os.Host) exec.Host needs os.Ambient {
+	let env = process.Environ()
 	let mut pass = exec.PathOf(env)
 	match env.Get("ATLAS_NOW") {
 	case option.Some[string] as now:
 		pass["ATLAS_NOW"] = now.Value
 	case option.None:
 	}
-	let run = exec.NewHost().InheritEnv(pass)
+	exec.NewHost().InheritEnv(pass)
+}
+
+// runOneShotCellDrill runs the one-shot worker's cell drill in one-shot-cell/ under the working directory.
+func runOneShotCellDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	if e.Parsed.Rest.Len() != 0 || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
+		return failExit(2, "usage: atlas --store PATH one-shot-cell-drill")
+	}
+	let exe = e.Process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas one-shot-cell-drill: cannot find its own executable")
+	}
+	let cwd = e.Process.Getwd() catch {
+	case os.NoWorkdir:
+		return failExit(1, "atlas one-shot-cell-drill: no working directory")
+	}
 	let files = fs.NewHost()
-	let rig = drill.ServedCellRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: rest[0], Dir: "\(cwd)/served-cell", Mark: servedCellMark()}
-	drill.ServedCellDrill(run, run, rig, func(texts Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(files, texts) }, io.NewHost().Println) catch {
+	let rig = drill.ServedCellRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: "none", Dir: "\(cwd)/one-shot-cell", Mark: servedCellMark()}
+	drill.OneShotCellDrill(cellDrillHost(e.Process), rig, func(texts Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(files, texts) }, io.NewHost().Println) catch {
 	case drill.DrillFailed as f:
-		return failExit(1, "atlas served-cell-drill: \(f.Stage): \(f.Reason)")
+		return failExit(1, "atlas one-shot-cell-drill: \(f.Stage): \(f.Reason)")
+	}
+}
+
+func oneShotCellDrillCommand() Command {
+	Command{
+		Name:  "one-shot-cell-drill",
+		Usage: "atlas --store PATH one-shot-cell-drill",
+		Help:  "runs `unit-run` in process, as the command line does, on one unit whose scripted implementor evaluates a kernel cell, with a marked kernel worker as the atlas-kernel beside a copy of this atlas: prints the cell's worker as the run's supervisor names it, what that supervisor runs once the pass ended, and the cell's answer; no model gateway is called.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runOneShotCellDrill(e)
+		},
 	}
 }
 

@@ -44,6 +44,28 @@
       "killers": [
         "examples/atlas/drill:law:TheDrillsWaitEndsAtTheWorkersFirstLine"
       ]
+    },
+    {
+      "name": "atlas-one-shot-binds-the-scripted-kernel-port",
+      "origin": "ATLAS-THE-ONE-SHOT-WORKER-RUNS-ITS-CELLS-ON-A-PORT-THE-BINARY-BINDS",
+      "file": "examples/atlas/cmd/atlas/kernel.ergo",
+      "from": "\twith context { tools.KernelPort: port } {\n",
+      "to": "\twith context { tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})} } {\n",
+      "rule": "A unit run or a plan asked on the command line runs its turns' kernel cells in a worker process the binary starts (cases/one-shot-cell-runs-in-a-worker: the worker's line and the mark only the worker process holds).",
+      "killers": [
+        "examples/atlas:case:one-shot-cell-runs-in-a-worker"
+      ]
+    },
+    {
+      "name": "atlas-one-shot-leaves-its-worker-running",
+      "origin": "ATLAS-THE-ONE-SHOT-WORKER-RUNS-ITS-CELLS-ON-A-PORT-THE-BINARY-BINDS",
+      "file": "examples/atlas/cmd/atlas/kernel.ergo",
+      "from": "\t\tcells.Drain()\n",
+      "to": "",
+      "rule": "The one-shot worker's kernel workers are stopped when its pass ends (cases/one-shot-cell-runs-in-a-worker: its supervisor runs nothing).",
+      "killers": [
+        "examples/atlas:case:one-shot-cell-runs-in-a-worker"
+      ]
     }
   ]
 }

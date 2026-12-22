@@ -2,10 +2,8 @@ import exec
 import fs
 import github.com/cevr/ergo/modules/atlas/credential
 import github.com/cevr/ergo/modules/atlas/experiment
-import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/pool
-import github.com/cevr/ergo/modules/atlas/tools
 import github.com/cevr/ergo/modules/atlas/unitrun
 import github.com/cevr/ergo/modules/atlas/unitrun/lanework
 import option
@@ -36,28 +34,6 @@ func WorkspacesFor(o OnHost, b unitrun.Brief, briefPath string) unitrun.Workspac
 		return unitrun.GitWorkTreeAt(o.Run, origin)
 	}
 	unitrun.TempWorkspacesIn(o.Files, origin, unitrun.Beside(briefPath, "work"))
-}
-
-// RunBrief drives the unit of the brief at briefPath on h, from the step its ledger records, until it hands back or the owner's hold stops it; a thread runs on its scripted provider, or live on its family's gateway when it names no script.
-func RunBrief(store memory.Store, h Host, briefPath string) unitrun.RunState fails unitrun.UnitFailed {
-	match h {
-	case NoUnits:
-		return unitrun.UnitFailed{Reason: "this service runs no units"}
-	case OnHost as o:
-		with context {
-			fs.Files:         o.Files,
-			fs.Writes:        o.Files,
-			exec.Runner:      o.Run,
-			tools.Approver:   tools.AlwaysApprove,
-			tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
-		} {
-			let b = unitrun.ReadBrief(briefPath) catch {
-			case unitrun.BadBrief as e:
-				return unitrun.UnitFailed{Reason: e.Reason}
-			}
-			try unitrun.Drive(store, WorkspacesFor(o, b, briefPath), unitrun.ProcessHands(o.Nets), briefPath, o.Now(), 1000000)
-		}
-	}
 }
 
 // LoginSource is where a login's key comes from: a file the owner names (standard input reaches it through a private file of the CLI), or OpenCode's own credential for the family.

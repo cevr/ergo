@@ -84,19 +84,28 @@ func Elapsed(c daemonClock, t time.Time) duration { c.Now().Sub(t) }
 func daemonTreeReport(line string) needs os.Ambient | io.Console { io.NewErrors().Eprintln(line) }
 
 // kernelWorkersLine says what came to pass of the daemon's kernel workers
-// and the children the tree's handle supervisor runs now, by their names in
-// the tree.
-func kernelWorkersLine(tree daemon.DaemonTree, what string) string {
-	let mut names = []string{}
-	match tree.Sup.Handles.HandleSupRef.Get() {
+// and what the tree's handle supervisor runs now.
+func kernelWorkersLine(tree daemon.DaemonTree, what string) string { "kernel: \(what); \(kernelWorkersRun(tree))" }
+
+// kernelWorkersRun names the tree's handle supervisor and the children it
+// runs now, by their names in the tree.
+func kernelWorkersRun(tree daemon.DaemonTree) string {
+	let runs = match tree.Sup.Handles.HandleSupRef.Get() {
 	case option.Some[actor.DynamicSupervisor] as sup:
-		for _, id in actor.Children(sup.Value) {
-			names = names.Append(actor.ChildName(id))
-		}
+		kernelChildren(sup.Value)
 	case option.None:
+		"nothing"
 	}
-	let runs = if names.Len() == 0 { "nothing" } else { strings.Join(names, " ") }
-	"kernel: \(what); \(actor.ChildName(tree.Sup.HandleSupID)) runs \(runs)"
+	"\(actor.ChildName(tree.Sup.HandleSupID)) runs \(runs)"
+}
+
+// kernelChildren names the children hsup runs now, or says "nothing".
+func kernelChildren(hsup actor.DynamicSupervisor) string {
+	let mut names = []string{}
+	for _, id in actor.Children(hsup) {
+		names = names.Append(actor.ChildName(id))
+	}
+	if names.Len() == 0 { "nothing" } else { strings.Join(names, " ") }
 }
 
 func probeTerminals(children []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console {
@@ -192,7 +201,9 @@ func serveUntilSignal(d servingDaemon, world daemon.HandoverWorld, ln own net.Li
 		case os.NoDir:
 			""
 		}
-		let on = servedHost{Sessions: exec.NewHost(), Files: fs.NewHost(), Clock: time.NewHost(), Sched: sched, Cwd: cwd, Program: if d.Worker == "" { parentDir(exe) + "/atlas-kernel" } else { d.Worker }, Tree: d.Tree, Report: io.NewErrors()}
+		let report = io.NewErrors()
+		let tree = d.Tree
+		let on = servedHost{Sessions: exec.NewHost(), Files: fs.NewHost(), Clock: time.NewHost(), Sched: sched, Cwd: cwd, Program: if d.Worker == "" { parentDir(exe) + "/atlas-kernel" } else { d.Worker }, Say: func(line string) { report.Eprintln(line) }, Runs: func() string { kernelWorkersRun(tree) }}
 		let served = servedKernel{Cells: cells, Port: daemon.NewServedKernelPort(cells, func(session string) daemon.ServedEngine { servedEngine(cells, on, session) })}
 		scope.OnExit() {
 			served.Port.Close()
@@ -214,8 +225,8 @@ type servedKernel {
 // servedHost is what every served session's engine is made on: the
 // host's processes, files, clock and scheduler, the working directory its
 // tools read, the worker program (--worker, or the atlas-kernel beside
-// atlas), and the daemon's tree and standard error, on which each worker
-// life that begins is told.
+// atlas), where each worker life that begins, or whose program did not
+// start, is told, and what the workers' supervisor runs now.
 type servedHost {
 	Sessions exec.Host,
 	Files    fs.Host,
@@ -223,13 +234,14 @@ type servedHost {
 	Sched    time.LiveScheduler,
 	Cwd      string,
 	Program  string,
-	Tree     daemon.DaemonTree,
-	Report   io.Errors,
+	Say      func(line string),
+	Runs     func() string,
 }
 
 // servedEngine is the engine of one served session: each worker it starts
-// is the atlas-kernel at on.Program, its life (workerproc.Run) a child of the
-// daemon's handle-kernel-sup through cells; its cells' calls are answered
+// is the atlas-kernel at on.Program, its life (workerproc.Run) a child of
+// cells' supervisor (the daemon's handle-kernel-sup, or the one-shot
+// worker's own); its cells' calls are answered
 // by Atlas's read-only tools on the files under on.Cwd, as kernel-cell's are.
 func servedEngine(cells daemon.ServedCells, on servedHost, session string) daemon.ServedEngine {
 	let sessions = on.Sessions
@@ -238,14 +250,18 @@ func servedEngine(cells daemon.ServedCells, on servedHost, session string) daemo
 	let cwd = on.Cwd
 	let sched = on.Sched
 	let program = on.Program
-	let tree = on.Tree
-	let report = on.Report
+	let say = on.Say
+	let runs = on.Runs
 	let calls = tools.NewToolCallHost(files, files, sessions, tools.AlwaysDeny{Reason: "a served cell approves no write"}, tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}, tools.DefaultToolContext(cwd, adapter.ModeAsk, adapter.CapabilitiesFor(adapter.CodexDirect, false)), tools.NewToolState(handle.ThreadID(session), subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 0))
 	let workers = cells.WorkersFor(func() daemon.ServedWorker {
 		let link = workerproc.To(program, "")
 		daemon.ServedWorker{Link: link, Live: func() string {
-			report.Eprintln(kernelWorkersLine(tree, "a worker life began"))
-			kernelLifeRun(link, sessions)
+			say("kernel: a worker life began; \(runs())")
+			let why = kernelLifeRun(link, sessions)
+			if why != "" {
+				say("kernel: a worker did not start: \(why)")
+			}
+			why
 		}}
 	})
 	let cellWire = kernelhost.NewWire()

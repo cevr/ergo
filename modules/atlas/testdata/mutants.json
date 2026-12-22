@@ -8390,6 +8390,17 @@
       "killers": [
         "modules/atlas/unitrun:law:AScriptedReplyQuotesItsOwnCallsResults"
       ]
+    },
+    {
+      "name": "atlas-unitrun-work-once-binds-a-port-itself",
+      "origin": "ATLAS-THE-ONE-SHOT-WORKER-RUNS-ITS-CELLS-ON-A-PORT-THE-BINARY-BINDS",
+      "file": "modules/atlas/unitrun/host/work.ergo",
+      "from": "\ttry WorkPass(store, h, stopping, func(_ Saw) {})\n",
+      "to": "\twith context { tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})} } {\n\t\ttry WorkPass(store, h, stopping, func(_ Saw) {})\n\t}\n",
+      "rule": "WorkOnce runs its cells on the tools.KernelPort its caller binds, never on one it chooses (cases/one-shot-cell-runs-in-a-worker: the mark only the worker process holds).",
+      "killers": [
+        "examples/atlas:case:one-shot-cell-runs-in-a-worker"
+      ]
     }
   ]
 }
