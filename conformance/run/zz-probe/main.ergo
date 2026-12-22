@@ -1,0 +1,276 @@
+import io
+import os
+import scope
+import sync
+import task
+import testing
+import time
+
+// releasedOdd is the failure a released task ends with.
+type releasedOdd { N int }
+
+// say appends s to log.
+func say(log sync.Ref[string], s string) { log.Update(func(v string) string { v + s }) }
+
+// exitText is how a task ended: its value, or its defect and how many
+// defects its end holds.
+func exitText[E](e task.Exit[int, E]) string {
+	match e {
+	case task.Done[int] as d:
+		"done \(d.Value)"
+	case task.Defected as d:
+		"\(d.Defect.DefectCount()) \(d.Reason)"
+	case _:
+		"other"
+	}
+}
+
+// start gives its caller a task that ends as child says: by its value, by
+// its typed failure, by a defect, or by whoever stops it in its sleep.
+func start(child string, log sync.Ref[string]) task.Task[int, releasedOdd] needs time.Scheduler {
+	let xs = []int{1}
+	let t = task.Go(func() int fails releasedOdd needs time.Scheduler defects {
+		scope.OnExit() { say(log, "task ended, ") }
+		match child {
+		case "done":
+			1
+		case "failure":
+			fail releasedOdd{N: 3}
+		case "defect":
+			xs[xs.Len()]
+		case _:
+			time.Scheduler.Sleep(50ns)
+			2
+		}
+	})
+	time.Scheduler.Sleep(1ns)
+	return t
+}
+
+// settle sleeps past the end of a task that ends by itself, then ends the
+// block as end says.
+func settle(end string) int needs time.Scheduler defects {
+	let xs = []int{1}
+	time.Scheduler.Sleep(5ns)
+	match end {
+	case "defect":
+		xs[xs.Len()+1]
+	case "stop":
+		time.Scheduler.Sleep(40ns)
+		8
+	case _:
+		7
+	}
+}
+
+// lend borrows t: its caller still owns it.
+func lend(t task.Task[int, releasedOdd]) int {
+	let _ = t
+	0
+}
+
+// take owns t, and releases it at its own end.
+func take(t own task.Task[int, releasedOdd], log sync.Ref[string]) int needs time.Scheduler defects {
+	time.Scheduler.Sleep(5ns)
+	say(log, "taken, ")
+	0
+}
+
+// watch moves t into the task it gives its caller.
+func watch(t own task.Task[int, releasedOdd], log sync.Ref[string]) task.Task[int, releasedOdd] needs time.Scheduler {
+	return task.Go(func() int fails releasedOdd needs time.Scheduler defects {
+		time.Scheduler.Sleep(3ns)
+		say(log, "watched, ")
+		exitText(task.ExitOf(t)).Len()
+	})
+}
+
+// kept lets its task go at the end of its scope.
+func kept(child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	let _t = start(child, log)
+	if end == "return" {
+		return 6
+	}
+	settle(end)
+}
+
+// lent lends its task to a call, then lets it go.
+func lent(child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	let t = start(child, log)
+	let _ = lend(t)
+	if end == "return" {
+		return 6
+	}
+	settle(end)
+}
+
+// renamed hands its task to a second name, which lets it go.
+func renamed(child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	let t = start(child, log)
+	let _u = t
+	if end == "return" {
+		return 6
+	}
+	settle(end)
+}
+
+// read reads its task's exit, which consumes it.
+func read(child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	let t = start(child, log)
+	say(log, exitText(task.ExitOf(t)) + ", ")
+	if end == "return" {
+		return 6
+	}
+	settle(end)
+}
+
+// given hands its task to a call that owns it.
+func given(child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	let t = start(child, log)
+	let _ = take(t, log)
+	if end == "return" {
+		return 6
+	}
+	settle(end)
+}
+
+// givenOnce hands its task on in one branch, which it takes unless child is
+// "done" or "defect", and lets it go in the other.
+func givenOnce(child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	let t = start(child, log)
+	if child == "failure" || child == "runs" {
+		let _ = take(t, log)
+	}
+	if end == "return" {
+		return 6
+	}
+	settle(end)
+}
+
+// captured hands its task to another task's block.
+func captured(child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	let t = start(child, log)
+	let _w = watch(t, log)
+	time.Scheduler.Sleep(1ns)
+	if end == "return" {
+		return 6
+	}
+	settle(end)
+}
+
+// operand hands its task on in a call whose earlier operand ends the block
+// when end is "defect" or "stop", with the task still its own.
+func operand(child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	let t = start(child, log)
+	let _ = settle(end) + take(t, log)
+	if end == "return" {
+		return 6
+	}
+	settle(end)
+}
+
+// looped starts its task in a loop's block, whose end lets it go.
+func looped(child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	for i in 0..2 {
+		let _t = start(child, log)
+		scope.OnExit() { say(log, "action \(i), ") }
+		time.Scheduler.Sleep(2ns)
+	}
+	say(log, "looped, ")
+	if end == "return" {
+		return 6
+	}
+	settle(end)
+}
+
+// acting registers an exit action that raises a defect after its task,
+// so the block raises two when child is "defect".
+func acting(child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	let xs = []int{1}
+	let _t = start(child, log)
+	scope.OnExit() { say(log, "action \(xs[xs.Len()+2]), ") }
+	if end == "return" {
+		return 6
+	}
+	settle(end)
+}
+
+// deep calls kept n calls down, each in a frame with a release of its own.
+func deep(n int, child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	if n == 0 {
+		return kept(child, end, log)
+	}
+	let _t = start("done", log)
+	deep(n-1, child, end, log)
+}
+
+let hows = []string{"acting", "deep2", "deep3", "kept", "lent", "renamed", "read", "given", "givenOnce", "captured", "operand", "looped"}
+
+let children = []string{"done", "failure", "defect", "runs"}
+
+let ends = []string{"value", "return", "defect", "stop"}
+
+// owner runs the function how names.
+func owner(how string, child string, end string, log sync.Ref[string]) int needs time.Scheduler defects {
+	let v = match how {
+	case "acting":
+		acting(child, end, log)
+	case "deep2":
+		deep(1, child, end, log)
+	case "deep3":
+		deep(2, child, end, log)
+	case "kept":
+		kept(child, end, log)
+	case "lent":
+		lent(child, end, log)
+	case "renamed":
+		renamed(child, end, log)
+	case "read":
+		read(child, end, log)
+	case "given":
+		given(child, end, log)
+	case "givenOnce":
+		givenOnce(child, end, log)
+	case "captured":
+		captured(child, end, log)
+	case "operand":
+		operand(child, end, log)
+	case _:
+		looped(child, end, log)
+	}
+	say(log, "returned, ")
+	v
+}
+
+// released is what ran while a task ran owner, then how that task ended;
+// for end "stop" another task stops it in its sleep, and the end is that
+// task's.
+func released(how string, child string, end string) string {
+	let clock = testing.NewVirtualClock(0)
+	let log = sync.NewRef("")
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let t = task.Go(func() int needs time.Scheduler defects {
+			if end != "stop" {
+				return owner(how, child, end, log)
+			}
+			let o = task.Go(func() int needs time.Scheduler defects { owner(how, child, end, log) })
+			time.Scheduler.Sleep(20ns)
+			o.Stop()
+			9
+		})
+		let text = exitText(task.ExitOf(t))
+		"\(log.Get())\(text)"
+	}
+}
+
+func main() needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+	for h in hows {
+		for c in children {
+			for e in ends {
+				io.Stdout.Println("\(h)/\(c)/\(e): \(released(h, c, e))")
+			}
+		}
+	}
+	}
+}

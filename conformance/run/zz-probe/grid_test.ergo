@@ -1,0 +1,35 @@
+type shown { Text string }
+
+func show(h string) fails shown {
+	let mut out = ""
+	for c in children {
+		for e in ends {
+			out = out + "\(h)/\(c)/\(e): \(released(h, c, e))\n"
+		}
+	}
+	fail shown{Text: out}
+}
+
+test GridActing { try show("acting") }
+
+test GridDeep2 { try show("deep2") }
+
+test GridDeep3 { try show("deep3") }
+
+test GridKept { try show("kept") }
+
+test GridLent { try show("lent") }
+
+test GridRenamed { try show("renamed") }
+
+test GridRead { try show("read") }
+
+test GridGiven { try show("given") }
+
+test GridGivenOnce { try show("givenOnce") }
+
+test GridCaptured { try show("captured") }
+
+test GridOperand { try show("operand") }
+
+test GridLooped { try show("looped") }
