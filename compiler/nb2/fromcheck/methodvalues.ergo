@@ -434,7 +434,7 @@ func methodvaluesCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], fun dense.I
 // and b, one program takes method values of a record, a defined int, a
 // generic record and an operation type's value, bound by a let, passed,
 // stored in a record and in a slice, never called and called twice, with
-// failures, a mut parameter and a needs row, writes the receiver after
+// failures, a mut parameter and a capability, writes the receiver after
 // the take, and counts how often the receiver's own expression runs. The
 // interpreter gives the model's text, and there is one wrapper for each
 // receiver type and function. Kills fromcheck-mval-receiver-is-zero,
