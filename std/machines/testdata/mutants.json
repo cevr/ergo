@@ -22,7 +22,8 @@
       "to": "\" has in \"",
       "rule": "notPositiveBody raises the defect text Go's MachineTimerNotPositiveAt panics with.",
       "killers": [
-        "std/machines:law:NotPositiveAgreesWithGo"
+        "std/machines:law:NotPositiveAgreesWithGo",
+        "std/machines:law:AgreesWithRecordedGo"
       ]
     },
     {
