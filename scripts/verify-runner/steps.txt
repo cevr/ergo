@@ -35,12 +35,16 @@ background 5400 32G sh scripts/linked/background.sh
 # CLI-TEST-RACE: the killer of the mutant cmd-fresh-stores-unlocked (cmd/ergo/testdata/mutants.json) kills only
 # under the race detector; this step is its runner, when cmd/ergo changed.
 @when cmd/ergo cli-fresh-stores-race 1800 8G make -C cmd/ergo race-fresh-stores
-nativert-freestanding 1800 8G make -C compiler/nativert test-freestanding
+# test-free names every freestanding rule (and ergo_slots_test); test-map and test-ref share two of them, so one step
+# runs all three and make runs each rule once.
+nativert-freestanding 1800 8G make -C compiler/nativert test-free test-map test-ref
 nativert-std 1800 8G make -C compiler/nativert test-std
-nativert-hosted 1800 8G make -C compiler/nativert test-hosted test-map test-ref test-std-compile test-sched test-sched-free test-io test-io-free test-actor test-actor-free test-host test-fs-flags
+nativert-hosted 1800 8G make -C compiler/nativert test-hosted test-std-compile test-sched test-io test-actor test-host test-fs-flags
 nativert-sanitizers 1800 8G make -C compiler/nativert test-asan test-sched-asan test-sched-tsan test-io-asan test-io-tsan test-exec-running
-nativert-actor-sanitizers 1800 8G make -C compiler/nativert test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-host-clock-tsan
+nativert-actor-sanitizers 1800 8G make -C compiler/nativert test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-host-clock-tsan test-deadline-pop
 nativert-stack 600 8G make -C compiler/nativert test-stack
-nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-free test-scope-asan test-scope-tsan
-nativert-heap 1800 8G make -C compiler/nativert test-heap-free test-heap-tsan test-heap-check
+nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-asan test-scope-tsan
+nativert-heap 1800 8G make -C compiler/nativert test-heap-tsan test-heap-check
 site-snippets-test 1800 8G bin/ergo test ./site/snippets
+# The audit of this list: a new compiler/nativert test rule or Go test package that no step runs is red here.
+runner-coverage 300 8G sh scripts/verify-runner/self_test_coverage.sh
