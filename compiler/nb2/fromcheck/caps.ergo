@@ -1481,13 +1481,26 @@ func provide(pb mut Pb, fb mut Fb, c capRef, prov int) int fails Refused {
 // handle has no functions of its own named after the capability's
 // operations (fs.HostRoot's ReadFile is its row's rootReadFile, a c row's
 // is a runtime symbol), so each operation is the handle row's function or a
-// wrapper over its runtime symbol.
+// wrapper over its runtime symbol. A handle whose type has an Ergo row
+// (rand.Stream is rand's stream) has no row per operation: each is a
+// wrapper over that type's own function (capHandleSlotErgo). An unexported
+// operation nothing implements (the marker runtimeOnly) is a slot no
+// program calls (capHandleSlotTrap).
 func capHandleSlotProvide(pb mut Pb, fb mut Fb, c capRef, prov int, ct int) int fails Refused {
 	let pt = fb.locals[prov]
 	let ops = try capOps(pb, c)
+	let hd = try handlesDeclOf(pb, pt)
 	let mut fs = []int{}
 	for k, op in ops {
-		let r = try capHandleSlotOp(pb, fb, pt, c, op, ct, k)
+		let r = if pb.rows.Get(hd.target+"."+op.Name) != option.None {
+			try capHandleSlotOp(pb, fb, pt, c, op, ct, k)
+		} else if capHandleSlotIsMarker(pb, hd, op.Name) {
+			try capHandleSlotTrap(pb, fb, hd, pt, op.Name, ct, k)
+		} else if hd.ergoAt >= 0 {
+			try capHandleSlotErgo(pb, fb, hd, pt, op.Name, pb.tab.Types[ct].Fields[k].T)
+		} else {
+			try capHandleSlotOp(pb, fb, pt, c, op, ct, k)
+		}
 		let f = newLocal(fb, pb.tab.Types[ct].Fields[k].T)
 		emit(fb, ins(mir.OFuncRef, f, r, -1, -1))
 		fs = fs.Append(f)
@@ -1526,6 +1539,122 @@ func capHandleSlotOp(pb mut Pb, fb mut Fb, pt int, c capRef, op capOp, ct int, k
 		return try slotRef(pb, "cap:"+c.key+"\t"+op.Name, at, fi)
 	}
 	try capHandleSlotNative(pb, fb, hd, pt, row, ft)
+}
+
+// capHandleSlotIsMarker is whether op, an operation of the handle hd that no
+// row holds, is unexported and no function of hd's Ergo row type either:
+// what an extern type declares so that no other package implements it
+// (runtimeOnly).
+func capHandleSlotIsMarker(pb mut Pb, hd handleDecl, op string) bool {
+	if op == "" || op[0] < 'a' || op[0] > 'z' {
+		return false
+	}
+	if hd.ergoAt < 0 {
+		return true
+	}
+	let (_, _, _, _) = ergoMethodOf(pb, hd, op) catch {
+	case Refused:
+		return true
+	}
+	false
+}
+
+// capHandleSlotTrap is the slot k of the capability type ct for the marker
+// op of the handle hd. A call of it is refused by name as the program is
+// lowered, before this provider (called) or after it (unheld), as an
+// operation of no row is everywhere else; the slot's function is a defect
+// of the same text, so a call the lowering did not see ends there.
+func capHandleSlotTrap(pb mut Pb, fb mut Fb, hd handleDecl, pt int, op string, ct int, k int) int fails Refused {
+	let why = "extern: no native.externs row for \(hd.target).\(op)"
+	let slot = pb.tab.Types[ct].Key + "\t" + op
+	if pb.called.Get(slot) != option.None {
+		return refuse(why)
+	}
+	pb.unheld = pb.unheld.Put(slot, why)
+	let ft = pb.tab.Types[ct].Fields[k].T
+	let key = "nb2.captrap." + hd.target + "." + op + "[" + pb.tab.Types[pt].Key + "|" + pb.tab.Types[ft].Key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let mut af = try capHandleSlotFrame(pb, fb, hd, pt, ft)
+	emit(&af, ins(mir.ODefect, -1, strIndex(pb, "nb2: "+why), -1, -1))
+	capHandleSlotAdd(pb, af, key)
+}
+
+// capHandleSlotErgo is the function value for operation op of the handle hd
+// whose type has an Ergo row, at the capability operation's type ft: it
+// reads the body out of the handle's cell, calls the row type's function on
+// it and, when that takes the body mut, writes it back, as a call on the
+// handle does (handleErgoTypeMethod). An operation that fails, or whose
+// types are not its function's, is refused by name.
+func capHandleSlotErgo(pb mut Pb, fb mut Fb, hd handleDecl, pt int, op string, ft int) int fails Refused {
+	let key = "nb2.capergo." + hd.target + "." + op + "[" + pb.tab.Types[pt].Key + "|" + pb.tab.Types[ft].Key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let (at, fname, fi, isMut) = try ergoMethodOf(pb, hd, op)
+	let (ps, result, failset) = try signatureOf(pb, at, fi, try capHandleSlotTypeArgs(pb, pt, at, fi))
+	let fty = pb.tab.Types[ft]
+	let what = "capability: handle operation \(op) of \(pb.tab.Types[pt].Name)"
+	if failset.Len() > 0 || fty.Variants.Len() > 0 {
+		return refuse("\(what) fails, and a slot of an Ergo row type's function that fails is not lowered yet")
+	}
+	if ps.Len() != 1+fty.Params.Len() || !sameLayout(pb, ps[0], pb.tab.Types[pt].Elem) || !sameLayout(pb, result, fty.Elem) {
+		return refuse("\(what) does not match \(pb.paths[at]).\(fname)")
+	}
+	for i in 0..fty.Params.Len() {
+		if !sameLayout(pb, ps[i+1], fty.Params[i]) {
+			return refuse("\(what) argument \(i) does not match \(pb.paths[at]).\(fname)")
+		}
+	}
+	let mut af = try capHandleSlotFrame(pb, fb, hd, pt, ft)
+	let st = newLocal(&af, pb.tab.Types[pt].Elem)
+	emit(&af, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{0}, S: "ergo_ref_get"})
+	let mut xs = []int{st}
+	for i in 0..fty.Params.Len() {
+		xs = xs.Append(i + 1)
+	}
+	xs = xs.Concat(try externRowCapArgs(pb, &af, at, fi, false))
+	let r = try funcRef(pb, at, fi, try capHandleSlotTypeArgs(pb, pt, at, fi))
+	let d = newLocal(&af, fty.Elem)
+	emit(&af, mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: xs})
+	if isMut {
+		emit(&af, mir.Ins{..ins(mir.OExt, unitLocal(&af), -1, -1, -1), Xs: []int{0, st}, S: "ergo_ref_set"})
+	}
+	emit(&af, ins(mir.ORet, -1, if fty.Elem == mir.TUnit { -1 } else { d }, -1, -1))
+	capHandleSlotAdd(pb, af, key)
+}
+
+// capHandleSlotFrame is the empty function of a slot of type ft on the
+// handle type pt: its parameters are the handle, then the operation's.
+func capHandleSlotFrame(pb mut Pb, fb mut Fb, hd handleDecl, pt int, ft int) Fb fails Refused {
+	let fty = pb.tab.Types[ft]
+	let mut af = try newFb(pb, hd.at, 0, []int{}, 1+fty.Params.Len())
+	af.pos = fb.pos
+	af.result = fty.Elem
+	af.failset = fty.Variants
+	let _ = newLocal(&af, pt)
+	for p in fty.Params {
+		let _ = newLocal(&af, p)
+	}
+	af
+}
+
+// capHandleSlotAdd adds the slot function af to the program under key.
+func capHandleSlotAdd(pb mut Pb, af Fb, key string) int {
+	let mut muts = []bool{}
+	for _ in 0..af.params {
+		muts = muts.Append(false)
+	}
+	let fi = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, af.params, af.locals, af.result, af.failset, af.code, af.labels), MutArgs: muts, Pos: af.pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, fi)
+	fi
 }
 
 // capHandleSlotTypeArgs is the type arguments a handle type pt passes to an
@@ -3556,6 +3685,98 @@ let capHandleProviderSrc = "type QueueCap {\n\tLen() int,\n\tCap() int,\n}\n\nex
 // Queue's t row, New's constructor c row, Len's Ergo row boxLen and Cap's
 // c row ergo_queue_cap.
 let capHandleProviderRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Len\tm\tboxLen\ngithub.com/cevr/ergo/runtime/v1.Queue.Cap\tc\tergo_queue_cap\th\tint\n"
+
+// capHandleErgoRows are the rows of capHandleErgoSrc: the type's Ergo row and
+// its constructor's, and none for an operation.
+let capHandleErgoRows = "example.com/ext.Cell\tm\tcell\nexample.com/ext.NewCell\tm\tnewCellBody\n"
+
+// capHandleErgoSrc is a package whose capability Cell is provided by a
+// handle whose type has the Ergo row cell: Next takes the body mut, Add
+// takes an argument and Peek reads it. With called, use also calls the
+// marker runtimeOnly.
+func capHandleErgoSrc(called bool) string {
+	let marker = if called { "\tCell.runtimeOnly()\n" } else { "" }
+	"extern go example.com/ext.Cell type Cell {\n\truntimeOnly(),\n\tNext() int,\n\tAdd(k int) int,\n\tPeek() int,\n}\n\nextern go example.com/ext.NewCell func newCell(n int) Cell\n\ntype cell { n int }\n\nfunc newCellBody(n int) cell { cell{n: n} }\n\nfunc Next(c mut cell) int {\n\tc.n = c.n + 1\n\tc.n\n}\n\nfunc Add(c mut cell, k int) int {\n\tc.n = c.n + k\n\tc.n\n}\n\nfunc Peek(c cell) int { c.n }\n\nfunc use(k int) int needs Cell {\n" + marker + "\tlet a = Cell.Next()\n\tlet b = Cell.Add(k)\n\ta*10000 + b*100 + Cell.Peek()\n}\n\nlet onCell = context { Cell: newCell(4) }\n\nfunc Main(n int) int {\n\twith onCell { use(n) }\n}\n"
+}
+
+// capHandleErgoEach lowers capHandleErgoSrc(called) outside Program (lazy
+// false, as the law runner lowers a law's case), use before Main with
+// useFirst and after it without, and is Main(n)'s value on the interpreter
+// with the message of a call of the marker's own slot, or the refusal.
+func capHandleErgoEach(called bool, useFirst bool, n int) (int, string) {
+	let src = capHandleErgoSrc(called)
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		if !r.Checked {
+			return (-1, "diag: " + r.Diagnostics[0].Message)
+		}
+		capHandleErgoLower(p, useFirst, n) catch {
+		case Refused as rf:
+			(-1, "refused: " + rf.Why)
+		}
+	}
+}
+
+func capHandleErgoLower(p load.Program, useFirst bool, n int) (int, string) fails Refused {
+	let mut pb = NewPb(p, true)
+	SetRows(&pb, try Rows(capHandleErgoRows))
+	let at = try pkgIndex(&pb, "m")
+	let names = if useFirst { []string{"use", "Main"} } else { []string{"Main", "use"} }
+	for name in names {
+		let _ = try Func(&pb, at, try fnNamed(&pb, at, name), []int{})
+	}
+	let main = try Func(&pb, at, try fnNamed(&pb, at, "Main"), []int{})
+	let mut a = try Assemble(&pb)
+	let entry = a.Append(main)
+	let prog = a.Finish(entry)
+	let mut m = interp.New(prog, 100000)
+	let got = interp.Call(&m, entry, []interp.V{interp.IntV(n)})
+	for i, f in prog.Funcs {
+		if strings.HasPrefix(f.Name, "nb2.captrap.") {
+			let trap = interp.Call(&m, i, []interp.V{interp.IntV(0)})
+			return (got.V.N, if trap.Kind == interp.RDefect { trap.Msg } else { "the trap returned" })
+		}
+	}
+	(got.V.N, "no trap")
+}
+
+// AHandleOfAnErgoRowTypeProvidesItsCapability: a handle whose type has an
+// Ergo row provides the capability of its own operations: each is its row
+// type's function on the handle's state (Next and Add move it, Peek reads
+// it), in Program and as the law runner lowers a case. The marker
+// runtimeOnly, which no row holds, is no obstacle while nothing calls it;
+// a call of it is refused by name, whether it is lowered before or after
+// the provider, and its slot, reached by a call the lowering did not see,
+// is a defect of the same text and never an answer.
+//
+// Kills mutants 'fromcheck-cap-handle-marker-needs-a-row',
+// 'fromcheck-cap-handle-called-marker-lowers' and
+// 'fromcheck-cap-handle-ergo-state-dropped'.
+law AHandleOfAnErgoRowTypeProvidesItsCapability(k uint8, useFirst bool) {
+	let n = int(k % 50)
+	let want = 50000 + (n+5)*101
+	let why = "extern: no native.externs row for example.com/ext.Cell.runtimeOnly"
+	let rows = Rows(capHandleErgoRows) catch {
+	case Refused:
+		return false
+	}
+	let (v, err) = capHandleRun(capHandleErgoSrc(false), rows, n)
+	assert err == ""
+	assert v == want
+	let (each, trap) = capHandleErgoEach(false, useFirst, n)
+	assert trap == "nb2: "+why
+	assert each == want
+	let (_, called) = capHandleRun(capHandleErgoSrc(true), rows, n)
+	assert called == "refused: "+why
+	let (_, calledEach) = capHandleErgoEach(true, useFirst, n)
+	assert calledEach == "refused: "+why
+	true
+}
 
 // capHandleClosureSrc is the Serve shape rpc.callAgrees lowers: Serve[R]
 // has row R | Tick and binds Streaming inside, its handler parameter has
