@@ -1935,7 +1935,7 @@ static bool run_park_exit(XRun *r) {
         uint32_t slept = ergo_sleep(tick).status;
         /* Before the next look: a stopped wait gives no status, though the
            program may have ended meanwhile. */
-        if (ergo_fiber_stopping != NULL && ergo_fiber_stopping()) {
+        if (ergo_fiber_stopping != NULL && ergo_fiber_stopping() && ergo_exec_running_exited(r) == 0) {
             if (ergo_unwind_stop != NULL) {
                 ergo_unwind_stop(); /* returns when no boundary is open */
             }
