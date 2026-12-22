@@ -14,11 +14,14 @@ set -u
 LC_ALL=C
 export LC_ALL
 here=$(cd "$(dirname "$0")" && pwd)
+# The deadline only stops a hung player, which then reads "the player exited 124" under its script's line.
+deadline=
+command -v timeout > /dev/null && deadline="timeout 60"
 
 play() {
 	while read -r script; do
 		echo "== $script"
-		out=$("$1" --script "$script" "$2" < /dev/null) || echo "the player exited $?"
+		out=$($deadline "$1" --script "$script" "$2" < /dev/null) || { echo "the player exited $?"; return; }
 		printf '%s\n' "$out" | sort -s -k2,2n
 	done < "$here/scripts"
 }

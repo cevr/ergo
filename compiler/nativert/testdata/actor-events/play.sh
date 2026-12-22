@@ -14,20 +14,23 @@ set -u
 LC_ALL=C
 export LC_ALL
 here=$(cd "$(dirname "$0")" && pwd)
+# The deadline only stops a hung player, which then reads "the player exited 124" under its script's line.
+deadline=
+command -v timeout > /dev/null && deadline="timeout 60"
 
 play() {
 	while read -r mode script; do
 		echo "== $mode $script"
 		case $mode in
 		script)
-			out=$("$1" --script "$script" "$2" < /dev/null) || echo "the player exited $?"
+			out=$($deadline "$1" --script "$script" "$2" < /dev/null) || { echo "the player exited $?"; return; }
 			printf '%s\n' "$out" | grep '^d ' | sort -s -k2,2n -k3,3n
 			printf '%s\n' "$out" | grep -v -e '^d ' -e '^$' | sort
 			;;
 		play2)
 			# The script's integers are the player's arguments.
 			# shellcheck disable=SC2086
-			"$1" --play2 "$2" $script < /dev/null || echo "the player exited $?"
+			$deadline "$1" --play2 "$2" $script < /dev/null || { echo "the player exited $?"; return; }
 			;;
 		*) echo "a malformed line" ;;
 		esac
