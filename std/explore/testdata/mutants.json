@@ -339,7 +339,7 @@
       "from": "\t\tst.States = st.States + 1\n\t\tif try target(ctx, s) {",
       "to": "\t\tst.States = st.States + 1\n\t\tif false {",
       "rule": "A search checks its starts: a start that is a target is a run of length 0.",
-      "killers": ["std/explore:law:AlwaysAgreesWithReference"]
+      "killers": ["std/explore:law:SearchWithAgreesAndStopsAtFirstFailure"]
     },
     {
       "name": "mc-searchwith-continues-after-failure",

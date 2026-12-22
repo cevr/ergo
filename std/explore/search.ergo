@@ -613,6 +613,9 @@ law SearchWithAgreesAndStopsAtFirstFailure(seed uint64, budgetRaw uint8, failRaw
 	if !withRes.searchWithResultEqual(pureRes) || okCtx.Calls == 0 {
 		return false
 	}
+	if goal == 0 && (withRes.Found != 0 || withRes.Stats.States != 1 || RunTo(withRes, 0).Signals.Len() != 0) {
+		return false
+	}
 	let k = int(failRaw)%okCtx.Calls + 1
 	let mut failCtx = searchWithCtx{Calls: 0, FailAt: k}
 	let _ = SearchWith(starts, sigs, &failCtx, func(c mut searchWithCtx, s int, e int) option.Option[int] fails searchWithFail {
