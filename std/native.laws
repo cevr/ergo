@@ -566,8 +566,10 @@ github.com/cevr/ergo/runtime/v1.UITraceStep	ui.CountsAreTheStep	ergo_ui_trace_st
 github.com/cevr/ergo/runtime/v1/net.NetConfineUnix	net.ConfineUnixAgreesWithGo
 github.com/cevr/ergo/runtime/v1/profile.ProfileRegionsPath	profile.RegionsPathAndWriteAgreeWithGo
 github.com/cevr/ergo/runtime/v1/profile.ProfileWriteRegions	profile.RegionsPathAndWriteAgreeWithGo
-github.com/cevr/ergo/runtime/v1/profile.ProfileRead	profile.CountsAreMonotonic
-github.com/cevr/ergo/runtime/v1/profile.ProfileSample	profile.NoProgramIsAFailure
+github.com/cevr/ergo/runtime/v1/profile.ProfileRead	profile.HostBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1/profile.ProfileSample	profile.HostBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1/profile.ProfileHostRead	profile.HostBodiesAgreeWithGo	ergo_profile_host_read
+github.com/cevr/ergo/runtime/v1/profile.ProfileHostSample	profile.HostBodiesAgreeWithGo	ergo_profile_sample
 github.com/cevr/ergo/runtime/v1.NewOp	testing.ScriptRecordsEachCall	ergo_script_new_op
 github.com/cevr/ergo/runtime/v1.Op.Answer	testing.ScriptAnswersByTheLastAnswer	ergo_script_answer
 github.com/cevr/ergo/runtime/v1.Op.Calls	testing.ScriptRecordsEachCall	ergo_script_calls

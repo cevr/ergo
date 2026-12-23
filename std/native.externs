@@ -606,8 +606,10 @@ github.com/cevr/ergo/runtime/v1.UITraceStep	c	ergo_ui_trace_step	string
 github.com/cevr/ergo/runtime/v1/net.NetConfineUnix	net	confineUnixBody
 github.com/cevr/ergo/runtime/v1/profile.ProfileRegionsPath	profile	regionsPathBody
 github.com/cevr/ergo/runtime/v1/profile.ProfileWriteRegions	profile	writeRegionsBody
-github.com/cevr/ergo/runtime/v1/profile.ProfileRead	m		status:ok/Off/NoCounter
-github.com/cevr/ergo/runtime/v1/profile.ProfileSample	m	string,[]string,string,string	status:ok/NoCounter/NotOnThisOs/Failed
+github.com/cevr/ergo/runtime/v1/profile.ProfileRead	profile	readBody
+github.com/cevr/ergo/runtime/v1/profile.ProfileSample	profile	sampleBody
+github.com/cevr/ergo/runtime/v1/profile.ProfileHostRead	c	ergo_profile_host_read		int,uint64,uint64,string,string
+github.com/cevr/ergo/runtime/v1/profile.ProfileHostSample	c	ergo_profile_sample	string	int,int,uint64,uint64,uint64,uint64,string,string,string,string,string,string
 github.com/cevr/ergo/runtime/v1.Op	t	scriptop
 github.com/cevr/ergo/runtime/v1.NewOp	c	ergo_script_new_op	desc,string,string	h
 github.com/cevr/ergo/runtime/v1.Op.Answer	c	ergo_script_answer	h,F	
