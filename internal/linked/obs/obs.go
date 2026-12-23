@@ -13699,17 +13699,17 @@ func (c exec__Command) WithEnvFrom(env map[string]string) exec__Command {
 //line obs.go:1735
 
 func (h exec__Host) runConfined(env *ergo__Env, c exec__Command) (ergoexec.ExecResult, error) {
-	/*line std/exec/confined.ergo:193:1*/ env.task.Check()
-	/*line std/exec/confined.ergo:194:15*/ v, err := ergoexec.ExecConfine(h.root, c.Dir, c.Args)
-	/*line std/exec/confined.ergo:194:15*/ if err != nil {
-		/*line std/exec/confined.ergo:194:15*/ return ergoexec.ExecResult{}, err
+	/*line std/exec/confined.ergo:221:1*/ env.task.Check()
+	/*line std/exec/confined.ergo:222:15*/ v, err := ergoexec.ExecConfine(h.root, c.Dir, c.Args)
+	/*line std/exec/confined.ergo:222:15*/ if err != nil {
+		/*line std/exec/confined.ergo:222:15*/ return ergoexec.ExecResult{}, err
 	}
-	/*line std/exec/confined.ergo:194:1*/ dir := v
-	/*line std/exec/confined.ergo:195:5*/ v_1, err_1 := ergoexec.ExecRunIn(env.task, h.root, c.Name, c.Args, exec__testEnv(h.root, c.Env), dir, c.Stdin, c.Grace)
-	/*line std/exec/confined.ergo:195:5*/ if err_1 != nil {
-		/*line std/exec/confined.ergo:195:5*/ return ergoexec.ExecResult{}, err_1
+	/*line std/exec/confined.ergo:222:1*/ dir := v
+	/*line std/exec/confined.ergo:223:5*/ v_1, err_1 := ergoexec.ExecRunIn(env.task, h.root, c.Name, c.Args, exec__testEnv(h.root, c.Env), dir, c.Stdin, c.Grace)
+	/*line std/exec/confined.ergo:223:5*/ if err_1 != nil {
+		/*line std/exec/confined.ergo:223:5*/ return ergoexec.ExecResult{}, err_1
 	}
-	/*line std/exec/confined.ergo:195:1*/ return v_1, nil
+	/*line std/exec/confined.ergo:223:1*/ return v_1, nil
 }
 
 //line obs.go:1737
@@ -13742,27 +13742,27 @@ func (_p exec__Host) hostRun(env *ergo__Env, name string, args []string, env_1 m
 //line obs.go:1739
 
 func (h exec__Host) startConfined(env *ergo__Env, c exec__Command, s exec__Streams) (*ergoexec.Running, error) {
-	/*line std/exec/confined.ergo:204:1*/ env.task.Check()
-	/*line std/exec/confined.ergo:205:15*/ v, err := ergoexec.ExecConfine(h.root, c.Dir, c.Args)
-	/*line std/exec/confined.ergo:205:15*/ if err != nil {
-		/*line std/exec/confined.ergo:205:15*/ return nil, err
+	/*line std/exec/confined.ergo:232:1*/ env.task.Check()
+	/*line std/exec/confined.ergo:233:15*/ v, err := ergoexec.ExecConfine(h.root, c.Dir, c.Args)
+	/*line std/exec/confined.ergo:233:15*/ if err != nil {
+		/*line std/exec/confined.ergo:233:15*/ return nil, err
 	}
-	/*line std/exec/confined.ergo:205:1*/ dir := v
-	/*line std/exec/confined.ergo:206:15*/ v_1, err_1 := ergoexec.ExecConfineSink(h.root, exec__sinkPath(s.Stdout))
-	/*line std/exec/confined.ergo:206:15*/ if err_1 != nil {
-		/*line std/exec/confined.ergo:206:15*/ return nil, err_1
+	/*line std/exec/confined.ergo:233:1*/ dir := v
+	/*line std/exec/confined.ergo:234:15*/ v_1, err_1 := ergoexec.ExecConfineSink(h.root, exec__sinkPath(s.Stdout))
+	/*line std/exec/confined.ergo:234:15*/ if err_1 != nil {
+		/*line std/exec/confined.ergo:234:15*/ return nil, err_1
 	}
-	/*line std/exec/confined.ergo:206:1*/ out := v_1
-	/*line std/exec/confined.ergo:207:16*/ v_2, err_2 := ergoexec.ExecConfineSink(h.root, exec__sinkPath(s.Stderr))
-	/*line std/exec/confined.ergo:207:16*/ if err_2 != nil {
-		/*line std/exec/confined.ergo:207:16*/ return nil, err_2
+	/*line std/exec/confined.ergo:234:1*/ out := v_1
+	/*line std/exec/confined.ergo:235:16*/ v_2, err_2 := ergoexec.ExecConfineSink(h.root, exec__sinkPath(s.Stderr))
+	/*line std/exec/confined.ergo:235:16*/ if err_2 != nil {
+		/*line std/exec/confined.ergo:235:16*/ return nil, err_2
 	}
-	/*line std/exec/confined.ergo:207:1*/ errs := v_2
-	/*line std/exec/confined.ergo:208:5*/ v_3, err_3 := ergoexec.ExecStartIn(env.task, h.root, c.Name, c.Args, exec__testEnv(h.root, c.Env), dir, c.Stdin, c.Grace, exec__sinkKind(s.Stdout), out, exec__sinkAppends(s.Stdout), exec__sinkKind(s.Stderr), errs, exec__sinkAppends(s.Stderr))
-	/*line std/exec/confined.ergo:208:5*/ if err_3 != nil {
-		/*line std/exec/confined.ergo:208:5*/ return nil, err_3
+	/*line std/exec/confined.ergo:235:1*/ errs := v_2
+	/*line std/exec/confined.ergo:236:5*/ v_3, err_3 := ergoexec.ExecStartIn(env.task, h.root, c.Name, c.Args, exec__testEnv(h.root, c.Env), dir, c.Stdin, c.Grace, exec__sinkKind(s.Stdout), out, exec__sinkAppends(s.Stdout), exec__sinkKind(s.Stderr), errs, exec__sinkAppends(s.Stderr))
+	/*line std/exec/confined.ergo:236:5*/ if err_3 != nil {
+		/*line std/exec/confined.ergo:236:5*/ return nil, err_3
 	}
-	/*line std/exec/confined.ergo:208:1*/ return v_3, nil
+	/*line std/exec/confined.ergo:236:1*/ return v_3, nil
 }
 
 //line obs.go:1741
@@ -13818,14 +13818,14 @@ func exec__sinkAppends(s exec__Sink) bool {
 //line obs.go:1747
 
 func exec__testEnv(root string, env map[string]string) map[string]string {
-	/*line std/exec/confined.ergo:181:1*/ out := map[string]string{}
-	/*line std/exec/confined.ergo:182:1*/ for k, v := range env {
-		/*line std/exec/confined.ergo:183:2*/ out[k] = v
+	/*line std/exec/confined.ergo:209:1*/ out := map[string]string{}
+	/*line std/exec/confined.ergo:210:1*/ for k, v := range env {
+		/*line std/exec/confined.ergo:211:2*/ out[k] = v
 	}
-	/*line std/exec/confined.ergo:185:1*/ out["HOME"] = root
-	/*line std/exec/confined.ergo:186:1*/ out["TMPDIR"] = root
-	/*line std/exec/confined.ergo:187:1*/ out["GIT_CEILING_DIRECTORIES"] = filepath__Dir(root)
-	/*line std/exec/confined.ergo:188:1*/ return out
+	/*line std/exec/confined.ergo:213:1*/ out["HOME"] = root
+	/*line std/exec/confined.ergo:214:1*/ out["TMPDIR"] = root
+	/*line std/exec/confined.ergo:215:1*/ out["GIT_CEILING_DIRECTORIES"] = filepath__Dir(root)
+	/*line std/exec/confined.ergo:216:1*/ return out
 }
 
 //line obs.go:1749
@@ -23196,7 +23196,7 @@ func ergo__CloneTuple_45(v struct {
 	return c
 }
 
-func ergo__CloneTuple_65(v struct {
+func ergo__CloneTuple_66(v struct {
 	F0 []int
 	F1 int
 }) struct {
@@ -25615,7 +25615,7 @@ func dense__SideSideSetMono_i2764192226(s *dense__Side[compiler_scheck_sstore__D
 
 //line obs.go:6016
 
-func ergo__CloneTuple_256(v struct {
+func ergo__CloneTuple_257(v struct {
 	F0 string
 	F1 string
 	F2 []dense__ID[compiler_scheck_sstore__TKey]
@@ -25653,7 +25653,7 @@ func ergo__CloneSlice_69(v []compiler_scheck_sexpr__eqWork) []compiler_scheck_se
 	return c
 }
 
-func ergo__CloneTuple_199(v struct {
+func ergo__CloneTuple_200(v struct {
 	F0 int
 	F1 []dense__ID[compiler_scheck_sstore__TKey]
 }) struct {
@@ -26118,7 +26118,7 @@ func ergo__compiler_snb2_semit__tabcAbiOfFill(i int, a0 compiler_sobjfmt__Arch) 
 	return v
 }
 
-func ergo__CloneTuple_64(v struct {
+func ergo__CloneTuple_65(v struct {
 	F0 []int
 	F1 bool
 }) struct {
@@ -27057,7 +27057,7 @@ func (h compiler_scheck_sdiag__lendsHeld) lendsEscaping(env *ergo__Env, n dense_
 
 //line obs.go:6449
 
-func ergo__CloneTuple_61(v struct {
+func ergo__CloneTuple_62(v struct {
 	F0 []int
 	F1 []dense__ID[compiler_scheck_sstore__PNode]
 }) struct {
@@ -30343,7 +30343,7 @@ func slices__ContainsMono_i429781723(xs []uint8, x uint8) bool {
 
 //line obs.go:7460
 
-func ergo__CloneTuple_55(v struct {
+func ergo__CloneTuple_56(v struct {
 	F0 []dense__ID[compiler_scheck_sstore__TKey]
 	F1 dense__ID[compiler_scheck_sstore__TKey]
 }) struct {
@@ -35553,18 +35553,18 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "ea64LdstScale", File: "objfmt/elf_arm64.ergo", Line: 800, End: 808},
 	{Name: "Buf.ea64WriteHeader", File: "objfmt/elf_arm64.ergo", Line: 810, End: 829},
 	{Name: "LinkLinuxArm64", File: "objfmt/elf_arm64.ergo", Line: 840, End: 897},
-	{Name: "elfDynSecNames", File: "objfmt/elf_dyn.ergo", Line: 21, End: 21},
-	{Name: "elfDynHash", File: "objfmt/elf_dyn.ergo", Line: 86, End: 97},
-	{Name: "elfDynRelType", File: "objfmt/elf_dyn.ergo", Line: 99, End: 104},
-	{Name: "elfDynSectionIndex", File: "objfmt/elf_dyn.ergo", Line: 108, End: 128},
-	{Name: "elfDynRelocCount", File: "objfmt/elf_dyn.ergo", Line: 133, End: 157},
-	{Name: "elfDynCollectExports", File: "objfmt/elf_dyn.ergo", Line: 161, End: 206},
-	{Name: "linkSet.elfDynLayoutOf", File: "objfmt/elf_dyn.ergo", Line: 208, End: 316},
-	{Name: "elfDynCollectNamed", File: "objfmt/elf_dyn.ergo", Line: 320, End: 364},
-	{Name: "elfDynEntryAddr", File: "objfmt/elf_dyn.ergo", Line: 366, End: 394},
-	{Name: "Buf.elfDynPhdr", File: "objfmt/elf_dyn.ergo", Line: 396, End: 405},
-	{Name: "Buf.elfDynWriteHead", File: "objfmt/elf_dyn.ergo", Line: 407, End: 424},
-	{Name: "elfDynLinkELF64Shared", File: "objfmt/elf_dyn.ergo", Line: 432, End: 678},
+	{Name: "elfDynSecNames", File: "objfmt/elf_dyn.ergo", Line: 22, End: 22},
+	{Name: "elfDynHash", File: "objfmt/elf_dyn.ergo", Line: 87, End: 98},
+	{Name: "elfDynRelType", File: "objfmt/elf_dyn.ergo", Line: 100, End: 105},
+	{Name: "elfDynSectionIndex", File: "objfmt/elf_dyn.ergo", Line: 109, End: 129},
+	{Name: "elfDynRelocCount", File: "objfmt/elf_dyn.ergo", Line: 134, End: 158},
+	{Name: "elfDynCollectExports", File: "objfmt/elf_dyn.ergo", Line: 162, End: 207},
+	{Name: "linkSet.elfDynLayoutOf", File: "objfmt/elf_dyn.ergo", Line: 209, End: 317},
+	{Name: "elfDynCollectNamed", File: "objfmt/elf_dyn.ergo", Line: 321, End: 365},
+	{Name: "elfDynEntryAddr", File: "objfmt/elf_dyn.ergo", Line: 367, End: 395},
+	{Name: "Buf.elfDynPhdr", File: "objfmt/elf_dyn.ergo", Line: 397, End: 406},
+	{Name: "Buf.elfDynWriteHead", File: "objfmt/elf_dyn.ergo", Line: 408, End: 425},
+	{Name: "elfDynLinkELF64Shared", File: "objfmt/elf_dyn.ergo", Line: 433, End: 679},
 	{Name: "EmitFunc", File: "objfmt/emitter.ergo", Line: 306, End: 315},
 	{Name: "FrameShape.NeedsFrame", File: "objfmt/emitter.ergo", Line: 328, End: 330},
 	{Name: "Open", File: "objfmt/emitter.ergo", Line: 334, End: 338},
@@ -99347,130 +99347,129 @@ var ergoCalls = [...]ergoCall{
 	{Func: 8335, Callee: 8344, File: 8294, Line: 895, Column: 2},
 	{Func: 8335, Callee: 8066, File: 8294, Line: 896, Column: 3},
 	{Func: 8335, Callee: 5397, File: 8294, Line: 896, Column: 61},
-	{Func: 8345, Callee: 40, File: 8346, Line: 88, Column: 14},
-	{Func: 8347, Callee: 8318, File: 8346, Line: 135, Column: 14},
-	{Func: 8347, Callee: 253, File: 8346, Line: 137, Column: 15},
-	{Func: 8347, Callee: 2904, File: 8346, Line: 139, Column: 14},
-	{Func: 8347, Callee: 8293, File: 8346, Line: 150, Column: 12},
-	{Func: 8347, Callee: 8293, File: 8346, Line: 152, Column: 12},
-	{Func: 8348, Callee: 8318, File: 8346, Line: 163, Column: 14},
-	{Func: 8348, Callee: 41, File: 8346, Line: 165, Column: 15},
-	{Func: 8348, Callee: 2904, File: 8346, Line: 173, Column: 18},
-	{Func: 8348, Callee: 5237, File: 8346, Line: 190, Column: 13},
-	{Func: 8348, Callee: 8269, File: 8346, Line: 191, Column: 21},
-	{Func: 8348, Callee: 8349, File: 8346, Line: 192, Column: 10},
-	{Func: 8350, Callee: 8204, File: 8346, Line: 209, Column: 17},
-	{Func: 8350, Callee: 8204, File: 8346, Line: 210, Column: 18},
-	{Func: 8350, Callee: 5958, File: 8346, Line: 212, Column: 10},
-	{Func: 8350, Callee: 5958, File: 8346, Line: 213, Column: 11},
-	{Func: 8350, Callee: 8318, File: 8346, Line: 215, Column: 14},
-	{Func: 8350, Callee: 8293, File: 8346, Line: 226, Column: 12},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 228, Column: 13},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 240, Column: 12},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 252, Column: 14},
-	{Func: 8350, Callee: 8204, File: 8346, Line: 257, Column: 20},
-	{Func: 8350, Callee: 8204, File: 8346, Line: 258, Column: 17},
-	{Func: 8350, Callee: 5958, File: 8346, Line: 260, Column: 13},
-	{Func: 8350, Callee: 5958, File: 8346, Line: 261, Column: 10},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 266, Column: 15},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 268, Column: 16},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 270, Column: 16},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 272, Column: 16},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 274, Column: 18},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 278, Column: 16},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 280, Column: 15},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 284, Column: 16},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 286, Column: 16},
-	{Func: 8350, Callee: 8301, File: 8346, Line: 293, Column: 12},
-	{Func: 8351, Callee: 41, File: 8346, Line: 322, Column: 14},
-	{Func: 8351, Callee: 41, File: 8346, Line: 323, Column: 11},
-	{Func: 8351, Callee: 8318, File: 8346, Line: 328, Column: 15},
-	{Func: 8351, Callee: 41, File: 8346, Line: 333, Column: 16},
-	{Func: 8351, Callee: 2904, File: 8346, Line: 341, Column: 19},
-	{Func: 8351, Callee: 5237, File: 8346, Line: 345, Column: 14},
-	{Func: 8351, Callee: 8269, File: 8346, Line: 346, Column: 22},
-	{Func: 8351, Callee: 8349, File: 8346, Line: 347, Column: 11},
-	{Func: 8352, Callee: 8318, File: 8346, Line: 369, Column: 18},
-	{Func: 8352, Callee: 8318, File: 8346, Line: 374, Column: 14},
-	{Func: 8352, Callee: 41, File: 8346, Line: 376, Column: 15},
-	{Func: 8352, Callee: 2904, File: 8346, Line: 384, Column: 18},
-	{Func: 8353, Callee: 8065, File: 8346, Line: 397, Column: 2},
+	{Func: 8345, Callee: 40, File: 8346, Line: 89, Column: 14},
+	{Func: 8347, Callee: 8318, File: 8346, Line: 136, Column: 14},
+	{Func: 8347, Callee: 253, File: 8346, Line: 138, Column: 15},
+	{Func: 8347, Callee: 2904, File: 8346, Line: 140, Column: 14},
+	{Func: 8347, Callee: 8293, File: 8346, Line: 151, Column: 12},
+	{Func: 8347, Callee: 8293, File: 8346, Line: 153, Column: 12},
+	{Func: 8348, Callee: 8318, File: 8346, Line: 164, Column: 14},
+	{Func: 8348, Callee: 41, File: 8346, Line: 166, Column: 15},
+	{Func: 8348, Callee: 2904, File: 8346, Line: 174, Column: 18},
+	{Func: 8348, Callee: 5237, File: 8346, Line: 191, Column: 13},
+	{Func: 8348, Callee: 8269, File: 8346, Line: 192, Column: 21},
+	{Func: 8348, Callee: 8349, File: 8346, Line: 193, Column: 10},
+	{Func: 8350, Callee: 8204, File: 8346, Line: 210, Column: 17},
+	{Func: 8350, Callee: 8204, File: 8346, Line: 211, Column: 18},
+	{Func: 8350, Callee: 5958, File: 8346, Line: 213, Column: 10},
+	{Func: 8350, Callee: 5958, File: 8346, Line: 214, Column: 11},
+	{Func: 8350, Callee: 8318, File: 8346, Line: 216, Column: 14},
+	{Func: 8350, Callee: 8293, File: 8346, Line: 227, Column: 12},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 229, Column: 13},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 241, Column: 12},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 253, Column: 14},
+	{Func: 8350, Callee: 8204, File: 8346, Line: 258, Column: 20},
+	{Func: 8350, Callee: 8204, File: 8346, Line: 259, Column: 17},
+	{Func: 8350, Callee: 5958, File: 8346, Line: 261, Column: 13},
+	{Func: 8350, Callee: 5958, File: 8346, Line: 262, Column: 10},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 267, Column: 15},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 269, Column: 16},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 271, Column: 16},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 273, Column: 16},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 275, Column: 18},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 279, Column: 16},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 281, Column: 15},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 285, Column: 16},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 287, Column: 16},
+	{Func: 8350, Callee: 8301, File: 8346, Line: 294, Column: 12},
+	{Func: 8351, Callee: 41, File: 8346, Line: 323, Column: 14},
+	{Func: 8351, Callee: 41, File: 8346, Line: 324, Column: 11},
+	{Func: 8351, Callee: 8318, File: 8346, Line: 329, Column: 15},
+	{Func: 8351, Callee: 41, File: 8346, Line: 334, Column: 16},
+	{Func: 8351, Callee: 2904, File: 8346, Line: 342, Column: 19},
+	{Func: 8351, Callee: 5237, File: 8346, Line: 346, Column: 14},
+	{Func: 8351, Callee: 8269, File: 8346, Line: 347, Column: 22},
+	{Func: 8351, Callee: 8349, File: 8346, Line: 348, Column: 11},
+	{Func: 8352, Callee: 8318, File: 8346, Line: 370, Column: 18},
+	{Func: 8352, Callee: 8318, File: 8346, Line: 375, Column: 14},
+	{Func: 8352, Callee: 41, File: 8346, Line: 377, Column: 15},
+	{Func: 8352, Callee: 2904, File: 8346, Line: 385, Column: 18},
 	{Func: 8353, Callee: 8065, File: 8346, Line: 398, Column: 2},
-	{Func: 8353, Callee: 8208, File: 8346, Line: 399, Column: 2},
+	{Func: 8353, Callee: 8065, File: 8346, Line: 399, Column: 2},
 	{Func: 8353, Callee: 8208, File: 8346, Line: 400, Column: 2},
 	{Func: 8353, Callee: 8208, File: 8346, Line: 401, Column: 2},
 	{Func: 8353, Callee: 8208, File: 8346, Line: 402, Column: 2},
 	{Func: 8353, Callee: 8208, File: 8346, Line: 403, Column: 2},
 	{Func: 8353, Callee: 8208, File: 8346, Line: 404, Column: 2},
-	{Func: 8354, Callee: 8065, File: 8346, Line: 408, Column: 2},
-	{Func: 8354, Callee: 8334, File: 8346, Line: 412, Column: 2},
+	{Func: 8353, Callee: 8208, File: 8346, Line: 405, Column: 2},
+	{Func: 8354, Callee: 8065, File: 8346, Line: 409, Column: 2},
 	{Func: 8354, Callee: 8334, File: 8346, Line: 413, Column: 2},
-	{Func: 8354, Callee: 8065, File: 8346, Line: 414, Column: 2},
-	{Func: 8354, Callee: 8208, File: 8346, Line: 415, Column: 2},
+	{Func: 8354, Callee: 8334, File: 8346, Line: 414, Column: 2},
+	{Func: 8354, Callee: 8065, File: 8346, Line: 415, Column: 2},
 	{Func: 8354, Callee: 8208, File: 8346, Line: 416, Column: 2},
 	{Func: 8354, Callee: 8208, File: 8346, Line: 417, Column: 2},
-	{Func: 8354, Callee: 8334, File: 8346, Line: 418, Column: 2},
+	{Func: 8354, Callee: 8208, File: 8346, Line: 418, Column: 2},
 	{Func: 8354, Callee: 8334, File: 8346, Line: 419, Column: 2},
 	{Func: 8354, Callee: 8334, File: 8346, Line: 420, Column: 2},
 	{Func: 8354, Callee: 8334, File: 8346, Line: 421, Column: 2},
 	{Func: 8354, Callee: 8334, File: 8346, Line: 422, Column: 2},
 	{Func: 8354, Callee: 8334, File: 8346, Line: 423, Column: 2},
-	{Func: 8355, Callee: 8356, File: 8346, Line: 433, Column: 20},
-	{Func: 8355, Callee: 8318, File: 8346, Line: 434, Column: 5},
-	{Func: 8355, Callee: 8318, File: 8346, Line: 438, Column: 14},
-	{Func: 8355, Callee: 8206, File: 8346, Line: 440, Column: 17},
-	{Func: 8355, Callee: 2904, File: 8346, Line: 441, Column: 15},
-	{Func: 8355, Callee: 8324, File: 8346, Line: 442, Column: 7},
-	{Func: 8355, Callee: 8326, File: 8346, Line: 447, Column: 9},
-	{Func: 8355, Callee: 8318, File: 8346, Line: 452, Column: 14},
-	{Func: 8355, Callee: 253, File: 8346, Line: 453, Column: 37},
-	{Func: 8355, Callee: 8357, File: 8346, Line: 463, Column: 16},
-	{Func: 8355, Callee: 8317, File: 8346, Line: 464, Column: 17},
-	{Func: 8355, Callee: 5237, File: 8346, Line: 466, Column: 10},
-	{Func: 8355, Callee: 41, File: 8346, Line: 467, Column: 19},
-	{Func: 8355, Callee: 8358, File: 8346, Line: 468, Column: 3},
-	{Func: 8355, Callee: 8359, File: 8346, Line: 470, Column: 3},
-	{Func: 8355, Callee: 5237, File: 8346, Line: 474, Column: 12},
-	{Func: 8355, Callee: 8269, File: 8346, Line: 475, Column: 22},
-	{Func: 8355, Callee: 8360, File: 8346, Line: 477, Column: 17},
-	{Func: 8355, Callee: 2904, File: 8346, Line: 479, Column: 26},
-	{Func: 8355, Callee: 8361, File: 8346, Line: 483, Column: 21},
-	{Func: 8355, Callee: 5237, File: 8346, Line: 490, Column: 12},
-	{Func: 8355, Callee: 258, File: 8346, Line: 491, Column: 14},
-	{Func: 8355, Callee: 8269, File: 8346, Line: 491, Column: 30},
-	{Func: 8355, Callee: 2904, File: 8346, Line: 493, Column: 25},
-	{Func: 8355, Callee: 8362, File: 8346, Line: 494, Column: 16},
-	{Func: 8355, Callee: 8363, File: 8346, Line: 496, Column: 2},
-	{Func: 8355, Callee: 8364, File: 8346, Line: 498, Column: 7},
-	{Func: 8355, Callee: 8365, File: 8346, Line: 500, Column: 7},
-	{Func: 8355, Callee: 8366, File: 8346, Line: 503, Column: 28},
-	{Func: 8355, Callee: 8293, File: 8346, Line: 505, Column: 10},
-	{Func: 8355, Callee: 8283, File: 8346, Line: 508, Column: 14},
-	{Func: 8355, Callee: 8213, File: 8346, Line: 509, Column: 2},
-	{Func: 8355, Callee: 8367, File: 8346, Line: 510, Column: 2},
+	{Func: 8354, Callee: 8334, File: 8346, Line: 424, Column: 2},
+	{Func: 8355, Callee: 8356, File: 8346, Line: 434, Column: 20},
+	{Func: 8355, Callee: 8318, File: 8346, Line: 435, Column: 5},
+	{Func: 8355, Callee: 8318, File: 8346, Line: 439, Column: 14},
+	{Func: 8355, Callee: 8206, File: 8346, Line: 441, Column: 17},
+	{Func: 8355, Callee: 2904, File: 8346, Line: 442, Column: 15},
+	{Func: 8355, Callee: 8324, File: 8346, Line: 443, Column: 7},
+	{Func: 8355, Callee: 8326, File: 8346, Line: 448, Column: 9},
+	{Func: 8355, Callee: 8318, File: 8346, Line: 453, Column: 14},
+	{Func: 8355, Callee: 253, File: 8346, Line: 454, Column: 37},
+	{Func: 8355, Callee: 8357, File: 8346, Line: 464, Column: 16},
+	{Func: 8355, Callee: 8317, File: 8346, Line: 465, Column: 17},
+	{Func: 8355, Callee: 5237, File: 8346, Line: 467, Column: 10},
+	{Func: 8355, Callee: 41, File: 8346, Line: 468, Column: 19},
+	{Func: 8355, Callee: 8358, File: 8346, Line: 469, Column: 3},
+	{Func: 8355, Callee: 8359, File: 8346, Line: 471, Column: 3},
+	{Func: 8355, Callee: 5237, File: 8346, Line: 475, Column: 12},
+	{Func: 8355, Callee: 8269, File: 8346, Line: 476, Column: 22},
+	{Func: 8355, Callee: 8360, File: 8346, Line: 478, Column: 17},
+	{Func: 8355, Callee: 2904, File: 8346, Line: 480, Column: 26},
+	{Func: 8355, Callee: 8361, File: 8346, Line: 484, Column: 21},
+	{Func: 8355, Callee: 5237, File: 8346, Line: 491, Column: 12},
+	{Func: 8355, Callee: 258, File: 8346, Line: 492, Column: 14},
+	{Func: 8355, Callee: 8269, File: 8346, Line: 492, Column: 30},
+	{Func: 8355, Callee: 2904, File: 8346, Line: 494, Column: 25},
+	{Func: 8355, Callee: 8362, File: 8346, Line: 495, Column: 16},
+	{Func: 8355, Callee: 8363, File: 8346, Line: 497, Column: 2},
+	{Func: 8355, Callee: 8364, File: 8346, Line: 499, Column: 7},
+	{Func: 8355, Callee: 8365, File: 8346, Line: 501, Column: 7},
+	{Func: 8355, Callee: 8366, File: 8346, Line: 504, Column: 28},
+	{Func: 8355, Callee: 8293, File: 8346, Line: 506, Column: 10},
+	{Func: 8355, Callee: 8283, File: 8346, Line: 509, Column: 14},
+	{Func: 8355, Callee: 8213, File: 8346, Line: 510, Column: 2},
 	{Func: 8355, Callee: 8367, File: 8346, Line: 511, Column: 2},
 	{Func: 8355, Callee: 8367, File: 8346, Line: 512, Column: 2},
-	{Func: 8355, Callee: 8213, File: 8346, Line: 513, Column: 2},
-	{Func: 8355, Callee: 8029, File: 8346, Line: 513, Column: 29},
+	{Func: 8355, Callee: 8367, File: 8346, Line: 513, Column: 2},
 	{Func: 8355, Callee: 8213, File: 8346, Line: 514, Column: 2},
+	{Func: 8355, Callee: 8029, File: 8346, Line: 514, Column: 29},
 	{Func: 8355, Callee: 8213, File: 8346, Line: 515, Column: 2},
-	{Func: 8355, Callee: 8029, File: 8346, Line: 515, Column: 31},
 	{Func: 8355, Callee: 8213, File: 8346, Line: 516, Column: 2},
+	{Func: 8355, Callee: 8029, File: 8346, Line: 516, Column: 31},
 	{Func: 8355, Callee: 8213, File: 8346, Line: 517, Column: 2},
-	{Func: 8355, Callee: 8029, File: 8346, Line: 517, Column: 31},
-	{Func: 8355, Callee: 8209, File: 8346, Line: 518, Column: 2},
-	{Func: 8355, Callee: 8213, File: 8346, Line: 519, Column: 2},
-	{Func: 8355, Callee: 8029, File: 8346, Line: 519, Column: 29},
+	{Func: 8355, Callee: 8213, File: 8346, Line: 518, Column: 2},
+	{Func: 8355, Callee: 8029, File: 8346, Line: 518, Column: 31},
+	{Func: 8355, Callee: 8209, File: 8346, Line: 519, Column: 2},
 	{Func: 8355, Callee: 8213, File: 8346, Line: 520, Column: 2},
+	{Func: 8355, Callee: 8029, File: 8346, Line: 520, Column: 29},
 	{Func: 8355, Callee: 8213, File: 8346, Line: 521, Column: 2},
-	{Func: 8355, Callee: 8029, File: 8346, Line: 521, Column: 28},
 	{Func: 8355, Callee: 8213, File: 8346, Line: 522, Column: 2},
+	{Func: 8355, Callee: 8029, File: 8346, Line: 522, Column: 28},
 	{Func: 8355, Callee: 8213, File: 8346, Line: 523, Column: 2},
-	{Func: 8355, Callee: 8029, File: 8346, Line: 523, Column: 30},
-	{Func: 8355, Callee: 8209, File: 8346, Line: 524, Column: 2},
-	{Func: 8355, Callee: 8213, File: 8346, Line: 525, Column: 2},
-	{Func: 8355, Callee: 8029, File: 8346, Line: 525, Column: 29},
-	{Func: 8355, Callee: 8368, File: 8346, Line: 531, Column: 2},
+	{Func: 8355, Callee: 8213, File: 8346, Line: 524, Column: 2},
+	{Func: 8355, Callee: 8029, File: 8346, Line: 524, Column: 30},
+	{Func: 8355, Callee: 8209, File: 8346, Line: 525, Column: 2},
+	{Func: 8355, Callee: 8213, File: 8346, Line: 526, Column: 2},
+	{Func: 8355, Callee: 8029, File: 8346, Line: 526, Column: 29},
 	{Func: 8355, Callee: 8368, File: 8346, Line: 532, Column: 2},
 	{Func: 8355, Callee: 8368, File: 8346, Line: 533, Column: 2},
 	{Func: 8355, Callee: 8368, File: 8346, Line: 534, Column: 2},
@@ -99482,65 +99481,66 @@ var ergoCalls = [...]ergoCall{
 	{Func: 8355, Callee: 8368, File: 8346, Line: 540, Column: 2},
 	{Func: 8355, Callee: 8368, File: 8346, Line: 541, Column: 2},
 	{Func: 8355, Callee: 8368, File: 8346, Line: 542, Column: 2},
-	{Func: 8355, Callee: 8213, File: 8346, Line: 543, Column: 2},
-	{Func: 8355, Callee: 8029, File: 8346, Line: 543, Column: 29},
-	{Func: 8355, Callee: 8367, File: 8346, Line: 544, Column: 2},
-	{Func: 8355, Callee: 8213, File: 8346, Line: 545, Column: 2},
-	{Func: 8355, Callee: 8029, File: 8346, Line: 545, Column: 41},
-	{Func: 8355, Callee: 8369, File: 8346, Line: 546, Column: 6},
-	{Func: 8355, Callee: 258, File: 8346, Line: 550, Column: 13},
-	{Func: 8355, Callee: 258, File: 8346, Line: 554, Column: 12},
-	{Func: 8355, Callee: 8065, File: 8346, Line: 560, Column: 3},
-	{Func: 8355, Callee: 8334, File: 8346, Line: 563, Column: 3},
-	{Func: 8355, Callee: 8370, File: 8346, Line: 563, Column: 19},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 565, Column: 3},
+	{Func: 8355, Callee: 8368, File: 8346, Line: 543, Column: 2},
+	{Func: 8355, Callee: 8213, File: 8346, Line: 544, Column: 2},
+	{Func: 8355, Callee: 8029, File: 8346, Line: 544, Column: 29},
+	{Func: 8355, Callee: 8367, File: 8346, Line: 545, Column: 2},
+	{Func: 8355, Callee: 8213, File: 8346, Line: 546, Column: 2},
+	{Func: 8355, Callee: 8029, File: 8346, Line: 546, Column: 41},
+	{Func: 8355, Callee: 8369, File: 8346, Line: 547, Column: 6},
+	{Func: 8355, Callee: 258, File: 8346, Line: 551, Column: 13},
+	{Func: 8355, Callee: 258, File: 8346, Line: 555, Column: 12},
+	{Func: 8355, Callee: 8065, File: 8346, Line: 561, Column: 3},
+	{Func: 8355, Callee: 8334, File: 8346, Line: 564, Column: 3},
+	{Func: 8355, Callee: 8370, File: 8346, Line: 564, Column: 19},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 566, Column: 3},
-	{Func: 8355, Callee: 8371, File: 8346, Line: 567, Column: 11},
-	{Func: 8355, Callee: 8065, File: 8346, Line: 572, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 567, Column: 3},
+	{Func: 8355, Callee: 8371, File: 8346, Line: 568, Column: 11},
 	{Func: 8355, Callee: 8065, File: 8346, Line: 573, Column: 2},
-	{Func: 8355, Callee: 8065, File: 8346, Line: 575, Column: 3},
-	{Func: 8355, Callee: 8065, File: 8346, Line: 578, Column: 3},
-	{Func: 8355, Callee: 8372, File: 8346, Line: 581, Column: 23},
-	{Func: 8355, Callee: 8318, File: 8346, Line: 583, Column: 14},
-	{Func: 8355, Callee: 253, File: 8346, Line: 585, Column: 15},
-	{Func: 8355, Callee: 2904, File: 8346, Line: 587, Column: 14},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 603, Column: 4},
+	{Func: 8355, Callee: 8065, File: 8346, Line: 574, Column: 2},
+	{Func: 8355, Callee: 8065, File: 8346, Line: 576, Column: 3},
+	{Func: 8355, Callee: 8065, File: 8346, Line: 579, Column: 3},
+	{Func: 8355, Callee: 8372, File: 8346, Line: 582, Column: 23},
+	{Func: 8355, Callee: 8318, File: 8346, Line: 584, Column: 14},
+	{Func: 8355, Callee: 253, File: 8346, Line: 586, Column: 15},
+	{Func: 8355, Callee: 2904, File: 8346, Line: 588, Column: 14},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 604, Column: 4},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 605, Column: 4},
-	{Func: 8355, Callee: 8233, File: 8346, Line: 612, Column: 16},
-	{Func: 8355, Callee: 8293, File: 8346, Line: 614, Column: 11},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 617, Column: 3},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 606, Column: 4},
+	{Func: 8355, Callee: 8233, File: 8346, Line: 613, Column: 16},
+	{Func: 8355, Callee: 8293, File: 8346, Line: 615, Column: 11},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 618, Column: 3},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 619, Column: 3},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 624, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 620, Column: 3},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 625, Column: 2},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 627, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 626, Column: 2},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 628, Column: 2},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 630, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 629, Column: 2},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 631, Column: 2},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 633, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 632, Column: 2},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 634, Column: 2},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 636, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 635, Column: 2},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 637, Column: 2},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 640, Column: 3},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 638, Column: 2},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 641, Column: 3},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 644, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 642, Column: 3},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 645, Column: 2},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 647, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 646, Column: 2},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 648, Column: 2},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 650, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 649, Column: 2},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 651, Column: 2},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 653, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 652, Column: 2},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 654, Column: 2},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 656, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 655, Column: 2},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 657, Column: 2},
-	{Func: 8355, Callee: 8208, File: 8346, Line: 659, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 658, Column: 2},
 	{Func: 8355, Callee: 8208, File: 8346, Line: 660, Column: 2},
-	{Func: 8355, Callee: 8373, File: 8346, Line: 662, Column: 2},
-	{Func: 8355, Callee: 8374, File: 8346, Line: 669, Column: 2},
+	{Func: 8355, Callee: 8208, File: 8346, Line: 661, Column: 2},
+	{Func: 8355, Callee: 8373, File: 8346, Line: 663, Column: 2},
 	{Func: 8355, Callee: 8374, File: 8346, Line: 670, Column: 2},
 	{Func: 8355, Callee: 8374, File: 8346, Line: 671, Column: 2},
 	{Func: 8355, Callee: 8374, File: 8346, Line: 672, Column: 2},
+	{Func: 8355, Callee: 8374, File: 8346, Line: 673, Column: 2},
 	{Func: 8375, Callee: 5453, File: 8376, Line: 307, Column: 25},
 	{Func: 8375, Callee: 5422, File: 8376, Line: 308, Column: 14},
 	{Func: 8375, Callee: 5158, File: 8376, Line: 309, Column: 14},
@@ -148055,7 +148055,7 @@ func compiler_snb2_semit__thunkOf[E any](env *ergo__Env, wE struct {
 	/*line nb2/emit/call.ergo:782:1*/ if n > len(all) {
 		/*line nb2/emit/call.ergo:783:2*/ return (*c).refuse("closure", strconv.FormatInt(int64(n), 10)+" captures for "+strconv.FormatInt(int64(len(all)), 10)+" parameters")
 	}
-	/*line nb2/emit/call.ergo:785:1*/ p_1 := ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
+	/*line nb2/emit/call.ergo:785:1*/ p_1 := ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
 	/*line nb2/emit/call.ergo:785:1*/ fwb := p_1.F1
 	/*line nb2/emit/call.ergo:786:1*/ if fwb > 0 {
 		/*line nb2/emit/call.ergo:787:2*/ if n > 0 || !compiler_snb2_semit__onlyOperations(c.P, fi) {
@@ -149621,7 +149621,7 @@ func ergo__thunkOfAmd64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *compi
 	/*line nb2/emit/call.ergo:782:1*/ if n > len(all) {
 		/*line nb2/emit/call.ergo:783:2*/ return (*c).refuse("closure", strconv.FormatInt(int64(n), 10)+" captures for "+strconv.FormatInt(int64(len(all)), 10)+" parameters")
 	}
-	/*line nb2/emit/call.ergo:785:1*/ p_1 := ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
+	/*line nb2/emit/call.ergo:785:1*/ p_1 := ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
 	/*line nb2/emit/call.ergo:785:1*/ fwb := p_1.F1
 	/*line nb2/emit/call.ergo:786:1*/ if fwb > 0 {
 		/*line nb2/emit/call.ergo:787:2*/ if n > 0 || !compiler_snb2_semit__onlyOperations(c.P, fi) {
@@ -151280,7 +151280,7 @@ func ergo__thunkOfArm64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *compi
 	/*line nb2/emit/call.ergo:782:1*/ if n > len(all) {
 		/*line nb2/emit/call.ergo:783:2*/ return (*c).refuse("closure", strconv.FormatInt(int64(n), 10)+" captures for "+strconv.FormatInt(int64(len(all)), 10)+" parameters")
 	}
-	/*line nb2/emit/call.ergo:785:1*/ p_1 := ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
+	/*line nb2/emit/call.ergo:785:1*/ p_1 := ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
 	/*line nb2/emit/call.ergo:785:1*/ fwb := p_1.F1
 	/*line nb2/emit/call.ergo:786:1*/ if fwb > 0 {
 		/*line nb2/emit/call.ergo:787:2*/ if n > 0 || !compiler_snb2_semit__onlyOperations(c.P, fi) {
@@ -153953,16 +153953,16 @@ func compiler_sobjfmt__linkELF64(objs [][]uint8, entry string) (compiler_sobjfmt
 
 //line objfmt/link.ergo:803
 
-//line objfmt/elf_dyn.ergo:432:1
+//line objfmt/elf_dyn.ergo:433:1
 func compiler_sobjfmt__elfDynLinkELF64Shared(objs [][]uint8, entry string, soname string, names []string, symbols []string) (compiler_sobjfmt__Linked, error) {
-	/*line objfmt/elf_dyn.ergo:432:1*/ var res_4 ergoFlat[compiler_sobjfmt__Linked, compiler_sobjfmt__NotLinked]
-	/*line objfmt/elf_dyn.ergo:432:1*/ if compiler_sobjfmt__elfDynLinkELF64SharedFlat(objs, entry, soname, names, symbols, &res_4) {
-		/*line objfmt/elf_dyn.ergo:432:1*/ return compiler_sobjfmt__Linked{}, res_4.Err
+	/*line objfmt/elf_dyn.ergo:433:1*/ var res_4 ergoFlat[compiler_sobjfmt__Linked, compiler_sobjfmt__NotLinked]
+	/*line objfmt/elf_dyn.ergo:433:1*/ if compiler_sobjfmt__elfDynLinkELF64SharedFlat(objs, entry, soname, names, symbols, &res_4) {
+		/*line objfmt/elf_dyn.ergo:433:1*/ return compiler_sobjfmt__Linked{}, res_4.Err
 	}
-	/*line objfmt/elf_dyn.ergo:678:1*/ return res_4.Val, nil
+	/*line objfmt/elf_dyn.ergo:679:1*/ return res_4.Val, nil
 }
 
-//line objfmt/elf_dyn.ergo:433
+//line objfmt/elf_dyn.ergo:434
 
 //line objfmt/start.ergo:24:1
 func compiler_sobjfmt__RuntimeStartArm64(env *ergo__Env, mainName string, initName string) (compiler_sobjfmt__Object, error) {
@@ -195595,288 +195595,288 @@ func (p *compiler_sobjfmt__StrPool) InternDropped(s string) {
 
 //line objfmt/buf.ergo:342
 
-//line objfmt/elf_dyn.ergo:49:1
+//line objfmt/elf_dyn.ergo:50:1
 type compiler_sobjfmt__elfDynExport struct {
-	/*line objfmt/elf_dyn.ergo:49:1*/ name string
-	/*line objfmt/elf_dyn.ergo:49:1*/ input int
-	/*line objfmt/elf_dyn.ergo:49:1*/ sym int
-	/*line objfmt/elf_dyn.ergo:49:1*/ nameOff uint64
-	/*line objfmt/elf_dyn.ergo:49:1*/ size uint64
-	/*line objfmt/elf_dyn.ergo:49:1*/ shndx uint32
-	/*line objfmt/elf_dyn.ergo:49:1*/ bind uint8
-	/*line objfmt/elf_dyn.ergo:49:1*/ kind uint8
-	/*line objfmt/elf_dyn.ergo:49:1*/ class uint8
-	/*line objfmt/elf_dyn.ergo:49:1*/
+	/*line objfmt/elf_dyn.ergo:50:1*/ name string
+	/*line objfmt/elf_dyn.ergo:50:1*/ input int
+	/*line objfmt/elf_dyn.ergo:50:1*/ sym int
+	/*line objfmt/elf_dyn.ergo:50:1*/ nameOff uint64
+	/*line objfmt/elf_dyn.ergo:50:1*/ size uint64
+	/*line objfmt/elf_dyn.ergo:50:1*/ shndx uint32
+	/*line objfmt/elf_dyn.ergo:50:1*/ bind uint8
+	/*line objfmt/elf_dyn.ergo:50:1*/ kind uint8
+	/*line objfmt/elf_dyn.ergo:50:1*/ class uint8
+	/*line objfmt/elf_dyn.ergo:50:1*/
 }
 
-//line objfmt/elf_dyn.ergo:320:1
+//line objfmt/elf_dyn.ergo:321:1
 func compiler_sobjfmt__elfDynCollectNamed(ins []compiler_sobjfmt__linkIn, names []string, symbols []string, dynstr *compiler_sobjfmt__StrPool) []compiler_sobjfmt__elfDynExport {
-	/*line objfmt/elf_dyn.ergo:321:1*/ out := []compiler_sobjfmt__elfDynExport{}
-	/*line objfmt/elf_dyn.ergo:322:1*/ r := ergo__Range[int]{Start: 0, End: len(names)}
-	/*line objfmt/elf_dyn.ergo:322:1*/ for k := r.Start; k < r.End; k++ {
-		/*line objfmt/elf_dyn.ergo:323:2*/ if k >= len(symbols) {
-			/*line objfmt/elf_dyn.ergo:324:3*/ continue
+	/*line objfmt/elf_dyn.ergo:322:1*/ out := []compiler_sobjfmt__elfDynExport{}
+	/*line objfmt/elf_dyn.ergo:323:1*/ r := ergo__Range[int]{Start: 0, End: len(names)}
+	/*line objfmt/elf_dyn.ergo:323:1*/ for k := r.Start; k < r.End; k++ {
+		/*line objfmt/elf_dyn.ergo:324:2*/ if k >= len(symbols) {
+			/*line objfmt/elf_dyn.ergo:325:3*/ continue
 		}
-		/*line objfmt/elf_dyn.ergo:326:2*/ want := symbols[k]
-		/*line objfmt/elf_dyn.ergo:327:2*/ found := false
-		/*line objfmt/elf_dyn.ergo:328:2*/ r_1 := ergo__Range[int]{Start: 0, End: len(ins)}
-		/*line objfmt/elf_dyn.ergo:328:2*/ for i := r_1.Start; i < r_1.End; i++ {
-			/*line objfmt/elf_dyn.ergo:329:3*/ if found {
-				/*line objfmt/elf_dyn.ergo:330:4*/ break
+		/*line objfmt/elf_dyn.ergo:327:2*/ want := symbols[k]
+		/*line objfmt/elf_dyn.ergo:328:2*/ found := false
+		/*line objfmt/elf_dyn.ergo:329:2*/ r_1 := ergo__Range[int]{Start: 0, End: len(ins)}
+		/*line objfmt/elf_dyn.ergo:329:2*/ for i := r_1.Start; i < r_1.End; i++ {
+			/*line objfmt/elf_dyn.ergo:330:3*/ if found {
+				/*line objfmt/elf_dyn.ergo:331:4*/ break
 			}
-			/*line objfmt/elf_dyn.ergo:332:3*/ d := ins[i].d
-			/*line objfmt/elf_dyn.ergo:333:3*/ r_2 := ergo__Range[int]{Start: 0, End: len(d.SymNames)}
-			/*line objfmt/elf_dyn.ergo:333:3*/ for s := r_2.Start; s < r_2.End; s++ {
-				/*line objfmt/elf_dyn.ergo:334:4*/ if d.SymNames[s] != want {
-					/*line objfmt/elf_dyn.ergo:335:5*/ continue
+			/*line objfmt/elf_dyn.ergo:333:3*/ d := ins[i].d
+			/*line objfmt/elf_dyn.ergo:334:3*/ r_2 := ergo__Range[int]{Start: 0, End: len(d.SymNames)}
+			/*line objfmt/elf_dyn.ergo:334:3*/ for s := r_2.Start; s < r_2.End; s++ {
+				/*line objfmt/elf_dyn.ergo:335:4*/ if d.SymNames[s] != want {
+					/*line objfmt/elf_dyn.ergo:336:5*/ continue
 				}
-				/*line objfmt/elf_dyn.ergo:337:4*/ sh := d.SymShndx[s]
-				/*line objfmt/elf_dyn.ergo:338:4*/ if sh == uint32(0) || sh == uint32(65522) || sh >= uint32(65280) {
-					/*line objfmt/elf_dyn.ergo:339:5*/ continue
+				/*line objfmt/elf_dyn.ergo:338:4*/ sh := d.SymShndx[s]
+				/*line objfmt/elf_dyn.ergo:339:4*/ if sh == uint32(0) || sh == uint32(65522) || sh >= uint32(65280) {
+					/*line objfmt/elf_dyn.ergo:340:5*/ continue
 				}
-				/*line objfmt/elf_dyn.ergo:341:4*/ if int(sh) >= len(ins[i].class) || ins[i].class[int(sh)] == uint8(0) {
-					/*line objfmt/elf_dyn.ergo:342:5*/ continue
+				/*line objfmt/elf_dyn.ergo:342:4*/ if int(sh) >= len(ins[i].class) || ins[i].class[int(sh)] == uint8(0) {
+					/*line objfmt/elf_dyn.ergo:343:5*/ continue
 				}
-				/*line objfmt/elf_dyn.ergo:344:4*/ cname := names[k]
-				/*line objfmt/elf_dyn.ergo:345:4*/ id := dynstr.Intern(cname)
-				/*line objfmt/elf_dyn.ergo:346:4*/ off := uint64(dynstr.OffsetOf(id))
-				/*line objfmt/elf_dyn.ergo:347:4*/ out = append(out, compiler_sobjfmt__elfDynExport{input: i, sym: s, name: cname, nameOff: off, bind: uint8(1), kind: d.SymKinds[s], class: ins[i].class[int(sh)], shndx: sh, size: d.SymSizes[s]})
-				/*line objfmt/elf_dyn.ergo:358:4*/ found = true
-				/*line objfmt/elf_dyn.ergo:359:4*/ break
+				/*line objfmt/elf_dyn.ergo:345:4*/ cname := names[k]
+				/*line objfmt/elf_dyn.ergo:346:4*/ id := dynstr.Intern(cname)
+				/*line objfmt/elf_dyn.ergo:347:4*/ off := uint64(dynstr.OffsetOf(id))
+				/*line objfmt/elf_dyn.ergo:348:4*/ out = append(out, compiler_sobjfmt__elfDynExport{input: i, sym: s, name: cname, nameOff: off, bind: uint8(1), kind: d.SymKinds[s], class: ins[i].class[int(sh)], shndx: sh, size: d.SymSizes[s]})
+				/*line objfmt/elf_dyn.ergo:359:4*/ found = true
+				/*line objfmt/elf_dyn.ergo:360:4*/ break
 			}
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:363:1*/ return out
+	/*line objfmt/elf_dyn.ergo:364:1*/ return out
 }
 
-//line objfmt/elf_dyn.ergo:321
+//line objfmt/elf_dyn.ergo:322
 
-//line objfmt/elf_dyn.ergo:161:1
+//line objfmt/elf_dyn.ergo:162:1
 func compiler_sobjfmt__elfDynCollectExports(ins []compiler_sobjfmt__linkIn, defs map[string]compiler_sobjfmt__linkDef, dynstr *compiler_sobjfmt__StrPool) []compiler_sobjfmt__elfDynExport {
-	/*line objfmt/elf_dyn.ergo:162:1*/ out := []compiler_sobjfmt__elfDynExport{}
-	/*line objfmt/elf_dyn.ergo:163:1*/ r := ergo__Range[int]{Start: 0, End: len(ins)}
-	/*line objfmt/elf_dyn.ergo:163:1*/ for i := r.Start; i < r.End; i++ {
-		/*line objfmt/elf_dyn.ergo:164:2*/ d := ins[i].d
-		/*line objfmt/elf_dyn.ergo:165:2*/ r_1 := ergo__Range[int]{Start: 1, End: len(d.SymNames)}
-		/*line objfmt/elf_dyn.ergo:165:2*/ for s := r_1.Start; s < r_1.End; s++ {
-			/*line objfmt/elf_dyn.ergo:166:3*/ if d.SymBinds[s] == uint8(0) {
-				/*line objfmt/elf_dyn.ergo:167:4*/ continue
+	/*line objfmt/elf_dyn.ergo:163:1*/ out := []compiler_sobjfmt__elfDynExport{}
+	/*line objfmt/elf_dyn.ergo:164:1*/ r := ergo__Range[int]{Start: 0, End: len(ins)}
+	/*line objfmt/elf_dyn.ergo:164:1*/ for i := r.Start; i < r.End; i++ {
+		/*line objfmt/elf_dyn.ergo:165:2*/ d := ins[i].d
+		/*line objfmt/elf_dyn.ergo:166:2*/ r_1 := ergo__Range[int]{Start: 1, End: len(d.SymNames)}
+		/*line objfmt/elf_dyn.ergo:166:2*/ for s := r_1.Start; s < r_1.End; s++ {
+			/*line objfmt/elf_dyn.ergo:167:3*/ if d.SymBinds[s] == uint8(0) {
+				/*line objfmt/elf_dyn.ergo:168:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:169:3*/ sh := d.SymShndx[s]
-			/*line objfmt/elf_dyn.ergo:170:3*/ if sh == uint32(0) || sh == uint32(65522) || sh >= uint32(65280) {
-				/*line objfmt/elf_dyn.ergo:171:4*/ continue
+			/*line objfmt/elf_dyn.ergo:170:3*/ sh := d.SymShndx[s]
+			/*line objfmt/elf_dyn.ergo:171:3*/ if sh == uint32(0) || sh == uint32(65522) || sh >= uint32(65280) {
+				/*line objfmt/elf_dyn.ergo:172:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:173:3*/ if int(sh) >= len(ins[i].class) {
-				/*line objfmt/elf_dyn.ergo:174:4*/ continue
+			/*line objfmt/elf_dyn.ergo:174:3*/ if int(sh) >= len(ins[i].class) {
+				/*line objfmt/elf_dyn.ergo:175:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:176:3*/ c := ins[i].class[int(sh)]
-			/*line objfmt/elf_dyn.ergo:177:3*/ if c == uint8(0) {
-				/*line objfmt/elf_dyn.ergo:178:4*/ continue
+			/*line objfmt/elf_dyn.ergo:177:3*/ c := ins[i].class[int(sh)]
+			/*line objfmt/elf_dyn.ergo:178:3*/ if c == uint8(0) {
+				/*line objfmt/elf_dyn.ergo:179:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:180:3*/ name := d.SymNames[s]
-			/*line objfmt/elf_dyn.ergo:181:13*/ var m12 bool
-			/*line objfmt/elf_dyn.ergo:181:13*/ v, ok := defs[name]
-			/*line objfmt/elf_dyn.ergo:181:13*/ if ok {
-				/*line objfmt/elf_dyn.ergo:182:3*/ def_1 := v
-				/*line objfmt/elf_dyn.ergo:183:4*/ m12 = def_1.input == i && def_1.sym == s
+			/*line objfmt/elf_dyn.ergo:181:3*/ name := d.SymNames[s]
+			/*line objfmt/elf_dyn.ergo:182:13*/ var m12 bool
+			/*line objfmt/elf_dyn.ergo:182:13*/ v, ok := defs[name]
+			/*line objfmt/elf_dyn.ergo:182:13*/ if ok {
+				/*line objfmt/elf_dyn.ergo:183:3*/ def_1 := v
+				/*line objfmt/elf_dyn.ergo:184:4*/ m12 = def_1.input == i && def_1.sym == s
 			} else {
-				/*line objfmt/elf_dyn.ergo:185:4*/ m12 = true
+				/*line objfmt/elf_dyn.ergo:186:4*/ m12 = true
 			}
-			/*line objfmt/elf_dyn.ergo:181:3*/ own := m12
-			/*line objfmt/elf_dyn.ergo:187:3*/ if !own {
-				/*line objfmt/elf_dyn.ergo:188:4*/ continue
+			/*line objfmt/elf_dyn.ergo:182:3*/ own := m12
+			/*line objfmt/elf_dyn.ergo:188:3*/ if !own {
+				/*line objfmt/elf_dyn.ergo:189:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:190:3*/ id := dynstr.Intern(name)
-			/*line objfmt/elf_dyn.ergo:191:3*/ off := uint64(dynstr.OffsetOf(id))
-			/*line objfmt/elf_dyn.ergo:192:3*/ out = append(out, compiler_sobjfmt__elfDynExport{input: i, sym: s, name: name, nameOff: off, bind: d.SymBinds[s], kind: d.SymKinds[s], class: c, shndx: sh, size: d.SymSizes[s]})
+			/*line objfmt/elf_dyn.ergo:191:3*/ id := dynstr.Intern(name)
+			/*line objfmt/elf_dyn.ergo:192:3*/ off := uint64(dynstr.OffsetOf(id))
+			/*line objfmt/elf_dyn.ergo:193:3*/ out = append(out, compiler_sobjfmt__elfDynExport{input: i, sym: s, name: name, nameOff: off, bind: d.SymBinds[s], kind: d.SymKinds[s], class: c, shndx: sh, size: d.SymSizes[s]})
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:205:1*/ return out
+	/*line objfmt/elf_dyn.ergo:206:1*/ return out
 }
 
-//line objfmt/elf_dyn.ergo:162
+//line objfmt/elf_dyn.ergo:163
 
-//line objfmt/elf_dyn.ergo:133:1
+//line objfmt/elf_dyn.ergo:134:1
 func compiler_sobjfmt__elfDynRelocCount(ins []compiler_sobjfmt__linkIn, mach uint32, gotSlots int) (int, error) {
-	/*line objfmt/elf_dyn.ergo:133:1*/ var res ergoFlat[int, compiler_sobjfmt__NotLinked]
-	/*line objfmt/elf_dyn.ergo:133:1*/ if compiler_sobjfmt__elfDynRelocCountFlat(ins, mach, gotSlots, &res) {
-		/*line objfmt/elf_dyn.ergo:133:1*/ return 0, res.Err
+	/*line objfmt/elf_dyn.ergo:134:1*/ var res ergoFlat[int, compiler_sobjfmt__NotLinked]
+	/*line objfmt/elf_dyn.ergo:134:1*/ if compiler_sobjfmt__elfDynRelocCountFlat(ins, mach, gotSlots, &res) {
+		/*line objfmt/elf_dyn.ergo:134:1*/ return 0, res.Err
 	}
-	/*line objfmt/elf_dyn.ergo:157:1*/ return res.Val, nil
+	/*line objfmt/elf_dyn.ergo:158:1*/ return res.Val, nil
 }
 
-//line objfmt/elf_dyn.ergo:134
+//line objfmt/elf_dyn.ergo:135
 
-//line objfmt/elf_dyn.ergo:21:5
+//line objfmt/elf_dyn.ergo:22:5
 var compiler_sobjfmt__elfDynSecNames []string = []string{"", ".text", ".rodata", ".data", ".bss", ".eh_frame", ".hash", ".dynsym", ".dynstr", ".rela.dyn", ".dynamic", ".shstrtab"}
 
-//line objfmt/elf_dyn.ergo:208:1
+//line objfmt/elf_dyn.ergo:209:1
 func (ls *compiler_sobjfmt__linkSet) elfDynLayoutOf(gotSlots int, hashSize uint64, dynsymSize uint64, dynstrSize uint64, relaSize uint64, dynSize uint64, shstrSize uint64, page uint64) (compiler_sobjfmt__elfDynLayout, error) {
-	/*line objfmt/elf_dyn.ergo:209:1*/ size := ergo.WithCapacity[uint64](11)
-	/*line objfmt/elf_dyn.ergo:210:1*/ align := ergo.WithCapacity[uint64](11)
-	/*line objfmt/elf_dyn.ergo:211:1*/ r := ergo__Range[int]{Start: 0, End: 11}
-	/*line objfmt/elf_dyn.ergo:211:1*/ for i_1 := r.Start; i_1 < r.End; i_1++ {
-		/*line objfmt/elf_dyn.ergo:212:2*/ size = append(size, uint64(0))
-		/*line objfmt/elf_dyn.ergo:213:2*/ align = append(align, uint64(1))
+	/*line objfmt/elf_dyn.ergo:210:1*/ size := ergo.WithCapacity[uint64](11)
+	/*line objfmt/elf_dyn.ergo:211:1*/ align := ergo.WithCapacity[uint64](11)
+	/*line objfmt/elf_dyn.ergo:212:1*/ r := ergo__Range[int]{Start: 0, End: 11}
+	/*line objfmt/elf_dyn.ergo:212:1*/ for i_1 := r.Start; i_1 < r.End; i_1++ {
+		/*line objfmt/elf_dyn.ergo:213:2*/ size = append(size, uint64(0))
+		/*line objfmt/elf_dyn.ergo:214:2*/ align = append(align, uint64(1))
 	}
-	/*line objfmt/elf_dyn.ergo:215:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(ls.ins)}
-	/*line objfmt/elf_dyn.ergo:215:1*/ for i := r_1.Start; i < r_1.End; i++ {
-		/*line objfmt/elf_dyn.ergo:216:2*/ r_2 := ergo__Range[int]{Start: 0, End: int(ls.ins[i].d.ShNum)}
-		/*line objfmt/elf_dyn.ergo:216:2*/ for s := r_2.Start; s < r_2.End; s++ {
-			/*line objfmt/elf_dyn.ergo:217:3*/ c := int(ls.ins[i].class[s])
-			/*line objfmt/elf_dyn.ergo:218:3*/ if c == 0 {
-				/*line objfmt/elf_dyn.ergo:219:4*/ continue
+	/*line objfmt/elf_dyn.ergo:216:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(ls.ins)}
+	/*line objfmt/elf_dyn.ergo:216:1*/ for i := r_1.Start; i < r_1.End; i++ {
+		/*line objfmt/elf_dyn.ergo:217:2*/ r_2 := ergo__Range[int]{Start: 0, End: int(ls.ins[i].d.ShNum)}
+		/*line objfmt/elf_dyn.ergo:217:2*/ for s := r_2.Start; s < r_2.End; s++ {
+			/*line objfmt/elf_dyn.ergo:218:3*/ c := int(ls.ins[i].class[s])
+			/*line objfmt/elf_dyn.ergo:219:3*/ if c == 0 {
+				/*line objfmt/elf_dyn.ergo:220:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:221:3*/ a := ls.ins[i].d.SecAligns[s]
-			/*line objfmt/elf_dyn.ergo:222:3*/ if a == uint64(0) {
-				/*line objfmt/elf_dyn.ergo:223:4*/ a = uint64(1)
+			/*line objfmt/elf_dyn.ergo:222:3*/ a := ls.ins[i].d.SecAligns[s]
+			/*line objfmt/elf_dyn.ergo:223:3*/ if a == uint64(0) {
+				/*line objfmt/elf_dyn.ergo:224:4*/ a = uint64(1)
 			}
-			/*line objfmt/elf_dyn.ergo:225:3*/ if a > page {
-				/*line objfmt/elf_dyn.ergo:226:4*/ return compiler_sobjfmt__elfDynLayout{}, compiler_sobjfmt__linkRefuse("layout", "input "+strconv.FormatInt(int64(i), 10)+": section "+ls.ins[i].d.SecNames[s]+" asks for alignment "+strconv.FormatUint(a, 10)+", above the page")
+			/*line objfmt/elf_dyn.ergo:226:3*/ if a > page {
+				/*line objfmt/elf_dyn.ergo:227:4*/ return compiler_sobjfmt__elfDynLayout{}, compiler_sobjfmt__linkRefuse("layout", "input "+strconv.FormatInt(int64(i), 10)+": section "+ls.ins[i].d.SecNames[s]+" asks for alignment "+strconv.FormatUint(a, 10)+", above the page")
 			}
-			/*line objfmt/elf_dyn.ergo:228:3*/ at := compiler_sobjfmt__AlignUpUint64(size[c], ergo.Narrow[uint32, uint64](a, "uint32", "elf_dyn.ergo:228:36"))
-			/*line objfmt/elf_dyn.ergo:229:3*/ ls.ins[i].off[s] = at
-			/*line objfmt/elf_dyn.ergo:230:3*/ size[c] = at + ls.ins[i].d.SecSizes[s]
-			/*line objfmt/elf_dyn.ergo:231:3*/ if a > align[c] {
-				/*line objfmt/elf_dyn.ergo:232:4*/ align[c] = a
+			/*line objfmt/elf_dyn.ergo:229:3*/ at := compiler_sobjfmt__AlignUpUint64(size[c], ergo.Narrow[uint32, uint64](a, "uint32", "elf_dyn.ergo:229:36"))
+			/*line objfmt/elf_dyn.ergo:230:3*/ ls.ins[i].off[s] = at
+			/*line objfmt/elf_dyn.ergo:231:3*/ size[c] = at + ls.ins[i].d.SecSizes[s]
+			/*line objfmt/elf_dyn.ergo:232:3*/ if a > align[c] {
+				/*line objfmt/elf_dyn.ergo:233:4*/ align[c] = a
 			}
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:236:1*/ d := int(uint8(3))
-	/*line objfmt/elf_dyn.ergo:237:1*/ b := int(uint8(4))
-	/*line objfmt/elf_dyn.ergo:238:1*/ gotOff := uint64(0)
-	/*line objfmt/elf_dyn.ergo:239:1*/ if gotSlots > 0 {
-		/*line objfmt/elf_dyn.ergo:240:2*/ gotOff = compiler_sobjfmt__AlignUpUint64(size[d], uint32(8))
-		/*line objfmt/elf_dyn.ergo:241:2*/ size[d] = gotOff + ergo.Narrow[uint64, int](8*gotSlots, "uint64", "elf_dyn.ergo:241:22")
-		/*line objfmt/elf_dyn.ergo:242:2*/ if align[d] < uint64(8) {
-			/*line objfmt/elf_dyn.ergo:243:3*/ align[d] = uint64(8)
+	/*line objfmt/elf_dyn.ergo:237:1*/ d := int(uint8(3))
+	/*line objfmt/elf_dyn.ergo:238:1*/ b := int(uint8(4))
+	/*line objfmt/elf_dyn.ergo:239:1*/ gotOff := uint64(0)
+	/*line objfmt/elf_dyn.ergo:240:1*/ if gotSlots > 0 {
+		/*line objfmt/elf_dyn.ergo:241:2*/ gotOff = compiler_sobjfmt__AlignUpUint64(size[d], uint32(8))
+		/*line objfmt/elf_dyn.ergo:242:2*/ size[d] = gotOff + ergo.Narrow[uint64, int](8*gotSlots, "uint64", "elf_dyn.ergo:242:22")
+		/*line objfmt/elf_dyn.ergo:243:2*/ if align[d] < uint64(8) {
+			/*line objfmt/elf_dyn.ergo:244:3*/ align[d] = uint64(8)
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:247:1*/ if size[d] == uint64(0) {
-		/*line objfmt/elf_dyn.ergo:248:2*/ size[d] = uint64(1)
+	/*line objfmt/elf_dyn.ergo:248:1*/ if size[d] == uint64(0) {
+		/*line objfmt/elf_dyn.ergo:249:2*/ size[d] = uint64(1)
 	}
-	/*line objfmt/elf_dyn.ergo:250:1*/ eh := int(uint8(5))
-	/*line objfmt/elf_dyn.ergo:251:1*/ if size[eh] > uint64(0) {
-		/*line objfmt/elf_dyn.ergo:252:2*/ size[eh] = compiler_sobjfmt__AlignUpUint64(size[eh], uint32(4)) + uint64(4)
-		/*line objfmt/elf_dyn.ergo:253:2*/ if align[eh] < uint64(4) {
-			/*line objfmt/elf_dyn.ergo:254:3*/ align[eh] = uint64(4)
+	/*line objfmt/elf_dyn.ergo:251:1*/ eh := int(uint8(5))
+	/*line objfmt/elf_dyn.ergo:252:1*/ if size[eh] > uint64(0) {
+		/*line objfmt/elf_dyn.ergo:253:2*/ size[eh] = compiler_sobjfmt__AlignUpUint64(size[eh], uint32(4)) + uint64(4)
+		/*line objfmt/elf_dyn.ergo:254:2*/ if align[eh] < uint64(4) {
+			/*line objfmt/elf_dyn.ergo:255:3*/ align[eh] = uint64(4)
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:257:1*/ fileOff := ergo.WithCapacity[uint64](11)
-	/*line objfmt/elf_dyn.ergo:258:1*/ addr := ergo.WithCapacity[uint64](11)
-	/*line objfmt/elf_dyn.ergo:259:1*/ r_3 := ergo__Range[int]{Start: 0, End: 11}
-	/*line objfmt/elf_dyn.ergo:259:1*/ for i_2 := r_3.Start; i_2 < r_3.End; i_2++ {
-		/*line objfmt/elf_dyn.ergo:260:2*/ fileOff = append(fileOff, uint64(0))
-		/*line objfmt/elf_dyn.ergo:261:2*/ addr = append(addr, uint64(0))
+	/*line objfmt/elf_dyn.ergo:258:1*/ fileOff := ergo.WithCapacity[uint64](11)
+	/*line objfmt/elf_dyn.ergo:259:1*/ addr := ergo.WithCapacity[uint64](11)
+	/*line objfmt/elf_dyn.ergo:260:1*/ r_3 := ergo__Range[int]{Start: 0, End: 11}
+	/*line objfmt/elf_dyn.ergo:260:1*/ for i_2 := r_3.Start; i_2 < r_3.End; i_2++ {
+		/*line objfmt/elf_dyn.ergo:261:2*/ fileOff = append(fileOff, uint64(0))
+		/*line objfmt/elf_dyn.ergo:262:2*/ addr = append(addr, uint64(0))
 	}
-	/*line objfmt/elf_dyn.ergo:263:1*/ t := int(uint8(1))
-	/*line objfmt/elf_dyn.ergo:264:1*/ ro := int(uint8(2))
-	/*line objfmt/elf_dyn.ergo:265:1*/ at_1 := uint64(288)
-	/*line objfmt/elf_dyn.ergo:266:1*/ fileOff[t] = compiler_sobjfmt__AlignUpUint64(at_1, ergo.Narrow[uint32, uint64](align[t], "uint32", "elf_dyn.ergo:266:33"))
-	/*line objfmt/elf_dyn.ergo:267:1*/ at_1 = fileOff[t] + size[t]
-	/*line objfmt/elf_dyn.ergo:268:1*/ fileOff[ro] = compiler_sobjfmt__AlignUpUint64(at_1, ergo.Narrow[uint32, uint64](align[ro], "uint32", "elf_dyn.ergo:268:34"))
-	/*line objfmt/elf_dyn.ergo:269:1*/ at_1 = fileOff[ro] + size[ro]
-	/*line objfmt/elf_dyn.ergo:270:1*/ fileOff[eh] = compiler_sobjfmt__AlignUpUint64(at_1, ergo.Narrow[uint32, uint64](align[eh], "uint32", "elf_dyn.ergo:270:34"))
-	/*line objfmt/elf_dyn.ergo:271:1*/ at_1 = fileOff[eh] + size[eh]
-	/*line objfmt/elf_dyn.ergo:272:1*/ hashOff := compiler_sobjfmt__AlignUpUint64(at_1, uint32(8))
-	/*line objfmt/elf_dyn.ergo:273:1*/ at_1 = hashOff + hashSize
-	/*line objfmt/elf_dyn.ergo:274:1*/ dynsymOff := compiler_sobjfmt__AlignUpUint64(at_1, uint32(8))
-	/*line objfmt/elf_dyn.ergo:275:1*/ at_1 = dynsymOff + dynsymSize
-	/*line objfmt/elf_dyn.ergo:276:1*/ dynstrOff := at_1
-	/*line objfmt/elf_dyn.ergo:277:1*/ at_1 = dynstrOff + dynstrSize
-	/*line objfmt/elf_dyn.ergo:278:1*/ relaOff := compiler_sobjfmt__AlignUpUint64(at_1, uint32(8))
-	/*line objfmt/elf_dyn.ergo:279:1*/ at_1 = relaOff + relaSize
-	/*line objfmt/elf_dyn.ergo:280:1*/ dynOff := compiler_sobjfmt__AlignUpUint64(at_1, uint32(8))
-	/*line objfmt/elf_dyn.ergo:281:1*/ at_1 = dynOff + dynSize
-	/*line objfmt/elf_dyn.ergo:282:1*/ shstrOff := at_1
-	/*line objfmt/elf_dyn.ergo:283:1*/ at_1 = shstrOff + shstrSize
-	/*line objfmt/elf_dyn.ergo:284:1*/ shdrOff := compiler_sobjfmt__AlignUpUint64(at_1, uint32(8))
-	/*line objfmt/elf_dyn.ergo:285:1*/ rxEnd := shdrOff + uint64(768)
-	/*line objfmt/elf_dyn.ergo:286:1*/ dataOff := compiler_sobjfmt__AlignUpUint64(rxEnd, ergo.Narrow[uint32, uint64](page, "uint32", "elf_dyn.ergo:286:37"))
-	/*line objfmt/elf_dyn.ergo:287:1*/ addr[t] = fileOff[t]
-	/*line objfmt/elf_dyn.ergo:288:1*/ addr[ro] = fileOff[ro]
-	/*line objfmt/elf_dyn.ergo:289:1*/ addr[eh] = fileOff[eh]
-	/*line objfmt/elf_dyn.ergo:290:1*/ fileOff[d] = dataOff
-	/*line objfmt/elf_dyn.ergo:291:1*/ addr[d] = dataOff
-	/*line objfmt/elf_dyn.ergo:292:1*/ fileOff[b] = dataOff + size[d]
-	/*line objfmt/elf_dyn.ergo:293:1*/ addr[b] = compiler_sobjfmt__AlignUpUint64(dataOff+size[d], ergo.Narrow[uint32, uint64](align[b], "uint32", "elf_dyn.ergo:293:43"))
-	/*line objfmt/elf_dyn.ergo:294:1*/ return compiler_sobjfmt__elfDynLayout{size: size, align: align, fileOff: fileOff, addr: addr, gotOff: gotOff, rxEnd: rxEnd, dataOff: dataOff, hashOff: hashOff, hashSize: hashSize, dynsymOff: dynsymOff, dynsymSize: dynsymSize, dynstrOff: dynstrOff, dynstrSize: dynstrSize, relaOff: relaOff, relaSize: relaSize, dynOff: dynOff, dynSize: dynSize, shstrOff: shstrOff, shstrSize: shstrSize, shdrOff: shdrOff}, nil
+	/*line objfmt/elf_dyn.ergo:264:1*/ t := int(uint8(1))
+	/*line objfmt/elf_dyn.ergo:265:1*/ ro := int(uint8(2))
+	/*line objfmt/elf_dyn.ergo:266:1*/ at_1 := uint64(288)
+	/*line objfmt/elf_dyn.ergo:267:1*/ fileOff[t] = compiler_sobjfmt__AlignUpUint64(at_1, ergo.Narrow[uint32, uint64](align[t], "uint32", "elf_dyn.ergo:267:33"))
+	/*line objfmt/elf_dyn.ergo:268:1*/ at_1 = fileOff[t] + size[t]
+	/*line objfmt/elf_dyn.ergo:269:1*/ fileOff[ro] = compiler_sobjfmt__AlignUpUint64(at_1, ergo.Narrow[uint32, uint64](align[ro], "uint32", "elf_dyn.ergo:269:34"))
+	/*line objfmt/elf_dyn.ergo:270:1*/ at_1 = fileOff[ro] + size[ro]
+	/*line objfmt/elf_dyn.ergo:271:1*/ fileOff[eh] = compiler_sobjfmt__AlignUpUint64(at_1, ergo.Narrow[uint32, uint64](align[eh], "uint32", "elf_dyn.ergo:271:34"))
+	/*line objfmt/elf_dyn.ergo:272:1*/ at_1 = fileOff[eh] + size[eh]
+	/*line objfmt/elf_dyn.ergo:273:1*/ hashOff := compiler_sobjfmt__AlignUpUint64(at_1, uint32(8))
+	/*line objfmt/elf_dyn.ergo:274:1*/ at_1 = hashOff + hashSize
+	/*line objfmt/elf_dyn.ergo:275:1*/ dynsymOff := compiler_sobjfmt__AlignUpUint64(at_1, uint32(8))
+	/*line objfmt/elf_dyn.ergo:276:1*/ at_1 = dynsymOff + dynsymSize
+	/*line objfmt/elf_dyn.ergo:277:1*/ dynstrOff := at_1
+	/*line objfmt/elf_dyn.ergo:278:1*/ at_1 = dynstrOff + dynstrSize
+	/*line objfmt/elf_dyn.ergo:279:1*/ relaOff := compiler_sobjfmt__AlignUpUint64(at_1, uint32(8))
+	/*line objfmt/elf_dyn.ergo:280:1*/ at_1 = relaOff + relaSize
+	/*line objfmt/elf_dyn.ergo:281:1*/ dynOff := compiler_sobjfmt__AlignUpUint64(at_1, uint32(8))
+	/*line objfmt/elf_dyn.ergo:282:1*/ at_1 = dynOff + dynSize
+	/*line objfmt/elf_dyn.ergo:283:1*/ shstrOff := at_1
+	/*line objfmt/elf_dyn.ergo:284:1*/ at_1 = shstrOff + shstrSize
+	/*line objfmt/elf_dyn.ergo:285:1*/ shdrOff := compiler_sobjfmt__AlignUpUint64(at_1, uint32(8))
+	/*line objfmt/elf_dyn.ergo:286:1*/ rxEnd := shdrOff + uint64(768)
+	/*line objfmt/elf_dyn.ergo:287:1*/ dataOff := compiler_sobjfmt__AlignUpUint64(rxEnd, ergo.Narrow[uint32, uint64](page, "uint32", "elf_dyn.ergo:287:37"))
+	/*line objfmt/elf_dyn.ergo:288:1*/ addr[t] = fileOff[t]
+	/*line objfmt/elf_dyn.ergo:289:1*/ addr[ro] = fileOff[ro]
+	/*line objfmt/elf_dyn.ergo:290:1*/ addr[eh] = fileOff[eh]
+	/*line objfmt/elf_dyn.ergo:291:1*/ fileOff[d] = dataOff
+	/*line objfmt/elf_dyn.ergo:292:1*/ addr[d] = dataOff
+	/*line objfmt/elf_dyn.ergo:293:1*/ fileOff[b] = dataOff + size[d]
+	/*line objfmt/elf_dyn.ergo:294:1*/ addr[b] = compiler_sobjfmt__AlignUpUint64(dataOff+size[d], ergo.Narrow[uint32, uint64](align[b], "uint32", "elf_dyn.ergo:294:43"))
+	/*line objfmt/elf_dyn.ergo:295:1*/ return compiler_sobjfmt__elfDynLayout{size: size, align: align, fileOff: fileOff, addr: addr, gotOff: gotOff, rxEnd: rxEnd, dataOff: dataOff, hashOff: hashOff, hashSize: hashSize, dynsymOff: dynsymOff, dynsymSize: dynsymSize, dynstrOff: dynstrOff, dynstrSize: dynstrSize, relaOff: relaOff, relaSize: relaSize, dynOff: dynOff, dynSize: dynSize, shstrOff: shstrOff, shstrSize: shstrSize, shdrOff: shdrOff}, nil
 }
 
-//line objfmt/elf_dyn.ergo:209
+//line objfmt/elf_dyn.ergo:210
 
-//line objfmt/elf_dyn.ergo:63:1
+//line objfmt/elf_dyn.ergo:64:1
 type compiler_sobjfmt__elfDynLayout struct {
-	/*line objfmt/elf_dyn.ergo:63:1*/ size []uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ align []uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ fileOff []uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ addr []uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ gotOff uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ rxEnd uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ dataOff uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ hashOff uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ hashSize uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ dynsymOff uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ dynsymSize uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ dynstrOff uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ dynstrSize uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ relaOff uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ relaSize uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ dynOff uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ dynSize uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ shstrOff uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ shstrSize uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/ shdrOff uint64
-	/*line objfmt/elf_dyn.ergo:63:1*/
+	/*line objfmt/elf_dyn.ergo:64:1*/ size []uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ align []uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ fileOff []uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ addr []uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ gotOff uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ rxEnd uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ dataOff uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ hashOff uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ hashSize uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ dynsymOff uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ dynsymSize uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ dynstrOff uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ dynstrSize uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ relaOff uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ relaSize uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ dynOff uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ dynSize uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ shstrOff uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ shstrSize uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/ shdrOff uint64
+	/*line objfmt/elf_dyn.ergo:64:1*/
 }
 
-//line objfmt/elf_dyn.ergo:366:1
+//line objfmt/elf_dyn.ergo:367:1
 func compiler_sobjfmt__elfDynEntryAddr(ins []compiler_sobjfmt__linkIn, defs map[string]compiler_sobjfmt__linkDef, name string) struct {
-	/*line objfmt/elf_dyn.ergo:366:1*/ F0 uint64
-	/*line objfmt/elf_dyn.ergo:366:1*/ F1 bool
-	/*line objfmt/elf_dyn.ergo:366:1*/
+	/*line objfmt/elf_dyn.ergo:367:1*/ F0 uint64
+	/*line objfmt/elf_dyn.ergo:367:1*/ F1 bool
+	/*line objfmt/elf_dyn.ergo:367:1*/
 } {
-	/*line objfmt/elf_dyn.ergo:367:1*/ v, ok := defs[name]
-	/*line objfmt/elf_dyn.ergo:367:1*/ if ok {
-		/*line objfmt/elf_dyn.ergo:368:1*/ def_1 := v
-		/*line objfmt/elf_dyn.ergo:369:2*/ if def_1.input < len(ins) {
-			/*line objfmt/elf_dyn.ergo:370:3*/ return struct {
+	/*line objfmt/elf_dyn.ergo:368:1*/ v, ok := defs[name]
+	/*line objfmt/elf_dyn.ergo:368:1*/ if ok {
+		/*line objfmt/elf_dyn.ergo:369:1*/ def_1 := v
+		/*line objfmt/elf_dyn.ergo:370:2*/ if def_1.input < len(ins) {
+			/*line objfmt/elf_dyn.ergo:371:3*/ return struct {
 				F0 uint64
 				F1 bool
 			}{F0: ins[def_1.input].symAt[def_1.sym], F1: true}
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:374:1*/ r := ergo__Range[int]{Start: 0, End: len(ins)}
-	/*line objfmt/elf_dyn.ergo:374:1*/ for i := r.Start; i < r.End; i++ {
-		/*line objfmt/elf_dyn.ergo:375:2*/ d := ins[i].d
-		/*line objfmt/elf_dyn.ergo:376:2*/ r_1 := ergo__Range[int]{Start: 0, End: len(d.SymNames)}
-		/*line objfmt/elf_dyn.ergo:376:2*/ for s := r_1.Start; s < r_1.End; s++ {
-			/*line objfmt/elf_dyn.ergo:377:3*/ if d.SymNames[s] != name {
-				/*line objfmt/elf_dyn.ergo:378:4*/ continue
+	/*line objfmt/elf_dyn.ergo:375:1*/ r := ergo__Range[int]{Start: 0, End: len(ins)}
+	/*line objfmt/elf_dyn.ergo:375:1*/ for i := r.Start; i < r.End; i++ {
+		/*line objfmt/elf_dyn.ergo:376:2*/ d := ins[i].d
+		/*line objfmt/elf_dyn.ergo:377:2*/ r_1 := ergo__Range[int]{Start: 0, End: len(d.SymNames)}
+		/*line objfmt/elf_dyn.ergo:377:2*/ for s := r_1.Start; s < r_1.End; s++ {
+			/*line objfmt/elf_dyn.ergo:378:3*/ if d.SymNames[s] != name {
+				/*line objfmt/elf_dyn.ergo:379:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:380:3*/ sh := d.SymShndx[s]
-			/*line objfmt/elf_dyn.ergo:381:3*/ if sh == uint32(0) || sh == uint32(65522) || sh >= uint32(65280) {
-				/*line objfmt/elf_dyn.ergo:382:4*/ continue
+			/*line objfmt/elf_dyn.ergo:381:3*/ sh := d.SymShndx[s]
+			/*line objfmt/elf_dyn.ergo:382:3*/ if sh == uint32(0) || sh == uint32(65522) || sh >= uint32(65280) {
+				/*line objfmt/elf_dyn.ergo:383:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:384:3*/ if int(sh) >= len(ins[i].class) || ins[i].class[int(sh)] == uint8(0) {
-				/*line objfmt/elf_dyn.ergo:385:4*/ continue
+			/*line objfmt/elf_dyn.ergo:385:3*/ if int(sh) >= len(ins[i].class) || ins[i].class[int(sh)] == uint8(0) {
+				/*line objfmt/elf_dyn.ergo:386:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:387:3*/ a := ins[i].symAt[s]
-			/*line objfmt/elf_dyn.ergo:388:3*/ if a != uint64(18446744073709551615) {
-				/*line objfmt/elf_dyn.ergo:389:4*/ return struct {
+			/*line objfmt/elf_dyn.ergo:388:3*/ a := ins[i].symAt[s]
+			/*line objfmt/elf_dyn.ergo:389:3*/ if a != uint64(18446744073709551615) {
+				/*line objfmt/elf_dyn.ergo:390:4*/ return struct {
 					F0 uint64
 					F1 bool
 				}{F0: a, F1: true}
 			}
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:393:1*/ return struct {
+	/*line objfmt/elf_dyn.ergo:394:1*/ return struct {
 		F0 uint64
 		F1 bool
 	}{F0: uint64(0), F1: false}
 }
 
-//line objfmt/elf_dyn.ergo:367
+//line objfmt/elf_dyn.ergo:368
 
 //line objfmt/buf.ergo:62:1
 func (w *compiler_sobjfmt__Buf) Put16(at int, x uint32) {
@@ -195886,90 +195886,90 @@ func (w *compiler_sobjfmt__Buf) Put16(at int, x uint32) {
 
 //line objfmt/buf.ergo:63
 
-//line objfmt/elf_dyn.ergo:108:1
+//line objfmt/elf_dyn.ergo:109:1
 func compiler_sobjfmt__elfDynSectionIndex(c uint8, shndx uint32) uint32 {
-	/*line objfmt/elf_dyn.ergo:109:1*/ if shndx == uint32(65521) {
-		/*line objfmt/elf_dyn.ergo:110:2*/ return uint32(65521)
+	/*line objfmt/elf_dyn.ergo:110:1*/ if shndx == uint32(65521) {
+		/*line objfmt/elf_dyn.ergo:111:2*/ return uint32(65521)
 	}
-	/*line objfmt/elf_dyn.ergo:112:1*/ switch c {
+	/*line objfmt/elf_dyn.ergo:113:1*/ switch c {
 	case uint8(1):
-		/*line objfmt/elf_dyn.ergo:113:2*/ return uint32(1)
+		/*line objfmt/elf_dyn.ergo:114:2*/ return uint32(1)
 	case uint8(2):
-		/*line objfmt/elf_dyn.ergo:116:2*/ return uint32(2)
+		/*line objfmt/elf_dyn.ergo:117:2*/ return uint32(2)
 	case uint8(3):
-		/*line objfmt/elf_dyn.ergo:119:2*/ return uint32(3)
+		/*line objfmt/elf_dyn.ergo:120:2*/ return uint32(3)
 	case uint8(4):
-		/*line objfmt/elf_dyn.ergo:122:2*/ return uint32(4)
+		/*line objfmt/elf_dyn.ergo:123:2*/ return uint32(4)
 	case uint8(5):
-		/*line objfmt/elf_dyn.ergo:125:2*/ return uint32(5)
+		/*line objfmt/elf_dyn.ergo:126:2*/ return uint32(5)
 	}
-	/*line objfmt/elf_dyn.ergo:127:1*/ return uint32(0)
+	/*line objfmt/elf_dyn.ergo:128:1*/ return uint32(0)
 }
 
-//line objfmt/elf_dyn.ergo:109
+//line objfmt/elf_dyn.ergo:110
 
-//line objfmt/elf_dyn.ergo:86:1
+//line objfmt/elf_dyn.ergo:87:1
 func compiler_sobjfmt__elfDynHash(name string) uint32 {
-	/*line objfmt/elf_dyn.ergo:87:1*/ h := uint32(0)
-	/*line objfmt/elf_dyn.ergo:88:1*/ r := ergo__Range[int]{Start: 0, End: len(name)}
-	/*line objfmt/elf_dyn.ergo:88:1*/ for i := r.Start; i < r.End; i++ {
-		/*line objfmt/elf_dyn.ergo:89:2*/ h = h<<uint32(4) + uint32(name[i])
-		/*line objfmt/elf_dyn.ergo:90:2*/ g := h & uint32(4026531840)
-		/*line objfmt/elf_dyn.ergo:91:2*/ if g != uint32(0) {
-			/*line objfmt/elf_dyn.ergo:92:3*/ h = h ^ g>>uint32(24)
-			/*line objfmt/elf_dyn.ergo:93:3*/ h = h & (uint32(4294967295) ^ g)
+	/*line objfmt/elf_dyn.ergo:88:1*/ h := uint32(0)
+	/*line objfmt/elf_dyn.ergo:89:1*/ r := ergo__Range[int]{Start: 0, End: len(name)}
+	/*line objfmt/elf_dyn.ergo:89:1*/ for i := r.Start; i < r.End; i++ {
+		/*line objfmt/elf_dyn.ergo:90:2*/ h = h<<uint32(4) + uint32(name[i])
+		/*line objfmt/elf_dyn.ergo:91:2*/ g := h & uint32(4026531840)
+		/*line objfmt/elf_dyn.ergo:92:2*/ if g != uint32(0) {
+			/*line objfmt/elf_dyn.ergo:93:3*/ h = h ^ g>>uint32(24)
+			/*line objfmt/elf_dyn.ergo:94:3*/ h = h & (uint32(4294967295) ^ g)
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:96:1*/ return h
+	/*line objfmt/elf_dyn.ergo:97:1*/ return h
 }
 
-//line objfmt/elf_dyn.ergo:87
+//line objfmt/elf_dyn.ergo:88
 
-//line objfmt/elf_dyn.ergo:99:1
+//line objfmt/elf_dyn.ergo:100:1
 func compiler_sobjfmt__elfDynRelType(mach uint32) uint32 {
-	/*line objfmt/elf_dyn.ergo:100:1*/ if mach == uint32(183) {
-		/*line objfmt/elf_dyn.ergo:101:2*/ return uint32(1027)
+	/*line objfmt/elf_dyn.ergo:101:1*/ if mach == uint32(183) {
+		/*line objfmt/elf_dyn.ergo:102:2*/ return uint32(1027)
 	}
-	/*line objfmt/elf_dyn.ergo:103:1*/ return uint32(8)
+	/*line objfmt/elf_dyn.ergo:104:1*/ return uint32(8)
 }
 
-//line objfmt/elf_dyn.ergo:100
+//line objfmt/elf_dyn.ergo:101
 
-//line objfmt/elf_dyn.ergo:407:1
+//line objfmt/elf_dyn.ergo:408:1
 func (w *compiler_sobjfmt__Buf) elfDynWriteHead(mach uint32, shoff uint64) {
-	/*line objfmt/elf_dyn.ergo:408:1*/ w.Put32(0, uint32(1179403647))
-	/*line objfmt/elf_dyn.ergo:409:1*/ w.b[4] = uint8(2)
-	/*line objfmt/elf_dyn.ergo:410:1*/ w.b[5] = uint8(1)
-	/*line objfmt/elf_dyn.ergo:411:1*/ w.b[6] = uint8(1)
-	/*line objfmt/elf_dyn.ergo:412:1*/ w.Put16(16, uint32(3))
-	/*line objfmt/elf_dyn.ergo:413:1*/ w.Put16(18, mach)
-	/*line objfmt/elf_dyn.ergo:414:1*/ w.Put32(20, uint32(1))
-	/*line objfmt/elf_dyn.ergo:415:1*/ w.Put64(24, uint64(0))
-	/*line objfmt/elf_dyn.ergo:416:1*/ w.Put64(32, uint64(64))
-	/*line objfmt/elf_dyn.ergo:417:1*/ w.Put64(40, shoff)
-	/*line objfmt/elf_dyn.ergo:418:1*/ w.Put16(52, uint32(64))
-	/*line objfmt/elf_dyn.ergo:419:1*/ w.Put16(54, uint32(56))
-	/*line objfmt/elf_dyn.ergo:420:1*/ w.Put16(56, uint32(4))
-	/*line objfmt/elf_dyn.ergo:421:1*/ w.Put16(58, uint32(64))
-	/*line objfmt/elf_dyn.ergo:422:1*/ w.Put16(60, uint32(12))
-	/*line objfmt/elf_dyn.ergo:423:1*/ w.Put16(62, uint32(uint32(11)))
+	/*line objfmt/elf_dyn.ergo:409:1*/ w.Put32(0, uint32(1179403647))
+	/*line objfmt/elf_dyn.ergo:410:1*/ w.b[4] = uint8(2)
+	/*line objfmt/elf_dyn.ergo:411:1*/ w.b[5] = uint8(1)
+	/*line objfmt/elf_dyn.ergo:412:1*/ w.b[6] = uint8(1)
+	/*line objfmt/elf_dyn.ergo:413:1*/ w.Put16(16, uint32(3))
+	/*line objfmt/elf_dyn.ergo:414:1*/ w.Put16(18, mach)
+	/*line objfmt/elf_dyn.ergo:415:1*/ w.Put32(20, uint32(1))
+	/*line objfmt/elf_dyn.ergo:416:1*/ w.Put64(24, uint64(0))
+	/*line objfmt/elf_dyn.ergo:417:1*/ w.Put64(32, uint64(64))
+	/*line objfmt/elf_dyn.ergo:418:1*/ w.Put64(40, shoff)
+	/*line objfmt/elf_dyn.ergo:419:1*/ w.Put16(52, uint32(64))
+	/*line objfmt/elf_dyn.ergo:420:1*/ w.Put16(54, uint32(56))
+	/*line objfmt/elf_dyn.ergo:421:1*/ w.Put16(56, uint32(4))
+	/*line objfmt/elf_dyn.ergo:422:1*/ w.Put16(58, uint32(64))
+	/*line objfmt/elf_dyn.ergo:423:1*/ w.Put16(60, uint32(12))
+	/*line objfmt/elf_dyn.ergo:424:1*/ w.Put16(62, uint32(uint32(11)))
 }
 
-//line objfmt/elf_dyn.ergo:408
+//line objfmt/elf_dyn.ergo:409
 
-//line objfmt/elf_dyn.ergo:396:1
+//line objfmt/elf_dyn.ergo:397:1
 func (w *compiler_sobjfmt__Buf) elfDynPhdr(at int, kind uint32, flags uint32, off uint64, addr uint64, fileSz uint64, memSz uint64, align uint64) {
-	/*line objfmt/elf_dyn.ergo:397:1*/ w.Put32(at, kind)
-	/*line objfmt/elf_dyn.ergo:398:1*/ w.Put32(at+4, flags)
-	/*line objfmt/elf_dyn.ergo:399:1*/ w.Put64(at+8, off)
-	/*line objfmt/elf_dyn.ergo:400:1*/ w.Put64(at+16, addr)
-	/*line objfmt/elf_dyn.ergo:401:1*/ w.Put64(at+24, addr)
-	/*line objfmt/elf_dyn.ergo:402:1*/ w.Put64(at+32, fileSz)
-	/*line objfmt/elf_dyn.ergo:403:1*/ w.Put64(at+40, memSz)
-	/*line objfmt/elf_dyn.ergo:404:1*/ w.Put64(at+48, align)
+	/*line objfmt/elf_dyn.ergo:398:1*/ w.Put32(at, kind)
+	/*line objfmt/elf_dyn.ergo:399:1*/ w.Put32(at+4, flags)
+	/*line objfmt/elf_dyn.ergo:400:1*/ w.Put64(at+8, off)
+	/*line objfmt/elf_dyn.ergo:401:1*/ w.Put64(at+16, addr)
+	/*line objfmt/elf_dyn.ergo:402:1*/ w.Put64(at+24, addr)
+	/*line objfmt/elf_dyn.ergo:403:1*/ w.Put64(at+32, fileSz)
+	/*line objfmt/elf_dyn.ergo:404:1*/ w.Put64(at+40, memSz)
+	/*line objfmt/elf_dyn.ergo:405:1*/ w.Put64(at+48, align)
 }
 
-//line objfmt/elf_dyn.ergo:397
+//line objfmt/elf_dyn.ergo:398
 
 //line objfmt/start.ergo:28:1
 func compiler_sobjfmt__startArm64(env *ergo__Env, mainName string, initName string) (compiler_sobjfmt__Object, error) {
@@ -212856,7 +212856,7 @@ func compiler_scheck_sexpr__callsInstOf(env *ergo__Env, s *compiler_scheck_sstor
 			/*line check/expr/calls_derive.ergo:354:2*/ env.task.Check()
 		}
 		/*line check/expr/calls_derive.ergo:376:2*/ res := ops[np]
-		/*line check/expr/calls_derive.ergo:377:2*/ p := ergo__CloneTuple_256(compiler_scheck_sexpr__importedRec(*s, k, res))
+		/*line check/expr/calls_derive.ergo:377:2*/ p := ergo__CloneTuple_257(compiler_scheck_sexpr__importedRec(*s, k, res))
 		/*line check/expr/calls_derive.ergo:377:2*/ rname := p.F1
 		/*line check/expr/calls_derive.ergo:378:2*/ if rname == "Task" {
 			/*line check/expr/calls_derive.ergo:379:3*/ return struct {
@@ -213777,7 +213777,7 @@ func compiler_scheck_sexpr__isComparableType(env *ergo__Env, s *compiler_scheck_
 						}
 						/*line check/expr/assign.ergo:3615:6*/ handled = true
 					} else {
-						/*line check/expr/assign.ergo:3617:6*/ p := ergo__CloneTuple_199(compiler_scheck_sexpr__recordOf(*s, k, u))
+						/*line check/expr/assign.ergo:3617:6*/ p := ergo__CloneTuple_200(compiler_scheck_sexpr__recordOf(*s, k, u))
 						/*line check/expr/assign.ergo:3617:6*/ ri := p.F0
 						/*line check/expr/assign.ergo:3617:6*/ targs := p.F1
 						/*line check/expr/assign.ergo:3618:6*/ if ri >= 0 {
@@ -248183,7 +248183,7 @@ func compiler_snb2_semit__callInternal[E any](env *ergo__Env, wE struct {
 			F1 int
 		}{F0: compiler_snb2_semit__noMuts(ps), F1: 0}
 	} else {
-		/*line nb2/emit/call.ergo:234:53*/ if19 = ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(c.P.Types, c.P.Funcs[ins.A]))
+		/*line nb2/emit/call.ergo:234:53*/ if19 = ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(c.P.Types, c.P.Funcs[ins.A]))
 	}
 	/*line nb2/emit/call.ergo:234:1*/ p_1 := if19
 	/*line nb2/emit/call.ergo:234:1*/ moffs := p_1.F0
@@ -248544,7 +248544,7 @@ func compiler_snb2_semit__retWith[E any](env *ergo__Env, wE struct {
 		/*line nb2/emit/call.ergo:137:37*/ if10 = 0
 	}
 	/*line nb2/emit/call.ergo:137:1*/ first := if10
-	/*line nb2/emit/call.ergo:138:1*/ p_1 := ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(c.P.Types, c.P.Funcs[c.fn]))
+	/*line nb2/emit/call.ergo:138:1*/ p_1 := ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(c.P.Types, c.P.Funcs[c.fn]))
 	/*line nb2/emit/call.ergo:138:1*/ moffs := p_1.F0
 	/*line nb2/emit/call.ergo:138:1*/ wb := p_1.F1
 	/*line nb2/emit/call.ergo:139:1*/ if wb > 0 {
@@ -249043,7 +249043,7 @@ func compiler_snb2_semit__makeClosure[E any](env *ergo__Env, wE struct {
 	/*line nb2/emit/call.ergo:689:1*/ fFails := slices.Clone[[]int, int](c.P.Funcs[ins.A].Fails)
 	/*line nb2/emit/call.ergo:690:1*/ ft := c.P.Funcs[c.fn].Locals[ins.D]
 	/*line nb2/emit/call.ergo:691:1*/ if len(fFails) > 0 || len(c.P.Types.Types[ft].Variants) > 0 || strings__HasSuffix(c.P.Types.Types[ft].Key, "!") {
-		/*line nb2/emit/call.ergo:692:2*/ p_1 := ergo__CloneTuple_64(compiler_snb2_semit__valueFails(c.P, ft, fFails))
+		/*line nb2/emit/call.ergo:692:2*/ p_1 := ergo__CloneTuple_65(compiler_snb2_semit__valueFails(c.P, ft, fFails))
 		/*line nb2/emit/call.ergo:692:2*/ want := p_1.F0
 		/*line nb2/emit/call.ergo:692:2*/ ok := p_1.F1
 		/*line nb2/emit/call.ergo:693:2*/ if !ok || compiler_snb2_semit__calledThrough(c.P, ft) && (!compiler_snb2_semit__adapts(fFails, want) || !ergo__EqualSlice_3(compiler_snb2_semit__thunkFails(c.P, ins.A), want)) {
@@ -249086,7 +249086,7 @@ func compiler_snb2_semit__makeClosure[E any](env *ergo__Env, wE struct {
 			}
 		}
 	}
-	/*line nb2/emit/call.ergo:715:1*/ p_2 := ergo__CloneTuple_65(compiler_snb2_semit__capLayout(c.P.Types, cts))
+	/*line nb2/emit/call.ergo:715:1*/ p_2 := ergo__CloneTuple_66(compiler_snb2_semit__capLayout(c.P.Types, cts))
 	/*line nb2/emit/call.ergo:715:1*/ offs := p_2.F0
 	/*line nb2/emit/call.ergo:715:1*/ bytes := p_2.F1
 	/*line nb2/emit/call.ergo:716:12*/ v_2 := c.capDesc(env, cts)
@@ -261594,7 +261594,7 @@ func ergo__callInternalAmd64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *
 			F1 int
 		}{F0: compiler_snb2_semit__noMuts(ps), F1: 0}
 	} else {
-		/*line nb2/emit/call.ergo:234:53*/ p_1 = ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(c.P.Types, c.P.Funcs[ins.A]))
+		/*line nb2/emit/call.ergo:234:53*/ p_1 = ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(c.P.Types, c.P.Funcs[ins.A]))
 	}
 	/*line nb2/emit/call.ergo:234:1*/ moffs := p_1.F0
 	/*line nb2/emit/call.ergo:234:1*/ wb := p_1.F1
@@ -262469,7 +262469,7 @@ func ergo__retWithAmd64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *compi
 	} else {
 		/*line nb2/emit/call.ergo:137:37*/ first = 0
 	}
-	/*line nb2/emit/call.ergo:138:1*/ p_1 := ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(c.P.Types, c.P.Funcs[c.fn]))
+	/*line nb2/emit/call.ergo:138:1*/ p_1 := ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(c.P.Types, c.P.Funcs[c.fn]))
 	/*line nb2/emit/call.ergo:138:1*/ moffs := p_1.F0
 	/*line nb2/emit/call.ergo:138:1*/ wb := p_1.F1
 	/*line nb2/emit/call.ergo:139:1*/ if wb > 0 {
@@ -262707,7 +262707,7 @@ func ergo__makeClosureAmd64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *c
 	/*line nb2/emit/call.ergo:689:1*/ fFails := slices.Clone[[]int, int](c.P.Funcs[ins.A].Fails)
 	/*line nb2/emit/call.ergo:690:1*/ ft := c.P.Funcs[c.fn].Locals[ins.D]
 	/*line nb2/emit/call.ergo:691:1*/ if len(fFails) > 0 || len(c.P.Types.Types[ft].Variants) > 0 || strings__HasSuffix(c.P.Types.Types[ft].Key, "!") {
-		/*line nb2/emit/call.ergo:692:2*/ p_1 := ergo__CloneTuple_64(compiler_snb2_semit__valueFails(c.P, ft, fFails))
+		/*line nb2/emit/call.ergo:692:2*/ p_1 := ergo__CloneTuple_65(compiler_snb2_semit__valueFails(c.P, ft, fFails))
 		/*line nb2/emit/call.ergo:692:2*/ want := p_1.F0
 		/*line nb2/emit/call.ergo:692:2*/ ok := p_1.F1
 		/*line nb2/emit/call.ergo:693:2*/ if !ok || compiler_snb2_semit__calledThrough(c.P, ft) && (!compiler_snb2_semit__adapts(fFails, want) || !ergo__EqualSlice_3(compiler_snb2_semit__thunkFails(c.P, ins.A), want)) {
@@ -262792,7 +262792,7 @@ func ergo__makeClosureAmd64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *c
 			}
 		}
 	}
-	/*line nb2/emit/call.ergo:715:1*/ p_2 := ergo__CloneTuple_65(compiler_snb2_semit__capLayout(c.P.Types, cts))
+	/*line nb2/emit/call.ergo:715:1*/ p_2 := ergo__CloneTuple_66(compiler_snb2_semit__capLayout(c.P.Types, cts))
 	/*line nb2/emit/call.ergo:715:1*/ offs := p_2.F0
 	/*line nb2/emit/call.ergo:715:1*/ bytes := p_2.F1
 	/*line nb2/emit/call.ergo:716:12*/ desc := c.capDesc(env, cts)
@@ -275583,7 +275583,7 @@ func ergo__callInternalArm64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *
 			F1 int
 		}{F0: compiler_snb2_semit__noMuts(ps), F1: 0}
 	} else {
-		/*line nb2/emit/call.ergo:234:53*/ p_1 = ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(c.P.Types, c.P.Funcs[ins.A]))
+		/*line nb2/emit/call.ergo:234:53*/ p_1 = ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(c.P.Types, c.P.Funcs[ins.A]))
 	}
 	/*line nb2/emit/call.ergo:234:1*/ moffs := p_1.F0
 	/*line nb2/emit/call.ergo:234:1*/ wb := p_1.F1
@@ -276843,7 +276843,7 @@ func ergo__retWithArm64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *compi
 	} else {
 		/*line nb2/emit/call.ergo:137:37*/ first = 0
 	}
-	/*line nb2/emit/call.ergo:138:1*/ p_1 := ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(c.P.Types, c.P.Funcs[c.fn]))
+	/*line nb2/emit/call.ergo:138:1*/ p_1 := ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(c.P.Types, c.P.Funcs[c.fn]))
 	/*line nb2/emit/call.ergo:138:1*/ moffs := p_1.F0
 	/*line nb2/emit/call.ergo:138:1*/ wb := p_1.F1
 	/*line nb2/emit/call.ergo:139:1*/ if wb > 0 {
@@ -277145,7 +277145,7 @@ func ergo__makeClosureArm64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *c
 	/*line nb2/emit/call.ergo:689:1*/ fFails := slices.Clone[[]int, int](c.P.Funcs[ins.A].Fails)
 	/*line nb2/emit/call.ergo:690:1*/ ft := c.P.Funcs[c.fn].Locals[ins.D]
 	/*line nb2/emit/call.ergo:691:1*/ if len(fFails) > 0 || len(c.P.Types.Types[ft].Variants) > 0 || strings__HasSuffix(c.P.Types.Types[ft].Key, "!") {
-		/*line nb2/emit/call.ergo:692:2*/ p_1 := ergo__CloneTuple_64(compiler_snb2_semit__valueFails(c.P, ft, fFails))
+		/*line nb2/emit/call.ergo:692:2*/ p_1 := ergo__CloneTuple_65(compiler_snb2_semit__valueFails(c.P, ft, fFails))
 		/*line nb2/emit/call.ergo:692:2*/ want := p_1.F0
 		/*line nb2/emit/call.ergo:692:2*/ ok := p_1.F1
 		/*line nb2/emit/call.ergo:693:2*/ if !ok || compiler_snb2_semit__calledThrough(c.P, ft) && (!compiler_snb2_semit__adapts(fFails, want) || !ergo__EqualSlice_3(compiler_snb2_semit__thunkFails(c.P, ins.A), want)) {
@@ -277246,7 +277246,7 @@ func ergo__makeClosureArm64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, e *c
 			}
 		}
 	}
-	/*line nb2/emit/call.ergo:715:1*/ p_2 := ergo__CloneTuple_65(compiler_snb2_semit__capLayout(c.P.Types, cts))
+	/*line nb2/emit/call.ergo:715:1*/ p_2 := ergo__CloneTuple_66(compiler_snb2_semit__capLayout(c.P.Types, cts))
 	/*line nb2/emit/call.ergo:715:1*/ offs := p_2.F0
 	/*line nb2/emit/call.ergo:715:1*/ bytes := p_2.F1
 	/*line nb2/emit/call.ergo:716:12*/ desc := c.capDesc(env, cts)
@@ -296412,7 +296412,7 @@ func compiler_scheck_sexpr__derivedProviderOperations(env *ergo__Env, s *compile
 		}
 		/*line check/expr/call.ergo:3824:2*/ return m7
 	}
-	/*line check/expr/call.ergo:3835:1*/ p := ergo__CloneTuple_256(compiler_scheck_sexpr__importedRec(*s, k, c))
+	/*line check/expr/call.ergo:3835:1*/ p := ergo__CloneTuple_257(compiler_scheck_sexpr__importedRec(*s, k, c))
 	/*line check/expr/call.ergo:3835:1*/ path := p.F0
 	/*line check/expr/call.ergo:3835:1*/ name := p.F1
 	/*line check/expr/call.ergo:3835:1*/ targs := p.F2
@@ -305756,7 +305756,7 @@ func (c compiler_scheck_sdiag__overlapCtx) ergo__compiler_scheck_sdiag__reachedO
 	}
 	/*line check/diag/context_cycles.ergo:151:1*/ sn := slices.Clone[[]dense__ID[compiler_scheck_sstore__PNode], dense__ID[compiler_scheck_sstore__PNode]](seen)
 	/*line check/diag/context_cycles.ergo:152:1*/ for _, ch := range c.p.Tree.ergo__compiler_ssyntax__ChildrenOwned(x, ([]uint32{})) {
-		/*line check/diag/context_cycles.ergo:153:2*/ p_4 := ergo__CloneTuple_61(c.ergo__compiler_scheck_sdiag__reachedOwned(ctxs, c.p.Tree.NodeAt(int(ch)), sn, slices.Clone[[]int, int](out)))
+		/*line check/diag/context_cycles.ergo:153:2*/ p_4 := ergo__CloneTuple_62(c.ergo__compiler_scheck_sdiag__reachedOwned(ctxs, c.p.Tree.NodeAt(int(ch)), sn, slices.Clone[[]int, int](out)))
 		/*line check/diag/context_cycles.ergo:153:2*/ out = p_4.F0
 		/*line check/diag/context_cycles.ergo:153:2*/ sn = p_4.F1
 	}
@@ -318893,7 +318893,7 @@ func compiler_scheck_sexpr__zeroAuthorityText(env *ergo__Env, s *compiler_scheck
 			F1 string
 		}{F0: "", F1: ""}
 	}
-	/*line check/expr/value_rules.ergo:142:1*/ p_1 := ergo__CloneTuple_199(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/value_rules.ergo:142:1*/ p_1 := ergo__CloneTuple_200(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/value_rules.ergo:142:1*/ r := p_1.F0
 	/*line check/expr/value_rules.ergo:142:1*/ targs := p_1.F1
 	/*line check/expr/value_rules.ergo:143:1*/ if r >= 0 && len(targs) == len(k.Recs[r].Params) && !k.Recs[r].Op && !k.Recs[r].Derived {
@@ -319128,7 +319128,7 @@ func compiler_scheck_sexpr__hasZeroValue(env *ergo__Env, s *compiler_scheck_ssto
 			}
 		}
 	}
-	/*line check/expr/value_rules.ergo:224:1*/ p := ergo__CloneTuple_199(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/value_rules.ergo:224:1*/ p := ergo__CloneTuple_200(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/value_rules.ergo:224:1*/ r := p.F0
 	/*line check/expr/value_rules.ergo:224:1*/ targs := p.F1
 	/*line check/expr/value_rules.ergo:225:1*/ if r >= 0 && len(targs) == len(k.Recs[r].Params) && !k.Recs[r].Op && !k.Recs[r].Derived {
@@ -343155,7 +343155,7 @@ func (c *compiler_snb2_semit__Ctx) ifaceMethodThunk(env *ergo__Env, srcTy int, o
 		/*line nb2/emit/iface.ergo:367:2*/ return 0, (*c).refuse("ifacemake", "interface method "+c.P.Funcs[fi].Name+" has no receiver parameter")
 	}
 	/*line nb2/emit/iface.ergo:369:1*/ tab := ergo__CloneTable(c.P.Types)
-	/*line nb2/emit/iface.ergo:370:1*/ p := ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
+	/*line nb2/emit/iface.ergo:370:1*/ p := ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
 	/*line nb2/emit/iface.ergo:370:1*/ moffs := p.F0
 	/*line nb2/emit/iface.ergo:371:1*/ pc := 1024
 	/*line nb2/emit/iface.ergo:371:1*/ for q, o := range moffs {
@@ -383702,7 +383702,7 @@ func compiler_scheck_sexpr__convsHeld(env *ergo__Env, s *compiler_scheck_sstore_
 	/*line check/expr/convs.ergo:202:1*/ if kind != 2 && kind != 10 && kind != 16 {
 		/*line check/expr/convs.ergo:203:2*/ return ""
 	}
-	/*line check/expr/convs.ergo:205:1*/ p := ergo__CloneTuple_256(compiler_scheck_sexpr__ImportedRec(*s, k, u))
+	/*line check/expr/convs.ergo:205:1*/ p := ergo__CloneTuple_257(compiler_scheck_sexpr__ImportedRec(*s, k, u))
 	/*line check/expr/convs.ergo:205:1*/ path := p.F0
 	/*line check/expr/convs.ergo:205:1*/ name := p.F1
 	/*line check/expr/convs.ergo:205:1*/ args_1 := p.F2
@@ -419661,7 +419661,7 @@ func compiler_snb2_semit__ifaceMethodThunkIn[E any](env *ergo__Env, wE struct {
 }, c *compiler_snb2_semit__Ctx, a *E, srcTy int, fi int, opFails []int, name string) (uint32, error) {
 	/*line nb2/emit/iface.ergo:396:1*/ env.task.Check()
 	/*line nb2/emit/iface.ergo:397:1*/ tab := ergo__CloneTable(c.P.Types)
-	/*line nb2/emit/iface.ergo:398:1*/ p_1 := ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
+	/*line nb2/emit/iface.ergo:398:1*/ p_1 := ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
 	/*line nb2/emit/iface.ergo:398:1*/ moffs := p_1.F0
 	/*line nb2/emit/iface.ergo:398:1*/ fwb := p_1.F1
 	/*line nb2/emit/iface.ergo:399:1*/ cell := moffs[0] >= 0
@@ -419840,7 +419840,7 @@ func compiler_snb2_semit__ifaceMethodThunkIn[E any](env *ergo__Env, wE struct {
 func ergo__ifaceMethodThunkInAmd64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, a *compiler_sobjfmt__Amd64Asm, srcTy int, fi int, opFails []int, name string) (uint32, error) {
 	/*line nb2/emit/iface.ergo:396:1*/ env.task.Check()
 	/*line nb2/emit/iface.ergo:397:1*/ tab := ergo__CloneTable(c.P.Types)
-	/*line nb2/emit/iface.ergo:398:1*/ p_1 := ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
+	/*line nb2/emit/iface.ergo:398:1*/ p_1 := ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
 	/*line nb2/emit/iface.ergo:398:1*/ moffs := p_1.F0
 	/*line nb2/emit/iface.ergo:398:1*/ fwb := p_1.F1
 	/*line nb2/emit/iface.ergo:399:1*/ cell := moffs[0] >= 0
@@ -420190,7 +420190,7 @@ func ergo__ifaceMethodThunkInAmd64Asm(env *ergo__Env, c *compiler_snb2_semit__Ct
 func ergo__ifaceMethodThunkInArm64Asm(env *ergo__Env, c *compiler_snb2_semit__Ctx, a *compiler_sobjfmt__Arm64Asm, srcTy int, fi int, opFails []int, name string) (uint32, error) {
 	/*line nb2/emit/iface.ergo:396:1*/ env.task.Check()
 	/*line nb2/emit/iface.ergo:397:1*/ tab := ergo__CloneTable(c.P.Types)
-	/*line nb2/emit/iface.ergo:398:1*/ p_1 := ergo__CloneTuple_65(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
+	/*line nb2/emit/iface.ergo:398:1*/ p_1 := ergo__CloneTuple_66(compiler_snb2_semit__mutPlan(tab, c.P.Funcs[fi]))
 	/*line nb2/emit/iface.ergo:398:1*/ moffs := p_1.F0
 	/*line nb2/emit/iface.ergo:398:1*/ fwb := p_1.F1
 	/*line nb2/emit/iface.ergo:399:1*/ cell := moffs[0] >= 0
@@ -493378,7 +493378,7 @@ func compiler_scheck_sexpr__PropertyParamWhy(env *ergo__Env, s *compiler_scheck_
 		/*line check/expr/value_rules.ergo:368:1*/ n_2 := option__None{}
 		/*line check/expr/value_rules.ergo:368:1*/ _ = n_2
 	}
-	/*line check/expr/value_rules.ergo:373:1*/ p_2 := ergo__CloneTuple_199(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/value_rules.ergo:373:1*/ p_2 := ergo__CloneTuple_200(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/value_rules.ergo:373:1*/ r := p_2.F0
 	/*line check/expr/value_rules.ergo:373:1*/ targs := p_2.F1
 	/*line check/expr/value_rules.ergo:374:1*/ if r >= 0 && len(targs) == len(k.Recs[r].Params) && !k.Recs[r].Op && !k.Recs[r].Derived {
@@ -495589,7 +495589,7 @@ func compiler_scheck_sexpr__call(env *ergo__Env, s *compiler_scheck_sstore__Stor
 					/*line check/expr/call.ergo:943:5*/ inl91:
 					/*line check/expr/call.ergo:943:5*/ {
 					}
-					/*line check/expr/call.ergo:944:5*/ p_3 := ergo__CloneTuple_55(compiler_scheck_sexpr__sigParts(*s, k, f, n))
+					/*line check/expr/call.ergo:944:5*/ p_3 := ergo__CloneTuple_56(compiler_scheck_sexpr__sigParts(*s, k, f, n))
 					/*line check/expr/call.ergo:944:5*/ params_2 := p_3.F0
 					/*line check/expr/call.ergo:944:5*/ r_3 := p_3.F1
 					/*line check/expr/call.ergo:945:5*/ t.valueCalls = append(t.valueCalls, compiler_scheck_sexpr__fnValueCall{call: k.pnode(t.file, x), sig: f})
@@ -495712,7 +495712,7 @@ func compiler_scheck_sexpr__call(env *ergo__Env, s *compiler_scheck_sstore__Stor
 		/*line check/expr/call.ergo:976:2*/ inl99:
 		/*line check/expr/call.ergo:976:2*/ {
 		}
-		/*line check/expr/call.ergo:977:2*/ p_4 := ergo__CloneTuple_55(compiler_scheck_sexpr__sigParts(*s, k, f_1.Sig, n))
+		/*line check/expr/call.ergo:977:2*/ p_4 := ergo__CloneTuple_56(compiler_scheck_sexpr__sigParts(*s, k, f_1.Sig, n))
 		/*line check/expr/call.ergo:977:2*/ params_3 := p_4.F0
 		/*line check/expr/call.ergo:977:2*/ r_4 := p_4.F1
 		/*line check/expr/call.ergo:978:2*/ {
@@ -496264,7 +496264,7 @@ func compiler_scheck_sexpr__composite(env *ergo__Env, s *compiler_scheck_sstore_
 			}
 		}
 		/*line check/expr/call.ergo:4187:2*/ if cl.Base == dense__NoIDMono_i1428406671() && !compiler_scheck_sexpr__outsideRec(*s, k, rt_1.Value) && !compiler_scheck_sexpr__hasInvalidT(*s, rt_1.Value, 0) {
-			/*line check/expr/call.ergo:4188:3*/ p_1 := ergo__CloneTuple_199(compiler_scheck_sexpr__recordOf(*s, k, rt_1.Value))
+			/*line check/expr/call.ergo:4188:3*/ p_1 := ergo__CloneTuple_200(compiler_scheck_sexpr__recordOf(*s, k, rt_1.Value))
 			/*line check/expr/call.ergo:4188:3*/ r_2 := p_1.F0
 			/*line check/expr/call.ergo:4188:3*/ targs := p_1.F1
 			/*line check/expr/call.ergo:4189:3*/ if r_2 >= 0 && len(targs) == len(k.Recs[r_2].Params) && !k.Recs[r_2].Op && !k.Recs[r_2].Derived {
@@ -501124,9 +501124,9 @@ func compiler_scheck_stypes__Join(env *ergo__Env, s *compiler_scheck_sstore__Sto
 func compiler_scheck_sexpr__importJoin(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, cur dense__ID[compiler_scheck_sstore__TKey], next dense__ID[compiler_scheck_sstore__TKey]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/values.ergo:561:1*/ env.task.Check()
 	/*line check/expr/values.ergo:561:1*/ k_Ifaces := k.Ifaces
-	/*line check/expr/values.ergo:562:1*/ p := ergo__CloneTuple_256(compiler_scheck_sexpr__importedRec(*s, k, cur))
+	/*line check/expr/values.ergo:562:1*/ p := ergo__CloneTuple_257(compiler_scheck_sexpr__importedRec(*s, k, cur))
 	/*line check/expr/values.ergo:562:1*/ path := p.F0
-	/*line check/expr/values.ergo:563:1*/ p_1 := ergo__CloneTuple_256(compiler_scheck_sexpr__importedRec(*s, k, next))
+	/*line check/expr/values.ergo:563:1*/ p_1 := ergo__CloneTuple_257(compiler_scheck_sexpr__importedRec(*s, k, next))
 	/*line check/expr/values.ergo:563:1*/ npath := p_1.F0
 	/*line check/expr/values.ergo:563:1*/ nextName := p_1.F1
 	/*line check/expr/values.ergo:563:1*/ nextArgs := p_1.F2
@@ -501727,7 +501727,7 @@ func compiler_scheck_sexpr__fieldType(env *ergo__Env, s *compiler_scheck_sstore_
 		/*line check/expr/call.ergo:3683:9*/ v := compiler_scheck_sexpr__fieldType(env, s, k, (*s).OperandsOf(ty)[0], name, at)
 		/*line check/expr/call.ergo:3683:2*/ return v
 	}
-	/*line check/expr/call.ergo:3685:1*/ p := ergo__CloneTuple_199(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/call.ergo:3685:1*/ p := ergo__CloneTuple_200(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/call.ergo:3685:1*/ r := p.F0
 	/*line check/expr/call.ergo:3685:1*/ targs := p.F1
 	/*line check/expr/call.ergo:3686:1*/ if r < 0 {
@@ -502657,7 +502657,7 @@ func compiler_scheck_sexpr__recordFieldList(env *ergo__Env, s *compiler_scheck_s
 	/*line check/expr/match_checks.ergo:1004:1*/ inl0:
 	/*line check/expr/match_checks.ergo:1004:1*/ {
 	}
-	/*line check/expr/match_checks.ergo:1005:1*/ p := ergo__CloneTuple_199(compiler_scheck_sexpr__recordOf(*s, k, u))
+	/*line check/expr/match_checks.ergo:1005:1*/ p := ergo__CloneTuple_200(compiler_scheck_sexpr__recordOf(*s, k, u))
 	/*line check/expr/match_checks.ergo:1005:1*/ r := p.F0
 	/*line check/expr/match_checks.ergo:1005:1*/ targs := p.F1
 	/*line check/expr/match_checks.ergo:1006:1*/ if r >= 0 {
@@ -502671,7 +502671,7 @@ func compiler_scheck_sexpr__recordFieldList(env *ergo__Env, s *compiler_scheck_s
 		}
 		/*line check/expr/match_checks.ergo:1015:2*/ return option__Option[[]compiler_scheck_sexpr__mcFieldSpec]{}.of0(option__Some[[]compiler_scheck_sexpr__mcFieldSpec]{Value: out})
 	}
-	/*line check/expr/match_checks.ergo:1017:1*/ p_1 := ergo__CloneTuple_256(compiler_scheck_sexpr__importedRec(*s, k, u))
+	/*line check/expr/match_checks.ergo:1017:1*/ p_1 := ergo__CloneTuple_257(compiler_scheck_sexpr__importedRec(*s, k, u))
 	/*line check/expr/match_checks.ergo:1017:1*/ path := p_1.F0
 	/*line check/expr/match_checks.ergo:1017:1*/ rec := p_1.F1
 	/*line check/expr/match_checks.ergo:1017:1*/ iargs := p_1.F2
@@ -504746,7 +504746,7 @@ func compiler_scheck_sexpr__wireStructFields(env *ergo__Env, s *compiler_scheck_
 } {
 	/*line check/expr/wire_reason.ergo:272:1*/ env.task.Check()
 	/*line check/expr/wire_reason.ergo:272:1*/ k_Deps := k.Deps
-	/*line check/expr/wire_reason.ergo:273:1*/ p := ergo__CloneTuple_199(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/wire_reason.ergo:273:1*/ p := ergo__CloneTuple_200(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/wire_reason.ergo:273:1*/ r := p.F0
 	/*line check/expr/wire_reason.ergo:273:1*/ targs := p.F1
 	/*line check/expr/wire_reason.ergo:274:1*/ if r >= 0 {
@@ -518553,7 +518553,7 @@ func (cx compiler_scheck_sdiag__authCx) authUnwrapToImportedRec(env *ergo__Env, 
 			/*line check/diag/authority.ergo:1667:3*/ env.task.Check()
 			/*line check/diag/authority.ergo:1667:3*/ continue
 		}
-		/*line check/diag/authority.ergo:1669:2*/ p := ergo__CloneTuple_256(compiler_scheck_sexpr__ImportedRec(env_1.s, cx.k, t))
+		/*line check/diag/authority.ergo:1669:2*/ p := ergo__CloneTuple_257(compiler_scheck_sexpr__ImportedRec(env_1.s, cx.k, t))
 		/*line check/diag/authority.ergo:1669:2*/ path := p.F0
 		/*line check/diag/authority.ergo:1669:2*/ recName := p.F1
 		/*line check/diag/authority.ergo:1669:2*/ targs := p.F2
@@ -523610,7 +523610,7 @@ func compiler_scheck_sexpr__callMember(env *ergo__Env, s *compiler_scheck_sstore
 	/*line check/expr/call.ergo:2162:1*/ if len(m.Own) == 0 {
 		/*line check/expr/call.ergo:2163:2*/ t.valueCalls = append(t.valueCalls, compiler_scheck_sexpr__fnValueCall{call: k.pnode(t.file, x), sig: sig})
 	}
-	/*line check/expr/call.ergo:2165:1*/ p := ergo__CloneTuple_55(compiler_scheck_sexpr__sigParts(*s, k, sig, n))
+	/*line check/expr/call.ergo:2165:1*/ p := ergo__CloneTuple_56(compiler_scheck_sexpr__sigParts(*s, k, sig, n))
 	/*line check/expr/call.ergo:2165:1*/ params_1 := p.F0
 	/*line check/expr/call.ergo:2165:1*/ result_1 := p.F1
 	/*line check/expr/call.ergo:2166:1*/ {
@@ -524874,7 +524874,7 @@ func compiler_scheck_sexpr__valueCall(env *ergo__Env, s *compiler_scheck_sstore_
 			/*line check/expr/call.ergo:1686:3*/ {
 			}
 			/*line check/expr/call.ergo:1687:3*/ t.valueCalls = append(t.valueCalls, compiler_scheck_sexpr__fnValueCall{call: k.pnode(t.file, x), sig: f})
-			/*line check/expr/call.ergo:1688:3*/ p := ergo__CloneTuple_55(compiler_scheck_sexpr__sigParts(*s, k, f, n))
+			/*line check/expr/call.ergo:1688:3*/ p := ergo__CloneTuple_56(compiler_scheck_sexpr__sigParts(*s, k, f, n))
 			/*line check/expr/call.ergo:1688:3*/ params_1 := p.F0
 			/*line check/expr/call.ergo:1688:3*/ r := p.F1
 			/*line check/expr/call.ergo:1689:3*/ {
@@ -525713,7 +525713,7 @@ func compiler_scheck_sexpr__trailingCall(env *ergo__Env, s *compiler_scheck_ssto
 			F1 option__Option[dense__ID[compiler_scheck_sstore__TKey]]
 		}{F0: false, F1: option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})}
 	}
-	/*line check/expr/call.ergo:1012:1*/ p_1 := ergo__CloneTuple_55(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n+1))
+	/*line check/expr/call.ergo:1012:1*/ p_1 := ergo__CloneTuple_56(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n+1))
 	/*line check/expr/call.ergo:1012:1*/ params_1 := p_1.F0
 	/*line check/expr/call.ergo:1012:1*/ r := p_1.F1
 	/*line check/expr/call.ergo:1013:1*/ if len(params_1) != n+1 || (*s).KindOfType(compiler_scheck_sinfer__Unmarked(*s, params_1[n])) != 13 {
@@ -526816,7 +526816,7 @@ func compiler_scheck_sexpr__generic(env *ergo__Env, s *compiler_scheck_sstore__S
 	} else {
 		/*line check/expr/call.ergo:2257:38*/ m = 0
 	}
-	/*line check/expr/call.ergo:2258:1*/ p_1 := ergo__CloneTuple_55(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n+m))
+	/*line check/expr/call.ergo:2258:1*/ p_1 := ergo__CloneTuple_56(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n+m))
 	/*line check/expr/call.ergo:2258:1*/ params_1 := p_1.F0
 	/*line check/expr/call.ergo:2258:1*/ r := p_1.F1
 	/*line check/expr/call.ergo:2262:1*/ if f.Builtin == "" {
@@ -535673,7 +535673,7 @@ func compiler_scheck_sexpr__cinteropField(s *compiler_scheck_sstore__Store, k co
 //line check/expr/deps.ergo:345:1
 func compiler_scheck_sexpr__importedField(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, ty dense__ID[compiler_scheck_sstore__TKey], name string, at int) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/deps.ergo:345:1*/ env.task.Check()
-	/*line check/expr/deps.ergo:346:1*/ p_1 := ergo__CloneTuple_256(compiler_scheck_sexpr__importedRec(*s, k, ty))
+	/*line check/expr/deps.ergo:346:1*/ p_1 := ergo__CloneTuple_257(compiler_scheck_sexpr__importedRec(*s, k, ty))
 	/*line check/expr/deps.ergo:346:1*/ path := p_1.F0
 	/*line check/expr/deps.ergo:346:1*/ rec := p_1.F1
 	/*line check/expr/deps.ergo:346:1*/ targs := p_1.F2
@@ -551594,7 +551594,7 @@ func compiler_scheck_sexpr__wireEach(env *ergo__Env, s *compiler_scheck_sstore__
 		}
 		/*line check/expr/wire.ergo:608:2*/ return
 	}
-	/*line check/expr/wire.ergo:610:1*/ p_1 := ergo__CloneTuple_256(compiler_scheck_sexpr__importedRec(*s, k, ty))
+	/*line check/expr/wire.ergo:610:1*/ p_1 := ergo__CloneTuple_257(compiler_scheck_sexpr__importedRec(*s, k, ty))
 	/*line check/expr/wire.ergo:610:1*/ ipath := p_1.F0
 	/*line check/expr/wire.ergo:610:1*/ iname := p_1.F1
 	/*line check/expr/wire.ergo:610:1*/ iargs := p_1.F2
@@ -551890,7 +551890,7 @@ func compiler_scheck_sexpr__wireEach(env *ergo__Env, s *compiler_scheck_sstore__
 			}
 		}
 	}
-	/*line check/expr/wire.ergo:658:1*/ p_3 := ergo__CloneTuple_199(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/wire.ergo:658:1*/ p_3 := ergo__CloneTuple_200(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/wire.ergo:658:1*/ r := p_3.F0
 	/*line check/expr/wire.ergo:658:1*/ rargs := p_3.F1
 	/*line check/expr/wire.ergo:659:1*/ if r >= 0 {
@@ -552866,7 +552866,7 @@ func compiler_scheck_sexpr__callMethodFn(env *ergo__Env, s *compiler_scheck_ssto
 	/*line check/expr/call.ergo:1869:1*/ inl17:
 	/*line check/expr/call.ergo:1869:1*/ {
 	}
-	/*line check/expr/call.ergo:1870:1*/ p := ergo__CloneTuple_55(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n+1))
+	/*line check/expr/call.ergo:1870:1*/ p := ergo__CloneTuple_56(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n+1))
 	/*line check/expr/call.ergo:1870:1*/ params_1 := p.F0
 	/*line check/expr/call.ergo:1870:1*/ r := p.F1
 	/*line check/expr/call.ergo:1871:1*/ {
@@ -556191,7 +556191,7 @@ func compiler_scheck_sexpr__checkInferFailure(s *compiler_scheck_sstore__Store, 
 	/*line check/expr/assign.ergo:4142:1*/ tr := k.tree(t.file)
 	/*line check/expr/assign.ergo:4143:1*/ n := c.Args.Len()
 	/*line check/expr/assign.ergo:4144:1*/ paramArgsOk := true
-	/*line check/expr/assign.ergo:4145:1*/ p_1 := ergo__CloneTuple_55(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n))
+	/*line check/expr/assign.ergo:4145:1*/ p_1 := ergo__CloneTuple_56(compiler_scheck_sexpr__sigParts(*s, k, f.Sig, n))
 	/*line check/expr/assign.ergo:4145:1*/ params_1 := p_1.F0
 	/*line check/expr/assign.ergo:4146:1*/ for _, p0 := range params_1 {
 		/*line check/expr/assign.ergo:4147:2*/ if compiler_scheck_sexpr__hasInvalidT(*s, p0, 0) || compiler_scheck_sexpr__anyGoForeign(*s, k, p0, 0) || compiler_scheck_sexpr__anyRoleInType(*s, k, p0, 0) {
@@ -558077,7 +558077,7 @@ func compiler_scheck_sexpr__isEquatableType(env *ergo__Env, s *compiler_scheck_s
 						}
 						/*line check/expr/assign.ergo:3486:6*/ handled = true
 					} else {
-						/*line check/expr/assign.ergo:3488:6*/ p := ergo__CloneTuple_199(compiler_scheck_sexpr__recordOf(*s, k, u))
+						/*line check/expr/assign.ergo:3488:6*/ p := ergo__CloneTuple_200(compiler_scheck_sexpr__recordOf(*s, k, u))
 						/*line check/expr/assign.ergo:3488:6*/ ri := p.F0
 						/*line check/expr/assign.ergo:3488:6*/ targs := p.F1
 						/*line check/expr/assign.ergo:3489:6*/ if ri >= 0 {
@@ -569878,7 +569878,7 @@ func compiler_scheck_sexpr__wireNeedsEach(env *ergo__Env, s *compiler_scheck_sst
 		}
 		/*line check/expr/wire.ergo:513:2*/ return
 	}
-	/*line check/expr/wire.ergo:515:1*/ p_2 := ergo__CloneTuple_199(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/wire.ergo:515:1*/ p_2 := ergo__CloneTuple_200(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/wire.ergo:515:1*/ r := p_2.F0
 	/*line check/expr/wire.ergo:516:1*/ if r >= 0 {
 		/*line check/expr/wire.ergo:517:2*/ if k.Recs[r].Op || len(k.Recs[r].Params) > 0 {
@@ -574543,360 +574543,360 @@ func compiler_sobjfmt__ea64LoadFlat(objs [][]uint8, out *ergoFlat[[]compiler_sob
 
 //line objfmt/elf_arm64.ergo:96
 
-//line objfmt/elf_dyn.ergo:432:1
+//line objfmt/elf_dyn.ergo:433:1
 func compiler_sobjfmt__elfDynLinkELF64SharedFlat(objs [][]uint8, entry string, soname string, names []string, symbols []string, out *ergoFlat[compiler_sobjfmt__Linked, compiler_sobjfmt__NotLinked]) bool {
-	/*line objfmt/elf_dyn.ergo:433:19*/ var res ergoFlat[[]compiler_sobjfmt__linkIn, compiler_sobjfmt__NotLinked]
-	/*line objfmt/elf_dyn.ergo:433:19*/ if compiler_sobjfmt__linkDecodeFlat(objs, &res) {
-		/*line objfmt/elf_dyn.ergo:433:19*/ out.Err = res.Err
-		/*line objfmt/elf_dyn.ergo:433:19*/ return true
+	/*line objfmt/elf_dyn.ergo:434:19*/ var res ergoFlat[[]compiler_sobjfmt__linkIn, compiler_sobjfmt__NotLinked]
+	/*line objfmt/elf_dyn.ergo:434:19*/ if compiler_sobjfmt__linkDecodeFlat(objs, &res) {
+		/*line objfmt/elf_dyn.ergo:434:19*/ out.Err = res.Err
+		/*line objfmt/elf_dyn.ergo:434:19*/ return true
 	}
-	/*line objfmt/elf_dyn.ergo:433:1*/ decoded := res.Val
-	/*line objfmt/elf_dyn.ergo:434:1*/ if len(decoded) == 0 {
-		/*line objfmt/elf_dyn.ergo:435:2*/ out.Err = compiler_sobjfmt__NotLinked{Op: "input", Reason: "no objects to link"}
-		/*line objfmt/elf_dyn.ergo:435:2*/ return true
+	/*line objfmt/elf_dyn.ergo:434:1*/ decoded := res.Val
+	/*line objfmt/elf_dyn.ergo:435:1*/ if len(decoded) == 0 {
+		/*line objfmt/elf_dyn.ergo:436:2*/ out.Err = compiler_sobjfmt__NotLinked{Op: "input", Reason: "no objects to link"}
+		/*line objfmt/elf_dyn.ergo:436:2*/ return true
 	}
-	/*line objfmt/elf_dyn.ergo:437:1*/ ins := []compiler_sobjfmt__linkIn{}
-	/*line objfmt/elf_dyn.ergo:438:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(decoded)}
-	/*line objfmt/elf_dyn.ergo:438:1*/ for i := r_1.Start; i < r_1.End; i++ {
-		/*line objfmt/elf_dyn.ergo:439:2*/ li := decoded[i]
-		/*line objfmt/elf_dyn.ergo:440:2*/ cls := ergo.SlicesClone[uint8](slices.Clip[[]uint8, uint8](li.class))
-		/*line objfmt/elf_dyn.ergo:441:2*/ r_2 := ergo__Range[int]{Start: 0, End: len(cls)}
-		/*line objfmt/elf_dyn.ergo:441:2*/ for s := r_2.Start; s < r_2.End; s++ {
-			/*line objfmt/elf_dyn.ergo:442:3*/ if compiler_sobjfmt__linkIsDebug(cls[s]) {
-				/*line objfmt/elf_dyn.ergo:443:4*/ cls[s] = uint8(0)
+	/*line objfmt/elf_dyn.ergo:438:1*/ ins := []compiler_sobjfmt__linkIn{}
+	/*line objfmt/elf_dyn.ergo:439:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(decoded)}
+	/*line objfmt/elf_dyn.ergo:439:1*/ for i := r_1.Start; i < r_1.End; i++ {
+		/*line objfmt/elf_dyn.ergo:440:2*/ li := decoded[i]
+		/*line objfmt/elf_dyn.ergo:441:2*/ cls := ergo.SlicesClone[uint8](slices.Clip[[]uint8, uint8](li.class))
+		/*line objfmt/elf_dyn.ergo:442:2*/ r_2 := ergo__Range[int]{Start: 0, End: len(cls)}
+		/*line objfmt/elf_dyn.ergo:442:2*/ for s := r_2.Start; s < r_2.End; s++ {
+			/*line objfmt/elf_dyn.ergo:443:3*/ if compiler_sobjfmt__linkIsDebug(cls[s]) {
+				/*line objfmt/elf_dyn.ergo:444:4*/ cls[s] = uint8(0)
 			}
 		}
-		/*line objfmt/elf_dyn.ergo:446:2*/ li2 := compiler_sobjfmt__linkIn{raw: li.raw, d: li.d, class: cls, off: li.off, symAt: li.symAt, gotSlot: li.gotSlot}
-		/*line objfmt/elf_dyn.ergo:447:2*/ ins = append(ins, ergo__ClonelinkIn(li2))
+		/*line objfmt/elf_dyn.ergo:447:2*/ li2 := compiler_sobjfmt__linkIn{raw: li.raw, d: li.d, class: cls, off: li.off, symAt: li.symAt, gotSlot: li.gotSlot}
+		/*line objfmt/elf_dyn.ergo:448:2*/ ins = append(ins, ergo__ClonelinkIn(li2))
 	}
-	/*line objfmt/elf_dyn.ergo:449:1*/ mach := ins[0].d.Machine
-	/*line objfmt/elf_dyn.ergo:450:12*/ var if16 uint64
-	/*line objfmt/elf_dyn.ergo:450:12*/ if mach == uint32(183) {
-		/*line objfmt/elf_dyn.ergo:450:43*/ if16 = uint64(65536)
+	/*line objfmt/elf_dyn.ergo:450:1*/ mach := ins[0].d.Machine
+	/*line objfmt/elf_dyn.ergo:451:12*/ var if16 uint64
+	/*line objfmt/elf_dyn.ergo:451:12*/ if mach == uint32(183) {
+		/*line objfmt/elf_dyn.ergo:451:43*/ if16 = uint64(65536)
 	} else {
-		/*line objfmt/elf_dyn.ergo:450:66*/ if16 = uint64(4096)
+		/*line objfmt/elf_dyn.ergo:451:66*/ if16 = uint64(4096)
 	}
-	/*line objfmt/elf_dyn.ergo:450:1*/ page := if16
-	/*line objfmt/elf_dyn.ergo:451:1*/ st := compiler_sobjfmt__LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}
-	/*line objfmt/elf_dyn.ergo:452:1*/ r_3 := ergo__Range[int]{Start: 0, End: len(ins)}
-	/*line objfmt/elf_dyn.ergo:452:1*/ for i_1 := r_3.Start; i_1 < r_3.End; i_1++ {
-		/*line objfmt/elf_dyn.ergo:453:2*/ st.InputRelocs = st.InputRelocs + len(ins[i_1].d.RelocTypes)
-		/*line objfmt/elf_dyn.ergo:454:2*/ r_4 := ergo__Range[int]{Start: 0, End: int(ins[i_1].d.ShNum)}
-		/*line objfmt/elf_dyn.ergo:454:2*/ for s_1 := r_4.Start; s_1 < r_4.End; s_1++ {
-			/*line objfmt/elf_dyn.ergo:455:3*/ c := ins[i_1].class[s_1]
-			/*line objfmt/elf_dyn.ergo:456:3*/ if c != uint8(0) && c != uint8(4) {
-				/*line objfmt/elf_dyn.ergo:457:4*/ st.InputSections = st.InputSections + 1
-				/*line objfmt/elf_dyn.ergo:458:4*/ st.InputBytes = st.InputBytes + ins[i_1].d.SecSizes[s_1]
+	/*line objfmt/elf_dyn.ergo:451:1*/ page := if16
+	/*line objfmt/elf_dyn.ergo:452:1*/ st := compiler_sobjfmt__LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}
+	/*line objfmt/elf_dyn.ergo:453:1*/ r_3 := ergo__Range[int]{Start: 0, End: len(ins)}
+	/*line objfmt/elf_dyn.ergo:453:1*/ for i_1 := r_3.Start; i_1 < r_3.End; i_1++ {
+		/*line objfmt/elf_dyn.ergo:454:2*/ st.InputRelocs = st.InputRelocs + len(ins[i_1].d.RelocTypes)
+		/*line objfmt/elf_dyn.ergo:455:2*/ r_4 := ergo__Range[int]{Start: 0, End: int(ins[i_1].d.ShNum)}
+		/*line objfmt/elf_dyn.ergo:455:2*/ for s_1 := r_4.Start; s_1 < r_4.End; s_1++ {
+			/*line objfmt/elf_dyn.ergo:456:3*/ c := ins[i_1].class[s_1]
+			/*line objfmt/elf_dyn.ergo:457:3*/ if c != uint8(0) && c != uint8(4) {
+				/*line objfmt/elf_dyn.ergo:458:4*/ st.InputSections = st.InputSections + 1
+				/*line objfmt/elf_dyn.ergo:459:4*/ st.InputBytes = st.InputBytes + ins[i_1].d.SecSizes[s_1]
 			}
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:462:1*/ ls := compiler_sobjfmt__linkSet{ins: ergo__CloneSlice_198(ins)}
-	/*line objfmt/elf_dyn.ergo:463:1*/ st.GotSlots = (&ls).linkAssignGot()
-	/*line objfmt/elf_dyn.ergo:464:16*/ var res_1 ergoFlat[map[string]compiler_sobjfmt__linkDef, compiler_sobjfmt__NotLinked]
-	/*line objfmt/elf_dyn.ergo:464:16*/ if compiler_sobjfmt__linkGlobalsFlat(ergo__CloneSlice_198(ls.ins), &res_1) {
-		/*line objfmt/elf_dyn.ergo:464:16*/ out.Err = res_1.Err
-		/*line objfmt/elf_dyn.ergo:464:16*/ return true
+	/*line objfmt/elf_dyn.ergo:463:1*/ ls := compiler_sobjfmt__linkSet{ins: ergo__CloneSlice_198(ins)}
+	/*line objfmt/elf_dyn.ergo:464:1*/ st.GotSlots = (&ls).linkAssignGot()
+	/*line objfmt/elf_dyn.ergo:465:16*/ var res_1 ergoFlat[map[string]compiler_sobjfmt__linkDef, compiler_sobjfmt__NotLinked]
+	/*line objfmt/elf_dyn.ergo:465:16*/ if compiler_sobjfmt__linkGlobalsFlat(ergo__CloneSlice_198(ls.ins), &res_1) {
+		/*line objfmt/elf_dyn.ergo:465:16*/ out.Err = res_1.Err
+		/*line objfmt/elf_dyn.ergo:465:16*/ return true
 	}
-	/*line objfmt/elf_dyn.ergo:464:1*/ defs := res_1.Val
-	/*line objfmt/elf_dyn.ergo:465:1*/ dynstr := compiler_sobjfmt__StrPool{Data: []uint8{uint8(0)}, Offs: []uint32{uint32(0)}, Lens: []uint32{uint32(0)}, Buckets: []uint32{uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(1), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0)}}
-	/*line objfmt/elf_dyn.ergo:466:9*/ (&dynstr).InternDropped("")
-	/*line objfmt/elf_dyn.ergo:467:15*/ var if28 []compiler_sobjfmt__elfDynExport
-	/*line objfmt/elf_dyn.ergo:467:15*/ if len(names) > 0 {
-		/*line objfmt/elf_dyn.ergo:468:2*/ if28 = compiler_sobjfmt__elfDynCollectNamed(ls.ins, names, symbols, &dynstr)
+	/*line objfmt/elf_dyn.ergo:465:1*/ defs := res_1.Val
+	/*line objfmt/elf_dyn.ergo:466:1*/ dynstr := compiler_sobjfmt__StrPool{Data: []uint8{uint8(0)}, Offs: []uint32{uint32(0)}, Lens: []uint32{uint32(0)}, Buckets: []uint32{uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(1), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0)}}
+	/*line objfmt/elf_dyn.ergo:467:9*/ (&dynstr).InternDropped("")
+	/*line objfmt/elf_dyn.ergo:468:15*/ var if28 []compiler_sobjfmt__elfDynExport
+	/*line objfmt/elf_dyn.ergo:468:15*/ if len(names) > 0 {
+		/*line objfmt/elf_dyn.ergo:469:2*/ if28 = compiler_sobjfmt__elfDynCollectNamed(ls.ins, names, symbols, &dynstr)
 	} else {
-		/*line objfmt/elf_dyn.ergo:470:2*/ if28 = compiler_sobjfmt__elfDynCollectExports(ls.ins, defs, &dynstr)
+		/*line objfmt/elf_dyn.ergo:471:2*/ if28 = compiler_sobjfmt__elfDynCollectExports(ls.ins, defs, &dynstr)
 	}
-	/*line objfmt/elf_dyn.ergo:467:1*/ exports := if28
-	/*line objfmt/elf_dyn.ergo:472:1*/ sonameOff := uint64(0)
-	/*line objfmt/elf_dyn.ergo:473:1*/ if soname != "" {
-		/*line objfmt/elf_dyn.ergo:474:2*/ id := (&dynstr).Intern(soname)
-		/*line objfmt/elf_dyn.ergo:475:2*/ sonameOff = uint64(dynstr.OffsetOf(id))
+	/*line objfmt/elf_dyn.ergo:468:1*/ exports := if28
+	/*line objfmt/elf_dyn.ergo:473:1*/ sonameOff := uint64(0)
+	/*line objfmt/elf_dyn.ergo:474:1*/ if soname != "" {
+		/*line objfmt/elf_dyn.ergo:475:2*/ id := (&dynstr).Intern(soname)
+		/*line objfmt/elf_dyn.ergo:476:2*/ sonameOff = uint64(dynstr.OffsetOf(id))
 	}
-	/*line objfmt/elf_dyn.ergo:477:1*/ nExports := len(exports)
-	/*line objfmt/elf_dyn.ergo:478:1*/ dynsymSize := ergo.Narrow[uint64, int](24*(nExports+1), "uint64", "elf_dyn.ergo:478:19")
-	/*line objfmt/elf_dyn.ergo:479:1*/ dynstrSize := ergo.Narrow[uint64, int](len(dynstr.Data), "uint64", "elf_dyn.ergo:479:19")
-	/*line objfmt/elf_dyn.ergo:480:1*/ nchain := ergo.Narrow[uint64, int](nExports+1, "uint64", "elf_dyn.ergo:480:15")
-	/*line objfmt/elf_dyn.ergo:481:1*/ nbucket := nchain
-	/*line objfmt/elf_dyn.ergo:482:1*/ hashSize := uint64(8) + uint64(4)*nbucket + uint64(4)*nchain
-	/*line objfmt/elf_dyn.ergo:483:20*/ var res_2 ergoFlat[int, compiler_sobjfmt__NotLinked]
-	/*line objfmt/elf_dyn.ergo:483:20*/ if compiler_sobjfmt__elfDynRelocCountFlat(ergo__CloneSlice_198(ls.ins), mach, st.GotSlots, &res_2) {
-		/*line objfmt/elf_dyn.ergo:483:20*/ out.Err = res_2.Err
-		/*line objfmt/elf_dyn.ergo:483:20*/ return true
+	/*line objfmt/elf_dyn.ergo:478:1*/ nExports := len(exports)
+	/*line objfmt/elf_dyn.ergo:479:1*/ dynsymSize := ergo.Narrow[uint64, int](24*(nExports+1), "uint64", "elf_dyn.ergo:479:19")
+	/*line objfmt/elf_dyn.ergo:480:1*/ dynstrSize := ergo.Narrow[uint64, int](len(dynstr.Data), "uint64", "elf_dyn.ergo:480:19")
+	/*line objfmt/elf_dyn.ergo:481:1*/ nchain := ergo.Narrow[uint64, int](nExports+1, "uint64", "elf_dyn.ergo:481:15")
+	/*line objfmt/elf_dyn.ergo:482:1*/ nbucket := nchain
+	/*line objfmt/elf_dyn.ergo:483:1*/ hashSize := uint64(8) + uint64(4)*nbucket + uint64(4)*nchain
+	/*line objfmt/elf_dyn.ergo:484:20*/ var res_2 ergoFlat[int, compiler_sobjfmt__NotLinked]
+	/*line objfmt/elf_dyn.ergo:484:20*/ if compiler_sobjfmt__elfDynRelocCountFlat(ergo__CloneSlice_198(ls.ins), mach, st.GotSlots, &res_2) {
+		/*line objfmt/elf_dyn.ergo:484:20*/ out.Err = res_2.Err
+		/*line objfmt/elf_dyn.ergo:484:20*/ return true
 	}
-	/*line objfmt/elf_dyn.ergo:483:1*/ relCount := res_2.Val
-	/*line objfmt/elf_dyn.ergo:484:1*/ relaSize := ergo.Narrow[uint64, int](24*relCount, "uint64", "elf_dyn.ergo:484:17")
-	/*line objfmt/elf_dyn.ergo:485:17*/ var if41 int
-	/*line objfmt/elf_dyn.ergo:485:17*/ if soname != "" {
-		/*line objfmt/elf_dyn.ergo:485:35*/ if41 = 1
+	/*line objfmt/elf_dyn.ergo:484:1*/ relCount := res_2.Val
+	/*line objfmt/elf_dyn.ergo:485:1*/ relaSize := ergo.Narrow[uint64, int](24*relCount, "uint64", "elf_dyn.ergo:485:17")
+	/*line objfmt/elf_dyn.ergo:486:17*/ var if41 int
+	/*line objfmt/elf_dyn.ergo:486:17*/ if soname != "" {
+		/*line objfmt/elf_dyn.ergo:486:35*/ if41 = 1
 	} else {
-		/*line objfmt/elf_dyn.ergo:485:46*/ if41 = 0
+		/*line objfmt/elf_dyn.ergo:486:46*/ if41 = 0
 	}
-	/*line objfmt/elf_dyn.ergo:485:1*/ nDyn := 12 + if41
-	/*line objfmt/elf_dyn.ergo:486:1*/ dynSize := ergo.Narrow[uint64, int](16*nDyn, "uint64", "elf_dyn.ergo:486:16")
-	/*line objfmt/elf_dyn.ergo:487:1*/ shstr := compiler_sobjfmt__StrPool{Data: []uint8{uint8(0)}, Offs: []uint32{uint32(0)}, Lens: []uint32{uint32(0)}, Buckets: []uint32{uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(1), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0)}}
-	/*line objfmt/elf_dyn.ergo:488:1*/ nameOffs := []uint32{}
-	/*line objfmt/elf_dyn.ergo:489:1*/ for _, nm := range compiler_sobjfmt__elfDynSecNames {
-		/*line objfmt/elf_dyn.ergo:490:2*/ id_1 := (&shstr).Intern(nm)
-		/*line objfmt/elf_dyn.ergo:491:2*/ nameOffs = append(nameOffs, shstr.OffsetOf(id_1))
+	/*line objfmt/elf_dyn.ergo:486:1*/ nDyn := 12 + if41
+	/*line objfmt/elf_dyn.ergo:487:1*/ dynSize := ergo.Narrow[uint64, int](16*nDyn, "uint64", "elf_dyn.ergo:487:16")
+	/*line objfmt/elf_dyn.ergo:488:1*/ shstr := compiler_sobjfmt__StrPool{Data: []uint8{uint8(0)}, Offs: []uint32{uint32(0)}, Lens: []uint32{uint32(0)}, Buckets: []uint32{uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(1), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0), uint32(0)}}
+	/*line objfmt/elf_dyn.ergo:489:1*/ nameOffs := []uint32{}
+	/*line objfmt/elf_dyn.ergo:490:1*/ for _, nm := range compiler_sobjfmt__elfDynSecNames {
+		/*line objfmt/elf_dyn.ergo:491:2*/ id_1 := (&shstr).Intern(nm)
+		/*line objfmt/elf_dyn.ergo:492:2*/ nameOffs = append(nameOffs, shstr.OffsetOf(id_1))
 	}
-	/*line objfmt/elf_dyn.ergo:493:1*/ shstrSize := ergo.Narrow[uint64, int](len(shstr.Data), "uint64", "elf_dyn.ergo:493:18")
-	/*line objfmt/elf_dyn.ergo:494:15*/ v, err := (&ls).elfDynLayoutOf(st.GotSlots, hashSize, dynsymSize, dynstrSize, relaSize, dynSize, shstrSize, page)
-	/*line objfmt/elf_dyn.ergo:494:15*/ if err != nil {
-		/*line objfmt/elf_dyn.ergo:494:15*/ out.Err = err.(compiler_sobjfmt__NotLinked)
-		/*line objfmt/elf_dyn.ergo:494:15*/ return true
+	/*line objfmt/elf_dyn.ergo:494:1*/ shstrSize := ergo.Narrow[uint64, int](len(shstr.Data), "uint64", "elf_dyn.ergo:494:18")
+	/*line objfmt/elf_dyn.ergo:495:15*/ v, err := (&ls).elfDynLayoutOf(st.GotSlots, hashSize, dynsymSize, dynstrSize, relaSize, dynSize, shstrSize, page)
+	/*line objfmt/elf_dyn.ergo:495:15*/ if err != nil {
+		/*line objfmt/elf_dyn.ergo:495:15*/ out.Err = err.(compiler_sobjfmt__NotLinked)
+		/*line objfmt/elf_dyn.ergo:495:15*/ return true
 	}
-	/*line objfmt/elf_dyn.ergo:494:1*/ lay := v
-	/*line objfmt/elf_dyn.ergo:495:1*/ lay0 := compiler_sobjfmt__linkLayout{size: lay.size, align: lay.align, fileOff: lay.fileOff, addr: lay.addr, gotOff: lay.gotOff, noteOff: uint64(0), rxEnd: lay.rxEnd}
-	/*line objfmt/elf_dyn.ergo:496:1*/ (&ls).linkDefined(lay0)
-	/*line objfmt/elf_dyn.ergo:497:1*/ if mach == uint32(183) {
-		/*line objfmt/elf_dyn.ergo:498:6*/ err_1 := (&ls).linkResolveArm64(defs)
-		/*line objfmt/elf_dyn.ergo:498:6*/ if err_1 != nil {
-			/*line objfmt/elf_dyn.ergo:498:6*/ out.Err = err_1.(compiler_sobjfmt__NotLinked)
-			/*line objfmt/elf_dyn.ergo:498:6*/ return true
+	/*line objfmt/elf_dyn.ergo:495:1*/ lay := v
+	/*line objfmt/elf_dyn.ergo:496:1*/ lay0 := compiler_sobjfmt__linkLayout{size: lay.size, align: lay.align, fileOff: lay.fileOff, addr: lay.addr, gotOff: lay.gotOff, noteOff: uint64(0), rxEnd: lay.rxEnd}
+	/*line objfmt/elf_dyn.ergo:497:1*/ (&ls).linkDefined(lay0)
+	/*line objfmt/elf_dyn.ergo:498:1*/ if mach == uint32(183) {
+		/*line objfmt/elf_dyn.ergo:499:6*/ err_1 := (&ls).linkResolveArm64(defs)
+		/*line objfmt/elf_dyn.ergo:499:6*/ if err_1 != nil {
+			/*line objfmt/elf_dyn.ergo:499:6*/ out.Err = err_1.(compiler_sobjfmt__NotLinked)
+			/*line objfmt/elf_dyn.ergo:499:6*/ return true
 		}
 	} else {
-		/*line objfmt/elf_dyn.ergo:500:6*/ err_2 := (&ls).linkResolve(defs)
-		/*line objfmt/elf_dyn.ergo:500:6*/ if err_2 != nil {
-			/*line objfmt/elf_dyn.ergo:500:6*/ out.Err = err_2.(compiler_sobjfmt__NotLinked)
-			/*line objfmt/elf_dyn.ergo:500:6*/ return true
+		/*line objfmt/elf_dyn.ergo:501:6*/ err_2 := (&ls).linkResolve(defs)
+		/*line objfmt/elf_dyn.ergo:501:6*/ if err_2 != nil {
+			/*line objfmt/elf_dyn.ergo:501:6*/ out.Err = err_2.(compiler_sobjfmt__NotLinked)
+			/*line objfmt/elf_dyn.ergo:501:6*/ return true
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:502:1*/ ins = ls.ins
-	/*line objfmt/elf_dyn.ergo:503:1*/ p := compiler_sobjfmt__elfDynEntryAddr(ins, defs, entry)
-	/*line objfmt/elf_dyn.ergo:503:1*/ entryAt := p.F0
-	/*line objfmt/elf_dyn.ergo:503:1*/ hasEntry := p.F1
-	/*line objfmt/elf_dyn.ergo:504:1*/ if !hasEntry {
-		/*line objfmt/elf_dyn.ergo:505:2*/ out.Err = compiler_sobjfmt__linkRefuse("entry", "entry symbol "+entry+" is not defined")
-		/*line objfmt/elf_dyn.ergo:505:2*/ return true
+	/*line objfmt/elf_dyn.ergo:503:1*/ ins = ls.ins
+	/*line objfmt/elf_dyn.ergo:504:1*/ p := compiler_sobjfmt__elfDynEntryAddr(ins, defs, entry)
+	/*line objfmt/elf_dyn.ergo:504:1*/ entryAt := p.F0
+	/*line objfmt/elf_dyn.ergo:504:1*/ hasEntry := p.F1
+	/*line objfmt/elf_dyn.ergo:505:1*/ if !hasEntry {
+		/*line objfmt/elf_dyn.ergo:506:2*/ out.Err = compiler_sobjfmt__linkRefuse("entry", "entry symbol "+entry+" is not defined")
+		/*line objfmt/elf_dyn.ergo:506:2*/ return true
 	}
-	/*line objfmt/elf_dyn.ergo:507:1*/ totalSize := ergo.Narrow[int, uint64](lay.dataOff+lay.size[3], "int", "elf_dyn.ergo:507:18")
-	/*line objfmt/elf_dyn.ergo:508:1*/ w := compiler_sobjfmt__NewBufCap(totalSize + 1024)
-	/*line objfmt/elf_dyn.ergo:509:1*/ (&w).Zeros(int(uint64(288)))
-	/*line objfmt/elf_dyn.ergo:510:1*/ (&w).linkCopyClass(ins, lay0, uint8(1), &st)
-	/*line objfmt/elf_dyn.ergo:511:1*/ (&w).linkCopyClass(ins, lay0, uint8(2), &st)
-	/*line objfmt/elf_dyn.ergo:512:1*/ (&w).linkCopyClass(ins, lay0, uint8(5), &st)
-	/*line objfmt/elf_dyn.ergo:513:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.hashOff, "int", "elf_dyn.ergo:513:10") - w.Size())
-	/*line objfmt/elf_dyn.ergo:514:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.hashSize, "int", "elf_dyn.ergo:514:10"))
-	/*line objfmt/elf_dyn.ergo:515:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dynsymOff, "int", "elf_dyn.ergo:515:10") - w.Size())
-	/*line objfmt/elf_dyn.ergo:516:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dynsymSize, "int", "elf_dyn.ergo:516:10"))
-	/*line objfmt/elf_dyn.ergo:517:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dynstrOff, "int", "elf_dyn.ergo:517:10") - w.Size())
-	/*line objfmt/elf_dyn.ergo:518:1*/ (&w).RawBytes(dynstr.Data)
-	/*line objfmt/elf_dyn.ergo:519:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.relaOff, "int", "elf_dyn.ergo:519:10") - w.Size())
-	/*line objfmt/elf_dyn.ergo:520:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.relaSize, "int", "elf_dyn.ergo:520:10"))
-	/*line objfmt/elf_dyn.ergo:521:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dynOff, "int", "elf_dyn.ergo:521:10") - w.Size())
-	/*line objfmt/elf_dyn.ergo:522:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dynSize, "int", "elf_dyn.ergo:522:10"))
-	/*line objfmt/elf_dyn.ergo:523:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.shstrOff, "int", "elf_dyn.ergo:523:10") - w.Size())
-	/*line objfmt/elf_dyn.ergo:524:1*/ (&w).RawBytes(shstr.Data)
-	/*line objfmt/elf_dyn.ergo:525:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.shdrOff, "int", "elf_dyn.ergo:525:10") - w.Size())
-	/*line objfmt/elf_dyn.ergo:526:1*/ t := int(uint8(1))
-	/*line objfmt/elf_dyn.ergo:527:1*/ ro := int(uint8(2))
-	/*line objfmt/elf_dyn.ergo:528:1*/ d := int(uint8(3))
-	/*line objfmt/elf_dyn.ergo:529:1*/ b := int(uint8(4))
-	/*line objfmt/elf_dyn.ergo:530:1*/ eh := int(uint8(5))
-	/*line objfmt/elf_dyn.ergo:531:1*/ (&w).linkSecHdr(nameOffs[0], uint32(0), uint64(0), uint64(0), uint64(0), uint64(0), uint32(0), uint32(0), uint64(0), uint64(0))
-	/*line objfmt/elf_dyn.ergo:532:1*/ (&w).linkSecHdr(nameOffs[1], uint32(1), uint64(6), lay.addr[t], lay.fileOff[t], lay.size[t], uint32(0), uint32(0), lay.align[t], uint64(0))
-	/*line objfmt/elf_dyn.ergo:533:1*/ (&w).linkSecHdr(nameOffs[2], uint32(1), uint64(2), lay.addr[ro], lay.fileOff[ro], lay.size[ro], uint32(0), uint32(0), lay.align[ro], uint64(0))
-	/*line objfmt/elf_dyn.ergo:534:1*/ (&w).linkSecHdr(nameOffs[3], uint32(1), uint64(3), lay.addr[d], lay.fileOff[d], lay.size[d], uint32(0), uint32(0), lay.align[d], uint64(0))
-	/*line objfmt/elf_dyn.ergo:535:1*/ (&w).linkSecHdr(nameOffs[4], uint32(8), uint64(3), lay.addr[b], lay.fileOff[b], lay.size[b], uint32(0), uint32(0), lay.align[b], uint64(0))
-	/*line objfmt/elf_dyn.ergo:536:1*/ (&w).linkSecHdr(nameOffs[5], uint32(1), uint64(2), lay.addr[eh], lay.fileOff[eh], lay.size[eh], uint32(0), uint32(0), lay.align[eh], uint64(0))
-	/*line objfmt/elf_dyn.ergo:537:1*/ (&w).linkSecHdr(nameOffs[6], uint32(5), uint64(2), lay.hashOff, lay.hashOff, lay.hashSize, uint32(7), uint32(0), uint64(8), uint64(4))
-	/*line objfmt/elf_dyn.ergo:538:1*/ (&w).linkSecHdr(nameOffs[7], uint32(11), uint64(2), lay.dynsymOff, lay.dynsymOff, lay.dynsymSize, uint32(8), uint32(1), uint64(8), uint64(24))
-	/*line objfmt/elf_dyn.ergo:539:1*/ (&w).linkSecHdr(nameOffs[8], uint32(3), uint64(2), lay.dynstrOff, lay.dynstrOff, lay.dynstrSize, uint32(0), uint32(0), uint64(1), uint64(0))
-	/*line objfmt/elf_dyn.ergo:540:1*/ (&w).linkSecHdr(nameOffs[9], uint32(4), uint64(2), lay.relaOff, lay.relaOff, lay.relaSize, uint32(7), uint32(0), uint64(8), uint64(24))
-	/*line objfmt/elf_dyn.ergo:541:1*/ (&w).linkSecHdr(nameOffs[10], uint32(6), uint64(2), lay.dynOff, lay.dynOff, lay.dynSize, uint32(8), uint32(0), uint64(8), uint64(16))
-	/*line objfmt/elf_dyn.ergo:542:1*/ (&w).linkSecHdr(nameOffs[11], uint32(3), uint64(0), uint64(0), lay.shstrOff, lay.shstrSize, uint32(0), uint32(0), uint64(1), uint64(0))
-	/*line objfmt/elf_dyn.ergo:543:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dataOff, "int", "elf_dyn.ergo:543:10") - w.Size())
-	/*line objfmt/elf_dyn.ergo:544:1*/ (&w).linkCopyClass(ins, lay0, uint8(3), &st)
-	/*line objfmt/elf_dyn.ergo:545:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dataOff+lay.size[d], "int", "elf_dyn.ergo:545:10") - w.Size())
-	/*line objfmt/elf_dyn.ergo:546:5*/ err_3 := (&w).linkApply(ins, lay0, &st)
-	/*line objfmt/elf_dyn.ergo:546:5*/ if err_3 != nil {
-		/*line objfmt/elf_dyn.ergo:546:5*/ out.Err = err_3.(compiler_sobjfmt__NotLinked)
-		/*line objfmt/elf_dyn.ergo:546:5*/ return true
+	/*line objfmt/elf_dyn.ergo:508:1*/ totalSize := ergo.Narrow[int, uint64](lay.dataOff+lay.size[3], "int", "elf_dyn.ergo:508:18")
+	/*line objfmt/elf_dyn.ergo:509:1*/ w := compiler_sobjfmt__NewBufCap(totalSize + 1024)
+	/*line objfmt/elf_dyn.ergo:510:1*/ (&w).Zeros(int(uint64(288)))
+	/*line objfmt/elf_dyn.ergo:511:1*/ (&w).linkCopyClass(ins, lay0, uint8(1), &st)
+	/*line objfmt/elf_dyn.ergo:512:1*/ (&w).linkCopyClass(ins, lay0, uint8(2), &st)
+	/*line objfmt/elf_dyn.ergo:513:1*/ (&w).linkCopyClass(ins, lay0, uint8(5), &st)
+	/*line objfmt/elf_dyn.ergo:514:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.hashOff, "int", "elf_dyn.ergo:514:10") - w.Size())
+	/*line objfmt/elf_dyn.ergo:515:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.hashSize, "int", "elf_dyn.ergo:515:10"))
+	/*line objfmt/elf_dyn.ergo:516:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dynsymOff, "int", "elf_dyn.ergo:516:10") - w.Size())
+	/*line objfmt/elf_dyn.ergo:517:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dynsymSize, "int", "elf_dyn.ergo:517:10"))
+	/*line objfmt/elf_dyn.ergo:518:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dynstrOff, "int", "elf_dyn.ergo:518:10") - w.Size())
+	/*line objfmt/elf_dyn.ergo:519:1*/ (&w).RawBytes(dynstr.Data)
+	/*line objfmt/elf_dyn.ergo:520:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.relaOff, "int", "elf_dyn.ergo:520:10") - w.Size())
+	/*line objfmt/elf_dyn.ergo:521:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.relaSize, "int", "elf_dyn.ergo:521:10"))
+	/*line objfmt/elf_dyn.ergo:522:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dynOff, "int", "elf_dyn.ergo:522:10") - w.Size())
+	/*line objfmt/elf_dyn.ergo:523:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dynSize, "int", "elf_dyn.ergo:523:10"))
+	/*line objfmt/elf_dyn.ergo:524:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.shstrOff, "int", "elf_dyn.ergo:524:10") - w.Size())
+	/*line objfmt/elf_dyn.ergo:525:1*/ (&w).RawBytes(shstr.Data)
+	/*line objfmt/elf_dyn.ergo:526:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.shdrOff, "int", "elf_dyn.ergo:526:10") - w.Size())
+	/*line objfmt/elf_dyn.ergo:527:1*/ t := int(uint8(1))
+	/*line objfmt/elf_dyn.ergo:528:1*/ ro := int(uint8(2))
+	/*line objfmt/elf_dyn.ergo:529:1*/ d := int(uint8(3))
+	/*line objfmt/elf_dyn.ergo:530:1*/ b := int(uint8(4))
+	/*line objfmt/elf_dyn.ergo:531:1*/ eh := int(uint8(5))
+	/*line objfmt/elf_dyn.ergo:532:1*/ (&w).linkSecHdr(nameOffs[0], uint32(0), uint64(0), uint64(0), uint64(0), uint64(0), uint32(0), uint32(0), uint64(0), uint64(0))
+	/*line objfmt/elf_dyn.ergo:533:1*/ (&w).linkSecHdr(nameOffs[1], uint32(1), uint64(6), lay.addr[t], lay.fileOff[t], lay.size[t], uint32(0), uint32(0), lay.align[t], uint64(0))
+	/*line objfmt/elf_dyn.ergo:534:1*/ (&w).linkSecHdr(nameOffs[2], uint32(1), uint64(2), lay.addr[ro], lay.fileOff[ro], lay.size[ro], uint32(0), uint32(0), lay.align[ro], uint64(0))
+	/*line objfmt/elf_dyn.ergo:535:1*/ (&w).linkSecHdr(nameOffs[3], uint32(1), uint64(3), lay.addr[d], lay.fileOff[d], lay.size[d], uint32(0), uint32(0), lay.align[d], uint64(0))
+	/*line objfmt/elf_dyn.ergo:536:1*/ (&w).linkSecHdr(nameOffs[4], uint32(8), uint64(3), lay.addr[b], lay.fileOff[b], lay.size[b], uint32(0), uint32(0), lay.align[b], uint64(0))
+	/*line objfmt/elf_dyn.ergo:537:1*/ (&w).linkSecHdr(nameOffs[5], uint32(1), uint64(2), lay.addr[eh], lay.fileOff[eh], lay.size[eh], uint32(0), uint32(0), lay.align[eh], uint64(0))
+	/*line objfmt/elf_dyn.ergo:538:1*/ (&w).linkSecHdr(nameOffs[6], uint32(5), uint64(2), lay.hashOff, lay.hashOff, lay.hashSize, uint32(7), uint32(0), uint64(8), uint64(4))
+	/*line objfmt/elf_dyn.ergo:539:1*/ (&w).linkSecHdr(nameOffs[7], uint32(11), uint64(2), lay.dynsymOff, lay.dynsymOff, lay.dynsymSize, uint32(8), uint32(1), uint64(8), uint64(24))
+	/*line objfmt/elf_dyn.ergo:540:1*/ (&w).linkSecHdr(nameOffs[8], uint32(3), uint64(2), lay.dynstrOff, lay.dynstrOff, lay.dynstrSize, uint32(0), uint32(0), uint64(1), uint64(0))
+	/*line objfmt/elf_dyn.ergo:541:1*/ (&w).linkSecHdr(nameOffs[9], uint32(4), uint64(2), lay.relaOff, lay.relaOff, lay.relaSize, uint32(7), uint32(0), uint64(8), uint64(24))
+	/*line objfmt/elf_dyn.ergo:542:1*/ (&w).linkSecHdr(nameOffs[10], uint32(6), uint64(2), lay.dynOff, lay.dynOff, lay.dynSize, uint32(8), uint32(0), uint64(8), uint64(16))
+	/*line objfmt/elf_dyn.ergo:543:1*/ (&w).linkSecHdr(nameOffs[11], uint32(3), uint64(0), uint64(0), lay.shstrOff, lay.shstrSize, uint32(0), uint32(0), uint64(1), uint64(0))
+	/*line objfmt/elf_dyn.ergo:544:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dataOff, "int", "elf_dyn.ergo:544:10") - w.Size())
+	/*line objfmt/elf_dyn.ergo:545:1*/ (&w).linkCopyClass(ins, lay0, uint8(3), &st)
+	/*line objfmt/elf_dyn.ergo:546:1*/ (&w).Zeros(ergo.Narrow[int, uint64](lay.dataOff+lay.size[d], "int", "elf_dyn.ergo:546:10") - w.Size())
+	/*line objfmt/elf_dyn.ergo:547:5*/ err_3 := (&w).linkApply(ins, lay0, &st)
+	/*line objfmt/elf_dyn.ergo:547:5*/ if err_3 != nil {
+		/*line objfmt/elf_dyn.ergo:547:5*/ out.Err = err_3.(compiler_sobjfmt__NotLinked)
+		/*line objfmt/elf_dyn.ergo:547:5*/ return true
 	}
-	/*line objfmt/elf_dyn.ergo:548:1*/ buckets := []uint32{}
-	/*line objfmt/elf_dyn.ergo:549:1*/ r_5 := ergo__Range[int]{Start: 0, End: ergo.Narrow[int, uint64](nbucket, "int", "elf_dyn.ergo:549:14")}
-	/*line objfmt/elf_dyn.ergo:549:1*/ for i_2 := r_5.Start; i_2 < r_5.End; i_2++ {
-		/*line objfmt/elf_dyn.ergo:550:2*/ buckets = append(buckets, uint32(0))
+	/*line objfmt/elf_dyn.ergo:549:1*/ buckets := []uint32{}
+	/*line objfmt/elf_dyn.ergo:550:1*/ r_5 := ergo__Range[int]{Start: 0, End: ergo.Narrow[int, uint64](nbucket, "int", "elf_dyn.ergo:550:14")}
+	/*line objfmt/elf_dyn.ergo:550:1*/ for i_2 := r_5.Start; i_2 < r_5.End; i_2++ {
+		/*line objfmt/elf_dyn.ergo:551:2*/ buckets = append(buckets, uint32(0))
 	}
-	/*line objfmt/elf_dyn.ergo:552:1*/ chains := []uint32{}
-	/*line objfmt/elf_dyn.ergo:553:1*/ r_6 := ergo__Range[int]{Start: 0, End: ergo.Narrow[int, uint64](nchain, "int", "elf_dyn.ergo:553:14")}
-	/*line objfmt/elf_dyn.ergo:553:1*/ for i_3 := r_6.Start; i_3 < r_6.End; i_3++ {
-		/*line objfmt/elf_dyn.ergo:554:2*/ chains = append(chains, uint32(0))
+	/*line objfmt/elf_dyn.ergo:553:1*/ chains := []uint32{}
+	/*line objfmt/elf_dyn.ergo:554:1*/ r_6 := ergo__Range[int]{Start: 0, End: ergo.Narrow[int, uint64](nchain, "int", "elf_dyn.ergo:554:14")}
+	/*line objfmt/elf_dyn.ergo:554:1*/ for i_3 := r_6.Start; i_3 < r_6.End; i_3++ {
+		/*line objfmt/elf_dyn.ergo:555:2*/ chains = append(chains, uint32(0))
 	}
-	/*line objfmt/elf_dyn.ergo:556:1*/ r_7 := ergo__Range[int]{Start: 0, End: nExports}
-	/*line objfmt/elf_dyn.ergo:556:1*/ for k := r_7.Start; k < r_7.End; k++ {
-		/*line objfmt/elf_dyn.ergo:557:2*/ ex := exports[k]
-		/*line objfmt/elf_dyn.ergo:558:2*/ idx := ergo.Narrow[uint32, int](k+1, "uint32", "elf_dyn.ergo:558:13")
-		/*line objfmt/elf_dyn.ergo:559:2*/ base := ergo.Narrow[int, uint64](lay.dynsymOff+uint64(24)*uint64(idx), "int", "elf_dyn.ergo:559:14")
-		/*line objfmt/elf_dyn.ergo:560:2*/ (&w).Put32(base, ergo.Narrow[uint32, uint64](ex.nameOff, "uint32", "elf_dyn.ergo:560:17"))
-		/*line objfmt/elf_dyn.ergo:561:2*/ w.b[base+4] = ergo.Narrow[uint8, uint32](uint32(ex.bind)<<uint32(4)|uint32(ex.kind), "byte", "elf_dyn.ergo:561:17")
-		/*line objfmt/elf_dyn.ergo:562:2*/ w.b[base+5] = uint8(0)
-		/*line objfmt/elf_dyn.ergo:563:2*/ (&w).Put16(base+6, compiler_sobjfmt__elfDynSectionIndex(ex.class, ex.shndx))
-		/*line objfmt/elf_dyn.ergo:564:2*/ val := ins[ex.input].symAt[ex.sym]
-		/*line objfmt/elf_dyn.ergo:565:2*/ (&w).Put64(base+8, val)
-		/*line objfmt/elf_dyn.ergo:566:2*/ (&w).Put64(base+16, ex.size)
-		/*line objfmt/elf_dyn.ergo:567:2*/ h := compiler_sobjfmt__elfDynHash(ex.name)
-		/*line objfmt/elf_dyn.ergo:568:2*/ bi := int(h % ergo.Narrow[uint32, uint64](nbucket, "uint32", "elf_dyn.ergo:568:20"))
-		/*line objfmt/elf_dyn.ergo:569:2*/ chains[int(idx)] = buckets[bi]
-		/*line objfmt/elf_dyn.ergo:570:2*/ buckets[bi] = idx
+	/*line objfmt/elf_dyn.ergo:557:1*/ r_7 := ergo__Range[int]{Start: 0, End: nExports}
+	/*line objfmt/elf_dyn.ergo:557:1*/ for k := r_7.Start; k < r_7.End; k++ {
+		/*line objfmt/elf_dyn.ergo:558:2*/ ex := exports[k]
+		/*line objfmt/elf_dyn.ergo:559:2*/ idx := ergo.Narrow[uint32, int](k+1, "uint32", "elf_dyn.ergo:559:13")
+		/*line objfmt/elf_dyn.ergo:560:2*/ base := ergo.Narrow[int, uint64](lay.dynsymOff+uint64(24)*uint64(idx), "int", "elf_dyn.ergo:560:14")
+		/*line objfmt/elf_dyn.ergo:561:2*/ (&w).Put32(base, ergo.Narrow[uint32, uint64](ex.nameOff, "uint32", "elf_dyn.ergo:561:17"))
+		/*line objfmt/elf_dyn.ergo:562:2*/ w.b[base+4] = ergo.Narrow[uint8, uint32](uint32(ex.bind)<<uint32(4)|uint32(ex.kind), "byte", "elf_dyn.ergo:562:17")
+		/*line objfmt/elf_dyn.ergo:563:2*/ w.b[base+5] = uint8(0)
+		/*line objfmt/elf_dyn.ergo:564:2*/ (&w).Put16(base+6, compiler_sobjfmt__elfDynSectionIndex(ex.class, ex.shndx))
+		/*line objfmt/elf_dyn.ergo:565:2*/ val := ins[ex.input].symAt[ex.sym]
+		/*line objfmt/elf_dyn.ergo:566:2*/ (&w).Put64(base+8, val)
+		/*line objfmt/elf_dyn.ergo:567:2*/ (&w).Put64(base+16, ex.size)
+		/*line objfmt/elf_dyn.ergo:568:2*/ h := compiler_sobjfmt__elfDynHash(ex.name)
+		/*line objfmt/elf_dyn.ergo:569:2*/ bi := int(h % ergo.Narrow[uint32, uint64](nbucket, "uint32", "elf_dyn.ergo:569:20"))
+		/*line objfmt/elf_dyn.ergo:570:2*/ chains[int(idx)] = buckets[bi]
+		/*line objfmt/elf_dyn.ergo:571:2*/ buckets[bi] = idx
 	}
-	/*line objfmt/elf_dyn.ergo:572:1*/ (&w).Put32(ergo.Narrow[int, uint64](lay.hashOff, "int", "elf_dyn.ergo:572:10"), ergo.Narrow[uint32, uint64](nbucket, "uint32", "elf_dyn.ergo:572:28"))
-	/*line objfmt/elf_dyn.ergo:573:1*/ (&w).Put32(ergo.Narrow[int, uint64](lay.hashOff, "int", "elf_dyn.ergo:573:10")+4, ergo.Narrow[uint32, uint64](nchain, "uint32", "elf_dyn.ergo:573:30"))
-	/*line objfmt/elf_dyn.ergo:574:1*/ r_8 := ergo__Range[int]{Start: 0, End: ergo.Narrow[int, uint64](nbucket, "int", "elf_dyn.ergo:574:15")}
-	/*line objfmt/elf_dyn.ergo:574:1*/ for bi_1 := r_8.Start; bi_1 < r_8.End; bi_1++ {
-		/*line objfmt/elf_dyn.ergo:575:2*/ (&w).Put32(ergo.Narrow[int, uint64](lay.hashOff, "int", "elf_dyn.ergo:575:11")+8+4*bi_1, buckets[bi_1])
+	/*line objfmt/elf_dyn.ergo:573:1*/ (&w).Put32(ergo.Narrow[int, uint64](lay.hashOff, "int", "elf_dyn.ergo:573:10"), ergo.Narrow[uint32, uint64](nbucket, "uint32", "elf_dyn.ergo:573:28"))
+	/*line objfmt/elf_dyn.ergo:574:1*/ (&w).Put32(ergo.Narrow[int, uint64](lay.hashOff, "int", "elf_dyn.ergo:574:10")+4, ergo.Narrow[uint32, uint64](nchain, "uint32", "elf_dyn.ergo:574:30"))
+	/*line objfmt/elf_dyn.ergo:575:1*/ r_8 := ergo__Range[int]{Start: 0, End: ergo.Narrow[int, uint64](nbucket, "int", "elf_dyn.ergo:575:15")}
+	/*line objfmt/elf_dyn.ergo:575:1*/ for bi_1 := r_8.Start; bi_1 < r_8.End; bi_1++ {
+		/*line objfmt/elf_dyn.ergo:576:2*/ (&w).Put32(ergo.Narrow[int, uint64](lay.hashOff, "int", "elf_dyn.ergo:576:11")+8+4*bi_1, buckets[bi_1])
 	}
-	/*line objfmt/elf_dyn.ergo:577:1*/ r_9 := ergo__Range[int]{Start: 0, End: ergo.Narrow[int, uint64](nchain, "int", "elf_dyn.ergo:577:15")}
-	/*line objfmt/elf_dyn.ergo:577:1*/ for ci := r_9.Start; ci < r_9.End; ci++ {
-		/*line objfmt/elf_dyn.ergo:578:2*/ (&w).Put32(ergo.Narrow[int, uint64](lay.hashOff, "int", "elf_dyn.ergo:578:11")+8+4*ergo.Narrow[int, uint64](nbucket, "int", "elf_dyn.ergo:578:32")+4*ci, chains[ci])
+	/*line objfmt/elf_dyn.ergo:578:1*/ r_9 := ergo__Range[int]{Start: 0, End: ergo.Narrow[int, uint64](nchain, "int", "elf_dyn.ergo:578:15")}
+	/*line objfmt/elf_dyn.ergo:578:1*/ for ci := r_9.Start; ci < r_9.End; ci++ {
+		/*line objfmt/elf_dyn.ergo:579:2*/ (&w).Put32(ergo.Narrow[int, uint64](lay.hashOff, "int", "elf_dyn.ergo:579:11")+8+4*ergo.Narrow[int, uint64](nbucket, "int", "elf_dyn.ergo:579:32")+4*ci, chains[ci])
 	}
-	/*line objfmt/elf_dyn.ergo:581:1*/ relType := uint64(compiler_sobjfmt__elfDynRelType(mach))
-	/*line objfmt/elf_dyn.ergo:582:1*/ ri := 0
-	/*line objfmt/elf_dyn.ergo:583:1*/ r_10 := ergo__Range[int]{Start: 0, End: len(ins)}
-	/*line objfmt/elf_dyn.ergo:583:1*/ for i_4 := r_10.Start; i_4 < r_10.End; i_4++ {
-		/*line objfmt/elf_dyn.ergo:584:2*/ dsc := ins[i_4].d
-		/*line objfmt/elf_dyn.ergo:585:2*/ r_11 := ergo__Range[int]{Start: 0, End: len(dsc.RelocTypes)}
-		/*line objfmt/elf_dyn.ergo:585:2*/ for r := r_11.Start; r < r_11.End; r++ {
-			/*line objfmt/elf_dyn.ergo:586:3*/ sec := int(dsc.RelocSecIdx[r])
-			/*line objfmt/elf_dyn.ergo:587:3*/ if sec >= len(ins[i_4].class) {
-				/*line objfmt/elf_dyn.ergo:588:4*/ continue
+	/*line objfmt/elf_dyn.ergo:582:1*/ relType := uint64(compiler_sobjfmt__elfDynRelType(mach))
+	/*line objfmt/elf_dyn.ergo:583:1*/ ri := 0
+	/*line objfmt/elf_dyn.ergo:584:1*/ r_10 := ergo__Range[int]{Start: 0, End: len(ins)}
+	/*line objfmt/elf_dyn.ergo:584:1*/ for i_4 := r_10.Start; i_4 < r_10.End; i_4++ {
+		/*line objfmt/elf_dyn.ergo:585:2*/ dsc := ins[i_4].d
+		/*line objfmt/elf_dyn.ergo:586:2*/ r_11 := ergo__Range[int]{Start: 0, End: len(dsc.RelocTypes)}
+		/*line objfmt/elf_dyn.ergo:586:2*/ for r := r_11.Start; r < r_11.End; r++ {
+			/*line objfmt/elf_dyn.ergo:587:3*/ sec := int(dsc.RelocSecIdx[r])
+			/*line objfmt/elf_dyn.ergo:588:3*/ if sec >= len(ins[i_4].class) {
+				/*line objfmt/elf_dyn.ergo:589:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:590:3*/ c_1 := ins[i_4].class[sec]
-			/*line objfmt/elf_dyn.ergo:591:3*/ if c_1 == uint8(0) || c_1 == uint8(4) {
-				/*line objfmt/elf_dyn.ergo:592:4*/ continue
+			/*line objfmt/elf_dyn.ergo:591:3*/ c_1 := ins[i_4].class[sec]
+			/*line objfmt/elf_dyn.ergo:592:3*/ if c_1 == uint8(0) || c_1 == uint8(4) {
+				/*line objfmt/elf_dyn.ergo:593:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:594:3*/ typ := dsc.RelocTypes[r]
-			/*line objfmt/elf_dyn.ergo:595:3*/ isAbs := mach == uint32(62) && typ == uint32(1) || mach == uint32(183) && typ == uint32(257)
-			/*line objfmt/elf_dyn.ergo:596:3*/ if !isAbs {
-				/*line objfmt/elf_dyn.ergo:597:4*/ continue
+			/*line objfmt/elf_dyn.ergo:595:3*/ typ := dsc.RelocTypes[r]
+			/*line objfmt/elf_dyn.ergo:596:3*/ isAbs := mach == uint32(62) && typ == uint32(1) || mach == uint32(183) && typ == uint32(257)
+			/*line objfmt/elf_dyn.ergo:597:3*/ if !isAbs {
+				/*line objfmt/elf_dyn.ergo:598:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:599:3*/ off := lay.addr[int(c_1)] + ins[i_4].off[sec] + dsc.RelocOffs[r]
-			/*line objfmt/elf_dyn.ergo:600:3*/ sym := int(dsc.RelocSyms[r])
-			/*line objfmt/elf_dyn.ergo:601:3*/ addend := ins[i_4].symAt[sym] + dsc.RelocAdds[r]
-			/*line objfmt/elf_dyn.ergo:602:3*/ base_1 := ergo.Narrow[int, uint64](lay.relaOff+uint64(24)*ergo.Narrow[uint64, int](ri, "uint64", "elf_dyn.ergo:602:44"), "int", "elf_dyn.ergo:602:15")
-			/*line objfmt/elf_dyn.ergo:603:3*/ (&w).Put64(base_1, off)
-			/*line objfmt/elf_dyn.ergo:604:3*/ (&w).Put64(base_1+8, relType)
-			/*line objfmt/elf_dyn.ergo:605:3*/ (&w).Put64(base_1+16, addend)
-			/*line objfmt/elf_dyn.ergo:606:3*/ ri = ri + 1
+			/*line objfmt/elf_dyn.ergo:600:3*/ off := lay.addr[int(c_1)] + ins[i_4].off[sec] + dsc.RelocOffs[r]
+			/*line objfmt/elf_dyn.ergo:601:3*/ sym := int(dsc.RelocSyms[r])
+			/*line objfmt/elf_dyn.ergo:602:3*/ addend := ins[i_4].symAt[sym] + dsc.RelocAdds[r]
+			/*line objfmt/elf_dyn.ergo:603:3*/ base_1 := ergo.Narrow[int, uint64](lay.relaOff+uint64(24)*ergo.Narrow[uint64, int](ri, "uint64", "elf_dyn.ergo:603:44"), "int", "elf_dyn.ergo:603:15")
+			/*line objfmt/elf_dyn.ergo:604:3*/ (&w).Put64(base_1, off)
+			/*line objfmt/elf_dyn.ergo:605:3*/ (&w).Put64(base_1+8, relType)
+			/*line objfmt/elf_dyn.ergo:606:3*/ (&w).Put64(base_1+16, addend)
+			/*line objfmt/elf_dyn.ergo:607:3*/ ri = ri + 1
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:609:1*/ r_12 := ergo__Range[int]{Start: 0, End: st.GotSlots}
-	/*line objfmt/elf_dyn.ergo:609:1*/ for slot := r_12.Start; slot < r_12.End; slot++ {
-		/*line objfmt/elf_dyn.ergo:610:2*/ slotAddr := lay.addr[d] + lay.gotOff + ergo.Narrow[uint64, int](8*slot, "uint64", "elf_dyn.ergo:610:45")
-		/*line objfmt/elf_dyn.ergo:611:2*/ fileAt := ergo.Narrow[int, uint64](lay.fileOff[d]+lay.gotOff+ergo.Narrow[uint64, int](8*slot, "uint64", "elf_dyn.ergo:611:50"), "int", "elf_dyn.ergo:611:16")
-		/*line objfmt/elf_dyn.ergo:612:15*/ var res_3 ergoFlat[uint64, compiler_sobjfmt__Short]
-		/*line objfmt/elf_dyn.ergo:612:38*/ caught := uint64(0)
-		/*line objfmt/elf_dyn.ergo:612:38*/ if compiler_sobjfmt__ReadU64AtFlat(slices.Clone[[]uint8, uint8](w.b), fileAt, &res_3) {
-			/*line objfmt/elf_dyn.ergo:614:3*/ out.Err = compiler_sobjfmt__linkRefuse("reloc", "GOT slot "+strconv.FormatInt(int64(slot), 10)+" is past the data section")
-			/*line objfmt/elf_dyn.ergo:614:3*/ return true
+	/*line objfmt/elf_dyn.ergo:610:1*/ r_12 := ergo__Range[int]{Start: 0, End: st.GotSlots}
+	/*line objfmt/elf_dyn.ergo:610:1*/ for slot := r_12.Start; slot < r_12.End; slot++ {
+		/*line objfmt/elf_dyn.ergo:611:2*/ slotAddr := lay.addr[d] + lay.gotOff + ergo.Narrow[uint64, int](8*slot, "uint64", "elf_dyn.ergo:611:45")
+		/*line objfmt/elf_dyn.ergo:612:2*/ fileAt := ergo.Narrow[int, uint64](lay.fileOff[d]+lay.gotOff+ergo.Narrow[uint64, int](8*slot, "uint64", "elf_dyn.ergo:612:50"), "int", "elf_dyn.ergo:612:16")
+		/*line objfmt/elf_dyn.ergo:613:15*/ var res_3 ergoFlat[uint64, compiler_sobjfmt__Short]
+		/*line objfmt/elf_dyn.ergo:613:38*/ caught := uint64(0)
+		/*line objfmt/elf_dyn.ergo:613:38*/ if compiler_sobjfmt__ReadU64AtFlat(slices.Clone[[]uint8, uint8](w.b), fileAt, &res_3) {
+			/*line objfmt/elf_dyn.ergo:615:3*/ out.Err = compiler_sobjfmt__linkRefuse("reloc", "GOT slot "+strconv.FormatInt(int64(slot), 10)+" is past the data section")
+			/*line objfmt/elf_dyn.ergo:615:3*/ return true
 		} else {
-			/*line objfmt/elf_dyn.ergo:615:2*/ caught = res_3.Val
+			/*line objfmt/elf_dyn.ergo:616:2*/ caught = res_3.Val
 		}
-		/*line objfmt/elf_dyn.ergo:612:2*/ addend_1 := caught
-		/*line objfmt/elf_dyn.ergo:616:2*/ base_2 := ergo.Narrow[int, uint64](lay.relaOff+uint64(24)*ergo.Narrow[uint64, int](ri, "uint64", "elf_dyn.ergo:616:43"), "int", "elf_dyn.ergo:616:14")
-		/*line objfmt/elf_dyn.ergo:617:2*/ (&w).Put64(base_2, slotAddr)
-		/*line objfmt/elf_dyn.ergo:618:2*/ (&w).Put64(base_2+8, relType)
-		/*line objfmt/elf_dyn.ergo:619:2*/ (&w).Put64(base_2+16, addend_1)
-		/*line objfmt/elf_dyn.ergo:620:2*/ ri = ri + 1
+		/*line objfmt/elf_dyn.ergo:613:2*/ addend_1 := caught
+		/*line objfmt/elf_dyn.ergo:617:2*/ base_2 := ergo.Narrow[int, uint64](lay.relaOff+uint64(24)*ergo.Narrow[uint64, int](ri, "uint64", "elf_dyn.ergo:617:43"), "int", "elf_dyn.ergo:617:14")
+		/*line objfmt/elf_dyn.ergo:618:2*/ (&w).Put64(base_2, slotAddr)
+		/*line objfmt/elf_dyn.ergo:619:2*/ (&w).Put64(base_2+8, relType)
+		/*line objfmt/elf_dyn.ergo:620:2*/ (&w).Put64(base_2+16, addend_1)
+		/*line objfmt/elf_dyn.ergo:621:2*/ ri = ri + 1
 	}
-	/*line objfmt/elf_dyn.ergo:623:1*/ dp := ergo.Narrow[int, uint64](lay.dynOff, "int", "elf_dyn.ergo:623:15")
-	/*line objfmt/elf_dyn.ergo:624:1*/ (&w).Put64(dp, uint64(4))
-	/*line objfmt/elf_dyn.ergo:625:1*/ (&w).Put64(dp+8, lay.hashOff)
-	/*line objfmt/elf_dyn.ergo:626:1*/ dp = dp + 16
-	/*line objfmt/elf_dyn.ergo:627:1*/ (&w).Put64(dp, uint64(5))
-	/*line objfmt/elf_dyn.ergo:628:1*/ (&w).Put64(dp+8, lay.dynstrOff)
-	/*line objfmt/elf_dyn.ergo:629:1*/ dp = dp + 16
-	/*line objfmt/elf_dyn.ergo:630:1*/ (&w).Put64(dp, uint64(6))
-	/*line objfmt/elf_dyn.ergo:631:1*/ (&w).Put64(dp+8, lay.dynsymOff)
-	/*line objfmt/elf_dyn.ergo:632:1*/ dp = dp + 16
-	/*line objfmt/elf_dyn.ergo:633:1*/ (&w).Put64(dp, uint64(10))
-	/*line objfmt/elf_dyn.ergo:634:1*/ (&w).Put64(dp+8, lay.dynstrSize)
-	/*line objfmt/elf_dyn.ergo:635:1*/ dp = dp + 16
-	/*line objfmt/elf_dyn.ergo:636:1*/ (&w).Put64(dp, uint64(11))
-	/*line objfmt/elf_dyn.ergo:637:1*/ (&w).Put64(dp+8, uint64(24))
-	/*line objfmt/elf_dyn.ergo:638:1*/ dp = dp + 16
-	/*line objfmt/elf_dyn.ergo:639:1*/ if soname != "" {
-		/*line objfmt/elf_dyn.ergo:640:2*/ (&w).Put64(dp, uint64(14))
-		/*line objfmt/elf_dyn.ergo:641:2*/ (&w).Put64(dp+8, sonameOff)
-		/*line objfmt/elf_dyn.ergo:642:2*/ dp = dp + 16
+	/*line objfmt/elf_dyn.ergo:624:1*/ dp := ergo.Narrow[int, uint64](lay.dynOff, "int", "elf_dyn.ergo:624:15")
+	/*line objfmt/elf_dyn.ergo:625:1*/ (&w).Put64(dp, uint64(4))
+	/*line objfmt/elf_dyn.ergo:626:1*/ (&w).Put64(dp+8, lay.hashOff)
+	/*line objfmt/elf_dyn.ergo:627:1*/ dp = dp + 16
+	/*line objfmt/elf_dyn.ergo:628:1*/ (&w).Put64(dp, uint64(5))
+	/*line objfmt/elf_dyn.ergo:629:1*/ (&w).Put64(dp+8, lay.dynstrOff)
+	/*line objfmt/elf_dyn.ergo:630:1*/ dp = dp + 16
+	/*line objfmt/elf_dyn.ergo:631:1*/ (&w).Put64(dp, uint64(6))
+	/*line objfmt/elf_dyn.ergo:632:1*/ (&w).Put64(dp+8, lay.dynsymOff)
+	/*line objfmt/elf_dyn.ergo:633:1*/ dp = dp + 16
+	/*line objfmt/elf_dyn.ergo:634:1*/ (&w).Put64(dp, uint64(10))
+	/*line objfmt/elf_dyn.ergo:635:1*/ (&w).Put64(dp+8, lay.dynstrSize)
+	/*line objfmt/elf_dyn.ergo:636:1*/ dp = dp + 16
+	/*line objfmt/elf_dyn.ergo:637:1*/ (&w).Put64(dp, uint64(11))
+	/*line objfmt/elf_dyn.ergo:638:1*/ (&w).Put64(dp+8, uint64(24))
+	/*line objfmt/elf_dyn.ergo:639:1*/ dp = dp + 16
+	/*line objfmt/elf_dyn.ergo:640:1*/ if soname != "" {
+		/*line objfmt/elf_dyn.ergo:641:2*/ (&w).Put64(dp, uint64(14))
+		/*line objfmt/elf_dyn.ergo:642:2*/ (&w).Put64(dp+8, sonameOff)
+		/*line objfmt/elf_dyn.ergo:643:2*/ dp = dp + 16
 	}
-	/*line objfmt/elf_dyn.ergo:644:1*/ (&w).Put64(dp, uint64(7))
-	/*line objfmt/elf_dyn.ergo:645:1*/ (&w).Put64(dp+8, lay.relaOff)
-	/*line objfmt/elf_dyn.ergo:646:1*/ dp = dp + 16
-	/*line objfmt/elf_dyn.ergo:647:1*/ (&w).Put64(dp, uint64(8))
-	/*line objfmt/elf_dyn.ergo:648:1*/ (&w).Put64(dp+8, lay.relaSize)
-	/*line objfmt/elf_dyn.ergo:649:1*/ dp = dp + 16
-	/*line objfmt/elf_dyn.ergo:650:1*/ (&w).Put64(dp, uint64(9))
-	/*line objfmt/elf_dyn.ergo:651:1*/ (&w).Put64(dp+8, uint64(24))
-	/*line objfmt/elf_dyn.ergo:652:1*/ dp = dp + 16
-	/*line objfmt/elf_dyn.ergo:653:1*/ (&w).Put64(dp, uint64(1879048185))
-	/*line objfmt/elf_dyn.ergo:654:1*/ (&w).Put64(dp+8, ergo.Narrow[uint64, int](relCount, "uint64", "elf_dyn.ergo:654:16"))
-	/*line objfmt/elf_dyn.ergo:655:1*/ dp = dp + 16
-	/*line objfmt/elf_dyn.ergo:656:1*/ (&w).Put64(dp, uint64(12))
-	/*line objfmt/elf_dyn.ergo:657:1*/ (&w).Put64(dp+8, entryAt)
-	/*line objfmt/elf_dyn.ergo:658:1*/ dp = dp + 16
-	/*line objfmt/elf_dyn.ergo:659:1*/ (&w).Put64(dp, uint64(0))
-	/*line objfmt/elf_dyn.ergo:660:1*/ (&w).Put64(dp+8, uint64(0))
-	/*line objfmt/elf_dyn.ergo:662:1*/ (&w).elfDynWriteHead(mach, lay.shdrOff)
-	/*line objfmt/elf_dyn.ergo:663:1*/ rwFileSz := lay.size[d]
-	/*line objfmt/elf_dyn.ergo:664:15*/ var if109 uint64
-	/*line objfmt/elf_dyn.ergo:664:15*/ if lay.size[b] > uint64(0) {
-		/*line objfmt/elf_dyn.ergo:665:2*/ if109 = lay.addr[b] + lay.size[b] - lay.addr[d]
+	/*line objfmt/elf_dyn.ergo:645:1*/ (&w).Put64(dp, uint64(7))
+	/*line objfmt/elf_dyn.ergo:646:1*/ (&w).Put64(dp+8, lay.relaOff)
+	/*line objfmt/elf_dyn.ergo:647:1*/ dp = dp + 16
+	/*line objfmt/elf_dyn.ergo:648:1*/ (&w).Put64(dp, uint64(8))
+	/*line objfmt/elf_dyn.ergo:649:1*/ (&w).Put64(dp+8, lay.relaSize)
+	/*line objfmt/elf_dyn.ergo:650:1*/ dp = dp + 16
+	/*line objfmt/elf_dyn.ergo:651:1*/ (&w).Put64(dp, uint64(9))
+	/*line objfmt/elf_dyn.ergo:652:1*/ (&w).Put64(dp+8, uint64(24))
+	/*line objfmt/elf_dyn.ergo:653:1*/ dp = dp + 16
+	/*line objfmt/elf_dyn.ergo:654:1*/ (&w).Put64(dp, uint64(1879048185))
+	/*line objfmt/elf_dyn.ergo:655:1*/ (&w).Put64(dp+8, ergo.Narrow[uint64, int](relCount, "uint64", "elf_dyn.ergo:655:16"))
+	/*line objfmt/elf_dyn.ergo:656:1*/ dp = dp + 16
+	/*line objfmt/elf_dyn.ergo:657:1*/ (&w).Put64(dp, uint64(12))
+	/*line objfmt/elf_dyn.ergo:658:1*/ (&w).Put64(dp+8, entryAt)
+	/*line objfmt/elf_dyn.ergo:659:1*/ dp = dp + 16
+	/*line objfmt/elf_dyn.ergo:660:1*/ (&w).Put64(dp, uint64(0))
+	/*line objfmt/elf_dyn.ergo:661:1*/ (&w).Put64(dp+8, uint64(0))
+	/*line objfmt/elf_dyn.ergo:663:1*/ (&w).elfDynWriteHead(mach, lay.shdrOff)
+	/*line objfmt/elf_dyn.ergo:664:1*/ rwFileSz := lay.size[d]
+	/*line objfmt/elf_dyn.ergo:665:15*/ var if109 uint64
+	/*line objfmt/elf_dyn.ergo:665:15*/ if lay.size[b] > uint64(0) {
+		/*line objfmt/elf_dyn.ergo:666:2*/ if109 = lay.addr[b] + lay.size[b] - lay.addr[d]
 	} else {
-		/*line objfmt/elf_dyn.ergo:667:2*/ if109 = rwFileSz
+		/*line objfmt/elf_dyn.ergo:668:2*/ if109 = rwFileSz
 	}
-	/*line objfmt/elf_dyn.ergo:664:1*/ rwMemSz := if109
-	/*line objfmt/elf_dyn.ergo:669:1*/ (&w).elfDynPhdr(64, uint32(1), uint32(5), uint64(0), uint64(0), lay.dataOff, lay.dataOff, page)
-	/*line objfmt/elf_dyn.ergo:670:1*/ (&w).elfDynPhdr(120, uint32(1), uint32(6), lay.dataOff, lay.dataOff, rwFileSz, rwMemSz, page)
-	/*line objfmt/elf_dyn.ergo:671:1*/ (&w).elfDynPhdr(176, uint32(2), uint32(4), lay.dynOff, lay.dynOff, lay.dynSize, lay.dynSize, uint64(8))
-	/*line objfmt/elf_dyn.ergo:672:1*/ (&w).elfDynPhdr(232, uint32(1685382481), uint32(6), uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))
-	/*line objfmt/elf_dyn.ergo:673:1*/ syms := map[string]uint64{}
-	/*line objfmt/elf_dyn.ergo:674:1*/ for _, ex_1 := range exports {
-		/*line objfmt/elf_dyn.ergo:675:2*/ syms[ex_1.name] = ins[ex_1.input].symAt[ex_1.sym]
+	/*line objfmt/elf_dyn.ergo:665:1*/ rwMemSz := if109
+	/*line objfmt/elf_dyn.ergo:670:1*/ (&w).elfDynPhdr(64, uint32(1), uint32(5), uint64(0), uint64(0), lay.dataOff, lay.dataOff, page)
+	/*line objfmt/elf_dyn.ergo:671:1*/ (&w).elfDynPhdr(120, uint32(1), uint32(6), lay.dataOff, lay.dataOff, rwFileSz, rwMemSz, page)
+	/*line objfmt/elf_dyn.ergo:672:1*/ (&w).elfDynPhdr(176, uint32(2), uint32(4), lay.dynOff, lay.dynOff, lay.dynSize, lay.dynSize, uint64(8))
+	/*line objfmt/elf_dyn.ergo:673:1*/ (&w).elfDynPhdr(232, uint32(1685382481), uint32(6), uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))
+	/*line objfmt/elf_dyn.ergo:674:1*/ syms := map[string]uint64{}
+	/*line objfmt/elf_dyn.ergo:675:1*/ for _, ex_1 := range exports {
+		/*line objfmt/elf_dyn.ergo:676:2*/ syms[ex_1.name] = ins[ex_1.input].symAt[ex_1.sym]
 	}
-	/*line objfmt/elf_dyn.ergo:677:1*/ out.Val = compiler_sobjfmt__Linked{Image: w.b, Entry: entryAt, Syms: syms, Stats: st, BuildId: []uint8{}}
-	/*line objfmt/elf_dyn.ergo:677:1*/ return false
+	/*line objfmt/elf_dyn.ergo:678:1*/ out.Val = compiler_sobjfmt__Linked{Image: w.b, Entry: entryAt, Syms: syms, Stats: st, BuildId: []uint8{}}
+	/*line objfmt/elf_dyn.ergo:678:1*/ return false
 }
 
-//line objfmt/elf_dyn.ergo:433
+//line objfmt/elf_dyn.ergo:434
 
-//line objfmt/elf_dyn.ergo:133:1
+//line objfmt/elf_dyn.ergo:134:1
 func compiler_sobjfmt__elfDynRelocCountFlat(ins []compiler_sobjfmt__linkIn, mach uint32, gotSlots int, out *ergoFlat[int, compiler_sobjfmt__NotLinked]) bool {
-	/*line objfmt/elf_dyn.ergo:134:1*/ n := gotSlots
-	/*line objfmt/elf_dyn.ergo:135:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(ins)}
-	/*line objfmt/elf_dyn.ergo:135:1*/ for i := r_1.Start; i < r_1.End; i++ {
-		/*line objfmt/elf_dyn.ergo:136:2*/ d := ins[i].d
-		/*line objfmt/elf_dyn.ergo:137:2*/ r_2 := ergo__Range[int]{Start: 0, End: len(d.RelocTypes)}
-		/*line objfmt/elf_dyn.ergo:137:2*/ for r := r_2.Start; r < r_2.End; r++ {
-			/*line objfmt/elf_dyn.ergo:138:3*/ sec := int(d.RelocSecIdx[r])
-			/*line objfmt/elf_dyn.ergo:139:3*/ if sec >= len(ins[i].class) {
-				/*line objfmt/elf_dyn.ergo:140:4*/ continue
+	/*line objfmt/elf_dyn.ergo:135:1*/ n := gotSlots
+	/*line objfmt/elf_dyn.ergo:136:1*/ r_1 := ergo__Range[int]{Start: 0, End: len(ins)}
+	/*line objfmt/elf_dyn.ergo:136:1*/ for i := r_1.Start; i < r_1.End; i++ {
+		/*line objfmt/elf_dyn.ergo:137:2*/ d := ins[i].d
+		/*line objfmt/elf_dyn.ergo:138:2*/ r_2 := ergo__Range[int]{Start: 0, End: len(d.RelocTypes)}
+		/*line objfmt/elf_dyn.ergo:138:2*/ for r := r_2.Start; r < r_2.End; r++ {
+			/*line objfmt/elf_dyn.ergo:139:3*/ sec := int(d.RelocSecIdx[r])
+			/*line objfmt/elf_dyn.ergo:140:3*/ if sec >= len(ins[i].class) {
+				/*line objfmt/elf_dyn.ergo:141:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:142:3*/ c := ins[i].class[sec]
-			/*line objfmt/elf_dyn.ergo:143:3*/ if c == uint8(0) || c == uint8(4) {
-				/*line objfmt/elf_dyn.ergo:144:4*/ continue
+			/*line objfmt/elf_dyn.ergo:143:3*/ c := ins[i].class[sec]
+			/*line objfmt/elf_dyn.ergo:144:3*/ if c == uint8(0) || c == uint8(4) {
+				/*line objfmt/elf_dyn.ergo:145:4*/ continue
 			}
-			/*line objfmt/elf_dyn.ergo:146:3*/ t := d.RelocTypes[r]
-			/*line objfmt/elf_dyn.ergo:147:3*/ if mach == uint32(62) && t == uint32(1) || mach == uint32(183) && t == uint32(257) {
-				/*line objfmt/elf_dyn.ergo:148:4*/ n = n + 1
+			/*line objfmt/elf_dyn.ergo:147:3*/ t := d.RelocTypes[r]
+			/*line objfmt/elf_dyn.ergo:148:3*/ if mach == uint32(62) && t == uint32(1) || mach == uint32(183) && t == uint32(257) {
+				/*line objfmt/elf_dyn.ergo:149:4*/ n = n + 1
 			} else {
-				/*line objfmt/elf_dyn.ergo:149:10*/ if mach == uint32(62) && (t == uint32(10) || t == uint32(11)) {
-					/*line objfmt/elf_dyn.ergo:150:4*/ out.Err = compiler_sobjfmt__linkRefuse("reloc", "input "+strconv.FormatInt(int64(i), 10)+": relocation "+strconv.FormatInt(int64(r), 10)+" writes an absolute 32-bit address, which a shared object cannot relocate")
-					/*line objfmt/elf_dyn.ergo:150:4*/ return true
+				/*line objfmt/elf_dyn.ergo:150:10*/ if mach == uint32(62) && (t == uint32(10) || t == uint32(11)) {
+					/*line objfmt/elf_dyn.ergo:151:4*/ out.Err = compiler_sobjfmt__linkRefuse("reloc", "input "+strconv.FormatInt(int64(i), 10)+": relocation "+strconv.FormatInt(int64(r), 10)+" writes an absolute 32-bit address, which a shared object cannot relocate")
+					/*line objfmt/elf_dyn.ergo:151:4*/ return true
 				} else {
-					/*line objfmt/elf_dyn.ergo:151:10*/ if mach == uint32(183) && t == uint32(258) {
-						/*line objfmt/elf_dyn.ergo:152:4*/ out.Err = compiler_sobjfmt__linkRefuse("reloc", "input "+strconv.FormatInt(int64(i), 10)+": relocation "+strconv.FormatInt(int64(r), 10)+" writes an absolute 32-bit address, which a shared object cannot relocate")
-						/*line objfmt/elf_dyn.ergo:152:4*/ return true
+					/*line objfmt/elf_dyn.ergo:152:10*/ if mach == uint32(183) && t == uint32(258) {
+						/*line objfmt/elf_dyn.ergo:153:4*/ out.Err = compiler_sobjfmt__linkRefuse("reloc", "input "+strconv.FormatInt(int64(i), 10)+": relocation "+strconv.FormatInt(int64(r), 10)+" writes an absolute 32-bit address, which a shared object cannot relocate")
+						/*line objfmt/elf_dyn.ergo:153:4*/ return true
 					}
 				}
 			}
 		}
 	}
-	/*line objfmt/elf_dyn.ergo:156:1*/ out.Val = n
-	/*line objfmt/elf_dyn.ergo:156:1*/ return false
+	/*line objfmt/elf_dyn.ergo:157:1*/ out.Val = n
+	/*line objfmt/elf_dyn.ergo:157:1*/ return false
 }
 
-//line objfmt/elf_dyn.ergo:134
+//line objfmt/elf_dyn.ergo:135
 
 //line objfmt/decode.ergo:125:1
 func compiler_sobjfmt__elfRelocWidthForTypeFlat(mach uint32, rType uint32, out *ergoFlat[uint64, compiler_sobjfmt__DecodeError]) bool {
