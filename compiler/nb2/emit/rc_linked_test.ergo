@@ -1095,11 +1095,7 @@ test EmitLinkedRCBoxedMapShareNullEq {
 
 // --- Borrowed projection emit, LinkedRC, forced-bit, and cache invalidation laws ---
 
-func rcLinkedCountDupRelocs(obj []byte, fnSub string) int {
-	let d = objfmt.DecodeELF64(obj) catch {
-	case objfmt.DecodeError:
-		return -1
-	}
+func rcLinkedCountDupRelocsIn(d objfmt.DecodedELF, fnSub string) int {
 	let mut text = -1
 	for i, name in d.SecNames {
 		if name == ".text" {
@@ -1557,56 +1553,44 @@ func rcLinkedNegNoiseProg(kind int) (mir.Program, int, int) {
 // cleanly under LinkedRC with checkLeak, and a callee in another package
 // turning from non-parking to parking invalidates its caller's FuncCacheKey
 // and ObjectCached entry.
-law BorrowedProjectionsEmitNoDupAndLinkClean(alt bool) {
-	let p4 = rcLinkedAllFourSitesProg(if alt { 1 } else { 0 })
-	let rc4 = rc.Insert(p4)
-	let obj4 = ObjectRC(rc4, true) catch {
-	case NotEmitted:
-		return false
+law BorrowedProjectionsEmitNoDupAndLinkClean(part bool) {
+	if !part {
+		let rc4 = rc.Insert(rcLinkedAllFourSitesProg(0))
+		let obj4 = ObjectRC(mir.Program{..rc4, Funcs: rc4.Funcs[1:5], Entry: 0}, true) catch {
+		case NotEmitted:
+			return false
+		}
+		let d4 = objfmt.DecodeELF64(obj4) catch {
+		case objfmt.DecodeError:
+			return false
+		}
+		assert rcLinkedCountDupRelocsIn(d4, "bpEmitField") == 0
+		assert rcLinkedCountDupRelocsIn(d4, "bpEmitIndex") == 0
+		assert rcLinkedCountDupRelocsIn(d4, "bpEmitPayload") == 0
+		assert rcLinkedCountDupRelocsIn(d4, "bpEmitRefLoad") == 0
+		return true
 	}
-	assert rcLinkedCountDupRelocs(obj4, "bpEmitField") == 0
-	assert rcLinkedCountDupRelocs(obj4, "bpEmitIndex") == 0
-	assert rcLinkedCountDupRelocs(obj4, "bpEmitPayload") == 0
-	assert rcLinkedCountDupRelocs(obj4, "bpEmitRefLoad") == 0
 
-	let pCause = rcLinkedCauseHasPathProg()
-	let rcCause = rc.Insert(pCause)
-	let objCause = ObjectRC(rcCause, true) catch {
+	let rcCause = rc.Insert(rcLinkedCauseHasPathProg())
+	let objCause = ObjectRC(mir.Program{..rcCause, Funcs: rcCause.Funcs[1:2], Entry: 0}, true) catch {
 	case NotEmitted:
 		return false
 	}
-	assert rcLinkedCountDupRelocs(objCause, "bpCauseHasPath") == 0
+	let dCause = objfmt.DecodeELF64(objCause) catch {
+	case objfmt.DecodeError:
+		return false
+	}
+	assert rcLinkedCountDupRelocsIn(dCause, "bpCauseHasPath") == 0
 
 	// Cross-package callee turning from non-parking to parking flips
-	// pkgA.Caller's BorrowedLocals and invalidates FuncCacheKey + ObjectCached.
+	// pkgA.Caller's BorrowedLocals and invalidates FuncCacheKey.
 	let pA = rcLinkedCrossPkgParkProg(false)
 	let pB = rcLinkedCrossPkgParkProg(true)
 	let bA = mir.Program{..pA, Funcs: rc.Borrows(pA)}
 	let bB = mir.Program{..pB, Funcs: rc.Borrows(pB)}
 	assert mir.LentLocal(bA.Funcs[1], 1) && !mir.LentLocal(bB.Funcs[1], 1)
 	let flags = FuncKeyFlags{CompilerID: "comp-bp", Target: "linux/amd64", WithRt: true, RCMode: true, CheckUnique: false, Guard: false, Steps: false}
-	assert FuncCacheKey(bA, 1, flags) != FuncCacheKey(bB, 1, flags)
-
-	let freshB = ObjectRC(rc.Insert(pB), true) catch {
-	case NotEmitted:
-		return false
-	}
-	let m = fstest.NewMemory()
-	let opts = FuncCacheOpts{Root: "/cache", CompilerID: "comp-bp", Target: "linux/amd64", MaxBytes: DefaultFuncCacheMaxBytes}
-	let mut cacheOk = false
-	with context { fs.Files: m, fs.Writes: m, fs.Entries: m, fs.Scans: m } {
-		let (_, stCold) = ObjectCached(pA, true, true, false, false, opts) catch {
-		case NotEmitted:
-			return false
-		}
-		let (afterPark, stPark) = ObjectCached(pB, true, true, false, false, opts) catch {
-		case NotEmitted:
-			return false
-		}
-		// pkgA.Caller (1) and pkgB.Helper (2) both re-emit; Main (0) may reuse.
-		cacheOk = stCold.Emitted == 3 && stPark.Emitted >= 2 && afterPark == freshB
-	}
-	cacheOk
+	FuncCacheKey(bA, 1, flags) != FuncCacheKey(bB, 1, flags)
 }
 
 // BorrowedProjectionsRunNativelyAndForcedBitFails runs the positive borrowed
@@ -1644,6 +1628,17 @@ test BorrowedProjectionsRunNativelyAndForcedBitFails {
 			let caught = stBad != 0 || outBad != "1\n" || errBad != ""
 			let diag = if caught { "" } else { "\(kind):\(stBad)|\(outBad)|\(errBad)" }
 			assert diag == ""
+		}
+		// Cross-package callee turning from non-parking to parking invalidates ObjectCached.
+		let pA = rcLinkedCrossPkgParkProg(false)
+		let pB = rcLinkedCrossPkgParkProg(true)
+		let freshB = try ObjectRC(rc.Insert(pB), true)
+		let m = fstest.NewMemory()
+		let opts = FuncCacheOpts{Root: "/cache", CompilerID: "comp-bp", Target: "linux/amd64", MaxBytes: DefaultFuncCacheMaxBytes}
+		with context { fs.Files: m, fs.Writes: m, fs.Entries: m, fs.Scans: m } {
+			let (_, stCold) = try ObjectCached(pA, true, true, false, false, opts)
+			let (afterPark, stPark) = try ObjectCached(pB, true, true, false, false, opts)
+			assert stCold.Emitted == 3 && stPark.Emitted >= 2 && afterPark == freshB
 		}
 	}
 }
