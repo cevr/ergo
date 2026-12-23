@@ -121,18 +121,11 @@ func Cells(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
 // An imported type is read as a resource from its own package (k.Deps).
 func cellsMade(s mut store.Store, k expr.Pkg, t expr.Typer, out0 []Diag) []Diag {
 	let mut out = out0
-	let mut seen = Map[dense.ID[store.PNode], bool]{}
 	let mut held option.Option[cellsHeldBy] = option.None
 	for c in t.Convs {
-		if !c.Cell || (match seen.Get(c.At) {
-		case option.Some{_}:
-			true
-		case option.None:
-			false
-		}) {
+		if !c.Cell {
 			continue
 		}
-		seen[c.At] = true
 		let names = types.Names{Params: cellsParamsAt(k, c.At), Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 		let from = types.Text(*s, names, c.From)
 		let to = types.Text(*s, names, c.To)
@@ -141,6 +134,9 @@ func cellsMade(s mut store.Store, k expr.Pkg, t expr.Typer, out0 []Diag) []Diag 
 		let x = syntax.NodeAt(p.Tree, row)
 		let at = syntax.NodePos(p, x)
 		let d = Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: ""}
+		if slices.Any(out, func(o Diag) bool { o.File == f && o.Offset == at && o.Length == d.Length }) {
+			continue // the typer met the value twice
+		}
 		if cellsShared(k, c.At) {
 			out = out.Append(Diag{..d, Code: "S106", Message: "\(from) provides \(to) only by moving into a cell, a cell is confined to one task, and the provider of a with is shared by the tasks of its block; provide a type whose operations take \(from) by value (types.md, Interface assignability 6)"})
 			continue
