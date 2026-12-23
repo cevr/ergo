@@ -1,0 +1,12 @@
+./check/diag
+./check/rows
+./cmd/exprprobe
+./cmd/lintdump
+./gofacts
+./nb2/judgecmd
+./nb2/laws
+./obs/host
+./obs/obsapi
+./proclimit
+./report
+./worksplit
