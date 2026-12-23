@@ -1,0 +1,11 @@
+./cmd/ergo/stdroot
+./cmd/footdump
+./dodfloor
+./eval
+./lawfix
+./nb2
+./nb2/cmd/nb2stage
+./producer
+./sizes
+./stage0front
+./toolchain
