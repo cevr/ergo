@@ -1,0 +1,12 @@
+./api
+./check/bind
+./cmd/conformance
+./cmd/ergo-split
+./cmd/ergotests
+./cmd/frontdump
+./hygiene
+./nb2/cmd/nb2rccost
+./nb2/fuzz
+./nb2/mir
+./semhash
+./source
