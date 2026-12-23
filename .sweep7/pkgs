@@ -1,0 +1,17 @@
+./atlas/api/apirpc
+./atlas/questions
+./atlas/serve
+./atlas/subagent
+./aws/aws
+./board/board
+./board/models/subscriptions
+./fleet/owner
+./fluid
+./git/diff
+./git/pack
+./git/refs
+./infra-local/local
+./orchestrate/orchestrate/orchestratecli
+./render/dsp
+./sqlite/sqlitetest
+./wayland/wire
