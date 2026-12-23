@@ -1,0 +1,12 @@
+./check/store
+./cmd/ergo
+./cmd/gobinddump
+./cmd/testinputsdump
+./corpuscells
+./ergoversion
+./format
+./gobind
+./lawcache
+./task
+./testplan
+./unitjudge
