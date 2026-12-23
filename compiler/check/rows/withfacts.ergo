@@ -210,7 +210,8 @@ func withfactsSrc(src string) []WithFact {
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
-	Withs(s, k, expr.Check(&s, k))
+	let t = expr.Check(&s, k)
+	Withs(s, k, t)
 }
 
 // withfactsText is what a with builds as text: "CONTEXT#ENTRY[KEYS]" for
@@ -460,7 +461,7 @@ law UnknownWithsNameTheirReason(n int) {
 	case _:
 		("func F() int fails Bad {\n\twith try Risky { T.H() }\n}\n", "Risky#0[0]")
 	}
-	strings.Join(slices.Transform(withfactsSrc(head + body), func(f WithFact) string { withfactsText(f.Acquired) }), "; ") == want
+	strings.Join(slices.Transform(withfactsSrc(head+body), func(f WithFact) string { withfactsText(f.Acquired) }), "; ") == want
 }
 
 // ImportedEntriesAreUnknown: a with that reaches the entry of an import's
