@@ -2108,8 +2108,7 @@ func assignTakesWhy(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], 
 func assignWrittenOwn(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], g dense.ID[store.TKey], w dense.ID[store.TKey]) dense.ID[store.TKey] {
 	let tr = tree(k, t.file)
 	if syntax.KindOf(tr, x) == syntax.KFuncLit {
-		let taken = factsOf(*s, k.Parsed[t.file], "", syntax.FuncLitOf(tr, x).Type, g, []string{}).taken
-		return if slices.Contains(taken, true) { g } else { assignOwnAs(s, k, g, w) }
+		return if assignWritesOwn(*s, g) { g } else { assignOwnAs(s, k, g, w) }
 	}
 	let u = unparenExpr(tr, x)
 	if syntax.KindOf(tr, u) == syntax.KSelectorExpr {
@@ -2137,6 +2136,26 @@ func assignWrittenOwn(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]
 // its callee takes: own on a function type says that it escapes, and is
 // part of the type.
 func assignOwnMark(s store.Store, p dense.ID[store.TKey]) bool { store.KindOfType(s, p) == store.KOwn && store.KindOfType(s, infer.Unmarked(s, p)) != store.KSig }
+
+// assignWritesOwn is whether the signature g marks a parameter own as a
+// value its callee takes: a literal's type holds the marks it writes.
+func assignWritesOwn(s store.Store, g dense.ID[store.TKey]) bool {
+	let ops = store.OperandsOf(s, g)
+	for i in 0..ops.Len()-3 {
+		if assignOwnMark(s, ops[i]) {
+			return true
+		}
+	}
+	false
+}
+
+// assignShown is the text of got, the type of the value x, with the own
+// marks a declared function's name is typed without.
+func assignShown(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey]) string {
+	let g = infer.Unmarked(*s, got)
+	let shown = if store.KindOfType(*s, g) == store.KSig { assignWrittenOwn(s, k, t, x, g, g) } else { g }
+	typePrint(*s, k, t, shown)
+}
 
 // assignOwnAs is the signature g with w's own mark, or none, on each
 // parameter the two share.
@@ -2369,7 +2388,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	}
 	let takes = assignTakesWhy(s, k, t, x, ug0, uw0)
 	if takes != "" {
-		return "cannot use \(typePrint(*s, k, t, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t)): \(takes)"
+		return "cannot use \(assignShown(s, k, t, x, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t)): \(takes)"
 	}
 	if identicalType(*s, k, ug0, uw0) || (hasImportAlias(*s, k, uw0, 0) || hasImportAlias(*s, k, ug0, 0)) && typePrint(*s, k, t, ug0) == typePrint(*s, k, t, uw0) {
 		return ""

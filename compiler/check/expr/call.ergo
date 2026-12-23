@@ -2400,7 +2400,10 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			argOk = argOk.Append(true)
 			argTypes = argTypes.Append(at.Value)
 			gotArgs = gotArgs.Append(some(at.Value))
-			if litArg || named || isFree(want) {
+			if litArg || isFree(want) {
+				loose = loose.Append(callLoose{Arg: i, T: at.Value})
+			}
+			if named {
 				loose = loose.Append(callLoose{Arg: i, T: at.Value})
 			}
 			if fixedLit && !all && syntax.KindOf(tr, a) == syntax.KFuncLit {
@@ -2424,7 +2427,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 					ok = false
 				case option.None:
 					ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], argForInfer, all)
-					if !ok && !t.deferLitDiag && i+m < params.Len() && !callRefusedAt(*t, tr, a, argMark) {
+					if !ok && !t.deferLitDiag && i+m < params.Len() {
 						argMismatch(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value)
 						if named && !callRefusedAt(*t, tr, a, argMark) {
 							match want {
@@ -2660,7 +2663,7 @@ func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.N
 	}
 	let isLit = syntax.KindOf(tree(k, t.file), a) == syntax.KFuncLit
 	let shown = typePrint(*s, k, *t, w)
-	let head = if isLit { "this function literal cannot be \(shown)" } else { "cannot use \(typePrint(*s, k, *t, got)) as \(shown) in argument" }
+	let head = if isLit { "this function literal cannot be \(shown)" } else { "cannot use \(assignShown(s, k, *t, a, got)) as \(shown) in argument" }
 	misfit(k, t, a, a, "\(head): \(if takes != "" { takes } else { sigAssignWhy(*s, k, *t, g, underW, shown) })")
 	isLit
 }
@@ -2703,7 +2706,12 @@ law FunctionArgumentFormsAreTypedAsTheirFunction(drawn uint8) {
 	let arg = "\(strings.Repeat("(", depth))\(form)\(strings.Repeat(")", depth))"
 	let (ps, args) = if last { ("s S, v func(x S) int", "1, \(arg)") } else { ("v func(x S) int, s S", "\(arg), 1") }
 	let ds = typerDiags("func named\(sig) { 1 }\n\nfunc hold[S](\(ps)) int { 0 }\n\nfunc use() { _ = hold(\(args)) }\n")
-	if ty == "int" && !defects { ds == "" } else { strings.Count(ds, "S108") == 1 }
+	if ty == "int" && !defects {
+		ds == ""
+	} else {
+		// Inference refuses a name that does not unify, with its message.
+		strings.Count(ds, "S108") == 1 && (lit || !defects && !last || strings.Contains(ds, "the argument has type"))
+	}
 }
 
 // callMarkedAs is the signature got with want's own and entry marks on the

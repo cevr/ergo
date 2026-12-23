@@ -7,7 +7,7 @@
 
 type Res { ID int } implements Closer
 
-func (r *Res) Close() {}
+func Close(_ Res) {}
 
 func total(n int) int { n }
 
@@ -21,7 +21,17 @@ func hold(v func(s own int) int) int { v(1) }
 
 func holdPlain(v func(s int) int) int { v(1) }
 
+func lend(r Res) {}
+
+func gives(r own Res, n int) {}
+
 func holdRes(v func(r own Res)) {}
+
+func holdLent(v func(r Res)) {}
+
+func resFirst[S](v func(r Res, s S), s S) {}
+
+func resLast[S](s S, v func(r Res, s S)) {}
 
 func holdFirst[S](v func(s S) int, s S) int { v(s) }
 
@@ -41,7 +51,11 @@ func main() {
 	_ = holdOwn(total, 1)
 	_ = holdOwn(keeps, 1)
 	holdRes(drop)
-	_ = holdFirst(dies, 1)
-	_ = holdLast(1, dies)
-	_ = holdLast(1, (dies))
+	_ = holdFirst(dies, 1)   // want S108 "the argument has type func(int) int defects"
+	_ = holdLast(1, dies)    // want S108 "the argument has type func(int) int defects"
+	_ = holdLast(1, (dies))  // want S108 "the argument has type func(int) int defects"
+	holdRes(lend)            // want S108 "its takes clause"
+	holdLent(drop)           // want S108 "its takes clause"
+	resFirst(gives, 1)       // want S108 "its takes clause"
+	resLast(1, gives)        // want S108 "its takes clause"
 }
