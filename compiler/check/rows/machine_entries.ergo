@@ -14,9 +14,10 @@ import strings
 // start, in a closed context as a package let's value is, so a failure has
 // no target to escape to and no row provides a capability. The after and
 // exit entries' types are checked as well (machineEntriesAfter,
-// machineEntriesExit).
-func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []diag.Diag {
+// machineEntriesExit). With them are the facts of the withs in the entries.
+func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) ([]diag.Diag, []WithFact) {
 	let mut out = []diag.Diag{}
+	let mut withs = []WithFact{}
 	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	for f, p in k.Parsed {
 		if p.Failed {
@@ -55,6 +56,7 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 				if w.meter.Out {
 					continue
 				}
+				withs = withs.Concat(w.withs)
 				match stepMismatch(env, s, k, f, me, names) {
 				case option.Some{Value: d}:
 					out = out.Append(d)
@@ -83,7 +85,7 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 			}
 		}
 	}
-	out
+	(out, withs)
 }
 
 // machineEntriesName is the name of the machine declaration whose entry

@@ -10,8 +10,6 @@ site examples/model-paths/durable/durable.ergo:onFileDurable
 site examples/model-paths/durable/durable.ergo:onMemory
 site examples/model-paths/probe/evidence/evidence.ergo:onMemCounter
 site examples/orchestrate/server/hub.ergo:withCwd
-site hosts/mygo/desktop/keep.ergo:layOutKept
-site hosts/mygo/desktop/paint.ergo:rebuilt
 site modules/atlas/api/serve/server.ergo:BuildMcpServer
 site modules/atlas/api/serve/server.ergo:HandleHTTP
 site modules/atlas/api/serve/server.ergo:RunCLI

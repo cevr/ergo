@@ -25,7 +25,7 @@ func TestErgoTestKillerIsRunByErgoTests(t *testing.T) {
 		"compiler/syntax/scan.ergo": "func scan() int { 1 }\n\ntest ScanOne {\n\tassert scan() == 1\n}\n\nlaw ScanIsOne(n int) { scan() == 1 }\n",
 		"mixed/m.ergo":              "test Mixed {\n\tassert true\n}\n",
 		"mixed/m_test.go":           "package mixed\n\nfunc TestGo(t *testing.T) {}\n",
-		// A host module's Ergo package (hosts/mygo/desktop): its law kills
+		// A host module's Ergo package (hosts/m/d): its law kills
 		// from the repository root, decided by ergo test (LAW-KILLER).
 		"hosts/m/go.mod":   "module hosts.test/m\n",
 		"hosts/m/d/d.ergo": "func fit(n int) bool { n >= 0 }\n\nlaw Fits(n int) { fit(n * n) }\n",
