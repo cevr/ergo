@@ -129,6 +129,20 @@ type confinedHeld {
 		}
 		true
 	},
+	// RunRefusesANulInAnArgument: a program's name or argument that holds
+	// a NUL is no C string, so Run and Start fail "invalid argument", as
+	// Go's os/exec does, and run nothing: the folder's sandbox never cuts
+	// it to another command line. The folder's next command still runs.
+	law RunRefusesANulInAnArgument() {
+		let h = confinedHost()
+		for c in []Command{New("echo", []string{"a\x00b"}), New("/bin/echo\x00z", []string{"a"})} {
+			let held = c.WithEnv("PATH", "/usr/bin:/bin")
+			assert confinedStatus(h, held) == "failed invalid argument"
+			assert confinedStarted(h, held) == "failed invalid argument"
+			assert confinedStatus(h, confinedShell("", "printf x")) == "0 x"
+		}
+		true
+	},
 }
 
 // confinedDenies is whether Confine of h to root fails Denied naming it.
@@ -156,6 +170,20 @@ func confinedStatus(h Host, c Command) string {
 		return "failed " + x.Reason
 	}
 	"\(r.Status) \(r.Stdout)"
+}
+
+// confinedStarted is h's start of c: its status once it ended, or the
+// failure.
+func confinedStarted(h Host, c Command) string {
+	let p = h.Start(c, Streams{Stdout: Discard, Stderr: Discard}) catch {
+	case NotFound as f:
+		return "not found " + f.Name
+	case Denied as d:
+		return "denied " + d.Name
+	case Failed as x:
+		return "failed " + x.Reason
+	}
+	"\(p.Wait())"
 }
 
 // confinedTestHeld is the test's Host as a confinedHeld.
