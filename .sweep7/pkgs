@@ -1,0 +1,17 @@
+./atlas/adapter
+./atlas/land
+./atlas/providers/proxied
+./board/ergo.bind/github.com/cevr/ergo/modules/sqlite/driver
+./board/models/signin
+./git/graph
+./git/index
+./infra/local
+./orchestrate/memory
+./qualify/qualify/qualifycli
+./render/mp4
+./render/path2d
+./render/rig
+./sqlite/actorstore
+./sqlmap/sqlmap
+./web
+./work/system
