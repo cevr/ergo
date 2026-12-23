@@ -1,0 +1,96 @@
+import atlas/drill
+import fs
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/termstatus
+import io
+import option
+import os
+import term
+
+// tuiReadEvery is how long the dock waits for a key before it reads the ledger again.
+let tuiReadEvery = 500ms
+
+// tuiLedger is the dock's source on this machine: the ledger the daemon writes, read again after each wait for a key. The next row of this lane, "the dock's source is the daemon's own call", replaces this binding with a long-poll RPC.
+type tuiLedger { store memory.Store, keys term.Host } implements termstatus.DockSource
+
+func Next(l tuiLedger, seq int) termstatus.DockInput {
+	for {
+		let mut unread = ""
+		let events = l.store.Events(seq) catch {
+		case memory.StoreFailed as f:
+			unread = f.Reason
+			[]memory.StoredEvent{}
+		}
+		if events.Len() > 0 {
+			return termstatus.DockNews{Seq: events[events.Len()-1].Seq, Signals: termstatus.FrameSignalsOf(events)}
+		}
+		let key = l.keys.PollKey(tuiReadEvery) catch {
+		case io.ReadFailed:
+			return termstatus.DockPressed{Key: term.EndOfInput}
+		}
+		match key {
+		case option.Some[term.Key] as k:
+			return termstatus.DockPressed{Key: k.Value}
+		case option.None:
+			if unread != "" {
+				return termstatus.DockUnread{Reason: unread}
+			}
+		}
+	}
+}
+
+func runTui(e Env) fails os.Exit needs os.Ambient | go.Foreign {
+	if e.Parsed.Rest.Len() != 0 {
+		return failExit(2, "usage: atlas [--store PATH] tui")
+	}
+	let keys = term.NewHost()
+	with context { termstatus.DockSource: tuiLedger{store: e.Store, keys: keys}, io.Stdout: io.NewHost(), term.Terminal: keys } {
+		termstatus.DrawDock(e.Now)
+	} catch {
+	case term.NotTerminal:
+		return failExit(1, "atlas tui: standard input and output must be a terminal")
+	}
+}
+
+func tuiCommand() Command {
+	Command{
+		Name:  "tui",
+		Usage: "atlas [--store PATH] tui",
+		Help:  "draws the dock of the daemon that serves PATH: how many units it works, a row for each, redrawn as they move. Down opens the rows on a small terminal, Escape closes them, Ctrl-C ends it.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runTui(e)
+		},
+	}
+}
+
+func runTuiDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	if e.Parsed.Rest.Len() != 1 || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
+		return failExit(2, "usage: atlas --store PATH tui-drill CONTROL")
+	}
+	let exe = e.Process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas tui-drill: cannot find its own executable")
+	}
+	let cwd = e.Process.Getwd() catch {
+	case os.NoWorkdir:
+		return failExit(1, "atlas tui-drill: no working directory")
+	}
+	let files = fs.NewHost()
+	let run = cellDrillHost(e.Process)
+	let rig = drill.UnitRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: e.Parsed.Rest[0], Dir: "\(cwd)/unit"}
+	drill.TuiDrill(run, run, rig, func(texts Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(files, texts) }, io.NewHost().Println) catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas tui-drill: \(f.Stage): \(f.Reason)")
+	}
+}
+
+func tuiDrillCommand() Command {
+	Command{
+		Name:  "tui-drill",
+		Usage: "atlas --store PATH tui-drill CONTROL",
+		Help:  "runs `serve --control` and three units on scripted providers, each waiting on a question to the owner, and `tui` on a terminal the drill opens; prints the dock at 80, 40 (at rest, opened, closed) and 120 columns, then as the owner's answers end the units.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runTuiDrill(e)
+		},
+	}
+}
