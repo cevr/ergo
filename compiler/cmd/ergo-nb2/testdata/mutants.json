@@ -218,15 +218,27 @@
       ]
     },
     {
-      "name": "nb2-build-cache-serves-every-platform",
-      "origin": "NB2-BUILD-DEFAULTS-TO-THE-HOST r1",
+      "name": "nb2-build-skips-the-cache-off-linux-amd64",
+      "origin": "NB2-BACKEND-PACKAGE-CACHE-EMITS-FOR-ITS-TARGET-AND-KEYS-BY-PLATFORM-SO-NO-PLATFORM-SKIPS-IT r1",
       "file": "compiler/cmd/ergo-nb2/main.ergo",
       "decl": "runBuild",
-      "from": "fresh || platform != nb2CachedPlatform {",
-      "to": "fresh {",
-      "rule": "The package cache's images are linux/amd64 whatever Target its key names, so a build for another platform goes to the backend, never the cache.",
+      "from": "\tlet cacheRoot = if fresh {",
+      "to": "\tlet cacheRoot = if fresh || platform != \"linux/amd64\" {",
+      "rule": "a build for any platform but linux/amd64 skips the package cache, though the cache emits for every platform the native route builds.",
       "killers": [
         "compiler/cmd/ergo-nb2:law:BuildDefaultsToTheHostsPlatform"
+      ]
+    },
+    {
+      "name": "nb2-pkgcache-emits-linux-amd64-for-every-platform",
+      "origin": "NB2-BACKEND-PACKAGE-CACHE-EMITS-FOR-ITS-TARGET-AND-KEYS-BY-PLATFORM-SO-NO-PLATFORM-SKIPS-IT r1",
+      "file": "compiler/cmd/ergo-nb2/pkgcache.ergo",
+      "decl": "pkgcacheBuild",
+      "from": "\tlet fopts = emit.FuncCacheOpts{Root: opts.Root, CompilerID: opts.CompilerID, Target: opts.Target, MaxBytes: opts.MaxBytes}\n\tlet (img, _) = backend.BuildCached(finalProg,",
+      "to": "\tlet fopts = emit.FuncCacheOpts{Root: opts.Root, CompilerID: opts.CompilerID, Target: \"linux/amd64\", MaxBytes: opts.MaxBytes}\n\tlet (img, _) = backend.BuildCached(finalProg,",
+      "rule": "the package cache stores a linux/amd64 image under another platform's key: its build is not --fresh's image for that platform.",
+      "killers": [
+        "compiler/cmd/ergo-nb2:law:WarmCheckedPackageCacheMatchesFreshOutput"
       ]
     }
   ]
