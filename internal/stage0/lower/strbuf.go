@@ -18,8 +18,8 @@ import (
 //	}
 //
 // costs Go one new string of the whole text per concatenation
-// (concatstrings copies the old text each time): hosts/mygo's linesIn made
-// 212 of them a frame of the window binary. On the IR such a local is a
+// (concatstrings copies the old text each time): the MyGo host's linesIn
+// (tag go-hosts-final) made 212 of them a frame of the window binary. On the IR such a local is a
 // runtime/v1 StrBuf (runtime/v1/strbuf.go): each concatenation appends its
 // parts to one byte buffer the loop keeps, and a read makes a string only
 // when the text changed since the last read. `s = e` shares e's bytes, as
