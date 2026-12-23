@@ -241,8 +241,8 @@ func withfactsDraw(n int, i int, m int) int {
 
 // withfactsDrawn is a drawn entry as the law wrote it: its context's name
 // and whether that is a literal, its index there, the capabilities it names,
-// those its provider uses while the context provides them, whether it is a
-// replace, and its provider's marks.
+// those its provider uses, whether it is a replace, and its provider's
+// marks.
 type withfactsDrawn { ctx string, lit bool, index int, caps []int, uses []int, replaces bool, marks string }
 
 // withfactsModel is what a with that discharges want builds, by the spec's
