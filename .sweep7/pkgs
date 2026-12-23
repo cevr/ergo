@@ -1,0 +1,12 @@
+./check/infer
+./check/summary
+./cmd/cachecost
+./cmd/derivedump
+./cmd/evaldump
+./codeplan
+./nativert
+./nb2/cmd/nb2
+./nb2/judge
+./objfmt/debug
+./perceus
+./servercount
