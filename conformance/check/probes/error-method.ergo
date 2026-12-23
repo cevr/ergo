@@ -1,7 +1,6 @@
-// want S109
 type Fault {}
-func Error(_ Fault) string { return "manual" }
-func fail() fails Fault    { return Fault{} }
+func Error(_ Fault) string { return "manual" } // want S108
+func fail() fails Fault    { return Fault{} }  // want S108
 func main() needs Console {
 	fail() catch {
 	case Fault:

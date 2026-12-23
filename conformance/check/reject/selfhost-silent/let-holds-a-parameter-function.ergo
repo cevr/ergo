@@ -1,0 +1,46 @@
+// A let with a written function type is a place that keeps the function: a
+// local's written type is escaping, so a parameter whose function type is
+// written without own cannot be its value (types.md, Function values 2).
+// The self-hosted checker printed nothing here. The own twin, a let with no
+// type written, which only names the parameter, and a discard are admitted.
+
+type Clock {
+	Now() int,
+}
+
+func more[R](f func() needs R | Clock) needs R | Clock { f() }
+
+func widened[R](f func() needs R) needs R | Clock {
+	let g func() needs R | Clock = f // want S108 "f is a non-escaping function value"
+	more[R](g)
+}
+
+func widenedOwn[R](f own func() needs R) needs R | Clock {
+	let g func() needs R | Clock = f
+	more[R](g)
+}
+
+func plain(f func(int) int) int {
+	let g func(int) int = (f) // want S108 "f is a non-escaping function value"
+	g(1)
+}
+
+func through(f func(int) int) int {
+	let a = f
+	let g func(int) int = a // want S108 "a is a non-escaping function value"
+	g(1)
+}
+
+func inside(f func(int) int) int {
+	let h = func() int {
+		let g func(int) int = f // want S108 "f is a non-escaping function value"
+		g(1)
+	}
+	h()
+}
+
+func named(f func(int) int) int {
+	let g = f
+	let _ func(int) int = f
+	g(1)
+}
