@@ -8881,6 +8881,126 @@
       "killers": [
         "modules/atlas/unitrun:law:ARefusedUnitNameSaysWhy"
       ]
+    },
+    {
+      "name": "atlas-guard-mktemp-any-variable-is-admitted",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "decl": "rulesWorkspaceMadeDir",
+      "from": "made.Name == name && (rules",
+      "to": "(rules",
+      "rule": "Only the variable the mktemp -d assigned is admitted.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-template-root-unchecked",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "decl": "rulesWorkspaceMadeDir",
+      "from": " && (rulesWorkspaceStrictlyUnder(dir, \"/tmp\") || rulesWorkspaceStrictlyUnder(dir, root))",
+      "to": "",
+      "rule": "A template outside /tmp and the context's temp root is refused.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-unproved-mktemp-hides-the-bare-tail",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/rules_workspace.ergo",
+      "decl": "rulesWorkspaceMadeDir",
+      "from": "if made.Made || tail == \"\" {",
+      "to": "if true {",
+      "rule": "Where mktemp may have failed, $v/tail may be /tail, and that path is checked too.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-dotdot-after-the-variable",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlainPath",
+      "from": "if seg == \"\" || seg == \".\" || seg == \"..\" {",
+      "to": "if seg == \"\" || seg == \".\" {",
+      "rule": "A .. segment after the variable or in the template is refused.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-assignment-position-unchecked",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "placeRecursive",
+      "from": "\t\t\tcurDir = \"\"\n\t\t}\n\t}\n\tout\n",
+      "to": "\t\t\tcurDir = \"\"\n\t\t}\n\t}\n\tif depth > 0 {\n\t\treturn out\n\t}\n\tlet mut late = []PlacedCommand{}\n\tfor c in out {\n\t\tlet mut dirs = []TempDir{}\n\t\tfor h in track.Held {\n\t\t\tdirs = dirs.Append(h.Dir)\n\t\t}\n\t\tlate = late.Append(PlacedCommand{..c, TempDirs: dirs})\n\t}\n\tlate\n",
+      "rule": "The assignment must come before the rm.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-reassignment-unseen",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineForget",
+      "from": "if !(name == v || strings",
+      "to": "if !(strings",
+      "rule": "A variable assigned again between the two is refused.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-subshell-assignment-kept",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineJoin",
+      "from": "\tif op == \"(\" {\n\t\treturn shellLineTrack{..t, Nest: t.Nest + 1}\n\t}\n\tif op == \")\" {\n\t\tif t.Nest == 0 {\n\t\t\treturn t.shellLineGiveUp()\n\t\t}\n\t\treturn shellLineTrack{..t, Nest: t.Nest - 1}\n\t}\n",
+      "to": "\tif op == \"(\" || op == \")\" {\n\t\treturn t\n\t}\n",
+      "rule": "An assignment inside ( ) does not reach the rm after it.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-pipeline-assignment-kept",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineEnter",
+      "from": "t.Piped || st.Op == \"|\" || ",
+      "to": "",
+      "rule": "An assignment inside a pipeline does not reach the rm after it.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-skipped-assignment-kept",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineEndList",
+      "from": "} else if !h.Skippable {",
+      "to": "} else {",
+      "rule": "An assignment that && could have skipped is refused once its list has ended.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
+    },
+    {
+      "name": "atlas-guard-mktemp-loop-body-shown",
+      "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineVisible",
+      "from": "if t.Nest > 0 || strings",
+      "to": "if strings",
+      "rule": "A rm inside a loop can run after a reassignment that is written below it.",
+      "killers": [
+        "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
+      ]
     }
   ]
 }
