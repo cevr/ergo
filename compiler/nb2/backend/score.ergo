@@ -5,6 +5,7 @@ import compiler/check/modcheck
 import compiler/check/store
 import compiler/check/types
 import compiler/driver
+import compiler/nativeabi/externs
 import compiler/nativert
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
@@ -273,6 +274,47 @@ func SelfScorePair(p load.Program, externsText string, cl ClosureFilter) (Scoreb
 	score(p, externsText, true, cl, HasClosure(cl))
 }
 
+// scoreModelCall is the refusal of f, shown as name, for the first model
+// row's extern its code calls (native.externs m), which is the extern's own
+// function: fromcheck lowers it and emit refuses it, so a score that does
+// not probe emit counts it here.
+func scoreModelCall(f mir.Func, name string) option.Option[Refusal] {
+	for ins in f.Code {
+		if ins.Op == mir.OExt && externs.IsModelName(ins.S) {
+			let why = "extern: model row: no compiled body for " + ins.S
+			return option.Some[Refusal]{Value: Refusal{Func: name, Stage: "lower", Node: NodeOfLower(why), Lane: LaneOfLower(why), Why: why}}
+		}
+	}
+	option.None
+}
+
+// GapCountsAModelRowsExternAsRefused: with k model rows, each called by a
+// function of its own, the gap refuses exactly the k externs' functions,
+// naming each extern whole, and counts every other function as lowered.
+//
+// Kills nb2-backend-score-ignores-a-model-externs-call.
+law GapCountsAModelRowsExternAsRefused(n uint8) {
+	let k = int(n)%3 + 1
+	let mut lines = []string{"func Main(argc int) int { argc }"}
+	let mut rows = ""
+	for i in 0..k {
+		lines = lines.Append("extern go test/rt.Gone\(i) func gone\(i)(x int) int").Append("func call\(i)(x int) int { gone\(i)(x) + 1 }")
+		rows = rows + "test/rt.Gone\(i)\tm\tint\tint\n"
+	}
+	let src = strings.Join(lines, "\n") + "\n"
+	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
+	let s = GapWithExterns(load.LoadAll([]load.Unit{u}, []types.Iface{}, 1), rows)
+	let mut ok = s.PkgErrors.Len() == 0 && s.Refusals.Len() == k && s.Lowered == s.Total-k
+	for i in 0..k {
+		let mut held = false
+		for r in s.Refusals {
+			held = held || r.Func == "p.gone\(i)" && r.Why == "extern: model row: no compiled body for test/rt.Gone\(i)"
+		}
+		ok = ok && held
+	}
+	ok
+}
+
 func emptyClosure() ClosureFilter {
 	ClosureFilter{ByFunc: false, Packages: []string{}, PkgSet: Map[string, bool]{}, Funcs: []string{}, FuncWant: Map[string, int]{}}
 }
@@ -441,6 +483,13 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				continue
 			}
 			outcomes[mi] = fnOutcome{Pkg: m.Pkg, Name: m.Name, DeclKey: m.DeclKey, IsFunc: m.IsFunc, IsGeneric: false, InBuild: m.InBuild, Lowered: true, Emitted: false, HasRef: false, Ref: noRef}
+			if !checkEmit {
+				match scoreModelCall(f, m.Pkg+"."+m.Name) {
+				case option.Some as rf:
+					outcomes[mi] = fnOutcome{..outcomes[mi], Lowered: false, HasRef: true, Ref: rf.Value}
+				case option.None:
+				}
+			}
 			if checkEmit {
 				lowerFuncs = lowerFuncs.Append(f)
 				lowerOutIdx = lowerOutIdx.Append(mi)
@@ -540,6 +589,18 @@ func score(p load.Program, externsText string, checkEmit bool, cl ClosureFilter,
 				if (!hasCl && !declIsPrelude(metas, metaByKey, inst.DeclKey)) || inst.InBuild {
 					emittedBuildFuncs = emittedBuildFuncs.Append(inst.Func)
 				}
+			}
+		}
+	}
+	if !checkEmit {
+		for ii, inst in insts {
+			if !inst.Lowered {
+				continue
+			}
+			match scoreModelCall(inst.Func, inst.Display) {
+			case option.Some as rf:
+				insts[ii] = instOutcome{..inst, Lowered: false, HasRef: true, Ref: rf.Value}
+			case option.None:
 			}
 		}
 	}
