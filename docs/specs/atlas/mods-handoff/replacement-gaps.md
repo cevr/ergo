@@ -45,3 +45,21 @@ Status words, one per row: **live** (runs against a real provider or the real ho
 - proposals.md: a list of proposals and their fates; its For Atlas part points at the units document with stakes but no acceptance check per proposal.
 - pending-1218-boxes-and-pair.md: has no For Atlas part; what a stock CLI in a box needs from the home endpoint (its wire, the questions back, the wakes) is told as a finding, not as a contract.
 - README.md: the overview names the ten findings and the areas but no order of build tied to this table's rows.
+
+## Added 2026-12-23: the hel root's Atlas report (lanes, sessions, evaluations, holes)
+
+Full text: hel wf10/research/ATLAS-REPORT-1223/report.md. Four of its facts were checked on hel by the Mac root.
+
+- Ten live runs since Dec 17 (497 requests, DeepSeek flash implementor, Haiku verifier, OpenCode Go). Two real units to ready, each after one ruling; first own commit on main Dec 22 (f17ae1a679).
+- No side-by-side evaluation of Atlas against OpenCode has run. Proposed: five small real units to Atlas and the same five to a mods worker on the same model, one table (ready or not, rulings, turns, tokens with cache reads apart, wall time, holes). The Mac root runs the mods side.
+- Holes against what mods does today (mods column):
+  - Atlas has no TUI program; mods: Prime's dock, transcript rows, composer (ui-tui.md, tui-dock-cost.md). First drawn frame is hel row 406.
+  - A turn is saved only when it ends (107 turns lost at a host restart); mods: each part is stored as it arrives, and a restarted server resumes background subagents.
+  - The verifier is not told the results of checks Atlas ran; mods: the request carries a receipt (commands and exits) and request.ts refuses a hand-back without it. hel row 407.
+  - The command guard refuses rm -rf of a variable set in the same line; mods: second-look reads the command with its quotes unwrapped.
+  - No cost per unit, re-reads 'unreported'; mods: pool usage samples and the dock's cost per live unit (cache-efficiency.md).
+  - AGENTS.md is not in a unit thread's prompt; mods: instructions block per session, roles get a shorter one.
+  - A shell command has no time limit or background form; mods: shell handles, background after a bound, jobs that outlive the server.
+  - The bound is checked between turns only; no budget per round; a raised bound resumes nothing.
+  - Missing rows unchanged since Dec 18: logins other than OpenCode Go, keep-warm pings, reading and searching earlier sessions.
+- Fixed on Atlas's main since the last update: reasoning kept between tool turns; a blocked verdict can be answered; back-off on rate limits; a bound that stops finished work says so; cache reads not counted as fresh tokens; meter lines on live turns.
