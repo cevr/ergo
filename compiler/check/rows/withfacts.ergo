@@ -307,7 +307,10 @@ func withfactsModel(es []withfactsDrawn, want []int) string {
 // capabilities the block uses; and whether the with names W or a literal,
 // inline or local, that embeds it and has a provider whose own use is the
 // function's to provide. Entries that use each other are S108, and the fact
-// says the program is refused.
+// says the program is refused. One program in four also has withs whose build
+// the package cannot know, which say why: over a context value, over W beside
+// one, and over a literal that embeds a local context; and a with try of a
+// context that can fail, which is known.
 law WithAcquiredIsTheDischargedEntriesClosedOverTheirUses(n int) {
 	let draw = func(i int, m int) int { withfactsDraw(n, i, m) }
 	let cap = func(c int) string { if c == 3 { "O3[int]" } else { "O\(c)" } }
@@ -407,13 +410,18 @@ law WithAcquiredIsTheDischargedEntriesClosedOverTheirUses(n int) {
 		src = src + "func F() int {\n\twith W {"
 	}
 	src = src + "\n\t\t\(strings.Join(slices.Transform(want, func(c int) string { "use\(c)()" }).Append("0"), " + "))\n\t}\n}\n"
+	let others = if draw(60, 4) == 0 { "; value; value; local a; Risky#0[0]\(if draw(8, 3) == 0 { " close" } else { "" })" } else { "" }
+	if others != "" {
+		src = src + "type Bad {}\nfunc mkBad() P0 fails Bad { P0{n: 1} }\nlet Risky = context fails Bad { O0: try mkBad() }\nfunc V(c Context[O0]) int {\n\tlet a = context { O0: P0{n: 1} }\n\twith W, c { O0.F0() } + with context { a } { O0.F0() }\n}\nfunc T() int fails Bad {\n\twith try Risky { O0.F0() }\n}\n"
+	}
 	es = slices.SortFunc(es, func(a withfactsDrawn, b withfactsDrawn) int {
 		if a.lit != b.lit { return if a.lit { 1 } else { -1 } }
 		if a.ctx != b.ctx { return if a.ctx < b.ctx { -1 } else { 1 } }
 		a.index - b.index
 	})
 	let facts = withfactsSrc(src)
-	rowsLines(src).Len() == 0 && facts.Len() == 1 && withfactsText(facts[0].Acquired) == withfactsModel(es, want)
+	let got = strings.Join(slices.Transform(facts, func(f WithFact) string { withfactsText(f.Acquired) }), "; ")
+	rowsLines(src).Len() == 0 && facts.Len() == (if others == "" { 1 } else { 5 }) && got == withfactsModel(es, want)+others
 }
 
 // WithsOfInitializersAreFacts: a with in a package let, one in a machine's
@@ -441,27 +449,6 @@ func withfactsPkg(src string) expr.Pkg {
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
 	expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
-}
-
-// UnknownWithsNameTheirReason: a with whose build the package cannot know
-// says why and lists nothing: its operand is a context value, a charge in
-// its block reached such an operand, inside it or after its own, or it
-// embeds a local context. A with try of a context that can fail is known.
-law UnknownWithsNameTheirReason(n int) {
-	let head = "type T { H() int }\ntype N { n int } implements T\nfunc H(m N) int { m.n }\ntype Bad {}\nfunc mk() N fails Bad { N{n: 1} }\nlet Own = context { T: N{n: 1} }\nlet Risky = context fails Bad { T: try mk() }\n"
-	let (body, want) = match (n%5 + 5) % 5 {
-	case 0:
-		("func F(c Context[T]) int {\n\twith c { T.H() }\n}\n", "value")
-	case 1:
-		("func F(c Context[T]) int {\n\twith Own {\n\t\twith c { T.H() }\n\t}\n}\n", "value; value")
-	case 2:
-		("func F(c Context[T]) int {\n\twith Own, c { T.H() }\n}\n", "value; value")
-	case 3:
-		("func F() int {\n\tlet a = context { T: N{n: 1} }\n\twith context { a } { T.H() }\n}\n", "local a")
-	case _:
-		("func F() int fails Bad {\n\twith try Risky { T.H() }\n}\n", "Risky#0[0]")
-	}
-	strings.Join(slices.Transform(withfactsSrc(head+body), func(f WithFact) string { withfactsText(f.Acquired) }), "; ") == want
 }
 
 // ImportedEntriesAreUnknown: a with that reaches the entry of an import's
