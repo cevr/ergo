@@ -11,7 +11,6 @@
 // The image is the counted tier (what ergo build links) with the check of
 // live blocks at exit, which judges laws only.
 
-import compiler/check/expr
 import compiler/check/load
 import compiler/nativert
 import compiler/nb2/backend
@@ -20,7 +19,6 @@ import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/nb2/rc
-import compiler/syntax
 import exec
 import fs
 import fstest
@@ -1073,7 +1071,7 @@ func pkgimageLower(loaded Loaded, pb mut fromcheck.Pb, sel lawsSelection, laws [
 		let mut fns = []int{}
 		for c in selectTests(dep, dep.Path) {
 			if sel.lawsKeeps(c.name, c.name) {
-				fns = fns.Append(pkgimageTestFn(dep, c.name))
+				fns = fns.Append(c.fn)
 			}
 		}
 		for c in laws {
@@ -1097,18 +1095,6 @@ func pkgimageLower(loaded Loaded, pb mut fromcheck.Pb, sel lawsSelection, laws [
 // pkgimagePlain is whether the law c is lowered as an entry of its package
 // as it is written: no provider's, no refinement's and no rewrite law.
 func pkgimagePlain(c candidate) bool { c.member == option.None && !c.generic && !c.hasParamWhere && c.fnIdx != whereLawFn }
-
-// pkgimageTestFn is the function of d's test name: a law of an operation
-// type or a machine may have that name too.
-func pkgimageTestFn(d expr.Dep, name string) int {
-	for i, f in d.K.Fns {
-		let p = d.K.Parsed[f.File]
-		if expr.IsOwn(f) && f.SelfArity == 0 && syntax.NameText(p, f.Name) == name && !p.Failed && syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl {
-			return i
-		}
-	}
-	-1
-}
 
 // pkgimageLowered is the program of the body at function fn of pkg, refused
 // when it reaches a function the lowering refused.
@@ -1155,7 +1141,7 @@ func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend
 			}
 			tests = tests.Append(c)
 			let mut why = ""
-			let prog = shared.pkgimageLowered(c.pkg, pkgimageTestFn(dep, c.name)) catch {
+			let prog = shared.pkgimageLowered(c.pkg, c.fn) catch {
 			case fromcheck.Refused as rf:
 				why = rf.Why
 				ambientBody()
