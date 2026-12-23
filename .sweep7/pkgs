@@ -1,0 +1,16 @@
+./atlas/cache
+./atlas/credential
+./atlas/kernel/worker
+./atlas/queue
+./atlas/tools
+./atlas/turn
+./board/models/eventlog
+./clientgen/api/apicli
+./clientgen/emit
+./git/checkout
+./image/png
+./render/mesh3d
+./sqlite/csqlite/cmd/csqlitecheck
+./work/classes
+./work/reflink
+./work/work/workapi
