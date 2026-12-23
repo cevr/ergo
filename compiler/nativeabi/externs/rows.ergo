@@ -18,9 +18,9 @@ let SymbolPrefix = "ergo_"
 // and its shape.
 type Row { Path string, Name string, Shape Shape }
 
-// Shape is what a row says of its extern: a c row, a t row or an Ergo
-// row.
-type Shape = CRow | TRow | ErgoRow
+// Shape is what a row says of its extern: a c row, a t row, an Ergo row
+// or a model row.
+type Shape = CRow | TRow | ErgoRow | ModelRow
 
 // CRow is "PATH.NAME, c, SYMBOL, PARAMS, RESULTS": the runtime symbol and
 // its parameter and result types in the IR's spelling.
@@ -33,6 +33,17 @@ type TRow { Kind string }
 // column "acquire SYMBOL" (Acquire the symbol, else empty): the function
 // of the std package that is the extern's body.
 type ErgoRow { Package string, Function string, Acquire string }
+
+// ModelRow is "PATH.NAME, m, PARAMS, RESULTS": no compiled body, so the
+// compiled tier refuses the extern by its own name (IsModelName); the
+// interpreter runs its model, or refuses it by name when a run reaches it.
+// Params and Results are a c row's.
+type ModelRow { Params []string, Results []string }
+
+// IsModelName is whether a call's target is a modelled extern's PATH.NAME
+// (a ModelRow's) and no symbol of the runtime or name of the lowering's
+// own (itoa, concat), which hold no dot.
+func IsModelName(target string) bool { !strings.HasPrefix(target, SymbolPrefix) && strings.LastIndex(target, ".") > 0 }
 
 // Malformed is a line of an ExternsFile that is none of its shapes: its
 // number, from one, and why.
@@ -59,6 +70,11 @@ func Parse(text string) []Row fails Malformed {
 				return Malformed{Line: i + 1, Why: "a c row is PATH.NAME, c, a symbol starting \(SymbolPrefix), params, results"}
 			}
 			out = out.Append(Row{Path: path, Name: name, Shape: CRow{Symbol: cols[2], Params: rowsTypeList(cols[3]), Results: rowsTypeList(cols[4])}})
+		} else if cols[1] == "m" {
+			if cols.Len() != 4 {
+				return Malformed{Line: i + 1, Why: "a model row is PATH.NAME, m, params, results"}
+			}
+			out = out.Append(Row{Path: path, Name: name, Shape: ModelRow{Params: rowsTypeList(cols[2]), Results: rowsTypeList(cols[3])}})
 		} else if cols[1] == "t" {
 			if cols.Len() != 3 {
 				return Malformed{Line: i + 1, Why: "a t row is PATH.NAME, t, the runtime type's kind"}
@@ -82,7 +98,8 @@ func rowsTypeList(s string) []string {
 }
 
 // rowsLine is the line of a drawn table at index i of kind k (0 a c row,
-// 1 a t row, 2 an Ergo row, 3 one with an acquire column, 4 a comment),
+// 1 a t row, 2 an Ergo row, 3 one with an acquire column, 4 a comment, 5 a
+// model row),
 // or a malformed line of that kind when broken.
 func rowsLine(i int, k uint32, broken bool) string {
 	let ext = "p/q\(i).F\(i)"
@@ -94,6 +111,8 @@ func rowsLine(i int, k uint32, broken bool) string {
 		if broken { "\(ext)\tpk\(i)\tfn\(i)\ta\tb" } else { "\(ext)\tpk\(i)\tfn\(i)" }
 	} else if k == 3 {
 		if broken { "\(ext)\tpk\(i)\tfn\(i)\tacquire close" } else { "\(ext)\tpk\(i)\tfn\(i)\tacquire ergo_close" }
+	} else if k == 5 {
+		if broken { "\(ext)\tm\tint,h" } else { "\(ext)\tm\tint,h\tbool" }
 	} else {
 		if broken { "nodot\tpk\tfn" } else { "# note \(i)" }
 	}
@@ -108,6 +127,8 @@ func rowsShapeOk(r Row, i int, k uint32) bool {
 	match r.Shape {
 	case CRow as c:
 		k == 0 && c.Symbol == "ergo_s\(i)" && c.Params.Len() == 2 && c.Params[0] == "int" && c.Params[1] == "h" && c.Results.Len() == 0
+	case ModelRow as m:
+		k == 5 && m.Params == []string{"int", "h"} && m.Results == []string{"bool"} && IsModelName(r.Path+"."+r.Name) && !IsModelName("ergo_s\(i)") && !IsModelName("itoa")
 	case TRow as t:
 		k == 1 && t.Kind == "cell"
 	case ErgoRow as e:
@@ -115,11 +136,12 @@ func rowsShapeOk(r Row, i int, k uint32) bool {
 	}
 }
 
-// A drawn table of c, t, Ergo, acquire and comment lines parses to each
+// A drawn table of c, t, Ergo, acquire, model and comment lines parses to each
 // row in its shape, in order, comments dropped; one malformed line among
 // them (of any kind) refuses the table with that line's number.
 // Mutant: nativeabi-externs-acquire-keeps-its-word.
 // Mutant: nativeabi-externs-line-counts-from-zero.
+// Mutant: nativeabi-externs-model-row-loses-its-results.
 law ParseKeepsEachShapeAndRefusesTheMalformedLine(seed uint32, n uint8, bad uint8) {
 	let count = int(n % 10)
 	let at = int(bad % 12)
@@ -127,7 +149,7 @@ law ParseKeepsEachShapeAndRefusesTheMalformedLine(seed uint32, n uint8, bad uint
 	let mut kept = []int{}
 	let mut kinds = []uint32{}
 	for i in 0..count {
-		let k = (seed >> uint32(i*3%30)) % 5
+		let k = (seed >> uint32(i*3%30)) % 6
 		kinds = kinds.Append(k)
 		if k != 4 {
 			kept = kept.Append(i)

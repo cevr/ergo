@@ -1,0 +1,424 @@
+import embed
+import fs
+import option
+import os
+import slices
+import strings
+
+// rowsprotoStd is std's source folder, read only: the table under test is
+// std/native.externs as the tree holds it.
+let rowsprotoStd = context needs os.TestAmbient { fs.Files: fs.NewTestStd() }
+
+let rowsprotoOsDarwinC = embed.File[string]("ergo_os_darwin.c")
+let rowsprotoExecDarwinC = embed.File[string]("ergo_exec_darwin.c")
+let rowsprotoNetDarwinC = embed.File[string]("ergo_net_darwin.c")
+
+// rowsprotoFn is one C declaration or definition: where it is, its result
+// type and its parameters, as C text.
+type rowsprotoFn { At string, Ret string, Params []string }
+
+// rowsprotoC is what the runtime's C text declares: each ergo_ function's
+// prototypes (a definition, a declaration, a darwin arm: every one of
+// them) and each struct's fields by the struct's name.
+type rowsprotoC { Fns Map[string, []rowsprotoFn], Structs Map[string, string] }
+
+// rowsprotoWord is one scalar of a C signature or of a value's layout: its
+// byte offset and its kind: p a pointer, else i (signed), u (unsigned), b
+// (bool) or f (float) and the size in bytes.
+type rowsprotoWord { Off int, Kind string }
+
+// rowsprotoArgs are the integer argument registers of the two targets, and
+// how many of them a hidden result pointer takes (cAbiOf's sretInArgs).
+type rowsprotoArgs { Arch string, Regs int, Sret int }
+
+let rowsprotoTargets = []rowsprotoArgs{rowsprotoArgs{Arch: "amd64", Regs: 6, Sret: 1}, rowsprotoArgs{Arch: "arm64", Regs: 8, Sret: 0}}
+
+// rowsprotoNoComments is C text without its comments, its lines kept.
+func rowsprotoNoComments(text string) string {
+	let mut out = ""
+	for i, part in strings.Split(text, "/*") {
+		if i == 0 {
+			out = part
+			continue
+		}
+		let end = strings.Index(part, "*/")
+		let body = if end < 0 { part } else { part[0:end] }
+		out = out + strings.Repeat("\n", strings.Count(body, "\n")) + (if end < 0 { "" } else { part[end+2 : part.Len()] })
+	}
+	out
+}
+
+func rowsprotoNameByte(b byte) bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' }
+
+// rowsprotoWords is s with each run of blanks one space, none at its ends.
+func rowsprotoWords(s string) string { strings.Join(strings.Fields(s), " ") }
+
+// rowsprotoRead adds what the C text of file name declares to c.
+func rowsprotoRead(c mut rowsprotoC, name string, text string) {
+	let clean = rowsprotoNoComments(text)
+	for i, part in strings.Split(clean, "typedef struct") {
+		let open = strings.Index(part, "{")
+		let close = strings.Index(part, "}")
+		if i == 0 || open < 0 || close < open {
+			continue
+		}
+		let rest = part[close+1 : part.Len()]
+		let semi = strings.Index(rest, ";")
+		if semi < 0 {
+			continue
+		}
+		c.Structs[strings.TrimSpace(rest[0:semi])] = part[open+1 : close]
+	}
+	let lines = strings.Split(clean, "\n")
+	for i, line in lines {
+		if line == "" || !rowsprotoNameByte(line[0]) || strings.HasPrefix(line, "typedef") || strings.HasPrefix(line, "static") {
+			continue
+		}
+		let open = strings.IndexByte(line, '(')
+		let mut start = open
+		for start > 0 && rowsprotoNameByte(line[start-1]) {
+			start = start - 1
+		}
+		if open < 0 || !strings.HasPrefix(line[start:open], "ergo_") || start == 0 {
+			continue
+		}
+		// The parameters end at the parenthesis that closes them, on this
+		// line or a later one.
+		let mut depth = 1
+		let mut params = []string{}
+		let mut param = ""
+		let mut at = i
+		let mut s = line[open+1 : line.Len()]
+		for depth > 0 && at < lines.Len() {
+			for j in 0..s.Len() {
+				let b = s[j]
+				if b == '(' {
+					depth = depth + 1
+				} else if b == ')' {
+					depth = depth - 1
+				}
+				if depth == 0 {
+					break
+				}
+				if b == ',' && depth == 1 {
+					params = params.Append(rowsprotoWords(param))
+					param = ""
+				} else {
+					param = param + s[j:j+1]
+				}
+			}
+			at = at + 1
+			if depth > 0 && at < lines.Len() {
+				s = " " + lines[at]
+			}
+		}
+		let last = rowsprotoWords(param)
+		if last != "" && last != "void" {
+			params = params.Append(last)
+		}
+		let fun = line[start:open]
+		let f = rowsprotoFn{At: "\(name):\(i + 1)", Ret: rowsprotoWords(line[0:start]), Params: params}
+		c.Fns[fun] = option.GetOr(c.Fns.Get(fun), []rowsprotoFn{}).Append(f)
+	}
+}
+
+// rowsprotoSources is what every C file the runtime is built of declares:
+// the headers, each unit and each darwin arm.
+func rowsprotoSources() rowsprotoC {
+	let mut c = rowsprotoC{Fns: Map[string, []rowsprotoFn]{}, Structs: Map[string, string]{}}
+	for s in Headers().Concat(Freestanding()) {
+		rowsprotoRead(&c, s.Name, s.Bytes.Text())
+	}
+	rowsprotoRead(&c, "ergo_os_darwin.c", rowsprotoOsDarwinC)
+	rowsprotoRead(&c, "ergo_exec_darwin.c", rowsprotoExecDarwinC)
+	rowsprotoRead(&c, "ergo_net_darwin.c", rowsprotoNetDarwinC)
+	c
+}
+
+func rowsprotoSize(kind string) int { if kind == "p" { 8 } else { int(kind[1] - '0') } }
+
+// rowsprotoLay is the words of kinds laid one after the other as C lays a
+// struct's fields and mir a tuple's, and the size of the whole.
+func rowsprotoLay(kinds []string) ([]rowsprotoWord, int) {
+	let mut out = []rowsprotoWord{}
+	let mut off = 0
+	let mut align = 1
+	for k in kinds {
+		let n = rowsprotoSize(k)
+		off = (off + n - 1) / n * n
+		align = if n > align { n } else { align }
+		out = out.Append(rowsprotoWord{Off: off, Kind: k})
+		off = off + n
+	}
+	(out, (off + align - 1) / align * align)
+}
+
+// rowsprotoCKinds is the scalars of a value of C type t ("?t" for a type
+// this reads none of); a struct's are its fields', in order.
+func rowsprotoCKinds(c rowsprotoC, t0 string) []string {
+	let mut t = t0
+	for w in []string{"_Noreturn ", "extern ", "const ", "struct "} {
+		t = strings.TrimPrefix(t, w)
+	}
+	if strings.Contains(t, "*") {
+		return []string{"p"}
+	}
+	match t {
+	case "void":
+		[]string{}
+	case "int64_t":
+		[]string{"i8"}
+	case "uint64_t":
+		[]string{"u8"}
+	case "int32_t":
+		[]string{"i4"}
+	case "uint32_t":
+		[]string{"u4"}
+	case "bool":
+		[]string{"b1"}
+	case "double":
+		[]string{"f8"}
+	case "float":
+		[]string{"f4"}
+	case _:
+		match c.Structs.Get(t) {
+		case option.Some as fields:
+			let mut out = []string{}
+			for decl in strings.Split(fields.Value, ";") {
+				let d = strings.TrimPrefix(rowsprotoWords(decl), "const ")
+				if d == "" {
+					continue
+				}
+				let sp = strings.IndexByte(d, ' ')
+				for n in strings.Split(d[sp+1:d.Len()], ",") {
+					out = out.Concat(rowsprotoCKinds(c, if strings.Contains(n, "*") { "*" } else { d[0:sp] }))
+				}
+			}
+			out
+		case option.None:
+			[]string{"?" + t}
+		}
+	}
+}
+
+// rowsprotoParamType is the type of C parameter p: p without its name.
+func rowsprotoParamType(p string) string {
+	if strings.Contains(p, "*") {
+		return "*"
+	}
+	let sp = strings.LastIndex(p, " ")
+	if sp < 0 { p } else { p[0:sp] }
+}
+
+// rowsprotoVar is whether a row's spelling t is a value of a type
+// parameter (T, A, R, F), which the runtime knows only by address.
+func rowsprotoVar(t string) bool { t.Len() == 1 && t[0] >= 'A' && t[0] <= 'Z' }
+
+// rowsprotoRowKinds is the scalars the emitter passes or reads for a row's
+// spelling t (emit argsOf and resOf): a string is its address and length,
+// a slice those and its capacity, a handle, a descriptor, a function and
+// an address one pointer; a LiveScheduler has no bytes and is not passed.
+func rowsprotoRowKinds(t string) []string {
+	if rowsprotoVar(t) || t == "h" || t == "desc" || strings.HasPrefix(t, "func") {
+		return []string{"p"}
+	}
+	if strings.HasPrefix(t, "[]") {
+		return []string{"p", "i8", "i8"}
+	}
+	match t {
+	case "string":
+		[]string{"p", "i8"}
+	case "int" | "int64":
+		[]string{"i8"}
+	case "uint64":
+		[]string{"u8"}
+	case "int32":
+		[]string{"i4"}
+	case "uint32":
+		[]string{"u4"}
+	case "uint8":
+		[]string{"u1"}
+	case "bool":
+		[]string{"b1"}
+	case "float64":
+		[]string{"f8"}
+	case "float32":
+		[]string{"f4"}
+	case "LiveScheduler":
+		[]string{}
+	case _:
+		[]string{"?" + t}
+	}
+}
+
+func rowsprotoShow(ws []rowsprotoWord) string {
+	let mut out = []string{}
+	for w in ws {
+		out = out.Append("\(w.Kind)@\(w.Off)")
+	}
+	strings.Join(out, " ")
+}
+
+// rowsprotoWhy is why the call the emitter makes for row r is no call of
+// the C function f, "" when it is one. The emitter's rule
+// (compiler/nb2/emit/extern.ergo): each argument by its class, in order;
+// the results as one value, in registers up to 16 bytes and through a
+// hidden pointer over 16, so the C function returns them as a struct of
+// that layout, never through pointers of its own; a value of a type
+// parameter and a record (byAddress's handle rows) through the address of
+// its local, the first argument, any layout offsets last; a status alone in
+// the result register, whichever statuses the row says the extern gives (a
+// subset of the C function's is allowed: OpenQueue's rows).
+func rowsprotoWhy(c rowsprotoC, r Extern, f rowsprotoFn) string {
+	let mut results = r.Results
+	let mut byAddress = false
+	let mut failure = false
+	if results.Len() > 0 && strings.HasPrefix(results[0], "status:") {
+		if results.Len() == 1 {
+			// status:ok/F: a failure of type parameter F through a last address.
+			failure = strings.HasSuffix(results[0], "/F")
+			results = []string{"status"}
+		} else {
+			byAddress = true
+		}
+	} else if results.Len() == 1 && results[0] != "" {
+		let t = results[0]
+		byAddress = rowsprotoVar(t) || t[0] >= 'A' && t[0] <= 'Z'
+	}
+	let mut want = []string{}
+	if byAddress {
+		want = want.Append("p")
+		results = []string{}
+	}
+	for p in r.Params {
+		want = want.Concat(rowsprotoRowKinds(p))
+	}
+	if failure {
+		want = want.Append("p")
+	}
+	let mut have = []string{}
+	for p in f.Params {
+		have = have.Concat(rowsprotoCKinds(c, rowsprotoParamType(p)))
+	}
+	if byAddress {
+		for have.Len() > want.Len() && have[have.Len()-1] == "u8" {
+			have = have[0 : have.Len()-1]
+		}
+	}
+	if strings.Join(have, " ") != strings.Join(want, " ") {
+		return "the call passes (\(strings.Join(want, " "))), it takes (\(strings.Join(have, " ")))"
+	}
+	let mut kinds = []string{}
+	for t in results {
+		kinds = kinds.Concat(if t == "status" { []string{"i8"} } else { rowsprotoRowKinds(t) })
+	}
+	let ret = rowsprotoCKinds(c, f.Ret)
+	for k in kinds.Concat(ret) {
+		if k[0] == '?' {
+			return "an unread type \(k[1:k.Len()])"
+		}
+	}
+	let (reads, size) = rowsprotoLay(kinds)
+	let (gives, given) = rowsprotoLay(ret)
+	let mut same = reads.Len() == gives.Len() && (size == given || reads.Len() == 1)
+	if same {
+		for i, w in reads {
+			// A bool reads the low byte of a whole word that is 1 or 0; a
+			// status may come in a 32-bit register.
+			let g = gives[i].Kind
+			let fits = g == w.Kind || w.Kind == "b1" && g == "i8" || results[0] == "status" && g == "u4"
+			same = same && fits && gives[i].Off == w.Off
+		}
+	}
+	if !same {
+		return "the caller reads [\(rowsprotoShow(reads))] of \(size) bytes, it returns [\(rowsprotoShow(gives))] of \(given)"
+	}
+	rowsprotoSplit(r, f, size)
+}
+
+// rowsprotoSplit is why an argument of r the registers left do not hold
+// reaches f elsewhere than f reads it: the emitter puts it whole on the
+// stack, as C does a struct, but C splits an address and a length given as
+// two parameters. The append rows pass word by word (extBytesOpRC).
+func rowsprotoSplit(r Extern, f rowsprotoFn, size int) string {
+	if strings.HasPrefix(r.Symbol, "ergo_std_append_") {
+		return ""
+	}
+	for t in rowsprotoTargets {
+		let mut used = if size > 16 { t.Sret } else { 0 }
+		let mut at = 0
+		for p in r.Params {
+			let n = rowsprotoRowKinds(p).Len()
+			if n > 1 && used < t.Regs && used+n > t.Regs && at < f.Params.Len() && strings.Contains(f.Params[at], "*") {
+				return "on \(t.Arch) the caller puts parameter \(p) whole on the stack, it reads \(f.Params[at]) from a register"
+			}
+			used = used + n
+			at = at + (if n > 1 && at < f.Params.Len() && strings.Contains(f.Params[at], "*") { n } else if n > 0 { 1 } else { 0 })
+		}
+	}
+	""
+}
+
+// rowsprotoRaw are the symbols whose row spells raw machine words that
+// nb2's lowering makes, not the extern's arguments: the actor's start takes
+// a spec, two state words and an environment (native.externs says so) where
+// the extern takes thirteen closures. Only their count is held.
+let rowsprotoRaw = []string{"ergo_actor_h_start"}
+
+// rowsprotoGaps is each c row of rows that is no call of its symbol, one
+// line each, by every prototype c holds of the symbol.
+func rowsprotoGaps(c rowsprotoC, rows []Row) []string {
+	let mut out = []string{}
+	for row in rows {
+		let r = row.Extern
+		if r.Symbol == "" || IsModelRow(row) {
+			continue
+		}
+		let fns = option.GetOr(c.Fns.Get(r.Symbol), []rowsprotoFn{})
+		if fns.Len() == 0 {
+			out = out.Append("\(r.Path).\(r.Name): no C prototype of \(r.Symbol)")
+		}
+		for f in fns {
+			let mut why = ""
+			if slices.Contains(rowsprotoRaw, r.Symbol) {
+				why = if f.Params.Len() == r.Params.Len() { "" } else { "\(r.Params.Len()) words, it takes \(f.Params.Len())" }
+			} else {
+				why = rowsprotoWhy(c, r, f)
+			}
+			if why != "" {
+				out = out.Append("\(r.Path).\(r.Name): \(r.Symbol) (\(f.At)): \(why)")
+				break
+			}
+		}
+	}
+	out
+}
+
+// EveryCRowAgreesWithItsSymbolsPrototype: the call the emitter makes for
+// each c row of std/native.externs is a call of the C function the row
+// names, by each prototype of it in the runtime's C text (linux and
+// darwin). A row that names another function's symbol reads and writes
+// what that function never gave: a memory process's rows named detached
+// runs' functions, and a built program that made one crashed.
+//
+// Kills nativert-crow-symbol-of-another-signature and
+// nativert-crow-results-through-out-pointers.
+test EveryCRowAgreesWithItsSymbolsPrototype {
+	let text = with rowsprotoStd {
+		fs.Files.ReadFile(ExternsFile) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+	}
+	let rows = ParseRows(text) catch {
+	case MalformedRow as m:
+		assert "line \(m.Line): \(m.Why)" == ""
+		return
+	}
+	assert strings.Join(rowsprotoGaps(rowsprotoSources(), rows), "\n") == ""
+	let mut held = 0
+	for r in rows {
+		if strings.HasPrefix(r.Extern.Symbol, SymbolPrefix) {
+			held = held + 1
+		}
+	}
+	// An unread table is no pass.
+	assert held > 0
+}

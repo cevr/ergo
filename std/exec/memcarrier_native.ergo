@@ -1,0 +1,122 @@
+import sync
+
+// A memory carrier (sessionsnative.ergo) is made in one place,
+// sessionsnativeCarrier, by an extern with no compiled body
+// (ExecHostMemCarrier, a model row of std/native.externs). The other
+// operations a host Running's calls ask of a carrier are reached through
+// the table here, which that maker sets first: a program that cannot make
+// a carrier reaches none of their externs, so it builds natively, and one
+// that can is refused at the build by the maker's name.
+
+// memcarrierOps are the operations on the carriers of this process: Token
+// is the token of the carrier r is, State whether the carrier at
+// (memID, pid, start) ended and with what status and signal, Emit whether
+// its stream took text (r is that carrier), and Complete its end. A memSessions
+// carries them from its construction: the two that Go marks host take the
+// Running whose authority they use.
+type memcarrierOps {
+	Token    func(Running) int,
+	State    func(int, int, int64) (bool, int, int),
+	Emit     func(Running, int, int, int64, string) bool,
+	Complete func(int, int, int64, int, int),
+}
+
+// memcarrierNone are the operations while no carrier was made: the answers
+// of Go's registry (runtime/v1/exec/exec_pty.go) for a Running and a key it
+// does not hold.
+func memcarrierNone() memcarrierOps {
+	memcarrierOps{
+		Token:    func(_ Running) int { 0 },
+		State:    func(_ int, _ int, _ int64) (bool, int, int) { (false, 0, 0) },
+		Emit:     func(_ Running, _ int, _ int, _ int64, _ string) bool { false },
+		Complete: func(_ int, _ int, _ int64, _ int, _ int) {},
+	}
+}
+
+// memcarrierEmit is whether the stream of the carrier r, at
+// (memID, pid, start), took text: a writer holds the Running it writes to.
+func memcarrierEmit(_ Running, memID int, pid int, start int64, text string) bool {
+	sessionsnativeMemCarrierEmit(memID, pid, start, text)
+}
+
+// memcarrierHeld are the operations once a carrier may exist: the
+// registry's own.
+func memcarrierHeld() memcarrierOps {
+	memcarrierOps{
+		Token:    func(r Running) int { sessionsnativeMemCarrierToken(r) },
+		State:    func(memID int, pid int, start int64) (bool, int, int) { sessionsnativeMemCarrierState(memID, pid, start) },
+		Emit:     func(r Running, memID int, pid int, start int64, text string) bool { memcarrierEmit(r, memID, pid, start, text) },
+		Complete: func(memID int, pid int, start int64, status int, signal int) { sessionsnativeMemCarrierComplete(memID, pid, start, status, signal) },
+	}
+}
+
+// memcarrierTable is this process's operations: memcarrierNone until the
+// first carrier's maker sets memcarrierHeld, which stays.
+let memcarrierTable = sync.NewRef[memcarrierOps](memcarrierNone())
+
+// memcarrierOpen is make's carrier and token, with table holding held
+// before make runs: no caller sees a carrier that the table does not answer
+// for.
+func memcarrierOpen(table sync.Ref[memcarrierOps], held memcarrierOps, make func() (Running, int)) (Running, int) {
+	table.Set(held)
+	make()
+}
+
+// memcarrierSeen is what ops answers of r and of the carrier at
+// (memID, pid, start): its token, its state, whether it took text, then,
+// ended with status and signal, its state and whether it took text again.
+func memcarrierSeen(ops memcarrierOps, r Running, memID int, pid int, start int64, text string, status int, signal int) string {
+	let token = ops.Token(r)
+	let (done, st, sig) = ops.State(memID, pid, start)
+	let took = ops.Emit(r, memID, pid, start, text)
+	ops.Complete(memID, pid, start, status, signal)
+	let (doneAfter, stAfter, sigAfter) = ops.State(memID, pid, start)
+	let tookAfter = ops.Emit(r, memID, pid, start, text)
+	"\(token): \(done) \(st) \(sig) \(took), \(doneAfter) \(stAfter) \(sigAfter) \(tookAfter)"
+}
+
+// memcarrierSeenByGo is memcarrierSeen by the Go bindings themselves.
+func memcarrierSeenByGo(memID int, pid int, start int64, r Running, text string, status int, signal int) string {
+	let token = sessionsnativeMemCarrierToken(r)
+	let (done, st, sig) = sessionsnativeMemCarrierState(memID, pid, start)
+	let took = sessionsnativeMemCarrierEmit(memID, pid, start, text)
+	sessionsnativeMemCarrierComplete(memID, pid, start, status, signal)
+	let (doneAfter, stAfter, sigAfter) = sessionsnativeMemCarrierState(memID, pid, start)
+	let tookAfter = sessionsnativeMemCarrierEmit(memID, pid, start, text)
+	"\(token): \(done) \(st) \(sig) \(took), \(doneAfter) \(stAfter) \(sigAfter) \(tookAfter)"
+}
+
+// CarrierTableAnswersAsGo: with no carrier made, the table's four
+// operations answer as the Go bindings do for a host's Running and a key
+// no carrier has: token 0, not ended, no text taken, and a completion does
+// nothing. A table no maker set asks no carrier, even one another table's
+// maker made. With one made, they answer of it as the Go bindings do of
+// its twin: its token, its state before and after its end, and whether its
+// stream (it has one when toCaller) took the text. The table answers for
+// carriers by the time the maker runs.
+law CarrierTableAnswersAsGo(k uint8, text string, code uint8, signal uint8, toCaller bool) {
+	let m = sessionsnativeNew([]string{})
+	let pid = 1000 + int(k)
+	let start = int64(pid)
+	let status = 1 + int(code)
+	let sig = int(signal)
+	let host = replayBody([]Chunk{}, status, false)
+	let table = sync.NewRef[memcarrierOps](memcarrierNone())
+	let empty = memcarrierSeen(table.Get(), host, m.id, pid, start, text, status, sig)
+	if empty != "0: false 0 0 false, false 0 0 false" || empty != memcarrierSeenByGo(m.id, pid, start, host, text, status, sig) {
+		return false
+	}
+	let (twin, twinToken) = sessionsnativeMemCarrier(m.id, pid+1, start, "app", toCaller, false)
+	if memcarrierSeen(table.Get(), twin, m.id, pid+1, start, text, status, sig) != empty {
+		return false
+	}
+	let atMake = sync.NewRef[int](0)
+	let (r, token) = memcarrierOpen(table, m.carriers, func() (Running, int) {
+		atMake.Set(table.Get().Token(twin))
+		sessionsnativeMemCarrier(m.id, pid, start, "app", toCaller, false)
+	})
+	let ended = "true \(status) \(sig) false"
+	let got = memcarrierSeen(table.Get(), r, m.id, pid, start, text, status, sig)
+	let want = memcarrierSeenByGo(m.id, pid+1, start, twin, text, status, sig)
+	atMake.Get() == twinToken && token != twinToken && got == "\(token): false 0 0 \(toCaller), "+ended && want == "\(twinToken): false 0 0 \(toCaller), "+ended
+}

@@ -409,7 +409,7 @@ func rcEmitExitGlobalsAndLeakCheck[E objfmt.Emitter](c mut Ctx, e mut E, checkLe
 		}
 	}
 	if checkLeak {
-		e.AddrOf(c.regs.args[0], c.regs.frame, -96)
+		e.AddrOf(sretReg(*c), c.regs.frame, -96)
 		e.Call(rtSym(c, "ergo_alloc_stats"))
 		let t = scratch(*c, 0)
 		e.Load(t, c.regs.frame, -96, 8, false)
@@ -419,6 +419,60 @@ func rcEmitExitGlobalsAndLeakCheck[E objfmt.Emitter](c mut Ctx, e mut E, checkLe
 		defect(c, e, "fatal error: rc: live blocks at exit")
 		e.Place(ok)
 	}
+}
+
+// rcExitLeakCheckMatches emits the exit leak check on arch into got and
+// asks whether its bytes before the call are the address of the stats
+// result buffer loaded into sretReg and into no other register: the
+// prefix equals what the encoder emits for sretReg's address load and
+// the call.
+func rcExitLeakCheckMatches[E objfmt.Emitter](arch objfmt.Arch, got mut E, want mut E) bool {
+	let mut c = newCtx(mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.arch = arch
+	c.Obj.Arch = arch
+	c.regs = archRegs(arch)
+	let stats = rtSym(&c, "ergo_alloc_stats")
+	rcEmitExitGlobalsAndLeakCheck(&c, got, true) catch {
+	case NotEmitted:
+		return false
+	}
+	want.AddrOf(sretReg(c), c.regs.frame, -96)
+	want.Call(stats)
+	let (g, _) = got.Finish() catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return false
+	}
+	let (w, _) = want.Finish() catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return false
+	}
+	if w.Len() == 0 || g.Len() < w.Len() {
+		return false
+	}
+	let mut same = true
+	for i in 0..w.Len() {
+		if g[i] != w[i] {
+			same = false
+		}
+	}
+	same
+}
+
+// TheExitLeakCheckPassesTheStatsResultAddressInTheResultRegister: on
+// linux/amd64 and linux/arm64 the address load emitted for the exit leak
+// check puts the stats result buffer in the register the target's C ABI
+// gives a hidden result pointer (the first argument register on x86-64,
+// X8 on arm64) and in no other register before the call. Mutant
+// emit-rc-exit-leak-check-stats-result-in-arg0.
+law TheExitLeakCheckPassesTheStatsResultAddressInTheResultRegister(arm64 bool) {
+	if arm64 {
+		let mut got = objfmt.NewArm64Asm()
+		let mut want = objfmt.NewArm64Asm()
+		return rcExitLeakCheckMatches(objfmt.ArchARM64, &got, &want)
+	}
+	let mut got = objfmt.NewAmd64Asm()
+	let mut want = objfmt.NewAmd64Asm()
+	rcExitLeakCheckMatches(objfmt.ArchX86_64, &got, &want)
 }
 
 func rcEmitShareAt[E objfmt.Emitter](c mut Ctx, e mut E, v int, ty int, baseOff int) fails NotEmitted {
