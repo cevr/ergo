@@ -98,6 +98,7 @@ type elfExecDynIn {
 type elfExecDynSet { ins []elfExecDynIn }
 
 type elfExecDynLayout {
+	base           uint64,
 	size           []uint64,
 	align          []uint64,
 	fileOff        []uint64,
@@ -561,7 +562,10 @@ func elfExecDynAssignGot(ins []elfExecDynIn, imports []string) ([]elfExecDynIn, 
 	(out, slots, importSlot, n)
 }
 
-func elfExecDynLay(s mut elfExecDynSet, mach uint32, gotSlots int, imports int, hashSize uint64, dynsymSize uint64, dynstrSize uint64, relaSize uint64, dynSize uint64) elfExecDynLayout fails NotLinked {
+// elfExecDynLay places the sections of s for an image linked at base: an
+// executable's fixed address, or 0 for a shared object. An empty interp
+// (a shared object) has no PT_INTERP.
+func elfExecDynLay(s mut elfExecDynSet, mach uint32, base uint64, interp string, gotSlots int, imports int, hashSize uint64, dynsymSize uint64, dynstrSize uint64, relaSize uint64, dynSize uint64) elfExecDynLayout fails NotLinked {
 	let mut size = MakeSlice[uint64](elfExecDynClasses)
 	let mut align = MakeSlice[uint64](elfExecDynClasses)
 	for _ in 0..elfExecDynClasses {
@@ -636,10 +640,9 @@ func elfExecDynLay(s mut elfExecDynSet, mach uint32, gotSlots int, imports int, 
 	let tlsSize = tlsCur
 	let tlsNegative = if tlsSize > uint64(0) { AlignUpUint64(tlsSize, uint32(tlsAlign)) } else { uint64(0) }
 	let hasTls = tlsSize > uint64(0)
-	let phnum = if hasTls { 7 } else { 6 }
+	let phnum = 5 + if hasTls { 1 } else { 0 } + if interp != "" { 1 } else { 0 }
 	let hdrSize = uint64(64) + uint64(phnum)*uint64(56)
-	let interp = elfExecDynInterp(mach)
-	let interpSize = uint64(interp.Len() + 1)
+	let interpSize = if interp != "" { uint64(interp.Len() + 1) } else { uint64(0) }
 	let interpOff = hdrSize
 	let hashOff = AlignUpUint64(interpOff+interpSize, uint32(8))
 	let dynsymOff = AlignUpUint64(hashOff+hashSize, uint32(8))
@@ -661,7 +664,7 @@ func elfExecDynLay(s mut elfExecDynSet, mach uint32, gotSlots int, imports int, 
 	let rwFileEnd = dynOff + dynSize
 	let bssAlign = align[int(elfExecDynBss)]
 	let bssRel = AlignUpUint64(rwFileEnd-rwOff, uint32(bssAlign))
-	let bssAddr = elfExecDynBase + rwOff + bssRel
+	let bssAddr = base + rwOff + bssRel
 	let rwMemSz = if size[int(elfExecDynBss)] > uint64(0) { bssRel + size[int(elfExecDynBss)] } else { rwFileEnd - rwOff }
 	let mut fileOff = MakeSlice[uint64](elfExecDynClasses)
 	let mut addr = MakeSlice[uint64](elfExecDynClasses)
@@ -670,16 +673,17 @@ func elfExecDynLay(s mut elfExecDynSet, mach uint32, gotSlots int, imports int, 
 		addr = addr.Append(uint64(0))
 	}
 	fileOff[int(elfExecDynText)] = textOff
-	addr[int(elfExecDynText)] = elfExecDynBase + textOff
+	addr[int(elfExecDynText)] = base + textOff
 	fileOff[int(elfExecDynRodata)] = rodataOff
-	addr[int(elfExecDynRodata)] = elfExecDynBase + rodataOff
+	addr[int(elfExecDynRodata)] = base + rodataOff
 	fileOff[int(elfExecDynData)] = dataOff
-	addr[int(elfExecDynData)] = elfExecDynBase + dataOff
+	addr[int(elfExecDynData)] = base + dataOff
 	fileOff[int(elfExecDynBss)] = rwFileEnd
 	addr[int(elfExecDynBss)] = bssAddr
 	fileOff[int(elfExecDynTlsData)] = tlsTemplateOff
-	addr[int(elfExecDynTlsData)] = elfExecDynBase + tlsTemplateOff
+	addr[int(elfExecDynTlsData)] = base + tlsTemplateOff
 	elfExecDynLayout{
+		base:           base,
 		size:           size,
 		align:          align,
 		fileOff:        fileOff,
@@ -697,7 +701,7 @@ func elfExecDynLay(s mut elfExecDynSet, mach uint32, gotSlots int, imports int, 
 		pltOff:         pltOff,
 		dataOff:        dataOff,
 		gotOff:         gotOff,
-		gotAddr:        elfExecDynBase + gotOff,
+		gotAddr:        base + gotOff,
 		tlsTemplateOff: tlsTemplateOff,
 		tlsDataSize:    tlsDataSize,
 		tlsSize:        tlsSize,
@@ -826,12 +830,12 @@ func elfExecDynPhdr(w mut Buf, at int, kind uint32, flags uint32, off uint64, ad
 	w.Put64(at+48, align)
 }
 
-func elfExecDynWriteHead(w mut Buf, mach uint32, entry uint64, shoff uint64, phnum int, shnum uint32) {
+func elfExecDynWriteHead(w mut Buf, kind uint32, mach uint32, entry uint64, shoff uint64, phnum int, shnum uint32) {
 	w.Put32(0, uint32(0x464c457f))
 	w.b[4] = byte(2)
 	w.b[5] = byte(1)
 	w.b[6] = byte(1)
-	w.Put16(16, uint32(2))
+	w.Put16(16, kind)
 	w.Put16(18, mach)
 	w.Put32(20, uint32(1))
 	w.Put64(24, entry)
@@ -1059,6 +1063,175 @@ law HostedArm64TlsLocalExecAddsItsTpOffset(seed int) {
 	ok
 }
 
+// elfExecDynLibs is names without empty names and repeats, in order.
+func elfExecDynLibs(names []string) []string {
+	let mut out = []string{}
+	let mut seen = Map[string, bool]{}
+	for name in names {
+		if name == "" || seen.Get(name) != option.None {
+			continue
+		}
+		seen[name] = true
+		out = out.Append(name)
+	}
+	out
+}
+
+func elfExecDynStats(ins []elfExecDynIn, gotSlots int) LinkStats {
+	let mut st = LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: gotSlots}
+	for i in 0..ins.Len() {
+		st.InputRelocs = st.InputRelocs + ins[i].d.RelocTypes.Len()
+		for sec in 0..int(ins[i].d.ShNum) {
+			let c = ins[i].class[sec]
+			if c != elfExecDynSkip && c != elfExecDynBss && c != elfExecDynTlsBss {
+				st.InputSections = st.InputSections + 1
+				st.InputBytes = st.InputBytes + ins[i].d.SecSizes[sec]
+			}
+		}
+	}
+	st
+}
+
+// elfExecDynPutSegments writes the loaded bytes from .rodata to .dynamic:
+// the inputs' sections, and zeros for the PLT, the GOT and .dynamic.
+func elfExecDynPutSegments(w mut Buf, ins []elfExecDynIn, lay elfExecDynLayout, imports int, gotSlots int, dynSize uint64, st mut LinkStats) {
+	elfExecDynCopyClass(w, ins, lay, elfExecDynRodata, st)
+	w.Zeros(int(lay.textOff) - w.Size())
+	elfExecDynCopyClass(w, ins, lay, elfExecDynText, st)
+	w.Zeros(int(lay.pltOff) - w.Size())
+	w.Zeros(int(16 * imports))
+	w.Zeros(int(lay.rwOff) - w.Size())
+	elfExecDynCopyClass(w, ins, lay, elfExecDynData, st)
+	w.Zeros(int(lay.gotOff) - w.Size())
+	w.Zeros(int(8 * gotSlots))
+	w.Zeros(int(lay.tlsTemplateOff) - w.Size())
+	if lay.tlsDataSize > uint64(0) {
+		elfExecDynCopyClass(w, ins, lay, elfExecDynTlsData, st)
+	}
+	w.Zeros(int(lay.dynOff) - w.Size())
+	w.Zeros(int(dynSize))
+	w.Zeros(int(lay.rwFileEnd) - w.Size())
+}
+
+// elfExecDynPutPltAmd64 writes the 16-byte PLT entry of name at file
+// offset at and address here: jmp *slotAddr(%rip), then nops. It holds no
+// absolute address, so it serves an executable and a shared object.
+func elfExecDynPutPltAmd64(w mut Buf, at int, here uint64, slotAddr uint64, name string) fails NotLinked {
+	let d = slotAddr - (here + uint64(6))
+	if !fitsS32(d) {
+		return linkRefuse("plt", "PLT stub for \(name) is out of 32-bit range")
+	}
+	w.b[at] = byte(0xff)
+	w.b[at+1] = byte(0x25)
+	w.Put32(at+2, uint32(d&uint64(0xffffffff)))
+	for j in 0..10 {
+		w.b[at+6+j] = byte(0x90)
+	}
+}
+
+func elfExecDynHashSize(syms int) uint64 {
+	uint64(8) + uint64(8)*uint64(syms+1)
+}
+
+// elfExecDynPutHash writes at at the SysV hash of a .dynsym of syms
+// symbols after the null one, whose first symbols are names. A symbol past
+// names has a chain word and no bucket reaches it.
+func elfExecDynPutHash(w mut Buf, at int, names []string, syms int) {
+	let n = syms + 1
+	let mut buckets = []uint32{}
+	let mut chains = []uint32{}
+	for _ in 0..n {
+		buckets = buckets.Append(uint32(0))
+		chains = chains.Append(uint32(0))
+	}
+	for k, name in names {
+		let bi = int(elfExecDynHash(name) % uint32(n))
+		chains[k+1] = buckets[bi]
+		buckets[bi] = uint32(k + 1)
+	}
+	w.Put32(at, uint32(n))
+	w.Put32(at+4, uint32(n))
+	for k in 0..n {
+		w.Put32(at+8+4*k, buckets[k])
+		w.Put32(at+8+4*n+4*k, chains[k])
+	}
+}
+
+func elfExecDynPutPhdrs(w mut Buf, lay elfExecDynLayout, mach uint32, dynSize uint64) {
+	let page = if mach == ElfMachineAArch64 { uint64(0x10000) } else { elfExecDynPage }
+	let mut phAt = 64
+	if lay.interpSize > uint64(0) {
+		elfExecDynPhdr(w, phAt, elfExecDynPTypeInterp, elfExecDynPfR, lay.interpOff, lay.base+lay.interpOff, lay.interpSize, lay.interpSize, uint64(1))
+		phAt = phAt + 56
+	}
+	elfExecDynPhdr(w, phAt, elfExecDynPTypeLoad, elfExecDynPfR, uint64(0), lay.base, lay.textOff, lay.textOff, page)
+	phAt = phAt + 56
+	elfExecDynPhdr(w, phAt, elfExecDynPTypeLoad, elfExecDynPfR|elfExecDynPfX, lay.textOff, lay.base+lay.textOff, lay.rwOff-lay.textOff, lay.rwOff-lay.textOff, page)
+	phAt = phAt + 56
+	elfExecDynPhdr(w, phAt, elfExecDynPTypeLoad, elfExecDynPfR|elfExecDynPfW, lay.rwOff, lay.base+lay.rwOff, lay.rwFileEnd-lay.rwOff, lay.rwMemSz, page)
+	phAt = phAt + 56
+	elfExecDynPhdr(w, phAt, elfExecDynPTypeDynamic, elfExecDynPfR|elfExecDynPfW, lay.dynOff, lay.base+lay.dynOff, dynSize, dynSize, uint64(8))
+	phAt = phAt + 56
+	if lay.tlsSize > uint64(0) {
+		elfExecDynPhdr(w, phAt, elfExecDynPTypeTls, elfExecDynPfR, lay.tlsTemplateOff, lay.base+lay.tlsTemplateOff, lay.tlsDataSize, lay.tlsSize, lay.tlsAlign)
+		phAt = phAt + 56
+	}
+	elfExecDynPhdr(w, phAt, elfExecDynPTypeGnuStack, elfExecDynPfR|elfExecDynPfW, uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))
+}
+
+// elfExecDynSizes are the sizes of the sections the linker makes.
+type elfExecDynSizes {
+	hash   uint64,
+	dynsym uint64,
+	dynstr uint64,
+	rela   uint64,
+	plt    uint64,
+	got    uint64,
+	dyn    uint64,
+	shstr  uint64,
+}
+
+// elfExecDynPutShdrs writes the section header table at at; names are the
+// .shstrtab offsets of elfExecDynSecNames. An image with no interpreter
+// has no .interp header, so each later index is one less.
+func elfExecDynPutShdrs(w mut Buf, lay elfExecDynLayout, at int, names []uint32, sizes elfExecDynSizes, shstrOff uint64) {
+	let dynsymAt = if lay.interpSize > uint64(0) { uint32(3) } else { uint32(2) }
+	let mut shAt = at
+	elfExecDynSecHdrFull(w, shAt, names[0], ShtNull, uint64(0), uint64(0), uint64(0), uint64(0), uint32(0), uint32(0), uint64(0), uint64(0))
+	shAt = shAt + 64
+	if lay.interpSize > uint64(0) {
+		elfExecDynSecHdrFull(w, shAt, names[1], ShtProgbits, ShfAlloc, lay.base+lay.interpOff, lay.interpOff, lay.interpSize, uint32(0), uint32(0), uint64(1), uint64(0))
+		shAt = shAt + 64
+	}
+	elfExecDynSecHdrFull(w, shAt, names[2], elfExecDynShtHash, ShfAlloc, lay.base+lay.hashOff, lay.hashOff, sizes.hash, dynsymAt, uint32(0), uint64(8), uint64(4))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[3], elfExecDynShtDynsym, ShfAlloc, lay.base+lay.dynsymOff, lay.dynsymOff, sizes.dynsym, dynsymAt+uint32(1), uint32(1), uint64(8), uint64(24))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[4], ShtStrtab, ShfAlloc, lay.base+lay.dynstrOff, lay.dynstrOff, sizes.dynstr, uint32(0), uint32(0), uint64(1), uint64(0))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[5], ShtRela, ShfAlloc, lay.base+lay.relaOff, lay.relaOff, sizes.rela, dynsymAt, uint32(0), uint64(8), uint64(24))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[6], ShtProgbits, ShfAlloc, lay.addr[int(elfExecDynRodata)], lay.rodataOff, lay.size[int(elfExecDynRodata)], uint32(0), uint32(0), lay.align[int(elfExecDynRodata)], uint64(0))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[7], ShtProgbits, ShfAlloc|ShfExecInstr, lay.addr[int(elfExecDynText)], lay.textOff, lay.size[int(elfExecDynText)], uint32(0), uint32(0), lay.align[int(elfExecDynText)], uint64(0))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[8], ShtProgbits, ShfAlloc|ShfExecInstr, lay.base+lay.pltOff, lay.pltOff, sizes.plt, uint32(0), uint32(0), uint64(16), uint64(0))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[9], ShtProgbits, ShfAlloc|ShfWrite, lay.addr[int(elfExecDynData)], lay.dataOff, lay.size[int(elfExecDynData)], uint32(0), uint32(0), lay.align[int(elfExecDynData)], uint64(0))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[10], ShtNobits, ShfAlloc|ShfWrite, lay.bssAddr, lay.rwFileEnd, lay.size[int(elfExecDynBss)], uint32(0), uint32(0), lay.align[int(elfExecDynBss)], uint64(0))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[11], ShtProgbits, ShfAlloc|ShfWrite, lay.gotAddr, lay.gotOff, sizes.got, uint32(0), uint32(0), uint64(8), uint64(0))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[12], ShtProgbits, ShfAlloc|ShfWrite|elfExecDynShfTls, lay.addr[int(elfExecDynTlsData)], lay.tlsTemplateOff, lay.tlsDataSize, uint32(0), uint32(0), lay.tlsAlign, uint64(0))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[13], ShtNobits, ShfAlloc|ShfWrite|elfExecDynShfTls, lay.addr[int(elfExecDynTlsData)]+lay.tlsDataSize, lay.tlsTemplateOff+lay.tlsDataSize, lay.tlsSize-lay.tlsDataSize, uint32(0), uint32(0), lay.tlsAlign, uint64(0))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[14], elfExecDynShtDynamic, ShfAlloc|ShfWrite, lay.base+lay.dynOff, lay.dynOff, sizes.dyn, dynsymAt+uint32(1), uint32(0), uint64(8), uint64(16))
+	shAt = shAt + 64
+	elfExecDynSecHdrFull(w, shAt, names[15], ShtStrtab, uint64(0), uint64(0), shstrOff, sizes.shstr, uint32(0), uint32(0), uint64(1), uint64(0))
+}
+
 // LinkHostedExecutable links the relocatable objects objs hosted on
 // linux/amd64 or linux/arm64: a dynamic ET_EXEC image whose loader is
 // PT_INTERP, whose DT_NEEDED names libc.so.6 and each shared link c
@@ -1102,20 +1275,7 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 	for i, name in imports {
 		importIndex[name] = i
 	}
-	let mut libs = []string{"libc.so.6"}
-	let mut libSeen = Map[string, bool]{}
-	libSeen["libc.so.6"] = true
-	for l in shared {
-		if l == "" {
-			continue
-		}
-		match libSeen.Get(l) {
-		case option.Some{Value: _}:
-		case option.None:
-			libSeen[l] = true
-			libs = libs.Append(l)
-		}
-	}
+	let libs = elfExecDynLibs([]string{"libc.so.6"}.Concat(shared))
 	let mut dynstr = NewStrPool()
 	let mut importNameOff = []uint64{}
 	for name in imports {
@@ -1129,13 +1289,11 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 	}
 	let dynstrSize = uint64(dynstr.Data.Len())
 	let dynsymSize = uint64(24 * (imports.Len() + 1))
-	let nchain = uint64(imports.Len() + 1)
-	let nbucket = nchain
-	let hashSize = uint64(8) + uint64(4)*nbucket + uint64(4)*nchain
+	let hashSize = elfExecDynHashSize(imports.Len())
 	let relaSize = uint64(24 * (imports.Len() + absCount))
 	let nDyn = libs.Len() + 11
 	let dynSize = uint64(16 * nDyn)
-	let lay = try set0.elfExecDynLay(mach, gotSlots, imports.Len(), hashSize, dynsymSize, dynstrSize, relaSize, dynSize)
+	let lay = try set0.elfExecDynLay(mach, elfExecDynBase, elfExecDynInterp(mach), gotSlots, imports.Len(), hashSize, dynsymSize, dynstrSize, relaSize, dynSize)
 	set0.elfExecDynDefined(lay)
 	set0.elfExecDynResolve(defs, lay.gotAddr)
 	let defEntry = match defs.Get("_start") {
@@ -1145,17 +1303,7 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 		return linkRefuse("entry", "entry symbol _start is not defined")
 	}
 	let entryAt = set0.ins[defEntry.input].symAt[defEntry.sym]
-	let mut st = LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: gotSlots}
-	for i in 0..set0.ins.Len() {
-		st.InputRelocs = st.InputRelocs + set0.ins[i].d.RelocTypes.Len()
-		for sec in 0..int(set0.ins[i].d.ShNum) {
-			let c = set0.ins[i].class[sec]
-			if c != elfExecDynSkip && c != elfExecDynBss && c != elfExecDynTlsBss {
-				st.InputSections = st.InputSections + 1
-				st.InputBytes = st.InputBytes + set0.ins[i].d.SecSizes[sec]
-			}
-		}
-	}
+	let mut st = elfExecDynStats(set0.ins, gotSlots)
 	let mut shstr = NewStrPool()
 	let mut secNameOffs = []uint32{}
 	for nm in elfExecDynSecNames {
@@ -1180,22 +1328,7 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 	w.Zeros(int(lay.relaOff) - w.Size())
 	w.Zeros(int(relaSize))
 	w.Zeros(int(lay.rodataOff) - w.Size())
-	elfExecDynCopyClass(&w, set0.ins, lay, elfExecDynRodata, &st)
-	w.Zeros(int(lay.textOff) - w.Size())
-	elfExecDynCopyClass(&w, set0.ins, lay, elfExecDynText, &st)
-	w.Zeros(int(lay.pltOff) - w.Size())
-	w.Zeros(int(16 * imports.Len()))
-	w.Zeros(int(lay.rwOff) - w.Size())
-	elfExecDynCopyClass(&w, set0.ins, lay, elfExecDynData, &st)
-	w.Zeros(int(lay.gotOff) - w.Size())
-	w.Zeros(int(8 * gotSlots))
-	w.Zeros(int(lay.tlsTemplateOff) - w.Size())
-	if lay.tlsDataSize > uint64(0) {
-		elfExecDynCopyClass(&w, set0.ins, lay, elfExecDynTlsData, &st)
-	}
-	w.Zeros(int(lay.dynOff) - w.Size())
-	w.Zeros(int(dynSize))
-	w.Zeros(int(lay.rwFileEnd) - w.Size())
+	elfExecDynPutSegments(&w, set0.ins, lay, imports.Len(), gotSlots, dynSize, &st)
 	w.Zeros(int(shstrOff) - w.Size())
 	w.RawBytes(shstr.Data)
 	w.Zeros(int(shdrOff) - w.Size())
@@ -1238,27 +1371,10 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 			w.Put32(at+8, w2)
 			w.Put32(at+12, w3)
 		} else {
-			let d = slotAddr - (here + uint64(6))
-			if !fitsS32(d) {
-				return linkRefuse("plt", "PLT stub for \(name) is out of 32-bit range")
-			}
-			w.b[at] = byte(0xff)
-			w.b[at+1] = byte(0x25)
-			w.Put32(at+2, uint32(d&uint64(0xffffffff)))
-			for j in 0..10 {
-				w.b[at+6+j] = byte(0x90)
-			}
+			try elfExecDynPutPltAmd64(&w, at, here, slotAddr, name)
 		}
 	}
 	// SysV hash, .dynsym, and dynamic relocations for imports.
-	let mut buckets = []uint32{}
-	for _ in 0..int(nbucket) {
-		buckets = buckets.Append(uint32(0))
-	}
-	let mut chains = []uint32{}
-	for _ in 0..int(nchain) {
-		chains = chains.Append(uint32(0))
-	}
 	for k in 0..imports.Len() {
 		let idx = uint32(k + 1)
 		let base = int(lay.dynsymOff + uint64(24)*uint64(idx))
@@ -1268,19 +1384,8 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 		w.Put16(base+6, uint32(0))
 		w.Put64(base+8, uint64(0))
 		w.Put64(base+16, uint64(0))
-		let h = elfExecDynHash(imports[k])
-		let bi = int(h % uint32(nbucket))
-		chains[int(idx)] = buckets[bi]
-		buckets[bi] = idx
 	}
-	w.Put32(int(lay.hashOff), uint32(nbucket))
-	w.Put32(int(lay.hashOff)+4, uint32(nchain))
-	for bi in 0..int(nbucket) {
-		w.Put32(int(lay.hashOff)+8+4*bi, buckets[bi])
-	}
-	for ci in 0..int(nchain) {
-		w.Put32(int(lay.hashOff)+8+4*int(nbucket)+4*ci, chains[ci])
-	}
+	elfExecDynPutHash(&w, int(lay.hashOff), imports, imports.Len())
 	let mut ri = 0
 	for k in 0..imports.Len() {
 		let name = imports[k]
@@ -1546,58 +1651,10 @@ func LinkHostedExecutable(objs [][]byte, entry string, shared []string, statics 
 	dp = dp + 16
 	w.Put64(dp, uint64(0))
 	w.Put64(dp+8, uint64(0))
-	// Program headers.
-	let page = if mach == ElfMachineAArch64 { uint64(0x10000) } else { elfExecDynPage }
-	let mut phAt = 64
-	elfExecDynPhdr(&w, phAt, elfExecDynPTypeInterp, elfExecDynPfR, lay.interpOff, elfExecDynBase+lay.interpOff, lay.interpSize, lay.interpSize, uint64(1))
-	phAt = phAt + 56
-	elfExecDynPhdr(&w, phAt, elfExecDynPTypeLoad, elfExecDynPfR, uint64(0), elfExecDynBase, lay.textOff, lay.textOff, page)
-	phAt = phAt + 56
-	elfExecDynPhdr(&w, phAt, elfExecDynPTypeLoad, elfExecDynPfR|elfExecDynPfX, lay.textOff, elfExecDynBase+lay.textOff, lay.rwOff-lay.textOff, lay.rwOff-lay.textOff, page)
-	phAt = phAt + 56
-	elfExecDynPhdr(&w, phAt, elfExecDynPTypeLoad, elfExecDynPfR|elfExecDynPfW, lay.rwOff, elfExecDynBase+lay.rwOff, lay.rwFileEnd-lay.rwOff, lay.rwMemSz, page)
-	phAt = phAt + 56
-	elfExecDynPhdr(&w, phAt, elfExecDynPTypeDynamic, elfExecDynPfR|elfExecDynPfW, lay.dynOff, elfExecDynBase+lay.dynOff, dynSize, dynSize, uint64(8))
-	phAt = phAt + 56
-	if lay.tlsSize > uint64(0) {
-		elfExecDynPhdr(&w, phAt, elfExecDynPTypeTls, elfExecDynPfR, lay.tlsTemplateOff, elfExecDynBase+lay.tlsTemplateOff, lay.tlsDataSize, lay.tlsSize, lay.tlsAlign)
-		phAt = phAt + 56
-	}
-	elfExecDynPhdr(&w, phAt, elfExecDynPTypeGnuStack, elfExecDynPfR|elfExecDynPfW, uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))
-	// Section headers.
-	let mut shAt = int(shdrOff)
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[0], ShtNull, uint64(0), uint64(0), uint64(0), uint64(0), uint32(0), uint32(0), uint64(0), uint64(0))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[1], ShtProgbits, ShfAlloc, elfExecDynBase+lay.interpOff, lay.interpOff, lay.interpSize, uint32(0), uint32(0), uint64(1), uint64(0))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[2], elfExecDynShtHash, ShfAlloc, elfExecDynBase+lay.hashOff, lay.hashOff, hashSize, uint32(3), uint32(0), uint64(8), uint64(4))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[3], elfExecDynShtDynsym, ShfAlloc, elfExecDynBase+lay.dynsymOff, lay.dynsymOff, dynsymSize, uint32(4), uint32(1), uint64(8), uint64(24))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[4], ShtStrtab, ShfAlloc, elfExecDynBase+lay.dynstrOff, lay.dynstrOff, dynstrSize, uint32(0), uint32(0), uint64(1), uint64(0))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[5], ShtRela, ShfAlloc, elfExecDynBase+lay.relaOff, lay.relaOff, relaSize, uint32(3), uint32(0), uint64(8), uint64(24))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[6], ShtProgbits, ShfAlloc, lay.addr[int(elfExecDynRodata)], lay.rodataOff, lay.size[int(elfExecDynRodata)], uint32(0), uint32(0), lay.align[int(elfExecDynRodata)], uint64(0))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[7], ShtProgbits, ShfAlloc|ShfExecInstr, lay.addr[int(elfExecDynText)], lay.textOff, lay.size[int(elfExecDynText)], uint32(0), uint32(0), lay.align[int(elfExecDynText)], uint64(0))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[8], ShtProgbits, ShfAlloc|ShfExecInstr, elfExecDynBase+lay.pltOff, lay.pltOff, uint64(16*imports.Len()), uint32(0), uint32(0), uint64(16), uint64(0))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[9], ShtProgbits, ShfAlloc|ShfWrite, lay.addr[int(elfExecDynData)], lay.dataOff, lay.size[int(elfExecDynData)], uint32(0), uint32(0), lay.align[int(elfExecDynData)], uint64(0))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[10], ShtNobits, ShfAlloc|ShfWrite, lay.bssAddr, lay.rwFileEnd, lay.size[int(elfExecDynBss)], uint32(0), uint32(0), lay.align[int(elfExecDynBss)], uint64(0))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[11], ShtProgbits, ShfAlloc|ShfWrite, lay.gotAddr, lay.gotOff, uint64(8*gotSlots), uint32(0), uint32(0), uint64(8), uint64(0))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[12], ShtProgbits, ShfAlloc|ShfWrite|elfExecDynShfTls, lay.addr[int(elfExecDynTlsData)], lay.tlsTemplateOff, lay.tlsDataSize, uint32(0), uint32(0), lay.tlsAlign, uint64(0))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[13], ShtNobits, ShfAlloc|ShfWrite|elfExecDynShfTls, lay.addr[int(elfExecDynTlsData)]+lay.tlsDataSize, lay.tlsTemplateOff+lay.tlsDataSize, lay.tlsSize-lay.tlsDataSize, uint32(0), uint32(0), lay.tlsAlign, uint64(0))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[14], elfExecDynShtDynamic, ShfAlloc|ShfWrite, elfExecDynBase+lay.dynOff, lay.dynOff, dynSize, uint32(4), uint32(0), uint64(8), uint64(16))
-	shAt = shAt + 64
-	elfExecDynSecHdrFull(&w, shAt, secNameOffs[15], ShtStrtab, uint64(0), uint64(0), shstrOff, shstrSize, uint32(0), uint32(0), uint64(1), uint64(0))
-	elfExecDynWriteHead(&w, mach, entryAt, shdrOff, lay.phnum, shnum)
+	elfExecDynPutPhdrs(&w, lay, mach, dynSize)
+	let sizes = elfExecDynSizes{hash: hashSize, dynsym: dynsymSize, dynstr: dynstrSize, rela: relaSize, plt: uint64(16 * imports.Len()), got: uint64(8 * gotSlots), dyn: dynSize, shstr: shstrSize}
+	elfExecDynPutShdrs(&w, lay, int(shdrOff), secNameOffs, sizes, shstrOff)
+	elfExecDynWriteHead(&w, uint32(2), mach, entryAt, shdrOff, lay.phnum, shnum)
 	let mut syms = Map[string, uint64]{}
 	for i in 0..set0.ins.Len() {
 		let d = set0.ins[i].d

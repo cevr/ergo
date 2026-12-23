@@ -23,13 +23,13 @@ func TestEveryTierChecksTheGeneratedFiles(t *testing.T) {
 	}
 	has := func(steps []*Step, argv ...string) bool {
 		return slices.ContainsFunc(steps, func(s *Step) bool {
-			return slices.Equal(s.Argv, argv) && slices.Contains(s.Needs, buildCLIStep)
+			return slices.Equal(s.Argv, argv) && slices.Contains(s.Needs, buildSelfStep)
 		})
 	}
-	check := []string{"./bin/ergo", "task", "gen", "--check"}
+	check := []string{"./bin/ergo-self", "task", "gen", "--check"}
 	fresh := append(slices.Clone(check), "--fresh")
 	if !has(fast, check...) || !has(full, check...) || !has(full, fresh...) {
-		t.Fatalf("want %q in every tier and %q in the full tier, each after %q", check, fresh, buildCLIStep)
+		t.Fatalf("want %q in every tier and %q in the full tier, each after %q", check, fresh, buildSelfStep)
 	}
 	if has(fast, fresh...) {
 		t.Fatalf("the fast tier runs %q, which trusts no hit", fresh)

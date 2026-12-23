@@ -641,8 +641,8 @@ const (
 // generatedSteps are the steps generatedStep and generatedFreshStep.
 func generatedSteps() []*Step {
 	return []*Step{
-		{Name: generatedStep, Needs: []string{buildCLIStep}, Argv: []string{"./bin/ergo", "task", "gen", "--check"}, Class: classFast},
-		{Name: generatedFreshStep, Needs: []string{buildCLIStep}, Argv: []string{"./bin/ergo", "task", "gen", "--check", "--fresh"}, Class: classHeavy},
+		{Name: generatedStep, Needs: []string{buildSelfStep}, Argv: []string{"./bin/ergo-self", "task", "gen", "--check"}, Class: classFast},
+		{Name: generatedFreshStep, Needs: []string{buildSelfStep}, Argv: []string{"./bin/ergo-self", "task", "gen", "--check", "--fresh"}, Class: classHeavy},
 	}
 }
 

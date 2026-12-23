@@ -721,7 +721,8 @@ func emitExt[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted
 // its local's address, a c.CString as the pointer to its NUL-terminated
 // copy (externCMakeCStrings), freed when the call returns. A word result is re-extended from its declared
 // width before it is stored, so the callee's upper bits are never read;
-// a float result comes from the first float register.
+// a float result comes from the first float register. The call is a flush
+// point of standard output (externCFlushStdout).
 func externCCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitted {
 	let cc = mir.CCallOf(ins)
 	let xs = mir.CCallArgLocals(ins)
@@ -755,6 +756,7 @@ func externCCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	let zero = if hasPair { externCZero(c) } else { uint32(0) }
 	let args = externCArgsOf(cc, xs, zero)
 	let sym = rtSym(c, cc.Sym)
+	externCFlushStdout(c, e)
 	match cc.Res {
 	case mir.CWord as w:
 		if ins.D < 0 {
@@ -784,6 +786,16 @@ func externCCall[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmi
 	case mir.CPtrLen | mir.COut | mir.CCString:
 		return refuse(*c, "ccall", "a C result of an argument-only class")
 	}
+}
+
+// externCFlushStdout writes what standard output holds before a bound C
+// function runs: the C may read, sleep or spin for as long as it likes,
+// a wait the runtime cannot see, so it is a flush point (stdlib.md, io
+// 11). ergo_stdout_flush may change every caller-saved register, so it
+// comes before the call's first argument register is loaded. The runtime's
+// own C rows (OExt, emitExt) flush where they wait and pay nothing here.
+func externCFlushStdout[E objfmt.Emitter](c mut Ctx, e mut E) {
+	e.Call(rtSym(c, "ergo_stdout_flush"))
 }
 
 // externCMakeCStrings makes the NUL-terminated copy of each c.CString
@@ -1477,6 +1489,18 @@ law TaskTagsNameEachFailureByItsPlaceInTheKeptType(n uint8) {
 	assert of([]int{u, vs[0]}, u) == (-1, -2)
 	assert of([]int{vs[0], other}, u) == (-1, -2)
 	true
+}
+
+// mkRecType interns in t a record type of the given fields and gives its
+// index: the laws and tests of this package build their small type tables
+// with it.
+func mkRecType(t mut mir.Table, name string, fs []mir.Field) int {
+	mir.Intern(t, mir.Type{Kind: mir.KRecord, Name: name, Size: 0, Align: 1, Width: 0, Fields: fs, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t." + name})
+}
+
+// mkUnionType interns in t a union of the variants vs and gives its index.
+func mkUnionType(t mut mir.Table, name string, vs []int) int {
+	mir.Intern(t, mir.Type{Kind: mir.KUnion, Name: name, Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: vs, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "t." + name})
 }
 
 // descType is the type whose descriptor local v holds: the K of the
