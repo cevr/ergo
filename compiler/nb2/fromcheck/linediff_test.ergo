@@ -54,18 +54,21 @@ func linediffDrawn(xs []uint8) string {
 // AFailingAssertOfAMultiLineStringFailsAsTheGoRoute: the report of a failed
 // comparison of two strings is the Go route's to the byte, its line diff
 // too, at an assert under a test harness and at one under none. The
-// reference is the evaluator's AssertDiff; long takes right past the 64
-// lines one word of a row of turns holds, and one makes them two strings of
-// one line that differ, which add no diff. Before, a line feed in either
+// reference is the evaluator's AssertDiff; long makes right 65 lines,
+// one past what a word of a row of turns holds, so the first choice is the
+// second word's; one makes them two strings of one line that differ, which
+// add no diff. Before, a line feed in either
 // operand ended the test by a defect of nb2's own, which is no verdict.
 //
 // The reports are compared with their line feeds spelled, so this law's own
 // failure is one line.
 law AFailingAssertOfAMultiLineStringFailsAsTheGoRoute(xs []uint8, ys []uint8, long bool, one bool, harnessed bool) {
-	let more = if long { 40 } else { 0 }
-	let mut a = linediffDrawn(xs) + strings.Repeat("\na", more)
-	let mut b = linediffDrawn(ys) + strings.Repeat("\nb\na", more)
-	if one && !long {
+	let mut a = linediffDrawn(xs)
+	let mut b = linediffDrawn(ys)
+	if long {
+		a = "a\nb\n" + a
+		b = "b\na" + strings.Repeat("\nc", 63)
+	} else if one {
 		a = strings.ReplaceAll(a, "\n", "")
 		b = strings.ReplaceAll(b, "\n", "") + "c"
 	}
