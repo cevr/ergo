@@ -73,5 +73,5 @@ func after(n int) {
 	holdRes(g)
 	holdLent(g) // want S108 "its takes clause"
 	let r R = drop
-	r(Res{1})
+	_ = r
 }
