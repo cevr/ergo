@@ -379,21 +379,21 @@ func Decode[T wire](c Codec[T], text string) T fails Malformed | wired[T] needs 
 let failuresWiredTypes = []string{"ID", "int", "[]ID", "[]int", "Rec", "[]Rec", "Un", "Opt"}
 
 // failuresWiredSrc is a program whose dec decodes Big, then T, each in a
-// catch with the arms given.
+// catch with an arm for json.Malformed and one for each wire failure given.
 func failuresWiredSrc(t string, arms []string) string {
 	let mut fields = []string{}
 	for i, x in failuresWiredTypes {
 		fields = fields.Append("F\(i) " + x)
 	}
 	let decode = func(of string, takes []string, first int) string {
-		let mut out = "json.Decode(json.Codec[" + of + "]{MaxBytes: 0, MaxDepth: 0}, text) catch {\n"
+		let mut out = "json.Decode(json.Codec[" + of + "]{MaxBytes: 0, MaxDepth: 0}, text) catch {\n\tcase json.Malformed:\n\t\treturn \(first)\n"
 		for i, a in takes {
-			out = out + "\tcase " + a + ":\n\t\treturn \(first + i)\n"
+			out = out + "\tcase " + a + ":\n\t\treturn \(first + 1 + i)\n"
 		}
 		out + "\t}\n"
 	}
 		"import json\nimport option\n\ntype ID string\n\ntype Rec { I ID, N int }\n\ntype UA { N int }\n\ntype UB { S string }\n\ntype Un = UA | UB\n\ntype Opt { O option.Option[ID] }\n\ntype Big { " + strings.Join(fields, ", ") + " }\n\n" +
-		"func dec(big bool, text string) int {\n\tif big {\n\t\t_ = " + decode("Big", []string{"json.Malformed", "WireWrongKind", "WireMissingField", "WireUnknownTag"}, 5) + "\t}\n\t_ = " + decode(t, arms, 1) + "\t0\n}\n\n" +
+		"func dec(big bool, text string) int {\n\tif big {\n\t\t_ = " + decode("Big", []string{"WireWrongKind", "WireMissingField", "WireUnknownTag"}, 5) + "\t}\n\t_ = " + decode(t, arms, 1) + "\t0\n}\n\n" +
 		"func Main(argc int) int { dec(false, \"\")*10 + dec(argc == 0, \"x\") }\n"
 }
 
@@ -458,15 +458,15 @@ func failuresWiredRunOf(src string) failuresWiredRun {
 law ACatchOfAWiredCallPassesOnOnlyTheFailuresTheCheckerGaveItsType(pick int, drop int, turn int) {
 	let nat = func(n int, m int) int { (n%m + m) % m }
 	let t = failuresWiredTypes[nat(pick, failuresWiredTypes.Len())]
-	let row = failuresWiredRunOf(failuresWiredSrc(t, []string{"json.Malformed", "_"})).row
+	let row = failuresWiredRunOf(failuresWiredSrc(t, []string{"_"})).row
 	assert slices.Contains(row, "WireWrongKind")
 	let by = nat(turn, row.Len())
-	let arms = []string{"json.Malformed"}.Concat(row[by:row.Len()]).Concat(row[0:by])
+	let arms = row[by:row.Len()].Concat(row[0:by])
 	let exact = failuresWiredRunOf(failuresWiredSrc(t, arms))
 	assert exact.diag == ""
 	assert exact.refused == ""
-	assert exact.got == 11+slices.Index(arms, "WireWrongKind")
-	let gone = 1 + nat(drop, row.Len())
+	assert exact.got == 12+slices.Index(arms, "WireWrongKind")
+	let gone = nat(drop, row.Len())
 	let less = failuresWiredRunOf(failuresWiredSrc(t, arms[0:gone].Concat(arms[gone+1:arms.Len()])))
 	assert less.refused == "try: failure "+arms[gone]+" is not in the function's fails row"
 	for f in []string{"WireMissingField", "WireUnknownTag"} {
