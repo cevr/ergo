@@ -511,7 +511,7 @@ law OnlyATierBoundaryHandsATestOn(kind uint8, suffix string) {
 	if end.Kind == interp.RFail {
 		return true
 	}
-	let at = assertCandidate{pkg: "p", name: "Drawn"}
+	let at = assertCandidate{pkg: "p", name: "Drawn", fn: 0}
 	let other = AssertResult{Pkg: "p", Name: "Other", Status: AssertRefused, Msg: "nb2: " + suffix, Folder: ""}
 	let names = runnerHandOnTests([]AssertResult{other, assertsVerdict(at, ambientBody(), end, "")})
 	match want {
