@@ -1,0 +1,12 @@
+./check/load
+./check/providing
+./cmd/agreejudge
+./cmd/checkdump
+./cmd/exprdump
+./cmd/hygienecheck
+./cmd/landreach
+./cmd/scandump
+./cmd/stage0frontdump
+./obs/file
+./obs/native
+./stdcount
