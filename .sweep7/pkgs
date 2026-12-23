@@ -1,0 +1,16 @@
+./atlas/api/serve
+./atlas/kernel/workerproc
+./board/models/digest
+./board/models/retry
+./board/surfaces
+./cloudflare/dns
+./fleet/wal
+./git/status
+./objstore/gcs
+./orchestrate/orchestrate/orchestrateapi
+./simd/scan
+./tn1
+./tn1/api/apirpc
+./tn1/suite
+./work/work/workmcp
+./work/work/workrpc
