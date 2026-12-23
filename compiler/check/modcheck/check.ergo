@@ -2034,22 +2034,33 @@ func checkIsStds(dir string, stdDir string, workDir string) bool {
 	true
 }
 
+// checkGoImporter is where OnlyStdImportsGo's package with an "import go" lies.
+type checkGoImporter = CheckStdChild{} | CheckStdBelowAChild{} | CheckUserPackage{} | CheckUserFolderNamedStd{} | CheckSecondStd{}
+
 // OnlyStdImportsGo: a run refuses "import go" (S109) in every package but
 // those of the std it resolved: a package of a user's module, one in a
 // folder named std and one of a second std root that shares the first's
-// name as a prefix are refused, whichever std package (its root's child or
-// one below that) or decoy the seed n picks.
+// name as a prefix are refused; std's own, its root's child and one below
+// that, are not.
 // Mutant: modcheck-check-go-import-of-std-root-only,
 // modcheck-check-go-import-never-refused.
-law OnlyStdImportsGo(n uint8) {
-	let dirs = []string{"/std/u", "/std/u/v", "/ws/app", "/ws/std/u", "/std2/u"}
-	let k = int(n) % dirs.Len()
-	let dir = dirs[k]
+law OnlyStdImportsGo(which checkGoImporter) {
+	let (root, dir, isStds) = match which {
+	case CheckStdChild:
+		("/std", "/std/u", true)
+	case CheckStdBelowAChild:
+		("/std", "/std/u/v", true)
+	case CheckUserPackage:
+		("/ws", "/ws/app", false)
+	case CheckUserFolderNamedStd:
+		("/ws", "/ws/std/u", false)
+	case CheckSecondStd:
+		("/std2", "/std2/u", false)
+	}
 	let mem = fstest.NewMemory()
 	for d in []string{"/std/option", dir} {
 		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
 	}
-	let root = []string{"/std", "/std", "/ws", "/ws", "/std2"}[k]
 	for w in [](string, string){("/std/ergo.mod", "module github.com/cevr/ergo/std\n"), ("/std/builtin.ergo", ""), ("/std/prelude.ergo", ""), ("/std/option/option.ergo", "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"), (root + "/ergo.mod", if root == "/ws" { "module example.com/ws\n" } else { "module github.com/cevr/ergo/std\n" }), (dir + "/a.ergo", "import go strconv\n\nfunc A() string { strconv.Itoa(1) }\n")} {
 		let (path, text) = w
 		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
@@ -2065,7 +2076,7 @@ law OnlyStdImportsGo(n uint8) {
 		}
 	}
 	let refused = slices.Filter(r.Diagnostics, func(d Finding) bool { d.Code == "S109" && d.Line == 1 && d.Column == 11 })
-	refused.Len() == (if k < 2 { 0 } else { 1 })
+	refused.Len() == (if isStds { 0 } else { 1 })
 }
 
 // StdsRootIsCheckedAsStageZeroChecksIt: std's root (builtin.ergo and
