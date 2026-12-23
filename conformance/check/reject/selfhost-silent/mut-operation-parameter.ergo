@@ -9,8 +9,8 @@ func own(c mut Counter) int {
 	c.Count() // want S108
 }
 
-func imported(m mut fs.Mapped) string {
-	m.Text() // want S108
+func imported(m mut fs.Mapped) int {
+	m.Size() // want S108
 }
 
 // unused is accepted: only the call through the parameter is refused.

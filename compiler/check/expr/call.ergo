@@ -1732,11 +1732,16 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 // operationThroughPointer is whether the selector fun calls the operation
 // name of an operation type through a pointer to it (a mut parameter), and
 // reports it, S108 at the selector: an operation type's value is already a
-// reference (types.md, Operation types 5; stage 0's selector, expr.go). The
-// parameter itself is accepted, and a mut T of a type parameter T never
-// comes here: roleOf reads its bound first.
+// reference (types.md, Borrows 5; stage 0's selector, expr.go). The
+// parameter itself is accepted, a mut T of a type parameter T never comes
+// here (roleOf reads its bound first), and an import's unexported
+// operation is diag's S104 alone, as in stage 0.
 func operationThroughPointer(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax.Node], xt dense.ID[store.TKey], name string) bool {
-	if store.KindOfType(*s, infer.Unmarked(*s, xt)) != store.KPointer || !isSome(roleMember(s, k, infer.ReceiverBase(*s, xt), name, false)) {
+	let base = infer.ReceiverBase(*s, xt)
+	if store.KindOfType(*s, infer.Unmarked(*s, xt)) != store.KPointer || !isSome(roleMember(s, k, base, name, false)) {
+		return false
+	}
+	if ownerOf(*s, k, base) >= 0 && !isExportedName(name) {
 		return false
 	}
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: fun, Code: "S108", Message: "an operation type is already a reference; call it on the value"})
@@ -1746,9 +1751,10 @@ func operationThroughPointer(s mut store.Store, k Pkg, t mut Typer, fun dense.ID
 // AnOperationIsCalledOnTheValueNotAPointer: an operation called on a mut
 // parameter of an operation type, the package's or an import's, generic or
 // not, is S108 at the selector; called on a read parameter it is clean, as
-// is a function on a record's mut parameter.
+// is a function on a record's mut parameter. An import's unexported
+// operation is not this rule's (diag refuses it, S104).
 law AnOperationIsCalledOnTheValueNotAPointer(form uint8, mutable bool) {
-	let rows = [](string, string, bool){("Loc", "Put", true), ("op.Cap", "Put", true), ("Box[int]", "Get", true), ("op.Store[int]", "Get", true), ("Rec", "Bump", false)}
+	let rows = [](string, string, bool){("Loc", "Put", true), ("op.Cap", "Put", true), ("Box[int]", "Get", true), ("op.Store[int]", "Get", true), ("Rec", "Bump", false), ("op.Hush", "hush", false)}
 	let (typ, name, isOp) = rows[int(form)%rows.Len()]
 	let src = "import op\n\ntype Loc {\n\tPut(v int) int,\n}\n\ntype Box[T comparable] {\n\tGet(v T) T,\n}\n\ntype Rec { n int }\n\nfunc Bump(r mut Rec, v int) int { r.n + v }\n\nfunc keep(c op.Cap) {}\n\nfunc f(x \(if mutable || !isOp { "mut " } else { "" })\(typ)) {\n\tlet _ = x.\(name)(1)\n}\n"
 	let (_, _, diags) = methodsReceiversOf(src)
