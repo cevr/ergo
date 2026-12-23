@@ -10,8 +10,8 @@ import (
 
 // TestCheckSessionAgreesWithAFreshCheck: a check session asked for the
 // module's packages in any order gives each package exactly the
-// diagnostics a fresh check gives it. The fixture is hosts/opentui's
-// shape: the module's binding declares a Go type, a library package takes
+// diagnostics a fresh check gives it. The fixture is a
+// host module's shape: the module's binding declares a Go type, a library package takes
 // a go.Ref of it, and two command packages each import the binding and
 // pass their own go.Ref of that Go type to the library. The checker must
 // see one identity for the Go type across the session's loaders, as it
