@@ -11,7 +11,7 @@ import option
 func Stage(h Here, stage string, k int) bool {
 	let changes = Changes()
 	let new = changes[k-1].New
-	let was = if k == 1 { option.Option[Sources](option.None) } else { option.Some[Sources]{Value: changes[k-2].New} }
+	let was = previous(changes, k)
 	let text = if k == 1 { "" } else { "4" }
 	if stage == "none" {
 		return new.Counter != ""
@@ -56,4 +56,12 @@ func Stage(h Here, stage string, k int) bool {
 	}
 	let (told, _) = turned(turn, text, "")
 	told != option.None
+}
+
+// previous is the source the k-th change is made over, none for the first.
+func previous(changes []Change, k int) option.Option[Sources] {
+	if k == 1 {
+		return option.None
+	}
+	option.Some[Sources]{Value: changes[k-2].New}
 }

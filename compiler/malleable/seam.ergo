@@ -78,14 +78,16 @@ import m/seam
 import os
 import strings
 
-func main() needs io.Console | os.Ambient {
+func main() needs os.Ambient {
 	let args = os.NewHost().Args()
-	let mut out = seam.Turn(args[0], "")
-	io.Stdout.Println(out)
-	for signal in args[1:args.Len()] {
-		let (text, _) = strings.CutOrAll(out, "\n")
-		out = seam.Turn(text, signal)
+	with context { io.Stdout: io.NewHost() } {
+		let mut out = seam.Turn(args[0], "")
 		io.Stdout.Println(out)
+		for signal in args[1:args.Len()] {
+			let (text, _) = strings.CutOrAll(out, "\n")
+			out = seam.Turn(text, signal)
+			io.Stdout.Println(out)
+		}
 	}
 }
 `

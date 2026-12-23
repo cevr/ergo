@@ -12,7 +12,7 @@ type Signal = Tick{} | Pause{}
 // Unread is a text no Write made.
 type Unread {}
 
-let Start = State(Counting{N: 0})
+let Start State = Counting{N: 0}
 
 // Step counts a tick by two while counting; Pause holds the count and
 // lets it go on.
@@ -61,11 +61,11 @@ func Write(s State) string {
 func Read(text string) State fails Unread {
 	let words = strings.Fields(text)
 	if words.Len() != 2 {
-		return Unread{}
+		return Unread
 	}
 	let n = strconv.Atoi(words[1]) catch {
 	case strconv.Malformed | strconv.OutOfRange:
-		return Unread{}
+		return Unread
 	}
 	match words[0] {
 	case "counting":
@@ -73,7 +73,7 @@ func Read(text string) State fails Unread {
 	case "paused":
 		Paused{N: n}
 	case _:
-		return Unread{}
+		return Unread
 	}
 }
 

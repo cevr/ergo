@@ -48,8 +48,12 @@ func turned(code mir.Program, text string, signal string) (option.Option[Told], 
 
 func current(w World) Revision { w.Revisions[w.Revisions.Len()-1] }
 
-// Live is the live state as the current revision last said it.
+// Live is the live state as the current revision last said it, empty before
+// the first.
 func Live(w World) Told {
+	if w.Revisions.Len() == 0 {
+		return Told{Text: "", Count: ""}
+	}
 	let said = current(w).Said
 	said[said.Len()-1]
 }
@@ -57,6 +61,9 @@ func Live(w World) Told {
 // Send is one signal to the current revision; a turn that fails leaves the
 // state as it was.
 func Send(w mut World, signal string) {
+	if w.Revisions.Len() == 0 {
+		return
+	}
 	let r = current(*w)
 	let (told, steps) = turned(r.Turn, Live(*w).Text, signal)
 	let now = match told {
@@ -170,7 +177,7 @@ type Roads {
 	// of that state and after each signal what the interpreter said.
 	law RoadsAgree() {
 		let w = scripted()
-		let mut before = option.Option[Sources](option.None)
+		let mut before option.Option[Sources] = option.None
 		let mut text = ""
 		for r in w.Revisions {
 			let handed = Roads.Successor(before, r.New, text, r.Sent) catch {
@@ -243,13 +250,13 @@ func judgedOnce(known mut Map[string, Judgement], w mut World, new Sources) Answ
 		""
 	}
 	let key = was + "\n===\n" + new.Counter + "\n===\n" + new.Migrate
-	let j = match known.Get(key) {
+	let j = match (*known).Get(key) {
 	case option.Some as v:
 		v.Value
 	case option.None:
 		Roads.Judge(running(*w), new)
 	}
-	known[key] = j
+	(*known)[key] = j
 	Take(w, new, j)
 }
 

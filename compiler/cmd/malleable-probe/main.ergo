@@ -45,7 +45,7 @@ func transcript() needs io.Stdout | malleable.Roads {
 	io.Stdout.Println("rollback to revision 2\n  " + say(malleable.Rollback(&w, 2)))
 	send(&w, []string{"tick"})
 	io.Stdout.Println("\nthe native road")
-	let mut before = option.Option[malleable.Sources](option.None)
+	let mut before option.Option[malleable.Sources] = option.None
 	let mut text = ""
 	for r in w.Revisions {
 		let h = malleable.Roads.Successor(before, r.New, text, r.Sent) catch {
@@ -65,14 +65,14 @@ func transcript() needs io.Stdout | malleable.Roads {
 	io.Stdout.Println("\n" + malleable.Keep(w))
 }
 
-func main() fails os.Exit needs io.Console | os.Ambient {
+func main() fails os.Exit needs os.Ambient {
 	let args = os.NewHost().Args()
 	if args.Len() != 2 && args.Len() != 4 {
 		return os.Exit{Code: 2, Message: "usage: malleable-probe STD DIR [STAGE K]"}
 	}
 	let here = malleable.Here{Std: fs.NewHost(), At: args[0], Dir: args[1], Writes: fs.NewHost(), Runner: exec.NewHost()}
 	if args.Len() == 2 {
-		with context { malleable.Roads: here } { transcript() }
+		with context { io.Stdout: io.NewHost(), malleable.Roads: here } { transcript() }
 		return
 	}
 	let k = if args[3] == "1" { 1 } else if args[3] == "2" { 2 } else { 3 }

@@ -35,7 +35,7 @@ func Write(s State) string { strconv.Itoa(s.N) }
 func Read(text string) State fails Unread {
 	let n = strconv.Atoi(text) catch {
 	case strconv.Malformed | strconv.OutOfRange:
-		return Unread{}
+		return Unread
 	}
 	State{N: n}
 }
