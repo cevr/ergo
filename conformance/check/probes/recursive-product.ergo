@@ -1,2 +1,2 @@
-type Node { Next Node } // want S108
+type Node { Next Node }   // want S108
 func main() needs Console { Console.Println("\(Node{})") } // want S108 S109
