@@ -1,0 +1,345 @@
+import api
+import flag
+import io
+import option
+import prompt
+import rpc
+import slices
+import strings
+import term
+import depot/probe
+import depot/probe/probeapi
+
+// Request is one call of probe.Probe: the hub's Request.
+type Request = probeapi.Request
+
+// Output is what Run prints: std api's Output (Out to standard output,
+// Err to standard error, and the exit status).
+type Output = api.Output
+
+// Line is a command line read: its call, and the global flags --json (the
+// answer or the failure as JSON) and --yes (every question answered yes).
+type Line { Request Request, JSON bool, Yes bool }
+
+// Commands are the commands of probe.Probe under the policy p, one per
+// operation, in its order.
+func Commands(p Policy) []flag.Command[Line] { commandsAfter(p, api.Front{JSON: option.None, Yes: option.None, Rest: []string{}}) }
+
+func commandsAfter(p Policy, g api.Front) []flag.Command[Line] {
+	[]flag.Command[Line]{commandLook(p, g)}
+}
+
+func globalJSON(p Policy) flag.BoolFlag { flag.Bool("json", false, "print the answer or the failure as JSON").WithShort(p.JSONShort) }
+
+func globalYes(p Policy) flag.BoolFlag { flag.Bool("yes", false, "answer every question yes").WithShort(p.YesShort) }
+
+func commandLook(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = g.JSON.GetOr(false)
+	let yes = globalYes(p)
+	let a0 = flag.Arg("path", "path (string)")
+	let f2 = flag.Bool("deep", false, "Deep looks at every file.").WithShort(p.Flags.Look.Deep)
+	let d3 = match p.Flags.Look.JSON.Default {
+	case option.Some[string] as d:
+		flag.String("json", d.Value, "how.JSON (string)")
+	case option.None:
+		flag.RequiredString("json", "how.JSON (string)")
+	}
+	let f3 = d3.WithShort(p.Flags.Look.JSON.Short)
+	let usage = probeapi.Doc(probeapi.LookOp)
+	flag.Command[Line]{Name: "look", Usage: usage, Set: flag.Set{Name: "look", Usage: usage, Flags: []flag.Flag{f2, f3, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		let t1 = a0.Text(v)
+		Line{Request: probeapi.LookRequest{Path: t1, How: probe.How{Deep: f2.Get(v), JSON: f3.Get(v)}}, JSON: asJSON, Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
+}
+
+// Parse reads args as a command line of probe.Probe under the policy p,
+// whose one operation is the program itself: its flags and arguments, with
+// no command name.
+func Parse(args []string, p Policy) Line fails flag.Failure {
+	let g = try api.FrontOf(args, globalJSON(p), globalYes(p), true)
+	let c = commandLook(p, g)
+	let v = try flag.Parse(flag.Set{..c.Set, Name: p.Name}, g.Rest)
+	try c.Build(v)
+}
+
+// Print is a command line that Parse reads as r again: the command,
+// each flag as -name=value, then "--" and the positional arguments.
+func Print(r Request) []string {
+	match r {
+	case probeapi.LookRequest as x:
+		printLook(x)
+	}
+}
+
+func printLook(x probeapi.LookRequest) []string {
+	let mut out = []string{}
+	out = out.Append("-deep=\(x.How.Deep)")
+	out = out.Append("-json=\(x.How.JSON)")
+	out = out.Append("--")
+	out = out.Append("\(x.Path)")
+	out
+}
+
+// RoundTrips reports whether Parse under p reads what Print writes of r as r.
+func RoundTrips(r Request, p Policy) bool {
+	let back = Parse(Print(r), p) catch {
+	case flag.Failure:
+		return false
+	}
+	back == Line{Request: r, JSON: false, Yes: false}
+}
+
+// ArgsRoundTrip: under every sound declaration of the flags, Parse reads
+// what Print writes as the same Request.
+law ArgsRoundTrip(r Request, f Flags, j option.Option[flag.ShortName], y option.Option[flag.ShortName]) {
+	let d = Defaults()
+	let p = Policy{..d, Flags: f, JSONShort: j, YesShort: y}
+	!Sound(p) || RoundTrips(r, p)
+}
+
+// Flags is what a binary declares of the flags of each command: a short
+// name, and for a flag that must be given the value it has when it is left
+// out.
+type Flags { Look LookFlags }
+
+// LookFlags declares the flags of Look.
+type LookFlags { Deep option.Option[flag.ShortName], JSON api.Flag[string] }
+
+func flagsLook() LookFlags { LookFlags{Deep: option.None, JSON: api.Required[string]()} }
+
+// Policy is what a binary decides of its command line. Name is the program
+// its help names. Code is the exit status of a typed failure (default 1)
+// and FailureText its text on standard error; Text is the text of a value.
+// UsageCode is the exit status of a usage error (default 2) and UsageText
+// its text; NeedsYesCode the status of a question nobody can answer
+// (default 2). A text that is None is the default: a basic value as its
+// text, any other as its JSON; a failure as its tag and its JSON;
+// flag.Describe. --json asks neither Text nor FailureText. Confirm is the
+// question a call asks before it runs (default None: none; --yes answers
+// it). JSONShort and YesShort are the short names of --json and --yes, and
+// Flags declares the commands' own flags.
+type Policy { Name string, Code func(f probeapi.Failure) int, Text func(r probeapi.Reply) option.Option[string], FailureText func(f probeapi.Failure) option.Option[string], UsageCode int, UsageText func(f flag.Failure) option.Option[string], NeedsYesCode int, Confirm func(r Request) option.Option[string], JSONShort option.Option[flag.ShortName], YesShort option.Option[flag.ShortName], Flags Flags }
+
+// Defaults is the Policy of a binary that decides nothing.
+func Defaults() Policy {
+	Policy{Name: "probe", Code: func(f probeapi.Failure) int { 1 }, Text: func(r probeapi.Reply) option.Option[string] { option.None }, FailureText: func(f probeapi.Failure) option.Option[string] { option.None }, UsageCode: 2, UsageText: func(f flag.Failure) option.Option[string] { option.None }, NeedsYesCode: 2, Confirm: func(r Request) option.Option[string] { option.None }, JSONShort: option.None, YesShort: option.None, Flags: Flags{Look: flagsLook()}}
+}
+
+// Fault is what makes the policy p unsound, one short name for two flags of
+// a command, as a sentence that names the letter and both flags; or None.
+func Fault(p Policy) option.Option[string] { api.Unsound[Line](Commands(p), []flag.Flag{globalJSON(p), globalYes(p)}) }
+
+// Sound reports whether p gives each short name to one flag of a command. A
+// binary states it as a law of its policy; Run refuses an unsound one
+// before it reads an argument.
+func Sound(p Policy) bool { Fault(p) == option.None }
+
+// Show is what Run prints of the outcome o under the policy p: the value
+// (p's Text when it has one and there is no --json; else its text when it
+// is a basic value, else its JSON; its JSON with --json), or a typed
+// failure (p's FailureText when it has one and there is no --json) with
+// p's Code.
+func Show(o probeapi.Outcome, asJSON bool, p Policy) Output {
+	match o {
+	case probeapi.Done as done:
+		if !asJSON {
+			match p.Text(done.Reply) {
+			case option.Some[string] as s:
+				return Output{Out: api.OutLine(s.Value), Err: "", Code: 0}
+			case option.None:
+			}
+		}
+		match done.Reply {
+		case probeapi.LookReply as reply:
+			showLook(reply.Value, asJSON)
+		}
+	case probeapi.Rejected as rejected:
+		let status = p.Code(rejected.Failure)
+		match rejected.Failure {
+		case probeapi.NoFailure:
+			Output{Out: "", Err: "the hub answered NoFailure, which no operation fails\n", Code: status}
+		}
+	}
+}
+
+func showLook(v int, asJSON bool) Output {
+	api.Answer(asJSON, "\(v)", rpc.Encode(v))
+}
+
+// Read is the outcome of r that the Output of Run with --json and its
+// default status policy says: its value's JSON on standard output with
+// status 0, or an admitted failure's tagged JSON with status 1. Invalid
+// or missing replies fail Transport, outside the operation's own row.
+func Read(r Request, out Output) probeapi.Outcome fails rpc.Transport {
+	if out.Code != 0 && out.Code != 1 {
+		return rpc.Transport{Reason: "the command line answered status \(out.Code): " + out.Err}
+	}
+	let text = strings.TrimSuffix(out.Out, "\n")
+	let done = out.Code == 0
+	match r {
+	case probeapi.LookRequest:
+		try readLook(text, done)
+	}
+}
+
+func readLook(text string, done bool) probeapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[int]("value", text)
+		return probeapi.Done{Reply: probeapi.LookReply{Value: v}}
+	}
+	return rpc.Transport{Reason: "the command line answered Look with an undeclared failure: " + text}
+}
+
+type front = asked{Line Line} | ended{O Output}
+
+func frontOf(args []string, p Policy) front {
+	match Fault(p) {
+	case option.Some[string] as s:
+		return ended{O: api.RefusedUnsound(s.Value)}
+	case option.None:
+	}
+	let line = Parse(args, p) catch {
+	case err:
+		return ended{O: api.RefusedAs(err, p.UsageText, p.UsageCode)}
+	}
+	asked{Line: line}
+}
+
+func runOver[R](args []string, p Policy, answer func(r Request) probeapi.Outcome needs R) Output needs R {
+	match frontOf(args, p) {
+	case ended as e:
+		e.O
+	case asked as a:
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
+			case option.Some[string] as q:
+				return api.NeedsYesAs(q.Value, p.NeedsYesCode)
+			case option.None:
+			}
+		}
+		Show(answer(a.Line.Request), a.Line.JSON, p)
+	}
+}
+
+// Run reads args as a command line (Parse), answers the call
+// through the hub's Call on the probe.Probe the caller binds, and is what to
+// print under the policy p: the value, a typed failure with p's Code, the
+// help (status 0) or a usage error (p's UsageCode). It asks nothing: a call p
+// asks a question of needs --yes (p's NeedsYesCode without it).
+func Run(args []string, p Policy) Output needs probe.Probe {
+	runOver(args, p, probeapi.Call)
+}
+
+// RunOnTerminal is Run that asks p's question on the terminal (std
+// prompt) when there is no --yes: a yes runs the call, a no or a cancel
+// ends with status 1, and standard input that is not a terminal ends as
+// Run does.
+func RunOnTerminal(args []string, p Policy) Output needs probe.Probe | term.Terminal | io.Stderr {
+	match frontOf(args, p) {
+	case ended as e:
+		e.O
+	case asked as a:
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
+			case option.Some[string] as q:
+				let yes = prompt.Confirm(q.Value, false) catch {
+				case prompt.NotInteractive:
+					return api.NeedsYesAs(q.Value, p.NeedsYesCode)
+				case prompt.Cancelled:
+					return api.Declined(q.Value)
+				case io.ReadFailed:
+					return Output{Out: "", Err: q.Value + ": the answer could not be read\n", Code: 2}
+				}
+				if !yes {
+					return api.Declined(q.Value)
+				}
+			case option.None:
+			}
+		}
+		Show(probeapi.Call(a.Line.Request), a.Line.JSON, p)
+	}
+}
+
+// Completion is the script that completes probe's commands in shell.
+func Completion(shell api.Shell) string {
+	api.Completion("probe", shell, []api.Entry{api.Entry{Name: probeapi.Name(probeapi.LookOp), Doc: probeapi.Doc(probeapi.LookOp)}})
+}
+
+// Wire is the command line as a transport of the hub's calls.
+type Wire {} implements api.Transport[Request, probeapi.Outcome, rpc.Transport]
+
+// Carry prints c with --json, runs it against answer using the default
+// status policy, and reads back the reply. Delivery can fail separately
+// from answer's outcome.
+func Carry(w Wire, c Request, answer own func(c Request) probeapi.Outcome) probeapi.Outcome fails rpc.Transport {
+	try Read(c, runOver(slices.Concat([]string{"--json"}, Print(c)), Defaults(), answer))
+}
+
+// Agrees: the command line carries every call and every outcome the
+// call can have unchanged.
+law Agrees(r Request, g probeapi.Given) { api.Agrees[Request, probeapi.Outcome, rpc.Transport](Wire, r, probeapi.OutcomeOf(r, g)) }
+
+// CodeIsThePolicy: a call's status is 0 for a value and the policy's
+// Code for a typed failure.
+law CodeIsThePolicy(r Request, g probeapi.Given, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Defaults()
+	let p = Policy{..d, Code: func(f probeapi.Failure) int { status }}
+	let o = probeapi.OutcomeOf(r, g)
+	let out = runOver(Print(r), p, func(c Request) probeapi.Outcome { o })
+	match o {
+	case probeapi.Done:
+		out.Code == 0
+	case probeapi.Rejected:
+		out.Code == status
+	}
+}
+
+// TextIsThePolicy: without --json a value prints as the policy's Text;
+// with --json every outcome prints as the wire's JSON, whatever Text says.
+law TextIsThePolicy(r Request, g probeapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, Text: func(reply probeapi.Reply) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = probeapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case probeapi.Done:
+		same && Show(o, false, p).Out == api.OutLine(t)
+	case probeapi.Rejected:
+		same && Show(o, false, p) == Show(o, false, d)
+	}
+}
+
+// FailureTextIsThePolicy: without --json a typed failure prints as the
+// policy's FailureText, a line on standard error; with --json every outcome
+// prints as the wire's JSON, whatever FailureText says.
+law FailureTextIsThePolicy(r Request, g probeapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, FailureText: func(f probeapi.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = probeapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case probeapi.Done:
+		same && Show(o, false, p) == Show(o, false, d)
+	case probeapi.Rejected:
+		same && Show(o, false, p) == Output{Out: "", Err: api.OutLine(t), Code: 1}
+	}
+}
+
+// UsageStatusAndTextAreThePolicy: a usage error ends with the policy's
+// UsageCode and prints its UsageText, or flag.Describe's text when it has
+// none, on standard error; the help keeps status 0.
+law UsageStatusAndTextAreThePolicy(r Request, g probeapi.Given, t string, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Policy{..Defaults(), UsageCode: status}
+	let p = Policy{..d, UsageText: func(f flag.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let answer = func(c Request) probeapi.Outcome { probeapi.OutcomeOf(r, g) }
+	let bad = []string{"--no such flag"}
+	let _ = Parse(bad, d) catch {
+	case err:
+		let help = runOver([]string{"--help"}, p, answer)
+		return runOver(bad, p, answer) == Output{Out: "", Err: api.OutLine(t), Code: status} && runOver(bad, d, answer) == Output{Out: "", Err: flag.Describe(err) + "\n", Code: status} && help.Code == 0 && help.Err == ""
+	}
+	false
+}

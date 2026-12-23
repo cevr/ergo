@@ -40,7 +40,7 @@ type DurationFlag { name string, def duration, usage string, alias string }
 type ChoiceFlag { name string, def string, choices []string, usage string, alias string }
 
 // Flag is any flag handle.
-type Flag = StringFlag | IntFlag | BoolFlag | ChoiceFlag | DurationFlag | OptionalStringFlag | OptionalIntFlag | RepeatedStringFlag | RepeatedIntFlag | RepeatedBoolFlag | RepeatedDurationFlag | RepeatedChoiceFlag
+type Flag = StringFlag | IntFlag | BoolFlag | ChoiceFlag | DurationFlag | OptionalStringFlag | OptionalIntFlag | OptionalChoiceFlag | RepeatedStringFlag | RepeatedIntFlag | RepeatedBoolFlag | RepeatedDurationFlag | RepeatedChoiceFlag
 
 // HelpNamesEveryFlag: the help has a line for each flag of the set.
 law HelpNamesEveryFlag(names []string) {
@@ -270,6 +270,8 @@ func spellings(f Flag) (string, string) {
 		(s.base.name, s.base.alias)
 	case OptionalIntFlag as n:
 		(n.base.name, n.base.alias)
+	case OptionalChoiceFlag as c:
+		(c.base.name, c.base.alias)
 	case RepeatedStringFlag as s:
 		(s.base.name, s.base.alias)
 	case RepeatedIntFlag as n:
@@ -422,7 +424,7 @@ func Render(v Values) []string {
 			out = out.Append("-" + c.name + "=" + c.Get(v))
 		case DurationFlag as d:
 			out = out.Append("-" + d.name + "=" + time.DurationText(d.Get(v)))
-		case OptionalStringFlag, OptionalIntFlag, RepeatedStringFlag, RepeatedIntFlag, RepeatedBoolFlag, RepeatedDurationFlag, RepeatedChoiceFlag:
+		case OptionalStringFlag, OptionalIntFlag, OptionalChoiceFlag, RepeatedStringFlag, RepeatedIntFlag, RepeatedBoolFlag, RepeatedDurationFlag, RepeatedChoiceFlag:
 			for x in stored(f, v) {
 				out = out.Append("-" + nameOf(f) + "=" + shownValue(x))
 			}
@@ -545,7 +547,7 @@ func sameValue(f Flag, a Values, b Values) bool {
 		c.Get(a) == c.Get(b)
 	case DurationFlag as d:
 		d.Get(a) == d.Get(b)
-	case OptionalStringFlag, OptionalIntFlag, RepeatedStringFlag, RepeatedIntFlag, RepeatedBoolFlag, RepeatedDurationFlag, RepeatedChoiceFlag:
+	case OptionalStringFlag, OptionalIntFlag, OptionalChoiceFlag, RepeatedStringFlag, RepeatedIntFlag, RepeatedBoolFlag, RepeatedDurationFlag, RepeatedChoiceFlag:
 		sameStored(f, a, b)
 	}
 }
@@ -588,6 +590,8 @@ func nameOf(f Flag) string {
 		s.base.name
 	case OptionalIntFlag as n:
 		n.base.name
+	case OptionalChoiceFlag as c:
+		c.base.name
 	case RepeatedStringFlag as s:
 		s.base.name
 	case RepeatedIntFlag as n:
@@ -663,6 +667,13 @@ func sameHandle(a Flag, b Flag) bool {
 		match b {
 		case OptionalIntFlag as y:
 			x.base == y.base
+		case _:
+			false
+		}
+	case OptionalChoiceFlag as x:
+		match b {
+		case OptionalChoiceFlag as y:
+			sameChoice(x.base, y.base)
 		case _:
 			false
 		}

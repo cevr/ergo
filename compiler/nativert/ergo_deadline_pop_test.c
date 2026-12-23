@@ -95,7 +95,8 @@ static void pop_world_drop(PopCase *c) {
     ergo_handle_drop(c->q);
 }
 
-/* The taker: PopBefore(q, dl) once, its answer kept in the case. */
+/* The taker: PopBefore(q, dl) once, its answer kept in the case; a
+   stopped one unwinds in the pop, so the case keeps its -5 and -5. */
 static int64_t pop_taker(void *clo, const void *arg, void *out) {
     (void)arg;
     PopCase *c = ((PopClo *)clo)->c;
@@ -214,7 +215,7 @@ static int64_t wake_case(int64_t a, int64_t b, int64_t s3, int64_t armed) {
     if (fires) {
         ok = c.status == 2 && c.value == 0 && len == 1 && ergo_deadline_armed(c.dl) == 0;
     } else if (stopped) {
-        ok = c.status == 1 && c.value == 0 && len == 1;
+        ok = c.status == -5 && c.value == -5 && len == 1;
     } else {
         ok = c.status == 0 && c.value == 7 && len == 0;
     }
@@ -288,7 +289,7 @@ static int64_t race_round(int64_t kind) {
         ok = (c.status == 1 && c.value == 0) || expired;
     } else {
         int64_t in = ergo_queue_offer(c.q, &(int64_t){ 7 });
-        ok = ((c.status == 1 && c.value == 0) || expired) && in == 0 && ergo_queue_len(c.q) == 1;
+        ok = ((c.status == -5 && c.value == -5) || expired) && in == 0 && ergo_queue_len(c.q) == 1;
     }
     ergo_handle_drop(c.taker);
     pop_world_drop(&c);

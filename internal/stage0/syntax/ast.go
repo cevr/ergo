@@ -284,6 +284,9 @@ func (d *TypeDecl) End() Pos {
 	if d.Where != nil {
 		return d.Where.End()
 	}
+	if d.Spec == nil {
+		return d.Name.End() // extern c LIB type NAME has no body
+	}
 	return d.Spec.End()
 }
 func (d *FuncDecl) Pos() Pos {

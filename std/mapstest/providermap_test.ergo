@@ -1,0 +1,146 @@
+// Package mapstest holds the properties of a Map with a provider
+// (docs/spec/types.md, Maps 3, 5 and 6), over the prelude's hashTable.
+// Package maps cannot: its own Hash takes the name a provider's Hash needs.
+// A seeded run of puts, deletes, takes and reads is held to a reference
+// model: a list of entries, searched one by one, each with the spelling it
+// was first put with. The two providers have one equality, keys equal when
+// k / 4 is, and store their keys the two ways hashTable has.
+
+import maps
+import option
+
+// providerMapTable finds its keys in the open-addressing table:
+// the keys hash into 16 sums, so they share probe runs, and a sum of 8 or
+// more has another home once the table grows from 8 slots.
+type providerMapTable {} implements Hashing[int]
+
+func Hash(_ providerMapTable, k int) uint64 { uint64(((k/4)%16 + 16) % 16) }
+
+func Equal(_ providerMapTable, a int, b int) bool { a/4 == b/4 }
+
+func NormalForm(_ providerMapTable) bool { false }
+
+func NormalKey(_ providerMapTable, k int) int { k }
+
+// providerMapNormal finds its keys by the normal form k / 4 * 4, in
+// Go's own map (types.md, Maps 6).
+type providerMapNormal {} implements Hashing[int]
+
+func Hash(_ providerMapNormal, k int) uint64 { hash(k / 4) }
+
+func Equal(_ providerMapNormal, a int, b int) bool { a/4 == b/4 }
+
+func NormalForm(_ providerMapNormal) bool { true }
+
+func NormalKey(_ providerMapNormal, k int) int { k / 4 * 4 }
+
+// providerMapEntry is one entry of the model: a key as first put, its value.
+type providerMapEntry { key int, val int }
+
+// providerMapFind is the index of the entry whose key is equal to k, or -1.
+func providerMapFind(model []providerMapEntry, k int) int {
+	for i, e in model {
+		if e.key/4 == k/4 {
+			return i
+		}
+	}
+	-1
+}
+
+// providerMapRespelled is another key equal to k, for k at least 0.
+func providerMapRespelled(k int) int { k/4*4 + (k+1)%4 }
+
+// providerMapWithout is model without its entry i.
+func providerMapWithout(model []providerMapEntry, i int) []providerMapEntry {
+	let mut out = []providerMapEntry{}
+	for j, e in model {
+		if j != i {
+			out = out.Append(e)
+		}
+	}
+	out
+}
+
+// providerMapValue is the value of the entry i, or None at -1.
+func providerMapValue(model []providerMapEntry, i int) option.Option[int] {
+	if i < 0 { option.None } else { option.Some[int]{model[i].val} }
+}
+
+// providerMapStores reports that m holds exactly the model's entries, each
+// under the spelling it was first put with, and finds each by another.
+func providerMapStores[H Hashing[int]](m Map[int, int, H], model []providerMapEntry) bool {
+	let mut seen = 0
+	for k, v in m {
+		let i = providerMapFind(model, k)
+		if i < 0 || model[i].key != k || model[i].val != v {
+			return false
+		}
+		seen = seen + 1
+	}
+	for e in model {
+		if m.Get(providerMapRespelled(e.key)) != (option.Some[int]{e.val}) {
+			return false
+		}
+	}
+	seen == model.Len() && m.Len() == model.Len()
+}
+
+// providerMapAgrees runs 80 operations drawn from seed on empty and on the
+// model, and reports that every answer, the entries after each operation,
+// and == at the end agree. Half the operations put, so the table grows
+// past 8 and 16 slots with deletes between the puts.
+func providerMapAgrees[H Hashing[int]](empty Map[int, int, H], seed uint64, equal func(a Map[int, int, H], b Map[int, int, H]) bool) bool {
+	let mut m = empty
+	let mut model = []providerMapEntry{}
+	let mut x = seed
+	for op in 0..80 {
+		x = x*6364136223846793005 + 1442695040888963407
+		let k = int((x >> 33) % 160)
+		let i = providerMapFind(model, k)
+		match int((x >> 45) % 6) {
+		case 0 | 1 | 2:
+			m[k] = op
+			if i < 0 {
+				model = model.Append(providerMapEntry{key: k, val: op})
+			} else {
+				model[i].val = op
+			}
+		case 3:
+			m = m.Delete(k)
+			model = providerMapWithout(model, i)
+		case 4:
+			if m.Get(k) != providerMapValue(model, i) {
+				return false
+			}
+		case _:
+			let (got, rest) = m.Take(k)
+			if got != providerMapValue(model, i) {
+				return false
+			}
+			m = rest
+			model = providerMapWithout(model, i)
+		}
+		if !providerMapStores(m, model) {
+			return false
+		}
+	}
+	// The same entries put again under another spelling are an equal Map,
+	// and one more key, or another value at one key, makes it unequal.
+	let mut same = empty
+	for e in model {
+		same[providerMapRespelled(e.key)] = e.val
+	}
+	let i = providerMapFind(model, 7)
+	let mut other = same
+	other[7] = if i < 0 { 0 } else { model[i].val + 1 }
+	equal(m, same) && !equal(m, other)
+}
+
+// TableMapAgreesWithModel: a Map whose provider has no normal form agrees
+// with the model while its table collides, grows and closes the slots a
+// Delete frees.
+law TableMapAgreesWithModel(seed uint64) { providerMapAgrees(maps.Using[int, int, providerMapTable](providerMapTable), seed, func(a Map[int, int, providerMapTable], b Map[int, int, providerMapTable]) bool { a == b }) }
+
+// NormalMapAgreesWithModel: a Map whose provider has a normal form agrees
+// with the same model.
+law NormalMapAgreesWithModel(seed uint64) { providerMapAgrees(maps.Using[int, int, providerMapNormal](providerMapNormal), seed, func(a Map[int, int, providerMapNormal], b Map[int, int, providerMapNormal]) bool { a == b }) }

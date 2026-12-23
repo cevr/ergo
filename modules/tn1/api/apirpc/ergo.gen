@@ -1,0 +1,5 @@
+kind rpc
+generator ergo gen rpc
+subject ergo.dev/tn1/api.Api
+contract sha256:e1f046c0498abdb6dd9149ede114b3e1d2948fe7ba042687d5971838dedce574
+digest sha256:02761aa52f5b89f5d7b6cf4df8434040e2720bec585b2de923e99804c23b06b5

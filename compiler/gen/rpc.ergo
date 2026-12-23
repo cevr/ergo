@@ -288,9 +288,6 @@ func rpcCheckNames(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uin
 		let pEn = pSt + int(ot.ParamLen[oi])
 		for pi in pSt..pEn {
 			let pn = ft.Name[pi]
-			if isRPCReservedParam(pn) {
-				return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is one the generated code uses; rename it"}
-			}
 			for impN in impNames {
 				if pn == impN {
 					return GenError{Reason: opName + "." + on + ": the parameter name " + pn + " is the package " + impN + " the generated code imports; rename it"}
@@ -613,8 +610,17 @@ func GenerateRPC(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 			for fi in fSt..fEn {
 				fs = fs.Append(try rpcExpr(tp, ft, pkgPath, ot.FailTypeIDs[fi], &impPaths, &impNames))
 			}
+			// The bodies' own names, each clear of this operation's parameters.
+			let clientVar = hubFreshName("client", impNames, ot, ft, oi, oi+1)
+			let callVar = hubFreshName("p", impNames, ot, ft, oi, oi+1)
+			let textVar = hubFreshName("text", impNames, ot, ft, oi, oi+1)
+			let failedVar = hubFreshName("f", impNames, ot, ft, oi, oi+1)
+			let errVar = hubFreshName("e", impNames, ot, ft, oi, oi+1)
+			let unrepVar = hubFreshName("u", impNames, ot, ft, oi, oi+1)
+			let valueVar = hubFreshName("v", impNames, ot, ft, oi, oi+1)
+			let lostVar = hubFreshName("t", impNames, ot, ft, oi, oi+1)
 			let buildHead = func(fnName string, failList []string) string {
-				let mut hs = "func " + fnName + "(client Client"
+				let mut hs = "func " + fnName + "(" + clientVar + " Client"
 				if params.Len() > 0 {
 					hs = hs + ", " + strings.Join(params, ", ")
 				}
@@ -636,20 +642,20 @@ func GenerateRPC(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 			cliB.WriteString("\n// " + checked + " calls " + capName + "'s " + on + " on the server; the wire's failures are\n// typed failures.\n" + buildHead(checked, wireFails) + " {\n")
 			let rn = RequestName(on)
 			if pEn == pSt {
-				cliB.WriteString("let p = " + api + "." + rn + "\n")
+				cliB.WriteString("let " + callVar + " = " + api + "." + rn + "\n")
 			} else {
-				cliB.WriteString("let p = " + api + "." + rn + "{" + strings.Join(fields, ", ") + "}\n")
+				cliB.WriteString("let " + callVar + " = " + api + "." + rn + "{" + strings.Join(fields, ", ") + "}\n")
 				if rw != "" {
-					cliB.WriteString("try " + rw + "(p)\n")
+					cliB.WriteString("try " + rw + "(" + callVar + ")\n")
 				}
 			}
-			let lead = if ot.ResultType[oi] == NoIndex() { "let _ = " } else { "let text = " }
-			let unnamed = "return rpc.Transport{Reason: \"" + on + " failed with a failure the contract does not name: \\(f.Text)\"}\n"
-			cliB.WriteString(lead + "try rpc.Call(client.conn, " + Quote(on) + ", rpc.Encode(p)) catch {\ncase rpc.Failed as f:\n")
+			let lead = if ot.ResultType[oi] == NoIndex() { "let _ = " } else { "let " + textVar + " = " }
+			let unnamed = "return rpc.Transport{Reason: \"" + on + " failed with a failure the contract does not name: \\(" + failedVar + ".Text)\"}\n"
+			cliB.WriteString(lead + "try rpc.Call(" + clientVar + ".conn, " + Quote(on) + ", rpc.Encode(" + callVar + ")) catch {\ncase rpc.Failed as " + failedVar + ":\n")
 			if fEn == fSt {
 				cliB.WriteString(unnamed)
 			} else {
-				cliB.WriteString("match rpc.TagOf(f.Text) {\n")
+				cliB.WriteString("match rpc.TagOf(" + failedVar + ".Text) {\n")
 				for fi in fSt..fEn {
 					let ftid = ot.FailTypeIDs[fi]
 					let mut cases = []string{}
@@ -657,25 +663,25 @@ func GenerateRPC(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 						cases = cases.Append(Quote(tg))
 					}
 					cliB.WriteString("case " + strings.Join(cases, ", ") + ":\n")
-					cliB.WriteString("let e = try rpc.Decode[" + (try rpcExpr(tp, ft, pkgPath, ftid, &impPaths, &impNames)) + "](\"failure\", f.Text)\n")
+					cliB.WriteString("let " + errVar + " = try rpc.Decode[" + (try rpcExpr(tp, ft, pkgPath, ftid, &impPaths, &impNames)) + "](\"failure\", " + failedVar + ".Text)\n")
 					let fw = try ensureWalker(tp, ft, pkgPath, ftid, &wp, &impPaths, &impNames)
 					if fw != "" {
-						cliB.WriteString("try " + fw + "(e)\n")
+						cliB.WriteString("try " + fw + "(" + errVar + ")\n")
 					}
-					cliB.WriteString("return e\n")
+					cliB.WriteString("return " + errVar + "\n")
 				}
 				cliB.WriteString("case _:\n" + unnamed + "}\n")
 			}
 			if !wide {
-				cliB.WriteString("case rpc.Unrepresentable as u:\nreturn rpc.Transport{Reason: \"" + on + ": the server refused the int \\(u.Value) at \\(u.Path), which the contract does not carry\"}\n")
+				cliB.WriteString("case rpc.Unrepresentable as " + unrepVar + ":\nreturn rpc.Transport{Reason: \"" + on + ": the server refused the int \\(" + unrepVar + ".Value) at \\(" + unrepVar + ".Path), which the contract does not carry\"}\n")
 			}
 			cliB.WriteString("}\n")
 			if ot.ResultType[oi] != NoIndex() {
-				cliB.WriteString("let v = try rpc.Decode[" + res + "](\"value\", text)\n")
+				cliB.WriteString("let " + valueVar + " = try rpc.Decode[" + res + "](\"value\", " + textVar + ")\n")
 				if resW != "" {
-					cliB.WriteString("try " + resW + "(v)\n")
+					cliB.WriteString("try " + resW + "(" + valueVar + ")\n")
 				}
-				cliB.WriteString("v\n")
+				cliB.WriteString(valueVar + "\n")
 			}
 			cliB.WriteString("}\n")
 
@@ -684,15 +690,15 @@ func GenerateRPC(st SpecTable, ot OpTable, ft FieldTable, tp TypePool, sid uint3
 			if fEn > fSt {
 				cliB.WriteString("try ")
 			}
-			let mut callArgs = []string{"client"}
+			let mut callArgs = []string{clientVar}
 			for a in args {
 				callArgs = callArgs.Append(a)
 			}
 			cliB.WriteString(checked + "(" + strings.Join(callArgs, ", ") + ") catch {\n")
 			if wide {
-				cliB.WriteString("case rpc.Unrepresentable as u:\n" + ret + "rpc.Refuse[" + res + "](u)\n")
+				cliB.WriteString("case rpc.Unrepresentable as " + unrepVar + ":\n" + ret + "rpc.Refuse[" + res + "](" + unrepVar + ")\n")
 			}
-			cliB.WriteString("case rpc.Transport as t:\n" + ret + "rpc.Lost[" + res + "](t)\n}\n}\n")
+			cliB.WriteString("case rpc.Transport as " + lostVar + ":\n" + ret + "rpc.Lost[" + res + "](" + lostVar + ")\n}\n}\n")
 		}
 		clientBody = cliB.String()
 		let (nextSet, retry) = RestrictUsedImportSet(cliImp, clientBody, false)

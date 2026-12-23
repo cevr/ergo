@@ -1,0 +1,202 @@
+import os
+import testing
+
+// objectTestChunk builds a deterministic byte slice of length sz.
+func objectTestChunk(seed int, sz int) []byte {
+	let mut bs = []byte{}
+	for i in 0..sz {
+		bs = bs.Append(byte((seed*31 + i + 1) & 0xff))
+	}
+	bs
+}
+
+// objectTestBytesEqual reports whether two byte slices hold identical bytes.
+func objectTestBytesEqual(a []byte, b []byte) bool {
+	if a.Len() != b.Len() {
+		return false
+	}
+	for i in 0..a.Len() {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	true
+}
+
+// objectTestRefAppend is the plain-concatenation reference model for aligned
+// section appends: pad with zero bytes to a multiple of align when align > 1
+// and len % align != 0, record the start offset, then concatenate bytes.
+func objectTestRefAppend(buf []byte, bytes []byte, align uint32) ([]byte, uint32) {
+	let mut padded = buf
+	if align > uint32(1) {
+		let a = int(align)
+		let rem = padded.Len() % a
+		if rem != 0 {
+			let pad = a - rem
+			let mut zeros = []byte{}
+			for _ in 0..pad {
+				zeros = zeros.Append(byte(0))
+			}
+			padded = padded.Concat(zeros)
+		}
+	}
+	let off = uint32(padded.Len())
+	(padded.Concat(bytes), off)
+}
+
+// objectTestCheckSectionModel checks AppendTextAligned, AppendRodataBytes and
+// AppendDataBytes against the plain-concatenation reference model for bytes,
+// returned offsets and tracked section alignments.
+func objectTestCheckSectionModel(chunks [][]byte, align uint32) bool {
+	let mut o = NewObject(ArchX86_64)
+	let mut refText = []byte{}
+	let mut refRodata = []byte{}
+	let mut refData = []byte{}
+	let wantTextAlign = if align > uint32(16) { align } else { uint32(16) }
+	let wantOtherAlign = if align > uint32(8) { align } else { uint32(8) }
+	for ch in chunks {
+		let gotText = o.AppendTextAligned(ch, align)
+		let (nextText, expText) = objectTestRefAppend(refText, ch, align)
+		if gotText != expText {
+			return false
+		}
+		refText = nextText
+
+		let gotRodata = o.AppendRodataBytes(ch, align)
+		let (nextRodata, expRodata) = objectTestRefAppend(refRodata, ch, align)
+		if gotRodata != expRodata {
+			return false
+		}
+		refRodata = nextRodata
+
+		let gotData = o.AppendDataBytes(ch, align)
+		let (nextData, expData) = objectTestRefAppend(refData, ch, align)
+		if gotData != expData {
+			return false
+		}
+		refData = nextData
+	}
+	if chunks.Len() > 0 {
+		if o.TextAlign != wantTextAlign || o.RodataAlign != wantOtherAlign || o.DataAlign != wantOtherAlign {
+			return false
+		}
+	}
+	objectTestBytesEqual(o.Text, refText) && objectTestBytesEqual(o.Rodata, refRodata) && objectTestBytesEqual(o.Data, refData)
+}
+
+// objectTestRunSectionAppends appends m chunks cyclically from chunks into
+// section sec (0=.text, 1=.rodata, 2=.data) aligned to align and returns the
+// final section byte length.
+func objectTestRunSectionAppends(sec int, m int, chunks [][]byte, align uint32) int {
+	let mut o = NewObject(ArchX86_64)
+	let k = chunks.Len()
+	for i in 0..m {
+		let ch = chunks[i%k]
+		if sec == 0 {
+			let _ = o.AppendTextAligned(ch, align)
+		} else if sec == 1 {
+			let _ = o.AppendRodataBytes(ch, align)
+		} else {
+			let _ = o.AppendDataBytes(ch, align)
+		}
+	}
+	if sec == 0 {
+		return o.Text.Len()
+	}
+	if sec == 1 {
+		return o.Rodata.Len()
+	}
+	o.Data.Len()
+}
+
+// objectTestObjAllocs provides the host's heap allocation counter (std testing
+// Allocs.PerRun) to allocation-growth laws under os.TestAmbient.
+type objectTestObjAllocs {
+	objectTestPerRun(runs int, f func()) int,
+
+	// AppendTextAlignedCopiesABoundedNumberOfBytes: appending N unaligned chunks
+	// to .text, .rodata or .data copies each byte a bounded number of times and
+	// allocates O(log B) buffers, never O(N). Draws n in {24, 32, 40, 48},
+	// padAlign in {4, 8, 16, 32}, and a sequence of 4..8 unaligned chunk sizes
+	// (each with rem in 1..padAlign-1 and length 1..2*padAlign-1). Going from n
+	// to 4*n unaligned appends quadruples the total bytes written (adding 3*n
+	// unaligned pads, 72..144 calls): geometric growth adds at most
+	// ceil(log_1.25(4)) = 7 buffer reallocations (bounded here by the constant
+	// +16 independent of n, with no pinned totals), whereas copying the slice on
+	// each unaligned pad adds >= 3*n (>= 72) allocations. Also checks output
+	// bytes, returned offsets and section alignments against a plain-concat
+	// reference model across drawn unaligned sizes, align=1, already-aligned
+	// lengths and empty chunks.
+	law AppendTextAlignedCopiesABoundedNumberOfBytes(sizes []uint8, alignPick uint8, countPick uint8) {
+		let n = 24 + int(countPick%uint8(4))*8
+		let padAlign = []uint32{uint32(4), uint32(8), uint32(16), uint32(32)}[int(alignPick%uint8(4))]
+		let a = int(padAlign)
+		let numChunks = if sizes.Len() >= 4 && sizes.Len() <= 8 {
+			sizes.Len()
+		} else if sizes.Len() > 8 {
+			8
+		} else {
+			4
+		}
+		let mut unaligned = [][]byte{}
+		for i in 0..numChunks {
+			let raw = if i < sizes.Len() { int(sizes[i]) } else { 2*i + 1 }
+			let rem = 1 + (raw % (a - 1))
+			let mult = (raw / (a - 1)) % 2
+			unaligned = unaligned.Append(objectTestChunk(i+1, rem+mult*a))
+		}
+		let aligned = [][]byte{
+			[]byte{},
+			objectTestChunk(10, a),
+			objectTestChunk(11, 2*a),
+		}
+		let mixed = [][]byte{
+			objectTestChunk(20, a),
+			unaligned[0],
+			[]byte{},
+			unaligned[1],
+			objectTestChunk(21, a),
+		}
+		let refAlign = []uint32{uint32(1), uint32(2), uint32(4), uint32(8), uint32(16), uint32(32), uint32(64)}[int(alignPick%uint8(7))]
+		if !objectTestCheckSectionModel(unaligned, padAlign) {
+			return false
+		}
+		if !objectTestCheckSectionModel(unaligned, uint32(1)) {
+			return false
+		}
+		if !objectTestCheckSectionModel(aligned, padAlign) {
+			return false
+		}
+		if !objectTestCheckSectionModel(mixed, refAlign) {
+			return false
+		}
+		let mut sink = 0
+		for sec in 0..3 {
+			let small = objectTestPerRun(1, func() {
+				sink = objectTestRunSectionAppends(sec, n, unaligned, padAlign)
+			})
+			let big = objectTestPerRun(1, func() {
+				sink = objectTestRunSectionAppends(sec, 4*n, unaligned, padAlign)
+			})
+			if sink <= 0 || big > small+16 {
+				return false
+			}
+		}
+		true
+	},
+}
+
+// objectTestAllocHost provides objectTestObjAllocs via testing.Allocs.
+type objectTestAllocHost { allocs testing.Allocs } implements objectTestObjAllocs
+
+func objectTestNewAllocHost() objectTestAllocHost needs os.TestAmbient {
+	objectTestAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+func objectTestPerRun(h objectTestAllocHost, runs int, f func()) int {
+	h.allocs.PerRun(runs, f)
+}
+
+let objectTestOnAllocHost = context needs os.TestAmbient {
+	objectTestObjAllocs: objectTestNewAllocHost(),
+}

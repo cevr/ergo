@@ -1,0 +1,49 @@
+// A listener a call gave, lent to a task.Go block (structured lend, R31),
+// may not be closed while the block may still run (resources R28, R32);
+// after the keeper's Stop, or once its Wait has given its value, it may.
+import net
+import task
+
+func accepts(l net.Listener) {
+	let conn = l.Accept() catch {
+	case net.Failed:
+		return
+	}
+	conn.Close()
+}
+
+func closedWhileLent(h net.Host) {
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed | net.Denied:
+		return
+	}
+	let server = task.Go() {
+		accepts(l)
+	}
+	l.Close() // want S108
+	server.Stop()
+}
+
+func closedAfterStop(h net.Host) {
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed | net.Denied:
+		return
+	}
+	let server = task.Go() {
+		accepts(l)
+	}
+	server.Stop()
+	l.Close()
+}
+
+func closedAfterWait(h net.Host) {
+	let l = h.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed | net.Denied:
+		return
+	}
+	let server = task.Go() {
+		accepts(l)
+	}
+	server.Wait()
+	l.Close()
+}

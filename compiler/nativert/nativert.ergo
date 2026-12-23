@@ -174,7 +174,7 @@ func Freestanding() []Source {
 // DarwinAbsent names the Freestanding() units the darwin/arm64 runtime
 // does not hold: ergo_mem.c by design, libSystem's memory routines serve on
 // darwin (the Makefile's DARWIN_FREE_SRCS drops it the same way), and the
-// pipe, detach, waitfor and ptyproc exec units
+// waitfor and ptyproc exec units
 // (NB2-DERIVED-SCRIPT-PROVIDER-AND-OP-HANDLE-LOWER-P4), whose direct Linux
 // system calls have no darwin arm yet, and actor_clo.c: the closure form
 // of an actor (AR-4b) is not in the darwin/arm64 table yet, as only a Mac
@@ -186,8 +186,6 @@ func Freestanding() []Source {
 func DarwinAbsent() []string {
 	[]string{
 		"ergo_mem.c",
-		"ergo_exec_pipe.c",
-		"ergo_exec_detach.c",
 		"ergo_exec_waitfor.c",
 		"ergo_exec_ptyproc.c",
 		"actor_clo.c",
@@ -209,6 +207,8 @@ func DarwinArms() []DarwinArm {
 		DarwinArm{Linux: "ergo_sys_fs.c", Darwin: "ergo_sys_fs_darwin.c"},
 		DarwinArm{Linux: "ergo_os.c", Darwin: "ergo_os_darwin.c"},
 		DarwinArm{Linux: "ergo_exec.c", Darwin: "ergo_exec_darwin.c"},
+		DarwinArm{Linux: "ergo_exec_pipe.c", Darwin: "ergo_exec_pipe_darwin.c"},
+		DarwinArm{Linux: "ergo_exec_detach.c", Darwin: "ergo_exec_detach_darwin.c"},
 		DarwinArm{Linux: "ergo_net.c", Darwin: "ergo_net_darwin.c"},
 	}
 }

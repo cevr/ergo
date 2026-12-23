@@ -235,6 +235,8 @@ func read(f Flag, name string, given string) item fails Invalid {
 		item{text: "", n: 0, b: false, d: d}
 	case ChoiceFlag as c:
 		try chosen(c, name, given)
+	case OptionalChoiceFlag as c:
+		try chosen(c.base, name, given)
 	case RepeatedChoiceFlag as c:
 		try chosen(c.base, name, given)
 	case StringFlag, OptionalStringFlag, RepeatedStringFlag, BoolFlag, RepeatedBoolFlag:
@@ -289,6 +291,92 @@ law ParseRejectsDoubledSpelling(askHelp bool) {
 	}
 	false
 }
+
+// Clashing is a spelling that two flags of one set declare: the long names
+// of the two, in declaration order (one name twice when a flag's short
+// name is its own long name).
+type Clashing { Spelling string, First string, Second string }
+
+// Clash is the first spelling, a long name or a short one, that two flags
+// of s declare, or None: what Parse refuses, for a program that checks its
+// set before it reads a command line.
+func Clash(s Set) option.Option[Clashing] {
+	match doubled(s.Flags) {
+	case option.None:
+		option.None
+	case option.Some[string] as d:
+		let mut names = []string{}
+		for f in s.Flags {
+			let (name, alias) = spellings(f)
+			if name == d.Value { names = names.Append(name) }
+			if alias == d.Value { names = names.Append(name) }
+		}
+		option.Some[Clashing]{Value: Clashing{Spelling: d.Value, First: names[0], Second: names[1]}}
+	}
+}
+
+// ClashNamesBothFlags: two flags of one short name clash, by both names and
+// the letter; with two letters, or with none, they do not.
+law ClashNamesBothFlags(a option.Option[bool], b option.Option[bool]) {
+	let letter = func(x option.Option[bool]) option.Option[ShortName] {
+		match x {
+		case option.Some[bool] as s:
+			option.Some[ShortName]{Value: if s.Value { "p" } else { "q" }}
+		case option.None:
+			option.None
+		}
+	}
+	let one = String("one", "", "").WithShort(letter(a))
+	let two = Bool("two", false, "").WithShort(letter(b))
+	match Clash(Set{Name: "law", Usage: "", Flags: []Flag{one, two}, Args: []ArgSpec{}}) {
+	case option.Some[Clashing] as c:
+		a == b && c.Value == Clashing{Spelling: aliasOf(one), First: "one", Second: "two"}
+	case option.None:
+		a != b || !option.IsSome(a)
+	}
+}
+
+// Once is v, or Invalid naming the first flag that takes one value and was
+// given more than one: for a program that refuses a repeated flag where
+// Parse, as Go does, keeps its last value.
+func Once(v Values) Values fails Invalid {
+	for i, f in v.set.Flags {
+		if v.slots[i].given > 1 && cardinality(f) != 2 {
+			return Invalid{Name: nameOf(f), Text: shownValue(valueOf(f, v.slots[i].last)), Reason: "given more than once"}
+		}
+	}
+	v
+}
+
+// OnceRefusesARepeat: Once refuses a flag of one value given twice, by its
+// name, and keeps a repeated flag's occurrences and a single value.
+law OnceRefusesARepeat(a string, b string) {
+	let kept = try Once(try Parse(treeSet(), []string{"-i=" + a, "-i=" + b, "-t=" + a}))
+	let single = sameStrings(treeItems.Get(kept), []string{a, b}) && treeText.Get(kept) == option.Some[string]{Value: a}
+	let _ = Once(try Parse(treeSet(), []string{"-t=" + a, "--text=" + b})) catch {
+	case Invalid as i:
+		return single && i.Name == "text" && i.Text == b
+	}
+	false
+}
+
+// Spells reports whether arg is f as a command line gives it: -name or
+// --name, or its short name, alone or with "=value".
+func Spells(f BoolFlag, arg string) bool {
+	if !strings.HasPrefix(arg, "-") {
+		return false
+	}
+	let body = strings.Slice(arg, if strings.HasPrefix(arg, "--") { 2 } else { 1 }, arg.Len())
+	let eq = strings.Index(body, "=")
+	let name = if eq > 0 { strings.Slice(body, 0, eq) } else { body }
+	name == f.name || f.alias != "" && name == f.alias
+}
+
+// Name is f's long name.
+func Name(f BoolFlag) string { f.name }
+
+// Typed reports whether the command line gave f, a switch, at all.
+func Typed(f BoolFlag, v Values) bool { v.slots[f.held(v)].given > 0 }
 
 // doubled is the first spelling (a long name or an alias) that flags
 // declare twice, or None. Each spelling is compared with those before it:

@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"github.com/cevr/ergo/internal/apigen"
-	"github.com/cevr/ergo/internal/cligen"
 	"github.com/cevr/ergo/internal/genmark"
 	"github.com/cevr/ergo/internal/llmgen"
 	"github.com/cevr/ergo/internal/mcpgen"
@@ -172,8 +171,6 @@ func goGenFiles(kind string, pkg *check.Package, dir, path, opName string) ([]rp
 	switch kind {
 	case "rpc":
 		out, err = rpcgen.Generate(pkg, path, opName, apiPath)
-	case "cli":
-		out, err = cligen.Generate(pkg, path, opName, apiPath)
 	case "llm":
 		out, err = llmgen.Generate(pkg, path, opName, apiPath)
 	case "mcp":
@@ -434,7 +431,7 @@ func writeTreeFiles(t *testing.T, root string, files map[string]string) {
 
 // TestCompilerGenAgrees verifies byte-for-byte parity between pure-Ergo
 // compiler/gen (via compiler/cmd/gendump) and Go internal/{genmark,apigen,
-// rpcgen,cligen,mcpgen,llmgen} across real repository fixtures, synthetic edge
+// rpcgen,mcpgen,llmgen} across real repository fixtures, synthetic edge
 // cases, refusal checks, multi-subject schema registration, and --check marker
 // verification.
 func TestCompilerGenAgrees(t *testing.T) {
@@ -452,13 +449,13 @@ func TestCompilerGenAgrees(t *testing.T) {
 		allowRowOrder bool
 	}
 	fixtures := []fixture{
-		{name: "board", relDir: "modules/board/board", opName: "Api", kinds: []string{"api", "rpc", "cli", "mcp", "llm"}},
-		{name: "orchestrate", relDir: "modules/orchestrate/orchestrate", opName: "Api", kinds: []string{"api", "rpc", "cli", "mcp", "llm"}},
-		{name: "work", relDir: "modules/work/work", opName: "Api", kinds: []string{"api", "rpc", "cli", "mcp", "llm"}, allowRowOrder: true},
-		{name: "pipeline", relDir: "examples/pipeline/pipeline", opName: "Pipeline", kinds: []string{"api", "rpc", "cli", "mcp", "llm"}},
-		{name: "limiter", relDir: "examples/limiter/limits", opName: "Limiter", kinds: []string{"api", "rpc", "cli", "mcp", "llm"}},
-		{name: "jobs-web", relDir: "examples/jobs-web/jobs", opName: "Jobs", kinds: []string{"api", "rpc", "cli", "mcp", "llm"}},
-		{name: "domain-search", relDir: "examples/domain-search/domains", opName: "Registry", kinds: []string{"api", "rpc", "cli", "mcp", "llm"}},
+		{name: "board", relDir: "modules/board/board", opName: "Api", kinds: []string{"api", "rpc", "mcp", "llm"}},
+		{name: "orchestrate", relDir: "modules/orchestrate/orchestrate", opName: "Api", kinds: []string{"api", "rpc", "mcp", "llm"}},
+		{name: "work", relDir: "modules/work/work", opName: "Api", kinds: []string{"api", "rpc", "mcp", "llm"}, allowRowOrder: true},
+		{name: "pipeline", relDir: "examples/pipeline/pipeline", opName: "Pipeline", kinds: []string{"api", "rpc", "mcp", "llm"}},
+		{name: "limiter", relDir: "examples/limiter/limits", opName: "Limiter", kinds: []string{"api", "rpc", "mcp", "llm"}},
+		{name: "jobs-web", relDir: "examples/jobs-web/jobs", opName: "Jobs", kinds: []string{"api", "rpc", "mcp", "llm"}},
+		{name: "domain-search", relDir: "examples/domain-search/domains", opName: "Registry", kinds: []string{"api", "rpc", "mcp", "llm"}},
 		{name: "receipt-schema", relDir: "examples/extract/receipt", opName: "Receipt", kinds: []string{"schema"}},
 	}
 
@@ -572,7 +569,7 @@ type Svc {
 `,
 		})
 		svcDir := filepath.Join(tmp, "svc")
-		for _, kind := range []string{"api", "rpc", "cli", "mcp", "llm"} {
+		for _, kind := range []string{"api", "rpc", "mcp", "llm"} {
 			goPkgs, _ := assertGenParity(t, ctx, bin, kind, svcDir, "Svc")
 			if kind == "mcp" && len(goPkgs) == 2 {
 				for _, f := range goPkgs[1].Written() {
@@ -595,7 +592,7 @@ type One {
 `,
 		})
 		oneDir := filepath.Join(tmp, "one")
-		for _, kind := range []string{"api", "rpc", "cli", "mcp", "llm"} {
+		for _, kind := range []string{"api", "rpc", "mcp", "llm"} {
 			assertGenParity(t, ctx, bin, kind, oneDir, "One")
 		}
 	})
@@ -610,7 +607,7 @@ type One {
 `,
 		})
 		apiPkgDir := filepath.Join(tmp, "api")
-		for _, kind := range []string{"api", "rpc", "cli", "mcp", "llm"} {
+		for _, kind := range []string{"api", "rpc", "mcp", "llm"} {
 			assertGenParity(t, ctx, bin, kind, apiPkgDir, "Echo")
 		}
 	})
@@ -742,7 +739,7 @@ type Tree {
 `,
 		})
 		treeDir := filepath.Join(tmp, "tree")
-		for _, kind := range []string{"api", "rpc", "cli", "mcp", "llm"} {
+		for _, kind := range []string{"api", "rpc", "mcp", "llm"} {
 			assertGenParity(t, ctx, bin, kind, treeDir, "Tree")
 		}
 		assertGenParity(t, ctx, bin, "schema", treeDir, "Scene")
@@ -794,15 +791,15 @@ type Api {
 `,
 		})
 		sceneDir := filepath.Join(tmp, "scene")
-		for _, kind := range []string{"api", "rpc", "cli", "mcp"} {
+		for _, kind := range []string{"api", "rpc", "mcp"} {
 			assertGenParity(t, ctx, bin, kind, sceneDir, "Api")
 		}
-		for _, kind := range []string{"rpc", "cli", "mcp"} {
+		for _, kind := range []string{"rpc", "mcp"} {
 			if out, err := runGenDump(t, ctx, bin, "-std", stdDir(), "-write", kind, sceneDir+".Api"); err != nil {
 				t.Fatalf("gendump -write %s: %v\n%s", kind, err, out)
 			}
 		}
-		for _, sub := range []string{"sceneapi", "scenerpc", "scenecli", "scenemcp"} {
+		for _, sub := range []string{"sceneapi", "scenerpc", "scenemcp"} {
 			genDir := filepath.Join(sceneDir, sub)
 			a, err := stage0front.CheckDir(genDir)
 			if err != nil {
@@ -846,11 +843,11 @@ type Api {
 `,
 		})
 		drawDir := filepath.Join(tmp, "draw")
-		for _, kind := range []string{"api", "rpc", "cli", "mcp", "llm"} {
+		for _, kind := range []string{"api", "rpc", "mcp", "llm"} {
 			assertGenParity(t, ctx, bin, kind, drawDir, "Api")
 		}
 		assertGenParity(t, ctx, bin, "schema", drawDir, "Draw")
-		for _, kind := range []string{"api", "cli", "mcp", "rpc"} {
+		for _, kind := range []string{"api", "mcp", "rpc"} {
 			if out, err := runGenDump(t, ctx, bin, "-std", stdDir(), "-write", kind, drawDir+".Api"); err != nil {
 				t.Fatalf("gendump -write %s: %v\n%s", kind, err, out)
 			}
@@ -896,12 +893,6 @@ type BadSvc {
 		assertGenParity(t, ctx, bin, "mcp", badDir, "BadSvc")
 		assertGenParity(t, ctx, bin, "llm", badDir, "BadSvc")
 		assertGenParity(t, ctx, bin, "schema", badDir, "Node")
-
-		writeTreeFiles(t, tmp, map[string]string{"words/words.ergo": `type TwoWords {
-	Both(first []string, rest []string) string,
-}
-`})
-		assertGenParity(t, ctx, bin, "cli", filepath.Join(tmp, "words"), "TwoWords")
 
 		bogusOut, bogusErr := runGenDump(t, ctx, bin, "-std", stdDir(), "bogus", badDir+".BadSvc")
 		if bogusErr == nil || !strings.Contains(bogusOut, "unknown generator kind") {
