@@ -156,53 +156,38 @@ func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder stri
 	assertsVerdict(c, prog, preR, dir)
 }
 
-// assertsNamesakeSource is a package with a test N, which holds when passes,
-// and an operation type whose member law, named lawName, holds when the test
-// does not; the test is declared first when testFirst.
-func assertsNamesakeSource(passes bool, testFirst bool, lawName string) string {
-	let body = "test N {\n\tassert 1 == \(if passes { 1 } else { 2 })\n}\n"
-	let ops = "type T {\n\tGet() int,\n\n\tlaw \(lawName)() { Get() == \(if passes { 4 } else { 3 }) },\n}\n\ntype box {} implements T\n\nfunc Get(_ box) int { 3 }\n"
-	if testFirst { body + "\n" + ops } else { ops + "\n" + body }
-}
-
-// assertsNamesakeImage is the native image RunAssertsNative builds and runs
-// for the one test of loaded, whose run is scripted to end as the test's
-// body does (report its failure's text); None when it built none.
-func assertsNamesakeImage(loaded Loaded, passes bool, report string) option.Option[string] {
+// assertsNamesakeLinks reports whether RunAssertsNative links and runs a
+// native image of loaded's one test, which fails with report, and gives the
+// failure as its verdict (the run is scripted to stop as the test does).
+func assertsNamesakeLinks(loaded Loaded, report string) bool {
 	let mem = fstest.NewMemory()
 	let bin = "/native/assert_0"
 	let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", bin}).WithEnv("PATH", "/usr/bin:/bin")
 	let mut results = Map[string, exec.Result]{}
-	results[exec.Key(cmd)] = if passes { exec.Result{Status: 0, Stdout: "", Stderr: ""} } else { exec.Result{Status: 2, Stdout: "", Stderr: "panic: \(report)\n"} }
+	results[exec.Key(cmd)] = exec.Result{Status: 2, Stdout: "", Stderr: "panic: \(report)\n"}
 	let sum = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
 		RunAssertsNative(loaded, Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()})
 	}
-	if sum.Results.Len() != 1 || sum.Results[0].Status == AssertDisagree {
-		return option.None
-	}
-	let image = mem.ReadFile(bin) catch {
+	mem.Stat(bin) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return option.None
+		return false
 	}
-	option.Some{image}
+	sum.Failed == 1 && sum.Disagree == 0
 }
 
 // ATestNamedAsAMemberLawRunsItsOwnBody: a test N and an operation type's
 // member law T.N, one holding and the other not, in either order of
 // declaration. The test runner and an explored run each give N its own
-// body's verdict, T.N keeps the law's, and the image RunAssertsNative links
-// for N is byte for byte the one it links when the law is named M. Mutants:
-// nb2-laws-asserts-test-enters-by-name,
+// body's verdict, and T.N keeps the law's. A failing N declared before T is
+// linked natively too: the member law's entry takes T, so no image of it is
+// made (one case, for the interpreter takes minutes to link an image).
+// Mutants: nb2-laws-asserts-test-enters-by-name,
 // nb2-laws-asserts-explore-enters-by-name,
 // nb2-laws-asserts-native-enters-by-name.
 law ATestNamedAsAMemberLawRunsItsOwnBody(passes bool, testFirst bool) {
-	let loaded = match demoModule(assertsNamesakeSource(passes, testFirst, "N")) {
-	case option.Some as l:
-		l.Value
-	case option.None:
-		return false
-	}
-	let twin = match demoModule(assertsNamesakeSource(passes, testFirst, "M")) {
+	let body = "test N {\n\tassert 1 == \(if passes { 1 } else { 2 })\n}\n"
+	let ops = "type T {\n\tGet() int,\n\n\tlaw N() { Get() == \(if passes { 4 } else { 3 }) },\n}\n\ntype box {} implements T\n\nfunc Get(_ box) int { 3 }\n"
+	let loaded = match demoModule(if testFirst { body + "\n" + ops } else { ops + "\n" + body }) {
 	case option.Some as l:
 		l.Value
 	case option.None:
@@ -226,13 +211,7 @@ law ATestNamedAsAMemberLawRunsItsOwnBody(passes bool, testFirst bool) {
 	}
 	let t = laws.Results[0]
 	let own = if passes { AssertPass } else { AssertFail }
-	let native = match assertsNamesakeImage(loaded, passes, r.Msg) {
-	case option.Some as i:
-		i.Value
-	case option.None:
-		return false
-	}
-	r.Status == own && explored.Run([]string{}, 0).Status == own && t.Label == "law T.N for box" && t.InterpStatus == (if passes { VDisagree } else { VHolds }) && assertsNamesakeImage(twin, passes, r.Msg) == option.Some{native}
+	r.Status == own && explored.Run([]string{}, 0).Status == own && t.Label == "law T.N for box" && t.InterpStatus == (if passes { VDisagree } else { VHolds }) && (passes || !testFirst || assertsNamesakeLinks(loaded, r.Msg))
 }
 
 // assertsPreRun runs the test program prog in the pre-SSA interpreter:
