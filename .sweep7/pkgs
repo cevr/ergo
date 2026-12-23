@@ -1,0 +1,17 @@
+./atlas/ergo.bind/github.com/cevr/ergo/modules/atlas/kernel/luauvm/shim
+./atlas/guard
+./aws/s3
+./board/board/boardmcp
+./board/tailnet
+./domain/memory
+./fluid/a11y
+./fluid/motion
+./git/source
+./git/tree
+./image/api
+./image/oracle
+./objstore/fakegcs
+./sqlite/native/sqlite
+./sqlmap/ergo.bind/github.com/cevr/ergo/modules/sqlite/driver
+./wayland/client
+./work/work/workcli
