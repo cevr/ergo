@@ -24,8 +24,9 @@ let noMarker = wantMarker{Found: false, Codes: []string{}, Quoted: false, Text: 
 // folder holding an ergo.mod, checked as `ergo check` checks its package
 // folders named together (each package as a package, imports between them
 // resolved, a workspace's skip line, which empties a PATH/... walk, aside),
-// each of its .ergo files judged against the diagnostics of its own
-// lines. A folder that holds no ergo.mod but sits inside a module case
+// each of its .ergo files, and each other file of it that holds a marker
+// (a mapped asset or its companion), judged against the diagnostics of
+// its own lines. A folder that holds no ergo.mod but sits inside a module case
 // is refused (exit 2, the case's root named): the walk up from PATH
 // stops, exclusive, at the first folder that holds an ergo.work, and with
 // none at the root of the file system. A fixture passes when its
@@ -102,6 +103,7 @@ func RunCheckWant(paths []string, workDir string, environ []string, tooling Tool
 		let mut judged = []string{}
 		wantCaseFiles(abs, &judged)
 		let dirs = slices.Dedupe(slices.Sort(slices.Transform(judged, func(f string) string { filepath.Dir(f) })))
+		wantCaseData(abs, &judged)
 		let (rep, ok) = wantReport(dirs, workDir, environ, tooling)
 		if !ok {
 			return 2
@@ -212,6 +214,37 @@ func wantCaseFiles(dir string, out mut []string) needs fs.Files {
 		if info.Dir {
 			wantCaseFiles(full, out)
 		} else if strings.HasSuffix(n, ".ergo") {
+			*out = (*out).Append(full)
+		}
+	}
+}
+
+// wantCaseData appends the files under dir, its subfolders too, that are
+// no .ergo file and hold a marker: a mapped asset or a companion whose
+// mapper's diagnostic the case wants.
+func wantCaseData(dir string, out mut []string) needs fs.Files {
+	let names = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return
+	}
+	for n in slices.Sort(names) {
+		let full = filepath.Join([]string{dir, n})
+		let info = fs.Files.Stat(full) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if info.Dir {
+			wantCaseData(full, out)
+			continue
+		}
+		if strings.HasSuffix(n, ".ergo") {
+			continue
+		}
+		let text = fs.Files.ReadFile(full) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if slices.Any(strings.Split(text, "\n"), func(l string) bool { markerOf(l).Found }) {
 			*out = (*out).Append(full)
 		}
 	}
@@ -436,4 +469,54 @@ law CheckWantJudgesAModuleCaseByItsPackages(errA bool, markA bool, errB bool, ma
 	let bLine = "case/b/b.ergo: want [" + (if markB { "S104@2" } else { "" }) + "], got [" + (if errB { "S104@2" } else { "" }) + "]"
 	let pass = errA == markA && errB == markB
 	code == (if pass { 0 } else { 1 }) && strings.Contains(out, "ok 2 fixtures") == pass && strings.Contains(out, aLine) == (errA != markA) && strings.Contains(out, bLine) == (errB != markB)
+}
+
+// wantRefusingMapper is sample/m.Map: it refuses an asset whose line 2
+// starts with the letter B, naming its first three bytes there.
+let wantRefusingMapper = `import content
+
+// Map refuses an asset with a B at byte 2.
+func Map(input content.ContentInput) content.MappedErgo {
+	let none = content.SourceSpanMap{Entries: []content.SpanMapping{}}
+	if input.Bytes[2] != 66 {
+		return content.MappedErgo{Source: "// Size is one.\nfunc Size() int { 1 }\n", Spans: none, Diags: []content.MapperDiag{}, Digest: []byte{}}
+	}
+	let refused = content.MapperDiag{Severity: content.Error, Companion: None, Span: content.SourceSpan{Start: uint32(2), End: uint32(5)}, Code: "T001", Message: "BAD is refused", Hint: ""}
+	content.MappedErgo{Source: "", Spans: none, Diags: []content.MapperDiag{refused}, Digest: []byte{}}
+}
+`
+
+// wantContentText is std content's declarations a mapper reads, as the
+// law's std holds them.
+let wantContentText = "type AssetOrigin =\n\t| FileAsset{Path string, Package string}\n\t| InlineDerive{Package string, File string, Target string, Line uint32, Col uint32}\n\ntype CompanionAsset { Path string, Bytes []byte }\n\ntype ContentInput { Target string, Origin AssetOrigin, MediaKind string, Bytes []byte, Companions []CompanionAsset }\n\ntype SourceSpan { Start uint32, End uint32 }\n\ntype SpanMapping { Generated SourceSpan, Companion Option[uint32], Source SourceSpan, Label string }\n\ntype SourceSpanMap { Entries []SpanMapping }\n\ntype DiagSeverity = Error{} | Warning{}\n\ntype MapperDiag { Severity DiagSeverity, Companion Option[uint32], Span SourceSpan, Code string, Message string, Hint string }\n\ntype MappedErgo { Source string, Spans SourceSpanMap, Diags []MapperDiag, Digest []byte }\n\ntype Plan { Mapper func(ContentInput) MappedErgo, MediaKind string, Bytes []byte, Companions []CompanionAsset }\n"
+
+// CheckWantJudgesAMarkedDataFileOfAModuleCase: in a module case whose map
+// line sends data/q.txt to a mapper that refuses BAD, a drawn BAD and a
+// drawn marker on the asset's line 2: the case passes exactly when both
+// are there or neither is. A finding in an asset with no marker is in a
+// file the case does not judge, and a marker with no finding is wanted.
+law CheckWantJudgesAMarkedDataFileOfAModuleCase(haveErr bool, mark bool) {
+	let asset = "a\n" + (if haveErr { "BAD" } else { "fine" }) + (if mark { " // want S108 \"BAD is refused\"" } else { "" }) + "\n"
+	let mem = fstest.NewMemory()
+	for d in []string{"/ws/std/content", "/ws/case/data", "/ws/case/m", "/ws/case/use"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let writes = []string{"/ws/ergo.work", "version 3\nskip case\n", "/ws/std/ergo.mod", "module \(stdroot.Module)\n", "/ws/std/builtin.ergo", "", "/ws/std/prelude.ergo", "", "/ws/std/content/content.ergo", wantContentText, "/ws/case/ergo.mod", "module sample\n\nmap *.txt sample/m.Map\n", "/ws/case/m/m.ergo", wantRefusingMapper, "/ws/case/use/use.ergo", "import ../data/q.txt\n\n// Count is the asset's size.\nfunc Count() int { q.Size() }\n", "/ws/case/data/q.txt", asset}
+	for i in 0..writes.Len()/2 {
+		mem.WriteFile(writes[2*i], writes[2*i+1]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let rec = io.NewRecorder()
+	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec, io.Stdin: io.NewInput("") } {
+		Dispatch([]string{"check", "--want", "case"}, "/ws", []string{})
+	}
+	let line = if haveErr && mark {
+		"ok 3 fixtures"
+	} else if haveErr {
+		"case/data/q.txt: a file the case does not judge, got [S108@2]"
+	} else if mark {
+		"case/data/q.txt: want [S108@2], got []"
+	} else {
+		"ok 2 fixtures"
+	}
+	code == (if haveErr == mark { 0 } else { 1 }) && strings.Contains(rec.Text(), line)
 }
