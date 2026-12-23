@@ -1,0 +1,38 @@
+// alarmdeadlock: Main waits for ever with an alarm ahead: the run goes on
+// until the alarm stopped its task, and only then is every task asleep.
+import io
+import sync
+import task
+import time
+
+func watch(never sync.Latch) int needs time.Scheduler | io.Stdout {
+	let t = task.Go() {
+		sync.Await(never)
+		7
+	}
+	let alarm = task.StopAfter(t, 200ms)
+	let r = match task.ExitOf(t) {
+	case task.Stopped:
+		"stopped"
+	case _:
+		"not stopped"
+	}
+	let _ = alarm.Cancel()
+	io.Stdout.Print("alarm " + r + "\n")
+	// The wait writes the line out: a deadlock drops what standard output
+	// still holds.
+	sync.Await(never)
+	0
+}
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let never = sync.NewLatch()
+		let w = task.Go() {
+			watch(never)
+		}
+		io.Stdout.Print("waits\n")
+		sync.Await(never)
+		let _ = w.Wait()
+	}
+}
