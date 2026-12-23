@@ -239,7 +239,7 @@ func flowRun(s store.Store, k expr.Pkg, t expr.Typer, srcs []string, deps Map[st
 	for src in srcs {
 		lines = lines.Append(syntax.LinesOf(src))
 	}
-	let mut w = walker{res: res, infos: infos, types: ts, calls: cs, fn: 0, file: 0, lines: lines, st: state{reached: false, slots: []slot{}}, vars: []local{}, depth: 0, first: 0, name: "", nested: "", loops: []loopFrame{}, catches: [][]state{}, memos: Map[int, memo]{}, diags: []fdiag{}, tl: frameTail(), serial: 0, active: []int{}, lenders: Map[int, string]{}, pkgLets: []int{}, own: []bool{}, tries: 0, tryCatch: -1, lends: []int{}, lendAt: []int{}, carry: carriers(s, k, infos, names), owned: Map[int, bool]{}, hands: Map[int, int]{}, held: []int{}, deps: deps, texts: Map[int, int]{}, borrows: Map[string, []string]{}}
+	let mut w = walker{res: res, infos: infos, types: ts, calls: cs, fn: 0, file: 0, lines: lines, st: state{reached: false, slots: []slot{}}, vars: []local{}, depth: 0, first: 0, name: "", nested: "", loops: []loopFrame{}, catches: [][]state{}, memos: Map[int, memo]{}, diags: []fdiag{}, tl: frameTail(), serial: 0, active: []int{}, lenders: Map[int, string]{}, pkgLets: []int{}, own: []bool{}, tries: 0, tryCatch: -1, lends: []int{}, lendAt: []int{}, carry: carriers(s, k, infos, names), owned: Map[int, bool]{}, hands: Map[int, int]{}, texts: Map[int, int]{}, borrows: Map[string, []string]{}, held: []int{}, deps: deps}
 	w.pkgLets = letsHolding(&w, s, k, t)
 	let mut out = []Diag{}
 	for fi, f in k.Fns {
@@ -2273,7 +2273,7 @@ law ATextIsUsedOnlyWhileItsMappedIsHeld(n int) {
 	let base = (n%7056 + 7056) % 7056
 	let mut report = ""
 	for i in 0..24 {
-		let g = flowBorrowDraw((base + i*1237) % 7056)
+		let g = flowBorrowDraw((base*2741 + i*1237) % 7056)
 		let (marked, message) = flowBorrowCase(g)
 		let noHand = strings.ReplaceAll(marked, "#", "")
 		let noUse = strings.ReplaceAll(marked, "@", "")
@@ -2287,7 +2287,7 @@ law ATextIsUsedOnlyWhileItsMappedIsHeld(n int) {
 			got = got.Append("\(d.Code) \(d.Offset): \(d.Message)")
 		}
 		if report == "" && strings.Join(got, "; ") != want {
-			report = "seed \(n): Flow gives [\(strings.Join(got, "; "))], the reference [\(want)], for:\n\(src)"
+			report = "seed \(n): Flow gives [\(strings.Join(got, "; "))], the reference [\(want)], for (| ends a line) \(strings.ReplaceAll(src, "\n", " | "))"
 		}
 	}
 	assert report == ""
