@@ -5,6 +5,7 @@
 # implementation equal to the Go binding on the Go route; a third field names
 # the runtime primitive that implements the extern when no Ergo function does
 # (it has no native.externs row until compiler/nativert holds its c symbol).
+# A model row's extern has two fields: no body implements it yet.
 # TestNativeExternRowsResolve holds every row of both files to a declared
 # extern, an existing function and an existing law, and each Ergo row of
 # native.externs to exactly one row here.
@@ -19,8 +20,8 @@ github.com/cevr/ergo/runtime/v1.FSIsLink	fs.EntriesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSReadlink	fs.EntriesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSSymlink	fs.EntriesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSResolve	fs.EntriesAgreeWithGo
-github.com/cevr/ergo/runtime/v1.FSLockFile	fs.LocksAgreeWithGo
-github.com/cevr/ergo/runtime/v1.FSSameFile	fs.LocksAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSLockFile	fs.WriteAgreesWithRecordedGo
+github.com/cevr/ergo/runtime/v1.FSSameFile	fs.WriteAgreesWithRecordedGo
 strconv.FormatUint	strconv.FormatAgreesWithGo
 strconv.Itoa	strconv.FormatAgreesWithGo
 strconv.FormatBool	strconv.FormatAgreesWithGo
@@ -207,8 +208,8 @@ github.com/cevr/ergo/runtime/v1.FSHostReadFile	fs.HostBodiesAgreeWithGo	ergo_fs_
 github.com/cevr/ergo/runtime/v1.FSHostReadDir	fs.HostBodiesAgreeWithGo	ergo_fs_read_dir
 github.com/cevr/ergo/runtime/v1.FSHostStat	fs.HostBodiesAgreeWithGo	ergo_fs_stat
 github.com/cevr/ergo/runtime/v1.FSHostLstat	fs.HostBodiesAgreeWithGo	ergo_fs_lstat
-github.com/cevr/ergo/runtime/v1.FSHostConfine	fs.ConfineAgreesWithGo	ergo_fs_confine
-github.com/cevr/ergo/runtime/v1.FSHostConfineLast	fs.ConfineAgreesWithGo	ergo_fs_confine_last
+github.com/cevr/ergo/runtime/v1.FSHostConfine	fs.TreeAgreesWithRecordedGo	ergo_fs_confine
+github.com/cevr/ergo/runtime/v1.FSHostConfineLast	fs.TreeAgreesWithRecordedGo	ergo_fs_confine_last
 github.com/cevr/ergo/runtime/v1.OSEnvEntries	os.EnvironAgreesWithGo	ergo_os_env_entries
 github.com/cevr/ergo/runtime/v1.OSHostGetwd	os.GetwdAgreesWithGo	ergo_os_getcwd
 github.com/cevr/ergo/runtime/v1.OSPid	os.PidIsPositiveOnTheHost	ergo_os_getpid
@@ -232,8 +233,8 @@ github.com/cevr/ergo/runtime/v1.FSHostFileOp	fs.DurableAgreesWithGo	ergo_fs_file
 github.com/cevr/ergo/runtime/v1.FSHostMkdir	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_mkdir
 github.com/cevr/ergo/runtime/v1.FSHostChmod	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_chmod
 github.com/cevr/ergo/runtime/v1.FSHostRename	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_rename
-github.com/cevr/ergo/runtime/v1.FSHostLink	fs.LinkAndExchangeAgreeWithGo	ergo_fs_link
-github.com/cevr/ergo/runtime/v1.FSHostExchange	fs.LinkAndExchangeAgreeWithGo	ergo_fs_exchange
+github.com/cevr/ergo/runtime/v1.FSHostLink	fs.TreeAgreesWithRecordedGo	ergo_fs_link
+github.com/cevr/ergo/runtime/v1.FSHostExchange	fs.TreeAgreesWithRecordedGo	ergo_fs_exchange
 github.com/cevr/ergo/runtime/v1.FSHostRemove	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_fs_remove
 github.com/cevr/ergo/runtime/v1.FSHostCloneFile	fs.CloneFileMatchesCopyOrUnsupported	ergo_fs_clone
 github.com/cevr/ergo/runtime/v1.IOEprint	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_eprint
@@ -356,8 +357,8 @@ github.com/cevr/ergo/runtime/v1.FSHostDirPage	fs.EntriesAgreeWithGo	ergo_fs_dir_
 github.com/cevr/ergo/runtime/v1.FSHostResolve	fs.EntriesAgreeWithGo	ergo_fs_resolve
 github.com/cevr/ergo/runtime/v1.FSHostReadlink	fs.EntriesAgreeWithGo	ergo_fs_readlink
 github.com/cevr/ergo/runtime/v1.FSHostSymlink	fs.EntriesAgreeWithGo	ergo_fs_symlink
-github.com/cevr/ergo/runtime/v1.FSHostLockFile	fs.LocksAgreeWithGo	ergo_fs_lock
-github.com/cevr/ergo/runtime/v1.FSUnlockFile	fs.LocksAgreeWithGo	ergo_fs_unlock
+github.com/cevr/ergo/runtime/v1.FSHostLockFile	fs.WriteAgreesWithRecordedGo	ergo_fs_lock
+github.com/cevr/ergo/runtime/v1.FSUnlockFile	fs.WriteAgreesWithRecordedGo	ergo_fs_unlock
 github.com/cevr/ergo/runtime/v1.HostRoot.Name	fs.RootAgreesWithGo	ergo_root_name
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadFile	fs.RootAgreesWithGo
 github.com/cevr/ergo/runtime/v1.HostRoot.ReadDir	fs.RootAgreesWithGo
@@ -426,8 +427,8 @@ github.com/cevr/ergo/runtime/v1.TOMLFromJSON	toml.FromJSONAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSErrnoGoText	os.ErrnoTextIsGos
 github.com/cevr/ergo/runtime/v1.OSEnviron	os.EnvironAgreesWithGo
 github.com/cevr/ergo/runtime/v1.OSGetwd	os.GetwdAgreesWithGo
-github.com/cevr/ergo/runtime/v1.FSConfine	fs.ConfineAgreesWithGo
-github.com/cevr/ergo/runtime/v1.FSConfineLast	fs.ConfineAgreesWithGo
+github.com/cevr/ergo/runtime/v1.FSConfine	fs.TreeAgreesWithRecordedGo
+github.com/cevr/ergo/runtime/v1.FSConfineLast	fs.TreeAgreesWithRecordedGo
 github.com/cevr/ergo/runtime/v1.FSOpenTestRoot	fs.OpeningIsConfined
 github.com/cevr/ergo/runtime/v1.FSReadFile	fs.HostBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSReadDir	fs.HostBodiesAgreeWithGo
@@ -442,8 +443,8 @@ github.com/cevr/ergo/runtime/v1.FSAppendFile	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSChmod	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSRename	fs.WriteBodiesAgreeWithGo
 github.com/cevr/ergo/runtime/v1.FSRemove	fs.WriteBodiesAgreeWithGo
-github.com/cevr/ergo/runtime/v1.FSLink	fs.LinkAndExchangeAgreeWithGo
-github.com/cevr/ergo/runtime/v1.FSExchange	fs.LinkAndExchangeAgreeWithGo
+github.com/cevr/ergo/runtime/v1.FSLink	fs.TreeAgreesWithRecordedGo
+github.com/cevr/ergo/runtime/v1.FSExchange	fs.TreeAgreesWithRecordedGo
 github.com/cevr/ergo/runtime/v1.FSReadOwnership	fs.OwnershipAgreesWithGo
 github.com/cevr/ergo/runtime/v1.NewVirtualTimeline	testing.SleepAdvancesExactly	ergo_timeline_new
 github.com/cevr/ergo/runtime/v1/net.LoopbackAddress	net.LoopbackAddressAgreesWithGo
@@ -565,8 +566,10 @@ github.com/cevr/ergo/runtime/v1.UITraceStep	ui.CountsAreTheStep	ergo_ui_trace_st
 github.com/cevr/ergo/runtime/v1/net.NetConfineUnix	net.ConfineUnixAgreesWithGo
 github.com/cevr/ergo/runtime/v1/profile.ProfileRegionsPath	profile.RegionsPathAndWriteAgreeWithGo
 github.com/cevr/ergo/runtime/v1/profile.ProfileWriteRegions	profile.RegionsPathAndWriteAgreeWithGo
-github.com/cevr/ergo/runtime/v1/profile.ProfileRead	profile.CountsAreMonotonic	ergo_profile_host_read
-github.com/cevr/ergo/runtime/v1/profile.ProfileSample	profile.NoProgramIsAFailure	ergo_profile_sample
+github.com/cevr/ergo/runtime/v1/profile.ProfileRead	profile.HostBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1/profile.ProfileSample	profile.HostBodiesAgreeWithGo
+github.com/cevr/ergo/runtime/v1/profile.ProfileHostRead	profile.HostBodiesAgreeWithGo	ergo_profile_host_read
+github.com/cevr/ergo/runtime/v1/profile.ProfileHostSample	profile.HostBodiesAgreeWithGo	ergo_profile_sample
 github.com/cevr/ergo/runtime/v1.NewOp	testing.ScriptRecordsEachCall	ergo_script_new_op
 github.com/cevr/ergo/runtime/v1.Op.Answer	testing.ScriptAnswersByTheLastAnswer	ergo_script_answer
 github.com/cevr/ergo/runtime/v1.Op.Calls	testing.ScriptRecordsEachCall	ergo_script_calls
@@ -576,28 +579,30 @@ github.com/cevr/ergo/runtime/v1.Op.Held	testing.HeldCallWaitsForRelease	ergo_scr
 github.com/cevr/ergo/runtime/v1.Op.Unread	testing.ScriptNamesTheHeldCall	ergo_script_unread
 github.com/cevr/ergo/runtime/v1.Op.WaitCall	testing.ScriptNamesTheHeldCall	ergo_script_wait_call
 github.com/cevr/ergo/runtime/v1.ScriptUnanswered	testing.ScriptNamesTheHeldCall	ergo_script_unanswered
-github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	exec.WaitForViaAgreesWithGoUnderVirtualClock	ergo_exec_running_wait
-github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY	exec.PTYViaAgreesWithGo	ergo_exec_pty_open
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYOpen	exec.OpenPTYAndResizePreservesBounds	ergo_exec_pty_open
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYReattach	exec.DetachAndReattachPTYPreservesSession	ergo_exec_fd_dup
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSize	exec.OpenPTYAndResizePreservesBounds	ergo_exec_pty_size
+github.com/cevr/ergo/runtime/v1/exec.ExecWaitFor	exec.WaitForBodyAgreesWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningExited	exec.WaitForBodyAgreesWithGo	ergo_exec_running_exited
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningWait	exec.WaitForBodyAgreesWithGo	ergo_exec_running_wait
+github.com/cevr/ergo/runtime/v1/exec.ExecOpenPTY	exec.PTYViaAgreesWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYOpen	exec.OpenPTYAndResizePreservesBounds
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYReattach	exec.DetachAndReattachPTYPreservesSession
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSize	exec.OpenPTYAndResizePreservesBounds
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYResize	exec.OpenPTYAndResizePreservesBounds	ergo_exec_pty_resize
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYRead	exec.PTYEchoAndCloseRefusesFurtherOps	ergo_exec_fd_read
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYWrite	exec.PTYEchoAndCloseRefusesFurtherOps	ergo_exec_fd_write
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeOpen	exec.PipeViaAgreesWithGo	ergo_exec_pipe_open
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeReattach	exec.HostAndMemorySessionsRoundTripPipeAndPTY	ergo_exec_pipe_dup
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeRead	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_read
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeWrite	exec.PipeCarriesBytesAsGo	ergo_exec_pipe_write
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYRead	exec.PTYEchoAndCloseRefusesFurtherOps
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYWrite	exec.PTYEchoAndCloseRefusesFurtherOps
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeOpen	exec.PipeViaAgreesWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeReattach	exec.HostAndMemorySessionsRoundTripPipeAndPTY
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeRead	exec.PipeCarriesBytesAsGo
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeWrite	exec.PipeCarriesBytesAsGo
 github.com/cevr/ergo/runtime/v1/exec.ExecHostCloseFD	exec.PipeCarriesBytesAsGo	ergo_exec_fd_close
-github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	exec.PTYStartAndSpawnViaAgreeWithGo	ergo_exec_pty_spawn
-github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	exec.DetachAndReattachPTYPreservesSession	ergo_exec_detached_into_detached
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	exec.MemoryInteractiveRunEchoesItsStdin	ergo_exec_detached_new
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	exec.MemoryInteractiveRunEchoesItsStdin	ergo_exec_alive
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_take_stdout
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_buffered_stdout
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_take_stdin
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_close
-github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierState	exec.MemInteractiveDetachAgreesWithGo	ergo_exec_detached_info
+github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	exec.PTYStartAndSpawnViaAgreeWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	exec.DetachAndReattachPTYPreservesSession
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	exec.MemoryInteractiveRunEchoesItsStdin
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	exec.MemoryInteractiveRunEchoesItsStdin
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	exec.MemInteractiveDetachAgreesWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierDetach	exec.MemInteractiveDetachAgreesWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierIsDetached	exec.MemInteractiveDetachAgreesWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierComplete	exec.MemInteractiveDetachAgreesWithGo
+github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierState	exec.MemInteractiveDetachAgreesWithGo
 github.com/cevr/ergo/runtime/v1.TaskAlarm.Cancel	task.CancelBeforeFireNeverStops	ergo_task_alarm_cancel
 github.com/cevr/ergo/runtime/v1.TaskAlarm.Close	task.CancelBeforeFireNeverStops
 github.com/cevr/ergo/runtime/v1.TaskStopAfter	task.CancelBeforeFireNeverStops

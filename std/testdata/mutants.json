@@ -5,8 +5,8 @@
       "name": "std1a-seal-task",
       "origin": "STD1a",
       "file": "std/prelude.ergo",
-      "from": "type Task[T own, E] {\n\truntimeOnly(),",
-      "to": "type Task[T own, E] {",
+      "from": "type Task[T own, E] {\n\truntimeOnly(),\n\t// Wait takes the task: its one result moves out once (#197 q54).\n\t// Stop lends it, so a law can say what holds after it.\n\town Wait() T fails E,\n\tStop(),\n\t// Closer's Close is the Task's release (#197 L8 B3t; resources R1):\n\t// its owner's scope calls it at the scope's end when no Wait took the\n\t// task. It stops the task and waits until it has ended, as Stop does,\n\t// and drops its typed failure; a Task is a resource.\n\t..Closer,\n\t// Keeping's drain gives back the result the body returned that no Wait\n\t// took, for the owner's release after Close (resources R13, Q5). Only\n\t// the release calls it.\n\t..Keeping[T],\n",
+      "to": "type Task[T own, E] {\n\t// Wait takes the task: its one result moves out once (#197 q54).\n\t// Stop lends it, so a law can say what holds after it.\n\town Wait() T fails E,\n\tStop(),\n\t// Closer's Close is the Task's release (#197 L8 B3t; resources R1):\n\t// its owner's scope calls it at the scope's end when no Wait took the\n\t// task. It stops the task and waits until it has ended, as Stop does,\n\t// and drops its typed failure; a Task is a resource.\n\t..Closer,\n",
       "rule": "A runtime Task cannot be forged by a program provider.",
       "killers": [
         "fixture:conformance/check/reject/std-seal-and-needs/task-is-sealed.ergo"
@@ -32,6 +32,17 @@
       "rule": "types.md Generics 2: the prelude's ordered gives the verdicts the deleted built-in gave, string included.",
       "killers": [
         "fixture:conformance/check/reject/selfhost-parity/prelude-ordered-admits-its-set.ergo"
+      ]
+    },
+    {
+      "name": "keeping-drain-exported",
+      "origin": "wf10 CHECK-SELF-HOSTED-REFUSES-A-PROGRAM-TYPE-THAT-IMPLEMENTS-A-SEALED-PRELUDE-TYPE-AS-STAGE-0 r1",
+      "file": "std/prelude.ergo",
+      "from": "own drain() []T,",
+      "to": "own Drain() []T,",
+      "rule": "Keeping cannot be forged by a program provider: only the release calls its drain (resources R13).",
+      "killers": [
+        "fixture:conformance/check/reject/selfhost-parity/keeping-is-sealed.ergo"
       ]
     }
   ]

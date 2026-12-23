@@ -1,6 +1,5 @@
 import api
 import filepath
-import flag
 import fs
 import github.com/cevr/ergo/modules/board/board
 import github.com/cevr/ergo/modules/board/board/boardapi
@@ -307,19 +306,11 @@ func profileHeader(profile string) []http.Field {
 	[]http.Field{http.Field{Name: "Board-Profile", Value: profile}}
 }
 
-func unauthenticated(args []string, why string) api.Output {
-	if args.Len() > 0 && (args[0] == "--json" || args[0] == "-json") {
+func unauthenticated(asJSON bool, why string) api.Output {
+	if asJSON {
 		return api.Output{Out: "{\"_tag\":\"Unauthenticated\"}\n", Err: "", Code: 3}
 	}
 	api.Output{Out: "", Err: "Unauthenticated: \(why)\n", Code: 3}
-}
-
-func parsesAsCommand(args []string) bool {
-	let _ = boardcli.Parse(args) catch {
-	case flag.Failure:
-		return false
-	}
-	true
 }
 
 // oneLine is s with its line breaks as spaces, so a refusal is one line.
@@ -346,11 +337,11 @@ func requestOutcome(conn rpc.Conn, r boardapi.Request) boardapi.Outcome fails rp
 	boardcli.Read(r, api.Output{Out: text + "\n", Err: "", Code: 0})
 }
 
-func unreachable(client boardrpc.Client, where string, line []string) option.Option[api.Output] {
+func unreachable(client boardrpc.Client, where string, asJSON bool) option.Option[api.Output] {
 	let _ = boardrpc.WhoamiChecked(client, board.WhoamiInput{option.None}) catch {
 	case rpc.Transport as t:
 		if strings.Contains(t.Reason, "status 401") {
-			return option.Some[api.Output]{unauthenticated(line, "the board server at \(where) did not identify you (reach it through tailscale serve, signed in to the tailnet)")}
+			return option.Some[api.Output]{unauthenticated(asJSON, "the board server at \(where) did not identify you (reach it through tailscale serve, signed in to the tailnet)")}
 		}
 		return option.Some{api.Output{Out: "", Err: "no board server answers at \(where): \(t.Reason)\n", Code: 1}}
 	case board.Unauthenticated, board.Gone, board.BoardNotFound, board.StoreFailed:
@@ -367,31 +358,24 @@ func unreachable(client boardrpc.Client, where string, line []string) option.Opt
 // as the wire's typed failures, so a refusal (a status other than 200, or
 // a dropped connection) ends with status 1 and one reason line.
 func runClient(conn rpc.Conn, where string, args []string) api.Output {
-	let line = api.JSONFirst(args)
-	let mut rest = line
-	if rest.Len() > 0 && (rest[0] == "--json" || rest[0] == "-json") {
-		rest = rest[1:]
-	}
-	if parsesAsCommand(rest) {
-		match unreachable(boardrpc.NewClient(conn), where, line) {
-		case option.Some[api.Output] as o:
-			return o.Value
-		case option.None:
-		}
-	}
-	let g = api.GlobalsOf(line)
-	let request = boardcli.Parse(g.Rest) catch {
+	let p = surfaces.CliPolicy()
+	let line = boardcli.Parse(args, p) catch {
 	case err:
-		return api.Refused(err)
+		return api.RefusedAs(err, p.UsageText, p.UsageCode)
 	}
-	let outcome = requestOutcome(conn, request) catch {
+	match unreachable(boardrpc.NewClient(conn), where, line.JSON) {
+	case option.Some[api.Output] as o:
+		return o.Value
+	case option.None:
+	}
+	let outcome = requestOutcome(conn, line.Request) catch {
 	case rpc.Transport as t:
 		if strings.Contains(t.Reason, "status 401") {
-			return unauthenticated(line, "the board server at \(where) did not identify you (reach it through tailscale serve, signed in to the tailnet)")
+			return unauthenticated(line.JSON, "the board server at \(where) did not identify you (reach it through tailscale serve, signed in to the tailnet)")
 		}
 		return api.Output{Out: "", Err: "the board server at \(where) refused the call: \(oneLine(t.Reason))\n", Code: 1}
 	}
-	boardcli.Show(outcome, g.JSON, surfaces.CliPolicy())
+	boardcli.Show(outcome, line.JSON, p)
 }
 
 func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {

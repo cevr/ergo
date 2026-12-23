@@ -2412,7 +2412,7 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 			return
 		}
 		let recvT = ResolveExprType(prog, ctx, fb, se.X, TypeVoid)
-		let fi = FieldIndexByName(prog.Types, recvT, selName)
+		let fi = FieldIndexByName(prog.Types, borrowedRecord(prog.Types, recvT), selName)
 		if fi >= 0 {
 			CompileExprNode(prog, ctx, fb, se.X, recvT, false)
 			EmitOp(prog, OpGetField, uint8(0), uint32(fi), uint32(0), uint32(0), fb.File, fun)
@@ -2504,6 +2504,33 @@ func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let trailWant = compileExprParamOf(*prog, trailFnT, argN)
 	let tn = compileExprTrailing(prog, ctx, fb, id, trailWant)
 	EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(argN)+tn, targRun, fb.File, id)
+}
+
+// ACallOfAFieldRunsTheFieldsFunction: r.Load(k) calls the function the
+// field Load of r's record holds, and a function Load whose first
+// parameter is r's type when the record has no such field, whatever
+// another type declares under that name, for r a local, a value parameter,
+// a mut parameter and a field of a mut parameter's field, generic or not.
+// The field wins over a function of its name on r's own type (both), as
+// the checker resolves it and the Go route runs it. Before the fix a call
+// on a mut parameter looked for the field on the borrow's own type, found
+// none and looked for a method (wf10: compiler/check/diag's
+// imported.Load(k, path) was "unknown method Load"). Mutants:
+// eval-field-call-through-a-borrow-is-a-method-call,
+// eval-method-call-takes-another-types-field.
+law ACallOfAFieldRunsTheFieldsFunction(field bool, both bool, place uint8, generic bool, n int8, k int8) {
+	let (tp, ta) = if generic { ("[T]", "[int]") } else { ("", "") }
+	let hidden = if both { "func Load" + tp + "(h Holder" + tp + ", k int) int { h.N * 7 + k + 1000 }\n\n" } else { "" }
+	let holder = "type Holder" + tp + " { N int, Load func(k int) int }\n\n" + hidden
+	let plain = "type Plain" + tp + " { N int }\n\nfunc Load" + tp + "(p Plain" + tp + ", k int) int { p.N * 3 + k }\n\n"
+	let t = if field { "Holder" + ta } else { "Plain" + ta }
+	let made = if field { t + "{N: \(int(n)), Load: func(k int) int { k * 5 - 1 }}" } else { t + "{N: \(int(n))}" }
+	let boxes = "type Inner { R " + t + " }\n\ntype Outer { In Inner }\n\n"
+	let vias = "func byValue(r " + t + ", k int) int { r.Load(k) }\n\nfunc byMut(r mut " + t + ", k int) int { r.Load(k) }\n\nfunc byField(o mut Outer, k int) int { o.In.R.Load(k) }\n\n"
+	let calls = []string{"r.Load(\(int(k)))", "byValue(r, \(int(k)))", "byMut(&r, \(int(k)))", "byField(&o, \(int(k)))"}
+	let want = if field { int(k)*5 - 1 } else { int(n)*3 + int(k) }
+	let body = "\tlet mut r = " + made + "\n\tlet mut o = Outer{In: Inner{R: r}}\n\tr.N = r.N + 0\n\to.In.R.N = r.N\n\tassert " + calls[int(place)%calls.Len()] + " == \(want)\n"
+	verdictLinesOf(holder+plain+boxes+vias+"test Calls {\n"+body+"}\n") == []string{"ok Calls"}
 }
 
 func isTypeSyntaxArgList(prog Program, ctx CompileUnitCtx, fb FnBuilder, list syntax.List) bool {
@@ -2909,6 +2936,18 @@ func emitPkgOrNativeCall(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 	let nat = ResolveStdNativeID(pkgPath, symName)
 	if nat != NatNone {
 		compileNativeArgsAndCall(prog, ctx, fb, nat, argsList, targRun, callNode)
+		return true
+	}
+	// An import go name is of Go's package, which has no package number (its
+	// pkgNum is 0): it never names a function of the Ergo package at 0, nor
+	// the caller's own.
+	if pkgNum == uint32(0) && externrowsGoImport(parsedAt(ctx, fb.File), callNode) {
+		match externrowsCallee(*prog, pkgPath+"."+symName, uint32(syntax.Len(argsList))) {
+		case option.Some as c:
+			emitDirectFnCall(prog, ctx, fb, c.Value, argsList, targRun, callNode)
+		case option.None:
+			externrowsRefuse(prog, fb.File, pkgPath+"."+symName, callNode)
+		}
 		return true
 	}
 	match prog.FnByKey.Get("\(pkgNum):\(symName)") {

@@ -204,6 +204,24 @@
       "killers": ["command:lanework-self-test"]
     },
     {
+      "name": "lanework-go-left-merges-as-text",
+      "origin": "wf10 GITATTRIBUTES-MERGES-GO-LEFT-AND-THE-LINUX-PREBUILT-TABLES-BY-THEIR-CLASS",
+      "file": ".gitattributes",
+      "from": "compiler/hygiene/testdata/go-left.txt merge=ergo-lines\n",
+      "to": "",
+      "rule": "go-left.txt merges as a set of lines, so two lanes that each delete Go merge without a conflict.",
+      "killers": ["command:lanework-self-test"]
+    },
+    {
+      "name": "lanework-go-frozen-merges-as-text",
+      "origin": "wf10 GITATTRIBUTES-MERGES-GO-LEFT-AND-THE-LINUX-PREBUILT-TABLES-BY-THEIR-CLASS",
+      "file": ".gitattributes",
+      "from": "compiler/hygiene/testdata/go-frozen.txt merge=ergo-lines\n",
+      "to": "",
+      "rule": "go-frozen.txt merges as a set of lines, so two lanes that each delete Go merge without a conflict.",
+      "killers": ["command:lanework-self-test"]
+    },
+    {
       "name": "build-ergo-overwrites-unchanged-binary",
       "origin": "SELF-CLI-IS-BUILT-AS-BIN-ERGO-SELF-BY-ONE-SCRIPT-P1",
       "file": "scripts/build-ergo.sh",

@@ -1,0 +1,5 @@
+kind mcp
+generator ergo gen mcp
+subject ergo.dev/tn1/api.Api
+contract sha256:e1f046c0498abdb6dd9149ede114b3e1d2948fe7ba042687d5971838dedce574
+digest sha256:e5e97b060e31fda7037bfbc67e832bb38f9fa1fdeeb3e1aa42cd8491652f6714

@@ -39,11 +39,12 @@ import (
 // stepPrograms are the programs a step's argv may start, by the exact name
 // it uses.
 var stepPrograms = map[string]string{
-	"go":         "the go command",
-	"env":        "env NAME=VALUE... COMMAND, each NAME one of stepEnvironmentNames",
-	"timeout":    "timeout DURATION COMMAND",
-	"sh":         "sh -c SCRIPT [NAME [ARG...]], SCRIPT one of reviewedScripts",
-	"./bin/ergo": "the compiler the gate builds",
+	"go":              "the go command",
+	"env":             "env NAME=VALUE... COMMAND, each NAME one of stepEnvironmentNames",
+	"timeout":         "timeout DURATION COMMAND",
+	"sh":              "sh -c SCRIPT [NAME [ARG...]], SCRIPT one of reviewedScripts",
+	"./bin/ergo":      "the compiler the gate builds",
+	"./bin/ergo-self": "the self-hosted compiler the gate builds (scripts/build-ergo.sh)",
 }
 
 // stepEnvironmentNames are the variables a step may set, in an env prefix or
