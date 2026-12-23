@@ -77,6 +77,11 @@ func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorE
 		}
 	case _:
 	}
+	match try methodvaluesValue(pb, fb, se) {
+	case option.Some as m:
+		return m.Value
+	case option.None:
+	}
 	if try addressable(pb, fb, n, true) {
 		let r = try placeRef(pb, fb, n)
 		let ft = pb.tab.Types[fb.locals[r]].Elem
@@ -503,7 +508,7 @@ law ImportedNamedContextConvertsToValue(n int) {
 func composite(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cl syntax.CompositeLit, want int) int fails Refused {
 	let t = typeOf(pb, fb, n) catch {
 	case Refused as r:
-		if want < 0 {
+		if want < 0 || typesWiredJoinedRefusal(r) {
 			return r
 		}
 		want

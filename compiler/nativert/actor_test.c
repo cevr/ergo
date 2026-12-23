@@ -18,7 +18,7 @@
    waits on real time.
 
    Modes for the agreement and the receipt (docs/receipts/native-actors.md):
-   --script TEXT SEED plays an actor script (scripts/actoragree) in the
+   --script TEXT SEED plays an actor script (testdata/actor-events) in the
    deterministic mode; --bench hop|stream|spawn N runs N hops through a
    ring, N messages into one running actor, or N spawn+exits, on one
    worker; --density N prints the counted and resident bytes of N idle
@@ -1293,7 +1293,7 @@ static void test_turn_arena(void) {
     check_drained("turn_arena_park_4w");
 }
 
-/* ---- --script: an actor script of scripts/actoragree ---- */
+/* ---- --script: an actor script of testdata/actor-events ---- */
 
 enum { SC_MAX = 16u, SC_SENDS = 64u };
 

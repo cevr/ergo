@@ -229,7 +229,7 @@
       "name": "px2-cli-drops-flag",
       "origin": "wf10/domain PX2",
       "file": "examples/pipeline/pipeline/pipelinecli/cli.ergo",
-      "from": "\t\tout = out.Append(\"-stage=\\(x.C.Stage)\")\n",
+      "from": "\tout = out.Append(\"-stage=\\(x.C.Stage)\")\n",
       "to": "",
       "rule": "The command line carries every field of a request: pipelinecli's laws Agrees (AF1; it was SurfacesAgree's line arm) and ArgsRoundTrip.",
       "anchor": {
