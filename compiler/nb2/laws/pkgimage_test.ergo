@@ -26,7 +26,7 @@ let onPackageBody = context needs os.TestAmbient {
 // pkgimageNamedOnTestHost runs a body of an image over the test's host.
 func pkgimageNamedOnTestHost() pkgimageNamed needs os.TestAmbient {
 	let runner = with context { exec.Runner: exec.NewTestHost() } { InForce[exec.Runner]() }
-	pkgimageNamed{runner: runner, bin: "/package", source: "", name: "body"}
+	pkgimageNamed{runner: runner, bin: "/package", size: 0, source: "", name: "body"}
 }
 
 // pkgimageHome is the test's folder, "" for none.

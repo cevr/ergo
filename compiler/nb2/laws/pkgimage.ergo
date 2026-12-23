@@ -24,6 +24,7 @@ import fs
 import fstest
 import math
 import option
+import strconv
 import strings
 import sync
 
@@ -83,7 +84,7 @@ func pkgimageCases(cases []([]interp.V), folders option.Option[pkgimageFolders])
 func pkgimageRunLaw(b pkgimageBody, folders option.Option[pkgimageFolders], bin string, text string, source string) NativeResult needs fs.Writes | exec.Runner {
 	match folders {
 	case option.None:
-		with context { exec.Runner: pkgimageNamed{runner: InForce[exec.Runner](), bin: bin, source: source, name: b.Name} } {
+		with context { exec.Runner: pkgimageNamed{runner: InForce[exec.Runner](), bin: bin, size: text.Len(), source: source, name: b.Name} } {
 			let (nr, _) = judgeNodes(bin, b.Cases, b.Sites, true, func() string { "" })
 			nr
 		}
@@ -100,7 +101,7 @@ func pkgimageRunLaw(b pkgimageBody, folders option.Option[pkgimageFolders], bin 
 			}
 		}
 		let runner = with context { exec.Runner: f.Value.confined } { InForce[exec.Runner]() }
-		with context { exec.Runner: pkgimageNamed{runner: runner, bin: own, source: source, name: b.Name} } {
+		with context { exec.Runner: pkgimageNamed{runner: runner, bin: own, size: text.Len(), source: source, name: b.Name} } {
 			let (nr, _) = judgeNodes(own, b.Cases, b.Sites, true, fresh)
 			nr
 		}
@@ -938,14 +939,44 @@ func pkgimageReaches(prog mir.Program, at []int, b pkgimageBody, bad Map[int, st
 // the one-body route (nodeCommand) as the same node of the body name, with
 // the arguments an interpreted case reads (runnerCaseArgs: the package's
 // source, os.TestSource, in one argument: a sandbox takes no argument that is
-// a path out of its folder). A command that is no node of bin runs as it is.
-type pkgimageNamed { runner Context[exec.Runner], bin string, source string, name string } implements exec.Runner
+// a path out of its folder), and size, the image's bytes, over the body's own
+// memory (pkgimageBound). A command that is no node of bin runs as it is.
+type pkgimageNamed { runner Context[exec.Runner], bin string, size int, source string, name string } implements exec.Runner
 
 func pkgimageCommand(p pkgimageNamed, c exec.Command) exec.Command {
 	if c.Args.Len() < 4 || c.Args[3] != p.bin {
 		return c
 	}
-	exec.Command{..c, Args: c.Args[0:4].Append(p.name).Append("--source=" + p.source).Concat(c.Args[4:c.Args.Len()])}
+	exec.Command{..c, Args: []string{pkgimageBound(c.Args[0], p.size)}.Concat(c.Args[1:4]).Append(p.name).Append("--source=" + p.source).Concat(c.Args[4:c.Args.Len()])}
+}
+
+// pkgimageBound is the address-space bound arg (nodeCommand's --as=N) with
+// size bytes over it: the image maps the code of every body of its package,
+// which is no memory of the one body that runs.
+func pkgimageBound(arg string, size int) string {
+	let own = pkgimageBoundOf(arg)
+	if own < 0 { arg } else { "--as=\(own + size)" }
+}
+
+// pkgimageBoundOf is the bytes arg bounds, -1 when it is no such bound.
+func pkgimageBoundOf(arg string) int {
+	if !strings.HasPrefix(arg, "--as=") {
+		return -1
+	}
+	strconv.Atoi(arg[5:arg.Len()]) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		return -1
+	}
+}
+
+// ABodysMemoryIsTheSameInAnImageOfAnySize: a body's process has the memory
+// the one-body route gives it (nodeCommand's bound) once its image is
+// mapped, however large the image is. Mutant:
+// laws-package-image-counts-against-its-bodies.
+law ABodysMemoryIsTheSameInAnImageOfAnySize(size uint32) {
+	let one = nodeCommand("/package", 1).Args[0]
+	let own = pkgimageBoundOf(one)
+	own > 0 && pkgimageBoundOf(pkgimageBound(one, int(size))) - int(size) == own
 }
 
 func Run(p pkgimageNamed, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
@@ -1202,7 +1233,7 @@ func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend
 		let why = if bi < 0 { testWhy[i] } else { image.Refused.Get(bi).GetOr("") }
 		let mut outcome = pkgimageRefused(why)
 		if why == "" {
-			with context { exec.Runner: pkgimageNamed{runner: runner, bin: bin, source: source, name: bodies[bi].Name} } {
+			with context { exec.Runner: pkgimageNamed{runner: runner, bin: bin, size: image.Text.Len(), source: source, name: bodies[bi].Name} } {
 				outcome = bodies[bi].pkgimageTest(bin)
 			}
 		}
