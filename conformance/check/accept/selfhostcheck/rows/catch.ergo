@@ -11,7 +11,7 @@ type C {}
 func fail() string fails A | B | C { return A }
 
 func rest() string fails B {
-	let v = try fail() catch { //want: rows
+	let v = try fail() catch { //want: rows // want S101
 	case B:
 		"b"
 	}
@@ -27,7 +27,7 @@ func listed() string fails A | C {
 }
 
 func two() string {
-	let v = try fail() catch { //want: rows
+	let v = try fail() catch { //want: rows // want S101
 	case A, B:
 		"ab"
 	}
@@ -35,8 +35,8 @@ func two() string {
 }
 
 func all() string {
-	let v = try fail() catch {
-	case err:
+	let v = fail() catch {
+	case err: // want S110
 		"any"
 	}
 	v

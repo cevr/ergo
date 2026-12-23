@@ -7,11 +7,11 @@ type Store { Get() string }
 type Clock { Now() int }
 
 func Read() string {
-	return Store.Get() //want: rows
+	return Store.Get() //want: rows // want S102
 }
 
 func Stamp() int {
-	Clock.Now() //want: rows
+	Clock.Now() //want: rows // want S102
 }
 
 func main() {}

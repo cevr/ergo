@@ -20,24 +20,24 @@ func both() int needs Console | Store {
 }
 
 func direct(s string) {
-	Console.Println(s) //want: rows
+	Console.Println(s) //want: rows // want S102
 }
 
 func viaCall(s string) {
-	show(s) //want: rows
+	show(s) //want: rows // want S102
 }
 
 func extra() int needs Console {
 	show("y")
-	read() //want: rows
+	read() //want: rows // want S102
 }
 
 func many() int fails Bad {
-	show("z") //want: rows
-	both() //want: rows
+	show("z") //want: rows // want S102
+	both() //want: rows // want S102 S102
 }
 
 func reversed() {
-	let n = read() //want: rows
-	show("\(n)") //want: rows
+	let n = read() //want: rows // want S102
+	show("\(n)") //want: rows // want S102
 }

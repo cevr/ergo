@@ -32,7 +32,7 @@ func run(f func()) { f() }
 func fieldClosed() {
 	let b = Box{r: open(1), n: 1}
 	b.r.Close()
-	lendBox(b) //want: flow
+	lendBox(b) //want: flow // want S108
 }
 
 func fieldTakenTwice(n int) {
@@ -40,14 +40,14 @@ func fieldTakenTwice(n int) {
 	if n > 1 {
 		b.r.Close()
 	}
-	lend(b.r) //want: flow
-	b.r.Close() //want: flow
+	lend(b.r) //want: flow // want S108
+	b.r.Close() //want: flow // want S108
 }
 
 func fieldTakenUsed() {
 	let b = Box{r: open(1), n: 1}
 	b.r.Close()
-	lend(b.r) //want: flow
+	lend(b.r) //want: flow // want S108
 }
 
 func fieldTakenJoined(n int) {
@@ -57,16 +57,16 @@ func fieldTakenJoined(n int) {
 	} else {
 		b.r.Close()
 	}
-	lend(b.r) //want: flow
+	lend(b.r) //want: flow // want S108
 }
 
 func fieldTakenLent(b Box) {
-	b.r.Close() //want: flow
+	b.r.Close() //want: flow // want S108
 }
 
 func fieldKept() {
 	let b = Box{r: open(1), n: 1}
-	keep(b.r) //want: flow
+	keep(b.r) //want: flow // want S108
 	lendBox(b)
 }
 
@@ -74,25 +74,25 @@ func fieldLent() {
 	let b = Box{r: open(1), n: 1}
 	lend(b.r)
 	keepBox(b)
-	lend(b.r) //want: flow
+	lend(b.r) //want: flow // want S108
 }
 
 func litLent() {
 	let a = open(1)
 	lendBox(Box{r: a, n: 0})
-	lend(a) //want: flow
+	lend(a) //want: flow // want S108
 }
 
 func indexed() {
 	let l = []Res{open(1)}
 	lend(l[0])
-	l[0].Close() //want: flow
+	l[0].Close() //want: flow // want S108
 }
 
 func lentElements() {
 	let l = []Res{open(1)}
 	for e in l {
-		keep(e) //want: flow
+		keep(e) //want: flow // want S108
 	}
 }
 
@@ -110,7 +110,7 @@ func matched() {
 		keep(v)
 	case Empty:
 	}
-	match h { //want: flow
+	match h { //want: flow // want S108
 	case Res as v:
 		lend(v)
 	case Empty:

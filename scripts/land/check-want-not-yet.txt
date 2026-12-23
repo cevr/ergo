@@ -12,14 +12,14 @@ conformance/check/accept/check/totality	conformance/check/accept/check/totality/
 conformance/check/accept/fixtures/migrated	conformance/check/accept/fixtures/migrated/checkout.ergo: want [], got [S106@56 S106@57]
 conformance/check/accept/lint/narration/holdout/files	conformance/check/accept/lint/narration/holdout/files/examples__cron__schedule__expr.ergo: want [], got [S104@23 S104@24]
 conformance/check/accept/lint/narration/suite/files	conformance/check/accept/lint/narration/suite/files/examples__chat__cmd__chat__main.ergo: want [], got [S104@10]
-conformance/check/accept/selfhostcheck/flow	conformance/check/accept/selfhostcheck/flow/aggregates.ergo: want [], got [S108@113 S108@35 S108@43 S108@44 S108@50 S108@60 S108@64 S108@69 S108@77 S108@83 S108@89 S108@95]
+conformance/check/accept/selfhostcheck/flow/differs	conformance/check/accept/selfhostcheck/flow/differs/own_mark_without_effect.ergo: want [S110@2], got []: the self-hosted checker does not refuse an own mark on a parameter whose type is no resource
 conformance/check/accept/selfhostcheck/mapped_asset/assetdiag	conformance/check/accept/selfhostcheck/mapped_asset/assetdiag/data/query.txt: a file the case does not judge, got [S108@2]
 conformance/check/accept/selfhostcheck/mapped_asset/companiondiag	conformance/check/accept/selfhostcheck/mapped_asset/companiondiag/schema/b.sch: a file the case does not judge, got [S108@2]
 conformance/check/accept/selfhostcheck/mapped_asset/inlinecompanion	conformance/check/accept/selfhostcheck/mapped_asset/inlinecompanion/use/use.ergo: want [], got [S108@6]
 conformance/check/accept/selfhostcheck/mapped_asset/inlineliteral	conformance/check/accept/selfhostcheck/mapped_asset/inlineliteral/use/use.ergo: want [], got [S108@6]
 conformance/check/accept/selfhostcheck/mapped_asset/unusedasset	conformance/check/accept/selfhostcheck/mapped_asset/unusedasset/use/use.ergo: want [], got [S110@1]
-conformance/check/accept/selfhostcheck/own	conformance/check/accept/selfhostcheck/own/mapkey.ergo: want [], got [S108@13 S108@22 S108@22 S108@27 S110@18 S112@13 S112@27 S112@31 S112@33 S112@35]
-conformance/check/accept/selfhostcheck/rows	conformance/check/accept/selfhostcheck/rows/catch.ergo: want [], got [S101@14 S101@30 S110@39]
+conformance/check/accept/selfhostcheck/own/differs	conformance/check/accept/selfhostcheck/own/differs/refused_key_dropped_too.ergo: want [S108@3], got [S108@3 S108@3]: it refuses a map key that is not comparable and the drop of the same let; unused_let_of_a_refused_map_key.ergo: want [S108@3 S110@3 S112@3], got [S108@3 S112@3]: an error in a let's initializer hides that the let is unused
+conformance/check/accept/selfhostcheck/rows/differs	conformance/check/accept/selfhostcheck/rows/differs/try_over_a_whole_catch.ergo: want [S108@7], got []: it does not refuse a try over a catch that handles every failure; unused_let_of_a_refused_literal.ergo: want [S101@9 S110@9], got [S101@9]: an error in a let's initializer hides that the let is unused
 conformance/check/agree/neg-cross	conformance/check/agree/neg-cross/miss/miss.neg.ergo: want [], got [S104@1]
 conformance/check/probes	conformance/check/probes/capability-method-needs.ergo: want [S109@1], got [S102@7 S108@3 S108@7]
 conformance/check/retired-go-interop	conformance/check/retired-go-interop/G9-extern-allowlist.neg.ergo: want [S104@11 S108@10 S108@7 S108@8 S109@9], got []
