@@ -1,0 +1,16 @@
+./atlas/api/apicli
+./atlas/automations
+./atlas/cutover
+./clientgen/api/apitest
+./cloudflare/memory
+./fleet/bucket
+./fleet/tcp
+./fluid/look
+./git/local
+./git/wire
+./infra/api
+./infra/api/apimcp
+./qualify/stores
+./render/api/apiapi
+./wayland/screen
+./work/btrfs
