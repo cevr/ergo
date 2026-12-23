@@ -68,8 +68,10 @@
 #                     LAND_BOX_BIG (nb2fixpoint's box size: --vcpus 16 --mem-mib 32768,
 #                     dropped when the snapshot is size-locked), LAND_BOX_CREATE
 #                     (more create flags: --secrets GH_TOKEN), LAND_BOX_HEL (a host
-#                     path: a line naming one that exists here stays here) and
-#                     LAND_BOX_CC (the C toolchain: a line naming it stays here)
+#                     path: a line naming one that exists here stays here),
+#                     LAND_BOX_CC (the C toolchain: a line naming it stays here) and
+#                     LAND_BOX_NET (a failed toolchain download: a red line whose
+#                     output has it failed by its box; empty: no line is read for it)
 #   LAND_LEASE_SECONDS the ledger lease (empty: the longest landing the timeouts allow)
 #   LAND_PREBUILT     run: the landing makes compiler/nativert's prebuilt runtime again
 #                     when its inputs changed; check: this host cannot, and such a
@@ -184,6 +186,7 @@ setup() {
   BOX_CREATE=${LAND_BOX_CREATE---secrets GH_TOKEN}
   BOX_HEL=${LAND_BOX_HEL-'(/home/|/workspaces/|/tmp/opencode/)[A-Za-z0-9_./@+-]*'}
   BOX_CC=${LAND_BOX_CC-'nativert-prebuilt|prebuilt\.sh|prebuilt-check|(^|[^A-Za-z0-9_./-])(cc|gcc|clang|clang-[0-9]+|aarch64-linux-gnu-[a-z+]+)([^A-Za-z0-9_-]|$)'}
+  BOX_NET=${LAND_BOX_NET-'install go[0-9.]+ for [a-z0-9/]+: Get .https://|(proxy|sum)[.]golang[.]org[^ ]*: (EOF|dial tcp|net/http: TLS handshake timeout|read tcp)'}
   PREBUILT=${LAND_PREBUILT:-run}
   LANES=${LAND_LANES:-$(dirname "$LANE")}
   SF=$STATE_DIR/landing.state
@@ -1184,7 +1187,8 @@ light_verify() {
 # the lines that stay (lbx_stays) run here meanwhile. Replay: the kept output is
 # printed in order, each line's output and exit in its place, counted by
 # vline_end as the sequential run counts it, so NRUN, NFAIL and FAILS read each
-# line's exit from its box. A box's failure is never a line's verdict: the line
+# line's exit from its box. A box's failure is never a line's verdict, and a red
+# line whose output has a failed toolchain download is one (BOX_NET): the line
 # goes back to the pool, after two failed boxes it runs here, and each failure
 # prints BOX-RETRY. Every box made and the scratch ref are removed on every
 # path (lbx_cleanup, also the EXIT trap; --delete-after is the backstop).
@@ -1507,6 +1511,10 @@ lbx_run() {
   [ "$lb_r" != 137 ] || { lbx_boxfail "$1" "killed by memory in $lb_b (exit 137)"; return; }
   instabox exec --timeout 300 "$lb_b" -- "gzip -c ~/landbox/$1.log | base64" >"$LBX/log/$1.b64" &&
     base64 -d <"$LBX/log/$1.b64" | gunzip >"$LBX/log/$1" || { lbx_boxfail "$1" "the output in $lb_b was not read"; return; }
+  if [ "$lb_r" != 0 ] && [ -n "$BOX_NET" ] && lb_net=$(grep -a -o -E "($BOX_NET).*" "$LBX/log/$1"); then
+    lbx_boxfail "$1" "the box could not download the toolchain ($(printf '%s\n' "$lb_net" | head -n 1 | cut -c1-120))"
+    return
+  fi
   echo "box $lb_b, $lb_s s" >"$LBX/where/$1"
   echo "$lb_r" >"$LBX/rc/$1.t" && mv "$LBX/rc/$1.t" "$LBX/rc/$1"
   echo "$(date -u +%H:%M:%SZ) line $1 exit $lb_r in $lb_s s"
