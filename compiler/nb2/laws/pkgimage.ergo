@@ -940,26 +940,26 @@ func pkgimageReaches(prog mir.Program, at []int, b pkgimageBody, bad Map[int, st
 // the arguments an interpreted case reads (runnerCaseArgs: the package's
 // source, os.TestSource, in one argument: a sandbox takes no argument that is
 // a path out of its folder), and size, the image's bytes, over the body's own
-// memory (pkgimageBound). A command that is no node of bin runs as it is.
+// memory (pkgimageRoom). A command that is no node of bin runs as it is.
 type pkgimageNamed { runner Context[exec.Runner], bin string, size int, source string, name string } implements exec.Runner
 
 func pkgimageCommand(p pkgimageNamed, c exec.Command) exec.Command {
 	if c.Args.Len() < 4 || c.Args[3] != p.bin {
 		return c
 	}
-	exec.Command{..c, Args: []string{pkgimageBound(c.Args[0], p.size)}.Concat(c.Args[1:4]).Append(p.name).Append("--source=" + p.source).Concat(c.Args[4:c.Args.Len()])}
+	exec.Command{..c, Args: []string{pkgimageRoom(c.Args[0], p.size)}.Concat(c.Args[1:4]).Append(p.name).Append("--source=" + p.source).Concat(c.Args[4:c.Args.Len()])}
 }
 
-// pkgimageBound is the address-space bound arg (nodeCommand's --as=N) with
+// pkgimageRoom is the address-space bound arg (nodeCommand's --as=N) with
 // size bytes over it: the image maps the code of every body of its package,
 // which is no memory of the one body that runs.
-func pkgimageBound(arg string, size int) string {
-	let own = pkgimageBoundOf(arg)
+func pkgimageRoom(arg string, size int) string {
+	let own = pkgimageRoomOf(arg)
 	if own < 0 { arg } else { "--as=\(own + size)" }
 }
 
-// pkgimageBoundOf is the bytes arg bounds, -1 when it is no such bound.
-func pkgimageBoundOf(arg string) int {
+// pkgimageRoomOf is the bytes arg bounds, -1 when it is no such bound.
+func pkgimageRoomOf(arg string) int {
 	if !strings.HasPrefix(arg, "--as=") {
 		return -1
 	}
@@ -975,8 +975,8 @@ func pkgimageBoundOf(arg string) int {
 // laws-package-image-counts-against-its-bodies.
 law ABodysMemoryIsTheSameInAnImageOfAnySize(size uint32) {
 	let one = nodeCommand("/package", 1).Args[0]
-	let own = pkgimageBoundOf(one)
-	own > 0 && pkgimageBoundOf(pkgimageBound(one, int(size))) - int(size) == own
+	let own = pkgimageRoomOf(one)
+	own > 0 && pkgimageRoomOf(pkgimageRoom(one, int(size)))-int(size) == own
 }
 
 func Run(p pkgimageNamed, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
