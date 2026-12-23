@@ -1,0 +1,11 @@
+./check/footprint
+./check/inc
+./check/readfoot
+./check/types
+./checkfloor
+./cmd/corpuscells
+./cmd/sizes
+./conformance
+./front
+./objfmt
+./testinputs
