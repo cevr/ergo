@@ -420,6 +420,11 @@ func Callee(k expr.Pkg, file int, x dense.ID[syntax.Node]) int {
 	}
 }
 
+// footprintNotRun is the scope of a node the walked frame does not run.
+let footprintNotRun = -2
+
+// walk adds what the body b of file runs to g's last frame: its calls,
+// each in the scope of the withs around it (-1 outside every with).
 func walk(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, bool], capOf dense.Col[store.PNode, dense.Opt[store.TKey]], types dense.Col[store.PNode, dense.Opt[store.TKey]], file int, b dense.ID[syntax.Node], work0 []uint32) []uint32 {
 	let tr = k.Parsed[file].Tree
 	let me = g.opaque.Len() - 1
@@ -431,6 +436,9 @@ func walk(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, b
 		let sc = scopes[scopes.Len()-1]
 		stack = stack[0 : stack.Len()-1]
 		scopes = scopes[0 : scopes.Len()-1]
+		if sc == footprintNotRun {
+			continue
+		}
 		let kind = syntax.KindOf(tr, x)
 		if kind == syntax.KFuncLit && !slices.Contains(inPlace, dense.Index(x)) {
 			// Making a function literal runs nothing: its body counts for
@@ -451,10 +459,11 @@ func walk(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, b
 			}
 			match dense.Unpack(c.Trailing) {
 			case option.Some{Value: t}:
-				if isWith(k.Parsed[file], c) {
-					inner = withScope(g, k, file, c, sc)
-					block = dense.Index(t)
-				}
+				// A with's block runs here, in the with's scope. Any other
+				// trailing block is a function literal passed to the
+				// call (grammar.md, Expressions 9): it runs nothing here.
+				inner = if isWith(k.Parsed[file], c) { withScope(g, k, file, c, sc) } else { footprintNotRun }
+				block = dense.Index(t)
 			case option.None:
 			}
 		} else if kind == syntax.KRangeStmt {
@@ -515,6 +524,39 @@ law AFunctionLiteralIsChargedWhereItIsCalled(n int) {
 	let writer = if form == 3 { want } else { none }
 	let need = if guarded { none } else { want }
 	want.Len() == (if two { 2 } else { 1 }) && footprintSameCaps(Caps(fs, w), writer) && footprintSameCaps(Needs(fs, cf), need) && (form != 2 || footprintSameCaps(Needs(fs, w), need))
+}
+
+// FootprintOfATrailingBlockIsItsLiterals: a call with a trailing block has
+// the footprint of the same call with the block written as a function
+// literal, its last argument: the block runs nothing where it is written,
+// and the call is opaque only when the literal's is. Seed n picks the callee
+// (one that never runs its argument, one that runs it, a function value),
+// whether the block needs one capability or two, whether the call is inside
+// a with that binds them, and whether the call is itself in a literal called
+// where it is written.
+law FootprintOfATrailingBlockIsItsLiterals(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let form = m % 3
+	let two = m/3%2 == 1
+	let guarded = m/6%2 == 1
+	let nested = m/12%2 == 1
+	let row = if two { "Log | Clock" } else { "Log" }
+	let body = " {\n\tLog.Put(\"x\")\n" + (if two { "\tlet _ = Clock.Now()\n" } else { "" }) + "\t1\n}"
+	let take = "func() int needs " + row
+	let around = func(call string) string {
+		let inner = if nested { "func() int needs " + row + " {\n" + call + "\n}()" } else { call }
+		if guarded { "\twith context { Log: Quiet, Clock: Fixed } {\n\t\tlet _ = " + inner + "\n\t}\n" } else { "\tlet _ = " + inner + "\n" }
+	}
+	let (params, name) = if form == 0 { ("", "keep") } else if form == 1 { ("", "run") } else { ("g func(n int, f " + take + ") int needs " + row, "g") }
+	let src = "type Log { Put(s string) }\n\ntype Clock { Now() int }\n\ntype Quiet {} implements Log\n\nfunc Put(_ Quiet, s string) {}\n\ntype Fixed {} implements Clock\n\nfunc Now(_ Fixed) int { 1 }\n\nfunc keep(n int, f " + take + ") int {\n\tn\n}\n\nfunc run(n int, f " + take + ") int needs " + row + " {\n\tf()\n}\n\nfunc literal(" + params + ") needs " + row + " {\n" + around(name+"(1, "+take+body+")") + "}\n\nfunc block(" + params + ") needs " + row + " {\n" + around(name+"(1)"+body) + "}\n"
+	let (fs, k) = lawFacts(src)
+	let l = lawFn(k, "literal")
+	let b = lawFn(k, "block")
+	if l < 0 || b < 0 {
+		return false
+	}
+	let known = form != 0 || Caps(fs, l).Len() == 0 && (guarded || Empty(fs, l))
+	known && Opaque(fs, b) == Opaque(fs, l) && Dies(fs, b) == Dies(fs, l) && footprintSameCaps(Caps(fs, b), Caps(fs, l)) && footprintSameCaps(Needs(fs, b), Needs(fs, l))
 }
 
 // footprintSameCaps is whether a and b hold the same capabilities, each once.
@@ -731,7 +773,7 @@ func bodyNames(k expr.Pkg, p syntax.Parsed, b dense.ID[syntax.Node], depth int) 
 func call(g mut graph, s store.Store, k expr.Pkg, typed dense.Col[store.PNode, bool], capOf dense.Col[store.PNode, dense.Opt[store.TKey]], types dense.Col[store.PNode, dense.Opt[store.TKey]], file int, x dense.ID[syntax.Node], me int, sc int) {
 	let tr = k.Parsed[file].Tree
 	let c = syntax.CallExprOf(tr, x)
-	if c.Trailing != dense.NoID[syntax.Node]() {
+	if c.Trailing != dense.NoID[syntax.Node]() && isWith(k.Parsed[file], c) {
 		g.opaque[me] = true
 		return
 	}
