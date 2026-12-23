@@ -2,6 +2,7 @@ import exec
 import fs
 import option
 import os
+import strings
 
 // elfDynTypeDyn is the ELF file type of a shared object (ET_DYN).
 let elfDynTypeDyn uint32 = uint32(3)
@@ -689,6 +690,653 @@ func LinkSharedObject(format LinkFormat, objs [][]byte, entry string, soname str
 	case LinkMachO64:
 		return linkRefuse("format", "a shared object request names LinkELF64Shared, not LinkMachO64")
 	}
+}
+
+let elfDynDtFlags uint64 = uint64(30)
+let elfDynDfStaticTls uint64 = uint64(0x10)
+let elfDynRx86TpOff64 uint32 = uint32(18)
+
+// Where a symbol of a hosted shared object is: in a library, at a loaded
+// address the base moves, at an offset of the thread-local block, at a
+// fixed value (an absolute symbol, or 0 for a weak undefined one), or
+// nowhere.
+let elfDynAtImport uint8 = uint8(1)
+let elfDynAtLoaded uint8 = uint8(2)
+let elfDynAtTls uint8 = uint8(3)
+let elfDynAtFixed uint8 = uint8(4)
+let elfDynAtNowhere uint8 = uint8(5)
+
+func elfDynHostedAt(ins []elfExecDynIn, defs Map[string, elfExecDynDef], input int, sym int) uint8 {
+	let d = ins[input].d
+	let name = d.SymNames[sym]
+	let mut i = input
+	let mut s = sym
+	if uint32(sym) >= d.FirstGlobal && (d.SymShndx[sym] == uint32(0) || d.SymBinds[sym] == BindWeak) {
+		match defs.Get(name) {
+		case option.Some{Value: def}:
+			i = def.input
+			s = def.sym
+		case option.None:
+		}
+	}
+	let sh = ins[i].d.SymShndx[s]
+	if sh == uint32(0) {
+		if elfExecDynNeedsImport(d, sym, defs) {
+			return elfDynAtImport
+		}
+		if name == "_GLOBAL_OFFSET_TABLE_" {
+			return elfDynAtLoaded
+		}
+		return if name != "" && d.SymBinds[sym] == BindWeak { elfDynAtFixed } else { elfDynAtNowhere }
+	}
+	if sh == shnAbs {
+		return elfDynAtFixed
+	}
+	if sh >= shnLoReserve || ins[i].class[int(sh)] == elfExecDynSkip {
+		return elfDynAtNowhere
+	}
+	let c = ins[i].class[int(sh)]
+	if c == elfExecDynTlsData || c == elfExecDynTlsBss { elfDynAtTls } else { elfDynAtLoaded }
+}
+
+// elfDynHostedRela is one dynamic relocation of a hosted shared object: it
+// fills GOT slot slot, or with slot -1 the word relocation reloc of input
+// names. dynsym is the import's .dynsym index, 0 for none. An import's
+// slot has reloc -1; any other row reads its symbol through reloc.
+type elfDynHostedRela {
+	kind   uint32,
+	slot   int,
+	input  int,
+	reloc  int,
+	dynsym int,
+}
+
+// elfDynHostedRelas are the dynamic relocations of ins, the relative ones
+// first, and the count of those. It refuses each relocation a shared
+// object cannot hold, so the writer meets only the kinds it patches.
+func elfDynHostedRelas(ins []elfExecDynIn, defs Map[string, elfExecDynDef], imports []string, importSlot Map[string, int], gotSlots int, exports int) ([]elfDynHostedRela, int) fails NotLinked {
+	let mut relative = []elfDynHostedRela{}
+	let mut others = []elfDynHostedRela{}
+	let mut index = Map[string, int]{}
+	let mut slotKind = MakeSlice[uint32](gotSlots)
+	for _ in 0..gotSlots {
+		slotKind = slotKind.Append(uint32(0))
+	}
+	for k, name in imports {
+		let dynsym = exports + k + 1
+		index[name] = dynsym
+		match importSlot.Get(name) {
+		case option.Some{Value: slot}:
+			slotKind[slot] = elfExecDynGlobDat
+			others = others.Append(elfDynHostedRela{kind: elfExecDynGlobDat, slot: slot, input: 0, reloc: -1, dynsym: dynsym})
+		case option.None:
+			return linkRefuse("reloc", "import \(name) has no GOT slot")
+		}
+	}
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for r in 0..d.RelocTypes.Len() {
+			let c = ins[i].class[int(d.RelocSecIdx[r])]
+			if c == elfExecDynSkip || c == elfExecDynBss || c == elfExecDynTlsBss {
+				continue
+			}
+			let t = d.RelocTypes[r]
+			let sym = int(d.RelocSyms[r])
+			let name = d.SymNames[sym]
+			let what = "input \(i): relocation \(r)"
+			if t == elfExecDynR32 || t == elfExecDynR32S {
+				return linkRefuse("reloc", what+" writes an absolute 32-bit address, which a shared object cannot relocate")
+			}
+			if t == elfExecDynTpOff32 {
+				return linkRefuse("reloc", what+": a shared object cannot hold a local-exec TLS offset")
+			}
+			let at = elfDynHostedAt(ins, defs, i, sym)
+			if at == elfDynAtNowhere {
+				return linkRefuse("reloc", what+" refers to \(name), which is not loaded")
+			}
+			if (t == elfExecDynGotTpOff) != (at == elfDynAtTls) {
+				return linkRefuse("reloc", what+" of type \(t) does not match \(name): only R_X86_64_GOTTPOFF reaches a thread-local word, and only one these inputs define")
+			}
+			let slot = ins[i].gotSlot[r]
+			if t == elfExecDynR64 {
+				if at == elfDynAtFixed {
+					continue
+				}
+				if c != elfExecDynData && c != elfExecDynTlsData {
+					return linkRefuse("reloc", what+" writes an absolute address into a read-only section, which the loader cannot relocate")
+				}
+				if at == elfDynAtImport {
+					let dynsym = match index.Get(name) {
+					case option.Some{Value: k}:
+						k
+					case option.None:
+						return linkRefuse("reloc", what+" refers to \(name), which is not imported")
+					}
+					others = others.Append(elfDynHostedRela{kind: elfExecDynR64, slot: -1, input: i, reloc: r, dynsym: dynsym})
+				} else {
+					relative = relative.Append(elfDynHostedRela{kind: elfDynRx86Relative, slot: -1, input: i, reloc: r, dynsym: 0})
+				}
+			} else if slot >= 0 {
+				if slotKind[slot] != uint32(0) || at == elfDynAtFixed {
+					continue
+				}
+				if at == elfDynAtTls {
+					slotKind[slot] = elfDynRx86TpOff64
+					others = others.Append(elfDynHostedRela{kind: elfDynRx86TpOff64, slot: slot, input: i, reloc: r, dynsym: 0})
+				} else {
+					slotKind[slot] = elfDynRx86Relative
+					relative = relative.Append(elfDynHostedRela{kind: elfDynRx86Relative, slot: slot, input: i, reloc: r, dynsym: 0})
+				}
+			} else if t == elfExecDynPc32 || t == elfExecDynPlt32 {
+				if at == elfDynAtFixed {
+					return linkRefuse("reloc", what+" is relative to its place and \(name) has a fixed value")
+				}
+			} else {
+				return linkRefuse("reloc", what+" of type \(t) is not linked in a hosted shared object")
+			}
+		}
+	}
+	let mut out = relative
+	for rela in others {
+		out = out.Append(rela)
+	}
+	(out, relative.Len())
+}
+
+// elfDynHostedViews shows ins as inputs of the shared link, for its export
+// and entry lookups: a thread-local section is not loaded there, so its
+// words are never exported by address.
+func elfDynHostedViews(ins []elfExecDynIn) []linkIn {
+	let mut out = []linkIn{}
+	for li in ins {
+		let mut class = []uint8{}
+		for c in li.class {
+			class = class.Append(if c == elfExecDynTlsData || c == elfExecDynTlsBss { lkSkip } else { c })
+		}
+		out = out.Append(linkIn{raw: li.raw, d: li.d, class: class, off: li.off, symAt: li.symAt, gotSlot: li.gotSlot})
+	}
+	out
+}
+
+// elfDynHostedSection is the section header index of class c in a hosted
+// shared object (elfExecDynSecNames without .interp).
+func elfDynHostedSection(c uint8) uint32 {
+	if c == elfExecDynRodata {
+		return uint32(5)
+	}
+	if c == elfExecDynText {
+		return uint32(6)
+	}
+	if c == elfExecDynData {
+		return uint32(8)
+	}
+	uint32(9)
+}
+
+func elfDynLinkHosted(objs [][]byte, entry string, soname string, names []string, symbols []string, libraries []string) Linked fails NotLinked {
+	if objs.Len() == 0 {
+		return linkRefuse("input", "no objects to link")
+	}
+	let mut read = []elfExecDynIn{}
+	for i, raw in objs {
+		let (mach, _, _, _) = decodeElfHdr(raw) catch {
+		case DecodeError as e:
+			return linkRefuse("decode", "input \(i): \(e.Reason) at offset \(e.Offset)")
+		}
+		if mach != ElfMachineX86_64 {
+			return linkRefuse("machine", "input \(i): ELF machine \(mach): a hosted shared object is linked for linux/amd64 only")
+		}
+		read = read.Append(try elfExecDynMakeIn(raw, i))
+	}
+	let defs = try elfExecDynDefs(read, read.Len())
+	let needed = elfExecDynLibs(libraries)
+	if needed.Len() == 0 {
+		for i in 0..read.Len() {
+			let d = read[i].d
+			for s in int(d.FirstGlobal)..d.SymNames.Len() {
+				if elfExecDynNeedsImport(d, s, defs) {
+					return linkRefuse("symbol", "input \(i): undefined symbol \(d.SymNames[s])")
+				}
+			}
+		}
+	}
+	let (imports, importKinds, _) = elfExecDynImports(read, defs)
+	let (withGot, _, importSlot, gotSlots) = elfExecDynAssignGot(read, imports)
+	let mut set = elfExecDynSet{ins: withGot}
+	let views = elfDynHostedViews(set.ins)
+	let viewDefs = try linkGlobals(views)
+	let mut dynstr = NewStrPool()
+	let _ = dynstr.Intern("")
+	let exports = if names.Len() > 0 {
+		elfDynCollectNamed(views, names, symbols, &dynstr)
+	} else {
+		elfDynCollectExports(views, viewDefs, &dynstr)
+	}
+	for k, name in names {
+		if k >= exports.Len() || exports[k].name != name {
+			return linkRefuse("export", "no input defines the function or data word to export as \(name)")
+		}
+	}
+	let mut exportNames = []string{}
+	for ex in exports {
+		exportNames = exportNames.Append(ex.name)
+		for name in imports {
+			if name == ex.name {
+				return linkRefuse("export", "\(name) is exported and also imported from a library: the import could bind to the export")
+			}
+		}
+	}
+	let mut importOffs = []uint64{}
+	for name in imports {
+		let id = dynstr.Intern(name)
+		importOffs = importOffs.Append(uint64(dynstr.OffsetOf(id)))
+	}
+	let mut neededOffs = []uint64{}
+	for name in needed {
+		let id = dynstr.Intern(name)
+		neededOffs = neededOffs.Append(uint64(dynstr.OffsetOf(id)))
+	}
+	let mut sonameOff = uint64(0)
+	if soname != "" {
+		let id = dynstr.Intern(soname)
+		sonameOff = uint64(dynstr.OffsetOf(id))
+	}
+	let (relas, nRelative) = try elfDynHostedRelas(set.ins, defs, imports, importSlot, gotSlots, exports.Len())
+	let nSyms = exports.Len() + imports.Len()
+	let nDyn = 13 + needed.Len() + if soname != "" { 1 } else { 0 }
+	let mut shstr = NewStrPool()
+	let mut nameOffs = []uint32{}
+	for nm in elfExecDynSecNames {
+		let id = shstr.Intern(if nm == ".interp" { "" } else { nm })
+		nameOffs = nameOffs.Append(shstr.OffsetOf(id))
+	}
+	let sizes = elfExecDynSizes{
+		hash:   elfExecDynHashSize(nSyms),
+		dynsym: uint64(24 * (nSyms + 1)),
+		dynstr: uint64(dynstr.Data.Len()),
+		rela:   uint64(24 * relas.Len()),
+		plt:    uint64(16 * imports.Len()),
+		got:    uint64(8 * gotSlots),
+		dyn:    uint64(16 * nDyn),
+		shstr:  uint64(shstr.Data.Len()),
+	}
+	let lay = try set.elfExecDynLay(ElfMachineX86_64, uint64(0), "", gotSlots, imports.Len(), sizes.hash, sizes.dynsym, sizes.dynstr, sizes.rela, sizes.dyn)
+	set.elfExecDynDefined(lay)
+	set.elfExecDynResolve(defs, lay.gotAddr)
+	let ins = set.ins
+	let (entryAt, hasEntry) = elfDynEntryAddr(elfDynHostedViews(ins), viewDefs, entry)
+	if !hasEntry {
+		return linkRefuse("entry", "entry symbol \(entry) is not defined")
+	}
+	let mut st = elfExecDynStats(ins, gotSlots)
+	let shstrOff = AlignUpUint64(lay.rwFileEnd, uint32(8))
+	let shdrOff = AlignUpUint64(shstrOff+sizes.shstr, uint32(8))
+	let shnum = elfExecDynSecNames.Len() - 1
+	let mut w = NewBufCap(int(shdrOff) + 64*shnum + 1024)
+	w.Zeros(int(lay.dynstrOff))
+	w.RawBytes(dynstr.Data)
+	w.Zeros(int(lay.rodataOff) - w.Size())
+	elfExecDynPutSegments(&w, ins, lay, imports.Len(), gotSlots, sizes.dyn, &st)
+	w.Zeros(int(shstrOff) - w.Size())
+	w.RawBytes(shstr.Data)
+	w.Zeros(int(shdrOff) + 64*shnum - w.Size())
+	// The symbols and their hash: the exports, then the imports, which no
+	// bucket reaches (a lookup never answers with an undefined symbol).
+	for k, ex in exports {
+		let base = int(lay.dynsymOff) + 24*(k+1)
+		w.Put32(base, uint32(ex.nameOff))
+		w.b[base+4] = byte((uint32(ex.bind) << uint32(4)) | uint32(ex.kind))
+		w.Put16(base+6, elfDynHostedSection(ex.class))
+		w.Put64(base+8, ins[ex.input].symAt[ex.sym])
+		w.Put64(base+16, ex.size)
+	}
+	for k in 0..imports.Len() {
+		let base = int(lay.dynsymOff) + 24*(exports.Len()+k+1)
+		w.Put32(base, uint32(importOffs[k]))
+		w.b[base+4] = byte((uint32(BindGlobal) << uint32(4)) | uint32(importKinds[k]))
+	}
+	elfExecDynPutHash(&w, int(lay.hashOff), exportNames, nSyms)
+	let mut pltAt = Map[string, uint64]{}
+	for k, name in imports {
+		let slot = match importSlot.Get(name) {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			return linkRefuse("plt", "import \(name) has no GOT slot")
+		}
+		let at = lay.pltOff + uint64(16*k)
+		pltAt[name] = at
+		try elfExecDynPutPltAmd64(&w, int(at), at, lay.gotAddr+uint64(8*slot), name)
+	}
+	// The words the link itself decides: distances, and the unmoved value
+	// under each relative relocation.
+	for i in 0..ins.Len() {
+		let d = ins[i].d
+		for r in 0..d.RelocTypes.Len() {
+			let sec = int(d.RelocSecIdx[r])
+			let c = ins[i].class[sec]
+			if c == elfExecDynSkip || c == elfExecDynBss || c == elfExecDynTlsBss {
+				continue
+			}
+			let at = int(lay.fileOff[int(c)] + ins[i].off[sec] + d.RelocOffs[r])
+			let place = lay.addr[int(c)] + ins[i].off[sec] + d.RelocOffs[r]
+			let sym = int(d.RelocSyms[r])
+			let name = d.SymNames[sym]
+			let isImport = elfExecDynNeedsImport(d, sym, defs)
+			let t = d.RelocTypes[r]
+			let slot = ins[i].gotSlot[r]
+			let mut target = ins[i].symAt[sym]
+			if t == elfExecDynR64 {
+				w.Put64(at, if isImport { uint64(0) } else { target + d.RelocAdds[r] })
+			} else {
+				if slot >= 0 {
+					if !isImport && t != elfExecDynGotTpOff {
+						w.Put64(int(lay.gotOff)+8*slot, target)
+					}
+					target = lay.gotAddr + uint64(8*slot)
+				} else if isImport {
+					target = match pltAt.Get(name) {
+					case option.Some{Value: v}:
+						v
+					case option.None:
+						return linkRefuse("plt", "import \(name) has no PLT entry")
+					}
+				}
+				let v = target + d.RelocAdds[r] - place
+				if !fitsS32(v) {
+					return linkRefuse("reloc", "input \(i): relocation \(r) to \(name) overflows 32 bits")
+				}
+				linkPatch32(&w, at, v)
+			}
+			st.RelocsApplied = st.RelocsApplied + 1
+		}
+	}
+	let mut hasTlsSlot = false
+	for k, rela in relas {
+		let base = int(lay.relaOff) + 24*k
+		let mut place = uint64(0)
+		if rela.slot >= 0 {
+			place = lay.gotAddr + uint64(8*rela.slot)
+		}
+		let mut addend = uint64(0)
+		if rela.reloc >= 0 {
+			let li = ins[rela.input]
+			let sec = int(li.d.RelocSecIdx[rela.reloc])
+			if rela.dynsym == 0 {
+				addend = li.symAt[int(li.d.RelocSyms[rela.reloc])]
+			}
+			if rela.slot < 0 {
+				place = lay.addr[int(li.class[sec])] + li.off[sec] + li.d.RelocOffs[rela.reloc]
+				addend = addend + li.d.RelocAdds[rela.reloc]
+			}
+		}
+		if rela.kind == elfDynRx86TpOff64 {
+			hasTlsSlot = true
+		}
+		w.Put64(base, place)
+		w.Put64(base+8, (uint64(rela.dynsym)<<uint64(32))|uint64(rela.kind))
+		w.Put64(base+16, addend)
+	}
+	let mut dyn = []uint64{}
+	for off in neededOffs {
+		dyn = dyn.Append(elfExecDynDtNeeded).Append(off)
+	}
+	if soname != "" {
+		dyn = dyn.Append(elfDynDtSoname).Append(sonameOff)
+	}
+	dyn = dyn.Append(elfDynDtHash).Append(lay.hashOff)
+	dyn = dyn.Append(elfDynDtStrtab).Append(lay.dynstrOff)
+	dyn = dyn.Append(elfDynDtSymtab).Append(lay.dynsymOff)
+	dyn = dyn.Append(elfDynDtStrsz).Append(sizes.dynstr)
+	dyn = dyn.Append(elfDynDtSyment).Append(uint64(24))
+	dyn = dyn.Append(elfDynDtRela).Append(lay.relaOff)
+	dyn = dyn.Append(elfDynDtRelasz).Append(sizes.rela)
+	dyn = dyn.Append(elfDynDtRelaent).Append(uint64(24))
+	dyn = dyn.Append(elfDynDtRelacount).Append(uint64(nRelative))
+	dyn = dyn.Append(elfDynDtInit).Append(entryAt)
+	dyn = dyn.Append(elfDynDtFlags).Append(elfExecDynDfBindNow | if hasTlsSlot { elfDynDfStaticTls } else { uint64(0) })
+	dyn = dyn.Append(elfExecDynDtBindNow).Append(uint64(0))
+	dyn = dyn.Append(elfDynDtNull).Append(uint64(0))
+	for k, word in dyn {
+		w.Put64(int(lay.dynOff)+8*k, word)
+	}
+	elfExecDynPutPhdrs(&w, lay, ElfMachineX86_64, sizes.dyn)
+	elfExecDynPutShdrs(&w, lay, int(shdrOff), nameOffs, sizes, shstrOff)
+	elfExecDynWriteHead(&w, elfDynTypeDyn, ElfMachineX86_64, uint64(0), shdrOff, lay.phnum, uint32(shnum))
+	let mut syms = Map[string, uint64]{}
+	for ex in exports {
+		syms[ex.name] = ins[ex.input].symAt[ex.sym]
+	}
+	Linked{Image: w.b, Entry: entryAt, Syms: syms, Stats: st, BuildId: []byte{}}
+}
+
+// LinkHostedSharedObject is LinkSharedObject for a library loaded into a
+// linux/amd64 libc process, from position-independent hosted objects. A
+// symbol no input defines is imported from libraries (each a DT_NEEDED)
+// through a GOT slot the loader fills before the init runs
+// (R_X86_64_GLOB_DAT, DF_BIND_NOW), with a PLT entry for calls; an
+// initial-exec thread-local word's slot is R_X86_64_TPOFF64, under PT_TLS
+// and DF_STATIC_TLS. With no library an undefined symbol is refused, and
+// a name of names no input defines is always refused.
+//
+// Limits: ELF ties no import to a library, so the link cannot tell that
+// the libraries lack a name; the loader refuses the image then. A
+// PC-relative reference to an import reaches its PLT entry, which is right
+// for a function and not for data (data is read through the GOT). An
+// initial-exec word takes the loader's spare static TLS, which is small.
+func LinkHostedSharedObject(format LinkFormat, objs [][]byte, entry string, soname string, names []string, symbols []string, libraries []string) Linked fails NotLinked {
+	match format {
+	case LinkELF64Shared:
+		return try elfDynLinkHosted(objs, entry, soname, names, symbols, libraries)
+	case LinkELF64:
+		return linkRefuse("format", "a hosted shared object request names LinkELF64Shared, not LinkELF64")
+	case LinkMachO64:
+		return linkRefuse("format", "a hosted shared object request names LinkELF64Shared, not LinkMachO64")
+	}
+}
+
+func elfDynHostedImports(seed uint64) int {
+	1 + int(seed%uint64(3))
+}
+
+func elfDynHostedWords(seed uint64) int {
+	1 + int((seed/uint64(3))%uint64(2))
+}
+
+func elfDynHostedExports(seed uint64) int {
+	1 + int((seed/uint64(6))%uint64(3))
+}
+
+// elfDynHostedSample is the seeded object of
+// AHostedSharedObjectImportsLibcAndHoldsItsTls: functions that each call
+// every undefined function twice and read every thread-local word twice, a
+// global function that is not exported, and a data word holding a
+// function's address. The writer has no thread-local section, so .bss is
+// marked one here, and each load of a word gets the relocation type tls.
+func elfDynHostedSample(seed uint64, tls uint32) []byte fails UndefinedLabel | ObjError | NotLinked {
+	let mut o = NewObject(ArchX86_64)
+	let mut words = []uint32{}
+	for j in 0..elfDynHostedWords(seed) {
+		let off = o.AllocBss(uint64(8), uint32(8))
+		words = words.Append(o.AddSym(SymSpec{Name: "tls_word_\(j)", Bind: BindGlobal, Kind: SymObject, Sec: SecBss, Value: off, Size: uint64(8)}))
+	}
+	let mut ia = NewAmd64Asm()
+	ia.Prologue(uint32(0))
+	ia.Epilogue(uint32(0))
+	let init = try EmitAmd64Func(&o, "hosted_init", BindLocal, &ia)
+	for j in 0..elfDynHostedExports(seed)+1 {
+		let mut a = NewAmd64Asm()
+		a.Prologue(uint32(0))
+		for _ in 0..2 {
+			for k in 0..elfDynHostedImports(seed) {
+				a.CallSym(o.EnsureUndefSym("import_\(k)"))
+			}
+			for word in words {
+				a.LeaRipSym(X64Rax, word, uint64(0))
+			}
+		}
+		a.Epilogue(uint32(0))
+		let _ = try EmitAmd64Func(&o, "hosted_fn_\(j)", BindGlobal, &a)
+	}
+	let ptr = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	o.AddReloc(RelocSpec{Sec: SecData, Off: ptr, Kind: RelocAbs64, Sym: init, Addend: uint64(0)})
+	let raw = try WriteELF64(o)
+	let d = try elfExecDynDecode(raw, 0)
+	let mut w = NewBuf()
+	w.RawBytes(raw)
+	for s in 0..int(d.ShNum) {
+		if d.SecNames[s] == ".bss" {
+			w.Put64(int(d.ShOff)+64*s+8, d.SecFlags[s]|elfExecDynShfTls)
+		}
+		if d.SecTypes[s] != ShtRela {
+			continue
+		}
+		let text = int(d.SecOffsets[int(d.SecInfos[s])])
+		for k in 0..int(d.SecSizes[s]/uint64(24)) {
+			let at = int(d.SecOffsets[s]) + 24*k
+			let sym = int(elfExecDynU32(raw, at+12))
+			if strings.HasPrefix(d.SymNames[sym], "tls_word_") {
+				w.Put32(at+8, tls)
+				// lea word(%rip) becomes mov slot(%rip).
+				w.b[text+int(elfExecDynU64(raw, at))-2] = byte(0x8b)
+			}
+		}
+	}
+	w.b
+}
+
+// elfDynHostedLink links the sample of seed, its relocations to
+// thread-local words of type tls, against libraries, and exports its
+// functions but the last under other names.
+func elfDynHostedLink(seed uint64, tls uint32, libraries []string) Linked fails NotLinked {
+	let raw = elfDynHostedSample(seed, tls) catch {
+	case UndefinedLabel | ObjError:
+		return linkRefuse("sample", "the sample object is not written")
+	case NotLinked as n:
+		return linkRefuse("sample", n.Reason)
+	}
+	let mut names = []string{}
+	let mut symbols = []string{}
+	for j in 0..elfDynHostedExports(seed) {
+		names = names.Append("c_fn_\(j)")
+		symbols = symbols.Append("hosted_fn_\(j)")
+	}
+	try LinkHostedSharedObject(LinkELF64Shared, [][]byte{raw}, "hosted_init", "libhosted.so", names, symbols, libraries)
+}
+
+func elfDynHostedRefusal(seed uint64, tls uint32, libraries []string) string {
+	let _ = elfDynHostedLink(seed, tls, libraries) catch {
+	case NotLinked as n:
+		return n.Reason
+	}
+	""
+}
+
+// AHostedSharedObjectImportsLibcAndHoldsItsTls: a seeded object with one
+// to three undefined functions and one or two initial-exec thread-local
+// words, linked with libc.so.6, names that library once in DT_NEEDED, has
+// one GLOB_DAT for each distinct import and one TPOFF64 for each distinct
+// word at the word's offset, one PT_TLS of the words' size with
+// DF_STATIC_TLS and DF_BIND_NOW, exports exactly the names given, and
+// holds no other dynamic relocation than the data word's RELATIVE. With no
+// library the same object is refused, and so is a word read by a
+// local-exec offset or an absolute 32-bit address.
+law AHostedSharedObjectImportsLibcAndHoldsItsTls(seed uint64) {
+	let l = elfDynHostedLink(seed, elfExecDynGotTpOff, []string{"libc.so.6"}) catch {
+	case NotLinked:
+		return false
+	}
+	let img = l.Image
+	let nWords = elfDynHostedWords(seed)
+	let nImports = elfDynHostedImports(seed)
+	let nExports = elfDynHostedExports(seed)
+	let mut tlsSegs = 0
+	let mut dynOff = 0
+	let mut dynSize = 0
+	for k in 0..int(elfExecDynU16(img, 56)) {
+		let at = 64 + 56*k
+		let kind = uint32(elfExecDynU32(img, at))
+		if kind == elfExecDynPTypeTls {
+			tlsSegs = tlsSegs + 1
+			assert elfExecDynU64(img, at+32) == uint64(0) && elfExecDynU64(img, at+40) == uint64(8*nWords)
+		} else if kind == elfDynPTypeDynamic {
+			dynOff = int(elfExecDynU64(img, at+8))
+			dynSize = int(elfExecDynU64(img, at+32))
+		}
+	}
+	assert elfExecDynU16(img, 16) == uint64(elfDynTypeDyn) && tlsSegs == 1
+	let mut needed = []uint64{}
+	let mut tags = Map[uint64, uint64]{}
+	for k in 0..dynSize/16 {
+		let tag = elfExecDynU64(img, dynOff+16*k)
+		let val = elfExecDynU64(img, dynOff+16*k+8)
+		if tag == elfExecDynDtNeeded {
+			needed = needed.Append(val)
+		} else {
+			tags[tag] = val
+		}
+	}
+	let tag = func(t uint64) int {
+		match tags.Get(t) {
+		case option.Some{Value: v}:
+			int(v)
+		case option.None:
+			-1
+		}
+	}
+	// The image is linked at 0 and each segment's address is its file
+	// offset, so a tag's address reads as an offset.
+	let strAt = tag(elfDynDtStrtab)
+	assert needed.Len() == 1 && elfDynCStringAt(img, uint64(strAt)+needed[0]) == "libc.so.6"
+	assert tag(elfDynDtFlags) == int(elfExecDynDfBindNow|elfDynDfStaticTls) && tag(elfDynDtInit) == int(l.Entry)
+	let mut exported = Map[string, bool]{}
+	let mut imported = Map[string, bool]{}
+	let mut nameOf = []string{""}
+	let nSyms = int(elfExecDynU32(img, tag(elfDynDtHash)+4))
+	for k in 1..nSyms {
+		let at = tag(elfDynDtSymtab) + 24*k
+		let name = elfDynCStringAt(img, uint64(strAt)+elfExecDynU32(img, at))
+		nameOf = nameOf.Append(name)
+		if elfExecDynU16(img, at+6) == uint64(0) {
+			imported[name] = true
+		} else {
+			exported[name] = true
+		}
+	}
+	assert nSyms == 1+nExports+nImports && exported.Len() == nExports && imported.Len() == nImports
+	for j in 0..nExports {
+		assert exported.Get("c_fn_\(j)") != option.None
+	}
+	let mut slots = Map[uint64, bool]{}
+	let mut bound = Map[string, bool]{}
+	let mut words = Map[uint64, bool]{}
+	let mut relative = 0
+	let nRela = tag(elfDynDtRelasz) / 24
+	for k in 0..nRela {
+		let at = tag(elfDynDtRela) + 24*k
+		let kind = uint32(elfExecDynU32(img, at+8))
+		let sym = int(elfExecDynU32(img, at+12))
+		let addend = elfExecDynU64(img, at+16)
+		slots[elfExecDynU64(img, at)] = true
+		if kind == elfExecDynGlobDat {
+			assert sym > nExports && sym < nSyms
+			bound[nameOf[sym]] = true
+		} else if kind == elfDynRx86TpOff64 {
+			assert sym == 0 && addend < uint64(8*nWords) && addend%uint64(8) == uint64(0)
+			words[addend] = true
+		} else {
+			assert kind == elfDynRx86Relative && sym == 0 && addend == l.Entry
+			relative = relative + 1
+		}
+	}
+	for k in 0..nImports {
+		assert bound.Get("import_\(k)") != option.None
+	}
+	assert nRela == nImports+nWords+1 && slots.Len() == nRela && words.Len() == nWords && relative == 1 && tag(elfDynDtRelacount) == 1
+	assert elfDynHostedRefusal(seed, elfExecDynGotTpOff, []string{}) == "input 0: undefined symbol import_0"
+	assert strings.HasSuffix(elfDynHostedRefusal(seed, elfExecDynTpOff32, []string{"libc.so.6"}), ": a shared object cannot hold a local-exec TLS offset")
+	assert strings.HasSuffix(elfDynHostedRefusal(seed, elfExecDynR32S, []string{"libc.so.6"}), " writes an absolute 32-bit address, which a shared object cannot relocate")
+	true
 }
 
 // elfDynExportName is the exported function name at index j in
