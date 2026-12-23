@@ -2091,14 +2091,39 @@ func isRefusedType(s store.Store, t Typer, ty dense.ID[store.TKey]) bool {
 // they agree or the shapes differ (typeops.go assignability: takesEffect;
 // resources R19, Gap 39). A caller of want gives up what want marks. A
 // declared function type is not compared: its underlying type leaves out
-// the own its declaration writes.
+// the own its declaration writes. A want that inference made from a name
+// may have lost the name's marks too (assignWantIsWritten), so there the
+// types as typed must differ as well.
 func assignTakesWhy(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey], want dense.ID[store.TKey]) string {
 	let gs = infer.Unmarked(*s, got)
 	let ws = infer.Unmarked(*s, want)
 	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig || !assignTakesDiffer(s, k, assignWrittenOwn(s, k, t, x, gs, ws), ws) {
 		return ""
 	}
+	if !assignWantIsWritten(t) && !assignTakesDiffer(s, k, gs, ws) {
+		return ""
+	}
 	"its takes clause is not \(typePrint(*s, k, t, want))'s (resources R19, Gap 39)"
+}
+
+// assignInferred is what an argument is called whose parameter's type is a
+// type parameter: its type may be one inference made. Messages say
+// argument (assignWhat).
+let assignInferred = "argument of an inferred type"
+
+// assignWantIsWritten is whether the type wanted where t stands is one the
+// source writes, with its own marks: a function type parameter's, a
+// result's or a let's.
+func assignWantIsWritten(t Typer) bool { t.what == "argument" || t.what == "return" || t.what == "the body's tail value" || strings.HasPrefix(t.what, "let ") }
+
+// OwnThatInferenceLosesRefusesNothing: a function whose parameter is own
+// goes where the type wanted was made from its own name: a type parameter,
+// a let mut, a generic record's field, a second argument of one type
+// parameter, and a generic parameter given what such a call yields.
+law OwnThatInferenceLosesRefusesNothing(drawn uint8) {
+	let uses = []string{"_ = same(named)", "let mut f = named\n\tf = named\n\t_ = f", "_ = Cell{V: named}", "_ = both(named, named)", "let g = same(named)\n\thold(g, k)"}
+	let src = "type Res { ID int } implements Closer\n\nfunc Close(_ Res) {}\n\ntype Cell[T] { V T }\n\nfunc named(x own Res, n int) {}\n\nfunc same[T](x T) T { x }\n\nfunc both[T](x T, y T) int { 0 }\n\nfunc hold[S](v func(x own Res, s S), s S) {}\n\nfunc use(k int) {\n\t\(uses[int(drawn)%uses.Len()])\n}\n"
+	callCloseDiags(src) == ""
 }
 
 // assignWrittenOwn is g, the type of the function value x, with the own
@@ -2596,7 +2621,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	"cannot use \(typePrint(*s, k, t, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t))"
 }
 
-func assignWhat(t Typer) string { if t.what != "" { t.what } else { "value" } }
+func assignWhat(t Typer) string { if t.what == assignInferred { "argument" } else if t.what != "" { t.what } else { "value" } }
 
 func convertible(s mut store.Store, k Pkg, t Typer, got dense.ID[store.TKey], target dense.ID[store.TKey]) string {
 	let g = infer.Unmarked(*s, got)

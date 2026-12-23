@@ -2356,7 +2356,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			}
 		}
 		let prevWhat = t.what
-		t.what = "argument"
+		t.what = if i+m < params.Len() && store.KindOfType(*s, infer.Unmarked(*s, params[i+m])) == store.KParam { assignInferred } else { "argument" }
 		let isLitArg = hasOmittedFuncParams(tr, unparen(tr, a)) && isFree(want)
 		let prevDefer = t.deferLitDiag
 		if isLitArg {
@@ -2407,7 +2407,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			if named {
 				let shown = match want {
 				case Exactly as e:
-					assignWrittenOwn(s, k, *t, unparen(tr, a), at.Value, e.T)
+					if syntax.KindOf(tr, unparen(tr, a)) == syntax.KFuncLit { assignWrittenOwn(s, k, *t, unparen(tr, a), at.Value, e.T) } else { at.Value }
 				case _:
 					at.Value
 				}
@@ -2551,7 +2551,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		}
 		let mut litRefused = false
 		for l in loose {
-			if l.Arg+m < params.Len() && callLooseRefused(s, k, t, syntax.Item(tr, c.Args, l.Arg), store.TSubst(s, params[l.Arg+m], targs.Value), l.T) {
+			if l.Arg+m < params.Len() && callLooseRefused(s, k, t, syntax.Item(tr, c.Args, l.Arg), store.KindOfType(*s, infer.Unmarked(*s, params[l.Arg+m])) == store.KSig, store.TSubst(s, params[l.Arg+m], targs.Value), l.T) {
 				litRefused = true
 			}
 		}
@@ -2656,16 +2656,21 @@ type callLoose { Arg int, T dense.ID[store.TKey] }
 // does not bind, so a function that can fail unifies with a parameter that
 // cannot. It is true when a is a function literal, whose call then has no
 // result.
-func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) bool {
+func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.Node], fnParam bool, want dense.ID[store.TKey], got dense.ID[store.TKey]) bool {
 	let w = infer.Unmarked(*s, want)
 	let underW = underType(s, k, k.facts, w)
 	let underG = underType(s, k, k.facts, infer.Unmarked(*s, got))
 	if t.deferLitDiag || store.KindOfType(*s, underW) != store.KSig || store.KindOfType(*s, underG) != store.KSig {
 		return false
 	}
+	// A parameter that is a type parameter has the type inference gave it.
+	let prevWhat = t.what
+	t.what = if fnParam && callOwnIsKnown(s, k, *t, a) { "argument" } else { assignInferred }
 	let takes = if callOwnIsKnown(s, k, *t, a) { assignTakesWhy(s, k, *t, a, infer.Unmarked(*s, got), w) } else { "" }
 	let g = callMarkedAs(s, k, underG, underW)
-	if takes == "" && assignRefusal(s, k, *t, a, w, g) == "" {
+	let rest = if takes == "" { assignRefusal(s, k, *t, a, w, g) } else { "" }
+	t.what = prevWhat
+	if takes == "" && rest == "" {
 		return false
 	}
 	let isLit = syntax.KindOf(tree(k, t.file), a) == syntax.KFuncLit
@@ -2678,16 +2683,46 @@ func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.N
 // callOwnIsKnown is whether the type of the function argument a, with
 // assignWrittenOwn, says which parameters it takes: a literal's, a name's
 // and an imported function's do; a call's or a branch's may have lost the
-// marks of the name it yields.
+// marks of the name it yields, and so may a let of one or a pattern's name.
 func callOwnIsKnown(s mut store.Store, k Pkg, t Typer, a dense.ID[syntax.Node]) bool {
 	let tr = tree(k, t.file)
 	let x = unparen(tr, a)
 	let kind = syntax.KindOf(tr, x)
-	if kind != syntax.KSelectorExpr {
-		return kind == syntax.KFuncLit || kind == syntax.KIdent
+	if kind == syntax.KSelectorExpr {
+		let mut reader = t
+		return isSome(importedFn(s, k, &reader, dense.OptOf(syntax.SelectorExprOf(tr, x).Sel)))
 	}
-	let mut reader = t
-	isSome(importedFn(s, k, &reader, dense.OptOf(syntax.SelectorExprOf(tr, x).Sel)))
+	if kind != syntax.KIdent {
+		return kind == syntax.KFuncLit
+	}
+	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, x)) {
+	case bind.Declared as d:
+		if FnAt(k, d.At) >= 0 {
+			return true
+		}
+		match dense.Unpack(assignLetValue(k, t, d.At)) {
+		case option.Some{Value: v}:
+			callOwnIsKnown(s, k, t, v)
+		case option.None:
+			callTypeIsWritten(k, d.At)
+		}
+	case _:
+		false
+	}
+}
+
+// callTypeIsWritten is whether the name at is a parameter or a let whose
+// type is written.
+func callTypeIsWritten(k Pkg, at dense.ID[store.PNode]) bool {
+	match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+	case option.Some{Value: up}:
+		let (file, row) = bind.RowOf(k.Ps, up)
+		let tr = tree(k, file)
+		let id = syntax.NodeAt(tr, row)
+		syntax.KindOf(tr, id) == syntax.KField || syntax.KindOf(tr, id) == syntax.KVarSpec && syntax.VarSpecOf(tr, id).Type != dense.NoID[syntax.Node]()
+	case option.None:
+		false
+	}
 }
 
 // callTypedInside types the value inside a's parentheses in want, assigned
