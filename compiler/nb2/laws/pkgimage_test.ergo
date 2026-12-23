@@ -4,15 +4,29 @@ import compiler/nb2/backend
 import exec
 import fs
 import fstest
+import io
 import option
 import os
+import rand
 import strings
+import time
 
 let onPackageHost = context needs os.TestAmbient {
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
 	exec.Runner: exec.NewTestHost(),
 	os.Self:     os.NewTestHost(),
+}
+
+// onPackageBody is where exec.Runner's laws run on pkgimageNamed.
+let onPackageBody = context needs os.TestAmbient {
+	exec.Runner: pkgimageNamedOnTestHost(),
+}
+
+// pkgimageNamedOnTestHost runs a body of an image over the test's host.
+func pkgimageNamedOnTestHost() pkgimageNamed needs os.TestAmbient {
+	let runner = with context { exec.Runner: exec.NewTestHost() } { InForce[exec.Runner]() }
+	pkgimageNamed{runner: runner, bin: "/package", source: "", name: "body"}
 }
 
 // pkgimageHome is the test's folder, "" for none.
@@ -219,5 +233,81 @@ test PackageImageJudgesWhatACaseStillOwes {
 	assert got.Len() == 3
 	for i, w in want {
 		assert got[i] == w
+	}
+}
+
+// PackageImageRunsAFolderCaseInItsSandbox: a law whose cases take a test
+// folder runs in the package's image under that folder's sandbox (a write out
+// of the folder fails), each process finds its folder empty, no run folder is
+// left, and a runner with no sandbox refuses it by name. It runs the image
+// because only the kernel refuses the write. Mutants:
+// laws-package-image-runs-a-folder-case-unconfined,
+// laws-package-image-leaves-a-run-folder.
+test PackageImageRunsAFolderCaseInItsSandbox {
+	if !pkgimageOnLinux() {
+		return
+	}
+	with assertsEnvOnTestHost {
+		let files = assertsEnvHost.assertsEnvFiles()
+		let runner = assertsEnvHost.assertsEnvRunner()
+		let proc = assertsEnvHost.assertsEnvProc()
+		let home = proc.HomeDir() catch {
+		case os.NoDir:
+			""
+		}
+		let loaded = match casefolderCountedFixture(home + "/outside") {
+		case option.Some as l:
+			l.Value
+		case option.None:
+			assert false
+			return
+		}
+		let (cases, bare) = with context {
+			fs.Files:    files,
+			fs.Writes:   files,
+			fs.Scans:    files,
+			fs.Entries:  files,
+			fs.Owns:     files,
+			fs.Pages:    files,
+			io.Stderr:   io.NewRecorder(),
+			os.Process:  proc,
+			os.Self:     proc,
+			time.Clock:  time.NewManual(0),
+			rand.Random: rand.Seeded(0),
+			rand.Secure: rand.NewSeededSecure(0),
+			exec.Runner: runner,
+		} {
+			let host = NewLawHost(1, option.None, option.Some[exec.Host]{Value: runner}, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+				return fs.Failed{Path: dir, Reason: "no root"}
+			})
+			let rooted = LawHost{..host, openFolder: func() string fails fs.NotFound | fs.Denied | fs.Failed {
+				with context { fs.Writes: files } {
+					try fs.MkdirTemp(home, "run-")
+				}
+			}}
+			let opts = Options{..DefaultOptions(home + "/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64(), Host: option.Some[LawHost]{Value: rooted}}
+			let without = Options{..opts, Host: option.Some[LawHost]{Value: LawHost{..rooted, sandbox: option.None}}}
+			(pkgimageJudge(loaded, opts, "", func(_ backend.TestCase) {}).Cases, pkgimageJudge(loaded, without, "", func(_ backend.TestCase) {}).Cases)
+		}
+		let mut words = Map[string, string]{}
+		for c in cases {
+			words = words.Put(c.Label, pkgimageWord(c))
+		}
+		assert words.Get("law Ops.Counts under onCase").GetOr("") == "law Ops.Counts under onCase: ok"
+		assert strings.Contains(words.Get("law Ops.Miscounts under onCase").GetOr(""), ": FAIL ")
+		assert words.Get("law Ops.Escapes under onCase").GetOr("") == "law Ops.Escapes under onCase: ok"
+		assert strings.Contains(words.Get("law Ops.Again under onCase").GetOr(""), ": FAIL ")
+		assert strings.Contains(words.Get("law Ops.Again under onCase").GetOr(""), "native defect: panic: ")
+		assert bare.Len() == cases.Len()
+		for c in bare {
+			assert strings.HasSuffix(pkgimageWord(c), ": REFUSED "+casefolderUnconfined)
+		}
+		let left = files.ReadDir(home) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			[]string{"unread"}
+		}
+		for name in left {
+			assert name != "outside" && name != "escape" && !strings.HasPrefix(name, "run-")
+		}
 	}
 }

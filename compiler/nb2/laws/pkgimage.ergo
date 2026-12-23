@@ -29,9 +29,100 @@ import option
 import strings
 import sync
 
-// pkgimageUnconfined is the refusal of a law whose cases take a test
-// folder: its image runs only in the folder's sandbox.
-let pkgimageUnconfined = "law: a compiled case in a test folder runs only in the folder's sandbox, and this runner has none"
+// pkgimageFolders is the run folder of a law whose cases take a test folder,
+// and what runs in it: the host that makes the case folders and the sandbox
+// confined to the run folder.
+type pkgimageFolders { host LawHost, dir string, confined exec.Host }
+
+// pkgimageFoldersOf makes the run folder of a law on opts' host, or is why
+// the law is refused: its cases run in the folder's sandbox or not at all.
+func pkgimageFoldersOf(opts Options) (option.Option[pkgimageFolders], string) {
+	let host = match opts.Host {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		return (option.None, casefolderUnconfined)
+	}
+	let held = match host.sandbox {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		return (option.None, casefolderUnconfined)
+	}
+	let dir = host.openFolder() catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (option.None, "law: the compiled case's folder cannot be made")
+	}
+	let confined = exec.Confine(held, dir) catch {
+	case exec.Denied:
+		host.removeFolder(dir) catch {
+		case fs.Denied | fs.Failed:
+		}
+		return (option.None, "law: the compiled case's folder is outside the runner's own")
+	}
+	(option.Some{pkgimageFolders{host: host, dir: dir, confined: confined}}, "")
+}
+
+// pkgimageCases is the cases of a law as its image takes them: each with the
+// path of its folder when the law has a run folder.
+func pkgimageCases(cases []([]interp.V), folders option.Option[pkgimageFolders]) [][]interp.V {
+	match folders {
+	case option.None:
+		cases
+	case option.Some as f:
+		let mut out = [][]interp.V{}
+		for i, args in cases {
+			out = out.Append(args.Append(interp.V{..unitV(), S: casefolderPathOf(f.Value.dir, i)}))
+		}
+		out
+	}
+}
+
+// pkgimageRunLaw is the run of the law body b of the image bin: in its run
+// folder's sandbox, each case folder made afresh before each process, when
+// it has one (casefolderNative's rule). The sandbox runs no program out of
+// its folder, so text, the image, is written there too.
+func pkgimageRunLaw(b pkgimageBody, folders option.Option[pkgimageFolders], bin string, text string, source string) NativeResult needs fs.Writes | exec.Runner {
+	match folders {
+	case option.None:
+		with context { exec.Runner: pkgimageNamed{runner: InForce[exec.Runner](), bin: bin, source: source, name: b.Name} } {
+			let (nr, _) = judgeNodes(bin, b.Cases, b.Sites, true, func() string { "" })
+			nr
+		}
+	case option.Some as f:
+		let own = f.Value.dir + "/package"
+		let why = pkgimageStore(f.Value.dir, own, text)
+		if why != "" {
+			return casefolderNativeRefused(why)
+		}
+		let writes = InForce[fs.Writes]()
+		let fresh = func() string {
+			with writes {
+				casefolderFresh(f.Value.host, f.Value.dir, b.Cases)
+			}
+		}
+		let runner = with context { exec.Runner: f.Value.confined } { InForce[exec.Runner]() }
+		with context { exec.Runner: pkgimageNamed{runner: runner, bin: own, source: source, name: b.Name} } {
+			let (nr, _) = judgeNodes(own, b.Cases, b.Sites, true, fresh)
+			nr
+		}
+	}
+}
+
+// pkgimageFoldersEnd removes a law's run folder, and is whether it is gone.
+func pkgimageFoldersEnd(folders option.Option[pkgimageFolders]) bool needs fs.Writes {
+	match folders {
+	case option.None:
+		true
+	case option.Some as f:
+		let _ = casefolderSetMode(f.Value.dir, casefolderOpenMode)
+		f.Value.host.removeFolder(f.Value.dir) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+		true
+	}
+}
 
 // pkgimageOwed begins the report of a case whose body held and that still
 // owes a failure (pkgimageCaseEnd).
@@ -483,7 +574,7 @@ func pkgimageProgram(m pkgimageMerge, bodies []pkgimageBody) (mir.Program, []int
 	let zero = wbConst(&wb, 0)
 	let name = wbLocal(&wb, mir.TString)
 	wb.code = wb.code.Append(wbIns(mir.OIndex, name, args, zero, -1))
-	let own = wbConst(&wb, 3)
+	let own = wbConst(&wb, 2)
 	let node = wbBin(&wb, mir.BSub, 0, own)
 	for b in bodies {
 		strs = strs.Append(b.Name)
@@ -845,14 +936,18 @@ func pkgimageReaches(prog mir.Program, at []int, b pkgimageBody, bad Map[int, st
 	""
 }
 
-// pkgimageNamed is runner for one body of the image: it runs a node of the
-// one-body route (nodeCommand) as the same node of the body name, with the
-// arguments an interpreted case reads (runnerCaseArgs: the package's source,
-// os.TestSource).
-type pkgimageNamed { runner Context[exec.Runner], source string, name string } implements exec.Runner
+// pkgimageNamed is runner for one body of the image bin: it runs a node of
+// the one-body route (nodeCommand) as the same node of the body name, with
+// the arguments an interpreted case reads (runnerCaseArgs: the package's
+// source, os.TestSource, in one argument: a sandbox takes no argument that is
+// a path out of its folder). A command that is no node of bin runs as it is.
+type pkgimageNamed { runner Context[exec.Runner], bin string, source string, name string } implements exec.Runner
 
 func pkgimageCommand(p pkgimageNamed, c exec.Command) exec.Command {
-	exec.Command{..c, Args: c.Args[0:4].Append(p.name).Append("--source").Append(p.source).Concat(c.Args[4:c.Args.Len()])}
+	if c.Args.Len() < 4 || c.Args[3] != p.bin {
+		return c
+	}
+	exec.Command{..c, Args: c.Args[0:4].Append(p.name).Append("--source=" + p.source).Concat(c.Args[4:c.Args.Len()])}
 }
 
 func Run(p pkgimageNamed, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
@@ -918,13 +1013,15 @@ func pkgimageTest(b pkgimageBody, bin string) backend.CaseOutcome needs fs.Files
 
 // pkgimageLaw is a selected law: its candidate, its result so far, its body
 // in the image (-1 when it has none, and then r is its result), and what
-// names a case: its planned inputs over the merge's types.
+// names a case: its planned inputs over the merge's types. folders is where
+// its cases run when they take a test folder.
 type pkgimageLaw {
-	cand  candidate,
-	r     LawResult,
-	body  int,
-	plan  InputPlan,
-	types []int,
+	cand    candidate,
+	r       LawResult,
+	body    int,
+	plan    InputPlan,
+	types   []int,
+	folders option.Option[pkgimageFolders],
 }
 
 // pkgimageLawEnd is law l's result from its run nr: held, false at a case, a
@@ -1084,7 +1181,7 @@ func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend
 		let mut last = ""
 		for c in selected {
 			let (r, planned) = shared.pkgimagePlan(&own, &pb, &trimmed, &last, refs0, c, opts)
-			let none = pkgimageLaw{cand: c, r: r, body: -1, plan: InputPlan{Exhaustive: false, Cases: [][]interp.V{}}, types: []int{}}
+			let none = pkgimageLaw{cand: c, r: r, body: -1, plan: InputPlan{Exhaustive: false, Cases: [][]interp.V{}}, types: []int{}, folders: option.None}
 			let jp = match planned {
 			case option.Some as p:
 				p.Value
@@ -1092,15 +1189,22 @@ func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend
 				laws = laws.Append(none)
 				continue
 			}
-			let ended = pkgimageCaseEnd(jp.prog, true)
-			let (wrapped, err) = WrapForNativeWithSometimes(ended, ended.Entry, jp.plan.Cases, c.sometimesSites.Len())
+			let inFolder = casefolderAmbientAt(jp.prog) >= 0
+			let (folders, noFolder) = if inFolder { pkgimageFoldersOf(opts) } else { (option.None, "") }
+			if noFolder != "" {
+				laws = laws.Append(pkgimageLaw{..none, r: LawResult{..r, InterpWhy: noFolder}})
+				continue
+			}
+			let ended = pkgimageCaseEnd(if inFolder { casefolderEntry(jp.prog) } else { jp.prog }, true)
+			let (wrapped, err) = WrapForNativeWithSometimes(ended, ended.Entry, pkgimageCases(jp.plan.Cases, folders), c.sometimesSites.Len())
 			if err != "" {
+				let _ = pkgimageFoldersEnd(folders)
 				laws = laws.Append(pkgimageLaw{..none, r: LawResult{..r, InterpWhy: err}})
 				continue
 			}
 			let body = merge.pkgimageBodyOf(wrapped, &names, c.label)
 			bodies = bodies.Append(pkgimageBody{..body, Cases: jp.plan.Cases.Len(), Sites: c.sometimesSites})
-			laws = laws.Append(pkgimageLaw{..none, body: bodies.Len() - 1, plan: jp.plan, types: pkgimageMoved(jp.paramTypes, merge.pkgimageTypes(jp.prog.Types))})
+			laws = laws.Append(pkgimageLaw{..none, body: bodies.Len() - 1, plan: jp.plan, types: pkgimageMoved(jp.paramTypes, merge.pkgimageTypes(jp.prog.Types)), folders: folders})
 		}
 	}
 	let bin = opts.NativeDir + "/package"
@@ -1112,7 +1216,7 @@ func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend
 		let why = if bi < 0 { testWhy[i] } else { image.Refused.Get(bi).GetOr("") }
 		let mut outcome = pkgimageRefused(why)
 		if why == "" {
-			with context { exec.Runner: pkgimageNamed{runner: runner, source: source, name: bodies[bi].Name} } {
+			with context { exec.Runner: pkgimageNamed{runner: runner, bin: bin, source: source, name: bodies[bi].Name} } {
 				outcome = bodies[bi].pkgimageTest(bin)
 			}
 		}
@@ -1124,16 +1228,15 @@ func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend
 	let mut held = Map[string, bool]{}
 	for i, l in laws {
 		let refusal = if l.body >= 0 { image.Refused.Get(l.body).GetOr("") } else { "" }
-		let r = if l.body < 0 {
+		let mut r = if l.body < 0 {
 			l.r
 		} else if refusal != "" {
 			LawResult{..l.r, InterpStatus: VRefused, InterpWhy: refusal}
 		} else {
-			let b = bodies[l.body]
-			let (nr, _) = with context { exec.Runner: pkgimageNamed{runner: runner, source: source, name: b.Name} } {
-				judgeNodes(bin, b.Cases, b.Sites, true)
-			}
-			l.pkgimageLawEnd(merge.tab, nr)
+			l.pkgimageLawEnd(merge.tab, pkgimageRunLaw(bodies[l.body], l.folders, bin, image.Text, source))
+		}
+		if !pkgimageFoldersEnd(l.folders) {
+			r = LawResult{..l.r, InterpStatus: VRefused, InterpWhy: "law: the compiled case's folder cannot be removed"}
 		}
 		results = results.Append(r)
 		if i < keep && r.InterpStatus == VRefused && (selflawsCannotBuild(l.cand, r) || selflawsUnfed(l.cand, r)) {
@@ -1170,8 +1273,7 @@ func pkgimageLawCase(r LawResult) backend.TestCase {
 }
 
 // pkgimagePlan lowers the law cand and plans its cases as judgeCached does,
-// with no run; its result is the refusal when it has no plan. A law whose
-// cases take a test folder is refused (pkgimageUnconfined).
+// with no run; its result is the refusal when it has no plan.
 func pkgimagePlan(shared pkgimageShared, loaded mut Loaded, pb mut fromcheck.Pb, trimmed mut load.Program, last mut string, refs Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
 	let (r0, lowered) = shared.pkgimageLowerLaw(loaded, pb, trimmed, last, cand)
 	let lp = match lowered {
@@ -1188,9 +1290,6 @@ func pkgimagePlan(shared pkgimageShared, loaded mut Loaded, pb mut fromcheck.Pb,
 	}
 	match planned {
 	case option.Some as p:
-		if casefolderAmbientAt(lp.prog) >= 0 {
-			return (LawResult{..r0, InterpWhy: pkgimageUnconfined}, option.None)
-		}
 		(r0, option.Some{judgedProgram{prog: lp.prog, plan: p.Value, paramTypes: lp.paramTypes}})
 	case option.None:
 		(pr, option.None)
@@ -1226,14 +1325,15 @@ func pkgimageBodyOf(m mut pkgimageMerge, p mir.Program, names mut Map[string, bo
 }
 
 // pkgimageWritten is an image on disk: the bodies it does not hold, each
-// with its reason, and how many links made it.
-type pkgimageWritten { Refused Map[int, string], Links int }
+// with its reason, how many links made it, and its bytes.
+type pkgimageWritten { Refused Map[int, string], Links int, Text string }
 
 // pkgimageWrite links bodies into one image and writes it to bin. Bodies
 // the emitter refuses are left out, and the others are linked without them.
 func pkgimageWrite(m pkgimageMerge, bodies []pkgimageBody, plan backend.HostedPlan, opts Options, bin string) pkgimageWritten needs fs.Writes {
 	let mut refused = Map[int, string]{}
 	let mut links = 0
+	let mut text = ""
 	for refused.Len() < bodies.Len() {
 		let mut at = []int{}
 		let mut live = []pkgimageBody{}
@@ -1253,6 +1353,7 @@ func pkgimageWrite(m pkgimageMerge, bodies []pkgimageBody, plan backend.HostedPl
 		let mut why = if image.Text == "" { "no link" } else { "" }
 		if why == "" {
 			links = links + 1
+			text = image.Text
 			why = pkgimageStore(opts.NativeDir, bin, image.Text)
 		}
 		if why != "" {
@@ -1262,7 +1363,7 @@ func pkgimageWrite(m pkgimageMerge, bodies []pkgimageBody, plan backend.HostedPl
 		}
 		break
 	}
-	pkgimageWritten{Refused: refused, Links: links}
+	pkgimageWritten{Refused: refused, Links: links, Text: text}
 }
 
 // pkgimageStore writes the image text to bin in dir: "", or why it could not.
@@ -1279,7 +1380,8 @@ func pkgimageStore(dir string, bin string, text string) string needs fs.Writes {
 }
 
 // pkgimageLog is an exec.Runner that runs nothing: it logs the image and
-// the body of each command and answers that the body held.
+// the body of each node of an image and answers that the body held. It finds
+// no other program.
 type pkgimageLog { lines sync.Ref[[]string] } implements exec.Runner
 
 func pkgimageLogged(l pkgimageLog, line string) {
@@ -1287,6 +1389,9 @@ func pkgimageLogged(l pkgimageLog, line string) {
 }
 
 func Run(l pkgimageLog, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	if c.Args.Len() < 5 || !strings.HasSuffix(c.Args[3], "/package") {
+		fail exec.NotFound{Name: c.Name}
+	}
 	l.pkgimageLogged("run " + c.Args[3] + " " + c.Args[4])
 	exec.Result{Status: 0, Stdout: "0\n", Stderr: ""}
 }
