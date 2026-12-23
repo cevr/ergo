@@ -1,8 +1,10 @@
 import bits
 import compiler/check/bind
+import compiler/check/diag
 import compiler/check/expr
 import compiler/check/facts
 import compiler/check/footprint
+import compiler/check/infer
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
@@ -352,6 +354,8 @@ func extractSetTerms(st mut extractState, name string) {
 			let at = uint32(st.sec.UnionVarFieldNames.Len())
 			st.sec.UnionVarFieldStarts = st.sec.UnionVarFieldStarts.Append(at)
 			st.sec.UnionVarFieldEnds = st.sec.UnionVarFieldEnds.Append(at)
+			st.sec.UnionVarFlags = st.sec.UnionVarFlags.Append(uint32(0))
+			st.sec.UnionVarHiddenStarts = st.sec.UnionVarHiddenStarts.Append(uint32(st.sec.UnionVarHiddenNames.Len()))
 		}
 	}
 }
@@ -367,8 +371,9 @@ func extractDeclaresSet(sets []types.DeclSet, name string) bool {
 
 // appendFileDeclItems lists p's declarations an importer reads: the exported
 // ones, and every type set, as an exported function may have an unexported
-// one as its constraint (the prelude's are lowercase).
-func appendFileDeclItems(items mut []declItem, f int, p syntax.Parsed, sets []types.DeclSet) {
+// one as its constraint (the prelude's are lowercase). reached is the
+// unexported types they name (extractReached).
+func appendFileDeclItems(items mut []declItem, f int, p syntax.Parsed, sets []types.DeclSet, reached []string) {
 	let decls = topDeclNodes(p)
 	for i in 0..decls.Len() {
 		let d = decls[i]
@@ -383,7 +388,7 @@ func appendFileDeclItems(items mut []declItem, f int, p syntax.Parsed, sets []ty
 		} else if k == syntax.KTypeDecl {
 			let td = syntax.TypeDeclOf(p.Tree, d)
 			let nm = identNameText(p, td.Name)
-			if isExportedName(nm) || extractDeclaresSet(sets, nm) {
+			if isExportedName(nm) || extractDeclaresSet(sets, nm) || slices.Contains(reached, nm) {
 				let dir = extractDirectives(p, d)
 				*items = (*items).Append(declItem{Kind: DeclType, Name: nm, FileIdx: f, Node: d, DirText: dir, ParseIdx: -1})
 			}
@@ -712,6 +717,13 @@ func appendExportedFunc(st mut extractState, it declItem) uint32 {
 		st.sec.FnBodyTokStarts = st.sec.FnBodyTokStarts.Append(at)
 		st.sec.FnBodyTokEnds = st.sec.FnBodyTokEnds.Append(at)
 	}
+	st.sec.FnTargets = st.sec.FnTargets.Append(match dense.Unpack(fd.Extern) {
+	case option.Some{Value: x}:
+		let target = syntax.NodeText(p, syntax.ExternSpecOf(p.Tree, x).Target)
+		InternSym(&st.sec.Syms, if syntax.ExternIsC(p.Tree, x) { "c " + target } else { target })
+	case option.None:
+		NoIdx
+	})
 
 	appendLowerFn(st, it, fnIdx, f, fd, np)
 	sub
@@ -878,6 +890,19 @@ func appendExportedStructFields(st mut extractState, tyName string) (bool, []exp
 	(hasUnexported, phys)
 }
 
+// extractHiddenNames is the sorted names of the unexported fields of
+// fields: a finding of an importer that names one says it is unexported,
+// and a name that is no field at all is another finding.
+func extractHiddenNames(fields []expr.Field) []string {
+	let mut out = []string{}
+	for fd in fields {
+		if !isExportedName(fd.Name) {
+			out = out.Append(fd.Name)
+		}
+	}
+	slices.Sort(out)
+}
+
 type unionVariantItem {
 	Name   string,
 	TypeID uint32,
@@ -939,6 +964,11 @@ func appendUnionVariants(st mut extractState, p syntax.Parsed, spec dense.ID[syn
 		}
 		st.sec.UnionVarFieldStarts = st.sec.UnionVarFieldStarts.Append(start)
 		st.sec.UnionVarFieldEnds = st.sec.UnionVarFieldEnds.Append(uint32(st.sec.UnionVarFieldNames.Len()))
+		for nm in extractHiddenNames(item.Fields) {
+			st.sec.UnionVarHiddenNames = st.sec.UnionVarHiddenNames.Append(InternSym(&st.sec.Syms, nm))
+		}
+		st.sec.UnionVarHiddenStarts = st.sec.UnionVarHiddenStarts.Append(uint32(st.sec.UnionVarHiddenNames.Len()))
+		st.sec.UnionVarFlags = st.sec.UnionVarFlags.Append(st.extractVariantFlags(item))
 	}
 }
 
@@ -1174,9 +1204,15 @@ func appendExportedType(st mut extractState, it declItem) uint32 {
 					TyDefined
 				}
 				underType = resolveNodeType(st, it.FileIdx, params, sp)
+				let env = types.NewEnv(st.sCopy, st.unit.Parsed, p, params, st.unit.Pkg.Kinds, st.ext, st.unit.Pkg.Foreign, st.unit.Pkg.Ifaces)
+				let under = types.Resolve(&st.sCopy, env, sp)
+				flags = flags | st.extractHeldBy(under)
 			}
 		case option.None:
 		}
+	}
+	if subkind != TyUnion {
+		flags = flags | st.extractDeclFlags(it.Name)
 	}
 
 	if hasOptNode(td.Where) {
@@ -1222,6 +1258,14 @@ func appendExportedType(st mut extractState, it declItem) uint32 {
 	st.sec.TyVarStarts = st.sec.TyVarStarts.Append(uint32(st.sec.UnionVarNames.Len()))
 	st.sec.TyClaimStarts = st.sec.TyClaimStarts.Append(uint32(st.sec.ClaimRoleName.Len()))
 	st.sec.TyMachineStart = st.sec.TyMachineStart.Append(uint32(st.sec.MachKinds.Len()))
+
+	for nm in extractHiddenNames(physFields) {
+		st.sec.TyHiddenNames = st.sec.TyHiddenNames.Append(InternSym(&st.sec.Syms, nm))
+	}
+	st.sec.TyHiddenStarts = st.sec.TyHiddenStarts.Append(uint32(st.sec.TyHiddenNames.Len()))
+	let (ds, de) = captureNodeStream(&st.sec.Tokens, &st.sec.Syms, p, td.Derive)
+	st.sec.TyDeriveStarts = st.sec.TyDeriveStarts.Append(ds)
+	st.sec.TyDeriveEnds = st.sec.TyDeriveEnds.Append(de)
 
 	appendLowerType(st, it.Name, subkind, externPath, physFields)
 	sub
@@ -1336,7 +1380,82 @@ func appendExportedContext(st mut extractState, it declItem) uint32 {
 	st.sec.CtxNames = st.sec.CtxNames.Append(InternSym(&st.sec.Syms, it.Name))
 	st.sec.CtxFailStarts = st.sec.CtxFailStarts.Append(uint32(st.sec.CtxFailTypes.Len()))
 	st.sec.CtxNeedStarts = st.sec.CtxNeedStarts.Append(uint32(st.sec.CtxNeedTypes.Len()))
+	let mut binds = []uint32{}
+	let open = st.extractContextBinds(it.FileIdx, cd.Body, 0, &binds)
+	st.sec.CtxFlags = st.sec.CtxFlags.Append(if open { CtxFlagOpen } else { uint32(0) })
+	for t in sortAndDedupeTypes(st.sec.Types, st.sec.Syms, binds) {
+		st.sec.CtxBindTypes = st.sec.CtxBindTypes.Append(t)
+	}
+	st.sec.CtxBindStarts = st.sec.CtxBindStarts.Append(uint32(st.sec.CtxBindTypes.Len()))
 	sub
+}
+
+// extractContextBinds adds to out the capabilities that the context body b
+// of the file fileIdx binds, those of the contexts it includes too, and is
+// whether one it includes is not known here: a with of the context then
+// binds all that is left (rows.WithFacts).
+func extractContextBinds(st mut extractState, fileIdx int, b dense.ID[syntax.Node], depth int, out mut []uint32) bool {
+	let p = st.unit.Parsed[fileIdx]
+	if depth > 16 || syntax.KindOf(p.Tree, b) != syntax.KContextBody {
+		return true
+	}
+	let mut open = false
+	let entries = syntax.ContextBodyOf(p.Tree, b).Entries
+	for i in 0..syntax.Len(entries) {
+		let en = syntax.Item(p.Tree, entries, i)
+		if syntax.KindOf(p.Tree, en) != syntax.KContextEntry {
+			continue
+		}
+		let e = syntax.ContextEntryOf(p.Tree, en)
+		if hasOptNode(e.Value) {
+			*out = (*out).Append(resolveNodeType(st, fileIdx, []string{}, e.Key))
+			for j in 0..syntax.Len(e.Keys) {
+				*out = (*out).Append(resolveNodeType(st, fileIdx, []string{}, syntax.Item(p.Tree, e.Keys, j)))
+			}
+			continue
+		}
+		if syntax.KindOf(p.Tree, e.Key) == syntax.KSelectorExpr {
+			let sel = syntax.SelectorExprOf(p.Tree, e.Key)
+			let path = types.ImportPath(p, identNameText(p, sel.X))
+			open = st.extractImportedBinds(path, identNameText(p, sel.Sel), out) || open
+			continue
+		}
+		let name = identNameText(p, e.Key)
+		let mut found = false
+		for f, q in st.unit.Parsed {
+			for d in topDeclNodes(q) {
+				if syntax.KindOf(q.Tree, d) != syntax.KContextDecl {
+					continue
+				}
+				let cd = syntax.ContextDeclOf(q.Tree, d)
+				if !found && identNameText(q, cd.Name) == name {
+					found = true
+					open = st.extractContextBinds(f, cd.Body, depth+1, out) || open
+				}
+			}
+		}
+		open = open || !found
+	}
+	open
+}
+
+// extractImportedBinds is extractContextBinds of the context name of the
+// import path, read from its summary.
+func extractImportedBinds(st mut extractState, path string, name string, out mut []uint32) bool {
+	match findDepSummary(st.unit.Deps, path) {
+	case option.Some{Value: dep}:
+		let c = dep.Check
+		for i in 0..c.CtxNames.Len() {
+			if SymText(c.Syms, c.CtxNames[i]) == name {
+				for j in int(c.CtxBindStarts[i])..int(c.CtxBindStarts[i+1]) {
+					*out = (*out).Append(copyCanonType(&st.sec.Types, &st.sec.Syms, c.Types, c.Syms, c.CtxBindTypes[j]))
+				}
+				return c.CtxFlags[i]&CtxFlagOpen != uint32(0)
+			}
+		}
+	case option.None:
+	}
+	true
 }
 
 func resolveRowClauseTypes(st mut extractState, fileIdx int, clauseNode dense.ID[syntax.Node]) []uint32 {
@@ -1518,35 +1637,309 @@ func markNamedIfMatched(sec CheckSection, pkgPath string, tid uint32, flag uint3
 	false
 }
 
-func typeHoldsResource(sec CheckSection, pkgPath string, tid uint32) bool {
-	if int(tid) >= TypeCount(sec.Types) {
-		return false
-	}
-	let k = sec.Types.Kind[int(tid)]
-	if k == TypeOwn {
-		return true
-	}
-	if k == TypeSlice || k == TypeArray || k == TypePointer {
-		return typeHoldsResource(sec, pkgPath, sec.Types.A[int(tid)])
-	}
-	if k == TypeMap {
-		return typeHoldsResource(sec, pkgPath, sec.Types.A[int(tid)]) || typeHoldsResource(sec, pkgPath, sec.Types.B[int(tid)])
-	}
-	if k == TypeNamed {
-		let imp = SymText(sec.Syms, sec.Types.A[int(tid)])
-		let nm = SymText(sec.Syms, sec.Types.B[int(tid)])
-		if imp == "go" && nm == "Ref" {
-			return true
+// extractHeldFlags is the flags a type that holds an imported one has from
+// it; TyFlagHoldsResource is extractResources'.
+let extractHeldFlags = TyFlagHoldsCell | TyFlagHoldsFunc | TyFlagHoldsSlice | TyFlagNoSnapshot
+
+// extractImportedFlags is what the type or variant name of the package path
+// holds, by the summaries deps: its own package's, or that of an import
+// with an alias of it, when path itself is not imported.
+func extractImportedFlags(deps []Summary, path string, name string) uint32 {
+	match findDepSummary(deps, path) {
+	case option.Some{Value: dep}:
+		let c = dep.Check
+		for i in 0..c.TyNames.Len() {
+			if SymText(c.Syms, c.TyNames[i]) == name {
+				return c.TyFlags[i] | if c.TySubkinds[i] == TyOp { TyFlagHoldsFunc } else { uint32(0) }
+			}
 		}
-		if imp == pkgPath {
-			for idx in 0..sec.TyNames.Len() {
-				if SymText(sec.Syms, sec.TyNames[idx]) == nm {
-					return sec.TyFlags[idx]&(TyFlagCloser|TyFlagHoldsResource) != uint32(0)
-				}
+		for i in 0..c.UnionVarNames.Len() {
+			if SymText(c.Syms, c.UnionVarNames[i]) == name {
+				return c.UnionVarFlags[i]
+			}
+		}
+		return uint32(0)
+	case option.None:
+	}
+	for dep in deps {
+		let c = dep.Check
+		for i in 0..c.TyNames.Len() {
+			if c.TySubkinds[i] == TyAlias && extractHeadOf(c, c.TyUnderlyings[i]) == (path, name) {
+				return c.TyFlags[i]
 			}
 		}
 	}
-	false
+	uint32(0)
+}
+
+// extractHeadOf is the package and name of the canonical type t of c, a
+// named type or an instance of one; two empty texts for another.
+func extractHeadOf(c CheckSection, t uint32) (string, string) {
+	if int(t) >= TypeCount(c.Types) {
+		return ("", "")
+	}
+	if c.Types.Kind[int(t)] == TypeNamed {
+		return (SymText(c.Syms, c.Types.A[int(t)]), SymText(c.Syms, c.Types.B[int(t)]))
+	}
+	let ops = TypeOperands(c.Types, t)
+	if c.Types.Kind[int(t)] == TypeInstance && ops.Len() >= 2 {
+		return (SymText(c.Syms, ops[0]), SymText(c.Syms, ops[1]))
+	}
+	("", "")
+}
+
+// extractNominal is the package and name of the declaration of u, a named
+// type, a foreign type or an instance; two empty texts for another.
+func extractNominal(st extractState, u dense.ID[store.TKey]) (string, string) {
+	let kind = store.KindOfType(st.sCopy, u)
+	if kind != store.KNamed && kind != store.KForeign && kind != store.KInstance {
+		return ("", "")
+	}
+	let mut c = EmptyCheckSection()
+	let t = ImportStoreType(&c.Types, &c.Syms, st.sCopy, st.org, u)
+	extractHeadOf(c, t)
+}
+
+// extractDeclType is the type that the package's declaration name names, at
+// its own type parameters.
+func extractDeclType(st mut extractState, name string) option.Option[dense.ID[store.TKey]] {
+	match store.Lookup(st.sCopy, name) {
+	case option.Some{Value: d}:
+		let n = extractParamCount(st.unit.Pkg, name)
+		if n == 0 {
+			return option.Some{Value: store.TNamed(&st.sCopy, d)}
+		}
+		let mut args = []dense.ID[store.TKey]{}
+		for i in 0..n {
+			args = args.Append(store.TParam(&st.sCopy, i))
+		}
+		option.Some{Value: store.TInstance(&st.sCopy, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(d))}, args)}
+	case option.None:
+		option.None
+	}
+}
+
+// extractParamCount is the number of type parameters of k's record or
+// operation type name.
+func extractParamCount(k expr.Pkg, name string) int {
+	for r in k.Roles {
+		if r.Name == name {
+			return r.Params.Len()
+		}
+	}
+	for r in k.Recs {
+		if r.Name == name {
+			return r.Params.Len()
+		}
+	}
+	0
+}
+
+// extractDeclFlags is what a value of the package's type name holds.
+func extractDeclFlags(st mut extractState, name string) uint32 {
+	match st.extractDeclType(name) {
+	case option.Some{Value: t}:
+		st.extractHeldBy(t)
+	case option.None:
+		uint32(0)
+	}
+}
+
+// extractVariantFlags is what a value of the union variant v holds: a
+// variant declared in place is a record of the package, and another is a
+// type that has its own flags.
+func extractVariantFlags(st mut extractState, v unionVariantItem) uint32 {
+	if v.TypeID == NoIdx {
+		return st.extractDeclFlags(v.Name)
+	}
+	let (path, name) = extractHeadOf(st.sec, v.TypeID)
+	if path == st.pkgPath {
+		return st.extractDeclFlags(name)
+	}
+	extractImportedFlags(st.unit.Deps, path, name)
+}
+
+// extractHeldBy is the flags of what t holds by value, TyFlagHoldsResource
+// apart (markSemanticTypeFlags). An instance t is read at its declaration:
+// its own arguments are no part of what it holds.
+func extractHeldBy(st mut extractState, t dense.ID[store.TKey]) uint32 {
+	let mut seen = Map[string, bool]{}
+	let mut out = uint32(0)
+	st.extractHeld(t, true, &seen, &out)
+	if st.extractNoValue(t, 0) {
+		out = out | TyFlagUninhabited
+	}
+	out
+}
+
+// extractHeld adds to out the flags of what t holds: the parts that ==, a
+// map key, a die payload and a cell's owner refuse (expr.isEquatableType,
+// isComparableType, dieFaultOf and HoldsCell, which an importer runs over
+// this package's fields). Each declaration is read once (seen).
+func extractHeld(st mut extractState, t dense.ID[store.TKey], root bool, seen mut Map[string, bool], out mut uint32) {
+	let u = infer.Unmarked(st.sCopy, t)
+	let kind = store.KindOfType(st.sCopy, u)
+	if kind == store.KBasic {
+		// uintptr, the complex types and time.Duration.
+		let ord = store.ArgOf(st.sCopy, u)
+		if ord == 13 || ord >= 16 && ord <= 18 {
+			*out = *out | TyFlagNoSnapshot
+		}
+		return
+	}
+	if kind == store.KParam {
+		let i = store.ArgOf(st.sCopy, u)
+		let at = if i < 15 { i } else { 15 }
+		*out = *out | TyFlagHoldsParam<<uint(at)
+		return
+	}
+	if kind == store.KPointer {
+		*out = *out | TyFlagNoSnapshot
+		return
+	}
+	if kind == store.KSig || kind == store.KSelf {
+		*out = *out | TyFlagHoldsFunc
+		return
+	}
+	if kind == store.KRowValue {
+		*out = *out | TyFlagHoldsFunc
+	}
+	if kind == store.KSlice || kind == store.KMap {
+		*out = *out | TyFlagHoldsSlice
+	}
+	if !root || kind != store.KInstance {
+		if kind == store.KInstance || kind == store.KSlice || kind == store.KArray || kind == store.KMap || kind == store.KTuple || kind == store.KRowValue {
+			for a in store.OperandsOf(st.sCopy, u) {
+				st.extractHeld(a, false, seen, out)
+			}
+		}
+	}
+	let (path, name) = st.extractNominal(u)
+	if name == "" {
+		return
+	}
+	match (*seen).Get(path + "." + name) {
+	case option.Some:
+		return
+	case option.None:
+	}
+	(*seen)[path+"."+name] = true
+	if path != st.pkgPath {
+		*out = *out | extractImportedFlags(st.unit.Deps, path, name)&extractHeldFlags
+		if path == "go:go" && name == "Any" {
+			*out = *out | TyFlagNoSnapshot
+		}
+		for d in st.unit.Pkg.Deps {
+			if d.Path == path {
+				for r in d.K.Roles {
+					if r.Name == name {
+						*out = *out | TyFlagHoldsFunc
+					}
+				}
+			}
+		}
+		return
+	}
+	for r in st.unit.Pkg.Roles {
+		if r.Name == name {
+			*out = *out | TyFlagHoldsFunc | if expr.HoldsCell(&st.sCopy, st.unit.Pkg, u) != "" { TyFlagHoldsCell } else { uint32(0) }
+			return
+		}
+	}
+	for r in st.unit.Pkg.Recs {
+		if r.Name == name {
+			for fd in r.Fields {
+				st.extractHeld(fd.T, false, seen, out)
+			}
+			return
+		}
+	}
+	let vs = infer.VariantsOf(&st.sCopy, st.unit.Pkg.Unions, u)
+	for v in vs {
+		st.extractHeld(v, false, seen, out)
+	}
+	if vs.Len() > 0 {
+		return
+	}
+	match expr.Underlying(&st.sCopy, st.unit.Pkg, u) {
+	case option.Some{Value: x}:
+		if x != u {
+			st.extractHeld(x, false, seen, out)
+		}
+	case option.None:
+	}
+}
+
+// extractNoValue is whether t has no value (expr.isUninhabitedType): Never,
+// a record with a field of such a type, or a union of such variants.
+func extractNoValue(st mut extractState, t dense.ID[store.TKey], depth int) bool {
+	let u = infer.Unmarked(st.sCopy, t)
+	let (path, name) = st.extractNominal(u)
+	if name == "" || depth > 4 {
+		return false
+	}
+	if path != st.pkgPath {
+		return name == "Never" && (path == "core" || path == "prelude") || extractImportedFlags(st.unit.Deps, path, name)&TyFlagUninhabited != uint32(0)
+	}
+	for r in st.unit.Pkg.Recs {
+		if r.Name == name {
+			for fd in r.Fields {
+				if !r.Op && st.extractNoValue(fd.T, depth+1) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	let vs = infer.VariantsOf(&st.sCopy, st.unit.Pkg.Unions, u)
+	for v in vs {
+		if !st.extractNoValue(v, depth+1) {
+			return false
+		}
+	}
+	vs.Len() > 0
+}
+
+// extractResources is each type of the package that holds a resource, by
+// its name: the fact an importer's release checks read (diag.Resources),
+// over every physical field, an imported type's read from its summary.
+func extractResources(st extractState) Map[string, bool] {
+	let mut deps = Map[string, Map[string, bool]]{}
+	for dep in st.unit.Deps {
+		let c = dep.Check
+		let mut held = Map[string, bool]{}
+		for i in 0..c.TyNames.Len() {
+			if c.TyFlags[i]&TyFlagHoldsResource != uint32(0) {
+				held[SymText(c.Syms, c.TyNames[i])] = true
+			}
+		}
+		for i in 0..c.UnionVarNames.Len() {
+			if c.UnionVarFlags[i]&TyFlagHoldsResource != uint32(0) {
+				held[SymText(c.Syms, c.UnionVarNames[i])] = true
+			}
+		}
+		deps[PackagePath(dep)] = held
+	}
+	// A type an import only has an alias of is a type of a package that no
+	// summary here is of.
+	for dep in st.unit.Deps {
+		let c = dep.Check
+		for i in 0..c.TyNames.Len() {
+			let (path, name) = extractHeadOf(c, c.TyUnderlyings[i])
+			if c.TySubkinds[i] != TyAlias || c.TyFlags[i]&TyFlagHoldsResource == uint32(0) || path == "" {
+				continue
+			}
+			let mut held = match deps.Get(path) {
+			case option.Some{Value: m}:
+				m
+			case option.None:
+				Map[string, bool]{}
+			}
+			held[name] = true
+			deps[path] = held
+		}
+	}
+	diag.Resources(st.unit.Store, st.unit.Pkg, deps)
 }
 
 func markSemanticTypeFlags(st mut extractState) {
@@ -1565,45 +1958,30 @@ func markSemanticTypeFlags(st mut extractState) {
 			}
 		}
 	}
-	let nTy = st.sec.TyNames.Len()
-	for iter in 0..nTy+1 {
-		let _ = iter
-		let mut changed = false
-		for i in 0..nTy {
-			if st.sec.TyFlags[i]&TyFlagHoldsResource != uint32(0) {
-				continue
-			}
-			let mut has = false
-			let ut = st.sec.TyUnderlyings[i]
-			if ut != NoIdx && typeHoldsResource(st.sec, st.pkgPath, ut) {
-				has = true
-			}
-			let fs = int(st.sec.TyFieldStarts[i])
-			let fe = int(st.sec.TyFieldStarts[i+1])
-			for j in fs..fe {
-				if typeHoldsResource(st.sec, st.pkgPath, st.sec.FieldTypes[j]) {
-					has = true
-				}
-			}
-			let vs = int(st.sec.TyVarStarts[i])
-			let ve = int(st.sec.TyVarStarts[i+1])
-			for v in vs..ve {
-				let vfs = int(st.sec.UnionVarFieldStarts[v])
-				let vfe = int(st.sec.UnionVarFieldEnds[v])
-				for j in vfs..vfe {
-					if typeHoldsResource(st.sec, st.pkgPath, st.sec.UnionVarFieldTypes[j]) {
-						has = true
-					}
-				}
-			}
-			if has {
-				st.sec.TyFlags[i] = st.sec.TyFlags[i] | TyFlagHoldsResource
-				changed = true
-			}
+	let held = st.extractResources()
+	for v in 0..st.sec.UnionVarNames.Len() {
+		match held.Get(SymText(st.sec.Syms, st.sec.UnionVarNames[v])) {
+		case option.Some:
+			st.sec.UnionVarFlags[v] = st.sec.UnionVarFlags[v] | TyFlagHoldsResource
+		case option.None:
 		}
-		if !changed {
-			break
+	}
+	for i in 0..st.sec.TyNames.Len() {
+		match held.Get(SymText(st.sec.Syms, st.sec.TyNames[i])) {
+		case option.Some:
+			st.sec.TyFlags[i] = st.sec.TyFlags[i] | TyFlagHoldsResource
+		case option.None:
 		}
+		if st.sec.TySubkinds[i] != TyUnion {
+			continue
+		}
+		let mut all = uint32(0)
+		let mut empty = TyFlagUninhabited
+		for v in int(st.sec.TyVarStarts[i])..int(st.sec.TyVarStarts[i+1]) {
+			all = all | st.sec.UnionVarFlags[v]
+			empty = empty & st.sec.UnionVarFlags[v]
+		}
+		st.sec.TyFlags[i] = st.sec.TyFlags[i] | all&^TyFlagUninhabited | empty&all
 	}
 }
 
@@ -1717,7 +2095,43 @@ func appendMappedAssets(st mut extractState) {
 }
 
 // Extract constructs a canonical Summary with independent Check and Lower sections from unit.
+//
+// An unexported type that an exported declaration names is in it too: an
+// importer reads the fields of a value it has, whatever its type's name.
 func Extract(unit CheckedUnit) Summary {
+	let mut reached = []string{}
+	for {
+		let s = extractWith(unit, reached)
+		let more = extractReached(s.Check, unit, reached)
+		if more.Len() == 0 {
+			return s
+		}
+		reached = reached.Concat(more)
+	}
+}
+
+// extractReached is the unexported types of unit that the exported
+// declarations of c name and that are not yet in reached.
+func extractReached(c CheckSection, unit CheckedUnit, reached []string) []string {
+	let mut out = []string{}
+	for i in 0..TypeCount(c.Types) {
+		let (path, name) = extractHeadOf(c, uint32(i))
+		if path != unit.PkgPath || name == "" || isExportedName(name) || extractDeclaresSet(unit.Iface.Sets, name) || slices.Contains(reached, name) || slices.Contains(out, name) {
+			continue
+		}
+		for p in unit.Parsed {
+			for d in topDeclNodes(p) {
+				if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl && identNameText(p, syntax.TypeDeclOf(p.Tree, d).Name) == name {
+					out = out.Append(name)
+				}
+			}
+		}
+	}
+	out
+}
+
+// extractWith is Extract's summary with the unexported types reached too.
+func extractWith(unit CheckedUnit, reached []string) Summary {
 	let mut sCopy = unit.Store
 	let refs = facts.Refinements(&sCopy, unit.Pkg)
 	let ext = types.ExtOf(unit.Store, unit.Pkg.Ifaces)
@@ -1744,7 +2158,7 @@ func Extract(unit CheckedUnit) Summary {
 
 	let mut rawDecls = []declItem{}
 	for f in 0..unit.Parsed.Len() {
-		appendFileDeclItems(&rawDecls, f, unit.Parsed[f], unit.Iface.Sets)
+		appendFileDeclItems(&rawDecls, f, unit.Parsed[f], unit.Iface.Sets, reached)
 	}
 	for i in 0..unit.Pkg.Parses.Len() {
 		let pr = unit.Pkg.Parses[i]
