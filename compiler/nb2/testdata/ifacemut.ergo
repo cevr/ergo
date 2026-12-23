@@ -33,7 +33,7 @@ func Mix(i Impl, x mut Box, y mut Box) int {
 func Try(i Impl, x mut Box, n int) int fails Odd {
 	x.v = x.v*3 + n + i.k
 	x.s = x.s + "?"
-	if n % 2 == 1 {
+	if n%2 == 1 {
 		return Odd{n: n}
 	}
 	x.v
@@ -56,7 +56,7 @@ func Tick(a mut Acc, x mut Box, n int) {
 
 func Take(a mut Acc, x mut Box, n int) int fails Odd {
 	Tick(a, x, n)
-	if n % 2 == 1 {
+	if n%2 == 1 {
 		return Odd{n: n}
 	}
 	x.v
@@ -80,7 +80,7 @@ func Push(p Plain, xs mut []int, v int) { *xs = (*xs).Append(v + p.k) }
 
 func again(a Keep, x mut Box, n int) {
 	a.Add(x, n)
-	a.Add(x, n + 1)
+	a.Add(x, n+1)
 }
 
 func each(body func()) { body() }
@@ -89,7 +89,9 @@ func inRow(x mut Box, n int) needs Keep { Keep.Add(x, n) }
 
 func boxText(b Box) string { "\(b.v)\(b.s)" }
 
-func trying(a Keep, x mut Box, n int) int { a.Try(x, n) catch { case Odd as o: 0 - o.n } }
+func trying(a Keep, x mut Box, n int) int {
+	a.Try(x, n) catch { case Odd as o: 0 - o.n }
+}
 
 // forms is each form of a mut parameter of an operation at a, b, n and the
 // place i, called through the operation type; every caller reads the write.
@@ -103,7 +105,7 @@ func forms(a int, b int, n int, i int) string {
 	let m = k.Mix(&d.l, &d.r)
 	let mut y = Box{s: "y", v: a}
 	let y0 = trying(k, &y, n)
-	let y1 = trying(k, &y, n + 1)
+	let y1 = trying(k, &y, n+1)
 	let e = k.Try(&xs[i], n) catch { case Odd as o: 0 - o.n }
 	let mut z = Box{s: "z", v: b}
 	again(k, &z, n)
@@ -111,7 +113,7 @@ func forms(a int, b int, n int, i int) string {
 	let mut t = Box{s: "t", v: a}
 	c.Tick(&t, n)
 	let t0 = c.Take(&t, n) catch { case Odd as o: 0 - o.n }
-	let t1 = c.Take(&t, n + 1) catch { case Odd as o: 0 - o.n }
+	let t1 = c.Take(&t, n+1) catch { case Odd as o: 0 - o.n }
 	let g Put[string] = Twice[string]{last: "e"}
 	let mut ss = []string{"h"}
 	g.Put(&ss, "v\(n)")
