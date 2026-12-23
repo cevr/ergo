@@ -635,6 +635,9 @@ github.com/cevr/ergo/runtime/v1/exec.ExecHostPipeWrite	m	int,string	int,int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostCloseFD	c	ergo_exec_fd_close	int	int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostPTYSpawn	m	int,string,string	status:ok
 github.com/cevr/ergo/runtime/v1/exec.ExecHostRunningDetach	m	h	int,int64,string,string,string,int,int,int
+# std/exec reaches Emit, Token, Complete and State of a memory carrier only
+# through a table the carrier's maker sets (std/exec/memcarrier_native.ergo):
+# a program that cannot make one builds without them.
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrier	m	int,int,int64,string,bool,bool	h,int
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierEmit	m	int,int,int64,string	bool
 github.com/cevr/ergo/runtime/v1/exec.ExecHostMemCarrierToken	m	h	int
