@@ -1,0 +1,49 @@
+// An entry is charged for an operation it calls itself, as for one a
+// function it calls uses: the context's header, or a with, provides it.
+
+import machines
+
+type Meter { Read() int }
+
+type Fixed {} implements Meter
+func Read(_ Fixed) int { 1 }
+
+let Live = context { Meter: Fixed }
+
+type Gauge { Level() int }
+
+type Held { n int } implements Gauge
+func Level(h Held) int { h.n }
+
+func held() Held needs Meter { Held{n: Meter.Read()} }
+
+let direct = context { Gauge: Held{n: Meter.Read()} } // want S102
+
+let called = context { Gauge: held() } // want S102
+
+let listed = context needs Meter { Gauge: Held{n: Meter.Read()} }
+
+let own = context { Meter: Fixed, Gauge: Held{n: Meter.Read()} }
+
+let bound = context { Gauge: with Live { Held{n: Meter.Read()} } }
+
+type Count { N int }
+type Tick = Beat {}
+
+func start() Count needs Meter { Count{N: Meter.Read()} }
+func step(c Count, _ Tick) machines.Decision[Count, int] { machines.Enter[Count]{Next: c} }
+
+type Direct machine[Count, Tick] {
+	initial: Count{N: Meter.Read()}, // want S102
+	step:    step,
+}
+
+type Called machine[Count, Tick] {
+	initial: start(), // want S102
+	step:    step,
+}
+
+type Bound machine[Count, Tick] {
+	initial: with Live { Count{N: Meter.Read()} },
+	step:    step,
+}

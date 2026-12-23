@@ -163,6 +163,31 @@ law NeedsHeaderListsBuildCharges(n int) {
 	lines.Len() == 0
 }
 
+// EntryChargesItsOwnOperationCall: an operation an entry calls is charged
+// to the context's build as the same call one function down is, S102 at
+// the entry's call; the header's needs row, another entry or a with of the
+// entry provides it (rows.md, Context 4 and 5).
+law EntryChargesItsOwnOperationCall(n int) {
+	let m = (n%5 + 5) % 5
+	let head = "type Cap { M() int }\ntype C {} implements Cap\nfunc M(_ C) int { 1 }\nlet Live = context { Cap: C }\ntype S { G() int }\ntype I { n int } implements S\nfunc G(i I) int { i.n }\nfunc down() int needs Cap { Cap.M() }\n"
+	let call = if m == 1 { "down()" } else { "Cap.M()" }
+	let decl = match m {
+	case 2:
+		"let noisy = context needs Cap { S: I{n: Cap.M()} }\n"
+	case 3:
+		"let noisy = context { Cap: C, S: I{n: Cap.M()} }\n"
+	case 4:
+		"let noisy = context { S: with Live { I{n: Cap.M()} } }\n"
+	case _:
+		"let noisy = context { S: I{n: \(call)} }\n"
+	}
+	let got = rowsLines(head + decl)
+	if m > 1 {
+		return got.Len() == 0
+	}
+	got == []string{"\(strings.LastIndex(head+decl, call)) S102 context noisy requires Cap while it is built, which its header's needs row does not list: write needs Cap in its header (rows.md, Context 4)"}
+}
+
 // entryFails walks the entries of the named context cd as its build: a
 // try there escapes to the context, whose header's fails row must list
 // what it raises; and the capabilities a provider charges are those its
