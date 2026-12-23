@@ -587,6 +587,11 @@ func packRow(pb mut Pb, fb mut Fb, t dense.ID[store.TKey], inst []dense.ID[store
 	let mut xs = []int{}
 	let mut ts = []int{}
 	for m in ms {
+		// wired[P] of a concrete P passes no value (wiredBound): typeIn's
+		// row holds no field for it.
+		if store.KindOfType(s, m) == store.KWiredNeeds && concrete(s, store.OperandsOf(s, m)[0], fb.subst) {
+			continue
+		}
 		if ms.Len() == 1 && (store.KindOfType(s, m) == store.KParam || store.KindOfType(s, m) == store.KWiredNeeds) {
 			// The caller's own row variable: its bundle passes as is.
 			return -1
@@ -641,6 +646,11 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own 
 		return
 	}
 	for t in rowMembers(pb, fb.pkg, s, row) {
+		// wired[P] of a concrete P is no parameter: a call of the literal
+		// passes nothing for it (wiredBound).
+		if store.KindOfType(s, t) == store.KWiredNeeds && concrete(s, store.OperandsOf(s, t)[0], sub) {
+			continue
+		}
 		let c = try capOfIn(pb, fb.pkg, t, sub)
 		let b = bundleType(pb, s, t, sub)
 		if b < 0 {
