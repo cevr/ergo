@@ -2,7 +2,7 @@
 // a grid of cells: a picture of pixels, two to a cell each way (Raster),
 // packed into Unicode quadrant blocks, each cell its glyph, a foreground
 // and a background colour (Blit). It is the rasterizer the OpenTUI host
-// drew with (hosts/opentui/tui/canvas.ergo), in pure Ergo.
+// drew with (tag go-hosts-final), in pure Ergo.
 //
 // Paths are flattened to straight lines under the transforms in effect; a
 // fill covers the pixels whose centres the path holds under the nonzero

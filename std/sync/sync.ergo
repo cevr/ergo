@@ -9,6 +9,7 @@ import queue
 import scope
 import strings
 import task
+import testing/allocs
 
 // Ref is one value of T that tasks share. Each operation is atomic: no
 // other operation of the Ref runs inside it.
@@ -124,6 +125,56 @@ law ModifyReturnsAndStores(a int, b int) {
 	let old = Modify(r, func(v int) (int, int) { (v, b) })
 	old == a && r.Get() == b
 }
+
+// syncModifyState and syncModifyResult are small value records used by
+// ModifyAllocatesNothingPerCall to exercise Modify's (R, T) result pair
+// without heap-allocating payload data on either route.
+type syncModifyState { a int, b int, tag bool }
+
+type syncModifyResult { sum int, flipped bool }
+
+func syncModifyRun(calls int, seed int) int {
+	let r = NewRef[syncModifyState](syncModifyState{a: seed, b: 1, tag: false})
+	let mut acc = 0
+	for _ in 0..calls {
+		let res = r.Modify(func(v syncModifyState) (syncModifyResult, syncModifyState) {
+			(syncModifyResult{sum: v.a + v.b, flipped: !v.tag}, syncModifyState{a: v.a + 1, b: v.b + 2, tag: !v.tag})
+		})
+		if res.flipped {
+			acc = acc + res.sum
+		} else {
+			acc = acc - res.sum
+		}
+	}
+	acc + r.Get().a
+}
+
+// syncCounted states Modify's per-call allocation law over std
+// testing/allocs' counter under the test's ambient.
+type syncCounted {
+	// syncPerRun is allocs.Allocs.PerRun: the mean heap allocations of one
+	// call of f, over runs calls after one warm-up call.
+	syncPerRun(runs int, f func()) int,
+
+	// ModifyAllocatesNothingPerCall: sync.Modify allocates no heap block
+	// per call for its (R, T) result pair. Adding 1000 Modify calls on a
+	// Ref of a small record returning another small record adds fewer than
+	// 1000 heap allocations (no block per call).
+	law ModifyAllocatesNothingPerCall(k int) {
+		let seed = (k%1000 + 1000) % 1000
+		let n = 100 + (k%100+100)%100
+		let added = 1000
+		let a = syncPerRun(1, func() { let _ = syncModifyRun(n, seed) })
+		let b = syncPerRun(1, func() { let _ = syncModifyRun(n+added, seed) })
+		b-a < added
+	},
+}
+
+type syncCounter { c allocs.Counter } implements syncCounted
+
+func syncPerRun(h syncCounter, runs int, f func()) int { h.c.PerRun(runs, f) }
+
+let syncCounts = context needs TestAmbient { syncCounted: syncCounter{c: allocs.New()} }
 
 // UpdateIsAtomic: Updates from two tasks at once all count: none is lost
 // between its read and its store.
