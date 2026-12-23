@@ -57,8 +57,8 @@ import slices
 // A crash during a restart (NB-5A r6): after a crash that restarts, the
 // fresh state runs (Restarting) before any step; Fresh{Ok: false} is its
 // defect, a crash between steps that takes the budget too. compiler/
-// nativert's crash loop is this; scripts/actoragree checks the native
-// runner's traces against Design with `ergo conform`.
+// nativert's crash loop is this; its make test-actor-conform checks the
+// native runner's traces against Design with `ergo conform`.
 //
 // Witnesses, each a machine whose law Reached must hold, so the invariants
 // are not vacuous: a restart; an end by a defect with admission open (the
