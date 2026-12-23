@@ -1,0 +1,15 @@
+./atlas/api
+./atlas/handle
+./atlas/ssh
+./atlas/thread
+./atlas/workspace
+./board/board/boardapi
+./cloudflare/r2
+./domain/file
+./fleet/remote
+./git/root
+./git/source/memory
+./tn1/api
+./web/static
+./work/copy
+./work/sh
