@@ -180,7 +180,7 @@ func assertsNamesakeLinks(loaded Loaded, report string) bool {
 // declaration. The test runner and an explored run each give N its own
 // body's verdict, and T.N keeps the law's. A failing N declared before T is
 // linked natively too: the member law's entry takes T, so no image of it is
-// made (one case, for the interpreter takes minutes to link an image).
+// made (one case, for that is the only one the mutant changes).
 // Mutants: nb2-laws-asserts-test-enters-by-name,
 // nb2-laws-asserts-explore-enters-by-name,
 // nb2-laws-asserts-native-enters-by-name.
