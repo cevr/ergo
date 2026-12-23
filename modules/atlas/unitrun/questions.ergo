@@ -243,7 +243,7 @@ func NextStepWith(b Brief, steps []memory.UnitStep, answers []Answer) Next {
 				for _, a in Pending(answers, steps, "verifier") {
 					if a.Q.Header == RulingHeader() && a.Q.Round == last.Round && a.Revise {
 						let v = b.Verifier[0]
-						return DoTurn{Role: "verifier", Family: v.Family, Model: v.Model, Script: v.Script, Round: said.Len() + 1, Prompt: VerifyPrompt(b), Left: LeftOf(b.Spend, SpentOf(steps))}
+						return DoTurn{Role: "verifier", Family: v.Family, Model: v.Model, Script: v.Script, Round: said.Len() + 1, Prompt: b.Prompt, Left: LeftOf(b.Spend, SpentOf(steps))}
 					}
 				}
 			}
@@ -279,7 +279,7 @@ func NextStepWith(b Brief, steps []memory.UnitStep, answers []Answer) Next {
 	let said = verifierTurn(steps)
 	if said.Len() > 0 && said.Len() < 2 && b.Verifier.Len() > 0 && revising(answers, steps, "verifier").Len() > 0 {
 		let v = b.Verifier[0]
-		return DoTurn{Role: "verifier", Family: v.Family, Model: v.Model, Script: v.Script, Round: said.Len() + 1, Prompt: VerifyPrompt(b), Left: left}
+		return DoTurn{Role: "verifier", Family: v.Family, Model: v.Model, Script: v.Script, Round: said.Len() + 1, Prompt: b.Prompt, Left: left}
 	}
 	match next {
 	case DoHandBack as h:
