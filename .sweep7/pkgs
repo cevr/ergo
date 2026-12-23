@@ -1,0 +1,11 @@
+./check/expr
+./check/task
+./cmd/downstream
+./cmd/incdump
+./cmd/inferdump
+./cmd/ledgerdump
+./cmd/wayfinder
+./mutants
+./nb2/rc
+./obs/memory
+./obs/obsmcp
