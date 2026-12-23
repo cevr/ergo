@@ -119,3 +119,11 @@ Atlas document: `modules/atlas/cache/RULES.md` (with `docs/specs/atlas/spec.md` 
 - **What worked:** workers that hold the 1-hour lifetime from their first request had 0 expiries on gaps under an hour.
 - **1 hour against 5 minutes, priced on real gaps:** the hour is cheapest for implementors over 100k and verifiers over 200k where workers wait often (158M against 190M with keep-warm and 240M with plain 5 minutes, input-price tokens, implementors of 200–300k on the Ergo box). Where they rarely wait, keep-warm wins by about 10%.
 - **Still open:** workers resumed after more than an hour rewrite their whole prompt (35 requests over 100k, 6.13M in 14.4 h). Compacting every idle worker would waste summaries, as 194 large ones never came back; a derived checkpoint at resume needs no model call.
+
+## Added Dec 23 (daily riff, three hosts, 24 h to 11:00Z)
+
+- **What we measured:** efficiency 96.59% on the Mac, 97.58% on the Ergo box, 97.20% on the workbox (97.00, 97.57 and 98.21 the day before). With new text left out: 99.30, 99.27 and 99.35.
+- **Largest avoidable cause, five installs, 4.90M written:** 22 wakes for a shell the restart had cancelled met an expired cache (2.64M), and three edits to one paragraph of the orchestrator's prompt rewrote every live root (10 requests, 2.26M). Two installs that left the prompt text alone broke no prefix.
+- **Second, cold resumes, 4.28M:** 32 resumes after more than an hour's gap, 13 of them the first request after a restart but caused by a new message.
+- **What failed:** the draft analysis charged all 35 expired first requests after a restart to the restart. Reading what woke each session moved 13 of them to ordinary resumes. A "restored" mark in a cache ledger says when, not why; record the wake's cause beside it.
+- **Still open:** the system prompt has no freeze across installs; the tool text's freeze ends when its stamp changes.

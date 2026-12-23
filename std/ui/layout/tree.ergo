@@ -23,10 +23,11 @@
 // (Work counts them). The tree also keeps what Measure said, so a tree
 // is laid out under one Measure.
 //
-// MyGo's flexbox (ui/layout.go at afb7d5f) is the oracle:
-// TestLayoutMatchesMyGo in hosts/mygo lays out generated trees with both
-// and compares every box. This kernel follows MyGo's algorithm step by
-// step, in float32 as MyGo computes, so the boxes agree to rounding.
+// This kernel follows MyGo's flexbox (ui/layout.go at afb7d5f) step by
+// step, in float32 as MyGo computes. The MyGo host's
+// TestLayoutMatchesMyGo compared every box of generated trees with
+// MyGo's until that host left main at the tag go-hosts-final; the laws
+// of this package hold the kernel now.
 //
 // Nodes are named by Ids that only this package builds: an Id carries
 // the generation of an arena.Ref, so an Id kept after Remove fails with

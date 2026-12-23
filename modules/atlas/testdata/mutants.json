@@ -4644,6 +4644,74 @@
       ]
     },
     {
+      "name": "atlas-dock-three-marks-plan-gets-fourth-mark",
+      "origin": "V-ATLAS-DOCK-THREE-MARKS",
+      "file": "modules/atlas/termstatus/dock.ergo",
+      "decl": "trackOf",
+      "from": "\t\t\t(\"◆──○──○\", \"plan\")",
+      "to": "\t\t\t(\"◆──○──○──○\", \"plan\")",
+      "rule": "The dock draws three stage marks, never a fourth landing mark: plan is ◆──○──○.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+      ]
+    },
+    {
+      "name": "atlas-dock-three-marks-landed-never-hidden",
+      "origin": "V-ATLAS-DOCK-THREE-MARKS",
+      "file": "modules/atlas/termstatus/dock.ergo",
+      "decl": "isLanded",
+      "from": "\tcase UnitLanded:\n\t\ttrue\n",
+      "to": "\tcase UnitLanded:\n\t\tfalse\n",
+      "rule": "A landed unit's row is hidden unless showLanded (ctrl+o) is on.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:LandedTrackHiddenUntilToggled"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:LandedTrackHiddenUntilToggled"
+      ]
+    },
+    {
+      "name": "atlas-dock-three-marks-implementor-plans-anyway",
+      "origin": "V-ATLAS-DOCK-THREE-MARKS",
+      "file": "modules/atlas/termstatus/dock.ergo",
+      "decl": "trackOf",
+      "from": "\t\tif u.FirstAgentImplementor {",
+      "to": "\t\tif false {",
+      "rule": "A unit whose first agent is an implementor never planned, so it shows plan as done and stands at implement.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+      ]
+    },
+    {
+      "name": "atlas-dock-three-marks-done-marks-verify",
+      "origin": "V-ATLAS-DOCK-THREE-MARKS",
+      "file": "modules/atlas/termstatus/dock.ergo",
+      "decl": "trackOf",
+      "from": "\t\t(\"●──●──○\", \"done\")",
+      "to": "\t\t(\"●──●──◆\", \"done\")",
+      "rule": "A finished worker with no lane is ●──●──○ done; the current mark stays on implement and verify is not reached.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:UnitTrackFollowsThreeMarks"
+      ]
+    },
+    {
       "name": "atlas-onelog-decoder-drops-turn-event",
       "origin": "V-ATLAS-ONE-LOG",
       "file": "modules/atlas/sqlite/tables.ergo",
@@ -8880,6 +8948,198 @@
       "rule": "A clean unit name over the workspace cap is refused as too long, not as having bad characters.",
       "killers": [
         "modules/atlas/unitrun:law:ARefusedUnitNameSaysWhy"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-row-one-past-the-width",
+      "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "frameRowLine",
+      "from": "if text.Cells(line) <= cols {",
+      "to": "if text.Cells(line) <= cols+1 {",
+      "rule": "A drawn row never passes the terminal's width: it drops age, model version and update, then is cut.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-order-of-insertion",
+      "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "ViewAt",
+      "from": "if row.Waits == \"\" {",
+      "to": "if row.Waits != \"none\" {",
+      "rule": "Working rows come before waiting and held ones, whatever order their runs began in.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-state-change-not-redrawn",
+      "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "frameRun",
+      "from": "\t\tif signals.Len() > 0 || resized {",
+      "to": "\t\tif resized {",
+      "rule": "News that changes the dock redraws it.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-idle-read-redraws",
+      "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "frameRun",
+      "from": "\t\tif signals.Len() > 0 || resized {",
+      "to": "\t\tif signals.Len() >= 0 || resized {",
+      "rule": "A read that brings no new event, or fails, draws nothing.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-compact-rest-draws-rows",
+      "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "ViewAt",
+      "from": "if FrameCompact(w) && !d.Opened {",
+      "to": "if FrameCompact(w) && !d.Opened && w.Cols < 0 {",
+      "rule": "The compact dock at rest is its count line alone.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-dock-frame-compact-opened-drops-a-row",
+      "origin": "ATLAS-ONE-PROGRAM-DRAWS-THE-TUIS-DOCK-AND-STATUS-FROM-A-SERVED-DAEMON-AS-ITS-MODEL-SAYS-AT-40-80-AND-120-COLUMNS",
+      "file": "modules/atlas/termstatus/frame.ergo",
+      "decl": "ViewAt",
+      "from": "let room = cmp.Max(0, w.Rows-2)",
+      "to": "let room = if FrameCompact(w) { 5 } else { cmp.Max(0, w.Rows-2) }",
+      "rule": "The opened compact dock shows the rows of the wide one, under the same cap of six.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDrawnDockIsTheModelsViewAtEveryWidth"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-exit-dropped",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "VerifyPrompt",
+      "from": ", exit \\(r.Check.Exit), at head",
+      "to": ", at head",
+      "rule": "The verifier is told each check's exit.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-head-dropped",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "VerifyPrompt",
+      "from": ", at head \\(r.Head), \\(output)",
+      "to": ", \\(output)",
+      "rule": "The verifier is told the head each check ran at.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-unrun-listed",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "VerifyPrompt",
+      "from": "\tlet ran = if lines.Len() == 0 {",
+      "to": "\tfor _, c in b.Checks.Slice(lines.Len(), b.Checks.Len()) {\n\t\tlines = lines.Append(\"- \\(c.Name): command \\(stepsCommand(b, c.Name)), exit 0, at head \\(now), output not kept\\n\")\n\t}\n\tlet ran = if lines.Len() == 0 {",
+      "rule": "A check that did not run is not listed to the verifier.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-earlier-round-listed",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "stepsRan",
+      "from": "\t\t\t\tout = []StepRan{}\n",
+      "to": "\t\t\t\tout = out.Slice(0, out.Len())\n",
+      "rule": "A check of an earlier round, on another change, is not listed to the verifier.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-no-file-not-said",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "VerifyPrompt",
+      "from": "if r.Check.SpillPath == \"\" { \"output not kept\" }",
+      "to": "if r.Check.SpillPath == \"-\" { \"output not kept\" }",
+      "rule": "A check recorded with no output file is told as output not kept.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-passed-output-not-spilled",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "perform",
+      "from": "let spill = try runSpill(dir, b.Unit, check.Name, c.Round, if out.Exit == 0 { runPassedText(out.Output) } else { out.Output })",
+      "to": "let spill = if out.Exit == 0 { \"\" } else { try runSpill(dir, b.Unit, check.Name, c.Round, out.Output) }",
+      "rule": "A passed check's output is kept in the file the verifier is told.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputIsWhereTheVerifierIsTold"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-cut-not-told",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "perform",
+      "from": "VerifyPrompt(b, steps, runCuts(steps))",
+      "to": "VerifyPrompt(b, steps, Map[string, string]{})",
+      "rule": "The verifier is told when a check's file holds only the end of its output.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputIsWhereTheVerifierIsTold"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-passed-output-kept-whole",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "runPassedText",
+      "from": "if n <= runPassedMax {",
+      "to": "if n >= 0 {",
+      "rule": "A passed check's output is kept within its bound.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputKeepsItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-left-out-count-is-the-kept",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "runPassedText",
+      "from": "the first \\(from) are left out",
+      "to": "the first \\(n - from) are left out",
+      "rule": "The line of a cut output gives the bytes left out.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputKeepsItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-cut-splits-a-character",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "runPassedText",
+      "from": "for i < head.Len() && ",
+      "to": "for i < 0 && ",
+      "rule": "A cut output never starts inside a character.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputKeepsItsEnd"
       ]
     }
   ]

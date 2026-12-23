@@ -424,6 +424,8 @@ profile	hostRead	host
 profile	hostRegionsPath	host
 profile	hostSample	host
 profile	hostWriteRegions	host
+profile	rawHostRead	host
+profile	rawHostSample	host
 queue	Closed	type
 queue	Full	type
 queue	New	provider

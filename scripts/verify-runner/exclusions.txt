@@ -2,13 +2,6 @@
 # Every excluded item carries a verifiable fact (e.g. known-reds.md row, frozen stage 0,
 # non-default tag, separate Go module, or missing cross-toolchain).
 internal/stage0/stdlib/pkgs	red at main: known-reds.md internal/stage0/stdlib/pkgs AT MAIN ed5544e37 (TestStdTraceSamplingAndLogCorrelation, TestStdTraceWideEventsEndToEnd, TestStdStrengthsTable)
-hosts/mygo	separate Go module (hosts/mygo/go.mod); desktop GUI host tested via hosts/mygo/check.sh
-hosts/mygo/drawing	separate Go module (hosts/mygo/drawing/go.mod); tested via hosts/mygo/check.sh
-hosts/mygo/drawing/internal/drawgen	separate Go module (hosts/mygo/drawing/go.mod); tested via hosts/mygo/check.sh
-hosts/mygo/screen	separate Go module (hosts/mygo/go.mod); tested via hosts/mygo/check.sh
-hosts/opentui	separate Go module (hosts/opentui/go.mod); TUI host tested via hosts/opentui/check.sh
-hosts/opentui/ot	separate Go module (hosts/opentui/go.mod); tested via hosts/opentui/check.sh
-hosts/opentui/screen	separate Go module (hosts/opentui/go.mod); tested via hosts/opentui/check.sh
 toolchain/ir/_go/src/cmd/compile/internal/ergoir	frozen: stage 0 Go compiler fork patch under toolchain/ir/_go
 examples/jobs-web/job	tagged ts in examples/jobs-web/tags; not in default or full-tier gate
 examples/jobs-web/jobs	tagged ts in examples/jobs-web/tags; not in default or full-tier gate

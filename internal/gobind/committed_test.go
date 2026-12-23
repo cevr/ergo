@@ -14,8 +14,8 @@ import (
 )
 
 // TestCommittedBindingsAreCurrent regenerates every binding a module of
-// the repository commits under its ergo.bind/ folder (hosts/mygo,
-// hosts/opentui, examples/admit and any added later), with ergo bind's
+// the repository commits under its ergo.bind/ folder (examples/admit,
+// modules/atlas and any other), with ergo bind's
 // own library path (gobind.Bind in the module's root, as `ergo bind go`
 // runs it), and holds the committed set to it (gobind.Stale): a generator
 // change, or a Go declaration added to a bound package, without `ergo bind
