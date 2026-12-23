@@ -16,6 +16,14 @@ func driverCheckKind(kind string) fails GenError {
 // on package directory dir and typeOrOpName using stdDir for standard library
 // resolution, returning all GeneratedPkgs (hub plus transport where applicable).
 func GenDir(kind string, dir string, typeOrOpName string, stdDir string) ([]GeneratedPkg, MarkerTable) fails GenError needs fs.Files {
+	try GenInto(kind, dir, dir, typeOrOpName, stdDir)
+}
+
+// GenInto is GenDir for packages that are written into the folder into,
+// which may be a module's root or in another module than the contract: a
+// transport imports the hub by its path there. A schema package keeps the
+// types it registers beside its contract, so its kind has no other folder.
+func GenInto(kind string, dir string, into string, typeOrOpName string, stdDir string) ([]GeneratedPkg, MarkerTable) fails GenError needs fs.Files {
 	if kind != "fleet" {
 		try driverCheckKind(kind)
 	}
@@ -46,7 +54,7 @@ func GenDir(kind string, dir string, typeOrOpName string, stdDir string) ([]Gene
 		return ([]GeneratedPkg{hub}, mt)
 	}
 
-	let apiPath = lp.PkgPath + "/" + hub.Dir
+	let apiPath = try ImportPathOf(filepath.Join([]string{filepath.Clean(into), hub.Dir}))
 	let out = if kind == "rpc" {
 		try GenerateRPC(st, ot, ft, tp, sid, apiPath, &sc)
 	} else if kind == "cli" {
@@ -103,4 +111,41 @@ law DriverRejectsUnknownKind(seed bool) {
 	}
 	assert strings.Contains(got, "unknown generator kind")
 	seed == seed
+}
+
+// driverIntoImports are the import lines of the command line generated for
+// std's svc.Svc into the folder into, and the subject its marker names.
+func driverIntoImports(into string) []string {
+	let mem = fstest.NewMemory()
+	let files = [](string, string){
+		("/std/ergo.mod", "module github.com/cevr/ergo/std\n"),
+		("/std/svc/svc.ergo", "type Item { Count int }\n\ntype Svc { Read(key string) Item }\n"),
+		("/std/option/option.ergo", "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"),
+		("/std/codec/codec.ergo", "type WireOmittable {}\n"),
+		("/tool/ergo.mod", "module tool\n"),
+	}
+	for file in files {
+		let (path, text) = file
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: return []string{} }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return []string{} }
+	}
+	let (made, _) = with context { fs.Files: mem } { GenInto("cli", "/std/svc", into, "Svc", "/std") } catch { case GenError as e: return []string{e.Reason} }
+	let mut out = made[1].Marker.Subjects
+	for line in strings.Split(made[1].FileTexts[0], "\n") {
+		if strings.HasPrefix(line, "import ") && strings.Contains(line, "svc") {
+			out = out.Append(line)
+		}
+	}
+	out
+}
+
+// GeneratedPackagesNameTheModuleTheyAreWrittenInto: a command line imports
+// a std contract by its bare path, and the hub by its path in the module
+// the packages are written into, whose root may hold them.
+law GeneratedPackagesNameTheModuleTheyAreWrittenInto(other bool) {
+	if other {
+		driverIntoImports("/tool") == []string{"svc.Svc", "import svc", "import tool/svcapi"}
+	} else {
+		driverIntoImports("/std/svc") == []string{"svc.Svc", "import svc", "import svc/svcapi"}
+	}
 }
