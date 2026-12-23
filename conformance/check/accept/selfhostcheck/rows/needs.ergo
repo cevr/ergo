@@ -34,10 +34,10 @@ func extra() int needs Console {
 
 func many() int fails Bad {
 	show("z") //want: rows // want S102
-	both() //want: rows // want S102 S102
+	both()    //want: rows // want S102 S102
 }
 
 func reversed() {
 	let n = read() //want: rows // want S102
-	show("\(n)") //want: rows // want S102
+	show("\(n)")   //want: rows // want S102
 }

@@ -10,7 +10,7 @@ func Close(r own Res) {}
 
 type Holder { r Res }
 
-type Either = Left { r Res } | Right { n int }
+type Either = Left{r Res} | Right{n int}
 
 type Box[T own] { v T }
 

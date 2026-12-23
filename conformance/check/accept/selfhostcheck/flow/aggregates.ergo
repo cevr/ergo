@@ -40,7 +40,7 @@ func fieldTakenTwice(n int) {
 	if n > 1 {
 		b.r.Close()
 	}
-	lend(b.r) //want: flow // want S108
+	lend(b.r)   //want: flow // want S108
 	b.r.Close() //want: flow // want S108
 }
 
