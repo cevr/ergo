@@ -1,0 +1,16 @@
+./atlas/api/apimcp
+./atlas/kernel
+./atlas/session
+./atlas/sqlite
+./atlas/termstatus
+./aws/memory
+./clientgen/api/apimcp
+./fleet/alarm
+./fleet/pool
+./fluid/token
+./git/midx
+./image/resize
+./sqlmap/migrate
+./tn1/api/apicli
+./tn1/api/apimcp
+./work/memory
