@@ -1,0 +1,16 @@
+./atlas/envserve
+./atlas/loop
+./board/models/boardtree
+./board/serve
+./fluid/part
+./git/attrs
+./git/locks
+./git/loose
+./infra
+./infra/api/apicli
+./objstore/memory
+./render/api/apimcp
+./sqlite/sqlitelaw
+./wayland/proto
+./work/clonefile
+./work/work
