@@ -77,6 +77,9 @@ after gate gate-gen-check
 after gate gate-site-snippets
 after gate gate-checker-corpus
 after gate gate-readme-fixtures
+after gate gate-check-compiler
+after gate gate-check-std
+after gate gate-check-modules
 
 task gate-full gate
 after gate-full gate-downstream
@@ -134,6 +137,20 @@ task gate-hygiene-rules sh -c `./bin/ergo-self verify hygiene`
 // scripts/land/check-want-entries.sh lists them and fails when a .ergo file
 // belongs to no entry or to two.
 task gate-checker-corpus sh -c `e=$(sh scripts/land/check-want-entries.sh) && ./bin/ergo-self check --want conformance/check/reject modules/web/testdata/diagnostics/web-failure-without-status examples/lease-sync/testdata/diagnostics/source-not-wire $e`
+// The compiler's, std's and the modules' own trees under bin/ergo-self check:
+// any compiler diagnostic and any lint finding of error severity fails (a
+// warning or a hint is advice and does not). CI is set so check reports what
+// it would rewrite. The runner shows a failed step's first line, so a step
+// prints its findings, or the end of the output when it holds none.
+task gate-check-compiler sh -c `cd compiler && o=$(CI=1 ../bin/ergo-self check ./... 2>&1) || { { printf '%s\n' "$o" | grep -e ': error ' -e ': FMT: ' || printf '%s\n' "$o" | tail -5; } | sed "s|^|compiler/|"; exit 1; }`
+task gate-check-std sh -c `cd std && o=$(CI=1 ../bin/ergo-self check ./... 2>&1) || { { printf '%s\n' "$o" | grep -e ': error ' -e ': FMT: ' || printf '%s\n' "$o" | tail -5; } | sed "s|^|std/|"; exit 1; }`
+// Every folder of modules/ that holds an ergo.mod, each checked alone, so a
+// new module is checked with no line here. skip names the folders that do not
+// check clean yet; each is still run, and the step fails when one is clean:
+//   atlas: serve/daemon_tree.ergo:41:2 S108, held is dropped at the end of its
+//   scope, and a generic body does not release a value of its type parameter
+//   yet (#197 Gap 42).
+task gate-check-modules sh -c `skip=' atlas '; bad=0; for m in modules/*/ergo.mod; do d=${m%/ergo.mod}; n=${d#modules/}; o=$(cd "$d" && CI=1 ../../bin/ergo-self check ./... 2>&1); c=$?; case "$skip" in *" $n "*) if [ $c = 0 ]; then echo "$d checks clean: remove $n from the skip of gate-check-modules (ergo.work)"; bad=1; elif [ $c != 1 ]; then echo "$d: check ended with exit $c:"; printf '%s\n' "$o" | tail -5; bad=1; fi ;; *) if [ $c != 0 ]; then { printf '%s\n' "$o" | grep -e ': error ' -e ': FMT: ' || printf '%s\n' "$o" | tail -5; } | sed "s|^|$d/|"; bad=1; fi ;; esac; done; exit $bad`
 // The records README.md's shows blocks are compared with (verify hygiene,
 // compiler/hygiene/readme_blocks.ergo): five refused programs against their
 // want markers, and the output of the refuted one, tested in a folder of its
@@ -190,6 +207,9 @@ task gate-ergo-tests-compiler go run ./scripts/ergotests ./compiler/...
 // Go until ERGOTESTS-STEPS-RUN-ERGO-TEST swaps it.
 task gate-std-laws-in-place go run ./scripts/ergotests -std
 
+memory gate-check-compiler 16G
+memory gate-check-modules 16G
+memory gate-check-std 16G
 memory gate-checker-corpus 16G
 memory gate-model-apply 16G
 memory gate-model-baton 16G
