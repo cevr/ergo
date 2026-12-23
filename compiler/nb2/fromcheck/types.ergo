@@ -123,6 +123,12 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 			if tokensIn(pb, at, s, o) {
 				continue
 			}
+			// wired[P] at an instance is no field either: the codec of a
+			// concrete type is called directly (wiredBound), and packRow
+			// leaves the same member out of the bundle.
+			if store.KindOfType(s, o) == store.KWiredNeeds && concrete(s, store.OperandsOf(s, o)[0], subst) {
+				continue
+			}
 			for x in rowElems(pb, try typeIn(pb, at, o, subst)) {
 				if !slices.Contains(ts, x) {
 					ts = ts.Append(x)
@@ -194,7 +200,11 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 		}
 		let mut args = []int{}
 		for a in targs {
-			args = args.Append(try typeIn(pb, at, a, subst))
+			let ta = try typeIn(pb, at, a, subst)
+			if typesWiredJoined(pb, s, a, ta) {
+				return refuse(typesWiredJoinedWhy + "\(path).\(name)")
+			}
+			args = args.Append(ta)
 		}
 		// Context[R] is a value of R's providers, held as their bundle:
 		// the row's capabilities in its order (rows.md, Context 10).
@@ -262,7 +272,36 @@ func typeIn(pb mut Pb, at int, t dense.ID[store.TKey], subst []int) int fails Re
 	if kind == store.KRowValue {
 		return try typesRowValue(pb, at, t, subst)
 	}
+	if kind == store.KWiredNeeds {
+		return refuse("type: wired[P\(store.ArgOf(s, store.OperandsOf(s, t)[0]))] as a row argument in \(pb.paths[at]), its type parameter bound by no instance")
+	}
 	refuse("type: kind \(kind)")
+}
+
+// typesWiredJoinedWhy is the refusal of a generic type at such a row, the
+// type's name after it: typeIn writes it and typesWiredJoinedRefusal
+// reads it.
+let typesWiredJoinedWhy = "type: a function field takes its capabilities one by one where a generic body passes their bundle: wired joined with a capability in a row argument of the generic type "
+
+// typesWiredJoinedRefusal is whether r is that refusal: a record literal
+// (composite) may not fall back to its wanted type on it, where the row
+// is a bundle and wired is gone.
+func typesWiredJoinedRefusal(r Refused) bool { strings.HasPrefix(r.Why, typesWiredJoinedWhy) }
+
+// typesWiredJoined is whether a, a type argument whose mir type is ta, is
+// a row that writes wired[P] beside a capability. A function field of a
+// generic type at such a row is called with a bundle its literal does not
+// take, which a built binary reads as another value: refused, not lowered.
+func typesWiredJoined(pb mut Pb, s store.Store, a dense.ID[store.TKey], ta int) bool {
+	if store.KindOfType(s, a) != store.KRow || pb.tab.Types[ta].Fields.Len() == 0 {
+		return false
+	}
+	for m in capMembers(s, a) {
+		if store.KindOfType(s, m) == store.KWiredNeeds {
+			return true
+		}
+	}
+	false
 }
 
 // typesRowValue is the mir type of the row value t, A | B written where a
@@ -416,6 +455,199 @@ func typesRowValueReport(seed int) string {
 		return ""
 	}
 	"seed \(seed): Go route (model) \(want), native route \(got) \(st)\nreplay: bin/ergo test --fresh -k ATypeArgumentThatIsARowValueLowersAsTheGoRouteRunsIt --seed \(seed) ./nb2/fromcheck\n--- program ---\n\(src)"
+}
+
+// AWiredRowArgumentLowersAsTheGoRouteRunsIt: a literal that needs
+// wired[S], S a type parameter, lowers to what the Go route runs. Each
+// seed draws one: passed through a generic function's row variable, held
+// in a generic record's function field (the record an argument, bound
+// by a let, or built by a generic function), or bound by a let and
+// called; its row is wired[S] alone or, in a drawn order, beside wired[U]
+// and one or two capabilities. The literal encodes a value of each wired parameter
+// and calls each capability; the instance's types are drawn. A function
+// field of a generic record joined with a capability is refused by name,
+// but where a generic function builds the record and another reads it:
+// both sides pass the bundle there, and it runs.
+// The interpreter runs a call that passes other values than its literal
+// takes, and a built binary crashes on it, so the law compares the two
+// (typesWiredCallsFit) in the lowered program too. The reference is a
+// model of the events, not the Go route's run: that is a Go binary, which
+// no Ergo law can build in process.
+//
+// Kills mutants 'fromcheck-types-wired-row-arg-refused' (wired of a type
+// parameter as a row argument is refused),
+// 'fromcheck-cap-wired-row-arg-not-dropped' (the call packs no bundle for
+// it), 'fromcheck-cap-wired-literal-takes-a-value' (the literal takes a
+// parameter no call passes), 'fromcheck-types-wired-joined-field-lowers'
+// (the joined field lowers to the mismatched call) and
+// 'fromcheck-records-wired-joined-literal-falls-back' (a record that is an
+// argument lowers at the parameter's type instead of the refusal).
+law AWiredRowArgumentLowersAsTheGoRouteRunsIt(seed int) {
+	assert typesWiredRowReport(seed) == ""
+	true
+}
+
+// typesWiredRowProgram is a drawn program and the model's result of its
+// Main(1): the events its literal writes, or its refusal.
+func typesWiredRowProgram(seed int) (string, string) {
+	let mut g = typesRowGen{s: seed & 0x7fffffff}
+	let writer = builtinEncodeSource(0, "")
+	let mut b = strings.NewBuilder()
+	b.WriteString("import codec\nimport sync\n\n")
+	b.WriteString(writer[strings.Index(writer, "type Rec {"):strings.Index(writer, "func Main(")])
+	b.WriteString("type First {\n\tOne() int,\n}\n\ntype Second {\n\tTwo() int,\n}\n\ntype F { n int } implements First\n\nfunc One(f F) int { f.n }\n\ntype G { n int } implements Second\n\nfunc Two(g G) int { g.n }\n\n")
+	b.WriteString("func run[A, R](a A, act func(a A) int needs R) int needs R { act(a) }\n\ntype Box[A, R] { Act func(a A) int needs R, K A }\n\nfunc open[A, R](b Box[A, R]) int needs R { b.Act(b.K) }\n\nfunc make[A, R](act own func(a A) int needs R, k A) Box[A, R] { Box[A, R]{Act: act, K: k} }\n\n")
+	let form = typesRowValueNext(&g, 6)
+	let picks = typesRowValueNext(&g, 8)
+	let one = typesRowValueNext(&g, 50)
+	let two = typesRowValueNext(&g, 50)
+	let k = typesRowValueNext(&g, 50)
+	let (sv, sw) = typesWiredRowArg(&g)
+	let (uv, uw) = typesWiredRowArg(&g)
+	let mut row = []string{"wired[S]"}
+	let mut acts = "\t\tcodec.Encode(s, r)\n"
+	let mut want = sw
+	if picks&1 != 0 {
+		row = row.Append("wired[U]")
+		acts = acts + "\t\tcodec.Encode(u, r)\n"
+		want = want + uw
+	}
+	if picks&2 != 0 {
+		row = row.Append("First")
+		acts = acts + "\t\tInt(r, int64(First.One()))\n"
+		want = want + " int:\(one)"
+	}
+	if picks&4 != 0 {
+		row = row.Append("Second")
+		acts = acts + "\t\tInt(r, int64(Second.Two()))\n"
+		want = want + " int:\(two)"
+	}
+	for i in 0..row.Len() {
+		let j = i + typesRowValueNext(&g, row.Len()-i)
+		let x = row[i]
+		row[i] = row[j]
+		row[j] = x
+	}
+	let ws = strings.Join(row, " | ")
+	let lit = "func(a int) int needs \(ws) {\n\(acts)\t\ta\n\t}"
+	let call = if form == 0 {
+		"run[int, \(ws)](\(k), \(lit))"
+	} else if form == 1 {
+		"open[int, \(ws)](Box[int, \(ws)]{Act: \(lit), K: \(k)})"
+	} else if form == 2 {
+		"let f = \(lit)\n\tf(\(k))"
+	} else if form == 3 {
+		"let b = Box[int, \(ws)]{Act: \(lit), K: \(k)}\n\topen[int, \(ws)](b)"
+	} else {
+		"let b = make[int, \(ws)](\(lit), \(k))\n\t" + (if form == 4 { "b.Act(b.K)" } else { "open[int, \(ws)](b)" })
+	}
+	b.WriteString("func site[S wire, U wire](r Rec, s S, u U) int needs \(ws) {\n\tlet _ = u\n\t\(call)\n}\n\n")
+	b.WriteString("func Main(argc int) string {\n\tlet r = Rec{log: sync.NewRef[string](\"\")}\n\twith context { First: F{n: \(one)}, Second: G{n: \(two)} } { Int(r, int64(site(r, \(sv), \(uv)))) }\n\tr.log.Get()\n}\n")
+	if (form == 1 || form == 3 || form == 4) && picks >= 2 {
+		return (b.String(), "refused: " + typesWiredJoinedWhy + "m.Box")
+	}
+	(b.String(), want + " int:\(k)")
+}
+
+// typesWiredRowArg is a drawn argument of a wired type parameter, an int
+// or a string, and the event its codec writes.
+func typesWiredRowArg(g mut typesRowGen) (string, string) {
+	let n = typesRowValueNext(g, 90)
+	if typesRowValueNext(g, 2) == 0 {
+		return ("\(n)", " int:\(n)")
+	}
+	("\"s\(n)\"", " str:s\(n)")
+}
+
+// typesWiredCallsFit is "" when each call of a function value in p passes
+// what every closure of that value's type takes after its captures, in
+// order, a value of no field (an empty bundle) aside: it is no argument of
+// the built call. Else the first call that does not and the closure it
+// disagrees with. Without it a built binary ended in a segmentation fault
+// that the interpreter ran past: let f = func() needs wired[S] {…}; f(),
+// and a function field of a generic record over two capabilities.
+func typesWiredCallsFit(p mir.Program) string {
+	let mut takes = Map[int, []typesWiredTakes]{}
+	for f in p.Funcs {
+		for x in f.Code {
+			if x.Op == mir.OClosure {
+				let g = p.Funcs[x.A]
+				let t = typesWiredValues(p, g.Locals[x.Xs.Len():g.Params])
+				let had = match takes.Get(f.Locals[x.D]) {
+				case option.Some as h:
+					h.Value
+				case option.None:
+					[]typesWiredTakes{}
+				}
+				takes = takes.Put(f.Locals[x.D], had.Append(typesWiredTakes{name: g.Name, types: t}))
+			}
+		}
+	}
+	for f in p.Funcs {
+		for x in f.Code {
+			if x.Op != mir.OCallClo {
+				continue
+			}
+			match takes.Get(f.Locals[x.A]) {
+			case option.Some as t:
+				let mut ls = []int{}
+				for l in x.Xs {
+					ls = ls.Append(f.Locals[l])
+				}
+				let passes = typesWiredValues(p, ls)
+				for c in t.Value {
+					if passes != c.types {
+						return "\(f.Name) passes (\(passes)) to \(c.name), which takes (\(c.types))"
+					}
+				}
+			case option.None:
+			}
+		}
+	}
+	""
+}
+
+// typesWiredTakes is a closure's function and the values it takes.
+type typesWiredTakes { name string, types string }
+
+// typesWiredValues is the types ts but the bundles of nothing, as text.
+func typesWiredValues(p mir.Program, ts []int) string {
+	let mut out = []string{}
+	for t in ts {
+		if p.Types.Types[t].Kind != mir.KTuple || p.Types.Types[t].Fields.Len() > 0 {
+			out = out.Append(p.Types.Types[t].Key)
+		}
+	}
+	strings.Join(out, ", ")
+}
+
+// typesWiredRowReport is "" when the native route's Main(1) of the
+// seed's program is the model's and its calls fit, else the seed, both
+// results, the replay command and the program, on one line: the native
+// tier refuses a failed assert of a multi-line string, so the law's
+// mutants would have no verdict.
+func typesWiredRowReport(seed int) string {
+	let (src, want) = typesWiredRowProgram(seed)
+	let (mp, err) = builtinEncodeProg(src)
+	let got = match mp {
+	case option.Some as p:
+		let unfit = typesWiredCallsFit(p.Value)
+		let mut m = interp.New(p.Value, 1000000)
+		let r = interp.Call(&m, p.Value.Entry, []interp.V{interp.IntV(1)})
+		if unfit != "" {
+			unfit
+		} else if r.Kind == interp.RValue {
+			r.V.S
+		} else {
+			"kind \(r.Kind): \(r.Msg)"
+		}
+	case option.None:
+		err
+	}
+	if got == want {
+		return ""
+	}
+	"seed \(seed): Go route (model) \(want), native route \(got); replay: bin/ergo test --fresh -k AWiredRowArgumentLowersAsTheGoRouteRunsIt --seed \(seed) ./nb2/fromcheck; program: \(strings.ReplaceAll(src, "\n", "\\n"))"
 }
 
 // typesRowValueRun lowers src with fromcheck and runs its Main(1) on the

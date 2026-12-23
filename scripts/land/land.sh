@@ -1978,7 +1978,7 @@ surfaces_affected() {
   while IFS= read -r sa_f; do
     [ -n "$sa_f" ] || continue
     case $sa_f in
-      internal/rpcgen/*|internal/cligen/*|internal/apigen/*|internal/mcpgen/*|internal/llmgen/*|internal/genmark/*|compiler/gen/*|cmd/ergo/*)
+      internal/rpcgen/*|internal/apigen/*|internal/mcpgen/*|internal/llmgen/*|internal/genmark/*|compiler/gen/*|cmd/ergo/*)
         sa_all=1 ;;
     esac
     sa_m=$(gen_module "$(dirname "$sa_f")")
@@ -2045,7 +2045,7 @@ surfaces_make() {
   echo "-- surfaces: $(grep -c . "$sa_list") folders written again from their contracts"
   while IFS=$TAB read -r sm_mod sm_kind sm_dir sm_type; do
     [ -n "$sm_type" ] || continue
-    sm_cmd="( cd '$LANE/$sm_mod' && '$LANE/bin/ergo' gen $sm_kind '$sm_dir.$sm_type' && '$LANE/bin/ergo' gen $sm_kind --check '$sm_dir.$sm_type' )"
+    sm_cmd="( cd '$LANE/$sm_mod' && '$LANE/bin/ergo-self' gen $sm_kind '$sm_dir.$sm_type' && '$LANE/bin/ergo-self' gen $sm_kind --check '$sm_dir.$sm_type' )"
     surfaces_tool "$sm_cmd"
   done <"$sa_list"
 }

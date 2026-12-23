@@ -233,8 +233,8 @@ func fetchRemoteDialAddr(u url.URL) string {
 // fetchRemoteExchange sends one plain-HTTP hop to u over h: a request
 // head (Host, the given fields, Content-Length and Connection: close)
 // and the body on one connection, then the response head and body off
-// it, within limits. A dial or read failure of the host is a Transport
-// SendFailed, a head or body past its budget a TooLarge one naming the
+// it, within limits. A refused dial is a Refused SendFailed, any other
+// dial or read failure of the host a Transport one, a head or body past its budget a TooLarge one naming the
 // budget, and a malformed response head a Malformed one, as Go's client
 // names them. The response's fields drop the framing fields (Content-
 // Length, Transfer-Encoding) Go's transport keeps out of Header.
@@ -244,7 +244,7 @@ func fetchRemoteExchange(h net.Host, u url.URL, target string, limits Limits, me
 	}
 	let conn = net.Dial(h, fetchRemoteDialAddr(u)) catch {
 	case net.DialFailed as f:
-		return SendFailed{Kind: 1, Reason: f.Reason, Limit: 0}
+		return SendFailed{Kind: if dialRefused(f) { 0 } else { 1 }, Reason: f.Reason, Limit: 0}
 	case net.Denied as d:
 		return SendFailed{Kind: 1, Reason: "the host does not grant " + d.Addr, Limit: 0}
 	}
@@ -460,6 +460,10 @@ type fetchRemoteCheck {
 	// hopCount mod 3, and each route is asked for originA/start with
 	// one credential marked for originA and one for originB.
 	Agrees(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool,
+	// FetchRefusalsAgree is whether both routes are Refused at an address
+	// nothing listens on: its listener was dropped (way mod 3 is 0) or
+	// closed (1), or the port was never opened (2).
+	FetchRefusalsAgree(way uint8) bool,
 
 	// FetchRemotePolicyAndRedirectsAgreeWithGo: over two loopback
 	// servers, the native fetch and Go's fetch agree on the outcome of
@@ -472,12 +476,19 @@ type fetchRemoteCheck {
 	law FetchRemotePolicyAndRedirectsAgreeWithGo(hopCount uint8, crossOrigin bool, escapeLoopback bool) {
 		fetchRemoteCheck.Agrees(hopCount, crossOrigin, escapeLoopback)
 	},
+
+	// AFetchNothingListensForIsRefusedAsGo: a fetch from a loopback
+	// address whose listener was dropped or closed, or that was never
+	// opened, fails Refused, not Transport, by the native fetch and Go's.
+	law AFetchNothingListensForIsRefusedAsGo(way uint8) { fetchRemoteCheck.FetchRefusalsAgree(way) },
 }
 
 // fetchRemoteVerdict is the case's two servers behind fetchRemoteCheck:
 // a function, so the exchanges themselves reach no host beyond the
 // test host h they are handed (native.ergo's listenVerdict).
-type fetchRemoteVerdict { agreesOf func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool } implements fetchRemoteCheck
+type fetchRemoteVerdict { agreesOf func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool, refusalsOf func(way uint8) bool } implements fetchRemoteCheck
+
+func FetchRefusalsAgree(v fetchRemoteVerdict, way uint8) bool { v.refusalsOf(way) }
 
 func Agrees(v fetchRemoteVerdict, hopCount uint8, crossOrigin bool, escapeLoopback bool) bool {
 	v.agreesOf(hopCount, crossOrigin, escapeLoopback)
@@ -494,12 +505,13 @@ func newFetchRemoteVerdict() fetchRemoteVerdict needs os.TestAmbient | os.TestLo
 	for k in 0..3 {
 		let remote = NewTestNet(limits, Follow{MaxHops: k}) catch {
 		case InvalidClient, InvalidLimits:
-			return fetchRemoteVerdict{agreesOf: func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool { false }}
+			return fetchRemoteVerdict{agreesOf: func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool { false }, refusalsOf: func(_ uint8) bool { false }}
 		}
 		remotes = remotes.Append(remote)
 	}
 	fetchRemoteVerdict{
-		agreesOf: func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool { fetchRemoteAgreesOn(h, limits, remotes, hopCount, crossOrigin, escapeLoopback) },
+		agreesOf:   func(hopCount uint8, crossOrigin bool, escapeLoopback bool) bool { fetchRemoteAgreesOn(h, limits, remotes, hopCount, crossOrigin, escapeLoopback) },
+		refusalsOf: func(way uint8) bool { fetchRemoteRefusalsOn(h, limits, remotes[0], int(way%3)) },
 	}
 }
 
@@ -552,6 +564,35 @@ func fetchRemoteAgreesBound(h net.Host, limits Limits, remotes []Remote, hopCoun
 	serverA.Stop()
 	serverB.Stop()
 	native == goSide
+}
+
+// fetchRemoteRefusalsOn is FetchRefusalsAgree on h; the reasons differ
+// (Go's names its URL), so only the cause is compared.
+func fetchRemoteRefusalsOn(h net.Host, limits Limits, remote Remote, way int) bool {
+	let addr = fetchRemoteUnheard(h, way) catch {
+	case net.ListenFailed, net.Denied:
+		return false
+	}
+	let origin = "http://" + addr
+	let native = fetchRemoteNativeOutcome(h, limits, 0, origin+"/", []string{}, []Field{})
+	let goSide = fetchRemoteGoOutcome(remote, origin+"/", origin, "http://127.0.0.1:2")
+	strings.HasPrefix(native, "sendfailed:0:") && strings.HasPrefix(goSide, "requestfailed:refused:")
+}
+
+// fetchRemoteUnheard is a loopback address nothing listens on: a dropped
+// listener's, a closed one's, or a port no test opens.
+func fetchRemoteUnheard(h net.Host, way int) string fails net.ListenFailed | net.Denied {
+	if way == 2 {
+		return "127.0.0.1:1"
+	}
+	if way == 0 {
+		let dropped = try net.Listen(h, "127.0.0.1:0")
+		return dropped.Addr()
+	}
+	let closed = try net.Listen(h, "127.0.0.1:0")
+	let addr = closed.Addr()
+	closed.Close()
+	addr
 }
 
 // fetchRemoteNativeOutcome is fetchRemoteVia's outcome for the case as

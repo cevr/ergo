@@ -62,6 +62,46 @@
       "to": "",
       "rule": "sampleVia decodes every chain word of ErgoProfileSample's samples into Chains; it never drops them while keeping the chain lengths.",
       "killers": ["std/profile:law:HostReadAndSampleViaDecodeReadingSamplesAndFailures"]
+    },
+    {
+      "name": "profile-native-request-packs-the-folder-first",
+      "origin": "wf10 STD-NATIVE-EXTERNS-THE-SIX-MODEL-ROWS-CMD-ERGO-REACHES-HAVE-COMPILED-BODIES-WHERE-ITS-NATIVE-BUILD-IS-REFUSED r1",
+      "file": "std/profile/native.ergo",
+      "decl": "nativeRequest",
+      "from": "nativeField(path) + nativeField(dir)",
+      "to": "nativeField(dir) + nativeField(path)",
+      "rule": "The request packs the path, then the folder, as ergo_profile_sample reads them.",
+      "killers": ["std/profile:law:hostCheck.HostBodiesAgreeWithGo"]
+    },
+    {
+      "name": "profile-native-reason-drops-the-path-of-not-a-directory",
+      "origin": "wf10 STD-NATIVE-EXTERNS-THE-SIX-MODEL-ROWS-CMD-ERGO-REACHES-HAVE-COMPILED-BODIES-WHERE-ITS-NATIVE-BUILD-IS-REFUSED r1",
+      "file": "std/profile/native.ergo",
+      "decl": "nativeReason",
+      "from": "\t\treturn \"fork/exec \" + path + \": \" + reason\n",
+      "to": "\t\treturn reason\n",
+      "rule": "A run in a folder that is a file fails with Go's words, fork/exec and the path, not the C half's bare reason.",
+      "killers": ["std/profile:law:HostReadAndSampleViaDecodeReadingSamplesAndFailures"]
+    },
+    {
+      "name": "profile-host-twin-answers-no-counter-for-off",
+      "origin": "wf10 STD-NATIVE-EXTERNS-THE-SIX-MODEL-ROWS-CMD-ERGO-REACHES-HAVE-COMPILED-BODIES-WHERE-ITS-NATIVE-BUILD-IS-REFUSED r1",
+      "file": "runtime/v1/profile/profile.go",
+      "decl": "ProfileHostRead",
+      "from": "return hostOff, 0, 0, \"\", e.Reason",
+      "to": "return hostNoCounter, 0, 0, \"\", e.Reason",
+      "rule": "ProfileHostRead's status is Off's where ProfileRead fails Off, never NoCounter's.",
+      "killers": ["std/profile:law:hostCheck.HostBodiesAgreeWithGo"]
+    },
+    {
+      "name": "profile-host-twin-swaps-kind-and-status",
+      "origin": "wf10 STD-NATIVE-EXTERNS-THE-SIX-MODEL-ROWS-CMD-ERGO-REACHES-HAVE-COMPILED-BODIES-WHERE-ITS-NATIVE-BUILD-IS-REFUSED r1",
+      "file": "runtime/v1/profile/profile.go",
+      "decl": "ProfileHostSample",
+      "from": "return sampleOK, r.Status,",
+      "to": "return r.Status, sampleOK,",
+      "rule": "ProfileHostSample's first word is the kind and its second the program's status, as in ErgoProfileSample.",
+      "killers": ["std/profile:law:hostCheck.HostBodiesAgreeWithGo"]
     }
   ]
 }

@@ -18,8 +18,12 @@ import strings
 //     failures, written without try;
 //   - S108 at a with operand written try that names a context whose
 //     header lists none.
-func contextBuilds(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []diag.Diag {
+// With them are the facts of the withs in the contexts' entries and what
+// each entry uses.
+func contextBuilds(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) ([]diag.Diag, []WithFact, []withfactsUse) {
 	let mut out = []diag.Diag{}
+	let mut withs = []WithFact{}
+	let mut uses = []withfactsUse{}
 	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	let ctxs = packageContexts(k)
 	for f, p in k.Parsed {
@@ -30,7 +34,10 @@ func contextBuilds(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []diag
 			let x = syntax.NodeAt(p.Tree, i)
 			match syntax.ViewOf(p.Tree, x) {
 			case syntax.ContextDecl as cd:
-				out = out.Concat(entryFails(env, s, k, names, f, cd, bodyCap))
+				let (ds, ws, us) = entryFails(env, s, k, names, f, cd, bodyCap)
+				out = out.Concat(ds)
+				withs = withs.Concat(ws)
+				uses = uses.Concat(us)
 			case syntax.CallExpr as c:
 				if isWith(p, c.Fun) && isSome(dense.Unpack(c.Trailing)) {
 					for j in 0..syntax.Len(c.Args) {
@@ -41,7 +48,7 @@ func contextBuilds(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []diag
 			}
 		}
 	}
-	out
+	(out, withs, uses)
 }
 
 // headerNames is the names the fails row of a context's header writes,
@@ -159,8 +166,10 @@ law NeedsHeaderListsBuildCharges(n int) {
 // entryFails walks the entries of the named context cd as its build: a
 // try there escapes to the context, whose header's fails row must list
 // what it raises; and the capabilities a provider charges are those its
-// header's needs row lists or its own entries provide (Context 5).
-func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int, cd syntax.ContextDecl, bodyCap uint32) []diag.Diag {
+// header's needs row lists or its own entries provide (Context 5). It is
+// the one walk of the entries: with its diagnostics are the facts of the
+// withs in them and what each uses, none when the walk ran out of steps.
+func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int, cd syntax.ContextDecl, bodyCap uint32) ([]diag.Diag, []WithFact, []withfactsUse) {
 	let p = k.Parsed[f]
 	let cname = srcOf(p, cd.Name)
 	// The header's row as the typer resolved it, unions by their members.
@@ -197,10 +206,19 @@ func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int,
 		caughtBy:   Map[int, dense.ID[syntax.Node]]{},
 		releases:   false,
 	}
-	walk(env, &w, s, k, cd.Body)
+	let mut uses = []withfactsUse{}
+	match syntax.ViewOf(p.Tree, cd.Body) {
+	case syntax.ContextBody as cb:
+		for i in 0..syntax.Len(cb.Entries) {
+			w.frames = [][]dense.ID[store.TKey]{[]dense.ID[store.TKey]{}}
+			walk(rowEnv{..env, entry: true}, &w, s, k, syntax.Item(p.Tree, cb.Entries, i))
+			uses = uses.Append(withfactsUse{entry: EntryRef{Context: cname, Index: i}, caps: w.frames[0]})
+		}
+	case _:
+	}
 	let mut out = []diag.Diag{}
 	if w.meter.Out {
-		return out
+		return (out, []WithFact{}, []withfactsUse{})
 	}
 	let (listed, embeds) = provided(env, k, f, cd)
 	for st in w.sites {
@@ -230,7 +248,7 @@ func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int,
 		let at = syntax.NodePos(p, st.at)
 		out = out.Append(diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, st.at)), Code: "S101", Message: "context \(cname) can fail with {\(row)} while it is built, which its header's fails row does not list: write fails \(row) in its header, or catch it in the entry (rows.md, Context 4)"})
 	}
-	out.Concat(entryCycle(env, k, f, cname, cd.Body, w.sites, s, names))
+	(out.Concat(entryCycle(env, k, f, cname, cd.Body, uses, s, names)), w.withs, uses)
 }
 
 // built is one entry of a named context: the capabilities it provides,
@@ -258,7 +276,7 @@ law EntryCycleIsS108(n int) {
 // a walk along the entries providing what it uses; the first cycle met
 // names the capabilities around it, at the key of its first entry.
 // Embedded contexts are left out: their entries are built in their own.
-func entryCycle(env rowEnv, k expr.Pkg, f int, cname string, body dense.ID[syntax.Node], sites []site, s store.Store, names types.Names) []diag.Diag {
+func entryCycle(env rowEnv, k expr.Pkg, f int, cname string, body dense.ID[syntax.Node], used []withfactsUse, s store.Store, names types.Names) []diag.Diag {
 	let p = k.Parsed[f]
 	let tr = p.Tree
 	let mut es = []built{}
@@ -266,27 +284,17 @@ func entryCycle(env rowEnv, k expr.Pkg, f int, cname string, body dense.ID[synta
 	case syntax.ContextBody as cb:
 		for i in 0..syntax.Len(cb.Entries) {
 			let e = syntax.ContextEntryOf(tr, syntax.Item(tr, cb.Entries, i))
-			let v = match dense.Unpack(e.Value) {
-			case option.Some{x}:
-				x
-			case option.None:
+			if !option.IsSome(dense.Unpack(e.Value)) {
 				continue
 			}
 			let keys = entryKeys(env, k, f, e.Key)
 			if keys.Len() == 0 {
 				continue
 			}
-			let (from, to) = (syntax.NodePos(p, v), syntax.NodeEnd(p, v))
 			let mut uses = []dense.ID[store.TKey]{}
-			for st in sites {
-				let at = syntax.NodePos(p, st.at)
-				if st.kind != kUses || at < from || at >= to {
-					continue
-				}
-				for c in st.extra {
-					if !slices.Contains(uses, c) && !(e.Replace >= 0 && slices.Contains(keys, c)) {
-						uses = uses.Append(c)
-					}
+			for c in used[i].caps {
+				if !(e.Replace >= 0 && slices.Contains(keys, c)) {
+					uses = uses.Append(c)
 				}
 			}
 			es = es.Append(built{keys: keys, at: e.Key, uses: uses})

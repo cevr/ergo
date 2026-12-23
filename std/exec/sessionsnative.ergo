@@ -59,8 +59,9 @@ type sessionsnativeAux { PtyProcs Map[int, sessionsnativePtyProc] }
 // memSessions is the in-memory Sessions and Spawner provider: the
 // terminals and pipes of memBody, its memDetachedTable of detached
 // processes, and meminteractivenativeStore's interactive runs, sharing
-// the one descriptor and pid counters.
-type memSessions { id int, body memBody, inter meminteractivenativeStore, aux sync.Ref[sessionsnativeAux] }
+// the one descriptor and pid counters; carriers are the operations on the
+// carriers it makes (memcarrier_native.ergo).
+type memSessions { id int, body memBody, inter meminteractivenativeStore, aux sync.Ref[sessionsnativeAux], carriers memcarrierOps }
 
 let sessionsnativeNextID = sync.NewRef[int](0)
 
@@ -69,7 +70,7 @@ let sessionsnativeNextID = sync.NewRef[int](0)
 // and an empty interactive store with the same programs.
 func sessionsnativeNew(programs []string) memSessions {
 	let id = sync.Modify(sessionsnativeNextID, func(n int) (int, int) { (n + 1, n + 1) })
-	memSessions{id: id, body: memNativeNewSessions(programs), inter: newMeminteractivenativeStore(programs), aux: sync.NewRef[sessionsnativeAux](sessionsnativeAux{PtyProcs: Map[int, sessionsnativePtyProc]{}})}
+	memSessions{id: id, body: memNativeNewSessions(programs), inter: newMeminteractivenativeStore(programs), aux: sync.NewRef[sessionsnativeAux](sessionsnativeAux{PtyProcs: Map[int, sessionsnativePtyProc]{}}), carriers: memcarrierHeld()}
 }
 
 // sessionsnativeSyncToInter copies the body's descriptor and pid
@@ -117,7 +118,7 @@ func sessionsnativeSyncInterCompletions(m memSessions) {
 	for pid, r in ist.Runs {
 		if r.Exited {
 			memDetachedComplete(m.body.procs, pid, r.Start, r.Status, r.Signal)
-			sessionsnativeMemCarrierComplete(m.id, pid, r.Start, r.Status, r.Signal)
+			memcarrierTable.Get().Complete(m.id, pid, r.Start, r.Status, r.Signal)
 		}
 	}
 }
@@ -126,7 +127,7 @@ func sessionsnativeSyncInterCompletions(m memSessions) {
 // or reap made on the Go carrier into the pure stores, so later polls,
 // waits and detaches see it.
 func sessionsnativeSyncCarrier(m memSessions, pid int, start int64) {
-	let (done, status, sig) = sessionsnativeMemCarrierState(m.id, pid, start)
+	let (done, status, sig) = memcarrierTable.Get().State(m.id, pid, start)
 	if !done {
 		return
 	}
@@ -222,7 +223,7 @@ type sessionsnativeRunRef { mem memSessions, pid int, name string }
 let sessionsnativeRuns = sync.NewRef[Map[int, sessionsnativeRunRef]](Map[int, sessionsnativeRunRef]{})
 
 func sessionsnativeCarrier(m memSessions, pid int, name string, out bool, err bool) Running {
-	let (r, token) = sessionsnativeMemCarrier(m.id, pid, int64(pid), name, out, err)
+	let (r, token) = memcarrierOpen(memcarrierTable, m.carriers, func() (Running, int) { sessionsnativeMemCarrier(m.id, pid, int64(pid), name, out, err) })
 	let mut next = sessionsnativeRuns.Get()
 	next[token] = sessionsnativeRunRef{mem: m, pid: pid, name: name}
 	sessionsnativeRuns.Set(next)
@@ -230,7 +231,7 @@ func sessionsnativeCarrier(m memSessions, pid int, name string, out bool, err bo
 }
 
 func sessionsnativeLookup(r Running) option.Option[sessionsnativeRunRef] {
-	let token = sessionsnativeMemCarrierToken(r)
+	let token = memcarrierTable.Get().Token(r)
 	if token == 0 {
 		return option.None
 	}
@@ -612,7 +613,7 @@ func sessionsnativeKillRun(m memSessions, d Detached) {
 	}
 	memDetachedKill(m.body.procs, pid, start)
 	m.sessionsnativePtyEnd(pid, start)
-	sessionsnativeMemCarrierComplete(m.id, pid, start, 137, 9)
+	memcarrierTable.Get().Complete(m.id, pid, start, 137, 9)
 }
 
 // Complete marks d exited with status and signal in m.
@@ -629,7 +630,7 @@ func sessionsnativeCompleteRun(m memSessions, d Detached, status int, signal int
 	}
 	memDetachedComplete(m.body.procs, pid, start, status, signal)
 	m.sessionsnativePtyEnd(pid, start)
-	sessionsnativeMemCarrierComplete(m.id, pid, start, status, signal)
+	memcarrierTable.Get().Complete(m.id, pid, start, status, signal)
 }
 
 // MarkNotChild marks d as exited without a collectible status in m.
@@ -637,7 +638,7 @@ func sessionsnativeMarkNotChildRun(m memSessions, d Detached) {
 	let pid = d.Pid
 	let start = d.Start
 	memDetachedMarkNotChild(m.body.procs, pid, start)
-	sessionsnativeMemCarrierComplete(m.id, pid, start, 0, 0)
+	memcarrierTable.Get().Complete(m.id, pid, start, 0, 0)
 	let st = m.inter.state.Get()
 	match st.Runs.Get(pid) {
 	case option.Some[meminteractivenativeRun] as hit:
@@ -663,7 +664,7 @@ func WriteStdin(r Running, data string) fails Failed {
 		ref.mem.sessionsnativeSyncCarrier(ref.pid, int64(ref.pid))
 		match ref.mem.inter.state.Get().Runs.Get(ref.pid) {
 		case option.Some[meminteractivenativeRun]:
-			try meminteractivenativeWriteStdinVia(ref.mem.inter, ref.pid, data, func(text string) bool { sessionsnativeMemCarrierEmit(ref.mem.id, ref.pid, int64(ref.pid), text) })
+			try meminteractivenativeWriteStdinVia(ref.mem.inter, ref.pid, data, func(text string) bool { memcarrierTable.Get().Emit(r, ref.mem.id, ref.pid, int64(ref.pid), text) })
 		case option.None:
 			fail Failed{Name: ref.name, Reason: "process has no writable stdin pipe"}
 		}

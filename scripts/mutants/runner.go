@@ -1327,7 +1327,7 @@ func (e *engine) argv(s *Suite, root, bin, test string, deadline time.Duration) 
 		env = append(env, expand(kv, bin, root, test))
 	}
 	// A test of the checkout's module gets an emission cache of its own
-	// from internal/testinputs; one of a nested module (hosts/mygo) has no
+	// from internal/testinputs; one of a nested module (modules/sqlite) has no
 	// such harness, and the ergo it starts refuses the user's cache under
 	// a Go test. The runner gives each such test a cache under its work
 	// directory, unless the ledger's env names one (MUT-MODULES).
