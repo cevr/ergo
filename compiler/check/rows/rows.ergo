@@ -1587,7 +1587,31 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		// it (actor.StartMachine's R | W | time.Scheduler at M's rows), with
 		// or without a with around the call (rows.md, Capability rows 2).
 		let resolved = rowsInstUses(env, s, n, uses)
-		if checkSimple(w, s, resolved) || ownRowParams(env, w, s, k, x, c.Fun, uses) {
+		let instanced = dense.In(env.wired, n) && dense.Of(env.wired, n) >= 0
+		let row0 = if instanced { env.wiredRows[dense.Of(env.wired, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-2]) }
+		// A trailing block is walked before the call is charged: what it
+		// charges binds the callee's row parameters (blocksCall).
+		let (row, asked) = match dense.Unpack(c.Trailing) {
+		case option.Some{Value: b}:
+			blocksCall(env, w, s, k, x, b, ops, row0, uses)
+		case option.None:
+			(row0, uses)
+		}
+		if isSome(dense.Unpack(c.Trailing)) && !simple(s, uses) {
+			for u in asked {
+				if w.meter.Out {
+					return
+				}
+				let kind = store.KindOfType(s, u)
+				let own = kind == store.KParam && store.ArgOf(s, u) < w.rowParams.Len() && w.rowParams[store.ArgOf(s, u)]
+				if own || kind != store.KWired && simple(s, []dense.ID[store.TKey]{u}) {
+					charge(w, s, x, u, "")
+				}
+			}
+			if w.frames.Len() > 0 {
+				instCharges(env, w, s, n, uses, 0)
+			}
+		} else if checkSimple(w, s, resolved) || ownRowParams(env, w, s, k, x, c.Fun, uses) {
 			let charged = if simple(s, resolved) { resolved } else { uses }
 			for u in charged {
 				if w.meter.Out {
@@ -1597,14 +1621,6 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			}
 		} else if w.frames.Len() > 0 {
 			instCharges(env, w, s, n, uses, 0)
-		}
-		let instanced = dense.In(env.wired, n) && dense.Of(env.wired, n) >= 0
-		let row0 = if instanced { env.wiredRows[dense.Of(env.wired, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-2]) }
-		let row = match dense.Unpack(c.Trailing) {
-		case option.Some{Value: b}:
-			blockArg(env, w, s, k, b, ops[syntax.Len(c.Args)], row0)
-		case option.None:
-			row0
 		}
 		if !instanced && writesWired(s, row) {
 			return
