@@ -51,11 +51,27 @@ func main() {
 	_ = holdOwn(total, 1)
 	_ = holdOwn(keeps, 1)
 	holdRes(drop)
-	_ = holdFirst(dies, 1)   // want S108 "the argument has type func(int) int defects"
-	_ = holdLast(1, dies)    // want S108 "the argument has type func(int) int defects"
-	_ = holdLast(1, (dies))  // want S108 "the argument has type func(int) int defects"
-	holdRes(lend)            // want S108 "its takes clause"
-	holdLent(drop)           // want S108 "its takes clause"
-	resFirst(gives, 1)       // want S108 "its takes clause"
-	resLast(1, gives)        // want S108 "its takes clause"
+	_ = holdFirst(dies, 1)  // want S108 "the argument has type func(int) int defects"
+	_ = holdLast(1, dies)   // want S108 "the argument has type func(int) int defects"
+	_ = holdLast(1, (dies)) // want S108 "the argument has type func(int) int defects"
+	holdRes(lend)           // want S108 "its takes clause"
+	holdLent(drop)          // want S108 "its takes clause"
+	resFirst(gives, 1)      // want S108 "its takes clause"
+	resLast(1, gives)       // want S108 "its takes clause"
+}
+
+type R func(r own Res)
+
+func after(n int) {
+	_ = holdLast(n, total)
+	_ = holdLast(n, (func(x int) int { x }))
+	resLast(n, (func(r Res, k int) {}))
+	_ = holdLast(n, dies)   // want S108 "the argument has type func(int) int defects"
+	_ = holdLast(n, (dies)) // want S108 "the argument has type func(int) int defects"
+	resLast(n, gives)       // want S108 "its takes clause"
+	let g = drop
+	holdRes(g)
+	holdLent(g) // want S108 "its takes clause"
+	let r R = drop
+	r(Res{1})
 }

@@ -2089,13 +2089,13 @@ func isRefusedType(s store.Store, t Typer, ty dense.ID[store.TKey]) bool {
 // values than want, a function type of the same parameters: one marks own
 // a parameter that may hold a resource and the other does not; "" when
 // they agree or the shapes differ (typeops.go assignability: takesEffect;
-// resources R19, Gap 39). A caller of want gives up what want marks.
+// resources R19, Gap 39). A caller of want gives up what want marks. A
+// declared function type is not compared: its underlying type leaves out
+// the own its declaration writes.
 func assignTakesWhy(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey], want dense.ID[store.TKey]) string {
 	let gs = infer.Unmarked(*s, got)
 	let ws = infer.Unmarked(*s, want)
-	let g = if store.KindOfType(*s, gs) == store.KSig { gs } else { underType(s, k, k.facts, gs) }
-	let w = if store.KindOfType(*s, ws) == store.KSig { ws } else { underType(s, k, k.facts, ws) }
-	if store.KindOfType(*s, g) != store.KSig || store.KindOfType(*s, w) != store.KSig || !assignTakesDiffer(s, k, assignWrittenOwn(s, k, t, x, g, w), w) {
+	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig || !assignTakesDiffer(s, k, assignWrittenOwn(s, k, t, x, gs, ws), ws) {
 		return ""
 	}
 	"its takes clause is not \(typePrint(*s, k, t, want))'s (resources R19, Gap 39)"
@@ -2103,8 +2103,9 @@ func assignTakesWhy(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], 
 
 // assignWrittenOwn is g, the type of the function value x, with the own
 // marks x's declaration writes: a declared function's name is typed
-// without them. A function literal that writes none takes w's, the
-// function type it is given to (call.go funcLit; L8 A3, Gap 39).
+// without them, and so is a let of that name. A function literal that
+// writes none takes w's, the function type it is given to (call.go
+// funcLit; L8 A3, Gap 39).
 func assignWrittenOwn(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], g dense.ID[store.TKey], w dense.ID[store.TKey]) dense.ID[store.TKey] {
 	let tr = tree(k, t.file)
 	if syntax.KindOf(tr, x) == syntax.KFuncLit {
@@ -2126,9 +2127,40 @@ func assignWrittenOwn(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]
 	match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, u)) {
 	case bind.Declared as d:
 		let f = FnAt(k, d.At)
-		if f >= 0 { ownShown(s, k.Fns[f], g) } else { g }
+		if f >= 0 {
+			return ownShown(s, k.Fns[f], g)
+		}
+		match dense.Unpack(assignLetValue(k, t, d.At)) {
+		case option.Some{Value: v}:
+			if syntax.KindOf(tr, unparenExpr(tr, v)) == syntax.KFuncLit { g } else { assignWrittenOwn(s, k, t, v, g, w) }
+		case option.None:
+			g
+		}
 	case _:
 		g
+	}
+}
+
+// assignLetValue is the value of the local let of one name at, in the file
+// t types, that writes no type; none for another binding.
+func assignLetValue(k Pkg, t Typer, at dense.ID[store.PNode]) dense.Opt[syntax.Node] {
+	match bind.DefOf(k.U, at) {
+	case bind.Local:
+	case _:
+		return dense.NoID[syntax.Node]()
+	}
+	match dense.Unpack(bind.ParentOf(k.Ps, at)) {
+	case option.Some{Value: spec}:
+		let (file, row) = bind.RowOf(k.Ps, spec)
+		let tr = tree(k, file)
+		let id = syntax.NodeAt(tr, row)
+		if file != t.file || syntax.KindOf(tr, id) != syntax.KVarSpec {
+			return dense.NoID[syntax.Node]()
+		}
+		let v = syntax.VarSpecOf(tr, id)
+		if syntax.Len(v.Names) == 1 && v.Type == dense.NoID[syntax.Node]() { v.Value } else { dense.NoID[syntax.Node]() }
+	case option.None:
+		dense.NoID[syntax.Node]()
 	}
 }
 
@@ -2341,34 +2373,34 @@ func assignCloses(s store.Store, k Pkg, name string) bool {
 // parameters of a type that may hold a resource, and nowhere else: own on
 // plain data is no difference. A function literal that writes no own takes
 // its function type's. It holds for a declared function's name, bare or in
-// parentheses, and for a literal; for a plain callee and for a generic one
-// with the argument that fixes its type after or before; the refusal is
-// one, at the argument.
+// parentheses, for a let of it, and for a literal; for a plain callee and
+// for a generic one with the argument that fixes its type after or before.
+// A literal in parentheses takes the marks only where its type is known
+// before it. The refusal is one, at the argument (inside its parentheses
+// for a plain callee).
 law OwnIsComparedWhereAResourceMayBe(drawn uint16) {
 	let n = int(drawn)
 	let kinds = [](string, bool){("int", false), ("[]Plain", false), ("Two", false), ("Res", true), ("[]Res", true), ("Box", true), ("Either", true), ("Gen[Res]", true), ("Gen[int]", false), ("Many", true), ("Sink", true), ("*int", true)}
 	let (ty, holds) = kinds[n%kinds.Len()]
 	let gives = (n/12)%2 == 1
 	let wants = (n/24)%2 == 1
-	let form = (n / 48) % 3
-	let shape = (n / 144) % 3
+	let form = (n / 48) % 5
+	let shape = (n / 240) % 3
 	let mark = func(own bool) string { if own { "own " } else { "" } }
 	let sig = "(x \(mark(gives))\(ty), n int)"
-	let arg = if form == 0 {
-		"named"
-	} else if form == 1 {
-		"(named)"
-	} else {
-		"func\(sig) {}"
-	}
+	let forms = []string{"named", "(named)", "local", "func\(sig) {}", "(func\(sig) {})"}
+	let arg = forms[form]
 	let (tparams, elem) = if shape == 0 { ("", "int") } else { ("[S]", "S") }
 	let fn = "v func(x \(mark(wants))\(ty), s \(elem))"
-	let (ps, args) = if shape == 2 { ("s \(elem), \(fn)", "1, \(arg)") } else { ("\(fn), s \(elem)", "\(arg), 1") }
+	let (ps, args) = if shape == 2 { ("s \(elem), \(fn)", "k, \(arg)") } else { ("\(fn), s \(elem)", "\(arg), k") }
 	let decls = "type Res { ID int } implements Closer\n\nfunc Close(_ Res) {}\n\ntype Plain { ID int }\n\ntype Two { A Plain, B Plain }\n\ntype Box { R Res }\n\ntype Either = Plain | Res\n\ntype Gen[T] { V T }\n\ntype Many []Res\n\ntype Sink { Put(r own Res) }\n\n"
-	let src = "\(decls)func named\(sig) {}\n\nfunc hold\(tparams)(\(ps)) {}\n\nfunc use() { hold(\(args)) }\n"
+	let bound = if form == 2 { "\tlet local = named\n" } else { "" }
+	let src = "\(decls)func named\(sig) {}\n\nfunc hold\(tparams)(\(ps)) {}\n\nfunc use(k int) {\n\(bound)\thold(\(args))\n}\n"
 	let ds = callCloseDiags(src)
-	let refused = holds && gives != wants && !(form == 2 && !gives)
-	if refused { strings.Count(ds, "S108") == 1 && strings.HasPrefix(ds, "\(strings.LastIndex(src, "hold(") + 5 + if shape == 2 { 3 } else { 0 }) ") && strings.Contains(ds, "its takes clause is not") } else { ds == "" }
+	let takesMarks = form == 3 || form == 4 && shape != 1
+	let refused = holds && gives != wants && !(takesMarks && !gives)
+	let at = strings.LastIndex(src, "hold(") + 5 + if shape == 2 { 3 } else if shape == 0 && strings.HasPrefix(arg, "(") { 1 } else { 0 }
+	if refused { strings.Count(ds, "S108") == 1 && strings.HasPrefix(ds, "\(at) ") && strings.Contains(ds, "its takes clause is not") } else { ds == "" }
 }
 
 func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) string {
