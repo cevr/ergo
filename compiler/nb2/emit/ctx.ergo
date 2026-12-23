@@ -31,34 +31,37 @@ type NotEmitted { Func string, Op string, Why string }
 // target: a helper emitted as an object function of its own takes the
 // assembler of arch.
 type Ctx {
-	P           mir.Program,
-	Obj         objfmt.Object,
-	GlobalSyms  []uint32,
-	fnSyms      []uint32,
-	strSyms     []int,
-	rtSyms      Map[string, uint32],
-	tdSyms      Map[string, int],
-	probing     bool,
-	rcMode      bool, // touched for NB2-RC-NATIVE
-	checkUnique bool, // checked mode: verify statically unique sites at runtime and trap if shared
-	defectAt    uint32,
-	fn          int,
-	homes       []Home,
-	shape       objfmt.FrameShape,
-	labels      []uint32,
-	regs        Regs,
-	pinned      []int,  // touched for CALL: the locals OLocalRef names (frame slots a ref reaches)
-	guard       bool,   // NB2-MAIN-STACK: routines compare their stack use against the runtime's limit
-	steps       bool,   // q12: back-edges and non-leaf prologues count reductions (the program spawns)
-	placed      []bool, // the function's labels placed so far: a jump to one is a back-edge
-	arch        objfmt.Arch,
-	target      Target, // the build target: darwin/arm64 reads the thread block through its TSD slot, never TPIDR_EL0
-	hosted      bool,   // a hosted Linux image (HostedObjectFor): libc owns the thread pointer, the block is behind the published slot offset
-	recActive   bool,
-	recDepth    int,
-	recPoison   bool,
-	recActions  []cacheAction,
-	recSyms     []uint32,
+	P                 mir.Program,
+	Obj               objfmt.Object,
+	GlobalSyms        []uint32,
+	fnSyms            []uint32,
+	strSyms           []int,
+	rtSyms            Map[string, uint32],
+	tdSyms            Map[string, int],
+	probing           bool,
+	rcMode            bool, // touched for NB2-RC-NATIVE
+	checkUnique       bool, // checked mode: verify statically unique sites at runtime and trap if shared
+	defectAt          uint32,
+	fn                int,
+	homes             []Home,
+	shape             objfmt.FrameShape,
+	labels            []uint32,
+	regs              Regs,
+	pinned            []int,  // touched for CALL: the locals OLocalRef names (frame slots a ref reaches)
+	guard             bool,   // NB2-MAIN-STACK: routines compare their stack use against the runtime's limit
+	steps             bool,   // q12: back-edges and non-leaf prologues count reductions (the program spawns)
+	placed            []bool, // the function's labels placed so far: a jump to one is a back-edge
+	arch              objfmt.Arch,
+	target            Target, // the build target: darwin/arm64 reads the thread block through its TSD slot, never TPIDR_EL0
+	hosted            bool,   // a hosted Linux image (HostedObjectFor): libc owns the thread pointer, the block is behind the published slot offset
+	recActive         bool,
+	recDepth          int,
+	recPoison         bool,
+	recActions        []cacheAction,
+	recSyms           []uint32,
+	calleeArea        []int, // precomputed internal-call stack areas per function in P, built once in newCtx
+	stackUseProgReads int,   // entries of P.Funcs read during per-function stack-use calculation (0 on the table path)
+	stackUseLookups   int,   // calleeArea lookups performed during per-function stack-use calculation
 }
 
 func newCtx(p mir.Program) Ctx {
@@ -76,7 +79,8 @@ func newCtx(p mir.Program) Ctx {
 	case NotEmitted:
 		[]uint32{}
 	}
-	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: archRegs(objfmt.ArchX86_64), pinned: []int{}, guard: false, steps: false, placed: []bool{}, arch: objfmt.ArchX86_64, target: LinuxAmd64, hosted: false, recActive: false, recDepth: 0, recPoison: false, recActions: []cacheAction{}, recSyms: []uint32{}}
+	let (areas, _) = frameCalleeAreas(p)
+	Ctx{P: p, Obj: obj, GlobalSyms: gs, fnSyms: []uint32{}, strSyms: strs, rtSyms: Map[string, uint32]{}, tdSyms: Map[string, int]{}, probing: false, rcMode: false, checkUnique: false, defectAt: uint32(0), fn: 0, homes: []Home{}, shape: objfmt.FrameShape{Bytes: uint32(0), Calls: true}, labels: []uint32{}, regs: archRegs(objfmt.ArchX86_64), pinned: []int{}, guard: false, steps: false, placed: []bool{}, arch: objfmt.ArchX86_64, target: LinuxAmd64, hosted: false, recActive: false, recDepth: 0, recPoison: false, recActions: []cacheAction{}, recSyms: []uint32{}, calleeArea: areas, stackUseProgReads: 0, stackUseLookups: 0}
 }
 
 func tdLookup(c Ctx, name string) int {
