@@ -40,9 +40,9 @@ import slices
 // Witnesses (law Reached): a child that started after ShutBegin and was
 // stopped by it, and an add answered Stopped.
 //
-// Scope: two adders, one add each, one Shutdown. scripts/actoragree checks
-// the native supervisor's traces (actor_test_bin --conform-shut) against
-// Shutdown with `ergo conform`.
+// Scope: two adders, one add each, one Shutdown. compiler/nativert's
+// make test-actor-conform checks the native supervisor's traces (its test's
+// --conform-shut) against Shutdown with `ergo conform`.
 
 type Ad = A0{} | A1{}
 

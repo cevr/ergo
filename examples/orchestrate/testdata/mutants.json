@@ -21,8 +21,8 @@
       "name": "one-ledger-surface-rename-flag",
       "origin": "wf10/ORCH-ONE-LEDGER r1",
       "file": "modules/orchestrate/orchestrate/orchestratecli/cli.ergo",
-      "from": "\tlet f0 = flag.RequiredString(\"sql\", \"input.SQL (string)\")\n\tlet f1 = flag.OptionalInt(\"limit\", \"input.Limit (json.Optional[int])\")\n",
-      "to": "\tlet f0 = flag.RequiredString(\"sql\", \"input.SQL (string)\")\n\tlet f1 = flag.OptionalInt(\"max\", \"input.Limit (json.Optional[int])\")\n",
+      "from": "\tlet f1 = flag.OptionalInt(\"limit\", \"input.Limit (json.Optional[int])\").WithShort(p.Flags.Query.Limit)\n",
+      "to": "\tlet f1 = flag.OptionalInt(\"max\", \"input.Limit (json.Optional[int])\").WithShort(p.Flags.Query.Limit)\n",
       "rule": "A pinned CLI flag keeps its name: Surface.KeepsEveryPinnedLine.",
       "anchor": {
         "tests": [

@@ -17,130 +17,177 @@ type Request = codeapi.Request
 // Err to standard error, and the exit status).
 type Output = api.Output
 
-// Commands are the commands of code.Reader, one per operation, in its order.
-func Commands() []flag.Command[Request] {
-	[]flag.Command[Request]{commandDescribe(), commandSymbols(), commandSymbol(), commandReferences(), commandCalls(), commandApi(), commandReach(), commandMachineOf()}
+// Line is a command line read: its call, and the global flags --json (the
+// answer or the failure as JSON) and --yes (every question answered yes).
+type Line { Request Request, JSON bool, Yes bool }
+
+// Commands are the commands of code.Reader under the policy p, one per
+// operation, in its order.
+func Commands(p Policy) []flag.Command[Line] { commandsAfter(p, api.Front{JSON: option.None, Yes: option.None, Rest: []string{}}) }
+
+func commandsAfter(p Policy, g api.Front) []flag.Command[Line] {
+	[]flag.Command[Line]{commandDescribe(p, g), commandSymbols(p, g), commandSymbol(p, g), commandReferences(p, g), commandCalls(p, g), commandApi(p, g), commandReach(p, g), commandMachineOf(p, g)}
 }
 
-func commandDescribe() flag.Command[Request] {
+func globalJSON(p Policy) flag.BoolFlag { flag.Bool("json", false, "print the answer or the failure as JSON").WithShort(p.JSONShort) }
+
+func globalYes(p Policy) flag.BoolFlag { flag.Bool("yes", false, "answer every question yes").WithShort(p.YesShort) }
+
+func commandDescribe(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let usage = codeapi.Doc(codeapi.DescribeOp)
-	flag.Command[Request]{Name: "describe", Usage: usage, Set: flag.Set{Name: "describe", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		codeapi.DescribeRequest
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "describe", Usage: usage, Set: flag.Set{Name: "describe", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: codeapi.DescribeRequest, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandSymbols() flag.Command[Request] {
-	let f0 = flag.OptionalString("name", "q.Name (option.Option[string])")
-	let f1 = flag.OptionalString("match", "q.Match (option.Option[string])")
-	let f2 = flag.OptionalString("kind", "q.Kind (option.Option[string])")
-	let f3 = flag.OptionalString("package", "q.Package (option.Option[string])")
-	let f4 = flag.OptionalInt("offset", "q.Offset (option.Option[int])")
-	let f5 = flag.OptionalInt("limit", "q.Limit (option.Option[int])")
+func commandSymbols(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.OptionalString("name", "q.Name (option.Option[string])").WithShort(p.Flags.Symbols.Name)
+	let f1 = flag.OptionalString("match", "q.Match (option.Option[string])").WithShort(p.Flags.Symbols.Match)
+	let f2 = flag.OptionalString("kind", "q.Kind (option.Option[string])").WithShort(p.Flags.Symbols.Kind)
+	let f3 = flag.OptionalString("package", "q.Package (option.Option[string])").WithShort(p.Flags.Symbols.Package)
+	let f4 = flag.OptionalInt("offset", "q.Offset (option.Option[int])").WithShort(p.Flags.Symbols.Offset)
+	let f5 = flag.OptionalInt("limit", "q.Limit (option.Option[int])").WithShort(p.Flags.Symbols.Limit)
 	let usage = codeapi.Doc(codeapi.SymbolsOp)
-	flag.Command[Request]{Name: "symbols", Usage: usage, Set: flag.Set{Name: "symbols", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		codeapi.SymbolsRequest{Q: code.SymbolQuery{Name: f0.Get(v), Match: f1.Get(v), Kind: f2.Get(v), Package: f3.Get(v), Offset: f4.Get(v), Limit: f5.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "symbols", Usage: usage, Set: flag.Set{Name: "symbols", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, f5, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: codeapi.SymbolsRequest{Q: code.SymbolQuery{Name: f0.Get(v), Match: f1.Get(v), Kind: f2.Get(v), Package: f3.Get(v), Offset: f4.Get(v), Limit: f5.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandSymbol() flag.Command[Request] {
+func commandSymbol(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("a", "a (string)")
 	let usage = codeapi.Doc(codeapi.SymbolOp)
-	flag.Command[Request]{Name: "symbol", Usage: usage, Set: flag.Set{Name: "symbol", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "symbol", Usage: usage, Set: flag.Set{Name: "symbol", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
-		codeapi.SymbolRequest{A: t1}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: codeapi.SymbolRequest{A: t1}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandReferences() flag.Command[Request] {
-	let f0 = flag.RequiredString("of", "q.Of (string)")
-	let f1 = flag.String("kinds", "", "q.Kinds ([]string)").Repeated()
-	let f2 = flag.OptionalInt("offset", "q.Offset (option.Option[int])")
-	let f3 = flag.OptionalInt("limit", "q.Limit (option.Option[int])")
+func commandReferences(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let d0 = match p.Flags.References.Of.Default {
+	case option.Some[string] as d:
+		flag.String("of", d.Value, "q.Of (string)")
+	case option.None:
+		flag.RequiredString("of", "q.Of (string)")
+	}
+	let f0 = d0.WithShort(p.Flags.References.Of.Short)
+	let f1 = flag.String("kinds", "", "q.Kinds ([]string)").Repeated().WithShort(p.Flags.References.Kinds)
+	let f2 = flag.OptionalInt("offset", "q.Offset (option.Option[int])").WithShort(p.Flags.References.Offset)
+	let f3 = flag.OptionalInt("limit", "q.Limit (option.Option[int])").WithShort(p.Flags.References.Limit)
 	let usage = codeapi.Doc(codeapi.ReferencesOp)
-	flag.Command[Request]{Name: "references", Usage: usage, Set: flag.Set{Name: "references", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		codeapi.ReferencesRequest{Q: code.RefQuery{Of: f0.Get(v), Kinds: f1.Get(v), Offset: f2.Get(v), Limit: f3.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "references", Usage: usage, Set: flag.Set{Name: "references", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: codeapi.ReferencesRequest{Q: code.RefQuery{Of: f0.Get(v), Kinds: f1.Get(v), Offset: f2.Get(v), Limit: f3.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandCalls() flag.Command[Request] {
-	let f0 = flag.RequiredString("of", "q.Of (string)")
-	let f1 = flag.OptionalString("direction", "q.Direction (option.Option[string])")
-	let f2 = flag.OptionalInt("depth", "q.Depth (option.Option[int])")
-	let f3 = flag.OptionalInt("offset", "q.Offset (option.Option[int])")
-	let f4 = flag.OptionalInt("limit", "q.Limit (option.Option[int])")
+func commandCalls(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let d0 = match p.Flags.Calls.Of.Default {
+	case option.Some[string] as d:
+		flag.String("of", d.Value, "q.Of (string)")
+	case option.None:
+		flag.RequiredString("of", "q.Of (string)")
+	}
+	let f0 = d0.WithShort(p.Flags.Calls.Of.Short)
+	let f1 = flag.OptionalString("direction", "q.Direction (option.Option[string])").WithShort(p.Flags.Calls.Direction)
+	let f2 = flag.OptionalInt("depth", "q.Depth (option.Option[int])").WithShort(p.Flags.Calls.Depth)
+	let f3 = flag.OptionalInt("offset", "q.Offset (option.Option[int])").WithShort(p.Flags.Calls.Offset)
+	let f4 = flag.OptionalInt("limit", "q.Limit (option.Option[int])").WithShort(p.Flags.Calls.Limit)
 	let usage = codeapi.Doc(codeapi.CallsOp)
-	flag.Command[Request]{Name: "calls", Usage: usage, Set: flag.Set{Name: "calls", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		codeapi.CallsRequest{Q: code.CallQuery{Of: f0.Get(v), Direction: f1.Get(v), Depth: f2.Get(v), Offset: f3.Get(v), Limit: f4.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "calls", Usage: usage, Set: flag.Set{Name: "calls", Usage: usage, Flags: []flag.Flag{f0, f1, f2, f3, f4, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: codeapi.CallsRequest{Q: code.CallQuery{Of: f0.Get(v), Direction: f1.Get(v), Depth: f2.Get(v), Offset: f3.Get(v), Limit: f4.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandApi() flag.Command[Request] {
-	let f0 = flag.OptionalString("package", "q.Package (option.Option[string])")
+func commandApi(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let f0 = flag.OptionalString("package", "q.Package (option.Option[string])").WithShort(p.Flags.Api.Package)
 	let usage = codeapi.Doc(codeapi.ApiOp)
-	flag.Command[Request]{Name: "api", Usage: usage, Set: flag.Set{Name: "api", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		codeapi.ApiRequest{Q: code.ApiQuery{Package: f0.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "api", Usage: usage, Set: flag.Set{Name: "api", Usage: usage, Flags: []flag.Flag{f0, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: codeapi.ApiRequest{Q: code.ApiQuery{Package: f0.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandReach() flag.Command[Request] {
-	let f0 = flag.RequiredString("of", "q.Of (string)")
-	let f1 = flag.OptionalInt("offset", "q.Offset (option.Option[int])")
-	let f2 = flag.OptionalInt("limit", "q.Limit (option.Option[int])")
+func commandReach(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let d0 = match p.Flags.Reach.Of.Default {
+	case option.Some[string] as d:
+		flag.String("of", d.Value, "q.Of (string)")
+	case option.None:
+		flag.RequiredString("of", "q.Of (string)")
+	}
+	let f0 = d0.WithShort(p.Flags.Reach.Of.Short)
+	let f1 = flag.OptionalInt("offset", "q.Offset (option.Option[int])").WithShort(p.Flags.Reach.Offset)
+	let f2 = flag.OptionalInt("limit", "q.Limit (option.Option[int])").WithShort(p.Flags.Reach.Limit)
 	let usage = codeapi.Doc(codeapi.ReachOp)
-	flag.Command[Request]{Name: "reach", Usage: usage, Set: flag.Set{Name: "reach", Usage: usage, Flags: []flag.Flag{f0, f1, f2}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		codeapi.ReachRequest{Q: code.ReachQuery{Of: f0.Get(v), Offset: f1.Get(v), Limit: f2.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "reach", Usage: usage, Set: flag.Set{Name: "reach", Usage: usage, Flags: []flag.Flag{f0, f1, f2, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: codeapi.ReachRequest{Q: code.ReachQuery{Of: f0.Get(v), Offset: f1.Get(v), Limit: f2.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandMachineOf() flag.Command[Request] {
+func commandMachineOf(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("a", "a (string)")
 	let usage = codeapi.Doc(codeapi.MachineOfOp)
-	flag.Command[Request]{Name: "machine-of", Usage: usage, Set: flag.Set{Name: "machine-of", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "machine-of", Usage: usage, Set: flag.Set{Name: "machine-of", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
-		codeapi.MachineOfRequest{A: t1}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: codeapi.MachineOfRequest{A: t1}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-// Parse reads args as a command line of code.Reader: a command and its
-// flags and arguments. It builds only the command args[0] names; the
-// list of every command is built only for help or an unknown command.
-func Parse(args []string) Request fails flag.Failure {
-	let first = if args.Len() > 0 { args[0] } else { "" }
+// Parse reads args as a command line of code.Reader under the policy p: a
+// command and its flags and arguments, with the global flags in any
+// position. It builds only the command named; the list of every command is
+// built only for help or an unknown command.
+func Parse(args []string, p Policy) Line fails flag.Failure {
+	let g = try api.FrontOf(args, globalJSON(p), globalYes(p), false)
+	let first = if g.Rest.Len() > 0 { g.Rest[0] } else { "" }
 	match first {
 	case "describe":
-		let c = commandDescribe()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "code describe"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandDescribe(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " describe"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "symbols":
-		let c = commandSymbols()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "code symbols"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandSymbols(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " symbols"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "symbol":
-		let c = commandSymbol()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "code symbol"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandSymbol(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " symbol"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "references":
-		let c = commandReferences()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "code references"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandReferences(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " references"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "calls":
-		let c = commandCalls()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "code calls"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandCalls(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " calls"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "api":
-		let c = commandApi()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "code api"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandApi(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " api"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "reach":
-		let c = commandReach()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "code reach"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandReach(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " reach"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "machine-of":
-		let c = commandMachineOf()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "code machine-of"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandMachineOf(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " machine-of"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case _:
-		try flag.ParseCommand("code", "code.Reader on a command line", Commands(), args)
+		try flag.ParseCommand(p.Name, "code.Reader on a command line; every command takes --json and --yes", commandsAfter(p, g), g.Rest)
 	}
 }
 
@@ -151,142 +198,221 @@ func Print(r Request) []string {
 	case codeapi.DescribeRequest:
 		[]string{"describe"}
 	case codeapi.SymbolsRequest as x:
-		let mut out = []string{"symbols"}
-		match x.Q.Name {
-		case option.Some[string] as s:
-			out = out.Append("-name=\(s.Value)")
-		case option.None:
-		}
-		match x.Q.Match {
-		case option.Some[string] as s:
-			out = out.Append("-match=\(s.Value)")
-		case option.None:
-		}
-		match x.Q.Kind {
-		case option.Some[string] as s:
-			out = out.Append("-kind=\(s.Value)")
-		case option.None:
-		}
-		match x.Q.Package {
-		case option.Some[string] as s:
-			out = out.Append("-package=\(s.Value)")
-		case option.None:
-		}
-		match x.Q.Offset {
-		case option.Some[int] as s:
-			out = out.Append("-offset=\(s.Value)")
-		case option.None:
-		}
-		match x.Q.Limit {
-		case option.Some[int] as s:
-			out = out.Append("-limit=\(s.Value)")
-		case option.None:
-		}
-		out
+		printSymbols(x)
 	case codeapi.SymbolRequest as x:
-		let mut out = []string{"symbol"}
-		out = out.Append("--")
-		out = out.Append("\(x.A)")
-		out
+		printSymbol(x)
 	case codeapi.ReferencesRequest as x:
-		let mut out = []string{"references"}
-		out = out.Append("-of=\(x.Q.Of)")
-		for e in x.Q.Kinds {
-			out = out.Append("-kinds=\(e)")
-		}
-		match x.Q.Offset {
-		case option.Some[int] as s:
-			out = out.Append("-offset=\(s.Value)")
-		case option.None:
-		}
-		match x.Q.Limit {
-		case option.Some[int] as s:
-			out = out.Append("-limit=\(s.Value)")
-		case option.None:
-		}
-		out
+		printReferences(x)
 	case codeapi.CallsRequest as x:
-		let mut out = []string{"calls"}
-		out = out.Append("-of=\(x.Q.Of)")
-		match x.Q.Direction {
-		case option.Some[string] as s:
-			out = out.Append("-direction=\(s.Value)")
-		case option.None:
-		}
-		match x.Q.Depth {
-		case option.Some[int] as s:
-			out = out.Append("-depth=\(s.Value)")
-		case option.None:
-		}
-		match x.Q.Offset {
-		case option.Some[int] as s:
-			out = out.Append("-offset=\(s.Value)")
-		case option.None:
-		}
-		match x.Q.Limit {
-		case option.Some[int] as s:
-			out = out.Append("-limit=\(s.Value)")
-		case option.None:
-		}
-		out
+		printCalls(x)
 	case codeapi.ApiRequest as x:
-		let mut out = []string{"api"}
-		match x.Q.Package {
-		case option.Some[string] as s:
-			out = out.Append("-package=\(s.Value)")
-		case option.None:
-		}
-		out
+		printApi(x)
 	case codeapi.ReachRequest as x:
-		let mut out = []string{"reach"}
-		out = out.Append("-of=\(x.Q.Of)")
-		match x.Q.Offset {
-		case option.Some[int] as s:
-			out = out.Append("-offset=\(s.Value)")
-		case option.None:
-		}
-		match x.Q.Limit {
-		case option.Some[int] as s:
-			out = out.Append("-limit=\(s.Value)")
-		case option.None:
-		}
-		out
+		printReach(x)
 	case codeapi.MachineOfRequest as x:
-		let mut out = []string{"machine-of"}
-		out = out.Append("--")
-		out = out.Append("\(x.A)")
-		out
+		printMachineOf(x)
 	}
 }
 
-// RoundTrips reports whether Parse reads what Print writes of r as r.
-func RoundTrips(r Request) bool {
-	let back = Parse(Print(r)) catch {
+func printSymbols(x codeapi.SymbolsRequest) []string {
+	let mut out = []string{"symbols"}
+	match x.Q.Name {
+	case option.Some[string] as s:
+		out = out.Append("-name=\(s.Value)")
+	case option.None:
+	}
+	match x.Q.Match {
+	case option.Some[string] as s:
+		out = out.Append("-match=\(s.Value)")
+	case option.None:
+	}
+	match x.Q.Kind {
+	case option.Some[string] as s:
+		out = out.Append("-kind=\(s.Value)")
+	case option.None:
+	}
+	match x.Q.Package {
+	case option.Some[string] as s:
+		out = out.Append("-package=\(s.Value)")
+	case option.None:
+	}
+	match x.Q.Offset {
+	case option.Some[int] as s:
+		out = out.Append("-offset=\(s.Value)")
+	case option.None:
+	}
+	match x.Q.Limit {
+	case option.Some[int] as s:
+		out = out.Append("-limit=\(s.Value)")
+	case option.None:
+	}
+	out
+}
+
+func printSymbol(x codeapi.SymbolRequest) []string {
+	let mut out = []string{"symbol"}
+	out = out.Append("--")
+	out = out.Append("\(x.A)")
+	out
+}
+
+func printReferences(x codeapi.ReferencesRequest) []string {
+	let mut out = []string{"references"}
+	out = out.Append("-of=\(x.Q.Of)")
+	for e in x.Q.Kinds {
+		out = out.Append("-kinds=\(e)")
+	}
+	match x.Q.Offset {
+	case option.Some[int] as s:
+		out = out.Append("-offset=\(s.Value)")
+	case option.None:
+	}
+	match x.Q.Limit {
+	case option.Some[int] as s:
+		out = out.Append("-limit=\(s.Value)")
+	case option.None:
+	}
+	out
+}
+
+func printCalls(x codeapi.CallsRequest) []string {
+	let mut out = []string{"calls"}
+	out = out.Append("-of=\(x.Q.Of)")
+	match x.Q.Direction {
+	case option.Some[string] as s:
+		out = out.Append("-direction=\(s.Value)")
+	case option.None:
+	}
+	match x.Q.Depth {
+	case option.Some[int] as s:
+		out = out.Append("-depth=\(s.Value)")
+	case option.None:
+	}
+	match x.Q.Offset {
+	case option.Some[int] as s:
+		out = out.Append("-offset=\(s.Value)")
+	case option.None:
+	}
+	match x.Q.Limit {
+	case option.Some[int] as s:
+		out = out.Append("-limit=\(s.Value)")
+	case option.None:
+	}
+	out
+}
+
+func printApi(x codeapi.ApiRequest) []string {
+	let mut out = []string{"api"}
+	match x.Q.Package {
+	case option.Some[string] as s:
+		out = out.Append("-package=\(s.Value)")
+	case option.None:
+	}
+	out
+}
+
+func printReach(x codeapi.ReachRequest) []string {
+	let mut out = []string{"reach"}
+	out = out.Append("-of=\(x.Q.Of)")
+	match x.Q.Offset {
+	case option.Some[int] as s:
+		out = out.Append("-offset=\(s.Value)")
+	case option.None:
+	}
+	match x.Q.Limit {
+	case option.Some[int] as s:
+		out = out.Append("-limit=\(s.Value)")
+	case option.None:
+	}
+	out
+}
+
+func printMachineOf(x codeapi.MachineOfRequest) []string {
+	let mut out = []string{"machine-of"}
+	out = out.Append("--")
+	out = out.Append("\(x.A)")
+	out
+}
+
+// RoundTrips reports whether Parse under p reads what Print writes of r as r.
+func RoundTrips(r Request, p Policy) bool {
+	let back = Parse(Print(r), p) catch {
 	case flag.Failure:
 		return false
 	}
-	back == r
+	back == Line{Request: r, JSON: false, Yes: false}
 }
 
-// ArgsRoundTrip: Parse reads what Print writes as the same Request.
-law ArgsRoundTrip(r Request) { RoundTrips(r) }
+// ArgsRoundTrip: under every sound declaration of the flags, Parse reads
+// what Print writes as the same Request.
+law ArgsRoundTrip(r Request, f Flags, j option.Option[flag.ShortName], y option.Option[flag.ShortName]) {
+	let d = Defaults()
+	let p = Policy{..d, Flags: f, JSONShort: j, YesShort: y}
+	!Sound(p) || RoundTrips(r, p)
+}
 
-// Policy is what a binary decides of its command line: Code, the exit
-// status of a typed failure (default 1); Text, the text of a value
-// without --json (default None: a basic value as its text, else its
-// JSON; --json never calls it); Confirm, the question a call asks before
-// it runs (default None: none; --yes answers it).
-type Policy { Code func(f codeapi.Failure) int, Text func(r codeapi.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }
+// Flags is what a binary declares of the flags of each command: a short
+// name, and for a flag that must be given the value it has when it is left
+// out.
+type Flags { Symbols SymbolsFlags, References ReferencesFlags, Calls CallsFlags, Api ApiFlags, Reach ReachFlags }
+
+// SymbolsFlags declares the flags of Symbols.
+type SymbolsFlags { Name option.Option[flag.ShortName], Match option.Option[flag.ShortName], Kind option.Option[flag.ShortName], Package option.Option[flag.ShortName], Offset option.Option[flag.ShortName], Limit option.Option[flag.ShortName] }
+
+func flagsSymbols() SymbolsFlags { SymbolsFlags{Name: option.None, Match: option.None, Kind: option.None, Package: option.None, Offset: option.None, Limit: option.None} }
+
+// ReferencesFlags declares the flags of References.
+type ReferencesFlags { Of api.Flag[string], Kinds option.Option[flag.ShortName], Offset option.Option[flag.ShortName], Limit option.Option[flag.ShortName] }
+
+func flagsReferences() ReferencesFlags { ReferencesFlags{Of: api.Required[string](), Kinds: option.None, Offset: option.None, Limit: option.None} }
+
+// CallsFlags declares the flags of Calls.
+type CallsFlags { Of api.Flag[string], Direction option.Option[flag.ShortName], Depth option.Option[flag.ShortName], Offset option.Option[flag.ShortName], Limit option.Option[flag.ShortName] }
+
+func flagsCalls() CallsFlags { CallsFlags{Of: api.Required[string](), Direction: option.None, Depth: option.None, Offset: option.None, Limit: option.None} }
+
+// ApiFlags declares the flags of Api.
+type ApiFlags { Package option.Option[flag.ShortName] }
+
+func flagsApi() ApiFlags { ApiFlags{Package: option.None} }
+
+// ReachFlags declares the flags of Reach.
+type ReachFlags { Of api.Flag[string], Offset option.Option[flag.ShortName], Limit option.Option[flag.ShortName] }
+
+func flagsReach() ReachFlags { ReachFlags{Of: api.Required[string](), Offset: option.None, Limit: option.None} }
+
+// Policy is what a binary decides of its command line. Name is the program
+// its help names. Code is the exit status of a typed failure (default 1)
+// and FailureText its text on standard error; Text is the text of a value.
+// UsageCode is the exit status of a usage error (default 2) and UsageText
+// its text; NeedsYesCode the status of a question nobody can answer
+// (default 2). A text that is None is the default: a basic value as its
+// text, any other as its JSON; a failure as its tag and its JSON;
+// flag.Describe. --json asks neither Text nor FailureText. Confirm is the
+// question a call asks before it runs (default None: none; --yes answers
+// it). JSONShort and YesShort are the short names of --json and --yes, and
+// Flags declares the commands' own flags.
+type Policy { Name string, Code func(f codeapi.Failure) int, Text func(r codeapi.Reply) option.Option[string], FailureText func(f codeapi.Failure) option.Option[string], UsageCode int, UsageText func(f flag.Failure) option.Option[string], NeedsYesCode int, Confirm func(r Request) option.Option[string], JSONShort option.Option[flag.ShortName], YesShort option.Option[flag.ShortName], Flags Flags }
 
 // Defaults is the Policy of a binary that decides nothing.
 func Defaults() Policy {
-	Policy{Code: func(f codeapi.Failure) int { 1 }, Text: func(r codeapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
+	Policy{Name: "code", Code: func(f codeapi.Failure) int { 1 }, Text: func(r codeapi.Reply) option.Option[string] { option.None }, FailureText: func(f codeapi.Failure) option.Option[string] { option.None }, UsageCode: 2, UsageText: func(f flag.Failure) option.Option[string] { option.None }, NeedsYesCode: 2, Confirm: func(r Request) option.Option[string] { option.None }, JSONShort: option.None, YesShort: option.None, Flags: Flags{Symbols: flagsSymbols(), References: flagsReferences(), Calls: flagsCalls(), Api: flagsApi(), Reach: flagsReach()}}
 }
+
+// Fault is what makes the policy p unsound, one short name for two flags of
+// a command, as a sentence that names the letter and both flags; or None.
+func Fault(p Policy) option.Option[string] { api.Unsound[Line](Commands(p), []flag.Flag{globalJSON(p), globalYes(p)}) }
+
+// Sound reports whether p gives each short name to one flag of a command. A
+// binary states it as a law of its policy; Run refuses an unsound one
+// before it reads an argument.
+func Sound(p Policy) bool { Fault(p) == option.None }
 
 // Show is what Run prints of the outcome o under the policy p: the value
 // (p's Text when it has one and there is no --json; else its text when it
 // is a basic value, else its JSON; its JSON with --json), or a typed
-// failure (failed) with p's Code.
+// failure (p's FailureText when it has one and there is no --json) with
+// p's Code.
 func Show(o codeapi.Outcome, asJSON bool, p Policy) Output {
 	match o {
 	case codeapi.Done as done:
@@ -299,53 +425,78 @@ func Show(o codeapi.Outcome, asJSON bool, p Policy) Output {
 		}
 		match done.Reply {
 		case codeapi.DescribeReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showDescribe(reply.Value, asJSON)
 		case codeapi.SymbolsReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showSymbols(reply.Value, asJSON)
 		case codeapi.SymbolReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showSymbol(reply.Value, asJSON)
 		case codeapi.ReferencesReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showReferences(reply.Value, asJSON)
 		case codeapi.CallsReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showCalls(reply.Value, asJSON)
 		case codeapi.ApiReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showApi(reply.Value, asJSON)
 		case codeapi.ReachReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showReach(reply.Value, asJSON)
 		case codeapi.MachineOfReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showMachineOf(reply.Value, asJSON)
 		}
 	case codeapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
+		let text = if asJSON { option.None } else { p.FailureText(rejected.Failure) }
 		match rejected.Failure {
 		case codeapi.NoSymbol as failure:
-			api.Failed(asJSON, rpc.Tagged("NoSymbol", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NoSymbol", rpc.Encode(failure.E)), text, status)
 		case codeapi.Ambiguous as failure:
-			api.Failed(asJSON, rpc.Tagged("Ambiguous", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Ambiguous", rpc.Encode(failure.E)), text, status)
 		case codeapi.NotCallable as failure:
-			api.Failed(asJSON, rpc.Tagged("NotCallable", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NotCallable", rpc.Encode(failure.E)), text, status)
 		case codeapi.NoPackage as failure:
-			api.Failed(asJSON, rpc.Tagged("NoPackage", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NoPackage", rpc.Encode(failure.E)), text, status)
 		case codeapi.NotMachine as failure:
-			api.Failed(asJSON, rpc.Tagged("NotMachine", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("NotMachine", rpc.Encode(failure.E)), text, status)
 		}
 	}
+}
+
+func showDescribe(v code.Summary, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showSymbols(v code.SymbolPage, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showSymbol(v code.Decl, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showReferences(v code.SitePage, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showCalls(v code.CallPage, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showApi(v code.ApiView, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showReach(v code.ReachPage, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
+}
+
+func showMachineOf(v code.MachineView, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
 }
 
 // Read is the outcome of r that the Output of Run with --json and its
@@ -353,166 +504,207 @@ func Show(o codeapi.Outcome, asJSON bool, p Policy) Output {
 // status 0, or an admitted failure's tagged JSON with status 1. Invalid
 // or missing replies fail Transport, outside the operation's own row.
 func Read(r Request, out Output) codeapi.Outcome fails rpc.Transport {
-	let text = strings.TrimSuffix(out.Out, "\n")
-	if out.Code == 0 {
-		match r {
-		case codeapi.DescribeRequest:
-			let v = try rpc.Decode[code.Summary]("value", text)
-			codeapi.Done{Reply: codeapi.DescribeReply{Value: v}}
-		case codeapi.SymbolsRequest:
-			let v = try rpc.Decode[code.SymbolPage]("value", text)
-			codeapi.Done{Reply: codeapi.SymbolsReply{Value: v}}
-		case codeapi.SymbolRequest:
-			let v = try rpc.Decode[code.Decl]("value", text)
-			codeapi.Done{Reply: codeapi.SymbolReply{Value: v}}
-		case codeapi.ReferencesRequest:
-			let v = try rpc.Decode[code.SitePage]("value", text)
-			codeapi.Done{Reply: codeapi.ReferencesReply{Value: v}}
-		case codeapi.CallsRequest:
-			let v = try rpc.Decode[code.CallPage]("value", text)
-			codeapi.Done{Reply: codeapi.CallsReply{Value: v}}
-		case codeapi.ApiRequest:
-			let v = try rpc.Decode[code.ApiView]("value", text)
-			codeapi.Done{Reply: codeapi.ApiReply{Value: v}}
-		case codeapi.ReachRequest:
-			let v = try rpc.Decode[code.ReachPage]("value", text)
-			codeapi.Done{Reply: codeapi.ReachReply{Value: v}}
-		case codeapi.MachineOfRequest:
-			let v = try rpc.Decode[code.MachineView]("value", text)
-			codeapi.Done{Reply: codeapi.MachineOfReply{Value: v}}
-		}
-	} else if out.Code == 1 {
-		match r {
-		case codeapi.DescribeRequest:
-			return rpc.Transport{Reason: "the command line answered Describe with an undeclared failure: " + text}
-		case codeapi.SymbolsRequest:
-			return rpc.Transport{Reason: "the command line answered Symbols with an undeclared failure: " + text}
-		case codeapi.SymbolRequest:
-			match rpc.TagOf(text) {
-			case "NoSymbol":
-				let e = try rpc.Decode[code.NoSymbol]("failure", text)
-				codeapi.Rejected{Failure: codeapi.NoSymbol{E: e}}
-			case "Ambiguous":
-				let e = try rpc.Decode[code.Ambiguous]("failure", text)
-				codeapi.Rejected{Failure: codeapi.Ambiguous{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Symbol with an undeclared failure: " + text}
-			}
-		case codeapi.ReferencesRequest:
-			match rpc.TagOf(text) {
-			case "NoSymbol":
-				let e = try rpc.Decode[code.NoSymbol]("failure", text)
-				codeapi.Rejected{Failure: codeapi.NoSymbol{E: e}}
-			case "Ambiguous":
-				let e = try rpc.Decode[code.Ambiguous]("failure", text)
-				codeapi.Rejected{Failure: codeapi.Ambiguous{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered References with an undeclared failure: " + text}
-			}
-		case codeapi.CallsRequest:
-			match rpc.TagOf(text) {
-			case "NoSymbol":
-				let e = try rpc.Decode[code.NoSymbol]("failure", text)
-				codeapi.Rejected{Failure: codeapi.NoSymbol{E: e}}
-			case "Ambiguous":
-				let e = try rpc.Decode[code.Ambiguous]("failure", text)
-				codeapi.Rejected{Failure: codeapi.Ambiguous{E: e}}
-			case "NotCallable":
-				let e = try rpc.Decode[code.NotCallable]("failure", text)
-				codeapi.Rejected{Failure: codeapi.NotCallable{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Calls with an undeclared failure: " + text}
-			}
-		case codeapi.ApiRequest:
-			match rpc.TagOf(text) {
-			case "NoPackage":
-				let e = try rpc.Decode[code.NoPackage]("failure", text)
-				codeapi.Rejected{Failure: codeapi.NoPackage{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Api with an undeclared failure: " + text}
-			}
-		case codeapi.ReachRequest:
-			match rpc.TagOf(text) {
-			case "NoSymbol":
-				let e = try rpc.Decode[code.NoSymbol]("failure", text)
-				codeapi.Rejected{Failure: codeapi.NoSymbol{E: e}}
-			case "Ambiguous":
-				let e = try rpc.Decode[code.Ambiguous]("failure", text)
-				codeapi.Rejected{Failure: codeapi.Ambiguous{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Reach with an undeclared failure: " + text}
-			}
-		case codeapi.MachineOfRequest:
-			match rpc.TagOf(text) {
-			case "NoSymbol":
-				let e = try rpc.Decode[code.NoSymbol]("failure", text)
-				codeapi.Rejected{Failure: codeapi.NoSymbol{E: e}}
-			case "Ambiguous":
-				let e = try rpc.Decode[code.Ambiguous]("failure", text)
-				codeapi.Rejected{Failure: codeapi.Ambiguous{E: e}}
-			case "NotMachine":
-				let e = try rpc.Decode[code.NotMachine]("failure", text)
-				codeapi.Rejected{Failure: codeapi.NotMachine{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered MachineOf with an undeclared failure: " + text}
-			}
-		}
-	} else {
+	if out.Code != 0 && out.Code != 1 {
 		return rpc.Transport{Reason: "the command line answered status \(out.Code): " + out.Err}
+	}
+	let text = strings.TrimSuffix(out.Out, "\n")
+	let done = out.Code == 0
+	match r {
+	case codeapi.DescribeRequest:
+		try readDescribe(text, done)
+	case codeapi.SymbolsRequest:
+		try readSymbols(text, done)
+	case codeapi.SymbolRequest:
+		try readSymbol(text, done)
+	case codeapi.ReferencesRequest:
+		try readReferences(text, done)
+	case codeapi.CallsRequest:
+		try readCalls(text, done)
+	case codeapi.ApiRequest:
+		try readApi(text, done)
+	case codeapi.ReachRequest:
+		try readReach(text, done)
+	case codeapi.MachineOfRequest:
+		try readMachineOf(text, done)
 	}
 }
 
-type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
-
-func frontOf(args []string) front {
-	let g = api.GlobalsOf(args)
-	let r = Parse(g.Rest) catch {
-	case err:
-		return ended{O: api.Refused(err)}
+func readDescribe(text string, done bool) codeapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[code.Summary]("value", text)
+		return codeapi.Done{Reply: codeapi.DescribeReply{Value: v}}
 	}
-	asked{R: r, JSON: g.JSON, Yes: g.Yes}
+	return rpc.Transport{Reason: "the command line answered Describe with an undeclared failure: " + text}
+}
+
+func readSymbols(text string, done bool) codeapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[code.SymbolPage]("value", text)
+		return codeapi.Done{Reply: codeapi.SymbolsReply{Value: v}}
+	}
+	return rpc.Transport{Reason: "the command line answered Symbols with an undeclared failure: " + text}
+}
+
+func readSymbol(text string, done bool) codeapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[code.Decl]("value", text)
+		return codeapi.Done{Reply: codeapi.SymbolReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "NoSymbol":
+		let e = try rpc.Decode[code.NoSymbol]("failure", text)
+		codeapi.Rejected{Failure: codeapi.NoSymbol{E: e}}
+	case "Ambiguous":
+		let e = try rpc.Decode[code.Ambiguous]("failure", text)
+		codeapi.Rejected{Failure: codeapi.Ambiguous{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Symbol with an undeclared failure: " + text}
+	}
+}
+
+func readReferences(text string, done bool) codeapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[code.SitePage]("value", text)
+		return codeapi.Done{Reply: codeapi.ReferencesReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "NoSymbol":
+		let e = try rpc.Decode[code.NoSymbol]("failure", text)
+		codeapi.Rejected{Failure: codeapi.NoSymbol{E: e}}
+	case "Ambiguous":
+		let e = try rpc.Decode[code.Ambiguous]("failure", text)
+		codeapi.Rejected{Failure: codeapi.Ambiguous{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered References with an undeclared failure: " + text}
+	}
+}
+
+func readCalls(text string, done bool) codeapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[code.CallPage]("value", text)
+		return codeapi.Done{Reply: codeapi.CallsReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "NoSymbol":
+		let e = try rpc.Decode[code.NoSymbol]("failure", text)
+		codeapi.Rejected{Failure: codeapi.NoSymbol{E: e}}
+	case "Ambiguous":
+		let e = try rpc.Decode[code.Ambiguous]("failure", text)
+		codeapi.Rejected{Failure: codeapi.Ambiguous{E: e}}
+	case "NotCallable":
+		let e = try rpc.Decode[code.NotCallable]("failure", text)
+		codeapi.Rejected{Failure: codeapi.NotCallable{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Calls with an undeclared failure: " + text}
+	}
+}
+
+func readApi(text string, done bool) codeapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[code.ApiView]("value", text)
+		return codeapi.Done{Reply: codeapi.ApiReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "NoPackage":
+		let e = try rpc.Decode[code.NoPackage]("failure", text)
+		codeapi.Rejected{Failure: codeapi.NoPackage{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Api with an undeclared failure: " + text}
+	}
+}
+
+func readReach(text string, done bool) codeapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[code.ReachPage]("value", text)
+		return codeapi.Done{Reply: codeapi.ReachReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "NoSymbol":
+		let e = try rpc.Decode[code.NoSymbol]("failure", text)
+		codeapi.Rejected{Failure: codeapi.NoSymbol{E: e}}
+	case "Ambiguous":
+		let e = try rpc.Decode[code.Ambiguous]("failure", text)
+		codeapi.Rejected{Failure: codeapi.Ambiguous{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Reach with an undeclared failure: " + text}
+	}
+}
+
+func readMachineOf(text string, done bool) codeapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[code.MachineView]("value", text)
+		return codeapi.Done{Reply: codeapi.MachineOfReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "NoSymbol":
+		let e = try rpc.Decode[code.NoSymbol]("failure", text)
+		codeapi.Rejected{Failure: codeapi.NoSymbol{E: e}}
+	case "Ambiguous":
+		let e = try rpc.Decode[code.Ambiguous]("failure", text)
+		codeapi.Rejected{Failure: codeapi.Ambiguous{E: e}}
+	case "NotMachine":
+		let e = try rpc.Decode[code.NotMachine]("failure", text)
+		codeapi.Rejected{Failure: codeapi.NotMachine{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered MachineOf with an undeclared failure: " + text}
+	}
+}
+
+type front = asked{Line Line} | ended{O Output}
+
+func frontOf(args []string, p Policy) front {
+	match Fault(p) {
+	case option.Some[string] as s:
+		return ended{O: api.RefusedUnsound(s.Value)}
+	case option.None:
+	}
+	let line = Parse(args, p) catch {
+	case err:
+		return ended{O: api.RefusedAs(err, p.UsageText, p.UsageCode)}
+	}
+	asked{Line: line}
 }
 
 func runOver[R](args []string, p Policy, answer func(r Request) codeapi.Outcome needs R) Output needs R {
-	match frontOf(args) {
+	match frontOf(args, p) {
 	case ended as e:
 		e.O
 	case asked as a:
-		if !a.Yes {
-			match p.Confirm(a.R) {
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
 			case option.Some[string] as q:
-				return api.NeedsYes(q.Value)
+				return api.NeedsYesAs(q.Value, p.NeedsYesCode)
 			case option.None:
 			}
 		}
-		Show(answer(a.R), a.JSON, p)
+		Show(answer(a.Line.Request), a.Line.JSON, p)
 	}
 }
 
-// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call
+// Run reads args as a command line (Parse), answers the call
 // through the hub's Call on the code.Reader the caller binds, and is what to
 // print under the policy p: the value, a typed failure with p's Code, the
-// help (status 0) or a usage error (status 2). It asks nothing: a call p
-// asks a question of needs --yes (status 2 without it).
+// help (status 0) or a usage error (p's UsageCode). It asks nothing: a call p
+// asks a question of needs --yes (p's NeedsYesCode without it).
 func Run(args []string, p Policy) Output needs code.Reader {
 	runOver(args, p, codeapi.Call)
 }
 
 // RunOnTerminal is Run that asks p's question on the terminal (std
 // prompt) when there is no --yes: a yes runs the call, a no or a cancel
-// ends with status 1, and standard input that is not a terminal ends with
-// status 2, as Run does.
+// ends with status 1, and standard input that is not a terminal ends as
+// Run does.
 func RunOnTerminal(args []string, p Policy) Output needs code.Reader | term.Terminal | io.Stderr {
-	match frontOf(args) {
+	match frontOf(args, p) {
 	case ended as e:
 		e.O
 	case asked as a:
-		if !a.Yes {
-			match p.Confirm(a.R) {
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
 			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
-					return api.NeedsYes(q.Value)
+					return api.NeedsYesAs(q.Value, p.NeedsYesCode)
 				case prompt.Cancelled:
 					return api.Declined(q.Value)
 				case io.ReadFailed:
@@ -524,7 +716,7 @@ func RunOnTerminal(args []string, p Policy) Output needs code.Reader | term.Term
 			case option.None:
 			}
 		}
-		Show(codeapi.Call(a.R), a.JSON, p)
+		Show(codeapi.Call(a.Line.Request), a.Line.JSON, p)
 	}
 }
 
@@ -576,4 +768,37 @@ law TextIsThePolicy(r Request, g codeapi.Given, t string) {
 	case codeapi.Rejected:
 		same && Show(o, false, p) == Show(o, false, d)
 	}
+}
+
+// FailureTextIsThePolicy: without --json a typed failure prints as the
+// policy's FailureText, a line on standard error; with --json every outcome
+// prints as the wire's JSON, whatever FailureText says.
+law FailureTextIsThePolicy(r Request, g codeapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, FailureText: func(f codeapi.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = codeapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case codeapi.Done:
+		same && Show(o, false, p) == Show(o, false, d)
+	case codeapi.Rejected:
+		same && Show(o, false, p) == Output{Out: "", Err: api.OutLine(t), Code: 1}
+	}
+}
+
+// UsageStatusAndTextAreThePolicy: a usage error ends with the policy's
+// UsageCode and prints its UsageText, or flag.Describe's text when it has
+// none, on standard error; the help keeps status 0.
+law UsageStatusAndTextAreThePolicy(r Request, g codeapi.Given, t string, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Policy{..Defaults(), UsageCode: status}
+	let p = Policy{..d, UsageText: func(f flag.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let answer = func(c Request) codeapi.Outcome { codeapi.OutcomeOf(r, g) }
+	let bad = []string{"--no such flag"}
+	let _ = Parse(bad, d) catch {
+	case err:
+		let help = runOver([]string{"--help"}, p, answer)
+		return runOver(bad, p, answer) == Output{Out: "", Err: api.OutLine(t), Code: status} && runOver(bad, d, answer) == Output{Out: "", Err: flag.Describe(err) + "\n", Code: status} && help.Code == 0 && help.Err == ""
+	}
+	false
 }

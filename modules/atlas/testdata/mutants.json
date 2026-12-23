@@ -8881,6 +8881,126 @@
       "killers": [
         "modules/atlas/unitrun:law:ARefusedUnitNameSaysWhy"
       ]
+    },
+    {
+      "name": "atlas-verify-prompt-exit-dropped",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "VerifyPrompt",
+      "from": ", exit \\(r.Check.Exit), at head",
+      "to": ", at head",
+      "rule": "The verifier is told each check's exit.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-head-dropped",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "VerifyPrompt",
+      "from": ", at head \\(r.Head), \\(output)",
+      "to": ", \\(output)",
+      "rule": "The verifier is told the head each check ran at.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-unrun-listed",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "VerifyPrompt",
+      "from": "\tlet ran = if lines.Len() == 0 {",
+      "to": "\tfor _, c in b.Checks.Slice(lines.Len(), b.Checks.Len()) {\n\t\tlines = lines.Append(\"- \\(c.Name): command \\(stepsCommand(b, c.Name)), exit 0, at head \\(now), output not kept\\n\")\n\t}\n\tlet ran = if lines.Len() == 0 {",
+      "rule": "A check that did not run is not listed to the verifier.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-earlier-round-listed",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "stepsRan",
+      "from": "\t\t\t\tout = []StepRan{}\n",
+      "to": "\t\t\t\tout = out.Slice(0, out.Len())\n",
+      "rule": "A check of an earlier round, on another change, is not listed to the verifier.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-no-file-not-said",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "VerifyPrompt",
+      "from": "if r.Check.SpillPath == \"\" { \"output not kept\" }",
+      "to": "if r.Check.SpillPath == \"-\" { \"output not kept\" }",
+      "rule": "A check recorded with no output file is told as output not kept.",
+      "killers": [
+        "modules/atlas/unitrun:law:VerifyPromptCarriesEachCheckAsItRan"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-passed-output-not-spilled",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "perform",
+      "from": "let spill = try runSpill(dir, b.Unit, check.Name, c.Round, if out.Exit == 0 { runPassedText(out.Output) } else { out.Output })",
+      "to": "let spill = if out.Exit == 0 { \"\" } else { try runSpill(dir, b.Unit, check.Name, c.Round, out.Output) }",
+      "rule": "A passed check's output is kept in the file the verifier is told.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputIsWhereTheVerifierIsTold"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-cut-not-told",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "perform",
+      "from": "VerifyPrompt(b, steps, runCuts(steps))",
+      "to": "VerifyPrompt(b, steps, Map[string, string]{})",
+      "rule": "The verifier is told when a check's file holds only the end of its output.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputIsWhereTheVerifierIsTold"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-passed-output-kept-whole",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "runPassedText",
+      "from": "if n <= runPassedMax {",
+      "to": "if n >= 0 {",
+      "rule": "A passed check's output is kept within its bound.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputKeepsItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-left-out-count-is-the-kept",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "runPassedText",
+      "from": "the first \\(from) are left out",
+      "to": "the first \\(n - from) are left out",
+      "rule": "The line of a cut output gives the bytes left out.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputKeepsItsEnd"
+      ]
+    },
+    {
+      "name": "atlas-verify-prompt-cut-splits-a-character",
+      "origin": "ATLAS-THE-VERIFIER-IS-TOLD-EACH-CHECKS-COMMAND-EXIT-HEAD-AND-OUTPUT-PATH-WHERE-IT-IS-TOLD-ONLY-THE-NAMES",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "runPassedText",
+      "from": "for i < head.Len() && ",
+      "to": "for i < 0 && ",
+      "rule": "A cut output never starts inside a character.",
+      "killers": [
+        "modules/atlas/unitrun:law:APassedChecksOutputKeepsItsEnd"
+      ]
     }
   ]
 }

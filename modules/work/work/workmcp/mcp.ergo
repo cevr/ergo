@@ -355,22 +355,14 @@ func Show(o workapi.Outcome) json.Value fails mcp.ToolError {
 		}
 	case workapi.Rejected as rejected:
 		match rejected.Failure {
-		case workapi.Unkept as failure:
-			return mcp.ToolError{Message: rpc.Tagged("Unkept", rpc.Encode(failure.E))}
 		case workapi.BadConfig as failure:
 			return mcp.ToolError{Message: rpc.Tagged("BadConfig", rpc.Encode(failure.E))}
+		case workapi.Unkept as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Unkept", rpc.Encode(failure.E))}
 		case workapi.Denied as failure:
 			return mcp.ToolError{Message: rpc.Tagged("Denied", rpc.Encode(failure.E))}
 		case workapi.Failed as failure:
 			return mcp.ToolError{Message: rpc.Tagged("Failed", rpc.Encode(failure.E))}
-		case workapi.HookFailed as failure:
-			return mcp.ToolError{Message: rpc.Tagged("HookFailed", rpc.Encode(failure.E))}
-		case workapi.Missing as failure:
-			return mcp.ToolError{Message: rpc.Tagged("Missing", rpc.Encode(failure.E))}
-		case workapi.CloneFailed as failure:
-			return mcp.ToolError{Message: rpc.Tagged("CloneFailed", rpc.Encode(failure.E))}
-		case workapi.Locked as failure:
-			return mcp.ToolError{Message: rpc.Tagged("Locked", rpc.Encode(failure.E))}
 		case workapi.NoBase as failure:
 			return mcp.ToolError{Message: rpc.Tagged("NoBase", rpc.Encode(failure.E))}
 		case workapi.BadName as failure:
@@ -391,10 +383,18 @@ func Show(o workapi.Outcome) json.Value fails mcp.ToolError {
 			return mcp.ToolError{Message: rpc.Tagged("Unsupported", rpc.Encode(failure.E))}
 		case workapi.Exists as failure:
 			return mcp.ToolError{Message: rpc.Tagged("Exists", rpc.Encode(failure.E))}
+		case workapi.Missing as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Missing", rpc.Encode(failure.E))}
 		case workapi.NoSpace as failure:
 			return mcp.ToolError{Message: rpc.Tagged("NoSpace", rpc.Encode(failure.E))}
+		case workapi.CloneFailed as failure:
+			return mcp.ToolError{Message: rpc.Tagged("CloneFailed", rpc.Encode(failure.E))}
 		case workapi.VcsFailed as failure:
 			return mcp.ToolError{Message: rpc.Tagged("VcsFailed", rpc.Encode(failure.E))}
+		case workapi.HookFailed as failure:
+			return mcp.ToolError{Message: rpc.Tagged("HookFailed", rpc.Encode(failure.E))}
+		case workapi.Locked as failure:
+			return mcp.ToolError{Message: rpc.Tagged("Locked", rpc.Encode(failure.E))}
 		case workapi.Busy as failure:
 			return mcp.ToolError{Message: rpc.Tagged("Busy", rpc.Encode(failure.E))}
 		case workapi.RiftUnread as failure:
@@ -554,12 +554,12 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			return rpc.Transport{Reason: "the tool version answered an undeclared failure: " + text}
 		case workapi.InitRequest:
 			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "Denied":
 				let e = try rpc.Decode[fs.Denied]("failure", text)
 				workapi.Rejected{Failure: workapi.Denied{E: e}}
@@ -571,24 +571,12 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			}
 		case workapi.NewRequest:
 			match rpc.TagOf(text) {
-			case "HookFailed":
-				let e = try rpc.Decode[work.HookFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
-			case "Missing":
-				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
-			case "CloneFailed":
-				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
@@ -619,12 +607,24 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "Exists":
 				let e = try rpc.Decode[work.Exists]("failure", text)
 				workapi.Rejected{Failure: workapi.Exists{E: e}}
+			case "Missing":
+				let e = try rpc.Decode[work.Missing]("failure", text)
+				workapi.Rejected{Failure: workapi.Missing{E: e}}
 			case "NoSpace":
 				let e = try rpc.Decode[work.NoSpace]("failure", text)
 				workapi.Rejected{Failure: workapi.NoSpace{E: e}}
+			case "CloneFailed":
+				let e = try rpc.Decode[work.CloneFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
 				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "HookFailed":
+				let e = try rpc.Decode[work.HookFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "Busy":
 				let e = try rpc.Decode[work.Busy]("failure", text)
 				workapi.Rejected{Failure: workapi.Busy{E: e}}
@@ -633,15 +633,9 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			}
 		case workapi.AdoptRequest:
 			match rpc.TagOf(text) {
-			case "Missing":
-				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
 				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
@@ -651,9 +645,15 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "NameTaken":
 				let e = try rpc.Decode[work.NameTaken]("failure", text)
 				workapi.Rejected{Failure: workapi.NameTaken{E: e}}
+			case "Missing":
+				let e = try rpc.Decode[work.Missing]("failure", text)
+				workapi.Rejected{Failure: workapi.Missing{E: e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
 				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool adopt answered an undeclared failure: " + text}
 			}
@@ -662,15 +662,15 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
 				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
 				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "RiftUnread":
 				let e = try rpc.Decode[work.RiftUnread]("failure", text)
 				workapi.Rejected{Failure: workapi.RiftUnread{E: e}}
@@ -690,24 +690,12 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			}
 		case workapi.RmRequest:
 			match rpc.TagOf(text) {
-			case "HookFailed":
-				let e = try rpc.Decode[work.HookFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
-			case "Missing":
-				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
-			case "CloneFailed":
-				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
@@ -717,9 +705,21 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "Exists":
 				let e = try rpc.Decode[work.Exists]("failure", text)
 				workapi.Rejected{Failure: workapi.Exists{E: e}}
+			case "Missing":
+				let e = try rpc.Decode[work.Missing]("failure", text)
+				workapi.Rejected{Failure: workapi.Missing{E: e}}
+			case "CloneFailed":
+				let e = try rpc.Decode[work.CloneFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
 				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "HookFailed":
+				let e = try rpc.Decode[work.HookFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "Busy":
 				let e = try rpc.Decode[work.Busy]("failure", text)
 				workapi.Rejected{Failure: workapi.Busy{E: e}}
@@ -737,24 +737,12 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			}
 		case workapi.GcRequest:
 			match rpc.TagOf(text) {
-			case "HookFailed":
-				let e = try rpc.Decode[work.HookFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
-			case "Missing":
-				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
-			case "CloneFailed":
-				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
@@ -764,9 +752,21 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "Exists":
 				let e = try rpc.Decode[work.Exists]("failure", text)
 				workapi.Rejected{Failure: workapi.Exists{E: e}}
+			case "Missing":
+				let e = try rpc.Decode[work.Missing]("failure", text)
+				workapi.Rejected{Failure: workapi.Missing{E: e}}
+			case "CloneFailed":
+				let e = try rpc.Decode[work.CloneFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
 				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "HookFailed":
+				let e = try rpc.Decode[work.HookFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.HookFailed{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "BadAge":
 				let e = try rpc.Decode[work.BadAge]("failure", text)
 				workapi.Rejected{Failure: workapi.BadAge{E: e}}
@@ -784,15 +784,15 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
 				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
 				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool pin answered an undeclared failure: " + text}
 			}
@@ -801,26 +801,20 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
 				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
 				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool unpin answered an undeclared failure: " + text}
 			}
 		case workapi.DuRequest:
 			match rpc.TagOf(text) {
-			case "Missing":
-				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
-			case "CloneFailed":
-				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
 				workapi.Rejected{Failure: workapi.Unkept{E: e}}
@@ -830,6 +824,12 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "Unsupported":
 				let e = try rpc.Decode[work.Unsupported]("failure", text)
 				workapi.Rejected{Failure: workapi.Unsupported{E: e}}
+			case "Missing":
+				let e = try rpc.Decode[work.Missing]("failure", text)
+				workapi.Rejected{Failure: workapi.Missing{E: e}}
+			case "CloneFailed":
+				let e = try rpc.Decode[work.CloneFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool du answered an undeclared failure: " + text}
 			}
@@ -838,9 +838,6 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "Unkept":
 				let e = try rpc.Decode[work.Unkept]("failure", text)
 				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
@@ -850,6 +847,9 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
 				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "Busy":
 				let e = try rpc.Decode[work.Busy]("failure", text)
 				workapi.Rejected{Failure: workapi.Busy{E: e}}
@@ -896,15 +896,12 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			}
 		case workapi.SyncRequest:
 			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
@@ -914,6 +911,9 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
 				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "Busy":
 				let e = try rpc.Decode[work.Busy]("failure", text)
 				workapi.Rejected{Failure: workapi.Busy{E: e}}
@@ -934,12 +934,12 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			}
 		case workapi.EnvRequest:
 			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
@@ -977,9 +977,6 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			}
 		case workapi.MergeFoldersRequest:
 			match rpc.TagOf(text) {
-			case "Untrusted":
-				let e = try rpc.Decode[work.Untrusted]("failure", text)
-				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
@@ -992,6 +989,9 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "NotFound":
 				let e = try rpc.Decode[fs.NotFound]("failure", text)
 				workapi.Rejected{Failure: workapi.NotFound{E: e}}
+			case "Untrusted":
+				let e = try rpc.Decode[work.Untrusted]("failure", text)
+				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
 			case "DeriveFailed":
 				let e = try rpc.Decode[work.DeriveFailed]("failure", text)
 				workapi.Rejected{Failure: workapi.DeriveFailed{E: e}}
@@ -1000,15 +1000,12 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			}
 		case workapi.DeriveRequest:
 			match rpc.TagOf(text) {
-			case "Untrusted":
-				let e = try rpc.Decode[work.Untrusted]("failure", text)
-				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
@@ -1018,6 +1015,9 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "NotHere":
 				let e = try rpc.Decode[work.NotHere]("failure", text)
 				workapi.Rejected{Failure: workapi.NotHere{E: e}}
+			case "Untrusted":
+				let e = try rpc.Decode[work.Untrusted]("failure", text)
+				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
 			case "DeriveFailed":
 				let e = try rpc.Decode[work.DeriveFailed]("failure", text)
 				workapi.Rejected{Failure: workapi.DeriveFailed{E: e}}
@@ -1026,41 +1026,41 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			}
 		case workapi.DepsRequest:
 			match rpc.TagOf(text) {
-			case "Untrusted":
-				let e = try rpc.Decode[work.Untrusted]("failure", text)
-				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
-			case "DepsFailed":
-				let e = try rpc.Decode[work.DepsFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.DepsFailed{E: e}}
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
 			case "NoWorkspace":
 				let e = try rpc.Decode[work.NoWorkspace]("failure", text)
 				workapi.Rejected{Failure: workapi.NoWorkspace{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "NotHere":
 				let e = try rpc.Decode[work.NotHere]("failure", text)
 				workapi.Rejected{Failure: workapi.NotHere{E: e}}
+			case "Untrusted":
+				let e = try rpc.Decode[work.Untrusted]("failure", text)
+				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
+			case "DepsFailed":
+				let e = try rpc.Decode[work.DepsFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.DepsFailed{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool deps answered an undeclared failure: " + text}
 			}
 		case workapi.TrustRequest:
 			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "Denied":
 				let e = try rpc.Decode[fs.Denied]("failure", text)
 				workapi.Rejected{Failure: workapi.Denied{E: e}}
@@ -1078,21 +1078,21 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			}
 		case workapi.DoctorRequest:
 			match rpc.TagOf(text) {
-			case "Unkept":
-				let e = try rpc.Decode[work.Unkept]("failure", text)
-				workapi.Rejected{Failure: workapi.Unkept{E: e}}
-			case "Locked":
-				let e = try rpc.Decode[work.Locked]("failure", text)
-				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
+			case "Unkept":
+				let e = try rpc.Decode[work.Unkept]("failure", text)
+				workapi.Rejected{Failure: workapi.Unkept{E: e}}
 			case "NoBase":
 				let e = try rpc.Decode[work.NoBase]("failure", text)
 				workapi.Rejected{Failure: workapi.NoBase{E: e}}
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
 				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "Locked":
+				let e = try rpc.Decode[work.Locked]("failure", text)
+				workapi.Rejected{Failure: workapi.Locked{E: e}}
 			case "RiftUnread":
 				let e = try rpc.Decode[work.RiftUnread]("failure", text)
 				workapi.Rejected{Failure: workapi.RiftUnread{E: e}}
@@ -1101,9 +1101,6 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			}
 		case workapi.PluginTestRequest:
 			match rpc.TagOf(text) {
-			case "Untrusted":
-				let e = try rpc.Decode[work.Untrusted]("failure", text)
-				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
@@ -1113,6 +1110,9 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "VcsFailed":
 				let e = try rpc.Decode[work.VcsFailed]("failure", text)
 				workapi.Rejected{Failure: workapi.VcsFailed{E: e}}
+			case "Untrusted":
+				let e = try rpc.Decode[work.Untrusted]("failure", text)
+				workapi.Rejected{Failure: workapi.Untrusted{E: e}}
 			case "PluginRefused":
 				let e = try rpc.Decode[work.PluginRefused]("failure", text)
 				workapi.Rejected{Failure: workapi.PluginRefused{E: e}}
@@ -1135,12 +1135,6 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			}
 		case workapi.CloneRequest:
 			match rpc.TagOf(text) {
-			case "Missing":
-				let e = try rpc.Decode[work.Missing]("failure", text)
-				workapi.Rejected{Failure: workapi.Missing{E: e}}
-			case "CloneFailed":
-				let e = try rpc.Decode[work.CloneFailed]("failure", text)
-				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
 			case "BadConfig":
 				let e = try rpc.Decode[work.BadConfig]("failure", text)
 				workapi.Rejected{Failure: workapi.BadConfig{E: e}}
@@ -1150,9 +1144,15 @@ func ReadAnswer(r Request, result mcp.Called) workapi.Outcome fails rpc.Transpor
 			case "Exists":
 				let e = try rpc.Decode[work.Exists]("failure", text)
 				workapi.Rejected{Failure: workapi.Exists{E: e}}
+			case "Missing":
+				let e = try rpc.Decode[work.Missing]("failure", text)
+				workapi.Rejected{Failure: workapi.Missing{E: e}}
 			case "NoSpace":
 				let e = try rpc.Decode[work.NoSpace]("failure", text)
 				workapi.Rejected{Failure: workapi.NoSpace{E: e}}
+			case "CloneFailed":
+				let e = try rpc.Decode[work.CloneFailed]("failure", text)
+				workapi.Rejected{Failure: workapi.CloneFailed{E: e}}
 			case _:
 				return rpc.Transport{Reason: "the tool clone answered an undeclared failure: " + text}
 			}

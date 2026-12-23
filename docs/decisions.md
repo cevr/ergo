@@ -2,6 +2,13 @@
 
 This file is the dated log of the owner's decisions for Ergo, newest first. A decision applies the principles to one feature, construct, stage or tool; [NORTH_STAR.md](../NORTH_STAR.md) holds the principles: what Ergo is for, the pillars, the north stars, the tiebreaks, the owner rules and the rejected directions. Each entry keeps the owner's words, the decision, and its tickets and links as NORTH_STAR.md recorded them; only relative link targets changed, so that they resolve from `docs/`. An entry with two or more dates sorts by its latest date, and entries with the same date keep their order from NORTH_STAR.md. Entries with no date are in the [Undated](#undated) group at the end. Where a moved passage says "above" or "below" and the new order changes what it means, a bracketed note names the entry.
 
+## Owner direction, 2026-12-23
+
+- **Hot code loading is rejected only as BEAM has it, any module at any time; swapping one machine at a seam it declares is open research ([Elixir with Erlang/OTP](../PRIOR_ART.md#elixir-with-erlangotp)).** The owner, 2026-12-23 (verbatim, the option he picked when asked whether the rejection should narrow): "Reword: reject only any-module-any-time (recommended)". Decided: Ergo rejects hot code loading of any module at any time as a guarantee; a swap of one machine at a seam it declares, with its state migrated and its laws run before the swap, is open research, not a guarantee and not a language feature; nothing in the language or a spec changes. His answers of 2026-12-22 that stand (verbatim):
+  - q107 "may it ever accept a change that gives itself more authority ... or that weakens one of its own laws, without you approving": "Never: those wait for me (recommended)"
+  - q108 "which should be changeable while running first": "Atlas's own Ergo source (recommended)"
+  - q109 "is that change a commit in the repository from the start, or private to that running copy until you choose to keep it": "Private until I keep it"
+
 ## Owner direction, 2026-12-22
 
 - **`hosts/mygo` and `hosts/opentui` left main on 2026-12-22, ahead of milestone R5, at the tag `go-hosts-final` (the main commit before this change's landing).** This carries out the decision of 2026-12-14 below ("Go UI hosts leave main at tag `go-hosts-final`"), earlier than it said. The owner's words: 2026-12-11, asked how the Go hosts leave (verbatim): "Leave at a tag (Recommended)"; 2026-12-14 (verbatim): "Yeah, tag delete plan native now."; 2026-12-22, on starting the rows that had nothing to wait on, this one among them (verbatim): "let's start the other 32 in parallel, no?"
