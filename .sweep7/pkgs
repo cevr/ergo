@@ -1,0 +1,16 @@
+./atlas/api/apiapi
+./atlas/pool
+./atlas/unitrun/lanework
+./aws/sigv4
+./board
+./desktop/fontasset
+./desktop/memory
+./git/oid
+./git/oracle
+./git/reftable
+./objstore/fault
+./objstore/objstore
+./orchestrate/orchestrate/orchestraterpc
+./render/pace
+./sqlite/sqlite
+./wayland/fake
