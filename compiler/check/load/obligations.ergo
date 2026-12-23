@@ -56,9 +56,9 @@ type HasNoGenerator { Cause Undrawn }
 // contextneeds.go).
 type ContextNeeds { Context string, Row string }
 
-// Uncallable is why a case cannot call a constructor: its fails row, its
-// needs row, a parameter with no generator, or its name, which is not Want,
-// the one name a case calls.
+// Uncallable is why a case cannot call a constructor: its fails row, a
+// parameter with no generator, its needs row or its name (not Want, the one
+// name a case calls).
 type Uncallable = FailsRow | NeedsRow | TakesUndrawn | OtherName
 
 type FailsRow { Row string }
@@ -128,7 +128,7 @@ func UnlistedText(p string, w UnlistedReason) string {
 	case HasNoGenerator as g:
 		"its values have no generator: \(UndrawnText(g.Cause))"
 	case ContextNeeds as c:
-		"context \(c.Context) needs \(c.Row), which a law case does not provide"
+		"context \(c.Context) needs \(c.Row): a law case provides no such capability"
 	}
 }
 
@@ -173,7 +173,7 @@ type obligationsPath { must []string, building []string }
 
 // ListObligations is the member-law runs of the package at unit of p, by
 // the checker's types: each provider the package declares, with each law of
-// each operation type it provides (named, embedded, imported or reached
+// each operation type it claims (named, embedded, imported or reached
 // through an alias), and each law under each named context that binds its
 // operation type. A provider with type parameters has runs only of an
 // operation type that mentions Self (stage 0's lawProvider and
@@ -804,8 +804,8 @@ type obligationsBuilder { unit int, f obligationsFunc }
 // obligationsBuilders is the builders of the operation type r that the
 // package under test sees (stage 0's builderOf, builders.go:98): r's own
 // New<R>, alone when there is one; else each New<X> with no row whose X
-// provides r, declared beside r or in the package R's path + "test", but
-// one that takes an R when another does not.
+// provides r and that is declared beside r or in the package R's path +
+// "test", but one that takes an R when another does not.
 func obligationsBuilders(w obligationsWorld, r obligationsRole) []obligationsBuilder {
 	let d = w.prog.Loaded[r.unit]
 	let role = d.K.Roles[r.decl]
@@ -1028,7 +1028,7 @@ func obligationsShapeWant(role int, kind int, ctx int) []string {
 			out = out.Append("\(l) for P\(if why == "" { "" } else if bound && ctx == 1 { ": the named context onP builds P" } else { ": " + why })")
 		}
 		if bound {
-			out = out.Append("\(l) under onP\(if ctx == 2 { ": context onP needs Cap, which a law case does not provide" } else { "" })")
+			out = out.Append("\(l) under onP\(if ctx == 2 { ": context onP needs Cap: a law case provides no such capability" } else { "" })")
 		}
 	}
 	slices.Sort(out)
