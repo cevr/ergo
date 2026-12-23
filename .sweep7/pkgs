@@ -1,0 +1,15 @@
+./atlas/credential/opencode
+./atlas/envwire
+./atlas/planfrom
+./atlas/reconcile
+./cells/canvas
+./cells/grid
+./cloudflare/cf
+./fleet/objstore/fault
+./fluid/web
+./image/api/apimcp
+./infra/api/apiapi
+./render/api/surfaces
+./sqlmap/sqlite
+./web/webtest
+./work/git/checkout
