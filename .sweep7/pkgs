@@ -1,0 +1,15 @@
+./atlas/meter
+./board/board/boardrpc
+./board/models/grants
+./clientgen/api
+./clientgen/api/apiapi
+./fleet/sim
+./git/delta
+./git/packidx
+./git/wref
+./objstore/file
+./objstore/s3
+./orchestrate/orchestrate/orchestratemcp
+./qualify/qualify/qualifyrpc
+./render/api/apirpc
+./render/scene
