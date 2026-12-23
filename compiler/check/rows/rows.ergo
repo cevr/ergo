@@ -93,9 +93,10 @@ type rowEnv {
 	// provides is the typer's Provides: named contexts' needs and keys.
 	provides []expr.DecodeRow,
 	recSet   Map[string, bool],
-	// facts is whether the pass records with facts (RowsAndWiths): it
-	// then also walks law bodies, for their withs only.
-	facts bool,
+	// entry is whether the walk is of a named context's entry, whose uses
+	// it records: a function literal in it charges its own row, not the
+	// build's (funcLit).
+	entry bool,
 	// insts is the index in instRows of a call of a generic function, its
 	// type arguments (expr.Typer Insts); -1 for any other node (instCharges,
 	// rowsInstUses).
@@ -283,14 +284,15 @@ func RowsSteps(s store.Store, k expr.Pkg, t expr.Typer) uint32 {
 // RowsWithLimit runs the row pass against limit across at most threads workers
 // and joins the per-body meters deterministically in declaration order.
 func RowsWithLimit(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int) ([]diag.Diag, store.BudgetVerdict) {
-	let (ds, v, _) = rowsPass(s, k, t, limit, threads, false)
+	let (ds, v, _) = rowsPass(s, k, t, limit, threads)
 	(ds, v)
 }
 
 // RowsAndWiths is RowsWithLimit and the with facts of the bodies it
 // walks, in declaration order; none when the pass is refused.
 func RowsAndWiths(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int) ([]diag.Diag, store.BudgetVerdict, []WithFact) {
-	rowsPass(s, k, t, limit, threads, true)
+	let (ds, v, seen) = rowsPass(s, k, t, limit, threads)
+	(ds, v, seen.withfactsAcquired(s, k, seen.bodies))
 }
 
 // rowsLines is the rows pass's diagnostics of src, one "OFFSET CODE
@@ -354,7 +356,7 @@ law LawWithsAreFacts(n int) {
 	withs.Len() == 2 && withs[0].Caps.Len() == 1 && withs[1].Caps.Len() == 1
 }
 
-func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int, facts bool) ([]diag.Diag, store.BudgetVerdict, []WithFact) {
+func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int) ([]diag.Diag, store.BudgetVerdict, withfactsSeen) {
 	let rows = packageNodes(k)
 	let mut ts = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
 	let mut cs = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
@@ -468,14 +470,14 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		headers:        t.Headers,
 		provides:       t.Provides,
 		recSet:         recSet,
-		facts:          facts,
+		entry:          false,
 		insts:          is,
 		instRows:       t.Insts,
 	}
 	if base > limit {
 		let verdict = store.JoinBodyMeters(base, []store.BodyMeter{}, limit)
 		let d = if items.Len() > 0 { refusalDiag(k, items[0].fnIdx) } else { pkgRefusalDiag(k) }
-		return ([]diag.Diag{d}, verdict, []WithFact{})
+		return ([]diag.Diag{d}, verdict, withfactsSeen{env: env, bodies: []WithFact{}, others: []WithFact{}, uses: []withfactsUse{}})
 	}
 	let bodyCap = limit - base
 	let nthreads = if threads > 0 { threads } else { 1 }
@@ -527,10 +529,15 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		let d = pkgRefusalDiag(k)
 		out = out.Append(d)
 	}
+	let mut others = []WithFact{}
+	let mut uses = []withfactsUse{}
 	if !verdict.Refused {
-		out = out.Concat(machineEntries(env, s, k, bodyCap))
-		out = out.Concat(packageLetsRows(env, s, k, bodyCap))
-		out = out.Concat(contextBuilds(env, s, k, bodyCap))
+		let (machines, inMachines) = machineEntries(env, s, k, bodyCap)
+		let (lets, inLets) = packageLetsRows(env, s, k, bodyCap)
+		let (builds, inBuilds, used) = contextBuilds(env, s, k, bodyCap)
+		out = out.Concat(machines).Concat(lets).Concat(builds)
+		others = inMachines.Concat(inLets).Concat(inBuilds)
+		uses = used
 		out = out.Concat(embedCollisions(env, s, k))
 	}
 	let mut withs = []WithFact{}
@@ -539,7 +546,7 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 			withs = withs.Concat(r.withs)
 		}
 	}
-	(diag.Sorted(out), verdict, withs)
+	(diag.Sorted(out), verdict, withfactsSeen{env: env, bodies: withs, others: others, uses: uses})
 }
 
 func checkRange(env rowEnv, s store.Store, k expr.Pkg, items []declItem, from int, to int, bodyCap uint32) []bodyResult {
@@ -1252,7 +1259,12 @@ func funcLit(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syn
 	w.block = false
 	w.depth = w.depth + 1
 	w.lit = true
+	let frames = w.frames
+	if env.entry && frames.Len() == 1 {
+		w.frames = [][]dense.ID[store.TKey]{}
+	}
 	body(env, w, s, k, syntax.FuncLitOf(k.Parsed[w.file].Tree, x).Body)
+	w.frames = frames
 	w.errs = errs
 	w.uses = uses
 	w.errIDs = errIDs
@@ -1545,7 +1557,10 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		case option.Some[dense.ID[store.TKey]] as cap:
 			charge(w, s, x, cap.Value, "")
 		case option.None:
+			withfactsCharge(env, w, s, k, c.Fun)
 		}
+	} else {
+		withfactsCharge(env, w, s, k, c.Fun)
 	}
 	if dense.In(env.decs, n) && dense.Of(env.decs, n) >= 0 {
 		// decode[T](r): its row is the codec's (expr.DecodeRow).

@@ -1,8 +1,8 @@
 // Package screen is the table's window: the app machine that holds the
 // table, and the view a window shows of it, written once for every ui
 // host (ui.TestHost here; the desktop host at stage c). The rows are a
-// virtual list (ui.Rows), so a pass writes the rows the viewport shows
-// and not the 100,000 rows of the catalogue.
+// virtual list (ui.Rows; stdlib.md, UI 11), so a pass writes the rows the
+// viewport shows and not the 100,000 rows of the catalogue.
 
 import github.com/cevr/ergo/examples/starsgui/catalog
 import machines

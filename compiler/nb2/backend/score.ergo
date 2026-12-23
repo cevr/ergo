@@ -2300,12 +2300,13 @@ test ProbeFuncsSharesContextAndCountsOnce {
 }
 
 test GenericScoredByInstancesAndUninstantiated {
+	// Map keys must be comparable (docs/spec/types.md:380, Maps 1): this source is checker-invalid on purpose and loaded past the checker (load.LoadAll); the emitter law SeqRefusesInvalidTargets (seq.ergo:1255) guards the refusal.
 	let src = strings.Join([]string{
 		"func id[T](x T) T { x }",
 		"func UseId() int { id(7) }",
-		"func eqOf[T](a T, b T) bool { a == b }",
-		"func UseGood() bool { eqOf(1, 2) }",
-		"func UseBad(m Map[string, int]) bool { eqOf(m, m) }",
+		"func keyOf[T](a T, b T) bool { let m = Map[T, int]{}; let m1 = m.Put(a, 1); let m2 = m1.Put(b, 2); m2.Len() == 2 }",
+		"func UseGood() bool { keyOf(1, 2) }",
+		"func UseBad(m Map[string, int]) bool { keyOf(m, m) }",
 		"func Unused[T](x T) T { x }",
 	}, "\n") + "\n"
 	let u = load.UnitOf(load.TablesOf("", "@pkg p p 1\n"), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"p/p.ergo"})
@@ -2314,15 +2315,16 @@ test GenericScoredByInstancesAndUninstantiated {
 	let (build, wide) = SelfScorePair(prog, "", cl)
 	// Non-generic funcs: UseId, UseGood, UseBad (3).
 	// Instantiated generics: id (1 instance: int -> lowers & emits),
-	// eqOf (2 instances: int emits, Map[string, int] refuses emit).
+	// keyOf (2 instances: int emits, Map[string, int] refuses emit: map key not comparable).
 	// Uninstantiated generic: Unused (0 instances -> leaves denominator).
 	assert build.Total == 5
 	assert build.Lowered == 5
 	assert build.Emitted == 4
 	assert build.Refusals.Len() == 1
-	assert build.Refusals[0].Func == "p.eqOf[Map]"
+	assert build.Refusals[0].Func == "p.keyOf[Map]"
 	assert build.Refusals[0].Stage == "emit"
 	assert !strings.Contains(build.Refusals[0].Why, "P0")
+	assert strings.Contains(build.Refusals[0].Why, "is not comparable")
 	assert build.Uninstantiated.Len() == 1 && build.Uninstantiated[0] == "p.Unused"
 	assert wide.Uninstantiated.Len() == 1 && wide.Uninstantiated[0] == "p.Unused"
 	assert build.InstTotal == 3 && build.InstLowered == 3 && build.InstEmitted == 2

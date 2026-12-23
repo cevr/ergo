@@ -218,9 +218,9 @@ func TestKillerInAnotherSuiteIsRun(t *testing.T) {
 	if err != nil || len(cover) != 0 || len(suites) != 1 || suites[0].Module != "nested/m" || suites[0].Package != "./p" {
 		t.Errorf("a nested module's killer: cover %q, suites %+v, err %v; want the suite ./p of module nested/m and no cover package", cover, suites, err)
 	}
-	// The ledger of a nested module's package (hosts/mygo) is its own
+	// The ledger of a nested module's package (modules/sqlite/driver) is its own
 	// suite, built in that module too, and its killers name that suite
-	// (MUT-MODULES: the runner built ./hosts/mygo in the checkout's module).
+	// (MUT-MODULES: the runner built such a package in the checkout's module).
 	cover, _, suites, err = suitesFor(root, []Job{{Path: ledgerPath(root, filepath.Join(root, "nested", "m", "p")), Ledger: nested}})
 	if err != nil || len(cover) != 0 || len(suites) != 1 || suites[0].Name != "nested/m/p" || suites[0].Module != "nested/m" || suites[0].Package != "./p" {
 		t.Errorf("a nested module's ledger: cover %q, suites %+v, err %v; want its own suite ./p of module nested/m and no cover package", cover, suites, err)
@@ -319,7 +319,7 @@ func TestLedgerEnvReachesItsOwnSuite(t *testing.T) {
 	if _, _, _, err := suitesFor(root, []Job{{Path: ledgerPath(root, "lower"), Ledger: &Ledger{Env: env}}}); err == nil {
 		t.Error("lower's ledger took an env")
 	}
-	// A test of a nested module's suite (hosts/mygo) gets an emission cache
+	// A test of a nested module's suite (modules/sqlite) gets an emission cache
 	// of its own, which internal/testinputs gives a test of the checkout's
 	// module; a ledger's ERGO_CACHE wins (MUT-MODULES).
 	var e engine
