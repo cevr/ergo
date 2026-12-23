@@ -623,7 +623,7 @@ law ClassifyNodeReadsTheRuntimesRefusalByItsForm(why string, counted bool, statu
 	let leak = classifyNode(exec.Result{Status: 2, Stdout: "", Stderr: "fatal error: rc: live blocks at exit\n"}, 3, counted)
 	let other = if int(status) == 1 { 3 } else { int(status) }
 	let elsewhere = classifyNode(exec.Result{Status: other, Stdout: "", Stderr: "refused: " + w + "\n"}, 3, counted)
-	assert refused.Kind == nodeFinal && refused.Res.Status == NativeRefused && refused.Res.Why == "\(who) runtime: " + w
+	assert refused.Kind == nodeFinal && refused.Res.Status == NativeRefused && refused.Res.Why == "\(who) runtime: "+w
 	assert defect.Kind == nodeDies && defect.Res.Status != NativeRefused
 	assert !counted || leak.Res.Status == NativeLeak
 	other == 0 || elsewhere.Kind == nodeDies
