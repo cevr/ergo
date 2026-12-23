@@ -1,0 +1,12 @@
+./bindc
+./cachecost
+./cases
+./check/lowerfacts
+./cmd/binddump
+./cmd/testplandump
+./nb2/fromcheck
+./obs/obscli
+./pinset
+./stage
+./tsffi
+./wayfinder
