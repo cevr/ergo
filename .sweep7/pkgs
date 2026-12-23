@@ -1,0 +1,12 @@
+./check/groupplan
+./cmd/ergo-nb2
+./cmd/unitjudge
+./ergotests
+./evict
+./lawledger
+./lint
+./lint/copystore
+./nativeabi/externs
+./obs
+./receipt
+./testexec
