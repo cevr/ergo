@@ -451,7 +451,7 @@ func bindTestAmbient(pb mut Pb, fb mut Fb) fails Refused {
 	fb.params = fb.params + 1
 }
 
-// testAmbientUsed is whether the test body withs a context whose header
+// testAmbientUsed is whether the test body withs (or with-trys) a context whose header
 // row lists the runner's TestAmbient (rows.md, Capability rows: "TestAmbient
 // in the row is the test runner's"; Test's ambient 1 to 6). The checker
 // resolves the header row at the context's declaration and records it
@@ -470,7 +470,7 @@ func testAmbientUsed(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) bool fail
 		if syntax.KindOf(tr, x) == syntax.KCallExpr {
 			let ce = syntax.CallExprOf(tr, x)
 			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && syntax.NodeText(p, ce.Fun) == "with" && dense.Unpack(ce.Trailing) != option.None && syntax.Len(ce.Args) == 1 {
-				let arg = syntax.Item(tr, ce.Args, 0)
+				let (arg, _) = try capsTried(pb, fb, syntax.Item(tr, ce.Args, 0))
 				if syntax.KindOf(tr, arg) == syntax.KIdent {
 					match try namedContextOption(pb, fb, syntax.NodeText(p, arg)) {
 					case option.Some as nc:
@@ -4348,6 +4348,32 @@ law WithTryLeavesBeforeItsBlock() {
 	for c in cases {
 		let (body, want) = c
 		assert (body, capsWithRun(body)) == (body, want)
+	}
+	true
+}
+
+// WithTryTakesItsTestsAmbient: a test that withs try a fallible context
+// takes the runner's TestAmbient exactly when that context's header lists
+// it, as a plain with's test does (rows.md, Test's ambient).
+law WithTryTakesItsTestsAmbient() {
+	let src = "type Bad { N int }\n\ntype Counter { Next() int }\n\ntype Fixed { base int } implements Counter\n\nfunc Next(f Fixed) int { f.base }\n\nfunc open(b int) Fixed fails Bad { if b < 0 { fail Bad{N: b} }; Fixed{base: b} }\n\nfunc host(b int) Fixed fails Bad needs TestAmbient { try open(b) }\n\nlet onHost = context fails Bad needs TestAmbient { Counter: try host(9) }\n\nlet onNone = context fails Bad { Counter: try open(9) }\n\ntest TakesIt { with try onHost { let _ = Counter.Next() } }\n\ntest TakesNone { with try onNone { let _ = Counter.Next() } }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "type TestAmbient {\n\tfolder() string,\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let parsed = syntax.Parse(src)
+	assert !parsed.Failed
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: parsed}}}}
+	let res = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } { modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false) }
+	assert res.Findings[0].Len() == 0
+	for c in [](string, int){("TakesIt", 1), ("TakesNone", 0)} {
+		let (name, want) = c
+		let got = Program(res.Prog, "m", name, []nativert.Row{}) catch {
+		case Refused as r:
+			assert (name, r.Why) == (name, "")
+			return false
+		}
+		assert (name, got.Funcs[got.Entry].Params) == (name, want)
 	}
 	true
 }
