@@ -1,0 +1,12 @@
+./agreegen
+./cachekey
+./check/modcheck
+./cmd/bindcdump
+./cmd/nativeab
+./cmd/tooldump
+./cmd/typedump
+./contentmap
+./gocmd
+./lint/features
+./nb2/cmd/nb2run
+./syntax
