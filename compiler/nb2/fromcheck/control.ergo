@@ -405,20 +405,26 @@ func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 
 // closerCall is where a Closer type's release lives: the Close function
 // fn of package pkg, or, when op is not empty, the operation op of an
-// operation type's value (an interface call; pkg and fn are -1).
-type closerCall { pkg int, fn int, op string }
+// operation type's value (an interface call; pkg and fn are -1), or, when
+// cell is Some, the lowered function it holds, which closes a handle of an
+// Ergo row type through its cell (closerCell; pkg and fn are -1).
+type closerCall { pkg int, fn int, op string, cell option.Option[int] }
 
 // closerClose is the Close that makes t an Ergo resource (R1: a record
 // type that declares Close(t), as handles.closerType reads it, or an
 // operation type that includes core.Closer, whose value's own Close
 // releases it: stage 0's types.CloserTypes, "through an included
-// operation type too"), none for any other type.
+// operation type too"; an extern type of an Ergo row that includes it is
+// one too, whatever its body), none for any other type.
 func closerClose(pb mut Pb, t int) option.Option[closerCall] fails Refused {
 	let tt = pb.tab.Types[t]
+	if tt.Kind == mir.KHandle {
+		return try closerCell(pb, t)
+	}
 	if tt.Kind == mir.KCap {
 		for f in tt.Fields {
 			if f.Name == "Close" && pb.tab.Types[f.T].Kind == mir.KFunc && pb.tab.Types[f.T].Params.Len() == 0 {
-				return option.Some{Value: closerCall{pkg: -1, fn: -1, op: "Close"}}
+				return option.Some{Value: closerCall{pkg: -1, fn: -1, op: "Close", cell: option.None}}
 			}
 		}
 		return option.None
@@ -444,11 +450,190 @@ func closerClose(pb mut Pb, t int) option.Option[closerCall] fails Refused {
 		if f.Close {
 			let ops = store.OperandsOf(d.S, f.Sig)
 			if ops.Len() > 0 && store.KindOfType(d.S, ops[0]) == store.KNamed && store.TypeNameText(d.S, store.ArgOf(d.S, ops[0])) == name {
-				return option.Some{Value: closerCall{pkg: at, fn: i, op: ""}}
+				return option.Some{Value: closerCall{pkg: at, fn: i, op: "", cell: option.None}}
 			}
 		}
 	}
 	option.None
+}
+
+// closerIncludes is whether the extern type hd declares includes
+// core.Closer, which makes its values resources (std/net's Conn: "their
+// owner's scope closes them").
+func closerIncludes(pb mut Pb, hd handleDecl) bool fails Refused {
+	let d = try typedAt(pb, hd.at)
+	let names = types.Names{Params: []string{}, Foreign: d.K.Foreign, Pkg: "", Deps: d.K.Ifaces}
+	for r in d.K.Roles {
+		if r.Name == hd.name {
+			for inc in r.Includes {
+				let n = types.Text(d.S, names, inc)
+				if n == "Closer" || strings.HasSuffix(n, ".Closer") {
+					return true
+				}
+			}
+		}
+	}
+	false
+}
+
+// closerErgoHandle is the declaration of the handle type t when its body
+// is an Ergo record (std/net's Conn) and it includes core.Closer, none
+// for any other type. A generic one is left out, as a generic record is.
+func closerErgoHandle(pb mut Pb, t int) option.Option[handleDecl] fails Refused {
+	if pb.tab.Types[t].Kind != mir.KHandle {
+		return option.None
+	}
+	match pb.handles.Get(pb.tab.Types[t].Name) {
+	case option.Some as h:
+		if h.Value.ergoAt < 0 || h.Value.params > 0 || !(try closerIncludes(pb, h.Value)) {
+			return option.None
+		}
+		h
+	case option.None:
+		option.None
+	}
+}
+
+// closerCell is the release of a closerErgoHandle t: a func(t) that reads
+// the body from the handle's cell, runs the function the extern's Close
+// row names, as an explicit Close does (handleErgoTypeMethod), and stores
+// the closed body back, so a handle that shares the cell sees it closed.
+func closerCell(pb mut Pb, t int) option.Option[closerCall] fails Refused {
+	let hd = match try closerErgoHandle(pb, t) {
+	case option.Some as h:
+		h.Value
+	case option.None:
+		return option.None
+	}
+	let key = closerCellKey + pb.tab.Types[t].Key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return option.Some{Value: closerCall{pkg: -1, fn: -1, op: "", cell: option.Some{Value: i.Value}}}
+	case option.None:
+	}
+	let (at, fname, fi, isMut) = try ergoMethodOf(pb, hd, "Close")
+	let (ps, result, failset) = try signatureOf(pb, at, fi, []int{})
+	if ps.Len() != 1 || result != mir.TUnit || failset.Len() > 0 {
+		return refuse("control: \(pb.paths[at]).\(fname) is no Close: it takes an argument, gives a result or fails")
+	}
+	let mut af = try newFb(pb, hd.at, 0, []int{}, 1)
+	let h = newLocal(&af, t)
+	af.result = mir.TUnit
+	let st = newLocal(&af, pb.tab.Types[t].Elem)
+	emit(&af, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{h}, S: "ergo_ref_get"})
+	let caps = try externRowCapArgs(pb, &af, at, fi, false)
+	let r = try funcRef(pb, at, fi, []int{})
+	emit(&af, mir.Ins{..ins(mir.OCall, newLocal(&af, mir.TUnit), r, -1, -1), Xs: []int{st}.Concat(caps)})
+	if isMut {
+		emit(&af, mir.Ins{..ins(mir.OExt, unitLocal(&af), -1, -1, -1), Xs: []int{h, st}, S: "ergo_ref_set"})
+	}
+	emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+	let i = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 1, af.locals, mir.TUnit, []int{}, af.code, af.labels), MutArgs: []bool{false}, Pos: af.pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, i)
+	option.Some{Value: closerCall{pkg: -1, fn: -1, op: "", cell: option.Some{Value: i}}}
+}
+
+let closerCellKey = "nb2.closeCell["
+
+// closerCellStd is an extern type of an Ergo row that includes Closer
+// (Thing, whose body counts its closes in log: 1 for the first, 100 for a
+// later one) and one that declares a Close and does not (Bare).
+let closerCellStd = "import sync\n\nextern go example.com/ext.Thing type Thing {\n\truntimeOnly(),\n\t..Closer,\n\tPeek() int,\n}\n\nextern go example.com/ext.Bare type Bare {\n\truntimeOnly(),\n\tClose(),\n\tPeek() int,\n}\n\nextern go example.com/ext.NewThing func NewThing(log sync.Ref[int]) Thing\n\nextern go example.com/ext.NewBare func NewBare(log sync.Ref[int]) Bare\n\ntype thing { log sync.Ref[int], open bool }\n\ntype bare { log sync.Ref[int], open bool }\n\nfunc newThing(log sync.Ref[int]) thing { thing{log: log, open: true} }\n\nfunc newBare(log sync.Ref[int]) bare { bare{log: log, open: true} }\n\nfunc peek(t thing) int { if t.open { 1 } else { 0 } }\n\nfunc peek(b bare) int { if b.open { 1 } else { 0 } }\n\nfunc close(b mut bare) {\n\tb.log.Update(func(v int) int { v + 1 })\n\tb.open = false\n}\n\nfunc close(t mut thing) {\n\tlet n = if t.open { 1 } else { 100 }\n\tt.log.Update(func(v int) int { v + n })\n\tt.open = false\n}\n"
+
+let closerCellRows = "example.com/ext.Thing\text\tthing\nexample.com/ext.Bare\text\tbare\nexample.com/ext.NewThing\text\tnewThing\nexample.com/ext.NewBare\text\tnewBare\n"
+
+// closerCellUses is each way a frame leaves a Thing (or, last, a Bare),
+// its name first: use's declarations, with the frame run(log, n).
+let closerCellUses = [][]string{
+	[]string{"falls through", "func run(log sync.Ref[int], n int) int {\n\tlet t = ext.NewThing(log)\n\tn + t.Peek()\n}\n"},
+	[]string{"returns", "func run(log sync.Ref[int], n int) int {\n\tlet t = ext.NewThing(log)\n\tif n < 5 {\n\t\treturn t.Peek()\n\t}\n\tt.Peek() + 1\n}\n"},
+	[]string{"lends", "func look(t ext.Thing) int { t.Peek() }\n\nfunc run(log sync.Ref[int], n int) int {\n\tlet t = ext.NewThing(log)\n\tlook(t) + look(t)\n}\n"},
+	[]string{"closes by hand", "func run(log sync.Ref[int], n int) int {\n\tlet t = ext.NewThing(log)\n\tlet k = t.Peek()\n\tt.Close()\n\tk\n}\n"},
+	[]string{"moves to a parameter", "func sink(t own ext.Thing) int { t.Peek() }\n\nfunc run(log sync.Ref[int], n int) int {\n\tlet t = ext.NewThing(log)\n\tsink(t)\n}\n"},
+	[]string{"moves to a record", "type box { t ext.Thing } implements Closer\n\nfunc Close(b box) {}\n\nfunc run(log sync.Ref[int], n int) int {\n\tlet t = ext.NewThing(log)\n\tlet b = box{t: t}\n\tlet _ = b.t\n\tn\n}\n"},
+	[]string{"returns it", "func give(log sync.Ref[int]) ext.Thing {\n\tlet t = ext.NewThing(log)\n\tt\n}\n\nfunc run(log sync.Ref[int], n int) int {\n\tlet t = give(log)\n\tt.Peek()\n}\n"},
+	[]string{"is no Closer", "func run(log sync.Ref[int], n int) int {\n\tlet t = ext.NewBare(log)\n\tt.Peek()\n}\n"},
+}
+
+// closerCellProg lowers use over closerCellStd: its program, or why none.
+func closerCellProg(use string) (mir.Program, string) {
+	let none = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{}, Strs: []string{}, Entry: -1, Globals: []int{}, Inits: []int{}}
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/sync", "/std/ext", "/m"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return (none, "mkdir") }
+	}
+	let src = "import ext\nimport sync\n\n" + use + "\nfunc Main(argc int) int {\n\tlet log = sync.NewRef[int](0)\n\tlet _ = run(log, argc)\n\tlog.Get()\n}\n"
+	let paths = []string{"/std/prelude.ergo", "/std/builtin.ergo", "/std/sync/sync.ergo", "/std/ext/ext.ergo", "/m/ergo.mod", "/m/p.ergo"}
+	let texts = []string{controlFrameStd[0], controlFrameStd[1], controlFrameStd[2], closerCellStd, "module m\n", src}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return (none, "write") }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (none, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (none, "check") }
+		if !r.Checked {
+			return (none, "diag: " + r.Diagnostics[0].Message)
+		}
+		let rows = Rows(controlFrameRows + closerCellRows) catch { case Refused as rf: return (none, "rows: " + rf.Why) }
+		let prog = Program(p, "m", "Main", rows) catch { case Refused as rf: return (none, "refused: " + rf.Why) }
+		(prog, "")
+	}
+}
+
+// closerCellSteps is the extern steps and calls of prog's closerCell
+// function in order: get, call, set for a body closed in place.
+func closerCellSteps(prog mir.Program) string {
+	let mut steps = ""
+	for f in prog.Funcs {
+		if strings.HasPrefix(f.Name, closerCellKey) {
+			for x in f.Code {
+				if x.Op == mir.OExt {
+					steps = steps + " " + x.S
+				}
+				if x.Op == mir.OCall {
+					steps = steps + " call"
+				}
+			}
+		}
+	}
+	steps
+}
+
+// AnExternResourceOfAnErgoBodyIsClosedOnceByItsOwner: a value of an extern
+// type that includes Closer and whose native body is an Ergo record (std/
+// net's Listener and Conn) is closed exactly once: by the frame that binds
+// it, on its end and a return, when the frame only reads and lends it; by
+// hand, or by the frame, record or caller it moved to, otherwise, never by
+// its giver too. The frame's release is on the exit stack, so a defect or
+// a stop runs it, and it stores the closed body back into the handle's
+// cell. An extern type that does not include Closer is never closed.
+//
+// Kills 'fromcheck-extern-body-closer-never-closed', 'fromcheck-extern-
+// body-moved-closed-by-its-giver', 'fromcheck-extern-body-without-closer-
+// closed', 'fromcheck-extern-body-operation-moves-it' and 'fromcheck-
+// extern-body-close-not-stored'.
+law AnExternResourceOfAnErgoBodyIsClosedOnceByItsOwner(way uint8) {
+	let u = closerCellUses[int(way)%closerCellUses.Len()]
+	let (prog, why) = closerCellProg(u[1])
+	assert why == ""
+	let mut m = interp.New(prog, 1000000)
+	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+	assert res.Msg == ""
+	let bare = u[0] == "is no Closer"
+	assert u[0]+": \(res.V.N)" == u[0]+(if bare { ": 0" } else { ": 1" })
+	let mut marks = ""
+	for f in prog.Funcs {
+		if f.Name == "m.run" {
+			marks = controlExitMarks(f)
+		}
+	}
+	if u[0] == "falls through" || u[0] == "returns" || u[0] == "lends" {
+		assert strings.HasPrefix(marks, "eol")
+		assert closerCellSteps(prog) == " ergo_ref_get call ergo_ref_set"
+	}
+	true
 }
 
 // blockLetName is the name node a statement binds with a one-name let,
@@ -1298,7 +1483,8 @@ func readOnlyUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refus
 // its receiver borrows it, and the owner still releases it): the
 // callee's receiver is not taken (no own, no takes clause, no Close of
 // the R1 shape; expr.Fn Takes and Close), or, for an operation of an
-// operation type's value, the operation is not own (Close is). A use in
+// operation type's value or of an extern type's with an Ergo body
+// (closerErgoHandle), the operation is not own (Close is). A use in
 // a function literal or a call's trailing block is no lend here: stage 0
 // moves a capture into a literal that escapes (lend.go literalCaptures),
 // which this walk cannot tell from one that does not.
@@ -1329,12 +1515,21 @@ func controlLendCall(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], c dense.ID[s
 		}
 		child = p
 	}
+	let rt = try optType(pb, fb, x)
+	let cell = if rt < 0 { option.None } else { try closerErgoHandle(pb, rt) }
+	if cell != option.None && name == "Close" {
+		return false
+	}
 	let ix = dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, c))
 	if ix > 0 {
 		let f = (try typedOf(pb, fb)).T.Calls[ix-1].Callee
 		return !f.Close && !(f.Takes.Len() > 0 && f.Takes[0])
 	}
-	let rt = try optType(pb, fb, x)
+	match cell {
+	case option.Some as h:
+		return !(try controlOpOwn(pb, capRef{key: h.Value.target, at: h.Value.at, name: h.Value.name, args: []int{}}, name))
+	case option.None:
+	}
 	if rt < 0 || pb.tab.Types[rt].Kind != mir.KCap || name == "Close" {
 		return false
 	}
@@ -2264,17 +2459,7 @@ func controlHandleCloser(pb mut Pb, t int) string fails Refused {
 	if hd.ergoAt >= 0 {
 		return ""
 	}
-	let d = try typedAt(pb, hd.at)
-	let names = types.Names{Params: []string{}, Foreign: d.K.Foreign, Pkg: "", Deps: d.K.Ifaces}
-	let mut closes = false
-	for r in d.K.Roles {
-		if r.Name == hd.name {
-			for inc in r.Includes {
-				let n = types.Text(d.S, names, inc)
-				closes = closes || n == "Closer" || strings.HasSuffix(n, ".Closer")
-			}
-		}
-	}
+	let closes = try closerIncludes(pb, hd)
 	if !closes {
 		return ""
 	}
@@ -2554,6 +2739,13 @@ func closerExit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
 // closeAction is a func() closure over the local l and the capabilities
 // c's Close needs that calls that Close: an exit action (closerExit).
 func closeAction(pb mut Pb, fb mut Fb, c closerCall, l int) int fails Refused {
+	match c.cell {
+	case option.Some as f:
+		let a = newLocal(fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
+		emit(fb, mir.Ins{..ins(mir.OClosure, a, f.Value, -1, -1), Xs: []int{l}})
+		return a
+	case option.None:
+	}
 	if c.op != "" {
 		return try controlIfaceCloseAction(pb, fb, c, l)
 	}
@@ -2626,6 +2818,12 @@ func controlIfaceCloseAction(pb mut Pb, fb mut Fb, c closerCall, l int) int fail
 
 // callClose emits c's Close of the local l; its needs are the caller's (R5).
 func callClose(pb mut Pb, fb mut Fb, c closerCall, l int) fails Refused {
+	match c.cell {
+	case option.Some as f:
+		emit(fb, mir.Ins{..ins(mir.OCall, newLocal(fb, mir.TUnit), f.Value, -1, -1), Xs: []int{l}})
+		return
+	case option.None:
+	}
 	if c.op != "" {
 		// An operation type's value: its own Close, by an interface call.
 		try callOp(pb, pb.tab.Types[fb.locals[l]].Key+"\t"+c.op)
