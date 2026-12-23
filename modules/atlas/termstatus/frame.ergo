@@ -1,0 +1,601 @@
+// The dock as a terminal frame: a count line, one row for each unit that works or waits, and "+N more" past six rows. The dock is a machine (Dock) from what the daemon recorded to a view, the view is drawn at the terminal's size, and DrawDock redraws it when something new came. Sources of the rules: docs/specs/atlas/mods-handoff/ui-tui.md §1 for what a row is, docs/specs/atlas/ui.md §1.5 and §1.6 for its form.
+
+import cmp
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/unitrun
+import io
+import machines
+import slices
+import strings
+import sync
+import term
+import text
+
+// FrameSignal is one thing that changes the dock: a unit's run moved to a stage at a time (Unit and Model are "" where the record does not say; the first move makes the row, UnitDone and UnitLanded end it), it asked a question or had one closed, the owner held all work or let it go, and the reader opened or closed the compact dock's rows.
+type FrameSignal = FrameMoved{ID string, Unit string, Stage UnitStage, Model string, Update string, AtMs int64} | FrameAsks{ID string, Question string, Prompt string} | FrameAnswered{ID string, Question string} | FrameHeld{Who string, Why string} | FrameReleased{} | FrameOpens{} | FrameCloses{}
+
+// FrameQuestion is an open question of a unit.
+type FrameQuestion { ID string, Prompt string }
+
+// FrameUnit is a unit the dock counts: its run, its name, its stage, the model that last worked it, what it did last, when its run began, and its open questions, oldest first.
+type FrameUnit {
+	ID        string,
+	Unit      string,
+	Stage     UnitStage,
+	Model     string,
+	Update    string,
+	SinceMs   int64,
+	Questions []FrameQuestion,
+}
+
+// FrameDock is the dock's state: the units it counts in the order their runs began, the owner's hold as a line ("" for none), and whether the compact dock's rows are open.
+type FrameDock {
+	Units  []FrameUnit,
+	Hold   string,
+	Opened bool,
+}
+
+func frameFirst() FrameDock { FrameDock{Units: []FrameUnit{}, Hold: "", Opened: false} }
+
+func frameEnds(s UnitStage) bool {
+	match s {
+	case UnitDone, UnitLanded:
+		true
+	case UnitPlanning, UnitImplementing, UnitVerifying:
+		false
+	}
+}
+
+func frameOr(said string, before string) string { if said == "" { before } else { said } }
+
+func frameMove(d FrameDock, m FrameMoved) FrameDock {
+	let mut units = []FrameUnit{}
+	let mut found = false
+	for _, u in d.Units {
+		if u.ID != m.ID {
+			units = units.Append(u)
+			continue
+		}
+		found = true
+		if !frameEnds(m.Stage) {
+			units = units.Append(FrameUnit{..u, Unit: frameOr(m.Unit, u.Unit), Stage: m.Stage, Model: frameOr(m.Model, u.Model), Update: m.Update})
+		}
+	}
+	if !found && !frameEnds(m.Stage) {
+		units = units.Append(FrameUnit{ID: m.ID, Unit: frameOr(m.Unit, strings.TrimPrefix(m.ID, "unit-")), Stage: m.Stage, Model: m.Model, Update: m.Update, SinceMs: m.AtMs, Questions: []FrameQuestion{}})
+	}
+	FrameDock{..d, Units: units, Opened: d.Opened && units.Len() > 0}
+}
+
+func frameQuestions(d FrameDock, id string, change func(qs []FrameQuestion) []FrameQuestion) FrameDock {
+	let mut units = []FrameUnit{}
+	for _, u in d.Units {
+		units = units.Append(if u.ID == id { FrameUnit{..u, Questions: change(u.Questions)} } else { u })
+	}
+	FrameDock{..d, Units: units}
+}
+
+func frameWithout(qs []FrameQuestion, id string) []FrameQuestion {
+	let mut kept = []FrameQuestion{}
+	for _, q in qs {
+		if q.ID != id {
+			kept = kept.Append(q)
+		}
+	}
+	kept
+}
+
+func frameAsk(qs []FrameQuestion, q FrameQuestion) []FrameQuestion {
+	for _, open in qs {
+		if open.ID == q.ID {
+			return qs
+		}
+	}
+	qs.Append(q)
+}
+
+// FrameStep is the dock after s.
+func FrameStep(d FrameDock, s FrameSignal) machines.Decision[FrameDock, string] {
+	let next = match s {
+	case FrameMoved as m:
+		d.frameMove(m)
+	case FrameAsks as q:
+		d.frameQuestions(q.ID, func(qs []FrameQuestion) []FrameQuestion { frameAsk(qs, FrameQuestion{ID: q.Question, Prompt: q.Prompt}) })
+	case FrameAnswered as q:
+		d.frameQuestions(q.ID, func(qs []FrameQuestion) []FrameQuestion { frameWithout(qs, q.Question) })
+	case FrameHeld as h:
+		FrameDock{..d, Hold: "held by \(h.Who): \(h.Why)"}
+	case FrameReleased:
+		FrameDock{..d, Hold: ""}
+	case FrameOpens:
+		FrameDock{..d, Opened: d.Units.Len() > 0}
+	case FrameCloses:
+		FrameDock{..d, Opened: false}
+	}
+	machines.Enter[FrameDock]{Next: next}
+}
+
+// Dock is the dock as a machine: it starts with nothing to show.
+type Dock machine[FrameDock, FrameSignal] {
+	initial: frameFirst(),
+	step:    FrameStep,
+}
+
+// FrameRow is one row of the view: the unit's name, its stage, "waiting" or "held" when it does not work ("" when it does), its model, when its run began and what it does or waits for.
+type FrameRow {
+	Unit    string,
+	Stage   UnitStage,
+	Waits   string,
+	Model   string,
+	SinceMs int64,
+	Update  string,
+}
+
+// FrameView is what the dock shows: how many units count, the rows shown and how many more there are.
+type FrameView {
+	Count int,
+	Rows  []FrameRow,
+	More  int,
+}
+
+// frameCap is the most rows the dock shows (ui.md §1.5, CAP).
+let frameCap = 6
+
+// FrameCompact reports whether a terminal of w's size gets the compact dock (ui.md §1.6, COMPACT_WIDTH and COMPACT_HEIGHT).
+func FrameCompact(w term.Window) bool { w.Cols < 60 || w.Rows < 30 }
+
+func frameRowOf(d FrameDock, u FrameUnit) FrameRow {
+	let row = FrameRow{Unit: u.Unit, Stage: u.Stage, Waits: "", Model: u.Model, SinceMs: u.SinceMs, Update: u.Update}
+	if d.Hold != "" {
+		FrameRow{..row, Waits: "held", Update: d.Hold}
+	} else if u.Questions.Len() > 0 {
+		FrameRow{..row, Waits: "waiting", Update: u.Questions[0].Prompt}
+	} else {
+		row
+	}
+}
+
+// ViewAt is the view of d on a terminal of w's size: every unit counts; the working rows come first, then the waiting and held ones, each group in the order their runs began (ui-tui.md §1); at most six show, fewer when the terminal is too low for the count line, them and the more-line; the compact dock shows its count line alone until it is opened (ui.md §1.6).
+func ViewAt(d FrameDock, w term.Window) FrameView {
+	if FrameCompact(w) && !d.Opened {
+		return FrameView{Count: d.Units.Len(), Rows: []FrameRow{}, More: 0}
+	}
+	let mut working = []FrameRow{}
+	let mut waiting = []FrameRow{}
+	for _, u in d.Units {
+		let row = d.frameRowOf(u)
+		if row.Waits == "" {
+			working = working.Append(row)
+		} else {
+			waiting = waiting.Append(row)
+		}
+	}
+	let all = slices.Concat(working, waiting)
+	let room = cmp.Max(0, w.Rows-2)
+	let shown = cmp.Min(all.Len(), cmp.Min(frameCap, room))
+	FrameView{Count: d.Units.Len(), Rows: all[0:shown], More: all.Len() - shown}
+}
+
+// frameModel is a model's short name and its version: "claude-opus-5-6" is "opus" and "5.6".
+func frameModel(model string) (string, string) {
+	let mut names = []string{}
+	let mut version = []string{}
+	for _, part in strings.Split(strings.TrimPrefix(model, "claude-"), "-") {
+		if part != "" && part[0] >= '0' && part[0] <= '9' {
+			version = version.Append(part)
+		} else if part != "" {
+			names = names.Append(part)
+		}
+	}
+	(strings.Join(names, "-"), strings.Join(version, "."))
+}
+
+// FrameAge is how long ago sinceMs was at nowMs, in its largest whole unit.
+func FrameAge(sinceMs int64, nowMs int64) string {
+	let s = if nowMs > sinceMs { (nowMs - sinceMs) / int64(1000) } else { int64(0) }
+	if s < int64(60) {
+		"\(s)s"
+	} else if s < int64(3600) {
+		"\(s / int64(60))m"
+	} else if s < int64(86400) {
+		"\(s / int64(3600))h"
+	} else {
+		"\(s / int64(86400))d"
+	}
+}
+
+// frameClean is recorded text as one line with no control character, so a unit's words never move the cursor.
+func frameClean(s string) string { strings.TrimSpace(Line(s, MaxMsg())) }
+
+func frameJoin(parts []string) string {
+	let mut said = []string{}
+	for _, p in parts {
+		if p != "" {
+			said = said.Append(p)
+		}
+	}
+	strings.Join(said, "  ")
+}
+
+// frameRowLine is row in at most cols cells, its name padded to named cells: it drops its age, then the model's version, then its update, and only then is cut (ui.md §1.5).
+func frameRowLine(r FrameRow, cols int, named int, nowMs int64) string {
+	let track = FormatUnitTrack(UnitTrackInput{Unit: text.Pad(frameClean(r.Unit), named), Stage: r.Stage, FirstAgentImplementor: false})
+	let head = if r.Waits == "" { track } else { track + " " + r.Waits }
+	let (model, version) = frameModel(frameClean(r.Model))
+	let full = strings.TrimSpace(model + " " + version)
+	let update = frameClean(r.Update)
+	for _, line in []string{frameJoin([]string{head, full, FrameAge(r.SinceMs, nowMs), update}), frameJoin([]string{head, full, update}), frameJoin([]string{head, model, update})} {
+		if text.Cells(line) <= cols {
+			return line
+		}
+	}
+	text.Truncate(frameJoin([]string{head, model}), cols, "…")
+}
+
+// DrawView is v's lines on cols columns at nowMs: none when nothing counts (ui.md §1.5: no row, no blank).
+func DrawView(v FrameView, cols int, nowMs int64) []string {
+	if v.Count == 0 {
+		return []string{}
+	}
+	let mut named = 0
+	for _, r in v.Rows {
+		named = cmp.Max(named, text.Cells(frameClean(r.Unit)))
+	}
+	// One long name must not push every other row's track off the screen.
+	named = cmp.Min(named, cols/4)
+	let mut lines = []string{text.Truncate("◆ \(v.Count) unit\(if v.Count == 1 { "" } else { "s" })", cols, "…")}
+	for _, r in v.Rows {
+		lines = lines.Append(r.frameRowLine(cols, named, nowMs))
+	}
+	if v.More > 0 {
+		lines = lines.Append(text.Truncate("+\(v.More) more", cols, "…"))
+	}
+	lines
+}
+
+func frameTurn(id string, t memory.UnitTurnDone, atMs int64) FrameSignal {
+	FrameMoved{ID: id, Unit: "", Stage: UnitVerifying, Model: frameOr(t.Model, t.Family), Update: "\(t.Role) round \(t.Round) done", AtMs: atMs}
+}
+
+func frameStepped(e memory.EvUnitStepped) FrameSignal {
+	let moved = FrameMoved{ID: e.Run, Unit: "", Stage: UnitImplementing, Model: "", Update: "", AtMs: e.AtMs}
+	match e.Step {
+	case memory.UnitAsked as a:
+		FrameMoved{..moved, Unit: a.Unit, Update: "asked"}
+	case memory.UnitWorkspaceMade:
+		FrameMoved{..moved, Update: "workspace made"}
+	case memory.UnitTurnDone as t:
+		frameTurn(e.Run, t, e.AtMs)
+	case memory.UnitCheckExited as c:
+		if c.Exit == 0 {
+			FrameMoved{..moved, Stage: UnitVerifying, Update: "check \(c.Name) passed"}
+		} else {
+			FrameMoved{..moved, Update: "check \(c.Name) exited \(c.Exit)"}
+		}
+	case memory.UnitHandedBack as h:
+		FrameMoved{..moved, Stage: UnitDone, Update: unitrun.OutcomeLine(h.Outcome)}
+	}
+}
+
+// FrameSignalsOf is what the ledger's events say to the dock, in order. A unit implements until its implementor's turn is recorded, is then verified (its checks and its verifier), and goes back to its implementor when a check fails; a hand-back ends it.
+func FrameSignalsOf(events []memory.StoredEvent) []FrameSignal {
+	let mut out = []FrameSignal{}
+	for _, e in events {
+		match e.Event {
+		case memory.EvUnitStepped as s:
+			out = out.Append(frameStepped(s))
+		case memory.EvQuestionSaved as q:
+			let id = string(q.Question.ThreadID)
+			let question = string(q.Question.ID)
+			out = out.Append(if q.Question.Status == memory.QuestionOpen { FrameAsks{ID: id, Question: question, Prompt: q.Question.Prompt} } else { FrameAnswered{ID: id, Question: question} })
+		case memory.EvHoldSet as h:
+			out = out.Append(FrameHeld{Who: h.Hold.Who, Why: h.Hold.Why})
+		case memory.EvHoldReleased:
+			out = out.Append(FrameReleased)
+		case _:
+		}
+	}
+	out
+}
+
+// DockInput is what comes next to a drawn dock: the signals recorded up to Seq, a read that failed, or a key of the terminal (its new size included).
+type DockInput = DockNews{Seq int, Signals []FrameSignal} | DockUnread{Reason string} | DockPressed{Key term.Key}
+
+// DockSource is where a drawn dock learns what comes next: what was recorded after seq, or a key while it waits. How it waits is its own.
+//
+// law-exempt: Next waits on a daemon and a terminal; TheDrawnDockIsTheModelsViewAtEveryWidth drives DrawDock through a scripted source, and the case tui-dock drives the ledger's.
+type DockSource {
+	// Next waits for what comes after seq.
+	Next(seq int) DockInput,
+}
+
+let frameEnter = "\x1b[?1049h\x1b[?25l"
+let frameLeave = "\x1b[?25h\x1b[?1049l"
+// FrameStart and FrameEnd are what a drawn frame is between: a synchronized update, so a terminal never shows half of one, that clears the screen first.
+let FrameStart = "\x1b[?2026h\x1b[H\x1b[2J"
+let FrameEnd = "\x1b[?2026l"
+
+func framePrint(d FrameDock, w term.Window, nowMs int64) needs io.Stdout {
+	io.Stdout.Print(FrameStart + strings.Join(d.ViewAt(w).DrawView(w.Cols, nowMs), "\r\n") + FrameEnd)
+}
+
+// frameAfter is d after signals.
+func frameAfter(d FrameDock, signals []FrameSignal) FrameDock {
+	let mut now = d
+	for _, s in signals {
+		now = machines.Next(now, now.FrameStep(s))
+	}
+	now
+}
+
+// DrawDock draws the dock on the terminal until Ctrl-C or the end of its input, and gives the terminal back. It redraws when the source has news, when the window changes size and when Down opens or Escape closes the rows, and for nothing else: a failed read keeps the frame that is shown (ui.md §1.5 and §1.10).
+func DrawDock(nowMs func() int64) fails term.NotTerminal needs DockSource | io.Stdout | term.Terminal {
+	try term.Raw() {
+		io.Stdout.Print(frameEnter)
+		try frameRun(nowMs)
+		io.Stdout.Print(frameLeave)
+	}
+}
+
+func frameRun(nowMs func() int64) fails term.NotTerminal needs DockSource | io.Stdout | term.Terminal {
+	let mut size = try term.Terminal.Size()
+	let mut dock = machines.Initial(Dock)
+	let mut seq = 0
+	for {
+		let mut signals = []FrameSignal{}
+		let mut resized = false
+		match DockSource.Next(seq) {
+		case DockNews as n:
+			seq = n.Seq
+			signals = n.Signals
+		case DockUnread:
+		case DockPressed as p:
+			match p.Key {
+			case term.Down:
+				signals = []FrameSignal{FrameOpens}
+			case term.Escape:
+				signals = []FrameSignal{FrameCloses}
+			case term.Resized as r:
+				size = r.Window
+				resized = true
+			case term.Interrupt, term.EndOfInput:
+				return
+			case _:
+			}
+		}
+		if signals.Len() > 0 || resized {
+			dock = dock.frameAfter(signals)
+			dock.framePrint(size, nowMs())
+		}
+	}
+}
+
+// frameLawSource plays inputs, then the end of the terminal's input; Asked says whether every read asked for what comes after the last news.
+type frameLawSource { inputs []DockInput, at sync.Ref[int], seq sync.Ref[int], asked sync.Ref[bool] } implements DockSource
+
+func Next(s frameLawSource, seq int) DockInput {
+	if seq != s.seq.Get() {
+		s.asked.Set(false)
+	}
+	let i = s.at.Get()
+	s.at.Set(i + 1)
+	if i >= s.inputs.Len() {
+		return DockPressed{Key: term.EndOfInput}
+	}
+	match s.inputs[i] {
+	case DockNews as n:
+		s.seq.Set(n.Seq)
+	case DockUnread, DockPressed:
+	}
+	s.inputs[i]
+}
+
+let frameLawNow = 59
+
+func frameLawMinute(m int) int64 { int64(m) * int64(60000) }
+
+// frameLawName is unit k's name: some are wide, one is wider than 80 columns.
+func frameLawName(k int) string {
+	if k == 4 {
+		"日本語の長い名前"
+	} else if k == 7 {
+		strings.Repeat("日", 45)
+	} else {
+		"u\(k)"
+	}
+}
+
+// frameLawUnit is a unit as a reader of the whole record knows it, without the dock.
+type frameLawUnit { Name string, From int, Minute int, Stage UnitStage, What string, Waits string }
+
+// frameLawUnits reads log once for each unit: it counts from its first move after its last end; it waits while a question asked since then is open, or while the owner holds.
+func frameLawUnits(log []FrameSignal, minutes []int) []frameLawUnit {
+	let mut hold = ""
+	for _, s in log {
+		match s {
+		case FrameHeld as h:
+			hold = "held by \(h.Who): \(h.Why)"
+		case FrameReleased:
+			hold = ""
+		case _:
+		}
+	}
+	let mut found = []frameLawUnit{}
+	for k in 0..9 {
+		let id = "unit-\(k)"
+		let mut u = frameLawUnit{Name: frameLawName(k), From: -1, Minute: 0, Stage: UnitPlanning, What: "", Waits: ""}
+		let mut open = []string{}
+		for i, s in log {
+			match s {
+			case FrameMoved as m:
+				if m.ID == id && (m.Stage == UnitDone || m.Stage == UnitLanded) {
+					u.From = -1
+					open = []string{}
+				} else if m.ID == id {
+					if u.From < 0 {
+						u.From = i
+						u.Minute = minutes[i]
+					}
+					u.Stage = m.Stage
+					u.What = m.Update
+				}
+			case FrameAsks as q:
+				if q.ID == id && u.From >= 0 && !slices.Contains(open, q.Prompt) {
+					open = open.Append(q.Prompt)
+				}
+			case FrameAnswered as q:
+				if q.ID == id {
+					open = slices.Filter(open, func(p string) bool { p != "may \(q.Question)?" })
+				}
+			case _:
+			}
+		}
+		if hold != "" {
+			u.Waits = "held"
+			u.What = hold
+		} else if open.Len() > 0 {
+			u.Waits = "waiting"
+			u.What = open[0]
+		}
+		if u.From >= 0 {
+			found = found.Append(u)
+		}
+	}
+	let mut began = []frameLawUnit{}
+	for i in 0..log.Len() {
+		began = slices.Concat(began, slices.Filter(found, func(u frameLawUnit) bool { u.From == i }))
+	}
+	slices.Concat(slices.Filter(began, func(u frameLawUnit) bool { u.Waits == "" }), slices.Filter(began, func(u frameLawUnit) bool { u.Waits != "" }))
+}
+
+func frameLawTrack(u frameLawUnit) string {
+	let marks = if u.Stage == UnitPlanning { "◆──○──○ plan" } else if u.Stage == UnitImplementing { "●──◆──○ implement" } else { "●──●──◆ verify" }
+	if u.Waits == "" { marks } else { marks + " " + u.Waits }
+}
+
+// frameLawRow holds one drawn row to ui.md §1.5: it fits, it says the unit and its stage, and it lost its age, its model's version and its update in that order, each only when the row with it would not fit; only a row without all three is cut, at a whole glyph.
+func frameLawRow(line string, u frameLawUnit, cols int) bool {
+	let wide = text.Cells(line)
+	let age = "\(frameLawNow - u.Minute)m"
+	let hasAge = strings.Contains(line, "opus 5.6  \(age)  ")
+	let hasVersion = strings.Contains(line, "  opus 5.6  ")
+	let hasUpdate = strings.HasSuffix(line, "  "+u.What)
+	if strings.HasSuffix(line, "…") {
+		let body = strings.TrimSuffix(line, "…")
+		return wide <= cols && wide >= cols-1 && !hasAge && !hasVersion && !hasUpdate && (strings.HasPrefix(body, u.Name) || strings.HasPrefix(u.Name, body))
+	}
+	let said = wide <= cols && strings.HasPrefix(line, u.Name) && strings.Contains(line, " "+frameLawTrack(u)+"  opus")
+	let kept = if hasAge {
+		hasVersion && hasUpdate
+	} else if hasVersion {
+		hasUpdate && wide+2+age.Len() > cols
+	} else if hasUpdate {
+		wide+4 > cols
+	} else {
+		wide+2+text.Cells(u.What) > cols
+	}
+	said && kept
+}
+
+// frameLawHolds holds one drawn frame to the record.
+func frameLawHolds(frame string, units []frameLawUnit, opened bool, w term.Window) bool {
+	let body = strings.TrimSuffix(strings.TrimPrefix(frame, FrameStart), FrameEnd)
+	if units.Len() == 0 {
+		return frame == FrameStart+FrameEnd
+	}
+	let lines = strings.Split(body, "\r\n")
+	if lines[0] != (if units.Len() == 1 { "◆ 1 unit" } else { "◆ \(units.Len()) units" }) {
+		return false
+	}
+	if (w.Cols < 60 || w.Rows < 30) && !opened {
+		return lines.Len() == 1
+	}
+	let shown = if units.Len() > 6 { 6 } else { units.Len() }
+	if lines.Len() != 1+shown+(if units.Len() > 6 { 1 } else { 0 }) || (units.Len() > 6 && lines[7] != "+\(units.Len() - 6) more") {
+		return false
+	}
+	for i in 0..shown {
+		if !frameLawRow(lines[i+1], units[i], w.Cols) {
+			return false
+		}
+	}
+	true
+}
+
+func frameLawSignal(n int, at int) FrameSignal {
+	let k = n / 16 % 9
+	let id = "unit-\(k)"
+	let more = n / 144
+	match n % 16 {
+	case 6:
+		FrameMoved{ID: id, Unit: "", Stage: if more%2 == 0 { UnitDone } else { UnitLanded }, Model: "", Update: "ended", AtMs: frameLawMinute(at)}
+	case 7:
+		FrameAsks{ID: id, Question: "q\(more % 2)", Prompt: "may q\(more % 2)?"}
+	case 8:
+		FrameAnswered{ID: id, Question: "q\(more % 2)"}
+	case 9:
+		FrameHeld{Who: "owner", Why: "look"}
+	case 10:
+		FrameReleased
+	case _:
+		FrameMoved{ID: id, Unit: frameLawName(k), Stage: if more%3 == 0 { UnitPlanning } else if more%3 == 1 { UnitImplementing } else { UnitVerifying }, Model: "claude-opus-5-6", Update: "doing-\(at)", AtMs: frameLawMinute(at)}
+	}
+}
+
+func frameLawWindow(n int) term.Window {
+	term.Window{Cols: []int{40, 80, 120}[n%3], Rows: if n/3%2 == 0 { 29 } else { 30 }}
+}
+
+// TheDrawnDockIsTheModelsViewAtEveryWidth: over any sequence of signals, keys, sizes (40, 80 and 120 columns, 29 and 30 rows), failed reads and reads with nothing new, DrawDock writes one frame for each change and none for the rest, and each frame is what a reader of the whole record expects: a unit counts and has a row exactly while its run is not ended, working rows first, then waiting and held ones, each in the order their runs began; at most six rows and the right "+N more"; the count line alone in the compact dock at rest; nothing at all when nothing counts; and every row fits (frameLawRow). The terminal is given back.
+law TheDrawnDockIsTheModelsViewAtEveryWidth(seed int) {
+	let mut x = (seed%1000003 + 1000003) % 1000003
+	let mut w = frameLawWindow(x)
+	let screen = term.NewScript([]term.Key{}, w)
+	let mut inputs = []DockInput{}
+	let mut log = []FrameSignal{}
+	let mut minutes = []int{}
+	let mut opened = false
+	let mut want = [](([]frameLawUnit, bool, term.Window)){}
+	for i in 0..40 {
+		x = (x*7919 + 12345) % 1000003
+		let kind = x % 16
+		let mut drawn = true
+		if kind == 11 || kind == 12 {
+			opened = kind == 11
+			inputs = inputs.Append(DockPressed{Key: if kind == 11 { term.Down } else { term.Escape }})
+		} else if kind == 13 {
+			w = frameLawWindow(x / 16)
+			inputs = inputs.Append(DockPressed{Key: term.Resized{Window: w}})
+		} else if kind == 14 {
+			drawn = false
+			inputs = inputs.Append(DockUnread{Reason: "busy"})
+		} else if kind == 15 {
+			drawn = false
+			inputs = inputs.Append(DockNews{Seq: i + 1, Signals: []FrameSignal{}})
+		} else {
+			let s = frameLawSignal(x, i)
+			log = log.Append(s)
+			minutes = minutes.Append(i)
+			inputs = inputs.Append(DockNews{Seq: i + 1, Signals: []FrameSignal{s}})
+		}
+		let units = frameLawUnits(log, minutes)
+		opened = opened && units.Len() > 0
+		if drawn {
+			want = want.Append((units, opened, w))
+		}
+	}
+	let source = frameLawSource{inputs: inputs, at: sync.NewRef(0), seq: sync.NewRef(0), asked: sync.NewRef(true)}
+	with context { DockSource: source, io.Stdout: screen, term.Terminal: screen } {
+		DrawDock(func() int64 { frameLawMinute(frameLawNow) }) catch {
+		case term.NotTerminal:
+			return false
+		}
+	}
+	let writes = screen.Writes()
+	let mut ok = source.asked.Get() && screen.Modes().Len() == 0 && writes.Len() == want.Len()+2 && writes[0] == frameEnter && writes[writes.Len()-1] == frameLeave
+	for i, expected in want {
+		let (units, open, window) = expected
+		ok = ok && frameLawHolds(writes[i+1], units, open, window)
+	}
+	ok
+}
