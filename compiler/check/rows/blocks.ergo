@@ -190,8 +190,14 @@ func blocksCall(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[
 // the callee's error row (blocksCall; call.go blockLit; the README's
 // no-resolver fixture).
 law BlockChargesBindRowParam(callee uint8, body uint8, held uint8, nested bool) {
-	let head = "type Cap { M() int }\ntype Clock { T() int }\nfunc keep[A, R](f func() A needs R) A needs R { f() }\nfunc both[A, E, R](n int, f own func() A fails E needs R) A fails E needs R | Clock {\n\t_ = Clock.T() + n\n\ttry f()\n}\ntype Bad {}\nfunc odd[A, E, R](f func() A fails E | Bad needs R) A fails E | Bad needs R { try f() }\n"
+	// Only the callee called is declared: a case's cost is its source's.
 	let m = int(callee % 3)
+	let keep = "func keep[A, R](f func() A needs R) A needs R { f() }\n"
+	let head = "type Cap { M() int }\ntype Clock { T() int }\n" + if m == 0 || nested { keep } else { "" } + []string{
+		"",
+		"func both[A, E, R](n int, f own func() A fails E needs R) A fails E needs R | Clock {\n\t_ = Clock.T() + n\n\ttry f()\n}\n",
+		"type Bad {}\nfunc odd[A, E, R](f func() A fails E | Bad needs R) A fails E | Bad needs R { try f() }\n",
+	}[m]
 	let op = []string{"keep()", "both(1)", "odd()"}[m]
 	let inner = blocksBodies()[int(body%4)]
 	let src = head + "func G() int\(if m == 2 { " fails Bad" } else { "" })\(blocksHolds()[int(held%4)]) { \(op) { \(if nested { "keep() { \(inner) }" } else { inner }) } }\n"
