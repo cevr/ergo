@@ -1,0 +1,11 @@
+./check/facts
+./cmd/gendump
+./cmd/tn1record
+./downstream
+./gen
+./nativeabi
+./nb2/backend
+./nb2/cmd/nb2traffic
+./objfmt/amd64model
+./tsffi/emit
+./tsproj
