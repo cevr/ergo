@@ -125,6 +125,7 @@ func actorCell(m mut Machine, h V, name string) int fails Defect {
 		try actorExitDied(m, c, t)
 	}
 	try actorWorkDied(m, actorWorkEntryTasks(m, c))
+	try actorWorkDied(m, actorGet(m, c, actorWorkKFeeds).Xs)
 	c
 }
 

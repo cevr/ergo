@@ -149,7 +149,6 @@ func actorWorkWaitOn(m mut Machine, c int, phase int, name string, args []V, tic
 		if actorWorkStop(m, actorGet(m, c, actorWorkKFeeds).Xs) {
 			return parked(-1)
 		}
-		try actorWorkDied(m, actorGet(m, c, actorWorkKFeeds).Xs)
 		actorPut(m, c, actorWorkKFeeds, unit())
 		return valueOf(unit())
 	}
@@ -362,20 +361,30 @@ law ActorWorkLeaveStopsTheWork() {
 
 // actorWorkDefectProg builds Main: an actor cell whose open entry's work
 // is a task that ends by a defect; Main leaves the entry
-// (ergo_actor_clo_quit) and gives 1.
-func actorWorkDefectProg() mir.Program {
+// (ergo_actor_clo_quit) and gives 1. With source the task is a source of
+// the actor instead, and Main waits on the actor's state.
+func actorWorkDefectProg(source bool) mir.Program {
 	let p = actorWorkLeaveProg()
+	let mut code = p.Funcs[0].Code
+	if source {
+		code[7] = tasksExt("ergo_actor_m_feed_bind", -1, []int{3, 6})
+		code[8] = tasksExt("ergo_actor_m_state", 7, []int{3})
+	}
+	let main = mir.Func{..p.Funcs[0], Code: code}
 	let bad = mir.NewFunc("bad", 1, p.Funcs[1].Locals, mir.TInt, []int{}, []mir.Ins{tasksIns(mir.ODefect, -1, 0, -1, -1, 0, []int{})}, 0)
-	mir.Program{..p, Funcs: []mir.Func{p.Funcs[0], bad}, Strs: []string{"panic: drawn"}}
+	mir.Program{..p, Funcs: []mir.Func{main, bad}, Strs: []string{"panic: drawn"}}
 }
 
 // ActorWorkDefectIsNotDropped: an entry whose work ended by a defect ends
 // the run refused by name, with the defect's reason, at the leave: the Go
 // route ends the actor Defected (runtime/v1 startWork pushes a workDefect,
 // never dropped, rule 10), so an actor that goes on is a wrong answer.
-// Kills interp-actor-work-drops-the-works-defect.
-law ActorWorkDefectIsNotDropped() {
-	let mut m = New(actorWorkDefectProg(), 1000000)
+// So does a source's defect while the actor runs (startFeed, rule 14),
+// which a caller that waits on the actor would else wait on for ever.
+// Kills interp-actor-work-drops-the-works-defect and
+// interp-actor-work-drops-a-running-sources-defect.
+law ActorWorkDefectIsNotDropped(source bool) {
+	let mut m = New(actorWorkDefectProg(source), 1000000)
 	let r = Run(&m, []V{})
 	r.Kind == RDefect && strings.HasPrefix(r.Msg, "actor: the defect of a timer, a work or a source") && strings.Contains(r.Msg, "drawn")
 }
