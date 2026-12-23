@@ -1,0 +1,16 @@
+./atlas/handles
+./atlas/kernel/host
+./atlas/providers/direct
+./atlas/stateimage
+./clientgen/api/apirpc
+./domain
+./fleet/route
+./git/repo
+./git/source/gitrepo
+./image/raster
+./qualify/qualify
+./qualify/qualify/qualifymcp
+./render/api/apicli
+./stm/stmcore
+./tn1/ts
+./work/git
