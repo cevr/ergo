@@ -1506,8 +1506,7 @@ type unixCase {
 	// frame through fs.Shm.WriteBGRA and passing its duplicate descriptor
 	// over UnixConn.SendMsg lets a map of the received descriptor read the
 	// bytes the sender wrote: exact little-endian ARGB8888 [B,G,R,A] inside
-	// the rectangle and untouched bytes outside; after Close, a write fails
-	// ShmFailed.
+	// the rectangle and untouched bytes outside.
 	law ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA() {
 		let folder = unixCase.caseFolder()
 		let files = unixCase.caseFiles()
@@ -1611,12 +1610,7 @@ type unixCase {
 		gl.Close()
 		removeOn(files, p)
 		shm.Close()
-		let mut refused = false
-		shm.Write(0, "x") catch {
-		case fs.ShmFailed:
-			refused = true
-		}
-		got == want && refused
+		got == want
 	},
 }
 

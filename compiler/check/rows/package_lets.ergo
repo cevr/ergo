@@ -13,9 +13,11 @@ import strings
 // with an empty error row and an empty capability row, so a failure
 // nothing handles is S105, one a try lets escape is S101, and a
 // capability no with provides is S102.
-// A let that binds several names from one value is its first name's.
-func packageLetsRows(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []diag.Diag {
+// A let that binds several names from one value is its first name's. With
+// them are the facts of the withs in the initializers.
+func packageLetsRows(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) ([]diag.Diag, []WithFact) {
 	let mut out = []diag.Diag{}
+	let mut withs = []WithFact{}
 	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	for f, p in k.Parsed {
 		if p.Failed {
@@ -35,17 +37,19 @@ func packageLetsRows(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []di
 			match dense.Unpack(vs.Value) {
 			case option.Some{Value: x}:
 				let name = if syntax.Len(vs.Names) > 0 { types.NameText(p, syntax.Item(p.Tree, vs.Names, 0)) } else { "_" }
-				out = out.Concat(packageLetsValue(env, s, k, bodyCap, names, f, x, "the initializer of "+name))
+				let (ds, ws) = packageLetsValue(env, s, k, bodyCap, names, f, x, "the initializer of "+name)
+				out = out.Concat(ds)
+				withs = withs.Concat(ws)
 			case option.None:
 			}
 		}
 	}
-	out
+	(out, withs)
 }
 
 // packageLetsValue walks one initializer x of the file f and reports its
 // sites against the target named owner.
-func packageLetsValue(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32, names types.Names, f int, x dense.ID[syntax.Node], owner string) []diag.Diag {
+func packageLetsValue(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32, names types.Names, f int, x dense.ID[syntax.Node], owner string) ([]diag.Diag, []WithFact) {
 	let p = k.Parsed[f]
 	let mut w = walker{
 		file:       f,
@@ -75,7 +79,7 @@ func packageLetsValue(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32, nam
 	}
 	walk(env, &w, s, k, x)
 	if w.meter.Out {
-		return []diag.Diag{}
+		return ([]diag.Diag{}, []WithFact{})
 	}
 	let mut out = []diag.Diag{}
 	for st in w.sites {
@@ -104,7 +108,7 @@ func packageLetsValue(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32, nam
 		let msg = "\(chargeSubject(st, plain)) requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(target) and no with provides it"
 		out = out.Append(diag.Diag{File: f, Offset: at, Length: length, Code: "S102", Message: msg})
 	}
-	out
+	(out, w.withs)
 }
 
 // PackageLetRowsAreEmpty: a package let's initializer has empty rows, so
