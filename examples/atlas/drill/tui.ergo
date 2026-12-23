@@ -1,0 +1,173 @@
+import exec
+import github.com/cevr/ergo/modules/atlas/termstatus
+import strings
+import sync
+
+func tuiUnits() []string { []string{"greet", "parse-args", "write-docs"} }
+
+// tuiFiles are three units on one repository, each with an implementor that asks the owner whether it may ship and goes on, and a verifier that answers ready, so each hand-back waits on the owner.
+func tuiFiles(r UnitRig) Map[string, string] {
+	let d = r.Dir
+	let mut files = Map[string, string]{
+		"\(d)/repo/src/greet.txt": "hello\n",
+		"\(d)/verify.json":        "{\"rounds\":[[{\"text\":\"ready: the greeting says hello, world\",\"calls\":[]}]]}",
+	}
+	let check = argv([]string{"grep", "-q", "hello, world", "src/greet.txt"})
+	for _, u in tuiUnits() {
+		files["\(d)/\(u)-impl.json"] = "{\"rounds\":[[{\"text\":\"\",\"calls\":[\(askCall("a1", "may \(u) ship?", "yes", "owner")),\(editCall("e1", "hello", "hello, world"))]},{\"text\":\"asked, went on\",\"calls\":[]}]]}"
+		files["\(d)/\(u).json"] = "{\"unit\":\"\(u)\",\"repo\":\"repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make src/greet.txt say hello, world\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"\(u)-impl.json\"},\"checks\":[{\"name\":\"greeting\",\"argv\":\(check)}],\"verifier\":[{\"family\":\"codex\",\"model\":\"\",\"script\":\"verify.json\"}],\"maxRounds\":3,\"spend\":{\"input\":0,\"output\":0}}"
+	}
+	files
+}
+
+// tuiFrame is the lines of the next whole frame on the terminal; none and false when it ended.
+func tuiFrame(tty exec.PTY, buf sync.Ref[string]) ([]string, bool) {
+	for {
+		let b = buf.Get()
+		let from = strings.Index(b, termstatus.FrameStart)
+		if from >= 0 {
+			let rest = b.Slice(from+termstatus.FrameStart.Len(), b.Len())
+			let end = strings.Index(rest, termstatus.FrameEnd)
+			if end >= 0 {
+				buf.Set(rest.Slice(end+termstatus.FrameEnd.Len(), rest.Len()))
+				return (if end == 0 { []string{} } else { strings.Split(rest.Slice(0, end), "\r\n") }, true)
+			}
+		}
+		let chunk = tty.Read() catch {
+		case exec.Failed, exec.Unsupported:
+			""
+		}
+		if chunk == "" {
+			return ([]string{}, false)
+		}
+		buf.Set(b + chunk)
+	}
+}
+
+// tuiShow prints the first frame that satisfies until, under what; the frames before it depend on how the reads fell and are not told.
+func tuiShow(tty exec.PTY, buf sync.Ref[string], what string, until func(lines []string) bool, out func(line string)) fails DrillFailed {
+	for {
+		let (lines, more) = tuiFrame(tty, buf)
+		if !more {
+			return startFailed("tui", "the terminal ended before: \(what)")
+		}
+		if until(lines) {
+			out("\(what):")
+			for _, l in lines {
+				out("  |\(l)")
+			}
+			return
+		}
+	}
+}
+
+func tuiPress(tty exec.PTY, keys string) fails DrillFailed {
+	tty.Write(keys) catch {
+	case exec.Failed as e:
+		return startFailed("tui", e.Reason)
+	case exec.Unsupported:
+		return startFailed("tui", "terminal refused")
+	}
+}
+
+func tuiResize(tty exec.PTY, cols int) fails DrillFailed {
+	tty.Resize(exec.Winsize{Rows: 40, Cols: cols, XPixels: 0, YPixels: 0}) catch {
+	case exec.Failed as e:
+		return startFailed("tui", e.Reason)
+	case exec.Unsupported:
+		return startFailed("tui", "terminal refused")
+	}
+}
+
+func tuiStart(sessions exec.Sessions, r UnitRig) (exec.Running, exec.PTY) fails DrillFailed {
+	let tty = sessions.OpenPTY() catch {
+	case exec.Failed as e:
+		return startFailed("tui", "terminal: \(e.Reason)")
+	case exec.Denied, exec.Unsupported:
+		return startFailed("tui", "terminal refused")
+	}
+	try tuiResize(tty, 80)
+	let running = sessions.StartWithPTY(exec.New(r.Exe, []string{"--store", r.StorePath, "tui"}), tty) catch {
+	case exec.NotFound as e:
+		tty.Close()
+		return startFailed("tui", "not found: \(e.Name)")
+	case exec.Denied as e:
+		tty.Close()
+		return startFailed("tui", "denied: \(e.Name)")
+	case exec.Failed as e:
+		tty.Close()
+		return startFailed("tui", e.Reason)
+	case exec.Unsupported as e:
+		tty.Close()
+		return startFailed("tui", e.Reason)
+	}
+	(running, tty)
+}
+
+// tuiTold reads the daemon's lines until it says that unit u does what want says; it fails when the unit is handed back instead or the daemon ends, for the terminal would then never show what the drill waits for.
+func tuiTold(served exec.Running, u string, want string) fails DrillFailed {
+	for line in served.Lines() {
+		if strings.HasPrefix(line.Text, "work: unit-\(u) \(want)") {
+			return
+		}
+		if strings.HasPrefix(line.Text, "work: unit-\(u) handed back") {
+			return startFailed("daemon", line.Text)
+		}
+	}
+	return startFailed("daemon", "it ended before unit-\(u) \(want)")
+}
+
+// tuiAsk makes the owner's call args and fails when the daemon refuses it: nothing would then change on the terminal, and the drill would wait for ever.
+func tuiAsk(runner exec.Runner, steer SteerRig, url string, args []string) fails DrillFailed {
+	let said = sync.NewRef("")
+	try remote(runner, steer, url, "owner", args, func(line string) { said.Set(line) })
+	if !strings.HasPrefix(said.Get(), "owner: \(args[0]): exit 0 ") {
+		return startFailed("owner", said.Get())
+	}
+}
+
+// TuiDrill runs `serve --control` on three units that each come to wait on the owner, and `tui` on a terminal of 40 rows it opens: it prints the dock once all three wait, at 80 columns, at 40 (its count line alone, opened by Down, closed by Escape) and at 120; then as the owner answers one unit and the other two, which end and leave the dock empty. Ctrl-C ends the tui.
+func TuiDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, write func(files Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	try write(tuiFiles(r))
+	let served = try startServe(sessions, ServeRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control, Terminal: "", Abort: false, Spoil: false}, "daemon", []string{"--http", "127.0.0.1:0", "--control", r.Control})
+	let addr = echoUntil(served, "daemon", "serving epoch=1", func(_ string) {})
+	if addr == "" {
+		return startFailed("daemon", "no address")
+	}
+	let url = "http://\(addr)/rpc"
+	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}
+	let (tui, tty) = try tuiStart(sessions, r)
+	let buf = sync.NewRef("")
+	for _, u in tuiUnits() {
+		try tuiAsk(runner, steer, url, []string{"unit-run", "--brief", "\(r.Dir)/\(u).json"})
+		try tuiTold(served, u, "waits: the hand-back waits on the owner's answer")
+	}
+	try tuiShow(tty, buf, "80 columns, three units wait on the owner", func(lines []string) bool { strings.Count(strings.Join(lines, "\n"), "verify waiting  codex") == 3 }, out)
+	try tuiResize(tty, 40)
+	try tuiShow(tty, buf, "40 columns, at rest", func(lines []string) bool { lines.Len() == 1 }, out)
+	try tuiPress(tty, "\x1b[B")
+	try tuiShow(tty, buf, "40 columns, opened by Down", func(lines []string) bool { lines.Len() == 4 }, out)
+	try tuiPress(tty, "\x1b")
+	try tuiShow(tty, buf, "40 columns, closed by Escape", func(lines []string) bool { lines.Len() == 1 }, out)
+	try tuiResize(tty, 120)
+	try tuiShow(tty, buf, "120 columns", func(lines []string) bool { lines.Len() == 4 }, out)
+	for i, u in tuiUnits() {
+		try tuiAsk(runner, steer, url, answerArgs(i+1, "owner", "unit-\(u)/implementor/r1/q1", "as assumed: yes"))
+		try tuiTold(served, u, "handed back: ready")
+		if i == 0 {
+			try tuiShow(tty, buf, "greet answered and handed back", func(lines []string) bool { lines.Len() == 3 }, out)
+		}
+	}
+	try tuiShow(tty, buf, "all handed back", func(lines []string) bool { lines.Len() == 0 }, out)
+	try tuiPress(tty, "\x03")
+	for {
+		let (_, more) = tuiFrame(tty, buf)
+		if !more {
+			break
+		}
+	}
+	out("tui: exit \(tui.Wait())")
+	tty.Close()
+	try signalDaemon(runner, "daemon", served, "TERM")
+	out("daemon: exit \(served.Wait())")
+}
