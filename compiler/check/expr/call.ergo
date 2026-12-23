@@ -1669,6 +1669,10 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		return roleCall(s, k, t, x, c, fun, written, xt, op, name)
 	case option.None:
 	}
+	if operationThroughPointer(s, k, t, fun, xt, name) {
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		return option.None
+	}
 	match handleResultOperation(s, k, xt, name) {
 	case option.Some{Value: m}:
 		return callMember(s, k, t, x, c, fun, written, xt, infer.ReceiverBase(*s, xt), m)
@@ -1723,6 +1727,32 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			option.None
 		}
 	}
+}
+
+// operationThroughPointer is whether the selector fun calls the operation
+// name of an operation type through a pointer to it (a mut parameter), and
+// reports it, S108 at the selector: an operation type's value is already a
+// reference (types.md, Operation types 5; stage 0's selector, expr.go). The
+// parameter itself is accepted, and a mut T of a type parameter T never
+// comes here: roleOf reads its bound first.
+func operationThroughPointer(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax.Node], xt dense.ID[store.TKey], name string) bool {
+	if store.KindOfType(*s, infer.Unmarked(*s, xt)) != store.KPointer || !isSome(roleMember(s, k, infer.ReceiverBase(*s, xt), name, false)) {
+		return false
+	}
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: fun, Code: "S108", Message: "an operation type is already a reference; call it on the value"})
+	true
+}
+
+// AnOperationIsCalledOnTheValueNotAPointer: an operation called on a mut
+// parameter of an operation type, the package's or an import's, generic or
+// not, is S108 at the selector; called on a read parameter it is clean, as
+// is a function on a record's mut parameter.
+law AnOperationIsCalledOnTheValueNotAPointer(form uint8, mutable bool) {
+	let rows = [](string, string, bool){("Loc", "Put", true), ("op.Cap", "Put", true), ("Box[int]", "Get", true), ("op.Store[int]", "Get", true), ("Rec", "Bump", false)}
+	let (typ, name, isOp) = rows[int(form)%rows.Len()]
+	let src = "import op\n\ntype Loc {\n\tPut(v int) int,\n}\n\ntype Box[T comparable] {\n\tGet(v T) T,\n}\n\ntype Rec { n int }\n\nfunc Bump(r mut Rec, v int) int { r.n + v }\n\nfunc keep(c op.Cap) {}\n\nfunc f(x \(if mutable || !isOp { "mut " } else { "" })\(typ)) {\n\tlet _ = x.\(name)(1)\n}\n"
+	let (_, _, diags) = methodsReceiversOf(src)
+	diags == (if mutable && isOp { "\(strings.Index(src, "x.")) S108 an operation type is already a reference; call it on the value" } else { "" })
 }
 
 // callReleasesProvider is whether name, called on the capability of

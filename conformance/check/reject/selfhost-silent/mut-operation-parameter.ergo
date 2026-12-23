@@ -1,0 +1,25 @@
+import fs
+
+// Counter is an operation type: a value of it is already a reference.
+type Counter {
+	Count() int,
+}
+
+func own(c mut Counter) int {
+	c.Count() // want S108
+}
+
+func imported(m mut fs.Mapped) string {
+	m.Text() // want S108
+}
+
+// unused is accepted: only the call through the parameter is refused.
+func unused(_ mut Counter) int {
+	1
+}
+
+func read(c Counter) int {
+	c.Count()
+}
+
+func main() {}
