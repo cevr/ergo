@@ -165,8 +165,8 @@ law NeedsHeaderListsBuildCharges(n int) {
 
 // EntryChargesItsOwnOperationCall: an operation an entry calls is charged
 // to the context's build as the same call one function down is, S102 at
-// the entry's call; the header's needs row, another entry or a with of the
-// entry provides it (rows.md, Context 4 and 5).
+// the entry's call; the header, another entry or a with of the entry
+// provides it (rows.md, Context 4 and 5).
 law EntryChargesItsOwnOperationCall(n int) {
 	let m = (n%5 + 5) % 5
 	let head = "type Cap { M() int }\ntype C {} implements Cap\nfunc M(_ C) int { 1 }\nlet Live = context { Cap: C }\ntype S { G() int }\ntype I { n int } implements S\nfunc G(i I) int { i.n }\nfunc down() int needs Cap { Cap.M() }\n"
