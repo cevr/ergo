@@ -51,16 +51,16 @@ func TestGenCheckReadsThePackage(t *testing.T) {
 	}
 }
 
-// TestGenCliCheckIsRedOnAStaleFile catches ap1-cli-check-blind (ergo gen
-// cli --check passes a cli.ergo the contract no longer generates),
+// TestGenRpcCheckIsRedOnAStaleFile catches ap1-cli-check-blind (ergo gen
+// rpc --check passes a wire.ergo the contract no longer generates),
 // ap1-cli-stale-rpc (--check compares no file's text, so a changed
-// contract passes), af-register-transport-skips-hub (ergo gen cli writes
-// no hub, so the cli package names a missing one; and --check passes a
+// contract passes), af-register-transport-skips-hub (ergo gen rpc writes
+// no hub, so the rpc package names a missing one; and --check passes a
 // hub edited by hand) and ap1-cli-own-request (the
-// cli package is written over no hub, so a caller holds two types for one
+// rpc package is written over no hub, so a caller holds two types for one
 // call). It runs in process: the question is which files the command
 // compares, not what they do.
-func TestGenCliCheckIsRedOnAStaleFile(t *testing.T) {
+func TestGenRpcCheckIsRedOnAStaleFile(t *testing.T) {
 	mod := t.TempDir()
 	write := func(path, text string) {
 		t.Helper()
@@ -74,40 +74,40 @@ func TestGenCliCheckIsRedOnAStaleFile(t *testing.T) {
 	write(filepath.Join(mod, "ergo.mod"), "module mod\n")
 	write(filepath.Join(mod, "api", "api.ergo"), "type Item { Count int }\ntype API { Read(key string) Item }\n")
 	t.Chdir(mod)
-	// No hub yet: ergo gen cli writes the hub it is written over too, so
+	// No hub yet: ergo gen rpc writes the hub it is written over too, so
 	// no order of gen commands leaves it naming a missing hub.
-	if err := genCommand([]string{"cli", "api.API"}); err != nil {
+	if err := genCommand([]string{"rpc", "api.API"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(mod, "api", "apiapi", "api.ergo")); err != nil {
-		t.Errorf("ergo gen cli wrote no hub: %v", err)
+		t.Errorf("ergo gen rpc wrote no hub: %v", err)
 	}
-	if err := genCommand([]string{"cli", "--check", "api.API"}); err != nil {
-		t.Fatalf("--check of a current cli package: %v", err)
+	if err := genCommand([]string{"rpc", "--check", "api.API"}); err != nil {
+		t.Fatalf("--check of a current rpc package: %v", err)
 	}
 	write(filepath.Join(mod, "api", "api.ergo"), "type Item { Count int }\ntype API { Read(key string, all bool) Item }\n")
-	if err := genCommand([]string{"cli", "--check", "api.API"}); err == nil {
-		t.Error("--check passed a cli package whose contract changed")
+	if err := genCommand([]string{"rpc", "--check", "api.API"}); err == nil {
+		t.Error("--check passed a rpc package whose contract changed")
 	}
-	if err := genCommand([]string{"cli", "api.API"}); err != nil {
+	if err := genCommand([]string{"rpc", "api.API"}); err != nil {
 		t.Fatal(err)
 	}
-	// A hub edited by hand: the cli package's --check checks the hub too.
+	// A hub edited by hand: the rpc package's --check checks the hub too.
 	hub := filepath.Join(mod, "api", "apiapi", "api.ergo")
 	text, err := os.ReadFile(hub)
 	if err != nil {
 		t.Fatal(err)
 	}
 	write(hub, string(text)+"\n// edited\n")
-	if err := genCommand([]string{"cli", "--check", "api.API"}); err == nil || !strings.Contains(err.Error(), "apiapi") {
-		t.Errorf("--check of a cli package over a hub edited by hand: %v", err)
+	if err := genCommand([]string{"rpc", "--check", "api.API"}); err == nil || !strings.Contains(err.Error(), "apiapi") {
+		t.Errorf("--check of a rpc package over a hub edited by hand: %v", err)
 	}
-	if err := genCommand([]string{"cli", "api.API"}); err != nil {
+	if err := genCommand([]string{"rpc", "api.API"}); err != nil {
 		t.Fatal(err)
 	}
-	cli, err := os.ReadFile(filepath.Join(mod, "api", "apicli", "cli.ergo"))
-	if err != nil || !strings.Contains(string(cli), "type Request = apiapi.Request") {
-		t.Errorf("the cli package does not name the hub's Request: %v\n%s", err, cli)
+	wire, err := os.ReadFile(filepath.Join(mod, "api", "apirpc", "wire.ergo"))
+	if err != nil || !strings.Contains(string(wire), "type Request = apiapi.Request") {
+		t.Errorf("the rpc package does not name the hub's Request: %v\n%s", err, wire)
 	}
 }
 

@@ -12,7 +12,8 @@
 // the value's type is its parameter's, from the instance's type argument.
 // A shape this file does not lower is refused by name — a Map of keys
 // that are not strings, a type parameter, a type's own write or read, another wire
-// form, a recursive type — never lowered wrong.
+// form — never lowered wrong. A type that reaches itself is written and
+// read by one function of its own that calls itself (codecRecurs).
 
 import compiler/check/expr
 import compiler/check/modcheck
@@ -64,11 +65,109 @@ func builtinEncode(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Call
 	unitLocal(fb)
 }
 
-// encodeValue writes v, a value of type t, on the Writer w: the events of
-// t's wire form. seen holds the records and unions this walk entered, so
-// a type that holds itself is refused by name, never lowered as a walk
-// that never ends.
+// codecRecurs is whether the codec writes and reads type t by a function
+// of its own (codecEncoder, codecDecoder) and not in place: a WireBare
+// union, and a record or union whose wire form reaches t again, through
+// any path of codecParts. seen holds the records and unions the walk in
+// place entered: one it meets again is a call too, so no walk goes round.
+func codecRecurs(pb mut Pb, t int, seen []int) bool fails Refused {
+	let kind = pb.tab.Types[t].Kind
+	if kind != mir.KRecord && kind != mir.KUnion {
+		return false
+	}
+	if slices.Contains(seen, t) || try codecIsBare(pb, t) {
+		return true
+	}
+	let mut met = try codecParts(pb, t)
+	let mut i = 0
+	for i < met.Len() {
+		if met[i] == t {
+			return true
+		}
+		for x in try codecParts(pb, met[i]) {
+			if !slices.Contains(met, x) {
+				met = met.Append(x)
+			}
+		}
+		i = i + 1
+	}
+	false
+}
+
+// codecIsBare is whether t is a union of the wire form WireBare.
+func codecIsBare(pb mut Pb, t int) bool fails Refused {
+	if pb.tab.Types[t].Kind != mir.KUnion {
+		return false
+	}
+	let (at, name) = try wireOwner(pb, t)
+	match try wireFormName(pb, at, name) {
+	case option.Some as form:
+		form.Value == "WireBare"
+	case option.None:
+		false
+	}
+}
+
+// codecParts is the types whose events a value of type t writes in its
+// own: a slice's or a Map's element, a tuple's or a record's fields, the
+// fields of a union's variants, and for a by-name pair the type its Wire
+// function returns. A WireBare union has none: its own function already
+// cuts every path through it.
+func codecParts(pb mut Pb, t int) []int fails Refused {
+	let tt = pb.tab.Types[t]
+	if tt.Kind == mir.KSlice {
+		return []int{tt.Elem}
+	}
+	if tt.Kind == mir.KMap {
+		return []int{tt.Value}
+	}
+	let mut holders = []int{t}
+	if tt.Kind == mir.KRecord || tt.Kind == mir.KUnion {
+		let (at, name) = try wireOwner(pb, t)
+		match try wireFormName(pb, at, name) {
+		case option.Some as form:
+			if form.Value == "WireBare" || form.Value == "WireNumberText" {
+				return []int{}
+			}
+		case option.None:
+			if try hasWirePair(pb, at, name) {
+				if strings.Contains(tt.Key, "[") {
+					return []int{}
+				}
+				let (_, rt, _) = try signatureOf(pb, at, try wireFnOf(pb, at, name), []int{})
+				return []int{rt}
+			}
+		}
+		if tt.Kind == mir.KUnion {
+			holders = tt.Variants
+		}
+	} else if tt.Kind != mir.KTuple {
+		return []int{}
+	}
+	let mut parts = []int{}
+	for h in holders {
+		for fd in pb.tab.Types[h].Fields {
+			parts = parts.Append(fd.T)
+		}
+	}
+	parts
+}
+
+// encodeValue writes v, a value of type t, on the Writer w: a call of t's
+// own encode function when t has one (codecRecurs), else its events in
+// place. seen holds the records and unions this walk entered.
 func encodeValue(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
+	if try codecRecurs(pb, t, seen) {
+		let d = newLocal(fb, mir.TUnit)
+		emit(fb, mir.Ins{..ins(mir.OCall, d, try codecEncoder(pb, fb, t, fb.locals[w]), -1, -1), Xs: []int{v, w}})
+		return
+	}
+	try codecEncodeInPlace(pb, fb, v, t, w, seen)
+}
+
+// codecEncodeInPlace writes the events of the wire form of v's type t: the
+// body of t's encode function, or a part of the walk that holds v.
+func codecEncodeInPlace(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Refused {
 	let tt = pb.tab.Types[t]
 	if tt.Kind == mir.KParam {
 		fail refuse("encode: the type parameter \(tt.Name) (a codec witness's)")
@@ -78,15 +177,11 @@ func encodeValue(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Re
 		match try wireFormName(pb, at, name) {
 		case option.Some as form:
 			if form.Value == "WireNullable" && tt.Kind == mir.KUnion {
-				if slices.Contains(seen, t) {
-					fail refuse("encode: the recursive type \(tt.Name)")
-				}
 				try encodeNullable(pb, fb, v, t, w, seen.Append(t))
 				return
 			}
 			if form.Value == "WireBare" && tt.Kind == mir.KUnion {
-				let d = newLocal(fb, mir.TUnit)
-				emit(fb, mir.Ins{..ins(mir.OCall, d, try bareEncoder(pb, fb, t, fb.locals[w]), -1, -1), Xs: []int{v, w}})
+				try encodeBare(pb, fb, v, t, w)
 				return
 			}
 			if form.Value == "WireNumberText" && tt.Kind == mir.KRecord {
@@ -94,9 +189,6 @@ func encodeValue(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Re
 				return
 			}
 			if form.Value == "WireMembers" && tt.Kind == mir.KRecord {
-				if slices.Contains(seen, t) {
-					fail refuse("encode: the recursive type \(tt.Name)")
-				}
 				try encodeMembers(pb, fb, v, t, w, seen.Append(t))
 				return
 			}
@@ -129,16 +221,10 @@ func encodeValue(pb mut Pb, fb mut Fb, v int, t int, w int, seen []int) fails Re
 		return
 	}
 	if tt.Kind == mir.KRecord {
-		if slices.Contains(seen, t) {
-			fail refuse("encode: the recursive type \(tt.Name)")
-		}
 		try encodeRecord(pb, fb, v, t, w, seen.Append(t))
 		return
 	}
 	if tt.Kind == mir.KUnion {
-		if slices.Contains(seen, t) {
-			fail refuse("encode: the recursive type \(tt.Name)")
-		}
 		try encodeUnion(pb, fb, v, t, w, seen.Append(t))
 		return
 	}
@@ -174,13 +260,13 @@ func encodePayload(pb mut Pb, fb mut Fb, v int, vt int, w int, seen []int) fails
 	try encodeValue(pb, fb, fv, ft, w, seen)
 }
 
-// bareEncoder is the function that writes a WireBare union t on a Writer
-// of type wt, made once per union and writer (the Go route's one encode
-// function per wire type): a union that holds itself (std/json's Value,
-// in its arrays and its object's members) calls it again, never lowering
-// a walk that does not end. Its slot is taken before its body lowers, so
-// the body's own calls find it.
-func bareEncoder(pb mut Pb, fb mut Fb, t int, wt int) int fails Refused {
+// codecEncoder is the function that writes a value of type t on a Writer
+// of type wt, made once per type and writer (the Go route's one encode
+// function per wire type) and keyed by the type's own key, so two
+// instances of one generic type have two: a type that reaches itself
+// calls it again, never lowering a walk that does not end. Its slot is
+// taken before its body lowers, so the body's own calls find it.
+func codecEncoder(pb mut Pb, fb mut Fb, t int, wt int) int fails Refused {
 	let key = "nb2.wire_encode." + pb.tab.Types[t].Key + "/" + pb.tab.Types[wt].Key
 	match pb.byKey.Get(key) {
 	case option.Some as i:
@@ -195,7 +281,7 @@ func bareEncoder(pb mut Pb, fb mut Fb, t int, wt int) int fails Refused {
 	hf.pos = fb.pos
 	let v = newLocal(&hf, t)
 	let w = newLocal(&hf, wt)
-	try encodeBare(pb, &hf, v, t, w)
+	try codecEncodeInPlace(pb, &hf, v, t, w, []int{t})
 	emit(&hf, ins(mir.ORet, -1, -1, -1, -1))
 	pb.funcs[at] = mir.Func{..mir.NewFunc(key, 2, hf.locals, mir.TUnit, []int{}, hf.code, hf.labels), MutArgs: []bool{false, false}, Pos: fb.pos}
 	at
@@ -267,13 +353,14 @@ func encodeNumberText(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name st
 // type's own WireWrite (Codecs 10), that function writes it; otherwise the
 // events of the value its Wire function returns.
 func encodePair(pb mut Pb, fb mut Fb, v int, t int, w int, at int, name string, seen []int) fails Refused {
-	if strings.Contains(pb.tab.Types[t].Key, "[") || slices.Contains(seen, t) {
-		fail refuse("encode: the generic or recursive pair \(name)")
+	if strings.Contains(pb.tab.Types[t].Key, "[") {
+		fail refuse("encode: the generic pair \(name)")
 	}
 	let fi = try wireFnOf(pb, at, name)
 	let (ps, rt, fs) = try signatureOf(pb, at, fi, []int{})
 	if ps.Len() != 1 {
-		fail refuse("encode: the append pair of \(name)")
+		try codecAppendEncode(pb, fb, v, t, w, at, name, fi)
+		return
 	}
 	if fs.Len() > 0 || !(try needsNothing(pb, at, fi)) {
 		fail refuse("encode: the Wire of \(name) with a row")
@@ -1520,10 +1607,21 @@ func builtinDecode(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Call
 	try decodeValue(pb, fb, fb.subst[0], r, []int{})
 }
 
-// decodeValue reads a value of type t from the Reader r: the events of
-// t's wire form. seen holds the records and unions this walk entered, so
-// a type that holds itself is refused by name.
+// decodeValue reads a value of type t from the Reader r: a call of t's
+// own decode function when t has one (codecRecurs), else its events in
+// place. seen holds the records and unions this walk entered. How deep a
+// value may nest is the Reader's to say (std/json's MaxDepth, 10000 when
+// it is not set), as on the Go route.
 func decodeValue(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refused {
+	if try codecRecurs(pb, t, seen) {
+		return try codecDecodeCall(pb, fb, t, r)
+	}
+	try codecDecodeInPlace(pb, fb, t, r, seen)
+}
+
+// codecDecodeInPlace reads the events of the wire form of type t: the body of
+// t's decode function, or a part of the walk that holds the value.
+func codecDecodeInPlace(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refused {
 	let tt = pb.tab.Types[t]
 	if tt.Kind == mir.KParam {
 		fail refuse("decode: the type parameter \(tt.Name) (a codec witness's)")
@@ -1533,21 +1631,15 @@ func decodeValue(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refus
 		match try wireFormName(pb, at, name) {
 		case option.Some as form:
 			if form.Value == "WireBare" && tt.Kind == mir.KUnion {
-				return try bareDecodeCall(pb, fb, t, r)
+				return try decodeBare(pb, fb, t, r)
 			}
 			if form.Value == "WireNumberText" && tt.Kind == mir.KRecord {
 				return try decodeNumberText(pb, fb, t, r, at, name)
 			}
 			if form.Value == "WireMembers" && tt.Kind == mir.KRecord {
-				if slices.Contains(seen, t) {
-					fail refuse("decode: the recursive type \(tt.Name)")
-				}
 				return try decodeMembers(pb, fb, t, r, seen.Append(t))
 			}
 			if form.Value == "WireNullable" && tt.Kind == mir.KUnion {
-				if slices.Contains(seen, t) {
-					fail refuse("decode: the recursive type \(tt.Name)")
-				}
 				return try decodeNullable(pb, fb, t, r, seen.Append(t))
 			}
 			// A standalone omittable value is its union's object, as the Go
@@ -1559,9 +1651,6 @@ func decodeValue(pb mut Pb, fb mut Fb, t int, r int, seen []int) int fails Refus
 		}
 		if try hasWirePair(pb, at, name) {
 			return try decodePair(pb, fb, t, r, at, name, seen)
-		}
-		if slices.Contains(seen, t) {
-			fail refuse("decode: the recursive type \(tt.Name)")
 		}
 	}
 	if tt.Kind == mir.KBool || tt.Kind == mir.KInt || tt.Kind == mir.KUint || tt.Kind == mir.KFloat || tt.Kind == mir.KString {
@@ -1631,12 +1720,12 @@ func decodePayload(pb mut Pb, fb mut Fb, vt int, r int, seen []int) int fails Re
 	e
 }
 
-// bareDecodeCall reads a WireBare union t from the Reader r by its decode
-// function (bareDecoder), passing the function's failures on as the
+// codecDecodeCall reads a value of type t from the Reader r by t's decode
+// function (codecDecoder), passing the function's failures on as the
 // wrapper's own.
-func bareDecodeCall(pb mut Pb, fb mut Fb, t int, r int) int fails Refused {
+func codecDecodeCall(pb mut Pb, fb mut Fb, t int, r int) int fails Refused {
 	let d = newLocal(fb, t)
-	let call = mir.Ins{..ins(mir.OCall, d, try bareDecoder(pb, fb, t, fb.locals[r]), -1, -1), Xs: []int{r}}
+	let call = mir.Ins{..ins(mir.OCall, d, try codecDecoder(pb, fb, t, fb.locals[r]), -1, -1), Xs: []int{r}}
 	if fb.failset.Len() == 0 {
 		emit(fb, call)
 		return d
@@ -1647,12 +1736,13 @@ func bareDecodeCall(pb mut Pb, fb mut Fb, t int, r int) int fails Refused {
 	d
 }
 
-// bareDecoder is the function that reads a WireBare union t from a Reader
+// codecDecoder is the function that reads a value of type t from a Reader
 // of type rt and fails with the caller's fails row (the Go route's
-// wireFunc of t): made once for each union, Reader and row, and named
-// before its body is lowered, so a union that holds itself (std/json's
-// Value: an Array of Values) calls it again.
-func bareDecoder(pb mut Pb, fb mut Fb, t int, rt int) int fails Refused {
+// wireFunc of t): made once for each type (by its own key, as
+// codecEncoder), Reader and row, and named before its body is lowered, so
+// a type that reaches itself (a Tree of Trees, std/json's Value) calls it
+// again.
+func codecDecoder(pb mut Pb, fb mut Fb, t int, rt int) int fails Refused {
 	let mut row = ""
 	for f in fb.failset {
 		row = row + "|" + pb.tab.Types[f].Key
@@ -1672,7 +1762,8 @@ func bareDecoder(pb mut Pb, fb mut Fb, t int, rt int) int fails Refused {
 	hf.result = t
 	hf.failset = fb.failset
 	let r = newLocal(&hf, rt)
-	try decodeBare(pb, &hf, t, r)
+	let v = try codecDecodeInPlace(pb, &hf, t, r, []int{t})
+	emit(&hf, ins(mir.ORet, -1, v, -1, -1))
 	pb.funcs[at] = mir.Func{..mir.NewFunc(key, 1, hf.locals, t, fb.failset, hf.code, hf.labels), MutArgs: []bool{false}, Pos: fb.pos}
 	at
 }
@@ -1683,8 +1774,10 @@ func bareDecoder(pb mut Pb, fb mut Fb, t int, rt int) int fails Refused {
 // the empty variant, the one field's value of a one-field variant, the
 // variant's own form for one that names it. A kind no variant reads is
 // WireWrongKind wanting "a value of the bare union".
-func decodeBare(pb mut Pb, fb mut Fb, t int, r int) fails Refused {
+func decodeBare(pb mut Pb, fb mut Fb, t int, r int) int fails Refused {
 	let tt = pb.tab.Types[t]
+	let out = newLocal(fb, t)
+	let end = newLabel(fb)
 	let kind = try readerOp(pb, fb, r, "Peek", []int{})
 	let kt = pb.tab.Types[fb.locals[kind]]
 	if kt.Kind != mir.KUnion {
@@ -1734,16 +1827,16 @@ func decodeBare(pb mut Pb, fb mut Fb, t int, r int) fails Refused {
 		} else {
 			try decodeValue(pb, fb, vt, r, []int{})
 		}
-		let out = newLocal(fb, t)
 		emit(fb, ins(mir.OVariant, out, v, i, -1))
-		emit(fb, ins(mir.ORet, -1, out, -1, -1))
+		jump(fb, end)
 		label(fb, miss)
 	}
 	let path = try readerOp(pb, fb, r, "Path", []int{})
 	try wireFail(pb, fb, "WireWrongKind", path, "Want", constStr(pb, fb, "a value of the bare union"))
-	let z = newLocal(fb, t)
-	emit(fb, ins(mir.OZero, z, -1, -1, -1))
-	emit(fb, ins(mir.ORet, -1, z, -1, -1))
+	emit(fb, ins(mir.OZero, out, -1, -1, -1))
+	jump(fb, end)
+	label(fb, end)
+	out
 }
 
 // bareVariantKind is the wire kind a variant of a bare union reads (the
@@ -1845,12 +1938,13 @@ func decodeNumberText(pb mut Pb, fb mut Fb, t int, r int, at int, name string) i
 // a value of its Parse half's parameter type, given to ParseNAME, whose
 // failures pass on as the wrapper's.
 func decodePair(pb mut Pb, fb mut Fb, t int, r int, at int, name string, seen []int) int fails Refused {
-	if strings.Contains(pb.tab.Types[t].Key, "[") || slices.Contains(seen, t) {
-		fail refuse("decode: the generic or recursive pair \(name)")
+	if strings.Contains(pb.tab.Types[t].Key, "[") {
+		fail refuse("decode: the generic pair \(name)")
 	}
-	let (wps, _, _) = try signatureOf(pb, at, try wireFnOf(pb, at, name), []int{})
+	let wf = try wireFnOf(pb, at, name)
+	let (wps, _, _) = try signatureOf(pb, at, wf, []int{})
 	if wps.Len() != 1 {
-		fail refuse("decode: the append pair of \(name)")
+		return try codecAppendDecode(pb, fb, t, r, at, name, wf)
 	}
 	let fi = try parseFnOf(pb, at, name)
 	let (ps, rt, fs) = try signatureOf(pb, at, fi, []int{})
@@ -2724,6 +2818,12 @@ func builtinDecodeProg(src string) (option.Option[mir.Program], string) {
 
 // builtinDecodeProgWith is builtinDecodeProg on the prelude text prelude.
 func builtinDecodeProgWith(src string, prelude string) (option.Option[mir.Program], string) {
+	codecProgWith(src, prelude, builtinDecodeStdCodec)
+}
+
+// codecProgWith is builtinDecodeProgWith with codecText as
+// std/codec: a program that both decodes and encodes.
+func codecProgWith(src string, prelude string, codecText string) (option.Option[mir.Program], string) {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (option.None, "mkdir") }
 	mem.WriteFile("/m/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "mod") }
@@ -2734,7 +2834,7 @@ func builtinDecodeProgWith(src string, prelude string) (option.Option[mir.Progra
 	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write builtin") }
 	mem.WriteFile("/std/prelude.ergo", prelude) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write prelude") }
 	mem.WriteFile("/std/option/option.ergo", builtinEncodeStdOption) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write option") }
-	mem.WriteFile("/std/codec/codec.ergo", builtinDecodeStdCodec) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write codec") }
+	mem.WriteFile("/std/codec/codec.ergo", codecText) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write codec") }
 	mem.WriteFile("/std/sync/sync.ergo", builtinEncodeStdSync) catch { case fs.NotFound | fs.Denied | fs.Failed: return (option.None, "write sync") }
 	let rows = Rows(builtinEncodeRows) catch {
 	case Refused as rf:
@@ -3149,6 +3249,348 @@ func Main(c int) string {
 `
 }
 
+// codecRecDraw draws the wire events of one value of a recursive type
+// (RecursiveTypesReadAndWriteThemselves): tape gives each list's length
+// and is all zeros past its end, toks is the events so far, one text each
+// ("int:3", "key:kids"), and n numbers the scalars, so no two nodes of a
+// value hold the same one.
+type codecRecDraw { tape []uint8, at int, n int, toks []string }
+
+func take(d mut codecRecDraw, k int) int {
+	if d.at >= d.tape.Len() {
+		return 0
+	}
+	let x = int(d.tape[d.at]) % k
+	d.at = d.at + 1
+	x
+}
+
+func put(d mut codecRecDraw, toks []string) {
+	for t in toks {
+		d.toks = d.toks.Append(t)
+	}
+}
+
+func number(d mut codecRecDraw) {
+	d.n = d.n + 1
+	d.put([]string{"int:\(d.n)"})
+}
+
+// list draws a list of k values of type kind.
+func list(d mut codecRecDraw, kind string, depth int, k int) {
+	d.put([]string{"list:\(k)"})
+	for _ in 0..k {
+		d.value(kind, depth-1)
+	}
+	d.put([]string{"endlist"})
+}
+
+// value draws a value of the type kind of codecRecSource, at most depth
+// levels deep.
+func value(d mut codecRecDraw, kind string, depth int) {
+	let k = if depth <= 0 { 0 } else { d.take(3) }
+	if kind == "Link" {
+		d.list("Via", depth, k)
+		return
+	}
+	if kind == "Expr" {
+		if k == 0 {
+			d.put([]string{"obj:1", "tag:Leaf", "key:n"})
+			d.number()
+		} else {
+			d.put([]string{"obj:2", "tag:Fork", "key:l"})
+			d.list("Expr", depth, k)
+			d.put([]string{"key:r"})
+			d.list("Expr", depth, 1)
+		}
+		d.put([]string{"endobj"})
+		return
+	}
+	d.put([]string{"obj:2"})
+	if kind == "Hold" {
+		d.put([]string{"key:a"})
+		d.value("Ask", depth-1)
+		d.put([]string{"key:t"})
+		d.value("Tree", depth-1)
+	} else if kind == "Both" {
+		d.put([]string{"key:i"})
+		d.value("Box[int]", depth-1)
+		d.put([]string{"key:s"})
+		d.value("Box[string]", depth-1)
+	} else if kind == "Box[string]" {
+		d.n = d.n + 1
+		d.put([]string{"key:v", "str:s\(d.n)", "key:kids"})
+		d.list(kind, depth, k)
+	} else if kind == "Box[int]" {
+		d.put([]string{"key:v"})
+		d.number()
+		d.put([]string{"key:kids"})
+		d.list(kind, depth, k)
+	} else {
+		d.put([]string{"key:n"})
+		d.number()
+		if kind == "Chain" {
+			d.put([]string{"key:next"})
+			if k == 0 {
+				d.put([]string{"obj:0", "tag:None"})
+			} else {
+				d.put([]string{"obj:1", "tag:Some", "key:value"})
+				d.value(kind, depth-1)
+			}
+			d.put([]string{"endobj"})
+		} else if kind == "Row" {
+			d.put([]string{"key:up"})
+			if k == 0 {
+				d.put([]string{"null"})
+			} else {
+				d.value(kind, depth-1)
+			}
+		} else if kind == "Dict" {
+			d.put([]string{"key:kids", "obj:\(k)"})
+			for i in 0..k {
+				d.put([]string{"key:k\(i)"})
+				d.value(kind, depth-1)
+			}
+			d.put([]string{"endobj"})
+		} else if kind == "Via" {
+			d.put([]string{"key:p"})
+			d.value("Link", depth-1)
+		} else {
+			let (key, of) = if kind == "Ask" { ("key:as", "Reply") } else if kind == "Reply" { ("key:to", "Ask") } else { ("key:kids", kind) }
+			d.put([]string{key})
+			d.list(of, depth, k)
+		}
+	}
+	d.put([]string{"endobj"})
+}
+
+// codecRecSource is RecursiveTypesReadAndWriteThemselves' program: the
+// recursive types, and a Main that decodes a value of type kind from the
+// events toks by a Reader over a list, encodes it to a Writer that keeps
+// each event's text, and gives those texts, or the failure's path.
+func codecRecSource(kind string, toks []string) string {
+	let mut evs = []string{}
+	for t in toks {
+		let (op, arg) = strings.CutOrAll(t, ":")
+		evs = evs.Append("Ev{K: " + strconv.Quote(op) + ", S: " + strconv.Quote(arg) + ", N: " + (if op == "int" { arg } else { "0" }) + "}")
+	}
+	`import codec
+import option
+import sync
+
+type WireNullable {}
+
+type Nil {}
+
+type NonNull[T own] { Value T }
+
+type Nullable[T own] = Nil | NonNull[T]
+
+func WireForm[T](x Nullable[T]) WireNullable { WireNullable }
+
+type Tree { N int, Kids []Tree }
+
+type Chain { N int, Next option.Option[Chain] }
+
+type Row { N int, Up Nullable[Row] }
+
+type Dict { N int, Kids Map[string, Dict] }
+
+type Expr = Leaf{N int} | Fork{L []Expr, R []Expr}
+
+type Ask { N int, As []Reply }
+
+type Reply { N int, To []Ask }
+
+type Box[X] { V X, Kids []Box[X] }
+
+type Via { N int, P Link }
+
+type Link { vs []Via }
+
+func Wire(l Link) []Via { l.vs }
+
+func ParseLink(vs []Via) Link { Link{vs: vs} }
+
+type Hold { A Ask, T Tree }
+
+type Both { I Box[int], S Box[string] }
+
+type Ev { K string, S string, N int64 }
+
+type Rd { ev []Ev, at sync.Ref[int] }
+
+func peek(r Rd) Ev {
+	let i = r.at.Get()
+	if i < len(r.ev) {
+		return r.ev[i]
+	}
+	Ev{K: "past", S: "", N: 0}
+}
+
+func next(r Rd) Ev {
+	let e = peek(r)
+	r.at.Set(r.at.Get() + 1)
+	e
+}
+
+func Path(r Rd) string { "event \(r.at.Get())" }
+
+func take(r Rd, k string) Ev fails WireWrongKind {
+	let e = next(r)
+	if e.K != k {
+		fail WireWrongKind{Path: r.Path(), Want: k}
+	}
+	e
+}
+
+func TakeNull(r Rd) bool {
+	if peek(r).K != "null" {
+		return false
+	}
+	let _ = next(r)
+	true
+}
+
+func Peek(r Rd) WireKind { WireEnd }
+
+func Number(r Rd) string fails WireWrongKind { (try take(r, "num")).S }
+
+func Bool(r Rd) bool fails WireWrongKind { (try take(r, "bool")).N == 1 }
+
+func Int(r Rd) int64 fails WireWrongKind { (try take(r, "int")).N }
+
+func Uint(r Rd) uint64 fails WireWrongKind { uint64((try take(r, "int")).N) }
+
+func Float(r Rd) float64 fails WireWrongKind { float64((try take(r, "int")).N) }
+
+func String(r Rd) string fails WireWrongKind { (try take(r, "str")).S }
+
+func BeginList(r Rd) fails WireWrongKind { let _ = try take(r, "list") }
+
+func BeginObject(r Rd) fails WireWrongKind { let _ = try take(r, "obj") }
+
+func Tag(r Rd) string fails WireMissingField {
+	let e = peek(r)
+	if e.K != "tag" {
+		fail WireMissingField{Path: r.Path(), Field: "_tag"}
+	}
+	let _ = next(r)
+	e.S
+}
+
+func More(r Rd) bool {
+	let k = peek(r).K
+	k != "endlist" && k != "endobj" && k != "past"
+}
+
+func Key(r Rd) string { next(r).S }
+
+func Skip(r Rd) { let _ = next(r) }
+
+func End(r Rd) { let _ = next(r) }
+
+type Wr { log sync.Ref[string] }
+
+func push(w Wr, s string) { w.log.Update(func(x string) string { x + " " + s }) }
+
+func Null(w Wr) { push(w, "null") }
+
+func Number(w Wr, text string) { push(w, "num:" + text) }
+
+func Bool(w Wr, b bool) { push(w, "bool:") }
+
+func Int(w Wr, n int64) { push(w, "int:\(n)") }
+
+func Uint(w Wr, n uint64) { push(w, "uint:\(n)") }
+
+func Float(w Wr, f float64) { push(w, "float:") }
+
+func String(w Wr, s string) { push(w, "str:" + s) }
+
+func StringBytes(w Wr, b []byte) { push(w, "bytes:") }
+
+func BeginList(w Wr, n int) { push(w, "list:\(n)") }
+
+func EndList(w Wr) { push(w, "endlist") }
+
+func BeginObject(w Wr, n int) { push(w, "obj:\(n)") }
+
+func Tag(w Wr, name string) { push(w, "tag:" + name) }
+
+func Key(w Wr, k string) { push(w, "key:" + k) }
+
+func EndObject(w Wr) { push(w, "endobj") }
+
+func Main(c int) string {
+	let r = Rd{ev: []Ev{` + strings.Join(evs, ", ") + `}, at: sync.NewRef[int](0)}
+	let v = codec.Decode[` + kind + `](r) catch {
+	case WireWrongKind as e:
+		return "kind:" + e.Path + ":" + e.Want
+	case _:
+		return "other"
+	}
+	let w = Wr{log: sync.NewRef[string]("")}
+	codec.Encode(v, w)
+	w.log.Get()
+}
+`
+}
+
+// RecursiveTypesReadAndWriteThemselves: a type that reaches itself —
+// through a slice, an option, a nullable, a Map's values, a union's
+// arm, another type, a generic type's own instance or a by-name pair —
+// decodes from the events of a drawn value of drawn depth, and the
+// value encodes to those events, every node with its own number, as
+// the Go route's decode and encode functions do; an int event drawn
+// to be a bool, at any level, is WireWrongKind at its own event. The
+// drawn type is any of a cycle's, or one outside it that holds it, and
+// each type of the cycle has one encode and one decode function.
+law RecursiveTypesReadAndWriteThemselves(pick uint8, tape []uint8, bad uint8) {
+	let kinds = []string{"Tree", "Chain", "Row", "Dict", "Expr", "Ask", "Reply", "Box[int]", "Both", "Via", "Link", "Hold"}
+	let cycles = []string{"Tree", "Chain", "Row", "Dict", "Expr", "Ask Reply", "Ask Reply", "Box[int]", "Box[int] Box[string]", "Via Link", "Via Link", "Ask Reply Tree"}
+	let at = int(pick) % kinds.Len()
+	let mut d = codecRecDraw{tape: tape, at: 0, n: 0, toks: []string{}}
+	d.value(kinds[at], 5)
+	let mut want = " " + strings.Join(d.toks, " ")
+	if bad%4 == 0 {
+		let mut ints = []int{}
+		for i, t in d.toks {
+			if strings.HasPrefix(t, "int:") {
+				ints = ints.Append(i)
+			}
+		}
+		if ints.Len() > 0 {
+			let i = ints[int(bad)/4%ints.Len()]
+			d.toks[i] = "bool:"
+			want = "kind:event \(i + 1):int"
+		}
+	}
+	let (mp, err) = codecProgWith(codecRecSource(kinds[at], d.toks), builtinDecodeBareStdPrelude+builtinEncodeStdPrelude, builtinDecodeStdCodec+"\n"+builtinEncodeStdCodec)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	for name in strings.Split(cycles[at], " ") {
+		for op in []string{"nb2.wire_encode.m.", "nb2.wire_decode.m."} {
+			let mut made = 0
+			for fn in prog.Funcs {
+				if strings.HasPrefix(fn.Name, op+name+"/") {
+					made = made + 1
+				}
+			}
+			assert made == 1
+		}
+	}
+	let mut m = interp.New(prog, 10000000)
+	let got = builtinEncodeText(interp.Call(&m, prog.Entry, []interp.V{interp.IntV(0)}))
+	assert got == want
+	got == want
+}
+
 // realStd lowers a program on the real std: the bare-union laws check the
 // codec against std/json's own Value and std/codec, read through
 // fs.NewTestStd (std_fixture_test.ergo's onRealStd), never a copy of them.
@@ -3215,6 +3657,27 @@ type realStd {
 			ok = ok && got == w
 		}
 		ok
+	},
+
+	// BuiltinCodecAppendPairAgrees: std color's RGBA and std time's Time,
+	// append-form pairs (types.md, Codecs 1), are written and read through
+	// json and rpc as the Go route's wireEncodeBody and wireDecodeBody do:
+	// Wire's bytes by StringBytes, StringBytes' bytes to ParseX, its failure
+	// passed on. One lowering, 8 spelled values, 24 drawn from seed 1210,
+	// 12 texts read as the colour and as the time of a record, and a pair of
+	// 0 to 200 bytes (a time's text is never past the buffer's 64), on the
+	// interpreter (codecAppendDiffers).
+	law BuiltinCodecAppendPairAgrees() {
+		let (mp, err) = realStd.Lower(codecAppendSource())
+		assert err == ""
+		match mp {
+		case option.Some as p:
+			let differs = codecAppendDiffers(p.Value)
+			assert differs == ""
+			true
+		case option.None:
+			false
+		}
 	},
 }
 
