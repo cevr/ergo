@@ -1,0 +1,11 @@
+./budget
+./build
+./driver
+./fingerprint
+./fix
+./landreach
+./nb2/emit
+./nb2/interp
+./objfmt/wasm
+./regalloc
+./syntax/dump
