@@ -2686,14 +2686,15 @@ law EveryLiteralsBodyIsAFrameOfItsOwn(depths uint8, calls uint8, outer uint8, in
 // ATasksBodyOwnsWhatItCapturesUnlessItIsLent: over a call of task.Go and
 // one of tasks.Go (each an extern of the runtime's target), a resource
 // bound after the task's keeper moves into the body, so a later use is
-// refused; one bound before it, or a task that ends in its statement, is
-// lent it, and it stays the function's. The body hands off only what its frame owns: not a lent one, nor any in a
-// body that may run again (resources R12, R27; stage 0's taskFrame).
+// refused, and so does one a task with no keeper captures (Go(…).Wait());
+// one bound before the keeper is lent, and stays the function's. The body
+// hands off only what its frame owns: not a lent one, nor any in a body
+// that may run again (resources R12, R27; stage 0's taskFrame).
 // Mutants: flow-task-capture-not-moved, flow-task-lend-ignored,
-// flow-waited-task-takes-its-capture, flow-repeated-task-owns-its-capture.
+// flow-waited-task-lent-its-capture, flow-repeated-task-owns-its-capture.
 law ATasksBodyOwnsWhatItCapturesUnlessItIsLent(set bool, keep uint8, hand bool, later bool, block bool) {
 	let waits = !set && keep%3 == 2
-	let kept = keep%3 != 0
+	let kept = keep%3 != 0 && !waits
 	let decls = "type Task { N int } implements Closer\n\nfunc Close(t own Task) {}\n\nfunc Wait(t Task) int { 0 }\n\ntype Set { N int } implements Closer\n\nfunc Close(s own Set) {}\n\nextern go github.com/cevr/ergo/runtime/v1.Go func Go(f own func()) Task\n\nextern go github.com/cevr/ergo/runtime/v1.TasksGo func GoIn(s Set, f own func())\n\n"
 	let r = "\tlet r = open(1)\n"
 	let act = if hand { "keep(r)" } else { "lend(r)" }
@@ -2702,8 +2703,8 @@ law ATasksBodyOwnsWhatItCapturesUnlessItIsLent(set bool, keep uint8, hand bool, 
 	let end = if waits { ".Wait()\n" } else { "\n" }
 	let op = if block { ") { \(act) }\(end)" } else { "func() { \(act) })\(end)" }
 	let call = (if set { "GoIn(" } else { "Go(" }) + args + comma + op
-	let keeper = if set { "\tlet t = Set{N: 0}\n" } else if kept { "" } else { "\tlet mut t = Go(func() {})\n" }
-	let start = (if set { "\t" } else if kept { "\tlet t = " } else { "\tt = " }) + call
+	let keeper = if set { "\tlet t = Set{N: 0}\n" } else if kept || waits { "" } else { "\tlet mut t = Go(func() {})\n" }
+	let start = (if set { "\t" } else if kept || waits { "\tlet t = " } else { "\tt = " }) + call
 	let body = (if kept { r + keeper } else { keeper + r }) + start + (if later { "\tlend(r)\n" } else { "" })
 	let got = strings.Join(flowRulesMessages(decls+"func f() {\n"+body+"}\n"), "\n")
 	let inside = strings.Contains(got, "r is lent to this task block, so it cannot hand r off")
@@ -2736,12 +2737,6 @@ func flowTaskFrame(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x d
 		return false
 	}
 	let tf = w.flowTaskLends(ws, wk, wt)
-	let brief = !start.set && match tf.held.lendsGoes(x) {
-	case lendsStays:
-		true
-	case _:
-		false
-	}
 	let mut ps = []param{}
 	for root in tf.held.lendsRoots(op, op, []dense.ID[syntax.Node]{}) {
 		let d = dense.Index(bind.PNodeOf(wk.Ps, w.file, root))
@@ -2749,7 +2744,7 @@ func flowTaskFrame(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x d
 		if j < 0 {
 			continue
 		}
-		let mut lent = brief
+		let mut lent = false
 		for l in tf.loans {
 			lent = lent || (l.at == x && l.root == root)
 		}
