@@ -1,0 +1,17 @@
+./atlas/direct
+./atlas/experiment
+./atlas/memory
+./atlas/refusal
+./board/board/boardcli
+./board/identity
+./board/models/ask
+./clientgen/smithy
+./cloud/wire
+./fluid/gui
+./git/mergetree
+./git/windex
+./image/api/apiapi
+./image/api/apirpc
+./orchestrate/sqlite
+./render/query
+./sqlite/ergo.bind/github.com/cevr/ergo/modules/sqlite/driver
