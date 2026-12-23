@@ -47,6 +47,7 @@ nativert-actor-sanitizers 1800 8G make -C compiler/nativert test-actor-asan test
 nativert-stack 600 8G make -C compiler/nativert test-stack
 nativert-scope 1800 8G make -C compiler/nativert test-scope test-scope-asan test-scope-tsan
 nativert-heap 1800 8G make -C compiler/nativert test-heap-tsan test-heap-check
+nativert-actor-conform 1800 8G make -C compiler/nativert test-actor-conform
 site-snippets-test 1800 8G bin/ergo test ./site/snippets
 # The audit of this list: a new compiler/nativert test rule or Go test package that no step runs is red here.
 runner-coverage 300 8G sh scripts/verify-runner/self_test_coverage.sh
