@@ -28,9 +28,9 @@ let own = context { Meter: Fixed, Gauge: Held{n: Meter.Read()} }
 let bound = context { Gauge: with Live { Held{n: Meter.Read()} } }
 
 type Count { N int }
-type Tick = Beat {}
+type Tick = Beat{}
 
-func start() Count needs Meter { Count{N: Meter.Read()} }
+func start() Count needs Meter                           { Count{N: Meter.Read()} }
 func step(c Count, _ Tick) machines.Decision[Count, int] { machines.Enter[Count]{Next: c} }
 
 type Direct machine[Count, Tick] {
