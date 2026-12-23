@@ -1557,8 +1557,8 @@ func rcLinkedNegNoiseProg(kind int) (mir.Program, int, int) {
 // cleanly under LinkedRC with checkLeak, and a callee in another package
 // turning from non-parking to parking invalidates its caller's FuncCacheKey
 // and ObjectCached entry.
-law BorrowedProjectionsEmitNoDupAndLinkClean(seed uint8) {
-	let p4 = rcLinkedAllFourSitesProg(int(seed))
+law BorrowedProjectionsEmitNoDupAndLinkClean(alt bool) {
+	let p4 = rcLinkedAllFourSitesProg(if alt { 1 } else { 0 })
 	let rc4 = rc.Insert(p4)
 	let obj4 = ObjectRC(rc4, true) catch {
 	case NotEmitted:
