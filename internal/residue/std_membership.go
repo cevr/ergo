@@ -115,7 +115,6 @@ var stdScanDirs = []string{
 	"docs/research/pattern-bench/gen",
 	"internal/apigen",
 	"internal/bindc",
-	"internal/cligen",
 	"internal/experimental/irspike",
 	"internal/gobind",
 	"internal/hostsyntax",
