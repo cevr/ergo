@@ -848,7 +848,7 @@ func obligationsBuilders(w obligationsWorld, r obligationsRole) []obligationsBui
 }
 
 // obligationsShapes is the count of obligationsShape's provider kinds.
-let obligationsShapes = 22
+let obligationsShapes = 23
 
 // obligationsShape is the packages of one shape: m/dep, with the operation
 // type Far and the sealed record Seal, and m/app, with the operation type P
@@ -865,9 +865,9 @@ let obligationsShapes = 22
 // a Q with its own builder (14), with nothing that makes one (15), with a
 // NewP that has a type parameter (16), with one that takes a P (17); a
 // Q with a builder of a lower-case é (18), of an É (19), with one that needs
-// a capability (20); an int with NewP(q Q), Q with no builder (21). ctx: no
-// context (0), one that builds a P (1), one that builds a P and needs a
-// capability no case provides (2).
+// a capability (20); an int with NewP(q Q), Q with no builder (21); a Q with a
+// builder and one that wraps a Q (22). ctx: no context (0), one that builds a
+// P (1), one that builds a P and needs a capability no case provides (2).
 func obligationsShape(role int, kind int, ctx int) (string, string) {
 	let dep = "type Far {\n\tGet() int,\n\n\tlaw Holds() { Get() == Get() },\n}\n\ntype Seal { n int }\n\nfunc Open(n int) Seal { Seal{n: n} }\n"
 	let mut b = strings.NewBuilder()
@@ -881,13 +881,13 @@ func obligationsShape(role int, kind int, ctx int) (string, string) {
 		b.WriteString("type Wide {\n\t..Near,\n\n\tlaw Wider() { true },\n}\n\n")
 	}
 	b.WriteString("type Cap {\n\tDo() int,\n}\n\ntype Bad {}\n\ntype Q {\n\tOne() int,\n}\n\ntype AQ = Q\n\ntype R { V int } implements Q\n\nfunc One(r R) int { r.V }\n\ntype S { In Q } implements Q\n\nfunc One(s S) int { s.In.One() }\n\n")
-	if kind == 10 || kind == 12 || kind == 14 {
+	if kind == 10 || kind == 12 || kind == 14 || kind == 22 {
 		b.WriteString("func NewR(n int) R { R{V: n} }\n\n")
 	}
 	if kind == 10 {
 		b.WriteString("type R2 { V int } implements Q\n\nfunc One(r R2) int { r.V }\n\nfunc NewR2() R2 { R2{V: 2} }\n\n")
 	}
-	if kind == 11 {
+	if kind == 11 || kind == 22 {
 		b.WriteString("func NewS(q Q) S { S{In: q} }\n\n")
 	}
 	if kind == 18 {
@@ -899,7 +899,7 @@ func obligationsShape(role int, kind int, ctx int) (string, string) {
 	if kind == 20 {
 		b.WriteString("func NewR() R needs Cap { R{V: Cap.Do()} }\n\n")
 	}
-	let heldQ = slices.Contains([]int{5, 10, 11, 12, 18, 19, 20}, kind)
+	let heldQ = slices.Contains([]int{5, 10, 11, 12, 18, 19, 20, 22}, kind)
 	let field = if kind == 0 || kind == 13 || kind == 21 {
 		"V int"
 	} else if heldQ {
@@ -985,6 +985,7 @@ func obligationsShapeWhy(kind int) string {
 		"",
 		"",
 		none + "app.Q is an operation type with no builder",
+		"",
 		"",
 	}[kind]
 }
