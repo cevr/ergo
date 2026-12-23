@@ -581,6 +581,10 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 			emitBuildError(cmdName, opts.Json, 2, pe.Message)
 			return 2
 		}
+		let (cachedHandled, cachedCode, _) = buildCacheTryBuild(workDir, target, cmdName, opts, environ, self, stdDir, plan)
+		if cachedHandled {
+			return cachedCode
+		}
 		checkPaths = programTargets(store, workDir, stdDir) catch {
 		case NotBuilt as n:
 			emitBuildError(cmdName, opts.Json, 1, refusalText(n))
@@ -869,6 +873,14 @@ func RunRunExec(args []string, workDir string, environ []string, self HostSelf) 
 	case testexec.PlanError as pe:
 		emitBuildError("run", opts.Json, 2, pe.Message)
 		return 2
+	}
+
+	let (cachedRun, cachedRunCode, _) = buildCacheTryRunBuild(workDir, target, opts, environ, self, stdDir, plan, runBin)
+	if cachedRun {
+		if cachedRunCode != 0 {
+			return cachedRunCode
+		}
+		return buildCacheExecRunBin(workDir, opts, environ, runBin)
 	}
 
 	let checkPaths = programTargets(store, workDir, stdDir) catch {

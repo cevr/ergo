@@ -1,0 +1,774 @@
+import compiler/check/modcheck
+import compiler/contentmap
+import compiler/driver
+import compiler/evict
+import compiler/nb2/emit
+import compiler/nb2/pkgcache
+import compiler/testexec
+import exec
+import filepath
+import fs
+import fstest
+import io
+import maps
+import option
+import os
+import sha256
+import slices
+import strconv
+import strings
+import time
+
+type buildCacheStats {
+	PackagesChecked int,
+	BuildHit        bool,
+}
+
+type buildCacheDisk { disk evict.Disk } implements fs.Files, fs.Entries, fs.Scans
+
+type buildCacheEmptyFiles {} implements fs.Files
+
+func buildCacheEntryOf(it evict.Item) fs.Entry {
+	let kind = if it.Dir {
+		fs.DirEntry
+	} else if it.Regular {
+		fs.FileEntry
+	} else {
+		fs.SymlinkEntry
+	}
+	let sz = if it.Size > int64(0) { int(it.Size) } else { 0 }
+	let alloc = if sz == 0 { 0 } else { ((sz + 511) / 512) * 512 }
+	let t = time.Unix(it.MTime/int64(1000000000), it.MTime%int64(1000000000))
+	fs.Entry{
+		Kind:           kind,
+		Size:           sz,
+		AllocatedBytes: alloc,
+		ModTime:        t,
+		AccessTime:     t,
+		Nlink:          1,
+		ID:             fs.NewFileID(it.Dev, it.Ino),
+	}
+}
+
+func ReadFile(d buildCacheDisk, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	d.disk.Read(path) catch {
+	case evict.Unread:
+		return fs.NotFound{path}
+	}
+}
+
+func ReadDir(d buildCacheDisk, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	let items = d.disk.List(path) catch {
+	case evict.Unread:
+		return fs.NotFound{path}
+	}
+	let mut names = []string{}
+	for it in items {
+		names = names.Append(it.Name)
+	}
+	names
+}
+
+func Stat(d buildCacheDisk, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let it = d.disk.Follow(path) catch {
+	case evict.Unread:
+		return fs.NotFound{path}
+	}
+	fs.Info{Name: it.Name, Size: int(it.Size), Dir: it.Dir, Perm: 0}
+}
+
+func Lstat(d buildCacheDisk, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	let it = d.disk.Look(path) catch {
+	case evict.Unread:
+		return fs.NotFound{path}
+	}
+	fs.Info{Name: it.Name, Size: int(it.Size), Dir: it.Dir, Perm: 0}
+}
+
+func ReadEntry(d buildCacheDisk, path string) fs.Entry fails fs.NotFound | fs.Denied | fs.Failed {
+	let it = d.disk.Look(path) catch {
+	case evict.Unread:
+		return fs.NotFound{path}
+	}
+	buildCacheEntryOf(it)
+}
+
+func ReadDirEntries(d buildCacheDisk, path string) []fs.DirChild fails fs.NotFound | fs.Denied | fs.Failed {
+	let items = d.disk.List(path) catch {
+	case evict.Unread:
+		return fs.NotFound{path}
+	}
+	let mut out = []fs.DirChild{}
+	for it in items {
+		out = out.Append(fs.DirChild{Name: it.Name, Entry: buildCacheEntryOf(it)})
+	}
+	out
+}
+
+func buildCacheMemDisk() buildCacheDisk { buildCacheDisk{evict.NewMemoryDisk()} }
+
+let buildCacheDiskProvider = context {
+	fs.Entries: buildCacheMemDisk(),
+	fs.Scans:   buildCacheMemDisk(),
+}
+
+func ReadFile(_ buildCacheEmptyFiles, path string) string fails fs.NotFound | fs.Denied | fs.Failed {
+	return fs.NotFound{path}
+}
+
+func ReadDir(_ buildCacheEmptyFiles, path string) []string fails fs.NotFound | fs.Denied | fs.Failed {
+	return fs.NotFound{path}
+}
+
+func Stat(_ buildCacheEmptyFiles, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	return fs.NotFound{path}
+}
+
+func Lstat(_ buildCacheEmptyFiles, path string) fs.Info fails fs.NotFound | fs.Denied | fs.Failed {
+	return fs.NotFound{path}
+}
+
+func buildCacheEmptyResult() pkgcache.BuildResult {
+	pkgcache.BuildResult{
+		Report:  modcheck.Report{Checked: false, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []modcheck.Finding{}, Facts: []string{}},
+		Root:    "",
+		StdDir:  "",
+		Image:   "",
+		Refusal: "",
+		Stats:   pkgcache.Stats{PkgHits: 0, PkgMisses: 0, Diagnosed: 0, BuildHit: false, Checked: []string{}},
+	}
+}
+
+func buildCacheMaxBytes(environ []string) int {
+	let env = envListToMap(environ)
+	let cap = evict.Cap(maps.GetOr(env, evict.CapVariable, "")) catch {
+	case evict.BadCap:
+		evict.DefaultCap
+	}
+	int(cap)
+}
+
+func buildCacheFreshFiles(fresh bool) option.Option[fs.Files] {
+	if fresh {
+		let f fs.Files = buildCacheEmptyFiles
+		option.Some{f}
+	} else {
+		option.None
+	}
+}
+
+func buildCacheRunPkgcache(workDir string, target string, stdDir string, platform string, fresh bool, environ []string, self HostSelf) (bool, pkgcache.BuildResult, string, int) needs fs.Files | fs.Writes {
+	let cacheRoot = testCmdCacheRoot(environ)
+	if cacheRoot == "" || self.Exe == "" {
+		return (false, buildCacheEmptyResult(), "", 0)
+	}
+	let disk = buildCacheDisk{self.Disk}
+	let compilerID = with context { fs.Entries: disk } {
+		pkgcache.CompilerID(self.Exe, cacheRoot)
+	}
+	if compilerID == "" {
+		return (false, buildCacheEmptyResult(), "", 0)
+	}
+	if !emit.TargetOf(platform).IsSome() {
+		return (true, buildCacheEmptyResult(), refusalText(NotBuilt{"link platform: the native route links \(strings.Join(nativePlatforms, ", ")) only, not \(platform)"}), 1)
+	}
+	let freshFiles = buildCacheFreshFiles(fresh)
+	let res = with context {
+		fs.Entries:        disk,
+		fs.Scans:          disk,
+		modcheck.Expander: contentmap.Expanding,
+	} {
+		pkgcache.Build([]string{target}, workDir, pkgcache.BuildOpts{
+			Root:           cacheRoot,
+			CompilerID:     compilerID,
+			Target:         platform,
+			Strict:         false,
+			MaxBytes:       buildCacheMaxBytes(environ),
+			Fresh:          fresh,
+			FreshFiles:     freshFiles,
+			StdDir:         stdDir,
+			StdFlag:        "",
+			Env:            envListToMap(environ),
+			Exe:            self.Exe,
+			CheckLocalDeps: true,
+			WithCLinks:     true,
+			Derives:        true,
+		})
+	} catch {
+	case pkgcache.Unchecked as u:
+		return (true, buildCacheEmptyResult(), u.Message, u.Code)
+	}
+	(true, res, "", 0)
+}
+
+func buildCacheWriteExecutable(path string, image string) string needs fs.Writes {
+	fs.Writes.MkdirAll(filepath.Dir(path)) catch {
+	case fs.Denied | fs.Failed:
+		return refusalText(NotBuilt{"write output: cannot create \(filepath.Dir(path))"})
+	}
+	fs.Writes.WriteFileMode(path, image, exeMode) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return refusalText(NotBuilt{"write output: cannot write \(path)"})
+	}
+	""
+}
+
+func buildCacheTryBuild(workDir string, target string, cmdName string, opts BuildOptions, environ []string, self HostSelf, stdDir string, plan testexec.BuildExecPlan) (bool, int, buildCacheStats) needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let (handled, res, errMsg, errCode) = buildCacheRunPkgcache(workDir, target, stdDir, plan.Platform, opts.Fresh, environ, self)
+	if !handled {
+		return (false, 0, buildCacheStats{PackagesChecked: 0, BuildHit: false})
+	}
+	if errCode != 0 {
+		emitBuildError(cmdName, opts.Json, errCode, errMsg)
+		return (true, errCode, buildCacheStats{PackagesChecked: 0, BuildHit: false})
+	}
+	let stats = buildCacheStats{PackagesChecked: res.Stats.Diagnosed, BuildHit: res.Stats.BuildHit}
+	if !res.Report.Checked {
+		let rep = stdMissing(checkReportOf(res.Report), res.StdDir, self.Exe)
+		if opts.Json {
+			emitCheckReport(rep, true)
+		} else {
+			for d in rep.Diagnostics {
+				io.Stderr.Eprintln(d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + d.Code + ": " + d.Message)
+			}
+		}
+		return (true, 1, stats)
+	}
+	if res.Refusal != "" {
+		emitBuildError(cmdName, opts.Json, 1, refusalText(NotBuilt{res.Refusal}))
+		return (true, 1, stats)
+	}
+	if opts.Emitted {
+		let digest = testexec.EmittedDigest([]testexec.EmittedFile{testexec.EmittedFile{Path: "image", Content: res.Image}})
+		if opts.Json {
+			io.Stdout.Println("{\"emitted\":" + jsonQuote(digest) + ",\"platform\":" + jsonQuote(plan.Platform) + "}")
+		} else {
+			io.Stdout.Println("emitted " + digest + " " + plan.Platform)
+		}
+		return (true, 0, stats)
+	}
+	let absOut = if filepath.IsAbs(plan.OutputPath) {
+		plan.OutputPath
+	} else {
+		filepath.Join([]string{workDir, plan.OutputPath})
+	}
+	let writeErr = buildCacheWriteExecutable(absOut, res.Image)
+	if writeErr != "" {
+		emitBuildError(cmdName, opts.Json, 1, writeErr)
+		return (true, 1, stats)
+	}
+	if opts.Json {
+		io.Stdout.Println("{\"ok\":true,\"mode\":\"build\",\"output\":" + jsonQuote(plan.OutputPath) + ",\"platform\":" + jsonQuote(plan.Platform) + ",\"action_key\":" + jsonQuote(plan.ActionKey) + "}")
+	} else {
+		io.Stdout.Println(plan.OutputPath)
+	}
+	(true, 0, stats)
+}
+
+func buildCacheTryRunBuild(workDir string, target string, opts RunOptions, environ []string, self HostSelf, stdDir string, plan testexec.BuildExecPlan, runBin string) (bool, int, buildCacheStats) needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	let (handled, res, errMsg, errCode) = buildCacheRunPkgcache(workDir, target, stdDir, plan.Platform, opts.Fresh, environ, self)
+	if !handled {
+		return (false, 0, buildCacheStats{PackagesChecked: 0, BuildHit: false})
+	}
+	if errCode != 0 {
+		emitBuildError("run", opts.Json, errCode, errMsg)
+		return (true, errCode, buildCacheStats{PackagesChecked: 0, BuildHit: false})
+	}
+	let stats = buildCacheStats{PackagesChecked: res.Stats.Diagnosed, BuildHit: res.Stats.BuildHit}
+	if !res.Report.Checked {
+		let rep = stdMissing(checkReportOf(res.Report), res.StdDir, self.Exe)
+		if opts.Json {
+			emitCheckReport(rep, true)
+		} else {
+			for d in rep.Diagnostics {
+				io.Stderr.Eprintln(d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + d.Code + ": " + d.Message)
+			}
+		}
+		return (true, 1, stats)
+	}
+	if res.Refusal != "" {
+		emitBuildError("run", opts.Json, 1, refusalText(NotBuilt{res.Refusal}))
+		return (true, 1, stats)
+	}
+	let writeErr = buildCacheWriteExecutable(runBin, res.Image)
+	if writeErr != "" {
+		emitBuildError("run", opts.Json, 1, writeErr)
+		return (true, 1, stats)
+	}
+	(true, 0, stats)
+}
+
+func buildCacheExecRunBin(workDir string, opts RunOptions, environ []string, runBin string) int needs exec.Runner | io.Stdout | io.Stderr {
+	let envMap = envListToMap(testexec.BoundedChildEnv(environ, uint64(0)))
+	let runCmd = exec.New(runBin, opts.Args).WithDir(workDir).WithEnvFrom(envMap)
+	let childRes = exec.Runner.Run(runCmd) catch {
+	case exec.NotFound as nf:
+		emitBuildError("run", opts.Json, 2, nf.Name+": built program not found")
+		return 2
+	case exec.Denied as dn:
+		emitBuildError("run", opts.Json, 2, dn.Name+": execution denied")
+		return 2
+	case exec.Failed as ff:
+		emitBuildError("run", opts.Json, 2, ff.Name+": "+ff.Reason)
+		return 2
+	}
+	if childRes.Stdout != "" {
+		io.Stdout.Print(childRes.Stdout)
+	}
+	if childRes.Stderr != "" {
+		io.Stderr.Eprint(childRes.Stderr)
+	}
+	childRes.Status
+}
+
+func buildCacheFakeElf(buildID string) string {
+	let noteOff = 64
+	let shoff = 104
+	let mut b = []byte{byte(0)}.Repeat(shoff + 2*64)
+	b[0] = byte(0x7f)
+	b[1] = byte('E')
+	b[2] = byte('L')
+	b[3] = byte('F')
+	b[4] = byte(2)
+	b[5] = byte(1)
+	b[40] = byte(shoff & 0xff)
+	b[58] = byte(64)
+	b[60] = byte(2)
+	b[noteOff] = byte(4)
+	b[noteOff+4] = byte(20)
+	b[noteOff+8] = byte(3)
+	b[noteOff+12] = byte('G')
+	b[noteOff+13] = byte('N')
+	b[noteOff+14] = byte('U')
+	b[noteOff+15] = byte(0)
+	for i in 0..20 {
+		b[noteOff+16+i] = buildID[i]
+	}
+	let h1 = shoff + 64
+	b[h1+4] = byte(7)
+	b[h1+24] = byte(noteOff & 0xff)
+	b[h1+32] = byte(36)
+	b.Text()
+}
+
+func buildCacheWrite(m fstest.Memory, path string, text string) bool {
+	let dir = filepath.Dir(path)
+	if dir != "" && dir != "." && dir != "/" {
+		m.MkdirAll(dir) catch {
+		case fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	m.WriteFile(path, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+func buildCacheRemove(m fstest.Memory, path string) bool {
+	m.Remove(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	true
+}
+
+func buildCacheRead(m fstest.Memory, path string) string {
+	m.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+}
+
+func buildCacheListBuildFiles(m fstest.Memory, cacheRoot string) []string {
+	let names = m.ReadDir(pkgcache.Dir(cacheRoot)) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return []string{}
+	}
+	let mut out = []string{}
+	for name in names {
+		if strings.HasPrefix(name, "build-") {
+			out = out.Append(name)
+		}
+	}
+	slices.Sort(out)
+}
+
+func buildCacheExec(m fstest.Memory, self HostSelf, cacheEnv string, platform string, fresh bool, outPath string) (int, string, string, buildCacheStats) {
+	let rec = io.NewRecorder()
+	let opts = BuildOptions{
+		Path:     "./app",
+		Output:   outPath,
+		Lib:      false,
+		Shared:   false,
+		Ts:       false,
+		Locked:   false,
+		Debug:    false,
+		Release:  false,
+		Platform: platform,
+		StdDir:   "/std",
+		Fresh:    fresh,
+		Emitted:  false,
+		Work:     false,
+		Json:     false,
+		Help:     false,
+		HelpAll:  false,
+	}
+	let env = if cacheEnv != "" { []string{"ERGO_CACHE=" + cacheEnv} } else { []string{} }
+	let plan = testexec.BuildExecPlan{
+		Mode:          driver.ModeBuild,
+		TargetName:    "app",
+		Platform:      platform,
+		IsPhone:       false,
+		OutputPath:    outPath,
+		ActionKey:     "k",
+		Files:         []testexec.EmittedFile{},
+		EmittedDigest: "",
+	}
+	let (handled, code, stats) = with context {
+		fs.Files:  m,
+		fs.Writes: m,
+		io.Stdout: rec,
+		io.Stderr: rec,
+	} {
+		buildCacheTryBuild("/ws", "./app", "build", opts, env, self, "/std", plan)
+	}
+	if !handled {
+		return (-1, "", "cache not active", stats)
+	}
+	let img = buildCacheRead(m, outPath)
+	(code, img, rec.Text(), stats)
+}
+
+func buildCacheExecRun(m fstest.Memory, self HostSelf, cacheEnv string, platform string, fresh bool) (int, string, string, buildCacheStats) {
+	let rec = io.NewRecorder()
+	let runBin = "/ws/.ergo-run/app.bin"
+	let opts = RunOptions{
+		Path:    "./app",
+		Args:    []string{},
+		Locked:  false,
+		Debug:   false,
+		Fresh:   fresh,
+		Json:    false,
+		StdDir:  "/std",
+		Help:    false,
+		HelpAll: false,
+	}
+	let env = if cacheEnv != "" { []string{"ERGO_CACHE=" + cacheEnv} } else { []string{} }
+	let plan = testexec.BuildExecPlan{
+		Mode:          driver.ModeRun,
+		TargetName:    "app",
+		Platform:      platform,
+		IsPhone:       false,
+		OutputPath:    runBin,
+		ActionKey:     "k",
+		Files:         []testexec.EmittedFile{},
+		EmittedDigest: "",
+	}
+	let (handled, code, stats) = with context {
+		fs.Files:  m,
+		fs.Writes: m,
+		io.Stdout: rec,
+		io.Stderr: rec,
+	} {
+		buildCacheTryRunBuild("/ws", "./app", opts, env, self, "/std", plan, runBin)
+	}
+	if !handled {
+		return (-1, "", "cache not active", stats)
+	}
+	let img = buildCacheRead(m, runBin)
+	(code, img, rec.Text(), stats)
+}
+
+func buildCacheFailReport(seed int, progDesc string, edits []string, step string, detail string) string {
+	"seed=\(seed) program={\(progDesc)} edits=[\(strings.Join(edits, "; "))] step=\(step): \(detail)"
+}
+
+func buildCacheClearDir(m fstest.Memory, dir string) {
+	with context { fs.Files: m, fs.Writes: m } {
+		fs.RemoveAll(dir) catch {
+		case fs.Denied | fs.Failed:
+		}
+	}
+}
+
+func buildCacheVerifyStep(m fstest.Memory, self HostSelf, seed int, progDesc string, edits []string, step string, platform string, wantChecked int, wantOk bool) (string, string) {
+	let _ = buildCacheRemove(m, "/ws/out/warm.bin")
+	let _ = buildCacheRemove(m, "/ws/out/fresh.bin")
+	buildCacheClearDir(m, "/fresh-cache")
+	let (wCode, wImg, wOut, wStats) = buildCacheExec(m, self, "/cache", platform, false, "/ws/out/warm.bin")
+	let (fCode, fImg, fOut, fStats) = buildCacheExec(m, self, "/fresh-cache", platform, true, "/ws/out/fresh.bin")
+	let _ = buildCacheRemove(m, "/ws/out/warm.bin")
+	let _ = buildCacheRemove(m, "/ws/out/fresh.bin")
+	buildCacheClearDir(m, "/fresh-cache")
+	if wCode != fCode {
+		return (buildCacheFailReport(seed, progDesc, edits, step, "exit mismatch: warm=\(wCode) fresh=\(fCode) warmOut=\(strconv.Quote(wOut)) freshOut=\(strconv.Quote(fOut))"), "")
+	}
+	if wantOk && wCode != 0 {
+		return (buildCacheFailReport(seed, progDesc, edits, step, "expected exit 0, got \(wCode) out=\(strconv.Quote(wOut))"), "")
+	}
+	if !wantOk && wCode == 0 {
+		return (buildCacheFailReport(seed, progDesc, edits, step, "expected non-zero exit, got 0"), "")
+	}
+	if wantOk && (wImg == "" || wImg != fImg) {
+		return (buildCacheFailReport(seed, progDesc, edits, step, "image mismatch: warmLen=\(wImg.Len()) freshLen=\(fImg.Len())"), "")
+	}
+	if !wantOk && wOut != fOut {
+		return (buildCacheFailReport(seed, progDesc, edits, step, "diagnostic mismatch: warm=\(strconv.Quote(wOut)) fresh=\(strconv.Quote(fOut))"), "")
+	}
+	if wStats.PackagesChecked != wantChecked {
+		return (buildCacheFailReport(seed, progDesc, edits, step, "packages checked mismatch: got \(wStats.PackagesChecked), want \(wantChecked)"), "")
+	}
+	if wantOk && fStats.PackagesChecked != 4 {
+		return (buildCacheFailReport(seed, progDesc, edits, step, "fresh build packages checked mismatch: got \(fStats.PackagesChecked), want 4"), "")
+	}
+	("", sha256.Sum(wImg))
+}
+
+func buildCacheCheckEditSequence(seed int) string {
+	let base0 = 10 + seed*3
+	let mul0 = 2 + seed%5
+	let mid0 = 5 + seed*2
+	let other0 = 7 + seed*4
+	let initPlat = if seed%2 == 0 { "linux/amd64" } else { "linux/arm64" }
+	let altPlat = if seed == 2 {
+		"darwin/arm64"
+	} else if initPlat == "linux/amd64" {
+		"linux/arm64"
+	} else {
+		"linux/amd64"
+	}
+	let asset0 = "alpha-\(seed)"
+	let asset1 = "beta-payload-\(seed)"
+	let progDesc = "leaf(base=\(base0),mul=\(mul0)) -> mid(bias=\(mid0)) -> app(embed=data.txt,plat=\(initPlat)) <- other(bias=\(other0))"
+
+	let m = fstest.NewMemory()
+	let bid = sha256.Sum("ergo-build-cache-law-\(seed)")[0:20]
+	if !buildCacheWrite(m, "/bin/ergo", buildCacheFakeElf(bid)) {
+		return buildCacheFailReport(seed, progDesc, []string{}, "setup", "cannot write /bin/ergo")
+	}
+	if !buildCacheWrite(m, "/std/ergo.mod", "module github.com/cevr/ergo/std\n") {
+		return buildCacheFailReport(seed, progDesc, []string{}, "setup", "cannot write /std/ergo.mod")
+	}
+	if !buildCacheWrite(m, "/std/builtin.ergo", "") {
+		return buildCacheFailReport(seed, progDesc, []string{}, "setup", "cannot write /std/builtin.ergo")
+	}
+	if !buildCacheWrite(m, "/std/prelude.ergo", "func PreludeBias() int {\n\t100\n}\n") {
+		return buildCacheFailReport(seed, progDesc, []string{}, "setup", "cannot write /std/prelude.ergo")
+	}
+	if !buildCacheWrite(m, "/std/embed/embed.ergo", "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n") {
+		return buildCacheFailReport(seed, progDesc, []string{}, "setup", "cannot write /std/embed/embed.ergo")
+	}
+	if !buildCacheWrite(m, "/ws/ergo.mod", "module sample\n") {
+		return buildCacheFailReport(seed, progDesc, []string{}, "setup", "cannot write /ws/ergo.mod")
+	}
+
+	let leafInit = "let Base = \(base0)\n\nfunc Tag(x int) int {\n\tx\n}\n\nfunc Compute(x int) int {\n\tx + Base + helper(x)\n}\n"
+	let extraInit = "func helper(x int) int {\n\tx * \(mul0)\n}\n"
+	let otherInit = "let OtherBias = \(other0)\n\nfunc OtherTag(x int) int {\n\tx\n}\n\nfunc OtherVal(x int) int {\n\tx + OtherBias\n}\n"
+	let midInit = "import sample/leaf\n\nfunc Extra(x int) int {\n\tx\n}\n\nfunc Wrap(x int) int {\n\tleaf.Compute(x) + \(mid0)\n}\n"
+	let appInit = "import embed\nimport sample/mid\nimport sample/other\n\nlet payload = embed.File[string](\"data.txt\")\n\nfunc Main(argc int) int {\n\tlet bonus = if payload == \"\(asset0)\" { 1 } else { 9 }\n\tmid.Wrap(argc) + other.OtherVal(argc) + PreludeBias() + bonus\n}\n"
+
+	if !buildCacheWrite(m, "/ws/leaf/leaf.ergo", leafInit) || !buildCacheWrite(m, "/ws/leaf/extra.ergo", extraInit) || !buildCacheWrite(m, "/ws/other/other.ergo", otherInit) || !buildCacheWrite(m, "/ws/mid/mid.ergo", midInit) || !buildCacheWrite(m, "/ws/app/app.ergo", appInit) || !buildCacheWrite(m, "/ws/app/data.txt", asset0) {
+		return buildCacheFailReport(seed, progDesc, []string{}, "setup", "cannot write workspace files")
+	}
+
+	let self = HostSelf{Exe: "/bin/ergo", UnderGoTest: true, Pid: 7 + seed, Disk: evict.NewMemoryDisk()}
+	let mut edits = []string{}
+
+	let (e0, sum0) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "cold", initPlat, 4, true)
+	if e0 != "" {
+		return e0
+	}
+
+	let lane = seed % 4
+	if lane == 0 {
+		edits = edits.Append("noop")
+		let (e1, sum1) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "warm-noop", initPlat, 0, true)
+		if e1 != "" {
+			return e1
+		}
+		if sum1 != sum0 {
+			return buildCacheFailReport(seed, progDesc, edits, "warm-noop", "warm image changed without edit")
+		}
+
+		let leafBody = "let Base = \(base0)\n\nfunc Tag(x int) int {\n\tx\n}\n\nfunc Compute(x int) int {\n\tx + Base + helper(x) + \(seed + 1)\n}\n"
+		if !buildCacheWrite(m, "/ws/leaf/leaf.ergo", leafBody) {
+			return buildCacheFailReport(seed, progDesc, edits, "body-edit", "write failed")
+		}
+		edits = edits.Append("body(sample/leaf)")
+		let (e2, sum2) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "body-edit", initPlat, 1, true)
+		if e2 != "" {
+			return e2
+		}
+		if sum2 == sum0 {
+			return buildCacheFailReport(seed, progDesc, edits, "body-edit", "body edit did not change binary")
+		}
+
+		let otherSig = "let OtherBias = \(other0 + 13)\n\nfunc OtherTag(x int, y int) int {\n\tx + y\n}\n\nfunc OtherVal(x int) int {\n\tx + OtherBias\n}\n"
+		if !buildCacheWrite(m, "/ws/other/other.ergo", otherSig) {
+			return buildCacheFailReport(seed, progDesc, edits, "sig-edit-other", "write failed")
+		}
+		edits = edits.Append("sig(sample/other:OtherTag,OtherBias)")
+		let (e3, sum3) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "sig-edit-other", initPlat, 2, true)
+		if e3 != "" {
+			return e3
+		}
+		if sum3 == sum2 {
+			return buildCacheFailReport(seed, progDesc, edits, "sig-edit-other", "other signature edit did not change binary")
+		}
+
+		let leafSig = "let Base = \(base0 + 17)\n\nfunc Tag(x int, y int) int {\n\tx + y\n}\n\nfunc Compute(x int) int {\n\tx + Base + helper(x) + \(seed + 1)\n}\n"
+		if !buildCacheWrite(m, "/ws/leaf/leaf.ergo", leafSig) {
+			return buildCacheFailReport(seed, progDesc, edits, "sig-edit-leaf", "write failed")
+		}
+		edits = edits.Append("sig(sample/leaf:Tag,Base)")
+		let (e4, _) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "sig-edit-leaf", initPlat, 3, true)
+		if e4 != "" {
+			return e4
+		}
+		return ""
+	}
+
+	if lane == 1 {
+		let midSig = "import sample/leaf\n\nlet MidBias = \(mid0 + 11)\n\nfunc Extra(x int, y int) int {\n\tx + y\n}\n\nfunc Wrap(x int) int {\n\tleaf.Compute(x) + MidBias\n}\n"
+		if !buildCacheWrite(m, "/ws/mid/mid.ergo", midSig) {
+			return buildCacheFailReport(seed, progDesc, edits, "sig-edit-mid", "write failed")
+		}
+		edits = edits.Append("sig(sample/mid:Extra,MidBias)")
+		let (e1, sum1) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "sig-edit-mid", initPlat, 2, true)
+		if e1 != "" {
+			return e1
+		}
+
+		let hideSrc = "func PreludeBias() int {\n\t\(200 + seed)\n}\n"
+		if !buildCacheWrite(m, "/ws/app/hide.ergo", hideSrc) {
+			return buildCacheFailReport(seed, progDesc, edits, "hide-import", "write failed")
+		}
+		edits = edits.Append("hide-top-level(sample/app:PreludeBias)")
+		let (e2, sum2) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "hide-import", initPlat, 1, true)
+		if e2 != "" {
+			return e2
+		}
+		if sum2 == sum1 {
+			return buildCacheFailReport(seed, progDesc, edits, "hide-import", "hiding top-level name did not change binary")
+		}
+
+		if !buildCacheRemove(m, "/ws/leaf/extra.ergo") {
+			return buildCacheFailReport(seed, progDesc, edits, "delete-file-broken", "remove failed")
+		}
+		edits = edits.Append("delete(sample/leaf/extra.ergo)")
+		let (e3, _) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "delete-file-broken", initPlat, 1, false)
+		if e3 != "" {
+			return e3
+		}
+
+		let leafNoExtra = "let Base = \(base0)\n\nfunc Tag(x int) int {\n\tx\n}\n\nfunc Compute(x int) int {\n\tx + Base + x*\(mul0)\n}\n"
+		if !buildCacheWrite(m, "/ws/leaf/leaf.ergo", leafNoExtra) {
+			return buildCacheFailReport(seed, progDesc, edits, "delete-file-fixed", "write failed")
+		}
+		edits = edits.Append("body(sample/leaf:inline-helper)")
+		let (e4, _) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "delete-file-fixed", initPlat, 1, true)
+		return e4
+	}
+
+	if lane == 2 {
+		if !buildCacheWrite(m, "/ws/app/data.txt", asset1) {
+			return buildCacheFailReport(seed, progDesc, edits, "embed-edit", "write failed")
+		}
+		edits = edits.Append("embed(sample/app/data.txt)")
+		let (e1, sum1) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "embed-edit", initPlat, 1, true)
+		if e1 != "" {
+			return e1
+		}
+		if sum1 == sum0 {
+			return buildCacheFailReport(seed, progDesc, edits, "embed-edit", "embedded bytes edit did not change binary")
+		}
+
+		let beforeTargetBuilds = buildCacheListBuildFiles(m, "/cache")
+		edits = edits.Append("target(\(altPlat))")
+		let (e2, sum2) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "target-edit", altPlat, 4, true)
+		if e2 != "" {
+			return e2
+		}
+		if sum2 == sum1 {
+			return buildCacheFailReport(seed, progDesc, edits, "target-edit", "target change did not change binary")
+		}
+
+		let afterTargetBuilds = buildCacheListBuildFiles(m, "/cache")
+		let mut newBuildFile = ""
+		for name in afterTargetBuilds {
+			if !slices.Contains(beforeTargetBuilds, name) {
+				newBuildFile = name
+				break
+			}
+		}
+		if newBuildFile == "" || beforeTargetBuilds.Len() == 0 {
+			return buildCacheFailReport(seed, progDesc, edits, "stored-key-check", "expected distinct build cache entries before and after target edit")
+		}
+		let oldRaw = buildCacheRead(m, filepath.Join([]string{pkgcache.Dir("/cache"), beforeTargetBuilds[0]}))
+		if oldRaw == "" || !buildCacheWrite(m, filepath.Join([]string{pkgcache.Dir("/cache"), newBuildFile}), oldRaw) {
+			return buildCacheFailReport(seed, progDesc, edits, "stored-key-check", "cannot swap build cache entry")
+		}
+		edits = edits.Append("swap-stored-key(\(newBuildFile))")
+		let (e3, sum3) = buildCacheVerifyStep(m, self, seed, progDesc, edits, "stored-key-check", altPlat, 0, true)
+		if e3 != "" {
+			return e3
+		}
+		if sum3 != sum2 {
+			return buildCacheFailReport(seed, progDesc, edits, "stored-key-check", "stored-key mismatch served stale image")
+		}
+		return ""
+	}
+
+	let (frPopCode, frPopImg, frPopOut, frPopStats) = buildCacheExec(m, self, "/cache", initPlat, true, "/ws/out/fresh-pop.bin")
+	let _ = buildCacheRemove(m, "/ws/out/fresh-pop.bin")
+	if frPopCode != 0 || sha256.Sum(frPopImg) != sum0 || frPopStats.PackagesChecked != 4 || frPopStats.BuildHit {
+		return buildCacheFailReport(seed, progDesc, edits, "fresh-reads-nothing", "fresh build on populated cache read cached data: code=\(frPopCode) checked=\(frPopStats.PackagesChecked) hit=\(frPopStats.BuildHit) out=\(strconv.Quote(frPopOut))")
+	}
+	let (frCode, frImg, frOut, frStats) = buildCacheExec(m, self, "/fresh-writes-cache", initPlat, true, "/ws/out/fresh-writes.bin")
+	let _ = buildCacheRemove(m, "/ws/out/fresh-writes.bin")
+	if frCode != 0 || sha256.Sum(frImg) != sum0 || frStats.PackagesChecked != 4 || frStats.BuildHit {
+		return buildCacheFailReport(seed, progDesc, edits, "fresh-writes", "fresh build on empty cache failed: code=\(frCode) checked=\(frStats.PackagesChecked) hit=\(frStats.BuildHit) out=\(strconv.Quote(frOut))")
+	}
+	let (afterFrCode, afterFrImg, _, afterFrStats) = buildCacheExec(m, self, "/fresh-writes-cache", initPlat, false, "/ws/out/after-fresh.bin")
+	let _ = buildCacheRemove(m, "/ws/out/after-fresh.bin")
+	buildCacheClearDir(m, "/fresh-writes-cache")
+	if afterFrCode != 0 || sha256.Sum(afterFrImg) != sum0 || afterFrStats.PackagesChecked != 0 || !afterFrStats.BuildHit {
+		return buildCacheFailReport(seed, progDesc, edits, "after-fresh", "build after --fresh did not hit cache written by --fresh: code=\(afterFrCode) checked=\(afterFrStats.PackagesChecked) hit=\(afterFrStats.BuildHit)")
+	}
+
+	let hostPlat = os.Current().OS + "/" + os.Current().Arch
+	if emit.TargetOf(hostPlat).IsSome() {
+		let (r1Code, r1Img, r1Out, _) = buildCacheExecRun(m, self, "/cache", hostPlat, false)
+		let (rfCode, rfImg, _, _) = buildCacheExec(m, self, "/fresh-cache", hostPlat, true, "/ws/out/run-fresh.bin")
+		let _ = buildCacheRemove(m, "/ws/out/run-fresh.bin")
+		buildCacheClearDir(m, "/fresh-cache")
+		if r1Code != 0 || rfCode != 0 || r1Img != rfImg {
+			return buildCacheFailReport(seed, progDesc, edits, "ergo-run-prime", "run image mismatch: rCode=\(r1Code) rfCode=\(rfCode) out=\(strconv.Quote(r1Out))")
+		}
+		let (r2Code, r2Img, _, r2Stats) = buildCacheExecRun(m, self, "/cache", hostPlat, false)
+		if r2Code != 0 || r2Img != rfImg || r2Stats.PackagesChecked != 0 || !r2Stats.BuildHit {
+			return buildCacheFailReport(seed, progDesc, edits, "ergo-run-warm", "warm run did not hit cache: code=\(r2Code) checked=\(r2Stats.PackagesChecked) hit=\(r2Stats.BuildHit)")
+		}
+	}
+
+	""
+}
+
+// WarmBuildEqualsFreshBuildAfterEachEdit: across seeded multi-package programs
+// in a memory file system and a drawn sequence of edits (function body,
+// signature, new top-level name hiding an imported one, deleted file, embedded
+// file bytes, target platform, stored-key mismatch, --fresh read-nothing-and-write,
+// and ergo run), ergo build and ergo run through compiler/nb2/pkgcache equal a
+// fresh build byte for byte and check only the packages the edit implies.
+// Kills build-pkgcache-key-drops-one-dep-iface-digest,
+// build-pkgcache-key-drops-embed-digest, build-pkgcache-key-drops-target, and
+// build-pkgcache-skips-stored-key-compare.
+law WarmBuildEqualsFreshBuildAfterEachEdit(a bool, b bool, c bool) {
+	let seed = (if a { 4 } else { 0 }) + (if b { 2 } else { 0 }) + (if c { 1 } else { 0 })
+	let report = buildCacheCheckEditSequence(seed)
+	assert report == ""
+	report == ""
+}
