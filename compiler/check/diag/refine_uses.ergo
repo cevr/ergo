@@ -944,10 +944,10 @@ law UnnamedRefinedResultIsChecked(n int) {
 
 // ImportedRefinedUseIsRefusedAsOwn: a use that could leave a refined type's
 // where (arithmetic, a sign, a slice, a constant tail, a literal that writes
-// its type or takes it from the one around it, a let with no value) is refused alike whether the
-// package declares the type (T) or imports it (lib.T), with the Go
-// checker's text (types.md, Refinements 6 and 7, Zero values 3). Seed n
-// picks the use and the place of the type.
+// its type or takes it from the one around it, a let with no value) is
+// refused alike whether the package declares the type (T) or imports it
+// (lib.T), with the Go checker's text (types.md, Refinements 6 and 7, Zero
+// values 3). Seed n picks the use and the place of the type.
 law ImportedRefinedUseIsRefusedAsOwn(n int) {
 	let m = (n%1000 + 1000) % 1000
 	let imported = m%2 == 1
