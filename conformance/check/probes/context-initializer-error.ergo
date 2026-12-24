@@ -1,11 +1,10 @@
-// want S101
 type Fault {}
 type Box { Get() string }
 type Holder { Value string } implements Box
 func Get(h Holder) string      { return h.Value }
-func fail() string fails Fault { return Fault{} }
+func fail() string fails Fault { return Fault{} } // want S108
 func main() needs Console {
-	with context { Box: Holder{Value: try fail()} } {
+	with context { Box: Holder{Value: try fail()} } { // want S101
 		Console.Println("\(Box.Get())")
 	}
 }

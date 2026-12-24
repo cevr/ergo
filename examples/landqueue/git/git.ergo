@@ -30,7 +30,6 @@ let DerivedGlobs = []string{
 	"internal/stage0front/stdsnap/std.snap",
 	"internal/stage0front/stdsnap_gen.go",
 	"runtime/v1/files_gen.go",
-	"internal/selfhostcheck/testdata/check_agree.sites",
 	"compiler/nativert/prebuilt_linux_amd64.ergo",
 }
 

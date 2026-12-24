@@ -451,7 +451,7 @@ func bindTestAmbient(pb mut Pb, fb mut Fb) fails Refused {
 	fb.params = fb.params + 1
 }
 
-// testAmbientUsed is whether the test body withs a context whose header
+// testAmbientUsed is whether the test body withs (or with-trys) a context whose header
 // row lists the runner's TestAmbient (rows.md, Capability rows: "TestAmbient
 // in the row is the test runner's"; Test's ambient 1 to 6). The checker
 // resolves the header row at the context's declaration and records it
@@ -470,7 +470,7 @@ func testAmbientUsed(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) bool fail
 		if syntax.KindOf(tr, x) == syntax.KCallExpr {
 			let ce = syntax.CallExprOf(tr, x)
 			if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && syntax.NodeText(p, ce.Fun) == "with" && dense.Unpack(ce.Trailing) != option.None && syntax.Len(ce.Args) == 1 {
-				let arg = syntax.Item(tr, ce.Args, 0)
+				let (arg, _) = try capsTried(pb, fb, syntax.Item(tr, ce.Args, 0))
 				if syntax.KindOf(tr, arg) == syntax.KIdent {
 					match try namedContextOption(pb, fb, syntax.NodeText(p, arg)) {
 					case option.Some as nc:
@@ -645,6 +645,11 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own 
 	if store.KindOfType(s, row) != store.KRow {
 		return
 	}
+	// Every parameter has its place before a bundle is read: a part is a
+	// local of the body, and one made between two parameters would take the
+	// second's place.
+	let mut bundles = [](int, int){}
+	let mut named = [](string, int){}
 	for t in rowMembers(pb, fb.pkg, s, row) {
 		// wired[P] of a concrete P is no parameter: a call of the literal
 		// passes nothing for it (wiredBound).
@@ -663,16 +668,19 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own 
 				return refuse("capability: a closure over a callee row parameter with no row argument")
 			}
 			let l = newLocal(fb, try capType(pb, c))
-			fb.caps = fb.caps.Put(c.key, l)
+			named = named.Append((c.key, l))
 			fb.params = fb.params + 1
 			continue
 		}
-		// The bundle is the signature's row variable's (sub's frame); its
-		// key, row:P<i>, names the literal's own frame (fb.subst) in the
-		// body, so only its capabilities are bound here (ownBundles).
-		let l = newLocal(fb, b)
+		bundles = bundles.Append((b, newLocal(fb, b)))
 		fb.params = fb.params + 1
-		for k, f in pb.tab.Types[b].Fields {
+	}
+	// A bundle is the signature's row variable's (sub's frame); its key,
+	// row:P<i>, names the literal's own frame (fb.subst) in the body, so
+	// only its capabilities are bound here (ownBundles).
+	for p in bundles {
+		let (bt, l) = p
+		for k, f in pb.tab.Types[bt].Fields {
 			let key = pb.tab.Types[f.T].Key
 			if !strings.HasPrefix(key, "cap:") {
 				return refuse("capability: a bundle field of type \(pb.tab.Types[f.T].Name)")
@@ -682,7 +690,63 @@ func closureCaps(pb mut Pb, fb mut Fb, row dense.ID[store.TKey], sub []int, own 
 			fb.caps = fb.caps.Put(key[4:key.Len()], part)
 		}
 	}
+	// A capability the signature names is its caller's to bind (grammar.md,
+	// Expressions 9), so it wins over the same one of a bundle.
+	for p in named {
+		let (key, l) = p
+		fb.caps = fb.caps.Put(key, l)
+	}
 	ownBundles(pb, fb, fb.subst)
+}
+
+// closureCapsSrc passes trailing blocks to generic callees that provide
+// one or two capabilities beside their row variable R, as sql.Transaction
+// provides Tx and DB: each block reads those and one or two of R's.
+let closureCapsSrc = "type Outer {\n\tName() string,\n}\n\ntype Second {\n\tNum() int,\n}\n\ntype Extra {\n\tTag() string,\n}\n\ntype Other {\n\tMark() string,\n}\n\ntype O { n string } implements Outer\n\nfunc Name(o O) string { o.n }\n\ntype S2 { k int } implements Second\n\nfunc Num(s S2) int { s.k }\n\ntype E { t string } implements Extra\n\nfunc Tag(e E) string { e.t }\n\ntype M { m string } implements Other\n\nfunc Mark(m M) string { m.m }\n\nfunc one[R](t string, block func() string needs R | Extra) string needs R {\n\twith context { Extra: E{t: t} } { block() }\n}\n\nfunc two[R](t string, block func() string needs R | Extra | Other) string needs R {\n\twith context { Extra: E{t: t + \"e\"}, Other: M{m: t + \"m\"} } { block() }\n}\n\nfunc Main(n int, p string) string {\n\twith context { Outer: O{n: p}, Second: S2{k: n * 3} } {\n\t\tlet a = one(\"a\") { Outer.Name() + Extra.Tag() }\n\t\tlet b = two(\"b\") { Outer.Name() + Extra.Tag() + Other.Mark() }\n\t\tlet c = two(\"c\") { \"\\(Second.Num())\" + Other.Mark() + Outer.Name() + Extra.Tag() }\n\t\ta + \"|\" + b + \"|\" + c\n\t}\n}\n"
+
+// ABlocksNamedCapabilitiesFollowItsRowBundle: a block typed by a callee's
+// signature that needs R and capabilities beside it takes R's bundle and
+// then each of those, as its caller passes them: every capability the
+// block reads is its own provider's, to Go's text for any argument. (std
+// sqltest's RollsBackOnInterrupt: with a clock in R, Transaction's block
+// read DB from Tx's provider and Tx from none.)
+//
+// Kills mutant 'fromcheck-closure-row-bundle-parts-between-parameters'
+// (R's capabilities are read from the bundle before the parameters after
+// it have their places, so each of those is read from another's place).
+law ABlocksNamedCapabilitiesFollowItsRowBundle(n int, prefix string) {
+	let k = n % 1000
+	let (out, err) = closureCapsRun(closureCapsSrc, k, prefix)
+	assert err == ""
+	assert out == prefix+"a|"+prefix+"bebm|\(k * 3)cm"+prefix+"ce"
+	true
+}
+
+// closureCapsRun is mixedRowRun in a module named z: the callee's
+// capabilities (z.Extra) come after its row variable (row:P0) in
+// rowMembers' order, as sql.DB does. In module m they come before it.
+func closureCapsRun(src string, k int, prefix string) (string, string) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return ("", "mkdir") }
+	mem.WriteFile("/m/ergo.mod", "module z\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return ("", "mod") }
+	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return ("", "src") }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return ("", "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return ("", "check") }
+		if !r.Checked {
+			return ("", "diag: " + r.Diagnostics[0].Message)
+		}
+		let prog = Program(p, "z", "Main", []nativert.Row{}) catch {
+		case Refused as rf:
+			return ("", "refused: " + rf.Why)
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(k), interp.V{..interp.IntV(0), S: prefix}})
+		if res.Kind != interp.RValue {
+			return ("", "run \(res.Kind): " + res.Msg)
+		}
+		(res.V.S, "")
+	}
 }
 
 // ownBundles binds, under row:P<i>, the bundle of each of fb's own row
@@ -950,14 +1014,14 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 	if syntax.Len(ce.Args) != 1 {
 		return refuse("with: \(syntax.Len(ce.Args)) contexts")
 	}
-	let arg = syntax.Item(tr, ce.Args, 0)
+	let (arg, tried) = try capsTried(pb, fb, syntax.Item(tr, ce.Args, 0))
 	let saved = fb.caps
 	match syntax.ViewOf(tr, arg) {
 	case syntax.ContextLit as cl:
 		if dense.Unpack(cl.Fails) != option.None || dense.Unpack(cl.Needs) != option.None {
 			return refuse("with: a context literal with a header")
 		}
-		try provideAll(pb, fb, cl.Body, false)
+		try capsWithBuild(pb, fb, n, block, fb.file, cl.Body, false)
 	case syntax.Name:
 		match try localContextLit(pb, fb, arg) {
 		case option.Some as lit:
@@ -973,7 +1037,7 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 			if dense.Unpack(cl.Fails) != option.None || dense.Unpack(cl.Needs) != option.None {
 				return refuse("with: a context literal with a header")
 			}
-			try provideAll(pb, fb, cl.Body, false)
+			try capsWithBuild(pb, fb, n, block, fb.file, cl.Body, false)
 		case option.None:
 			let t = try optType(pb, fb, arg)
 			if isCtxBundle(pb, t) {
@@ -993,17 +1057,10 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 			case option.None:
 			}
 			let (file, cd) = try namedContext(pb, fb, try text(pb, fb, arg))
-			if dense.Unpack(cd.Fails) != option.None {
+			if dense.Unpack(cd.Fails) != option.None && !tried {
 				return refuse("with: a named context whose header fails")
 			}
-			let sf = fb.file
-			fb.file = file
-			provideAll(pb, fb, cd.Body, true) catch {
-			case Refused as e:
-				fb.file = sf
-				return e
-			}
-			fb.file = sf
+			try capsWithBuild(pb, fb, n, block, file, cd.Body, true)
 		}
 	case _:
 		let t = try optType(pb, fb, arg)
@@ -1017,9 +1074,192 @@ func withCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr,
 		}
 		return refuse("with: a context of kind \(try kindName(pb, fb, arg))")
 	}
+	if fb.withs[fb.withs.Len()-1].opened {
+		try capsNoExitAction(pb, fb, block)
+	}
 	let r = try valueOf(pb, fb, block, want)
+	match syntax.ViewOf(tr, block) {
+	case syntax.BlockStmt as b:
+		if syntax.Len(b.List) == 0 {
+			// An empty block runs no closeOwned: the with's scope ends here.
+			capsWithLeave(fb, block)
+		}
+	case _:
+	}
+	fb.withs = fb.withs[0 : fb.withs.Len()-1]
 	fb.caps = saved
 	r
+}
+
+// capsTried is the operand a of a with, and whether it is try C of a named
+// context C whose header fails: then C itself, whose entries' own trys
+// pass the build's failures on (rows.md, With 6).
+func capsTried(pb mut Pb, fb mut Fb, a dense.ID[syntax.Node]) (dense.ID[syntax.Node], bool) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	match syntax.ViewOf(tr, a) {
+	case syntax.TryExpr as te:
+		let x = try unparen(pb, fb, te.X)
+		if syntax.KindOf(tr, x) == syntax.KIdent {
+			match try namedContextOption(pb, fb, try text(pb, fb, x)) {
+			case option.Some as nc:
+				let (_, cd) = nc.Value
+				if dense.Unpack(cd.Fails) != option.None {
+					return (x, true)
+				}
+			case option.None:
+			}
+		}
+	case _:
+	}
+	(a, false)
+}
+
+// capsWith is a with whose providers this frame builds, in fb.withs from
+// the start of its build to its block's end, innermost last. The with is
+// the one owner of what it builds (resources.md, Context ownership as
+// built 3): the first resource it builds opens a segment of the exit
+// stack, each one's Close goes on it as it is built, and whatever leaves
+// the block leaves the segment, which runs them, last built first. A
+// defect or a stop unwinds it.
+type capsWith {
+	// file, node and block are the with's own: the call and its block.
+	file  int,
+	node  dense.ID[syntax.Node],
+	block dense.ID[syntax.Node],
+	// building is whether its providers are being built: the entries are
+	// lowered at the with, wherever their context is written.
+	building bool,
+	// opened is whether a resource it built opened its segment.
+	opened bool,
+	// owns is whether it releases what it builds: a context built with no
+	// with (provideAll: a conversion to a Context[R] value, a law's case)
+	// has no block to release at.
+	owns bool,
+	// outer is the capabilities around the with, where its releases run.
+	outer Map[string, int],
+}
+
+// capsWithBuild builds the context body (of file) for the with n of
+// block, in fb.caps, and opens its entry of fb.withs, which withCall
+// ends. A failure of the build leaves the function (rows.md, With 6),
+// never to a catch of the with, so no handler around it is in reach: a try
+// over more than its call (try f() + 1) has none of its own.
+func capsWithBuild(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], block dense.ID[syntax.Node], file int, body dense.ID[syntax.Node], named bool) fails Refused {
+	let sf = fb.file
+	let handlers = fb.handlers
+	fb.withs = fb.withs.Append(capsWith{file: sf, node: n, block: block, building: true, opened: false, owns: true, outer: fb.caps})
+	fb.handlers = []handler{}
+	fb.file = file
+	let add = provideContextBody(pb, fb, body, named, Map[string, bool]{}, []string{}) catch {
+	case Refused as e:
+		fb.file = sf
+		return e
+	}
+	fb.file = sf
+	fb.handlers = handlers
+	fb.caps = capsWithin(fb.caps, add)
+	let top = fb.withs.Len() - 1
+	fb.withs[top] = capsWith{..fb.withs[top], building: false}
+}
+
+// capsOwn registers the release of the provider prov an entry's value v
+// built, on the segment of the with being built: a value of a type with a
+// Close, or of a record whose fields hold one (its parts), unless v names
+// a place, which lends it (resources R11).
+func capsOwn(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node], prov int) fails Refused {
+	let top = fb.withs.Len() - 1
+	if top < 0 || !fb.withs[top].building || !fb.withs[top].owns || try capsLent(pb, fb, v) {
+		return
+	}
+	let t = fb.locals[prov]
+	let c = try closerClose(pb, t)
+	if c == option.None && !(pb.tab.Types[t].Kind == mir.KRecord && (try controlHoldsParts(pb, t, 0))) {
+		return
+	}
+	if !fb.withs[top].opened {
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_enter"})
+		fb.withs[top] = capsWith{..fb.withs[top], opened: true}
+	}
+	let inner = fb.caps
+	fb.caps = fb.withs[top].outer
+	match c {
+	case option.Some as x:
+		let a = try closeAction(pb, fb, x.Value, prov)
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{a}, S: "ergo_on_exit", K: 1})
+	case option.None:
+		try controlCloseParts(pb, fb, prov)
+	}
+	fb.caps = inner
+}
+
+// capsLent is whether the provider v names a place: a local, a parameter,
+// a package let, or a field path of one. A name of a type is its unit
+// value, a new one.
+func capsLent(pb mut Pb, fb mut Fb, v dense.ID[syntax.Node]) bool fails Refused {
+	let x = try unparen(pb, fb, v)
+	match syntax.ViewOf((try parsedOf(pb, fb)).Tree, x) {
+	case syntax.SelectorExpr:
+		true
+	case syntax.Name:
+		let d = try typedOf(pb, fb)
+		match bind.ResolutionOf(d.K.U, d.K.Ps, try pnode(pb, fb, x)) {
+		case bind.Declared as dc:
+			fb.vars.Get(dense.Index(dc.At)) != option.None || (try localLet(pb, fb, dc.At, try text(pb, fb, x))) != option.None
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+// capsNoExitAction refuses a scope.OnExit that the block of a with that
+// owns a resource registers. The action runs at the function's end
+// (runtime.md, Exit actions 2), after the with released its providers, but
+// ergo_on_exit puts it on the innermost segment, the with's own. A
+// function literal and a trailing block of any other call are frames of
+// their own.
+func capsNoExitAction(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut stack = []dense.ID[syntax.Node]{block}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		let mut own = -1
+		match syntax.ViewOf(tr, x) {
+		case syntax.FuncLit:
+			continue
+		case syntax.CallExpr as ce:
+			if try controlTaskTarget(pb, fb, x) == taskV1+"OnExit" {
+				let at = try nodePos(pb, fb, x)
+				return refuse("with: an exit action in the block of a with that owns a resource (the runtime has no frame-level exit action yet), at \(at.File):\(at.Line):\(at.Col)")
+			}
+			match dense.Unpack(ce.Trailing) {
+			case option.Some as t:
+				if syntax.KindOf(tr, ce.Fun) != syntax.KIdent || (try text(pb, fb, ce.Fun)) != "with" {
+					own = dense.Index(t.Value)
+				}
+			case option.None:
+			}
+		case _:
+		}
+		for kid in syntax.Children(tr, x, []uint32{}) {
+			let k = syntax.NodeAt(tr, int(kid))
+			if dense.Index(k) != own {
+				stack = stack.Append(k)
+			}
+		}
+	}
+}
+
+// capsWithLeave leaves the segment of the with whose block is block, when
+// it opened one: its providers are released, last built first.
+func capsWithLeave(fb mut Fb, block dense.ID[syntax.Node]) {
+	for w in fb.withs {
+		if w.opened && !w.building && w.file == fb.file && w.block == block {
+			emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), S: "ergo_exit_leave"})
+		}
+	}
 }
 
 // namedContext is the package's context declaration name: its file and
@@ -1058,10 +1298,16 @@ func namedContextOption(pb mut Pb, fb mut Fb, name string) option.Option[(int, s
 // order); replace entries override the included capability without
 // building the replaced provider.
 func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fails Refused {
-	let add = try provideContextBody(pb, fb, body, named, Map[string, bool]{}, []string{})
-	for k, l in add {
-		fb.caps = fb.caps.Put(k, l)
+	let at = match try parentOf(pb, fb, body) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		body
 	}
+	fb.withs = fb.withs.Append(capsWith{file: fb.file, node: at, block: body, building: true, opened: false, owns: false, outer: fb.caps})
+	let add = try provideContextBody(pb, fb, body, named, Map[string, bool]{}, []string{})
+	fb.withs = fb.withs[0 : fb.withs.Len()-1]
+	fb.caps = capsWithin(fb.caps, add)
 }
 
 // contextEntryReplacedKeys adds to skip the capability keys bound by
@@ -1111,7 +1357,7 @@ func contextEntryReplacedKeys(pb mut Pb, fb mut Fb, tr syntax.Tree, entries synt
 // provideContextIncludes lowers every included named context entry in
 // entries in order, passing skip so overridden capabilities are not
 // built.
-func provideContextIncludes(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax.List, skip Map[string, bool], seen []string) Map[string, int] fails Refused {
+func provideContextIncludes(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax.List, named bool, skip Map[string, bool], seen []string) Map[string, int] fails Refused {
 	let mut add = Map[string, int]{}
 	for i in 0..syntax.Len(entries) {
 		let e = match syntax.ViewOf(tr, syntax.Item(tr, entries, i)) {
@@ -1131,7 +1377,9 @@ func provideContextIncludes(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax
 			return refuse("with: context inclusion cycle at \(name)")
 		}
 		let (file, cd) = try namedContext(pb, fb, name)
-		if dense.Unpack(cd.Fails) != option.None {
+		// A named context's header lists what the one it embeds can fail
+		// with, so its with is tried; a literal has no header to list it.
+		if dense.Unpack(cd.Fails) != option.None && !named {
 			return refuse("with: a named context whose header fails")
 		}
 		let sf = fb.file
@@ -1162,7 +1410,7 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 	}
 	let mut own = []capsEntry{}
 	let innerSkip = try contextEntryReplacedKeys(pb, fb, tr, entries, named, skip)
-	let inc = try provideContextIncludes(pb, fb, tr, entries, innerSkip, seen)
+	let inc = try provideContextIncludes(pb, fb, tr, entries, named, innerSkip, seen)
 	let mut add = Map[string, int]{}
 	for k, l in inc {
 		add = add.Put(k, l)
@@ -1199,6 +1447,7 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 				return refuse("with: no conversion recorded at the provider (checker)")
 			}
 			let ck = ct.Key[4:ct.Key.Len()]
+			try capsOwn(pb, fb, v, c)
 			if skip.Get(ck) == option.None {
 				add = add.Put(ck, c)
 			}
@@ -1224,6 +1473,7 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 			continue
 		}
 		let prov = try lowerExpr(pb, fb, v, -1)
+		try capsOwn(pb, fb, v, prov)
 		for c in needed {
 			add = add.Put(c.key, try provide(pb, fb, c, prov))
 		}
@@ -1260,6 +1510,7 @@ func capsBuildNamed(pb mut Pb, fb mut Fb, es []capsEntry, add Map[string, int]) 
 			fb.caps = capsWithin(outer, built)
 			match try capsTryProvider(pb, fb, es[i].v, capsWaits(es, done, i)) {
 			case option.Some as p:
+				try capsOwn(pb, fb, es[i].v, p.Value)
 				for c in es[i].needed {
 					built = built.Put(c.key, try provide(pb, fb, c, p.Value))
 				}
@@ -4072,11 +4323,11 @@ let capHandleProviderSrc = "type QueueCap {\n\tLen() int,\n\tCap() int,\n}\n\nex
 // capHandleProviderRows are the handle rows for capHandleProviderSrc:
 // Queue's t row, New's constructor c row, Len's Ergo row boxLen and Cap's
 // c row ergo_queue_cap.
-let capHandleProviderRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Len\tm\tboxLen\ngithub.com/cevr/ergo/runtime/v1.Queue.Cap\tc\tergo_queue_cap\th\tint\n"
+let capHandleProviderRows = "github.com/cevr/ergo/runtime/v1.Queue\tt\tqueue\ngithub.com/cevr/ergo/runtime/v1.New\tc\tergo_queue_new\tdesc,int\th\ngithub.com/cevr/ergo/runtime/v1.Queue.Len\tfx\tboxLen\ngithub.com/cevr/ergo/runtime/v1.Queue.Cap\tc\tergo_queue_cap\th\tint\n"
 
 // capHandleErgoRows are the rows of capHandleErgoSrc: the type's Ergo row and
 // its constructor's, and none for an operation.
-let capHandleErgoRows = "example.com/ext.Cell\tm\tcell\nexample.com/ext.NewCell\tm\tnewCellBody\n"
+let capHandleErgoRows = "example.com/ext.Cell\tfx\tcell\nexample.com/ext.NewCell\tfx\tnewCellBody\n"
 
 // capHandleErgoSrc is a package whose capability Cell is provided by a
 // handle whose type has the Ergo row cell: Next takes the body mut, Add
@@ -4094,12 +4345,12 @@ func capHandleErgoSrc(called bool) string {
 func capHandleErgoEach(called bool, useFirst bool, n int) (int, string) {
 	let src = capHandleErgoSrc(called)
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
-	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
-	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
+	mem.MkdirAll("/fx") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/fx/ergo.mod", "module fx\ntrust go fx\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
+	mem.WriteFile("/fx/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		let st = driver.Discover("/fx", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/fx", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
 		if !r.Checked {
 			return (-1, "diag: " + r.Diagnostics[0].Message)
 		}
@@ -4113,7 +4364,7 @@ func capHandleErgoEach(called bool, useFirst bool, n int) (int, string) {
 func capHandleErgoLower(p load.Program, useFirst bool, n int) (int, string) fails Refused {
 	let mut pb = NewPb(p, true)
 	SetRows(&pb, try Rows(capHandleErgoRows))
-	let at = try pkgIndex(&pb, "m")
+	let at = try pkgIndex(&pb, "fx")
 	let names = if useFirst { []string{"use", "Main"} } else { []string{"Main", "use"} }
 	for name in names {
 		let _ = try Func(&pb, at, try fnNamed(&pb, at, name), []int{})
@@ -4178,16 +4429,16 @@ let capHandleClosureSrc = "type Streaming {\n\tReply() int,\n}\n\ntype Tick {\n\
 // why not.
 func capHandleRun(src string, rows []nativert.Row, n int) (int, string) {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
-	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
-	mem.WriteFile("/m/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
+	mem.MkdirAll("/fx") catch { case fs.Denied | fs.Failed: return (-1, "mkdir") }
+	mem.WriteFile("/fx/ergo.mod", "module fx\ntrust go fx\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "mod") }
+	mem.WriteFile("/fx/p.ergo", src) catch { case fs.NotFound | fs.Denied | fs.Failed: return (-1, "src") }
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
-		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
+		let st = driver.Discover("/fx", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "discover") }
+		let (r, p) = modcheck.CheckLoaded(st, "/fx", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return (-1, "check") }
 		if !r.Checked {
 			return (-1, "diag: " + r.Diagnostics[0].Message)
 		}
-		let prog = Program(p, "m", "Main", rows) catch {
+		let prog = Program(p, "fx", "Main", rows) catch {
 		case Refused as rf:
 			return (-1, "refused: " + rf.Why)
 		}
@@ -4231,5 +4482,108 @@ law HandleCapabilityProviderAndSuppliedClosureCapLower(n int) {
 	let (g2, e2) = capHandleRun(capHandleClosureSrc, []nativert.Row{}, 0)
 	assert e2 == ""
 	assert g2 == 7
+	true
+}
+
+// capsWithHead is the head of the with-scope laws' programs: One and Two
+// are resources whose Close pushes 91 and 72 on a trace, Pair holds a One
+// in a field, and open fails for a negative argument after it pushed 1.
+let capsWithHead = "import scope\nimport sync\n\ntype Bad { N int }\n\ntype A { Get() int }\n\ntype B { Read() int }\n\ntype One { id int, log sync.Ref[int] } implements A, Closer\n\nfunc Get(o One) int { o.id }\n\nfunc Close(o One) { o.log.Update(func(v int) int { v*100 + 90 + o.id }) }\n\ntype Two { id int, log sync.Ref[int] } implements B, Closer\n\nfunc Read(t Two) int { t.id }\n\nfunc Close(t Two) { t.log.Update(func(v int) int { v*100 + 70 + t.id }) }\n\ntype Pair { one One } implements B\n\nfunc Read(p Pair) int { p.one.id }\n\ntype Src { Log() sync.Ref[int] }\n\ntype Held { c sync.Ref[int] } implements Src\n\nfunc Log(h Held) sync.Ref[int] { h.c }\n\nfunc add(n int) needs Src { Src.Log().Update(func(v int) int { v*100 + n }) }\n\nfunc one(n int) One needs Src { One{id: n, log: Src.Log()} }\n\nfunc two(n int) Two needs Src { Two{id: n, log: Src.Log()} }\n\nfunc open(n int) Two fails Bad needs Src {\n\tadd(1)\n\tif n < 0 {\n\t\tfail Bad{N: n}\n\t}\n\ttwo(n)\n}\n\nfunc boom(n int) int fails Bad {\n\tif n < 0 {\n\t\tfail Bad{N: n}\n\t}\n\tn\n}\n\nfunc lend(o One) int needs Src { with context { A: o } { add(5); A.Get() } }\n\nfunc lendExit(o One) int needs Src { with context { A: o } { let c = Src.Log(); scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }; A.Get() } }\n\nlet plain = context needs Src { A: one(1) }\n\nlet both = context needs Src { A: one(1), B: two(2) }\n\nlet good = context fails Bad needs Src { A: one(1), B: try open(2) }\n\nlet bad = context fails Bad needs Src { A: one(1), B: try open(-3) }\n\nlet sum = context fails Bad needs Src { A: one(1), B: two(try boom(-3) + 1) }\n\nlet outer = context fails Bad needs Src { bad }\n\nfunc Main(argc int) int {\n\tlet log = sync.NewRef[int](0)\n\twith context { Src: Held{c: log} } {\n\t\tlet r = body(argc) catch {\n\t\tcase Bad as b:\n\t\t\t10 - b.N\n\t\t}\n\t\tadd(8)\n\t\tlog.Get()*100 + r\n\t}\n}\n\n"
+
+// capsWithRun runs capsWithHead with body on the interpreter: the trace
+// the program left, then its result's two digits (a Bad{N} body fails with
+// is 10-N).
+func capsWithRun(body string) string { controlFrameRun(capsWithHead + "func body(n int) int fails Bad needs Src " + body + "\n") }
+
+// WithReleasesItsProvidersAtItsEnd: a with owns the resources it builds
+// and releases them when its block ends, last built first, on every way
+// out of the block, before what follows the with (resources.md, Context
+// ownership as built 3). A lent one it leaves (4). Each want is the Go
+// route's; testdata/withtry.ergo adds a defect and a stop, and the built
+// program.
+law WithReleasesItsProvidersAtItsEnd() {
+	let cases = [](string, string){
+		("{ with both { add(5); A.Get() + B.Read() } }", "572910803"),
+		("{ let r = with plain { add(5); A.Get() }; add(6); r }", "591060801"),
+		("{ with context { B: Pair{one: one(3)} } { add(5); B.Read() } }", "5930803"),
+		("{ with plain { let k = with plain { A.Get() }; add(6); k + A.Get() } }", "9106910802"),
+		("{ with plain { if A.Get() == n { return Src.Log().Get() + 5 }; 0 } }", "910805"),
+		("{ with both { add(5); boom(A.Get() - B.Read() - 3) } }", "572910814"),
+		("{ let r = with plain { add(5); boom(0 - A.Get()) } catch { case Bad as b: add(9); 2 - b.N }; add(6); r }", "59109060803"),
+		("{ let r = with plain { let a = A.Get(); with context { B: two(2) } { add(5); let k = B.Read(); boom(0 - a - k) } } catch { case Bad as b: add(9); 2 - b.N }; add(6); r }", "5729109060805"),
+		("{ let o = one(4); let r = lend(o); add(6); r }", "506940804"),
+	}
+	for c in cases {
+		let (body, want) = c
+		assert (body, capsWithRun(body)) == (body, want)
+	}
+	true
+}
+
+// WithTryLeavesBeforeItsBlock: a failure of a fallible context's build
+// leaves the function that tries it with that failure, before the block
+// runs and past the block's own catch, after the providers already built
+// and then the caller's own resources are released (rows.md, With 6).
+law WithTryLeavesBeforeItsBlock() {
+	let cases = [](string, string){
+		("{ with try good { add(5); A.Get() + B.Read() } }", "10572910803"),
+		("{ with try bad { add(5); A.Get() + B.Read() } }", "1910813"),
+		("{ with try outer { add(5); A.Get() + B.Read() } }", "1910813"),
+		("{ let r = with try bad { add(5); let k = A.Get() + B.Read(); boom(k) } catch { case Bad as b: add(9); 0 - b.N }; add(6); r }", "1910813"),
+		("{ let r = with try sum { add(5); let k = A.Get() + B.Read(); boom(k) } catch { case Bad as b: add(9); 0 - b.N }; add(6); r }", "910813"),
+		("{ let o = one(4); let r = with try bad { add(5); A.Get() + B.Read() }; r + o.id }", "191940813"),
+		("{ let o = two(5); let r = with plain { let k = with try bad { add(5); A.Get() + B.Read() }; k + A.Get() }; r + o.id }", "19191750813"),
+	}
+	for c in cases {
+		let (body, want) = c
+		assert (body, capsWithRun(body)) == (body, want)
+	}
+	true
+}
+
+// WithTryTakesItsTestsAmbient: a test that withs try a fallible context
+// takes the runner's TestAmbient exactly when that context's header lists
+// it, as a plain with's test does (rows.md, Test's ambient).
+law WithTryTakesItsTestsAmbient() {
+	let src = "type Bad { N int }\n\ntype Counter { Next() int }\n\ntype Fixed { base int } implements Counter\n\nfunc Next(f Fixed) int { f.base }\n\nfunc open(b int) Fixed fails Bad { if b < 0 { fail Bad{N: b} }; Fixed{base: b} }\n\nfunc host(b int) Fixed fails Bad needs TestAmbient { try open(b) }\n\nlet onHost = context fails Bad needs TestAmbient { Counter: try host(9) }\n\nlet onNone = context fails Bad { Counter: try open(9) }\n\ntest TakesIt { with try onHost { let _ = Counter.Next() } }\n\ntest TakesNone { with try onNone { let _ = Counter.Next() } }\n"
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "type TestAmbient {\n\tfolder() string,\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let parsed = syntax.Parse(src)
+	assert !parsed.Failed
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: parsed}}}}
+	let res = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } { modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false) }
+	assert res.Findings[0].Len() == 0
+	for c in [](string, int){("TakesIt", 1), ("TakesNone", 0)} {
+		let (name, want) = c
+		let got = Program(res.Prog, "m", name, []nativert.Row{}) catch {
+		case Refused as r:
+			assert (name, r.Why) == (name, "")
+			return false
+		}
+		assert (name, got.Funcs[got.Entry].Params) == (name, want)
+	}
+	true
+}
+
+// WithRefusesAnExitActionInItsScope: a scope.OnExit runs at the function's
+// end, which the with's own segment of the exit stack ends before, so one
+// in the block of a with that owns a resource is refused by name, however
+// deep; a with that owns none and a function of its own take it.
+law WithRefusesAnExitActionInItsScope() {
+	let act = "let c = Src.Log(); scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }"
+	let no = "refused: with: an exit action in the block of a with that owns a resource"
+	for body in []string{"{ with plain { \(act); A.Get() } }", "{ with plain { if A.Get() == n { \(act) }; 0 } }", "{ with plain { with context { B: two(2) } { \(act); A.Get() + B.Read() } } }"} {
+		assert (body, strings.HasPrefix(capsWithRun(body), no)) == (body, true)
+	}
+	let cases = [](string, string){
+		("{ let o = one(4); let r = lendExit(o); add(6); r }", "3306940804"),
+		("{ with plain { let f = func() int { \(act); 4 }; f() + A.Get() } }", "33910805"),
+	}
+	for c in cases {
+		let (body, want) = c
+		assert (body, capsWithRun(body)) == (body, want)
+	}
 	true
 }

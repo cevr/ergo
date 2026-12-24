@@ -1381,6 +1381,8 @@ func compileFunctionBlock(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 	let bs = syntax.BlockStmtOf(parsedAt(ctx, fb.File).Tree, bodyNode)
 	let n = syntax.Len(bs.List)
 	if n == 0 {
+		releaseOpen(prog, fb, bodyNode)
+		releaseClose(prog, fb, bodyNode)
 		EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, bodyNode)
 		return
 	}

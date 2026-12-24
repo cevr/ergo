@@ -141,6 +141,33 @@ law WordsReadLine(args []string) {
 	back == args
 }
 
+// sessionDoubleQuoted is a in double quotes, a backslash before each byte
+// that escapable names.
+func sessionDoubleQuoted(a string) string {
+	let mut text = ""
+	for i in 0..a.Len() {
+		if escapable(a[i]) {
+			text = text + "\\"
+		}
+		text = text + a[i:i+1]
+	}
+	"\"" + text + "\""
+}
+
+// WordsReadDoubleQuotes: arguments each in double quotes read back as they
+// are, the blanks and escaped bytes inside them too.
+law WordsReadDoubleQuotes(args []string) {
+	let mut quoted = []string{}
+	for a in args {
+		quoted = quoted.Append(sessionDoubleQuoted(a))
+	}
+	let back = Words(strings.Join(quoted, " ")) catch {
+	case Unclosed:
+		return false
+	}
+	back == args
+}
+
 // echoed is a run for the laws: its output names the arguments, and an
 // argument list of three ends with status 1.
 func echoed(args []string) Output {

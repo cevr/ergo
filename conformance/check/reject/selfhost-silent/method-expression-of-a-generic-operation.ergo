@@ -1,0 +1,3 @@
+// A generic operation is called on a value, never on its type's name.
+type Runner { Do[A, R](f func() A needs R) A needs R }
+func I() int { Runner.Do() { 1 } } // want S108

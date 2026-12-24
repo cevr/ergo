@@ -1,0 +1,41 @@
+import sync
+
+// Recorded is a store's bell: a store rings it after each Execute that recorded something has committed, and whoever waits for news waits on the latch the next ring opens. Every copy is the same bell.
+type Recorded { next sync.Ref[sync.Latch] }
+
+// NewRecorded is a bell no one has rung.
+func NewRecorded() Recorded { Recorded{next: sync.NewRef(sync.NewLatch())} }
+
+// Next is the latch the next ring opens. A reader takes it before it reads the store: what is recorded after the read then opens the latch it holds.
+func Next(r Recorded) sync.Latch { r.next.Get() }
+
+// Ring wakes every waiter that took its latch before it. It never waits, so no reader holds a writer back.
+func Ring(r Recorded) {
+	let rung = sync.Modify(r.next, func(l sync.Latch) (sync.Latch, sync.Latch) { (l, sync.NewLatch()) })
+	let _ = rung.Open()
+}
+
+// ARingWakesEveryWaiterThatLookedBeforeIt: over any order of looks and rings, a latch taken before a ring is open after it, however many hold it, and a latch taken since the last ring is closed.
+law ARingWakesEveryWaiterThatLookedBeforeIt(steps []bool) {
+	let bell = NewRecorded()
+	let mut taken = [](sync.Latch, bool){}
+	let mut ok = true
+	for _, rings in steps {
+		if rings {
+			bell.Ring()
+			let mut rung = [](sync.Latch, bool){}
+			for _, held in taken {
+				let (latch, _) = held
+				rung = rung.Append((latch, true))
+			}
+			taken = rung
+		} else {
+			taken = taken.Append((bell.Next(), false))
+		}
+		for _, held in taken {
+			let (latch, open) = held
+			ok = ok && latch.IsOpen() == open
+		}
+	}
+	ok
+}

@@ -8,6 +8,6 @@ func Close(r own Res) {}
 func pass[T](x T) T { x }
 
 func main() needs Console {
-	let r = pass(Res{n: 1}) //want: own
+	let r = pass(Res{n: 1}) //want: own // want S108
 	Console.Println("\(r.n)")
 }

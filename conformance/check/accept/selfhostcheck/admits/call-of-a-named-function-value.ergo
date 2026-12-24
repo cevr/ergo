@@ -1,0 +1,10 @@
+type Keep func(g own func())
+type Step func(n int)
+type Run func()
+func each(k Keep, s Step, f own func()) {
+	k(f)
+	s(1)
+	let r = Run(f)
+	r()
+}
+func main() {}

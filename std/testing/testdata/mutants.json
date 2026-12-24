@@ -143,8 +143,7 @@
       "rule": "A number outside lo..hi is out of range.",
       "killers": [
         "std/testing:law:LineIntReadsOrSaysWhy"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-lineint-malformed-says-range",
@@ -156,8 +155,7 @@
       "rule": "A word that is no number is named not a number.",
       "killers": [
         "std/testing:law:LineIntReadsOrSaysWhy"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-fuse-burns-early",
@@ -169,8 +167,7 @@
       "rule": "An armed fuse fails the call Arm chose alone.",
       "killers": [
         "std/testing:law:FuseBurnsTheArmedCall"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-fuse-stays-armed",
@@ -182,8 +179,7 @@
       "rule": "The call that burns the fuse disarms it.",
       "killers": [
         "std/testing:law:FuseBurnsTheArmedCall"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "testing-script-held-unanswered",

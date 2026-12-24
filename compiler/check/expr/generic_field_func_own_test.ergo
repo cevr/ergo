@@ -13,5 +13,5 @@ test GenericFieldFuncTypeKeepsItsOwnParameter {
 	let okSrc = "type Box[P own] { F func(p own P) }\nfunc newBox[P own](f own func(p own P)) Box[P] { Box[P]{F: f} }\n"
 	assert typerDiags(okSrc) == ""
 	let badSrc = "type Box[P own] { F func(p own P) }\nfunc newBox[P own](f own func(p P)) Box[P] { Box[P]{F: f} }\n"
-	assert typerDiags(badSrc) == "\(strings.Index(badSrc, "F: f") + 3) S108 cannot use func(P) as func(own P) in field F: the parameters or results differ"
+	assert typerDiags(badSrc) == "\(strings.Index(badSrc, "F: f") + 3) S108 cannot use func(P) as func(own P) in field F: its takes clause is not func(own P)'s (resources R19, Gap 39)"
 }

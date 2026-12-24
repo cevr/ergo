@@ -1,0 +1,9 @@
+// use's f is not marked own, so it may not outlive the call; k's type marks
+// its parameter own, so the function it holds may keep f.
+func use(k func(own func()), f func()) {
+	k(f) // want S108
+}
+
+func main() {
+	use(func(g own func()) { g() }, func() {})
+}
