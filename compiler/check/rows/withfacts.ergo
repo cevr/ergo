@@ -57,22 +57,9 @@ type binding { key string, entry withfactsHome }
 
 // withfactsHome is an entry and where it is written: the import path of its
 // package ("" for the package checked) and its context's body, which tells a
-// local context from the package's of the same name.
-type withfactsHome { ref EntryRef, path string, body dense.ID[syntax.Node] }
-
-// withfactsFrom is the bindings bs with those of the package they were read
-// in placed in the import path, and the types it declares in their keys too.
-func withfactsFrom(bs option.Option[[]binding], path string) option.Option[[]binding] {
-	match bs {
-	case option.Some{xs}:
-		option.Some{slices.Transform(xs, func(b binding) binding {
-			let key = strings.ReplaceAll(b.key, withfactsOwn, withfactsPlaced(path, ""))
-			binding{key: key, entry: if b.entry.path == "" { withfactsHome{..b.entry, path: path} } else { b.entry }}
-		})}
-	case option.None:
-		option.None
-	}
-}
+// local context from the package's of the same name; an import's entry has
+// none.
+type withfactsHome { ref EntryRef, path string, body dense.Opt[syntax.Node] }
 
 // capName is the name of a capability as a key or a row writes it: the
 // last name of a qualified one, without its type arguments.
@@ -87,7 +74,7 @@ func capName(text string) string {
 }
 
 // withfactsOwn is what a key writes before a type the package it is read in
-// declares; withfactsFrom puts the import's path there. No type's text holds
+// declares; withfactsFace puts the import's path there. No type's text holds
 // an angle bracket, so no name is taken for it.
 let withfactsOwn = "<>."
 
@@ -675,6 +662,69 @@ func withfactsTwoStores(first int, called int, form int) (string, string) {
 	(strings.Join(got, " / "), want)
 }
 
+// WithFactsReadOnlySummaries: what a with binds of an import's context is
+// what the import's own load recorded of it, and none of its trees: over the
+// package as loaded, and over one whose trees hold no entry of any context and
+// no let of the name used, a with gives the same facts and the same findings.
+// The import's contexts, their entries' order and the capability called are
+// drawn (withfactsFaced).
+law WithFactsReadOnlySummaries(n int) {
+	let (whole, bare, want) = withfactsFaced(withfactsDraw(n, 0, 5), withfactsDraw(n, 1, 3), withfactsDraw(n, 2, 3), withfactsDraw(n, 3, 3))
+	assert whole == want
+	bare == want
+}
+
+// withfactsFaced is the facts and the number of findings of one with over a
+// context of the import m/lib, as "ENTRIES: BUILDS; FINDINGS", read with
+// m/lib and m/base as loaded, then with their trees emptied, and what they
+// should be. The block calls m/lib's operation called of A, B and C, which
+// Live binds from the turn-th on, and one operation nothing binds. The forms:
+// 0 lib.Live, 1 a context of m/lib that includes Live and replaces its
+// operation over, 2 a context of the package that embeds lib.Live, 3 a
+// context of m/lib that includes one of m/base, whose operation the block
+// calls, 4 a context value of m/lib, which binds all.
+func withfactsFaced(form int, turn int, called int, over int) (string, string, string) {
+	let ops = []string{"A", "B", "C"}
+	let live = strings.Join(slices.Transform([]int{0, 1, 2}, func(i int) string { "\(ops[(turn+i)%3]): M{}" }), ", ")
+	let base = func(entries string) string { "type Store { Get() int }\ntype P {} implements Store\nfunc Get(p P) int { 0 }\nlet Far = context { \(entries) }\n" }
+	let lib = func(val string, entries string, both string, through string) string {
+		"import m/base\n\ntype A { GA() int }\ntype B { GB() int }\ntype C { GC() int }\ntype M {} implements A, B, C\nfunc GA(m M) int { 0 }\nfunc GB(m M) int { 0 }\nfunc GC(m M) int { 0 }\nfunc Zero() int { base.P{}.Get() }\nlet Live = context { \(entries) }\nlet Both = context { \(both) }\nlet Through = context { \(through) }\nlet \(val) Context[A | B | C] = Live\n"
+	}
+	let operand = []string{"lib.Live", "lib.Both", "W", "lib.Through", "lib.Val"}[form]
+	let call = if form == 3 { "base.Store.Get()" } else { "lib.\(ops[called]).G\(ops[called])()" }
+	let app = "import m/base\nimport m/lib\n\ntype T { H() int }\ntype N {} implements T\nfunc H(n N) int { 0 }\ntype Un { U() int }\nfunc Far() int { base.P{}.Get() }\nlet W = context { T: N{}, lib.Live }\nfunc F() int {\n\twith \(operand) { \(call) + Un.U() }\n}\n"
+	let unit = func(path string, src string) load.Unit { load.Unit{..load.UnitOf(load.TablesOf("", ""), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"/" + path + "/p.ergo"}), Path: path} }
+	let d = load.TypeAt(load.LoadAll([]load.Unit{unit("m/base", base("Store: P{}")), unit("m/lib", lib("Val", live, "Live, replace \(ops[over]): M{}", "A: M{}, base.Far")), unit("m/app", app)}, []types.Iface{}, 1), 2)
+	let read = func(k expr.Pkg) string {
+		let (ds, _, facts) = RowsAndWiths(d.S, k, d.T, uint32(4294967295), 1)
+		let texts = slices.Transform(facts, func(f WithFact) string { "\(strings.Join(slices.Transform(f.Entries, func(e EntryRef) string { "\(e.Context)#\(e.Index)" }), ",")): \(withfactsText(f.Acquired))" })
+		"\(strings.Join(texts, " / ")); \(ds.Len())"
+	}
+	let bare = expr.WithDeps(d.K, slices.Transform(d.K.Deps, func(x expr.Dep) expr.Dep {
+		let mut k = x.K
+		match x.Path {
+		case "m/base":
+			k.Parsed = []syntax.Parsed{syntax.Parse(base(""))}
+		case "m/lib":
+			k.Parsed = []syntax.Parsed{syntax.Parse(lib("Other", "", "", ""))}
+		case _:
+		}
+		expr.Dep{..x, K: k}
+	}))
+	let at = (called - turn + 3) % 3
+	let want = match form {
+	case 1:
+		if called == over { "Both#1: import m/lib.Both; 1" } else { "Live#\(at): import m/lib.Live; 1" }
+	case 3:
+		"Far#0: import m/base.Far; 1"
+	case 4:
+		": value; 0"
+	case _:
+		"Live#\(at): import m/lib.Live; 1"
+	}
+	(read(d.K), read(bare), want)
+}
+
 // withfactsOperand is the context the with operand a names: under its try
 // when its build can fail (with try C; rows.md, With 6).
 func withfactsOperand(tr syntax.Tree, a dense.ID[syntax.Node]) dense.ID[syntax.Node] {
@@ -750,25 +800,11 @@ func withfactsIsLet(k expr.Pkg, path string, name string) bool {
 		if d.Path != path {
 			continue
 		}
-		for p in d.K.Parsed {
-			if p.Failed {
-				continue
-			}
-			for t in syntax.TopDecls(p) {
-				if syntax.KindOf(p.Tree, t) != syntax.KVarDecl {
-					continue
-				}
-				let spec = syntax.VarDeclOf(p.Tree, t).Spec
-				if syntax.KindOf(p.Tree, spec) != syntax.KVarSpec {
-					continue
-				}
-				let names = syntax.VarSpecOf(p.Tree, spec).Names
-				for i in 0..syntax.Len(names) {
-					if types.NameText(p, syntax.Item(p.Tree, names, i)) == name {
-						return true
-					}
-				}
-			}
+		return match store.Lookup(d.S, name) {
+		case option.Some{at}:
+			store.KindName(int(store.DeclOf(d.S, at).Kind)) == "var"
+		case option.None:
+			false
 		}
 	}
 	false
@@ -1081,7 +1117,7 @@ func withfactsPlaceOf(nodes []withfactsNode, h withfactsHome) int {
 // withfactsNodeOf is the entry h of the package, reached from the operand's
 // context top, before what it uses is read.
 func withfactsNodeOf(k expr.Pkg, top withfactsContext, h withfactsHome) option.Option[withfactsNode] {
-	if top.lit && h.body == top.body && h.ref.Context == top.name {
+	if top.lit && h.body == dense.OptOf(top.body) && h.ref.Context == top.name {
 		return option.Some{withfactsNode{home: h, ctx: top, after: []int{}, wraps: []string{}}}
 	}
 	match withfactsNamed(k, h.ref.Context) {
@@ -1424,14 +1460,69 @@ func operandBinds(k expr.Pkg, file int, a dense.ID[syntax.Node], depth int) opti
 		if syntax.KindOf(p.Tree, sel.X) != syntax.KIdent {
 			return option.None
 		}
-		let path = types.ImportPath(p, types.NameText(p, sel.X))
-		for d in k.Deps {
-			if d.Path == path {
-				return withfactsFrom(declBinds(d.K, types.NameText(p, sel.Sel), depth), path)
+		return withfactsImported(k, types.ImportPath(p, types.NameText(p, sel.X)), types.NameText(p, sel.Sel), []string{})
+	}
+	option.None
+}
+
+// withfactsImported is what the context name of the import path of k binds,
+// read from the contexts its own load recorded (expr.CtxFace) and from none
+// of its trees. within is the contexts being read, each "PATH.NAME": one
+// that includes itself, through another package too, is not known.
+func withfactsImported(k expr.Pkg, path string, name string, within []string) option.Option[[]binding] {
+	let at = path + "." + name
+	if slices.Contains(within, at) {
+		return option.None
+	}
+	for d in k.Deps {
+		if d.Path != path {
+			continue
+		}
+		for c in d.K.Contexts {
+			if c.Name == name {
+				return withfactsFace(k, d, c, within.Append(at))
+			}
+		}
+		return option.None
+	}
+	option.None
+}
+
+// withfactsFace is bodyBinds of the context c of the import d of k.
+func withfactsFace(k expr.Pkg, d expr.Dep, c expr.CtxFace, within []string) option.Option[[]binding] {
+	let mut out = []binding{}
+	let mut included = []binding{}
+	for i, e in c.Entries {
+		match e {
+		case expr.CtxKeys{ts}:
+			let home = withfactsHome{ref: EntryRef{Context: c.Name, Index: i}, path: d.Path, body: dense.NoID[syntax.Node]()}
+			for t in ts {
+				let key = strings.ReplaceAll(withfactsCapKey(d.S, d.K, t), withfactsOwn, withfactsPlaced(d.Path, ""))
+				out = slices.Filter(out, func(b binding) bool { b.key != key }).Append(binding{key: key, entry: home})
+			}
+		case expr.CtxInclude as inc:
+			match withfactsImported(k, if inc.Path == "" { d.Path } else { inc.Path }, inc.Name, within) {
+			case option.Some{bs}:
+				included = included.Concat(bs)
+			case option.None:
+				return option.None
 			}
 		}
 	}
-	option.None
+	option.Some{withfactsUnder(out, included)}
+}
+
+// withfactsUnder is the bindings own of a context's entries and, of the
+// bindings included of the contexts it includes, those no entry of its own
+// binds (Context 7).
+func withfactsUnder(own []binding, included []binding) []binding {
+	let mut out = own
+	for b in included {
+		if !option.IsSome(withfactsBinder(out, b.key)) {
+			out = out.Append(b)
+		}
+	}
+	out
 }
 
 // declBinds is what the context named name that k declares binds.
@@ -1488,7 +1579,7 @@ func bodyBinds(k expr.Pkg, p syntax.Parsed, name string, b dense.ID[syntax.Node]
 		for i in 0..syntax.Len(cb.Entries) {
 			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i)) {
 			case syntax.ContextEntry as e:
-				let ref = withfactsHome{ref: EntryRef{Context: name, Index: i}, path: "", body: b}
+				let ref = withfactsHome{ref: EntryRef{Context: name, Index: i}, path: "", body: dense.OptOf(b)}
 				match dense.Unpack(e.Value) {
 				case option.Some:
 					let mut keys = []dense.ID[syntax.Node]{e.Key}
@@ -1522,19 +1613,7 @@ func bodyBinds(k expr.Pkg, p syntax.Parsed, name string, b dense.ID[syntax.Node]
 	case _:
 		return option.None
 	}
-	for bd in embedded {
-		let mut own = false
-		for o in out {
-			if o.key == bd.key {
-				own = true
-				break
-			}
-		}
-		if !own {
-			out = out.Append(bd)
-		}
-	}
-	option.Some{Value: out}
+	option.Some{withfactsUnder(out, embedded)}
 }
 
 // embeddedBinds is what the context the embedding key kn of a context of
@@ -1547,12 +1626,7 @@ func embeddedBinds(k expr.Pkg, p syntax.Parsed, kn dense.ID[syntax.Node], depth 
 	if kind == syntax.KSelectorExpr {
 		let sel = syntax.SelectorExprOf(p.Tree, kn)
 		if syntax.KindOf(p.Tree, sel.X) == syntax.KIdent {
-			let path = types.ImportPath(p, types.NameText(p, sel.X))
-			for d in k.Deps {
-				if d.Path == path {
-					return withfactsFrom(declBinds(d.K, types.NameText(p, sel.Sel), depth+1), path)
-				}
-			}
+			return withfactsImported(k, types.ImportPath(p, types.NameText(p, sel.X)), types.NameText(p, sel.Sel), []string{})
 		}
 	}
 	option.None

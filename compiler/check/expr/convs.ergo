@@ -186,6 +186,11 @@ func HoldsCell(s mut store.Store, k Pkg, t dense.ID[store.TKey]) string {
 // that holds a cell is one.
 func IsCellType(s mut store.Store, k Pkg, t dense.ID[store.TKey]) bool { isSome(resolveRole(*s, k, infer.Unmarked(*s, t))) && HoldsCell(s, k, t) != "" }
 
+// Implements is whether the declaration of got, or of the type got
+// borrows, claims the operation type want or one that includes it
+// (types.md, Interface assignability 1).
+func Implements(s mut store.Store, k Pkg, got dense.ID[store.TKey], want dense.ID[store.TKey]) bool { typeDeclImplements(s, k, k.facts, got, want) }
+
 // convsHeld is HoldsCell's walk in the package k, whose path is path ("" in
 // HoldsCell's own): seen holds a declaration as path.name, so one set
 // serves every package of the walk.

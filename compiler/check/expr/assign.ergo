@@ -785,7 +785,7 @@ func IsErrorType(s store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
 	case option.Some{Value: ref}:
 		if ref.Import == uint32(0) {
 			let di = int(ref.Decl)
-			return di >= 0 && di < k.facts.errDecls.Len() && k.facts.errDecls[di] && di < k.facts.decls.Len() && k.facts.decls[di].isStruct
+			return di >= 0 && di < k.facts.errDecls.Len() && k.facts.errDecls[di] && assignIsRecordDecl(s, k, di, 0)
 		}
 		importedErrorType(s, k, ref)
 	case option.None:
@@ -811,7 +811,7 @@ func importedErrorType(s store.Store, k Pkg, ref store.XRef) bool {
 	}
 	let d = k.Deps[di]
 	let ddi = importDeclIndex(d, ic, int(ref.Decl))
-	if ddi < 0 || ddi >= d.K.facts.decls.Len() || !d.K.facts.decls[ddi].isStruct {
+	if !assignIsRecordDecl(d.S, d.K, ddi, 0) {
 		return false
 	}
 	owns || (ddi < d.K.facts.errDecls.Len() && d.K.facts.errDecls[ddi])
@@ -5367,6 +5367,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 				}
 			}
 			assignInstanceArgs(s, k, t, p, pnames, env, x, ix)
+			assignErrorRowArgs(s, k, t, p, pnames, env, x, ix, slotKinds)
 			for j in 0..syntax.Len(ix.Indices) {
 				let idxNode = syntax.Item(tr, ix.Indices, j)
 				if j < gcons.Len() {
@@ -6074,6 +6075,92 @@ func checkCapTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, at
 	false
 }
 
+// assignIsRecordDecl is whether k's declaration di has a record as its
+// underlying type: a record or a variant, or a type defined over one in any
+// number of steps, across packages (types.md, Defined types 4; Stage 0's
+// isStructNamed). A base held only as its interface has no facts to read and
+// counts as a record, so nothing is refused for it. depth bounds a cycle of
+// definitions within the package; imports have none.
+func assignIsRecordDecl(s store.Store, k Pkg, di int, depth int) bool {
+	if di < 0 || di >= k.facts.decls.Len() || depth > k.facts.decls.Len() {
+		return false
+	}
+	let df = k.facts.decls[di]
+	if df.isStruct {
+		return true
+	}
+	match dense.Unpack(df.underT) {
+	case option.Some{Value: ut}:
+		match lookupTypeDeclRef(s, k, ut) {
+		case option.Some{Value: ref}:
+			if ref.Import == uint32(0) {
+				return assignIsRecordDecl(s, k, int(ref.Decl), depth+1)
+			}
+			if int(ref.Import) > k.Ifaces.Len() {
+				return true
+			}
+			let ic = k.Ifaces[int(ref.Import)-1]
+			let dep = depIdxForPath(k, ic.Path)
+			if dep < 0 {
+				return true
+			}
+			let d = k.Deps[dep]
+			assignIsRecordDecl(d.S, d.K, importDeclIndex(d, ic, int(ref.Decl)), 0)
+		case option.None:
+			let f = foreignIdxOf(s, infer.Unmarked(s, ut))
+			if f < 0 || f >= k.Foreign.Len() {
+				return false
+			}
+			let dep = depIdxForPath(k, k.Foreign[f].Path)
+			if dep < 0 {
+				return true
+			}
+			let d = k.Deps[dep]
+			match store.Lookup(d.S, k.Foreign[f].Name) {
+			case option.Some{Value: dd}:
+				assignIsRecordDecl(d.S, d.K, dense.Index(dd), 0)
+			case option.None:
+				false
+			}
+		}
+	case option.None:
+		false
+	}
+}
+
+// DefinedTypesOverRecordsAreErrorTypes: an error row names a type defined
+// over a record, through any number of steps, written plain or as a generic
+// type's instance, with its base here or in an imported package (types.md,
+// Defined types 4), and a value of it is an error value: it binds an error row
+// parameter, which IsErrorType decides. A type of this package defined over a
+// basic type, a slice, a Map, a tuple or a function type is S104 in the row,
+// at every depth.
+law DefinedTypesOverRecordsAreErrorTypes(kind uint8, steps uint8, generic bool, place uint8) {
+	let bases = []string{"{ F string }", "string", "[]string", "Map[string, int]", "(int, string)", "func(int) int"}
+	let b = int(kind) % bases.Len()
+	let n = 1 + int(steps)%3
+	// The packages of the chain T0 … Tn: all here, all but Tn in lib, or all
+	// in lib (a record's only: the row here then names lib.Tn).
+	let at = int(place) % (if b == 0 { 3 } else { 2 })
+	let (params, pass, args) = if generic { ("[T]", "[T]", "[int]") } else { ("", "", "") }
+	let mut lib = ""
+	let mut here = if at == 0 { "" } else { "import lib\n" }
+	for i in 0..n+1 {
+		let q = if at == 1 && i == n { "lib." } else { "" }
+		let base = if i == 0 { bases[b] } else { "\(q)T\(i - 1)\(pass)" }
+		let decl = "type T\(i)\(params) \(base)\n"
+		if at == 2 || at == 1 && i < n {
+			lib = lib + decl
+		} else {
+			here = here + decl
+		}
+	}
+	let t = if at == 2 { "lib.T\(n)\(args)" } else { "T\(n)\(args)" }
+	let src = here + "func f(x \(t)) fails \(t) { return x }\nfunc one[F](f F) bool fails F { true }\nfunc g(x \(t)) bool {\n\tone(x) catch { case _: false }\n}\n"
+	let got = textFormDiags(lib, src)
+	if b == 0 { got == "" } else { strings.Contains(got, "S104 \(t) is not an error type") }
+}
+
 func isErrorTypeElem(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 	let kind = store.KindOfType(*s, rt)
 	if kind == store.KParam || kind == store.KRow {
@@ -6088,7 +6175,7 @@ func isErrorTypeElem(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 			let di = dense.Index(d)
 			if di >= 0 && di < k.facts.decls.Len() {
 				let df = k.facts.decls[di]
-				return df.isStruct || df.isUnion
+				return df.isUnion || assignIsRecordDecl(*s, k, di, 0)
 			}
 		case option.None:
 		}
@@ -6100,7 +6187,7 @@ func isErrorTypeElem(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 			let di = int(o.Decl)
 			if di >= 0 && di < k.facts.decls.Len() {
 				let df = k.facts.decls[di]
-				return df.isStruct || df.isUnion
+				return df.isUnion || assignIsRecordDecl(*s, k, di, 0)
 			}
 			return true
 		}
@@ -6141,7 +6228,16 @@ func isErrorTypeElem(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 	true
 }
 
+// checkErrorTypeElem is whether rt, written at at in an error row, is an
+// error type, with stage 0's diagnostic when it is not (decl.go rowElem
+// with KindErrors). Never is no error type: a function that never fails
+// writes no fails (types.md, Never).
 func checkErrorTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, at dense.ID[syntax.Node], rt dense.ID[store.TKey]) bool {
+	if isNeverType(*s, k, rt) {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: "S108", Message: "Never is no error row: a function that never fails writes no fails (types.md, Never)"})
+		markBadNode(k, t, at, uint8(1))
+		return false
+	}
 	if isErrorTypeElem(s, k, rt) {
 		return true
 	}
@@ -6149,6 +6245,78 @@ func checkErrorTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, 
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: "S104", Message: "\(txt) is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)"})
 	markBadNode(k, t, at, uint8(1))
 	false
+}
+
+// assignErrorRowArgs checks each row A | B written for an error-row
+// parameter of the generic type instance x (ix, whose parameters' kinds
+// are kinds) as a fails row is checked: the first element that is no error
+// type is reported and refuses x (decl.go instantiateExprs, rowArg). An x
+// refused already, by its count of arguments, is not read further.
+func assignErrorRowArgs(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, env types.Env, x dense.ID[syntax.Node], ix syntax.IndexExpr, kinds []int) {
+	if hasBadNode(k, *t, x, uint8(1)) {
+		return
+	}
+	for j in 0..syntax.Len(ix.Indices) {
+		if j >= kinds.Len() || kinds[j] != types.KindErrors {
+			continue
+		}
+		for leaf in assignOrLeaves(p, syntax.Item(p.Tree, ix.Indices, j)) {
+			let elem = types.Resolve(s, env, leaf)
+			if isWiredNode(p, leaf) || hasInvalidT(*s, elem, 0) {
+				continue
+			}
+			if !checkErrorTypeElem(s, k, t, pnames, leaf, elem) {
+				markBadNode(k, t, x, uint8(1))
+				return
+			}
+		}
+	}
+}
+
+// NeverIsNoErrorRow: Never written where an error row stands is one S108
+// at the Never, wherever the row is written: a declaration, a function
+// type, a call's type argument or a field's, alone or beside an error
+// type. An error type at the same place is no diagnostic, a package's own
+// type named Never too (types.md, Never).
+law NeverIsNoErrorRow(place uint8, beside bool) {
+	let never = if beside { "Bad | Never" } else { "Never" }
+	let worse = if beside { "Bad | Worse" } else { "Worse" }
+	let refused = assignErrorRowSource(place, never, "Bad")
+	let own = assignErrorRowSource(place, never, never) + "type Never {}\n"
+	assignNeverDiags(refused) == "\(strings.LastIndex(refused, "Never")) S108 Never is no error row: a function that never fails writes no fails (types.md, Never)" && assignNeverDiags(assignErrorRowSource(place, worse, worse)) == "" && assignNeverDiags(own) == ""
+}
+
+// assignErrorRowSource is a package that writes the error row row at one
+// place; a call's type argument is written for a function whose own row is
+// held.
+func assignErrorRowSource(place uint8, row string, held string) string {
+	let use = match place % 4 {
+	case 0:
+		"func f() int fails \(row) { 1 }\n"
+	case 1:
+		"func f(g func() int fails \(row)) int { 1 }\n"
+	case 2:
+		"func f(g func() int fails \(held)) int fails \(held) { try pick[int, \(row)](1, g) }\n"
+	case _:
+		"type Held { B Bag[\(row)] }\n"
+	}
+	"type Bad {}\ntype Worse {}\ntype Bag[F] { G func() int fails F }\nfunc pick[A, F](a A, g func() int fails F) int fails F { try g() }\n" + use
+}
+
+// assignNeverDiags is typerDiags with the prelude's Never in the table of
+// foreign types.
+func assignNeverDiags(src string) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Never", Arity: 0, Path: "prelude", Print: "Never", Key: "prelude.Never", Variants: []int{}, VarArgs: [][]int{}}}
+	let k = Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
+	let mut out = []string{}
+	for d in Check(&s, k).LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
 }
 
 func canonicalDeclId(path string, name string) (string, string) {
