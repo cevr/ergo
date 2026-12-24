@@ -149,7 +149,7 @@ law FiberFIFOAndDropUnwind() {
 	runTurns(&m, 8)
 	let parked = m.queue.Len() == 1 && m.queue[0].slots.Len() == 1 && m.queue[0].exits.Len() == 2
 	stopAll(&m)
-	let ends = m.ended.Len() == 3 && m.ended[0].r.V.N == 1 && m.ended[1].r.V.N == 2 && m.ended[2].r.Msg == stopped
+	let ends = m.ended.Len() == 3 && m.ended[0].r.V.N == 1 && m.ended[1].r.V.N == 2 && m.ended[2].r.Msg == StopText
 	parked && ends && m.Ran == []int{1, 2, 3, 1, 2, 3, 1, 2} && m.Out.String() == "1\n2\n1\n2\n1\n2\n8\n7\n" && m.ended[2].slots.Len() == 0 && m.ended[2].exits.Len() == 0 && m.ended[2].exitFrames.Len() == 0 && m.stackSlots == 0
 }
 

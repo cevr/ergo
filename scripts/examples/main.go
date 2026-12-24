@@ -37,6 +37,7 @@ import (
 	"github.com/cevr/ergo/internal/gobind"
 	"github.com/cevr/ergo/internal/opcount"
 	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 	"github.com/cevr/ergo/internal/stage0front"
 )
 
@@ -770,12 +771,13 @@ func checkPackageFolders(dir string, entries []os.DirEntry) map[string]*folderCh
 		return nil
 	}
 	platform := gobind.Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH}
-	// A native-only package is not checked: its summary names only the
-	// files of its C binding, which no check here selects.
+	// A native-only package's check stops at its extern c or at the import
+	// that reaches one, so its summary holds only the files it reads
+	// (nativeOnlyCheck).
 	checked := make(map[string]*folderCheck, len(dirs))
 	left := nativeOnlyFolders(dirs)
 	for folder := range left {
-		checked[folder] = &folderCheck{embedded: cBindingFiles(folder)}
+		checked[folder] = nativeOnlyCheck(folder)
 	}
 	dirs = slices.DeleteFunc(dirs, func(folder string) bool { return checked[folder] != nil })
 	if len(dirs) == 0 {
@@ -851,6 +853,116 @@ func cBindingFiles(folder string) []string {
 		}
 	}
 	return files
+}
+
+// nativeOnlyCheck is the layout summary of a native-only package folder:
+// the files of its C binding, the files its source embeds, and the mapped
+// assets its imports select. The loader selects a mapped asset before any
+// check, so those are its own facts (Analysis.MappedPaths); an embed is
+// resolved by the check, which a package that imports a refused one never
+// gets, so the embeds are read from the source. The refusal is no error
+// here: leaveNativeOnly names the package.
+func nativeOnlyCheck(folder string) *folderCheck {
+	embeds, err := nativeOnlyEmbeds(folder)
+	if err != nil {
+		return &folderCheck{err: err}
+	}
+	a, err := stage0front.CheckDir(folder)
+	if err != nil {
+		return &folderCheck{err: err}
+	}
+	return &folderCheck{embedded: append(cBindingFiles(folder), embeds...), mapped: a.MappedPaths()}
+}
+
+// nativeOnlyEmbeds is the files the package folder's embeds select. An embed
+// is read by the place and form the checker holds it to (embedCall): the
+// whole initializer of an immutable package let, a call with one type and
+// one pattern. No function is named, so embedded[T] and any function that
+// wraps it read the same; a let of that form that is no embed admits a file
+// only when its text names one. A pattern that is not a literal selects
+// nothing here, so its files stay layout errors.
+func nativeOnlyEmbeds(folder string) ([]string, error) {
+	sources, err := filepath.Glob(filepath.Join(folder, "*.ergo"))
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, source := range sources {
+		text, err := os.ReadFile(source)
+		if err != nil {
+			return nil, err
+		}
+		file, err := syntax.Parse(string(text))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", source, err)
+		}
+		for _, decl := range file.Decls {
+			let, ok := decl.(*syntax.VarDecl)
+			if !ok || let.Mut.IsValid() {
+				continue
+			}
+			for _, spec := range let.Specs {
+				if len(spec.Values) != 1 {
+					continue
+				}
+				call, ok := spec.Values[0].(*syntax.CallExpr)
+				if !ok || len(call.Args) != 1 {
+					continue
+				}
+				typed, ok := call.Fun.(*syntax.IndexExpr)
+				lit, isLit := call.Args[0].(*syntax.BasicLit)
+				if !ok || !isLit || len(typed.Indices) != 1 {
+					continue
+				}
+				pattern, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					continue // a number
+				}
+				selected, err := nativeOnlyEmbedded(folder, pattern)
+				if err != nil {
+					return nil, err
+				}
+				files = append(files, selected...)
+			}
+		}
+	}
+	return files, nil
+}
+
+// nativeOnlyEmbedded is the files pattern selects below folder, by the rule
+// of the loader's ResolveEmbed: a match is a file or a folder, and a folder
+// gives every file below it but those under a name that starts with "." or
+// "_", unless the pattern starts with "all:".
+func nativeOnlyEmbedded(folder, pattern string) ([]string, error) {
+	pattern, all := strings.CutPrefix(pattern, "all:")
+	if !fs.ValidPath(pattern) || pattern == "." {
+		return nil, nil
+	}
+	tree := os.DirFS(folder)
+	matches, err := fs.Glob(tree, pattern)
+	if err != nil {
+		return nil, nil // no pattern: it selects no file
+	}
+	var files []string
+	for _, match := range matches {
+		err := fs.WalkDir(tree, match, func(name string, d fs.DirEntry, err error) error {
+			switch {
+			case err != nil:
+				return err
+			case name != match && !all && (strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_")):
+				if d.IsDir() {
+					return fs.SkipDir
+				}
+			case d.Type().IsRegular():
+				files = append(files, filepath.Join(folder, filepath.FromSlash(name)))
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
 }
 
 // leaveNativeOnly takes the native-only packages out of what the runner
@@ -950,10 +1062,15 @@ func packageAssetSources(p *program, dir, label string, assets map[string]bool) 
 	var problems []string
 	for _, entry := range entries {
 		if strings.HasSuffix(entry.Name(), ".ergo") {
-			if fc, err := p.checkedDir(dir); err == nil {
-				for _, name := range fc.embedded {
-					assets[name] = true
-				}
+			fc, err := p.checkedDir(dir)
+			if err != nil {
+				// Which files the package embeds is not known: say why,
+				// so a stray line below has its cause beside it.
+				problems = append(problems, fmt.Sprintf("%s: the layout cannot read the package: %v", label, err))
+				break
+			}
+			for _, name := range fc.embedded {
+				assets[name] = true
 			}
 			break
 		}
