@@ -1588,7 +1588,7 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		}
 		// A wired[P] of the callee's needs row is the capabilities of its
 		// argument's wire form (expr.Typer WiredNeeds; types.md, Codecs 9).
-		let uses = if dense.In(env.wiredNeeds, n) && dense.Of(env.wiredNeeds, n) >= 0 { env.wiredNeedsRows[dense.Of(env.wiredNeeds, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-1]) }
+		let uses = if dense.In(env.wiredNeeds, n) && dense.Of(env.wiredNeeds, n) >= 0 { rowsNeedsKnown(s, env.wiredNeedsRows[dense.Of(env.wiredNeeds, n)].Errs) } else { rowsNeedsKnown(s, store.OperandsOf(s, ops[ops.Len()-1])) }
 		// A row parameter of a generic callee is the row its instance gives
 		// it (actor.StartMachine's R | W | time.Scheduler at M's rows), with
 		// or without a with around the call (rows.md, Capability rows 2).
@@ -1651,6 +1651,35 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		}
 	case option.None:
 	}
+}
+
+// rowsNeedsKnown is a callee's needs row without its refused elements,
+// which are reported where the row is written: a call charges the rest
+// (rows.md, Capability rows 2).
+func rowsNeedsKnown(s store.Store, row []dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	let mut out = []dense.ID[store.TKey]{}
+	for e in row {
+		if store.KindOfType(s, e) != store.KBasic || store.ArgOf(s, e) != 0 {
+			out = out.Append(e)
+		}
+	}
+	out
+}
+
+// AnUnknownNeedLeavesTheKnownOnes: a call of a function whose needs row
+// names an unknown capability, at any place in the row, reports what a call
+// of the same function without that name does: each known capability the
+// caller does not list, in a generic function's row that writes wired[T]
+// as in a plain one's (call).
+law AnUnknownNeedLeavesTheKnownOnes(members int, place int, wired bool) {
+	let count = (members%3+3)%3 + 1
+	let at = (place%(count+1) + count + 1) % (count + 1)
+	let names = []string{"Ant", "Bee", "Cat"}[0:count]
+	let types = "type Ant { Go() }\ntype Bee { Go() }\ntype Cat { Go() }\n"
+	let head = if wired { "func caller(l Lv) { callee(l) }\n" + types + "type Bad { Text string }\ntype Lv { name string }\nfunc ParseLv(s string) Lv fails Bad { Lv{name: s} }\nfunc Wire(l Lv) string { l.name }\nfunc callee[T wire](v T) needs wired[T] | " } else { "func caller() { callee() }\n" + types + "func callee() needs " }
+	let known = rowLines(head + strings.Join(names, " | ") + " { }\n")
+	let mixed = names[0:at].Concat([]string{"Nope"}).Concat(names[at:])
+	known.Len() == count && rowLines(head+strings.Join(mixed, " | ")+" { }\n") == known
 }
 
 // GenericErrorRowsAreTheInstances: a row parameter F of a generic
