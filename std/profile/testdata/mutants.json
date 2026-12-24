@@ -9,8 +9,7 @@
       "from": "\tif !Counters.On() {\n",
       "to": "\tif false {\n",
       "rule": "Off, a region is one On() branch and its body: it begins, ends and reads nothing.",
-      "killers": ["std/profile:law:DisabledProfilerCostsOneBranch"],
-      "gap": "not-run-crunch"
+      "killers": ["std/profile:law:DisabledProfilerCostsOneBranch"]
     },
     {
       "name": "profile-memory-readings-fall",
@@ -20,8 +19,7 @@
       "from": "Instructions: s.now.Instructions + step.Instructions",
       "to": "Instructions: s.now.Instructions - step.Instructions",
       "rule": "A counter tree's readings never fall.",
-      "killers": ["std/profile/memory:law:profile.Counters.CountsAreMonotonic under onCounters"],
-      "gap": "not-run-crunch"
+      "killers": ["std/profile/memory:law:profile.Counters.CountsAreMonotonic"]
     },
     {
       "name": "profile-whole-converts-before-bound",
