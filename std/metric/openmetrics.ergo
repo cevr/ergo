@@ -329,6 +329,31 @@ func labelToTraceField(l Label) trace.Field {
 	}
 }
 
+// LabelToTraceFieldKeepsRedaction: a label made from a secret becomes a
+// trace.RedactedVal field, and any other label a string field of its value;
+// both keep the label's key.
+law LabelToTraceFieldKeepsRedaction(key string, secret string, plain string) {
+	let hidden = labelToTraceField(RedactedFrom(key, config.NewRedacted(secret)))
+	always hidden.Key == key
+	always match hidden.Value {
+	case trace.RedactedVal:
+		true
+	case _:
+		false
+	}
+	let shown = labelToTraceField(LabelOf(key, plain))
+	always shown.Key == key
+	always match shown.Value {
+	case trace.StrVal as s:
+		s.Value == plain
+	case trace.RedactedVal:
+		plain == RedactedText()
+	case _:
+		false
+	}
+	true
+}
+
 func seriesToTraceField(s SeriesSnapshot) trace.Field {
 	let mut sub = []trace.Field{}
 	for l in s.Labels {
