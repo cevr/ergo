@@ -1,0 +1,14 @@
+// A defined type over a record is a distinct error type, so an error row may
+// name it (docs/spec/types.md, Conversions / Defined types 4).
+
+type Base { F string }
+
+type Fault Base
+
+func fail(x Fault) fails Fault {
+	return x
+}
+
+func main() needs Console {
+	Console.Println("c")
+}

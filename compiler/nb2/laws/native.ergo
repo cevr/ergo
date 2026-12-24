@@ -1,11 +1,14 @@
+import compiler/check/modcheck
 import compiler/nativert
 import compiler/nb2/backend
 import compiler/nb2/emit
+import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/nb2/rc
 import exec
 import fs
+import fstest
 import option
 import os
 import strconv
@@ -342,7 +345,7 @@ func RunNativeLinked(p mir.Program, lawFi int, cases [][]interp.V, sites []Somet
 
 // RunNative compiles p's law lawFi over cases with compiler/nb2/emit.Native
 // (using rt for freestanding runtime objects, or empty for unlinked) and runs
-// the resulting ELF64 binary under a 256 MiB / 10s prlimit bound (judgeNodes).
+// the resulting ELF64 binary under nativeDefaultBound (judgeNodes).
 func RunNative(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
 	let (wrapped, wrapErr) = WrapForNative(p, lawFi, cases)
 	if wrapErr != "" {
@@ -520,8 +523,248 @@ func runImage(text string, n int, sites []SometimesSite, counted bool, tmpDir st
 	runImageFresh(text, n, sites, counted, tmpDir, binTag, func() string { "" })
 }
 
+// nativeBound is what the kernel allows one process of a law's image: Data
+// bytes of writable memory (RLIMIT_DATA), and CPU seconds, Range plus one
+// for each case of a process that runs several, Alone for one case.
+type nativeBound {
+	Data  int,
+	Range int,
+	Alone int,
+}
+
+// nativeDefaultBound is the bound of every law run. Data counts what the
+// image can write, not the address space a task's slot only reserves
+// (ergo_task_fiber.c), and holds Main's stack, 1 GiB, whole. The seconds
+// stop a hung image and never judge: a range that spends them runs again as
+// its halves, and one case that does is reported as cut (nativeCut).
+let nativeDefaultBound = nativeBound{Data: 2147483648, Range: 10, Alone: 120}
+
+func nativeSeconds(b nativeBound, cases int) int { if cases <= 1 { b.Alone } else { b.Range + cases } }
+
+// nativeCutPrefix and nativeKilledPrefix start the two reasons nativeCut
+// gives, which nativeCutOf reads back.
+let nativeCutPrefix = "native: the runner's bound of "
+let nativeKilledPrefix = "native: killed from outside"
+
+// nativeCut is why r, the end of a process under b with secs CPU seconds, is
+// no verdict of the image: the bound ended it (SIGXCPU at the CPU limit, an
+// allocation or a stack the kernel refused past Data), or a SIGKILL that is
+// not the bound's did. It is "" for any other end, a crash included.
+func nativeCut(b nativeBound, secs int, r exec.Result, image string) string {
+	if r.Status == 128+24 {
+		return nativeCutPrefix + "\(secs) s of CPU ended the \(image)"
+	}
+	if r.Status == 128+9 {
+		return nativeKilledPrefix + " (SIGKILL), not by the runner's bound: the \(image)"
+	}
+	if r.Status == 2 && (strings.Contains(r.Stderr, "fatal error: runtime: out of memory") || strings.Contains(r.Stderr, "fatal error: out of memory") || strings.Contains(r.Stderr, "fatal error: nb2: cannot map ")) {
+		let first, _ = strings.CutOrAll(strings.TrimSpace(r.Stderr), "\n")
+		return nativeCutPrefix + "\(b.Data / 1048576) MiB of writable memory ended the \(image): " + first
+	}
+	""
+}
+
+// nativeCutOf is the first of a law's native and rc refusals that is a cut
+// (nativeCut), or "": the law was not judged, whatever the interpreter said.
+func nativeCutOf(native string, rcWhy string) string {
+	for why in []string{native, rcWhy} {
+		if strings.HasPrefix(why, nativeCutPrefix) || strings.HasPrefix(why, nativeKilledPrefix) {
+			return why
+		}
+	}
+	""
+}
+
+// nativeSignal names the signal of a crash's exit status, or is "".
+func nativeSignal(status int) string {
+	if status == 128+4 {
+		" (SIGILL)"
+	} else if status == 128+6 {
+		" (SIGABRT)"
+	} else if status == 128+7 {
+		" (SIGBUS)"
+	} else if status == 128+8 {
+		" (SIGFPE)"
+	} else if status == 128+11 {
+		" (SIGSEGV)"
+	} else {
+		""
+	}
+}
+
+// nativeCutSource is the fixture of AnImageCutByTheRunnersBoundIsReportedAsTheBound:
+// Spins never ends, and Nests holds with 200 tasks alive at once.
+let nativeCutSource = "import task\n\nfunc Spins() bool {\n\tlet mut n = 0\n\tfor n >= 0 {\n\t\tn = 1 - n\n\t}\n\tn == 5\n}\n\nfunc down(n int) int {\n\tif n == 0 {\n\t\treturn 0\n\t}\n\tlet t = task.Go(func() int { down(n - 1) })\n\tt.Wait() + 1\n}\n\nfunc Nests() bool { down(200) == 200 }\n"
+
+// nativeCutProgram lowers the function name of nativeCutSource, under a std
+// that holds the prelude's Task and task's Go alone.
+func nativeCutProgram(name string) option.Option[mir.Program] {
+	let mem = fstest.NewMemory()
+	for d in []string{"/ws/demo", "/std/task"} {
+		mem.MkdirAll(d) catch {
+		case fs.Denied | fs.Failed:
+			return option.None
+		}
+	}
+	let files = [](string, string){
+		("/ws/ergo.mod", "module demo\n"),
+		("/ws/demo/demo.ergo", nativeCutSource),
+		("/std/builtin.ergo", ""),
+		("/std/prelude.ergo", caseEndPrelude),
+		("/std/task/task.ergo", "extern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R defects) Task[T, E] needs R\n"),
+	}
+	for f in files {
+		let (path, text) = f
+		mem.WriteFile(path, text) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return option.None
+		}
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "/std", []string{"./demo"}) catch {
+		case LoadError:
+			return option.None
+		}
+	}
+	let mut pb = fromcheck.NewPb(loaded.Program, true)
+	fromcheck.SetRows(&pb, loaded.Rows)
+	let p = fromcheck.ProgramOn(&pb, loaded.Targets[0], name) catch {
+	case fromcheck.Refused:
+		return option.None
+	}
+	option.Some{Value: p}
+}
+
+// nativeCutRun judges p's entry over one case of no input, under b.
+func nativeCutRun(b nativeBound, p mir.Program, tag string) NativeResult needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		""
+	}
+	let (wrapped, wrapErr) = WrapForNative(p, p.Entry, [][]interp.V{[]interp.V{}})
+	if wrapErr != "" {
+		return NativeResult{Status: NativeRefused, Why: wrapErr, FailCase: -1}
+	}
+	let image = emit.Native(wrapped, nativert.PrebuiltLinuxAmd64()) catch {
+	case emit.NotEmitted as ne:
+		return NativeResult{Status: NativeRefused, Why: ClassifyEmitRefusal(ne.Op, ne.Why), FailCase: -1}
+	}
+	b.nativeRunUnder(image.Text(), 1, []SometimesSite{}, false, dir, tag, func() string { "" })
+}
+
+// nativeCutLine is the outcome the report prints of a law the interpreter
+// held and whose native run ended as r.
+func nativeCutLine(r NativeResult) string {
+	let status = if r.Status == NativeHolds { VHolds } else if r.Status == NativeRefused { VRefused } else { VDisagree }
+	let held = LawResult{Pkg: "p", Name: "L", Label: "law L", Exhaustive: false, CasesRun: 1, InterpStatus: VHolds, InterpWhy: "", InterpLane: "", Input: "", NativeStatus: status, NativeWhy: r.Why, NativeLane: "", NativeInput: "", RCStatus: VHolds, RCWhy: "", RCLane: "", RCInput: "", Cached: false, HandOn: option.None}
+	match runnerLawNativeOutcome(held) {
+	case backend.CasePass:
+		"ok"
+	case backend.CaseRefused as c:
+		"REFUSED " + c.Why
+	case backend.CaseDisagree as c:
+		"DISAGREE " + c.Why
+	case backend.CaseFail | backend.CaseUnlisted:
+		"other"
+	}
+}
+
+// nativeModelEnd is how Linux ends an image under c's prlimit flags that
+// asks for cpu seconds, reserved bytes of address space and written bytes of
+// writable memory: SIGXCPU at a CPU limit's soft end, SIGKILL where that is
+// its hard end too, and a refused task's stack past a memory limit.
+func nativeModelEnd(c exec.Command, cpu int, reserved int, written int) exec.Result {
+	for a in c.Args {
+		let flag, val = strings.CutOrAll(a, "=")
+		let soft, hard = strings.CutOrAll(val, ":")
+		let lim = strconv.Atoi(soft) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			0
+		}
+		if flag == "--cpu" && cpu >= lim {
+			return exec.Result{Status: if hard == "" || hard == soft { 128 + 9 } else { 128 + 24 }, Stdout: "", Stderr: ""}
+		}
+		if flag == "--as" && reserved > lim || flag == "--data" && written > lim {
+			return exec.Result{Status: 2, Stdout: "", Stderr: "fatal error: nb2: cannot map a task's stack\n"}
+		}
+	}
+	exec.Result{Status: 0, Stdout: "0\n", Stderr: ""}
+}
+
+// ANativeRunIsCutOnlyWhereTheBoundEndedIt: over the kernel nativeModelEnd
+// models, a law is refused by the bound's name exactly where the bound ended
+// its image. Reserved address space ends none, and a crash or another's
+// SIGKILL is never called the bound. The images themselves run in
+// AnImageCutByTheRunnersBoundIsReportedAsTheBound.
+law ANativeRunIsCutOnlyWhereTheBoundEndedIt() {
+	let b = nativeDefaultBound
+	let c = b.nodeCommand("/law/bin", 1, 1)
+	let line = func(r exec.Result) string { nativeCutLine(b.classifyNode(b.nativeSeconds(1), r, 1, false).Res) }
+	let gib = 1073741824
+	let bound = "REFUSED native: the runner's bound of "
+	let grow = exec.Result{Status: 2, Stdout: "", Stderr: "runtime: out of memory: cannot grow a task's stack\nfatal error: out of memory\n"}
+	assert line(nativeModelEnd(c, 20, 50*gib, gib)) == "ok"
+	assert line(nativeModelEnd(c, 1000, gib, gib)) == bound+"120 s of CPU ended the image"
+	assert line(nativeModelEnd(c, 1, 3*gib, 3*gib)) == bound+"2048 MiB of writable memory ended the image: fatal error: nb2: cannot map a task's stack"
+	assert line(grow) == bound+"2048 MiB of writable memory ended the image: runtime: out of memory: cannot grow a task's stack"
+	assert line(exec.Result{Status: 128 + 11, Stdout: "", Stderr: ""}) == "DISAGREE native exit 139 (SIGSEGV): "
+	line(exec.Result{Status: 128 + 9, Stdout: "", Stderr: ""}) == "REFUSED native: killed from outside (SIGKILL), not by the runner's bound: the image"
+}
+
+// AnImageCutByTheRunnersBoundIsReportedAsTheBound: an image that spins past
+// its CPU seconds and one whose tasks' stacks pass its memory are each
+// refused by a line that names the bound, though the interpreter held the
+// law; the same tasks hold under the default bound, which counts no reserved
+// address space; and an image that crashes stays a disagreement that names
+// its signal. It runs the images: which signal or refusal the kernel answers
+// a limit with is the claim, and no in-process check has it.
+test AnImageCutByTheRunnersBoundIsReportedAsTheBound {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let spins = match nativeCutProgram("Spins") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		assert false
+		return
+	}
+	let nests = match nativeCutProgram("Nests") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		assert false
+		return
+	}
+	// ergo_free of an address no block has: the image reads unmapped memory.
+	let wild = mir.Func{
+		..mir.NewFunc("test.Wild", 0, []int{mir.TInt, mir.TBool}, mir.TBool, []int{}, []mir.Ins{
+			mir.Ins{..wbIns(mir.OConst, 0, -1, -1, -1), K: 64},
+			mir.Ins{..wbIns(mir.OExt, -1, -1, -1, -1), Xs: []int{0}, S: "ergo_free"},
+			mir.Ins{..wbIns(mir.OConst, 1, -1, -1, -1), K: 1},
+			wbIns(mir.ORet, -1, 1, -1, -1),
+		}, 0),
+		MutArgs: []bool{},
+	}
+	let crashes = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{wild}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let small = nativeBound{Data: 1090519040, Range: 1, Alone: 1}
+	let (spin, tight, held, crash) = with runnerBudgetHost {
+		(small.nativeCutRun(spins, "nb2_laws_cut_spins"), small.nativeCutRun(nests, "nb2_laws_cut_tight"), nativeDefaultBound.nativeCutRun(nests, "nb2_laws_cut_nests"), nativeDefaultBound.nativeCutRun(crashes, "nb2_laws_cut_wild"))
+	}
+	assert nativeCutLine(spin) == "REFUSED native: the runner's bound of 1 s of CPU ended the image" && spin.FailCase == 0
+	assert nativeCutLine(tight) == "REFUSED native: the runner's bound of 1040 MiB of writable memory ended the image: fatal error: nb2: cannot map a task's stack"
+	assert nativeCutLine(held) == "ok"
+	assert strings.HasPrefix(nativeCutLine(crash), "DISAGREE native exit 139 (SIGSEGV): ")
+}
+
 // runImageFresh is runImage with fresh run before each process (judgeNodes).
 func runImageFresh(text string, n int, sites []SometimesSite, counted bool, tmpDir string, binTag string, fresh func() string) NativeResult needs fs.Writes | exec.Runner {
+	nativeDefaultBound.nativeRunUnder(text, n, sites, counted, tmpDir, binTag, fresh)
+}
+
+// nativeRunUnder is runImageFresh with each process under b.
+func nativeRunUnder(b nativeBound, text string, n int, sites []SometimesSite, counted bool, tmpDir string, binTag string, fresh func() string) NativeResult needs fs.Writes | exec.Runner {
 	if tmpDir == "" {
 		return NativeResult{Status: NativeRefused, Why: "no link", FailCase: -1}
 	}
@@ -534,15 +777,19 @@ func runImageFresh(text string, n int, sites []SometimesSite, counted bool, tmpD
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return NativeResult{Status: NativeRefused, Why: "native: cannot write \(binPath)", FailCase: -1}
 	}
-	let (res, _) = judgeNodes(binPath, n, sites, counted, fresh)
+	let (res, _) = b.judgeNodes(binPath, n, sites, counted, fresh)
 	unlinkBin(binPath)
 	res
 }
 
 // nodeCommand runs node t of a wrapped law's executable (WrapForNative's
-// argc: t - 1 arguments) under the 256 MiB address-space and 10 s CPU bound.
-func nodeCommand(binPath string, t int) exec.Command {
-	let mut args = []string{"--as=268435456", "--cpu=10", "--", binPath}
+// argc: t - 1 arguments), of n cases, under b. The CPU limit's soft end is
+// five seconds before its hard one, so the bound's own cut is a SIGXCPU and a
+// SIGKILL is someone else's; no cut leaves a core file.
+func nodeCommand(b nativeBound, binPath string, t int, n int) exec.Command {
+	let (lo, hi) = nodeRange(n, t)
+	let secs = b.nativeSeconds(hi - lo)
+	let mut args = []string{"--data=\(b.Data)", "--cpu=\(secs):\(secs + 5)", "--core=0", "--", binPath}
 	for _ in 1..t {
 		args = args.Append("x")
 	}
@@ -567,9 +814,10 @@ type nodeOutcome {
 // classifyNode reads one process's exit as WrapForNative and
 // WrapForNativeWithSometimes write it: 0 holds, i + 1 for a false case i,
 // -(1 + mask) for the sometimes sites none of its cases hit; the counted
-// tier's leak line is a verdict; any other exit (out of memory, a kill by
-// the bound, a defect) is a death.
-func classifyNode(r exec.Result, n int, counted bool) nodeOutcome {
+// tier's leak line is a verdict; any other exit is a death: a cut by b, whose
+// process had secs CPU seconds, or by another's SIGKILL is a refusal that says
+// so (nativeCut), a defect or a crash the image's own answer.
+func classifyNode(b nativeBound, secs int, r exec.Result, n int, counted bool) nodeOutcome {
 	let who = if counted { "rc native" } else { "native" }
 	let bad = if counted { NativeCrash } else { NativeDisagree }
 	let none = NativeResult{Status: NativeHolds, Why: "", FailCase: -1}
@@ -595,12 +843,17 @@ func classifyNode(r exec.Result, n int, counted bool) nodeOutcome {
 	if counted && r.Status == 2 && strings.Contains(r.Stderr, "live blocks at exit") {
 		return nodeOutcome{Kind: nodeFinal, Case: -1, Missed: 0, Res: NativeResult{Status: NativeLeak, Why: "rc native leak: " + trimmedFirst, FailCase: -1}}
 	}
+	let cut = b.nativeCut(secs, r, if counted { "rc image" } else { "image" })
+	if cut != "" {
+		return nodeOutcome{Kind: nodeDies, Case: -1, Missed: 0, Res: NativeResult{Status: NativeRefused, Why: cut, FailCase: -1}}
+	}
+	let sig = nativeSignal(r.Status)
 	let why = if r.Status == 2 && strings.HasPrefix(r.Stderr, "panic: ") {
 		"\(who) defect: " + rawFirst
 	} else if counted {
-		"rc native exit \(r.Status): " + trimmedFirst
+		"rc native exit \(r.Status)\(sig): " + trimmedFirst
 	} else {
-		"native exit \(r.Status): " + strings.TrimSpace(r.Stderr)
+		"native exit \(r.Status)\(sig): " + strings.TrimSpace(r.Stderr)
 	}
 	nodeOutcome{Kind: nodeDies, Case: -1, Missed: 0, Res: NativeResult{Status: bad, Why: why, FailCase: -1}}
 }
@@ -616,7 +869,7 @@ func classifyNode(r exec.Result, n int, counted bool) nodeOutcome {
 // order. fresh runs before each process, so a case that runs again after its
 // process died finds the state its first run found; an answer other than ""
 // refuses the run with it.
-func judgeNodes(binPath string, n int, sites []SometimesSite, counted bool, fresh func() string) (NativeResult, []int) needs exec.Runner {
+func judgeNodes(b nativeBound, binPath string, n int, sites []SometimesSite, counted bool, fresh func() string) (NativeResult, []int) needs exec.Runner {
 	let who = if counted { "rc native" } else { "native" }
 	let bad = if counted { NativeCrash } else { NativeDisagree }
 	let mut todo = []int{1}
@@ -630,15 +883,15 @@ func judgeNodes(binPath string, n int, sites []SometimesSite, counted bool, fres
 		if stale != "" {
 			return (NativeResult{Status: NativeRefused, Why: stale, FailCase: -1}, ran)
 		}
-		let r = exec.Runner.Run(nodeCommand(binPath, t)) catch {
+		let r = exec.Runner.Run(b.nodeCommand(binPath, t, n)) catch {
 		case exec.NotFound | exec.Denied | exec.Failed:
 			return (NativeResult{Status: NativeRefused, Why: "native: failed to execute", FailCase: -1}, ran)
 		}
-		let o = classifyNode(r, n, counted)
+		let (lo, hi) = nodeRange(n, t)
+		let o = b.classifyNode(b.nativeSeconds(hi-lo), r, n, counted)
 		if o.Kind == nodeHolds {
 			missed = missed & o.Missed
 		} else if o.Kind == nodeDies {
-			let (lo, hi) = nodeRange(n, t)
 			if hi-lo <= 1 {
 				return (NativeResult{..o.Res, FailCase: if hi-lo == 1 { lo } else { -1 }}, ran)
 			}
@@ -674,14 +927,14 @@ law JudgeNodesSplitsLikeOneRun(seed int) {
 	let mut results = Map[string, exec.Result]{}
 	for t in 1..(4*n + 4) {
 		let (lo, hi) = splitRange(n, t)
-		results[exec.Key(nodeCommand(bin, t))] = splitProcess(m, lo, hi)
+		results[exec.Key(nativeDefaultBound.nodeCommand(bin, t, n))] = splitProcess(m, lo, hi)
 	}
 	let mut sites = []SometimesSite{}
 	for s in 0..m.Sites {
 		sites = sites.Append(SometimesSite{Site: "s\(s)", Expr: "e"})
 	}
 	let (res, ran) = with context { exec.Runner: exec.Script{Results: results} } {
-		judgeNodes(bin, n, sites, false, func() string { "" })
+		nativeDefaultBound.judgeNodes(bin, n, sites, false, func() string { "" })
 	}
 	let mut want = NativeResult{Status: NativeHolds, Why: "", FailCase: -1}
 	let mut hit = 0
@@ -691,7 +944,7 @@ law JudgeNodesSplitsLikeOneRun(seed int) {
 			break
 		}
 		if m.Weight[i] > m.Bound {
-			want = NativeResult{Status: NativeDisagree, Why: "native exit 2: fatal error: runtime: out of memory", FailCase: i}
+			want = NativeResult{Status: NativeRefused, Why: "native: the runner's bound of 2048 MiB of writable memory ended the image: fatal error: runtime: out of memory", FailCase: i}
 			decided = true
 		} else if m.False[i] {
 			want = NativeResult{Status: NativeDisagree, Why: "native returned false while interp returned true", FailCase: i}
@@ -809,7 +1062,7 @@ func splitProcess(m splitModel, lo int, hi int) exec.Result {
 
 // RunNativeRC compiles p's law lawFi over cases through rc.Insert and
 // emit.LinkedRC(..., rt, true) with live-block leak checking enabled, and runs
-// the resulting ELF64 binary under a 256 MiB / 10s prlimit bound (judgeNodes).
+// the resulting ELF64 binary under nativeDefaultBound (judgeNodes).
 func RunNativeRC(p mir.Program, lawFi int, cases [][]interp.V, rt [][]byte, tmpDir string, binTag string) NativeResult needs fs.Writes | exec.Runner {
 	let (wrapped, wrapErr) = WrapForNative(p, lawFi, cases)
 	if wrapErr != "" {

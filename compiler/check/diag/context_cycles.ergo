@@ -1,20 +1,27 @@
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/infer
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
 import dense
 import option
 import slices
+import strings
 
 // ContextCycles is S108 at each named context whose build can reach
 // itself (the Go checker's checkContextCycles; rows.md, Context 5): its
 // body names it, or names another context, or calls a package function
-// whose body does so, transitively. A context's successors are the
+// or an operation whose body does so, transitively. An operation called
+// on its type (Store.Get) reaches that method of every provider type an
+// entry of the package binds to the type. A context's successors are the
 // contexts its build reaches without crossing another context; one on a
-// cycle of that graph is reported at its name. A capability method's
-// providers are not followed here, so the rule reports a subset.
-func ContextCycles(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
+// cycle of that graph is reported at its name. A method called on a
+// value (h.Get) is not followed here, so the rule reports a subset.
+func ContextCycles(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
+	let files = k.Files
+	let u = k.U
+	let ps = k.Ps
 	let mut ctxs = []dense.ID[store.PNode]{}
 	let mut bodies = []dense.ID[syntax.Node]{}
 	let mut fileOf = []int{}
@@ -36,12 +43,11 @@ func ContextCycles(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 	if ctxs.Len() == 0 {
 		return []Diag{}
 	}
+	let mut ops = contextCyclesOpsOf(s, k, t)
 	let mut succ = [][]int{}
 	for i in 0..ctxs.Len() {
 		let c = overlapCtx{p: files[fileOf[i]].Parsed, f: fileOf[i], u: u, ps: ps, files: files}
-		let seen = []dense.ID[store.PNode]{}
-		let (r, _) = reached(c, ctxs, bodies[i], seen, []int{})
-		succ = succ.Append(r)
+		succ = succ.Append(contextCyclesReached(c, &ops, ctxs, bodies[i]))
 	}
 	let mut out = []Diag{}
 	for i in 0..ctxs.Len() {
@@ -58,16 +64,273 @@ func ContextCycles(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 	out
 }
 
+// ContextCycleThroughProviderOperationRefused: seed n's context W is
+// built by a path of 1 to 4 steps, each a function or an operation whose
+// provider the with around the call binds, as a literal or a call's
+// result; at least one step is an operation. The last step opens W for
+// one n in two, and W is S108 at its name exactly then if each provider
+// declares its entry's operation type, half of them generic. A provider
+// that declares none, another one with the same operation, or the generic
+// one at another argument is refused at its entry (Context 2) and
+// provides nothing. An operation of the same name on a type no entry
+// binds always opens W, and closes no path.
+law ContextCycleThroughProviderOperationRefused(n int) {
+	let m = (n%1792 + 1792) % 1792
+	let last = m%2 == 0
+	let claim = m / 256 // 0 none, 1 another type, 2 another argument, 3 and 4 generic, 5 and 6 plain
+	let closes = last && claim >= 3
+	let generic = claim >= 2 && claim <= 4
+	let steps = 1 + m/2%4
+	let kinds = m / 8 % 16
+	let made = m/128%2 == 1
+	let opens = "with W { Store.Get() }"
+	let mut src = "type Store { Get() string }\ntype Holder { Value string } implements Store\nfunc Get(h Holder) string { h.Value }\n"
+	let mut next = if last { opens } else { "\"end\"" }
+	for i in 0..steps {
+		if i == 0 || (kinds>>i)&1 == 1 {
+			let clause = if claim == 0 {
+				""
+			} else if claim == 1 {
+				" implements Other\(i)"
+			} else if claim == 2 {
+				" implements Op\(i)[string]"
+			} else if generic {
+				" implements Op\(i)[int]"
+			} else {
+				" implements Op\(i)"
+			}
+			let (params, at) = if generic { ("[T]", "[int]") } else { ("", "") }
+			let (member, param, arg) = if claim == 2 {
+				("v T", ", v string", "1")
+			} else if generic {
+				("v T", ", v int", "1")
+			} else {
+				("", "", "")
+			}
+			let provider = if made { "make\(i)()" } else { "P\(i)" }
+			src = src + "type Op\(i)\(params) { Run\(i)(\(member)) string }\ntype Other\(i) { Run\(i)() string }\ntype P\(i) {}\(clause)\nfunc Run\(i)(_ P\(i)\(param)) string { \(next) }\nfunc make\(i)() P\(i) { P\(i) }\n"
+			src = src + "type Apart\(i) {} implements Op\(i)\(at)\nfunc Run\(i)(_ Apart\(i)\(if claim == 2 { ", v int" } else { param })) string { \(opens) }\n"
+			next = "with context { Op\(i)\(at): \(provider) } { Op\(i)\(at).Run\(i)(\(arg)) }"
+		} else {
+			src = src + "func step\(i)() string { \(next) }\n"
+			next = "step\(i)()"
+		}
+	}
+	src = src + "let W = context { Store: Holder{Value: \(next)} }\n"
+	let t = diag9Typed([]bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}})
+	let got = ContextCycles(t.S, t.K, t.T)
+	if !closes {
+		return got.Len() == 0
+	}
+	got == []Diag{Diag{File: 0, Offset: strings.Index(src, "let W =") + 4, Length: 1, Code: CodeType, Message: "context W can reach itself while it is built (a with or an embedding of W through its providers); a context's build may not enter itself (rows.md, Context 5)"}}
+}
+
+// contextCyclesOps is what a call of an operation on its type reaches:
+// the provider types the package's entries bind to each operation type
+// (its type's index, then their initCyclesTypeKey), and the package's
+// methods, by receiver key and name. s holds the types resolved for it.
+type contextCyclesOps {
+	s         store.Store,
+	k         expr.Pkg,
+	providers Map[int, []string],
+	methods   Map[string, dense.ID[store.PNode]],
+}
+
+// contextCyclesOpsOf reads the package's context entries, inline, local
+// and named, and its methods. An entry whose provider has no named type
+// of its own, or one that does not declare the operation type, binds none
+// (context.go contextEntry).
+func contextCyclesOpsOf(s store.Store, k expr.Pkg, t expr.Typer) contextCyclesOps {
+	let mut ops = contextCyclesOps{s: s, k: k, providers: Map[int, []string]{}, methods: Map[string, dense.ID[store.PNode]]{}}
+	for fun in k.Fns {
+		let recv = initCyclesReceiver(s, fun)
+		if recv != "" {
+			ops.methods[recv+"."+syntax.NodeText(k.Parsed[fun.File], fun.Name)] = bind.PNodeOf(k.Ps, fun.File, fun.Name)
+		}
+	}
+	let mut keysAt = Map[int, []dense.ID[store.TKey]]{}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, x) != syntax.KContextEntry {
+				continue
+			}
+			let e = syntax.ContextEntryOf(p.Tree, x)
+			match dense.Unpack(e.Value) {
+			case option.Some{Value: v}:
+				let mut keys = []dense.ID[syntax.Node]{e.Key}
+				for j in 0..syntax.Len(e.Keys) {
+					keys = keys.Append(syntax.Item(p.Tree, e.Keys, j))
+				}
+				let mut caps = []dense.ID[store.TKey]{}
+				for key in keys {
+					let cap = ops.contextCyclesType(f, key)
+					if store.KindOfType(ops.s, cap) != store.KBasic {
+						caps = caps.Append(cap) // a key that names no type resolves to the invalid basic
+					}
+				}
+				keysAt[dense.Index(bind.PNodeOf(k.Ps, f, v))] = caps
+			case option.None:
+			}
+		}
+	}
+	for e in t.Entries {
+		match keysAt.Get(dense.Index(e.At)) {
+		case option.Some{Value: caps}:
+			let kind = store.KindOfType(s, infer.Unmarked(s, e.T))
+			if kind != store.KNamed && kind != store.KInstance {
+				continue
+			}
+			let key = initCyclesTypeKey(s, e.T)
+			for cap in caps {
+				if !expr.Implements(&ops.s, k, e.T, cap) {
+					continue
+				}
+				let bound = option.GetOr(ops.providers.Get(dense.Index(cap)), []string{})
+				if !slices.Contains(bound, key) {
+					ops.providers[dense.Index(cap)] = bound.Append(key)
+				}
+			}
+		case option.None:
+		}
+	}
+	ops
+}
+
+// contextCyclesType is the type the type expression x of file f names.
+func contextCyclesType(ops mut contextCyclesOps, f int, x dense.ID[syntax.Node]) dense.ID[store.TKey] {
+	let k = ops.k
+	types.Resolve(&ops.s, types.NewEnv(ops.s, k.Parsed, k.Parsed[f], []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces), x)
+}
+
+// contextCyclesReached is the contexts of ctxs the build body reaches:
+// those reached finds from it, and from the body of each provider's
+// method that an operation called on the way reaches.
+func contextCyclesReached(c overlapCtx, ops mut contextCyclesOps, ctxs []dense.ID[store.PNode], body dense.ID[syntax.Node]) []int {
+	let (first, called) = reached(c, ctxs, body, []dense.ID[store.PNode]{}, []int{})
+	let mut out = first
+	let mut seen = called
+	let mut todo = contextCyclesMethods(c, ops, body, []dense.ID[store.PNode]{})
+	let mut next = 0
+	for {
+		for d in todo {
+			if slices.Contains(seen, d) {
+				continue
+			}
+			seen = seen.Append(d)
+			match contextCyclesBody(c, d) {
+			case option.Some{Value: (cd, b)}:
+				let (o, sn) = reached(cd, ctxs, b, seen, out)
+				out = o
+				seen = sn
+			case option.None:
+			}
+		}
+		if next == seen.Len() {
+			break
+		}
+		todo = match contextCyclesBody(c, seen[next]) {
+		case option.Some{Value: (cd, b)}:
+			contextCyclesMethods(cd, ops, b, []dense.ID[store.PNode]{})
+		case option.None:
+			[]dense.ID[store.PNode]{}
+		}
+		next = next + 1
+	}
+	out
+}
+
+// contextCyclesBody is the body of the function whose name is d, with
+// the file it is read in.
+func contextCyclesBody(c overlapCtx, d dense.ID[store.PNode]) option.Option[(overlapCtx, dense.ID[syntax.Node])] {
+	match parentNode(c, d) {
+	case option.Some{Value: up}:
+		let (q, ux) = nodeOf(c, up)
+		let (f, _) = bind.RowOf(c.ps, up)
+		match syntax.ViewOf(q.Tree, ux) {
+		case syntax.FuncDecl as fd:
+			match dense.Unpack(fd.Body) {
+			case option.Some{Value: b}:
+				option.Some{Value: (overlapCtx{..c, p: q, f: f}, b)}
+			case option.None:
+				option.None
+			}
+		case _:
+			option.None
+		}
+	case option.None:
+		option.None
+	}
+}
+
+// contextCyclesMethods adds to acc the provider methods the operations
+// named on their types under x reach (reach.go capCalls).
+func contextCyclesMethods(c overlapCtx, ops mut contextCyclesOps, x dense.ID[syntax.Node], acc []dense.ID[store.PNode]) []dense.ID[store.PNode] {
+	let mut out = acc
+	match syntax.ViewOf(c.p.Tree, x) {
+	case syntax.SelectorExpr as se:
+		if contextCyclesNamesType(c, se.X) {
+			let cap = ops.contextCyclesType(c.f, se.X)
+			for key in option.GetOr(ops.providers.Get(dense.Index(cap)), []string{}) {
+				match ops.methods.Get(key + "." + syntax.NodeText(c.p, se.Sel)) {
+				case option.Some{Value: d}:
+					out = out.Append(d)
+				case option.None:
+				}
+			}
+			return out
+		}
+	case _:
+	}
+	for ch in syntax.Children(c.p.Tree, x, []uint32{}) {
+		out = contextCyclesMethods(c, ops, syntax.NodeAt(c.p.Tree, int(ch)), out)
+	}
+	out
+}
+
+// contextCyclesNamesType is whether x is written as a type's name: of the
+// package, of an import or of the prelude, or a generic one's instance.
+func contextCyclesNamesType(c overlapCtx, x dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(c.p.Tree, x) {
+	case syntax.IndexExpr as ix:
+		contextCyclesNamesType(c, ix.X)
+	case syntax.SelectorExpr as se:
+		match bind.ResolutionOf(c.u, c.ps, bind.PNodeOf(c.ps, c.f, se.Sel)) {
+		case bind.Imported:
+			true
+		case _:
+			false
+		}
+	case _:
+		if syntax.KindOf(c.p.Tree, x) != syntax.KIdent {
+			return false
+		}
+		match bind.ResolutionOf(c.u, c.ps, bind.PNodeOf(c.ps, c.f, x)) {
+		case bind.Declared as d:
+			match parentNode(c, d.At) {
+			case option.Some{Value: up}:
+				let (q, ux) = nodeOf(c, up)
+				syntax.KindOf(q.Tree, ux) == syntax.KTypeDecl
+			case option.None:
+				false
+			}
+		case bind.Outside:
+			true
+		case _:
+			false
+		}
+	}
+}
+
 // cycleDiags is ContextCycles' lines on the one-file package src, as
 // "CODE:Message".
 func cycleDiags(src string) []string {
-	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
-	let ps = bind.BuildParents(files)
-	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
-	let mut s = bound
-	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = diag9Typed([]bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}})
 	let mut out = []string{}
-	for d in ContextCycles(files, k.U, k.Ps) {
+	for d in ContextCycles(t.S, t.K, t.T) {
 		out = out.Append("\(d.Code):\(d.Message)")
 	}
 	out
