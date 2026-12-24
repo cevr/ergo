@@ -1247,8 +1247,11 @@ func provideAll(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool) fa
 }
 
 // contextEntryReplacedKeys adds to skip the capability keys bound by
-// replace entries of entries, so included contexts skip building
-// overridden providers.
+// replace entries of entries: true where the included context skips
+// building the provider replaced, false where it builds it for the
+// replacement alone (capsHeldKey), which uses the capability while it is
+// built (capsWraps; rows.md, Context 7). Only a named context wraps: a
+// literal's provider sees the capabilities around it (Context 3).
 func contextEntryReplacedKeys(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax.List, named bool, skip Map[string, bool]) Map[string, bool] fails Refused {
 	let mut out = skip
 	for i in 0..syntax.Len(entries) {
@@ -1268,9 +1271,16 @@ func contextEntryReplacedKeys(pb mut Pb, fb mut Fb, tr syntax.Tree, entries synt
 			continue
 		}
 		if named {
+			let mut cs = []capRef{}
+			let mut built = false
 			for t in try providesAt(pb, fb, e.Key) {
 				let c = try capOfIn(pb, fb.pkg, t, fb.subst)
-				out = out.Put(c.key, true)
+				cs = cs.Append(c)
+				built = built || skip.Get(c.key) != option.Some{true}
+			}
+			let wraps = if built { try capsWraps(pb, fb, tr, entries, v, cs) } else { []string{} }
+			for c in cs {
+				out = out.Put(c.key, !slices.Contains(wraps, c.key))
 			}
 			continue
 		}
@@ -1287,6 +1297,74 @@ func contextEntryReplacedKeys(pb mut Pb, fb mut Fb, tr syntax.Tree, entries synt
 			out = out.Put(pb.tab.Types[vt].Key[4:pb.tab.Types[vt].Key.Len()], true)
 		}
 	}
+	out
+}
+
+// capsHeldKey is the key a context's build hands up the provider of the
+// capability key under, when a replace of an embedding context is built
+// over it: no other entry finds it by the capability's own key.
+func capsHeldKey(key string) string { "replaced " + key }
+
+// capsWraps is the keys of cs, the capabilities a replace entry of the
+// named context of entries binds, that its provider v uses while it is
+// built. v is lowered with every other capability the context binds in
+// scope and none of cs, each of which is put in scope once it is asked
+// for; fb is then as it was. A refusal for another reason is the real
+// build's to give.
+func capsWraps(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax.List, v dense.ID[syntax.Node], cs []capRef) []string fails Refused {
+	let snap = *fb
+	let mut all = fb.caps
+	for i in 0..syntax.Len(entries) {
+		let e = match syntax.ViewOf(tr, syntax.Item(tr, entries, i)) {
+		case syntax.ContextEntry as x:
+			x
+		case _:
+			continue
+		}
+		let mut bound = []capRef{}
+		if dense.Unpack(e.Value) != option.None {
+			for t in try providesAt(pb, fb, e.Key) {
+				bound = bound.Append(try capOfIn(pb, fb.pkg, t, fb.subst))
+			}
+		} else if syntax.KindOf(tr, e.Key) == syntax.KIdent {
+			bound = try lawcontextInstances(pb, fb, try text(pb, fb, e.Key), "", []string{})
+			fb.file = snap.file
+		}
+		for c in bound {
+			all = all.Put(c.key, newLocal(fb, try capType(pb, c)))
+		}
+	}
+	let mut caps = all
+	for c in cs {
+		caps = caps.Delete(c.key)
+	}
+	let start = *fb
+	let mut out = []string{}
+	let mut more = true
+	for more {
+		more = false
+		*fb = start
+		fb.caps = caps
+		let mut why = ""
+		let _ = lowerExpr(pb, fb, v, -1) catch {
+		case Refused as r:
+			why = r.Why
+			-1
+		}
+		for c in cs {
+			if slices.Contains(out, c.key) || !strings.Contains(why, " "+c.key+" is not in scope") {
+				continue
+			}
+			match all.Get(c.key) {
+			case option.Some as l:
+				caps = caps.Put(c.key, l.Value)
+				out = out.Append(c.key)
+				more = true
+			case option.None:
+			}
+		}
+	}
+	*fb = snap
 	out
 }
 
@@ -1335,7 +1413,9 @@ func provideContextIncludes(pb mut Pb, fb mut Fb, tr syntax.Tree, entries syntax
 
 // provideContextBody builds the capability map for a context body:
 // included contexts' un-replaced entries first in order, then this
-// body's own un-skipped entries in order.
+// body's own un-skipped entries in order. A capability skip holds as false
+// is bound under capsHeldKey: the replace that is built over it, in a
+// context that embeds this one, is all that sees it.
 func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named bool, skip Map[string, bool], seen []string) Map[string, int] fails Refused {
 	let tr = (try parsedOf(pb, fb)).Tree
 	let entries = match syntax.ViewOf(tr, body) {
@@ -1395,17 +1475,29 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 			[]dense.ID[store.TKey]{(try convAt(pb, fb, v)).To}
 		}
 		let mut needed = []capRef{}
+		let mut held = []string{}
+		let mut over = Map[string, int]{}
 		for t in keys {
 			let c = try capOfIn(pb, fb.pkg, t, fb.subst)
-			if skip.Get(c.key) == option.None {
+			if skip.Get(c.key) != (option.Some{true}) {
 				needed = needed.Append(c)
+			}
+			if skip.Get(c.key) == (option.Some{false}) {
+				held = held.Append(c.key)
+			}
+			if e.Replace >= 0 {
+				match inc.Get(capsHeldKey(c.key)) {
+				case option.Some as l:
+					over = over.Put(c.key, l.Value)
+				case option.None:
+				}
 			}
 		}
 		if needed.Len() == 0 {
 			continue
 		}
 		if named {
-			own = own.Append(capsEntry{v: v, needed: needed})
+			own = own.Append(capsEntry{v: v, needed: needed, held: held, over: over})
 			continue
 		}
 		let prov = try lowerExpr(pb, fb, v, -1)
@@ -1414,15 +1506,33 @@ func provideContextBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node], named 
 			add = add.Put(c.key, try provide(pb, fb, c, prov))
 		}
 	}
-	if named {
-		return try capsBuildNamed(pb, fb, own, add)
+	if !named {
+		return add
 	}
-	add
+	for k, _ in innerSkip {
+		add = add.Delete(capsHeldKey(k))
+	}
+	let mut out = try capsBuildNamed(pb, fb, own, add)
+	// What a context embedded here holds for one that embeds this one.
+	for k, dropped in skip {
+		let held = capsHeldKey(k)
+		if dropped || out.Get(held) != option.None {
+			continue
+		}
+		match inc.Get(held) {
+		case option.Some as l:
+			out = out.Put(held, l.Value)
+		case option.None:
+		}
+	}
+	out
 }
 
 // capsEntry is an entry of a named context still to build: its provider
-// and the capabilities it binds.
-type capsEntry { v dense.ID[syntax.Node], needed []capRef }
+// and the capabilities it binds: those of held under capsHeldKey, for a
+// replace of an embedding context alone. over is, for a replace entry, the
+// providers it is built over, which it alone sees.
+type capsEntry { v dense.ID[syntax.Node], needed []capRef, held []string, over Map[string, int] }
 
 // capsBuildNamed builds the own entries es of a named context over add,
 // what its embedded contexts bind, as the Go route's builder does (rows.md,
@@ -1435,6 +1545,7 @@ type capsEntry { v dense.ID[syntax.Node], needed []capRef }
 func capsBuildNamed(pb mut Pb, fb mut Fb, es []capsEntry, add Map[string, int]) Map[string, int] fails Refused {
 	let outer = fb.caps
 	let mut built = add
+	let mut held = Map[string, int]{}
 	let mut done = slices.Repeat([]bool{false}, es.Len())
 	let mut left = es.Len()
 	for left > 0 {
@@ -1444,11 +1555,17 @@ func capsBuildNamed(pb mut Pb, fb mut Fb, es []capsEntry, add Map[string, int]) 
 				continue
 			}
 			fb.caps = capsWithin(outer, built)
+			fb.caps = capsWithin(fb.caps, es[i].over)
 			match try capsTryProvider(pb, fb, es[i].v, capsWaits(es, done, i)) {
 			case option.Some as p:
 				try capsOwn(pb, fb, es[i].v, p.Value)
 				for c in es[i].needed {
-					built = built.Put(c.key, try provide(pb, fb, c, p.Value))
+					let l = try provide(pb, fb, c, p.Value)
+					if slices.Contains(es[i].held, c.key) {
+						held = held.Put(capsHeldKey(c.key), l)
+					} else {
+						built = built.Put(c.key, l)
+					}
 				}
 				done[i] = true
 				next = i
@@ -1461,11 +1578,7 @@ func capsBuildNamed(pb mut Pb, fb mut Fb, es []capsEntry, add Map[string, int]) 
 		}
 		left = left - 1
 	}
-	let mut out = add
-	for k, l in built {
-		out = out.Put(k, l)
-	}
-	out
+	capsWithin(built, held)
 }
 
 // capsWithin is the capabilities outer with built's put over them.
@@ -1572,6 +1685,77 @@ law NamedContextEntriesSeeTheirSiblings(n int, k int) {
 	let mut m = interp.New(prog, 100000)
 	let r = interp.Call(&m, prog.Entry, []interp.V{})
 	lawOk && r.Kind == interp.RValue && r.V.N == 7*(v+1)
+}
+
+// capsOverSrc is a package whose contexts c0, c1 … replace Meter in the one
+// before, level by level: kind 0 by a provider that needs nothing, 1 by one
+// that reads the Meter it replaces, 2 by one that reads it and Extra, which
+// c0 binds. A provider no level above reads divides by zero, so building it
+// ends the run. Tail, in the last context, stands after the replace and
+// reads Meter. The int is Main's value by rows.md, Context 7.
+func capsOverSrc(kinds []int, n int) (string, int) {
+	let mut src = "type Meter {\n\tRead() int,\n\n\tlaw Above(k int) { Read() > k },\n}\n\ntype Extra { More() int }\n\ntype Tail { Last() int }\n\ntype gauge { n int } implements Meter\n\ntype extra { n int } implements Extra\n\ntype tail { n int } implements Tail\n\nfunc Read(g gauge) int { g.n }\n\nfunc More(e extra) int { e.n }\n\nfunc Last(t tail) int { t.n }\n\nfunc flat(k int, d int) gauge { gauge{n: k / d} }\n\nfunc wrap(k int, d int) gauge needs Meter { gauge{n: Meter.Read()*2 + k/d} }\n\nfunc both(k int, d int) gauge needs Meter | Extra { gauge{n: Meter.Read()*2 + Extra.More() + k/d} }\n\nfunc end() tail needs Meter { tail{n: Meter.Read() + 1} }\n"
+	let mut want = 0
+	for i, kind in kinds {
+		let used = i+1 == kinds.Len() || kinds[i+1] != 0
+		let args = "(\(n + i), \(if used { 1 } else { 0 }))"
+		let call = (if kind == 0 { "flat" } else if kind == 1 { "wrap" } else { "both" }) + args
+		want = (if kind == 0 { 0 } else if kind == 1 { want * 2 } else { want*2 + 5 }) + n + i
+		let tail = if i+1 == kinds.Len() { ", Tail: end()" } else { "" }
+		src = src + (if i == 0 { "\nlet c0 = context { Meter: \(call), Extra: extra{n: 5}\(tail) }\n" } else { "\nlet c\(i) = context { c\(i - 1), replace Meter: \(call)\(tail) }\n" })
+	}
+	let main = "\nfunc Main() int {\n\twith context { Meter: gauge{n: 70000} } {\n\t\twith c\(kinds.Len() - 1) { Meter.Read()*1000 + Tail.Last() + Extra.More() }\n\t}\n}\n"
+	(src + main, want*1000 + want + 1 + 5)
+}
+
+// AReplaceIsBuiltOverTheProviderItReplaces: a named context's replace whose
+// provider uses the capability while it is built reads the embedded
+// context's provider, never the one of the with around it, every other
+// entry reads the replacement, and a replaced provider no replacement uses
+// is not built (rows.md, Context 7): for each chain of one to four
+// contexts, a with of the last in a function body gives the model's value
+// and a member law under it holds by its body.
+//
+// Kills mutant 'fromcheck-replaced-provider-not-built' (the replacement
+// reads the Meter of the with around it, and under a member law is refused,
+// "capability: m.Meter is not in scope") and
+// 'fromcheck-replaced-provider-always-built' (a provider nothing uses is
+// built, and divides by zero).
+law AReplaceIsBuiltOverTheProviderItReplaces(shape int, seed int, k int) {
+	let mut left = (shape%27 + 27) % 27
+	// n is small, so the last context's reading stays under 1000 and Main's
+	// value splits into its parts.
+	let n = (seed%20+20)%20 + 1
+	let mut kinds = []int{0}
+	for left > 0 {
+		kinds = kinds.Append(left % 3)
+		left = left / 3
+	}
+	let (src, want) = capsOverSrc(kinds, n)
+	let (mp, err) = contextIncludeProg(src)
+	assert err == ""
+	let prog = match mp {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let mut m = interp.New(prog, 100000)
+	let r = interp.Call(&m, prog.Entry, []interp.V{})
+	assert r.Kind == interp.RValue
+	assert r.V.N == want
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/builtin.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	mem.WriteFile("/std/prelude.ergo", "") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let pkgs = []modcheck.Pkg{modcheck.Pkg{Path: "m", Dir: "/m", Files: []modcheck.Source{modcheck.Source{Path: "/m/p.ergo", Text: src, Parsed: syntax.Parse(src)}}}}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let res = modcheck.Diagnose(pkgs, []bool{true}, "/m", "/std", 1, false)
+		let read = want / 1000
+		let above = read - (k%2+2)%2
+		let lr = lawcontextRun(res.Prog, "c\(kinds.Len() - 1)", above) catch { case Refused: return false }
+		lr.Kind == interp.RValue && (lr.V.N != 0) == (read > above)
+	}
 }
 
 func contextIncludeProg(src string) (option.Option[mir.Program], string) {
