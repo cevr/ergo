@@ -128,7 +128,7 @@ func UnlistedText(p string, w UnlistedReason) string {
 	case HasNoGenerator as g:
 		"its values have no generator: \(UndrawnText(g.Cause))"
 	case ContextNeeds as c:
-		"context \(c.Context) needs \(c.Row): a law case provides no such capability"
+		"context \(c.Context) needs {\(c.Row)} from the with site that builds it, which a law case does not provide"
 	}
 }
 
@@ -236,7 +236,7 @@ func ListObligations(p Program, unit int) []Obligation {
 					continue
 				}
 				let own = MemberRun{..run, Provider: b.provided, Context: b.ctx}
-				out = out.Append(if b.lacks.Len() == 0 { Listed{Run: own} } else { Unlisted{Run: own, Why: ContextNeeds{Context: b.ctx, Row: strings.Join(b.lacks, ", ")}} })
+				out = out.Append(if b.lacks.Len() == 0 { Listed{Run: own} } else { Unlisted{Run: own, Why: ContextNeeds{Context: b.ctx, Row: strings.Join(slices.Sort(b.lacks), " | ")}} })
 			}
 		}
 	}
@@ -1029,7 +1029,7 @@ func obligationsShapeWant(role int, kind int, ctx int) []string {
 			out = out.Append("\(l) for P\(if why == "" { "" } else if bound && ctx == 1 { ": the named context onP builds P" } else { ": " + why })")
 		}
 		if bound {
-			out = out.Append("\(l) under onP\(if ctx == 2 { ": context onP needs Cap: a law case provides no such capability" } else { "" })")
+			out = out.Append("\(l) under onP\(if ctx == 2 { ": context onP needs {Cap} from the with site that builds it, which a law case does not provide" } else { "" })")
 		}
 	}
 	slices.Sort(out)
