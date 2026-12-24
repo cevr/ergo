@@ -1925,20 +1925,6 @@ func prepareMutantInputs(
 // mutantsRunnerDigest names this runner in a verdict's cache key.
 let mutantsRunnerDigest = "ergo-selfhost"
 
-// mutantsHoldRunner is an exec.Runner under which every killer named
-// CheckPositive holds, on the unmutated tree and under each mutant.
-type mutantsHoldRunner {} implements exec.Runner
-
-func Run(_ mutantsHoldRunner, _ exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
-	exec.Result{Status: 0, Stdout: "ok CheckPositive\nPASS (1 tests)\n", Stderr: ""}
-}
-
-func Start(_ mutantsHoldRunner, c exec.Command, _ exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
-	exec.NotFound{Name: c.Name}
-}
-
-func Env(_ mutantsHoldRunner) Map[string, string] { Map[string, string]{} }
-
 // EveryRowOfAGivenLedgerIsJudgedOrNamed: over a drawn tree of packages with
 // and without a ledger, folders with a ledger and no package, and rows whose
 // file is anywhere in the tree, in no package or not there, a run reports
@@ -1990,9 +1976,12 @@ law EveryRowOfAGivenLedgerIsJudgedOrNamed(pkgs uint8, picks []uint8, folder bool
 			mem.WriteFile("/ws/"+dirs[i]+"testdata/mutants.json", mutants.EncodeLedger(mutants.LedgerData{About: "drawn", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: rows})) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 		}
 	}
+	// The one killer holds on the unmutated tree and under each mutant.
+	let killer = DefaultMutantBound().Wrap(MutantExecCommand("", MutantScratchModuleDir("/ws", ""), "./c", "^CheckPositive$"))
+	let held = Map[string, exec.Result]{exec.Key(killer): exec.Result{Status: 0, Stdout: "ok CheckPositive\nPASS (1 tests)\n", Stderr: ""}}
 	let rec = io.NewRecorder()
 	let code = with context {
-		exec.Runner: mutantsHoldRunner,
+		exec.Runner: exec.Script{Results: held},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,
