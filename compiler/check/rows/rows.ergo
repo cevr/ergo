@@ -357,6 +357,7 @@ law LawWithsAreFacts(n int) {
 }
 
 func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int) ([]diag.Diag, store.BudgetVerdict, withfactsSeen) {
+	walksCounted(s)
 	let rows = packageNodes(k)
 	let mut ts = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
 	let mut cs = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
@@ -1772,10 +1773,10 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		case option.Some[dense.ID[store.TKey]] as cap:
 			charge(w, s, x, cap.Value, "")
 		case option.None:
-			withfactsCharge(env, w, s, k, c.Fun)
+			withfactsCharge(env, w, s, k, x, c.Fun)
 		}
 	} else {
-		withfactsCharge(env, w, s, k, c.Fun)
+		withfactsCharge(env, w, s, k, x, c.Fun)
 	}
 	if dense.In(env.decs, n) && dense.Of(env.decs, n) >= 0 {
 		// decode[T](r): its row is the codec's (expr.DecodeRow).
