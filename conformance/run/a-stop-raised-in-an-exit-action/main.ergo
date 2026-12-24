@@ -1,0 +1,99 @@
+// Package stopinexit holds what a stop raised in an exit action does: the
+// frame's other actions run, the frame's caller does not go on, and the task
+// ends Stopped, on the native route as on the Go route (runtime/v1
+// exits.go, Exits.end).
+
+import scope
+import sync
+import task
+import testing
+import time
+
+// plan is one drawn frame: how many exit actions it registers, which one
+// Waits a task a stop ended, and which one dies. An index past the last
+// action names none.
+type plan { actions int, waits int, dies int }
+
+// raises is whether an action of p raises the stop.
+func raises(p plan) bool { p.waits < p.actions }
+
+// defects is whether an action of p dies: the one that Waits goes no
+// further.
+func defects(p plan) bool { p.dies < p.actions && p.dies != p.waits }
+
+// waitStopped Waits a task an alarm stopped: the stop is raised here. The
+// task ends in a sleeping exit action, so the alarm finds it running
+// whichever of its two sleeps the stop meets; when it ends is not this
+// law's claim.
+func waitStopped() needs time.Scheduler {
+	let t = task.Go(func() int needs time.Scheduler {
+		scope.OnExit() { time.Scheduler.Sleep(5ns) }
+		time.Scheduler.Sleep(5ns)
+		7
+	})
+	let alarm = task.StopAfter(t, 1ns)
+	let _ = t.Wait()
+	let _ = alarm.Cancel()
+}
+
+// broken ends in a defect.
+func broken() {
+	let xs = []int{1}
+	let _ = xs[9]
+}
+
+// framed registers the actions of p, each of which marks that it began.
+func framed(p plan, marks sync.Ref[int]) needs time.Scheduler defects {
+	for i in 0..p.actions {
+		scope.OnExit() {
+			marks.Update(func(n int) int { n + 1 })
+			if i == p.waits {
+				waitStopped()
+			}
+			if i == p.dies {
+				broken()
+			}
+		}
+	}
+}
+
+// ended is how a task that calls framed ended and what marks holds: one for
+// each action that began, and 100 if the task went on after the call.
+func ended(p plan) string {
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let marks = sync.NewRef[int](0)
+		let t = task.Go(func() int needs time.Scheduler defects {
+			framed(p, marks)
+			marks.Update(func(n int) int { n + 100 })
+			1
+		})
+		let end = match task.ExitOf(t) {
+		case task.Done[int] as d:
+			"done \(d.Value)"
+		case task.Failed:
+			"failed"
+		case task.Defected as d:
+			"defected \(d.Defect.DefectCount())"
+		case task.Stopped:
+			"stopped"
+		}
+		"\(end) marks \(marks.Get())"
+	}
+}
+
+// AStopRaisedInAnExitActionEndsItsTaskStopped: whichever of a frame's exit
+// actions raises the stop, first, last or between, every action runs, the
+// caller does not go on and the task ends Stopped; a defect of another
+// action is the end instead.
+//
+// Kills 'nativert-exit-leave-drops-stopped' (the answer of the last action
+// only: the task ends "done 1") once the prebuilt tables hold it.
+law AStopRaisedInAnExitActionEndsItsTaskStopped(n uint8, w uint8, d uint8) {
+	let actions = 1 + int(n%12)
+	let p = plan{actions: actions, waits: int(w) % (actions + 1), dies: int(d) % (2 * actions)}
+	let end = if p.defects() { "defected 1" } else if p.raises() { "stopped" } else { "done 1" }
+	let went = if p.defects() || p.raises() { 0 } else { 100 }
+	assert ended(p) == "\(end) marks \(p.actions + went)"
+	true
+}
