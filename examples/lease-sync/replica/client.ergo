@@ -438,10 +438,15 @@ func drive(ops []int) []move {
 // floor does not hold, in order (no command is lost or kept twice); the
 // base is the replay of the log prefix it has read; and a client is Ready,
 // with the view the base plus a rerun of the outbox, exactly when its
-// cursor is at its floor (models/replica, mutant 7).
+// cursor is at its floor (models/replica, mutant 7). Its next command
+// number is one past the commands it made, so no id is used twice, after a
+// dropped cache too.
 law ViewIsCommittedPlusPending(ops []int) {
 	for m in drive(ops) {
 		let inner = Peek(m.After)
+		if inner.Next != m.Issued.Len()+1 {
+			return false
+		}
 		let tail = above(m.Issued, lastSeq(m.Log, inner.Floor, inner.ID), inner.ID)
 		if m.After.Pending != tail || inner.Base != replayTo(m.Log, inner.Cursor) {
 			return false

@@ -190,7 +190,6 @@ interop	go interop: import go, bindings and adapters / callbacks	2
 interop	go interop: import go, bindings and adapters / callbacks	3
 interop	go interop: import go, bindings and adapters / callbacks	4
 interop	go interop: import go, bindings and adapters / callbacks	5
-interop	go interop: import go, bindings and adapters / checking	1
 interop	go interop: import go, bindings and adapters / checking	2
 interop	go interop: import go, bindings and adapters / checking	3
 interop	go interop: import go, bindings and adapters / checking	5
@@ -1046,7 +1045,6 @@ types	types / defects	6
 types	types / defects	7
 types	types / defined types	2
 types	types / defined types	3
-types	types / defined types	4
 types	types / defined types	5
 types	types / error types	3
 types	types / function values	1

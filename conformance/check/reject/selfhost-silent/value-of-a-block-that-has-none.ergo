@@ -1,0 +1,8 @@
+// A with block that ends in a call that returns nothing has no value to bind.
+func program() needs Console {}
+let Live = context {}
+func c() needs Console {
+	let x = with Live { program() } // want S107
+	_ = x
+}
+func ok() needs Console { with Live { program() } }

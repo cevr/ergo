@@ -47,6 +47,7 @@ docs/receipts/native-actors.md	-	the native actors against the Go route: instruc
 docs/receipts/native-scopes.md	-	the native frame scopes against the Go route: instructions per fork+join of 1, 8 and 64 children, a million tasks' memory, the seeded script agreement (NB-5A)
 docs/receipts/native-start.md	-	what the native runtime's start (ergo_rt_init) costs every program: instructions and bytes before and after, where they go, what a program could skip (NB-5A)
 docs/receipts/pace-go-route.md	-	the Go route's receipts for std pace: the heap reading's cost, per-frame instructions and holds, against the controls
+docs/receipts/projections.md	-	every operation of every module's Api against its command line, MCP and RPC surfaces, and which program hosts each
 docs/receipts/rc-cost.md	-	the RC cost receipt of NB-4E: its static half
 docs/receipts/retire-ef.md	-	delete: DEL-DEAD
 docs/receipts/runtime-199.md	-	delete: DEL-DEAD
@@ -139,6 +140,7 @@ docs/specs/atlas/questions.md	-	atlas closed decisions (N1 = atlas), K1 KERNEL-E
 docs/specs/atlas/rex-osc.md	-	atlas on Rex's Program Status (OSC 7501) and Program Resume (OSC 7577): the pages' grammar, what atlas writes, where the relayed summary differs
 docs/specs/atlas/spec.md	-	atlas multi-machine harness specification (Meta and Direct paths, pool, kernel, TUI, restart durability)
 docs/specs/atlas/t3-decisions.md	-	source decisions read from pingdotgg/t3code for external harness adapters
+docs/specs/atlas/cli.md	-	atlas's command line beside OpenCode's: each form's decision, what atlas with no command does, and how one daemon marks its store
 docs/specs/atlas/ui.md	-	the operator UI pi-autoresearch has that atlas keeps for experiment units, and what it leaves out
 docs/specs/atlas/units.md	-	ordered atlas build units starting with KERNEL-ENGINE-PROBE
 docs/specs/bench.md	-	delete: SPECS-CITED (merged into docs/spec)

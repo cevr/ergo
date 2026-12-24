@@ -263,3 +263,10 @@ law HeldCountsItsCases(cases int) {
 	}
 	held && skipped
 }
+
+// SupportedIsEveryLawHeld: a report whose law failed, or could not run,
+// is no supported backend, and one whose law held is. AnswerIsTheAsk
+// reads Supported itself, so it cannot say what Supported means.
+law SupportedIsEveryLawHeld() {
+	Supported(Run(toy("toy", "bb"), 5)) && !Supported(Run(toy("toy", "a"), 100)) && !Supported(Run(toy("toy", "skip"), 5))
+}
