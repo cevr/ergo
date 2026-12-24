@@ -310,7 +310,7 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 		units = units.Append(u)
 		known[u.Path] = true
 	}
-	let gaps = checkLockGaps(units, bootstrapCount, pkgs.Len(), outsideFrom, known, stdDir, locks)
+	let gaps = LockGaps(units, bootstrapCount, pkgs.Len(), outsideFrom, known, stdDir, locks)
 	// A package that imports a call derive is read by the first pass too:
 	// an instance it writes of the import's derive is refused.
 	let mut derives = []string{}
@@ -1061,7 +1061,7 @@ law DerivedPairIsReadByThePackageAndAnImporter(n int) {
 	}
 }
 
-// checkLockGaps is, for each of the n checked units of units after the
+// LockGaps is, for each of the n checked units of units after the
 // first from, by import path, why the ergo.lock of its module (locks)
 // gives the import no package: the import's own reason, or that of the
 // first package below it, read through the units after outside (the
@@ -1069,7 +1069,7 @@ law DerivedPairIsReadByThePackageAndAnImporter(n int) {
 // package would type against a dependency that is not there and pass.
 // Every map is empty for a module with no lock, and with no std, where no
 // import is loaded at all.
-func checkLockGaps(units []load.Unit, from int, n int, outside int, known Map[string, bool], std string, locks front.LockedModules) []Map[string, string] needs fs.Files {
+func LockGaps(units []load.Unit, from int, n int, outside int, known Map[string, bool], std string, locks front.LockedModules) []Map[string, string] needs fs.Files {
 	let mut out = slices.Repeat([]Map[string, string]{Map[string, string]{}}, n)
 	if std == "" || locks.ByDir.Len() == 0 {
 		return out

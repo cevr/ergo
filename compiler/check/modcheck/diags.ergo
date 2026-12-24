@@ -191,7 +191,7 @@ func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string,
 }
 
 // DiagsLocked is Diags, where why says of an import why the program's
-// ergo.lock gives it no package (checkLockGaps).
+// ergo.lock gives it no package (LockGaps).
 func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string], deps Map[string, Map[string, bool]]) []diag.Diag {
 	let srcs = x.Srcs
 	let held = diag.Held(d.S, d.K, d.T, deps)
