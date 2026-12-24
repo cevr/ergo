@@ -190,7 +190,6 @@ interop	go interop: import go, bindings and adapters / callbacks	2
 interop	go interop: import go, bindings and adapters / callbacks	3
 interop	go interop: import go, bindings and adapters / callbacks	4
 interop	go interop: import go, bindings and adapters / callbacks	5
-interop	go interop: import go, bindings and adapters / checking	1
 interop	go interop: import go, bindings and adapters / checking	2
 interop	go interop: import go, bindings and adapters / checking	3
 interop	go interop: import go, bindings and adapters / checking	5
@@ -1026,7 +1025,6 @@ types	types / bindings	3
 types	types / bindings	4
 types	types / borrows	3
 types	types / borrows	4
-types	types / borrows	5
 types	types / borrows	7
 types	types / call sites	3
 types	types / call sites	5
