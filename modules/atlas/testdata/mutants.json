@@ -8888,7 +8888,7 @@
       "file": "modules/atlas/guard/rules_workspace.ergo",
       "decl": "rulesWorkspaceMadeDir",
       "from": "made.Name == name && (rules",
-      "to": "(rules",
+      "to": "(made.Name == name || made.Name != \"\") && (rules",
       "rule": "Only the variable the mktemp -d assigned is admitted.",
       "killers": [
         "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
