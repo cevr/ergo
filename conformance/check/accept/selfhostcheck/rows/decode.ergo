@@ -25,7 +25,7 @@ type State = Up | Down
 type Flags { On bool }
 
 func flags(r Reader) Flags fails WireWrongKind {
-	decode[Flags](r) //want: rows
+	decode[Flags](r) //want: rows // want S101
 }
 
 func ints(r Reader) []int fails WireWrongKind {
@@ -37,15 +37,15 @@ func state(r Reader) State fails WireWrongKind | WireMissingField | WireUnknownT
 }
 
 func narrow(r Reader) State fails WireWrongKind | WireMissingField | WireUnknownTag | Unsatisfied {
-	decode[State](r) //want: rows
+	decode[State](r) //want: rows // want S101
 }
 
 func host(r Reader) Host fails WireWrongKind {
-	decode[Host](r) //want: rows
+	decode[Host](r) //want: rows // want S101
 }
 
 func port(r Reader) Port fails WireWrongKind {
-	decode[Port](r) //want: rows
+	decode[Port](r) //want: rows // want S101
 }
 
 func hosts(r Reader) Map[string, []Host] fails WireWrongKind | BadHost {
@@ -53,7 +53,7 @@ func hosts(r Reader) Map[string, []Host] fails WireWrongKind | BadHost {
 }
 
 func tags(r Reader) State fails WireWrongKind | WireMissingField | Unsatisfied | BadHost {
-	decode[State](r) //want: rows
+	decode[State](r) //want: rows // want S101
 }
 
 type Empty {}
@@ -63,6 +63,6 @@ func empty(r Reader) Empty fails WireWrongKind {
 }
 
 func tried(r Reader) int fails WireWrongKind {
-	let f = try decode[Flags](r) //want: rows
+	let f = try decode[Flags](r) //want: rows // want S101
 	if f.On { 1 } else { 0 }
 }

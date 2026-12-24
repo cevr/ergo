@@ -22,13 +22,13 @@ func lendCloser(c Closes) {}
 func converted() {
 	let a = open(1)
 	lendCloser(a)
-	lend(a) //want: flow
+	lend(a) //want: flow // want S108
 }
 
 let sharedList = []Res{Res{id: 0}}
 
 func elementProvider() {
-	with context { Store: sharedList[0] } { //want: flow
+	with context { Store: sharedList[0] } { //want: flow // want S108
 		let _ = Store.Get()
 	}
 }
@@ -36,7 +36,7 @@ func elementProvider() {
 func closedWhileLent() {
 	let a = open(1)
 	with context { Store: a } {
-		a.Close() //want: flow
+		a.Close() //want: flow // want S108
 		let _ = Store.Get()
 	}
 }
