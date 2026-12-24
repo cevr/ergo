@@ -3442,8 +3442,8 @@ func typerUsedWithIsUsed(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 // in the block a callee wants a value of, yields one: a last call that
 // returns nothing is S107 at the call, and neither a mismatch nor the
 // body's own end is told beside it. Where nothing asks for the value (a
-// statement before the last, a body with no result) it is silent (rows.md,
-// Totality 3; call.go yieldingBlock).
+// statement before the last, a body with no result, though it fails) it is
+// silent (rows.md, Totality 3; call.go yieldingBlock).
 law AWithThatEndsABodyYieldsAValue(use int, last int) {
 	let u = (use%8 + 8) % 8
 	let none = last%2 == 0
@@ -3462,9 +3462,9 @@ law AWithThatEndsABodyYieldsAValue(use int, last int) {
 	} else if u == 5 {
 		"func c() int {\n\tuse() { \(block) }\n}\n"
 	} else if u == 6 {
-		"func c() int {\n\twith Live { program() }\n\t2\n}\n"
+		"func c() int {\n\twith Live { program() }\n\trun() { with Live { program() } }\n\t2\n}\n"
 	} else {
-		"func c() {\n\twith Live { program() }\n\trun() { with Live { program() } }\n}\n"
+		"type Oops {}\n\nfunc c() fails Oops {\n\tif one() == 2 { fail Oops }\n\twith Live { program() }\n}\n"
 	}
 	let want = if u >= 6 || !none {
 		""
@@ -3494,9 +3494,7 @@ func typerUsedWithEndsBody(k Pkg, t Typer, from dense.ID[store.PNode], known boo
 				if syntax.Item(tr, l, syntax.Len(l)-1) != syntax.NodeAt(tr, below) {
 					return false
 				}
-			} else if kd == syntax.KFuncDecl {
-				return writesResults(k.Parsed[t.file], syntax.FuncDeclOf(tr, x).Type)
-			} else if kd == syntax.KFuncLit {
+			} else if kd == syntax.KFuncDecl || kd == syntax.KFuncLit {
 				return isSome(t.res)
 			} else if kd == syntax.KLawDecl {
 				return true
