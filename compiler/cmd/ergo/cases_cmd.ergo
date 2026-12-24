@@ -5,8 +5,10 @@ import fs
 import fstest
 import io
 import maps
+import slices
 import strconv
 import strings
+import sync
 
 // runVerifyCases executes `ergo verify cases [TARGET] --cases DIR [--record]`:
 // it builds TARGET (default ".") to a scratch binary through exec.Runner,
@@ -149,7 +151,7 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string,
 		filepath.Join([]string{workDir, tmpDir})
 	}
 	for c in selected {
-		let res = c.Execute(scratchBin, tmpRoot, environMap, func(cmd exec.Command) exec.Command { wrapMutantCommand(bound, cmd) }) catch {
+		let res = casesExecuteBounded(c, scratchBin, tmpRoot, environMap, bound) catch {
 		case cases.ExecuteRefusal as r:
 			io.Stderr.Eprint("FAIL " + c.Name + ": " + r.What + "\n" + r.Output)
 			if casesEndedByBound(bound, r.Status) {
@@ -186,6 +188,38 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string,
 		return 2
 	}
 	return 0
+}
+
+// casesBoundRunner is an exec.Runner that runs each command under Bound
+// with Inner, the Runner it stands in front of (wrapMutantCommand: a zero
+// Bound leaves the command as it is). Env is Inner's, since cases.Execute
+// reads it to give a case exactly its own environment.
+type casesBoundRunner { Bound MutantBound, Inner Context[exec.Runner] } implements exec.Runner
+
+func Run(r casesBoundRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	with r.Inner {
+		try exec.Runner.Run(wrapMutantCommand(r.Bound, c))
+	}
+}
+
+func Start(r casesBoundRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	with r.Inner {
+		try exec.Runner.Start(wrapMutantCommand(r.Bound, c), s)
+	}
+}
+
+func Env(r casesBoundRunner) Map[string, string] {
+	with r.Inner {
+		exec.Runner.Env()
+	}
+}
+
+// casesExecuteBounded is cases.Execute of c with each of its commands, the
+// setup and the program, under bound.
+func casesExecuteBounded(c cases.Case, program string, tmpRoot string, environ Map[string, string], bound MutantBound) exec.Result fails cases.ExecuteRefusal needs exec.Runner | fs.Files | fs.Writes {
+	with context { exec.Runner: casesBoundRunner{Bound: bound, Inner: InForce[exec.Runner]()} } {
+		try c.Execute(program, tmpRoot, environ)
+	}
 }
 
 // casesEndedByBound reports whether status is of a command that a non-zero
@@ -401,4 +435,72 @@ law VerifyCasesRefusesAFailingSetup(status uint8, otherFails bool) {
 	}
 	let verdict = if otherFails { "FAIL good: stdout differs" } else { "ok good\n" }
 	got == (if otherFails { 1 } else { 2 }) && said.Text() == "FAIL broken: setup.sh exit "+strconv.Itoa(code)+"\nno fixture\n" && strings.Contains(out.Text(), verdict) && !strings.Contains(out.Text(), "broken")
+}
+
+// casesLawRunner is the law's exec.Runner: it runs no command and adds each
+// one it is handed to Seen. One that sets a data limit answers status 0 and
+// "hello\n"; any other is not found. Laid is the environment it lays under
+// them.
+type casesLawRunner { Seen sync.Ref[[]exec.Command], Laid Map[string, string] } implements exec.Runner
+
+func Run(r casesLawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	r.Seen.Update(func(seen []exec.Command) []exec.Command { seen.Append(c) })
+	if c.Name != "/bin/sh" || c.Args.Len() < 3 || !strings.HasPrefix(c.Args[1], "ulimit -d ") {
+		return exec.NotFound{Name: c.Name}
+	}
+	exec.Result{Status: 0, Stdout: "hello\n", Stderr: ""}
+}
+
+func Start(_ casesLawRunner, c exec.Command, _ exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.NotFound{Name: c.Name}
+}
+
+func Env(r casesLawRunner) Map[string, string] { r.Laid }
+
+// EachCommandOfACaseIsBounded: under a bound, every command a run of the
+// cases hands to its Runner (the build, a case's setup.sh and its program)
+// is /bin/sh with the bound's memory and deadline around the command. The
+// bound hides nothing of the Runner: one that lays an environment still
+// gets `env -i` in front of the setup and of the program.
+law EachCommandOfACaseIsBounded(setup bool, inherits bool, mib uint16, secs uint16) {
+	let bound = MutantBound{Memory: (uint64(mib) + uint64(1)) * uint64(1048576), DeadlineSecs: int(secs) + 1}
+	let mem = fstest.NewMemory()
+	if !writeOneCaseFixture(mem) {
+		return false
+	}
+	if setup {
+		mem.WriteFile("/ws/cases/good/setup.sh", "exit 0\n") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let mut laid = Map[string, string]{}
+	if inherits {
+		laid = laid.Put("LEAK", "1")
+	}
+	let seen = sync.NewRef[[]exec.Command]([]exec.Command{})
+	let said = io.NewRecorder()
+	let code = with context {
+		exec.Runner: casesLawRunner{Seen: seen, Laid: laid},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   said,
+		io.Stderr:   said,
+	} {
+		runVerifyCases([]string{"--cases", "cases"}, "/ws", []string{}, "ergo", "", bound)
+	}
+	let limit = "ulimit -d " + strconv.Itoa((int(mib)+1)*1024) + " && exec timeout -k 10 " + strconv.Itoa(int(secs)+1) + " "
+	let mut ran = []string{}
+	for c in seen.Get() {
+		if c.Name != "/bin/sh" || c.Args.Len() < 3 || c.Args[0] != "-c" || !strings.HasPrefix(c.Args[1], limit) {
+			return false
+		}
+		ran = ran.Append(c.Args[2])
+	}
+	let mut want = []string{"ergo"}
+	if setup {
+		want = want.Append(if inherits { "env" } else { "sh" })
+	}
+	want = want.Append(if inherits { "env" } else { "/ws/.ergo-cases-bin" })
+	code == 0 && slices.Equal(ran, want)
 }
