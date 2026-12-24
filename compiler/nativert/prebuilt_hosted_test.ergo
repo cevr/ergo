@@ -1,5 +1,8 @@
 import compiler/nativeabi
+import exec
+import fs
 import option
+import os
 import strings
 
 // prebuiltHostedIsAmd64Rel reports whether obj is an ELF64 little-endian
@@ -90,4 +93,70 @@ law HostedLinuxTableHoldsItsDeclaredUnits() {
 		}
 	}
 	ok && defined.Get("main") == option.Some{true} && defined.Get(nativeabi.HostedLinuxSchedSlotSymbol) == option.Some{true}
+}
+
+// prebuiltHostedLocalExecRelocs counts the local-exec thread-local
+// relocations of the ELF64 object obj, which no shared object can hold:
+// R_X86_64_TPOFF32 (23), or on AArch64 the R_AARCH64_TLSLE_ kinds (544 to
+// 559, and the 128-bit loads' 570 and 571).
+func prebuiltHostedLocalExecRelocs(obj []byte) int {
+	let arm = elfWord(obj, 18, 2) == uint64(183)
+	let shoff = int(elfWord(obj, 40, 8))
+	let mut n = 0
+	for i in 0..int(elfWord(obj, 60, 2)) {
+		let sh = shoff + i*int(elfWord(obj, 58, 2))
+		// SHT_RELA
+		if elfWord(obj, sh+4, 4) != uint64(4) {
+			continue
+		}
+		let off = int(elfWord(obj, sh+24, 8))
+		for k in 0..int(elfWord(obj, sh+32, 8))/24 {
+			let kind = int(elfWord(obj, off+24*k+8, 4))
+			if (arm && ((kind >= 544 && kind <= 559) || kind == 570 || kind == 571)) || (!arm && kind == 23) {
+				n = n + 1
+			}
+		}
+	}
+	n
+}
+
+// prebuiltHostedCompiledLocalExec compiles HostedLinux() with
+// HostedLinuxFlags() and names the first unit whose object has a
+// local-exec relocation, or the failure: "" when no unit has one.
+func prebuiltHostedCompiledLocalExec() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch { case os.NoDir: return "no home dir" }
+	let srcs = HostedLinux()
+	let werr = scriptWriteSources(Headers().Concat(srcs))
+	if werr != "" {
+		return werr
+	}
+	let mut args = HostedLinuxFlags().Append("-c")
+	for s in srcs {
+		args = args.Append(s.Name)
+	}
+	let r = runHostTool("/usr/bin/cc", args) catch { case exec.NotFound | exec.Denied | exec.Failed: return "cc hosted units" }
+	if r.Status != 0 {
+		return "cc hosted units status \(r.Status): \(r.Stderr)"
+	}
+	for s in srcs {
+		let obj = fs.Files.ReadFile(dir + "/" + strings.TrimSuffix(s.Name, ".c") + ".o") catch { case fs.NotFound | fs.Denied | fs.Failed: return "read the object of " + s.Name }
+		if prebuiltHostedLocalExecRelocs(obj.Bytes()) != 0 {
+			return s.Name + " has a local-exec relocation"
+		}
+	}
+	""
+}
+
+// NoHostedUnitHasALocalExecRelocation: no unit of HostedLinux() compiles to
+// a local-exec offset of a thread-local word, so a shared library may hold
+// any of them, an actor's pool too. It runs cc because the compiler picks
+// the offset's form: no source line states it. The hosted tables are these
+// units' objects (prebuilt.sh --check), so it does not read them too.
+test NoHostedUnitHasALocalExecRelocation {
+	let plat = os.Current()
+	if plat.OS != "linux" {
+		return
+	}
+	let rep = with onFreestandingHost { prebuiltHostedCompiledLocalExec() }
+	assert rep == ""
 }
