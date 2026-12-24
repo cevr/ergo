@@ -434,11 +434,12 @@ func externcHostDep(src string) Dep {
 }
 
 // externcImporterDiags is the diagnostics Check finds in src, which
-// imports the task package stub and host, each "offset code message",
-// one per line.
+// imports host and may import the task package stub, each "offset code
+// message", one per line. The two stand in import order (sorted), by
+// which an import's reference finds its store.
 func externcImporterDiags(src string, host Dep) string {
 	let task = depPkg("task", "type Task {}\nfunc Go(body func() int32) Task { Task{} }\n")
-	let deps = []Dep{task, host}
+	let deps = []Dep{host, task}
 	let mut ifaces = []types.Iface{}
 	let mut frozen = []store.Frozen{}
 	for d in deps {
@@ -465,18 +466,17 @@ func externcImporterDiags(src string, host Dep) string {
 // imported extern c function rests on what the loaded function records
 // (Fn.ExternC and Fn.WaitNone, the facts a summary holds as FnTargets
 // and DeclDirectives), never on the dependency's source. Seed n draws
-// the C symbol, whether its declaration is vouched, whether it is
-// extern c at all, and where the importer calls it (main, a task body,
-// an actor's handler). The findings hold the blocking S108 exactly for
-// an unvouched extern c call in a task or a handler, and are the same
-// when the loaded dependency's trees say the opposite of both facts and
-// its other function's body is gone.
+// the C symbol, whether its declaration is vouched and whether it is
+// extern c at all; each case calls it from main, a task body and an
+// actor's handler. The findings hold the blocking S108 exactly for an
+// unvouched extern c call in a task or a handler, and are the same when
+// the loaded dependency's trees say the opposite of both facts and its
+// other function's body is gone.
 law ExternTargetsReadOnlySummaries(n int) {
 	let a = ((n % 1000) + 1000) % 1000
 	let sym = []string{"abs", "labs", "toupper"}[a%3]
-	let place = a / 3 % 3
-	let vouched = a/9%2 == 1
-	let isC = a/18%4 != 0
+	let vouched = a/3%2 == 1
+	let isC = a/6%4 != 0
 	let hostSrc = func(c bool, wait bool, body string) string {
 		let line = if wait { "// ergo:wait none (vouched: it reads its argument)\n" } else { "// it reads its argument\n" }
 		let route = if c { "extern c libc.\(sym)" } else { "extern go example.com/h.\(sym)" }
@@ -486,13 +486,15 @@ law ExternTargetsReadOnlySummaries(n int) {
 	let other = []syntax.Parsed{syntax.Parse(hostSrc(!isC, !vouched, "x"))}
 	let bare = Dep{Path: host.Path, S: host.S, K: Pkg{..host.K, Parsed: other}}
 	let call = "host.Call(host.Twice(int32(1)))"
-	let src = if place == 0 {
-		"import host\n\nfunc main() needs c.Foreign {\n\tlet _ = \(call)\n}\n"
-	} else if place == 1 {
-		"import host\nimport task\n\nfunc main() needs c.Foreign {\n\tlet t = task.Go() { \(call) }\n\tlet _ = t\n}\n"
-	} else {
-		"import host\n\ntype S = Idle{}\ntype E = Ping{}\n\nfunc Step(s S, e E) int {\n\tlet _ = \(call)\n\t1\n}\n\ntype M machine[S, E] { initial: Idle{}, step: Step }\n"
+	let srcs = []string{
+		"import host\n\nfunc main() needs c.Foreign {\n\tlet _ = \(call)\n}\n",
+		"import host\nimport task\n\nfunc main() needs c.Foreign {\n\tlet t = task.Go() { \(call) }\n\tlet _ = t\n}\n",
+		"import host\n\ntype S = Idle{}\ntype E = Ping{}\n\nfunc Step(s S, e E) int {\n\tlet _ = \(call)\n\t1\n}\n\ntype M machine[S, E] { initial: Idle, step: Step }\n",
 	}
-	let got = externcImporterDiags(src, host)
-	externcHasBlocking(got) == (isC && !vouched && place != 0) && externcImporterDiags(src, bare) == got
+	let mut ok = true
+	for place, src in srcs {
+		let got = externcImporterDiags(src, host)
+		ok = ok && externcHasBlocking(got) == (isC && !vouched && place != 0) && externcImporterDiags(src, bare) == got
+	}
+	ok
 }

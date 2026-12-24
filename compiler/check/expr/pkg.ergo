@@ -56,7 +56,7 @@ type Fn {
 	// intbits": a call of it is the unchecked conversion of its argument to
 	// its result, a same-width sign change; beside Close, where a bool
 	// takes no word of its own (narrow.ergo, checkIntBits).
-	IntBits    bool,
+	IntBits bool,
 	// ExternC is whether the declaration is extern c, and WaitNone whether
 	// it carries the vouched "// ergo:wait none (vouched: …)" line: what an
 	// importer reads of its callee in place of the declaration
