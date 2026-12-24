@@ -670,7 +670,7 @@ func goRoute(dir string, es []entry) fails os.Exit needs fs.Writes {
 	if caseLines == "" {
 		caseLines = "\t\tlet _ = args\n"
 	}
-	let main = imports.String() + "\nfunc main() " + failText + "needs os.Ambient {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" + caseLines + "\t}\n}\n"
+	let main = imports.String() + "\nfunc main() " + failText + "needs os.Ambient | Console {\n\twith context { io.Stdout: io.NewHost(), os.Process: os.NewHost() } {\n\t\tlet args = os.Process.Args()\n" + caseLines + "\t}\n}\n"
 	try write(dir+"/ergo.mod", "module agree\n")
 	try write(dir+"/main.ergo", main)
 	try write(dir+"/refused-extern-c.txt", refused.String())
