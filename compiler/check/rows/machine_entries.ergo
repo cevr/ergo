@@ -89,6 +89,22 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) ([]di
 	(out, withs)
 }
 
+// MachineEntryChargesItsOwnOperationCall: an operation a machine's entry
+// calls is S102 there as the same call one function down is; a with of the
+// entry provides it (rows.md, Capability rows 2).
+law MachineEntryChargesItsOwnOperationCall(n int) {
+	let m = (n%3 + 3) % 3
+	let head = "type Cap { M() int }\ntype C {} implements Cap\nfunc M(_ C) int { 1 }\nlet Live = context { Cap: C }\ntype St { N int }\ntype Sig {}\nfunc down() int needs Cap { Cap.M() }\nfunc Step(c St, o Sig) Decision[St, int] { Enter{St{N: c.N}} }\n"
+	let call = if m == 1 { "down()" } else { "Cap.M()" }
+	let initial = if m == 2 { "with Live { St{N: Cap.M()} }" } else { "St{N: \(call)}" }
+	let src = head + "type Mach machine[St, Sig] {\n\tinitial: \(initial),\n\tstep:    Step,\n}\n"
+	let got = rowsLines(src)
+	if m == 2 {
+		return got.Len() == 0
+	}
+	got == []string{"\(strings.LastIndex(src, call)) S102 this call requires Cap, which is not in the capability row of the initial value of Mach and no with provides it"}
+}
+
 // machineEntriesName is the name of the machine declaration whose entry
 // me is, "" when me is in none.
 func machineEntriesName(k expr.Pkg, f int, me syntax.MachineEntry) string {
