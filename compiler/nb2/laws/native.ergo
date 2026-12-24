@@ -161,6 +161,12 @@ func emitVal(wb mut wrapBuilder, ty int, v interp.V) (int, string) {
 		wb.code = wb.code.Append(mir.Ins{..wbIns(mir.OMapLit, d, -1, -1, -1), Xs: xs})
 		return (d, "")
 	}
+	if k == mir.KFunc {
+		// A drawn func(): the program's function v.N (domainWithNoop).
+		let d = wbLocal(wb, ty)
+		wb.code = wb.code.Append(wbIns(mir.OFuncRef, d, v.N, -1, -1))
+		return (d, "")
+	}
 	(-1, "native wrap: unsupported type kind \(k)")
 }
 
