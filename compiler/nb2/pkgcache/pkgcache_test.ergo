@@ -7,6 +7,7 @@ import fstest
 import hex
 import option
 import sha256
+import slices
 
 func pkgcacheTestPutU16(b mut []byte, off int, v int) {
 	(*b)[off] = byte(v & 0xff)
@@ -216,4 +217,142 @@ law PkgCacheKeyTracksImportInterfaceDigest(seed int) {
 	let rawBld = pkgcacheEncodeBuild(kBase, "img")
 	let bldOk = pkgcacheDecodeBuild(rawBld, kBase).IsSome() && !pkgcacheDecodeBuild(rawBld, kSig).IsSome()
 	kBase == kBody && kBase != kSig && kBase != kAsset && kBase != kPkg && kBase != kTgt && kBase != kStrict && kBase != kDerives && kBase != kExt && kBase != kComp && entOk && bldOk
+}
+
+// pkgcacheTestBuilt is one build of pkgcacheTestModule's module: what it
+// answers and the work it counted.
+type pkgcacheTestBuilt {
+	Res    BuildResult,
+	Counts pkgcacheCounts,
+}
+
+func pkgcacheTestBuild(m fstest.Memory, cacheRoot string) option.Option[pkgcacheTestBuilt] {
+	let mut counts = pkgcacheCounts{Loads: 0, AssetFills: 0}
+	let opts = BuildOpts{
+		Root:           cacheRoot,
+		CompilerID:     "comp-edit",
+		Target:         "linux/amd64",
+		Strict:         false,
+		MaxBytes:       DefaultMaxBytes,
+		Fresh:          false,
+		FreshFiles:     option.None,
+		StdDir:         "/std",
+		StdFlag:        "",
+		Env:            Map[string, string]{},
+		Exe:            "",
+		CheckLocalDeps: true,
+		WithCLinks:     false,
+		Derives:        false,
+		Workers:        1,
+	}
+	let res = with context {
+		fs.Files:          m,
+		fs.Writes:         m,
+		fs.Entries:        m,
+		fs.Scans:          m,
+		modcheck.Expander: modcheck.NoDerives,
+	} {
+		pkgcacheBuild([]string{"./app"}, "/ws", opts, &counts) catch {
+		case Unchecked:
+			return option.None
+		}
+	}
+	option.Some{pkgcacheTestBuilt{Res: res, Counts: counts}}
+}
+
+func pkgcacheTestRead(m fstest.Memory, path string) string {
+	m.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+}
+
+// pkgcacheTestModule is a module of four packages in memory: app, the
+// root, calls mid and side, mid calls leaf; app and side each embed a
+// file, so both an edited build's diagnosed packages and its hits hold
+// assets.
+func pkgcacheTestModule(n int) option.Option[fstest.Memory] {
+	let m = fstest.NewMemory()
+	for d in []string{"/std/embed", "/ws/leaf", "/ws/mid", "/ws/side", "/ws/app"} {
+		m.MkdirAll(d) catch { case fs.Denied | fs.Failed: return option.None }
+	}
+	for f in []pkgcacheTestFile{
+		pkgcacheTestFile{Path: "/std/ergo.mod", Text: "module github.com/cevr/ergo/std\n"},
+		pkgcacheTestFile{Path: "/std/builtin.ergo", Text: ""},
+		pkgcacheTestFile{Path: "/std/prelude.ergo", Text: ""},
+		pkgcacheTestFile{Path: "/std/embed/embed.ergo", Text: "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n"},
+		pkgcacheTestFile{Path: "/ws/ergo.mod", Text: "module sample\n"},
+		pkgcacheTestFile{Path: "/ws/leaf/leaf.ergo", Text: "func Val() int {\n\t\(n)\n}\n"},
+		pkgcacheTestFile{Path: "/ws/mid/mid.ergo", Text: "import sample/leaf\n\nfunc Twice(x int) int {\n\tleaf.Val() * x\n}\n"},
+		pkgcacheTestFile{Path: "/ws/side/side.ergo", Text: "import embed\n\nlet text = embed.File[string](\"side.txt\")\n\nfunc Pick() int {\n\tif text == \"side \(n)\" {\n\t\t3\n\t} else {\n\t\t4\n\t}\n}\n"},
+		pkgcacheTestFile{Path: "/ws/side/side.txt", Text: "side \(n)"},
+		pkgcacheTestFile{Path: "/ws/app/app.ergo", Text: "import embed\nimport sample/mid\nimport sample/side\n\nlet text = embed.File[string](\"app.txt\")\n\nfunc Main(argc int) int {\n\tif text == \"app\" {\n\t\tmid.Twice(argc) + side.Pick()\n\t} else {\n\t\targc\n\t}\n}\n"},
+		pkgcacheTestFile{Path: "/ws/app/app.txt", Text: "app"},
+	} {
+		m.WriteFile(f.Path, f.Text) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	}
+	option.Some{m}
+}
+
+type pkgcacheTestFile {
+	Path string,
+	Text string,
+}
+
+// AnEditBelowTheRootLoadsTheProgramOnce: after an edit of one body in a
+// package below the root (mid or leaf), a build loads the program once and
+// fills its assets once, however many packages it diagnoses, and answers
+// what a build of the edited module with an empty cache answers: the same
+// image and, for each entry the edited build writes, the same bytes; or, for
+// an edit that does not type, the same report and no image. (A package that
+// hits keeps its entry, which holds the lower digests its imports had when
+// it was written.)
+// Mutants: pkgcache-edit-build-loads-again,
+// pkgcache-edit-build-drops-the-held-assets.
+law AnEditBelowTheRootLoadsTheProgramOnce(seed int, editsLeaf bool, broken bool) {
+	let n = ((seed % 50) + 50) % 50
+	let m = match pkgcacheTestModule(n) {
+	case option.Some as made:
+		made.Value
+	case option.None:
+		return false
+	}
+	let prime = match pkgcacheTestBuild(m, "/cache") {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return false
+	}
+	if !prime.Res.Report.Checked || prime.Res.Image == "" {
+		return false
+	}
+	let held = m.ReadDir(pkgcacheDir("/cache")) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let tail = if broken { "\"no int\"" } else { "y * 3 + \(n)" }
+	let (path, text) = if editsLeaf {
+		("/ws/leaf/leaf.ergo", "func Val() int {\n\tlet y = \(n + 1)\n\t" + tail + "\n}\n")
+	} else {
+		("/ws/mid/mid.ergo", "import sample/leaf\n\nfunc Twice(x int) int {\n\tlet y = leaf.Val() + x\n\t" + tail + "\n}\n")
+	}
+	m.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let edit = match pkgcacheTestBuild(m, "/cache") {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return false
+	}
+	let cold = match pkgcacheTestBuild(m, "/cold") {
+	case option.Some as b:
+		b.Value
+	case option.None:
+		return false
+	}
+	let once = pkgcacheCounts{Loads: 1, AssetFills: 1}
+	if edit.Counts != once || edit.Res.Stats.PkgHits < 1 || edit.Res.Stats.Diagnosed < 1 {
+		return false
+	}
+	if broken {
+		return !edit.Res.Report.Checked && edit.Res.Report.Diagnostics.Len() > 0 && edit.Res.Report == cold.Res.Report && edit.Res.Image == ""
+	}
+	let after = m.ReadDir(pkgcacheDir("/cache")) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	let written = slices.Filter(after, func(name string) bool { !slices.Contains(held, name) })
+	edit.Res.Report.Checked && edit.Res.Image != "" && edit.Res.Image != prime.Res.Image && edit.Res.Image == cold.Res.Image && written.Len() > 0 && slices.All(written, func(name string) bool {
+		pkgcacheTestRead(m, pkgcacheDir("/cold")+"/"+name) == pkgcacheTestRead(m, pkgcacheDir("/cache")+"/"+name)
+	})
 }

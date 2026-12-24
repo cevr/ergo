@@ -1666,10 +1666,36 @@ func pkgcacheFallbackBuild(targets []string, workDir string, buildOpts BuildOpts
 // Build checks and emits the target program through the package and function
 // caches configured by buildOpts.
 func Build(targets []string, workDir string, buildOpts BuildOpts) BuildResult fails Unchecked needs fs.Files | fs.Writes | fs.Entries | fs.Scans | modcheck.Expander {
-	try pkgcacheBuild(targets, workDir, buildOpts)
+	let mut counts = pkgcacheCounts{Loads: 0, AssetFills: 0}
+	try pkgcacheBuild(targets, workDir, buildOpts, &counts)
 }
 
-func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildResult fails Unchecked needs fs.Files | fs.Writes | fs.Entries | fs.Scans | modcheck.Expander {
+// pkgcacheCounts is the work of one build: how many times it loaded the
+// whole program and how many times it filled that program's assets. A
+// build of the fallback graph (pkgcacheFallbackBuild) counts neither.
+type pkgcacheCounts {
+	Loads      int,
+	AssetFills int,
+}
+
+func pkgcacheDiagnose(c mut pkgcacheCounts, pkgs []modcheck.Pkg, diagnose []bool, workDir string, stdDir string, workers int) modcheck.Diagnosed needs fs.Files | modcheck.Expander {
+	(*c).Loads = (*c).Loads + 1
+	modcheck.Diagnose(pkgs, diagnose, workDir, stdDir, workers, false)
+}
+
+// pkgcacheLoad is modcheck.Load, counted as pkgcacheDiagnose is.
+func pkgcacheLoad(c mut pkgcacheCounts, pkgs []modcheck.Pkg, workDir string, stdDir string, workers int) modcheck.Loaded needs fs.Files | modcheck.Expander {
+	(*c).Loads = (*c).Loads + 1
+	modcheck.Load(pkgs, workDir, stdDir, workers)
+}
+
+// pkgcacheFill is pkgcacheFillAssets, counted.
+func pkgcacheFill(c mut pkgcacheCounts, prog load.Program, dirByPath Map[string, string]) load.Program needs fs.Files {
+	(*c).AssetFills = (*c).AssetFills + 1
+	pkgcacheFillAssets(prog, dirByPath)
+}
+
+func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts, counts mut pkgcacheCounts) BuildResult fails Unchecked needs fs.Files | fs.Writes | fs.Entries | fs.Scans | modcheck.Expander {
 	let g = try pkgcacheDiscoverGraph(targets, workDir, buildOpts)
 	let externsText = pkgcacheReadExterns(g.StdDir)
 	let maxBytes = if buildOpts.MaxBytes > 0 { buildOpts.MaxBytes } else { DefaultMaxBytes }
@@ -1769,8 +1795,8 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 				Stats:   Stats{PkgHits: n, PkgMisses: 0, Diagnosed: 0, BuildHit: false, Checked: []string{}},
 			}
 		}
-		let d = modcheck.Diagnose(targetPkgs, slices.Repeat([]bool{false}, nTarget), workDir, g.StdDir, workers, false)
-		let prog = pkgcacheFillAssets(d.Prog, g.pkgcacheDirMap())
+		let d = counts.pkgcacheDiagnose(targetPkgs, slices.Repeat([]bool{false}, nTarget), workDir, g.StdDir, workers)
+		let prog = counts.pkgcacheFill(d.Prog, g.pkgcacheDirMap())
 		let img = pkgcacheEmitImage(prog, g.Root, externsText, g.RootCLinks, opts) catch {
 		case backend.Refused as r:
 			return BuildResult{
@@ -1830,7 +1856,7 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 				diagCount = diagCount + 1
 			}
 		}
-		let d = modcheck.Diagnose(targetPkgs, diagMask, workDir, g.StdDir, workers, false)
+		let d = counts.pkgcacheDiagnose(targetPkgs, diagMask, workDir, g.StdDir, workers)
 		let mut allFindings = []modcheck.Finding{}
 		for found in d.Findings {
 			allFindings = allFindings.Concat(found)
@@ -1846,7 +1872,7 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 				Stats:   Stats{PkgHits: n - missCount, PkgMisses: missCount, Diagnosed: diagCount, BuildHit: false, Checked: diagnosedNames},
 			}
 		}
-		finalProg = pkgcacheFillAssets(d.Prog, dirMap)
+		finalProg = counts.pkgcacheFill(d.Prog, dirMap)
 		let progSnap = finalProg
 		let loadedBy = pkgcacheLoadedMap(progSnap)
 		let mut needSumOrder = []int{}
@@ -1961,8 +1987,12 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 			wroteAny = true
 		}
 	} else {
-		let loadOnly = modcheck.Diagnose(targetPkgs, slices.Repeat([]bool{false}, nTarget), workDir, g.StdDir, workers, false)
-		let prog0 = pkgcacheFillAssets(loadOnly.Prog, dirMap)
+		// Which packages to diagnose is known only from the loaded program's
+		// digests, so the program is loaded first and diagnosed as loaded.
+		// Diagnosing changes nothing of it but its assets, and prog0 holds
+		// those of every package.
+		let loaded = counts.pkgcacheLoad(targetPkgs, workDir, g.StdDir, workers)
+		let prog0 = counts.pkgcacheFill(loaded.Prog, dirMap)
 		let loadedBy0 = pkgcacheLoadedMap(prog0)
 		let mut needDiag = slices.Repeat([]bool{false}, nTarget)
 		let mut finalHits = 0
@@ -2044,7 +2074,7 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 		if diagCount == 0 {
 			finalProg = prog0
 		} else {
-			let d = modcheck.Diagnose(targetPkgs, needDiag, workDir, g.StdDir, workers, false)
+			let d = modcheck.DiagnoseLoaded(loaded, needDiag, false)
 			let mut allFindings = []modcheck.Finding{}
 			for found in d.Findings {
 				allFindings = allFindings.Concat(found)
@@ -2063,7 +2093,7 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 					Stats:   Stats{PkgHits: finalHits, PkgMisses: finalMisses, Diagnosed: diagCount, BuildHit: false, Checked: diagnosedNames},
 				}
 			}
-			finalProg = pkgcacheFillAssets(d.Prog, dirMap)
+			finalProg = prog0
 			let loadedBy = pkgcacheLoadedMap(finalProg)
 			for ni in g.TopoOrder {
 				let nd = g.Nodes[ni]
