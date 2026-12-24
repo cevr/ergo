@@ -2374,7 +2374,8 @@ func writtenSlot(f Fn, i int) (bool, bool) {
 // others are read as an instance value's are (instanceArgsRefused), but that
 // a call infers the ones it leaves unwritten and that a name that names no
 // type is reported here, since a call types its written arguments as no
-// expression. The refused call's arguments and block are typed on their own.
+// expression. The refused call's arguments are typed on their own, and a
+// function literal or block among them adds no finding (callArgsRefusedLit).
 func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], f Fn) bool {
 	let p = k.Parsed[t.file]
 	let at = unparen(p.Tree, c.Fun)
@@ -2409,12 +2410,7 @@ func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 		return false
 	}
 	markBadNode(k, t, x, uint8(1))
-	args(s, k, t, c, []dense.ID[store.TKey]{})
-	match dense.Unpack(c.Trailing) {
-	case option.Some{Value: b}:
-		expr(s, k, t, b, Unsure)
-	case option.None:
-	}
+	callArgsRefusedAll(s, k, t, c)
 	true
 }
 
@@ -2440,12 +2436,7 @@ func callWrapperListRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[sy
 		}
 	}
 	markBadNode(k, t, x, uint8(1))
-	args(s, k, t, c, []dense.ID[store.TKey]{})
-	match dense.Unpack(c.Trailing) {
-	case option.Some{Value: b}:
-		expr(s, k, t, b, Unsure)
-	case option.None:
-	}
+	callArgsRefusedAll(s, k, t, c)
 	true
 }
 
@@ -2473,6 +2464,81 @@ law AWrapperOfABuiltinTakesOneTypeArgument(list int, paren bool) {
 		refused
 	}
 	strings.Join(got, "; ") == want
+}
+
+// callArgsRefusedAll types the arguments and the trailing block of c, a call
+// refused for its written type arguments, each on its own: a function literal
+// or a block adds no finding (callArgsRefusedLit), another argument its own.
+func callArgsRefusedAll(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr) {
+	let p = k.Parsed[t.file]
+	for i in 0..syntax.Len(c.Args) {
+		let a = syntax.Item(p.Tree, c.Args, i)
+		if syntax.KindOf(p.Tree, a) == syntax.KFuncLit {
+			callArgsRefusedLit(s, k, t, a)
+		} else {
+			expr(s, k, t, a, Unsure)
+		}
+	}
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: b}:
+		callArgsRefusedLit(s, k, t, b)
+	case option.None:
+	}
+}
+
+// callArgsRefusedLit types b, a function literal or the trailing block of a
+// call refused for its written type arguments, on a copy of the typer: its
+// type is the refused parameter's, so stage 0 skips its frame (call.go
+// orphan, skipFrames), and nothing in it is a finding or a fact another
+// check reads. Only the imports it reads stay read. A package let it reaches
+// first is typed again where it is declared, with its own findings.
+func callArgsRefusedLit(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node]) {
+	let mut probe = *t
+	expr(s, k, &probe, b, Unsure)
+	t.UsedImports = probe.UsedImports
+}
+
+// RefusedCallsLiteralAddsNoFinding: a call refused for its written type
+// arguments, by their count or by an unknown name, is one finding, though
+// its function literal or trailing block names nothing (gone) or leaves a
+// parameter untyped (x). Another argument that names nothing (stray) is a
+// finding, as is the initializer of a package let only the literal has
+// reached (away), once. An import the literal alone reads stays read, so
+// S110 does not report it: stage 0 does, in the wake of the refused call.
+// A builtin's wrapper given two type arguments (File) is such a call too.
+law RefusedCallsLiteralAddsNoFinding(form int, unknown bool, stray bool) {
+	let targs = if unknown { "Missing" } else { "int, int" }
+	let refusal = if unknown { "S104 unknown type Missing" } else { "S108 block takes 1 type arguments, not 2" }
+	let arg = if stray { "stray" } else { "1" }
+	let body = "{\n\t[]int{1}.Map(func(v int) string { \"\" })\n\tgone\n\tlater\n}"
+	let at = (form%4 + 4) % 4
+	let call = "block[\(targs)](\(arg)" + []string{") \(body)", ", func() int \(body))", ", func(x) \(body))", ", func(x) { x.Foo })"}[at]
+	let coll = depPkg("coll", "type Mappable[U] { Map(f func(int) U) []U }\nfunc Map[T, U](xs []T, f func(v T) U) []U implements Mappable[U] { []U{} }\n")
+	let deps = []Dep{depPkg("prelude", "func Append(xs []int, x int) []int { xs }\n"), coll}
+	let collI = types.Interface(coll.S, coll.K.Parsed, coll.K.Kinds, coll.K.Ext, []types.Foreign{}, []types.Iface{})
+	let src = "import coll\nlet first = \(call)\nlet later = away\nfunc block[A](a A, run func() int) int { run() }\nfunc outer() int { \(call) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(coll.S)}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{collI}, false), deps)
+	let t = Check(&s, k)
+	let one = if stray { "\(refusal); S104 unknown name stray" } else { refusal }
+	let mut got = []string{}
+	for d in t.LookupDiags {
+		got = got.Append("\(d.Code) \(d.Message)")
+	}
+	// An unknown name is a Diag too: away, and each call's stray.
+	let named = if stray { 3 } else { 1 }
+	let others = t.ExactDiags.Len() + t.SelfInference.Len() + t.BareSelfCalls.Len()
+	let read = at == 3 || t.UsedImports.Len() > 0 && t.UsedImports[0].Name == "coll"
+	let lit = []string{"\"x\") { gone }", "func() string { gone })", "func(x) { x })", "func(x) { x.Foo })"}[at]
+	let mut wrapped = []string{}
+	for d in embedDiags("// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\nlet a = File[string, int](\(lit)\n") {
+		wrapped = wrapped.Append("\(d.Code) \(d.Message)")
+	}
+	let wrapper = strings.Join(wrapped, "; ") == "S108 File is only called"
+	strings.Join(got, "; ") == "\(one); S104 unknown name away; \(one)" && t.Diags.Len() == named && others == 0 && read && wrapper
 }
 
 // callArgName reports the bare name x, an element of the argument a call
