@@ -130,7 +130,8 @@ law InterfaceDigestMovesWithEveryFactAnImporterReads(seed int) {
 // keys and one to three entries drawn from interfaceContextEntries, the swap
 // of the two keys and a drawn swap each move the digest, since an importer's
 // with facts name an entry by its position, and another provider for each key
-// alone leaves it. The bug: a
+// alone leaves it. Use names each capability before Ctx does, so that the
+// swap of the two keys leaves the type table and the sorted capabilities. The bug: a
 // context's capabilities were recorded sorted, so a swap of two keys kept
 // the importer's old findings.
 law ContextEntryOrderMovesTheInterfaceDigest(seed int) {
@@ -147,7 +148,7 @@ law ContextEntryOrderMovesTheInterfaceDigest(seed int) {
 	}
 	let depOf = func(entries []string, provider string) Summary {
 		let body = strings.ReplaceAll(strings.Join(entries, ", "), "PROVIDER", provider)
-		interfaceProgram("import pkg/base\n\ntype A { GA() int }\n\ntype B { GB() int }\n\ntype C { GC() int }\n\ntype D { GD() int }\n\ntype E { GE() int }\n\ntype one {} implements A, B, C, D, E\n\ntype two {} implements A, B, C, D, E\n\nlet none = context {}\n\nlet left = context { C: one }\n\nlet right = context { C: one }\n\nlet Ctx = context { \(body) }\n")[2]
+		interfaceProgram("import pkg/base\n\ntype A { GA() int }\n\ntype B { GB() int }\n\ntype C { GC() int }\n\ntype D { GD() int }\n\ntype E { GE() int }\n\ntype one {} implements A, B, C, D, E\n\ntype two {} implements A, B, C, D, E\n\nfunc Use(a A, b B, c C, d D, e E) int { 1 }\n\nlet none = context {}\n\nlet left = context { C: one }\n\nlet right = context { C: one }\n\nlet Ctx = context { \(body) }\n")[2]
 	}
 	let was = depOf(es, "one")
 	assert was.Header.Flags&FlagParseFailed == uint32(0)
@@ -160,7 +161,9 @@ law ContextEntryOrderMovesTheInterfaceDigest(seed int) {
 		let mut swapped = es.Clone()
 		swapped[a] = es[b]
 		swapped[b] = es[a]
-		assert InterfaceDigest(depOf(swapped, "one")) != InterfaceDigest(was)
+		let now = depOf(swapped, "one")
+		assert k > 0 || now.Check.CtxBindTypes == was.Check.CtxBindTypes
+		assert InterfaceDigest(now) != InterfaceDigest(was)
 	}
 	true
 }
