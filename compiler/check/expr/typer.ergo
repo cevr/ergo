@@ -1934,7 +1934,7 @@ func noteTry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	match dense.Unpack(ce.Trailing) {
 	case option.Some{Value: b}:
 		if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && types.NameText(k.Parsed[t.file], ce.Fun) == "with" {
-			noteTryBlock(s, k, t, b)
+			typerTryBlock(s, k, t, b)
 			return
 		}
 	case option.None:
@@ -1994,11 +1994,11 @@ func noteTry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	addTried(s, t, top, sig)
 }
 
-// noteTryBlock adds the failures of each call the block x of a tried with
+// typerTryBlock adds the failures of each call the block x of a tried with
 // runs, wherever it stands in the block: the try covers them all (rows.md,
 // With 6). A catch gets its operand's failures, and a function literal or
 // another call's trailing block is a body of its own.
-func noteTryBlock(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
+func typerTryBlock(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	let tr = tree(k, t.file)
 	let kd = syntax.KindOf(tr, x)
 	if kd == syntax.KFuncLit || !t.tries[t.tries.Len()-1].known {
@@ -2007,7 +2007,7 @@ func noteTryBlock(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	if kd == syntax.KCatchExpr {
 		let arms = syntax.CatchExprOf(tr, x).Arms
 		for i in 0..syntax.Len(arms) {
-			noteTryBlock(s, k, t, syntax.Item(tr, arms, i))
+			typerTryBlock(s, k, t, syntax.Item(tr, arms, i))
 		}
 		return
 	}
@@ -2018,7 +2018,7 @@ func noteTryBlock(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	for c in syntax.Children(tr, x, []uint32{}) {
 		let y = syntax.NodeAt(tr, int(c))
 		if kd != syntax.KCallExpr || syntax.KindOf(tr, y) != syntax.KBlockStmt {
-			noteTryBlock(s, k, t, y)
+			typerTryBlock(s, k, t, y)
 		}
 	}
 }
