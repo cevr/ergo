@@ -2085,7 +2085,6 @@ func isRefusedType(s store.Store, t Typer, ty dense.ID[store.TKey]) bool {
 	false
 }
 
-
 // assignTakesWhy is why the function value x, typed got, gives up other
 // values than want, a function type of the same parameters: one marks own
 // a parameter that may hold a resource and the other does not; "" when
@@ -2095,16 +2094,16 @@ func isRefusedType(s store.Store, t Typer, ty dense.ID[store.TKey]) bool {
 // the own its declaration writes. A want that inference made from a name
 // may have lost the name's marks too (assignWantIsWritten), so there the
 // types as typed must differ as well.
-func assignTakesWhy(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey], want dense.ID[store.TKey]) string {
+func assignTakesWhy(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey], want dense.ID[store.TKey]) string {
 	let gs = infer.Unmarked(*s, got)
 	let ws = infer.Unmarked(*s, want)
-	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig || !assignTakesDiffer(s, k, assignWrittenOwn(s, k, t, x, gs, ws), ws) {
+	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig || !assignTakesDiffer(s, k, assignWrittenOwn(s, k, *t, x, gs, ws), ws) {
 		return ""
 	}
-	if !assignWantIsWritten(t) && !assignTakesDiffer(s, k, gs, ws) {
+	if !assignWantIsWritten(*t) && !assignTakesDiffer(s, k, gs, ws) {
 		return ""
 	}
-	"its takes clause is not \(typePrint(*s, k, t, want))'s (resources R19, Gap 39)"
+	"its takes clause is not \(typePrint(*s, k, *t, want))'s (resources R19, Gap 39)"
 }
 
 // assignInferred is what an argument is called whose parameter's type is a
@@ -2446,7 +2445,7 @@ func assignRefusal(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 	if store.KindOfType(*s, want) == store.KEntry && store.KindOfType(*s, got) != store.KEntry {
 		return "cannot use \(typePrint(*s, k, *t, got)) as \(typePrint(*s, k, *t, want)) in \(assignWhat(*t)): only an entry's send is one"
 	}
-	let takes = assignTakesWhy(s, k, *t, x, ug0, uw0)
+	let takes = assignTakesWhy(s, k, t, x, ug0, uw0)
 	if takes != "" {
 		return "cannot use \(assignShown(s, k, *t, x, ug0)) as \(typePrint(*s, k, *t, uw0)) in \(assignWhat(*t)): \(takes)"
 	}
@@ -3597,7 +3596,7 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 	match ty {
 	case option.Some{Value: got}:
 		// Equal types that leave a name's own marks out are compared below.
-		if got == want && assignTakesWhy(s, k, *t, x, got, want) == "" {
+		if got == want && assignTakesWhy(s, k, t, x, got, want) == "" {
 			let kd = syntax.KindOf(tree(k, t.file), x)
 			if kd == syntax.KBasicLit || kd == syntax.KUnaryExpr || kd == syntax.KBinaryExpr || kd == syntax.KParenExpr {
 				checkConstOverflow(s, k, t, x, want)
@@ -6253,7 +6252,7 @@ func checkErrorTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, 
 // type is reported and refuses x (decl.go instantiateExprs, rowArg). An x
 // refused already, by its count of arguments, is not read further.
 func assignErrorRowArgs(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, env types.Env, x dense.ID[syntax.Node], ix syntax.IndexExpr, kinds []int) {
-	if hasBadNode(k, *t, x, uint8(1)) {
+	if hasBadNode(k, t, x, uint8(1)) {
 		return
 	}
 	for j in 0..syntax.Len(ix.Indices) {

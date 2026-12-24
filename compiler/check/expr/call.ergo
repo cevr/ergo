@@ -3181,7 +3181,7 @@ func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.N
 	// A parameter that is a type parameter has the type inference gave it.
 	let prevWhat = t.what
 	t.what = if fnParam && callOwnIsKnown(s, k, *t, a) { "argument" } else { assignInferred }
-	let takes = if callOwnIsKnown(s, k, *t, a) { assignTakesWhy(s, k, *t, a, infer.Unmarked(*s, got), w) } else { "" }
+	let takes = if callOwnIsKnown(s, k, *t, a) { assignTakesWhy(s, k, t, a, infer.Unmarked(*s, got), w) } else { "" }
 	let g = callMarkedAs(s, k, underG, underW)
 	let rest = if takes == "" { assignRefusal(s, k, t, a, w, g) } else { "" }
 	t.what = prevWhat
