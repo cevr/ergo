@@ -1940,11 +1940,6 @@ func callOfNoFunction(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax
 	if hasInvalidT(*s, ft, 0) {
 		return false
 	}
-	// underType may add a type to the store, so the store is read after it.
-	let under = underType(s, k, k.facts, ft)
-	if store.KindOfType(*s, under) == store.KSig {
-		return false
-	}
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: fun, Code: "S108", Message: "cannot call \(goExprText(k.Parsed[t.file], fun)), a value of type \(typeText(*s, k, *t, ft))"})
 	true
 }
