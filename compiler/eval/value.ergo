@@ -166,8 +166,9 @@ type ValArena {
 	Closures        []ClosureObj,
 	Builders        []string,
 	// StrBytes is the bytes of the strings interned in Strs (ArenaBytes).
-	StrBytes  uint64,
-	peakBytes uint64,
+	StrBytes       uint64,
+	peakBytes      uint64,
+	peakSliceElems int,
 }
 
 // NewValArena constructs an initialized flat value arena with interned empty string at index 0.
@@ -192,6 +193,7 @@ func NewValArena() ValArena {
 		Builders:        []string{},
 		StrBytes:        uint64(0),
 		peakBytes:       uint64(0),
+		peakSliceElems:  0,
 	}
 }
 
@@ -421,11 +423,14 @@ func valueCopiesSlots(n int, writes bool) int {
 	let (prog0, _) = boundLawParams(src, "")
 	let mut prog = prog0
 	let before = prog.Arena.SliceElems.Len()
+	prog.Arena.peakSliceElems = before
 	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
 	if vs.Len() != 1 || vs[0].Status != StatusPassed {
 		return -1
 	}
-	prog.Arena.SliceElems.Len() - before
+	let after = prog.Arena.SliceElems.Len()
+	let peak = if prog.Arena.peakSliceElems > after { prog.Arena.peakSliceElems } else { after }
+	peak - before
 }
 
 func retainSliceElems(arena mut ValArena, elems []Val) {
@@ -537,6 +542,9 @@ func RewindValArena(arena mut ValArena, m ValArenaMark) {
 	let cur = arena.ArenaBytesRef()
 	if cur > arena.peakBytes {
 		arena.peakBytes = cur
+	}
+	if arena.SliceElems.Len() > arena.peakSliceElems {
+		arena.peakSliceElems = arena.SliceElems.Len()
 	}
 	for i in m.Strs..arena.Strs.Len() {
 		let s = arena.Strs[i]
