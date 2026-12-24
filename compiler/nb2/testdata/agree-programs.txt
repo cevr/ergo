@@ -349,3 +349,4 @@ stoplive=compiler/nb2/testdata/stoplive.ergo
 waitforlive=compiler/nb2/testdata/waitforlive.ergo
 waitstop=compiler/nb2/testdata/waitstop.ergo
 alarmdeadlock=compiler/nb2/testdata/alarmdeadlock.ergo
+withtry=compiler/nb2/testdata/withtry.ergo
