@@ -1,0 +1,56 @@
+// methodvaluesofdifferentrows: a let mut bound to a method value whose
+// function needs two capabilities is assigned method values of functions
+// that need fewer, in a branch and a closure too: each call reaches the
+// function it holds with the capabilities that function needs (types.md,
+// Assignability 1.5).
+type Clock { Now() int }
+
+type Log { Tag() int }
+
+type Fixed { Base int } implements Clock
+
+func Now(f Fixed) int { f.Base }
+
+type Tagged { K int } implements Log
+
+func Tag(t Tagged) int { t.K }
+
+type Acc { S string, N int }
+
+func At(a Acc, b int) int needs Clock { a.N + b + Clock.Now() }
+
+func Both(a Acc, b int) int needs Clock | Log { a.N + b + Clock.Now()*Log.Tag() }
+
+func Logged(a Acc, b int) int needs Log { a.N + b*Log.Tag() }
+
+func Plain(a Acc, b int) int { len(a.S)*1000 + a.N + b }
+
+func seven(b int) int { 7 * b }
+
+func ticks(b int) int needs Clock { b * Clock.Now() }
+
+func each(run func()) { run() }
+
+func later(a Acc) string needs Clock | Log {
+	let mut f = a.Both
+	let both = f(1)
+	f = a.Logged
+	let logged = f(1)
+	f = a.At
+	let at = f(1)
+	f = a.Plain
+	let plain = f(1)
+	f = seven
+	let fn = f(1)
+	let g = a.Logged
+	f = g
+	let named = f(2)
+	each(func() { f = a.At })
+	let shared = f(3)
+	f = if a.N > 100 { a.Both } else { a.Logged }
+	"\(both) \(logged) \(at) \(plain) \(fn) \(named) \(shared) \(f(4)) \(ticks(2))"
+}
+
+func Main(argc int) string {
+	with context { Clock: Fixed{Base: 7}, Log: Tagged{K: 3} } { later(Acc{S: "x\(argc)", N: 10 * argc}) }
+}
