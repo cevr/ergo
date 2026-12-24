@@ -66,7 +66,33 @@ func failLocal(pb mut Pb, fb mut Fb, l int) fails Refused {
 		emit(fb, ins(mir.OFail, -1, l, fb.failset.Len()-1, -1))
 		return
 	}
+	// A failure of a type parameter bound to the empty row (rowArg's
+	// "row{}") has no value, so no run comes here.
+	if pb.tab.Types[have].Key == "row{}" {
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: fail: a failure of the empty row"), -1, -1))
+		return
+	}
 	refuse("fail: \(pb.tab.Types[have].Name) is not in the fails row")
+}
+
+// controlEmptyRowFailSrc is Main(n): again fails with the failure it held
+// in a record of its row parameter E, and is called at the empty row (its
+// value n+1) and at the row of Miss (which n%2 == 0 fails with).
+let controlEmptyRowFailSrc = "type Miss { At int }\n\ntype heldVal { N int }\n\ntype heldFail[E] { Error E }\n\ntype held[E] = heldVal | heldFail[E]\n\nfunc hold[E](f func() int fails E) held[E] {\n\tlet v = f() catch {\n\tcase e:\n\t\treturn heldFail[E]{Error: e}\n\t}\n\theldVal{N: v}\n}\n\nfunc again[E](f func() int fails E) int fails E {\n\tmatch hold[E](f) {\n\tcase heldVal as v:\n\t\tv.N\n\tcase heldFail[E] as h:\n\t\tfail h.Error\n\t}\n}\n\nfunc Main(n int) int {\n\tlet a = again(func() int { n + 1 })\n\tlet b = again(func() int fails Miss {\n\t\tif n%2 == 0 {\n\t\t\tfail Miss{At: n}\n\t\t}\n\t\tn\n\t}) catch {\n\tcase Miss as e:\n\t\te.At*3 + 500\n\t}\n\ta*1000 + b\n}\n"
+
+// AFailOfTheEmptyRowIsNoObstacle: a generic body that fails with a value
+// of its row parameter E lowers where E is the empty row, whose failure
+// has no value: that call gives the body's value, and the same body at the
+// row of one failure fails with the failure it held, as the Go route runs
+// both.
+//
+// Kills mutant 'fromcheck-fail-of-the-empty-row-refused' (failLocal
+// refuses "fail: row is not in the fails row").
+law AFailOfTheEmptyRowIsNoObstacle(x uint8) {
+	let n = int(x)
+	let (v, err) = capHandleRun(controlEmptyRowFailSrc, []nativert.Row{}, n)
+	assert err == ""
+	v == (n+1)*1000+(if n%2 == 0 { n*3 + 500 } else { n })
 }
 
 // valueOf is the value of the statement or expression n, as want (-1:
