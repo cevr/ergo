@@ -1486,9 +1486,9 @@ func tryCatchClauseFails(env rowEnv, w mut walker, s store.Store, k expr.Pkg, l 
 law TryCatchOfWhatCannotFailLetsNothingThrough(n int) {
 	let m = (n%10 + 10) % 10
 	let can = m < 5
-	let last = if can { "d(1)" } else { "h(1)" }
+	let last = if can { "d(1)" } else { "1" }
 	let tails = []string{last, "if n > 1 {\n\t\t\t0\n\t\t} else {\n\t\t\t\(last)\n\t\t}", "if n > 1 {\n\t\t\t\(last)\n\t\t} else {\n\t\t\t0\n\t\t}", "match n {\n\t\tcase 1: 0\n\t\tcase _: \(last)\n\t\t}", "with Ctx {\n\t\t\t\(last)\n\t\t}"}
-	let src = "type Svc { Use() int }\ntype Impl { id int } implements Svc\nfunc Use(i Impl) int { i.id }\nlet Ctx = context { Svc: Impl{id: 1} }\ntype Er {}\ntype D {}\nfunc f(v int) int fails Er { v }\nfunc d(v int) int fails D { v }\nfunc h(v int) int { v }\nfunc G(n int) int fails Er {\n\ttry with Ctx {\n\t\tlet r = f(0)\n\t\t_ = r\n\t\t\(tails[m%5])\n\t} catch {\n\tcase D: 0\n\t}\n}\n"
+	let src = "type S { U() int }\ntype M {} implements S\nfunc U(_ M) int { 1 }\nlet Ctx = context { S: M }\ntype Er {}\ntype D {}\nfunc f(v int) int fails Er { v }\nfunc d(v int) int fails D { v }\nfunc G(n int) int fails Er {\n\ttry with Ctx {\n\t\tlet r = f(0)\n\t\t_ = r\n\t\t\(tails[m%5])\n\t} catch {\n\tcase D: 0\n\t}\n}\n"
 	(rowLines(src).Len() == 0) == can
 }
 
@@ -1513,12 +1513,13 @@ law TryCatchPropagatesWhatItsBlockLeaves(n int) {
 	let place = m % 6
 	let (fun, name) = if m/6%2 == 0 { ("f", "Er") } else { ("d", "D") }
 	let listed = m/12 == 0
-	let left = []string{"\(fun)(0)", "let r = 1 + \(fun)(0)\n\t\t_ = r", "if n > 1 {\n\t\t\t\(fun)(0)\n\t\t}", "", "let r = \(fun)(0)\n\t\t_ = r", "let r = func() int { h(\(fun)(0)) }\n\t\t_ = r"}
+	let left = []string{"\(fun)(0)", "let r = 1 + \(fun)(0)\n\t\t_ = r", "if n > 1 {\n\t\t\t\(fun)(0)\n\t\t}", "", "let r = \(fun)(0)\n\t\t_ = r", "let r = func() int { 1 + \(fun)(0) }\n\t\t_ = r"}
 	let arms = " catch {\n\tcase D: 0\n\t}"
 	let block = "try with Ctx {\n\t\t\(left[place])\n\t\td(1)\n\t}\(arms)"
 	let body = if place == 3 { "try d(\(fun)(0))\(arms)" } else if place == 4 { "with Ctx {\n\t\(block)\n\t}" } else { block }
 	let row = if listed { " fails \(name)" } else { "" }
-	let src = "type Svc { Use() int }\ntype Impl { id int } implements Svc\nfunc Use(i Impl) int { i.id }\nlet Ctx = context { Svc: Impl{id: 1} }\ntype Er {}\ntype D {}\nfunc f(v int) int fails Er { v }\nfunc d(v int) int fails D { v }\nfunc h(v int) int { v }\nfunc G(n int) int\(row) {\n\t\(body)\n}\n"
+	let other = if fun == "f" { "type Er {}\nfunc f(v int) int fails Er { v }\n" } else { "" }
+	let src = "type S { U() int }\ntype M {} implements S\nfunc U(_ M) int { 1 }\nlet Ctx = context { S: M }\n\(other)type D {}\nfunc d(v int) int fails D { v }\nfunc G(n int) int\(row) {\n\t\(body)\n}\n"
 	let at = strings.Index(src, "\(fun)(0)")
 	let want = if place == 5 {
 		[]string{"\(at) S105 the failure {\(name)} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"}
