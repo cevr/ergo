@@ -2255,7 +2255,7 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 				// fail e (q106; touched for FAIL-EXPLICIT): e is a failure whatever the result.
 				match expr(s, k, t, v.Value, Free) {
 				case option.Some[dense.ID[store.TKey]] as gt:
-					if !isErrorReturnType(s, k, gt.Value) && !failsReturnAllowed(s, k, *t, gt.Value) {
+					if !isErrorReturnType(s, k, gt.Value) && !failArmIsErrorRowValue(*s, k, *t, gt.Value) {
 						misfit(k, t, v.Value, v.Value, "fail takes a failure: a value of an error type, and this is \(typePrint(*s, k, *t, gt.Value)) (rows.md, Error rows 4)")
 					}
 				case option.None:
@@ -2376,6 +2376,66 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	} else {
 		walk(s, k, t, x)
 	}
+}
+
+// failArmS108 lists the typer's S108 diagnostics for src without their
+// offsets, each "S108 MESSAGE", in order, so a law can read only the
+// findings at fail's value without pinning the prelude's length.
+func failArmS108(src string) []string {
+	let mut out = []string{}
+	for line in strings.Split(typerDiags(src), "\n") {
+		let i = strings.Index(line, " S108 ")
+		if i >= 0 {
+			out = out.Append(line[i+1:])
+		}
+	}
+	out
+}
+
+// failArmIsErrorRowValue is whether ty is an error row's value type: a row
+// value (a catch binding's or a row written for a type parameter; KRow or
+// KRowValue), or an error row parameter itself (KParam; types.md, Generics
+// 1). Stage 0's errorValueRow accepts a row value as a failure (stmt.go).
+func failArmIsErrorRowValue(s store.Store, k Pkg, t Typer, ty dense.ID[store.TKey]) bool {
+	let u = infer.Unmarked(s, ty)
+	let kind = store.KindOfType(s, u)
+	if kind == store.KRow || kind == store.KRowValue {
+		return true
+	}
+	if kind != store.KParam || t.fn < 0 || t.fn >= k.Fns.Len() {
+		return false
+	}
+	let at = store.ArgOf(s, u)
+	let f = k.Fns[t.fn]
+	at >= 0 && at < f.Kinds.Len() && f.Kinds[at] == types.KindErrors
+}
+
+// FailArmTakesAnErrorType: fail takes a value of an error type whatever its
+// function's fails row names (stmt's fail arm; rows.md, Error rows 4). An
+// error type or an error row parameter's value passes, whichever row the
+// function writes; an int or a tuple is S108, even when the row names that
+// type or a tuple-shaped defined type (a row element is a type name). The
+// seed draws the value's kind (an error type, an int, a tuple), whether the
+// row names that type, and the value.
+law FailArmTakesAnErrorType(kind int, named bool, n int) {
+	let kd = (kind%3 + 3) % 3
+	let m = ((n % 7) + 7) % 7
+	let next = (m + 1) % 7
+	let (ty, val, row) = if kd == 0 {
+		("E", "E{N: \(m)}", if named { "E" } else { "F" })
+	} else if kd == 1 {
+		("int", "\(m)", if named { "int" } else { "E" })
+	} else {
+		("(int, int)", "(\(m), \(next))", if named { "Pair" } else { "E" })
+	}
+	let src = "type E { N int }\ntype F { N int }\ntype Pair (int, int)\n\nfunc markE() fails E { fail E{N: 0} }\n\nfunc f() fails \(row) {\n\tlet v \(ty) = \(val)\n\tfail v\n}\n"
+	let want = if kd == 0 {
+		[]string{}
+	} else {
+		[]string{"S108 fail takes a failure: a value of an error type, and this is \(ty) (rows.md, Error rows 4)"}
+	}
+	let generic = "type Box[E] { Err E }\n\nfunc pick[E](b Box[E]) int fails E {\n\tfail b.Err\n\treturn 0\n}\n"
+	failArmS108(src) == want && failArmS108(generic) == []string{}
 }
 
 // contextEntry types only the provider. A key names a capability or an
@@ -3000,6 +3060,21 @@ law AMapReadIsRefused(n int) {
 	diagAfterOffset(typerDiags(read)) == "S108 a Map read may miss; write m.Get(k), which returns an Option" && typerDiags(write) == ""
 }
 
+// AnInterpolatedPartThatIsNoValueIsS108: an interpolated part is a
+// value, and a call of a function with no result has no value: it is
+// S108 "this expression has no value" at the part, as Stage 0's
+// valueExpr and needValue decide it (internal/stage0/check/expr.go:105,
+// 152), before any text form is asked for. A part that is a value keeps
+// its text form: a basic type is silent, data is S109.
+law AnInterpolatedPartThatIsNoValueIsS108(n int) {
+	let noValue = "func n() {}\nfunc f() string { \"\\(n()) o \(n % 7)\" }\n"
+	let value = "func f(x int) string { \"\\(x) \(n % 7)\" }\n"
+	let data = "func f(xs []int) string { \"\\(xs) \(n % 7)\" }\n"
+		typerDiags(noValue) == "\(strings.Index(noValue, "\\(n())") + 2) S108 this expression has no value" &&
+		typerDiags(value) == "" &&
+		typerDiags(data) == "\(strings.Index(data, "\\(xs)") + 2) S109 a value of type []int has no text form yet; interpolate one of its fields, or wait for derived text forms"
+}
+
 func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] {
 	let tr = k.Parsed[t.file].Tree
 	// The common kinds first: a name, a call or a selector is no constant.
@@ -3015,6 +3090,9 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		return call(s, k, t, x, c, w)
 	}
 	if kd == syntax.KSelectorExpr {
+		if valuesUncalledOperation(s, k, t, x) {
+			return option.None
+		}
 		return selector(s, k, t, syntax.SelectorExprOf(tr, x))
 	}
 	let p = k.Parsed[t.file]
@@ -3118,14 +3196,20 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			if syntax.KindOf(tr, part) != syntax.KBasicLit {
 				match expr(s, k, t, part, Free) {
 				case option.Some{Value: pt}:
-					match textFormOf(*s, k, pt) {
-					case textFormHas:
-					case textFormData:
-						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S109", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form yet; interpolate one of its fields, or wait for derived text forms"})
-					case textFormParam:
-						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S109", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms"})
-					case textFormNever:
-						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S108", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Literals 5)"})
+					if store.KindOfType(*s, pt) == store.KTuple && store.OperandsOf(*s, pt).Len() == 0 {
+						// No value (the empty tuple): Stage 0's needValue refuses it
+						// at the part before a text form is asked for.
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S108", Message: "this expression has no value"})
+					} else {
+						match textFormOf(*s, k, pt) {
+						case textFormHas:
+						case textFormData:
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S109", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form yet; interpolate one of its fields, or wait for derived text forms"})
+						case textFormParam:
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S109", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms"})
+						case textFormNever:
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S108", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Literals 5)"})
+						}
 					}
 				case option.None:
 				}
