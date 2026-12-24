@@ -1,0 +1,6 @@
+import content
+
+// MapQuery maps one SQL query asset against the schema companion.
+func MapQuery(input content.ContentInput) content.MappedErgo {
+	content.MappedErgo{Source: "// " + input.Target + "\nfunc One() int { 1 }\n", Spans: content.SourceSpanMap{Entries: []content.SpanMapping{}}, Diags: []content.MapperDiag{}, Digest: []byte{}}
+}
