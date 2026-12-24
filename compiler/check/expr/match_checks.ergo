@@ -2474,9 +2474,10 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 
 // EachWrongElementOfATuplePatternIsRefused: every element of a tuple
 // pattern that does not fit its place is its own S108, at the element,
-// whether the tuple is the whole case or an alternative (rows.md, Totality
-// 1; match.go tuple). The seed draws which of the three elements are wrong
-// in each function and which of the two forms it has.
+// whether the tuple is the whole case or an alternative inside a larger
+// pattern (rows.md, Totality 1; match.go tuple). The seed draws which of the
+// three elements are wrong in each function and which of the two forms it
+// has.
 law EachWrongElementOfATuplePatternIsRefused(n int) {
 	let from = (n%16 + 16) % 16
 	let mut src = ""
@@ -2484,11 +2485,9 @@ law EachWrongElementOfATuplePatternIsRefused(n int) {
 	for i in 0..8 {
 		let wrong = (from + i) % 8
 		let alternatives = (from/8+i)%2 == 0
-		src = src + "func f\(i)(v (int, int, int)) int { match v { case "
-		let mut tuples = 1
-		if alternatives {
-			tuples = 2
-		}
+		let of = if alternatives { "((int, int, int), int)" } else { "(int, int, int)" }
+		src = src + "func f\(i)(v \(of)) int { match v { case " + if alternatives { "(" } else { "" }
+		let tuples = if alternatives { 2 } else { 1 }
 		for a in 0..tuples {
 			src = src + if a == 0 { "(" } else { " | (" }
 			let mut left = wrong
@@ -2506,7 +2505,7 @@ law EachWrongElementOfATuplePatternIsRefused(n int) {
 			}
 			src = src + ")"
 		}
-		src = src + ": 1\ncase _: 0 } }\n"
+		src = src + if alternatives { ", _)" } else { "" } + ": 1\ncase _: 0 } }\n"
 	}
 	typerDiags(src) == strings.Join(want, "\n")
 }
