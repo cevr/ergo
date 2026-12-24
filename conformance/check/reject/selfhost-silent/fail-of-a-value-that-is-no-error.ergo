@@ -1,0 +1,5 @@
+// Fail takes a value of an error type (rows.md, Error rows 4): int is no
+// error type, and fail 1 is refused; an error row naming int is refused too
+// (types.md, Error types 1). The self-hosted checker once accepted fail 1
+// because the row named int.
+func f() fails int { fail 1 } // want S104 S108
