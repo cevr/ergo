@@ -2,7 +2,9 @@ import slices
 import strings
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
 import compiler/check/store
+import compiler/check/types
 import compiler/nb2/interp
 import compiler/nb2/mir
 import compiler/syntax
@@ -14,13 +16,16 @@ import option
 // is evaluated (types.md, Methods 2). The checker records no type for one
 // (check/diag/init_cycles.ergo reads a typed selector as a field), so
 // this file reads its function and its type from the declaration, in one
-// place: methodvaluesOf.
+// place: methodvaluesOf. An operation of an extern type (let g = r.Get, r
+// a sync.Ref) is one too; an extern function on a type is only called
+// (S104).
 
 // methodvaluesFn is the function a method value binds: the function fn of
 // package at, at its type arguments targs, whose first parameter is of
 // type recv; or the operation op of the operation type recv (at and fn
 // are -1). ft is the value's own type: the parameters after the receiver,
-// the result and the failures.
+// the result and the failures. The operation of an extern type is the same
+// with recv its handle type.
 type methodvaluesFn {
 	at    int,
 	fn    int,
@@ -81,6 +86,9 @@ func methodvaluesOf(pb mut Pb, fb mut Fb, se syntax.SelectorExpr) option.Option[
 			continue
 		}
 		return option.Some{Value: try methodvaluesBind(pb, xt, at, i, f, targs, name)}
+	}
+	if ty.Kind == mir.KHandle {
+		return try methodvaluesHandleOp(pb, xt, capRef{key: "nb2.mval." + ty.Key, at: at, name: decl, args: targs}, name)
 	}
 	option.None
 }
@@ -146,6 +154,149 @@ func methodvaluesOp(pb mut Pb, xt int, name string) option.Option[methodvaluesFn
 		}
 	}
 	option.None
+}
+
+// methodvaluesHandleOp is the operation name of the handle type xt, which
+// the extern type decl declares, as a method value: none when no row holds
+// it, and for a task, a task set and an actor, whose calls are no row's.
+func methodvaluesHandleOp(pb mut Pb, xt int, decl capRef, name string) option.Option[methodvaluesFn] fails Refused {
+	let ht = pb.tab.Types[xt].Name
+	if strings.HasPrefix(ht, "actor:") || !handleRowed(pb, xt, name) {
+		return option.None
+	}
+	let of = "method value: \(ht).\(name)"
+	match try methodvaluesDeclared(pb, decl, name) {
+	case option.Some as o:
+		if (try methodvaluesHolds(pb, xt, []int{})) || (try methodvaluesHolds(pb, pb.tab.Types[xt].Elem, []int{})) {
+			return refuse("\(of) would keep its receiver, a resource, which has one owner: write the closure func(…) { x.\(name)(…) }")
+		}
+		option.Some{Value: methodvaluesFn{at: -1, fn: -1, targs: []int{}, op: name, recv: xt, ft: try typeIn(pb, decl.at, o.Value, decl.args)}}
+	case option.None:
+		option.None
+	}
+}
+
+// methodvaluesDeclared is the signature the type c declares for its own
+// operation name, in its package's pool, c's type parameters as type
+// parameters. It reads that one member: capOps reads every operation and
+// refuses a type that includes a generic one (queue.Queue's
+// ..core.Keeping[T]).
+func methodvaluesDeclared(pb mut Pb, c capRef, name string) option.Option[dense.ID[store.TKey]] fails Refused {
+	let d = try typedAt(pb, c.at)
+	for p in d.K.Parsed {
+		if p.Failed {
+			continue
+		}
+		for decl in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, decl) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, decl)
+			if syntax.NameText(p, td.Name) != c.name {
+				continue
+			}
+			let params = match dense.Unpack(td.TypeParams) {
+			case option.Some as x:
+				types.BracketNames(p, x.Value)
+			case option.None:
+				[]string{}
+			}
+			let sp = match dense.Unpack(td.Spec) {
+			case option.Some as x:
+				x.Value
+			case option.None:
+				return option.None
+			}
+			if syntax.KindOf(p.Tree, sp) != syntax.KInterfaceType || params.Len() != c.args.Len() {
+				return option.None
+			}
+			let it = syntax.InterfaceTypeOf(p.Tree, sp)
+			for j in 0..syntax.Len(it.Members) {
+				let m = syntax.Item(p.Tree, it.Members, j)
+				if syntax.KindOf(p.Tree, m) != syntax.KField {
+					continue
+				}
+				let fd = syntax.FieldOf(p.Tree, m)
+				if syntax.Len(fd.Names) != 1 || syntax.NameText(p, syntax.Item(p.Tree, fd.Names, 0)) != name {
+					continue
+				}
+				match dense.Unpack(fd.Type) {
+				case option.Some as ft:
+					if syntax.KindOf(p.Tree, ft.Value) != syntax.KFuncType {
+						return option.None
+					}
+					let mut s = d.S
+					let env = types.NewEnv(s, d.K.Parsed, p, params, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
+					let t = types.Resolve(&s, env, ft.Value)
+					// The grown pool is kept as the package's (genericOps).
+					if store.TypeCount(s) != store.TypeCount(d.S) {
+						pb.typed[c.at] = load.Typed{..d, S: s}
+					}
+					return option.Some{Value: t}
+				case option.None:
+					return option.None
+				}
+			}
+			return option.None
+		}
+	}
+	option.None
+}
+
+// methodvaluesHandleCall is the call, in the wrapper af, of m's operation
+// on the handle recv with the arguments xs, as a call x.F(…) of it makes:
+// the function of its row, or of the Ergo type that stands for the handle.
+func methodvaluesHandleCall(pb mut Pb, af mut Fb, m methodvaluesFn, recv int, xs []int) mir.Ins fails Refused {
+	let hd = try handlesDeclOf(pb, m.recv)
+	if hd.ergoAt < 0 {
+		let (_, row) = try handleRow(pb, m.recv, m.op)
+		let f = if row.Package == "" {
+			try capHandleSlotNative(pb, af, hd, m.recv, row, m.ft)
+		} else {
+			let (at, name) = try rowOf(pb, row)
+			let fi = try fnNamed(pb, at, name)
+			let _ = try methodvaluesHandleFails(pb, m, at, fi, m.recv)
+			try funcRef(pb, at, fi, try capHandleSlotTypeArgs(pb, m.recv, at, fi))
+		}
+		return mir.Ins{..ins(mir.OCall, -1, f, -1, -1), Xs: []int{recv}.Concat(xs)}
+	}
+	let (at, _, fi, isMut) = try ergoMethodOf(pb, hd, m.op)
+	let elem = pb.tab.Types[m.recv].Elem
+	if !(try methodvaluesHandleFails(pb, m, at, fi, elem)) {
+		return mir.Ins{..ins(mir.OCall, -1, try capHandleSlotErgo(pb, af, hd, m.recv, m.op, m.ft), -1, -1), Xs: []int{recv}.Concat(xs)}
+	}
+	let targs = try capHandleSlotTypeArgs(pb, m.recv, at, fi)
+	let caps = try externRowCapArgs(pb, af, at, fi, false)
+	if isMut {
+		let (ps, result, failset) = try signatureOf(pb, at, fi, targs)
+		let mut capTypes = []int{}
+		for c in caps {
+			capTypes = capTypes.Append(af.locals[c])
+		}
+		let f = try ergoMutCallOp(pb, af.pos, m.recv, hd, at, fi, targs, ps, result, failset, capTypes)
+		return mir.Ins{..ins(mir.OCall, -1, f, -1, -1), Xs: []int{recv}.Concat(xs).Concat(caps)}
+	}
+	let st = newLocal(af, elem)
+	emit(af, mir.Ins{..ins(mir.OExt, st, -1, -1, -1), Xs: []int{recv}, S: "ergo_ref_get"})
+	mir.Ins{..ins(mir.OCall, -1, try funcRef(pb, at, fi, targs), -1, -1), Xs: []int{st}.Concat(xs).Concat(caps)}
+}
+
+// methodvaluesHandleFails is whether the function fi of package at, which
+// m's operation is on a receiver of type first, fails; one whose types are
+// not the operation's is refused by name.
+func methodvaluesHandleFails(pb mut Pb, m methodvaluesFn, at int, fi int, first int) bool fails Refused {
+	let (ps, result, failset) = try signatureOf(pb, at, fi, try capHandleSlotTypeArgs(pb, m.recv, at, fi))
+	let fty = pb.tab.Types[m.ft]
+	let want = []int{first}.Concat(fty.Params).Append(fty.Elem).Concat(fty.Variants)
+	let got = ps.Append(result).Concat(failset)
+	let mut same = got.Len() == want.Len() && failset.Len() == fty.Variants.Len()
+	for i, t in want {
+		same = same && sameLayout(pb, got[i], t)
+	}
+	if !same {
+		return refuse("method value: \(pb.tab.Types[m.recv].Name).\(m.op) does not match its function in \(pb.paths[at]): write the closure func(…) { x.\(m.op)(…) }")
+	}
+	failset.Len() > 0
 }
 
 // methodvaluesHolds is whether a value of type t is or holds a resource:
@@ -278,7 +429,9 @@ func methodvaluesWrap(pb mut Pb, fb mut Fb, m methodvaluesFn) int fails Refused 
 	af.result = fty.Elem
 	af.failset = fty.Variants
 	let mut call = mir.Ins{..ins(mir.OIfaceCall, -1, recv, -1, -1), Xs: xs, S: m.op}
-	if m.op != "" {
+	if pb.tab.Types[m.recv].Kind == mir.KHandle && m.op != "" {
+		call = try methodvaluesHandleCall(pb, &af, m, recv, xs)
+	} else if m.op != "" {
 		try callOp(pb, rk+"\t"+m.op)
 	} else {
 		let row = try methodvaluesRow(pb, m)
@@ -478,6 +631,36 @@ type methodvaluesRefused {
 }
 
 let methodvaluesPrelude = "type Context[R] { install func() needs R }\n\ntype Closer {\n\town Close(),\n}\n"
+
+// AnExternMethodValueCallsItsRow: x.F with no call, F an operation of an
+// extern type, is F on the handle x evaluated where the value is taken:
+// for drawn n and b, one program binds, passes and returns values of a
+// cell's, a queue's and an Ergo-bodied type's operations, calls one twice,
+// reads through one after its handle's last other holder ended, pushes
+// through one after the queue ended, and counts how often the receiver's
+// own expression runs. The interpreter gives the model's text. Kills
+// fromcheck-extern-method-value-drops-its-receiver.
+law AnExternMethodValueCallsItsRow(seed uint64) {
+	let n = int(seed % uint64(50))
+	let b = int((seed/uint64(50))%uint64(50)) + 1
+	assert handlesTypeRun(methodvaluesRowStd, methodvaluesRowRows, methodvaluesRowSrc(n, b)) == methodvaluesRowWant(n, b)
+	true
+}
+
+let methodvaluesRowStd = "extern go example.com/ext.Ref type Ref[T] {\n\truntimeOnly(),\n\tGet() T,\n\tSet(v T),\n\tUpdate(f func(v T) T),\n}\n\nextern go example.com/ext.NewRef func NewRef[T](v T) Ref[T]\n\nextern go example.com/ext.Closed type Closed {}\n\nextern go example.com/ext.Queue type Queue[T own] {\n\truntimeOnly(),\n\tPush(v own T) fails Closed,\n\tPop() T fails Closed,\n\tEnd(),\n\t..Kept[T],\n}\n\ntype Kept[T own] {\n\tDrain() []T,\n}\n\nextern go example.com/ext.New func New[T own](capacity int) Queue[T]\n\ntype Short { K int }\n\nextern go example.com/ext.Box type Box {\n\truntimeOnly(),\n\tAdd(s string),\n\tText() string,\n\tCut(k int) int fails Short,\n\tAt(k int) int fails Short,\n}\n\nextern go example.com/ext.NewBox func NewBox() Box\n\ntype box { s string }\n\nfunc newBox() box { box{s: \"\"} }\n\nfunc add(b mut box, s string) { b.s = b.s + s }\n\nfunc text(b box) string { b.s }\n\nfunc cut(b mut box, k int) int fails Short {\n\tif k > len(b.s) {\n\t\tb.s = \"\"\n\t\tfail Short{K: k}\n\t}\n\tb.s = b.s[k:len(b.s)]\n\tlen(b.s)\n}\n\nfunc at(b box, k int) int fails Short {\n\tif k >= len(b.s) {\n\t\tfail Short{K: k}\n\t}\n\tint(b.s[k])\n}\n"
+
+let methodvaluesRowRows = "example.com/ext.Ref\tt\tcell\nexample.com/ext.NewRef\tc\tergo_ref_new\tdesc,T\th\nexample.com/ext.Ref.Get\tc\tergo_ref_get\th\tT\nexample.com/ext.Ref.Set\tc\tergo_ref_set\th,T\t\nexample.com/ext.Ref.Update\tc\tergo_ref_update\th,func(T)T\t\nexample.com/ext.Queue\tt\tqueue\nexample.com/ext.New\tc\tergo_queue_new\tdesc,int\th\nexample.com/ext.Queue.Push\tc\tergo_queue_push\th,T\tstatus:ok/Closed\nexample.com/ext.Queue.Pop\tc\tergo_queue_pop\th\tstatus:ok/Closed,T\nexample.com/ext.Queue.End\tc\tergo_queue_end\th\t\nexample.com/ext.Box\text\tbox\nexample.com/ext.NewBox\text\tnewBox\n"
+
+// methodvaluesRowSrc is AnExternMethodValueCallsItsRow's program at n and b.
+func methodvaluesRowSrc(n int, b int) string {
+	let funcs = "import ext\n\nfunc twice(f func() int) int { f()*1000 + f() }\n\nfunc put(f func(v int), x int) { f(x) }\n\nfunc kept(n int) func() int {\n\tlet r = ext.NewRef(n)\n\tr.Set(n + 3)\n\tr.Get\n}\n\nfunc cell(c mut int, n int) ext.Ref[int] {\n\t*c = *c + 1\n\text.NewRef(n)\n}\n\nfunc pushed(f func(v int) fails ext.Closed, x int) int {\n\tf(x) catch {\n\tcase ext.Closed:\n\t\treturn -1\n\t}\n\tx\n}\n\nfunc popped(f func() int fails ext.Closed) int {\n\tf() catch {\n\tcase ext.Closed:\n\t\t-1\n\t}\n}\n\nfunc tried(f func(k int) int fails ext.Short, k int) int {\n\tf(k) catch {\n\tcase ext.Short as e:\n\t\t0 - e.K\n\t}\n}\n\n"
+	let refs = "\tlet r = ext.NewRef(\(n) + argc)\n\tlet g = r.Get\n\tlet a = g()\n\tput(r.Set, \(b))\n\tlet z = twice(r.Get) + g()\n\tlet up = r.Update\n\tup(func(v int) int { v * 2 })\n\tlet k = kept(\(n))\n\tlet mut c = 0\n\tlet h = cell(&c, \(b)).Get\n\tlet hs = h() + h()\n"
+	let rest = "\tlet q = ext.New[int](2)\n\tlet push = q.Push\n\tlet p1 = pushed(push, \(n))\n\tq.End()\n\tlet p2 = pushed(push, \(b))\n\tlet o1 = popped(q.Pop)\n\tlet o2 = popped(q.Pop)\n\tlet x = ext.NewBox()\n\tlet add = x.Add\n\tadd(\"ab\")\n\tadd(\"c\")\n\tlet text = x.Text\n\tlet t1 = text()\n\tlet at = tried(x.At, 1)*1000 + tried(x.At, 9)\n\tlet cut = tried(x.Cut, 1)\n\tlet t2 = text()\n\tlet bad = tried(x.Cut, 5)\n"
+	funcs + "func Main(argc int) string {\n" + refs + rest + "\t\"\\(a);\\(z);\\(g());\\(k());\\(hs) \\(c);\\(p1) \\(p2) \\(o1) \\(o2);\\(t1) \\(at) \\(cut) \\(t2) \\(bad) \\(text())|\"\n}\n"
+}
+
+// methodvaluesRowWant is the model's text of methodvaluesRowSrc(n, b).
+func methodvaluesRowWant(n int, b int) string { "\(n + 1);\(1002 * b);\(2 * b);\(n + 3);\(2 * b) 1;\(n) -1 \(n) -1;abc \(98*1000 - 9) 2 bc -5 |" }
 
 // methodvaluesSrc is the law's program at n and b.
 func methodvaluesSrc(n int, b int) string {
