@@ -1,0 +1,93 @@
+// The rows pass's walk counter: how many times it walked each package.
+//
+// rowsPass counts every walk (rows.ergo); RowsWalked reads the count of one
+// package, and RowsForgetWalks clears the counts for a law or test. Nothing
+// but a law or test calls RowsForgetWalks.
+
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import option
+import sync
+
+// walksTotals is how many times the rows pass walked each package, by its
+// store path. One Ref holds every package's count so concurrent walks of
+// different packages count without losing an update.
+let walksTotals = sync.NewRef[Map[string, int]](Map[string, int]{})
+
+// walksCounted counts one rows pass walk of the package s names, by its
+// store path.
+func walksCounted(s store.Store) {
+	let path = store.PathOf(s)
+	walksTotals.Update(func(m Map[string, int]) Map[string, int] {
+		let mut next = m
+		next[path] = option.GetOr(m.Get(path), 0) + 1
+		next
+	})
+}
+
+// RowsWalked is how many times the rows pass has walked the package s
+// names, since the start of the run or its last RowsForgetWalks.
+func RowsWalked(s store.Store) int {
+	let path = store.PathOf(s)
+	sync.Modify(walksTotals, func(m Map[string, int]) (int, Map[string, int]) {
+		(option.GetOr(m.Get(path), 0), m)
+	})
+}
+
+// RowsForgetWalks clears every package's walk count. It is for laws and
+// tests; no other code calls it.
+func RowsForgetWalks() {
+	walksTotals.Update(func(_ Map[string, int]) Map[string, int] { Map[string, int]{} })
+}
+
+// walksPkg is the store, loaded package and typer of src as the package at
+// path, for a law's or test's walk count.
+func walksPkg(path string, src string) (store.Store, expr.Pkg, expr.Typer) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect(path, files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = expr.Check(&s, k)
+	(s, k, t)
+}
+
+// walksWithSrc is a source with a with in each of k functions, each calling
+// the capability S the context entry builds.
+func walksWithSrc(k int) string {
+	let mut src = "type S { G() int }\ntype M { n int } implements S\nfunc G(m M) int { m.n }\n"
+	for i in 0..k {
+		src = src + "func F\(i)() int {\n\twith context { S: M{n: \(i + 1)} } { S.G() }\n}\n"
+	}
+	src
+}
+
+// OneRowsWalkPerPackageIsCounted: RowsAndWiths walks a package once for
+// its diagnostics and its with facts together, and the count is per
+// package: the walk of one drawn package is one.
+law OneRowsWalkPerPackageIsCounted(n int) {
+	let k = (n%4+4)%4 + 1
+	let (s, pkg, t) = walksPkg("rows-law", walksWithSrc(k))
+	RowsForgetWalks()
+	let (_, _, facts) = RowsAndWiths(s, pkg, t, uint32(4294967295), 1)
+	RowsWalked(s) == 1 && facts.Len() == k
+}
+
+// WithsAfterRowsAndWithsCountsTwoWalks: asking RowsAndWiths and then Withs
+// for one package walks it twice, the counter sees both walks, and a
+// second package's count is not touched by the first's.
+test WithsAfterRowsAndWithsCountsTwoWalks {
+	let src = walksWithSrc(1)
+	let (a, ka, ta) = walksPkg("rows-a", src)
+	let (b, kb, tb) = walksPkg("rows-b", src)
+	RowsForgetWalks()
+	let (_, _, fa) = RowsAndWiths(a, ka, ta, uint32(4294967295), 1)
+	let first = fa.Len() == 1 && RowsWalked(a) == 1 && RowsWalked(b) == 0
+	let secondFace = Withs(a, ka, ta)
+	let second = secondFace.Len() == 1 && RowsWalked(a) == 2 && RowsWalked(b) == 0
+	let (_, _, fb) = RowsAndWiths(b, kb, tb, uint32(4294967295), 1)
+	assert first && second && fb.Len() == 1 && RowsWalked(a) == 2 && RowsWalked(b) == 1
+}

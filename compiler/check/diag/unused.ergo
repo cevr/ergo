@@ -445,6 +445,50 @@ func LockedImports(files []bind.File, why Map[string, string]) []Diag {
 	out
 }
 
+// GoImports reports S109 for each "import go", at its path: this checker
+// reads no Go binding, so it would admit every call into the package
+// unchecked (interop.md, Checking 1). std's own packages (std) keep theirs
+// until their last one is gone.
+func GoImports(files []bind.File, std bool) []Diag {
+	let mut out = []Diag{}
+	if std {
+		return out
+	}
+	for f, file in files {
+		for im in imports(file.Parsed) {
+			if im.isGo {
+				out = out.Append(Diag{File: f, Offset: im.pathAt, Length: im.end - im.pathAt, Code: "S109", Message: "import go \(im.path) is not read by the native tool: Go interop is stage 0 only, so no call into \(im.path) would be checked; use std, or bind C with a native.externs row"})
+			}
+		}
+	}
+	out
+}
+
+// GoImportsAreRefusedAtTheImportOutsideStd: over two files of drawn
+// imports (Ergo or Go, plain or aliased; seed n picks each), every Go
+// import outside std is one S109 at its path, in order, and an Ergo import
+// or a package of std has none.
+// Mutant: go-imports-said-nowhere, go-imports-refused-in-std.
+law GoImportsAreRefusedAtTheImportOutsideStd(n int, std bool) {
+	let mut m = (n%65536 + 65536) % 65536
+	let mut files = []bind.File{}
+	let mut want = []Diag{}
+	for f in 0..2 {
+		let mut src = ""
+		for i in 0..4 {
+			let path = "p\(f)/q\(i)"
+			src = src + []string{"import ", "import a\(i) ", "import go ", "import go a\(i) "}[m%4]
+			if m%4 >= 2 && !std {
+				want = want.Append(Diag{File: f, Offset: src.Len(), Length: path.Len(), Code: "S109", Message: "import go \(path) is not read by the native tool: Go interop is stage 0 only, so no call into \(path) would be checked; use std, or bind C with a native.externs row"})
+			}
+			src = src + path + "\n"
+			m = m / 4
+		}
+		files = files.Append(bind.File{Name: "f\(f).ergo", Parsed: syntax.Parse(src)})
+	}
+	GoImports(files, std) == want
+}
+
 func d3Exempt(files []bind.File, ps bind.Parents, total int, prior []Diag) []bool {
 	let mut out = slices.Repeat([]bool{false}, total)
 	let mut anyPrior = false

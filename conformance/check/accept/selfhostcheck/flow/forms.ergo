@@ -29,7 +29,7 @@ func fail(n int) int fails Bad {
 func valued(n int) {
 	let a = open(1)
 	let b = if cond(n) { a } else { open(2) }
-	lend(a) //want: flow
+	lend(a) //want: flow // want S108
 	keep(b)
 }
 
@@ -41,7 +41,7 @@ func matched(n int) {
 	case _:
 		open(2)
 	})
-	lend(a) //want: flow
+	lend(a) //want: flow // want S108
 }
 
 func caught(n int) {
@@ -51,13 +51,13 @@ func caught(n int) {
 		keep(a)
 		0
 	}
-	lend(a) //want: flow
+	lend(a) //want: flow // want S108
 }
 
 func looped(n int) {
 	let a = open(1)
 	for _ in 0..n {
-		keep(a) //want: flow
+		keep(a) //want: flow // want S108
 	}
 }
 
@@ -69,13 +69,13 @@ func broken(n int) {
 			break
 		}
 	}
-	lend(a) //want: flow
+	lend(a) //want: flow // want S108
 }
 
 func short(n int) {
 	let a = open(1)
 	let _ = cond(n) && take(a) > 0
-	lend(a) //want: flow
+	lend(a) //want: flow // want S108
 }
 
 func clean(n int) {

@@ -180,6 +180,37 @@ type testsandboxCase {
 		testsandboxEnd(&st)
 		denied.Xs[1].N == 2 && st.runs.Len() == 4
 	},
+	// AnInteractiveStartOutOfAFolderNeedsTheEntrysHost: a run in no test
+	// folder starts a program with an input pipe only on the Host its
+	// entry gave it (hostState.direct): the program reads what was written
+	// to it and gives it back. The Host its runner gave for sandboxes
+	// starts nothing there, and no Host starts one that names a root (kind
+	// 9). The Host here is the test's own, so its program runs in the
+	// sandbox of the test's folder.
+	law AnInteractiveStartOutOfAFolderNeedsTheEntrysHost(n int) {
+		let held = testsandboxCase.Held()
+		let line = "line \(n)\n"
+		let bare = testsandboxStartArgs("", true, 3, 1, "exec cat", "")
+		let mut sandboxed = newHostState()
+		let refused = testsandboxStep(&sandboxed, held, "ergo_exec_start", bare)
+		testsandboxEnd(&sandboxed)
+		assert refused.Xs[1].N == 9 && sandboxed.runs.Len() == 0
+		let mut st = hostState{..newHostState(), direct: option.Some[exec.Host]{Value: held}}
+		let rooted = testsandboxStep(&st, held, "ergo_exec_start", testsandboxStartArgs(testsandboxCase.Folder(), true, 3, 1, "exec cat", ""))
+		assert rooted.Xs[1].N == 9 && st.runs.Len() == 0
+		let made = testsandboxStep(&st, held, "ergo_exec_start", bare)
+		if made.Xs[1].N == 9 && strings.HasPrefix(made.Xs[4].S, testsandboxPrefix) && !strings.Contains(made.Xs[4].S, "interpreter's host") {
+			// A host with no user namespace starts nothing in the sandbox.
+			return true
+		}
+		assert made.Xs[1].N == 0 && made.Xs[0].N == 1
+		let wrote = testsandboxStep(&st, held, "ergo_exec_running_write_stdin", []V{IntV(1), V{..unit(), S: line}}).Xs[0].N
+		let closed = testsandboxStep(&st, held, "ergo_exec_running_close_stdin", []V{IntV(1)}).Xs[0].N
+		let (got, _, _) = testsandboxDrain(&st, held, 1, 64)
+		let status = testsandboxStep(&st, held, "ergo_exec_running_wait", []V{IntV(1)}).N
+		testsandboxEnd(&st)
+		wrote == 0 && closed == 0 && got == line && status == 0
+	},
 }
 
 // testsandboxRan is whether the answer a is a command that ran and exited
@@ -309,8 +340,10 @@ func testsandboxValueRC(h mut rcHeap, op HostOp) rv {
 // (at its tape text) in the run st, none for any other operation. In a test
 // folder a start runs in its sandbox (sandbox, the Host the case holds;
 // with none it is refused, testsandboxNoHost); out of one, a bare start is
-// exec.Runner's, and one with a root or an interactive input is answered
-// as a host with no sandbox of it.
+// exec.Runner's, an interactive one runs on the Host the run's entry gave
+// (hostState.direct, never sandbox), and one with a root, or an interactive
+// one of a run given no such Host, is answered as a host with no sandbox of
+// it.
 func testsandboxAsk(st mut hostState, sandbox option.Option[exec.Host], op string, args []V, at string) option.Option[HostOp] needs exec.Runner {
 	if (*st).folder != "" && execspawnHoldsNUL(op, args) {
 		return option.Some{execspawnOfNUL(st, sandbox, op, args, at)}
@@ -458,10 +491,16 @@ func testsandboxStart(st mut hostState, sandbox option.Option[exec.Host], args [
 	let caller = sinks[0] == "3" || sinks[3] == "3"
 	let folder = (*st).folder
 	if folder == "" {
-		if root != "" || interactive {
+		let refused = match (*st).direct {
+		case option.Some:
+			root != ""
+		case option.None:
+			root != "" || interactive
+		}
+		if refused {
 			return HostOp{..none, Ints: []int{0, 9, 0, 0}, Str: testsandboxPrefix + "the nb2 interpreter's host gives no sandbox of " + if root == "" { "an interactive start" } else { root }}
 		}
-		let p = exec.Runner.Start(c, s) catch {
+		let p = testsandboxDirect((*st).direct, interactive, c, s) catch {
 		case exec.NotFound:
 			return HostOp{..none, Ints: []int{0, 1, 0, 0}}
 		case exec.Denied:
@@ -490,6 +529,20 @@ func testsandboxStart(st mut hostState, sandbox option.Option[exec.Host], args [
 		return HostOp{..none, Ints: []int{0, 9, 0, 0}, Str: f.Reason}
 	}
 	testsandboxKept(st, none, caller, p)
+}
+
+// testsandboxDirect starts c with its streams to s out of a test folder: on
+// exec.Runner, or with a standard input pipe when interactive on direct
+// (hostState.direct), which is there then: Runner opens no such pipe.
+func testsandboxDirect(direct option.Option[exec.Host], interactive bool, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	match direct {
+	case option.Some as h:
+		if interactive {
+			return try h.Value.StartInteractive(c, s)
+		}
+	case option.None:
+	}
+	try exec.Runner.Start(c, s)
 }
 
 // testsandboxBegin starts c with its streams to s on the sandbox h, with a
