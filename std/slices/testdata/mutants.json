@@ -11,8 +11,7 @@
       "rule": "A slice with an element twice is not strictly sorted.",
       "killers": [
         "std/slices:law:IsStrictlySortedIsSortedDeduped"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-appendunique-always-appends",
@@ -24,8 +23,7 @@
       "rule": "AppendUnique adds x only when xs lacks it.",
       "killers": [
         "std/slices:law:AppendUniqueKeepsOnce"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-with-next-index",
@@ -37,21 +35,7 @@
       "rule": "With replaces the element at i, and no other.",
       "killers": [
         "std/slices:law:WithReplacesOne"
-      ],
-      "gap": "not-run-crunch"
-    },
-    {
-      "name": "ldf-drop-shares-array",
-      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
-      "file": "std/slices/slices.ergo",
-      "decl": "Drop",
-      "from": "\txs.Slice(n, xs.Len()).Clone()",
-      "to": "\txs.Slice(n, xs.Len())",
-      "rule": "Drop's result has its own array: a write to it never reaches xs.",
-      "killers": [
-        "std/slices:law:DropKeepsTheRest"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "ldf-drop-off-by-one",
@@ -63,8 +47,7 @@
       "rule": "Drop keeps every element from n on; only an n of len(xs) or more leaves none.",
       "killers": [
         "std/slices:law:DropKeepsTheRest"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "call-reverse-body-drops-first",
@@ -128,7 +111,7 @@
     {"name":"d1-windows-one-short","origin":"wf10 std-spike D1","file":"std/slices/split.ergo","from":"\tfor i in 0..xs.Len()-n+1 {","to":"\tfor i in 0..xs.Len()-n {","rule":"stdlib.md Slices, maps and cmp 11: Windows is len(xs) - n + 1 runs.","killers":["std/slices:law:WindowsSlide"]},
     {"name":"slices-searchints-strict-less-flipped","origin":"JOIN-SPLIT 2026-12-18 part A STD-SLICES-SEARCHINTS-LAW-RUNS-WITHOUT-IMPORT-GO r1","file":"std/slices/native.ergo","decl":"searchInts","from":"\t\tif a[m] < x {","to":"\t\tif a[m] <= x {","rule":"slices.searchInts finds the least index whose element is at least x, so duplicates keep the lower bound.","killers":["std/slices:law:SortsAgreeWithGo"]},
     {"name":"slices-recorded-searchints-lo-start","origin":"STD-BINDING-PAIRS-HOLD-RECORDED-GO-ANSWERS r1","file":"std/slices/native.ergo","decl":"searchInts","from":"\tlet mut lo = 0\n\tlet mut hi = a.Len()","to":"\tlet mut lo = 1\n\tlet mut hi = a.Len()","rule":"searchInts starts its lower-bound window at index 0, so an empty list or an element at index 0 answers as Go's sort.SearchInts does","killers":["std/slices:law:AgreesWithRecordedGo"]},
-    {"name":"sen-merge-unstable","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/slices/native.ergo","decl":"mergeSort","from":"if compare(src[j], src[i]) < 0 {","to":"if compare(src[j], src[i]) <= 0 {","rule":"The merge takes the left run's element on a tie, so the stable sort keeps equal elements in order.","killers":["std/slices:law:SortsAgreeWithGo"],"gap":"not-run-crunch"},
-    {"name":"sen-take-at-wrong-element","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/slices/native.ergo","decl":"takeAtBody","from":"if k != i {","to":"if k != 0 {","rule":"TakeAt's rest is every element but the one at i, in order.","killers":["std/slices:law:CopyBodiesAgree"],"gap":"not-run-crunch"}
+    {"name":"sen-merge-unstable","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/slices/native.ergo","decl":"mergeSort","from":"if compare(src[j], src[i]) < 0 {","to":"if compare(src[j], src[i]) <= 0 {","rule":"The merge takes the left run's element on a tie, so the stable sort keeps equal elements in order.","killers":["std/slices:law:SortStableKeepsTies"]},
+    {"name":"sen-take-at-wrong-element","origin":"wf10 STD-EXTERNS-NATIVE","file":"std/slices/native.ergo","decl":"takeAtBody","from":"if k != i {","to":"if k != 0 {","rule":"TakeAt's rest is every element but the one at i, in order.","killers":["std/slices:law:CopyBodiesAgree"]}
   ]
 }

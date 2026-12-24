@@ -11,8 +11,7 @@
       "rule": "Big-endian puts the most significant byte first.",
       "killers": [
         "std/bits:law:BigEndianPutsHighByteFirst"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-read32-wrong-shift",
@@ -24,8 +23,7 @@
       "rule": "Uint32BE reads back what AppendUint32BE wrote.",
       "killers": [
         "std/bits:law:BigEndianPutsHighByteFirst"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-append64-halves-swapped",
@@ -37,8 +35,7 @@
       "rule": "The 64-bit append writes the high half first.",
       "killers": [
         "std/bits:law:BigEndianWidthsAgree"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-append16-low-first",
@@ -50,8 +47,7 @@
       "rule": "The 16-bit append writes the high byte first.",
       "killers": [
         "std/bits:law:BigEndianWidthsAgree"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "np4f1-rotate-sign",
