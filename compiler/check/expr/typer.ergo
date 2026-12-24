@@ -1548,6 +1548,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	} else {
 		body(s, k, t, fl.Body)
 	}
+	collectTailBlockErrs(s, k, t, t.tries.Len()-1, fl.Body)
 	let raised = closeTries(t)
 	let used = closeUses(t)
 	if (omitted || !ok) && tailExprBad(k, *t, fl.Body) {
@@ -1629,6 +1630,14 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 		false
 	}
 	some(store.TSigWith(s, ops[0:n-3], res, errT, useT, defects))
+}
+
+// ReturnedFailureIsInTheLiteralsRow: a failure a literal returns, fails
+// with or ends in is in the row the literal infers, as a `try`'s is, so a call of the
+// literal can be returned where the body has no result (rows.md, Error rows 4).
+law ReturnedFailureIsInTheLiteralsRow(how int) {
+	let raise = []string{"return Bang", "fail Bang", "return sink()", "try sink()", "sink()"}[(how%5+5)%5]
+	typerDiags("type Bang {}\nfunc sink() fails Bang { return Bang }\nfunc f() fails Bang {\n\tlet g = func() { \(raise) }\n\treturn g()\n}\n") == ""
 }
 
 // UntypedParameterTakesItsContextsType: a function literal's parameter
@@ -2253,7 +2262,9 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		case option.Some[dense.ID[syntax.Node]] as v:
 			if r.Fail {
 				// fail e (q106; touched for FAIL-EXPLICIT): e is a failure whatever the result.
-				match expr(s, k, t, v.Value, Free) {
+				let failure = expr(s, k, t, v.Value, Free)
+				typerNoResultRaise(s, t, failure)
+				match failure {
 				case option.Some[dense.ID[store.TKey]] as gt:
 					if !isErrorReturnType(s, k, gt.Value) && !failArmIsErrorRowValue(*s, k, *t, gt.Value) {
 						misfit(k, t, v.Value, v.Value, "fail takes a failure: a value of an error type, and this is \(typePrint(*s, k, *t, gt.Value)) (rows.md, Error rows 4)")
@@ -2272,7 +2283,12 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 				case option.Some[dense.ID[store.TKey]] as want:
 					expr(s, k, t, v.Value, Exactly{T: want.Value})
 				case option.None:
-					expr(s, k, t, v.Value, Unsure)
+					let target = typerNoResultTarget(k, *t, x)
+					if target == "" {
+						expr(s, k, t, v.Value, Unsure)
+					} else {
+						typerNoResult(s, k, t, v.Value, target)
+					}
 				}
 				t.what = prevWhat
 			}
@@ -5343,4 +5359,249 @@ test BlockRowsAreRecorded {
 	assert t.LookupDiags.Len() == 0
 	assert t.Diags.Len() == 0
 	assert rows == 1
+}
+
+// typerNoResult checks return x in a function with no result, named target:
+// x's failures pass through, a value of an error type is a failure, and any
+// other x is refused, a call of no value too (rows.md, Error rows 4; the Go
+// checker's returnStmt). An x whose value the typer does not know is not
+// judged.
+func typerNoResult(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], target string) {
+	let before = t.LookupDiags.Len()
+	let ty = expr(s, k, t, x, Free)
+	for i in before..t.LookupDiags.Len() {
+		if t.LookupDiags[i].At == unparen(tree(k, t.file), x) {
+			return
+		}
+	}
+	let (valued, isError) = match ty {
+	case option.Some{Value: g}:
+		if hasInvalidT(*s, g, 0) {
+			return
+		}
+		let kind = store.KindOfType(*s, g)
+		(kind != store.KTuple || store.OperandsOf(*s, g).Len() > 0, typerNoResultError(s, k, *t, g))
+	case option.None:
+		return
+	}
+	let failing = typerNoResultFails(s, k, t, x)
+	if failing != (option.Some{Value: false}) {
+		noteTry(s, k, t, x)
+	} else if isError {
+		typerNoResultRaise(s, t, ty)
+	}
+	let message = match failing {
+	case option.Some{Value: canFail}:
+		if canFail && !valued || !canFail && isError {
+			return
+		}
+		if canFail { "\(target) returns no value, and this expression has one" } else { "\(target) returns no value" }
+	case option.None:
+		if !valued || isError {
+			return
+		}
+		"\(target) returns no value"
+	}
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: message})
+}
+
+// typerNoResultTarget is the name of the body the return x leaves, when that
+// body has no result; "" when it has one, when its signature is not known,
+// and in a trailing block, which no return leaves (grammar.md, Statements 5).
+func typerNoResultTarget(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
+	if isSome(t.res) || !isSome(t.errs) {
+		return ""
+	}
+	let tr = tree(k, t.file)
+	let mut cur = pnode(k, t.file, x)
+	for {
+		let up = match dense.Unpack(bind.ParentOf(k.Ps, cur)) {
+		case option.Some{Value: u}:
+			u
+		case option.None:
+			return ""
+		}
+		let (_, row) = bind.RowOf(k.Ps, up)
+		let n = syntax.NodeAt(tr, row)
+		let kind = syntax.KindOf(tr, n)
+		if kind == syntax.KFuncLit {
+			return "this function literal"
+		}
+		if kind == syntax.KFuncDecl {
+			return "function \(types.NameText(k.Parsed[t.file], k.Fns[t.fn].Name))"
+		}
+		if kind == syntax.KTestDecl {
+			return "test \(types.NameText(k.Parsed[t.file], k.Fns[t.fn].Name))"
+		}
+		if kind == syntax.KCallExpr && !withBlockCall(k, t, n) {
+			match dense.Unpack(syntax.CallExprOf(tr, n).Trailing) {
+			case option.Some{Value: b}:
+				if pnode(k, t.file, b) == cur {
+					return ""
+				}
+			case option.None:
+			}
+		}
+		cur = up
+	}
+}
+
+// typerNoResultError is whether returning a value of type ty is a failure: ty
+// is a row value, an error type, a type an error row of the package names
+// that IsErrorType does not know (a prelude type, such as LiveScheduler), or
+// a parameter the body's own row names. A named union is none (the Go
+// checker's errorValueRow and isErrorValue).
+func typerNoResultError(s mut store.Store, k Pkg, t Typer, ty dense.ID[store.TKey]) bool {
+	let u = infer.Unmarked(*s, ty)
+	let kind = store.KindOfType(*s, u)
+	if kind == store.KRow || kind == store.KRowValue || IsErrorType(*s, k, u) {
+		return true
+	}
+	if unionVariantsOf(s, k, k.facts, u).Len() > 0 {
+		return false
+	}
+	match t.errs {
+	case option.Some{Value: row}:
+		if typerNoResultNames(*s, row, u) {
+			return true
+		}
+	case option.None:
+	}
+	// A parameter's index is its own function's, so no other row names it.
+	if kind == store.KParam {
+		return false
+	}
+	for f in k.Fns {
+		match sigErrors(*s, f.Sig) {
+		case option.Some{Value: row}:
+			if typerNoResultNames(*s, row, u) {
+				return true
+			}
+		case option.None:
+		}
+	}
+	false
+}
+
+// typerNoResultRaise adds the failure ty, which a body returns or fails with,
+// to the innermost literal's row, as noteTry adds a `try`'s: a call of the
+// literal then fails with it.
+func typerNoResultRaise(s mut store.Store, t mut Typer, ty option.Option[dense.ID[store.TKey]]) {
+	if t.tries.Len() == 0 {
+		return
+	}
+	match ty {
+	case option.Some{Value: g}:
+		let row = store.TRow(s, []dense.ID[store.TKey]{infer.Unmarked(*s, g)})
+		addRowElems(s, t, t.tries.Len()-1, row, 0)
+	case option.None:
+	}
+}
+
+// typerNoResultNames is whether the error row names the type u.
+func typerNoResultNames(s store.Store, row dense.ID[store.TKey], u dense.ID[store.TKey]) bool {
+	let r = infer.Unmarked(s, row)
+	let kind = store.KindOfType(s, r)
+	if kind != store.KRow && kind != store.KRowValue {
+		return r == u
+	}
+	for o in store.OperandsOf(s, r) {
+		if typerNoResultNames(s, o, u) {
+			return true
+		}
+	}
+	false
+}
+
+// typerNoResultFails is whether x can fail, none when its callee is not
+// known: a call by its callee's row, a branching value or a with by the tail
+// of a branch; a try and a catch leave no failure on their value.
+func typerNoResultFails(s mut store.Store, k Pkg, t mut Typer, x0 dense.ID[syntax.Node]) option.Option[bool] {
+	let tr = tree(k, t.file)
+	let x = unparen(tr, x0)
+	let mut parts = []dense.ID[syntax.Node]{}
+	match syntax.ViewOf(tr, x) {
+	case syntax.CallExpr as c:
+		if withBlockCall(k, *t, x) {
+			return match dense.Unpack(c.Trailing) {
+			case option.Some{Value: b}:
+				typerNoResultFails(s, k, t, b)
+			case option.None:
+				option.None
+			}
+		}
+		openTries(t)
+		noteTry(s, k, t, x)
+		let row = closeTries(t)
+		return if row.errs.Len() > 0 { option.Some{Value: true} } else if row.known { option.Some{Value: false} } else { option.None }
+	case syntax.ExprStmt as e:
+		return typerNoResultFails(s, k, t, e.X)
+	case syntax.BlockStmt as b:
+		parts = typerNoResultLast(tr, b.List)
+	case syntax.CaseClause as c:
+		parts = typerNoResultLast(tr, c.Body)
+	case syntax.IfStmt as i:
+		parts = parts.Append(i.Body)
+		match dense.Unpack(i.Else) {
+		case option.Some{Value: e}:
+			parts = parts.Append(e)
+		case option.None:
+		}
+	case syntax.SwitchStmt as m:
+		for i in 0..syntax.Len(m.Clauses) {
+			parts = parts.Append(syntax.Item(tr, m.Clauses, i))
+		}
+	case syntax.TypeSwitchStmt as m:
+		for i in 0..syntax.Len(m.Clauses) {
+			parts = parts.Append(syntax.Item(tr, m.Clauses, i))
+		}
+	case _:
+	}
+	let mut out option.Option[bool] = option.Some{Value: false}
+	for part in parts {
+		match typerNoResultFails(s, k, t, part) {
+		case option.Some{Value: canFail}:
+			if canFail {
+				return option.Some{Value: true}
+			}
+		case option.None:
+			out = option.None
+		}
+	}
+	out
+}
+
+// typerNoResultLast is the last statement of l, if it has one.
+func typerNoResultLast(tr syntax.Tree, l syntax.List) []dense.ID[syntax.Node] {
+	let n = syntax.Len(l)
+	if n == 0 { []dense.ID[syntax.Node]{} } else { []dense.ID[syntax.Node]{syntax.Item(tr, l, n-1)} }
+}
+
+// ValueReturnedWithoutAResultIsRefused: return x in a body with no result is
+// S108 at x unless x is a failure (typerNoResult; the Go checker's
+// returnStmt). Drawn: the value, the frame (a declaration, a literal), and
+// whether the body has a result, a failure row or neither.
+law ValueReturnedWithoutAResultIsRefused(value int, frame int, results int) {
+	let v = (value%9 + 9) % 9
+	let r = (results%3 + 3) % 3
+	let literal = frame%2 != 0
+	let x = []string{"none()", "1", "one()", "try sink()", "(none())", "failOne()", "sink()", "Bang", "none(1)"}[v]
+	let clause = []string{"", " fails Bang", " int fails Bang"}[r]
+	let pre = "type Bang {}\nfunc none() {}\nfunc one() int { 1 }\nfunc sink() fails Bang {}\nfunc failOne() int fails Bang { 1 }\n"
+	let src = if literal { pre + "func f() {\n\tlet g = func()\(clause) { return \(x) }\n}\n" } else { pre + "func f()\(clause) { return \(x) }\n" }
+	let at = strings.LastIndex(src, "return ") + 7
+	let target = if literal { "this function literal" } else { "function f" }
+	let got = typerDiags(src)
+	let refused = "\(at) S108 \(target) returns no value"
+	if r == 2 {
+		!strings.Contains(got, "returns no value")
+	} else if v < 5 {
+		got == refused
+	} else if v == 5 {
+		got == refused+", and this expression has one"
+	} else if v == 8 {
+		got == "\(at) S108 too many arguments: want 0, have 1"
+	} else {
+		got == ""
+	}
 }
