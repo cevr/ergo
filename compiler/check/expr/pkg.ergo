@@ -56,7 +56,13 @@ type Fn {
 	// intbits": a call of it is the unchecked conversion of its argument to
 	// its result, a same-width sign change; beside Close, where a bool
 	// takes no word of its own (narrow.ergo, checkIntBits).
-	IntBits    bool,
+	IntBits bool,
+	// ExternC is whether the declaration is extern c, and WaitNone whether
+	// it carries the vouched "// ergo:wait none (vouched: …)" line: what an
+	// importer reads of its callee in place of the declaration
+	// (externc.ergo, externcWalk).
+	ExternC    bool,
+	WaitNone   bool,
 	SelfBounds []types.SelfBound,
 	SelfArity  int,
 	SelfRole   dense.Opt[store.TKey],
@@ -346,7 +352,7 @@ func declared(s mut store.Store, env types.Env, p syntax.Parsed, file int, decl 
 	case option.None:
 	}
 	let none = store.TRow(s, []dense.ID[store.TKey]{})
-	Fn{File: file, Decl: decl, Name: name, Params: []string{}, Rows: []bool{}, Kinds: []int{}, Own: []bool{}, Names: names, Sig: store.TSig(s, ts, result, none, none), Body: b, Takes: []bool{}, Pnames: []string{}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, IntBits: false, fromDep: -1}
+	Fn{File: file, Decl: decl, Name: name, Params: []string{}, Rows: []bool{}, Kinds: []int{}, Own: []bool{}, Names: names, Sig: store.TSig(s, ts, result, none, none), Body: b, Takes: []bool{}, Pnames: []string{}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, IntBits: false, ExternC: false, WaitNone: false, fromDep: -1}
 }
 
 // sigFacts is what a function's declaration says of its parameters: the
@@ -770,7 +776,7 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 				[]bool{}
 			}
 			let facts = factsOf(*s, p, types.NameText(p, fd.Name), fd.Type, sig, closers)
-			fns = fns.Append(Fn{File: f.File, Decl: f.Decl, Name: fd.Name, Params: f.Params, Rows: rows, Kinds: f.Kinds, Own: own, Names: paramNames(p, fd.Type), Sig: sig, Body: fd.Body, Takes: facts.taken, Pnames: facts.names, Close: facts.close, SelfBounds: bounds, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: wrapperBuiltin(store.PathOf(*s), types.NameText(p, fd.Name), DirectiveBuiltin(p, f.Decl)), Alias: bind.Aliased(p, f.Decl), IntBits: hasIntBitsDirective(p, f.Decl), fromDep: -1})
+			fns = fns.Append(Fn{File: f.File, Decl: f.Decl, Name: fd.Name, Params: f.Params, Rows: rows, Kinds: f.Kinds, Own: own, Names: paramNames(p, fd.Type), Sig: sig, Body: fd.Body, Takes: facts.taken, Pnames: facts.names, Close: facts.close, SelfBounds: bounds, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: wrapperBuiltin(store.PathOf(*s), types.NameText(p, fd.Name), DirectiveBuiltin(p, f.Decl)), Alias: bind.Aliased(p, f.Decl), IntBits: hasIntBitsDirective(p, f.Decl), ExternC: externcIsCDecl(p, fd), WaitNone: externcWaitNone(p, f.Decl), fromDep: -1})
 		case _:
 		}
 	}
@@ -977,11 +983,13 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 }
 
 // WiredFuncOfNoBracketParamIsLeftOut: a function whose type writes
-// wired[T] of no bracket parameter is not among the package's functions
-// (Load).
+// wired[T] that the checker cannot resolve (T, a function type, has no
+// wire form: wireFault) is not among the package's functions; one of a
+// concrete T with a wire form is loaded (Load; types'
+// WiredConcreteTypeIsItsParameterInstance).
 test WiredFuncOfNoBracketParamIsLeftOut {
-	let (s, k) = loadSrc("func f(x int) int needs wired[int] { x }\nfunc g() int { 2 }\n")
-	assert fnNamed(s, k, "f") < 0 && fnNamed(s, k, "g") >= 0
+	let (s, k) = loadSrc("func f(x int) int needs wired[func()] { x }\nfunc g() int { 2 }\nfunc h(x int) int needs wired[int] { x }\n")
+	assert fnNamed(s, k, "f") < 0 && fnNamed(s, k, "g") >= 0 && fnNamed(s, k, "h") >= 0
 }
 
 // SlotOfANonFunctionNodeIsMinusOne: a row naming no function looks up no
@@ -1070,7 +1078,7 @@ func Reached(k Pkg) Pkg { Pkg{..Exported(k), Roles: k.Roles} }
 func parseFn(k Pkg, at dense.ID[store.PNode]) option.Option[Fn] {
 	for o in k.Parses {
 		if bind.PNodeOf(k.Ps, o.File, o.Name) == at {
-			return option.Some[Fn]{Value: Fn{File: o.File, Decl: o.Name, Name: o.Name, Params: []string{}, Rows: []bool{}, Kinds: []int{}, Own: []bool{}, Names: []dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, Sig: o.T, Body: dense.NoID[syntax.Node](), Takes: []bool{false}, Pnames: []string{""}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, IntBits: false, fromDep: -1}}
+			return option.Some[Fn]{Value: Fn{File: o.File, Decl: o.Name, Name: o.Name, Params: []string{}, Rows: []bool{}, Kinds: []int{}, Own: []bool{}, Names: []dense.Opt[syntax.Node]{dense.NoID[syntax.Node]()}, Sig: o.T, Body: dense.NoID[syntax.Node](), Takes: []bool{false}, Pnames: []string{""}, Close: false, SelfBounds: []types.SelfBound{}, SelfArity: 0, SelfRole: dense.NoID[store.TKey](), Builtin: "", Alias: false, IntBits: false, ExternC: false, WaitNone: false, fromDep: -1}}
 		}
 	}
 	option.None

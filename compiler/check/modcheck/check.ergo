@@ -416,7 +416,8 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 		}
 		let pi = prog.Units[jobs[at]] - bootstrapCount
 		let remap = if pi < pkgs.Len() { option.None } else { option.Some{mapped.at[pi-pkgs.Len()]} }
-		typePkg(prog, jobs[at], units[prog.Units[jobs[at]]].Path, expanded, bootstrapCount, known, gaps, deps, withFacts, remap)
+		let owner = if pi < pkgs.Len() { pi } else { mapped.owner[pi-pkgs.Len()] }
+		typePkg(prog, jobs[at], units[prog.Units[jobs[at]]].Path, expanded, bootstrapCount, known, gaps, deps, withFacts, remap, checkIsStds(pkgs[owner].Dir, stdDir, workDir))
 	})
 	let mut typeds = slices.Repeat([]option.Option[load.Typed]{option.None}, prog.Loaded.Len())
 	let mut untyped = slices.Repeat([]bool{whole}, prog.Loaded.Len())
@@ -1122,8 +1123,9 @@ type typedPkg { facts []string, findings []Finding, emb option.Option[load.Typed
 // typePkg types the program's i-th loaded package (load.TypeAt) and
 // diagnoses it by every pass (Diags), with its facts for the lowering
 // when withFacts; path names a finding past its files. remap places
-// each finding of a mapped asset's generated package in the asset.
-func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstrapCount int, known Map[string, bool], gaps []Map[string, string], deps Map[string, Map[string, bool]], withFacts bool, remap option.Option[func(int, int, string, string) Finding]) typedPkg {
+// each finding of a mapped asset's generated package in the asset. std is
+// whether the package is std's (checkIsStds).
+func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstrapCount int, known Map[string, bool], gaps []Map[string, string], deps Map[string, Map[string, bool]], withFacts bool, remap option.Option[func(int, int, string, string) Finding], std bool) typedPkg {
 	let ui = prog.Units[i]
 	let typed = load.TypeAt(prog, i)
 	let mut facts = []string{}
@@ -1146,7 +1148,7 @@ func typePkg(prog load.Program, i int, path string, expanded []Expanded, bootstr
 	}
 	let mut findings = []Finding{}
 	let why = if ui-bootstrapCount < gaps.Len() { gaps[ui-bootstrapCount] } else { Map[string, string]{} }
-	for g in DiagsLocked(typed, x, miss, why, deps) {
+	for g in DiagsLocked(typed, x, miss, why, deps, std) {
 		match remap {
 		case option.Some{at}:
 			findings = findings.Append(at(g.Offset, g.Length, g.Code, g.Message))
@@ -2016,6 +2018,65 @@ func checkIsRunStdRoot(dir string, stdDir string, workDir string) bool {
 	}
 	let abs = func(p string) string { if filepath.IsAbs(p) { filepath.Clean(p) } else { filepath.Clean(filepath.Join([]string{workDir, p})) } }
 	abs(dir) == abs(stdDir)
+}
+
+// checkIsStds is whether the package folder dir is in the std the run
+// resolved: its root (checkIsRunStdRoot) or a folder below it.
+func checkIsStds(dir string, stdDir string, workDir string) bool {
+	let mut at = if filepath.IsAbs(dir) { filepath.Clean(dir) } else { filepath.Join([]string{workDir, dir}) }
+	for !checkIsRunStdRoot(at, stdDir, workDir) {
+		let up = filepath.Dir(at)
+		if up == at {
+			return false
+		}
+		at = up
+	}
+	true
+}
+
+// checkGoImporter is where OnlyStdImportsGo's package with an "import go" lies.
+type checkGoImporter = CheckStdChild{} | CheckStdBelowAChild{} | CheckUserPackage{} | CheckUserFolderNamedStd{} | CheckSecondStd{}
+
+// OnlyStdImportsGo: a run refuses "import go" (S109) in every package but
+// those of the std it resolved: a package of a user's module, one in a
+// folder named std and one of a second std root that shares the first's
+// name as a prefix are refused; std's own, its root's child and one below
+// that, are not.
+// Mutant: modcheck-check-go-import-of-std-root-only,
+// modcheck-check-go-import-never-refused.
+law OnlyStdImportsGo(which checkGoImporter) {
+	let (root, dir, isStds) = match which {
+	case CheckStdChild:
+		("/std", "/std/u", true)
+	case CheckStdBelowAChild:
+		("/std", "/std/u/v", true)
+	case CheckUserPackage:
+		("/ws", "/ws/app", false)
+	case CheckUserFolderNamedStd:
+		("/ws", "/ws/std/u", false)
+	case CheckSecondStd:
+		("/std2", "/std2/u", false)
+	}
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/option", dir} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	for w in [](string, string){("/std/ergo.mod", "module github.com/cevr/ergo/std\n"), ("/std/builtin.ergo", ""), ("/std/prelude.ergo", ""), ("/std/option/option.ergo", "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"), (root + "/ergo.mod", if root == "/ws" { "module example.com/ws\n" } else { "module github.com/cevr/ergo/std\n" }), (dir + "/a.ergo", "import go strconv\n\nfunc A() string { strconv.Itoa(1) }\n")} {
+		let (path, text) = w
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let r = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover(root, []string{"." + strings.TrimPrefix(dir, root)}) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		Check(st, root, "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+	}
+	let refused = slices.Filter(r.Diagnostics, func(d Finding) bool { d.Code == "S109" && d.Line == 1 && d.Column == 11 })
+	refused.Len() == (if isStds { 0 } else { 1 })
 }
 
 // StdsRootIsCheckedAsStageZeroChecksIt: std's root (builtin.ergo and

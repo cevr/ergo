@@ -12,6 +12,7 @@
 
 import core
 import gen
+import github.com/cevr/ergo/modules/objstore/memory
 import github.com/cevr/ergo/modules/objstore/objstore
 import github.com/cevr/ergo/modules/qualify/qualify
 import slices
@@ -239,4 +240,26 @@ func factKey(name string) objstore.Key fails objstore.Unavailable {
 	case core.Unsatisfied:
 		return objstore.Unavailable{Store: "qualify", Reason: "no key \(name)"}
 	}
+}
+
+// EachCaseHasAFolderOfItsOwn: two cases that write one key write it in
+// two folders of the store, so a key the store still lists after its
+// delete is in no later case's folder.
+law EachCaseHasAFolderOfItsOwn() {
+	let s = memory.New()
+	let seen = sync.NewRef([]string{})
+	let next = sync.NewRef(0)
+	let each = qualify.NewLaw("Writes", 2, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+		try inCase(s, next, n, func() objstore.Verdict fails objstore.Unavailable needs objstore.Store | objstore.Objects {
+			try objstore.Store.CreateIfAbsent(try factKey("k"), "") catch {
+			case objstore.Exists as e:
+				return objstore.Broke{Reason: "\(e.Key) is there before the case"}
+			}
+			let now = try s.List(root)
+			seen.Update(func(before []string) []string { before.Concat(slices.Transform(now, func(k objstore.Key) string { string(k) })) })
+			objstore.Held
+		})
+	})
+	let r = qualify.Run(qualify.NewSuite(Contract, "memory", []qualify.Law{each}, func() []qualify.Fact { []qualify.Fact{} }), 2)
+	r.Laws[0].Outcome == qualify.Held{Cases: 2} && seen.Get() == []string{root + "0/k", root + "1/k"}
 }
