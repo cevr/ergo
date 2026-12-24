@@ -62,9 +62,13 @@ func endingfactNone() dense.Side[store.PNode, EndingFact] { dense.NewSide[store.
 type endingfactFrame { file int, res option.Option[dense.ID[store.TKey]], errs []dense.ID[store.TKey], isLaw bool, blockTail bool }
 
 // endingfactRecord says the ending fact of every value that ends a function
-// of k, its function literals' included (checkAll, after the bodies).
+// of k, its function literals' included (checkAll, after the bodies). The
+// pass reads one snapshot of t and fills a table of its own: each read of *t
+// copies the whole typer, so it is read once, not at each function.
 func endingfactRecord(s mut store.Store, k Pkg, t mut Typer) {
-	let idx = buildMcIndex(k, *t)
+	let seen = *t
+	let idx = buildMcIndex(k, seen)
+	let mut out = endingfactNone()
 	for f in k.Fns {
 		if f.Builtin != "" || f.Alias || k.Parsed[f.File].Failed {
 			continue
@@ -77,13 +81,14 @@ func endingfactRecord(s mut store.Store, k Pkg, t mut Typer) {
 				// The two sides of an equation law end no function: the
 				// law compares them (stage 0 lowers it to one comparison).
 				// Only its function literals have endings.
-				endingfactReturns(s, k, t, idx, fr, b.Value)
+				endingfactReturns(s, k, seen, &out, idx, fr, b.Value)
 				continue
 			}
-			endingfactBody(s, k, t, idx, fr, b.Value)
+			endingfactBody(s, k, seen, &out, idx, fr, b.Value)
 		case option.None:
 		}
 	}
+	t.Endings = out
 }
 
 // endingfactRow is the members of a fails row, none for no row.
@@ -99,16 +104,16 @@ func endingfactRow(s store.Store, row option.Option[dense.ID[store.TKey]]) []den
 // endingfactBody says the endings of the body b of the function fr: its
 // tail, and each return of a value in it outside a function literal (a
 // literal is a function of its own, said by endingfactLit).
-func endingfactBody(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, b dense.ID[syntax.Node]) {
-	endingfactTail(s, k, t, idx, fr, b)
-	endingfactReturns(s, k, t, idx, fr, b)
+func endingfactBody(s mut store.Store, k Pkg, t Typer, out mut dense.Side[store.PNode, EndingFact], idx mcIndex, fr endingfactFrame, b dense.ID[syntax.Node]) {
+	endingfactTail(s, k, t, out, idx, fr, b)
+	endingfactReturns(s, k, t, out, idx, fr, b)
 }
 
 // endingfactTail says the endings at x, the last statement of a body: each
 // of its last expressions (endingfactTails).
-func endingfactTail(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) {
+func endingfactTail(s mut store.Store, k Pkg, t Typer, out mut dense.Side[store.PNode, EndingFact], idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) {
 	for l in endingfactTails(tree(k, fr.file), x) {
-		endingfactLast(s, k, t, idx, fr, l)
+		endingfactLast(s, k, t, out, idx, fr, l)
 	}
 }
 
@@ -116,15 +121,15 @@ func endingfactTail(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endin
 // is its result. A with block that ends a
 // function with no result is a statement: its own last value is dropped, so
 // nothing ends the function there (stage 0's with, useDiscard).
-func endingfactLast(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) {
+func endingfactLast(s mut store.Store, k Pkg, t Typer, out mut dense.Side[store.PNode, EndingFact], idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) {
 	if fr.blockTail {
-		dense.SideSet(&t.Endings, pnode(k, fr.file, x), EndsValued)
+		dense.SideSet(out, pnode(k, fr.file, x), EndsValued)
 		return
 	}
 	if !isSome(fr.res) && !fr.isLaw && endingfactLeaves(k, fr.file, x).isWith {
 		return
 	}
-	endingfactSay(s, k, t, idx, fr, x)
+	endingfactSay(s, k, t, out, idx, fr, x)
 }
 
 // endingfactSource is where an expression's value is made: whether that is
@@ -198,10 +203,10 @@ func endingfactTails(tr syntax.Tree, x dense.ID[syntax.Node]) []dense.ID[syntax.
 
 // endingfactReturns says each "return v" under x (not "fail v": a failure
 // whatever its type), and each function literal under x as its own function.
-func endingfactReturns(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) {
+func endingfactReturns(s mut store.Store, k Pkg, t Typer, out mut dense.Side[store.PNode, EndingFact], idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) {
 	let tr = tree(k, fr.file)
 	for ci in syntax.Children(tr, x, []uint32{}) {
-		endingfactNode(s, k, t, idx, fr, syntax.NodeAt(tr, int(ci)))
+		endingfactNode(s, k, t, out, idx, fr, syntax.NodeAt(tr, int(ci)))
 	}
 }
 
@@ -209,18 +214,18 @@ func endingfactReturns(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr en
 // value, a function literal's own endings and a trailing block's last
 // value. A return under a trailing block is fr's: only a with block, which
 // is no function, may hold one (ReturnBarriersAreRespected).
-func endingfactNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, c dense.ID[syntax.Node]) {
+func endingfactNode(s mut store.Store, k Pkg, t Typer, out mut dense.Side[store.PNode, EndingFact], idx mcIndex, fr endingfactFrame, c dense.ID[syntax.Node]) {
 	let tr = tree(k, fr.file)
 	let kd = syntax.KindOf(tr, c)
 	if kd == syntax.KFuncLit {
-		endingfactLit(s, k, t, idx, fr, c)
+		endingfactLit(s, k, t, out, idx, fr, c)
 		return
 	}
 	if kd == syntax.KCallExpr {
 		let ce = syntax.CallExprOf(tr, c)
 		match dense.Unpack(ce.Trailing) {
 		case option.Some[dense.ID[syntax.Node]] as b:
-			endingfactTrailing(s, k, t, idx, fr, c, b.Value)
+			endingfactTrailing(s, k, t, out, idx, fr, c, b.Value)
 		case option.None:
 		}
 	}
@@ -229,12 +234,12 @@ func endingfactNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endin
 		match dense.Unpack(rs.Result) {
 		case option.Some[dense.ID[syntax.Node]] as v:
 			if !rs.Fail {
-				endingfactSay(s, k, t, idx, fr, unparen(tr, v.Value))
+				endingfactSay(s, k, t, out, idx, fr, unparen(tr, v.Value))
 			}
 		case option.None:
 		}
 	}
-	endingfactReturns(s, k, t, idx, fr, c)
+	endingfactReturns(s, k, t, out, idx, fr, c)
 }
 
 // endingfactTrailing says the last value of the trailing block b of the
@@ -242,11 +247,11 @@ func endingfactNode(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endin
 // since only "fail" and a failing call fail a block; nothing where the
 // callee's block parameter declares no result (the value is dropped), and
 // nothing for a with block, which ends no function.
-func endingfactTrailing(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, outer endingfactFrame, c dense.ID[syntax.Node], b dense.ID[syntax.Node]) {
-	if endingfactLeaves(k, outer.file, c).isWith || endingfactBlockHasNoResult(*s, k, *t, idx, outer.file, c) {
+func endingfactTrailing(s mut store.Store, k Pkg, t Typer, out mut dense.Side[store.PNode, EndingFact], idx mcIndex, outer endingfactFrame, c dense.ID[syntax.Node], b dense.ID[syntax.Node]) {
+	if endingfactLeaves(k, outer.file, c).isWith || endingfactBlockHasNoResult(*s, k, t, idx, outer.file, c) {
 		return
 	}
-	endingfactTail(s, k, t, idx, endingfactFrame{file: outer.file, res: option.None, errs: []dense.ID[store.TKey]{}, isLaw: false, blockTail: true}, b)
+	endingfactTail(s, k, t, out, idx, endingfactFrame{file: outer.file, res: option.None, errs: []dense.ID[store.TKey]{}, isLaw: false, blockTail: true}, b)
 }
 
 // endingfactBlockHasNoResult is whether the function type the callee of the
@@ -282,7 +287,7 @@ func endingfactBlockHasNoResult(s store.Store, k Pkg, t Typer, idx mcIndex, file
 // endingfactLit says the endings of the function literal x, by the
 // signature the typer gave it, or by the function type it is passed for
 // where it writes no parameter types and no result.
-func endingfactLit(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, outer endingfactFrame, x dense.ID[syntax.Node]) {
+func endingfactLit(s mut store.Store, k Pkg, t Typer, out mut dense.Side[store.PNode, EndingFact], idx mcIndex, outer endingfactFrame, x dense.ID[syntax.Node]) {
 	let tr = tree(k, outer.file)
 	let at = pnode(k, outer.file, x)
 	let mut found = mcTypeAt(idx, k, outer.file, x)
@@ -302,8 +307,8 @@ func endingfactLit(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, outer end
 		// resultFree). The row it infers lists that value's type, so any
 		// error value fails it, as it fails a law.
 		let fr = endingfactFrame{file: outer.file, res: option.None, errs: []dense.ID[store.TKey]{}, isLaw: true, blockTail: false}
-		endingfactTail(s, k, t, idx, endingfactFrame{..fr, blockTail: true}, b)
-		endingfactReturns(s, k, t, idx, fr, b)
+		endingfactTail(s, k, t, out, idx, endingfactFrame{..fr, blockTail: true}, b)
+		endingfactReturns(s, k, t, out, idx, fr, b)
 		return
 	}
 	let sig = match found {
@@ -316,16 +321,16 @@ func endingfactLit(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, outer end
 		return
 	}
 	let fr = endingfactFrame{file: outer.file, res: sigResult(*s, sig), errs: endingfactRow(*s, sigErrors(*s, sig)), isLaw: false, blockTail: false}
-	endingfactBody(s, k, t, idx, fr, b)
+	endingfactBody(s, k, t, out, idx, fr, b)
 }
 
 // endingfactSay records the fact of x, a value that ends fr.
-func endingfactSay(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) {
-	let v = endingfactMade(s, k, *t, idx, fr, x)
+func endingfactSay(s mut store.Store, k Pkg, t Typer, out mut dense.Side[store.PNode, EndingFact], idx mcIndex, fr endingfactFrame, x dense.ID[syntax.Node]) {
+	let v = endingfactMade(s, k, t, idx, fr, x)
 	// A catch arm's binding is a caught failure even where the row of the
 	// call it catches is not read here (a builtin's, decode[T]'s).
 	let fact = if v.caught && v.types.Len() == 0 { EndsFailing } else { endingfactDecide(s, k, fr, v.types) }
-	dense.SideSet(&t.Endings, pnode(k, fr.file, x), fact)
+	dense.SideSet(out, pnode(k, fr.file, x), fact)
 }
 
 // endingfactMade is endingfactMembers where x's value is made. A with
