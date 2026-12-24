@@ -360,16 +360,10 @@ func LoadPackages(workDir string, stdDir0 string, targets []string) Loaded fails
 		let src = try readSourceFile(fp)
 		pkgs = pkgs.Append(modcheck.Pkg{Path: p, Dir: filepath.Dir(fp), Files: []modcheck.Source{src}})
 	}
-	if stdDir != "" && seenPath.Get("strconv") == option.None {
-		let scDir = filepath.Join([]string{stdDir, "strconv"})
-		if fs.IsDir(scDir) && driver.HasErgoFiles(scDir) {
-			pkgs = pkgs.Append(try readPkg(scDir, "strconv"))
-		}
-	}
-	if stdDir != "" && seenPath.Get("slices") == option.None {
-		let slDir = filepath.Join([]string{stdDir, "slices"})
-		if fs.IsDir(slDir) && driver.HasErgoFiles(slDir) {
-			pkgs = pkgs.Append(try readPkg(slDir, "slices"))
+	for name in modcheck.LoweringPackages() {
+		let dir = filepath.Join([]string{stdDir, name})
+		if stdDir != "" && seenPath.Get(name) == option.None && fs.IsDir(dir) && driver.HasErgoFiles(dir) {
+			pkgs = pkgs.Append(try readPkg(dir, name))
 		}
 	}
 	targetPaths = slices.Sort(targetPaths)

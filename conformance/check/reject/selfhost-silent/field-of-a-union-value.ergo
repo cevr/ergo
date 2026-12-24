@@ -1,0 +1,13 @@
+type St = A | B
+type A { n int }
+type B {}
+func j(s St) int { s.n }     // want S104
+func l(s St) int { s.foo() } // want S104
+func ok(s St) int {
+	match s {
+	case A as a:
+		a.n
+	case B:
+		0
+	}
+}

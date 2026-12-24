@@ -45,7 +45,7 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 		let at = syntax.NodePos(p, st.at)
 		let length = spanLen(p, at, syntax.NodeEnd(p, st.at))
 		if st.kind == kInfallible {
-			out = out.Append(infallible(f.File, at, length))
+			out = out.Append(infallible(f.File, at, length, st.what))
 			continue
 		}
 		if isUnhandled(st.kind) {
@@ -274,7 +274,7 @@ func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag 
 	for st in w.sites {
 		let at = syntax.NodePos(p, st.at)
 		if st.kind == kInfallible {
-			out = out.Append(infallible(f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at))))
+			out = out.Append(infallible(f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st.what))
 			continue
 		}
 		if isUnhandled(st.kind) {
@@ -609,8 +609,11 @@ func pathText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
 	}
 }
 
-func infallible(file int, at int, length int) diag.Diag {
-	diag.Diag{File: file, Offset: at, Length: length, Code: "S108", Message: "try on an expression that cannot fail (rows.md, Error rows 6)"}
+// infallible is the S108 of a try with nothing to pass on: what is its
+// words, "" for a try on an expression that cannot fail.
+func infallible(file int, at int, length int, what string) diag.Diag {
+	let msg = if what == "" { "try on an expression that cannot fail (rows.md, Error rows 6)" } else { what }
+	diag.Diag{File: file, Offset: at, Length: length, Code: "S108", Message: msg}
 }
 
 func rowText(s store.Store, names types.Names, xs []dense.ID[store.TKey]) string {

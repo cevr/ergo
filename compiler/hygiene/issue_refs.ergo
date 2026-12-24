@@ -23,10 +23,12 @@
 // (Go takes whichever row its map reaches first).
 
 import option
+import os
 import rand
 import slices
 import strconv
 import strings
+import testing
 
 let issueLinksAllowPath = "testdata/issue-links-allow.txt"
 let issueTagsAllowPath = "testdata/issue-tags-allow.txt"
@@ -175,41 +177,69 @@ func issueLinkMatches(line string) bool {
 	false
 }
 
-// issueTagAt reports whether the tag number at i of text is an item
-// tag: its number and one lowercase letter, as Go's tagAt reads it.
-// A word byte, ';', '#' or '[' before it is another token, and so is
-// a word byte after the letter.
-func issueTagAt(text string, i int) bool {
+// issueRefsIndexTagFrom is the first byte index in [from, end) where
+// text holds issueTagNeedle, or -1, without slicing text. The three
+// bytes of issueTagNeedle are distinct, so checking the last byte
+// advances by up to three bytes per step.
+func issueRefsIndexTagFrom(text string, from int, end int) int {
+	let n0 = issueTagNeedle[0]
+	let n1 = issueTagNeedle[1]
+	let n2 = issueTagNeedle[2]
+	let limit = end - 3
+	let mut i = from
+	for i <= limit {
+		let c = text[i+2]
+		if c == n2 {
+			if text[i] == n0 && text[i+1] == n1 {
+				return i
+			}
+			i = i + 3
+		} else if c == n1 {
+			i = i + 1
+		} else if c == n0 {
+			i = i + 2
+		} else {
+			i = i + 3
+		}
+	}
+	-1
+}
+
+// issueTagAt reports whether the tag number at i of text[0:end] is an
+// item tag: its number and one lowercase letter, as Go's tagAt reads
+// it. A word byte, ';', '#' or '[' before it is another token, and so
+// is a word byte after the letter.
+func issueTagAt(text string, i int, end int) bool {
 	if i > 0 {
 		let c = text[i-1]
 		if isWordByte(c) || c == byte(';') || c == byte('#') || c == byte('[') {
 			return false
 		}
 	}
-	if i+3 >= text.Len() {
+	if i+3 >= end {
 		return false
 	}
 	let letter = text[i+3]
 	if letter < byte('a') || letter > byte('z') {
 		return false
 	}
-	i+4 == text.Len() || !isWordByte(text[i+4])
+	i+4 == end || !isWordByte(text[i+4])
 }
 
 // issueCountTags is the number of item tags in text.
 func issueCountTags(text string) int {
+	let end = text.Len()
 	let mut n = 0
 	let mut i = 0
-	for i < text.Len() {
-		let at = strings.Index(text[i:], issueTagNeedle)
+	for i < end {
+		let at = issueRefsIndexTagFrom(text, i, end)
 		if at < 0 {
 			return n
 		}
-		i = i + at
-		if issueTagAt(text, i) {
+		if issueTagAt(text, at, end) {
 			n = n + 1
 		}
-		i = i + 1
+		i = at + 3
 	}
 	n
 }
@@ -217,22 +247,21 @@ func issueCountTags(text string) int {
 // issueCodeTag reports whether a line of non-test Go names an item
 // tag outside its comment, as Go's codeTag does.
 func issueCodeTag(line string) bool {
-	let mut code = line
-	let at = strings.Index(line, "//")
-	if at >= 0 {
-		code = line[0:at]
+	let mut end = line.Len()
+	let cut = strings.Index(line, "//")
+	if cut >= 0 {
+		end = cut
 	}
 	let mut i = 0
-	for i < code.Len() {
-		let found = strings.Index(code[i:], issueTagNeedle)
+	for i < end {
+		let found = issueRefsIndexTagFrom(line, i, end)
 		if found < 0 {
 			return false
 		}
-		i = i + found
-		if issueTagAt(code, i) {
+		if issueTagAt(line, found, end) {
 			return true
 		}
-		i = i + 1
+		i = found + 3
 	}
 	false
 }
@@ -515,4 +544,196 @@ law NoIssueRefsLaw(seed uint64) {
 	fixedFiles = fixedFiles.Append(("plain.md", plainText))
 	let seededOK = slices.Equal(IssueRefFindings(fixedFiles, seedLinksText, seedTagsText, seedMirrored), slices.Sort(seedWant))
 	fixedOK && noMatchOK && hashOK && commentOnlyOK && refusalsOK && tagAtEndOK && admittedOK && linksParseOK && tagsParseOK && seededOK
+}
+
+// issueRefsReferenceCountTags is the plain byte-by-byte reference model
+// for issueCountTags on [0, text.Len()).
+func issueRefsReferenceCountTags(text string) int {
+	let end = text.Len()
+	let n0 = issueTagNeedle[0]
+	let n1 = issueTagNeedle[1]
+	let n2 = issueTagNeedle[2]
+	let mut n = 0
+	for i in 0..end {
+		if i+2 < end && text[i] == n0 && text[i+1] == n1 && text[i+2] == n2 && issueTagAt(text, i, end) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// issueRefsReferenceCodeTag is the plain byte-by-byte reference model
+// for issueCodeTag.
+func issueRefsReferenceCodeTag(line string) bool {
+	let mut end = line.Len()
+	for i in 0..end {
+		if i+1 < end && line[i] == byte('/') && line[i+1] == byte('/') {
+			end = i
+			break
+		}
+	}
+	let n0 = issueTagNeedle[0]
+	let n1 = issueTagNeedle[1]
+	let n2 = issueTagNeedle[2]
+	for i in 0..end {
+		if i+2 < end && line[i] == n0 && line[i+1] == n1 && line[i+2] == n2 && issueTagAt(line, i, end) {
+			return true
+		}
+	}
+	false
+}
+
+// issueRefsMakeSample builds a drawn text of units chunks holding valid
+// tags (when includeValid is true) and false-positive needle matches
+// with tricky overlapping prefixes.
+func issueRefsMakeSample(units int, seed uint64, includeValid bool) string {
+	let r = rand.Seeded(seed)
+	let p0 = issueTagNeedle[0:1]
+	let p01 = issueTagNeedle[0:2]
+	let p12 = issueTagNeedle[1:3]
+	let mut parts = []string{}
+	for u in 0..units {
+		let k = r.IntN(8)
+		if includeValid && (k == 0 || k == 1) {
+			let ch = if u%2 == 0 { "a" } else { "z" }
+			parts = parts.Append(" (" + issueTagNeedle + ch + ") ")
+		} else if k == 2 {
+			parts = parts.Append(" 0x" + issueTagNeedle + "a ")
+		} else if k == 3 {
+			parts = parts.Append(" ;" + issueTagNeedle + "m #" + issueTagNeedle + "c [" + issueTagNeedle + "a ")
+		} else if k == 4 {
+			parts = parts.Append(" " + p0 + issueTagNeedle + "b " + p01 + issueTagNeedle + "ab ")
+		} else if k == 5 {
+			parts = parts.Append(" " + p01 + p12 + "x" + p12 + issueTagNeedle + "A ")
+		} else if k == 6 {
+			parts = parts.Append(" " + issueTagNeedle + issueTagNeedle + "a ")
+		} else {
+			parts = parts.Append(" plain_" + issueTagNeedle + "x ")
+		}
+	}
+	if includeValid {
+		parts = parts.Append(" " + issueTagNeedle + "m")
+	}
+	strings.Join(parts, "")
+}
+
+// issueRefsMakeCodeLine builds a drawn Go source line holding units
+// non-tag needle occurrences before a line comment, with an optional
+// valid tag right before the comment and a tag inside the comment.
+func issueRefsMakeCodeLine(units int, seed uint64, hasValid bool) string {
+	let r = rand.Seeded(seed)
+	let mut parts = []string{"let x = "}
+	for _ in 0..units {
+		let k = r.IntN(4)
+		if k == 0 {
+			parts = parts.Append("v" + issueTagNeedle + "a + ")
+		} else if k == 1 {
+			parts = parts.Append("0x" + issueTagNeedle + "b + ")
+		} else if k == 2 {
+			parts = parts.Append(issueTagNeedle + "ab + ")
+		} else {
+			parts = parts.Append("k" + issueTagNeedle + "A + ")
+		}
+	}
+	if hasValid {
+		parts = parts.Append("\"" + issueTagNeedle + "u\"// " + issueTagNeedle + "c")
+	} else {
+		parts = parts.Append("0 // " + issueTagNeedle + "c")
+	}
+	strings.Join(parts, "")
+}
+
+// issueRefsTagAllocs provides the host's heap allocation counter (std
+// testing Allocs.PerRun) under os.TestAmbient.
+type issueRefsTagAllocs {
+	issueRefsPerRun(runs int, f func()) int,
+
+	// CountingTagsCopiesNoTail: issueCountTags and issueCodeTag scan by
+	// byte index and copy no tail of the text at each match. Over drawn
+	// inputs of n, 2n and 4n chunks (mixing valid tags, false-positive
+	// needle matches, overlapping prefixes and Go line comments), both
+	// functions agree with the byte-by-byte reference model and keep heap
+	// allocations flat across n to 4n (no per-match tail copy, where
+	// slicing text[i:] adds >= 3n >= 72 allocations). Mutants:
+	// hygiene-issue-tags-slice-the-rest,
+	// hygiene-issue-code-tag-slice-the-rest.
+	law CountingTagsCopiesNoTail(seed uint64, countPick uint8) {
+		let n = 24 + int(countPick%uint8(4))*8
+		let t1 = issueRefsMakeSample(n, seed, true)
+		let t2 = issueRefsMakeSample(2*n, seed, true)
+		let t4 = issueRefsMakeSample(4*n, seed, true)
+		let f1 = issueRefsMakeSample(n, seed+1, false)
+		let f4 = issueRefsMakeSample(4*n, seed+1, false)
+		let c1 = issueRefsMakeCodeLine(n, seed+2, false)
+		let c4 = issueRefsMakeCodeLine(4*n, seed+2, false)
+		let cy = issueRefsMakeCodeLine(n, seed+3, true)
+		let p0 = issueTagNeedle[0:1]
+		let p01 = issueTagNeedle[0:2]
+		let p12 = issueTagNeedle[1:3]
+		let edges = []string{
+			"",
+			issueTagNeedle,
+			issueTagNeedle + "a",
+			issueTagNeedle + "a " + issueTagNeedle + "z",
+			p0 + issueTagNeedle + "a",
+			p01 + issueTagNeedle + "a",
+			p01 + p12 + issueTagNeedle + "a",
+			"x" + p12 + issueTagNeedle + "a",
+			issueTagNeedle + issueTagNeedle + "a",
+			issueTagNeedle + "a//comment",
+			issueTagNeedle + "//a",
+		}
+		for e in edges {
+			if issueCountTags(e) != issueRefsReferenceCountTags(e) {
+				return false
+			}
+			if issueCodeTag(e) != issueRefsReferenceCodeTag(e) {
+				return false
+			}
+		}
+		if issueCountTags(t1) != issueRefsReferenceCountTags(t1) || issueCountTags(t2) != issueRefsReferenceCountTags(t2) || issueCountTags(f1) != issueRefsReferenceCountTags(f1) {
+			return false
+		}
+		if issueCodeTag(c1) != issueRefsReferenceCodeTag(c1) || issueCodeTag(cy) != issueRefsReferenceCodeTag(cy) {
+			return false
+		}
+		let mut sinkCount = 0
+		let a1 = issueRefsPerRun(1, func() {
+			sinkCount = issueCountTags(t1)
+		})
+		let a2 = issueRefsPerRun(1, func() {
+			sinkCount = issueCountTags(t2)
+		})
+		let a4 = issueRefsPerRun(1, func() {
+			sinkCount = issueCountTags(t4)
+		})
+		let fa1 = issueRefsPerRun(1, func() {
+			sinkCount = issueCountTags(f1)
+		})
+		let fa4 = issueRefsPerRun(1, func() {
+			sinkCount = issueCountTags(f4)
+		})
+		let mut sinkCode = false
+		let ca1 = issueRefsPerRun(1, func() {
+			sinkCode = issueCodeTag(c1)
+		})
+		let ca4 = issueRefsPerRun(1, func() {
+			sinkCode = issueCodeTag(c4)
+		})
+		sinkCount >= 0 && !sinkCode && a2 <= a1+4 && a4 <= a1+4 && fa4 <= fa1+4 && ca4 <= ca1+4
+	},
+}
+
+type issueRefsTagAllocHost { allocs testing.Allocs } implements issueRefsTagAllocs
+
+func issueRefsPerRun(h issueRefsTagAllocHost, runs int, f func()) int {
+	h.allocs.PerRun(runs, f)
+}
+
+func issueRefsNewTagAllocHost() issueRefsTagAllocHost needs os.TestAmbient {
+	issueRefsTagAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+let issueRefsOnTagAllocs = context needs os.TestAmbient {
+	issueRefsTagAllocs: issueRefsNewTagAllocHost(),
 }

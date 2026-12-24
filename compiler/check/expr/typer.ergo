@@ -2438,11 +2438,28 @@ func def(k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
 	dense.SetOf(&t.defs, pnode(k, t.file, x), dense.OptOf(ty))
 }
 
+// letSpecErrorRowName reports a local let named error as Stage 0 does:
+// error names the head of an error row, not a binder (S108, rows.md,
+// Totality 1; patternNameTests). A package declaration of that name shadows
+// the prelude's.
+func letSpecErrorRowName(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	let v = syntax.VarSpecOf(tr, spec)
+	if t.fn < 0 || isSome(dense.Unpack(v.Pattern)) || syntax.Len(v.Names) != 1 || isSome(store.Lookup(*s, "error")) {
+		return
+	}
+	let nm = syntax.Item(tr, v.Names, 0)
+	if nameAt(k, *t, nm) == "error" {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: nm, Code: "S108", Message: "error is only the head of an error row"})
+	}
+}
+
 // letSpec types a let: its written type, or its value's.
 func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) {
 	let tr = tree(k, t.file)
 	if syntax.KindOf(tr, spec) == syntax.KVarSpec {
 		let v = syntax.VarSpecOf(tr, spec)
+		letSpecErrorRowName(s, k, t, spec)
 		let written = match dense.Unpack(v.Type) {
 		case option.Some[dense.ID[syntax.Node]] as ty:
 			if hasBadNode(k, *t, ty.Value, uint8(1)) {
@@ -2535,6 +2552,25 @@ func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) 
 	} else {
 		walk(s, k, t, spec)
 	}
+}
+
+// LetSpecRefusesALetNamedError: a local let named error is Stage 0's
+// error-row head, S108 at its name, while err and string bind; a package
+// let named error is no local binder and shadows the prelude's.
+law LetSpecRefusesALetNamedError(n int) {
+	let names = []string{"error", "err", "string"}
+	let name = names[(n%3+3)%3]
+	let kinds = []string{"local", "mut", "package"}
+	let kind = kinds[((n/3)%3+3)%3]
+	let src = if kind == "package" {
+		"let \(name) = \"x\"\nfunc f() int {\n\tlet _ = \(name)\n\t0\n}\n"
+	} else if kind == "mut" {
+		"func f() string {\n\tlet mut \(name) = \"x\"\n\t\(name)\n}\n"
+	} else {
+		"func f() string {\n\tlet \(name) = \"x\"\n\t\(name)\n}\n"
+	}
+	let want = if name == "error" && kind != "package" { "S108 error is only the head of an error row" } else { "" }
+	diagAfterOffset(typerDiags(src)) == want
 }
 
 // bindTuple gives the names of the let pattern x their types from ty: a
