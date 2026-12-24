@@ -145,7 +145,8 @@ func exprFailsHold(pb mut Pb, failset []int, vs []int) bool {
 }
 
 // AFailureOfARowVariableFailsAsItsMember: a value of a row variable E
-// (rowArg) coerced where a function's result is wanted, an int, none or a
+// (rowArg's type; the failure itself where E is of one, as typeIn gives
+// it) coerced where a function's result is wanted, an int, none or a
 // record, is that function's failure: each member of E fails as its own
 // entry of the fails row, which holds one more. An E of none has no value:
 // a defect and no failure. Drawn over an E of 0 to 3 failures.
@@ -165,7 +166,7 @@ law AFailureOfARowVariableFailsAsItsMember(k uint8, t uint8) {
 	let want = []int{mir.TInt, mir.TUnit, mir.Intern(&pb.tab, named("R"))}[int(t%3)]
 	let at = mir.Pos{Def: "", File: "", Line: 0, Col: 0}
 	let mut fb = Fb{pkg: 0, file: 0, subst: []int{}, code: []mir.Ins{}, locals: []int{}, labels: 0, vars: Map[int, int]{}, loops: []loop{}, result: want, failset: []int{other}.Concat(row), open: false, params: 0, handlers: []handler{}, backs: []back{}, caps: Map[string, int]{}, refs: Map[int, int]{}, pins: Map[int, bool]{}, stays: Map[int, bool]{}, muts: Map[int, bool]{}, mutSlots: Map[int, int]{}, selfLoc: -1, take: noTake, pos: at, codePos: []mir.Pos{}, curPos: at, harnessFail: -1, rowed: false, withs: []capsWith{}}
-	let l = newLocal(&fb, rowArg(&pb, row))
+	let l = newLocal(&fb, if ks == 1 { row[0] } else { rowArg(&pb, row) })
 	let got = coerce(&pb, &fb, l, want) catch {
 	case Refused as rf:
 		assert rf.Why == ""

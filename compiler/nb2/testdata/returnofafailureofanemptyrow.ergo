@@ -81,6 +81,16 @@ func ofTwo(n int) string {
 	}
 }
 
+func ofOneUnit(n int) string {
+	run(func() fails Odd { let _ = try one(n) }) catch {
+	case Odd as o:
+		return "odd \(o.N)"
+	case Ended:
+		return "exit"
+	}
+	"done"
+}
+
 func ofUnit(n int) string {
 	run(func() fails Odd | Big { try check(n) }) catch {
 	case Odd as o:
@@ -97,7 +107,7 @@ func Main(argc int) string {
 	let mut out = ""
 	for n in argc+1..argc+5 {
 		let r = none(n)
-		out = out + "\(r.Status) \(r.Body), \(ofOne(n)), \(ofTwo(n)), \(ofUnit(n))\n"
+		out = out + "\(r.Status) \(r.Body), \(ofOne(n)), \(ofTwo(n)), \(ofOneUnit(n)), \(ofUnit(n))\n"
 	}
 	out
 }
