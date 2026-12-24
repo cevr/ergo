@@ -11,8 +11,7 @@
       "rule": "The mix is splitmix64.c's.",
       "killers": [
         "std/rand:law:SplitMixMatchesTheReference"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-splitmix-float-range",
@@ -24,8 +23,7 @@
       "rule": "Float64 stays below 1.",
       "killers": [
         "std/rand:law:SplitMixMatchesTheReference"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "rand-stream-carry",
@@ -38,8 +36,7 @@
       "killers": [
         "std/rand:law:StreamAgreesWithGo",
         "std/rand:law:AgreesWithRecordedGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "rand-stream-dxsm-shift",
@@ -52,8 +49,7 @@
       "killers": [
         "std/rand:law:StreamAgreesWithGo",
         "std/rand:law:AgreesWithRecordedGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "rand-stream-intn-threshold",
@@ -66,8 +62,7 @@
       "killers": [
         "std/rand:law:StreamAgreesWithGo",
         "std/rand:law:AgreesWithRecordedGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "rand-stream-bytes-order",
@@ -80,8 +75,7 @@
       "killers": [
         "std/rand:law:StreamAgreesWithGo",
         "std/rand:law:AgreesWithRecordedGo"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "rand-host-draw-intn-body-bounds",
