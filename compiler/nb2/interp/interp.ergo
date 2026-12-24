@@ -3979,7 +3979,8 @@ func interpRewindProg(seed int, n int) mir.Program {
 // slices and cells made before the mark intact) and every subsequent run gives
 // the exact result the first run gave, on both pre-SSA and SSA machines. The
 // domain is small enough to enumerate: one case is an interpreter run by the
-// interpreter, and 100 drawn ones outlast the mutant judge's deadline.
+// interpreter, and 100 drawn ones took 25 minutes where these twelve took five
+// (2026-12-24, one box).
 //
 // Kills mutants 'interp-rewind-keeps-the-slices' and
 // 'interp-rewind-drops-a-slice-made-before-the-mark'.
