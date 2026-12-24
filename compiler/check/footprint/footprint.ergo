@@ -533,13 +533,13 @@ law AFunctionLiteralIsChargedWhereItIsCalled(n int) {
 // the footprint of the same call with the block written as a function
 // literal, its last argument: the block runs nothing where it is written,
 // and the call is opaque only when the literal's is. A callee the typer
-// leaves unread under a block (a record's field) keeps the block's own caps
-// in the caller, and its needs are still the literal's. Seed n picks the callee
-// (one that never runs its argument, one that runs it, a function value, a
-// field),
-// whether the block needs one capability or two, whether the call is inside
-// a with that binds them, and whether the call is itself in a literal called
-// where it is written.
+// leaves unread under a block (a record's field) is the exception: the
+// block counts in the caller, so its caps are the caller's and its needs
+// are never dropped, though a field's row wider than its block's is not
+// read. Seed n picks the callee (one that never runs its argument, one that
+// runs it, a function value, a field), whether the block needs one
+// capability or two, whether the call is inside a with that binds them, and
+// whether the call is itself in a literal called where it is written.
 law FootprintOfATrailingBlockIsItsLiterals(n int) {
 	let m = (n%1000 + 1000) % 1000
 	let form = m % 4
