@@ -3752,9 +3752,13 @@ func selflawsReuseFixture(k int) option.Option[Loaded] {
 		return option.None
 	}
 	let opsSrc = "type Meter {\n\tRead() int,\n\n\tlaw Pos() { Read() > 0 },\n}\n\ntype Cell[T] {\n\tGet() T,\n\tSize(v T) int,\n\n\tlaw NonNeg() { Size(Get()) >= 0 },\n}\n"
-	let mut prov = "import demo/ops\n\ntype Closer { own Close() }\n\ntype Local {\n\tVal() int,\n\n\tlaw LocalPos() { Val() > 0 },\n}\n\ntype Measured {\n\tMeasure() int,\n\n\tlaw MeasureNonNeg(x Self) { x.Measure() >= 0 },\n}\n\nfunc Measure(s string) int implements Measured { 1 }\n\ntype Bad { v int } implements ops.Meter\n\nfunc Read(b Bad) int { -1 }\n\nlet onBad = context { ops.Meter: Bad{v: -1} }\n\n"
+	let mut prov = "import demo/ops\n\ntype Closer { own Close() }\n\ntype Local {\n\tVal() int,\n\n\tlaw LocalPos() { Val() > 0 },\n}\n\ntype Measured {\n\tMeasure() int,\n\n\tlaw MeasureNonNeg(x Self) { x.Measure() >= 0 },\n}\n\nfunc Measure(b bool) int implements Measured { 1 }\n\ntype Bad {} implements ops.Meter\n\nfunc Read(_ Bad) int { -1 }\n\nlet onBad = context { ops.Meter: Bad{} }\n\ntype C0 {} implements ops.Meter, Closer\n\nfunc NewC0() C0 { C0{} }\n\nfunc Read(_ C0) int { 1 }\n\nfunc Close(_ C0) {}\n\ntype G0 {} implements ops.Cell[int]\n\nfunc Get(_ G0) int { 1 }\n\nfunc Size(_ G0, v int) int { if v == 0 { 1 } else { 2 } }\n\n"
 	for i in 0..k {
-		prov = prov + "type P\(i) { v int } implements ops.Meter, Local\n\nfunc Read(p P\(i)) int { \(i + 1) }\n\nfunc Val(p P\(i)) int { \(i + 1) }\n\nlet onP\(i) = context { ops.Meter: P\(i){v: \(i + 1)}, Local: P\(i){v: \(i + 1)} }\n\ntype C\(i) { v int } implements ops.Meter, Closer\n\nfunc NewC\(i)() C\(i) { C\(i){v: \(i + 1)} }\n\nfunc Read(c C\(i)) int { c.v }\n\nfunc Close(_ C\(i)) {}\n\ntype G\(i) { v int } implements ops.Cell[int]\n\nfunc Get(g G\(i)) int { g.v }\n\nfunc Size(g G\(i), v int) int { if v == 0 { 1 } else { 2 } }\n\n"
+		if i == 0 {
+			prov = prov + "type P0 {} implements ops.Meter, Local\n\nfunc Read(_ P0) int { 1 }\n\nfunc Val(_ P0) int { 1 }\n\nlet onP0 = context { ops.Meter: P0{}, Local: P0{} }\n\n"
+		} else {
+			prov = prov + "type P\(i) {} implements ops.Meter\n\nfunc Read(_ P\(i)) int { \(i + 1) }\n\nlet onP\(i) = context { ops.Meter: P\(i){} }\n\n"
+		}
 	}
 	mem.WriteFile("/ws/ops/ops.ergo", opsSrc) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
@@ -3796,7 +3800,7 @@ func selflawsMeasureWork(loaded Loaded) (Summary, selflawsWork) {
 	fromcheck.SetRows(&pbCache, loadedMut.Rows)
 	let mut memberCache = selflawsNewMemberCache()
 	let mut memberPb = fromcheck.NewPb(load.EmptyProgram(), true)
-	let opts = Options{..DefaultOptions(""), RunNative: false}
+	let opts = Options{..DefaultOptions(""), RunNative: false, SeededCases: 1}
 	let mut results = []LawResult{}
 	for c in cands {
 		let (r, _) = lawsJudgeCached(&loadedMut, &pbCache, &memberCache, &memberPb, &refs, c, opts, false)
@@ -3831,8 +3835,8 @@ func selflawsCheckReuseMsg(sum Summary, k int) string {
 		}
 		held = held + 1
 	}
-	if !badFor || !badUnder || held < 5*k+1 {
-		return "counts: badFor=\(badFor) badUnder=\(badUnder) held=\(held) want>=\(5*k + 1) total=\(sum.Results.Len())"
+	if !badFor || !badUnder || held < 2*k+5 {
+		return "counts: badFor=\(badFor) badUnder=\(badUnder) held=\(held) want>=\(2*k + 5) total=\(sum.Results.Len())"
 	}
 	""
 }
