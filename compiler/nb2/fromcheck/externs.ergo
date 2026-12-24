@@ -98,7 +98,7 @@ func irType(pb mut Pb, t string) int fails Refused {
 law CRowSlicesAreSlicesOfTheirElement(pick uint8) {
 	let elems = []string{"uint8", "string", "int", "int64"}
 	let e = elems[int(pick)%elems.Len()]
-	let mut pb = Pb{prog: load.EmptyProgram(), paths: []string{"p"}, index: Map[string, int]{}, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
+	let mut pb = Pb{prog: load.EmptyProgram(), paths: []string{"p"}, index: Map[string, int]{}, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}, typeDecls: typesNewDeclTable()}
 	let s = irType(&pb, "[]"+e) catch {
 	case Refused:
 		return false
@@ -154,32 +154,168 @@ func externCIsC(d load.Typed, f expr.Fn) bool {
 // externCOpaqueTypeName is whether name is an opaque `extern c LIB type`
 // declaration of package at.
 func externCOpaqueTypeName(pb mut Pb, at int, name string) bool fails Refused {
-	let d = try typedAt(pb, at)
-	for p in d.K.Parsed {
-		if p.Failed {
-			continue
-		}
-		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
-		case syntax.File as root:
-			for i in 0..syntax.Len(root.Decls) {
-				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
-				case syntax.TypeDecl as td:
-					if syntax.NameText(p, td.Name) == name {
-						match dense.Unpack(td.Extern) {
-						case option.Some as ex:
-							if syntax.ExternIsC(p.Tree, ex.Value) {
-								return true
-							}
-						case option.None:
-						}
-					}
-				case _:
-				}
-			}
-		case _:
-		}
+	let fl = if at >= 0 && at < pb.typeDecls.flags.Len() && pb.typeDecls.flags[at] != uint8(0) {
+		pb.typeDecls.flags[at]
+	} else {
+		try typesIndexPkg(pb, at)
 	}
-	false
+	if fl&uint8(2) == uint8(0) {
+		return false
+	}
+	match pb.typeDecls.opaqueC.Get(at) {
+	case option.Some as m:
+		m.Value.Get(name) != option.None
+	case option.None:
+		false
+	}
+}
+
+// externsOpaqueCase is a checked two-package module for
+// OpaqueNamesAreListedOnceAPackage with expected declaration counts per
+// package.
+type externsOpaqueCase { pb Pb, declsA int, declsB int }
+
+// externsOpaqueBuild checks a two-package in-memory module ("m" and
+// "m/other") whose packages have distinct opaque extern c types and share
+// the type name Opaque0 (opaque in "m", plain record in "m/other").
+func externsOpaqueBuild(nPlain int, twoOpaque bool, otherOpaque bool) option.Option[externsOpaqueCase] {
+	let mut srcA = "extern c libc type Opaque0\n\n"
+	let mut declsA = 1
+	if twoOpaque {
+		srcA = srcA + "extern c libc type Opaque1\n\n"
+		declsA = declsA + 1
+	}
+	srcA = srcA + "extern go example.com/x.Ext type ExtT { X int }\n\n"
+	srcA = srcA + "extern go example.com/x.Host type HostT {\n\tPing() int,\n}\n\n"
+	srcA = srcA + "type GenOp[T] {\n\tDo(x T) int,\n}\n\n"
+	declsA = declsA + 3
+	for i in 0..nPlain {
+		srcA = srcA + "type Plain\(i) { V int }\n\n"
+		declsA = declsA + 1
+	}
+	srcA = srcA + "func Helper() int { 0 }\n\nfunc Main() int { Helper() }\n"
+	declsA = declsA + 2
+	let mut srcB = "type Opaque0 { V int }\n\n"
+	let mut declsB = 1
+	if otherOpaque {
+		srcB = srcB + "extern c libc type OtherOpaque\n\n"
+		declsB = declsB + 1
+	}
+	srcB = srcB + "type OtherPlain { V int }\n\nfunc Use() int { 0 }\n"
+	declsB = declsB + 2
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/m") catch { case fs.Denied | fs.Failed: return option.None }
+	mem.MkdirAll("/m/other") catch { case fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/ergo.mod", "module m\ntrust go m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/p.ergo", srcA) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	mem.WriteFile("/m/other/other.ergo", srcB) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{".", "./other"}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return option.None }
+		if !r.Checked {
+			return option.None
+		}
+		option.Some{externsOpaqueCase{pb: NewPb(p, false), declsA: declsA, declsB: declsB}}
+	}
+}
+
+// externsOpaqueNamedKind lowers named type name in package at and returns
+// its mir.Type.Kind, or 255 on error.
+func externsOpaqueNamedKind(pb mut Pb, at int, name string) uint8 {
+	let d = typedAt(pb, at) catch { case Refused: return uint8(255) }
+	let decl = match store.Lookup(d.S, name) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		return uint8(255)
+	}
+	let mut sm = d.S
+	let named = store.TNamed(&sm, decl)
+	if store.TypeCount(sm) != store.TypeCount(d.S) {
+		pb.typed[at] = load.Typed{..d, S: sm}
+	}
+	let ti = typeIn(pb, at, named, []int{}) catch { case Refused: return uint8(255) }
+	pb.tab.Types[ti].Kind
+}
+
+// OpaqueNamesAreListedOnceAPackage: externCOpaqueTypeName, typeTarget and
+// hostType answer from one per-package table in Pb keyed by package index,
+// reading each package's declarations exactly once regardless of how many
+// queries follow or which other package is queried in between.
+//
+// Kills mutant 'fromcheck-opaque-name-walks-the-package' (re-walking the
+// package's declarations on every externCOpaqueTypeName lookup instead of
+// reading the cached table).
+law OpaqueNamesAreListedOnceAPackage(seed uint8) {
+	let n = int(seed)
+	let nPlain = n%6 + 4
+	let twoOpaque = (n/6)%2 == 1
+	let otherOpaque = (n/12)%2 == 1
+	let rounds = (n/24)%5 + 3
+	let built = match externsOpaqueBuild(nPlain, twoOpaque, otherOpaque) {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		return false
+	}
+	let mut pb = built.pb
+	let declsA = built.declsA
+	let declsB = built.declsB
+	let atA = pkgIndex(&pb, "m") catch { case Refused: return false }
+	let atB = pkgIndex(&pb, "m/other") catch { case Refused: return false }
+	assert atA != atB
+	assert pb.typeDecls.reads == 0
+	let a0 = externCOpaqueTypeName(&pb, atA, "Opaque0") catch { case Refused: return false }
+	assert a0
+	assert pb.typeDecls.reads == declsA
+	let a1 = externCOpaqueTypeName(&pb, atA, "Opaque1") catch { case Refused: return false }
+	assert a1 == twoOpaque
+	for i in 0..nPlain {
+		let p = externCOpaqueTypeName(&pb, atA, "Plain\(i)") catch { case Refused: return false }
+		assert !p
+	}
+	let aOther = externCOpaqueTypeName(&pb, atA, "OtherOpaque") catch { case Refused: return false }
+	assert !aOther
+	let aMiss = externCOpaqueTypeName(&pb, atA, "Missing") catch { case Refused: return false }
+	assert !aMiss
+	let extT = typeTarget(&pb, atA, "ExtT") catch { case Refused: return false }
+	assert extT == "example.com/x.Ext"
+	let plainT = typeTarget(&pb, atA, "Plain0") catch { case Refused: return false }
+	assert plainT == ""
+	let genOk = hostType(&pb, atA, "GenOp") catch { case Refused: return false }
+	assert genOk
+	let plainHost = hostType(&pb, atA, "Plain0") catch { case Refused: return false }
+	assert !plainHost
+	let mut hostRefused = false
+	let _ = hostType(&pb, atA, "HostT") catch {
+	case Refused:
+		hostRefused = true
+		false
+	}
+	assert hostRefused
+	assert pb.typeDecls.reads == declsA
+	let b0 = externCOpaqueTypeName(&pb, atB, "Opaque0") catch { case Refused: return false }
+	assert !b0
+	assert pb.typeDecls.reads == declsA+declsB
+	let bOther = externCOpaqueTypeName(&pb, atB, "OtherOpaque") catch { case Refused: return false }
+	assert bOther == otherOpaque
+	let bPlain = externCOpaqueTypeName(&pb, atB, "OtherPlain") catch { case Refused: return false }
+	assert !bPlain
+	assert pb.typeDecls.reads == declsA+declsB
+	for _ in 0..rounds {
+		let ra0 = externCOpaqueTypeName(&pb, atA, "Opaque0") catch { case Refused: return false }
+		let raOther = externCOpaqueTypeName(&pb, atA, "OtherOpaque") catch { case Refused: return false }
+		let raPlain = externCOpaqueTypeName(&pb, atA, "Plain0") catch { case Refused: return false }
+		let rb0 = externCOpaqueTypeName(&pb, atB, "Opaque0") catch { case Refused: return false }
+		let rbOther = externCOpaqueTypeName(&pb, atB, "OtherOpaque") catch { case Refused: return false }
+		let rExt = typeTarget(&pb, atA, "ExtT") catch { case Refused: return false }
+		let rGen = hostType(&pb, atA, "GenOp") catch { case Refused: return false }
+		assert ra0 && !raOther && !raPlain && !rb0 && rbOther == otherOpaque && rExt == "example.com/x.Ext" && rGen
+	}
+	assert externsOpaqueNamedKind(&pb, atA, "Opaque0") == mir.KUint
+	assert externsOpaqueNamedKind(&pb, atB, "Opaque0") == mir.KRecord
+	assert pb.typeDecls.reads == declsA+declsB
+	true
 }
 
 // externCStatusType is the mir record c.Status{Code int64} a C function's

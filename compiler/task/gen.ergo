@@ -7,6 +7,7 @@ import compiler/lawcache
 import exec
 import filepath
 import fs
+import fstest
 import hex
 import option
 import sha256
@@ -21,6 +22,9 @@ type GenReport {
 	Lines        []string,
 	Stale        []string,
 	Contradicted []string,
+	// Strays are the files that stand in a folder a generator owns and
+	// that its receipt (ergo.gen) does not hold.
+	Strays []string,
 }
 
 // genOutput is one file a node's last run wrote and the digest it held.
@@ -658,8 +662,160 @@ func genExecuteNode(store genStore, storeRoot string, n Node, envKey string, env
 	(outs, "")
 }
 
-func genExecute(storeRoot string, cache string, nodes []Node, env ChildEnv, check bool, fresh bool) (GenReport, string, string) needs fs.Files | fs.Writes | exec.Runner {
-	let mut rep = GenReport{Lines: []string{}, Stale: []string{}, Contradicted: []string{}}
+// genReceipt is the file a generator leaves in each folder it writes; its
+// digest line is over the files it wrote there (compiler/gen MarkerDigest).
+let genReceipt = "ergo.gen"
+
+// genReceiptMost is the most files a generated folder is searched for once
+// its files are not its receipt's: ergo gen writes three at most (rpc).
+let genReceiptMost = 3
+
+// OwnedFolders are the folders below root, ergo.work's skips left out, that
+// a generator owns: each holds the receipt ergo.gen and no hand-written
+// test (genMixed). A gen line declares no folder, so it owns none.
+func OwnedFolders(root string, skips []string) ([]string, string) needs fs.Files {
+	let mut out = []string{}
+	let mut pending = []string{"."}
+	for pending.Len() > 0 {
+		let rel = pending[pending.Len()-1]
+		pending = pending.Slice(0, pending.Len()-1)
+		let base = filepath.Base(rel)
+		if rel != "." && ((!membergenAdmit(base) && base != "ergo.bind") || membergenSkipped(skips, rel)) {
+			continue
+		}
+		let abs = membergenAbs(root, rel)
+		let (receipt, rerr) = membergenRead(filepath.Join([]string{abs, genReceipt}))
+		if rerr != "" {
+			return ([]string{}, rerr)
+		}
+		if receipt != option.None {
+			let (files, ferr) = genFilesIn(root, rel)
+			if ferr != "" {
+				return ([]string{}, ferr)
+			}
+			if !genMixed(files) {
+				out = out.Append(rel)
+			}
+			continue
+		}
+		let (subs, serr) = membergenFolders(abs)
+		if serr != "" {
+			return ([]string{}, serr)
+		}
+		for s in subs {
+			pending = pending.Append(membergenChild(rel, s))
+		}
+	}
+	(slices.Sort(out), "")
+}
+
+// genMixed reports whether files, the paths in a generated folder, hold a
+// hand-written test of the generated package: tests.ergo, a *_laws.ergo
+// file or a file in testdata. Such a folder is not the generator's alone.
+func genMixed(files []string) bool {
+	for f in files {
+		if f == "tests.ergo" || strings.HasSuffix(f, "_laws.ergo") || strings.HasPrefix(f, "testdata/") {
+			return true
+		}
+	}
+	false
+}
+
+// genFilesIn are the sorted paths of the files below dir, relative to it,
+// its receipt left out.
+func genFilesIn(root string, dir string) ([]string, string) needs fs.Files {
+	let (walked, werr) = genWalkTree(root, dir)
+	if werr != "" {
+		return ([]string{}, werr)
+	}
+	let mut out = []string{}
+	for rel in walked {
+		let (digest, derr) = genDigest(root, rel)
+		if derr != "" {
+			return ([]string{}, derr)
+		}
+		let name = if dir == "." { rel } else { strings.TrimPrefix(rel, dir+"/") }
+		if digest != "-" && name != genReceipt {
+			out = out.Append(name)
+		}
+	}
+	(slices.Sort(out), "")
+}
+
+// genReceiptDigest is the digest a receipt states for the files at kept.
+func genReceiptDigest(names []string, texts []string, kept []int) string {
+	let mut parts = []string{}
+	for i in kept {
+		parts = parts.Append(strconv.Itoa(names[i].Len()) + " " + names[i] + " " + strconv.Itoa(texts[i].Len()) + "\n" + texts[i])
+	}
+	"sha256:" + hex.Encode(sha256.Sum(strings.Join(parts, "")))
+}
+
+// genReceiptKeeps finds the size files, from the one at from on, that with
+// kept have the digest want.
+func genReceiptKeeps(names []string, texts []string, want string, from int, size int, kept []int) option.Option[[]int] {
+	if size == 0 {
+		return if genReceiptDigest(names, texts, kept) == want { option.Some[[]int]{Value: kept} } else { option.None }
+	}
+	for i in from..names.Len() {
+		let found = genReceiptKeeps(names, texts, want, i+1, size-1, kept.Append(i))
+		if found != option.None {
+			return found
+		}
+	}
+	option.None
+}
+
+// genStraysIn names the files in the owned folder dir that its receipt does
+// not hold. When no set of files has the receipt's digest it names the
+// receipt, so the folder is refused all the same.
+func genStraysIn(root string, dir string) ([]string, string) needs fs.Files {
+	let (names, nerr) = genFilesIn(root, dir)
+	if nerr != "" {
+		return ([]string{}, nerr)
+	}
+	let abs = membergenAbs(root, dir)
+	let mut texts = []string{}
+	let mut all = []int{}
+	for i, name in names {
+		let (text, terr) = membergenRead(filepath.Join([]string{abs, name}))
+		if terr != "" {
+			return ([]string{}, terr)
+		}
+		texts = texts.Append(text.GetOr(""))
+		all = all.Append(i)
+	}
+	let (receipt, rerr) = membergenRead(filepath.Join([]string{abs, genReceipt}))
+	if rerr != "" {
+		return ([]string{}, rerr)
+	}
+	let mut want = ""
+	for line in strings.Split(receipt.GetOr(""), "\n") {
+		if strings.HasPrefix(line, "digest ") {
+			want = strings.TrimSpace(strings.TrimPrefix(line, "digest "))
+		}
+	}
+	if genReceiptDigest(names, texts, all) == want {
+		return ([]string{}, "")
+	}
+	for size in 1..genReceiptMost+1 {
+		match genReceiptKeeps(names, texts, want, 0, size, []int{}) {
+		case option.Some[[]int] as kept:
+			let mut strays = []string{}
+			for i in all {
+				if !slices.Contains(kept.Value, i) {
+					strays = strays.Append(membergenChild(dir, names[i]))
+				}
+			}
+			return (strays, "")
+		case option.None:
+		}
+	}
+	([]string{membergenChild(dir, genReceipt) + " (its digest is not of the files beside it)"}, "")
+}
+
+func genExecute(storeRoot string, cache string, nodes []Node, owned []string, env ChildEnv, check bool, fresh bool) (GenReport, string, string) needs fs.Files | fs.Writes | exec.Runner {
+	let mut rep = GenReport{Lines: []string{}, Stale: []string{}, Contradicted: []string{}, Strays: []string{}}
 	let store = genStoreNew(cache)
 	let envKey = EnvKey(env)
 	let mut copyDir = ""
@@ -762,6 +918,17 @@ func genExecute(storeRoot string, cache string, nodes []Node, env ChildEnv, chec
 			}
 		}
 	}
+	if check {
+		// Read where the generators ran: there each receipt is the one a
+		// fresh run writes, so a stale folder still tells its strays.
+		for dir in owned {
+			let (strays, serr) = genStraysIn(root, dir)
+			if serr != "" {
+				return (rep, serr, copyDir)
+			}
+			rep.Strays = rep.Strays.Concat(strays)
+		}
+	}
 	(rep, "", copyDir)
 }
 
@@ -771,13 +938,98 @@ func genExecute(storeRoot string, cache string, nodes []Node, env ChildEnv, chec
 // whose digest differs from the tree, and --fresh runs every node and
 // names a stored result the fresh run contradicts. The cache folder
 // keeps results under the task store identity ("ergo-task/1"); empty
-// keeps them for this run alone.
-func Gen(storeRoot string, cache string, nodes []Node, env ChildEnv, check bool, fresh bool) (GenReport, string) needs fs.Files | fs.Writes | exec.Runner {
-	let (rep, err, copyDir) = genExecute(storeRoot, cache, nodes, env, check, fresh)
+// keeps them for this run alone. --check also names each stray file in
+// the owned folders (OwnedFolders).
+func Gen(storeRoot string, cache string, nodes []Node, owned []string, env ChildEnv, check bool, fresh bool) (GenReport, string) needs fs.Files | fs.Writes | exec.Runner {
+	let (rep, err, copyDir) = genExecute(storeRoot, cache, nodes, owned, env, check, fresh)
 	if copyDir != "" {
 		fs.RemoveAll(copyDir) catch {
 		case fs.Denied | fs.Failed:
 		}
 	}
 	(rep, err)
+}
+
+// genStrayLawRunner is CheckNamesAStrayFile's exec.Runner: its command
+// writes Texts, by path, below the folder it runs in.
+type genStrayLawRunner {
+	Mem   fstest.Memory,
+	Texts Map[string, string],
+} implements exec.Runner
+
+func Run(r genStrayLawRunner, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	for path, text in r.Texts {
+		if !membergenLawWrite(r.Mem, filepath.Join([]string{c.Dir, path}), text) {
+			return exec.Failed{Name: c.Name, Reason: path + ": not written"}
+		}
+	}
+	exec.Result{Status: 0, Stdout: "", Stderr: ""}
+}
+
+func Start(r genStrayLawRunner, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.Ended(try r.Run(c), s)
+}
+
+func Env(_ genStrayLawRunner) Map[string, string] { Map[string, string]{} }
+
+// CheckNamesAStrayFile: in a tree whose generator writes one to four files
+// and their receipt into p/api, --check names exactly the files put beside
+// them, in p/api or below it, also when the generated files are stale. It
+// names the receipt when more files are generated than it searches for, and
+// nothing when the folder also holds a hand-written test, when ergo.work
+// skips it, or without --check.
+law CheckNamesAStrayFile(seed uint8, strays uint8, stale bool, hand uint8) {
+	let files = int(seed)%4 + 1
+	let mut names = []string{}
+	let mut fresh = []string{}
+	let mut all = []int{}
+	for i in 0..files {
+		names = names.Append("m" + strconv.Itoa(i) + ".ergo")
+		fresh = fresh.Append("import api // " + strconv.Itoa(i) + "\n")
+		all = all.Append(i)
+	}
+	let mut texts = Map[string, string]{}
+	for i in all {
+		texts = texts.Put("p/api/"+names[i], fresh[i])
+	}
+	texts = texts.Put("p/api/ergo.gen", "kind api\ndigest "+genReceiptDigest(names, fresh, all)+"\n")
+	let mem = fstest.NewMemory()
+	let mut ok = membergenLawWrite(mem, "/ws/p/p.ergo", "// by hand\n")
+	for path, text in texts {
+		ok = ok && membergenLawWrite(mem, "/ws/"+path, if stale { "old " + text } else { text })
+	}
+	let mut want = []string{}
+	for i, name in []string{"a.ergo", "sub/b.ergo", "z.txt"} {
+		if (int(strays)>>i)%2 == 1 {
+			ok = ok && membergenLawWrite(mem, "/ws/p/api/"+name, "package api\n")
+			want = want.Append("p/api/" + name)
+		}
+	}
+	let tests = []string{"tests.ergo", "gc_laws.ergo", "testdata/mutants.json"}
+	let mix = int(hand) % 8
+	if mix < tests.Len() {
+		ok = ok && membergenLawWrite(mem, "/ws/p/api/"+tests[mix], "by hand\n")
+		want = []string{}
+	}
+	let skips = if mix == 3 { []string{"p"} } else { []string{} }
+	if mix == 3 {
+		want = []string{}
+	}
+	if want.Len() > 0 && files > genReceiptMost {
+		want = []string{"p/api/ergo.gen (its digest is not of the files beside it)"}
+	}
+	let node = Node{Name: "p:gen", Argv: []string{"tool"}, Reads: []string{"p/p.ergo"}, Writes: []string{}, Vouched: false}
+	let env = StatedEnv([]string{}, []string{}, []string{})
+	let (checked, plain) = with context {
+		exec.Runner: genStrayLawRunner{Mem: mem, Texts: texts},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+	} {
+		let (owned, oerr) = OwnedFolders("/ws", skips)
+		let (c, cerr) = Gen("/ws", "", []Node{node}, owned, env, true, false)
+		let (p, perr) = Gen("/ws", "", []Node{node}, owned, env, false, false)
+		ok = ok && oerr == "" && cerr == "" && perr == ""
+		(c, p)
+	}
+	ok && slices.Equal(checked.Strays, want) && (checked.Stale.Len() > 0) == stale && plain.Strays.Len() == 0
 }
