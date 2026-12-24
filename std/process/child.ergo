@@ -470,17 +470,40 @@ func playLive(c ChildRunner, eff Limits, s Script, on time.Scheduler) Report {
 		case task.OverSteps:
 			Report{Ended: OverSteps{Limit: eff.Steps}, Cleaned: 0}
 		case task.Stopped:
-			if killFailed.Get() {
-				Report{Ended: Crashed{Reason: "child did not terminate on SIGKILL"}, Cleaned: 0}
-			} else {
-				match finalReport.Get() {
-				case option.Some[Report] as rep:
-					rep.Value
-				case option.None:
-					Report{Ended: OverTime{Limit: eff.Time}, Cleaned: 0}
-				}
-			}
+			childStoppedReport(killFailed.Get(), finalReport.Get(), eff)
 		}
+	}
+}
+
+// childStoppedReport is the report of a child stopped at eff's time limit:
+// a crash when it outlived its kill, else the last report it sent while it
+// stopped, else OverTime.
+func childStoppedReport(killFailed bool, last option.Option[Report], eff Limits) Report {
+	if killFailed {
+		return Report{Ended: Crashed{Reason: "child did not terminate on SIGKILL"}, Cleaned: 0}
+	}
+	match last {
+	case option.Some[Report] as rep:
+		rep.Value
+	case option.None:
+		Report{Ended: OverTime{Limit: eff.Time}, Cleaned: 0}
+	}
+}
+
+// ChildStoppedReportIsOverTime: a child stopped at its time limit that sent
+// no last report ends OverTime at that limit, never Crashed; one that sent
+// a report ends as it says, and only a failed kill is a crash.
+law ChildStoppedReportIsOverTime(killFailed bool, sent bool, code int, cleaned int, ms uint8) {
+	let eff = Limits{..Unlimited, Time: time.Times(1ms, 1+int(ms))}
+	let said = Report{Ended: Fails{Code: code}, Cleaned: cleaned}
+	let last option.Option[Report] = if sent { option.Some[Report]{Value: said} } else { option.None }
+	let r = childStoppedReport(killFailed, last, eff)
+	if killFailed {
+		r == Report{Ended: Crashed{Reason: "child did not terminate on SIGKILL"}, Cleaned: 0}
+	} else if sent {
+		r == said
+	} else {
+		r == Report{Ended: OverTime{Limit: eff.Time}, Cleaned: 0}
 	}
 }
 

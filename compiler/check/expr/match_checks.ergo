@@ -2386,16 +2386,71 @@ law FieldPatternsNeedARecord(n int) {
 	typerDiags(src) == strings.Join(want, "\n")
 }
 
+// matchChecksEmptyBracesPattern writes a pattern on the record R of count
+// fields: the bare name (kind 0), empty braces (kind 1) or one field
+// (kind 2). A record without fields has no field to name, so its kind 2 is
+// the bare name.
+func matchChecksEmptyBracesPattern(count int, kind int, value int) string {
+	if kind == 1 {
+		return "R\(count){}"
+	}
+	if kind == 2 && count > 0 {
+		return "R\(count){F0: \(value)}"
+	}
+	"R\(count)"
+}
+
+// EmptyBracesAreNoTypeTest: a record pattern with empty braces is S108 at
+// the pattern, once for each such pattern, whatever number of fields the
+// record has and wherever the pattern stands: the whole case, an element of
+// a tuple or an alternative; the bare name and a pattern with a field are
+// not (rows.md, Totality 1; match.go record). Each round has every field
+// count with every form in both places; the seed draws the subject (the
+// record itself or a union of it) and the alternatives.
+law EmptyBracesAreNoTypeTest(n int) {
+	let mut src = "type R0 {}\ntype R1 { F0 int }\ntype R2 { F0 int, F1 int }\ntype R3 { Z int }\ntype Uni = R0 | R1 | R2 | R3\n"
+	let mut want = []string{}
+	for i in 0..18 {
+		let count = i % 3
+		let kind = i / 3 % 3
+		let own = kind == 1 && (n/2+i)%2 == 0
+		let subject = if own { "R\(count)" } else { "Uni" }
+		let (open, close, of) = if i >= 9 { ("(", ", _)", "(\(subject), int)") } else { ("", "", subject) }
+		let head = "func f\(i)(v \(of)) int { match v { case "
+		let first = open + matchChecksEmptyBracesPattern(count, kind, 1) + close
+		let at = src.Len() + head.Len() + open.Len()
+		if kind == 1 {
+			want = want.Append("\(at) S108 a record pattern with no fields tests the type: write case R\(count): (rows.md, Totality 1)")
+		}
+		let mut arm = first
+		if (n/4+i)%2 == 0 {
+			let other = if own { count } else { (count + 1) % 3 }
+			let otherKind = if own { 1 } else { ((n+i)%3 + 3) % 3 }
+			arm = "\(first) | " + open + matchChecksEmptyBracesPattern(other, otherKind, 2) + close
+			if otherKind == 1 {
+				want = want.Append("\(at + first.Len() + 3) S108 a record pattern with no fields tests the type: write case R\(other): (rows.md, Totality 1)")
+			}
+		}
+		src = src + head + arm + ": 1\ncase _: 0 } }\n"
+	}
+	typerDiags(src) == strings.Join(want, "\n")
+}
+
 // matchChecksPatternFields is the fields the record pattern x matches on a
 // value of rt, the type its head names. A type that is not a record is
 // refused at the pattern, as the Go checker does (match.go record): one
 // with no literal form (typerNoLiteralForm), a slice, an array, a map or a
-// machine.
+// machine. So is a pattern with empty braces: it tests the type, and a type
+// test is the bare name.
 func matchChecksPatternFields(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], head dense.ID[syntax.Node], rt dense.ID[store.TKey]) option.Option[[]mcFieldSpec] {
 	let kind = store.KindOfType(*s, underType(s, k, k.facts, rt))
 	let listed = kind == store.KSlice || kind == store.KArray || kind == store.KMap
 	if listed || typerNoLiteralForm(s, k, *t, rt) || isMachineDeclType(*s, k, k.facts, rt) {
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(typeText(*s, k, *t, rt)) is not a record, so it has no fields to match; write case \(matchChecksHeadText(k.Parsed[t.file], head)): (rows.md, Totality 1)"})
+		return option.None
+	}
+	if syntax.Len(syntax.CompositeLitOf(k.Parsed[t.file].Tree, x).Elts) == 0 {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a record pattern with no fields tests the type: write case \(matchChecksHeadText(k.Parsed[t.file], head)): (rows.md, Totality 1)"})
 		return option.None
 	}
 	recordFieldList(s, k, rt)
