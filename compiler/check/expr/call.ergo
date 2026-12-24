@@ -1016,8 +1016,10 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 // the written arguments type against the parameters before it, the
 // block's body is walked, and the call's type is f's result, or, when
 // the result names a type parameter, the result the block's tail binds
-// (blockResult). A callee that is a value is callTrailingValue's. It is
-// false for another callee or shape, which the caller leaves untyped.
+// (blockResult). A callee that is a value is callTrailingValue's, and a
+// function on the type of a value, x.f(a…) { block }, is called with x as
+// its first argument (trailingMember). It is false for another callee or
+// shape, which the caller leaves untyped.
 func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool, written []dense.ID[syntax.Node]) (bool, option.Option[dense.ID[store.TKey]]) {
 	let tr = tree(k, t.file)
 	let b = match dense.Unpack(c.Trailing) {
@@ -1026,7 +1028,15 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	case option.None:
 		return (false, option.None)
 	}
-	let f = match callee {
+	let member = if isSome(callee) { option.None } else { trailingMember(s, k, t, x, c) }
+	let m = if isSome(member) { 1 } else { 0 }
+	let called option.Option[Fn] = match member {
+	case option.Some{Value: mf}:
+		option.Some{Value: mf.fn}
+	case option.None:
+		callee
+	}
+	let f = match called {
 	case option.Some{Value: cf}:
 		cf
 	case option.None:
@@ -1038,8 +1048,14 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	if syntax.KindOf(tr, b) != syntax.KBlockStmt {
 		return (false, option.None)
 	}
-	let (params, r) = sigParts(*s, k, f.Sig, n+1)
-	if params.Len() != n+1 || store.KindOfType(*s, infer.Unmarked(*s, params[n])) != store.KSig {
+	// params is what the written arguments and the block type against: a
+	// member's receiver (m) is before them.
+	let (every, r) = sigParts(*s, k, f.Sig, n+m+1)
+	if every.Len() != n+m+1 {
+		return (false, option.None)
+	}
+	let params = every[m:every.Len()]
+	if store.KindOfType(*s, infer.Unmarked(*s, params[n])) != store.KSig {
 		return (false, option.None)
 	}
 	let bsig = infer.Unmarked(*s, params[n])
@@ -1055,7 +1071,7 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		return (false, option.None)
 	}
 	let mut preGeneric = false
-	for p in params[0:n] {
+	for p in every[0 : n+m] {
 		if namesParam(*s, p) {
 			preGeneric = true
 		}
@@ -1079,6 +1095,14 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 			infer.Bind(&t.frame, frame, i, types.ResolveArg(s, env, w, isRow, isUses))
 		}
 		let mut ok = true
+		match member {
+		case option.Some{Value: mf}:
+			let rp = store.TSubst(s, every[0], rename)
+			let borrowed = store.KindOfType(*s, rp) == store.KPointer || store.KindOfType(*s, mf.recv) == store.KPointer
+			let (param, given) = if borrowed { (infer.ReceiverBase(*s, rp), infer.ReceiverBase(*s, mf.recv)) } else { (rp, mf.recv) }
+			ok = infer.Argument(s, &t.frame, k.Unions, frame, param, given, all)
+		case option.None:
+		}
 		for i in 0..n {
 			let a = syntax.Item(tr, c.Args, i)
 			let want = if ok {
@@ -1159,6 +1183,104 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		return (true, some(r))
 	}
 	(true, blockResult(s, k, t, pnode(k, t.file, x), f, b, bsig, r))
+}
+
+// trailingMemberFn is the function a call x.f(a…) { block } reaches on the
+// type of the value x, and x's type as its first argument.
+type trailingMemberFn { fn Fn, recv dense.ID[store.TKey] }
+
+// trailingMember is the function on x's type the call x.f(a…) { block }
+// calls, recorded as valueCall and callMethodFn record a call without a
+// block, so what reads the calls (the lend rule: set.Go() { … } starts
+// work the set keeps) sees both spellings. It is none for a callee that is
+// no such function (an operation, a field), which it leaves unread.
+func trailingMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr) option.Option[trailingMemberFn] {
+	let p = k.Parsed[t.file]
+	let mut fun = unparen(p.Tree, c.Fun)
+	if syntax.KindOf(p.Tree, fun) == syntax.KIndexExpr {
+		fun = unparen(p.Tree, syntax.IndexExprOf(p.Tree, fun).X)
+	}
+	let se = match syntax.ViewOf(p.Tree, fun) {
+	case syntax.SelectorExpr as v:
+		v
+	case _:
+		return option.None
+	}
+	let name = types.NameText(p, se.Sel)
+	// The receiver is typed on a copy of the typer until the callee is
+	// known, so what it records and reports is there once (namesValue).
+	let mut probe = *t
+	match methodsReceiverOf(s, k, &probe, fun, se) {
+	case methodsValue:
+	case _:
+		return option.None
+	}
+	let xt = match expr(s, k, &probe, se.X, Free) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return option.None
+	}
+	if isSome(roleOf(s, k, probe, xt)) || isSome(handleResultOperation(s, k, xt, name)) || isSome(fieldType(s, k, xt, name, -1)) {
+		return option.None
+	}
+	let mut used = ""
+	let f = match methodOf(s, k, &probe, xt, name) {
+	case option.Some{Value: mf}:
+		mf
+	case option.None:
+		match claimLookup(s, k, probe, xt, name) {
+		case ClaimFound as cf:
+			used = cf.UsedImport
+			cf.Fn
+		case _:
+			return option.None
+		}
+	}
+	expr(s, k, t, se.X, Free)
+	if used != "" {
+		t.UsedImports = t.UsedImports.Append(UsedImport{File: t.file, Name: used})
+	}
+	t.Calls = t.Calls.Append(CallTo{Call: pnode(k, t.file, x), Callee: f, Recv: true})
+	let base = infer.ReceiverBase(*s, xt)
+	let ops = store.OperandsOf(*s, f.Sig)
+	let sliced = store.KindOfType(*s, base) == store.KArray && ops.Len() > 3 && store.KindOfType(*s, infer.ReceiverBase(*s, ops[0])) == store.KSlice
+	option.Some{Value: trailingMemberFn{fn: f, recv: if sliced { store.TSlice(s, store.OperandsOf(*s, base)[1]) } else { xt }}}
+}
+
+// AMemberCallIsRecordedWithABlockAsWithALiteral: x.f(a…) of a function on
+// x's type is one recorded call with x as its receiver, typed as its
+// result, whether its last function is a trailing block or a literal
+// argument, bare or under a catch, generic in x's type or not, and with an
+// argument before the block or none.
+law AMemberCallIsRecordedWithABlockAsWithALiteral(block bool, caught bool, generic bool, more bool) {
+	let (decl, params, of, set) = if generic { ("Set[T] { V T }", "[T]", "Set[T]", "Set[int]") } else { ("Set { V int }", "", "Set", "Set") }
+	let (extra, arg) = if more { ("n int, ", "2") } else { ("", "") }
+	let work = if block { "\(arg)) { 3 }" } else if more { "2, func() int { 3 })" } else { "func() int { 3 })" }
+	let tail = if caught { " catch { case Shut: \"\" }" } else { "" }
+	let row = if caught { "" } else { " fails Shut" }
+	let src = "type Shut {}\n\ntype \(decl)\n\nfunc Go\(params)(s \(of), \(extra)f func() int) string fails Shut { fail Shut }\n\nfunc use(s \(set)) string\(row) {\n\ts.Go(\(work)\(tail)\n}\n"
+	assert typerDiags(src) == ""
+	assert probeEntry(src, "s.Go(", true) == "string"
+	trailingMemberCalls(src) == "Go of a receiver"
+}
+
+// trailingMemberCalls is each call of the one-file package src the typer
+// recorded: its callee's name, and whether it has a receiver.
+func trailingMemberCalls(src string) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for c in t.Calls {
+		let p = k.Parsed[c.Callee.File]
+		let name = types.NameText(p, syntax.FuncDeclOf(p.Tree, c.Callee.Decl).Name)
+		out = out.Append(if c.Recv { name + " of a receiver" } else { name })
+	}
+	strings.Join(out, ", ")
 }
 
 // callTrailingBlock types the trailing block b as a function literal of
