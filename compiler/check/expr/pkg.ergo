@@ -202,6 +202,9 @@ type Pkg {
 	// (pkg_plans.ergo).
 	Plans      []ProviderPlan,
 	GenericOps []GenericOp,
+	// Heads is the package's type declarations as the resource rules read
+	// them, for its importers and itself (pkg_type_rows.ergo).
+	Heads []TypeHead,
 }
 
 // paramNames is the name node of each parameter of the function type ft,
@@ -979,7 +982,8 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 	let unions = if parsed.Len() > 0 { types.UnionsOf(s, types.NewEnv(*s, parsed, parsed[0], []string{}, kinds, ext, foreign, deps)) } else { infer.NoUnions() }
 	let facts = buildTypeFacts(s, parsed, kinds, ext, foreign, deps, roles, fns)
 	let (plans, genericOps) = pkgPlansOf(s, parsed, u, ps, kinds, ext, foreign, deps)
-	Pkg{Files: files, Parsed: parsed, U: u, Ps: ps, Kinds: kinds, Ext: ext, Foreign: foreign, Ifaces: deps, Fns: fns, Recs: recs, Parses: parses, Claims: claims, FunctionClaimIssues: functionClaims, Roles: roles, Deps: []Dep{}, Lets: []LetType{}, Unions: unions, fnBy: fnBy, named: named, sameName: sameName, recBy: recBy, facts: facts, Plans: plans, GenericOps: genericOps}
+	let heads = pkgTypeRowsOf(parsed)
+	Pkg{Files: files, Parsed: parsed, U: u, Ps: ps, Kinds: kinds, Ext: ext, Foreign: foreign, Ifaces: deps, Fns: fns, Recs: recs, Parses: parses, Claims: claims, FunctionClaimIssues: functionClaims, Roles: roles, Deps: []Dep{}, Lets: []LetType{}, Unions: unions, fnBy: fnBy, named: named, sameName: sameName, recBy: recBy, facts: facts, Plans: plans, GenericOps: genericOps, Heads: heads}
 }
 
 // WiredFuncOfNoBracketParamIsLeftOut: a function whose type writes
