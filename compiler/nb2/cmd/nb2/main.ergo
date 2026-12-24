@@ -151,11 +151,150 @@ func checkSourcesLinked(root string, std string, pkgs []Source, file string, lin
 // package's source is the file named file.
 func loweredWithProgram(root string, std string, pkgs []Source, result string, file string, links []driver.CLink) (load.Program, mir.Program) fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
 	let p = try checkSourcesLinked(root, std, pkgs, file, links)
+	(p, try loweredFrom(p, "prog", std, result))
+}
+
+// loweredFrom is the checked program p lowered from its package root's
+// Main for an int or string result, its func main otherwise.
+func loweredFrom(p load.Program, root string, std string, result string) mir.Program fails fromcheck.Refused needs fs.Files {
 	let rows = try fromcheck.Rows(fs.Files.ReadFile(std + "/native.externs") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return fromcheck.Refused{Why: "cannot read \(std)/native.externs"}
 	})
-	(p, try fromcheck.Program(p, "prog", if result == "main" { "main" } else { "Main" }, rows))
+	try fromcheck.Program(p, root, if result == "main" { "main" } else { "Main" }, rows)
+}
+
+// stdProgram is a -pkg program that lies at or below the std root: the root
+// and the file by their real paths, and the path of the package the file is.
+type stdProgram { Std string, File string, Package string }
+
+// stdProgramOf is the std program at path, none when path lies outside the
+// folder std. A rule that depends on where a file lies (S109: only std
+// imports Go) is judged where it lies, so such a program is checked in
+// place and every other one in a scratch module (checkSourcesLinked). Both
+// paths are compared resolved, a relative one against the working directory
+// wd: neither a link nor a ".." puts a user's program below std. A path that
+// does not resolve is no std program's.
+func stdProgramOf(path string, std string, wd string) option.Option[stdProgram] needs fs.Files | interpDisk {
+	let root = realPath(std, wd) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	let file = realPath(path, wd) catch { case fs.NotFound | fs.Denied | fs.Failed: return option.None }
+	let rel = filepath.Rel(root, filepath.Dir(file)) catch { case filepath.NotRelative: return option.None }
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		return option.None
+	}
+	if rel != "." {
+		return option.Some[stdProgram]{Value: stdProgram{Std: root, File: file, Package: rel}}
+	}
+	match load.ModuleOf(root) {
+	case option.Some as m:
+		option.Some[stdProgram]{Value: stdProgram{Std: root, File: file, Package: m.Value.Path}}
+	case option.None:
+		option.None
+	}
+}
+
+// realPath is path, a relative one below wd, with its links resolved by the
+// disk's Host; the path cleaned where the disk has none (memory).
+func realPath(path string, wd string) string fails fs.NotFound | fs.Denied | fs.Failed needs interpDisk {
+	let full = if wd == "" || filepath.IsAbs(path) { path } else { wd + "/" + path }
+	match interpDisk.LinkHost() {
+	case option.Some as h:
+		try fs.Resolve(h.Value, full)
+	case option.None:
+		filepath.Clean(full)
+	}
+}
+
+// checkEntry is the program of a corpus entry as compiler/check loads it
+// and the path of its root package: a std program's where it lies, as ergo
+// check of its file loads it, any other's from the scratch module root.
+func checkEntry(own option.Option[stdProgram], root string, std string, pkgs []Source, file string, links []driver.CLink) (load.Program, string) fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
+	match own {
+	case option.Some as s:
+		(try nb2.Check(s.Value.Std, s.Value.Std, []string{s.Value.File}), s.Value.Package)
+	case option.None:
+		(try checkSourcesLinked(root, std, pkgs, file, links), "prog")
+	}
+}
+
+// loweredEntry is checkEntry's program, its root package's path and the
+// program lowered from it.
+func loweredEntry(own option.Option[stdProgram], root string, std string, e entry, links []driver.CLink) (load.Program, string, mir.Program) fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
+	let (p, at) = try checkEntry(own, root, std, e.pkgs, e.name+".ergo", links)
+	(p, at, try loweredFrom(p, at, std, e.result))
+}
+
+// mainPlace is where ProgramsAreCheckedWhereStdEnds's program lies.
+type mainPlace = MainBelowStd{} | MainUser{} | MainStdPrefix{} | MainDotDotOut{} | MainDotDotIn{}
+
+// ProgramsAreCheckedWhereStdEnds: of the -pkg programs that import Go, one
+// below the std root is checked in place, as the package it is there, and
+// admitted; a user's, one in a folder whose name starts with std's and one
+// whose path only passes through std are checked in the scratch module and
+// refused (S109).
+// Mutant: nb2-corpus-checks-a-std-program-outside-std,
+// nb2-corpus-checks-a-user-program-in-place.
+law ProgramsAreCheckedWhereStdEnds(which mainPlace) {
+	let (path, isStds) = match which {
+	case MainBelowStd:
+		("std/os/host/testdata/p.ergo", true)
+	case MainUser:
+		("/ws/in/p.ergo", false)
+	case MainStdPrefix:
+		("/ws/std2/p.ergo", false)
+	case MainDotDotOut:
+		("/ws/std/../in/p.ergo", false)
+	case MainDotDotIn:
+		("in/../std/os/host/testdata/p.ergo", true)
+	}
+	let src = "import go strconv\n\nfunc Main(argc int) string { strconv.Itoa(argc) }\n"
+	let mem = fstest.NewMemory()
+	for d in []string{"/ws/std/option", "/ws/std/os/host/testdata", "/ws/std2", "/ws/in"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	for w in [](string, string){("/ws/std/ergo.mod", "module github.com/cevr/ergo/std\n"), ("/ws/std/builtin.ergo", ""), ("/ws/std/prelude.ergo", ""), ("/ws/std/option/option.ergo", "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"), (filepath.AbsFrom("/ws", path), src)} {
+		let (at, text) = w
+		mem.WriteFile(at, text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	with context { fs.Files: mem, fs.Writes: mem, interpDisk: noDisk, modcheck.Expander: modcheck.NoDerives } {
+		let own = stdProgramOf(path, "/ws/std", "/ws")
+		let (_, at) = checkEntry(own, "/out/src/p", "/ws/std", []Source{Source{Path: "prog", Text: src}}, "p.ergo", []driver.CLink{}) catch {
+		case nb2.CheckFailed as c:
+			return !isStds && own == option.None && c.Findings.Len() == 1 && c.Findings[0].Code == "S109"
+		case fromcheck.Refused:
+			return false
+		}
+		isStds && at == "os/host/testdata"
+	}
+}
+
+// StdProgramsAreToldByRealPaths: a link below the std root that leads to a
+// user's program makes it no std program, and a link outside it that leads
+// to std's makes it one. A test: links are the real disk's, which only the
+// runner's TestAmbient provides.
+// Mutant: nb2-corpus-tells-std-by-the-written-path.
+test StdProgramsAreToldByRealPaths {
+	with onNb2Test {
+		let disk = match interpDisk.LinkHost() {
+		case option.Some as h:
+			h.Value
+		case option.None:
+			assert false
+			return
+		}
+		for d in []string{"std/u", "in"} {
+			fs.Writes.MkdirAll(d) catch { case fs.Denied | fs.Failed: assert false }
+		}
+		for f in []string{"std/u/own.ergo", "in/user.ergo"} {
+			fs.Writes.WriteFile(f, "") catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+		}
+		for l in [](string, string){("../../in/user.ergo", "std/u/leak.ergo"), ("../std/u/own.ergo", "in/lent.ergo")} {
+			let (target, link) = l
+			fs.Symlink(disk, target, link) catch { case fs.NotFound | fs.Denied | fs.Failed: assert false }
+		}
+		assert stdProgramOf("std/u/leak.ergo", "std", "") == option.None
+		assert stdProgramOf("in/lent.ergo", "std", "") == option.Some[stdProgram]{Value: stdProgram{Std: "std", File: "std/u/own.ergo", Package: "u"}}
+	}
 }
 
 func lowered(root string, std string, pkgs []Source, result string, file string) mir.Program fails fromcheck.Refused | nb2.CheckFailed needs fs.Files | fs.Writes | modcheck.Expander {
@@ -849,6 +988,9 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 	let mut extra = []entry{}
 	// entryLinks: each -pkg or -pkg-dir program's root module link c lines.
 	let mut entryLinks = Map[string, []driver.CLink]{}
+	// entryPaths: each -pkg program's path, which tells a std program
+	// (stdProgramOf) once -std is read.
+	let mut entryPaths = Map[string, string]{}
 	let mut std = ""
 	let mut srcgen = 0
 	let mut onlySrcgen = false
@@ -896,6 +1038,7 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 			let result = if strings.Contains(src, "func main()") { "main" } else { agreegen.ResultOf(src) }
 			extra = extra.Append(entry{name: args[i+1][0:eq], kind: "pkg", seed: 0, result: result, pkgs: []Source{Source{Path: "prog", Text: src}}})
 			entryLinks = entryLinks.Put(args[i+1][0:eq], try mainRootCLinks(path))
+			entryPaths = entryPaths.Put(args[i+1][0:eq], path)
 		} else if args[i] == "-pkg-dir" && i+1 < args.Len() {
 			let (pkgName, pkgDir) = parsePkgDir(args[i+1]) catch {
 			case pkgDirRefused as r:
@@ -949,6 +1092,7 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 	// A program the checker refuses is no row: it is reported, no route
 	// writes its output, and the command fails once every program is run.
 	let checkUnique = checkUniqueEnv()
+	let wd = os.Process.Getwd() catch { case os.NoWorkdir: "." }
 	let mut invalid = []string{}
 	let mut kept = []entry{}
 	for e in (if shards > 0 { shard(es, at, shards) } else { es }) {
@@ -963,7 +1107,13 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 			all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")
 		}
 		try write(dir+"/"+e.name+".ergo", all.String())
-		let (loaded, prog) = loweredWithProgram(dir+"/src/"+e.name, std, e.pkgs, e.result, e.name+".ergo", links) catch {
+		let own = match entryPaths.Get(e.name) {
+		case option.Some as path:
+			stdProgramOf(path.Value, std, wd)
+		case option.None:
+			option.None
+		}
+		let (loaded, rootPkg, prog) = loweredEntry(own, dir+"/src/"+e.name, std, e, links) catch {
 		case nb2.CheckFailed as c:
 			for f in c.Findings {
 				invalid = invalid.Append("nb2: \(e.name): refused by the checker: " + nb2.FindingLine(f))
@@ -984,7 +1134,7 @@ func corpusOn(args []string, cores int) fails os.Exit needs fs.Files | fs.Writes
 		}
 		kept = kept.Append(e)
 		try write(dir+"/"+e.name+".nb2", observe(prog, e.result, cores)+"\n")
-		let plan = backend.HostedPlanFor(loaded, "prog", links)
+		let plan = backend.HostedPlanFor(loaded, rootPkg, links)
 		try mainUnlinked(plan, dir+"/"+e.name+".native")
 		let _ = try native(dir+"/"+e.name+".native", prog, rt, plan)
 		let _ = try nativeRC(dir+"/"+e.name+".native.rc", prog, rt, checkUnique, plan)
