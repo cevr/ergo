@@ -241,7 +241,7 @@ func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string
 	for g in diag.ErrorMethods(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
-	for g in diag.SameNames(d.K.Parsed) {
+	for g in diag.SameNames(d.K.Files, x.Unit.Path == "prelude") {
 		ds = ds.Append(g)
 	}
 	for g in diag.UnusedValues(d.K.Parsed) {
