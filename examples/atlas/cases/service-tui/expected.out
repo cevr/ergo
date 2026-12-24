@@ -1,0 +1,44 @@
+service status on an empty store: exit 1 stopped
+service stop on an empty store: exit 0 no service
+service set port 1: exit 2 atlas service set: atlas's service has no configuration (docs/specs/atlas/cli.md); usage: atlas [--store PATH] service start|stop|restart|status
+service alone: exit 2 usage: atlas [--store PATH] service start|stop|restart|status
+service start: exit 0 URL
+it answers
+service start again: exit 0 URL
+service status: exit 0 URL
+both name it: true
+bare atlas beside the service:
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex  0s  may greet ship?
+bare atlas: exit 0
+the service answers, store's lock free: false
+service status after the TUI: exit 0 URL
+it is the same service: true
+atlas --standalone: exit 3 atlas: the store state.db is served at URL; draw it with: atlas --server URL
+service restart: exit 0 URL
+it is a new service: true, the old one does not answer
+service stop: exit 0 stopped
+store's lock free: true, socket there: false
+service start: exit 0 URL
+the killed service's text stays: true
+service status after a kill -9: exit 1 stopped
+service start after a kill -9: exit 0 URL
+service status beside serve: exit 3 served by serve at URL
+service start beside serve: exit 3 atlas service start: the store state.db is served at URL by a daemon that is not its background service (serve, process PID)
+service restart beside serve: exit 3 atlas service restart: the store state.db is served at URL by a daemon that is not its background service (serve, process PID)
+service stop beside serve: exit 3 atlas service stop: the store state.db is served at URL by a daemon that is not its background service (serve, process PID)
+bare atlas beside serve: exit 3 atlas: the store state.db is served at URL; draw it with: atlas --server URL
+serve answers
+serve: exit 143
+service stop beside a TUI's own daemon: exit 3 atlas service stop: the store state.db is served at URL by a daemon that is not its background service (tui, process PID)
+bare atlas with no service: exit 0
+its daemon: answers nothing, socket there: false, store's lock free: true
+service start: exit 0 URL
+service status beside its successor: exit 3 served by serve at URL
+service start beside its successor: exit 3 atlas service start: the store state.db is served at URL by a daemon that is not its background service (serve, process PID)
+service restart beside its successor: exit 3 atlas service restart: the store state.db is served at URL by a daemon that is not its background service (serve, process PID)
+service stop beside its successor: exit 3 atlas service stop: the store state.db is served at URL by a daemon that is not its background service (serve, process PID)
+bare atlas beside its successor: exit 3 atlas: the store state.db is served at URL; draw it with: atlas --server URL
+its successor answers
+its successor: exit 143
+service status at the end: exit 1 stopped

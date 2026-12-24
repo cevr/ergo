@@ -1,6 +1,8 @@
+import compiler/check/bind
 import compiler/syntax
 import dense
 import option
+import strings
 
 type sameFunc { file int, name dense.ID[syntax.Node], key string, plain bool }
 
@@ -9,10 +11,13 @@ type sameFunc { file int, name dense.ID[syntax.Node], key string, plain bool }
 // internal/stage0/check/decl.go; types.md, Methods 3): functions share a
 // name only when each one's first parameter is a distinct named type
 // declared in this package, and one other may be a plain function. main
-// is never a member.
-func SameNames(k []syntax.Parsed) []Diag {
+// is never a member. prelude is whether the package is the prelude: in
+// its file builtin.ergo the built-in receiver kinds keep operations of
+// one name apart too (PRIM-4: xs.Slice and s.Slice).
+func SameNames(files []bind.File, prelude bool) []Diag {
 	let mut types = Map[string, bool]{}
-	for p in k {
+	for file in files {
+		let p = file.Parsed
 		if p.Failed {
 			continue
 		}
@@ -30,10 +35,12 @@ func SameNames(k []syntax.Parsed) []Diag {
 	}
 	let mut groups = Map[string, []sameFunc]{}
 	let mut order = []string{}
-	for f, p in k {
+	for f, file in files {
+		let p = file.Parsed
 		if p.Failed {
 			continue
 		}
+		let operations = prelude && sameNamesBuiltinFile(file.Name)
 		for d in syntax.TopDecls(p) {
 			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
 				continue
@@ -45,7 +52,7 @@ func SameNames(k []syntax.Parsed) []Diag {
 			}
 			let owner = ownerName(p, fd.Type)
 			let local = owner != "" && isSome(types.Get(owner))
-			let key = if has(fd.Implements) { "implements \(f) \(syntax.NodePos(p, d))" } else if local { owner } else if owner == "[]" || owner == "Map" || isBasicName(owner) { "builtin \(owner)" } else { "" }
+			let key = if has(fd.Implements) { "implements \(f) \(syntax.NodePos(p, d))" } else if local { owner } else if operations && (owner == "[]" || owner == "Map" || isBasicName(owner)) { "builtin \(owner)" } else { "" }
 			let g = sameFunc{file: f, name: fd.Name, key: key, plain: key == "" && name != "main"}
 			match groups.Get(name) {
 			case option.Some{Value: gs}:
@@ -58,7 +65,8 @@ func SameNames(k []syntax.Parsed) []Diag {
 	}
 	let mut out = []Diag{}
 	let mut contexts = Map[string, bool]{}
-	for f, p in k {
+	for f, file in files {
+		let p = file.Parsed
 		if p.Failed {
 			continue
 		}
@@ -86,7 +94,7 @@ func SameNames(k []syntax.Parsed) []Diag {
 			continue
 		}
 		for g in gs[1:gs.Len()] {
-			let p = k[g.file]
+			let p = files[g.file].Parsed
 			let at = syntax.NodePos(p, g.name)
 			let msg = if name == "main" { "main is already declared in this package" } else { "\(name) is already declared in this package; functions share a name only when each one's first parameter is a distinct named type declared in this package, and one other may be a plain function (types.md, Methods 3)" }
 			out = out.Append(Diag{File: g.file, Offset: at, Length: syntax.NodeEnd(p, g.name) - at, Code: CodeType, Message: msg})
@@ -95,8 +103,14 @@ func SameNames(k []syntax.Parsed) []Diag {
 	out
 }
 
+// sameNamesBuiltinFile is whether a file of the prelude is builtin.ergo,
+// which declares the operations of the built-in types.
+func sameNamesBuiltinFile(name string) bool {
+	name == "builtin.ergo" || strings.HasSuffix(name, "/builtin.ergo")
+}
+
 func sameNamesOf(src string) []Diag {
-	SameNames([]syntax.Parsed{syntax.Parse(src)})
+	SameNames([]bind.File{bind.File{Name: "a.ergo", Parsed: syntax.Parse(src)}}, false)
 }
 
 // SameNamesContextDeclaredTwiceIsRefused: a package let of a name that holds a
@@ -110,9 +124,10 @@ law SameNamesContextDeclaredTwiceIsRefused(n int) {
 	let source = "let \(name) = context {}\nlet \(name) = context {}\n"
 	let shared = m%2 == 0
 	let got = if shared {
-		SameNames([]syntax.Parsed{syntax.Parse(source)})
+		sameNamesOf(source)
 	} else {
-		SameNames([]syntax.Parsed{syntax.Parse("let \(name) = context {}\n"), syntax.Parse("let \(name) = context {}\n")})
+		let alone = syntax.Parse("let \(name) = context {}\n")
+		SameNames([]bind.File{bind.File{Name: "a.ergo", Parsed: alone}, bind.File{Name: "b.ergo", Parsed: alone}}, false)
 	}
 	let p = syntax.Parse(if shared { source } else { "let \(name) = context {}\n" })
 	let ds = syntax.TopDecls(p)
@@ -149,18 +164,30 @@ law VariantOwnedFunctionsShareAName(n int) {
 	sameNamesOf(src).Len() == 0
 }
 
-// BuiltinOwnedFunctionsShareAName: built-in receiver kinds key their
-// operations apart, so functions first-parameterised by distinct builtin
-// types share a name validly. Seed n picks the builtin pair.
-law BuiltinOwnedFunctionsShareAName(n int) {
+// BuiltinOwnedFunctionsShareAName: outside the prelude's builtin.ergo,
+// two functions of one name on two built-in types are two plain functions
+// and the later one is S108; in builtin.ergo they share the name. A user
+// package's own builtin.ergo and the prelude's other file are outside.
+// Seed n picks the pair of types, prelude and builtin the package and file.
+law BuiltinOwnedFunctionsShareAName(n int, prelude bool, builtin bool) {
 	let m = (n%1000 + 1000) % 1000
-	let w = m % 2
-	let src = if w == 0 {
-		"func Pick(p []int) int { 1 }\n\nfunc Pick(p Map[string, int]) int { 2 }\n"
-	} else {
-		"func Pick(p int) int { 1 }\n\nfunc Pick(p string) int { 2 }\n"
+	let (a, b) = match m % 3 {
+	case 0:
+		("[]int", "Map[string, int]")
+	case 1:
+		("int", "string")
+	case _:
+		("[]int", "string")
 	}
-	sameNamesOf(src).Len() == 0
+	let first = "func Pick(p \(a)) int { 1 }\n\n"
+	let src = first + "func Pick(p \(b)) int { 2 }\n"
+	let name = if builtin { "builtin.ergo" } else { "prelude.ergo" }
+	let got = SameNames([]bind.File{bind.File{Name: name, Parsed: syntax.Parse(src)}}, prelude)
+	if prelude && builtin {
+		got.Len() == 0
+	} else {
+		got.Len() == 1 && got[0].Code == CodeType && got[0].Offset == first.Len()+"func ".Len()
+	}
 }
 
 func sameValid(gs []sameFunc) bool {

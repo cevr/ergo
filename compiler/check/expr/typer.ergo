@@ -396,6 +396,24 @@ func instanceValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node
 		return option.None
 	}
 	let n = syntax.Len(ie.Indices)
+	// A builtin's wrapper is no value: its list is the builtin's index,
+	// which is only called (expr.go index, needValue). A list of one type
+	// argument on embedded or decode is the builtin's form, refused at the
+	// expression; any other is refused at the wrapper's name, and its
+	// names are typed on their own, as a call's list is.
+	if f.Builtin != "" && n >= 1 {
+		if n == 1 && (f.Builtin == "embedded" || f.Builtin == "decode") {
+			let a = types.ResolveArg(s, envOf(*s, k, *t), syntax.Item(tr, ie.Indices, 0), false, false)
+			if valid(*s, a) {
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "this expression is only called"})
+			}
+		} else {
+			let p = k.Parsed[t.file]
+			let name = syntax.SourceOf(p)[syntax.NodePos(p, head):syntax.NodeEnd(p, head)]
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: ie.X, Code: "S108", Message: "\(name) is only called"})
+		}
+		return option.None
+	}
 	if n == 0 || f.Params.Len() == 0 || f.Params.Len() != f.Rows.Len() || instanceArgsRefused(s, k, t, x, head, f, ie) {
 		return option.None
 	}
@@ -586,6 +604,30 @@ law InstanceArgsAreRefusedAsWritten(form int, first bool, uses bool, named bool)
 	assert seen == 1
 	assert t.LookupDiags.Len() == 1 && t.Diags.Len() == 0
 	t.Insts.Len() == 0
+}
+
+// AWrapperValueIsOnlyCalled: a builtin's wrapper is no value (expr.go
+// index, needValue): a value index gives embedded or decode's one type
+// argument as "this expression is only called", any other list at the
+// wrapper's name ("File is only called"), and a name that names nothing in
+// the list is reported too, at it.
+law AWrapperValueIsOnlyCalled(list int, paren bool) {
+	let lists = []string{"string", "string, int", "string, int, bool", "string, Missing", "string, Missing, int"}
+	let targs = lists[(list%5+5)%5]
+	let head = if paren { "(File)" } else { "File" }
+	let src = "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\nlet f = \(head)[\(targs)]\n"
+	let p = syntax.Parse(src)
+	let mut got = []string{}
+	for d in embedDiags(src) {
+		got = got.Append("\(syntax.NodePos(p, d.At)) \(d.Code) \(d.Message)")
+	}
+	let first = if targs == "string" { "this expression is only called" } else { "File is only called" }
+	let extra = if strings.Contains(targs, "Missing") {
+		"; \(strings.LastIndex(src, "Missing")) S104 unknown name Missing"
+	} else {
+		""
+	}
+	strings.Join(got, "; ") == "\(strings.LastIndex(src, head)) S108 \(first)"+extra
 }
 
 // bareGenericUnitVariant is the type of the value Name[Args] when Name
