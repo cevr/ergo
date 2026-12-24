@@ -1,0 +1,5 @@
+// A function value called with a trailing block takes the block as its last argument.
+type Cap { M() int }
+func G(run func(f func() int needs Cap) int needs Cap) int { run() { Cap.M() } } // want S102
+func H(run func(f func() int) int) int { run() { "s" } } // want S108
+func ok(run func(f func() int) int) int { run() { 1 } }

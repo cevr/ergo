@@ -1,7 +1,11 @@
 import bits
 import compiler/check/facts
+import compiler/check/load
+import compiler/check/store
+import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
+import dense
 import option
 import slices
 import strconv
@@ -371,6 +375,62 @@ func domainPatternGen(refs Map[string, RefinedType], key string) option.Option[l
 	option.None
 }
 
+// domainRowFuncKey is the ParamRef key of a function type that is not the Go
+// route's NoopFunc though its lowered type may be func()'s: the lowered
+// type drops the capability row, the defects mark and the entry mark. It
+// holds a space, so it names no type.
+let domainRowFuncKey = "func with a row"
+
+// domainRowFunc reports whether t is a function type with a row, a defects
+// mark or an entry mark, which NoopFunc refuses
+// (internal/stage0/check/types.go).
+func domainRowFunc(s store.Store, t dense.ID[store.TKey]) bool {
+	let ops = store.OperandsOf(s, t)
+	if store.KindOfType(s, t) == store.KEntry {
+		return ops.Len() > 0 && store.KindOfType(s, ops[0]) == store.KSig
+	}
+	store.KindOfType(s, t) == store.KSig && ops.Len() >= 2 && (store.SigDefects(s, t) || !emptyRow(s, ops[ops.Len()-2]) || !emptyRow(s, ops[ops.Len()-1]))
+}
+
+// domainNoopName is the name of the function a drawn func() is.
+let domainNoopName = "nb2laws.noop"
+
+// domainNoopBody is the one function of type func() that returns and does
+// nothing, the body the Go route writes for a NoopFunc
+// (`return struct{}{}, nil`, genExpr, internal/stage0/lower/tests.go).
+func domainNoopBody() mir.Func {
+	let code = []mir.Ins{
+		mir.Ins{Op: mir.OZero, D: 0, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		mir.Ins{Op: mir.ORet, D: -1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+	}
+	mir.NewFunc(domainNoopName, 0, []int{mir.TUnit}, mir.TUnit, []int{}, code, 0)
+}
+
+// domainWithNoop is prog with domainNoopBody appended when one of its
+// inputs, of the types params, holds a func() at any depth and prog has no
+// such function yet; else prog itself. Every other function keeps its
+// index.
+func domainWithNoop(prog mir.Program, params []int) mir.Program {
+	let mut todo = params
+	let mut at = 0
+	for at < todo.Len() {
+		let t = prog.Types.Types[todo[at]]
+		if selflawsNoopFunc(t) {
+			if programFuncIndex(prog, domainNoopName) >= 0 {
+				return prog
+			}
+			return mir.Program{..prog, Funcs: prog.Funcs.Append(domainNoopBody())}
+		}
+		for p in selflawsPartsOf(t) {
+			if !slices.Contains(todo, p) {
+				todo = todo.Append(p)
+			}
+		}
+		at = at + 1
+	}
+	prog
+}
+
 func unsupportedParamCause(tab mir.Table, refs Map[string, RefinedType], ty int, pr ParamRef, depth int) string {
 	if depth <= 0 || ty < 0 || ty >= tab.Types.Len() {
 		return ""
@@ -392,6 +452,12 @@ func unsupportedParamCause(tab mir.Table, refs Map[string, RefinedType], ty int,
 	}
 	let k = t.Kind
 	if k == mir.KFunc {
+		// func() with no rows has one behaviour, to return, so it is drawn
+		// as the one function that does (genVal), as the Go route's genExpr
+		// draws it (internal/stage0/lower/tests.go, LAW-GEN-FUNC).
+		if selflawsNoopFunc(t) && pr.Key != domainRowFuncKey {
+			return ""
+		}
 		return "input: function parameter"
 	}
 	if k == mir.KCap {
@@ -546,7 +612,7 @@ law HandleInputsAreRefusedByName() {
 	let want = "input: cell:sync.Ref is a handle, which has no generator"
 	let mut all = true
 	for ty in []int{h, rec, opt, sl} {
-		let (p, err) = PlanInputs(tab, refs, "h", []int{ty}, []ParamRef{}, uint64(1), 10)
+		let (p, err) = PlanInputs(tab, refs, "h", []int{ty}, []ParamRef{}, uint64(1), 10, -1)
 		all = all && err == want && p.Cases.Len() == 0
 	}
 	all
@@ -765,7 +831,7 @@ func mapPutVal(m interp.V, k interp.V, v interp.V) interp.V {
 	interp.V{..unitV(), Xs: m.Xs.Append(entry)}
 }
 
-func genVal(tab mir.Table, refs Map[string, RefinedType], r mut rng, ty int, pr ParamRef, caseIdx int, size int, depth int) interp.V {
+func genVal(tab mir.Table, refs Map[string, RefinedType], r mut rng, ty int, pr ParamRef, caseIdx int, size int, depth int, noop int) interp.V {
 	if ty < 0 || ty >= tab.Types.Len() {
 		return unitV()
 	}
@@ -816,7 +882,7 @@ func genVal(tab mir.Table, refs Map[string, RefinedType], r mut rng, ty int, pr 
 		}
 		let mut xs = []interp.V{}
 		for _ in 0..n {
-			xs = xs.Append(genVal(tab, refs, r, t.Elem, elemRef, caseIdx, size, depth-1))
+			xs = xs.Append(genVal(tab, refs, r, t.Elem, elemRef, caseIdx, size, depth-1, noop))
 		}
 		return interp.V{..unitV(), Xs: xs}
 	}
@@ -829,8 +895,8 @@ func genVal(tab mir.Table, refs Map[string, RefinedType], r mut rng, ty int, pr 
 		let kRef = refAt(pr, 0)
 		let vRef = refAt(pr, 1)
 		for _ in 0..n {
-			let kv = genVal(tab, refs, r, t.Elem, kRef, caseIdx, size, depth-1)
-			let vv = genVal(tab, refs, r, t.Value, vRef, caseIdx, size, depth-1)
+			let kv = genVal(tab, refs, r, t.Elem, kRef, caseIdx, size, depth-1, noop)
+			let vv = genVal(tab, refs, r, t.Value, vRef, caseIdx, size, depth-1, noop)
 			m = mapPutVal(m, kv, vv)
 		}
 		return m
@@ -838,7 +904,7 @@ func genVal(tab mir.Table, refs Map[string, RefinedType], r mut rng, ty int, pr 
 	if k == mir.KRecord || k == mir.KTuple {
 		let mut fs = []interp.V{}
 		for i, f in t.Fields {
-			fs = fs.Append(genVal(tab, refs, r, f.T, refAt(pr, i), caseIdx, size, depth-1))
+			fs = fs.Append(genVal(tab, refs, r, f.T, refAt(pr, i), caseIdx, size, depth-1, noop))
 		}
 		return interp.V{..unitV(), Xs: fs}
 	}
@@ -847,8 +913,12 @@ func genVal(tab mir.Table, refs Map[string, RefinedType], r mut rng, ty int, pr 
 			return unitV()
 		}
 		let vi = if depth <= 0 { pickSmallestVariant(tab, t.Variants) } else { nextIntn(r, t.Variants.Len()) }
-		let pay = genVal(tab, refs, r, t.Variants[vi], refAt(pr, vi), caseIdx, size, depth-1)
+		let pay = genVal(tab, refs, r, t.Variants[vi], refAt(pr, vi), caseIdx, size, depth-1, noop)
 		return interp.V{..unitV(), N: vi, Xs: []interp.V{pay}}
+	}
+	if k == mir.KFunc {
+		// The one function that returns (LAW-GEN-FUNC), by its index.
+		return interp.IntV(noop)
 	}
 	unitV()
 }
@@ -876,8 +946,9 @@ func paramRefAt(paramRefs []ParamRef, i int) ParamRef {
 // PlanInputs builds an exhaustive finite input list when every parameter type
 // is finite within MaxTypeSize and the Cartesian product is at most MaxCases,
 // or seededCount deterministic seeded tuples otherwise. Returns a non-empty
-// refusal string when a parameter type cannot be generated.
-func PlanInputs(tab mir.Table, refs Map[string, RefinedType], label string, params []int, paramRefs []ParamRef, seed uint64, seededCount int) (InputPlan, string) {
+// refusal string when a parameter type cannot be generated. A drawn func() is
+// the program's function noop (domainWithNoop), -1 when no input holds one.
+func PlanInputs(tab mir.Table, refs Map[string, RefinedType], label string, params []int, paramRefs []ParamRef, seed uint64, seededCount int, noop int) (InputPlan, string) {
 	for i, pt in params {
 		let bad = unsupportedParamCause(tab, refs, pt, paramRefAt(paramRefs, i), 8)
 		if bad != "" {
@@ -927,7 +998,7 @@ func PlanInputs(tab mir.Table, refs Map[string, RefinedType], label string, para
 		let sz = c / 4
 		let mut args = []interp.V{}
 		for i, pt in params {
-			args = args.Append(genVal(tab, refs, &r, pt, paramRefAt(paramRefs, i), c, sz, 3))
+			args = args.Append(genVal(tab, refs, &r, pt, paramRefAt(paramRefs, i), c, sz, 3, noop))
 		}
 		cases = cases.Append(args)
 	}
@@ -1207,7 +1278,7 @@ law APatternRefinedParameterIsDrawnAlongItsAutomatonAndShrunkInsideIt(n int) {
 	let nest = d.lawsPatNext(4)
 	let ty = if nest == 0 { mir.TString } else if nest == 1 { rec } else if nest == 2 { sl } else { opt }
 	let pr = if nest == 0 { leaf } else if nest == 2 { ParamRef{Key: "", Children: []ParamRef{leaf}} } else { ParamRef{Key: "", Children: []ParamRef{emptyParamRef(), leaf}} }
-	let (plan, why) = PlanInputs(tab, refs, "demo.PLaw", []int{ty}, []ParamRef{pr}, uint64(1), 24)
+	let (plan, why) = PlanInputs(tab, refs, "demo.PLaw", []int{ty}, []ParamRef{pr}, uint64(1), 24, -1)
 	if lawsPatternGenOf(ref, pat).lens.Len() == 0 {
 		return why == lawsPatternNoLength
 	}
@@ -1366,9 +1437,9 @@ law FiniteDomainEnumeratesExhaustively() {
 	let u8 = mir.Int(&tab, 1, false)
 	let refs = Map[string, RefinedType]{}
 	let noRefs = []ParamRef{}
-	let (p1, err1) = PlanInputs(tab, refs, "b2", []int{mir.TBool, mir.TBool}, noRefs, uint64(1), 10)
-	let (p2, err2) = PlanInputs(tab, refs, "u8b", []int{u8, mir.TBool}, noRefs, uint64(1), 10)
-	let (p3, err3) = PlanInputs(tab, refs, "u8x2", []int{u8, u8}, noRefs, uint64(1), 16)
+	let (p1, err1) = PlanInputs(tab, refs, "b2", []int{mir.TBool, mir.TBool}, noRefs, uint64(1), 10, -1)
+	let (p2, err2) = PlanInputs(tab, refs, "u8b", []int{u8, mir.TBool}, noRefs, uint64(1), 10, -1)
+	let (p3, err3) = PlanInputs(tab, refs, "u8x2", []int{u8, u8}, noRefs, uint64(1), 16, -1)
 	err1 == "" && p1.Exhaustive && p1.Cases.Len() == 4 && err2 == "" && p2.Exhaustive && p2.Cases.Len() == 512 && err3 == "" && !p3.Exhaustive && p3.Cases.Len() == 16
 }
 
@@ -1415,7 +1486,7 @@ law RefinedDomainDrawsOnlyInsideWhere() {
 
 	// 1. Finite refined int (0..255): exhaustive 256 cases, all in [0, 255].
 	let bytePR = []ParamRef{ParamRef{Key: "term.byteValue", Children: []ParamRef{}}}
-	let (pByte, eByte) = PlanInputs(tab, refs, "term.PaletteIsFixed", []int{mir.TInt}, bytePR, uint64(1), 32)
+	let (pByte, eByte) = PlanInputs(tab, refs, "term.PaletteIsFixed", []int{mir.TInt}, bytePR, uint64(1), 32, -1)
 	if eByte != "" || !pByte.Exhaustive || pByte.Cases.Len() != 256 {
 		return false
 	}
@@ -1427,7 +1498,7 @@ law RefinedDomainDrawsOnlyInsideWhere() {
 
 	// 2. Large refined int (10..1000): seeded draws and shrink stay in [10, 1000].
 	let portPR = []ParamRef{ParamRef{Key: "demo.Port", Children: []ParamRef{}}}
-	let (pPort, ePort) = PlanInputs(tab, refs, "demo.PortLaw", []int{mir.TInt}, portPR, uint64(1), 32)
+	let (pPort, ePort) = PlanInputs(tab, refs, "demo.PortLaw", []int{mir.TInt}, portPR, uint64(1), 32, -1)
 	if ePort != "" || pPort.Exhaustive || pPort.Cases.Len() != 32 {
 		return false
 	}
@@ -1443,7 +1514,7 @@ law RefinedDomainDrawsOnlyInsideWhere() {
 
 	// 3. Record holding a refined field (3..7): exhaustive 5 cases in [3, 7].
 	let recPR = []ParamRef{ParamRef{Key: "", Children: []ParamRef{ParamRef{Key: "demo.Small", Children: []ParamRef{}}}}}
-	let (pRec, eRec) = PlanInputs(tab, refs, "demo.RecLaw", []int{recTy}, recPR, uint64(1), 32)
+	let (pRec, eRec) = PlanInputs(tab, refs, "demo.RecLaw", []int{recTy}, recPR, uint64(1), 32, -1)
 	if eRec != "" || !pRec.Exhaustive || pRec.Cases.Len() != 5 {
 		return false
 	}
@@ -1455,7 +1526,7 @@ law RefinedDomainDrawsOnlyInsideWhere() {
 
 	// 4. Length-refined string (2..4): draws and shrink keep 2 <= len <= 4.
 	let tagPR = []ParamRef{ParamRef{Key: "demo.Tag", Children: []ParamRef{}}}
-	let (pTag, eTag) = PlanInputs(tab, refs, "demo.TagLaw", []int{mir.TString}, tagPR, uint64(1), 16)
+	let (pTag, eTag) = PlanInputs(tab, refs, "demo.TagLaw", []int{mir.TString}, tagPR, uint64(1), 16, -1)
 	if eTag != "" || pTag.Cases.Len() != 16 {
 		return false
 	}
@@ -1472,7 +1543,7 @@ law RefinedDomainDrawsOnlyInsideWhere() {
 	// 5. Pattern-refined string whose pattern the checker did not compile:
 	// refused by name rather than drawn from its spans alone.
 	let patPR = []ParamRef{ParamRef{Key: "demo.Short", Children: []ParamRef{}}}
-	let (_, ePat) = PlanInputs(tab, refs, "flag.PatLaw", []int{mir.TString}, patPR, uint64(1), 8)
+	let (_, ePat) = PlanInputs(tab, refs, "flag.PatLaw", []int{mir.TString}, patPR, uint64(1), 8, -1)
 	ePat == domainPatternUncompiled
 }
 
@@ -1489,7 +1560,7 @@ law FixedArrayDomainKeepsExactLength() {
 	let arrInt3 = mir.Intern(&tab, mir.Type{..iSlice, Name: "[3]int", Key: "[3]int"})
 	let refs = Map[string, RefinedType]{}
 	let noRefs = []ParamRef{}
-	let (pB, eB) = PlanInputs(tab, refs, "arrBool2", []int{arrBool2}, noRefs, uint64(1), 16)
+	let (pB, eB) = PlanInputs(tab, refs, "arrBool2", []int{arrBool2}, noRefs, uint64(1), 16, -1)
 	if eB != "" || !pB.Exhaustive || pB.Cases.Len() != 4 {
 		return false
 	}
@@ -1498,7 +1569,7 @@ law FixedArrayDomainKeepsExactLength() {
 			return false
 		}
 	}
-	let (pI, eI) = PlanInputs(tab, refs, "arrInt3", []int{arrInt3}, noRefs, uint64(1), 12)
+	let (pI, eI) = PlanInputs(tab, refs, "arrInt3", []int{arrInt3}, noRefs, uint64(1), 12, -1)
 	if eI != "" || pI.Exhaustive || pI.Cases.Len() != 12 {
 		return false
 	}
@@ -1518,7 +1589,7 @@ law FixedArrayDomainKeepsExactLength() {
 law DrawnStringsReachPastAHundredBytes(seed uint64) {
 	let tab = mir.NewTable()
 	let refs = Map[string, RefinedType]{}
-	let (plan, err) = PlanInputs(tab, refs, "demo.LongStr", []int{mir.TString}, []ParamRef{}, seed, 0)
+	let (plan, err) = PlanInputs(tab, refs, "demo.LongStr", []int{mir.TString}, []ParamRef{}, seed, 0, -1)
 	if err != "" || plan.Exhaustive || plan.Cases.Len() != DefaultSeededCases {
 		return false
 	}
@@ -1537,4 +1608,95 @@ law DrawnStringsReachPastAHundredBytes(seed uint64) {
 		}
 	}
 	sawEmpty && sawLong
+}
+
+// domainNestedFuncSource is a package whose laws take a func() in a slice,
+// a Map value, a record in a slice and a union's variant, and call each
+// one drawn; Short is false on a slice of three; the laws after it take a
+// function type the Go route has no generator for.
+let domainNestedFuncSource = "type Q {\n\tAsk() bool,\n}\n\ntype E {}\n\ntype W { f func() }\n\ntype Hook = Off{} | On{f func()}\n\n" +
+	"law InSlice(fs []func()) {\n\tfor f in fs {\n\t\tf()\n\t}\n\ttrue\n}\n\n" +
+	"law InMap(m Map[string, func()]) {\n\tfor _, f in m {\n\t\tf()\n\t}\n\ttrue\n}\n\n" +
+	"law InRecord(ws []W) {\n\tfor w in ws {\n\t\tw.f()\n\t}\n\ttrue\n}\n\n" +
+	"law InUnion(h Hook) {\n\tmatch h {\n\tcase On as o:\n\t\to.f()\n\tcase Off:\n\t}\n\ttrue\n}\n\n" +
+	"law Short(fs []func()) { fs.Len() < 3 }\n\n" +
+	"law TakesInt(fs []func(n int)) { fs.Len() >= 0 }\n\n" +
+	"law GivesInt(fs []func() int) { fs.Len() >= 0 }\n\n" +
+	"law Fails(fs []func() fails E) { fs.Len() >= 0 }\n\n" +
+	"law Needs(fs []func() needs Q) { fs.Len() >= 0 }\n\n" +
+	"law Defects(fs []func() defects) { fs.Len() >= 0 }\n"
+
+// domainNativeHolds reports whether the native image's entry over jp's
+// cases (WrapForNative) is valid SSA and answers 0, every case held.
+func domainNativeHolds(jp judgedProgram) bool {
+	let (wrapped, err) = WrapForNative(jp.prog, jp.prog.Entry, jp.plan.Cases)
+	if err != "" {
+		return false
+	}
+	let ssa = mir.ProgramToSSA(wrapped)
+	if mir.Verify(ssa, ssa.Entry).Len() > 0 {
+		return false
+	}
+	let mut m = interp.New(ssa, DefaultStepBudget)
+	let r = interp.Call(&m, ssa.Entry, []interp.V{interp.IntV(1)})
+	r.Kind == interp.RValue && r.V.N == 0
+}
+
+// AFunctionInsideAContainerIsDrawn: a law input that holds a func() with no
+// rows in a slice, a Map value, a record or a union's variant is drawn with
+// the one function that returns, as the Go route draws it (NoopFunc,
+// internal/stage0/check/types.go), on the interpreter and in the native
+// image's entry; the draw is no empty container (Short fails). A slice of
+// any other function type is refused by name on both tiers.
+//
+// Kills mutants 'laws-draw-nested-function-refused' (func() refused as every
+// function is), 'laws-draw-nested-function-is-function-zero' (the drawn
+// value names the program's first function),
+// 'laws-draw-nested-function-index-not-passed' (planLaw gives PlanInputs no
+// index), 'laws-draw-nested-function-with-a-row' (a func() with a
+// capability row or a defects mark drawn as func()) and
+// 'laws-draw-nested-function-native-index' (the native entry holds another
+// function).
+law AFunctionInsideAContainerIsDrawn() {
+	let loaded0 = match demoModule(domainNestedFuncSource) {
+	case option.Some as got:
+		got.Value
+	case option.None:
+		return false
+	}
+	let (cands, refs0, _) = collectCandidates(loaded0)
+	let mut loaded = loaded0
+	let mut refs = refs0
+	let mut pb = fromcheck.NewPb(loaded.Program, false)
+	fromcheck.SetRows(&pb, loaded.Rows)
+	let mut trimmed = load.EmptyProgram()
+	let mut lastPkg = ""
+	let opts = Options{..DefaultOptions(""), RunNative: false}
+	let mut held = 0
+	let mut refused = 0
+	for c in cands {
+		let (r, jp) = judgeCached(&loaded, &pb, &trimmed, &lastPkg, &refs, c, opts, false)
+		if strings.HasPrefix(c.name, "In") {
+			let native = match jp {
+			case option.Some as p:
+				domainNativeHolds(p.Value)
+			case option.None:
+				false
+			}
+			if r.InterpStatus != VHolds || !native {
+				return false
+			}
+			held = held + 1
+		} else if c.name == "Short" {
+			if r.InterpStatus != VDisagree {
+				return false
+			}
+		} else {
+			if r.InterpStatus != VRefused || r.InterpWhy != "input: function parameter" || r.NativeWhy != r.InterpWhy {
+				return false
+			}
+			refused = refused + 1
+		}
+	}
+	held == 4 && refused == 5
 }

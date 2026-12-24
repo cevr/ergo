@@ -434,6 +434,48 @@ func AggregateReport(evals []MutantEvaluation, strict bool) ReportSummary {
 	}
 }
 
+// WithGapRows is evals with one evaluation that ran nothing for each gap
+// row the plan left out, so the report counts it a gap and names it. A gap
+// never fails the run.
+func WithGapRows(evals []MutantEvaluation, plan ExecutionPlan) []MutantEvaluation {
+	let mut out = evals
+	for g in plan.Gaps {
+		out = out.Append(MutantEvaluation{
+			Name:          g.Name,
+			Origin:        "hand",
+			File:          g.File,
+			Decl:          g.Decl,
+			Op:            "hand",
+			Rule:          g.Rule,
+			Gap:           g.Gap,
+			NamedKillers:  g.Killers,
+			Cached:        false,
+			InvalidReason: "",
+			SkippedReason: "",
+			Attempts:      []AttemptOutcome{},
+		})
+	}
+	out
+}
+
+// GapRowsAreCountedInTheSummary: each ledger row the plan leaves out for its
+// gap text is counted in the summary's gap count and printed with its name
+// and text, and it does not fail the run.
+law GapRowsAreCountedInTheSummary(picks []uint8, strict bool) {
+	let sum = AggregateReport(WithGapRows([]MutantEvaluation{}, planOfPicks(picks)), strict)
+	let text = FormatReportText(sum)
+	let mut want = 0
+	for i, p in picks {
+		if p >= 128 {
+			want = want + 1
+			if !strings.Contains(text, "  GAP r\(p % 4): why \(i)\n") {
+				return false
+			}
+		}
+	}
+	sum.OK && strings.HasSuffix(text, "summary: 0 killed, 0 survived, 0 invalid, 0 unjudged, \(want) gap, 0 skipped\n")
+}
+
 func anyOverlap(a []string, b []string) bool {
 	for x in a {
 		for y in b {
@@ -608,6 +650,11 @@ func FormatReportText(r ReportSummary) string {
 	}
 	if r.Gap > 0 {
 		b.WriteString("known gaps: \(r.Gap)\n")
+		for row in r.Rows {
+			if row.Status == StatusGap {
+				b.WriteString("  GAP \(row.Name): \(row.Note)\n")
+			}
+		}
 	}
 	if r.UniqueKillers.Len() > 0 {
 		b.WriteString("killed only by:\n")
