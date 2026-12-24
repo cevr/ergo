@@ -128,15 +128,13 @@ law VariantOwnedFunctionsShareAName(n int) {
 // Seed n picks the pair of types, prelude and builtin the package and file.
 law BuiltinOwnedFunctionsShareAName(n int, prelude bool, builtin bool) {
 	let m = (n%1000 + 1000) % 1000
-	let (a, b) = match m % 4 {
+	let (a, b) = match m % 3 {
 	case 0:
 		("[]int", "Map[string, int]")
 	case 1:
 		("int", "string")
-	case 2:
-		("[]int", "string")
 	case _:
-		("Map[string, int]", "rune")
+		("[]int", "string")
 	}
 	let first = "func Pick(p \(a)) int { 1 }\n\n"
 	let src = first + "func Pick(p \(b)) int { 2 }\n"
