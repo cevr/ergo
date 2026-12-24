@@ -1,0 +1,107 @@
+// Package waitstopped holds what Task.Wait gives of a task a stop ended:
+// the stop is raised in the waiter, which ends Stopped (runtime/v1 task.go,
+// Wait), in its body and in its exit action, on the native route as on the
+// Go route.
+
+import scope
+import sync
+import task
+import testing
+import time
+
+// plan is one drawn run, in ns: the waited task's body sleeps body and its
+// exit action linger, and an alarm stops it at stop.
+type plan { body int64, linger int64, stop int64 }
+
+// cut is whether the stop reaches the waited task before it ended.
+func cut(p plan) bool { p.stop < p.body+p.linger }
+
+// ends is when the waited task has ended: a stop cuts its sleep and not its
+// exit action.
+func ends(p plan) int64 { (if p.stop < p.body { p.stop } else { p.body }) + p.linger }
+
+// drawn is a plan whose stop meets no other instant of it: the sleeps are
+// even and the stop is odd.
+func drawn(b uint8, l uint8, s uint8) plan {
+	plan{body: 2 + 2*int64(b%8), linger: 2 + 2*int64(l%8), stop: 1 + 2*int64(s%20)}
+}
+
+// joined Waits the task of p.
+func joined(p plan) int needs time.Scheduler {
+	let t = task.Go(func() int needs time.Scheduler {
+		scope.OnExit() { time.Scheduler.Sleep(duration(p.linger)) }
+		time.Scheduler.Sleep(duration(p.body))
+		7
+	})
+	let alarm = task.StopAfter(t, duration(p.stop))
+	let v = t.Wait()
+	let _ = alarm.Cancel()
+	v
+}
+
+// ended is how waiter ended, when, and what marks holds: the body gets the
+// Ref it marks with what its Wait gave.
+func ended(stopAt int64, waiter own func(marks sync.Ref[int]) int needs time.Scheduler defects) string {
+	let clock = testing.NewVirtualClock(0)
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let start = time.Clock.Now()
+		let marks = sync.NewRef[int](0)
+		let t = task.Go(func() int needs time.Scheduler defects {
+			scope.OnExit() { marks.Update(func(n int) int { n + 100 }) }
+			waiter(marks)
+		})
+		let alarm = task.StopAfter(t, duration(stopAt))
+		let end = match task.ExitOf(t) {
+		case task.Done[int] as d:
+			"done \(d.Value)"
+		case task.Failed:
+			"failed"
+		case task.Defected as d:
+			"defected \(d.Defect.DefectCount())"
+		case task.Stopped:
+			"stopped"
+		}
+		let _ = alarm.Cancel()
+		"\(end) at \(int64(time.Clock.Now().Sub(start))) marks \(marks.Get())"
+	}
+}
+
+// AWaitInABodyRaisesTheStop: a body that Waits a task a stop ended is
+// Stopped when that task has ended, its own exit action runs and nothing
+// after the Wait does; a task the stop came too late for gives its value.
+//
+// Kills 'fromcheck-wait-of-a-stopped-task-dies' (the waiter is Defected).
+law AWaitInABodyRaisesTheStop(b uint8, l uint8, s uint8) {
+	let p = drawn(b, l, s)
+	let got = ended(0, func(marks sync.Ref[int]) int needs time.Scheduler defects {
+		let v = joined(p)
+		marks.Update(func(n int) int { n + v })
+		v
+	})
+	assert got == (if p.cut() { "stopped at \(p.ends()) marks 100" } else { "done 7 at \(p.ends()) marks 107" })
+	true
+}
+
+// AWaitInAnExitActionRaisesTheStop: the same Wait in an exit action ends
+// the waiter Stopped after its body gave a value, also when the waiter was
+// itself stopped while the action ran (held), and leaves the body's defect
+// the end, the only one it counts; the action registered before it runs.
+//
+// Kills 'interp-stop-raised-in-an-exit-action-is-a-defect' (the waiter is
+// Defected by the stop's text).
+law AWaitInAnExitActionRaisesTheStop(b uint8, l uint8, s uint8, dies bool, held bool) {
+	let p = drawn(b, l, s)
+	let got = ended(if held { 1 } else { 0 }, func(marks sync.Ref[int]) int needs time.Scheduler defects {
+		scope.OnExit() {
+			let v = joined(p)
+			marks.Update(func(n int) int { n + v })
+		}
+		if dies {
+			die "body"
+		}
+		1
+	})
+	let end = if dies { "defected 1" } else if held || p.cut() { "stopped" } else { "done 1" }
+	assert got == "\(end) at \(p.ends()) marks \(if p.cut() { 100 } else { 107 })"
+	true
+}
