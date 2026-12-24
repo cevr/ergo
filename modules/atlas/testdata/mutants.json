@@ -10141,8 +10141,8 @@
       "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
       "file": "modules/atlas/guard/shell_line.ergo",
       "decl": "shellLineCloseBlock",
-      "from": "if kind == \"(\" || b.Piped",
-      "to": "if b.Piped",
+      "from": "if kind == \"(\" || endOp",
+      "to": "if endOp",
       "rule": "What ( ) sets does not hold after its closing parenthesis.",
       "killers": [
         "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
@@ -10177,9 +10177,9 @@
       "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
       "file": "modules/atlas/guard/shell_line.ergo",
       "decl": "shellLineCloseBlock",
-      "from": "b.Piped || endOp == \"|\"",
-      "to": "endOp == \"|\"",
-      "rule": "The last part of a pipeline keeps what it sets.",
+      "from": "} else if b.Piped {",
+      "to": "} else if false {",
+      "rule": "What a group that is the last part of a pipeline sets may not hold after it.",
       "killers": [
         "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
       ]
@@ -10201,8 +10201,8 @@
       "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
       "file": "modules/atlas/guard/shell_line.ergo",
       "decl": "shellLinePlace",
-      "from": " || track.Facts.shellLineOpenedAt(at))",
-      "to": ")",
+      "from": " && !track.Facts.shellLineOpenedAt(at) {",
+      "to": " {",
       "rule": "The first command of a group in a pipeline sets what the next one in the group sees.",
       "killers": [
         "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
@@ -10518,6 +10518,78 @@
       "rule": "Past the bound on ways, what differs is unknown.",
       "killers": [
         "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-pipeline-last-group-forgotten",
+      "origin": "ATLAS-GUARD-TAKES-A-CD-OR-AN-ASSIGNMENT-IN-A-PIPELINES-LAST-PART-AS-MAYBE-DONE-WHERE-IT-ADMITS-THE-RM-AFTER-IT",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineCloseBlock",
+      "from": "ways = shellLineEither(b.Open, ways)",
+      "to": "ways = b.Open",
+      "rule": "What a group that is the last part of a pipeline sets may hold after it.",
+      "killers": [
+        "modules/atlas/guard:law:APipelinesLastPartMayHaveRunInTheShellItself"
+      ]
+    },
+    {
+      "name": "atlas-guard-pipeline-last-command-forgotten",
+      "origin": "ATLAS-GUARD-TAKES-A-CD-OR-AN-ASSIGNMENT-IN-A-PIPELINES-LAST-PART-AS-MAYBE-DONE-WHERE-IT-ADMITS-THE-RM-AFTER-IT",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlace",
+      "from": "let own = whole.Op != \"|\" && whole.Op != \"&\"",
+      "to": "let own = whole.Op != \"|\" && whole.Op != \"&\" && (!fromPipe || track.Facts.shellLineOpenedAt(at))",
+      "rule": "What a command that is the last part of a pipeline sets may hold after it.",
+      "killers": [
+        "modules/atlas/guard:law:APipelinesLastPartMayHaveRunInTheShellItself"
+      ]
+    },
+    {
+      "name": "atlas-guard-pipeline-last-command-certain",
+      "origin": "ATLAS-GUARD-TAKES-A-CD-OR-AN-ASSIGNMENT-IN-A-PIPELINES-LAST-PART-AS-MAYBE-DONE-WHERE-IT-ADMITS-THE-RM-AFTER-IT",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlace",
+      "from": "{ []shellLineWay{way} } else { []shellLineWay{} }",
+      "to": "{ []shellLineWay{} } else { []shellLineWay{} }",
+      "rule": "What a command that is the last part of a pipeline sets may not hold after it.",
+      "killers": [
+        "modules/atlas/guard:law:APipelinesLastPartMayHaveRunInTheShellItself"
+      ]
+    },
+    {
+      "name": "atlas-guard-pipeline-earlier-command-holds",
+      "origin": "ATLAS-GUARD-TAKES-A-CD-OR-AN-ASSIGNMENT-IN-A-PIPELINES-LAST-PART-AS-MAYBE-DONE-WHERE-IT-ADMITS-THE-RM-AFTER-IT",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlace",
+      "from": "let own = whole.Op != \"|\" && whole.Op != \"&\"",
+      "to": "let own = whole.Op != \"&\"",
+      "rule": "What a command before the last part of a pipeline sets does not hold after it.",
+      "killers": [
+        "modules/atlas/guard:law:APipelinesLastPartMayHaveRunInTheShellItself"
+      ]
+    },
+    {
+      "name": "atlas-guard-pipeline-newline-after-the-bar",
+      "origin": "ATLAS-GUARD-TAKES-A-CD-OR-AN-ASSIGNMENT-IN-A-PIPELINES-LAST-PART-AS-MAYBE-DONE-WHERE-IT-ADMITS-THE-RM-AFTER-IT",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineInPipe",
+      "from": "ops[n-1] == \"\\n\"",
+      "to": "ops[n-1] == \"\\r\"",
+      "rule": "A newline after the | does not end the pipeline.",
+      "killers": [
+        "modules/atlas/guard:law:APipelinesLastPartMayHaveRunInTheShellItself"
+      ]
+    },
+    {
+      "name": "atlas-guard-pipeline-bar-with-an-ampersand",
+      "origin": "ATLAS-GUARD-TAKES-A-CD-OR-AN-ASSIGNMENT-IN-A-PIPELINES-LAST-PART-AS-MAYBE-DONE-WHERE-IT-ADMITS-THE-RM-AFTER-IT",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineInPipe",
+      "from": "n > 1 && ops[n-1] == \"&\"",
+      "to": "n > 9 && ops[n-1] == \"&\"",
+      "rule": "|& is a pipe.",
+      "killers": [
+        "modules/atlas/guard:law:APipelinesLastPartMayHaveRunInTheShellItself"
       ]
     }
   ]
