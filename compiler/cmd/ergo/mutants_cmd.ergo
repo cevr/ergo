@@ -1085,11 +1085,8 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		io.Stdout.Print(WorkspaceSubHelp("mutants", "mutants [PATH...] [--list] [--derived] [--strict] [--json] [-k PATTERN] [--skip PATTERN] [--check-touched REV] [--memory SIZE] [--deadline DURATION]", "Verify mutant ledgers and derived mutations against tests and laws."))
 		return 0
 	}
-	let effTargets = mutantLedgerTargets(workDir, if opts.Paths.Len() == 0 {
-		[]string{driver.ResolveTargetDefault(workDir)}
-	} else {
-		opts.Paths
-	})
+	let targets = if opts.Paths.Len() == 0 { []string{driver.ResolveTargetDefault(workDir)} } else { opts.Paths }
+	let effTargets = mutantLedgerTargets(workDir, targets)
 	let store = driver.Discover(workDir, effTargets) catch {
 	case driver.DiscoverError as de:
 		emitMutantsError(opts.Json, de.Path+": "+de.Reason)
@@ -1123,7 +1120,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 	}
 
 	let stdDir = stdroot.Find(opts.StdDir, envListToMap(environ), exe, store.Root, workDir)
-	let (pkgInputs, loadedPkgs, oblSpecs) = prepareMutantInputs(store, obStore, workDir, stdDir, opts.Derived && opts.CheckTouched == "") catch {
+	let (pkgInputs, loadedPkgs, oblSpecs) = prepareMutantInputs(store, obStore, workDir, stdDir, targets, opts.Derived && opts.CheckTouched == "") catch {
 	case mutantsFail as mf:
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
@@ -1600,11 +1597,161 @@ func mutantFindEnclosingLedger(dir string) string needs fs.Files {
 	""
 }
 
+// mutantsTargetFolder is the folder a target names, and whether it names
+// every folder below it too (DIR/...). A target file names its folder.
+func mutantsTargetFolder(workDir string, target string) (string, bool) {
+	if target == "..." {
+		return (filepath.Clean(workDir), true)
+	}
+	if strings.HasSuffix(target, "/...") {
+		return (filepath.Clean(filepath.AbsFrom(workDir, strings.TrimSuffix(target, "..."))), true)
+	}
+	let abs = filepath.Clean(filepath.AbsFrom(workDir, target))
+	(if strings.HasSuffix(abs, ".ergo") { filepath.Dir(abs) } else { abs }, false)
+}
+
+// mutantsTargetsHold is whether one of targets names the folder dir.
+func mutantsTargetsHold(workDir string, targets []string, dir string) bool {
+	for t in targets {
+		let (base, below) = mutantsTargetFolder(workDir, t)
+		if dir == base || below && strings.HasPrefix(dir, strings.TrimSuffix(base, "/")+"/") {
+			return true
+		}
+	}
+	false
+}
+
+// mutantsLedgerShare is the rows of one ledger that the package at Owner
+// judges, or, where Owner is empty, the rows no package of the run can.
+type mutantsLedgerShare {
+	LedgerPath string,
+	Owner      string,
+	Ledger     mutants.LedgerData,
+}
+
+// mutantsLedgerRows is ledger with rows in place of its own.
+func mutantsLedgerRows(ledger mutants.LedgerData, rows []mutants.MutantRow) mutants.LedgerData {
+	mutants.LedgerData{About: ledger.About, Env: ledger.Env, Commands: ledger.Commands, Rows: rows}
+}
+
+// mutantsParseLedgerFile parses text, the ledger at ledgerPath, failing
+// exit 2 with the file's name.
+func mutantsParseLedgerFile(ledgerPath string, text string) mutants.LedgerData fails mutantsFail {
+	mutants.ParseLedger(text) catch {
+	case mutants.MalformedJSON as mj:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": " + mj.Reason}
+	case mutants.UnknownField as uf:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": unknown field " + uf.Field}
+	case mutants.WrongFieldType as wt:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": wrong type for " + wt.Path + ": want " + wt.Want}
+	case mutants.DuplicateRow as dr:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": duplicate row " + dr.Name}
+	case mutants.InvalidField as iv:
+		return mutantsFail{Code: 2, Message: ledgerPath + ": " + iv.Field + ": " + iv.Reason}
+	}
+}
+
+// mutantsReadLedger is the ledger at path, or nothing where no file is.
+func mutantsReadLedger(path string) option.Option[mutants.LedgerData] fails mutantsFail needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		return option.None
+	case fs.Denied:
+		return mutantsFail{Code: 2, Message: path + ": permission denied"}
+	case fs.Failed as ff:
+		return mutantsFail{Code: 2, Message: path + ": " + ff.Reason}
+	}
+	if text == "" {
+		return option.None
+	}
+	option.Some[mutants.LedgerData]{Value: try mutantsParseLedgerFile(path, text)}
+}
+
+// mutantsLedgerShares deals the rows of the ledger at ledgerPath to the
+// packages of the run, each row once: to the nearest of runDirs at or above
+// the row's file, which is found below the workspace root, the ledger's
+// module or the ledger's folder. The last share has no Owner and holds the
+// rows left over.
+func mutantsLedgerShares(root string, ledgerPath string, ledger mutants.LedgerData, runDirs Map[string, bool]) []mutantsLedgerShare needs fs.Files {
+	let ledgerDir = filepath.Dir(filepath.Dir(ledgerPath))
+	let mut bases = if root != "" { []string{filepath.Clean(root)} } else { []string{} }
+	match driver.FindModuleDir(ledgerDir) {
+	case option.Some{Value: m}:
+		bases = bases.Append(m)
+	case option.None:
+	}
+	bases = bases.Append(ledgerDir)
+	let mut owners = []string{}
+	let mut rowsOf = Map[string, []mutants.MutantRow]{}
+	let mut left = []mutants.MutantRow{}
+	for r in ledger.Rows {
+		let mut file = filepath.Join([]string{bases[0], r.File})
+		for b in bases {
+			let candidate = filepath.Join([]string{b, r.File})
+			if mutantRegularFile(candidate) {
+				file = candidate
+				break
+			}
+		}
+		let mut owner = filepath.Dir(file)
+		for runDirs.Get(owner) == option.None && filepath.Dir(owner) != owner {
+			owner = filepath.Dir(owner)
+		}
+		if runDirs.Get(owner) == option.None {
+			left = left.Append(r)
+			continue
+		}
+		match rowsOf.Get(owner) {
+		case option.Some{Value: rows}:
+			rowsOf = rowsOf.Put(owner, rows.Append(r))
+		case option.None:
+			owners = owners.Append(owner)
+			rowsOf = rowsOf.Put(owner, []mutants.MutantRow{r})
+		}
+	}
+	let mut out = []mutantsLedgerShare{}
+	for o in owners {
+		match rowsOf.Get(o) {
+		case option.Some{Value: rows}:
+			out = out.Append(mutantsLedgerShare{LedgerPath: ledgerPath, Owner: o, Ledger: mutantsLedgerRows(ledger, rows)})
+		case option.None:
+		}
+	}
+	out.Append(mutantsLedgerShare{LedgerPath: ledgerPath, Owner: "", Ledger: mutantsLedgerRows(ledger, left)})
+}
+
+// mutantsFolderLedgers is the ledgers targets give the run whose folder is
+// no package of it: the ledger of a target folder, and of each folder of the
+// same module below a DIR/... target. A package's own ledger is its run's.
+func mutantsFolderLedgers(workDir string, targets []string, runDirs Map[string, bool]) []string needs fs.Files {
+	let mut out = []string{}
+	for t in targets {
+		let (base, below) = mutantsTargetFolder(workDir, t)
+		let module = driver.FindModuleDir(base)
+		for d in if below { driver.Folders(base) } else { []string{base} } {
+			let path = filepath.Join([]string{d, "testdata", "mutants.json"})
+			if runDirs.Get(d) == option.None && mutantRegularFile(path) && driver.FindModuleDir(d) == module && !slices.Contains(out, path) {
+				out = out.Append(path)
+			}
+		}
+	}
+	out
+}
+
+// prepareMutantInputs is the packages of the run, each with the ledger rows
+// it judges. Every row of a ledger the targets give is in exactly one entry:
+// a package holds the rows of its own ledger, and the rows a folder's ledger
+// has for it are a further entry of that package; the rows of such a ledger
+// that no package of the run holds are an entry with no file, which names
+// them. A package that has no ledger of its own, in a run its enclosing
+// ledger is not given to, holds that ledger's rows for it. A package only a
+// folder's ledger brought in judges that ledger's rows alone.
 func prepareMutantInputs(
 	store driver.PkgStore,
 	obStore testexec.ObligationStore,
 	workDir string,
 	stdDir string,
+	targets []string,
 	includeDerived bool,
 ) ([]mutants.PackageInput, []loadedMutantPackage, []mutants.ObligationSpec) fails mutantsFail needs fs.Files {
 	let shared = try loadSharedMutantCommands(workDir, store.Root)
@@ -1612,6 +1759,19 @@ func prepareMutantInputs(
 	let mut loadedPkgs = []loadedMutantPackage{}
 	let mut oblSpecs = []mutants.ObligationSpec{}
 	let emptyLedger = mutants.LedgerData{About: "", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: []mutants.MutantRow{}}
+	let mut runDirs = Map[string, bool]{}
+	for pidx in 0..int(store.PkgCount) {
+		runDirs = runDirs.Put(filepath.Clean(driver.PackageDir(store, uint32(pidx))), true)
+	}
+	let folderLedgers = mutantsFolderLedgers(workDir, targets, runDirs)
+	let mut shares = []mutantsLedgerShare{}
+	for path in folderLedgers {
+		match try mutantsReadLedger(path) {
+		case option.Some{Value: l}:
+			shares = shares.Concat(mutantsLedgerShares(store.Root, path, try mergeSharedOrFail(path, l, shared), runDirs))
+		case option.None:
+		}
+	}
 	let inputsOf = if includeDerived {
 		mutantCheckInputs(store, workDir, stdDir, 1)
 	} else {
@@ -1655,132 +1815,206 @@ func prepareMutantInputs(
 			})
 		}
 
-		let ownLedgerPath = filepath.Join([]string{pkgDir, "testdata", "mutants.json"})
-		let ledgerPath = mutantFindEnclosingLedger(pkgDir)
+		let cleanPkg = filepath.Clean(pkgDir)
+		let ledgerPath = if mutantsTargetsHold(workDir, targets, cleanPkg) { mutantFindEnclosingLedger(pkgDir) } else { "" }
+		let ledgerDir = filepath.Dir(filepath.Dir(ledgerPath))
 		let mut hasLedger = false
 		let mut ledger = emptyLedger
 		if ledgerPath != "" {
-			let lTxt = fs.Files.ReadFile(ledgerPath) catch {
-			case fs.NotFound:
-				""
-			case fs.Denied:
-				return mutantsFail{Code: 2, Message: ledgerPath + ": permission denied"}
-			case fs.Failed as ff:
-				return mutantsFail{Code: 2, Message: ledgerPath + ": " + ff.Reason}
-			}
-			if lTxt != "" {
-				ledger = mutants.ParseLedger(lTxt) catch {
-				case mutants.MalformedJSON as mj:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": " + mj.Reason}
-				case mutants.UnknownField as uf:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": unknown field " + uf.Field}
-				case mutants.WrongFieldType as wt:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": wrong type for " + wt.Path + ": want " + wt.Want}
-				case mutants.DuplicateRow as dr:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": duplicate row " + dr.Name}
-				case mutants.InvalidField as iv:
-					return mutantsFail{Code: 2, Message: ledgerPath + ": " + iv.Field + ": " + iv.Reason}
-				}
-				ledger = try mergeSharedOrFail(ledgerPath, ledger, shared)
+			match try mutantsReadLedger(ledgerPath) {
+			case option.Some{Value: read}:
 				hasLedger = true
-				if filepath.Clean(ledgerPath) != filepath.Clean(ownLedgerPath) {
-					let cleanPkg = filepath.Clean(pkgDir)
-					let mut candidates = []string{}
-					if store.Root != "" {
-						candidates = candidates.Append(filepath.Clean(store.Root))
+				ledger = read
+				ledger = try mergeSharedOrFail(ledgerPath, ledger, shared)
+			case option.None:
+			}
+		}
+		if ledgerDir != cleanPkg && ledger.Rows.Len() > 0 {
+			let judgedThere = slices.Contains(folderLedgers, ledgerPath) || runDirs.Get(ledgerDir) != option.None && mutantsTargetsHold(workDir, targets, ledgerDir)
+			let mut rows = []mutants.MutantRow{}
+			if !judgedThere {
+				for sh in mutantsLedgerShares(store.Root, ledgerPath, ledger, runDirs) {
+					if sh.Owner == cleanPkg {
+						rows = sh.Ledger.Rows
 					}
-					let mut m = cleanPkg
-					for true {
-						if mutantRegularFile(filepath.Join([]string{m, "ergo.mod"})) {
-							let mut haveMod = false
-							for c in candidates {
-								if c == m {
-									haveMod = true
-								}
-							}
-							if !haveMod {
-								candidates = candidates.Append(m)
-							}
-							break
-						}
-						let parent = filepath.Dir(m)
-						if parent == m {
-							break
-						}
-						m = parent
-					}
-					let ledgerRoot = filepath.Dir(filepath.Dir(ledgerPath))
-					let mut haveLedgerRoot = false
-					for c in candidates {
-						if c == ledgerRoot {
-							haveLedgerRoot = true
-						}
-					}
-					if !haveLedgerRoot {
-						candidates = candidates.Append(ledgerRoot)
-					}
-					let fallbackRoot = if candidates.Len() > 0 { candidates[0] } else { ledgerRoot }
-					let prefixBase = if strings.HasSuffix(cleanPkg, "/") { cleanPkg } else { cleanPkg + "/" }
-					let mut rows = []mutants.MutantRow{}
-					for r in ledger.Rows {
-						let mut absFile = filepath.Join([]string{fallbackRoot, r.File})
-						for c in candidates {
-							let candidate = filepath.Join([]string{c, r.File})
-							if mutantRegularFile(candidate) {
-								absFile = candidate
-								break
-							}
-						}
-						let cleanAbs = filepath.Clean(absFile)
-						if cleanAbs == cleanPkg || strings.HasPrefix(cleanAbs, prefixBase) {
-							rows = rows.Append(r)
-						}
-					}
-					ledger = mutants.LedgerData{About: ledger.About, Env: ledger.Env, Commands: ledger.Commands, Rows: rows}
 				}
+			}
+			ledger = mutantsLedgerRows(ledger, rows)
+		}
+		let mut held = []mutantsLedgerShare{mutantsLedgerShare{LedgerPath: ledgerPath, Owner: cleanPkg, Ledger: ledger}}
+		for sh in shares {
+			if sh.Owner == cleanPkg {
+				held = held.Append(sh)
 			}
 		}
 
-		let derived = if includeDerived && pidx < inputsOf.Len() && srcFiles.Len() > 0 {
-			mutants.DeriveFiles(srcFiles, inputsOf[pidx])
-		} else {
-			[]mutants.DerivedMutant{}
-		}
-		let (ergoRows, _) = splitMutantRows(ledger.Rows)
-		let scheduledLedger = mutants.LedgerData{About: ledger.About, Env: ledger.Env, Commands: ledger.Commands, Rows: ergoRows}
-		let mut rowPaths = filePaths
-		if filepath.Clean(ledgerPath) == filepath.Clean(ownLedgerPath) {
-			let base = if store.Root != "" { store.Root } else { workDir }
-			for sf in mutantsRowSources(base, pkgDir, fileRels, ledger.Rows) {
-				rowPaths = rowPaths.Append(filepath.Join([]string{base, sf.Path}))
-				fileRels = fileRels.Append(sf.Path)
-				fileSrcs = fileSrcs.Append(sf.Src)
-				revParts = revParts.Append(sf.Path + ":" + report.Revision(sf.Src))
+		let base = if store.Root != "" { store.Root } else { workDir }
+		for hidx, sh in held {
+			let derived = if hidx == 0 && includeDerived && pidx < inputsOf.Len() && srcFiles.Len() > 0 {
+				mutants.DeriveFiles(srcFiles, inputsOf[pidx])
+			} else {
+				[]mutants.DerivedMutant{}
 			}
+			let (ergoRows, _) = splitMutantRows(sh.Ledger.Rows)
+			let mut rowPaths = filePaths
+			let mut rowRels = fileRels
+			let mut rowSrcs = fileSrcs
+			let mut rowRevs = revParts
+			for sf in mutantsRowSources(base, pkgDir, fileRels, sh.Ledger.Rows) {
+				rowPaths = rowPaths.Append(filepath.Join([]string{base, sf.Path}))
+				rowRels = rowRels.Append(sf.Path)
+				rowSrcs = rowSrcs.Append(sf.Src)
+				rowRevs = rowRevs.Append(sf.Path + ":" + report.Revision(sf.Src))
+			}
+			if hidx > 0 {
+				rowRevs = rowRevs.Append(sh.LedgerPath)
+			}
+			let treeHash = report.Revision(strings.Join(rowRevs, "\n"))
+			pkgInputs = pkgInputs.Append(mutants.PackageInput{
+				Pkg:            pkgRel,
+				SourceTreeHash: treeHash,
+				RunnerDigest:   mutantsRunnerDigest,
+				HasLedger:      hasLedger || hidx > 0,
+				Ledger:         mutantsLedgerRows(sh.Ledger, ergoRows),
+				Derived:        derived,
+			})
+			loadedPkgs = loadedPkgs.Append(loadedMutantPackage{
+				PkgRel:         pkgRel,
+				PkgDir:         pkgDir,
+				LedgerPath:     sh.LedgerPath,
+				HasLedger:      hasLedger || hidx > 0,
+				Ledger:         sh.Ledger,
+				Derived:        derived,
+				FilePaths:      rowPaths,
+				FileRels:       rowRels,
+				FileSrcs:       rowSrcs,
+				SourceTreeHash: treeHash,
+			})
 		}
-		let treeHash = report.Revision(strings.Join(revParts, "\n"))
-		pkgInputs = pkgInputs.Append(mutants.PackageInput{
-			Pkg:            pkgRel,
-			SourceTreeHash: treeHash,
-			RunnerDigest:   "ergo-selfhost",
-			HasLedger:      hasLedger,
-			Ledger:         scheduledLedger,
-			Derived:        derived,
-		})
-		loadedPkgs = loadedPkgs.Append(loadedMutantPackage{
-			PkgRel:         pkgRel,
-			PkgDir:         pkgDir,
-			LedgerPath:     ledgerPath,
-			HasLedger:      hasLedger,
-			Ledger:         ledger,
-			Derived:        derived,
-			FilePaths:      rowPaths,
-			FileRels:       fileRels,
-			FileSrcs:       fileSrcs,
-			SourceTreeHash: treeHash,
-		})
+	}
+	for sh in shares {
+		if sh.Owner == "" && sh.Ledger.Rows.Len() > 0 {
+			let dir = filepath.Dir(filepath.Dir(sh.LedgerPath))
+			let rel = mutantsPkgRel(store.Root, workDir, dir)
+			let (ergoRows, _) = splitMutantRows(sh.Ledger.Rows)
+			pkgInputs = pkgInputs.Append(mutants.PackageInput{
+				Pkg:            rel,
+				SourceTreeHash: "",
+				RunnerDigest:   mutantsRunnerDigest,
+				HasLedger:      true,
+				Ledger:         mutantsLedgerRows(sh.Ledger, ergoRows),
+				Derived:        []mutants.DerivedMutant{},
+			})
+			loadedPkgs = loadedPkgs.Append(loadedMutantPackage{
+				PkgRel:         rel,
+				PkgDir:         dir,
+				LedgerPath:     sh.LedgerPath,
+				HasLedger:      true,
+				Ledger:         sh.Ledger,
+				Derived:        []mutants.DerivedMutant{},
+				FilePaths:      []string{},
+				FileRels:       []string{},
+				FileSrcs:       []string{},
+				SourceTreeHash: "",
+			})
+		}
 	}
 	(pkgInputs, loadedPkgs, oblSpecs)
+}
+
+// mutantsRunnerDigest names this runner in a verdict's cache key.
+let mutantsRunnerDigest = "ergo-selfhost"
+
+// mutantsHoldRunner is an exec.Runner under which every killer named
+// CheckPositive holds, on the unmutated tree and under each mutant.
+type mutantsHoldRunner {} implements exec.Runner
+
+func Run(_ mutantsHoldRunner, _ exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.Result{Status: 0, Stdout: "ok CheckPositive\nPASS (1 tests)\n", Stderr: ""}
+}
+
+func Start(_ mutantsHoldRunner, c exec.Command, _ exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.NotFound{Name: c.Name}
+}
+
+func Env(_ mutantsHoldRunner) Map[string, string] { Map[string, string]{} }
+
+// EveryRowOfAGivenLedgerIsJudgedOrNamed: over a drawn tree of packages with
+// and without a ledger, folders with a ledger and no package, and rows whose
+// file is anywhere in the tree, in no package or not there, a run reports
+// each row of the ledgers it was given exactly once: judged where its file
+// is, skipped when the Go runner judges it, a gap by its gap text, and else
+// INVALID by name; its counts sum to the rows given, and it exits 0 only
+// when none survived or is INVALID. ./... gives every ledger, and a folder
+// its own alone. Two ledgers may name a row alike.
+law EveryRowOfAGivenLedgerIsJudgedOrNamed(pkgs uint8, picks []uint8, folder bool) {
+	let dirs = []string{"", "a/", "a/b/", "c/"}
+	let files = []string{"root.ergo", "a/a.ergo", "a/b/b.ergo", "c/c.ergo", "gone/gone.ergo", "a/a.c"}
+	let isPkg = func(i int) bool { i == 3 || i < 3 && (int(pkgs)>>uint(i))%2 == 1 }
+	let mem = fstest.NewMemory()
+	for d in dirs {
+		mem.MkdirAll("/ws/" + d + "testdata") catch { case fs.Denied | fs.Failed: return false }
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	for i in 0..4 {
+		if isPkg(i) {
+			mem.WriteFile("/ws/"+files[i], "func Positive(n int) bool {\n\tn > 0\n}\n") catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		}
+	}
+	let mut ledgers = [][]mutants.MutantRow{[]mutants.MutantRow{}, []mutants.MutantRow{}, []mutants.MutantRow{}, []mutants.MutantRow{}}
+	let mut want = Map[string, string]{}
+	let mut total = 0
+	let mut found = isPkg(1)
+	for i, p in picks {
+		if i == 8 {
+			break
+		}
+		let at = int(p) % 4
+		let file = int(p) / 4 % 6
+		let gap = if p >= 192 { "why" } else { "" }
+		ledgers[at] = ledgers[at].Append(mutants.MutantRow{Name: "r\(ledgers[at].Len())", Origin: "", File: files[file], Decl: "Positive", From: "n > 0", To: "n >= 0", Rule: "row \(i).", Killers: []string{"c:CheckPositive"}, Gap: gap, Hangs: "", Anchor: mutants.AnchorSpec{File: "", Text: "", Tests: []string{}}, Refused: "", Regenerate: option.None})
+		if folder && at != 1 {
+			continue
+		}
+		if at == 1 && file < 4 && isPkg(file) {
+			found = true
+		}
+		total = total + 1
+		want = want.Put("row \(i).", if file == 5 { "skipped" } else if gap != "" { "gap" } else if file < 4 && isPkg(file) { "survived" } else { "invalid" })
+	}
+	if folder && (!found || ledgers[1].Len() == 0) {
+		return true
+	}
+	for i, rows in ledgers {
+		if rows.Len() > 0 {
+			mem.WriteFile("/ws/"+dirs[i]+"testdata/mutants.json", mutants.EncodeLedger(mutants.LedgerData{About: "drawn", Env: []string{}, Commands: []mutants.NamedCommand{}, Rows: rows})) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+		}
+	}
+	let rec = io.NewRecorder()
+	let code = with context {
+		exec.Runner: mutantsHoldRunner,
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   rec,
+		io.Stderr:   rec,
+	} {
+		RunMutantsExec([]string{"--json", if folder { "./a" } else { "./..." }}, "/ws", []string{}, "")
+	}
+	let text = rec.Text()
+	let mut counts = Map[string, int]{"survived": 0, "invalid": 0, "gap": 0, "skipped": 0}
+	for rule, status in want {
+		if strings.Count(text, "\"rule\":\""+rule+"\"") != 1 {
+			return false
+		}
+		counts = counts.Put(status, counts.Get(status).GetOr(0)+1)
+	}
+	for status, n in counts {
+		if !strings.Contains(text, "\"\(status)\":\(n),") || strings.Count(text, "\"status\":\"\(status)\"") != n {
+			return false
+		}
+	}
+	let bad = counts.Get("survived").GetOr(0) + counts.Get("invalid").GetOr(0)
+	strings.Count(text, "\"status\":") == total && (code == 0) == (bad == 0)
 }
 
 // mutantInputSource is a package naming two imports: Greet drops the first
@@ -1838,7 +2072,7 @@ func mutantInputPackages() ([]mutants.PackageInput, []loadedMutantPackage, []mut
 	case testexec.ParseFailure | fs.NotFound | fs.Denied | fs.Failed:
 		return ([]mutants.PackageInput{}, []loadedMutantPackage{}, []mutants.ObligationSpec{})
 	}
-	prepareMutantInputs(store, obStore, "/ws", stdroot.Find("", Map[string, string]{}, "", store.Root, "/ws"), true) catch {
+	prepareMutantInputs(store, obStore, "/ws", stdroot.Find("", Map[string, string]{}, "", store.Root, "/ws"), []string{"./pkg"}, true) catch {
 	case mutantsFail:
 		([]mutants.PackageInput{}, []loadedMutantPackage{}, []mutants.ObligationSpec{})
 	}
@@ -1972,6 +2206,27 @@ func filterExecutionPlan(plan mutants.ExecutionPlan, filter string, skip string)
 	try mutants.SelectPlan(plan, filter, skip)
 }
 
+// mutantsItemRow is the ledger row item was planned from, with the entry
+// that holds it: a package has an entry for each ledger with rows for it,
+// two ledgers may name a row alike, and the item's cache key tells them apart.
+func mutantsItemRow(loaded []loadedMutantPackage, item mutants.WorkItem) option.Option[(loadedMutantPackage, mutants.MutantRow)] {
+	for lp in loaded {
+		if lp.PkgRel != item.Pkg {
+			continue
+		}
+		for r in lp.Ledger.Rows {
+			if r.Name != item.ID {
+				continue
+			}
+			let edit = mutants.EditFingerprint(r.File, r.Decl, r.From, r.To)
+			if mutants.VerdictCacheKey(mutantsRunnerDigest, lp.SourceTreeHash, edit, item.Killers, false) == item.CacheKey {
+				return option.Some[(loadedMutantPackage, mutants.MutantRow)]{Value: (lp, r)}
+			}
+		}
+	}
+	option.None
+}
+
 func executeMutantPlan(
 	plan mutants.ExecutionPlan,
 	loadedPkgs []loadedMutantPackage,
@@ -2000,6 +2255,12 @@ func executeMutantPlan(
 			continue
 		}
 		let lp = loadedPkgs[lpIdx]
+		if lp.FilePaths.Len() == 0 && lp.SourceTreeHash == "" {
+			for item in grp.Items {
+				evals = evals.Append(invalidMutantEval(item, "hand", item.File, item.Decl, "", "not judged: no package of this run holds "+item.File))
+			}
+			continue
+		}
 		let moduleAbs = match driver.FindModuleDir(lp.PkgDir) {
 		case option.Some{Value: md}:
 			md
@@ -2019,12 +2280,6 @@ func executeMutantPlan(
 			stagedModules = stagedModules.Put(moduleAbs, true)
 			stagedDirs = stagedDirs.Append(scratchModuleDir)
 		}
-		let mut handRows = Map[string, mutants.MutantRow]{}
-		if lp.HasLedger {
-			for r in lp.Ledger.Rows {
-				handRows = handRows.Put(r.Name, r)
-			}
-		}
 		let mut derivedRows = Map[string, mutants.DerivedMutant]{}
 		for d in lp.Derived {
 			derivedRows = derivedRows.Put(d.ID, d)
@@ -2033,8 +2288,8 @@ func executeMutantPlan(
 		for item in grp.Items {
 			let mut evalOpt option.Option[mutants.MutantEvaluation] = option.None
 			if item.Origin == mutants.OriginHand {
-				match handRows.Get(item.ID) {
-				case option.Some{Value: row}:
+				match mutantsItemRow(loadedPkgs, item) {
+				case option.Some{Value: (rowPkg, row)}:
 					let ev = evaluateOneMutation(
 						item,
 						"hand",
@@ -2044,7 +2299,7 @@ func executeMutantPlan(
 						row.To,
 						row.Gap,
 						row.Refused != "",
-						lp,
+						rowPkg,
 						scratchModuleDir,
 						moduleDirRel,
 						workDir,
@@ -4196,7 +4451,7 @@ func sharedCmdInputs() ([]mutants.PackageInput, bool) needs fs.Files {
 	case testexec.ParseFailure | fs.NotFound | fs.Denied | fs.Failed:
 		return ([]mutants.PackageInput{}, false)
 	}
-	let (inputs, _, _) = prepareMutantInputs(store, obStore, "/ws", "", false) catch {
+	let (inputs, _, _) = prepareMutantInputs(store, obStore, "/ws", "", []string{"./pkg"}, false) catch {
 	case mutantsFail:
 		return ([]mutants.PackageInput{}, false)
 	}
