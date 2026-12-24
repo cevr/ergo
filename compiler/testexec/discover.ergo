@@ -1796,7 +1796,7 @@ func DiscoverFromDisk(pkgs driver.PkgStore) ObligationStore fails ParseFailure |
 // type another package declares binds its member laws: that package is read
 // from its module's folder (the importer's module, one its go.mod replaces
 // with a folder, or another module of pkgs) or from the std tree stdDir. One
-// that no folder holds fails (crossmodPackage): its laws are owed, so a run
+// that no folder holds fails (discoverCrossmodPackage): its laws are owed, so a run
 // that cannot read them does not pass.
 func DiscoverFromDiskStd(pkgs driver.PkgStore, stdDir string) ObligationStore fails ParseFailure | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let n = int(driver.PackageCount(pkgs))
@@ -1821,17 +1821,17 @@ func DiscoverFromDiskStd(pkgs driver.PkgStore, stdDir string) ObligationStore fa
 				continue
 			}
 			have = have.Append(imp)
-			deps = deps.Append(try crossmodPackage(pkgs, uint32(i), stdDir, imp))
+			deps = deps.Append(try discoverCrossmodPackage(pkgs, uint32(i), stdDir, imp))
 		}
 	}
 	try DiscoverObligationsWith(list, deps)
 }
 
-// crossmodPackage is the package imp, whose operation type package id of
+// discoverCrossmodPackage is the package imp, whose operation type package id of
 // pkgs provides or binds, read from its folder (importDir) without its test
 // files. It fails, naming both packages, when that folder is not there,
 // cannot be read or holds no Ergo source.
-func crossmodPackage(pkgs driver.PkgStore, id uint32, stdDir string, imp string) SourcePackage fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+func discoverCrossmodPackage(pkgs driver.PkgStore, id uint32, stdDir string, imp string) SourcePackage fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let dir = importDir(pkgs, id, stdDir, imp)
 	let mut files = []SourceFile{}
 	if dir != "" {
@@ -1866,14 +1866,14 @@ func importDir(pkgs driver.PkgStore, id uint32, stdDir string, imp string) strin
 	let mut dir = ""
 	let own = pkgs.PkgModID[int(id)]
 	if own != driver.NoIndex() {
-		if crossmodHolds(pkgs.ModNames[int(own)], imp) {
+		if discoverCrossmodHolds(pkgs.ModNames[int(own)], imp) {
 			held = pkgs.ModNames[int(own)]
 			dir = pkgs.ModDirs[int(own)]
 		}
 		let start = int(pkgs.ModRepStart[int(own)])
 		for r in start..start+int(pkgs.ModRepLen[int(own)]) {
 			let rep = pkgs.Replaces[r]
-			if rep.Module.Len() > held.Len() && crossmodHolds(rep.Module, imp) {
+			if rep.Module.Len() > held.Len() && discoverCrossmodHolds(rep.Module, imp) {
 				held = rep.Module
 				dir = rep.Dir
 			}
@@ -1881,7 +1881,7 @@ func importDir(pkgs driver.PkgStore, id uint32, stdDir string, imp string) strin
 	}
 	if held == "" {
 		for m, name in pkgs.ModNames {
-			if name.Len() > held.Len() && crossmodHolds(name, imp) {
+			if name.Len() > held.Len() && discoverCrossmodHolds(name, imp) {
 				held = name
 				dir = pkgs.ModDirs[m]
 			}
@@ -1896,8 +1896,8 @@ func importDir(pkgs driver.PkgStore, id uint32, stdDir string, imp string) strin
 	stdDir + "/" + imp
 }
 
-// crossmodHolds reports whether the package imp is in the module name.
-func crossmodHolds(name string, imp string) bool {
+// discoverCrossmodHolds reports whether the package imp is in the module name.
+func discoverCrossmodHolds(name string, imp string) bool {
 	name != "" && (imp == name || strings.HasPrefix(imp, name+"/"))
 }
 
@@ -1930,14 +1930,14 @@ law AnotherModulesMemberLawsAreOwedOrRefused() {
 	}
 	let owed = "law size.Size.CountIsNotNegative for Minus"
 	let (far, below, lost) = with context { fs.Files: mem } {
-		(crossmodLabels("/ws/two", "/ws/two/far"), crossmodLabels("/ws/two", "/ws/two/below"), crossmodLabels("/ws/two", "/ws/two/lost"))
+		(discoverCrossmodLabels("/ws/two", "/ws/two/far"), discoverCrossmodLabels("/ws/two", "/ws/two/below"), discoverCrossmodLabels("/ws/two", "/ws/two/lost"))
 	}
 	far == owed && below == owed && strings.Contains(lost, "failed: ") && strings.Contains(lost, "example.com/absent/size") && strings.Contains(lost, "example.com/two/lost")
 }
 
-// crossmodLabels is the labels of the obligations of the package in the
+// discoverCrossmodLabels is the labels of the obligations of the package in the
 // folder target, found from workDir with std at /std, or why it has none.
-func crossmodLabels(workDir string, target string) string needs fs.Files {
+func discoverCrossmodLabels(workDir string, target string) string needs fs.Files {
 	let pkgs = driver.Discover(workDir, []string{target}) catch {
 	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
 		return "not discovered"
