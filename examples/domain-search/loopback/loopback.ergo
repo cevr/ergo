@@ -6,10 +6,13 @@
 // the contexts tests.ergo binds, as against sample: the laws hold through
 // each.
 
+import json
+import jsonschema
 import rpc
 import domain-search/domains
 import domain-search/domains/domainsapi
 import domain-search/domains/domainsrpc
+import domain-search/sample
 
 // NewLoopback serves inner in process and is its RPC client. It takes the
 // registry it serves and picks none: tests.ergo picks a sample, as an
@@ -26,4 +29,18 @@ func NewLoopback(inner domains.Registry) domainsrpc.Client {
 // bound, so its laws hold exactly when inner's and Call's do.
 func NewHub(inner domains.Registry) domainsapi.Client {
 	domainsapi.NewClient(inner)
+}
+
+// AHubAnswerFitsTheReplySchema: every listing the hub answers, priced or
+// taken, conforms to the JSON schema its Api publishes for the reply.
+law AHubAnswerFitsTheReplySchema(label domains.Label) {
+	let listings = NewHub(sample.Sample).SearchDomains(label, json.Absent, json.Absent) catch {
+	case domains.Down:
+		return false
+	}
+	let schema = jsonschema.Of(domainsapi.ReplySchema(domainsapi.SearchDomainsOp)) catch {
+	case jsonschema.Invalid:
+		return false
+	}
+	listings.Len() == domains.Catalog.Len() && jsonschema.Conforms(schema, json.Literal(rpc.Encode(listings)))
 }
