@@ -1,0 +1,4 @@
+type B { V Nope, W int } // want S104 "unknown type Nope"
+func a() B { B{V: {}, W: 1} } // want S108 "missing type in composite literal; write invalid type{}"
+func b() B { B{V: {A: 1}, W: 1} } // want S108 "missing type in composite literal; write invalid type{A: 1}"
+func main() {}

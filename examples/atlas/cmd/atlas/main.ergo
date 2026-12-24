@@ -109,7 +109,7 @@ func openStore(process os.Host, parsed settings.ParsedArgs) sqlite.Store fails o
 	if path == "" {
 		return failExit(2, "atlas: --store path must not be empty")
 	}
-	if path == ":memory:" || parsed.Head == "tui" {
+	if path == ":memory:" || parsed.Head == "tui" || parsed.Head == "service" {
 		let mem = sqlite.OpenMemory() catch {
 		case memory.StoreFailed as e:
 			return failExit(1, "atlas: store error: \(e.Reason)")
@@ -262,6 +262,8 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	match entryOf(process.Args(), names, operations, isDir) {
 	case entryAttach as t:
 		try tuiAttach(t.URL, try resolveClock(process))
+	case entryBare as t:
+		try tuiBare(process, t.Own, try resolveClock(process))
 	case entryOwn as t:
 		try tuiOwn(process, t, try resolveClock(process))
 	case entryRun as r:
