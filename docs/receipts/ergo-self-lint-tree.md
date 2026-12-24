@@ -93,20 +93,23 @@ Under their ceiling, and still failing the run by a site not named:
 
 | rule | sites | ceiling | sites not named | row |
 | --- | --- | --- | --- | --- |
-| law-ignores-parameter | 11 | 20 | 11 | none |
+| law-ignores-parameter | 11 | 20 | 11 | MODULES-AND-TOOLS-LAWS-IGNORING-PARAMETERS-BECOME-TESTS (open) for 5; none for the other 6 |
 | foreign-outside-adapter | 3 | 7 | 3: modules/atlas/kernel/luauvm/luauvm.ergo, modules/sqlite/sqlite/files.ergo, modules/sqlite/sqlite/sqlite.ergo | none |
 
 At least 5 of the 11 law-ignores-parameter sites are named in the ratchet by
 another key: the run says cmd/ergo/cases_cmd.ergo (from the module's folder),
 the file says compiler/cmd/ergo/cases_cmd.ergo (from the root). Those five are
-a key mismatch and no new site. Why the key lacks its module's folder is not
+a key mismatch and no new site, and they are the five files of
+MODULES-AND-TOOLS-LAWS-IGNORING-PARAMETERS-BECOME-TESTS.
+The other six are check/expr/pkg.ergo, check/types/elide.ergo, files/files.ergo,
+memory/memory.ergo, nb2/fromcheck/types.ergo and nb2/laws/paramwhere.ergo. Why the key lacks its module's folder is not
 measured.
 
 ## Lint findings of severity error
 
 | rule | findings | row |
 | --- | --- | --- |
-| law-ignores-parameter (L191) | 14 | none |
+| law-ignores-parameter (L191) | 14 | MODULES-AND-TOOLS-LAWS-IGNORING-PARAMETERS-BECOME-TESTS (open) for 5 of the 11 files; none for the other 6 |
 | worthless-test (L182): compiler/nativert/prebuilt_test.ergo:124, compiler/nb2/judgecmd/run.ergo:25, compiler/source/source.ergo:61 | 3 | none |
 | law-names-test-decl (L183) | 1 | none |
 
