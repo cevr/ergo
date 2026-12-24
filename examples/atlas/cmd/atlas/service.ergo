@@ -1,0 +1,474 @@
+// The background service of a store: one daemon that no TUI ends, and the commands that start, stop, restart and show it (docs/specs/atlas/cli.md).
+
+import atlas/drill
+import exec
+import fs
+import io
+import machines
+import net
+import option
+import os
+import strings
+import sync
+import time
+import timeout
+
+// serviceState is where a store's service is, as a command that waits on it sees it. Stopping{Again} starts it once more when it is gone.
+type serviceState = serviceStopped{} | serviceStarting{} | serviceServing{URL string, PID int} | serviceStopping{PID int, Again bool}
+
+// serviceSignal is a command (AskStart, AskStop, AskRestart) or what became of the service: Serves is what the one reader of the store's marks says, Gone that no daemon holds the store, Ended that the process this command started ended with no service there.
+type serviceSignal = serviceAskStart{} | serviceAskStop{} | serviceAskRestart{} | serviceServes{URL string, PID int} | serviceGone{} | serviceEnded{}
+
+// serviceAct is what a step has the host do: start the service's process, or ask the process PID to end.
+type serviceAct = serviceSpawn{} | serviceEnd{PID int}
+
+// serviceStep is the service's transition. Only a service seen serving is asked to end, by the process id it was seen with, and only a stopped one is started.
+func serviceStep(s serviceState, sig serviceSignal) machines.Decision[serviceState, serviceAct] {
+	match (s, sig) {
+	case (serviceStopped, serviceAskStart), (serviceStopped, serviceAskRestart):
+		machines.Emit[serviceState, serviceAct]{Next: serviceStarting, Output: serviceSpawn}
+	case (serviceServing as at, serviceAskStop):
+		machines.Emit[serviceState, serviceAct]{Next: serviceStopping{PID: at.PID, Again: false}, Output: serviceEnd{PID: at.PID}}
+	case (serviceServing as at, serviceAskRestart):
+		machines.Emit[serviceState, serviceAct]{Next: serviceStopping{PID: at.PID, Again: true}, Output: serviceEnd{PID: at.PID}}
+	case (serviceStopping as old, serviceServes as now):
+		if now.PID == old.PID {
+			return machines.Ignore
+		}
+		machines.Enter[serviceState]{Next: serviceServing{URL: now.URL, PID: now.PID}}
+	case (serviceStopped, serviceServes as now), (serviceStarting, serviceServes as now), (serviceServing, serviceServes as now):
+		machines.Enter[serviceState]{Next: serviceServing{URL: now.URL, PID: now.PID}}
+	case (serviceStopping as old, serviceGone):
+		if old.Again {
+			return machines.Emit[serviceState, serviceAct]{Next: serviceStarting, Output: serviceSpawn}
+		}
+		machines.Enter[serviceState]{Next: serviceStopped}
+	case (serviceServing, serviceGone), (serviceStarting, serviceEnded):
+		machines.Enter[serviceState]{Next: serviceStopped}
+	case _:
+		machines.Ignore
+	}
+}
+
+// serviceLife is the service of a store as a machine, stopped until it is seen.
+type serviceLife machine[serviceState, serviceSignal] {
+	initial: serviceStopped,
+	step:    serviceStep,
+}
+
+func serviceFirst() serviceState { machines.Initial(serviceLife) }
+
+// serviceNext is the state after sig, and what the host does for it.
+func serviceNext(s serviceState, sig serviceSignal) (serviceState, option.Option[serviceAct]) {
+	match serviceStep(s, sig) {
+	case machines.Emit[serviceState, serviceAct] as e:
+		(e.Next, option.Some[serviceAct]{Value: e.Output})
+	case machines.Enter[serviceState] as e:
+		(e.Next, option.None)
+	case machines.Stay[serviceState], machines.Tell[serviceState, serviceAct], machines.Done[serviceAct], machines.Ignore, machines.Reject:
+		(s, option.None)
+	}
+}
+
+// serviceLawSignal is the n-th signal of a generated life; 5 and 6 are two processes seen serving.
+func serviceLawSignal(n int) serviceSignal {
+	match n {
+	case 0:
+		serviceAskStart
+	case 1:
+		serviceAskStop
+	case 2:
+		serviceAskRestart
+	case 3:
+		serviceGone
+	case 4:
+		serviceEnded
+	case _:
+		serviceServes{URL: "http://h/rpc", PID: n}
+	}
+}
+
+// AServiceIsSpawnedOnceAndOnlyItsOwnProcessIsSignalled: whatever is asked and seen, in any order, a process is started only when the last one started or seen is gone, and a process is asked to end at most once, and only the one last seen serving; and from a service that serves, a restart ends it and starts one when it is gone, and a stop leaves none.
+law AServiceIsSpawnedOnceAndOnlyItsOwnProcessIsSignalled(picks []int) {
+	let mut s = serviceFirst()
+	let mut there = false
+	let mut seen = 0
+	let mut ending = 0
+	for _, p in picks {
+		let n = (p%7 + 7) % 7
+		let sig = serviceLawSignal(n)
+		if n >= 5 {
+			there = true
+			if n != seen {
+				ending = 0
+			}
+			seen = n
+		} else if (n == 3 && seen != 0) || (n == 4 && seen == 0) {
+			there = false
+			seen = 0
+			ending = 0
+		}
+		let (next, act) = serviceNext(s, sig)
+		match act {
+		case option.Some{Value: done}:
+			match (done, s) {
+			case (serviceSpawn, _):
+				if there {
+					return false
+				}
+				there = true
+			case (serviceEnd as e, serviceServing):
+				if e.PID != seen || e.PID == ending {
+					return false
+				}
+				ending = e.PID
+			case (serviceEnd, _):
+				return false
+			}
+		case option.None:
+		}
+		s = next
+	}
+	let at = serviceServing{URL: "http://h/rpc", PID: 9}
+	let (stopping, ended) = serviceNext(at, serviceAskStop)
+	let (again, endedToo) = serviceNext(at, serviceAskRestart)
+	let end = option.Some[serviceAct]{Value: serviceEnd{PID: 9}}
+	let (gone, nothing) = serviceNext(stopping, serviceGone)
+	let (anew, spawned) = serviceNext(again, serviceGone)
+	ended == end && endedToo == end && gone == serviceStopped && nothing == option.None && anew == serviceStarting && spawned == option.Some[serviceAct]{Value: serviceSpawn}
+}
+
+// serviceWorld is what the commands do to a store's service: Marks says who serves the store, Spawn starts the service's process, Over says that the process Spawn started ended and why, End asks a process to end, and Rest waits a little before the next look.
+type serviceWorld[L] {
+	Marks daemonMarks[L],
+	Store string,
+	Spawn func() fails serviceFailed,
+	Over  func() option.Option[string],
+	End   func(pid int),
+	Rest  func(),
+}
+
+// serviceFailed is a service that did not start or did not end.
+type serviceFailed { Reason string }
+
+// serviceHeld is a store held by a daemon that is not its service.
+type serviceHeld { At daemonServedAt }
+
+type serviceBusy {}
+
+type serviceSeen = serviceServing | serviceStopped | serviceHeld | serviceBusy
+
+// serviceLook says who serves store, by the one reader of its marks.
+func serviceLook[L](marks daemonMarks[L], store string) serviceSeen fails serviceFailed {
+	let seen = daemonLook(marks, store, daemonMarkWait) catch {
+	case daemonUnmarked as e:
+		return serviceFailed{Reason: e.Reason}
+	}
+	match seen {
+	case daemonFree:
+		serviceStopped
+	case daemonStarting:
+		serviceBusy
+	case daemonServedAt as at:
+		if at.By.Kind != daemonKindService {
+			return serviceHeld{At: at}
+		}
+		serviceServing{URL: at.URL, PID: at.By.PID}
+	}
+}
+
+// serviceRest is the pause between two looks: the host gives no event for the end of a process that is not a child, nor for a mark another process writes.
+let serviceRest = 50ms
+
+// serviceEndLooks bounds the wait for a service asked to end, in looks (60 s of rests).
+let serviceEndLooks = 1200
+
+// serviceRun takes the command ask on w's store until the service is stopped or serves, and says which. A store another daemon holds is left as it is and said so.
+func serviceRun[L](w serviceWorld[L], ask serviceSignal) serviceSeen fails serviceFailed {
+	let mut state = serviceFirst()
+	match try serviceLook(w.Marks, w.Store) {
+	case serviceServing as at:
+		let (seen, _) = serviceNext(state, serviceServes{URL: at.URL, PID: at.PID})
+		state = seen
+	case serviceStopped:
+	case serviceHeld as h:
+		return h
+	case serviceBusy:
+		return serviceBusy
+	}
+	let mut sig = ask
+	let mut looks = 0
+	for {
+		let (next, act) = serviceNext(state, sig)
+		state = next
+		match act {
+		case option.Some{Value: does}:
+			match does {
+			case serviceSpawn:
+				try w.Spawn()
+			case serviceEnd as e:
+				w.End(e.PID)
+			}
+		case option.None:
+		}
+		match state {
+		case serviceStopped:
+			return serviceStopped
+		case serviceServing as at:
+			return at
+		case serviceStarting:
+		case serviceStopping as old:
+			looks = looks + 1
+			if looks > serviceEndLooks {
+				return serviceFailed{Reason: "the service (process \(old.PID)) did not end"}
+			}
+		}
+		w.Rest()
+		let over = w.Over()
+		match try serviceLook(w.Marks, w.Store) {
+		case serviceServing as at:
+			sig = serviceServes{URL: at.URL, PID: at.PID}
+		case serviceStopped:
+			sig = serviceGone
+			match over {
+			case option.Some{why}:
+				if state == serviceStarting {
+					return serviceFailed{Reason: why}
+				}
+			case option.None:
+			}
+		case serviceHeld as h:
+			if ask == serviceAskStop {
+				return serviceStopped
+			}
+			return h
+		case serviceBusy:
+			return serviceBusy
+		}
+	}
+}
+
+// serviceBare is atlas with no command on store: it attaches to the store's service when one is there and answers with any HTTP status (an unhealthy one says 503 and still serves), and leaves it as it is; else it opens the TUI on a daemon of its own, which itself refuses a store another daemon holds.
+func serviceBare[L, E, R](marks daemonMarks[L], store string, status func(url string) string needs R, attach func(url string) fails E needs R, own func() fails E needs R) fails E needs R {
+	let seen = serviceLook(marks, store) catch {
+	case serviceFailed as f:
+		serviceHeld{At: daemonServedAt{URL: f.Reason, By: daemonBy{Kind: daemonKindServe, PID: 0}}}
+	}
+	match seen {
+	case serviceServing as at:
+		if status(at.URL) != "" {
+			try attach(at.URL)
+			return
+		}
+	case serviceStopped, serviceHeld, serviceBusy:
+	}
+	try own()
+}
+
+// ABareAtlasDrawsTheServiceOfItsStoreAndLeavesItRunning: on a store whose service was started, a bare atlas draws the service's address and nothing else, and at its end the service holds the store as before; on one with no service it draws a daemon of its own, and no daemon holds the store at its end; on one a plain serve or another TUI's daemon holds it draws neither, and that daemon stays.
+law ABareAtlasDrawsTheServiceOfItsStoreAndLeavesItRunning(port int, by int) {
+	let held = sync.NewRef(Map[string, bool]{})
+	let texts = sync.NewRef(Map[string, string]{daemonURLPath("s"): "http://dead/rpc", daemonByPath("s"): "service 39\n"})
+	let url = daemonURL("127.0.0.1:\(port)")
+	let marksOf = func(kind string, pid int) daemonMarks[string] { daemonLawMarks(daemonBy{Kind: kind, PID: pid}, held, texts, func(_ string) {}) }
+	let serve = func(kind string, pid int, at string) option.Option[string] fails serviceFailed {
+		let marks = marksOf(kind, pid)
+		let said = daemonClaimStore(marks, "s", 0s) catch {
+		case daemonUnmarked as e:
+			return serviceFailed{Reason: e.Reason}
+		}
+		match said {
+		case daemonClaimed[string] as c:
+			let mine = daemonPublish(marks, "s", c, at) catch {
+			case daemonUnmarked as e:
+				return serviceFailed{Reason: e.Reason}
+			}
+			option.Some[string]{Value: mine}
+		case daemonServedAt, daemonStarting:
+			option.None
+		}
+	}
+	let w = serviceWorld[string]{
+		Marks: marksOf(daemonKindServe, 40),
+		Store: "s",
+		Spawn: func() fails serviceFailed {
+			let _ = try serve(daemonKindService, 41, url)
+		},
+		Over: func() option.Option[string] { option.None },
+		End:  func(_ int) {},
+		Rest: func() {},
+	}
+	let who = (by%4 + 4) % 4
+	let mut drawn = []string{"own"}
+	match who {
+	case 0:
+	case 1:
+		let started = try serviceRun(w, serviceAskStart)
+		if started != (serviceServing{URL: url, PID: 41}) {
+			return false
+		}
+		drawn = []string{url}
+	case 2:
+		let _ = try serve(daemonKindServe, 42, url)
+		drawn = []string{"refused"}
+	case _:
+		let _ = try serve(daemonKindTui, 43, url)
+		drawn = []string{"refused"}
+	}
+	let before = try serviceLook(w.Marks, "s")
+	let shown = sync.NewRef([]string{})
+	let show = func(what string) { shown.Update(func(all []string) []string { all.Append(what) }) }
+	try serviceBare(w.Marks, "s", func(at string) string {
+		if at != url { "" } else if port%2 == 0 { "200" } else { "503" }
+	}, show, func() fails serviceFailed {
+		match try serve(daemonKindTui, 44, "own") {
+		case option.Some{mine}:
+			show("own")
+			w.Marks.Give(mine)
+		case option.None:
+			show("refused")
+		}
+	})
+	shown.Get() == drawn && try serviceLook(w.Marks, "s") == before && (who != 0 || before == serviceStopped)
+}
+
+// serviceAnswerWait bounds the wait for a daemon that holds its store and does not answer.
+let serviceAnswerWait = 5s
+
+// serviceStatus is the HTTP status the daemon at url answers /healthz with, "" when it does not answer.
+func serviceStatus(url string) string needs os.Ambient {
+	let addr = strings.TrimSuffix(strings.TrimPrefix(url, "http://"), "/rpc")
+	with context { time.Scheduler: time.NewLiveScheduler() } {
+		timeout.After(serviceAnswerWait) {
+			try drill.Status(net.NewHost(), addr)
+		}
+	} catch {
+	case timeout.Expired, drill.DrillFailed:
+		""
+	}
+}
+
+func serviceLogPath(store string) string { store + ".service.log" }
+
+func serviceControlPath(store string) string { store + ".service.sock" }
+
+// serviceLastLine is the last line the service's process wrote.
+func serviceLastLine(files fs.Host, store string) string {
+	let text = files.ReadFile(serviceLogPath(store)) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		""
+	}
+	let lines = strings.Split(strings.TrimSpace(text), "\n")
+	let last = lines[lines.Len()-1]
+	if last == "" { "it said nothing" } else { last }
+}
+
+// serviceOnHost is the service of store on the host: its process is this program's own serve, in a session of its own, writing to a file beside the store.
+func serviceOnHost(process os.Host, store string) serviceWorld[fs.FileLock] fails os.Exit needs os.Ambient {
+	let exe = process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas service: cannot find its own executable")
+	}
+	let host = exec.NewHost().InheritEnv(process.Environ())
+	let sched = time.NewLiveScheduler()
+	let files = fs.NewHost()
+	let started = sync.NewRef[option.Option[exec.Detached]](option.None)
+	let serve = exec.New(exe, []string{"--store", store, "serve", "--http", "127.0.0.1:0", "--control", serviceControlPath(store), "--service"})
+	serviceWorld[fs.FileLock]{
+		Marks: daemonHostMarks(),
+		Store: store,
+		Spawn: func() fails serviceFailed {
+			let d = host.Spawn(serve, exec.Streams{Stdout: exec.ToFile{Path: serviceLogPath(store), Append: false}, Stderr: exec.ToStdout}) catch {
+			case exec.NotFound as e:
+				return serviceFailed{Reason: "not found: \(e.Name)"}
+			case exec.Denied as e:
+				return serviceFailed{Reason: "denied: \(e.Name)"}
+			case exec.Failed as e:
+				return serviceFailed{Reason: e.Reason}
+			}
+			started.Set(option.Some[exec.Detached]{Value: d})
+		},
+		Over: func() option.Option[string] {
+			match started.Get() {
+			case option.Some{d}:
+				if host.Alive(d) { option.None } else { option.Some[string]{Value: serviceLastLine(files, store)} }
+			case option.None:
+				option.None
+			}
+		},
+		End: func(pid int) {
+			let _ = host.Run(exec.New("/bin/kill", []string{"-TERM", "\(pid)"})) catch {
+			case exec.NotFound, exec.Denied, exec.Failed:
+				return
+			}
+		},
+		Rest: func() { sched.Sleep(serviceRest) },
+	}
+}
+
+func serviceUsage() string { "atlas [--store PATH] service start|stop|restart|status" }
+
+// serviceTold prints what became of the store's service, which was as it is given, and ends with its exit code (docs/specs/atlas/cli.md, The background service).
+func serviceTold(store string, word string, was serviceSeen, seen serviceSeen) fails os.Exit needs os.Ambient | io.Console {
+	let out = io.NewHost()
+	match seen {
+	case serviceServing as at:
+		if word == "status" && serviceStatus(at.URL) == "" {
+			out.Println("stopped: its process \(at.PID) holds the store and does not answer at \(at.URL)")
+			return failExit(1, "")
+		}
+		out.Println(if word == "stop" { "stopped" } else { at.URL })
+	case serviceStopped:
+		out.Println(if word == "stop" && was == serviceStopped { "no service" } else { "stopped" })
+		if word == "status" {
+			return failExit(1, "")
+		}
+	case serviceHeld as h:
+		if word == "status" {
+			out.Println("served by \(h.At.By.Kind) at \(h.At.URL)")
+			return failExit(3, "")
+		}
+		return failExit(3, "atlas service \(word): the store \(store) is served at \(h.At.URL) by a daemon that is not its background service (\(h.At.By.Kind), process \(h.At.By.PID))")
+	case serviceBusy:
+		return failExit(3, "atlas service \(word): another daemon is starting on the store \(store); try again")
+	}
+}
+
+func runService(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let rest = e.Parsed.Rest
+	let word = if rest.Len() > 0 { rest[0] } else { "" }
+	if word == "get" || word == "set" || word == "unset" {
+		return failExit(2, "atlas service \(word): atlas's service has no configuration (docs/specs/atlas/cli.md); usage: \(serviceUsage())")
+	}
+	if rest.Len() != 1 || (word != "start" && word != "stop" && word != "restart" && word != "status") {
+		return failExit(2, "usage: \(serviceUsage())")
+	}
+	let store = if e.Parsed.HasStoreFlag { e.Parsed.StorePath } else { try defaultDBPath(e.Process) }
+	if store == ":memory:" {
+		return failExit(2, "atlas service: --store: a service needs a store in a file")
+	}
+	let w = try serviceOnHost(e.Process, store)
+	let run = func() (serviceSeen, serviceSeen) fails serviceFailed needs os.Ambient {
+		let was = try serviceLook(w.Marks, store)
+		if word == "status" {
+			return (was, was)
+		}
+		(was, try serviceRun(w, if word == "start" { serviceAskStart } else if word == "stop" { serviceAskStop } else { serviceAskRestart }))
+	}
+	let (was, seen) = run() catch {
+	case serviceFailed as f:
+		return failExit(1, "atlas service \(word): \(f.Reason)")
+	}
+	try serviceTold(store, word, was, seen)
+}
+
+func serviceCommand() Command {
+	Command{
+		Name:  "service",
+		Usage: serviceUsage(),
+		Help:  "manages the store's background service: the one daemon a bare `atlas` draws and leaves running. start prints its URL once it serves (the one that runs, if one does); status prints the URL (exit 0), stopped (exit 1), or the daemon that holds the store and is not the service (exit 3); stop ends the service and returns when it is gone; restart is stop, then start. The service writes to STORE.service.log.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runService(e)
+		},
+	}
+}

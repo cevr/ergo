@@ -47,7 +47,7 @@ One daemon per store that no TUI ends. It is `atlas serve --http 127.0.0.1:0 --c
 | `service get`, `set`, `unset` | Refused by name, exit 2. | Read and write its configuration. |
 | `service` alone, or another word | Refused with the usage, exit 2. | The help, exit 0; an unknown word, exit 1. |
 
-- `status` answers from the lock, never from the text alone. After a `kill -9` the text stays and the answer is `stopped`. A service that holds the lock and does not answer HTTP within 5 s is `stopped` too, and the line says which process holds the store. [m] case `service-tui`
+- `status` answers from the lock, never from the text alone. After a `kill -9` the text stays and the answer is `stopped`. A service that holds the lock and does not answer HTTP within 5 s is `stopped` too (any status is an answer: an unhealthy service says 503 and still serves), and the line says which process holds the store. [m] case `service-tui`
 - A daemon that is not the service (a plain `serve --control`, a TUI's own) is never attached to and never ended by these commands: a bare `atlas`, `start`, `stop` and `restart` name it and its URL and end with exit 3. [m] law `ABareAtlasDrawsTheServiceOfItsStoreAndLeavesItRunning`; case `service-tui`
 - `serve --take-over` against a live service works, and its successor is a plain `serve`: the store then has no service, and `service stop` refuses the successor. `--service` beside `--take-over` is refused. [m] case `service-tui`
 - `service start` on a store a plain `serve --control` holds starts nothing and names it, exit 3. `serve --service` there refuses the same way. [m] case `service-tui`
@@ -57,7 +57,7 @@ One daemon per store that no TUI ends. It is `atlas serve --http 127.0.0.1:0 --c
 What the claim below already orders, for a daemon that outlives its starter:
 
 - Start against start: both spawn, one takes `STORE.serving.lock`, and the other's process refuses the store and ends. Both commands wait until the store has a service, so both print the same URL.
-- Stop against a bare `atlas` that is attaching: the `atlas` read a written URL under `STORE.serving.next`. If the service ends after that, the dock says it cannot read its daemon.
+- Stop against a bare `atlas` that is attaching: the `atlas` read a written URL under `STORE.serving.next`. If the service ends after that, the dock keeps its last frame and does not say that it cannot read its daemon.
 - Stop against a take-over: the look that follows the signal waits for `STORE.serving.next`, so it sees the store free or the successor's own mark, never the pair half changed.
 
 ## One marked daemon for a store
