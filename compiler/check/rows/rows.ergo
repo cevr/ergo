@@ -1204,22 +1204,31 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 // failure is left for it, because the block has none, or a try inside or a
 // return takes it, and is no finding when one is left in the block or in
 // what the try covers to its right (walk's tryWithIsIdle; rows.md, Error
-// rows 6). Drawn are the block and what stands around the try and the with.
-law TryOverWithNeedsAFailureLeft(n int) {
+// rows 6). One program holds every pairing of a block with what stands
+// around the try and the with, a function each: a law's hundred programs
+// pass the memory bound of a mutant's run.
+test TryOverWithNeedsAFailureLeft {
 	let blocks = []string{"1", "try f(0)\n\t\t1", "return f(0)", "f(0) catch { case E: 0 }", "f(0)", "f(0)\n\t\t1", "h(f(0)) + try f(0)", "keep(1) { 2 }", "keep(1) { try f(0) }"}
 	let rights = []string{"", " + h(1)", " + f(0)", " + try f(0) + f(0)"}
-	let leads = []string{"", "1 + "}
-	let m = (n%36 + 36) % 36
-	let lead = leads[(n/36%2+2)%2]
-	let src = "type Svc { Use() int }\ntype Impl { id int } implements Svc\nfunc Use(i Impl) int { i.id }\nlet Ctx = context { Svc: Impl{id: 1} }\ntype E {}\nfunc f(v int) int fails E { v }\nfunc h(v int) int { v }\nfunc keep[T, X](n int, k func() T fails X) T fails X { try k() }\nfunc G(n int) int fails E {\n\tlet v = \(lead)try with Ctx {\n\t\t\(blocks[m%9])\n\t}\(rights[m/9])\n\tv\n}\n"
-	let got = slices.Filter(rowLines(src), func(l string) bool { strings.Contains(l, " S108 ") })
-	let idle = (m%9 < 4 || m%9 == 7) && m/9 != 2
-	got == if idle { []string{"\(strings.Index(src, "try with")) S108 try on an expression that cannot fail (rows.md, Error rows 6)"} } else { []string{} }
+	let mut src = "type Svc { Use() int }\ntype Impl { id int } implements Svc\nfunc Use(i Impl) int { i.id }\nlet Ctx = context { Svc: Impl{id: 1} }\ntype E {}\nfunc f(v int) int fails E { v }\nfunc h(v int) int { v }\nfunc keep[T, X](n int, k func() T fails X) T fails X { try k() }\n"
+	let mut want = []string{}
+	for lead in []string{"", "1 + "} {
+		for b, block in blocks {
+			for r, right in rights {
+				src += "func G\(src.Len())(n int) int fails E {\n\tlet v = \(lead)"
+				if (b < 4 || b == 7) && r != 2 {
+					want = want.Append("\(src.Len()) S108 try on an expression that cannot fail (rows.md, Error rows 6)")
+				}
+				src += "try with Ctx {\n\t\t\(block)\n\t}\(right)\n\tv\n}\n"
+			}
+		}
+	}
+	assert slices.Filter(rowLines(src), func(l string) bool { strings.Contains(l, " S108 ") }) == want
 }
 
 // tryWithIsIdle is whether the try at x is over y, a with or an operator
-// whose first operand is one (tryWithLeads), and no failure is left for it (handlers.go try; rows.md, Error rows 6): none in the
-// with's operands and block that no try inside takes (tryWithReach), and
+// whose first operand is one (tryWithLeads), and no failure is left for it
+// (handlers.go try; rows.md, Error rows 6): none in the with's operands and block that no try inside takes (tryWithReach), and
 // none in what x covers to its right on its operator spine, up to the next
 // try there, which takes what follows it (cover.go).
 func tryWithIsIdle(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
