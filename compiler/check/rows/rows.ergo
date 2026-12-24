@@ -1485,11 +1485,11 @@ func tryCatchClauseFails(env rowEnv, w mut walker, s store.Store, k expr.Pkg, l 
 // fail, itself or in a branch or a with of its own, does (tryCatchFails).
 law TryCatchOfWhatCannotFailLetsNothingThrough(n int) {
 	let m = (n%10 + 10) % 10
-	let fails = m < 5
-	let last = if fails { "d(1)" } else { "h(1)" }
+	let can = m < 5
+	let last = if can { "d(1)" } else { "h(1)" }
 	let tails = []string{last, "if n > 1 {\n\t\t\t0\n\t\t} else {\n\t\t\t\(last)\n\t\t}", "if n > 1 {\n\t\t\t\(last)\n\t\t} else {\n\t\t\t0\n\t\t}", "match n {\n\t\tcase 1: 0\n\t\tcase _: \(last)\n\t\t}", "with Ctx {\n\t\t\t\(last)\n\t\t}"}
 	let src = "type Svc { Use() int }\ntype Impl { id int } implements Svc\nfunc Use(i Impl) int { i.id }\nlet Ctx = context { Svc: Impl{id: 1} }\ntype Er {}\ntype D {}\nfunc f(v int) int fails Er { v }\nfunc d(v int) int fails D { v }\nfunc h(v int) int { v }\nfunc G(n int) int fails Er {\n\ttry with Ctx {\n\t\tlet r = f(0)\n\t\t_ = r\n\t\t\(tails[m%5])\n\t} catch {\n\tcase D: 0\n\t}\n}\n"
-	(rowLines(src).Len() == 0) == fails
+	(rowLines(src).Len() == 0) == can
 }
 
 // tryCatchLeft is whether st is a failure the try over a catch propagates
