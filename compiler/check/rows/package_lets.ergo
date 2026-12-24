@@ -86,7 +86,7 @@ func packageLetsValue(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32, nam
 		let at = syntax.NodePos(p, st.at)
 		let length = spanLen(p, at, syntax.NodeEnd(p, st.at))
 		if st.kind == kInfallible {
-			out = out.Append(infallible(f, at, length))
+			out = out.Append(infallible(f, at, length, st.what))
 			continue
 		}
 		if isUnhandled(st.kind) {
