@@ -9,7 +9,7 @@
       "to": "lastRune(f.Query))\n\t\tmachines.Stay[State]{Next: Searching{D: Doc{..d, Caret: FirstFrom(d, q, f.Origin)}, Query: q, Origin: f.Origin, Count: f.Count}}",
       "rule": "A query taken back counts its matches again.",
       "killers": [
-        "examples:editor-gui law edit.Editor.CountIsMatches"
+        "examples/editor-gui/edit:law:Editor.CountIsMatches"
       ]
     },
     {
@@ -20,7 +20,7 @@
       "to": "let q = f.Query + t.Text\n\t\tmachines.Stay[State]{Next: Searching{D: Doc{..d, Caret: FirstFrom(d, q, f.Origin)}, Query: q, Origin: f.Origin, Count: piece.Count(d.Buf, f.Query)}}",
       "rule": "A letter typed counts the matches of the new query.",
       "killers": [
-        "examples:editor-gui law edit.Editor.CountIsMatches"
+        "examples/editor-gui/edit:law:Editor.CountIsMatches"
       ]
     },
     {
@@ -416,7 +416,7 @@
       "to": "Make(d, edits, d.Caret)",
       "rule": "After a replace the caret is at the first replaced match.",
       "killers": [
-        "examples:editor-gui law edit.ReplacePutsTheCaretAtTheFirstMatch"
+        "examples/editor-gui/edit:law:ReplacePutsTheCaretAtTheFirstMatch"
       ]
     },
     {
@@ -427,7 +427,7 @@
       "to": "Make(d, edits, hi+t.Text.Len())",
       "rule": "Typing over a selection leaves the caret after the typed text.",
       "killers": [
-        "examples:editor-gui law edit.TypeOverSelectionEndsAfterTheText"
+        "examples/editor-gui/edit:law:TypeOverSelectionEndsAfterTheText"
       ]
     },
     {
@@ -449,7 +449,7 @@
       "to": "Forward(d, start, Column(d, d.Caret)+1, piece.LineEnd(d.Buf, line))",
       "rule": "Up and down keep the caret's column.",
       "killers": [
-        "examples:editor-gui law edit.LineMoveKeepsTheColumn"
+        "examples/editor-gui/edit:law:LineMoveKeepsTheColumn"
       ]
     },
     {
@@ -471,7 +471,7 @@
       "to": "Stay[State]{Next: Editing{D: d}}",
       "rule": "A saved document is not dirty.",
       "killers": [
-        "examples:editor-gui law edit.SavedClearsTheDirtyFlag"
+        "examples/editor-gui/edit:law:SavedClearsTheDirtyFlag"
       ]
     },
     {

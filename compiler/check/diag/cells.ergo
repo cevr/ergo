@@ -10,6 +10,9 @@
 //   - no package let holds one: every task reads a package let;
 //   - a value that holds one converts to no other operation type, which
 //     would hide the cell from these rules (expr's noteConv).
+// A value is made a cell only where these rules see the cell (cellsMade):
+// of an operation type sealed in its package, not as the provider of a
+// context, and, when the value is a resource, of one that includes Closer.
 // What holds a cell is decided once, from the declarations, by
 // expr.HoldsCell, which every rule reads.
 //
@@ -30,7 +33,8 @@ import strings
 
 // Cells is S108 at each use of a local that holds a provider cell in an
 // escaping frame, at each call and each written type whose type argument
-// holds one, and at each package let that holds one. It reads the package's files and
+// holds one, and at each package let that holds one, and refuses each
+// value moved into a cell that may not be one (cellsMade). It reads the package's files and
 // declarations (k), the typer's local types, calls and instantiations
 // (t), and walks the types in a copy of s.
 func Cells(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
@@ -110,7 +114,159 @@ func Cells(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
 			break
 		}
 	}
+	cellsMade(&st, k, t, out)
+}
+
+// cellsMade adds to out the diagnostic of each conversion of t that moves
+// a value into a cell where it may not (stage 0's cellRefusal and R22): the
+// provider of a context is shared by the tasks of the with's block (S106);
+// an operation type with no unexported operation, or of another package,
+// lets a cell be made or passed where these rules do not see it (S108);
+// and one that does not include Closer never releases a resource moved
+// into it (S108, resources R22). The first that holds is the one reported.
+// An imported type is read as a resource from its own package (k.Deps).
+func cellsMade(s mut store.Store, k expr.Pkg, t expr.Typer, out0 []Diag) []Diag {
+	let mut out = out0
+	let mut held option.Option[cellsHeldBy] = option.None
+	for c in t.Convs {
+		if !c.Cell {
+			continue
+		}
+		let names = types.Names{Params: cellsParamsAt(k, c.At), Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+		let from = types.Text(*s, names, c.From)
+		let to = types.Text(*s, names, c.To)
+		let (f, row) = bind.RowOf(k.Ps, c.At)
+		let p = k.Parsed[f]
+		let x = syntax.NodeAt(p.Tree, row)
+		let at = syntax.NodePos(p, x)
+		let d = Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: ""}
+		if slices.Any(out, func(o Diag) bool { o.File == f && o.Offset == at && o.Length == d.Length }) {
+			continue // the typer met the value twice
+		}
+		if cellsShared(k, c.At) {
+			out = out.Append(Diag{..d, Code: "S106", Message: "\(from) provides \(to) only by moving into a cell, a cell is confined to one task, and the provider of a with is shared by the tasks of its block; provide a type whose operations take \(from) by value (types.md, Interface assignability 6)"})
+			continue
+		}
+		let role = types.ReadRole(s, k.Ifaces, k.Foreign, k.Roles, c.To)
+		if !cellsSealedHere(*s, c.To, role) {
+			out = out.Append(Diag{..d, Message: "\(from) converts to \(to) only by moving into a cell, and a cell needs an operation type sealed in its provider's package (an unexported operation), which \(to) is not (types.md, Interface assignability 6)"})
+			continue
+		}
+		let h = match held {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			cellsHeldByOf(k, *s)
+		}
+		held = option.Some{Value: h}
+		if holdsAcross(*s, k, h.own, h.deps, c.From) && !cellsReleases(*s, k, h, c.To, role) {
+			out = out.Append(Diag{..d, Message: "\(from) is a resource and \(to) does not include Closer, so the value would never be released (resources R22); add ..Closer to \(to)"})
+		}
+	}
 	out
+}
+
+// cellsHeldBy is the types that hold a resource: the package's own, and
+// each import's by its path (Resources).
+type cellsHeldBy { own Map[string, bool], deps Map[string, Map[string, bool]] }
+
+func cellsHeldByOf(k expr.Pkg, s store.Store) cellsHeldBy {
+	let mut deps = Map[string, Map[string, bool]]{}
+	for d in k.Deps {
+		deps[d.Path] = Resources(d.S, d.K, Map[string, Map[string, bool]]{})
+	}
+	cellsHeldBy{own: Resources(s, k, deps), deps: deps}
+}
+
+// cellsReleases is whether the package's operation type to includes
+// Closer, itself or through an operation type it includes.
+func cellsReleases(s store.Store, k expr.Pkg, h cellsHeldBy, to dense.ID[store.TKey], role option.Option[types.Role]) bool {
+	if holder(h.own, cellsLocalName(s, to)) {
+		return true
+	}
+	match role {
+	case option.Some{Value: r}:
+		for inc in r.Includes {
+			if holdsAcross(s, k, h.own, h.deps, inc) {
+				return true
+			}
+		}
+	case option.None:
+	}
+	false
+}
+
+// cellsSealedHere is whether to is an operation type of the package with
+// an unexported operation: only a type of the package implements it.
+func cellsSealedHere(s store.Store, to dense.ID[store.TKey], role option.Option[types.Role]) bool {
+	if cellsLocalName(s, to) == "" {
+		return false
+	}
+	match role {
+	case option.Some{Value: r}:
+		for m in r.Members {
+			if !exportedName(m.Name) {
+				return true
+			}
+		}
+	case option.None:
+	}
+	false
+}
+
+// cellsLocalName is the name of the package's own declaration t is, or an
+// instance of, else "".
+func cellsLocalName(s store.Store, t dense.ID[store.TKey]) string {
+	let kind = store.KindOfType(s, t)
+	if kind == store.KNamed {
+		return store.TypeNameText(s, store.ArgOf(s, t))
+	}
+	if kind != store.KInstance {
+		return ""
+	}
+	let o = store.OriginOfType(s, t)
+	if int(o.Import) == 0 { store.DeclText(s, int(o.Decl)) } else { "" }
+}
+
+// cellsShared is whether the value at is, in parentheses or not, the
+// provider of a context entry.
+func cellsShared(k expr.Pkg, at dense.ID[store.PNode]) bool {
+	let mut cur = at
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, cur)) {
+		case option.Some{Value: up}:
+			let (f, row) = bind.RowOf(k.Ps, up)
+			let kind = syntax.KindOf(k.Parsed[f].Tree, syntax.NodeAt(k.Parsed[f].Tree, row))
+			if kind != syntax.KParenExpr {
+				return kind == syntax.KContextEntry
+			}
+			cur = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+// cellsParamsAt is the type parameters of the function at stands in.
+func cellsParamsAt(k expr.Pkg, at dense.ID[store.PNode]) []string {
+	let mut cur = at
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, cur)) {
+		case option.Some{Value: up}:
+			let (f, row) = bind.RowOf(k.Ps, up)
+			let x = syntax.NodeAt(k.Parsed[f].Tree, row)
+			if syntax.KindOf(k.Parsed[f].Tree, x) == syntax.KFuncDecl {
+				for fn in k.Fns {
+					if expr.IsOwn(fn) && fn.File == f && fn.Decl == x {
+						return fn.Params
+					}
+				}
+			}
+			cur = up
+		case option.None:
+			return []string{}
+		}
+	}
 }
 
 // cellsArgText is the message for the type argument arg, which holds h.
@@ -283,17 +439,24 @@ func cellsProgram(m int) (string, []int) {
 	(b.String(), want)
 }
 
-// cellsLines is the lines of the cell diagnostics of the one-file
-// package src: Cells' and the typer's (a conversion, expr's noteConv).
-func cellsLines(src string) []int {
+// cellsChecked is the typer of the one-file package src, and Cells'
+// diagnostics of it.
+func cellsChecked(src string) (expr.Typer, []Diag) {
 	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
 	let mut s = bound
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let t = expr.Check(&s, k)
+	(t, Cells(s, k, t))
+}
+
+// cellsLines is the lines of the cell diagnostics of the one-file
+// package src: Cells' and the typer's (a conversion, expr's noteConv).
+func cellsLines(src string) []int {
+	let (t, ds) = cellsChecked(src)
 	let mut offsets = []int{}
-	for d in Cells(s, k, t) {
+	for d in ds {
 		offsets = offsets.Append(d.Offset)
 	}
 	for d in t.ExactDiags {
@@ -345,4 +508,54 @@ law AWrittenTypeArgumentIsRefusedAsACallsIs(n int) {
 	let src = cellsModel + "type Slot[T] { v T }\n\ntype Use {\n\tm Map[int, \(h.typ)],\n\ts Slot[\(h.typ)],\n}\n\ntype Pair[A] {\n\ts Slot[(\(h.typ), A)],\n\tp Slot[A],\n}\n\nfunc call(x \(h.typ)) {\n\tlet _ = id[\(h.typ)](x)\n}\n\ntype Map[K, V] { k K, v V }\n"
 	let got = cellsLines(src)
 	if h.holds { got == []int{line + 3, line + 4, line + 8, line + 13} } else { got.Len() == 0 }
+}
+
+// cellsAdmission is the program of case n (its digits pick the sealing,
+// the Closer, the provider and the site) and the code of the one refusal a
+// correct checker gives it, or "". The provider is plain data, a resource
+// or a record that holds one, or takes its operations by value, which
+// makes no cell.
+func cellsAdmission(n int) (string, string) {
+	let sealed = n%2 == 0
+	let closer = n/2%2 == 1
+	let provider = n / 4 % 4
+	let site = n / 16 % 4
+	let op = "type Op {\n\tmut Add(n int),\n\(if closer { "\t..Closer,\n" } else { "" })\(if sealed { "\tseal(),\n" } else { "" })}\n\n"
+	let resource = closer || provider == 1 || provider == 2
+	let head = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\nfunc Close(r Res) {}\n\n" + op
+	let fields = if provider == 2 { "r Res, n int" } else { "n int" }
+	let value = if provider == 2 { "Box{r: Res{id: 1}, n: 0}" } else { "Box{n: 0}" }
+	let clause = if closer || provider == 1 { "Op, Closer" } else { "Op" }
+	let box = "type Box { \(fields) } implements \(clause)\n\nfunc Add(b \(if provider == 3 { "Box" } else { "mut Box" }), n int) {}\n\nfunc seal(b Box) {}\n\n\(if closer || provider == 1 { "func Close(b Box) {}\n\n" } else { "" })"
+	let use = match site {
+	case 0:
+		"func main() {\n\tlet o Op = \(value)\n\t_ = o\n}\n"
+	case 1:
+		"func make() Op { \(value) }\n"
+	case 2:
+		"let W = context { Op: \(value) }\n"
+	case _:
+		"func main() {\n\tlet w = context { Op: (\(value)) }\n\t_ = w\n}\n"
+	}
+	let want = if provider == 3 {
+		""
+	} else if site >= 2 {
+		"S106"
+	} else if !sealed || (resource && !closer) {
+		"S108"
+	} else {
+		""
+	}
+	(head + box + use, want)
+}
+
+// CellsAreMadeOnlyWhereTheyStay: a value moves into a cell only of an
+// operation type sealed in its package, not as the provider of a context,
+// and, when it is or holds a resource, only of one that includes Closer;
+// each other conversion through a mut receiver is refused once, and one
+// that makes no cell is admitted.
+law CellsAreMadeOnlyWhereTheyStay(n int) {
+	let (src, want) = cellsAdmission((n%64 + 64) % 64)
+	let (_, got) = cellsChecked(src)
+	if want == "" { got.Len() == 0 } else { got.Len() == 1 && got[0].Code == want }
 }

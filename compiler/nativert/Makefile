@@ -415,15 +415,16 @@ test-darwin-fs: $(DARWIN_SCHED_SRCS) ergo_sys_fs_darwin.c ergo_fs.c ergo_fs_darw
 	./ergo_fs_darwin_test_bin
 	rm -f ergo_fs_darwin_test_bin
 
-# ergo_exec_pipe_darwin.c and ergo_exec_detach_darwin.c call
-# ergo_exec_darwin.c's fork-locked pipe and close, so each links it.
+# ergo_exec_pipe_darwin.c, ergo_exec_detach_darwin.c and
+# ergo_exec_ptyproc_darwin.c call ergo_exec_darwin.c's fork-locked pipe,
+# fork and close, so each links it (ergo_exec_waitfor_darwin.c needs none).
 # ergo_exec_darwin_bound_child.c is the program the memory-bound laws run.
-test-darwin-exec: $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c ergo_exec_darwin_bound_child.c ergo_exec_pipe_darwin.c ergo_exec_pipe_darwin_test.c ergo_exec_detach_darwin.c ergo_exec_detach_darwin_test.c $(SCHED_HDRS)
+test-darwin-exec: $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c ergo_exec_darwin_bound_child.c ergo_exec_pipe_darwin.c ergo_exec_pipe_darwin_test.c ergo_exec_detach_darwin.c ergo_exec_detach_darwin_test.c ergo_exec_waitfor_darwin.c ergo_exec_waitfor_darwin_test.c ergo_exec_ptyproc_darwin.c ergo_exec_ptyproc_darwin_test.c $(SCHED_HDRS)
 	$(CC) $(CFLAGS) ergo_exec_darwin_bound_child.c -o ergo_exec_darwin_bound_child_bin
 	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c -o ergo_exec_darwin_test_bin
 	./ergo_exec_darwin_test_bin
 	rm -f ergo_exec_darwin_test_bin ergo_exec_darwin_bound_child_bin
-	for t in pipe detach; do \
+	for t in pipe detach waitfor ptyproc; do \
 		$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_$${t}_darwin.c ergo_exec_$${t}_darwin_test.c -o ergo_exec_$${t}_darwin_test_bin && ./ergo_exec_$${t}_darwin_test_bin || exit 1; \
 		rm -f ergo_exec_$${t}_darwin_test_bin; \
 	done
@@ -492,8 +493,8 @@ test-script-free: $(FREE_SCHED_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_sc
 	$(BOUND) ./script_test_free_bin
 	rm -f script_test_free_bin
 
-test-exec-pipe-free: $(FREE_SRCS) ergo_exec_pipe.c ergo_exec_pipe_test.c free_start.c ergo_rt.h
-	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) ergo_exec_pipe.c free_start.c ergo_exec_pipe_test.c -o exec_pipe_test_free_bin
+test-exec-pipe-free: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_exec.c ergo_exec_pipe.c ergo_exec_pipe_test.c free_start.c ergo_rt.h ergo_os.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_exec.c ergo_exec_pipe.c free_start.c ergo_exec_pipe_test.c -o exec_pipe_test_free_bin
 	$(BOUND) ./exec_pipe_test_free_bin
 	rm -f exec_pipe_test_free_bin
 

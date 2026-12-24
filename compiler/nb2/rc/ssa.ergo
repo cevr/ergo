@@ -44,7 +44,7 @@ func freeAt(at []int, l int, w int, nb int) int {
 
 // walkBackSSA is walkBack in SSA form: a label is no instruction, and a
 // call's mut arguments, named anew after it, die with its def.
-func walkBackSSA(f mir.Func, i int, skipDef bool, counted []bool, cur mut []uint64, log bool, flips mut []int, work mut int) {
+func walkBackSSA(f mir.Func, i int, skipDef bool, counted []bool, roots []int, cur mut []uint64, log bool, flips mut []int, work mut int) {
 	let ins = f.Code[i]
 	if ins.Op == mir.OLabel {
 		return
@@ -61,7 +61,7 @@ func walkBackSSA(f mir.Func, i int, skipDef bool, counted []bool, cur mut []uint
 			}
 		}
 	}
-	for u in insUsesIn(f, ins) {
+	for u in livenessWithRoots(insUsesIn(f, ins), roots) {
 		if u >= 0 && u < nl && counted[u] && setLive(cur, u, work) && log {
 			*flips = (*flips).Append(u)
 		}
@@ -84,6 +84,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 	let nl = f.Locals.Len()
 	let w = perceus.BitWords(nl)
 	let counted = countedLocals(t, f)
+	let roots = livenessBorrowRoots(f, counted)
 
 	let mut reach = newBoolVec(nb)
 	if nb > 0 {
@@ -151,7 +152,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 			copyWords(&cur, 0, outV, 0, w, work)
 			let mut i = termIdx
 			for i >= blk.Start {
-				walkBackSSA(f, i, two && i == termIdx, counted, &cur, false, &flips, work)
+				walkBackSSA(f, i, two && i == termIdx, counted, roots, &cur, false, &flips, work)
 				i = i - 1
 			}
 			copyWords(&freeV, 0, cur, 0, w, work)
@@ -205,7 +206,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 		let mut k = termIdx
 		for k >= blk.Start {
 			from[k-blk.Start] = flips.Len()
-			walkBackSSA(f, k, two && k == termIdx, counted, &cur, true, &flips, work)
+			walkBackSSA(f, k, two && k == termIdx, counted, roots, &cur, true, &flips, work)
 			upto[k-blk.Start] = flips.Len()
 			k = k - 1
 		}
@@ -239,7 +240,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 
 			if two && idx == termIdx {
 				let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
-				let borrowed = movedOut(f, funcs, idx, filterCounted(insBorrowsIn(f, funcs, ins), counted))
+				let borrowed = movedOut(f, funcs, idx, filterCounted(livenessWithRoots(insBorrowsIn(f, funcs, ins), roots), counted))
 				let distinct = uniqueInts(consumed, borrowed)
 				for u in distinct {
 					let c = countInt(consumed, u)
@@ -347,7 +348,7 @@ func insertFuncSSA(t mir.Table, funcs []mir.Func, f mir.Func, work mut int) mir.
 			}
 
 			let consumed = filterCounted(insConsumesIn(f, funcs, ins), counted)
-			let borrowed = movedOut(f, funcs, idx, filterCounted(insBorrowsIn(f, funcs, ins), counted))
+			let borrowed = movedOut(f, funcs, idx, filterCounted(livenessWithRoots(insBorrowsIn(f, funcs, ins), roots), counted))
 			let distinct = uniqueInts(consumed, borrowed)
 			for u in distinct {
 				let c = countInt(consumed, u)

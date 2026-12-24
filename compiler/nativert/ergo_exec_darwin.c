@@ -162,6 +162,10 @@ static int64_t xfork(void) {
     return pid;
 }
 
+/* xfork for ergo_exec_ptyproc_darwin.c, under the one fork lock too. */
+int64_t ergo_exec_host_fork(void);
+int64_t ergo_exec_host_fork(void) { return xfork(); }
+
 /* The pidfd of pid: a kqueue that turns readable when pid ends; -errno
    (-ESRCH: pid is gone already, or ended unreaped). */
 static int64_t proc_watch(int64_t pid) {

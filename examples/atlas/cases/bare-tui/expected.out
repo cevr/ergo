@@ -1,0 +1,26 @@
+bare atlas on an empty store: the TUI is open
+a second bare atlas: exit 3 atlas: the store state.db is served at URL; draw it with: atlas --server URL
+greet waits on the owner:
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex  0s  may greet ship?
+bare atlas: exit 0
+its daemon: answers nothing, socket there: false, store's lock free: true
+bare atlas beside serve: exit 3 atlas: the store state.db is served at URL; draw it with: atlas --server URL
+it names the served daemon: true
+atlas --server URL:
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex  0s  may greet ship?
+atlas --server URL: exit 0
+serve answers 200
+serve: exit 137
+bare atlas after a kill -9 of serve:
+  |◆ 1 unit
+  |greet ●──●──◆ verify waiting  codex  0s  may greet ship?
+a second bare atlas: exit 3 atlas: the store state.db is served at URL; draw it with: atlas --server URL
+it names a daemon that answers: 200
+bare atlas: exit 137
+its daemon: answers nothing, socket there: false, store's lock free: true
+old: exit 0
+bare atlas after a take-over: exit 3 atlas: the store state.db is served at URL; draw it with: atlas --server URL
+it names the same address: true
+new: exit 143

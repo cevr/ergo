@@ -20,6 +20,24 @@ func Members(k []syntax.Parsed) []Diag {
 			let kd = syntax.KindOf(p.Tree, x)
 			if kd == syntax.KInterfaceType {
 				let it = syntax.InterfaceTypeOf(p.Tree, x)
+				let mut memberNames = Map[string, bool]{}
+				for j in 0..syntax.Len(it.Members) {
+					match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, j)) {
+					case syntax.Field as fd:
+						match membersDupMethodName(p, fd) {
+						case option.Some{Value: nm}:
+							let name = syntax.NodeText(p, nm)
+							if option.IsSome(memberNames.Get(name)) {
+								let at = syntax.NodePos(p, nm)
+								out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, nm) - at, Code: CodeType, Message: "method \(name) is declared twice"})
+							} else {
+								memberNames[name] = true
+							}
+						case option.None:
+						}
+					case _:
+					}
+				}
 				if constraintOnly(p, x, it) {
 					continue
 				}
@@ -266,4 +284,41 @@ law ABorrowInARecordFieldIsRefused(n int) {
 	let p = syntax.Parse(src)
 	let want = []Diag{diag9Span(src, "mut "+ty, CodeType, "a borrow mut T is only a parameter or receiver type (types.md, Borrows 1)")}
 	!p.Failed && Members([]syntax.Parsed{p}) == want
+}
+
+// membersDupMethodName is the name node of a member of an operation type
+// that is a method: a field with one name and a function type. An include
+// (`..I`) has no name, a type-set term is no field, and a law is a law node.
+func membersDupMethodName(p syntax.Parsed, fd syntax.Field) option.Option[dense.ID[syntax.Node]] {
+	if syntax.Len(fd.Names) == 0 {
+		return option.None
+	}
+	match dense.Unpack(fd.Type) {
+	case option.Some{Value: ty}:
+		if syntax.KindOf(p.Tree, ty) == syntax.KFuncType {
+			return option.Some{Value: syntax.Item(p.Tree, fd.Names, 0)}
+		}
+	case option.None:
+	}
+	option.None
+}
+
+// AnOperationTypeDeclaringOneMethodTwiceIsRefused: an operation type of
+// seed n declares one operation name twice (n picks the name and the
+// count of other operations before and between them), and Members reports
+// S108 at the second declaration of the name with stage 0's text and
+// length (decl.go interfaceType); two different names are clean.
+law AnOperationTypeDeclaringOneMethodTwiceIsRefused(n int) {
+	let k = (n%4 + 4) % 4
+	let name = []string{"Get", "Put", "List", "Close"}[k]
+	let a = []string{"Put", "List", "Close", "Get"}[k]
+	let b = []string{"List", "Close", "Get", "Put"}[k]
+	let before = if n/4%2 == 0 { "" } else { "\t\(a)() int,\n" }
+	let between = if n/8%2 == 0 { "" } else { "\t\(b)(x int) string,\n" }
+	let src = "type Op {\n" + before + "\t\(name)() int,\n" + between + "\t\(name)() int,\n}\n"
+	let p = syntax.Parse(src)
+	let at = strings.LastIndex(src, name)
+	let want = []Diag{Diag{File: 0, Offset: at, Length: name.Len(), Code: CodeType, Message: "method \(name) is declared twice"}}
+	let clean = "type Op {\n\t\(name)() int,\n\t\(a)() int,\n}\n"
+	!p.Failed && Members([]syntax.Parsed{p}) == want && Members([]syntax.Parsed{syntax.Parse(clean)}) == []Diag{}
 }

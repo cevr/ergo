@@ -131,6 +131,7 @@
       "rule": "The frames of an inline chain go from the innermost site out (not-run-crunch).",
       "killers": ["compiler/objfmt/debug:law:InlineFramesReadTheSites"],
       "gap": "not-run-crunch"
-    }
+    },
+    {"name":"objfmt-debug-rows-scanned-by-function","origin":"OBJFMT-DEBUG-LINES-ARE-SPLIT-BY-FUNCTION-IN-ONE-WALK-WHERE-EACH-FUNCTION-READS-THEM-ALL r1","file":"compiler/objfmt/debug/line.ergo","decl":"lineSplitRows","from":"\t\tif fn.start < prevEnd {\n","to":"\t\tif true || fn.start < prevEnd {\n","rule":"Disjoint functions advance one row cursor across the sorted LinePc array so each row is read at most once instead of rescanning from zero for every function.","killers":["compiler/objfmt/debug:law:LineRowsAreReadOnce"]}
   ]
 }
