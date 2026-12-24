@@ -1,0 +1,11 @@
+// A catch that names every failure of the call before it leaves nothing for
+// a try to pass on (rows.md, Error rows 6), so the try is dropped. The
+// self-hosted checker once said nothing.
+type Er {}
+func f(n int) int fails Er {
+	if n > 0 {
+		fail Er
+	}
+	n
+}
+func whole() int { try f(1) catch { case Er: 0 } } // want S108
