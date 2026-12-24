@@ -675,7 +675,7 @@ func methodsReceiverOf(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[synta
 			return methodsRefuse(t, fun, "S108", "\(gen.text).\(name): \(methodsExpressionText)")
 		}
 		let inst = types.Resolve(s, envOf(*s, k, *t), x)
-		if hasBadNode(k, *t, x, uint8(1)) || hasInvalidT(*s, inst, 0) {
+		if hasBadNode(k, t, x, uint8(1)) || hasInvalidT(*s, inst, 0) {
 			return methodsRefused
 		}
 		let role = gen.role
