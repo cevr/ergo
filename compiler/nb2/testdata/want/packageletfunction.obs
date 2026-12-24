@@ -1,0 +1,4 @@
+exit 0 |early 41 twice 42 sum 12
+plus 5 adder 8 nested 20
+half 4 -5 shadowed 101
+done!
