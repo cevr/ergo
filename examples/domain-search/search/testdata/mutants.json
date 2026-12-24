@@ -307,7 +307,7 @@
       "to": "\tlet t = Now()\n\tlet ck = cacheKey(k.Label, k.Offset, k.Limit)\n\tlet settled = Search{..s, Cache: cache.Settle(s.Cache, ck, k.Gen, listings, t), InFlight: option.None}\n",
       "rule": "The model's NoGen: an answer is taken only for the load the cache waits on (ShownBelongs; story: a canceled query cannot restore old results).",
       "killers": [
-        "examples/domain-search/search:law:SearchFollowsModel"
+        "examples/domain-search/search:law:ACutLoadIsNeverTaken"
       ]
     },
     {
@@ -318,7 +318,7 @@
       "to": "\tif k.Label != LabelOf(s.Phase) {\n\t\treturn machines.Ignore\n\t}\n\tlet t = Now()\n",
       "rule": "The model's ByLabel: an answer of the current label but an old load is not taken (ShownMonotone).",
       "killers": [
-        "examples/domain-search/search:law:SearchFollowsModel"
+        "examples/domain-search/search:law:ACutLoadIsNeverTaken"
       ]
     },
     {
@@ -340,7 +340,7 @@
       "to": "\t\tlet b = cache.Begin(at.Cache, ck)\n\t\tPlanned{State: fill(Search{..at, Cache: cache.Settle(b.Cache, ck, b.Gen, f.Value, t)}, r, f.Value), Effects: []Effect{}}\n",
       "rule": "The model's RenewOnHit: a hit keeps the entry's freshness (FreshBound; story: fresh results expire one minute after completion even after reuse).",
       "killers": [
-        "examples/domain-search/search:law:SearchFollowsModel"
+        "examples/domain-search/search:law:AHitKeepsTheLoadsFreshness"
       ]
     },
     {
@@ -351,7 +351,7 @@
       "to": "Cache: cache.Cut(s.Cache, ck+\"-\"), InFlight: option.None}, Effects: []Effect{Cancel{Key: k.Value}}}",
       "rule": "The model's KeepPending: a cut load's entry goes, so the label is fetched again (SettledShows).",
       "killers": [
-        "examples/domain-search/search:law:SearchFollowsModel"
+        "examples/domain-search/search:law:ACutLoadIsNeverTaken"
       ]
     },
     {

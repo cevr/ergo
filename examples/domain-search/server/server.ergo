@@ -84,13 +84,13 @@ law ARefusalIsInOrderAndNotStored(isJSON bool, pick uint8, text string) {
 	let body http.Body = if kind == 0 {
 		http.BodyTooLarge{Limit: MaxBodyBytes()}
 	} else if kind == 1 {
-		http.BodyReadFailed
+		http.BodyReadFailed{Reason: text}
 	} else {
 		http.Buffered{Text: text}
 	}
 	let sent = http.Field{Name: "Content-Type", Value: if isJSON { "application/json" } else { "text/plain" }}
 	let r = http.Request{Method: "POST", Path: Mount(), RawPath: Mount(), Query: []http.Field{}, Header: []http.Field{sent}, Body: body}
-	let a = with context { domains.Registry: sample.Sample{}, http.Streaming: http.NewRecorder() } { Answer(r) } catch {
+	let a = with context { domains.Registry: sample.Sample, http.Streaming: http.NewRecorder() } { Answer(r) } catch {
 	case http.Started:
 		return false
 	}
