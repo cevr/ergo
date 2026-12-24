@@ -2414,17 +2414,18 @@ func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 	true
 }
 
-// callWrapperListRefused is whether the call x writes a list of other than
-// one type argument on f, a builtin's wrapper (embed.File[string, int]). The
-// Go checker reads such a list as an index of the builtin, which is no value
-// (expr.go index, needValue), so the refusal is at the wrapper's name and
-// counts nothing. The names in the list and the call's arguments are typed
+// callWrapperListRefused is whether the call x writes a list of type
+// arguments f, a builtin's wrapper, does not take: decode and embedded take
+// one, the type they build, and hash and encode none (maps.Hash[int](1)). The
+// Go checker reads any other list as an index of the builtin, which is no
+// value (expr.go index, needValue), so the refusal is at the wrapper's name
+// and counts nothing. The names in the list and the call's arguments are typed
 // on their own.
 func callWrapperListRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], f Fn) bool {
 	let p = k.Parsed[t.file]
 	let ie = syntax.IndexExprOf(p.Tree, unparen(p.Tree, c.Fun))
 	let n = syntax.Len(ie.Indices)
-	if f.Builtin == "" || n == 1 {
+	if f.Builtin == "" || (n == 1 && (f.Builtin == "decode" || f.Builtin == "embedded")) {
 		return false
 	}
 	let name = syntax.SourceOf(p)[syntax.NodePos(p, fun):syntax.NodeEnd(p, fun)]
@@ -2464,6 +2465,26 @@ law AWrapperOfABuiltinTakesOneTypeArgument(list int, paren bool) {
 		refused
 	}
 	strings.Join(got, "; ") == want
+}
+
+// OnlyDecodeAndEmbeddedTakeATypeArgument: of the four builtins' wrappers,
+// Decode and File are called with one written type argument, and Hash and
+// Encode are refused once, at the wrapper's name; with two, each is refused.
+law OnlyDecodeAndEmbeddedTakeATypeArgument(wrapper int, two bool) {
+	let (path, head, src) = match (wrapper%4 + 4) % 4 {
+	case 0:
+		("maps", "Hash", "// ergo:builtin hash\nfunc Hash[K](k K) uint64 { hash(k) }\n\nfunc use(n int) uint64 { Hash[int](n) }\n")
+	case 1:
+		("codec", "Encode", "// ergo:builtin encode\nfunc Encode[T](v T, w int) { encode(v, w) }\n\nfunc use(n int) { Encode[int](n, n) }\n")
+	case 2:
+		("codec", "Decode", "// ergo:builtin decode\nfunc Decode[T](r int) T { decode[T](r) }\n\nfunc use(n int) int { Decode[int](n) }\n")
+	case _:
+		("embed", "File", "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\nlet a = File[string](\"a.txt\")\n")
+	}
+	let call = strings.LastIndex(src, head+"[")
+	let written = if two { src[0:call] + head + "[bool, " + src[call+head.Len()+1:src.Len()] } else { src }
+	let taken = !two && (head == "Decode" || head == "File")
+	diagTextOf(path, written) == if taken { "" } else { "\(call) S108 \(head) is only called" }
 }
 
 // callArgsRefusedAll types the arguments and the trailing block of c, a call
@@ -2542,16 +2563,26 @@ law RefusedCallsLiteralAddsNoFinding(form int, unknown bool, stray bool) {
 }
 
 // callArgName reports the bare name x, an element of the argument a call
-// writes for a type or a row parameter, when it names no type or a generic
-// one without its arguments (decl.go typExpr, rowElem). A name inside a
-// larger type is the type walk's (walkTypeAstMode).
+// writes for a type or a row parameter, when it names no type, a type set or a
+// generic one without its arguments (decl.go typExpr, rowElem). Another name
+// inside a larger type is the type walk's (walkTypeAstMode).
 func callArgName(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], isRow bool, isUses bool) {
 	let p = k.Parsed[t.file]
+	let env = envOf(*s, k, *t)
+	if isRow {
+		let set = assignTypeSetName(s, k, *t, p, env, ownParams(k, *t), x)
+		if set != "" {
+			let why = if isUses { "a capability: a capability is a named interface with methods (rows.md, Capability rows 3)" } else { "an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)" }
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S104", Message: "\(set) is not \(why)"})
+			return
+		}
+	} else if assignTypeSetInArgument(s, k, t, p, env, ownParams(k, *t), x, true) {
+		return
+	}
 	if syntax.KindOf(p.Tree, x) != syntax.KIdent {
 		return
 	}
 	let name = types.NameText(p, x)
-	let env = envOf(*s, k, *t)
 	if types.IsKnownTypeName(*s, env, x) || callArgIsClaimSelf(k, *t, name, isRow) {
 		bareGeneric(s, k, t, env, x, name, name)
 		return
@@ -2880,7 +2911,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		if ok {
 			let p0 = if store.KindOfType(*s, renamed[0]) == store.KPointer || store.KindOfType(*s, rt.Value) == store.KPointer { infer.ReceiverBase(*s, renamed[0]) } else { renamed[0] }
 			let a0 = if store.KindOfType(*s, renamed[0]) == store.KPointer || store.KindOfType(*s, rt.Value) == store.KPointer { infer.ReceiverBase(*s, rt.Value) } else { rt.Value }
-			ok = infer.Argument(s, &t.frame, k.Unions, frame, p0, a0, all)
+			ok = infer.Argument(s, &t.frame, callClaims(s, k, a0), frame, p0, a0, all)
 		}
 		ins = ins.Append(infer.Unknown)
 	case option.None:
@@ -3013,7 +3044,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 					callNotErrorDiag(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value, ne)
 					ok = false
 				case option.None:
-					ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], argForInfer, all)
+					ok = infer.Argument(s, &t.frame, callClaims(s, k, argForInfer), frame, renamed[i+m], argForInfer, all)
 					if !ok && !t.deferLitDiag && i+m < params.Len() {
 						argMismatch(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value)
 						if named && !callRefusedAt(*t, tr, a, argMark) {
@@ -3223,6 +3254,137 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		}
 		option.None
 	}
+}
+
+// callClaims is the unions and claims inference reads for an argument of
+// type at: k's own, and, when another package declares at, the operation
+// types at's declaration claims there, ported into k (types.UnionsOf reads
+// the claims of k's own types only). A provider of an import, or of a
+// package an import reaches, so binds the parameters its claim names, a
+// failure row that no other argument mentions among them (unify.go
+// declaredInstance reads any package's).
+func callClaims(s mut store.Store, k Pkg, at dense.ID[store.TKey]) infer.Unions {
+	let t = infer.Unmarked(*s, at)
+	match callClaimant(*s, k, t) {
+	case option.Some{Value: id}:
+		let di = depOf(k, id.Path)
+		if di < 0 {
+			return k.Unions
+		}
+		let d = k.Deps[di]
+		let decl = match store.Lookup(d.S, id.Name) {
+		case option.Some{Value: dd}:
+			dense.Index(dd)
+		case option.None:
+			return k.Unions
+		}
+		if decl >= d.K.facts.decls.Len() || d.K.facts.decls[decl].claims.Len() == 0 {
+			return k.Unions
+		}
+		let mut out = k.Unions
+		for claim in d.K.facts.decls[decl].claims {
+			match port(s, k, d, claim) {
+			case option.Some{Value: op}:
+				if store.KindOfType(*s, t) == store.KInstance {
+					infer.AddGenericClaim(&out, store.OriginOfType(*s, t), op)
+				} else {
+					infer.AddClaim(&out, t, op)
+				}
+			case option.None:
+			}
+		}
+		out
+	case option.None:
+		k.Unions
+	}
+}
+
+// callClaimant is the path and name of t's declaration when another
+// package declares it: an import, or a package an import reaches, whose
+// types are rows of k's foreign table (types.WithReach).
+func callClaimant(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[types.DeclIdentity] {
+	let fi = foreignIdxOf(s, t)
+	if fi >= 0 {
+		return if fi < k.Foreign.Len() { option.Some{Value: types.DeclIdentity{Path: k.Foreign[fi].Path, Name: k.Foreign[fi].Name}} } else { option.None }
+	}
+	match lookupTypeDeclRef(s, k, t) {
+	case option.Some{Value: ref}:
+		let i = int(ref.Import)
+		if i == 0 || i > k.Ifaces.Len() || int(ref.Decl) >= k.Ifaces[i-1].Decls.Len() {
+			return option.None
+		}
+		option.Some{Value: types.DeclIdentity{Path: k.Ifaces[i-1].Path, Name: k.Ifaces[i-1].Decls[int(ref.Decl)].Name}}
+	case option.None:
+		option.None
+	}
+}
+
+// ImportedProviderBindsItsClaimsParameters: a generic function over an
+// operation type, called with a provider, records the instance the
+// provider's claim names, the result and the failure row, which no other
+// argument mentions: for a provider of the package, of an import, and of a
+// package only an import reaches; from a claim that leaves its row out
+// (the empty row), one that fails, and a generic provider's at the
+// argument's type arguments. Two packages that each declare a Wire keep
+// their own claims.
+law ImportedProviderBindsItsClaimsParameters(pick int) {
+	let direct = "import a\nimport b\nimport lib\n\nfunc use(x a.Wire, y b.Wire, z a.Crate[bool]) int { "
+	let reached = "import lib\nimport mid\n\nfunc use(h mid.Held) int { "
+	let cases = [][]string{
+		[]string{"own", "import lib\n\ntype Own {} implements lib.Carrier[int, bool, lib.Down]\n\nfunc Carry(_ Own, c int) bool fails lib.Down { true }\n\nfunc use(x Own) int { lib.Through(x, 1) }\n", "int;bool;lib.Down"},
+		[]string{"direct", direct + "lib.Through(x, 1) }\n", "int;string;"},
+		[]string{"direct", direct + "lib.Through(y, 1) }\n", "int;bool;lib.Down"},
+		[]string{"direct", direct + "lib.Through(z, 1) }\n", "int;bool;lib.Down"},
+		[]string{"reached", reached + "lib.Through(h.A, 1) }\n", "int;string;"},
+		[]string{"reached", reached + "lib.Through(h.B, 1) }\n", "int;bool;lib.Down"},
+		[]string{"reached", reached + "lib.Through(h.C, 1) }\n", "int;bool;lib.Down"},
+	}
+	let c = cases[(pick%cases.Len()+cases.Len())%cases.Len()]
+	callClaimsProbe(c[0], c[1]) == (c[2], "")
+}
+
+// callClaimsProbe is the type arguments recorded for the one generic call
+// of src, and its lookup diagnostics: src imports lib alone (own), lib with
+// a and b (direct), or lib with mid, through which it reaches a and b.
+func callClaimsProbe(shape string, src string) (string, string) {
+	let lib = callClaimsDep("lib", "type Down {}\n\ntype Carrier[C, O, F] {\n\tCarry(c C) O fails F,\n}\n\nfunc Through[C, O, F](t Carrier[C, O, F], c C) int { 0 }\n", []Dep{}, []Dep{})
+	let a = callClaimsDep("a", "import lib\n\ntype Wire {} implements lib.Carrier[int, string]\n\nfunc Carry(_ Wire, c int) string { \"\" }\n\ntype Crate[T] { V T } implements lib.Carrier[int, T, lib.Down]\n\nfunc Carry[T](x Crate[T], c int) T fails lib.Down { x.V }\n", []Dep{lib}, []Dep{})
+	let b = callClaimsDep("b", "import lib\n\ntype Wire {} implements lib.Carrier[int, bool, lib.Down]\n\nfunc Carry(_ Wire, c int) bool fails lib.Down { true }\n", []Dep{lib}, []Dep{})
+	let mid = callClaimsDep("mid", "import a\nimport b\n\ntype Held { A a.Wire, B b.Wire, C a.Crate[bool] }\n", []Dep{a, b}, []Dep{lib})
+	let main = if shape == "own" {
+		callClaimsDep("main", src, []Dep{lib}, []Dep{})
+	} else if shape == "direct" {
+		callClaimsDep("main", src, []Dep{a, b, lib}, []Dep{})
+	} else {
+		callClaimsDep("main", src, []Dep{lib, mid}, []Dep{a, b})
+	}
+	let mut s = main.S
+	let t = Check(&s, main.K)
+	let names = types.Names{Params: []string{}, Foreign: main.K.Foreign, Pkg: "", Deps: main.K.Ifaces}
+	let mut args = []string{}
+	for inst in t.Insts {
+		for x in inst.Args {
+			args = args.Append(types.Text(s, names, x))
+		}
+	}
+	let mut diags = []string{}
+	for d in t.LookupDiags {
+		diags = diags.Append("\(d.Code) \(d.Message)")
+	}
+	(strings.Join(args, ";"), strings.Join(diags, "\n"))
+}
+
+// callClaimsDep is the package at path whose one file is src, loaded over
+// deps, its imports in their order, and reach, the packages they read.
+func callClaimsDep(path string, src string, deps []Dep, reach []Dep) Dep {
+	let files = []bind.File{bind.File{Name: path + ".ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let frozen = slices.Transform(deps, func(d Dep) store.Frozen { store.Freeze(d.S) })
+	let ifaces = slices.Transform(deps, func(d Dep) types.Iface { types.Interface(d.S, slices.Transform(d.K.Files, func(f bind.File) syntax.Parsed { f.Parsed }), d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces) })
+	let (bound, u) = bind.Bind(bind.Collect(path, files), frozen, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, types.ExtOf(s, ifaces), []types.Foreign{}, ifaces, false)
+	Dep{Path: path, S: s, K: WithReachDeps(WithDeps(k, deps), reach)}
 }
 
 // callLoose is a generic call's argument, by its position in the call's
@@ -3644,9 +3806,9 @@ test FuncTypedArgumentKeepsItsMark {
 test UnindexedBuiltinRecordsNoCallee {
 	let decl = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\n"
 	let plain = decl + "func use(n int) uint64 { Hash(n) }\n"
-	let indexedSrc = decl + "func use[K comparable](k K) uint64 { Hash[K](k) }\n"
+	let indexedSrc = "// ergo:builtin decode\nfunc Decode[T](r int) T { decode[T](r) }\n\nfunc use(n int) string { Decode[string](n) }\n"
 	assert entryTextOf("maps", plain, "Hash") == ""
-	assert entryTextOf("maps", indexedSrc, "Hash[K]") == "func(P0) uint64"
+	assert entryTextOf("codec", indexedSrc, "Decode[string]") == "func(int) string"
 }
 
 // BuiltinWrapperArityIsItsOwn: a builtin wrapper called with a count its
@@ -3660,8 +3822,8 @@ test BuiltinWrapperArityIsItsOwn {
 // signature would refuse is checked by its builtin's rule, so the
 // signature's mismatch at it is dropped.
 test BuiltinArgsAreNotTheSignatures {
-	let src = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\nfunc use(s string) uint64 { Hash[int](s) }\n"
-	assert diagTextOf("maps", src) == ""
+	let src = "// ergo:builtin decode\nfunc Decode[T](r int) T { decode[T](r) }\n\nfunc use(s string) string { Decode[string](s) }\n"
+	assert diagTextOf("codec", src) == ""
 }
 
 // ExplicitRowArgumentResolvesAsRow: an explicit row argument of a
