@@ -3551,6 +3551,77 @@ law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider() {
 	held && caught && drawn == 2
 }
 
+// AnIncludedBindingGivesTheIncluderItsObligation: a member law of Meter
+// runs under each named context that binds Meter, itself or by a context it
+// includes, as the Go route lists and judges it: under inner, under outer,
+// which includes inner, and under outmost, which includes outer, the
+// provider is inner's gauge{n: 1}, so Pos holds and Two is refuted; under
+// after and before, which include inner and replace its Meter on either
+// side of the include, it is their own dial{n: 2}, so both hold, and the
+// run "for dial" is the one under after. Two contexts that include each
+// other, which the Go route's checker refuses, list each run once.
+//
+// Kills mutant 'laws-included-binding-has-no-obligation' (the listing
+// reads a context's own entries only: outer and outmost have no run, with
+// no line that says so).
+law AnIncludedBindingGivesTheIncluderItsObligation() {
+	let meter = "type Meter {\n\tRead() int,\n\n\tlaw Pos() { Read() > 0 },\n\tlaw Two() { Read() == 2 },\n}\n\ntype gauge { n int, f func() int } implements Meter\n\nfunc Read(g gauge) int { g.n }\n\ntype dial { n int, f func() int } implements Meter\n\nfunc Read(d dial) int { d.n }\n\nfunc zero() int { 0 }\n\n"
+	let got = match selflawsIncludeRuns(meter + "let inner = context { Meter: gauge{n: 1, f: zero} }\n\nlet outer = context { inner }\n\nlet outmost = context { outer }\n\nlet after = context { inner, replace Meter: dial{n: 2, f: zero} }\n\nlet before = context { replace Meter: dial{n: 2, f: zero}, inner }\n") {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	let mut runs = []string{}
+	for r in got.Results {
+		if r.InterpStatus != VHolds && r.InterpStatus != VDisagree {
+			return false
+		}
+		runs = runs.Append("\(r.Label): \(r.InterpStatus == VHolds)")
+	}
+	let mut want = []string{}
+	for c in []string{"after", "before", "inner", "outer", "outmost"} {
+		want = want.Append("law Meter.Pos under \(c): true")
+		want = want.Append("law Meter.Two under \(c): \(c == "after" || c == "before")")
+	}
+	if slices.Sort(runs) != slices.Sort(want) || !selflawsUnlistedAs(got, "law Meter.Pos for dial", true, "") {
+		return false
+	}
+	let cycle = match selflawsIncludeRuns(meter + "let one = context { two, Meter: gauge{n: 1, f: zero} }\n\nlet two = context { one }\n") {
+	case option.Some as s:
+		s.Value
+	case option.None:
+		return false
+	}
+	let labels = slices.Transform(cycle.Results, func(r LawResult) string { r.Label })
+	slices.Sort(labels) == []string{"law Meter.Pos under one", "law Meter.Pos under two", "law Meter.Two under one", "law Meter.Two under two"}
+}
+
+// selflawsIncludeRuns is the summary of the interpreter's runs of the
+// package demo of source src.
+func selflawsIncludeRuns(src string) option.Option[Summary] {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		LoadPackages("/ws", "", []string{"./demo"}) catch {
+		case LoadError:
+			return option.None
+		}
+	}
+	option.Some{Value: RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})}
+}
+
 // MemberAndContextLawProgramsRunExitsAtReturn: a member law's program
 // (lowerMemberProgram) and a context law's (selflawsContextProgram) run an
 // exit action (scope.OnExit) of a provider's operation at that operation's
