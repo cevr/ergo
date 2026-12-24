@@ -497,7 +497,7 @@
       "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WHEN-A-CONTEXTS-ENTRIES-CHANGE-ORDER-WHERE-A-STALE-ANSWER-IS-SERVED r1",
       "file": "compiler/check/summary/extract.ergo",
       "from": "\tfor t in rows.Types {",
-      "to": "\tfor t in sortAndDedupeTypes(st.sec.Types, st.sec.Syms, rows.Types) {",
+      "to": "\tfor t in slices.Sort(rows.Types) {",
       "rule": "A context's keys are in the interface in source order: an importer's with facts name an entry by its position.",
       "killers": [
         "compiler/check/summary:law:ContextEntryOrderMovesTheInterfaceDigest"
@@ -507,9 +507,9 @@
       "name": "summary-digest-forgets-entry-bounds",
       "origin": "CHECK-SUMMARY-INTERFACE-DIGEST-MOVES-WHEN-A-CONTEXTS-ENTRIES-CHANGE-ORDER-WHERE-A-STALE-ANSWER-IS-SERVED r1",
       "file": "compiler/check/summary/extract.ergo",
-      "from": "\tfor i in 0..rows.Types.Len() {\n\t\tst.sec.CtxEntryNames",
-      "to": "\tfor i in 0..0 {\n\t\tst.sec.CtxEntryNames",
-      "rule": "Where each entry of a context starts and which context an include names are in the interface: a swap of an include that binds nothing, or of two that bind the same, moves the digest.",
+      "from": "\t\tout.Spans[at] = uint32(out.Names.Len() - at)\n\t}\n\topen",
+      "to": "\t\tout.Spans[at] = uint32(out.Names.Len() - at)\n\t\tif out.Names.Len() == at+1 {\n\t\t\tout.Names = out.Names[0:at]\n\t\t\tout.Types = out.Types[0:at]\n\t\t\tout.Spans = out.Spans[0:at]\n\t\t}\n\t}\n\topen",
+      "rule": "An include that binds nothing is an entry of the interface too: a swap of it with another entry moves the position an importer's with facts name.",
       "killers": [
         "compiler/check/summary:law:ContextEntryOrderMovesTheInterfaceDigest"
       ]
