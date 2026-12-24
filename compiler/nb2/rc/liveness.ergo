@@ -70,6 +70,9 @@ func insConsumesIn(f mir.Func, funcs []mir.Func, ins mir.Ins) []int {
 		}
 		return out
 	}
+	if op == mir.OMove && mir.LentLocal(f, ins.D) {
+		return []int{}
+	}
 	insConsumes(ins)
 }
 
@@ -87,6 +90,9 @@ func insBorrowsIn(f mir.Func, funcs []mir.Func, ins mir.Ins) []int {
 			}
 		}
 		return out
+	}
+	if op == mir.OMove && mir.LentLocal(f, ins.D) {
+		return addLoc([]int{}, ins.A)
 	}
 	insBorrows(ins)
 }
@@ -235,8 +241,65 @@ func countedLocals(t mir.Table, f mir.Func) []bool {
 	let mut counted = newBoolVec(nl)
 	for i in 0..nl {
 		counted[i] = isCounted(t, f, i) && !mir.LentParam(f, i)
+		if mir.LentLocal(f, i) {
+			counted[i] = false
+		}
 	}
 	counted
+}
+
+// livenessBorrowRoots maps each borrowed projection local of f to its
+// owned counted root local (or -1 when rooted at a LentParam or an
+// OLocalRef pinned slot, or when f has no BorrowedLocals).
+func livenessBorrowRoots(f mir.Func, counted []bool) []int {
+	let nl = f.Locals.Len()
+	if f.BorrowedLocals.Len() == 0 {
+		return []int{}
+	}
+	let mut parent = []int{}
+	for _ in 0..nl {
+		parent = parent.Append(-1)
+	}
+	for ins in f.Code {
+		let d = insDef(ins)
+		if d >= 0 && d < nl && mir.LentLocal(f, d) {
+			if ins.Op == mir.OField || ins.Op == mir.OIndex || ins.Op == mir.OPayload || ins.Op == mir.OMove {
+				parent[d] = ins.A
+			}
+		}
+	}
+	let mut roots = []int{}
+	for i in 0..nl {
+		if !mir.LentLocal(f, i) {
+			roots = roots.Append(-1)
+			continue
+		}
+		let mut cur = parent[i]
+		let mut steps = 0
+		for cur >= 0 && cur < nl && mir.LentLocal(f, cur) && steps <= nl {
+			cur = parent[cur]
+			steps = steps + 1
+		}
+		if cur >= 0 && cur < counted.Len() && counted[cur] {
+			roots = roots.Append(cur)
+		} else {
+			roots = roots.Append(-1)
+		}
+	}
+	roots
+}
+
+func livenessWithRoots(xs []int, roots []int) []int {
+	if roots.Len() == 0 {
+		return xs
+	}
+	let mut out = xs
+	for u in xs {
+		if u >= 0 && u < roots.Len() && roots[u] >= 0 {
+			out = out.Append(roots[u])
+		}
+	}
+	out
 }
 
 // The live sets below count every word they write into work: a new set
@@ -339,7 +402,7 @@ func liveBits(a []uint64, aOff int, b []uint64, bOff int, useB bool, force int, 
 // its def dies (not a two-exit call's, which defines on its edges only),
 // its counted uses come alive. When log is true each flipped bit is
 // appended to flips.
-func walkBack(f mir.Func, ins mir.Ins, skipDef bool, counted []bool, cur mut []uint64, log bool, flips mut []int, work mut int) {
+func walkBack(f mir.Func, ins mir.Ins, skipDef bool, counted []bool, roots []int, cur mut []uint64, log bool, flips mut []int, work mut int) {
 	let nl = counted.Len()
 	if !skipDef {
 		let d = insDef(ins)
@@ -347,7 +410,7 @@ func walkBack(f mir.Func, ins mir.Ins, skipDef bool, counted []bool, cur mut []u
 			*flips = (*flips).Append(d)
 		}
 	}
-	for u in insUsesIn(f, ins) {
+	for u in livenessWithRoots(insUsesIn(f, ins), roots) {
 		if u >= 0 && u < nl && counted[u] && setLive(cur, u, work) && log {
 			*flips = (*flips).Append(u)
 		}
@@ -359,6 +422,7 @@ func computeLiveness(t mir.Table, f mir.Func, g cfg, work mut int) liveness {
 	let nl = f.Locals.Len()
 	let w = perceus.BitWords(nl)
 	let counted = countedLocals(t, f)
+	let roots = livenessBorrowRoots(f, counted)
 	let mut liveIn = zeroWords(nb*w, work)
 	let mut liveOut = zeroWords(nb*w, work)
 	let mut outV = zeroWords(w, work)
@@ -392,7 +456,7 @@ func computeLiveness(t mir.Table, f mir.Func, g cfg, work mut int) liveness {
 			copyWords(&cur, 0, outV, 0, w, work)
 			let mut k = b.end - 1
 			for k >= b.start {
-				walkBack(f, f.Code[k], b.failCall && k == b.end-1, counted, &cur, false, &flips, work)
+				walkBack(f, f.Code[k], b.failCall && k == b.end-1, counted, roots, &cur, false, &flips, work)
 				k = k - 1
 			}
 			if !sameWords(outV, 0, liveOut, bi*w, w) || !sameWords(cur, 0, liveIn, bi*w, w) {
