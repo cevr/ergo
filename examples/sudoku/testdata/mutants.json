@@ -1,5 +1,5 @@
 {
-  "about": "Sudoku representation, search and formatter mutants. Killers are the examples suite (examples:sudoku: its laws, tests and CLI cases); each rule names the law or test that kills it.",
+  "about": "Sudoku representation, search and formatter mutants. A killer is a law of the declaration the row is about, or examples:sudoku, which runs the recorded CLI cases alone (no law); each rule names the law or case that kills it.",
   "mutants": [
     {
       "name": "v2-highest-digit-first",
@@ -14,7 +14,7 @@
         ]
       },
       "killers": [
-        "examples:sudoku"
+        "examples/sudoku/propagate:law:FirstChoiceIsLowest"
       ]
     },
     {
@@ -30,7 +30,7 @@
         ]
       },
       "killers": [
-        "examples:sudoku"
+        "examples/sudoku/propagate:law:FirstChoiceIsLowest"
       ]
     },
     {
@@ -78,7 +78,7 @@
         ]
       },
       "killers": [
-        "examples:sudoku"
+        "examples/sudoku/board:law:LineRoundTrip"
       ]
     },
     {

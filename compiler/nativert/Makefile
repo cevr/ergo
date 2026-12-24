@@ -492,8 +492,8 @@ test-script-free: $(FREE_SCHED_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_sc
 	$(BOUND) ./script_test_free_bin
 	rm -f script_test_free_bin
 
-test-exec-pipe-free: $(FREE_SRCS) ergo_exec_pipe.c ergo_exec_pipe_test.c free_start.c ergo_rt.h
-	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) ergo_exec_pipe.c free_start.c ergo_exec_pipe_test.c -o exec_pipe_test_free_bin
+test-exec-pipe-free: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_exec.c ergo_exec_pipe.c ergo_exec_pipe_test.c free_start.c ergo_rt.h ergo_os.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_exec.c ergo_exec_pipe.c free_start.c ergo_exec_pipe_test.c -o exec_pipe_test_free_bin
 	$(BOUND) ./exec_pipe_test_free_bin
 	rm -f exec_pipe_test_free_bin
 

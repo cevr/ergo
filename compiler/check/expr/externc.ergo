@@ -144,48 +144,10 @@ func externcVouchedArg(arg string) bool {
 	strings.TrimSpace(inner[0:n]).Len() > 0
 }
 
-// externcParsedOf is the parsed file holding fn's declaration.
-func externcParsedOf(k Pkg, fn Fn) option.Option[syntax.Parsed] {
-	if fn.fromDep >= 0 {
-		if fn.fromDep >= k.Deps.Len() {
-			return option.None
-		}
-		let dk = k.Deps[fn.fromDep].K
-		if fn.File < 0 || fn.File >= dk.Parsed.Len() {
-			return option.None
-		}
-		return option.Some{Value: dk.Parsed[fn.File]}
-	}
-	if fn.File < 0 || fn.File >= k.Parsed.Len() {
-		return option.None
-	}
-	option.Some{Value: k.Parsed[fn.File]}
-}
-
-// externcFnIsC is whether fn declares an extern c function.
-func externcFnIsC(k Pkg, fn Fn) bool {
-	let p = match externcParsedOf(k, fn) {
-	case option.Some{Value: v}:
-		v
-	case option.None:
-		return false
-	}
-	if dense.Index(fn.Decl) >= syntax.NumNodes(p.Tree) || syntax.KindOf(p.Tree, fn.Decl) != syntax.KFuncDecl {
-		return false
-	}
-	externcIsCDecl(p, syntax.FuncDeclOf(p.Tree, fn.Decl))
-}
-
-// externcFnVouched is whether fn's declaration carries the vouched
-// `ergo:wait none` line.
-func externcFnVouched(k Pkg, fn Fn) bool {
-	let p = match externcParsedOf(k, fn) {
-	case option.Some{Value: v}:
-		v
-	case option.None:
-		return false
-	}
-	match syntax.DirectiveAbove(p, syntax.NodePos(p, fn.Decl), "ergo:wait") {
+// externcWaitNone is whether declaration d carries the vouched
+// `ergo:wait none` line (Fn.WaitNone).
+func externcWaitNone(p syntax.Parsed, d dense.ID[syntax.Node]) bool {
+	match syntax.DirectiveAbove(p, syntax.NodePos(p, d), "ergo:wait") {
 	case option.Some{Value: arg}:
 		externcVouchedArg(arg)
 	case option.None:
@@ -309,7 +271,7 @@ func externcWalk(k Pkg, file int, tr syntax.Tree, x dense.ID[syntax.Node], ctx e
 		if cur.task || cur.actor {
 			match calls.Get(dense.Index(pnode(k, file, x))) {
 			case option.Some{Value: co}:
-				if externcFnIsC(k, co.Callee) && !externcFnVouched(k, co.Callee) {
+				if co.Callee.ExternC && !co.Callee.WaitNone {
 					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: file, At: x, Code: "S108", Message: "a C call may block this thread's scheduler: only main and functions it calls directly may call extern c"})
 				}
 			case option.None:
@@ -458,4 +420,81 @@ law ExternCStatusIsATypedFailure(n int) {
 	let statusS108 = strings.Contains(externcDiags(badStatus), "S108")
 	let lenS108 = strings.Contains(externcDiags(badLen), "S108")
 	okStatus && statusS108 && lenS108
+}
+
+// externcHostDep is the package host of src, loaded with the c
+// qualifier's foreign table.
+func externcHostDep(src string) Dep {
+	let files = []bind.File{bind.File{Name: "host.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("host", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, types.QualifierForeign(), []types.Iface{}, false)
+	Dep{Path: "host", S: s, K: k}
+}
+
+// externcImporterDiags is the diagnostics Check finds in src, which
+// imports host and may import the task package stub, each "offset code
+// message", one per line. The two stand in import order (sorted), by
+// which an import's reference finds its store.
+func externcImporterDiags(src string, host Dep) string {
+	let task = depPkg("task", "type Task {}\nfunc Go(body func() int32) Task { Task{} }\n")
+	let deps = []Dep{host, task}
+	let mut ifaces = []types.Iface{}
+	let mut frozen = []store.Frozen{}
+	for d in deps {
+		ifaces = ifaces.Append(types.Interface(d.S, d.K.Parsed, d.K.Kinds, d.K.Ext, d.K.Foreign, []types.Iface{}))
+		frozen = frozen.Append(store.Freeze(d.S))
+	}
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), frozen, ps, files, 1)
+	let mut s = bound
+	let k0 = Load(&s, files, u, ps, types.ExtOf(s, ifaces), types.QualifierForeign(), ifaces, false)
+	let t = Check(&s, WithDeps(k0, deps))
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[d.File].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// ExternTargetsReadOnlySummaries: what an importer finds of a call of an
+// imported extern c function rests on what the loaded function records
+// (Fn.ExternC and Fn.WaitNone, the facts a summary holds as FnTargets
+// and DeclDirectives), never on the dependency's source. Seed n draws
+// the C symbol, whether its declaration is vouched and whether it is
+// extern c at all; each case calls it from main, a task body and an
+// actor's handler. The findings hold the blocking S108 exactly for an
+// unvouched extern c call in a task or a handler, and are the same when
+// the loaded dependency's trees say the opposite of both facts and its
+// other function's body is gone.
+law ExternTargetsReadOnlySummaries(n int) {
+	let a = ((n % 1000) + 1000) % 1000
+	let sym = []string{"abs", "labs", "toupper"}[a%3]
+	let vouched = a/3%2 == 1
+	let isC = a/6%4 != 0
+	let hostSrc = func(c bool, wait bool, body string) string {
+		let line = if wait { "// ergo:wait none (vouched: it reads its argument)\n" } else { "// it reads its argument\n" }
+		let route = if c { "extern c libc.\(sym)" } else { "extern go example.com/h.\(sym)" }
+		"\(line)\(route) func Call(x int32) int32 needs c.Foreign\n\nfunc Twice(x int32) int32 { \(body) }\n"
+	}
+	let host = externcHostDep(hostSrc(isC, vouched, "x + x"))
+	let other = []syntax.Parsed{syntax.Parse(hostSrc(!isC, !vouched, "x"))}
+	let bare = Dep{Path: host.Path, S: host.S, K: Pkg{..host.K, Parsed: other}}
+	let call = "host.Call(host.Twice(int32(1)))"
+	let srcs = []string{
+		"import host\n\nfunc main() needs c.Foreign {\n\tlet _ = \(call)\n}\n",
+		"import host\nimport task\n\nfunc main() needs c.Foreign {\n\tlet t = task.Go() { \(call) }\n\tlet _ = t\n}\n",
+		"import host\n\ntype S = Idle{}\ntype E = Ping{}\n\nfunc Step(s S, e E) int {\n\tlet _ = \(call)\n\t1\n}\n\ntype M machine[S, E] { initial: Idle, step: Step }\n",
+	}
+	let mut ok = true
+	for place, src in srcs {
+		let got = externcImporterDiags(src, host)
+		ok = ok && externcHasBlocking(got) == (isC && !vouched && place != 0) && externcImporterDiags(src, bare) == got
+	}
+	ok
 }

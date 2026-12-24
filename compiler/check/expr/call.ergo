@@ -705,6 +705,9 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		if cf.Value.IntBits && t.record {
 			t.Narrows = t.Narrows.Append(Narrow{At: pnode(k, t.file, x), Proof: ProofBits})
 		}
+		if indexed && callArgsRefused(s, k, t, x, c, fun, cf.Value) {
+			return option.None
+		}
 	case option.None:
 	}
 	if c.Trailing == dense.NoID[syntax.Node]() && !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KSelectorExpr {
@@ -926,10 +929,20 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		}
 	}
 	if c.Trailing != dense.NoID[syntax.Node]() || !isSome(callee) {
+		if c.Trailing != dense.NoID[syntax.Node]() && !isSome(callee) {
+			methodsTrailingReceiver(s, k, t, fun)
+		}
 		if !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KIdent && !isBuiltin(k, *t, fun, "with") && !isBuiltin(k, *t, fun, "within") && !isBuiltin(k, *t, fun, "encode") && !isBuiltin(k, *t, fun, "decode") && !isBuiltin(k, *t, fun, "wired") && !isBuiltin(k, *t, fun, "len") && !isBuiltin(k, *t, fun, "hash") {
 			match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, fun)) {
 			case bind.Outside:
 				if c.Trailing != dense.NoID[syntax.Node]() || indexed {
+					expr(s, k, t, fun, Free)
+				}
+			case bind.Declared as d:
+				// A function value called with a block: the call is not
+				// typed, but its callee's type is recorded, for the
+				// footprint reads the value's row there.
+				if c.Trailing != dense.NoID[syntax.Node]() && !indexed && isSome(dense.Unpack(dense.Of(t.defs, d.At))) {
 					expr(s, k, t, fun, Free)
 				}
 			case _:
@@ -966,10 +979,6 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		return option.None
 	}
 	if f.Params.Len() == 0 {
-		if indexed {
-			args(s, k, t, c, []dense.ID[store.TKey]{})
-			return option.None
-		}
 		if !dropsSite(*s, k, f.Sig, n) {
 			note(k, t, c.Fun, ownShown(s, f, f.Sig))
 		}
@@ -1142,6 +1151,16 @@ law TrailingBlockCallsAreTyped(n int) {
 	let plain = "func apply(f func() int) int { try f() }\n\nfunc use() int {\n\tapply() { \(3 + n%5) }\n}\n"
 	let retry = "type ErrB { Code int }\n\nfunc retry[E](n int, f func() int fails E) int fails E | ErrB { try f() + n }\n\nfunc use() int fails ErrB {\n\tretry(\(n % 5)) { 1 }\n}\n"
 	probeEntry(plain, "apply() {", true) == "int" && typerDiags(plain) == "" && probeEntry(retry, "retry(", true) == "int" && typerDiags(retry) == "" && probeBlocks(retry) == 1
+}
+
+// AFunctionValueCalledWithABlockHasItsType: the callee of a call with a
+// trailing block that is a function value, a parameter or a local let, has
+// its function type recorded, as it has with the block written as a
+// literal. Seed n picks which.
+law AFunctionValueCalledWithABlockHasItsType(n int) {
+	let apply = "func apply(n int, f func() int) int {\n\tf() + n\n}\n\n"
+	let src = if n%2 == 0 { "func use(g func(int, func() int) int) int {\n\tg(1) { 2 }\n}\n" } else { apply + "func use() int {\n\tlet g = apply\n\tg(1) { 2 }\n}\n" }
+	probeEntry(src, "g(1)", false) == "func(int, func() int) int" && typerDiags(src) == ""
 }
 
 // GenericBlockBindsItsFailsRow: a generic callee's trailing block
@@ -1669,6 +1688,10 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		return roleCall(s, k, t, x, c, fun, written, xt, op, name)
 	case option.None:
 	}
+	if operationThroughPointer(s, k, t, fun, xt, name) {
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		return option.None
+	}
 	match handleResultOperation(s, k, xt, name) {
 	case option.Some{Value: m}:
 		return callMember(s, k, t, x, c, fun, written, xt, infer.ReceiverBase(*s, xt), m)
@@ -1723,6 +1746,38 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			option.None
 		}
 	}
+}
+
+// operationThroughPointer is whether the selector fun calls the operation
+// name of an operation type through a pointer to it (a mut parameter), and
+// reports it, S108 at the selector: an operation type's value is already a
+// reference (types.md, Borrows 5; stage 0's selector, expr.go). The
+// parameter itself is accepted, a mut T of a type parameter T never comes
+// here (roleOf reads its bound first), and an import's unexported
+// operation is diag's S104 alone, as in stage 0.
+func operationThroughPointer(s mut store.Store, k Pkg, t mut Typer, fun dense.ID[syntax.Node], xt dense.ID[store.TKey], name string) bool {
+	let base = infer.ReceiverBase(*s, xt)
+	if store.KindOfType(*s, infer.Unmarked(*s, xt)) != store.KPointer || !isSome(roleMember(s, k, base, name, false)) {
+		return false
+	}
+	if ownerOf(*s, k, base) >= 0 && !isExportedName(name) {
+		return false
+	}
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: fun, Code: "S108", Message: "an operation type is already a reference; call it on the value"})
+	true
+}
+
+// AnOperationIsCalledOnTheValueNotAPointer: an operation called on a mut
+// parameter of an operation type, the package's or an import's, generic or
+// not, is S108 at the selector; called on a read parameter it is clean, as
+// is a function on a record's mut parameter. An import's unexported
+// operation is not this rule's (diag refuses it, S104).
+law AnOperationIsCalledOnTheValueNotAPointer(form uint8, mutable bool) {
+	let rows = [](string, string, bool){("Loc", "Put", true), ("op.Cap", "Put", true), ("Box[int]", "Get", true), ("op.Store[int]", "Get", true), ("Rec", "Bump", false), ("op.Hush", "hush", false)}
+	let (typ, name, isOp) = rows[int(form)%rows.Len()]
+	let src = "import op\n\ntype Loc {\n\tPut(v int) int,\n}\n\ntype Box[T comparable] {\n\tGet(v T) T,\n}\n\ntype Rec { n int }\n\nfunc Bump(r mut Rec, v int) int { r.n + v }\n\nfunc keep(c op.Cap) {}\n\nfunc f(x \(if mutable || !isOp { "mut " } else { "" })\(typ)) {\n\tlet _ = x.\(name)(1)\n}\n"
+	let (_, _, diags) = methodsReceiversOf(src)
+	diags == (if mutable && isOp { "\(strings.Index(src, "x.")) S108 an operation type is already a reference; call it on the value" } else { "" })
 }
 
 // callReleasesProvider is whether name, called on the capability of
@@ -1850,7 +1905,22 @@ law MethodCallTakesWrittenTypeArguments(n int) {
 func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], written []dense.ID[syntax.Node], xt dense.ID[store.TKey], f Fn) option.Option[dense.ID[store.TKey]] {
 	let n = syntax.Len(c.Args)
 	if written.Len() != 0 && f.Params.Len() == 0 {
+		// The brackets are no type arguments, and x.f is not called: a
+		// function on a type has no method value (expr.go selfCall).
+		let p = k.Parsed[t.file]
+		let se = syntax.SelectorExprOf(p.Tree, fun)
+		let name = types.NameText(p, se.Sel)
+		let on = nodeText(p, se.X)
+		let ie = syntax.IndexExprOf(p.Tree, unparen(p.Tree, c.Fun))
+		let src = syntax.SourceOf(p)
+		let last = syntax.Item(p.Tree, ie.Indices, syntax.Len(ie.Indices)-1)
+		let idx = src[syntax.NodePos(p, syntax.Item(p.Tree, ie.Indices, 0)):syntax.NodeEnd(p, last)]
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: se.Sel, Code: "S104", Message: "\(typeText(*s, k, *t, xt)) has no field \(name); the function \(name) on its type is reached only by a call \(on).\(name)(…): write \(on).\(name)()[\(idx)]"})
+		markBadNode(k, t, x, uint8(1))
 		args(s, k, t, c, []dense.ID[store.TKey]{})
+		return option.None
+	}
+	if written.Len() != 0 && callArgsRefused(s, k, t, x, c, fun, f) {
 		return option.None
 	}
 	t.Calls = t.Calls.Append(CallTo{Call: pnode(k, t.file, x), Callee: f, Recv: true})
@@ -2125,6 +2195,178 @@ func shadowsMember(k Pkg, t Typer, name dense.ID[syntax.Node]) bool {
 func writtenSlot(f Fn, i int) (bool, bool) {
 	let kind = if i < f.Kinds.Len() { f.Kinds[i] } else { types.KindType }
 	(kind != types.KindType, kind == types.KindUses)
+}
+
+// callArgsRefused is whether the type arguments the call x writes on its
+// callee f are refused, with the Go checker's diagnostic at the first wrong
+// one: a callee with no type parameters takes none (expr.go index), and the
+// others are read as an instance value's are (instanceArgsRefused), but that
+// a call infers the ones it leaves unwritten and that a name that names no
+// type is reported here, since a call types its written arguments as no
+// expression. The refused call's arguments and block are typed on their own.
+func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], f Fn) bool {
+	let p = k.Parsed[t.file]
+	let at = unparen(p.Tree, c.Fun)
+	let ie = syntax.IndexExprOf(p.Tree, at)
+	let n = syntax.Len(ie.Indices)
+	let mark = t.LookupDiags.Len()
+	if f.Params.Len() == 0 {
+		let sig = typePrint(*s, k, *t, f.Sig)
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: "S108", Message: "cannot index \(sig)"})
+	} else {
+		for i in 0..n {
+			let (isRow, isUses) = writtenSlot(f, i)
+			for leaf in assignOrLeaves(p, syntax.Item(p.Tree, ie.Indices, i)) {
+				if t.LookupDiags.Len() == mark {
+					callArgName(s, k, t, leaf, isRow, isUses)
+				}
+			}
+		}
+		let named = t.LookupDiags[mark:t.LookupDiags.Len()]
+		t.LookupDiags = t.LookupDiags[0:mark]
+		let mut g = f
+		if n < f.Params.Len() {
+			g.Params = f.Params[0:n]
+		}
+		let refused = instanceArgsRefused(s, k, t, at, fun, g, ie)
+		// The first in the source is the one reported.
+		if named.Len() > 0 && (!refused || syntax.NodePos(p, named[0].At) < syntax.NodePos(p, t.LookupDiags[mark].At)) {
+			t.LookupDiags = t.LookupDiags[0:mark].Append(named[0])
+		}
+	}
+	if t.LookupDiags.Len() == mark {
+		return false
+	}
+	markBadNode(k, t, x, uint8(1))
+	args(s, k, t, c, []dense.ID[store.TKey]{})
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: b}:
+		expr(s, k, t, b, Unsure)
+	case option.None:
+	}
+	true
+}
+
+// callArgName reports the bare name x, an element of the argument a call
+// writes for a type or a row parameter, when it names no type or a generic
+// one without its arguments (decl.go typExpr, rowElem). A name inside a
+// larger type is the type walk's (walkTypeAstMode).
+func callArgName(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], isRow bool, isUses bool) {
+	let p = k.Parsed[t.file]
+	if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+		return
+	}
+	let name = types.NameText(p, x)
+	let env = envOf(*s, k, *t)
+	if name == "Self" || types.IsKnownTypeName(*s, env, x) {
+		bareGeneric(s, k, t, env, x, name, name)
+		return
+	}
+	let declared = match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, x)) {
+	case bind.Declared:
+		true
+	case _:
+		false
+	}
+	let noun = if !isRow { "type" } else if isUses { "capability" } else { "error type" }
+	let (code, why) = if declared && isRow {
+		("S104", "\(name) is not \(noun)")
+	} else if declared {
+		("S108", "\(name) is not a type")
+	} else if name == "any" && !isRow {
+		("S104", "Ergo has no any; use a type parameter or a union (types.md, Basic types)")
+	} else {
+		("S104", "unknown \(noun) \(name)")
+	}
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: code, Message: why})
+}
+
+// CallArgsAreRefusedAsAValues: one list of type arguments written on a
+// generic function is refused on a call of it, on a call with a trailing
+// block and on a method call as on its value, once, at the same place and
+// with the same code; the call says of a name that names nothing what it
+// stands for. A list a value refuses only for being short is inferred, and
+// of two wrong arguments the first is reported.
+law CallArgsAreRefusedAsAValues(list int, form int, uses bool) {
+	let good = if uses { "Reads" } else { "Bad" }
+	let noun = if uses { "capability" } else { "error type" }
+	let lists = []string{
+		"int, @, int",
+		"int, @, Missing",
+		"int, S",
+		"int, int",
+		"int, @ | Missing",
+		"int, Missing",
+		"Missing, @",
+		"Missing, S",
+		"Bad | Worse, Missing",
+		"int, @",
+		"int",
+		"Missing",
+	}
+	let at = (list%lists.Len() + lists.Len()) % lists.Len()
+	let targs = strings.ReplaceAll(lists[at], "@", good)
+	let clause = if uses { "needs" } else { "fails" }
+	let decls = "type Bad {}\n\ntype Worse {}\n\ntype Reads { Read() int }\n\n" +
+		"func pick[A, F](a Bad, g func() int \(clause) F) int { 0 }\n\n"
+	let mut found = []string{}
+	let call = []string{"pick[\(targs)](b, g)", "pick[\(targs)](b) { 1 }", "b.pick[\(targs)](g)"}[(form%3+3)%3]
+	for body in []string{"pick[\(targs)]", call} {
+		let src = decls + "func outer[S](s S, b Bad, g func() int) int {\n\tlet _ = \(body)\n\t0\n}\n"
+		let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+		let ps = bind.BuildParents(files)
+		let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+		let mut s = bound
+		let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+		let t = Check(&s, k)
+		let mut out = []string{}
+		let base = strings.LastIndex(src, "[\(targs)]")
+		for d in t.LookupDiags {
+			let pos = syntax.NodePos(files[0].Parsed, d.At)
+			let place = if pos < base { "callee" } else { "\(pos - base)" }
+			out = out.Append("\(place) \(d.Code) \(d.Message)")
+		}
+		found = found.Append(strings.Join(out, "; "))
+	}
+	let (value, called) = (found[0], found[1])
+	let name = if form%3 == 2 || form%3 == -1 { "b.pick" } else { "pick" }
+	match lists[at] {
+	case "int, @":
+		value == "" && called == ""
+	case "int":
+		called == ""
+	case "Missing", "Missing, S":
+		called == "1 S104 unknown type Missing"
+	case "int, Missing", "int, @ | Missing":
+		let row = strings.ReplaceAll(value, "unknown name", "unknown \(noun)")
+		value != row && called == row
+	case "int, @, Missing":
+		// A value types a refused list's names too.
+		called == "callee S108 \(name) takes 2 type arguments, not 3"
+	case "Missing, @":
+		value != "" && called == strings.ReplaceAll(value, "unknown name", "unknown type")
+	case "Bad | Worse, Missing":
+		strings.HasPrefix(called, "1 S108 a row A | B") && !strings.Contains(called, "Missing")
+	case _:
+		value != "" && called == strings.ReplaceAll(value, "pick takes", "\(name) takes")
+	}
+}
+
+// CallWritesNoTypeArgumentWhereNoneIsTaken: type arguments written on a
+// callee with no type parameters are refused, by a function's call as the
+// index of a function and by a method's as the read of a field it has not.
+law CallWritesNoTypeArgumentWhereNoneIsTaken(two bool, method bool) {
+	let targs = if two { "int, string" } else { "int" }
+	let call = if method { "b.bare[\(targs)]()" } else { "bare[\(targs)](b)" }
+	let src = "type Bad {}\n\nfunc bare(b Bad) int { 0 }\n\nfunc outer(b Bad) int {\n\tlet _ = \(call)\n\t0\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let want = if method { "S104 Bad has no field bare; the function bare on its type is reached only by a call b.bare(…): write b.bare()[\(targs)]" } else { "S108 cannot index func(Bad) int" }
+	t.LookupDiags.Len() == 1 && "\(t.LookupDiags[0].Code) \(t.LookupDiags[0].Message)" == want
 }
 
 func rowSlot(s store.Store, typ dense.ID[store.TKey], slot int) bool {
@@ -3767,52 +4009,31 @@ func derivedProviderFieldOf(s mut store.Store, k Pkg, di int, rec string, c dens
 	for x in store.OperandsOf(*s, sig)[0:np] {
 		ts = ts.Append(infer.Unmarked(*s, x))
 	}
-	let parsed = if di < 0 { k.Parsed } else { k.Deps[di].K.Parsed }
-	for file, p in parsed {
-		if p.Failed {
-			continue
-		}
-		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
-		case syntax.File as root:
-			for i in 0..syntax.Len(root.Decls) {
-				let dn = syntax.Item(p.Tree, root.Decls, i)
-				if syntax.KindOf(p.Tree, dn) != syntax.KTypeDecl || types.NameText(p, syntax.TypeDeclOf(p.Tree, dn).Name) != rec {
-					continue
-				}
-				let plan = match dense.Unpack(syntax.TypeDeclOf(p.Tree, dn).Derive) {
-				case option.Some{Value: v}:
-					v
-				case option.None:
-					return option.None
-				}
-				if syntax.KindOf(p.Tree, plan) != syntax.KCallExpr || syntax.Len(syntax.CallExprOf(p.Tree, plan).Args) != 3 {
-					return option.None
-				}
-				let args = syntax.CallExprOf(p.Tree, plan).Args
-				let a = if np == 0 {
-					derivedProviderPlanType(s, k, di, file, syntax.Item(p.Tree, args, 2), []dense.ID[store.TKey]{})
-				} else if np == 1 {
-					some(ts[0])
-				} else {
-					some(store.TTuple(s, ts))
-				}
-				return match a {
-				case option.Some{Value: av}:
-					derivedProviderPlanType(s, k, di, file, syntax.Item(p.Tree, args, 1), []dense.ID[store.TKey]{av, sig})
-				case option.None:
-					option.None
-				}
-			}
-		case _:
-		}
+	let plan = match if di < 0 { pkgPlansNamed(k, rec) } else { pkgPlansNamed(k.Deps[di].K, rec) } {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return option.None
 	}
-	option.None
+	let a = if np == 0 {
+		derivedProviderPlanType(s, k, di, plan.NoArgs, []dense.ID[store.TKey]{})
+	} else if np == 1 {
+		some(ts[0])
+	} else {
+		some(store.TTuple(s, ts))
+	}
+	match a {
+	case option.Some{Value: av}:
+		derivedProviderPlanType(s, k, di, plan.Op, []dense.ID[store.TKey]{av, sig})
+	case option.None:
+		option.None
+	}
 }
 
 // derivedProviderOperations is the operations of the capability c, each a
 // field of its signature's type, in k's pool: of a capability of the
 // package or of an import, a generic one's type arguments (Stage[int,
-// int]) substituted in each signature (genericOpFields); none for
+// int]) substituted in each signature (GenericOp); none for
 // another type.
 func derivedProviderOperations(s mut store.Store, k Pkg, c dense.ID[store.TKey]) option.Option[[]Field] {
 	if store.KindOfType(*s, c) == store.KNamed {
@@ -3821,7 +4042,7 @@ func derivedProviderOperations(s mut store.Store, k Pkg, c dense.ID[store.TKey])
 	}
 	if store.KindOfType(*s, c) == store.KInstance && store.OriginOfType(*s, c).Import == uint32(0) {
 		let args = store.OperandsOf(*s, c)
-		return match genericOpFields(s, k.Parsed, k.Kinds, k.Ext, k.Foreign, k.Ifaces, store.DeclText(*s, int(store.OriginOfType(*s, c).Decl)), args.Len()) {
+		return match pkgPlansOps(k, store.DeclText(*s, int(store.OriginOfType(*s, c).Decl)), args.Len()) {
 		case option.Some{Value: fs}:
 			let mut out = []Field{}
 			for fd in fs {
@@ -3840,22 +4061,20 @@ func derivedProviderOperations(s mut store.Store, k Pkg, c dense.ID[store.TKey])
 	if di < 0 {
 		return option.None
 	}
-	let mut ds = k.Deps[di].S
-	let r = recOf(ds, k.Deps[di].K, name)
-	let fields = if targs.Len() == 0 && r >= 0 && k.Deps[di].K.Recs[r].Op {
-		k.Deps[di].K.Recs[r].Fields
+	let d = k.Deps[di]
+	let r = recOf(d.S, d.K, name)
+	let fields = if targs.Len() == 0 && r >= 0 && d.K.Recs[r].Op {
+		d.K.Recs[r].Fields
 	} else if targs.Len() == 0 {
 		return option.None
 	} else {
-		let dk = k.Deps[di].K
-		match genericOpFields(&ds, dk.Parsed, dk.Kinds, dk.Ext, dk.Foreign, dk.Ifaces, name, targs.Len()) {
+		match pkgPlansOps(d.K, name, targs.Len()) {
 		case option.Some{Value: fs}:
 			fs
 		case option.None:
 			return option.None
 		}
 	}
-	let d = Dep{..k.Deps[di], S: ds}
 	let mut out = []Field{}
 	for fd in fields {
 		match port(s, k, d, fd.T) {
@@ -3868,50 +4087,89 @@ func derivedProviderOperations(s mut store.Store, k Pkg, c dense.ID[store.TKey])
 	option.Some{Value: out}
 }
 
-// derivedProviderPlanType is the type a derived provider's plan argument
-// Of[x]() names at args, in k's pool: x, written in the file file of k
-// (di < 0) or of its dep di, a type of that package or of one of its
-// imports (testing.Op). None when k cannot name it.
-func derivedProviderPlanType(s mut store.Store, k Pkg, di int, file int, call dense.ID[syntax.Node], args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
-	let p = if di < 0 { k.Parsed[file] } else { k.Deps[di].K.Parsed[file] }
-	if syntax.KindOf(p.Tree, call) != syntax.KCallExpr {
+// derivedProviderPlanType is the type n that a plan of k (di < 0) or of
+// its dep di names, at args, in k's pool. None when k cannot name it.
+func derivedProviderPlanType(s mut store.Store, k Pkg, di int, n PlanName, args []dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	if n.Name == "" {
 		return option.None
 	}
-	let fun = syntax.CallExprOf(p.Tree, call).Fun
-	if syntax.KindOf(p.Tree, fun) != syntax.KIndexExpr || syntax.Len(syntax.IndexExprOf(p.Tree, fun).Indices) != 1 {
-		return option.None
+	if n.Path != "" {
+		return imported(s, k, n.Path, n.Name, args)
 	}
-	let x = syntax.Item(p.Tree, syntax.IndexExprOf(p.Tree, fun).Indices, 0)
-	match syntax.ViewOf(p.Tree, x) {
-	case syntax.SelectorExpr as se:
-		let res = if di < 0 { bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, se.Sel)) } else { bind.ResolutionOf(k.Deps[di].K.U, k.Deps[di].K.Ps, bind.PNodeOf(k.Deps[di].K.Ps, file, se.Sel)) }
-		match res {
-		case bind.Imported as im:
-			let i = int(im.Ref.Import) - 1
-			let n = if di < 0 { store.ImportPaths(*s).Len() } else { store.ImportPaths(k.Deps[di].S).Len() }
-			if i < 0 || i >= n {
-				return option.None
-			}
-			let path = if di < 0 { store.ImportPaths(*s)[i] } else { store.ImportPaths(k.Deps[di].S)[i] }
-			imported(s, k, path, types.NameText(p, se.Sel), args)
-		case _:
-			option.None
-		}
-	case _:
-		if syntax.KindOf(p.Tree, x) != syntax.KIdent {
-			return option.None
-		}
-		let tn = types.NameText(p, x)
-		if di >= 0 {
-			return imported(s, k, k.Deps[di].Path, tn, args)
-		}
-		match store.Lookup(*s, tn) {
-		case option.Some{Value: d}:
-			some(if args.Len() == 0 { store.TNamed(s, d) } else { store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(d))}, args) })
-		case option.None:
-			option.None
-		}
+	if di >= 0 {
+		return imported(s, k, k.Deps[di].Path, n.Name, args)
 	}
+	match store.Lookup(*s, n.Name) {
+	case option.Some{Value: d}:
+		some(if args.Len() == 0 { store.TNamed(s, d) } else { store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(d))}, args) })
+	case option.None:
+		option.None
+	}
+}
+
+// DerivePlansReadOnlySummaries: an importer's findings at the fields of a
+// derived provider are the same when the packages it imports hold only
+// what an importer reads (Exported, and no tree) as when they hold their
+// declarations: the plan's types, declared beside it or imported by it,
+// and the operations of a capability, generic or not, come from the
+// loaded interface (ProviderPlan, GenericOp).
+law DerivePlansReadOnlySummaries(plan uint8, field uint8, want uint8) {
+	let q = if plan%2 == uint8(0) { "" } else { "base." }
+	let decls = "type Op[A, F] {}\n\ntype NoArgs {}\n"
+	let lib = "import sample/base\n\n\(decls)\ntype Store {\n\tGet(k string) int,\n\tPut(k string, v bool),\n\tSize() int,\n}\n\ntype Stage[V] {\n\tDo(a V),\n\tShow() V,\n}\n\ntype P[S] derive Provider(Of[S](), Of[\(q)Op](), Of[\(q)NoArgs]())\n"
+	let caps = []string{"Store", "Store", "Store", "Stage[int]", "Stage[int]"}
+	let ops = []string{"Get", "Put", "Size", "Do", "Show"}
+	let args = []string{"string", "(string, bool)", "\(callPlansPkg(q)).NoArgs", "int", "\(callPlansPkg(q)).NoArgs"}
+	let sigs = []string{"func(string) int", "func(string, bool)", "func() int", "func(int)", "func() int"}
+	let i = int(field) % ops.Len()
+	let right = "\(callPlansPkg(q)).Op[\(args[i]), \(sigs[i])]"
+	let wanted = if want%2 == uint8(0) { right } else { "bool" }
+	let app = "import sample/base\nimport sample/lib\n\nfunc use(p lib.P[lib.\(caps[i])]) \(wanted) {\n\tp.\(ops[i])\n}\n\nfunc keep(x base.NoArgs) {}\n"
+	let whole = callPlansFindings(decls, lib, app, false)
+	let bare = callPlansFindings(decls, lib, app, true)
+	bare == whole && (whole == "") == (wanted == right) && (whole == "" || strings.Contains(whole, right))
+}
+
+// callPlansPkg is the package that declares the plan's types written with
+// the qualifier q in lib.
+func callPlansPkg(q string) string { if q == "" { "lib" } else { "base" } }
+
+// callPlansFindings is the findings of app, which imports sample/base and
+// sample/lib: the two held whole, or, bare, as an importer reads them
+// with no tree.
+func callPlansFindings(base string, lib string, app string, bare bool) string {
+	let mut ifaces = []types.Iface{}
+	let mut deps = []Dep{}
+	for i, src in []string{base, lib} {
+		let path = []string{"sample/base", "sample/lib"}[i]
+		let (s, k) = callPlansLoad(path, src, ifaces, deps)
+		ifaces = ifaces.Append(types.Interface(s, k.Parsed, k.Kinds, k.Ext, []types.Foreign{}, k.Ifaces))
+		deps = deps.Append(Dep{Path: path, S: s, K: if bare { Pkg{..Exported(k), Parsed: []syntax.Parsed{syntax.EmptyParsed()}} } else { k }})
+	}
+	let (bound, k0) = callPlansLoad("sample/app", app, ifaces, deps)
+	let mut s = bound
+	let k = WithDeps(k0, deps)
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(k.Parsed[0], d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
+}
+
+// callPlansLoad is the one-file package src at path, loaded against those
+// of ifaces (deps their loaded packages, in the same order) it imports.
+func callPlansLoad(path string, src string, ifaces []types.Iface, deps []Dep) (store.Store, Pkg) {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let collected = bind.Collect(path, files)
+	let (bound, u) = bind.Bind(collected, slices.Transform(deps, func(d Dep) store.Frozen { store.Freeze(d.S) }), ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, types.ExtOf(collected, ifaces), []types.Foreign{}, ifaces, false)
+	(s, k)
 }
 
 // resultRows binds a row parameter of f that the arguments leave unbound
@@ -4056,7 +4314,7 @@ func inferable(s mut store.Store, k Pkg, t Typer, cl syntax.CompositeLit, tx den
 // generic function's (infer.Infer; the Go checker's literal inference,
 // 196u rule 6). It types each value once, as generic does a call's.
 func inferred(s mut store.Store, k Pkg, t mut Typer, g BareLit) option.Option[dense.ID[store.TKey]] {
-	let base = k.Fns[t.fn].Params.Len()
+	let base = ownParams(k, *t).Len()
 	let mut rename = []dense.ID[store.TKey]{}
 	for i in 0..g.b.Rows.Len() {
 		rename = rename.Append(store.TParam(s, base+i))
@@ -4371,25 +4629,82 @@ func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) opt
 			case option.None:
 				false
 			}
-			let hasMethod = knownField || isSome(methodOf(s, k, t, xt.Value, name)) || match claimLookup(s, k, *t, xt.Value, name) {
-			case ClaimNone:
-				false
-			case _:
-				true
+			if knownField {
+				return option.None
 			}
-			if !hasMethod {
+			match callSelectorFn(s, k, t, xt.Value, name) {
+			case ClaimFound as found:
+				let value = callMethodValue(s, k, t, xt.Value, found.Fn)
+				t.methodValue = isSome(value)
+				value
+			case ClaimAmbiguous:
+				option.None
+			case ClaimNone:
 				match firstDiag(definedPreludeDiag(s, k, t, xt.Value, name, se.X), unknownMethodDiag(*s, k, *t, xt.Value, name)) {
 				case option.Some{Value: msg}:
 					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: se.Sel, Code: "S104", Message: msg})
 					markBadNode(k, t, se.Sel, uint8(1))
 				case option.None:
 				}
+				option.None
 			}
-			option.None
 		}
 	case option.None:
 		option.None
 	}
+}
+
+// callSelectorFn is the function called name on the type xt: one of the
+// package that declares xt, else one a claim gives it.
+func callSelectorFn(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], name string) claimResult {
+	match methodOf(s, k, t, xt, name) {
+	case option.Some{Value: f}:
+		ClaimFound{Fn: f, UsedImport: ""}
+	case option.None:
+		claimLookup(s, k, *t, xt, name)
+	}
+}
+
+// callMethodValue is the type of x.f where f is a function on x's
+// type, xt, and no call: f's type without its first parameter, at the type
+// arguments x's type gives it (types.md, Methods 2). It is none where x.f
+// is no value: f is only called (an extern, a builtin's wrapper), borrows
+// or takes x, or has a type parameter that x's type leaves unbound.
+func callMethodValue(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], f Fn) option.Option[dense.ID[store.TKey]] {
+	let ops = store.OperandsOf(*s, f.Sig)
+	if dense.Unpack(f.Body) == option.None || f.Builtin != "" || ops.Len() < 4 {
+		return option.None
+	}
+	let first = store.KindOfType(*s, ops[0])
+	if first == store.KPointer || first == store.KOwn || (f.Takes.Len() > 0 && f.Takes[0]) {
+		return option.None
+	}
+	if f.Params.Len() == 0 {
+		return some(withoutFirst(s, f.Sig))
+	}
+	let base = ownParams(k, *t).Len()
+	let mut rename = []dense.ID[store.TKey]{}
+	for i in 0..f.Params.Len() {
+		rename = rename.Append(store.TParam(s, base+i))
+	}
+	let sig = store.TSubst(s, f.Sig, rename)
+	let frame = infer.Begin(&t.frame, f.Rows, base)
+	let bound = infer.Argument(s, &t.frame, k.Unions, frame, store.OperandsOf(*s, sig)[0], infer.ReceiverBase(*s, xt), false)
+	let at = if bound { infer.Expected(s, t.frame, frame, withoutFirst(s, sig)) } else { option.None }
+	infer.End(&t.frame, frame)
+	at
+}
+
+// MethodValueCallsAreCheckedAsDirectCalls: a call through a let that holds
+// x.f is refused, with its code and message, exactly when x.f(…) is, for a
+// function on a plain and on a generic type.
+law MethodValueCallsAreCheckedAsDirectCalls(n int, a int) {
+	let args = []string{"1", "\"x\"", "", "1, 2, 3", "2.5"}[((n%5)+5)%5]
+	let recv = []string{"Acc{N: 1}", "Box[int]{V: 1}", "Box[string]{V: \"v\"}"}[((a%3)+3)%3]
+	let decls = "type Acc { N int }\n\ntype Box[T] { V T }\n\nfunc Pick(a Acc, b int) int { a.N + b }\n\nfunc Pick[T](b Box[T], c T) T { c }\n\n"
+	let direct = decls + "func f() {\n\tlet x = \(recv)\n\tlet _ = x.Pick(\(args))\n}\n"
+	let value = decls + "func f() {\n\tlet x = \(recv)\n\tlet g = x.Pick\n\tlet _ = g(\(args))\n}\n"
+	diagAfterOffset(typerDiags(value)) == diagAfterOffset(typerDiags(direct))
 }
 
 // namesParam is whether t names a type parameter.
@@ -4567,4 +4882,75 @@ law ConstraintMembersAreTyped(n int) {
 		}
 	}
 	calls == 2
+}
+
+// PackageLetGenericLiteralInfersLikeFunctionLet: a generic record literal
+// written without its type arguments has the same type and the same
+// findings in a package let's initializer, where no function encloses it
+// (t.fn = -1), as in a let inside a function: the type parameters its
+// inference frame places after its fields are the enclosing function's or
+// none (ownParams; call.ergo inferred).
+law PackageLetGenericLiteralInfersLikeFunctionLet(n int) {
+	let m = if n < 0 { -n } else { n }
+	let pick = m % 8
+	let decls = if pick == 4 || pick == 5 {
+		"type Box[T] { F T, G int }\n"
+	} else if pick == 6 {
+		"type Pair[A, B] { L A, R B }\n"
+	} else {
+		"type Box[T] { F T }\n"
+	}
+	let lit = if pick == 0 {
+		"Box{1}"
+	} else if pick == 1 {
+		"Box{F: 1}"
+	} else if pick == 2 {
+		"Box{\"x\"}"
+	} else if pick == 3 {
+		"Box{F: \"x\"}"
+	} else if pick == 4 {
+		"Box{F: 1, G: \"x\"}"
+	} else if pick == 5 {
+		"Box{1}"
+	} else if pick == 6 {
+		"Pair{1, \"x\"}"
+	} else {
+		"Box{f}"
+	}
+	let extra = if pick == 7 { "func f() {}\n" } else { "" }
+	let pkg = decls + extra + "let old = " + lit + "\n"
+	let fn = decls + extra + "func g() {\n\tlet old = " + lit + "\n\t_ = old\n}\n"
+	let srcs = []string{pkg, fn}
+	let mut results = []string{}
+	for src in srcs {
+		let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+		let ps = bind.BuildParents(files)
+		let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+		let mut s = bound
+		let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+		let t = Check(&s, k)
+		let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+		let tr = files[0].Parsed.Tree
+		let mut ty = "none"
+		for i in 0..syntax.NumNodes(tr) {
+			let x = syntax.NodeAt(tr, i)
+			if syntax.KindOf(tr, x) != syntax.KCompositeLit {
+				continue
+			}
+			for e in t.Entries {
+				if e.At == bind.PNodeOf(ps, 0, x) {
+					ty = types.Text(s, names, e.T)
+				}
+			}
+		}
+		let mut found = []string{}
+		for d in t.LookupDiags {
+			found = found.Append("\(d.Code) \(d.Message)")
+		}
+		for d in t.ExactDiags {
+			found = found.Append("\(d.Code) \(d.Message)")
+		}
+		results = results.Append(ty + "|" + strings.Join(found, ";"))
+	}
+	results.Len() == 2 && results[0] == results[1]
 }

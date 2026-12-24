@@ -51,7 +51,8 @@ type Acquisition { Entry EntryRef, File int, Provider dense.ID[syntax.Node], Cap
 // context's own entries.
 type EntryRef { Context string, Index int }
 
-// binding is a capability a context binds, by its normalized key, and its entry.
+// binding is a capability a context binds, by its key (withfactsKey), and its
+// entry.
 type binding { key string, entry withfactsHome }
 
 // withfactsHome is an entry and where it is written: the import path of its
@@ -60,12 +61,13 @@ type binding { key string, entry withfactsHome }
 type withfactsHome { ref EntryRef, path string, body dense.ID[syntax.Node] }
 
 // withfactsFrom is the bindings bs with those of the package they were read
-// in placed in the import path.
+// in placed in the import path, and the types it declares in their keys too.
 func withfactsFrom(bs option.Option[[]binding], path string) option.Option[[]binding] {
 	match bs {
 	case option.Some{xs}:
 		option.Some{slices.Transform(xs, func(b binding) binding {
-			if b.entry.path == "" { binding{..b, entry: withfactsHome{..b.entry, path: path}} } else { b }
+			let key = strings.ReplaceAll(b.key, withfactsOwn, withfactsPlaced(path, ""))
+			binding{key: key, entry: if b.entry.path == "" { withfactsHome{..b.entry, path: path} } else { b.entry }}
 		})}
 	case option.None:
 		option.None
@@ -84,36 +86,177 @@ func capName(text string) string {
 	if dot >= 0 { t[dot+1 : t.Len()] } else { t }
 }
 
-// capKey is a capability as a key or a row writes it, normalized so a key
-// and a row's capability of the same type match: its operation type's
-// name, then its type arguments with package qualifiers dropped and no
-// whitespace. Generic Op[A] and Op[B] are different keys; a plain Store is
-// just Store.
-func capKey(text string) string {
-	let compact = strings.Join(strings.Fields(text), "")
-	let head = capName(compact)
-	let i = strings.Index(compact, "[")
-	if i < 0 { return head }
-	head + dropQualifiers(compact[i:compact.Len()])
+// withfactsOwn is what a key writes before a type the package it is read in
+// declares; withfactsFrom puts the import's path there. No type's text holds
+// an angle bracket, so no name is taken for it.
+let withfactsOwn = "<>."
+
+// withfactsPlaced is the type name of the package path as a key writes it:
+// under its whole path, for two packages may each declare a Store and share
+// their last path element; bare for the prelude's, which every package writes
+// bare, option's and collections' Seq among them (types.Text prints them so).
+func withfactsPlaced(path string, name string) string {
+	if path == "" || path == "prelude" || path == "collections" && name == "Seq" {
+		return name
+	}
+	if path == "option" && name.Len() > 0 && name[0] >= 'A' && name[0] <= 'Z' {
+		return name
+	}
+	"<" + path + ">." + name
 }
 
-// dropQualifiers drops each package qualifier, the identifier before a
-// dot, from a type text: dep.Note is Note, pkg.Op[dep.A] is Op[A].
-func dropQualifiers(t string) string {
+// withfactsForeign is the type f of the foreign table as a key writes it: an
+// alias as its target.
+func withfactsForeign(f types.Foreign) string {
+	if f.Qual == "-" {
+		return f.Name
+	}
+	if f.Key == "" {
+		return withfactsPlaced(f.Path, f.Name)
+	}
+	let dot = strings.LastIndex(f.Key, ".")
+	if dot < 0 || strings.Contains(f.Key, "[") || strings.Contains(f.Key, " ") {
+		return f.Key
+	}
+	withfactsPlaced(f.Key[0:dot], f.Key[dot+1:f.Key.Len()])
+}
+
+// withfactsCapKey is the capability cap of a row of k as a key: its type's
+// text with each name under its package (withfactsPlaced), no whitespace. A
+// key a context writes for the same type is the same text (withfactsKey).
+// Op[A] and Op[B] are different keys, and so are a.Store and b.Store.
+func withfactsCapKey(s store.Store, k expr.Pkg, cap dense.ID[store.TKey]) string {
+	if store.KindOfType(s, cap) == store.KForeign {
+		return withfactsForeign(k.Foreign[store.ArgOf(s, cap)])
+	}
+	let (path, name, args) = expr.ImportedRec(s, k, cap)
+	if name != "" && args.Len() == 0 {
+		return withfactsPlaced(path, name)
+	}
+	if store.KindOfType(s, cap) == store.KNamed {
+		return withfactsOwn + store.TypeNameText(s, store.ArgOf(s, cap))
+	}
+	let names = types.Names{
+		Params:  []string{},
+		Foreign: slices.Transform(k.Foreign, func(f types.Foreign) types.Foreign { types.Foreign{..f, Print: withfactsForeign(f)} }),
+		Pkg:     "<>",
+		Deps:    slices.Transform(k.Ifaces, func(i types.Iface) types.Iface { types.Iface{..i, Name: "<" + i.Path + ">"} }),
+	}
+	let text = strings.ReplaceAll(types.RowText(s, names, []dense.ID[store.TKey]{cap}), "<prelude>.", "")
+	strings.Join(strings.Fields(text), "")
+}
+
+// withfactsKey is the type text a file p of k writes as a key: each name it
+// holds under the package that declares it, no whitespace.
+func withfactsKey(k expr.Pkg, p syntax.Parsed, text string, depth int) string {
 	let mut out = ""
-	for i in 0..t.Len() {
-		if t[i] == '.' {
-			let mut j = out.Len()
-			for _ in 0..out.Len() {
-				if j <= 0 || !isIdentByte(out[j-1]) { break }
-				j = j - 1
-			}
-			out = out[0:j]
+	let mut i = 0
+	for i < text.Len() {
+		let end = withfactsIdentEnd(text, i)
+		if end == i {
+			out = out + text[i:i+1]
+			i = i + 1
+			continue
+		}
+		let word = text[i:end]
+		let last = if end < text.Len() && text[end] == '.' { withfactsIdentEnd(text, end+1) } else { end }
+		if last > end+1 {
+			out = out + withfactsImportedKey(k, p, word, text[end+1:last])
+			i = last
 		} else {
-			out = out + t[i:i+1]
+			out = out + withfactsBareKey(k, word, depth)
+			i = end
 		}
 	}
-	out
+	strings.Join(strings.Fields(out), "")
+}
+
+// withfactsIdentEnd is where the identifier of t at i ends: i when none is
+// there.
+func withfactsIdentEnd(t string, i int) int {
+	let mut j = i
+	for j < t.Len() && isIdentByte(t[j]) {
+		j = j + 1
+	}
+	j
+}
+
+// withfactsImportedKey is the type q.name of a file p of k as a key: an
+// alias as its target, a name the import re-exports as the prelude's
+// (io.Console is Console), else the name under the import's path.
+func withfactsImportedKey(k expr.Pkg, p syntax.Parsed, q string, name string) string {
+	let path = types.ImportPath(p, q)
+	for f in k.Foreign {
+		if f.Qual == q && f.Name == name && (path == "" || f.Path == path) {
+			return withfactsForeign(f)
+		}
+	}
+	for d in k.Ifaces {
+		if d.Path != path || slices.Any(d.Decls, func(x types.IfaceDecl) bool { x.Name == name }) {
+			continue
+		}
+		for r in d.Reexports {
+			if r.Name == name {
+				return r.Target
+			}
+		}
+		return name
+	}
+	withfactsPlaced(path, name)
+}
+
+// withfactsBareKey is the type k writes as name as a key: one k declares
+// under withfactsOwn, its alias as the target, any other (the prelude's, a
+// basic type) bare.
+func withfactsBareKey(k expr.Pkg, name string, depth int) string {
+	if slices.Any(k.Roles, func(r types.Role) bool { r.Name == name }) {
+		return withfactsOwn + name
+	}
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl || types.NameText(p, syntax.TypeDeclOf(p.Tree, d).Name) != name {
+				continue
+			}
+			if bind.Aliased(p, d) {
+				return name
+			}
+			match withfactsAliased(p, d) {
+			case option.Some{x}:
+				if depth < 16 {
+					return withfactsKey(k, p, srcOf(p, x), depth+1)
+				}
+			case option.None:
+			}
+			return withfactsOwn + name
+		}
+	}
+	name
+}
+
+// withfactsAliased is the target of the type declaration d of p when it is an
+// alias: a union of one member that is a type, no variant (types.md, Unions
+// 7).
+func withfactsAliased(p syntax.Parsed, d dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	let spec = match dense.Unpack(syntax.TypeDeclOf(p.Tree, d).Spec) {
+	case option.Some{x}:
+		x
+	case option.None:
+		return option.None
+	}
+	match syntax.ViewOf(p.Tree, spec) {
+	case syntax.InterfaceType as u:
+		if syntax.Len(u.Members) != 1 {
+			return option.None
+		}
+		let m = syntax.Item(p.Tree, u.Members, 0)
+		let kind = syntax.KindOf(p.Tree, m)
+		if kind == syntax.KVariantSpec || kind == syntax.KField || kind == syntax.KLawDecl || kind == syntax.KTestDecl { option.None } else { option.Some{m} }
+	case _:
+		option.None
+	}
 }
 
 func isIdentByte(c byte) bool {
@@ -140,7 +283,6 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 	let mut left = w.frames[top]
 	w.frames = w.frames[0:top]
 	let tr = k.Parsed[w.file].Tree
-	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	let n = syntax.Len(c.Args)
 	let mut facts = []WithFact{}
 	let mut why Acquired = AcquiredRefused
@@ -171,7 +313,7 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 		let mut entries = []EntryRef{}
 		let mut rest = []dense.ID[store.TKey]{}
 		for cap in left {
-			let key = capKey(types.RowText(s, names, []dense.ID[store.TKey]{cap}))
+			let key = withfactsCapKey(s, k, cap)
 			let mut found = false
 			for bd in binds {
 				if bd.key == key {
@@ -463,6 +605,76 @@ test ImportedEntriesAreUnknown {
 	assert slices.Transform(Withs(d.S, d.K, d.T), func(f WithFact) string { withfactsText(f.Acquired) }) == []string{"import m/lib.Live", "Both#0[0]"}
 }
 
+// WithFactTellsTwoImportsCapabilitiesApart: a context that binds the
+// operation types of one name of two imports, in either order, gives each
+// with the entry of the one its block calls, and builds that one. The bug:
+// the key dropped the package, so the first entry stood for both. The form
+// drawn is what writes the keys (withfactsTwoStores).
+law WithFactTellsTwoImportsCapabilitiesApart(n int) {
+	let (got, want) = withfactsTwoStores(withfactsDraw(n, 0, 2), withfactsDraw(n, 1, 2), withfactsDraw(n, 2, 7))
+	got == want
+}
+
+// withfactsTwoStores is the fact of a with whose block calls the Store of the
+// import called (a or b) and the fact it should have, as "ENTRIES: BUILDS".
+// The import first stands first in the context, but in form 3, where b's
+// context stands last: a name before a key would be read as one more key of
+// that entry. The imports' paths end alike. The forms: 0 a named context, 1 a key that is an alias, 2 the types
+// as arguments of one generic capability, 3 b's own context embedded, 4 a
+// literal, 5 a third entry whose provider uses the Store, 6 a replace entry
+// over the embedded one.
+func withfactsTwoStores(first int, called int, form int) (string, string) {
+	let lead = if form == 3 { 0 } else { first }
+	let lib = "type K {}\ntype Store { Get() int }\ntype M {} implements Store\nfunc Get(m M) int { 0 }\nlet Live = context { Store: M{} }\n"
+	let q = []string{"a", "b"}[called]
+	let head = "import a m/a/kv\nimport b m/b/kv\n\ntype Op[T] { Do() int }\ntype PA {} implements a.Store, Op[a.K]\nfunc Get(p PA) int { 1 }\nfunc Do(p PA) int { 1 }\ntype PB {} implements b.Store, Op[b.K]\nfunc Get(p PB) int { 2 }\nfunc Do(p PB) int { 2 }\ntype SA = a.Store\ntype T { H() int }\ntype W { n int } implements \(q).Store, T\nfunc Get(w W) int { w.n }\nfunc H(w W) int { w.n }\nfunc mk() W needs \(q).Store { W{n: \(q).Store.Get()} }\n"
+	let entries = match form {
+	case 1:
+		[]string{"SA: PA{}", "b.Store: PB{}"}
+	case 2:
+		[]string{"Op[a.K]: PA{}", "Op[b.K]: PB{}"}
+	case 3:
+		[]string{"a.Store: PA{}", "b.Live"}
+	case _:
+		[]string{"a.Store: PA{}", "b.Store: PB{}"}
+	}
+	let lit = "context { \(entries[lead]), \(entries[1-lead])\(if form == 5 { ", T: mk()" } else { "" }) }"
+	let call = match form {
+	case 2:
+		"Op[\(q).K].Do()"
+	case 5:
+		"T.H()"
+	case _:
+		"\(q).Store.Get()"
+	}
+	let operand = match form {
+	case 4:
+		lit
+	case 6:
+		"D"
+	case _:
+		"C"
+	}
+	let app = "\(head)let C = \(lit)\nlet D = context { C, replace \(q).Store: mk() }\nfunc F() int {\n\twith \(operand) { \(call) }\n}\n"
+	let unit = func(path string, src string) load.Unit { load.Unit{..load.UnitOf(load.TablesOf("", ""), []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}, []string{"/" + path + "/p.ergo"}), Path: path} }
+	let d = load.TypeAt(load.LoadAll([]load.Unit{unit("m/a/kv", lib), unit("m/b/kv", lib), unit("m/app", app)}, []types.Iface{}, 1), 2)
+	let got = slices.Transform(Withs(d.S, d.K, d.T), func(f WithFact) string { "\(strings.Join(slices.Transform(f.Entries, func(e EntryRef) string { "\(e.Context)#\(e.Index)" }), ",")): \(withfactsText(f.Acquired))" })
+	let at = if called == lead { 0 } else { 1 }
+	let want = match form {
+	case 3:
+		if called == 1 { "Live#0: import m/b/kv.Live" } else { "C#\(at): C#\(at)[0]" }
+	case 4:
+		"#\(at): #\(at)[0]"
+	case 5:
+		"C#2: C#\(at)[0]; C#2[0]"
+	case 6:
+		"D#1: C#\(at)[0]; D#1[0]"
+	case _:
+		"C#\(at): C#\(at)[0]"
+	}
+	(strings.Join(got, " / "), want)
+}
+
 // withfactsOperand is the context the with operand a names: under its try
 // when its build can fail (with try C; rows.md, With 6).
 func withfactsOperand(tr syntax.Tree, a dense.ID[syntax.Node]) dense.ID[syntax.Node] {
@@ -612,11 +824,12 @@ func withfactsEntries(p syntax.Parsed, b dense.ID[syntax.Node]) []syntax.Context
 	out
 }
 
-// withfactsKeys is the capabilities the entry e of p binds, normalized.
-func withfactsKeys(p syntax.Parsed, e syntax.ContextEntry) []string {
-	let mut out = []string{capKey(srcOf(p, e.Key))}
+// withfactsKeys is the capabilities the entry e of the file p of k binds, as
+// keys.
+func withfactsKeys(k expr.Pkg, p syntax.Parsed, e syntax.ContextEntry) []string {
+	let mut out = []string{withfactsKey(k, p, srcOf(p, e.Key), 0)}
 	for i in 0..syntax.Len(e.Keys) {
-		out = out.Append(capKey(srcOf(p, syntax.Item(p.Tree, e.Keys, i))))
+		out = out.Append(withfactsKey(k, p, srcOf(p, syntax.Item(p.Tree, e.Keys, i)), 0))
 	}
 	out
 }
@@ -669,11 +882,10 @@ func withfactsBuild(seen withfactsSeen, s store.Store, k expr.Pkg, f WithFact) A
 	if f.Caps.Len() == 0 {
 		return AcquiredList{List: []Acquisition{}}
 	}
-	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	let mut nodes = []withfactsNode{}
 	let mut roots = []withfactsHome{}
 	for cap in f.Caps {
-		match withfactsBinder(binds, capKey(types.RowText(s, names, []dense.ID[store.TKey]{cap}))) {
+		match withfactsBinder(binds, withfactsCapKey(s, k, cap)) {
 		case option.Some{h}:
 			roots = roots.Append(h)
 		case option.None:
@@ -706,7 +918,7 @@ func withfactsBuild(seen withfactsSeen, s store.Store, k expr.Pkg, f WithFact) A
 		let n = nodes[i]
 		let p = k.Parsed[n.ctx.file]
 		let e = withfactsEntries(p, n.ctx.body)[n.home.ref.Index]
-		let keys = withfactsKeys(p, e)
+		let keys = withfactsKeys(k, p, e)
 		let mut after = []int{}
 		let uses = match seen.withfactsUses(n) {
 		case option.Some{us}:
@@ -715,7 +927,7 @@ func withfactsBuild(seen withfactsSeen, s store.Store, k expr.Pkg, f WithFact) A
 			return AcquiredRefused
 		}
 		for cap in uses {
-			let key = capKey(types.RowText(s, names, []dense.ID[store.TKey]{cap}))
+			let key = withfactsCapKey(s, k, cap)
 			let outer = withfactsBinder(binds, key)
 			let wrapped = if e.Replace >= 0 && slices.Contains(keys, key) { withfactsWrapped(k, n.ctx, key) } else { option.None }
 			let (_, inside) = withfactsInside(k, top, n.ctx.name, key, 0)
@@ -764,7 +976,7 @@ func withfactsAcquisition(seen withfactsSeen, s store.Store, k expr.Pkg, binds [
 	let p = k.Parsed[n.ctx.file]
 	let e = withfactsEntries(p, n.ctx.body)[n.home.ref.Index]
 	let mut caps = []int{}
-	for i, key in withfactsKeys(p, e) {
+	for i, key in withfactsKeys(k, p, e) {
 		if slices.Contains(n.wraps, key) || withfactsBinder(binds, key) == (option.Some{n.home}) {
 			caps = caps.Append(i)
 		}
@@ -802,13 +1014,15 @@ func withfactsDirect(env rowEnv, s store.Store, k expr.Pkg, f int, fun dense.ID[
 	}
 }
 
-// withfactsCharge adds the capability of withfactsDirect to what the with or
-// the context's entry around the call uses: no site, so no diagnostic of it.
-func withfactsCharge(env rowEnv, w mut walker, s store.Store, k expr.Pkg, fun dense.ID[syntax.Node]) {
-	if w.frames.Len() > 0 {
+// withfactsCharge charges the call x of fun the capability of
+// withfactsDirect. In an entry or an initializer the typer keeps no such
+// call, so this is its one charge, a site as any call's is (charge). In a
+// body it only adds to what the with around the call uses.
+func withfactsCharge(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], fun dense.ID[syntax.Node]) {
+	if w.declSigs || w.frames.Len() > 0 {
 		match withfactsDirect(env, s, k, w.file, fun) {
 		case option.Some{t}:
-			addCharge(w, t)
+			if w.declSigs { charge(w, s, x, t, "") } else { addCharge(w, t) }
 		case option.None:
 		}
 	}
@@ -1282,7 +1496,7 @@ func bodyBinds(k expr.Pkg, p syntax.Parsed, name string, b dense.ID[syntax.Node]
 						keys = keys.Append(syntax.Item(p.Tree, e.Keys, j))
 					}
 					for kn in keys {
-						let cn = capKey(syntax.SourceOf(p)[syntax.NodePos(p, kn):syntax.NodeEnd(p, kn)])
+						let cn = withfactsKey(k, p, srcOf(p, kn), 0)
 						let mut replaced = false
 						for bi, bd in out {
 							if bd.key == cn {

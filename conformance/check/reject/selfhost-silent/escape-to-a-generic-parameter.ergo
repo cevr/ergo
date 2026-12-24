@@ -1,0 +1,16 @@
+// keep's x has the type T, and a parameter of type T may keep its argument
+// when T is a function type; run's g may not.
+func keep[T](x T) T { x }
+
+func run(g func()) { g() }
+
+// use's f is not marked own, so it may not outlive the call.
+func use(f func()) {
+	run(f)
+	let kept = keep(f) // want S108
+	kept()
+}
+
+func main() {
+	use(func() {})
+}

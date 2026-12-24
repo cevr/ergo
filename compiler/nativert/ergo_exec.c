@@ -2772,7 +2772,9 @@ int64_t ergo_exec_fd_close(int64_t fd) {
    path selects one of the pipe operations: flags 1 opens a pipe pair with
    close-on-exec and packs the descriptors in perm's int result; flags 2
    validates and duplicates perm (reattach); flags 3 duplicates perm; flags
-   4 closes perm. Every other path is openat with the flags and mode. */
+   4 closes perm. Any other path that holds a NUL is EINVAL and opens
+   nothing, as Go refuses it; every other path is openat with the flags and
+   mode. */
 
 static bool pipe_tag(const uint8_t *p, int64_t n) {
     static const char tag[] = "\0ergo-exec-pipe";
@@ -2832,6 +2834,9 @@ int64_t ergo_exec_pipe_sys_open(const uint8_t *p, int64_t n, int64_t flags, uint
             return r < 0 ? r : 0;
         }
         return -XE_EINVAL;
+    }
+    if (p != NULL && has_nul(p, n)) {
+        return -XE_EINVAL; /* Go's syscall.BytePtrFromString, before any length */
     }
     if (p == NULL || n <= 0 || n >= XE_PATH_MAX) {
         return -XE_ENAMETOOLONG;

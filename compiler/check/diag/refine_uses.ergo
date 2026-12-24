@@ -8,6 +8,7 @@ import dense
 import option
 import slices
 import strconv
+import strings
 
 // RefinedSpan is one normalized interval [Lo, Hi] of a refined type.
 type RefinedSpan {
@@ -309,60 +310,90 @@ func parseConstIntVal(s store.Store, k expr.Pkg, typesAt dense.Col[store.PNode, 
 	(true, neg && v != uint64(0), v, shown)
 }
 
-func refinedTypeNameAt(s store.Store, k expr.Pkg, byName Map[string, int], typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], file int, node dense.ID[syntax.Node]) int {
-	let pn = bind.PNodeOf(k.Ps, file, node)
-	if !dense.In(typesAt, pn) {
+// refineUsesTable is the refined types the uses of a package are read
+// against: its own, and an import's once a use names one of them. ByKey
+// is each one's place in All by its Key.
+type refineUsesTable {
+	All   []RefinedType,
+	ByKey Map[string, int],
+}
+
+// refineUsesFind is the place in table.All of the refined type name that
+// the package at path declares ("" for the package being checked), or -1.
+// The first use of an import that declares refined types decides them.
+func refineUsesFind(k expr.Pkg, table mut refineUsesTable, imported mut ImportedRefinements, path string, name string) int {
+	if name == "" || path != "" && !refHas(imported.Paths, path) {
 		return -1
 	}
-	match dense.Unpack(dense.Of(typesAt, pn)) {
+	if path != "" && !refLoaded(imported.Loaded, path) {
+		imported.Loaded[path] = true
+		imported.Decided = imported.Decided + 1
+		for r in imported.Load(k, path) {
+			let mut joined = r
+			// This package writes the import's parse function qualified, as
+			// it writes the type.
+			joined.ParseName = r.Name[0:strings.LastIndex(r.Name, ".")+1] + r.ParseName
+			table.ByKey[r.Key] = table.All.Len()
+			table.All = table.All.Append(joined)
+		}
+	}
+	match table.ByKey.Get(if path == "" { name } else { path + "." + name }) {
+	case option.Some{Value: found}:
+		found
+	case option.None:
+		-1
+	}
+}
+
+// refineUsesAt is the place in table.All of the refined type the typer
+// typed node as, or -1. A conversion's type stands at its callee (T(c) or
+// pkg.T(c), expr's conversionTarget).
+func refineUsesAt(s store.Store, k expr.Pkg, table mut refineUsesTable, imported mut ImportedRefinements, typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], file int, node dense.ID[syntax.Node]) int {
+	match typeAtPNode(s, k, typesAt, file, node) {
 	case option.Some{Value: ty}:
-		refineUsesNamed(s, byName, ty)
+		refineUsesNamed(s, k, table, imported, ty)
 	case option.None:
 		-1
 	}
 }
 
-// refineUsesNamed is the refined type ty names (its index in byName), or -1.
-func refineUsesNamed(s store.Store, byName Map[string, int], ty0 dense.ID[store.TKey]) int {
+// refineUsesNamed is the place in table.All of the refined type ty names,
+// or -1.
+func refineUsesNamed(s store.Store, k expr.Pkg, table mut refineUsesTable, imported mut ImportedRefinements, ty0 dense.ID[store.TKey]) int {
 	let ty = infer.Unmarked(s, ty0)
-	if store.KindOfType(s, ty) != store.KNamed {
+	let kind = store.KindOfType(s, ty)
+	if kind == store.KNamed {
+		return refineUsesFind(k, table, imported, "", store.TypeNameText(s, store.ArgOf(s, ty)))
+	}
+	if kind == store.KInstance && store.OperandsOf(s, ty).Len() == 0 {
+		// An import's type is an instance of no arguments of its
+		// declaration (types.Resolve).
+		let x = store.OriginOfType(s, ty)
+		let imp = int(x.Import)
+		if x.Import != uint32(store.ForeignBit) && imp >= 1 && imp <= k.Ifaces.Len() && int(x.Decl) < k.Ifaces[imp-1].Decls.Len() {
+			let ifc = k.Ifaces[imp-1]
+			return refineUsesFind(k, table, imported, ifc.Path, ifc.Decls[int(x.Decl)].Name)
+		}
+	}
+	-1
+}
+
+// refineUsesWritten is the place in table.All of the refined type written
+// at x in the file p, T or pkg.T, or -1.
+func refineUsesWritten(k expr.Pkg, table mut refineUsesTable, imported mut ImportedRefinements, p syntax.Parsed, x dense.ID[syntax.Node]) int {
+	let kind = syntax.KindOf(p.Tree, x)
+	if kind == syntax.KIdent {
+		return refineUsesFind(k, table, imported, "", types.NameText(p, x))
+	}
+	if kind != syntax.KSelectorExpr {
 		return -1
 	}
-	match byName.Get(store.TypeNameText(s, store.ArgOf(s, ty))) {
-	case option.Some{Value: idx}:
-		idx
-	case option.None:
-		-1
+	let se = syntax.SelectorExprOf(p.Tree, x)
+	if syntax.KindOf(p.Tree, se.X) != syntax.KIdent {
+		return -1
 	}
-}
-
-// refinedConvAt is the type the typer typed the callee fun of a call as,
-// as a RefinedType's Key reads it, and the path of the import declaring
-// it ("" for the package's own or none): a conversion's type stands at
-// its callee (T(c) or pkg.T(c), expr's conversionTarget), so this reads
-// the checker's own resolution of the call.
-func refinedConvAt(s store.Store, k expr.Pkg, typesAt dense.Col[store.PNode, dense.Opt[store.TKey]], file int, fun dense.ID[syntax.Node]) (string, string) {
-	match typeAtPNode(s, k, typesAt, file, fun) {
-	case option.Some{Value: ty0}:
-		let ty = infer.Unmarked(s, ty0)
-		let kind = store.KindOfType(s, ty)
-		if kind == store.KNamed {
-			return (store.TypeNameText(s, store.ArgOf(s, ty)), "")
-		}
-		if kind == store.KInstance && store.OperandsOf(s, ty).Len() == 0 {
-			// An import's type is an instance of no arguments of its
-			// declaration (types.Resolve).
-			let x = store.OriginOfType(s, ty)
-			let imp = int(x.Import)
-			if x.Import != uint32(store.ForeignBit) && imp >= 1 && imp <= k.Ifaces.Len() && int(x.Decl) < k.Ifaces[imp-1].Decls.Len() {
-				let ifc = k.Ifaces[imp-1]
-				return (ifc.Path + "." + ifc.Decls[int(x.Decl)].Name, ifc.Path)
-			}
-		}
-		("", "")
-	case option.None:
-		("", "")
-	}
+	let path = types.ImportPath(p, types.NameText(p, se.X))
+	if path == "" { -1 } else { refineUsesFind(k, table, imported, path, types.NameText(p, se.Sel)) }
 }
 
 // refAdmitsString is whether the string constant written raw, of length
@@ -384,12 +415,11 @@ func refArithOpText(p syntax.Parsed, tokIdx int) string {
 	""
 }
 
-// ImportedRefinements is the refined types of the imports a package
-// converts constants into, decided when a conversion first names one of
-// an import's types: Paths are the imports that declare a refined type,
+// ImportedRefinements is the refined types of the imports a package uses,
+// decided when a use first names one of an import's types: Paths are the imports that declare a refined type,
 // Load decides the import at a path (the package k holds as a dep),
 // Loaded holds the paths asked and Decided counts the imports decided,
-// once each however many conversions name them.
+// once each however many uses name them.
 type ImportedRefinements {
 	Paths   []string,
 	Load    func(k expr.Pkg, path string) []RefinedType,
@@ -424,27 +454,18 @@ func refHas(paths []string, path string) bool {
 
 func refLoadNone(_ expr.Pkg, _ string) []RefinedType { []RefinedType{} }
 
-// RefinementUses checks conversions, literals, arithmetic, slices, and zero
-// values of the package's refined types refs, and the conversions of a
-// constant into the refined types of its imports, as imported decides
-// them.
+// RefinementUses checks conversions, literals, arithmetic, slices, constant
+// tails and zero values of the package's refined types refs and of its
+// imports', as imported decides them.
 func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType, imported mut ImportedRefinements) []Diag {
 	let mut out = []Diag{}
 	if refs.Len() == 0 && imported.Paths.Len() == 0 {
 		return out
 	}
 	let mut st = s
-	let mut byName = Map[string, int]{}
+	let mut table = refineUsesTable{All: refs, ByKey: Map[string, int]{}}
 	for i, r in refs {
-		byName[r.Name] = i
-	}
-	// Every refined type a conversion can name, by its type as the typer
-	// types it (refinedConvAt); an import's join when a conversion first
-	// names one of its types.
-	let mut all = refs
-	let mut byKey = Map[string, int]{}
-	for i, r in all {
-		byKey[r.Key] = i
+		table.ByKey[r.Key] = i
 	}
 	let mut total = 0
 	for p in k.Parsed {
@@ -476,16 +497,15 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 					match dense.Unpack(vs.Type) {
 					case option.Some{Value: tyNode}:
 						let uTy = unparenRef(tr, tyNode)
-						if syntax.KindOf(tr, uTy) == syntax.KIdent {
-							match byName.Get(types.NameText(p, uTy)) {
-							case option.Some{Value: ri}:
-								let r = refs[ri]
+						if syntax.KindOf(tr, uTy) == syntax.KIdent || syntax.KindOf(tr, uTy) == syntax.KSelectorExpr {
+							let ri = refineUsesWritten(k, &table, imported, p, uTy)
+							if ri >= 0 {
+								let r = table.All[ri]
 								if !r.ZeroOk {
 									let nmNode = syntax.Item(tr, vs.Names, 0)
 									let pos = syntax.NodePos(p, nmNode)
 									out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, nmNode) - pos, Code: "S108", Message: "let \(types.NameText(p, nmNode)) of type \(r.Name) needs a value: \(r.Name) has no zero value (types.md, Zero values 3)"})
 								}
-							case option.None:
 							}
 						}
 					case option.None:
@@ -494,23 +514,9 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 			} else if kd == syntax.KCallExpr {
 				let ce = syntax.CallExprOf(tr, node)
 				if ce.Trailing == dense.NoID[syntax.Node]() && syntax.Len(ce.Args) == 1 {
-					let (key, path) = refinedConvAt(s, k, typesAt, f, ce.Fun)
-					if path != "" && !refLoaded(imported.Loaded, path) && refHas(imported.Paths, path) {
-						imported.Loaded[path] = true
-						imported.Decided = imported.Decided + 1
-						for r in imported.Load(k, path) {
-							byKey[r.Key] = all.Len()
-							all = all.Append(r)
-						}
-					}
-					let ri = match byKey.Get(key) {
-					case option.Some{Value: found}:
-						found
-					case option.None:
-						-1
-					}
+					let ri = refineUsesAt(s, k, &table, imported, typesAt, f, ce.Fun)
 					if ri >= 0 {
-						let r = all[ri]
+						let r = table.All[ri]
 						let arg = syntax.Item(tr, ce.Args, 0)
 						let pos = syntax.NodePos(p, node)
 						let length = syntax.NodeEnd(p, node) - pos
@@ -535,9 +541,9 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 					}
 				}
 			} else if kd == syntax.KFuncDecl {
-				match constTail(p, byName, node) {
+				match constTail(k, &table, imported, p, node) {
 				case option.Some{Value: (ri, x)}:
-					let r = refs[ri]
+					let r = table.All[ri]
 					let pos = syntax.NodePos(p, x)
 					let length = syntax.NodeEnd(p, x) - pos
 					let (isS, slen, rawStr) = parseConstStringVal(p, x)
@@ -559,24 +565,23 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 					match dense.Unpack(cl.Type) {
 					case option.Some{Value: tyNode}:
 						let uTy = unparenRef(tr, tyNode)
-						if syntax.KindOf(tr, uTy) == syntax.KIdent {
-							match byName.Get(types.NameText(p, uTy)) {
-							case option.Some{Value: ri}:
-								let r = refs[ri]
+						if syntax.KindOf(tr, uTy) == syntax.KIdent || syntax.KindOf(tr, uTy) == syntax.KSelectorExpr {
+							let ri = refineUsesWritten(k, &table, imported, p, uTy)
+							if ri >= 0 {
+								let r = table.All[ri]
 								let pos = syntax.NodePos(p, node)
 								out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, node) - pos, Code: "S108", Message: "a literal of \(r.Name) is not checked against its where; write \(r.ParseName)(\(r.BaseText){…})"})
-							case option.None:
 							}
 						}
 					case option.None:
 					}
 				}
-				if refs.Len() > 0 && cl.Type != dense.NoID[syntax.Node]() {
+				if cl.Type != dense.NoID[syntax.Node]() {
 					// A literal without its type is read from the one around
 					// it that writes one.
 					match typeAtPNode(s, k, typesAt, f, node) {
 					case option.Some{Value: ty}:
-						out = refineUsesElided(&st, k, byName, refs, f, node, ty, out)
+						out = refineUsesElided(&st, k, &table, imported, f, node, ty, out)
 					case option.None:
 					}
 				}
@@ -584,12 +589,12 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 				let be = syntax.BinaryExprOf(tr, node)
 				let opTxt = refArithOpText(p, be.Op)
 				if opTxt != "" {
-					let mut ri = refinedTypeNameAt(s, k, byName, typesAt, f, be.X)
+					let mut ri = refineUsesAt(s, k, &table, imported, typesAt, f, be.X)
 					if ri < 0 {
-						ri = refinedTypeNameAt(s, k, byName, typesAt, f, be.Y)
+						ri = refineUsesAt(s, k, &table, imported, typesAt, f, be.Y)
 					}
 					if ri >= 0 {
-						let r = refs[ri]
+						let r = table.All[ri]
 						let pos = syntax.NodePos(p, node)
 						out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, node) - pos, Code: "S108", Message: "operator \(opTxt) on \(r.Name) could leave its where; convert first: \(r.BaseText)(…) \(opTxt) … (types.md, Refinements 7)"})
 					}
@@ -598,9 +603,9 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 				let ue = syntax.UnaryExprOf(tr, node)
 				let tk = syntax.TokKind(p, ue.Op)
 				if tk == syntax.Add || tk == syntax.Sub || tk == syntax.Xor {
-					let ri = refinedTypeNameAt(s, k, byName, typesAt, f, ue.X)
+					let ri = refineUsesAt(s, k, &table, imported, typesAt, f, ue.X)
 					if ri >= 0 {
-						let r = refs[ri]
+						let r = table.All[ri]
 						let opTxt = syntax.TokText(p, ue.Op)
 						let pos = syntax.NodePos(p, node)
 						out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, node) - pos, Code: "S108", Message: "operator \(opTxt) on \(r.Name) could leave its where; convert first: \(opTxt)\(r.BaseText)(…) (types.md, Refinements 7)"})
@@ -608,9 +613,9 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 				}
 			} else if kd == syntax.KSliceExpr {
 				let se = syntax.SliceExprOf(tr, node)
-				let ri = refinedTypeNameAt(s, k, byName, typesAt, f, se.X)
+				let ri = refineUsesAt(s, k, &table, imported, typesAt, f, se.X)
 				if ri >= 0 {
-					let r = refs[ri]
+					let r = table.All[ri]
 					let pos = syntax.NodePos(p, node)
 					out = out.Append(Diag{File: f, Offset: pos, Length: syntax.NodeEnd(p, node) - pos, Code: "S108", Message: "a slice of \(r.Name) could leave its where; convert first: \(r.BaseText)(…)[…] (types.md, Refinements 7)"})
 				}
@@ -625,7 +630,7 @@ func RefinementUses(s store.Store, k expr.Pkg, t expr.Typer, refs []RefinedType,
 // any depth. Such a literal takes the element, key or value type of the
 // literal around it, as the Go checker's hint does (expr.go elementValue),
 // and the typer keeps no type for it.
-func refineUsesElided(s mut store.Store, k expr.Pkg, byName Map[string, int], refs []RefinedType, file int, x dense.ID[syntax.Node], ty dense.ID[store.TKey], out []Diag) []Diag {
+func refineUsesElided(s mut store.Store, k expr.Pkg, table mut refineUsesTable, imported mut ImportedRefinements, file int, x dense.ID[syntax.Node], ty dense.ID[store.TKey], out []Diag) []Diag {
 	let p = k.Parsed[file]
 	let tr = p.Tree
 	let under = match expr.Underlying(s, k, ty) {
@@ -647,11 +652,11 @@ func refineUsesElided(s mut store.Store, k expr.Pkg, byName Map[string, int], re
 		if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
 			let kv = syntax.KeyValueExprOf(tr, e)
 			if kind == store.KMap {
-				all = refineUsesElidedAt(s, k, byName, refs, file, kv.Key, ops[0], all)
+				all = refineUsesElidedAt(s, k, table, imported, file, kv.Key, ops[0], all)
 			}
-			all = refineUsesElidedAt(s, k, byName, refs, file, kv.Value, last, all)
+			all = refineUsesElidedAt(s, k, table, imported, file, kv.Value, last, all)
 		} else {
-			all = refineUsesElidedAt(s, k, byName, refs, file, e, last, all)
+			all = refineUsesElidedAt(s, k, table, imported, file, e, last, all)
 		}
 	}
 	all
@@ -660,7 +665,7 @@ func refineUsesElided(s mut store.Store, k expr.Pkg, byName Map[string, int], re
 // refineUsesElidedAt is refineUsesElided for one element, key or value x of
 // a literal, whose type there is ty: a literal that writes its type, or an
 // expression of another kind, is read where it stands.
-func refineUsesElidedAt(s mut store.Store, k expr.Pkg, byName Map[string, int], refs []RefinedType, file int, x dense.ID[syntax.Node], ty dense.ID[store.TKey], out []Diag) []Diag {
+func refineUsesElidedAt(s mut store.Store, k expr.Pkg, table mut refineUsesTable, imported mut ImportedRefinements, file int, x dense.ID[syntax.Node], ty dense.ID[store.TKey], out []Diag) []Diag {
 	let p = k.Parsed[file]
 	if syntax.KindOf(p.Tree, x) != syntax.KCompositeLit {
 		return out
@@ -669,14 +674,14 @@ func refineUsesElidedAt(s mut store.Store, k expr.Pkg, byName Map[string, int], 
 	if cl.Type != dense.NoID[syntax.Node]() || cl.Base != dense.NoID[syntax.Node]() {
 		return out
 	}
-	let ri = refineUsesNamed(*s, byName, ty)
+	let ri = refineUsesNamed(*s, k, table, imported, ty)
 	let mut all = out
 	if ri >= 0 {
-		let r = refs[ri]
+		let r = table.All[ri]
 		let pos = syntax.NodePos(p, x)
 		all = all.Append(Diag{File: file, Offset: pos, Length: syntax.NodeEnd(p, x) - pos, Code: "S108", Message: "a literal of \(r.Name) is not checked against its where; write \(r.ParseName)(\(r.BaseText){…})"})
 	}
-	refineUsesElided(s, k, byName, refs, file, x, ty, all)
+	refineUsesElided(s, k, table, imported, file, x, ty, all)
 }
 
 // refineLines is the messages RefinementUses reports for the one file src
@@ -937,10 +942,55 @@ law UnnamedRefinedResultIsChecked(n int) {
 	refineLines(src, []RefinedType{smallRef(false)}).Len() == (if unnamed { 1 } else { 0 })
 }
 
-// constTail is the refined result type (its index in byName) and the
+// ImportedRefinedUseIsRefusedAsOwn: a use that could leave a refined type's
+// where (arithmetic, a sign, a slice, a constant tail, a literal that writes
+// its type or takes it from the one around it, a let with no value) is
+// refused alike whether the package declares the type (T) or imports it
+// (lib.T), with the same text but for the type's name (types.md,
+// Refinements 6 and 7, Zero values 3). Seed n picks the use and the place
+// of the type.
+law ImportedRefinedUseIsRefusedAsOwn(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let imported = m%2 == 1
+	let kind = m / 2 % 8
+	let qual = if imported { "lib." } else { "" }
+	let name = qual + "T"
+	let list = kind == 3 || kind == 5 || kind == 6
+	let base = if list { "[]string" } else { "int" }
+	let where = if list { "0 < len(it) && len(it) < 4" } else { "0 < it && it < 10" }
+	let literal = "a literal of \(name) is not checked against its where; write \(qual)ParseT([]string{…})"
+	let (use, want) = match kind {
+	case 0:
+		("func F(a \(name), b \(name)) {\n\ta + b\n}\n", "operator + on \(name) could leave its where; convert first: int(…) + … (types.md, Refinements 7)")
+	case 1:
+		("func F(a \(name)) {\n\t2 * a\n}\n", "operator * on \(name) could leave its where; convert first: int(…) * … (types.md, Refinements 7)")
+	case 2:
+		("func F(a \(name)) {\n\t-a\n}\n", "operator - on \(name) could leave its where; convert first: -int(…) (types.md, Refinements 7)")
+	case 3:
+		("func F(a \(name)) {\n\ta[0:1]\n}\n", "a slice of \(name) could leave its where; convert first: []string(…)[…] (types.md, Refinements 7)")
+	case 4:
+		("func F() \(name) {\n\t20\n}\n", "20 is not a \(name): its where is \(where) (types.md, Refinements 6)")
+	case 5:
+		("func F() {\n\tlet x = \(name){\"a\"}\n}\n", literal)
+	case 6:
+		("func F() {\n\tlet x = []\(name){{\"a\"}}\n}\n", literal)
+	case _:
+		("func F() {\n\tlet x \(name)\n}\n", "let x of type \(name) needs a value: \(name) has no zero value (types.md, Zero values 3)")
+	}
+	let decl = "type T \(base) where \(where)\n"
+	let ref = RefinedType{Name: name, Key: name, ParseName: "ParseT", BaseText: base, WhereText: where, IsLen: list, ZeroOk: false, Spans: refSpan(uint64(1), if list { uint64(3) } else { uint64(9) }), Admits: refAdmitsAll}
+	let lines = if imported {
+		refineImportLines(decl, "import lib\n\n"+use, []RefinedType{ref})
+	} else {
+		refineLines(decl+"\n"+use, []RefinedType{ref})
+	}
+	lines.Len() == 1 && lines[0] == want
+}
+
+// constTail is the refined result type (its place in table.All) and the
 // literal that ends the body of the function fd, when its one result is
-// written as the refined type's name and its body ends in a basic literal.
-func constTail(p syntax.Parsed, byName Map[string, int], fd dense.ID[syntax.Node]) option.Option[(int, dense.ID[syntax.Node])] {
+// written as a refined type, T or pkg.T, and its body ends in a basic literal.
+func constTail(k expr.Pkg, table mut refineUsesTable, imported mut ImportedRefinements, p syntax.Parsed, fd dense.ID[syntax.Node]) option.Option[(int, dense.ID[syntax.Node])] {
 	let d = syntax.FuncDeclOf(p.Tree, fd)
 	let res = match dense.Unpack(syntax.FuncTypeOf(p.Tree, d.Type).Results) {
 	case option.Some{Value: r}:
@@ -948,13 +998,8 @@ func constTail(p syntax.Parsed, byName Map[string, int], fd dense.ID[syntax.Node
 	case option.None:
 		return option.None
 	}
-	if syntax.KindOf(p.Tree, res) != syntax.KIdent {
-		return option.None
-	}
-	let ri = match byName.Get(types.NameText(p, res)) {
-	case option.Some{Value: i}:
-		i
-	case option.None:
+	let ri = refineUsesWritten(k, table, imported, p, res)
+	if ri < 0 {
 		return option.None
 	}
 	let body = match dense.Unpack(d.Body) {

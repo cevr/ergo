@@ -1,0 +1,193 @@
+// The dock's news: what a served daemon answers a dock that asks what was recorded after a sequence number (NewsAfter), and the source that asks it while it waits for a key (NewsSource).
+
+import github.com/cevr/ergo/modules/atlas/memory
+import io
+import option
+import queue
+import scope
+import slices
+import sync
+import task
+import term
+
+// NewsAfter is what the ledger recorded after seq, as the dock's signals and the last sequence number. When nothing is recorded after seq it waits until something is, then answers. It looks at the store's bell first, reads second and waits on the latch it took: what is recorded between its read and its wait wakes it. It reads once, and once more for each wake.
+func NewsAfter(look func() sync.Latch, read func(seq int) []memory.StoredEvent fails memory.StoreFailed, wait func(l sync.Latch), seq int) DockNews fails memory.StoreFailed {
+	for {
+		let latch = look()
+		let events = try read(seq)
+		if events.Len() > 0 {
+			return DockNews{Seq: events[events.Len()-1].Seq, Signals: FrameSignalsOf(events)}
+		}
+		wait(latch)
+	}
+}
+
+// newsLawCommand is the n-th command of a record: a step of a run of its own, or the owner's hold set or released.
+func newsLawCommand(n int, kind int) memory.Envelope {
+	let cmd = match kind {
+	case 0:
+		memory.CmdHoldDown{Who: memory.OwnerRole(), Why: "look \(n)"}
+	case 1:
+		memory.CmdReleaseHold{Who: memory.OwnerRole()}
+	case _:
+		memory.CmdRecordUnitStep{Run: "unit-\(n)", Index: 0, Step: memory.UnitWorkspaceMade{Path: "/w/\(n)", Head: "h"}}
+	}
+	memory.Envelope{ID: memory.CommandID("news-\(n)"), Actor: memory.OwnerRole(), AtMs: int64(n), LeaseFence: option.None, Command: cmd}
+}
+
+func newsLawRecord(store memory.MemStore, n int, kind int) {
+	let _ = store.Execute(newsLawCommand(n, kind)) catch {
+	case _:
+		return
+	}
+}
+
+func newsLawEvents(store memory.MemStore, seq int) []memory.StoredEvent {
+	store.Events(seq) catch {
+	case memory.StoreFailed:
+		[]memory.StoredEvent{}
+	}
+}
+
+// TheDocksNewsIsWhatWasRecordedAfterSeqAndWaitsForNews: for any record and any seq in it, NewsAfter answers at once exactly the signals of the events after seq and their last Seq; with none it has not answered until an event is recorded, and then answers exactly that event's signals, whether the event comes while it waits or between its read and its wait, and past wakes that recorded nothing; and it reads the store once, and once more for each wake.
+law TheDocksNewsIsWhatWasRecordedAfterSeqAndWaitsForNews(kinds []int, at int, idle int, between bool) {
+	let store = memory.New()
+	for i, k in kinds {
+		newsLawRecord(store, i, (k%3+3)%3)
+	}
+	let last = newsLawEvents(store, 0).Len()
+	let seq = if at%2 == 0 { last } else { (at%(last+1) + last + 1) % (last + 1) }
+	let before = newsLawEvents(store, seq)
+	let reads = sync.NewRef(0)
+	let wakes = sync.NewRef(0)
+	let late = sync.NewRef(false)
+	let empties = (idle%3 + 3) % 3
+	let news = NewsAfter(store.Recorded().Next, func(from int) []memory.StoredEvent fails memory.StoreFailed {
+		reads.Update(func(n int) int { n + 1 })
+		if reads.Get() > wakes.Get()+1 {
+			return memory.StoreFailed{Reason: "read without a wake"}
+		}
+		let events = try store.Events(from)
+		if between && events.Len() == 0 && reads.Get() == empties+1 {
+			newsLawRecord(store, 1000, 2)
+		}
+		events
+	}, func(l sync.Latch) {
+		if !l.IsOpen() {
+			if wakes.Get() < empties {
+				store.Recorded().Ring()
+			} else {
+				late.Set(between)
+				newsLawRecord(store, 1001, 2)
+			}
+		}
+		l.Await()
+		wakes.Update(func(n int) int { n + 1 })
+	}, seq) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let told = if before.Len() > 0 { before } else { newsLawEvents(store, seq) }
+	let waited = if before.Len() > 0 { 0 } else { empties + 1 }
+	told.Len() > 0 && news == DockNews{Seq: told[told.Len()-1].Seq, Signals: FrameSignalsOf(told)} && wakes.Get() == waited && reads.Get() <= wakes.Get()+1 && !late.Get()
+}
+
+// newsKeyWait is how long one poll for a key lasts; the end of it changes nothing, for the source polls again.
+let newsKeyWait = 24h
+
+// NewsSource is a dock's source that asks a daemon for its news and waits for the answer and a key together. ask is one call of the daemon: it answers when there is news, or says why it could not (DockUnread).
+type NewsSource { ask func(seq int) DockInput, keys term.Poller, missed sync.Ref[int] } implements DockSource
+
+// NewNewsSource is the source that asks with ask and takes its keys from keys.
+func NewNewsSource(ask own func(seq int) DockInput, keys term.Poller) NewsSource { NewsSource{ask: ask, keys: keys, missed: sync.NewRef(0)} }
+
+// newsKey is the next key within one poll; the end of the terminal's input for a terminal that cannot be read.
+func newsKey(s NewsSource) option.Option[term.Key] {
+	s.keys.PollKey(newsKeyWait) catch {
+	case io.ReadFailed:
+		option.Some[term.Key]{Value: term.EndOfInput}
+	}
+}
+
+// Next is a key or the daemon's answer, whichever comes first; a key ends the call, and the next Next asks again. An ask that failed is asked again once, at once, for a daemon handing its socket to its successor drops its calls; after a second failure in a row only a key asks again, so an unreachable daemon is not called in a loop.
+func Next(s NewsSource, seq int) DockInput {
+	if s.missed.Get() >= 2 {
+		for {
+			match s.newsKey() {
+			case option.Some[term.Key] as k:
+				s.missed.Set(1)
+				return DockPressed{Key: k.Value}
+			case option.None:
+			}
+		}
+	}
+	let told = sync.NewRef[option.Option[DockInput]](option.None)
+	let asking = task.Go() {
+		told.Set(option.Some[DockInput]{Value: s.ask(seq)})
+		s.keys.Wake()
+	}
+	for {
+		match s.newsKey() {
+		case option.Some[term.Key] as k:
+			asking.Stop()
+			return DockPressed{Key: k.Value}
+		case option.None:
+		}
+		match told.Get() {
+		case option.Some[DockInput] as answer:
+			asking.Wait()
+			match answer.Value {
+			case DockUnread:
+				s.missed.Update(func(n int) int { n + 1 })
+			case DockNews, DockPressed:
+				s.missed.Set(0)
+			}
+			return answer.Value
+		case option.None:
+		}
+	}
+}
+
+// newsLawKeys is a terminal whose poll waits until a key is pressed or a wake comes.
+type newsLawKeys { came queue.OpenQueue[option.Option[term.Key]] } implements term.Poller
+
+func PollKey(k newsLawKeys, _ duration) option.Option[term.Key] fails io.ReadFailed { k.came.Pop() }
+
+func Wake(k newsLawKeys) { k.came.Push(option.None) }
+
+// TheNewsSourceTellsAFailedAskAndEndsAnAskAtAKey: an ask's answer is what Next gives, a failed one with its reason; a key ends an ask that still waits; and after two failures in a row nothing is asked until a key comes.
+law TheNewsSourceTellsAFailedAskAndEndsAnAskAtAKey(drawn int) {
+	let seq = drawn % 1000
+	let keys = newsLawKeys{came: queue.NewOpen[option.Option[term.Key]](8)}
+	let asked = sync.NewRef([]int{})
+	let ended = sync.NewRef(false)
+	let begun = sync.NewLatch()
+	let source = NewNewsSource(func(from int) DockInput {
+		asked.Update(func(all []int) []int { all.Append(from) })
+		match asked.Get().Len() {
+		case 1:
+			DockNews{Seq: from + 1, Signals: []FrameSignal{FrameReleased}}
+		case 2:
+			scope.OnExit() { ended.Set(true) }
+			let _ = begun.Open()
+			sync.NewLatch().Await()
+			DockUnread{Reason: "never"}
+		case _:
+			DockUnread{Reason: "gone"}
+		}
+	}, keys)
+	let news = source.Next(seq)
+	let pressing = task.Go() {
+		begun.Await()
+		keys.came.Push(option.Some[term.Key]{Value: term.Down})
+	}
+	let pressed = source.Next(seq + 1)
+	pressing.Wait()
+	let first = source.Next(seq + 1)
+	let second = source.Next(seq + 1)
+	keys.came.Push(option.Some[term.Key]{Value: term.Escape})
+	let quiet = source.Next(seq + 1)
+	let calls = asked.Get()
+	let again = source.Next(seq + 1)
+	slices.Equal(calls, []int{seq, seq + 1, seq + 1, seq + 1}) && asked.Get().Len() == 5 && ended.Get() && news == DockNews{Seq: seq + 1, Signals: []FrameSignal{FrameReleased}} && pressed == DockPressed{Key: term.Down} && first == DockUnread{Reason: "gone"} && second == first && quiet == DockPressed{Key: term.Escape} && again == first
+}
