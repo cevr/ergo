@@ -549,19 +549,18 @@ func assertsNativeLine(r AssertResult) string {
 	}
 }
 
-// ATestAndALawEndByTheSameNamedBound: at each end of an image (held, the
-// CPU bound, the memory bound, another's SIGKILL, a crash, a defect, another
-// exit) a test and a law the interpreter held print the same word and the
+// ATestAndALawEndByTheSameNamedBound: at each end of an image that is not
+// held (the CPU bound, the memory bound, another's SIGKILL, a crash, a
+// defect, another exit) a test and a law the interpreter held print the same word and the
 // same reason, so a cut run is refused by the bound's name in both, never a
 // disagreement or an ok. A test the interpreter failed keeps its failure
-// under a cut and at its own report, and disagrees at any other end. One
+// under a cut, and disagrees at any other of these ends. One
 // image is linked, for RunAssertsNative's own answer to a cut: a link is
 // most of the law's cost. Mutant: laws-asserts-own-limits.
 law ATestAndALawEndByTheSameNamedBound() {
 	let b = nativeDefaultBound
 	let cpu = exec.Result{Status: 128 + 24, Stdout: "", Stderr: ""}
 	let ends = [](exec.Result, bool){
-		(exec.Result{Status: 0, Stdout: "0\n", Stderr: ""}, false),
 		(cpu, true),
 		(exec.Result{Status: 2, Stdout: "", Stderr: "fatal error: nb2: cannot map a task's stack\n"}, true),
 		(exec.Result{Status: 128 + 9, Stdout: "", Stderr: ""}, true),
@@ -571,15 +570,15 @@ law ATestAndALawEndByTheSameNamedBound() {
 	}
 	let held = AssertResult{Pkg: "p", Name: "N", Status: AssertPass, Msg: "", Folder: ""}
 	let fell = AssertResult{..held, Status: AssertFail, Msg: "assert failed at p.ergo:1"}
-	for (x, cut) in ends {
+	for e in ends {
+		let (x, cut) = e
 		let judged = nativeCutLine(b.classifyNode(b.nativeSeconds(1), x, 1, false).Res)
-		let line = assertsNativeLine(held.assertsNativeVerdict(held.assertsNativeWhy(true, x)))
+		let line = assertsNativeLine(held.assertsNativeVerdict(held.assertsNativeWhy(x)))
 		assert line == judged && strings.HasPrefix(line, "REFUSED native: ") == cut
-		let failing = fell.assertsNativeVerdict(fell.assertsNativeWhy(false, x))
+		let failing = fell.assertsNativeVerdict(fell.assertsNativeWhy(x))
 		assert failing.Status == (if cut { AssertFail } else { AssertDisagree })
 		assert !cut || failing.Msg == fell.Msg
 	}
-	assert fell.assertsNativeWhy(false, exec.Result{Status: 2, Stdout: "", Stderr: "panic: \(fell.Msg)\n"}) == ""
 	let loaded = match demoModule("test N {\n\tassert 1 == 1\n}\n") {
 	case option.Some as l:
 		l.Value
@@ -597,9 +596,8 @@ law ATestAndALawEndByTheSameNamedBound() {
 
 // assertNative runs test r natively: "" when it ends as the interpreter's
 // run did (pass: exit 0; else exit 2 with "panic: " and r.Msg's report)
-// or when it is refused natively, else the difference, in the words a law's
-// run has (assertsNativeWhy). A body that needs
-// the test's ambient gets its case folder afresh: the path the
+// or when it is refused natively, else the difference (assertsNativeWhy). A
+// body that needs the test's ambient gets its case folder afresh: the path the
 // interpreter's run had (r.Folder, so a report naming it reads the same
 // on both routes; opts.NativeDir/TAG.dir without one), made empty before
 // the binary runs and removed when it ends, whatever its outcome
@@ -646,27 +644,26 @@ func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag st
 	if !ran {
 		return ""
 	}
-	r.assertsNativeWhy(pass, x)
-}
-
-// assertsNativeWhy is how x, the end of r's image under nativeDefaultBound,
-// differs from the interpreter's run (pass: it held), or "" where it agrees.
-func assertsNativeWhy(r AssertResult, pass bool, x exec.Result) string {
-	let first, _ = strings.CutOrAll(x.Stderr, "\n")
-	if pass && x.Status == 0 {
-		return ""
-	}
-	let ended = if x.Status == 0 { "native exit 0" } else { nativeDefaultBound.classifyNode(nativeDefaultBound.nativeSeconds(1), x, 1, false).Res.Why }
 	if pass {
-		return ended
+		return if x.Status == 0 { "" } else { r.assertsNativeWhy(x) }
 	}
+	let first, _ = strings.CutOrAll(x.Stderr, "\n")
 	let want = if strings.HasPrefix(r.Msg, "panic: ") { r.Msg } else { "panic: " + r.Msg }
 	// A harness's report runs over lines (gen.Property's shrunk case and
 	// replay command): the run's standard error starts with all of it.
 	if x.Status == 2 && (first == want || strings.HasPrefix(x.Stderr, want+"\n")) {
 		return ""
 	}
-	ended + "; interp: \(r.Msg)"
+	r.assertsNativeWhy(x)
+}
+
+// assertsNativeWhy is x, an end of r's image under nativeDefaultBound that
+// differs from the interpreter's run, in the words a law's run has
+// (classifyNode), and the interpreter's report where it failed r.
+func assertsNativeWhy(r AssertResult, x exec.Result) string {
+	let b = nativeDefaultBound
+	let ended = if x.Status == 0 { "native exit 0" } else { b.classifyNode(b.nativeSeconds(1), x, 1, false).Res.Why }
+	if r.Status == AssertPass { ended } else { ended + "; interp: \(r.Msg)" }
 }
 
 // NativeAssertRunnerBindsAndRemovesCaseFolder: the native runner runs a
