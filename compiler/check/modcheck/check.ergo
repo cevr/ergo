@@ -44,9 +44,58 @@ func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, en
 // the bootstrap std packages and every std package their imports reach,
 // as load.LoadAll made it (no package when a file does not parse), with
 // the asset of every single-file embed.File call of each package it loaded
-// (load.FillAssets), checked or only imported.
+// (load.FillAssets), checked or only imported. The program also holds the
+// packages the lowering itself calls (LoweringPackages), imported or not,
+// so a caller lowers it as it is.
 func CheckLoaded(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) (Report, load.Program) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | Expander {
 	try checkWith(store, workDir, stdDir, strict, environ, threads, false, true)
+}
+
+// LoweringPackages is the std packages compiler/nb2/fromcheck calls with no
+// import of the program's: strconv for a quoted string operand of an
+// assert and for an interpolated float, slices for std's extern rows. A
+// program that is lowered holds them (CheckLoaded, nb2/laws' LoadPackages).
+func LoweringPackages() []string { []string{"strconv", "slices"} }
+
+// LoadedProgramHoldsWhatTheLoweringCalls: whether or not a package imports
+// strconv, and whether or not it has findings, the program CheckLoaded
+// answers holds each of LoweringPackages once, and its report is Check's,
+// findings in the same order.
+// Mutant: laws-implicit-packages-not-loaded.
+law LoadedProgramHoldsWhatTheLoweringCalls(imports bool, broken bool, besideAnother bool) {
+	let mem = fstest.NewMemory()
+	for d in []string{"/std/strconv", "/std/slices", "/ws/app", "/ws/other"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return false }
+	}
+	let head = if imports { "import strconv\n\nfunc Text() string { strconv.Quote(\"a\") }\n" } else { "func Text() string { \"a\" }\n" }
+	let tail = if broken { "\nfunc Bad() int { unknownName }\n\nfunc Worse() int { otherName }\n" } else { "" }
+	let paths = []string{"/ws/ergo.mod", "/std/builtin.ergo", "/std/prelude.ergo", "/std/slices/slices.ergo", "/std/strconv/strconv.ergo", "/ws/app/a.ergo", "/ws/other/b.ergo"}
+	let texts = []string{"module sample\n", "", "", "func First(xs []int) int { xs[0] }\n", "import slices\n\nfunc Quote(s string) string { if slices.First([]int{1}) == 1 { s } else { \"\" } }\n", head + tail, "func Lone() int { missingName }\n"}
+	for i, path in paths {
+		mem.WriteFile(path, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let targets = if besideAnother { []string{"./app", "./other"} } else { []string{"./app"} }
+	let (plain, loaded, prog) = with context { fs.Files: mem, Expander: NoDerives } {
+		let st = driver.Discover("/ws", targets) catch {
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		let r = Check(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		let (l, p) = CheckLoaded(st, "/ws", "/std", false, []string{}, 1) catch {
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		(r, l, p)
+	}
+	for name in LoweringPackages() {
+		assert slices.Filter(prog.Loaded, func(d expr.Dep) bool { d.Path == name }).Len() == 1
+	}
+	assert loaded.Diagnostics == plain.Diagnostics
+	assert reportText(loaded) == reportText(plain)
+	loaded.Checked == !(broken || besideAnother)
 }
 
 test CheckLoadedReportsAsCheckDoes {
@@ -193,7 +242,8 @@ func DiagnoseLocked(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, 
 
 // diagnoseWith is Diagnose; when whole, its program also holds the assets
 // of every package it only loaded (load.FillAssets types those whose files
-// import embed), for a caller that lowers the program.
+// import embed) and the packages the lowering itself calls
+// (LoweringPackages), for a caller that lowers the program.
 func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool, whole bool, locks front.LockedModules) Diagnosed needs fs.Files | Expander {
 	// The root of the std the run resolved (builtin.ergo and prelude.ergo)
 	// is the bootstrap unit prelude, one unit whichever way the run names
@@ -311,6 +361,11 @@ func diagnoseWith(runPkgs []Pkg, diagnose []bool, workDir string, stdDir string,
 		known[u.Path] = true
 	}
 	let gaps = checkLockGaps(units, bootstrapCount, pkgs.Len(), outsideFrom, known, stdDir, locks)
+	if whole {
+		let held = slices.Transform(units, func(u load.Unit) string { u.Path })
+		let (_, implicit) = load.OutsideUnitsOne(LoweringPackages(), stdDir, load.Tables{Ext: pext, Foreign: pforeign, PkgName: "", PkgPath: ""}, held, stdDir)
+		units = units.Concat(implicit)
+	}
 	// A package that imports a call derive is read by the first pass too:
 	// an instance it writes of the import's derive is refused.
 	let mut derives = []string{}
