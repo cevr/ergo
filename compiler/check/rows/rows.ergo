@@ -1409,8 +1409,8 @@ func tryCatch(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[sy
 // around x (handlers.go try's tried): that of a call no nearer try or
 // catch covers, in an argument of the caught call or in an arm. A literal
 // is a target of its own, and what return passes on is the function's. A
-// call whose row this pass cannot read, and a with, count as failing, so
-// nothing is reported over them.
+// call whose row this pass cannot read counts as failing, so nothing is
+// reported over it.
 func tryWholePropagates(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) bool {
 	if !step(w, uint32(1)) {
 		return true
@@ -1421,7 +1421,7 @@ func tryWholePropagates(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x d
 		return false
 	}
 	if kind == syntax.KCallExpr {
-		return tryWholeCallFails(env, w, s, k, x) || tryWholeOwned(env, w, s, k, x)
+		return tryWholeOwned(env, w, s, k, x) || !isWith(k.Parsed[w.file], syntax.CallExprOf(tr, x).Fun) && tryWholeCallFails(env, w, s, k, x)
 	}
 	if kind == syntax.KCatchExpr {
 		let ce = syntax.CatchExprOf(tr, x)
@@ -1461,11 +1461,69 @@ func tryWholeOwned(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.
 		return tryWholePropagates(env, w, s, k, y)
 	}
 	let c = syntax.CallExprOf(tr, y)
-	if isWith(k.Parsed[w.file], c.Fun) || tryWholePropagates(env, w, s, k, c.Fun) {
+	if isWith(k.Parsed[w.file], c.Fun) {
+		return tryWholeWith(env, w, s, k, c)
+	}
+	if tryWholePropagates(env, w, s, k, c.Fun) {
 		return true
 	}
 	for i in 0..syntax.Len(c.Args) {
 		if tryWholePropagates(env, w, s, k, syntax.Item(tr, c.Args, i)) {
+			return true
+		}
+	}
+	false
+}
+
+// tryWholeWith is tryWholePropagates of the with c: a failure of an
+// operand's build or of a provider an inline context writes, or one in its
+// block, which the try covers whole (rows.md, With 6).
+func tryWholeWith(env rowEnv, w mut walker, s store.Store, k expr.Pkg, c syntax.CallExpr) bool {
+	let tr = k.Parsed[w.file].Tree
+	for i in 0..syntax.Len(c.Args) {
+		let a = un(tr, syntax.Item(tr, c.Args, i))
+		let at = bind.PNodeOf(k.Ps, w.file, a)
+		for b in env.builds {
+			if b.Call == at && b.Errs.Len() > 0 {
+				return true
+			}
+		}
+		if tryWholePropagates(env, w, s, k, a) {
+			return true
+		}
+		if syntax.KindOf(tr, a) == syntax.KContextLit {
+			for y in syntax.Children(tr, a, []uint32{}) {
+				if tryWholePropagates(env, w, s, k, syntax.NodeAt(tr, int(y))) {
+					return true
+				}
+			}
+		}
+	}
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: b}:
+		tryWholePropagates(env, w, s, k, b)
+	case option.None:
+		true
+	}
+}
+
+// tryWholeBlockExits is whether a try, a fail or a return stands in the
+// trailing block x: with a failure that propagates in it, what may give the
+// row parameter its callee declares for the block a failure (Error rows 7).
+func tryWholeBlockExits(w mut walker, k expr.Pkg, x dense.ID[syntax.Node]) bool {
+	if !step(w, uint32(1)) {
+		return true
+	}
+	let tr = k.Parsed[w.file].Tree
+	let kind = syntax.KindOf(tr, x)
+	if kind == syntax.KTryExpr || kind == syntax.KReturnStmt {
+		return true
+	}
+	if kind == syntax.KFuncLit {
+		return false
+	}
+	for c in syntax.Children(tr, x, []uint32{}) {
+		if tryWholeBlockExits(w, k, syntax.NodeAt(tr, int(c))) {
 			return true
 		}
 	}
@@ -1497,7 +1555,17 @@ func tryWholeCallFails(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x de
 	let fun = un(tr, syntax.CallExprOf(tr, x).Fun)
 	match tryWholeRow(env, w, s, k, x) {
 	case option.Some{Value: row}:
-		row.Len() > 0
+		for e in row {
+			if store.KindOfType(s, e) != store.KParam {
+				return true
+			}
+		}
+		row.Len() > 0 && match dense.Unpack(syntax.CallExprOf(tr, x).Trailing) {
+		case option.Some{Value: b}:
+			tryWholeBlockExits(w, k, b) || tryWholePropagates(env, w, s, k, b)
+		case option.None:
+			true
+		}
 	case option.None:
 		if syntax.KindOf(tr, fun) != syntax.KIdent {
 			return true
@@ -1529,6 +1597,17 @@ law TryOverAWholeCatchIsRefused(n int) {
 	let src = "type Er {}\ntype Ex {}\nfunc g(n int) int fails Er { n }\nfunc \(callee) { \(if row == 3 { "try f() + n" } else { "n" }) }\nfunc G() int fails Er | Ex {\n\ttry h(\(arg)\(given)) catch {\n\tcase Er: \(value)\n\(last)\t}\n}\n"
 	let left = row == 0 || row == 2 && arms == 0
 	let want = if left || inner >= 3 { []string{} } else { []string{"\(strings.Index(src, "try h(")) S108 try over a catch that handles every failure: nothing is left to propagate; drop the try (rows.md, Error rows 6)"} }
+	slices.Filter(rowLines(src), func(l string) bool { strings.Contains(l, " S108 ") }) == want
+}
+
+// TryOverAWholeCatchReadsArmBlocks: a with or a call with a trailing block
+// in an arm keeps the S108 when nothing in it fails, and drops it when its
+// block does (tryWholeWith, tryWholeBlockExits; rows.md, With 6).
+law TryOverAWholeCatchReadsArmBlocks(n int) {
+	let m = (n%7 + 7) % 7
+	let value = []string{"with Live { Svc.Use() }", "keep() { g(2) catch { case Er: 0 } }", "keep() { 2 }", "with context { Svc: M{} } { 2 }", "with Live { g(2) }", "keep() { try g(2) }", "keep() { g(2) }"}[m]
+	let src = "type Er {}\ntype Svc { Use() int }\ntype M {} implements Svc\nfunc Use(_ M) int { 1 }\nlet Live = context { Svc: M{} }\nfunc g(n int) int fails Er { n }\nfunc keep[E](h func() int fails E) int fails E { try h() }\nfunc G() int fails Er {\n\ttry g(1) catch {\n\tcase Er: \(value)\n\t}\n}\n"
+	let want = if m >= 4 { []string{} } else { []string{"\(strings.Index(src, "try g(1)")) S108 try over a catch that handles every failure: nothing is left to propagate; drop the try (rows.md, Error rows 6)"} }
 	slices.Filter(rowLines(src), func(l string) bool { strings.Contains(l, " S108 ") }) == want
 }
 
