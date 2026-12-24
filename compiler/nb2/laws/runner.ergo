@@ -8,6 +8,7 @@ import compiler/check/bind
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/types
+import compiler/cmd/ergo/stdroot
 import compiler/driver
 import compiler/nativert
 import compiler/nb2/backend
@@ -20,6 +21,7 @@ import exec
 import fs
 import fstest
 import io
+import maps
 import option
 import os
 import rand
@@ -123,6 +125,50 @@ func ForSource(h LawHost, source string) LawHost {
 		run: func(m mut interp.Machine, fi int, args []interp.V, inits bool, folder string) interp.Result {
 			runIn(m, fi, args, inits, folder, caseArgs)
 		},
+	}
+}
+
+// ForStd is h for a run that resolved std to the folder dir, an absolute
+// path: a compiled case, whose image is given no source, finds it under
+// fs.TestStdVariable, whatever the runner's own caller named there
+// (fs.NewTestStd). It adds the variable alone: the case's folder and its
+// sandbox are as h has them.
+func ForStd(h LawHost, dir string) LawHost {
+	match h.sandbox {
+	case option.Some as s:
+		LawHost{..h, sandbox: option.Some[exec.Host]{Value: s.Value.InheritEnv(Map[string, string]{fs.TestStdVariable: dir})}}
+	case option.None:
+		h
+	}
+}
+
+// ForStdNamesTheRunsStdToACompiledCase: the Host a compiled case's image
+// runs under, confined to the case's folder, names the run's std over one
+// the host already named, and the variable is the one stdroot reads.
+test ForStdNamesTheRunsStdToACompiledCase {
+	with assertsEnvOnTestHost {
+		let held = assertsEnvHost.assertsEnvRunner().InheritEnv(Map[string, string]{fs.TestStdVariable: "/caller/std"})
+		let home = maps.GetOr(held.Env(), "HOME", "")
+		let host = LawHost{
+			run:          func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ string) interp.Result { runnerSaid([]string{}) },
+			runIn:        func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ string, caseArgs []string) interp.Result { runnerSaid(caseArgs) },
+			openFolder:   func() string fails fs.NotFound | fs.Denied | fs.Failed { "" },
+			removeFolder: func(_ string) fails fs.Denied | fs.Failed {},
+			sockets:      func(_ mut interp.Machine, _ int, _ []interp.V, _ bool, _ bool) interp.Result { runnerSaid([]string{}) },
+			sandbox:      option.Some[exec.Host]{Value: held},
+		}
+		let mut named = ""
+		match host.ForStd("/run/std").sandbox {
+		case option.Some as s:
+			let confined = exec.Confine(s.Value, home) catch {
+			case exec.Denied:
+				held
+			}
+			named = maps.GetOr(confined.Env(), fs.TestStdVariable, "")
+		case option.None:
+		}
+		assert named == "/run/std"
+		assert fs.TestStdVariable == stdroot.Variable
 	}
 }
 
