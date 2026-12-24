@@ -1,0 +1,137 @@
+// closeafterwrite: a Closer local's release at its block's end closes the
+// value the local holds then, not the one its let made: a write between
+// the two is what Close reads, whichever way the write is made (a field, a
+// nested field, a mut argument, a mut receiver, a literal's body) and the
+// block is left (its end, a return, a break, a defect of its task).
+import sync
+import task
+
+type In { N int }
+
+type Res { Id int, In In, Log sync.Ref[int] } implements Closer
+
+func Close(r Res) {
+	r.Log.Update(func(v int) int { v*100 + r.Id + r.In.N })
+}
+
+func mk(log sync.Ref[int], a int) Res { Res{Id: a, In: In{N: 0}, Log: log} }
+
+func readIt(r Res) int { r.Id }
+
+func Bump(r mut Res, d int) { r.Id = r.Id + d }
+
+func add(x mut int, d int) { *x = *x + d }
+
+func twice(f func()) {
+	f()
+	f()
+}
+
+func boom(n int) int {
+	let xs = []int{1}
+	xs[n+3]
+}
+
+func plain(log sync.Ref[int], a int, d int) int {
+	let mut r = mk(log, a)
+	r.Id = a + d
+	r.Id
+}
+
+func lent(log sync.Ref[int], a int, d int) int {
+	let mut r = mk(log, a)
+	r.Id = a + d
+	readIt(r)
+}
+
+func value(log sync.Ref[int], a int, d int) int {
+	let use = func(r Res) int { r.Id }
+	let mut r = mk(log, a)
+	r.Id = a + d
+	use(r)
+}
+
+func nested(log sync.Ref[int], a int, d int) int {
+	let mut r = mk(log, a)
+	r.In.N = d
+	r.In.N
+}
+
+func early(log sync.Ref[int], a int, d int) int {
+	let mut r = mk(log, a)
+	r.Id = a + d
+	if d > 0 {
+		return r.Id
+	}
+	r.Id = 0
+	r.Id
+}
+
+func loop(log sync.Ref[int], a int, d int) int {
+	for i in 0..3 {
+		let mut r = mk(log, a)
+		r.Id += d + i
+		if i == 1 {
+			break
+		}
+	}
+	0
+}
+
+func defect(log sync.Ref[int], a int, d int) int {
+	let mut r = mk(log, a)
+	r.Id = a + d
+	boom(r.Id)
+}
+
+func inside(log sync.Ref[int], a int, d int) int {
+	let mut r = mk(log, a)
+	twice(func() { r.Id = r.Id + d })
+	r.Id
+}
+
+func field(log sync.Ref[int], a int, d int) int {
+	let mut r = mk(log, a)
+	add(&r.Id, d)
+	r.Id
+}
+
+func method(log sync.Ref[int], a int, d int) int {
+	let mut r = mk(log, a)
+	r.Bump(d)
+	r.Id
+}
+
+type Odd { N int }
+
+func whole(v int) int fails Odd {
+	if v < 0 {
+		fail Odd{N: v}
+	}
+	v
+}
+
+func ended(e task.Exit[int, Odd]) int {
+	match e {
+	case task.Done[int]:
+		1
+	case task.Failed[Odd]:
+		2
+	case task.Defected:
+		3
+	case task.Stopped:
+		4
+	}
+}
+
+func Main(argc int) string {
+	let shapes = []func(log sync.Ref[int], a int, d int) int{plain, lent, value, nested, early, loop, defect, inside, field, method}
+	let mut out = ""
+	for i, f in shapes {
+		let log = sync.NewRef(0)
+		let t = task.Go() { try whole(f(log, 10+i+argc-1, 50)) }
+		let how = ended(task.ExitOf(t))
+		out = out + "\(i):\(log.Get())/\(how) "
+	}
+	out
+}
