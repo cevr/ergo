@@ -403,7 +403,7 @@
       "to": "\tif x.state.Get() < 0 {\n\t\tfail Started\n\t}\n",
       "rule": "Begin answers once per response: a second Begin, or a Begin after Send, fails Started and writes nothing, so a double answer observes Started.",
       "killers": [
-        "std/http:law:serveNativeCheck.ServeAndExchangeAgreeWithGoOverLoopback"
+        "std/http:law:SecondBeginFailsStarted"
       ]
     },
 {
@@ -511,7 +511,7 @@
       "to": "\t\tif bound[i] != \"\" {",
       "rule": "A credential is sent only to the origin it was made for: sending every credential at every hop leaks one across a cross-origin redirect.",
       "killers": [
-        "std/http:law:FetchPolicyAgreesWithGoOnTheLocalNetwork"
+        "std/http:law:ACredentialNeverFollowsACrossOriginRedirect"
       ]
     },
 {
