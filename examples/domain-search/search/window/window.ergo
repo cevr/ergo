@@ -61,12 +61,13 @@ law SpacersSumToTotal(top int where 0 <= top && top <= 30000000, view int where 
 	w.Before == w.First*h && w.Before+w.Rows*h+w.After == count*h
 }
 
-// WindowIsMonotone: scrolling down never moves either edge of the window
-// up.
+// WindowIsMonotone: scrolling down, by one pixel or by any distance, never
+// moves either edge of the window up.
 law WindowIsMonotone(top int where 0 <= top && top <= 30000000, down int where 0 <= down && down <= 100000, view int where 1 <= view && view <= 4000, h int where 1 <= h && h <= 400, count int where 0 <= count && count <= 200000, over int where 0 <= over && over <= 4) {
 	let a = Of(spec(top, view, h, count, over))
+	let next = Of(spec(top+1, view, h, count, over))
 	let b = Of(spec(top+down, view, h, count, over))
-	b.First >= a.First && End(b) >= End(a)
+	next.First >= a.First && End(next) >= End(a) && b.First >= a.First && End(b) >= End(a)
 }
 
 // StepWorkIsFlat: a scroll position inside a catalog of 556 rows gives

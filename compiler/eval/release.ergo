@@ -572,6 +572,58 @@ law ACloseThroughACopyOfAMutParameterReleasesTheRecordsFields(leaves uint8, nest
 	lines == []string{"ok Closes"}
 }
 
+// AnUnusedOwnParameterIsClosedOnce: an owned Closer parameter that the
+// body never names is closed once at the function's end, last declared
+// first, whichever slot it has and whether or not it has a name: of a
+// function, a method or a closure, with an empty body, a body that names
+// none of them, or a body that returns early (resources R5). The blank
+// shapes hold R5, not the Go route: a binary stage 0 builds never closes
+// a parameter written _, a defect this law does not copy.
+// Mutants: eval-release-skips-an-unused-own-parameter,
+// eval-release-skips-a-blank-own-parameter,
+// eval-release-skips-a-closures-own-parameter.
+law AnUnusedOwnParameterIsClosedOnce(more uint8, blanks uint8, form uint8, body uint8) {
+	let k = int(more%3) + 1
+	let written = match int(body % 3) {
+	case 0:
+		""
+	case 1:
+		"\tlet _ = one(1)\n"
+	case _:
+		"\tif one(1) == 1 {\n\t\treturn\n\t}\n\tlet _ = one(2)\n"
+	}
+	let mut params = ""
+	let mut args = ""
+	let mut want = ""
+	let mut bits = int(blanks)
+	for i in 0..k {
+		let name = if bits%2 == 1 { "_" } else { "p\(i)" }
+		bits = bits / 2
+		params = params + (if i == 0 { "" } else { ", " }) + name + " own C"
+		args = args + (if i == 0 { "" } else { ", " }) + "C{name: \"p\(i)\", log: log}"
+		want = "\"p\(i)\"" + (if i == 0 { "" } else { ", " }) + want
+	}
+	let decl = match int(form % 3) {
+	case 0:
+		"func keep(" + params + ") {\n" + written + "}\n\n"
+	case 1:
+		"func keep(r R, " + params + ") {\n" + written + "}\n\n"
+	case _:
+		""
+	}
+	let use = match int(form % 3) {
+	case 0:
+		"\tkeep(" + args + ")\n"
+	case 1:
+		"\tlet r = R{n: 1}\n\tr.keep(" + args + ")\n"
+	case _:
+		"\tlet keep = func(" + params + ") {\n" + written + "\t}\n\tkeep(" + args + ")\n"
+	}
+	let src = "import core\nimport sync\n\ntype C { name string, log sync.Ref[[]string] } implements core.Closer\n\nfunc Close(c C) {\n\tlet _ = sync.Modify(c.log, func(v []string) (int, []string) { (0, v.Append(c.name)) })\n}\n\ntype R { n int }\n\nfunc one(n int) int { n }\n\n" + decl + "test Closes {\n\tlet log = sync.NewRef[[]string]([]string{})\n" + use + "\tlet got = sync.Modify(log, func(v []string) ([]string, []string) { (v, v) })\n\tassert got == []string{" + want + "}\n}\n"
+	let (lines, _) = releaseVerdicts(src)
+	lines == []string{"ok Closes"}
+}
+
 // releaseCall runs the Close fnIdx on v to its end, as a frame above the
 // current one, keeping the control state it interrupts unless the Close
 // ends in a defect or a stop.
