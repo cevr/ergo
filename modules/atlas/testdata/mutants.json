@@ -9931,6 +9931,186 @@
       "killers": [
         "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
       ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-body-read-as-commands",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "b == byte('\\n') && delims.Len() > 0",
+      "to": "b == byte('\\n') && delims.Len() < 0",
+      "rule": "A quote or a ) in the body of a here-document inside a substitution opens and closes nothing outside it.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-quoted-delimiter-line-unseen",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "skipHeredocBodies(bs, i+1, delims, strips, true)",
+      "to": "skipHeredocBodies(bs, i+1, delims, strips, false)",
+      "rule": "A delimiter with the ) of its substitution on its line ends the body.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-rest-of-delimiter-line-lost",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "text = text + bs[copied:past].Text() + \"\\n\"",
+      "to": "text = text + bs[copied:past].Text()",
+      "rule": "A command after the delimiter on its line is a command of the substitution.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-process-substitution-delimiter-line-unseen",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "SplitStatements",
+      "from": "heredocStrips, process > 0)",
+      "to": "heredocStrips, false)",
+      "rule": "A delimiter with the ) of its process substitution on its line ends the body.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-process-substitution-never-ends",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "SplitStatements",
+      "from": "process = process - 1",
+      "to": "process = process + 0",
+      "rule": "Past its ) a process substitution ends no here-document of the line.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-second-body-unskipped",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "delims = delims.Append(d.Value)",
+      "to": "delims = if delims.Len() > 0 { delims } else { []string{d.Value} }",
+      "rule": "Each here-document of a line inside a substitution has its own body.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-tabs-kept",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "strips = strips.Append(strip)",
+      "to": "strips = strips.Append(strip && d.Value == \"\")",
+      "rule": "A <<- inside a substitution ends at a delimiter behind tabs.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-shift-reads-a-body",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineArithmeticEnd",
+      "from": "if inner == i-1 { i + 1 } else { open }",
+      "to": "if inner == i-1 && n < 0 { i + 1 } else { open }",
+      "rule": "A << in (( )) is a shift and starts no here-document.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-comment-read",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "i >= shifts && isCommentHash(bs, i, 1)",
+      "to": "i < 0 && isCommentHash(bs, i, 1)",
+      "rule": "A quote, a ) or a << in a comment inside a substitution is text.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-double-quoted-operator-read",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "b == byte('\"')",
+      "to": "b == byte('\"') && i < 0",
+      "rule": "A << in double quotes inside a substitution starts no here-document.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-backticks-in-quotes-read-as-text",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "readDoubleQuoted",
+      "from": "i = next\n\t\t\t\tcontinue",
+      "to": "i = i + 1\n\t\t\t\tcontinue",
+      "rule": "The \" of a here-document in quoted backticks does not end the quotes.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-bare-substitution-by-its-parentheses",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanSubstBody",
+      "from": "bs[j] == byte('<') && j+1 < n && bs[j+1] == byte('<')",
+      "to": "bs[j] == byte('<') && j+1 < n && bs[j+1] == byte('\\n')",
+      "rule": "A bare substitution with a here-document ends where scanParenSubst says.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-delimiter-holds-the-redirection",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "readHeredocDelim",
+      "from": "!isWordStop(bs[i]) && bs[i] != byte('<') && bs[i] != byte('>')",
+      "to": "!isWordStop(bs[i])",
+      "rule": "A delimiter ends at a redirection.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-command-after-unseen",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "(text + bs[copied:i].Text(), i)",
+      "to": "(text + bs[copied:i].Text(), n)",
+      "rule": "A command after the substitution on its line is still seen.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-open-body-substitution-unscanned",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBodyRuns",
+      "from": "runs = runs.Append(shellLineParenBody(sub))",
+      "to": "runs = runs.Append(strings.Slice(sub, 0, 0))",
+      "rule": "A $( ) in the unquoted body of a here-document inside a substitution is a command.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
     }
   ]
 }
