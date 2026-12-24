@@ -1,0 +1,6 @@
+type S { A int }
+type P { X S }
+func a() P  { P{X: S{A: 1}, Y: {}} }      // want S104 S108
+func b() P  { P{X: S{A: 1}, Y: {A: 1}} }  // want S104 S108
+func c() P  { P{X: S{A: 1}, Y: S{A: 1}} } // want S104 "P has no field Y"
+func main() {}

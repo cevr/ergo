@@ -1109,34 +1109,44 @@ func wireFormName(pb mut Pb, at int, name string) option.Option[string] fails Re
 
 // hasWirePair is whether package at pairs the type name with a Wire
 // function: its wire form is that function's text, not its structure.
-func hasWirePair(pb mut Pb, at int, name string) bool fails Refused { try declaresOn(pb, at, name, "Wire") }
+func hasWirePair(pb mut Pb, at int, name string) bool fails Refused { try codecWireIndex(pb, at, name) >= 0 }
 
-// declaresOn is whether package at declares a function named fname whose
-// first parameter is of the type name (a pair's Wire, a format's own
-// WireWrite or WireRead).
-func declaresOn(pb mut Pb, at int, name string, fname string) bool fails Refused {
+// codecWireIndex is the function of package at that is the Wire half of
+// the type name's pair, or -1: its function named Wire whose first
+// parameter is of that very type (expr's wireOf asks the same). A Wire over
+// another package's type of the same name is no pair of this one.
+func codecWireIndex(pb mut Pb, at int, name string) int fails Refused {
 	let d = try typedAt(pb, at)
-	for f in d.K.Fns {
-		let p = d.K.Parsed[f.File]
-		if syntax.NameText(p, f.Name) != fname {
+	for i, f in d.K.Fns {
+		if !expr.IsOwn(f) || syntax.NameText(d.K.Parsed[f.File], f.Name) != "Wire" {
 			continue
 		}
-		let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
-		let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
-		let params = syntax.FieldListOf(p.Tree, ft.Params).List
-		if syntax.Len(params) == 0 {
+		let ops = store.OperandsOf(d.S, f.Sig)
+		if ops.Len() < 4 {
 			continue
 		}
-		let first = syntax.FieldOf(p.Tree, syntax.Item(p.Tree, params, 0))
-		match dense.Unpack(first.Type) {
-		case option.Some as x:
-			if typeBaseName(p, unborrowed(p, x.Value)) == name {
-				return true
-			}
-		case option.None:
+		let (path, tname) = try codecDeclOf(pb, at, ops[0])
+		if path == pb.paths[at] && tname == name {
+			return i
 		}
 	}
-	false
+	-1
+}
+
+// codecDeclOf is the path of the package that declares the named type t of
+// package at's store, and its declared name (an instance's is its generic
+// type's); two empty strings for any other type.
+func codecDeclOf(pb mut Pb, at int, t dense.ID[store.TKey]) (string, string) fails Refused {
+	let d = try typedAt(pb, at)
+	let k = store.KindOfType(d.S, t)
+	if k == store.KNamed {
+		return (pb.paths[at], store.TypeNameText(d.S, store.ArgOf(d.S, t)))
+	}
+	if k == store.KInstance || k == store.KForeign {
+		let (path, name, _) = instanceOf(pb, at, d, t)
+		return (path, name)
+	}
+	("", "")
 }
 
 // unborrowed is the type a written borrow names (WireRead's mut X is X),
@@ -1317,30 +1327,14 @@ func codecOwnWireCall(pb mut Pb, fb mut Fb, call mir.Ins, failset []int) fails R
 	try passOn(pb, fb, h, option.None)
 }
 
-// wireFnOf is the function of package at that is the Wire half of the
-// type name's pair: its own function named Wire whose first parameter is
-// of that type.
+// wireFnOf is codecWireIndex of a type that has a Wire function, refused
+// for one that has none.
 func wireFnOf(pb mut Pb, at int, name string) int fails Refused {
-	let d = try typedAt(pb, at)
-	for i, f in d.K.Fns {
-		let p = d.K.Parsed[f.File]
-		if !expr.IsOwn(f) || syntax.NameText(p, f.Name) != "Wire" {
-			continue
-		}
-		let ft = syntax.FuncTypeOf(p.Tree, syntax.FuncDeclOf(p.Tree, f.Decl).Type)
-		let params = syntax.FieldListOf(p.Tree, ft.Params).List
-		if syntax.Len(params) == 0 {
-			continue
-		}
-		match dense.Unpack(syntax.FieldOf(p.Tree, syntax.Item(p.Tree, params, 0)).Type) {
-		case option.Some as x:
-			if typeBaseName(p, x.Value) == name {
-				return i
-			}
-		case option.None:
-		}
+	let i = try codecWireIndex(pb, at, name)
+	if i < 0 {
+		return refuse("encode: no Wire function of \(name)")
 	}
-	refuse("encode: no Wire function of \(name)")
+	i
 }
 
 // typeBaseName is the name a written type names, its bare name for an
@@ -2269,6 +2263,38 @@ func Main(c int) string {
 ` + more + `	` + end + `
 }
 `
+}
+
+// AWireOverAnotherPackagesTypeIsNoPair: a Wire over sync's Ref is no pair
+// of the program's own Ref, which writes its structure, or, beside a Wire
+// and a ParseRef of its own, that Wire's value, though sync's stands first
+// in the file: the events the Go route's encoder gives.
+law AWireOverAnotherPackagesTypeIsNoPair(n int) {
+	let k = n % 100
+	let foreign = "type Ref { N int }\n\nfunc Wire(x sync.Ref[string]) string { \"foreign:\" + x.Get() }\n\n"
+	let own = foreign + "func Wire(x Ref) string { \"own:\\(x.N)\" }\n\nfunc ParseRef(s string) Ref { Ref{N: len(s)} }\n\n"
+	let main = "func Main(argc int) string {"
+	let first = "\tlet x = Id{"
+	let rest = " str:id:a obj:2 key:id str:id:a key:n int:\(k) endobj"
+	let mut ok = true
+	let wants = []string{"obj:1 key:n int:\(k) endobj" + rest, "str:own:\(k)" + rest}
+	for i, decl in []string{foreign, own} {
+		let want = wants[i]
+		let src = strings.ReplaceAll(strings.ReplaceAll(builtinPairEncodeSource("a", false), main, decl+main), first, "\tcodec.Encode(Ref{N: argc}, r)\n"+first)
+		let (p, why) = builtinEncodeProg(src)
+		assert why == ""
+		let prog = match p {
+		case option.Some as x:
+			x.Value
+		case option.None:
+			return false
+		}
+		let mut m = interp.New(prog, 100000)
+		let got = builtinEncodeText(interp.Call(&m, prog.Entry, []interp.V{interp.IntV(k)}))
+		assert got == want
+		ok = ok && got == want
+	}
+	ok
 }
 
 // BuiltinCodecByNamePairAgrees: a type of a by-name pair (types.md,

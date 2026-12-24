@@ -60,6 +60,39 @@
       "killers": [
         "examples/domain-search/search/window:law:StepWorkIsFlat"
       ]
+    },
+    {
+      "name": "fd2-window-short-of-viewport",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/window/window.ergo",
+      "from": "\tlet lastSeen = (top + view - 1) / h\n",
+      "to": "\tlet lastSeen = (top + view - 1 - h) / h\n",
+      "rule": "Every row the viewport cuts is in the window (law WindowCoversViewport).",
+      "killers": [
+        "examples/domain-search/search/window:law:WindowCoversViewport"
+      ]
+    },
+    {
+      "name": "fd2-window-grows-with-count",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/window/window.ergo",
+      "from": "\tlet end = math.Clamp(lastSeen+1+over, first, count)\n",
+      "to": "\tlet end = math.Clamp(lastSeen+1+over+count/1000, first, count)\n",
+      "rule": "The window is bounded for every count, and its work is flat (laws WindowIsBounded, StepWorkIsFlat).",
+      "killers": [
+        "examples/domain-search/search/window:law:WindowIsBounded"
+      ]
+    },
+    {
+      "name": "fd2-window-overscan-wobbles",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/window/window.ergo",
+      "from": "\tlet over = if s.Overscan < 0 { 0 } else { s.Overscan }\n",
+      "to": "\tlet over = if s.Overscan < 0 { 0 } else { s.Overscan + 1 - top%2 }\n",
+      "rule": "Scrolling down never moves an edge of the window up (law WindowIsMonotone).",
+      "killers": [
+        "examples/domain-search/search/window:law:WindowIsMonotone"
+      ]
     }
   ]
 }

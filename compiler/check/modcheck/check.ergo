@@ -1334,6 +1334,24 @@ func mapAssets(pkgs []Pkg, workDir string, stdDir string, tab load.Tables, rows 
 	out
 }
 
+// AssetUnits is the package each file asset an import of units names maps
+// to (mapAssets), with the texts srcs[i] of units[i]'s files, for a
+// program that reads the units and reports no finding of a mapper: an
+// asset that is absent or that its mapper refuses has no unit, so its
+// import stays an unknown package.
+func AssetUnits(units []load.Unit, srcs [][]string, workDir string, stdDir string, tab load.Tables) []load.Unit needs fs.Files | Expander {
+	let mut pkgs = slices.WithCapacity[Pkg](units.Len())
+	for i, u in units {
+		let mut files = slices.WithCapacity[Source](u.Files.Len())
+		for j, f in u.Files {
+			files = files.Append(Source{Path: u.Paths[j], Text: srcs[i][j], Parsed: f.Parsed})
+		}
+		pkgs = pkgs.Append(Pkg{Path: u.Path, Dir: u.Dir, Files: files})
+	}
+	let (rows, _) = checkStdRows(workDir, stdDir)
+	mapAssets(pkgs, workDir, stdDir, tab, rows, front.NoLocks()).units
+}
+
 let unknownCode = "S104"
 
 // brokeAsset is whether o is an asset's typing that found something.

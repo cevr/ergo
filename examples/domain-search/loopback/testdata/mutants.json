@@ -8,21 +8,9 @@
       "decl": "SearchDomains",
       "from": "\tif string(label) == r.blocked {\n\t\treturn domains.Down\n\t}\n\tlet out = try sample.Sample.SearchDomains(label, offset, limit)\n\tr.committed.Update(func(n int) int { n + 1 })\n",
       "to": "\tr.committed.Update(func(n int) int { n + 1 })\n\tif string(label) == r.blocked {\n\t\treturn domains.Down\n\t}\n\tlet out = try sample.Sample.SearchDomains(label, offset, limit)\n",
-      "rule": "A refused search commits nothing: every transport's committed state follows the registry fold. Law ExploreRegistryTransports holds it.",
+      "rule": "A refused search commits nothing. Law ABlockedSearchCommitsNothing holds it; law ExploreRegistryTransports holds it too on the Go route, across every transport.",
       "killers": [
-        "examples/domain-search/loopback:law:ExploreRegistryTransports"
-      ]
-    },
-    {
-      "name": "ds-wire-unknown-field-replaces-members",
-      "origin": "wf10/TESTS-FIRST-UNITS-NEW-LAWS-HAVE-LEDGER-ROWS",
-      "file": "std/testing/api_explore.ergo",
-      "decl": "InjectUnknownField",
-      "from": "\"{\" + inner + \",\" + field + \"}\"",
-      "to": "\"{\" + field + \"}\"",
-      "rule": "An unknown member is added beside the object's own members, so a decode that skips it keeps every declared field of the generated Request and Outcome. Law GeneratedClientWireRoundTrips holds it (WireIgnoresUnknownField on req, out and the Absent request).",
-      "killers": [
-        "examples/domain-search/loopback:law:GeneratedClientWireRoundTrips"
+        "examples/domain-search/loopback:law:ABlockedSearchCommitsNothing"
       ]
     }
   ]

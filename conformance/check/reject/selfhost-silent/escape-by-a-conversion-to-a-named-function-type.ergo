@@ -1,0 +1,8 @@
+type Hook func()
+func made(f func()) Hook { Hook(f) } // want S108 "f is a non-escaping function value: it may be called or passed to a no"
+func bound(f func()) {
+	let h = Hook(f) // want S108 "f is a non-escaping function value: it may be called or passed to a no"
+	let _ = h
+}
+func kept(f own func()) Hook { Hook(f) }
+func main() {}

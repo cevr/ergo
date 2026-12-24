@@ -1,0 +1,21 @@
+// A with's value fails where the last expression of its block does, and a
+// failure inside that expression is unhandled where it stands: neither the
+// with nor the block tries it (rows.md, Error rows 3 and With 6). The
+// self-hosted checker once walked the block's last value and said nothing.
+
+type St { Get() int }
+
+type Mem {} implements St
+
+func Get(_ Mem) int { 1 }
+
+let Live = context { St: Mem }
+
+type Oops {}
+
+func work() int fails Oops { Oops }
+
+func main() {
+	let a = with Live { work() + St.Get() } // want S105 "the failure {Oops} of this expression is not handled"
+	_ = a
+}
