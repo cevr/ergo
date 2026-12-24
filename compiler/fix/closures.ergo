@@ -1,0 +1,1075 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/expr
+import compiler/check/infer
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/check/store
+import compiler/check/types
+import compiler/format
+import compiler/syntax
+import dense
+import maps
+import option
+import slices
+import strings
+
+// ClosuresInput is one checked package for ClosuresPackage: its unit, the
+// unit typed, the text of each file in the unit's order, and which files
+// stay as they are (generated ones).
+type ClosuresInput {
+	Unit  load.Unit,
+	Typed load.Typed,
+	Srcs  []string,
+	Kept  []bool,
+}
+
+// ClosuresResult is a package's texts after ClosuresPackage, in the unit's
+// order, and the number of times the rule typed the package.
+type ClosuresResult {
+	Srcs   []string,
+	Checks int,
+}
+
+// closuresForm is how a function literal argument is written: as a trailing
+// block, without its parameter types, result and clauses, without its
+// parameter types, only moved after the call's ")", or as it was.
+type closuresForm = closuresBlock | closuresBare | closuresParams | closuresMoved | closuresKept
+
+type closuresBlock {}
+
+type closuresBare {}
+
+type closuresParams {}
+
+type closuresMoved {}
+
+type closuresKept {}
+
+// closuresSite is a function literal that is argument Arg of call Call (an
+// index in its file's calls), in top-level declaration Decl, and the forms
+// it may take, the best first and closuresKept last. Open and Close move
+// it, Block opens it as a trailing block, Types cut its parameter types and
+// Tail its result and clauses. NoResult is whether it writes no result.
+type closuresSite {
+	File     int,
+	Call     int,
+	Arg      int,
+	Decl     int,
+	Lit      dense.ID[syntax.Node],
+	Last     bool,
+	NoResult bool,
+	Forms    []closuresForm,
+	Open     Edit,
+	Block    Edit,
+	Close    Edit,
+	Types    []Edit,
+	Tail     Edit,
+}
+
+// closuresOpen is which parts of a callee's parameter for a literal name a
+// type parameter of the callee: Params and Result one that no other
+// argument fixes, Pair such a result inside a tuple, Hidden a result one
+// that the call's own type does not show, Errs and Uses one in the rows.
+type closuresOpen {
+	Params bool,
+	Result bool,
+	Hidden bool,
+	Pair   bool,
+	Errs   bool,
+	Uses   bool,
+}
+
+// closuresWas is what the checker said of a site before any edit: the
+// call's type, and the literal's whole, its parameters, its result and the
+// members of its fails row.
+type closuresWas {
+	Call   option.Option[string],
+	Lit    option.Option[string],
+	Params []string,
+	Result string,
+	Errs   []string,
+	Open   closuresOpen,
+}
+
+// closuresTyped is the package typed: each expression's entry by its node's
+// index, and the calls of each file in source order.
+type closuresTyped {
+	T     load.Typed,
+	Entry []int,
+	Calls [][]dense.ID[syntax.Node],
+	Diags []diag.Diag,
+}
+
+// closuresCtx is what one package's checks share.
+type closuresCtx {
+	In      ClosuresInput,
+	Arts    Map[string, option.Option[load.Art]],
+	Held    Map[string, Map[string, bool]],
+	Miss    []string,
+	Derives bool,
+	Sites   []closuresSite,
+	Was     []closuresWas,
+	Before  Map[string, int],
+}
+
+// closuresVerdict is one check of the package with its sites at some forms:
+// the files that no longer parse, the sites whose type changed or that hold
+// a new diagnostic (Bad), the bad ones whose parameters kept their types
+// (Inner: a site inside may be the cause), and whether a new diagnostic
+// belongs to no site.
+type closuresVerdict {
+	Broken   []int,
+	Bad      []int,
+	Inner    []int,
+	Unplaced bool,
+}
+
+// ClosuresPackage writes the function literals of a checked package that
+// are call arguments the way the language prefers them. The last argument
+// of a call moves after the ")" (grammar.md, Trailing blocks), but for a
+// call in the header of an if, for, match or with, where a "{" would open
+// the body: one with no parameters and no return of its own becomes a
+// trailing block. A literal drops its parameter types, result and clauses
+// where the checker, asked again, gives it the same type without them, and
+// an import only they used goes too. The rule infers nothing itself: a form
+// stays only when the package has no new diagnostic and the literal and its
+// call have the types they had.
+func ClosuresPackage(pkg ClosuresInput) ClosuresResult fails OverlapError | OutOfBoundsError {
+	let sites = closuresSites(pkg)
+	if sites.Len() == 0 {
+		return ClosuresResult{Srcs: pkg.Srcs, Checks: 0}
+	}
+	let ctx = closuresBegin(pkg, sites)
+	let mut kept = []int{}
+	let mut first = []int{}
+	let mut all = []int{}
+	for i, s in ctx.Sites {
+		kept = kept.Append(s.Forms.Len() - 1)
+		first = first.Append(0)
+		all = all.Append(i)
+	}
+	let mut checks = 1
+	let forms = try closuresSettle(ctx, kept, all, first, &checks)
+	let edited = try closuresSources(ctx, forms)
+	let mut out = []string{}
+	for i, src in edited {
+		out = out.Append(if src == pkg.Srcs[i] { src } else { FormatIfOrigValid(pkg.Unit.Files[i].Name, pkg.Srcs[i], src) })
+	}
+	ClosuresResult{Srcs: out, Checks: checks}
+}
+
+// closuresCalls is the calls of p written with parentheses, by their "(".
+func closuresCalls(p syntax.Parsed) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	if p.Failed {
+		return out
+	}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, id) == syntax.KCallExpr && syntax.CallExprOf(p.Tree, id).Lparen >= 0 {
+			out = out.Append(id)
+		}
+	}
+	slices.SortFunc(out, func(a dense.ID[syntax.Node], b dense.ID[syntax.Node]) int {
+		syntax.CallExprOf(p.Tree, a).Lparen - syntax.CallExprOf(p.Tree, b).Lparen
+	})
+}
+
+// closuresHeaders is, for each token of p, whether a "(" there stands in a
+// control clause's header outside every bracket of it, where a "{" opens
+// the clause's body and no trailing form parses.
+func closuresHeaders(p syntax.Parsed) Map[int, bool] {
+	let tr = p.Tree
+	let mut out = Map[int, bool]{}
+	for i in 0..syntax.NumNodes(tr) {
+		let (from, to) = match syntax.ViewOf(tr, syntax.NodeAt(tr, i)) {
+		case syntax.IfStmt as s:
+			(s.If, closuresLbrace(p, s.Body))
+		case syntax.ForStmt as s:
+			(s.For, closuresLbrace(p, s.Body))
+		case syntax.RangeStmt as s:
+			(s.For, closuresLbrace(p, s.Body))
+		case syntax.SwitchStmt as s:
+			(s.Switch, s.Lbrace)
+		case syntax.TypeSwitchStmt as s:
+			(s.Switch, s.Lbrace)
+		case syntax.CallExpr as c:
+			match dense.Unpack(c.Trailing) {
+			case option.Some{Value: b}:
+				if c.Lparen < 0 { (syntax.NameOf(tr, c.Fun).Tok, closuresLbrace(p, b)) } else { (0, 0) }
+			case option.None:
+				(0, 0)
+			}
+		case syntax.LawDecl as l:
+			match dense.Unpack(l.Body) {
+			case option.Some{Value: b}:
+				if l.When >= 0 { (l.When, syntax.TokAtOrAfter(p, syntax.NodePos(p, b))) } else { (0, 0) }
+			case option.None:
+				(0, 0)
+			}
+		case syntax.FactClause as f:
+			let end = match dense.Unpack(f.When) {
+			case option.Some{Value: w}:
+				w
+			case option.None:
+				f.Cond
+			}
+			(f.Kind, syntax.TokAtOrAfter(p, syntax.NodeEnd(p, end)))
+		case _:
+			(0, 0)
+		}
+		let mut depth = 0
+		for tok in from..to {
+			let k = syntax.TokKind(p, tok)
+			if k == syntax.LParen && depth == 0 {
+				out[tok] = true
+			}
+			if k == syntax.LParen || k == syntax.LBrack || k == syntax.LBrace {
+				depth = depth + 1
+			} else if k == syntax.RParen || k == syntax.RBrack || k == syntax.RBrace {
+				depth = depth - 1
+			}
+		}
+	}
+	out
+}
+
+func closuresLbrace(p syntax.Parsed, block dense.ID[syntax.Node]) int {
+	syntax.TokAtOrAfter(p, syntax.NodePos(p, block))
+}
+
+// closuresSites is every function literal argument of the package that some
+// form other than its own may write, in source order.
+func closuresSites(pkg ClosuresInput) []closuresSite {
+	let mut out = []closuresSite{}
+	let mut decls = 0
+	for file, f in pkg.Unit.Files {
+		let p = f.Parsed
+		if p.Failed || pkg.Kept[file] {
+			continue
+		}
+		let headers = closuresHeaders(p)
+		let roots = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		let mut decl = 0
+		for call, id in closuresCalls(p) {
+			let c = syntax.CallExprOf(p.Tree, id)
+			for decl+1 < syntax.Len(roots) && syntax.NodePos(p, syntax.Item(p.Tree, roots, decl+1)) <= syntax.NodePos(p, id) {
+				decl = decl + 1
+			}
+			let n = syntax.Len(c.Args)
+			for arg in 0..n {
+				let lit = syntax.Item(p.Tree, c.Args, arg)
+				if syntax.KindOf(p.Tree, lit) != syntax.KFuncLit {
+					continue
+				}
+				let last = arg == n-1 && !c.TrailingFunc && c.Trailing == dense.NoID[syntax.Node]() && headers.Get(c.Lparen) == option.None
+				let s = closuresSiteOf(p, pkg.Srcs[file], c, lit, arg, last)
+				if s.Forms.Len() > 1 {
+					out = out.Append(closuresSite{..s, File: file, Call: call, Decl: decls + decl})
+				}
+			}
+		}
+		decls = decls + syntax.Len(roots)
+	}
+	out
+}
+
+// closuresSiteOf is the site of the literal lit, argument arg of c, with the
+// edits of each form; last is whether it may move after the ")". A comment
+// where an edit would cut keeps the literal from that form.
+func closuresSiteOf(p syntax.Parsed, src string, c syntax.CallExpr, lit dense.ID[syntax.Node], arg int, last bool) closuresSite {
+	let tr = p.Tree
+	let fl = syntax.FuncLitOf(tr, lit)
+	let ft = syntax.FuncTypeOf(tr, fl.Type)
+	let params = syntax.FieldListOf(tr, ft.Params)
+	let from = syntax.NodePos(p, lit)
+	let to = syntax.NodeEnd(p, lit)
+	let body = syntax.NodePos(p, fl.Body)
+	let before = if arg == 0 { syntax.TokEnd(p, c.Lparen) } else { syntax.NodeEnd(p, syntax.Item(tr, c.Args, arg-1)) }
+	let moves = last && !hasLenComment(src[before:from]) && !hasLenComment(src[to:syntax.TokPos(p, c.Rparen)])
+	let mut cuts = []Edit{}
+	let mut whole = true
+	let n = syntax.Len(params.List)
+	for i in 0..n {
+		let field = syntax.Item(tr, params.List, i)
+		let fd = syntax.FieldOf(tr, field)
+		let names = syntax.Len(fd.Names)
+		if names == 0 {
+			whole = false
+			continue
+		}
+		let at = syntax.NodeEnd(p, syntax.Item(tr, fd.Names, names-1))
+		let end = syntax.NodeEnd(p, field)
+		whole = whole && !hasLenComment(src[at:end])
+		if end > at {
+			cuts = cuts.Append(Edit{From: at, To: end, Replace: ""})
+		}
+	}
+	let tail = Edit{From: syntax.TokEnd(p, params.Closing), To: body, Replace: " "}
+	let written = strings.TrimSpace(src[tail.From:tail.To])
+	let mut forms = []closuresForm{}
+	if n == 0 {
+		if moves && !closuresReturns(p, fl.Body, false) && !hasLenComment(written) {
+			forms = forms.Append(closuresBlock)
+		}
+	} else if whole {
+		if (cuts.Len() > 0 || written != "") && !hasLenComment(written) {
+			forms = forms.Append(closuresBare)
+		}
+		if cuts.Len() > 0 && written != "" {
+			forms = forms.Append(closuresParams)
+		}
+	}
+	if moves {
+		forms = forms.Append(closuresMoved)
+	}
+	forms = forms.Append(closuresKept)
+	closuresSite{
+		File:     0,
+		Call:     0,
+		Arg:      arg,
+		Decl:     0,
+		Lit:      lit,
+		Last:     moves,
+		NoResult: ft.Results == dense.NoID[syntax.Node](),
+		Forms:    forms,
+		Open:     Edit{From: before, To: from, Replace: ") "},
+		Block:    Edit{From: before, To: body, Replace: ") "},
+		Close:    Edit{From: to, To: syntax.TokEnd(p, c.Rparen), Replace: ""},
+		Types:    cuts,
+		Tail:     tail,
+	}
+}
+
+// closuresReturns is whether the body holds a return of its own function
+// (one inside a nested function literal is that literal's); with valued,
+// only a return of a value.
+func closuresReturns(p syntax.Parsed, body dense.ID[syntax.Node], valued bool) bool {
+	let mut stack = []uint32{uint32(dense.Index(body))}
+	for stack.Len() > 0 {
+		let at = syntax.NodeAt(p.Tree, int(stack[stack.Len()-1]))
+		stack = stack[0 : stack.Len()-1]
+		let kind = syntax.KindOf(p.Tree, at)
+		if kind == syntax.KFuncLit {
+			continue
+		}
+		if kind == syntax.KReturnStmt && (!valued || syntax.ReturnStmtOf(p.Tree, at).Result != dense.NoID[syntax.Node]()) {
+			return true
+		}
+		stack = syntax.Children(p.Tree, at, stack)
+	}
+	false
+}
+
+// closuresBegin types the package as it is and records what each site and
+// its call are, leaving out the forms the callee's signature rules out.
+func closuresBegin(pkg ClosuresInput, sites []closuresSite) closuresCtx {
+	let mut arts = Map[string, option.Option[load.Art]]{}
+	let mut held = Map[string, Map[string, bool]]{}
+	let deps = pkg.Typed.K.Deps
+	for i in 0..deps.Len() {
+		let d = deps[deps.Len()-1-i]
+		let mut iface = types.EmptyIface(d.Path)
+		for x in pkg.Typed.K.Ifaces {
+			if x.Path == d.Path {
+				iface = x
+			}
+		}
+		arts[d.Path] = option.Some[load.Art]{load.Art{Frozen: store.Freeze(d.S), Iface: iface, Dep: d}}
+		held[d.Path] = diag.Resources(d.S, d.K, held)
+	}
+	let mut miss = []string{}
+	for path in bind.Imports(pkg.Unit.Files) {
+		if arts.Get(path) == option.None {
+			miss = miss.Append(path)
+		}
+	}
+	let bare = closuresCtx{
+		In:      pkg,
+		Arts:    arts,
+		Held:    held,
+		Miss:    miss,
+		Derives: modcheck.HasInlineDerive(pkg.Unit.Files),
+		Sites:   sites,
+		Was:     []closuresWas{},
+		Before:  Map[string, int]{},
+	}
+	let t = closuresType(bare, pkg.Unit.Files, pkg.Srcs)
+	let was = slices.Transform(sites, func(s closuresSite) closuresWas { closuresWasOf(t, s) })
+	let mut capped = []closuresSite{}
+	for i, s in sites {
+		let open = was[i].Open
+		let typed = was[i].Lit != option.None
+		let fl = syntax.FuncLitOf(pkg.Unit.Files[s.File].Parsed.Tree, s.Lit)
+		let writes = syntax.FuncTypeOf(pkg.Unit.Files[s.File].Parsed.Tree, fl.Type).Needs != dense.NoID[syntax.Node]()
+		let valued = closuresReturns(pkg.Unit.Files[s.File].Parsed, fl.Body, true)
+		let forms = slices.Filter(s.Forms, func(f closuresForm) bool {
+			match f {
+			case closuresBlock:
+				typed && !(writes && open.Uses) && !open.Pair
+			case closuresBare:
+				// Stage 0 refuses a returned value in a literal with no
+				// result where the callee reads the result off the body,
+				// and infers no type parameter through a tuple there.
+				typed && !open.Params && !(open.Result && valued) && !open.Pair
+			case closuresParams:
+				typed && !open.Params
+			case closuresMoved, closuresKept:
+				true
+			}
+		})
+		capped = capped.Append(closuresSite{..s, Forms: forms})
+	}
+	let mut before = Map[string, int]{}
+	for g in t.Diags {
+		let key = closuresDiagKey(g)
+		before[key] = maps.GetOr(before, key, 0) + 1
+	}
+	closuresCtx{..bare, Sites: capped, Was: was, Before: before}
+}
+
+func closuresDiagKey(g diag.Diag) string { "\(g.File) \(g.Code) \(g.Message)" }
+
+// closuresType types files, the package's files with the texts srcs,
+// against the packages it was typed with.
+func closuresType(ctx closuresCtx, files []bind.File, srcs []string) closuresTyped {
+	let unit = load.Unit{..ctx.In.Unit, Files: files}
+	let t = load.Step(unit, ctx.Arts, []types.Iface{}, 1, false).T
+	let mut nodes = 0
+	for f in files {
+		nodes = nodes + syntax.NumNodes(f.Parsed.Tree)
+	}
+	let mut entry = slices.Repeat([]int{-1}, nodes)
+	for i, e in t.T.Entries {
+		entry[dense.Index(e.At)] = i
+	}
+	closuresTyped{
+		T:     t,
+		Entry: entry,
+		Calls: slices.Transform(files, func(f bind.File) []dense.ID[syntax.Node] { closuresCalls(f.Parsed) }),
+		Diags: modcheck.Diags(t, modcheck.Unexpanded(unit, srcs), ctx.Miss, ctx.Held),
+	}
+}
+
+// closuresTypeAt is the type of node id of file and the names it prints
+// with; none where the typer gave it none.
+func closuresTypeAt(t closuresTyped, file int, id dense.ID[syntax.Node]) option.Option[(dense.ID[store.TKey], types.Names)] {
+	let at = t.Entry[dense.Index(bind.PNodeOf(t.T.K.Ps, file, id))]
+	if at < 0 {
+		return option.None
+	}
+	let e = t.T.T.Entries[at]
+	let params = if e.Fn >= 0 && e.Fn < t.T.K.Fns.Len() { t.T.K.Fns[e.Fn].Params } else { []string{} }
+	option.Some{Value: (e.T, types.Names{Params: params, Foreign: t.T.K.Foreign, Pkg: "", Deps: t.T.K.Ifaces})}
+}
+
+func closuresTextAt(t closuresTyped, file int, id dense.ID[syntax.Node]) option.Option[string] {
+	match closuresTypeAt(t, file, id) {
+	case option.Some{Value: (key, names)}:
+		option.Some{Value: types.Text(t.T.S, names, key)}
+	case option.None:
+		option.None
+	}
+}
+
+// closuresSigAt is a function literal's parameter types, its result and the
+// members of its fails row, as text.
+func closuresSigAt(t closuresTyped, file int, id dense.ID[syntax.Node]) ([]string, string, []string) {
+	match closuresTypeAt(t, file, id) {
+	case option.Some{Value: (key, names)}:
+		let ops = store.OperandsOf(t.T.S, infer.Unmarked(t.T.S, key))
+		if ops.Len() < 3 {
+			return ([]string{}, "", []string{})
+		}
+		let text = func(k dense.ID[store.TKey]) string { types.Text(t.T.S, names, k) }
+		let n = ops.Len() - 3
+		(slices.Transform(ops[0:n], text), text(ops[n]), slices.Transform(store.OperandsOf(t.T.S, ops[n+1]), text))
+	case option.None:
+		([]string{}, "", []string{})
+	}
+}
+
+func closuresWasOf(t closuresTyped, s closuresSite) closuresWas {
+	let call = t.Calls[s.File][s.Call]
+	let (params, result, errs) = closuresSigAt(t, s.File, s.Lit)
+	closuresWas{
+		Call:   closuresTextAt(t, s.File, call),
+		Lit:    closuresTextAt(t, s.File, s.Lit),
+		Params: params,
+		Result: result,
+		Errs:   errs,
+		Open:   closuresOpenOf(t, s, call),
+	}
+}
+
+// closuresCallee is the function call resolves to and whether the call
+// writes its first argument as a receiver.
+func closuresCallee(t closuresTyped, file int, call dense.ID[syntax.Node]) option.Option[(expr.Fn, bool)] {
+	let at = bind.PNodeOf(t.T.K.Ps, file, call)
+	for c in t.T.T.Calls {
+		if c.Call == at {
+			return option.Some{Value: (c.Callee, c.Recv)}
+		}
+	}
+	for i in t.T.T.Insts {
+		if i.Call == at {
+			return option.Some{Value: (i.Callee, syntax.Len(syntax.CallExprOf(t.T.K.Files[file].Parsed.Tree, call).Args) < store.OperandsOf(t.T.S, i.Callee.Sig).Len()-3)}
+		}
+	}
+	option.None
+}
+
+func closuresOpenOf(t closuresTyped, s closuresSite, call dense.ID[syntax.Node]) closuresOpen {
+	let closed = closuresOpen{Params: false, Result: false, Hidden: false, Pair: false, Errs: false, Uses: false}
+	let (callee, recv) = match closuresCallee(t, s.File, call) {
+	case option.Some{Value: found}:
+		found
+	case option.None:
+		return closed
+	}
+	let tr = t.T.K.Files[s.File].Parsed.Tree
+	let c = syntax.CallExprOf(tr, call)
+	let sig = store.OperandsOf(t.T.S, callee.Sig)
+	let shift = if recv { 1 } else { 0 }
+	if s.Arg+shift >= sig.Len()-3 {
+		return closed
+	}
+	let want = store.OperandsOf(t.T.S, infer.Unmarked(t.T.S, sig[s.Arg+shift]))
+	if want.Len() < 3 {
+		return closed
+	}
+	// The parameters the other arguments fix: a literal's own binds last.
+	let mut fixed = []int{}
+	for i in 0..sig.Len()-3 {
+		let arg = i - shift
+		let literal = arg >= 0 && arg < syntax.Len(c.Args) && syntax.KindOf(tr, syntax.Item(tr, c.Args, arg)) == syntax.KFuncLit
+		if !literal {
+			fixed = closuresParamsOf(t.T.S, sig[i], fixed, 0)
+		}
+	}
+	let written = syntax.KindOf(tr, c.Fun) == syntax.KIndexExpr
+	let shown = closuresParamsOf(t.T.S, sig[sig.Len()-3], []int{}, 0)
+	let n = want.Len() - 3
+	let mut takes = []int{}
+	for i in 0..n {
+		takes = closuresParamsOf(t.T.S, want[i], takes, 0)
+	}
+	let gives = closuresParamsOf(t.T.S, want[n], []int{}, 0)
+	let outside = func(xs []int, ys []int) bool { slices.Any(xs, func(x int) bool { !slices.Contains(ys, x) }) }
+	closuresOpen{
+		Params: !written && outside(takes, fixed),
+		Result: !written && outside(gives, fixed),
+		Hidden: outside(gives, shown),
+		Pair:   !written && outside(closuresPaired(t.T.S, want[n], []int{}, 0), fixed),
+		Errs:   closuresParamsOf(t.T.S, want[n+1], []int{}, 0).Len() > 0,
+		Uses:   closuresParamsOf(t.T.S, want[n+2], []int{}, 0).Len() > 0,
+	}
+}
+
+// closuresPaired adds to have the type parameters t names inside a tuple,
+// at any depth.
+func closuresPaired(s store.Store, t dense.ID[store.TKey], have []int, depth int) []int {
+	if depth > 32 || store.KindOfType(s, t) == store.KTuple {
+		return closuresParamsOf(s, t, have, depth)
+	}
+	let mut out = have
+	for op in store.OperandsOf(s, t) {
+		out = closuresPaired(s, op, out, depth+1)
+	}
+	out
+}
+
+// closuresParamsOf is have and the type parameters t names.
+func closuresParamsOf(s store.Store, t dense.ID[store.TKey], have []int, depth int) []int {
+	if depth > 32 {
+		return have
+	}
+	if store.KindOfType(s, t) == store.KParam {
+		let i = store.ArgOf(s, t)
+		return if slices.Contains(have, i) { have } else { have.Append(i) }
+	}
+	let mut out = have
+	for op in store.OperandsOf(s, t) {
+		out = closuresParamsOf(s, op, out, depth+1)
+	}
+	out
+}
+
+// closuresSettle is base with the sites of set at the best forms that hold,
+// from the forms start: a check that finds sites bad moves the first of
+// each declaration to its next form, since a wrong type reaches what follows
+// it, and one whose new diagnostic belongs to no site splits the set.
+func closuresSettle(ctx closuresCtx, base []int, set []int, start []int, checks mut int) []int fails OverlapError | OutOfBoundsError {
+	let mut cur = base
+	for i in set {
+		cur[i] = start[i]
+	}
+	for {
+		let now = cur
+		let live = slices.Filter(set, func(i int) bool { now[i] < ctx.Sites[i].Forms.Len()-1 })
+		if live.Len() == 0 {
+			return cur
+		}
+		let v = try closuresJudge(ctx, cur)
+		*checks = *checks + 1
+		if v.Broken.Len() > 0 {
+			// Every edit keeps a file's syntax; one that does not parse is
+			// left as it was.
+			let mut moved = false
+			for i in live {
+				if slices.Contains(v.Broken, ctx.Sites[i].File) {
+					cur[i] = ctx.Sites[i].Forms.Len() - 1
+					moved = true
+				}
+			}
+			if !moved {
+				return base
+			}
+			continue
+		}
+		if v.Bad.Len() == 0 && !v.Unplaced {
+			return cur
+		}
+		let first = closuresFirst(ctx, v, live)
+		if first.Len() > 0 {
+			for i in first {
+				cur[i] = cur[i] + 1
+			}
+			continue
+		}
+		if live.Len() == 1 {
+			cur[live[0]] = cur[live[0]] + 1
+			continue
+		}
+		let half = live.Len() / 2
+		let left = try closuresSettle(ctx, base, live[0:half], cur, checks)
+		return try closuresSettle(ctx, left, live[half:live.Len()], cur, checks)
+	}
+}
+
+// closuresFirst is the first bad live site of each declaration, or, where
+// its parameters kept their types, the first bad one inside it.
+func closuresFirst(ctx closuresCtx, v closuresVerdict, live []int) []int {
+	let bad = slices.Filter(live, func(i int) bool { slices.Contains(v.Bad, i) })
+	let mut out = []int{}
+	let mut last = -1
+	for at, i in bad {
+		if ctx.Sites[i].Decl == last {
+			continue
+		}
+		last = ctx.Sites[i].Decl
+		let mut pick = i
+		for j in bad[at+1 : bad.Len()] {
+			if slices.Contains(v.Inner, pick) && ctx.Sites[j].File == ctx.Sites[pick].File && ctx.Sites[j].Open.From < ctx.Sites[pick].Close.From && ctx.Sites[j].Open.From > ctx.Sites[pick].Open.To {
+				pick = j
+			}
+		}
+		out = out.Append(pick)
+	}
+	out
+}
+
+// closuresFormEdits is the edits that write the site in form.
+func closuresFormEdits(s closuresSite, form closuresForm) []Edit {
+	let moved = if s.Last { []Edit{s.Open, s.Close} } else { []Edit{} }
+	match form {
+	case closuresBlock:
+		[]Edit{s.Block, s.Close}
+	case closuresBare:
+		moved.Concat(s.Types).Append(s.Tail)
+	case closuresParams:
+		moved.Concat(s.Types)
+	case closuresMoved:
+		moved
+	case closuresKept:
+		[]Edit{}
+	}
+}
+
+// closuresSources is the package's texts with each site i at its form
+// forms[i], without the imports only the dropped types used.
+func closuresSources(ctx closuresCtx, forms []int) []string fails OverlapError | OutOfBoundsError {
+	let mut out = []string{}
+	for file, src in ctx.In.Srcs {
+		let mut edits = []Edit{}
+		let mut cut = []Edit{}
+		for i, s in ctx.Sites {
+			if s.File != file {
+				continue
+			}
+			let form = s.Forms[forms[i]]
+			edits = edits.Concat(closuresFormEdits(s, form))
+			cut = cut.Concat(closuresCut(s, form))
+		}
+		if cut.Len() > 0 && !ctx.Derives {
+			edits = edits.Concat(closuresImports(ctx.In.Unit.Files[file].Parsed, src, cut))
+		}
+		out = out.Append(if edits.Len() == 0 { src } else { try ApplyEdits(ctx.In.Unit.Files[file].Name, src, edits) })
+	}
+	out
+}
+
+// closuresCut is the spans of the types and clauses form drops.
+func closuresCut(s closuresSite, form closuresForm) []Edit {
+	match form {
+	case closuresBlock:
+		[]Edit{s.Tail}
+	case closuresBare:
+		s.Types.Append(s.Tail)
+	case closuresParams:
+		s.Types
+	case closuresMoved, closuresKept:
+		[]Edit{}
+	}
+}
+
+// closuresImports deletes each import whose every use stands in cut.
+func closuresImports(p syntax.Parsed, src string, cut []Edit) []Edit {
+	let mut inside = Map[string, bool]{}
+	let mut outside = Map[string, bool]{}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let id = syntax.NodeAt(p.Tree, i)
+		if syntax.KindOf(p.Tree, id) != syntax.KSelectorExpr {
+			continue
+		}
+		let x = syntax.SelectorExprOf(p.Tree, id).X
+		if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+			continue
+		}
+		let at = syntax.NodePos(p, x)
+		let name = syntax.NodeText(p, x)
+		if slices.Any(cut, func(e Edit) bool { e.From <= at && at < e.To }) {
+			inside[name] = true
+		} else {
+			outside[name] = true
+		}
+	}
+	let mut out = []Edit{}
+	for sp in ParseFileImports(src, p) {
+		let name = ImportQualifier(sp.Entry)
+		if inside.Get(name) != option.None && outside.Get(name) == option.None {
+			out = out.Append(Edit{From: sp.From, To: sp.LineEnd, Replace: ""})
+		}
+	}
+	out
+}
+
+// closuresJudge types the package with its sites at forms and compares what
+// it says of each site with what it said before.
+func closuresJudge(ctx closuresCtx, forms []int) closuresVerdict fails OverlapError | OutOfBoundsError {
+	let srcs = try closuresSources(ctx, forms)
+	let was = ctx.In.Unit.Files
+	let mut at = []int{}
+	for i in 0..was.Len() {
+		at = at.Append(i)
+	}
+	let files = slices.Transform(at, func(i int) bind.File {
+		if srcs[i] == ctx.In.Srcs[i] { was[i] } else { bind.File{Name: was[i].Name, Parsed: syntax.Parse(srcs[i])} }
+	})
+	let broken = slices.Filter(at, func(i int) bool { files[i].Parsed.Failed && !was[i].Parsed.Failed })
+	if broken.Len() > 0 {
+		return closuresVerdict{Broken: broken, Bad: []int{}, Inner: []int{}, Unplaced: false}
+	}
+	let t = closuresType(ctx, files, srcs)
+	let mut bad = []int{}
+	let mut inner = []int{}
+	for i, s in ctx.Sites {
+		let (same, params) = closuresSame(ctx.Was[i], t, s, s.Forms[forms[i]])
+		if !same {
+			bad = bad.Append(i)
+		}
+		if params {
+			inner = inner.Append(i)
+		}
+	}
+	let mut unplaced = false
+	let mut seen = Map[string, int]{}
+	for g in t.Diags {
+		let key = closuresDiagKey(g)
+		seen[key] = maps.GetOr(seen, key, 0) + 1
+	}
+	for g in t.Diags {
+		let key = closuresDiagKey(g)
+		if maps.GetOr(seen, key, 0) <= maps.GetOr(ctx.Before, key, 0) {
+			continue
+		}
+		match closuresHolder(ctx, t, forms, g) {
+		case option.Some{Value: i}:
+			if !slices.Contains(bad, i) {
+				bad = bad.Append(i)
+			}
+		case option.None:
+			unplaced = true
+		}
+	}
+	closuresVerdict{Broken: []int{}, Bad: slices.Sort(bad), Inner: inner, Unplaced: unplaced}
+}
+
+// closuresHolder is the innermost edited site whose call holds g.
+func closuresHolder(ctx closuresCtx, t closuresTyped, forms []int, g diag.Diag) option.Option[int] {
+	let mut out option.Option[int] = option.None
+	let mut from = -1
+	for i, s in ctx.Sites {
+		if s.File != g.File || forms[i] == s.Forms.Len()-1 {
+			continue
+		}
+		let p = t.T.K.Files[s.File].Parsed
+		let call = t.Calls[s.File][s.Call]
+		let open = syntax.TokPos(p, syntax.CallExprOf(p.Tree, call).Lparen)
+		if syntax.NodePos(p, call) <= g.Offset && g.Offset < syntax.NodeEnd(p, call) && open > from && (g.Offset >= open || out == option.None) {
+			out = option.Some{Value: i}
+			from = open
+		}
+	}
+	out
+}
+
+// closuresSame is whether t gives the site, written in form, the types it
+// had, and whether at least the literal's parameters kept theirs.
+func closuresSame(was closuresWas, t closuresTyped, s closuresSite, form closuresForm) (bool, bool) {
+	let call = t.Calls[s.File][s.Call]
+	let c = syntax.CallExprOf(t.T.K.Files[s.File].Parsed.Tree, call)
+	let sameCall = was.Call == option.None || closuresTextAt(t, s.File, call) == was.Call
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: block}:
+		return (sameCall && closuresBlockSame(was, t, s, block), true)
+	case option.None:
+	}
+	let lit = syntax.Item(t.T.K.Files[s.File].Parsed.Tree, c.Args, s.Arg)
+	let same = was.Lit == option.None || closuresTextAt(t, s.File, lit) == was.Lit
+	let (params, _, _) = closuresSigAt(t, s.File, lit)
+	(sameCall && same, params == was.Params)
+}
+
+// closuresBlockSame is whether the trailing block has the type its literal
+// had. The callee's parameter fixes what names no type parameter; a fails
+// row it leaves open is the one the typer read off the block, and a result
+// the call's type does not show is the block's tail.
+func closuresBlockSame(was closuresWas, t closuresTyped, s closuresSite, block dense.ID[syntax.Node]) bool {
+	let p = t.T.K.Files[s.File].Parsed
+	if was.Open.Errs {
+		let at = bind.PNodeOf(t.T.K.Ps, s.File, block)
+		let mut same = false
+		for r in t.T.T.BlockRows {
+			if r.At == at {
+				let names = types.Names{Params: []string{}, Foreign: t.T.K.Foreign, Pkg: "", Deps: t.T.K.Ifaces}
+				let errs = slices.Transform(r.Errs, func(e dense.ID[store.TKey]) string { types.Text(t.T.S, names, e) })
+				same = slices.All(errs, func(e string) bool { slices.Contains(was.Errs, e) }) && slices.All(was.Errs, func(e string) bool { slices.Contains(errs, e) })
+			}
+		}
+		if !same {
+			return false
+		}
+	}
+	if !was.Open.Hidden {
+		return true
+	}
+	let list = syntax.BlockStmtOf(p.Tree, block).List
+	if syntax.Len(list) == 0 {
+		return s.NoResult
+	}
+	let tail = syntax.Item(p.Tree, list, syntax.Len(list)-1)
+	if syntax.KindOf(p.Tree, tail) != syntax.KExprStmt {
+		return s.NoResult
+	}
+	match closuresTextAt(t, s.File, syntax.ExprStmtOf(p.Tree, tail).X) {
+	case option.Some{Value: got}:
+		got == was.Result
+	case option.None:
+		s.NoResult
+	}
+}
+
+// closuresDraw is one drawn program: which types the callee fixes (0 names
+// no type parameter, 1 one an earlier argument fixes, 2 one only the
+// literal's result binds, 3 one only its parameter binds), what the literal
+// is, and whether it is the call's last argument.
+type closuresDraw {
+	Callee  int,
+	Literal int,
+	Last    bool,
+}
+
+// closuresLib is the package the drawn program calls, with its callee.
+func closuresLib(d closuresDraw) string {
+	let more = if d.Last { "" } else { ", n int" }
+	let (params, args) = if d.Literal == 3 {
+		("a @, b int", "x, 1")
+	} else if closuresTakes(d) {
+		("a @", "x")
+	} else {
+		("", "")
+	}
+	let callee = if d.Literal == 6 {
+		"func Call[T, E](x T, f func(a T) int fails E\(more)) int fails E { try f(x) }\n"
+	} else if d.Literal == 7 {
+		"func Call[T, U](x T, f func(a T) U\(more)) U { f(x) }\n"
+	} else if d.Literal == 8 {
+		"func Call[T, U](x T, f func(a T) (U, int)\(more)) U {\n\tlet (u, _) = f(x)\n\tu\n}\n"
+	} else {
+		match d.Callee {
+		case 0:
+			"func Call(x tags.Tag, f func(\(strings.ReplaceAll(params, "@", "tags.Tag"))) int\(more)) int { f(\(args)) }\n"
+		case 1:
+			"func Call[T](x T, f func(\(strings.ReplaceAll(params, "@", "T"))) int\(more)) int { f(\(args)) }\n"
+		case 2:
+			"func Call[T, U](x T, f func(\(strings.ReplaceAll(params, "@", "T"))) U\(more)) U { f(\(args)) }\n"
+		case _:
+			"func Call[T](x tags.Tag, f func(\(strings.ReplaceAll(params, "@", "T"))) int\(more)) int { x.N }\n"
+		}
+	}
+		"import m/tags\n\ntype Bad {}\n\ntype Square { N int }\n\ntype Round { N int }\n\ntype Shape = Square | Round\n\ntype Box { N int }\n\n" +
+		"func NewTag() tags.Tag { tags.Tag{4} }\n\nfunc Flag() bool { true }\n\n" +
+		"func Area(s Shape) int {\n\tmatch s {\n\tcase Square as q:\n\t\tq.N\n\tcase Round as r:\n\t\tr.N\n\t}\n}\n\n" +
+		"func Fail(n int) int fails Bad {\n\tif n > 3 {\n\t\treturn Bad{}\n\t}\n\tn\n}\n\n" +
+		"func With(b Box, f func(a int) int) Box { Box{f(b.N)} }\n\nfunc Apply(n int, f func(b int) int) int { f(n) }\n\n" +
+		"func Two(f func(a int) int, g func(b int) int) int { f(1) - g(2) }\n\n" + callee
+}
+
+// closuresTakes is whether the drawn literal has parameters.
+func closuresTakes(d closuresDraw) bool { d.Literal != 0 && d.Literal != 1 && d.Literal != 5 }
+
+// closuresLiteral is the drawn literal: as the program writes it, or, with
+// fixed, as the rule leaves it, where moved is whether it stands after the
+// ")".
+func closuresLiteral(d closuresDraw, fixed bool, moved bool) string {
+	let early = "{\n\t\tif lib.Flag() {\n\t\t\treturn 1\n\t\t}\n\t\t2\n\t}"
+	let through = d.Callee == 3
+	let typed = !fixed || through
+	match d.Literal {
+	case 0:
+		if moved { "{ 7 }" } else { "func() int { 7 }" }
+	case 1:
+		"func() int " + early
+	case 2:
+		if typed { "func(a tags.Tag) int { a.N }" } else { "func(a) { a.N }" }
+	case 3:
+		if typed { "func(a tags.Tag, b int) int { a.N + b }" } else { "func(a, b) { a.N + b }" }
+	case 4:
+		(if typed { "func(a tags.Tag) int " } else if d.Callee == 2 { "func(a) int " } else { "func(a) " }) + strings.ReplaceAll(early, "lib.Flag()", "a.N > 3")
+	case 5:
+		let body = if fixed { "{ lib.Apply(2) func(b) { return b } }" } else { "{ lib.Apply(2, func(b int) int { return b }) }" }
+		if moved { body } else { "func() int " + body }
+	case 6:
+		if fixed { "func(a) { try lib.Fail(a.N) }" } else { "func(a tags.Tag) int fails lib.Bad { try lib.Fail(a.N) }" }
+	case 8:
+		if fixed { "func(a) (int, int) { (a.N, 1) }" } else { "func(a tags.Tag) (int, int) { (a.N, 1) }" }
+	case _:
+		if fixed { "func(a) lib.Shape { lib.Square{a.N} }" } else { "func(a tags.Tag) lib.Shape { lib.Square{a.N} }" }
+	}
+}
+
+// closuresCall is the drawn call; header is whether it stands bare in a
+// control clause's header.
+func closuresCall(d closuresDraw, fixed bool, header bool) string {
+	// lib.Area's parentheses hold the wide literal's call in a header too.
+	let moved = fixed && d.Last && (!header || d.Literal == 7)
+	let lit = closuresLiteral(d, fixed, moved)
+	let call = if moved { "lib.Call(x) \(lit)" } else if d.Last { "lib.Call(x, \(lit))" } else { "lib.Call(x, \(lit), 5)" }
+	if d.Literal == 6 { "try " + call } else if d.Literal == 7 { "lib.Area(\(call))" } else { call }
+}
+
+// closuresApp is the drawn program, or, with fixed, what the rule makes of
+// it: the call as a statement, an operand, in each header and in parentheses
+// in one; a chain of calls; two literals in one call, of which the last
+// moves; and a comment that keeps a literal in its place.
+func closuresApp(d closuresDraw, fixed bool) string {
+	let call = closuresCall(d, fixed, false)
+	let head = closuresCall(d, fixed, true)
+	let row = if d.Literal == 6 { " fails lib.Bad" } else { "" }
+	let tags = closuresTakes(d) && (!fixed || d.Callee == 3 && d.Literal < 5)
+	let open = func(name string) string { "func \(name)() int\(row) {\n\tlet x = lib.NewTag()\n" }
+		"import m/lib\n" + (if tags { "import m/tags\n" } else { "" }) + "\n" +
+		open("Stmt") + "\tlet v = \(call)\n\tv\n}\n\n" +
+		open("Operand") + "\t1 + \(call)\n}\n\n" +
+		open("If") + "\tif \(head) > 0 {\n\t\t1\n\t} else {\n\t\t0\n\t}\n}\n\n" +
+		open("Paren") + "\tif (\(call)) > 0 {\n\t\t1\n\t} else {\n\t\t0\n\t}\n}\n\n" +
+		open("For") + "\tfor \(head) > 100 {\n\t\tbreak\n\t}\n\t3\n}\n\n" +
+		open("Match") + "\tmatch \(head) {\n\tcase 0:\n\t\t1\n\tcase _:\n\t\t2\n\t}\n}\n\n" +
+		(if fixed {
+				"func Chain(b lib.Box) int { b.With() func(a) { a + 1 }.With() func(c) { c * 2 }.N }\n\n" +
+				"func Both() int { lib.Two(func(a) { a }) func(b) { b * 3 } }\n\n" +
+				"func Noted() int { lib.Apply(2, /* why */ func(b) { b }) }\n"
+		} else {
+				"func Chain(b lib.Box) int { b.With(func(a int) int { a + 1 }).With(func(c int) int { c * 2 }).N }\n\n" +
+				"func Both() int { lib.Two(func(a int) int { a }, func(b int) int { b * 3 }) }\n\n" +
+				"func Noted() int { lib.Apply(2, /* why */ func(b int) int { b }) }\n"
+		})
+}
+
+// closuresLawInput is the package m/app of text app, typed in a program with
+// the packages it calls.
+func closuresLawInput(d closuresDraw, app string) ClosuresInput {
+	let unit = func(name string, src string) load.Unit {
+		load.UnitOf(load.TablesOf("", "@pkg \(name) m/\(name) 1\n"), []bind.File{bind.File{Name: name + ".ergo", Parsed: syntax.Parse(src)}}, []string{"\(name)/\(name).ergo"})
+	}
+	let units = []load.Unit{unit("tags", "type Tag { N int }\n"), unit("lib", closuresLib(d)), unit("app", app)}
+	ClosuresInput{Unit: units[2], Typed: load.TypeAt(load.LoadAll(units, []types.Iface{}, 1), 2), Srcs: []string{app}, Kept: []bool{false}}
+}
+
+// closuresLawTypes is the type of each call of the package and of each
+// function literal among its arguments, "block" for a trailing block, and
+// the package's diagnostics without their places.
+func closuresLawTypes(pkg ClosuresInput) ([]string, []string) {
+	let t = closuresType(closuresBegin(pkg, []closuresSite{}), pkg.Unit.Files, pkg.Srcs)
+	let p = pkg.Unit.Files[0].Parsed
+	let mut out = []string{}
+	for id in t.Calls[0] {
+		let c = syntax.CallExprOf(p.Tree, id)
+		out = out.Append(closuresTextAt(t, 0, id).GetOr("none"))
+		for i in 0..syntax.Len(c.Args) {
+			let a = syntax.Item(p.Tree, c.Args, i)
+			if syntax.KindOf(p.Tree, a) == syntax.KFuncLit {
+				out = out.Append(closuresTextAt(t, 0, a).GetOr("none"))
+			}
+		}
+		if c.Trailing != dense.NoID[syntax.Node]() {
+			out = out.Append("block")
+		}
+	}
+	(out, slices.Transform(t.Diags, closuresDiagKey))
+}
+
+// FixedClosuresCheckAsBefore: ClosuresPackage writes each literal argument
+// of a drawn program in the form the language prefers and changes nothing
+// the checker says of it. What it writes is the program's own fixed form
+// (closuresApp), so a literal it may move is moved, one in a header, before
+// another argument or behind a comment is not, and a type stays where the
+// callee does not fix it or the body gives a narrower one. That text has the
+// diagnostics of the original and gives each call and literal its type, is
+// formatted, and is its own fixed form. The tree alone settles every site
+// but the narrower result, so the package is typed twice, and once more for
+// that one.
+law FixedClosuresCheckAsBefore(callee uint8, literal uint8, last bool) {
+	let kind = int(literal % 9)
+	let takes = kind != 0 && kind != 1 && kind != 5
+	let d = closuresDraw{Callee: if takes { int(callee % 4) } else { int(callee % 3) }, Literal: kind, Last: last}
+	let orig = closuresFormatted(closuresApp(d, false))
+	let want = closuresFormatted(closuresApp(d, true))
+	let pkg = closuresLawInput(d, orig)
+	let got = ClosuresPackage(pkg) catch { case OverlapError | OutOfBoundsError: return false }
+	let after = closuresLawInput(d, got.Srcs[0])
+	let again = ClosuresPackage(after) catch { case OverlapError | OutOfBoundsError: return false }
+	let (was, wasDiags) = closuresLawTypes(pkg)
+	let (is, isDiags) = closuresLawTypes(after)
+	let mut same = was.Len() == is.Len()
+	for i, ty in is {
+		same = same && (ty == "block" || ty == was[i])
+	}
+	// Native code refuses an assert over a multi-line string, so each text
+	// is compared to a bool first.
+	let written = got.Srcs[0] == want
+	let formatted = closuresFormatted(want) == want
+	let settled = again.Srcs[0] == want
+	assert written
+	assert wasDiags.Len() == 0 && isDiags.Len() == 0
+	assert formatted
+	assert settled
+	assert got.Checks == if kind == 7 { 3 } else { 2 }
+	same
+}
+
+func closuresFormatted(src string) string {
+	format.Source(src, 0) catch { case format.SyntaxFailure | format.OutputLimit: "unparsed: " + src }
+}
