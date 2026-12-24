@@ -1,10 +1,10 @@
 // out: Console Scheduler LiveScheduler Println After with
 func main() needs Console {
-	let Console = "Console"
+	let Console = "Console" // want S104
 	let Scheduler = "Scheduler"
 	let LiveScheduler = "LiveScheduler"
 	let Println = "Println"
 	let After = "After"
 	let with2 = "with"
-	Console.Println("\(Console) \(Scheduler) \(LiveScheduler) \(Println) \(After) \(with2)")
+	Console.Println("\(Console) \(Scheduler) \(LiveScheduler) \(Println) \(After) \(with2)") // want S104
 }

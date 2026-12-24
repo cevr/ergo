@@ -598,6 +598,9 @@ func Events(f failingStoreStub, fromSeq int) []memory.StoredEvent fails memory.S
 	memory.StoreFailed{Reason: "injected events error"}
 }
 
+// Recorded is a bell that never rings: this store records nothing.
+func Recorded(f failingStoreStub) memory.Recorded { memory.NewRecorded() }
+
 func GetThreadView(f failingStoreStub, id handle.ThreadID) option.Option[memory.ThreadView] fails memory.StoreFailed {
 	option.None
 }

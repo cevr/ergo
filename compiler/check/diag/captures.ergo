@@ -107,27 +107,104 @@ func capDiagsOf(src string) []Diag {
 // signature marks a parameter own, whether each operand position is one:
 // the receiver of a method call is the signature's first parameter, and a
 // trailing block is the operand after the written ones.
-func capturesOwnOperands(s store.Store, calls []expr.CallTo) Map[int, []bool] {
+func capturesOwnOperands(s store.Store, calls []expr.CallTo) Map[int, []bool] { capturesCallMarks(s, calls, false) }
+
+// capturesCallMarks is capturesOwnOperands, with a parameter whose type is
+// a type parameter marked too where generic holds.
+func capturesCallMarks(s store.Store, calls []expr.CallTo, generic bool) Map[int, []bool] {
 	let mut out = Map[int, []bool]{}
 	for c in calls {
-		let sig = c.Callee.Sig
-		if store.KindOfType(s, sig) != store.KSig {
-			continue
-		}
-		let ops = store.OperandsOf(s, sig)
-		let from = if c.Recv { 1 } else { 0 }
-		let mut marks = []bool{}
-		let mut any = false
-		for i in from..ops.Len()-3 {
-			let o = store.KindOfType(s, ops[i]) == store.KOwn
-			marks = marks.Append(o)
-			any = any || o
-		}
-		if any {
+		match capturesOwnMarks(s, c.Callee.Sig, if c.Recv { 1 } else { 0 }, generic) {
+		case option.Some{marks}:
 			out[dense.Index(c.Call)] = marks
+		case option.None:
 		}
 	}
 	out
+}
+
+// capturesOwnMarks is whether each parameter of the signature sig, from
+// the from-th on, is marked own or, where generic holds, has a type
+// parameter as its type; none when sig is no signature or has no such
+// parameter.
+func capturesOwnMarks(s store.Store, sig dense.ID[store.TKey], from int, generic bool) option.Option[[]bool] {
+	let mut marks = []bool{}
+	let mut any = false
+	if store.KindOfType(s, sig) == store.KSig {
+		let ops = store.OperandsOf(s, sig)
+		for i in from..ops.Len()-3 {
+			let o = store.KindOfType(s, ops[i]) == store.KOwn
+			let kept = o || (generic && store.KindOfType(s, ops[i]) == store.KParam)
+			marks = marks.Append(kept)
+			any = any || kept
+		}
+	}
+	if any { option.Some{marks} } else { option.None }
+}
+
+// capturesValueOperands is, for each call, whether each operand position
+// is a parameter that may keep a function value: capturesOwnOperands, with
+// two additions. A parameter of a generic type, keep[T](x T), may keep its
+// argument too: only a parameter whose written type is a function type
+// without own is non-escaping. And a call of a function value (a
+// parameter, a local, a field, a call's result) counts: its callee is an
+// expression, and the typer's entry of it holds the signature whose own
+// marks the call reads (types.md, Function values 2; the Go checker's
+// ParamNonEscaping, CallFunc and CallFuncValue).
+func capturesValueOperands(files []bind.File, ps bind.Parents, s store.Store, t expr.Typer) Map[int, []bool] {
+	let mut out = capturesCallMarks(s, t.Calls, true)
+	let mut callees = Map[int, []bool]{}
+	for e in t.Entries {
+		match capturesOwnMarks(s, e.T, 0, false) {
+		case option.Some{marks}:
+			callees[dense.Index(e.At)] = marks
+		case option.None:
+		}
+	}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			match syntax.ViewOf(p.Tree, x) {
+			case syntax.CallExpr as ce:
+				match callees.Get(dense.Index(bind.PNodeOf(ps, f, ce.Fun))) {
+				case option.Some{marks}:
+					out[dense.Index(bind.PNodeOf(ps, f, x))] = marks
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// NonEscapingToAGenericParameterRefused: over seed n's forms (the callee's
+// parameter of type T or its concrete twin func(); the callee called by
+// its name or as a dot call; a second parameter marked own, or none; the
+// argument in parentheses or not; the enclosing parameter own or not), the
+// pass refuses f at the argument exactly where the Go checker does: a
+// non-escaping value passed to a parameter of type T, which may keep it
+// (escaping.go, ParamNonEscaping).
+law NonEscapingToAGenericParameterRefused(n int) {
+	let generic = n%2 != 0
+	let dot = (n/2)%2 != 0
+	let second = (n/4)%2 != 0
+	let paren = (n/8)%2 != 0
+	let outerOwn = (n/16)%2 != 0
+	let keep = "func keep" + (if generic { "[T](b Box, x T" } else { "(b Box, x func()" }) + (if second { ", g own func()" } else { "" }) + ") bool { true }\n\n"
+	let pre = (if dot { "b.keep(" } else { "keep(b, " }) + (if paren { "(" } else { "" })
+	let call = pre + "f" + (if paren { ")" } else { "" }) + (if second { ", func() {}" } else { "" }) + ")"
+	let src = "type Box { n int }\n\n" + keep + "func use(b Box, f " + (if outerOwn { "own " } else { "" }) + "func()) bool {\n\t" + call + "\n}\n"
+	let ds = escDiagsOf(src)
+	if generic && !outerOwn {
+		ds.Len() == 1 && ds[0].Offset == strings.Index(src, call)+pre.Len() && ds[0].Length == 1 && ds[0].Code == CodeType && strings.HasPrefix(ds[0].Message, "f is a non-escaping function value: it may be called")
+	} else {
+		ds.Len() == 0
+	}
 }
 
 // capturesOwnOperand is whether child, an operand or the trailing block
