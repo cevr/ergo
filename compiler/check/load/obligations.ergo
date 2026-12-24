@@ -1404,21 +1404,29 @@ let obligationsEndings = [](string, string){
 	("type Far {\n\tHas() bool,\n}\n\ntype Srv { f Far }\n\nfunc NewSrv(n int) Srv { Srv{f: Yes{V: n}} }\n\ntype Yes { V int } implements Far\n\nfunc Has(y Yes) bool { y.V == 1 }\n\ntype P { K Srv } implements Near", "app.P has no finite value"),
 }
 
-// TheListingEndsOnEveryRecursiveType: the listing of a drawn graph of types
-// ends, and its answer for P is the reference's, within the calls of a walk
-// that enters each type once: a type may reach itself through a slice, a
-// Map, a tuple, an Option, a type argument, a defined type, a union and a
-// type of another package. The shapes by name are the smallest repros of
-// the stack overflow of examples/regex (Node = … | Cat{Parts []Node}), and
-// eight records that each hold the next one twice, which a walk that
-// forgets a type enters 256 times.
-law TheListingEndsOnEveryRecursiveType(seed int) {
+// TheListingEndsOnTheSmallestShapes: each of obligationsEndings is listed
+// with its reason, or with none. They are the smallest repros of the stack
+// overflow of examples/regex (Node = … | Cat{Parts []Node}).
+law TheListingEndsOnTheSmallestShapes() {
 	for shape in obligationsEndings {
 		let (decls, why) = shape
 		if obligationsRuns("type Tree { Kids []Tree }\n\ntype Box[T] { V T }\n", "import m/dep\n\nfunc box(x dep.Box[int]) dep.Box[int] { x }\n\ntype Near {\n\tGet() int,\n\n\tlaw Holds() { Get() == Get() },\n}\n\nfunc Get(p P) int { 1 }\n\n"+decls+"\n") != []string{"Near.Holds for P" + (if why == "" { "" } else { ": its values have no generator: " + why })} {
 			return false
 		}
 	}
-	let twice = slices.Transform([]int{1, 2, 3, 4, 5, 6, 7, -1}, func(i int) []obligationsTerm { []obligationsTerm{obligationsTerm{wraps: []int{}, leaf: i}, obligationsTerm{wraps: []int{}, leaf: i}} })
-	obligationsGraphHolds(obligationsGraph{kinds: slices.Repeat([]int{0}, 8), terms: twice, split: 0, root: obligationsTerm{wraps: []int{}, leaf: 0}}) && obligationsGraphHolds(obligationsGraphOf(seed))
+	true
 }
+
+// TheListingEntersATypeOnce: eight records that each hold the next one twice are
+// eight types to a walk; one that forgets a type enters 256.
+law TheListingEntersATypeOnce() {
+	let twice = slices.Transform([]int{1, 2, 3, 4, 5, 6, 7, -1}, func(i int) []obligationsTerm { []obligationsTerm{obligationsTerm{wraps: []int{}, leaf: i}, obligationsTerm{wraps: []int{}, leaf: i}} })
+	obligationsGraphHolds(obligationsGraph{kinds: slices.Repeat([]int{0}, 8), terms: twice, split: 0, root: obligationsTerm{wraps: []int{}, leaf: 0}})
+}
+
+// TheListingEndsOnEveryRecursiveType: the listing of a drawn graph of types
+// ends, and its answer for P is the reference's, within the calls of a walk
+// that enters each type once: a type may reach itself through a slice, a
+// Map, a tuple, an Option, a type argument, a defined type, a union and a
+// type of another package.
+law TheListingEndsOnEveryRecursiveType(seed int) { obligationsGraphHolds(obligationsGraphOf(seed)) }
