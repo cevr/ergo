@@ -736,6 +736,8 @@ func ftoaRefVectorsHold() bool {
 		ftoaRefCase{F: 0.95, Fmt: 'f', Prec: 1, Text: "0.9"},
 		ftoaRefCase{F: 1.0, Fmt: 'f', Prec: 30, Text: "1.000000000000000000000000000000"},
 		ftoaRefCase{F: 0.1, Fmt: 'f', Prec: 25, Text: "0.1000000000000000055511151"},
+		// 2^-30, an exact half at 20 digits, past the 18 the fast path writes.
+		ftoaRefCase{F: 9.313225746154785e-10, Fmt: 'e', Prec: 19, Text: "9.3132257461547851562e-10"},
 		ftoaRefCase{F: 1e-310, Fmt: 'e', Prec: 20, Text: "9.99999999999996944933e-311"},
 		ftoaRefCase{F: 1e20, Fmt: 'f', Prec: 22, Text: "100000000000000000000.0000000000000000000000"},
 		ftoaRefCase{F: 123.456, Fmt: 'e', Prec: 25, Text: "1.2345600000000000306954462e+02"},
