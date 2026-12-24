@@ -1,0 +1,23 @@
+// Package reach carries over transports it only reaches through held: it
+// imports neither package that declares them.
+
+import importedtransport/held
+import testing
+
+func Whole() int {
+	let h = held.New()
+	let out = testing.CarryTransport(h.Whole, held.Asked(1), held.Answer) catch {
+	case testing.Refused:
+		return 0
+	}
+	out.N
+}
+
+func Lossy(n int) int {
+	let h = held.New()
+	let out = testing.CarryTransport(h.Lossy, held.Asked(n), held.Answer) catch {
+	case testing.Refused:
+		return 0
+	}
+	out.N
+}

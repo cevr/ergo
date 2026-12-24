@@ -1734,10 +1734,6 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 	match dense.Unpack(c.Trailing) {
 	case option.Some[dense.ID[syntax.Node]] as b:
 		if isWith(k.Parsed[w.file], c.Fun) && syntax.KindOf(tr, b.Value) == syntax.KBlockStmt {
-			for i in 0..syntax.Len(c.Args) {
-				chargeContext(env, w, s, k, syntax.Item(tr, c.Args, i))
-				buildFails(env, w, k, syntax.Item(tr, c.Args, i))
-			}
 			let from = w.sites.Len()
 			withFacts(env, w, s, k, x, c, b.Value, esc)
 			withFails(w, k, x, b.Value, from, esc)
