@@ -8,6 +8,7 @@ import exec
 import ergoapi api
 import fs
 import github.com/cevr/ergo/modules/atlas/api
+import github.com/cevr/ergo/modules/atlas/api/apicli
 import github.com/cevr/ergo/modules/atlas/api/apimcp
 import github.com/cevr/ergo/modules/atlas/api/serve
 import github.com/cevr/ergo/modules/atlas/credential/opencode
@@ -246,10 +247,32 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	for _, c in cmds {
 		names = names.Append(c.Name)
 	}
-	let parsed = settings.ParseTopArgs(process.Args(), names) catch {
-	case settings.ConfigError as e:
-		return failExit(2, "atlas: \(e.Field): \(e.Reason)")
+	let mut operations = []string{}
+	for _, c in apicli.Commands(apicli.Defaults()) {
+		operations = operations.Append(c.Name)
 	}
+	let files = fs.NewHost()
+	let isDir = func(word string) bool {
+		let info = files.Stat(word) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		info.Dir
+	}
+	match entryOf(process.Args(), names, operations, isDir) {
+	case entryAttach as t:
+		try tuiAttach(t.URL, try resolveClock(process))
+	case entryOwn as t:
+		try tuiOwn(process, t, try resolveClock(process))
+	case entryRun as r:
+		try runCommand(process, cmds, names, r.Parsed)
+	case entryRefuse as r:
+		return failExit(2, "atlas: \(r.Reason)")
+	}
+}
+
+// runCommand runs the command parsed names, or the generated CLI, on the store and the server it opens for it.
+func runCommand(process os.Host, cmds []Command, names []string, parsed settings.ParsedArgs) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let nowFn = try resolveClock(process)
 	let cap = try resolveCapacity(process)
 	let store = try openStore(process, parsed)

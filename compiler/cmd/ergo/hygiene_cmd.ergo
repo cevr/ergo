@@ -301,6 +301,12 @@ func CheckRepoHygiene(root string, fix bool) ([]string, string) needs exec.Runne
 		hygieneAppendAll(&findings, hygiene.WorkScriptRegistryFindings(name, hygieneRead(hygieneAt(root, name))))
 	}
 
+	match hygieneMaybe(hygieneAt(root, "ergo.work")) {
+	case option.Some[string] as work:
+		hygieneAppendAll(&findings, hygiene.GateCheckFindings("ergo.work", work.Value))
+	case option.None:
+	}
+
 	let (classes, merge, attrs, haveDriverTable) = hygieneTriple(
 		hygieneMaybe(hygieneAt(root, "modules/work/classes/classes.ergo")),
 		hygieneMaybe(hygieneAt(root, "modules/work/work/merge.ergo")),
@@ -1489,6 +1495,22 @@ law VerifyHygieneMatchesRulesAndPassesRepo() {
 	let (homedCode, homedOut) = hygieneRun(scriptMem, []string{"--root", "/repo"}, "/repo")
 	assert homedCode == 0
 	assert homedOut == ""
+
+	// The gate runs the tree checks: a dropped after line is a finding, and
+	// an ergo.work that does not parse hides no other rule's finding.
+	let (gateMem, gateOK) = hygienePlanted("/repo/ergo.work", "version 3\ntask gate-check-compiler sh a.sh\ntask gate-check-std sh b.sh\ntask gate-check-modules sh c.sh\ntask gate sh d.sh\nafter gate gate-check-compiler gate-check-modules\n")
+	assert gateOK
+	let (gateCode, gateOut) = hygieneRun(gateMem, []string{"--root", "/repo"}, "/repo")
+	assert gateCode == 1
+	assert strings.Contains(gateOut, "ergo.work: task gate does not depend on gate-check-std")
+	let mut gateBroken = true
+	hygienePut(gateMem, "/repo/ergo.work", "version 3\nbogus line\n", &gateBroken)
+	hygienePut(gateMem, "/repo/scripts/reg.sh", "#!/bin/sh\n\"$WORK\" init base\n", &gateBroken)
+	assert gateBroken
+	let (brokenCode, brokenOut) = hygieneRun(gateMem, []string{"--root", "/repo"}, "/repo")
+	assert brokenCode == 1
+	assert strings.Contains(brokenOut, "ergo.work:2: unknown directive: bogus")
+	assert strings.Contains(brokenOut, "scripts/reg.sh runs work init, new or adopt but sets no HOME")
 
 	// The merge-driver table names work's classes in its order.
 	let (driverMem, driverOK) = hygienePlanted("/repo/.gitattributes", "#   for c in toml json; do\n#     git config merge.ergo-$c.name \"work merge-file $c\"\n#     git config merge.ergo-$c.driver \"work merge-file -path %P $c %O %A %B >&2\"\n#   done\n**/testdata/mutants.json merge=ergo-json\n")

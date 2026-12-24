@@ -9,7 +9,7 @@
       "to": "segmentKeys(l.From, l.To, keys(Grow(BoxOf(s), Tolerance)), Map[int, bool]{})",
       "rule": "A line is in the cells along it, not in every cell of its box.",
       "killers": [
-        "examples:draw-gui law canvas.LineCellsFollowTheLine"
+        "examples/draw-gui/canvas:law:LineCellsFollowTheLine"
       ]
     },
     {
@@ -20,7 +20,7 @@
       "to": "let x0 = most(cx*Cell, lo)",
       "rule": "A column takes the part of the segment within Tolerance of it, on its left too.",
       "killers": [
-        "examples:draw-gui law canvas.HitEqualsBruteForce"
+        "examples/draw-gui/canvas:law:HitEqualsBruteForce"
       ]
     },
     {
@@ -31,7 +31,7 @@
       "to": "for cy in cellOf(least(y0, y1)-1)..",
       "rule": "A segment's cells reach Tolerance above it.",
       "killers": [
-        "examples:draw-gui law canvas.HitEqualsBruteForce"
+        "examples/draw-gui/canvas:law:HitEqualsBruteForce"
       ]
     },
     {
@@ -42,7 +42,7 @@
       "to": "for i in 1..k.Points.Len() {\n\t\t\tlet a = if i == 0",
       "rule": "A stroke of one point is in the cells around it.",
       "killers": [
-        "examples:draw-gui law canvas.HitEqualsBruteForce"
+        "examples/draw-gui/canvas:law:HitEqualsBruteForce"
       ]
     },
     {
@@ -185,7 +185,7 @@
       "to": "if Overlaps(on, screen) || on.Lo.X < 0 {",
       "rule": "A frame's paint list holds only what the screen shows.",
       "killers": [
-        "examples:draw-gui law canvas.FrameShowsOnlyOnScreen"
+        "examples/draw-gui/canvas:law:FrameShowsOnlyOnScreen"
       ]
     },
     {
@@ -218,7 +218,7 @@
       "to": "if p.Id < 1 {",
       "rule": "A picture's text names each shape once.",
       "killers": [
-        "examples:draw-gui law canvas.ParseRejectsARepeatedId"
+        "examples/draw-gui/canvas:law:ParseRejectsARepeatedId"
       ]
     },
     {
@@ -229,7 +229,7 @@
       "to": "X: s.X*v.Zoom/100 + v.Pan.X",
       "rule": "A press lands on the world point the frame shows under it.",
       "killers": [
-        "examples:draw-gui law canvas.WorldUndoesScreenOf"
+        "examples/draw-gui/canvas:law:WorldUndoesScreenOf"
       ]
     },
     {

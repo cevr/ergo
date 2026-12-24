@@ -110,9 +110,18 @@ func fallibleCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], i mir.Ins, fail
 		afterCall(fb, mark)
 		return
 	}
-	let (h, own) = try callHandler(pb, fb, n, failset)
-	emit(fb, mir.Ins{..i, B: h.label, C: h.local})
-	afterCall(fb, mark)
+	let held = try failuresOfCall(pb, fb, n, failset)
+	let (h, own) = try callHandler(pb, fb, n, held)
+	if held.Len() == failset.Len() {
+		emit(fb, mir.Ins{..i, B: h.label, C: h.local})
+		afterCall(fb, mark)
+	} else {
+		let wide = newLabel(fb)
+		let failed = newLocal(fb, failUnion(pb, failset))
+		emit(fb, mir.Ins{..i, B: wide, C: failed})
+		afterCall(fb, mark)
+		try failuresNarrow(pb, fb, wide, failed, failset, h)
+	}
 	if own {
 		let w = fb.handlers.Len() - 1
 		if w >= 0 && fb.handlers[w].viaWith {
@@ -121,6 +130,66 @@ func fallibleCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], i mir.Ins, fail
 			try passOn(pb, fb, h, option.Some{Value: n})
 		}
 	}
+}
+
+// failuresOfCall is the part of failset, the failures the callee's
+// instance is lowered with, that the call n can fail with. They differ
+// where the callee's fails row writes wired[P]: an instance decoding a part
+// of a type decoded earlier is lowered with that type's whole row
+// (wireParts), a superset of its own, while the row the checker recorded at
+// n (Typer.Wired, the last for n, as check/rows reads it) is the one it
+// checked n's catch and the enclosing fails row against. That row holds the
+// callee's other members too, at n's type arguments.
+func failuresOfCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], failset []int) []int fails Refused {
+	let at = try pnode(pb, fb, n)
+	let d = try typedOf(pb, fb)
+	let mut errs = []dense.ID[store.TKey]{}
+	for w in d.T.Wired {
+		if w.Call == at {
+			errs = w.Errs
+		}
+	}
+	if errs.Len() == 0 {
+		return failset
+	}
+	let mut can = []int{}
+	for e in errs {
+		can = can.Concat(if store.KindOfType(d.S, e) == store.KWired { try wiredFails(pb, d.S, e, fb.subst) } else { rowElems(pb, try typeIn(pb, fb.pkg, e, fb.subst)) })
+	}
+	let mut held = []int{}
+	for f in failset {
+		if slices.Contains(can, f) {
+			held = held.Append(f)
+		}
+	}
+	held
+}
+
+// failuresNarrow is the failure path wide of a call whose callee fails with
+// failset, of which its handler h holds only some: the failure in failed
+// goes to h as the variant of h's set it is. The checker says no other
+// reaches here.
+func failuresNarrow(pb mut Pb, fb mut Fb, wide int, failed int, failset []int, h handler) fails Refused {
+	let end = newLabel(fb)
+	jump(fb, end)
+	label(fb, wide)
+	let tag = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OTag, tag, failed, -1, -1))
+	for i, f in failset {
+		let to = slices.Index(h.failset, f)
+		if to < 0 {
+			continue
+		}
+		let miss = newLabel(fb)
+		try tagIs(fb, tag, i, miss)
+		let p = newLocal(fb, f)
+		emit(fb, ins(mir.OPayload, p, failed, -1, -1))
+		emit(fb, ins(mir.OVariant, h.local, p, to, -1))
+		jump(fb, h.label)
+		label(fb, miss)
+	}
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: call: a failure outside the checker's row"), -1, -1))
+	label(fb, end)
 }
 
 // isWithCall is whether the call c is with C { block }.
@@ -286,6 +355,135 @@ func variantIndexOf(pb mut Pb, u int, v int) int {
 		}
 	}
 	-1
+}
+
+// failuresWiredJson is the std/json the wired-call law mounts: Decode's row
+// and its rest arm over a generic reader, as std/json's; every text but ""
+// is a value of the wrong kind.
+let failuresWiredJson = `type Malformed { Reason string }
+
+type Codec[T wire] { MaxBytes int, MaxDepth int }
+
+func read[T wire](text string) T fails wired[T] needs wired[T] {
+	if text != "loop" {
+		fail WireWrongKind{Path: "", Want: text}
+	}
+	try read[T](text)
+}
+
+func Decode[T wire](c Codec[T], text string) T fails Malformed | wired[T] needs wired[T] {
+	if text == "" {
+		fail Malformed{Reason: text}
+	}
+	read[T](text) catch {
+	case err:
+		return err
+	}
+}
+`
+
+// failuresWiredTypes is the grammar the wired-call law draws T from, each a
+// field of Big too: Big's decode reaches all of them.
+let failuresWiredTypes = []string{"ID", "int", "[]ID", "[]int", "Rec", "[]Rec", "Un", "Opt"}
+
+// failuresWiredSrc is a program whose dec decodes Big, then T, each in a
+// catch with an arm for json.Malformed and one for each wire failure given.
+func failuresWiredSrc(t string, arms []string) string {
+	let mut fields = []string{}
+	for i, x in failuresWiredTypes {
+		fields = fields.Append("F\(i) " + x)
+	}
+	let decode = func(of string, takes []string, first int) string {
+		let mut out = "json.Decode(json.Codec[" + of + "]{MaxBytes: 0, MaxDepth: 0}, text) catch {\n\tcase json.Malformed:\n\t\treturn \(first)\n"
+		for i, a in takes {
+			out = out + "\tcase " + a + ":\n\t\treturn \(first + 1 + i)\n"
+		}
+		out + "\t}\n"
+	}
+		"import json\nimport option\n\ntype ID string\n\ntype Rec { I ID, N int }\n\ntype UA { N int }\n\ntype UB { S string }\n\ntype Un = UA | UB\n\ntype Opt { O option.Option[ID] }\n\ntype Big { " + strings.Join(fields, ", ") + " }\n\n" +
+		"func dec(big bool, text string) int {\n\tif big {\n\t\t_ = " + decode("Big", []string{"WireWrongKind", "WireMissingField", "WireUnknownTag"}, 5) + "\t}\n\t_ = " + decode(t, arms, 1) + "\t0\n}\n\n" +
+		"func Main(argc int) int { dec(false, \"\")*10 + dec(argc == 0, \"x\") }\n"
+}
+
+// failuresWiredRun is what the checker and the lowering say of one program:
+// the checker's first diagnostic, the wire failures of the row it recorded
+// at the last wired call, why the lowering refused, and Main's value.
+type failuresWiredRun { diag string, row []string, refused string, got int }
+
+func failuresWiredRunOf(src string) failuresWiredRun {
+	let bad = failuresWiredRun{diag: "fixture", row: []string{}, refused: "fixture", got: -1}
+	let mem = fstest.NewMemory()
+	for d in []string{"/m", "/std/json", "/std/option"} {
+		mem.MkdirAll(d) catch { case fs.Denied | fs.Failed: return bad }
+	}
+	let paths = []string{"/m/ergo.mod", "/m/p.ergo", "/std/builtin.ergo", "/std/prelude.ergo", "/std/json/json.ergo", "/std/option/option.ergo"}
+	let texts = []string{"module m\n", src, "", wiredNeedsPrelude, failuresWiredJson, "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n"}
+	for i, p in paths {
+		mem.WriteFile(p, texts[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return bad }
+	}
+	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
+		let st = driver.Discover("/m", []string{"."}) catch { case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed: return bad }
+		let (r, p) = modcheck.CheckLoaded(st, "/m", "/std", false, []string{}, 1) catch { case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed: return bad }
+		let diag = if r.Checked { "" } else if r.Diagnostics.Len() == 0 { "unchecked" } else { r.Diagnostics[0].Message }
+		let mut row = []string{}
+		let mut pb = NewPb(p, true)
+		match pb.index.Get("m") {
+		case option.Some as at:
+			let d = typedAt(&pb, at.Value) catch { case Refused as rf: return failuresWiredRun{..bad, diag: diag, refused: rf.Why} }
+			let rows = d.T.Wired
+			if rows.Len() > 0 {
+				for e in rows[rows.Len()-1].Errs {
+					let t = typeIn(&pb, at.Value, e, []int{}) catch { case Refused as rf: return failuresWiredRun{..bad, diag: diag, refused: rf.Why} }
+					if strings.HasPrefix(pb.tab.Types[t].Name, "Wire") {
+						row = row.Append(pb.tab.Types[t].Name)
+					}
+				}
+			}
+		case option.None:
+			return failuresWiredRun{..bad, diag: diag}
+		}
+		let prog = ProgramOn(&pb, "m", "Main") catch { case Refused as rf: return failuresWiredRun{diag: diag, row: row, refused: rf.Why, got: -1} }
+		let ssa = mir.ProgramToSSA(prog)
+		for fi in 0..ssa.Funcs.Len() {
+			let errs = mir.Verify(ssa, fi)
+			if errs.Len() > 0 {
+				return failuresWiredRun{diag: diag, row: row, refused: "verify: " + errs[0], got: -1}
+			}
+		}
+		let mut m = interp.New(prog, 1000000)
+		let res = interp.Run(&m, []interp.V{interp.IntV(1)})
+		failuresWiredRun{diag: diag, row: row, refused: "", got: if res.Kind == interp.RValue { res.V.N } else { -1 }}
+	}
+}
+
+// ACatchOfAWiredCallPassesOnOnlyTheFailuresTheCheckerGaveItsType: a catch
+// over json.Decode of a Codec[T], in a function that fails with nothing and
+// that decodes a type holding T first, with the arms json.Malformed and the
+// wire failures the checker recorded for T: it lowers, and each failure
+// reaches its own arm. Less one of those arms, the lowering names that
+// failure; with an arm for a failure T cannot have, a program the checker
+// admits runs as it does without the arm.
+law ACatchOfAWiredCallPassesOnOnlyTheFailuresTheCheckerGaveItsType(pick int, drop int, turn int) {
+	let nat = func(n int, m int) int { (n%m + m) % m }
+	let t = failuresWiredTypes[nat(pick, failuresWiredTypes.Len())]
+	let row = failuresWiredRunOf(failuresWiredSrc(t, []string{"_"})).row
+	assert slices.Contains(row, "WireWrongKind")
+	let by = nat(turn, row.Len())
+	let arms = row[by:row.Len()].Concat(row[0:by])
+	let exact = failuresWiredRunOf(failuresWiredSrc(t, arms))
+	assert exact.diag == ""
+	assert exact.refused == ""
+	assert exact.got == 12+slices.Index(arms, "WireWrongKind")
+	let gone = nat(drop, row.Len())
+	let less = failuresWiredRunOf(failuresWiredSrc(t, arms[0:gone].Concat(arms[gone+1:arms.Len()])))
+	assert less.refused == "try: failure "+arms[gone]+" is not in the function's fails row"
+	for f in []string{"WireMissingField", "WireUnknownTag"} {
+		if !slices.Contains(row, f) {
+			let more = failuresWiredRunOf(failuresWiredSrc(t, arms.Append(f)))
+			assert more.diag != "" || (more.refused == "" && more.got == exact.got)
+		}
+	}
+	true
 }
 
 // catchExpr is f(…) catch { case T as e: … }: the call's value, or the

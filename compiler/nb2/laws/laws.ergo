@@ -402,6 +402,9 @@ func buildParamRef(loaded Loaded, byPath Map[string, int], refs Map[string, Refi
 	}
 	let s = d.S
 	let k = store.KindOfType(s, t)
+	if domainRowFunc(s, t) {
+		return ParamRef{Key: domainRowFuncKey, Children: []ParamRef{}}
+	}
 	if k == store.KOwn || k == store.KEntry || k == store.KPointer {
 		let ops = store.OperandsOf(s, t)
 		if ops.Len() > 0 {
@@ -1889,7 +1892,7 @@ func lowerLaw(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Prog
 	for pi in 0..casefolderInputs(prog) {
 		paramTypes = paramTypes.Append(entry.Locals[pi])
 	}
-	(base, option.Some{Value: loweredLaw{prog: prog, paramTypes: paramTypes}})
+	(base, option.Some{Value: loweredLaw{prog: domainWithNoop(prog, paramTypes), paramTypes: paramTypes}})
 }
 
 // topProgramOn is the program of the law cand of no provider: a refined
@@ -1906,7 +1909,7 @@ func topProgramOn(pb mut fromcheck.Pb, cand candidate) mir.Program fails fromche
 // no drawable domain.
 func planLaw(lp loweredLaw, refs Map[string, RefinedType], cand candidate, opts Options) (option.Option[InputPlan], LawResult) {
 	let base = lawBase(cand)
-	let (plan, planErr) = PlanInputs(lp.prog.Types, refs, cand.pkg+"."+cand.name, lp.paramTypes, cand.paramRefs, opts.Seed, opts.SeededCases)
+	let (plan, planErr) = PlanInputs(lp.prog.Types, refs, cand.pkg+"."+cand.name, lp.paramTypes, cand.paramRefs, opts.Seed, opts.SeededCases, programFuncIndex(lp.prog, domainNoopName))
 	if planErr != "" {
 		let k = CauseKey(planErr)
 		let ln = LaneOfCause(planErr)
@@ -3011,7 +3014,7 @@ law RefinedParamExtractedFromCheckedType() {
 	let mut okWrapped = false
 	for c in cands {
 		if c.name == "Direct" && c.paramRefs.Len() == 1 && c.paramRefs[0].Key == "demo/demo.byteVal" {
-			let (plan, err) = PlanInputs(tab, refs, c.pkg+"."+c.name, []int{mir.TInt}, c.paramRefs, uint64(1), 32)
+			let (plan, err) = PlanInputs(tab, refs, c.pkg+"."+c.name, []int{mir.TInt}, c.paramRefs, uint64(1), 32, -1)
 			if err == "" && plan.Exhaustive && plan.Cases.Len() == 16 {
 				let mut inBounds = true
 				for cs in plan.Cases {

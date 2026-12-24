@@ -413,7 +413,7 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 		return 2
 	}
 
-	let obStore = testexec.DiscoverFromDiskStd(pkgStore, stdDir) catch {
+	let rawStore = testexec.DiscoverFromDiskStd(pkgStore, stdDir) catch {
 	case testexec.ParseFailure as pf:
 		emitTestError(opts.Json, 1, pf.File+":"+strconv.Itoa(pf.Line)+":"+strconv.Itoa(pf.Column)+": "+pf.Code+": "+pf.Message)
 		return 1
@@ -467,6 +467,11 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 		emitTestError(opts.Json, 2, ff.Path+": "+ff.Reason)
 		return 2
 	}
+
+	// The runs each package has, by the checker's types. A package whose
+	// check failed is absent from the program: it keeps its raw entries and
+	// is not run.
+	let obStore = testexec.ListedStore(rawStore, checkedProg)
 
 	// A std native.externs that does not parse refuses the run with its
 	// line (the check's finding of it, modcheck's checkStdRows).

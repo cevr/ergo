@@ -1,0 +1,4 @@
+// A record literal sets each field once (types.md, Structs 2); the
+// self-hosted checker once said nothing.
+type Rec { V int }
+func f() Rec { Rec{V: 1, V: 2} } // want S108
