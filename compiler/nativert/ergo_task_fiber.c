@@ -36,21 +36,43 @@ static void task_fiber_ended(void) {
     }
 }
 
+/* ergo_tokens.c's, linked when the program arms a StopAfter alarm: it ends
+   every alarm still armed and gives the count of their timers whose one
+   call is to come, whose last call wakes the drainer. */
+__attribute__((weak)) _Atomic int64_t *ergo_task_alarm_end(void);
+
+void ergo_task_drain_wake(void) {
+    ErgoFiber *d = atomic_exchange(&drainer, NULL);
+    if (d != NULL) {
+        ergo_wake(d);
+    }
+}
+
+/* At the program's end only (nb2/emit's drainTasks, after Main's code):
+   first the tasks end, then the alarms, which name tasks that all ended,
+   give back what they hold, as Go's process leaves its timers behind. */
 void ergo_task_drain(void) {
     ErgoFiber *self = ergo_fiber_self();
     if (self == NULL) {
         return;
     }
-    while (atomic_load(&live_tasks) > 0) {
-        atomic_store(&drainer, self);
-        if (atomic_load(&live_tasks) == 0) {
-            if (atomic_exchange(&drainer, NULL) == NULL) {
-                /* The last end took the name: its wake comes. */
-                ergo_park();
+    _Atomic int64_t *left = &live_tasks;
+    for (;;) {
+        while (atomic_load(left) > 0) {
+            atomic_store(&drainer, self);
+            if (atomic_load(left) == 0) {
+                if (atomic_exchange(&drainer, NULL) == NULL) {
+                    /* The last end took the name: its wake comes. */
+                    ergo_park();
+                }
+                continue;
             }
-            continue;
+            ergo_park();
         }
-        ergo_park();
+        if (left != &live_tasks || ergo_task_alarm_end == NULL) {
+            return;
+        }
+        left = ergo_task_alarm_end();
     }
 }
 
