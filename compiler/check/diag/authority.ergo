@@ -37,15 +37,14 @@ type authCx {
 	pkgDecls  Map[string, bool],
 }
 
-// authEnv is the state the authority pass writes: the type store and the
-// types it learns for local and imported lets.
+// authEnv is the state the authority pass writes beside the type store:
+// the types it learns for local and imported lets.
 type authEnv {
-	s          store.Store,
 	localTypes Map[int, dense.ID[store.TKey]],
 	depLetTys  Map[string, dense.ID[store.TKey]],
 }
 
-func authorityDiags(s store.Store, k expr.Pkg) []Diag {
+func authorityDiags(s mut store.Store, k expr.Pkg) []Diag {
 	let mut depMap = Map[string, int]{}
 	for i, d in k.Deps {
 		depMap[d.Path] = i
@@ -54,7 +53,7 @@ func authorityDiags(s store.Store, k expr.Pkg) []Diag {
 	for p in k.Parsed {
 		fileImps = fileImps.Append(authFileImports(p))
 	}
-	let (localCtxs, depCtxs) = authCollectCtxGrants(s, k)
+	let (localCtxs, depCtxs) = authCollectCtxGrants(*s, k)
 	let mut pkgDecls = Map[string, bool]{}
 	for p in k.Parsed {
 		if p.Failed {
@@ -91,22 +90,21 @@ func authorityDiags(s store.Store, k expr.Pkg) []Diag {
 		pkgDecls:  pkgDecls,
 	}
 	let mut env = authEnv{
-		s:          s,
 		localTypes: Map[int, dense.ID[store.TKey]]{},
 		depLetTys:  Map[string, dense.ID[store.TKey]]{},
 	}
 	let mut out = []Diag{}
 	let mut seen = Map[string, bool]{}
-	authSeedFns(cx, &env)
-	authSeedLets(cx, &env)
+	authSeedFns(cx, s, &env)
+	authSeedLets(cx, s, &env)
 	for f, p in k.Parsed {
 		if p.Failed {
 			continue
 		}
 		authCheckUntypedLets(cx, &env, f, p, &out, &seen)
-		authCheckTypesAndContexts(cx, &env, f, p, &out, &seen)
-		authCheckSealedImplements(cx, &env, f, p, &out, &seen)
-		authWalkFile(cx, &env, f, p, &out, &seen)
+		authCheckTypesAndContexts(cx, s, f, p, &out, &seen)
+		authCheckSealedImplements(cx, s, f, p, &out, &seen)
+		authWalkFile(cx, s, &env, f, p, &out, &seen)
 	}
 	Sorted(out)
 }
@@ -163,11 +161,11 @@ func authIsPredeclared(s store.Store, k expr.Pkg, name string) bool {
 	false
 }
 
-func authIsKnownInScope(cx authCx, env authEnv, f int, id dense.ID[syntax.Node], name string) bool {
-	if authIsPredeclared(env.s, cx.k, name) {
+func authIsKnownInScope(cx authCx, pool store.Store, f int, id dense.ID[syntax.Node], name string) bool {
+	if authIsPredeclared(pool, cx.k, name) {
 		return true
 	}
-	if isSome(cx.pkgDecls.Get(name)) || isSome(store.Lookup(env.s, name)) {
+	if isSome(cx.pkgDecls.Get(name)) || isSome(store.Lookup(pool, name)) {
 		return true
 	}
 	if f >= 0 && f < cx.fileImps.Len() && isSome(cx.fileImps[f].Get(name)) {
@@ -321,54 +319,54 @@ func authSpecialContextKeyKind(p syntax.Parsed, x dense.ID[syntax.Node], imps Ma
 	""
 }
 
-func authCheckTypesAndContexts(cx authCx, env mut authEnv, f int, p syntax.Parsed, out mut []Diag, seen mut Map[string, bool]) {
+func authCheckTypesAndContexts(cx authCx, pool mut store.Store, f int, p syntax.Parsed, out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	for d in syntax.TopDecls(p) {
 		match syntax.ViewOf(tr, d) {
 		case syntax.TypeDecl as td:
-			authWalkTypeOpt(cx, env, f, p, td.TypeParams, out, seen)
-			authWalkTypeOpt(cx, env, f, p, td.Spec, out, seen)
+			authWalkTypeOpt(cx, pool, f, p, td.TypeParams, out, seen)
+			authWalkTypeOpt(cx, pool, f, p, td.Spec, out, seen)
 			for j in 0..syntax.Len(td.Implements) {
-				authWalkTypeNode(cx, env, f, p, syntax.Item(tr, td.Implements, j), out, seen)
+				authWalkTypeNode(cx, pool, f, p, syntax.Item(tr, td.Implements, j), out, seen)
 			}
 		case syntax.FuncDecl as fd:
-			authWalkTypeOpt(cx, env, f, p, fd.Recv, out, seen)
-			authWalkTypeOpt(cx, env, f, p, fd.TypeParams, out, seen)
-			authWalkTypeNode(cx, env, f, p, fd.Type, out, seen)
-			authWalkTypeOpt(cx, env, f, p, fd.Implements, out, seen)
+			authWalkTypeOpt(cx, pool, f, p, fd.Recv, out, seen)
+			authWalkTypeOpt(cx, pool, f, p, fd.TypeParams, out, seen)
+			authWalkTypeNode(cx, pool, f, p, fd.Type, out, seen)
+			authWalkTypeOpt(cx, pool, f, p, fd.Implements, out, seen)
 			match dense.Unpack(fd.Body) {
 			case option.Some{b}:
-				authWalkBodyTypeSites(cx, env, f, p, b, false, out, seen)
+				authWalkBodyTypeSites(cx, pool, f, p, b, false, out, seen)
 			case option.None:
 			}
 		case syntax.TestDecl as td:
-			authWalkTypeOpt(cx, env, f, p, td.Params, out, seen)
+			authWalkTypeOpt(cx, pool, f, p, td.Params, out, seen)
 			match dense.Unpack(td.Body) {
 			case option.Some{b}:
-				authWalkBodyTypeSites(cx, env, f, p, b, true, out, seen)
+				authWalkBodyTypeSites(cx, pool, f, p, b, true, out, seen)
 			case option.None:
 			}
 		case syntax.LawDecl as ld:
-			authWalkTypeOpt(cx, env, f, p, ld.TypeParams, out, seen)
-			authWalkTypeOpt(cx, env, f, p, ld.Params, out, seen)
+			authWalkTypeOpt(cx, pool, f, p, ld.TypeParams, out, seen)
+			authWalkTypeOpt(cx, pool, f, p, ld.Params, out, seen)
 			match dense.Unpack(ld.Body) {
 			case option.Some{b}:
-				authWalkBodyTypeSites(cx, env, f, p, b, false, out, seen)
+				authWalkBodyTypeSites(cx, pool, f, p, b, false, out, seen)
 			case option.None:
 			}
 		case syntax.ContextDecl as cd:
-			authWalkTypeOpt(cx, env, f, p, cd.Fails, out, seen)
-			authWalkTypeOpt(cx, env, f, p, cd.Needs, out, seen)
-			authCheckContextBody(cx, env, f, p, cd.Body, true, out, seen)
+			authWalkTypeOpt(cx, pool, f, p, cd.Fails, out, seen)
+			authWalkTypeOpt(cx, pool, f, p, cd.Needs, out, seen)
+			authCheckContextBody(cx, pool, f, p, cd.Body, true, out, seen)
 		case syntax.VarDecl as vd:
 			if syntax.KindOf(tr, vd.Spec) == syntax.KVarSpec {
 				let vs = syntax.VarSpecOf(tr, vd.Spec)
-				authWalkTypeOpt(cx, env, f, p, vs.Type, out, seen)
+				authWalkTypeOpt(cx, pool, f, p, vs.Type, out, seen)
 				match dense.Unpack(vs.Value) {
 				case option.Some{v}:
-					authWalkBodyTypeSites(cx, env, f, p, v, false, out, seen)
+					authWalkBodyTypeSites(cx, pool, f, p, v, false, out, seen)
 					if authIsContextTypeNode(p, vs.Type) {
-						authCheckContextValConv(cx, env, f, p, v, out, seen)
+						authCheckContextValConv(cx, f, p, v, out, seen)
 					}
 				case option.None:
 				}
@@ -378,149 +376,149 @@ func authCheckTypesAndContexts(cx authCx, env mut authEnv, f int, p syntax.Parse
 	}
 }
 
-func authWalkTypeOpt(cx authCx, env mut authEnv, f int, p syntax.Parsed, o dense.Opt[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+func authWalkTypeOpt(cx authCx, pool mut store.Store, f int, p syntax.Parsed, o dense.Opt[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
 	match dense.Unpack(o) {
 	case option.Some{x}:
-		authWalkTypeNode(cx, env, f, p, x, out, seen)
+		authWalkTypeNode(cx, pool, f, p, x, out, seen)
 	case option.None:
 	}
 }
 
-func authWalkTypeNode(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+func authWalkTypeNode(cx authCx, pool mut store.Store, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	match syntax.ViewOf(tr, x) {
 	case syntax.SelectorExpr as se:
 		if syntax.KindOf(tr, se.X) == syntax.KIdent {
 			let pkg = syntax.NodeText(p, se.X)
-			if !types.IsPredeclaredQualifier(pkg) && !authIsKnownInScope(cx, *env, f, se.X, pkg) {
+			if !types.IsPredeclaredQualifier(pkg) && !authIsKnownInScope(cx, *pool, f, se.X, pkg) {
 				let at = syntax.NodePos(p, se.X)
 				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, se.X)-at, "S104", "unknown package \(pkg)")
 			}
 		}
 	case syntax.ParenExpr as pe:
-		authWalkTypeNode(cx, env, f, p, pe.X, out, seen)
+		authWalkTypeNode(cx, pool, f, p, pe.X, out, seen)
 	case syntax.StarExpr as st:
-		authWalkTypeNode(cx, env, f, p, st.X, out, seen)
+		authWalkTypeNode(cx, pool, f, p, st.X, out, seen)
 	case syntax.ArrayType as at:
-		authWalkTypeNode(cx, env, f, p, at.Elt, out, seen)
+		authWalkTypeNode(cx, pool, f, p, at.Elt, out, seen)
 	case syntax.MapType as mt:
-		authWalkTypeNode(cx, env, f, p, mt.Key, out, seen)
-		authWalkTypeNode(cx, env, f, p, mt.Value, out, seen)
+		authWalkTypeNode(cx, pool, f, p, mt.Key, out, seen)
+		authWalkTypeNode(cx, pool, f, p, mt.Value, out, seen)
 	case syntax.IndexExpr as ie:
-		authWalkTypeNode(cx, env, f, p, ie.X, out, seen)
+		authWalkTypeNode(cx, pool, f, p, ie.X, out, seen)
 		for i in 0..syntax.Len(ie.Indices) {
-			authWalkTypeNode(cx, env, f, p, syntax.Item(tr, ie.Indices, i), out, seen)
+			authWalkTypeNode(cx, pool, f, p, syntax.Item(tr, ie.Indices, i), out, seen)
 		}
 	case syntax.TupleExpr as te:
 		for i in 0..syntax.Len(te.Elts) {
-			authWalkTypeNode(cx, env, f, p, syntax.Item(tr, te.Elts, i), out, seen)
+			authWalkTypeNode(cx, pool, f, p, syntax.Item(tr, te.Elts, i), out, seen)
 		}
 	case syntax.BinaryExpr as be:
-		authWalkTypeNode(cx, env, f, p, be.X, out, seen)
-		authWalkTypeNode(cx, env, f, p, be.Y, out, seen)
+		authWalkTypeNode(cx, pool, f, p, be.X, out, seen)
+		authWalkTypeNode(cx, pool, f, p, be.Y, out, seen)
 	case syntax.FieldList as fl:
 		for i in 0..syntax.Len(fl.List) {
-			authWalkTypeNode(cx, env, f, p, syntax.Item(tr, fl.List, i), out, seen)
+			authWalkTypeNode(cx, pool, f, p, syntax.Item(tr, fl.List, i), out, seen)
 		}
 	case syntax.Field as fd:
-		authWalkTypeOpt(cx, env, f, p, fd.Type, out, seen)
+		authWalkTypeOpt(cx, pool, f, p, fd.Type, out, seen)
 	case syntax.FuncType as ft:
-		authWalkTypeNode(cx, env, f, p, ft.Params, out, seen)
-		authWalkTypeOpt(cx, env, f, p, ft.Results, out, seen)
-		authWalkTypeOpt(cx, env, f, p, ft.Needs, out, seen)
+		authWalkTypeNode(cx, pool, f, p, ft.Params, out, seen)
+		authWalkTypeOpt(cx, pool, f, p, ft.Results, out, seen)
+		authWalkTypeOpt(cx, pool, f, p, ft.Needs, out, seen)
 	case syntax.StructType as st:
-		authWalkTypeNode(cx, env, f, p, st.Fields, out, seen)
+		authWalkTypeNode(cx, pool, f, p, st.Fields, out, seen)
 	case syntax.InterfaceType as it:
 		for i in 0..syntax.Len(it.Members) {
 			let m = syntax.Item(tr, it.Members, i)
 			match syntax.ViewOf(tr, m) {
 			case syntax.Field as fd:
-				authWalkTypeOpt(cx, env, f, p, fd.Type, out, seen)
+				authWalkTypeOpt(cx, pool, f, p, fd.Type, out, seen)
 			case syntax.VariantSpec as vs:
-				authWalkTypeNode(cx, env, f, p, vs.Fields, out, seen)
+				authWalkTypeNode(cx, pool, f, p, vs.Fields, out, seen)
 			case syntax.LawDecl | syntax.TestDecl:
 			case _:
-				authWalkTypeNode(cx, env, f, p, m, out, seen)
+				authWalkTypeNode(cx, pool, f, p, m, out, seen)
 			}
 		}
 	case syntax.MachineType as mt:
-		authWalkTypeNode(cx, env, f, p, mt.State, out, seen)
-		authWalkTypeNode(cx, env, f, p, mt.Signal, out, seen)
+		authWalkTypeNode(cx, pool, f, p, mt.State, out, seen)
+		authWalkTypeNode(cx, pool, f, p, mt.Signal, out, seen)
 		for i in 0..syntax.Len(mt.Members) {
 			let m = syntax.Item(tr, mt.Members, i)
 			match syntax.ViewOf(tr, m) {
 			case syntax.Field as fd:
-				authWalkTypeOpt(cx, env, f, p, fd.Type, out, seen)
+				authWalkTypeOpt(cx, pool, f, p, fd.Type, out, seen)
 			case syntax.VariantSpec as vs:
-				authWalkTypeNode(cx, env, f, p, vs.Fields, out, seen)
+				authWalkTypeNode(cx, pool, f, p, vs.Fields, out, seen)
 			case _:
 			}
 		}
 	case syntax.ErrorRow as er:
 		for i in 0..syntax.Len(er.Types) {
-			authWalkTypeNode(cx, env, f, p, syntax.Item(tr, er.Types, i), out, seen)
+			authWalkTypeNode(cx, pool, f, p, syntax.Item(tr, er.Types, i), out, seen)
 		}
 	case syntax.NeedsClause as nc:
 		for i in 0..syntax.Len(nc.Names) {
-			authWalkTypeNode(cx, env, f, p, syntax.Item(tr, nc.Names, i), out, seen)
+			authWalkTypeNode(cx, pool, f, p, syntax.Item(tr, nc.Names, i), out, seen)
 		}
 	case _:
 	}
 }
 
-func authWalkBodyTypeSites(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], inTest bool, out mut []Diag, seen mut Map[string, bool]) {
+func authWalkBodyTypeSites(cx authCx, pool mut store.Store, f int, p syntax.Parsed, x dense.ID[syntax.Node], inTest bool, out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	match syntax.ViewOf(tr, x) {
 	case syntax.VarSpec as vs:
-		authWalkTypeOpt(cx, env, f, p, vs.Type, out, seen)
+		authWalkTypeOpt(cx, pool, f, p, vs.Type, out, seen)
 		match dense.Unpack(vs.Pattern) {
 		case option.Some{pat}:
-			authWalkPatternTypeSites(cx, env, f, p, pat, out, seen)
+			authWalkPatternTypeSites(cx, pool, f, p, pat, out, seen)
 		case option.None:
 		}
 		match dense.Unpack(vs.Value) {
 		case option.Some{val}:
-			authWalkBodyTypeSites(cx, env, f, p, val, inTest, out, seen)
+			authWalkBodyTypeSites(cx, pool, f, p, val, inTest, out, seen)
 			if authIsContextTypeNode(p, vs.Type) {
-				authCheckContextValConv(cx, env, f, p, val, out, seen)
+				authCheckContextValConv(cx, f, p, val, out, seen)
 			}
 		case option.None:
 		}
 		return
 	case syntax.CompositeLit as cl:
-		authWalkTypeOpt(cx, env, f, p, cl.Type, out, seen)
+		authWalkTypeOpt(cx, pool, f, p, cl.Type, out, seen)
 		match dense.Unpack(cl.Base) {
 		case option.Some{b}:
-			authWalkBodyTypeSites(cx, env, f, p, b, inTest, out, seen)
+			authWalkBodyTypeSites(cx, pool, f, p, b, inTest, out, seen)
 		case option.None:
 		}
 		for i in 0..syntax.Len(cl.Elts) {
-			authWalkBodyTypeSites(cx, env, f, p, syntax.Item(tr, cl.Elts, i), inTest, out, seen)
+			authWalkBodyTypeSites(cx, pool, f, p, syntax.Item(tr, cl.Elts, i), inTest, out, seen)
 		}
 		return
 	case syntax.FuncLit as fl:
-		authWalkTypeNode(cx, env, f, p, fl.Type, out, seen)
-		authWalkBodyTypeSites(cx, env, f, p, fl.Body, inTest, out, seen)
+		authWalkTypeNode(cx, pool, f, p, fl.Type, out, seen)
+		authWalkBodyTypeSites(cx, pool, f, p, fl.Body, inTest, out, seen)
 		return
 	case syntax.ContextLit as cl:
-		authWalkTypeOpt(cx, env, f, p, cl.Fails, out, seen)
-		authWalkTypeOpt(cx, env, f, p, cl.Needs, out, seen)
-		authCheckContextBody(cx, env, f, p, cl.Body, false, out, seen)
+		authWalkTypeOpt(cx, pool, f, p, cl.Fails, out, seen)
+		authWalkTypeOpt(cx, pool, f, p, cl.Needs, out, seen)
+		authCheckContextBody(cx, pool, f, p, cl.Body, false, out, seen)
 		return
 	case syntax.CatchArm as ca:
 		for i in 0..syntax.Len(ca.Types) {
-			authWalkTypeNode(cx, env, f, p, syntax.Item(tr, ca.Types, i), out, seen)
+			authWalkTypeNode(cx, pool, f, p, syntax.Item(tr, ca.Types, i), out, seen)
 		}
 		for i in 0..syntax.Len(ca.Body) {
-			authWalkBodyTypeSites(cx, env, f, p, syntax.Item(tr, ca.Body, i), inTest, out, seen)
+			authWalkBodyTypeSites(cx, pool, f, p, syntax.Item(tr, ca.Body, i), inTest, out, seen)
 		}
 		return
 	case syntax.CaseClause as cc:
 		for i in 0..syntax.Len(cc.List) {
-			authWalkPatternTypeSites(cx, env, f, p, syntax.Item(tr, cc.List, i), out, seen)
+			authWalkPatternTypeSites(cx, pool, f, p, syntax.Item(tr, cc.List, i), out, seen)
 		}
 		for i in 0..syntax.Len(cc.Body) {
-			authWalkBodyTypeSites(cx, env, f, p, syntax.Item(tr, cc.Body, i), inTest, out, seen)
+			authWalkBodyTypeSites(cx, pool, f, p, syntax.Item(tr, cc.Body, i), inTest, out, seen)
 		}
 		return
 	case syntax.CallExpr as ce:
@@ -539,54 +537,54 @@ func authWalkBodyTypeSites(cx authCx, env mut authEnv, f int, p syntax.Parsed, x
 		}
 		if syntax.KindOf(tr, ce.Fun) == syntax.KIndexExpr {
 			let ie = syntax.IndexExprOf(tr, ce.Fun)
-			authWalkBodyTypeSites(cx, env, f, p, ie.X, inTest, out, seen)
+			authWalkBodyTypeSites(cx, pool, f, p, ie.X, inTest, out, seen)
 			for i in 0..syntax.Len(ie.Indices) {
-				authWalkTypeNode(cx, env, f, p, syntax.Item(tr, ie.Indices, i), out, seen)
+				authWalkTypeNode(cx, pool, f, p, syntax.Item(tr, ie.Indices, i), out, seen)
 			}
 		} else {
-			authWalkBodyTypeSites(cx, env, f, p, ce.Fun, inTest, out, seen)
+			authWalkBodyTypeSites(cx, pool, f, p, ce.Fun, inTest, out, seen)
 		}
 		for i in 0..syntax.Len(ce.Args) {
-			authWalkBodyTypeSites(cx, env, f, p, syntax.Item(tr, ce.Args, i), inTest, out, seen)
+			authWalkBodyTypeSites(cx, pool, f, p, syntax.Item(tr, ce.Args, i), inTest, out, seen)
 		}
 		match dense.Unpack(ce.Trailing) {
 		case option.Some{b}:
-			authWalkBodyTypeSites(cx, env, f, p, b, inTest, out, seen)
+			authWalkBodyTypeSites(cx, pool, f, p, b, inTest, out, seen)
 		case option.None:
 		}
 		return
 	case _:
 	}
 	for ci in syntax.Children(tr, x, []uint32{}) {
-		authWalkBodyTypeSites(cx, env, f, p, syntax.NodeAt(tr, int(ci)), inTest, out, seen)
+		authWalkBodyTypeSites(cx, pool, f, p, syntax.NodeAt(tr, int(ci)), inTest, out, seen)
 	}
 }
 
-func authWalkPatternTypeSites(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+func authWalkPatternTypeSites(cx authCx, pool mut store.Store, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	match syntax.ViewOf(tr, x) {
 	case syntax.CompositeLit as cl:
-		authWalkTypeOpt(cx, env, f, p, cl.Type, out, seen)
+		authWalkTypeOpt(cx, pool, f, p, cl.Type, out, seen)
 		for i in 0..syntax.Len(cl.Elts) {
 			let e = syntax.Item(tr, cl.Elts, i)
 			if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
-				authWalkPatternTypeSites(cx, env, f, p, syntax.KeyValueExprOf(tr, e).Value, out, seen)
+				authWalkPatternTypeSites(cx, pool, f, p, syntax.KeyValueExprOf(tr, e).Value, out, seen)
 			} else {
-				authWalkPatternTypeSites(cx, env, f, p, e, out, seen)
+				authWalkPatternTypeSites(cx, pool, f, p, e, out, seen)
 			}
 		}
 	case syntax.TupleExpr as te:
 		for i in 0..syntax.Len(te.Elts) {
-			authWalkPatternTypeSites(cx, env, f, p, syntax.Item(tr, te.Elts, i), out, seen)
+			authWalkPatternTypeSites(cx, pool, f, p, syntax.Item(tr, te.Elts, i), out, seen)
 		}
 	case syntax.AsPattern as ap:
-		authWalkPatternTypeSites(cx, env, f, p, ap.X, out, seen)
+		authWalkPatternTypeSites(cx, pool, f, p, ap.X, out, seen)
 	case syntax.OrPattern as op:
 		for i in 0..syntax.Len(op.Alts) {
-			authWalkPatternTypeSites(cx, env, f, p, syntax.Item(tr, op.Alts, i), out, seen)
+			authWalkPatternTypeSites(cx, pool, f, p, syntax.Item(tr, op.Alts, i), out, seen)
 		}
 	case syntax.ParenExpr as pe:
-		authWalkPatternTypeSites(cx, env, f, p, pe.X, out, seen)
+		authWalkPatternTypeSites(cx, pool, f, p, pe.X, out, seen)
 	case _:
 	}
 }
@@ -645,7 +643,7 @@ func authLookupCtxGrant(cx authCx, f int, p syntax.Parsed, arg dense.ID[syntax.N
 	("", empty)
 }
 
-func authCheckContextValConv(cx authCx, env mut authEnv, f int, p syntax.Parsed, val dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+func authCheckContextValConv(cx authCx, f int, p syntax.Parsed, val dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
 	let (cname, g) = authLookupCtxGrant(cx, f, p, val)
 	if g.grant != "" {
 		let y = syntax.Unparen(p, val)
@@ -654,7 +652,7 @@ func authCheckContextValConv(cx authCx, env mut authEnv, f int, p syntax.Parsed,
 	}
 }
 
-func authCheckContextBody(cx authCx, env mut authEnv, f int, p syntax.Parsed, body dense.ID[syntax.Node], isDecl bool, out mut []Diag, seen mut Map[string, bool]) {
+func authCheckContextBody(cx authCx, pool mut store.Store, f int, p syntax.Parsed, body dense.ID[syntax.Node], isDecl bool, out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	let cb = match syntax.ViewOf(tr, body) {
 	case syntax.ContextBody as v:
@@ -677,7 +675,7 @@ func authCheckContextBody(cx authCx, env mut authEnv, f int, p syntax.Parsed, bo
 			}
 			let mut special = ""
 			for key in keys {
-				authWalkTypeNode(cx, env, f, p, key, out, seen)
+				authWalkTypeNode(cx, pool, f, p, key, out, seen)
 				if special == "" {
 					special = authSpecialContextKeyKind(p, key, imps)
 				}
@@ -689,15 +687,15 @@ func authCheckContextBody(cx authCx, env mut authEnv, f int, p syntax.Parsed, bo
 				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, val)-at, "S106", "no context binds \(special): its one provider is the program entry, for a main that lists it (rows.md, Capability rows 4)")
 			}
 			if isDecl {
-				authCheckUnknownNamesInValue(cx, env, f, p, val, out, seen)
+				authCheckUnknownNamesInValue(cx, pool, f, p, val, out, seen)
 			}
-			authWalkBodyTypeSites(cx, env, f, p, val, false, out, seen)
+			authWalkBodyTypeSites(cx, pool, f, p, val, false, out, seen)
 		case option.None:
 			let k = ce.Key
 			let ky = syntax.Unparen(p, k)
 			if syntax.KindOf(tr, ky) == syntax.KIdent {
 				let cname = syntax.NodeText(p, ky)
-				if !authIsKnownInScope(cx, *env, f, ky, cname) {
+				if !authIsKnownInScope(cx, *pool, f, ky, cname) {
 					let at = syntax.NodePos(p, ky)
 					authAddDiag(out, seen, f, at, syntax.NodeEnd(p, ky)-at, "S104", "unknown context \(cname)")
 				} else {
@@ -729,23 +727,23 @@ func authCheckContextBody(cx authCx, env mut authEnv, f int, p syntax.Parsed, bo
 	}
 }
 
-func authCheckUnknownNamesInValue(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+func authCheckUnknownNamesInValue(cx authCx, pool mut store.Store, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	match syntax.ViewOf(tr, x) {
 	case syntax.Name:
 		let nm = syntax.NodeText(p, x)
-		if nm != "" && nm != "_" && !authIsKnownInScope(cx, *env, f, x, nm) {
+		if nm != "" && nm != "_" && !authIsKnownInScope(cx, *pool, f, x, nm) {
 			let at = syntax.NodePos(p, x)
 			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, x)-at, "S104", "unknown name \(nm)")
 		}
 		return
 	case syntax.SelectorExpr as se:
-		authCheckUnknownNamesInValue(cx, env, f, p, se.X, out, seen)
+		authCheckUnknownNamesInValue(cx, pool, f, p, se.X, out, seen)
 		return
 	case syntax.CompositeLit as cl:
 		match dense.Unpack(cl.Base) {
 		case option.Some{b}:
-			authCheckUnknownNamesInValue(cx, env, f, p, b, out, seen)
+			authCheckUnknownNamesInValue(cx, pool, f, p, b, out, seen)
 		case option.None:
 		}
 		for i in 0..syntax.Len(cl.Elts) {
@@ -753,51 +751,51 @@ func authCheckUnknownNamesInValue(cx authCx, env mut authEnv, f int, p syntax.Pa
 			if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
 				let kv = syntax.KeyValueExprOf(tr, e)
 				if syntax.KindOf(tr, kv.Key) != syntax.KIdent {
-					authCheckUnknownNamesInValue(cx, env, f, p, kv.Key, out, seen)
+					authCheckUnknownNamesInValue(cx, pool, f, p, kv.Key, out, seen)
 				}
-				authCheckUnknownNamesInValue(cx, env, f, p, kv.Value, out, seen)
+				authCheckUnknownNamesInValue(cx, pool, f, p, kv.Value, out, seen)
 			} else {
-				authCheckUnknownNamesInValue(cx, env, f, p, e, out, seen)
+				authCheckUnknownNamesInValue(cx, pool, f, p, e, out, seen)
 			}
 		}
 		return
 	case syntax.CallExpr as ce:
 		if syntax.KindOf(tr, ce.Fun) == syntax.KIndexExpr {
 			let ie = syntax.IndexExprOf(tr, ce.Fun)
-			authCheckUnknownNamesInValue(cx, env, f, p, ie.X, out, seen)
+			authCheckUnknownNamesInValue(cx, pool, f, p, ie.X, out, seen)
 		} else {
-			authCheckUnknownNamesInValue(cx, env, f, p, ce.Fun, out, seen)
+			authCheckUnknownNamesInValue(cx, pool, f, p, ce.Fun, out, seen)
 		}
 		for i in 0..syntax.Len(ce.Args) {
-			authCheckUnknownNamesInValue(cx, env, f, p, syntax.Item(tr, ce.Args, i), out, seen)
+			authCheckUnknownNamesInValue(cx, pool, f, p, syntax.Item(tr, ce.Args, i), out, seen)
 		}
 		return
 	case syntax.FuncLit as fl:
-		authCheckUnknownOutsideOnly(cx, env, f, p, fl.Body, out, seen)
+		authCheckUnknownOutsideOnly(cx, pool, f, p, fl.Body, out, seen)
 		return
 	case _:
 	}
 	for ci in syntax.Children(tr, x, []uint32{}) {
-		authCheckUnknownNamesInValue(cx, env, f, p, syntax.NodeAt(tr, int(ci)), out, seen)
+		authCheckUnknownNamesInValue(cx, pool, f, p, syntax.NodeAt(tr, int(ci)), out, seen)
 	}
 }
 
-func authCheckUnknownOutsideOnly(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+func authCheckUnknownOutsideOnly(cx authCx, pool mut store.Store, f int, p syntax.Parsed, x dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	if syntax.KindOf(tr, x) == syntax.KIdent {
 		let nm = syntax.NodeText(p, x)
-		if nm != "" && nm != "_" && !authIsKnownInScope(cx, *env, f, x, nm) {
+		if nm != "" && nm != "_" && !authIsKnownInScope(cx, *pool, f, x, nm) {
 			let at = syntax.NodePos(p, x)
 			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, x)-at, "S104", "unknown name \(nm)")
 		}
 		return
 	}
 	if syntax.KindOf(tr, x) == syntax.KSelectorExpr {
-		authCheckUnknownOutsideOnly(cx, env, f, p, syntax.SelectorExprOf(tr, x).X, out, seen)
+		authCheckUnknownOutsideOnly(cx, pool, f, p, syntax.SelectorExprOf(tr, x).X, out, seen)
 		return
 	}
 	for ci in syntax.Children(tr, x, []uint32{}) {
-		authCheckUnknownOutsideOnly(cx, env, f, p, syntax.NodeAt(tr, int(ci)), out, seen)
+		authCheckUnknownOutsideOnly(cx, pool, f, p, syntax.NodeAt(tr, int(ci)), out, seen)
 	}
 }
 
@@ -805,7 +803,7 @@ func authCheckUnknownOutsideOnly(cx authCx, env mut authEnv, f int, p syntax.Par
 // operation type of another package. It reads the type the clause resolved
 // to, not how it is written: a prelude type has no package before it, and
 // core.Keeping is the prelude's Keeping.
-func authCheckSealedImplements(cx authCx, env mut authEnv, f int, p syntax.Parsed, out mut []Diag, seen mut Map[string, bool]) {
+func authCheckSealedImplements(cx authCx, pool mut store.Store, f int, p syntax.Parsed, out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	for d in syntax.TopDecls(p) {
 		if syntax.KindOf(tr, d) != syntax.KTypeDecl {
@@ -815,9 +813,9 @@ func authCheckSealedImplements(cx authCx, env mut authEnv, f int, p syntax.Parse
 		let tname = syntax.NodeText(p, td.Name)
 		for j in 0..syntax.Len(td.Implements) {
 			let imp = syntax.Item(tr, td.Implements, j)
-			let op = authClaimed(cx, env.s, f, imp)
-			let (first, owner) = authHiddenOp(cx, env.s, op)
-			let hidden = if owner == store.PathOf(env.s) { "" } else { first }
+			let op = authClaimed(cx, *pool, f, imp)
+			let (first, owner) = authHiddenOp(cx, *pool, op)
+			let hidden = if owner == store.PathOf(*pool) { "" } else { first }
 			if hidden != "" {
 				let mut hasIssue = false
 				for issue in cx.k.FunctionClaimIssues {
@@ -995,12 +993,12 @@ func authOpNamesOfDep(dep expr.Dep, opTypeName string) (bool, []string) {
 // Pass 2: Cross-package field/operation visibility and host authority
 // ============================================================
 
-func authSeedFns(cx authCx, env mut authEnv) {
+func authSeedFns(cx authCx, pool mut store.Store, env mut authEnv) {
 	for fn in cx.k.Fns {
 		if !expr.IsOwn(fn) {
 			continue
 		}
-		let ops = store.OperandsOf(env.s, fn.Sig)
+		let ops = store.OperandsOf(*pool, fn.Sig)
 		for i, no in fn.Names {
 			if i >= ops.Len()-3 {
 				break
@@ -1015,10 +1013,10 @@ func authSeedFns(cx authCx, env mut authEnv) {
 	}
 }
 
-func authSeedLets(cx authCx, env mut authEnv) {
+func authSeedLets(cx authCx, pool mut store.Store, env mut authEnv) {
 	for d in cx.k.Deps {
 		for lt in d.K.Lets {
-			let ported = authPortType(&env.s, cx.k, d, lt.T)
+			let ported = authPortType(pool, cx.k, d, lt.T)
 			match ported {
 			case option.Some{pt}:
 				env.depLetTys["\(d.Path)\u0000\(lt.Name)"] = pt
@@ -1046,8 +1044,8 @@ func authSeedLets(cx authCx, env mut authEnv) {
 			let tyOpt = if has(vs.Type) {
 				match dense.Unpack(vs.Type) {
 				case option.Some{tn}:
-					let r = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, []string{}), tn)
-					if authValidType(env.s, r) { option.Some{r} } else { option.None }
+					let r = types.Resolve(pool, authTypesEnv(*pool, cx.k, p, []string{}), tn)
+					if authValidType(*pool, r) { option.Some{r} } else { option.None }
 				case option.None:
 					option.None
 				}
@@ -1075,26 +1073,26 @@ func authValidType(s store.Store, t dense.ID[store.TKey]) bool {
 	!(k == store.KBasic && store.ArgOf(s, t) == 0)
 }
 
-func authWalkFile(cx authCx, env mut authEnv, f int, p syntax.Parsed, out mut []Diag, seen mut Map[string, bool]) {
+func authWalkFile(cx authCx, pool mut store.Store, env mut authEnv, f int, p syntax.Parsed, out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	for d in syntax.TopDecls(p) {
 		match syntax.ViewOf(tr, d) {
 		case syntax.FuncDecl as fd:
 			match dense.Unpack(fd.Body) {
 			case option.Some{b}:
-				authWalkStmt(cx, env, f, p, b, []string{}, out, seen)
+				authWalkStmt(cx, pool, env, f, p, b, []string{}, out, seen)
 			case option.None:
 			}
 		case syntax.TestDecl as td:
 			match dense.Unpack(td.Body) {
 			case option.Some{b}:
-				authWalkStmt(cx, env, f, p, b, []string{}, out, seen)
+				authWalkStmt(cx, pool, env, f, p, b, []string{}, out, seen)
 			case option.None:
 			}
 		case syntax.LawDecl as ld:
 			match dense.Unpack(ld.Body) {
 			case option.Some{b}:
-				authWalkStmt(cx, env, f, p, b, []string{}, out, seen)
+				authWalkStmt(cx, pool, env, f, p, b, []string{}, out, seen)
 			case option.None:
 			}
 		case syntax.VarDecl as vd:
@@ -1102,7 +1100,7 @@ func authWalkFile(cx authCx, env mut authEnv, f int, p syntax.Parsed, out mut []
 				let vs = syntax.VarSpecOf(tr, vd.Spec)
 				match dense.Unpack(vs.Value) {
 				case option.Some{v}:
-					let vt = authWalkExpr(cx, env, f, p, v, []string{}, out, seen)
+					let vt = authWalkExpr(cx, pool, env, f, p, v, []string{}, out, seen)
 					if !has(vs.Type) && syntax.Len(vs.Names) == 1 {
 						match vt {
 						case option.Some{ty}:
@@ -1115,13 +1113,13 @@ func authWalkFile(cx authCx, env mut authEnv, f int, p syntax.Parsed, out mut []
 				}
 			}
 		case syntax.ContextDecl as cd:
-			authWalkContextBodyValues(cx, env, f, p, cd.Body, out, seen)
+			authWalkContextBodyValues(cx, pool, env, f, p, cd.Body, out, seen)
 		case _:
 		}
 	}
 }
 
-func authWalkContextBodyValues(cx authCx, env mut authEnv, f int, p syntax.Parsed, body dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
+func authWalkContextBodyValues(cx authCx, pool mut store.Store, env mut authEnv, f int, p syntax.Parsed, body dense.ID[syntax.Node], out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	match syntax.ViewOf(tr, body) {
 	case syntax.ContextBody as cb:
@@ -1133,7 +1131,7 @@ func authWalkContextBodyValues(cx authCx, env mut authEnv, f int, p syntax.Parse
 			let ce = syntax.ContextEntryOf(tr, e)
 			match dense.Unpack(ce.Value) {
 			case option.Some{val}:
-				let _ = authWalkExpr(cx, env, f, p, val, []string{}, out, seen)
+				let _ = authWalkExpr(cx, pool, env, f, p, val, []string{}, out, seen)
 			case option.None:
 			}
 		}
@@ -1141,23 +1139,23 @@ func authWalkContextBodyValues(cx authCx, env mut authEnv, f int, p syntax.Parse
 	}
 }
 
-func authWalkStmt(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], tparams []string, out mut []Diag, seen mut Map[string, bool]) {
+func authWalkStmt(cx authCx, pool mut store.Store, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], tparams []string, out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	match syntax.ViewOf(tr, x) {
 	case syntax.BlockStmt as bs:
 		for i in 0..syntax.Len(bs.List) {
-			authWalkStmt(cx, env, f, p, syntax.Item(tr, bs.List, i), tparams, out, seen)
+			authWalkStmt(cx, pool, env, f, p, syntax.Item(tr, bs.List, i), tparams, out, seen)
 		}
 	case syntax.DeclStmt as ds:
-		authWalkStmt(cx, env, f, p, ds.Decl, tparams, out, seen)
+		authWalkStmt(cx, pool, env, f, p, ds.Decl, tparams, out, seen)
 	case syntax.VarDecl as vd:
-		authWalkStmt(cx, env, f, p, vd.Spec, tparams, out, seen)
+		authWalkStmt(cx, pool, env, f, p, vd.Spec, tparams, out, seen)
 	case syntax.VarSpec as vs:
 		let mut ann option.Option[dense.ID[store.TKey]] = option.None
 		match dense.Unpack(vs.Type) {
 		case option.Some{tn}:
-			let r = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, tparams), tn)
-			if authValidType(env.s, r) {
+			let r = types.Resolve(pool, authTypesEnv(*pool, cx.k, p, tparams), tn)
+			if authValidType(*pool, r) {
 				ann = option.Some{r}
 			}
 		case option.None:
@@ -1165,13 +1163,13 @@ func authWalkStmt(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID
 		let mut rhsT option.Option[dense.ID[store.TKey]] = option.None
 		match dense.Unpack(vs.Value) {
 		case option.Some{val}:
-			rhsT = authWalkExpr(cx, env, f, p, val, tparams, out, seen)
+			rhsT = authWalkExpr(cx, pool, env, f, p, val, tparams, out, seen)
 		case option.None:
 		}
 		let effT = if isSome(ann) { ann } else { rhsT }
 		match dense.Unpack(vs.Pattern) {
 		case option.Some{pat}:
-			authCheckPattern(cx, env, f, p, pat, effT, tparams, out, seen)
+			authCheckPattern(cx, pool, env, f, p, pat, effT, tparams, out, seen)
 		case option.None:
 			if syntax.Len(vs.Names) == 1 {
 				match effT {
@@ -1183,26 +1181,26 @@ func authWalkStmt(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID
 			}
 		}
 	case syntax.ExprStmt as es:
-		let _ = authWalkExpr(cx, env, f, p, es.X, tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, es.X, tparams, out, seen)
 	case syntax.AssignStmt as asg:
-		let _ = authWalkExpr(cx, env, f, p, asg.Lhs, tparams, out, seen)
-		let _ = authWalkExpr(cx, env, f, p, asg.Rhs, tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, asg.Lhs, tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, asg.Rhs, tparams, out, seen)
 	case syntax.ReturnStmt as rs:
 		match dense.Unpack(rs.Result) {
 		case option.Some{r}:
-			let _ = authWalkExpr(cx, env, f, p, r, tparams, out, seen)
+			let _ = authWalkExpr(cx, pool, env, f, p, r, tparams, out, seen)
 		case option.None:
 		}
 	case syntax.IfStmt as ifs:
-		let _ = authWalkExpr(cx, env, f, p, ifs.Cond, tparams, out, seen)
-		authWalkStmt(cx, env, f, p, ifs.Body, tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, ifs.Cond, tparams, out, seen)
+		authWalkStmt(cx, pool, env, f, p, ifs.Body, tparams, out, seen)
 		match dense.Unpack(ifs.Else) {
 		case option.Some{el}:
-			authWalkStmt(cx, env, f, p, el, tparams, out, seen)
+			authWalkStmt(cx, pool, env, f, p, el, tparams, out, seen)
 		case option.None:
 		}
 	case syntax.SwitchStmt as sw:
-		let subjT = authWalkExpr(cx, env, f, p, sw.Tag, tparams, out, seen)
+		let subjT = authWalkExpr(cx, pool, env, f, p, sw.Tag, tparams, out, seen)
 		for i in 0..syntax.Len(sw.Clauses) {
 			let c = syntax.Item(tr, sw.Clauses, i)
 			if syntax.KindOf(tr, c) != syntax.KCaseClause {
@@ -1210,53 +1208,53 @@ func authWalkStmt(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID
 			}
 			let cc = syntax.CaseClauseOf(tr, c)
 			for j in 0..syntax.Len(cc.List) {
-				authCheckPattern(cx, env, f, p, syntax.Item(tr, cc.List, j), subjT, tparams, out, seen)
+				authCheckPattern(cx, pool, env, f, p, syntax.Item(tr, cc.List, j), subjT, tparams, out, seen)
 			}
 			for j in 0..syntax.Len(cc.Body) {
-				authWalkStmt(cx, env, f, p, syntax.Item(tr, cc.Body, j), tparams, out, seen)
+				authWalkStmt(cx, pool, env, f, p, syntax.Item(tr, cc.Body, j), tparams, out, seen)
 			}
 		}
 	case syntax.TypeSwitchStmt as ts:
-		let subjT = authWalkExpr(cx, env, f, p, ts.Subject, tparams, out, seen)
+		let subjT = authWalkExpr(cx, pool, env, f, p, ts.Subject, tparams, out, seen)
 		for i in 0..syntax.Len(ts.Clauses) {
 			let c = syntax.Item(tr, ts.Clauses, i)
 			if syntax.KindOf(tr, c) == syntax.KCaseClause {
 				let cc = syntax.CaseClauseOf(tr, c)
 				for j in 0..syntax.Len(cc.List) {
-					authCheckPattern(cx, env, f, p, syntax.Item(tr, cc.List, j), subjT, tparams, out, seen)
+					authCheckPattern(cx, pool, env, f, p, syntax.Item(tr, cc.List, j), subjT, tparams, out, seen)
 				}
 				for j in 0..syntax.Len(cc.Body) {
-					authWalkStmt(cx, env, f, p, syntax.Item(tr, cc.Body, j), tparams, out, seen)
+					authWalkStmt(cx, pool, env, f, p, syntax.Item(tr, cc.Body, j), tparams, out, seen)
 				}
 			}
 		}
 	case syntax.ForStmt as fs:
 		match dense.Unpack(fs.Cond) {
 		case option.Some{c}:
-			let _ = authWalkExpr(cx, env, f, p, c, tparams, out, seen)
+			let _ = authWalkExpr(cx, pool, env, f, p, c, tparams, out, seen)
 		case option.None:
 		}
-		authWalkStmt(cx, env, f, p, fs.Body, tparams, out, seen)
+		authWalkStmt(cx, pool, env, f, p, fs.Body, tparams, out, seen)
 	case syntax.RangeStmt as rs:
-		let _ = authWalkExpr(cx, env, f, p, rs.X, tparams, out, seen)
-		authWalkStmt(cx, env, f, p, rs.Body, tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, rs.X, tparams, out, seen)
+		authWalkStmt(cx, pool, env, f, p, rs.Body, tparams, out, seen)
 	case syntax.AssertStmt as ast:
-		let _ = authWalkExpr(cx, env, f, p, ast.X, tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, ast.X, tparams, out, seen)
 	case syntax.DieStmt as ds:
-		let _ = authWalkExpr(cx, env, f, p, ds.X, tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, ds.X, tparams, out, seen)
 	case syntax.AlwaysStmt as asw:
-		let _ = authWalkExpr(cx, env, f, p, asw.X, tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, asw.X, tparams, out, seen)
 	case syntax.SometimesStmt as ss:
-		let _ = authWalkExpr(cx, env, f, p, ss.X, tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, ss.X, tparams, out, seen)
 	case _:
 	}
 }
 
-func authWalkExpr(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], tparams []string, out mut []Diag, seen mut Map[string, bool]) option.Option[dense.ID[store.TKey]] {
+func authWalkExpr(cx authCx, pool mut store.Store, env mut authEnv, f int, p syntax.Parsed, x dense.ID[syntax.Node], tparams []string, out mut []Diag, seen mut Map[string, bool]) option.Option[dense.ID[store.TKey]] {
 	let tr = p.Tree
 	match syntax.ViewOf(tr, x) {
 	case syntax.ParenExpr as pe:
-		return authWalkExpr(cx, env, f, p, pe.X, tparams, out, seen)
+		return authWalkExpr(cx, pool, env, f, p, pe.X, tparams, out, seen)
 	case syntax.Name:
 		let nm = syntax.NodeText(p, x)
 		let pn = bind.PNodeOf(cx.k.Ps, f, x)
@@ -1298,29 +1296,29 @@ func authWalkExpr(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID
 			case option.None:
 			}
 		}
-		let xtOpt = authWalkExpr(cx, env, f, p, se.X, tparams, out, seen)
+		let xtOpt = authWalkExpr(cx, pool, env, f, p, se.X, tparams, out, seen)
 		match xtOpt {
 		case option.Some{xt}:
 			let fieldName = syntax.NodeText(p, se.Sel)
-			return authCheckFieldAccess(cx, env, f, p, se.Sel, xt, fieldName, out, seen)
+			return authCheckFieldAccess(cx, pool, f, p, se.Sel, xt, fieldName, out, seen)
 		case option.None:
 			return option.None
 		}
 	case syntax.CallExpr as ce:
-		return authWalkCall(cx, env, f, p, x, ce, tparams, out, seen)
+		return authWalkCall(cx, pool, env, f, p, x, ce, tparams, out, seen)
 	case syntax.CompositeLit as cl:
 		let mut litTy option.Option[dense.ID[store.TKey]] = option.None
 		match dense.Unpack(cl.Type) {
 		case option.Some{tn}:
-			let r = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, tparams), tn)
-			if authValidType(env.s, r) {
+			let r = types.Resolve(pool, authTypesEnv(*pool, cx.k, p, tparams), tn)
+			if authValidType(*pool, r) {
 				litTy = option.Some{r}
 			}
 		case option.None:
 		}
 		match dense.Unpack(cl.Base) {
 		case option.Some{b}:
-			let bt = authWalkExpr(cx, env, f, p, b, tparams, out, seen)
+			let bt = authWalkExpr(cx, pool, env, f, p, b, tparams, out, seen)
 			if !isSome(litTy) {
 				litTy = bt
 			}
@@ -1334,82 +1332,82 @@ func authWalkExpr(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID
 				case option.Some{rt}:
 					if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
 						let fname = syntax.NodeText(p, kv.Key)
-						let _ = authCheckFieldAccess(cx, env, f, p, kv.Key, rt, fname, out, seen)
+						let _ = authCheckFieldAccess(cx, pool, f, p, kv.Key, rt, fname, out, seen)
 					}
 				case option.None:
 				}
-				let _ = authWalkExpr(cx, env, f, p, kv.Value, tparams, out, seen)
+				let _ = authWalkExpr(cx, pool, env, f, p, kv.Value, tparams, out, seen)
 			} else {
-				let _ = authWalkExpr(cx, env, f, p, e, tparams, out, seen)
+				let _ = authWalkExpr(cx, pool, env, f, p, e, tparams, out, seen)
 			}
 		}
 		return litTy
 	case syntax.FuncLit as fl:
-		authWalkStmt(cx, env, f, p, fl.Body, tparams, out, seen)
+		authWalkStmt(cx, pool, env, f, p, fl.Body, tparams, out, seen)
 		return option.None
 	case syntax.ContextLit as cl:
-		authWalkContextBodyValues(cx, env, f, p, cl.Body, out, seen)
+		authWalkContextBodyValues(cx, pool, env, f, p, cl.Body, out, seen)
 		return option.None
 	case syntax.UnaryExpr as ue:
-		let xt = authWalkExpr(cx, env, f, p, ue.X, tparams, out, seen)
+		let xt = authWalkExpr(cx, pool, env, f, p, ue.X, tparams, out, seen)
 		if syntax.TokKind(p, ue.Op) == syntax.And {
 			match xt {
 			case option.Some{t}:
-				return option.Some{store.TPointer(&env.s, t)}
+				return option.Some{store.TPointer(pool, t)}
 			case option.None:
 			}
 		}
 		return xt
 	case syntax.TryExpr as te:
-		return authWalkExpr(cx, env, f, p, te.X, tparams, out, seen)
+		return authWalkExpr(cx, pool, env, f, p, te.X, tparams, out, seen)
 	case syntax.CatchExpr as ce:
-		let xt = authWalkExpr(cx, env, f, p, ce.X, tparams, out, seen)
+		let xt = authWalkExpr(cx, pool, env, f, p, ce.X, tparams, out, seen)
 		for i in 0..syntax.Len(ce.Arms) {
 			let arm = syntax.Item(tr, ce.Arms, i)
 			if syntax.KindOf(tr, arm) == syntax.KCatchArm {
 				let ca = syntax.CatchArmOf(tr, arm)
 				for j in 0..syntax.Len(ca.Body) {
-					authWalkStmt(cx, env, f, p, syntax.Item(tr, ca.Body, j), tparams, out, seen)
+					authWalkStmt(cx, pool, env, f, p, syntax.Item(tr, ca.Body, j), tparams, out, seen)
 				}
 			}
 		}
 		return xt
 	case syntax.IfStmt | syntax.SwitchStmt | syntax.TypeSwitchStmt | syntax.BlockStmt:
-		authWalkStmt(cx, env, f, p, x, tparams, out, seen)
+		authWalkStmt(cx, pool, env, f, p, x, tparams, out, seen)
 		return option.None
 	case syntax.BinaryExpr as be:
-		let _ = authWalkExpr(cx, env, f, p, be.X, tparams, out, seen)
-		let _ = authWalkExpr(cx, env, f, p, be.Y, tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, be.X, tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, be.Y, tparams, out, seen)
 		return option.None
 	case syntax.IndexExpr as ie:
-		let _ = authWalkExpr(cx, env, f, p, ie.X, tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, ie.X, tparams, out, seen)
 		for i in 0..syntax.Len(ie.Indices) {
-			let _ = authWalkExpr(cx, env, f, p, syntax.Item(tr, ie.Indices, i), tparams, out, seen)
+			let _ = authWalkExpr(cx, pool, env, f, p, syntax.Item(tr, ie.Indices, i), tparams, out, seen)
 		}
 		return option.None
 	case syntax.SliceExpr as se:
-		let xt = authWalkExpr(cx, env, f, p, se.X, tparams, out, seen)
+		let xt = authWalkExpr(cx, pool, env, f, p, se.X, tparams, out, seen)
 		match dense.Unpack(se.Low) {
 		case option.Some{l}:
-			let _ = authWalkExpr(cx, env, f, p, l, tparams, out, seen)
+			let _ = authWalkExpr(cx, pool, env, f, p, l, tparams, out, seen)
 		case option.None:
 		}
 		match dense.Unpack(se.High) {
 		case option.Some{h}:
-			let _ = authWalkExpr(cx, env, f, p, h, tparams, out, seen)
+			let _ = authWalkExpr(cx, pool, env, f, p, h, tparams, out, seen)
 		case option.None:
 		}
 		return xt
 	case syntax.TupleExpr as te:
 		for i in 0..syntax.Len(te.Elts) {
-			let _ = authWalkExpr(cx, env, f, p, syntax.Item(tr, te.Elts, i), tparams, out, seen)
+			let _ = authWalkExpr(cx, pool, env, f, p, syntax.Item(tr, te.Elts, i), tparams, out, seen)
 		}
 		return option.None
 	case syntax.InterpolatedString as is:
 		for i in 0..syntax.Len(is.Parts) {
 			let part = syntax.Item(tr, is.Parts, i)
 			if syntax.KindOf(tr, part) != syntax.KBasicLit {
-				let _ = authWalkExpr(cx, env, f, p, part, tparams, out, seen)
+				let _ = authWalkExpr(cx, pool, env, f, p, part, tparams, out, seen)
 			}
 		}
 		return option.None
@@ -1418,15 +1416,15 @@ func authWalkExpr(cx authCx, env mut authEnv, f int, p syntax.Parsed, x dense.ID
 	option.None
 }
 
-func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode dense.ID[syntax.Node], ce syntax.CallExpr, tparams []string, out mut []Diag, seen mut Map[string, bool]) option.Option[dense.ID[store.TKey]] {
+func authWalkCall(cx authCx, pool mut store.Store, env mut authEnv, f int, p syntax.Parsed, callNode dense.ID[syntax.Node], ce syntax.CallExpr, tparams []string, out mut []Diag, seen mut Map[string, bool]) option.Option[dense.ID[store.TKey]] {
 	let _ = callNode
 	let tr = p.Tree
 	for i in 0..syntax.Len(ce.Args) {
-		let _ = authWalkExpr(cx, env, f, p, syntax.Item(tr, ce.Args, i), tparams, out, seen)
+		let _ = authWalkExpr(cx, pool, env, f, p, syntax.Item(tr, ce.Args, i), tparams, out, seen)
 	}
 	match dense.Unpack(ce.Trailing) {
 	case option.Some{b}:
-		authWalkStmt(cx, env, f, p, b, tparams, out, seen)
+		authWalkStmt(cx, pool, env, f, p, b, tparams, out, seen)
 	case option.None:
 	}
 	let fun = syntax.Unparen(p, ce.Fun)
@@ -1435,16 +1433,16 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 	let fhk = syntax.KindOf(tr, funHead)
 	if fhk == syntax.KIdent {
 		let nm = syntax.NodeText(p, funHead)
-		if types.IsKnownTypeName(env.s, authTypesEnv(env.s, cx.k, p, tparams), funHead) {
-			let convT = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, tparams), fun)
-			if authValidType(env.s, convT) {
+		if types.IsKnownTypeName(*pool, authTypesEnv(*pool, cx.k, p, tparams), funHead) {
+			let convT = types.Resolve(pool, authTypesEnv(*pool, cx.k, p, tparams), fun)
+			if authValidType(*pool, convT) {
 				return option.Some{convT}
 			}
 			return option.None
 		}
 		for fn in cx.k.Fns {
 			if expr.IsOwn(fn) && syntax.NodeText(cx.k.Parsed[fn.File], fn.Name) == nm {
-				return authSigResult(env.s, fn.Sig)
+				return authSigResult(*pool, fn.Sig)
 			}
 		}
 		return option.None
@@ -1461,8 +1459,8 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 					if di >= 0 {
 						let d = cx.k.Deps[di]
 						if authDepHasType(d, sel) {
-							let convT = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, tparams), fun)
-							if authValidType(env.s, convT) {
+							let convT = types.Resolve(pool, authTypesEnv(*pool, cx.k, p, tparams), fun)
+							if authValidType(*pool, convT) {
 								return option.Some{convT}
 							}
 							return option.None
@@ -1471,7 +1469,7 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 							if expr.IsOwn(fn) && syntax.NodeText(d.K.Parsed[fn.File], fn.Name) == sel {
 								match authSigResult(d.S, fn.Sig) {
 								case option.Some{rt}:
-									return authPortType(&env.s, cx.k, d, rt)
+									return authPortType(pool, cx.k, d, rt)
 								case option.None:
 								}
 							}
@@ -1482,11 +1480,11 @@ func authWalkCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, callNode d
 			case option.None:
 			}
 		}
-		let recvT = authWalkExpr(cx, env, f, p, se.X, tparams, out, seen)
+		let recvT = authWalkExpr(cx, pool, env, f, p, se.X, tparams, out, seen)
 		match recvT {
 		case option.Some{xt}:
 			let mname = syntax.NodeText(p, se.Sel)
-			authCheckMethodOrOpCall(cx, env, f, p, se.Sel, xt, mname, out, seen)
+			authCheckMethodOrOpCall(cx, pool, f, p, se.Sel, xt, mname, out, seen)
 		case option.None:
 		}
 	}
@@ -1654,19 +1652,19 @@ func authAuthorityText(d expr.Dep, pkgName string, recName string, isPrelude boo
 
 type authRecOrigin { found bool, depIdx int, pkgName string, rec expr.Rec, targs []dense.ID[store.TKey] }
 
-func authUnwrapToImportedRec(cx authCx, env mut authEnv, t0 dense.ID[store.TKey]) authRecOrigin {
+func authUnwrapToImportedRec(cx authCx, pool mut store.Store, t0 dense.ID[store.TKey]) authRecOrigin {
 	let empty = authRecOrigin{found: false, depIdx: -1, pkgName: "", rec: expr.Rec{Name: "", Params: []string{}, Fields: []expr.Field{}, Op: false, Derived: false, Provider: false}, targs: []dense.ID[store.TKey]{}}
 	let mut t = t0
 	for _ in 0..16 {
-		if store.KindOfType(env.s, t) == store.KPointer {
-			let ops = store.OperandsOf(env.s, t)
+		if store.KindOfType(*pool, t) == store.KPointer {
+			let ops = store.OperandsOf(*pool, t)
 			if ops.Len() != 1 {
 				return empty
 			}
 			t = ops[0]
 			continue
 		}
-		let (path, recName, targs) = expr.ImportedRec(env.s, cx.k, t)
+		let (path, recName, targs) = expr.ImportedRec(*pool, cx.k, t)
 		if recName != "" {
 			let di = option.GetOr(cx.depMap.Get(path), -1)
 			if di < 0 {
@@ -1689,13 +1687,13 @@ func authUnwrapToImportedRec(cx authCx, env mut authEnv, t0 dense.ID[store.TKey]
 			if isOp {
 				let mut fds = []expr.Field{}
 				for on in opNames {
-					fds = fds.Append(expr.Field{Name: on, T: store.TBasic(&env.s, 0)})
+					fds = fds.Append(expr.Field{Name: on, T: store.TBasic(pool, 0)})
 				}
 				return authRecOrigin{found: true, depIdx: di, pkgName: pkgName, rec: expr.Rec{Name: recName, Params: []string{}, Fields: fds, Op: true, Derived: false, Provider: false}, targs: targs}
 			}
 			return empty
 		}
-		match expr.Underlying(&env.s, cx.k, t) {
+		match expr.Underlying(pool, cx.k, t) {
 		case option.Some{ut}:
 			t = ut
 		case option.None:
@@ -1705,8 +1703,8 @@ func authUnwrapToImportedRec(cx authCx, env mut authEnv, t0 dense.ID[store.TKey]
 	empty
 }
 
-func authCheckFieldAccess(cx authCx, env mut authEnv, f int, p syntax.Parsed, atNode dense.ID[syntax.Node], xt dense.ID[store.TKey], fieldName string, out mut []Diag, seen mut Map[string, bool]) option.Option[dense.ID[store.TKey]] {
-	let orig = authUnwrapToImportedRec(cx, env, xt)
+func authCheckFieldAccess(cx authCx, pool mut store.Store, f int, p syntax.Parsed, atNode dense.ID[syntax.Node], xt dense.ID[store.TKey], fieldName string, out mut []Diag, seen mut Map[string, bool]) option.Option[dense.ID[store.TKey]] {
+	let orig = authUnwrapToImportedRec(cx, pool, xt)
 	if !orig.found || orig.rec.Op {
 		return option.None
 	}
@@ -1717,10 +1715,10 @@ func authCheckFieldAccess(cx authCx, env mut authEnv, f int, p syntax.Parsed, at
 				let at = syntax.NodePos(p, atNode)
 				authAddDiag(out, seen, f, at, syntax.NodeEnd(p, atNode)-at, "S104", "\(fieldName) is not an exported field of \(orig.pkgName).\(orig.rec.Name) (grammar.md, Visibility 2)")
 			}
-			match authPortType(&env.s, cx.k, d, fd.T) {
+			match authPortType(pool, cx.k, d, fd.T) {
 			case option.Some{ft}:
 				if orig.targs.Len() == orig.rec.Params.Len() && orig.targs.Len() > 0 {
-					return option.Some{store.TSubst(&env.s, ft, orig.targs)}
+					return option.Some{store.TSubst(pool, ft, orig.targs)}
 				}
 				return option.Some{ft}
 			case option.None:
@@ -1731,11 +1729,11 @@ func authCheckFieldAccess(cx authCx, env mut authEnv, f int, p syntax.Parsed, at
 	option.None
 }
 
-func authCheckMethodOrOpCall(cx authCx, env mut authEnv, f int, p syntax.Parsed, selNode dense.ID[syntax.Node], xt dense.ID[store.TKey], name string, out mut []Diag, seen mut Map[string, bool]) {
+func authCheckMethodOrOpCall(cx authCx, pool mut store.Store, f int, p syntax.Parsed, selNode dense.ID[syntax.Node], xt dense.ID[store.TKey], name string, out mut []Diag, seen mut Map[string, bool]) {
 	if authIsExported(name) {
 		return
 	}
-	let orig = authUnwrapToImportedRec(cx, env, xt)
+	let orig = authUnwrapToImportedRec(cx, pool, xt)
 	if !orig.found {
 		return
 	}
@@ -1760,29 +1758,29 @@ func authCheckMethodOrOpCall(cx authCx, env mut authEnv, f int, p syntax.Parsed,
 	for fn in d.K.Fns {
 		if expr.IsOwn(fn) && syntax.NodeText(d.K.Parsed[fn.File], fn.Name) == name {
 			let at = syntax.NodePos(p, selNode)
-			let recvText = types.Text(env.s, cx.names, xt)
+			let recvText = types.Text(*pool, cx.names, xt)
 			authAddDiag(out, seen, f, at, syntax.NodeEnd(p, selNode)-at, "S104", "\(recvText) has no field or method \(name)")
 			return
 		}
 	}
 }
 
-func authCheckPattern(cx authCx, env mut authEnv, f int, p syntax.Parsed, pat dense.ID[syntax.Node], subjT option.Option[dense.ID[store.TKey]], tparams []string, out mut []Diag, seen mut Map[string, bool]) {
+func authCheckPattern(cx authCx, pool mut store.Store, env mut authEnv, f int, p syntax.Parsed, pat dense.ID[syntax.Node], subjT option.Option[dense.ID[store.TKey]], tparams []string, out mut []Diag, seen mut Map[string, bool]) {
 	let tr = p.Tree
 	match syntax.ViewOf(tr, pat) {
 	case syntax.CompositeLit as cl:
 		let mut patT = subjT
 		match dense.Unpack(cl.Type) {
 		case option.Some{tn}:
-			let r = types.Resolve(&env.s, authTypesEnv(env.s, cx.k, p, tparams), tn)
-			if authValidType(env.s, r) {
+			let r = types.Resolve(pool, authTypesEnv(*pool, cx.k, p, tparams), tn)
+			if authValidType(*pool, r) {
 				patT = option.Some{r}
 			}
 		case option.None:
 		}
 		match patT {
 		case option.Some{rt}:
-			let orig = authUnwrapToImportedRec(cx, env, rt)
+			let orig = authUnwrapToImportedRec(cx, pool, rt)
 			let elts = syntax.Len(cl.Elts)
 			if elts == 1 && syntax.KindOf(tr, syntax.Item(tr, cl.Elts, 0)) != syntax.KKeyValueExpr {
 				let e0 = syntax.Item(tr, cl.Elts, 0)
@@ -1802,14 +1800,14 @@ func authCheckPattern(cx authCx, env mut authEnv, f int, p syntax.Parsed, pat de
 				let mut fieldT option.Option[dense.ID[store.TKey]] = option.None
 				if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
 					let fname = syntax.NodeText(p, kv.Key)
-					fieldT = authCheckFieldAccess(cx, env, f, p, kv.Key, rt, fname, out, seen)
+					fieldT = authCheckFieldAccess(cx, pool, f, p, kv.Key, rt, fname, out, seen)
 				}
-				authCheckPattern(cx, env, f, p, kv.Value, fieldT, tparams, out, seen)
+				authCheckPattern(cx, pool, env, f, p, kv.Value, fieldT, tparams, out, seen)
 			}
 		case option.None:
 		}
 	case syntax.AsPattern as ap:
-		authCheckPattern(cx, env, f, p, ap.X, subjT, tparams, out, seen)
+		authCheckPattern(cx, pool, env, f, p, ap.X, subjT, tparams, out, seen)
 		match subjT {
 		case option.Some{st}:
 			env.localTypes[dense.Index(bind.PNodeOf(cx.k.Ps, f, ap.Name))] = st
@@ -1817,10 +1815,10 @@ func authCheckPattern(cx authCx, env mut authEnv, f int, p syntax.Parsed, pat de
 		}
 	case syntax.OrPattern as op:
 		for i in 0..syntax.Len(op.Alts) {
-			authCheckPattern(cx, env, f, p, syntax.Item(tr, op.Alts, i), subjT, tparams, out, seen)
+			authCheckPattern(cx, pool, env, f, p, syntax.Item(tr, op.Alts, i), subjT, tparams, out, seen)
 		}
 	case syntax.ParenExpr as pe:
-		authCheckPattern(cx, env, f, p, pe.X, subjT, tparams, out, seen)
+		authCheckPattern(cx, pool, env, f, p, pe.X, subjT, tparams, out, seen)
 	case syntax.Name:
 		match subjT {
 		case option.Some{st}:
@@ -1857,7 +1855,7 @@ func authCheckDep(path string, libSrc string, foreign []types.Foreign, mainSrc s
 	let k0 = expr.Load(&sMain, mainFiles, mainU, mainPs, types.ExtOf(sMain, []types.Iface{ifcLib}), foreign, []types.Iface{ifcLib}, false)
 	let kMain = expr.WithDeps(k0, []expr.Dep{libDep})
 	let mut out = []string{}
-	for d in authorityDiags(sMain, kMain) {
+	for d in authorityDiags(&sMain, kMain) {
 		out = out.Append("\(d.Code):\(d.Message)")
 	}
 	out

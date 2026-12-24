@@ -1388,9 +1388,10 @@ func refusedLets(out mut []dense.ID[store.PNode], k expr.Pkg, decls Map[string, 
 	}
 }
 
-// Check is the providing check's diagnostics of the package.
-func Check(s store.Store, k expr.Pkg) []diag.Diag {
-	let decls = typeDecls(s, k)
+// Check is the providing check's diagnostics of the package, whose claims'
+// types it makes in s.
+func Check(s mut store.Store, k expr.Pkg) []diag.Diag {
+	let decls = typeDecls(*s, k)
 	let mut order = []string{}
 	for p in k.Parsed {
 		if p.Failed {
@@ -1404,15 +1405,14 @@ func Check(s store.Store, k expr.Pkg) []diag.Diag {
 			}
 		}
 	}
-	let mut pool = s
-	let mut out = clauses(&pool, k, decls, order)
+	let mut out = clauses(s, k, decls, order)
 	for issue in k.FunctionClaimIssues {
 		out = out.Append(at(k, issue.File, issue.At, issue.Code, issue.Message))
 	}
 	for g in entries(k, decls) {
 		out = out.Append(g)
 	}
-	for g in valueTypes(s, k, decls) {
+	for g in valueTypes(*s, k, decls) {
 		out = out.Append(g)
 	}
 	out
@@ -1432,7 +1432,7 @@ law MatchingProviderHasNoS106(reversed bool) {
 	if parsed.Failed || k.Claims.Len() != 1 || k.Fns.Len() != 2 {
 		return false
 	}
-	for g in Check(s, k) {
+	for g in Check(&s, k) {
 		if g.Code == "S106" {
 			return false
 		}

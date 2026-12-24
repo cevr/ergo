@@ -6,7 +6,9 @@ import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import os
 import strings
+import testing
 
 // CodeEntry is the code of main's rules (rows.md, Capability rows 4).
 let CodeEntry = "S113"
@@ -81,10 +83,10 @@ func Entry(k []syntax.Parsed) []Diag {
 }
 
 // EntryNeeds is S109 at main's name for each capability its needs row
-// lists that the host does not provide: the host provides the prelude's
+// lists that the host does not provide, their types made in s: the host provides the prelude's
 // Console and Ambient, and the build go.Foreign and c.Foreign (the Go checker's
 // checkEntry; rows.md, Capability rows 4).
-func EntryNeeds(s store.Store, k expr.Pkg) []Diag {
+func EntryNeeds(s mut store.Store, k expr.Pkg) []Diag {
 	let mut out = []Diag{}
 	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	for f, p in k.Parsed {
@@ -114,14 +116,13 @@ func EntryNeeds(s store.Store, k expr.Pkg) []Diag {
 			if syntax.KindOf(p.Tree, n) != syntax.KNeedsClause {
 				continue
 			}
-			let env = types.NewEnv(s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
-			let mut st = s
+			let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
 			let caps = syntax.NeedsClauseOf(p.Tree, n).Names
 			for i in 0..syntax.Len(caps) {
-				let t = types.Resolve(&st, env, syntax.Item(p.Tree, caps, i))
-				if !hostProvides(st, k, t) {
+				let t = types.Resolve(s, env, syntax.Item(p.Tree, caps, i))
+				if !hostProvides(*s, k, t) {
 					let at = syntax.NodePos(p, fd.Name)
-					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, fd.Name) - at, Code: "S109", Message: "main needs \(types.Text(st, names, t)), and the host provides only Console and Ambient; bind it with a with block inside main"})
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, fd.Name) - at, Code: "S109", Message: "main needs \(types.Text(*s, names, t)), and the host provides only Console and Ambient; bind it with a with block inside main"})
 				}
 			}
 		}
@@ -277,7 +278,63 @@ law MainNeedsOnlyTheHostsCapabilities(n int) {
 	let files = []bind.File{
 		bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)},
 	}
-	let t = diag9Typed(files)
+	let mut t = diag9Typed(files)
 	let want = []Diag{diag9Span(src, "main", "S109", "main needs "+"A"+", and the host provides only Console and Ambient; bind it with a with block inside main")}
-	EntryNeeds(t.S, t.K) == want
+	EntryNeeds(&t.S, t.K) == want
+}
+
+// entryAllocs is the heap allocation counter read by
+// PassesCloneNoStore, provided under os.TestAmbient.
+type entryAllocs {
+	entryPerRun(runs int, f func()) int,
+
+	// PassesCloneNoStore: EntryNeeds, Cells and authorityDiags make their
+	// types in the store they are given. Over one package, a store that
+	// holds 64 more claim layouts (a list each, which a copy of the store
+	// copies one by one) costs none of them more allocations.
+	law PassesCloneNoStore(pass uint8) {
+		let src = "type A { Run() int }\n\nfunc main() needs Ambient | A {}\n"
+		let mut plain = diag9Typed([]bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}})
+		let mut grown = plain
+		for i in 0..64 {
+			let at = store.XRef{Import: uint32(9), Decl: uint32(i)}
+			store.AddClaimLayout(&grown.S, at, store.ClaimLayout{Op: at, Positions: []int{0, 1}})
+		}
+		let want = entryPassFindings(&plain, pass)
+		let mut same = entryPassFindings(&grown, pass) == want
+		let few = entryPerRun(5, func() {
+			same = entryPassFindings(&plain, pass) == want && same
+		})
+		let many = entryPerRun(5, func() {
+			same = entryPassFindings(&grown, pass) == want && same
+		})
+		assert many <= few+16
+		same
+	},
+}
+
+// entryPassFindings is what the pass numbered pass finds in t.
+func entryPassFindings(t mut load.Typed, pass uint8) []Diag {
+	match int(pass) % 3 {
+	case 0:
+		EntryNeeds(&t.S, t.K)
+	case 1:
+		Cells(&t.S, t.K, t.T)
+	case _:
+		authorityDiags(&t.S, t.K)
+	}
+}
+
+type entryAllocHost { allocs testing.Allocs } implements entryAllocs
+
+func entryPerRun(h entryAllocHost, runs int, f func()) int {
+	h.allocs.PerRun(runs, f)
+}
+
+func entryNewAllocHost() entryAllocHost needs os.TestAmbient {
+	entryAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+let entryOnAllocs = context needs os.TestAmbient {
+	entryAllocs: entryNewAllocHost(),
 }
