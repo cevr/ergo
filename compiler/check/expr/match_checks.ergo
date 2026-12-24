@@ -1978,45 +1978,42 @@ func matchChecksLostEntries() []matchChecksLostEntry {
 // of its entries, the arm adds nothing and an unknown entry's own S104
 // stands (rows.md, Totality 1; diagnostics.md, D3). The reference is
 // matchChecksLostEntries, the Go checker's rule as a table; the seed draws
-// the entry's place in the union, the arm and whether the union is
-// generic, and each entry is tried.
+// the entry, its place in the union, the arm and whether the union is
+// generic.
 law UnionThatLostAVariantJudgesNoArm(n int) {
-	let generic = n/15%2 != 0
+	let entries = matchChecksLostEntries()
+	let c = entries[(n/15%entries.Len()+entries.Len())%entries.Len()]
+	// U and Loop list U by its bare name.
+	let generic = n/165%2 != 0 && c.text != "U" && c.text != "Loop"
 	let decls = "type A { X int }\ntype B { X int }\ntype C { X int }\ntype D { X int }\ntype E { X int }\ntype Other { X int }\ntype Wide = A | Other\n"
 	let arms = []string{"Other", "Other{X: 1}", "int", "int{}", "Wide"}
 	let at = (n%3 + 3) % 3
 	let arm = arms[(n/3%5+5)%5]
 	let of = if generic { "U[int]" } else { "U" }
-	for c in matchChecksLostEntries() {
-		if generic && (c.text == "U" || c.text == "Loop") {
-			continue
-		}
-		let entries = if at == 0 {
-			"\(c.text) | A | B"
-		} else if at == 1 {
-			"A | \(c.text) | B"
-		} else {
-			"A | B | \(c.text)"
-		}
-		let head = "\(decls)\(c.decl)type U\(if generic { "[T]" } else { "" }) = \(entries)\nfunc f(u \(of)) int { match u { case A{X: 1}: 1\ncase "
-		let name = if arm == "Wide" {
-			"Wide holds Other, which"
-		} else if strings.HasPrefix(arm, "Other") {
-			"Other"
-		} else {
-			"int"
-		}
-		let src = "\(head)\(arm): 2\ncase _: 3 } }\n"
-		let want = if !c.lost {
-			"\(head.Len()) S108 \(name) is not a variant of \(of) (rows.md, Totality 1)"
-		} else if strings.Contains(src, "Nope") {
-			"\(strings.Index(src, "Nope")) S104 unknown type Nope"
-		} else {
-			""
-		}
-		assert typerDiags(src) == want
+	let union = if at == 0 {
+		"\(c.text) | A | B"
+	} else if at == 1 {
+		"A | \(c.text) | B"
+	} else {
+		"A | B | \(c.text)"
 	}
-	true
+	let head = "\(decls)\(c.decl)type U\(if generic { "[T]" } else { "" }) = \(union)\nfunc f(u \(of)) int { match u { case A{X: 1}: 1\ncase "
+	let name = if arm == "Wide" {
+		"Wide holds Other, which"
+	} else if strings.HasPrefix(arm, "Other") {
+		"Other"
+	} else {
+		"int"
+	}
+	let src = "\(head)\(arm): 2\ncase _: 3 } }\n"
+	let want = if !c.lost {
+		"\(head.Len()) S108 \(name) is not a variant of \(of) (rows.md, Totality 1)"
+	} else if strings.Contains(src, "Nope") {
+		"\(strings.Index(src, "Nope")) S104 unknown type Nope"
+	} else {
+		""
+	}
+	typerDiags(src) == want
 }
 
 // matchChecksLostVariant is whether the declaration of the union t refused
