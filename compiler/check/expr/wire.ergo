@@ -130,7 +130,7 @@ func wiredNeedsCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Nod
 	let mut w = wireWalk{row: []dense.ID[store.TKey]{}, seen: []dense.ID[store.TKey]{}, ok: true}
 	for e in members {
 		if store.KindOfType(*s, e) == store.KWiredNeeds {
-			wireNeedsEach(s, k, *t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
+			wireNeedsEach(s, k, t, &w, store.TSubst(s, store.OperandsOf(*s, e)[0], targs))
 		} else {
 			add(&w, option.Some[dense.ID[store.TKey]]{Value: store.TSubst(s, e, targs)})
 		}
@@ -445,7 +445,7 @@ func wiredReachedRows(src string, direct bool) []string {
 // reaches, and wired[U] for each type parameter U, walking what it
 // reaches once, as wireEach; a form wireEach does not read ends the walk's
 // trust.
-func wireNeedsEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.ID[store.TKey]) {
+func wireNeedsEach(s mut store.Store, k Pkg, t mut Typer, w mut wireWalk, ty dense.ID[store.TKey]) {
 	if !w.ok {
 		return
 	}
@@ -523,7 +523,7 @@ func wireNeedsEach(s mut store.Store, k Pkg, t Typer, w mut wireWalk, ty dense.I
 		}
 		return
 	}
-	let vs = types.Variants(s, envOf(*s, k, t), ty)
+	let vs = types.Variants(s, envOf(*s, k, *t), ty)
 	if vs.Len() == 0 {
 		w.ok = false
 		return
