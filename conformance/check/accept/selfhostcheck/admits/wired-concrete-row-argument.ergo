@@ -1,0 +1,55 @@
+// wired[X] of a concrete X written as a row argument: a row slot of a type
+// or of a call takes the row of decode[X], as it takes wired[T] of a type
+// parameter T (types.md, Codecs 2, 8).
+
+// Point is a record of basic types.
+type Point { X int, Y int }
+
+type Blank {}
+
+// Shape is a union that reaches Point.
+type Shape = Dot{At Point} | Blank
+
+// Port is refined: its decode may be Unsatisfied.
+type Port int where 1 <= it && it <= 65535
+
+// Mode has a by-name wire form: it encodes as its text.
+type Mode { name string }
+
+type BadMode { Text string }
+
+func ParseMode(s string) Mode fails BadMode {
+	if s == "" { return BadMode{Text: s} }
+	Mode{name: s}
+}
+
+func Wire(m Mode) string { m.name }
+
+// Job holds work whose failures are the row R.
+type Job[T, R] { run func() T fails R }
+
+func runJob[T, R](j Job[T, R]) T fails R { try (j.run)() }
+
+func count(j Job[int, wired[int]]) int fails WireWrongKind { try runJob(j) }
+
+func points(j Job[[]Point, wired[[]Point]]) []Point fails wired[Point] { try runJob(j) }
+
+func shape(j Job[Shape, wired[Shape]]) Shape fails WireWrongKind | WireMissingField | WireUnknownTag {
+	try runJob(j)
+}
+
+func port(j Job[Port, wired[Port]]) Port fails WireWrongKind | Unsatisfied { try runJob(j) }
+
+func mode(j Job[Mode, wired[Mode]]) Mode fails WireWrongKind | BadMode {
+	try runJob[Mode, wired[Mode]](j)
+}
+
+// Store's one failure row is written out; Mem's Load writes it as
+// wired[Mode], and the two are one row, so Mem implements Store.
+type Store {
+	Load(s string) Mode fails WireWrongKind | BadMode,
+}
+
+type Mem {} implements Store
+
+func Load(m Mem, s string) Mode fails wired[Mode] { try ParseMode(s) }
