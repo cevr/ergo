@@ -1310,13 +1310,16 @@ func tryCatch(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[sy
 	let caught = un(tr, ce.X)
 	w.tries = if syntax.KindOf(tr, caught) == syntax.KCallExpr && isWith(k.Parsed[w.file], syntax.CallExprOf(tr, caught).Fun) { saved + 1 } else { 0 }
 	walkNoEscape(env, w, s, k, ce.X)
-	w.tries = saved
+	// The arms stand under the try as well: a failure in one is not the
+	// catch's, and escapes where it stands (Error rows 3).
+	w.tries = saved + 1
 	for i in 0..syntax.Len(ce.Arms) {
 		if w.meter.Out {
 			return
 		}
 		walk(env, w, s, k, syntax.Item(tr, ce.Arms, i))
 	}
+	w.tries = saved
 	if w.meter.Out {
 		return
 	}
@@ -1406,6 +1409,22 @@ func tryCatch(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[sy
 		return
 	}
 	w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}, what: "try over a catch that handles every failure: nothing is left to propagate; drop the try (rows.md, Error rows 6)"})
+}
+
+// TriedCatchArmFailuresEscape: the arms of a catch under try stand under
+// the try too, so a fallible call in an arm escapes where it stands,
+// checked against the function's error row, and is not unhandled
+// (tryCatch; rows.md, Error rows 3). Drawn are the arm's value (plain,
+// failing, failing in an argument or an operand, or before the value) and
+// whether the function's row lists the failure. With a plain value nothing
+// is left for the try to pass on.
+law TriedCatchArmFailuresEscape(n int) {
+	let m = (n%10 + 10) % 10
+	let value = []string{"h(0)", "f(0)", "h(f(0))", "1 + f(0)", "let r = f(0)\n\t\tr"}[m%5]
+	let row = if m < 5 { " fails E" } else { "" }
+	let src = "type D {}\ntype E {}\nfunc d(v int) int fails D { v }\nfunc f(v int) int fails E { v }\nfunc h(v int) int { v }\nfunc G() int\(row) {\n\ttry d(0) catch {\n\tcase D:\n\t\t\(value)\n\t}\n}\n"
+	let want = if m%5 == 0 { []string{"\(strings.Index(src, "try d(0)")) S108 try over a catch that handles every failure: nothing is left to propagate; drop the try (rows.md, Error rows 6)"} } else if m < 5 { []string{} } else { []string{"\(strings.Index(src, "f(0)")) S101 {E} escapes function G, whose error row {} does not list it; write: func G() int fails E"} }
+	rowLines(src) == want
 }
 
 // tryWholePropagates is whether a failure inside x belongs to the try
