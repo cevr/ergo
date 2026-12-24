@@ -743,9 +743,9 @@ func withCallsPlan(x Expanded, u load.Unit, plan expr.CallsPlan) Expanded {
 // Maps 6): typed is x's unit as its first pass typed it. When the plan
 // writes pairs (expr.NormalPlanOf), x's unit holds their file after its
 // own, a generated one whose findings stand at the first provider's Hash;
-// else x is as it was. The plan's types are made in typed's store. Every route that judges a claim on the prelude's
-// Hashing takes it: Check's LoadAll passes (checkNormalPasses) and
-// StepPackage.
+// else x is as it was. The plan's types are made in typed's store. Every
+// route that judges a claim on the prelude's Hashing takes it: Check's
+// LoadAll passes (checkNormalPasses) and StepPackage.
 func NormalSecond(x Expanded, typed mut load.Typed) Expanded {
 	let plan = expr.NormalPlanOf(&typed.S, typed.K, typed.T)
 	if plan.Source == "" {
