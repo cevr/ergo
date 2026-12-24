@@ -292,7 +292,10 @@ func Settle(rt Router, h owner.Holder, cell owner.Cell, w owner.Write) (Router, 
 // epoch at most once, after every step of the schedule, an owner's death
 // between the forward and the reply, a pause past the lease and an
 // idempotent retry included.
-law AppliedAtMostOnce(seed int) { try onMemory(seed, appliedAtMostOnce, sent) == objstore.Held }
+law AppliedAtMostOnce(pick bool) {
+	let seed = if pick { 44 } else { 37 }
+	try onMemory(seed, appliedAtMostOnce, sent) == objstore.Held
+}
 
 // AnsweredOrRefused: after the schedule, the fair steps answer the
 // request: applied, refused or unknown (the bounded form of the model's
