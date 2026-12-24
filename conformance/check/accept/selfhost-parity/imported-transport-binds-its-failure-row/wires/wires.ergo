@@ -1,0 +1,22 @@
+// Package wires holds transports of calls that another package carries.
+
+import api
+
+type Ask { N int }
+
+type Said { N int }
+
+type Lost {}
+
+type Clean {} implements api.Transport[Ask, Said]
+
+func Carry(_ Clean, c Ask, answer own func(c Ask) Said) Said { answer(c) }
+
+type Losing {} implements api.Transport[Ask, Said, Lost]
+
+func Carry(_ Losing, c Ask, answer own func(c Ask) Said) Said fails Lost {
+	if c.N < 0 {
+		fail Lost
+	}
+	answer(c)
+}
