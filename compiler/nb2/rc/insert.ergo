@@ -288,11 +288,7 @@ func uniqueInts(a []int, b []int) []int {
 // what it lends, the callee counts none of it.
 func Insert(p mir.Program) mir.Program {
 	let lent = Borrows(p)
-	let mut fs = []mir.Func{}
-	for f in lent {
-		fs = fs.Append(InsertFuncIn(p.Types, lent, f))
-	}
-	mir.Program{..p, Funcs: fs}
+	mir.Program{..p, Funcs: slices.Transform(lent, func(f mir.Func) mir.Func { InsertFuncIn(p.Types, lent, f) })}
 }
 
 // InsertFunc inserts Perceus ODup and ODrop operations into f.
