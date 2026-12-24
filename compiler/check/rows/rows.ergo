@@ -1369,8 +1369,9 @@ func tryWithPassed(p syntax.Parsed, kind uint8, x dense.ID[syntax.Node], own boo
 // this pass does not read (call): neither a signature nor a type.
 func tryWithFails(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) bool {
 	let n = bind.PNodeOf(k.Ps, w.file, x)
-	if dense.In(env.decs, n) && dense.Of(env.decs, n) >= 0 {
-		return env.decRows[dense.Of(env.decs, n)].Errs.Len() > 0
+	let dec = if dense.In(env.decs, n) { dense.Of(env.decs, n) } else { -1 }
+	if dec >= 0 {
+		return env.decRows[dec].Errs.Len() > 0
 	}
 	match sigOf(env, w, s, k, x, syntax.CallExprOf(k.Parsed[w.file].Tree, x).Fun) {
 	case option.Some{Value: sig}:
@@ -1379,8 +1380,7 @@ func tryWithFails(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.I
 			return true
 		}
 		let row = store.OperandsOf(s, ops[ops.Len()-2])
-		let errs = rowsInstUses(env, s, n, boundRow(env, w, s, k, x, ops, row))
-		errs.Len() > 0 && !litInfallible(env, w, s, k, x, x) && !(blockBound(env, w, s, k, x) && tryWithBlockIsQuiet(env, w, s, k, syntax.CallExprOf(k.Parsed[w.file].Tree, x)))
+		rowsInstUses(env, s, n, boundRow(env, w, s, k, x, ops, row)).Len() > 0 && !litInfallible(env, w, s, k, x, x) && !(blockBound(env, w, s, k, x) && tryWithBlockIsQuiet(env, w, s, k, syntax.CallExprOf(k.Parsed[w.file].Tree, x)))
 	case option.None:
 		!dense.In(env.types, n) || !isSome(dense.Unpack(dense.Of(env.types, n)))
 	}
