@@ -35,7 +35,7 @@ func mixed[T own](o own Mixed[T]) Option[T] {
 	}
 }
 
-func dropT[T own](o own MyOpt[T]) Option[T] { //want: flow
+func dropT[T own](o own MyOpt[T]) Option[T] { //want: flow // want S108
 	match o {
 	case MySome:
 		None
@@ -44,4 +44,4 @@ func dropT[T own](o own MyOpt[T]) Option[T] { //want: flow
 	}
 }
 
-func dropMixed[T own](o own Mixed[T]) {} //want: flow
+func dropMixed[T own](o own Mixed[T]) {} //want: flow // want S108
