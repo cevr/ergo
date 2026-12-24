@@ -29,3 +29,5 @@ conformance/check/syntax/corpus/sketch-eval-9/loops	conformance/check/syntax/cor
 conformance/check/syntax/decided	conformance/check/syntax/decided/bindings.ergo: want [], got [S104@2]
 conformance/check/syntax/edge	conformance/check/syntax/edge/contexts.ergo: want [], got [S104@1 S104@14 S104@14 S104@15 S104@15 S104@15 S104@19 S104@2 S104@2 S104@20 S104@20 S104@22 S104@22 S104@8 S104@8 S104@8 S104@9 S104@9 S109@22]
 conformance/check/syntax/refuse	conformance/check/syntax/refuse/01-package.ergo: want [], got [S001@2]
+conformance/check/accept/selfhostcheck/bind/port_s4r2	import go is refused by the native tool; leaves with Go
+conformance/check/agree/go-alias-import	import go is refused by the native tool; leaves with Go
