@@ -692,16 +692,22 @@ func runnerLawNativeOutcome(r LawResult) backend.CaseOutcome {
 		return runnerBudgetOutcome(r)
 	case option.None:
 	}
-	if r.NativeStatus == VRefused || r.RCStatus == VRefused {
+	// A run the runner's bound cut judged nothing, so the law is refused by
+	// that name, unless the other native tier did answer against it.
+	let cut = nativeCutOf(r.NativeWhy, r.RCWhy)
+	if cut == "" && (r.NativeStatus == VRefused || r.RCStatus == VRefused) {
 		return runnerLawOutcome(r)
 	}
-	if r.NativeStatus != VHolds {
+	if cut != "" && (r.NativeStatus == VHolds || r.NativeStatus == VRefused) && (r.RCStatus == VHolds || r.RCStatus == VRefused) {
+		return backend.CaseRefused{cut}
+	}
+	if r.NativeStatus != VHolds && r.NativeStatus != VRefused {
 		if r.NativeStatus == VDisagree {
 			return backend.CaseDisagree{r.NativeWhy}
 		}
 		return backend.CaseFail{Why: r.NativeWhy, At: r.NativeInput}
 	}
-	if r.RCStatus != VHolds {
+	if r.RCStatus != VHolds && r.RCStatus != VRefused {
 		if r.RCStatus == VDisagree {
 			return backend.CaseDisagree{r.RCWhy}
 		}
