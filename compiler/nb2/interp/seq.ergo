@@ -621,9 +621,10 @@ func dropCell(h mut rcHeap, id int, ctx string) {
 		for i, e in c.elems {
 			dropVal(h, c.capTys[i], e, ctx)
 		}
-	} else if c.kind == rcKindAlarms || c.kind == rcKindDeadline {
-		// An AlarmClock's timeline and a deadline's AlarmClock: the
-		// reference each constructor took (ergo_timeline.c's drops).
+	} else if c.kind == rcKindAlarms || c.kind == rcKindDeadline || c.kind == rcKindTaskAlarm {
+		// An AlarmClock's timeline, a deadline's AlarmClock, and an
+		// Alarm's AlarmClock and task: the references each constructor
+		// took (ergo_timeline.c's drops).
 		for e in c.elems {
 			dropCell(h, e.cell, ctx)
 		}
