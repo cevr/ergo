@@ -755,42 +755,137 @@ func declaredUnder(pb mut Pb, at int, name string) option.Option[dense.ID[store.
 	u
 }
 
-// typeTarget is the Go target of the extern go type name of package at,
-// "" when it is no extern type.
-func typeTarget(pb mut Pb, at int, name string) string fails Refused {
-	let key = pb.paths[at] + "." + name
-	match pb.targets.Get(key) {
-	case option.Some as t:
-		return t.Value
-	case option.None:
+// typesDeclTable caches per-package TypeDecl metadata (opaque extern c
+// names, extern targets, and hostType interface declarations) keyed by
+// package index, filled in one pass on a package's first query.
+// flags[at] is 0 before package at is scanned; once scanned, bit 0 (1)
+// marks it indexed, bit 1 (2) marks any opaque extern c type, bit 2 (4)
+// marks any extern target, bit 3 (8) marks any extern interface host
+// type, and bit 4 (16) marks any generic operation type.
+// reads counts top-level declarations visited while filling the table.
+type typesDeclTable {
+	flags   []uint8,
+	opaqueC Map[int, Map[string, bool]],
+	targets Map[int, Map[string, string]],
+	hostErr Map[int, Map[string, string]],
+	genOp   Map[int, Map[string, bool]],
+	reads   int,
+}
+
+// typesNewDeclTable is an empty per-package TypeDecl table.
+func typesNewDeclTable() typesDeclTable {
+	typesDeclTable{
+		flags:   []uint8{},
+		opaqueC: Map[int, Map[string, bool]]{},
+		targets: Map[int, Map[string, string]]{},
+		hostErr: Map[int, Map[string, string]]{},
+		genOp:   Map[int, Map[string, bool]]{},
+		reads:   0,
 	}
+}
+
+// typesPkgFlags is package at's cached TypeDecl presence bitmask, filling
+// pb.typeDecls for package at on its first query.
+func typesPkgFlags(pb mut Pb, at int) uint8 fails Refused {
+	if at >= 0 && at < pb.typeDecls.flags.Len() && pb.typeDecls.flags[at] != uint8(0) {
+		return pb.typeDecls.flags[at]
+	}
+	try typesIndexPkg(pb, at)
+}
+
+// typesIndexPkg scans package at's parsed files once and stores its
+// TypeDecl metadata in pb.typeDecls under package index at.
+func typesIndexPkg(pb mut Pb, at int) uint8 fails Refused {
 	let d = try typedAt(pb, at)
-	let mut out = ""
+	let mut fl = uint8(1)
+	let mut opaque = Map[string, bool]{}
+	let mut targs = Map[string, string]{}
+	let mut herr = Map[string, string]{}
+	let mut gop = Map[string, bool]{}
+	let mut reads = 0
 	for p in d.K.Parsed {
 		if p.Failed {
 			continue
 		}
-		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
-		case syntax.File as root:
-			for i in 0..syntax.Len(root.Decls) {
-				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
-				case syntax.TypeDecl as td:
-					if types.NameText(p, td.Name) == name {
-						match dense.Unpack(td.Extern) {
-						case option.Some as ex:
-							let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
-							out = syntax.SourceOf(p)[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]
-						case option.None:
-						}
-					}
-				case _:
+		if syntax.KindOf(p.Tree, syntax.Root(p.Tree)) != syntax.KFile {
+			continue
+		}
+		let root = syntax.FileOf(p.Tree, syntax.Root(p.Tree))
+		let n = syntax.Len(root.Decls)
+		for i in 0..n {
+			reads = reads + 1
+			let id = syntax.Item(p.Tree, root.Decls, i)
+			if syntax.KindOf(p.Tree, id) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, id)
+			let name = types.NameText(p, td.Name)
+			let methods = match dense.Unpack(td.Spec) {
+			case option.Some as sp:
+				syntax.KindOf(p.Tree, sp.Value) == syntax.KInterfaceType
+			case option.None:
+				false
+			}
+			match dense.Unpack(td.Extern) {
+			case option.Some as ex:
+				if syntax.ExternIsC(p.Tree, ex.Value) {
+					opaque = opaque.Put(name, true)
+					fl = fl | uint8(2)
+				}
+				let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
+				let target = syntax.SourceOf(p)[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]
+				targs = targs.Put(name, target)
+				fl = fl | uint8(4)
+				if methods && herr.Get(name) == option.None {
+					herr = herr.Put(name, target)
+					fl = fl | uint8(8)
+				}
+			case option.None:
+				if methods && dense.Unpack(td.TypeParams) != option.None && herr.Get(name) == option.None {
+					gop = gop.Put(name, true)
+					fl = fl | uint8(16)
 				}
 			}
-		case _:
 		}
 	}
-	pb.targets = pb.targets.Put(key, out)
-	out
+	for pb.typeDecls.flags.Len() <= at {
+		pb.typeDecls.flags = pb.typeDecls.flags.Append(uint8(0))
+	}
+	pb.typeDecls.flags[at] = fl
+	if fl&uint8(2) != uint8(0) {
+		pb.typeDecls.opaqueC = pb.typeDecls.opaqueC.Put(at, opaque)
+	}
+	if fl&uint8(4) != uint8(0) {
+		pb.typeDecls.targets = pb.typeDecls.targets.Put(at, targs)
+	}
+	if fl&uint8(8) != uint8(0) {
+		pb.typeDecls.hostErr = pb.typeDecls.hostErr.Put(at, herr)
+	}
+	if fl&uint8(16) != uint8(0) {
+		pb.typeDecls.genOp = pb.typeDecls.genOp.Put(at, gop)
+	}
+	pb.typeDecls.reads = pb.typeDecls.reads + reads
+	fl
+}
+
+// typeTarget is the Go target of the extern go type name of package at,
+// "" when it is no extern type.
+func typeTarget(pb mut Pb, at int, name string) string fails Refused {
+	let fl = try typesPkgFlags(pb, at)
+	if fl&uint8(4) == uint8(0) {
+		return ""
+	}
+	match pb.typeDecls.targets.Get(at) {
+	case option.Some as m:
+		match m.Value.Get(name) {
+		case option.Some as t:
+			t.Value
+		case option.None:
+			""
+		}
+	case option.None:
+		""
+	}
 }
 
 // hostType refuses the type name of package at when its values are no
@@ -801,44 +896,27 @@ func typeTarget(pb mut Pb, at int, name string) string fails Refused {
 // whose values are interface values of an instance (genericOps: the
 // checker lists only non-generic ones among its records).
 func hostType(pb mut Pb, at int, name string) bool fails Refused {
-	let d = try typedAt(pb, at)
-	for p in d.K.Parsed {
-		if p.Failed {
-			continue
-		}
-		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
-		case syntax.File as root:
-			for i in 0..syntax.Len(root.Decls) {
-				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
-				case syntax.TypeDecl as td:
-					if types.NameText(p, td.Name) != name {
-						continue
-					}
-					let methods = match dense.Unpack(td.Spec) {
-					case option.Some as sp:
-						syntax.KindOf(p.Tree, sp.Value) == syntax.KInterfaceType
-					case option.None:
-						false
-					}
-					if !methods {
-						return false
-					}
-					match dense.Unpack(td.Extern) {
-					case option.Some as ex:
-						let spec = syntax.ExternSpecOf(p.Tree, ex.Value)
-						let src = syntax.SourceOf(p)
-						let target = src[syntax.NodePos(p, spec.Target):syntax.NodeEnd(p, spec.Target)]
-						return refuse("type: an extern go type (a host value): \(pb.paths[at]).\(name) = \(target)")
-					case option.None:
-					}
-					return dense.Unpack(td.TypeParams) != option.None
-				case _:
-				}
+	let fl = try typesPkgFlags(pb, at)
+	if fl&uint8(8) != uint8(0) {
+		match pb.typeDecls.hostErr.Get(at) {
+		case option.Some as m:
+			match m.Value.Get(name) {
+			case option.Some as target:
+				return refuse("type: an extern go type (a host value): \(pb.paths[at]).\(name) = \(target.Value)")
+			case option.None:
 			}
-		case _:
+		case option.None:
 		}
 	}
-	false
+	if fl&uint8(16) == uint8(0) {
+		return false
+	}
+	match pb.typeDecls.genOp.Get(at) {
+	case option.Some as m:
+		m.Value.Get(name) != option.None
+	case option.None:
+		false
+	}
 }
 
 // variantsIn is the variants of the union type t of the package at, none

@@ -274,6 +274,30 @@
       "killers": [
         "std/net:law:MemoryFDsLeaveNoHandleOpenWithTheirClose"
       ]
+    },
+    {
+      "name": "net-shm-handoff-keeps-the-raw-duplicate",
+      "origin": "wf10 STD-NET-A-SHM-DESCRIPTOR-IS-HANDED-ON-AS-A-NET-FD-AND-CLOSED-ONCE-WHERE-DUPFD-LEAKS-ONE-PER-POOL r1",
+      "file": "std/net/shmfd.ergo",
+      "decl": "shmfdTake",
+      "from": "\tlet _ = rawClose(raw)\n\tf\n",
+      "to": "\tf\n",
+      "rule": "shmfdTake (AdoptShm's step) closes the Shm's raw duplicate once hostAdoptFD has made the FD's own: the FD is the one descriptor the handoff leaves open.",
+      "killers": [
+        "std/net:law:shmfdCase.ShmHandoffLeavesNoDescriptorOpen"
+      ]
+    },
+    {
+      "name": "net-shm-handoff-takes-the-shms-own-number",
+      "origin": "wf10 STD-NET-A-SHM-DESCRIPTOR-IS-HANDED-ON-AS-A-NET-FD-AND-CLOSED-ONCE-WHERE-DUPFD-LEAKS-ONE-PER-POOL r1",
+      "file": "std/net/shmfd.ergo",
+      "decl": "AdoptShm",
+      "from": "\tlet raw = try shm.DupFD()\n",
+      "to": "\tlet dup = try shm.DupFD()\n\tlet _ = rawClose(dup)\n\tlet raw = dup - 1\n",
+      "rule": "AdoptShm hands on a duplicate, never the Shm's own number (the one below the duplicate's in the law's case): the Shm's Close after the handoff would close whatever descriptor has that number by then.",
+      "killers": [
+        "std/net:law:shmfdCase.AShmHandedOnIsClosedOnce"
+      ]
     }
   ]
 }
