@@ -5,8 +5,8 @@ type Factory { Get() string }
 type Holder { Value string } implements Store
 type Build {} implements Factory
 func Get(h Holder) string { h.Value }
-func Get(_ Build) string { again() }
-func again() string { with W { Store.Get() } }
-let W = context { // want S108
+func Get(_ Build) string  { again() }
+func again() string       { with W { Store.Get() } }
+let W = context {         // want S108
 	Store: Holder{Value: with context { Factory: Build } { Factory.Get() }},
 }
