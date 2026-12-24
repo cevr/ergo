@@ -1,0 +1,30 @@
+// A field's composite literal writes its type (Go spec, Composite literals):
+// only an element of a slice, array or map literal, or a map's key, elides
+// it. So {} for a field of type int is refused, and so is {A: 1} for a field
+// of a record type. The self-hosted checker once said nothing of either.
+
+type Count { N int }
+
+type Named { Left int, Name string }
+
+type Point { A int }
+
+type Whole {
+	P  Point,
+	Ps []Point,
+	M  Map[string, Point],
+	T  (int, int),
+}
+
+func main() {
+	_ = Count{{}}                // want S108 "missing type in composite literal; write int{}"
+	_ = Count{N: {}}             // want S108 "missing type in composite literal; write int{}"
+	_ = Named{Left: 1, Name: {}} // want S108 "missing type in composite literal; write string{}"
+	_ = Whole{
+		P:  {A: 1},        // want S108 "missing type in composite literal; write Point{A: 1}"
+		Ps: {{A: 1}},      // want S108 "missing type in composite literal; write []Point{{A: 1}}"
+		M:  {"a": {A: 1}}, // want S108 "missing type in composite literal; write Map[string, Point]{"
+		T:  {},            // want S108 "missing type in composite literal; write (int, int){}"
+	}
+	_ = Whole{P: Point{A: 1}, Ps: []Point{{A: 1}}, M: Map[string, Point]{"a": {A: 1}}, T: (1, 2)}
+}

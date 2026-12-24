@@ -228,6 +228,10 @@ type Typer {
 	// its trailing block instantiates, with its signature, read by noteTry.
 	valueCalls   []fnValueCall,
 	refusedTypes []bool,
+	// methodValue is whether the selector just typed is a method value.
+	// Its type reaches its context but no Entry: a selector with an Entry
+	// is a field (diag/init_cycles.ergo, nb2/fromcheck/methodvalues.ergo).
+	methodValue bool,
 }
 
 // valueCall is a call of a function value and the value's signature.
@@ -713,7 +717,7 @@ func newTyper(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, MachineConvs: []Conv{}, RowConvs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, WiredDecodeByNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, writeElem: option.None, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}}
+	Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, MachineConvs: []Conv{}, RowConvs: []Conv{}, Narrows: []Narrow{}, convHi: []convBound{}, Lits: []LitRows{}, BlockRows: []BlockRow{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, WiredNeeds: []DecodeRow{}, WiredDecodeByNeeds: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, Builtins: []BuiltinCall{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, inferring: option.None, badNodes: bad, writeTarget: -1, writeElem: option.None, tries: []tryRow{}, usesStack: []useRow{}, valueCalls: []fnValueCall{}, refusedTypes: []bool{}, methodValue: false}
 }
 
 // ComparisonsAndLogicalsAreBool: a comparison and a logical operation
@@ -2802,7 +2806,11 @@ func typed(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Wan
 	let ty = exprType(s, k, t, x, w)
 	match ty {
 	case option.Some[dense.ID[store.TKey]] as r:
-		note(k, t, x, r.Value)
+		if t.methodValue {
+			t.methodValue = false
+		} else {
+			note(k, t, x, r.Value)
+		}
 	case option.None:
 	}
 	ty
@@ -3039,6 +3047,9 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			option.None
 		}
 	case syntax.CompositeLit as cl:
+		if literalTypesRefusesField(s, k, t, x, cl, w) {
+			return option.None
+		}
 		let res = composite(s, k, t, x, cl, w)
 		if !isSome(res) {
 			match dense.Unpack(cl.Type) {
