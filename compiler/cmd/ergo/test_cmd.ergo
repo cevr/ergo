@@ -316,14 +316,11 @@ func testCmdCaseSource(workDir string, targets []string, pkgDir string) string {
 }
 
 // testCmdHostFor is host for the cases of the package the runner names
-// source (laws.ForSource): each reads it as os.TestSource(), and a compiled
-// one is told stdDir, the std the run resolved (laws.ForStd), when there is
-// one.
-func testCmdHostFor(host option.Option[laws.LawHost], source string, stdDir string) option.Option[laws.LawHost] {
+// source (laws.ForSource): each reads it as os.TestSource().
+func testCmdHostFor(host option.Option[laws.LawHost], source string) option.Option[laws.LawHost] {
 	match host {
 	case option.Some as h:
-		let own = h.Value.ForSource(source)
-		option.Some[laws.LawHost]{Value: if stdDir == "" { own } else { own.ForStd(stdDir) }}
+		option.Some[laws.LawHost]{Value: h.Value.ForSource(source)}
 	case option.None:
 		option.None
 	}
@@ -637,7 +634,7 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 				continue
 			}
 			let source = testCmdCaseSource(workDir, effTargets, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]))
-			let caseHost = testCmdHostFor(host, source, if stdDir == "" { "" } else { filepath.AbsFrom(workDir, stdDir) })
+			let caseHost = testCmdHostFor(host, source)
 			let pkgPats = testexec.EvalPatterns{
 				Filter:  evalPats.Filter,
 				Skip:    if sel.ResolvedSkipLaw != "" && opts.SkipLaw == "" { "" } else { evalPats.Skip },
