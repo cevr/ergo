@@ -1,0 +1,11 @@
+// Package two provides an operation type of a module no require names and no
+// folder holds: a test run must refuse it.
+
+import example.com/absent/size
+
+// Minus provides the absent Size.
+type Minus {} implements size.Size
+
+func Count(_ Minus) int { -1 }
+
+let underMinus = context { size.Size: Minus }
