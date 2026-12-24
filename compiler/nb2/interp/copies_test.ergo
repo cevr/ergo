@@ -139,11 +139,11 @@ let copiesMaterializeKinds = []string{"eq", "mapget", "slots", "transform", "map
 
 // copiesMaterializeProg builds a program whose Main() int reaches the caller
 // named kind nCalls times, over a slice that a call returned to its frame,
-// and returns 1. Its mir.Table holds extraTypes extra record types, so a deep
-// copy of the Machine allocates in proportion to extraTypes.
-func copiesMaterializeProg(kind string, nCalls int, extraTypes int) mir.Program {
-	let base = copiesOBinProgram(0, extraTypes)
-	let mut t = base.Types
+// and returns 1. It holds extraFuncs functions that nothing calls, so a deep
+// copy of the Machine allocates in proportion to extraFuncs. (A growing
+// mir.Table would also count the Table external hands to hashExtern.)
+func copiesMaterializeProg(kind string, nCalls int, extraFuncs int) mir.Program {
+	let mut t = mir.NewTable()
 	let strsTy = mir.SliceOf(&t, mir.TString)
 	let intsTy = mir.SliceOf(&t, mir.TInt)
 	let mapTy = mir.MapOf(&t, mir.TString, mir.TInt)
@@ -194,7 +194,11 @@ func copiesMaterializeProg(kind string, nCalls int, extraTypes int) mir.Program 
 		ins(mir.OSlice, 1, -1, -1, -1, 0, []int{0, 0}, ""),
 		ins(mir.ORet, -1, 1, -1, -1, 0, []int{}, ""),
 	}, 0)
-	mir.Program{Types: t, Funcs: []mir.Func{mainFn, words}, Strs: []string{"k"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	let mut funcs = []mir.Func{mainFn, words}
+	for _ in 0..extraFuncs {
+		funcs = funcs.Append(words)
+	}
+	mir.Program{Types: t, Funcs: funcs, Strs: []string{"k"}, Entry: 0, Globals: []int{}, Inits: []int{}}
 }
 
 // copiesHostReplayAt returns a hosttapeReplay positioned at index k of the
@@ -417,10 +421,10 @@ type copiesCount {
 
 	// MaterializeReadsTheMachineInPlace: each caller of interpMaterializeMut
 	// hands it the Machine it holds, so no call of one copies the Machine.
-	// For each of copiesMaterializeKinds, across small and large
-	// Machine.P.Types tables (0 and 64 extra record types), reaching the
-	// caller 8 times allocates no more as the type table grows; over names
-	// the kinds that do.
+	// For each of copiesMaterializeKinds, across a small and a large
+	// Machine.P.Funcs (0 and 64 functions nothing calls), reaching the caller
+	// 8 times allocates no more as the program grows; over names the kinds
+	// that do.
 	law MaterializeReadsTheMachineInPlace() {
 		let mut wrong = ""
 		let mut over = ""
