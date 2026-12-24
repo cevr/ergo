@@ -37,7 +37,7 @@ func signalmodelExtern(m mut Machine, name string, args []V) V fails Defect {
 			}
 		}
 		let mut xs = []V{args[0]}
-		for k in xsOf(interpMaterialize(*m, args[1])) {
+		for k in xsOf(interpMaterializeIn(m, args[1])) {
 			xs = xs.Append(IntV(signalmodelCode(k.N)))
 		}
 		let _ = newCell(m, signalmodelCellTy, V{..unit(), N: id, Xs: xs})

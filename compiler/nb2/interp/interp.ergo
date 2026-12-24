@@ -949,7 +949,7 @@ func interpBytesText(m Machine, v V) V {
 	V{..unit(), S: raw.Text()}
 }
 
-func interpMaterialize(m Machine, v V) V {
+func interpMaterializeIn(m mut Machine, v V) V {
 	if v.Box.Len() == 0 && v.Xs.Len() == 0 {
 		return v
 	}
@@ -959,14 +959,32 @@ func interpMaterialize(m Machine, v V) V {
 			let bid = m.sliceVers[ver].buf
 			let mut xs = MakeSlice[V](vhi - vlo)
 			for i in vlo..vhi {
-				xs = xs.Append(interpMaterialize(m, m.slices[bid][i]))
+				xs = xs.Append(interpMaterializeIn(m, m.slices[bid][i]))
 			}
 			return sharedV(xs, v.Cap)
 		}
-		let es = interpSliceElems(m, v)
+		let mut path = []int{}
+		let mut cur = ver
+		for m.sliceVers[cur].buf == 0 {
+			path = path.Append(cur)
+			cur = m.sliceVers[cur].next
+		}
+		let bid = m.sliceVers[cur].buf
+		let mut es = MakeSlice[V](vhi - vlo)
+		for i in vlo..vhi {
+			es = es.Append(m.slices[bid][i])
+		}
+		let mut k = path.Len() - 1
+		for k >= 0 {
+			let d = m.sliceVers[path[k]]
+			if d.idx >= vlo && d.idx < vhi {
+				es[d.idx-vlo] = d.val
+			}
+			k = k - 1
+		}
 		let mut xs = MakeSlice[V](es.Len())
 		for x in es {
-			xs = xs.Append(interpMaterialize(m, x))
+			xs = xs.Append(interpMaterializeIn(m, x))
 		}
 		return sharedV(xs, v.Cap)
 	}
@@ -974,7 +992,7 @@ func interpMaterialize(m Machine, v V) V {
 	if id > 0 {
 		let mut xs = MakeSlice[V](hi - lo)
 		for i in lo..hi {
-			xs = xs.Append(interpMaterialize(m, m.slices[id][i]))
+			xs = xs.Append(interpMaterializeIn(m, m.slices[id][i]))
 		}
 		return sharedV(xs, v.Cap)
 	}
@@ -982,7 +1000,7 @@ func interpMaterialize(m Machine, v V) V {
 	case option.Some as s:
 		let mut xs = MakeSlice[V](s.Value.Xs.Len())
 		for x in s.Value.Xs {
-			xs = xs.Append(interpMaterialize(m, x))
+			xs = xs.Append(interpMaterializeIn(m, x))
 		}
 		return sharedV(xs, v.Cap)
 	case option.None:
@@ -991,13 +1009,13 @@ func interpMaterialize(m Machine, v V) V {
 	if v.Xs.Len() > 0 {
 		let mut out = MakeSlice[V](v.Xs.Len())
 		for x in v.Xs {
-			out = out.Append(interpMaterialize(m, x))
+			out = out.Append(interpMaterializeIn(m, x))
 		}
 		xs = out
 	}
 	match v.Box.Get(0) {
 	case option.Some as b:
-		let mb = interpMaterialize(m, b.Value)
+		let mb = interpMaterializeIn(m, b.Value)
 		return V{..v, Xs: xs, Box: v.Box.Put(0, mb)}
 	case option.None:
 	}
@@ -1005,6 +1023,14 @@ func interpMaterialize(m Machine, v V) V {
 		return V{..v, Xs: xs}
 	}
 	v
+}
+
+// interpMaterialize is the by-value wrapper kept for the two remaining
+// callers in interpFinishResult; it goes when the depth-zero row
+// (NB2-INTERP-GUARDS-INTERPFINISHRESULT-AT-DEPTH-ZERO-...) is on main.
+func interpMaterialize(m Machine, v V) V {
+	let mut m0 = m
+	interpMaterializeIn(&m0, v)
 }
 
 func interpFinishResult(m Machine, fb fiber, r Result) Result {
@@ -1337,8 +1363,8 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 		} else if op == mir.OMove {
 			ls[ins.D] = ls[ins.A]
 		} else if op == mir.OBin {
-			let ba = if ins.C == mir.BEq || ins.C == mir.BNe { interpMaterialize(*m, ls[ins.A]) } else { ls[ins.A] }
-			let bb = if ins.C == mir.BEq || ins.C == mir.BNe { interpMaterialize(*m, ls[ins.B]) } else { ls[ins.B] }
+			let ba = if ins.C == mir.BEq || ins.C == mir.BNe { interpMaterializeIn(m, ls[ins.A]) } else { ls[ins.A] }
+			let bb = if ins.C == mir.BEq || ins.C == mir.BNe { interpMaterializeIn(m, ls[ins.B]) } else { ls[ins.B] }
 			let (r, berr) = binary(m.P.Types, f.Locals[ins.A], ins.C, ba, bb)
 			if berr != "" {
 				return defect(berr)
@@ -1427,7 +1453,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				continue
 			}
 			if kx == kTransform && vs.Len() > 2 {
-				vs[2] = interpMaterialize(*m, vs[2])
+				vs[2] = interpMaterializeIn(m, vs[2])
 			}
 			if fb.sched && kx == kTransform {
 				// The calls run on fibers of their own, up to the limit at
@@ -1514,7 +1540,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			} else {
 				if strings.HasPrefix(ins.S, "ergo_slots_") {
 					for i, x in vs {
-						vs[i] = interpMaterialize(*m, x)
+						vs[i] = interpMaterializeIn(m, x)
 					}
 				}
 				external(m, ins.S, vs) catch {
@@ -1677,31 +1703,31 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 		} else if isCoreOp(op) {
 			stepCore(m, &ls, ins)
 		} else if op == mir.OMapGet {
-			match mapFind(ls[ins.A], interpMaterialize(*m, ls[ins.B])) {
+			match mapFind(ls[ins.A], interpMaterializeIn(m, ls[ins.B])) {
 			case option.Some as v:
 				ls[ins.D] = v.Value
 			case option.None:
 				ls[ins.D] = zeroVal(m.P.Types, f.Locals[ins.D])
 			}
 		} else if isSeqOp(op) {
-			let r = stepSeq(m, f, ls, ins) catch {
+			let r = stepSeq(m, f, &ls, ins) catch {
 			case Defect as d:
 				return defect(d.Msg)
 			}
 			if ins.D >= 0 {
 				ls[ins.D] = r
 			}
-		} else if op == mir.OIfaceMake && takesCell(m.P.Funcs, ls, ins.Xs) {
+		} else if op == mir.OIfaceMake && takesCell(&m.P.Funcs, &ls, ins.Xs) {
 			let mut xs = []V{newCell(m, f.Locals[ins.A], ls[ins.A])}
 			for x in ins.Xs {
 				xs = xs.Append(ls[x])
 			}
 			ls[ins.D] = V{..unit(), N: f.Locals[ins.A], Xs: xs}
-		} else if op == mir.OIfaceData && cellOf(m.P.Funcs, ls[ins.A]) >= 0 {
-			ls[ins.D] = m.cells[cellOf(m.P.Funcs, ls[ins.A])]
+		} else if op == mir.OIfaceData && cellOf(&m.P.Funcs, ls[ins.A]) >= 0 {
+			ls[ins.D] = m.cells[cellOf(&m.P.Funcs, ls[ins.A])]
 		} else if op == mir.OCallClo || op == mir.OIfaceCall {
-			let (fn, lead0) = callee(m, f, ins, ls)
-			let c = if op == mir.OIfaceCall { cellOf(m.P.Funcs, ls[ins.A]) } else { -1 }
+			let (fn, lead0) = callee(m, f, ins, &ls)
+			let c = if op == mir.OIfaceCall { cellOf(&m.P.Funcs, ls[ins.A]) } else { -1 }
 			let lead = if c >= 0 { []V{m.cells[c]} } else { lead0 }
 			if fn < 0 {
 				return defect("nb2 interp: no operation \(ins.S)")
@@ -2187,7 +2213,7 @@ func firingExtern(m mut Machine, name string) V fails Defect {
 // external runs the extern or builtin name on args.
 func external(m mut Machine, name string, args []V) V fails Defect {
 	if name == "ergo_hash" {
-		let hargs = if args.Len() == 2 { []V{args[0], interpMaterialize(*m, args[1])} } else { args }
+		let hargs = if args.Len() == 2 { []V{args[0], interpMaterializeIn(m, args[1])} } else { args }
 		return try hashExtern(m.P.Types, hargs)
 	}
 	if strings.HasPrefix(name, "ergo_ref_") {
@@ -2436,9 +2462,9 @@ law FloatsConvertToIntegersAsErgoDoes() {
 
 // takesCell is whether one of the functions in locals xs (an OIfaceMake's
 // operations) takes its receiver mut.
-func takesCell(fs []mir.Func, ls []V, xs []int) bool {
+func takesCell(fs mut []mir.Func, ls mut []V, xs []int) bool {
 	for x in xs {
-		if mutRecv(fs, ls[x].N) {
+		if mutRecv(fs, (*ls)[x].N) {
 			return true
 		}
 	}
@@ -2446,13 +2472,13 @@ func takesCell(fs []mir.Func, ls []V, xs []int) bool {
 }
 
 // mutRecv is whether function fn takes its first parameter mut.
-func mutRecv(fs []mir.Func, fn int) bool {
-	fn >= 0 && fn < fs.Len() && fs[fn].MutArgs.Len() > 0 && fs[fn].MutArgs[0]
+func mutRecv(fs mut []mir.Func, fn int) bool {
+	fn >= 0 && fn < (*fs).Len() && (*fs)[fn].MutArgs.Len() > 0 && (*fs)[fn].MutArgs[0]
 }
 
 // cellOf is the cell an interface value v holds its provider in, -1 when
 // it holds the provider itself.
-func cellOf(fs []mir.Func, v V) int {
+func cellOf(fs mut []mir.Func, v V) int {
 	let xs = xsOf(v)
 	for k, x in xs {
 		if k > 0 && mutRecv(fs, x.N) {
@@ -2466,8 +2492,8 @@ func cellOf(fs []mir.Func, v V) int {
 // v, the interface value it was called on, after its value exit and its
 // failure exit alike.
 func cellBack(m mut Machine, v V, fn int, r Result) {
-	let c = cellOf(m.P.Funcs, v)
-	if c >= 0 && mutRecv(m.P.Funcs, fn) && r.Muts.Len() > 0 {
+	let c = cellOf(&m.P.Funcs, v)
+	if c >= 0 && mutRecv(&m.P.Funcs, fn) && r.Muts.Len() > 0 {
 		m.cells[c] = r.Muts[0]
 	}
 }

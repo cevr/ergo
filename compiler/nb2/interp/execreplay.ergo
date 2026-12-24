@@ -191,9 +191,9 @@ func execreplayFromV(v V) execreplayRun {
 // interpreter. A replay's handle is negative, as a carrier's is.
 func execreplayExtern(m mut Machine, name string, args []V) V fails Defect {
 	if name == execreplayNew {
-		let errs = xsOf(interpMaterialize(*m, args[1]))
+		let errs = xsOf(interpMaterializeIn(m, args[1]))
 		let mut cs = []execreplayChunk{}
-		for i, t in xsOf(interpMaterialize(*m, args[0])) {
+		for i, t in xsOf(interpMaterializeIn(m, args[0])) {
 			cs = cs.Append(execreplayChunk{text: t.S, err: i < errs.Len() && errs[i].N != 0})
 		}
 		let h = newCell(m, execreplayCellTy, execreplayRun{chunks: cs, status: args[2].N, caller: args[3].N != 0, done: false}.execreplayToV())
