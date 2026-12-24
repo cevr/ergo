@@ -684,7 +684,7 @@ func testCmdRun(args []string, workDir string, environ []string, exe string, hos
 					continue
 				}
 				let (nativeProg, nativeRoot) = nativeTestProgram(loaded, pkgPath, driver.PackageDir(pkgStore, targetTbl.PkgIndices[int(tid)]), stdDir)
-				let tiered = secondTierPackage(label, tKey, u, caseHost, nativeProg, nativeRoot, nativeExterns(stdDir), testCmdCacheRoot(environ), effSeed, driver.PackageRootCLinks(pkgStore, targetTbl.PkgIndices[int(tid)]))
+				let tiered = secondTierPackage(label, tKey, u, caseHost, nativeProg, nativeRoot, nativeExterns(stdDir), testCmdWorkRoot(environ, workDir), effSeed, driver.PackageRootCLinks(pkgStore, targetTbl.PkgIndices[int(tid)]))
 				if receiptPath != "" && tiered.ExitCode != 2 {
 					let text = testexec.FormatLawReceiptJSON(source, checkRep.Revision, effSeed, testReceiptTarget, receiptEntriesOf(tiered.Stdout))
 					let writeFailed = writeReceipt(receiptPath, text)
@@ -807,24 +807,27 @@ func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root
 
 // testCmdPastTheBudget is cases whose laws the interpreter handed on (handOn:
 // a spent step budget, a C call), judged on the native route directly from
-// their already-lowered state (laws.JudgeHandedOnNative, in a work folder under
-// cacheRoot) without repeating candidate collection or mir-interp: a hand-on
-// is a tier boundary, not a verdict. With no such law, no cache root, or a
-// work folder that cannot be made, cases stay as they are. links is the root
-// module's link c lines, which link the image of a law whose case calls C as
-// ergo build links the program.
-func testCmdPastTheBudget(cases []backend.TestCase, handOn laws.HandedOn, host option.Option[laws.LawHost], prog load.Program, root string, cacheRoot string, seed uint64, links []driver.CLink) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
+// their already-lowered state (laws.JudgeHandedOnNative, in a work folder
+// below workRoot, or below testCmdSystemTemp when it is "", removed after)
+// without repeating candidate collection or mir-interp: a hand-on is a tier
+// boundary, not a verdict. With no such law, cases stay as they are; when the
+// work folder cannot be made, each handed-on law stays refused and its
+// refusal says so (testCmdNoWorkFolder). links is the root module's link c
+// lines, which link the image of a law whose case calls C as ergo build links
+// the program.
+func testCmdPastTheBudget(cases []backend.TestCase, handOn laws.HandedOn, host option.Option[laws.LawHost], prog load.Program, root string, workRoot string, seed uint64, links []driver.CLink) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
 	let spent = handOn.Names
-	if spent.Len() == 0 || cacheRoot == "" {
+	if spent.Len() == 0 {
 		return cases
 	}
-	fs.Writes.MkdirAll(cacheRoot) catch {
+	let below = if workRoot == "" { testCmdSystemTemp } else { workRoot }
+	fs.Writes.MkdirAll(below) catch {
 	case fs.Denied | fs.Failed:
-		return cases
+		return testCmdNoWorkFolder(cases, spent, below)
 	}
-	let dir = fs.MkdirTemp(cacheRoot, "ergo-test-") catch {
+	let dir = fs.MkdirTemp(below, "ergo-test-") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return cases
+		return testCmdNoWorkFolder(cases, spent, below)
 	}
 	let runner = laws.NativeImageRunner{NativeDir: dir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host, Links: links}
 	let native = laws.JudgeHandedOnNative(runner, prog, root, handOn)
@@ -836,6 +839,24 @@ func testCmdPastTheBudget(cases []backend.TestCase, handOn laws.HandedOn, host o
 			if n.Name == c.Name && slices.Contains(spent, c.Name) {
 				next = n
 			}
+		}
+		out = out.Append(next)
+	}
+	out
+}
+
+// testCmdNoWorkFolder is cases with the refusal of each law of spent saying
+// that no native run judged it, for no work folder could be made under workRoot.
+func testCmdNoWorkFolder(cases []backend.TestCase, spent []string, workRoot string) []backend.TestCase {
+	let mut out = []backend.TestCase{}
+	for c in cases {
+		let mut next = c
+		match c.Outcome {
+		case backend.CaseRefused as r:
+			if slices.Contains(spent, c.Name) {
+				next = backend.TestCase{..c, Outcome: backend.CaseRefused{r.Why + "; no native run judged it: cannot make a work folder under " + workRoot}}
+			}
+		case _:
 		}
 		out = out.Append(next)
 	}
@@ -894,6 +915,22 @@ func testCmdCasesOutput(cases []backend.TestCase) backend.Tested fails backend.R
 func testCmdCacheRoot(environ []string) string {
 	let env = envListToMap(environ)
 	host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS)
+}
+
+// testCmdSystemTemp is the system's temporary folder when TMPDIR names none,
+// as Go's os.TempDir has it.
+let testCmdSystemTemp = "/tmp"
+
+// testCmdWorkRoot is the folder a handed-on law's work folder is made below:
+// the cache root of environ, else its TMPDIR (a relative one is below
+// workDir), else "", which is testCmdSystemTemp.
+func testCmdWorkRoot(environ []string, workDir string) string {
+	let cacheRoot = testCmdCacheRoot(environ)
+	let tmpDir = envListToMap(environ).Get("TMPDIR")
+	if cacheRoot != "" || tmpDir == "" || filepath.IsAbs(tmpDir) {
+		return if cacheRoot != "" { cacheRoot } else { tmpDir }
+	}
+	filepath.Join([]string{workDir, tmpDir})
 }
 
 // testCmdRuntime is the prebuilt freestanding runtime of this platform's
@@ -2058,6 +2095,55 @@ func testCmdLoadDemo(src string) option.Option[load.Program] {
 	option.Some[load.Program]{Value: prog}
 }
 
+// testCmdHandedOnWhy is the refusal testCmdPastTheBudget gives, with workRoot
+// over the files of mem, for the one C-call law JudgeNames handed on, from an
+// empty demo package with no laws and an exec.Runner that runs nothing; "" when
+// the law was not handed on or is not refused. The native tier's own refusal
+// carries "; native: ".
+func testCmdHandedOnWhy(workRoot string, mem fstest.Memory) string {
+	let cAbsSrc = "// ergo:wait none (vouched: abs reads its argument and nothing else)\nextern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n\ntype Abs {\n\tOf(x int32) int32,\n\n\tlaw NonNegative(x int32) {\n\t\tx == int32(-2147483648) || Of(x) >= int32(0)\n\t},\n}\n\ntype CAbs {} implements Abs\n\nfunc Of(_ CAbs, x int32) int32 needs c.Foreign {\n\tcAbs(x)\n}\n"
+	let prog = match testCmdLoadDemo(cAbsSrc) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return ""
+	}
+	let emptyProg = match testCmdLoadDemo("func keep() int { 1 }\n") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return ""
+	}
+	let (cases, handOn) = laws.JudgeNames(prog, "demo/demo", "", []string{"Abs.NonNegative[CAbs]"}) catch {
+	case backend.Refused:
+		return ""
+	}
+	if cases.Len() != 1 || handOn.Names.Len() != 1 || handOn.Names[0] != "Abs.NonNegative[CAbs]" {
+		return ""
+	}
+	let tier2HasNative = match cases[0].Outcome {
+	case backend.CaseRefused as r:
+		strings.Contains(r.Why, "; native: ")
+	case _:
+		return ""
+	}
+	if tier2HasNative {
+		return ""
+	}
+	let judged = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
+		testCmdPastTheBudget(cases, handOn, option.None, emptyProg, "demo/demo", workRoot, uint64(1), []driver.CLink{})
+	}
+	if judged.Len() != 1 {
+		return ""
+	}
+	match judged[0].Outcome {
+	case backend.CaseRefused as r:
+		r.Why
+	case _:
+		""
+	}
+}
+
 // PastTheBudgetJudgesHandedOnEntriesDirectly: testCmdPastTheBudget judges a
 // handed-on law directly from its already-lowered HandedOn batch via
 // laws.JudgeHandedOnNative without re-collecting candidates from prog: given a
@@ -2066,46 +2152,43 @@ func testCmdLoadDemo(src string) option.Option[load.Program] {
 // leaving the Tier-2 refusal untouched.
 // Mutant: cmd-ergo-past-the-budget-reruns-judge-native.
 law PastTheBudgetJudgesHandedOnEntriesDirectly() {
-	let cAbsSrc = "// ergo:wait none (vouched: abs reads its argument and nothing else)\nextern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n\ntype Abs {\n\tOf(x int32) int32,\n\n\tlaw NonNegative(x int32) {\n\t\tx == int32(-2147483648) || Of(x) >= int32(0)\n\t},\n}\n\ntype CAbs {} implements Abs\n\nfunc Of(_ CAbs, x int32) int32 needs c.Foreign {\n\tcAbs(x)\n}\n"
-	let prog = match testCmdLoadDemo(cAbsSrc) {
-	case option.Some as p:
-		p.Value
-	case option.None:
-		return false
-	}
-	let emptyProg = match testCmdLoadDemo("func keep() int { 1 }\n") {
-	case option.Some as p:
-		p.Value
-	case option.None:
-		return false
-	}
-	let (cases, handOn) = laws.JudgeNames(prog, "demo/demo", "", []string{"Abs.NonNegative[CAbs]"}) catch {
-	case backend.Refused:
-		return false
-	}
-	if cases.Len() != 1 || handOn.Names.Len() != 1 || handOn.Names[0] != "Abs.NonNegative[CAbs]" {
-		return false
-	}
-	let tier2HasNative = match cases[0].Outcome {
-	case backend.CaseRefused as r:
-		strings.Contains(r.Why, "; native: ")
-	case _:
-		return false
-	}
-	if tier2HasNative {
-		return false
-	}
+	strings.Contains(testCmdHandedOnWhy("/cache", fstest.NewMemory()), "; native: ")
+}
+
+// PastTheBudgetJudgesWithoutACacheRoot: with no cache root and no TMPDIR ("")
+// testCmdPastTheBudget still runs the native tier, in a work folder made below
+// the system's temporary folder and removed after.
+// Mutant: cmd-ergo-no-cache-root-keeps-the-refusal.
+law PastTheBudgetJudgesWithoutACacheRoot() {
 	let mem = fstest.NewMemory()
-	let judged = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		testCmdPastTheBudget(cases, handOn, option.None, emptyProg, "demo/demo", "/cache", uint64(1), []driver.CLink{})
-	}
-	if judged.Len() != 1 {
+	let why = testCmdHandedOnWhy("", mem)
+	let left = mem.ReadDir(testCmdSystemTemp) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	match judged[0].Outcome {
-	case backend.CaseRefused as r:
-		strings.Contains(r.Why, "; native: ")
-	case _:
-		false
+	strings.Contains(why, "; native: ") && left.Len() == 0
+}
+
+// PastTheBudgetSaysNoWorkFolderCouldBeMade: a work root that is a file leaves
+// the handed-on law refused, and the refusal names the folder that could not
+// hold the work folder.
+// Mutant: cmd-ergo-no-work-folder-says-only-the-budget.
+law PastTheBudgetSaysNoWorkFolderCouldBeMade() {
+	let mem = fstest.NewMemory()
+	mem.WriteFile("/cache", "a file") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
 	}
+	strings.HasSuffix(testCmdHandedOnWhy("/cache", mem), "; no native run judged it: cannot make a work folder under /cache")
+}
+
+// PastTheBudgetWorkRootIsTheCacheRootElseTmpdir: the work root is the cache
+// root when environ has one, else TMPDIR, a relative one below the working
+// folder.
+// Mutant: cmd-ergo-work-root-ignores-tmpdir.
+law PastTheBudgetWorkRootIsTheCacheRootElseTmpdir(cached bool, relative bool) {
+	let tmp = if relative { "TMPDIR=t" } else { "TMPDIR=/t" }
+	let environ = if cached { []string{"ERGO_CACHE=/cache", tmp} } else { []string{tmp} }
+	let want = if cached { "/cache" } else if relative { "/ws/t" } else { "/t" }
+	testCmdWorkRoot(environ, "/ws") == want
 }
