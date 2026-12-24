@@ -1623,3 +1623,36 @@ test BorrowedProjectionsRunNativelyAndForcedBitFails {
 		}
 	}
 }
+
+// ALeakedBlockIsReportedAtExit: a counted image that drops no string it
+// makes ends with status 2 and, on standard error, the number of its live
+// blocks and one line for the one it leaks: 150 bytes, which with the
+// cell's 16 fill the class of 192. It links and runs the image, under a
+// memory bound the kernel holds, because the report reads the heap the C
+// runtime made and keeps its place in the entry's own frame across real
+// calls: ALeakIsNamedByItsType's model has neither.
+// Mutant emit-leak-report-keeps-its-place-below-the-frame.
+test ALeakedBlockIsReportedAtExit {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	let main = mir.Func{
+		..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, mir.TString, mir.TString, mir.TInt}, mir.TInt, []int{}, []mir.Ins{}, 0),
+		Code: []mir.Ins{
+			mkIns(mir.OStr, 1, 0, -1, -1),
+			mkIns(mir.OStr, 2, 1, -1, -1),
+			mkIns(mir.OBin, 3, 1, 2, mir.BAdd),
+			mkIns(mir.OConst, 4, -1, -1, -1),
+			mkIns(mir.ORet, -1, 4, -1, -1),
+		},
+	}
+	let p = mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{main}, Strs: []string{strings.Repeat("a", 100), strings.Repeat("b", 50)}, Entry: 0, Globals: []int{}, Inits: []int{}}
+	with onEmitHost {
+		let img = try LinkedRC(p, nativert.PrebuiltLinuxAmd64(), true)
+		try fs.Writes.WriteFileMode("leaks_one", img.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		let r = try exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--", dir + "/leaks_one"}))
+		assert "\(r.Status)|\(r.Stdout)|\(r.Stderr)" == "2|0\n|fatal error: rc: live blocks at exit: 1\n  150 bytes, count 1, class 192\n"
+	}
+}
