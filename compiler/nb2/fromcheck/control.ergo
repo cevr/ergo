@@ -1637,6 +1637,10 @@ func readOnlyUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refus
 		return false
 	}
 	let se = match syntax.ViewOf(tr, par) {
+	case syntax.ContextEntry as e:
+		// A named provider is lent to each with that builds the context
+		// (resources R11, capsLent): its owner still closes it.
+		return dense.Unpack(e.Value) == (option.Some{Value: x})
 	case syntax.SelectorExpr as s:
 		s
 	case syntax.CallExpr as ce:
@@ -1659,6 +1663,47 @@ func readOnlyUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refus
 			return try controlLendCall(pb, fb, x, gp, try text(pb, fb, se.Sel))
 		}
 	case _:
+	}
+	true
+}
+
+// controlEntryShapes are the ways a frame lends its local o#, a One of
+// capsWithHead, to a with's context, each binding r#: inline, by a
+// local context, twice, and with an exit action in the block.
+let controlEntryShapes = []string{
+	"let r# = with context { A: o# } { add(5); A.Get() }",
+	"let w# = context { A: o# }; let r# = with w# { add(5); A.Get() }",
+	"let s# = with context { A: o# } { add(5); A.Get() }; let r# = with context { A: o# } { add(5); s# * 0 + A.Get() }",
+	"let r# = with context { A: o# } { let c = Src.Log(); add(5); scope.OnExit() { c.Update(func(v int) int { v*100 + 33 }) }; A.Get() }",
+}
+
+// AContextLendsTheLocalItNames: a Closer local a context's entry names is
+// lent to each with that builds the context (resources R11), so its own
+// frame closes it, once, at the frame's end: after every block, last
+// declared first, an exit action of a block in its place among them. The
+// frames are every pair of controlEntryShapes over two locals; a trace's
+// digit pairs are 5 a block, 33 an exit action, 9n the Close of One n and 8
+// the caller, then the sum of the two results.
+//
+// Kills 'fromcheck-lend-to-a-context-moves'.
+law AContextLendsTheLocalItNames() {
+	for a in 0..controlEntryShapes.Len() {
+		for b in 0..controlEntryShapes.Len() {
+			let mut body = ""
+			let mut blocks = ""
+			let mut ends = ""
+			for i, k in []int{a, b} {
+				let id = i + 1
+				body = body + "let o\(id) = one(\(id)); " + strings.ReplaceAll(controlEntryShapes[k], "#", "\(id)") + "; "
+				blocks = blocks + (if k == 2 { "0505" } else { "05" })
+				ends = "9\(id)" + ends
+				if k == 3 {
+					ends = "33" + ends
+				}
+			}
+			let want = strings.TrimPrefix(blocks, "0") + ends + "0803"
+			assert (body, capsWithRun("{ " + body + "r1 + r2 }")) == (body, want)
+		}
 	}
 	true
 }
