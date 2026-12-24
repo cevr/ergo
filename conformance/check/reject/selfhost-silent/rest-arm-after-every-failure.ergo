@@ -29,8 +29,8 @@ func g() int {
 		0
 	case D:
 		1
-	case _:
-		2 // want S108 "this arm is unreachable: the arms before it handle every failure of th"
+	case _: // want S108 "this arm is unreachable: the arms before it handle every failure of th"
+		2
 	}
 }
 func main() {}
