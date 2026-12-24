@@ -46,6 +46,7 @@ docs/receipts/native-io.md	-	the native reactor (io_uring per worker) against Go
 docs/receipts/native-actors.md	-	the native actors against the Go route: instructions per hop, message and spawn+exit, bytes per idle actor against Go and BEAM, the seeded script agreement (NB-5A)
 docs/receipts/native-scopes.md	-	the native frame scopes against the Go route: instructions per fork+join of 1, 8 and 64 children, a million tasks' memory, the seeded script agreement (NB-5A)
 docs/receipts/native-start.md	-	what the native runtime's start (ergo_rt_init) costs every program: instructions and bytes before and after, where they go, what a program could skip (NB-5A)
+docs/receipts/native-workers.md	-	what multi-worker native ergo-self costs and gives at cfg.workers 1, 2, 4 and 8: instructions, wall time, atomic RC counts, TSan reports, and unshared blocks crossing tasks
 docs/receipts/native-test-silent.md	-	the twelve packages cut at 600 s under bin/ergo-self test: stopping law, own time or bound, and tier (SWEEP7 N9)
 docs/receipts/native-test-memory.md	-	the law, peak memory and live-heap allocation holder for the four packages that end by memory under bin/ergo-self test, to split each holder into its own fix unit
 docs/receipts/native-test-slowdown.md	-	the bisect between 2460afedb6 and caea483b66 that names the commit which slowed the native test of std/tz/host, with its times
