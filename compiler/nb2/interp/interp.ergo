@@ -1027,7 +1027,7 @@ func interpMaterializeMut(m mut Machine, v V) V {
 		for x in s.Value.Xs {
 			xs = xs.Append(m.interpMaterializeMut(x))
 		}
-		return sharedV(xs, v.Cap)
+		return V{..v, Xs: []V{}, Box: v.Box.Put(sharedKey, V{..unit(), Xs: xs})}
 	case option.None:
 	}
 	let mut xs = v.Xs
@@ -1290,6 +1290,7 @@ let RDefect = 2
 // Machine.slices backing buffers (each buffer's initial host capacity
 // plus each host growth). FinishCalls counts calls to interpFinishResult
 // (top-level result materialization at hostDepth == 0 && fb.st.top == 0).
+// EdgeClones counts inline-parts copies made by enter on SSA block edges.
 // The run queue's turns (fiber.ergo, schedule): main is the entry's
 // fiber, end the run's end once it has one; Waited counts the turns that
 // ended at a wait or a give-way (the nb2 command reads it: such a run has
@@ -1308,7 +1309,7 @@ let RDefect = 2
 // the first operation this tier does not perform, as a defect naming it,
 // noResult while there is none; once set the run ends with it. tapeTurn
 // is whose entry of a replayed tape is next (hosttapeGivesWay).
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeCur hosttapeReplay, fiberNames hosttapeFibers, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, FinishCalls int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, sliceVers []interpSliceVer, refused Result, tapeTurn hosttapeTurn, refHeld Map[int, int] }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeCur hosttapeReplay, fiberNames hosttapeFibers, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, FinishCalls int, EdgeClones int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, sliceVers []interpSliceVer, refused Result, tapeTurn hosttapeTurn, refHeld Map[int, int] }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -1330,7 +1331,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, FinishCalls: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, sliceVers: []interpSliceVer{interpSliceVer{buf: 0, idx: 0, val: unit(), next: 0}}, refused: noResult(), tapeTurn: hosttapeFirstTurn(hosttapeNewReplay()), refHeld: Map[int, int]{}}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, FinishCalls: 0, EdgeClones: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, sliceVers: []interpSliceVer{interpSliceVer{buf: 0, idx: 0, val: unit(), next: 0}}, refused: noResult(), tapeTurn: hosttapeFirstTurn(hosttapeNewReplay()), refHeld: Map[int, int]{}}
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
@@ -1391,8 +1392,9 @@ func TextOf(t mir.Table, ty int, v V, entry string) string {
 	}
 	if tt.Kind == mir.KRecord {
 		let mut parts = []string{}
+		let xs = xsOf(v)
 		for i, f in tt.Fields {
-			parts = parts.Append(f.Name + ":" + TextOf(t, f.T, v.Xs[i], entry))
+			parts = parts.Append(f.Name + ":" + TextOf(t, f.T, xs[i], entry))
 		}
 		return mir.ShownName(tt, entry) + "{" + strings.Join(parts, " ") + "}"
 	}
@@ -1469,7 +1471,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 					}
 					ls[ins.C] = V{..unit(), N: got.Fail, Xs: []V{got.V}}
 					if f.SSA {
-						enter(&ls, &m.Copied, f.LabelParams[ins.B], f.EdgeB[at])
+						m.enter(fi, &ls, f.LabelParams[ins.B], f.EdgeB[at])
 					}
 					pc = m.labels[fi][ins.B]
 				} else {
@@ -1477,7 +1479,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 						ls[ins.D] = got.V
 					}
 					if f.SSA && ins.B >= 0 {
-						enter(&ls, &m.Copied, f.LabelParams[ins.K], f.EdgeA[at])
+						m.enter(fi, &ls, f.LabelParams[ins.K], f.EdgeA[at])
 						pc = m.labels[fi][ins.K]
 					}
 				}
@@ -1498,11 +1500,11 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				}
 				if s.Jump >= 0 {
 					if f.SSA {
-						enter(&ls, &m.Copied, f.LabelParams[s.Jump], f.EdgeB[at])
+						m.enter(fi, &ls, f.LabelParams[s.Jump], f.EdgeB[at])
 					}
 					pc = m.labels[fi][s.Jump]
 				} else if f.SSA && ins.B >= 0 {
-					enter(&ls, &m.Copied, f.LabelParams[ins.K], f.EdgeA[at])
+					m.enter(fi, &ls, f.LabelParams[ins.K], f.EdgeA[at])
 					pc = m.labels[fi][ins.K]
 				}
 			}
@@ -1735,14 +1737,26 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			let fv = xsOf(ls[ins.A])[ins.B]
 			ls[ins.D] = if mir.Boxed(m.P.Types, f.Locals[ins.A], ins.B) { unboxV(m.P.Types, f.Locals[ins.D], fv) } else { fv }
 		} else if op == mir.OSetField {
-			let mut r = ls[if ins.C >= 0 { ins.C } else { ins.D }]
-			if mir.Boxed(m.P.Types, f.Locals[ins.D], ins.B) {
-				m.Boxes = m.Boxes + 1
-				r.Xs[ins.B] = boxV(ls[ins.A])
+			let srcIdx = if ins.C >= 0 { ins.C } else { ins.D }
+			let mut r = ls[srcIdx]
+			if r.Box.Get(sharedKey) != option.None {
+				let mut xs = xsOf(r)
+				if mir.Boxed(m.P.Types, f.Locals[ins.D], ins.B) {
+					m.Boxes = m.Boxes + 1
+					xs[ins.B] = boxV(ls[ins.A])
+				} else {
+					xs[ins.B] = ls[ins.A]
+				}
+				ls[ins.D] = withXs(r, xs)
 			} else {
-				r.Xs[ins.B] = ls[ins.A]
+				if mir.Boxed(m.P.Types, f.Locals[ins.D], ins.B) {
+					m.Boxes = m.Boxes + 1
+					r.Xs[ins.B] = boxV(ls[ins.A])
+				} else {
+					r.Xs[ins.B] = ls[ins.A]
+				}
+				ls[ins.D] = r
 			}
-			ls[ins.D] = r
 		} else if op == mir.OVariant {
 			let boxed = mir.VariantBoxed(m.P.Types, f.Locals[ins.D], ins.B)
 			if boxed {
@@ -1805,7 +1819,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			ls[ins.D] = if isStr { V{..unit(), S: x.S[lo:hi]} } else { interpSliceSub(*m, x, lo, hi, capOf(x.Cap, n)-lo) }
 		} else if op == mir.OJump {
 			if f.SSA {
-				enter(&ls, &m.Copied, f.LabelParams[ins.A], f.EdgeA[at])
+				m.enter(fi, &ls, f.LabelParams[ins.A], f.EdgeA[at])
 			}
 			pc = m.labels[fi][ins.A]
 			if pc <= at && fb.stopAt == 0 && fiberSpendStep(fb) {
@@ -1823,9 +1837,9 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			let yes = ls[ins.A].N != 0
 			if f.SSA {
 				if yes {
-					enter(&ls, &m.Copied, f.LabelParams[ins.B], f.EdgeA[at])
+					m.enter(fi, &ls, f.LabelParams[ins.B], f.EdgeA[at])
 				} else {
-					enter(&ls, &m.Copied, f.LabelParams[ins.C], f.EdgeB[at])
+					m.enter(fi, &ls, f.LabelParams[ins.C], f.EdgeB[at])
 				}
 			}
 			pc = if yes { m.labels[fi][ins.B] } else { m.labels[fi][ins.C] }
@@ -1873,6 +1887,9 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			got = r
 			kk = kIns
 		} else if op == mir.OLocalRef || op == mir.ORefField || op == mir.ORefLoad || op == mir.ORefStore || op == mir.OIfaceRef {
+			if op == mir.ORefStore {
+				ls[ins.B] = interpUnshareRec(m.P.Types, f.Locals[ins.B], ls[ins.B])
+			}
 			refStep(m, f, ins, &ls, &pins) catch {
 			case Defect as d:
 				return defect(d.Msg)
@@ -1895,7 +1912,7 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				ls[ins.D] = r
 			}
 		} else if op == mir.OIfaceMake && takesCell(m.P.Funcs, ls, ins.Xs) {
-			let mut xs = []V{newCell(m, f.Locals[ins.A], ls[ins.A])}
+			let mut xs = []V{newCell(m, f.Locals[ins.A], interpUnshareRec(m.P.Types, f.Locals[ins.A], ls[ins.A]))}
 			for x in ins.Xs {
 				xs = xs.Append(ls[x])
 			}
@@ -2487,20 +2504,272 @@ func indexDefect(i int, n int) string {
 	"panic: runtime error: index out of range [\(i)] with length \(n)"
 }
 
+// interpShareV moves v's inline parts (Xs) into its shared Box entry so
+// copying the value across later SSA edges copies one Map link instead of
+// deep-cloning its parts tree.
+func interpShareV(v V) V {
+	if v.Xs.Len() == 0 {
+		return v
+	}
+	V{..v, Xs: []V{}, Box: v.Box.Put(sharedKey, V{..unit(), Xs: v.Xs})}
+}
+
+// interpUnshareRec restores inline Xs on a record or tuple (and its
+// unboxed record or tuple fields) before storing it in a pinned slot or
+// provider cell, where refPartPut indexes w.Xs directly.
+func interpUnshareRec(t mir.Table, ty int, v V) V {
+	if ty < 0 || ty >= t.Types.Len() {
+		return v
+	}
+	let tt = t.Types[ty]
+	if tt.Kind != mir.KRecord && tt.Kind != mir.KTuple {
+		return v
+	}
+	let cur = xsOf(v)
+	if cur.Len() == 0 {
+		return v
+	}
+	let mut out = MakeSlice[V](cur.Len())
+	for i, x in cur {
+		if i < tt.Fields.Len() && !mir.Boxed(t, ty, i) {
+			out = out.Append(interpUnshareRec(t, tt.Fields[i].T, x))
+		} else {
+			out = out.Append(x)
+		}
+	}
+	withXs(v, out)
+}
+
 // enter passes a block's arguments: its parameters ps take the values of
 // the locals args, all read before any is written (a parallel copy).
-// copied counts the nodes the copies copy (CopySize: one link for a
-// slice, whose elements the copy shares).
-func enter(ls mut []V, copied mut int, ps []int, args []int) {
-	let mut vs = []V{}
+// An aggregate, closure, interface, union or map that still holds its
+// parts inline (v.Xs non-empty) is moved into its shared Box entry once
+// and written back to (*ls)[a], so every later edge passing that value
+// copies one Map link instead of deep-cloning its parts tree. EdgeClones
+// counts the inline-part copies enter makes; Copied counts the nodes
+// copied (CopySize: one link for a shared value).
+func enter(m mut Machine, fi int, ls mut []V, ps []int, args []int) {
+	if ps.Len() == 0 {
+		return
+	}
+	let mut vs = MakeSlice[V](args.Len())
 	for a in args {
 		let v = (*ls)[a]
-		*copied = *copied + CopySize(v)
-		vs = vs.Append(v)
+		let k = m.P.Types.Types[m.P.Funcs[fi].Locals[a]].Kind
+		if v.Xs.Len() > 0 && k != mir.KRef && k != mir.KSlice {
+			let sv = v.interpShareV()
+			(*ls)[a] = sv
+			m.EdgeClones = m.EdgeClones + 1
+			m.Copied = m.Copied + 1
+			vs = vs.Append(sv)
+		} else {
+			if v.Xs.Len() > 0 {
+				m.EdgeClones = m.EdgeClones + 1
+			}
+			m.Copied = m.Copied + CopySize(v)
+			vs = vs.Append(v)
+		}
 	}
 	for j, p in ps {
 		(*ls)[p] = vs[j]
 	}
+}
+
+func interpEdgeIns(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""}
+}
+
+// interpEdgeProg builds a small MIR program holding a composite record
+// (slice + nested record + closure with captures) in three control-flow
+// modes: mode 0 is a k-arm match chain that only passes the value, mode 1
+// is a k-arm match chain whose target arm writes through its parameter
+// (OSetField + OSetIndex) and reads back both the written and original
+// names, and mode 2 is a loop whose back-edge passes the value unchanged
+// across target iterations while writing a local field copy each step.
+func interpEdgeProg(mode int, k int) mir.Program {
+	let mut tab = mir.NewTable()
+	let it = mir.TInt
+	let bt = mir.TBool
+	let sl = mir.SliceOf(&tab, it)
+	let inner = mir.Intern(&tab, mir.Type{Kind: mir.KRecord, Name: "EdgeInner", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "X", T: it, Off: 0}, mir.Field{Name: "Y", T: it, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "interp.EdgeInner"})
+	let fnTy = mir.FuncOf(&tab, []int{it}, it, false)
+	let boxTy = mir.Intern(&tab, mir.Type{Kind: mir.KRecord, Name: "EdgeBox", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "Tag", T: it, Off: 0}, mir.Field{Name: "Sl", T: sl, Off: 0}, mir.Field{Name: "Rec", T: inner, Off: 0}, mir.Field{Name: "Fn", T: fnTy, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "interp.EdgeBox"})
+	let ins = interpEdgeIns
+	// Function 0: clo(capRec, capSl, capK, arg) -> capRec.X + capSl[0] + capK + arg.
+	let clo = mir.NewFunc("clo", 4, []int{inner, sl, it, it, it, it, it, it, it, it}, it, []int{}, []mir.Ins{
+		ins(mir.OConst, 4, -1, -1, -1, 0, []int{}),
+		ins(mir.OField, 5, 0, 0, -1, 0, []int{}),
+		ins(mir.OIndex, 6, 1, 4, -1, 0, []int{}),
+		ins(mir.OBin, 7, 5, 6, mir.BAdd, 0, []int{}),
+		ins(mir.OBin, 8, 7, 2, mir.BAdd, 0, []int{}),
+		ins(mir.OBin, 9, 8, 3, mir.BAdd, 0, []int{}),
+		ins(mir.ORet, -1, 9, -1, -1, 0, []int{}),
+	}, 0)
+	// Function 1: Main(a, b, c, w, target) -> int.
+	let locals = []int{it, it, it, it, it, sl, inner, fnTy, boxTy, boxTy, it, bt, it, it, it, it, sl, inner, fnTy, boxTy, sl, it, it, it, it}
+	let mut code = []mir.Ins{
+		ins(mir.OSlice, 5, -1, -1, -1, 0, []int{0, 1, 2}),
+		ins(mir.ORec, 6, -1, -1, -1, 0, []int{1, 2}),
+		ins(mir.OClosure, 7, 0, -1, -1, 0, []int{6, 5, 0}),
+		ins(mir.ORec, 8, -1, -1, -1, 0, []int{0, 5, 6, 7}),
+		ins(mir.OMove, 9, 8, -1, -1, 0, []int{}),
+		ins(mir.OConst, 23, -1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 24, -1, -1, -1, 1, []int{}),
+		ins(mir.OConst, 13, -1, -1, -1, 0, []int{}),
+	}
+	let mut nLabels = 3
+	if mode == 2 {
+		// Loop header 0, body 1, done 2.
+		code = code.Concat([]mir.Ins{
+			ins(mir.OConst, 10, -1, -1, -1, 0, []int{}),
+			ins(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+			ins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+			ins(mir.OBin, 11, 10, 4, mir.BLt, 0, []int{}),
+			ins(mir.OBranch, -1, 11, 1, 2, 0, []int{}),
+			ins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+			ins(mir.OBin, 22, 3, 10, mir.BAdd, 0, []int{}),
+			ins(mir.OSetField, 19, 22, 0, 8, 0, []int{}),
+			ins(mir.OField, 12, 8, 0, -1, 0, []int{}),
+			ins(mir.OField, 14, 19, 0, -1, 0, []int{}),
+			ins(mir.OField, 16, 8, 1, -1, 0, []int{}),
+			ins(mir.OIndex, 15, 16, 23, -1, 0, []int{}),
+			ins(mir.OField, 18, 8, 3, -1, 0, []int{}),
+			ins(mir.OCallClo, 21, 18, -1, -1, 0, []int{10}),
+			ins(mir.OBin, 13, 13, 12, mir.BAdd, 0, []int{}),
+			ins(mir.OBin, 13, 13, 14, mir.BAdd, 0, []int{}),
+			ins(mir.OBin, 13, 13, 15, mir.BAdd, 0, []int{}),
+			ins(mir.OBin, 13, 13, 21, mir.BAdd, 0, []int{}),
+			ins(mir.OBin, 10, 10, 24, mir.BAdd, 0, []int{}),
+			ins(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+			ins(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+			ins(mir.ORet, -1, 13, -1, -1, 0, []int{}),
+		})
+	} else {
+		// Match chain of k >= 2 arms: labels 1..k-1 are chain tests, label 0 is the arm body.
+		nLabels = k
+		code = code.Concat([]mir.Ins{
+			ins(mir.OConst, 10, -1, -1, -1, 0, []int{}),
+			ins(mir.OBin, 11, 4, 10, mir.BEq, 0, []int{}),
+			ins(mir.OBranch, -1, 11, 0, 1, 0, []int{}),
+		})
+		for j in 1..k-1 {
+			code = code.Concat([]mir.Ins{
+				ins(mir.OLabel, -1, j, -1, -1, 0, []int{}),
+				ins(mir.OConst, 10, -1, -1, -1, j, []int{}),
+				ins(mir.OBin, 11, 4, 10, mir.BEq, 0, []int{}),
+				ins(mir.OBranch, -1, 11, 0, j+1, 0, []int{}),
+			})
+		}
+		code = code.Concat([]mir.Ins{
+			ins(mir.OLabel, -1, k-1, -1, -1, 0, []int{}),
+			ins(mir.OConst, 10, -1, -1, -1, k-1, []int{}),
+			ins(mir.OJump, -1, 0, -1, -1, 0, []int{}),
+			ins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+		})
+		if mode == 0 {
+			code = code.Concat([]mir.Ins{
+				ins(mir.OField, 12, 8, 0, -1, 0, []int{}),
+				ins(mir.OField, 16, 8, 1, -1, 0, []int{}),
+				ins(mir.OIndex, 14, 16, 24, -1, 0, []int{}),
+				ins(mir.OField, 17, 8, 2, -1, 0, []int{}),
+				ins(mir.OField, 15, 17, 0, -1, 0, []int{}),
+				ins(mir.OField, 18, 8, 3, -1, 0, []int{}),
+				ins(mir.OCallClo, 21, 18, -1, -1, 0, []int{10}),
+				ins(mir.OBin, 13, 12, 14, mir.BAdd, 0, []int{}),
+				ins(mir.OBin, 13, 13, 15, mir.BAdd, 0, []int{}),
+				ins(mir.OBin, 13, 13, 21, mir.BAdd, 0, []int{}),
+				ins(mir.ORet, -1, 13, -1, -1, 0, []int{}),
+			})
+		} else {
+			code = code.Concat([]mir.Ins{
+				ins(mir.OSetField, 19, 3, 0, 8, 0, []int{}),
+				ins(mir.OField, 16, 8, 1, -1, 0, []int{}),
+				ins(mir.OBin, 14, 3, 24, mir.BAdd, 0, []int{}),
+				ins(mir.OSetIndex, 20, 14, 23, 16, 0, []int{}),
+				ins(mir.OField, 12, 9, 0, -1, 0, []int{}),
+				ins(mir.OField, 14, 8, 0, -1, 0, []int{}),
+				ins(mir.OField, 15, 19, 0, -1, 0, []int{}),
+				ins(mir.OField, 16, 8, 1, -1, 0, []int{}),
+				ins(mir.OIndex, 21, 16, 23, -1, 0, []int{}),
+				ins(mir.OIndex, 22, 20, 23, -1, 0, []int{}),
+				ins(mir.OField, 18, 8, 3, -1, 0, []int{}),
+				ins(mir.OCallClo, 10, 18, -1, -1, 0, []int{10}),
+				ins(mir.OConst, 13, -1, -1, -1, 7, []int{}),
+				ins(mir.OBin, 14, 14, 13, mir.BMul, 0, []int{}),
+				ins(mir.OBin, 12, 12, 14, mir.BAdd, 0, []int{}),
+				ins(mir.OConst, 13, -1, -1, -1, 31, []int{}),
+				ins(mir.OBin, 15, 15, 13, mir.BMul, 0, []int{}),
+				ins(mir.OBin, 12, 12, 15, mir.BAdd, 0, []int{}),
+				ins(mir.OConst, 13, -1, -1, -1, 127, []int{}),
+				ins(mir.OBin, 21, 21, 13, mir.BMul, 0, []int{}),
+				ins(mir.OBin, 12, 12, 21, mir.BAdd, 0, []int{}),
+				ins(mir.OConst, 13, -1, -1, -1, 509, []int{}),
+				ins(mir.OBin, 22, 22, 13, mir.BMul, 0, []int{}),
+				ins(mir.OBin, 12, 12, 22, mir.BAdd, 0, []int{}),
+				ins(mir.OConst, 13, -1, -1, -1, 2027, []int{}),
+				ins(mir.OBin, 10, 10, 13, mir.BMul, 0, []int{}),
+				ins(mir.OBin, 12, 12, 10, mir.BAdd, 0, []int{}),
+				ins(mir.ORet, -1, 12, -1, -1, 0, []int{}),
+			})
+		}
+	}
+	let main = mir.NewFunc("Main", 5, locals, it, []int{}, code, nLabels)
+	mir.Program{Types: tab, Funcs: []mir.Func{clo, main}, Strs: []string{}, Entry: 1, Globals: []int{}, Inits: []int{}}
+}
+
+func interpEdgeVerifySSA(prog mir.Program) (mir.Program, bool) {
+	let ssa = mir.ProgramToSSA(prog)
+	let mut ok = true
+	for fi, _ in ssa.Funcs {
+		if mir.Verify(ssa, fi).Len() != 0 {
+			ok = false
+		}
+	}
+	(ssa, ok)
+}
+
+func interpEdgeCheck(pre mir.Program, ssa mir.Program, a int, b int, c int, w int, target int) (bool, int) {
+	let args = []V{IntV(a), IntV(b), IntV(c), IntV(w), IntV(target)}
+	let mut mPre = New(pre, 1000000)
+	let preRes = Call(&mPre, pre.Entry, args)
+	let mut mSsa = New(ssa, 1000000)
+	let ssaRes = Call(&mSsa, ssa.Entry, args)
+	let ok = preRes.Kind == RValue && ssaRes.Kind == RValue && preRes.V.N == ssaRes.V.N
+	(ok, mSsa.EdgeClones)
+}
+
+// AnEdgeClonesNoArgumentItOnlyPasses: across drawn SSA programs (a k-arm
+// match chain over a record holding a slice, a nested record and a closure
+// with captures; an arm that writes through its parameter via OSetField and
+// OSetIndex; and a loop whose back-edge passes the value unchanged), enter
+// shares the passed value once so Machine.EdgeClones does not grow with k
+// or the loop trip count, while every program computes the same result as
+// the non-SSA machine and a write through one name never leaks to another.
+law AnEdgeClonesNoArgumentItOnlyPasses(seed uint8, mode uint8, armSel uint8) {
+	let s = int(seed) % 50
+	let a = s + 1
+	let b = s + 7
+	let c = s + 13
+	let w = s + 29
+	let m = int(mode) % 3
+	if m == 2 {
+		let loopProg = interpEdgeProg(2, 2)
+		let (loopSsa, vok) = interpEdgeVerifySSA(loopProg)
+		let (ok1, ec1) = interpEdgeCheck(loopProg, loopSsa, a, b, c, w, 2)
+		let (ok2, ec2) = interpEdgeCheck(loopProg, loopSsa, a, b, c, w, 8)
+		let (ok3, _) = interpEdgeCheck(loopProg, loopSsa, a, b, c, w, 1+int(armSel)%6)
+		assert vok && ok1 && ok2 && ok3 && ec1 > 0 && ec1 == ec2
+		return true
+	}
+	let p2 = interpEdgeProg(m, 2)
+	let (s2, vok2) = interpEdgeVerifySSA(p2)
+	let (ok2, ec2) = interpEdgeCheck(p2, s2, a, b, c, w, 1)
+	let p6 = interpEdgeProg(m, 6)
+	let (s6, vok6) = interpEdgeVerifySSA(p6)
+	let (ok6, ec6) = interpEdgeCheck(p6, s6, a, b, c, w, 5)
+	let (okArm, _) = interpEdgeCheck(p6, s6, a, b, c, w, int(armSel)%6)
+	assert vok2 && vok6 && ok2 && ok6 && okArm && ec2 > 0 && ec2 == ec6
+	true
 }
 
 // sharedProgram is Main(argc) = down(s, k), s a slice of n fives, in SSA:
