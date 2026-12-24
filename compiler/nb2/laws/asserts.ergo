@@ -162,7 +162,7 @@ func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder stri
 func assertsNamesakeLinks(loaded Loaded, report string) bool {
 	let mem = fstest.NewMemory()
 	let bin = "/native/assert_0"
-	let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", bin}).WithEnv("PATH", "/usr/bin:/bin")
+	let cmd = nativeDefaultBound.nodeCommand(bin, 1, 1)
 	let mut results = Map[string, exec.Result]{}
 	results[exec.Key(cmd)] = exec.Result{Status: 2, Stdout: "", Stderr: "panic: \(report)\n"}
 	let sum = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
@@ -554,7 +554,7 @@ func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag st
 		return ""
 	}
 	let mut ran = true
-	let x = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", bin}).WithEnv("PATH", "/usr/bin:/bin")) catch {
+	let x = exec.Runner.Run(nativeDefaultBound.nodeCommand(bin, 1, 1)) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
 		ran = false
 		exec.Result{Status: 0, Stdout: "", Stderr: ""}
@@ -623,7 +623,7 @@ law NativeAssertRunnerBindsAndRemovesCaseFolder(seed int) {
 	let tag = "assert_\(n)"
 	let exits = n%2 == 0
 	let res = if exits { exec.Result{Status: 0, Stdout: "", Stderr: ""} } else { exec.Result{Status: 2, Stdout: "", Stderr: "panic: \(r.Msg)\n"} }
-	let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", dir + "/" + tag}).WithEnv("PATH", "/usr/bin:/bin")
+	let cmd = nativeDefaultBound.nodeCommand(dir+"/"+tag, 1, 1)
 	let mut results = Map[string, exec.Result]{}
 	results[exec.Key(cmd)] = res
 	let opts = Options{..DefaultOptions(dir), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
@@ -714,7 +714,7 @@ law HarnessedTestDrawsAndShrinksFailure(bound int where 2 <= bound && bound <= 2
 		}
 		let tag = "harness_\(i)"
 		let res = if pass { exec.Result{Status: 0, Stdout: "", Stderr: ""} } else { exec.Result{Status: 2, Stdout: "", Stderr: "panic: " + want + "\n"} }
-		let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", "/native/" + tag}).WithEnv("PATH", "/usr/bin:/bin")
+		let cmd = nativeDefaultBound.nodeCommand("/native/"+tag, 1, 1)
 		let mut results = Map[string, exec.Result]{}
 		results[exec.Key(cmd)] = res
 		let opts = Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
@@ -783,7 +783,7 @@ law UncaughtTryAndCustomHarnessFailureReportCleanly(code int where -50 <= code &
 				}
 				let tag = "harness_\(i)"
 				let res = exec.Result{Status: 2, Stdout: "", Stderr: "panic: " + r.Msg + "\n"}
-				let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", "/native/" + tag}).WithEnv("PATH", "/usr/bin:/bin")
+				let cmd = nativeDefaultBound.nodeCommand("/native/"+tag, 1, 1)
 				let mut results = Map[string, exec.Result]{}
 				results[exec.Key(cmd)] = res
 				let opts = Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}

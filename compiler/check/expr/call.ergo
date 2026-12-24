@@ -2414,17 +2414,18 @@ func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 	true
 }
 
-// callWrapperListRefused is whether the call x writes a list of other than
-// one type argument on f, a builtin's wrapper (embed.File[string, int]). The
-// Go checker reads such a list as an index of the builtin, which is no value
-// (expr.go index, needValue), so the refusal is at the wrapper's name and
-// counts nothing. The names in the list and the call's arguments are typed
+// callWrapperListRefused is whether the call x writes a list of type
+// arguments f, a builtin's wrapper, does not take: decode and embedded take
+// one, the type they build, and hash and encode none (maps.Hash[int](1)). The
+// Go checker reads any other list as an index of the builtin, which is no
+// value (expr.go index, needValue), so the refusal is at the wrapper's name
+// and counts nothing. The names in the list and the call's arguments are typed
 // on their own.
 func callWrapperListRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], f Fn) bool {
 	let p = k.Parsed[t.file]
 	let ie = syntax.IndexExprOf(p.Tree, unparen(p.Tree, c.Fun))
 	let n = syntax.Len(ie.Indices)
-	if f.Builtin == "" || n == 1 {
+	if f.Builtin == "" || (n == 1 && (f.Builtin == "decode" || f.Builtin == "embedded")) {
 		return false
 	}
 	let name = syntax.SourceOf(p)[syntax.NodePos(p, fun):syntax.NodeEnd(p, fun)]
@@ -2464,6 +2465,26 @@ law AWrapperOfABuiltinTakesOneTypeArgument(list int, paren bool) {
 		refused
 	}
 	strings.Join(got, "; ") == want
+}
+
+// OnlyDecodeAndEmbeddedTakeATypeArgument: of the four builtins' wrappers,
+// Decode and File are called with one written type argument, and Hash and
+// Encode are refused once, at the wrapper's name; with two, each is refused.
+law OnlyDecodeAndEmbeddedTakeATypeArgument(wrapper int, two bool) {
+	let (path, head, src) = match (wrapper%4 + 4) % 4 {
+	case 0:
+		("maps", "Hash", "// ergo:builtin hash\nfunc Hash[K](k K) uint64 { hash(k) }\n\nfunc use(n int) uint64 { Hash[int](n) }\n")
+	case 1:
+		("codec", "Encode", "// ergo:builtin encode\nfunc Encode[T](v T, w int) { encode(v, w) }\n\nfunc use(n int) { Encode[int](n, n) }\n")
+	case 2:
+		("codec", "Decode", "// ergo:builtin decode\nfunc Decode[T](r int) T { decode[T](r) }\n\nfunc use(n int) int { Decode[int](n) }\n")
+	case _:
+		("embed", "File", "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\nlet a = File[string](\"a.txt\")\n")
+	}
+	let call = strings.LastIndex(src, head+"[")
+	let written = if two { src[0:call] + head + "[bool, " + src[call+head.Len()+1:src.Len()] } else { src }
+	let taken = !two && (head == "Decode" || head == "File")
+	diagTextOf(path, written) == if taken { "" } else { "\(call) S108 \(head) is only called" }
 }
 
 // callArgsRefusedAll types the arguments and the trailing block of c, a call
@@ -2542,16 +2563,26 @@ law RefusedCallsLiteralAddsNoFinding(form int, unknown bool, stray bool) {
 }
 
 // callArgName reports the bare name x, an element of the argument a call
-// writes for a type or a row parameter, when it names no type or a generic
-// one without its arguments (decl.go typExpr, rowElem). A name inside a
-// larger type is the type walk's (walkTypeAstMode).
+// writes for a type or a row parameter, when it names no type, a type set or a
+// generic one without its arguments (decl.go typExpr, rowElem). Another name
+// inside a larger type is the type walk's (walkTypeAstMode).
 func callArgName(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], isRow bool, isUses bool) {
 	let p = k.Parsed[t.file]
+	let env = envOf(*s, k, *t)
+	if isRow {
+		let set = assignTypeSetName(s, k, *t, p, env, ownParams(k, *t), x)
+		if set != "" {
+			let why = if isUses { "a capability: a capability is a named interface with methods (rows.md, Capability rows 3)" } else { "an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)" }
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S104", Message: "\(set) is not \(why)"})
+			return
+		}
+	} else if assignTypeSetInArgument(s, k, t, p, env, ownParams(k, *t), x, true) {
+		return
+	}
 	if syntax.KindOf(p.Tree, x) != syntax.KIdent {
 		return
 	}
 	let name = types.NameText(p, x)
-	let env = envOf(*s, k, *t)
 	if types.IsKnownTypeName(*s, env, x) || callArgIsClaimSelf(k, *t, name, isRow) {
 		bareGeneric(s, k, t, env, x, name, name)
 		return
@@ -3775,9 +3806,9 @@ test FuncTypedArgumentKeepsItsMark {
 test UnindexedBuiltinRecordsNoCallee {
 	let decl = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\n"
 	let plain = decl + "func use(n int) uint64 { Hash(n) }\n"
-	let indexedSrc = decl + "func use[K comparable](k K) uint64 { Hash[K](k) }\n"
+	let indexedSrc = "// ergo:builtin decode\nfunc Decode[T](r int) T { decode[T](r) }\n\nfunc use(n int) string { Decode[string](n) }\n"
 	assert entryTextOf("maps", plain, "Hash") == ""
-	assert entryTextOf("maps", indexedSrc, "Hash[K]") == "func(P0) uint64"
+	assert entryTextOf("codec", indexedSrc, "Decode[string]") == "func(int) string"
 }
 
 // BuiltinWrapperArityIsItsOwn: a builtin wrapper called with a count its
@@ -3791,8 +3822,8 @@ test BuiltinWrapperArityIsItsOwn {
 // signature would refuse is checked by its builtin's rule, so the
 // signature's mismatch at it is dropped.
 test BuiltinArgsAreNotTheSignatures {
-	let src = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\nfunc use(s string) uint64 { Hash[int](s) }\n"
-	assert diagTextOf("maps", src) == ""
+	let src = "// ergo:builtin decode\nfunc Decode[T](r int) T { decode[T](r) }\n\nfunc use(s string) string { Decode[string](s) }\n"
+	assert diagTextOf("codec", src) == ""
 }
 
 // ExplicitRowArgumentResolvesAsRow: an explicit row argument of a
