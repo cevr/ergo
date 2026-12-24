@@ -1,6 +1,6 @@
-// ended: the last alarm of a virtual clock on which nothing sleeps fires,
-// then one is canceled as the program ends; a counted image leaves no live
-// block.
+// ended: on a virtual clock on which nothing sleeps, an alarm fires and
+// ends its task (without the clock moving to it the run is a deadlock),
+// and a second one is canceled as the program ends.
 import io
 import queue
 import task
