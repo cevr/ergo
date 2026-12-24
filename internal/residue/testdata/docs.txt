@@ -28,7 +28,9 @@ docs/receipts/cutoff-count.md	-	delete: DEL-DEAD
 docs/receipts/dod-floor.md	-	the compiler's data-oriented floor: instructions per byte of fmt and parse per target, measured by internal/opcount
 docs/receipts/opt-floor.md	-	the native route against Go: instructions and compile cost of the register allocator and the op forms
 docs/receipts/dod0.md	-	delete: DEL-DEAD
+docs/receipts/fixpoint-slowdown-647.md	-	the commit that doubled the fixpoint's stage 2 at landing 647: seconds and instructions at each bisected point, the scratch edit that takes it back, two profiles
 docs/receipts/examples-ledger-killers.md	-	the examples ledgers' rows whose rule names a law while a killer is the recorded cases: the table and counts
+docs/receipts/ergo-self-lint-tree.md	-	why bin/ergo-self lint ./... exits 1: each check diagnostic by cause, and each ratchet over its ceiling
 docs/receipts/fkre-patterns.md	-	delete: DEL-DEAD
 docs/receipts/fleet-route.md	-	the routed fleet request: instructions per owner-served and forwarded request against fleet serve, split by stack, and the renewal's lock (FLEET-ROUTE r2)
 docs/receipts/fleet-wal-tail.md	-	the fleet node's log tail: instructions per committed write against a plain SQLite commit, before and after (FLEET-REPLICATE r2)
@@ -36,6 +38,8 @@ docs/receipts/foundations-2026-10-06/README.md	-	delete: DEL-DEAD
 docs/receipts/image-decode.md	-	image decode: PNG measured against Go's floor (IMAGE-MODULE)
 docs/receipts/ir-layout.md	-	delete: DEL-DEAD
 docs/receipts/jsonv.md	-	delete: DEL-DEAD
+docs/receipts/laws-that-compare-with-go.md	-	what the Go side of each std and modules law that says Go is under bin/ergo-self: a recorded answer, the same body, a model or none
+docs/receipts/ledger-rows-with-go-killers.md	-	every ledger row whose only killer is a Go test: the file it mutates and the OFF-GO row that holds it, with the six testing-script laws (NO-GO census)
 docs/receipts/lower-map.md	-	delete: DEL-DEAD
 docs/receipts/lower-state.md	-	delete: DEL-DEAD
 docs/receipts/lower-v1.md	-	delete: DEL-DEAD
