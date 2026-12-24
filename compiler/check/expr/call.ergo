@@ -4658,12 +4658,8 @@ func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) opt
 
 // mutOperationRead is whether the selector se, read as a value, names an
 // operation through a pointer to its operation type, and reports it at the
-// selector as a call of it is (operationThroughPointer). An operation of a
-// type parameter's bound is read through a mut T, as valueCall calls it.
+// selector as a call of it is (operationThroughPointer).
 func mutOperationRead(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr, xt dense.ID[store.TKey], name string) bool {
-	if store.KindOfType(*s, infer.Unmarked(*s, xt)) != store.KPointer || isSome(roleOf(s, k, *t, xt)) {
-		return false
-	}
 	match dense.Unpack(bind.ParentOf(k.Ps, pnode(k, t.file, se.Sel))) {
 	case option.Some{Value: up}:
 		let (_, row) = bind.RowOf(k.Ps, up)
