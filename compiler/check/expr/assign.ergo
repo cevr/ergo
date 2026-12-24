@@ -2094,16 +2094,16 @@ func isRefusedType(s store.Store, t Typer, ty dense.ID[store.TKey]) bool {
 // the own its declaration writes. A want that inference made from a name
 // may have lost the name's marks too (assignWantIsWritten), so there the
 // types as typed must differ as well.
-func assignTakesWhy(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey], want dense.ID[store.TKey]) string {
+func assignTakesWhy(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], got dense.ID[store.TKey], want dense.ID[store.TKey]) string {
 	let gs = infer.Unmarked(*s, got)
 	let ws = infer.Unmarked(*s, want)
-	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig || !assignTakesDiffer(s, k, assignWrittenOwn(s, k, t, x, gs, ws), ws) {
+	if store.KindOfType(*s, gs) != store.KSig || store.KindOfType(*s, ws) != store.KSig || !assignTakesDiffer(s, k, assignWrittenOwn(s, k, *t, x, gs, ws), ws) {
 		return ""
 	}
-	if !assignWantIsWritten(t) && !assignTakesDiffer(s, k, gs, ws) {
+	if !assignWantIsWritten(*t) && !assignTakesDiffer(s, k, gs, ws) {
 		return ""
 	}
-	"its takes clause is not \(typePrint(*s, k, t, want))'s (resources R19, Gap 39)"
+	"its takes clause is not \(typePrint(*s, k, *t, want))'s (resources R19, Gap 39)"
 }
 
 // assignInferred is what an argument is called whose parameter's type is a
@@ -2430,26 +2430,26 @@ law OwnIsComparedWhereAResourceMayBe(drawn uint16) {
 	if refused { strings.Count(ds, "S108") == 1 && strings.HasPrefix(ds, "\(at) ") && strings.Contains(ds, "its takes clause is not") } else { ds == "" }
 }
 
-func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) string {
+func assignRefusal(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) string {
 	let uw0 = infer.Unmarked(*s, want)
 	let ug0 = infer.Unmarked(*s, got)
 	if hasInvalidT(*s, uw0, 0) || hasInvalidT(*s, ug0, 0) {
 		return ""
 	}
-	if isRefusedType(*s, t, uw0) || isRefusedType(*s, t, ug0) {
+	if isRefusedType(*s, *t, uw0) || isRefusedType(*s, *t, ug0) {
 		return ""
 	}
 	if anyGoForeign(*s, k, ug0, 0) || anyGoForeign(*s, k, uw0, 0) {
 		return ""
 	}
 	if store.KindOfType(*s, want) == store.KEntry && store.KindOfType(*s, got) != store.KEntry {
-		return "cannot use \(typePrint(*s, k, t, got)) as \(typePrint(*s, k, t, want)) in \(assignWhat(t)): only an entry's send is one"
+		return "cannot use \(typePrint(*s, k, *t, got)) as \(typePrint(*s, k, *t, want)) in \(assignWhat(*t)): only an entry's send is one"
 	}
 	let takes = assignTakesWhy(s, k, t, x, ug0, uw0)
 	if takes != "" {
-		return "cannot use \(assignShown(s, k, t, x, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t)): \(takes)"
+		return "cannot use \(assignShown(s, k, *t, x, ug0)) as \(typePrint(*s, k, *t, uw0)) in \(assignWhat(*t)): \(takes)"
 	}
-	if identicalType(*s, k, ug0, uw0) || (hasImportAlias(*s, k, uw0, 0) || hasImportAlias(*s, k, ug0, 0)) && typePrint(*s, k, t, ug0) == typePrint(*s, k, t, uw0) {
+	if identicalType(*s, k, ug0, uw0) || (hasImportAlias(*s, k, uw0, 0) || hasImportAlias(*s, k, ug0, 0)) && typePrint(*s, k, *t, ug0) == typePrint(*s, k, *t, uw0) {
 		return ""
 	}
 	let uw = unwrapAlias(s, k, uw0)
@@ -2457,7 +2457,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	if identicalType(*s, k, ug, uw) {
 		return ""
 	}
-	if !isBodyLaw(k, t) && (t.what == "return" || t.what == "the body's tail value") && (failsReturnAllowed(s, k, t, ug0) || isErrorReturnType(s, k, ug0)) {
+	if !isBodyLaw(k, *t) && (t.what == "return" || t.what == "the body's tail value") && (failsReturnAllowed(s, k, *t, ug0) || isErrorReturnType(s, k, ug0)) {
 		return ""
 	}
 	let p = k.Parsed[t.file]
@@ -2473,7 +2473,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	if (!hasName(*s, ug) || !hasName(*s, uw) || isAliasType(*s, k, ug) || isAliasType(*s, k, uw)) && store.KindOfType(*s, ug) != store.KParam && store.KindOfType(*s, uw) != store.KParam {
 		if identicalType(*s, k, underG, underW) {
 			if wRefined {
-				return "cannot use \(typePrint(*s, k, t, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t)): \(typePrint(*s, k, t, uw0)) is refined; write \(wParse)(…), which checks its where"
+				return "cannot use \(typePrint(*s, k, *t, ug0)) as \(typePrint(*s, k, *t, uw0)) in \(assignWhat(*t)): \(typePrint(*s, k, *t, uw0)) is refined; write \(wParse)(…), which checks its where"
 			}
 			return ""
 		}
@@ -2484,9 +2484,9 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 			return ""
 		}
 		if store.KindOfType(*s, ug0) == store.KParam {
-			let pcons = currentParamCons(k, t)
+			let pcons = currentParamCons(k, *t)
 			let pi = store.ArgOf(*s, ug0)
-			if pi >= 0 && pi < pcons.Len() && satisfiesConstraint(s, k, t, pcons, ug0, paramCons{name: "", text: role.Name, isComp: false, isWire: false, terms: []tsTerm{}, hasSet: false, set: "", role: dense.OptOf(uw0)}) == "" {
+			if pi >= 0 && pi < pcons.Len() && satisfiesConstraint(s, k, *t, pcons, ug0, paramCons{name: "", text: role.Name, isComp: false, isWire: false, terms: []tsTerm{}, hasSet: false, set: "", role: dense.OptOf(uw0)}) == "" {
 				return ""
 			}
 		}
@@ -2496,9 +2496,9 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 		if typeDeclImplements(s, k, k.facts, ug0, uw0) {
 			return ""
 		}
-		let gs = typePrint(*s, k, t, ug0)
-		let ws = typePrint(*s, k, t, uw0)
-		return "cannot use \(gs) as \(ws) in \(assignWhat(t)): \(gs) does not declare that it implements \(ws): write implements \(ws) after \(gs)'s body (types.md, Interface assignability 1)"
+		let gs = typePrint(*s, k, *t, ug0)
+		let ws = typePrint(*s, k, *t, uw0)
+		return "cannot use \(gs) as \(ws) in \(assignWhat(*t)): \(gs) does not declare that it implements \(ws): write implements \(ws) after \(gs)'s body (types.md, Interface assignability 1)"
 	case option.None:
 		if typeDeclImplements(s, k, k.facts, ug0, uw0) {
 			return ""
@@ -2605,22 +2605,22 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	}
 	if (!hasName(*s, ug) || !hasName(*s, uw) || isAliasType(*s, k, ug) || isAliasType(*s, k, uw)) && store.KindOfType(*s, underG) == store.KSig && store.KindOfType(*s, underW) == store.KSig {
 		let marked = assignOwnAs(s, k, underG, underW)
-		let why = sigAssignWhy(*s, k, t, marked, underW, typePrint(*s, k, t, uw0))
+		let why = sigAssignWhy(*s, k, *t, marked, underW, typePrint(*s, k, *t, uw0))
 		if why == "" {
 			return ""
 		}
-		return "cannot use \(typePrint(*s, k, t, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t)): \(why)"
+		return "cannot use \(typePrint(*s, k, *t, ug0)) as \(typePrint(*s, k, *t, uw0)) in \(assignWhat(*t)): \(why)"
 	}
 	if isMachineDeclType(*s, k, k.facts, ug0) && isPreludeMachineType(*s, k, uw0) {
 		return ""
 	}
-	let (isLet, letNm) = isLocalOrPkgInferredLet(*s, k, t, x)
-	if isLet && convertible(s, k, t, ug0, uw0) == "" {
-		let gs = typePrint(*s, k, t, ug0)
-		let ws = typePrint(*s, k, t, uw0)
+	let (isLet, letNm) = isLocalOrPkgInferredLet(*s, k, *t, x)
+	if isLet && convertible(s, k, *t, ug0, uw0) == "" {
+		let gs = typePrint(*s, k, *t, ug0)
+		let ws = typePrint(*s, k, *t, uw0)
 		return "\(letNm) is \(gs); write \(ws)(\(letNm)) or declare \(letNm) \(ws)"
 	}
-	"cannot use \(typePrint(*s, k, t, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t))"
+	"cannot use \(typePrint(*s, k, *t, ug0)) as \(typePrint(*s, k, *t, uw0)) in \(assignWhat(*t))"
 }
 
 func assignWhat(t Typer) string { if t.what == assignInferred { "argument" } else if t.what != "" { t.what } else { "value" } }
@@ -3596,7 +3596,7 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 	match ty {
 	case option.Some{Value: got}:
 		// Equal types that leave a name's own marks out are compared below.
-		if got == want && assignTakesWhy(s, k, *t, x, got, want) == "" {
+		if got == want && assignTakesWhy(s, k, t, x, got, want) == "" {
 			let kd = syntax.KindOf(tree(k, t.file), x)
 			if kd == syntax.KBasicLit || kd == syntax.KUnaryExpr || kd == syntax.KBinaryExpr || kd == syntax.KParenExpr {
 				checkConstOverflow(s, k, t, x, want)
@@ -3613,13 +3613,13 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 		}
 		match ty {
 		case option.Some{Value: got}:
-			misfit(k, t, x, x, assignRefusal(s, k, *t, x, want, got))
+			misfit(k, t, x, x, assignRefusal(s, k, t, x, want, got))
 		case option.None:
 			let mut msg2 = ""
 			if isConst(k, t.file, x) {
 				match constType(s, k, *t, x, Free) {
 				case option.Some{Value: got}:
-					msg2 = assignRefusal(s, k, *t, x, want, got)
+					msg2 = assignRefusal(s, k, t, x, want, got)
 				case option.None:
 				}
 			}
@@ -3632,7 +3632,7 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 	}
 	match ty {
 	case option.Some{Value: got}:
-		let msg = assignRefusal(s, k, *t, x, want, got)
+		let msg = assignRefusal(s, k, t, x, want, got)
 		if msg != "" {
 			misfit(k, t, x, x, msg)
 		} else {
@@ -3648,7 +3648,7 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 		if isConst(k, t.file, x) && constKind(k, t.file, x) >= 0 {
 			match constType(s, k, *t, x, Free) {
 			case option.Some{got}:
-				let msg = assignRefusal(s, k, *t, x, want, got)
+				let msg = assignRefusal(s, k, t, x, want, got)
 				if msg != "" {
 					misfit(k, t, x, x, msg)
 				}
@@ -4494,7 +4494,7 @@ func checkInferFailure(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.
 	let tr = tree(k, t.file)
 	let n = syntax.Len(c.Args)
 	let mut paramArgsOk = true
-	let (params, _) = sigParts(*s, k, f.Sig, n)
+	let (params, _) = sigParts(s, k, f.Sig, n)
 	for p0 in params {
 		if hasInvalidT(*s, p0, 0) || anyGoForeign(*s, k, p0, 0) || anyRoleInType(*s, k, p0, 0) {
 			return
@@ -6180,7 +6180,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			kids = kids.Append(astCheckItem{node: ue.X, mode: astModeExpr})
 		case syntax.IndexExpr as ie:
 			kids = kids.Append(astCheckItem{node: ie.X, mode: astModeExpr})
-			if !hasBadNode(k, *t, x, uint8(1)) {
+			if !hasBadNode(k, t, x, uint8(1)) {
 				let _ = assignTypeSetInArgument(s, k, t, p, env, pnames, x, false)
 			}
 			for i in 0..syntax.Len(ie.Indices) {
@@ -6599,7 +6599,7 @@ func checkErrorTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, 
 // type is reported and refuses x (decl.go instantiateExprs, rowArg). An x
 // refused already, by its count of arguments, is not read further.
 func assignErrorRowArgs(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, env types.Env, x dense.ID[syntax.Node], ix syntax.IndexExpr, kinds []int) {
-	if hasBadNode(k, *t, x, uint8(1)) {
+	if hasBadNode(k, t, x, uint8(1)) {
 		return
 	}
 	for j in 0..syntax.Len(ix.Indices) {

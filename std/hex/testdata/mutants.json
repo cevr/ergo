@@ -11,8 +11,7 @@
       "rule": "Digit reads upper-case digits too.",
       "killers": [
         "std/hex:law:DigitReadsEncode"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "sh2-digit-letters-from-zero",
@@ -24,8 +23,7 @@
       "rule": "a is ten.",
       "killers": [
         "std/hex:law:DigitReadsEncode"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
     {
       "name": "hex-encode-low-half-first",
