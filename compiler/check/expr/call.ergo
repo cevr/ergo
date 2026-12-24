@@ -4371,25 +4371,82 @@ func selector(s mut store.Store, k Pkg, t mut Typer, se syntax.SelectorExpr) opt
 			case option.None:
 				false
 			}
-			let hasMethod = knownField || isSome(methodOf(s, k, t, xt.Value, name)) || match claimLookup(s, k, *t, xt.Value, name) {
-			case ClaimNone:
-				false
-			case _:
-				true
+			if knownField {
+				return option.None
 			}
-			if !hasMethod {
+			match callSelectorFn(s, k, t, xt.Value, name) {
+			case ClaimFound as found:
+				let value = callMethodValue(s, k, t, xt.Value, found.Fn)
+				t.methodValue = isSome(value)
+				value
+			case ClaimAmbiguous:
+				option.None
+			case ClaimNone:
 				match firstDiag(definedPreludeDiag(s, k, t, xt.Value, name, se.X), unknownMethodDiag(*s, k, *t, xt.Value, name)) {
 				case option.Some{Value: msg}:
 					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: se.Sel, Code: "S104", Message: msg})
 					markBadNode(k, t, se.Sel, uint8(1))
 				case option.None:
 				}
+				option.None
 			}
-			option.None
 		}
 	case option.None:
 		option.None
 	}
+}
+
+// callSelectorFn is the function called name on the type xt: one of the
+// package that declares xt, else one a claim gives it.
+func callSelectorFn(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], name string) claimResult {
+	match methodOf(s, k, t, xt, name) {
+	case option.Some{Value: f}:
+		ClaimFound{Fn: f, UsedImport: ""}
+	case option.None:
+		claimLookup(s, k, *t, xt, name)
+	}
+}
+
+// callMethodValue is the type of x.f where f is a function on x's
+// type, xt, and no call: f's type without its first parameter, at the type
+// arguments x's type gives it (types.md, Methods 2). It is none where x.f
+// is no value: f is only called (an extern, a builtin's wrapper), borrows
+// or takes x, or has a type parameter that x's type leaves unbound.
+func callMethodValue(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], f Fn) option.Option[dense.ID[store.TKey]] {
+	let ops = store.OperandsOf(*s, f.Sig)
+	if dense.Unpack(f.Body) == option.None || f.Builtin != "" || ops.Len() < 4 {
+		return option.None
+	}
+	let first = store.KindOfType(*s, ops[0])
+	if first == store.KPointer || first == store.KOwn || (f.Takes.Len() > 0 && f.Takes[0]) {
+		return option.None
+	}
+	if f.Params.Len() == 0 {
+		return some(withoutFirst(s, f.Sig))
+	}
+	let base = ownParams(k, *t).Len()
+	let mut rename = []dense.ID[store.TKey]{}
+	for i in 0..f.Params.Len() {
+		rename = rename.Append(store.TParam(s, base+i))
+	}
+	let sig = store.TSubst(s, f.Sig, rename)
+	let frame = infer.Begin(&t.frame, f.Rows, base)
+	let bound = infer.Argument(s, &t.frame, k.Unions, frame, store.OperandsOf(*s, sig)[0], infer.ReceiverBase(*s, xt), false)
+	let at = if bound { infer.Expected(s, t.frame, frame, withoutFirst(s, sig)) } else { option.None }
+	infer.End(&t.frame, frame)
+	at
+}
+
+// MethodValueCallsAreCheckedAsDirectCalls: a call through a let that holds
+// x.f is refused, with its code and message, exactly when x.f(…) is, for a
+// function on a plain and on a generic type.
+law MethodValueCallsAreCheckedAsDirectCalls(n int, a int) {
+	let args = []string{"1", "\"x\"", "", "1, 2, 3", "2.5"}[((n%5)+5)%5]
+	let recv = []string{"Acc{N: 1}", "Box[int]{V: 1}", "Box[string]{V: \"v\"}"}[((a%3)+3)%3]
+	let decls = "type Acc { N int }\n\ntype Box[T] { V T }\n\nfunc Pick(a Acc, b int) int { a.N + b }\n\nfunc Pick[T](b Box[T], c T) T { c }\n\n"
+	let direct = decls + "func f() {\n\tlet x = \(recv)\n\tlet _ = x.Pick(\(args))\n}\n"
+	let value = decls + "func f() {\n\tlet x = \(recv)\n\tlet g = x.Pick\n\tlet _ = g(\(args))\n}\n"
+	diagAfterOffset(typerDiags(value)) == diagAfterOffset(typerDiags(direct))
 }
 
 // namesParam is whether t names a type parameter.
