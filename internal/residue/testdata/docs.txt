@@ -30,6 +30,7 @@ docs/receipts/opt-floor.md	-	the native route against Go: instructions and compi
 docs/receipts/dod0.md	-	delete: DEL-DEAD
 docs/receipts/fixpoint-slowdown-647.md	-	the commit that doubled the fixpoint's stage 2 at landing 647: seconds and instructions at each bisected point, the scratch edit that takes it back, two profiles
 docs/receipts/examples-ledger-killers.md	-	the examples ledgers' rows whose rule names a law while a killer is the recorded cases: the table and counts
+docs/receipts/ergo-self-lint-tree.md	-	why bin/ergo-self lint ./... exits 1: each check diagnostic by cause, and each ratchet over its ceiling
 docs/receipts/fkre-patterns.md	-	delete: DEL-DEAD
 docs/receipts/fleet-route.md	-	the routed fleet request: instructions per owner-served and forwarded request against fleet serve, split by stack, and the renewal's lock (FLEET-ROUTE r2)
 docs/receipts/fleet-wal-tail.md	-	the fleet node's log tail: instructions per committed write against a plain SQLite commit, before and after (FLEET-REPLICATE r2)
