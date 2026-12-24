@@ -977,11 +977,13 @@ func Load(s mut store.Store, files []bind.File, u bind.Uses, ps bind.Parents, ex
 }
 
 // WiredFuncOfNoBracketParamIsLeftOut: a function whose type writes
-// wired[T] of no bracket parameter is not among the package's functions
-// (Load).
+// wired[T] that the checker cannot resolve (T, a function type, has no
+// wire form: wireFault) is not among the package's functions; one of a
+// concrete T with a wire form is loaded (Load; types'
+// WiredConcreteTypeIsItsParameterInstance).
 test WiredFuncOfNoBracketParamIsLeftOut {
-	let (s, k) = loadSrc("func f(x int) int needs wired[int] { x }\nfunc g() int { 2 }\n")
-	assert fnNamed(s, k, "f") < 0 && fnNamed(s, k, "g") >= 0
+	let (s, k) = loadSrc("func f(x int) int needs wired[func()] { x }\nfunc g() int { 2 }\nfunc h(x int) int needs wired[int] { x }\n")
+	assert fnNamed(s, k, "f") < 0 && fnNamed(s, k, "g") >= 0 && fnNamed(s, k, "h") >= 0
 }
 
 // SlotOfANonFunctionNodeIsMinusOne: a row naming no function looks up no
