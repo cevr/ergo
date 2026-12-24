@@ -39,7 +39,7 @@ law AHubAnswerFitsTheReplySchema(label domains.Label) {
 		return false
 	}
 	let schema = jsonschema.Of(domainsapi.ReplySchema(domainsapi.SearchDomainsOp)) catch {
-	case _:
+	case jsonschema.Invalid:
 		return false
 	}
 	listings.Len() == domains.Catalog.Len() && jsonschema.Conforms(schema, json.Literal(rpc.Encode(listings)))
