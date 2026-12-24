@@ -1,0 +1,7 @@
+exit 0 |v 0
+v 1
+v 2
+kept 42
+kept 42
+
+literal
