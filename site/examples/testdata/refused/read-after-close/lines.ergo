@@ -6,8 +6,8 @@ func Lines(host fs.Host, path string) int fails fs.NotFound | fs.Denied | fs.Fai
 	let text = file.Text()
 	file.Close()
 	let mut n = 0
-	for i in 0..len(text) { // want S108 "handed off at 7:2"
-		if text[i] == '\n' { // want S108 "handed off at 7:2"
+	for i in 0..len(text) { // want S108 "text is a text of file, which was handed off at 7:2 (Close takes it): a text is a borrow of its Mapped, so a use of text is a use of file (types.md, Borrows 8); use text before file is handed off, or copy it with fs.Clone"
+		if text[i] == '\n' { // want S108 "text is a text of file, which was handed off at 7:2 (Close takes it): a text is a borrow of its Mapped, so a use of text is a use of file (types.md, Borrows 8); use text before file is handed off, or copy it with fs.Clone"
 			n += 1
 		}
 	}

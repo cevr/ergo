@@ -1,0 +1,10 @@
+// bin/ergo-self at dd265d9b90 gives S101 here, not S110: an error in a let's initializer hides that the let is unused.
+type Bad {}
+
+type Worse {}
+
+func fail() int fails Bad { return Bad }
+
+func written() {
+	let f = func() int fails Worse { try fail() } // want S101 S110
+}

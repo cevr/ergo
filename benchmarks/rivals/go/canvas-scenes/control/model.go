@@ -3,7 +3,7 @@
 // frame times into the time between frames, the paint of each scene, and
 // the host that plays a script and prints what the screen shows. It is
 // the same arithmetic, in the same order, as examples/canvas-scenes's Ergo, so
-// it prints the same lines. hosts/mygo/controls/canvas-scenes holds a copy.
+// it prints the same lines.
 package main
 
 import (

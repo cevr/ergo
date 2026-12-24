@@ -1,0 +1,9 @@
+// A union of one existing type is an alias of it, and an alias takes no type
+// parameters; a generic union of two variants does (types.md, Unions 7).
+type Box[T] { V T }
+
+type Same[T] = Box[T] // want S108 "Same is an alias of its one variant, an existing type, and an alias takes no type parameters yet"
+
+type Empty {}
+
+type Maybe[T] = Box[T] | Empty

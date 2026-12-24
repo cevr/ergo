@@ -7,7 +7,7 @@
       "from": "\t\t\t\t\tlet d = Intersect(t.Shapes[i], r, lo, best)\n\t\t\t\t\tif d != Miss && (d < best || i < shape) {",
       "to": "\t\t\t\t\tlet d = Intersect(t.Shapes[i], r, lo, best)\n\t\t\t\t\tif d != Miss && (d < best || i > shape) {",
       "rule": "Of equally near shapes, a ray meets the first: the tree agrees with testing every shape in order.",
-      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace"]
+      "anchor": {"tests": ["examples/raytrace/geom:law:TreeHitEqualsBruteForce"]}, "killers": ["examples/raytrace/geom:law:TreeHitEqualsBruteForce"]
     },
     {
       "name": "raytrace-sphere-far-root-dropped", "origin": "corpus wave HP3",
@@ -55,7 +55,7 @@
       "from": "\t\tif b.Bounce+1 >= MaxBounces {",
       "to": "\t\tif b.Bounce+1 > MaxBounces {",
       "rule": "A path meets at most MaxBounces surfaces.",
-      "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace"]
+      "anchor": {"tests": ["examples/raytrace/render:law:Bounces.EndsByMaxBounces"]}, "killers": ["examples/raytrace/render:law:Bounces.EndsByMaxBounces"]
     },
     {
       "name": "raytrace-no-gamma", "origin": "corpus wave HP3",

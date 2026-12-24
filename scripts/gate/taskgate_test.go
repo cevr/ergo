@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -202,7 +203,6 @@ var taskGateExampleGoRun = map[string]string{
 	"lease-sync":      "test: FAIL law WindowIsTheListsWindow (case 1 of 100, seed 1, size 0: ops = []int{}): law refuted at window.ergo:89:",
 	"logstat":         "test: FAIL law FormatParses (case 1 of 100, seed 1, size 0: r = Request{Addr: \"b\", At: time.Time, Method: \" zZ",
 	"lookup":          "test: FAIL law AddressMapsResolvedNotFoundAndExpiredOnVirtualClock (hostPick=0, slow=true, hit=false): the law is fa",
-	"lru":             "test: FAIL EvictsInRecencyOrder: assert failed at tests.ergo:23:2: c.Get(\"a\") == option.Some{1}: left option.None, r",
 	"lzpack":          "test: FAIL lzpack/mapped (exit 2)",
 	"mdhtml":          "test: FAIL mdhtml/markdown (exit 2)",
 	"metrics":         "test: FAIL law BreachesAreAccounted (case 1 of 100, seed 1, size 0: seed = -8, l = -8, w = 0): defect: match failed:",
@@ -313,5 +313,76 @@ func TestTaskGateExamplesAreTheFastTier(t *testing.T) {
 		if !listed[program] {
 			t.Errorf("taskGateExampleGoRun names %s, which fast-tier.txt does not list", program)
 		}
+	}
+}
+
+// TestTaskGateCheckModulesHoldsTheKnownErrors: scripts/gate/check-modules.sh
+// (task gate-check-modules) passes when each module's errors are the ones it
+// names, and fails, naming the module, on an error it does not name (in a
+// named folder or another one), on one more of a named error, on a named
+// error that is gone, and on a check that ends with no answer. bin/ergo-self
+// is a stub that prints the module's check.out and ends with its check.exit,
+// so nothing is built. An Ergo test cannot do it: it would run a script its
+// proof key does not hold, and an edit to the script would replay a stale
+// pass; go test keys a test on the files it opens.
+func TestTaskGateCheckModulesHoldsTheKnownErrors(t *testing.T) {
+	script := filepath.Join(checkoutRoot(t), "scripts", "gate", "check-modules.sh")
+	if _, err := os.ReadFile(script); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		s108    = "serve/daemon_tree.ergo:41:2: error S108: held is dropped\n"
+		l001    = "models/syncflow/syncflow.ergo:56:1: error L001 []: unused suppression\n"
+		types1  = "orchestrate/types.ergo:255:1: error L001 []: unused suppression\n"
+		types2  = "orchestrate/types.ergo:268:1: error L001 []: unused suppression\n"
+		warning = "a.ergo:1:2: warning L180 [compact-catch] (p1.00): a catch\n  instead: one line\n"
+		added   = "b.ergo:3:4: error S103: not exhaustive\n"
+	)
+	for _, c := range []struct {
+		name, module, out, exit, want string
+	}{
+		{"the known errors", "", "", "", ""},
+		{"a new error in a named folder", "atlas", s108 + added, "1", "modules/atlas/b.ergo:3:4: error S103"},
+		{"a new error in another folder", "stm", added, "1", "modules/stm/b.ergo:3:4: error S103"},
+		{"an unformatted file", "stm", "b.ergo:1:1: FMT: not formatted\n", "1", "modules/stm/b.ergo:1:1: FMT"},
+		{"one more of a named error", "board", l001 + l001, "1", "modules/board/models/syncflow/syncflow.ergo:56:1: error L001"},
+		{"a named error gone", "atlas", warning, "0", "modules/atlas: remove serve/daemon_tree.ergo S108 from gate-check-modules"},
+		{"one of two named errors gone", "orchestrate", types1, "1", "modules/orchestrate: remove orchestrate/types.ergo L001 from gate-check-modules"},
+		{"no answer", "stm", "killed\n", "137", "modules/stm: check ended with exit 137"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			write := func(rel, text string, mode os.FileMode) {
+				path := filepath.Join(root, filepath.FromSlash(rel))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(text), mode); err != nil {
+					t.Fatal(err)
+				}
+			}
+			module := func(name, out, exit string) {
+				write("modules/"+name+"/ergo.mod", "module "+name+"\n", 0o644)
+				write("modules/"+name+"/check.out", out, 0o644)
+				write("modules/"+name+"/check.exit", exit, 0o644)
+			}
+			write("bin/ergo-self", "#!/bin/sh\ncat check.out\nexit \"$(cat check.exit)\"\n", 0o755)
+			module("atlas", warning+s108, "1")
+			module("board", l001, "1")
+			module("orchestrate", types1+types2, "1")
+			module("stm", warning, "0")
+			if c.module != "" {
+				module(c.module, c.out, c.exit)
+			}
+			cmd := exec.Command("sh", script)
+			cmd.Dir = root
+			out, err := cmd.CombinedOutput()
+			if (err != nil) != (c.want != "") {
+				t.Fatalf("check-modules.sh: %v, want a failure: %v\n%s", err, c.want != "", out)
+			}
+			if !strings.HasPrefix(string(out), c.want) {
+				t.Errorf("check-modules.sh printed\n%s\nwant it to start with %q", out, c.want)
+			}
+		})
 	}
 }

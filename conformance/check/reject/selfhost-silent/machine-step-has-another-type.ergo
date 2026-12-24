@@ -1,0 +1,13 @@
+// A machine's step takes the state and the signal and gives a Decision
+// (runtime.md, Machines and actors 1); wrong takes no signal. The
+// self-hosted checker read a step written as a call and passed a name.
+import machines
+type State = Closed | Open
+type Closed {}
+type Open {}
+type Trip {}
+func wrong(s State) machines.Decision[State, string] { machines.Ignore }
+type N3 machine[State, Trip] {
+	initial: Closed,
+	step:    wrong, // want S108 "the step wrong of machine N3 must have the type func(State, Trip) Decision[State, O]"
+}

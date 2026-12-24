@@ -3,8 +3,8 @@
 // written in Go with no ui package, so scripts/opcount can hold the Ergo
 // program's frames to it. It reads the script on standard input and
 // prints what canvas-scenes prints; with -last, only the last screen, as
-// `canvas-scenes -last` does. hosts/mygo/controls/canvas-scenes holds the same model
-// (model.go, copied) on MyGo's widgets.
+// `canvas-scenes -last` does. The MyGo host's control held the same model
+// (model.go, copied) on MyGo's widgets; it is at the tag go-hosts-final.
 package main
 
 import (

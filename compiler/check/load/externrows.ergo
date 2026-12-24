@@ -20,7 +20,7 @@ func ExternRowsOf(text string) Map[string, ExternBody] fails externs.Malformed {
 			if e.Acquire == "" {
 				out[r.Path+"."+r.Name] = ExternBody{Package: e.Package, Function: e.Function}
 			}
-		case externs.CRow | externs.TRow:
+		case externs.CRow | externs.TRow | externs.ModelRow:
 		}
 	}
 	out

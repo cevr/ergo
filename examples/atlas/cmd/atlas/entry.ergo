@@ -1,0 +1,193 @@
+// The entry of atlas's command line: what an argument list opens or runs (docs/specs/atlas/cli.md).
+
+import atlas/settings
+import slices
+import strings
+
+// entryAttach opens the TUI on the daemon that answers at URL.
+type entryAttach { URL string }
+
+// entryOwn opens the TUI on a daemon atlas starts for the TUI's life: in Dir ("" is this process's directory), on the store --store named, else the default store.
+type entryOwn {
+	Dir          string,
+	StorePath    string,
+	HasStoreFlag bool,
+}
+
+// entryRun runs a command as parsed: one of atlas's, or the generated CLI's, which also answers --help and refuses a word it does not know.
+type entryRun { Parsed settings.ParsedArgs }
+
+// entryRefuse is an argument list atlas does not take, and why.
+type entryRefuse { Reason string }
+
+type entryChoice = entryAttach | entryOwn | entryRun | entryRefuse
+
+// entryNotYet is the long name of a flag OpenCode's TUI takes and atlas's does not honour yet; "" for any other argument.
+func entryNotYet(arg string) string {
+	match strings.SplitN(arg, "=", 2)[0] {
+	case "--continue", "-c":
+		"--continue"
+	case "--session", "-s":
+		"--session"
+	case "--prompt", "-p":
+		"--prompt"
+	case "--auto":
+		"--auto"
+	case _:
+		""
+	}
+}
+
+func entryIsFlag(arg string) bool { arg == "--standalone" || arg == "--server" || strings.HasPrefix(arg, "--server=") || entryNotYet(arg) != "" }
+
+// entryWithoutStore is args without the store flag and its value.
+func entryWithoutStore(args []string) []string {
+	let mut out = []string{}
+	let mut i = 0
+	for i < args.Len() {
+		if args[i] == "--store" {
+			i = i + 2
+			continue
+		}
+		if !strings.HasPrefix(args[i], "--store=") {
+			out = out.Append(args[i])
+		}
+		i = i + 1
+	}
+	out
+}
+
+// entryOf decides what args open or run. commands are atlas's own commands, operations the generated CLI's, and isDir says whether a word names a directory. With no word, or with a flag of the TUI or a directory first, it is the TUI, and every later argument must be the TUI's; with anything else first it is a command, as settings.ParseTopArgs reads it. A command's name wins over a directory of the same name (./name is the directory).
+func entryOf(args []string, commands []string, operations []string, isDir func(word string) bool) entryChoice {
+	let parsed = settings.ParseTopArgs(args, commands) catch {
+	case settings.ConfigError as e:
+		return entryRefuse{Reason: "\(e.Field): \(e.Reason)"}
+	}
+	let rest = entryWithoutStore(args)
+	let isCommand = func(word string) bool { slices.Contains(commands, word) || slices.Contains(operations, word) }
+	if rest.Len() > 0 && !entryIsFlag(rest[0]) && (isCommand(rest[0]) || !isDir(rest[0])) {
+		return entryRun{Parsed: parsed}
+	}
+	let mut server = ""
+	let mut standalone = false
+	let mut dir = ""
+	let mut i = 0
+	for i < rest.Len() {
+		let arg = rest[i]
+		let later = entryNotYet(arg)
+		if later != "" {
+			return entryRefuse{Reason: "\(later): atlas does not do this yet (docs/specs/atlas/cli.md)"}
+		}
+		if arg == "--standalone" {
+			standalone = true
+		} else if arg == "--server" || strings.HasPrefix(arg, "--server=") {
+			if arg == "--server" {
+				i = i + 1
+			}
+			server = if arg != "--server" { arg.Slice(9, arg.Len()) } else if i < rest.Len() { rest[i] } else { "" }
+			if server == "" {
+				return entryRefuse{Reason: "--server: missing URL after --server"}
+			}
+		} else if isCommand(arg) {
+			return entryRefuse{Reason: "\(arg) is a command: name it first (atlas \(arg) …)"}
+		} else if strings.HasPrefix(arg, "-") {
+			return entryRefuse{Reason: "\(arg): the TUI has no such flag (atlas --help lists the commands')"}
+		} else if dir != "" {
+			return entryRefuse{Reason: "\(arg): the TUI takes one directory, and has \(dir)"}
+		} else if !isDir(arg) {
+			return entryRefuse{Reason: "\(arg) is no command and no directory"}
+		} else {
+			dir = arg
+		}
+		i = i + 1
+	}
+	if server == "" {
+		return if parsed.StorePath == ":memory:" { entryRefuse{Reason: "--store: a daemon for the TUI needs a store in a file"} } else { entryOwn{Dir: dir, StorePath: parsed.StorePath, HasStoreFlag: parsed.HasStoreFlag} }
+	}
+	if standalone || dir != "" || parsed.HasStoreFlag {
+		return entryRefuse{Reason: "--server attaches to a daemon that has its own directory and store: it goes with no --standalone, --store or directory"}
+	}
+	entryAttach{URL: server}
+}
+
+// entryPiece is the n-th of the pieces a generated argument list is made of, and what in it the TUI refuses ("" when nothing).
+func entryPiece(n int) ([]string, string) {
+	match n {
+	case 0:
+		([]string{"--server", "http://h/rpc"}, "")
+	case 1:
+		([]string{"--server=http://h/rpc"}, "")
+	case 2:
+		([]string{"--standalone"}, "")
+	case 3:
+		([]string{"here"}, "")
+	case 4:
+		([]string{"--store", "s.db"}, "")
+	case 5:
+		([]string{"--continue"}, "--continue")
+	case 6:
+		([]string{"-s", "ses_1"}, "--session")
+	case 7:
+		([]string{"--prompt=serve"}, "--prompt")
+	case 8:
+		([]string{"--auto"}, "--auto")
+	case 9:
+		([]string{"serve"}, "serve")
+	case 10:
+		([]string{"unit-run"}, "unit-run")
+	case 11:
+		([]string{"nowhere"}, "nowhere")
+	case _:
+		([]string{"--json"}, "--json")
+	}
+}
+
+// NoSubcommandOpensTheTui: for any list made of the TUI's flags, a directory, the store flag, OpenCode's flags atlas does not honour yet, a command's name, an operation's name (both also names of directories here), an unknown word and an unknown flag: a command, an operation, or a word or flag the TUI does not know, first, runs exactly what settings.ParseTopArgs reads; else the first piece the TUI does not take refuses the list and is named; else --server gives the TUI on its URL, unless a flag of a daemon to start is beside it, and no --server gives the TUI on a daemon of its own, in the directory and on the store named.
+law NoSubcommandOpensTheTui(picks []int) {
+	let mut args = []string{}
+	let mut first = -1
+	let mut bad = ""
+	let mut seen = []int{}
+	for _, p in picks {
+		let n = (p%13 + 13) % 13
+		if n == 3 && slices.Contains(seen, 3) {
+			continue
+		}
+		let (words, refused) = entryPiece(n)
+		args = args.Concat(words)
+		if n != 4 && first < 0 {
+			first = n
+		}
+		if bad == "" {
+			bad = refused
+		}
+		seen = seen.Append(n)
+	}
+	let commands = []string{"serve", "tui"}
+	let got = entryOf(args, commands, []string{"unit-run"}, func(word string) bool { slices.Contains([]string{"here", "serve", "unit-run"}, word) })
+	let stored = slices.Contains(seen, 4)
+	if first >= 9 {
+		let parsed = try settings.ParseTopArgs(args, commands)
+		return got == entryRun{Parsed: parsed}
+	}
+	if bad != "" {
+		return match got {
+		case entryRefuse as r:
+			strings.Contains(r.Reason, bad)
+		case entryAttach, entryOwn, entryRun:
+			false
+		}
+	}
+	if slices.Contains(seen, 0) || slices.Contains(seen, 1) {
+		if stored || slices.Contains(seen, 2) || slices.Contains(seen, 3) {
+			return match got {
+			case entryRefuse as r:
+				strings.Contains(r.Reason, "--server")
+			case entryAttach, entryOwn, entryRun:
+				false
+			}
+		}
+		return got == entryAttach{URL: "http://h/rpc"}
+	}
+	got == entryOwn{Dir: if slices.Contains(seen, 3) { "here" } else { "" }, StorePath: if stored { "s.db" } else { "" }, HasStoreFlag: stored}
+}

@@ -21,7 +21,7 @@ func Lookup(name string) Answer fails NotFound | timeout.Expired needs Resolver 
 }
 
 func Address(name string) string needs Resolver | Scheduler {
-	let answer = Lookup(name) catch { // want S103 "does not handle {timeout.Expired}"
+	let answer = Lookup(name) catch { // want S103 "this catch does not handle {timeout.Expired}; a catch without try handles every error of the row (rows.md, Catch 4)"
 	case NotFound:
 		Answer{Name: name, Addr: "unknown"}
 	}

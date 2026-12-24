@@ -17,7 +17,7 @@ type Resolver {
 }
 
 func Lookup(name string) Answer fails NotFound | timeout.Expired needs Scheduler {
-	timeout.After(2s) { Resolver.Resolve(name) } // want S102 "requires Resolver"
+	timeout.After(2s) { Resolver.Resolve(name) } // want S102 "this call requires Resolver, which is not in the capability row of function Lookup and no with provides it; write: func Lookup(name string) Answer fails NotFound | timeout.Expired needs Scheduler | Resolver"
 }
 
 func Address(name string) string needs Resolver | Scheduler {

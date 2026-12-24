@@ -14,6 +14,7 @@
 import gen
 import github.com/cevr/ergo/modules/infra
 import github.com/cevr/ergo/modules/qualify/qualify
+import strings
 import sync
 
 // Contract is the name qualify knows infra.Driver by.
@@ -63,4 +64,19 @@ func inCase(n qualify.Notes, check func() bool fails infra.Failed) bool fails ge
 func drawID(next sync.Ref[int]) string needs gen.Draws {
 	let i = sync.Modify(next, func(c int) (int, int) { (c, c + 1) })
 	"q\(i)-" + qualify.Word("id", 0, 6)
+}
+
+// AFailedCallIsNotRunnable: a law every case of which has a call the
+// driver fails is not runnable, with the driver's reason, never failed.
+law AFailedCallIsNotRunnable() {
+	let down = qualify.NewLaw("Down", 3, func(n qualify.Notes) bool fails gen.Rejected needs gen.Draws {
+		try inCase(n, func() bool fails infra.Failed { infra.Failed{ID: "q0", Reason: "down"} })
+	})
+	let r = qualify.Run(qualify.NewSuite(Contract, "down", []qualify.Law{down}, func() []qualify.Fact { []qualify.Fact{} }), 3)
+	match r.Laws[0].Outcome {
+	case qualify.NotRunnable as u:
+		strings.HasSuffix(u.Reason, "the driver failed q0: down")
+	case qualify.Held, qualify.Failed:
+		false
+	}
 }

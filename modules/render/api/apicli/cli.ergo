@@ -22,18 +22,56 @@ type Request = apiapi.Request
 // Err to standard error, and the exit status).
 type Output = ergoapi.Output
 
-// Commands are the commands of api.Api, one per operation, in its order.
-func Commands() []flag.Command[Request] {
-	[]flag.Command[Request]{commandFrame(), commandHitTest(), commandTree()}
+// Line is a command line read: its call, and the global flags --json (the
+// answer or the failure as JSON) and --yes (every question answered yes).
+type Line { Request Request, JSON bool, Yes bool }
+
+// Commands are the commands of api.Api under the policy p, one per
+// operation, in its order.
+func Commands(p Policy) []flag.Command[Line] { commandsAfter(p, ergoapi.Front{JSON: option.None, Yes: option.None, Rest: []string{}}) }
+
+func commandsAfter(p Policy, g ergoapi.Front) []flag.Command[Line] {
+	[]flag.Command[Line]{commandFrame(p, g), commandHitTest(p, g), commandTree(p, g)}
 }
 
-func commandFrame() flag.Command[Request] {
-	let f1 = flag.RequiredString("scene.clear-json", "draw.Scene.Clear (color.RGBA, as JSON)")
-	let f4 = flag.RequiredString("scene.nodes-json", "draw.Scene.Nodes ([]scene.Node, as JSON)")
-	let f6 = flag.RequiredInt("w", "draw.W (int)")
-	let f7 = flag.RequiredInt("h", "draw.H (int)")
+func globalJSON(p Policy) flag.BoolFlag { flag.Bool("json", false, "print the answer or the failure as JSON").WithShort(p.JSONShort) }
+
+func globalYes(p Policy) flag.BoolFlag { flag.Bool("yes", false, "answer every question yes").WithShort(p.YesShort) }
+
+func commandFrame(p Policy, g ergoapi.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let d1 = match p.Flags.Frame.SceneClear.Default {
+	case option.Some[color.RGBA] as d:
+		flag.String("scene.clear-json", json.Encode(json.Codec[color.RGBA]{MaxBytes: 0, MaxDepth: 0}, d.Value), "draw.Scene.Clear (color.RGBA, as JSON)")
+	case option.None:
+		flag.RequiredString("scene.clear-json", "draw.Scene.Clear (color.RGBA, as JSON)")
+	}
+	let f1 = d1.WithShort(p.Flags.Frame.SceneClear.Short)
+	let d4 = match p.Flags.Frame.SceneNodes.Default {
+	case option.Some[[]scene.Node] as d:
+		flag.String("scene.nodes-json", json.Encode(json.Codec[[]scene.Node]{MaxBytes: 0, MaxDepth: 0}, d.Value), "draw.Scene.Nodes ([]scene.Node, as JSON)")
+	case option.None:
+		flag.RequiredString("scene.nodes-json", "draw.Scene.Nodes ([]scene.Node, as JSON)")
+	}
+	let f4 = d4.WithShort(p.Flags.Frame.SceneNodes.Short)
+	let d6 = match p.Flags.Frame.W.Default {
+	case option.Some[int] as d:
+		flag.Int("w", d.Value, "W is the frame's width in pixels, 1 to 8192.")
+	case option.None:
+		flag.RequiredInt("w", "W is the frame's width in pixels, 1 to 8192.")
+	}
+	let f6 = d6.WithShort(p.Flags.Frame.W.Short)
+	let d7 = match p.Flags.Frame.H.Default {
+	case option.Some[int] as d:
+		flag.Int("h", d.Value, "H is the frame's height in pixels, 1 to 8192.")
+	case option.None:
+		flag.RequiredInt("h", "H is the frame's height in pixels, 1 to 8192.")
+	}
+	let f7 = d7.WithShort(p.Flags.Frame.H.Short)
 	let usage = apiapi.Doc(apiapi.FrameOp)
-	flag.Command[Request]{Name: "frame", Usage: usage, Set: flag.Set{Name: "frame", Usage: usage, Flags: []flag.Flag{f1, f4, f6, f7}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "frame", Usage: usage, Set: flag.Set{Name: "frame", Usage: usage, Flags: []flag.Flag{f1, f4, f6, f7, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let j2 = json.Decode(json.Codec[color.RGBA]{MaxBytes: 1048576, MaxDepth: 64}, f1.Get(v)) catch {
 		case _:
 			return flag.Invalid{Name: "scene.clear-json", Text: f1.Get(v), Reason: "not the JSON of a color.RGBA"}
@@ -42,19 +80,58 @@ func commandFrame() flag.Command[Request] {
 		case _:
 			return flag.Invalid{Name: "scene.nodes-json", Text: f4.Get(v), Reason: "not the JSON of a []scene.Node"}
 		}
-		apiapi.FrameRequest{Draw: api.Draw{Scene: scene.Scene{Clear: j2, Nodes: j5}, W: f6.Get(v), H: f7.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: apiapi.FrameRequest{Draw: api.Draw{Scene: scene.Scene{Clear: j2, Nodes: j5}, W: f6.Get(v), H: f7.Get(v)}}, JSON: try ergoapi.Global(asJSON, g.JSON, v), Yes: try ergoapi.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandHitTest() flag.Command[Request] {
-	let f1 = flag.RequiredString("scene.clear-json", "pixel.Scene.Clear (color.RGBA, as JSON)")
-	let f4 = flag.RequiredString("scene.nodes-json", "pixel.Scene.Nodes ([]scene.Node, as JSON)")
-	let f6 = flag.RequiredInt("w", "pixel.W (int)")
-	let f7 = flag.RequiredInt("h", "pixel.H (int)")
-	let f8 = flag.RequiredInt("x", "pixel.X (int)")
-	let f9 = flag.RequiredInt("y", "pixel.Y (int)")
+func commandHitTest(p Policy, g ergoapi.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let d1 = match p.Flags.HitTest.SceneClear.Default {
+	case option.Some[color.RGBA] as d:
+		flag.String("scene.clear-json", json.Encode(json.Codec[color.RGBA]{MaxBytes: 0, MaxDepth: 0}, d.Value), "pixel.Scene.Clear (color.RGBA, as JSON)")
+	case option.None:
+		flag.RequiredString("scene.clear-json", "pixel.Scene.Clear (color.RGBA, as JSON)")
+	}
+	let f1 = d1.WithShort(p.Flags.HitTest.SceneClear.Short)
+	let d4 = match p.Flags.HitTest.SceneNodes.Default {
+	case option.Some[[]scene.Node] as d:
+		flag.String("scene.nodes-json", json.Encode(json.Codec[[]scene.Node]{MaxBytes: 0, MaxDepth: 0}, d.Value), "pixel.Scene.Nodes ([]scene.Node, as JSON)")
+	case option.None:
+		flag.RequiredString("scene.nodes-json", "pixel.Scene.Nodes ([]scene.Node, as JSON)")
+	}
+	let f4 = d4.WithShort(p.Flags.HitTest.SceneNodes.Short)
+	let d6 = match p.Flags.HitTest.W.Default {
+	case option.Some[int] as d:
+		flag.Int("w", d.Value, "W is the frame's width in pixels, 1 to 8192.")
+	case option.None:
+		flag.RequiredInt("w", "W is the frame's width in pixels, 1 to 8192.")
+	}
+	let f6 = d6.WithShort(p.Flags.HitTest.W.Short)
+	let d7 = match p.Flags.HitTest.H.Default {
+	case option.Some[int] as d:
+		flag.Int("h", d.Value, "H is the frame's height in pixels, 1 to 8192.")
+	case option.None:
+		flag.RequiredInt("h", "H is the frame's height in pixels, 1 to 8192.")
+	}
+	let f7 = d7.WithShort(p.Flags.HitTest.H.Short)
+	let d8 = match p.Flags.HitTest.X.Default {
+	case option.Some[int] as d:
+		flag.Int("x", d.Value, "X is the pixel's column, 0 at the left; outside the frame no node paints it.")
+	case option.None:
+		flag.RequiredInt("x", "X is the pixel's column, 0 at the left; outside the frame no node paints it.")
+	}
+	let f8 = d8.WithShort(p.Flags.HitTest.X.Short)
+	let d9 = match p.Flags.HitTest.Y.Default {
+	case option.Some[int] as d:
+		flag.Int("y", d.Value, "Y is the pixel's row, 0 at the top; outside the frame no node paints it.")
+	case option.None:
+		flag.RequiredInt("y", "Y is the pixel's row, 0 at the top; outside the frame no node paints it.")
+	}
+	let f9 = d9.WithShort(p.Flags.HitTest.Y.Short)
 	let usage = apiapi.Doc(apiapi.HitTestOp)
-	flag.Command[Request]{Name: "hit-test", Usage: usage, Set: flag.Set{Name: "hit-test", Usage: usage, Flags: []flag.Flag{f1, f4, f6, f7, f8, f9}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "hit-test", Usage: usage, Set: flag.Set{Name: "hit-test", Usage: usage, Flags: []flag.Flag{f1, f4, f6, f7, f8, f9, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let j2 = json.Decode(json.Codec[color.RGBA]{MaxBytes: 1048576, MaxDepth: 64}, f1.Get(v)) catch {
 		case _:
 			return flag.Invalid{Name: "scene.clear-json", Text: f1.Get(v), Reason: "not the JSON of a color.RGBA"}
@@ -63,17 +140,44 @@ func commandHitTest() flag.Command[Request] {
 		case _:
 			return flag.Invalid{Name: "scene.nodes-json", Text: f4.Get(v), Reason: "not the JSON of a []scene.Node"}
 		}
-		apiapi.HitTestRequest{Pixel: api.Pixel{Scene: scene.Scene{Clear: j2, Nodes: j5}, W: f6.Get(v), H: f7.Get(v), X: f8.Get(v), Y: f9.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: apiapi.HitTestRequest{Pixel: api.Pixel{Scene: scene.Scene{Clear: j2, Nodes: j5}, W: f6.Get(v), H: f7.Get(v), X: f8.Get(v), Y: f9.Get(v)}}, JSON: try ergoapi.Global(asJSON, g.JSON, v), Yes: try ergoapi.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandTree() flag.Command[Request] {
-	let f1 = flag.RequiredString("scene.clear-json", "draw.Scene.Clear (color.RGBA, as JSON)")
-	let f4 = flag.RequiredString("scene.nodes-json", "draw.Scene.Nodes ([]scene.Node, as JSON)")
-	let f6 = flag.RequiredInt("w", "draw.W (int)")
-	let f7 = flag.RequiredInt("h", "draw.H (int)")
+func commandTree(p Policy, g ergoapi.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let d1 = match p.Flags.Tree.SceneClear.Default {
+	case option.Some[color.RGBA] as d:
+		flag.String("scene.clear-json", json.Encode(json.Codec[color.RGBA]{MaxBytes: 0, MaxDepth: 0}, d.Value), "draw.Scene.Clear (color.RGBA, as JSON)")
+	case option.None:
+		flag.RequiredString("scene.clear-json", "draw.Scene.Clear (color.RGBA, as JSON)")
+	}
+	let f1 = d1.WithShort(p.Flags.Tree.SceneClear.Short)
+	let d4 = match p.Flags.Tree.SceneNodes.Default {
+	case option.Some[[]scene.Node] as d:
+		flag.String("scene.nodes-json", json.Encode(json.Codec[[]scene.Node]{MaxBytes: 0, MaxDepth: 0}, d.Value), "draw.Scene.Nodes ([]scene.Node, as JSON)")
+	case option.None:
+		flag.RequiredString("scene.nodes-json", "draw.Scene.Nodes ([]scene.Node, as JSON)")
+	}
+	let f4 = d4.WithShort(p.Flags.Tree.SceneNodes.Short)
+	let d6 = match p.Flags.Tree.W.Default {
+	case option.Some[int] as d:
+		flag.Int("w", d.Value, "W is the frame's width in pixels, 1 to 8192.")
+	case option.None:
+		flag.RequiredInt("w", "W is the frame's width in pixels, 1 to 8192.")
+	}
+	let f6 = d6.WithShort(p.Flags.Tree.W.Short)
+	let d7 = match p.Flags.Tree.H.Default {
+	case option.Some[int] as d:
+		flag.Int("h", d.Value, "H is the frame's height in pixels, 1 to 8192.")
+	case option.None:
+		flag.RequiredInt("h", "H is the frame's height in pixels, 1 to 8192.")
+	}
+	let f7 = d7.WithShort(p.Flags.Tree.H.Short)
 	let usage = apiapi.Doc(apiapi.TreeOp)
-	flag.Command[Request]{Name: "tree", Usage: usage, Set: flag.Set{Name: "tree", Usage: usage, Flags: []flag.Flag{f1, f4, f6, f7}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "tree", Usage: usage, Set: flag.Set{Name: "tree", Usage: usage, Flags: []flag.Flag{f1, f4, f6, f7, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let j2 = json.Decode(json.Codec[color.RGBA]{MaxBytes: 1048576, MaxDepth: 64}, f1.Get(v)) catch {
 		case _:
 			return flag.Invalid{Name: "scene.clear-json", Text: f1.Get(v), Reason: "not the JSON of a color.RGBA"}
@@ -82,30 +186,29 @@ func commandTree() flag.Command[Request] {
 		case _:
 			return flag.Invalid{Name: "scene.nodes-json", Text: f4.Get(v), Reason: "not the JSON of a []scene.Node"}
 		}
-		apiapi.TreeRequest{Draw: api.Draw{Scene: scene.Scene{Clear: j2, Nodes: j5}, W: f6.Get(v), H: f7.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: apiapi.TreeRequest{Draw: api.Draw{Scene: scene.Scene{Clear: j2, Nodes: j5}, W: f6.Get(v), H: f7.Get(v)}}, JSON: try ergoapi.Global(asJSON, g.JSON, v), Yes: try ergoapi.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-// Parse reads args as a command line of api.Api: a command and its
-// flags and arguments. It builds only the command args[0] names; the
-// list of every command is built only for help or an unknown command.
-func Parse(args []string) Request fails flag.Failure {
-	let first = if args.Len() > 0 { args[0] } else { "" }
+// Parse reads args as a command line of api.Api under the policy p: a
+// command and its flags and arguments, with the global flags in any
+// position. It builds only the command named; the list of every command is
+// built only for help or an unknown command.
+func Parse(args []string, p Policy) Line fails flag.Failure {
+	let g = try ergoapi.FrontOf(args, globalJSON(p), globalYes(p), false)
+	let first = if g.Rest.Len() > 0 { g.Rest[0] } else { "" }
 	match first {
 	case "frame":
-		let c = commandFrame()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "api frame"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandFrame(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " frame"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "hit-test":
-		let c = commandHitTest()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "api hit-test"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandHitTest(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " hit-test"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "tree":
-		let c = commandTree()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "api tree"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandTree(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " tree"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case _:
-		try flag.ParseCommand("api", "api.Api on a command line", Commands(), args)
+		try flag.ParseCommand(p.Name, "api.Api on a command line; every command takes --json and --yes", commandsAfter(p, g), g.Rest)
 	}
 }
 
@@ -114,59 +217,112 @@ func Parse(args []string) Request fails flag.Failure {
 func Print(r Request) []string {
 	match r {
 	case apiapi.FrameRequest as x:
-		let mut out = []string{"frame"}
-		out = out.Append("-scene.clear-json=" + json.Encode(json.Codec[color.RGBA]{MaxBytes: 0, MaxDepth: 0}, x.Draw.Scene.Clear))
-		out = out.Append("-scene.nodes-json=" + json.Encode(json.Codec[[]scene.Node]{MaxBytes: 0, MaxDepth: 0}, x.Draw.Scene.Nodes))
-		out = out.Append("-w=\(x.Draw.W)")
-		out = out.Append("-h=\(x.Draw.H)")
-		out
+		printFrame(x)
 	case apiapi.HitTestRequest as x:
-		let mut out = []string{"hit-test"}
-		out = out.Append("-scene.clear-json=" + json.Encode(json.Codec[color.RGBA]{MaxBytes: 0, MaxDepth: 0}, x.Pixel.Scene.Clear))
-		out = out.Append("-scene.nodes-json=" + json.Encode(json.Codec[[]scene.Node]{MaxBytes: 0, MaxDepth: 0}, x.Pixel.Scene.Nodes))
-		out = out.Append("-w=\(x.Pixel.W)")
-		out = out.Append("-h=\(x.Pixel.H)")
-		out = out.Append("-x=\(x.Pixel.X)")
-		out = out.Append("-y=\(x.Pixel.Y)")
-		out
+		printHitTest(x)
 	case apiapi.TreeRequest as x:
-		let mut out = []string{"tree"}
-		out = out.Append("-scene.clear-json=" + json.Encode(json.Codec[color.RGBA]{MaxBytes: 0, MaxDepth: 0}, x.Draw.Scene.Clear))
-		out = out.Append("-scene.nodes-json=" + json.Encode(json.Codec[[]scene.Node]{MaxBytes: 0, MaxDepth: 0}, x.Draw.Scene.Nodes))
-		out = out.Append("-w=\(x.Draw.W)")
-		out = out.Append("-h=\(x.Draw.H)")
-		out
+		printTree(x)
 	}
 }
 
-// RoundTrips reports whether Parse reads what Print writes of r as r.
-func RoundTrips(r Request) bool {
-	let back = Parse(Print(r)) catch {
+func printFrame(x apiapi.FrameRequest) []string {
+	let mut out = []string{"frame"}
+	out = out.Append("-scene.clear-json=" + json.Encode(json.Codec[color.RGBA]{MaxBytes: 0, MaxDepth: 0}, x.Draw.Scene.Clear))
+	out = out.Append("-scene.nodes-json=" + json.Encode(json.Codec[[]scene.Node]{MaxBytes: 0, MaxDepth: 0}, x.Draw.Scene.Nodes))
+	out = out.Append("-w=\(x.Draw.W)")
+	out = out.Append("-h=\(x.Draw.H)")
+	out
+}
+
+func printHitTest(x apiapi.HitTestRequest) []string {
+	let mut out = []string{"hit-test"}
+	out = out.Append("-scene.clear-json=" + json.Encode(json.Codec[color.RGBA]{MaxBytes: 0, MaxDepth: 0}, x.Pixel.Scene.Clear))
+	out = out.Append("-scene.nodes-json=" + json.Encode(json.Codec[[]scene.Node]{MaxBytes: 0, MaxDepth: 0}, x.Pixel.Scene.Nodes))
+	out = out.Append("-w=\(x.Pixel.W)")
+	out = out.Append("-h=\(x.Pixel.H)")
+	out = out.Append("-x=\(x.Pixel.X)")
+	out = out.Append("-y=\(x.Pixel.Y)")
+	out
+}
+
+func printTree(x apiapi.TreeRequest) []string {
+	let mut out = []string{"tree"}
+	out = out.Append("-scene.clear-json=" + json.Encode(json.Codec[color.RGBA]{MaxBytes: 0, MaxDepth: 0}, x.Draw.Scene.Clear))
+	out = out.Append("-scene.nodes-json=" + json.Encode(json.Codec[[]scene.Node]{MaxBytes: 0, MaxDepth: 0}, x.Draw.Scene.Nodes))
+	out = out.Append("-w=\(x.Draw.W)")
+	out = out.Append("-h=\(x.Draw.H)")
+	out
+}
+
+// RoundTrips reports whether Parse under p reads what Print writes of r as r.
+func RoundTrips(r Request, p Policy) bool {
+	let back = Parse(Print(r), p) catch {
 	case flag.Failure:
 		return false
 	}
-	back == r
+	back == Line{Request: r, JSON: false, Yes: false}
 }
 
-// ArgsRoundTrip: Parse reads what Print writes as the same Request.
-law ArgsRoundTrip(r Request) { RoundTrips(r) }
+// ArgsRoundTrip: under every sound declaration of the flags, Parse reads
+// what Print writes as the same Request.
+law ArgsRoundTrip(r Request, f Flags, j option.Option[flag.ShortName], y option.Option[flag.ShortName]) {
+	let d = Defaults()
+	let p = Policy{..d, Flags: f, JSONShort: j, YesShort: y}
+	!Sound(p) || RoundTrips(r, p)
+}
 
-// Policy is what a binary decides of its command line: Code, the exit
-// status of a typed failure (default 1); Text, the text of a value
-// without --json (default None: a basic value as its text, else its
-// JSON; --json never calls it); Confirm, the question a call asks before
-// it runs (default None: none; --yes answers it).
-type Policy { Code func(f apiapi.Failure) int, Text func(r apiapi.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }
+// Flags is what a binary declares of the flags of each command: a short
+// name, and for a flag that must be given the value it has when it is left
+// out.
+type Flags { Frame FrameFlags, HitTest HitTestFlags, Tree TreeFlags }
+
+// FrameFlags declares the flags of Frame.
+type FrameFlags { SceneClear ergoapi.Flag[color.RGBA], SceneNodes ergoapi.Flag[[]scene.Node], W ergoapi.Flag[int], H ergoapi.Flag[int] }
+
+func flagsFrame() FrameFlags { FrameFlags{SceneClear: ergoapi.Required[color.RGBA](), SceneNodes: ergoapi.Required[[]scene.Node](), W: ergoapi.Required[int](), H: ergoapi.Required[int]()} }
+
+// HitTestFlags declares the flags of HitTest.
+type HitTestFlags { SceneClear ergoapi.Flag[color.RGBA], SceneNodes ergoapi.Flag[[]scene.Node], W ergoapi.Flag[int], H ergoapi.Flag[int], X ergoapi.Flag[int], Y ergoapi.Flag[int] }
+
+func flagsHitTest() HitTestFlags { HitTestFlags{SceneClear: ergoapi.Required[color.RGBA](), SceneNodes: ergoapi.Required[[]scene.Node](), W: ergoapi.Required[int](), H: ergoapi.Required[int](), X: ergoapi.Required[int](), Y: ergoapi.Required[int]()} }
+
+// TreeFlags declares the flags of Tree.
+type TreeFlags { SceneClear ergoapi.Flag[color.RGBA], SceneNodes ergoapi.Flag[[]scene.Node], W ergoapi.Flag[int], H ergoapi.Flag[int] }
+
+func flagsTree() TreeFlags { TreeFlags{SceneClear: ergoapi.Required[color.RGBA](), SceneNodes: ergoapi.Required[[]scene.Node](), W: ergoapi.Required[int](), H: ergoapi.Required[int]()} }
+
+// Policy is what a binary decides of its command line. Name is the program
+// its help names. Code is the exit status of a typed failure (default 1)
+// and FailureText its text on standard error; Text is the text of a value.
+// UsageCode is the exit status of a usage error (default 2) and UsageText
+// its text; NeedsYesCode the status of a question nobody can answer
+// (default 2). A text that is None is the default: a basic value as its
+// text, any other as its JSON; a failure as its tag and its JSON;
+// flag.Describe. --json asks neither Text nor FailureText. Confirm is the
+// question a call asks before it runs (default None: none; --yes answers
+// it). JSONShort and YesShort are the short names of --json and --yes, and
+// Flags declares the commands' own flags.
+type Policy { Name string, Code func(f apiapi.Failure) int, Text func(r apiapi.Reply) option.Option[string], FailureText func(f apiapi.Failure) option.Option[string], UsageCode int, UsageText func(f flag.Failure) option.Option[string], NeedsYesCode int, Confirm func(r Request) option.Option[string], JSONShort option.Option[flag.ShortName], YesShort option.Option[flag.ShortName], Flags Flags }
 
 // Defaults is the Policy of a binary that decides nothing.
 func Defaults() Policy {
-	Policy{Code: func(f apiapi.Failure) int { 1 }, Text: func(r apiapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
+	Policy{Name: "api", Code: func(f apiapi.Failure) int { 1 }, Text: func(r apiapi.Reply) option.Option[string] { option.None }, FailureText: func(f apiapi.Failure) option.Option[string] { option.None }, UsageCode: 2, UsageText: func(f flag.Failure) option.Option[string] { option.None }, NeedsYesCode: 2, Confirm: func(r Request) option.Option[string] { option.None }, JSONShort: option.None, YesShort: option.None, Flags: Flags{Frame: flagsFrame(), HitTest: flagsHitTest(), Tree: flagsTree()}}
 }
+
+// Fault is what makes the policy p unsound, one short name for two flags of
+// a command, as a sentence that names the letter and both flags; or None.
+func Fault(p Policy) option.Option[string] { ergoapi.Unsound[Line](Commands(p), []flag.Flag{globalJSON(p), globalYes(p)}) }
+
+// Sound reports whether p gives each short name to one flag of a command. A
+// binary states it as a law of its policy; Run refuses an unsound one
+// before it reads an argument.
+func Sound(p Policy) bool { Fault(p) == option.None }
 
 // Show is what Run prints of the outcome o under the policy p: the value
 // (p's Text when it has one and there is no --json; else its text when it
 // is a basic value, else its JSON; its JSON with --json), or a typed
-// failure (failed) with p's Code.
+// failure (p's FailureText when it has one and there is no --json) with
+// p's Code.
 func Show(o apiapi.Outcome, asJSON bool, p Policy) Output {
 	match o {
 	case apiapi.Done as done:
@@ -179,25 +335,35 @@ func Show(o apiapi.Outcome, asJSON bool, p Policy) Output {
 		}
 		match done.Reply {
 		case apiapi.FrameReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			ergoapi.Answer(asJSON, encoded, encoded)
+			showFrame(reply.Value, asJSON)
 		case apiapi.HitTestReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			ergoapi.Answer(asJSON, encoded, encoded)
+			showHitTest(reply.Value, asJSON)
 		case apiapi.TreeReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			ergoapi.Answer(asJSON, encoded, encoded)
+			showTree(reply.Value, asJSON)
 		}
 	case apiapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
+		let text = if asJSON { option.None } else { p.FailureText(rejected.Failure) }
 		match rejected.Failure {
 		case apiapi.InvalidSize as failure:
-			ergoapi.Failed(asJSON, rpc.Tagged("InvalidSize", rpc.Encode(failure.E)), status)
+			ergoapi.FailedAs(asJSON, rpc.Tagged("InvalidSize", rpc.Encode(failure.E)), text, status)
 		}
 	}
+}
+
+func showFrame(v api.Picture, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	ergoapi.Answer(asJSON, encoded, encoded)
+}
+
+func showHitTest(v option.Option[query.Hit], asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	ergoapi.Answer(asJSON, encoded, encoded)
+}
+
+func showTree(v []api.Shown, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	ergoapi.Answer(asJSON, encoded, encoded)
 }
 
 // Read is the outcome of r that the Output of Run with --json and its
@@ -205,102 +371,118 @@ func Show(o apiapi.Outcome, asJSON bool, p Policy) Output {
 // status 0, or an admitted failure's tagged JSON with status 1. Invalid
 // or missing replies fail Transport, outside the operation's own row.
 func Read(r Request, out Output) apiapi.Outcome fails rpc.Transport {
-	let text = strings.TrimSuffix(out.Out, "\n")
-	if out.Code == 0 {
-		match r {
-		case apiapi.FrameRequest:
-			let v = try rpc.Decode[api.Picture]("value", text)
-			apiapi.Done{Reply: apiapi.FrameReply{Value: v}}
-		case apiapi.HitTestRequest:
-			let v = try rpc.Decode[option.Option[query.Hit]]("value", text)
-			apiapi.Done{Reply: apiapi.HitTestReply{Value: v}}
-		case apiapi.TreeRequest:
-			let v = try rpc.Decode[[]api.Shown]("value", text)
-			apiapi.Done{Reply: apiapi.TreeReply{Value: v}}
-		}
-	} else if out.Code == 1 {
-		match r {
-		case apiapi.FrameRequest:
-			match rpc.TagOf(text) {
-			case "InvalidSize":
-				let e = try rpc.Decode[raster.InvalidSize]("failure", text)
-				apiapi.Rejected{Failure: apiapi.InvalidSize{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Frame with an undeclared failure: " + text}
-			}
-		case apiapi.HitTestRequest:
-			match rpc.TagOf(text) {
-			case "InvalidSize":
-				let e = try rpc.Decode[raster.InvalidSize]("failure", text)
-				apiapi.Rejected{Failure: apiapi.InvalidSize{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered HitTest with an undeclared failure: " + text}
-			}
-		case apiapi.TreeRequest:
-			match rpc.TagOf(text) {
-			case "InvalidSize":
-				let e = try rpc.Decode[raster.InvalidSize]("failure", text)
-				apiapi.Rejected{Failure: apiapi.InvalidSize{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Tree with an undeclared failure: " + text}
-			}
-		}
-	} else {
+	if out.Code != 0 && out.Code != 1 {
 		return rpc.Transport{Reason: "the command line answered status \(out.Code): " + out.Err}
+	}
+	let text = strings.TrimSuffix(out.Out, "\n")
+	let done = out.Code == 0
+	match r {
+	case apiapi.FrameRequest:
+		try readFrame(text, done)
+	case apiapi.HitTestRequest:
+		try readHitTest(text, done)
+	case apiapi.TreeRequest:
+		try readTree(text, done)
 	}
 }
 
-type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
-
-func frontOf(args []string) front {
-	let g = ergoapi.GlobalsOf(args)
-	let r = Parse(g.Rest) catch {
-	case err:
-		return ended{O: ergoapi.Refused(err)}
+func readFrame(text string, done bool) apiapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[api.Picture]("value", text)
+		return apiapi.Done{Reply: apiapi.FrameReply{Value: v}}
 	}
-	asked{R: r, JSON: g.JSON, Yes: g.Yes}
+	match rpc.TagOf(text) {
+	case "InvalidSize":
+		let e = try rpc.Decode[raster.InvalidSize]("failure", text)
+		apiapi.Rejected{Failure: apiapi.InvalidSize{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Frame with an undeclared failure: " + text}
+	}
+}
+
+func readHitTest(text string, done bool) apiapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[option.Option[query.Hit]]("value", text)
+		return apiapi.Done{Reply: apiapi.HitTestReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "InvalidSize":
+		let e = try rpc.Decode[raster.InvalidSize]("failure", text)
+		apiapi.Rejected{Failure: apiapi.InvalidSize{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered HitTest with an undeclared failure: " + text}
+	}
+}
+
+func readTree(text string, done bool) apiapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[[]api.Shown]("value", text)
+		return apiapi.Done{Reply: apiapi.TreeReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "InvalidSize":
+		let e = try rpc.Decode[raster.InvalidSize]("failure", text)
+		apiapi.Rejected{Failure: apiapi.InvalidSize{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Tree with an undeclared failure: " + text}
+	}
+}
+
+type front = asked{Line Line} | ended{O Output}
+
+func frontOf(args []string, p Policy) front {
+	match Fault(p) {
+	case option.Some[string] as s:
+		return ended{O: ergoapi.RefusedUnsound(s.Value)}
+	case option.None:
+	}
+	let line = Parse(args, p) catch {
+	case err:
+		return ended{O: ergoapi.RefusedAs(err, p.UsageText, p.UsageCode)}
+	}
+	asked{Line: line}
 }
 
 func runOver[R](args []string, p Policy, answer func(r Request) apiapi.Outcome needs R) Output needs R {
-	match frontOf(args) {
+	match frontOf(args, p) {
 	case ended as e:
 		e.O
 	case asked as a:
-		if !a.Yes {
-			match p.Confirm(a.R) {
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
 			case option.Some[string] as q:
-				return ergoapi.NeedsYes(q.Value)
+				return ergoapi.NeedsYesAs(q.Value, p.NeedsYesCode)
 			case option.None:
 			}
 		}
-		Show(answer(a.R), a.JSON, p)
+		Show(answer(a.Line.Request), a.Line.JSON, p)
 	}
 }
 
-// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call
+// Run reads args as a command line (Parse), answers the call
 // through the hub's Call on the api.Api the caller binds, and is what to
 // print under the policy p: the value, a typed failure with p's Code, the
-// help (status 0) or a usage error (status 2). It asks nothing: a call p
-// asks a question of needs --yes (status 2 without it).
+// help (status 0) or a usage error (p's UsageCode). It asks nothing: a call p
+// asks a question of needs --yes (p's NeedsYesCode without it).
 func Run(args []string, p Policy) Output needs api.Api {
 	runOver(args, p, apiapi.Call)
 }
 
 // RunOnTerminal is Run that asks p's question on the terminal (std
 // prompt) when there is no --yes: a yes runs the call, a no or a cancel
-// ends with status 1, and standard input that is not a terminal ends with
-// status 2, as Run does.
+// ends with status 1, and standard input that is not a terminal ends as
+// Run does.
 func RunOnTerminal(args []string, p Policy) Output needs api.Api | term.Terminal | io.Stderr {
-	match frontOf(args) {
+	match frontOf(args, p) {
 	case ended as e:
 		e.O
 	case asked as a:
-		if !a.Yes {
-			match p.Confirm(a.R) {
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
 			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
-					return ergoapi.NeedsYes(q.Value)
+					return ergoapi.NeedsYesAs(q.Value, p.NeedsYesCode)
 				case prompt.Cancelled:
 					return ergoapi.Declined(q.Value)
 				case io.ReadFailed:
@@ -312,7 +494,7 @@ func RunOnTerminal(args []string, p Policy) Output needs api.Api | term.Terminal
 			case option.None:
 			}
 		}
-		Show(apiapi.Call(a.R), a.JSON, p)
+		Show(apiapi.Call(a.Line.Request), a.Line.JSON, p)
 	}
 }
 
@@ -364,4 +546,37 @@ law TextIsThePolicy(r Request, g apiapi.Given, t string) {
 	case apiapi.Rejected:
 		same && Show(o, false, p) == Show(o, false, d)
 	}
+}
+
+// FailureTextIsThePolicy: without --json a typed failure prints as the
+// policy's FailureText, a line on standard error; with --json every outcome
+// prints as the wire's JSON, whatever FailureText says.
+law FailureTextIsThePolicy(r Request, g apiapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, FailureText: func(f apiapi.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = apiapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case apiapi.Done:
+		same && Show(o, false, p) == Show(o, false, d)
+	case apiapi.Rejected:
+		same && Show(o, false, p) == Output{Out: "", Err: ergoapi.OutLine(t), Code: 1}
+	}
+}
+
+// UsageStatusAndTextAreThePolicy: a usage error ends with the policy's
+// UsageCode and prints its UsageText, or flag.Describe's text when it has
+// none, on standard error; the help keeps status 0.
+law UsageStatusAndTextAreThePolicy(r Request, g apiapi.Given, t string, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Policy{..Defaults(), UsageCode: status}
+	let p = Policy{..d, UsageText: func(f flag.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let answer = func(c Request) apiapi.Outcome { apiapi.OutcomeOf(r, g) }
+	let bad = []string{"--no such flag"}
+	let _ = Parse(bad, d) catch {
+	case err:
+		let help = runOver([]string{"--help"}, p, answer)
+		return runOver(bad, p, answer) == Output{Out: "", Err: ergoapi.OutLine(t), Code: status} && runOver(bad, d, answer) == Output{Out: "", Err: flag.Describe(err) + "\n", Code: status} && help.Code == 0 && help.Err == ""
+	}
+	false
 }

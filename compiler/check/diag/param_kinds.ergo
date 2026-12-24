@@ -25,6 +25,7 @@ func ParamKinds(k []syntax.Parsed) []Diag {
 				continue
 			}
 			let fd = syntax.FuncDeclOf(p.Tree, d)
+			out = out.Concat(paramKindsFuncTwice(f, p, fd))
 			let free = freeParams(p, fd.TypeParams)
 			if free.Len() == 0 {
 				continue
@@ -35,6 +36,62 @@ func ParamKinds(k []syntax.Parsed) []Diag {
 		}
 	}
 	out
+}
+
+// paramKindsFuncTwice is S108 at each parameter of a function of the file
+// p whose name an earlier parameter of the same function has (stage 0's
+// paramBinder, internal/stage0/check/bindings.go); a receiver is the first
+// parameter and _ binds nothing.
+func paramKindsFuncTwice(f int, p syntax.Parsed, fd syntax.FuncDecl) []Diag {
+	let mut out = []Diag{}
+	let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+	let fn = syntax.NodeText(p, fd.Name)
+	let mut seen = Map[string, bool]{}
+	match syntax.ViewOf(p.Tree, ft.Params) {
+	case syntax.FieldList as fl:
+		for j in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, j)) {
+			case syntax.Field as fld:
+				for e in 0..syntax.Len(fld.Names) {
+					let id = syntax.Item(p.Tree, fld.Names, e)
+					let name = syntax.NodeText(p, id)
+					if name == "_" {
+						continue
+					}
+					match seen.Get(name) {
+					case option.Some:
+						let at = syntax.NodePos(p, id)
+						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, id) - at, Code: CodeType, Message: "\(name) is already a parameter of \(fn)"})
+					case option.None:
+						seen[name] = true
+					}
+				}
+			case _:
+			}
+		}
+	case _:
+	}
+	out
+}
+
+// AParameterNamedTwiceIsRefused: a function naming a parameter twice is
+// S108 at the second, and _ twice is no finding. Seed n draws the parameter
+// count and the two equal places (adjacent or not).
+law AParameterNamedTwiceIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = if m%2 == 0 { "x" } else { "h" }
+	let count = 3 + m%3
+	let first = (m / 3) % count
+	let gap = if (m/6)%2 == 0 { count - 1 } else { 1 }
+	let second = (first + gap) % count
+	let mut fields = []string{}
+	for i in 0..count {
+		let nm = if i == first || i == second { name } else { "a\(i)" }
+		fields = fields.Append("\(nm) int")
+	}
+	let src = "func F(\(strings.Join(fields, ", "))) int { 1 }\n"
+	let at = strings.LastIndex(src, "\(name) int")
+	ParamKinds([]syntax.Parsed{syntax.Parse(src)}) == []Diag{Diag{File: 0, Offset: at, Length: name.Len(), Code: CodeType, Message: "\(name) is already a parameter of F"}} && ParamKinds([]syntax.Parsed{syntax.Parse("func G(_ int, _ string) int { 1 }\n")}) == []Diag{}
 }
 
 // paramKindsLawTwice is S108 at each parameter of a law of the file p

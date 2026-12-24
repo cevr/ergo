@@ -65,6 +65,35 @@ type Store {
 	// GetOpenWork queries the plans and unit runs asked and not ended, which a starting process resumes.
 	GetOpenWork() OpenWork fails StoreFailed,
 
+	// Recorded is the store's bell: it rings after each Execute that recorded an event has committed, and for nothing else. It hears this provider's own Execute, not another process on the same file.
+	Recorded() Recorded,
+
+	// StoreRingsWhenItRecords: a latch of the bell taken before an Execute that records is open after it, and the event is then there to read; a Duplicate and a refused command ring nothing.
+	law StoreRingsWhenItRecords(tag int) {
+		let env = Envelope{ID: CommandID("ring-\(tag)"), Actor: "worker", AtMs: int64(1000), LeaseFence: option.None, Command: CmdRecordUnitStep{Run: "ring-\(tag)", Index: 0, Step: UnitWorkspaceMade{Path: "/w", Head: "h"}}}
+		let before = Recorded().Next()
+		let first = Execute(env) catch {
+		case StoreFailed:
+			return !before.IsOpen()
+		case NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
+			return false
+		}
+		let after = Recorded().Next()
+		let second = Execute(env) catch {
+		case StoreFailed | NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
+			return false
+		}
+		let mut refused = false
+		let _ = Execute(Envelope{..env, ID: CommandID("ring-refused-\(tag)")}) catch {
+		case InvalidTransition:
+			refused = true
+			second
+		case StoreFailed | NotFound | AlreadyExists | CommandReused | InvalidInput | LeaseFenced | ThreadDomainErr | SubagentDomainErr | HandleDomainErr | LimitDomainErr | RequestDomainErr | CutoverDomainErr:
+			return false
+		}
+		before.IsOpen() && !first.Duplicate && second.Duplicate && refused && !after.IsOpen()
+	},
+
 	// StoreReplayMatchesSnapshot verifies Fold(Events(0)) == Snapshot() across arbitrary step streams.
 	law StoreReplayMatchesSnapshot(steps []int) {
 		let prefix = "replay-\(steps.Len())"
@@ -345,12 +374,13 @@ type memExecOutcome = memExecRefused{Err Refusal} | memExecAccepted{Res ExecuteR
 
 // MemStore is a linearizable in-memory reference provider of Store backed by sync.Ref.
 type MemStore {
-	cell sync.Ref[ledgerBook],
+	cell     sync.Ref[ledgerBook],
+	recorded Recorded,
 } implements Store
 
 // New constructs an empty in-memory Atlas Store.
 func New() MemStore {
-	MemStore{cell: sync.NewRef(ledgerBook{state: InitialState(), log: []StoredEvent{}})}
+	MemStore{cell: sync.NewRef(ledgerBook{state: InitialState(), log: []StoredEvent{}}), recorded: NewRecorded()}
 }
 
 // NewMemStore constructs an empty in-memory Atlas Store for Store contract law discovery.
@@ -415,9 +445,15 @@ func Execute(s MemStore, env Envelope) ExecuteResult fails NotFound | AlreadyExi
 	case memExecRefused as r:
 		try raiseMemRefusal(r.Err)
 	case memExecAccepted as ok:
+		if !ok.Res.Duplicate {
+			s.recorded.Ring()
+		}
 		ok.Res
 	}
 }
+
+// Recorded is s's bell.
+func Recorded(s MemStore) Recorded { s.recorded }
 
 // Snapshot reads the current projected State from MemStore.
 func Snapshot(s MemStore) State fails StoreFailed {

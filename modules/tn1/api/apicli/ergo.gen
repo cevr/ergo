@@ -2,4 +2,4 @@ kind cli
 generator ergo gen cli
 subject ergo.dev/tn1/api.Api
 contract sha256:e1f046c0498abdb6dd9149ede114b3e1d2948fe7ba042687d5971838dedce574
-digest sha256:3310c89599b4bce0024c9b0451e7b9018e005513ed001b2b2008d3a9c95b2a78
+digest sha256:76c827bd7fe12940ca20ba579ddfb06c977bdc251b60e8ae1931552622a872fe

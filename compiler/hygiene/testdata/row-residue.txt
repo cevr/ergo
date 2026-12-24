@@ -57,7 +57,6 @@ internal/hostsyntax/rows_test.go	needs ROW, Put()
 docs/spec/grammar.md	so `func(func() needs A, B)` takes two parameters
 docs/spec/grammar.md	A parenthesised row, `needs (A, B)` or
 compiler/syntax/parse_type.ergo	`f func() needs A, B`: the entries
-cmd/ergo/readme_smoke_test.go	timeout.Expired needs Resolver, Scheduler {"
 internal/stage0/fixtures/fixtures.go	"let f = func() needs (A, B) {
 internal/stage0/fixtures/fixtures.go	"func f() needs (A, B) {}
 

@@ -105,17 +105,17 @@ func refused(o apicli.Output) apicli.Output {
 // answer is what args print: the generated command line's output, with a
 // failure as said unless --json asks for its wire form.
 func answer(args []string) apicli.Output needs api.Api {
-	let g = ergoapi.GlobalsOf(args)
-	let r = apicli.Parse(g.Rest) catch {
+	let p = policy()
+	let line = apicli.Parse(args, p) catch {
 	case err:
-		return refused(ergoapi.Refused(err))
+		return refused(ergoapi.RefusedAs(err, p.UsageText, p.UsageCode))
 	}
-	let o = apiapi.Call(r)
+	let o = apiapi.Call(line.Request)
 	match o {
 	case apiapi.Rejected as f:
-		if g.JSON { apicli.Show(o, true, policy()) } else { apicli.Output{Out: "", Err: said(f.Failure), Code: policy().Code(f.Failure)} }
+		if line.JSON { apicli.Show(o, true, p) } else { apicli.Output{Out: "", Err: said(f.Failure), Code: p.Code(f.Failure)} }
 	case apiapi.Done:
-		apicli.Show(o, g.JSON, policy())
+		apicli.Show(o, line.JSON, p)
 	}
 }
 

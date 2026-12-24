@@ -1,0 +1,5 @@
+// Two parameters of one function (a receiver included) with one name are
+// S108 at the second (grammar.md, No receivers; diagnostics.md, S108).
+func f(x string, x string) string { x } // want S108
+type H { v int }
+func Get(h H, h int) int { 1 } // want S108

@@ -10,3 +10,24 @@
 
 
 - **Server memory, measured after the retention fix (Dec 22):** one server over six hours of a very busy night held 1.7 to 3.9 GiB, 2.6 GiB at 5 h 45, with no upward trend; before the fix it was 18 GiB at 2 h. Keep a sampler that survives restarts: the first six-hour reading was lost to an install's restart.
+
+## 2026-12-22 (afternoon)
+- A second user on one host: the server's own port is fixed per release channel, and the digest page and mail listener bind fixed ports and one name per host. A harness that may run twice on a host takes its ports and names from per-user data, never constants; the health probe must follow the same data.
+- A status store that moves a unit at every session end fights any design where only an explicit hand-back call moves it: an implementor that ends a turn to wait on a shell was read as "waiting" and dropped out of the idle nudge. In-memory test ledgers must carry the real store's rules, or a test against the real binary must exist.
+- A waiting child (its turn ended, its own shell still runs) is a third state, not "done": the verifier found the dock, the list, the handle and keep-warm all read it as finished, and a hand-back line in its first words moved its unit early.
+- Date formatters: building an Intl.DateTimeFormat per call cost 0.069 ms against 0.0004 ms for a kept one. One transcript row built ten; 100 rows cost 137 ms in the TUI; a digest view of 8,000 events built 16,442 formatters (619 ms). Found with a native sampling profile (19% of a server's samples in ICU date-format construction); the JS caller needed a counting wrapper to find.
+- Notices must name only tools the reader has: a progress notice told a root to call two tools it lacks.
+
+## Lessons of Dec 22-23 (mods; added by the Mac root)
+
+- **Measure a UI event's cost against the family's size.** One streamed token made the TUI work out the whole family of children; a root with 2,600 children paid from the first minute. The law that caught it counts work per event at 100 and at 3,000 children and demands the same number.
+- **A per-row function must never walk the transcript.** Drawing a row looked up, for each answered question, the call that asked it by decoding every part of every loaded message. Cost = letters x parts x a schema decode, per measurement: it grew with the session's age and fell at a restart ("slower over hours"). With 25 letters and 2,000 parts: 8.57 s of CPU per 10 s against about 1.0 s after keeping an index updated as parts arrive. Law: a row, a notice and a token pass decode zero parts at 200, 2,000 and 20,000 parts.
+- **Scheduled server work must read what changed, not every session.** Timers that re-read ended children and closed question sheets cost a quiet server about 181,000 statements a minute at 3,000 ended children; about 190 after. Law: reads per quiet minute are the same at 100 and 3,000 ended.
+- **A registry of settled things is its own load.** 7,817 stored handles, one open; a start walked them all (a 26 s stall). Track what is live; history belongs in the transcript.
+- **Compare servers at equal age.** A restarted server runs near a core for 40 minutes; a rollback judged against an old server looks like a regression. Take readings at 10 min, 1 h, 3 h on both.
+- **Effect's generators cut the stack at each resume**, so a CPU profile names the read and not the timer that started it. A per-fiber trace that records who set a call off (see prior-art-pinpoint.md) is the missing tool; without it an implementor finds callers by reading.
+- **A CPU budget that is not scaled on a busy host fails good code.** Two simulation files run within 1-5% of their budget; the calibration saw the host 16-38% slower than the reference but pinned its factor to 1 because the host was busy. Bisecting across four heads showed the installed head equally red: look at the budget's rule before blaming the change.
+- **A check the merge gate does not run goes red on main.** A docs check (every world suite listed in a feature file) is only in the deep run; a unit added a suite and landed green.
+- **A document keyed by repository can be read empty from another directory.** A verifier read an empty findings document (the same name under another repository's ledger) and rebuilt its rig. One document per run, or no empty mirror.
+- **The handle design clashed with the kernel**: see kernel.md, "A cell outlives its turn". A 9 s call cut a cell and cost three turns; the code after a slow call never ran.
+- **Two halves built against stand-ins need one run together before a verifier.** The kernel and registry halves of the cell design were each green alone; merged, typecheck and 1,201 tests were run once before anything stacked on them.

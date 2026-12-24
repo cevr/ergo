@@ -175,7 +175,13 @@ func threadRefusal(role string, t ThreadBrief, bound SpendBound) string {
 // BriefRefusal is why b cannot run, or "": a unit name a workspace takes, known families and models (a live thread only under a spend bound), at least one check, at most one verifier, and the verifier's model made by another maker than the implementor's, so a gateway serving both is checked on the models, not on the gateway.
 func BriefRefusal(b Brief) string {
 	if !ValidUnit(b.Unit) {
-		return "unit \(b.Unit) is not a workspace name (lower-case letters, digits and dashes)"
+		if b.Unit == "" {
+			return "the brief names no unit"
+		}
+		if workspaceClean(b.Unit) == b.Unit && b.Unit.Len() > workspaceUnitMax {
+			return "unit \(b.Unit) has \(b.Unit.Len()) characters; a workspace name has at most \(workspaceUnitMax)"
+		}
+		return "unit \(b.Unit) is not a workspace name (lower-case letters, digits and dashes, at most \(workspaceUnitMax) characters)"
 	}
 	let impl = threadRefusal("implementor", b.Implementor, b.Spend)
 	if impl != "" {
@@ -197,6 +203,42 @@ func BriefRefusal(b Brief) string {
 		}
 	}
 	""
+}
+
+// ARefusedUnitNameSaysWhy: a unit name a workspace does not take is refused for its reason: an empty name names no unit, a clean name over workspaceUnitMax says its length and the cap, a name with a character workspaceClean leaves out says which characters a name has and the cap, and a valid name is not refused.
+law ARefusedUnitNameSaysWhy(over int, seed int, pick int, narrow int) {
+	let clean = "abc-0189xyz"
+	let bad = []string{"A", " ", "_"}
+	let overLen = workspaceUnitMax + 1 + (((over % 40) + 40) % 40)
+	let mut tooLong = ""
+	for i in 0..overLen {
+		let at = (((seed + i*7) % clean.Len()) + clean.Len()) % clean.Len()
+		tooLong = tooLong + clean.Slice(at, at+1)
+	}
+	let within = 1 + (((narrow % workspaceUnitMax) + workspaceUnitMax) % workspaceUnitMax)
+	let mut badName = ""
+	for i in 0..within {
+		let at = (((seed + i*11) % clean.Len()) + clean.Len()) % clean.Len()
+		badName = badName + clean.Slice(at, at+1)
+	}
+	let badAt = ((pick % within) + within) % within
+	let mark = bad[((pick%3)+3)%3]
+	badName = badName.Slice(0, badAt) + mark + badName.Slice(badAt+1, badName.Len())
+	let validLen = 1 + (((seed % workspaceUnitMax) + workspaceUnitMax) % workspaceUnitMax)
+	let mut valid = ""
+	for i in 0..validLen {
+		let at = (((pick + i*5) % clean.Len()) + clean.Len()) % clean.Len()
+		valid = valid + clean.Slice(at, at+1)
+	}
+	let ok = Brief{Unit: "u", Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}, Checks: []CheckBrief{CheckBrief{Name: "c", Argv: []string{"true"}}}, Verifier: []ThreadBrief{ThreadBrief{Family: "codex", Model: "", Script: "v.json"}}, MaxRounds: 0, Spend: SpendBound{Input: 0, Output: 0, CostMicros: json.Absent}, Rules: json.Absent, Writes: json.Absent}
+	let overWhy = BriefRefusal(Brief{..ok, Unit: tooLong})
+	let badWhy = BriefRefusal(Brief{..ok, Unit: badName})
+	let validWhy = BriefRefusal(Brief{..ok, Unit: valid})
+	let emptyWhy = BriefRefusal(Brief{..ok, Unit: ""})
+		strings.Contains(overWhy, tooLong) && strings.Contains(overWhy, "\(tooLong.Len())") && strings.Contains(overWhy, "\(workspaceUnitMax)") && !strings.Contains(overWhy, "lower-case") &&
+		strings.Contains(badWhy, "lower-case letters, digits and dashes") && strings.Contains(badWhy, "\(workspaceUnitMax)") &&
+		validWhy == "" &&
+		emptyWhy == "the brief names no unit"
 }
 
 // ABriefRunsOnTwoMakers: a brief runs with a check, at most one verifier whose model another maker makes (on two families, or on two models of one gateway), and live threads only under a spend bound on both input and output; changing any of these makes it a refusal.

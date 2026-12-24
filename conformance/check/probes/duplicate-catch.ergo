@@ -1,11 +1,10 @@
-// want S108
 type Fault {}
-func fail() string fails Fault { return Fault{} }
+func fail() string fails Fault { return Fault{} } // want S108
 func main() needs Console {
 	let value = fail() catch {
 	case Fault:
 		"a"
-	case Fault:
+	case Fault: // want S108
 		"b"
 	}
 	Console.Println("\(value)")

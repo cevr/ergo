@@ -4,7 +4,7 @@
 # A line is "YYYY-MM-DD silent miss: SITE". Shrink-only: the checker lane removes
 # the lines of a group with its fix; a line that is no longer a site fails.
 #
-# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 205 groups, 418 sites
+# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 204 groups, 414 sites
 #      6 S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)"
 #      6 S108 match.go:607 "a record pattern names its fields, %s{F: p}; only a record of one field may omit the key (rows.md, Totality 1)"
 #      5 S108 decl.go:2535 "a capability's type arguments are concrete types, and %s names a type parameter"
@@ -16,7 +16,6 @@
 #      4 S108 decl.go:1537 "%s lists %s, which lists %s again: a union that lists itself has no variants (types.md, Unions 1)"
 #      4 S108 decl.go:1916 "%s is not a type"
 #      4 S108 durable.go:157 "%s requires its parameter %s to be pure, so the checker must see its %s: pass %s (rows.md, Footprints 6)"
-#      4 S108 expr.go:1266 "an operation type is already a reference; call it on the value"
 #      4 S108 expr.go:779 "a map literal's elements are key: value pairs"
 #      4 S108 machinelaw.go:125 "fair %s is declared twice in machine %s"
 #      4 S108 machinelaw.go:289 "the predicate of law %s must be pure, since the explorer calls it at every state: %s (types.md, Laws 13)"
@@ -393,18 +392,6 @@
 2026-12-01 silent miss: S108 missing in unused std/journal/memory/memory.ergo: p.ergo 127:28+7: S108 journal.Start requires its parameter m to be pure, so the checker must see its step: pass a machine declaration's value X whose step names a function, a Machine literal whose Step names a function, a call of a function whose body is one of these, or a parameter written pure (rows.md, Footprints 6)
 2026-12-01 silent miss: S108 missing in unused std/journal/memory/memory.ergo: p.ergo 161:22+7: S108 journal.Start requires its parameter m to be pure, so the checker must see its step: pass a machine declaration's value X whose step names a function, a Machine literal whose Step names a function, a call of a function whose body is one of these, or a parameter written pure (rows.md, Footprints 6)
 
-# == S108 expr.go:1266 "an operation type is already a reference; call it on the value": 4 sites; smallest program, neg expressions seed 30:
-#   type Sq5 { Gq5() int }
-#   func fq5(s mut Sq5) int {
-#   	s.Gq5()
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 30: p.ergo 3:2+5: S108 an operation type is already a reference; call it on the value
-2026-11-30 silent miss: S108 missing in neg expressions seed 44: p.ergo 9:2+6: S108 an operation type is already a reference; call it on the value
-2026-11-30 silent miss: S108 missing in neg expressions seed 49: p.ergo 7:2+6: S108 an operation type is already a reference; call it on the value
-2026-11-30 silent miss: S108 missing in neg expressions seed 54: p.ergo 8:2+6: S108 an operation type is already a reference; call it on the value
-
 # == S108 expr.go:779 "a map literal's elements are key: value pairs": 4 sites; smallest program, neg expressions seed 15:
 #   func fq4() Map[string, int] {
 #   	Map[string, int]{1}
@@ -773,9 +760,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 19: p.ergo 2:10+5: S108 cannot write a composite literal of int
-2026-11-30 silent miss: S108 missing in neg expressions seed 20: p.ergo 2:10+3: S108 cannot write a composite literal of E
-2026-11-30 silent miss: S108 missing in neg expressions seed 55: p.ergo 6:10+5: S108 cannot write a composite literal of int
 
 # == S108 funcrewrite.go:85 "law %s is no rewrite: %s; write { lhs == rhs } for a property": 3 sites; smallest program, neg lawruns seed 2:
 #   import go strings
@@ -1331,8 +1315,6 @@
 #   let bq7 int = aq7
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg cycles seed 1: p.ergo 1:5+3: S108 initialization cycle: the initializer of aq7 refers to itself through aq7, bq7 (Go's initialization order)
-2026-11-30 silent miss: S108 missing in neg cycles seed 3: p.ergo 1:5+3: S108 initialization cycle: the initializer of aq9 refers to itself through aq9, bq9 (Go's initialization order)
 
 # == S108 laws.go:149 "%s has laws and no operations; write it as a top-level law: law %s(…) { … }": 2 sites; smallest program, neg laws seed 1:
 #   type Wq7 {
@@ -1374,8 +1356,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg machines seed 17: p.ergo 7:11+1: S108 the entry has the type int, not a function type; a machine's step is a function value (runtime.md, Machines and actors 1)
-2026-11-30 silent miss: S108 missing in neg machines seed 5: p.ergo 7:11+1: S108 the entry has the type int, not a function type; a machine's step is a function value (runtime.md, Machines and actors 1)
 
 # == S108 mapprovider.go:341 "hash takes a value of a comparable type, not %s (types.md, Maps)": 2 sites; smallest program, neg maps seed 3:
 #   func fq4(x []int) uint64 {
@@ -1903,14 +1883,6 @@
 #   func main() {}
 2026-11-30 silent miss: S104 missing in neg methods seed 2: p.ergo 2:13+6: S104 []int has no field Append; the function Append on its type is reached only by a call xs.Append(…)
 
-# == S104 expr.go:1173 "the capability %s has no method %s": 1 sites; smallest program, neg expressions seed 28:
-#   func fq8() needs Console {
-#   	Console.Nope("x")
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S104 missing in neg expressions seed 28: p.ergo 2:10+4: S104 the capability Console has no method Nope
-
 # == S108 arrays.go:41 "an array literal lists its elements in order, with no index": 1 sites; smallest program, neg declarations seed 35:
 #   func fq1() [3]int { [3]int{1: 2} }
 #   
@@ -2139,7 +2111,6 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg machines seed 1: p.ergo 9:11+4: S108 the start sq7t of machine Mq7 must have the type func(…) Sq7: its parameters are the machine's input, and it has no type parameters and no error or capability row (runtime.md, Machines and actors 10)
 
 # == S108 entry.go:796 "this row makes %s an error type in the tests, but the program declares a function Error on it, which the test build would lower beside the generated Error method; an error type's text comes from its fields (types.md, Methods 6)": 1 sites; smallest program, neg lawruns seed 1:
 #   type Bang {}
@@ -3100,9 +3071,7 @@
 2026-11-30 silent miss: S110 extra in neg expressions seed 16: p.ergo 3:6+1: S110 b is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 17: p.ergo 3:6+1: S110 b is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 18: p.ergo 3:6+1: S110 b is declared and not used
-2026-11-30 silent miss: S110 extra in neg expressions seed 19: p.ergo 2:6+1: S110 b is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 1: p.ergo 3:6+1: S110 x is declared and not used
-2026-11-30 silent miss: S110 extra in neg expressions seed 20: p.ergo 2:6+1: S110 b is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 2: p.ergo 3:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 38: p.ergo 3:6+1: S110 b is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 39: p.ergo 2:6+1: S110 b is declared and not used
@@ -3111,7 +3080,6 @@
 2026-11-30 silent miss: S110 extra in neg expressions seed 44: p.ergo 3:6+1: S110 b is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 45: p.ergo 7:6+1: S110 p is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 4: p.ergo 2:6+1: S110 p is declared and not used
-2026-11-30 silent miss: S110 extra in neg expressions seed 55: p.ergo 6:6+1: S110 b is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 56: p.ergo 10:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 56: p.ergo 5:6+1: S110 b is declared and not used
 2026-11-30 silent miss: S110 extra in neg expressions seed 57: p.ergo 3:6+1: S110 h is declared and not used

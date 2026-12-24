@@ -148,13 +148,6 @@ func exactWorkHooked(v work.Hooked) fails rpc.Unrepresentable {
 	}
 }
 
-func exactWorkHookFailed(v work.HookFailed) fails rpc.Unrepresentable {
-	exactInt(v.Status) catch {
-	case rpc.Unrepresentable as u:
-		return rpc.Under("status", u)
-	}
-}
-
 func exactWorkCopyRefused(v work.CopyRefused) fails rpc.Unrepresentable {
 	exactInt(v.Bytes) catch {
 	case rpc.Unrepresentable as u:
@@ -170,6 +163,13 @@ func exactWorkNoSpace(v work.NoSpace) fails rpc.Unrepresentable {
 	exactInt(v.Free) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("free", u)
+	}
+}
+
+func exactWorkHookFailed(v work.HookFailed) fails rpc.Unrepresentable {
+	exactInt(v.Status) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("status", u)
 	}
 }
 

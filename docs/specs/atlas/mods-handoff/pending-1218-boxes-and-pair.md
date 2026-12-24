@@ -42,3 +42,9 @@
 - **What we measured (24 h to 11:00Z):** 765 trial checks (49.3 box-hours, ready in 57 s median, 108 s p90) and 9 row workers (12.4 box-hours, 260 s builds, all missed their base), all 8 vCPU / 16 GB. Trial checks used 15% CPU and 2.3 GB at the median, 8.0 GB at p99, 15.1 GB at most. 10 numbered landings against 8 the day before.
 - **What failed:** 51 trial checks ended in "setup exit 4" against 1 the day before, 26 of them in the last two hours, spread over many heads. The record keeps no reason.
 - **Still open:** record the failed setup step's last line; size checks per line rather than all at once, because the top 1% would not fit 8 GB.
+
+## Dec 23: checks sized from a day's samples
+
+- **What we measured:** 264 trial checks (23.5 box-hours, at most 7 at once), no row workers, since those moved to ten slots on the host. Ready in 78 s at the median and 175 s at p90 (57 and 108 the day before). Memory 4.36 GB median, 8.06 GB at most; CPU 22% median; all boxes 8 vCPU / 16 GB.
+- **What failed:** 7 box faults against 51, four of them still "setup exit 4" with no reason kept. Workers waited 1 to 4 hours for a host slot, and restarts cancelled the shells that were waiting.
+- **Still open:** 4 vCPU / 8 GB for check lines whose recorded peak stays under 6.5 GB; heads waiting and chunk time are not recorded.

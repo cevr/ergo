@@ -1,15 +1,18 @@
 import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/summary
+import compiler/driver
 import compiler/nb2
 import compiler/nb2/backend
 import compiler/nb2/emit
 import compiler/nb2/mir
+import compiler/testexec
 import filepath
 import fs
 import fstest
 import hex
 import io
+import option
 import os
 import sha256
 import strconv
@@ -329,10 +332,10 @@ test TestBuildAndTestSubcommandsInMemory {
 }
 
 // BuildDefaultsToTheHostsPlatform: with no --platform, build targets the
-// platform it runs on (Home.Host, injected here). On linux/amd64 the package
-// cache's x86-64 ELF is written; on linux/arm64 and darwin/arm64 the image is
-// the backend's, never the cache's linux/amd64 one; any other host is
-// refused by name and nothing is written.
+// platform it runs on (Home.Host, injected here): the package cache writes
+// that platform's image (an ELF of its machine, or an arm64 Mach-O), never
+// the backend's uncached one. Any other host is refused by name, in the
+// same words with --fresh, and nothing is written.
 law BuildDefaultsToTheHostsPlatform() {
 	let built = []os.Platform{
 		os.Platform{OS: "linux", Arch: "amd64"},
@@ -342,10 +345,8 @@ law BuildDefaultsToTheHostsPlatform() {
 	let mut ok = true
 	for h in built {
 		let got = nb2DefaultPlatform(h) catch { case Unchecked as u: u.Message }
-		let (code, errs, image) = nb2TestBuildOn(h)
-		let cached = image.Len() >= 20 && image[0] == byte(0x7f) && image[18] == byte(62) && image[19] == byte(0)
-		let own = if h.OS == "linux" && h.Arch == "amd64" { cached } else { strings.HasPrefix(image, "ELF:sample/app:") }
-		ok = ok && got == h.OS+"/"+h.Arch && code == 0 && errs == "" && own
+		let (code, errs, image) = nb2TestBuildOn(h, []string{})
+		ok = ok && got == h.OS+"/"+h.Arch && code == 0 && errs == "" && nb2TestImageIsFor(h, image)
 	}
 	let refused = []os.Platform{
 		os.Platform{OS: "darwin", Arch: "amd64"},
@@ -353,22 +354,38 @@ law BuildDefaultsToTheHostsPlatform() {
 		os.Platform{OS: "plan9", Arch: "386"},
 	}
 	for h in refused {
-		let (code, errs, image) = nb2TestBuildOn(h)
-		ok = ok && code == 1 && strings.Contains(errs, "ergo-nb2 build: no default platform for host "+strconv.Quote(h.OS+"/"+h.Arch)) && image == ""
+		let (code, errs, image) = nb2TestBuildOn(h, []string{})
+		let (codeF, errsF, imageF) = nb2TestBuildOn(h, []string{"--fresh"})
+		ok = ok && codeF == code && errsF == errs && imageF == image && code == 1 && strings.Contains(errs, "ergo-nb2 build: no default platform for host "+strconv.Quote(h.OS+"/"+h.Arch)) && image == ""
 	}
 	ok
 }
 
-// nb2TestBuildOn is build of a small program on host with a writable cache
-// and a fake backend: the exit status, stderr and the image written.
-func nb2TestBuildOn(host os.Platform) (int, string, string) {
+// nb2TestImageIsFor reports whether image is a 64-bit executable of h's
+// file format and machine: ELF e_machine 62 (x86-64) or 183 (AArch64), or
+// Mach-O cputype arm64.
+func nb2TestImageIsFor(h os.Platform, image string) bool {
+	if image.Len() < 20 {
+		return false
+	}
+	if h.OS == "darwin" {
+		return image[0] == byte(0xcf) && image[1] == byte(0xfa) && image[2] == byte(0xed) && image[3] == byte(0xfe) && image[4] == byte(12) && image[7] == byte(1)
+	}
+	let want = if h.Arch == "arm64" { byte(183) } else { byte(62) }
+	image[0] == byte(0x7f) && image[1] == byte('E') && image[18] == want && image[19] == byte(0)
+}
+
+// nb2TestBuildOn is build with flags of a small program on host with a
+// writable cache and a fake backend: the exit status, stderr and the image
+// written.
+func nb2TestBuildOn(host os.Platform, flags []string) (int, string, string) {
 	let m = nb2TestBaseFS()
 	let _ = nb2TestMkdir(m, "/bin")
 	let _ = nb2TestMkdir(m, "/cache")
 	let _ = nb2TestWrite(m, "/bin/plain", "compiler-binary")
 	let b = nb2TestFakeBackend{failBuild: false, failTest: false, testPassed: true, testOutput: ""}
 	let home = Home{Env: Map[string, string]{"ERGO_CACHE": "/cache"}, Exe: "/bin/plain", StdFlag: "", Host: host}
-	let (code, _, errs) = nb2TestRunHome(m, b, []string{"build", "-o", "/ws/out.bin", "./app"}, "/ws", home)
+	let (code, _, errs) = nb2TestRunHome(m, b, []string{"build"}.Concat(flags).Concat([]string{"-o", "/ws/out.bin", "./app"}), "/ws", home)
 	(code, errs, nb2TestReadBytes(m, "/ws/out.bin"))
 }
 
@@ -566,6 +583,24 @@ law CompilerIDDistinguishesElfBuildIDs(seed int) {
 	emit.FuncCacheKey(prog, 0, fl1) != emit.FuncCacheKey(prog, 0, fl2)
 }
 
+// nb2TestHostBackend is backend.Direct on the machine host names: its Build
+// is the fresh image for host's Target, as Direct's is for os.Current()'s.
+type nb2TestHostBackend { host os.Platform } implements backend.Backend
+
+func Build(b nb2TestHostBackend, prog load.Program, root string, externs string) string fails backend.Refused {
+	let p = b.host.OS + "/" + b.host.Arch
+	match emit.TargetOf(p) {
+	case option.Some as t:
+		try backend.BuildFor(t.Value, prog, root, externs, []driver.CLink{})
+	case option.None:
+		fail backend.Refused{"no target " + p}
+	}
+}
+
+func Test(_ nb2TestHostBackend, prog load.Program, root string, externs string, filter string, runner backend.TestRunner) backend.Tested fails backend.Refused {
+	try backend.Direct.Test(prog, root, externs, filter, runner)
+}
+
 func nb2TestDirectRun(m fstest.Memory, args []string, workDir string, home Home) (int, string, string) {
 	let outRec = io.NewRecorder()
 	let errRec = io.NewRecorder()
@@ -577,7 +612,7 @@ func nb2TestDirectRun(m fstest.Memory, args []string, workDir string, home Home)
 		fs.Scans:          m,
 		io.Stdout:         outRec,
 		io.Stderr:         errRec,
-		backend.Backend:   backend.Direct,
+		backend.Backend:   nb2TestHostBackend{host: home.Host},
 		modcheck.Expander: modcheck.NoDerives,
 	} {
 		runBuild(buildArgs, workDir, home)
@@ -593,7 +628,7 @@ func nb2TestPkgCacheRun(m fstest.Memory, targets []string, workDir string, home 
 		fs.Scans:          m,
 		modcheck.Expander: modcheck.NoDerives,
 	} {
-		let res = pkgcacheBuild(targets, workDir, home, cacheRoot, compilerID, "linux/amd64", false, emit.DefaultFuncCacheMaxBytes) catch {
+		let res = pkgcacheBuild(targets, workDir, home, cacheRoot, compilerID, home.Host.OS+"/"+home.Host.Arch, false, emit.DefaultFuncCacheMaxBytes) catch {
 		case Unchecked:
 			return (false, pkgcacheBuildResult{
 				Report:  modcheck.Report{Checked: false, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []modcheck.Finding{}, Facts: []string{}},
@@ -607,7 +642,7 @@ func nb2TestPkgCacheRun(m fstest.Memory, targets []string, workDir string, home 
 	}
 }
 
-func nb2TestPkgCacheSetup(depSrc string, appSrc string, exeTag string) (fstest.Memory, Home, string) {
+func nb2TestPkgCacheSetup(host os.Platform, depSrc string, appSrc string, exeTag string) (fstest.Memory, Home, string) {
 	let m = fstest.NewMemory()
 	let _ = nb2TestStd(m, "/std")
 	let _ = nb2TestWrite(m, "/std/builtin.ergo", "")
@@ -620,7 +655,7 @@ func nb2TestPkgCacheSetup(depSrc string, appSrc string, exeTag string) (fstest.M
 	let _ = nb2TestWrite(m, "/ws/app/app.ergo", appSrc)
 	let bid = sha256.Sum("ergo-nb2-pkgcache-" + exeTag)[0:20]
 	let _ = nb2TestWrite(m, "/bin/ergo-nb2", nb2TestFakeElf(bid))
-	let home = Home{Env: Map[string, string]{"ERGO_CACHE": "/cache"}, Exe: "/bin/ergo-nb2", StdFlag: "", Host: os.Current()}
+	let home = Home{Env: Map[string, string]{"ERGO_CACHE": "/cache"}, Exe: "/bin/ergo-nb2", StdFlag: "", Host: host}
 	let cid = "elf-build-id:" + hex.Encode(bid)
 	(m, home, cid)
 }
@@ -634,15 +669,32 @@ func nb2TestReadBytes(m fstest.Memory, path string) string {
 // compiler/externs/target/strict invalidation, and corrupt cache recovery,
 // ergo-nb2 build's ERGO_CACHE/nb2/pkgs cache preserves importer keys on
 // body-only edits, invalidates importers when summary.InterfaceDigest changes,
-// bypasses under --fresh, and matches --fresh output byte for byte.
+// bypasses under --fresh, and matches --fresh output byte for byte, for each
+// platform the native route builds, whatever machine runs the law.
 law WarmCheckedPackageCacheMatchesFreshOutput(a bool, b bool, c bool) {
 	let kind = (if a { 4 } else { 0 }) + (if b { 2 } else { 0 }) + (if c { 1 } else { 0 })
+	let mut ok = true
+	let mut built = 0
+	for p in testexec.KnownPlatforms() {
+		if emit.TargetOf(p) == option.None {
+			continue
+		}
+		let at = strings.Index(p, "/")
+		ok = ok && nb2TestWarmCacheHolds(os.Platform{OS: p[0:at], Arch: p[at+1 : p.Len()]}, kind)
+		built = built + 1
+	}
+	ok && built > 0
+}
+
+// nb2TestWarmCacheHolds is WarmCheckedPackageCacheMatchesFreshOutput's
+// edit kind on host.
+func nb2TestWarmCacheHolds(host os.Platform, kind int) bool {
 	let baseDep = "func helper(x int) int {\n\tx + 3\n}\n\nfunc Val() int {\n\thelper(7)\n}\n"
 	let baseApp = "import sample/dep\n\nfunc Main(argc int) int {\n\tdep.Val() + argc\n}\n"
 
 	if kind == 0 {
-		// Cold prime, warm full hit, byte-for-byte ELF64 equality, and --fresh bypass.
-		let (m, home, cid) = nb2TestPkgCacheSetup(baseDep, baseApp, "k0")
+		// Cold prime, warm full hit, byte-for-byte equality, and --fresh bypass.
+		let (m, home, cid) = nb2TestPkgCacheSetup(host, baseDep, baseApp, "k0")
 		let (cFresh, _, _) = nb2TestDirectRun(m, []string{"build", "--fresh", "-o", "/ws/fresh.bin", "./app"}, "/ws", home)
 		let freshImg = nb2TestReadBytes(m, "/ws/fresh.bin")
 		if cFresh != 0 || freshImg == "" {
@@ -671,7 +723,7 @@ law WarmCheckedPackageCacheMatchesFreshOutput(a bool, b bool, c bool) {
 	if kind == 1 {
 		// Body-only edit of dependency preserves importer's cache key (app not re-diagnosed)
 		// while producing byte-for-byte identical ELF64 to --fresh.
-		let (m, home, cid) = nb2TestPkgCacheSetup(baseDep, baseApp, "k1")
+		let (m, home, cid) = nb2TestPkgCacheSetup(host, baseDep, baseApp, "k1")
 		let (okPrime, prime) = nb2TestPkgCacheRun(m, []string{"./app"}, "/ws", home, "/cache", cid)
 		if !okPrime || !prime.Report.Checked || prime.Image == "" {
 			return false
@@ -693,7 +745,7 @@ law WarmCheckedPackageCacheMatchesFreshOutput(a bool, b bool, c bool) {
 		// Incompatible signature edit of dependency moves summary.InterfaceDigest,
 		// invalidates importer app's key, re-diagnoses app, and reports the type error
 		// identically to --fresh (kills nb2-pkgcache-ignores-import-interface-digest).
-		let (m, home, cid) = nb2TestPkgCacheSetup(baseDep, baseApp, "k2")
+		let (m, home, cid) = nb2TestPkgCacheSetup(host, baseDep, baseApp, "k2")
 		let (okPrime, prime) = nb2TestPkgCacheRun(m, []string{"./app"}, "/ws", home, "/cache", cid)
 		if !okPrime || !prime.Report.Checked {
 			return false
@@ -713,7 +765,7 @@ law WarmCheckedPackageCacheMatchesFreshOutput(a bool, b bool, c bool) {
 		// InterfaceDigest, re-diagnoses app, and matches --fresh byte for byte.
 		let dep1 = "let Base = 10\n\nfunc Val() int {\n\tBase + 1\n}\n"
 		let app1 = "import sample/dep\n\nfunc Main(argc int) int {\n\tdep.Val() + dep.Base + argc\n}\n"
-		let (m, home, cid) = nb2TestPkgCacheSetup(dep1, app1, "k3")
+		let (m, home, cid) = nb2TestPkgCacheSetup(host, dep1, app1, "k3")
 		let (okPrime, prime) = nb2TestPkgCacheRun(m, []string{"./app"}, "/ws", home, "/cache", cid)
 		if !okPrime || !prime.Report.Checked {
 			return false
@@ -730,7 +782,7 @@ law WarmCheckedPackageCacheMatchesFreshOutput(a bool, b bool, c bool) {
 
 	if kind == 4 {
 		// Leaf edit of app reuses dep from cache and diagnoses only app.
-		let (m, home, cid) = nb2TestPkgCacheSetup(baseDep, baseApp, "k4")
+		let (m, home, cid) = nb2TestPkgCacheSetup(host, baseDep, baseApp, "k4")
 		let (okPrime, prime) = nb2TestPkgCacheRun(m, []string{"./app"}, "/ws", home, "/cache", cid)
 		if !okPrime || !prime.Report.Checked {
 			return false
@@ -748,7 +800,7 @@ law WarmCheckedPackageCacheMatchesFreshOutput(a bool, b bool, c bool) {
 	if kind == 5 {
 		// embed.File asset edit invalidates embedding package's cache key and matches --fresh.
 		let embedApp = "import embed\n\nlet payload = embed.File[string](\"a.txt\")\n\nfunc Main(argc int) int {\n\tif payload == \"alpha\" {\n\t\targc + 1\n\t} else {\n\t\targc + 2\n\t}\n}\n"
-		let (m, home, cid) = nb2TestPkgCacheSetup(baseDep, embedApp, "k5")
+		let (m, home, cid) = nb2TestPkgCacheSetup(host, baseDep, embedApp, "k5")
 		if !nb2TestMkdir(m, "/std/embed") {
 			return false
 		}
@@ -782,7 +834,7 @@ law WarmCheckedPackageCacheMatchesFreshOutput(a bool, b bool, c bool) {
 
 	if kind == 6 {
 		// Compiler binary ID, std/native.externs, target, strict, and InterfaceDigest all key cache entries.
-		let (m, home, cid1) = nb2TestPkgCacheSetup(baseDep, baseApp, "k6a")
+		let (m, home, cid1) = nb2TestPkgCacheSetup(host, baseDep, baseApp, "k6a")
 		if !nb2TestWrite(m, "/std/native.externs", "# v1\n") {
 			return false
 		}
@@ -818,7 +870,7 @@ law WarmCheckedPackageCacheMatchesFreshOutput(a bool, b bool, c bool) {
 	}
 
 	// kind == 7: corrupt / truncated files under /cache/nb2/pkgs cleanly miss and match --fresh.
-	let (m, home, cid) = nb2TestPkgCacheSetup(baseDep, baseApp, "k7")
+	let (m, home, cid) = nb2TestPkgCacheSetup(host, baseDep, baseApp, "k7")
 	let (cFresh, _, _) = nb2TestDirectRun(m, []string{"build", "--fresh", "-o", "/ws/fresh.bin", "./app"}, "/ws", home)
 	let freshImg = nb2TestReadBytes(m, "/ws/fresh.bin")
 	let (ok1, r1) = nb2TestPkgCacheRun(m, []string{"./app"}, "/ws", home, "/cache", cid)

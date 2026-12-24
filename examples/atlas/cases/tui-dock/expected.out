@@ -1,0 +1,26 @@
+80 columns, three units wait on the owner:
+  |◆ 3 units
+  |greet      ●──●──◆ verify waiting  codex  0s  may greet ship?
+  |parse-args ●──●──◆ verify waiting  codex  0s  may parse-args ship?
+  |write-docs ●──●──◆ verify waiting  codex  0s  may write-docs ship?
+40 columns, at rest:
+  |◆ 3 units
+40 columns, opened by Down:
+  |◆ 3 units
+  |greet      ●──●──◆ verify waiting  codex
+  |parse-args ●──●──◆ verify waiting  codex
+  |write-docs ●──●──◆ verify waiting  codex
+40 columns, closed by Escape:
+  |◆ 3 units
+120 columns:
+  |◆ 3 units
+  |greet      ●──●──◆ verify waiting  codex  0s  may greet ship?
+  |parse-args ●──●──◆ verify waiting  codex  0s  may parse-args ship?
+  |write-docs ●──●──◆ verify waiting  codex  0s  may write-docs ship?
+greet answered and handed back:
+  |◆ 2 units
+  |parse-args ●──●──◆ verify waiting  codex  0s  may parse-args ship?
+  |write-docs ●──●──◆ verify waiting  codex  0s  may write-docs ship?
+all handed back:
+tui: exit 0
+daemon: exit 143

@@ -1,0 +1,32 @@
+// waitstop: a Wait on a task whose alarm stops it raises the stop in the
+// waiter: its owner reads Stopped, and nothing after the Wait runs.
+import io
+import task
+import time
+
+func waits() int needs time.Scheduler | io.Stdout {
+	let t = task.Go() {
+		time.Scheduler.Sleep(2s)
+		7
+	}
+	let alarm = task.StopAfter(t, 200ms)
+	let r = t.Wait()
+	let _ = alarm.Cancel()
+	io.Stdout.Print("wait gave \(r)\n")
+	r
+}
+
+func main() needs Ambient {
+	with context { time.Scheduler: time.NewLiveScheduler(), io.Stdout: io.NewHost() } {
+		let waiter = task.Go() {
+			waits()
+		}
+		let r = match task.ExitOf(waiter) {
+		case task.Stopped:
+			"stopped"
+		case _:
+			"not stopped"
+		}
+		io.Stdout.Print("waiter " + r + "\n")
+	}
+}

@@ -2,7 +2,7 @@ type Op = Inc{} | Dec{} | Reset{}
 
 // Step moves a count. Dec stops at zero.
 func Step(count int, op Op) int {
-	match op { // want S103 "no case handles Reset"
+	match op { // want S103 "this match is not total: no case handles Reset; name every variant or add case _ (rows.md, Totality 2)"
 	case Inc:
 		count + 1
 	case Dec:

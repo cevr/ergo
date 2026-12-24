@@ -1139,6 +1139,17 @@
       "killers": [
         "command:dry-43"
       ]
+    },
+    {
+      "name": "land-box-network-red-is-the-verdict",
+      "origin": "wf10 LAND-A-VERIFY-LINE-RED-ONLY-BY-A-TOOLCHAIN-DOWNLOAD-IS-A-BOX-FAILURE-AND-RUNS-AGAIN r1 (landings 623 and 631 of 12-22 refused by a box that could not download go1.27.4)",
+      "file": "scripts/land/land.sh",
+      "from": "  if [ \"$lb_r\" != 0 ] && [ -n \"$BOX_NET\" ] && lb_net=",
+      "to": "  if false && lb_net=",
+      "rule": "A red line whose output has a failed toolchain download is its box's failure, not the line's verdict: it runs again in another box, then here.",
+      "killers": [
+        "command:dry-43"
+      ]
     }
   ]
 }

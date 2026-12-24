@@ -1,7 +1,11 @@
 import bits
+import compiler/nativert
 import compiler/nb2/mir
 import compiler/objfmt
 import compiler/objfmt/amd64model
+import exec
+import fs
+import os
 import strings
 
 // externcArgRegs is System V AMD64's integer argument registers, in order.
@@ -17,6 +21,9 @@ let externcRbp = uint64(0x7ff000010000)
 let externcBelow = 2048
 let externcRsp0 = uint64(0x7ff00000fc00)
 let externcSymBase = uint64(0x10000000)
+
+// externcFlushSym writes what standard output holds; every C call follows one.
+let externcFlushSym = "ergo_stdout_flush"
 
 // externcOnes is every bit of a word; externcSign its sign bit.
 let externcOnes uint64 = 0xffffffffffffffff
@@ -392,6 +399,7 @@ func externcRun(sig externcSig, seed int) bool {
 	s = externcNext(s)
 	let ret0 = uint64(0x7766554433221100) ^ (uint64(s) << uint64(7))
 	let mut calls = 0
+	let mut flushes = 0
 	let mut pc = start
 	let mut steps = 0
 	for pc < end {
@@ -415,20 +423,32 @@ func externcRun(sig externcSig, seed int) bool {
 			return false
 		}
 		if i.Op == 0xE8 {
-			calls = calls + 1
 			let j = externcRelocAt(d, text, pc+1)
 			if j < 0 || d.RelocTypes[j] != objfmt.RX86_64_PLT32 {
 				return false
 			}
 			let cs = int(d.RelocSyms[j])
-			if d.SymNames[cs] != sym || d.SymShndx[cs] != uint32(0) || !m.externcPlaced(sig, raw, d) {
-				return false
+			let flush = d.SymNames[cs] == externcFlushSym
+			if flush {
+				flushes = flushes + 1
+				if calls != 0 || m.r[int(objfmt.X64Rsp)]%uint64(16) != uint64(0) {
+					return false
+				}
+			} else {
+				calls = calls + 1
+				if d.SymNames[cs] != sym || d.SymShndx[cs] != uint32(0) || !m.externcPlaced(sig, raw, d) {
+					return false
+				}
 			}
 			for reg in externcCallerSaved {
 				m.r[int(reg)] = (uint64(0xc1088e7ed0) << uint64(24)) | uint64(reg)
 			}
 			for k in 0..16 {
 				m.x[k] = (uint64(0xc1088e7ed1) << uint64(24)) | uint64(k)
+			}
+			if flush {
+				pc = pc + i.Len
+				continue
 			}
 			m.r[int(objfmt.X64Rax)] = ret0
 			m.x[0] = ret0 ^ uint64(0x5555555555555555)
@@ -440,7 +460,7 @@ func externcRun(sig externcSig, seed int) bool {
 			return false
 		}
 	}
-	if calls != 1 || pc != end || m.r[int(objfmt.X64Rsp)] != externcRsp0 || m.r[int(objfmt.X64Rbp)] != externcRbp {
+	if calls != 1 || flushes != 1 || pc != end || m.r[int(objfmt.X64Rsp)] != externcRsp0 || m.r[int(objfmt.X64Rbp)] != externcRbp {
 		return false
 	}
 	let dv = p.Funcs[0].Locals.Len() - 1
@@ -531,7 +551,8 @@ func externcPlaced(m mut externcCpu, sig externcSig, raw []byte, d objfmt.Decode
 
 // ExternCCallMatchesSysVClassesAmd64: an OCCall emitted for x86-64, written
 // into an ELF object and run instruction by instruction from the decoded
-// bytes, calls the C symbol by its own name, undefined in the object,
+// bytes, calls ergo_stdout_flush once, which leaves every caller-saved
+// register changed, and then the C symbol by its own name, undefined in the object,
 // once, with each argument where System V AMD64 puts it (integer words in
 // rdi to r9 then the stack, floats in xmm0 to xmm7, narrow words extended
 // by their sign, an empty (ptr, len) pair's pointer a zero byte), and
@@ -564,4 +585,72 @@ test ExternCCallOnArm64StaysRefused {
 		refused = strings.Contains(n.Op, "ccall")
 	}
 	assert refused
+}
+
+// externcHeldC is the fixture library: a C function that returns only when
+// a byte comes on standard input (read by the bare system call, so nothing
+// of the runtime's runs), and 7 then.
+let externcHeldC = "long fixture_wait_for_release(void) {\n\tchar b;\n\tlong r;\n\t__asm__ volatile(\"syscall\" : \"=a\"(r) : \"0\"(0L), \"D\"(0L), \"S\"(&b), \"d\"(1L) : \"rcx\", \"r11\", \"memory\");\n\treturn r == 1 ? 7 : 1;\n}\n"
+
+// externcHeldMain prints "ready", calls the fixture and gives its result.
+func externcHeldMain() mir.Program {
+	let code = []mir.Ins{
+		mkIns(mir.OStr, 1, 0, -1, -1),
+		mir.Ins{..mkIns(mir.OExt, -1, -1, -1, -1), Xs: []int{1}, S: "ergo_io_print"},
+		mir.CCallIns(2, "fixture_wait_for_release", []mir.CArgClass{}, []int{}, mir.CWord{Width: 8, Signed: true}),
+		mkIns(mir.ORet, -1, 2, -1, -1),
+	}
+	let f = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TString, mir.TInt}, mir.TInt, []int{}, code, 0), MutArgs: []bool{false}}
+	mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{"ready\n"}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// externcHeldTalk runs the program at path with pipes for its standard
+// input and output, under a kernel memory bound, and gives its lines. It
+// releases the C function only after it has read "ready". It waits for
+// lines, never for a time: timeout's bound only ends a hung program, whose
+// lines then lack the one it held.
+func externcHeldTalk(path string) []string fails exec.NotFound | exec.Denied | exec.Failed needs exec.Sessions {
+	let args = []string{"--as=268435456", "--", "timeout", "-s", "KILL", "120", path}
+	let cmd = exec.New("/usr/bin/prlimit", args).WithEnv("PATH", "/usr/bin:/bin")
+	let r = try exec.Sessions.StartInteractive(cmd, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToCaller})
+	let mut lines = []string{}
+	for line in r.Lines() {
+		lines = lines.Append(line.Text)
+		if line.Text == "ready" {
+			try r.WriteStdin("x")
+		}
+	}
+	let _ = r.Stop()
+	lines
+}
+
+let onExterncHeld = context needs os.TestAmbient {
+	fs.Files:      fs.NewTestHost(),
+	fs.Writes:     fs.NewTestHost(),
+	exec.Runner:   exec.NewTestHost(),
+	exec.Sessions: exec.NewTestHost(),
+	os.Self:       os.NewTestHost(),
+}
+
+// TestALinePrintedIsWrittenBeforeACallIntoABoundCLibrary: a program that
+// prints a line into a pipe and calls a bound C function has written the
+// line before the C runs (docs/spec/stdlib.md, io 11): the C function
+// returns only when the reader, having the line, releases it. It builds
+// and runs an executable because the fact is when a byte reaches a
+// descriptor while C holds the thread, which no check in process sees.
+test TestALinePrintedIsWrittenBeforeACallIntoABoundCLibrary {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onExterncHeld {
+		try fs.Writes.WriteFile("held.c", externcHeldC)
+		let r = try exec.Runner.Run(exec.New("/usr/bin/cc", nativert.FreestandingFlags().Concat([]string{"-c", "-o", "held.o", "held.c"})).WithEnv("PATH", "/usr/bin:/bin"))
+		assert (r.Status, r.Stderr) == (0, "")
+		let obj = try fs.Files.ReadFile("held.o")
+		let img = try Native(externcHeldMain(), nativert.PrebuiltLinuxAmd64().Append(obj.Bytes()))
+		try fs.Writes.WriteFileMode("held", img.Text(), testExeMode)
+		let dir = try os.Self.HomeDir()
+		assert try externcHeldTalk(dir+"/held") == []string{"ready", "7"}
+	}
 }

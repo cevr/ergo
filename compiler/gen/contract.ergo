@@ -60,8 +60,13 @@ func ResolveStdDir(explicit string, startDir string) string needs fs.Files {
 	""
 }
 
+// contractStdModule is the module path of the standard library, whose
+// packages a program imports by their bare path (code, tz/iana).
+let contractStdModule = "github.com/cevr/ergo/std"
+
 // ImportPathOf determines the import path of package directory absDir using
-// the nearest enclosing ergo.mod, matching cmd/ergo/gen.go.
+// the nearest enclosing ergo.mod: the module's path and the folder's place
+// in it, or its place alone in the standard library.
 func ImportPathOf(absDir string) string fails GenError needs fs.Files {
 	let clean = filepath.Clean(absDir)
 	let mut root = clean
@@ -102,7 +107,8 @@ func ImportPathOf(absDir string) string fails GenError needs fs.Files {
 			if rel == "." || rel == "" {
 				return GenError{Reason: clean + " is the module's root; ergo gen reads a package folder inside a module"}
 			}
-			return module + "/" + strings.ReplaceAll(rel, "\\", "/")
+			let below = strings.ReplaceAll(rel, "\\", "/")
+			return if module == contractStdModule { below } else { module + "/" + below }
 		}
 		let up = filepath.Dir(root)
 		if up == root {

@@ -242,14 +242,15 @@ func call(m mut Machine, fi int, args []V) Result {
 	fb.r
 }
 
-// runFiber runs fb until its last frame ends (true, its end in fb.r) or
-// it parks (false). A stop ends the wait fb parked in. When that wait is
-// masked (fiberMasked) the stop reaches the tasks below fb at once and is
-// held for fb itself (fiberStopHeld). An exit action's frame ends by it
-// once its actions have run (fiberLeaveStops), as runtime/rt's ScopeExit
+// runFiber runs fb until its last frame ends (true, its end in fb.r) or it
+// parks (false). A stop ends the wait fb parked in. When that wait is masked
+// (fiberMasked) or for a held Ref the stop reaches the tasks below fb at once
+// and is held for fb itself (fiberStopHeld). An exit action's frame ends by
+// it once its actions have run (fiberLeaveStops), as runtime/rt's ScopeExit
 // lets a stop win over a value or a failure; a defect stands. After a Ref's
-// Update what follows runs on (late) to the next wait fb parks in, however
-// deep. A spent budget needs no wait: it ends each unmasked frame.
+// Update, or a use of a Ref fb waited for (handleRefWaits), what follows runs
+// on (late) to the next wait fb parks in, however deep. A spent budget needs
+// no wait: it ends each unmasked frame.
 func runFiber(m mut Machine, fb mut fiber) bool {
 	let mut r = fb.r
 	let mut late = false
@@ -259,7 +260,7 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 		fb.st.top = n
 		if c.k.k == kUnwind {
 			r = unwindStep(m, fb, c, r)
-		} else if n < fb.stopAt && (!late || fb.budget == -1) && !fiberMasked(*fb, n) {
+		} else if n < fb.stopAt && (!late || fb.budget == -1) && !fiberMasked(*fb, n) && !(fb.sched && handleRefWaits(m, c)) {
 			fiberStopBelow(m, *fb)
 			if fiberStopDrains(m, c) {
 				// A drain is a wait: with every other fiber waiting too,
@@ -271,7 +272,7 @@ func runFiber(m mut Machine, fb mut fiber) bool {
 			}
 			fb.stopAt = n
 			fiberStopWithdraws(m, c)
-			r = endFrame(m, fb, c.fi, c.mark, c.em, fiberStopEnd(*fb))
+			r = endFrame(m, fb, c.fi, c.mark, c.em, if fb.budget != -1 && r.Kind == RDefect && r.Msg != stopped && r.Msg != fiberOverSteps { defect(r.Msg) } else { fiberStopEnd(*fb) })
 		} else {
 			if n < fb.stopAt && !late {
 				late = true
@@ -360,10 +361,16 @@ func endFrame(m mut Machine, fb mut fiber, fi int, mark int, em int, r Result) R
 // unwindStep runs the next open exit action of frame c, which ended by
 // the defect c.k.msg, innermost first, as at a leave; a defect an action
 // raises is counted so the remaining actions run; once none is left its
-// pinned slots end and its defect goes on.
-func unwindStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
+// pinned slots end and its defect goes on. When a stop ended the frame,
+// the first defect an action raises is its end from there on: a defect
+// beats an interruption (docs/spec/runtime.md, runtime/rt's Cause).
+func unwindStep(m mut Machine, fb mut fiber, c0 frame, got Result) Result {
+	let mut c = c0
 	if c.k.acc.Len() > 0 {
-		if got.Kind == RDefect {
+		if got.Kind == RDefect && c.k.msg == stopped {
+			c.k.msg = got.Msg + inAction
+			fb.firstAction = true
+		} else if got.Kind == RDefect {
 			fb.secondaries = fb.secondaries + 1
 		}
 	}
@@ -376,7 +383,10 @@ func unwindStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 			if p.Kind == rPushed {
 				return p
 			}
-			if p.Kind == RDefect {
+			if p.Kind == RDefect && c.k.msg == stopped {
+				c.k.msg = p.Msg + inAction
+				fb.firstAction = true
+			} else if p.Kind == RDefect {
 				fb.secondaries = fb.secondaries + 1
 			}
 		} else {
@@ -418,8 +428,10 @@ func extStep(m mut Machine, fb mut fiber, c frame, got Result) Result {
 	if t.k == kRef {
 		if got.Kind == rNone {
 			let cell = handleRefCell(m, a[0], t.name) catch { case Defect as d: return defect(d.Msg) }
+			m.refHeld = m.refHeld.Put(cell, fb.id)
 			return feed(m, fb, frame{..c, k: then{..t, c: cell}}, a[1], []V{m.cells[cell]})
 		}
+		m.refHeld = m.refHeld.Delete(t.c)
 		if got.Kind == RDefect {
 			m.poisoned[t.c] = true
 			return defect(got.Msg)
@@ -2434,7 +2446,7 @@ func fiberExploreStill(m mut Machine, fb fiber) bool {
 		let q = m.cells[c]
 		return q.F == 0.0 && xsOf(q).Len() == 0 && sendersOf(m, c).Len() == 0
 	}
-	false
+	handleRefOp(ins.S) && m.refHeld.Get(c) != option.None
 }
 
 // fiberExploreStep is fiber fb's step at a point: a read or write of the

@@ -28,7 +28,7 @@ extern go github.com/cevr/ergo/runtime/v1.FSHostShmCloseFD func shmCloseFD(fd in
 
 // Shm is an owned read-write shared-memory object.
 //
-// law-exempt: ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA in std/net holds its WriteBGRA, descriptor handoff over UnixConn.SendMsg/RecvMsg, map read, and closed-write failure on the Go and native routes.
+// law-exempt: ShmPassOverUnixSocketSharesWritesAndSwizzlesBGRA in std/net holds its WriteBGRA, descriptor handoff over UnixConn.SendMsg/RecvMsg, and map read on the Go and native routes.
 extern go github.com/cevr/ergo/runtime/v1.FSHostShm type Shm {
 	runtimeOnly(),
 	..core.Closer,

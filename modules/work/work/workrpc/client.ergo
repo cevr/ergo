@@ -39,17 +39,17 @@ func Version(client Client) string {
 
 // InitChecked calls work.Api's Init on the server; the wire's failures are
 // typed failures.
-func InitChecked(client Client) string fails work.Unkept | work.BadConfig | fs.Denied | fs.Failed | rpc.Unrepresentable | rpc.Transport {
+func InitChecked(client Client) string fails work.BadConfig | work.Unkept | fs.Denied | fs.Failed | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.InitRequest
 	let text = try rpc.Call(client.conn, "Init", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "Unkept":
-			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
+			return e
+		case "Unkept":
+			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
 		case "Denied":
 			let e = try rpc.Decode[fs.Denied]("failure", f.Text)
@@ -67,7 +67,7 @@ func InitChecked(client Client) string fails work.Unkept | work.BadConfig | fs.D
 
 // Init calls work.Api's Init on the server, as InitChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Init(client Client) string fails work.Unkept | work.BadConfig | fs.Denied | fs.Failed {
+func Init(client Client) string fails work.BadConfig | work.Unkept | fs.Denied | fs.Failed {
 	try InitChecked(client) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[string](u)
@@ -78,30 +78,17 @@ func Init(client Client) string fails work.Unkept | work.BadConfig | fs.Denied |
 
 // NewChecked calls work.Api's New on the server; the wire's failures are
 // typed failures.
-func NewChecked(client Client, name string, o work.NewOptions) work.Created fails work.HookFailed | work.Missing | work.CloneFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.BadName | work.NameTaken | work.NoWorkspace | work.NoRevision | work.Diverged | work.CopyRefused | work.NotSameVolume | work.Unsupported | work.Exists | work.NoSpace | work.VcsFailed | work.Busy | rpc.Unrepresentable | rpc.Transport {
+func NewChecked(client Client, name string, o work.NewOptions) work.Created fails work.BadConfig | work.Unkept | work.NoBase | work.BadName | work.NameTaken | work.NoWorkspace | work.NoRevision | work.Diverged | work.CopyRefused | work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.VcsFailed | work.HookFailed | work.Locked | work.Busy | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.NewRequest{Name: name, O: o}
 	let text = try rpc.Call(client.conn, "New", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "HookFailed":
-			let e = try rpc.Decode[work.HookFailed]("failure", f.Text)
-			try exactWorkHookFailed(e)
-			return e
-		case "Missing":
-			let e = try rpc.Decode[work.Missing]("failure", f.Text)
-			return e
-		case "CloneFailed":
-			let e = try rpc.Decode[work.CloneFailed]("failure", f.Text)
-			return e
-		case "Unkept":
-			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
-			return e
-		case "Locked":
-			let e = try rpc.Decode[work.Locked]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
+			return e
+		case "Unkept":
+			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
@@ -134,12 +121,25 @@ func NewChecked(client Client, name string, o work.NewOptions) work.Created fail
 		case "Exists":
 			let e = try rpc.Decode[work.Exists]("failure", f.Text)
 			return e
+		case "Missing":
+			let e = try rpc.Decode[work.Missing]("failure", f.Text)
+			return e
 		case "NoSpace":
 			let e = try rpc.Decode[work.NoSpace]("failure", f.Text)
 			try exactWorkNoSpace(e)
 			return e
+		case "CloneFailed":
+			let e = try rpc.Decode[work.CloneFailed]("failure", f.Text)
+			return e
 		case "VcsFailed":
 			let e = try rpc.Decode[work.VcsFailed]("failure", f.Text)
+			return e
+		case "HookFailed":
+			let e = try rpc.Decode[work.HookFailed]("failure", f.Text)
+			try exactWorkHookFailed(e)
+			return e
+		case "Locked":
+			let e = try rpc.Decode[work.Locked]("failure", f.Text)
 			return e
 		case "Busy":
 			let e = try rpc.Decode[work.Busy]("failure", f.Text)
@@ -155,7 +155,7 @@ func NewChecked(client Client, name string, o work.NewOptions) work.Created fail
 
 // New calls work.Api's New on the server, as NewChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func New(client Client, name string, o work.NewOptions) work.Created fails work.HookFailed | work.Missing | work.CloneFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.BadName | work.NameTaken | work.NoWorkspace | work.NoRevision | work.Diverged | work.CopyRefused | work.NotSameVolume | work.Unsupported | work.Exists | work.NoSpace | work.VcsFailed | work.Busy {
+func New(client Client, name string, o work.NewOptions) work.Created fails work.BadConfig | work.Unkept | work.NoBase | work.BadName | work.NameTaken | work.NoWorkspace | work.NoRevision | work.Diverged | work.CopyRefused | work.NotSameVolume | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | work.VcsFailed | work.HookFailed | work.Locked | work.Busy {
 	try NewChecked(client, name, o) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.Created](u)
@@ -166,19 +166,13 @@ func New(client Client, name string, o work.NewOptions) work.Created fails work.
 
 // AdoptChecked calls work.Api's Adopt on the server; the wire's failures are
 // typed failures.
-func AdoptChecked(client Client, dir string, o work.AdoptOptions) work.Workspace fails work.Missing | work.Unkept | work.Locked | work.NoBase | work.BadName | work.NameTaken | work.VcsFailed | rpc.Unrepresentable | rpc.Transport {
+func AdoptChecked(client Client, dir string, o work.AdoptOptions) work.Workspace fails work.Unkept | work.NoBase | work.BadName | work.NameTaken | work.Missing | work.VcsFailed | work.Locked | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.AdoptRequest{Dir: dir, O: o}
 	let text = try rpc.Call(client.conn, "Adopt", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "Missing":
-			let e = try rpc.Decode[work.Missing]("failure", f.Text)
-			return e
 		case "Unkept":
 			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
-			return e
-		case "Locked":
-			let e = try rpc.Decode[work.Locked]("failure", f.Text)
 			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
@@ -189,8 +183,14 @@ func AdoptChecked(client Client, dir string, o work.AdoptOptions) work.Workspace
 		case "NameTaken":
 			let e = try rpc.Decode[work.NameTaken]("failure", f.Text)
 			return e
+		case "Missing":
+			let e = try rpc.Decode[work.Missing]("failure", f.Text)
+			return e
 		case "VcsFailed":
 			let e = try rpc.Decode[work.VcsFailed]("failure", f.Text)
+			return e
+		case "Locked":
+			let e = try rpc.Decode[work.Locked]("failure", f.Text)
 			return e
 		case _:
 			return rpc.Transport{Reason: "Adopt failed with a failure the contract does not name: \(f.Text)"}
@@ -203,7 +203,7 @@ func AdoptChecked(client Client, dir string, o work.AdoptOptions) work.Workspace
 
 // Adopt calls work.Api's Adopt on the server, as AdoptChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Adopt(client Client, dir string, o work.AdoptOptions) work.Workspace fails work.Missing | work.Unkept | work.Locked | work.NoBase | work.BadName | work.NameTaken | work.VcsFailed {
+func Adopt(client Client, dir string, o work.AdoptOptions) work.Workspace fails work.Unkept | work.NoBase | work.BadName | work.NameTaken | work.Missing | work.VcsFailed | work.Locked {
 	try AdoptChecked(client, dir, o) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.Workspace](u)
@@ -214,7 +214,7 @@ func Adopt(client Client, dir string, o work.AdoptOptions) work.Workspace fails 
 
 // AdoptRiftChecked calls work.Api's AdoptRift on the server; the wire's failures are
 // typed failures.
-func AdoptRiftChecked(client Client, o work.RiftOptions) work.RiftAdopted fails work.Unkept | work.Locked | work.NoBase | work.VcsFailed | work.RiftUnread | rpc.Unrepresentable | rpc.Transport {
+func AdoptRiftChecked(client Client, o work.RiftOptions) work.RiftAdopted fails work.Unkept | work.NoBase | work.VcsFailed | work.Locked | work.RiftUnread | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.AdoptRiftRequest{O: o}
 	let text = try rpc.Call(client.conn, "AdoptRift", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
@@ -222,14 +222,14 @@ func AdoptRiftChecked(client Client, o work.RiftOptions) work.RiftAdopted fails 
 		case "Unkept":
 			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
-		case "Locked":
-			let e = try rpc.Decode[work.Locked]("failure", f.Text)
-			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
 			return e
 		case "VcsFailed":
 			let e = try rpc.Decode[work.VcsFailed]("failure", f.Text)
+			return e
+		case "Locked":
+			let e = try rpc.Decode[work.Locked]("failure", f.Text)
 			return e
 		case "RiftUnread":
 			let e = try rpc.Decode[work.RiftUnread]("failure", f.Text)
@@ -245,7 +245,7 @@ func AdoptRiftChecked(client Client, o work.RiftOptions) work.RiftAdopted fails 
 
 // AdoptRift calls work.Api's AdoptRift on the server, as AdoptRiftChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func AdoptRift(client Client, o work.RiftOptions) work.RiftAdopted fails work.Unkept | work.Locked | work.NoBase | work.VcsFailed | work.RiftUnread {
+func AdoptRift(client Client, o work.RiftOptions) work.RiftAdopted fails work.Unkept | work.NoBase | work.VcsFailed | work.Locked | work.RiftUnread {
 	try AdoptRiftChecked(client, o) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.RiftAdopted](u)
@@ -289,30 +289,17 @@ func List(client Client, o work.ListOptions) []work.Listed fails work.Unkept | w
 
 // RmChecked calls work.Api's Rm on the server; the wire's failures are
 // typed failures.
-func RmChecked(client Client, name string, o work.RmOptions) []work.Removed fails work.HookFailed | work.Missing | work.CloneFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.Exists | work.VcsFailed | work.Busy | work.NotHeld | work.IdMismatch | work.HasDescendants | rpc.Unrepresentable | rpc.Transport {
+func RmChecked(client Client, name string, o work.RmOptions) []work.Removed fails work.BadConfig | work.Unkept | work.NoBase | work.NoWorkspace | work.Exists | work.Missing | work.CloneFailed | work.VcsFailed | work.HookFailed | work.Locked | work.Busy | work.NotHeld | work.IdMismatch | work.HasDescendants | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.RmRequest{Name: name, O: o}
 	let text = try rpc.Call(client.conn, "Rm", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "HookFailed":
-			let e = try rpc.Decode[work.HookFailed]("failure", f.Text)
-			try exactWorkHookFailed(e)
-			return e
-		case "Missing":
-			let e = try rpc.Decode[work.Missing]("failure", f.Text)
-			return e
-		case "CloneFailed":
-			let e = try rpc.Decode[work.CloneFailed]("failure", f.Text)
-			return e
-		case "Unkept":
-			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
-			return e
-		case "Locked":
-			let e = try rpc.Decode[work.Locked]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
+			return e
+		case "Unkept":
+			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
@@ -323,8 +310,21 @@ func RmChecked(client Client, name string, o work.RmOptions) []work.Removed fail
 		case "Exists":
 			let e = try rpc.Decode[work.Exists]("failure", f.Text)
 			return e
+		case "Missing":
+			let e = try rpc.Decode[work.Missing]("failure", f.Text)
+			return e
+		case "CloneFailed":
+			let e = try rpc.Decode[work.CloneFailed]("failure", f.Text)
+			return e
 		case "VcsFailed":
 			let e = try rpc.Decode[work.VcsFailed]("failure", f.Text)
+			return e
+		case "HookFailed":
+			let e = try rpc.Decode[work.HookFailed]("failure", f.Text)
+			try exactWorkHookFailed(e)
+			return e
+		case "Locked":
+			let e = try rpc.Decode[work.Locked]("failure", f.Text)
 			return e
 		case "Busy":
 			let e = try rpc.Decode[work.Busy]("failure", f.Text)
@@ -348,7 +348,7 @@ func RmChecked(client Client, name string, o work.RmOptions) []work.Removed fail
 
 // Rm calls work.Api's Rm on the server, as RmChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Rm(client Client, name string, o work.RmOptions) []work.Removed fails work.HookFailed | work.Missing | work.CloneFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.Exists | work.VcsFailed | work.Busy | work.NotHeld | work.IdMismatch | work.HasDescendants {
+func Rm(client Client, name string, o work.RmOptions) []work.Removed fails work.BadConfig | work.Unkept | work.NoBase | work.NoWorkspace | work.Exists | work.Missing | work.CloneFailed | work.VcsFailed | work.HookFailed | work.Locked | work.Busy | work.NotHeld | work.IdMismatch | work.HasDescendants {
 	try RmChecked(client, name, o) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[[]work.Removed](u)
@@ -359,30 +359,17 @@ func Rm(client Client, name string, o work.RmOptions) []work.Removed fails work.
 
 // GcChecked calls work.Api's Gc on the server; the wire's failures are
 // typed failures.
-func GcChecked(client Client, o work.GcOptions) work.Collected fails work.HookFailed | work.Missing | work.CloneFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.Exists | work.VcsFailed | work.BadAge | work.BadRequest | work.GcFailed | rpc.Unrepresentable | rpc.Transport {
+func GcChecked(client Client, o work.GcOptions) work.Collected fails work.BadConfig | work.Unkept | work.NoBase | work.NoWorkspace | work.Exists | work.Missing | work.CloneFailed | work.VcsFailed | work.HookFailed | work.Locked | work.BadAge | work.BadRequest | work.GcFailed | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.GcRequest{O: o}
 	let text = try rpc.Call(client.conn, "Gc", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "HookFailed":
-			let e = try rpc.Decode[work.HookFailed]("failure", f.Text)
-			try exactWorkHookFailed(e)
-			return e
-		case "Missing":
-			let e = try rpc.Decode[work.Missing]("failure", f.Text)
-			return e
-		case "CloneFailed":
-			let e = try rpc.Decode[work.CloneFailed]("failure", f.Text)
-			return e
-		case "Unkept":
-			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
-			return e
-		case "Locked":
-			let e = try rpc.Decode[work.Locked]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
+			return e
+		case "Unkept":
+			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
@@ -393,8 +380,21 @@ func GcChecked(client Client, o work.GcOptions) work.Collected fails work.HookFa
 		case "Exists":
 			let e = try rpc.Decode[work.Exists]("failure", f.Text)
 			return e
+		case "Missing":
+			let e = try rpc.Decode[work.Missing]("failure", f.Text)
+			return e
+		case "CloneFailed":
+			let e = try rpc.Decode[work.CloneFailed]("failure", f.Text)
+			return e
 		case "VcsFailed":
 			let e = try rpc.Decode[work.VcsFailed]("failure", f.Text)
+			return e
+		case "HookFailed":
+			let e = try rpc.Decode[work.HookFailed]("failure", f.Text)
+			try exactWorkHookFailed(e)
+			return e
+		case "Locked":
+			let e = try rpc.Decode[work.Locked]("failure", f.Text)
 			return e
 		case "BadAge":
 			let e = try rpc.Decode[work.BadAge]("failure", f.Text)
@@ -417,7 +417,7 @@ func GcChecked(client Client, o work.GcOptions) work.Collected fails work.HookFa
 
 // Gc calls work.Api's Gc on the server, as GcChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Gc(client Client, o work.GcOptions) work.Collected fails work.HookFailed | work.Missing | work.CloneFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.Exists | work.VcsFailed | work.BadAge | work.BadRequest | work.GcFailed {
+func Gc(client Client, o work.GcOptions) work.Collected fails work.BadConfig | work.Unkept | work.NoBase | work.NoWorkspace | work.Exists | work.Missing | work.CloneFailed | work.VcsFailed | work.HookFailed | work.Locked | work.BadAge | work.BadRequest | work.GcFailed {
 	try GcChecked(client, o) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.Collected](u)
@@ -428,7 +428,7 @@ func Gc(client Client, o work.GcOptions) work.Collected fails work.HookFailed | 
 
 // PinChecked calls work.Api's Pin on the server; the wire's failures are
 // typed failures.
-func PinChecked(client Client, name string) work.Workspace fails work.Unkept | work.Locked | work.NoBase | work.NoWorkspace | rpc.Unrepresentable | rpc.Transport {
+func PinChecked(client Client, name string) work.Workspace fails work.Unkept | work.NoBase | work.NoWorkspace | work.Locked | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.PinRequest{Name: name}
 	let text = try rpc.Call(client.conn, "Pin", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
@@ -436,14 +436,14 @@ func PinChecked(client Client, name string) work.Workspace fails work.Unkept | w
 		case "Unkept":
 			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
-		case "Locked":
-			let e = try rpc.Decode[work.Locked]("failure", f.Text)
-			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
 			return e
 		case "NoWorkspace":
 			let e = try rpc.Decode[work.NoWorkspace]("failure", f.Text)
+			return e
+		case "Locked":
+			let e = try rpc.Decode[work.Locked]("failure", f.Text)
 			return e
 		case _:
 			return rpc.Transport{Reason: "Pin failed with a failure the contract does not name: \(f.Text)"}
@@ -456,7 +456,7 @@ func PinChecked(client Client, name string) work.Workspace fails work.Unkept | w
 
 // Pin calls work.Api's Pin on the server, as PinChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Pin(client Client, name string) work.Workspace fails work.Unkept | work.Locked | work.NoBase | work.NoWorkspace {
+func Pin(client Client, name string) work.Workspace fails work.Unkept | work.NoBase | work.NoWorkspace | work.Locked {
 	try PinChecked(client, name) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.Workspace](u)
@@ -467,7 +467,7 @@ func Pin(client Client, name string) work.Workspace fails work.Unkept | work.Loc
 
 // UnpinChecked calls work.Api's Unpin on the server; the wire's failures are
 // typed failures.
-func UnpinChecked(client Client, name string) work.Workspace fails work.Unkept | work.Locked | work.NoBase | work.NoWorkspace | rpc.Unrepresentable | rpc.Transport {
+func UnpinChecked(client Client, name string) work.Workspace fails work.Unkept | work.NoBase | work.NoWorkspace | work.Locked | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.UnpinRequest{Name: name}
 	let text = try rpc.Call(client.conn, "Unpin", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
@@ -475,14 +475,14 @@ func UnpinChecked(client Client, name string) work.Workspace fails work.Unkept |
 		case "Unkept":
 			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
-		case "Locked":
-			let e = try rpc.Decode[work.Locked]("failure", f.Text)
-			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
 			return e
 		case "NoWorkspace":
 			let e = try rpc.Decode[work.NoWorkspace]("failure", f.Text)
+			return e
+		case "Locked":
+			let e = try rpc.Decode[work.Locked]("failure", f.Text)
 			return e
 		case _:
 			return rpc.Transport{Reason: "Unpin failed with a failure the contract does not name: \(f.Text)"}
@@ -495,7 +495,7 @@ func UnpinChecked(client Client, name string) work.Workspace fails work.Unkept |
 
 // Unpin calls work.Api's Unpin on the server, as UnpinChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Unpin(client Client, name string) work.Workspace fails work.Unkept | work.Locked | work.NoBase | work.NoWorkspace {
+func Unpin(client Client, name string) work.Workspace fails work.Unkept | work.NoBase | work.NoWorkspace | work.Locked {
 	try UnpinChecked(client, name) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.Workspace](u)
@@ -506,17 +506,11 @@ func Unpin(client Client, name string) work.Workspace fails work.Unkept | work.L
 
 // DuChecked calls work.Api's Du on the server; the wire's failures are
 // typed failures.
-func DuChecked(client Client) []work.Space fails work.Missing | work.CloneFailed | work.Unkept | work.NoBase | work.Unsupported | rpc.Unrepresentable | rpc.Transport {
+func DuChecked(client Client) []work.Space fails work.Unkept | work.NoBase | work.Unsupported | work.Missing | work.CloneFailed | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.DuRequest
 	let text = try rpc.Call(client.conn, "Du", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "Missing":
-			let e = try rpc.Decode[work.Missing]("failure", f.Text)
-			return e
-		case "CloneFailed":
-			let e = try rpc.Decode[work.CloneFailed]("failure", f.Text)
-			return e
 		case "Unkept":
 			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
@@ -525,6 +519,12 @@ func DuChecked(client Client) []work.Space fails work.Missing | work.CloneFailed
 			return e
 		case "Unsupported":
 			let e = try rpc.Decode[work.Unsupported]("failure", f.Text)
+			return e
+		case "Missing":
+			let e = try rpc.Decode[work.Missing]("failure", f.Text)
+			return e
+		case "CloneFailed":
+			let e = try rpc.Decode[work.CloneFailed]("failure", f.Text)
 			return e
 		case _:
 			return rpc.Transport{Reason: "Du failed with a failure the contract does not name: \(f.Text)"}
@@ -537,7 +537,7 @@ func DuChecked(client Client) []work.Space fails work.Missing | work.CloneFailed
 
 // Du calls work.Api's Du on the server, as DuChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Du(client Client) []work.Space fails work.Missing | work.CloneFailed | work.Unkept | work.NoBase | work.Unsupported {
+func Du(client Client) []work.Space fails work.Unkept | work.NoBase | work.Unsupported | work.Missing | work.CloneFailed {
 	try DuChecked(client) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[[]work.Space](u)
@@ -548,16 +548,13 @@ func Du(client Client) []work.Space fails work.Missing | work.CloneFailed | work
 
 // ReadyChecked calls work.Api's Ready on the server; the wire's failures are
 // typed failures.
-func ReadyChecked(client Client, o work.ReadyOptions) work.Handed fails work.Unkept | work.Locked | work.NoBase | work.NoWorkspace | work.VcsFailed | work.Busy | work.BadRequest | work.NotHere | work.Detached | work.NotFastForward | work.Moved | rpc.Transport {
+func ReadyChecked(client Client, o work.ReadyOptions) work.Handed fails work.Unkept | work.NoBase | work.NoWorkspace | work.VcsFailed | work.Locked | work.Busy | work.BadRequest | work.NotHere | work.Detached | work.NotFastForward | work.Moved | rpc.Transport {
 	let p = workapi.ReadyRequest{O: o}
 	let text = try rpc.Call(client.conn, "Ready", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
 		case "Unkept":
 			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
-			return e
-		case "Locked":
-			let e = try rpc.Decode[work.Locked]("failure", f.Text)
 			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
@@ -567,6 +564,9 @@ func ReadyChecked(client Client, o work.ReadyOptions) work.Handed fails work.Unk
 			return e
 		case "VcsFailed":
 			let e = try rpc.Decode[work.VcsFailed]("failure", f.Text)
+			return e
+		case "Locked":
+			let e = try rpc.Decode[work.Locked]("failure", f.Text)
 			return e
 		case "Busy":
 			let e = try rpc.Decode[work.Busy]("failure", f.Text)
@@ -598,7 +598,7 @@ func ReadyChecked(client Client, o work.ReadyOptions) work.Handed fails work.Unk
 
 // Ready calls work.Api's Ready on the server, as ReadyChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Ready(client Client, o work.ReadyOptions) work.Handed fails work.Unkept | work.Locked | work.NoBase | work.NoWorkspace | work.VcsFailed | work.Busy | work.BadRequest | work.NotHere | work.Detached | work.NotFastForward | work.Moved {
+func Ready(client Client, o work.ReadyOptions) work.Handed fails work.Unkept | work.NoBase | work.NoWorkspace | work.VcsFailed | work.Locked | work.Busy | work.BadRequest | work.NotHere | work.Detached | work.NotFastForward | work.Moved {
 	try ReadyChecked(client, o) catch {
 	case rpc.Transport as t:
 		return rpc.Lost[work.Handed](t)
@@ -652,20 +652,17 @@ func Record(client Client, tip string) work.LaneRecord fails work.Unkept | work.
 
 // SyncChecked calls work.Api's Sync on the server; the wire's failures are
 // typed failures.
-func SyncChecked(client Client, o work.SyncOptions) work.Synced fails work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.VcsFailed | work.Busy | work.NotHere | work.Detached | work.Dirty | work.Conflicted | rpc.Unrepresentable | rpc.Transport {
+func SyncChecked(client Client, o work.SyncOptions) work.Synced fails work.BadConfig | work.Unkept | work.NoBase | work.NoWorkspace | work.VcsFailed | work.Locked | work.Busy | work.NotHere | work.Detached | work.Dirty | work.Conflicted | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.SyncRequest{O: o}
 	let text = try rpc.Call(client.conn, "Sync", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "Unkept":
-			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
-			return e
-		case "Locked":
-			let e = try rpc.Decode[work.Locked]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
+			return e
+		case "Unkept":
+			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
@@ -675,6 +672,9 @@ func SyncChecked(client Client, o work.SyncOptions) work.Synced fails work.Unkep
 			return e
 		case "VcsFailed":
 			let e = try rpc.Decode[work.VcsFailed]("failure", f.Text)
+			return e
+		case "Locked":
+			let e = try rpc.Decode[work.Locked]("failure", f.Text)
 			return e
 		case "Busy":
 			let e = try rpc.Decode[work.Busy]("failure", f.Text)
@@ -702,7 +702,7 @@ func SyncChecked(client Client, o work.SyncOptions) work.Synced fails work.Unkep
 
 // Sync calls work.Api's Sync on the server, as SyncChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Sync(client Client, o work.SyncOptions) work.Synced fails work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.VcsFailed | work.Busy | work.NotHere | work.Detached | work.Dirty | work.Conflicted {
+func Sync(client Client, o work.SyncOptions) work.Synced fails work.BadConfig | work.Unkept | work.NoBase | work.NoWorkspace | work.VcsFailed | work.Locked | work.Busy | work.NotHere | work.Detached | work.Dirty | work.Conflicted {
 	try SyncChecked(client, o) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.Synced](u)
@@ -713,17 +713,17 @@ func Sync(client Client, o work.SyncOptions) work.Synced fails work.Unkept | wor
 
 // EnvChecked calls work.Api's Env on the server; the wire's failures are
 // typed failures.
-func EnvChecked(client Client, o work.EnvOptions) string fails work.Unkept | work.BadConfig | work.NoBase | work.NoWorkspace | work.NotHere | rpc.Unrepresentable | rpc.Transport {
+func EnvChecked(client Client, o work.EnvOptions) string fails work.BadConfig | work.Unkept | work.NoBase | work.NoWorkspace | work.NotHere | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.EnvRequest{O: o}
 	let text = try rpc.Call(client.conn, "Env", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "Unkept":
-			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
+			return e
+		case "Unkept":
+			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
@@ -744,7 +744,7 @@ func EnvChecked(client Client, o work.EnvOptions) string fails work.Unkept | wor
 
 // Env calls work.Api's Env on the server, as EnvChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Env(client Client, o work.EnvOptions) string fails work.Unkept | work.BadConfig | work.NoBase | work.NoWorkspace | work.NotHere {
+func Env(client Client, o work.EnvOptions) string fails work.BadConfig | work.Unkept | work.NoBase | work.NoWorkspace | work.NotHere {
 	try EnvChecked(client, o) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[string](u)
@@ -800,14 +800,11 @@ func MergeFile(client Client, class string, base string, ours string, theirs str
 
 // MergeFoldersChecked calls work.Api's MergeFolders on the server; the wire's failures are
 // typed failures.
-func MergeFoldersChecked(client Client, base string, ours string, theirs string, out string) work.TreeMerged fails work.Untrusted | work.BadConfig | fs.Denied | fs.Failed | fs.NotFound | work.DeriveFailed | rpc.Unrepresentable | rpc.Transport {
+func MergeFoldersChecked(client Client, base string, ours string, theirs string, out string) work.TreeMerged fails work.BadConfig | fs.Denied | fs.Failed | fs.NotFound | work.Untrusted | work.DeriveFailed | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.MergeFoldersRequest{Base: base, Ours: ours, Theirs: theirs, Out: out}
 	let text = try rpc.Call(client.conn, "MergeFolders", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "Untrusted":
-			let e = try rpc.Decode[work.Untrusted]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
@@ -820,6 +817,9 @@ func MergeFoldersChecked(client Client, base string, ours string, theirs string,
 			return e
 		case "NotFound":
 			let e = try rpc.Decode[fs.NotFound]("failure", f.Text)
+			return e
+		case "Untrusted":
+			let e = try rpc.Decode[work.Untrusted]("failure", f.Text)
 			return e
 		case "DeriveFailed":
 			let e = try rpc.Decode[work.DeriveFailed]("failure", f.Text)
@@ -835,7 +835,7 @@ func MergeFoldersChecked(client Client, base string, ours string, theirs string,
 
 // MergeFolders calls work.Api's MergeFolders on the server, as MergeFoldersChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func MergeFolders(client Client, base string, ours string, theirs string, out string) work.TreeMerged fails work.Untrusted | work.BadConfig | fs.Denied | fs.Failed | fs.NotFound | work.DeriveFailed {
+func MergeFolders(client Client, base string, ours string, theirs string, out string) work.TreeMerged fails work.BadConfig | fs.Denied | fs.Failed | fs.NotFound | work.Untrusted | work.DeriveFailed {
 	try MergeFoldersChecked(client, base, ours, theirs, out) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.TreeMerged](u)
@@ -846,20 +846,17 @@ func MergeFolders(client Client, base string, ours string, theirs string, out st
 
 // DeriveChecked calls work.Api's Derive on the server; the wire's failures are
 // typed failures.
-func DeriveChecked(client Client, o work.DeriveOptions) work.Derived fails work.Untrusted | work.Unkept | work.BadConfig | work.NoBase | work.NoWorkspace | work.NotHere | work.DeriveFailed | rpc.Unrepresentable | rpc.Transport {
+func DeriveChecked(client Client, o work.DeriveOptions) work.Derived fails work.BadConfig | work.Unkept | work.NoBase | work.NoWorkspace | work.NotHere | work.Untrusted | work.DeriveFailed | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.DeriveRequest{O: o}
 	let text = try rpc.Call(client.conn, "Derive", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "Untrusted":
-			let e = try rpc.Decode[work.Untrusted]("failure", f.Text)
-			return e
-		case "Unkept":
-			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
+			return e
+		case "Unkept":
+			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
@@ -869,6 +866,9 @@ func DeriveChecked(client Client, o work.DeriveOptions) work.Derived fails work.
 			return e
 		case "NotHere":
 			let e = try rpc.Decode[work.NotHere]("failure", f.Text)
+			return e
+		case "Untrusted":
+			let e = try rpc.Decode[work.Untrusted]("failure", f.Text)
 			return e
 		case "DeriveFailed":
 			let e = try rpc.Decode[work.DeriveFailed]("failure", f.Text)
@@ -884,7 +884,7 @@ func DeriveChecked(client Client, o work.DeriveOptions) work.Derived fails work.
 
 // Derive calls work.Api's Derive on the server, as DeriveChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Derive(client Client, o work.DeriveOptions) work.Derived fails work.Untrusted | work.Unkept | work.BadConfig | work.NoBase | work.NoWorkspace | work.NotHere | work.DeriveFailed {
+func Derive(client Client, o work.DeriveOptions) work.Derived fails work.BadConfig | work.Unkept | work.NoBase | work.NoWorkspace | work.NotHere | work.Untrusted | work.DeriveFailed {
 	try DeriveChecked(client, o) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.Derived](u)
@@ -895,27 +895,17 @@ func Derive(client Client, o work.DeriveOptions) work.Derived fails work.Untrust
 
 // DepsChecked calls work.Api's Deps on the server; the wire's failures are
 // typed failures.
-func DepsChecked(client Client, o work.DepsOptions) work.DepsDone fails work.Untrusted | work.DepsFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.NotHere | rpc.Unrepresentable | rpc.Transport {
+func DepsChecked(client Client, o work.DepsOptions) work.DepsDone fails work.BadConfig | work.Unkept | work.NoBase | work.NoWorkspace | work.Locked | work.NotHere | work.Untrusted | work.DepsFailed | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.DepsRequest{O: o}
 	let text = try rpc.Call(client.conn, "Deps", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "Untrusted":
-			let e = try rpc.Decode[work.Untrusted]("failure", f.Text)
-			return e
-		case "DepsFailed":
-			let e = try rpc.Decode[work.DepsFailed]("failure", f.Text)
-			try exactWorkDepsFailed(e)
-			return e
-		case "Unkept":
-			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
-			return e
-		case "Locked":
-			let e = try rpc.Decode[work.Locked]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
+			return e
+		case "Unkept":
+			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
@@ -923,8 +913,18 @@ func DepsChecked(client Client, o work.DepsOptions) work.DepsDone fails work.Unt
 		case "NoWorkspace":
 			let e = try rpc.Decode[work.NoWorkspace]("failure", f.Text)
 			return e
+		case "Locked":
+			let e = try rpc.Decode[work.Locked]("failure", f.Text)
+			return e
 		case "NotHere":
 			let e = try rpc.Decode[work.NotHere]("failure", f.Text)
+			return e
+		case "Untrusted":
+			let e = try rpc.Decode[work.Untrusted]("failure", f.Text)
+			return e
+		case "DepsFailed":
+			let e = try rpc.Decode[work.DepsFailed]("failure", f.Text)
+			try exactWorkDepsFailed(e)
 			return e
 		case _:
 			return rpc.Transport{Reason: "Deps failed with a failure the contract does not name: \(f.Text)"}
@@ -936,7 +936,7 @@ func DepsChecked(client Client, o work.DepsOptions) work.DepsDone fails work.Unt
 
 // Deps calls work.Api's Deps on the server, as DepsChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Deps(client Client, o work.DepsOptions) work.DepsDone fails work.Untrusted | work.DepsFailed | work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.NoWorkspace | work.NotHere {
+func Deps(client Client, o work.DepsOptions) work.DepsDone fails work.BadConfig | work.Unkept | work.NoBase | work.NoWorkspace | work.Locked | work.NotHere | work.Untrusted | work.DepsFailed {
 	try DepsChecked(client, o) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.DepsDone](u)
@@ -947,17 +947,17 @@ func Deps(client Client, o work.DepsOptions) work.DepsDone fails work.Untrusted 
 
 // TrustChecked calls work.Api's Trust on the server; the wire's failures are
 // typed failures.
-func TrustChecked(client Client) work.Trusted fails work.Unkept | work.BadConfig | fs.Denied | fs.Failed | work.NoBase | fs.NotFound | rpc.Unrepresentable | rpc.Transport {
+func TrustChecked(client Client) work.Trusted fails work.BadConfig | work.Unkept | fs.Denied | fs.Failed | work.NoBase | fs.NotFound | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.TrustRequest
 	let text = try rpc.Call(client.conn, "Trust", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "Unkept":
-			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
+			return e
+		case "Unkept":
+			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
 		case "Denied":
 			let e = try rpc.Decode[fs.Denied]("failure", f.Text)
@@ -981,7 +981,7 @@ func TrustChecked(client Client) work.Trusted fails work.Unkept | work.BadConfig
 
 // Trust calls work.Api's Trust on the server, as TrustChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Trust(client Client) work.Trusted fails work.Unkept | work.BadConfig | fs.Denied | fs.Failed | work.NoBase | fs.NotFound {
+func Trust(client Client) work.Trusted fails work.BadConfig | work.Unkept | fs.Denied | fs.Failed | work.NoBase | fs.NotFound {
 	try TrustChecked(client) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.Trusted](u)
@@ -992,26 +992,26 @@ func Trust(client Client) work.Trusted fails work.Unkept | work.BadConfig | fs.D
 
 // DoctorChecked calls work.Api's Doctor on the server; the wire's failures are
 // typed failures.
-func DoctorChecked(client Client, o work.DoctorOptions) work.Report fails work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.VcsFailed | work.RiftUnread | rpc.Unrepresentable | rpc.Transport {
+func DoctorChecked(client Client, o work.DoctorOptions) work.Report fails work.BadConfig | work.Unkept | work.NoBase | work.VcsFailed | work.Locked | work.RiftUnread | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.DoctorRequest{O: o}
 	let text = try rpc.Call(client.conn, "Doctor", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "Unkept":
-			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
-			return e
-		case "Locked":
-			let e = try rpc.Decode[work.Locked]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
+			return e
+		case "Unkept":
+			let e = try rpc.Decode[work.Unkept]("failure", f.Text)
 			return e
 		case "NoBase":
 			let e = try rpc.Decode[work.NoBase]("failure", f.Text)
 			return e
 		case "VcsFailed":
 			let e = try rpc.Decode[work.VcsFailed]("failure", f.Text)
+			return e
+		case "Locked":
+			let e = try rpc.Decode[work.Locked]("failure", f.Text)
 			return e
 		case "RiftUnread":
 			let e = try rpc.Decode[work.RiftUnread]("failure", f.Text)
@@ -1027,7 +1027,7 @@ func DoctorChecked(client Client, o work.DoctorOptions) work.Report fails work.U
 
 // Doctor calls work.Api's Doctor on the server, as DoctorChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Doctor(client Client, o work.DoctorOptions) work.Report fails work.Unkept | work.Locked | work.BadConfig | work.NoBase | work.VcsFailed | work.RiftUnread {
+func Doctor(client Client, o work.DoctorOptions) work.Report fails work.BadConfig | work.Unkept | work.NoBase | work.VcsFailed | work.Locked | work.RiftUnread {
 	try DoctorChecked(client, o) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.Report](u)
@@ -1038,15 +1038,12 @@ func Doctor(client Client, o work.DoctorOptions) work.Report fails work.Unkept |
 
 // PluginTestChecked calls work.Api's PluginTest on the server; the wire's failures are
 // typed failures.
-func PluginTestChecked(client Client, command string, o work.PluginTestOptions) work.PluginAdmitted fails work.Untrusted | work.BadConfig | work.NoBase | work.VcsFailed | work.PluginRefused | rpc.Unrepresentable | rpc.Transport {
+func PluginTestChecked(client Client, command string, o work.PluginTestOptions) work.PluginAdmitted fails work.BadConfig | work.NoBase | work.VcsFailed | work.Untrusted | work.PluginRefused | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.PluginTestRequest{Command: command, O: o}
 	try exactPluginTestRequest(p)
 	let text = try rpc.Call(client.conn, "PluginTest", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "Untrusted":
-			let e = try rpc.Decode[work.Untrusted]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
@@ -1056,6 +1053,9 @@ func PluginTestChecked(client Client, command string, o work.PluginTestOptions) 
 			return e
 		case "VcsFailed":
 			let e = try rpc.Decode[work.VcsFailed]("failure", f.Text)
+			return e
+		case "Untrusted":
+			let e = try rpc.Decode[work.Untrusted]("failure", f.Text)
 			return e
 		case "PluginRefused":
 			let e = try rpc.Decode[work.PluginRefused]("failure", f.Text)
@@ -1071,7 +1071,7 @@ func PluginTestChecked(client Client, command string, o work.PluginTestOptions) 
 
 // PluginTest calls work.Api's PluginTest on the server, as PluginTestChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func PluginTest(client Client, command string, o work.PluginTestOptions) work.PluginAdmitted fails work.Untrusted | work.BadConfig | work.NoBase | work.VcsFailed | work.PluginRefused {
+func PluginTest(client Client, command string, o work.PluginTestOptions) work.PluginAdmitted fails work.BadConfig | work.NoBase | work.VcsFailed | work.Untrusted | work.PluginRefused {
 	try PluginTestChecked(client, command, o) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.PluginAdmitted](u)
@@ -1118,17 +1118,11 @@ func Refresh(client Client) int fails work.Unkept | work.NoBase | work.VcsFailed
 
 // CloneChecked calls work.Api's Clone on the server; the wire's failures are
 // typed failures.
-func CloneChecked(client Client, src string, dst string, o work.CloneOptions) work.TreeCloned fails work.Missing | work.CloneFailed | work.BadConfig | work.Unsupported | work.Exists | work.NoSpace | rpc.Unrepresentable | rpc.Transport {
+func CloneChecked(client Client, src string, dst string, o work.CloneOptions) work.TreeCloned fails work.BadConfig | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed | rpc.Unrepresentable | rpc.Transport {
 	let p = workapi.CloneRequest{Src: src, Dst: dst, O: o}
 	let text = try rpc.Call(client.conn, "Clone", rpc.Encode(p)) catch {
 	case rpc.Failed as f:
 		match rpc.TagOf(f.Text) {
-		case "Missing":
-			let e = try rpc.Decode[work.Missing]("failure", f.Text)
-			return e
-		case "CloneFailed":
-			let e = try rpc.Decode[work.CloneFailed]("failure", f.Text)
-			return e
 		case "BadConfig":
 			let e = try rpc.Decode[work.BadConfig]("failure", f.Text)
 			try exactWorkBadConfig(e)
@@ -1139,9 +1133,15 @@ func CloneChecked(client Client, src string, dst string, o work.CloneOptions) wo
 		case "Exists":
 			let e = try rpc.Decode[work.Exists]("failure", f.Text)
 			return e
+		case "Missing":
+			let e = try rpc.Decode[work.Missing]("failure", f.Text)
+			return e
 		case "NoSpace":
 			let e = try rpc.Decode[work.NoSpace]("failure", f.Text)
 			try exactWorkNoSpace(e)
+			return e
+		case "CloneFailed":
+			let e = try rpc.Decode[work.CloneFailed]("failure", f.Text)
 			return e
 		case _:
 			return rpc.Transport{Reason: "Clone failed with a failure the contract does not name: \(f.Text)"}
@@ -1154,7 +1154,7 @@ func CloneChecked(client Client, src string, dst string, o work.CloneOptions) wo
 
 // Clone calls work.Api's Clone on the server, as CloneChecked does; an int the
 // wire cannot carry and a failure of the wire are defects.
-func Clone(client Client, src string, dst string, o work.CloneOptions) work.TreeCloned fails work.Missing | work.CloneFailed | work.BadConfig | work.Unsupported | work.Exists | work.NoSpace {
+func Clone(client Client, src string, dst string, o work.CloneOptions) work.TreeCloned fails work.BadConfig | work.Unsupported | work.Exists | work.Missing | work.NoSpace | work.CloneFailed {
 	try CloneChecked(client, src, dst, o) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Refuse[work.TreeCloned](u)

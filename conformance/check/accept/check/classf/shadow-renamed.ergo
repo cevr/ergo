@@ -2,6 +2,6 @@ type Cap { M() }
 func a() {
 	let local = func() {}
 	local()
-	Cap.M()
+	Cap.M() // want S102
 }
 func b() { _ = a }

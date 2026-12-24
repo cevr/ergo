@@ -1,0 +1,77 @@
+// A resource lent to a task or to a Set's member may not be closed or
+// replaced while its keeper may still run (resources R28, R32): not in a
+// nested block, not under a let mut keeper, not under a tasks.Set, and not
+// by assignment. Once the keeper has ended, it may.
+import task
+import tasks
+
+type R { N int } implements Closer
+
+func Close(r own R) {}
+
+type Fault {}
+
+func closedInANestedBlock(c bool) {
+	let p = R{N: 1}
+	let t = task.Go() { p.N }
+	if c {
+		p.Close() // want S108
+	}
+	t.Stop()
+}
+
+func closedUnderALetMutKeeper() {
+	let p = R{N: 1}
+	let mut t = task.Go() { p.N }
+	p.Close() // want S108
+	t = task.Go() { 1 }
+	t.Stop()
+}
+
+func closedUnderASet() {
+	let p = R{N: 1}
+	let crew = tasks.NewSet[Fault](tasks.LogFailures)
+	tasks.Go(crew) { let _ = p.N } catch {
+	case tasks.Closed:
+	}
+	p.Close() // want S108
+	crew.Stop()
+}
+
+// The task's body captured p, so the write is refused for that too
+// (types.md, Function values 3).
+func replacedWhileLent() {
+	let mut p = R{N: 1}
+	let t = task.Go() { p.N }
+	p = R{N: 2} // want S108 S108
+	t.Stop()
+}
+
+func closedAfterTheKeepersEnd(c bool) {
+	let p = R{N: 1}
+	let mut t = task.Go() { 1 }
+	t.Stop()
+	t = task.Go() { p.N }
+	t.Stop()
+	if c {
+		p.Close()
+	}
+}
+
+func closedAfterTheKeepersBlock(c bool) {
+	let p = R{N: 1}
+	if c {
+		let t = task.Go() { p.N }
+	}
+	p.Close()
+}
+
+func closedAfterTheSetsEnd() {
+	let p = R{N: 1}
+	let crew = tasks.NewSet[Fault](tasks.LogFailures)
+	tasks.Go(crew) { let _ = p.N } catch {
+	case tasks.Closed:
+	}
+	crew.Stop()
+	p.Close()
+}

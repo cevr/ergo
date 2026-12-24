@@ -1,0 +1,223 @@
+import atlas/drill
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/api
+import github.com/cevr/ergo/modules/atlas/api/apirpc
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/termstatus
+import io
+import net
+import option
+import os
+import rpc
+import strings
+import sync
+import task
+import term
+import time
+import timeout
+
+// tuiAsk is one call of the daemon for the dock's news after seq; a call that cannot be made or fails is DockUnread with its reason.
+func tuiAsk(daemon apirpc.Client, seq int) termstatus.DockInput {
+	let news = daemon.DockNewsAfterChecked(api.DockNewsAfterInput{Seq: seq}) catch {
+	case memory.InvalidInput as e:
+		return termstatus.DockUnread{Reason: "\(e.Field): \(e.Reason)"}
+	case memory.StoreFailed as e:
+		return termstatus.DockUnread{Reason: e.Reason}
+	case rpc.Unrepresentable as e:
+		return termstatus.DockUnread{Reason: "\(e.Path) does not fit the wire"}
+	case rpc.Transport as e:
+		return termstatus.DockUnread{Reason: e.Reason}
+	}
+	termstatus.DockNews{Seq: news.Seq, Signals: news.Signals}
+}
+
+// tuiAt draws the dock of the daemon that answers Effect RPC at server, the URL `atlas remote` takes, until the reader leaves.
+func tuiAt(server string, now func() int64) fails os.Exit needs os.Ambient | go.Foreign {
+	let keys = term.NewHost()
+	let daemon = apirpc.NewClient(rpc.Dial(server))
+	let source = termstatus.NewNewsSource(func(seq int) termstatus.DockInput { tuiAsk(daemon, seq) }, keys)
+	with context { termstatus.DockSource: source, io.Stdout: io.NewHost(), term.Terminal: keys } {
+		termstatus.DrawDock(now)
+	} catch {
+	case term.NotTerminal:
+		return failExit(1, "atlas tui: standard input and output must be a terminal")
+	}
+}
+
+// tuiEntryHelp is what `atlas commands` says of atlas with no command.
+func tuiEntryHelp() []string {
+	[]string{
+		"atlas [--store PATH] [--standalone] [DIRECTORY] | atlas --server URL",
+		"    opens the TUI. With --server it draws the daemon that serves URL (http://ADDR/rpc); without, it starts a daemon in DIRECTORY for as long as the TUI runs.",
+	}
+}
+
+func tuiNeedsTerminal() fails os.Exit needs os.Ambient {
+	let _ = term.NewHost().Size() catch {
+	case term.NotTerminal:
+		return failExit(1, "atlas: the TUI needs a terminal (atlas --help lists the commands)")
+	}
+}
+
+func tuiAttach(url string, now func() int64) fails os.Exit needs os.Ambient | go.Foreign {
+	try tuiNeedsTerminal()
+	try tuiAt(url, now)
+}
+
+// tuiStarted reads daemon's lines until it serves, and gives its URL; a daemon that ends first is refused with the last line it said and its status.
+func tuiStarted(daemon exec.Running) string fails os.Exit {
+	let mut addr = ""
+	let mut said = "atlas: the TUI's daemon ended before it served"
+	for line in daemon.Lines() {
+		if strings.HasPrefix(line.Text, "addr ") {
+			addr = strings.Slice(line.Text, 5, line.Text.Len())
+		}
+		if strings.HasPrefix(line.Text, "serving epoch=") {
+			return daemonURL(addr)
+		}
+		if line.Stderr {
+			said = line.Text
+		}
+	}
+	failExit(daemon.Wait(), said)
+}
+
+// tuiOwn draws the dock of a daemon it starts for the TUI's life: `atlas serve --until-stdin-ends`, whose standard input this process holds, so the daemon ends when the TUI does, however the TUI ends. At the TUI's end it stops the daemon and waits until it is gone.
+func tuiOwn(process os.Host, own entryOwn, now func() int64) fails os.Exit needs os.Ambient | go.Foreign {
+	try tuiNeedsTerminal()
+	let exe = process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas: cannot find its own executable")
+	}
+	let named = if own.HasStoreFlag { own.StorePath } else { try defaultDBPath(process) }
+	let store = if own.Dir == "" || strings.HasPrefix(named, "/") {
+		named
+	} else {
+		let cwd = process.Getwd() catch {
+		case os.NoWorkdir:
+			return failExit(1, "atlas: no working directory")
+		}
+		"\(cwd)/\(named)"
+	}
+	let serve = exec.New(exe, []string{"--store", store, "serve", "--http", "127.0.0.1:0", "--control", "\(store).tui.sock", "--until-stdin-ends"}).WithDir(own.Dir).WithGrace(10s)
+	let daemon = exec.NewHost().InheritEnv(process.Environ()).StartInteractive(serve, exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToCaller}) catch {
+	case exec.NotFound as e:
+		return failExit(1, "atlas: cannot start its daemon: not found: \(e.Name)")
+	case exec.Denied as e:
+		return failExit(1, "atlas: cannot start its daemon: denied: \(e.Name)")
+	case exec.Failed as e:
+		return failExit(1, "atlas: cannot start its daemon: \(e.Reason)")
+	}
+	let url = try tuiStarted(daemon)
+	let last = sync.NewRef("")
+	let ended = sync.NewRef(false)
+	let reading = task.Go() {
+		for line in daemon.Lines() {
+			last.Set(line.Text)
+		}
+		ended.Set(true)
+	}
+	try tuiAt(url, now)
+	let died = ended.Get()
+	reading.Stop()
+	let _ = daemon.Stop()
+	if died {
+		return failExit(1, "atlas: the TUI's daemon ended before the TUI: \(last.Get())")
+	}
+}
+
+func runTui(e Env) fails os.Exit needs os.Ambient | go.Foreign {
+	let rest = e.Parsed.Rest
+	if rest.Len() != 2 || rest[0] != "--server" || rest[1] == "" {
+		return failExit(2, "atlas tui: name the daemon with --server URL (usage: atlas tui --server URL)")
+	}
+	try tuiAt(rest[1], e.Now)
+}
+
+func tuiCommand() Command {
+	Command{
+		Name:  "tui",
+		Usage: "atlas tui --server URL",
+		Help:  "draws the dock of the daemon that serves URL (http://ADDR/rpc, as `atlas remote` takes it): how many units it works, a row for each, redrawn as the daemon records news. Down opens the rows on a small terminal, Escape closes them, Ctrl-C ends it.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runTui(e)
+		},
+	}
+}
+
+// tuiDrillLimit only ends a bare drill that hangs: each of its steps waits for an event.
+let tuiDrillLimit = 300s
+
+func runTuiDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let rest = e.Parsed.Rest
+	let bare = rest.Len() == 2 && rest[1] == "bare"
+	if (rest.Len() != 1 && !bare) || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
+		return failExit(2, "usage: atlas --store PATH tui-drill CONTROL [bare]")
+	}
+	let exe = e.Process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas tui-drill: cannot find its own executable")
+	}
+	let cwd = e.Process.Getwd() catch {
+	case os.NoWorkdir:
+		return failExit(1, "atlas tui-drill: no working directory")
+	}
+	let files = fs.NewHost()
+	let run = cellDrillHost(e.Process)
+	let rig = drill.UnitRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: e.Parsed.Rest[0], Dir: "\(cwd)/unit"}
+	let write = func(texts Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(files, texts) }
+	let world = drill.BareWorld{
+		Network: net.NewHost(),
+		Exists:  func(path string) bool {
+			files.Stat(path) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return false
+			}
+			true
+		},
+		Free: func(path string, wait duration) bool {
+			let taken = files.LockFile(path, wait) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return false
+			}
+			match taken {
+			case option.Some{l}:
+				files.UnlockFile(l)
+				true
+			case option.None:
+				false
+			}
+		},
+	}
+	let out = io.NewHost().Println
+	let drawn = func() fails drill.DrillFailed {
+		if bare {
+			with context { time.Scheduler: time.NewLiveScheduler() } {
+				try timeout.After(tuiDrillLimit) {
+					try drill.BareDrill(run, run, world, rig, write, out)
+				} catch {
+				case timeout.Expired:
+					return drill.DrillFailed{Stage: "bare", Reason: "a step waited for what never came; the last line printed names the step before it"}
+				}
+			}
+			return
+		}
+		try drill.TuiDrill(run, run, rig, write, out)
+	}
+	drawn() catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas tui-drill: \(f.Stage): \(f.Reason)")
+	}
+}
+
+func tuiDrillCommand() Command {
+	Command{
+		Name:  "tui-drill",
+		Usage: "atlas --store PATH tui-drill CONTROL [bare]",
+		Help:  "runs `serve --control` and three units on scripted providers, each waiting on a question to the owner, and `tui` on a terminal the drill opens; prints the dock at 80, 40 (at rest, opened, closed) and 120 columns, then as the owner's answers end the units. With bare it runs atlas with no command instead: on a daemon of its own, beside a served store, and after a daemon and a TUI were killed.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runTuiDrill(e)
+		},
+	}
+}
