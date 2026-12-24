@@ -3096,8 +3096,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 					if store.KindOfType(*s, pt) == store.KTuple && store.OperandsOf(*s, pt).Len() == 0 {
 						// No value (the empty tuple): Stage 0's needValue refuses it
 						// at the part before a text form is asked for.
-						let noValueAt = part
-						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: noValueAt, Code: "S108", Message: "this expression has no value"})
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S108", Message: "this expression has no value"})
 					} else {
 						match textFormOf(*s, k, pt) {
 						case textFormHas:
