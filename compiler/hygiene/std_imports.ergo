@@ -9,6 +9,7 @@
 
 import filepath
 import fs
+import fstest
 import option
 import slices
 import strings
@@ -91,6 +92,34 @@ func StdBootstrapImportFindings(pkgs []string, edges []StdImportEdge) []string {
 func StdBootstrapHygieneFindings(root string) []string needs fs.Files {
 	let (pkgs, edges) = stdImportGraph(root)
 	StdBootstrapImportFindings(pkgs, edges)
+}
+
+// ACoreThatImportsCollectionsIsFound: over a std tree of the three bootstrap
+// packages in memory, the rule names core's import of collections exactly
+// when a file of std/core holds it. The same import in std/core/testdata is
+// no part of the package and gives no finding. Mutant:
+// core-imports-collections-directly.
+law ACoreThatImportsCollectionsIsFound(direct bool, inTestdata bool) {
+	let m = fstest.NewMemory()
+	let edge = "import collections\n"
+	let files = [](string, string, string){
+		("/repo/std/collections", "collections.ergo", "import go slices\n"),
+		("/repo/std/option", "option.ergo", edge),
+		("/repo/std/core", "core.ergo", "import option\n"),
+		("/repo/std/core", "types.ergo", if direct { edge } else { "" }),
+		("/repo/std/core/testdata", "case.ergo", if inTestdata { edge } else { "" }),
+	}
+	for (dir, name, text) in files {
+		m.MkdirAll(dir) catch { case fs.Denied | fs.Failed: return false }
+		m.WriteFile(filepath.Join([]string{dir, name}), text) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let findings = with context { fs.Files: m } { StdBootstrapHygieneFindings("/repo") }
+	let want = if direct {
+		[]string{"std/core imports std/collections directly: the bootstrap layers are collections, then option, then core, so core reaches collections through option"}
+	} else {
+		[]string{}
+	}
+	slices.Equal(findings, want)
 }
 
 // stdImportGraph reads the std sources under root: each folder of
@@ -244,10 +273,8 @@ func stdImportBack(parent Map[string, string], from string, to string) []string 
 // std does), and each break gives its own finding in order: core importing
 // collections directly, core's or option's edge missing, option importing
 // core, collections importing a std package, and a two-node cycle. The
-// checkout's own std is judged at `ergo verify hygiene` (CheckRepoHygiene),
-// which the core-imports-collections-directly row's command runs on the
-// mutated tree: a test holds no file capability, so it judges a graph given
-// to it, never the tree.
+// checkout's own std is judged at `ergo verify hygiene` (CheckRepoHygiene);
+// the reading of a tree is held by ACoreThatImportsCollectionsIsFound.
 test StdBootstrapImportsHold {
 	let layered = []string{"collections", "core", "io", "option", "strings"}
 	let layeredEdges = []StdImportEdge{
