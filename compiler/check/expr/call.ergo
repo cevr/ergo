@@ -2263,7 +2263,6 @@ func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 // first is typed again where it is declared, with its own findings.
 func callArgsRefusedLit(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node]) {
 	let mut probe = *t
-	probe.letState = slices.Clone(t.letState)
 	expr(s, k, &probe, b, Unsure)
 	t.UsedImports = probe.UsedImports
 }
@@ -2297,9 +2296,11 @@ law RefusedCallsLiteralAddsNoFinding(form int, unknown bool, stray bool) {
 	for d in t.LookupDiags {
 		got = got.Append("\(d.Code) \(d.Message)")
 	}
-	let others = t.Diags.Len() + t.ExactDiags.Len() + t.SelfInference.Len() + t.BareSelfCalls.Len()
+	// An unknown name is a Diag too: away, and each call's stray.
+	let named = if stray { 3 } else { 1 }
+	let others = t.ExactDiags.Len() + t.SelfInference.Len() + t.BareSelfCalls.Len()
 	let read = at == 3 || t.UsedImports.Len() > 0 && t.UsedImports[0].Name == "coll"
-	strings.Join(got, "; ") == "\(one); S104 unknown name away; \(one)" && others == 0 && read
+	strings.Join(got, "; ") == "\(one); S104 unknown name away; \(one)" && t.Diags.Len() == named && others == 0 && read
 }
 
 // callArgName reports the bare name x, an element of the argument a call
