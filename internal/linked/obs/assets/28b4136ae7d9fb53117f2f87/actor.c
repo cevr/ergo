@@ -299,7 +299,9 @@ static PoolTLS *pool_tls(void) {
 }
 #else
 static pthread_once_t g_once = PTHREAD_ONCE_INIT;
-static _Thread_local PoolTLS *tls_pool;
+/* Initial-exec, as ergo_sched_tls (sched.c): a shared library may hold this
+   unit, and no shared object can hold a local-exec offset. */
+static _Thread_local PoolTLS *tls_pool __attribute__((tls_model("initial-exec")));
 
 static void thread_gone(void *p) {
     PoolTLS *t = (PoolTLS *)p;
