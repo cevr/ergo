@@ -1213,7 +1213,7 @@ law ABlockYieldsTheValueItsParameterGives(callee uint8, last uint8, gives bool) 
 	case 4:
 		("if n > 0 { one() }", 18)
 	case _:
-		("if n > 0 { Unreachable(\"x\") } else { program() }", 47)
+		("if n > 0 { for { program() } } else { program() }", 48)
 	}
 	let head = "func program() {}\n\nfunc one() int { 1 }\n\n\(decls)\nfunc use(\(params)n int) {\n\t\(name)() {"
 	let src = head + body + "}\n}\n"
