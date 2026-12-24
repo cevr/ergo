@@ -49,7 +49,7 @@ func tuiAt(server string, now func() int64) fails os.Exit needs os.Ambient | go.
 func tuiEntryHelp() []string {
 	[]string{
 		"atlas [--store PATH] [--standalone] [DIRECTORY] | atlas --server URL",
-		"    opens the TUI. With --server it draws the daemon that serves URL (http://ADDR/rpc); without, it starts a daemon in DIRECTORY for as long as the TUI runs.",
+		"    opens the TUI. With --server it draws the daemon that serves URL (http://ADDR/rpc); without, it draws the store's background service (atlas service start) and leaves it running, or, with none or with --standalone, starts a daemon in DIRECTORY for as long as the TUI runs.",
 	}
 }
 
@@ -81,6 +81,13 @@ func tuiStarted(daemon exec.Running) string fails os.Exit {
 		}
 	}
 	failExit(daemon.Wait(), said)
+}
+
+// tuiBare draws the dock of the background service of own's store when one is live, and leaves it running; else that of a daemon of its own.
+func tuiBare(process os.Host, own entryOwn, now func() int64) fails os.Exit needs os.Ambient | go.Foreign {
+	try tuiNeedsTerminal()
+	let store = if own.HasStoreFlag { own.StorePath } else { try defaultDBPath(process) }
+	try serviceBare(daemonHostMarks(), store, serviceStatus, func(url string) fails os.Exit needs os.Ambient | go.Foreign { try tuiAt(url, now) }, func() fails os.Exit needs os.Ambient | go.Foreign { try tuiOwn(process, own, now) })
 }
 
 // tuiOwn draws the dock of a daemon it starts for the TUI's life: `atlas serve --until-stdin-ends`, whose standard input this process holds, so the daemon ends when the TUI does, however the TUI ends. At the TUI's end it stops the daemon and waits until it is gone.
@@ -152,8 +159,9 @@ let tuiDrillLimit = 300s
 func runTuiDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let rest = e.Parsed.Rest
 	let bare = rest.Len() == 2 && rest[1] == "bare"
-	if (rest.Len() != 1 && !bare) || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
-		return failExit(2, "usage: atlas --store PATH tui-drill CONTROL [bare]")
+	let service = rest.Len() == 2 && rest[1] == "service"
+	if (rest.Len() != 1 && !bare && !service) || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
+		return failExit(2, "usage: atlas --store PATH tui-drill CONTROL [bare | service]")
 	}
 	let exe = e.Process.Executable() catch {
 	case os.NoDir:
@@ -176,6 +184,12 @@ func runTuiDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign
 			}
 			true
 		},
+		Text: func(path string) string {
+			files.ReadFile(path) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				""
+			}
+		},
 		Free: func(path string, wait duration) bool {
 			let taken = files.LockFile(path, wait) catch {
 			case fs.NotFound, fs.Denied, fs.Failed:
@@ -192,13 +206,17 @@ func runTuiDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign
 	}
 	let out = io.NewHost().Println
 	let drawn = func() fails drill.DrillFailed {
-		if bare {
+		if bare || service {
 			with context { time.Scheduler: time.NewLiveScheduler() } {
 				try timeout.After(tuiDrillLimit) {
-					try drill.BareDrill(run, run, world, rig, write, out)
+					if service {
+						try drill.ServiceDrill(run, run, world, rig, write, out)
+					} else {
+						try drill.BareDrill(run, run, world, rig, write, out)
+					}
 				} catch {
 				case timeout.Expired:
-					return drill.DrillFailed{Stage: "bare", Reason: "a step waited for what never came; the last line printed names the step before it"}
+					return drill.DrillFailed{Stage: rest[1], Reason: "a step waited for what never came; the last line printed names the step before it"}
 				}
 			}
 			return
@@ -214,8 +232,8 @@ func runTuiDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign
 func tuiDrillCommand() Command {
 	Command{
 		Name:  "tui-drill",
-		Usage: "atlas --store PATH tui-drill CONTROL [bare]",
-		Help:  "runs `serve --control` and three units on scripted providers, each waiting on a question to the owner, and `tui` on a terminal the drill opens; prints the dock at 80, 40 (at rest, opened, closed) and 120 columns, then as the owner's answers end the units. With bare it runs atlas with no command instead: on a daemon of its own, beside a served store, and after a daemon and a TUI were killed.",
+		Usage: "atlas --store PATH tui-drill CONTROL [bare | service]",
+		Help:  "runs `serve --control` and three units on scripted providers, each waiting on a question to the owner, and `tui` on a terminal the drill opens; prints the dock at 80, 40 (at rest, opened, closed) and 120 columns, then as the owner's answers end the units. With bare it runs atlas with no command instead: on a daemon of its own, beside a served store, and after a daemon and a TUI were killed. With service it runs the background service's commands, a bare atlas beside it, and each of them beside a daemon that is not the service.",
 		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 			try runTuiDrill(e)
 		},
