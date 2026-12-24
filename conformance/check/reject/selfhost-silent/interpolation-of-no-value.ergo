@@ -1,0 +1,2 @@
+func n()        {}
+func f() string { "\(n()) o" } // want S108

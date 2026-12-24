@@ -1,7 +1,13 @@
 import compiler/nb2/mir
+import exec
+import fs
+import fstest
+import io
 import option
 import os
+import rand
 import testing
+import time
 
 // The copies of compiler/nb2/interp, stated as allocation laws through
 // std testing's heap counter (runtime/v1 AllocsPerRun), reached via a
@@ -76,6 +82,53 @@ func copiesHostMachine(prog mir.Program, count int, record bool) Machine {
 		m.Tape = m.Tape.Append(copiesHostOp("v"))
 	}
 	m
+}
+
+// copiesHostProgWithTypes is copiesHostProg(nCalls) whose mir.Table holds
+// extraTypes extra record types, so a V2 deep copy of Machine in driveHost
+// allocates in proportion to extraTypes * nCalls.
+func copiesHostProgWithTypes(nCalls int, extraTypes int) mir.Program {
+	let base = copiesHostProg(nCalls)
+	let padded = copiesOBinProgram(0, extraTypes)
+	mir.Program{..base, Types: padded.Types}
+}
+
+// copiesRunHostInPlace resets m's per-run fields and runs entry 0 through
+// CallHost with in-memory capabilities, exercising driveHost's
+// rootArgs(*m, op, raw) on each host operation.
+func copiesRunHostInPlace(m mut Machine) Result {
+	m.Steps = 10000
+	m.Tape = []HostOp{}
+	m.tapeCur = hosttapeNewReplay()
+	m.tapeTurn = hosttapeFirstTurn(hosttapeNewReplay())
+	m.fiberNames = hosttapeNewFibers()
+	m.fibers = 0
+	m.queue = []fiber{}
+	m.ended = []fiber{}
+	m.end = noResult()
+	m.waited = false
+	m.idle = 0
+	let disk = fstest.NewMemory()
+	let proc = hostArgsProc{args: []string{}}
+	with context {
+		fs.Files:    disk,
+		fs.Writes:   disk,
+		fs.Scans:    disk,
+		fs.Entries:  disk,
+		fs.Owns:     disk,
+		fs.Pages:    disk,
+		io.Stderr:   io.NewRecorder(),
+		os.Process:  proc,
+		os.Self:     proc,
+		time.Clock:  time.NewManual(0),
+		rand.Random: rand.Seeded(0),
+		rand.Secure: rand.NewSeededSecure(0),
+		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+	} {
+		CallHost(m, 0, []V{}, false, 1, option.None, option.None, func(dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+			return fs.Failed{Path: dir, Reason: "no root"}
+		})
+	}
 }
 
 // copiesHostReplayAt returns a hosttapeReplay positioned at index k of the
@@ -256,6 +309,43 @@ type copiesCount {
 		assert recD2 <= 4
 		assert repD1 <= 4
 		assert repD2 <= 4
+		true
+	},
+
+	// AHostOpReadsTheMachineInPlace: driveHost passes *m to pure
+	// rootArgs(*m, op, raw) -> hostArgShape -> testsandboxShape ->
+	// execspawnIsOp -> execspawnRowOf, so Go's value lowering reads
+	// Machine in place instead of deep-cloning it on every host operation
+	// (pure.go:223, values.go:2579). Across small and large Machine.P.Types
+	// tables (0 and 64 extra record types), running 8 host operations
+	// allocates no more as the type table grows.
+	law AHostOpReadsTheMachineInPlace() {
+		let nCalls = 8
+		let mut m0 = New(copiesHostProgWithTypes(nCalls, 0), 10000)
+		let mut m1 = New(copiesHostProgWithTypes(nCalls, 64), 10000)
+		let mut ok = true
+		let mut small = 0
+		let mut large = 1000000
+		for _ in 0..3 {
+			let a0 = perRun(5, func() {
+				let r = copiesRunHostInPlace(&m0)
+				if r.Kind != RValue || r.V.N != 1 || m0.Tape.Len() != nCalls {
+					ok = false
+				}
+			})
+			let a1 = perRun(5, func() {
+				let r = copiesRunHostInPlace(&m1)
+				if r.Kind != RValue || r.V.N != 1 || m1.Tape.Len() != nCalls {
+					ok = false
+				}
+			})
+			if a1-a0 < large-small {
+				small = a0
+				large = a1
+			}
+		}
+		assert ok
+		assert large <= small+4
 		true
 	},
 }
