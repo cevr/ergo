@@ -126,18 +126,19 @@ law InterfaceDigestMovesWithEveryFactAnImporterReads(seed int) {
 	true
 }
 
-// ContextEntryOrderMovesTheInterfaceDigest: over a context of two to five
-// distinct entries drawn from interfaceContextEntries, a drawn swap of two of
-// them moves the digest, since an importer's with facts name an entry by its
-// position, and another provider for each key alone leaves it. The bug: a
+// ContextEntryOrderMovesTheInterfaceDigest: over a context of two
+// keys and one to three entries drawn from interfaceContextEntries, the swap
+// of the two keys and a drawn swap each move the digest, since an importer's
+// with facts name an entry by its position, and another provider for each key
+// alone leaves it. The bug: a
 // context's capabilities were recorded sorted, so a swap of two keys kept
 // the importer's old findings.
 law ContextEntryOrderMovesTheInterfaceDigest(seed int) {
 	let mut left = interfaceContextEntries()
 	let mut rest = seedMod(seed, 1000000000)
-	let n = rest%4 + 2
-	rest = rest / 4
-	let mut es = []string{}
+	let n = rest%3 + 1
+	rest = rest / 3
+	let mut es = []string{"replace A: PROVIDER", "replace B: PROVIDER"}
 	for _ in 0..n {
 		let e = left[rest%left.Len()]
 		rest = rest / left.Len()
@@ -153,18 +154,23 @@ law ContextEntryOrderMovesTheInterfaceDigest(seed int) {
 	assert InterfaceDigest(depOf(es, "two")) == InterfaceDigest(was)
 	let i = rest % es.Len()
 	let j = (i + 1 + rest/es.Len()%(es.Len()-1)) % es.Len()
-	let mut swapped = es.Clone()
-	swapped[i] = es[j]
-	swapped[j] = es[i]
-	InterfaceDigest(depOf(swapped, "one")) != InterfaceDigest(was)
+	for k in 0..2 {
+		let a = if k == 0 { 0 } else { i }
+		let b = if k == 0 { 1 } else { j }
+		let mut swapped = es.Clone()
+		swapped[a] = es[b]
+		swapped[b] = es[a]
+		assert InterfaceDigest(depOf(swapped, "one")) != InterfaceDigest(was)
+	}
+	true
 }
 
-// interfaceContextEntries is entries of a context: keys, two keys of one
+// interfaceContextEntries is entries of a context: two keys of one
 // provider, an include that binds nothing, two that bind the same and one of
 // an import's context. A key says replace, since a plain key after an include
 // joins it: `left, A: x` is one entry of two keys.
 func interfaceContextEntries() []string {
-	[]string{"replace A: PROVIDER", "replace B: PROVIDER", "replace D, E: PROVIDER", "none", "left", "right", "base.Base"}
+	[]string{"replace D, E: PROVIDER", "none", "left", "right", "base.Base"}
 }
 
 // BodyEditPreservesInterfaceDigest: editing only the bodies of
