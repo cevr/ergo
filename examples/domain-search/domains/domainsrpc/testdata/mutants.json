@@ -12,6 +12,17 @@
       "killers": [
         "examples/domain-search/domains/domainsrpc:law:Agrees"
       ]
+    },
+    {
+      "name": "api-explore-transport-drops-field",
+      "origin": "wf10 PROPERTY-TESTING P7",
+      "file": "examples/domain-search/domains/domainsrpc/client.ergo",
+      "from": "\tlet p = domainsapi.SearchDomainsRequest{Label: label, Offset: offset, Limit: limit}",
+      "to": "\tlet p = domainsapi.SearchDomainsRequest{Label: label, Offset: json.Absent, Limit: limit}",
+      "rule": "The generated RPC transport preserves every request field (Offset included); dropping Offset fails ExploreRegistryTransports.",
+      "killers": [
+        "examples/domain-search/loopback:law:domains.Registry.PageIsSliceOfWhole"
+      ]
     }
   ]
 }

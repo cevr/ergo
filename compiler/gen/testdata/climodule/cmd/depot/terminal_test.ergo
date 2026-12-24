@@ -1,0 +1,84 @@
+// The generated command line of Depot on a terminal.
+
+import api
+import io
+import option
+import strings
+import sync
+import term
+import depot/depot
+import depot/depot/depotapi
+import depot/depot/depotcli
+
+// terminalDepot is a Depot that counts its calls.
+type terminalDepot { calls sync.Ref[int] } implements depot.Depot
+
+func terminalCalled(d terminalDepot) { d.calls.Update(func(n int) int { n + 1 }) }
+
+func Fetch(d terminalDepot, spec string, _ depot.FetchHow) depot.Entry fails depot.BadSpec {
+	d.terminalCalled()
+	depot.Entry{Spec: spec, Path: "/" + spec}
+}
+
+func List(d terminalDepot, _ depot.ListHow) []depot.Entry {
+	d.terminalCalled()
+	[]depot.Entry{}
+}
+
+func Remove(d terminalDepot, spec string) depot.Entry fails depot.BadSpec | depot.NotCached {
+	d.terminalCalled()
+	return depot.NotCached{Spec: spec}
+}
+
+func Clean(d terminalDepot, _ depot.CleanHow) []depot.Entry fails depot.NothingChosen {
+	d.terminalCalled()
+	[]depot.Entry{}
+}
+
+func Path(d terminalDepot, spec string) string fails depot.BadSpec | depot.NotCached {
+	d.terminalCalled()
+	"/" + spec
+}
+
+func Tune(d terminalDepot, how depot.TuneHow, _ depot.Order, _ option.Option[depot.Order]) int {
+	d.terminalCalled()
+	how.Tries
+}
+
+// terminalNone is a standard input that is no terminal.
+type terminalNone {} implements term.Terminal
+
+func SetMode(_ terminalNone, _ term.Mode) fails term.NotTerminal { return term.NotTerminal }
+func Restore(_ terminalNone)                                     {}
+func ReadKey(_ terminalNone) term.Key fails io.ReadFailed        { term.EndOfInput }
+func Size(_ terminalNone) term.Window fails term.NotTerminal     { return term.NotTerminal }
+
+// terminalRun is what one run came to: its output, how many times the depot
+// was called and how many questions were asked and answered.
+type terminalRun { out api.Output, calls int, asked int }
+
+func terminalRunOf(args []string, p depotcli.Policy, on term.Terminal) terminalRun {
+	let calls = sync.NewRef[int](0)
+	let shown = io.NewRecorder()
+	let out = with context { depot.Depot: terminalDepot{calls: calls}, term.Terminal: on, io.Stderr: shown } { depotcli.RunOnTerminal(args, p) }
+	terminalRun{out: out, calls: calls.Get(), asked: strings.Count(shown.Text(), "\r\n")}
+}
+
+// RunOnTerminalAsksOnce: a call its policy asks a question of, with no
+// --yes, is asked once: a yes runs the call once, a no or a cancel ends with
+// status 1 and calls nothing. --yes asks nothing and runs the call; without
+// a terminal nothing is asked or called and the status is NeedsYesCode. The
+// script holds a second yes, which a second question would take.
+law RunOnTerminalAsksOnce(r depotapi.Request, code int) {
+	let p = depotcli.Policy{..depotcli.Defaults(), Confirm: func(_ depotapi.Request) option.Option[string] { option.Some[string]{Value: "go on?"} }, NeedsYesCode: code}
+	let args = depotcli.Print(r)
+	let answered = func(k term.Key) terminalRun { terminalRunOf(args, p, term.NewScript([]term.Key{k, term.Char{Text: "y"}}, term.Window{Cols: 80, Rows: 24})) }
+	let agreed = answered(term.Char{Text: "y"})
+	let declined = terminalRun{out: api.Declined("go on?"), calls: 0, asked: 1}
+	let flagged = terminalRunOf([]string{"--yes"}.Concat(args), p, term.NewScript([]term.Key{}, term.Window{Cols: 80, Rows: 24}))
+	let alone = terminalRunOf(args, p, terminalNone)
+	assert agreed.calls == 1 && agreed.asked == 1
+	assert answered(term.Char{Text: "n"}) == declined && answered(term.Escape) == declined && declined.out.Code == 1
+	assert flagged == terminalRun{..agreed, asked: 0}
+	alone == terminalRun{out: api.NeedsYesAs("go on?", code), calls: 0, asked: 0} && alone.out.Code == code
+}

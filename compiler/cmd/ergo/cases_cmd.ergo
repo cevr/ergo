@@ -4,18 +4,21 @@ import filepath
 import fs
 import fstest
 import io
-import option
+import maps
 import strconv
 import strings
 
 // runVerifyCases executes `ergo verify cases [TARGET] --cases DIR [--record]`:
 // it builds TARGET (default ".") to a scratch binary through exec.Runner,
-// runs every golden case under DIR against it, and judges each by stdout,
-// stderr and status. A non-empty onlyCase selects that case alone. It
-// returns 0 when every selected case passes, 1 on any failed case or
-// layout problem, and 2 on a flag error. A run under a non-zero bound wraps
-// its build and program commands; one it ends by the bound (a signal, its
-// deadline or a refusal status) returns that status unjudged to the caller.
+// runs every golden case under DIR against it (cases.Execute: its setup.sh
+// first, in a fresh folder), and judges each by stdout, stderr and status.
+// A non-empty onlyCase selects that case alone. It returns 0 when every
+// selected case passes, 1 on any failed case or layout problem, and 2 on a
+// flag error or when a case's setup.sh failed and no case did: the program
+// was not judged there, and stderr names the case and the setup. A run under
+// a non-zero bound wraps its build, setup and program commands; one it ends
+// by the bound (a signal, its deadline or a refusal status) returns that
+// status unjudged to the caller.
 func runVerifyCases(args []string, workDir string, environ []string, exe string, onlyCase string, bound MutantBound) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if isSingleHelpArg(args) {
 		io.Stdout.Print(WorkspaceSubHelp("verify cases", "verify cases [FILE|DIR] --cases CASES_DIR [--record]", "Run recorded golden I/O cases against the built program."))
@@ -135,40 +138,33 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string,
 		return 1
 	}
 	let mut allPassed = true
+	let mut refused = false
+	let environMap = envListToMap(environ)
+	let tmpDir = maps.GetOr(environMap, "TMPDIR", "")
+	let tmpRoot = if tmpDir == "" {
+		"/tmp"
+	} else if filepath.IsAbs(tmpDir) {
+		tmpDir
+	} else {
+		filepath.Join([]string{workDir, tmpDir})
+	}
 	for c in selected {
-		let stdinText = if c.Stdin == "" {
-			""
-		} else {
-			fs.Files.ReadFile(c.Stdin) catch {
-			case fs.NotFound | fs.Denied | fs.Failed:
-				""
-			}
-		}
-		let mut envMap = envListToMap(environ)
-		for kv in c.Env {
-			match strings.Cut(kv, "=") {
-			case option.Some[strings.Halves] as h:
-				envMap = envMap.Put(h.Value.Before, h.Value.After)
-			case option.None:
-			}
-		}
-		let runCmd = wrapMutantCommand(bound, exec.New(scratchBin, c.Args).WithDir(workDir).WithEnvFrom(envMap).WithStdin(stdinText))
-		let res = exec.Runner.Run(runCmd) catch {
-		case exec.NotFound as nf:
-			exec.Result{Status: 1, Stdout: "", Stderr: nf.Name + ": not found"}
-		case exec.Denied as dn:
-			exec.Result{Status: 1, Stdout: "", Stderr: dn.Name + ": permission denied"}
-		case exec.Failed as ff:
-			exec.Result{Status: 1, Stdout: "", Stderr: ff.Name + ": " + ff.Reason}
-		}
-		if bound.Memory != uint64(0) || bound.DeadlineSecs != 0 {
-			if res.Status == 124 || res.Status < 0 || res.Status >= 128 {
-				if res.Stderr != "" {
-					io.Stderr.Eprint(res.Stderr)
-				}
+		let res = c.Execute(scratchBin, tmpRoot, environMap, func(cmd exec.Command) exec.Command { wrapMutantCommand(bound, cmd) }) catch {
+		case cases.ExecuteRefusal as r:
+			io.Stderr.Eprint("FAIL " + c.Name + ": " + r.What + "\n" + r.Output)
+			if casesEndedByBound(bound, r.Status) {
 				removeQuietly(scratchBin)
-				return res.Status
+				return r.Status
 			}
+			refused = true
+			continue
+		}
+		if casesEndedByBound(bound, res.Status) {
+			if res.Stderr != "" {
+				io.Stderr.Eprint(res.Stderr)
+			}
+			removeQuietly(scratchBin)
+			return res.Status
 		}
 		let o = cases.ClassifyLimit(cases.Outcome{Stdout: res.Stdout, Stderr: res.Stderr, StdoutOver: false, StderrOver: false, Status: uint32(res.Status), Signaled: false, Signal: "", TimedOut: false, Limited: false}, memory)
 		if record {
@@ -183,10 +179,19 @@ func runVerifyCases(args []string, workDir string, environ []string, exe string,
 		}
 	}
 	removeQuietly(scratchBin)
-	if allPassed {
-		return 0
+	if !allPassed {
+		return 1
 	}
-	return 1
+	if refused {
+		return 2
+	}
+	return 0
+}
+
+// casesEndedByBound reports whether status is of a command that a non-zero
+// bound ended, or that a signal did under one: it judges nothing.
+func casesEndedByBound(bound MutantBound, status int) bool {
+	(bound.Memory != uint64(0) || bound.DeadlineSecs != 0) && (status == 124 || status < 0 || status >= 128)
 }
 
 func removeQuietly(path string) needs fs.Writes {
@@ -360,4 +365,40 @@ func writeOneCaseFixture(mem fstest.Memory) bool {
 		return false
 	}
 	true
+}
+
+// VerifyCasesRefusesAFailingSetup: a case whose setup.sh fails is not a
+// pass and not a verdict on the program: the run exits 2 and stderr names
+// the case, the setup's status and what it wrote. The other cases still
+// run, and one that fails makes the run 1.
+law VerifyCasesRefusesAFailingSetup(status uint8, otherFails bool) {
+	let code = int(status%uint8(100)) + 1
+	let mem = fstest.NewMemory()
+	if !writeCaseFixture(mem, "good", if otherFails { "want\n" } else { "hello\n" }, "", "") || !writeCaseFixture(mem, "broken", "hello\n", "", "") {
+		return false
+	}
+	mem.WriteFile("/ws/cases/broken/setup.sh", "exit 3\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	let scratchBin = "/ws/.ergo-cases-bin"
+	let mut results = Map[string, exec.Result]{}
+	results = results.Put(exec.Key(exec.New("ergo", []string{"build", "-o", scratchBin, "."})), exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	results = results.Put(exec.Key(exec.New("sh", []string{"/ws/cases/broken/setup.sh", "/ws/cases/broken"})), exec.Result{Status: code, Stdout: "", Stderr: "no fixture\n"})
+	for name in []string{"good", "broken"} {
+		results = results.Put(exec.Key(exec.New(scratchBin, []string{name})), exec.Result{Status: 0, Stdout: "hello\n", Stderr: ""})
+	}
+	let out = io.NewRecorder()
+	let said = io.NewRecorder()
+	let got = with context {
+		exec.Runner: exec.Script{Results: results},
+		fs.Files:    mem,
+		fs.Writes:   mem,
+		io.Stdout:   out,
+		io.Stderr:   said,
+	} {
+		RunVerifyExec([]string{"cases", "--cases", "cases"}, "/ws", []string{}, "ergo")
+	}
+	let verdict = if otherFails { "FAIL good: stdout differs" } else { "ok good\n" }
+	got == (if otherFails { 1 } else { 2 }) && said.Text() == "FAIL broken: setup.sh exit "+strconv.Itoa(code)+"\nno fixture\n" && strings.Contains(out.Text(), verdict) && !strings.Contains(out.Text(), "broken")
 }
