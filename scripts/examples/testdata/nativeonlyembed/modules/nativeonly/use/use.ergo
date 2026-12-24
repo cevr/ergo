@@ -1,0 +1,5 @@
+import ./q/a.txt
+import example.com/nativeonly/db
+
+// Use reads the package the map line generated from the asset.
+func Use(d db.Db) int { a.One() }
