@@ -2956,6 +2956,21 @@ law AMapReadIsRefused(n int) {
 	diagAfterOffset(typerDiags(read)) == "S108 a Map read may miss; write m.Get(k), which returns an Option" && typerDiags(write) == ""
 }
 
+// AnInterpolatedPartThatIsNoValueIsS108: an interpolated part is a
+// value, and a call of a function with no result has no value: it is
+// S108 "this expression has no value" at the part, as Stage 0's
+// valueExpr and needValue decide it (internal/stage0/check/expr.go:105,
+// 152), before any text form is asked for. A part that is a value keeps
+// its text form: a basic type is silent, data is S109.
+law AnInterpolatedPartThatIsNoValueIsS108(n int) {
+	let noValue = "func n() {}\nfunc f() string { \"\\(n()) o \(n % 7)\" }\n"
+	let value = "func f(x int) string { \"\\(x) \(n % 7)\" }\n"
+	let data = "func f(xs []int) string { \"\\(xs) \(n % 7)\" }\n"
+		typerDiags(noValue) == "\(strings.Index(noValue, "\\(n())") + 2) S108 this expression has no value" &&
+		typerDiags(value) == "" &&
+		typerDiags(data) == "\(strings.Index(data, "\\(xs)") + 2) S109 a value of type []int has no text form yet; interpolate one of its fields, or wait for derived text forms"
+}
+
 func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w Want) option.Option[dense.ID[store.TKey]] {
 	let tr = k.Parsed[t.file].Tree
 	// The common kinds first: a name, a call or a selector is no constant.
@@ -3067,14 +3082,20 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			if syntax.KindOf(tr, part) != syntax.KBasicLit {
 				match expr(s, k, t, part, Free) {
 				case option.Some{Value: pt}:
-					match textFormOf(*s, k, pt) {
-					case textFormHas:
-					case textFormData:
-						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S109", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form yet; interpolate one of its fields, or wait for derived text forms"})
-					case textFormParam:
-						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S109", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms"})
-					case textFormNever:
-						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S108", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Literals 5)"})
+					if store.KindOfType(*s, pt) == store.KTuple && store.OperandsOf(*s, pt).Len() == 0 {
+						// No value (the empty tuple): Stage 0's needValue refuses it
+						// at the part before a text form is asked for.
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S108", Message: "this expression has no value"})
+					} else {
+						match textFormOf(*s, k, pt) {
+						case textFormHas:
+						case textFormData:
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S109", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form yet; interpolate one of its fields, or wait for derived text forms"})
+						case textFormParam:
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S109", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms"})
+						case textFormNever:
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: part, Code: "S108", Message: "a value of type \(typeText(*s, k, *t, pt)) has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Literals 5)"})
+						}
 					}
 				case option.None:
 				}
