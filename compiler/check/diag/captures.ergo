@@ -110,21 +110,63 @@ func capDiagsOf(src string) []Diag {
 func capturesOwnOperands(s store.Store, calls []expr.CallTo) Map[int, []bool] {
 	let mut out = Map[int, []bool]{}
 	for c in calls {
-		let sig = c.Callee.Sig
-		if store.KindOfType(s, sig) != store.KSig {
-			continue
+		match capturesOwnMarks(s, c.Callee.Sig, if c.Recv { 1 } else { 0 }) {
+		case option.Some{marks}:
+			out[dense.Index(c.Call)] = marks
+		case option.None:
 		}
+	}
+	out
+}
+
+// capturesOwnMarks is whether each parameter of the signature sig, from
+// the from-th on, is marked own; none when sig is no signature or marks
+// none of them.
+func capturesOwnMarks(s store.Store, sig dense.ID[store.TKey], from int) option.Option[[]bool] {
+	let mut marks = []bool{}
+	let mut any = false
+	if store.KindOfType(s, sig) == store.KSig {
 		let ops = store.OperandsOf(s, sig)
-		let from = if c.Recv { 1 } else { 0 }
-		let mut marks = []bool{}
-		let mut any = false
 		for i in from..ops.Len()-3 {
 			let o = store.KindOfType(s, ops[i]) == store.KOwn
 			marks = marks.Append(o)
 			any = any || o
 		}
-		if any {
-			out[dense.Index(c.Call)] = marks
+	}
+	if any { option.Some{marks} } else { option.None }
+}
+
+// capturesValueOperands is capturesOwnOperands with the calls of a
+// function value too (a parameter, a local, a field, a call's result):
+// such a call's callee is an expression, and the typer's entry of it holds
+// the signature whose own marks the call reads (types.md, Function values
+// 2; the Go checker's ParamNonEscaping, CallFuncValue).
+func capturesValueOperands(files []bind.File, ps bind.Parents, s store.Store, t expr.Typer) Map[int, []bool] {
+	let mut out = capturesOwnOperands(s, t.Calls)
+	let mut callees = Map[int, []bool]{}
+	for e in t.Entries {
+		match capturesOwnMarks(s, e.T, 0) {
+		case option.Some{marks}:
+			callees[dense.Index(e.At)] = marks
+		case option.None:
+		}
+	}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			match syntax.ViewOf(p.Tree, x) {
+			case syntax.CallExpr as ce:
+				match callees.Get(dense.Index(bind.PNodeOf(ps, f, ce.Fun))) {
+				case option.Some{marks}:
+					out[dense.Index(bind.PNodeOf(ps, f, x))] = marks
+				case option.None:
+				}
+			case _:
+			}
 		}
 	}
 	out
