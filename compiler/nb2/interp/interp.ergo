@@ -962,7 +962,50 @@ func interpBytesText(m Machine, v V) V {
 	V{..unit(), S: raw.Text()}
 }
 
-func interpMaterialize(m Machine, v V) V {
+func interpSliceElemsMut(m mut Machine, v V) []V {
+	let (ver, vlo, vhi) = v.interpSliceVerMeta()
+	if ver > 0 {
+		if m.sliceVers[ver].buf > 0 {
+			let bid = m.sliceVers[ver].buf
+			let mut out = MakeSlice[V](vhi - vlo)
+			for i in vlo..vhi {
+				out = out.Append(m.slices[bid][i])
+			}
+			return out
+		}
+		let mut path = []int{}
+		let mut cur = ver
+		for m.sliceVers[cur].buf == 0 {
+			path = path.Append(cur)
+			cur = m.sliceVers[cur].next
+		}
+		let bid = m.sliceVers[cur].buf
+		let mut out = MakeSlice[V](vhi - vlo)
+		for i in vlo..vhi {
+			out = out.Append(m.slices[bid][i])
+		}
+		let mut k = path.Len() - 1
+		for k >= 0 {
+			let d = m.sliceVers[path[k]]
+			if d.idx >= vlo && d.idx < vhi {
+				out[d.idx-vlo] = d.val
+			}
+			k = k - 1
+		}
+		return out
+	}
+	let (id, lo, hi) = interpSliceMeta(v)
+	if id > 0 {
+		let mut out = MakeSlice[V](hi - lo)
+		for i in lo..hi {
+			out = out.Append(m.slices[id][i])
+		}
+		return out
+	}
+	xsOf(v)
+}
+
+func interpMaterializeMut(m mut Machine, v V) V {
 	if v.Box.Len() == 0 && v.Xs.Len() == 0 {
 		return v
 	}
@@ -972,14 +1015,14 @@ func interpMaterialize(m Machine, v V) V {
 			let bid = m.sliceVers[ver].buf
 			let mut xs = MakeSlice[V](vhi - vlo)
 			for i in vlo..vhi {
-				xs = xs.Append(interpMaterialize(m, m.slices[bid][i]))
+				xs = xs.Append(m.interpMaterializeMut(m.slices[bid][i]))
 			}
 			return sharedV(xs, v.Cap)
 		}
-		let es = interpSliceElems(m, v)
+		let es = m.interpSliceElemsMut(v)
 		let mut xs = MakeSlice[V](es.Len())
 		for x in es {
-			xs = xs.Append(interpMaterialize(m, x))
+			xs = xs.Append(m.interpMaterializeMut(x))
 		}
 		return sharedV(xs, v.Cap)
 	}
@@ -987,7 +1030,7 @@ func interpMaterialize(m Machine, v V) V {
 	if id > 0 {
 		let mut xs = MakeSlice[V](hi - lo)
 		for i in lo..hi {
-			xs = xs.Append(interpMaterialize(m, m.slices[id][i]))
+			xs = xs.Append(m.interpMaterializeMut(m.slices[id][i]))
 		}
 		return sharedV(xs, v.Cap)
 	}
@@ -995,7 +1038,7 @@ func interpMaterialize(m Machine, v V) V {
 	case option.Some as s:
 		let mut xs = MakeSlice[V](s.Value.Xs.Len())
 		for x in s.Value.Xs {
-			xs = xs.Append(interpMaterialize(m, x))
+			xs = xs.Append(m.interpMaterializeMut(x))
 		}
 		return sharedV(xs, v.Cap)
 	case option.None:
@@ -1004,13 +1047,13 @@ func interpMaterialize(m Machine, v V) V {
 	if v.Xs.Len() > 0 {
 		let mut out = MakeSlice[V](v.Xs.Len())
 		for x in v.Xs {
-			out = out.Append(interpMaterialize(m, x))
+			out = out.Append(m.interpMaterializeMut(x))
 		}
 		xs = out
 	}
 	match v.Box.Get(0) {
 	case option.Some as b:
-		let mb = interpMaterialize(m, b.Value)
+		let mb = m.interpMaterializeMut(b.Value)
 		return V{..v, Xs: xs, Box: v.Box.Put(0, mb)}
 	case option.None:
 	}
@@ -1020,7 +1063,13 @@ func interpMaterialize(m Machine, v V) V {
 	v
 }
 
-func interpFinishResult(m Machine, fb fiber, r Result) Result {
+func interpMaterialize(m Machine, v V) V {
+	let mut mm = m
+	mm.interpMaterializeMut(v)
+}
+
+func interpFinishResult(m mut Machine, fb mut fiber, r Result) Result {
+	m.FinishCalls = m.FinishCalls + 1
 	if m.hostDepth != 0 || fb.st.top != 0 || (r.Kind != RValue && r.Kind != RFail) {
 		return r
 	}
@@ -1028,11 +1077,150 @@ func interpFinishResult(m Machine, fb fiber, r Result) Result {
 	if ms.Len() > 0 {
 		let mut out = MakeSlice[V](ms.Len())
 		for x in ms {
-			out = out.Append(interpMaterialize(m, x))
+			out = out.Append(m.interpMaterializeMut(x))
 		}
 		ms = out
 	}
-	Result{..r, V: interpMaterialize(m, r.V), Muts: ms}
+	Result{..r, V: m.interpMaterializeMut(r.V), Muts: ms}
+}
+
+func interpFinishIns(op uint8, d int, a int, b int, c int, k int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: xs, S: ""}
+}
+
+func interpFinishProg(seed int, failPath bool, spill bool) mir.Program {
+	let mut tab = mir.NewTable()
+	let it = mir.TInt
+	let sl = mir.SliceOf(&tab, it)
+	let rec = mir.Intern(&tab, mir.Type{Kind: mir.KRecord, Name: "FinishRec", Size: 0, Align: 0, Width: 0, Fields: []mir.Field{mir.Field{Name: "Tag", T: it, Off: 0}, mir.Field{Name: "Ver", T: sl, Off: 0}, mir.Field{Name: "Buf", T: sl, Off: 0}, mir.Field{Name: "Lit", T: sl, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "interp.FinishRec"})
+	let failU = mir.Intern(&tab, mir.Type{Kind: mir.KUnion, Name: "FinishFail", Size: 0, Align: 0, Width: 0, Fields: []mir.Field{}, Variants: []int{rec}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "interp.FinishFail"})
+	let ins = interpFinishIns
+	let locals = []int{it, sl, sl, it, mir.TBool, it, it, sl, sl, sl, rec, failU, it}
+	let mut code = []mir.Ins{
+		ins(mir.OConst, 3, -1, -1, -1, 0, []int{}),
+		ins(mir.OBin, 4, 0, 3, mir.BEq, 0, []int{}),
+		ins(mir.OBranch, -1, 4, 0, 1, 0, []int{}),
+		ins(mir.OLabel, -1, 0, -1, -1, 0, []int{}),
+	}
+	if spill {
+		code = code.Append(mir.Ins{Op: mir.OExt, D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: "ergo_yield"})
+	}
+	code = code.Concat([]mir.Ins{
+		ins(mir.OConst, 5, -1, -1, -1, seed, []int{}),
+		ins(mir.OConst, 6, -1, -1, -1, seed+1, []int{}),
+		ins(mir.OSlice, 7, -1, -1, -1, 0, []int{5, 6}),
+		ins(mir.ORec, 10, -1, -1, -1, 0, []int{5, 1, 2, 7}),
+	})
+	if failPath {
+		code = code.Append(ins(mir.OFail, -1, 10, 0, -1, 0, []int{}))
+	} else {
+		code = code.Append(ins(mir.ORet, -1, 10, -1, -1, 0, []int{}))
+	}
+	code = code.Concat([]mir.Ins{
+		ins(mir.OLabel, -1, 1, -1, -1, 0, []int{}),
+		ins(mir.OConst, 5, -1, -1, -1, 1, []int{}),
+		ins(mir.OBin, 6, 0, 5, mir.BSub, 0, []int{}),
+	})
+	if failPath {
+		code = code.Concat([]mir.Ins{
+			ins(mir.OCall, 12, 0, 2, 11, 3, []int{6, 1, 2}),
+			ins(mir.OLabel, -1, 3, -1, -1, 0, []int{}),
+			ins(mir.ORet, -1, 12, -1, -1, 0, []int{}),
+			ins(mir.OLabel, -1, 2, -1, -1, 0, []int{}),
+			ins(mir.OPayload, 10, 11, -1, -1, 0, []int{}),
+		})
+	} else {
+		code = code.Append(ins(mir.OCall, 10, 0, -1, -1, 0, []int{6, 1, 2}))
+	}
+	code = code.Concat([]mir.Ins{
+		ins(mir.OField, 5, 10, 0, -1, 0, []int{}),
+		ins(mir.OField, 7, 10, 1, -1, 0, []int{}),
+		ins(mir.OField, 8, 10, 2, -1, 0, []int{}),
+		ins(mir.OField, 9, 10, 3, -1, 0, []int{}),
+		ins(mir.OIndex, 6, 7, 3, -1, 0, []int{}),
+		ins(mir.OBin, 5, 5, 6, mir.BAdd, 0, []int{}),
+		ins(mir.OIndex, 6, 8, 3, -1, 0, []int{}),
+		ins(mir.OBin, 5, 5, 6, mir.BAdd, 0, []int{}),
+		ins(mir.OBin, 5, 5, 0, mir.BAdd, 0, []int{}),
+		ins(mir.ORec, 10, -1, -1, -1, 0, []int{5, 7, 8, 9}),
+	})
+	if failPath {
+		code = code.Append(ins(mir.OFail, -1, 10, 0, -1, 0, []int{}))
+	} else {
+		code = code.Append(ins(mir.ORet, -1, 10, -1, -1, 0, []int{}))
+	}
+	let resTy = if failPath { it } else { rec }
+	let failset = if failPath { []int{rec} } else { []int{} }
+	let nLabels = if failPath { 4 } else { 2 }
+	let fn = mir.NewFunc("rec", 3, locals, resTy, failset, code, nLabels)
+	mir.Program{Types: tab, Funcs: []mir.Func{fn}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+func interpFinishSeedSlices(m mut Machine, seed int) (V, V) {
+	let bid1 = m.slices.Len()
+	m.slices = m.slices.Append([]V{IntV(seed + 999), IntV(seed + 1)})
+	let verRoot = m.sliceVers.Len()
+	m.sliceVers = m.sliceVers.Append(interpSliceVer{buf: bid1, idx: 0, val: unit(), next: 0})
+	let verDiff = m.sliceVers.Len()
+	m.sliceVers = m.sliceVers.Append(interpSliceVer{buf: 0, idx: 0, val: IntV(seed + 100), next: verRoot})
+	let verSlice = V{..unit(), N: 2, Cap: 4, Box: Map[int, V]{}.Put(interpSliceVerKey, V{..unit(), N: verDiff, Cap: 0})}
+	let bid2 = m.slices.Len()
+	m.slices = m.slices.Append([]V{IntV(seed + 200), IntV(seed + 201)})
+	let bufSlice = V{..unit(), N: 2, Cap: 4, Box: Map[int, V]{}.Put(interpSliceBufKey, V{..unit(), N: bid2, Cap: 0})}
+	(verSlice, bufSlice)
+}
+
+func interpFinishMatches(got V, d int, seed int) bool {
+	if got.Xs.Len() != 4 {
+		return false
+	}
+	let wantTag = seed + d*(2*seed+300) + d*(d+1)/2
+	if got.Xs[0].N != wantTag {
+		return false
+	}
+	let ver = got.Xs[1]
+	let buf = got.Xs[2]
+	let lit = got.Xs[3]
+	if ver.Box.Len() != 0 || ver.Xs.Len() != 2 || ver.Xs[0].N != seed+100 || ver.Xs[1].N != seed+1 {
+		return false
+	}
+	if buf.Box.Len() != 0 || buf.Xs.Len() != 2 || buf.Xs[0].N != seed+200 || buf.Xs[1].N != seed+201 {
+		return false
+	}
+	if lit.Box.Len() != 0 || lit.Xs.Len() != 2 || lit.Xs[0].N != seed || lit.Xs[1].N != seed+1 {
+		return false
+	}
+	true
+}
+
+// InnerReturnDoesNotFinishOrCloneResult: a depth-d recursive MIR call
+// returning a composite record holding versioned, buffered and literal
+// slices (across both ORet and OFail paths, both inline hostDepth > 0 and
+// spilled fb.st.top > 0 frames, and both plain and SSA MIR) calls
+// interpFinishResult exactly once (at hostDepth == 0 && fb.st.top == 0),
+// never d + 1 times, while returning the identical materialized top-level
+// Result.V.
+law InnerReturnDoesNotFinishOrCloneResult(depth uint8, seed uint8, spill bool) {
+	let d = 1 + int(depth)%8
+	let s = int(seed)
+	for failPath in []bool{false, true} {
+		let prog = interpFinishProg(s, failPath, spill)
+		let mut m = New(prog, 2000000)
+		let (vs, bs) = m.interpFinishSeedSlices(s)
+		let r = Call(&m, 0, []V{IntV(d), vs, bs})
+		let wantKind = if failPath { RFail } else { RValue }
+		let wantFail = if failPath { 0 } else { -1 }
+		assert r.Kind == wantKind && r.Fail == wantFail && r.V.interpFinishMatches(d, s)
+		assert m.FinishCalls == 1
+		let ssa = mir.ProgramToSSA(prog)
+		assert mir.Verify(ssa, 0).Len() == 0
+		let mut ms = New(ssa, 2000000)
+		let (vs2, bs2) = ms.interpFinishSeedSlices(s)
+		let rs = Call(&ms, 0, []V{IntV(d), vs2, bs2})
+		assert rs.Kind == wantKind && rs.Fail == wantFail && rs.V.interpFinishMatches(d, s)
+		assert ms.FinishCalls == 1
+	}
+	true
 }
 
 // withXs is v with parts xs, held in Xs.
@@ -1113,7 +1301,8 @@ let RDefect = 2
 // and a block's (CopySize each), and the elements a write or an append
 // copies. SlicePlaces counts the host element places reserved for
 // Machine.slices backing buffers (each buffer's initial host capacity
-// plus each host growth).
+// plus each host growth). FinishCalls counts calls to interpFinishResult
+// (top-level result materialization at hostDepth == 0 && fb.st.top == 0).
 // The run queue's turns (fiber.ergo, schedule): main is the entry's
 // fiber, end the run's end once it has one; Waited counts the turns that
 // ended at a wait or a give-way (the nb2 command reads it: such a run has
@@ -1168,7 +1357,7 @@ type MachineMark {
 	fibers      int,
 }
 
-type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeCur hosttapeReplay, fiberNames hosttapeFibers, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, sliceVers []interpSliceVer, refused Result, tapeTurn hosttapeTurn, refHeld Map[int, int], sliceMark int, sliceVerMark int, savedMark option.Option[MachineMark] }
+type Machine { P mir.Program, labels [][]int, Out strings.Builder, Err strings.Builder, Steps int, globals []V, cells []V, poisoned []bool, cellTys []int, Tape []HostOp, tapeCur hosttapeReplay, fiberNames hosttapeFibers, hostWait bool, slots []V, slotGens []int, gen int, SometimesHits []int, Boxes int, exits []V, exitFrames []int, Copied int, SlicePlaces int, FinishCalls int, stackSlots int, slotBound int, hostDepth int, fibers int, queue []fiber, ended []fiber, Ran []int, main int, end Result, Waited int, turn int, waited bool, moved bool, idle int, resumed bool, senders [][]V, sent []int, running []int, ctx V, firing bool, sleeps []timelineSleep, advances []timelineAdvancing, transforms []tasksTransform, dies []tasksDie, slices [][]V, sliceVers []interpSliceVer, refused Result, tapeTurn hosttapeTurn, refHeld Map[int, int], sliceMark int, sliceVerMark int, savedMark option.Option[MachineMark] }
 
 func unit() V { V{N: 0, F: 0.0, S: "", Xs: []V{}, Cap: 0, Box: Map[int, V]{}} }
 
@@ -1190,7 +1379,7 @@ func New(p mir.Program, steps int) Machine {
 		}
 		labels = labels.Append(at)
 	}
-	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, sliceVers: []interpSliceVer{interpSliceVer{buf: 0, idx: 0, val: unit(), next: 0}}, refused: noResult(), tapeTurn: hosttapeFirstTurn(hosttapeNewReplay()), refHeld: Map[int, int]{}, sliceMark: 0, sliceVerMark: 0, savedMark: option.None}
+	Machine{P: p, labels: labels, Out: strings.NewBuilder(), Err: strings.NewBuilder(), Steps: steps, globals: []V{}, cells: []V{}, poisoned: []bool{}, cellTys: []int{}, Tape: []HostOp{}, tapeCur: hosttapeNewReplay(), fiberNames: hosttapeNewFibers(), hostWait: false, slots: []V{}, slotGens: []int{}, gen: 0, SometimesHits: []int{}, Boxes: 0, exits: []V{}, exitFrames: []int{}, Copied: 0, SlicePlaces: 0, FinishCalls: 0, stackSlots: 0, slotBound: StackSlotBound, hostDepth: 0, fibers: 0, queue: []fiber{}, ended: []fiber{}, Ran: []int{}, main: -1, end: noResult(), Waited: 0, turn: 0, waited: false, moved: false, idle: 0, resumed: false, senders: [][]V{}, sent: []int{}, running: []int{}, ctx: unit(), firing: false, sleeps: []timelineSleep{}, advances: []timelineAdvancing{}, transforms: []tasksTransform{}, dies: []tasksDie{}, slices: [][]V{[]V{}}, sliceVers: []interpSliceVer{interpSliceVer{buf: 0, idx: 0, val: unit(), next: 0}}, refused: noResult(), tapeTurn: hosttapeFirstTurn(hosttapeNewReplay()), refHeld: Map[int, int]{}, sliceMark: 0, sliceVerMark: 0, savedMark: option.None}
 }
 
 // touched for SPIKE (NB2-MAIN-STACK ruling 8a): DepthBound is the deepest
@@ -1300,7 +1489,10 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 	if kk != kFresh && kk != kIns && kk != kYield && kk != kHost {
 		let x = extStep(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: wait}, got)
 		if x.Kind != RValue {
-			return interpFinishResult(*m, *fb, x)
+			if m.hostDepth == 0 && fb.st.top == 0 && x.Kind == RFail {
+				return m.interpFinishResult(fb, x)
+			}
+			return x
 		}
 		got = x
 		kk = kExt
@@ -1547,7 +1739,10 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 			} else if kx != kIns {
 				let x = extStep(m, fb, frame{fi: fi, ls: ls, pins: pins, pc: pc, mark: mark, em: em, k: then{..thenOf(kx), args: vs, name: ins.S}}, noResult())
 				if x.Kind != RValue {
-					return interpFinishResult(*m, *fb, x)
+					if m.hostDepth == 0 && fb.st.top == 0 && x.Kind == RFail {
+						return m.interpFinishResult(fb, x)
+					}
+					return x
 				}
 				x.V
 			} else if ins.S == "concat" {
@@ -1695,9 +1890,17 @@ func callFrame(m mut Machine, fb mut fiber, fi int, locals []V, pinned Map[int, 
 				return kindOnly(rParked)
 			}
 		} else if op == mir.ORet {
-			return interpFinishResult(*m, *fb, Result{Kind: RValue, V: if ins.A >= 0 { ls[ins.A] } else { unit() }, Fail: -1, Msg: "", Muts: mutsOut(f, ls, ins.Xs)})
+			let res = Result{Kind: RValue, V: if ins.A >= 0 { ls[ins.A] } else { unit() }, Fail: -1, Msg: "", Muts: mutsOut(f, ls, ins.Xs)}
+			if m.hostDepth == 0 && fb.st.top == 0 {
+				return m.interpFinishResult(fb, res)
+			}
+			return res
 		} else if op == mir.OFail {
-			return interpFinishResult(*m, *fb, Result{Kind: RFail, V: ls[ins.A], Fail: ins.B, Msg: "", Muts: mutsOut(f, ls, ins.Xs)})
+			let res = Result{Kind: RFail, V: ls[ins.A], Fail: ins.B, Msg: "", Muts: mutsOut(f, ls, ins.Xs)}
+			if m.hostDepth == 0 && fb.st.top == 0 {
+				return m.interpFinishResult(fb, res)
+			}
+			return res
 		} else if op == mir.ODefect {
 			return defect(m.P.Strs[ins.A])
 		} else if op == mir.OFuncRef {

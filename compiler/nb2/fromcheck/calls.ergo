@@ -322,7 +322,7 @@ func builtinRef(pb mut Pb, pkg int, fn int, targs []int) int fails Refused {
 // name of its own, as the type argument of one generic function make one
 // mir function, and a record of an int makes another.
 law TenNewtypesOneInstance() {
-	let mut pb = Pb{prog: load.EmptyProgram(), paths: []string{"p"}, index: Map[string, int]{}, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}}
+	let mut pb = Pb{prog: load.EmptyProgram(), paths: []string{"p"}, index: Map[string, int]{}, typed: Map[int, load.Typed]{}, tab: mir.NewTable(), funcs: []mir.Func{}, keys: []string{}, byKey: Map[string, int]{}, pending: []want{}, strs: []string{}, strAt: Map[string, int]{}, follow: false, bad: Map[string, string]{}, sides: Map[int, sides]{}, lets: []option.Option[Map[string, letDecl]]{}, gslot: Map[string, int]{}, gtypes: []int{}, gdecls: []letDecl{}, rows: Map[string, nativert.Row]{}, owed: 0, self: -1, ops: Map[string, OpImpl]{}, handles: Map[string, handleDecl]{}, targets: Map[string, string]{}, lazy: false, called: Map[string, bool]{}, slots: []slot{}, unheld: Map[string, string]{}, depPaths: [][]string{}, opsOf: Map[string, []capOp]{}, wired: Map[string, []int]{}, lines: Map[string, syntax.Lines]{}, instArgs: Map[int, []int]{}, typeDecls: typesNewDeclTable()}
 	let u = mir.Int(&pb.tab, 4, false)
 	let mut same = true
 	for i in 0..10 {
@@ -491,6 +491,9 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 	match syntax.ViewOf(tr, ce.Fun) {
 	case syntax.Name:
 		let name = try text(pb, fb, ce.Fun)
+		if try callsLetOfPackage(pb, fb, ce.Fun, name) {
+			return try valueCall(pb, fb, n, ce)
+		}
 		if nargs == 1 && slices.Contains(basicNames, name) {
 			let to = try typeOf(pb, fb, n)
 			// The operand at its own type (int(b - '0') of a byte b is a
@@ -657,6 +660,56 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 	case _:
 		try valueCall(pb, fb, n, ce)
 	}
+}
+
+// callsLetOfPackage is whether the callee's name at (its text name)
+// resolved to a let of fb's package: the call then calls the function the
+// let's slot holds (valueCall).
+func callsLetOfPackage(pb mut Pb, fb mut Fb, at dense.ID[syntax.Node], name string) bool fails Refused {
+	let d = try typedOf(pb, fb)
+	match bind.ResolutionOf(d.K.U, d.K.Ps, try pnode(pb, fb, at)) {
+	case bind.Declared as dc:
+		(try localLet(pb, fb, dc.At, name)) != option.None
+	case _:
+		false
+	}
+}
+
+// callsLetSrcs is the program of APackageLetFunctionIsCalled, for
+// globalsOrderRun: a let of a function that multiplies by k's first
+// element b, held by form (0 a literal, 1 a named function, 2 a closure a
+// call made), called in Main and in the initializer of early, a let
+// declared before it and before k.
+func callsLetSrcs(form int, a int, b int) []string {
+	let held = match form {
+	case 0:
+		"let times = func(x int) int { x * k[0] }\n\n"
+	case 1:
+		"let times = mul\n\nfunc mul(x int) int { x * k[0] }\n\n"
+	case _:
+		"let times = made(k[0])\n\nfunc made(by int) func(int) int { func(x int) int { x * by } }\n\n"
+	}
+	let src = "let early = times(\(a + 1)) + 0\n\n" + held + "let k = []int{\(b), 1}\n\nfunc Main(argc int) int { times(argc*\(a))*1000 + early }\n"
+	[]string{"/std/prelude.ergo", "", "/std/builtin.ergo", "", "/m/ergo.mod", "module m\n", "/m/q/q.ergo", "let K = 1\n", "/m/p.ergo", src}
+}
+
+// APackageLetFunctionIsCalled: a call of a package let whose value is a
+// function calls the function the let holds (callsLetSrcs: every form of
+// the value, called from a body and from the initializer of a let declared
+// before it), on both ways fromcheck makes a runnable program.
+// 2026-12-24: the call was refused "call: unresolved twice", though the
+// let's value lowered.
+//
+// Kills 'fromcheck-package-let-function-unresolved' (a let's name is no
+// callee: the call is refused by name).
+law APackageLetFunctionIsCalled(n uint8) {
+	let a = int(n)/3%8 + 1
+	let b = int(n)/24 + 2
+	let files = callsLetSrcs(int(n)%3, a, b)
+	let want = "\(a*b*1000 + (a+1)*b)"
+	assert globalsOrderRun(files, false) == want
+	assert globalsOrderRun(files, true) == want
+	true
 }
 
 // namedConv is the call n when it converts to a named type (Id("w"),
