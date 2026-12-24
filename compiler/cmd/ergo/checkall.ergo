@@ -745,17 +745,19 @@ func checkallLockKey(store driver.PkgStore, uid uint32, locks front.LockedModule
 	}
 }
 
-// checkallLockState writes the module app.dev/m, which imports x.dev/a,
-// which imports x.dev/base, with an ergo.lock that pins both: a at v1.1.0,
-// whose folder is always in the store, when state's bit 1 is set, else at
-// v1.0.0, whose folder is there when bit 0 is; base's when bit 2 is. It
-// gives the findings ergo check has of it over store.
-func checkallLockState(state int, store CheckStore) []string {
+// checkallLockMemory is a tree with a std at /std and the module app.dev/m,
+// which imports x.dev/a, which imports x.dev/base, with an ergo.lock that
+// pins both: a at v1.1.0, whose folder is always in the store, when
+// state's bit 1 is set, else at v1.0.0, whose folder is there when bit 0
+// is; base's when bit 2 is. Its lint configuration turns on a rule that
+// reads the typed program.
+func checkallLockMemory(state int) fstest.Memory {
 	let version = if state&2 != 0 { "v1.1.0" } else { "v1.0.0" }
 	let a = "import x.dev/base\n\nfunc A() int { base.B() }\n"
 	let mods = "/store/pkgs/mods/x.dev/"
 	let mut files = Map[string, string]{
 		"/ws/ergo.mod":                  "module app.dev/m\n",
+		"/ws/ergo.lint.json":            `{"version":1,"rules":{"no-comments":"warning"}}`,
 		"/ws/ergo.lock":                 "x.dev/a \(version) h1:AQID mod h1:AQID git c\nx.dev/base v1.0.0 h1:AQID mod h1:AQID git c\n",
 		"/ws/m.ergo":                    "import x.dev/a\n\nfunc M() int { a.A() }\n",
 		mods + "a@v1.1.0-010203/a.ergo": a,
@@ -767,18 +769,27 @@ func checkallLockState(state int, store CheckStore) []string {
 		files[mods+"base@v1.0.0-010203/base.ergo"] = "func B() int { 1 }\n"
 	}
 	let mem = memoryOf(files)
-	if !stdResolutionStd(mem, "/std", true) {
-		return []string{"no std"}
-	}
+	let _ = stdResolutionStd(mem, "/std", true)
+	mem
+}
+
+// checkallLockEnv is the environment that finds checkallLockMemory's std
+// and store.
+let checkallLockEnv = []string{"ERGO_STD=/std", "ERGO_CACHE=/store"}
+
+// checkallLockState is what ergo check prints of checkallLockMemory(state)
+// when it runs the stages of stages over the results store keeps.
+func checkallLockState(state int, store CheckStore, stages Selection) []string {
+	let mem = checkallLockMemory(state)
 	let opts = ParseCheckOptions([]string{}) catch { case FlagError: return []string{"options"} }
-	let run = CheckRun{Store: store, Copies: copystore.None(), Tool: "process:law", Workers: 1, Write: false, Fresh: false, Select: Selection{Format: false, Lint: false, Types: true}}
+	let run = CheckRun{Store: store, Copies: copystore.None(), Tool: "process:law", Workers: 1, Write: false, Fresh: false, Select: stages}
 	let out = with context { fs.Files: mem, fs.Writes: mem, io.Stderr: io.NewRecorder() } {
-		CheckAll(opts, "/ws", []string{"ERGO_STD=/std", "ERGO_CACHE=/store"}, run) catch {
+		CheckAll(opts, "/ws", checkallLockEnv, run) catch {
 		case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed | lintConfigFail:
 			return []string{"failed"}
 		}
 	}
-	slices.Transform(out.Report.Diagnostics, func(f CheckFinding) string { f.Code + " " + f.Message })
+	slices.Transform(out.Remaining, func(r Remaining) string { r.Text })
 }
 
 // CheckForgetsALockedFolderThatGoes: whatever the lock pinned and the
@@ -788,15 +799,16 @@ func checkallLockState(state int, store CheckStore) []string {
 // the first that is not.
 law CheckForgetsALockedFolderThatGoes(before uint8, after uint8) {
 	let store = MemoryCheckStore()
+	let types = Selection{Format: false, Lint: false, Types: true}
 	for state in []int{int(before % 8), int(after % 8)} {
 		let want = if state&3 == 0 {
-			[]string{"S104 unknown package \"x.dev/a\": x.dev/a@v1.0.0 is not in the store: run ergo get x.dev/a@v1.0.0"}
+			[]string{"m.ergo:1:8: error S104: unknown package \"x.dev/a\": x.dev/a@v1.0.0 is not in the store: run ergo get x.dev/a@v1.0.0"}
 		} else if state&4 == 0 {
-			[]string{"S104 unknown package \"x.dev/a\": it imports \"x.dev/base\": x.dev/base@v1.0.0 is not in the store: run ergo get x.dev/base@v1.0.0"}
+			[]string{"m.ergo:1:8: error S104: unknown package \"x.dev/a\": it imports \"x.dev/base\": x.dev/base@v1.0.0 is not in the store: run ergo get x.dev/base@v1.0.0"}
 		} else {
 			[]string{}
 		}
-		if checkallLockState(state, store) != want {
+		if checkallLockState(state, store, types) != want {
 			return false
 		}
 	}
@@ -912,8 +924,9 @@ func readOr(path string) string needs fs.Files {
 // default rules and the configuration read: the configuration and the
 // glossaries it names, each workspace rule's ratchet, std's key and, per
 // package, its path, folder, module, files, kill sets and generator marker
-// (with the folder's files when it has one).
-func lintKey(run CheckRun, store driver.PkgStore, at Map[string, int], srcs []src, workDir string, paths []string, glossaries Map[string, string], std string, counts mut CheckCounts) string needs fs.Files {
+// (with the folder's files when it has one) and what its module's
+// ergo.lock pins (checkallLockKey).
+func lintKey(run CheckRun, store driver.PkgStore, at Map[string, int], srcs []src, workDir string, paths []string, glossaries Map[string, string], std string, locks front.LockedModules, counts mut CheckCounts) string needs fs.Files {
 	let mut parts = []string{LintSchema, run.Tool, workDir, strings.Join(paths, "\x00"), std}
 	let cfgDir = match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
 	case option.Some{d}:
@@ -946,6 +959,7 @@ func lintKey(run CheckRun, store driver.PkgStore, at Map[string, int], srcs []sr
 			parts = parts.Append(srcs[maps.GetOr(at, fp, 0)].Digest)
 		}
 		parts = parts.Append(killSetsOf(dir))
+		parts = parts.Append(checkallLockKey(store, uid, locks))
 		let marker = readOr(filepath.Join([]string{dir, gen.MarkerFileName}))
 		parts = parts.Append(marker)
 		(*counts).Read = (*counts).Read + 2
@@ -961,6 +975,23 @@ func lintKey(run CheckRun, store driver.PkgStore, at Map[string, int], srcs []sr
 		}
 	}
 	cachekey.Framed(parts)
+}
+
+// LintForgetsALockedFolderThatGoes: whatever the lock pinned and the
+// store held when a lint result was kept, the next lint over the same
+// results prints what a lint with none kept prints: an S104 exactly when
+// the pinned module or the one below it is not in the store.
+law LintForgetsALockedFolderThatGoes(before uint8, after uint8) {
+	let store = MemoryCheckStore()
+	let stages = Selection{Format: false, Lint: true, Types: false}
+	for state in []int{int(before % 8), int(after % 8)} {
+		let fresh = checkallLockState(state, MemoryCheckStore(), stages)
+		let refused = slices.Any(fresh, func(l string) bool { strings.Contains(l, ": error S104: ") })
+		if refused != (state&3 == 0 || state&4 == 0) || checkallLockState(state, store, stages) != fresh {
+			return false
+		}
+	}
+	true
 }
 
 // lintStoredOf is the lint run stored under key, if any.
@@ -1208,6 +1239,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 	}
 	let wantWorkspace = run.Select.Lint && lint.WorkspaceRulesOn(conf)
 	let lintStore = if wantWorkspace { try driver.DiscoverAcross(workDir, opts.Paths) } else { store }
+	let lintLocks = if run.Select.Lint { try LockedModulesOf(lintStore, environ) } else { locks }
 	let copiesOnly = wantWorkspace && lint.ReadsOnlyCopies(conf)
 	let mut keep = Map[string, bool]{}
 	for u in 0..int(store.PkgCount) {
@@ -1234,7 +1266,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 		at[p] = i
 	}
 	let std = if run.Select.Types || run.Select.Lint { stdKey(stdDir, &counts) } else { "" }
-	let key = if run.Select.Lint { lintKey(run, lintStore, at, srcs, workDir, opts.Paths, glossaries, std, &counts) } else { "" }
+	let key = if run.Select.Lint { lintKey(run, lintStore, at, srcs, workDir, opts.Paths, glossaries, std, lintLocks, &counts) } else { "" }
 	let stored = if run.Select.Lint { lintStoredOf(run, key) } else { option.None }
 	let lintReads = run.Select.Lint && match stored {
 	case option.Some:
@@ -1254,7 +1286,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 		// A rewrite moves the lint key: look again under the key of what
 		// the files hold now; a lint computed is kept under that key, and
 		// under the key of a ratchet it shrank.
-		let now = if rewritten.Len() > 0 { lintKey(run, lintStore, at, srcs, workDir, opts.Paths, glossaries, std, &counts) } else { key }
+		let now = if rewritten.Len() > 0 { lintKey(run, lintStore, at, srcs, workDir, opts.Paths, glossaries, std, lintLocks, &counts) } else { key }
 		let again = if now != key { lintStoredOf(run, now) } else { stored }
 		let lr = match again {
 		case option.Some{r}:
@@ -1324,7 +1356,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 				}
 				if changed.Len() == 0 {
 					storeKeep(run.Store, cur, encodeLint(r))
-					let after = lintKey(run, lintStore, at, srcs, workDir, opts.Paths, glossaries, std, &counts)
+					let after = lintKey(run, lintStore, at, srcs, workDir, opts.Paths, glossaries, std, lintLocks, &counts)
 					if after != cur && ratchetOk {
 						storeKeep(run.Store, after, encodeLint(r))
 					}
@@ -1338,7 +1370,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 						}
 					}
 					done = kept
-					cur = lintKey(run, lintStore, at, srcs, workDir, opts.Paths, glossaries, std, &counts)
+					cur = lintKey(run, lintStore, at, srcs, workDir, opts.Paths, glossaries, std, lintLocks, &counts)
 				}
 			}
 			result
