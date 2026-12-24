@@ -935,6 +935,13 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 				if c.Trailing != dense.NoID[syntax.Node]() || indexed {
 					expr(s, k, t, fun, Free)
 				}
+			case bind.Declared as d:
+				// A function value called with a block: the call is not
+				// typed, but its callee's type is recorded, for the
+				// footprint reads the value's row there.
+				if c.Trailing != dense.NoID[syntax.Node]() && !indexed && isSome(dense.Unpack(dense.Of(t.defs, d.At))) {
+					expr(s, k, t, fun, Free)
+				}
 			case _:
 			}
 		}
@@ -1141,6 +1148,16 @@ law TrailingBlockCallsAreTyped(n int) {
 	let plain = "func apply(f func() int) int { try f() }\n\nfunc use() int {\n\tapply() { \(3 + n%5) }\n}\n"
 	let retry = "type ErrB { Code int }\n\nfunc retry[E](n int, f func() int fails E) int fails E | ErrB { try f() + n }\n\nfunc use() int fails ErrB {\n\tretry(\(n % 5)) { 1 }\n}\n"
 	probeEntry(plain, "apply() {", true) == "int" && typerDiags(plain) == "" && probeEntry(retry, "retry(", true) == "int" && typerDiags(retry) == "" && probeBlocks(retry) == 1
+}
+
+// AFunctionValueCalledWithABlockHasItsType: the callee of a call with a
+// trailing block that is a function value, a parameter or a local let, has
+// its function type recorded, as it has with the block written as a
+// literal. Seed n picks which.
+law AFunctionValueCalledWithABlockHasItsType(n int) {
+	let apply = "func apply(n int, f func() int) int {\n\tf() + n\n}\n\n"
+	let src = if n%2 == 0 { "func use(g func(int, func() int) int) int {\n\tg(1) { 2 }\n}\n" } else { apply + "func use() int {\n\tlet g = apply\n\tg(1) { 2 }\n}\n" }
+	probeEntry(src, "g(1)", false) == "func(int, func() int) int" && typerDiags(src) == ""
 }
 
 // GenericBlockBindsItsFailsRow: a generic callee's trailing block
