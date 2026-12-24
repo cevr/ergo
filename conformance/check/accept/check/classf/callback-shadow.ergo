@@ -5,6 +5,6 @@ func Each(_ Runner, f func() fails Bang) fails Bang { return f() }
 func a(r Runner) {
  let _ as Runner = 0
  _ = Runner
- try r.Each(func() { try a(r) })
- try mark()
+ try r.Each(func() { try a(r) }) // want S101 S108
+ try mark() // want S101
 }
