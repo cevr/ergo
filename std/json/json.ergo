@@ -715,6 +715,28 @@ type counted {
 		b = perRun(1, func() { let _ = jsonDecodeNumAll(high) })
 		b-a <= 500
 	},
+
+	// StreamElementsAllocatesNoBoxPerEvent: reading elements one at a time
+	// through Elements boxes its Stream as a stdcodec.Reader once per
+	// stream rather than once per event (fewer than one allocation per
+	// event, measured as a slope over n and n+1000 no-string jsonNumEvent
+	// records over 4 KiB chunks so Cause 6 is isolated from owned string
+	// values). Measured residue at head is 37 allocations per 1,000 events
+	// natively (Go: 7), all from 4 KiB chunking: 10 io.Read closures, 10
+	// source chunk slices, 10 readChunk window concats, and 7 readChunk
+	// tail slices, with 0 per-event OIfaceMake boxes (1 box per stream in
+	// NewElements).
+	law StreamElementsAllocatesNoBoxPerEvent(k int) {
+		let _ = perRun(1, func() {})
+		let n = 400 + nat(k)%200
+		let low = jsonNumLog(n)
+		let high = jsonNumLog(n + 1000)
+		let mut a = 0
+		let mut b = 0
+		a = perRun(1, func() { let _ = countAll(NewElements[jsonNumEvent](NewStream(io.Chunked(low, 4096), 0, 0))) })
+		b = perRun(1, func() { let _ = countAll(NewElements[jsonNumEvent](NewStream(io.Chunked(high, 4096), 0, 0))) })
+		b-a <= 500
+	},
 }
 
 type jsonWrapUp { Outer up }
