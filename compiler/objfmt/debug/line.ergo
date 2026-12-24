@@ -84,17 +84,136 @@ func secOff32(w mut objfmt.Buf, rs mut relocs, resolved bool, target uint32) {
 	objfmt.U32(w, uint32(0))
 }
 
-// rowsOf is the line rows of fn: o's rows inside it, with a row at its
-// first byte (the first row's position, not a statement) when the first
-// row starts later, so every byte of fn has a position.
-func rowsOf(o objfmt.Object, fn fnRange) []int {
-	let mut out = []int{}
-	for i in 0..o.LinePc.Len() {
-		if o.LinePc[i] >= fn.start && o.LinePc[i] < fn.end {
-			out = out.Append(i)
+// lineFuncRows holds the sorted row order for an object's LinePc array and
+// each function's half-open span [start[k], end[k]) into that order (or
+// directly into o.LinePc when sorted is true). reads counts the LinePc
+// lookups performed while splitting rows across functions.
+type lineFuncRows {
+	sorted bool,
+	order  []int,
+	start  []int,
+	end    []int,
+	reads  int,
+}
+
+// lineIsSorted reports whether pcs is non-decreasing.
+func lineIsSorted(pcs []uint32) bool {
+	if pcs.Len() <= 1 {
+		return true
+	}
+	for i in 1..pcs.Len() {
+		if pcs[i] < pcs[i-1] {
+			return false
 		}
 	}
-	out
+	true
+}
+
+// lineSortIndices returns 0..pcs.Len() stably ordered by pcs[i] ascending.
+func lineSortIndices(pcs []uint32) []int {
+	let n = pcs.Len()
+	let mut a = []int{}
+	let mut b = []int{}
+	for i in 0..n {
+		a = a.Append(i)
+		b = b.Append(i)
+	}
+	let mut width = 1
+	for width < n {
+		let mut left = 0
+		for left < n {
+			let mut mid = left + width
+			if mid > n {
+				mid = n
+			}
+			let mut right = left + 2*width
+			if right > n {
+				right = n
+			}
+			let mut i = left
+			let mut j = mid
+			let mut k = left
+			for i < mid && j < right {
+				if pcs[a[i]] <= pcs[a[j]] {
+					b[k] = a[i]
+					i = i + 1
+				} else {
+					b[k] = a[j]
+					j = j + 1
+				}
+				k = k + 1
+			}
+			for i < mid {
+				b[k] = a[i]
+				i = i + 1
+				k = k + 1
+			}
+			for j < right {
+				b[k] = a[j]
+				j = j + 1
+				k = k + 1
+			}
+			left = right
+		}
+		for p in 0..n {
+			a[p] = b[p]
+		}
+		width = width * 2
+	}
+	a
+}
+
+// lineSplitRows assigns pcs to the start-sorted function ranges fns in one
+// walk of the sorted row sequence. Disjoint functions advance a single row
+// cursor so every entry of pcs is read at most once; an overlapping range
+// rewinds the cursor to keep the result identical to a per-function scan.
+func lineSplitRows(pcs []uint32, fns []fnRange) lineFuncRows {
+	let n = pcs.Len()
+	let nf = fns.Len()
+	if nf == 0 {
+		return lineFuncRows{sorted: true, order: []int{}, start: []int{}, end: []int{}, reads: 0}
+	}
+	let sorted = lineIsSorted(pcs)
+	let order = if sorted { []int{} } else { lineSortIndices(pcs) }
+	let mut start = []int{}
+	let mut end = []int{}
+	let mut reads = 0
+	let mut ri = 0
+	let mut curPc = uint32(0)
+	if n > 0 {
+		curPc = if sorted { pcs[0] } else { pcs[order[0]] }
+		reads = reads + 1
+	}
+	let mut prevEnd = uint32(0)
+	for fi in 0..nf {
+		let fn = fns[fi]
+		if fn.start < prevEnd {
+			ri = 0
+			if n > 0 {
+				curPc = if sorted { pcs[0] } else { pcs[order[0]] }
+				reads = reads + 1
+			}
+		}
+		for ri < n && curPc < fn.start {
+			ri = ri + 1
+			if ri < n {
+				curPc = if sorted { pcs[ri] } else { pcs[order[ri]] }
+				reads = reads + 1
+			}
+		}
+		let lo = ri
+		for ri < n && curPc < fn.end {
+			ri = ri + 1
+			if ri < n {
+				curPc = if sorted { pcs[ri] } else { pcs[order[ri]] }
+				reads = reads + 1
+			}
+		}
+		start = start.Append(lo)
+		end = end.Append(ri)
+		prevEnd = fn.end
+	}
+	lineFuncRows{sorted: sorted, order: order, start: start, end: end, reads: reads}
 }
 
 func fileNames(o objfmt.Object) []string {
@@ -195,21 +314,26 @@ func lineTable(o objfmt.Object, resolved bool, textAddr uint64) ([]byte, relocs)
 		return ([]byte{}, rs)
 	}
 	let _ = lineHeader(&w, files)
-	for fn in objFuncs(o) {
-		let rows = rowsOf(o, fn)
-		if rows.Len() == 0 {
+	let fns = objFuncs(o)
+	let split = lineSplitRows(o.LinePc, fns)
+	for fi in 0..fns.Len() {
+		let lo = split.start[fi]
+		let hi = split.end[fi]
+		if lo == hi {
 			continue
 		}
+		let fn = fns[fi]
 		objfmt.U8(&w, uint32(0))
 		putULEB(&w, uint64(9))
 		objfmt.U8(&w, uint32(2))
 		addr64(&w, &rs, resolved, textAddr, objfmt.SecText, uint64(fn.start))
 		let mut st = lineState{pc: fn.start, file: uint32(1), line: uint32(1), col: uint32(0), stmt: true}
-		let first = rows[0]
+		let first = if split.sorted { lo } else { split.order[lo] }
 		if o.LinePc[first] > fn.start {
 			lineRow(&w, &st, fn.start, o.LineFile[first], o.LineLine[first], o.LineCol[first], false)
 		}
-		for i in rows {
+		for k in lo..hi {
+			let i = if split.sorted { k } else { split.order[k] }
 			lineRow(&w, &st, o.LinePc[i], o.LineFile[i], o.LineLine[i], o.LineCol[i], o.LineStmt[i])
 		}
 		if fn.end > st.pc {
@@ -257,10 +381,13 @@ func infoTable(o objfmt.Object, obs Obs, resolved bool, textAddr uint64, abbrevK
 	secOff32(&w, &rs, resolved, lineK)
 	addr64(&w, &rs, resolved, textAddr, objfmt.SecText, uint64(0))
 	objfmt.U64(&w, uint64(o.Text.Len()))
-	for fn in objFuncs(o) {
-		if rowsOf(o, fn).Len() == 0 {
+	let fns = objFuncs(o)
+	let split = lineSplitRows(o.LinePc, fns)
+	for fi in 0..fns.Len() {
+		if split.start[fi] == split.end[fi] {
 			continue
 		}
+		let fn = fns[fi]
 		let sym = objfmt.SymName(o, fn.sym)
 		let mut name = sym
 		let (d, ok) = DefOf(obs, sym)
@@ -500,4 +627,256 @@ law LineTableNamesEveryPc(seed uint32, arm64 bool) {
 		}
 	}
 	true
+}
+
+type lineDrawnRow {
+	pc   uint32,
+	file string,
+	line uint32,
+	col  uint32,
+	stmt bool,
+}
+
+func lineNaiveRowsOf(o objfmt.Object, fn fnRange) []int {
+	let mut out = []int{}
+	for i in 0..o.LinePc.Len() {
+		if o.LinePc[i] >= fn.start && o.LinePc[i] < fn.end {
+			out = out.Append(i)
+		}
+	}
+	out
+}
+
+func lineNaiveLineTable(o objfmt.Object, resolved bool, textAddr uint64) ([]byte, relocs) {
+	let mut w = objfmt.NewBufCap(64 + 8*o.LinePc.Len())
+	let mut rs = newRelocs()
+	let files = fileNames(o)
+	if files.Len() == 0 {
+		return ([]byte{}, rs)
+	}
+	let _ = lineHeader(&w, files)
+	for fn in objFuncs(o) {
+		let rows = lineNaiveRowsOf(o, fn)
+		if rows.Len() == 0 {
+			continue
+		}
+		objfmt.U8(&w, uint32(0))
+		putULEB(&w, uint64(9))
+		objfmt.U8(&w, uint32(2))
+		addr64(&w, &rs, resolved, textAddr, objfmt.SecText, uint64(fn.start))
+		let mut st = lineState{pc: fn.start, file: uint32(1), line: uint32(1), col: uint32(0), stmt: true}
+		let first = rows[0]
+		if o.LinePc[first] > fn.start {
+			lineRow(&w, &st, fn.start, o.LineFile[first], o.LineLine[first], o.LineCol[first], false)
+		}
+		for i in rows {
+			lineRow(&w, &st, o.LinePc[i], o.LineFile[i], o.LineLine[i], o.LineCol[i], o.LineStmt[i])
+		}
+		if fn.end > st.pc {
+			objfmt.U8(&w, uint32(2))
+			putULEB(&w, uint64(fn.end-st.pc))
+		}
+		objfmt.U8(&w, uint32(0))
+		putULEB(&w, uint64(1))
+		objfmt.U8(&w, uint32(1))
+	}
+	objfmt.Put32(&w, 0, uint32(objfmt.Size(w)-4))
+	(objfmt.Bytes(w), rs)
+}
+
+func lineNaiveInfoTable(o objfmt.Object, obs Obs, resolved bool, textAddr uint64, abbrevK uint32, lineK uint32) ([]byte, relocs) {
+	let mut w = objfmt.NewBuf()
+	let mut rs = newRelocs()
+	let files = fileNames(o)
+	if files.Len() == 0 {
+		return ([]byte{}, rs)
+	}
+	objfmt.U32(&w, uint32(0))
+	objfmt.U16(&w, uint32(5))
+	objfmt.U8(&w, uint32(1))
+	objfmt.U8(&w, uint32(8))
+	secOff32(&w, &rs, resolved, abbrevK)
+	putULEB(&w, uint64(1))
+	objfmt.CString(&w, "ergo")
+	objfmt.CString(&w, files[0])
+	secOff32(&w, &rs, resolved, lineK)
+	addr64(&w, &rs, resolved, textAddr, objfmt.SecText, uint64(0))
+	objfmt.U64(&w, uint64(o.Text.Len()))
+	for fn in objFuncs(o) {
+		if lineNaiveRowsOf(o, fn).Len() == 0 {
+			continue
+		}
+		let sym = objfmt.SymName(o, fn.sym)
+		let mut name = sym
+		let (d, ok) = DefOf(obs, sym)
+		if ok {
+			name = obs.DefId[int(d)]
+		}
+		putULEB(&w, uint64(2))
+		objfmt.CString(&w, name)
+		addr64(&w, &rs, resolved, textAddr, objfmt.SecText, uint64(fn.start))
+		objfmt.U64(&w, uint64(fn.end-fn.start))
+	}
+	objfmt.U8(&w, uint32(0))
+	objfmt.Put32(&w, 0, uint32(objfmt.Size(w)-4))
+	(objfmt.Bytes(w), rs)
+}
+
+func lineDrawTable(seed uint32, unsorted bool) (objfmt.Object, Obs, bool, uint64) {
+	let mut r = newGen(seed)
+	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let mut obs = NewObs()
+	let files = []string{"p/a.ergo", "p/b.ergo", "p/c.ergo"}
+	let nf = 4 + r.intn(12)
+	let mut starts = []uint32{}
+	let mut sizes = []uint32{}
+	let mut syms = []string{}
+	let mut pc = uint32(r.intn(8))
+	for k in 0..nf {
+		let sz = uint32(8 + r.intn(48))
+		starts = starts.Append(pc)
+		sizes = sizes.Append(sz)
+		syms = syms.Append("f\(k)")
+		pc = pc + sz + uint32(r.intn(16))
+	}
+	let totalText = int(pc) + 16
+	let mut text = ([]byte{}).Grow(totalText)
+	for _ in 0..totalText {
+		text = text.Append(byte(0x90))
+	}
+	o.Text = text
+	let mut symOrder = []int{}
+	for k in 0..nf {
+		symOrder = symOrder.Append(k)
+	}
+	if unsorted {
+		for k in 0..nf {
+			let j = k + r.intn(nf-k)
+			let tmp = symOrder[k]
+			symOrder[k] = symOrder[j]
+			symOrder[j] = tmp
+		}
+	}
+	let _ = o.AddSym(objfmt.SymSpec{Name: "zero_fn", Bind: objfmt.BindLocal, Kind: objfmt.SymFunc, Sec: objfmt.SecText, Value: uint64(0), Size: uint64(0)})
+	let _ = o.AddSym(objfmt.SymSpec{Name: "data_obj", Bind: objfmt.BindLocal, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(0), Size: uint64(8)})
+	for idx in symOrder {
+		let _ = o.AddGlobalFunc(syms[idx], uint64(starts[idx]), uint64(sizes[idx]))
+		if r.intn(2) == 0 {
+			let _ = obs.AddDef(Def{Sym: syms[idx], Id: "pkg.F\(idx)", Hash: "h\(idx)", Rev: "r1", File: files[idx%files.Len()], Line: uint32(1 + idx), Col: uint32(1), EndLine: uint32(10 + idx), EndCol: uint32(80)})
+		}
+	}
+	let mut groups = [][]lineDrawnRow{}
+	if starts[0] > uint32(0) {
+		groups = groups.Append([]lineDrawnRow{lineDrawnRow{pc: starts[0] - uint32(1), file: files[0], line: uint32(1), col: uint32(1), stmt: true}})
+	}
+	for k in 0..nf {
+		let mut g = []lineDrawnRow{}
+		let nr = if k < 2 { 1 + r.intn(4) } else if r.intn(4) == 0 { 0 } else { 1 + r.intn(4) }
+		let mut off = uint32(0)
+		for j in 0..nr {
+			if j == 0 {
+				off = uint32(r.intn(4))
+			} else if r.intn(3) != 0 {
+				off = off + uint32(1+r.intn(4))
+			}
+			if off >= sizes[k] {
+				off = sizes[k] - uint32(1)
+			}
+			g = g.Append(lineDrawnRow{
+				pc:   starts[k] + off,
+				file: files[r.intn(files.Len())],
+				line: uint32(1 + r.intn(200)),
+				col:  uint32(1 + r.intn(80)),
+				stmt: r.intn(2) == 0,
+			})
+		}
+		if g.Len() > 0 {
+			groups = groups.Append(g)
+		}
+		if k+1 < nf && starts[k]+sizes[k] < starts[k+1] && r.intn(2) == 0 {
+			groups = groups.Append([]lineDrawnRow{lineDrawnRow{pc: starts[k] + sizes[k], file: files[0], line: uint32(99), col: uint32(1), stmt: false}})
+		}
+	}
+	groups = groups.Append([]lineDrawnRow{lineDrawnRow{pc: pc, file: files[0], line: uint32(200), col: uint32(1), stmt: true}})
+	if !unsorted {
+		for g in groups {
+			for row in g {
+				o.AddLine(row.pc, row.file, row.line, row.col, row.stmt)
+			}
+		}
+	} else {
+		let ng = groups.Len()
+		let mut pos = []int{}
+		let mut rem = 0
+		for g in groups {
+			pos = pos.Append(0)
+			rem = rem + g.Len()
+		}
+		let mut pick = ng - 1
+		for rem > 0 {
+			let mut tried = 0
+			for pos[pick] >= groups[pick].Len() && tried < ng {
+				pick = (pick + 1) % ng
+				tried = tried + 1
+			}
+			let row = groups[pick][pos[pick]]
+			o.AddLine(row.pc, row.file, row.line, row.col, row.stmt)
+			pos[pick] = pos[pick] + 1
+			rem = rem - 1
+			pick = r.intn(ng)
+		}
+	}
+	let resolved = (seed & uint32(1)) == uint32(1)
+	let textAddr = uint64(0x400000) + uint64(r.intn(256))*uint64(16)
+	(o, obs, resolved, textAddr)
+}
+
+// LineRowsAreReadOnce: on any drawn object (whether LinePc arrives sorted or
+// interleaved across functions), splitting line rows across disjoint functions
+// reads each entry of LinePc at most once and produces byte-for-byte identical
+// .debug_line and .debug_info sections and relocations to scanning all rows
+// per function, including when two function symbols share a span.
+law LineRowsAreReadOnce(seed uint32, unsorted bool) {
+	let (o, obs, resolved, textAddr) = lineDrawTable(seed, unsorted)
+	let fns = objFuncs(o)
+	let split = lineSplitRows(o.LinePc, fns)
+	if split.reads > o.LinePc.Len() {
+		return false
+	}
+	for fi in 0..fns.Len() {
+		let want = lineNaiveRowsOf(o, fns[fi])
+		let lo = split.start[fi]
+		let hi = split.end[fi]
+		if hi-lo != want.Len() {
+			return false
+		}
+		for j in 0..want.Len() {
+			let idx = if split.sorted { lo + j } else { split.order[lo+j] }
+			if idx != want[j] {
+				return false
+			}
+		}
+	}
+	let (gotLine, gotLineRs) = lineTable(o, resolved, textAddr)
+	let (wantLine, wantLineRs) = lineNaiveLineTable(o, resolved, textAddr)
+	if gotLine != wantLine || gotLineRs != wantLineRs {
+		return false
+	}
+	let abbrevK = objfmt.ExtraBase
+	let lineK = objfmt.ExtraBase + uint32(2)
+	let (gotInfo, gotInfoRs) = infoTable(o, obs, resolved, textAddr, abbrevK, lineK)
+	let (wantInfo, wantInfoRs) = lineNaiveInfoTable(o, obs, resolved, textAddr, abbrevK, lineK)
+	if gotInfo != wantInfo || gotInfoRs != wantInfoRs {
+		return false
+	}
+	let mut oAlias = o
+	let _ = oAlias.AddGlobalFunc("alias_f0", uint64(fns[0].start), uint64(fns[0].end-fns[0].start))
+	let (gotALine, gotALineRs) = lineTable(oAlias, resolved, textAddr)
+	let (wantALine, wantALineRs) = lineNaiveLineTable(oAlias, resolved, textAddr)
+	if gotALine != wantALine || gotALineRs != wantALineRs {
+		return false
+	}
+	let (gotAInfo, gotAInfoRs) = infoTable(oAlias, obs, resolved, textAddr, abbrevK, lineK)
+	let (wantAInfo, wantAInfoRs) = lineNaiveInfoTable(oAlias, obs, resolved, textAddr, abbrevK, lineK)
+	gotAInfo == wantAInfo && gotAInfoRs == wantAInfoRs
 }

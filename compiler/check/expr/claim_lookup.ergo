@@ -345,22 +345,14 @@ func isKnownRecord(s store.Store, k Pkg, base dense.ID[store.TKey]) bool {
 	false
 }
 
+// ownerHasSameNamed is whether the import that declares base's type
+// declares a function called name, which unknownMethodDiag leaves
+// unreported: methodOf misses one whose signature does not port. A
+// function of the package itself needs no such care: methodOf finds each
+// one a dot call reaches, and one on a single instance of a generic type is
+// not reached (types.md, Methods 1).
 func ownerHasSameNamed(s store.Store, k Pkg, base dense.ID[store.TKey], name string) bool {
 	let owner = ownerOf(s, k, base)
-	if owner == -1 {
-		let mut i = fnNamed(s, k, name)
-		for i >= 0 {
-			let ops = store.OperandsOf(s, k.Fns[i].Sig)
-			if ops.Len() > 3 {
-				let p = infer.ReceiverBase(s, ops[0])
-				if sameNamedHead(s, p, base) {
-					return true
-				}
-			}
-			i = k.sameName[i]
-		}
-		return false
-	}
 	if owner >= 0 {
 		let d = k.Deps[owner]
 		return fnNamed(d.S, d.K, name) >= 0
@@ -368,16 +360,19 @@ func ownerHasSameNamed(s store.Store, k Pkg, base dense.ID[store.TKey], name str
 	false
 }
 
-func sameNamedHead(s store.Store, p dense.ID[store.TKey], base dense.ID[store.TKey]) bool {
-	let pk = store.KindOfType(s, p)
-	let bk = store.KindOfType(s, base)
-	if pk == store.KNamed && bk == store.KNamed {
-		return p == base
-	}
-	if pk == store.KInstance && bk == store.KInstance {
-		return store.OriginOfType(s, p) == store.OriginOfType(s, base)
-	}
-	false
+// FunctionOnOneInstanceIsNoMethod: a dot call reaches a function on a
+// generic type only when its first parameter takes the function's own type
+// parameters (types.md, Methods 1). A function on Box[int] is S104 at its
+// name on every instance, called or not; the same function on Box[T] is
+// reached from each.
+law FunctionOnOneInstanceIsNoMethod(a int) {
+	let i = ((a % 8) + 8) % 8
+	let call = if i&1 == 0 { "" } else { "()" }
+	let (inst, value) = if i&2 == 0 { ("Box[int]", "1") } else { ("Box[string]", "\"v\"") }
+	let one = i&4 == 0
+	let get = if one { "func Get(b Box[int]) int { b.V }" } else { "func Get[T](b Box[T]) T { b.V }" }
+	let src = "type Box[T] { V T }\n\n\(get)\n\nfunc f() {\n\tlet x = \(inst){V: \(value)}\n\tlet _ = x.Get\(call)\n}\n"
+	typerDiags(src) == if one { "\(strings.Index(src, "x.Get") + 2) S104 \(inst) has no field or method Get" } else { "" }
 }
 
 // definedPreludeDiag is the message for name on a defined type whose
