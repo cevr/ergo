@@ -12,16 +12,17 @@ import strings
 // (a function type written without own) that keeps it past the call: a
 // record literal's field or element, a returned value, or the value that
 // ends the function's body, or an argument of a parameter its callee
-// marks own (calls, the typer's calls, give each callee's signature in s;
-// capturesOwnOperands reads the marks). A local a let binds to such a
+// marks own (t, the typer's result, gives each callee's signature in s, a
+// function's or a function value's; capturesValueOperands reads the
+// marks). A local a let binds to such a
 // value, with no type written, is one too, as the Go checker types it
 // (the Go checker's escape rule, internal/stage0/check/escaping.go,
 // allowed; types.md, Function values 2). This part reads the uses in the
 // function's own frame and the arguments in any frame; a use inside a
 // function literal that only captures it is the capture rule, which it
 // does not decide.
-func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, calls []expr.CallTo) []Diag {
-	let own = capturesOwnOperands(s, calls)
+func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, t expr.Typer) []Diag {
+	let own = capturesValueOperands(files, ps, s, t)
 	let mut out = []Diag{}
 	for f, file in files {
 		let p = file.Parsed
@@ -89,7 +90,7 @@ func escDiagsOf(src string) []Diag {
 	let mut s = bound
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let t = expr.Check(&s, k)
-	EscapingParams(files, u, ps, s, t.Calls)
+	EscapingParams(files, u, ps, s, t)
 }
 
 func escHas(ds []Diag, sub string) bool {
@@ -357,6 +358,34 @@ law NonEscapingInATypedLetRefused(n int) {
 	let ds = escDiagsOf(src)
 	if ty != "" && !own && !discard {
 		ds.Len() == 1 && ds[0].Offset == strings.Index(src, value)+(if paren { 3 } else { 2 }) && ds[0].Length == 1 && ds[0].Code == CodeType && strings.HasPrefix(ds[0].Message, "f is a non-escaping function value: it may be called")
+	} else {
+		ds.Len() == 0
+	}
+}
+
+// NonEscapingToAFunctionValueRefused: over seed n's callees (keep by its
+// name, a local a let binds to it, a parameter, a parameter marked own, a
+// parameter in parentheses, a record's field), the parameter the first or
+// the second, own or not, and the enclosing function's own or not, the
+// pass refuses f at the argument exactly where the Go checker does: a call
+// through a function value reads the own marks of its type's parameters as
+// a call of the function by its name does (escaping.go, ParamNonEscaping).
+law NonEscapingToAFunctionValueRefused(n int) {
+	let form = (n%6 + 6) % 6
+	let calleeOwn = (n/6)%2 != 0
+	let outerOwn = (n/12)%2 != 0
+	let second = (n/24)%2 != 0
+	let mark = if calleeOwn { "own func()" } else { "func()" }
+	let ty = "func(" + (if second { "int, " } else { "" }) + mark + ")"
+	let keep = "func keep(" + (if second { "i int, " } else { "" }) + "g " + mark + ") {}\n\n"
+	let param = if form == 2 || form == 4 { "k " + ty + ", " } else if form == 3 { "k own " + ty + ", " } else if form == 5 { "b Box, " } else { "" }
+	let callee = if form == 0 { "keep" } else if form == 4 { "(k)" } else if form == 5 { "b.k" } else { "k" }
+	let bound = if form == 1 { "let k = keep\n\t" } else { "" }
+	let pre = callee + "(" + (if second { "1, " } else { "" })
+	let src = "type Box { k " + ty + " }\n\n" + keep + "func use(" + param + "f " + (if outerOwn { "own " } else { "" }) + "func()) {\n\t" + bound + pre + "f)\n}\n"
+	let ds = escDiagsOf(src)
+	if calleeOwn && !outerOwn {
+		ds.Len() == 1 && ds[0].Offset == strings.Index(src, pre+"f)")+pre.Len() && ds[0].Length == 1 && ds[0].Code == CodeType && strings.HasPrefix(ds[0].Message, "f is a non-escaping function value: it may be called")
 	} else {
 		ds.Len() == 0
 	}
