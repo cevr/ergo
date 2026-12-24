@@ -3,6 +3,6 @@ func mark() fails Bang { return Bang }
 type Runner { Run func(func() fails Bang) fails Bang }
 func a(input Runner) {
  let r = Runner{Run: input.Run}
- try r.Run(func(){ try a(input) })
- try mark()
+ try r.Run(func(){ try a(input) }) // want S101 S108
+ try mark() // want S101
 }

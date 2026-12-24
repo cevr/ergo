@@ -4,5 +4,5 @@ type Bang {}
 func mark() fails Bang { return Bang }
 func newHold[T](x T) Hold[T] { newHold(x) }
 let old = newHold(f).F
-func f() { return Bang }
+func f() { return Bang } // want S101
 func F() { _ = Hold[func()]{func() fails Fault[func()] {}} }
