@@ -1960,13 +1960,237 @@ func controlLends(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], root dense.ID[s
 		if try controlTaskTarget(pb, fb, n) != taskV1+"TasksGo" {
 			return false
 		}
+		try controlLeaverRefused(pb, fb, n, root, keeper, ks)
 		return try controlParamOutlives(pb, fb, root, keeper, ks)
 	}
 	if ks == rs {
 		let p = try parsedOf(pb, fb)
-		return syntax.NodePos(p, keeper) > syntax.NodePos(p, root)
+		if syntax.NodePos(p, keeper) <= syntax.NodePos(p, root) {
+			return false
+		}
+	} else if !(try controlWithin(pb, fb, ks, rs)) {
+		return false
 	}
-	try controlWithin(pb, fb, ks, rs)
+	try controlLeaverRefused(pb, fb, n, root, keeper, ks)
+	true
+}
+
+// controlLeaverRefused refuses, in the Go route's words (check/lend.go's
+// handLoans), the lend of root by the task call n to keeper, bound in the
+// block ks, when a use after n hands keeper out of its frame: root would
+// be closed under the work keeper still holds. The checker refuses each
+// hand-off it reads (check/diag's lendsHanded); the two read here are the
+// ones it admits: an own parameter of a function value, and a capture
+// another task's body takes by a move.
+func controlLeaverRefused(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], root dense.ID[syntax.Node], keeper dense.ID[syntax.Node], ks dense.ID[syntax.Node]) fails Refused {
+	let d = try typedOf(pb, fb)
+	let tr = (try parsedOf(pb, fb)).Tree
+	let pn = try pnode(pb, fb, keeper)
+	let mut stack = []dense.ID[syntax.Node]{ks}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		match syntax.ViewOf(tr, x) {
+		case syntax.Name:
+			match bind.ResolutionOf(d.K.U, d.K.Ps, try pnode(pb, fb, x)) {
+			case bind.Declared as dc:
+				if dense.Index(dc.At) == dense.Index(pn) && (try controlLeaverFollows(pb, fb, n, x, ks)) && ((try controlLeaverArg(pb, fb, x)) || (try controlLeaverMoved(pb, fb, x, ks, pn))) {
+					return refuse("\(try text(pb, fb, keeper)) holds a structured lend of \(try text(pb, fb, root)); this hand-off would outlive that borrow (resources R27, R31); drain it here instead")
+				}
+			case _:
+			}
+		case _:
+		}
+		for kid in syntax.Children(tr, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+}
+
+// controlLeaverFollows is whether the use x may run after the call n, in
+// the block ks that binds the keeper: a loop inside ks holds both, or x
+// stands after n, in no other arm of a branch n is in, and no block of
+// n's that does not hold x always leaves after n by an exit that skips x.
+func controlLeaverFollows(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], x dense.ID[syntax.Node], ks dense.ID[syntax.Node]) bool fails Refused {
+	let p = try parsedOf(pb, fb)
+	let after = syntax.NodePos(p, x) >= syntax.NodeEnd(p, n)
+	let mut kid = n
+	let mut met = false
+	let mut follows = false
+	let mut exits = 0
+	for kid != ks {
+		let up = match try parentOf(pb, fb, kid) {
+		case option.Some as q:
+			q.Value
+		case option.None:
+			return met && follows
+		}
+		let k = syntax.KindOf(p.Tree, up)
+		let loop = k == syntax.KForStmt || k == syntax.KRangeStmt
+		if !met && (try controlWithin(pb, fb, x, up)) {
+			let of = syntax.KindOf(p.Tree, kid)
+			let failed = k == syntax.KCatchExpr && (kid == n || of == syntax.KCatchArm)
+			met = true
+			follows = after && exits == 0 && !failed && of != syntax.KCaseClause && (k != syntax.KIfStmt || of != syntax.KBlockStmt)
+		}
+		if met && loop {
+			return true
+		}
+		if !met {
+			for s in syntax.Children(p.Tree, up, []uint32{}) {
+				let sib = syntax.NodeAt(p.Tree, int(s))
+				if syntax.NodePos(p, sib) >= syntax.NodeEnd(p, kid) {
+					let e = controlLeaverExits(p.Tree, sib)
+					if e > exits {
+						exits = e
+					}
+				}
+			}
+			if k == syntax.KFuncLit || (loop && exits == 1) {
+				exits = 0
+			}
+		}
+		kid = up
+	}
+	met && follows
+}
+
+// controlLeaverExits is how the statement x always leaves its block: 2 by
+// a return, a fail or a die, 1 by a break or a continue, 0 when a path of
+// x goes on to the next statement.
+func controlLeaverExits(tr syntax.Tree, x dense.ID[syntax.Node]) int {
+	let k = syntax.KindOf(tr, x)
+	if k == syntax.KReturnStmt || k == syntax.KDieStmt {
+		2
+	} else if k == syntax.KBranchStmt {
+		1
+	} else {
+		0
+	}
+}
+
+// controlLeaverArg is whether the use x is an argument for an own
+// parameter of a function value (resources R1, R12): the callee is no
+// function the checker names, so its signature says what it takes.
+func controlLeaverArg(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut kid = x
+	for {
+		let up = match try parentOf(pb, fb, kid) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return false
+		}
+		match syntax.ViewOf(tr, up) {
+		case syntax.ParenExpr:
+			kid = up
+		case syntax.CallExpr as ce:
+			if ce.Fun == kid || dense.SideOf((try sidesFb(pb, fb)).callAt, try pnode(pb, fb, up)) > 0 {
+				return false
+			}
+			for i in 0..syntax.Len(ce.Args) {
+				if syntax.Item(tr, ce.Args, i) == kid {
+					return !(try controlValueLends(pb, fb, ce, x, i))
+				}
+			}
+			return false
+		case _:
+			return false
+		}
+	}
+}
+
+// controlLeaverMoved is whether a task's moving body between the use x of
+// the keeper pn and pn's block ks takes pn by a move (resources R12): its
+// own keeper is not released before pn (controlLends).
+func controlLeaverMoved(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node], ks dense.ID[syntax.Node], pn dense.ID[store.PNode]) bool fails Refused {
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut at = x
+	for at != ks {
+		if syntax.KindOf(tr, at) == syntax.KBlockStmt {
+			match try controlMovingCall(pb, fb, at) {
+			case option.Some as c:
+				if try controlMovedBy(pb, fb, c.Value, at, pn) {
+					return true
+				}
+			case option.None:
+			}
+		}
+		at = match try parentOf(pb, fb, at) {
+		case option.Some as p:
+			p.Value
+		case option.None:
+			return false
+		}
+	}
+	false
+}
+
+// controlLeaverSrc is a program whose frame start lends its Closer held,
+// a let or, when param, its own parameter, to the member of a Set k, or to
+// a Task k when task, and then uses k as shape says: 0 waits for it, 1
+// returns it, 2 hands it to an own parameter on one path, 3 hands it to an
+// own parameter of a function value, 4 lets a task that outlives start take
+// it; 5 and 6, a Set's only, hand it to the function value on the path that
+// lent it nothing, the other arm of a branch or the way past an early
+// return; 7 and 8, a Set's only, hand it to the function value after a
+// lend that may return first, or that breaks out of its loop. Main gives the uses of held after its Close times 10 plus the
+// closes.
+func controlLeaverSrc(task bool, param bool, shape int) string {
+	let kind = if task { "Task[int, Fail]" } else { "Set[Fail]" }
+	let fresh = "newSetPolicy[Fail](0, 0, func(id int) duration { 0ns })"
+	let decls = if task { "" } else { "type Closed {}\n\nextern go github.com/cevr/ergo/runtime/v1.Set type Set[E] {\n\truntimeOnly(),\n\t..Closer,\n\tWait() fails E,\n\tStop(),\n\tLen() int,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TasksNewSetPolicy func newSetPolicy[E](kind int, limit int, decide own func(id int) duration) Set[E]\n\nextern go github.com/cevr/ergo/runtime/v1.TasksGo func Go[E](set Set[E], body own func() fails E defects) fails Closed\n\n" }
+	let bound = if task { "" } else { "\tlet k = \(fresh)\n" }
+	let lend = if task { "\tlet k = task.Go(func() int fails Fail {\n\t\tuse(held)\n\t\t0\n\t})\n" } else { "\tGo(k, func() { use(held) }) catch { case Closed: }\n" }
+	let wait = if task { "\tlet _ = k.Wait() catch { case Fail: 0 }\n" } else { "\tk.Wait() catch { case Fail: }\n" }
+	let taken = if task { "\ttask.Go(func() int fails Fail {\n\t\tk.Stop()\n\t\t0\n\t})\n" } else { "\tGo(outer, func() { k.Stop() }) catch { case Closed: }\n" }
+	let hand = "\tlet back = g(k)\n\tback.Stop()\n"
+	let g = "\tlet g = func(k own \(kind)) \(kind) { k }\n"
+	let body = []string{
+		bound + lend + wait,
+		bound + lend + "\tk\n",
+		bound + lend + "\tif n > 0 {\n\t\tlet back = keep(k)\n\t\tback.Stop()\n\t}\n",
+		g + bound + lend + hand,
+		bound + lend + taken,
+		g + bound + "\tif n > 0 {\n" + lend + wait + "\t} else {\n" + hand + "\t}\n",
+		g + bound + "\tif n > 0 {\n" + lend + wait + "\t\treturn\n\t}\n" + hand,
+		g + bound + "\tif n > 0 {\n" + lend + "\t\tif n > 5 {\n\t\t\treturn\n\t\t}\n\t}\n" + hand,
+		g + bound + "\tfor {\n" + lend + "\t\tbreak\n\t}\n" + hand,
+	}[shape]
+	let gives = if shape == 1 || (task && shape == 4) { " " + kind } else { "" }
+	let made = "Capture{closes: closes, wrong: wrong}"
+	let held = if param { "" } else { "\tlet held = \(made)\n" }
+	let sig = (if param { "held own Capture" } else { "closes sync.Ref[int], wrong sync.Ref[int]" }) + ", n int" + (if task { "" } else { ", outer Set[Fail]" })
+	let call = (if gives == "" { "" } else { "let kept = " }) + "start(" + (if param { made } else { "closes, wrong" }) + ", n" + (if task { "" } else { ", outer" }) + ")" + (if gives == "" { "" } else { "\n\tkept.Stop()" })
+	let outer = if task { "" } else { "\tlet outer = \(fresh)\n" }
+	"import sync\n" + (if task { "import task\n" } else { "" }) + "\ntype Fail {}\n\n\(decls)type Capture { closes sync.Ref[int], wrong sync.Ref[int] } implements Closer\n\nfunc Close(c Capture) {\n\tc.closes.Update(func(v int) int { v + 1 })\n}\n\nfunc use(c Capture) {\n\tif c.closes.Get() > 0 {\n\t\tc.wrong.Update(func(v int) int { v + 1 })\n\t}\n}\n\nfunc keep(k own \(kind)) \(kind) { k }\n\nfunc start(\(sig))\(gives) {\n\(held)\(body)}\n\nfunc Main(n int) int {\n\tlet closes = sync.NewRef[int](0)\n\tlet wrong = sync.NewRef[int](0)\n\(outer)\t\(call)\n\twrong.Get()*10 + closes.Get()\n}\n"
+}
+
+// AKeeperThatLeavesOutlivesNoClosedRoot: a Closer a frame lends to a Set's
+// member or to a Task is read open and closed once (wrong 0, closes 1)
+// where the keeper is released in that frame, and the program is refused,
+// in the Go route's words, where the keeper leaves it (resources R27, R31):
+// by the checker for a return and an own parameter of a function it can
+// name, by controlLeaverRefused for a function value's own parameter and a
+// move into another task. A hand-off no path of the lend reaches is no
+// leaving. Drawn: the keeper, the root (a let, or an own parameter lent to
+// a Set) and controlLeaverSrc's shapes.
+//
+// Kills 'fromcheck-lend-by-position-alone',
+// 'fromcheck-lend-of-a-parameter-to-a-keeper-that-leaves',
+// 'fromcheck-keeper-leaves-on-a-path-that-lent-nothing' and
+// 'fromcheck-a-break-parts-a-lend-from-what-follows-its-loop'.
+law AKeeperThatLeavesOutlivesNoClosedRoot(task bool, param bool, shape uint8) {
+	let s = int(shape) % (if task { 5 } else { 9 })
+	let text = controlLeaverSrc(task, param && !task, s)
+	let got = if task { tasksStdRun(tasksStopStd[0:tasksStopStd.Len()-1].Append(text), 1) } else { controlFrameRun(text) }
+	if s == 0 || s == 5 || s == 6 {
+		assert got == "1"
+	} else {
+		assert strings.HasSuffix(got, "k holds a structured lend of held; this hand-off would outlive that borrow (resources R27, R31); drain it here instead")
+	}
+	true
 }
 
 // controlParamOutlives is whether root, a parameter's name, outlives
