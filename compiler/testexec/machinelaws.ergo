@@ -28,9 +28,11 @@ import compiler/syntax
 import dense
 import explore
 import option
+import os
 import strconv
 import strings
 import sync
+import testing
 
 // machinelawsStates is the search's budget of states, the test build's
 // --states default.
@@ -55,8 +57,8 @@ func machinelawsRefused(why string) machinelawsOutcome {
 	machinelawsOutcome{Decided: false, Failed: false, Text: "", Why: why, States: 0, PeakArena: uint64(0)}
 }
 
-func machinelawsRecordArena(peak sync.Ref[uint64], arena eval.ValArena) {
-	let b = eval.ArenaBytes(arena)
+func machinelawsRecordArena(peak sync.Ref[uint64], arena mut eval.ValArena) {
+	let b = eval.ArenaBytesRef(arena)
 	if b > peak.Get() {
 		peak.Set(b)
 	}
@@ -267,7 +269,7 @@ func machinelawsKey(tp eval.TypePool, arena eval.ValArena, v eval.Val, b mut str
 // Laws 13: a float by its bits, so 0 and -0 stay apart and NaNs keep their
 // payloads; a map's entries in arena's sorted order). It is false when v
 // holds a value with no key.
-func machinelawsEncodeVal(arena eval.ValArena, v eval.Val, out mut []uint64) bool {
+func machinelawsEncodeVal(arena mut eval.ValArena, v eval.Val, out mut []uint64) bool {
 	let head = (uint64(v.Tag) << uint64(32)) | uint64(v.Type)
 	if v.Tag == eval.TagUnit {
 		*out = (*out).Append(head)
@@ -279,7 +281,7 @@ func machinelawsEncodeVal(arena eval.ValArena, v eval.Val, out mut []uint64) boo
 		return true
 	}
 	if v.Tag == eval.TagStr {
-		let s = eval.ReadStr(arena, v)
+		let s = if int(v.Aux) < arena.Strs.Len() { arena.Strs[int(v.Aux)] } else { "" }
 		*out = (*out).Append(head)
 		*out = (*out).Append(uint64(s.Len()))
 		let mut w = uint64(0)
@@ -299,23 +301,29 @@ func machinelawsEncodeVal(arena eval.ValArena, v eval.Val, out mut []uint64) boo
 		return true
 	}
 	if v.Tag == eval.TagTuple || v.Tag == eval.TagRecord {
-		let n = eval.PackLen(arena, v)
+		let n = if int(v.Aux) < arena.PackHeads.Len() { arena.PackHeads[int(v.Aux)].Len } else { uint32(0) }
+		let start = if n > uint32(0) { int(arena.PackHeads[int(v.Aux)].Start) } else { 0 }
 		*out = (*out).Append(head)
 		*out = (*out).Append(uint64(n))
 		for i in 0..int(n) {
-			if !machinelawsEncodeVal(arena, eval.ReadPackElem(arena, v, uint32(i)), out) {
+			if !machinelawsEncodeVal(arena, arena.PackElems[start+i], out) {
 				return false
 			}
 		}
 		return true
 	}
 	if v.Tag == eval.TagSlice || v.Tag == eval.TagArray {
-		let n = eval.ReadSliceLen(arena, v)
+		let n = if int(v.Aux) < arena.SliceHeads.Len() { arena.SliceHeads[int(v.Aux)].Len } else { uint32(0) }
 		*out = (*out).Append(head)
 		*out = (*out).Append(uint64(n))
-		for i in 0..int(n) {
-			if !machinelawsEncodeVal(arena, eval.ReadSliceElem(arena, v, uint32(i)), out) {
-				return false
+		if n > uint32(0) {
+			let h = arena.SliceHeads[int(v.Aux)]
+			let b = arena.SliceBacks[int(h.Back)]
+			let base = int(b.Start + h.Off)
+			for i in 0..int(n) {
+				if !machinelawsEncodeVal(arena, arena.SliceElems[base+i], out) {
+					return false
+				}
 			}
 		}
 		return true
@@ -335,7 +343,7 @@ func machinelawsEncodeVal(arena eval.ValArena, v eval.Val, out mut []uint64) boo
 	false
 }
 
-func machinelawsEncodeOne(arena eval.ValArena, v eval.Val) ([]uint64, bool) {
+func machinelawsEncodeOne(arena mut eval.ValArena, v eval.Val) ([]uint64, bool) {
 	let mut out = []uint64{}
 	let ok = machinelawsEncodeVal(arena, v, &out)
 	(out, ok)
@@ -778,8 +786,8 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 	if sfm.ParamCount != uint32(2) {
 		return machinelawsRefused("machine " + mname + "'s step does not take a state and a signal")
 	}
-	let lawMark = eval.MarkValArena(prog.Arena)
-	let peak = sync.NewRef(eval.ArenaBytes(prog.Arena))
+	let lawMark = eval.MarkValArenaRef(&prog.Arena)
+	let peak = sync.NewRef(eval.ArenaBytesRef(&prog.Arena))
 	let mut visited = 0
 	let stateT = prog.ParamTypes[int(sfm.ParamStart)]
 	let sigT = prog.ParamTypes[int(sfm.ParamStart)+1]
@@ -925,29 +933,29 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 		// whole graph first; each step and predicate rewinds prog.Arena.
 		let mut startStates = [][]uint64{}
 		for v in starts.Vals {
-			let (sv, ok) = machinelawsEncodeOne(prog.Arena, v)
+			let (sv, ok) = machinelawsEncodeOne(&prog.Arena, v)
 			if !ok {
 				return machinelawsFinish(prog, lawMark, peak, visited, machinelawsRefused("the state has no key: it holds a value with no key"))
 			}
 			startStates = startStates.Append(sv)
 		}
 		let stepFn = func(p mut eval.Program, s []uint64, e int) option.Option[[]uint64] fails machinelawsAbort {
-			let m = eval.MarkValArena(p.Arena)
+			let m = eval.MarkValArenaRef(&p.Arena)
 			let mut pos = 0
 			let sv = machinelawsDecodeVal(&p.Arena, s, &pos)
 			let (tv, ended, why) = machinelawsStepTo(p, stepIdx, sv, sigVals[e], budget)
 			if why != "" {
-				machinelawsRecordArena(peak, p.Arena)
+				machinelawsRecordArena(peak, &p.Arena)
 				eval.RewindValArena(&p.Arena, m)
 				return machinelawsAbort{why}
 			}
 			if ended {
-				machinelawsRecordArena(peak, p.Arena)
+				machinelawsRecordArena(peak, &p.Arena)
 				eval.RewindValArena(&p.Arena, m)
 				return option.None
 			}
-			let (out, ok) = machinelawsEncodeOne(p.Arena, tv)
-			machinelawsRecordArena(peak, p.Arena)
+			let (out, ok) = machinelawsEncodeOne(&p.Arena, tv)
+			machinelawsRecordArena(peak, &p.Arena)
 			eval.RewindValArena(&p.Arena, m)
 			if !ok {
 				return machinelawsAbort{"the state has no key: it holds a value with no key"}
@@ -982,11 +990,11 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 				if d.Pred == "" {
 					return machinelawsBase(p.Types.Name[int(machinelawsStateType(s))]) == first
 				}
-				let m = eval.MarkValArena(p.Arena)
+				let m = eval.MarkValArenaRef(&p.Arena)
 				let mut pos = 0
 				let sv = machinelawsDecodeVal(&p.Arena, s, &pos)
 				let (out, ctl, why) = machinelawsCall(p, predIdx, []eval.Val{sv}, budget)
-				machinelawsRecordArena(peak, p.Arena)
+				machinelawsRecordArena(peak, &p.Arena)
 				eval.RewindValArena(&p.Arena, m)
 				if !machinelawsCompleted(ctl) {
 					return machinelawsAbort{"the predicate did not complete: " + why}
@@ -1007,7 +1015,7 @@ func machinelawsDecide(prog mut eval.Program, pkgIdx uint32, name string, source
 					return machinelawsFinish(prog, lawMark, peak, visited, machinelawsHeld("proved by the run "+runText(run)+witness, c))
 				}
 				let endWords = explore.ReplayRunWith(startStates, sigIds, prog, stepFn, run) catch { case machinelawsAbort as ab: return machinelawsFinish(prog, lawMark, peak, visited, machinelawsRefused(ab.Why)) }
-				let fmtMark = eval.MarkValArena(prog.Arena)
+				let fmtMark = eval.MarkValArenaRef(&prog.Arena)
 				let mut endPos = 0
 				let endVal = machinelawsDecodeVal(&prog.Arena, endWords, &endPos)
 				let endText = eval.FormatArgument(*prog, prog.Arena, stateT, endVal)
@@ -1243,7 +1251,7 @@ func machinelawsRunTraces(prog mut eval.Program, d machinelawsDecl, starts machi
 	let seedText = strconv.FormatUint(seed, 10)
 	let replay = machinelawsReplay(tr.Flags+"--seed "+seedText, c)
 	let mut r = eval.NewGenStream(seed, c.Name, uint64(0))
-	let runMark = eval.MarkValArena(prog.Arena)
+	let runMark = eval.MarkValArenaRef(&prog.Arena)
 	for i in 1..101 {
 		eval.RewindValArena(&prog.Arena, runMark)
 		eval.StreamSetSize(&r, uint32(i/4))
@@ -1430,7 +1438,7 @@ func machinelawsListGraph(prog mut eval.Program, stepIdx uint32, predIdx uint32,
 		}
 		let mut b = false
 		if hasPred {
-			let pm = eval.MarkValArena(prog.Arena)
+			let pm = eval.MarkValArenaRef(&prog.Arena)
 			let (out, ctl, why) = machinelawsCall(prog, predIdx, []eval.Val{sv}, budget)
 			eval.RewindValArena(&prog.Arena, pm)
 			if !machinelawsCompleted(ctl) {
@@ -1442,7 +1450,7 @@ func machinelawsListGraph(prog mut eval.Program, stepIdx uint32, predIdx uint32,
 		g.Holds = g.Holds.Append(b)
 		let mut b2 = false
 		if hasQ {
-			let qm = eval.MarkValArena(prog.Arena)
+			let qm = eval.MarkValArenaRef(&prog.Arena)
 			let (out, ctl, why) = machinelawsCall(prog, qIdx, []eval.Val{sv}, budget)
 			eval.RewindValArena(&prog.Arena, qm)
 			if !machinelawsCompleted(ctl) {
@@ -1778,3 +1786,91 @@ law MachineLawSearchVisitsOnlyUntilVerdictAndRewindsArena(wide bool, deeper bool
 		after1 == beforeB && after2 == beforeB &&
 		peak1 > uint64(0) && peak2 <= peak1
 }
+
+// machinelawsStepAllocs is the heap allocation counter for
+// MachineStepDoesNotCloneArena (rows.md, Test's ambient; types.md, Laws 10),
+// matching compiler/eval/copies_test.ergo and compiler/nb2/interp/copies_test.ergo.
+type machinelawsStepAllocs {
+	machinelawsPerRun(runs int, f func()) int,
+
+	// MachineStepDoesNotCloneArena: (a) running a passing property law before a
+	// machine law leaves zero net ArenaBytes carry-over in prog.Arena; and (b)
+	// exploring a machine's BFS steps (stepFn and targetFn in machinelawsDecide)
+	// passes &p.Arena by mut borrow instead of by value, so per-run heap
+	// allocations do not grow when prog.Arena is pre-populated with extra
+	// interned strings (StrIndex entries). A by-value pass of p.Arena triggers
+	// ergo__CloneValArena on every BFS step, cloning StrIndex's Go map buckets
+	// in proportion to the arena's size.
+	// Mutant: testexec-machine-step-clones-arena.
+	law MachineStepDoesNotCloneArena() {
+		let src = "type Act = Inc{} | Stay{}\n\ntype Box { N int }\n\ntype Decision = Enter{Next Box} | Ignore{}\n\n" +
+			"func step(b Box, a Act) Decision {\n\tmatch a {\n\tcase Inc:\n\t\tif b.N < 4 { Enter{Next: Box{N: b.N + 1}} } else { Ignore }\n\tcase Stay:\n\t\tIgnore\n\t}\n}\n\n" +
+			"func nonNeg(b Box) bool { b.N >= 0 }\n\n" +
+			"law Prior(n int) {\n\tlet mut xs = []int{}\n\tfor i in 0..(((n%16)+16)%16) {\n\t\txs = xs.Append(i)\n\t}\n\txs.Len() >= 0\n}\n\n" +
+			"type Count machine[Box, Act] {\n\tinitial: Box{N: 0},\n\tstep:    step,\n\n\tlaw Safe always nonNeg,\n}\n"
+		let (progBase, at) = machinelawsCompiled(src)
+		if at < 0 {
+			return false
+		}
+		let mut progPrior = progBase
+		let mut priorFn = uint32(0)
+		let mut foundPrior = false
+		for i, fm in progPrior.Fns {
+			if fm.Kind == eval.FnKindLaw && fm.Name == "Prior" {
+				priorFn = uint32(i)
+				foundPrior = true
+			}
+		}
+		if !foundPrior {
+			return false
+		}
+		let beforePrior = eval.ArenaBytes(progPrior.Arena)
+		let priorV = eval.RunPropertyTarget(&progPrior, progPrior.Witnesses, progPrior.RefSpecs, priorFn, eval.LawRunConfig{..eval.DefaultLawRunConfig(TestBudget(), uint64(1)), CaseLimit: uint32(4)})
+		let afterPrior = eval.ArenaBytes(progPrior.Arena)
+		let carryOk = priorV.Status == eval.StatusPassed && afterPrior == beforePrior
+		let mut progSmall = progBase
+		let mut progBig = progBase
+		for i in 0..256 {
+			let _ = eval.AllocStrVal(&progBig.Arena, eval.TypeString, "pad_arena_key_\(i)")
+		}
+		let mut ok = true
+		let mut bestDiff = 1000000
+		for _ in 0..3 {
+			let small = machinelawsPerRun(5, func() {
+				let r = machinelawsDecide(&progSmall, uint32(at), "law Count.Safe", "", TestBudget(), 32, uint64(1))
+				if !r.Decided || r.Failed || r.States != 5 {
+					ok = false
+				}
+			})
+			let big = machinelawsPerRun(5, func() {
+				let r = machinelawsDecide(&progBig, uint32(at), "law Count.Safe", "", TestBudget(), 32, uint64(1))
+				if !r.Decided || r.Failed || r.States != 5 {
+					ok = false
+				}
+			})
+			if big-small < bestDiff {
+				bestDiff = big - small
+			}
+		}
+		assert ok
+		assert carryOk
+		assert bestDiff == 0
+		true
+	},
+}
+
+// machinelawsStepAllocHost is machinelawsStepAllocs's provider: the test's heap counter.
+type machinelawsStepAllocHost { allocs testing.Allocs } implements machinelawsStepAllocs
+
+// machinelawsNewStepAllocHost builds the provider under the test's ambient.
+func machinelawsNewStepAllocHost() machinelawsStepAllocHost needs os.TestAmbient {
+	machinelawsStepAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+// machinelawsPerRun counts the heap allocations of one call of f.
+func machinelawsPerRun(h machinelawsStepAllocHost, runs int, f func()) int {
+	h.allocs.PerRun(runs, f)
+}
+
+// machinelawsOnStepAllocHost binds machinelawsStepAllocs under the test's ambient.
+let machinelawsOnStepAllocHost = context needs os.TestAmbient { machinelawsStepAllocs: machinelawsNewStepAllocHost() }

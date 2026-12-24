@@ -553,6 +553,18 @@ func isWhole(s Search, r plan.Range) bool {
 	r.Offset == 0 && r.Limit == n && plan.Count(n) > 1
 }
 
+// ACutLoadIsNeverTaken: whatever cuts a load (a new key, the clear button,
+// a navigation), its late answer changes nothing; the label typed again is
+// fetched again, and the first load's answer changes nothing then either.
+law ACutLoadIsNeverTaken(wait int where 150 <= wait && wait <= 100000, by uint8) {
+	let loading = Wait(Feed(open("/", small(), 5), Typed{Text: "acme"}), wait)
+	let cut = Feed(loading, []Signal{Typed{Text: "beta"}, Cleared, Navigated{URL: "/"}}[int(by%3)])
+	let back = Wait(Feed(cut, Typed{Text: "acme"}), wait)
+	let again = back.Fetches.Len() == 2 && back.Fetches[1].Label == "acme" && back.Fetches[1].Gen != back.Fetches[0].Gen
+	// Answer's index 1 is the cut load: the load in flight is index 0.
+	again && Answer(cut, 0, true).S == cut.S && Answer(back, 1, true).S == back.S
+}
+
 // loaded is an answer. It is taken only when the cache holds its key as
 // pending for its generation, so an answer of a cut or replaced load
 // changes nothing; a taken answer of the current label fills its ranges,
@@ -639,6 +651,19 @@ func fill(s Search, r plan.Range, listings []domains.Listing) Search {
 		out = Search{..out, Whole: plan.Loaded, Failed: option.None}
 	}
 	out
+}
+
+// AHitKeepsTheLoadsFreshness: a label shown again from the cache, at any
+// time inside the minute, is fetched again once a minute has passed since
+// its load, not since the hit.
+law AHitKeepsTheLoadsFreshness(hit int where 2000 <= hit && hit <= 58000) {
+	let first = Settle(Feed(open("/", small(), 5), Typed{Text: "acme"}))
+	let away = Settle(Feed(Wait(first, hit), Typed{Text: "beta"}))
+	let reused = Settle(Feed(away, Typed{Text: "acme"}))
+	let later = Wait(Feed(Wait(reused, Freshness()+1000-hit), Typed{Text: "beta"}), 150)
+	let expired = Wait(Feed(later, Typed{Text: "acme"}), 150)
+	let n = expired.Fetches.Len()
+	reused.Fetches.Len() == away.Fetches.Len() && n > later.Fetches.Len() && expired.Fetches[n-1].Label == "acme"
 }
 
 // request asks for r of the current label at the time t: a fresh entry
