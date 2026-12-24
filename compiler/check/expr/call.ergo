@@ -2255,7 +2255,7 @@ func callArgName(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 	}
 	let name = types.NameText(p, x)
 	let env = envOf(*s, k, *t)
-	if name == "Self" || types.IsKnownTypeName(*s, env, x) {
+	if types.IsKnownTypeName(*s, env, x) || callArgIsClaimSelf(k, *t, name, isRow) {
 		bareGeneric(s, k, t, env, x, name, name)
 		return
 	}
@@ -2272,10 +2272,54 @@ func callArgName(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 		("S108", "\(name) is not a type")
 	} else if name == "any" && !isRow {
 		("S104", "Ergo has no any; use a type parameter or a union (types.md, Basic types)")
+	} else if name == "Self" && !isRow {
+		("S104", "unknown type Self; Self names the claiming type, inside an operation type")
 	} else {
 		("S104", "unknown \(noun) \(name)")
 	}
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: code, Message: why})
+}
+
+// callArgIsClaimSelf is whether name, an argument a call writes, is the
+// claiming type: Self, for a type parameter, in the body of a law of an
+// operation type (self.go isContextualSelf). A row names no Self (rowElem).
+func callArgIsClaimSelf(k Pkg, t Typer, name string, isRow bool) bool {
+	name == "Self" && !isRow && t.fn >= 0 && k.Fns[t.fn].SelfArity > 0
+}
+
+// CallArgSelfIsTheClaimingType: Self written as a call's type argument is
+// the claiming type in a law of an operation type, and is refused where it
+// stands in a function, a law of the package and a package's let; as a row
+// argument it is refused in all four.
+law CallArgSelfIsTheClaimingType(place int, row bool) {
+	let at = (place%4 + 4) % 4
+	let targs = if row { "int, Self" } else { "Self, Bad" }
+	let call = "pick[\(targs)](\(if row { "1" } else { "x" }), quiet)"
+	let decls = "type Bad {}\n\nfunc quiet() int fails Bad { 0 }\n\nfunc pick[A, F](a A, g func() int fails F) bool { true }\n\n"
+	let src = decls + []string{
+		"type Same {\n\tEq(y Self) bool,\n\tlaw Holds(x Self) { \(call) },\n}\n",
+		"func outer[S](x S) bool { \(call) }\n",
+		"law Holds(x int) { \(call) }\n",
+		"let x = 1\n\nlet held = \(call)\n",
+	}[at]
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let mut found = []string{}
+	for d in Check(&s, k).LookupDiags {
+		found = found.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	let self = strings.LastIndex(src, "[\(targs)]") + 1 + strings.Index(targs, "Self")
+	let want = if row {
+		"\(self) S104 unknown error type Self"
+	} else if at == 0 {
+		""
+	} else {
+		"\(self) S104 unknown type Self; Self names the claiming type, inside an operation type"
+	}
+	strings.Join(found, "; ") == want
 }
 
 // CallArgsAreRefusedAsAValues: one list of type arguments written on a
