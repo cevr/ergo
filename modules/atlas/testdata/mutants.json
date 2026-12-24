@@ -9470,7 +9470,7 @@
       "file": "modules/atlas/guard/shell_line.ergo",
       "decl": "shellLinePlace",
       "from": "for run in st.Runs {\n",
-      "to": "if body.Depth > 1 {\n\t\t\tcontinue\n\t\t}\n\t\tfor run in st.Runs {\n",
+      "to": "if body.Depth > 1 {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tfor run in st.Runs {\n",
       "rule": "A command nested in two substitutions is placed.",
       "killers": [
         "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
