@@ -1028,48 +1028,49 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	case option.None:
 		return (false, option.None)
 	}
-	let mut recv option.Option[dense.ID[store.TKey]] = option.None
-	let f = match callee {
+	let member = if isSome(callee) { option.None } else { trailingMember(s, k, t, x, c) }
+	let (called, m) = match member {
+	case option.Some{Value: mf}:
+		(some(mf.fn), 1)
+	case option.None:
+		(callee, 0)
+	}
+	let f = match called {
 	case option.Some{Value: cf}:
 		cf
 	case option.None:
-		if !indexed {
-			let (done, out) = callTrailingValue(s, k, t, x, c, b, n)
-			if done {
-				return (true, out)
-			}
-		}
-		match trailingMember(s, k, t, x, c) {
-		case option.Some{Value: m}:
-			recv = some(m.recv)
-			m.fn
-		case option.None:
+		if indexed {
 			return (false, option.None)
 		}
+		return callTrailingValue(s, k, t, x, c, b, n)
 	}
-	// m is the receiver's place before the written arguments.
-	let m = if isSome(recv) { 1 } else { 0 }
 	if syntax.KindOf(tr, b) != syntax.KBlockStmt {
 		return (false, option.None)
 	}
-	let (params, r) = sigParts(*s, k, f.Sig, n+m+1)
-	if params.Len() != n+m+1 || store.KindOfType(*s, infer.Unmarked(*s, params[n+m])) != store.KSig {
+	// params is what the written arguments and the block type against: a
+	// member's receiver (m) is before them.
+	let (every, r) = sigParts(*s, k, f.Sig, n+m+1)
+	if every.Len() != n+m+1 {
 		return (false, option.None)
 	}
-	let bsig = infer.Unmarked(*s, params[n+m])
+	let params = every[m:every.Len()]
+	if store.KindOfType(*s, infer.Unmarked(*s, params[n])) != store.KSig {
+		return (false, option.None)
+	}
+	let bsig = infer.Unmarked(*s, params[n])
 	let bops = store.OperandsOf(*s, bsig)
 	if written.Len() > f.Rows.Len() {
 		return (false, option.None)
 	}
 	let generic = namesParam(*s, r)
-	if generic && bops.Len() != 3 {
+	if generic && store.OperandsOf(*s, infer.Unmarked(*s, params[n])).Len() != 3 {
 		return (false, option.None)
 	}
 	if bops.Len() != 3 {
 		return (false, option.None)
 	}
 	let mut preGeneric = false
-	for p in params[0 : n+m] {
+	for p in every[0 : n+m] {
 		if namesParam(*s, p) {
 			preGeneric = true
 		}
@@ -1093,17 +1094,18 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 			infer.Bind(&t.frame, frame, i, types.ResolveArg(s, env, w, isRow, isUses))
 		}
 		let mut ok = true
-		match recv {
-		case option.Some{Value: rt}:
-			let borrowed = store.KindOfType(*s, renamed[0]) == store.KPointer || store.KindOfType(*s, rt) == store.KPointer
-			let (p0, a0) = if borrowed { (infer.ReceiverBase(*s, renamed[0]), infer.ReceiverBase(*s, rt)) } else { (renamed[0], rt) }
-			ok = infer.Argument(s, &t.frame, k.Unions, frame, p0, a0, all)
+		match member {
+		case option.Some{Value: mf}:
+			let rp = store.TSubst(s, every[0], rename)
+			let borrowed = store.KindOfType(*s, rp) == store.KPointer || store.KindOfType(*s, mf.recv) == store.KPointer
+			let (param, given) = if borrowed { (infer.ReceiverBase(*s, rp), infer.ReceiverBase(*s, mf.recv)) } else { (rp, mf.recv) }
+			ok = infer.Argument(s, &t.frame, k.Unions, frame, param, given, all)
 		case option.None:
 		}
 		for i in 0..n {
 			let a = syntax.Item(tr, c.Args, i)
 			let want = if ok {
-				match infer.Expected(s, t.frame, frame, renamed[i+m]) {
+				match infer.Expected(s, t.frame, frame, renamed[i]) {
 				case option.Some{Value: p}:
 					Exactly{T: infer.Unmarked(*s, p)}
 				case option.None:
@@ -1119,7 +1121,7 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 			match got {
 			case option.Some[dense.ID[store.TKey]] as at:
 				if ok {
-					ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], at.Value, all)
+					ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i], at.Value, all)
 				}
 			case option.None:
 				ok = false
@@ -1167,7 +1169,7 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	if indexed {
 		return (false, option.None)
 	}
-	args(s, k, t, c, params[m:n+m])
+	args(s, k, t, c, params[0:n])
 	if !generic && f.Params.Len() > 0 && store.OperandsOf(*s, bsig).Len() == 3 {
 		// A row parameter only the block binds (retry[E] of an int fails E
 		// | B): the result is r, and the call's instantiated signature,
