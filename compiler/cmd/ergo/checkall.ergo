@@ -1929,12 +1929,11 @@ func checkallAddLocalTree(files mut Map[string, string], baseSrc string, midUses
 	"midUsesStr=\(midUsesStr),appUsesBase=\(appUsesBase),appUsesStr=\(appUsesStr),sideUsesStr=\(sideUsesStr)"
 }
 
-// checkallDrawEdit draws one tree + edit scenario from seed. When includeGaps
-// is true, all 15 kinds are drawn (10 core kinds + 5 row-400 gap kinds); when
-// false, only the 10 core kinds are drawn.
-func checkallDrawEdit(seed int, includeGaps bool) checkallEditSpec {
+// checkallDrawEdit draws one tree + edit scenario from seed across all 15
+// kinds (10 core kinds + 5 row-400 InterfaceDigest fact kinds).
+func checkallDrawEdit(seed int) checkallEditSpec {
 	let s = checkallAbsMod(seed, 1000000007)
-	let totalKinds = if includeGaps { 15 } else { 10 }
+	let totalKinds = 15
 	let kindIdx = s % totalKinds
 	let r1 = s / totalKinds
 	let utilMode = r1 % 3
@@ -2203,16 +2202,16 @@ func checkallDrawEdit(seed int, includeGaps bool) checkallEditSpec {
 	if kindIdx == 13 {
 		let mut files = checkallStandinStd(utilMode, false)
 		let head = plainBase + "\ntype Task { N int } implements Closer\n\nfunc Close(t own Task) {}\n\n"
-		let before = head + "extern go example.com/other.Go func Go(f own func() int) Task\n"
-		let after = head + "extern go github.com/cevr/ergo/runtime/v1.Go func Go(f own func() int) Task\n"
-		let appLend = "\ntype Res { N int } implements Closer\n\nfunc Close(r own Res) {}\n\nfunc UseTask(r Res) {\n\tlet t = base.Go(func() int {\n\t\tlet _ = r\n\t\t1\n\t})\n\tt.Close()\n}\n"
+		let before = head + "extern go example.com/other.Launch func Launch(f own func() int) Task\n"
+		let after = head + "extern go github.com/cevr/ergo/runtime/v1.Go func Launch(f own func() int) Task\n"
+		let appLend = "\ntype Res { N int } implements Closer\n\nfunc Close(r own Res) {}\n\nfunc UseTask(r Res) {\n\tlet t = base.Launch(func() int {\n\t\tlet _ = r\n\t\t1\n\t})\n\tt.Close()\n}\n"
 		let desc = checkallAddLocalTree(&files, before, midUsesStr, true, appUsesStr, sideUsesStr, "", appLend)
 		files["/ws/ergo.mod"] = "module sample\ntrust go sample\n"
 		return checkallEditSpec{
 			Kind:              "gap-extern-target",
 			WorkDir:           "/ws",
 			TreeDesc:          "ws(" + desc + ")",
-			EditDesc:          "edit extern target of Go in /ws/base/base.ergo (other.Go -> runtime/v1.Go)",
+			EditDesc:          "edit extern target of Launch in /ws/base/base.ergo (other.Launch -> runtime/v1.Go)",
 			Files:             files,
 			WriteEdits:        Map[string, string]{"/ws/base/base.ergo": after},
 			DeleteEdits:       []string{},
@@ -2253,11 +2252,11 @@ func checkallRunTypes(mem fstest.Memory, workDir string, store CheckStore, fresh
 	}
 }
 
-// checkallEditMismatch runs the drawn scenario for seed (with or without the
-// five row-400 gap kinds) and returns "" when warm matches fresh and counts
-// match what the edit implies, else a failure report naming seed, tree and edits.
-func checkallEditMismatch(seed int, includeGaps bool) string {
-	let spec = checkallDrawEdit(seed, includeGaps)
+// checkallEditMismatch runs the drawn scenario for seed across all 15 kinds
+// and returns "" when warm matches fresh and counts match what the edit
+// implies, else a failure report naming seed, tree and edits.
+func checkallEditMismatch(seed int) string {
+	let spec = checkallDrawEdit(seed)
 	let mem = memoryOf(spec.Files)
 	let store = MemoryCheckStore()
 	let first = checkallRunTypes(mem, spec.WorkDir, store, false)
@@ -2303,17 +2302,7 @@ func checkallEditMismatch(seed int, includeGaps bool) string {
 // implies (a body edit: 1; unchanged warm run: 0). A failure prints the seed,
 // tree, edit and warm vs fresh findings/counts.
 law CheckAfterAnEditEqualsAFreshCheck(seed int) {
-	let mismatch = checkallEditMismatch(seed, true)
-	assert mismatch == ""
-	true
-}
-
-// CheckAfterAnEditCoreKinds is CheckAfterAnEditEqualsAFreshCheck with the
-// five WIDTH-1220 row-400 InterfaceDigest gap kinds switched off via the
-// generator parameter includeGaps=false (Done runs CheckAfterAnEditEqualsAFreshCheck
-// with includeGaps=true).
-law CheckAfterAnEditCoreKinds(seed int) {
-	let mismatch = checkallEditMismatch(seed, false)
+	let mismatch = checkallEditMismatch(seed)
 	assert mismatch == ""
 	true
 }
