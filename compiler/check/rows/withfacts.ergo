@@ -120,11 +120,13 @@ func isIdentByte(c byte) bool {
 	c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
-// withFacts walks the with x's block b, its call c, collecting what the
-// block charges (charge), and finds a fact for each of its operands:
-// the last operand binds first (With 7), what an operand does not bind
-// goes on to the operand before it, and what none binds to the with
-// around it. An operand whose context this pass does not resolve (a
+// withFacts walks the operands of the with x, its call c, and its block b,
+// collecting what each charges (charge), and finds a fact for each operand.
+// The operands are their nesting (With 7): the first is charged to the scope
+// around the with, and each later one to a frame of its own, inside the
+// operands before it. So the last operand binds first; what it does not
+// bind of the block goes on to the operand before it, with what the last
+// one's own providers charge; and what none binds to the with around it. An operand whose context this pass does not resolve (a
 // context value, an unknown context) binds all that is left (D3), so what
 // the operands before it bind is not known (blind), nor is what this with's
 // operands bind when a with in its block is. The entries the facts reach
@@ -132,16 +134,36 @@ func isIdentByte(c byte) bool {
 // withfactsAcquired adds the ones these use, once the package's contexts
 // are walked.
 func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], c syntax.CallExpr, b dense.ID[syntax.Node], esc option.Option[dense.ID[syntax.Node]]) {
+	let tr = k.Parsed[w.file].Tree
+	let n = syntax.Len(c.Args)
+	// own[i] is what operand i charges to the operands before it, and
+	// starts[i] is where the sites of what operand i is around begin.
+	let mut own = [][]dense.ID[store.TKey]{}
+	let mut starts = []int{}
+	for i in 0..n {
+		let a = syntax.Item(tr, c.Args, i)
+		let outer = w.frames
+		if i > 0 {
+			w.frames = outer.Append([]dense.ID[store.TKey]{})
+		}
+		chargeContext(env, w, s, k, a)
+		buildFails(env, w, k, a)
+		if i > 0 {
+			own = own.Append(w.frames[outer.Len()])
+			w.frames = w.frames[0:outer.Len()]
+		} else {
+			own = own.Append([]dense.ID[store.TKey]{})
+		}
+		starts = starts.Append(w.sites.Len())
+	}
+	let from = if n > 0 { starts[0] } else { w.sites.Len() }
 	w.frames = w.frames.Append([]dense.ID[store.TKey]{})
-	let from = w.sites.Len()
 	let inner = w.withs.Len()
 	withBlock(env, w, s, k, b, esc)
 	let top = w.frames.Len() - 1
 	let mut left = w.frames[top]
 	w.frames = w.frames[0:top]
-	let tr = k.Parsed[w.file].Tree
 	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
-	let n = syntax.Len(c.Args)
 	let mut facts = []WithFact{}
 	let mut why Acquired = AcquiredRefused
 	let mut blind = false
@@ -153,6 +175,16 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 	}
 	for j in 0..n {
 		let i = n - 1 - j
+		if j > 0 {
+			// Out of operand i+1: what it binds is discharged, and what its
+			// own providers charge is for this operand to bind.
+			w.withfactsDropBound(starts[i+1], left)
+			for cap in own[i+1] {
+				if !withfactsHas(left, cap) {
+					left = left.Append(cap)
+				}
+			}
+		}
 		let a = withfactsOperand(tr, syntax.Item(tr, c.Args, i))
 		let binds = match operandBinds(k, w.file, a, 0) {
 		case option.Some{Value: bs}:
@@ -201,6 +233,40 @@ func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[s
 		}
 	}
 	withReleases(env, w, s, k, x, c, facts)
+}
+
+// WithLaterOperandUsesAnEarlierOperandsBinding: a provider of a later
+// operand uses what an earlier operand binds, whose fact lists it, and never
+// the other way round: with the two swapped it is S102 (With 7). Drawn are
+// how the provider uses it (the operation, a function's needs, a local
+// context), an operand between the two, and a block whose own use the later
+// operand binds, which does not bind its provider's: with no operand that
+// does, that one use is S102. A later operand's build failure escapes once.
+law WithLaterOperandUsesAnEarlierOperandsBinding(n int) {
+	let head = "type E {}\ntype Num { Get() int }\ntype Tag { Name() int }\ntype Mid { Of() int }\ntype fixed { n int } implements Num\nfunc Get(f fixed) int { f.n }\ntype named { s int } implements Tag\nfunc Name(t named) int { t.s }\ntype mid {} implements Mid\nfunc Of(_ mid) int { 1 }\nfunc numbered() named needs Num { named{s: Num.Get()} }\nfunc fall() mid fails E { mid{} }\nlet Falls = context fails E { Mid: try fall() }\n"
+	let use = withfactsDraw(n, 0, 3)
+	let between = withfactsDraw(n, 1, 3)
+	let both = withfactsDraw(n, 2, 2) == 0
+	let tag = "Tag: \(if use == 0 { "named{s: Num.Get()}" } else { "numbered()" })\(if both { ", Num: fixed{n: 2}" } else { "" })"
+	let (pre, later) = if use == 2 { ("\tlet tags = context { \(tag) }\n", "tags") } else { ("", "context { \(tag) }") }
+	let gap = match between {
+	case 1:
+		"context { Mid: mid{} }, "
+	case 2:
+		"try Falls, "
+	case _:
+		""
+	}
+	let num = "context { Num: fixed{n: 1} }"
+	let block = " { Tag.Name()\(if both { " + Num.Get()" } else { "" }) }\n}\n"
+	let ordered = head + "func F() int {\n\(pre)\twith \(num), \(gap)\(later)\(block)"
+	let swapped = head + "func F() int {\n\(pre)\twith \(later), \(gap)\(num)\(block)"
+	let unbound = head + "func F() int {\n\(pre)\twith context { Mid: mid{} }, \(later)\(if both { block } else { " { Tag.Name() }\n}\n" })"
+	let codes = func(src string, code string) int { slices.Filter(rowsLines(src), func(l string) bool { strings.Contains(l, " \(code) ") }).Len() }
+	let falls = if between == 2 { 1 } else { 0 }
+	let at = if between == 0 { 1 } else { 2 }
+	let facts = rowsFactLines(ordered)
+	rowsLines(ordered).Len() == falls && codes(ordered, "S101") == falls && facts[facts.Len()-1] == "0:Num" && facts[0] == (if both { "\(at):Tag | Num" } else { "\(at):Tag" }) && rowsLines(swapped).Len() == falls + 1 && codes(swapped, "S101") == falls && codes(swapped, "S102") == 1 && rowsLines(unbound).Len() == 1 && codes(unbound, "S102") == 1
 }
 
 // withfactsSrc is the package of src, typed, and every with's facts of it.
