@@ -367,9 +367,9 @@ func ownerHasSameNamed(s store.Store, k Pkg, base dense.ID[store.TKey], name str
 // reached from each.
 law FunctionOnOneInstanceIsNoMethod(a int) {
 	let i = ((a % 8) + 8) % 8
-	let call = if i & 1 == 0 { "" } else { "()" }
-	let (inst, value) = if i & 2 == 0 { ("Box[int]", "1") } else { ("Box[string]", "\"v\"") }
-	let one = i & 4 == 0
+	let call = if i&1 == 0 { "" } else { "()" }
+	let (inst, value) = if i&2 == 0 { ("Box[int]", "1") } else { ("Box[string]", "\"v\"") }
+	let one = i&4 == 0
 	let get = if one { "func Get(b Box[int]) int { b.V }" } else { "func Get[T](b Box[T]) T { b.V }" }
 	let src = "type Box[T] { V T }\n\n\(get)\n\nfunc f() {\n\tlet x = \(inst){V: \(value)}\n\tlet _ = x.Get\(call)\n}\n"
 	typerDiags(src) == if one { "\(strings.Index(src, "x.Get") + 2) S104 \(inst) has no field or method Get" } else { "" }

@@ -12,7 +12,7 @@ func Same[A](t T[A]) A { t.V }
 
 func main() {
 	let t = T[int]{V: 1}
-	_ = t.Get // want S104 "T[int] has no field or method Get"
+	_ = t.Get   // want S104 "T[int] has no field or method Get"
 	_ = t.Get() // want S104 "T[int] has no field or method Get"
 	_ = Get(t)
 	_ = t.Same
