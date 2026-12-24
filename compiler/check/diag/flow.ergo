@@ -578,43 +578,42 @@ func flowHas(ds []Diag, sub string) bool {
 // path, a try does not leak into a block passed to a call, and a
 // diagnostic's span stays on its first line. An empty want is a
 // source Flow admits clean.
-test FlowTrackingAndMovesHold {
-	let pre = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc take(r own Res) int { 0 }\n\nfunc both(r Res, n int) {}\n\nfunc cond(n int) bool { n > 2 }\n\nfunc run(f func()) { f() }\n\n"
-	let boxPre = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\ntype Box { r Res, n int }\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc lend(r Res) {}\n\nfunc lendBox(b Box) {}\n\n"
-	let heldPre = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\ntype Empty {}\n\ntype Held = Res | Empty\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc run(f func()) { f() }\n\n"
-	let ownPre = "func lendT[T own](x T) {}\n\nfunc keepT[T own](x own T) T { x }\n\nfunc cond(n int) bool { n > 2 }\n\n"
+// Each program is one case of the law and declares only what it calls, so a
+// case runs inside the interpreter's step budget and its mutants are judged.
+law FlowTrackingAndMovesHold(pick int where 0 <= pick && pick < 20) {
+	let res = "type Closer { Close() }\n\ntype Res { id int } implements Closer\n\nfunc Close(r Res) {}\n\nfunc open(n int) Res { Res{id: n} }\n\n"
+	if pick == 19 {
+		for d in flowOf(res + "func spanCase() {\n\topen(\n\t\t1)\n}\n") {
+			if d.Length == 5 && strings.Contains(d.Message, "discarded") {
+				return true
+			}
+		}
+		return false
+	}
 	let cases = []flowCase{
-		flowCase{src: pre + "func maybe(n int) {\n\tlet a = open(1)\n\tif cond(n) {\n\t\tlend(a)\n\t} else {\n\t\tkeep(a)\n\t}\n\tlend(a)\n}\n", sub: "may have been handed off at"},
-		flowCase{src: pre + "func moved() {\n\tlet a = open(1)\n\tlet b = a\n\tlend(a)\n\tkeep(b)\n}\n", sub: "was handed off at"},
-		flowCase{src: pre + "func lentP(p Res) {\n\tkeep(p)\n}\n", sub: "is lent to lentP, so it cannot hand"},
-		flowCase{src: pre + "func nested() {\n\tlet a = open(1)\n\trun() {\n\t\ta.Close()\n\t}\n}\n", sub: "belongs to the enclosing function, which releases it"},
-		flowCase{src: pre + "func crossed() {\n\tlet a = open(1)\n\tboth(a, take(a))\n}\n", sub: "in the same call (resources R17)"},
-		flowCase{src: pre + "func lentElements() {\n\tlet l = []Res{open(1)}\n\tfor e in l {\n\t\tkeep(e)\n\t}\n}\n", sub: "is lent from l, so it cannot be handed off"},
-		flowCase{src: boxPre + "func fieldClosed() {\n\tlet b = Box{r: open(1), n: 1}\n\tb.r.Close()\n\tlendBox(b)\n}\n", sub: "cannot be used whole (resources R39, Gap 38)"},
-		flowCase{src: boxPre + "func fieldJoined(n int) {\n\tlet b = Box{r: open(1), n: n}\n\tif n > 1 {\n\t\tlend(b.r)\n\t} else {\n\t\tb.r.Close()\n\t}\n\tlendBox(b)\n}\n", sub: "cannot be used whole (resources R39, Gap 38)"},
+		flowCase{src: res + "func lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc cond(n int) bool { n > 2 }\n\nfunc maybe(n int) {\n\tlet a = open(1)\n\tif cond(n) {\n\t\tlend(a)\n\t} else {\n\t\tkeep(a)\n\t}\n\tlend(a)\n}\n", sub: "may have been handed off at"},
+		flowCase{src: res + "func lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc moved() {\n\tlet a = open(1)\n\tlet b = a\n\tlend(a)\n\tkeep(b)\n}\n", sub: "was handed off at"},
+		flowCase{src: res + "func keep(r own Res) {}\n\nfunc lentP(p Res) {\n\tkeep(p)\n}\n", sub: "is lent to lentP, so it cannot hand"},
+		flowCase{src: res + "func run(f func()) { f() }\n\nfunc nested() {\n\tlet a = open(1)\n\trun() {\n\t\ta.Close()\n\t}\n}\n", sub: "belongs to the enclosing function, which releases it"},
+		flowCase{src: res + "func take(r own Res) int { 0 }\n\nfunc both(r Res, n int) {}\n\nfunc crossed() {\n\tlet a = open(1)\n\tboth(a, take(a))\n}\n", sub: "in the same call (resources R17)"},
+		flowCase{src: res + "func keep(r own Res) {}\n\nfunc lentElements() {\n\tlet l = []Res{open(1)}\n\tfor e in l {\n\t\tkeep(e)\n\t}\n}\n", sub: "is lent from l, so it cannot be handed off"},
+		flowCase{src: res + "type Box { r Res, n int }\n\nfunc lendBox(b Box) {}\n\nfunc fieldClosed() {\n\tlet b = Box{r: open(1), n: 1}\n\tb.r.Close()\n\tlendBox(b)\n}\n", sub: "cannot be used whole (resources R39, Gap 38)"},
+		flowCase{src: res + "type Box { r Res, n int }\n\nfunc lend(r Res) {}\n\nfunc lendBox(b Box) {}\n\nfunc fieldJoined(n int) {\n\tlet b = Box{r: open(1), n: n}\n\tif n > 1 {\n\t\tlend(b.r)\n\t} else {\n\t\tb.r.Close()\n\t}\n\tlendBox(b)\n}\n", sub: "cannot be used whole (resources R39, Gap 38)"},
 		flowCase{src: "type Closer { Close() }\n\ntype Res { id int } implements Closer, Store\n\ntype Store { Get() int }\n\nfunc Close(r Res) {}\n\nfunc Get(r Res) int { r.id }\n\nfunc open(n int) Res { Res{id: n} }\n\nfunc closedWhileLent() {\n\tlet a = open(1)\n\twith context { Store: a } {\n\t\ta.Close()\n\t\tlet _ = Store.Get()\n\t}\n}\n", sub: "is lent to the with at"},
-		flowCase{src: heldPre + "func matched() {\n\tlet h Held = open(1)\n\tmatch h {\n\tcase Res as v:\n\t\tkeep(v)\n\tcase Empty:\n\t}\n\tmatch h {\n\tcase Res as v:\n\t\tlend(v)\n\tcase Empty:\n\t}\n}\n", sub: "the match pattern moves it"},
-		flowCase{src: heldPre + "func outerSubject() {\n\tlet h Held = open(1)\n\trun() {\n\t\tmatch h {\n\t\tcase Res as v:\n\t\t\tlend(v)\n\t\tcase Empty:\n\t\t}\n\t}\n}\n", sub: ""},
-		flowCase{src: ownPre + "func moved[T own](a own T) {\n\tlet b = a\n\tlendT(a)\n\tkeepT(b)\n}\n", sub: "is marked own, so its value has one owner"},
-		flowCase{src: ownPre + "func dropped[T own](a own T) {}\n", sub: "dropped at the end of its scope"},
-		flowCase{src: ownPre + "type Bad {}\n\nfunc failTake[T own](c bool, x own T) int fails Bad {\n\tif c {\n\t\treturn Bad\n\t}\n\tkeepT(x)\n\t0\n}\n", sub: "dropped at the end of its scope"},
-		flowCase{src: ownPre + "func brk[T own](mk func() T, n int) {\n\tfor _ in 0..n {\n\t\tlet b = mk()\n\t\tif cond(n) {\n\t\t\tbreak\n\t\t}\n\t\tkeepT(b)\n\t}\n}\n", sub: "dropped at the end of its scope"},
-		flowCase{src: "type Closer { Close() }\n\ntype File { fd int } implements Closer\n\nfunc Close(f File) {}\n\ntype MySome[T own] { Value T }\n\ntype MyHeld { F File }\n\ntype MyNone {}\n\ntype MyOpt[T own] = MySome[T] | MyNone\n\ntype Mixed[T own] = MySome[T] | MyHeld | MyNone\n\nfunc lendT[T own](x T) {}\n\nfunc keepT[T own](x own T) T { x }\n\nfunc toOpt[T own](o own MyOpt[T]) int {\n\tmatch o {\n\tcase MySome{Value: v}:\n\t\tlet _ = keepT(v)\n\t\t0\n\tcase MyNone:\n\t\t0\n\t}\n}\n", sub: ""},
+		flowCase{src: res + "type Empty {}\n\ntype Held = Res | Empty\n\nfunc lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc matched() {\n\tlet h Held = open(1)\n\tmatch h {\n\tcase Res as v:\n\t\tkeep(v)\n\tcase Empty:\n\t}\n\tmatch h {\n\tcase Res as v:\n\t\tlend(v)\n\tcase Empty:\n\t}\n}\n", sub: "the match pattern moves it"},
+		flowCase{src: res + "type Empty {}\n\ntype Held = Res | Empty\n\nfunc lend(r Res) {}\n\nfunc run(f func()) { f() }\n\nfunc outerSubject() {\n\tlet h Held = open(1)\n\trun() {\n\t\tmatch h {\n\t\tcase Res as v:\n\t\t\tlend(v)\n\t\tcase Empty:\n\t\t}\n\t}\n}\n", sub: ""},
+		flowCase{src: "func lendT[T own](x T) {}\n\nfunc keepT[T own](x own T) T { x }\n\nfunc moved[T own](a own T) {\n\tlet b = a\n\tlendT(a)\n\tkeepT(b)\n}\n", sub: "is marked own, so its value has one owner"},
+		flowCase{src: "func dropped[T own](a own T) {}\n", sub: "dropped at the end of its scope"},
+		flowCase{src: "func keepT[T own](x own T) T { x }\n\ntype Bad {}\n\nfunc failTake[T own](c bool, x own T) int fails Bad {\n\tif c {\n\t\treturn Bad\n\t}\n\tkeepT(x)\n\t0\n}\n", sub: "dropped at the end of its scope"},
+		flowCase{src: "func cond(n int) bool { n > 2 }\n\nfunc keepT[T own](x own T) T { x }\n\nfunc brk[T own](mk func() T, n int) {\n\tfor _ in 0..n {\n\t\tlet b = mk()\n\t\tif cond(n) {\n\t\t\tbreak\n\t\t}\n\t\tkeepT(b)\n\t}\n}\n", sub: "dropped at the end of its scope"},
+		flowCase{src: "type MySome[T own] { Value T }\n\ntype MyNone {}\n\ntype MyOpt[T own] = MySome[T] | MyNone\n\nfunc keepT[T own](x own T) T { x }\n\nfunc toOpt[T own](o own MyOpt[T]) int {\n\tmatch o {\n\tcase MySome{Value: v}:\n\t\tlet _ = keepT(v)\n\t\t0\n\tcase MyNone:\n\t\t0\n\t}\n}\n", sub: ""},
 		flowCase{src: "type Closer { Close() }\n\ntype File { fd int } implements Closer\n\nfunc Close(f File) {}\n\ntype MySome[T own] { Value T }\n\ntype MyHeld { F File }\n\ntype MyNone {}\n\ntype Mixed[T own] = MySome[T] | MyHeld | MyNone\n\nfunc dropMixed[T own](o own Mixed[T]) {}\n", sub: "dropped at the end of its scope"},
-		flowCase{src: pre + "func retJoin(n int) {\n\tlet a = open(1)\n\tif cond(n) {\n\t\tkeep(a)\n\t\treturn\n\t}\n\tlend(a)\n}\n", sub: ""},
-		flowCase{src: ownPre + "type Bad {}\n\nfunc fail(n int) int fails Bad {\n\tif n > 5 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc runMk[T own](mk func() T, f func(func() T) fails Bad) fails Bad { try f(mk) }\n\nfunc tryBlock[T own](mk func() T, n int) fails Bad {\n\ttry runMk(mk, func(m func() T) fails Bad {\n\t\tlet b = m()\n\t\tlet _ = fail(n)\n\t\tkeepT(b)\n\t})\n}\n", sub: ""},
+		flowCase{src: res + "func lend(r Res) {}\n\nfunc keep(r own Res) {}\n\nfunc cond(n int) bool { n > 2 }\n\nfunc retJoin(n int) {\n\tlet a = open(1)\n\tif cond(n) {\n\t\tkeep(a)\n\t\treturn\n\t}\n\tlend(a)\n}\n", sub: ""},
+		flowCase{src: "func keepT[T own](x own T) T { x }\n\ntype Bad {}\n\nfunc fail(n int) int fails Bad {\n\tif n > 5 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc runMk[T own](mk func() T, f func(func() T) fails Bad) fails Bad { try f(mk) }\n\nfunc tryBlock[T own](mk func() T, n int) fails Bad {\n\ttry runMk(mk, func(m func() T) fails Bad {\n\t\tlet b = m()\n\t\tlet _ = fail(n)\n\t\tkeepT(b)\n\t})\n}\n", sub: ""},
 	}
-	let mut ok = true
-	for c in cases {
-		let ds = flowOf(c.src)
-		ok = ok && if c.sub == "" { ds.Len() == 0 } else { flowHas(ds, c.sub) }
-	}
-	let spanDs = flowOf(pre + "func spanCase() {\n\topen(\n\t\t1)\n}\n")
-	let mut spanOk = false
-	for d in spanDs {
-		spanOk = spanOk || (d.Length == 5 && strings.Contains(d.Message, "discarded"))
-	}
-	assert ok && spanOk
+	let c = cases[pick]
+	let ds = flowOf(c.src)
+	if c.sub == "" { ds.Len() == 0 } else { flowHas(ds, c.sub) }
 }
 
 // flowCase is one source and the message fragment Flow must report on
@@ -4091,7 +4090,7 @@ test FlowCatchArmRunsFromFailure {
 }
 
 test FlowConversionMovesResource {
-	assert flowRulesRefuse("func f() {\n\tlet a = open(1)\n\tlendCloser(a)\n\tlend(a)\n}\n", "converting it to Closes moves it")
+	assert flowHas(flowOf("type S { ..Closer }\n\ntype R { n int } implements Closer, S\n\nfunc Close(r own R) {}\n\nfunc c(s S) {}\n\nfunc f() {\n\tlet a = R{n: 1}\n\tc(a)\n\tc(a)\n}\n"), "converting it to S moves it")
 }
 
 test FlowWithProviderOfPackageLetIsRefused {
@@ -4103,7 +4102,7 @@ test FlowWithHandsOffItsProvider {
 }
 
 test FlowHeldContextCannotBeTheBlockValue {
-	assert flowRulesRefuse("func f() Context[Store] {\n\tlet m = open(1)\n\tlet v = with context { Store: m } {\n\t\tlet _ = Store.Get()\n\t\tInForce[Store]()\n\t}\n\tv\n}\n", "cannot leave the block")
+	assert flowHas(flowOf("type S { Get() int }\n\ntype R { n int } implements Closer, S\n\nfunc Close(r own R) {}\n\nfunc Get(r R) int { r.n }\n\nfunc f() Context[S] {\n\tlet m = R{n: 1}\n\tlet v = with context { S: m } {\n\t\tlet _ = S.Get()\n\t\tInForce[S]()\n\t}\n\tv\n}\n"), "cannot leave the block")
 }
 
 // OwnClosureParamIsHandedOffOnce: an own parameter of a function literal
