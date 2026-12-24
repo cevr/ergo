@@ -24,15 +24,18 @@ type capturesWalk { cf capFile, own Map[int, []bool] }
 // frame inside the local's scope that holds both), and a use of a borrow
 // parameter in an escaping frame. A function literal or a trailing block
 // passed to a parameter marked own is an escaping frame: the callee may
-// keep it (calls, the typer's calls, give each callee's signature in s). A
+// keep it (typed, the typer's result, gives each callee's signature in s, a
+// function's or a function value's). A
 // function literal is an escaping frame too unless it is the callee or an
 // operand of a call, or a let binds it to an immutable local that only
 // runs in place (each use a call's callee or operand, a let's value, an
 // assignment or a text part, under no escaping frame). An operand of a
 // parameter not marked own (a generic one too) counts as a non-escaping
-// frame here, so the rule reports a subset of the Go checker's.
-func Captures(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, calls []expr.CallTo) []Diag {
-	let own = capturesOwnOperands(s, calls)
+// frame here, so the rule reports a subset of the Go checker's. An escaping
+// frame keeps what it captures, so a use in one of a non-escaping function
+// parameter declared outside it is S108 too (types.md, Function values 2).
+func Captures(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, typed expr.Typer) []Diag {
+	let own = capturesValueOperands(files, ps, s, typed)
 	let mut out = []Diag{}
 	for f, file in files {
 		let p = file.Parsed
@@ -41,6 +44,8 @@ func Captures(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, ca
 		}
 		let w = capturesWalkOf(files, u, ps, f, own)
 		let c = w.cf.c
+		let mut declared = []dense.ID[store.PNode]{}
+		let mut literal = []dense.ID[store.PNode]{}
 		for i in 0..syntax.NumNodes(p.Tree) {
 			let x = syntax.NodeAt(p.Tree, i)
 			match syntax.ViewOf(p.Tree, x) {
@@ -52,6 +57,16 @@ func Captures(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, ca
 				for j in 0..syntax.Len(sp.Names) {
 					out = w.capturesMut(syntax.Item(p.Tree, sp.Names, j), out)
 				}
+			case syntax.FuncDecl as fd:
+				declared = declared.Concat(nonEscapingParams(p, ps, f, syntax.FuncTypeOf(p.Tree, fd.Type).Params))
+			case syntax.LawDecl as ld:
+				match dense.Unpack(ld.Params) {
+				case option.Some{l}:
+					declared = declared.Concat(nonEscapingParams(p, ps, f, l))
+				case option.None:
+				}
+			case syntax.FuncLit as fl:
+				literal = literal.Concat(nonEscapingParams(p, ps, f, syntax.FuncTypeOf(p.Tree, fl.Type).Params))
 			case syntax.Field as fd:
 				match dense.Unpack(fd.Type) {
 				case option.Some{t}:
@@ -80,8 +95,75 @@ func Captures(files []bind.File, u bind.Uses, ps bind.Parents, s store.Store, ca
 			case _:
 			}
 		}
+		out = w.capturesHeld(declared, true, out)
+		out = w.capturesHeld(literal, false, out)
 	}
 	out
+}
+
+// capturesHeld is out with S108 at each use, in an escaping frame that
+// captures it, of one of params (non-escaping function parameters) or of a
+// local a let binds to one (escapingAliases). declared says params are a
+// function's or a law's: EscapingParams reads those, so a use it refuses
+// at its own place (keeps) is not refused here again.
+func capturesHeld(w capturesWalk, params []dense.ID[store.PNode], declared bool, out []Diag) []Diag {
+	let c = w.cf.c
+	let mut res = out
+	// The file is the tree's last row.
+	let file = syntax.NodeAt(c.p.Tree, syntax.NumNodes(c.p.Tree)-1)
+	for at in escapingAliases(c.p, c.u, c.ps, c.f, file, params) {
+		let (_, n) = nodeOf(c, at)
+		let fr = w.capturesFrameOf(n)
+		for use in usesOf(w.cf, n) {
+			if !capSome(w.capturesEscFrom(use, fr)) || (declared && keeps(c.p, c.ps, c.f, use, option.None, false, w)) {
+				continue
+			}
+			let name = syntax.NodeText(c.p, use)
+			let pos = syntax.NodePos(c.p, use)
+			res = res.Append(Diag{File: c.f, Offset: pos, Length: syntax.NodeEnd(c.p, use) - pos, Code: CodeType, Message: "\(name) is a non-escaping function value, and this function literal or block may outlive the call that received it or run on another task; capture it only in a block or literal passed to a non-escaping parameter, or write own before its parameter's type (types.md, Function values 2)"})
+		}
+	}
+	res
+}
+
+// NonEscapingCapturedByAnOwnOperandRefused: over seed n's forms (the frame
+// a literal, one in parentheses or a trailing block; its callee a function
+// or a function value; the callee's parameter own or not; the captured
+// value a function's, a law's or a literal's parameter, or a local a let
+// binds to one; that parameter own or not; the use a call, an argument of a
+// non-escaping parameter or one of an own parameter), Captures and
+// EscapingParams together refuse the use once, exactly where the Go checker
+// does (escaping.go, use: not allowed there, or allowed in an escaping
+// frame).
+law NonEscapingCapturedByAnOwnOperandRefused(n int) {
+	let form = (n%3 + 3) % 3
+	let holder = ((n/3)%4 + 4) % 4
+	let how = if holder == 3 { ((n/12)%2 + 2) % 2 } else { ((n/12)%3 + 3) % 3 }
+	let value = (n/36)%2 != 0
+	let calleeOwn = (n/72)%2 != 0
+	let outerOwn = (n/144)%2 != 0
+	let named = if calleeOwn { "keep" } else { "run" }
+	let bound = if value { "let c = " + named + "\n\t" } else { "" }
+	let name = if holder == 2 { "g" } else { "f" }
+	let before = (if value { "c" } else { named }) + (if form == 0 { "(func() { " } else if form == 1 { "((func() { " } else { "() { " }) + (if how == 0 { "" } else if how == 1 { "run(" } else { "keep(" })
+	let call = before + name + (if how == 0 { "()" } else { ")" }) + (if form == 0 { " })" } else if form == 1 { " }))" } else { " }" })
+	let param = "f " + (if outerOwn { "own " } else { "" }) + "func()"
+	let use = if holder == 0 {
+		"func use(" + param + ") {\n\t" + bound + call + "\n}\n"
+	} else if holder == 1 {
+		"law Use(" + param + ") {\n\t" + bound + call + "\n\ttrue\n}\n"
+	} else if holder == 2 {
+		"func use(" + param + ") {\n\tlet g = f\n\t" + bound + call + "\n}\n"
+	} else {
+		"func use() {\n\t" + bound + "let h = func(" + param + ") { " + call + " }\n\th(func() {})\n}\n"
+	}
+	let src = "func keep(k own func()) {}\n\nfunc run(k func()) { k() }\n\n" + use
+	let ds = capDiagsOf(src).Concat(escDiagsOf(src))
+	if !outerOwn && (calleeOwn || how == 2) {
+		ds.Len() == 1 && ds[0].Offset == strings.Index(src, before)+before.Len() && ds[0].Length == 1 && ds[0].Code == CodeType && strings.HasPrefix(ds[0].Message, name+(if how == 2 { " is a non-escaping function value: it may be called" } else { " is a non-escaping function value, and this function literal or block may outlive" }))
+	} else {
+		ds.Len() == 0
+	}
 }
 
 // capturesWalkOf is the capture rule's walk of file f, own the own
@@ -100,7 +182,7 @@ func capDiagsOf(src string) []Diag {
 	let mut s = bound
 	let k = expr.Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
 	let t = expr.Check(&s, k)
-	Captures(files, u, ps, s, t.Calls)
+	Captures(files, u, ps, s, t)
 }
 
 // capturesOwnOperands is, for each call of calls whose callee's
