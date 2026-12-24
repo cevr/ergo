@@ -1,0 +1,15 @@
+// An interpolated int alone was never refused: its digits are a host call.
+// The lowering itself reaches strconv for the quoted operands of a string
+// assert (here) and for the text of an interpolated float (cmd/prog), and
+// neither package imports it.
+
+// ones is an extern the evaluator has no native for, so the native
+// lowering judges the test.
+extern go math/bits.OnesCount64 func ones(x uint64) int
+
+func label(n int) string { "n=\(n)" }
+
+test AnInterpolatedIntNeedsNoImport {
+	assert label(ones(uint64(255))) == "n=8"
+	assert label(ones(uint64(0))-7) == "n=-7"
+}
