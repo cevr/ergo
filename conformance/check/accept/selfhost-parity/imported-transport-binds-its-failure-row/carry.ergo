@@ -1,0 +1,42 @@
+// A generic call's failure row is bound by the claim of its transport, also
+// when another package declares the transport: with no failure row (Clean)
+// and with one (Losing), when two packages declare a Clean with different
+// claims, and when the caller only reaches the transport through an import.
+
+import importedtransport/lossy
+import importedtransport/reach
+import importedtransport/wires
+import testing
+
+func answer(r wires.Ask) wires.Said { wires.Said{r.N + 1} }
+
+test AnImportedTransportCarries {
+	let out = testing.CarryTransport(wires.Clean, wires.Ask{1}, answer) catch {
+	case testing.Refused:
+		assert false
+		return
+	}
+	assert out.N == 2
+}
+
+test AnImportedTransportsFailureIsRefused {
+	let out = testing.CarryTransport(wires.Losing, wires.Ask{-1}, answer) catch {
+	case testing.Refused:
+		return
+	}
+	assert out.N == 1
+}
+
+test TwoTransportsOfOneNameKeepTheirClaims {
+	let out = testing.CarryTransport(lossy.Clean, wires.Ask{-1}, answer) catch {
+	case testing.Refused:
+		return
+	}
+	assert out.N == 1
+}
+
+test AReachedTransportCarries {
+	assert reach.Whole() == 2
+	assert reach.Lossy(1) == 2
+	assert reach.Lossy(-1) == 0
+}
