@@ -929,6 +929,9 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		}
 	}
 	if c.Trailing != dense.NoID[syntax.Node]() || !isSome(callee) {
+		if c.Trailing != dense.NoID[syntax.Node]() && !isSome(callee) {
+			methodsTrailingReceiver(s, k, t, fun)
+		}
 		if !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KIdent && !isBuiltin(k, *t, fun, "with") && !isBuiltin(k, *t, fun, "within") && !isBuiltin(k, *t, fun, "encode") && !isBuiltin(k, *t, fun, "decode") && !isBuiltin(k, *t, fun, "wired") && !isBuiltin(k, *t, fun, "len") && !isBuiltin(k, *t, fun, "hash") {
 			match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, fun)) {
 			case bind.Outside:
@@ -996,8 +999,8 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 // the written arguments type against the parameters before it, the
 // block's body is walked, and the call's type is f's result, or, when
 // the result names a type parameter, the result the block's tail binds
-// (blockResult). It is false for another callee or shape, which the
-// caller leaves untyped.
+// (blockResult). A callee that is a value is callTrailingValue's. It is
+// false for another callee or shape, which the caller leaves untyped.
 func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool, written []dense.ID[syntax.Node]) (bool, option.Option[dense.ID[store.TKey]]) {
 	let tr = tree(k, t.file)
 	let b = match dense.Unpack(c.Trailing) {
@@ -1010,7 +1013,10 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	case option.Some{Value: cf}:
 		cf
 	case option.None:
-		return (false, option.None)
+		if indexed {
+			return (false, option.None)
+		}
+		return callTrailingValue(s, k, t, x, c, b, n)
 	}
 	if syntax.KindOf(tr, b) != syntax.KBlockStmt {
 		return (false, option.None)
@@ -1132,13 +1138,106 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		return (true, some(r))
 	}
 	if !generic {
-		// The block's `try`s raise into the block, not the body around it.
-		openTries(t)
-		expr(s, k, t, b, Unsure)
-		let _ = closeTries(t)
+		callTrailingBlock(s, k, t, b, bsig)
 		return (true, some(r))
 	}
 	(true, blockResult(s, k, t, pnode(k, t.file, x), f, b, bsig, r))
+}
+
+// callTrailingBlock types the trailing block b as a function literal of
+// the fixed function type bsig (call.go blockLit): its tail is a value of
+// bsig's result, or discarded when bsig has none. Its `try`s raise into
+// it and its capabilities are its own, not the body's around it.
+func callTrailingBlock(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node], bsig dense.ID[store.TKey]) {
+	let outerWhat = t.what
+	let outerDefer = t.deferBranchHint
+	t.what = "the block's value"
+	t.deferBranchHint = false
+	openTries(t)
+	openUses(t)
+	match sigResult(*s, bsig) {
+	case option.Some{Value: r}:
+		tailBlock(s, k, t, b, Exactly{T: r})
+	case option.None:
+		expr(s, k, t, b, Unsure)
+	}
+	let _ = closeUses(t)
+	let _ = closeTries(t)
+	t.what = outerWhat
+	t.deferBranchHint = outerDefer
+}
+
+// callTrailingValue types v(a…) { block }, v a function value (a
+// parameter, a let, a field, a call's result): the block is the final
+// argument, typed as v's last parameter, and the call is recorded with
+// v's type, whose rows it charges (call.go callSig). It is false when the
+// callee is no value of a function type.
+func callTrailingValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, b dense.ID[syntax.Node], n int) (bool, option.Option[dense.ID[store.TKey]]) {
+	let tr = tree(k, t.file)
+	let fun = unparen(tr, c.Fun)
+	let kd = syntax.KindOf(tr, fun)
+	if (kd == syntax.KIdent || kd == syntax.KSelectorExpr) && !namesValue(s, k, t, fun) {
+		return (false, option.None)
+	}
+	let f = match expr(s, k, t, c.Fun, Free) {
+	case option.Some{Value: ft}:
+		infer.Unmarked(*s, ft)
+	case option.None:
+		return (false, option.None)
+	}
+	if store.KindOfType(*s, f) != store.KSig {
+		return (false, option.None)
+	}
+	let (params, r) = sigParts(*s, k, f, n+1)
+	if params.Len() != n+1 {
+		arity(k, t, x, n+1, params.Len(), 0)
+		args(s, k, t, c, []dense.ID[store.TKey]{})
+		expr(s, k, t, b, Unsure)
+		return (true, option.None)
+	}
+	addUsedSig(*s, t, f)
+	t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
+	args(s, k, t, c, params[0:n])
+	let bsig = infer.Unmarked(*s, params[n])
+	if store.KindOfType(*s, bsig) != store.KSig {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: b, Code: "S108", Message: "a trailing block is a function-literal argument, but the final parameter has type \(typePrint(*s, k, *t, params[n]))"})
+		expr(s, k, t, b, Unsure)
+		return (true, some(r))
+	}
+	let np = store.OperandsOf(*s, bsig).Len() - 3
+	if np > 0 {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: b, Code: "S108", Message: "a trailing block takes no parameters, but the parameter type \(typePrint(*s, k, *t, bsig)) has \(np); write a func literal"})
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: b, Code: "S108", Message: "this block cannot be \(typePrint(*s, k, *t, bsig)): the parameters or results differ"})
+	}
+	callTrailingBlock(s, k, t, b, bsig)
+	(true, some(r))
+}
+
+// TrailingBlockIsTheLastArgumentOfItsCallee: v() { block } types the
+// block as the last parameter of v, whether v is a declared function, a
+// parameter, a let or a field, and the call of a value is recorded with
+// v's type, whose needs the rows pass charges (callTrailingValue).
+law TrailingBlockIsTheLastArgumentOfItsCallee(callee uint8, fits bool, charged bool) {
+	let row = if charged { " needs Cap" } else { "" }
+	let sig = "func(f func() int\(row)) int\(row)"
+	let value = if fits { "1" } else { "\"s\"" }
+	let (decls, params, local, name) = match callee % 4 {
+	case 0:
+		("func run(f func() int\(row)) int\(row) { f() }\n", "", "", "run")
+	case 1:
+		("", "run \(sig)", "", "run")
+	case 2:
+		("", "", "\tlet run = \(sig) { f() }\n", "run")
+	case _:
+		("type Box { Run \(sig) }\n", "b Box", "", "b.Run")
+	}
+	let src = "type Cap { M() int }\n\(decls)func use(\(params)) int\(row) {\n\(local)\t\(name)() { \(value) }\n}\n"
+	let call = "\(name)() { \(value) }"
+	let at = strings.Index(src, call) + strings.Index(call, value)
+	let want = if fits { "" } else { "\(at) S108 a string literal takes only a string type, not int" }
+	assert typerDiags(src) == want
+	assert probeEntry(src, call, true) == "int"
+	callee%4 == 0 || probeSig(src, call) == "func(func() int\(row)) int\(row)"
 }
 
 // TrailingBlockCallsAreTyped: a call with a trailing block has its
@@ -4567,6 +4666,7 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			markBadNode(k, t, x, uint8(1))
 		}
 		if cl.Base == dense.NoID[syntax.Node]() && !outsideRec(*s, k, rt.Value) && !hasInvalidT(*s, rt.Value, 0) {
+			let repeatedField = callFieldKeysRepeat(p, cl)
 			let (r, targs) = recordOf(*s, k, rt.Value)
 			if r >= 0 && targs.Len() == k.Recs[r].Params.Len() && !k.Recs[r].Op && !k.Recs[r].Derived {
 				let nElts = syntax.Len(cl.Elts)
@@ -4590,13 +4690,13 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 					} else if allPos && nElts != nFields {
 						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a positional literal of \(typeText(*s, k, *t, rt.Value)) lists all \(nFields) fields, not \(nElts) (types.md, Structs 2)"})
 					}
-				} else if nFields > 0 {
+				} else if nFields > 0 && !repeatedField {
 					unsetDiag(s, k, t, x, unsetFields(p, cl, namesOf(k.Recs[r].Fields)), rt.Value)
 				}
 			} else if r < 0 && !hiddenRec(*s, k, rt.Value) && (syntax.Len(cl.Elts) == 0 || syntax.KindOf(tr, syntax.Item(tr, cl.Elts, 0)) == syntax.KKeyValueExpr) {
 				match fieldNames(*s, k, rt.Value) {
 				case option.Some{Value: names}:
-					if names.Len() > 0 {
+					if names.Len() > 0 && !repeatedField {
 						unsetDiag(s, k, t, x, unsetFields(p, cl, names), rt.Value)
 					}
 				case option.None:
@@ -4606,6 +4706,7 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	case option.None:
 	}
 	let mut keys = []string{}
+	let mut setFields = []string{}
 	for i in 0..syntax.Len(cl.Elts) {
 		let e = syntax.Item(tr, cl.Elts, i)
 		let mut done = false
@@ -4632,15 +4733,20 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 					t.what = prevWhat
 					done = true
 				} else if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
-					match fieldType(s, k, rt.Value, types.NameText(p, kv.Key), -1) {
+					let fname = types.NameText(p, kv.Key)
+					match fieldType(s, k, rt.Value, fname, -1) {
 					case option.Some[dense.ID[store.TKey]] as ft:
-						let prevWhat = t.what
-						t.what = "field " + types.NameText(p, kv.Key)
-						expr(s, k, t, kv.Value, Exactly{T: infer.Unmarked(*s, ft.Value)})
-						t.what = prevWhat
-						done = true
+						if slices.Contains(setFields, fname) {
+							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: kv.Key, Code: "S108", Message: "field \(fname) is set twice"})
+						} else {
+							setFields = setFields.Append(fname)
+							let prevWhat = t.what
+							t.what = "field " + fname
+							expr(s, k, t, kv.Value, Exactly{T: infer.Unmarked(*s, ft.Value)})
+							t.what = prevWhat
+							done = true
+						}
 					case option.None:
-						let fname = types.NameText(p, kv.Key)
 						let missingField = match fieldNames(*s, k, rt.Value) {
 						case option.Some{Value: fs}:
 							!slices.Contains(fs, fname)
@@ -4699,6 +4805,58 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		}
 	}
 	ty
+}
+
+// CompositeRecordFieldsAreSetOnce: a keyed record literal sets each field
+// once; a second key of a field already set is S108 at that key (types.md,
+// Structs 2). The seed draws the field order and the two equal keys.
+law CompositeRecordFieldsAreSetOnce(n int) {
+	let perms = [][]string{
+		[]string{"A", "B", "C"},
+		[]string{"A", "C", "B"},
+		[]string{"B", "A", "C"},
+		[]string{"B", "C", "A"},
+		[]string{"C", "A", "B"},
+		[]string{"C", "B", "A"},
+	}
+	let decl = perms[((n%perms.Len())+perms.Len())%perms.Len()]
+	let keys = perms[((n/perms.Len()%perms.Len())+perms.Len())%perms.Len()]
+	let dup = keys[((n/(perms.Len()*perms.Len())%keys.Len())+keys.Len())%keys.Len()]
+	let mut fields = []string{}
+	for f in decl {
+		fields = fields.Append(f + " int")
+	}
+	let mut vals = []string{}
+	let mut i = 1
+	for k in keys {
+		vals = vals.Append("\(k): \(i)")
+		i = i + 1
+	}
+	vals = vals.Append("\(dup): \(i)")
+	let src = "type Rec { " + strings.Join(fields, ", ") + " }\nfunc f() Rec { Rec{" + strings.Join(vals, ", ") + "} }\n"
+	let at = strings.Index(src, dup+": 4")
+	typerDiags(src) == "\(at) S108 field \(dup) is set twice"
+}
+
+// callFieldKeysRepeat is whether the keyed record literal cl names a field
+// key more than once.
+func callFieldKeysRepeat(p syntax.Parsed, cl syntax.CompositeLit) bool {
+	let tr = p.Tree
+	let mut seen = []string{}
+	for i in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(tr, cl.Elts, i)
+		if syntax.KindOf(tr, e) == syntax.KKeyValueExpr {
+			let kv = syntax.KeyValueExprOf(tr, e)
+			if syntax.KindOf(tr, kv.Key) == syntax.KIdent {
+				let fn = types.NameText(p, kv.Key)
+				if slices.Contains(seen, fn) {
+					return true
+				}
+				seen = seen.Append(fn)
+			}
+		}
+	}
+	false
 }
 
 // unread records the value x of a literal of the record type ty when ty

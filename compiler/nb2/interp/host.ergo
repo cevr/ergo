@@ -298,10 +298,12 @@ func hostPanics(entry HostOp) bool {
 // (fds: each number to the absolute, confined path it opened; hostfd.ergo)
 // and its sockets (socks, hostsock.ergo) and the Files it opened (files,
 // hostroot.ergo), and the arguments its runner made for a case in a test
-// folder (args: hostCaseArgs).
-type hostState { clock0 option.Option[time.Time], roots []fs.HostRoot, locks Map[int, fs.FileLock], nextLock int, folder string, fds Map[int, string], socks hostsockState, files hostrootState, args []string, runs []testsandboxRunning, procs Map[int, exec.Running] }
+// folder (args: hostCaseArgs), and the Host an interactive start of a run
+// in no test folder runs on (direct: RunHost's x, none for every run
+// CallHostIn makes, whose sandbox Host is not one to start on bare).
+type hostState { clock0 option.Option[time.Time], roots []fs.HostRoot, locks Map[int, fs.FileLock], nextLock int, folder string, fds Map[int, string], socks hostsockState, files hostrootState, args []string, runs []testsandboxRunning, procs Map[int, exec.Running], direct option.Option[exec.Host] }
 
-func newHostState() hostState { hostState{clock0: option.None, roots: []fs.HostRoot{}, locks: Map[int, fs.FileLock]{}, nextLock: 1, folder: "", fds: Map[int, string]{}, socks: hostsockNewState(), files: hostrootNewState(), args: []string{}, runs: []testsandboxRunning{}, procs: Map[int, exec.Running]{}} }
+func newHostState() hostState { hostState{clock0: option.None, roots: []fs.HostRoot{}, locks: Map[int, fs.FileLock]{}, nextLock: 1, folder: "", fds: Map[int, string]{}, socks: hostsockNewState(), files: hostrootNewState(), args: []string{}, runs: []testsandboxRunning{}, procs: Map[int, exec.Running]{}, direct: option.None} }
 
 // hostCaseArgs is what the run of st reads as its arguments
 // (ergo_os_args): a case in a test folder reads the list its runner made
@@ -440,10 +442,13 @@ func runHostWith(p mir.Program, args []V, steps int, initialTape []HostOp, ask f
 // of the run goes on inside that call (driveHost), so each root the run
 // opened stays open until the run ends. A root the program closed is
 // closed for it at once: its cell says so and each read of it answers
-// "file already closed" without the host (performRootOp).
-func RunHost(p mir.Program, args []V, steps int, cores int, h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) (Machine, Result) needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
+// "file already closed" without the host (performRootOp). x is the Host a
+// program the run starts with an input pipe runs on, unconfined: only an
+// entry that holds Ambient has one to give, and with none such a start
+// fails as on a host with no sandbox (testsandboxStart).
+func RunHost(p mir.Program, args []V, steps int, cores int, h option.Option[fs.Host], x option.Option[exec.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) (Machine, Result) needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	let mut m = New(p, steps)
-	let r = CallHost(&m, m.P.Entry, args, true, cores, h, open)
+	let r = CallHost(&m, m.P.Entry, args, true, cores, h, x, open)
 	(m, r)
 }
 
@@ -455,15 +460,21 @@ func RunHost(p mir.Program, args []V, steps int, cores int, h option.Option[fs.H
 // without, the machine keeps those of an earlier call (the law runner's
 // next case on the same machine). Its row is RunHost's: it performs what
 // RunHost performs.
-func CallHost(m mut Machine, fi int, args []V, inits bool, cores int, h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
-	callHostIn(m, fi, args, inits, cores, "", []string{}, option.None, h, open)
+func CallHost(m mut Machine, fi int, args []V, inits bool, cores int, h option.Option[fs.Host], x option.Option[exec.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
+	callHostOn(m, fi, args, inits, cores, "", []string{}, option.None, x, h, open)
 }
 
 // callHostIn is CallHost confined to the test folder folder ("" for none:
 // CallHost itself), as CallHostIn documents.
 func callHostIn(m mut Machine, fi int, args []V, inits bool, cores int, folder string, caseArgs []string, sandbox option.Option[exec.Host], h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
+	callHostOn(m, fi, args, inits, cores, folder, caseArgs, sandbox, option.None, h, open)
+}
+
+// callHostOn is callHostIn with the Host direct for an interactive start
+// of a run in no test folder: CallHost's alone to give.
+func callHostOn(m mut Machine, fi int, args []V, inits bool, cores int, folder string, caseArgs []string, sandbox option.Option[exec.Host], direct option.Option[exec.Host], h option.Option[fs.Host], open func(string, func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed) Result needs fs.Files | fs.Writes | fs.Scans | fs.Entries | fs.Owns | fs.Pages | io.Stderr | os.Process | os.Self | time.Clock | rand.Random | rand.Secure | exec.Runner {
 	m.hostWait = true
-	let mut st = hostState{..newHostState(), folder: folder, args: caseArgs}
+	let mut st = hostState{..newHostState(), folder: folder, args: caseArgs, direct: direct}
 	let cwd = os.Process.Getwd() catch { case os.NoWorkdir: "" }
 	if inits {
 		initHostGlobals(m)
