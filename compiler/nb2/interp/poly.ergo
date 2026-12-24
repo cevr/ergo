@@ -703,6 +703,8 @@ func failTag(p mut mir.Program, f mir.Func, ins mir.Ins, fn int, i int) int fail
 let polyHotPolySrc = embed.File[string]("poly.ergo")
 let polyHotSeqSrc = embed.File[string]("seq.ergo")
 let polyHotInterpSrc = embed.File[string]("interp.ergo")
+let polyHotSignalSrc = embed.File[string]("signalmodel.ergo")
+let polyHotReplaySrc = embed.File[string]("execreplay.ergo")
 
 // polyHotFuncParams returns the raw parameter list of top-level function name
 // in src, matching a declaration at column 0.
@@ -800,6 +802,17 @@ func polyHotHelperSigsOk() bool {
 		polyHotSigChecks(polyHotInterpSrc, "takesCell", []string{"[]mir.Func", "[]V"}) &&
 		polyHotSigChecks(polyHotInterpSrc, "mutRecv", []string{"[]mir.Func"}) &&
 		polyHotSigChecks(polyHotInterpSrc, "cellOf", []string{"[]mir.Func"})
+}
+
+// polyHotSitesOk is whether no step calls the by-value interpMaterialize,
+// which copies the whole Machine, its program included, at each call.
+func polyHotSitesOk() bool {
+	for src in []string{polyHotSeqSrc, polyHotInterpSrc, polyHotSignalSrc, polyHotReplaySrc} {
+		if strings.Index(src, "interpMaterialize(*m") >= 0 {
+			return false
+		}
+	}
+	true
 }
 
 func polyHotIns(op uint8, d int, a int, b int, c int, k int, xs []int, s string) mir.Ins {
@@ -972,12 +985,13 @@ func polyHotModel(a int, b int, reps int, mutCell bool) int {
 
 // InterpHotHelpersPassNoProgramOrLocalsByValue guards that failTag, callee,
 // stepSeq, interpMaterializeMut, takesCell, mutRecv and cellOf take no
-// Machine, mir.Program, []mir.Func or []V by value, that the interpreter's
+// Machine, mir.Program, []mir.Func or []V by value, that no step calls the
+// by-value interpMaterialize, that the interpreter's
 // work counter across repeated RFail + slice/map/iface ops stays O(1)
 // independent of the number of dummy functions N in mir.Program, and that
 // interpreter verdicts match the reference model across drawn programs.
 law InterpHotHelpersPassNoProgramOrLocalsByValue(a int8, b int8, repsRaw uint8, mutCell bool) {
-	if !polyHotHelperSigsOk() {
+	if !polyHotHelperSigsOk() || !polyHotSitesOk() {
 		return false
 	}
 	let av = int(a)
