@@ -16,10 +16,13 @@
 
 import core
 import github.com/cevr/ergo/modules/aws/aws
+import github.com/cevr/ergo/modules/aws/memory
 import github.com/cevr/ergo/modules/aws/s3
 import github.com/cevr/ergo/modules/objstore/objstore
 import http
 import option
+import slices
+import strings
 import sync
 import url
 
@@ -185,4 +188,22 @@ func List(b Bucket, prefix string) []objstore.Key fails objstore.Unavailable {
 			return unavailable(b, "a truncated listing has no NextContinuationToken")
 		}
 	}
+}
+
+// ListNamesEveryKeyPastAPage: over a service whose listing page is one key,
+// List names every key written, whole and in the order of their bytes. Each
+// key holds a '+' and a "%41", which unescape to other bytes unless the
+// service escaped them, so List must ask for the encoding it reads.
+law ListNamesEveryKeyPastAPage(first string, second string, rest []string) {
+	let serve = memory.Handler(memory.NewMemory())
+	let onePage = func(r http.Request) http.Response needs http.Streaming { serve(http.Request{..r, Query: r.Query.Append(http.Field{Name: "max-keys", Value: "1"})}) }
+	let b = New(s3.New(http.InMemory(onePage), aws.Unsigned), "bk")
+	let mut want = []objstore.Key{}
+	for i, name in []string{first, second}.Concat(rest) {
+		let key = objstore.ParseKey("\(i)+%41\(name)") catch { case core.Unsatisfied: continue }
+		b.CreateIfAbsent(key, name) catch { case objstore.Exists | objstore.Unavailable: return false }
+		want = want.Append(key)
+	}
+	let got = b.List("") catch { case objstore.Unavailable: return false }
+	got == slices.SortFunc(want, func(x objstore.Key, y objstore.Key) int { strings.Compare(string(x), string(y)) })
 }
