@@ -266,7 +266,7 @@ law WithLaterOperandUsesAnEarlierOperandsBinding(n int) {
 	let falls = if between == 2 { 1 } else { 0 }
 	let at = if between == 0 { 1 } else { 2 }
 	let facts = rowsFactLines(ordered)
-	rowsLines(ordered).Len() == falls && codes(ordered, "S101") == falls && facts[facts.Len()-1] == "0:Num" && facts[0] == (if both { "\(at):Tag | Num" } else { "\(at):Tag" }) && rowsLines(swapped).Len() == falls + 1 && codes(swapped, "S101") == falls && codes(swapped, "S102") == 1 && rowsLines(unbound).Len() == 1 && codes(unbound, "S102") == 1
+	rowsLines(ordered).Len() == falls && codes(ordered, "S101") == falls && facts[facts.Len()-1] == "0:Num" && facts[0] == (if both { "\(at):Num | Tag" } else { "\(at):Tag" }) && rowsLines(swapped).Len() == falls+1 && codes(swapped, "S101") == falls && codes(swapped, "S102") == 1 && rowsLines(unbound).Len() == 1 && codes(unbound, "S102") == 1
 }
 
 // withfactsSrc is the package of src, typed, and every with's facts of it.
