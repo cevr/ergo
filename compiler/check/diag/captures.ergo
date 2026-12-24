@@ -123,16 +123,15 @@ func capturesOwnOperands(s store.Store, calls []expr.CallTo) Map[int, []bool] {
 // the from-th on, is marked own; none when sig is no signature or marks
 // none of them.
 func capturesOwnMarks(s store.Store, sig dense.ID[store.TKey], from int) option.Option[[]bool] {
-	if store.KindOfType(s, sig) != store.KSig {
-		return option.None
-	}
-	let ops = store.OperandsOf(s, sig)
 	let mut marks = []bool{}
 	let mut any = false
-	for i in from..ops.Len()-3 {
-		let o = store.KindOfType(s, ops[i]) == store.KOwn
-		marks = marks.Append(o)
-		any = any || o
+	if store.KindOfType(s, sig) == store.KSig {
+		let ops = store.OperandsOf(s, sig)
+		for i in from..ops.Len()-3 {
+			let o = store.KindOfType(s, ops[i]) == store.KOwn
+			marks = marks.Append(o)
+			any = any || o
+		}
 	}
 	if any { option.Some{marks} } else { option.None }
 }
