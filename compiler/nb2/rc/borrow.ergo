@@ -141,6 +141,66 @@ func borrowedSlot(funcs []mir.Func, ins mir.Ins, i int) bool {
 
 func endsWith(xs []int, x int) bool { xs.Len() > 0 && xs[xs.Len()-1] == x }
 
+// borrowBytesTextParamRoots is the parameters of f from which a
+// single-def OField/OPayload/OMove chain feeds an OBytesText operand:
+// taking such a parameter (e.g. strings.String(b Builder) { b.buf.Text() })
+// lets rc.Insert drop the container before OBytesText so a unique dead
+// buffer moves into the string with zero allocation.
+func borrowBytesTextParamRoots(f mir.Func) []int {
+	let mut hasBT = false
+	for ins in f.Code {
+		if ins.Op == mir.OBytesText {
+			hasBT = true
+			break
+		}
+	}
+	if !hasBT {
+		return []int{}
+	}
+	let nl = f.Locals.Len()
+	let mut defCount = []int{}
+	let mut defAt = []int{}
+	for _ in 0..nl {
+		defCount = defCount.Append(0)
+		defAt = defAt.Append(-1)
+	}
+	for idx, ins in f.Code {
+		let d = insDef(ins)
+		if d >= 0 && d < nl {
+			defCount[d] = defCount[d] + 1
+			defAt[d] = idx
+		}
+		if (ins.Op == mir.OSetField || ins.Op == mir.OSetIndex) && ins.C < 0 && ins.D >= 0 && ins.D < nl {
+			defCount[ins.D] = defCount[ins.D] + 1
+		}
+	}
+	let mut out = []int{}
+	for ins in f.Code {
+		if ins.Op != mir.OBytesText {
+			continue
+		}
+		let mut cur = ins.A
+		let mut steps = 0
+		for cur >= 0 && cur < nl && steps <= nl {
+			if cur < f.Params {
+				out = addLoc(out, cur)
+				break
+			}
+			if defCount[cur] != 1 {
+				break
+			}
+			let di = f.Code[defAt[cur]]
+			if di.Op == mir.OField || di.Op == mir.OPayload || di.Op == mir.OMove {
+				cur = di.A
+				steps = steps + 1
+				continue
+			}
+			break
+		}
+	}
+	out
+}
+
 // keptBorrows is f's lent parameters less those some instruction of f
 // takes (takenAt), in the program funcs, and whether any was dropped.
 func keptBorrows(funcs []mir.Func, f mir.Func) ([]bool, bool) {
@@ -160,6 +220,12 @@ func keptBorrows(funcs []mir.Func, f mir.Func) ([]bool, bool) {
 				kept[q] = false
 				dropped = true
 			}
+		}
+	}
+	for q in borrowBytesTextParamRoots(f) {
+		if mir.LentParam(f, q) && kept[q] {
+			kept[q] = false
+			dropped = true
 		}
 	}
 	(kept, dropped)
@@ -200,7 +266,7 @@ func takenAt(funcs []mir.Func, f mir.Func, idx int, ins mir.Ins) []int {
 // borrowUseKind classifies how a MIR instruction uses a candidate borrowed
 // projection local. Exhaustively matched with no wildcard arm so every new
 // MIR op must be classified explicitly before admission.
-type borrowUseKind = borrowRead{} | borrowMove{} | borrowCall{} | borrowSlotB{} | borrowSlotBC{} | borrowForbid{}
+type borrowUseKind = borrowRead{} | borrowMove{} | borrowBytesText{} | borrowCall{} | borrowSlotB{} | borrowSlotBC{} | borrowForbid{}
 
 // borrowUseMap classifies every mir.Named op for borrowed projection uses.
 // Any op whose result may share an operand's RC block without its own count
@@ -213,7 +279,7 @@ let borrowUseMap = Map[uint8, string]{
 	mir.OFuncRef:     "forbid", mir.OTypeDesc: "forbid", mir.OGlobal: "forbid",
 	mir.OIfaceIs:     "read", mir.OIfaceData: "read", mir.OIfaceRef: "forbid",
 	mir.OMapHas:      "read", mir.OMapGet: "read", mir.OMapNext: "read", mir.OMapKeyAt: "read", mir.OMapValAt: "read",
-	mir.OSliceRepeat: "read", mir.OSliceClone: "read", mir.OSliceMake: "forbid", mir.OStringBytes: "read", mir.OBytesText: "forbid",
+	mir.OSliceRepeat: "read", mir.OSliceClone: "read", mir.OSliceMake: "forbid", mir.OStringBytes: "read", mir.OBytesText: "bytestext",
 	mir.OMove:        "move", mir.OVariant: "forbid", mir.ORec: "forbid", mir.OSlice: "forbid", mir.OMapLit: "forbid",
 	mir.OAppend:      "forbid", mir.OClosure: "forbid", mir.OIfaceMake: "forbid", mir.OMapDelete: "slotB",
 	mir.OSliceTakeAt: "slotB", mir.OBytesAppendStr: "slotB", mir.OBytesAppendFrom: "slotBC", mir.OSliceGrow: "slotB",
@@ -237,6 +303,9 @@ func borrowUseKindOf(op uint8) borrowUseKind {
 	if tag == "move" {
 		return borrowMove
 	}
+	if tag == "bytestext" {
+		return borrowBytesText
+	}
 	if tag == "call" {
 		return borrowCall
 	}
@@ -255,6 +324,8 @@ func borrowUseAllowed(funcs []mir.Func, mayPark []bool, f mir.Func, ins mir.Ins,
 		true
 	case borrowMove:
 		ins.D >= 0 && ins.D < cand.Len() && cand[ins.D] && ins.D != d && f.Locals[ins.D] == f.Locals[d]
+	case borrowBytesText:
+		ins.D >= 0 && ins.D < cand.Len() && cand[ins.D] && ins.D != d
 	case borrowCall:
 		if borrowInsMayPark(funcs, mayPark, ins) {
 			return false
@@ -482,7 +553,13 @@ func borrowOnChain(candMask []bool, src []int, d int, target int) bool {
 type borrowMoveDep { anc int, dep int }
 
 func borrowSameTypeMoveToCand(f mir.Func, ins mir.Ins, candMask []bool) bool {
-	ins.Op == mir.OMove && ins.D >= 0 && ins.D < candMask.Len() && candMask[ins.D] && ins.A >= 0 && ins.A < f.Locals.Len() && f.Locals[ins.D] == f.Locals[ins.A]
+	if ins.D < 0 || ins.D >= candMask.Len() || !candMask[ins.D] || ins.A < 0 || ins.A >= f.Locals.Len() {
+		return false
+	}
+	if ins.Op == mir.OBytesText {
+		return true
+	}
+	ins.Op == mir.OMove && f.Locals[ins.D] == f.Locals[ins.A]
 }
 
 // borrowWrittenAt is the locals ins modifies, consumes, passes at a mut
@@ -694,6 +771,12 @@ func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore 
 					anyCand = true
 				}
 			}
+		} else if op == mir.OBytesText {
+			if ins.A >= 0 && ins.A < nl && ins.A != d {
+				cand[d] = true
+				src[d] = ins.A
+				anyCand = true
+			}
 		} else if op == mir.OMove {
 			if ins.A >= 0 && ins.A < nl && ins.A != d && f.Locals[d] == f.Locals[ins.A] {
 				cand[d] = true
@@ -858,6 +941,14 @@ func borrowInferFunc(t mir.Table, funcs []mir.Func, mayPark []bool, mayRefStore 
 					}
 					if ins.Op == mir.OMove {
 						if ins.D >= 0 && ins.D < nl && candMask[ins.D] && ins.D != u && f.Locals[ins.D] == f.Locals[u] {
+							if !slices.Contains(candMoveUseDst[u], ins.D) {
+								candMoveUseDst[u] = candMoveUseDst[u].Append(ins.D)
+							}
+						} else {
+							candBadUse[u] = true
+						}
+					} else if ins.Op == mir.OBytesText {
+						if ins.D >= 0 && ins.D < nl && candMask[ins.D] && ins.D != u {
 							if !slices.Contains(candMoveUseDst[u], ins.D) {
 								candMoveUseDst[u] = candMoveUseDst[u].Append(ins.D)
 							}
