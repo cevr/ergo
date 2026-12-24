@@ -4601,6 +4601,36 @@ func inferred(s mut store.Store, k Pkg, t mut Typer, g BareLit) option.Option[de
 	}
 }
 
+// callUnknownFieldLiteral refuses x, the value of a field its record does not
+// have, where x is a literal with its type elided ({…}): no field gives it a
+// type (the Go checker's strayValue, expr.go). What it holds is not typed.
+func callUnknownFieldLiteral(k Pkg, t mut Typer, x dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(tree(k, t.file), x) {
+	case syntax.CompositeLit as cl:
+		if cl.Type != dense.NoID[syntax.Node]() {
+			return false
+		}
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a composite literal without a type needs one from its context"})
+		markBadNode(k, t, x, uint8(1))
+		true
+	case _:
+		false
+	}
+}
+
+// AnUnknownFieldsLiteralWritesItsType: under a key that is no field of the
+// record, a literal with its type elided is S108 at the literal, beside the
+// key's S104, and nothing within it is reported; a literal that writes its
+// type adds nothing. The draw is the value.
+law AnUnknownFieldsLiteralWritesItsType(which uint8) {
+	let values = []string{"{}", "{A: 1}", "{A: \"s\"}", "S{A: 1}"}
+	let value = values[int(which)%values.Len()]
+	let head = "type S { A int }\ntype P { X S }\nfunc f() P { P{X: S{A: 1}, "
+	let key = "\(head.Len()) S104 P has no field Y"
+	let want = if startsWith(value, "S") { key } else { "\(key)\n\(head.Len() + 3) S108 a composite literal without a type needs one from its context" }
+	typerDiags(head+"Y: "+value+"} }\n") == want
+}
+
 // composite types T{…}: T as written, or, for a generic record or
 // variant written without its type arguments, the type its expected type
 // fixes (types.Elided); a record's fields, a slice's elements and a map's
@@ -4773,6 +4803,9 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 						if missingField && !outsideRec(*s, k, rt.Value) && !hasInvalidT(*s, rt.Value, 0) && (isKnownRecord(*s, k, rt.Value) || foreignRecord(*s, k, rt.Value)) {
 							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: kv.Key, Code: "S104", Message: "\(typeText(*s, k, *t, rt.Value)) has no field \(fname)"})
 							markBadNode(k, t, kv.Key, uint8(1))
+							if callUnknownFieldLiteral(k, t, kv.Value) {
+								done = true
+							}
 						}
 						unread(*s, k, t, rt.Value, kv.Value)
 					}
