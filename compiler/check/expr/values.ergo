@@ -19,6 +19,7 @@ import compiler/check/infer
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
+import strings
 import dense
 import option
 
@@ -184,6 +185,180 @@ func packageContexts(s mut store.Store, k Pkg, t mut Typer) {
 // ownParams is the bracket parameters of the function being typed, none
 // for a package let.
 func ownParams(k Pkg, t Typer) []string { if t.fn >= 0 { k.Fns[t.fn].Params } else { []string{} } }
+
+// ValuesTaken is what a call of a function value takes: whether it takes
+// each parameter, and each parameter's name, _ where it is written without
+// one and "" where none is known. Both are empty for a value that is no
+// function.
+type ValuesTaken { Taken []bool, Names []string }
+
+// ValuesTakes is what a call of the function value x of file, typed got,
+// takes. A declared function's name is typed without its own marks, and so
+// is a let of that name, so they are read where they are written: at the
+// function x names, at the function type or literal x is declared with, or
+// at the value a let without a type binds; else got says them, and no name
+// (the Go checker's Signature.Takes; resources R15, R17). A let that waits
+// for itself has no type, so no caller has a got to ask with.
+func ValuesTakes(s mut store.Store, k Pkg, t Typer, file int, x dense.ID[syntax.Node], got dense.ID[store.TKey]) ValuesTaken {
+	let sig = match Underlying(s, k, got) {
+	case option.Some{Value: u}:
+		u
+	case option.None:
+		infer.Unmarked(*s, got)
+	}
+	if store.KindOfType(*s, sig) != store.KSig {
+		return ValuesTaken{Taken: []bool{}, Names: []string{}}
+	}
+	let ops = store.OperandsOf(*s, sig)
+	valuesTakesAt(s, k, t, file, x, ops[0:ops.Len()-3])
+}
+
+// valuesTakesAt is ValuesTakes for a value whose type has the parameters ps.
+func valuesTakesAt(s mut store.Store, k Pkg, t Typer, file int, x dense.ID[syntax.Node], ps []dense.ID[store.TKey]) ValuesTaken {
+	let p = k.Parsed[file]
+	let u = unparenExpr(p.Tree, x)
+	match valuesFnNamed(s, k, t, file, u) {
+	case option.Some{Value: f}:
+		if f.Takes.Len() == ps.Len() {
+			return ValuesTaken{Taken: f.Takes, Names: valuesTakenNames(f.Pnames)}
+		}
+	case option.None:
+	}
+	let kind = syntax.KindOf(p.Tree, u)
+	if kind == syntax.KFuncLit {
+		return valuesTakesWritten(*s, p, dense.OptOf(syntax.FuncLitOf(p.Tree, u).Type), ps)
+	}
+	if kind == syntax.KIdent {
+		match bind.ResolutionOf(k.U, k.Ps, pnode(k, file, u)) {
+		case bind.Declared as d:
+			match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+			case option.Some{Value: up}:
+				let (at, row) = bind.RowOf(k.Ps, up)
+				let q = k.Parsed[at]
+				match syntax.ViewOf(q.Tree, syntax.NodeAt(q.Tree, row)) {
+				case syntax.Field as fd:
+					return valuesTakesWritten(*s, q, fd.Type, ps)
+				case syntax.VarSpec as v:
+					match dense.Unpack(v.Value) {
+					case option.Some{Value: value}:
+						if v.Type == dense.NoID[syntax.Node]() && syntax.Len(v.Names) == 1 {
+							return valuesTakesAt(s, k, t, at, value, ps)
+						}
+					case option.None:
+					}
+					return valuesTakesWritten(*s, q, v.Type, ps)
+				case _:
+				}
+			case option.None:
+			}
+		case _:
+		}
+	}
+	valuesTakesWritten(*s, p, dense.NoID[syntax.Node](), ps)
+}
+
+// valuesTakesWritten is what the function type written at ft takes; what the
+// parameter types ps say when ft is no function type (a name of one, or
+// nothing written).
+func valuesTakesWritten(s store.Store, p syntax.Parsed, ft dense.Opt[syntax.Node], ps []dense.ID[store.TKey]) ValuesTaken {
+	let mut typed = []bool{}
+	let mut none = []string{}
+	for o in ps {
+		typed = typed.Append(assignOwnMark(s, o))
+		none = none.Append("")
+	}
+	match dense.Unpack(ft) {
+	case option.Some{Value: x}:
+		let w = written(s, p, unparenExpr(p.Tree, x), ps, ps.Len(), typed)
+		if w.names.Len() == ps.Len() {
+			return ValuesTaken{Taken: w.taken, Names: valuesTakenNames(w.names)}
+		}
+	case option.None:
+	}
+	ValuesTaken{Taken: typed, Names: none}
+}
+
+// valuesTakenNames is the parameter names as written, _ for one without.
+func valuesTakenNames(names []string) []string {
+	let mut out = []string{}
+	for n in names {
+		out = out.Append(if n == "" { "_" } else { n })
+	}
+	out
+}
+
+// valuesFnNamed is the function u names, of this package or of an import,
+// with type arguments or without; none for any other value.
+func valuesFnNamed(s mut store.Store, k Pkg, t Typer, file int, u dense.ID[syntax.Node]) option.Option[Fn] {
+	let tr = tree(k, file)
+	let kind = syntax.KindOf(tr, u)
+	if kind == syntax.KIndexExpr {
+		return valuesFnNamed(s, k, t, file, unparenExpr(tr, syntax.IndexExprOf(tr, u).X))
+	}
+	if kind == syntax.KSelectorExpr {
+		let mut reader = t
+		reader.file = file
+		return importedFn(s, k, &reader, dense.OptOf(syntax.SelectorExprOf(tr, u).Sel))
+	}
+	if kind == syntax.KIdent {
+		match bind.ResolutionOf(k.U, k.Ps, pnode(k, file, u)) {
+		case bind.Declared as d:
+			let f = FnAt(k, d.At)
+			if f >= 0 {
+				return option.Some{Value: k.Fns[f]}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+// AFunctionValueTakesWhatItsFunctionTakes: a call through a local g takes
+// the parameters written own where g's function is written, by their names
+// there, whether g is a literal, a function of the package or of an import,
+// a generic one with its type argument, a let of such a let, a package let
+// or a parameter of a written function type, whose own parameters may have
+// no name; a parameter written without own is lent.
+// Mutant: values-named-function-takes-nothing.
+law AFunctionValueTakesWhatItsFunctionTakes(form uint8, first bool, second bool, again bool) {
+	let ps = "a \(if first { "own " } else { "" })int, b \(if second { "own " } else { "" })int"
+	let value = []string{"keep", "lib.Keep", "each[int]", "(keep)", "func(\(ps)) {}", "kept", "par", "anon"}[int(form)%8]
+	let decls = "import m/lib\n\nfunc keep(\(ps)) {}\n\nfunc each[T own](\(strings.ReplaceAll(ps, "int", "T"))) {}\n\nlet kept = keep\n\n"
+	let lets = if again { "\tlet h = \(value)\n\tlet g = h\n" } else { "\tlet g = \(value)\n" }
+	valuesTakesOf("func Keep(\(ps)) {}\n", decls+"func f(par func(\(ps)), anon func(\(strings.ReplaceAll(strings.ReplaceAll(ps, "a ", ""), "b ", "")))) {\n\(lets)\tg(1, 2)\n}\n") == if form%8 == 7 { "\(first) _, \(second) _" } else { "\(first) a, \(second) b" }
+}
+
+// valuesTakesOf is what the one call of a g in src takes, src a package that
+// imports m/lib, the package of the file lib.
+func valuesTakesOf(lib string, src string) string {
+	let dep = depPkg("m/lib", lib)
+	let iface = types.Interface(dep.S, dep.K.Parsed, dep.K.Kinds, dep.K.Ext, dep.K.Foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("m/app", files), []store.Frozen{store.Freeze(dep.S)}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{iface}, false), []Dep{dep})
+	let t = Check(&s, k)
+	let tr = files[0].Parsed.Tree
+	let mut out = []string{}
+	for i in 0..syntax.NumNodes(tr) {
+		let x = syntax.NodeAt(tr, i)
+		if syntax.KindOf(tr, x) != syntax.KCallExpr {
+			continue
+		}
+		let fun = syntax.CallExprOf(tr, x).Fun
+		let at = bind.PNodeOf(ps, 0, fun)
+		for e in t.Entries {
+			if e.At == at && types.NameText(files[0].Parsed, fun) == "g" {
+				let v = ValuesTakes(&s, k, t, 0, fun, e.T)
+				for j in 0..v.Taken.Len() {
+					out = out.Append("\(v.Taken[j]) \(v.Names[j])")
+				}
+			}
+		}
+	}
+	strings.Join(out, ", ")
+}
 
 // valuesUncalledOperation is whether the selector x, which no call has as
 // its callee, names an operation of a capability (Clock.Now,

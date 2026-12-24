@@ -3063,6 +3063,40 @@ func calleeName(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun de
 	}
 }
 
+// flowFnValueHands is how a call of the function value fun hands off each of
+// its arguments, "" for one it lends (expr.ValuesTakes), in the words of the
+// Go checker (ownership.go call, CallFuncValue). A selector is not read
+// here: an operation of an operation type says its own takes
+// (flowMemberTakes).
+func flowFnValueHands(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun dense.ID[syntax.Node]) []string {
+	let mut out = []string{}
+	if syntax.KindOf(wk.Parsed[w.file].Tree, fun) == syntax.KSelectorExpr {
+		return out
+	}
+	match typeOf(w, ws, wk, wt, fun) {
+	case option.Some{Value: ft}:
+		let mut s = ws
+		let v = expr.ValuesTakes(&s, wk, wt, w.file, fun, ft)
+		for i in 0..v.Taken.Len() {
+			out = out.Append(if !v.Taken[i] { "" } else if v.Names[i] == "" { "the function value takes it" } else { "the function value takes \(v.Names[i])" })
+		}
+	case option.None:
+	}
+	out
+}
+
+// AFunctionValueHandsOffWhatItTakes: a resource given to a let of a named
+// function, a literal or a parameter of function type is handed off where
+// that function writes own, so a second call is refused; where it writes
+// none both calls borrow.
+// Mutant: flow-none-branch-reads-no-function-value-takes.
+law AFunctionValueHandsOffWhatItTakes(own bool, form uint8) {
+	let mark = if own { "own " } else { "" }
+	let value = []string{"keep", "func(r \(mark)Res) {}", "par"}[int(form)%3]
+	let ds = flowOf("type Closer { Close() }\n\ntype Res { n int } implements Closer\n\nfunc Close(_ Res) {}\n\nfunc keep(r \(mark)Res) {}\n\nfunc f(x own Res, par func(r \(mark)Res)) {\n\tlet g = \(value)\n\tg(x)\n\tg(x)\n\tx.Close()\n}\n")
+	if own { flowHas(ds, "(the function value takes r) and cannot be used after that") } else { !flowHas(ds, "handed off") }
+}
+
 // calleeText is the written callee of a call, for a message: f, or x.f
 // when x is a name (ownership.go calleeText).
 func calleeText(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun dense.ID[syntax.Node]) string {
@@ -3176,9 +3210,12 @@ func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 			eval(w, ws, wk, wt, c.Fun, mLend, noHand())
 		}
 		let name = calleeName(w, ws, wk, wt, c.Fun)
+		let hands = w.flowFnValueHands(ws, wk, wt, fun)
 		for i in 0..syntax.Len(c.Args) {
 			let a = syntax.Item(wk.Parsed[w.file].Tree, c.Args, i)
-			if i < takes.Len() && takes[i] {
+			if i < hands.Len() && hands[i] != "" {
+				eval(w, ws, wk, wt, a, mMove, handAt(at(w, ws, wk, wt, a), hands[i]))
+			} else if i < takes.Len() && takes[i] {
 				eval(w, ws, wk, wt, a, mMove, handAt(at(w, ws, wk, wt, a), "\(name) takes it"))
 			} else {
 				eval(w, ws, wk, wt, a, mLend, noHand())
