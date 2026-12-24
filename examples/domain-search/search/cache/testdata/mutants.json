@@ -96,6 +96,50 @@
       "killers": [
         "examples/domain-search/search/cache:law:CutThenBeginIsNewGeneration"
       ]
+    },
+    {
+      "name": "fd2-cache-cut-drops-settled",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/cache/cache.ergo",
+      "from": "\t\tcase Settled[V]:\n\t\t\tc\n",
+      "to": "\t\tcase Settled[V]:\n\t\t\tCache[K, V]{..c, entries: c.entries.Delete(k), recent: slices.Filter(c.recent, func(x K) bool { x != k })}\n",
+      "rule": "A cut ends a load only; a settled entry stays (law CacheFollowsModel).",
+      "killers": [
+        "examples/domain-search/search/cache:law:CacheFollowsModel"
+      ]
+    },
+    {
+      "name": "fd2-cache-hit-renews-freshness",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/cache/cache.ergo",
+      "from": "\t\t\t\treturn Got[K, V]{Cache: Cache[K, V]{..c, recent: slices.Filter(c.recent, func(x K) bool { x != k }).Append(k)}, Look: Fresh[V]{Value: s.Value}}\n",
+      "to": "\t\t\t\tlet mut renewed = c.entries\n\t\t\t\trenewed[k] = Settled[V]{Value: s.Value, At: now}\n\t\t\t\treturn Got[K, V]{Cache: Cache[K, V]{..c, entries: renewed, recent: slices.Filter(c.recent, func(x K) bool { x != k }).Append(k)}, Look: Fresh[V]{Value: s.Value}}\n",
+      "rule": "A hit changes the recency, never the freshness (law HitKeepsFreshness; the model's RenewOnHit).",
+      "killers": [
+        "examples/domain-search/search/cache:law:HitKeepsFreshness"
+      ]
+    },
+    {
+      "name": "fd2-cache-pending-evicted",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/cache/cache.ergo",
+      "from": "entries: entries, recent: slices.Filter(c.recent, func(x K) bool { x != k }), next: c.next + 1}",
+      "to": "entries: entries, recent: slices.Filter(c.recent, func(x K) bool { x != k }).Append(k), next: c.next + 1}",
+      "rule": "A pending entry is never evicted (law PendingNeverEvicted).",
+      "killers": [
+        "examples/domain-search/search/cache:law:PendingNeverEvicted"
+      ]
+    },
+    {
+      "name": "fd2-cache-cut-reuses-gen",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/cache/cache.ergo",
+      "from": "\t\t\tCache[K, V]{..c, entries: c.entries.Delete(k)}\n",
+      "to": "\t\t\tCache[K, V]{..c, entries: c.entries.Delete(k), next: c.next - 1}\n",
+      "rule": "A load after a cut has a new generation (law CutThenBeginIsNewGeneration; the model's KeepPending).",
+      "killers": [
+        "examples/domain-search/search/cache:law:CutThenBeginIsNewGeneration"
+      ]
     }
   ]
 }
