@@ -174,14 +174,13 @@ func Size(b SocketShm) int {
 }
 
 // DupFD implements ShmBuffer.DupFD: the memory's descriptor, adopted as a
-// net.FD to send with wl_shm.create_pool.
+// net.FD to send with wl_shm.create_pool; closing the FD leaves no
+// descriptor of the handoff open.
 func DupFD(b SocketShm) net.FD fails ShmFailed {
 	try b.socketOpen()
-	let raw = b.shm.DupFD() catch {
+	b.net.AdoptShm(b.shm) catch {
 	case fs.ShmFailed as e:
 		return ShmFailed{Reason: e.Reason}
-	}
-	b.net.AdoptFD(raw) catch {
 	case net.Failed, net.Denied, net.Unsupported:
 		return ShmFailed{Reason: "the net host cannot adopt the shared memory's descriptor"}
 	}

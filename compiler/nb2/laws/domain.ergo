@@ -746,6 +746,22 @@ func drawLen(r mut rng, refs Map[string, RefinedType], key string, capLen int) i
 	nextIntn(r, capLen+1)
 }
 
+// domainStringLen is the length of a string whose type bounds none, drawn
+// as the Go route draws it (testgen.Stream.Str): half the time 0..5, else
+// one of 0..size. A drawn zero is the empty string on both routes; any other
+// draw of 0..size spreads over 1..capLen here, whose cap is in bytes, so a
+// longer reach never makes the empty string rarer.
+func domainStringLen(r mut rng, size int, capLen int) int {
+	let short = nextIntn(r, 6)
+	if nextIntn(r, 2) == 0 {
+		return short
+	}
+	if nextIntn(r, size+1) == 0 {
+		return 0
+	}
+	1 + nextIntn(r, capLen)
+}
+
 func drawInt(r mut rng, t mir.Type, caseIdx int) int {
 	if caseIdx == 0 {
 		return 0
@@ -791,7 +807,13 @@ func drawFloat(r mut rng, caseIdx int) float64 {
 
 func drawString(r mut rng, refs Map[string, RefinedType], key string, caseIdx int, size int, depth int) string {
 	let capLen = stringLenCap(size, depth)
-	let mut n = drawLen(r, refs, key, capLen)
+	let hasLens = match refs.Get(key) {
+	case option.Some as rf:
+		rf.Value.Ref.Len
+	case option.None:
+		false
+	}
+	let mut n = if hasLens { drawLen(r, refs, key, capLen) } else { domainStringLen(r, size, capLen) }
 	if caseIdx == 0 && n == 0 {
 		return ""
 	}
@@ -1699,4 +1721,29 @@ law AFunctionInsideAContainerIsDrawn() {
 		}
 	}
 	held == 4 && refused == 5
+}
+
+// ADrawnStringIsEmptyAsOftenAsTheGoRoutes: from any generator state, at every
+// size and depth, an unrefined string is empty exactly if the Go route's length
+// draw (testgen.Stream.Str: 0..5 units, or half the time 0..size) is zero. A
+// law that needs two empty strings in one case (std/testing's
+// FirstDiffOffsetIsExact) is reached as on the Go route. Kills
+// laws-draw-short-strings-rarer.
+law ADrawnStringIsEmptyAsOftenAsTheGoRoutes(seed uint64) {
+	let refs = Map[string, RefinedType]{}
+	for size in 0..25 {
+		for depth in 0..4 {
+			let mut goRoute = rng{state: seed + uint64(size)}
+			let mut native = rng{state: seed + uint64(size)}
+			let mut units = nextIntn(&goRoute, 6)
+			if nextIntn(&goRoute, 2) == 1 {
+				units = nextIntn(&goRoute, size+1)
+			}
+			let s = drawString(&native, refs, "string", 1, size, depth)
+			if (s == "") != (units == 0) {
+				return false
+			}
+		}
+	}
+	true
 }
