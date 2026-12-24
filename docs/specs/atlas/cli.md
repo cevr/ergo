@@ -47,10 +47,10 @@ One daemon per store that no TUI ends. It is `atlas serve --http 127.0.0.1:0 --c
 | `service get`, `set`, `unset` | Refused by name, exit 2. | Read and write its configuration. |
 | `service` alone, or another word | Refused with the usage, exit 2. | The help, exit 0; an unknown word, exit 1. |
 
-- `status` answers from the lock, never from the text alone. After a `kill -9` the text stays and the answer is `stopped`. A service that holds the lock and does not answer HTTP within 5 s is `stopped` too (any status is an answer: an unhealthy service says 503 and still serves), and the line says which process holds the store. [m] case `service-tui`
+- `status` answers from the lock, never from the text alone. After a `kill -9` the text stays and the answer is `stopped`. [m] case `service-tui`. A service that holds the lock and does not answer HTTP within 5 s is `stopped` too (any status is an answer: an unhealthy service says 503 and still serves), and the line says which process holds the store. No law or case holds this sentence; run by hand on 2026-12-24.
 - A daemon that is not the service (a plain `serve --control`, a TUI's own) is never attached to and never ended by these commands: a bare `atlas`, `start`, `stop` and `restart` name it and its URL and end with exit 3. [m] law `ABareAtlasDrawsTheServiceOfItsStoreAndLeavesItRunning`; case `service-tui`
-- `serve --take-over` against a live service works, and its successor is a plain `serve`: the store then has no service, and `service stop` refuses the successor. `--service` beside `--take-over` is refused. [m] case `service-tui`
-- `service start` on a store a plain `serve --control` holds starts nothing and names it, exit 3. `serve --service` there refuses the same way. [m] case `service-tui`
+- `serve --take-over` against a live service works, and its successor is a plain `serve`: the store then has no service, and `service stop` refuses the successor. [m] case `service-tui`. `--service` beside `--take-over` is refused; run by hand on 2026-12-24.
+- `service start` on a store a plain `serve --control` holds starts nothing and names it, exit 3. [m] case `service-tui`. `serve --service` there refuses too; run by hand on 2026-12-24.
 - A bare `atlas` does not start a service. OpenCode does: "By default, OpenCode discovers or starts one shared background server for your user account" (opencode.ai/docs/cli). Whether Atlas should is the owner's question.
 - The service's life is a machine: stopped, starting, serving, stopping. One start spawns one process, and a stop signals only the process that was seen serving. [m] law `AServiceIsSpawnedOnceAndOnlyItsOwnProcessIsSignalled`
 
