@@ -106,6 +106,9 @@ func UnusedWithDiags(files []bind.File, s store.Store, u bind.Uses, ps bind.Pare
 			if (held(n) && letBound(files, ps, n)) || d3[dense.Index(n)] {
 				continue
 			}
+			if unusedErrorRowBinder(prior, f, syntax.NodePos(p, id), name) {
+				continue
+			}
 			"\(name) is declared and not used"
 		case ArmName:
 			if d3[dense.Index(n)] {
@@ -261,6 +264,46 @@ func Held(s store.Store, k expr.Pkg, t expr.Typer, deps Map[string, Map[string, 
 			false
 		}
 	}
+}
+
+// unusedErrorRowBinder is whether the let or for binder name at the offset
+// at was refused as the head of an error row (expr.letSpecErrorRowPattern).
+// A refused binder counts as read (stage 0's declareLocal). An S108 of the
+// no-shadowing rule (Shadowed) stands at a binder too and refuses none.
+func unusedErrorRowBinder(prior []Diag, f int, at int, name string) bool {
+	if name != "error" {
+		return false
+	}
+	for g in prior {
+		if g.File == f && g.Offset == at && g.Code == CodeType && !strings.HasSuffix(g.Message, "(no shadowing)") {
+			return true
+		}
+	}
+	false
+}
+
+// RefusedErrorBinderIsNotUnused: an unread local named error, bound by a let
+// of one name, a let of several or a for, is no S110 where an S108 refuses
+// it, whatever the message says; it is S110 where no finding stands there, or
+// only the no-shadowing rule's. Seed n picks the binder and the finding.
+law RefusedErrorBinderIsNotUnused(n int) {
+	let m = (n%9 + 9) % 9
+	let pre = []string{"func F() {\n\tlet ", "func F() {\n\tlet (_, ", "func F() {\n\tfor "}[m%3]
+	let post = []string{" = 1\n}\n", ") = (1, 2)\n}\n", " in 0..3 {}\n}\n"}[m%3]
+	let files = []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(pre + "error" + post)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let at = Diag{File: 0, Offset: pre.Len(), Length: 5, Code: CodeType, Message: "refused"}
+	let prior = match m / 3 {
+	case 0:
+		[]Diag{at}
+	case 1:
+		[]Diag{}
+	case _:
+		[]Diag{Diag{File: 0, Offset: at.Offset, Length: 5, Code: CodeType, Message: "error is already a parameter of an enclosing scope in this function; choose another name (no shadowing)"}}
+	}
+	let got = UnusedWithDiags(files, bound, u, ps, []string{}, NoneHeld, []expr.UsedImport{}, prior)
+	got.Len() == (if m < 3 { 0 } else { 1 })
 }
 
 func unusedOf(src string) []Diag {
