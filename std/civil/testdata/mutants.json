@@ -9,8 +9,7 @@
       "from": "OffsetField{Colon: true, Z: true}",
       "to": "OffsetField{Colon: true, Z: false}",
       "rule": "The seconds-only timestamp uses Z at zero and retains nonzero offset seconds.",
-      "killers": ["std/civil:law:RFC3339SecondsAgreesWithPattern"],
-      "gap": "not-run-crunch"
+      "killers": ["std/civil:law:RFC3339SecondsAgreesWithPattern"]
     },
     {"name":"t1-addmonths-no-clamp","origin":"wf10 std-spike T1","file":"std/civil/arith.ergo","from":"\tlet last = int64(DaysIn(int(y), monthOf(m)))\n\tDate{day: int32(daysFromCivil(y, m, if c.day > last { last } else { c.day }))}","to":"\tDate{day: int32(daysFromCivil(y, m, c.day))}","rule":"stdlib.md civil 4: AddMonths clamps the day to the new month's last day (31 January plus one month is in February).","killers":["std/civil:law:AddMonthsClamps","std/civil:law:AddMonthsRetracts"]},
     {"name":"t1-between-not-from","origin":"wf10 std-spike T1","file":"std/civil/arith.ergo","from":"Days: DaysBetween(AddMonths(from, m), to)}\n\tcase Years:","to":"Days: DaysBetween(from, AddMonths(to, -m))}\n\tcase Years:","rule":"stdlib.md civil 5: Between counts from from with Add's clamping, so Add(from, Between(from, to, u)) == to.","killers":["std/civil:law:BetweenInvertsAdd"]},
