@@ -3168,16 +3168,41 @@ func callRCFrame(h mut rcHeap, fb mut rcFiber, fi int, locals []rv, refs []int, 
 			continue
 		}
 		if op == mir.OSliceClone {
-			if counted[ins.A] {
+			if ins.K == 1 {
+				if !counted[ins.A] {
+					rcErr(h, "clone-consume uncounted local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] < 0 {
+					rcErr(h, "clone-after-drop local \(ins.A) in \(ctx)")
+				} else if lrefs[ins.A] > 0 {
+					checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx)
+					lrefs[ins.A] = lrefs[ins.A] - 1
+					if lrefs[ins.A] == 0 {
+						lrefs[ins.A] = -1
+					}
+				}
+			} else if counted[ins.A] {
 				if lrefs[ins.A] < 0 { rcErr(h, "clone-after-drop local \(ins.A) in \(ctx)") } else { checkValLive(h, f.Locals[ins.A], ls[ins.A], ctx) }
 			}
 			let s = ls[ins.A]
 			let elemTy = h.p.Types.Types[f.Locals[ins.D]].Elem
+			if ins.K == 1 && s.cell != 0 && s.slen > 0 && checkCellLive(h, s.cell, ctx) && isUniqueCell(*h, s.cell) && h.cells[s.cell].elems.Len() == s.slen {
+				if counted[ins.D] && lrefs[ins.D] > 0 {
+					rcErr(h, "overwrite live local \(ins.D) in \(ctx)")
+				}
+				ls[ins.D] = rv{..s, n: 0}
+				if counted[ins.D] {
+					lrefs[ins.D] = 1
+				}
+				continue
+			}
 			let mut out = []rv{}
 			if s.cell != 0 && s.slen > 0 && checkCellLive(h, s.cell, ctx) {
 				for i in 0..s.slen {
 					out = out.Append(dupVal(h, elemTy, h.cells[s.cell].elems[i], ctx))
 				}
+			}
+			if ins.K == 1 && counted[ins.A] {
+				dropVal(h, f.Locals[ins.A], s, ctx)
 			}
 			if counted[ins.D] && lrefs[ins.D] > 0 {
 				rcErr(h, "overwrite live local \(ins.D) in \(ctx)")

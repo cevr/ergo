@@ -60,6 +60,7 @@ docs/receipts/runtime-199.md	-	delete: DEL-DEAD
 docs/receipts/rust-rivals.md	-	the std-count cases counted against Go and a Rust rival in one run (benchmarks/rivals/rust/count.sh)
 docs/receipts/self-host.md	-	delete: DEL-DEAD
 docs/receipts/self-layout.md	-	delete: DEL-DEAD
+docs/receipts/slices-drop-allocations.md	-	slices.Drop's allocations in a native image against the Go route: before, after, the sites, the guards
 docs/receipts/std-count.md	-	delete: STD-TABLES (moves to testdata)
 docs/receipts/work-locks.md	-	delete: RECEIPTS
 docs/receipts/work-race.md	-	delete: RECEIPTS
