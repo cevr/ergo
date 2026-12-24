@@ -48,7 +48,11 @@ func retValue(pb mut Pb, fb mut Fb, l int) fails Refused {
 	emit(fb, ins(mir.ORet, -1, if fb.result == mir.TUnit { -1 } else { r }, -1, -1))
 }
 
-// failLocal fails the function with l, a failure of its fails row.
+// failLocal fails the function with l, a failure of its fails row. A
+// failure no row lists, in a law's or a test's body, joins the open row
+// first, as a try's does (raise) and as a returned one does (coerce): the
+// checker leaves a law's rows to the runner (types.md Laws 7), and the Go
+// route's error result carries any failure out of the body.
 func failLocal(pb mut Pb, fb mut Fb, l int) fails Refused {
 	let have = fb.locals[l]
 	for i, f in fb.failset {
@@ -56,6 +60,11 @@ func failLocal(pb mut Pb, fb mut Fb, l int) fails Refused {
 			emit(fb, ins(mir.OFail, -1, l, i, -1))
 			return
 		}
+	}
+	if fb.open && pb.tab.Types[have].Kind == mir.KRecord {
+		fb.failset = fb.failset.Append(have)
+		emit(fb, ins(mir.OFail, -1, l, fb.failset.Len()-1, -1))
+		return
 	}
 	refuse("fail: \(pb.tab.Types[have].Name) is not in the fails row")
 }
@@ -5077,6 +5086,40 @@ law TryInTestDeclEscapes() {
 		return false
 	}
 	p.Types.Types[p.Funcs[p.Entry].Fails[res.Fail]].Name == "E"
+}
+
+// AnOpenRowTakesAnyFailure: in a member law whose own row holds F0 (try
+// Base()) or nothing, each of F0, F1 and F2 is failed with in a drawn
+// form: "fail f" in the catch arm that binds it, a fresh failure in that
+// arm, or a fresh one in a statement before the call. The law fails with
+// exactly the failure its input picks, or is its tail's value when the
+// input picks none.
+//
+// Kills mutant 'fromcheck-open-row-fail-refused' (failLocal refuses
+// "fail: F1 is not in the fails row").
+law AnOpenRowTakesAnyFailure(f0 uint8, f1 uint8, f2 uint8, base bool, x uint8) {
+	let src = controlOpenFailSrc([]int{int(f0) % 3, int(f1) % 3, int(f2) % 3}, base)
+	let xv = int(x) % 8
+	let (kind, name) = try exprCatchArmRun(src, "on", xv)
+	if xv%4 == 3 {
+		return kind == interp.RValue+(if xv == 7 { 10 } else { 0 })
+	}
+	kind == interp.RFail && name == "F\(xv % 4)"
+}
+
+// controlOpenFailSrc is the program of the law above: Get fails with
+// F(x % 4), and gives x when x % 4 is 3; law Above fails with failure i
+// in the form forms[i]; base is whether its row holds F0.
+func controlOpenFailSrc(forms []int, base bool) string {
+	let mut before = if base { "\t\tlet _ = try Base()\n" } else { "" }
+	let mut arms = ""
+	for i, form in forms {
+		if form == 2 {
+			before = before + "\t\tif k % 4 == \(i) {\n\t\t\tfail F\(i){N: k}\n\t\t}\n"
+		}
+		arms = arms + "\t\tcase F\(i) as f:\n\t\t\t" + (if form == 0 { "fail f" } else { "fail F\(i){N: f.N + 1}" }) + "\n"
+	}
+	"type F0 { N int }\n\ntype F1 { N int }\n\ntype F2 { N int }\n\ntype Op {\n\tBase() int fails F0,\n\tGet(x int) int fails F0 | F1 | F2,\n\n\tlaw Above(k int) {\n" + before + "\t\tlet v = Get(k) catch {\n" + arms + "\t\t}\n\t\tv == 7\n\t},\n}\n\ntype P {} implements Op\n\nfunc Base(_ P) int fails F0 { 0 }\n\nfunc Get(_ P, x int) int fails F0 | F1 | F2 {\n\tif x % 4 == 0 {\n\t\treturn F0{N: x}\n\t}\n\tif x % 4 == 1 {\n\t\treturn F1{N: x}\n\t}\n\tif x % 4 == 2 {\n\t\treturn F2{N: x}\n\t}\n\tx\n}\n\nlet on = context { Op: P{} }\n\nfunc Main(argc int) int { argc }\n"
 }
 
 // harnessedAssert is assert x in a test that runs under a harness
