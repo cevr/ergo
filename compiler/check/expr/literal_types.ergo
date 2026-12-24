@@ -8,23 +8,113 @@ import strings
 // field, whatever the field's type: a field's literal writes its type, and
 // only an element, a map's key or a map's value elides it (types.md,
 // Structs 3; the Go checker's fieldValue, expr.go). The message writes the
-// literal out with the type. What the literal holds is not typed.
+// literal out with the type, which is "invalid type" where the field's type
+// did not resolve. What the literal holds is not typed.
 func literalTypesRefusesField(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], cl syntax.CompositeLit, w Want) bool {
 	if cl.Type != dense.NoID[syntax.Node]() || t.what != "field" && !startsWith(t.what, "field ") {
 		return false
 	}
 	match w {
 	case Exactly as e:
-		if hasInvalidT(*s, e.T, 0) {
-			return false
-		}
+		let of = literalTypesUnknownPart(s, k, infer.Unmarked(*s, e.T))
 		let written = literalTypesShort(nodeText(k.Parsed[t.file], x))
-		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "missing type in composite literal; write \(typeText(*s, k, *t, infer.Unmarked(*s, e.T)))\(written)"})
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "missing type in composite literal; write \(typeText(*s, k, *t, of))\(written)"})
 		markBadNode(k, t, x, uint8(1))
 		true
 	case _:
 		false
 	}
+}
+
+// literalTypesUnknownPart is ty as the Go checker has it where a part of it
+// did not resolve: a tuple or a generic type's instance with such a part,
+// and an array of such an element, is the invalid type whole; a slice, a map
+// or a function type keeps its shape around it (typExpr0, decl.go;
+// arrayType, arrays.go). A Map with a provider is an
+// instance that keeps its shape around its value alone (mapOf,
+// mapprovider.go). A type that resolved is itself.
+func literalTypesUnknownPart(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) dense.ID[store.TKey] {
+	if !hasInvalidT(*s, ty, 0) {
+		return ty
+	}
+	let kind = store.KindOfType(*s, ty)
+	if wireIsProviderMap(*s, k, ty) {
+		let at = store.OperandsOf(*s, ty)
+		if !hasInvalidT(*s, at[0], 0) && !hasInvalidT(*s, at[1], 0) {
+			let value = literalTypesUnknownPart(s, k, at[2])
+			return store.TInstance(s, store.OriginOfType(*s, ty), []dense.ID[store.TKey]{at[0], at[1], value})
+		}
+	}
+	if kind == store.KTuple || kind == store.KInstance {
+		return store.TBasic(s, 0)
+	}
+	let mut ops = []dense.ID[store.TKey]{}
+	for o in store.OperandsOf(*s, ty) {
+		ops = ops.Append(literalTypesUnknownPart(s, k, o))
+	}
+	if kind == store.KSlice {
+		store.TSlice(s, ops[0])
+	} else if kind == store.KArray {
+		if isInvalidT(*s, ops[1]) { ops[1] } else { store.TArray(s, store.ArrayLen(*s, ty), ops[1]) }
+	} else if kind == store.KMap {
+		store.TMap(s, ops[0], ops[1])
+	} else if kind == store.KRow {
+		store.TRow(s, ops)
+	} else if kind == store.KSig {
+		let np = ops.Len() - 3
+		store.TSigWith(s, ops[0:np], ops[np], ops[np+1], ops[np+2], store.SigDefects(*s, ty))
+	} else {
+		ty
+	}
+}
+
+// literalTypesUnknownField is a field's type with a part no declaration
+// names, and that type as the message writes it.
+type literalTypesUnknownField { of string, said string }
+
+func literalTypesUnknownFields() []literalTypesUnknownField {
+	[]literalTypesUnknownField{
+		literalTypesUnknownField{of: "Nope", said: "invalid type"},
+		literalTypesUnknownField{of: "[](Nope, int)", said: "[]invalid type"},
+		literalTypesUnknownField{of: "[2]Box[Nope]", said: "invalid type"},
+		literalTypesUnknownField{of: "[2][]Box[Nope]", said: "[2][]invalid type"},
+		literalTypesUnknownField{of: "Map[string, Box[Nope]]", said: "Map[string, invalid type]"},
+		literalTypesUnknownField{of: "func(Box[Nope]) (int, Nope)", said: "func(invalid type) invalid type"},
+		literalTypesUnknownField{of: "func() int fails Box[Nope]", said: "func() int"},
+		literalTypesUnknownField{of: "Map[string, Box[Nope], H]", said: "Map[string, invalid type, H]"},
+		literalTypesUnknownField{of: "Map[string, int, Box[Nope]]", said: "invalid type"},
+	}
+}
+
+// AnUnknownTypedFieldsLiteralWritesItsType: a literal with its type elided is
+// S108 at the literal in a field whose own type did not resolve too, beside
+// the S104 at the declaration, and the message writes the type as the Go
+// checker has it. The reference is literalTypesUnknownFields; the seed draws
+// what the literal holds and whether it is written in order.
+law AnUnknownTypedFieldsLiteralWritesItsType(n int, named bool) {
+	let mut ok = true
+	for f in literalTypesUnknownFields() {
+		let src = "type H {}\ntype Box[T] { X T }\ntype R { V \(f.of) }\nfunc f() R { R{" + if named { "V: " } else { "" }
+		let lit = "{A: \(n % 1000)}"
+		ok = ok && literalTypesUnknownDiags(src+lit+"} }\n") == "\(src.Len()) S108 missing type in composite literal; write \(f.said)\(lit)"
+	}
+	ok
+}
+
+// literalTypesUnknownDiags is the S108s of typerDiags, not the S104 at the
+// declaration, with the prelude's hashTable loaded, so a Map with a provider
+// resolves (mapproviderLoad).
+func literalTypesUnknownDiags(src string) string {
+	let (s0, k) = mapproviderLoad(src)
+	let mut s = s0
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		if d.Code == "S108" {
+			out = out.Append("\(syntax.NodePos(k.Parsed[d.File], d.At)) \(d.Code) \(d.Message)")
+		}
+	}
+	strings.Join(out, "\n")
 }
 
 // literalTypesShort is a literal's source as a message quotes it: whole up

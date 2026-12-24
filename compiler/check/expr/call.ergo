@@ -2374,7 +2374,8 @@ func writtenSlot(f Fn, i int) (bool, bool) {
 // others are read as an instance value's are (instanceArgsRefused), but that
 // a call infers the ones it leaves unwritten and that a name that names no
 // type is reported here, since a call types its written arguments as no
-// expression. The refused call's arguments and block are typed on their own.
+// expression. The refused call's arguments are typed on their own, and a
+// function literal or block among them adds no finding (callArgsRefusedLit).
 func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], f Fn) bool {
 	let p = k.Parsed[t.file]
 	let at = unparen(p.Tree, c.Fun)
@@ -2409,12 +2410,7 @@ func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 		return false
 	}
 	markBadNode(k, t, x, uint8(1))
-	args(s, k, t, c, []dense.ID[store.TKey]{})
-	match dense.Unpack(c.Trailing) {
-	case option.Some{Value: b}:
-		expr(s, k, t, b, Unsure)
-	case option.None:
-	}
+	callArgsRefusedAll(s, k, t, c)
 	true
 }
 
@@ -2441,12 +2437,7 @@ func callWrapperListRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[sy
 		}
 	}
 	markBadNode(k, t, x, uint8(1))
-	args(s, k, t, c, []dense.ID[store.TKey]{})
-	match dense.Unpack(c.Trailing) {
-	case option.Some{Value: b}:
-		expr(s, k, t, b, Unsure)
-	case option.None:
-	}
+	callArgsRefusedAll(s, k, t, c)
 	true
 }
 
@@ -2490,10 +2481,85 @@ law OnlyDecodeAndEmbeddedTakeATypeArgument(wrapper int, two bool) {
 	case _:
 		("embed", "File", "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\nlet a = File[string](\"a.txt\")\n")
 	}
-	let call = strings.LastIndex(src, head + "[")
+	let call = strings.LastIndex(src, head+"[")
 	let written = if two { src[0:call] + head + "[bool, " + src[call+head.Len()+1:src.Len()] } else { src }
 	let taken = !two && (head == "Decode" || head == "File")
 	diagTextOf(path, written) == if taken { "" } else { "\(call) S108 \(head) is only called" }
+}
+
+// callArgsRefusedAll types the arguments and the trailing block of c, a call
+// refused for its written type arguments, each on its own: a function literal
+// or a block adds no finding (callArgsRefusedLit), another argument its own.
+func callArgsRefusedAll(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr) {
+	let p = k.Parsed[t.file]
+	for i in 0..syntax.Len(c.Args) {
+		let a = syntax.Item(p.Tree, c.Args, i)
+		if syntax.KindOf(p.Tree, a) == syntax.KFuncLit {
+			callArgsRefusedLit(s, k, t, a)
+		} else {
+			expr(s, k, t, a, Unsure)
+		}
+	}
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: b}:
+		callArgsRefusedLit(s, k, t, b)
+	case option.None:
+	}
+}
+
+// callArgsRefusedLit types b, a function literal or the trailing block of a
+// call refused for its written type arguments, on a copy of the typer: its
+// type is the refused parameter's, so stage 0 skips its frame (call.go
+// orphan, skipFrames), and nothing in it is a finding or a fact another
+// check reads. Only the imports it reads stay read. A package let it reaches
+// first is typed again where it is declared, with its own findings.
+func callArgsRefusedLit(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax.Node]) {
+	let mut probe = *t
+	expr(s, k, &probe, b, Unsure)
+	t.UsedImports = probe.UsedImports
+}
+
+// RefusedCallsLiteralAddsNoFinding: a call refused for its written type
+// arguments, by their count or by an unknown name, is one finding, though
+// its function literal or trailing block names nothing (gone) or leaves a
+// parameter untyped (x). Another argument that names nothing (stray) is a
+// finding, as is the initializer of a package let only the literal has
+// reached (away), once. An import the literal alone reads stays read, so
+// S110 does not report it: stage 0 does, in the wake of the refused call.
+// A builtin's wrapper given two type arguments (File) is such a call too.
+law RefusedCallsLiteralAddsNoFinding(form int, unknown bool, stray bool) {
+	let targs = if unknown { "Missing" } else { "int, int" }
+	let refusal = if unknown { "S104 unknown type Missing" } else { "S108 block takes 1 type arguments, not 2" }
+	let arg = if stray { "stray" } else { "1" }
+	let body = "{\n\t[]int{1}.Map(func(v int) string { \"\" })\n\tgone\n\tlater\n}"
+	let at = (form%4 + 4) % 4
+	let call = "block[\(targs)](\(arg)" + []string{") \(body)", ", func() int \(body))", ", func(x) \(body))", ", func(x) { x.Foo })"}[at]
+	let coll = depPkg("coll", "type Mappable[U] { Map(f func(int) U) []U }\nfunc Map[T, U](xs []T, f func(v T) U) []U implements Mappable[U] { []U{} }\n")
+	let deps = []Dep{depPkg("prelude", "func Append(xs []int, x int) []int { xs }\n"), coll}
+	let collI = types.Interface(coll.S, coll.K.Parsed, coll.K.Kinds, coll.K.Ext, []types.Foreign{}, []types.Iface{})
+	let src = "import coll\nlet first = \(call)\nlet later = away\nfunc block[A](a A, run func() int) int { run() }\nfunc outer() int { \(call) }\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{store.Freeze(coll.S)}, ps, files, 1)
+	let mut s = bound
+	let k = WithDeps(Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{collI}, false), deps)
+	let t = Check(&s, k)
+	let one = if stray { "\(refusal); S104 unknown name stray" } else { refusal }
+	let mut got = []string{}
+	for d in t.LookupDiags {
+		got = got.Append("\(d.Code) \(d.Message)")
+	}
+	// An unknown name is a Diag too: away, and each call's stray.
+	let named = if stray { 3 } else { 1 }
+	let others = t.ExactDiags.Len() + t.SelfInference.Len() + t.BareSelfCalls.Len()
+	let read = at == 3 || t.UsedImports.Len() > 0 && t.UsedImports[0].Name == "coll"
+	let lit = []string{"\"x\") { gone }", "func() string { gone })", "func(x) { x })", "func(x) { x.Foo })"}[at]
+	let mut wrapped = []string{}
+	for d in embedDiags("// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\nlet a = File[string, int](\(lit)\n") {
+		wrapped = wrapped.Append("\(d.Code) \(d.Message)")
+	}
+	let wrapper = strings.Join(wrapped, "; ") == "S108 File is only called"
+	strings.Join(got, "; ") == "\(one); S104 unknown name away; \(one)" && t.Diags.Len() == named && others == 0 && read && wrapper
 }
 
 // callArgName reports the bare name x, an element of the argument a call
@@ -3599,9 +3665,9 @@ test FuncTypedArgumentKeepsItsMark {
 test UnindexedBuiltinRecordsNoCallee {
 	let decl = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\n"
 	let plain = decl + "func use(n int) uint64 { Hash(n) }\n"
-	let indexedSrc = decl + "func use[K comparable](k K) uint64 { Hash[K](k) }\n"
+	let indexedSrc = "// ergo:builtin decode\nfunc Decode[T](r int) T { decode[T](r) }\n\nfunc use(n int) string { Decode[string](n) }\n"
 	assert entryTextOf("maps", plain, "Hash") == ""
-	assert entryTextOf("maps", indexedSrc, "Hash[K]") == "func(P0) uint64"
+	assert entryTextOf("codec", indexedSrc, "Decode[string]") == "func(int) string"
 }
 
 // BuiltinWrapperArityIsItsOwn: a builtin wrapper called with a count its
@@ -3615,8 +3681,8 @@ test BuiltinWrapperArityIsItsOwn {
 // signature would refuse is checked by its builtin's rule, so the
 // signature's mismatch at it is dropped.
 test BuiltinArgsAreNotTheSignatures {
-	let src = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\nfunc use(s string) uint64 { Hash[int](s) }\n"
-	assert diagTextOf("maps", src) == ""
+	let src = "// ergo:builtin decode\nfunc Decode[T](r int) T { decode[T](r) }\n\nfunc use(s string) string { Decode[string](s) }\n"
+	assert diagTextOf("codec", src) == ""
 }
 
 // ExplicitRowArgumentResolvesAsRow: an explicit row argument of a
@@ -4828,6 +4894,189 @@ law AnUnknownFieldsLiteralWritesItsType(which uint8) {
 	typerDiags(head+"Y: "+value+"} }\n") == want
 }
 
+// callOpenArgRefuses refuses the literal x of the bare generic name tx whose
+// elements leave a type parameter open: no element's type binds it (types.md,
+// Generics 6; expr.go literalType, D6). The first such parameter is named. An
+// element binds what its own type unifies with its field's; a field never
+// elides its type, so a literal without one binds nothing. The elements are
+// typed before: their types are the entries of t from the index from. Where
+// the typer read no type for an element, or two constants give a parameter
+// different types, that parameter is not judged, nor one after it.
+func callOpenArgRefuses(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], cl syntax.CompositeLit, tx dense.ID[syntax.Node], from int) {
+	let b = match types.BareOf(*s, envOf(*s, k, *t), tx) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return
+	}
+	let n = b.Rows.Len()
+	let base = ownParams(k, *t).Len()
+	let mut params = []dense.ID[store.TKey]{}
+	for i in 0..n {
+		params = params.Append(store.TParam(s, base+i))
+	}
+	let gen = store.TInstance(s, b.Ref, params)
+	let fields = match fieldNames(*s, k, gen) {
+	case option.Some{Value: ns}:
+		ns
+	case option.None:
+		return
+	}
+	let tr = tree(k, t.file)
+	let p = k.Parsed[t.file]
+	let mut given = slices.Repeat([]bool{false}, n)
+	let mut unread = slices.Repeat([]bool{false}, n)
+	let mut constant = slices.Repeat([]dense.Opt[store.TKey]{dense.NoID[store.TKey]()}, n)
+	for i in 0..syntax.Len(cl.Elts) {
+		let el = syntax.Item(tr, cl.Elts, i)
+		let (field, value) = match syntax.ViewOf(tr, el) {
+		case syntax.KeyValueExpr as kv:
+			(types.NameText(p, kv.Key), kv.Value)
+		case _:
+			(if i < fields.Len() { fields[i] } else { "" }, el)
+		}
+		if syntax.KindOf(tr, value) == syntax.KCompositeLit && syntax.CompositeLitOf(tr, value).Type == dense.NoID[syntax.Node]() {
+			continue
+		}
+		let ft = match fieldType(s, k, gen, field, -1) {
+		case option.Some{Value: v}:
+			infer.Unmarked(*s, v)
+		case option.None:
+			continue
+		}
+		let fixed = isConst(k, t.file, value)
+		let read = if fixed { constType(s, k, *t, value, Free) } else { callOpenArgTyped(k, *t, value, from) }
+		let vt = match read {
+		case option.Some{Value: v}:
+			v
+		case option.None:
+			for j in 0..n {
+				unread[j] = unread[j] || mentionsParam(*s, ft, base+j)
+			}
+			continue
+		}
+		let c = infer.Begin(&t.frame, b.Rows, base)
+		let fits = infer.Argument(s, &t.frame, k.Unions, c, ft, vt, false)
+		let vague = !fits && (hasInvalidT(*s, vt, 0) || anyGoForeign(*s, k, vt, 0) || anyRoleInType(*s, k, vt, 0))
+		for j in 0..n {
+			if !isSome(infer.Binding(t.frame, c, j)) {
+				unread[j] = unread[j] || vague && mentionsParam(*s, ft, base+j)
+			} else if fixed && ft == params[j] {
+				if constant[j] != dense.NoID[store.TKey]() && constant[j] != dense.OptOf(vt) {
+					unread[j] = true
+				}
+				constant[j] = dense.OptOf(vt)
+			} else {
+				given[j] = true
+			}
+		}
+		infer.End(&t.frame, c)
+	}
+	let name = types.NameText(p, if syntax.KindOf(tr, tx) == syntax.KSelectorExpr { syntax.SelectorExprOf(tr, tx).Sel } else { tx })
+	let names = types.TypeParamNames(callOpenArgFiles(*s, k, b.Ref), name)
+	for i, row in b.Rows {
+		if row || given[i] {
+			continue
+		}
+		if unread[i] || i >= names.Len() {
+			return
+		}
+		if constant[i] == dense.NoID[store.TKey]() {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: tx, Code: "S108", Message: "cannot infer the type argument \(names[i]) of \(name): write \(name)[…] (D6)"})
+			markBadNode(k, t, x, uint8(1))
+			return
+		}
+	}
+}
+
+// callOpenArgTyped is the type the typer gave x since its entry from.
+func callOpenArgTyped(k Pkg, t Typer, x dense.ID[syntax.Node], from int) option.Option[dense.ID[store.TKey]] {
+	let at = pnode(k, t.file, x)
+	for i in from..t.Entries.Len() {
+		if t.Entries[i].At == at {
+			return some(t.Entries[i].T)
+		}
+	}
+	option.None
+}
+
+// callOpenArgUnexpected is whether x stands where the typer reads no
+// expected type (Unsure) though there is none: the value of `_ = x`, alone
+// or in a tuple, and a match's subject, parentheses aside.
+func callOpenArgUnexpected(k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
+	let tr = tree(k, t.file)
+	let mut child = x
+	let mut at = bind.ParentOf(k.Ps, pnode(k, t.file, x))
+	for {
+		match dense.Unpack(at) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let ux = syntax.NodeAt(tr, row)
+			let kd = syntax.KindOf(tr, ux)
+			if kd == syntax.KAssignStmt {
+				let lhs = syntax.AssignStmtOf(tr, ux).Lhs
+				return syntax.KindOf(tr, lhs) == syntax.KIdent && types.NameText(k.Parsed[t.file], lhs) == "_"
+			}
+			if kd == syntax.KTypeSwitchStmt {
+				return syntax.TypeSwitchStmtOf(tr, ux).Subject == child
+			}
+			if kd == syntax.KSwitchStmt {
+				return syntax.SwitchStmtOf(tr, ux).Tag == child
+			}
+			if kd != syntax.KParenExpr && kd != syntax.KTupleExpr {
+				return false
+			}
+			child = ux
+			at = bind.ParentOf(k.Ps, up)
+		case option.None:
+			return false
+		}
+	}
+}
+
+// callOpenArgFiles is the files of the package that declares ref: this one,
+// or the import that the typer has loaded, else none.
+func callOpenArgFiles(s store.Store, k Pkg, ref store.XRef) []syntax.Parsed {
+	if ref.Import == uint32(0) {
+		return k.Parsed
+	}
+	let paths = store.ImportPaths(s)
+	let path = if ref.Import == uint32(store.ForeignBit) {
+		if int(ref.Decl) < k.Foreign.Len() { k.Foreign[int(ref.Decl)].Path } else { "" }
+	} else if int(ref.Import) <= paths.Len() {
+		paths[int(ref.Import)-1]
+	} else {
+		""
+	}
+	let di = depIdxForPath(k, path)
+	if di < 0 { []syntax.Parsed{} } else { k.Deps[di].K.Parsed }
+}
+
+// AnOpenTypeArgumentIsRefusedByItsName: a generic literal whose elements
+// leave a type parameter open is S108 at its type and names that parameter,
+// whichever of the two it is, with the elements named or in order, and
+// whether its element elides its type or does not fit the field; a row
+// parameter is never the open one. A let's value, a value given to _, alone
+// or in a tuple, and a match's subject are refused alike. Where the expected
+// type gives the arguments, or the element of an earlier parameter has no
+// type, none is said to be open.
+law AnOpenTypeArgumentIsRefusedByItsName(second bool, named bool, misfit bool, unread bool, place uint8) {
+	let at = int(place % uint8(5))
+	let (open, closed, slice) = if misfit { ("1", "[]S{}", "[]") } else { ("{A: 1}", "S{A: 1}", "") }
+	let other = if unread { "missing" } else { closed }
+	let before = []string{" Two[{}, S, S] { ", " { _ = ", " { let v = ", " { _ = (", " { match ("}[at]
+	let after = []string{" }\n", " }\n", "\n_ = v }\n", ", 1) }\n", ") {\ncase _:\n} }\n"}[at]
+	let head = "type S { A int }\ntype Two[E, A, B] { X \(slice)A, Y \(slice)B, F func() fails E }\nfunc f()" + before
+	let x = if second { other } else { open }
+	let y = if second { open } else { other }
+	let lit = if named { "Two{X: \(x), Y: \(y)}" } else { "Two{\(x), \(y)}" }
+	let got = typerDiags(head + lit + after)
+	if at == 0 || second && unread {
+		return !strings.Contains(got, "cannot infer")
+	}
+	strings.Contains(got, "\(head.Len()) S108 cannot infer the type argument \(if second { "B" } else { "A" }) of Two: write Two[…] (D6)")
+}
+
 // composite types T{…}: T as written, or, for a generic record or
 // variant written without its type arguments, the type its expected type
 // fixes (types.Elided); a record's fields, a slice's elements and a map's
@@ -4840,6 +5089,9 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		expr(s, k, t, b.Value, Free)
 	case option.None:
 	}
+	// judged is whether the elements, once typed, must give the type arguments.
+	let mut judged = false
+	let from = t.Entries.Len()
 	let ty = match dense.Unpack(cl.Type) {
 	case option.Some{Value: tx}:
 		if hasBadNode(k, *t, tx, uint8(1)) {
@@ -4872,9 +5124,16 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 					if open {
 						match inferable(s, k, *t, cl, tx) {
 						case option.Some{Value: g}:
-							return inferred(s, k, t, g)
+							let got = inferred(s, k, t, g)
+							if !isSome(got) {
+								callOpenArgRefuses(s, k, t, x, cl, tx, from)
+							}
+							return got
 						case option.None:
+							judged = true
 						}
+					} else {
+						judged = callOpenArgUnexpected(k, *t, x)
 					}
 					option.None
 				}
@@ -5049,6 +5308,13 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 				expr(s, k, t, e, Unsure)
 			}
 			t.deferLitDiag = prevLit
+		}
+	}
+	if judged {
+		match dense.Unpack(cl.Type) {
+		case option.Some{Value: tx}:
+			callOpenArgRefuses(s, k, t, x, cl, tx, from)
+		case option.None:
 		}
 	}
 	ty
