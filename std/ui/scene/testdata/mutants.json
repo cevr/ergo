@@ -11,8 +11,7 @@
       "rule": "An op that changed damages the pixels it painted as well as those it paints.",
       "killers": [
         "std/ui/raster:law:DamagePaintEqualsFullPaint"
-      ],
-      "gap": "not-run-crunch"
+      ]
     }
   ]
 }
