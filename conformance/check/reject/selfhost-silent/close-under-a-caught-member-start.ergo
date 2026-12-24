@@ -1,0 +1,19 @@
+import tasks
+
+type R { N int } implements Closer
+
+func Close(r own R) {}
+
+type Fault {}
+
+func probe() {
+	let p = R{N: 1}
+	let crew = tasks.NewSet[Fault](tasks.LogFailures)
+	crew.Go() { let _ = p.N } catch {
+	case tasks.Closed:
+	}
+	p.Close() // want S108 "p is lent to a task or closure that may still run (resources R28, R32)"
+	crew.Stop()
+}
+
+func main() {}
