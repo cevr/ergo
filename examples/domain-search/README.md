@@ -52,4 +52,4 @@ domain-search bench 1000             # the P11 workload (below)
 - `search-top`: the top four for `github`. `.com` and `.dev` are taken.
 - `not-a-label`: `GitHub` is refused.
 
-The mutants these kill are in `testdata/mutants.json`.
+`search-top` kills `fd1-featured-out-of-order`. Each package's mutants are in its own `testdata/mutants.json`, killed by its laws; `testdata/mutants.json` here holds those of `sample`. `ergo verify mutants --fresh examples/domain-search/...` judges them all.

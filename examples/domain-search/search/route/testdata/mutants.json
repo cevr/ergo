@@ -60,6 +60,50 @@
       "killers": [
         "examples/domain-search/search/route:law:PrintParseIsCanonical"
       ]
+    },
+    {
+      "name": "fd2-route-length-not-printed",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/route/route.ergo",
+      "from": "\t\tcase Relevance:\n\t\tcase Length, PriceAscending, PriceDescending, Alphabetical:\n",
+      "to": "\t\tcase Relevance, Length:\n\t\tcase PriceAscending, PriceDescending, Alphabetical:\n",
+      "rule": "A route survives its URL (law ParsePrintRoundTrips).",
+      "killers": [
+        "examples/domain-search/search/route:law:ParsePrintRoundTrips"
+      ]
+    },
+    {
+      "name": "fd2-route-available-dropped",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/route/route.ergo",
+      "from": "\t\t\tlink = link + \"&available=1\"\n",
+      "to": "\t\t\tlink = link\n",
+      "rule": "A parsed URL prints to a URL that parses the same (law PrintParseIsCanonical).",
+      "killers": [
+        "examples/domain-search/search/route:law:PrintParseIsCanonical"
+      ]
+    },
+    {
+      "name": "fd2-route-unknown-path-lands",
+      "origin": "wf10/fd2a",
+      "file": "examples/domain-search/search/route/route.ergo",
+      "from": "\t\treturn NotFound{Path: path}\n",
+      "to": "\t\treturn Landing\n",
+      "rule": "Every path but the root is NotFound (law UnknownPathIsNotFound).",
+      "killers": [
+        "examples/domain-search/search/route:law:UnknownPathIsNotFound"
+      ]
+    },
+    {
+      "name": "domain-search-route-print-omits-alphabetical-sort",
+      "origin": "SWARM-STDX",
+      "file": "examples/domain-search/search/route/route.ergo",
+      "from": "\t\tcase Relevance:\n\t\tcase Length, PriceAscending, PriceDescending, Alphabetical:\n",
+      "to": "\t\tcase Relevance, Alphabetical:\n\t\tcase Length, PriceAscending, PriceDescending:\n",
+      "rule": "A non-default order prints its canonical sort parameter (law NonDefaultOrderPrintsCanonicalSortParam): Alphabetical omitted from the sort arm prints no sort parameter.",
+      "killers": [
+        "examples/domain-search/search/route:law:NonDefaultOrderPrintsCanonicalSortParam"
+      ]
     }
   ]
 }
