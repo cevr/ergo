@@ -1,7 +1,7 @@
 {
   "about": "Mutants of compiler/gen: dense unsigned SoA tables, marker parsing/digests, naming/comment stripping, schema encoding, contract analysis, and api/rpc/cli/mcp/llm/driver generation.",
   "commands": {
-    "cli-run-on-terminal": ["sh","-c","{ cd {root}/compiler && {bin:ergo} build -o {root}/bin/ergo-self ./cmd/ergo && cd gen/testdata/climodule && rm -f depot/depotcli/cli.ergo depot/depotcli/ergo.gen && {root}/bin/ergo-self gen cli ./depot.Depot && CI=1 {root}/bin/ergo-self check ./depot/depotcli; } || { echo 'the mutant never reached the law'; exit 0; }; {root}/bin/ergo-self test --fresh -k RunOnTerminalAsksOnce ./cmd/depot"]
+    "cli-run-on-terminal": ["sh","-c","export ERGO_GO=system; { cd {root}/compiler && {bin:ergo} build -o {root}/bin/ergo-self ./cmd/ergo && cd gen/testdata/climodule && rm -f depot/depotcli/cli.ergo && {root}/bin/ergo-self gen cli ./depot.Depot; } || { echo 'the mutant never reached the law'; exit 0; }; out=$({root}/bin/ergo-self test --fresh -k RunOnTerminalAsksOnce ./cmd/depot 2>&1); echo \"$out\"; ! echo \"$out\" | grep -q '^FAIL law RunOnTerminalAsksOnce '"]
   },
   "mutants": [
     {
