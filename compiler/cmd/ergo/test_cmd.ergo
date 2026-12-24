@@ -799,20 +799,22 @@ func testCmdSecondTier(host option.Option[laws.LawHost], prog load.Program, root
 	case option.None:
 		try laws.JudgeNames(prog, root, externs, names)
 	}
-	secondTierWrite(names, reasons, cases, handOn, false)
-	let judged = testCmdPastTheBudget(cases, handOn, host, prog, root, externs, cacheRoot, seed, links)
-	secondTierWrite(names, reasons, judged, handOn, true)
+	secondTierWrite(names, reasons, cases, handOn.Names, false)
+	let judged = testCmdPastTheBudget(cases, handOn, host, prog, root, cacheRoot, seed, links)
+	secondTierWrite(names, reasons, judged, handOn.Names, true)
 	judged
 }
 
-// testCmdPastTheBudget is cases whose laws the interpreter handed on, spent
-// (laws.JudgeNames' names: a spent step budget, a C call), judged again on
-// the native route (laws.JudgeNative, in a work folder under cacheRoot): a
-// hand-on is a tier boundary, not a verdict. With no such law, no cache
-// root, or a native route that refuses the package, cases stay as they are.
-// links is the root module's link c lines, which link the image of a law
-// whose case calls C as ergo build links the program.
-func testCmdPastTheBudget(cases []backend.TestCase, spent []string, host option.Option[laws.LawHost], prog load.Program, root string, externs string, cacheRoot string, seed uint64, links []driver.CLink) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
+// testCmdPastTheBudget is cases whose laws the interpreter handed on (handOn:
+// a spent step budget, a C call), judged on the native route directly from
+// their already-lowered state (laws.JudgeHandedOnNative, in a work folder under
+// cacheRoot) without repeating candidate collection or mir-interp: a hand-on
+// is a tier boundary, not a verdict. With no such law, no cache root, or a
+// work folder that cannot be made, cases stay as they are. links is the root
+// module's link c lines, which link the image of a law whose case calls C as
+// ergo build links the program.
+func testCmdPastTheBudget(cases []backend.TestCase, handOn laws.HandedOn, host option.Option[laws.LawHost], prog load.Program, root string, cacheRoot string, seed uint64, links []driver.CLink) []backend.TestCase needs fs.Files | fs.Writes | exec.Runner {
+	let spent = handOn.Names
 	if spent.Len() == 0 || cacheRoot == "" {
 		return cases
 	}
@@ -825,11 +827,7 @@ func testCmdPastTheBudget(cases []backend.TestCase, spent []string, host option.
 		return cases
 	}
 	let runner = laws.NativeImageRunner{NativeDir: dir, RuntimeObjs: testCmdRuntime(), Seed: seed, Host: host, Links: links}
-	let native = laws.JudgeNative(runner, prog, root, externs, spent) catch {
-	case backend.Refused:
-		testCmdRemoveWork(dir, false)
-		return cases
-	}
+	let native = laws.JudgeHandedOnNative(runner, prog, root, handOn)
 	testCmdRemoveWork(dir, false)
 	let mut out = []backend.TestCase{}
 	for c in cases {
@@ -2000,4 +1998,114 @@ law SkipLawReportsItsSkip(testFail bool, failFirst bool, pick uint8) {
 	}
 	let fullFail = (if testFail { 1 } else { 0 }) + 1
 	strings.Contains(outFull, "\nFAIL ("+strconv.Itoa(fullFail)+" of 4 tests)\n")
+}
+
+// testCmdLoadDemo checks an in-memory single-package module demo/demo with
+// source src and returns its loaded program.
+func testCmdLoadDemo(src string) option.Option[load.Program] {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/demo") catch {
+	case fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.MkdirAll("/std") catch {
+	case fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/ws/ergo.mod", "module demo\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/ws/demo/demo.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/std/ergo.mod", "module "+stdroot.Module+"\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/std/builtin.ergo", "") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	mem.WriteFile("/std/prelude.ergo", "type Some[T own] { Value T }\n\ntype None {}\n\ntype Option[T own] = Some[T] | None\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	let (rep, prog) = with context { fs.Files: mem } {
+		executeCheckLoaded(CheckOptions{
+			Paths:     []string{"./demo"},
+			Strict:    false,
+			Json:      false,
+			Fresh:     true,
+			Jobs:      1,
+			JobsSet:   true,
+			Seed:      1,
+			StdDir:    "/std",
+			SelfExe:   "",
+			EvalSteps: 0,
+			EvalBytes: 0,
+			Help:      false,
+			HelpAll:   false,
+		}, "/ws", []string{}) catch {
+		case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
+			return option.None
+		}
+	}
+	if !rep.Checked {
+		return option.None
+	}
+	option.Some[load.Program]{Value: prog}
+}
+
+// PastTheBudgetJudgesHandedOnEntriesDirectly: testCmdPastTheBudget judges a
+// handed-on law directly from its already-lowered HandedOn batch via
+// laws.JudgeHandedOnNative without re-collecting candidates from prog: given a
+// C-call law handed on by JudgeNames and an empty demo package with no laws,
+// it still runs the native tier (refusal carries "; native: ") instead of
+// leaving the Tier-2 refusal untouched.
+// Mutant: cmd-ergo-past-the-budget-reruns-judge-native.
+law PastTheBudgetJudgesHandedOnEntriesDirectly() {
+	let cAbsSrc = "// ergo:wait none (vouched: abs reads its argument and nothing else)\nextern c libc.abs func cAbs(x int32) int32 needs c.Foreign\n\ntype Abs {\n\tOf(x int32) int32,\n\n\tlaw NonNegative(x int32) {\n\t\tx == int32(-2147483648) || Of(x) >= int32(0)\n\t},\n}\n\ntype CAbs {} implements Abs\n\nfunc Of(_ CAbs, x int32) int32 needs c.Foreign {\n\tcAbs(x)\n}\n"
+	let prog = match testCmdLoadDemo(cAbsSrc) {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let emptyProg = match testCmdLoadDemo("func keep() int { 1 }\n") {
+	case option.Some as p:
+		p.Value
+	case option.None:
+		return false
+	}
+	let (cases, handOn) = laws.JudgeNames(prog, "demo/demo", "", []string{"Abs.NonNegative[CAbs]"}) catch {
+	case backend.Refused:
+		return false
+	}
+	if cases.Len() != 1 || handOn.Names.Len() != 1 || handOn.Names[0] != "Abs.NonNegative[CAbs]" {
+		return false
+	}
+	let tier2HasNative = match cases[0].Outcome {
+	case backend.CaseRefused as r:
+		strings.Contains(r.Why, "; native: ")
+	case _:
+		return false
+	}
+	if tier2HasNative {
+		return false
+	}
+	let mem = fstest.NewMemory()
+	let judged = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
+		testCmdPastTheBudget(cases, handOn, option.None, emptyProg, "demo/demo", "/cache", uint64(1), []driver.CLink{})
+	}
+	if judged.Len() != 1 {
+		return false
+	}
+	match judged[0].Outcome {
+	case backend.CaseRefused as r:
+		strings.Contains(r.Why, "; native: ")
+	case _:
+		false
+	}
 }

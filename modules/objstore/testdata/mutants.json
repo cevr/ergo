@@ -22,8 +22,8 @@
       "file": "modules/objstore/s3/s3.ergo",
       "from": "ContinuationToken: token, EncodingType: option.Some[s3.EncodingType]{s3.EncodingTypeUrl}}",
       "to": "ContinuationToken: token}",
-      "rule": "List asks for encoding-type=url, the keys it unescapes: ListAfterWrite under overApi (a control byte does not cross XML 1.0) and overFake (a drawn '%' or '+' unescapes to another name) sees other keys.",
-      "anchor": {"tests": ["modules/objstore/s3:law:objstore.Store.ListAfterWrite"]}, "killers": ["modules/objstore/s3:law:objstore.Store.ListAfterWrite"]
+      "rule": "List asks for encoding-type=url, the keys it unescapes: in ListNamesEveryKeyPastAPage each key holds '+' and '%41', which unescape to another name.",
+      "anchor": {"tests": ["modules/objstore/s3:law:ListNamesEveryKeyPastAPage"]}, "killers": ["modules/objstore/s3:law:ListNamesEveryKeyPastAPage"]
     },
     {
       "name": "memory-create-overwrites", "origin": "wf10 OBJSTORE-CAS",
@@ -54,9 +54,8 @@
       "file": "modules/objstore/s3/s3.ergo",
       "from": "\t\tif page.IsTruncated != (option.Some[bool]{true}) {\n",
       "to": "\t\tif true {\n",
-      "rule": "List follows every page: ListIsCompletePastAPage, which qualify runs past the fake's page of 3 keys (examples/qualify case objstore-s3-fake); no law of this module lists past the aws fake's page of 1000.",
-      "anchor": {"tests": ["examples/qualify:case:objstore-s3-fake"]}, "killers": ["examples/qualify:case:objstore-s3-fake"],
-      "gap": "not-run-crunch"
+      "rule": "List follows every page: ListNamesEveryKeyPastAPage writes two or more keys to a service whose page is one key, and a List that stops at the first names one.",
+      "anchor": {"tests": ["modules/objstore/s3:law:ListNamesEveryKeyPastAPage"]}, "killers": ["modules/objstore/s3:law:ListNamesEveryKeyPastAPage"]
     }
   ]
 }

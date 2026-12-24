@@ -16,7 +16,7 @@ let Recorded = embed.File[embed.FS]("recorded")
 // index is recorded/index.json.
 type index { Cases []recordedCase }
 
-type recordedCase { Case string, Path string, Method string, Status int, ContentType json.Nullable[string], CacheControl json.Nullable[string] }
+type recordedCase { Case string, Path string, Method string, RequestBytes int, Status int, ContentType json.Nullable[string], CacheControl json.Nullable[string] }
 
 // frame is one element of an Effect RPC json answer: an Exit, or a
 // server-wide Defect (a body the server could not read).
