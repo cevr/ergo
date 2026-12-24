@@ -385,10 +385,13 @@ func obligationsClaims(w obligationsWorld, unit int) []obligationsClaim {
 }
 
 // obligationsBindings is the entries of the package's named contexts, the
-// contexts in name order; an entry that replaces another binds nothing.
+// contexts in name order: a context's own entries, a replace entry among
+// them, and those of the contexts it includes (obligationsHeld).
 func obligationsBindings(w obligationsWorld, unit int) []obligationsBinding {
 	let d = w.prog.Loaded[unit]
 	let mut out = []obligationsBinding{}
+	let mut heads = [](string, []string){}
+	let mut includes = Map[string, []string]{}
 	let mut typed option.Option[Typed] = option.None
 	let mut s = d.S
 	for file, p in d.K.Parsed {
@@ -407,9 +410,13 @@ func obligationsBindings(w obligationsWorld, unit int) []obligationsBinding {
 			let env = types.NewEnv(s, d.K.Parsed, p, []string{}, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
 			let lacks = obligationsCaseLacks(p, cd.Needs)
 			let entries = syntax.ContextBodyOf(p.Tree, cd.Body).Entries
+			let mut named = []string{}
 			for j in 0..syntax.Len(entries) {
 				let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, entries, j))
-				if e.Replace >= 0 {
+				if dense.Unpack(e.Value) == option.None {
+					if syntax.KindOf(p.Tree, e.Key) == syntax.KIdent {
+						named = named.Append(syntax.NameText(p, e.Key))
+					}
 					continue
 				}
 				let mut keys = []dense.ID[syntax.Node]{e.Key}
@@ -444,9 +451,45 @@ func obligationsBindings(w obligationsWorld, unit int) []obligationsBinding {
 					out = out.Append(obligationsBinding{ctx: name, role: role, provided: provided, lacks: lacks})
 				}
 			}
+			heads = heads.Append((name, lacks))
+			includes[name] = named
 		}
 	}
-	slices.SortFunc(out, func(a obligationsBinding, b obligationsBinding) int { strings.Compare(a.ctx, b.ctx) })
+	let mut all = []obligationsBinding{}
+	for h in heads {
+		let (name, lacks) = h
+		for b in obligationsHeld(out, includes, name, []string{}) {
+			all = all.Append(obligationsBinding{..b, ctx: name, lacks: lacks})
+		}
+	}
+	slices.SortFunc(all, func(a obligationsBinding, b obligationsBinding) int { strings.Compare(a.ctx, b.ctx) })
+}
+
+// obligationsHeld is what the named context name binds: its own entries of
+// own, then each entry of a context it includes for an operation type no
+// earlier one binds (stage 0's lookup in the context's joined bindings,
+// lawcontexts.go lawContext). within is the contexts that include it: one
+// that includes itself adds nothing again.
+func obligationsHeld(own []obligationsBinding, includes Map[string, []string], name string, within []string) []obligationsBinding {
+	let mut out = slices.Filter(own, func(b obligationsBinding) bool { b.ctx == name })
+	let at = within.Append(name)
+	let named = match includes.Get(name) {
+	case option.Some as x:
+		x.Value
+	case option.None:
+		[]string{}
+	}
+	for inc in named {
+		if slices.Contains(at, inc) {
+			continue
+		}
+		for b in obligationsHeld(own, includes, inc, at) {
+			if !slices.Any(out, func(o obligationsBinding) bool { o.role == b.role }) {
+				out = out.Append(b)
+			}
+		}
+	}
+	out
 }
 
 // obligationsCaseLacks is the capabilities the needs clause of a named
