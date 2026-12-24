@@ -2451,20 +2451,64 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 		}
 		let mut kids = []mcCell{}
+		// Each element is judged, so each refused one is a finding.
+		let mut allOk = true
 		for i in 0..en {
 			let cc = childCol(sp, s, k, colIdx, 0, i, tops[i])
 			let sub = resolvePatternOne(s, k, t, sp, syntax.Item(tr, te.Elts, i), tops[i], cc, letFor, nested+1)
 			if !sub.ok {
-				return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+				allOk = false
 			}
 			if sub.has {
 				kids = kids.Append(mcCell{col: cc, pat: sub.pat})
 			}
 		}
+		if !allOk {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+		}
 		sortCells(&kids)
 		return mcResolved{pat: addPatNode(sp, 0, kids), more: []int{}, has: true, ok: true}
 	}
 	mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+}
+
+// EachWrongElementOfATuplePatternIsRefused: every element of a tuple
+// pattern that does not fit its place is its own S108, at the element,
+// whether the tuple is the whole case or an alternative (rows.md, Totality
+// 1; match.go tuple). The seed draws which of the three elements are wrong
+// in each function and which of the two forms it has.
+law EachWrongElementOfATuplePatternIsRefused(n int) {
+	let from = (n%16 + 16) % 16
+	let mut src = ""
+	let mut want = []string{}
+	for i in 0..8 {
+		let wrong = (from + i) % 8
+		let alternatives = (from/8+i)%2 == 0
+		src = src + "func f\(i)(v (int, int, int)) int { match v { case "
+		let mut tuples = 1
+		if alternatives {
+			tuples = 2
+		}
+		for a in 0..tuples {
+			src = src + if a == 0 { "(" } else { " | (" }
+			let mut left = wrong
+			for e in 0..3 {
+				if e > 0 {
+					src = src + ", "
+				}
+				if left%2 == 1 {
+					want = want.Append("\(src.Len()) S108 int is not a record, so it has no fields to match; write case int: (rows.md, Totality 1)")
+					src = src + "int{}"
+				} else {
+					src = src + "\(a + 1)"
+				}
+				left = left / 2
+			}
+			src = src + ")"
+		}
+		src = src + ": 1\ncase _: 0 } }\n"
+	}
+	typerDiags(src) == strings.Join(want, "\n")
 }
 
 func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace, x dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int, letFor bool, nested int) ([]mcResolved, bool) {
@@ -2503,11 +2547,16 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 			return ([]mcResolved{}, false)
 		}
 		let mut elemRows = [][]mcCell{[]mcCell{}}
+		// Each element is judged, so each refused one is a finding.
+		let mut allOk = true
 		for i in 0..en {
 			let cc = childCol(sp, s, k, colIdx, 0, i, tops[i])
 			let (subs, okSub) = resolvePatternAlts(s, k, t, sp, syntax.Item(tr, te.Elts, i), tops[i], cc, letFor, nested+1)
 			if !okSub {
-				return ([]mcResolved{}, false)
+				allOk = false
+			}
+			if !allOk {
+				continue
 			}
 			let mut nextRows = [][]mcCell{}
 			for r in elemRows {
@@ -2523,6 +2572,9 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 				}
 			}
 			elemRows = nextRows
+		}
+		if !allOk {
+			return ([]mcResolved{}, false)
 		}
 		let mut out = []mcResolved{}
 		for r in elemRows {
