@@ -35,10 +35,10 @@ func isCallSite(s store.Store, k Pkg, t dense.ID[store.TKey]) bool {
 // sigParts is a signature's parameters, as many as a call of n arguments
 // passes (a final CallSite parameter the call leaves out is its site,
 // call.go siteless), and its result.
-func sigParts(s store.Store, k Pkg, sig dense.ID[store.TKey], n int) ([]dense.ID[store.TKey], dense.ID[store.TKey]) {
-	let ops = store.OperandsOf(s, sig)
+func sigParts(s mut store.Store, k Pkg, sig dense.ID[store.TKey], n int) ([]dense.ID[store.TKey], dense.ID[store.TKey]) {
+	let ops = store.OperandsOf(*s, sig)
 	let mut np = ops.Len() - 3
-	if np > 0 && n == np-1 && isCallSite(s, k, ops[np-1]) {
+	if np > 0 && n == np-1 && isCallSite(*s, k, ops[np-1]) {
 		np = np - 1
 	}
 	(ops[0:np], ops[ops.Len()-3])
@@ -47,10 +47,10 @@ func sigParts(s store.Store, k Pkg, sig dense.ID[store.TKey], n int) ([]dense.ID
 // dropsSite is whether a call of n arguments leaves sig's final CallSite
 // out: the callee's type the Go checker records is then the signature
 // without it, which the pool does not build, so it is not recorded.
-func dropsSite(s store.Store, k Pkg, sig dense.ID[store.TKey], n int) bool {
-	let ops = store.OperandsOf(s, sig)
+func dropsSite(s mut store.Store, k Pkg, sig dense.ID[store.TKey], n int) bool {
+	let ops = store.OperandsOf(*s, sig)
 	let np = ops.Len() - 3
-	np > 0 && n == np-1 && isCallSite(s, k, ops[np-1])
+	np > 0 && n == np-1 && isCallSite(*s, k, ops[np-1])
 }
 
 // funcArg is whether a type argument is a function type: a parameter
@@ -118,7 +118,7 @@ func hasWired(s store.Store, t dense.ID[store.TKey]) bool {
 
 // resultOf is a call's type from its signature's result: no value (the
 // empty tuple) when it has none, as the Go checker's NoValue.
-func resultOf(s store.Store, r dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] { some(r) }
+func resultOf(s mut store.Store, r dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] { some(r) }
 
 // probeEntry is the recorded type text at the first node of src starting
 // at marker: the call itself when atCall, its callee name otherwise; ""
@@ -416,7 +416,7 @@ test SitelessSignatureDropsItsSite {
 	let k = Pkg{..k0, Foreign: []types.Foreign{types.Foreign{Qual: "", Name: "CallSite", Arity: 0, Path: "prelude", Print: "", Key: "", Variants: []int{}, VarArgs: [][]int{}}}}
 	let row = store.TRow(&s, []dense.ID[store.TKey]{})
 	let sig = store.TSig(&s, []dense.ID[store.TKey]{store.TBasic(&s, bInt), store.TForeign(&s, 0)}, store.TBasic(&s, bInt), row, row)
-	assert dropsSite(s, k, sig, 1) && !dropsSite(s, k, sig, 2)
+	assert dropsSite(&s, k, sig, 1) && !dropsSite(&s, k, sig, 2)
 }
 
 // NonGenericCallRecordsOwn: a non-generic call records its callee's
@@ -926,7 +926,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 	if blocked {
 		return match bt {
 		case option.Some{Value: r}:
-			resultOf(*s, r)
+			resultOf(s, r)
 		case option.None:
 			option.None
 		}
@@ -956,12 +956,12 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			case option.Some[dense.ID[store.TKey]] as ft:
 				let f = infer.Unmarked(*s, ft.Value)
 				if store.KindOfType(*s, f) == store.KSig {
-					addUsedSig(*s, t, f)
-					let (params, r) = sigParts(*s, k, f, n)
+					addUsedSig(s, t, f)
+					let (params, r) = sigParts(s, k, f, n)
 					t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
 					arity(k, t, x, n, params.Len(), 0)
 					args(s, k, t, c, params)
-					return resultOf(*s, r)
+					return resultOf(s, r)
 				}
 				callOfNoFunction(s, k, t, c.Fun, ft.Value)
 			case option.None:
@@ -996,14 +996,14 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		return option.None
 	}
 	if f.Params.Len() == 0 {
-		if !dropsSite(*s, k, f.Sig, n) {
+		if !dropsSite(s, k, f.Sig, n) {
 			note(k, t, c.Fun, ownShown(s, f, f.Sig))
 		}
-		addUsedSig(*s, t, f.Sig)
-		let (params, r) = sigParts(*s, k, f.Sig, n)
+		addUsedSig(s, t, f.Sig)
+		let (params, r) = sigParts(s, k, f.Sig, n)
 		arity(k, t, x, n, params.Len(), 0)
 		args(s, k, t, c, params)
-		return resultOf(*s, r)
+		return resultOf(s, r)
 	}
 	generic(s, k, t, x, c, fun, written, f, option.None, w)
 }
@@ -1050,7 +1050,7 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	}
 	// params is what the written arguments and the block type against: a
 	// member's receiver (m) is before them.
-	let (every, r) = sigParts(*s, k, f.Sig, n+m+1)
+	let (every, r) = sigParts(s, k, f.Sig, n+m+1)
 	if every.Len() != n+m+1 {
 		return (false, option.None)
 	}
@@ -1157,7 +1157,7 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 			match infer.Finish(s, &t.frame, frame, renamed, []infer.Arg{}, all, &unbound) {
 			case option.Some{Value: targs}:
 				let instSig = store.TSubst(s, f.Sig, targs)
-				addUsedSig(*s, t, instSig)
+				addUsedSig(s, t, instSig)
 				out = some(store.TSubst(s, r, targs))
 				t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: instSig})
 				t.BlockRows = t.BlockRows.Append(BlockRow{At: pnode(k, t.file, b), Errs: raised.errs})
@@ -1327,14 +1327,14 @@ func callTrailingValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.
 	if store.KindOfType(*s, f) != store.KSig {
 		return (false, option.None)
 	}
-	let (params, r) = sigParts(*s, k, f, n+1)
+	let (params, r) = sigParts(s, k, f, n+1)
 	if params.Len() != n+1 {
 		arity(k, t, x, n+1, params.Len(), 0)
 		args(s, k, t, c, []dense.ID[store.TKey]{})
 		expr(s, k, t, b, Unsure)
 		return (true, option.None)
 	}
-	addUsedSig(*s, t, f)
+	addUsedSig(s, t, f)
 	t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
 	args(s, k, t, c, params[0:n])
 	let bsig = infer.Unmarked(*s, params[n])
@@ -1466,7 +1466,7 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode]
 		match infer.Finish(s, &t.frame, frame, []dense.ID[store.TKey]{}, []infer.Arg{}, false, &unbound) {
 		case option.Some{Value: targs}:
 			let instSig = store.TSubst(s, f.Sig, targs)
-			addUsedSig(*s, t, instSig)
+			addUsedSig(s, t, instSig)
 			out = some(store.TSubst(s, r, targs))
 			// The call's instantiated signature, whose fails row a `try` of
 			// it raises (noteTry).
@@ -1941,12 +1941,12 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		note(k, t, fun, ft.Value)
 		let f = infer.Unmarked(*s, ft.Value)
 		if store.KindOfType(*s, f) == store.KSig {
-			addUsedSig(*s, t, f)
+			addUsedSig(s, t, f)
 			t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
-			let (params, r) = sigParts(*s, k, f, n)
+			let (params, r) = sigParts(s, k, f, n)
 			arity(k, t, x, n, params.Len(), 0)
 			args(s, k, t, c, params)
-			return resultOf(*s, r)
+			return resultOf(s, r)
 		}
 		callOfNoFunction(s, k, t, c.Fun, ft.Value)
 		args(s, k, t, c, []dense.ID[store.TKey]{})
@@ -2226,14 +2226,14 @@ func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		}
 		return generic(s, k, t, x, c, fun, written, f, some(recvT), Free)
 	}
-	if !dropsSite(*s, k, f.Sig, n+1) {
+	if !dropsSite(s, k, f.Sig, n+1) {
 		note(k, t, fun, withoutFirst(s, ownShown(s, f, f.Sig)))
 	}
-	addUsedSig(*s, t, f.Sig)
-	let (params, r) = sigParts(*s, k, f.Sig, n+1)
+	addUsedSig(s, t, f.Sig)
+	let (params, r) = sigParts(s, k, f.Sig, n+1)
 	arity(k, t, x, n+1, params.Len(), 1)
 	args(s, k, t, c, params[1:params.Len()])
-	resultOf(*s, r)
+	resultOf(s, r)
 }
 
 func roleOf(s mut store.Store, k Pkg, t Typer, recv dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
@@ -2895,11 +2895,11 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 	if m.Own.Len() == 0 {
 		t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: sig})
 	}
-	let (params, result) = sigParts(*s, k, sig, n)
+	let (params, result) = sigParts(s, k, sig, n)
 	arity(k, t, x, n, params.Len(), 0)
 	if m.Own.Len() == 0 {
 		note(k, t, fun, derivedProviderOwnFuncArgs(s, m.Sig, ownTakes(s, m.Takes, sig)))
-		addUsedSig(*s, t, sig)
+		addUsedSig(s, t, sig)
 		args(s, k, t, c, params)
 		return some(result)
 	}
@@ -2925,7 +2925,8 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 			binding = binding.Append(store.TParam(s, i))
 		}
 		let full = binding.Concat(bindings)
-		addUsedSig(*s, t, store.TSubst(s, sig, full))
+		let subSig = store.TSubst(s, sig, full)
+		addUsedSig(s, t, subSig)
 		return some(store.TSubst(s, result, full))
 	case option.None:
 		return option.None
@@ -2988,7 +2989,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	let tr = tree(k, t.file)
 	let n = syntax.Len(c.Args)
 	let m = if isSome(recv) { 1 } else { 0 }
-	let (params, r) = sigParts(*s, k, f.Sig, n+m)
+	let (params, r) = sigParts(s, k, f.Sig, n+m)
 	// A builtin wrapper's call is checked by its builtin first, with its own
 	// message (embed.go: "embedded takes one type and one path pattern"),
 	// so its count reports no arity of its own.
@@ -3161,7 +3162,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 				} else {
 					at.Value
 				}
-				match callNotError(s, k, *t, f, frame, params[i+m], argForInfer, 0) {
+				match callNotError(s, k, t, f, frame, params[i+m], argForInfer, 0) {
 				case option.Some{ne}:
 					callNotErrorDiag(s, k, t, f, frame, a, params[i+m], renamed[i+m], at.Value, ne)
 					ok = false
@@ -3180,10 +3181,10 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 				}
 			}
 		case option.None:
-			if hasBadNode(k, *t, unparen(tr, a), uint8(1)) {
+			if hasBadNode(k, t, unparen(tr, a), uint8(1)) {
 				markBadNode(k, t, x, uint8(1))
 			}
-			if isLitArg && !hasBadNode(k, *t, unparen(tr, a), uint8(1)) {
+			if isLitArg && !hasBadNode(k, t, unparen(tr, a), uint8(1)) {
 				argOk = argOk.Append(true)
 				deferredLits = deferredLits.Append(i)
 				gotArgs = gotArgs.Append(option.None)
@@ -3296,11 +3297,11 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 				addUse(t, u)
 			}
 		} else {
-			addUsedSig(*s, t, inst)
+			addUsedSig(s, t, inst)
 		}
 		// The callee records the instance: the name when inferred, the
 		// index expression when written.
-		if !dropsSite(*s, k, f.Sig, n+m) && !hasWired(*s, inst) && !funcArg(*s, targs.Value) && !(f.Builtin != "" && written.Len() == 0) {
+		if !dropsSite(s, k, f.Sig, n+m) && !hasWired(*s, inst) && !funcArg(*s, targs.Value) && !(f.Builtin != "" && written.Len() == 0) {
 			let shown = if m == 1 { withoutFirst(s, ownShown(s, f, inst)) } else { ownShown(s, f, inst) }
 			note(k, t, if written.Len() > 0 { unparen(tr, c.Fun) } else { fun }, shown)
 		}
@@ -3330,7 +3331,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			return option.None
 		}
 		let res = store.TSubst(s, r, targs.Value)
-		resultOf(*s, res)
+		resultOf(s, res)
 	case option.None:
 		if t.usesStack.Len() > 0 {
 			let fops = store.OperandsOf(*s, f.Sig)
@@ -3530,9 +3531,9 @@ func callLooseRefused(s mut store.Store, k Pkg, t mut Typer, a dense.ID[syntax.N
 	// A parameter that is a type parameter has the type inference gave it.
 	let prevWhat = t.what
 	t.what = if fnParam && callOwnIsKnown(s, k, *t, a) { "argument" } else { assignInferred }
-	let takes = if callOwnIsKnown(s, k, *t, a) { assignTakesWhy(s, k, *t, a, infer.Unmarked(*s, got), w) } else { "" }
+	let takes = if callOwnIsKnown(s, k, *t, a) { assignTakesWhy(s, k, t, a, infer.Unmarked(*s, got), w) } else { "" }
 	let g = callMarkedAs(s, k, underG, underW)
-	let rest = if takes == "" { assignRefusal(s, k, *t, a, w, g) } else { "" }
+	let rest = if takes == "" { assignRefusal(s, k, t, a, w, g) } else { "" }
 	t.what = prevWhat
 	if takes == "" && rest == "" {
 		return false
@@ -4046,7 +4047,7 @@ func argMismatch(s mut store.Store, k Pkg, t mut Typer, f Fn, frame infer.Call, 
 		}
 	}
 	let wantT = store.TSubst(s, pt, substArgs)
-	if hasParamCheck(*s, []bool{}, wantT, false, 0) || assignRefusal(s, k, *t, a, wantT, gt) != "" {
+	if hasParamCheck(*s, []bool{}, wantT, false, 0) || assignRefusal(s, k, t, a, wantT, gt) != "" {
 		let argStr = typePrint(*s, k, *t, gt)
 		let pNames = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 		let ptStr = types.Text(*s, pNames, pt)
@@ -4067,7 +4068,7 @@ func argMismatch(s mut store.Store, k Pkg, t mut Typer, f Fn, frame infer.Call, 
 // argument's type a) when it binds none: a named type that is no error
 // type of k (call.go notError), or a type that is neither a row nor named
 // (unify.go: a free row parameter's value type matches only those).
-func callNotError(s mut store.Store, k Pkg, t Typer, f Fn, frame infer.Call, p0 dense.ID[store.TKey], a0 dense.ID[store.TKey], depth int) option.Option[dense.ID[store.TKey]] {
+func callNotError(s mut store.Store, k Pkg, t mut Typer, f Fn, frame infer.Call, p0 dense.ID[store.TKey], a0 dense.ID[store.TKey], depth int) option.Option[dense.ID[store.TKey]] {
 	let p = infer.Unmarked(*s, p0)
 	let a = infer.Unmarked(*s, a0)
 	let pk = store.KindOfType(*s, p)
@@ -5357,7 +5358,7 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 	let from = t.Entries.Len()
 	let ty = match dense.Unpack(cl.Type) {
 	case option.Some{Value: tx}:
-		if hasBadNode(k, *t, tx, uint8(1)) {
+		if hasBadNode(k, t, tx, uint8(1)) {
 			option.None
 		} else {
 			let r = types.Literal(s, envOf(*s, k, *t), tx)
