@@ -2043,7 +2043,7 @@ func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x den
 	if hasInvalidT(*s, pt, 0) {
 		return (0, subj, []int{}, false)
 	}
-	if isOpType(*s, k, infer.Unmarked(*s, subj)) {
+	if typerIsOperation(s, k, underType(s, k, k.facts, subj)) {
 		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a match on \(typeText(*s, k, *t, subj)), an operation-type value, admits only _ and bindings: Ergo has no type assertions (rows.md, Totality 1)"})
 		return (0, subj, []int{}, false)
 	}
@@ -2057,6 +2057,77 @@ func resolveHeadType(s mut store.Store, k Pkg, t mut Typer, sp mcPatSpace, x den
 		return (0, subj, []int{}, false)
 	}
 	(-1, subj, []int{}, true)
+}
+
+// matchChecksOperand is one subject type for OperationTypePatternsAreRefused:
+// the type as written, which is also its text, and whether it is an operation
+// type.
+type matchChecksOperand { of string, operation bool }
+
+func matchChecksOperands() []matchChecksOperand {
+	[]matchChecksOperand{
+		matchChecksOperand{of: "Op", operation: true},
+		matchChecksOperand{of: "Gen[int]", operation: true},
+		matchChecksOperand{of: "Inc", operation: true},
+		matchChecksOperand{of: "dep.Op", operation: true},
+		matchChecksOperand{of: "dep.Gen[int]", operation: true},
+		matchChecksOperand{of: "Rec", operation: false},
+		matchChecksOperand{of: "Box[int]", operation: false},
+		matchChecksOperand{of: "dep.Rec", operation: false},
+	}
+}
+
+// OperationTypePatternsAreRefused: a pattern that names a type on a value
+// of an operation type is S108 at the pattern, in the Go checker's words
+// (match.go head), whether the type is plain, generic, included or
+// imported, the pattern bare or braced, and the whole case or an element of
+// a tuple; a record's pattern is not (rows.md, Totality 1). The reference is
+// matchChecksOperands, the Go checker's rule as a table; the seed draws the
+// order of the types and each pattern's form and place.
+law OperationTypePatternsAreRefused(n int) {
+	let operands = matchChecksOperands()
+	let dep = "type Op { Do() int }\ntype Gen[T] { Do() T }\ntype Rec { X int }\n"
+	let mut src = "import dep\n\ntype Op { Do() int }\ntype Gen[T] { Do() T }\ntype Inc { ..Op }\ntype Rec { X int }\ntype Box[T] { X T }\n"
+	let mut want = []string{}
+	let from = ((n % operands.Len()) + operands.Len()) % operands.Len()
+	for i in 0..operands.Len() {
+		let c = operands[(from+i)%operands.Len()]
+		let inTuple = (n/2+i)%2 == 0
+		let (open, close, of) = if inTuple { ("(", ", _)", "(\(c.of), int)") } else { ("", "", c.of) }
+		let form = if !c.operation { "{X: 1}" } else if (n/4+i)%2 == 0 { "{}" } else { "" }
+		let head = "func f\(i)(v \(of)) int { match v { case " + open
+		if c.operation {
+			want = want.Append("\(src.Len() + head.Len()) S108 a match on \(c.of), an operation-type value, admits only _ and bindings: Ergo has no type assertions (rows.md, Totality 1)")
+		}
+		src = src + head + c.of + form + close + ": 1\ncase _: 0 } }\n"
+	}
+	matchChecksImportDiags(dep, src) == strings.Join(want, "\n")
+}
+
+// matchChecksImportDiags is typerDiags of appSrc, a package that imports
+// the package dep built from depSrc.
+func matchChecksImportDiags(depSrc string, appSrc string) string {
+	let depParsed = syntax.Parse(depSrc)
+	let depFiles = []bind.File{bind.File{Name: "dep.ergo", Parsed: depParsed}}
+	let depPs = bind.BuildParents(depFiles)
+	let (depBound, depU) = bind.Bind(bind.Collect("dep", depFiles), []store.Frozen{}, depPs, depFiles, 1)
+	let mut sDep = depBound
+	let kDep = Load(&sDep, depFiles, depU, depPs, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let ifc = types.Interface(sDep, []syntax.Parsed{depParsed}, kDep.Kinds, kDep.Ext, kDep.Foreign, []types.Iface{})
+	let files = []bind.File{bind.File{Name: "app.ergo", Parsed: syntax.Parse(appSrc)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("app", files), []store.Frozen{store.Freeze(sDep)}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, types.ExtOf(s, []types.Iface{ifc}), []types.Foreign{}, []types.Iface{ifc}, false)
+	let t = Check(&s, WithDeps(k, []Dep{Dep{Path: "dep", S: sDep, K: kDep}}))
+	let mut out = []string{}
+	for d in t.LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	for d in t.ExactDiags {
+		out = out.Append("\(d.Offset) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
 }
 
 func isLocalShadowedIdent(k Pkg, file int, id dense.ID[syntax.Node]) bool {
@@ -2506,20 +2577,63 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 		}
 		let mut kids = []mcCell{}
+		// Each element is judged, so each refused one is a finding.
+		let mut allOk = true
 		for i in 0..en {
 			let cc = childCol(sp, s, k, colIdx, 0, i, tops[i])
 			let sub = resolvePatternOne(s, k, t, sp, syntax.Item(tr, te.Elts, i), tops[i], cc, letFor, nested+1)
 			if !sub.ok {
-				return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+				allOk = false
 			}
 			if sub.has {
 				kids = kids.Append(mcCell{col: cc, pat: sub.pat})
 			}
 		}
+		if !allOk {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+		}
 		sortCells(&kids)
 		return mcResolved{pat: addPatNode(sp, 0, kids), more: []int{}, has: true, ok: true}
 	}
 	mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+}
+
+// EachWrongElementOfATuplePatternIsRefused: every element of a tuple
+// pattern that does not fit its place is its own S108, at the element,
+// whether the tuple is the whole case or an alternative inside a larger
+// pattern (rows.md, Totality 1; match.go tuple). The seed draws which of the
+// three elements are wrong in each function and which of the two forms it
+// has.
+law EachWrongElementOfATuplePatternIsRefused(n int) {
+	let from = (n%16 + 16) % 16
+	let mut src = ""
+	let mut want = []string{}
+	for i in 0..8 {
+		let wrong = (from + i) % 8
+		let alternatives = (from/8+i)%2 == 0
+		let of = if alternatives { "((int, int, int), int)" } else { "(int, int, int)" }
+		src = src + "func f\(i)(v \(of)) int { match v { case " + if alternatives { "(" } else { "" }
+		let tuples = if alternatives { 2 } else { 1 }
+		for a in 0..tuples {
+			src = src + if a == 0 { "(" } else { " | (" }
+			let mut left = wrong
+			for e in 0..3 {
+				if e > 0 {
+					src = src + ", "
+				}
+				if left%2 == 1 {
+					want = want.Append("\(src.Len()) S108 int is not a record, so it has no fields to match; write case int: (rows.md, Totality 1)")
+					src = src + "int{}"
+				} else {
+					src = src + "\(a + 1)"
+				}
+				left = left / 2
+			}
+			src = src + ")"
+		}
+		src = src + if alternatives { ", _)" } else { "" } + ": 1\ncase _: 0 } }\n"
+	}
+	typerDiags(src) == strings.Join(want, "\n")
 }
 
 func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace, x dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int, letFor bool, nested int) ([]mcResolved, bool) {
@@ -2558,11 +2672,16 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 			return ([]mcResolved{}, false)
 		}
 		let mut elemRows = [][]mcCell{[]mcCell{}}
+		// Each element is judged, so each refused one is a finding.
+		let mut allOk = true
 		for i in 0..en {
 			let cc = childCol(sp, s, k, colIdx, 0, i, tops[i])
 			let (subs, okSub) = resolvePatternAlts(s, k, t, sp, syntax.Item(tr, te.Elts, i), tops[i], cc, letFor, nested+1)
 			if !okSub {
-				return ([]mcResolved{}, false)
+				allOk = false
+			}
+			if !allOk {
+				continue
 			}
 			let mut nextRows = [][]mcCell{}
 			for r in elemRows {
@@ -2578,6 +2697,9 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 				}
 			}
 			elemRows = nextRows
+		}
+		if !allOk {
+			return ([]mcResolved{}, false)
 		}
 		let mut out = []mcResolved{}
 		for r in elemRows {
