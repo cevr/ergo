@@ -433,13 +433,14 @@ law AUnionValueWidensIntoTheUnionThatHoldsItsVariants(nv uint8, order uint8, fla
 // A function value the checker accepted for a wider needs row is adapted
 // to it here, where every lowering of n passes (closuresRowConverted).
 func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
-	if fb.rowed {
-		let l = try closuresRowConverted(pb, fb, n, want)
-		if l >= 0 {
-			return l
-		}
+	let mut v = if fb.rowed { try closuresRowConverted(pb, fb, n, want) } else { -1 }
+	if v < 0 {
+		v = try exprAsWritten(pb, fb, n, want)
 	}
-	try exprAsWritten(pb, fb, n, want)
+	if fb.given.Len() > 0 {
+		controlTaskOperand(fb, n)
+	}
+	v
 }
 
 // exprAsWritten is lowerExpr's value of n at n's own type.
