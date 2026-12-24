@@ -1095,35 +1095,24 @@ test EmitLinkedRCBoxedMapShareNullEq {
 
 // --- Borrowed projection emit, LinkedRC, forced-bit, and cache invalidation laws ---
 
-func rcLinkedCountDupRelocsIn(d objfmt.DecodedELF, fnSub string) int {
-	let mut text = -1
-	for i, name in d.SecNames {
-		if name == ".text" {
-			text = i
-		}
-	}
-	if text < 0 {
+func rcLinkedCountFuncDupRelocs(fe mut FuncEmitter, fi int) int {
+	let mut a = objfmt.NewAmd64Asm()
+	EmitFuncIn(fe, &a, fi) catch {
+	case NotEmitted:
 		return -1
 	}
-	let mut lo = -1
-	let mut hi = -1
-	for i, name in d.SymNames {
-		if int(d.SymShndx[i]) == text && d.SymSizes[i] > uint64(0) && strings.Contains(name, fnSub) {
-			lo = int(d.SymValues[i])
-			hi = lo + int(d.SymSizes[i])
-			break
-		}
-	}
-	if lo < 0 {
+	let (_, rels) = a.Finish() catch {
+	case objfmt.UndefinedLabel:
+		return -1
+	case objfmt.Unencodable:
 		return -1
 	}
+	let o = fe.c.Obj
 	let mut n = 0
-	for j, off in d.RelocOffs {
-		if int(d.RelocSecIdx[j]) == text && int(off) >= lo && int(off) < hi {
-			let sym = d.SymNames[int(d.RelocSyms[j])]
-			if sym == "ergo_rc_dup" || sym == "ergo_desc_dup" {
-				n = n + 1
-			}
+	for r in rels {
+		let sym = o.SymName(r.Sym)
+		if sym == "ergo_rc_dup" || sym == "ergo_desc_dup" {
+			n = n + 1
 		}
 	}
 	n
@@ -1556,31 +1545,23 @@ func rcLinkedNegNoiseProg(kind int) (mir.Program, int, int) {
 law BorrowedProjectionsEmitNoDupAndLinkClean(part bool) {
 	if !part {
 		let rc4 = rc.Insert(rcLinkedAllFourSitesProg(0))
-		let obj4 = ObjectRC(mir.Program{..rc4, Funcs: rc4.Funcs[1:5], Entry: 0}, true) catch {
+		let mut fe4 = NewFuncEmitter(rc4, true) catch {
 		case NotEmitted:
 			return false
 		}
-		let d4 = objfmt.DecodeELF64(obj4) catch {
-		case objfmt.DecodeError:
-			return false
-		}
-		assert rcLinkedCountDupRelocsIn(d4, "bpEmitField") == 0
-		assert rcLinkedCountDupRelocsIn(d4, "bpEmitIndex") == 0
-		assert rcLinkedCountDupRelocsIn(d4, "bpEmitPayload") == 0
-		assert rcLinkedCountDupRelocsIn(d4, "bpEmitRefLoad") == 0
+		assert rcLinkedCountFuncDupRelocs(&fe4, 1) == 0
+		assert rcLinkedCountFuncDupRelocs(&fe4, 2) == 0
+		assert rcLinkedCountFuncDupRelocs(&fe4, 3) == 0
+		assert rcLinkedCountFuncDupRelocs(&fe4, 4) == 0
 		return true
 	}
 
 	let rcCause = rc.Insert(rcLinkedCauseHasPathProg())
-	let objCause = ObjectRC(mir.Program{..rcCause, Funcs: rcCause.Funcs[1:2], Entry: 0}, true) catch {
+	let mut feCause = NewFuncEmitter(rcCause, true) catch {
 	case NotEmitted:
 		return false
 	}
-	let dCause = objfmt.DecodeELF64(objCause) catch {
-	case objfmt.DecodeError:
-		return false
-	}
-	assert rcLinkedCountDupRelocsIn(dCause, "bpCauseHasPath") == 0
+	assert rcLinkedCountFuncDupRelocs(&feCause, 1) == 0
 
 	// Cross-package callee turning from non-parking to parking flips
 	// pkgA.Caller's BorrowedLocals and invalidates FuncCacheKey.
