@@ -1016,8 +1016,10 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 // the written arguments type against the parameters before it, the
 // block's body is walked, and the call's type is f's result, or, when
 // the result names a type parameter, the result the block's tail binds
-// (blockResult). A callee that is a value is callTrailingValue's. It is
-// false for another callee or shape, which the caller leaves untyped.
+// (blockResult). A callee that is a value is callTrailingValue's, and a
+// function on the type of a value, x.f(a…) { block }, is called with x as
+// its first argument (trailingMember). It is false for another callee or
+// shape, which the caller leaves untyped.
 func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool, written []dense.ID[syntax.Node]) (bool, option.Option[dense.ID[store.TKey]]) {
 	let tr = tree(k, t.file)
 	let b = match dense.Unpack(c.Trailing) {
@@ -1026,7 +1028,15 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	case option.None:
 		return (false, option.None)
 	}
-	let f = match callee {
+	let member = if isSome(callee) { option.None } else { trailingMember(s, k, t, x, c) }
+	let m = if isSome(member) { 1 } else { 0 }
+	let called option.Option[Fn] = match member {
+	case option.Some{Value: mf}:
+		option.Some{Value: mf.fn}
+	case option.None:
+		callee
+	}
+	let f = match called {
 	case option.Some{Value: cf}:
 		cf
 	case option.None:
@@ -1038,8 +1048,14 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	if syntax.KindOf(tr, b) != syntax.KBlockStmt {
 		return (false, option.None)
 	}
-	let (params, r) = sigParts(*s, k, f.Sig, n+1)
-	if params.Len() != n+1 || store.KindOfType(*s, infer.Unmarked(*s, params[n])) != store.KSig {
+	// params is what the written arguments and the block type against: a
+	// member's receiver (m) is before them.
+	let (every, r) = sigParts(*s, k, f.Sig, n+m+1)
+	if every.Len() != n+m+1 {
+		return (false, option.None)
+	}
+	let params = every[m:every.Len()]
+	if store.KindOfType(*s, infer.Unmarked(*s, params[n])) != store.KSig {
 		return (false, option.None)
 	}
 	let bsig = infer.Unmarked(*s, params[n])
@@ -1055,7 +1071,7 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		return (false, option.None)
 	}
 	let mut preGeneric = false
-	for p in params[0:n] {
+	for p in every[0 : n+m] {
 		if namesParam(*s, p) {
 			preGeneric = true
 		}
@@ -1079,6 +1095,14 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 			infer.Bind(&t.frame, frame, i, types.ResolveArg(s, env, w, isRow, isUses))
 		}
 		let mut ok = true
+		match member {
+		case option.Some{Value: mf}:
+			let rp = store.TSubst(s, every[0], rename)
+			let borrowed = store.KindOfType(*s, rp) == store.KPointer || store.KindOfType(*s, mf.recv) == store.KPointer
+			let (param, given) = if borrowed { (infer.ReceiverBase(*s, rp), infer.ReceiverBase(*s, mf.recv)) } else { (rp, mf.recv) }
+			ok = infer.Argument(s, &t.frame, k.Unions, frame, param, given, all)
+		case option.None:
+		}
 		for i in 0..n {
 			let a = syntax.Item(tr, c.Args, i)
 			let want = if ok {
@@ -1159,6 +1183,104 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		return (true, some(r))
 	}
 	(true, blockResult(s, k, t, pnode(k, t.file, x), f, b, bsig, r))
+}
+
+// trailingMemberFn is the function a call x.f(a…) { block } reaches on the
+// type of the value x, and x's type as its first argument.
+type trailingMemberFn { fn Fn, recv dense.ID[store.TKey] }
+
+// trailingMember is the function on x's type the call x.f(a…) { block }
+// calls, recorded as valueCall and callMethodFn record a call without a
+// block, so what reads the calls (the lend rule: set.Go() { … } starts
+// work the set keeps) sees both spellings. It is none for a callee that is
+// no such function (an operation, a field), which it leaves unread.
+func trailingMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr) option.Option[trailingMemberFn] {
+	let p = k.Parsed[t.file]
+	let mut fun = unparen(p.Tree, c.Fun)
+	if syntax.KindOf(p.Tree, fun) == syntax.KIndexExpr {
+		fun = unparen(p.Tree, syntax.IndexExprOf(p.Tree, fun).X)
+	}
+	let se = match syntax.ViewOf(p.Tree, fun) {
+	case syntax.SelectorExpr as v:
+		v
+	case _:
+		return option.None
+	}
+	let name = types.NameText(p, se.Sel)
+	// The receiver is typed on a copy of the typer until the callee is
+	// known, so what it records and reports is there once (namesValue).
+	let mut probe = *t
+	match methodsReceiverOf(s, k, &probe, fun, se) {
+	case methodsValue:
+	case _:
+		return option.None
+	}
+	let xt = match expr(s, k, &probe, se.X, Free) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return option.None
+	}
+	if isSome(roleOf(s, k, probe, xt)) || isSome(handleResultOperation(s, k, xt, name)) || isSome(fieldType(s, k, xt, name, -1)) {
+		return option.None
+	}
+	let mut used = ""
+	let f = match methodOf(s, k, &probe, xt, name) {
+	case option.Some{Value: mf}:
+		mf
+	case option.None:
+		match claimLookup(s, k, probe, xt, name) {
+		case ClaimFound as cf:
+			used = cf.UsedImport
+			cf.Fn
+		case _:
+			return option.None
+		}
+	}
+	expr(s, k, t, se.X, Free)
+	if used != "" {
+		t.UsedImports = t.UsedImports.Append(UsedImport{File: t.file, Name: used})
+	}
+	t.Calls = t.Calls.Append(CallTo{Call: pnode(k, t.file, x), Callee: f, Recv: true})
+	let base = infer.ReceiverBase(*s, xt)
+	let ops = store.OperandsOf(*s, f.Sig)
+	let sliced = store.KindOfType(*s, base) == store.KArray && ops.Len() > 3 && store.KindOfType(*s, infer.ReceiverBase(*s, ops[0])) == store.KSlice
+	option.Some{Value: trailingMemberFn{fn: f, recv: if sliced { store.TSlice(s, store.OperandsOf(*s, base)[1]) } else { xt }}}
+}
+
+// AMemberCallIsRecordedWithABlockAsWithALiteral: x.f(a…) of a function on
+// x's type is one recorded call with x as its receiver, typed as its
+// result, whether its last function is a trailing block or a literal
+// argument, bare or under a catch, generic in x's type or not, and with an
+// argument before the block or none.
+law AMemberCallIsRecordedWithABlockAsWithALiteral(block bool, caught bool, generic bool, more bool) {
+	let (decl, params, of, set) = if generic { ("Set[T] { V T }", "[T]", "Set[T]", "Set[int]") } else { ("Set { V int }", "", "Set", "Set") }
+	let (extra, arg) = if more { ("n int, ", "2") } else { ("", "") }
+	let work = if block { "\(arg)) { 3 }" } else if more { "2, func() int { 3 })" } else { "func() int { 3 })" }
+	let tail = if caught { " catch { case Shut: \"\" }" } else { "" }
+	let row = if caught { "" } else { " fails Shut" }
+	let src = "type Shut {}\n\ntype \(decl)\n\nfunc Go\(params)(s \(of), \(extra)f func() int) string fails Shut { fail Shut }\n\nfunc use(s \(set)) string\(row) {\n\ts.Go(\(work)\(tail)\n}\n"
+	assert typerDiags(src) == ""
+	assert probeEntry(src, "s.Go(", true) == "string"
+	trailingMemberCalls(src) == "Go of a receiver"
+}
+
+// trailingMemberCalls is each call of the one-file package src the typer
+// recorded: its callee's name, and whether it has a receiver.
+func trailingMemberCalls(src string) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let mut out = []string{}
+	for c in t.Calls {
+		let p = k.Parsed[c.Callee.File]
+		let name = types.NameText(p, syntax.FuncDeclOf(p.Tree, c.Callee.Decl).Name)
+		out = out.Append(if c.Recv { name + " of a receiver" } else { name })
+	}
+	strings.Join(out, ", ")
 }
 
 // callTrailingBlock types the trailing block b as a function literal of
@@ -2414,17 +2536,18 @@ func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 	true
 }
 
-// callWrapperListRefused is whether the call x writes a list of other than
-// one type argument on f, a builtin's wrapper (embed.File[string, int]). The
-// Go checker reads such a list as an index of the builtin, which is no value
-// (expr.go index, needValue), so the refusal is at the wrapper's name and
-// counts nothing. The names in the list and the call's arguments are typed
+// callWrapperListRefused is whether the call x writes a list of type
+// arguments f, a builtin's wrapper, does not take: decode and embedded take
+// one, the type they build, and hash and encode none (maps.Hash[int](1)). The
+// Go checker reads any other list as an index of the builtin, which is no
+// value (expr.go index, needValue), so the refusal is at the wrapper's name
+// and counts nothing. The names in the list and the call's arguments are typed
 // on their own.
 func callWrapperListRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], f Fn) bool {
 	let p = k.Parsed[t.file]
 	let ie = syntax.IndexExprOf(p.Tree, unparen(p.Tree, c.Fun))
 	let n = syntax.Len(ie.Indices)
-	if f.Builtin == "" || n == 1 {
+	if f.Builtin == "" || (n == 1 && (f.Builtin == "decode" || f.Builtin == "embedded")) {
 		return false
 	}
 	let name = syntax.SourceOf(p)[syntax.NodePos(p, fun):syntax.NodeEnd(p, fun)]
@@ -2464,6 +2587,26 @@ law AWrapperOfABuiltinTakesOneTypeArgument(list int, paren bool) {
 		refused
 	}
 	strings.Join(got, "; ") == want
+}
+
+// OnlyDecodeAndEmbeddedTakeATypeArgument: of the four builtins' wrappers,
+// Decode and File are called with one written type argument, and Hash and
+// Encode are refused once, at the wrapper's name; with two, each is refused.
+law OnlyDecodeAndEmbeddedTakeATypeArgument(wrapper int, two bool) {
+	let (path, head, src) = match (wrapper%4 + 4) % 4 {
+	case 0:
+		("maps", "Hash", "// ergo:builtin hash\nfunc Hash[K](k K) uint64 { hash(k) }\n\nfunc use(n int) uint64 { Hash[int](n) }\n")
+	case 1:
+		("codec", "Encode", "// ergo:builtin encode\nfunc Encode[T](v T, w int) { encode(v, w) }\n\nfunc use(n int) { Encode[int](n, n) }\n")
+	case 2:
+		("codec", "Decode", "// ergo:builtin decode\nfunc Decode[T](r int) T { decode[T](r) }\n\nfunc use(n int) int { Decode[int](n) }\n")
+	case _:
+		("embed", "File", "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\nlet a = File[string](\"a.txt\")\n")
+	}
+	let call = strings.LastIndex(src, head+"[")
+	let written = if two { src[0:call] + head + "[bool, " + src[call+head.Len()+1:src.Len()] } else { src }
+	let taken = !two && (head == "Decode" || head == "File")
+	diagTextOf(path, written) == if taken { "" } else { "\(call) S108 \(head) is only called" }
 }
 
 // callArgsRefusedAll types the arguments and the trailing block of c, a call
@@ -2542,16 +2685,26 @@ law RefusedCallsLiteralAddsNoFinding(form int, unknown bool, stray bool) {
 }
 
 // callArgName reports the bare name x, an element of the argument a call
-// writes for a type or a row parameter, when it names no type or a generic
-// one without its arguments (decl.go typExpr, rowElem). A name inside a
-// larger type is the type walk's (walkTypeAstMode).
+// writes for a type or a row parameter, when it names no type, a type set or a
+// generic one without its arguments (decl.go typExpr, rowElem). Another name
+// inside a larger type is the type walk's (walkTypeAstMode).
 func callArgName(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], isRow bool, isUses bool) {
 	let p = k.Parsed[t.file]
+	let env = envOf(*s, k, *t)
+	if isRow {
+		let set = assignTypeSetName(s, k, *t, p, env, ownParams(k, *t), x)
+		if set != "" {
+			let why = if isUses { "a capability: a capability is a named interface with methods (rows.md, Capability rows 3)" } else { "an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)" }
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S104", Message: "\(set) is not \(why)"})
+			return
+		}
+	} else if assignTypeSetInArgument(s, k, t, p, env, ownParams(k, *t), x, true) {
+		return
+	}
 	if syntax.KindOf(p.Tree, x) != syntax.KIdent {
 		return
 	}
 	let name = types.NameText(p, x)
-	let env = envOf(*s, k, *t)
 	if types.IsKnownTypeName(*s, env, x) || callArgIsClaimSelf(k, *t, name, isRow) {
 		bareGeneric(s, k, t, env, x, name, name)
 		return
@@ -3775,9 +3928,9 @@ test FuncTypedArgumentKeepsItsMark {
 test UnindexedBuiltinRecordsNoCallee {
 	let decl = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\n"
 	let plain = decl + "func use(n int) uint64 { Hash(n) }\n"
-	let indexedSrc = decl + "func use[K comparable](k K) uint64 { Hash[K](k) }\n"
+	let indexedSrc = "// ergo:builtin decode\nfunc Decode[T](r int) T { decode[T](r) }\n\nfunc use(n int) string { Decode[string](n) }\n"
 	assert entryTextOf("maps", plain, "Hash") == ""
-	assert entryTextOf("maps", indexedSrc, "Hash[K]") == "func(P0) uint64"
+	assert entryTextOf("codec", indexedSrc, "Decode[string]") == "func(int) string"
 }
 
 // BuiltinWrapperArityIsItsOwn: a builtin wrapper called with a count its
@@ -3791,8 +3944,8 @@ test BuiltinWrapperArityIsItsOwn {
 // signature would refuse is checked by its builtin's rule, so the
 // signature's mismatch at it is dropped.
 test BuiltinArgsAreNotTheSignatures {
-	let src = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\nfunc use(s string) uint64 { Hash[int](s) }\n"
-	assert diagTextOf("maps", src) == ""
+	let src = "// ergo:builtin decode\nfunc Decode[T](r int) T { decode[T](r) }\n\nfunc use(s string) string { Decode[string](s) }\n"
+	assert diagTextOf("codec", src) == ""
 }
 
 // ExplicitRowArgumentResolvesAsRow: an explicit row argument of a

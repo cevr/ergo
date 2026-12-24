@@ -3067,7 +3067,7 @@ func calleeName(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun de
 // its arguments, "" for one it lends (expr.ValuesTakes), in the words of the
 // Go checker (ownership.go call, CallFuncValue). A selector is not read
 // here: an operation of an operation type says its own takes
-// (flowMemberTakes).
+// (flowMemberTakes), and a record's field its type's (flowValueTakes).
 func flowFnValueHands(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, fun dense.ID[syntax.Node]) []string {
 	let mut out = []string{}
 	if syntax.KindOf(wk.Parsed[w.file].Tree, fun) == syntax.KSelectorExpr {
@@ -3137,6 +3137,112 @@ func flowMemberTakes(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, s
 	[]bool{}
 }
 
+// flowValueTakes is whether a call of a function value of type t takes each
+// of its parameters: those its type writes own (body func(held own H), a
+// name of such a type too), which no callee declaration says (the Go
+// checker's Signature.Takes). An own function parameter marks an escape,
+// not an owner, so it is not one of them.
+func flowValueTakes(ws store.Store, wk expr.Pkg, t dense.ID[store.TKey]) []bool {
+	let mut s = ws
+	let sig = match expr.Underlying(&s, wk, t) {
+	case option.Some{Value: u}:
+		u
+	case option.None:
+		t
+	}
+	let mut out = []bool{}
+	if store.KindOfType(s, sig) != store.KSig {
+		return out
+	}
+	let ops = store.OperandsOf(s, sig)
+	for i in 0..ops.Len()-3 {
+		out = out.Append(store.KindOfType(s, ops[i]) == store.KOwn && store.KindOfType(s, store.OperandsOf(s, ops[i])[0]) != store.KSig)
+	}
+	out
+}
+
+// AValueHandedToAFunctionValueIsNotOwnedAfter: a generic body that hands
+// its own H to a function value whose type takes it (release(held),
+// b.release(held), mk()(held)) does not own it on that path after, and a path that leaves the function is not joined to the ones
+// that go on. The body is drawn from pieces (flowHandPieces), and the flow
+// refuses held as dropped exactly when some path leaves with it, and as
+// used again exactly when some path comes to a use after a hand-off
+// (flowHandWalk, a plain walk of the paths; Stage 0's releases and move).
+// Mutants: flow-function-value-takes-nothing,
+// flow-function-value-takes-a-lent-parameter,
+// flow-one-branch-hand-off-admitted.
+law AValueHandedToAFunctionValueIsNotOwnedAfter(picks []uint8, form uint8, tail uint8) {
+	let mut ps = []int{}
+	for p in picks {
+		if ps.Len() < 4 {
+			ps = ps.Append(int(p % 10))
+		}
+	}
+	ps = ps.Append(10 + int(tail%4))
+	let (dropped, again) = flowHandWalk(ps)
+	let body = flowHandProgram(ps, int(form%3))
+	flowRulesRefuse(body, "held is dropped at the end of its scope, and a generic body") == dropped && flowRulesRefuse(body, "held is used after it") == again
+}
+
+// flowHandPieces is the pieces of the law's body, @ the hand-off's callee:
+// ten statements, then the four last ones.
+let flowHandPieces = []string{
+	"\tlet _ = fail(n) catch {\n\tcase Bad:\n\t\t@(held)\n\t\treturn 0\n\t}\n",
+	"\tlet _ = fail(n) catch {\n\tcase Bad:\n\t\treturn 0\n\t}\n",
+	"\tlet _ = fail(n) catch {\n\tcase Bad:\n\t\t@(held)\n\t\t0\n\t}\n",
+	"\tif n > 2 {\n\t\t@(held)\n\t}\n",
+	"\tif n > 2 {\n\t\tlook(held)\n\t} else {\n\t\t@(held)\n\t}\n",
+	"\tif n > 2 {\n\t\t@(held)\n\t\treturn 0\n\t}\n",
+	"\trun() {\n\t\tlet _ = n\n\t}\n",
+	"\tlet _ = try fail(n)\n",
+	"\tlook(held)\n",
+	"\tlet _ = try body(held)\n",
+	"\t1\n",
+	"\tbody(held) catch {\n\tcase Bad:\n\t\t2\n\t}\n",
+	"\ttry body(held)\n",
+	"\tlook(held)\n\t1\n",
+}
+
+// flowHandProgram is the program of the pieces ps, on flowRulesPrelude; form
+// is how the body reaches release: a parameter, a field of a record or a
+// call's result.
+func flowHandProgram(ps []int, form int) string {
+	let callee = []string{"release", "b.release", "mk()"}[form]
+	let param = []string{"release func(held own H)", "b Box2[H]", "mk func() func(held own H)"}[form]
+	let mut out = "type Box2[H own] { release func(held own H) }\n\nfunc run(f func()) { f() }\n\n"
+	out = out + "func g[H own](n int, held own H, \(param), look func(held H), body func(held own H) int fails Bad) int fails Bad {\n"
+	for p in ps {
+		out = out + strings.ReplaceAll(flowHandPieces[p], "@", callee)
+	}
+	out + "}\n"
+}
+
+// flowHandWalk follows every path of the pieces ps: whether one leaves the
+// function with held owned, and whether one comes to a use of held after it
+// is handed off. The paths that go on differ only in whether they still own
+// held, so two marks hold them all.
+func flowHandWalk(ps []int) (bool, bool) {
+	let mut owns = true
+	let mut gone = false
+	let mut dropped = false
+	let mut again = false
+	for p in ps {
+		let uses = p == 0 || (2 <= p && p <= 5) || p == 8 || p == 9 || p >= 11
+		again = again || (uses && gone)
+		if p == 1 || p == 7 {
+			// Its failure leaves with what the path holds.
+			dropped = dropped || owns
+		} else if p == 2 || p == 3 || p == 4 {
+			// One of its two paths hands held off, and both go on.
+			gone = true
+		} else if p == 9 || p == 11 || p == 12 {
+			owns = false
+			gone = true
+		}
+	}
+	(dropped || owns, again)
+}
+
 // flowLitParams is the parameters of the function literal at x: each
 // name's row, name and type, and whether the literal takes it (written
 // own, as a declaration's Takes).
@@ -3192,7 +3298,8 @@ func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 	case option.None:
 		// An unknown callee lends its operands, and keeps no loan: what it
 		// takes is not known here, but for an operation of the receiver's
-		// operation type, whose takes its declaration says (flowMemberTakes).
+		// operation type, whose takes its declaration says (flowMemberTakes),
+		// and a function value, whose takes its type says (flowValueTakes).
 		let mut takes = []bool{}
 		if syntax.KindOf(wk.Parsed[w.file].Tree, fun) == syntax.KSelectorExpr {
 			let se = syntax.SelectorExprOf(wk.Parsed[w.file].Tree, fun)
@@ -3209,7 +3316,15 @@ func call(w mut walker, ws store.Store, wk expr.Pkg, wt expr.Typer, x dense.ID[s
 		} else if syntax.KindOf(wk.Parsed[w.file].Tree, fun) != syntax.KIdent {
 			eval(w, ws, wk, wt, c.Fun, mLend, noHand())
 		}
-		let name = calleeName(w, ws, wk, wt, c.Fun)
+		let mut name = calleeName(w, ws, wk, wt, c.Fun)
+		if takes.Len() == 0 {
+			match typeOf(w, ws, wk, wt, fun) {
+			case option.Some{Value: ft}:
+				takes = flowValueTakes(ws, wk, ft)
+				name = "the function value"
+			case option.None:
+			}
+		}
 		let hands = w.flowFnValueHands(ws, wk, wt, fun)
 		for i in 0..syntax.Len(c.Args) {
 			let a = syntax.Item(wk.Parsed[w.file].Tree, c.Args, i)
