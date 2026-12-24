@@ -199,7 +199,6 @@ var taskGateExampleGoRun = map[string]string{
 	"kvstore":        "verify cases: FAIL corrupt: stdout differs; stderr differs; status differs: got 0, want 1",
 	"lease-sync":     "test: REFUSED law replica.Authority.AheadIsRefused for Leases: the evaluator does not run it; the nb2 runner also refused: law: unsupported operation type argument",
 	"logstat":        "verify cases: FAIL files: stdout differs; stderr differs; status differs: got 1, want 0",
-	"lru":            "test: FAIL lru/registry (exit 2): refused: the evaluator has no verdict line for an obligation",
 	"lzpack":         "verify cases: FAIL corrupt: stderr differs",
 	"mdhtml":         "verify cases: FAIL file: stdout differs; stderr differs; status differs: got 1, want 0",
 	"pipeline":       "test: REFUSED SceneAgreesWithStoryMinIntSeed: defect: the evaluator has no native for extern testing.Op.Answer at pipeline/scene.ergo:579:2; the nb2 runner also refused: extern: actor.recovering waits on nb2's actor lowering (actor-rows.md AR-10c: recovering)",

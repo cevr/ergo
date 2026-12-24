@@ -1,5 +1,4 @@
-// want S108
 type Holder {}
 func Get(_ Holder) string { return "a" }
-func Get(_ Holder) string { return "b" }
+func Get(_ Holder) string { return "b" } // want S108
 func main()               {}

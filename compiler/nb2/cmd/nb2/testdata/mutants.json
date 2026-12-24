@@ -331,6 +331,42 @@
       "killers": [
         "compiler/nb2/cmd/nb2:law:GapLowersTheFileATestEmbeds"
       ]
+    },
+    {
+      "name": "nb2-corpus-checks-a-std-program-outside-std",
+      "origin": "wf10 CHECK-SELF-HOSTED-REFUSES-IMPORT-GO-OUTSIDE-STD-AT-THE-IMPORT-WHERE-IT-ADMITS-EVERY-CALL-INTO-A-GO-BINDING-UNCHECKED r2",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "stdProgramOf",
+      "from": "\tif rel == \"..\" || strings.HasPrefix(rel, \"../\") {\n",
+      "to": "\tif rel != \"\" {\n",
+      "rule": "nb2 corpus checks a -pkg program that lies below the std root where it lies: checked in a scratch module outside std, std's own evidence program for os.Getpagesize (hostpagesize) is refused S109 at its import go.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:ProgramsAreCheckedWhereStdEnds"
+      ]
+    },
+    {
+      "name": "nb2-corpus-checks-a-user-program-in-place",
+      "origin": "wf10 CHECK-SELF-HOSTED-REFUSES-IMPORT-GO-OUTSIDE-STD-AT-THE-IMPORT-WHERE-IT-ADMITS-EVERY-CALL-INTO-A-GO-BINDING-UNCHECKED r2",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "stdProgramOf",
+      "from": "\tif rel == \"..\" || strings.HasPrefix(rel, \"../\") {\n",
+      "to": "\tif rel == \"\" {\n",
+      "rule": "nb2 corpus checks a -pkg program outside the std root in its scratch module, never as one of std's: a user's import go is refused S109 through nb2.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:law:ProgramsAreCheckedWhereStdEnds"
+      ]
+    },
+    {
+      "name": "nb2-corpus-tells-std-by-the-written-path",
+      "origin": "wf10 CHECK-SELF-HOSTED-REFUSES-IMPORT-GO-OUTSIDE-STD-AT-THE-IMPORT-WHERE-IT-ADMITS-EVERY-CALL-INTO-A-GO-BINDING-UNCHECKED r2",
+      "file": "compiler/nb2/cmd/nb2/main.ergo",
+      "decl": "realPath",
+      "from": "\t\ttry fs.Resolve(h.Value, full)\n",
+      "to": "\t\tif false { try fs.Resolve(h.Value, full) } else { filepath.Clean(full) }\n",
+      "rule": "whether a -pkg program is std's is told by its resolved path and the resolved std root: a link below std that leads to a user's program does not make it std's.",
+      "killers": [
+        "compiler/nb2/cmd/nb2:StdProgramsAreToldByRealPaths"
+      ]
     }
   ]
 }

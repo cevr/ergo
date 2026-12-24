@@ -1,2 +1,1 @@
-// want S108
-func main() needs Console { Console.Println("\q") }
+func main() needs Console { Console.Println("\q") } // want S108
