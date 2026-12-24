@@ -1,0 +1,69 @@
+// externmethodvalue: an operation of an extern type taken as a value (let g
+// = r.Get) holds the handle where it is taken: bound by a let, passed as an
+// argument, called twice, called after the handle's last other holder ended,
+// and called after the queue it is on ended (types.md, Methods 2). Off the
+// agree list: the Go route answers it only on its text fallback, with
+// ERGO_FALLBACK=on (internal/stage0/lower/ir_expr.go:368).
+import queue
+import sync
+
+func twice(f func() int) int { f()*100 + f() }
+
+func put(f func(v int), x int) { f(x) }
+
+func kept(n int) func() int {
+	let r = sync.NewRef(n)
+	r.Set(n + 3)
+	r.Get
+}
+
+func words(n int) func() []string {
+	let r = sync.NewRef([]string{"w\(n)"})
+	let get = r.Get
+	r.Set(r.Get().Append("x\(n)"))
+	get
+}
+
+func cell(c mut int, n int) sync.Ref[int] {
+	*c = *c + 1
+	sync.NewRef(n)
+}
+
+func pushed(f func(v string) fails queue.Closed, x string) string {
+	f(x) catch {
+	case queue.Closed:
+		return "closed"
+	}
+	"ok"
+}
+
+func popped(f func() string fails queue.Closed) string {
+	f() catch {
+	case queue.Closed:
+		"empty"
+	}
+}
+
+func Main(argc int) string {
+	let mut r = sync.NewRef(argc)
+	let g = r.Get
+	put(r.Set, 7)
+	let z = twice(r.Get) + g()
+	r = sync.NewRef(50)
+	let late = g()
+	let k = kept(argc)
+	let ws = words(argc)
+	let mut c = 0
+	let h = cell(&c, 4).Get
+	let hs = h() + h()
+	let q = queue.New[string](2)
+	let push = q.Push
+	let size = q.Len
+	let p1 = pushed(push, "a\(argc)")
+	let n = size()
+	q.End()
+	let p2 = pushed(push, "b\(argc)")
+	let o1 = popped(q.Pop)
+	let o2 = popped(q.Pop)
+	"\(z) \(late) \(r.Get()) \(k()) \(k()) \(ws()[0])\(ws()[1]) \(hs) \(c) \(p1) \(n) \(p2) \(o1) \(o2)"
+}

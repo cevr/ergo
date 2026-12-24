@@ -5701,6 +5701,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 				}
 			}
 			assignInstanceArgs(s, k, t, p, pnames, env, x, ix)
+			assignErrorRowArgs(s, k, t, p, pnames, env, x, ix, slotKinds)
 			for j in 0..syntax.Len(ix.Indices) {
 				let idxNode = syntax.Item(tr, ix.Indices, j)
 				if j < gcons.Len() {
@@ -6573,7 +6574,16 @@ func isErrorTypeElem(s mut store.Store, k Pkg, rt dense.ID[store.TKey]) bool {
 	true
 }
 
+// checkErrorTypeElem is whether rt, written at at in an error row, is an
+// error type, with stage 0's diagnostic when it is not (decl.go rowElem
+// with KindErrors). Never is no error type: a function that never fails
+// writes no fails (types.md, Never).
 func checkErrorTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, at dense.ID[syntax.Node], rt dense.ID[store.TKey]) bool {
+	if isNeverType(*s, k, rt) {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: "S108", Message: "Never is no error row: a function that never fails writes no fails (types.md, Never)"})
+		markBadNode(k, t, at, uint8(1))
+		return false
+	}
 	if isErrorTypeElem(s, k, rt) {
 		return true
 	}
@@ -6581,6 +6591,78 @@ func checkErrorTypeElem(s mut store.Store, k Pkg, t mut Typer, pnames []string, 
 	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: at, Code: "S104", Message: "\(txt) is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)"})
 	markBadNode(k, t, at, uint8(1))
 	false
+}
+
+// assignErrorRowArgs checks each row A | B written for an error-row
+// parameter of the generic type instance x (ix, whose parameters' kinds
+// are kinds) as a fails row is checked: the first element that is no error
+// type is reported and refuses x (decl.go instantiateExprs, rowArg). An x
+// refused already, by its count of arguments, is not read further.
+func assignErrorRowArgs(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, env types.Env, x dense.ID[syntax.Node], ix syntax.IndexExpr, kinds []int) {
+	if hasBadNode(k, *t, x, uint8(1)) {
+		return
+	}
+	for j in 0..syntax.Len(ix.Indices) {
+		if j >= kinds.Len() || kinds[j] != types.KindErrors {
+			continue
+		}
+		for leaf in assignOrLeaves(p, syntax.Item(p.Tree, ix.Indices, j)) {
+			let elem = types.Resolve(s, env, leaf)
+			if isWiredNode(p, leaf) || hasInvalidT(*s, elem, 0) {
+				continue
+			}
+			if !checkErrorTypeElem(s, k, t, pnames, leaf, elem) {
+				markBadNode(k, t, x, uint8(1))
+				return
+			}
+		}
+	}
+}
+
+// NeverIsNoErrorRow: Never written where an error row stands is one S108
+// at the Never, wherever the row is written: a declaration, a function
+// type, a call's type argument or a field's, alone or beside an error
+// type. An error type at the same place is no diagnostic, a package's own
+// type named Never too (types.md, Never).
+law NeverIsNoErrorRow(place uint8, beside bool) {
+	let never = if beside { "Bad | Never" } else { "Never" }
+	let worse = if beside { "Bad | Worse" } else { "Worse" }
+	let refused = assignErrorRowSource(place, never, "Bad")
+	let own = assignErrorRowSource(place, never, never) + "type Never {}\n"
+	assignNeverDiags(refused) == "\(strings.LastIndex(refused, "Never")) S108 Never is no error row: a function that never fails writes no fails (types.md, Never)" && assignNeverDiags(assignErrorRowSource(place, worse, worse)) == "" && assignNeverDiags(own) == ""
+}
+
+// assignErrorRowSource is a package that writes the error row row at one
+// place; a call's type argument is written for a function whose own row is
+// held.
+func assignErrorRowSource(place uint8, row string, held string) string {
+	let use = match place % 4 {
+	case 0:
+		"func f() int fails \(row) { 1 }\n"
+	case 1:
+		"func f(g func() int fails \(row)) int { 1 }\n"
+	case 2:
+		"func f(g func() int fails \(held)) int fails \(held) { try pick[int, \(row)](1, g) }\n"
+	case _:
+		"type Held { B Bag[\(row)] }\n"
+	}
+	"type Bad {}\ntype Worse {}\ntype Bag[F] { G func() int fails F }\nfunc pick[A, F](a A, g func() int fails F) int fails F { try g() }\n" + use
+}
+
+// assignNeverDiags is typerDiags with the prelude's Never in the table of
+// foreign types.
+func assignNeverDiags(src string) string {
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let foreign = []types.Foreign{types.Foreign{Qual: "-", Name: "Never", Arity: 0, Path: "prelude", Print: "Never", Key: "prelude.Never", Variants: []int{}, VarArgs: [][]int{}}}
+	let k = Load(&s, files, u, ps, []types.Ext{}, foreign, []types.Iface{}, false)
+	let mut out = []string{}
+	for d in Check(&s, k).LookupDiags {
+		out = out.Append("\(syntax.NodePos(files[0].Parsed, d.At)) \(d.Code) \(d.Message)")
+	}
+	strings.Join(out, "\n")
 }
 
 func canonicalDeclId(path string, name string) (string, string) {

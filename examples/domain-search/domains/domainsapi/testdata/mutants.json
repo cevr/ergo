@@ -32,9 +32,9 @@
       "decl": "ReplySchema",
       "from": "\\\"price\\\":{\\\"type\\\":\\\"number\\\"}",
       "to": "\\\"price\\\":{\\\"type\\\":\\\"string\\\"}",
-      "rule": "The reply's JSON schema is the schema of the listings the operation answers. Law ReplyFitsItsSchema holds it.",
+      "rule": "The reply's JSON schema is the schema of the listings the operation answers. Law AHubAnswerFitsTheReplySchema (loopback) holds it.",
       "killers": [
-        "examples/domain-search/domains/domainsapi:law:ReplyFitsItsSchema"
+        "examples/domain-search/loopback:law:AHubAnswerFitsTheReplySchema"
       ]
     }
   ]
