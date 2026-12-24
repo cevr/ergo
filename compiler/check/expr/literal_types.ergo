@@ -1,0 +1,74 @@
+import compiler/check/infer
+import compiler/check/store
+import compiler/syntax
+import dense
+import strings
+
+// literalTypesRefusesField refuses the elided literal x ({…}) of a record's
+// field, whatever the field's type: a field's literal writes its type, and
+// only an element, a map's key or a map's value elides it (types.md,
+// Structs 3; the Go checker's fieldValue, expr.go). The message writes the
+// literal out with the type. What the literal holds is not typed.
+func literalTypesRefusesField(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], cl syntax.CompositeLit, w Want) bool {
+	if cl.Type != dense.NoID[syntax.Node]() || t.what != "field" && !startsWith(t.what, "field ") {
+		return false
+	}
+	match w {
+	case Exactly as e:
+		if hasInvalidT(*s, e.T, 0) {
+			return false
+		}
+		let written = literalTypesShort(nodeText(k.Parsed[t.file], x))
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "missing type in composite literal; write \(typeText(*s, k, *t, infer.Unmarked(*s, e.T)))\(written)"})
+		markBadNode(k, t, x, uint8(1))
+		true
+	case _:
+		false
+	}
+}
+
+// literalTypesShort is a literal's source as a message quotes it: whole up
+// to 40 bytes on one line, else {…}.
+func literalTypesShort(text string) string {
+	if text.Len() <= 40 && !strings.Contains(text, "\n") { text } else { "{…}" }
+}
+
+// literalTypesField is a field's type, a literal of it with its type elided,
+// and that literal as the message quotes it.
+type literalTypesField { of string, lit string, quoted string }
+
+func literalTypesFields() []literalTypesField {
+	[]literalTypesField{
+		literalTypesField{of: "int", lit: "{}", quoted: "{}"},
+		literalTypesField{of: "string", lit: "{1}", quoted: "{1}"},
+		literalTypesField{of: "Num", lit: "{}", quoted: "{}"},
+		literalTypesField{of: "Rec", lit: "{X: 1}", quoted: "{X: 1}"},
+		literalTypesField{of: "Rec", lit: "{\n\tX: 1,\n}", quoted: "{…}"},
+		literalTypesField{of: "[]int", lit: "{1, 2}", quoted: "{1, 2}"},
+		literalTypesField{of: "[]int", lit: "{100, 200, 300, 400, 500, 600, 700, 8000}", quoted: "{…}"},
+		literalTypesField{of: "[]int", lit: "{100, 200, 300, 400, 500, 600, 700, 800}", quoted: "{100, 200, 300, 400, 500, 600, 700, 800}"},
+		literalTypesField{of: "[]Rec", lit: "{{X: 1}}", quoted: "{{X: 1}}"},
+		literalTypesField{of: "Map[string, int]", lit: "{\"a\": 1}", quoted: "{\"a\": 1}"},
+		literalTypesField{of: "[](int, int)", lit: "{(1, 2)}", quoted: "{(1, 2)}"},
+	}
+}
+
+// AFieldsLiteralWritesItsType: a literal with its type elided is S108 at the
+// literal in a field of any type, named or in order, and the message writes
+// its type out; with the type written it is admitted, as is an elided
+// element, map key or map value within it. The reference is
+// literalTypesFields, the Go checker's rule as a table; the seed draws the
+// order of the fields and which of them are written in order.
+law AFieldsLiteralWritesItsType(n int) {
+	let fields = literalTypesFields()
+	let mut src = "type Num int\ntype Rec { X int }\ntype Good { A Rec, B []Rec, C Map[Rec, Rec] }\nfunc good() Good { Good{A: Rec{X: 1}, B: []Rec{{X: 1}}, C: Map[Rec, Rec]{{X: 1}: {X: 2}}} }\n"
+	let mut want = []string{}
+	let from = ((n % fields.Len()) + fields.Len()) % fields.Len()
+	for i in 0..fields.Len() {
+		let f = fields[(from+i)%fields.Len()]
+		let head = "type R\(i) { V \(f.of) }\nfunc f\(i)() R\(i) { R\(i){" + if (from+i)%2 == 0 { "V: " } else { "" }
+		want = want.Append("\(src.Len() + head.Len()) S108 missing type in composite literal; write \(f.of)\(f.quoted)")
+		src = src + head + f.lit + "} }\n"
+	}
+	typerDiags(src) == strings.Join(want, "\n")
+}

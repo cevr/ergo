@@ -253,7 +253,7 @@ func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string
 	for g in diag.Contexts(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
-	for g in diag.EscapingParams(d.K.Files, d.K.U, d.K.Ps, d.S, d.T.Calls) {
+	for g in diag.EscapingParams(d.K.Files, d.K.U, d.K.Ps, d.S, d.T) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Overlaps(d.K.Files, d.K.U, d.K.Ps) {

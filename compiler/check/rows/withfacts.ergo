@@ -802,13 +802,15 @@ func withfactsDirect(env rowEnv, s store.Store, k expr.Pkg, f int, fun dense.ID[
 	}
 }
 
-// withfactsCharge adds the capability of withfactsDirect to what the with or
-// the context's entry around the call uses: no site, so no diagnostic of it.
-func withfactsCharge(env rowEnv, w mut walker, s store.Store, k expr.Pkg, fun dense.ID[syntax.Node]) {
-	if w.frames.Len() > 0 {
+// withfactsCharge charges the call x of fun the capability of
+// withfactsDirect. In an entry or an initializer the typer keeps no such
+// call, so this is its one charge, a site as any call's is (charge). In a
+// body it only adds to what the with around the call uses.
+func withfactsCharge(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], fun dense.ID[syntax.Node]) {
+	if w.declSigs || w.frames.Len() > 0 {
 		match withfactsDirect(env, s, k, w.file, fun) {
 		case option.Some{t}:
-			addCharge(w, t)
+			if w.declSigs { charge(w, s, x, t, "") } else { addCharge(w, t) }
 		case option.None:
 		}
 	}
