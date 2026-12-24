@@ -29,45 +29,45 @@ func failBW(n int) int fails Bad | Worse {
 func pass(n int) int fails Bad { try fail(n) }
 
 func none(n int) int {
-	let m = try fail(n) //want: rows
+	let m = try fail(n) //want: rows // want S101
 	m
 }
 
 func part(n int) int fails Bad {
-	let m = try failBW(n) //want: rows
+	let m = try failBW(n) //want: rows // want S101
 	m
 }
 
 func swapped(n int) int fails Worse {
-	let m = try fail(n) //want: rows
+	let m = try fail(n) //want: rows // want S101
 	m + 1
 }
 
 func args(n int) int fails Worse {
-	let m = try failBW(fail(n)) //want: rows
+	let m = try failBW(fail(n)) //want: rows // want S101 S101
 	m
 }
 
 func returned(n int) int {
 	if n > 1 {
-		return fail(n) //want: rows
+		return fail(n) //want: rows // want S101
 	}
 	n
 }
 
 func tail(n int) int fails Worse {
-	fail(n) //want: rows
+	fail(n) //want: rows // want S101
 }
 
 func branch(n int) int {
 	if n > 1 {
-		fail(n) //want: rows
+		fail(n) //want: rows // want S101
 	} else {
 		n
 	}
 }
 
 func needsToo(n int) int needs Console {
-	let m = try fail(n) //want: rows
+	let m = try fail(n) //want: rows // want S101
 	m
 }
