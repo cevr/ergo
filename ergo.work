@@ -260,6 +260,7 @@ task gate-example-timetable sh -c `cd examples/timetable && ../../bin/ergo-self 
 task gate-example-tui sh -c `cd examples/tui && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/tui --cases cases`
 task gate-example-vt sh -c `cd examples/vt && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/vt --cases cases`
 task gate-example-wire-config sh -c `cd examples/wire-config && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/wire-config --cases cases`
+task gate-example-stackvm sh -c `cd examples/stackvm && ../../bin/ergo-self check ./... && ../../bin/ergo-self test ./... && ../../bin/ergo-self verify cases ./cmd/stackvm --cases cases`
 task gate-examples gate-example-adventure
 after gate-examples gate-example-download
 after gate-examples gate-example-jobq
@@ -275,3 +276,4 @@ after gate-examples gate-example-timetable
 after gate-examples gate-example-tui
 after gate-examples gate-example-vt
 after gate-examples gate-example-wire-config
+after gate-examples gate-example-stackvm
