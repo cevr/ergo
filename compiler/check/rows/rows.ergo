@@ -1128,6 +1128,8 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}, what: ""})
 		} else if !plain && syntax.KindOf(tr, y) == syntax.KCallExpr && litInfallible(env, w, s, k, x, y) {
 			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}, what: ""})
+		} else if tryWithIsIdle(env, w, s, k, x, y) {
+			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}, what: ""})
 		}
 		w.tries = w.tries + 1
 		if syntax.KindOf(tr, y) == syntax.KCallExpr {
@@ -1195,6 +1197,219 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 	} else if kind == syntax.KCompositeLit {
 		replacedFields(env, w, s, k, x, syntax.CompositeLitOf(tr, x))
 	}
+}
+
+// TryOverWithNeedsAFailureLeft: try over a with is S108 at the try when no
+// failure is left for it, because the block has none, or a try inside or a
+// return takes it, and is no finding when one is left in the block or in
+// what the try covers to its right (walk's tryWithIsIdle; rows.md, Error
+// rows 6). Drawn are the block and what stands around the try and the with.
+law TryOverWithNeedsAFailureLeft(n int) {
+	let blocks = []string{"1", "try f(0)\n\t\t1", "return f(0)", "f(0) catch { case E: 0 }", "f(0)", "f(0)\n\t\t1", "h(f(0)) + try f(0)", "keep(1) { 2 }", "keep(1) { try f(0) }"}
+	let rights = []string{"", " + h(1)", " + f(0)", " + try f(0) + f(0)"}
+	let leads = []string{"", "1 + "}
+	let m = (n%36 + 36) % 36
+	let lead = leads[(n/36%2+2)%2]
+	let src = "type Svc { Use() int }\ntype Impl { id int } implements Svc\nfunc Use(i Impl) int { i.id }\nlet Ctx = context { Svc: Impl{id: 1} }\ntype E {}\nfunc f(v int) int fails E { v }\nfunc h(v int) int { v }\nfunc keep[T, X](n int, k func() T fails X) T fails X { try k() }\nfunc G(n int) int fails E {\n\tlet v = \(lead)try with Ctx {\n\t\t\(blocks[m%9])\n\t}\(rights[m/9])\n\tv\n}\n"
+	let got = slices.Filter(rowLines(src), func(l string) bool { strings.Contains(l, " S108 ") })
+	let idle = (m%9 < 4 || m%9 == 7) && m/9 != 2
+	got == if idle { []string{"\(strings.Index(src, "try with")) S108 try on an expression that cannot fail (rows.md, Error rows 6)"} } else { []string{} }
+}
+
+// tryWithIsIdle is whether the try at x is over y, a with or an operator
+// whose first operand is one (tryWithLeads), and no failure is left for it (handlers.go try; rows.md, Error rows 6): none in the
+// with's operands and block that no try inside takes (tryWithReach), and
+// none in what x covers to its right on its operator spine, up to the next
+// try there, which takes what follows it (cover.go).
+func tryWithIsIdle(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
+	let p = k.Parsed[w.file]
+	if !tryWithLeads(p, y) {
+		return false
+	}
+	let (held, _) = tryWithReach(env, w, s, k, y, true)
+	if held {
+		return false
+	}
+	let mut child = x
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, w.file, child))) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let ux = syntax.NodeAt(p.Tree, row)
+			let uk = syntax.KindOf(p.Tree, ux)
+			if uk == syntax.KBinaryExpr && syntax.BinaryExprOf(p.Tree, ux).X == child {
+				let (covered, tries) = tryWithReach(env, w, s, k, syntax.BinaryExprOf(p.Tree, ux).Y, true)
+				if covered || tries {
+					return !covered
+				}
+			} else if uk != syntax.KBinaryExpr && uk != syntax.KUnaryExpr && uk != syntax.KStarExpr && uk != syntax.KTryExpr {
+				return true
+			}
+			child = ux
+		case option.None:
+			return true
+		}
+	}
+}
+
+// tryWithLeads is whether y is a with, or an operator whose first operand is
+// one: `try with W { 1 } + 2` is a try of the sum.
+func tryWithLeads(p syntax.Parsed, y dense.ID[syntax.Node]) bool {
+	let z = un(p.Tree, y)
+	if syntax.KindOf(p.Tree, z) == syntax.KBinaryExpr {
+		return tryWithLeads(p, syntax.BinaryExprOf(p.Tree, z).X)
+	}
+	syntax.KindOf(p.Tree, z) == syntax.KCallExpr && tryWithIsWith(p, z)
+}
+
+// tryWithIsWith is whether the call y is a with and its block.
+func tryWithIsWith(p syntax.Parsed, y dense.ID[syntax.Node]) bool {
+	let c = syntax.CallExprOf(p.Tree, y)
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: b}:
+		isWith(p, c.Fun) && syntax.KindOf(p.Tree, b) == syntax.KBlockStmt
+	case option.None:
+		false
+	}
+}
+
+// tryWithReach is whether a failure in x reaches a try around it, and
+// whether x's operator spine holds a try. A failure reaches the nearest try
+// only, a function literal's or a trailing block's is its own row's, and a
+// failure that is returned leaves the function. own is whether x's own
+// failure counts: a catch takes its operand's and a return passes its
+// value's on. A call this pass does not read counts as one that can fail,
+// so nothing is reported for it.
+func tryWithReach(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], own bool) (bool, bool) {
+	if !step(w, uint32(1)) {
+		return (true, false)
+	}
+	let p = k.Parsed[w.file]
+	let tr = p.Tree
+	let kind = syntax.KindOf(tr, x)
+	if kind == syntax.KTryExpr {
+		return (false, true)
+	}
+	if kind == syntax.KFuncLit {
+		return (false, false)
+	}
+	if kind == syntax.KParenExpr {
+		let (reached, _) = tryWithReach(env, w, s, k, syntax.ParenExprOf(tr, x).X, own)
+		return (reached, false)
+	}
+	if kind == syntax.KBinaryExpr {
+		let b = syntax.BinaryExprOf(tr, x)
+		let (left, leftTries) = tryWithReach(env, w, s, k, b.X, true)
+		if left {
+			return (true, false)
+		}
+		let (right, rightTries) = tryWithReach(env, w, s, k, b.Y, true)
+		return (right && !leftTries, leftTries || rightTries)
+	}
+	if kind == syntax.KUnaryExpr {
+		return tryWithReach(env, w, s, k, syntax.UnaryExprOf(tr, x).X, true)
+	}
+	if kind == syntax.KStarExpr {
+		return tryWithReach(env, w, s, k, syntax.StarExprOf(tr, x).X, true)
+	}
+	if kind == syntax.KCallExpr && !tryWithIsWith(p, x) && own && tryWithFails(env, w, s, k, x) {
+		return (true, false)
+	}
+	let (passed, passedOwn) = tryWithPassed(p, kind, x, own)
+	for i in syntax.Children(tr, x, []uint32{}) {
+		let c = syntax.NodeAt(tr, int(i))
+		if kind == syntax.KCallExpr && !tryWithIsWith(p, x) && syntax.KindOf(tr, c) == syntax.KBlockStmt {
+			// A trailing block: its failures are the call's own.
+			continue
+		}
+		let here = match passed {
+		case option.Some{Value: v}:
+			v != c || passedOwn
+		case option.None:
+			true
+		}
+		let (reached, _) = tryWithReach(env, w, s, k, c, here)
+		if reached {
+			return (true, false)
+		}
+	}
+	(false, false)
+}
+
+// tryWithPassed is the child of x, of kind kind, whose failure is not
+// handled where it stands, and whether it counts then: a catch's operand
+// and a returned value never do, and a with's block, its last statement
+// and that statement's expression do as x itself does (own; With 6).
+func tryWithPassed(p syntax.Parsed, kind uint8, x dense.ID[syntax.Node], own bool) (option.Option[dense.ID[syntax.Node]], bool) {
+	let tr = p.Tree
+	if kind == syntax.KCatchExpr {
+		return (option.Some[dense.ID[syntax.Node]]{Value: syntax.CatchExprOf(tr, x).X}, false)
+	}
+	if kind == syntax.KReturnStmt {
+		return (dense.Unpack(syntax.ReturnStmtOf(tr, x).Result), false)
+	}
+	if kind == syntax.KCallExpr && tryWithIsWith(p, x) {
+		return (dense.Unpack(syntax.CallExprOf(tr, x).Trailing), own)
+	}
+	if kind == syntax.KBlockStmt {
+		let l = syntax.BlockStmtOf(tr, x).List
+		let n = syntax.Len(l)
+		return (if n > 0 { option.Some[dense.ID[syntax.Node]]{Value: syntax.Item(tr, l, n-1)} } else { option.None }, own)
+	}
+	match syntax.ViewOf(tr, x) {
+	case syntax.ExprStmt as es:
+		(option.Some[dense.ID[syntax.Node]]{Value: es.X}, own)
+	case _:
+		(option.None, true)
+	}
+}
+
+// tryWithFails is whether the call x can fail, or is one whose error row
+// this pass does not read (call): neither a signature nor a type.
+func tryWithFails(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) bool {
+	let n = bind.PNodeOf(k.Ps, w.file, x)
+	if dense.In(env.decs, n) && dense.Of(env.decs, n) >= 0 {
+		return env.decRows[dense.Of(env.decs, n)].Errs.Len() > 0
+	}
+	match sigOf(env, w, s, k, x, syntax.CallExprOf(k.Parsed[w.file].Tree, x).Fun) {
+	case option.Some{Value: sig}:
+		let ops = store.OperandsOf(s, sig)
+		if ops.Len() < 3 {
+			return true
+		}
+		let row = store.OperandsOf(s, ops[ops.Len()-2])
+		let errs = rowsInstUses(env, s, n, boundRow(env, w, s, k, x, ops, row))
+		errs.Len() > 0 && !litInfallible(env, w, s, k, x, x) && !(blockBound(env, w, s, k, x) && tryWithBlockIsQuiet(env, w, s, k, syntax.CallExprOf(k.Parsed[w.file].Tree, x)))
+	case option.None:
+		!dense.In(env.types, n) || !isSome(dense.Unpack(dense.Of(env.types, n)))
+	}
+}
+
+// tryWithBlockIsQuiet is whether the trailing block of the call c raises
+// nothing: no failure reaches its end, and it holds no try and no return,
+// whose failures would be its row's too.
+func tryWithBlockIsQuiet(env rowEnv, w mut walker, s store.Store, k expr.Pkg, c syntax.CallExpr) bool {
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: b}:
+		let (reached, _) = tryWithReach(env, w, s, k, b, true)
+		!reached && !tryWithLeaves(w, k.Parsed[w.file].Tree, b)
+	case option.None:
+		false
+	}
+}
+
+// tryWithLeaves is whether x holds a try or a return.
+func tryWithLeaves(w mut walker, tr syntax.Tree, x dense.ID[syntax.Node]) bool {
+	let kind = syntax.KindOf(tr, x)
+	if !step(w, uint32(1)) || kind == syntax.KTryExpr || kind == syntax.KReturnStmt {
+		return true
+	}
+	for i in syntax.Children(tr, x, []uint32{}) {
+		if tryWithLeaves(w, tr, syntax.NodeAt(tr, int(i))) {
+			return true
+		}
+	}
+	false
 }
 
 // TryPropagatesToArguments: under try every fallible argument
