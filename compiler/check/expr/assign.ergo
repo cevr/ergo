@@ -2120,9 +2120,11 @@ func assignWantIsWritten(t Typer) bool { t.what == "argument" || t.what == "retu
 // goes where the type wanted was made from its own name: a type parameter,
 // a let mut, a generic record's field, a second argument of one type
 // parameter, and a generic parameter given what such a call yields.
+// Nor is a literal in parentheses that writes no own, where the argument
+// before it fixed the function type whose marks it takes.
 law OwnThatInferenceLosesRefusesNothing(drawn uint8) {
-	let uses = []string{"_ = same(named)", "let mut f = named\n\tf = named\n\t_ = f", "_ = Cell{V: named}", "_ = both(named, named)", "let g = same(named)\n\thold(g, k)"}
-	let src = "type Res { ID int } implements Closer\n\nfunc Close(_ Res) {}\n\ntype Cell[T] { V T }\n\nfunc named(x own Res, n int) {}\n\nfunc same[T](x T) T { x }\n\nfunc both[T](x T, y T) int { 0 }\n\nfunc hold[S](v func(x own Res, s S), s S) {}\n\nfunc use(k int) {\n\t\(uses[int(drawn)%uses.Len()])\n}\n"
+	let uses = []string{"_ = same(named)", "let mut f = named\n\tf = named\n\t_ = f", "_ = Cell{V: named}", "_ = both(named, named)", "let g = same(named)\n\thold(g, k)", "last(k, (func(x Res, n int) {}))"}
+	let src = "type Res { ID int } implements Closer\n\nfunc Close(_ Res) {}\n\ntype Cell[T] { V T }\n\nfunc named(x own Res, n int) {}\n\nfunc same[T](x T) T { x }\n\nfunc both[T](x T, y T) int { 0 }\n\nfunc hold[S](v func(x own Res, s S), s S) {}\n\nfunc last[S](s S, v func(x own Res, s S)) {}\n\nfunc use(k int) {\n\t\(uses[int(drawn)%uses.Len()])\n}\n"
 	callCloseDiags(src) == ""
 }
 
