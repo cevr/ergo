@@ -126,6 +126,47 @@ law InterfaceDigestMovesWithEveryFactAnImporterReads(seed int) {
 	true
 }
 
+// ContextEntryOrderMovesTheInterfaceDigest: over a context of two to five
+// distinct entries drawn from interfaceContextEntries, a drawn swap of two of
+// them moves the digest, since an importer's with facts name an entry by its
+// position, and another provider for each key alone leaves it. The bug: a
+// context's capabilities were recorded sorted, so a swap of two keys kept
+// the importer's old findings.
+law ContextEntryOrderMovesTheInterfaceDigest(seed int) {
+	let mut left = interfaceContextEntries()
+	let mut rest = seedMod(seed, 1000000000)
+	let n = rest%4 + 2
+	rest = rest / 4
+	let mut es = []string{}
+	for _ in 0..n {
+		let e = left[rest%left.Len()]
+		rest = rest / left.Len()
+		es = es.Append(e)
+		left = slices.Filter(left, func(x string) bool { x != e })
+	}
+	let depOf = func(entries []string, provider string) Summary {
+		let body = strings.ReplaceAll(strings.Join(entries, ", "), "PROVIDER", provider)
+		interfaceProgram("import pkg/base\n\ntype A { GA() int }\n\ntype B { GB() int }\n\ntype C { GC() int }\n\ntype D { GD() int }\n\ntype E { GE() int }\n\ntype one {} implements A, B, C, D, E\n\ntype two {} implements A, B, C, D, E\n\nlet none = context {}\n\nlet left = context { C: one }\n\nlet right = context { C: one }\n\nlet Ctx = context { \(body) }\n")[2]
+	}
+	let was = depOf(es, "one")
+	assert was.Header.Flags&FlagParseFailed == uint32(0)
+	assert InterfaceDigest(depOf(es, "two")) == InterfaceDigest(was)
+	let i = rest % es.Len()
+	let j = (i + 1 + rest/es.Len()%(es.Len()-1)) % es.Len()
+	let mut swapped = es.Clone()
+	swapped[i] = es[j]
+	swapped[j] = es[i]
+	InterfaceDigest(depOf(swapped, "one")) != InterfaceDigest(was)
+}
+
+// interfaceContextEntries is entries of a context: keys, two keys of one
+// provider, an include that binds nothing, two that bind the same and one of
+// an import's context. A key says replace, since a plain key after an include
+// joins it: `left, A: x` is one entry of two keys.
+func interfaceContextEntries() []string {
+	[]string{"replace A: PROVIDER", "replace B: PROVIDER", "replace D, E: PROVIDER", "none", "left", "right", "base.Base"}
+}
+
 // BodyEditPreservesInterfaceDigest: editing only the bodies of
 // non-generic functions (exported and private) in pkg/dep, with the
 // importer pkg/app untouched, preserves dep's InterfaceDigest (and its
