@@ -4,59 +4,162 @@ import option
 
 type sameFunc { file int, name dense.ID[syntax.Node], key string, plain bool }
 
+type sameNamesType { iface bool, tparams int, alias string }
+
+type sameNamesOwner { name string, argc int, argsOK bool }
+
+type sameNamesScope { kind int, memberShaped bool, sameCount int, funcFile int, funcNode dense.ID[syntax.Node], funcName string, funcOwner string }
+
+type sameNamesTypeFunc { file int, node dense.ID[syntax.Node], name string, owner string }
+
+type sameNamesResolved { name string, iface bool, tparams int }
+
 // SameNames is S108 for each later function of a name whose group the
 // package cannot keep (the Go checker's collectSelfFuncs,
 // internal/stage0/check/decl.go; types.md, Methods 3): functions share a
 // name only when each one's first parameter is a distinct named type
 // declared in this package, and one other may be a plain function. main
-// is never a member.
+// is never a member. A function that shares a type's name (decl.go's
+// declare and collectSelfFuncs; types.md, Scope 1) is a member of its
+// first parameter's type or refused, and a function read before a type it
+// is no member of refuses the type.
 func SameNames(k []syntax.Parsed) []Diag {
-	let mut types = Map[string, bool]{}
+	let mut types = Map[string, sameNamesType]{}
+	let mut variantTparams = Map[string, int]{}
 	for p in k {
 		if p.Failed {
 			continue
 		}
 		for d in syntax.TopDecls(p) {
-			if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
-				types[syntax.NodeText(p, syntax.TypeDeclOf(p.Tree, d).Name)] = true
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			let name = syntax.NodeText(p, td.Name)
+			if !isSome(types.Get(name)) {
+				types[name] = sameNamesTypeOfDecl(p, td)
+			}
+			for m in sameNamesVariants(p, td) {
+				let vs = syntax.VariantSpecOf(p.Tree, m)
+				let vn = syntax.NodeText(p, vs.Name)
+				if !isSome(variantTparams.Get(vn)) {
+					variantTparams[vn] = sameNamesVariantTparams(p, td, vs)
+				}
 			}
 		}
 		for i in 0..syntax.NumNodes(p.Tree) {
 			let x = syntax.NodeAt(p.Tree, i)
 			if syntax.KindOf(p.Tree, x) == syntax.KVariantSpec {
-				types[syntax.NodeText(p, syntax.VariantSpecOf(p.Tree, x).Name)] = true
+				let vs = syntax.VariantSpecOf(p.Tree, x)
+				let vn = syntax.NodeText(p, vs.Name)
+				let tps = match variantTparams.Get(vn) {
+				case option.Some{Value: v}:
+					v
+				case option.None:
+					0
+				}
+				if !isSome(types.Get(vn)) {
+					types[vn] = sameNamesType{iface: false, tparams: tps, alias: ""}
+				}
 			}
 		}
 	}
+	let mut scope = Map[string, sameNamesScope]{}
+	let mut typeFuncs = []sameNamesTypeFunc{}
 	let mut groups = Map[string, []sameFunc]{}
 	let mut order = []string{}
+	let mut out = []Diag{}
 	for f, p in k {
 		if p.Failed {
 			continue
 		}
 		for d in syntax.TopDecls(p) {
-			if syntax.KindOf(p.Tree, d) != syntax.KFuncDecl {
-				continue
-			}
-			let fd = syntax.FuncDeclOf(p.Tree, d)
-			let name = syntax.NodeText(p, fd.Name)
-			if has(fd.Recv) || name == "_" {
-				continue
-			}
-			let owner = ownerName(p, fd.Type)
-			let local = owner != "" && isSome(types.Get(owner))
-			let key = if has(fd.Implements) { "implements \(f) \(syntax.NodePos(p, d))" } else if local { owner } else if owner == "[]" || owner == "Map" || isBasicName(owner) { "builtin \(owner)" } else { "" }
-			let g = sameFunc{file: f, name: fd.Name, key: key, plain: key == "" && name != "main"}
-			match groups.Get(name) {
-			case option.Some{Value: gs}:
-				groups[name] = gs.Append(g)
-			case option.None:
-				groups[name] = []sameFunc{g}
-				order = order.Append(name)
+			let kind = syntax.KindOf(p.Tree, d)
+			if kind == syntax.KTypeDecl {
+				let td = syntax.TypeDeclOf(p.Tree, d)
+				let tn = syntax.NodeText(p, td.Name)
+				match scope.Get(tn) {
+				case option.Some{Value: s}:
+					if s.kind == 2 {
+						if s.memberShaped && s.sameCount == 0 {
+							typeFuncs = typeFuncs.Append(sameNamesTypeFunc{file: s.funcFile, node: s.funcNode, name: s.funcName, owner: s.funcOwner})
+							scope[tn] = sameNamesScope{..s, kind: 1, memberShaped: false, sameCount: 0}
+						} else {
+							let at = syntax.NodePos(p, td.Name)
+							out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, td.Name) - at, Code: CodeType, Message: "\(tn) is already declared in this package"})
+						}
+					}
+				case option.None:
+					scope[tn] = sameNamesScope{kind: 1, memberShaped: false, sameCount: 0, funcFile: f, funcNode: td.Name, funcName: tn, funcOwner: ""}
+				}
+				for m in sameNamesVariants(p, td) {
+					let vs = syntax.VariantSpecOf(p.Tree, m)
+					let vn = syntax.NodeText(p, vs.Name)
+					match scope.Get(vn) {
+					case option.Some{Value: s}:
+						if s.kind == 2 {
+							let at = syntax.NodePos(p, vs.Name)
+							out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, vs.Name) - at, Code: CodeType, Message: "\(vn) is already declared in this package"})
+						}
+					case option.None:
+						scope[vn] = sameNamesScope{kind: 1, memberShaped: false, sameCount: 0, funcFile: f, funcNode: vs.Name, funcName: vn, funcOwner: ""}
+					}
+				}
+			} else if kind == syntax.KFuncDecl {
+				let fd = syntax.FuncDeclOf(p.Tree, d)
+				let name = syntax.NodeText(p, fd.Name)
+				if has(fd.Recv) || name == "_" {
+					continue
+				}
+				let oi = sameNamesOwnerOf(p, fd)
+				let member = oi.name != "" && name != "main"
+				let owner = sameNamesOwnerName(types, oi)
+				if sameNamesTypeScope(scope, name) {
+					if member {
+						typeFuncs = typeFuncs.Append(sameNamesTypeFunc{file: f, node: fd.Name, name: name, owner: owner})
+					} else {
+						let at = syntax.NodePos(p, fd.Name)
+						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, fd.Name) - at, Code: CodeType, Message: "\(name) is already declared as a type in this package"})
+					}
+				} else {
+					match scope.Get(name) {
+					case option.Some{Value: s}:
+						if s.kind == 2 {
+							let g = sameNamesFuncOf(f, p, d, fd, types)
+							match groups.Get(name) {
+							case option.Some{Value: gs}:
+								groups[name] = gs.Append(g)
+							case option.None:
+								groups[name] = []sameFunc{g}
+								order = order.Append(name)
+							}
+							scope[name] = sameNamesScope{..s, sameCount: s.sameCount + 1}
+						}
+					case option.None:
+						let g = sameNamesFuncOf(f, p, d, fd, types)
+						match groups.Get(name) {
+						case option.Some{Value: gs}:
+							groups[name] = gs.Append(g)
+						case option.None:
+							groups[name] = []sameFunc{g}
+							order = order.Append(name)
+						}
+						scope[name] = sameNamesScope{kind: 2, memberShaped: member, sameCount: 0, funcFile: f, funcNode: fd.Name, funcName: name, funcOwner: owner}
+					}
+				}
 			}
 		}
 	}
-	let mut out = []Diag{}
+	let mut typeOwners = Map[string, bool]{}
+	for g in typeFuncs {
+		if g.owner != "" && !isSome(typeOwners.Get(g.owner)) {
+			typeOwners[g.owner] = true
+		} else {
+			let p = k[g.file]
+			let at = syntax.NodePos(p, g.node)
+			out = out.Append(Diag{File: g.file, Offset: at, Length: syntax.NodeEnd(p, g.node) - at, Code: CodeType, Message: "\(g.name) is already declared as a type in this package"})
+		}
+	}
 	for name in order {
 		let gs = match groups.Get(name) {
 		case option.Some{Value: v}:
@@ -76,7 +179,6 @@ func SameNames(k []syntax.Parsed) []Diag {
 	}
 	out
 }
-
 func sameNamesOf(src string) []Diag {
 	SameNames([]syntax.Parsed{syntax.Parse(src)})
 }
@@ -178,5 +280,308 @@ func firstHead(p syntax.Parsed, t dense.ID[syntax.Node]) string {
 		firstHead(p, ix.X)
 	case _:
 		if syntax.KindOf(p.Tree, t) == syntax.KArrayType { "[]" } else { "" }
+	}
+}
+
+func sameNamesTypeScope(scope Map[string, sameNamesScope], name string) bool {
+	match scope.Get(name) {
+	case option.Some{Value: s}:
+		s.kind == 1
+	case option.None:
+		false
+	}
+}
+
+func sameNamesFuncOf(f int, p syntax.Parsed, d dense.ID[syntax.Node], fd syntax.FuncDecl, types Map[string, sameNamesType]) sameFunc {
+	let owner = ownerName(p, fd.Type)
+	let local = owner != "" && isSome(types.Get(owner))
+	let key = if has(fd.Implements) { "implements \(f) \(syntax.NodePos(p, d))" } else if local { owner } else if owner == "[]" || owner == "Map" || isBasicName(owner) { "builtin \(owner)" } else { "" }
+	let name = syntax.NodeText(p, fd.Name)
+	sameFunc{file: f, name: fd.Name, key: key, plain: key == "" && name != "main"}
+}
+
+func sameNamesTypeOfDecl(p syntax.Parsed, td syntax.TypeDecl) sameNamesType {
+	let mut iface = false
+	let mut alias = ""
+	match dense.Unpack(td.Spec) {
+	case option.Some{Value: sp}:
+		if syntax.KindOf(p.Tree, sp) == syntax.KInterfaceType {
+			let it = syntax.InterfaceTypeOf(p.Tree, sp)
+			if it.Lbrace >= 0 {
+				iface = true
+			} else if syntax.Len(it.Members) == 1 {
+				let m = syntax.Item(p.Tree, it.Members, 0)
+				if syntax.KindOf(p.Tree, m) != syntax.KVariantSpec {
+					if syntax.KindOf(p.Tree, m) == syntax.KIdent {
+						alias = syntax.NodeText(p, m)
+					} else {
+						alias = "!"
+					}
+				}
+			}
+		}
+	case option.None:
+	}
+	let tps = sameNamesBracketNames(p, td.TypeParams)
+	if tps.Len() > 0 && alias != "" {
+		// An alias takes no type parameters (types.md, Unions 7): it is
+		// no member owner.
+		alias = "!"
+	}
+	sameNamesType{iface: iface, tparams: tps.Len(), alias: alias}
+}
+
+func sameNamesVariants(p syntax.Parsed, td syntax.TypeDecl) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	match dense.Unpack(td.Spec) {
+	case option.Some{Value: sp}:
+		if syntax.KindOf(p.Tree, sp) == syntax.KInterfaceType {
+			let it = syntax.InterfaceTypeOf(p.Tree, sp)
+			for j in 0..syntax.Len(it.Members) {
+				let m = syntax.Item(p.Tree, it.Members, j)
+				if syntax.KindOf(p.Tree, m) == syntax.KVariantSpec {
+					out = out.Append(m)
+				}
+			}
+		}
+	case option.None:
+	}
+	out
+}
+
+// sameNamesVariantTparams is the number of the union's type parameters
+// its variant's fields mention, in the union's order (the Go checker's
+// variantParams, internal/stage0/check/shapes.go): an inline variant is
+// a record over the union's parameters it uses, not the ones written
+// against its name.
+func sameNamesVariantTparams(p syntax.Parsed, td syntax.TypeDecl, vs syntax.VariantSpec) int {
+	let params = sameNamesBracketNames(p, td.TypeParams)
+	if params.Len() == 0 {
+		return 0
+	}
+	let mut count = 0
+	let fl = match syntax.ViewOf(p.Tree, vs.Fields) {
+	case syntax.FieldList as x:
+		x
+	case _:
+		return 0
+	}
+	for param in params {
+		let mut used = false
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+			case syntax.Field as field:
+				match dense.Unpack(field.Type) {
+				case option.Some{Value: t}:
+					if sameNamesTypeMentions(p, t, param) {
+						used = true
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+		if used {
+			count = count + 1
+		}
+	}
+	count
+}
+
+func sameNamesTypeMentions(p syntax.Parsed, x dense.ID[syntax.Node], name string) bool {
+	if syntax.KindOf(p.Tree, x) == syntax.KIdent {
+		return syntax.NodeText(p, x) == name
+	}
+	for r in syntax.Children(p.Tree, x, []uint32{}) {
+		if sameNamesTypeMentions(p, syntax.NodeAt(p.Tree, int(r)), name) {
+			return true
+		}
+	}
+	false
+}
+
+func sameNamesBracketNames(p syntax.Parsed, tps dense.Opt[syntax.Node]) []string {
+	let mut out = []string{}
+	match dense.Unpack(tps) {
+	case option.Some{Value: l}:
+		match syntax.ViewOf(p.Tree, l) {
+		case syntax.FieldList as fl:
+			out = sameNamesFieldListNames(p, fl)
+		case _:
+		}
+	case option.None:
+	}
+	out
+}
+
+func sameNamesFieldListNames(p syntax.Parsed, fl syntax.FieldList) []string {
+	let mut out = []string{}
+	for i in 0..syntax.Len(fl.List) {
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+		case syntax.Field as fd:
+			for j in 0..syntax.Len(fd.Names) {
+				out = out.Append(syntax.NodeText(p, syntax.Item(p.Tree, fd.Names, j)))
+			}
+		case _:
+		}
+	}
+	out
+}
+
+func sameNamesOwnerOf(p syntax.Parsed, fd syntax.FuncDecl) sameNamesOwner {
+	let ft = syntax.FuncTypeOf(p.Tree, fd.Type)
+	match syntax.ViewOf(p.Tree, ft.Params) {
+	case syntax.FieldList as fl:
+		if syntax.Len(fl.List) == 0 {
+			return sameNamesOwner{name: "", argc: 0, argsOK: false}
+		}
+		match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, 0)) {
+		case syntax.Field as field:
+			match dense.Unpack(field.Type) {
+			case option.Some{Value: t}:
+				sameNamesOwnerHead(p, fd, t)
+			case option.None:
+				sameNamesOwner{name: "", argc: 0, argsOK: false}
+			}
+		case _:
+			sameNamesOwner{name: "", argc: 0, argsOK: false}
+		}
+	case _:
+		sameNamesOwner{name: "", argc: 0, argsOK: false}
+	}
+}
+
+func sameNamesOwnerHead(p syntax.Parsed, fd syntax.FuncDecl, t dense.ID[syntax.Node]) sameNamesOwner {
+	match syntax.ViewOf(p.Tree, t) {
+	case syntax.StarExpr as se:
+		sameNamesOwnerHead(p, fd, se.X)
+	case syntax.IndexExpr as ix:
+		if syntax.KindOf(p.Tree, ix.X) != syntax.KIdent {
+			return sameNamesOwner{name: "", argc: 0, argsOK: false}
+		}
+		let nm = syntax.NodeText(p, ix.X)
+		if sameNamesShadowed(p, fd, nm) {
+			return sameNamesOwner{name: "", argc: 0, argsOK: false}
+		}
+		let mut args = []dense.ID[syntax.Node]{}
+		for j in 0..syntax.Len(ix.Indices) {
+			args = args.Append(syntax.Item(p.Tree, ix.Indices, j))
+		}
+		sameNamesOwner{name: nm, argc: args.Len(), argsOK: sameNamesArgsOK(p, fd, args)}
+	case syntax.MapType as mt:
+		let args = []dense.ID[syntax.Node]{mt.Key, mt.Value}
+		sameNamesOwner{name: "Map", argc: 2, argsOK: sameNamesArgsOK(p, fd, args)}
+	case syntax.Name:
+		let nm = syntax.NodeText(p, t)
+		if sameNamesShadowed(p, fd, nm) {
+			return sameNamesOwner{name: "", argc: 0, argsOK: false}
+		}
+		sameNamesOwner{name: nm, argc: 0, argsOK: true}
+	case _:
+		sameNamesOwner{name: "", argc: 0, argsOK: false}
+	}
+}
+
+func sameNamesShadowed(p syntax.Parsed, fd syntax.FuncDecl, name string) bool {
+	for tp in sameNamesBracketNames(p, fd.TypeParams) {
+		if tp == name {
+			return true
+		}
+	}
+	false
+}
+
+func sameNamesArgsOK(p syntax.Parsed, fd syntax.FuncDecl, args []dense.ID[syntax.Node]) bool {
+	if args.Len() == 0 {
+		return true
+	}
+	let mut declared = Map[string, bool]{}
+	for tp in sameNamesBracketNames(p, fd.TypeParams) {
+		declared[tp] = true
+	}
+	let mut seen = Map[string, bool]{}
+	for a in args {
+		if syntax.KindOf(p.Tree, a) != syntax.KIdent {
+			return false
+		}
+		let nm = syntax.NodeText(p, a)
+		if !isSome(declared.Get(nm)) || isSome(seen.Get(nm)) {
+			return false
+		}
+		seen[nm] = true
+	}
+	true
+}
+
+func sameNamesOwnerName(types Map[string, sameNamesType], oi sameNamesOwner) string {
+	if oi.name == "" || !oi.argsOK {
+		return ""
+	}
+	match sameNamesResolveType(types, oi.name, 0) {
+	case option.Some{Value: r}:
+		if r.iface || oi.argc != r.tparams {
+			return ""
+		}
+		r.name
+	case option.None:
+		""
+	}
+}
+
+func sameNamesResolveType(types Map[string, sameNamesType], name string, depth int) option.Option[sameNamesResolved] {
+	if depth > 16 {
+		return option.None
+	}
+	match types.Get(name) {
+	case option.Some{Value: t}:
+		if t.alias != "" {
+			if t.alias == "!" {
+				return option.None
+			}
+			return sameNamesResolveType(types, t.alias, depth+1)
+		}
+		option.Some{Value: sameNamesResolved{name: name, iface: t.iface, tparams: t.tparams}}
+	case option.None:
+		option.None
+	}
+}
+
+// TypeAndFunctionShareANameIsRefused: a type and a function of one name
+// cannot share the package namespace (types.md, Scope 1; the Go checker's
+// declare and collectSelfFuncs, internal/stage0/check/decl.go): the later
+// declaration is S108, at the function when the type is read first and at
+// the type when a function with no first parameter is read first. A member
+// function of a local type may take the name (types.md, Methods 3). Seed n
+// picks the name, the order and the files.
+law TypeAndFunctionShareANameIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"Item", "Box", "Cell"}[(m/6)%3]
+	let which = m % 6
+	if which == 0 {
+		let src = "type \(name) {}\nfunc \(name)() {}\n"
+		let got = sameNamesOf(src)
+		let at = 14 + name.Len()
+		got.Len() == 1 && got[0].Code == CodeType && got[0].Message == "\(name) is already declared as a type in this package" && got[0].Offset == at && got[0].Length == name.Len()
+	} else if which == 1 {
+		let src = "func \(name)() {}\ntype \(name) {}\n"
+		let got = sameNamesOf(src)
+		let at = 16 + name.Len()
+		got.Len() == 1 && got[0].Code == CodeType && got[0].Message == "\(name) is already declared in this package" && got[0].Offset == at && got[0].Length == name.Len()
+	} else if which == 2 {
+		let a = syntax.Parse("type \(name) {}\n")
+		let b = syntax.Parse("func \(name)() {}\n")
+		let got = SameNames([]syntax.Parsed{a, b})
+		got.Len() == 1 && got[0].File == 1 && got[0].Code == CodeType && got[0].Message == "\(name) is already declared as a type in this package" && got[0].Offset == 5 && got[0].Length == name.Len()
+	} else if which == 3 {
+		let a = syntax.Parse("func \(name)() {}\n")
+		let b = syntax.Parse("type \(name) {}\n")
+		let got = SameNames([]syntax.Parsed{a, b})
+		got.Len() == 1 && got[0].File == 1 && got[0].Code == CodeType && got[0].Message == "\(name) is already declared in this package" && got[0].Offset == 5 && got[0].Length == name.Len()
+	} else if which == 4 {
+		let src = "type \(name) { n int }\n\ntype Cat { name string }\n\nfunc \(name)(c Cat) int { 1 }\n"
+		sameNamesOf(src).Len() == 0
+	} else {
+		let src = "func \(name)(c Cat) int { 1 }\n\ntype \(name) { n int }\n\ntype Cat { name string }\n"
+		sameNamesOf(src).Len() == 0
 	}
 }
