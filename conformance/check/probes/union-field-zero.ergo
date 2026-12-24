@@ -1,6 +1,5 @@
-// want S108
 type Fault {}
-func unused() fails Fault { return Fault{} }
+func unused() fails Fault { return Fault{} } // want S108
 type A { Value string }
 type B {}
 type Sum = A | B
@@ -14,6 +13,6 @@ func pick(s Sum) string {
 	}
 }
 func main() needs Console {
-	let box = Box{}
+	let box = Box{} // want S108
 	Console.Println("\(pick(box.Choice))")
 }

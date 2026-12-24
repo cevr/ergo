@@ -1,0 +1,13 @@
+// A value of a union written in place, A | B, has no text form, as a value
+// of a declared union of the same members has none (grammar.md, Literals 5).
+type Missing { Key string }
+
+type Denied { User string }
+
+type Fail = Missing | Denied
+
+type Box[T] { V T }
+
+func inPlace(b Box[Missing | Denied]) string { "\(b.V)" } // want S109 "a value of type Denied | Missing has no text form yet; interpolate one of its fields, or wait for derived text forms"
+
+func declared(b Box[Fail]) string { "\(b.V)" } // want S109 "a value of type Fail has no text form yet; interpolate one of its fields, or wait for derived text forms"

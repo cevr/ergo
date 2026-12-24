@@ -323,11 +323,154 @@ func divide[E objfmt.Emitter](c mut Ctx, e mut E, rem bool, signed bool) {
 	e.Place(done)
 }
 
-// shift shifts result register 0 by local ins.B, as Go does.
+// coreShiftOp is the objfmt shift operator for (left, signed).
+func coreShiftOp(left bool, signed bool) int {
+	if left { objfmt.ShiftLeft } else if signed { objfmt.ShiftArith } else { objfmt.ShiftRight }
+}
+
+// coreShiftSingleDef is (ins, true) when non-parameter integer local v of
+// f has exactly one write in f.Code (with ins.D == v) and is never mutated
+// indirectly through a ref, mut argument, extern address, C call or block
+// edge.
+func coreShiftSingleDef(c Ctx, f mir.Func, v int) (mir.Ins, bool) {
+	let empty = mir.Ins{Op: uint8(0), D: -1, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""}
+	if v < f.Params || v >= f.Locals.Len() {
+		return (empty, false)
+	}
+	if !isInt(c.P.Types.Types[f.Locals[v]]) {
+		return (empty, false)
+	}
+	for ps in f.LabelParams {
+		for p in ps {
+			if p == v {
+				return (empty, false)
+			}
+		}
+	}
+	let mut writes = 0
+	let mut def = empty
+	for ins in f.Code {
+		for d in mir.Defs(ins) {
+			if d == v {
+				writes = writes + 1
+				if ins.D == v {
+					def = ins
+				} else {
+					return (empty, false)
+				}
+			}
+		}
+		if ins.Op == mir.OLocalRef && ins.A == v {
+			return (empty, false)
+		}
+		if ins.Op == mir.OExt && byAddress(ins.S) {
+			for x in ins.Xs {
+				if x == v {
+					return (empty, false)
+				}
+			}
+		}
+		if ins.Op == mir.OCCall {
+			for x in mir.CCallArgLocals(ins) {
+				if x == v {
+					return (empty, false)
+				}
+			}
+		}
+		if ins.Op == mir.OCall && ins.A >= 0 && ins.A < c.P.Funcs.Len() {
+			for i, x in ins.Xs {
+				if x == v && i < c.P.Funcs[ins.A].MutArgs.Len() && c.P.Funcs[ins.A].MutArgs[i] {
+					return (empty, false)
+				}
+			}
+		}
+	}
+	if writes != 1 {
+		return (empty, false)
+	}
+	(def, true)
+}
+
+// coreShiftConstAt is (k, true) when local v of the current function holds
+// a known compile-time integer constant k: an Imm home (a single-write
+// OConst), or a single-write OConst, OZero, OMove, or unchecked integer
+// OConv of one (a typed constant such as uint32(7) lowers as OConst then
+// OConv).
+func coreShiftConstAt(c Ctx, v int, depth int) (int, bool) {
+	if depth <= 0 || v < 0 || v >= c.homes.Len() {
+		return (0, false)
+	}
+	match c.homes[v] {
+	case Imm as imm:
+		return (imm.K, true)
+	case Stack | Reg:
+	}
+	if c.fn < 0 || c.fn >= c.P.Funcs.Len() {
+		return (0, false)
+	}
+	let f = c.P.Funcs[c.fn]
+	let (def, ok) = coreShiftSingleDef(c, f, v)
+	if !ok {
+		return (0, false)
+	}
+	if def.Op == mir.OConst {
+		return (def.K, true)
+	}
+	if def.Op == mir.OZero {
+		return (0, true)
+	}
+	if def.Op == mir.OMove {
+		let (src, sok) = coreShiftConstAt(c, def.A, depth-1)
+		if !sok {
+			return (0, false)
+		}
+		return (mir.Wrap(c.P.Types, f.Locals[v], src), true)
+	}
+	if def.Op == mir.OConv && def.B != 1 && def.A >= 0 && def.A < f.Locals.Len() && isInt(c.P.Types.Types[f.Locals[def.A]]) {
+		let (src, sok) = coreShiftConstAt(c, def.A, depth-1)
+		if !sok {
+			return (0, false)
+		}
+		return (mir.Wrap(c.P.Types, f.Locals[v], src), true)
+	}
+	(0, false)
+}
+
+// coreShiftConst emits a shift of result register 0 by known constant count
+// k of type bt, with no runtime compare or branch: a negative signed count
+// traps directly, a count of 64 or more gives 0 (or the sign bit on signed
+// right shift), 0 leaves x as it is, and 1..63 is one ShiftImm.
+func coreShiftConst[E objfmt.Emitter](c mut Ctx, e mut E, bt mir.Type, k int, left bool, signed bool) {
+	let x = c.regs.rets[0]
+	if bt.Kind == mir.KInt && k < 0 {
+		defect(c, e, "panic: runtime error: negative shift amount")
+		return
+	}
+	if bits.Unsigned64(int64(k)) >= uint64(64) {
+		if left || !signed {
+			e.MoveImm(x, uint64(0))
+		} else {
+			e.ShiftImm(objfmt.ShiftArith, x, 63)
+		}
+		return
+	}
+	if k > 0 {
+		e.ShiftImm(coreShiftOp(left, signed), x, k)
+	}
+}
+
+// shift shifts result register 0 by local ins.B, as Go does. A constant
+// count (OConst, or an unchecked integer conversion of one) emits no
+// compare or branch; a runtime count checks negative and >= 64.
 func shift[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, left bool, signed bool) {
 	let x = c.regs.rets[0]
-	let n = c.regs.shift
 	let bt = typeOf(*c, ins.B)
+	let (k, isConst) = coreShiftConstAt(*c, ins.B, 4)
+	if isConst {
+		coreShiftConst(c, e, bt, k, left, signed)
+		return
+	}
+	let n = c.regs.shift
 	loadTo(*c, e, n, ins.B, 0, bt.Size, bt.Kind == mir.KInt)
 	if bt.Kind == mir.KInt {
 		let ok = e.Label()
@@ -347,8 +490,306 @@ func shift[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins, left bool, signed 
 	}
 	e.Jump(done)
 	e.Place(near)
-	e.Shift(if left { objfmt.ShiftLeft } else if signed { objfmt.ShiftArith } else { objfmt.ShiftRight }, x, n)
+	e.Shift(coreShiftOp(left, signed), x, n)
 	e.Place(done)
+}
+
+func coreShiftIns(op uint8, d int, a int, b int, c int, k int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: k, F: 0.0, Xs: []int{}, S: ""}
+}
+
+// coreShiftProg builds a single-shift function on a value of type (vw, vs)
+// shifted by constant k of type (cw, cs). When viaConv is true, k starts as
+// an int OConst converted by unchecked OConv into (cw, cs) (the shape
+// uint32(7) lowers to in std/sha256.compressWords).
+func coreShiftProg(vw int, vs bool, cw int, cs bool, k int, left bool, viaConv bool) mir.Program {
+	let mut t = mir.NewTable()
+	let vt = mir.Int(&t, vw, vs)
+	let ct = mir.Int(&t, cw, cs)
+	let op = if left { mir.BShl } else { mir.BShr }
+	let mut locals = []int{vt}
+	let mut code = []mir.Ins{}
+	let mut cnt = 1
+	if viaConv {
+		locals = locals.Append(mir.TInt).Append(ct).Append(vt)
+		code = code.Append(coreShiftIns(mir.OConst, 1, -1, -1, -1, k))
+		code = code.Append(coreShiftIns(mir.OConv, 2, 1, -1, -1, 0))
+		cnt = 2
+	} else {
+		locals = locals.Append(ct).Append(vt)
+		code = code.Append(coreShiftIns(mir.OConst, 1, -1, -1, -1, k))
+		cnt = 1
+	}
+	let dst = locals.Len() - 1
+	code = code.Append(coreShiftIns(mir.OBin, dst, 0, cnt, op, 0))
+	code = code.Append(coreShiftIns(mir.ORet, -1, dst, -1, -1, 0))
+	mir.Program{Types: t, Funcs: []mir.Func{mir.NewFunc("sh", 1, locals, vt, []int{}, code, 0)}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// coreShiftCheckBytes checks that shift on arch emits the exact expected
+// instruction sequence (and zero compares or branches) for constant k.
+func coreShiftCheckBytes[E objfmt.Emitter](arch objfmt.Arch, got mut E, want mut E, p mir.Program, left bool, signed bool, viaConv bool, wantK int, countSigned bool) bool {
+	let mut cg = newCtx(p)
+	cg.arch = arch
+	cg.regs = archRegs(arch)
+	cg.fn = 0
+	let (hg, _) = frameOf(p.Types, p.Funcs[0])
+	cg.homes = hg
+	let mut cw = newCtx(p)
+	cw.arch = arch
+	cw.regs = archRegs(arch)
+	cw.fn = 0
+	cw.homes = hg
+	let cnt = if viaConv { 2 } else { 1 }
+	let shIns = coreShiftIns(mir.OBin, cnt+1, 0, cnt, if left { mir.BShl } else { mir.BShr }, 0)
+	shift(&cg, got, shIns, left, signed)
+	let x = cw.regs.rets[0]
+	if countSigned && wantK < 0 {
+		defect(&cw, want, "panic: runtime error: negative shift amount")
+	} else if bits.Unsigned64(int64(wantK)) >= uint64(64) {
+		if left || !signed {
+			want.MoveImm(x, uint64(0))
+		} else {
+			want.ShiftImm(objfmt.ShiftArith, x, 63)
+		}
+	} else if wantK > 0 {
+		want.ShiftImm(coreShiftOp(left, signed), x, wantK)
+	}
+	let (gb, _) = got.Finish() catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return false
+	}
+	let (wb, _) = want.Finish() catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return false
+	}
+	gb == wb
+}
+
+func coreShiftCheckBothArch(vw int, vs bool, cw int, cs bool, k int, left bool, viaConv bool) bool {
+	let p = coreShiftProg(vw, vs, cw, cs, k, left, viaConv)
+	let ct = p.Funcs[0].Locals[if viaConv { 2 } else { 1 }]
+	let wantK = if viaConv { mir.Wrap(p.Types, ct, k) } else { k }
+	let mut xg = objfmt.NewAmd64Asm()
+	let mut xw = objfmt.NewAmd64Asm()
+	if !coreShiftCheckBytes(objfmt.ArchX86_64, &xg, &xw, p, left, vs, viaConv, wantK, cs) {
+		return false
+	}
+	let mut ag = objfmt.NewArm64Asm()
+	let mut aw = objfmt.NewArm64Asm()
+	coreShiftCheckBytes(objfmt.ArchARM64, &ag, &aw, p, left, vs, viaConv, wantK, cs)
+}
+
+// coreShiftMask is the low width-byte mask.
+func coreShiftMask(width int) uint64 {
+	if width >= 8 { ^uint64(0) } else { (uint64(1) << uint64(8*width)) - uint64(1) }
+}
+
+// coreShiftCanon truncates v to width bytes and sign- or zero-extends to 64 bits.
+func coreShiftCanon(v uint64, width int, signed bool) uint64 {
+	let m = coreShiftMask(width)
+	let u = v & m
+	if !signed || width >= 8 {
+		return u
+	}
+	let sign = uint64(1) << uint64(8*width-1)
+	if u&sign != uint64(0) { u | ^m } else { u }
+}
+
+// coreShiftRef is Go's shift of raw value v (of width bytes, signed or not)
+// by non-negative 64-bit count u, canonicalized to the return register form.
+func coreShiftRef(v uint64, width int, signed bool, u uint64, left bool) uint64 {
+	let x = coreShiftCanon(v, width, signed)
+	let res = if u >= uint64(64) {
+		if left || !signed {
+			uint64(0)
+		} else if x&(uint64(1)<<uint64(63)) != uint64(0) {
+			^uint64(0)
+		} else {
+			uint64(0)
+		}
+	} else if left {
+		x << u
+	} else if signed {
+		bits.Unsigned64(bits.Signed64(x) >> u)
+	} else {
+		x >> u
+	}
+	coreShiftCanon(res, width, signed)
+}
+
+func coreShiftEmitModel(p mir.Program) (amd64model.ModelEmitter, bool) {
+	let mut c = newCtx(p)
+	c.guard = false
+	let mut me = amd64model.New()
+	c.regs = regsOf(me)
+	emitFunc(&c, &me, 0) catch {
+	case NotEmitted:
+		return (me, false)
+	}
+	(me, true)
+}
+
+func coreShiftExec(me amd64model.ModelEmitter, args []uint64) (uint64, int, bool) {
+	let out = me.Run(args, 10000) catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable | amd64model.OutOfBudget | amd64model.FrameFault | amd64model.NotRun | amd64model.Trapped:
+		return (uint64(0), 0, false)
+	}
+	(out.Ret0, out.Steps, true)
+}
+
+// coreShiftRotateProg builds (x >> k) | (x << (32 - k)) on uint32 via
+// OConst + unchecked OConv (matching std/sha256.compressWords).
+func coreShiftRotateProg(k int) mir.Program {
+	let mut t = mir.NewTable()
+	let u32 = mir.Int(&t, 4, false)
+	let locals = []int{u32, mir.TInt, u32, u32, mir.TInt, u32, u32, u32}
+	let code = []mir.Ins{
+		coreShiftIns(mir.OConst, 1, -1, -1, -1, k),
+		coreShiftIns(mir.OConv, 2, 1, -1, -1, 0),
+		coreShiftIns(mir.OBin, 3, 0, 2, mir.BShr, 0),
+		coreShiftIns(mir.OConst, 4, -1, -1, -1, 32-k),
+		coreShiftIns(mir.OConv, 5, 4, -1, -1, 0),
+		coreShiftIns(mir.OBin, 6, 0, 5, mir.BShl, 0),
+		coreShiftIns(mir.OBin, 7, 3, 6, mir.BOr, 0),
+		coreShiftIns(mir.ORet, -1, 7, -1, -1, 0),
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{mir.NewFunc("rot32", 1, locals, u32, []int{}, code, 0)}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// coreShiftVarProg builds a dynamic shift sh(x, n) where n is a parameter.
+func coreShiftVarProg(vw int, vs bool, cw int, cs bool, left bool) mir.Program {
+	let mut t = mir.NewTable()
+	let vt = mir.Int(&t, vw, vs)
+	let ct = mir.Int(&t, cw, cs)
+	let op = if left { mir.BShl } else { mir.BShr }
+	let code = []mir.Ins{
+		coreShiftIns(mir.OBin, 2, 0, 1, op, 0),
+		coreShiftIns(mir.ORet, -1, 2, -1, -1, 0),
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{mir.NewFunc("shv", 2, []int{vt, ct, vt}, vt, []int{}, code, 0)}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// coreShiftMultiWriteProg writes count local twice (7 then 8) so it is NOT
+// constant and must keep the runtime value 8.
+func coreShiftMultiWriteProg() mir.Program {
+	let t = mir.NewTable()
+	let code = []mir.Ins{
+		coreShiftIns(mir.OConst, 1, -1, -1, -1, 7),
+		coreShiftIns(mir.OConst, 1, -1, -1, -1, 8),
+		coreShiftIns(mir.OBin, 2, 0, 1, mir.BShl, 0),
+		coreShiftIns(mir.ORet, -1, 2, -1, -1, 0),
+	}
+	mir.Program{Types: t, Funcs: []mir.Func{mir.NewFunc("sh2", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, code, 0)}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// AConstantShiftTestsNothing: a shift whose count is a constant (an OConst
+// local or an unchecked integer conversion of one, as uint32(7) lowers in
+// std/sha256.compressWords) emits no compare and no branch on both x86-64
+// and arm64: 1..63 emits one ShiftImm, 0 emits nothing, >= 64 emits 0 or
+// ShiftArith 63, and a negative signed count traps directly. Executed
+// end-to-end through emitFunc and amd64model, constant shifts (including
+// narrow/wrapping conversions and 32-bit rotates) match Go's shift
+// semantics, run in fewer steps than a runtime-checked parameter shift,
+// and leave variable and multi-write counts checked.
+law AConstantShiftTestsNothing(seed int) {
+	let u = bits.Unsigned64(int64(seed))
+	let kSmall = 1 + int(u%uint64(63))
+	let kRot = 1 + int((u>>uint64(8))%uint64(31))
+	let kBig = 64 + int((u>>uint64(16))%uint64(64))
+	let val = (u * uint64(0x517cc1b727220a95)) ^ (u >> uint64(17))
+	let ws = []int{1, 2, 4, 8}
+	let vw = ws[int((u>>uint64(24))%uint64(4))]
+	let cw = ws[int((u>>uint64(26))%uint64(4))]
+	let vs = ((u >> uint64(28)) & uint64(1)) != uint64(0)
+	let cs = ((u >> uint64(29)) & uint64(1)) != uint64(0)
+	// 1. Exact instruction encoding on both x86-64 and arm64: zero compares/branches.
+	for left in []bool{false, true} {
+		if !coreShiftCheckBothArch(vw, vs, cw, cs, kSmall, left, false) {
+			return false
+		}
+		if !coreShiftCheckBothArch(vw, vs, cw, cs, 0, left, false) {
+			return false
+		}
+		if !coreShiftCheckBothArch(vw, vs, 8, cs, kBig, left, false) {
+			return false
+		}
+		if !coreShiftCheckBothArch(vw, vs, 8, cs, -1, left, false) {
+			return false
+		}
+		if !coreShiftCheckBothArch(4, vs, 4, cs, kRot, left, true) {
+			return false
+		}
+	}
+	// Wrapping unchecked conversion of constant: uint8(256) == 0, uint8(-1) == 255, int8(255) == -1.
+	if !coreShiftCheckBothArch(4, false, 1, false, 256, true, true) {
+		return false
+	}
+	if !coreShiftCheckBothArch(4, false, 1, false, -1, false, true) {
+		return false
+	}
+	if !coreShiftCheckBothArch(8, true, 1, true, 255, false, true) {
+		return false
+	}
+	// 2. End-to-end emitFunc + amd64model semantic agreement across widths, signs, counts.
+	let samples = []uint64{uint64(0), uint64(1), ^uint64(0), uint64(1) << uint64(63), uint64(0x80000000), val}
+	let left = ((u >> uint64(30)) & uint64(1)) != uint64(0)
+	let (meVar, okVar) = coreShiftEmitModel(coreShiftVarProg(vw, vs, 8, true, left))
+	if !okVar {
+		return false
+	}
+	for k in []int{0, kSmall, kBig} {
+		let (meConst, okConst) = coreShiftEmitModel(coreShiftProg(vw, vs, 8, true, k, left, false))
+		if !okConst {
+			return false
+		}
+		for sv in samples {
+			let want = coreShiftRef(sv, vw, vs, uint64(k), left)
+			let (gotC, stepsC, okC) = coreShiftExec(meConst, []uint64{sv})
+			let (gotV, stepsV, okV) = coreShiftExec(meVar, []uint64{sv, uint64(k)})
+			if !okC || !okV || gotC != want || gotV != want || stepsC >= stepsV {
+				return false
+			}
+		}
+	}
+	// Unsigned uint64(-1) count is >= 64 (must not trap, must match ref).
+	let (meUmax, okUmax) = coreShiftEmitModel(coreShiftProg(vw, vs, 8, false, -1, left, false))
+	if !okUmax {
+		return false
+	}
+	let (gotU, _, okU) = coreShiftExec(meUmax, []uint64{val})
+	if !okU || gotU != coreShiftRef(val, vw, vs, ^uint64(0), left) {
+		return false
+	}
+	// 3. 32-bit rotate through OConst + OConv matches reference uint32 rotate.
+	let (meRot, okRot) = coreShiftEmitModel(coreShiftRotateProg(kRot))
+	if !okRot {
+		return false
+	}
+	for sv in samples {
+		let x32 = sv & uint64(0xffffffff)
+		let want = ((x32 >> uint64(kRot)) | (x32 << uint64(32-kRot))) & uint64(0xffffffff)
+		let (got, _, ok) = coreShiftExec(meRot, []uint64{x32})
+		if !ok || got != want {
+			return false
+		}
+	}
+	// 4. Multi-write count is not constant-folded (keeps 8, not 7).
+	let (meMulti, okMulti) = coreShiftEmitModel(coreShiftMultiWriteProg())
+	if !okMulti {
+		return false
+	}
+	let (gotM, _, okM) = coreShiftExec(meMulti, []uint64{val})
+	if !okM || gotM != (val<<uint64(8)) {
+		return false
+	}
+	// 5. Negative signed variable count still traps (reaches defect's AddrSym).
+	let (meNeg, okNegE) = coreShiftEmitModel(coreShiftVarProg(8, true, 8, true, false))
+	if !okNegE {
+		return false
+	}
+	let (_, _, okNeg) = coreShiftExec(meNeg, []uint64{val, ^uint64(0)})
+	!okNeg
 }
 
 // emitUn emits !b, -x and ^x at the value's width; a float's negation

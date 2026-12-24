@@ -1,4 +1,4 @@
 type Bang {}
 func mark() fails Bang { return Bang }
-func a() { let m = Map[int, func()]{1: a}; _ = m; try mark() } // want S108
-func F() fails Bang { try a() }
+func a() { let m = Map[int, func()]{1: a}; _ = m; try mark() } // want S101
+func F() fails Bang { try a() } // want S108

@@ -1,0 +1,115 @@
+// The derive plans and generic operation types of a package, as its
+// importers read them: Load fills both columns from the declarations, so
+// typing an importer reads neither the trees nor the uses of a package
+// it imports for them.
+
+import compiler/check/bind
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+
+// PlanName is the type a plan argument Of[X]() names: the import path of
+// the package that declares X ("" for the plan's own package) and its
+// name; an empty Name when the argument names no such type.
+type PlanName { Path string, Name string }
+
+// ProviderPlan is the plan of a derived provider (type Name[S] derive
+// Provider(Of[S](), Of[Op](), Of[NoArgs]())): the type of each field and
+// the arguments of an operation that takes none.
+type ProviderPlan { Name string, Op PlanName, NoArgs PlanName }
+
+// GenericOp is a generic operation type (type Stage[V] { Do(a V) }) with
+// Arity parameters: its operations, each a field of its signature's type
+// over the parameters as TParam 0…Arity-1.
+type GenericOp { Name string, Arity int, Fields []Field }
+
+// pkgPlansOf is the provider plans and the generic operation types that
+// parsed, a package bound with uses u, declares, in source order, the
+// operations resolved in s.
+func pkgPlansOf(s mut store.Store, parsed []syntax.Parsed, u bind.Uses, ps bind.Parents, kinds types.Kinds, ext []types.Ext, foreign []types.Foreign, deps []types.Iface) ([]ProviderPlan, []GenericOp) {
+	let mut plans = []ProviderPlan{}
+	let mut ops = []GenericOp{}
+	for file, p in parsed {
+		if p.Failed {
+			continue
+		}
+		for dn in syntax.TopDecls(p) {
+			match syntax.ViewOf(p.Tree, dn) {
+			case syntax.TypeDecl as td:
+				let name = types.NameText(p, td.Name)
+				match dense.Unpack(td.Derive) {
+				case option.Some{Value: e}:
+					if providerPlan(p, option.Some{Value: e}) && syntax.Len(syntax.CallExprOf(p.Tree, e).Args) == 3 {
+						let args = syntax.CallExprOf(p.Tree, e).Args
+						plans = plans.Append(ProviderPlan{Name: name, Op: pkgPlansName(*s, p, u, ps, file, syntax.Item(p.Tree, args, 1)), NoArgs: pkgPlansName(*s, p, u, ps, file, syntax.Item(p.Tree, args, 2))})
+					}
+				case option.None:
+				}
+				match dense.Unpack(td.TypeParams) {
+				case option.Some{Value: tp}:
+					let n = types.BracketNames(p, tp).Len()
+					match genericOpFields(s, parsed, kinds, ext, foreign, deps, name, n) {
+					case option.Some{Value: fs}:
+						ops = ops.Append(GenericOp{Name: name, Arity: n, Fields: fs})
+					case option.None:
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	}
+	(plans, ops)
+}
+
+// pkgPlansName is the type the plan argument Of[X]() at call, in the file
+// p, the file-th of its package, names.
+func pkgPlansName(s store.Store, p syntax.Parsed, u bind.Uses, ps bind.Parents, file int, call dense.ID[syntax.Node]) PlanName {
+	let none = PlanName{Path: "", Name: ""}
+	if syntax.KindOf(p.Tree, call) != syntax.KCallExpr {
+		return none
+	}
+	let fun = syntax.CallExprOf(p.Tree, call).Fun
+	if syntax.KindOf(p.Tree, fun) != syntax.KIndexExpr || syntax.Len(syntax.IndexExprOf(p.Tree, fun).Indices) != 1 {
+		return none
+	}
+	let x = syntax.Item(p.Tree, syntax.IndexExprOf(p.Tree, fun).Indices, 0)
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.SelectorExpr as se:
+		match bind.ResolutionOf(u, ps, bind.PNodeOf(ps, file, se.Sel)) {
+		case bind.Imported as im:
+			let i = int(im.Ref.Import) - 1
+			let paths = store.ImportPaths(s)
+			if i < 0 || i >= paths.Len() { none } else { PlanName{Path: paths[i], Name: types.NameText(p, se.Sel)} }
+		case _:
+			none
+		}
+	case syntax.Name:
+		PlanName{Path: "", Name: types.NameText(p, x)}
+	case _:
+		none
+	}
+}
+
+// pkgPlansNamed is the plan of k's derived provider name.
+func pkgPlansNamed(k Pkg, name string) option.Option[ProviderPlan] {
+	for pl in k.Plans {
+		if pl.Name == name {
+			return option.Some{Value: pl}
+		}
+	}
+	option.None
+}
+
+// pkgPlansOps is the operations of k's generic operation type name of n
+// parameters, in k's pool.
+func pkgPlansOps(k Pkg, name string, n int) option.Option[[]Field] {
+	for g in k.GenericOps {
+		if g.Name == name && g.Arity == n {
+			return option.Some{Value: g.Fields}
+		}
+	}
+	option.None
+}
