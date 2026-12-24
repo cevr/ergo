@@ -1,2 +1,2 @@
 CREATE t
-also WRONG here
+also WRONG here // want S108 "WRONG is refused"

@@ -188,6 +188,94 @@
       "killers": [
         "examples/atlas/cmd/atlas:law:AStoreHasOneMarkedDaemonAndItsUrlIsLive"
       ]
+    },
+    {
+      "name": "atlas-daemon-that-is-no-service-leaves-the-last-mark",
+      "origin": "ATLAS-FINDS-THE-BACKGROUND-SERVICE-OF-ITS-STORE-AND-SERVICE-STARTS-STOPS-AND-SHOWS-IT-AS-OPENCODES-COMMAND-LINE-DOES-WHERE-EVERY-BARE-ATLAS-STARTS-A-DAEMON",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "from": "\ttry marks.Write(daemonByPath(store), \"\\(marks.Me.Kind) \\(marks.Me.PID)\\n\")\n",
+      "to": "\tif marks.Me.Kind == daemonKindService {\n\t\ttry marks.Write(daemonByPath(store), \"\\(marks.Me.Kind) \\(marks.Me.PID)\\n\")\n\t}\n",
+      "rule": "Every daemon that takes a store's lock says what it is, so a plain serve after a killed service is not taken for the service (law AStoreHasOneMarkedDaemonAndItsUrlIsLive).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:AStoreHasOneMarkedDaemonAndItsUrlIsLive"
+      ]
+    },
+    {
+      "name": "atlas-service-is-any-daemon-but-a-tuis",
+      "origin": "ATLAS-FINDS-THE-BACKGROUND-SERVICE-OF-ITS-STORE-AND-SERVICE-STARTS-STOPS-AND-SHOWS-IT-AS-OPENCODES-COMMAND-LINE-DOES-WHERE-EVERY-BARE-ATLAS-STARTS-A-DAEMON",
+      "file": "examples/atlas/cmd/atlas/service.ergo",
+      "from": "\t\tif at.By.Kind != daemonKindService {",
+      "to": "\t\tif at.By.Kind == daemonKindTui {",
+      "rule": "A plain serve is not the store's service: a bare atlas names it and does not attach (law ABareAtlasDrawsTheServiceOfItsStoreAndLeavesItRunning).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:ABareAtlasDrawsTheServiceOfItsStoreAndLeavesItRunning"
+      ]
+    },
+    {
+      "name": "atlas-bare-takes-an-unhealthy-service-for-none",
+      "origin": "ATLAS-FINDS-THE-BACKGROUND-SERVICE-OF-ITS-STORE-AND-SERVICE-STARTS-STOPS-AND-SHOWS-IT-AS-OPENCODES-COMMAND-LINE-DOES-WHERE-EVERY-BARE-ATLAS-STARTS-A-DAEMON",
+      "file": "examples/atlas/cmd/atlas/service.ergo",
+      "from": "\t\tif status(at.URL) != \"\" {",
+      "to": "\t\tif status(at.URL) == \"200\" {",
+      "rule": "A service that answers with any status is drawn: /healthz says 503 while its wellness is unhealthy, and it still serves (law ABareAtlasDrawsTheServiceOfItsStoreAndLeavesItRunning).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:ABareAtlasDrawsTheServiceOfItsStoreAndLeavesItRunning"
+      ]
+    },
+    {
+      "name": "atlas-service-text-of-a-dead-one-is-believed",
+      "origin": "ATLAS-FINDS-THE-BACKGROUND-SERVICE-OF-ITS-STORE-AND-SERVICE-STARTS-STOPS-AND-SHOWS-IT-AS-OPENCODES-COMMAND-LINE-DOES-WHERE-EVERY-BARE-ATLAS-STARTS-A-DAEMON",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "from": "\t\tmarks.Give(c.Next)\n\t\tdaemonFree\n",
+      "to": "\t\tmarks.Give(c.Next)\n\t\tlet left = strings.TrimSpace(marks.Read(daemonURLPath(store)))\n\t\tif left == \"\" { daemonFree } else { daemonServedAt{URL: left, By: daemonByOf(marks.Read(daemonByPath(store)))} }\n",
+      "rule": "Who serves a store is read from the lock: a killed service's text stays and says nothing (law ABareAtlasDrawsTheServiceOfItsStoreAndLeavesItRunning).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:ABareAtlasDrawsTheServiceOfItsStoreAndLeavesItRunning"
+      ]
+    },
+    {
+      "name": "atlas-service-start-beside-a-live-one-spawns",
+      "origin": "ATLAS-FINDS-THE-BACKGROUND-SERVICE-OF-ITS-STORE-AND-SERVICE-STARTS-STOPS-AND-SHOWS-IT-AS-OPENCODES-COMMAND-LINE-DOES-WHERE-EVERY-BARE-ATLAS-STARTS-A-DAEMON",
+      "file": "examples/atlas/cmd/atlas/service.ergo",
+      "from": "\tcase (serviceStopped, serviceAskStart), (serviceStopped, serviceAskRestart):",
+      "to": "\tcase (serviceStopped, serviceAskStart), (serviceServing, serviceAskStart), (serviceStopped, serviceAskRestart):",
+      "rule": "A start on a store whose service serves starts no second one (law AServiceIsSpawnedOnceAndOnlyItsOwnProcessIsSignalled).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:AServiceIsSpawnedOnceAndOnlyItsOwnProcessIsSignalled"
+      ]
+    },
+    {
+      "name": "atlas-service-stop-ends-before-its-process-does",
+      "origin": "ATLAS-FINDS-THE-BACKGROUND-SERVICE-OF-ITS-STORE-AND-SERVICE-STARTS-STOPS-AND-SHOWS-IT-AS-OPENCODES-COMMAND-LINE-DOES-WHERE-EVERY-BARE-ATLAS-STARTS-A-DAEMON",
+      "file": "examples/atlas/cmd/atlas/service.ergo",
+      "from": "\t\tif now.PID == old.PID {\n\t\t\treturn machines.Ignore\n\t\t}\n",
+      "to": "\t\tif old.PID == 0 {\n\t\t\treturn machines.Ignore\n\t\t}\n",
+      "rule": "A service asked to end is stopping until its process is gone, however often it is still seen serving, and is asked once (law AServiceIsSpawnedOnceAndOnlyItsOwnProcessIsSignalled).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:AServiceIsSpawnedOnceAndOnlyItsOwnProcessIsSignalled"
+      ]
+    },
+    {
+      "name": "atlas-service-stop-beside-another-daemon-says-stopped",
+      "origin": "ATLAS-FINDS-THE-BACKGROUND-SERVICE-OF-ITS-STORE-AND-SERVICE-STARTS-STOPS-AND-SHOWS-IT-AS-OPENCODES-COMMAND-LINE-DOES-WHERE-EVERY-BARE-ATLAS-STARTS-A-DAEMON",
+      "file": "examples/atlas/cmd/atlas/service.ergo",
+      "from": "\tcase serviceHeld as h:\n\t\treturn h\n\tcase serviceBusy:\n\t\treturn serviceBusy\n\t}\n\tlet mut sig = ask\n",
+      "to": "\tcase serviceHeld, serviceBusy:\n\t}\n\tlet mut sig = ask\n",
+      "rule": "service stop refuses a daemon that is not the service and names it, exit 3 (case service-tui).",
+      "killers": [
+        "examples/atlas:case:service-tui"
+      ]
+    },
+    {
+      "name": "atlas-service-status-of-another-daemon-is-stopped",
+      "origin": "ATLAS-FINDS-THE-BACKGROUND-SERVICE-OF-ITS-STORE-AND-SERVICE-STARTS-STOPS-AND-SHOWS-IT-AS-OPENCODES-COMMAND-LINE-DOES-WHERE-EVERY-BARE-ATLAS-STARTS-A-DAEMON",
+      "file": "examples/atlas/cmd/atlas/service.ergo",
+      "from": "\t\t\treturn failExit(3, \"\")\n",
+      "to": "\t\t\treturn failExit(1, \"\")\n",
+      "rule": "service status tells a store another daemon serves (exit 3) from one with no service (exit 1) (case service-tui).",
+      "killers": [
+        "examples/atlas:case:service-tui"
+      ]
     }
   ]
 }
