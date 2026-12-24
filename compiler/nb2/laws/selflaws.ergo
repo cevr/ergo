@@ -3561,6 +3561,10 @@ law MemberLawRunsUnderTheNamedContextThatBuildsItsProvider() {
 // run "for dial" is the one under after. Two contexts that include each
 // other, which the Go route's checker refuses, list each run once.
 //
+// The listing follows the Go route; running a listed law under a context
+// whose replacement itself needs the capability it replaces waits on
+// fromcheck's provideContextBody, which refuses it by name.
+//
 // Kills mutant 'laws-included-binding-has-no-obligation' (the listing
 // reads a context's own entries only: outer and outmost have no run, with
 // no line that says so).
