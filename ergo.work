@@ -53,6 +53,11 @@ reads tzzones std/tz/iana/cmd/zonesgen std/tz/iana/zic
 gen linked go run ./scripts/linked
 reads linked compiler internal/linked/code/ergo internal/linked/graph/ergo
 
+// The hub and command line of std code's Reader that linked package code
+// holds, written by the self-hosted generator (scripts/build-ergo.sh builds it).
+gen codecli ./bin/ergo-self gen cli --into internal/linked/code/ergo std/code.Reader
+reads codecli compiler std internal/linked/code/ergo
+
 // The gate's steps that outlive Go (docs/specs/workspace.md, WS-6), as
 // bin/ergo-self task runs them: task gate is the fast tier, task gate-full
 // is gate and the full tier's own steps. Each step is a task of one command
@@ -72,6 +77,9 @@ after gate gate-gen-check
 after gate gate-site-snippets
 after gate gate-checker-corpus
 after gate gate-readme-fixtures
+after gate gate-check-compiler
+after gate gate-check-std
+after gate gate-check-modules
 
 task gate-full gate
 after gate-full gate-downstream
@@ -129,6 +137,17 @@ task gate-hygiene-rules sh -c `./bin/ergo-self verify hygiene`
 // scripts/land/check-want-entries.sh lists them and fails when a .ergo file
 // belongs to no entry or to two.
 task gate-checker-corpus sh -c `e=$(sh scripts/land/check-want-entries.sh) && ./bin/ergo-self check --want conformance/check/reject modules/web/testdata/diagnostics/web-failure-without-status examples/lease-sync/testdata/diagnostics/source-not-wire $e`
+// The compiler's, std's and the modules' own trees under bin/ergo-self check:
+// any compiler diagnostic and any lint finding of error severity fails (a
+// warning or a hint is advice and does not). CI is set so check reports what
+// it would rewrite. The runner shows a failed step's first line, so a step
+// prints its findings, or the end of the output when it holds none.
+task gate-check-compiler sh -c `cd compiler && o=$(CI=1 ../bin/ergo-self check ./... 2>&1) || { { printf '%s\n' "$o" | grep -e ': error ' -e ': FMT: ' || printf '%s\n' "$o" | tail -5; } | sed "s|^|compiler/|"; exit 1; }`
+task gate-check-std sh -c `cd std && o=$(CI=1 ../bin/ergo-self check ./... 2>&1) || { { printf '%s\n' "$o" | grep -e ': error ' -e ': FMT: ' || printf '%s\n' "$o" | tail -5; } | sed "s|^|std/|"; exit 1; }`
+// Every folder of modules/ that holds an ergo.mod, each checked alone; the
+// script names the errors three of them still have, and fails on any other
+// error and on a named one that is gone.
+task gate-check-modules sh scripts/gate/check-modules.sh
 // The records README.md's shows blocks are compared with (verify hygiene,
 // compiler/hygiene/readme_blocks.ergo): five refused programs against their
 // want markers, and the output of the refuted one, tested in a folder of its
@@ -148,8 +167,8 @@ task gate-downstream ./bin/ergo run ./compiler/cmd/downstream
 // and compares their bytes with conformance/size/native-budgets.json.
 task gate-native-sizes ./bin/ergo-self run ./compiler/cmd/sizes -ergo ./bin/ergo-self
 task gate-ergo-fmt-check ./bin/ergo fmt --check examples/editions/sketch/main.ergo models/baton/baton.ergo conformance/check/accept/fixtures/migrated/checkout.ergo conformance/check/accept/fixtures/migrated/data.ergo conformance/check/accept/fixtures/migrated/lifecycle.ergo conformance/check/accept/fixtures/migrated/machine-breaker.ergo conformance/check/accept/fixtures/migrated/main.ergo models/children/children.ergo models/durable/durable.ergo models/workflow/workflow.ergo models/free/free.ergo models/host/host.ergo models/region/region.ergo models/replica/replica.ergo models/runner/runner.ergo models/supervise/supervise.ergo models/infra/infra.ergo examples/gent/cmd/gent/main.ergo examples/objstore/cmd/objstore/main.ergo models/fleet/fleet.ergo examples/fleet/cmd/fleet/main.ergo
-task gate-gen-check ./bin/ergo task gen --check
-task gate-gen-check-fresh ./bin/ergo task gen --check --fresh
+task gate-gen-check ./bin/ergo-self task gen --check
+task gate-gen-check-fresh ./bin/ergo-self task gen --check --fresh
 task gate-site-snippets ./bin/ergo run ./site/cmd/snippets -ergo ./bin/ergo
 task gate-model-apply ./bin/ergo test models/apply
 task gate-model-baton ./bin/ergo test models/baton
@@ -185,6 +204,9 @@ task gate-ergo-tests-compiler go run ./scripts/ergotests ./compiler/...
 // Go until ERGOTESTS-STEPS-RUN-ERGO-TEST swaps it.
 task gate-std-laws-in-place go run ./scripts/ergotests -std
 
+memory gate-check-compiler 16G
+memory gate-check-modules 16G
+memory gate-check-std 16G
 memory gate-checker-corpus 16G
 memory gate-model-apply 16G
 memory gate-model-baton 16G

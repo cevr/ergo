@@ -1,5 +1,4 @@
-// want S001
 func main() needs Console {
-	let x⪪ = "ok"
+	let x⪪ = "ok" // want S001
 	Console.Println(x⪪)
 }

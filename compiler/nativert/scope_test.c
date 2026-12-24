@@ -19,7 +19,7 @@
    JoinAll), against the model's laws. No test waits on real time.
 
    Modes for the agreement and the receipt (docs/receipts/native-scopes.md):
-   --script TEXT [SEED] plays a scope script (scripts/scopeagree) in the
+   --script TEXT [SEED] plays a scope script (testdata/scope-events) in the
    deterministic mode and prints its events; --bench N ROUNDS forks and
    joins N children ROUNDS times in one scope on one worker. */
 
@@ -559,7 +559,7 @@ static void test_million(uint32_t workers) {
     free(values);
 }
 
-/* ---- scripts (scripts/scopeagree): a fork tree with sleeps on the
+/* ---- scripts (testdata/scope-events): a fork tree with sleeps on the
    virtual clock, exit actions, waits, stops, failures and defects ---- */
 
 enum { SCRIPT_TASKS = 16u, SCRIPT_OPS = 32u, MS = 1000000u };
@@ -605,7 +605,20 @@ static bool script_parse(const char *text) {
     return true;
 }
 
+/* The script's events in the order they happened, for script_orders. */
+typedef struct ScriptEvent {
+    uint32_t task, code, arg;
+} ScriptEvent;
+
+enum { SCRIPT_EVENTS = SCRIPT_TASKS * SCRIPT_OPS * 2u };
+static ScriptEvent script_events[SCRIPT_EVENTS];
+static uint32_t script_nevents;
+
 static void say(uint32_t task, uint32_t code, uint64_t arg) {
+    CHECK(script_nevents < SCRIPT_EVENTS);
+    if (script_nevents < SCRIPT_EVENTS) {
+        script_events[script_nevents++] = (ScriptEvent){task, code, (uint32_t)arg};
+    }
     printf("%llu %u %u %llu\n", (unsigned long long)(ergo_now() / MS), task, code, (unsigned long long)arg);
 }
 
@@ -718,6 +731,70 @@ static void script_main(void *arg) {
     ergo_scope_end(&s, ERGO_OK, &none);
 }
 
+/* The position of the last event of task k's subtree, or -1. A task's
+   parent has a lower number, so the walk up ends. */
+static int64_t script_last(const uint32_t *parent, uint32_t k) {
+    int64_t at = -1;
+    for (uint32_t i = 0; i < script_nevents; i++) {
+        uint32_t t = script_events[i].task;
+        while (t != k && t != 0u && t < script.n) {
+            t = parent[t];
+        }
+        if (t == k) {
+            at = i;
+        }
+    }
+    return at;
+}
+
+/* The position of the event of task t's exit action at op j, or -1. Exit
+   actions run last in, first out, so of the actions with one argument the
+   first registered is the last event. */
+static int64_t script_exit_at(uint32_t t, uint32_t j) {
+    uint32_t before = 0u;
+    for (uint32_t i = 0; i < j; i++) {
+        before += script.op[t][i] == script.op[t][j];
+    }
+    for (uint32_t i = script_nevents; i > 0u; i--) {
+        ScriptEvent e = script_events[i - 1u];
+        if (e.task == t && e.code == S_EXIT && e.arg == script.op[t][j] % 10000u && before-- == 0u) {
+            return i - 1u;
+        }
+    }
+    return -1;
+}
+
+/* The orders the scope rules define across tasks, which a record of each
+   task's own events does not hold: a Wait or a Stop of a task follows every
+   event of its subtree, and an exit action follows every event of a task
+   forked after it. */
+static void script_orders(void) {
+    uint32_t parent[SCRIPT_TASKS] = {0};
+    for (uint32_t t = 0; t < script.n; t++) {
+        for (uint32_t i = 0; i < script.len[t]; i++) {
+            if (script.op[t][i] / 10000u == OP_FORK) {
+                parent[script.op[t][i] % 10000u] = t;
+            }
+        }
+    }
+    for (uint32_t i = 0; i < script_nevents; i++) {
+        ScriptEvent e = script_events[i];
+        if (e.code == S_WAITED || e.code == S_STOPPED) {
+            CHECK(script_last(parent, e.code == S_WAITED ? e.arg / 1000u : e.arg) < (int64_t)i);
+        }
+    }
+    for (uint32_t t = 0; t < script.n; t++) {
+        for (uint32_t j = 0; j < script.len[t]; j++) {
+            int64_t ran = script.op[t][j] / 10000u == OP_EXIT ? script_exit_at(t, j) : -1;
+            for (uint32_t i = j + 1u; ran >= 0 && i < script.len[t]; i++) {
+                if (script.op[t][i] / 10000u == OP_FORK) {
+                    CHECK(script_last(parent, script.op[t][i] % 10000u) < ran);
+                }
+            }
+        }
+    }
+}
+
 static int run_script(const char *text, uint64_t seed) {
     if (!script_parse(text)) {
         fprintf(stderr, "scope_test: a malformed script\n");
@@ -727,6 +804,7 @@ static int run_script(const char *text, uint64_t seed) {
     c.deterministic = true;
     c.seed = seed;
     CHECK(ergo_sched_run(&c, script_main, NULL, NULL) == 0);
+    script_orders();
     fflush(stdout);
     return failures != 0;
 }

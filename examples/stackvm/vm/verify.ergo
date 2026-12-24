@@ -603,7 +603,8 @@ func checkedEnded(program []Instr, fuel int) Ended {
 // unwinds by Rets alone, and 9000 deep, where its values and its return
 // points fill most of the room (Down), a subroutine whose two Rets
 // find two depths (Uneven) and a call that leaves its callee one value
-// short (Short), and a Ret with no call open (Unopened).
+// short (Short), a Ret with no call open (Unopened), and a call of itself
+// with fuel to pass MaxFrames, which traps on TooDeep on both (Endless).
 law ExecAgreesWithChecked(seed int, fuel int) {
 	let f = if fuel < 0 { -(fuel + 1) % 48 } else { fuel % 48 }
 	let n = if seed < 0 { -(seed + 1) } else { seed }
@@ -618,6 +619,10 @@ law ExecAgreesWithChecked(seed int, fuel int) {
 	}
 	let k = 2 + n%6
 	let deep = 3 + n%40
+	let past = MaxFrames + 2 + f
+	if !agrees(Endless(), past) || checkedEnded(Endless(), past) != (Trapped{T: Trap{PC: 0, Why: TooDeep}}) {
+		return false
+	}
 	agrees(Printing(k), 6*k+2) && agrees(Down(deep), 8*deep+7) && agrees(Down(deep), 8*deep+6) && agrees(Unopened(), 5) && (n%10 != 0 || agrees(Down(9000), 72007)) && (n%4 != 0 || agrees(Tower(60+n/4%8), 2*(60+n/4%8)+1))
 }
 
@@ -663,6 +668,11 @@ func Uneven(a int) []Instr {
 // round once more and run out where the checked loop traps on NoFrame.
 func Unopened() []Instr {
 	[]Instr{Push{N: 0}, JumpIfNot{To: 3}, Halt, Ret}
+}
+
+// Endless calls itself for ever: only MaxFrames or its fuel ends it.
+func Endless() []Instr {
+	[]Instr{Call{To: 0}}
 }
 
 // Short calls a subroutine that adds two values with one on the stack,

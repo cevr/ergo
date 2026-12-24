@@ -1,0 +1,337 @@
+import compiler/nb2/mir
+import option
+
+// linediffText is the line diff an assert's failure adds after its two
+// string operands l and r, as the Go route writes it (internal/stage0/lower
+// $AssertDiff; compiler/eval AssertDiff is the evaluator's): "" when they
+// are equal or both of one line. It is a call of the program's one
+// linediffFunc, so an assert's failing branch holds no more than the call.
+func linediffText(pb mut Pb, fb mut Fb, l int, r int) int fails Refused {
+	let f = try linediffFunc(pb, fb.pos, fb.pkg, fb.file)
+	let d = newLocal(fb, mir.TString)
+	emit(fb, mir.Ins{..ins(mir.OCall, d, f, -1, -1), Xs: []int{l, r}})
+	d
+}
+
+// linediffFunc is the program's function (left string, right string) string
+// of the line diff, made at the first assert of strings. It splits both at
+// their line feeds and walks the lines of the two from the start: a common
+// line is "  " and the line, a line of left "- ", a line of right "+ ".
+// Where they part it drops the line that keeps the longer common
+// subsequence of what follows, left's at a tie (linediffTurns). The walk
+// never parts before the first lines that differ, so only what follows them
+// is compared. Like the Go helper it caps no size.
+//
+// The image of a test has no reference counts: an append or an element
+// write copies its whole slice and frees none (emit's pre-RC tier). So
+// nothing here writes into a slice the size of the table or appends to one
+// line by line where a chunk serves.
+func linediffFunc(pb mut Pb, pos mir.Pos, pkg int, file int) int fails Refused {
+	let key = "nb2.lineDiff"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let mut df = try newFb(pb, pkg, file, []int{}, 2)
+	df.pos = pos
+	df.result = mir.TString
+	let left = newLocal(&df, mir.TString)
+	let right = newLocal(&df, mir.TString)
+	let one = constInt(&df, mir.TInt, 1)
+	let none = newLabel(&df)
+	let differ = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, linediffBin(&df, left, right, mir.BEq), none, differ))
+	label(&df, differ)
+	let x = linediffLines(pb, &df, left)
+	let y = linediffLines(pb, &df, right)
+	let nx = newLocal(&df, mir.TInt)
+	emit(&df, ins(mir.OLen, nx, x, -1, -1))
+	let ny = newLocal(&df, mir.TInt)
+	emit(&df, ins(mir.OLen, ny, y, -1, -1))
+	let several = newLabel(&df)
+	emit(&df, ins(mir.OBranch, -1, linediffBin(&df, linediffBin(&df, nx, ny, mir.BMul), one, mir.BGt), several, none))
+	label(&df, none)
+	emit(&df, ins(mir.ORet, -1, constStr(pb, &df, ""), -1, -1))
+	label(&df, several)
+	let u64 = mir.Int(&pb.tab, 8, false)
+	let from = linediffShared(&df, x, y, nx, ny)
+	let turns = linediffTurns(pb, &df, x, y, nx, ny, from)
+
+	let out = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OMove, out, constStr(pb, &df, "\n--- left\n+++ right"), -1, -1))
+	let chunk = newLocal(&df, mir.TString)
+	emit(&df, ins(mir.OMove, chunk, constStr(pb, &df, ""), -1, -1))
+	let i = constInt(&df, mir.TInt, 0)
+	let j = constInt(&df, mir.TInt, 0)
+	let top = newLabel(&df)
+	let leftOver = newLabel(&df)
+	let rightOver = newLabel(&df)
+	let both = newLabel(&df)
+	let apart = newLabel(&df)
+	let common = newLabel(&df)
+	let takeLeft = newLabel(&df)
+	let takeRight = newLabel(&df)
+	let end = newLabel(&df)
+	label(&df, top)
+	emit(&df, ins(mir.OBranch, -1, linediffBin(&df, i, nx, mir.BLt), leftOver, rightOver))
+	label(&df, rightOver)
+	emit(&df, ins(mir.OBranch, -1, linediffBin(&df, j, ny, mir.BLt), takeRight, end))
+	label(&df, leftOver)
+	emit(&df, ins(mir.OBranch, -1, linediffBin(&df, j, ny, mir.BLt), both, takeLeft))
+	label(&df, both)
+	let xi = linediffAt(&df, x, i, mir.TString)
+	let yj = linediffAt(&df, y, j, mir.TString)
+	emit(&df, ins(mir.OBranch, -1, linediffBin(&df, xi, yj, mir.BEq), common, apart))
+	label(&df, apart)
+	let row = linediffAt(&df, turns, linediffBin(&df, linediffBin(&df, nx, one, mir.BSub), i, mir.BSub), mir.SliceOf(&pb.tab, u64))
+	let bit = linediffBin(&df, linediffBin(&df, ny, one, mir.BSub), j, mir.BSub)
+	let width = constInt(&df, mir.TInt, 64)
+	let word = linediffAt(&df, row, linediffBin(&df, bit, width, mir.BDiv), u64)
+	let low = linediffBin(&df, linediffBin(&df, word, linediffBin(&df, bit, width, mir.BRem), mir.BShr), constInt(&df, u64, 1), mir.BAnd)
+	emit(&df, ins(mir.OBranch, -1, linediffBin(&df, low, constInt(&df, u64, 0), mir.BNe), takeLeft, takeRight))
+	label(&df, common)
+	linediffWrite(pb, &df, out, chunk, "\n  ", x, i)
+	emit(&df, ins(mir.OBin, i, i, one, mir.BAdd))
+	emit(&df, ins(mir.OBin, j, j, one, mir.BAdd))
+	jump(&df, top)
+	label(&df, takeLeft)
+	linediffWrite(pb, &df, out, chunk, "\n- ", x, i)
+	emit(&df, ins(mir.OBin, i, i, one, mir.BAdd))
+	jump(&df, top)
+	label(&df, takeRight)
+	linediffWrite(pb, &df, out, chunk, "\n+ ", y, j)
+	emit(&df, ins(mir.OBin, j, j, one, mir.BAdd))
+	jump(&df, top)
+	label(&df, end)
+	emit(&df, ins(mir.ORet, -1, cat(&df, out, chunk), -1, -1))
+
+	let fi = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, 2, df.locals, mir.TString, []int{}, df.code, df.labels), MutArgs: []bool{false, false}, Pos: pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, fi)
+	fi
+}
+
+// linediffBin is a op b in a new local: a bool for a comparison, else of
+// a's type.
+func linediffBin(fb mut Fb, a int, b int, op int) int {
+	let d = newLocal(fb, if op >= mir.BEq { mir.TBool } else { fb.locals[a] })
+	emit(fb, ins(mir.OBin, d, a, b, op))
+	d
+}
+
+// linediffAt is the element i of xs, of type t, in a new local.
+func linediffAt(fb mut Fb, xs int, i int, t int) int {
+	let d = newLocal(fb, t)
+	emit(fb, ins(mir.OIndex, d, xs, i, -1))
+	d
+}
+
+// linediffWrite writes mark and the line i of lines after chunk, the text
+// not yet in out, and moves chunk to out once it is a few kilobytes.
+func linediffWrite(pb mut Pb, fb mut Fb, out int, chunk int, mark string, lines int, i int) {
+	emit(fb, ins(mir.OMove, chunk, cat(fb, chunk, cat(fb, constStr(pb, fb, mark), linediffAt(fb, lines, i, mir.TString))), -1, -1))
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, chunk, -1, -1))
+	let flush = newLabel(fb)
+	let kept = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, n, constInt(fb, mir.TInt, 4096), mir.BGt), flush, kept))
+	label(fb, flush)
+	emit(fb, ins(mir.OMove, out, cat(fb, out, chunk), -1, -1))
+	emit(fb, ins(mir.OMove, chunk, constStr(pb, fb, ""), -1, -1))
+	jump(fb, kept)
+	label(fb, kept)
+}
+
+// linediffLines is s split at its line feeds: one line more than it holds
+// line feeds, so an empty string is one empty line and a trailing line feed
+// ends in one.
+func linediffLines(pb mut Pb, fb mut Fb, s int) int {
+	let lines = newLocal(fb, mir.SliceOf(&pb.tab, mir.TString))
+	emit(fb, mir.Ins{..ins(mir.OSlice, lines, -1, -1, -1), Xs: []int{}})
+	let byteT = mir.Int(&pb.tab, 1, false)
+	let feed = constInt(fb, byteT, 10)
+	let one = constInt(fb, mir.TInt, 1)
+	let n = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, n, s, -1, -1))
+	let from = constInt(fb, mir.TInt, 0)
+	let i = constInt(fb, mir.TInt, 0)
+	let top = newLabel(fb)
+	let read = newLabel(fb)
+	let cut = newLabel(fb)
+	let next = newLabel(fb)
+	let last = newLabel(fb)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, i, n, mir.BLt), read, last))
+	label(fb, read)
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, linediffAt(fb, s, i, byteT), feed, mir.BEq), cut, next))
+	label(fb, cut)
+	linediffPush(fb, lines, s, from, i)
+	emit(fb, ins(mir.OBin, from, i, one, mir.BAdd))
+	jump(fb, next)
+	label(fb, next)
+	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
+	jump(fb, top)
+	label(fb, last)
+	linediffPush(fb, lines, s, from, n)
+	lines
+}
+
+// linediffPush appends s[from:to] to lines.
+func linediffPush(fb mut Fb, lines int, s int, from int, to int) {
+	let line = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OSub, line, s, from, to))
+	linediffAppend(fb, lines, line)
+}
+
+// linediffShared is how many first lines the nx lines x and the ny lines y
+// share.
+func linediffShared(fb mut Fb, x int, y int, nx int, ny int) int {
+	let one = constInt(fb, mir.TInt, 1)
+	let n = constInt(fb, mir.TInt, 0)
+	let top = newLabel(fb)
+	let inX = newLabel(fb)
+	let inBoth = newLabel(fb)
+	let same = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, n, nx, mir.BLt), inX, end))
+	label(fb, inX)
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, n, ny, mir.BLt), inBoth, end))
+	label(fb, inBoth)
+	let xn = linediffAt(fb, x, n, mir.TString)
+	let yn = linediffAt(fb, y, n, mir.TString)
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, xn, yn, mir.BEq), same, end))
+	label(fb, same)
+	emit(fb, ins(mir.OBin, n, n, one, mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+	n
+}
+
+// linediffTurns is, for the nx lines x and the ny lines y, a bit for each
+// pair (i, j) with neither below from: whether the longest common subsequence of x from i+1 and y
+// from j is at least as long as that of x from i and y from j+1, so the walk
+// takes x's line there. A row is j's words of 64 bits, the bit of the last j
+// lowest and first; the rows run from the last i to the first.
+//
+// It is the table of lengths filled from its end, a row held as the steps
+// between its neighbours, each 0 or 1: below is the length at (i+1, j) and
+// across at (i, j+1).
+func linediffTurns(pb mut Pb, fb mut Fb, x int, y int, nx int, ny int, from int) int {
+	let u64 = mir.Int(&pb.tab, 8, false)
+	let wordsT = mir.SliceOf(&pb.tab, u64)
+	let zero = constInt(fb, mir.TInt, 0)
+	let one = constInt(fb, mir.TInt, 1)
+	let zeroW = constInt(fb, u64, 0)
+	let turns = newLocal(fb, mir.SliceOf(&pb.tab, wordsT))
+	emit(fb, mir.Ins{..ins(mir.OSlice, turns, -1, -1, -1), Xs: []int{}})
+	let cell = newLocal(fb, wordsT)
+	emit(fb, mir.Ins{..ins(mir.OSlice, cell, -1, -1, -1), Xs: []int{zeroW}})
+	let steps = newLocal(fb, wordsT)
+	let count = linediffBin(fb, linediffBin(fb, ny, constInt(fb, mir.TInt, 63), mir.BAdd), constInt(fb, mir.TInt, 64), mir.BDiv)
+	emit(fb, ins(mir.OSliceRepeat, steps, cell, count, -1))
+	let i = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OMove, i, nx, -1, -1))
+	let j = newLocal(fb, mir.TInt)
+	let k = newLocal(fb, mir.TInt)
+	let below = newLocal(fb, mir.TInt)
+	let across = newLocal(fb, mir.TInt)
+	let len = newLocal(fb, mir.TInt)
+	let rowSteps = newLocal(fb, wordsT)
+	let rowTurns = newLocal(fb, wordsT)
+	let old = newLocal(fb, u64)
+	let mask = newLocal(fb, u64)
+	let step = newLocal(fb, u64)
+	let turn = newLocal(fb, u64)
+	let rows = newLabel(fb)
+	let row = newLabel(fb)
+	let words = newLabel(fb)
+	let word = newLabel(fb)
+	let bits = newLabel(fb)
+	let deeper = newLabel(fb)
+	let compare = newLabel(fb)
+	let left = newLabel(fb)
+	let right = newLabel(fb)
+	let lines = newLabel(fb)
+	let same = newLabel(fb)
+	let longer = newLabel(fb)
+	let next = newLabel(fb)
+	let more = newLabel(fb)
+	let wordEnd = newLabel(fb)
+	let rowEnd = newLabel(fb)
+	let done = newLabel(fb)
+	label(fb, rows)
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, from, i, mir.BLt), row, done))
+	label(fb, row)
+	emit(fb, ins(mir.OBin, i, i, one, mir.BSub))
+	let xi = linediffAt(fb, x, i, mir.TString)
+	emit(fb, ins(mir.OMove, j, ny, -1, -1))
+	for l in []int{k, below, across} {
+		emit(fb, ins(mir.OMove, l, zero, -1, -1))
+	}
+	for l in []int{rowSteps, rowTurns} {
+		emit(fb, mir.Ins{..ins(mir.OSlice, l, -1, -1, -1), Xs: []int{}})
+	}
+	jump(fb, words)
+	label(fb, words)
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, from, j, mir.BLt), word, rowEnd))
+	label(fb, word)
+	emit(fb, ins(mir.OIndex, old, steps, k, -1))
+	emit(fb, ins(mir.OMove, mask, constInt(fb, u64, 1), -1, -1))
+	emit(fb, ins(mir.OMove, step, zeroW, -1, -1))
+	emit(fb, ins(mir.OMove, turn, zeroW, -1, -1))
+	jump(fb, bits)
+	label(fb, bits)
+	emit(fb, ins(mir.OBin, j, j, one, mir.BSub))
+	// len is the length at (i, j): of a common line, one more than at
+	// (i+1, j+1), which below still is here.
+	emit(fb, ins(mir.OBin, len, below, one, mir.BAdd))
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, linediffBin(fb, old, mask, mir.BAnd), zeroW, mir.BNe), deeper, compare))
+	label(fb, deeper)
+	emit(fb, ins(mir.OBin, below, below, one, mir.BAdd))
+	jump(fb, compare)
+	label(fb, compare)
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, below, across, mir.BGe), left, right))
+	label(fb, left)
+	emit(fb, ins(mir.OBin, turn, turn, mask, mir.BAdd))
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, xi, linediffAt(fb, y, j, mir.TString), mir.BEq), same, lines))
+	label(fb, lines)
+	emit(fb, ins(mir.OMove, len, below, -1, -1))
+	jump(fb, same)
+	label(fb, right)
+	// across is one more than below: a common line cannot pass it, and
+	// any other keeps it.
+	emit(fb, ins(mir.OMove, len, across, -1, -1))
+	jump(fb, same)
+	label(fb, same)
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, len, across, mir.BGt), longer, next))
+	label(fb, longer)
+	emit(fb, ins(mir.OBin, step, step, mask, mir.BAdd))
+	emit(fb, ins(mir.OMove, across, len, -1, -1))
+	jump(fb, next)
+	label(fb, next)
+	emit(fb, ins(mir.OBin, mask, mask, mask, mir.BAdd))
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, from, j, mir.BLt), more, wordEnd))
+	label(fb, more)
+	emit(fb, ins(mir.OBranch, -1, linediffBin(fb, mask, zeroW, mir.BNe), bits, wordEnd))
+	label(fb, wordEnd)
+	linediffAppend(fb, rowSteps, step)
+	linediffAppend(fb, rowTurns, turn)
+	emit(fb, ins(mir.OBin, k, k, one, mir.BAdd))
+	jump(fb, words)
+	label(fb, rowEnd)
+	emit(fb, ins(mir.OMove, steps, rowSteps, -1, -1))
+	linediffAppend(fb, turns, rowTurns)
+	jump(fb, rows)
+	label(fb, done)
+	turns
+}
+
+// linediffAppend appends v to the slice xs.
+func linediffAppend(fb mut Fb, xs int, v int) {
+	let grown = newLocal(fb, fb.locals[xs])
+	emit(fb, ins(mir.OAppend, grown, xs, v, -1))
+	emit(fb, ins(mir.OMove, xs, grown, -1, -1))
+}

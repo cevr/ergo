@@ -3,13 +3,13 @@ type Bang {}
 type Other {}
 type Shape = Bang | Other
 func mark() fails Bang { return Bang }
-func h() { Cap.M() }
-func k() { Cap.M() }
-func r() { Cap.M() }
-func s() { Cap.M() }
-func x() { Cap.M() }
-func y() { Cap.M() }
-func e() { Cap.M() }
+func h() { Cap.M() } // want S102
+func k() { Cap.M() } // want S102
+func r() { Cap.M() } // want S102
+func s() { Cap.M() } // want S102
+func x() { Cap.M() } // want S102
+func y() { Cap.M() } // want S102
+func e() { Cap.M() } // want S102
 func g(h int) int { return h }
 func ranges(xs []int) int {
 	let mut n = 0

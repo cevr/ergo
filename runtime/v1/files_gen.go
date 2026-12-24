@@ -686,6 +686,8 @@ var bodyTable = []bodyRow{
 	{"ProcessStart", bodyFact{body: Body{Hidden: []Hidden{"task"}, Params: []Param{{Type: "string"}, {Type: "[]string"}, {Type: "map[string]string"}, {Type: "string"}, {Type: "int"}, {Type: "time.Duration"}}, Results: []string{"*ChildProc", "error"}, Host: true, Wait: "caller", Package: Path + "/process"}}},
 	{"ProcessStartFailed.Error", bodyFact{body: Body{Results: []string{"string"}, Package: Path + "/process"}}},
 	{"ProfileFailed.Error", bodyFact{body: Body{Results: []string{"string"}, Package: Path + "/profile"}}},
+	{"ProfileHostRead", bodyFact{body: Body{Results: []string{"int", "uint64", "uint64", "string", "string"}, Host: true, Wait: "none", Package: Path + "/profile"}}},
+	{"ProfileHostSample", bodyFact{body: Body{Hidden: []Hidden{"task"}, Params: []Param{{Type: "string"}}, Results: []string{"int", "int", "uint64", "uint64", "uint64", "uint64", "string", "string", "string", "string", "string", "string"}, Host: true, Wait: "caller", Package: Path + "/profile"}}},
 	{"ProfileNoCounter.Error", bodyFact{body: Body{Results: []string{"string"}, Package: Path + "/profile"}}},
 	{"ProfileNotOnThisOs.Error", bodyFact{body: Body{Results: []string{"string"}, Package: Path + "/profile"}}},
 	{"ProfileOff.Error", bodyFact{body: Body{Results: []string{"string"}, Package: Path + "/profile"}}},

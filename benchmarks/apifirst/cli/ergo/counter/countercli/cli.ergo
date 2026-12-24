@@ -17,45 +17,74 @@ type Request = counterapi.Request
 // Err to standard error, and the exit status).
 type Output = api.Output
 
-// Commands are the commands of counter.Counter, one per operation, in its order.
-func Commands() []flag.Command[Request] {
-	[]flag.Command[Request]{commandAdd(), commandGet()}
+// Line is a command line read: its call, and the global flags --json (the
+// answer or the failure as JSON) and --yes (every question answered yes).
+type Line { Request Request, JSON bool, Yes bool }
+
+// Commands are the commands of counter.Counter under the policy p, one per
+// operation, in its order.
+func Commands(p Policy) []flag.Command[Line] { commandsAfter(p, api.Front{JSON: option.None, Yes: option.None, Rest: []string{}}) }
+
+func commandsAfter(p Policy, g api.Front) []flag.Command[Line] {
+	[]flag.Command[Line]{commandAdd(p, g), commandGet(p, g)}
 }
 
-func commandAdd() flag.Command[Request] {
-	let f0 = flag.RequiredString("key", "entry.Key (string)")
-	let f1 = flag.RequiredInt("n", "entry.N (int)")
+func globalJSON(p Policy) flag.BoolFlag { flag.Bool("json", false, "print the answer or the failure as JSON").WithShort(p.JSONShort) }
+
+func globalYes(p Policy) flag.BoolFlag { flag.Bool("yes", false, "answer every question yes").WithShort(p.YesShort) }
+
+func commandAdd(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
+	let d0 = match p.Flags.Add.Key.Default {
+	case option.Some[string] as d:
+		flag.String("key", d.Value, "entry.Key (string)")
+	case option.None:
+		flag.RequiredString("key", "entry.Key (string)")
+	}
+	let f0 = d0.WithShort(p.Flags.Add.Key.Short)
+	let d1 = match p.Flags.Add.N.Default {
+	case option.Some[int] as d:
+		flag.Int("n", d.Value, "entry.N (int)")
+	case option.None:
+		flag.RequiredInt("n", "entry.N (int)")
+	}
+	let f1 = d1.WithShort(p.Flags.Add.N.Short)
 	let usage = counterapi.Doc(counterapi.AddOp)
-	flag.Command[Request]{Name: "add", Usage: usage, Set: flag.Set{Name: "add", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		counterapi.AddRequest{Entry: counter.Entry{Key: f0.Get(v), N: f1.Get(v)}}
-	}, Commands: []flag.Command[Request]{}}
+	flag.Command[Line]{Name: "add", Usage: usage, Set: flag.Set{Name: "add", Usage: usage, Flags: []flag.Flag{f0, f1, asJSON, yes}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
+		Line{Request: counterapi.AddRequest{Entry: counter.Entry{Key: f0.Get(v), N: f1.Get(v)}}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-func commandGet() flag.Command[Request] {
+func commandGet(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("key", "key (string)")
 	let usage = counterapi.Doc(counterapi.GetOp)
-	flag.Command[Request]{Name: "get", Usage: usage, Set: flag.Set{Name: "get", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "get", Usage: usage, Set: flag.Set{Name: "get", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{a0}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
-		counterapi.GetRequest{Key: t1}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: counterapi.GetRequest{Key: t1}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-// Parse reads args as a command line of counter.Counter: a command and its
-// flags and arguments. It builds only the command args[0] names; the
-// list of every command is built only for help or an unknown command.
-func Parse(args []string) Request fails flag.Failure {
-	let first = if args.Len() > 0 { args[0] } else { "" }
+// Parse reads args as a command line of counter.Counter under the policy p: a
+// command and its flags and arguments, with the global flags in any
+// position. It builds only the command named; the list of every command is
+// built only for help or an unknown command.
+func Parse(args []string, p Policy) Line fails flag.Failure {
+	let g = try api.FrontOf(args, globalJSON(p), globalYes(p), false)
+	let first = if g.Rest.Len() > 0 { g.Rest[0] } else { "" }
 	match first {
 	case "add":
-		let c = commandAdd()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "counter add"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandAdd(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " add"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case "get":
-		let c = commandGet()
-		let v = try flag.Parse(flag.Set{..c.Set, Name: "counter get"}, slices.Slice(args, 1, args.Len()))
-		try c.Build(v)
+		let c = commandGet(p, g)
+		try c.Build(try flag.Parse(flag.Set{..c.Set, Name: p.Name + " get"}, slices.Slice(g.Rest, 1, g.Rest.Len())))
 	case _:
-		try flag.ParseCommand("counter", "counter.Counter on a command line", Commands(), args)
+		try flag.ParseCommand(p.Name, "counter.Counter on a command line; every command takes --json and --yes", commandsAfter(p, g), g.Rest)
 	}
 }
 
@@ -64,46 +93,85 @@ func Parse(args []string) Request fails flag.Failure {
 func Print(r Request) []string {
 	match r {
 	case counterapi.AddRequest as x:
-		let mut out = []string{"add"}
-		out = out.Append("-key=\(x.Entry.Key)")
-		out = out.Append("-n=\(x.Entry.N)")
-		out
+		printAdd(x)
 	case counterapi.GetRequest as x:
-		let mut out = []string{"get"}
-		out = out.Append("--")
-		out = out.Append("\(x.Key)")
-		out
+		printGet(x)
 	}
 }
 
-// RoundTrips reports whether Parse reads what Print writes of r as r.
-func RoundTrips(r Request) bool {
-	let back = Parse(Print(r)) catch {
+func printAdd(x counterapi.AddRequest) []string {
+	let mut out = []string{"add"}
+	out = out.Append("-key=\(x.Entry.Key)")
+	out = out.Append("-n=\(x.Entry.N)")
+	out
+}
+
+func printGet(x counterapi.GetRequest) []string {
+	let mut out = []string{"get"}
+	out = out.Append("--")
+	out = out.Append("\(x.Key)")
+	out
+}
+
+// RoundTrips reports whether Parse under p reads what Print writes of r as r.
+func RoundTrips(r Request, p Policy) bool {
+	let back = Parse(Print(r), p) catch {
 	case flag.Failure:
 		return false
 	}
-	back == r
+	back == Line{Request: r, JSON: false, Yes: false}
 }
 
-// ArgsRoundTrip: Parse reads what Print writes as the same Request.
-law ArgsRoundTrip(r Request) { RoundTrips(r) }
+// ArgsRoundTrip: under every sound declaration of the flags, Parse reads
+// what Print writes as the same Request.
+law ArgsRoundTrip(r Request, f Flags, j option.Option[flag.ShortName], y option.Option[flag.ShortName]) {
+	let d = Defaults()
+	let p = Policy{..d, Flags: f, JSONShort: j, YesShort: y}
+	!Sound(p) || RoundTrips(r, p)
+}
 
-// Policy is what a binary decides of its command line: Code, the exit
-// status of a typed failure (default 1); Text, the text of a value
-// without --json (default None: a basic value as its text, else its
-// JSON; --json never calls it); Confirm, the question a call asks before
-// it runs (default None: none; --yes answers it).
-type Policy { Code func(f counterapi.Failure) int, Text func(r counterapi.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }
+// Flags is what a binary declares of the flags of each command: a short
+// name, and for a flag that must be given the value it has when it is left
+// out.
+type Flags { Add AddFlags }
+
+// AddFlags declares the flags of Add.
+type AddFlags { Key api.Flag[string], N api.Flag[int] }
+
+func flagsAdd() AddFlags { AddFlags{Key: api.Required[string](), N: api.Required[int]()} }
+
+// Policy is what a binary decides of its command line. Name is the program
+// its help names. Code is the exit status of a typed failure (default 1)
+// and FailureText its text on standard error; Text is the text of a value.
+// UsageCode is the exit status of a usage error (default 2) and UsageText
+// its text; NeedsYesCode the status of a question nobody can answer
+// (default 2). A text that is None is the default: a basic value as its
+// text, any other as its JSON; a failure as its tag and its JSON;
+// flag.Describe. --json asks neither Text nor FailureText. Confirm is the
+// question a call asks before it runs (default None: none; --yes answers
+// it). JSONShort and YesShort are the short names of --json and --yes, and
+// Flags declares the commands' own flags.
+type Policy { Name string, Code func(f counterapi.Failure) int, Text func(r counterapi.Reply) option.Option[string], FailureText func(f counterapi.Failure) option.Option[string], UsageCode int, UsageText func(f flag.Failure) option.Option[string], NeedsYesCode int, Confirm func(r Request) option.Option[string], JSONShort option.Option[flag.ShortName], YesShort option.Option[flag.ShortName], Flags Flags }
 
 // Defaults is the Policy of a binary that decides nothing.
 func Defaults() Policy {
-	Policy{Code: func(f counterapi.Failure) int { 1 }, Text: func(r counterapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
+	Policy{Name: "counter", Code: func(f counterapi.Failure) int { 1 }, Text: func(r counterapi.Reply) option.Option[string] { option.None }, FailureText: func(f counterapi.Failure) option.Option[string] { option.None }, UsageCode: 2, UsageText: func(f flag.Failure) option.Option[string] { option.None }, NeedsYesCode: 2, Confirm: func(r Request) option.Option[string] { option.None }, JSONShort: option.None, YesShort: option.None, Flags: Flags{Add: flagsAdd()}}
 }
+
+// Fault is what makes the policy p unsound, one short name for two flags of
+// a command, as a sentence that names the letter and both flags; or None.
+func Fault(p Policy) option.Option[string] { api.Unsound[Line](Commands(p), []flag.Flag{globalJSON(p), globalYes(p)}) }
+
+// Sound reports whether p gives each short name to one flag of a command. A
+// binary states it as a law of its policy; Run refuses an unsound one
+// before it reads an argument.
+func Sound(p Policy) bool { Fault(p) == option.None }
 
 // Show is what Run prints of the outcome o under the policy p: the value
 // (p's Text when it has one and there is no --json; else its text when it
 // is a basic value, else its JSON; its JSON with --json), or a typed
-// failure (failed) with p's Code.
+// failure (p's FailureText when it has one and there is no --json) with
+// p's Code.
 func Show(o counterapi.Outcome, asJSON bool, p Policy) Output {
 	match o {
 	case counterapi.Done as done:
@@ -116,21 +184,28 @@ func Show(o counterapi.Outcome, asJSON bool, p Policy) Output {
 		}
 		match done.Reply {
 		case counterapi.AddReply as reply:
-			let v = reply.Value
-			api.Answer(asJSON, "\(v)", rpc.Encode(v))
+			showAdd(reply.Value, asJSON)
 		case counterapi.GetReply as reply:
-			let v = reply.Value
-			api.Answer(asJSON, "\(v)", rpc.Encode(v))
+			showGet(reply.Value, asJSON)
 		}
 	case counterapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
+		let text = if asJSON { option.None } else { p.FailureText(rejected.Failure) }
 		match rejected.Failure {
 		case counterapi.Negative as failure:
-			api.Failed(asJSON, rpc.Tagged("Negative", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Negative", rpc.Encode(failure.E)), text, status)
 		case counterapi.Unknown as failure:
-			api.Failed(asJSON, rpc.Tagged("Unknown", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Unknown", rpc.Encode(failure.E)), text, status)
 		}
 	}
+}
+
+func showAdd(v int, asJSON bool) Output {
+	api.Answer(asJSON, "\(v)", rpc.Encode(v))
+}
+
+func showGet(v int, asJSON bool) Output {
+	api.Answer(asJSON, "\(v)", rpc.Encode(v))
 }
 
 // Read is the outcome of r that the Output of Run with --json and its
@@ -138,91 +213,102 @@ func Show(o counterapi.Outcome, asJSON bool, p Policy) Output {
 // status 0, or an admitted failure's tagged JSON with status 1. Invalid
 // or missing replies fail Transport, outside the operation's own row.
 func Read(r Request, out Output) counterapi.Outcome fails rpc.Transport {
-	let text = strings.TrimSuffix(out.Out, "\n")
-	if out.Code == 0 {
-		match r {
-		case counterapi.AddRequest:
-			let v = try rpc.Decode[int]("value", text)
-			counterapi.Done{Reply: counterapi.AddReply{Value: v}}
-		case counterapi.GetRequest:
-			let v = try rpc.Decode[int]("value", text)
-			counterapi.Done{Reply: counterapi.GetReply{Value: v}}
-		}
-	} else if out.Code == 1 {
-		match r {
-		case counterapi.AddRequest:
-			match rpc.TagOf(text) {
-			case "Negative":
-				let e = try rpc.Decode[counter.Negative]("failure", text)
-				counterapi.Rejected{Failure: counterapi.Negative{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Add with an undeclared failure: " + text}
-			}
-		case counterapi.GetRequest:
-			match rpc.TagOf(text) {
-			case "Unknown":
-				let e = try rpc.Decode[counter.Unknown]("failure", text)
-				counterapi.Rejected{Failure: counterapi.Unknown{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Get with an undeclared failure: " + text}
-			}
-		}
-	} else {
+	if out.Code != 0 && out.Code != 1 {
 		return rpc.Transport{Reason: "the command line answered status \(out.Code): " + out.Err}
+	}
+	let text = strings.TrimSuffix(out.Out, "\n")
+	let done = out.Code == 0
+	match r {
+	case counterapi.AddRequest:
+		try readAdd(text, done)
+	case counterapi.GetRequest:
+		try readGet(text, done)
 	}
 }
 
-type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
-
-func frontOf(args []string) front {
-	let g = api.GlobalsOf(args)
-	let r = Parse(g.Rest) catch {
-	case err:
-		return ended{O: api.Refused(err)}
+func readAdd(text string, done bool) counterapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[int]("value", text)
+		return counterapi.Done{Reply: counterapi.AddReply{Value: v}}
 	}
-	asked{R: r, JSON: g.JSON, Yes: g.Yes}
+	match rpc.TagOf(text) {
+	case "Negative":
+		let e = try rpc.Decode[counter.Negative]("failure", text)
+		counterapi.Rejected{Failure: counterapi.Negative{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Add with an undeclared failure: " + text}
+	}
+}
+
+func readGet(text string, done bool) counterapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[int]("value", text)
+		return counterapi.Done{Reply: counterapi.GetReply{Value: v}}
+	}
+	match rpc.TagOf(text) {
+	case "Unknown":
+		let e = try rpc.Decode[counter.Unknown]("failure", text)
+		counterapi.Rejected{Failure: counterapi.Unknown{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Get with an undeclared failure: " + text}
+	}
+}
+
+type front = asked{Line Line} | ended{O Output}
+
+func frontOf(args []string, p Policy) front {
+	match Fault(p) {
+	case option.Some[string] as s:
+		return ended{O: api.RefusedUnsound(s.Value)}
+	case option.None:
+	}
+	let line = Parse(args, p) catch {
+	case err:
+		return ended{O: api.RefusedAs(err, p.UsageText, p.UsageCode)}
+	}
+	asked{Line: line}
 }
 
 func runOver[R](args []string, p Policy, answer func(r Request) counterapi.Outcome needs R) Output needs R {
-	match frontOf(args) {
+	match frontOf(args, p) {
 	case ended as e:
 		e.O
 	case asked as a:
-		if !a.Yes {
-			match p.Confirm(a.R) {
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
 			case option.Some[string] as q:
-				return api.NeedsYes(q.Value)
+				return api.NeedsYesAs(q.Value, p.NeedsYesCode)
 			case option.None:
 			}
 		}
-		Show(answer(a.R), a.JSON, p)
+		Show(answer(a.Line.Request), a.Line.JSON, p)
 	}
 }
 
-// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call
+// Run reads args as a command line (Parse), answers the call
 // through the hub's Call on the counter.Counter the caller binds, and is what to
 // print under the policy p: the value, a typed failure with p's Code, the
-// help (status 0) or a usage error (status 2). It asks nothing: a call p
-// asks a question of needs --yes (status 2 without it).
+// help (status 0) or a usage error (p's UsageCode). It asks nothing: a call p
+// asks a question of needs --yes (p's NeedsYesCode without it).
 func Run(args []string, p Policy) Output needs counter.Counter {
 	runOver(args, p, counterapi.Call)
 }
 
 // RunOnTerminal is Run that asks p's question on the terminal (std
 // prompt) when there is no --yes: a yes runs the call, a no or a cancel
-// ends with status 1, and standard input that is not a terminal ends with
-// status 2, as Run does.
+// ends with status 1, and standard input that is not a terminal ends as
+// Run does.
 func RunOnTerminal(args []string, p Policy) Output needs counter.Counter | term.Terminal | io.Stderr {
-	match frontOf(args) {
+	match frontOf(args, p) {
 	case ended as e:
 		e.O
 	case asked as a:
-		if !a.Yes {
-			match p.Confirm(a.R) {
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
 			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
-					return api.NeedsYes(q.Value)
+					return api.NeedsYesAs(q.Value, p.NeedsYesCode)
 				case prompt.Cancelled:
 					return api.Declined(q.Value)
 				case io.ReadFailed:
@@ -234,7 +320,7 @@ func RunOnTerminal(args []string, p Policy) Output needs counter.Counter | term.
 			case option.None:
 			}
 		}
-		Show(counterapi.Call(a.R), a.JSON, p)
+		Show(counterapi.Call(a.Line.Request), a.Line.JSON, p)
 	}
 }
 
@@ -286,4 +372,37 @@ law TextIsThePolicy(r Request, g counterapi.Given, t string) {
 	case counterapi.Rejected:
 		same && Show(o, false, p) == Show(o, false, d)
 	}
+}
+
+// FailureTextIsThePolicy: without --json a typed failure prints as the
+// policy's FailureText, a line on standard error; with --json every outcome
+// prints as the wire's JSON, whatever FailureText says.
+law FailureTextIsThePolicy(r Request, g counterapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, FailureText: func(f counterapi.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = counterapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case counterapi.Done:
+		same && Show(o, false, p) == Show(o, false, d)
+	case counterapi.Rejected:
+		same && Show(o, false, p) == Output{Out: "", Err: api.OutLine(t), Code: 1}
+	}
+}
+
+// UsageStatusAndTextAreThePolicy: a usage error ends with the policy's
+// UsageCode and prints its UsageText, or flag.Describe's text when it has
+// none, on standard error; the help keeps status 0.
+law UsageStatusAndTextAreThePolicy(r Request, g counterapi.Given, t string, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Policy{..Defaults(), UsageCode: status}
+	let p = Policy{..d, UsageText: func(f flag.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let answer = func(c Request) counterapi.Outcome { counterapi.OutcomeOf(r, g) }
+	let bad = []string{"--no such flag"}
+	let _ = Parse(bad, d) catch {
+	case err:
+		let help = runOver([]string{"--help"}, p, answer)
+		return runOver(bad, p, answer) == Output{Out: "", Err: api.OutLine(t), Code: status} && runOver(bad, d, answer) == Output{Out: "", Err: flag.Describe(err) + "\n", Code: status} && help.Code == 0 && help.Err == ""
+	}
+	false
 }

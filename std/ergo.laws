@@ -185,8 +185,10 @@ law hex.EncodeDoublesLength validated by eval with go1.27.4,runtime/v1/digest@f4
 law json.Text.PlainIsRaw for json.text at ("None") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:9Xp6vYHkpqRIT0egixjseBqO+bwC4cRuJpcnWUenih8=
 law json.Text.PlainIsRaw for json.text at ("Some") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:q08HQEE4Ays6gJt96PkK2XoMymD1uSl91XP/c518g8k=
 law json.Text.PlainIsRaw for json.text at ("a") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:71SIylvdUF47h/3QvmPcOR0ojz0YbpQt3A1j+ya+5+c=
+law json.Text.PlainIsRaw for json.text at ("active") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:mJx5f2UdD6YVExjL7C4pa/Ag8WJElwhu3wVWdmzwxMM=
 law json.Text.PlainIsRaw for json.text at ("b") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:2lJFyBK/xjJ5o6zWyGany3WwWR04FA9vav+4DWY41Ws=
 law json.Text.PlainIsRaw for json.text at ("c") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:9E4eKq/ojWG6eQ0byx0s6NuQUlFRrH+ZZ0qlXXmXiOs=
+law json.Text.PlainIsRaw for json.text at ("code") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:3Lsldg2+NaQEh5cAxHwgUdHde2tTgFZHYQ6ITZ1R0s0=
 law json.Text.PlainIsRaw for json.text at ("d") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:mxH5b7c16YuNVKEPGAwpMHOeGvrcRnomHbli9B/CTpc=
 law json.Text.PlainIsRaw for json.text at ("down") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:7CmaCHCDVbr0mqzRtR3/ewp9DTuSD0niFFER9q2m0Mc=
 law json.Text.PlainIsRaw for json.text at ("e") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:K8GopzDn2zwF4QbF+5yBJ64D7Cp1ZWnlvb8yjavXfjc=
@@ -204,6 +206,7 @@ law json.Text.PlainIsRaw for json.text at ("meta") proved by native with go1.27.
 law json.Text.PlainIsRaw for json.text at ("n") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:ipwUXTaxcC8KuOToc/n/iuyGaKvuLK3+qbNK5nX3EjE=
 law json.Text.PlainIsRaw for json.text at ("name") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:ojo4pDNgnQScBKE9xVIURtSLNi8+g8HFq4ENFV5FTaU=
 law json.Text.PlainIsRaw for json.text at ("nested") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:ebWvc2ZSkUdQrUV1GR6XzDkcAoju2DtNbSRtmYcVsXg=
+law json.Text.PlainIsRaw for json.text at ("outer") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:RpmQVTVNZ8+QwdgBEyfKeQxywYNSSXtKpc42mw9cKJY=
 law json.Text.PlainIsRaw for json.text at ("pairs") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:fcgEJYbABD0Ke3iP2Xq1QDxVK7PECr0t60PG13OlFz8=
 law json.Text.PlainIsRaw for json.text at ("port") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:MwMVRWmWDUHCf5wwDhbdCWKhTdiy3Ye8eDLy6NtUK5E=
 law json.Text.PlainIsRaw for json.text at ("sizes") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:ArCoTTx0EBlnC6b0L0jERF8tQdXdCA5XedabWZoHIT8=
@@ -217,8 +220,10 @@ law json.Text.RawJoins for json.text at ("", "[") proved by native with go1.27.4
 law json.Text.RawJoins for json.text at ("", "\"value\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:N74MNPqLtnB4LoHPwM8ldO1kDUSZqv2doZKiCvRGXpo=
 law json.Text.RawJoins for json.text at ("", "null") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:RAiW8lwDE+roMKMSnPy83Sol+X+D+fpWOJqb1f0K0zs=
 law json.Text.RawJoins for json.text at ("", "{") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:0YnD/ceJO7lyg3fSV2t+sPJJbQ33bdBOAGNUZFi4//Y=
+law json.Text.RawJoins for json.text at (",", "\"active\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:madbG5ZrVVBRvOzc2KIgdZCrfMQbkM6O9621JeaLRkg=
 law json.Text.RawJoins for json.text at (",", "\"b\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:tNnBuONIgnFQp0CXbmoWrlCLJOU3y7hWvLKyVgWGNqs=
 law json.Text.RawJoins for json.text at (",", "\"c\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:Y0Pz48vkje6cOqbEvSppPmC+JIqGttoa9ggbiAn7JrY=
+law json.Text.RawJoins for json.text at (",", "\"code\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:kdT/Sk1f7An/htoNcUNPndecGbRkCXku0bMOCo1DqwA=
 law json.Text.RawJoins for json.text at (",", "\"d\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:5vRw6+3rHAhkUpiW6hQBuvW48zRp//r18/bi7u3MSLc=
 law json.Text.RawJoins for json.text at (",", "\"e\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:IisLOYZ+0ULsXcRu3DZMxUZd28h8UyH8mbNCt7BPppE=
 law json.Text.RawJoins for json.text at (",", "\"f\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:pj/lEBdE9Dz30QC4+o7DbZ233OUBEYdTIG1b+bnnXLQ=
@@ -232,10 +237,14 @@ law json.Text.RawJoins for json.text at (",", "\"l\"") proved by native with go1
 law json.Text.RawJoins for json.text at (",", "\"port\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:EsNpuF6NFum2XX7SUqaYvjQMA4ojopcFp2YEyOH8OCE=
 law json.Text.RawJoins for json.text at (",", "\"states\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:MdpFA2VfXBulFTbQDMD3nRun48nf1nH6I2NM+bsjK5A=
 law json.Text.RawJoins for json.text at (",", "\"tags\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:1wjaQ9Lg1PKmMTpYzt5tlpQXICke8zmS/BQXvrBXImg=
+law json.Text.RawJoins for json.text at (",\"active\"", ":") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:o+Ej+2+H5y75WqAf98/rt9RNQpNR6Oxusu6yk39KbNA=
+law json.Text.RawJoins for json.text at (",\"active\":", "") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:ISF1BQunHs8oQMxo9XpK/Vs1tqECLvYgXe9qaYjlEx4=
 law json.Text.RawJoins for json.text at (",\"b\"", ":") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:OJaAeL1B26J2s4Ov4fqrgRcB3ccYf1MmhaxeAK1NIYE=
 law json.Text.RawJoins for json.text at (",\"b\":", "") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:mmUCyZ55mAz/S2Noua3xGKFl8coYBWnNSPZj9qMAQG8=
 law json.Text.RawJoins for json.text at (",\"c\"", ":") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:AYEqiZM0Jfs4UhYcVV3UcAIBVD6jdguhEBwkMK6qgLg=
 law json.Text.RawJoins for json.text at (",\"c\":", "") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:iDp14u5cr0x+YIReNTAS41SIRBev0FZTLsWIehfgC94=
+law json.Text.RawJoins for json.text at (",\"code\"", ":") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:0X0v8SBvbZel7lMJZ4fCvbNrP+/DvnqdzcAoezlOx8k=
+law json.Text.RawJoins for json.text at (",\"code\":", "") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:e2DcUX8mYO1YaY+KGAXgbM+aI7nptf2W8CkyrV7A8EU=
 law json.Text.RawJoins for json.text at (",\"d\"", ":") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:BnRQEfjigsgKD/40ORbJtyiGRrox98iAVj1CTXzkdFE=
 law json.Text.RawJoins for json.text at (",\"d\":", "") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:x+npg5FmpxtmhPGlWlZkgfbXAE4F6gOsSns6F4YORvE=
 law json.Text.RawJoins for json.text at (",\"e\"", ":") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:sF6T6OTCWERgqMxgTF5ATqXvW2ESGG0v9KJKykavDbA=
@@ -279,6 +288,7 @@ law json.Text.RawJoins for json.text at ("{", "\"a\"") proved by native with go1
 law json.Text.RawJoins for json.text at ("{", "\"host\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:T7iLGcQmeXLbXG5VxOOoDlUdw6VZzm7K26DKbbFMwFw=
 law json.Text.RawJoins for json.text at ("{", "\"id\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:5mBFaGh88b88UoR8GhwfXHSptQSD5LKgouL149AW4bQ=
 law json.Text.RawJoins for json.text at ("{", "\"name\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:/8AGay1AizcDHOgE+QMi3uqOV1kjVw+VQpoCPbkwP+I=
+law json.Text.RawJoins for json.text at ("{", "\"outer\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:OLeRkdBhWKIoFrQ2U9MgwOwkyKEZVXAbMoJcOUrqOxI=
 law json.Text.RawJoins for json.text at ("{", "\"port\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:+S1JQlhs+LT+qwWzparQCdxynjLBqSdWvrmR7g6n7Kg=
 law json.Text.RawJoins for json.text at ("{", "\"value\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:HrlPj8t1GPFLByYbmDKDFd1cWR29qB+vybvp48fmiHE=
 law json.Text.RawJoins for json.text at ("{\"_tag\":", "\"None\"") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:ECJJnqpJHX/iHCJJLiqLLIWA1Mk9CqSbXj31bLJNzOA=
@@ -301,6 +311,7 @@ law json.Text.RawJoins for json.text at ("{\"host\":", "") proved by native with
 law json.Text.RawJoins for json.text at ("{\"id\"", ":") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:EVcwGt3Zu2tFOB0BTtfWliNgWOKwRfINhyObEVkhfBs=
 law json.Text.RawJoins for json.text at ("{\"name\"", ":") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:7+MRq45p+9PEfnNNQBFc1YAdvx3sQeTsS5h3Eae+knI=
 law json.Text.RawJoins for json.text at ("{\"name\":", "") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:b9ioZ6ar5MdSQSx363vmmQScAqvN9r7xZbFsQQAZZVM=
+law json.Text.RawJoins for json.text at ("{\"outer\"", ":") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:Ex5rt4e99IVFTqxZkGJUs4KucEHkd/P3oB2TfQYu2rE=
 law json.Text.RawJoins for json.text at ("{\"port\"", ":") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:ru98xmkLSHP5iwkX5GYWWlolI0Hin0U5nfhzsSDyMV4=
 law json.Text.RawJoins for json.text at ("{\"port\":", "") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:DziOzLf9xeZ7m5Bpn3URnRtpMq5zBH+4/GZKkmfEa+Q=
 law json.Text.RawJoins for json.text at ("{\"value\"", ":") proved by native with go1.27.4,runtime/v1@0076e1bafca0 h1:JURoG4W03ZHJAICrRVYi5sN8I9mazhKk4SgxDxfogG4=

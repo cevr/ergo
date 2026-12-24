@@ -377,6 +377,9 @@ func emitIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEmitt
 		storeFrom(*c, e, ins.D, off, t, w)
 		off = off + w
 	}
+	if mir.LentLocal(c.P.Funcs[c.fn], ins.D) {
+		return
+	}
 	if c.rcMode {
 		try rcEmitDupAt(c, e, ins.D, at.Elem, 0)
 	}

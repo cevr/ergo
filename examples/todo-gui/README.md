@@ -1,8 +1,10 @@
 # todo-gui
 
 A to-do list written once against std `ui` and shown by any ui host:
-`ui.TestHost` here, a MyGo window in `hosts/mygo/cmd/todo-gui`. Half of
-The desktop showcase's showcase (X-gui).
+`ui.TestHost` here. Half of the desktop showcase's showcase (X-gui). Its
+window leg and the control on MyGo's own widgets left main with the MyGo
+host at the tag `go-hosts-final`; the window leg is gone until a native host
+serves it.
 
 - `todo/` is the model: a machine (`Todo`) over a `List` of items, which
   keeps the count of open items itself, and the filter. A blank add, and a
@@ -29,14 +31,9 @@ ergo build examples/todo-gui/cmd/todo-gui -o /tmp/todo-gui
 ```
 
 It prints `N: I items, L left, FILTER: [x] a; [ ] b` after each step and,
-with `-screen`, the screen as text. The window binary prints the same lines
-for the same script (`-headless`): `TestExamplesAgreeOnTheDesktop` in
-hosts/mygo holds them equal, byte for byte. The MyGo-direct control,
-`hosts/mygo/controls/todo-gui`, is the same list written on MyGo's own
-widgets; it prints the same lines too.
+with `-screen`, the screen as text.
 
 The desktop showcase's webview mode (a web page in the window, talking to the model) is
 not here yet: it needs typed IPC between the page's TypeScript and the
 program's operation types, which H3w builds (q67) as a second binary of
-this example. Until then the window is drawn by Ergo through MyGo's
-primitive layer only.
+this example.

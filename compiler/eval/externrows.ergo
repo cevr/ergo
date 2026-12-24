@@ -4,7 +4,9 @@ import compiler/check/types
 import compiler/nativeabi/externs
 import compiler/syntax
 import dense
+import fs
 import option
+import os
 import slices
 import strings
 
@@ -114,6 +116,169 @@ func externrowsCompileCall(prog mut Program, p syntax.Parsed, ext dense.Opt[synt
 	}
 	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), f, dc)
 	true
+}
+
+// externrowsGoImport is whether the call at call names its function through
+// an import go of p's own file (import go math; math.Log(x)).
+func externrowsGoImport(p syntax.Parsed, call dense.ID[syntax.Node]) bool {
+	let mut fun = unparenNode(p.Tree, syntax.CallExprOf(p.Tree, call).Fun)
+	if syntax.KindOf(p.Tree, fun) == syntax.KIndexExpr {
+		fun = unparenNode(p.Tree, syntax.IndexExprOf(p.Tree, fun).X)
+	}
+	if syntax.KindOf(p.Tree, fun) != syntax.KSelectorExpr {
+		return false
+	}
+	let x = unparenNode(p.Tree, syntax.SelectorExprOf(p.Tree, fun).X)
+	if syntax.KindOf(p.Tree, x) != syntax.KIdent {
+		return false
+	}
+	let name = textOfNameNode(p, x)
+	for d in syntax.TopDecls(p) {
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let is = syntax.ImportSpecOf(p.Tree, spec)
+		if is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go && importSpecBoundName(p, is) == name {
+			return true
+		}
+	}
+	false
+}
+
+// externrowsRefuse ends the run refused by name at the call at of the Go
+// function target, which has no native and no row the evaluator can run.
+func externrowsRefuse(prog mut Program, file uint32, target string, at dense.ID[syntax.Node]) {
+	let why = "extern go \(target): the evaluator has no native for it and no native.externs row it can run"
+	let cIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, why))
+	EmitOp(prog, OpSkip, uint8(0), cIdx, uint32(0), uint32(0), file, at)
+	EmitOp(prog, OpUnit, uint8(0), uint32(0), uint32(0), uint32(0), file, at)
+}
+
+// externrowsGoStd is std's folder as the import go law reads it.
+type externrowsGoStd {
+	// externrowsGoFiles is std's folder, read only.
+	externrowsGoFiles() fs.Files,
+
+	// ImportGoCallRunsItsRowsBody: for every row of std's native.externs
+	// whose extern the evaluator has no native for, both read when the law
+	// runs, a call of that extern through an import go, from the function of
+	// the same name in the row's package (as std math's Log calls Go's
+	// math.Log), runs the row's function on the call's arguments. Before the
+	// fix the call was a call of the caller itself, and every law that
+	// reached one left the evaluator with DEPTH_EXCEEDED. A folder that is
+	// no std states nothing.
+	// Mutant: eval-import-go-call-with-a-row-calls-itself.
+	law ImportGoCallRunsItsRowsBody() {
+		let files = externrowsGoFiles()
+		let text = files.ReadFile(externs.File) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return true
+		}
+		let rows = load.ExternRowsOf(text) catch {
+		case externs.Malformed as e:
+			assert e.Why == ""
+			return true
+		}
+		let (ran, wrong) = externrowsGoCalls(rows)
+		assert wrong == []string{}
+		assert rows.Len() == 0 || ran > 0
+		true
+	},
+}
+
+// externrowsGoStdOnDisk is std's folder read only (fs.NewTestStd).
+type externrowsGoStdOnDisk { std fs.Files } implements externrowsGoStd
+
+func externrowsGoFiles(s externrowsGoStdOnDisk) fs.Files { s.std }
+
+// externrowsGoOnStdOnDisk runs externrowsGoStd's law on the real std.
+let externrowsGoOnStdOnDisk = context needs os.TestAmbient {
+	externrowsGoStd: externrowsGoStdOnDisk{std: fs.NewTestStd()},
+}
+
+// externrowsGoCalls is how many externs of rows have no native, and a line
+// for each of them whose import go call does not run its row's function on
+// the call's arguments.
+func externrowsGoCalls(rows Map[string, load.ExternBody]) (int, []string) {
+	let mut ran = 0
+	let mut wrong = []string{}
+	let mut targets = []string{}
+	for target, _ in rows {
+		targets = targets.Append(target)
+	}
+	for target in slices.Sort(targets) {
+		let b = rows.Get(target).GetOr(load.ExternBody{Package: "", Function: ""})
+		let last = strings.LastIndex(target, "/") + 1
+		let dot = last + strings.Index(target[last:target.Len()], ".")
+		let path = target[0:dot]
+		let name = target[dot+1 : target.Len()]
+		// A row of a method (T.M) is an extern type's: no import go call names it.
+		if strings.Contains(name, ".") || ResolveStdNativeID(path, name) != NatNone {
+			continue
+		}
+		let two = ran%2 == 0
+		ran += 1
+		let vs = externrowsGoVerdicts(b.Package, externrowsGoSource(path, name, b.Function, two), Map[string, ExternBody]{target: ExternBody{Package: b.Package, Function: b.Function}})
+		if vs != []string{"ok Runs"} {
+			wrong = wrong.Append(target + ": " + strings.Join(vs, "|"))
+		}
+	}
+	(ran, wrong)
+}
+
+// externrowsGoSource is a package whose function name calls the function
+// name of the Go package path, beside body, its row's function, of two
+// parameters or one.
+func externrowsGoSource(path string, name string, body string, two bool) string {
+	let last = path[strings.LastIndex(path, "/")+1 : path.Len()]
+	let (params, args, ret, call, want) = if two {
+		("a int, b int", "a, b", "a*3 - b", "4, 7", "5")
+	} else {
+		("a int", "a", "a*3 - 1", "4", "11")
+	}
+	"import go " + path + "\n\nfunc " + name + "(" + params + ") int { " + last + "." + name + "(" + args + ") }\n\nfunc " + body + "(" + params + ") int { " + ret + " }\n\ntest Runs {\n\tassert " + name + "(" + call + ") == " + want + "\n}\n"
+}
+
+// externrowsGoVerdicts is the verdict line of each test of src, the one
+// package of the path pkg, or its status and reason where it has none,
+// compiled with rows.
+func externrowsGoVerdicts(pkg string, src string, rows Map[string, ExternBody]) []string {
+	let mut tab = load.TablesOf("", "")
+	tab.PkgPath = pkg
+	tab.PkgName = pkg
+	let unit = load.Unit{
+		Tab:   tab,
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  pkg,
+		Dir:   pkg,
+	}
+	let (prog0, _) = CompileProgramRows(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1), rows)
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	slices.Transform(vs, func(v LawVerdict) string { if v.VerdictLine != "" { v.VerdictLine } else { StatusName(v.Status) + ": " + v.Reason } })
+}
+
+// ImportGoCallRunsItsRowOrIsRefusedByName: a call of an import go
+// function that has no native, from a function of its name, runs its row's
+// function, and with no row is refused by its Go name; it never runs the
+// caller. It holds with no std on disk, where externrowsGoStd's law states
+// nothing.
+// Mutants: eval-import-go-call-with-a-row-calls-itself,
+// eval-import-go-call-with-no-row-calls-itself.
+law ImportGoCallRunsItsRowOrIsRefusedByName(two bool, hasRow bool) {
+	let rows = if hasRow {
+		Map[string, ExternBody]{"math.Log": ExternBody{Package: "math", Function: "logBody"}}
+	} else {
+		Map[string, ExternBody]{}
+	}
+	let vs = externrowsGoVerdicts("math", externrowsGoSource("math", "Log", "logBody", two), rows)
+	assert vs.Len() == 1
+	if hasRow { vs[0] == "ok Runs" } else { strings.Contains(vs[0], "extern go math.Log: ") }
 }
 
 // externrowsVerdicts is the verdict lines of the tests of mainSrc (package

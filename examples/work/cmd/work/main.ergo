@@ -75,5 +75,5 @@ func main() fails os.Exit needs os.Ambient | io.Console {
 		Clock:    try ambient.ClockOf(process.Getenv("WORK_NOW")),
 	}
 	let tool = work.NewTool(place.Base, place.Home, place.Data, p, place.Cwd).WithVersion(stamp)
-	try api.ExitAs("work", with context { work.Api: tool } { workcli.Run(api.JSONFirst(process.Args()), workcli.Defaults()) })
+	try api.ExitAs("work", with context { work.Api: tool } { workcli.Run(process.Args(), workcli.Defaults()) })
 }

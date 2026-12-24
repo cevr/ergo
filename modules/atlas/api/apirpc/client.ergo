@@ -2047,6 +2047,40 @@ func ContextMeter(client Client, input api.ContextMeterInput) api.ContextMeterOu
 	}
 }
 
+// DockNewsAfterChecked calls api.Api's DockNewsAfter on the server; the wire's failures are
+// typed failures.
+func DockNewsAfterChecked(client Client, input api.DockNewsAfterInput) api.DockNewsAfterOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.DockNewsAfterRequest{Input: input}
+	try exactDockNewsAfterRequest(p)
+	let text = try rpc.Call(client.conn, "DockNewsAfter", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[memory.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[memory.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "DockNewsAfter failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[api.DockNewsAfterOutput]("value", text)
+	try exactApiDockNewsAfterOutput(v)
+	v
+}
+
+// DockNewsAfter calls api.Api's DockNewsAfter on the server, as DockNewsAfterChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func DockNewsAfter(client Client, input api.DockNewsAfterInput) api.DockNewsAfterOutput fails memory.InvalidInput | memory.StoreFailed {
+	try DockNewsAfterChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[api.DockNewsAfterOutput](u)
+	case rpc.Transport as t:
+		return rpc.Lost[api.DockNewsAfterOutput](t)
+	}
+}
+
 // PoolViewChecked calls api.Api's PoolView on the server; the wire's failures are
 // typed failures.
 func PoolViewChecked(client Client, input api.PoolViewInput) api.PoolViewOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Unrepresentable | rpc.Transport {

@@ -34,7 +34,7 @@
    after the operation. A defect in f poisons the cell: the bit is set
    before f runs and cleared only on normal return; a C exit cleanup
    closure registered through ergo_on_exit releases the Ref (and frees
-   pair in Modify) so a sibling or supervisor never deadlocks, leaving
+   any heap pair in Modify) so a sibling or supervisor never deadlocks, leaving
    r->poisoned = 1. Every later operation of a poisoned cell raises the
    exact text of Go's refPoisoned (runtime/v1/sync.go). */
 
@@ -299,13 +299,26 @@ void ergo_ref_update(void *ref, void *clo) {
     ergo_exit_leave();
 }
 
+/* Inline result-pair buffer in ergo_ref_modify's C frame: keeps pairs up
+   to 1024 bytes off the heap (covering every concrete sync.Modify pair in
+   std/ and compiler/, measured max 576 B) while keeping the frame growth
+   under 2% of ERGO_STACK_MARGIN (64 KiB) and under one 4 KiB guard page.
+   Larger pairs fall back to ergo_alloc and are freed in ref_guard_run. */
+enum { ERGO_REF_MODIFY_INLINE_MAX = 1024u };
+
 void ergo_ref_modify(void *out, void *ref, void *clo, uint64_t r_size, uint64_t t_off, uint64_t pair_size) {
     uint32_t masked = ref_mask_begin();
     ErgoRef *r = ref_enter(ref, 1u, masked);
-    uint8_t *pair = (uint8_t *)ergo_alloc((size_t)pair_size);
+    _Alignas(16) uint8_t inline_pair[ERGO_REF_MODIFY_INLINE_MAX];
+    uint8_t *heap_pair = NULL;
+    uint8_t *pair = inline_pair;
+    if (pair_size > (uint64_t)sizeof(inline_pair)) {
+        heap_pair = (uint8_t *)ergo_alloc((size_t)pair_size);
+        pair = heap_pair;
+    }
     RefGuard g;
     RefGuardCell cell;
-    ref_guard_begin(&cell, &g, r, pair, masked);
+    ref_guard_begin(&cell, &g, r, heap_pair, masked);
     r->poisoned = 1u;
     ergo_call_closure1(clo, ref_val(r), pair);
     ref_copy(ref_val(r), pair + t_off, r->desc->size);

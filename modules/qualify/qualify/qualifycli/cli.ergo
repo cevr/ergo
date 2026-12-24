@@ -17,27 +17,43 @@ type Request = qualifyapi.Request
 // Err to standard error, and the exit status).
 type Output = api.Output
 
-// Commands are the commands of qualify.Qualifier, one per operation, in its order.
-func Commands() []flag.Command[Request] {
-	[]flag.Command[Request]{commandQualify()}
+// Line is a command line read: its call, and the global flags --json (the
+// answer or the failure as JSON) and --yes (every question answered yes).
+type Line { Request Request, JSON bool, Yes bool }
+
+// Commands are the commands of qualify.Qualifier under the policy p, one per
+// operation, in its order.
+func Commands(p Policy) []flag.Command[Line] { commandsAfter(p, api.Front{JSON: option.None, Yes: option.None, Rest: []string{}}) }
+
+func commandsAfter(p Policy, g api.Front) []flag.Command[Line] {
+	[]flag.Command[Line]{commandQualify(p, g)}
 }
 
-func commandQualify() flag.Command[Request] {
+func globalJSON(p Policy) flag.BoolFlag { flag.Bool("json", false, "print the answer or the failure as JSON").WithShort(p.JSONShort) }
+
+func globalYes(p Policy) flag.BoolFlag { flag.Bool("yes", false, "answer every question yes").WithShort(p.YesShort) }
+
+func commandQualify(p Policy, g api.Front) flag.Command[Line] {
+	let asJSON = globalJSON(p)
+	let yes = globalYes(p)
 	let a0 = flag.Arg("contract", "contract (string)")
 	let a2 = flag.Arg("address", "address (string)")
 	let usage = qualifyapi.Doc(qualifyapi.QualifyOp)
-	flag.Command[Request]{Name: "qualify", Usage: usage, Set: flag.Set{Name: "qualify", Usage: usage, Flags: []flag.Flag{}, Args: []flag.ArgSpec{a0, a2}}, Build: func(v flag.Values) Request fails flag.Failure {
+	flag.Command[Line]{Name: "qualify", Usage: usage, Set: flag.Set{Name: "qualify", Usage: usage, Flags: []flag.Flag{asJSON, yes}, Args: []flag.ArgSpec{a0, a2}}, Build: func(v flag.Values) Line fails flag.Failure {
+		let _ = try flag.Once(v)
 		let t1 = a0.Text(v)
 		let t3 = a2.Text(v)
-		qualifyapi.QualifyRequest{Contract: t1, Address: t3}
-	}, Commands: []flag.Command[Request]{}}
+		Line{Request: qualifyapi.QualifyRequest{Contract: t1, Address: t3}, JSON: try api.Global(asJSON, g.JSON, v), Yes: try api.Global(yes, g.Yes, v)}
+	}, Commands: []flag.Command[Line]{}}
 }
 
-// Parse reads args as a command line of qualify.Qualifier, whose one operation
-// is the program itself: its flags and arguments, with no command name.
-func Parse(args []string) Request fails flag.Failure {
-	let c = commandQualify()
-	let v = try flag.Parse(c.Set, args)
+// Parse reads args as a command line of qualify.Qualifier under the policy p,
+// whose one operation is the program itself: its flags and arguments, with
+// no command name.
+func Parse(args []string, p Policy) Line fails flag.Failure {
+	let g = api.Front{JSON: option.None, Yes: option.None, Rest: args}
+	let c = commandQualify(p, g)
+	let v = try flag.Parse(flag.Set{..c.Set, Name: p.Name}, g.Rest)
 	try c.Build(v)
 }
 
@@ -46,42 +62,72 @@ func Parse(args []string) Request fails flag.Failure {
 func Print(r Request) []string {
 	match r {
 	case qualifyapi.QualifyRequest as x:
-		let mut out = []string{}
-		out = out.Append("--")
-		out = out.Append("\(x.Contract)")
-		out = out.Append("\(x.Address)")
-		out
+		printQualify(x)
 	}
 }
 
-// RoundTrips reports whether Parse reads what Print writes of r as r.
-func RoundTrips(r Request) bool {
-	let back = Parse(Print(r)) catch {
+func printQualify(x qualifyapi.QualifyRequest) []string {
+	let mut out = []string{}
+	out = out.Append("--")
+	out = out.Append("\(x.Contract)")
+	out = out.Append("\(x.Address)")
+	out
+}
+
+// RoundTrips reports whether Parse under p reads what Print writes of r as r.
+func RoundTrips(r Request, p Policy) bool {
+	let back = Parse(Print(r), p) catch {
 	case flag.Failure:
 		return false
 	}
-	back == r
+	back == Line{Request: r, JSON: false, Yes: false}
 }
 
-// ArgsRoundTrip: Parse reads what Print writes as the same Request.
-law ArgsRoundTrip(r Request) { RoundTrips(r) }
+// ArgsRoundTrip: under every sound declaration of the flags, Parse reads
+// what Print writes as the same Request.
+law ArgsRoundTrip(r Request, f Flags, j option.Option[flag.ShortName], y option.Option[flag.ShortName]) {
+	let d = Defaults()
+	let p = Policy{..d, Flags: f, JSONShort: j, YesShort: y}
+	!Sound(p) || RoundTrips(r, p)
+}
 
-// Policy is what a binary decides of its command line: Code, the exit
-// status of a typed failure (default 1); Text, the text of a value
-// without --json (default None: a basic value as its text, else its
-// JSON; --json never calls it); Confirm, the question a call asks before
-// it runs (default None: none; --yes answers it).
-type Policy { Code func(f qualifyapi.Failure) int, Text func(r qualifyapi.Reply) option.Option[string], Confirm func(r Request) option.Option[string] }
+// Flags is what a binary declares of the flags of each command: a short
+// name, and for a flag that must be given the value it has when it is left
+// out.
+type Flags {}
+
+// Policy is what a binary decides of its command line. Name is the program
+// its help names. Code is the exit status of a typed failure (default 1)
+// and FailureText its text on standard error; Text is the text of a value.
+// UsageCode is the exit status of a usage error (default 2) and UsageText
+// its text; NeedsYesCode the status of a question nobody can answer
+// (default 2). A text that is None is the default: a basic value as its
+// text, any other as its JSON; a failure as its tag and its JSON;
+// flag.Describe. --json asks neither Text nor FailureText. Confirm is the
+// question a call asks before it runs (default None: none; --yes answers
+// it). JSONShort and YesShort are the short names of --json and --yes, and
+// Flags declares the commands' own flags.
+type Policy { Name string, Code func(f qualifyapi.Failure) int, Text func(r qualifyapi.Reply) option.Option[string], FailureText func(f qualifyapi.Failure) option.Option[string], UsageCode int, UsageText func(f flag.Failure) option.Option[string], NeedsYesCode int, Confirm func(r Request) option.Option[string], JSONShort option.Option[flag.ShortName], YesShort option.Option[flag.ShortName], Flags Flags }
 
 // Defaults is the Policy of a binary that decides nothing.
 func Defaults() Policy {
-	Policy{Code: func(f qualifyapi.Failure) int { 1 }, Text: func(r qualifyapi.Reply) option.Option[string] { option.None }, Confirm: func(r Request) option.Option[string] { option.None }}
+	Policy{Name: "qualify", Code: func(f qualifyapi.Failure) int { 1 }, Text: func(r qualifyapi.Reply) option.Option[string] { option.None }, FailureText: func(f qualifyapi.Failure) option.Option[string] { option.None }, UsageCode: 2, UsageText: func(f flag.Failure) option.Option[string] { option.None }, NeedsYesCode: 2, Confirm: func(r Request) option.Option[string] { option.None }, JSONShort: option.None, YesShort: option.None, Flags: Flags}
 }
+
+// Fault is what makes the policy p unsound, one short name for two flags of
+// a command, as a sentence that names the letter and both flags; or None.
+func Fault(p Policy) option.Option[string] { api.Unsound[Line](Commands(p), []flag.Flag{globalJSON(p), globalYes(p)}) }
+
+// Sound reports whether p gives each short name to one flag of a command. A
+// binary states it as a law of its policy; Run refuses an unsound one
+// before it reads an argument.
+func Sound(p Policy) bool { Fault(p) == option.None }
 
 // Show is what Run prints of the outcome o under the policy p: the value
 // (p's Text when it has one and there is no --json; else its text when it
 // is a basic value, else its JSON; its JSON with --json), or a typed
-// failure (failed) with p's Code.
+// failure (p's FailureText when it has one and there is no --json) with
+// p's Code.
 func Show(o qualifyapi.Outcome, asJSON bool, p Policy) Output {
 	match o {
 	case qualifyapi.Done as done:
@@ -94,19 +140,23 @@ func Show(o qualifyapi.Outcome, asJSON bool, p Policy) Output {
 		}
 		match done.Reply {
 		case qualifyapi.QualifyReply as reply:
-			let v = reply.Value
-			let encoded = rpc.Encode(v)
-			api.Answer(asJSON, encoded, encoded)
+			showQualify(reply.Value, asJSON)
 		}
 	case qualifyapi.Rejected as rejected:
 		let status = p.Code(rejected.Failure)
+		let text = if asJSON { option.None } else { p.FailureText(rejected.Failure) }
 		match rejected.Failure {
 		case qualifyapi.Unknown as failure:
-			api.Failed(asJSON, rpc.Tagged("Unknown", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Unknown", rpc.Encode(failure.E)), text, status)
 		case qualifyapi.Unqualified as failure:
-			api.Failed(asJSON, rpc.Tagged("Unqualified", rpc.Encode(failure.E)), status)
+			api.FailedAs(asJSON, rpc.Tagged("Unqualified", rpc.Encode(failure.E)), text, status)
 		}
 	}
+}
+
+func showQualify(v qualify.Report, asJSON bool) Output {
+	let encoded = rpc.Encode(v)
+	api.Answer(asJSON, encoded, encoded)
 }
 
 // Read is the outcome of r that the Output of Run with --json and its
@@ -114,83 +164,89 @@ func Show(o qualifyapi.Outcome, asJSON bool, p Policy) Output {
 // status 0, or an admitted failure's tagged JSON with status 1. Invalid
 // or missing replies fail Transport, outside the operation's own row.
 func Read(r Request, out Output) qualifyapi.Outcome fails rpc.Transport {
-	let text = strings.TrimSuffix(out.Out, "\n")
-	if out.Code == 0 {
-		match r {
-		case qualifyapi.QualifyRequest:
-			let v = try rpc.Decode[qualify.Report]("value", text)
-			qualifyapi.Done{Reply: qualifyapi.QualifyReply{Value: v}}
-		}
-	} else if out.Code == 1 {
-		match r {
-		case qualifyapi.QualifyRequest:
-			match rpc.TagOf(text) {
-			case "Unknown":
-				let e = try rpc.Decode[qualify.Unknown]("failure", text)
-				qualifyapi.Rejected{Failure: qualifyapi.Unknown{E: e}}
-			case "Unqualified":
-				let e = try rpc.Decode[qualify.Unqualified]("failure", text)
-				qualifyapi.Rejected{Failure: qualifyapi.Unqualified{E: e}}
-			case _:
-				return rpc.Transport{Reason: "the command line answered Qualify with an undeclared failure: " + text}
-			}
-		}
-	} else {
+	if out.Code != 0 && out.Code != 1 {
 		return rpc.Transport{Reason: "the command line answered status \(out.Code): " + out.Err}
+	}
+	let text = strings.TrimSuffix(out.Out, "\n")
+	let done = out.Code == 0
+	match r {
+	case qualifyapi.QualifyRequest:
+		try readQualify(text, done)
 	}
 }
 
-type front = asked{R Request, JSON bool, Yes bool} | ended{O Output}
-
-func frontOf(args []string) front {
-	let g = api.GlobalsOf(args)
-	let r = Parse(g.Rest) catch {
-	case err:
-		return ended{O: api.Refused(err)}
+func readQualify(text string, done bool) qualifyapi.Outcome fails rpc.Transport {
+	if done {
+		let v = try rpc.Decode[qualify.Report]("value", text)
+		return qualifyapi.Done{Reply: qualifyapi.QualifyReply{Value: v}}
 	}
-	asked{R: r, JSON: g.JSON, Yes: g.Yes}
+	match rpc.TagOf(text) {
+	case "Unknown":
+		let e = try rpc.Decode[qualify.Unknown]("failure", text)
+		qualifyapi.Rejected{Failure: qualifyapi.Unknown{E: e}}
+	case "Unqualified":
+		let e = try rpc.Decode[qualify.Unqualified]("failure", text)
+		qualifyapi.Rejected{Failure: qualifyapi.Unqualified{E: e}}
+	case _:
+		return rpc.Transport{Reason: "the command line answered Qualify with an undeclared failure: " + text}
+	}
+}
+
+type front = asked{Line Line} | ended{O Output}
+
+func frontOf(args []string, p Policy) front {
+	match Fault(p) {
+	case option.Some[string] as s:
+		return ended{O: api.RefusedUnsound(s.Value)}
+	case option.None:
+	}
+	let line = Parse(args, p) catch {
+	case err:
+		return ended{O: api.RefusedAs(err, p.UsageText, p.UsageCode)}
+	}
+	asked{Line: line}
 }
 
 func runOver[R](args []string, p Policy, answer func(r Request) qualifyapi.Outcome needs R) Output needs R {
-	match frontOf(args) {
+	match frontOf(args, p) {
 	case ended as e:
 		e.O
 	case asked as a:
-		if !a.Yes {
-			match p.Confirm(a.R) {
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
 			case option.Some[string] as q:
-				return api.NeedsYes(q.Value)
+				return api.NeedsYesAs(q.Value, p.NeedsYesCode)
 			case option.None:
 			}
 		}
-		Show(answer(a.R), a.JSON, p)
+		Show(answer(a.Line.Request), a.Line.JSON, p)
 	}
 }
 
-// Run reads args as [--json] [--yes] COMMAND ARGS..., answers the call
+// Run reads args as a command line (Parse), answers the call
 // through the hub's Call on the qualify.Qualifier the caller binds, and is what to
 // print under the policy p: the value, a typed failure with p's Code, the
-// help (status 0) or a usage error (status 2). It asks nothing: a call p
-// asks a question of needs --yes (status 2 without it).
+// help (status 0) or a usage error (p's UsageCode). It asks nothing: a call p
+// asks a question of needs --yes (p's NeedsYesCode without it).
 func Run(args []string, p Policy) Output needs qualify.Qualifier {
 	runOver(args, p, qualifyapi.Call)
 }
 
 // RunOnTerminal is Run that asks p's question on the terminal (std
 // prompt) when there is no --yes: a yes runs the call, a no or a cancel
-// ends with status 1, and standard input that is not a terminal ends with
-// status 2, as Run does.
+// ends with status 1, and standard input that is not a terminal ends as
+// Run does.
 func RunOnTerminal(args []string, p Policy) Output needs qualify.Qualifier | term.Terminal | io.Stderr {
-	match frontOf(args) {
+	match frontOf(args, p) {
 	case ended as e:
 		e.O
 	case asked as a:
-		if !a.Yes {
-			match p.Confirm(a.R) {
+		if !a.Line.Yes {
+			match p.Confirm(a.Line.Request) {
 			case option.Some[string] as q:
 				let yes = prompt.Confirm(q.Value, false) catch {
 				case prompt.NotInteractive:
-					return api.NeedsYes(q.Value)
+					return api.NeedsYesAs(q.Value, p.NeedsYesCode)
 				case prompt.Cancelled:
 					return api.Declined(q.Value)
 				case io.ReadFailed:
@@ -202,7 +258,7 @@ func RunOnTerminal(args []string, p Policy) Output needs qualify.Qualifier | ter
 			case option.None:
 			}
 		}
-		Show(qualifyapi.Call(a.R), a.JSON, p)
+		Show(qualifyapi.Call(a.Line.Request), a.Line.JSON, p)
 	}
 }
 
@@ -254,4 +310,37 @@ law TextIsThePolicy(r Request, g qualifyapi.Given, t string) {
 	case qualifyapi.Rejected:
 		same && Show(o, false, p) == Show(o, false, d)
 	}
+}
+
+// FailureTextIsThePolicy: without --json a typed failure prints as the
+// policy's FailureText, a line on standard error; with --json every outcome
+// prints as the wire's JSON, whatever FailureText says.
+law FailureTextIsThePolicy(r Request, g qualifyapi.Given, t string) {
+	let d = Defaults()
+	let p = Policy{..d, FailureText: func(f qualifyapi.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let o = qualifyapi.OutcomeOf(r, g)
+	let same = Show(o, true, p) == Show(o, true, d)
+	match o {
+	case qualifyapi.Done:
+		same && Show(o, false, p) == Show(o, false, d)
+	case qualifyapi.Rejected:
+		same && Show(o, false, p) == Output{Out: "", Err: api.OutLine(t), Code: 1}
+	}
+}
+
+// UsageStatusAndTextAreThePolicy: a usage error ends with the policy's
+// UsageCode and prints its UsageText, or flag.Describe's text when it has
+// none, on standard error; the help keeps status 0.
+law UsageStatusAndTextAreThePolicy(r Request, g qualifyapi.Given, t string, k int) {
+	let status = 1 + ((k%125)+125)%125
+	let d = Policy{..Defaults(), UsageCode: status}
+	let p = Policy{..d, UsageText: func(f flag.Failure) option.Option[string] { option.Some[string]{Value: t} }}
+	let answer = func(c Request) qualifyapi.Outcome { qualifyapi.OutcomeOf(r, g) }
+	let bad = []string{"--no such flag"}
+	let _ = Parse(bad, d) catch {
+	case err:
+		let help = runOver([]string{"--help"}, p, answer)
+		return runOver(bad, p, answer) == Output{Out: "", Err: api.OutLine(t), Code: status} && runOver(bad, d, answer) == Output{Out: "", Err: flag.Describe(err) + "\n", Code: status} && help.Code == 0 && help.Err == ""
+	}
+	false
 }

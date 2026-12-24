@@ -57,6 +57,24 @@ func SameNames(k []syntax.Parsed) []Diag {
 		}
 	}
 	let mut out = []Diag{}
+	let mut contexts = Map[string, bool]{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in syntax.TopDecls(p) {
+			if syntax.KindOf(p.Tree, d) == syntax.KContextDecl {
+				let cd = syntax.ContextDeclOf(p.Tree, d)
+				let name = syntax.NodeText(p, cd.Name)
+				if isSome(contexts.Get(name)) {
+					let at = syntax.NodePos(p, cd.Name)
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, cd.Name) - at, Code: CodeType, Message: "context \(name) is declared twice"})
+				} else {
+					contexts[name] = true
+				}
+			}
+		}
+	}
 	for name in order {
 		let gs = match groups.Get(name) {
 		case option.Some{Value: v}:
@@ -79,6 +97,29 @@ func SameNames(k []syntax.Parsed) []Diag {
 
 func sameNamesOf(src string) []Diag {
 	SameNames([]syntax.Parsed{syntax.Parse(src)})
+}
+
+// SameNamesContextDeclaredTwiceIsRefused: a package let of a name that holds a
+// context shares the package namespace with another context of that name,
+// so the later one is S108 at its name with stage 0's text
+// (internal/stage0/check/decl.go). Seed n picks the name and whether the
+// two declarations share one file.
+law SameNamesContextDeclaredTwiceIsRefused(n int) {
+	let m = (n%1000 + 1000) % 1000
+	let name = []string{"W", "Store", "App"}[m%3]
+	let source = "let \(name) = context {}\nlet \(name) = context {}\n"
+	let shared = m%2 == 0
+	let got = if shared {
+		SameNames([]syntax.Parsed{syntax.Parse(source)})
+	} else {
+		SameNames([]syntax.Parsed{syntax.Parse("let \(name) = context {}\n"), syntax.Parse("let \(name) = context {}\n")})
+	}
+	let p = syntax.Parse(if shared { source } else { "let \(name) = context {}\n" })
+	let ds = syntax.TopDecls(p)
+	let d = if shared { ds[1] } else { ds[0] }
+	let nm = syntax.ContextDeclOf(p.Tree, d).Name
+	let at = syntax.NodePos(p, nm)
+	got.Len() == 1 && got[0].File == (if shared { 0 } else { 1 }) && got[0].Offset == at && got[0].Length == syntax.NodeEnd(p, nm)-at && got[0].Code == CodeType && got[0].Message == "context \(name) is declared twice"
 }
 
 // DuplicatePlainFunctionNameIsRefused: later functions of a plain name

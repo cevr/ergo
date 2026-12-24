@@ -56,14 +56,17 @@ let sKey = 3
 let sRoot = 4
 let sEnd = 5
 
-// tok is a token: a string's or a key's text with its escapes read (raw
-// when it had none), a number's spelling, a literal's word.
-type tok { kind int, text string, raw bool }
+// tok is a token: when span is true, its bytes live at s.buf[start:end]
+// until readChunk shifts s.buf (streamMaterializeSpans copies any live
+// queued span before the shift); otherwise its text lives in text.
+type tok { kind int, text string, start int, end int, raw bool, span bool }
 
 // frame is a list or object decode[T] began, as runtime/v1's Cursor keeps
 // it: for a list, how many elements were read or begun; for an object,
-// the key More last took. has says the frame has a current element.
-type frame { list bool, n int, key string, has bool }
+// the key More last took (held as a span into s.buf while keySpan is true
+// and materialized before any refill). has says the frame has a current
+// element.
+type frame { list bool, n int, key string, keyStart int, keyEnd int, keySpan bool, has bool }
 
 // scan is a Stream's state, the part every token reads or writes. The
 // window buf holds the bytes from offset rare.base of the text on, read from
@@ -90,6 +93,11 @@ type scan {
 	frames   []frame,
 	nf       int,
 	rare     rare,
+	// keyCache is a bounded per-Stream direct-mapped cache (64 slots, keys
+	// of at most 64 bytes) for recurring object keys and union tags. Each
+	// occupied slot holds a standalone short string (never pinning s.buf),
+	// and dropping the Stream releases the scan ref and every cached slot.
+	keyCache []string,
 	bad      bool,
 	wrong    bool,
 	seq      bool,
@@ -174,10 +182,11 @@ func newStream(src io.Source, maxBytes int, maxDepth int, seq bool) Stream {
 			failure:  io.ReadFailed{Reason: ""},
 			peak:     0,
 		},
-		bad:     false,
-		wrong:   false,
-		seq:     seq,
-		starved: false,
+		keyCache: []string{},
+		bad:      false,
+		wrong:    false,
+		seq:      seq,
+		starved:  false,
 	})}
 }
 
@@ -285,6 +294,117 @@ func refill(r Stream) {
 	})
 }
 
+func streamSpanTok(kind int, start int, end int) tok {
+	tok{kind: kind, text: "", start: start, end: end, raw: true, span: true}
+}
+
+func streamTextTok(kind int, text string, raw bool) tok {
+	tok{kind: kind, text: text, start: 0, end: 0, raw: raw, span: false}
+}
+
+func streamSpanEq(b string, start int, end int, want string) bool {
+	if end-start != want.Len() {
+		return false
+	}
+	for k in 0..want.Len() {
+		if b[start+k] != want[k] {
+			return false
+		}
+	}
+	true
+}
+
+func streamTokEq(b string, t tok, want string) bool {
+	if t.span {
+		return streamSpanEq(b, t.start, t.end, want)
+	}
+	t.text == want
+}
+
+func streamTokText(b string, t tok) string {
+	if t.span {
+		return b[t.start:t.end]
+	}
+	t.text
+}
+
+// streamOwnSpan copies b[start:end] into a fresh standalone string without
+// slicing b, so a kept value never retains the Stream's window.
+func streamOwnSpan(b string, start int, end int) string {
+	if end <= start {
+		return ""
+	}
+	let mut out = strings.NewBuilder()
+	out.Grow(end - start)
+	for k in start..end {
+		out.WriteByte(b[k])
+	}
+	out.String()
+}
+
+func streamWriteSpan(out mut strings.Builder, b string, start int, end int) {
+	for k in start..end {
+		out.WriteByte(b[k])
+	}
+}
+
+// streamInternSpan resolves a span of s.buf for an object key or union tag
+// through s.keyCache: 64 direct-mapped slots, keys of at most 64 bytes,
+// per Stream. Each occupied slot holds an owned copy of at most 64 bytes
+// (never retaining s.buf), verified byte-for-byte before returning on hit.
+// Dropping the Stream drops scan.keyCache and releases all cached strings.
+func streamInternSpan(s mut scan, start int, end int) string {
+	let n = end - start
+	if n <= 0 {
+		return ""
+	}
+	if n > 64 {
+		return s.buf[start:end]
+	}
+	let b = s.buf
+	let mut h uint64 = 14695981039346656037
+	for k in start..end {
+		h = (h ^ uint64(b[k])) * 1099511628211
+	}
+	let slot = int(h & uint64(63))
+	if s.keyCache.Len() == 64 {
+		let cached = s.keyCache[slot]
+		if cached.Len() == n && streamSpanEq(b, start, end, cached) {
+			return cached
+		}
+	} else {
+		let mut c = MakeSlice[string](64)
+		for _ in 0..64 {
+			c = c.Append("")
+		}
+		s.keyCache = c
+	}
+	let k = b[start:end]
+	s.keyCache[slot] = k
+	k
+}
+
+// streamMaterializeSpans converts every queued token span and open frame
+// key span out of s.buf before readChunk shifts or replaces s.buf.
+func streamMaterializeSpans(s mut scan) {
+	for k in s.qi..s.nq {
+		let mut t = s.q[k]
+		if t.span {
+			t.text = s.buf[t.start:t.end]
+			t.span = false
+			s.q[k] = t
+		}
+	}
+	for k in 0..s.nf {
+		let mut f = s.frames[k]
+		if f.keySpan {
+			f.key = streamInternSpan(s, f.keyStart, f.keyEnd)
+			f.keySpan = false
+			s.frames[k] = f
+		}
+	}
+}
+
 // readChunk reads the next chunk into the window, keeping the bytes from
 // i on (from mark on, while a token is read). A chunk past MaxBytes is a
 // break; a failed read ends the text, and the tokenizer tells it.
@@ -304,6 +424,7 @@ func readChunk(s mut scan) {
 	match got {
 	case option.Some[string] as c:
 		k.total = k.total + c.Value.Len()
+		streamMaterializeSpans(s)
 		let keep = if s.mark >= 0 { s.mark } else { s.i }
 		s.buf = s.buf[keep:] + c.Value
 		k.base = k.base + keep
@@ -396,7 +517,7 @@ func ws(s mut scan) {
 	}
 }
 
-let badTok = tok{kind: kBad, text: "", raw: false}
+let badTok = streamTextTok(kBad, "", false)
 
 // produce is the next token of the text, checked by Open's rules: kBad
 // from the first break on, kDone at the end of a text that holds one value.
@@ -435,7 +556,7 @@ func token(s mut scan) tok {
 		return badTok
 	}
 	if s.state == sEnd {
-		return tok{kind: kDone, text: "", raw: false}
+		return streamTextTok(kDone, "", false)
 	}
 	ws(s)
 	if s.seq && s.nc == 0 && (s.state == sRoot || s.state == sValue) {
@@ -455,7 +576,7 @@ func token(s mut scan) tok {
 			return badTok
 		}
 		s.state = sEnd
-		return tok{kind: kDone, text: "", raw: false}
+		return streamTextTok(kDone, "", false)
 	}
 	if s.state == sFirst || s.state == sAfter {
 		let list = s.ctx[s.nc-1]
@@ -465,7 +586,7 @@ func token(s mut scan) tok {
 				s.i = s.i + 1
 				s.nc = s.nc - 1
 				s.state = if s.nc == 0 { sRoot } else { sAfter }
-				return tok{kind: kClose, text: "", raw: false}
+				return streamTextTok(kClose, "", false)
 			}
 			if s.state == sAfter {
 				if c != ',' {
@@ -497,7 +618,7 @@ func token(s mut scan) tok {
 		}
 		s.i = s.i + 1
 		s.state = sValue
-		return tok{kind: kKey, text: k.text, raw: k.raw}
+		return tok{kind: kKey, text: k.text, start: k.start, end: k.end, raw: k.raw, span: k.span}
 	}
 	ws(s)
 	value(s)
@@ -524,7 +645,7 @@ func value(s mut scan) tok {
 		}
 		s.nc = s.nc + 1
 		s.state = sFirst
-		return tok{kind: if c == '[' { kList } else { kObject }, text: "", raw: false}
+		return streamTextTok(if c == '[' { kList } else { kObject }, "", false)
 	}
 	let mut t = badTok
 	if c == '"' {
@@ -550,12 +671,12 @@ func value(s mut scan) tok {
 }
 
 func lit(s mut scan, word string, kind int) tok {
-	if !need(s, word.Len()) || s.buf[s.i:s.i+word.Len()] != word {
+	if !need(s, word.Len()) || !streamSpanEq(s.buf, s.i, s.i+word.Len(), word) {
 		fail(s, pos(s), "an invalid literal")
 		return badTok
 	}
 	s.i = s.i + word.Len()
-	tok{kind: kind, text: word, raw: true}
+	streamTextTok(kind, word, true)
 }
 
 // digitRun passes the digits at i and counts them.
@@ -639,9 +760,9 @@ func num(s mut scan) tok {
 			return badTok
 		}
 	}
-	let text = s.buf[s.mark:s.i]
+	let start = s.mark
 	s.mark = -1
-	tok{kind: kNumber, text: text, raw: true}
+	streamSpanTok(kNumber, start, s.i)
 }
 
 func unhex(c byte) int {
@@ -698,21 +819,22 @@ func str(s mut scan) tok {
 		}
 	}
 	if s.buf[s.i] == '"' {
-		// No escape: the text is a slice of the window.
-		let text = s.buf[s.mark:s.i]
+		// No escape: the text is a span of the window.
+		let start = s.mark
+		let end = s.i
 		s.mark = -1
 		s.i = s.i + 1
-		return tok{kind: kString, text: text, raw: true}
+		return streamSpanTok(kString, start, end)
 	}
 	// An escape or a control byte: the rest is built.
 	let mut b = strings.NewBuilder()
-	b.WriteString(s.buf[s.mark:s.i])
+	streamWriteSpan(&b, s.buf, s.mark, s.i)
 	s.mark = -1
 	let mut raw = true
 	for {
 		let start = s.i
 		s.i = plainRun(s.buf, s.i)
-		b.WriteString(s.buf[start:s.i])
+		streamWriteSpan(&b, s.buf, start, s.i)
 		if s.i >= s.buf.Len() {
 			if !fill(s) {
 				fail(s, pos(s), "the text ends inside a string")
@@ -723,7 +845,7 @@ func str(s mut scan) tok {
 		let c = s.buf[s.i]
 		if c == '"' {
 			s.i = s.i + 1
-			return tok{kind: kString, text: b.String(), raw: raw}
+			return streamTextTok(kString, b.String(), raw)
 		}
 		if c < 0x20 {
 			fail(s, pos(s), "a control byte inside a string")
@@ -831,7 +953,7 @@ func opening(s mut scan) place {
 		s.nq = 0
 		s.qi = 0
 	}
-	let top = if s.nf > 0 { s.frames[s.nf-1] } else { frame{list: false, n: 0, key: "", has: false} }
+	let top = if s.nf > 0 { s.frames[s.nf-1] } else { frame{list: false, n: 0, key: "", keyStart: 0, keyEnd: 0, keySpan: false, has: false} }
 	place{qi: s.qi, nf: s.nf, top: top, wrong: s.wrong}
 }
 
@@ -877,7 +999,11 @@ func path(s mut scan) string {
 		if b.Len() > 0 {
 			b.WriteByte('.')
 		}
-		b.WriteString(f.key)
+		if f.keySpan {
+			streamWriteSpan(&b, s.buf, f.keyStart, f.keyEnd)
+		} else {
+			b.WriteString(f.key)
+		}
 	}
 	b.String()
 }
@@ -898,12 +1024,12 @@ func readBool(s mut scan) bool { read(s, kBool).text == "true" }
 
 func readNumber(s mut scan) string {
 	let t = read(s, kNumber)
-	if s.wrong { "" } else { own(t.text) }
+	if s.wrong { "" } else if t.span { streamOwnSpan(s.buf, t.start, t.end) } else { own(t.text) }
 }
 
 func readString(s mut scan) string {
 	let t = read(s, kString)
-	if s.wrong { "" } else if t.raw { own(t.text) } else { t.text }
+	if s.wrong { "" } else if t.span { streamOwnSpan(s.buf, t.start, t.end) } else if t.raw { own(t.text) } else { t.text }
 }
 
 // own is a copy of a slice of the window, so a value the caller keeps
@@ -920,27 +1046,27 @@ func readInt(s mut scan) int64 {
 	if s.wrong {
 		return 0
 	}
-	let (small, ok) = smallInt(t.text)
+	let (small, ok) = if t.span { streamSmallIntSpan(s.buf, t.start, t.end) } else { smallInt(t.text) }
 	if ok {
 		return small
 	}
-	strconv.ParseInt(t.text, 10, 64) catch {
+	strconv.ParseInt(streamTokText(s.buf, t), 10, 64) catch {
 	case strconv.Malformed | strconv.OutOfRange:
 		s.wrong = true
 		0
 	}
 }
 
-// smallInt is strconv.ParseInt(text, 10, 64) for an integer of at most
-// 18 digits, an optional minus first, which int64 always holds; false for
-// any other text, which ParseInt then reads.
-func smallInt(text string) (int64, bool) {
-	let start = if text.Len() > 0 && text[0] == '-' { 1 } else { 0 }
-	if text.Len() == start || text.Len()-start > 18 {
+// streamSmallIntSpan is strconv.ParseInt(text[lo:hi], 10, 64) for an
+// integer of at most 18 digits, an optional minus first, which int64
+// always holds; false for any other text, which ParseInt then reads.
+func streamSmallIntSpan(text string, lo int, hi int) (int64, bool) {
+	let start = if hi > lo && text[lo] == '-' { 1 } else { 0 }
+	if hi-lo == start || hi-lo-start > 18 {
 		return (0, false)
 	}
 	let mut n int64 = 0
-	for i in start..text.Len() {
+	for i in lo+start..hi {
 		let c = text[i]
 		if c < '0' || c > '9' {
 			return (0, false)
@@ -950,25 +1076,27 @@ func smallInt(text string) (int64, bool) {
 	(if start == 1 { -n } else { n }, true)
 }
 
+func smallInt(text string) (int64, bool) { streamSmallIntSpan(text, 0, text.Len()) }
+
 func readUint(s mut scan) uint64 {
 	let t = read(s, kNumber)
 	if s.wrong {
 		return 0
 	}
-	let (n, ok) = parseUint(t.text)
+	let (n, ok) = if t.span { streamParseUintSpan(s.buf, t.start, t.end) } else { parseUint(t.text) }
 	s.wrong = !ok
 	n
 }
 
-// parseUint is strconv.ParseUint(text, 10, 64): digits only, no sign,
-// within uint64.
-func parseUint(text string) (uint64, bool) {
-	if text.Len() == 0 {
+// streamParseUintSpan is strconv.ParseUint(text[lo:hi], 10, 64): digits
+// only, no sign, within uint64.
+func streamParseUintSpan(text string, lo int, hi int) (uint64, bool) {
+	if hi <= lo {
 		return (0, false)
 	}
 	let max uint64 = 18446744073709551615
 	let mut n uint64 = 0
-	for i in 0..text.Len() {
+	for i in lo..hi {
 		let c = text[i]
 		if c < '0' || c > '9' {
 			return (0, false)
@@ -982,25 +1110,27 @@ func parseUint(text string) (uint64, bool) {
 	(n, true)
 }
 
+func parseUint(text string) (uint64, bool) { streamParseUintSpan(text, 0, text.Len()) }
+
 // readFloat reads a number, or the strings "NaN", "Infinity" and
 // "-Infinity" the encoder writes, spelled with no escape.
 func readFloat(s mut scan) float64 {
 	enter(s)
 	let t = peek(s)
-	if t.kind == kString && t.raw && (t.text == "NaN" || t.text == "Infinity" || t.text == "-Infinity") {
+	if t.kind == kString && t.raw && (streamTokEq(s.buf, t, "NaN") || streamTokEq(s.buf, t, "Infinity") || streamTokEq(s.buf, t, "-Infinity")) {
 		advance(s)
 		s.wrong = false
-		if t.text == "NaN" {
+		if streamTokEq(s.buf, t, "NaN") {
 			return math.NaN()
 		}
-		return if t.text == "Infinity" { math.Inf(1) } else { math.Inf(-1) }
+		return if streamTokEq(s.buf, t, "Infinity") { math.Inf(1) } else { math.Inf(-1) }
 	}
 	s.wrong = t.kind != kNumber
 	if s.wrong {
 		return 0.0
 	}
 	advance(s)
-	strconv.ParseFloat(t.text) catch {
+	strconv.ParseFloat(streamTokText(s.buf, t)) catch {
 	case strconv.Malformed | strconv.OutOfRange:
 		s.wrong = true
 		0.0
@@ -1014,7 +1144,7 @@ func begin(s mut scan, list bool) bool {
 		return false
 	}
 	advance(s)
-	let f = frame{list: list, n: 0, key: "", has: false}
+	let f = frame{list: list, n: 0, key: "", keyStart: 0, keyEnd: 0, keySpan: false, has: false}
 	if s.nf < s.frames.Len() {
 		s.frames[s.nf] = f
 	} else {
@@ -1054,6 +1184,9 @@ func more(s mut scan) bool {
 		advance(s)
 		let mut f = s.frames[n-1]
 		f.key = t.text
+		f.keyStart = t.start
+		f.keyEnd = t.end
+		f.keySpan = t.span
 		f.has = true
 		s.frames[n-1] = f
 	}
@@ -1062,7 +1195,14 @@ func more(s mut scan) bool {
 
 func key(s mut scan) string {
 	let n = s.nf
-	if n > 0 { s.frames[n-1].key } else { "" }
+	if n <= 0 {
+		return ""
+	}
+	let f = s.frames[n-1]
+	if f.keySpan {
+		return streamInternSpan(s, f.keyStart, f.keyEnd)
+	}
+	f.key
 }
 
 // after is the place past the value that starts k tokens on.
@@ -1130,9 +1270,9 @@ func tag(s mut scan) string {
 			return ""
 		}
 		let v = peekAt(s, k+1)
-		if t.text == "_tag" && v.kind == kString {
+		if streamTokEq(s.buf, t, "_tag") && v.kind == kString {
 			s.wrong = false
-			return v.text
+			return if v.span { streamInternSpan(s, v.start, v.end) } else { v.text }
 		}
 		k = after(s, k+1)
 	}
@@ -1154,7 +1294,7 @@ func tagFirst(s mut scan) {
 	for j < b.Len() && space(b[j]) {
 		j = j + 1
 	}
-	if j+6 > b.Len() || b[j:j+6] != "\"_tag\"" {
+	if j+6 > b.Len() || !streamSpanEq(b, j, j+6, "\"_tag\"") {
 		return
 	}
 	j = j + 6
@@ -1175,8 +1315,8 @@ func tagFirst(s mut scan) {
 	if end >= b.Len() || b[end] != '"' {
 		return
 	}
-	push(s, tok{kind: kKey, text: "_tag", raw: true})
-	push(s, tok{kind: kString, text: b[j+1 : end], raw: true})
+	push(s, streamTextTok(kKey, "_tag", true))
+	push(s, streamSpanTok(kString, j+1, end))
 	s.i = end + 1
 	s.state = sAfter
 }

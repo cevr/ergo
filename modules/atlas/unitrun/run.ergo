@@ -358,7 +358,7 @@ func ProcessHands(nets LiveNets) Hands {
 	}, Check: ExecCheck}
 }
 
-// CheckSpillPath is where a failed check's output is kept in the workspace.
+// CheckSpillPath is where a check's output is kept in the workspace.
 func CheckSpillPath(ws string, unit string, name string, round int) string {
 	let n = laneName(name)
 	"\(ws)/.atlas/spill/\(unit)/check-\(n.Slice(2, n.Len()))-\(round).txt"
@@ -412,7 +412,7 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 	case DoTurn as t:
 		let dir = workspaceOf(steps)
 		let script = if t.Script == "" { "" } else { Beside(briefPath, t.Script) }
-		let asked = if t.Role == "verifier" { "\(t.Prompt)\n\nThe implementor's change, in its workspace \(dir), against its origin:\n\(try changeOf(ws, dir, madeHead(steps)))" } else { t.Prompt }
+		let asked = if t.Role == "verifier" { "\(VerifyPrompt(b, steps, runCuts(steps)))\n\nThe implementor's change, in its workspace \(dir), against its origin:\n\(try changeOf(ws, dir, madeHead(steps)))" } else { t.Prompt }
 		let prompt = if deliver.Len() == 0 { asked } else { "\(asked)\n\nAnswers to the questions you asked:\n\(linesOf(deliver))" }
 		let done = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Family: t.Family, Model: t.Model, Script: script, Round: t.Round, Prompt: prompt, Workspace: dir, Session: "\(run)-\(t.Role)", Left: t.Left, Rules: RulesOf(b, t.Role)})
 		let head = ws.Head(dir) catch {
@@ -425,7 +425,7 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 		let dir = workspaceOf(steps)
 		let check = b.Checks[c.Index]
 		let out = hands.Check(check, dir)
-		let spill = if out.Exit == 0 { "" } else { try runSpill(dir, b.Unit, check.Name, c.Round, out.Output) }
+		let spill = try runSpill(dir, b.Unit, check.Name, c.Round, if out.Exit == 0 { runPassedText(out.Output) } else { out.Output })
 		memory.UnitCheckExited{Name: check.Name, Round: c.Round, Exit: out.Exit, SpillPath: spill}
 	case DoHandBack as h:
 		match h.Outcome {
@@ -441,7 +441,68 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 	}
 }
 
-// runSpill keeps a failed check's output in the workspace at dir and gives its path.
+// runPassedMax is the most bytes of a passed check's output that are kept: 64 KiB. A failed check's output is kept whole.
+let runPassedMax = 65536
+
+let runCutMark = "[atlas: the last "
+
+// runPassedText is a passed check's output as it is kept: whole up to runPassedMax bytes; else its last bytes, from a line start (from a character's first byte when no line starts there), after a line that says how many of how many bytes were left out.
+func runPassedText(output string) string {
+	let n = output.Len()
+	if n <= runPassedMax {
+		return output
+	}
+	let mut from = n - runPassedMax
+	let line = strings.Index(output.Slice(from-1, n), "\n")
+	if line >= 0 && from+line < n {
+		from = from + line
+	} else {
+		let head = output.Slice(from, from+3).Bytes()
+		let mut i = 0
+		for i < head.Len() && head[i] >= byte(0x80) && head[i] <= byte(0xBF) {
+			i = i + 1
+		}
+		from = from + i
+	}
+	"\(runCutMark)\(n - from) of \(n) bytes; the first \(from) are left out]\n\(output.Slice(from, n))"
+}
+
+// runCuts is the first line of each passed check's kept output that was cut, by its file; a file that cannot be read has none.
+func runCuts(steps []memory.UnitStep) Map[string, string] needs fs.Files {
+	let mut out = Map[string, string]{}
+	for _, r in stepsRan(steps) {
+		if r.Check.SpillPath == "" || r.Check.Exit != 0 {
+			continue
+		}
+		let text = fs.Files.ReadFile(r.Check.SpillPath) catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			""
+		}
+		if strings.HasPrefix(text, runCutMark) {
+			out[r.Check.SpillPath] = strings.Split(text, "\n")[0]
+		}
+	}
+	out
+}
+
+// APassedChecksOutputKeepsItsEnd: a passed check's output within the bound is kept as it is; a longer one keeps an end of it, within the bound, that starts at a line when one starts there and never inside a character, after a line that gives the kept, whole and left-out byte counts.
+law APassedChecksOutputKeepsItsEnd(over int where -3 <= over && over <= 40, shape int where 0 <= shape && shape <= 2) {
+	let size = runPassedMax + over
+	let unit = if shape == 0 { "x" } else if shape == 1 { "€" } else { "a line\n" }
+	let body = strings.Repeat(unit, size/unit.Len())
+	let output = strings.Repeat("y", size-body.Len()) + body
+	let kept = runPassedText(output)
+	if over <= 0 {
+		return kept == output
+	}
+	let end = strings.Index(kept, "\n") + 1
+	let tail = kept.Slice(end, kept.Len())
+	let left = size - tail.Len()
+	let whole = strings.HasPrefix(tail, unit) || (shape == 1 && strings.HasPrefix(tail, "y"))
+	kept.Slice(0, end) == "[atlas: the last \(tail.Len()) of \(size) bytes; the first \(left) are left out]\n" && strings.HasSuffix(output, tail) && tail.Len() <= runPassedMax && tail.Len() > runPassedMax-2*unit.Len() && whole
+}
+
+// runSpill keeps a check's output in the workspace at dir and gives its path.
 func runSpill(dir string, unit string, name string, round int, output string) string fails UnitFailed needs fs.Writes {
 	let spill = CheckSpillPath(dir, unit, name, round)
 	fs.Writes.MkdirAll(DirOf(spill)) catch {
@@ -956,6 +1017,7 @@ type lawRun {
 	turns   int,
 	checks  int,
 	metered []memory.MeterEntry,
+	files   fstest.Memory,
 }
 
 func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int], told sync.Ref[string], nets LiveNets) Hands {
@@ -972,7 +1034,7 @@ func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int], 
 		Check: func(c CheckBrief, dir string) CheckExit needs exec.Runner {
 			checks.Update(func(n int) int { n + 1 })
 			if c.Name != "greeting" {
-				return CheckExit{Exit: 0, Output: ""}
+				return CheckExit{Exit: 0, Output: strings.Repeat("read a line\n", 6000)}
 			}
 			let text = with context { fs.Files: mem } {
 				fs.Files.ReadFile(dir + "/src/greet.txt") catch {
@@ -980,7 +1042,7 @@ func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int], 
 					""
 				}
 			}
-			if strings.Contains(text, "hello, world") { CheckExit{Exit: 0, Output: ""} } else { CheckExit{Exit: 1, Output: "greet.txt says: \(text)"} }
+			if strings.Contains(text, "hello, world") { CheckExit{Exit: 0, Output: "greet.txt is right"} } else { CheckExit{Exit: 1, Output: "greet.txt says: \(text)"} }
 		},
 	}
 }
@@ -1052,7 +1114,7 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, b
 	case memory.StoreFailed as f:
 		return UnitFailed{Reason: f.Reason}
 	}
-	lawRun{told: told.Get(), state: state, steps: steps, copies: Copies(ws), turns: turns.Get(), checks: checks.Get(), metered: metered}
+	lawRun{told: told.Get(), state: state, steps: steps, copies: Copies(ws), turns: turns.Get(), checks: checks.Get(), metered: metered, files: mem}
 }
 
 // AnAskRunsNoTurn: asking for a unit run, fresh or after any seeded steps of it, records at most the ask (only when the run has none), runs no thread turn and no check, and says the run ended exactly when it did.
@@ -1401,6 +1463,27 @@ law AGitWorkspaceIsTheTreeItself(seed int) {
 		}
 	}
 	refused && made == "/lane" && strings.Contains(told, "+row \(x)") && strings.Contains(told, "test: row \(x)")
+}
+
+// APassedChecksOutputIsWhereTheVerifierIsTold: the prompt a verifier's turn is given names, for each check that passed, the file that holds its output, and says so when the file holds only its end.
+law APassedChecksOutputIsWhereTheVerifierIsTold(seed int) {
+	let fix = 1 + posMod(seed, 2)
+	let r = lawDrive(fix, 1, 2, []int{1000}, false, 0) catch {
+	case UnitFailed:
+		return false
+	}
+	let read = func(path string) string {
+		with context { fs.Files: r.files } {
+			fs.Files.ReadFile(path) catch {
+			case fs.NotFound | fs.Denied | fs.Failed:
+				""
+			}
+		}
+	}
+	let greeting = CheckSpillPath("/work/greet", "greet", "greeting", fix)
+	let readme = CheckSpillPath("/work/greet", "greet", "readme", fix)
+	let cut = "[atlas: the last 65532 of 72000 bytes; the first 6468 are left out]"
+	strings.Contains(r.told, "output in \(greeting)\n") && read(greeting) == "greet.txt is right" && strings.Contains(r.told, "output in \(readme) \(cut)\n") && strings.HasPrefix(read(readme), "\(cut)\nread a line\n")
 }
 
 // AReadyRunSaysWhereItsChangeIs: a run that hands back ready says, in its last line, the workspace that holds its change, so the asker can read and diff it.

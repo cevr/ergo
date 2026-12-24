@@ -187,16 +187,21 @@ func importedRefines(parsed []syntax.Parsed) bool {
 // position (a generated file's at its derive, RemapOf), in the
 // Go checker's order (diag.Sorted).
 func Diags(d load.Typed, x Expanded, miss []string, deps Map[string, Map[string, bool]]) []diag.Diag {
-	DiagsLocked(d, x, miss, Map[string, string]{}, deps)
+	DiagsLocked(d, x, miss, Map[string, string]{}, deps, true)
 }
 
 // DiagsLocked is Diags, where why says of an import why the program's
-// ergo.lock gives it no package (checkLockGaps).
-func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string], deps Map[string, Map[string, bool]]) []diag.Diag {
+// ergo.lock gives it no package (checkLockGaps), and std whether the
+// package is std's: any other's "import go" is refused (diag.GoImports).
+// Diags is told no std folder, so it refuses none.
+func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string], deps Map[string, Map[string, bool]], std bool) []diag.Diag {
 	let srcs = x.Srcs
 	let held = diag.Held(d.S, d.K, d.T, deps)
 	let mut ds = diag.UnknownImports(d.K.Files, slices.Filter(miss, func(imp string) bool { why.Get(imp) == option.None }))
 	for g in diag.LockedImports(d.K.Files, why) {
+		ds = ds.Append(g)
+	}
+	for g in diag.GoImports(d.K.Files, std) {
 		ds = ds.Append(g)
 	}
 	for g in diag.ImportedMembers(d.S, d.K) {
@@ -253,7 +258,7 @@ func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string
 	for g in diag.Contexts(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
-	for g in diag.EscapingParams(d.K.Files, d.K.U, d.K.Ps, d.S, d.T.Calls) {
+	for g in diag.EscapingParams(d.K.Files, d.K.U, d.K.Ps, d.S, d.T) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Overlaps(d.K.Files, d.K.U, d.K.Ps) {
@@ -287,7 +292,7 @@ func DiagsLocked(d load.Typed, x Expanded, miss []string, why Map[string, string
 	for g in diag.ContextUses(d.K.Files, d.K.U, d.K.Ps) {
 		ds = ds.Append(g)
 	}
-	for g in diag.ContextCycles(d.K.Files, d.K.U, d.K.Ps) {
+	for g in diag.ContextCycles(d.S, d.K, d.T) {
 		ds = ds.Append(g)
 	}
 	for g in diag.InitCycles(d.S, d.K, d.T) {

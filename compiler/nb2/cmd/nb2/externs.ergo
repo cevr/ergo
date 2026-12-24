@@ -57,11 +57,13 @@ type externTargets { Symbols Map[string, bool], Packages Map[string, string] }
 // externGaps are the rows of rows whose target neither set holds, one line
 // each: a c row whose symbol the prebuilt runtime does not define, an Ergo
 // row whose package text declares no such function or type. A t row names
-// a runtime type kind, no symbol and no function, and is no gap.
+// a runtime type kind, no symbol and no function, and is no gap; nor is a
+// model row, which names no body: the compiled tier refuses each function
+// that calls it, by name, and counts it there.
 func externGaps(rows []nativert.Row, targets externTargets) []string {
 	let mut out = []string{}
 	for r in rows {
-		if r.Kind != "" {
+		if r.Kind != "" || nativert.IsModelRow(r) {
 			continue
 		}
 		if r.Extern.Symbol != "" {
@@ -143,7 +145,7 @@ func externTexts(stdDir string, pkgs []string) Map[string, string] needs fs.File
 // nor an Ergo package's declarations hold. The drawn table always names one
 // c symbol the set holds and one it does not, one Ergo function its package
 // declares and one it does not, an acquire row whose package declares its
-// type, and a t row; the seed names them.
+// type, a t row and a model row; the seed names them.
 //
 // Kills mutant 'native-externs-ergo-row-accepted' (an Ergo row is always
 // resolved, whether or not its package declares it).
@@ -164,6 +166,7 @@ func egReport(seed int) string {
 		"x.EMissing\tp" + tag + "\tmissing" + tag,
 		"x.HeldRow\tq" + tag + "\tHeld\tacquire ergo_release",
 		"x.Handle\tt\tcell",
+		"x.Model" + tag + "\tm\tint\tbool",
 	}, "\n")
 	let rows = nativert.ParseRows(table) catch {
 	case nativert.MalformedRow as m:

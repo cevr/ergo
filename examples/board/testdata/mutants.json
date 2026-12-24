@@ -60,8 +60,8 @@
       "name": "board-bad-invocation-runs-preflight",
       "origin": "wf10 B-H-LEDGER-EX-BOARD",
       "file": "examples/board/cmd/board/main.ergo",
-      "from": "\tlet _ = boardcli.Parse(args) catch {\n\tcase flag.Failure:\n\t\treturn false\n\t}\n",
-      "to": "\tlet _ = boardcli.Parse(args) catch {\n\tcase flag.Failure:\n\t\treturn true\n\t}\n",
+      "from": "\tcase err:\n\t\treturn api.RefusedAs(err, p.UsageText, p.UsageCode)\n\t}\n\tmatch unreachable(",
+      "to": "\tcase err:\n\t\tmatch unreachable(boardrpc.NewClient(conn), where, false) {\n\t\tcase option.Some[api.Output] as o:\n\t\t\treturn o.Value\n\t\tcase option.None:\n\t\t}\n\t\treturn api.RefusedAs(err, p.UsageText, p.UsageCode)\n\t}\n\tmatch unreachable(",
       "rule": "An unparseable CLI invocation fails locally without running the server whoami preflight.",
       "killers": [
         "examples:board"

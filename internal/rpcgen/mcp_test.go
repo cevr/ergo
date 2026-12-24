@@ -19,7 +19,7 @@ import (
 const mcpSeedVariable = "ERGO_MCP_SEED"
 
 // TestMcpArgumentsRoundTrip is AP3's acceptance property: for the
-// contracts TestCliArgsRoundTrip generates, with json.Optional fields as
+// contracts newProgramOf generates, with json.Optional fields as
 // well (contract c0 always has one, in a record nested in the operation
 // Flat, whose only parameter is a record, so its fields are the tool's
 // arguments), the package ergo gen mcp writes over the contract's hub

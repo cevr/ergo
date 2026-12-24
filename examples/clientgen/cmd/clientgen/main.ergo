@@ -79,13 +79,16 @@ func answer(args []string) apicli.Output needs api.Api {
 	if args.Len() > 0 && (args[0] == "--json" || args[0] == "--yes") {
 		return apicli.Run(args, policy())
 	}
-	let r = apicli.Parse(args) catch {
+	let line = apicli.Parse(args, policy()) catch {
 	case flag.Help:
 		return apicli.Run(args, policy())
 	case flag.Unknown, flag.NeedsValue, flag.Invalid, flag.Missing, flag.Extra, flag.UnknownCommand:
 		return apicli.Output{Out: "", Err: usage, Code: 2}
 	}
-	let o = apiapi.Call(r)
+	let o = apiapi.Call(line.Request)
+	if line.JSON {
+		return apicli.Show(o, true, policy())
+	}
 	match o {
 	case apiapi.Done:
 		apicli.Show(o, false, policy())

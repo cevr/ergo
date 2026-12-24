@@ -6,8 +6,8 @@
       "origin": "wf10 B-H-LEDGER-EX-CLIENTGEN",
       "file": "examples/clientgen/cmd/clientgen/main.ergo",
       "decl": "answer",
-      "from": "\tlet r = apicli.Parse(args) catch {",
-      "to": "\tlet r = apicli.Parse(args[1:]) catch {",
+      "from": "\tlet line = apicli.Parse(args, policy()) catch {",
+      "to": "\tlet line = apicli.Parse(args[1:], policy()) catch {",
       "rule": "answer gives the generated Parse the whole line, whose first word is the command.",
       "killers": [
         "examples/clientgen/cmd/clientgen:UnknownOperationExits"

@@ -345,6 +345,15 @@ func execSandboxStart(cmd *exec.Cmd, root string) (*execChild, error) {
 // exec, reported as os/exec reports it), or an execSandboxError when the
 // helper has ended.
 func (h *execHelper) spawn(path, dir string, argv, env []string, files [3]*os.File) (int, error) {
+	// A NUL ends a field of the message, so an argument that holds one would
+	// reach the helper as another command line: it is EINVAL, as os/exec's.
+	// argv[0] is the program's name, which is path when it holds a slash;
+	// ExecCommand has refused a NUL in dir and env.
+	for _, a := range argv {
+		if strings.IndexByte(a, 0) >= 0 {
+			return 0, &os.PathError{Op: "fork/exec", Path: path, Err: syscall.EINVAL}
+		}
+	}
 	var payload []byte
 	put := func(s string) { payload = append(append(payload, s...), 0) }
 	put(path)

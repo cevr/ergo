@@ -55,12 +55,6 @@
 . group exact compiler/tsffi/contract.ergo:IsIdent examples/jsonv/schema/validate.ergo:isWord
 . group exact docs/specs/atlas/models/boardhost/boardhost.ergo:hi modules/board/models/tasks/tasks.ergo:wi
 . group exact docs/specs/atlas/models/request/request.ergo:ci modules/board/models/ask/ask.ergo:ri
-. group exact examples/cells/grid/grid.ergo:Runes hosts/mygo/desktop/text.ergo:runesOf hosts/opentui/cmd/hostagree/agree.ergo:runes hosts/opentui/tui/scene.ergo:runesOf
-. group exact examples/cells/host/host.ergo:boxOf hosts/mygo/desktop/desktop.ergo:boxOf
-. group exact examples/cells/host/look.ergo:boxStyle hosts/mygo/desktop/paint.ergo:boxStyle
-. group exact examples/cells/host/look.ergo:items hosts/mygo/desktop/paint.ergo:items
-. group exact examples/cells/host/look.ergo:justify hosts/mygo/desktop/paint.ergo:justify
-. group exact examples/cells/host/look.ergo:length hosts/mygo/desktop/paint.ergo:length
 . group exact examples/flattree/flat/print.ergo:newline examples/flattree/tree/print.ergo:newline examples/jsonparse/flat/print.ergo:newline examples/jsonparse/json/print.ergo:newline
 . group exact examples/flattree/tree/gen.ergo:GenValue examples/jsonparse/json/gen.ergo:GenValue
 . group exact examples/flattree/tree/gen.ergo:Places examples/jsonparse/json/gen.ergo:Places
@@ -87,19 +81,6 @@
 . group exact examples/flattree/workload/workload.ergo:Document examples/jsonparse/workload/workload.ergo:Document
 . group exact examples/flattree/workload/workload.ergo:numeral examples/jsonparse/workload/workload.ergo:numeral
 . group exact examples/flattree/workload/workload.ergo:write examples/jsonparse/workload/workload.ergo:write
-. group exact hosts/mygo/cmd/hostagree/agree.ergo:atoi hosts/opentui/cmd/failterm/main.ergo:number hosts/opentui/cmd/hostagree/agree.ergo:atoi
-. group exact hosts/mygo/cmd/hostagree/agree.ergo:maxOffset hosts/opentui/cmd/hostagree/agree.ergo:maxOffset
-. group exact hosts/mygo/cmd/hostagree/apps.ergo:chosenStep hosts/opentui/cmd/hostagree/apps.ergo:chosenStep
-. group exact hosts/mygo/cmd/hostagree/apps.ergo:counterStep hosts/opentui/cmd/hostagree/apps.ergo:counterStep
-. group exact hosts/mygo/cmd/hostagree/apps.ergo:counterView hosts/opentui/cmd/hostagree/apps.ergo:counterView
-. group exact hosts/mygo/cmd/hostagree/apps.ergo:formStep hosts/opentui/cmd/hostagree/apps.ergo:formStep
-. group exact hosts/mygo/cmd/hostagree/apps.ergo:loadView hosts/opentui/cmd/hostagree/apps.ergo:loadView
-. group exact hosts/mygo/cmd/hostagree/apps.ergo:rowsStep hosts/opentui/cmd/hostagree/pointer.ergo:rowsStep
-. group exact hosts/mygo/cmd/hostagree/apps.ergo:rowsView hosts/opentui/cmd/hostagree/pointer.ergo:rowsView
-. group exact hosts/mygo/cmd/hostagree/apps.ergo:sameShelf hosts/opentui/cmd/hostagree/apps.ergo:sameShelf
-. group exact hosts/mygo/desktop/canvas.ergo:compose hosts/opentui/tui/canvas.ergo:compose
-. group exact hosts/mygo/desktop/canvas.ergo:flatten hosts/opentui/tui/canvas.ergo:flatten
-. group exact hosts/mygo/desktop/canvas.ergo:insert hosts/opentui/tui/canvas.ergo:insert
 . group exact models/fleet/pool.ergo:setAt models/mailbox/mailbox.ergo:setI models/scopes/scopes.ergo:setI
 . group exact models/fleet/pool.ergo:setHold models/scopes/scopes.ergo:setB
 . group exact models/fleet/pool.ergo:setRunner modules/fleet/pool/trace.ergo:setSlotView
@@ -183,14 +164,6 @@
 . group similar examples/vt/plain/plain.ergo:SetRegion examples/vt/screen/screen.ergo:SetRegion
 . group similar examples/vt/plain/plain.ergo:Tab examples/vt/screen/screen.ergo:Tab
 . group similar examples/vt/plain/plain.ergo:Up examples/vt/screen/screen.ergo:Up
-. group similar hosts/mygo/cmd/counter-gui/main.ergo:listen hosts/mygo/cmd/todo-gui/main.ergo:listen
-. group similar hosts/mygo/cmd/counter-gui/main.ergo:parse hosts/mygo/cmd/todo-gui/main.ergo:parse
-. group similar hosts/mygo/cmd/draw-gui/main.ergo:parse hosts/mygo/cmd/editor-gui/main.ergo:parse
-. group similar hosts/mygo/cmd/stars-gui/main.ergo:load hosts/opentui/cmd/stars-tui/main.ergo:load
-. group similar hosts/mygo/desktop/desktop.ergo:Viewport hosts/opentui/tui/rows.ergo:Viewport
-. group similar hosts/mygo/desktop/desktop.ergo:kidsOf hosts/opentui/tui/driver.ergo:kidsOf
-. group similar hosts/mygo/desktop/desktop.ergo:place hosts/opentui/tui/driver.ergo:place
-. group similar hosts/mygo/desktop/desktop.ergo:unplace hosts/opentui/tui/driver.ergo:unplace
 . group similar models/children/children.ergo:stepWith models/infra/infra.ergo:stepWith
 . group similar models/dev/dev.ergo:release models/gatebudget/cores.ergo:width models/gatebudget/mem.ergo:mWidth
 . group similar models/domainsearch/domainsearch.ergo:stepWith models/gatebudget/gatebudget.ergo:stepWith models/uiboundary/uiboundary.ergo:stepWith models/uiloop/uiloop.ergo:step models/workflow/workflow.ergo:stepWith

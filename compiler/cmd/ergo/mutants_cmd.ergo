@@ -1154,7 +1154,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		emitMutantsError(opts.Json, "invalid regex for "+pe.Flag+": "+pe.Reason)
 		return 2
 	}
-	if namedOnly && plan.TotalMutants == 0 {
+	if namedOnly && mutants.PlanIsEmpty(plan) {
 		io.Stdout.Println("no row touched since " + opts.CheckTouched)
 		return 0
 	}
@@ -1217,7 +1217,7 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
 	}
-	let summary = mutants.AggregateReport(evals, opts.Strict)
+	let summary = mutants.AggregateReport(mutants.WithGapRows(evals, plan), opts.Strict)
 	if opts.Json {
 		io.Stdout.Println(mutants.FormatReportJSON(summary))
 	} else {
@@ -1967,38 +1967,7 @@ func mutantRowMatches(prog testplan.RegexProg, name string, line string) bool {
 }
 
 func filterExecutionPlan(plan mutants.ExecutionPlan, filter string, skip string) mutants.ExecutionPlan fails testplan.PatternError {
-	if filter == "" && skip == "" {
-		return plan
-	}
-	let useFilter = filter != ""
-	let useSkip = skip != ""
-	let filterProg = if useFilter { try testplan.CompileRegex("-k", filter) } else { try testplan.CompileRegex("-k", "") }
-	let skipProg = if useSkip { try testplan.CompileRegex("--skip", skip) } else { try testplan.CompileRegex("--skip", "") }
-
-	let mut groups = []mutants.PkgWorkGroup{}
-	let mut total = 0
-	for g in plan.Groups {
-		let mut items = []mutants.WorkItem{}
-		for it in g.Items {
-			let hay = it.Pkg + ":" + it.ID + " " + it.File + " " + it.Decl + " " + it.Rule
-			if useFilter && !mutantRowMatches(filterProg, it.ID, hay) {
-				continue
-			}
-			if useSkip && mutantRowMatches(skipProg, it.ID, hay) {
-				continue
-			}
-			items = items.Append(it)
-			total = total + 1
-		}
-		if items.Len() > 0 {
-			groups = groups.Append(mutants.PkgWorkGroup{Pkg: g.Pkg, Items: items})
-		}
-	}
-	mutants.ExecutionPlan{
-		TotalMutants: total,
-		SkippedGap:   plan.SkippedGap,
-		Groups:       groups,
-	}
+	try mutants.SelectPlan(plan, filter, skip)
 }
 
 func executeMutantPlan(

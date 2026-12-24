@@ -393,6 +393,7 @@ func externcaRun(sig externcSig, seed int) bool {
 	s = externcNext(s)
 	let ret0 = uint64(0x7766554433221100) ^ (uint64(s) << uint64(7))
 	let mut calls = 0
+	let mut flushes = 0
 	let mut pc = start
 	let mut steps = 0
 	for pc < end {
@@ -406,16 +407,28 @@ func externcaRun(sig externcSig, seed int) bool {
 		}
 		let j = externcRelocAt(d, text, pc)
 		if j >= 0 && d.RelocTypes[j] == objfmt.RAArch64Call26 {
-			calls = calls + 1
 			let cs = int(d.RelocSyms[j])
-			if d.SymNames[cs] != sym || d.SymShndx[cs] != uint32(0) || !m.externcaPlaced(sig, raw, d) {
-				return false
+			let flush = d.SymNames[cs] == externcFlushSym
+			if flush {
+				flushes = flushes + 1
+				if calls != 0 || m.sp%uint64(16) != uint64(0) {
+					return false
+				}
+			} else {
+				calls = calls + 1
+				if d.SymNames[cs] != sym || d.SymShndx[cs] != uint32(0) || !m.externcaPlaced(sig, raw, d) {
+					return false
+				}
 			}
 			for reg in 0..19 {
 				m.x[reg] = (uint64(0xc1088e7ed0) << uint64(24)) | uint64(reg)
 			}
 			for k in 0..8 {
 				m.v[k] = (uint64(0xc1088e7ed1) << uint64(24)) | uint64(k)
+			}
+			if flush {
+				pc = pc + 4
+				continue
 			}
 			m.x[0] = ret0
 			m.x[1] = ret0 ^ uint64(0x1111111111111111)
@@ -447,7 +460,7 @@ func externcaRun(sig externcSig, seed int) bool {
 			return false
 		}
 	}
-	if calls != 1 || pc != end || m.sp != externcRsp0 || m.x[29] != externcRbp {
+	if calls != 1 || flushes != 1 || pc != end || m.sp != externcRsp0 || m.x[29] != externcRbp {
 		return false
 	}
 	let dv = p.Funcs[0].Locals.Len() - 1
@@ -479,7 +492,8 @@ func externcaRun(sig externcSig, seed int) bool {
 
 // ExternCCallMatchesAapcs64Classes: an OCCall emitted for arm64, written
 // into an ELF object and run instruction by instruction from the decoded
-// bytes, calls the C symbol by its own name, undefined in the object,
+// bytes, calls ergo_stdout_flush once, which leaves every caller-saved
+// register changed, and then the C symbol by its own name, undefined in the object,
 // once, with each argument where AAPCS64 puts it (integer words in x0 to
 // x7 then 8-byte stack slots, floats in v0 to v7, narrow words extended
 // by their sign, an empty (ptr, len) pair's pointer a zero byte), and

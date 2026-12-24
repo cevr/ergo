@@ -223,6 +223,195 @@ static void alarms_main(void *arg) {
     alarms_rounds_ok = ok;
 }
 
+/* ---- A deadline while every task waits (one worker, as a program nb2
+   builds): the target parks, so only its alarm's own timer can wake the
+   run. With no timer every fiber is parked with nothing ahead, and the
+   scheduler says so (alarms_asleep names the step). */
+static const char *alarms_step = "";
+
+static void alarms_asleep(void) {
+    say("ergo_task_alarms_test: every task waits past its deadline: ");
+    say(alarms_step);
+    say("\n");
+    ergo_sys_exit(1);
+}
+
+static int64_t alarms_parked(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    while (!ergo_fiber_stopping()) {
+        ergo_park();
+    }
+    *(int64_t *)out = 0;
+    return 0;
+}
+
+static void alarms_deadline(const char *step, void *token, int64_t d) {
+    alarms_step = step;
+    void *k = alarms_spawn(alarms_parked, 0);
+    void *a = ergo_task_alarm_arm(token, k, d);
+    ergo_task_join(k);
+    LAW("AFiredAlarmIsNotCanceled", ergo_task_alarm_cancel(a) == 0);
+    ergo_handle_drop(a);
+    ergo_handle_drop(k);
+}
+
+/* Wait on a task a stop ended that was not the waiter's: the stop is
+   raised in the waiter, whose own task then ends stopped, and nothing
+   after the Wait runs. The stop is an alarm's, or a third task's stop of
+   the task that started the target. */
+static void *alarms_wait_target;
+static int64_t alarms_wait_went_on;
+
+static int64_t alarms_waiter(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    struct { int64_t status; int64_t e; } x;
+    ergo_task_join(alarms_wait_target);
+    ergo_task_exit(&x, alarms_wait_target, 8u);
+    alarms_wait_went_on += 1;
+    *(int64_t *)out = 7;
+    return 0;
+}
+
+static int64_t alarms_starter(void *clo, const void *arg, void *out) {
+    alarms_wait_target = alarms_spawn(alarms_parked, 0);
+    return alarms_parked(clo, arg, out);
+}
+
+static int64_t alarms_exit_status(void *k) {
+    struct { int64_t status; int64_t e; } x;
+    ergo_task_join(k);
+    ergo_task_exit_contained(&x, k, 8u);
+    return x.status;
+}
+
+static void alarms_wait_laws(void *host) {
+    alarms_step = "a Wait on a task its alarm stops";
+    alarms_wait_target = alarms_spawn(alarms_parked, 0);
+    void *a = ergo_task_alarm_arm(host, alarms_wait_target, 1000000);
+    void *w = alarms_spawn(alarms_waiter, 0);
+    LAW("AWaitRaisesTheAlarmsStop", alarms_exit_status(w) == 3 && alarms_wait_went_on == 0);
+    ergo_handle_drop(a);
+    ergo_handle_drop(w);
+    ergo_handle_drop(alarms_wait_target);
+    alarms_step = "a Wait on a task its starter's stop ends";
+    alarms_wait_target = NULL;
+    void *s = alarms_spawn(alarms_starter, 0);
+    while (alarms_wait_target == NULL) {
+        ergo_yield();
+    }
+    w = alarms_spawn(alarms_waiter, 0);
+    ergo_yield();
+    ergo_task_stop_join(s);
+    LAW("AWaitRaisesAnyStop", alarms_exit_status(w) == 3 && alarms_wait_went_on == 0);
+    ergo_handle_drop(s);
+    ergo_handle_drop(w);
+    ergo_handle_drop(alarms_wait_target);
+}
+
+static void *alarms_kept;
+
+static void alarms_deadline_main(void *arg) {
+    (void)arg;
+    void *host = ergo_alarms_host();
+    void *tl = ergo_timeline_new(0, 0);
+    void *line = ergo_timeline_alarms(tl);
+    alarms_deadline("the host's clock, 1ms", host, 1000000);
+    alarms_deadline("the host's clock, due now", host, 0);
+    alarms_deadline("a timeline, due now", line, 0);
+    alarms_wait_laws(host);
+    /* The timer's reference goes with the alarm: a Cancel's and a
+       settle's alarm is freed at its last drop, its deadline ahead. */
+    void *k = alarms_spawn(alarms_leaf, 0);
+    ergo_task_join(k);
+    uint64_t live = ergo_alloc_stats().live_blocks;
+    void *a = ergo_task_alarm_arm(host, k, 3600ll * 1000000000ll);
+    LAW("AnAlarmAheadIsCanceled", ergo_task_alarm_cancel(a) == 1);
+    ergo_handle_drop(a);
+    LAW("CancelTakesTheTimerBack", ergo_alloc_stats().live_blocks == live);
+    a = ergo_task_alarm_arm(host, k, 3600ll * 1000000000ll);
+    ergo_handle_drop(a);
+    LAW("ASettleFiresIt", ergo_task_alarm_settle(NULL, ergo_time_host_mono() + 7200ll * 1000000000ll) == 1);
+    LAW("ASettleTakesTheTimerBack", ergo_alloc_stats().live_blocks == live);
+    /* One left armed, its handle kept past the scheduler's end. */
+    alarms_kept = ergo_task_alarm_arm(host, k, 3600ll * 1000000000ll);
+    ergo_handle_drop(k);
+    ergo_handle_drop(line);
+    ergo_handle_drop(tl);
+    ergo_handle_drop(host);
+}
+
+/* An alarm's stop from another worker while the owner starts its join, the
+   two moved against each other over every pair of delays: the stop reaches
+   the target whichever comes first (testdata/tla/TaskAlarms.tla,
+   FireReachesUntilJoined). One it misses leaves every fiber parked; the
+   deadline only ends that hang and names it (all_asleep is seen with one
+   worker only). */
+void ergo_task_stop_unless_ended(void *h);
+
+enum { ALARMS_MEET_SWEEP = 128 };
+
+static _Atomic uint32_t alarms_meet_ready;
+static _Atomic uint32_t alarms_meet_go;
+static uint32_t alarms_meet_spin;
+static void *alarms_meet_task;
+
+static void alarms_spin(uint32_t n) {
+    for (volatile uint32_t i = 0; i < n; i++) {
+    }
+}
+
+static void alarms_meet_missed(ErgoIoOp *op, bool fired) {
+    (void)op;
+    if (fired) {
+        alarms_asleep();
+    }
+}
+
+static void alarms_meet_stopper(void *arg) {
+    (void)arg;
+    atomic_store(&alarms_meet_ready, 1u);
+    while (atomic_load(&alarms_meet_go) == 0u) {
+    }
+    alarms_spin(alarms_meet_spin);
+    ergo_task_stop_unless_ended(alarms_meet_task);
+}
+
+static void alarms_meet_main(void *arg) {
+    (void)arg;
+    static ErgoIoOp hung;
+    alarms_step = "a stop as its join starts";
+    ergo_timer_arm(&hung, ergo_now() + 60ull * 1000000000ull, alarms_meet_missed);
+    for (uint32_t r = 0; r < ALARMS_MEET_SWEEP * ALARMS_MEET_SWEEP; r++) {
+        void *k = alarms_spawn(alarms_parked, 0);
+        alarms_meet_task = k;
+        alarms_meet_spin = r % ALARMS_MEET_SWEEP;
+        atomic_store(&alarms_meet_ready, 0u);
+        atomic_store(&alarms_meet_go, 0u);
+        ErgoFiber *s = ergo_spawn(alarms_meet_stopper, NULL);
+        while (atomic_load(&alarms_meet_ready) == 0u) {
+        }
+        atomic_store(&alarms_meet_go, 1u);
+        alarms_spin(r / ALARMS_MEET_SWEEP);
+        ergo_task_join(k);
+        ergo_join(s);
+        ergo_handle_drop(k);
+    }
+    LAW("NoRoundWaitsForEver", ergo_timer_disarm(&hung));
+}
+
+/* The scheduler's end takes the alarm off the run's list: no later run's
+   settle meets it, and only the kept handle holds it. */
+static void alarms_end_laws(void) {
+    int64_t at = 0;
+    LAW("TheEndLeavesNoArmedAlarm", ergo_task_alarm_next(NULL, &at) == 0);
+    LAW("AnAlarmEndedWithTheRunIsNotCanceled", ergo_task_alarm_cancel(alarms_kept) == 0);
+    uint64_t live = ergo_alloc_stats().live_blocks;
+    ergo_handle_drop(alarms_kept);
+    LAW("TheEndDropsTheTimersReference", ergo_alloc_stats().live_blocks < live);
+}
+
 int main(int argc, char **argv, char **envp) {
     ergo_rt_init(argc, argv, envp);
     /* The host mono's origin is made at its first read with no order
@@ -244,5 +433,10 @@ int main(int argc, char **argv, char **envp) {
        the Cancel itself. */
     LAW("EveryCancelAnswersAsGo", alarms_rounds_ok == ALARMS_TASKS * ALARMS_ROUNDS);
     LAW("AnAlarmStopsItsTask", alarms_target_stopped == 1);
+    LAW("MeetSchedRuns", ergo_sched_run(&c, alarms_meet_main, NULL, NULL) == 0);
+    c.workers = 1u;
+    c.all_asleep = alarms_asleep;
+    LAW("DeadlineSchedRuns", ergo_sched_run(&c, alarms_deadline_main, NULL, NULL) == 0);
+    alarms_end_laws();
     return failures != 0;
 }

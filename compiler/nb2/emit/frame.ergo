@@ -135,7 +135,7 @@ let spillBytes = 64
 
 // fewestArgRegs is the fewest integer argument registers of any target's
 // assembler: an area planned with fewer registers passes more on the
-// stack, so StackUseOf's bound holds on every target (amd64 has the
+// stack, so stackUseWith's bound holds on every target (amd64 has the
 // fewest, so its bound is exact there).
 func fewestArgRegs() int {
 	let x = archRegs(objfmt.ArchX86_64).args.Len()
@@ -143,17 +143,38 @@ func fewestArgRegs() int {
 	if x < y { x } else { y }
 }
 
-// StackUseOf is f's StackUse in p, as emitFunc lays it out: an internal,
+// frameCalleeAreas builds the per-program table of internal-call stack
+// areas (arguments, result buffer and mut write-back) once from p.Funcs
+// in newCtx, so emitting a function reads calleeArea[ins.A] in O(1)
+// without passing mir.Program per function. It returns the table and
+// the count of p.Funcs entries read.
+func frameCalleeAreas(p mir.Program) ([]int, int) {
+	let nregs = fewestArgRegs()
+	let mut out = []int{}
+	let mut reads = 0
+	for g in p.Funcs {
+		let (_, args) = planOf(p.Types, paramTypes(g), 0, nregs)
+		let (_, wb) = mutPlan(p.Types, g)
+		out = out.Append(args + bufBytes(shapeOf(p.Types, g.Result, g.Fails)) + wb)
+		reads = reads + 1
+	}
+	(out, reads)
+}
+
+// stackUseWith is f's StackUse given its already-laid-out frameBytes and
+// the per-program calleeArea table (frameCalleeAreas), plus the count of
+// calleeArea lookups (one per in-range OCall in f.Code): an internal,
 // closure or interface call's area exactly (callInternal,
 // emitIfaceCallWithFail), an OCCall's C stack area from externCPlanOf
 // plus the constants and result area (extern.ergo, externCCall and
 // callC), and for any other instruction a bound on the C call it makes
 // (every argument and the result on the stack, and 128 bytes of constants
-// and addresses), each with spillBytes added.
-func StackUseOf(p mir.Program, f mir.Func) StackUse {
-	let (_, frame) = frameOf(p.Types, f)
+// and addresses), each with spillBytes added. It never takes mir.Program
+// or reads p.Funcs.
+func stackUseWith(t mir.Table, calleeArea []int, frameBytes int, f mir.Func) (StackUse, int) {
 	let nregs = fewestArgRegs()
 	let mut area = 0
+	let mut lookups = 0
 	for ins in f.Code {
 		let mut a = 0
 		if ins.Op == mir.OCCall {
@@ -166,35 +187,33 @@ func StackUseOf(p mir.Program, f mir.Func) StackUse {
 			let cstack = if px.area > pa.area { px.area } else { pa.area }
 			let mut bytes = cstack + 128
 			if ins.D >= 0 {
-				bytes = bytes + roundTo(p.Types.Types[f.Locals[ins.D]].Size, 8)
+				bytes = bytes + roundTo(t.Types[f.Locals[ins.D]].Size, 8)
 			}
 			a = roundTo(bytes, 16)
+		} else if ins.Op == mir.OCall && ins.A >= 0 && ins.A < calleeArea.Len() {
+			a = calleeArea[ins.A]
+			lookups = lookups + 1
 		} else {
 			let mut ps = []int{}
 			for x in ins.Xs {
 				ps = ps.Append(f.Locals[x])
 			}
-			if ins.Op == mir.OCall && ins.A >= 0 && ins.A < p.Funcs.Len() {
-				let g = p.Funcs[ins.A]
-				let (_, args) = planOf(p.Types, paramTypes(g), 0, nregs)
-				let (_, wb) = mutPlan(p.Types, g)
-				a = args + bufBytes(shapeOf(p.Types, g.Result, g.Fails)) + wb
-			} else if ins.Op == mir.OCallClo {
-				let failset = if ins.C >= 0 { p.Types.Types[f.Locals[ins.C]].Variants } else { []int{} }
-				let (_, args) = planOf(p.Types, ps, 1, nregs)
-				a = args + bufBytes(shapeOf(p.Types, p.Types.Types[f.Locals[ins.A]].Elem, failset))
+			if ins.Op == mir.OCallClo {
+				let failset = if ins.C >= 0 { t.Types[f.Locals[ins.C]].Variants } else { []int{} }
+				let (_, args) = planOf(t, ps, 1, nregs)
+				a = args + bufBytes(shapeOf(t, t.Types[f.Locals[ins.A]].Elem, failset))
 			} else if ins.Op == mir.OIfaceCall {
 				let res = if ins.D >= 0 { f.Locals[ins.D] } else { mir.TUnit }
-				let failset = if ins.B >= 0 && ins.C >= 0 { p.Types.Types[f.Locals[ins.C]].Variants } else { []int{} }
-				let (_, args) = planOf(p.Types, ps, 1, nregs)
-				a = args + bufBytes(shapeOf(p.Types, res, failset))
+				let failset = if ins.B >= 0 && ins.C >= 0 { t.Types[f.Locals[ins.C]].Variants } else { []int{} }
+				let (_, args) = planOf(t, ps, 1, nregs)
+				a = args + bufBytes(shapeOf(t, res, failset))
 			} else {
 				let mut words = 128
-				for t in ps {
-					words = words + roundTo(p.Types.Types[t].Size, 8)
+				for ty in ps {
+					words = words + roundTo(t.Types[ty].Size, 8)
 				}
 				if ins.D >= 0 {
-					words = words + roundTo(p.Types.Types[f.Locals[ins.D]].Size, 8)
+					words = words + roundTo(t.Types[f.Locals[ins.D]].Size, 8)
 				}
 				a = roundTo(words, 16)
 			}
@@ -203,7 +222,7 @@ func StackUseOf(p mir.Program, f mir.Func) StackUse {
 			area = a + spillBytes
 		}
 	}
-	StackUse{Frame: frame, Area: area}
+	(StackUse{Frame: frameBytes, Area: area}, lookups)
 }
 
 func frameStackClass(pick int, s int) mir.CArgClass {
@@ -251,7 +270,7 @@ func frameStackRes(kind int, s int) mir.CArgClass {
 
 // StackUseOfOCCallCountsItsLoweredCStack: for a generated function whose
 // only locals are one OCCall's 0 to 6 generated arguments and optional
-// result, StackUseOf returns and its Area is at least the stack area
+// result, stackUseWith returns and its Area is at least the stack area
 // externCPlanOf (the plan callC emits from) gives the call on amd64 and
 // arm64.
 law StackUseOfOCCallCountsItsLoweredCStack(seed int) {
@@ -283,13 +302,212 @@ law StackUseOfOCCallCountsItsLoweredCStack(seed int) {
 		let ins = mir.CCallIns(d, "abs", classes, xs, res)
 		let f = mir.Func{..mir.NewFunc("probe", 0, locals, mir.TUnit, []int{}, []mir.Ins{ins}, 0), MutArgs: []bool{}}
 		let p = mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
-		let u = StackUseOf(p, f)
+		let (areas, _) = frameCalleeAreas(p)
+		let (_, frameBytes) = frameOf(p.Types, f)
+		let (u, _) = stackUseWith(p.Types, areas, frameBytes, f)
 		let cc = mir.CCallOf(ins)
 		let cargs = externCArgsOf(cc, xs, uint32(0))
 		let px = externCPlanOf(objfmt.ArchX86_64, externCCallRegs{regs: regsX86}, cargs, false)
 		let pa = externCPlanOf(objfmt.ArchARM64, externCCallRegs{regs: regsArm}, cargs, false)
 		let want = if px.area > pa.area { px.area } else { pa.area }
 		ok = ok && px.bad == "" && pa.bad == "" && u.Area >= want
+	}
+	ok
+}
+
+// frameStackUseRef is the direct per-program reference model that
+// StackUseWithAgreesWithStackUseOf compares stackUseWith against: it
+// recomputes frameOf and reads p.Funcs[ins.A] directly on each OCall.
+func frameStackUseRef(p mir.Program, f mir.Func) StackUse {
+	let (_, frame) = frameOf(p.Types, f)
+	let nregs = fewestArgRegs()
+	let mut area = 0
+	for ins in f.Code {
+		let mut a = 0
+		if ins.Op == mir.OCCall {
+			let regsX86 = archRegs(objfmt.ArchX86_64)
+			let regsArm = archRegs(objfmt.ArchARM64)
+			let cc = mir.CCallOf(ins)
+			let cargs = externCArgsOf(cc, mir.CCallArgLocals(ins), uint32(0))
+			let px = externCPlanOf(objfmt.ArchX86_64, externCCallRegs{regs: regsX86}, cargs, false)
+			let pa = externCPlanOf(objfmt.ArchARM64, externCCallRegs{regs: regsArm}, cargs, false)
+			let cstack = if px.area > pa.area { px.area } else { pa.area }
+			let mut bytes = cstack + 128
+			if ins.D >= 0 {
+				bytes = bytes + roundTo(p.Types.Types[f.Locals[ins.D]].Size, 8)
+			}
+			a = roundTo(bytes, 16)
+		} else {
+			let mut ps = []int{}
+			for x in ins.Xs {
+				ps = ps.Append(f.Locals[x])
+			}
+			if ins.Op == mir.OCall && ins.A >= 0 && ins.A < p.Funcs.Len() {
+				let g = p.Funcs[ins.A]
+				let (_, args) = planOf(p.Types, paramTypes(g), 0, nregs)
+				let (_, wb) = mutPlan(p.Types, g)
+				a = args + bufBytes(shapeOf(p.Types, g.Result, g.Fails)) + wb
+			} else if ins.Op == mir.OCallClo {
+				let failset = if ins.C >= 0 { p.Types.Types[f.Locals[ins.C]].Variants } else { []int{} }
+				let (_, args) = planOf(p.Types, ps, 1, nregs)
+				a = args + bufBytes(shapeOf(p.Types, p.Types.Types[f.Locals[ins.A]].Elem, failset))
+			} else if ins.Op == mir.OIfaceCall {
+				let res = if ins.D >= 0 { f.Locals[ins.D] } else { mir.TUnit }
+				let failset = if ins.B >= 0 && ins.C >= 0 { p.Types.Types[f.Locals[ins.C]].Variants } else { []int{} }
+				let (_, args) = planOf(p.Types, ps, 1, nregs)
+				a = args + bufBytes(shapeOf(p.Types, res, failset))
+			} else {
+				let mut words = 128
+				for ty in ps {
+					words = words + roundTo(p.Types.Types[ty].Size, 8)
+				}
+				if ins.D >= 0 {
+					words = words + roundTo(p.Types.Types[f.Locals[ins.D]].Size, 8)
+				}
+				a = roundTo(words, 16)
+			}
+		}
+		if a+spillBytes > area {
+			area = a + spillBytes
+		}
+	}
+	StackUse{Frame: frame, Area: area}
+}
+
+func frameDrawNext(s int) int { (s*1103515245 + 12345) % 2147483647 }
+
+func frameDrawIns(op uint8, d int, a int, b int, c int, xs []int) mir.Ins {
+	mir.Ins{Op: op, D: d, A: a, B: b, C: c, K: 0, F: 0.0, Xs: xs, S: ""}
+}
+
+// frameDrawProgram draws a mir.Program from seed exercising internal
+// calls (stack-spilled args, wide results, failsets and mut write-back),
+// closure calls, interface calls, C calls, out-of-range OCall fallback
+// and plain ops across multiple callers and callees.
+func frameDrawProgram(seed int) mir.Program {
+	let mut st = ((seed % 2147483647) + 2147483647) % 2147483647
+	let mut t = mir.NewTable()
+	let i32 = mir.Int(&t, 4, true)
+	let f64 = mir.Float(&t, 8)
+	let recSmall = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Small", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{mir.Field{Name: "a", T: mir.TInt, Off: 0}, mir.Field{Name: "b", T: mir.TInt, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "f.Small"})
+	st = frameDrawNext(st)
+	let wideN = 3 + ((st / 65536) % 5)
+	let mut wideFields = []mir.Field{}
+	for i in 0..wideN {
+		wideFields = wideFields.Append(mir.Field{Name: "w\(i)", T: mir.TInt, Off: 0})
+	}
+	let recWide = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Wide", Size: 0, Align: 1, Width: 0, Fields: wideFields, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "f.Wide"})
+	st = frameDrawNext(st)
+	let errN = 1 + ((st / 65536) % 4)
+	let mut errFields = []mir.Field{}
+	for i in 0..errN {
+		errFields = errFields.Append(mir.Field{Name: "e\(i)", T: mir.TInt, Off: 0})
+	}
+	let errRec = mir.Intern(&t, mir.Type{Kind: mir.KRecord, Name: "Err", Size: 0, Align: 1, Width: 0, Fields: errFields, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "f.Err"})
+	let failUnion = mir.Intern(&t, mir.Type{Kind: mir.KUnion, Name: "FailU", Size: 0, Align: 1, Width: 0, Fields: []mir.Field{}, Variants: []int{errRec}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: false, Share: false, Hash: uint64(0)}, Key: "f.FailU"})
+	let cloTy = mir.FuncOf(&t, []int{recWide, mir.TInt}, recWide, false)
+	let cloFailTy = mir.FuncFails(&t, []int{recWide}, mir.TInt, []int{errRec})
+	let ifaceTy = mir.Intern(&t, mir.Type{Kind: mir.KCap, Name: "Op", Size: 16, Align: 8, Width: 0, Fields: []mir.Field{mir.Field{Name: "m", T: cloTy, Off: 0}}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: mir.Desc{Drop: true, Share: true, Hash: uint64(0)}, Key: "cap:f.Op"})
+	let pool = []int{mir.TBool, mir.TInt, i32, f64, mir.TString, recSmall, recWide}
+	let resPool = []int{mir.TUnit, mir.TInt, recSmall, recWide}
+	st = frameDrawNext(st)
+	let nc = 2 + ((st / 65536) % 5)
+	let mut funcs = []mir.Func{}
+	for ci in 0..nc {
+		st = frameDrawNext(st)
+		let np = if ci == 0 { 1 + ((st / 65536) % 8) } else { (st / 65536) % 9 }
+		let mut locals = []int{}
+		let mut muts = []bool{}
+		for pi in 0..np {
+			st = frameDrawNext(st)
+			let ty = if ci == 0 && pi == 0 { recWide } else { pool[(st/65536)%pool.Len()] }
+			locals = locals.Append(ty)
+			st = frameDrawNext(st)
+			let isMut = if ci == 0 && pi == 0 { true } else { (st/65536)%3 == 0 }
+			muts = muts.Append(isMut)
+		}
+		st = frameDrawNext(st)
+		let res = resPool[(st/65536)%resPool.Len()]
+		let retLocal = locals.Len()
+		locals = locals.Append(res)
+		st = frameDrawNext(st)
+		let failset = if (st/65536)%2 == 0 { []int{errRec} } else { []int{} }
+		let body = []mir.Ins{
+			frameDrawIns(mir.OZero, retLocal, -1, -1, -1, []int{}),
+			frameDrawIns(mir.ORet, -1, retLocal, -1, -1, []int{}),
+		}
+		funcs = funcs.Append(mir.Func{..mir.NewFunc("callee_\(ci)", np, locals, res, failset, body, 0), MutArgs: muts})
+	}
+	// Caller A: OCall-only so each callee's area (including mut write-back)
+	// directly determines Area without being masked by other call kinds.
+	let callerALocals = []int{mir.TInt, recWide, recSmall, mir.TInt}
+	let mut callerACode = []mir.Ins{frameDrawIns(mir.OCall, 3, 0, -1, -1, []int{1})}
+	for ci in 1..nc {
+		st = frameDrawNext(st)
+		if (st/65536)%2 == 0 {
+			callerACode = callerACode.Append(frameDrawIns(mir.OCall, 3, ci, -1, -1, []int{0}))
+		}
+	}
+	callerACode = callerACode.Append(frameDrawIns(mir.ORet, -1, 3, -1, -1, []int{}))
+	funcs = funcs.Append(mir.Func{..mir.NewFunc("callerA", 1, callerALocals, mir.TInt, []int{}, callerACode, 0), MutArgs: []bool{false}})
+	// Caller B: mixed OCall, out-of-range OCall, OCallClo, OIfaceCall,
+	// OCCall and plain ops.
+	let mut callerBLocals = []int{mir.TInt, recWide, cloTy, cloFailTy, ifaceTy, failUnion, recWide, mir.TInt}
+	let mut callerBCode = []mir.Ins{}
+	st = frameDrawNext(st)
+	let pickCallee = (st / 65536) % nc
+	callerBCode = callerBCode.Append(frameDrawIns(mir.OCall, 7, pickCallee, -1, -1, []int{0}))
+	callerBCode = callerBCode.Append(frameDrawIns(mir.OCall, 7, nc+5, -1, -1, []int{1, 0}))
+	callerBCode = callerBCode.Append(frameDrawIns(mir.OCallClo, 6, 2, -1, -1, []int{1, 0}))
+	callerBCode = callerBCode.Append(frameDrawIns(mir.OCallClo, 7, 3, 0, 5, []int{1}))
+	callerBCode = callerBCode.Append(frameDrawIns(mir.OIfaceCall, 6, 4, -1, -1, []int{1, 0}))
+	callerBCode = callerBCode.Append(frameDrawIns(mir.OIfaceCall, -1, 4, 0, 5, []int{1}))
+	callerBCode = callerBCode.Append(frameDrawIns(mir.OExt, 7, -1, -1, -1, []int{1, 0}))
+	st = frameDrawNext(st)
+	let cN = (st / 65536) % 6
+	let mut cXs = []int{}
+	let mut cClasses = []mir.CArgClass{}
+	for _ in 0..cN {
+		st = frameDrawNext(st)
+		let cls = frameStackClass((st/65536)%5, st/16)
+		cClasses = cClasses.Append(cls)
+		cXs = cXs.Append(callerBLocals.Len())
+		callerBLocals = callerBLocals.Append(frameStackType(&t, cls))
+	}
+	st = frameDrawNext(st)
+	let cKind = (st / 65536) % 4
+	let cRes = frameStackRes(cKind, st/16)
+	let mut cD = -1
+	if cKind != 0 {
+		callerBLocals = callerBLocals.Append(frameStackType(&t, cRes))
+		cD = callerBLocals.Len() - 1
+	}
+	callerBCode = callerBCode.Append(mir.CCallIns(cD, "abs", cClasses, cXs, cRes))
+	callerBCode = callerBCode.Append(frameDrawIns(mir.ORet, -1, 7, -1, -1, []int{}))
+	funcs = funcs.Append(mir.Func{..mir.NewFunc("callerB", 1, callerBLocals, mir.TInt, []int{}, callerBCode, 0), MutArgs: []bool{false}})
+	mir.Program{Types: t, Funcs: funcs, Strs: []string{}, Entry: nc, Globals: []int{}, Inits: []int{}}
+}
+
+// StackUseWithAgreesWithStackUseOf: on drawn programs with internal
+// calls (stack-spilled args, wide results, failsets and mut write-back),
+// closure calls, interface calls, C calls, out-of-range OCall fallback
+// and plain ops, stackUseWith over frameCalleeAreas agrees with the
+// direct reference model for every function and counts exact OCall lookups.
+law StackUseWithAgreesWithStackUseOf(seed int) {
+	let p = frameDrawProgram(seed)
+	let (areas, reads) = frameCalleeAreas(p)
+	let mut ok = areas.Len() == p.Funcs.Len() && reads == p.Funcs.Len()
+	for f in p.Funcs {
+		let (_, frameBytes) = frameOf(p.Types, f)
+		let (got, lookups) = stackUseWith(p.Types, areas, frameBytes, f)
+		let want = frameStackUseRef(p, f)
+		let mut ocalls = 0
+		for ins in f.Code {
+			if ins.Op == mir.OCall && ins.A >= 0 && ins.A < p.Funcs.Len() {
+				ocalls = ocalls + 1
+			}
+		}
+		ok = ok && got.Frame == want.Frame && got.Area == want.Area && lookups == ocalls
 	}
 	ok
 }
@@ -476,12 +694,85 @@ func countStep[E objfmt.Emitter](c mut Ctx, e mut E) {
 	e.CountStep(int(nativeabi.ThreadBlockSchedOff+nativeabi.SchedTLSStepsOff), rtSym(c, nativeabi.StepsTrapSymbol))
 }
 
-// funcUse is the bytes function f's code takes below the sp it is
+// frameFuncUse is the bytes function f's code takes below the sp it is
 // called with: the return address's word, the saved frame pointer, the
-// frame and the most its code moves sp below the frame.
-func funcUse(p mir.Program, f mir.Func) int {
-	let u = StackUseOf(p, f)
+// frame (already laid out by frameOf) and the most its code moves sp
+// below the frame, reading callees from c.calleeArea built once in
+// newCtx rather than reading c.P.Funcs per emitted function.
+func frameFuncUse(c mut Ctx, frameBytes int, f mir.Func) int {
+	if c.calleeArea.Len() != c.P.Funcs.Len() {
+		let (areas, reads) = frameCalleeAreas(c.P)
+		c.calleeArea = areas
+		c.stackUseProgReads = c.stackUseProgReads + reads
+	}
+	let (u, lookups) = stackUseWith(c.P.Types, c.calleeArea, frameBytes, f)
+	c.stackUseLookups = c.stackUseLookups + lookups
 	16 + u.Frame + u.Area
+}
+
+// frameEmitCountProgram builds a small emittable program with two
+// non-exempt callers (kCalls and kCalls2 OCalls respectively), one
+// callee, and extra unrelated functions in p.Funcs.
+func frameEmitCountProgram(kCalls int, kCalls2 int, extra int) mir.Program {
+	let t = mir.NewTable()
+	let mut code0 = []mir.Ins{mir.Ins{Op: mir.OConst, D: 1, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""}}
+	for _ in 0..kCalls {
+		code0 = code0.Append(frameDrawIns(mir.OCall, 1, 2, -1, -1, []int{0, 1}))
+	}
+	code0 = code0.Append(frameDrawIns(mir.ORet, -1, 1, -1, -1, []int{}))
+	let f0 = mir.Func{..mir.NewFunc("Main", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, code0, 0), MutArgs: []bool{false}}
+	let mut code1 = []mir.Ins{
+		mir.Ins{Op: mir.OConst, D: 2, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+		frameDrawIns(mir.OBin, 1, 0, 2, mir.BDiv, []int{}),
+	}
+	for _ in 0..kCalls2 {
+		code1 = code1.Append(frameDrawIns(mir.OCall, 1, 2, -1, -1, []int{1, 2}))
+	}
+	code1 = code1.Append(frameDrawIns(mir.ORet, -1, 1, -1, -1, []int{}))
+	let f1 = mir.Func{..mir.NewFunc("Helper", 1, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, code1, 0), MutArgs: []bool{false}}
+	let calleeCode = []mir.Ins{
+		frameDrawIns(mir.OBin, 2, 0, 1, mir.BAdd, []int{}),
+		frameDrawIns(mir.ORet, -1, 2, -1, -1, []int{}),
+	}
+	let callee = mir.Func{..mir.NewFunc("Callee", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, calleeCode, 0), MutArgs: []bool{false, false}}
+	let mut funcs = []mir.Func{f0, f1, callee}
+	for i in 0..extra {
+		funcs = funcs.Append(mir.Func{..mir.NewFunc("Extra_\(i)", 2, []int{mir.TInt, mir.TInt, mir.TInt}, mir.TInt, []int{}, calleeCode, 0), MutArgs: []bool{false, false}})
+	}
+	mir.Program{Types: t, Funcs: funcs, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}}
+}
+
+// EmitReadsNoProgramFunctionPerEmittedFunction: emitting non-exempt
+// functions through FuncEmitter reads 0 entries of p.Funcs per emitted
+// function (using c.calleeArea built once in newCtx) and performs
+// exactly as many calleeArea table lookups as each emitted function's
+// in-range OCall count, independent of extra functions in p.
+law EmitReadsNoProgramFunctionPerEmittedFunction(seed int) {
+	let s0 = ((seed % 2147483647) + 2147483647) % 2147483647
+	let kCalls = 1 + (s0 % 5)
+	let kCalls2 = (s0 / 7) % 4
+	let extra = 1 + ((s0 / 31) % 16)
+	let p = frameEmitCountProgram(kCalls, kCalls2, extra)
+	let mut fe = NewFuncEmitter(p, false) catch {
+	case NotEmitted:
+		return false
+	}
+	if fe.c.calleeArea.Len() != p.Funcs.Len() || fe.c.stackUseProgReads != 0 || fe.c.stackUseLookups != 0 {
+		return false
+	}
+	let mut a0 = objfmt.NewAmd64Asm()
+	EmitFuncIn(&fe, &a0, 0) catch {
+	case NotEmitted:
+		return false
+	}
+	let after0 = fe.c.stackUseProgReads == 0 && fe.c.stackUseLookups == kCalls
+	let mut a1 = objfmt.NewAmd64Asm()
+	EmitFuncIn(&fe, &a1, 1) catch {
+	case NotEmitted:
+		return false
+	}
+	let after1 = fe.c.stackUseProgReads == 0 && fe.c.stackUseLookups == kCalls+kCalls2
+	after0 && after1
 }
 
 // subArea moves the stack pointer down by n bytes, a call's area of

@@ -339,7 +339,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		args
 	}
 	let out = with context { orchestrate.Api: service } {
-		orchestratecli.Run(api.JSONFirst(cliArgs), orchestratecli.Defaults())
+		orchestratecli.Run(cliArgs, orchestratecli.Defaults())
 	}
 	closeStoreQuiet(store)
 	try api.ExitAs("orchestrate", out)
@@ -372,7 +372,7 @@ func docPutBody(args []string) []string fails os.Exit needs os.Ambient {
 		rest.Append("--body").Append(body)
 	case option.None:
 		for a in rest {
-			if a == "--body" || strings.HasPrefix(a, "--body=") {
+			if a == "--body" || a == "-body" || strings.HasPrefix(a, "--body=") || strings.HasPrefix(a, "-body=") {
 				return rest
 			}
 		}

@@ -27,7 +27,7 @@ let shared = Res{id: 0}
 func moved() {
 	let a = open(1)
 	let b = a
-	lend(a) //want: flow
+	lend(a) //want: flow // want S108
 	keep(b)
 }
 
@@ -36,45 +36,45 @@ func maybe(n int) {
 	if cond(n) {
 		a.Close()
 	}
-	lend(a) //want: flow
+	lend(a) //want: flow // want S108
 }
 
 func lent(n int, p Res, q own Res) {
-	keep(p) //want: flow
+	keep(p) //want: flow // want S108
 	keep(q)
 }
 
 func Give(p Res) Res {
-	return p //want: flow
+	return p //want: flow // want S108
 }
 
 func nested() {
 	let a = open(1)
 	run() {
-		a.Close() //want: flow
+		a.Close() //want: flow // want S108
 	}
 }
 
 func crossed() {
 	let a = open(1)
-	both(a, take(a)) //want: flow
+	both(a, take(a)) //want: flow // want S108
 }
 
 func dropped() {
-	open(1)         //want: flow
-	let _ = open(2) //want: flow
+	open(1)         //want: flow // want S108
+	let _ = open(2) //want: flow // want S108
 }
 
 func replaced() {
 	let mut a = open(1)
 	run() {
-		a = open(2) //want: flow
+		a = open(2) //want: flow // want S108
 	}
 	keep(a)
 }
 
 func global() {
-	keep(shared) //want: flow
+	keep(shared) //want: flow // want S108
 }
 
 func main() {}
