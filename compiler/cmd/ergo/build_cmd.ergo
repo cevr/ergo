@@ -3,12 +3,12 @@ import compiler/check/store
 import compiler/check/types
 import compiler/cmd/ergo/stdroot
 import compiler/driver
+import compiler/nativeabi
 import compiler/nativert
 import compiler/nb2/backend
 import compiler/nb2/emit
 import compiler/nb2/fromcheck
 import compiler/nb2/mir
-import compiler/nb2/rc
 import compiler/objfmt
 import compiler/syntax
 import compiler/testexec
@@ -303,43 +303,188 @@ func buildCmdSharedName(fn string, exported []string) string {
 	""
 }
 
+// buildCmdSharedInit is the object of a shared library's DT_INIT function,
+// the library's part of nativert's hosted main: it defines the word
+// HostedLinuxSchedSlotSymbol and stores in it the offset of
+// HostedLinuxSchedVarSymbol from the thread pointer, which lowered prologues
+// read. The offset is the word's initial-exec GOT slot, which the loader
+// fills. The thread pointer stays libc's, and the runtime takes a thread's
+// block at its first use.
 func buildCmdSharedInit() []byte fails buildCmdSharedRefused {
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let at = o.AppendDataBytes([]byte{byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0), byte(0)}, uint32(8))
+	let slot = o.AddSym(objfmt.SymSpec{Name: nativeabi.HostedLinuxSchedSlotSymbol, Bind: objfmt.BindGlobal, Kind: objfmt.SymObject, Sec: objfmt.SecData, Value: uint64(at), Size: uint64(8)})
+	let sched = o.EnsureUndefSym(nativeabi.HostedLinuxSchedVarSymbol)
 	let mut a = objfmt.NewAmd64Asm()
 	a.Prologue(uint32(0))
+	// mov rax, [rip + sched@GOTPCREL]: buildCmdSharedInitialExec makes it
+	// @GOTTPOFF, which the object writer has no kind for.
+	a.Code.U8(uint32(0x48))
+	a.Code.U8(uint32(0x8b))
+	a.Code.U8(uint32(0x05))
+	a.Relocs = a.Relocs.Append(objfmt.AsmReloc{Off: uint32(a.Code.Size()), Kind: objfmt.RelocGotPCRel, Sym: sched, Addend: uint64(0)})
+	a.Code.U32(uint32(0))
+	a.LeaRipSym(objfmt.X64Rcx, slot, uint64(0))
+	a.StoreMem(objfmt.X64Rax, objfmt.X64Rcx, 0)
 	a.Epilogue(uint32(0))
 	let _ = objfmt.EmitAmd64Func(&o, "ergo_shared_init", objfmt.BindLocal, &a) catch {
 	case objfmt.UndefinedLabel:
 		fail buildCmdSharedRefused{Why: "shared init: an undefined label"}
 	}
-	objfmt.WriteELF64(o) catch {
+	// ergo_task.c calls ergo_actor_tls_get only when it is linked, by a weak
+	// reference, and the shared link refuses such a call left undefined. No
+	// hosted unit defines it, so this one answers NULL: a library's threads
+	// have no actor context, and the caller does the same for NULL as for no
+	// definition. The library does not export it. The row
+	// OBJFMT-LINKS-A-GUARDED-CALL-TO-A-WEAK-UNDEFINED-SYMBOL-AS-LD-DOES-WHERE-THE-SHARED-LINK-REFUSES-IT
+	// deletes this stand-in.
+	let mut none = objfmt.NewAmd64Asm()
+	none.Prologue(uint32(0))
+	none.MovImm64(objfmt.X64Rax, uint64(0))
+	none.Epilogue(uint32(0))
+	let _ = objfmt.EmitAmd64Func(&o, "ergo_actor_tls_get", objfmt.BindGlobal, &none) catch {
+	case objfmt.UndefinedLabel:
+		fail buildCmdSharedRefused{Why: "shared init: an undefined label"}
+	}
+	let raw = objfmt.WriteELF64(o) catch {
 	case objfmt.ObjError as e:
 		fail buildCmdSharedRefused{Why: "shared init: " + e.Reason}
 	}
+	buildCmdSharedInitialExec(raw)
 }
 
-func buildCmdSharedStub() []byte fails buildCmdSharedRefused {
-	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
-	let mut a = objfmt.NewAmd64Asm()
-	a.Prologue(uint32(0))
-	a.MovImm64(objfmt.X64Rax, uint64(0))
-	a.Epilogue(uint32(0))
-	let _ = objfmt.EmitAmd64Func(&o, "ergo_tb_all", objfmt.BindGlobal, &a) catch {
-	case objfmt.UndefinedLabel:
-		fail buildCmdSharedRefused{Why: "shared stub: an undefined label"}
+// buildCmdSharedInitialExec is the relocatable object raw with each
+// R_X86_64_GOTPCREL relocation (9) made R_X86_64_GOTTPOFF (22): the same
+// field of the same load, of a slot holding a thread-local word's offset.
+func buildCmdSharedInitialExec(raw []byte) []byte {
+	let mut out = raw.Clone()
+	for sec in buildCmdSharedSections(raw, 4) {
+		for k in 0..sec.size/24 {
+			let at = sec.off + 24*k + 8
+			if u32leAt(raw, at) == uint32(9) {
+				out[at] = byte(22)
+			}
+		}
 	}
-	objfmt.WriteELF64(o) catch {
-	case objfmt.ObjError as e:
-		fail buildCmdSharedRefused{Why: "shared stub: " + e.Reason}
+	out
+}
+
+// buildCmdSharedSection is where a section of an ELF64 file lies, and the
+// index of the section its sh_link names.
+type buildCmdSharedSection {
+	off  int,
+	size int,
+	link int,
+}
+
+// buildCmdSharedSections is the sections of the ELF64 file raw whose type is
+// kind, or every section for kind -1. Offsets and sizes are read as 32 bits.
+func buildCmdSharedSections(raw []byte, kind int) []buildCmdSharedSection {
+	let table = int(u32leAt(raw, 40))
+	let mut out = []buildCmdSharedSection{}
+	for s in 0..(int(raw[60]) | int(raw[61])<<8) {
+		let at = table + 64*s
+		if kind < 0 || int(u32leAt(raw, at+4)) == kind {
+			out = out.Append(buildCmdSharedSection{off: int(u32leAt(raw, at+24)), size: int(u32leAt(raw, at+32)), link: int(u32leAt(raw, at+40))})
+		}
 	}
+	out
 }
 
-func buildCmdSharedRuntime() [][]byte {
-	let all = nativert.PrebuiltLinuxAmd64()
-	[][]byte{all[0], all[4], all[5], all[6], all[7]}
+// buildCmdSharedSymbols is the names the ELF64 file raw defines for other
+// objects and the names it needs from them, read from its symbol tables of
+// section type table; a weak reference is no need. objfmt.DecodeELF64 is not
+// used: it refuses a hosted unit's initial-exec relocations, which this does
+// not read.
+func buildCmdSharedSymbols(raw []byte, table int) ([]string, []string) {
+	let mut defines = []string{}
+	let mut wanted = []string{}
+	let all = buildCmdSharedSections(raw, -1)
+	for tab in buildCmdSharedSections(raw, table) {
+		let names = all[tab.link].off
+		for k in 1..tab.size/24 {
+			let at = tab.off + 24*k
+			let bind = int(raw[at+4]) >> 4
+			let undefined = raw[at+6] == byte(0) && raw[at+7] == byte(0)
+			if bind == 0 || (undefined && bind != 1) {
+				continue
+			}
+			let start = names + int(u32leAt(raw, at))
+			let mut end = start
+			for raw[end] != byte(0) {
+				end = end + 1
+			}
+			let name = raw[start:end].Text()
+			if undefined {
+				wanted = wanted.Append(name)
+			} else {
+				defines = defines.Append(name)
+			}
+		}
+	}
+	(defines, wanted)
 }
 
-func buildCmdSharedLibrary(prog load.Program, root string, externs string, targetName string) buildCmdShared fails buildCmdSharedRefused {
+// buildCmdSharedObjects is objs followed by the hosted runtime units they
+// reach, as an archive link picks its members: the shared link takes every
+// input it is given, and some units (actor.c) cannot be in a shared object.
+// The hosted main is never picked: buildCmdSharedInit is a library's start.
+// A runtime name no unit defines is refused here, where the link would
+// import it from libc.
+func buildCmdSharedObjects(objs [][]byte) [][]byte fails buildCmdSharedRefused {
+	let units = nativert.PrebuiltLinuxAmd64Hosted()
+	let mut owner = Map[string, int]{}
+	for i, unit in nativert.PrebuiltLinuxAmd64HostedNames() {
+		if unit == "hosted_main.c" {
+			continue
+		}
+		let (defines, _) = buildCmdSharedSymbols(units[i], 2)
+		for name in defines {
+			owner[name] = i
+		}
+	}
+	for obj in objs {
+		let (defines, _) = buildCmdSharedSymbols(obj, 2)
+		for name in defines {
+			owner[name] = -1
+		}
+	}
+	let mut out = objs
+	let mut picked = Map[int, bool]{}
+	let mut at = 0
+	for at < out.Len() {
+		let (_, wanted) = buildCmdSharedSymbols(out[at], 2)
+		at = at + 1
+		for name in wanted {
+			match owner.Get(name) {
+			case option.Some{Value: unit}:
+				if unit >= 0 && picked.Get(unit) == option.None {
+					picked[unit] = true
+					out = out.Append(units[unit])
+				}
+			case option.None:
+				if strings.HasPrefix(name, "ergo_") {
+					fail buildCmdSharedRefused{Why: "shared runtime: no hosted unit defines " + name}
+				}
+			}
+		}
+	}
+	out
+}
+
+func buildCmdSharedLibrary(prog load.Program, root string, externs string, targetName string, platform string, links []driver.CLink) buildCmdShared fails buildCmdSharedRefused {
+	if platform != "linux/amd64" {
+		fail buildCmdSharedRefused{Why: "link platform: ergo build --lib --shared links linux/amd64 only, not " + platform}
+	}
+	let hosted = backend.HostedPlanFor(prog, root, links)
+	match backend.UnlinkedWhy(hosted) {
+	case option.Some as why:
+		fail buildCmdSharedRefused{Why: why.Value}
+	case option.None:
+	}
+	if hosted.Static.Len() > 0 {
+		fail buildCmdSharedRefused{Why: "link c: a shared library does not link the static library " + hosted.Static[0]}
+	}
 	let mut at = -1
 	for i, d in prog.Loaded {
 		if d.Path == root {
@@ -390,15 +535,14 @@ func buildCmdSharedLibrary(prog load.Program, root string, externs string, targe
 		lines = lines.Append("nb2 refused " + strconv.Itoa(layoutErrs.Len()) + " construct(s)")
 		fail buildCmdSharedRefused{Why: strings.Join(lines, "\n")}
 	}
-	let counted = rc.Insert(mp)
-	let progObj = emit.ObjectRC(counted, false) catch {
+	let progObj = emit.HostedObjectFor(emit.LinuxAmd64, mp) catch {
 	case emit.NotEmitted as n:
 		fail buildCmdSharedRefused{Why: n.Op + ": " + n.Why}
 	}
 	let mut names = []string{}
 	let mut syms = []string{}
-	for fi in 0..counted.Funcs.Len() {
-		let fn = counted.Funcs[fi].Name
+	for fi in 0..mp.Funcs.Len() {
+		let fn = mp.Funcs[fi].Name
 		let cname = buildCmdSharedName(fn, exported)
 		if cname != "" {
 			names = names.Append(cname)
@@ -406,18 +550,11 @@ func buildCmdSharedLibrary(prog load.Program, root string, externs string, targe
 		}
 	}
 	let initRaw = try buildCmdSharedInit()
-	let startRaw = objfmt.WriteELF64(objfmt.DevStartX64("main")) catch {
-	case objfmt.ObjError as e:
-		fail buildCmdSharedRefused{Why: "shared start: " + e.Reason}
-	}
-	let stubRaw = try buildCmdSharedStub()
-	let mut objs = [][]byte{startRaw, initRaw, progObj, stubRaw}
-	for ro in buildCmdSharedRuntime() {
-		objs = objs.Append(ro)
-	}
-	let linked = objfmt.LinkSharedObject(objfmt.LinkELF64Shared, objs, "ergo_shared_init", "lib"+targetName+".so", names, syms) catch {
-	case objfmt.NotLinked as n:
-		fail buildCmdSharedRefused{Why: n.Op + ": " + n.Reason}
+	let objs = try buildCmdSharedObjects([][]byte{initRaw, progObj})
+	let libraries = []string{"libc.so.6"}.Concat(hosted.Shared)
+	let linked = objfmt.LinkHostedSharedObject(objfmt.LinkELF64Shared, objs, "ergo_shared_init", "lib"+targetName+".so", names, syms, libraries) catch {
+	case objfmt.NotLinked as e:
+		fail buildCmdSharedRefused{Why: e.Op + ": " + e.Reason}
 	}
 	let mut header = "// Code generated by ergo build --lib --shared. DO NOT EDIT.\n#ifndef ERGO_" + strings.ToUpper(targetName) + "_H\n#define ERGO_" + strings.ToUpper(targetName) + "_H\n\n"
 	for nm in names {
@@ -664,7 +801,7 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 			filepath.Join([]string{workDir, plan.OutputPath})
 		}
 		if opts.Shared {
-			let lib = buildCmdSharedLibrary(loaded, pkgPath, nativeExterns(stdDir), plan.TargetName) catch {
+			let lib = buildCmdSharedLibrary(loaded, pkgPath, nativeExterns(stdDir), plan.TargetName, plan.Platform, links) catch {
 			case buildCmdSharedRefused as r:
 				emitBuildError(cmdName, opts.Json, 1, "native route refused: "+r.Why)
 				return 1
@@ -1173,7 +1310,7 @@ law TheTsBindingNamesEachExportedSymbol(n uint8) {
 		io.Stderr: rec,
 		io.Stdin:  io.NewInput(""),
 	} {
-		Dispatch([]string{"build", "--lib", "--shared", "--ts", "-o", "/ws/out", "./mem"}, "/ws", []string{})
+		Dispatch([]string{"build", "--lib", "--shared", "--ts", "--platform", "linux/amd64", "-o", "/ws/out", "./mem"}, "/ws", []string{})
 	}
 	if code != 0 {
 		return false
@@ -1226,6 +1363,103 @@ law TheTsBindingNamesEachExportedSymbol(n uint8) {
 		}
 	}
 	ok && slices.Equal(got, names)
+}
+
+// buildCmdSharedSample is ergo build --lib --shared --platform platform of a
+// package say holding src, in memory: its exit code, what it printed, and
+// the library's bytes (none when it wrote no library).
+func buildCmdSharedSample(src string, platform string) (int, string, []byte) {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/say") catch {
+	case fs.Denied | fs.Failed:
+		return (-1, "", []byte{})
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (-1, "", []byte{})
+	}
+	mem.WriteFile("/ws/say/say.ergo", src) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return (-1, "", []byte{})
+	}
+	let rec = io.NewRecorder()
+	let code = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: rec,
+		io.Stderr: rec,
+		io.Stdin:  io.NewInput(""),
+	} {
+		Dispatch([]string{"build", "--lib", "--shared", "--platform", platform, "-o", "/ws/out", "./say"}, "/ws", []string{})
+	}
+	let image = mem.ReadFile("/ws/out/libsay.so") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		""
+	}
+	(code, rec.Text(), image.Bytes())
+}
+
+// ASharedLibraryHoldsItsRuntimeAndStartsIt: the library ergo build --lib
+// --shared writes defines its exported function and nothing else for its
+// host, asks the host for no runtime name, and its DT_INIT function loads
+// the scheduler word's thread-pointer offset from the slot the loader fills
+// (R_X86_64_TPOFF64) and stores it, which lowered prologues need before the
+// first call. An address in the image is the offset in the file.
+law ASharedLibraryHoldsItsRuntimeAndStartsIt(text bool) {
+	let src = if text { "func Say(s string) string {\n\ts + s\n}\n" } else { "func Say(a int) int {\n\ta + 2\n}\n" }
+	let (code, _, image) = buildCmdSharedSample(src, "linux/amd64")
+	if code != 0 || image.Len() == 0 {
+		return false
+	}
+	let (defines, wanted) = buildCmdSharedSymbols(image, 11)
+	if !slices.Equal(defines, []string{"Say"}) {
+		return false
+	}
+	for name in wanted {
+		if strings.HasPrefix(name, "ergo_") {
+			return false
+		}
+	}
+	let mut start = 0
+	for sec in buildCmdSharedSections(image, 6) {
+		for k in 0..sec.size/16 {
+			if u32leAt(image, sec.off+16*k) == uint32(12) {
+				start = int(u32leAt(image, sec.off+16*k+8))
+			}
+		}
+	}
+	if start == 0 {
+		return false
+	}
+	let mut slots = []int{}
+	for sec in buildCmdSharedSections(image, 4) {
+		for k in 0..sec.size/24 {
+			if u32leAt(image, sec.off+24*k+8) == uint32(18) {
+				slots = slots.Append(int(u32leAt(image, sec.off+24*k)))
+			}
+		}
+	}
+	for at in start..start+16 {
+		// mov rax, [rip+slot]; lea rcx, [rip+word]; mov [rcx], rax
+		let load = u32leAt(image, at)&uint32(0xffffff) == uint32(0x058b48)
+		let word = u32leAt(image, at+7)&uint32(0xffffff) == uint32(0x0d8d48)
+		let store = u32leAt(image, at+14)&uint32(0x3fffff) == uint32(0x018948)
+		if load && word && store {
+			return slices.Contains(slots, at+7+int(u32leAt(image, at+3)))
+		}
+	}
+	false
+}
+
+// SharedLibraryRefusesAnotherPlatform holds the diagnostic of a platform
+// --shared does not link; it wrote a linux/amd64 file there before.
+test SharedLibraryRefusesAnotherPlatform {
+	for platform in []string{"linux/arm64", "darwin/arm64"} {
+		let (code, printed, image) = buildCmdSharedSample("func Say(a int) int {\n\ta + 2\n}\n", platform)
+		assert code == 1
+		assert image.Len() == 0
+		assert strings.Contains(printed, "link platform: ergo build --lib --shared links linux/amd64 only, not "+platform)
+	}
 }
 
 // nativeLawProgram is the source of seed k: a package with no entry, a

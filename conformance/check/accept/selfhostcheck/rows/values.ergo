@@ -26,12 +26,12 @@ func tail(name string) int {
 	if name == "" {
 		return 0
 	}
-	Bad //want: rows
+	Bad //want: rows // want S101
 }
 
 func item(name string) Item fails NotFound {
 	if name == "" {
-		return Bad //want: rows
+		return Bad //want: rows // want S101
 	}
 	Item{name: name}
 }
@@ -42,7 +42,7 @@ func itself() Bad {
 
 func names(n int) []string {
 	if n == 0 {
-		return NotFound //want: rows
+		return NotFound //want: rows // want S101
 	}
 	[]string{"a"}
 }

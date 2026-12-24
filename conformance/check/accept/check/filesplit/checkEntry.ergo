@@ -1,2 +1,2 @@
 // checkEntry (entry.go): main with type parameters.
-func main[T]() {}
+func main[T]() {} // want S113

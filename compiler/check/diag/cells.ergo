@@ -4,8 +4,9 @@
 // writes in place, so nothing that holds one reaches another task:
 //   - an escaping frame never captures a local that holds one (Cells,
 //     through the capture rule's frames: captures.ergo);
-//   - no type argument holds one: a generic body, a queue, a Ref or a
-//     Task could carry it to another task;
+//   - no type argument holds one, inferred or written, of a call or of a
+//     type (cellsWritten): a generic body, a queue, a Ref or a Task could
+//     carry it to another task;
 //   - no package let holds one: every task reads a package let;
 //   - a value that holds one converts to no other operation type, which
 //     would hide the cell from these rules (expr's noteConv).
@@ -28,8 +29,8 @@ import slices
 import strings
 
 // Cells is S108 at each use of a local that holds a provider cell in an
-// escaping frame, at each call whose type argument holds one, and at
-// each package let that holds one. It reads the package's files and
+// escaping frame, at each call and each written type whose type argument
+// holds one, and at each package let that holds one. It reads the package's files and
 // declarations (k), the typer's local types, calls and instantiations
 // (t), and walks the types in a copy of s.
 func Cells(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
@@ -88,6 +89,11 @@ func Cells(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
 			}
 		}
 	}
+	for f in 0..k.Parsed.Len() {
+		for d in cellsWritten(&st, k, f) {
+			out = out.Append(d)
+		}
+	}
 	for c in t.Insts {
 		let params = if c.Fn >= 0 && c.Fn < k.Fns.Len() { k.Fns[c.Fn].Params } else { []string{} }
 		for a in c.Args {
@@ -100,11 +106,81 @@ func Cells(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
 			let n = syntax.NodeAt(p.Tree, row)
 			let at = syntax.NodePos(p, n)
 			let arg = types.Text(st, types.Names{Params: params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, a)
-			out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, n) - at, Code: CodeType, Message: "\(arg) holds the provider cell \(h), which is confined to the task that made it, and a type argument may carry it to another task (a generic body, a queue, a Ref, a Task) (types.md, Interface assignability 6)"})
+			out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, n) - at, Code: CodeType, Message: cellsArgText(arg, h)})
 			break
 		}
 	}
 	out
+}
+
+// cellsArgText is the message for the type argument arg, which holds h.
+func cellsArgText(arg string, h string) string { "\(arg) holds the provider cell \(h), which is confined to the task that made it, and a type argument may carry it to another task (a generic body, a queue, a Ref, a Task) (types.md, Interface assignability 6)" }
+
+// cellsWritten is S108 at each instance written as a type in file f (a
+// field's Option[Bag], a parameter's, a let's, a literal's) one of whose
+// type arguments holds a cell, as Cells gives it for a call's (the Go
+// checker's instantiateExprs records both). A row argument holds none.
+// Map[K, V] is a node kind of its own, and an instance only where the
+// package declares its own Map (grammar.md, Parser 8): Map[K, V, H] is
+// the prelude's map, whose hashTable the Go checker records no instance of.
+func cellsWritten(s mut store.Store, k expr.Pkg, f int) []Diag {
+	let mut out = []Diag{}
+	let p = k.Parsed[f]
+	if p.Failed {
+		return out
+	}
+	for i in 0..syntax.NumNodes(p.Tree) {
+		let x = syntax.NodeAt(p.Tree, i)
+		let kd = syntax.KindOf(p.Tree, x)
+		if kd != syntax.KIndexExpr && (kd != syntax.KMapType || option.IsSome(dense.Unpack(syntax.MapTypeOf(p.Tree, x).Hashing))) {
+			continue
+		}
+		let params = cellsParams(p, k.Ps, f, x)
+		let ty = types.Resolve(s, types.NewEnv(*s, k.Parsed, p, params, k.Kinds, k.Ext, k.Foreign, k.Ifaces), x)
+		if store.KindOfType(*s, ty) != store.KInstance {
+			continue
+		}
+		for a in store.OperandsOf(*s, ty) {
+			let h = expr.HoldsCell(s, k, a)
+			if h == "" {
+				continue
+			}
+			let at = syntax.NodePos(p, x)
+			let arg = types.Text(*s, types.Names{Params: params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}, a)
+			out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: CodeType, Message: cellsArgText(arg, h)})
+			break
+		}
+	}
+	out
+}
+
+// cellsParams is the bracket parameters of the declaration of file f that
+// x stands in.
+func cellsParams(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.Node]) []string {
+	let mut cur = bind.PNodeOf(ps, f, x)
+	for {
+		let up = match dense.Unpack(bind.ParentOf(ps, cur)) {
+		case option.Some{Value: up}:
+			up
+		case option.None:
+			return []string{}
+		}
+		let (_, row) = bind.RowOf(ps, up)
+		let tps = match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, row)) {
+		case syntax.TypeDecl as td:
+			dense.Unpack(td.TypeParams)
+		case syntax.FuncDecl as fd:
+			dense.Unpack(fd.TypeParams)
+		case _:
+			option.None
+		}
+		match tps {
+		case option.Some{Value: tp}:
+			return types.BracketNames(p, tp)
+		case option.None:
+		}
+		cur = up
+	}
 }
 
 // cellsHeldAt is the cell the local declared at the name node x of file f
@@ -256,4 +332,17 @@ law CellsStayOnTheirTask(n int) {
 		ok = ok && slices.Contains(got, l)
 	}
 	ok
+}
+
+// AWrittenTypeArgumentIsRefusedAsACallsIs: over the cell model's types H,
+// the instance id[H] of a call and the instances Slot[H] of a field,
+// Slot[(H, A)] of a generic record's field and Map[int, H] of the
+// package's own Map are refused exactly when H holds a cell.
+law AWrittenTypeArgumentIsRefusedAsACallsIs(n int) {
+	let count = cellsHolders.Len()
+	let h = cellsHolders[(n%count+count)%count]
+	let line = strings.Count(cellsModel, "\n") + 1
+	let src = cellsModel + "type Slot[T] { v T }\n\ntype Use {\n\tm Map[int, \(h.typ)],\n\ts Slot[\(h.typ)],\n}\n\ntype Pair[A] {\n\ts Slot[(\(h.typ), A)],\n\tp Slot[A],\n}\n\nfunc call(x \(h.typ)) {\n\tlet _ = id[\(h.typ)](x)\n}\n\ntype Map[K, V] { k K, v V }\n"
+	let got = cellsLines(src)
+	if h.holds { got == []int{line + 3, line + 4, line + 8, line + 13} } else { got.Len() == 0 }
 }

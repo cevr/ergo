@@ -1587,7 +1587,31 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		// it (actor.StartMachine's R | W | time.Scheduler at M's rows), with
 		// or without a with around the call (rows.md, Capability rows 2).
 		let resolved = rowsInstUses(env, s, n, uses)
-		if checkSimple(w, s, resolved) || ownRowParams(env, w, s, k, x, c.Fun, uses) {
+		let instanced = dense.In(env.wired, n) && dense.Of(env.wired, n) >= 0
+		let row0 = if instanced { env.wiredRows[dense.Of(env.wired, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-2]) }
+		// A trailing block is walked before the call is charged: what it
+		// charges binds the callee's row parameters (blocksCall).
+		let (row, asked) = match dense.Unpack(c.Trailing) {
+		case option.Some{Value: b}:
+			blocksCall(env, w, s, k, x, b, ops, row0, uses)
+		case option.None:
+			(row0, uses)
+		}
+		if isSome(dense.Unpack(c.Trailing)) && !simple(s, uses) {
+			for u in asked {
+				if w.meter.Out {
+					return
+				}
+				let kind = store.KindOfType(s, u)
+				let own = kind == store.KParam && store.ArgOf(s, u) < w.rowParams.Len() && w.rowParams[store.ArgOf(s, u)]
+				if own || kind != store.KWired && simple(s, []dense.ID[store.TKey]{u}) {
+					charge(w, s, x, u, "")
+				}
+			}
+			if w.frames.Len() > 0 {
+				instCharges(env, w, s, n, uses, 0)
+			}
+		} else if checkSimple(w, s, resolved) || ownRowParams(env, w, s, k, x, c.Fun, uses) {
 			let charged = if simple(s, resolved) { resolved } else { uses }
 			for u in charged {
 				if w.meter.Out {
@@ -1597,14 +1621,6 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			}
 		} else if w.frames.Len() > 0 {
 			instCharges(env, w, s, n, uses, 0)
-		}
-		let instanced = dense.In(env.wired, n) && dense.Of(env.wired, n) >= 0
-		let row0 = if instanced { env.wiredRows[dense.Of(env.wired, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-2]) }
-		let row = match dense.Unpack(c.Trailing) {
-		case option.Some{Value: b}:
-			blockArg(env, w, s, k, b, ops[syntax.Len(c.Args)], row0)
-		case option.None:
-			row0
 		}
 		if !instanced && writesWired(s, row) {
 			return
@@ -1749,20 +1765,20 @@ func isWith(p syntax.Parsed, fun dense.ID[syntax.Node]) bool {
 }
 
 // withBlock walks the block b of a with (context.go with): a try in it
-// lets its failure escape the target, as anywhere in the body (rows.md,
-// With 6). What it charges is checked where it is charged, and
-// withFacts drops the sites of what the with's operands bind (With 2).
-// Its operands are not walked either: an inline context's providers
-// charge the target and a local context's are charged at the with
-// (D-E5), both unread here. Its last expression is the with's value:
-// when the with's failure escapes at esc (a try on it, or the body's
-// tail), a call there escapes at esc, so the with is fallible when its
-// last expression is (With 6); otherwise it is walked as a value a catch
-// on the with handles.
+// lets its failure escape the target, as anywhere in the body
+// (rows.md, With 6), and so does a try on the with, which covers the
+// whole block (handlers.go try): the block keeps the walk's try depth.
+// What it charges is checked where it is charged, and withFacts drops
+// the sites of what the with's operands bind (With 2). Its operands
+// are not walked either: an inline context's providers charge the
+// target and a local context's are charged at the with (D-E5), both
+// unread here. Its last expression is the with's value: when the
+// with's failure escapes at esc (a try on it, or the body's tail), a
+// call there escapes at esc, so the with is fallible when its last
+// expression is (With 6); otherwise it is walked as a value a catch on
+// the with handles.
 func withBlock(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[syntax.Node], esc option.Option[dense.ID[syntax.Node]]) {
 	let tr = k.Parsed[w.file].Tree
-	let tries = w.tries
-	w.tries = 0
 	let l = syntax.BlockStmtOf(tr, b).List
 	let n = syntax.Len(l)
 	for i in 0..n {
@@ -1785,7 +1801,23 @@ func withBlock(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[s
 		walk(env, w, s, k, y)
 		w.quiet = w.quiet - quiet
 	}
-	w.tries = tries
+}
+
+// WithBlockUnderTryNeedsNoTry: try covers the whole expression to its
+// right, so under try with a fallible call anywhere in the block escapes
+// where it stands, checked against the function's error row; with no try
+// on the with it is unhandled (withBlock; rows.md, Error rows 3 and With
+// 6). Drawn are the call's place in the block, the try, and whether the
+// function's row lists the failure.
+law WithBlockUnderTryNeedsNoTry(n int) {
+	let m = (n%18 + 18) % 18
+	let places = []string{"f(0)\n\t\t1", "let r = f(0)\n\t\tr", "let r = 1 + f(0)\n\t\tr", "if n > 1 {\n\t\t\tf(0)\n\t\t}\n\t\t1", "h(f(0))\n\t\t1", "let r = with Ctx {\n\t\t\tf(0)\n\t\t\t1\n\t\t}\n\t\tr"}
+	let mode = m / 6
+	let (row, word) = if mode == 0 { (" fails E", "try ") } else if mode == 1 { ("", "try ") } else { (" fails E", "") }
+	let src = "type Svc { Use() int }\ntype Impl { id int } implements Svc\nfunc Use(i Impl) int { i.id }\nlet Ctx = context { Svc: Impl{id: 1} }\ntype E {}\nfunc f(v int) int fails E { v }\nfunc h(v int) int { v }\nfunc G(n int) int\(row) {\n\tlet v = \(word)with Ctx {\n\t\t\(places[m%6])\n\t}\n\tv\n}\n"
+	let at = strings.Index(src, "f(0)")
+	let want = if mode == 0 { []string{} } else if mode == 1 { []string{"\(at) S101 {E} escapes function G, whose error row {} does not list it; write: func G(n int) int fails E"} } else { []string{"\(at) S105 the failure {E} of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"} }
+	rowLines(src) == want
 }
 
 // WithBlockFailuresEscape: a try in a with's block lets its failure

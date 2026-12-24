@@ -1,62 +1,55 @@
 import atlas/drill
 import fs
+import github.com/cevr/ergo/modules/atlas/api
+import github.com/cevr/ergo/modules/atlas/api/apirpc
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/termstatus
 import io
-import option
 import os
+import rpc
 import term
 
-// tuiReadEvery is how long the dock waits for a key before it reads the ledger again.
-let tuiReadEvery = 500ms
-
-// tuiLedger is the dock's source on this machine: the ledger the daemon writes, read again after each wait for a key. The next row of this lane, "the dock's source is the daemon's own call", replaces this binding with a long-poll RPC.
-type tuiLedger { store memory.Store, keys term.Host } implements termstatus.DockSource
-
-func Next(l tuiLedger, seq int) termstatus.DockInput {
-	for {
-		let mut unread = ""
-		let events = l.store.Events(seq) catch {
-		case memory.StoreFailed as f:
-			unread = f.Reason
-			[]memory.StoredEvent{}
-		}
-		if events.Len() > 0 {
-			return termstatus.DockNews{Seq: events[events.Len()-1].Seq, Signals: termstatus.FrameSignalsOf(events)}
-		}
-		let key = l.keys.PollKey(tuiReadEvery) catch {
-		case io.ReadFailed:
-			return termstatus.DockPressed{Key: term.EndOfInput}
-		}
-		match key {
-		case option.Some[term.Key] as k:
-			return termstatus.DockPressed{Key: k.Value}
-		case option.None:
-			if unread != "" {
-				return termstatus.DockUnread{Reason: unread}
-			}
-		}
+// tuiAsk is one call of the daemon for the dock's news after seq; a call that cannot be made or fails is DockUnread with its reason.
+func tuiAsk(daemon apirpc.Client, seq int) termstatus.DockInput {
+	let news = daemon.DockNewsAfterChecked(api.DockNewsAfterInput{Seq: seq}) catch {
+	case memory.InvalidInput as e:
+		return termstatus.DockUnread{Reason: "\(e.Field): \(e.Reason)"}
+	case memory.StoreFailed as e:
+		return termstatus.DockUnread{Reason: e.Reason}
+	case rpc.Unrepresentable as e:
+		return termstatus.DockUnread{Reason: "\(e.Path) does not fit the wire"}
+	case rpc.Transport as e:
+		return termstatus.DockUnread{Reason: e.Reason}
 	}
+	termstatus.DockNews{Seq: news.Seq, Signals: news.Signals}
 }
 
-func runTui(e Env) fails os.Exit needs os.Ambient | go.Foreign {
-	if e.Parsed.Rest.Len() != 0 {
-		return failExit(2, "usage: atlas [--store PATH] tui")
-	}
+// tuiAt draws the dock of the daemon that answers Effect RPC at server, the URL `atlas remote` takes, until the reader leaves.
+func tuiAt(server string, now func() int64) fails os.Exit needs os.Ambient | go.Foreign {
 	let keys = term.NewHost()
-	with context { termstatus.DockSource: tuiLedger{store: e.Store, keys: keys}, io.Stdout: io.NewHost(), term.Terminal: keys } {
-		termstatus.DrawDock(e.Now)
+	let daemon = apirpc.NewClient(rpc.Dial(server))
+	let source = termstatus.NewNewsSource(func(seq int) termstatus.DockInput { tuiAsk(daemon, seq) }, keys)
+	with context { termstatus.DockSource: source, io.Stdout: io.NewHost(), term.Terminal: keys } {
+		termstatus.DrawDock(now)
 	} catch {
 	case term.NotTerminal:
 		return failExit(1, "atlas tui: standard input and output must be a terminal")
 	}
 }
 
+func runTui(e Env) fails os.Exit needs os.Ambient | go.Foreign {
+	let rest = e.Parsed.Rest
+	if rest.Len() != 2 || rest[0] != "--server" || rest[1] == "" {
+		return failExit(2, "atlas tui: name the daemon with --server URL (usage: atlas tui --server URL)")
+	}
+	try tuiAt(rest[1], e.Now)
+}
+
 func tuiCommand() Command {
 	Command{
 		Name:  "tui",
-		Usage: "atlas [--store PATH] tui",
-		Help:  "draws the dock of the daemon that serves PATH: how many units it works, a row for each, redrawn as they move. Down opens the rows on a small terminal, Escape closes them, Ctrl-C ends it.",
+		Usage: "atlas tui --server URL",
+		Help:  "draws the dock of the daemon that serves URL (http://ADDR/rpc, as `atlas remote` takes it): how many units it works, a row for each, redrawn as the daemon records news. Down opens the rows on a small terminal, Escape closes them, Ctrl-C ends it.",
 		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 			try runTui(e)
 		},

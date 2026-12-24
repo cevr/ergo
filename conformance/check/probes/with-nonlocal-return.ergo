@@ -1,11 +1,10 @@
-// want S109
 type Fault {}
-func unused() fails Fault { return Fault{} }
+func unused() fails Fault { return Fault{} } // want S108
 type Store { Get() string }
 type Mem {} implements Store
 func Get(_ Mem) string { return "value" }
 func f() string needs Console {
-	with context { Store: Mem{} } {
+	with context { Store: Mem{} } { // want S108
 		Console.Println("\(Store.Get())")
 		return "inner"
 	}

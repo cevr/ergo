@@ -1,8 +1,7 @@
-// want S108
 import timeout
 func main() needs Console | Ambient {
 	let value = with context { Scheduler: NewLiveScheduler() } {
-		timeout.After(9223372036854775807s) { "ok" }
+		timeout.After(9223372036854775807s) { "ok" } // want S108
 	} catch {
 	case timeout.Expired:
 		"late"

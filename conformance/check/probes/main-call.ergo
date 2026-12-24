@@ -1,3 +1,2 @@
-// want S109
-func helper() { main() }
+func helper() { main() } // want S113
 func main()   {}

@@ -2217,6 +2217,98 @@ func resolveConstPattern(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpac
 	mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 }
 
+// matchChecksSubject is one type a pattern names, for
+// FieldPatternsNeedARecord: the subject's type, the pattern's head, its type
+// as the Go checker prints it, the text it offers for the bare test, and
+// whether the type is a record.
+type matchChecksSubject { of string, head string, name string, bare string, record bool }
+
+func matchChecksSubjects() []matchChecksSubject {
+	[]matchChecksSubject{
+		matchChecksSubject{of: "int", head: "int", name: "int", bare: "int", record: false},
+		matchChecksSubject{of: "byte", head: "byte", name: "uint8", bare: "byte", record: false},
+		matchChecksSubject{of: "Num", head: "Num", name: "Num", bare: "Num", record: false},
+		matchChecksSubject{of: "Pair", head: "Pair", name: "Pair", bare: "Pair", record: false},
+		matchChecksSubject{of: "Fn", head: "Fn", name: "Fn", bare: "Fn", record: false},
+		matchChecksSubject{of: "T", head: "T", name: "T", bare: "T", record: false},
+		matchChecksSubject{of: "Uni", head: "Uni", name: "Uni", bare: "Uni", record: false},
+		matchChecksSubject{of: "Wide", head: "Uni", name: "Uni", bare: "Uni", record: false},
+		matchChecksSubject{of: "List", head: "List", name: "List", bare: "List", record: false},
+		matchChecksSubject{of: "Arr", head: "Arr", name: "Arr", bare: "Arr", record: false},
+		matchChecksSubject{of: "Dict", head: "Dict", name: "Dict", bare: "Dict", record: false},
+		matchChecksSubject{of: "Many[int]", head: "Many[int]", name: "Many[int]", bare: "this expression", record: false},
+		matchChecksSubject{of: "Mach", head: "Mach", name: "Mach", bare: "Mach", record: false},
+		matchChecksSubject{of: "Rec", head: "Rec", name: "", bare: "", record: true},
+		matchChecksSubject{of: "Box[int]", head: "Box[int]", name: "", bare: "", record: true},
+		matchChecksSubject{of: "Wide", head: "A", name: "", bare: "", record: true},
+	}
+}
+
+// FieldPatternsNeedARecord: a pattern with braces on a type that is not a
+// record is S108 at the pattern, naming the type, wherever the pattern
+// stands: the whole case, an element of a tuple or an alternative; on a
+// record it is not (rows.md, Totality 1). The reference is
+// matchChecksSubjects, the Go checker's rule as a table; the seed draws the
+// order of the types and where each pattern stands.
+law FieldPatternsNeedARecord(n int) {
+	let subjects = matchChecksSubjects()
+	let mut src = "type Num int\ntype Pair (int, int)\ntype Fn func(int) int\ntype List []int\ntype Arr [2]int\ntype Dict Map[string, int]\ntype Many[T] []T\ntype Rec { X int }\ntype Box[T] { X T }\ntype A { X int }\ntype B { Y int }\ntype C { Z int }\ntype Uni = A | B\ntype Wide = A | B | C\ntype Sig { V int }\nfunc next(s Rec, e Sig) Rec { s }\ntype Mach machine[Rec, Sig] { initial: Rec{0}, step: next }\n"
+	let mut want = []string{}
+	let from = ((n % subjects.Len()) + subjects.Len()) % subjects.Len()
+	for i in 0..subjects.Len() {
+		let c = subjects[(from+i)%subjects.Len()]
+		let inTuple = (n/2+i)%2 == 0
+		let (open, close, of) = if inTuple { ("(", ", _)", "(\(c.of), int)") } else { ("", "", c.of) }
+		let head = "func f\(i)[T](x T, v \(of)) int { match v { case "
+		let first = open + c.head + "{X: 1}" + close
+		let second = open + c.head + "{X: 2}" + close
+		let alternatives = (n/4+i)%2 == 0
+		if !c.record {
+			let at = src.Len() + head.Len() + open.Len()
+			let text = "\(c.name) is not a record, so it has no fields to match; write case \(c.bare): (rows.md, Totality 1)"
+			want = want.Append("\(at) S108 \(text)")
+			if alternatives {
+				want = want.Append("\(at + first.Len() + 3) S108 \(text)")
+			}
+		}
+		src = src + head + if alternatives { "\(first) | \(second)" } else { first } + ": 1\ncase _: 0 } }\n"
+	}
+	typerDiags(src) == strings.Join(want, "\n")
+}
+
+// matchChecksPatternFields is the fields the record pattern x matches on a
+// value of rt, the type its head names. A type that is not a record is
+// refused at the pattern, as the Go checker does (match.go record): one
+// with no literal form (typerNoLiteralForm), a slice, an array, a map or a
+// machine.
+func matchChecksPatternFields(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], head dense.ID[syntax.Node], rt dense.ID[store.TKey]) option.Option[[]mcFieldSpec] {
+	let kind = store.KindOfType(*s, underType(s, k, k.facts, rt))
+	let listed = kind == store.KSlice || kind == store.KArray || kind == store.KMap
+	if listed || typerNoLiteralForm(s, k, *t, rt) || isMachineDeclType(*s, k, k.facts, rt) {
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(typeText(*s, k, *t, rt)) is not a record, so it has no fields to match; write case \(matchChecksHeadText(k.Parsed[t.file], head)): (rows.md, Totality 1)"})
+		return option.None
+	}
+	recordFieldList(s, k, rt)
+}
+
+// matchChecksHeadText is a pattern's head as the Go checker's messages
+// write it (expr.go exprText): a name or a selector as written, any other
+// form "this expression".
+func matchChecksHeadText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let kd = syntax.KindOf(p.Tree, x)
+	if kd == syntax.KIdent {
+		return types.NameText(p, x)
+	}
+	if kd == syntax.KParenExpr {
+		return matchChecksHeadText(p, syntax.ParenExprOf(p.Tree, x).X)
+	}
+	if kd == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, x)
+		return "\(matchChecksHeadText(p, se.X)).\(types.NameText(p, se.Sel))"
+	}
+	"this expression"
+}
+
 func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace, x0 dense.ID[syntax.Node], subj dense.ID[store.TKey], colIdx int, letFor bool, nested int) mcResolved {
 	let p = k.Parsed[t.file]
 	let tr = p.Tree
@@ -2284,11 +2376,11 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 		case option.None:
 			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 		}
-		let (ctor0, rt, _, okHead) = resolveHeadType(s, k, t, *sp, tx, subj, colIdx, nested)
+		let (ctor0, rt, _, okHead) = resolveHeadType(s, k, t, *sp, tx, subj, colIdx, 0)
 		if !okHead {
 			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 		}
-		let fs = match recordFieldList(s, k, rt) {
+		let fs = match matchChecksPatternFields(s, k, t, x, tx, rt) {
 		case option.Some{Value: fl}:
 			fl
 		case option.None:
@@ -2448,11 +2540,11 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 		case option.None:
 			return ([]mcResolved{}, false)
 		}
-		let (ctor0, rt, _, okHead) = resolveHeadType(s, k, t, *sp, tx, subj, colIdx, nested)
+		let (ctor0, rt, _, okHead) = resolveHeadType(s, k, t, *sp, tx, subj, colIdx, 0)
 		if !okHead {
 			return ([]mcResolved{}, false)
 		}
-		let fs = match recordFieldList(s, k, rt) {
+		let fs = match matchChecksPatternFields(s, k, t, u, tx, rt) {
 		case option.Some{Value: fl}:
 			fl
 		case option.None:

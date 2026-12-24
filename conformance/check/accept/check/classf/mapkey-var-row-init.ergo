@@ -2,6 +2,6 @@ type Bang {}
 type Key[T] {}
 func KeyOf[T](x T) Key[T] { Key[T] }
 func mark() fails Bang { return Bang }
-let m = Map[Key[func() fails Bang], int]{h: 1}
+let m = Map[Key[func() fails Bang], int]{h: 1} // want S108
 let h = KeyOf(a)
-func a() { try mark() }
+func a() { try mark() } // want S101
