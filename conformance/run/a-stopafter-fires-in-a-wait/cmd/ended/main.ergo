@@ -1,0 +1,43 @@
+// ended: the last alarm of a virtual clock on which nothing sleeps fires,
+// then one is canceled as the program ends; a counted image leaves no live
+// block.
+import io
+import queue
+import task
+import testing
+import time
+
+func fires() string needs time.Scheduler {
+	let q = queue.New[int](1)
+	let t = task.Go() {
+		q.Pop() catch {
+		case queue.Closed:
+			0
+		}
+	}
+	let alarm = task.StopAfter(t, 1ns)
+	let end = match task.ExitOf(t) {
+	case task.Stopped:
+		"stopped"
+	case _:
+		"not stopped"
+	}
+	let _ = alarm.Cancel()
+	end
+}
+
+func cancels() bool needs time.Scheduler {
+	let t = task.Go() { 7 }
+	let alarm = task.StopAfter(t, 1ns)
+	let _ = task.ExitOf(t)
+	alarm.Cancel()
+}
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		with context { time.Scheduler: testing.NewVirtualClock(0) } {
+			io.Stdout.Print("fired: \(fires())\n")
+			io.Stdout.Print("canceled: \(cancels())\n")
+		}
+	}
+}
