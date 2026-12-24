@@ -3150,7 +3150,7 @@ func lawsRewindReuseProg() mir.Program {
 	let mut tab = mir.NewTable()
 	let it = mir.TInt
 	let sl = mir.SliceOf(&tab, it)
-	let taskTy = mir.Handle(&tab, "task.Task", it)
+	let taskTy = mir.Handle(&tab, "task", it)
 	let fnTy = mir.FuncOf(&tab, []int{}, it, false)
 	let ins = lawsRewindIns
 	let ext = lawsRewindExt
@@ -3193,8 +3193,8 @@ func lawsRewindFreshProg() mir.Program {
 	let mut tab = mir.NewTable()
 	let it = mir.TInt
 	let sl = mir.SliceOf(&tab, it)
-	let refTy = mir.Handle(&tab, "sync.Ref", it)
-	let taskTy = mir.Handle(&tab, "task.Task", it)
+	let refTy = mir.Handle(&tab, "ref", it)
+	let taskTy = mir.Handle(&tab, "task", it)
 	let fnTy = mir.FuncOf(&tab, []int{}, it, false)
 	let ins = lawsRewindIns
 	let ext = lawsRewindExt

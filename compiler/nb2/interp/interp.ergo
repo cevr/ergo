@@ -3840,8 +3840,8 @@ func interpRewindProg(seed int, n int) mir.Program {
 	let mut tab = mir.NewTable()
 	let it = mir.TInt
 	let sl = mir.SliceOf(&tab, it)
-	let refTy = mir.Handle(&tab, "sync.Ref", it)
-	let taskTy = mir.Handle(&tab, "task.Task", sl)
+	let refTy = mir.Handle(&tab, "ref", it)
+	let taskTy = mir.Handle(&tab, "task", sl)
 	let fnTy = mir.FuncOf(&tab, []int{}, sl, false)
 	let ins = interpRewindIns
 	let ext = interpRewindExt
@@ -3983,7 +3983,7 @@ func interpRewindProg(seed int, n int) mir.Program {
 // 'interp-rewind-drops-a-slice-made-before-the-mark'.
 law ARewoundMachineHoldsWhatItsMarkHeld(seed uint8, lenDraw uint8, useSSA bool) {
 	let s = int(seed)
-	let n = 2 + int(lenDraw%2)
+	let n = 5 + int(lenDraw%2)
 	let pre = interpRewindProg(s, n)
 	let p = if useSSA { mir.ProgramToSSA(pre) } else { pre }
 	let mut m = New(p, 50000)
