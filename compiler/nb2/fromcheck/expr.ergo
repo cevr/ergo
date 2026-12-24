@@ -84,6 +84,25 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 			return d
 		}
 	}
+	// A failure of a row variable (return e.Error in the arm of a
+	// Failed[E]) has the type rowArg gives E. An empty E has no value, so
+	// no path arrives here: a defect. An E of several is their union: the
+	// function fails with the member its tag names. Both come before the
+	// drop below, which would lose the failure of a unit function.
+	if ht.Kind == mir.KTuple && ht.Name == "row" && ht.Fields.Len() == 0 {
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: nb2: a failure of an empty row"), -1, -1))
+		label(fb, newLabel(fb))
+		let d = newLocal(fb, want)
+		emit(fb, ins(mir.OZero, d, -1, -1, -1))
+		return d
+	}
+	if ht.Kind == mir.KUnion && exprFailsHold(pb, fb.failset, ht.Variants) {
+		try tasksFailWith(pb, fb, l, ht.Variants, "a returned failure")
+		label(fb, newLabel(fb))
+		let d = newLocal(fb, want)
+		emit(fb, ins(mir.OZero, d, -1, -1, -1))
+		return d
+	}
 	// A value where nothing is wanted (the tail call of a unit body or
 	// arm, whose result the checker lets the statement drop): dropped.
 	if want == mir.TUnit {
@@ -107,6 +126,69 @@ func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
 		fail refuse("coerce: \(ht.Key) to \(wt.Key)")
 	}
 	refuse("coerce: \(ht.Name) to \(wt.Name)")
+}
+
+// exprFailsHold reports whether the fails row failset holds each of vs,
+// as a member or in a member that is a union (as raise finds it).
+func exprFailsHold(pb mut Pb, failset []int, vs []int) bool {
+	for v in vs {
+		let mut held = false
+		for own in failset {
+			held = held || own == v || variantIndexOf(pb, own, v) >= 0
+		}
+		if !held {
+			return false
+		}
+	}
+	vs.Len() > 0
+}
+
+// exprRowFailSrc is a program whose generic run holds how a call of f
+// ended as a Failed[E] and returns its Error, where E is f's row of k
+// failures and the result's type is t's (0 int, 1 string, 2 a record). The
+// row of run has one more failure, A9, that sorts before E's.
+func exprRowFailSrc(k int, t int) string {
+	let ty = []string{"int", "string", "R"}[t]
+	let ok = []string{"n", "\"four\"", "R{N: n}"}[t]
+	let read = []string{"v", "if v == \"four\" { 4 } else { 0 }", "v.N"}[t]
+	let mut decls = strings.NewBuilder()
+	let mut row = []string{}
+	let mut body = strings.NewBuilder()
+	let mut arms = strings.NewBuilder()
+	for i in 0..k {
+		decls.WriteString("type F\(i) { N int }\n\n")
+		row = row.Append("F\(i)")
+		body.WriteString("\tif n % \(k + 1) == \(i) {\n\t\tfail F\(i){N: n}\n\t}\n")
+		arms.WriteString("\tcase F\(i) as e:\n\t\treturn \(i + 1)000 + e.N\n")
+	}
+	let clause = if k == 0 { "" } else { " fails " + strings.Join(row, " | ") }
+		decls.String() + "type A9 { N int }\n\ntype R { N int }\n\ntype Done[T] { Value T }\n\ntype Failed[E] { Error E }\n\ntype Exit[T, E] = Done[T] | Failed[E]\n\n" +
+		"func settle[T, E](f func(int) T fails E, i int) Exit[T, E] {\n\tlet v = f(i) catch { case e: return Failed[E]{Error: e} }\n\tDone[T]{Value: v}\n}\n\n" +
+		"func run[T, E](f func(int) T fails E, i int) T fails E | A9 {\n\tif i > 90 {\n\t\treturn A9{N: i}\n\t}\n\tmatch settle(f, i) {\n\tcase Done[T] as d:\n\t\td.Value\n\tcase Failed[E] as e:\n\t\treturn e.Error\n\t}\n}\n\n" +
+		"func f(n int) \(ty)\(clause) {\n\(body.String())\t\(ok)\n}\n\n" +
+		"func Main(i int, _ int) int {\n\tlet v = run(f, i) catch {\n\tcase A9 as e:\n\t\treturn 9000 + e.N\n\(arms.String())\t}\n\t\(read)\n}\n"
+}
+
+// AFailureOfARowVariableIsReturnedAsItsMember: a generic function that
+// returns the Error of a Failed[E] fails with the member of E it holds,
+// whatever E is: with no failure in E the arm is lowered and never runs.
+// Drawn over an E of 0 to 3 failures, three result types and the call.
+//
+// Kills mutant 'fromcheck-empty-row-return-is-coerced' (E of none is
+// refused, "coerce: row to int") and 'fromcheck-row-union-return-is-coerced'
+// (E of several is refused, "coerce: m.F0 | m.F1 to int").
+law AFailureOfARowVariableIsReturnedAsItsMember(k uint8, t uint8, i uint8) {
+	let ks = int(k % 4)
+	let ts = int(t % 3)
+	let n = int(i % 100)
+	let hit = n % (ks + 1)
+	let want = if n > 90 { 9000 + n } else if hit < ks { (hit+1)*1000 + n } else if ts == 1 { 4 } else { n }
+	let got = exprUnionWidenTag(exprRowFailSrc(ks, ts), n, 0) catch {
+	case Refused as rf:
+		assert rf.Why == ""
+		return false
+	}
+	got == want
 }
 
 // exprVariantPath is the chain of variant indices by which have is a

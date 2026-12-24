@@ -1,0 +1,103 @@
+// returnofafailureofanemptyrow: run, std/process's Run without its limits
+// (the native build refuses task.LimitSteps for a cause of its own),
+// returns the Error of a task.Failed[E] in a function whose result is not
+// a failure. E is the block's row: empty (no such value exists, the arm
+// never runs), one failure and two, whose tag names the one run fails
+// with. The result is a record, an int, a string or none.
+import task
+
+type resp {
+	Status int,
+	Body   string,
+}
+
+type Ended { Why string }
+
+func run[A, E, R](f own func() A fails E needs R defects) A fails E | Ended needs R {
+	let t = task.Go() { try f() }
+	match task.OutcomeOf(t) {
+	case task.Done[A] as d:
+		d.Value
+	case task.Failed[E] as e:
+		return e.Error
+	case task.Defected as c:
+		return Ended{Why: c.Reason}
+	case task.OverSteps:
+		return Ended{Why: "steps"}
+	case task.Stopped:
+		return Ended{Why: "stopped"}
+	}
+}
+
+type Odd { N int }
+
+type Big { Why string }
+
+func one(n int) int fails Odd {
+	if n%2 == 1 {
+		fail Odd{N: n}
+	}
+	n * 10
+}
+
+func two(n int) string fails Odd | Big {
+	if n > 4 {
+		fail Big{Why: "big \(n)"}
+	}
+	if n%2 == 1 {
+		fail Odd{N: n}
+	}
+	"two \(n)"
+}
+
+func check(n int) fails Odd | Big {
+	let _ = try two(n)
+}
+
+func none(n int) resp {
+	run(func() resp { resp{Status: n, Body: "body \(n)"} }) catch {
+	case Ended as c:
+		resp{Status: 500, Body: c.Why}
+	}
+}
+
+func ofOne(n int) int {
+	run(func() int fails Odd { try one(n) }) catch {
+	case Odd as o:
+		-o.N
+	case Ended:
+		-1000
+	}
+}
+
+func ofTwo(n int) string {
+	run(func() string fails Odd | Big { try two(n) }) catch {
+	case Odd as o:
+		"odd \(o.N)"
+	case Big as b:
+		b.Why
+	case Ended:
+		"exit"
+	}
+}
+
+func ofUnit(n int) string {
+	run(func() fails Odd | Big { try check(n) }) catch {
+	case Odd as o:
+		return "odd \(o.N)"
+	case Big as b:
+		return b.Why
+	case Ended:
+		return "exit"
+	}
+	"done"
+}
+
+func Main(argc int) string {
+	let mut out = ""
+	for n in argc+1..argc+5 {
+		let r = none(n)
+		out = out + "\(r.Status) \(r.Body), \(ofOne(n)), \(ofTwo(n)), \(ofUnit(n))\n"
+	}
+	out
+}
