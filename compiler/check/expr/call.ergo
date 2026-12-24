@@ -2418,17 +2418,18 @@ func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 	true
 }
 
-// callWrapperListRefused is whether the call x writes a list of other than
-// one type argument on f, a builtin's wrapper (embed.File[string, int]). The
-// Go checker reads such a list as an index of the builtin, which is no value
-// (expr.go index, needValue), so the refusal is at the wrapper's name and
-// counts nothing. The names in the list and the call's arguments are typed
+// callWrapperListRefused is whether the call x writes a list of type
+// arguments f, a builtin's wrapper, does not take: decode and embedded take
+// one, the type they build, and hash and encode none (maps.Hash[int](1)). The
+// Go checker reads any other list as an index of the builtin, which is no
+// value (expr.go index, needValue), so the refusal is at the wrapper's name
+// and counts nothing. The names in the list and the call's arguments are typed
 // on their own.
 func callWrapperListRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], f Fn) bool {
 	let p = k.Parsed[t.file]
 	let ie = syntax.IndexExprOf(p.Tree, unparen(p.Tree, c.Fun))
 	let n = syntax.Len(ie.Indices)
-	if f.Builtin == "" || n == 1 {
+	if f.Builtin == "" || (n == 1 && (f.Builtin == "decode" || f.Builtin == "embedded")) {
 		return false
 	}
 	let name = syntax.SourceOf(p)[syntax.NodePos(p, fun):syntax.NodeEnd(p, fun)]
@@ -2473,6 +2474,26 @@ law AWrapperOfABuiltinTakesOneTypeArgument(list int, paren bool) {
 		refused
 	}
 	strings.Join(got, "; ") == want
+}
+
+// OnlyDecodeAndEmbeddedTakeATypeArgument: of the four builtins' wrappers,
+// Decode and File are called with one written type argument, and Hash and
+// Encode are refused once, at the wrapper's name; with two, each is refused.
+law OnlyDecodeAndEmbeddedTakeATypeArgument(wrapper int, two bool) {
+	let (path, head, src) = match (wrapper%4 + 4) % 4 {
+	case 0:
+		("maps", "Hash", "// ergo:builtin hash\nfunc Hash[K](k K) uint64 { hash(k) }\n\nfunc use(n int) uint64 { Hash[int](n) }\n")
+	case 1:
+		("codec", "Encode", "// ergo:builtin encode\nfunc Encode[T](v T, w int) { encode(v, w) }\n\nfunc use(n int) { Encode[int](n, n) }\n")
+	case 2:
+		("codec", "Decode", "// ergo:builtin decode\nfunc Decode[T](r int) T { decode[T](r) }\n\nfunc use(n int) int { Decode[int](n) }\n")
+	case _:
+		("embed", "File", "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\nlet a = File[string](\"a.txt\")\n")
+	}
+	let call = strings.LastIndex(src, head + "[")
+	let written = if two { src[0:call] + head + "[bool, " + src[call+head.Len()+1:src.Len()] } else { src }
+	let taken = !two && (head == "Decode" || head == "File")
+	diagTextOf(path, written) == if taken { "" } else { "\(call) S108 \(head) is only called" }
 }
 
 // callArgName reports the bare name x, an element of the argument a call

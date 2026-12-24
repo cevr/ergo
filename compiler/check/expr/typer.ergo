@@ -4878,13 +4878,13 @@ func binTyped(t Typer, ps bind.Parents, tr syntax.Tree) int {
 
 // BuiltinWrapperCallsAreRecorded: a call of a builtin wrapper (maps.Hash,
 // the pair BuiltinWrappers lists) is recorded with its builtin's name and
-// its instance's type arguments, in a generic body too (Hash[K](k), as
+// its instance's type arguments, in a generic body too (Hash(k), as
 // config.Load's codec.Decode[T](r)), and typed as any generic call; a
 // call of another generic function is no builtin's; the wrapper's body
 // (hash(k), the builtin itself) is not checked. The Go checker's
 // Call.Kind (CallHash, CallEmbed …), which fromcheck reads.
 law BuiltinWrapperCallsAreRecorded(n int) {
-	let src = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\nfunc Id[T](x T) T { x }\n\nfunc g(n int) uint64 {\n\tlet _ = Id(n)\n\tHash(n + \(n % 7))\n}\n\nfunc h[K comparable](k K) uint64 { Hash[K](k) }\n"
+	let src = "// ergo:builtin hash\nfunc Hash[K comparable](k K) uint64 { hash(k) }\n\nfunc Id[T](x T) T { x }\n\nfunc g(n int) uint64 {\n\tlet _ = Id(n)\n\tHash(n + \(n % 7))\n}\n\nfunc h[K comparable](k K) uint64 { Hash(k) }\n"
 	let files = []bind.File{bind.File{Name: "maps.ergo", Parsed: syntax.Parse(src)}}
 	let ps = bind.BuildParents(files)
 	let (bound, u) = bind.Bind(bind.Collect("maps", files), []store.Frozen{}, ps, files, 1)
@@ -4904,7 +4904,7 @@ law BuiltinWrapperCallsAreRecorded(n int) {
 		if w == "hash(k)" && has {
 			return false
 		}
-		if has && (w == "Hash[K](k)" || w == "Hash(n + \(n % 7))") {
+		if has && (w == "Hash(k)" || w == "Hash(n + \(n % 7))") {
 			typed = typed + 1
 		}
 	}
