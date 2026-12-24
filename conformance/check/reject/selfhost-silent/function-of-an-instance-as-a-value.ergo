@@ -1,0 +1,20 @@
+// A dot call reaches a function on a generic type only when its first
+// parameter takes the function's own type parameters (types.md, Methods 1),
+// so a function on the one instance T[int] is no method of it: t.Get names
+// nothing, called or not. Get(t) is the call, and t.Same, whose receiver is
+// T[A], is a value. The self-hosted checker once said nothing of either.
+
+type T[A] { V A }
+
+func Get(t T[int]) int { t.V }
+
+func Same[A](t T[A]) A { t.V }
+
+func main() {
+	let t = T[int]{V: 1}
+	_ = t.Get // want S104 "T[int] has no field or method Get"
+	_ = t.Get() // want S104 "T[int] has no field or method Get"
+	_ = Get(t)
+	_ = t.Same
+	_ = t.Same()
+}
