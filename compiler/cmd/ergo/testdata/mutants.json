@@ -554,8 +554,8 @@
       "file": "compiler/cmd/ergo/checkall.ergo",
       "decl": "checkallNodeKey",
       "from": "\t\tdepKeys = depKeys.Append(\"dep:\" + ctx.Nodes[d].Path + \"=\" + val)\n",
-      "to": "\t\tdepKeys = depKeys.Append(\"dep:\" + ctx.Nodes[d].Path)\n",
-      "rule": "A package's check key holds each import's InterfaceDigest (std included): a signature edit in a dependency invalidates every package that imports it.",
+      "to": "\t\tdepKeys = depKeys.Append(\"dep:\" + ctx.Nodes[d].Path + \"=\" + if d == nd.Deps[nd.Deps.Len()-1] { \"\" } else { val })\n",
+      "rule": "A package's check key holds each import's InterfaceDigest (std included): dropping even one import's InterfaceDigest fails to invalidate its importer after a signature edit.",
       "killers": ["compiler/cmd/ergo:law:CheckAfterAnEditCoreKinds", "compiler/cmd/ergo:law:CheckAllAgreesWithParts"]
     },
     {
