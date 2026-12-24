@@ -594,6 +594,7 @@ func nb2TestPkgCacheRun(m fstest.Memory, targets []string, workDir string, home 
 			CheckLocalDeps: false,
 			WithCLinks:     false,
 			Derives:        false,
+			Workers:        1,
 		}) catch {
 		case pkgcache.Unchecked:
 			return (false, pkgcache.BuildResult{

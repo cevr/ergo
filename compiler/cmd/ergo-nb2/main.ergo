@@ -333,6 +333,7 @@ func runBuild(args []string, workDir string, home Home) int needs fs.Files | fs.
 			CheckLocalDeps: false,
 			WithCLinks:     false,
 			Derives:        false,
+			Workers:        1,
 		}) catch {
 		case pkgcache.Unchecked as u:
 			io.Stderr.Eprintln("ergo-nb2 build: " + u.Message)

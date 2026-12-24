@@ -40,6 +40,7 @@ import option
 import slices
 import strconv
 import strings
+import tasks
 import time
 
 let pkgcacheMagic = "NB2P"
@@ -73,6 +74,7 @@ type BuildOpts {
 	CheckLocalDeps bool,
 	WithCLinks     bool,
 	Derives        bool,
+	Workers        int,
 }
 
 // Stats reports package-cache hit, miss, and diagnosis counts for one Build.
@@ -1334,7 +1336,7 @@ func pkgcacheDepIfacesOf(g pkgcacheGraph, ni int, ifaceDigests []string) []pkgca
 	out
 }
 
-func pkgcacheProbeEntry(opts pkgcacheOpts, nd pkgcacheNode, key string) option.Option[pkgcacheEntry] needs fs.Files {
+func pkgcacheProbeEntry(opts pkgcacheOpts, nd pkgcacheNode, key string, needIface bool) option.Option[pkgcacheEntry] needs fs.Files {
 	let raw = fs.Files.ReadFile(pkgcacheEntryPath(opts.Root, key)) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return option.None
@@ -1345,7 +1347,7 @@ func pkgcacheProbeEntry(opts pkgcacheOpts, nd pkgcacheNode, key string) option.O
 	case option.None:
 		return option.None
 	}
-	if entry.PkgPath != nd.Path || !entry.Checked {
+	if entry.PkgPath != nd.Path || !entry.Checked || (needIface && entry.IfaceDigest == "") {
 		return option.None
 	}
 	if !pkgcacheVerifyAssets(nd.Dir, entry.AssetRefs, nd.ScannedAssets) {
@@ -1414,17 +1416,21 @@ func pkgcacheAssetRefsForUnit(prog load.Program, unitIdx int) []pkgcacheAssetRef
 	refs
 }
 
-func pkgcacheExtractSummary(prog load.Program, loadedByPath Map[string, int], nd pkgcacheNode, depSums []summary.Summary) option.Option[summary.Summary] {
-	let li = match loadedByPath.Get(nd.Path) {
-	case option.Some{idx}:
-		idx
-	case option.None:
-		return option.None
-	}
+type pkgcachePretyped {
+	Typed load.Typed,
+	Fp    footprint.Facts,
+	Iface types.Iface,
+}
+
+func pkgcachePretype(prog load.Program, li int) pkgcachePretyped {
 	let typed = load.TypeAt(prog, li)
 	let fp = footprint.Of(typed.S, typed.K, typed.T)
 	let iface = types.Interface(typed.S, typed.K.Parsed, typed.K.Kinds, typed.K.Ext, typed.K.Foreign, typed.K.Ifaces)
-	let rawImps = store.ImportPaths(typed.S)
+	pkgcachePretyped{Typed: typed, Fp: fp, Iface: iface}
+}
+
+func pkgcacheExtractSummaryFrom(prog load.Program, loadedByPath Map[string, int], nd pkgcacheNode, depSums []summary.Summary, pre pkgcachePretyped) summary.Summary {
+	let rawImps = store.ImportPaths(pre.Typed.S)
 	let mut depStores = slices.WithCapacity[store.Frozen](rawImps.Len())
 	for impPath in rawImps {
 		match loadedByPath.Get(impPath) {
@@ -1434,21 +1440,30 @@ func pkgcacheExtractSummary(prog load.Program, loadedByPath Map[string, int], nd
 			depStores = depStores.Append(store.Freeze(store.New(impPath, []string{})))
 		}
 	}
-	let sum = summary.Extract(summary.CheckedUnit{
+	summary.Extract(summary.CheckedUnit{
 		PkgPath:   nd.Path,
 		PkgName:   modcheck.PkgName(nd.Path),
 		IsPrelude: nd.Path == "prelude",
-		Store:     typed.S,
-		Iface:     iface,
-		Pkg:       typed.K,
-		Typer:     typed.T,
-		Footprint: fp,
-		Parsed:    typed.K.Parsed,
+		Store:     pre.Typed.S,
+		Iface:     pre.Iface,
+		Pkg:       pre.Typed.K,
+		Typer:     pre.Typed.T,
+		Footprint: pre.Fp,
+		Parsed:    pre.Typed.K.Parsed,
 		Deps:      depSums,
 		DepStores: depStores,
 		Lower:     []summary.LowerHint{},
 	})
-	option.Some{sum}
+}
+
+func pkgcacheExtractSummary(prog load.Program, loadedByPath Map[string, int], nd pkgcacheNode, depSums []summary.Summary) option.Option[summary.Summary] {
+	let li = match loadedByPath.Get(nd.Path) {
+	case option.Some{idx}:
+		idx
+	case option.None:
+		return option.None
+	}
+	option.Some{pkgcacheExtractSummaryFrom(prog, loadedByPath, nd, depSums, pkgcachePretype(prog, li))}
 }
 
 func pkgcacheDepSummariesOf(g pkgcacheGraph, ni int, entries []option.Option[pkgcacheEntry], decoded mut Map[string, summary.Summary]) []summary.Summary {
@@ -1589,7 +1604,8 @@ func pkgcacheFallbackBuild(targets []string, workDir string, buildOpts BuildOpts
 	} else {
 		stdroot.Find(buildOpts.StdFlag, buildOpts.Env, buildOpts.Exe, st.Root, workDir)
 	}
-	let (r, prog) = modcheck.CheckLoaded(st, workDir, stdDir, buildOpts.Strict, []string{}, 1) catch {
+	let workers = if buildOpts.Workers > 0 { buildOpts.Workers } else { 1 }
+	let (r, prog) = modcheck.CheckLoaded(st, workDir, stdDir, buildOpts.Strict, []string{}, workers) catch {
 	case driver.CycleError as e:
 		return Unchecked{Message: driver.FormatCycle(e), Code: 1}
 	case fs.NotFound as e:
@@ -1674,6 +1690,13 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 	}
 
 	let n = g.Nodes.Len()
+	let workers = if buildOpts.Workers > 0 { buildOpts.Workers } else { 1 }
+	let mut hasImporter = slices.Repeat([]bool{false}, n)
+	for ni in 0..n {
+		for d in g.Nodes[ni].DepIndices {
+			hasImporter[d] = true
+		}
+	}
 	let mut hits = slices.Repeat([]bool{false}, n)
 	let mut upstreamMiss = slices.Repeat([]bool{false}, n)
 	let mut pkgKeys = slices.Repeat([]string{""}, n)
@@ -1702,7 +1725,7 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 			let depIfaces = g.pkgcacheDepIfacesOf(ni, ifaceDigests)
 			let key = pkgcacheKey(nd.Path, nd.Files, nd.ScanAssetsKey, depIfaces, nd.CLinks, opts)
 			pkgKeys[ni] = key
-			match opts.pkgcacheProbeEntry(nd, key) {
+			match opts.pkgcacheProbeEntry(nd, key, hasImporter[ni]) {
 			case option.Some{ent}:
 				hits[ni] = true
 				ifaceDigests[ni] = ent.IfaceDigest
@@ -1746,7 +1769,7 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 				Stats:   Stats{PkgHits: n, PkgMisses: 0, Diagnosed: 0, BuildHit: false, Checked: []string{}},
 			}
 		}
-		let d = modcheck.Diagnose(targetPkgs, slices.Repeat([]bool{false}, nTarget), workDir, g.StdDir, 1, false)
+		let d = modcheck.Diagnose(targetPkgs, slices.Repeat([]bool{false}, nTarget), workDir, g.StdDir, workers, false)
 		let prog = pkgcacheFillAssets(d.Prog, g.pkgcacheDirMap())
 		let img = pkgcacheEmitImage(prog, g.Root, externsText, g.RootCLinks, opts) catch {
 		case backend.Refused as r:
@@ -1807,7 +1830,7 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 				diagCount = diagCount + 1
 			}
 		}
-		let d = modcheck.Diagnose(targetPkgs, diagMask, workDir, g.StdDir, 1, false)
+		let d = modcheck.Diagnose(targetPkgs, diagMask, workDir, g.StdDir, workers, false)
 		let mut allFindings = []modcheck.Finding{}
 		for found in d.Findings {
 			allFindings = allFindings.Concat(found)
@@ -1824,51 +1847,121 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 			}
 		}
 		finalProg = pkgcacheFillAssets(d.Prog, dirMap)
-		let loadedBy = pkgcacheLoadedMap(finalProg)
+		let progSnap = finalProg
+		let loadedBy = pkgcacheLoadedMap(progSnap)
+		let mut needSumOrder = []int{}
+		let mut rootOnlyOrder = []int{}
 		for ni in g.TopoOrder {
 			if hits[ni] {
 				continue
 			}
+			if hasImporter[ni] {
+				needSumOrder = needSumOrder.Append(ni)
+			} else {
+				rootOnlyOrder = rootOnlyOrder.Append(ni)
+			}
+		}
+		let chunkSize = if workers > 1 { workers * 2 } else { 1 }
+		let mut pos = 0
+		for pos < needSumOrder.Len() {
+			let mut end = pos + chunkSize
+			if end > needSumOrder.Len() {
+				end = needSumOrder.Len()
+			}
+			let chunk = needSumOrder[pos:end]
+			let pretyped = if workers > 1 && chunk.Len() > 1 {
+				tasks.Transform(chunk, workers, func(ni int) option.Option[pkgcachePretyped] {
+					match loadedBy.Get(g.Nodes[ni].Path) {
+					case option.Some{li}:
+						option.Some{pkgcachePretype(progSnap, li)}
+					case option.None:
+						option.None
+					}
+				})
+			} else {
+				let mut one = []option.Option[pkgcachePretyped]{}
+				for ni in chunk {
+					match loadedBy.Get(g.Nodes[ni].Path) {
+					case option.Some{li}:
+						one = one.Append(option.Some{pkgcachePretype(progSnap, li)})
+					case option.None:
+						one = one.Append(option.None)
+					}
+				}
+				one
+			}
+			for ci, ni in chunk {
+				let nd = g.Nodes[ni]
+				let depIfaces = g.pkgcacheDepIfacesOf(ni, ifaceDigests)
+				let key = pkgcacheKey(nd.Path, nd.Files, nd.ScanAssetsKey, depIfaces, nd.CLinks, opts)
+				pkgKeys[ni] = key
+				let depSums = g.pkgcacheDepSummariesOf(ni, entries, &decodedSums)
+				match pretyped[ci] {
+				case option.Some{pre}:
+					let sum = pkgcacheExtractSummaryFrom(finalProg, loadedBy, nd, depSums, pre)
+					if sum.Header.Flags&summary.FlagParseFailed != uint32(0) {
+						ifaceDigests[ni] = "parse-failed:" + nd.SourceDigest
+						continue
+					}
+					let ifaceHex = summary.DigestHex(summary.InterfaceDigest(sum))
+					let chkHex = summary.DigestHex(sum.Header.CheckDigest)
+					let lowHex = summary.DigestHex(sum.Header.LowerDigest)
+					let li = maps.GetOr(loadedBy, nd.Path, -1)
+					let aRefs = if li >= 0 { pkgcacheAssetRefsForUnit(finalProg, li) } else { []pkgcacheAssetRef{} }
+					let ent = pkgcacheEntry{
+						Key:          key,
+						PkgPath:      nd.Path,
+						IfaceDigest:  ifaceHex,
+						CheckDigest:  chkHex,
+						LowerDigest:  lowHex,
+						SourceDigest: nd.SourceDigest,
+						Checked:      true,
+						Findings:     []modcheck.Finding{},
+						AssetRefs:    aRefs,
+						SummaryBytes: summary.Encode(sum).Text(),
+					}
+					ifaceDigests[ni] = ifaceHex
+					assetKeys[ni] = pkgcacheAssetsDigest(aRefs)
+					entries[ni] = option.Some{ent}
+					decodedSums[nd.Path] = sum
+					let _ = pkgcacheWriteAtomic(pkgcacheDir(opts.Root), pkgcacheEntryPath(opts.Root, key), "p-"+key[0:16], ent.pkgcacheEncodeEntry())
+					wroteAny = true
+				case option.None:
+					ifaceDigests[ni] = "unloaded:" + nd.SourceDigest
+				}
+			}
+			pos = end
+		}
+		for ni in rootOnlyOrder {
 			let nd = g.Nodes[ni]
 			let depIfaces = g.pkgcacheDepIfacesOf(ni, ifaceDigests)
 			let key = pkgcacheKey(nd.Path, nd.Files, nd.ScanAssetsKey, depIfaces, nd.CLinks, opts)
 			pkgKeys[ni] = key
-			let depSums = g.pkgcacheDepSummariesOf(ni, entries, &decodedSums)
-			match pkgcacheExtractSummary(finalProg, loadedBy, nd, depSums) {
-			case option.Some{sum}:
-				if sum.Header.Flags&summary.FlagParseFailed != uint32(0) {
-					ifaceDigests[ni] = "parse-failed:" + nd.SourceDigest
-					continue
-				}
-				let ifaceHex = summary.DigestHex(summary.InterfaceDigest(sum))
-				let chkHex = summary.DigestHex(sum.Header.CheckDigest)
-				let lowHex = summary.DigestHex(sum.Header.LowerDigest)
-				let li = maps.GetOr(loadedBy, nd.Path, -1)
-				let aRefs = if li >= 0 { pkgcacheAssetRefsForUnit(finalProg, li) } else { []pkgcacheAssetRef{} }
-				let ent = pkgcacheEntry{
-					Key:          key,
-					PkgPath:      nd.Path,
-					IfaceDigest:  ifaceHex,
-					CheckDigest:  chkHex,
-					LowerDigest:  lowHex,
-					SourceDigest: nd.SourceDigest,
-					Checked:      true,
-					Findings:     []modcheck.Finding{},
-					AssetRefs:    aRefs,
-					SummaryBytes: summary.Encode(sum).Text(),
-				}
-				ifaceDigests[ni] = ifaceHex
-				assetKeys[ni] = pkgcacheAssetsDigest(aRefs)
-				entries[ni] = option.Some{ent}
-				decodedSums[nd.Path] = sum
-				let _ = pkgcacheWriteAtomic(pkgcacheDir(opts.Root), pkgcacheEntryPath(opts.Root, key), "p-"+key[0:16], ent.pkgcacheEncodeEntry())
-				wroteAny = true
-			case option.None:
+			let li = maps.GetOr(loadedBy, nd.Path, -1)
+			if li < 0 {
 				ifaceDigests[ni] = "unloaded:" + nd.SourceDigest
+				continue
 			}
+			let aRefs = pkgcacheAssetRefsForUnit(finalProg, li)
+			let ent = pkgcacheEntry{
+				Key:          key,
+				PkgPath:      nd.Path,
+				IfaceDigest:  "",
+				CheckDigest:  "",
+				LowerDigest:  "",
+				SourceDigest: nd.SourceDigest,
+				Checked:      true,
+				Findings:     []modcheck.Finding{},
+				AssetRefs:    aRefs,
+				SummaryBytes: "",
+			}
+			assetKeys[ni] = pkgcacheAssetsDigest(aRefs)
+			entries[ni] = option.Some{ent}
+			let _ = pkgcacheWriteAtomic(pkgcacheDir(opts.Root), pkgcacheEntryPath(opts.Root, key), "p-"+key[0:16], ent.pkgcacheEncodeEntry())
+			wroteAny = true
 		}
 	} else {
-		let loadOnly = modcheck.Diagnose(targetPkgs, slices.Repeat([]bool{false}, nTarget), workDir, g.StdDir, 1, false)
+		let loadOnly = modcheck.Diagnose(targetPkgs, slices.Repeat([]bool{false}, nTarget), workDir, g.StdDir, workers, false)
 		let prog0 = pkgcacheFillAssets(loadOnly.Prog, dirMap)
 		let loadedBy0 = pkgcacheLoadedMap(prog0)
 		let mut needDiag = slices.Repeat([]bool{false}, nTarget)
@@ -1884,7 +1977,7 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 			let key = pkgcacheKey(nd.Path, nd.Files, nd.ScanAssetsKey, depIfaces, nd.CLinks, opts)
 			pkgKeys[ni] = key
 			if upstreamMiss[ni] {
-				match opts.pkgcacheProbeEntry(nd, key) {
+				match opts.pkgcacheProbeEntry(nd, key, hasImporter[ni]) {
 				case option.Some{ent}:
 					hits[ni] = true
 					ifaceDigests[ni] = ent.IfaceDigest
@@ -1900,6 +1993,16 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 				needDiag[nd.TargetOrder] = true
 				diagnosedNames = diagnosedNames.Append(nd.Path)
 				diagCount = diagCount + 1
+			}
+			if !hasImporter[ni] {
+				let li = maps.GetOr(loadedBy0, nd.Path, -1)
+				if li >= 0 {
+					let aRefs = pkgcacheAssetRefsForUnit(prog0, li)
+					assetKeys[ni] = pkgcacheAssetsDigest(aRefs)
+				} else {
+					ifaceDigests[ni] = "unloaded:" + nd.SourceDigest
+				}
+				continue
 			}
 			let depSums = g.pkgcacheDepSummariesOf(ni, entries, &decodedSums)
 			match pkgcacheExtractSummary(prog0, loadedBy0, nd, depSums) {
@@ -1941,7 +2044,7 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 		if diagCount == 0 {
 			finalProg = prog0
 		} else {
-			let d = modcheck.Diagnose(targetPkgs, needDiag, workDir, g.StdDir, 1, false)
+			let d = modcheck.Diagnose(targetPkgs, needDiag, workDir, g.StdDir, workers, false)
 			let mut allFindings = []modcheck.Finding{}
 			for found in d.Findings {
 				allFindings = allFindings.Concat(found)
@@ -1970,6 +2073,31 @@ func pkgcacheBuild(targets []string, workDir string, buildOpts BuildOpts) BuildR
 				let depIfaces = g.pkgcacheDepIfacesOf(ni, ifaceDigests)
 				let key = pkgcacheKey(nd.Path, nd.Files, nd.ScanAssetsKey, depIfaces, nd.CLinks, opts)
 				pkgKeys[ni] = key
+				if !hasImporter[ni] {
+					let li = maps.GetOr(loadedBy, nd.Path, -1)
+					if li < 0 {
+						ifaceDigests[ni] = "unloaded:" + nd.SourceDigest
+						continue
+					}
+					let aRefs = pkgcacheAssetRefsForUnit(finalProg, li)
+					let ent = pkgcacheEntry{
+						Key:          key,
+						PkgPath:      nd.Path,
+						IfaceDigest:  "",
+						CheckDigest:  "",
+						LowerDigest:  "",
+						SourceDigest: nd.SourceDigest,
+						Checked:      true,
+						Findings:     []modcheck.Finding{},
+						AssetRefs:    aRefs,
+						SummaryBytes: "",
+					}
+					assetKeys[ni] = pkgcacheAssetsDigest(aRefs)
+					entries[ni] = option.Some{ent}
+					let _ = pkgcacheWriteAtomic(pkgcacheDir(opts.Root), pkgcacheEntryPath(opts.Root, key), "p-"+key[0:16], ent.pkgcacheEncodeEntry())
+					wroteAny = true
+					continue
+				}
 				let depSums = g.pkgcacheDepSummariesOf(ni, entries, &decodedSums)
 				match pkgcacheExtractSummary(finalProg, loadedBy, nd, depSums) {
 				case option.Some{sum}:

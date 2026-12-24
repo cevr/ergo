@@ -158,6 +158,25 @@ func buildCacheFreshFiles(fresh bool) option.Option[fs.Files] {
 	}
 }
 
+func buildCacheWorkers(environ []string, self HostSelf) int {
+	if self.UnderGoTest {
+		return 1
+	}
+	let env = envListToMap(environ)
+	let raw = maps.GetOr(env, "GOMAXPROCS", "")
+	let n = strconv.Atoi(raw) catch {
+	case strconv.Malformed | strconv.OutOfRange:
+		4
+	}
+	if n < 1 {
+		4
+	} else if n > 8 {
+		8
+	} else {
+		n
+	}
+}
+
 func buildCacheRunPkgcache(workDir string, target string, stdDir string, platform string, fresh bool, environ []string, self HostSelf) (bool, pkgcache.BuildResult, string, int) needs fs.Files | fs.Writes | modcheck.Expander {
 	let cacheRoot = testCmdCacheRoot(environ)
 	if cacheRoot == "" || self.Exe == "" {
@@ -193,6 +212,7 @@ func buildCacheRunPkgcache(workDir string, target string, stdDir string, platfor
 			CheckLocalDeps: true,
 			WithCLinks:     true,
 			Derives:        true,
+			Workers:        buildCacheWorkers(environ, self),
 		})
 	} catch {
 	case pkgcache.Unchecked as u:
