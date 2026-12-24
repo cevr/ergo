@@ -1564,7 +1564,7 @@ func shellLinePastBody(open shellLineBlock, way shellLineWay) shellLineWay {
 	shellLineWay{Dir: dir, Env: env}
 }
 
-// shellLineCloseBlock joins the ways through the block that kind opened, unless it ran in a subshell. endOp is the operator after it. A loop that can start its next turn on a way it was not read on is read again; the third time, what still changes is unknown.
+// shellLineCloseBlock joins the ways through the block that kind opened, unless it ran in a subshell. After a block that is the last part of a pipeline, the ways that lead to it hold as well. endOp is the operator after it. A loop that can start its next turn on a way it was not read on is read again; the third time, what still changes is unknown.
 func shellLineCloseBlock(open shellLineFacts, kind string, endOp string) shellLineFacts {
 	let depth = open.Blocks.Len() - 1
 	if depth < 0 || open.Blocks[depth].Kind != kind {
@@ -1577,8 +1577,10 @@ func shellLineCloseBlock(open shellLineFacts, kind string, endOp string) shellLi
 	for w in shellLineEither(b.Past, ends) {
 		ways = ways.Append(b.shellLinePastBody(w))
 	}
-	if kind == "(" || b.Piped || endOp == "|" || endOp == "&" {
+	if kind == "(" || endOp == "|" || endOp == "&" {
 		ways = b.Open
+	} else if b.Piped {
+		ways = shellLineEither(b.Open, ways)
 	}
 	let out = shellLineFacts{..f, Ways: ways, Done: b.Done, Skipped: b.Skipped, Stray: b.Stray, Failed: []shellLineWay{}, Blocks: f.Blocks[0:depth]}
 	if (kind != "while" && kind != "for") || b.Turns > 2 {
@@ -1794,7 +1796,7 @@ func shellLineAssigned(before shellLineWay, words []ShellWord) shellLineWay {
 	way
 }
 
-// shellLineStep returns where the command of a statement leaves way. own says that it runs in this shell and not in a pipe or in the background; array says that a ( follows its last word.
+// shellLineStep returns where the command of a statement leaves way. own says that this shell may run it itself: no pipe reads from it and it is not in the background; array says that a ( follows its last word.
 func shellLineStep(way shellLineWay, command shellLineCommand, before []ShellWord, own bool, array bool) shellLineStepped {
 	let none = []shellLineWay{}
 	let stay = shellLineStepped{Ways: []shellLineWay{way}, Stray: none, Out: none}
@@ -1965,6 +1967,22 @@ func shellLineEndOp(stmts []ShellStatement, at int) string {
 	stmts[i].Op
 }
 
+// shellLineInPipe reports that the command at statement at reads from a pipe. A newline may stand after the |, and |& is a | whose & the split reads as an operator of its own.
+func shellLineInPipe(stmts []ShellStatement, at int) bool {
+	let mut ops = stmts[at].Lead
+	if at > 0 {
+		ops = []string{stmts[at-1].Op}.Concat(ops)
+	}
+	let mut n = ops.Len()
+	for n > 0 && ops[n-1] == "\n" {
+		n = n - 1
+	}
+	if n > 1 && ops[n-1] == "&" {
+		n = n - 1
+	}
+	n > 0 && ops[n-1] == "|"
+}
+
 func shellLineOpenGroup(t shellLineTrack) shellLineTrack {
 	if t.Nest > 0 {
 		return t
@@ -2030,12 +2048,12 @@ func shellLinePastWord(f shellLineFacts, word string, piped bool, endOp string) 
 }
 
 // shellLineKeywords follows the reserved words a statement starts with and returns the index of its first other word.
-func shellLineKeywords(before shellLineTrack, st ShellStatement, endOp string) (shellLineTrack, int) {
+func shellLineKeywords(before shellLineTrack, st ShellStatement, piped bool, endOp string) (shellLineTrack, int) {
 	let mut t = before
 	let mut k = 0
 	for k < st.Words.Len() && st.Words[k].BareStart {
 		let w = st.Words[k].Text
-		t = shellLineTrack{..t, Facts: t.Facts.shellLinePastWord(w, st.PrecededByPipe, endOp)}
+		t = shellLineTrack{..t, Facts: t.Facts.shellLinePastWord(w, piped, endOp)}
 		if w == "{" {
 			t = t.shellLineOpenGroup()
 		} else if w == "if" || w == "while" || w == "until" {
@@ -2170,7 +2188,7 @@ func shellLineMktemp(st ShellStatement, rootMoved bool) option.Option[TempDir] {
 }
 
 // shellLineEnter moves the track to the moment the statement runs.
-func shellLineEnter(before shellLineTrack, st ShellStatement, endOp string) shellLineTrack {
+func shellLineEnter(before shellLineTrack, st ShellStatement, piped bool, endOp string) shellLineTrack {
 	let mut t = before
 	for op in st.Lead {
 		let arithmetic = op == "(" && t.LastOp == "("
@@ -2179,7 +2197,7 @@ func shellLineEnter(before shellLineTrack, st ShellStatement, endOp string) shel
 			t = t.shellLineGiveUp()
 		}
 	}
-	let (opened, first) = t.shellLineKeywords(st, endOp)
+	let (opened, first) = t.shellLineKeywords(st, piped, endOp)
 	t = shellLineTrack{..opened, LastOp: ""}
 	t = t.shellLineForget(st.Words)
 	let command = shellLineUnwrap(st.Words[first:st.Words.Len()], Map[string, string]{}, "")
@@ -2717,7 +2735,8 @@ func shellLinePlace(body shellLineBody) shellLinePlaced fails BadShellSyntax {
 		} else {
 			tracks[at] = track
 		}
-		track = track.shellLineEnter(st, shellLineEndOp(stmts, at))
+		let fromPipe = shellLineInPipe(stmts, at)
+		track = track.shellLineEnter(st, fromPipe, shellLineEndOp(stmts, at))
 		if track.Facts.Back >= 0 && again < shellLineMostAgain {
 			let found = track.Facts
 			at = found.Back
@@ -2775,10 +2794,11 @@ func shellLinePlace(body shellLineBody) shellLinePlaced fails BadShellSyntax {
 				late = late.Append(PlacedCommand{Words: st.Words, Dir: way.Dir, Env: way.Env, FromSubshell: body.FromSubshell, PrecededByPipe: st.PrecededByPipe, TempDirs: shown}).Concat(runs.shellLineAll())
 			}
 			redirected = words.Len() == 0 && (st.Op == "&" || st.Op == "|") && (strings.HasSuffix(st.Raw, ">") || strings.HasSuffix(st.Raw, "<"))
-			// A command that stands first in a group is no part of the pipeline the group is in.
-			let own = whole.Op != "|" && whole.Op != "&" && (!st.PrecededByPipe || track.Facts.shellLineOpenedAt(at))
+			let own = whole.Op != "|" && whole.Op != "&"
+			// Some shells run the last part of a pipeline themselves and others in a subshell, so both ways go on. A command that stands first in a group is no part of the pipeline the group is in.
+			let kept = if own && fromPipe && !track.Facts.shellLineOpenedAt(at) { []shellLineWay{way} } else { []shellLineWay{} }
 			let left = if track.Facts.shellLineInPattern() { shellLineStepped{Ways: []shellLineWay{way}, Stray: []shellLineWay{}, Out: []shellLineWay{}} } else { way.shellLineStep(command, before, own, st.Op == "(") }
-			step = shellLineStepped{Ways: step.Ways.Concat(left.Ways), Stray: step.Stray.Concat(left.Stray), Out: step.Out.Concat(left.Out)}
+			step = shellLineStepped{Ways: step.Ways.Concat(kept).Concat(left.Ways), Stray: step.Stray.Concat(left.Stray), Out: step.Out.Concat(left.Out)}
 		}
 		if starts && whole.Op == "|" {
 			written = option.Some[[]string]{Value: writes}
@@ -3188,8 +3208,8 @@ func shellLineForms() []shellLineForm {
 		shellLineForm{Head: "(", Tail: ")", After: ""},
 		shellLineForm{Head: "true && (ls; ", Tail: ") || ls", After: ""},
 		shellLineForm{Head: "{ ", Tail: "; } | cat", After: ""},
-		shellLineForm{Head: "echo a | { ", Tail: "; }", After: ""},
-		shellLineForm{Head: "echo a | while read -r l; do ", Tail: "; done", After: ""},
+		shellLineForm{Head: "echo a | { ", Tail: "; }", After: "may"},
+		shellLineForm{Head: "echo a | while read -r l; do ", Tail: "; done", After: "may"},
 		shellLineForm{Head: "if true; then ", Tail: "; fi 2>&1 | cat", After: ""},
 	}
 }
@@ -3214,7 +3234,7 @@ func shellLinePassed(value string, chain int, form int) string {
 	line + "; " + shellLinePick([]string{"", "export ", "local ", "declare ", "typeset -r ", "readonly "}, form/4) + "x=" + through + "v" + strings.Slice("0123", chain, chain+1) + end
 }
 
-// TheGuardsFactsHoldThroughCompoundStatementsAndAssignments: what a cd or an assignment sets holds for the commands after it in the body of a compound statement, and after the statement where the shell runs the body itself. Where a body may not have run, a removal is refused if it is destructive with it or without it. A subshell and a part of a pipeline keep what they set. The verdict is that of the same commands in a straight line.
+// TheGuardsFactsHoldThroughCompoundStatementsAndAssignments: what a cd or an assignment sets holds for the commands after it in the body of a compound statement, and after the statement where the shell runs the body itself. Where a body may not have run, a removal is refused if it is destructive with it or without it. A subshell and a part of a pipeline before its last keep what they set. The verdict is that of the same commands in a straight line.
 law TheGuardsFactsHoldThroughCompoundStatementsAndAssignments(factAt int, outerAt int, middleAt int, innerAt int, depth int) {
 	let chain = shellLineWithin(innerAt, 4)
 	let facts = []shellLineFact{
@@ -3302,6 +3322,67 @@ func shellLineFactsElsewhere() []shellLineFact {
 		// A quoted name is text, and PWD is the directory.
 		shellLineFact{Bad: "cd /repo; x=$PWD; cd /tmp; rm -rf $x", Harmless: "y=/repo; x='$y'; rm -rf $x", Remove: root},
 	}
+}
+
+// APipelinesLastPartMayHaveRunInTheShellItself: some shells run the last part of a pipeline themselves and others in a subshell, so a removal after the pipeline is refused if it is destructive with what the last part sets or without it. What an earlier part sets never holds after it.
+law APipelinesLastPartMayHaveRunInTheShellItself(factAt int, countAt int, partAt int, bodyAt int, gapAt int, outerAt int, innerAt int, depth int) {
+	let chain = shellLineWithin(innerAt, 4)
+	let facts = []shellLineFact{
+		shellLineFact{Bad: "cd /", Harmless: "cd /tmp/w", Remove: "rm -rf repo"},
+		shellLineFact{Bad: "x=/repo", Harmless: "x=/tmp/a", Remove: "rm -rf $x"},
+		shellLineFact{Bad: "export x=/repo", Harmless: "export x=/tmp/a", Remove: "rm -rf \"${x}\""},
+		shellLineFact{Bad: "{ " + shellLinePassed("/repo", chain, bodyAt) + "; }", Harmless: "{ " + shellLinePassed("/tmp/a", chain, bodyAt) + "; }", Remove: "rm -rf \"$x\""},
+	}
+	let fact = facts[shellLineWithin(factAt, facts.Len())]
+	let bodies = []shellLineForm{
+		shellLineForm{Head: "", Tail: "", After: ""},
+		shellLineForm{Head: "", Tail: " 2>&1", After: ""},
+		shellLineForm{Head: "{ ", Tail: "; }", After: ""},
+		shellLineForm{Head: "if true; then ", Tail: "; fi", After: ""},
+		shellLineForm{Head: "while read -r l; do ", Tail: "; done", After: ""},
+	}
+	let body = bodies[shellLineWithin(bodyAt, bodies.Len())]
+	let gap = shellLinePick([]string{" | ", " |\n", " |& "}, gapAt)
+	let count = 2 + shellLineWithin(countAt, 3)
+	let part = shellLineWithin(partAt, count)
+	let mut before = ""
+	let mut past = ""
+	for n in []int{0, 1, 2, 3} {
+		if n < part {
+			before = before + "echo a" + gap
+		} else if n > part && n < count {
+			past = past + gap + "cat"
+		}
+	}
+	let forms = shellLineForms()
+	let mut head = ""
+	let mut tail = ""
+	let mut leaves = true
+	for n, at in []int{innerAt, outerAt} {
+		if n < shellLineWithin(depth, 3) {
+			let form = forms[shellLineWithin(at, forms.Len())]
+			head = form.Head + head
+			tail = tail + form.Tail
+			leaves = leaves && form.After != ""
+		}
+	}
+	let root = "refusing rm on repository root or containing ancestor"
+	let last = part == count-1
+	for second in []string{fact.Harmless, fact.Bad} {
+		let line = head + before + body.Head + second + body.Tail + past
+		for first in []string{fact.Harmless, fact.Bad} {
+			let within = if first == fact.Bad || (last && second == fact.Bad) { root } else { "" }
+			let after = if first == fact.Bad || (last && leaves && second == fact.Bad) { root } else { "" }
+			if shellLineRefusedAs(first+"; "+line+"; "+fact.Remove+tail) != within || shellLineRefusedAs(first+"; "+line+tail+"\n"+fact.Remove) != after {
+				return false
+			}
+		}
+		// The same where the line sets nothing before the pipeline.
+		if last && shellLineRefusedAs(line+"; "+fact.Remove+tail) != (if second == fact.Bad { root } else { "" }) {
+			return false
+		}
+	}
+	true
 }
 
 // SplitAndTrackCdLaw verifies cd updates working directory across ; and && while preserving PosixWithin semantics.
