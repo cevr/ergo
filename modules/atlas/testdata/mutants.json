@@ -9787,6 +9787,150 @@
       "killers": [
         "modules/atlas/guard:law:ADestructiveCommandIsRefusedBehindAWrapperATrapACoprocOrAFunction"
       ]
+    },
+    {
+      "name": "atlas-guard-script-heredoc-body-unscanned",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "SplitStatements",
+      "from": "if reader < stmts.Len() {",
+      "to": "if reader < 0 {",
+      "rule": "The body of a here-document on a shell's standard input is its script.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-quoted-heredoc-body-taken-as-text",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "SplitStatements",
+      "from": "if reader < stmts.Len() {",
+      "to": "if reader < stmts.Len() && heredocOwners[k] >= 0 {",
+      "rule": "A here-document with a quoted delimiter is a script when its reader is a shell.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-here-string-unscanned",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "SplitStatements",
+      "from": "if standard {",
+      "to": "if standard && i < 0 {",
+      "rule": "The word of a here-string on a shell's standard input is its script.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-pipe-text-unscanned",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlace",
+      "from": "if whole.Op == \"|\" {",
+      "to": "if whole.Op == \"\" {",
+      "rule": "Text that the line writes to a pipe is the script of the shell that reads the pipe.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-dash-s-unknown",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineReadFlag",
+      "from": "out.Script = out.Script || shellLineLists(row.Script, letter)",
+      "to": "out.Script = out.Script || row.Script == letter",
+      "rule": "A shell with -s reads its script from standard input whatever operands follow.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-lone-dash-taken-as-a-script-file",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineWrappers",
+      "from": "Long: \"- --debug ",
+      "to": "Long: \"--debug ",
+      "rule": "A lone - ends a shell's flags and names no script file.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-unexported-variable-seen",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlaceCommand",
+      "from": "let env = from.shellLineChildEnv(run.Env)",
+      "to": "let env = run.Env",
+      "rule": "A script a shell reads sees no variable that nothing exported.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-open-heredoc-unexpanded",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineOwnInput",
+      "from": "if last.Plain {",
+      "to": "if last.Plain || !last.Word {",
+      "rule": "The outer shell expands an open here-document before the inner shell reads it.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-unknown-text-taken-literally-in-quotes",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "ExpandWord",
+      "from": "if strings.Contains(word.Text, shellLineUnknown) {",
+      "to": "if false && strings.Contains(word.Text, shellLineUnknown) {",
+      "rule": "What the outer shell puts in a script and the scan cannot know stays unknown, inside single quotes too.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-echo-escapes-unread",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineOutput",
+      "from": "if escapes {",
+      "to": "if false && escapes {",
+      "rule": "echo -e writes what its escapes stand for.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-printf-arguments-unread",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineOutput",
+      "from": "shellLinePrintf(texts)",
+      "to": "shellLinePrintf(texts[0:1])",
+      "rule": "printf writes its arguments where its format names them.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-redirect-operator-ends-the-command",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineGoesOn",
+      "from": "(st.Op == \"&\" && stmts[at+1].Lead.Len() == 0",
+      "to": "(st.Op == \"&\" && stmts[at+1].Lead.Len() < 0",
+      "rule": "The & of &> does not end the command that reads the here-document.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
     }
   ]
 }
