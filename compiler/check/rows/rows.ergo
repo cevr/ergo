@@ -1857,26 +1857,29 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		// F of exec[F](j Job[F]) fails Bad | F; machines.Run's F), with or
 		// without a with around the call (rows.md, Error rows 3).
 		let errs = rowsInstUses(env, s, n, boundRow(env, w, s, k, x, ops, row))
+		// A refused name is reported where the row is written: the call
+		// owes the rest (stage 0's Row.known), and is fallible either way.
+		let owed = rowsNeedsKnown(s, errs)
 		match esc {
 		case option.Some[dense.ID[syntax.Node]] as at:
 			w.escaped = errs
-			if checkSimple(w, s, errs) {
-				escape(w, at.Value, errs)
+			if checkSimple(w, s, owed) {
+				escape(w, at.Value, owed)
 			}
 		case option.None:
 			if caught {
 				w.catchFails = errs.Len() > 0
-			} else if w.quiet == 0 && errs.Len() > 0 && checkSimple(w, s, errs) {
-				w.sites = w.sites.Append(site{at: x, kind: kUnhandled, extra: errs, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}, what: ""})
+			} else if w.quiet == 0 && owed.Len() > 0 && checkSimple(w, s, owed) {
+				w.sites = w.sites.Append(site{at: x, kind: kUnhandled, extra: owed, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}, what: ""})
 			}
 		}
 	case option.None:
 	}
 }
 
-// rowsNeedsKnown is a callee's needs row without its refused elements,
-// which are reported where the row is written: a call charges the rest
-// (rows.md, Capability rows 2).
+// rowsNeedsKnown is a callee's needs or error row without its refused
+// elements, which are reported where the row is written: a call charges
+// the rest (rows.md, Capability rows 2) or fails with it (Error rows 3).
 func rowsNeedsKnown(s store.Store, row []dense.ID[store.TKey]) []dense.ID[store.TKey] {
 	let mut out = []dense.ID[store.TKey]{}
 	for e in row {
@@ -1901,6 +1904,25 @@ law AnUnknownNeedLeavesTheKnownOnes(members int, place int, wired bool) {
 	let known = rowLines(head + strings.Join(names, " | ") + " { }\n")
 	let mixed = names[0:at].Concat([]string{"Nope"}).Concat(names[at:])
 	known.Len() == count && rowLines(head+strings.Join(mixed, " | ")+" { }\n") == known
+}
+
+// AnUnknownFailureLeavesTheKnownOnes: a call of a function whose error row
+// names an unknown error, at any place in the row, reports what a call of
+// the same function without that name does: the known failures escape a
+// caller that does not list them (S101 at the try) or, with no try, are
+// unhandled (S105). A row of the unknown name alone reports nothing (call).
+law AnUnknownFailureLeavesTheKnownOnes(members int, place int, tried bool) {
+	let count = (members%4 + 4) % 4
+	let at = (place%(count+1) + count + 1) % (count + 1)
+	let names = []string{"Ant", "Bee", "Cat"}[0:count]
+	let head = "func caller() { _ = \(if tried { "try " } else { "" })callee() }\ntype Ant {}\ntype Bee {}\ntype Cat {}\nfunc callee() int fails "
+	let mixed = names[0:at].Concat([]string{"Nope"}).Concat(names[at:])
+	let got = rowLines(head + strings.Join(mixed, " | ") + " { 1 }\n")
+	if count == 0 {
+		return got.Len() == 0
+	}
+	let known = rowLines(head + strings.Join(names, " | ") + " { 1 }\n")
+	known.Len() == 1 && strings.Contains(known[0], if tried { " S101 " } else { " S105 " }) && got == known
 }
 
 // GenericErrorRowsAreTheInstances: a row parameter F of a generic
