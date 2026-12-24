@@ -2518,6 +2518,12 @@ func lawsBudgetNative(r0 LawResult, jp judgedProgram, cand candidate, opts Optio
 	} else {
 		RunNativeLinked(jp.prog, jp.prog.Entry, jp.plan.Cases, cand.sometimesSites, plan, opts.RuntimeObjs, opts.NativeDir, tag, func() string { "" })
 	}
+	lawsBudgetVerdict(r0, nr, jp, cand)
+}
+
+// lawsBudgetVerdict is r0, a law the interpreter handed on, with the verdict
+// of nr, its native run over the cases of jp.
+func lawsBudgetVerdict(r0 LawResult, nr NativeResult, jp judgedProgram, cand candidate) LawResult {
 	let rcWhy = "rc: not run: " + r0.InterpWhy
 	let r = LawResult{..r0, RCStatus: VRefused, RCWhy: rcWhy, RCLane: LaneOfCause(r0.InterpWhy)}
 	if nr.Status == NativeHolds {
