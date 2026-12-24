@@ -1,6 +1,6 @@
 // The operands of a with are its nesting, in order: a provider of a later
 // operand uses a capability an earlier operand binds, by the operation
-// itself, by a function that needs it, or in a local context
+// itself, by a call whose row lists it, or in a local context
 // (docs/spec/rows.md, With 7).
 
 type Num { Get() int }
