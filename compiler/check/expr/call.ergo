@@ -2692,7 +2692,7 @@ func callArgName(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node],
 	let p = k.Parsed[t.file]
 	let env = envOf(*s, k, *t)
 	if isRow {
-		let set = assignTypeSetName(s, k, *t, p, env, ownParams(k, *t), x)
+		let set = assignTypeSetName(s, k, t, p, env, ownParams(k, *t), x)
 		if set != "" {
 			let why = if isUses { "a capability: a capability is a named interface with methods (rows.md, Capability rows 3)" } else { "an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)" }
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S104", Message: "\(set) is not \(why)"})
