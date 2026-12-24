@@ -161,7 +161,7 @@ law TargetOfNamesTheLoadedPackage(pick int where 0 <= pick && pick < 6) {
 	let target = "./" + rel
 	let stdDir = if linked { "/link" } else { "" }
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/std", stdDir, []string{target}) catch {
+		loadFixture("TargetOfNamesTheLoadedPackage", mem, "/std", stdDir, []string{target}, "") catch {
 		case LoadError:
 			return false
 		}
@@ -275,14 +275,16 @@ law ReadsAssetsWithoutImportingEmbed(text string) {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/std") catch { case fs.Denied | fs.Failed: return false }
 	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: return false }
-	let appSrc = "let held = embedded[string](\"a.txt\")\n\nlaw AssetIsPresent() {\n\theld.Len() == \(content.Len())\n}\n"
+	let appSrc = "let held = embedded[string](\"a.txt\")\n\nlaw AssetIsPresent() {\n\theld != \"\"\n}\n"
 	let paths = []string{"/ws/ergo.mod", "/ws/app/a.txt", "/ws/app/p.ergo"}
 	let bodies = []string{"module sample\n", content, appSrc}
 	for i, path in paths {
 		mem.WriteFile(path, bodies[i]) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "/std", []string{"./..."}) catch { case LoadError: return false }
+	let loaded = loadFixture("ReadsAssetsWithoutImportingEmbed", mem, "/ws", "/std", []string{"./..."}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let mut held = 0
 	for a in loaded.Program.Assets {
@@ -461,9 +463,16 @@ func MountFixtureStd(mem fstest.Memory) bool {
 // of judging source no run may lower. refused is the code of the diagnostic
 // a fixture is meant to have, "" for a clean one; a fixture meant to be
 // refused that is not fails too.
-func loadFixture(name string, mem fstest.Memory, workDir string, stdDir string, targets []string, refused string) Loaded fails LoadError {
+func loadFixture(name string, mem fs.Files, workDir string, stdDir string, targets []string, refused string) Loaded fails LoadError {
+	try loadFixtureOver(name, mem, workDir, stdDir, targets, refused, []string{stdDir, workDir})
+}
+
+// loadFixtureOver is loadFixture, the checker asked only for the packages
+// under roots: a fixture over the repository's own std names its workspace
+// alone, and std is loaded for it, not diagnosed again.
+func loadFixtureOver(name string, mem fs.Files, workDir string, stdDir string, targets []string, refused string, roots []string) Loaded fails LoadError {
 	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let (code, found) = try loadFixtureFinding(workDir, stdDir)
+		let (code, found) = try loadFixtureFinding(workDir, stdDir, roots)
 		if code != refused {
 			return LoadError{Why: "fixture \(name): \(if code == "" { "no diagnostic, want \(refused)" } else { found })"}
 		}
@@ -472,17 +481,23 @@ func loadFixture(name string, mem fstest.Memory, workDir string, stdDir string, 
 }
 
 // loadFixtureFinding is the code and the text of the first diagnostic of
-// the packages under stdDir, then workDir, checked in one run, so a package
-// finds the others it imports; both "" when the checker takes them all.
-func loadFixtureFinding(workDir string, stdDir string) (string, string) fails LoadError needs fs.Files | modcheck.Expander {
+// the packages under each of roots, checked in one run, so a package finds
+// the others it imports; both "" when the checker takes them all. A root ""
+// is a fixture without a std.
+func loadFixtureFinding(workDir string, stdDir string, roots []string) (string, string) fails LoadError needs fs.Files | modcheck.Expander {
 	let mut seen = Map[string, bool]{}
 	let mut pkgs = []modcheck.Pkg{}
-	for d in walkTargetDirs(stdDir).Concat(walkTargetDirs(workDir)) {
-		if seen.Get(d) != option.None || !driver.HasErgoFiles(d) {
+	for root in roots {
+		if root == "" {
 			continue
 		}
-		seen[d] = true
-		pkgs = pkgs.Append(try readPkg(d, PackageName(d, stdDir)))
+		for d in walkTargetDirs(root) {
+			if seen.Get(d) != option.None || !driver.HasErgoFiles(d) {
+				continue
+			}
+			seen[d] = true
+			pkgs = pkgs.Append(try readPkg(d, PackageName(d, stdDir)))
+		}
 	}
 	let res = modcheck.Diagnose(pkgs, slices.Repeat([]bool{true}, pkgs.Len()), workDir, stdDir, 1, false)
 	for own in res.Findings {

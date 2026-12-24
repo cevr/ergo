@@ -1,4 +1,3 @@
-import compiler/check/modcheck
 import compiler/nativert
 import fs
 import fstest
@@ -31,12 +30,10 @@ test CapabilityMemberLawRunsPerProviderNatively {
 		assert false
 		return
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			assert false
-			return
-		}
+	let loaded = loadFixture("CapabilityMemberLawRunsPerProviderNatively", mem, "/ws", "", []string{"./demo"}, "S102") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return
 	}
 	let plat = os.Current()
 	if plat.OS != "linux" || plat.Arch != "amd64" {
@@ -123,11 +120,10 @@ law FixtureWithStdRunsAmbientAssert(tag string) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./app"}) catch {
-		case LoadError:
-			return false
-		}
+	let loaded = loadFixture("FixtureWithStdRunsAmbientAssert", mem, "/ws", "/std", []string{"./app"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let sum = with context { fs.Files: mem, fs.Writes: mem } {
 		RunAsserts(loaded, Options{..DefaultOptions("/cases-" + fixtureCaseTag(tag)), RunNative: false})
@@ -156,11 +152,10 @@ law FixtureWithStdRunsAmbientAssert(tag string) {
 		return false
 	}
 	let ov = OverlayFiles(wsMem, "/std", stdMem)
-	let ovLoaded = with context { fs.Files: ov, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./app"}) catch {
-		case LoadError:
-			return false
-		}
+	let ovLoaded = loadFixture("FixtureWithStdRunsAmbientAssert overlaid", ov, "/ws", "/std", []string{"./app"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return false
 	}
 	let ovSum = with context { fs.Files: ov, fs.Writes: wsMem } {
 		RunAsserts(ovLoaded, Options{..DefaultOptions(""), RunNative: false})
@@ -215,12 +210,10 @@ test ContextBoundGenericAndMemberLawsRun {
 		assert false
 		return
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "", []string{"./demo"}) catch {
-		case LoadError:
-			assert false
-			return
-		}
+	let loaded = loadFixture("ContextBoundGenericAndMemberLawsRun", mem, "/ws", "", []string{"./demo"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
+		return
 	}
 	let sum = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	let mut generic = false

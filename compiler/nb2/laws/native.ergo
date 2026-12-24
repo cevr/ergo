@@ -621,7 +621,7 @@ func nativeCutProgram(name string) option.Option[mir.Program] {
 		}
 	}
 	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "/std", []string{"./demo"}) catch {
+		loadFixture("nativeCutProgram", mem, "/ws", "/std", []string{"./demo"}, "") catch {
 		case LoadError:
 			return option.None
 		}

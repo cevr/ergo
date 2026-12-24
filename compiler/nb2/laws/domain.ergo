@@ -1641,12 +1641,12 @@ let domainNestedFuncSource = "type Q {\n\tAsk() bool,\n}\n\ntype E {}\n\ntype W 
 	"law InMap(m Map[string, func()]) {\n\tfor _, f in m {\n\t\tf()\n\t}\n\ttrue\n}\n\n" +
 	"law InRecord(ws []W) {\n\tfor w in ws {\n\t\tw.f()\n\t}\n\ttrue\n}\n\n" +
 	"law InUnion(h Hook) {\n\tmatch h {\n\tcase On as o:\n\t\to.f()\n\tcase Off:\n\t}\n\ttrue\n}\n\n" +
-	"law Short(fs []func()) { fs.Len() < 3 }\n\n" +
-	"law TakesInt(fs []func(n int)) { fs.Len() >= 0 }\n\n" +
-	"law GivesInt(fs []func() int) { fs.Len() >= 0 }\n\n" +
-	"law Fails(fs []func() fails E) { fs.Len() >= 0 }\n\n" +
-	"law Needs(fs []func() needs Q) { fs.Len() >= 0 }\n\n" +
-	"law Defects(fs []func() defects) { fs.Len() >= 0 }\n"
+	"law Short(fs []func()) {\n\tlet mut n = 0\n\tfor _ in fs {\n\t\tn = n + 1\n\t}\n\tn < 3\n}\n\n" +
+	"law TakesInt(fs []func(n int)) {\n\tlet mut n = 0\n\tfor _ in fs {\n\t\tn = n + 1\n\t}\n\tn >= 0\n}\n\n" +
+	"law GivesInt(fs []func() int) {\n\tlet mut n = 0\n\tfor _ in fs {\n\t\tn = n + 1\n\t}\n\tn >= 0\n}\n\n" +
+	"law Fails(fs []func() fails E) {\n\tlet mut n = 0\n\tfor _ in fs {\n\t\tn = n + 1\n\t}\n\tn >= 0\n}\n\n" +
+	"law Needs(fs []func() needs Q) {\n\tlet mut n = 0\n\tfor _ in fs {\n\t\tn = n + 1\n\t}\n\tn >= 0\n}\n\n" +
+	"law Defects(fs []func() defects) {\n\tlet mut n = 0\n\tfor _ in fs {\n\t\tn = n + 1\n\t}\n\tn >= 0\n}\n"
 
 // domainNativeHolds reports whether the native image's entry over jp's
 // cases (WrapForNative) is valid SSA and answers 0, every case held.

@@ -12,6 +12,9 @@ import compiler/nativert
 import compiler/syntax
 import compiler/testexec
 import dense
+import filepath
+import fs
+import fstest
 import option
 import slices
 import strings
@@ -248,13 +251,20 @@ law EveryDiscoveredLawHasOneLine() {
 // failing; a machine's law the runner refuses is named by its title too.
 // Mutant: nb2-laws-select-names-a-machines-law-without-its-type.
 law AMachinesLawIsNamedByItsType() {
+	let decisions = "type Enter[S] { Next S }\n\ntype Stay[S] { Next S }\n\ntype Emit[S, O] { Next S, Output O }\n\ntype Ignore {}\n\ntype Reject {}\n\ntype Done[O] { Output O }\n\ntype Tell[S, O] { Next S, Output O }\n\ntype Decision[S, O] = Enter[S] | Stay[S] | Emit[S, O] | Ignore | Reject | Done[O] | Tell[S, O]\n"
 	let src = "type St { N int }\n\ntype Go {}\n\nfunc step(s St, e Go) Decision[St, int] { Stay[St]{Next: s} }\n\ntype A machine[St, Go] {\n\tinitial: St{N: 0},\n\tstep:    step,\n\n\tlaw L(n int where n > 10) { n > 10 },\n\n\tlaw Q(c T) { c.Get() == 3 },\n}\n\ntype B machine[St, Go] {\n\tinitial: St{N: 0},\n\tstep:    step,\n\n\tlaw L(n int where n < 5) { n > 10 },\n}\n\nlaw L(n int) { n == n }\n\ntype T {\n\tGet() int,\n\n\tlaw L() { Get() == 3 },\n}\n\ntype box {} implements T\n\nfunc Get(_ box) int { 3 }\n"
-	let s = match warmLawSummary(src, Options{..DefaultOptions(""), RunNative: false}) {
-	case option.Some as v:
-		v.Value
-	case option.None:
+	let mem = fstest.NewMemory()
+	let paths = []string{"/std/prelude.ergo", "/ws/ergo.mod", "/ws/demo/demo.ergo"}
+	for i, body in []string{decisions, "module demo\n", src} {
+		mem.MkdirAll(filepath.Dir(paths[i])) catch { case fs.Denied | fs.Failed: return false }
+		mem.WriteFile(paths[i], body) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
+	}
+	let loaded = loadFixture("AMachinesLawIsNamedByItsType", mem, "/ws", "/std", []string{"./demo"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
 		return false
 	}
+	let s = RunLoadedInterp(loaded, Options{..DefaultOptions(""), RunNative: false})
 	let mut got = []string{}
 	for r in s.Results {
 		got = got.Append("\(r.Label): \(r.InterpStatus) \(if r.InterpStatus == VRefused { r.InterpWhy } else { "" })")
