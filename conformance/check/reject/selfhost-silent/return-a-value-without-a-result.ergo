@@ -1,0 +1,12 @@
+// A function or function literal with no result returns no value, whatever the
+// value is and whether or not it fails (types.md, Function values). The
+// self-hosted checker once said nothing.
+type Bang {}
+func a() {}
+func b() { return a() } // want S108
+func c() { return 1 }   // want S108
+func lit() {
+	let f = func() { return a() } // want S108
+	f()
+}
+func d() fails Bang { return a() } // want S108
