@@ -1055,7 +1055,7 @@ func externFunc(pb mut Pb, pkg int, fn int, targs []int) mir.Func fails Refused 
 				emit(&fb, mir.Ins{..ins(mir.OExt, unitLocal(&fb), -1, -1, -1), Xs: []int{args[i], callArgs[i]}, S: "ergo_ref_set"})
 			}
 		}
-		let v = externsWrapped(pb, &fb, rres, result)
+		let v = try externsWrapped(pb, &fb, rres, result)
 		if row.Acquire != "" {
 			// An acquire row: once the handle is had, its release goes on
 			// the caller's exit, as Go's binding registers it on its
@@ -1105,21 +1105,39 @@ func externsPassesAs(pb mut Pb, a int, b int) bool {
 	sameLayout(pb, b, a) || (isErgoHandle(pb, a) && sameLayout(pb, b, pb.tab.Types[a].Elem))
 }
 
-// externsWraps is whether a row function's result of type from stands for
-// the extern's result type to: the same layout, an Ergo handle of from, or
-// a tuple of as many elements each of which stands for to's (exec's
-// ExecOpenPipe gives two Pipes, its row function two pipe bodies).
-func externsWraps(pb mut Pb, from int, to int) bool {
+// externsWraps is whether a row function's or row method's result of type
+// from stands for the extern's result type to: the same layout, an Ergo
+// handle of from, a tuple or a record of as many elements (a record's of
+// the same names) each of which stands for to's, or a slice whose element
+// does (exec's ExecOpenPipe gives two Pipes, its row function two pipe
+// bodies; net's RecvFDs gives a record holding a slice of FDs, its row
+// function one of FD bodies). A handle inside anything else, or inside a
+// type that holds itself, stands for nothing.
+func externsWraps(pb mut Pb, from int, to int) bool { externsWrapsIn(pb, from, to, []int{}) }
+
+// externsWrapsIn is externsWraps inside the tuples, records and slices of
+// the row's types open.
+func externsWrapsIn(pb mut Pb, from int, to int, open []int) bool {
 	if externsPassesAs(pb, to, from) {
 		return true
 	}
 	let a = pb.tab.Types[from]
 	let b = pb.tab.Types[to]
-	if a.Kind != mir.KTuple || b.Kind != mir.KTuple || a.Fields.Len() != b.Fields.Len() {
+	if a.Kind != b.Kind || slices.Contains(open, from) {
+		return false
+	}
+	let inner = open.Append(from)
+	if a.Kind == mir.KSlice {
+		return externsWrapsIn(pb, a.Elem, b.Elem, inner)
+	}
+	if a.Kind != mir.KTuple && a.Kind != mir.KRecord || a.Fields.Len() != b.Fields.Len() {
 		return false
 	}
 	for i, f in a.Fields {
-		if !externsWraps(pb, f.T, b.Fields[i].T) {
+		if a.Kind == mir.KRecord && f.Name != b.Fields[i].Name {
+			return false
+		}
+		if !externsWrapsIn(pb, f.T, b.Fields[i].T, inner) {
 			return false
 		}
 	}
@@ -1128,17 +1146,21 @@ func externsWraps(pb mut Pb, from int, to int) bool {
 
 // externsWrapped is the value v of a row function's result as one of the
 // extern's result type to (externsWraps holds): v itself, a new handle over
-// it, or a new tuple of its elements, each wrapped in its place.
-func externsWrapped(pb mut Pb, fb mut Fb, v int, to int) int {
+// it, or a new tuple, record or slice of its elements, each wrapped in its
+// place.
+func externsWrapped(pb mut Pb, fb mut Fb, v int, to int) int fails Refused {
 	if sameLayout(pb, fb.locals[v], to) {
 		return v
+	}
+	if pb.tab.Types[to].Kind == mir.KSlice {
+		return try externsWrappedEach(pb, fb, v, to)
 	}
 	if !isErgoHandle(pb, to) {
 		let mut xs = []int{}
 		for i, f in pb.tab.Types[fb.locals[v]].Fields {
 			let e = newLocal(fb, f.T)
 			emit(fb, ins(mir.OField, e, v, i, -1))
-			xs = xs.Append(externsWrapped(pb, fb, e, pb.tab.Types[to].Fields[i].T))
+			xs = xs.Append(try externsWrapped(pb, fb, e, pb.tab.Types[to].Fields[i].T))
 		}
 		let t = newLocal(fb, to)
 		emit(fb, mir.Ins{..ins(mir.ORec, t, -1, -1, -1), Xs: xs})
@@ -1149,6 +1171,155 @@ func externsWrapped(pb mut Pb, fb mut Fb, v int, to int) int {
 	let h = newLocal(fb, to)
 	emit(fb, mir.Ins{..ins(mir.OExt, h, -1, -1, -1), Xs: []int{desc, v}, S: "ergo_ref_new"})
 	h
+}
+
+// externsWrappedEach is a new slice of type to holding each element of the
+// slice v wrapped, in order (handlesOpenEach's inverse).
+func externsWrappedEach(pb mut Pb, fb mut Fb, v int, to int) int fails Refused {
+	let count = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, count, v, -1, -1))
+	let out = try zeroOf(pb, fb, to)
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	let i = constInt(fb, mir.TInt, 0)
+	let one = constInt(fb, mir.TInt, 1)
+	label(fb, top)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, i, count, mir.BLt), body, end))
+	label(fb, body)
+	let e = newLocal(fb, pb.tab.Types[fb.locals[v]].Elem)
+	emit(fb, ins(mir.OIndex, e, v, i, -1))
+	let w = try externsWrapped(pb, fb, e, pb.tab.Types[to].Elem)
+	let d = newLocal(fb, to)
+	emit(fb, ins(mir.OAppend, d, out, w, -1))
+	emit(fb, ins(mir.OMove, out, d, -1, -1))
+	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+	out
+}
+
+// externsNest is a drawn result type of the law below: the extern's (Sig)
+// and the row's (Row) spelling of it, a value of the row's (Made), the
+// declarations both need and the reader rdAT of the extern's (Decls), and
+// what the reader gives of the value (Want).
+type externsNest { Sig string, Row string, Made string, Decls string, Want string }
+
+// externsNested draws a type at depth (2 is a leaf) named by at: the row
+// type H (body hb), an int or a string, or a pair, a record or a slice of
+// drawn ones; it holds an H when handle. Its value counts up from k, so an
+// element in another's place shows.
+func externsNested(draw int, depth int, handle bool, k int, at string) externsNest {
+	let kind = if depth == 2 {
+		if handle { 0 } else { 1 + draw%2 }
+	} else if depth == 0 {
+		3 + draw%3
+	} else if handle && draw%6 < 3 {
+		0
+	} else {
+		draw % 6
+	}
+	let rest = draw / 6
+	let rd = "func rd\(at)(x "
+	if kind == 0 {
+		return externsNest{Sig: "H", Row: "hb", Made: "hb{n: \(k)}", Decls: rd + "H) string { \"\\(x.Get())\" }\n\n", Want: "\(k)"}
+	}
+	if kind == 1 {
+		return externsNest{Sig: "int", Row: "int", Made: "\(k)", Decls: rd + "int) string { \"\\(x)\" }\n\n", Want: "\(k)"}
+	}
+	if kind == 2 {
+		return externsNest{Sig: "string", Row: "string", Made: "\"s\(k)\"", Decls: rd + "string) string { x }\n\n", Want: "s\(k)"}
+	}
+	if kind == 5 {
+		let mut made = []string{}
+		let mut want = ""
+		let mut e = externsNested(rest/4, depth+1, handle, k, at+"e")
+		for i in 0..rest%4 {
+			e = externsNested(rest/4, depth+1, handle, k+20*i, at+"e")
+			made = made.Append(e.Made)
+			want = want + e.Want + ";"
+		}
+		let read = rd + "[]\(e.Sig)) string {\n\tlet mut out = \"\"\n\tfor e in x {\n\t\tout = out + rd\(at)e(e) + \";\"\n\t}\n\tout\n}\n\n"
+		return externsNest{Sig: "[]" + e.Sig, Row: "[]" + e.Row, Made: "[]\(e.Row){" + strings.Join(made, ", ") + "}", Decls: e.Decls + read, Want: want}
+	}
+	let first = rest%2 == 0
+	let a = externsNested(rest/2%40, depth+1, handle && first, k+1, at+"a")
+	let b = externsNested(rest/80, depth+1, handle && !first, k+100, at+"b")
+	let want = a.Want + "," + b.Want
+	if kind == 3 {
+		let read = rd + "(\(a.Sig), \(b.Sig))) string {\n\tlet (a, b) = x\n\trd\(at)a(a) + \",\" + rd\(at)b(b)\n}\n\n"
+		return externsNest{Sig: "(\(a.Sig), \(b.Sig))", Row: "(\(a.Row), \(b.Row))", Made: "(\(a.Made), \(b.Made))", Decls: a.Decls + b.Decls + read, Want: want}
+	}
+	// N first: a type of tuple fields alone reads as one of methods.
+	let types = "type R\(at) { N int, A \(a.Sig), B \(b.Sig) }\n\ntype r\(at) { N int, A \(a.Row), B \(b.Row) }\n\n"
+	let read = rd + "R\(at)) string { \"\\(x.N)=\" + rd\(at)a(x.A) + \",\" + rd\(at)b(x.B) }\n\n"
+	externsNest{Sig: "R\(at)", Row: "r\(at)", Made: "r\(at){N: \(k), A: \(a.Made), B: \(b.Made)}", Decls: a.Decls + b.Decls + types + read, Want: "\(k)=" + want}
+}
+
+// externsNestSrc is a program whose extern (the function Make, or the
+// method Take of the Ergo-bodied handle T: method) gives the type drawn
+// from draw and its row function that type over the rows' types, and what
+// its Main(1) gives, "" for one refused. bad puts the type in a record
+// whose second field parts: 1 an int beside a string, 2 another name, 3 a
+// union, 4 a map and 5 a function holding H beside the same holding hb, 6
+// a slice of the record itself.
+func externsNestSrc(draw int, k int, method bool, bad int) (string, string) {
+	let t = externsNested(draw, 0, true, k, "x")
+	let (esig, erow, made) = match bad {
+	case 1:
+		("B int", "B string", "B: \"x\"")
+	case 2:
+		("B int", "C int", "C: 1")
+	case 3:
+		("B U", "B u", "B: ub")
+	case 4:
+		("B Map[string, H]", "B Map[string, hb]", "B: Map[string, hb]{}")
+	case 5:
+		("B func() H", "B func() hb", "B: func() hb { hb{n: 1} }")
+	case _:
+		("B []Bad", "B []bad", "B: []bad{}")
+	}
+	let parted = "type U = UA{X H} | UB{}\n\ntype u = ua{X hb} | ub{}\n\ntype Bad { A \(t.Sig), \(esig) }\n\ntype bad { A \(t.Row), \(erow) }\n\n"
+	let (sig, row, value, read) = if bad == 0 {
+		(t.Sig, t.Row, t.Made, "rdx(r)")
+	} else {
+		("Bad", "bad", "bad{A: \(t.Made), \(made)}", "rdx(r.A)")
+	}
+	let types = "extern go example.com/ext.H type H {\n\truntimeOnly(),\n\tGet() int,\n}\n\ntype hb { n int }\n\nfunc get(h hb) int { h.n }\n\nextern go example.com/ext.T type T {\n\truntimeOnly(),\n\tTake(k int) \(sig),\n}\n\nextern go example.com/ext.NewT func NewT() T\n\ntype tb { n int }\n\nfunc newTb() tb { tb{n: 0} }\n\nfunc take(t tb, k int) \(row) { \(value) }\n\n"
+	let make = "extern go example.com/ext.Make func Make(k int) \(sig)\n\nfunc makeBody(k int) \(row) { \(value) }\n\n"
+	let call = if method { "NewT().Take(\(k))" } else { "Make(\(k))" }
+	let main = "func Main(argc int) string {\n\tlet r = \(call)\n\t\(read)\n}\n"
+	(types + (if method { "" } else { make }) + t.Decls + (if bad == 0 { "" } else { parted }) + main, if bad == 0 { t.Want } else { "" })
+}
+
+// AnErgoBodysResultIsWrappedThroughRecordsAndSlices: an extern function or
+// a method of an Ergo-bodied handle whose result holds handles inside
+// tuples, records and slices, nested two deep, is bound to a row function
+// that gives the same type over the rows' types (net's RecvFDs: a record
+// of the data and a slice of FDs). Read back through its handles, the
+// result is the body value element by element, and every cell made is
+// dropped once (counted where no slice is drawn: the laws' count inserter
+// follows no loop, and rc.Insert's own laws hold those). A record that
+// parts from the row's in a field's layout or name, or that holds a handle
+// in a union, a map, a function or a slice of itself, is refused by the
+// row function's name. The evaluator holds the same rule (compiler/eval's
+// externrowsTyped).
+//
+// Kills mutants 'fromcheck-extern-record-first-field-only',
+// 'fromcheck-extern-slice-elements-not-wrapped',
+// 'fromcheck-extern-record-other-field-taken',
+// 'fromcheck-extern-record-other-name-taken' and
+// 'fromcheck-extern-method-result-not-wrapped'.
+law AnErgoBodysResultIsWrappedThroughRecordsAndSlices(draw uint32, k0 int8, method bool, bad0 uint8) {
+	let bad = if bad0%2 == 0 { 0 } else { 1 + int(bad0/2)%6 }
+	let (src, want) = externsNestSrc(int(draw), int(k0), method, bad)
+	let got = externsRun(src, !strings.Contains(src, "for e in x"))
+	if bad == 0 {
+		assert got == want
+	} else {
+		assert strings.HasPrefix(got, if method { "refused: handle: m.take returns " } else { "refused: extern: m.makeBody returns " })
+	}
+	true
 }
 
 // externsTupleSrc is a program whose extern Make gives the tuple drawn from
@@ -1225,12 +1396,15 @@ func externsTupleSrc(seed int, k int, miss int, bad int) (string, string) {
 	(types + make + main, if miss != 0 && k < 0 { "miss \(k) s\(k)" } else { strings.Join(want, "|") })
 }
 
-let externsTupleRows = "example.com/ext.H\tm\thb\nexample.com/ext.G\tm\tgb\nexample.com/ext.Make\tm\tmakeBody\n"
+let externsTupleRows = "example.com/ext.T\tm\ttb\nexample.com/ext.NewT\tm\tnewTb\nexample.com/ext.H\tm\thb\nexample.com/ext.G\tm\tgb\nexample.com/ext.Make\tm\tmakeBody\n"
 
 // externsTupleRun lowers src over externsTupleRows and gives what Main(1)
 // gives on the interpreter, or what stopped it: a refusal, mir.Verify, or
 // the counted run (interp.CheckRC: a cell never dropped, or dropped twice).
-func externsTupleRun(src string) string {
+func externsTupleRun(src string) string { externsRun(src, true) }
+
+// externsRun is externsTupleRun, with the counted run when counted.
+func externsRun(src string, counting bool) string {
 	let (lowered, why) = handleSlotsLower(src, externsTupleRows)
 	let prog = match lowered {
 	case option.Some as p:
@@ -1249,6 +1423,9 @@ func externsTupleRun(src string) string {
 	let res = interp.Run(&m, []interp.V{interp.IntV(1)})
 	if res.Kind != interp.RValue {
 		return "run: " + res.Msg
+	}
+	if !counting {
+		return res.V.S
 	}
 	let counted = interp.CheckRC(recordsRcProgram(prog), []interp.V{interp.IntV(1)}, res, "")
 	if counted != "" { "counted: " + counted } else { res.V.S }
