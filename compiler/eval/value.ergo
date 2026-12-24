@@ -166,7 +166,9 @@ type ValArena {
 	Closures        []ClosureObj,
 	Builders        []string,
 	// StrBytes is the bytes of the strings interned in Strs (ArenaBytes).
-	StrBytes uint64,
+	StrBytes       uint64,
+	peakBytes      uint64,
+	peakSliceElems int,
 }
 
 // NewValArena constructs an initialized flat value arena with interned empty string at index 0.
@@ -190,6 +192,8 @@ func NewValArena() ValArena {
 		Closures:        []ClosureObj{},
 		Builders:        []string{},
 		StrBytes:        uint64(0),
+		peakBytes:       uint64(0),
+		peakSliceElems:  0,
 	}
 }
 
@@ -419,11 +423,14 @@ func valueCopiesSlots(n int, writes bool) int {
 	let (prog0, _) = boundLawParams(src, "")
 	let mut prog = prog0
 	let before = prog.Arena.SliceElems.Len()
+	prog.Arena.peakSliceElems = before
 	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
 	if vs.Len() != 1 || vs[0].Status != StatusPassed {
 		return -1
 	}
-	prog.Arena.SliceElems.Len() - before
+	let after = prog.Arena.SliceElems.Len()
+	let peak = if prog.Arena.peakSliceElems > after { prog.Arena.peakSliceElems } else { after }
+	peak - before
 }
 
 func retainSliceElems(arena mut ValArena, elems []Val) {
@@ -450,6 +457,13 @@ func retainKeyValPairs(arena mut ValArena, keys []Val, vals []Val) {
 // of ClosureCaps, and the bytes of each interned string (AllocStrVal). The
 // arena only grows, so the VM charges its growth (runVMLoop).
 func ArenaBytes(arena ValArena) uint64 {
+	let slots = arena.SliceElems.Len() + arena.MapKeys.Len() + arena.MapVals.Len() + arena.PackElems.Len() + arena.ClosureCaps.Len()
+	uint64(slots)*uint64(16) + arena.StrBytes
+}
+
+// ArenaBytesRef is ArenaBytes through a mutable borrow, avoiding a by-value
+// deep copy of arena when the caller holds it mutably.
+func ArenaBytesRef(arena mut ValArena) uint64 {
 	let slots = arena.SliceElems.Len() + arena.MapKeys.Len() + arena.MapVals.Len() + arena.PackElems.Len() + arena.ClosureCaps.Len()
 	uint64(slots)*uint64(16) + arena.StrBytes
 }
@@ -497,12 +511,41 @@ func MarkValArena(arena ValArena) ValArenaMark {
 	}
 }
 
+// MarkValArenaRef is MarkValArena through a mutable borrow, avoiding a
+// by-value deep copy of arena when the caller holds it mutably.
+func MarkValArenaRef(arena mut ValArena) ValArenaMark {
+	ValArenaMark{
+		Strs:            arena.Strs.Len(),
+		SliceElems:      arena.SliceElems.Len(),
+		SliceBacks:      arena.SliceBacks.Clone(),
+		SliceHeads:      arena.SliceHeads.Len(),
+		MapKeys:         arena.MapKeys.Len(),
+		MapVals:         arena.MapVals.Len(),
+		MapBacks:        arena.MapBacks.Clone(),
+		MapHeads:        arena.MapHeads.Len(),
+		PackElems:       arena.PackElems.Len(),
+		PackHeads:       arena.PackHeads.Len(),
+		ClosureCaps:     arena.ClosureCaps.Len(),
+		ClosureTypeArgs: arena.ClosureTypeArgs.Len(),
+		Closures:        arena.Closures.Len(),
+		Builders:        arena.Builders.Len(),
+		StrBytes:        arena.StrBytes,
+	}
+}
+
 // RewindValArena drops every value arena made after m, as stage 0's
 // collector drops a law case's values when the case ends (internal/stage0/eval
 // runs each case in its own interpreter): no value made before m refers to
 // one made after it, so only the caller, who knows that nothing it keeps
 // was made after m, rewinds.
 func RewindValArena(arena mut ValArena, m ValArenaMark) {
+	let cur = arena.ArenaBytesRef()
+	if cur > arena.peakBytes {
+		arena.peakBytes = cur
+	}
+	if arena.SliceElems.Len() > arena.peakSliceElems {
+		arena.peakSliceElems = arena.SliceElems.Len()
+	}
 	for i in m.Strs..arena.Strs.Len() {
 		let s = arena.Strs[i]
 		match arena.StrIndex.Get(s) {
@@ -513,20 +556,48 @@ func RewindValArena(arena mut ValArena, m ValArenaMark) {
 		case option.None:
 		}
 	}
-	arena.Strs = arena.Strs[0:m.Strs]
-	arena.SliceElems = arena.SliceElems[0:m.SliceElems]
-	arena.SliceBacks = m.SliceBacks.Clone()
-	arena.SliceHeads = arena.SliceHeads[0:m.SliceHeads]
-	arena.MapKeys = arena.MapKeys[0:m.MapKeys]
-	arena.MapVals = arena.MapVals[0:m.MapVals]
-	arena.MapBacks = m.MapBacks.Clone()
-	arena.MapHeads = arena.MapHeads[0:m.MapHeads]
-	arena.PackElems = arena.PackElems[0:m.PackElems]
-	arena.PackHeads = arena.PackHeads[0:m.PackHeads]
-	arena.ClosureCaps = arena.ClosureCaps[0:m.ClosureCaps]
-	arena.ClosureTypeArgs = arena.ClosureTypeArgs[0:m.ClosureTypeArgs]
-	arena.Closures = arena.Closures[0:m.Closures]
-	arena.Builders = arena.Builders[0:m.Builders]
+	if arena.Strs.Len() > m.Strs {
+		arena.Strs = arena.Strs[0:m.Strs]
+	}
+	if arena.SliceElems.Len() > m.SliceElems {
+		arena.SliceElems = arena.SliceElems[0:m.SliceElems]
+	}
+	if arena.SliceBacks.Len() > 0 || m.SliceBacks.Len() > 0 {
+		arena.SliceBacks = m.SliceBacks.Clone()
+	}
+	if arena.SliceHeads.Len() > m.SliceHeads {
+		arena.SliceHeads = arena.SliceHeads[0:m.SliceHeads]
+	}
+	if arena.MapKeys.Len() > m.MapKeys {
+		arena.MapKeys = arena.MapKeys[0:m.MapKeys]
+	}
+	if arena.MapVals.Len() > m.MapVals {
+		arena.MapVals = arena.MapVals[0:m.MapVals]
+	}
+	if arena.MapBacks.Len() > 0 || m.MapBacks.Len() > 0 {
+		arena.MapBacks = m.MapBacks.Clone()
+	}
+	if arena.MapHeads.Len() > m.MapHeads {
+		arena.MapHeads = arena.MapHeads[0:m.MapHeads]
+	}
+	if arena.PackElems.Len() > m.PackElems {
+		arena.PackElems = arena.PackElems[0:m.PackElems]
+	}
+	if arena.PackHeads.Len() > m.PackHeads {
+		arena.PackHeads = arena.PackHeads[0:m.PackHeads]
+	}
+	if arena.ClosureCaps.Len() > m.ClosureCaps {
+		arena.ClosureCaps = arena.ClosureCaps[0:m.ClosureCaps]
+	}
+	if arena.ClosureTypeArgs.Len() > m.ClosureTypeArgs {
+		arena.ClosureTypeArgs = arena.ClosureTypeArgs[0:m.ClosureTypeArgs]
+	}
+	if arena.Closures.Len() > m.Closures {
+		arena.Closures = arena.Closures[0:m.Closures]
+	}
+	if arena.Builders.Len() > m.Builders {
+		arena.Builders = arena.Builders[0:m.Builders]
+	}
 	arena.StrBytes = m.StrBytes
 }
 

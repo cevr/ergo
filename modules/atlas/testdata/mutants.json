@@ -9003,8 +9003,8 @@
       "origin": "ATLAS-GUARD-ADMITS-RM-RF-OF-A-DIRECTORY-THE-SAME-COMMAND-MADE-BY-MKTEMP-D-WHERE-IT-REFUSES-EVERY-VARIABLE-TARGET",
       "file": "modules/atlas/guard/shell_line.ergo",
       "decl": "shellLinePlace",
-      "from": "\t\t\tcurDir = \"\"\n\t\t}\n\t}\n\tshellLinePlaced{Here: here, Late: late}\n",
-      "to": "\t\t\tcurDir = \"\"\n\t\t}\n\t}\n\tif body.Depth > 0 {\n\t\treturn shellLinePlaced{Here: here, Late: late}\n\t}\n\tlet mut dirs = []TempDir{}\n\tfor h in track.Held {\n\t\tdirs = dirs.Append(h.Dir)\n\t}\n\tlet mut all = []PlacedCommand{}\n\tfor c in here {\n\t\tall = all.Append(PlacedCommand{..c, TempDirs: dirs})\n\t}\n\tshellLinePlaced{Here: all, Late: late}\n",
+      "from": "\t\tat = at + 1\n\t}\n\tshellLinePlaced{Here: here, Late: late}\n",
+      "to": "\t\tat = at + 1\n\t}\n\tif body.Depth > 0 {\n\t\treturn shellLinePlaced{Here: here, Late: late}\n\t}\n\tlet mut dirs = []TempDir{}\n\tfor h in track.Held {\n\t\tdirs = dirs.Append(h.Dir)\n\t}\n\tlet mut all = []PlacedCommand{}\n\tfor c in here {\n\t\tall = all.Append(PlacedCommand{..c, TempDirs: dirs})\n\t}\n\tshellLinePlaced{Here: all, Late: late}\n",
       "rule": "The assignment must come before the rm.",
       "killers": [
         "modules/atlas/guard:law:ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs"
@@ -9470,7 +9470,7 @@
       "file": "modules/atlas/guard/shell_line.ergo",
       "decl": "shellLinePlace",
       "from": "for run in st.Runs {\n",
-      "to": "if body.Depth > 1 {\n\t\t\tcontinue\n\t\t}\n\t\tfor run in st.Runs {\n",
+      "to": "if body.Depth > 1 {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tfor run in st.Runs {\n",
       "rule": "A command nested in two substitutions is placed.",
       "killers": [
         "modules/atlas/guard:law:ADestructiveCommandIsRefusedWhereverTheShellWouldRunIt"
@@ -9786,6 +9786,738 @@
       "rule": "What a function's or a coproc's body changes does not hold for the rest of the line.",
       "killers": [
         "modules/atlas/guard:law:ADestructiveCommandIsRefusedBehindAWrapperATrapACoprocOrAFunction"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-heredoc-body-unscanned",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "SplitStatements",
+      "from": "if reader < stmts.Len() {",
+      "to": "if reader < 0 {",
+      "rule": "The body of a here-document on a shell's standard input is its script.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-quoted-heredoc-body-taken-as-text",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "SplitStatements",
+      "from": "if reader < stmts.Len() {",
+      "to": "if reader < stmts.Len() && heredocOwners[k] >= 0 {",
+      "rule": "A here-document with a quoted delimiter is a script when its reader is a shell.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-here-string-unscanned",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "SplitStatements",
+      "from": "if standard {",
+      "to": "if standard && i < 0 {",
+      "rule": "The word of a here-string on a shell's standard input is its script.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-pipe-text-unscanned",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlace",
+      "from": "if whole.Op == \"|\" {",
+      "to": "if whole.Op == \"\" {",
+      "rule": "Text that the line writes to a pipe is the script of the shell that reads the pipe.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-dash-s-unknown",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineReadFlag",
+      "from": "out.Script = out.Script || shellLineLists(row.Script, letter)",
+      "to": "out.Script = out.Script || row.Script == letter",
+      "rule": "A shell with -s reads its script from standard input whatever operands follow.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-lone-dash-taken-as-a-script-file",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineWrappers",
+      "from": "Long: \"- --debug ",
+      "to": "Long: \"--debug ",
+      "rule": "A lone - ends a shell's flags and names no script file.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-unexported-variable-seen",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlaceCommand",
+      "from": "let env = from.shellLineChildEnv(run.Env)",
+      "to": "let env = run.Env",
+      "rule": "A script a shell reads sees no variable that nothing exported.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-open-heredoc-unexpanded",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineOwnInput",
+      "from": "if last.Plain {",
+      "to": "if last.Plain || !last.Word {",
+      "rule": "The outer shell expands an open here-document before the inner shell reads it.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-unknown-text-taken-literally-in-quotes",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "ExpandWord",
+      "from": "if strings.Contains(word.Text, shellLineUnknown) {",
+      "to": "if false && strings.Contains(word.Text, shellLineUnknown) {",
+      "rule": "What the outer shell puts in a script and the scan cannot know stays unknown, inside single quotes too.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-echo-escapes-unread",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineOutput",
+      "from": "if escapes {",
+      "to": "if false && escapes {",
+      "rule": "echo -e writes what its escapes stand for.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-printf-arguments-unread",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineOutput",
+      "from": "shellLinePrintf(texts)",
+      "to": "shellLinePrintf(texts[0:1])",
+      "rule": "printf writes its arguments where its format names them.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-script-redirect-operator-ends-the-command",
+      "origin": "ATLAS-GUARD-CHECKS-THE-SCRIPT-A-SHELL-READS-FROM-A-HERE-DOCUMENT-A-HERE-STRING-OR-A-PIPE-WHERE-IT-ADMITS-AN-RM-THERE-UNCHECKED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineGoesOn",
+      "from": "(st.Op == \"&\" && stmts[at+1].Lead.Len() == 0",
+      "to": "(st.Op == \"&\" && stmts[at+1].Lead.Len() < 0",
+      "rule": "The & of &> does not end the command that reads the here-document.",
+      "killers": [
+        "modules/atlas/guard:law:ADestructiveCommandIsRefusedInAScriptAShellReads"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-body-read-as-commands",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "b == byte('\\n') && delims.Len() > 0",
+      "to": "b == byte('\\n') && delims.Len() < 0",
+      "rule": "A quote or a ) in the body of a here-document inside a substitution opens and closes nothing outside it.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-quoted-delimiter-line-unseen",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "skipHeredocBodies(bs, i+1, delims, strips, true)",
+      "to": "skipHeredocBodies(bs, i+1, delims, strips, false)",
+      "rule": "A delimiter with the ) of its substitution on its line ends the body.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-rest-of-delimiter-line-lost",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "text = text + bs[copied:past].Text() + \"\\n\"",
+      "to": "text = text + bs[copied:past].Text()",
+      "rule": "A command after the delimiter on its line is a command of the substitution.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-process-substitution-delimiter-line-unseen",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "SplitStatements",
+      "from": "heredocStrips, process > 0)",
+      "to": "heredocStrips, false)",
+      "rule": "A delimiter with the ) of its process substitution on its line ends the body.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-process-substitution-never-ends",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "SplitStatements",
+      "from": "process = process - 1",
+      "to": "process = process + 0",
+      "rule": "Past its ) a process substitution ends no here-document of the line.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-second-body-unskipped",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "delims = delims.Append(d.Value)",
+      "to": "delims = if delims.Len() > 0 { delims } else { []string{d.Value} }",
+      "rule": "Each here-document of a line inside a substitution has its own body.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-tabs-kept",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "strips = strips.Append(strip)",
+      "to": "strips = strips.Append(strip && d.Value == \"\")",
+      "rule": "A <<- inside a substitution ends at a delimiter behind tabs.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-shift-reads-a-body",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineArithmeticEnd",
+      "from": "if inner == i-1 { i + 1 } else { open }",
+      "to": "if inner == i-1 && n < 0 { i + 1 } else { open }",
+      "rule": "A << in (( )) is a shift and starts no here-document.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-comment-read",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "i >= shifts && isCommentHash(bs, i, 1)",
+      "to": "i < 0 && isCommentHash(bs, i, 1)",
+      "rule": "A quote, a ) or a << in a comment inside a substitution is text.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-double-quoted-operator-read",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "b == byte('\"')",
+      "to": "b == byte('\"') && i < 0",
+      "rule": "A << in double quotes inside a substitution starts no here-document.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-backticks-in-quotes-read-as-text",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "readDoubleQuoted",
+      "from": "i = next\n\t\t\t\tcontinue",
+      "to": "i = i + 1\n\t\t\t\tcontinue",
+      "rule": "The \" of a here-document in quoted backticks does not end the quotes.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-bare-substitution-by-its-parentheses",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanSubstBody",
+      "from": "bs[j] == byte('<') && j+1 < n && bs[j+1] == byte('<')",
+      "to": "bs[j] == byte('<') && j+1 < n && bs[j+1] == byte('\\n')",
+      "rule": "A bare substitution with a here-document ends where scanParenSubst says.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-delimiter-holds-the-redirection",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "readHeredocDelim",
+      "from": "!isWordStop(bs[i]) && bs[i] != byte('<') && bs[i] != byte('>')",
+      "to": "!isWordStop(bs[i])",
+      "rule": "A delimiter ends at a redirection.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-command-after-unseen",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "scanParenSubst",
+      "from": "(text + bs[copied:i].Text(), i)",
+      "to": "(text + bs[copied:i].Text(), n)",
+      "rule": "A command after the substitution on its line is still seen.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-substituted-heredoc-open-body-substitution-unscanned",
+      "origin": "ATLAS-GUARD-READS-A-HERE-DOCUMENT-INSIDE-A-SUBSTITUTION-AS-THE-SHELL-DOES-WHERE-A-QUOTE-IN-A-COMMIT-MESSAGE-IS-REFUSED-AS-UNTERMINATED",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBodyRuns",
+      "from": "runs = runs.Append(shellLineParenBody(sub))",
+      "to": "runs = runs.Append(strings.Slice(sub, 0, 0))",
+      "rule": "A $( ) in the unquoted body of a here-document inside a substitution is a command.",
+      "killers": [
+        "modules/atlas/guard:law:AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-then-body-forgotten-at-fi",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineCloseBlock",
+      "from": "let ends = shellLineEither(b.Ends, f.Ways)",
+      "to": "let ends = b.Ends",
+      "rule": "What the body of a compound statement sets holds after the statement.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-fact-before-an-if-lost",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBranch",
+      "from": "b.Past = shellLineEither(f.Ways, f.Failed)",
+      "to": "b.Past = shellLineEither(f.Ways, f.Failed)[0:0]",
+      "rule": "After a body that may not have run, what held before it can still hold.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-subshell-facts-leave",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineCloseBlock",
+      "from": "if kind == \"(\" || b.Piped",
+      "to": "if b.Piped",
+      "rule": "What ( ) sets does not hold after its closing parenthesis.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-variable-from-a-variable-without-value",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineValue",
+      "from": "{ shellLineMaybe } else { h.Value.After }",
+      "to": "{ shellLineMaybe } else { shellLineNoValue }",
+      "rule": "An assignment from a variable carries its value.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-loop-body-never-run",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePastWord",
+      "from": "\t\tlet looped = f.shellLineCloseBlock(\"while\", endOp)",
+      "to": "\t\tlet looped = shellLineFacts{..f, Ways: f.Blocks[f.Blocks.Len()-1].Open}.shellLineCloseBlock(\"while\", endOp)",
+      "rule": "The body of a loop may run.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-pipeline-group-facts-leave",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineCloseBlock",
+      "from": "b.Piped || endOp == \"|\"",
+      "to": "endOp == \"|\"",
+      "rule": "The last part of a pipeline keeps what it sets.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-group-before-a-pipe-facts-leave",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineCloseBlock",
+      "from": "endOp == \"|\" || ",
+      "to": "",
+      "rule": "A group whose output a pipe reads keeps what it sets.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-group-in-a-pipeline-learns-nothing",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlace",
+      "from": " || track.Facts.shellLineOpenedAt(at))",
+      "to": ")",
+      "rule": "The first command of a group in a pipeline sets what the next one in the group sees.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-skipped-right-side-of-and-lost",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePastOp",
+      "from": "Skipped: shellLineEither(f.Skipped, f.Ways), Pending: true",
+      "to": "Pending: true",
+      "rule": "The right side of && may not have run.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-skipped-right-side-of-or-lost",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePastOp",
+      "from": "Done: shellLineEither(f.Done, f.Ways), Skipped: none",
+      "to": "Skipped: none",
+      "rule": "The right side of || may not have run.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-failed-cd-lost",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineStep",
+      "from": "Stray: []shellLineWay{way}",
+      "to": "Stray: none",
+      "rule": "A cd that failed leaves the directory as it was for what || or else runs.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-negated-cd-taken-to-succeed",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineStep",
+      "from": "if negated {",
+      "to": "if false && negated {",
+      "rule": "After ! cd, the branch that runs may be the one where it failed.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-else-sees-the-then-body",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBranch",
+      "from": "ways = b.Past",
+      "to": "ways = f.Ways",
+      "rule": "An else starts where the condition left the shell, not the then body.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-case-arm-not-taken-lost",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineOpenBlock",
+      "from": "kind == \"for\" || kind == \"case\" ||",
+      "to": "kind == \"for\" ||",
+      "rule": "A case may take no arm.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-case-fall-through-lost",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineArm",
+      "from": "else { shellLineEither(b.Past, f.Ways) }",
+      "to": "else { b.Past }",
+      "rule": "An arm that ends in ;& hands what it set to the next.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-function-taken-to-run",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineOpenBlock",
+      "from": " || (kind == \"{\" && f.Kept == \"f()\")",
+      "to": "",
+      "rule": "A function that is only defined sets nothing.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-loop-read-once",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineCloseBlock",
+      "from": "b.Turns > 2",
+      "to": "b.Turns > -1",
+      "rule": "A turn of a loop starts where the turn before it ended.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-loop-that-changes-every-turn-taken-as-read",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineCloseBlock",
+      "from": "if b.Turns == 2 { shellLineCommon(again) } else { again }",
+      "to": "again",
+      "rule": "What a loop still changes after three readings is unknown.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-break-out-of-a-loop-lost",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineStep",
+      "from": "head == \"break\" || ",
+      "to": "head == \"break?\" || ",
+      "rule": "A break leaves the loop with what holds there.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-other-ways-unjudged",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLinePlace",
+      "from": "for n, way in track.Facts.Ways {",
+      "to": "for n, way in track.Facts.Ways[0:1] {",
+      "rule": "A command is judged on every way that leads to it.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-for-variable-unbound",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineStep",
+      "from": "(head == \"for\" || head == \"select\")",
+      "to": "head == \"select\"",
+      "rule": "A for gives its variable each of its words.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-for-word-unsplit",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineEachWord",
+      "from": "if bare && strings.Contains(w.Raw, \"$\") {",
+      "to": "if false && bare {",
+      "rule": "An unquoted variable among the words of a for is split at its spaces.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-for-braces-read-as-text",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineEachWord",
+      "from": " || strings.Contains(strings.ReplaceAll(w.Raw, \"${\", \"\"), \"{\")",
+      "to": "",
+      "rule": "The words that braces make are not known.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-skipped-assignment-unresolved",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineEvery",
+      "from": "env[name] = shellLineMaybe",
+      "to": "env[name] = shellLineNoValue",
+      "rule": "A variable that only one way assigns is empty on the other, not unknown.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-empty-word-kept",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineNamed",
+      "from": "if out.Len() == 0 { words } else { out }",
+      "to": "words",
+      "rule": "A word that is only an empty variable is no operand.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-empty-variable-read-as-text",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "resolveVarValue",
+      "from": "if v.Value == shellLineMaybe { \"\" } else { v.Value }",
+      "to": "v.Value",
+      "rule": "A path that starts with an empty variable starts at the root.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-unknown-variable-handed-on-as-text",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineValue",
+      "from": "if shellLinePlainNames(word.Raw) { shellLineNoValue } else { text }",
+      "to": "text",
+      "rule": "A variable assigned from one without a known value has none.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-default-value-form-taken-as-unknown",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineValue",
+      "from": "if shellLinePlainNames(word.Raw) { shellLineNoValue } else { text }",
+      "to": "shellLineNoValue",
+      "rule": "An assignment with a default value keeps its verdict.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-export-assigns-nothing",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineDeclares",
+      "from": "head == \"export\" || ",
+      "to": "",
+      "rule": "export, local, declare, typeset and readonly assign as a bare assignment does.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-nameref-taken-as-a-value",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineAssigned",
+      "from": "plain && strings.TrimLeft(w.Text, \"-gprtx\") == \"\"",
+      "to": "plain",
+      "rule": "declare -n makes a name, not a value.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-read-variable-taken-as-unset",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineAssigned",
+      "from": "!shellLineDeclares(head) && head != \"wait\"",
+      "to": "false && head != \"wait\"",
+      "rule": "A variable that read writes has a value the guard does not know.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-unset-unseen",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineStep",
+      "from": "Ways: []shellLineWay{way, gone}",
+      "to": "Ways: []shellLineWay{way}",
+      "rule": "After unset a variable is empty.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-array-taken-as-empty",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineStep",
+      "from": "if array && before.Len() > 0 {",
+      "to": "if false && array {",
+      "rule": "An array assignment gives a value the guard does not know.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
+      ]
+    },
+    {
+      "name": "atlas-guard-facts-too-many-ways-keep-the-first",
+      "origin": "ATLAS-GUARD-KEEPS-ITS-FACTS-THROUGH-A-COMPOUND-STATEMENT-AND-AN-ASSIGNMENT-FROM-A-VARIABLE-WHERE-IT-ADMITS-AN-RM-OF-THE-REPOSITORY-BEHIND-THEM",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineEvery",
+      "from": "{ shellLineCommon(out) } else { out }",
+      "to": "{ out[0:shellLineMostWays] } else { out }",
+      "rule": "Past the bound on ways, what differs is unknown.",
+      "killers": [
+        "modules/atlas/guard:law:TheGuardsFactsHoldThroughCompoundStatementsAndAssignments"
       ]
     }
   ]

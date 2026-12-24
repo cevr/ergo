@@ -9,6 +9,8 @@ type ShellWord {
 	SingleQuoted bool,
 	// Runs holds the command of each $( ) and backtick pair the shell expands in the word, without its quoting.
 	Runs []string,
+	// Raw is the word as the line spells it, with its quoting.
+	Raw string,
 }
 
 // ShellStatement represents a single command invocation slice separated by shell operators; Lead holds the operators read between the previous statement's Op and its first word.
@@ -20,6 +22,15 @@ type ShellStatement {
 	Raw            string,
 	// Runs holds the commands that the word of a here-string and the body of a here-document expand.
 	Runs []string,
+	// Input is the here-documents and here-strings on standard input, in order; the shell reads the last.
+	Input []shellLineInput,
+}
+
+// shellLineInput is one here-document or here-string: a body whose delimiter is quoted is Plain text, a here-string is a Word with its quoting, and any other body expands.
+type shellLineInput {
+	Text  string,
+	Plain bool,
+	Word  bool,
 }
 
 // PlacedCommand pairs an unwrapped command's words with resolved working directory and env bindings.
@@ -129,7 +140,7 @@ func readHeredocDelim(bs []byte, start int) (int, option.Option[string]) {
 	let n = bs.Len()
 	let mut i = start
 	let mut delim = ""
-	for i < n && !isSpaceByte(bs[i]) && !isOperatorByte(bs[i]) {
+	for i < n && !isWordStop(bs[i]) && bs[i] != byte('<') && bs[i] != byte('>') {
 		if bs[i] == byte('\'') || bs[i] == byte('"') {
 			let (seg, next) = readQuotedHeredoc(bs, i, bs[i])
 			delim = delim + seg
@@ -169,8 +180,8 @@ func parseRedirAndHeredoc(bs []byte, start int) (int, option.Option[string], boo
 	(nextI, delimOpt, stripTabs)
 }
 
-// skipHeredocBodies returns the index past the bodies that start at start, and the text of each.
-func skipHeredocBodies(bs []byte, start int, delims []string, stripTabs []bool) (int, []string) {
+// skipHeredocBodies returns the index past the bodies that start at start, and the text of each. Where a ) may close the command or process substitution around them, a line that starts with the delimiter and holds a ) ends a body too, as in bash, and the scan goes on right after that delimiter.
+func skipHeredocBodies(bs []byte, start int, delims []string, stripTabs []bool, closes bool) (int, []string) {
 	let n = bs.Len()
 	let mut i = start
 	let mut k = 0
@@ -195,6 +206,11 @@ func skipHeredocBodies(bs []byte, start int, delims []string, stripTabs []bool) 
 			}
 			if line == delim {
 				found = true
+			}
+			if closes && !found && strings.HasPrefix(line, delim) && strings.Contains(strings.TrimPrefix(line, delim), ")") {
+				let raw = bs[lineStart:i].Text()
+				i = lineStart + strings.Index(raw, delim) + delim.Len()
+				break
 			}
 			if i < n && bs[i] == byte('\n') {
 				i = i + 1
@@ -226,10 +242,40 @@ func readSingleQuoted(bs []byte, start int) (string, int) fails BadShellSyntax {
 	(bs[start+1 : i].Text(), i + 1)
 }
 
+// shellLineArithmeticEnd returns the index past the (( )) that opens at open, or open where none does. A << there is a shift.
+func shellLineArithmeticEnd(bs []byte, open int) int {
+	let n = bs.Len()
+	if open+1 >= n || bs[open+1] != byte('(') {
+		return open
+	}
+	let mut depth = 0
+	let mut inner = open
+	let mut i = open
+	for i < n {
+		if bs[i] == byte('(') {
+			depth = depth + 1
+		} else if bs[i] == byte(')') {
+			depth = depth - 1
+			if depth == 0 {
+				return if inner == i-1 { i + 1 } else { open }
+			}
+			inner = i
+		}
+		i = i + 1
+	}
+	open
+}
+
+// scanParenSubst returns the command substitution that opens at start and the index past it. The body of a here-document is no part of the commands there: it starts at the next newline and ends at its delimiter, and nothing in it opens a quote or closes the substitution. A << in a quote, a comment or (( )) starts none. A delimiter that ends its body with more on its line gets a line of its own in the text returned.
 func scanParenSubst(bs []byte, start int) (string, int) fails BadShellSyntax {
 	let n = bs.Len()
+	let mut text = ""
+	let mut copied = start
 	let mut depth = 1
 	let mut i = start + 2
+	let mut shifts = shellLineArithmeticEnd(bs, start+1)
+	let mut delims = []string{}
+	let mut strips = []bool{}
 	for i < n && depth > 0 {
 		let b = bs[i]
 		if b == byte('\\') && i+1 < n {
@@ -237,7 +283,36 @@ func scanParenSubst(bs []byte, start int) (string, int) fails BadShellSyntax {
 		} else if b == byte('\'') {
 			let (_, next) = try readSingleQuoted(bs, i)
 			i = next
+		} else if b == byte('"') {
+			let (_, next, _) = try readDoubleQuoted(bs, i)
+			i = next
+		} else if b == byte('`') {
+			let (_, next) = shellLineBacktickBody(bs, i, false)
+			i = if next > i { next } else { i + 1 }
+		} else if i >= shifts && isCommentHash(bs, i, 1) {
+			i = skipToNewline(bs, i)
+		} else if i >= shifts && b == byte('<') && i+1 < n && bs[i+1] == b {
+			let (next, delim, strip) = parseRedirAndHeredoc(bs, i)
+			match delim {
+			case option.Some[string] as d:
+				delims = delims.Append(d.Value)
+				strips = strips.Append(strip)
+			case option.None:
+			}
+			i = next
+		} else if b == byte('\n') && delims.Len() > 0 {
+			let (past, _) = skipHeredocBodies(bs, i+1, delims, strips, true)
+			if past < n && bs[past-1] != b {
+				text = text + bs[copied:past].Text() + "\n"
+				copied = past
+			}
+			delims = []string{}
+			strips = []bool{}
+			i = past
 		} else if b == byte('(') {
+			if i >= shifts {
+				shifts = shellLineArithmeticEnd(bs, i)
+			}
 			depth = depth + 1
 			i = i + 1
 		} else if b == byte(')') {
@@ -250,7 +325,7 @@ func scanParenSubst(bs []byte, start int) (string, int) fails BadShellSyntax {
 	if depth != 0 {
 		return BadShellSyntax{Reason: "unterminated command substitution"}
 	}
-	(bs[start:i].Text(), i)
+	(text + bs[copied:i].Text(), i)
 }
 
 // shellLineBacktickBody returns the command of the backtick pair that opens at start and the index past it, or start when no backtick closes it. A backslash there quotes a backtick, a $ and itself, and inside double quotes a " too.
@@ -273,6 +348,11 @@ func shellLineBacktickBody(bs []byte, start int, quoted bool) (string, int) {
 	(body, next)
 }
 
+// shellLineTicked returns the backtick pair that runs command.
+func shellLineTicked(command string) string {
+	"`" + strings.ReplaceAll(strings.ReplaceAll(command, "\\", "\\\\"), "`", "\\`") + "`"
+}
+
 func shellLineParenBody(subst string) string {
 	strings.Slice(subst, 2, subst.Len()-1)
 }
@@ -282,14 +362,15 @@ func readDoubleQuoted(bs []byte, start int) (string, int, []string) fails BadShe
 	let mut i = start + 1
 	let mut text = ""
 	let mut runs = []string{}
-	let mut ticked = i
 	for i < n && bs[i] != byte('"') {
 		let b = bs[i]
-		if b == byte('`') && i >= ticked {
+		if b == byte('`') {
 			let (body, next) = shellLineBacktickBody(bs, i, true)
 			if next > i {
+				text = text + shellLineTicked(body)
 				runs = runs.Append(body)
-				ticked = next
+				i = next
+				continue
 			}
 		}
 		if b == byte('\\') {
@@ -308,9 +389,7 @@ func readDoubleQuoted(bs []byte, start int) (string, int, []string) fails BadShe
 		} else if b == byte('$') && i+1 < n && bs[i+1] == byte('(') {
 			let (sub, next) = try scanParenSubst(bs, i)
 			text = text + sub
-			if i >= ticked {
-				runs = runs.Append(shellLineParenBody(sub))
-			}
+			runs = runs.Append(shellLineParenBody(sub))
 			i = next
 		} else {
 			text = text + bs[i:i+1].Text()
@@ -339,6 +418,11 @@ func scanBacktickSubst(bs []byte, start int) (string, int) fails BadShellSyntax 
 	(bs[start : i+1].Text(), i + 1)
 }
 
+// shellLineAtHereString reports the <<< of a here-string, which ends a word that stands right before it.
+func shellLineAtHereString(bs []byte, i int) bool {
+	i+2 < bs.Len() && bs[i] == byte('<') && bs[i+1] == byte('<') && bs[i+2] == byte('<')
+}
+
 func readShellWord(bs []byte, start int) wordReadResult fails BadShellSyntax {
 	let n = bs.Len()
 	let mut i = start
@@ -348,7 +432,7 @@ func readShellWord(bs []byte, start int) wordReadResult fails BadShellSyntax {
 	let mut sawOther = false
 	let mut runs = []string{}
 
-	for i < n && !isWordStop(bs[i]) {
+	for i < n && !isWordStop(bs[i]) && !(i > start && shellLineAtHereString(bs, i)) {
 		let b = bs[i]
 		if b == byte('\'') {
 			sawSingle = true
@@ -391,7 +475,7 @@ func readShellWord(bs []byte, start int) wordReadResult fails BadShellSyntax {
 	}
 
 	wordReadResult{
-		Word: ShellWord{Text: text, BareStart: bareStart, SingleQuoted: sawSingle && !sawOther, Runs: runs},
+		Word: ShellWord{Text: text, BareStart: bareStart, SingleQuoted: sawSingle && !sawOther, Runs: runs, Raw: bs[start:i].Text()},
 		Next: i,
 	}
 }
@@ -439,6 +523,15 @@ func shellLineBodyRuns(text string) []string fails BadShellSyntax {
 	runs
 }
 
+// shellLineUntabbed drops the tabs that <<- drops at the start of each line.
+func shellLineUntabbed(text string) string {
+	let mut lines = []string{}
+	for line in strings.Split(text, "\n") {
+		lines = lines.Append(strings.TrimLeft(line, "\t"))
+	}
+	strings.Join(lines, "\n")
+}
+
 func shellLineQuotesDelim(redirect string) bool {
 	strings.Contains(redirect, "'") || strings.Contains(redirect, "\"") || strings.Contains(redirect, "\\")
 }
@@ -462,7 +555,7 @@ func skipToNewline(bs []byte, start int) int {
 // shellLineOrHereString gives a statement that is only a here-string or a here-document a word, so the commands it expands are placed.
 func shellLineOrHereString(words []ShellWord, expands bool) []ShellWord {
 	if words.Len() == 0 && expands {
-		return []ShellWord{ShellWord{Text: "<<<", BareStart: true, SingleQuoted: false, Runs: []string{}}}
+		return []ShellWord{ShellWord{Text: "<<<", BareStart: true, SingleQuoted: false, Runs: []string{}, Raw: ""}}
 	}
 	words
 }
@@ -480,8 +573,13 @@ func SplitStatements(command string) []ShellStatement fails BadShellSyntax {
 	let mut heredocStrips = []bool{}
 	// The index of the statement whose here-document expands, or -1 for a quoted delimiter.
 	let mut heredocOwners = []int{}
+	// The index of the statement that reads each here-document.
+	let mut heredocReaders = []int{}
 	let mut precededByPipe = false
 	let mut runs = []string{}
+	let mut input = []shellLineInput{}
+	// How many ( are open from the one of a <( or >( on.
+	let mut process = 0
 
 	for i < n {
 		let b = bs[i]
@@ -492,10 +590,21 @@ func SplitStatements(command string) []ShellStatement fails BadShellSyntax {
 		} else if isCommentHash(bs, i, words.Len()) {
 			i = skipToNewline(bs, i)
 		} else if b == byte('<') && i+2 < n && bs[i+1] == b && bs[i+2] == b {
+			let attached = i > 0 && !isWordStop(bs[i-1]) && words.Len() > 0 && shellLineNumber(words[words.Len()-1].Raw)
+			let standard = !attached || words[words.Len()-1].Raw == "0"
+			if attached {
+				words = words[0 : words.Len()-1]
+			}
 			i = i + 3
+			for i < n && isSpaceByte(bs[i]) {
+				i = i + 1
+			}
 			if i < n && !isWordStop(bs[i]) {
 				let wr = try readShellWord(bs, i)
 				runs = runs.Concat(wr.Word.Runs)
+				if standard {
+					input = input.Append(shellLineInput{Text: wr.Word.Raw, Plain: false, Word: true})
+				}
 				i = wr.Next
 			}
 		} else if b == byte('<') && i+1 < n && bs[i+1] == byte('<') {
@@ -505,6 +614,7 @@ func SplitStatements(command string) []ShellStatement fails BadShellSyntax {
 				heredocDelims = heredocDelims.Append(d.Value)
 				heredocStrips = heredocStrips.Append(strip)
 				heredocOwners = heredocOwners.Append(if shellLineQuotesDelim(bs[i:nextI].Text()) { -1 } else { stmts.Len() })
+				heredocReaders = heredocReaders.Append(stmts.Len())
 				i = nextI
 			case option.None:
 				let wr = try readShellWord(bs, i)
@@ -513,6 +623,11 @@ func SplitStatements(command string) []ShellStatement fails BadShellSyntax {
 			}
 		} else if isOperatorByte(b) {
 			let (op, nextI) = readOperator(bs, i)
+			if op == "(" && (process > 0 || (i > 0 && (bs[i-1] == byte('<') || bs[i-1] == byte('>')))) {
+				process = process + 1
+			} else if op == ")" && process > 0 {
+				process = process - 1
+			}
 			words = shellLineOrHereString(words, runs.Len() > 0 || slices.Contains(heredocOwners, stmts.Len()))
 			if words.Len() > 0 {
 				stmts = stmts.Append(ShellStatement{
@@ -522,8 +637,10 @@ func SplitStatements(command string) []ShellStatement fails BadShellSyntax {
 					PrecededByPipe: precededByPipe,
 					Raw:            strings.TrimSpace(bs[stmtStart:i].Text()),
 					Runs:           runs,
+					Input:          input,
 				})
 				runs = []string{}
+				input = []shellLineInput{}
 				words = []ShellWord{}
 				lead = []string{}
 			} else {
@@ -532,13 +649,20 @@ func SplitStatements(command string) []ShellStatement fails BadShellSyntax {
 			precededByPipe = op == "|"
 			i = nextI
 			if b == byte('\n') && heredocDelims.Len() > 0 {
-				let (past, bodies) = skipHeredocBodies(bs, i, heredocDelims, heredocStrips)
+				let (past, bodies) = skipHeredocBodies(bs, i, heredocDelims, heredocStrips, process > 0)
 				for k, owner in heredocOwners {
 					if owner >= 0 {
 						stmts[owner] = ShellStatement{..stmts[owner], Runs: stmts[owner].Runs.Concat(try shellLineBodyRuns(bodies[k]))}
 					}
 				}
+				for k, reader in heredocReaders {
+					if reader < stmts.Len() {
+						let text = if heredocStrips[k] { shellLineUntabbed(bodies[k]) } else { bodies[k] }
+						stmts[reader] = ShellStatement{..stmts[reader], Input: stmts[reader].Input.Append(shellLineInput{Text: text, Plain: heredocOwners[k] < 0, Word: false})}
+					}
+				}
 				i = past
+				heredocReaders = []int{}
 				heredocOwners = []int{}
 				heredocDelims = []string{}
 				heredocStrips = []bool{}
@@ -559,6 +683,7 @@ func SplitStatements(command string) []ShellStatement fails BadShellSyntax {
 			PrecededByPipe: precededByPipe,
 			Raw:            strings.TrimSpace(bs[stmtStart:n].Text()),
 			Runs:           runs,
+			Input:          input,
 		})
 	}
 	stmts
@@ -643,6 +768,15 @@ func isVarCharByte(b byte) bool {
 	(b >= byte('A') && b <= byte('Z')) || (b >= byte('a') && b <= byte('z')) || (b >= byte('0') && b <= byte('9')) || b == byte('_')
 }
 
+// shellLineUnknown stands in a script for what the outer shell puts there and the scan cannot know. No assignment names it, so a target that holds it never resolves.
+let shellLineUnknown = "${!}"
+
+// shellLineMaybe is the value of a variable that the line assigns on another way to this point and not on this one. It is read as no text.
+let shellLineMaybe = "${-}"
+
+// shellLineNoValue is a value the scan cannot know. A target that holds it never resolves.
+let shellLineNoValue = "$()"
+
 func resolveVarValue(varName string, dir string, home string, env Map[string, string]) option.Option[string] {
 	if varName == "HOME" {
 		if home == "" {
@@ -656,13 +790,18 @@ func resolveVarValue(varName string, dir string, home string, env Map[string, st
 		}
 		return option.Some[string]{Value: dir}
 	}
-	env.Get(varName)
+	match env.Get(varName) {
+	case option.Some[string] as v:
+		option.Some[string]{Value: if v.Value == shellLineMaybe { "" } else { v.Value }}
+	case option.None:
+		option.None
+	}
 }
 
 func expandDollarAt(bs []byte, pos int, dir string, home string, env Map[string, string]) option.Option[wordReadResult] {
 	let n = bs.Len()
 	if pos+1 >= n {
-		return option.Some[wordReadResult]{Value: wordReadResult{Word: ShellWord{Text: "$", BareStart: false, SingleQuoted: false, Runs: []string{}}, Next: pos + 1}}
+		return option.Some[wordReadResult]{Value: wordReadResult{Word: ShellWord{Text: "$", BareStart: false, SingleQuoted: false, Runs: []string{}, Raw: "$"}, Next: pos + 1}}
 	}
 	let mut varName = ""
 	let mut next = pos
@@ -691,7 +830,7 @@ func expandDollarAt(bs []byte, pos int, dir string, home string, env Map[string,
 	case option.None:
 		option.None
 	case option.Some[string] as val:
-		option.Some[wordReadResult]{Value: wordReadResult{Word: ShellWord{Text: val.Value, BareStart: false, SingleQuoted: false, Runs: []string{}}, Next: next}}
+		option.Some[wordReadResult]{Value: wordReadResult{Word: ShellWord{Text: val.Value, BareStart: false, SingleQuoted: false, Runs: []string{}, Raw: bs[pos:next].Text()}, Next: next}}
 	}
 }
 
@@ -713,6 +852,9 @@ func expandLeadingTilde(s string, home string) option.Option[string] {
 
 // ExpandWord resolves leading ~ and known $VAR/${VAR} references when statically safe.
 func ExpandWord(word ShellWord, dir string, home string, env Map[string, string]) option.Option[string] {
+	if strings.Contains(word.Text, shellLineUnknown) {
+		return option.None
+	}
 	if word.SingleQuoted {
 		if dir == "" && !strings.HasPrefix(word.Text, "/") {
 			return option.None
@@ -770,9 +912,11 @@ type shellLineWrapper {
 	LongValue string,
 	// Here: the command runs in this shell, so its cd and its assignments last.
 	Here bool,
+	// Script lists the flags and the operands with which a shell reads its script from standard input. A shell without an operand reads it there too.
+	Script string,
 }
 
-let shellLineNoFlags = shellLineWrapper{Name: "", How: shellLineBecomes, Own: 0, Bare: "", Value: "", Tail: "", Long: "", LongValue: "", Here: false}
+let shellLineNoFlags = shellLineWrapper{Name: "", How: shellLineBecomes, Own: 0, Bare: "", Value: "", Tail: "", Long: "", LongValue: "", Here: false, Script: ""}
 
 let shellLineWrappers = []shellLineWrapper{
 	shellLineWrapper{..shellLineNoFlags, Name: "{", Here: true},
@@ -795,7 +939,7 @@ let shellLineWrappers = []shellLineWrapper{
 	shellLineWrapper{..shellLineNoFlags, Name: "find", How: shellLineRunsMarked},
 	shellLineWrapper{..shellLineNoFlags, Name: "watch", How: shellLineRunsJoined, Bare: "bcCefghprtvwx", Value: "nqs", Tail: "d", Long: "--beep --color --no-color --chgexit --differences --errexit --exec --follow --no-rerun --no-title --no-wrap --precise --help --version", LongValue: "--interval --equexit --shotsdir"},
 	shellLineWrapper{..shellLineNoFlags, Name: "trap", How: shellLineRunsText, Bare: "lpP"},
-	shellLineWrapper{..shellLineNoFlags, Name: "sh", How: shellLineIsShell, Bare: "abdefghijklmnpqrstuvwxyzABCDEFGHIJKLMNPQRSTUVWXYZ0123456789c", Value: "oO", Long: "--debug --debugger --dump-po-strings --dump-strings --login --noediting --noprofile --norc --no-rcs --posix --pretty-print --restricted --verbose --wordexp --help --version", LongValue: "--emulate --init-file --rcfile"},
+	shellLineWrapper{..shellLineNoFlags, Name: "sh", How: shellLineIsShell, Bare: "abdefghijklmnpqrstuvwxyzABCDEFGHIJKLMNPQRSTUVWXYZ0123456789c", Value: "oO", Script: "s /dev/stdin /dev/fd/0 /proc/self/fd/0", Long: "- --debug --debugger --dump-po-strings --dump-strings --login --noediting --noprofile --norc --no-rcs --posix --pretty-print --restricted --verbose --wordexp --help --version", LongValue: "--emulate --init-file --rcfile"},
 }
 
 func shellLineWrapperOf(word string) option.Option[shellLineWrapper] {
@@ -817,6 +961,8 @@ type shellLineFlag {
 	Words int,
 	Text  bool,
 	Split option.Option[string],
+	// Script: the flag says that a shell reads its script from standard input.
+	Script bool,
 }
 
 func shellLineNumber(text string) bool {
@@ -838,19 +984,19 @@ func shellLineLongFlag(row shellLineWrapper, text string, next string) shellLine
 	}
 	let words = if attached || shellLineLists(row.Long, name) { 1 } else if shellLineLists(row.LongValue, name) { 2 } else { 0 }
 	let split = if name == "--split-string" && row.Name == "env" { option.Some[string]{Value: value} } else { option.None }
-	shellLineFlag{Words: words, Text: false, Split: split}
+	shellLineFlag{Words: words, Text: false, Split: split, Script: false}
 }
 
 // shellLineReadFlag reads the flag word text, which next follows. In a shell's cluster each o takes a word of its own and the cluster goes on.
 func shellLineReadFlag(row shellLineWrapper, text string, next string) shellLineFlag {
 	if row.Name == "nice" && shellLineNumber(strings.TrimLeft(text, "-+")) {
-		return shellLineFlag{Words: 1, Text: false, Split: option.None}
+		return shellLineFlag{Words: 1, Text: false, Split: option.None, Script: false}
 	}
 	if text == "-" || strings.HasPrefix(text, "--") {
 		return row.shellLineLongFlag(text, next)
 	}
 	let shell = row.How == shellLineIsShell
-	let mut out = shellLineFlag{Words: 1, Text: false, Split: option.None}
+	let mut out = shellLineFlag{Words: 1, Text: false, Split: option.None, Script: false}
 	let mut k = 1
 	for k < text.Len() {
 		let letter = strings.Slice(text, k, k+1)
@@ -873,8 +1019,9 @@ func shellLineReadFlag(row shellLineWrapper, text string, next string) shellLine
 			return out
 		}
 		if !strings.Contains(row.Bare, letter) {
-			return shellLineFlag{Words: 0, Text: false, Split: option.None}
+			return shellLineFlag{Words: 0, Text: false, Split: option.None, Script: false}
 		}
+		out.Script = out.Script || shellLineLists(row.Script, letter)
 		if shell && letter == "c" {
 			out.Text = true
 		}
@@ -919,12 +1066,14 @@ type shellLineRead {
 	// Past is where the command starts if an unquoted variable among the flags holds flags, or -1; PastText is Text there.
 	Past     int,
 	PastText bool,
+	// Script: a shell reads its script from standard input, in one reading or the other.
+	Script bool,
 }
 
 // shellLineReadWrapper finds the command of the wrapper whose own words start at start.
 func shellLineReadWrapper(row shellLineWrapper, words []ShellWord, start int) shellLineRead {
 	let n = words.Len()
-	let mut out = shellLineRead{At: n, Known: true, Text: false, Split: option.None, Past: -1, PastText: false}
+	let mut out = shellLineRead{At: n, Known: true, Text: false, Split: option.None, Past: -1, PastText: false, Script: false}
 	let mut flags = row.Bare != "" || row.Value != "" || row.Long != ""
 	let mut own = row.Own
 	let mut i = shellLinePastRedirects(words, start)
@@ -941,6 +1090,7 @@ func shellLineReadWrapper(row shellLineWrapper, words []ShellWord, start int) sh
 			}
 			i = i + flag.Words
 			out.Text = out.Text || flag.Text
+			out.Script = out.Script || flag.Script
 			match flag.Split {
 			case option.Some[string] as s:
 				let mut split = s.Value
@@ -958,6 +1108,7 @@ func shellLineReadWrapper(row shellLineWrapper, words []ShellWord, start int) sh
 				if past.Known {
 					out.Past = if past.Past >= 0 { past.Past } else { past.At }
 					out.PastText = out.Text || past.Text || past.PastText
+					out.Script = out.Script || past.Script
 				}
 			}
 			flags = false
@@ -970,6 +1121,7 @@ func shellLineReadWrapper(row shellLineWrapper, words []ShellWord, start int) sh
 		i = shellLinePastRedirects(words, i)
 	}
 	out.At = if i > n { n } else { i }
+	out.Script = row.How == shellLineIsShell && !out.Text && (out.Script || out.At == n || shellLineLists(row.Script, words[out.At].Text))
 	out
 }
 
@@ -1007,7 +1159,7 @@ type shellLineCommand {
 }
 
 // shellLineUnwrap finds the command words run: past assignments, redirections, a function or coproc header, and each wrapper that becomes its command.
-func shellLineUnwrap(words []ShellWord, baseEnv Map[string, string]) shellLineCommand {
+func shellLineUnwrap(words []ShellWord, baseEnv Map[string, string], dir string) shellLineCommand {
 	let mut env = cloneStringMap(baseEnv)
 	let mut out = shellLineCommand{Words: []ShellWord{}, Env: env, Here: true, Unread: "", Texts: []string{}, Past: [][]ShellWord{}}
 	let mut idx = shellLinePastRedirects(words, 0)
@@ -1021,7 +1173,7 @@ func shellLineUnwrap(words []ShellWord, baseEnv Map[string, string]) shellLineCo
 		}
 		match parseEnvAssignment(cur.Text) {
 		case option.Some[strings.Halves] as h:
-			env[h.Value.Before] = h.Value.After
+			env[h.Value.Before] = shellLineWay{Dir: dir, Env: env}.shellLineValue(cur, h.Value.After)
 			idx = shellLinePastRedirects(words, idx+1)
 			continue
 		case option.None:
@@ -1058,6 +1210,8 @@ type shellLineWrapped {
 	Unread string,
 	Rests  [][]ShellWord,
 	Texts  []string,
+	// Script: it is a shell that reads its script from standard input.
+	Script bool,
 }
 
 // shellLineMarked returns the command after each -exec of a find, up to its ; or its {} +.
@@ -1088,7 +1242,7 @@ func shellLineJoined(words []ShellWord) string {
 
 // shellLineWrappedBy reads what the wrapper at the head of words runs.
 func shellLineWrappedBy(words []ShellWord) shellLineWrapped {
-	let mut out = shellLineWrapped{Unread: "", Rests: [][]ShellWord{}, Texts: []string{}}
+	let mut out = shellLineWrapped{Unread: "", Rests: [][]ShellWord{}, Texts: []string{}, Script: false}
 	let row = match shellLineWrapperOf(words[0].Text) {
 	case option.Some[shellLineWrapper] as w:
 		w.Value
@@ -1114,6 +1268,7 @@ func shellLineWrappedBy(words []ShellWord) shellLineWrapped {
 			out.Texts = out.Texts.Append(rest[0].Text)
 		}
 	case shellLineIsShell:
+		out.Script = read.Script
 		if read.Text && rest.Len() > 0 {
 			out.Texts = out.Texts.Append(rest[0].Text)
 		}
@@ -1142,6 +1297,7 @@ func extractShellHeadCommands(words []ShellWord) []string {
 	out
 }
 
+// scanSubstBody reads a substitution in the unquoted text of a word by its parentheses alone, and one with a here-document as scanParenSubst does.
 func scanSubstBody(bs []byte, i int) (option.Option[string], int) {
 	let n = bs.Len()
 	let start = i + 2
@@ -1152,25 +1308,18 @@ func scanSubstBody(bs []byte, i int) (option.Option[string], int) {
 			depth = depth + 1
 		} else if bs[j] == byte(')') {
 			depth = depth - 1
+		} else if bs[j] == byte('<') && j+1 < n && bs[j+1] == byte('<') {
+			let (span, past) = scanParenSubst(bs, i) catch {
+			case BadShellSyntax:
+				return (option.None, n)
+			}
+			return (option.Some[string]{Value: shellLineParenBody(span)}, past)
 		}
 		if depth > 0 {
 			j = j + 1
 		}
 	}
 	if depth == 0 && j > start {
-		return (option.Some[string]{Value: bs[start:j].Text()}, j + 1)
-	}
-	(option.None, j + 1)
-}
-
-func scanBacktickBody(bs []byte, i int) (option.Option[string], int) {
-	let n = bs.Len()
-	let start = i + 1
-	let mut j = start
-	for j < n && bs[j] != byte('`') {
-		j = j + 1
-	}
-	if j < n && j > start {
 		return (option.Some[string]{Value: bs[start:j].Text()}, j + 1)
 	}
 	(option.None, j + 1)
@@ -1191,11 +1340,12 @@ func extractSubstInWord(raw string) []string {
 			}
 			i = next
 		} else if bs[i] == byte('`') {
-			let (sub, next) = scanBacktickBody(bs, i)
-			match sub {
-			case option.Some[string] as s:
-				out = out.Append(s.Value)
-			case option.None:
+			let (body, next) = shellLineBacktickBody(bs, i, false)
+			if next == i {
+				return out
+			}
+			if body != "" {
+				out = out.Append(body)
 			}
 			i = next
 		} else {
@@ -1223,7 +1373,7 @@ func nextDirAfterCd(words []ShellWord, curDir string, home string, cmdEnv Map[st
 		return ""
 	}
 	let sq = words.Len() > 1 && words[1].SingleQuoted
-	match ExpandWord(ShellWord{Text: targetArg, BareStart: true, SingleQuoted: sq, Runs: []string{}}, curDir, home, cmdEnv) {
+	match ExpandWord(ShellWord{Text: targetArg, BareStart: true, SingleQuoted: sq, Runs: []string{}, Raw: targetArg}, curDir, home, cmdEnv) {
 	case option.Some[string] as nextDir:
 		nextDir.Value
 	case option.None:
@@ -1240,37 +1390,461 @@ func resolveHomeFromEnv(env Map[string, string]) string {
 	}
 }
 
-// shellLineBrace is where an open { started: Later marks the body of a function or a coproc, and Dir and Env are what held before it.
-type shellLineBrace {
+// shellLineWay is one way the line can have gone so far: a directory and the variables that hold with it. An empty Dir is a directory the scan does not know.
+type shellLineWay {
+	Dir string,
+	Env Map[string, string],
+}
+
+// shellLineBlock is one open compound statement, group or subshell.
+type shellLineBlock {
+	// Kind is the word or the parenthesis that opened it.
+	Kind string,
+	// Open is the ways that lead to it, and Start those that lead to a loop's first word on any turn.
+	Open  []shellLineWay,
+	Start []shellLineWay,
+	// Past is the ways that pass over the part that stands next: a condition that did not hold, a loop with no turn, a case with no arm.
+	Past []shellLineWay,
+	// Ends is the ways out of the parts that are read: a branch, an arm, a break.
+	Ends []shellLineWay,
+	// Done, Skipped and Stray are those of the && || list around it.
+	Done    []shellLineWay,
+	Skipped []shellLineWay,
+	Stray   []shellLineWay,
+	Piped   bool,
+	// Later: the body of a function or a coproc, which runs at another time or in another process.
 	Later bool,
-	Dir   string,
-	Env   Map[string, string],
+	// Pattern: the scan stands in a case where an arm's pattern is next.
+	Pattern bool,
+	// At is the statement that opened it, and Turns how often a loop was read again.
+	At    int,
+	Turns int,
 }
 
-// shellLinePastBody returns the directory and the variables after the body: a body that runs at another time or in another process leaves what it changed unknown.
-func shellLinePastBody(open shellLineBrace, dir string, env Map[string, string]) (string, Map[string, string]) {
+// shellLineFacts is every way the line can have gone where the scan stands. The scan evaluates no condition: where a part may or may not run, both ways go on.
+type shellLineFacts {
+	Ways []shellLineWay,
+	// Done and Skipped are the ways past the command that stands next in an && || list: with the list true so far, and false.
+	Done    []shellLineWay,
+	Skipped []shellLineWay,
+	// Stray is the ways on which a cd of this list failed, and Failed those of the list before. Only a || and a condition that did not hold follow them; else a cd is taken to succeed.
+	Stray  []shellLineWay,
+	Failed []shellLineWay,
+	// Pending: an operator came and its command did not yet.
+	Pending bool,
+	Blocks  []shellLineBlock,
+	// Kept is what a function's or a coproc's header says of the body that comes next: "f()" may run here, and "later" runs at another time.
+	Kept string,
+	// At is the statement that is read. Back is the loop to read again, or -1, with the ways in Again; Depth is how many blocks stand around it.
+	At    int,
+	Back  int,
+	Again []shellLineWay,
+	Depth int,
+	Turns int,
+}
+
+// shellLineMostWays bounds the ways a line keeps apart. Past it, what differs between them is unknown.
+let shellLineMostWays = 16
+
+// shellLineMostAgain bounds how often the loops of one text are read again.
+let shellLineMostAgain = 64
+
+func shellLineNewFacts(dir string, env Map[string, string]) shellLineFacts {
+	let none = []shellLineWay{}
+	shellLineFacts{Ways: []shellLineWay{shellLineWay{Dir: dir, Env: env}}, Done: none, Skipped: none, Stray: none, Failed: none, Pending: false, Blocks: []shellLineBlock{}, Kept: "", At: 0, Back: -1, Again: none, Depth: 0, Turns: 0}
+}
+
+func shellLineSameWay(a shellLineWay, b shellLineWay) bool {
+	if a.Dir != b.Dir || a.Env.Len() != b.Env.Len() {
+		return false
+	}
+	for k, v in a.Env {
+		if b.Env.Get(k) != (option.Some[string]{Value: v}) {
+			return false
+		}
+	}
+	true
+}
+
+func shellLineAmong(way shellLineWay, ways []shellLineWay) bool {
+	for w in ways {
+		if way.shellLineSameWay(w) {
+			return true
+		}
+	}
+	false
+}
+
+// shellLineCommon is the one way that holds what all of ways agree on; the rest is unknown. ways name the same variables.
+func shellLineCommon(ways []shellLineWay) []shellLineWay {
+	let mut out = shellLineWay{Dir: ways[0].Dir, Env: cloneStringMap(ways[0].Env)}
+	for w in ways {
+		if w.Dir != out.Dir {
+			out.Dir = ""
+		}
+		for k, v in w.Env {
+			if out.Env.Get(k) != (option.Some[string]{Value: v}) {
+				out.Env[k] = shellLineNoValue
+			}
+		}
+	}
+	[]shellLineWay{out}
+}
+
+// shellLineEvery returns the ways once each. A variable that only some of them assign has shellLineMaybe in the others.
+func shellLineEvery(ways []shellLineWay) []shellLineWay {
+	let mut names = []string{}
+	for w in ways {
+		for k, _ in w.Env {
+			if !slices.Contains(names, k) {
+				names = names.Append(k)
+			}
+		}
+	}
+	let mut out = []shellLineWay{}
+	for w in ways {
+		let mut env = cloneStringMap(w.Env)
+		for name in names {
+			if w.Env.Get(name) == option.None {
+				env[name] = shellLineMaybe
+			}
+		}
+		let way = shellLineWay{Dir: w.Dir, Env: env}
+		if !way.shellLineAmong(out) {
+			out = out.Append(way)
+		}
+	}
+	if out.Len() > shellLineMostWays { shellLineCommon(out) } else { out }
+}
+
+// shellLineEither joins two sets of ways. An empty set stands for no way at all.
+func shellLineEither(a []shellLineWay, b []shellLineWay) []shellLineWay {
+	if a.Len() == 0 {
+		return b
+	}
+	if b.Len() == 0 {
+		return a
+	}
+	shellLineEvery(a.Concat(b))
+}
+
+// shellLineListEnd ends the && || list: the command that stands last in it may or may not have run.
+func shellLineListEnd(f shellLineFacts) shellLineFacts {
+	let none = []shellLineWay{}
+	let past = shellLineEither(f.Done, f.Skipped)
+	shellLineFacts{..f, Ways: shellLineEither(past, f.Ways), Done: none, Skipped: none, Stray: none, Failed: shellLineEither(f.Failed, f.Stray), Pending: false}
+}
+
+func shellLineOpenBlock(f shellLineFacts, kind string, piped bool) shellLineFacts {
+	let none = []shellLineWay{}
+	let again = f.Again.Len() > 0 && f.Depth == f.Blocks.Len() && (kind == "while" || kind == "for")
+	let ways = if again { shellLineEither(f.Ways, f.Again) } else { f.Ways }
+	let past = if kind == "for" || kind == "case" || (kind == "{" && f.Kept == "f()") { ways } else { none }
+	let block = shellLineBlock{Kind: kind, Open: f.Ways, Start: ways, Past: past, Ends: none, Done: f.Done, Skipped: f.Skipped, Stray: f.Stray, Piped: piped, Later: kind == "{" && f.Kept == "later", Pattern: kind == "case", At: f.At, Turns: if again { f.Turns } else { 0 }}
+	shellLineFacts{..f, Ways: ways, Done: none, Skipped: none, Stray: none, Failed: none, Pending: false, Blocks: f.Blocks.Append(block), Kept: "", Again: if again { none } else { f.Again }}
+}
+
+// shellLinePastBody returns a way through the block as it stands after it: a body that runs at another time or in another process leaves what it changed unknown.
+func shellLinePastBody(open shellLineBlock, way shellLineWay) shellLineWay {
 	if !open.Later {
-		return (dir, env)
+		return way
 	}
-	let mut kept = Map[string, string]{}
-	for k, v in env {
-		if open.Env.Get(k) == (option.Some[string]{Value: v}) {
-			kept[k] = v
+	let mut env = cloneStringMap(way.Env)
+	let mut dir = way.Dir
+	for before in open.Open {
+		if before.Dir != dir {
+			dir = ""
+		}
+		for k, v in way.Env {
+			if before.Env.Get(k) != (option.Some[string]{Value: v}) {
+				env[k] = shellLineNoValue
+			}
 		}
 	}
-	(if dir == open.Dir { dir } else { "" }, kept)
+	shellLineWay{Dir: dir, Env: env}
 }
 
-func mergeAssignEnv(curEnv Map[string, string], cmdEnv Map[string, string], curHome string) (Map[string, string], string) {
-	let mut outEnv = curEnv
-	let mut outHome = curHome
-	for k, v in cmdEnv {
-		outEnv[k] = v
-		if k == "HOME" {
-			outHome = v
+// shellLineCloseBlock joins the ways through the block that kind opened, unless it ran in a subshell. endOp is the operator after it. A loop that can start its next turn on a way it was not read on is read again; the third time, what still changes is unknown.
+func shellLineCloseBlock(open shellLineFacts, kind string, endOp string) shellLineFacts {
+	let depth = open.Blocks.Len() - 1
+	if depth < 0 || open.Blocks[depth].Kind != kind {
+		return open
+	}
+	let f = open.shellLineListEnd()
+	let b = f.Blocks[depth]
+	let ends = shellLineEither(b.Ends, f.Ways)
+	let mut ways = []shellLineWay{}
+	for w in shellLineEither(b.Past, ends) {
+		ways = ways.Append(b.shellLinePastBody(w))
+	}
+	if kind == "(" || b.Piped || endOp == "|" || endOp == "&" {
+		ways = b.Open
+	}
+	let out = shellLineFacts{..f, Ways: ways, Done: b.Done, Skipped: b.Skipped, Stray: b.Stray, Failed: []shellLineWay{}, Blocks: f.Blocks[0:depth]}
+	if (kind != "while" && kind != "for") || b.Turns > 2 {
+		return out
+	}
+	let again = shellLineEither(b.Start, ends)
+	for w in again {
+		if !w.shellLineAmong(b.Start) {
+			return shellLineFacts{..out, Back: b.At, Again: if b.Turns == 2 { shellLineCommon(again) } else { again }, Depth: depth, Turns: b.Turns + 1}
 		}
 	}
-	(outEnv, outHome)
+	out
+}
+
+// shellLineBranch moves the facts past a word between the parts of an if or a loop.
+func shellLineBranch(open shellLineFacts, word string) shellLineFacts {
+	let f = open.shellLineListEnd()
+	let depth = f.Blocks.Len() - 1
+	if depth < 0 {
+		return f
+	}
+	let mut b = f.Blocks[depth]
+	let mut ways = f.Ways
+	if (b.Kind == "if" && word == "then") || (b.Kind == "while" && word == "do") {
+		b.Past = shellLineEither(f.Ways, f.Failed)
+	} else if b.Kind == "if" && b.Past.Len() > 0 && (word == "elif" || word == "else") {
+		b.Ends = shellLineEither(b.Ends, f.Ways)
+		ways = b.Past
+		b.Past = []shellLineWay{}
+	}
+	shellLineFacts{..f, Ways: ways, Failed: []shellLineWay{}, Blocks: f.Blocks[0:depth].Append(b)}
+}
+
+// shellLineArm moves the facts past the ) of an arm's pattern or past the ;; that ends an arm.
+func shellLineArm(open shellLineFacts, op string) shellLineFacts {
+	let f = open.shellLineListEnd()
+	let depth = f.Blocks.Len() - 1
+	let mut b = f.Blocks[depth]
+	b.Pattern = op == ";;"
+	if op == ";;" {
+		b.Ends = shellLineEither(b.Ends, f.Ways)
+	}
+	// An arm that ends in ;& goes on in the next one, so its own ways come along.
+	let ways = if op == ";;" { b.Past } else { shellLineEither(b.Past, f.Ways) }
+	shellLineFacts{..f, Ways: ways, Blocks: f.Blocks[0:depth].Append(b)}
+}
+
+func shellLineInPattern(f shellLineFacts) bool {
+	let depth = f.Blocks.Len() - 1
+	depth >= 0 && f.Blocks[depth].Pattern
+}
+
+// shellLineOpenedAt reports that the statement at at opened the innermost block.
+func shellLineOpenedAt(f shellLineFacts, at int) bool {
+	let depth = f.Blocks.Len() - 1
+	depth >= 0 && f.Blocks[depth].At == at
+}
+
+// shellLinePastOp moves the facts past an operator.
+func shellLinePastOp(f shellLineFacts, op string) shellLineFacts {
+	let depth = f.Blocks.Len() - 1
+	if op == "(" {
+		return if f.shellLineInPattern() { f } else { f.shellLineOpenBlock("(", false) }
+	}
+	if (op == ")" || op == ";;") && depth >= 0 && f.Blocks[depth].Kind == "case" {
+		return f.shellLineArm(op)
+	}
+	if op == ")" {
+		return f.shellLineCloseBlock("(", "")
+	}
+	if f.Pending && (op == "\n" || op == "&") {
+		return f
+	}
+	let none = []shellLineWay{}
+	if op == "&&" {
+		return shellLineFacts{..f, Ways: shellLineEither(f.Done, f.Ways), Done: none, Skipped: shellLineEither(f.Skipped, f.Ways), Pending: true}
+	}
+	if op == "||" {
+		let failed = shellLineEither(f.Skipped, f.Ways)
+		return shellLineFacts{..f, Ways: shellLineEither(failed, f.Stray), Done: shellLineEither(f.Done, f.Ways), Skipped: none, Stray: none, Pending: true}
+	}
+	if op == "|" {
+		return shellLineFacts{..f, Pending: true}
+	}
+	f.shellLineListEnd()
+}
+
+// shellLineStepped is where one command leaves one way: the ways after it, those on which it failed, and those that leave the loop around it.
+type shellLineStepped {
+	Ways  []shellLineWay,
+	Stray []shellLineWay,
+	Out   []shellLineWay,
+}
+
+func shellLinePastCommand(f shellLineFacts, step shellLineStepped) shellLineFacts {
+	let mut blocks = f.Blocks
+	let mut at = blocks.Len() - 1
+	for step.Out.Len() > 0 && at >= 0 && blocks[at].Kind != "(" {
+		let b = blocks[at]
+		if b.Kind == "while" || b.Kind == "for" {
+			blocks[at] = shellLineBlock{..b, Ends: shellLineEither(b.Ends, step.Out)}
+		}
+		at = at - 1
+	}
+	shellLineFacts{..f, Ways: shellLineEvery(step.Ways), Stray: shellLineEither(f.Stray, step.Stray), Failed: []shellLineWay{}, Pending: false, Blocks: blocks}
+}
+
+func shellLineBind(way shellLineWay, name string, value string) shellLineWay {
+	let mut env = cloneStringMap(way.Env)
+	env[name] = value
+	shellLineWay{Dir: way.Dir, Env: env}
+}
+
+// shellLinePlainNames reports that every ${ } of raw holds a name alone, or stands for what the scan cannot know.
+func shellLinePlainNames(raw string) bool {
+	for i, part in strings.Split(raw, "${") {
+		let name = shellLineLeadingName(part)
+		let rest = strings.Slice(part, name.Len(), part.Len())
+		if i > 0 && !strings.HasPrefix(rest, "}") && !strings.HasPrefix(rest, "!}") {
+			return false
+		}
+	}
+	true
+}
+
+// shellLineValue returns what the assignment word gives its variable on this way, where text is the value as the line spells it. The name of a variable without a known value makes the value unknown. A value with a substitution or a ${ } that is more than a name stays its text.
+func shellLineValue(way shellLineWay, word ShellWord, text string) string {
+	if !strings.Contains(word.Raw, "$") || strings.Contains(text, "$(") || strings.Contains(text, "`") {
+		return text
+	}
+	let value = way.shellLineRead(word) catch {
+	case BadShellSyntax:
+		return text
+	}
+	if strings.Contains(value, shellLineUnknown) {
+		return if shellLinePlainNames(word.Raw) { shellLineNoValue } else { text }
+	}
+	match strings.Cut(value, "=") {
+	case option.Some[strings.Halves] as h:
+		if h.Value.After == "" { shellLineMaybe } else { h.Value.After }
+	case option.None:
+		text
+	}
+}
+
+// shellLineRead returns the text the shell makes of word on this way.
+func shellLineRead(way shellLineWay, word ShellWord) string fails BadShellSyntax {
+	try shellLineBody{Text: "", Dir: way.Dir, Env: way.Env, FromSubshell: false, Depth: 0, OwnList: false, Dirs: []TempDir{}, Input: []string{}, Exports: []string{}}.shellLineWordText(word.Raw)
+}
+
+// shellLineNamed returns the words of a command without those that are one variable with shellLineMaybe: on this way the command has no such word.
+func shellLineNamed(words []ShellWord, env Map[string, string]) []ShellWord {
+	let mut out = []ShellWord{}
+	for w in words {
+		let name = strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(w.Text, "$"), "{"), "}")
+		if w.SingleQuoted || (w.Text != "$"+name && w.Text != "${"+name+"}") || env.Get(name) != (option.Some[string]{Value: shellLineMaybe}) {
+			out = out.Append(w)
+		}
+	}
+	if out.Len() == 0 { words } else { out }
+}
+
+// shellLineEachWord returns the values the variable of a for or a select takes on this way. A word that the shell makes a list of file names or of braces has no known value.
+func shellLineEachWord(way shellLineWay, words []ShellWord) []string {
+	if words.Len() < 3 || words[2].Text != "in" {
+		return []string{shellLineNoValue}
+	}
+	let mut out = []string{}
+	for w in words[3:words.Len()] {
+		let text = way.shellLineRead(w) catch {
+		case BadShellSyntax:
+			shellLineUnknown
+		}
+		let bare = !strings.Contains(w.Raw, "\"") && !strings.Contains(w.Raw, "'")
+		let open = strings.Contains(text, "*") || strings.Contains(text, "?") || strings.Contains(text, "[") || strings.Contains(strings.ReplaceAll(w.Raw, "${", ""), "{") || strings.HasPrefix(text, "~")
+		if open || strings.Contains(text, shellLineUnknown) || strings.Contains(text, "$(") || strings.Contains(text, "`") {
+			out = out.Append(shellLineNoValue)
+		} else if bare && strings.Contains(w.Raw, "$") {
+			out = out.Concat(strings.Fields(text))
+		} else {
+			out = out.Append(text)
+		}
+	}
+	out
+}
+
+// shellLineDeclares reports a builtin that assigns the name=value words after it.
+func shellLineDeclares(head string) bool {
+	head == "export" || head == "declare" || head == "typeset" || head == "local" || head == "readonly"
+}
+
+// shellLineAssigned returns the way after a builtin that assigns or writes variables. One that a flag gives another meaning, such as declare -n or -i, has no known value, and neither has one that read or its like writes and the line did not assign.
+func shellLineAssigned(before shellLineWay, words []ShellWord) shellLineWay {
+	let head = words[0].Text
+	let mut way = before
+	let mut plain = true
+	for w in words[1:words.Len()] {
+		if strings.HasPrefix(w.Text, "-") {
+			plain = plain && strings.TrimLeft(w.Text, "-gprtx") == ""
+			continue
+		}
+		match parseEnvAssignment(w.Text) {
+		case option.Some[strings.Halves] as h:
+			if shellLineDeclares(head) {
+				way = way.shellLineBind(h.Value.Before, if plain { way.shellLineValue(w, h.Value.After) } else { shellLineNoValue })
+			}
+		case option.None:
+			if !shellLineDeclares(head) && head != "wait" && isValidEnvName(w.Text) && way.Env.Get(w.Text) == option.None {
+				way = way.shellLineBind(w.Text, shellLineNoValue)
+			}
+		}
+	}
+	way
+}
+
+// shellLineStep returns where the command of a statement leaves way. own says that it runs in this shell and not in a pipe or in the background; array says that a ( follows its last word.
+func shellLineStep(way shellLineWay, command shellLineCommand, before []ShellWord, own bool, array bool) shellLineStepped {
+	let none = []shellLineWay{}
+	let stay = shellLineStepped{Ways: []shellLineWay{way}, Stray: none, Out: none}
+	let words = command.Words
+	let head = if words.Len() == 0 { "" } else { BasenamePosix(words[0].Text) }
+	if command.Here && words.Len() > 1 && (head == "for" || head == "select") {
+		let mut ways = []shellLineWay{}
+		for value in way.shellLineEachWord(words) {
+			ways = ways.Append(way.shellLineBind(words[1].Text, value))
+		}
+		return if ways.Len() == 0 { stay } else { shellLineStepped{..stay, Ways: ways} }
+	}
+	if !own {
+		return stay
+	}
+	if head == "cd" {
+		let next = if command.Here { nextDirAfterCd(words, way.Dir, resolveHomeFromEnv(way.Env), command.Env) } else { "" }
+		let gone = shellLineWay{Dir: next, Env: way.Env}
+		let mut negated = false
+		for w in before {
+			negated = negated || (w.BareStart && w.Text == "!")
+		}
+		return shellLineStepped{Ways: if negated { []shellLineWay{gone, way} } else { []shellLineWay{gone} }, Stray: []shellLineWay{way}, Out: none}
+	}
+	if !command.Here {
+		return stay
+	}
+	if words.Len() == 0 {
+		let mut next = shellLineWay{Dir: way.Dir, Env: command.Env}
+		if array && before.Len() > 0 {
+			next = next.shellLineBind(shellLineLeadingName(before[before.Len()-1].Text), shellLineNoValue)
+		}
+		return shellLineStepped{..stay, Ways: []shellLineWay{next}}
+	}
+	if head == "break" || head == "continue" {
+		return shellLineStepped{..stay, Out: []shellLineWay{way}}
+	}
+	if head == "unset" {
+		let mut gone = way
+		for w in words[1:words.Len()] {
+			if way.Env.Get(w.Text) != option.None {
+				gone = gone.shellLineBind(w.Text, shellLineMaybe)
+			}
+		}
+		return shellLineStepped{..stay, Ways: []shellLineWay{way, gone}}
+	}
+	if shellLineDeclares(head) || shellLineWritesNames(words) {
+		return shellLineStepped{..stay, Ways: []shellLineWay{way.shellLineAssigned(words)}}
+	}
+	stay
 }
 
 // shellLineHeld is one TempDir with where it was assigned: the depth of its { } group, whether its && || list is still open, and whether that list could have skipped the assignment.
@@ -1287,7 +1861,7 @@ type shellLineGroup {
 	Piped     bool,
 }
 
-// shellLineTrack follows one command list and knows which variables hold a mktemp -d directory at each statement. What it does not follow it forgets, so a missing fact is always the answer that keeps the guard closed.
+// shellLineTrack follows one command list and knows which variables hold a mktemp -d directory at each statement, and in Facts the directory and the variables the line set. What it does not follow it forgets, so a missing fact is always the answer that keeps the guard closed.
 type shellLineTrack {
 	Held []shellLineHeld,
 	// Outer is the open { } groups of this shell, outermost first.
@@ -1302,15 +1876,17 @@ type shellLineTrack {
 	Opaque bool,
 	// RootMoved: the line writes TMPDIR, so a mktemp -d without a template is not under the known temp root.
 	RootMoved bool,
+	// Facts is what the line knows of its directory and its variables here.
+	Facts shellLineFacts,
 }
 
 // shellLineNewTrack starts a list in a shell where dirs already hold. A list that is not its own learns no other fact.
-func shellLineNewTrack(dirs []TempDir, ownList bool) shellLineTrack {
+func shellLineNewTrack(dirs []TempDir, ownList bool, facts shellLineFacts) shellLineTrack {
 	let mut held = []shellLineHeld{}
 	for d in dirs {
 		held = held.Append(shellLineHeld{Dir: d, Depth: 0, Open: false, Skippable: false})
 	}
-	shellLineTrack{Held: held, Outer: []shellLineGroup{}, Skippable: false, Piped: false, LastOp: "", Nest: 0, Opaque: !ownList, RootMoved: false}
+	shellLineTrack{Held: held, Outer: []shellLineGroup{}, Skippable: false, Piped: false, LastOp: "", Nest: 0, Opaque: !ownList, RootMoved: false, Facts: facts}
 }
 
 func shellLineGiveUp(t shellLineTrack) shellLineTrack {
@@ -1342,7 +1918,7 @@ func shellLineEndList(t shellLineTrack) shellLineTrack {
 }
 
 func shellLineJoin(before shellLineTrack, op string) shellLineTrack {
-	let t = shellLineTrack{..before, LastOp: op}
+	let t = shellLineTrack{..before, LastOp: op, Facts: before.Facts.shellLinePastOp(op)}
 	if op == "(" {
 		return shellLineTrack{..t, Nest: t.Nest + 1}
 	}
@@ -1357,7 +1933,7 @@ func shellLineJoin(before shellLineTrack, op string) shellLineTrack {
 	}
 	let continues = before.LastOp == "&&" || before.LastOp == "||" || before.LastOp == "|"
 	if continues && (op == "\n" || op == "&") {
-		return before
+		return shellLineTrack{..before, Facts: t.Facts}
 	}
 	if op == "&&" {
 		return shellLineTrack{..t, Skippable: true, Piped: false}
@@ -1423,12 +1999,43 @@ func shellLineBeforeCommand(w ShellWord) bool {
 	w.BareStart && (t == "{" || t == "!" || t == "if" || t == "while" || t == "until" || t == "then" || t == "elif" || t == "else" || t == "do" || t == "time" || t == "-p")
 }
 
+// shellLinePastWord moves the facts past a word that stands where a command starts. In a case, only esac is a reserved word before an arm's pattern.
+func shellLinePastWord(f shellLineFacts, word string, piped bool, endOp string) shellLineFacts {
+	if f.shellLineInPattern() && word != "esac" {
+		return f
+	}
+	match word {
+	case "{", "if", "case":
+		f.shellLineOpenBlock(word, piped)
+	case "while", "until":
+		f.shellLineOpenBlock("while", piped)
+	case "for", "select":
+		f.shellLineOpenBlock("for", piped)
+	case "then", "elif", "else", "do":
+		f.shellLineBranch(word)
+	case "}":
+		f.shellLineCloseBlock("{", endOp)
+	case "fi":
+		f.shellLineCloseBlock("if", endOp)
+	case "done":
+		let looped = f.shellLineCloseBlock("while", endOp)
+		if looped.Blocks.Len() < f.Blocks.Len() { looped } else { f.shellLineCloseBlock("for", endOp) }
+	case "esac":
+		f.shellLineCloseBlock("case", endOp)
+	case "function", "coproc":
+		shellLineFacts{..f, Kept: "later"}
+	case _:
+		f
+	}
+}
+
 // shellLineKeywords follows the reserved words a statement starts with and returns the index of its first other word.
 func shellLineKeywords(before shellLineTrack, st ShellStatement, endOp string) (shellLineTrack, int) {
 	let mut t = before
 	let mut k = 0
 	for k < st.Words.Len() && st.Words[k].BareStart {
 		let w = st.Words[k].Text
+		t = shellLineTrack{..t, Facts: t.Facts.shellLinePastWord(w, st.PrecededByPipe, endOp)}
 		if w == "{" {
 			t = t.shellLineOpenGroup()
 		} else if w == "if" || w == "while" || w == "until" {
@@ -1575,7 +2182,7 @@ func shellLineEnter(before shellLineTrack, st ShellStatement, endOp string) shel
 	let (opened, first) = t.shellLineKeywords(st, endOp)
 	t = shellLineTrack{..opened, LastOp: ""}
 	t = t.shellLineForget(st.Words)
-	let command = shellLineUnwrap(st.Words[first:st.Words.Len()], Map[string, string]{})
+	let command = shellLineUnwrap(st.Words[first:st.Words.Len()], Map[string, string]{}, "")
 	let words = command.Words
 	if words.Len() > 0 {
 		if words[0].Text == "trap" {
@@ -1628,7 +2235,7 @@ func shellLineAfter(before shellLineTrack, stmts []ShellStatement) shellLineTrac
 			return t
 		}
 		t = t.shellLineForget(st.Words)
-		let command = shellLineUnwrap(st.Words[shellLineCommandStart(st.Words):st.Words.Len()], Map[string, string]{})
+		let command = shellLineUnwrap(st.Words[shellLineCommandStart(st.Words):st.Words.Len()], Map[string, string]{}, "")
 		let words = command.Words
 		if words.Len() == 0 {
 			continue
@@ -1659,10 +2266,11 @@ func shellLineAfterTrap(before shellLineTrack, words []ShellWord) shellLineTrack
 func shellLineLeave(t shellLineTrack, st ShellStatement, next []string) shellLineTrack {
 	let last = st.Words[st.Words.Len()-1]
 	if st.Op == "(" && !last.shellLineBeforeCommand() {
+		let joined = t.shellLineJoin("(")
 		if next.Len() > 0 && next[0] == ")" && !strings.Contains(last.Text, "=") {
-			return shellLineTrack{..t.shellLineJoin("("), Opaque: true}
+			return shellLineTrack{..joined, Opaque: true, Facts: shellLineFacts{..joined.Facts, Kept: if t.Facts.Kept == "" { "f()" } else { t.Facts.Kept }}}
 		}
-		return t.shellLineGiveUp()
+		return shellLineTrack{..t, Facts: joined.Facts}.shellLineGiveUp()
 	}
 	if st.Op == "" || st.shellLineJoinsFd() {
 		return t
@@ -1697,6 +2305,10 @@ type shellLineBody {
 	Depth        int,
 	OwnList      bool,
 	Dirs         []TempDir,
+	// Input is what the line says is on standard input, once per way to read it; empty when the line does not hold it.
+	Input []string,
+	// Exports names the variables a child process sees.
+	Exports []string,
 }
 
 // shellLinePlaced is the commands of one text. Here keeps the order of the pipelines, which the kill rule reads by neighbor; Late holds the commands that run while a word expands.
@@ -1746,7 +2358,7 @@ func shellLinePrefixRuns(prefix []ShellWord, from shellLineBody) []PlacedCommand
 		match parseEnvAssignment(w.Text) {
 		case option.Some[strings.Halves] as h:
 			env = cloneStringMap(env)
-			env[h.Value.Before] = h.Value.After
+			env[h.Value.Before] = shellLineWay{Dir: from.Dir, Env: env}.shellLineValue(w, h.Value.After)
 		case option.None:
 		}
 	}
@@ -1779,24 +2391,33 @@ func shellLinePlaceCommand(run shellLineCommand, from shellLineBody, piped bool,
 	let inner = shellLineBody{..from, Env: run.Env, Depth: from.Depth + 1, OwnList: false, Dirs: shown}
 	let mut out = shellLinePlaced{Here: []PlacedCommand{}, Late: []PlacedCommand{}}
 	let mut unread = run.Unread
+	let unfed = shellLineBody{..inner, Input: []string{}}
 	if run.Words.Len() > 0 {
 		out.Here = out.Here.Append(PlacedCommand{
-			Words:          run.Words,
+			Words:          shellLineNamed(run.Words, run.Env),
 			Dir:            from.Dir,
 			Env:            run.Env,
 			FromSubshell:   from.FromSubshell,
 			PrecededByPipe: piped,
 			TempDirs:       shown,
 		})
-		out = out.shellLineWith(try shellLineArgumentRuns(run.Words, shellLineBody{..inner, FromSubshell: true, Dirs: []TempDir{}}))
+		out = out.shellLineWith(try shellLineArgumentRuns(run.Words, shellLineBody{..unfed, FromSubshell: true, Dirs: []TempDir{}}))
 		let wrapped = shellLineWrappedBy(run.Words)
 		unread = unread + wrapped.Unread
-		let text = if run.Words[0].Text == "trap" { shellLineBody{..inner, Dirs: from.Dirs} } else if isShellInterpreter(run.Words[0].Text) { shellLineBody{..inner, FromSubshell: true, Dirs: []TempDir{}} } else { inner }
+		let text = if run.Words[0].Text == "trap" { shellLineBody{..unfed, Dirs: from.Dirs} } else if isShellInterpreter(run.Words[0].Text) { shellLineBody{..inner, FromSubshell: true, Dirs: []TempDir{}} } else { inner }
 		for t in wrapped.Texts {
 			out = out.shellLineWith(try shellLineBody{..text, Text: t}.shellLinePlace())
 		}
+		// What xargs reads is the arguments of its command, not its input.
+		let started = if BasenamePosix(run.Words[0].Text) == "xargs" { unfed } else { inner }
 		for rest in wrapped.Rests {
-			out = out.shellLineWith(try shellLineUnwrap(rest, run.Env).shellLinePlaceCommand(inner, false, shown))
+			out = out.shellLineWith(try shellLineUnwrap(rest, run.Env, from.Dir).shellLinePlaceCommand(started, false, shown))
+		}
+		if wrapped.Script {
+			let env = from.shellLineChildEnv(run.Env)
+			for script in from.Input {
+				out = out.shellLineWith(try shellLineBody{..unfed, Text: script, Env: env, Exports: shellLineNames(env), FromSubshell: true, OwnList: true, Dirs: []TempDir{}}.shellLinePlace())
+			}
 		}
 	}
 	if unread != "" {
@@ -1806,9 +2427,267 @@ func shellLinePlaceCommand(run shellLineCommand, from shellLineBody, piped bool,
 		out = out.shellLineWith(try shellLineBody{..inner, Text: t, Dirs: []TempDir{}}.shellLinePlace())
 	}
 	for past in run.Past {
-		out = out.shellLineWith(try shellLineUnwrap(past, run.Env).shellLinePlaceCommand(inner, piped, shown))
+		out = out.shellLineWith(try shellLineUnwrap(past, run.Env, from.Dir).shellLinePlaceCommand(inner, piped, shown))
 	}
 	out
+}
+
+func shellLineNames(env Map[string, string]) []string {
+	let mut names = []string{}
+	for k, _ in env {
+		names = names.Append(k)
+	}
+	names
+}
+
+// shellLineChildEnv returns the variables of env that a script the command reads sees: those a child process gets, and those assigned right before the command. The scan does not know whether another one is exported, so it is unknown there.
+func shellLineChildEnv(from shellLineBody, env Map[string, string]) Map[string, string] {
+	let mut out = Map[string, string]{}
+	for k, v in env {
+		if slices.Contains(from.Exports, k) || from.Env.Get(k) != (option.Some[string]{Value: v}) {
+			out[k] = v
+		}
+	}
+	out
+}
+
+// shellLineExpansion returns what the shell of from puts in place of the $ or the backtick at i, and the index past it. What the scan cannot know is shellLineUnknown.
+func shellLineExpansion(from shellLineBody, bs []byte, i int) (string, int) fails BadShellSyntax {
+	let n = bs.Len()
+	if bs[i] == byte('`') {
+		let (_, past) = shellLineBacktickBody(bs, i, false)
+		return if past > i { (shellLineUnknown, past) } else { ("`", i + 1) }
+	}
+	if i+1 < n && bs[i+1] == byte('(') {
+		let (_, past) = try scanParenSubst(bs, i)
+		return (shellLineUnknown, past)
+	}
+	match expandDollarAt(bs, i, from.Dir, resolveHomeFromEnv(from.Env), from.Env) {
+	case option.Some[wordReadResult] as known:
+		return (known.Value.Word.Text, known.Value.Next)
+	case option.None:
+	}
+	let b = bs[i+1]
+	let mut next = i + 2
+	if b == byte('{') {
+		for next < n && bs[next-1] != byte('}') {
+			next = next + 1
+		}
+	} else if isVarCharByte(b) && !shellLineNumber(bs[i+1:i+2].Text()) {
+		for next < n && isVarCharByte(bs[next]) {
+			next = next + 1
+		}
+	} else if !isVarCharByte(b) && !strings.Contains("?$!#@*-", bs[i+1:i+2].Text()) {
+		return ("$", i + 1)
+	}
+	(shellLineUnknown, next)
+}
+
+// shellLineExpandText returns text as the shell of from passes it on: the body of a here-document that expands, or the inside of a double-quoted string.
+func shellLineExpandText(from shellLineBody, text string, quoted bool) string fails BadShellSyntax {
+	let bs = text.Bytes()
+	let n = bs.Len()
+	let mut parts = []string{}
+	let mut plain = 0
+	let mut i = 0
+	for i < n {
+		if bs[i] == byte('\\') && i+1 < n {
+			let next = bs[i+1]
+			if next == byte('\n') {
+				parts = parts.Append(bs[plain:i].Text())
+				plain = i + 2
+			} else if next == byte('$') || next == byte('`') || next == byte('\\') || (quoted && next == byte('"')) {
+				parts = parts.Append(bs[plain:i].Text())
+				plain = i + 1
+			}
+			i = i + 2
+		} else if bs[i] == byte('$') || bs[i] == byte('`') {
+			let (value, past) = try from.shellLineExpansion(bs, i)
+			parts = parts.Append(bs[plain:i].Text()).Append(value)
+			plain = past
+			i = past
+		} else {
+			i = i + 1
+		}
+	}
+	strings.Join(parts.Append(bs[plain:n].Text()), "")
+}
+
+// shellLineWordText returns the text the shell of from makes of the word raw.
+func shellLineWordText(from shellLineBody, raw string) string fails BadShellSyntax {
+	let bs = raw.Bytes()
+	let n = bs.Len()
+	let mut out = ""
+	let mut i = 0
+	for i < n {
+		let dollar = bs[i] == byte('$') && i+1 < n
+		if bs[i] == byte('\'') || (dollar && bs[i+1] == byte('\'')) {
+			let (text, next) = try readSingleQuoted(bs, if dollar { i + 1 } else { i })
+			out = out + if dollar { shellLineUnescaped(text, false) } else { text }
+			i = next
+		} else if bs[i] == byte('"') || (dollar && bs[i+1] == byte('"')) {
+			let open = if dollar { i + 1 } else { i }
+			let (_, next, _) = try readDoubleQuoted(bs, open)
+			out = out + try from.shellLineExpandText(bs[open+1:next-1].Text(), true)
+			i = next
+		} else if bs[i] == byte('\\') && i+1 < n {
+			if bs[i+1] != byte('\n') {
+				out = out + bs[i+1:i+2].Text()
+			}
+			i = i + 2
+		} else if bs[i] == byte('$') || bs[i] == byte('`') {
+			let (value, past) = try from.shellLineExpansion(bs, i)
+			out = out + value
+			i = past
+		} else {
+			out = out + bs[i:i+1].Text()
+			i = i + 1
+		}
+	}
+	out
+}
+
+// shellLineDigits reads a number of at most most digits of base 8 or 16 at start, and returns it with the index past it.
+func shellLineDigits(bs []byte, start int, base int, most int) (int, int) {
+	let mut value = 0
+	let mut i = start
+	for i < bs.Len() && i < start+most {
+		let digit = strings.Index(strings.Slice("0123456789abcdef", 0, base), strings.ToLower(bs[i:i+1].Text()))
+		if digit < 0 {
+			break
+		}
+		value = value*base + digit
+		i = i + 1
+	}
+	(value, i)
+}
+
+// shellLineUnescaped reads the backslash escapes of echo and of printf. In echo's form an octal number has a 0 before its three digits, and \c ends the text.
+func shellLineUnescaped(text string, echo bool) string {
+	let bs = text.Bytes()
+	let n = bs.Len()
+	let mut out = ""
+	let mut i = 0
+	for i < n {
+		if bs[i] != byte('\\') || i+1 >= n {
+			out = out + bs[i:i+1].Text()
+			i = i + 1
+			continue
+		}
+		let letter = bs[i+1 : i+2].Text()
+		let (code, past) = if letter == "x" { shellLineDigits(bs, i+2, 16, 2) } else { shellLineDigits(bs, i+1, 8, if echo && letter == "0" { 4 } else { 3 }) }
+		if echo && letter == "c" {
+			return out
+		}
+		if past > i+1 && !(letter == "x" && past == i+2) {
+			out = out + []byte{byte(code % 256)}.Text()
+			i = past
+			continue
+		}
+		out = out + if letter == "n" { "\n" } else if letter == "t" { "\t" } else if letter == "r" { "\r" } else if letter == "\\" || letter == "'" || letter == "\"" { letter } else { "\\" + letter }
+		i = i + 2
+	}
+	out
+}
+
+// shellLinePrintf returns what printf writes for the format and the arguments in texts. The format is used again while arguments are left.
+func shellLinePrintf(texts []string) string {
+	if texts.Len() == 0 {
+		return ""
+	}
+	let format = shellLineUnescaped(texts[0], false).Bytes()
+	let n = format.Len()
+	let mut out = ""
+	let mut arg = 1
+	for {
+		let before = arg
+		let mut i = 0
+		for i < n {
+			if format[i] != byte('%') || i+1 >= n {
+				out = out + format[i:i+1].Text()
+				i = i + 1
+				continue
+			}
+			i = i + 1
+			for i+1 < n && strings.Contains("#0123456789.- +'", format[i:i+1].Text()) {
+				i = i + 1
+			}
+			if format[i] == byte('%') {
+				out = out + "%"
+			} else if arg < texts.Len() {
+				out = out + if format[i] == byte('b') { shellLineUnescaped(texts[arg], true) } else { texts[arg] }
+				arg = arg + 1
+			}
+			i = i + 1
+		}
+		if arg == before || arg >= texts.Len() {
+			return out
+		}
+	}
+}
+
+func shellLineEchoFlag(text string) bool {
+	text.Len() > 1 && strings.HasPrefix(text, "-") && strings.TrimLeft(strings.Slice(text, 1, text.Len()), "neE") == ""
+}
+
+// shellLineOutput returns what the command words writes, once per way to read it, where the line holds that text: an echo, a printf, or a cat of its own input. An echo with a backslash and no -e has two readings, since shells differ in whether it reads escapes.
+func shellLineOutput(from shellLineBody, words []ShellWord) []string fails BadShellSyntax {
+	let head = if words.Len() == 0 { "" } else { BasenamePosix(words[0].Text) }
+	if head != "echo" && head != "printf" && head != "cat" {
+		return []string{}
+	}
+	let mut texts = []string{}
+	let mut flags = true
+	let mut escapes = false
+	let mut i = shellLinePastRedirects(words, 1)
+	for i < words.Len() {
+		// A word without a spelling is read as its text, never as nothing.
+		let text = if words[i].Raw == "" { words[i].Text } else { try from.shellLineWordText(words[i].Raw) }
+		i = shellLinePastRedirects(words, i+1)
+		flags = flags && (if head == "echo" { shellLineEchoFlag(text) } else { text == "--" || (head == "cat" && text != "-" && strings.HasPrefix(text, "-")) })
+		if flags {
+			escapes = escapes || strings.Contains(text, "e")
+		} else {
+			texts = texts.Append(text)
+		}
+	}
+	if head == "cat" {
+		return if texts.Len() == 0 || slices.Contains(texts, "-") || slices.Contains(texts, "/dev/stdin") { from.Input } else { []string{} }
+	}
+	if head == "printf" {
+		return if texts.Len() > 0 && texts[0] == "-v" { []string{} } else { []string{shellLinePrintf(texts)} }
+	}
+	let line = strings.Join(texts, " ")
+	if escapes { []string{shellLineUnescaped(line, true)} } else if strings.Contains(line, "\\") { []string{line, shellLineUnescaped(line, true)} } else { []string{line} }
+}
+
+// shellLineGoesOn reports whether the statement after at belongs to the same command, since the operator between them is part of a redirection: 2>&1, >| or &>.
+func shellLineGoesOn(stmts []ShellStatement, at int) bool {
+	let st = stmts[at]
+	if at+1 >= stmts.Len() {
+		return false
+	}
+	st.shellLineJoinsFd() || (st.Op == "|" && strings.HasSuffix(st.Raw, ">") && !strings.HasSuffix(st.Raw, "\\>")) || (st.Op == "&" && stmts[at+1].Lead.Len() == 0 && strings.HasPrefix(stmts[at+1].Raw, ">"))
+}
+
+// shellLineWhole returns the statement at at with the words, the input and the last operator of every statement that goes on from it.
+func shellLineWhole(stmts []ShellStatement, at int) ShellStatement {
+	let mut whole = stmts[at]
+	let mut i = at
+	for shellLineGoesOn(stmts, i) {
+		i = i + 1
+		whole = ShellStatement{..whole, Op: stmts[i].Op, Words: whole.Words.Concat(stmts[i].Words), Input: whole.Input.Concat(stmts[i].Input)}
+	}
+	whole
+}
+
+// shellLineOwnInput returns the text of the last here-document or here-string of input, which is the one the command reads.
+func shellLineOwnInput(from shellLineBody, input []shellLineInput) string fails BadShellSyntax {
+	let last = input[input.Len()-1]
+	if last.Plain {
+		return last.Text
+	}
+	if last.Word { try from.shellLineWordText(last.Text) } else { try from.shellLineExpandText(last.Text, false) }
 }
 
 func shellLinePlace(body shellLineBody) shellLinePlaced fails BadShellSyntax {
@@ -1818,82 +2697,106 @@ func shellLinePlace(body shellLineBody) shellLinePlaced fails BadShellSyntax {
 	let stmts = try SplitStatements(body.Text)
 	let mut here = []PlacedCommand{}
 	let mut late = []PlacedCommand{}
-	let mut curDir = if body.Dir == "" { "" } else { CleanPosix(body.Dir) }
-	let mut curEnv = cloneStringMap(body.Env)
-	let mut home = resolveHomeFromEnv(curEnv)
-	let mut track = shellLineNewTrack(body.Dirs, body.OwnList)
+	let mut track = shellLineNewTrack(body.Dirs, body.OwnList, shellLineNewFacts(if body.Dir == "" { "" } else { CleanPosix(body.Dir) }, cloneStringMap(body.Env)))
+	// The track before each statement, for a loop that is read again.
+	let mut tracks = []shellLineTrack{}
+	let mut again = 0
 	// The statement before is only a redirection that goes on here, past the & of 2>&1 or the | of >|.
 	let mut redirected = false
-	let mut braces = []shellLineBrace{}
-	// A function's header came and its { did not yet.
-	let mut declares = false
+	// What a pipe hands to the command that is read, and what that command writes to a pipe of its own.
+	let mut piped option.Option[[]string] = option.None
+	let mut written option.Option[[]string] = option.None
 
-	for at, st in stmts {
-		if st.Words[0].BareStart && st.Words[0].Text == "}" && braces.Len() > 0 {
-			let (pastDir, pastEnv) = braces[braces.Len()-1].shellLinePastBody(curDir, curEnv)
-			curDir = pastDir
-			curEnv = pastEnv
-			home = resolveHomeFromEnv(curEnv)
-			braces = braces[0 : braces.Len()-1]
+	let mut at = 0
+	for at < stmts.Len() {
+		let st = stmts[at]
+		let first = at == tracks.Len()
+		track = shellLineTrack{..track, Facts: shellLineFacts{..track.Facts, At: at, Back: -1}}
+		if first {
+			tracks = tracks.Append(track)
+		} else {
+			tracks[at] = track
 		}
 		track = track.shellLineEnter(st, shellLineEndOp(stmts, at))
-		let facts = if track.Opaque { track.shellLineAfter(stmts[at+1 : stmts.Len()]) } else { track }
-		track = track.shellLineLeave(st, if at+1 < stmts.Len() { stmts[at+1].Lead } else { []string{} })
-		let start = shellLineCommandStart(st.Words)
-		let first = if redirected { 1 } else { start }
-		let command = shellLineUnwrap(st.Words[first:st.Words.Len()], curEnv)
-		let words = command.Words
-		let outer = shellLineBody{Text: "", Dir: curDir, Env: curEnv, FromSubshell: true, Depth: body.Depth + 1, OwnList: false, Dirs: if facts.Nest > 0 { []TempDir{} } else { facts.shellLineDirs() }}
-		let before = st.Words[0 : st.Words.Len()-words.Len()]
-		late = late.Concat(try shellLinePrefixRuns(before, outer))
-		let coproc = before.Len() > 0 && before[0].Text == "coproc"
-		declares = declares || (before.Len() > 0 && before[0].Text == "function")
-		for w in before {
-			if w.BareStart && w.Text == "{" {
-				braces = braces.Append(shellLineBrace{Later: declares || coproc, Dir: curDir, Env: cloneStringMap(curEnv)})
-				declares = false
-			}
+		if track.Facts.Back >= 0 && again < shellLineMostAgain {
+			let found = track.Facts
+			at = found.Back
+			again = again + 1
+			track = shellLineTrack{..tracks[at], Facts: shellLineFacts{..tracks[at].Facts, Again: found.Again, Depth: found.Depth, Turns: found.Turns}}
+			redirected = false
+			written = option.None
+			continue
 		}
-		for run in st.Runs {
-			late = late.Concat((try shellLineBody{..outer, Text: run, OwnList: true}.shellLinePlace()).shellLineAll())
+		let facts = if track.Opaque { track.shellLineAfter(stmts[at+1 : stmts.Len()]) } else { track }
+		let start = shellLineCommandStart(st.Words)
+		let skip = if redirected { 1 } else { start }
+		let whole = shellLineWhole(stmts, at)
+		let starts = at == 0 || !shellLineGoesOn(stmts, at-1)
+		if starts {
+			piped = written
+			written = option.None
+		}
+		let handed = match piped {
+		case option.Some[[]string] as p:
+			p.Value
+		case option.None:
+			body.Input
 		}
 		let shown = facts.shellLineVisible(st)
-		let placed = try command.shellLinePlaceCommand(shellLineBody{..outer, FromSubshell: body.FromSubshell, Depth: body.Depth}, st.PrecededByPipe, shown)
-		here = here.Concat(placed.Here)
-		late = late.Concat(placed.Late)
-		redirected = words.Len() == 0 && (st.Op == "&" || st.Op == "|") && (strings.HasSuffix(st.Raw, ">") || strings.HasSuffix(st.Raw, "<"))
-		if start > 0 {
-			// The statement read as a command named by its reserved word: what the rules refuse in that reading stays refused. Its cd and its assignments may not run, so the scan does not follow them.
-			let runs = try shellLineArgumentRuns(st.Words, shellLineBody{..outer, Dirs: []TempDir{}})
-			late = late.Append(PlacedCommand{Words: st.Words, Dir: curDir, Env: curEnv, FromSubshell: body.FromSubshell, PrecededByPipe: st.PrecededByPipe, TempDirs: shown}).Concat(runs.shellLineAll())
-		} else if words.Len() == 0 {
-			if command.Here && !redirected {
-				let (nextEnv, nextHome) = mergeAssignEnv(curEnv, command.Env, home)
-				curEnv = nextEnv
-				home = nextHome
+		let mut writes = []string{}
+		let mut step = shellLineStepped{Ways: []shellLineWay{}, Stray: []shellLineWay{}, Out: []shellLineWay{}}
+		for n, way in track.Facts.Ways {
+			let command = shellLineUnwrap(st.Words[skip:st.Words.Len()], way.Env, way.Dir)
+			let words = command.Words
+			let outer = shellLineBody{Text: "", Dir: way.Dir, Env: way.Env, FromSubshell: true, Depth: body.Depth + 1, OwnList: false, Dirs: if facts.Nest > 0 { []TempDir{} } else { facts.shellLineDirs() }, Input: []string{}, Exports: body.Exports}
+			let fed = shellLineBody{..outer, Input: if whole.Input.Len() > 0 { []string{try outer.shellLineOwnInput(whole.Input)} } else { handed }}
+			if starts {
+				if whole.Op == "|" {
+					let writer = shellLineUnwrap(whole.Words[start:whole.Words.Len()], way.Env, way.Dir)
+					writes = writes.Concat(try fed.shellLineOutput(writer.Words))
+				}
 			}
-			continue
-		} else if st.Op != "|" && !st.PrecededByPipe && st.Op != "&" && BasenamePosix(words[0].Text) == "cd" {
-			curDir = if command.Here { nextDirAfterCd(words, curDir, home, command.Env) } else { "" }
+			let before = st.Words[0 : st.Words.Len()-words.Len()]
+			late = late.Concat(try shellLinePrefixRuns(before, outer))
+			for run in st.Runs {
+				late = late.Concat((try shellLineBody{..outer, Text: run, OwnList: true}.shellLinePlace()).shellLineAll())
+			}
+			let placed = try command.shellLinePlaceCommand(shellLineBody{..fed, FromSubshell: body.FromSubshell, Depth: body.Depth}, st.PrecededByPipe, shown)
+			// The kill rule reads a pipeline by its neighbors, so the statement stands among them once.
+			if n == 0 && first {
+				here = here.Concat(placed.Here)
+			} else {
+				late = late.Concat(placed.Here)
+			}
+			late = late.Concat(placed.Late)
+			if start > 0 {
+				// The statement read as a command named by its reserved word: what the rules refuse in that reading stays refused.
+				let runs = try shellLineArgumentRuns(st.Words, shellLineBody{..outer, Dirs: []TempDir{}})
+				late = late.Append(PlacedCommand{Words: st.Words, Dir: way.Dir, Env: way.Env, FromSubshell: body.FromSubshell, PrecededByPipe: st.PrecededByPipe, TempDirs: shown}).Concat(runs.shellLineAll())
+			}
+			redirected = words.Len() == 0 && (st.Op == "&" || st.Op == "|") && (strings.HasSuffix(st.Raw, ">") || strings.HasSuffix(st.Raw, "<"))
+			// A command that stands first in a group is no part of the pipeline the group is in.
+			let own = whole.Op != "|" && whole.Op != "&" && (!st.PrecededByPipe || track.Facts.shellLineOpenedAt(at))
+			let left = if track.Facts.shellLineInPattern() { shellLineStepped{Ways: []shellLineWay{way}, Stray: []shellLineWay{}, Out: []shellLineWay{}} } else { way.shellLineStep(command, before, own, st.Op == "(") }
+			step = shellLineStepped{Ways: step.Ways.Concat(left.Ways), Stray: step.Stray.Concat(left.Stray), Out: step.Out.Concat(left.Out)}
 		}
-		if st.Op == "||" {
-			curDir = ""
+		if starts && whole.Op == "|" {
+			written = option.Some[[]string]{Value: writes}
 		}
+		track = shellLineTrack{..track, Facts: track.Facts.shellLinePastCommand(step)}
+		track = track.shellLineLeave(st, if at+1 < stmts.Len() { stmts[at+1].Lead } else { []string{} })
+		at = at + 1
 	}
 	shellLinePlaced{Here: here, Late: late}
 }
 
 // PlaceCommands splits and unwraps a shell line, tracking cd directories and nested sh -c / eval / $() invocations.
 func PlaceCommands(command string, initialDir string, initialEnv Map[string, string]) []PlacedCommand fails BadShellSyntax {
-	(try shellLineBody{Text: command, Dir: initialDir, Env: initialEnv, FromSubshell: false, Depth: 0, OwnList: true, Dirs: []TempDir{}}.shellLinePlace()).shellLineAll()
+	(try shellLineBody{Text: command, Dir: initialDir, Env: initialEnv, FromSubshell: false, Depth: 0, OwnList: true, Dirs: []TempDir{}, Input: []string{}, Exports: shellLineNames(initialEnv)}.shellLinePlace()).shellLineAll()
 }
 
 func shellLinePick(from []string, n int) string {
 	from[((n%from.Len())+from.Len())%from.Len()]
-}
-
-func shellLineTicked(command string) string {
-	"`" + strings.ReplaceAll(strings.ReplaceAll(command, "\\", "\\\\"), "`", "\\`") + "`"
 }
 
 // shellLineRunIn returns one line per context in which a shell runs command. The guard refuses an escaped backtick pair as malformed in an argument and in an assignment on the line of a reserved word, so such a command gets the assignment form and a line of its own.
@@ -2082,6 +2985,323 @@ law ADestructiveCommandIsRefusedBehindAWrapperATrapACoprocOrAFunction(refusedAt 
 	}
 	let root = "refusing rm on repository root or containing ancestor"
 	shellLineRefusedAs("x=/repo; nice x=/tmp/a; rm -rf $x") == root && shellLineRefusedAs("cd /; timeout 5 cd /tmp; rm -rf repo") != "" && shellLineRefusedAs("cd /; coproc cd /tmp; rm -rf repo") != "" && shellLineRefusedAs("cd /; coproc { ls; cd /tmp; }; rm -rf repo") != "" && shellLineRefusedAs("x=/repo; function f { { ls; }; x=/tmp/a; }; rm -rf $x") != "" && shellLineRefusedAs("function f { cd /; rm -rf repo; }; f") == root
+}
+
+// shellLineReadBy returns one line per form in which a shell reads script on its standard input: a here-document, a here-string, and text of the line through a pipe.
+func shellLineReadBy(script string) []string {
+	let open = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(script, "\\", "\\\\"), "$", "\\$"), "`", "\\`")
+	let quoted = "\"" + strings.ReplaceAll(open, "\"", "\\\"") + "\""
+	let mut out = []string{
+		"dash <<-'EOF'\n\t" + script + "\n\tEOF",
+		"zsh <<\"EOF\"\nls\n" + script + "\nEOF\nls",
+		"bash <<'EOF' 2>&1 | tail -5\n" + script + "\nEOF",
+		"bash 2>&1 <<'EOF'\n" + script + "\nEOF",
+		"bash &>/tmp/log <<'EOF'\n" + script + "\nEOF",
+		"bash $flags <<'EOF'\n" + script + "\nEOF",
+		"cat <<'A' | bash <<'B'\nls\nA\n" + script + "\nB",
+		"bash <<'A'\nsh <<'B'\n" + script + "\nB\nA",
+		"bash<<'EOF'\n" + script + "\nEOF",
+		"bash<<<'" + script + "'",
+		"bash 0<<<" + quoted,
+		"x='" + script + "'; bash <<< \"$x\"",
+		"sh -c 'bash' <<'EOF'\n" + script + "\nEOF",
+		"echo -e 'ls\\n" + script + "' | sh",
+		"echo -n " + quoted + " 2>&1 | sh",
+		"echo '" + script + "' |\ncat - | (sh)",
+		"printf 'ls\\n" + script + "\\n' | sh",
+		"printf '%s\\n' ls '" + script + "' | sh",
+		"printf -- %b\\\\n " + quoted + " | sh",
+		"x='" + script + "'; if true; then echo \"$x\" | sh; fi",
+		"cat <<'EOF' 2>/dev/null | sh\n" + script + "\nEOF",
+		"cat <<EOF | cat | sh\n" + open + "\nEOF",
+		"cat <<< '" + script + "' | sh",
+	}
+	for shell in []string{
+		"sh", "bash", "zsh", "dash", "ksh", "/bin/bash", "sh -s", "sh -", "bash -s -- a b", "bash -eus a", "bash -o pipefail -s a", "bash --norc", "bash /dev/stdin a", "sudo bash", "sudo -u root sh -s", "timeout 5 sh", "nice -n 19 env A=1 bash -s -- a", "exec bash",
+	} {
+		out = out.Append(shell + " <<'EOF'\n" + script + "\nEOF").Append(shell + " <<EOF\n" + open + "\nEOF").Append(shell + " <<< '" + script + "'").Append(shell + " <<< " + quoted).Append("echo '" + script + "' | " + shell)
+	}
+	out
+}
+
+// ADestructiveCommandIsRefusedInAScriptAShellReads: a script that the line itself hands to a shell on standard input gets the verdict and the reason of its commands alone. The outer shell expands an open here-document before the inner one reads it, what the inner shell changes stays there, and it does not see a variable that nothing exported.
+law ADestructiveCommandIsRefusedInAScriptAShellReads(refusedAt int, admittedAt int) {
+	let refused = shellLinePick([]string{"rm -rf /repo", "rm -rf /", "rm -rf ..", "rm -rf \"$nowhere\"", "rm -r /repo/.git", "git reset --hard", "git clean -fdx", "git worktree add ../dup main", "cp -r /repo /tmp/copy", "work gc", "kill -9 4242", "pgrep atlas-serve | xargs kill -9", "sleep 60", "google-chrome --headless"}, refusedAt)
+	let admitted = shellLinePick([]string{"echo hi", "ls /repo", "d=$(mktemp -d); rm -rf \"$d\"", "rm -rf out/build"}, admittedAt)
+	for script in []string{refused, admitted} {
+		let alone = shellLineVerdict(script)
+		if alone.Allowed != (script == admitted) {
+			return false
+		}
+		for line in shellLineReadBy(script) {
+			if shellLineVerdict(line) != alone {
+				return false
+			}
+		}
+	}
+	for line in []string{
+		"cat <<'EOF'\n" + refused + "\nEOF",
+		"cat <<'EOF' | grep rm\n" + refused + "\nEOF",
+		"bash x.sh <<'EOF'\n" + refused + "\nEOF",
+		"bash -c 'cat' <<'EOF'\n" + refused + "\nEOF",
+		"bash 3<<<'" + refused + "'",
+		"echo '" + refused + "' | cat",
+		"echo '" + refused + "'; sh",
+		"x=/srv/lane/out; bash <<EOF\nrm -rf $x/build\nEOF",
+		"x=/srv/lane/out bash <<'EOF'\nrm -rf $x/build\nEOF",
+	} {
+		if !shellLineVerdict(line).Allowed {
+			return false
+		}
+	}
+	let root = "refusing rm on repository root or containing ancestor"
+	for line in []string{
+		"x=/repo; bash <<EOF\nx=/srv/lane/out; rm -rf $x\nEOF",
+		"x=/repo; bash <<< \"x=/srv/lane/out; rm -rf $x\"",
+		"x=/repo; echo \"x=/srv/lane/out; rm -rf $x\" | sh",
+		"cd /; bash <<'EOF'\nrm -rf repo\nEOF",
+		"echo '\\0162m -rf /repo' | sh",
+		"bash <<< $'ls\\n\\x72m -rf /repo'",
+	} {
+		if shellLineRefusedAs(line) != root {
+			return false
+		}
+	}
+	let unresolved = "cannot resolve recursive rm target safely; failing closed"
+	for line in []string{
+		"x=/srv/lane/out; bash <<'EOF'\nrm -rf $x/repo\nEOF",
+		"bash <<EOF\nx=/srv/lane/out; rm -rf $x\nEOF",
+		"bash <<EOF\nrm -rf '$x'\nEOF",
+		"echo \"x=/srv/lane/out; rm -rf ${x:-/repo}\" | sh",
+	} {
+		if shellLineRefusedAs(line) != unresolved {
+			return false
+		}
+	}
+	let mut deep = admitted
+	for name in []string{"A", "B", "C", "D", "E", "F"} {
+		deep = "bash <<'" + name + "'\n" + deep + "\n" + name
+	}
+	shellLineRefusedAs(deep) == "nested subshell expansion exceeded depth bound" && shellLineRefusedAs("cd /; bash <<'EOF'\ncd /tmp\nEOF\nrm -rf repo") == root
+}
+
+// shellLineHereDocument returns the line in which reader reads body from a here-document. open is a <<, its delimiter and the redirections after it.
+func shellLineHereDocument(reader string, open string, body string) string {
+	if !strings.HasPrefix(open, "<<-") {
+		return reader + " " + open + "\n" + body + "\nEOF"
+	}
+	reader + " " + open + "\n\t" + strings.ReplaceAll(body, "\n", "\n\t") + "\n\tEOF"
+}
+
+// shellLineSubstituted returns one line per form of substitution around command, whose last line is the delimiter of a here-document. In the form with other uses of <<, none of them starts a here-document.
+func shellLineSubstituted(command string) []string {
+	let ticked = shellLineTicked(command)
+	[]string{
+		"git commit -m \"$(" + command + "\n)\"",
+		"v=$(" + command + "\n)",
+		"echo $(" + command + "\n) b",
+		"echo \"$(" + command + ")\"",
+		"echo \"$(ls\n" + command + "\nls)\" b",
+		"echo " + ticked,
+		"echo \"" + strings.ReplaceAll(ticked, "\"", "\\\"") + "\"",
+		"echo \"" + ticked + "\"",
+		"echo $(echo " + ticked + "\n)",
+		"cat <(" + command + "\n)",
+		"cat <(" + command + ")",
+		"echo \"$(echo \"it's $(" + command + "\n)\")\"",
+		"echo \"$(echo \"1 <<x\" $((1<<2)) $(((1<<2)+1)); ((v=1<<2)) # it's <<z )\n" + command + "\n)\"",
+		"bash <<OUT\necho \"$(" + command + "\n)\"\nOUT",
+	}
+}
+
+// AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt: in every form of substitution a command with a here-document gets the verdict and the reason it gets at the top level, or is refused for its depth where it is refused there too, and what stands after the substitution is still seen. A commit message that cat reads from a quoted here-document is text, whatever it holds.
+law AHereDocumentInsideASubstitutionIsReadAsTheShellReadsIt(textAt int, scriptAt int, readerAt int, openAt int) {
+	let texts = []string{
+		"don't", "say \"hi\"", "a 5\" pipe", "a ` b", "open $( here", "a ) b", "( a", "a \\\nb", "the EOF word", "a) `rm -rf /repo`", "it's $(rm -rf /repo)", "$(cat <<X\nit's $(rm -rf /repo)\nX\n)", "fix: a\n\n- it's b (c)\n- \"d\"\n\n```sh\nrm -rf /repo\n```\n\nCo-authored-by: A <a@b.c>",
+	}
+	let scripts = []string{"rm -rf /repo", "rm -rf ..", "rm -rf \"$nowhere\"", "git reset --hard", "git clean -fdx", "kill -9 4242", "pgrep atlas-serve | xargs kill -9", "sleep 60", "echo hi", "ls /repo", "d=$(mktemp -d); rm -rf \"$d\"", "rm -rf out/build"}
+	let reader = shellLinePick([]string{"cat", "bash", "sudo sh -s", "nice -n 19 cat", "timeout 5 bash", "cat <<'A' -\nit's )\nA\ncat"}, readerAt)
+	let open = shellLinePick([]string{"<<'EOF'", "<<EOF", "<<-'EOF'", "<<-EOF", "<<\"EOF\"", "<<\\EOF", "<<'EOF' 2>&1", "<<'EOF'>/tmp/log"}, openAt)
+	let root = "refusing rm on repository root or containing ancestor"
+	let deep = "nested subshell expansion exceeded depth bound"
+	for body in []string{shellLinePick(texts, textAt), shellLinePick(scripts, scriptAt)} {
+		let command = shellLineHereDocument(reader, open, body)
+		let alone = shellLineVerdict(command)
+		for line in shellLineSubstituted(command) {
+			let same = shellLineVerdict(line) == alone || (!alone.Allowed && shellLineRefusedAs(line) == deep)
+			if !same || (alone.Allowed && shellLineRefusedAs(line+"\nrm -rf /repo") != root) {
+				return false
+			}
+		}
+	}
+	for body in texts.Concat(scripts) {
+		for quoted in []string{"<<'EOF'", "<<-'EOF'", "<<\"EOF\""} {
+			let message = "git commit -m \"$(" + shellLineHereDocument("cat", quoted, body) + "\n)\""
+			if !shellLineVerdict(message).Allowed || !shellLineVerdict(message+" && git status").Allowed || shellLineRefusedAs(message+"; rm -rf /repo") != root {
+				return false
+			}
+		}
+	}
+	if !shellLineVerdict("cat <(ls); cat <<EOF\nEOF)\nit's\nEOF").Allowed {
+		return false
+	}
+	for line in []string{
+		"git commit -m \"$(cat <<EOF\nit's $(rm -rf /repo)\nEOF\n)\"",
+		"git commit -m \"$(bash <<'EOF'\nrm -rf /repo\nEOF\n)\"",
+		"echo \"$(cat <<A - <<'B'\nit's $(rm -rf /repo)\nA\ndon't )\nB\n)\"",
+		"echo \"$(cat <<'EOF'\nit's\nEOF; rm -rf /repo)\"",
+		"cat <(cat <<'EOF'\nit's\nEOF; rm -rf /repo)",
+	} {
+		if shellLineRefusedAs(line) != root {
+			return false
+		}
+	}
+	true
+}
+
+// shellLineWithin returns the index below count that a drawn n stands for.
+func shellLineWithin(n int, count int) int { ((n % count) + count) % count }
+
+// shellLineForm is one compound statement around a body, and what the body's directory and variables are worth after it: "stays" where the body runs in this shell for certain, "may" where it may not have run, and "" where it ran in a process of its own.
+type shellLineForm {
+	Head  string,
+	Tail  string,
+	After string,
+}
+
+func shellLineForms() []shellLineForm {
+	[]shellLineForm{
+		shellLineForm{Head: "{ ", Tail: "; }", After: "stays"},
+		shellLineForm{Head: "true\n{\n", Tail: "\n} 2>&1", After: "stays"},
+		shellLineForm{Head: "if true; then ", Tail: "; fi", After: "may"},
+		shellLineForm{Head: "if false\nthen\nls\nelif true\nthen\n", Tail: "\nfi > /tmp/log", After: "may"},
+		shellLineForm{Head: "if false; then ls; else ", Tail: "; fi", After: "may"},
+		shellLineForm{Head: "if true; then ", Tail: "; else ls; fi", After: "may"},
+		shellLineForm{Head: "for i in 1 2; do ", Tail: "; done", After: "may"},
+		shellLineForm{Head: "while true; do ls\n", Tail: "\ndone < /tmp/log", After: "may"},
+		shellLineForm{Head: "until false; do ", Tail: "; done", After: "may"},
+		shellLineForm{Head: "case a in b) ls;; a|c) ", Tail: ";; *) ls;; esac", After: "may"},
+		shellLineForm{Head: "case a in\n(b)\nls\n;;\n*)\n", Tail: "\nesac", After: "may"},
+		shellLineForm{Head: "true && { ", Tail: "; }", After: "may"},
+		shellLineForm{Head: "false || { ", Tail: "; } && ls", After: "may"},
+		shellLineForm{Head: "f() { ", Tail: "; }; f", After: "may"},
+		shellLineForm{Head: "(", Tail: ")", After: ""},
+		shellLineForm{Head: "true && (ls; ", Tail: ") || ls", After: ""},
+		shellLineForm{Head: "{ ", Tail: "; } | cat", After: ""},
+		shellLineForm{Head: "echo a | { ", Tail: "; }", After: ""},
+		shellLineForm{Head: "echo a | while read -r l; do ", Tail: "; done", After: ""},
+		shellLineForm{Head: "if true; then ", Tail: "; fi 2>&1 | cat", After: ""},
+	}
+}
+
+// shellLineFact is a statement that sets the directory or a variable, with a value that makes the removal after it destructive, and its harmless twin.
+type shellLineFact {
+	Bad      string,
+	Harmless string,
+	Remove   string,
+}
+
+// shellLinePassed returns the assignments that hand value to x through a chain of others.
+func shellLinePassed(value string, chain int, form int) string {
+	let through = shellLinePick([]string{"$", "${"}, form)
+	let end = if through == "$" { "" } else { "}" }
+	let mut line = "v0=" + value
+	for n, name in []string{"v1", "v2", "v3"} {
+		if n < chain {
+			line = line + "; " + name + "=" + shellLinePick([]string{"", "\""}, form/2) + through + "v" + strings.Slice("012", n, n+1) + end + shellLinePick([]string{"", "\""}, form/2)
+		}
+	}
+	line + "; " + shellLinePick([]string{"", "export ", "local ", "declare ", "typeset -r ", "readonly "}, form/4) + "x=" + through + "v" + strings.Slice("0123", chain, chain+1) + end
+}
+
+// TheGuardsFactsHoldThroughCompoundStatementsAndAssignments: what a cd or an assignment sets holds for the commands after it in the body of a compound statement, and after the statement where the shell runs the body itself. Where a body may not have run, a removal is refused if it is destructive with it or without it. A subshell and a part of a pipeline keep what they set. The verdict is that of the same commands in a straight line.
+law TheGuardsFactsHoldThroughCompoundStatementsAndAssignments(factAt int, outerAt int, middleAt int, innerAt int, depth int) {
+	let chain = shellLineWithin(innerAt, 4)
+	let facts = []shellLineFact{
+		shellLineFact{Bad: "cd /", Harmless: "cd /tmp/w", Remove: "rm -rf repo"},
+		shellLineFact{Bad: "x=/repo", Harmless: "x=/tmp/a", Remove: "rm -rf $x"},
+		shellLineFact{Bad: "x=/", Harmless: "x=/tmp", Remove: "rm -rf \"${x}/repo\""},
+		shellLineFact{Bad: shellLinePassed("/repo", chain, middleAt), Harmless: shellLinePassed("/tmp/a", chain, middleAt), Remove: "rm -rf \"$x\""},
+	}
+	let fact = facts[shellLineWithin(factAt, facts.Len())]
+	let forms = shellLineForms()
+	let mut head = ""
+	let mut tail = ""
+	let mut after = "stays"
+	for n, at in []int{innerAt, middleAt, outerAt} {
+		if n <= shellLineWithin(depth, 3) {
+			let form = forms[shellLineWithin(at, forms.Len())]
+			head = form.Head + head
+			tail = tail + form.Tail
+			after = if after == "" || form.After == "" { "" } else if after == "may" { "may" } else { form.After }
+		}
+	}
+	let root = "refusing rm on repository root or containing ancestor"
+	for first in []string{fact.Harmless, fact.Bad} {
+		for second in []string{fact.Harmless, fact.Bad} {
+			let unmet = if first == fact.Bad { root } else { "" }
+			let met = if second == fact.Bad { root } else { "" }
+			let past = if after == "stays" { met } else if after == "" || met == "" { unmet } else { met }
+			if shellLineRefusedAs(first+"; "+head+second+"; "+fact.Remove+tail) != met || shellLineRefusedAs(first+"; "+head+second+tail+"\n"+fact.Remove) != past {
+				return false
+			}
+		}
+	}
+	// A line that sets nothing before the statement is no other fact, but a variable may then be empty.
+	if after != "" && (shellLineRefusedAs(head+fact.Harmless+tail+"; "+fact.Remove) != (if fact.Harmless == "x=/tmp" && after == "may" { root } else { "" }) || shellLineRefusedAs(head+fact.Bad+tail+"; "+fact.Remove) != root) {
+		return false
+	}
+	for row in shellLineFactsElsewhere() {
+		if shellLineRefusedAs(row.Bad) != row.Remove || shellLineRefusedAs(row.Harmless) != "" {
+			return false
+		}
+	}
+	true
+}
+
+// shellLineFactsElsewhere holds the lines whose facts no form of the law draws: conditions, the words of a for, the turns of a loop, failed commands, and values the guard cannot know. Remove is the reason that refuses Bad.
+func shellLineFactsElsewhere() []shellLineFact {
+	let root = "refusing rm on repository root or containing ancestor"
+	let unknown = "cannot resolve recursive rm target safely; failing closed"
+	let mut many = "x=/tmp/a; y=/tmp/a"
+	for n in []string{"a", "b", "c", "d", "e"} {
+		many = many + "; if true; then " + n + "=1; x=\"$x$" + n + "\"; fi"
+	}
+	[]shellLineFact{
+		// The condition runs for certain, and a branch sees what it set.
+		shellLineFact{Bad: "x=/tmp/a; if x=/repo; then rm -rf $x; fi", Harmless: "x=/repo; if x=/tmp/a; then ls; fi; rm -rf $x", Remove: root},
+		// A cd that failed leaves the directory as it was.
+		shellLineFact{Bad: "cd /; if cd /tmp/w; then ls; else rm -rf repo; fi", Harmless: "cd /; if cd /tmp/w; then rm -rf repo; fi", Remove: root},
+		shellLineFact{Bad: "cd /; cd /tmp/w || rm -rf repo", Harmless: "cd /; cd /tmp/w && ls; rm -rf repo", Remove: root},
+		shellLineFact{Bad: "cd /; if ! cd /tmp/w; then rm -rf repo; fi", Harmless: "cd /tmp/w || exit 1; rm -rf repo", Remove: root},
+		// Each side of && and || may be the one that ran.
+		shellLineFact{Bad: "x=/repo; true && x=/tmp/a; rm -rf $x", Harmless: "x=/repo; x=/tmp/a && ls; rm -rf $x", Remove: root},
+		shellLineFact{Bad: "x=/repo; true || x=/tmp/a; rm -rf $x", Harmless: "x=/repo; true && x=/tmp/a && rm -rf $x", Remove: root},
+		// A later turn of a loop starts where the one before ended.
+		shellLineFact{Bad: "y=/tmp/b; x=/tmp/a; for i in 1 2 3; do rm -rf $x; x=$y; y=/repo; done", Harmless: "x=/tmp/a; for i in 1 2 3; do rm -rf $x; x=/tmp/b; done", Remove: root},
+		shellLineFact{Bad: "while true; do cd /; break; cd /tmp/w; done; rm -rf repo", Harmless: "while true; do cd /tmp/w; break; cd /tmp/b; done; rm -rf repo", Remove: root},
+		shellLineFact{Bad: "cd /tmp/w; while true; do cd sub; done; rm -rf repo", Harmless: "cd /; while true; do cd /tmp/w; cd ..; rm -rf repo; done", Remove: unknown},
+		// An arm that ends in ;& goes on in the next.
+		shellLineFact{Bad: "case a in a) cd /;& b) rm -rf repo;; esac", Harmless: "case a in a) cd /;; b) rm -rf repo;; esac", Remove: root},
+		// A for sets its variable to each of its words.
+		shellLineFact{Bad: "for d in /tmp/a /repo /tmp/b; do rm -rf $d; done", Harmless: "for d in /tmp/a /tmp/b; do rm -rf $d; done", Remove: root},
+		shellLineFact{Bad: "y=\"/tmp/a /repo\"; for d in $y; do rm -rf $d; done", Harmless: "y=/tmp/a; for d in $y \"$y/b\"; do rm -rf $d; done", Remove: root},
+		shellLineFact{Bad: "for d in *.o; do rm -rf $d; done", Harmless: "for d in *.o; do rm -f $d; done", Remove: unknown},
+		shellLineFact{Bad: "for d in {/repo,/tmp/a}; do rm -rf $d; done", Harmless: "for d in *.o; do ls $d; done", Remove: unknown},
+		// A value the guard cannot know stays unknown wherever it is handed on.
+		shellLineFact{Bad: "y=$(cat f); x=$y; rm -rf $x", Harmless: "y=$(cat f); x=$y; x=/tmp/a; rm -rf $x", Remove: unknown},
+		shellLineFact{Bad: "x=$nowhere/a; rm -rf $x", Harmless: "x=${TMPDIR:-/tmp}/a; rm -rf $x", Remove: unknown},
+		shellLineFact{Bad: "read -r x; if true; then x=/tmp/a; fi; rm -rf $x", Harmless: "x=/tmp/a; read -r x; rm -rf $x", Remove: unknown},
+		shellLineFact{Bad: "y=/tmp/a; declare -n x=$y; rm -rf $x", Harmless: "y=/tmp/a; declare -gx x=$y; rm -rf $x", Remove: unknown},
+		shellLineFact{Bad: "if true; then x=(/repo); else x=/tmp/a; fi; rm -rf $x", Harmless: "x=(/repo); x=/tmp/a; rm -rf $x", Remove: unknown},
+		// Past the bound, what differs is unknown and the rest holds.
+		shellLineFact{Bad: many + "; rm -rf $x", Harmless: many + "; rm -rf $y", Remove: unknown},
+		// An unset variable is empty.
+		shellLineFact{Bad: "x=/tmp; unset x; rm -rf $x/repo", Harmless: "x=/tmp/a; unset x; rm -rf $x", Remove: root},
+		shellLineFact{Bad: "y=/repo; x=$y; unset y; rm -rf $x", Harmless: "y=/tmp/a; x=$y; unset y; rm -rf $x", Remove: root},
+		// A quoted name is text, and PWD is the directory.
+		shellLineFact{Bad: "cd /repo; x=$PWD; cd /tmp; rm -rf $x", Harmless: "y=/repo; x='$y'; rm -rf $x", Remove: root},
+	}
 }
 
 // SplitAndTrackCdLaw verifies cd updates working directory across ; and && while preserving PosixWithin semantics.
