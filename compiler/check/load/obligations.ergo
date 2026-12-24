@@ -166,10 +166,25 @@ type obligationsBinding { ctx string, role obligationsRole, provided string, lac
 // type parameters stand for.
 type obligationsType { unit int, s store.Store, t dense.ID[store.TKey], args []obligationsType }
 
-// obligationsPath is the types a value on the way to this one must hold
-// (must: meeting one again is a value with no end), and the types whose
-// constructor is being read (building).
-type obligationsPath { must []string, building []string }
+// obligationsWalk is what one walk over the types a value holds knows: the
+// types whose constructor is being read (building), the unit whose
+// authority builds, each named type met by its key (at, a place in met),
+// and the calls the walk made. A type met is known to the end of the walk,
+// whatever it was reached through, so a walk enters each type once (stage
+// 0's seen, tests.go:353). It ends: the types a value reaches are finitely
+// many, since a generic type that holds a larger instance of itself is S108
+// (types.md, Generics 6).
+type obligationsWalk { building []string, from int, at Map[string, int], met []obligationsMet, calls int }
+
+// obligationsMet is a named type a walk met: what it is made of, and
+// whether it is known to have a finite value.
+type obligationsMet { holds obligationsHolds, ends bool }
+
+// obligationsHolds is what a value of the type text is made of: one of
+// parts (any; with none, no value at all), or each of them. ops is an
+// operation type, whose parts are its builder's parameters. why is what
+// the type itself holds that no case draws, whatever its parts are.
+type obligationsHolds { text string, ops bool, any bool, parts []obligationsType, why option.Option[Undrawn] }
 
 // ListObligations is the member-law runs of the package at unit of p, by
 // the checker's types: each provider the package declares, with each law of
@@ -567,8 +582,7 @@ func obligationsUnbuilt(w obligationsWorld, unit int, name string) []UnlistedRea
 				how = how.Append(NeedsRow{Row: w.obligationsRowText(unit, f.uses)})
 			}
 			if how.Len() == 0 {
-				let path = obligationsPath{must: []string{}, building: []string{"\(unit)|\(name)"}}
-				match w.obligationsUndrawnOf(obligationsType{unit: unit, s: d.S, t: f.result, args: []obligationsType{}}, f.params, unit, path) {
+				match w.obligationsUndrawnOf(obligationsTypes(unit, d.S, f.params, []obligationsType{}), unit, []string{"\(unit)|\(name)"}) {
 				case option.Some as c:
 					how = how.Append(TakesUndrawn{Cause: c.Value})
 				case option.None:
@@ -585,7 +599,7 @@ func obligationsUnbuilt(w obligationsWorld, unit int, name string) []UnlistedRea
 	case option.None:
 		return []UnlistedReason{}
 	}
-	match w.obligationsUndrawn(obligationsType{unit: unit, s: s, t: t, args: []obligationsType{}}, unit, obligationsPath{must: []string{}, building: []string{}}) {
+	match w.obligationsUndrawnOf(obligationsTypes(unit, s, []dense.ID[store.TKey]{t}, []obligationsType{}), unit, []string{}) {
 	case option.Some as c:
 		[]UnlistedReason{HasNoGenerator{Cause: c.Value}}
 	case option.None:
@@ -626,48 +640,170 @@ func obligationsConstructed(w obligationsWorld, unit int, name string, building 
 		if f.uses.Len() > 0 && !(foreign && w.obligationsForeignOnly(unit, f.uses)) {
 			continue
 		}
-		let path = obligationsPath{must: []string{}, building: building.Append("\(unit)|\(name)")}
-		if !slices.Any(f.params, func(t dense.ID[store.TKey]) bool { w.obligationsUndrawn(obligationsType{unit: unit, s: d.S, t: t, args: []obligationsType{}}, unit, path) != option.None }) {
+		if w.obligationsUndrawnOf(obligationsTypes(unit, d.S, f.params, []obligationsType{}), unit, building.Append("\(unit)|\(name)")) == option.None {
 			return true
 		}
 	}
 	false
 }
 
-// obligationsUndrawn is what a value of type x holds that no case draws
-// with the authority of the unit from, none when a case draws one (stage
-// 0's ungeneratableFrom, tests.go:335). A type this program does not hold
-// is drawn: the listing leaves out only what it can name.
-func obligationsUndrawn(w obligationsWorld, x obligationsType, from int, path obligationsPath) option.Option[Undrawn] {
+// obligationsTypes is the types ts of the pool s of unit, where the type
+// parameters are args.
+func obligationsTypes(unit int, s store.Store, ts []dense.ID[store.TKey], args []obligationsType) []obligationsType {
+	slices.Transform(ts, func(t dense.ID[store.TKey]) obligationsType { obligationsType{unit: unit, s: s, t: t, args: args} })
+}
+
+// obligationsUndrawnOf is what values of the types xs hold that no case
+// draws with the authority of the unit from, none when a case draws them
+// all (stage 0's ungeneratableFrom, tests.go:352): a part no case draws,
+// else a type with no finite value. building is the types whose constructor
+// is being read.
+func obligationsUndrawnOf(w obligationsWorld, xs []obligationsType, from int, building []string) option.Option[Undrawn] {
+	let mut walk = obligationsWalk{building: building, from: from, at: Map[string, int]{}, met: []obligationsMet{}, calls: 0}
+	let why = w.obligationsFirst(xs, &walk)
+	if why != option.None { why } else { w.obligationsEndless(&walk) }
+}
+
+// obligationsFirst is the first undrawn part of xs.
+func obligationsFirst(w obligationsWorld, xs []obligationsType, walk mut obligationsWalk) option.Option[Undrawn] {
+	for x in xs {
+		let why = w.obligationsUndrawn(x, walk)
+		if why != option.None {
+			return why
+		}
+	}
+	option.None
+}
+
+// obligationsUndrawn is the part of a value of type x that no case draws. A
+// type the walk met is assumed drawn (a greatest fixpoint: the walk that
+// met it answers for it), and whether it has a finite value is
+// obligationsEndless's question. A type this program does not hold is
+// drawn: the listing leaves out only what it can name.
+func obligationsUndrawn(w obligationsWorld, x obligationsType, walk mut obligationsWalk) option.Option[Undrawn] {
+	walk.calls = walk.calls + 1
 	let k = store.KindOfType(x.s, x.t)
 	let ops = store.OperandsOf(x.s, x.t)
-	let free = obligationsPath{..path, must: []string{}}
 	if k == store.KEntry && store.KindOfType(x.s, ops[0]) == store.KSig {
-		return option.Some{Value: FunctionValue{Type: w.obligationsText(x.unit, x.s, x.t)}}
-	}
-	if k == store.KOwn || k == store.KEntry {
-		return w.obligationsUndrawn(obligationsType{..x, t: ops[0]}, from, path)
+		return option.Some{Value: FunctionValue{Type: w.obligationsTypeText(x)}}
 	}
 	if k == store.KParam {
 		let i = store.ArgOf(x.s, x.t)
-		return if i < x.args.Len() { w.obligationsUndrawn(x.args[i], from, path) } else { option.None }
+		return if i < x.args.Len() { w.obligationsUndrawn(x.args[i], walk) } else { option.None }
 	}
 	if k == store.KPointer {
-		return option.Some{Value: Borrow{Type: w.obligationsText(x.unit, x.s, x.t)}}
+		return option.Some{Value: Borrow{Type: w.obligationsTypeText(x)}}
 	}
-	if k == store.KSlice || k == store.KMap || k == store.KRowValue {
-		return w.obligationsUndrawnOf(x, ops, from, free)
-	}
-	if k == store.KTuple {
-		return w.obligationsUndrawnOf(x, ops, from, path)
+	if slices.Contains([]int{store.KOwn, store.KEntry, store.KSlice, store.KMap, store.KTuple, store.KRowValue}, k) {
+		return w.obligationsFirst(obligationsTypes(x.unit, x.s, ops, x.args), walk)
 	}
 	if k == store.KSig {
 		let noop = !store.SigDefects(x.s, x.t) && ops.Len() == 3 && store.KindOfType(x.s, ops[0]) == store.KTuple && store.OperandsOf(x.s, ops[0]).Len() == 0 && obligationsRow(x.s, ops[1]).Len() == 0 && obligationsRow(x.s, ops[2]).Len() == 0
-		return if noop { option.None } else { option.Some{Value: FunctionValue{Type: w.obligationsText(x.unit, x.s, x.t)}} }
+		return if noop { option.None } else { option.Some{Value: FunctionValue{Type: w.obligationsTypeText(x)}} }
 	}
-	if k != store.KNamed && k != store.KInstance {
-		return option.None
+	match w.obligationsDeclared(x) {
+	case option.Some as o:
+		let key = w.obligationsKey(x)
+		if slices.Contains(walk.building, key) {
+			return option.Some{Value: ConstructorCycle{Type: w.obligationsTypeText(x)}}
+		}
+		if walk.at.Get(key) != option.None {
+			return option.None
+		}
+		let at = w.obligationsMeet(o.Value, x, key, walk)
+		if !walk.met[at].holds.ops && store.KindOfType(x.s, x.t) == store.KNamed && w.obligationsConstructed(o.Value.unit, store.DeclText(w.prog.Loaded[o.Value.unit].S, o.Value.decl), walk.building, false) {
+			return option.None
+		}
+		if walk.met[at].holds.why != option.None {
+			return walk.met[at].holds.why
+		}
+		w.obligationsFirst(walk.met[at].holds.parts, walk)
+	case option.None:
+		option.None
 	}
+}
+
+// obligationsMeet adds x, a named type of the key that o declares, to what
+// the walk knows, and is its place there.
+func obligationsMeet(w obligationsWorld, o obligationsRole, x obligationsType, key string, walk mut obligationsWalk) int {
+	let at = walk.met.Len()
+	walk.at[key] = at
+	walk.met = walk.met.Append(obligationsMet{holds: w.obligationsHoldsOf(o, x, walk.from), ends: false})
+	at
+}
+
+// obligationsEndless is a type the walk met that has no finite value, an
+// operation type before another and then the first by name (stage 0's
+// order), none when each has one. It is the least fixpoint over the types
+// met and those a value of one holds (stage 0's ValueRanks.Rank,
+// tests.go:646): a round that finds no more is the last.
+func obligationsEndless(w obligationsWorld, walk mut obligationsWalk) option.Option[Undrawn] {
+	let met = walk.met.Len()
+	let mut moved = true
+	for moved {
+		moved = false
+		let known = walk.met.Len()
+		for i in 0..known {
+			let m = walk.met[i]
+			if !m.ends && w.obligationsEnd(m.holds.parts, m.holds.any, walk) {
+				walk.met[i] = obligationsMet{..m, ends: true}
+				moved = true
+			}
+		}
+		moved = moved || walk.met.Len() > known
+	}
+	let mut least option.Option[Undrawn] = option.None
+	let mut first = obligationsHolds{text: "", ops: false, any: false, parts: []obligationsType{}, why: option.None}
+	for m in walk.met[0:met] {
+		if !m.ends && (least == option.None || (m.holds.ops && !first.ops) || (m.holds.ops == first.ops && m.holds.text < first.text)) {
+			first = m.holds
+			least = option.Some{Value: NoFiniteValue{Type: first.text}}
+		}
+	}
+	least
+}
+
+// obligationsEnd reports whether one of xs (any) or each of them has a
+// finite value, by what the walk knows so far.
+func obligationsEnd(w obligationsWorld, xs []obligationsType, any bool, walk mut obligationsWalk) bool {
+	for x in xs {
+		if w.obligationsEnds(x, walk) == any {
+			return any
+		}
+	}
+	!any
+}
+
+// obligationsEnds reports whether x has a finite value, by what the walk
+// knows so far. A slice and a Map have an empty one, whatever they are of;
+// a type the walk did not meet (one behind a constructor) is met now.
+func obligationsEnds(w obligationsWorld, x obligationsType, walk mut obligationsWalk) bool {
+	let k = store.KindOfType(x.s, x.t)
+	if k == store.KParam {
+		let i = store.ArgOf(x.s, x.t)
+		return i >= x.args.Len() || w.obligationsEnds(x.args[i], walk)
+	}
+	if slices.Contains([]int{store.KOwn, store.KEntry, store.KTuple, store.KRowValue}, k) {
+		return w.obligationsEnd(obligationsTypes(x.unit, x.s, store.OperandsOf(x.s, x.t), x.args), k == store.KRowValue, walk)
+	}
+	match w.obligationsDeclared(x) {
+	case option.Some as o:
+		let key = w.obligationsKey(x)
+		match walk.at.Get(key) {
+		case option.Some as i:
+			walk.met[i.Value].ends
+		case option.None:
+			w.obligationsMeet(o.Value, x, key, walk)
+			false
+		}
+	case option.None:
+		true
+	}
+}
+
+// obligationsDeclared is the declaration of the named type x, none for
+// another type and for one this program does not hold.
+func obligationsDeclared(w obligationsWorld, x obligationsType) option.Option[obligationsRole] {
 	match types.Nominal(x.s, x.t) {
 	case option.Some as o:
 		let mut at = x.unit
@@ -683,70 +819,72 @@ func obligationsUndrawn(w obligationsWorld, x obligationsType, from int, path ob
 				return option.None
 			}
 		}
-		w.obligationsUndrawnDecl(at, int(o.Value.Decl), x, slices.Transform(ops, func(t dense.ID[store.TKey]) obligationsType { obligationsType{..x, t: t} }), from, path)
+		option.Some{Value: obligationsRole{unit: at, decl: int(o.Value.Decl)}}
 	case option.None:
 		option.None
 	}
 }
 
-// obligationsUndrawnOf is the first undrawn part of ts, types of x's pool.
-func obligationsUndrawnOf(w obligationsWorld, x obligationsType, ts []dense.ID[store.TKey], from int, path obligationsPath) option.Option[Undrawn] {
-	for t in ts {
-		let why = w.obligationsUndrawn(obligationsType{..x, t: t}, from, path)
-		if why != option.None {
-			return why
+// obligationsKey is x as one text for one type, whichever unit's pool and
+// whichever type parameters it is written with: a named type by its unit,
+// its name and its arguments' keys. Two instances of one declaration are
+// two types.
+func obligationsKey(w obligationsWorld, x obligationsType) string {
+	let k = store.KindOfType(x.s, x.t)
+	if k == store.KParam {
+		let i = store.ArgOf(x.s, x.t)
+		if i < x.args.Len() {
+			return w.obligationsKey(x.args[i])
 		}
 	}
-	option.None
+	let ops = slices.Transform(obligationsTypes(x.unit, x.s, store.OperandsOf(x.s, x.t), x.args), func(a obligationsType) string { w.obligationsKey(a) })
+	let head = match w.obligationsDeclared(x) {
+	case option.Some as o:
+		"\(o.Value.unit)|\(store.DeclText(w.prog.Loaded[o.Value.unit].S, o.Value.decl))"
+	case option.None:
+		if ops.Len() == 0 { w.obligationsTypeText(x) } else { "\(k)" }
+	}
+	if ops.Len() == 0 { head } else { "\(head)[\(strings.Join(ops, ", "))]" }
 }
 
-// obligationsUndrawnDecl is obligationsUndrawn of the type decl of the unit
-// at, written x, its type parameters args.
-func obligationsUndrawnDecl(w obligationsWorld, at int, decl int, x obligationsType, args []obligationsType, from int, path obligationsPath) option.Option[Undrawn] {
-	let d = w.prog.Loaded[at]
-	let name = store.DeclText(d.S, decl)
-	let key = "\(at)|\(name)"
-	let text = w.obligationsText(x.unit, x.s, x.t)
-	if slices.Contains(path.building, key) {
-		return option.Some{Value: ConstructorCycle{Type: text}}
-	}
-	if slices.Contains(path.must, key) {
-		return option.Some{Value: NoFiniteValue{Type: text}}
-	}
-	if slices.Contains(path.must, "seen "+key) {
-		return option.None
-	}
-	let inner = obligationsPath{..path, must: path.must.Append(key)}
-	if decl < d.K.Roles.Len() && d.K.Roles[decl].Name != "" {
-		let bs = w.obligationsBuilders(obligationsRole{unit: at, decl: decl})
+// obligationsTypeText is x as a diagnostic writes it, its type parameters
+// as what they stand for.
+func obligationsTypeText(w obligationsWorld, x obligationsType) string {
+	let d = w.prog.Loaded[x.unit]
+	types.Text(x.s, types.Names{Params: slices.Transform(x.args, func(a obligationsType) string { w.obligationsTypeText(a) }), Foreign: d.K.Foreign, Pkg: strings.AfterLast(d.Path, "/"), Deps: d.K.Ifaces}, x.t)
+}
+
+// obligationsHoldsOf is what a value of x, a type that o declares, is made
+// of, read with the authority of the unit from.
+func obligationsHoldsOf(w obligationsWorld, o obligationsRole, x obligationsType, from int) obligationsHolds {
+	let d = w.prog.Loaded[o.unit]
+	let name = store.DeclText(d.S, o.decl)
+	let args = if store.KindOfType(x.s, x.t) == store.KInstance { obligationsTypes(x.unit, x.s, store.OperandsOf(x.s, x.t), x.args) } else { []obligationsType{} }
+	let none = obligationsHolds{text: w.obligationsTypeText(x), ops: false, any: false, parts: []obligationsType{}, why: option.None}
+	if o.decl < d.K.Roles.Len() && d.K.Roles[o.decl].Name != "" {
+		let bs = w.obligationsBuilders(o)
 		if bs.Len() == 0 {
-			return option.Some{Value: NoBuilder{Type: text}}
+			return obligationsHolds{..none, ops: true, any: true, why: option.Some{Value: NoBuilder{Type: none.text}}}
 		}
 		if bs.Len() > 1 {
-			return option.Some{Value: SeveralBuilders{Type: text, Builders: slices.Transform(bs, func(b obligationsBuilder) string { w.prog.Loaded[b.unit].Path + "." + b.f.name })}}
+			return obligationsHolds{..none, ops: true, any: true, why: option.Some{Value: SeveralBuilders{Type: none.text, Builders: slices.Transform(bs, func(b obligationsBuilder) string { w.prog.Loaded[b.unit].Path + "." + b.f.name })}}}
 		}
-		let b = bs[0]
-		return w.obligationsUndrawnOf(obligationsType{unit: b.unit, s: w.prog.Loaded[b.unit].S, t: b.f.result, args: args}, b.f.params, from, inner)
-	}
-	if args.Len() == 0 && w.obligationsConstructed(at, name, path.building, false) {
-		return option.None
+		return obligationsHolds{..none, ops: true, parts: obligationsTypes(bs[0].unit, w.prog.Loaded[bs[0].unit].S, bs[0].f.params, args)}
 	}
 	for r in d.K.Recs {
-		if r.Name != name || r.Op {
-			continue
+		if r.Name == name && !r.Op {
+			let sealed = o.unit != from && obligationsHasPrivate(d, name)
+			return obligationsHolds{..none, parts: obligationsTypes(o.unit, d.S, slices.Transform(r.Fields, func(f expr.Field) dense.ID[store.TKey] { f.T }), args), why: if sealed { option.Some{Value: PrivateFields{Type: none.text}} } else { option.None }}
 		}
-		if at != from && obligationsHasPrivate(d, name) {
-			return option.Some{Value: PrivateFields{Type: text}}
-		}
-		return w.obligationsUndrawnOf(obligationsType{unit: at, s: d.S, t: x.t, args: args}, slices.Transform(r.Fields, func(f expr.Field) dense.ID[store.TKey] { f.T }), from, inner)
 	}
-	w.obligationsUndrawnBody(at, name, text, args, from, obligationsPath{..path, must: path.must.Append("seen " + key)})
+	w.obligationsBody(o.unit, name, args, none)
 }
 
-// obligationsUndrawnBody is obligationsUndrawn of a type of the unit at
-// that is no record and no operation type, by what its declaration writes:
-// a machine, a union's variants, or the type it is defined over.
-func obligationsUndrawnBody(w obligationsWorld, at int, name string, text string, args []obligationsType, from int, path obligationsPath) option.Option[Undrawn] {
+// obligationsBody is obligationsHoldsOf of a type of the unit at that is no
+// record and no operation type, by what its declaration writes: a machine,
+// a union's variants, or the type it is defined over. none is a type that
+// holds nothing.
+func obligationsBody(w obligationsWorld, at int, name string, args []obligationsType, none obligationsHolds) obligationsHolds {
 	let d = w.prog.Loaded[at]
 	for p in d.K.Parsed {
 		if p.Failed {
@@ -764,10 +902,10 @@ func obligationsUndrawnBody(w obligationsWorld, at int, name string, text string
 			case option.Some as sp:
 				sp.Value
 			case option.None:
-				return option.None
+				return none
 			}
 			if syntax.KindOf(p.Tree, spec) == syntax.KMachineType {
-				return option.Some{Value: MachineValue{Type: text}}
+				return obligationsHolds{..none, why: option.Some{Value: MachineValue{Type: none.text}}}
 			}
 			let params = slices.Transform(types.Brackets(p, td.TypeParams), func(b types.Bracket) string { b.Name })
 			let env = types.NewEnv(d.S, d.K.Parsed, p, params, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
@@ -776,25 +914,22 @@ func obligationsUndrawnBody(w obligationsWorld, at int, name string, text string
 			case option.Some as i:
 				i.Value
 			case option.None:
-				return option.None
+				return none
 			}
 			let mut slots = []dense.ID[store.TKey]{}
 			for i in 0..params.Len() {
 				slots = slots.Append(store.TParam(&s, i))
 			}
 			let self = if params.Len() == 0 { store.TNamed(&s, id) } else { store.TInstance(&s, store.XRef{Import: uint32(0), Decl: uint32(dense.Index(id))}, slots) }
-			let mut parts = types.Variants(&s, env, self)
-			if parts.Len() == 0 {
-				let under = types.Resolve(&s, env, spec)
-				if under == self {
-					return option.None
-				}
-				parts = parts.Append(under)
+			let parts = types.Variants(&s, env, self)
+			if parts.Len() > 0 {
+				return obligationsHolds{..none, any: true, parts: obligationsTypes(at, s, parts, args)}
 			}
-			return w.obligationsUndrawnOf(obligationsType{unit: at, s: s, t: self, args: args}, parts, from, path)
+			let under = types.Resolve(&s, env, spec)
+			return if under == self { none } else { obligationsHolds{..none, parts: obligationsTypes(at, s, []dense.ID[store.TKey]{under}, args)} }
 		}
 	}
-	option.None
+	none
 }
 
 // obligationsBuilder is a function a case builds an operation type's value
@@ -990,16 +1125,27 @@ func obligationsShapeWhy(kind int) string {
 	}[kind]
 }
 
-// obligationsShapeRuns is what ListObligations lists for a shape, one line
-// a run: "OWNER.LAW for P", "OWNER.LAW under onP", and ": WHY" after an
-// unlisted one.
+// obligationsShapeRuns is what ListObligations lists for a shape.
 func obligationsShapeRuns(role int, kind int, ctx int) []string {
 	let (dep, app) = obligationsShape(role, kind, ctx)
-	let p = LoadAll([]Unit{
+	obligationsRuns(dep, app)
+}
+
+// obligationsProgram is the checked program of the packages m/dep (unit 1)
+// and m/app (unit 2) of these sources.
+func obligationsProgram(dep string, app string) Program {
+	LoadAll([]Unit{
 		UnitOf(TablesOf("", "@pkg prelude prelude 1\n"), []bind.File{parseBindFile("prelude.ergo", "func Id(x int) int { x }\n")}, []string{"std/prelude/prelude.ergo"}),
 		UnitOf(TablesOf("", "@pkg dep m/dep 1\n"), []bind.File{parseBindFile("dep.ergo", dep)}, []string{"m/dep/dep.ergo"}),
 		UnitOf(TablesOf("", "@pkg app m/app 1\n"), []bind.File{parseBindFile("app.ergo", app)}, []string{"m/app/app.ergo"}),
 	}, []types.Iface{}, 1)
+}
+
+// obligationsRuns is what ListObligations lists for m/app, one line a run:
+// "OWNER.LAW for P", "OWNER.LAW under onP", and ": WHY" after an unlisted
+// one.
+func obligationsRuns(dep string, app string) []string {
+	let p = obligationsProgram(dep, app)
 	let mut out = []string{}
 	for o in ListObligations(p, 2) {
 		let (run, why) = match o {
@@ -1068,4 +1214,211 @@ law EachReasonIsListedAsStageZeroHasIt() {
 		}
 	}
 	true
+}
+
+// obligationsTerm is a type of a drawn graph: leaf in wraps, the outermost
+// first. A wrap is []X (0), Map[string, X] (1), (int, X) (2), Opt[X] (3),
+// Box[X] (4) or, in what Opt[X] is one of, Some[X] (5). A leaf is int (-1),
+// func() int (-2), the type Ti (i), one variant of it, TiA (100+i) or TiB
+// (200+i), or the provider P (300).
+type obligationsTerm { wraps []int, leaf int }
+
+// obligationsGraph is a drawn set of types: Ti is a record of its terms (0),
+// a union of the records TiA and TiB of one term each (1), or a type defined
+// over its first term (2). The first split of them are declared in m/dep,
+// the others in m/app, beside P, a record of root.
+type obligationsGraph { kinds []int, terms [][]obligationsTerm, split int, root obligationsTerm }
+
+// obligationsTermText is the type t, with dep and app before the name of a
+// type of the one package and of the other.
+func obligationsTermText(g obligationsGraph, t obligationsTerm, dep string, app string) string {
+	if t.wraps.Len() > 0 {
+		let of = g.obligationsTermText(obligationsTerm{..t, wraps: t.wraps[1:]}, dep, app)
+		return []string{"[]" + of, "Map[string, \(of)]", "(int, \(of))", "\(dep)Opt[\(of)]", "\(dep)Box[\(of)]", "\(dep)Some[\(of)]"}[t.wraps[0]]
+	}
+	if t.leaf < 0 {
+		return if t.leaf == -1 { "int" } else { "func() int" }
+	}
+	if t.leaf == 300 {
+		return app + "P"
+	}
+	let i = modIdx(t.leaf, 100)
+	(if i < g.split { dep } else { app }) + "T\(i)" + []string{"", "A", "B"}[t.leaf/100]
+}
+
+// obligationsGraphSource is the packages m/dep and m/app of g.
+func obligationsGraphSource(g obligationsGraph) (string, string) {
+	let mut out = []string{"type Some[T] { V T }\n\ntype None {}\n\ntype Opt[T] = Some[T] | None\n\ntype Box[T] { V T }\n\n", "import m/dep\n\nfunc box(x dep.Box[int]) dep.Box[int] { x }\n\ntype Near {\n\tGet() int,\n\n\tlaw Holds() { Get() == Get() },\n}\n\n"}
+	for i, kind in g.kinds {
+		let side = if i < g.split { 0 } else { 1 }
+		let of = slices.Transform(g.terms[i], func(t obligationsTerm) string { g.obligationsTermText(t, if side == 0 { "" } else { "dep." }, "") })
+		out[side] = out[side] + (if kind == 0 {
+			"type T\(i) { A \(of[0]), B \(of[1]) }\n\n"
+		} else if kind == 1 {
+			"type T\(i) = T\(i)A | T\(i)B\n\ntype T\(i)A { V \(of[0]) }\n\ntype T\(i)B { V \(of[1]) }\n\n"
+		} else {
+			"type T\(i) \(of[0])\n\n"
+		})
+	}
+	(out[0], out[1] + "type P { V \(g.obligationsTermText(g.root, "dep.", "")) } implements Near\n\nfunc Get(p P) int { 1 }\n")
+}
+
+// obligationsGraphParts is what a value of t holds, and whether one of the
+// parts is enough. A slice and a Map hold what they are of.
+func obligationsGraphParts(g obligationsGraph, t obligationsTerm) (bool, []obligationsTerm) {
+	if t.wraps.Len() > 0 {
+		let of = obligationsTerm{..t, wraps: t.wraps[1:]}
+		return if t.wraps[0] == 3 { (true, []obligationsTerm{obligationsTerm{..t, wraps: []int{5}.Concat(of.wraps)}, obligationsTerm{wraps: []int{}, leaf: -1}}) } else { (false, []obligationsTerm{of}) }
+	}
+	if t.leaf < 0 {
+		return (false, []obligationsTerm{})
+	}
+	if t.leaf == 300 {
+		return (false, []obligationsTerm{g.root})
+	}
+	let i = modIdx(t.leaf, 100)
+	if t.leaf >= 100 {
+		return (false, []obligationsTerm{g.terms[i][t.leaf/100-1]})
+	}
+	if g.kinds[i] == 1 { (true, []obligationsTerm{obligationsTerm{..t, leaf: 100 + i}, obligationsTerm{..t, leaf: 200 + i}}) } else { (false, if g.kinds[i] == 2 { g.terms[i][0:1] } else { g.terms[i] }) }
+}
+
+// obligationsGraphWant is the reference: why no case draws a P of g, "" when
+// one does, and a bound of the calls of a walk that enters each type once.
+// Each type P reaches is visited once, whatever it is behind; a function
+// among them is the reason; else the types with no finite value are those a
+// least fixpoint over the visited does not reach, and the first by name is
+// the reason.
+func obligationsGraphWant(g obligationsGraph) (string, int) {
+	let text = func(t obligationsTerm) string { g.obligationsTermText(t, "dep.", "app.") }
+	let mut met = []obligationsTerm{obligationsTerm{wraps: []int{}, leaf: 300}}
+	let mut seen = []string{text(met[0])}
+	let mut calls = 1
+	let mut i = 0
+	for i < met.Len() {
+		let (_, parts) = g.obligationsGraphParts(met[i])
+		for q in parts {
+			calls = calls + 4 + 2*q.wraps.Len()
+			if !slices.Contains(seen, text(q)) {
+				seen = seen.Append(text(q))
+				met = met.Append(q)
+			}
+		}
+		i = i + 1
+	}
+	if slices.Contains(seen, "func() int") {
+		return ("func() int is a function type", calls)
+	}
+	let mut ends = []string{}
+	for _ in met {
+		for t in met {
+			let (any, parts) = g.obligationsGraphParts(t)
+			let empty = t.wraps.Len() > 0 && t.wraps[0] < 2
+			let some = slices.Any(parts, func(q obligationsTerm) bool { slices.Contains(ends, text(q)) })
+			let each = slices.All(parts, func(q obligationsTerm) bool { slices.Contains(ends, text(q)) })
+			if !slices.Contains(ends, text(t)) && (empty || (if any { some } else { each })) {
+				ends = ends.Append(text(t))
+			}
+		}
+	}
+	let named = slices.Filter(met, func(t obligationsTerm) bool { t.wraps.Len() == 0 || t.wraps[0] > 2 })
+	let endless = slices.Sort(slices.Filter(slices.Transform(named, text), func(n string) bool { !slices.Contains(ends, n) }))
+	(if endless.Len() == 0 { "" } else { endless[0] + " has no finite value" }, calls)
+}
+
+// obligationsGraphOf is the graph seed draws: one to five types, a term up
+// to two wraps deep over a type of the graph, P, an int and, seldom, a
+// function.
+func obligationsGraphOf(seed int) obligationsGraph {
+	let mut at = modIdx(seed, 1048576)
+	let mut draws = []int{}
+	for _ in 0..64 {
+		at = modIdx(at*1103515245+12345, 2147483648)
+		draws = draws.Append(at / 65536)
+	}
+	let n = 1 + modIdx(draws[0], 5)
+	let split = modIdx(draws[1], n+1)
+	// term is the term the five draws from d on make, in m/dep or not.
+	let term = func(d int, dep bool) obligationsTerm {
+		let deep = modIdx(draws[d], 3)
+		let wraps = []int{modIdx(draws[d+1], 5), modIdx(draws[d+2], 5)}[0:deep]
+		let pick = modIdx(draws[d+3], 12)
+		let leaf = if pick == 0 { -2 } else if pick < 3 { -1 } else if dep { modIdx(draws[d+4], split) } else if pick == 3 { 300 } else { modIdx(draws[d+4], n) }
+		obligationsTerm{wraps: wraps, leaf: leaf}
+	}
+	// field is t as a record's field: V (int, X) would be an operation V.
+	let field = func(t obligationsTerm) obligationsTerm {
+		if t.wraps.Len() > 0 && t.wraps[0] == 2 { obligationsTerm{..t, wraps: []int{4}.Concat(t.wraps)} } else { t }
+	}
+	let mut kinds = []int{}
+	let mut terms = [][]obligationsTerm{}
+	for i in 0..n {
+		let kind = modIdx(draws[2+i], 3)
+		let first = term(12+10*i, i < split)
+		kinds = kinds.Append(kind)
+		terms = terms.Append([]obligationsTerm{if kind == 2 && first.wraps.Len() == 0 { obligationsTerm{..first, wraps: []int{0}} } else if kind == 2 { first } else { field(first) }, field(term(17+10*i, i < split))})
+	}
+	obligationsGraph{kinds: kinds, terms: terms, split: split, root: field(term(7, false))}
+}
+
+// obligationsGraphHolds reports whether the listing of g says of P what the
+// reference says, by a walk whose calls are within its bound.
+func obligationsGraphHolds(g obligationsGraph) bool {
+	let (dep, app) = g.obligationsGraphSource()
+	let (why, most) = g.obligationsGraphWant()
+	let p = obligationsProgram(dep, app)
+	let w = obligationsWorldOf(p, 2)
+	let mut s = p.Loaded[2].S
+	let mut calls = 0
+	match store.Lookup(s, "P") {
+	case option.Some as id:
+		let t = store.TNamed(&s, id.Value)
+		let mut walk = obligationsWalk{building: []string{}, from: 2, at: Map[string, int]{}, met: []obligationsMet{}, calls: 0}
+		let _ = w.obligationsFirst(obligationsTypes(2, s, []dense.ID[store.TKey]{t}, []obligationsType{}), &walk)
+		calls = walk.calls
+	case option.None:
+	}
+	obligationsRuns(dep, app) == []string{"Near.Holds for P" + (if why == "" { "" } else { ": its values have no generator: " + why })} && calls > 0 && calls <= most
+}
+
+// obligationsEndings is the smallest types that reach themselves, one a way
+// to, as the declarations of m/app beside the provider P, and why no case
+// draws a P, "" when one does.
+let obligationsEndings = [](string, string){
+	("type P { Kids []P } implements Near", ""),
+	("type P { Kids Map[string, P] } implements Near", ""),
+	("type P { Kids [](int, P) } implements Near", ""),
+	("type Some[T] { V T }\n\ntype None {}\n\ntype Opt[T] = Some[T] | None\n\ntype P { Next Opt[P] } implements Near", ""),
+	("type P { Kids dep.Box[[]P] } implements Near", ""),
+	("type P { Next dep.Box[P] } implements Near", "app.P has no finite value"),
+	("type P { V dep.Box[dep.Box[int]] } implements Near", ""),
+	("type Kids []P\n\ntype P { K Kids } implements Near", ""),
+	("type L []L\n\ntype P { K L } implements Near", ""),
+	("type A { Bs []P }\n\ntype P { As []A } implements Near", ""),
+	("type Node = Empty | Cat\n\ntype Empty {}\n\ntype Cat { Parts []Node }\n\ntype P { T Node } implements Near", ""),
+	("type P { K dep.Tree } implements Near", ""),
+	("type Busy { More []P }\n\ntype Lost {}\n\ntype Hold[E] = Fine | Held[E]\n\ntype Fine {}\n\ntype Held[E] { Why E }\n\ntype P { K Hold[Busy | Lost] } implements Near", ""),
+	("type Q { n []Q }\n\nfunc NewQ(n []Q) Q { Q{n: n} }\n\ntype P { K Q } implements Near", ""),
+	("type T = A | B\n\ntype A { X T }\n\ntype B { X T }\n\ntype P { K []T } implements Near", "app.A has no finite value"),
+	("type P { Kids []P, F func() int } implements Near", "func() int is a function type"),
+	("type Far {\n\tHas() bool,\n}\n\ntype Srv { f Far }\n\nfunc NewSrv(n int) Srv { Srv{f: Yes{V: n}} }\n\ntype Yes { V int } implements Far\n\nfunc Has(y Yes) bool { y.V == 1 }\n\ntype P { K Srv } implements Near", "app.P has no finite value"),
+}
+
+// TheListingEndsOnEveryRecursiveType: the listing of a drawn graph of types
+// ends, and its answer for P is the reference's, within the calls of a walk
+// that enters each type once: a type may reach itself through a slice, a
+// Map, a tuple, an Option, a type argument, a defined type, a union and a
+// type of another package. The shapes by name are the smallest repros of
+// the stack overflow of examples/regex (Node = … | Cat{Parts []Node}), and
+// eight records that each hold the next one twice, which a walk that
+// forgets a type enters 256 times.
+law TheListingEndsOnEveryRecursiveType(seed int) {
+	for shape in obligationsEndings {
+		let (decls, why) = shape
+		if obligationsRuns("type Tree { Kids []Tree }\n\ntype Box[T] { V T }\n", "import m/dep\n\nfunc box(x dep.Box[int]) dep.Box[int] { x }\n\ntype Near {\n\tGet() int,\n\n\tlaw Holds() { Get() == Get() },\n}\n\nfunc Get(p P) int { 1 }\n\n"+decls+"\n") != []string{"Near.Holds for P" + (if why == "" { "" } else { ": its values have no generator: " + why })} {
+			return false
+		}
+	}
+	let twice = slices.Transform([]int{1, 2, 3, 4, 5, 6, 7, -1}, func(i int) []obligationsTerm { []obligationsTerm{obligationsTerm{wraps: []int{}, leaf: i}, obligationsTerm{wraps: []int{}, leaf: i}} })
+	obligationsGraphHolds(obligationsGraph{kinds: slices.Repeat([]int{0}, 8), terms: twice, split: 0, root: obligationsTerm{wraps: []int{}, leaf: 0}}) && obligationsGraphHolds(obligationsGraphOf(seed))
 }
