@@ -279,6 +279,38 @@ static int64_t alarms_starter(void *clo, const void *arg, void *out) {
     return alarms_parked(clo, arg, out);
 }
 
+/* A frame whose exit action, the first of two to run, raises that stop. */
+static int64_t alarms_exit_ran;
+static int64_t alarms_exit_went_on;
+
+static int64_t alarms_exit_plain(void *clo, const void *arg, void *out) {
+    (void)clo;
+    (void)arg;
+    (void)out;
+    alarms_exit_ran += 1;
+    return 0;
+}
+
+static int64_t alarms_exit_frame(void *clo, const void *arg, void *out) {
+    static const BoxedFn actions[2] = {alarms_exit_plain, alarms_waiter};
+    (void)clo;
+    (void)arg;
+    ergo_exit_enter();
+    for (int i = 0; i < 2; i++) {
+        AlarmsClo *c = (AlarmsClo *)ergo_rc_alloc(sizeof(AlarmsClo), 0u, ERGO_RC_FLAG_SHARED);
+        c->thunk = NULL;
+        c->boxed = actions[i];
+        c->desc = NULL;
+        c->index = i;
+        ergo_on_exit(c);
+        ergo_closure_drop(c);
+    }
+    ergo_exit_leave();
+    alarms_exit_went_on += 1;
+    *(int64_t *)out = 7;
+    return 0;
+}
+
 static int64_t alarms_exit_status(void *k) {
     struct { int64_t status; int64_t e; } x;
     ergo_task_join(k);
@@ -305,6 +337,9 @@ static void alarms_wait_laws(void *host) {
     ergo_yield();
     ergo_task_stop_join(s);
     LAW("AWaitRaisesAnyStop", alarms_exit_status(w) == 3 && alarms_wait_went_on == 0);
+    ergo_handle_drop(w);
+    w = alarms_spawn(alarms_exit_frame, 0);
+    LAW("AStopRaisedInAnExitActionEndsItsTask", alarms_exit_status(w) == 3 && alarms_exit_ran == 1 && alarms_wait_went_on == 0 && alarms_exit_went_on == 0);
     ergo_handle_drop(s);
     ergo_handle_drop(w);
     ergo_handle_drop(alarms_wait_target);
