@@ -150,8 +150,8 @@
       "file": "modules/fleet/route/forward.ergo", "decl": "OnDeadline",
       "from": "\t\treturn Ends{Outcome: Unknown{Owner: v.To}}",
       "to": "\t\treturn Again",
-      "rule": "The model's ReplayAfterTimeout: a forward unanswered at its owner's lapsed lease is routed again instead of ending Unknown, so a write the dead owner put is applied again by the next owner (law AppliedAtMostOnce over the walk, which takes OnDeadline as Forward does; its two schedules, seeds 37 and 44, both reach the lapsed lease and the next owner applies the same request id a second time). The type rule (testdata/replay, gate.sh) stops a second send of the same Request; this mutant is the value-level replay the type cannot see.",
-      "anchor": {"tests": ["modules/fleet/route:law:AppliedAtMostOnce"]}, "killers": ["modules/fleet/route:law:AppliedAtMostOnce"]
+      "rule": "The model's ReplayAfterTimeout: a forward unanswered at its owner's lapsed lease is routed again instead of ending Unknown, so a write the dead owner put is applied again by the next owner (the wide law AppliedAtMostOnce states the property over every seed of the walk, which takes OnDeadline as Forward does; the law AForwardUnansweredAtALapsedLeaseIsAppliedAtMostOnce holds the two schedules, seeds 37 and 44, that reach the lapsed lease and the next owner applies the same request id a second time). The type rule (testdata/replay, gate.sh) stops a second send of the same Request; this mutant is the value-level replay the type cannot see.",
+      "anchor": {"tests": ["modules/fleet/route:law:AForwardUnansweredAtALapsedLeaseIsAppliedAtMostOnce"]}, "killers": ["modules/fleet/route:law:AForwardUnansweredAtALapsedLeaseIsAppliedAtMostOnce"]
     },
     {
       "name": "fleet-route-stale-route-kept", "origin": "wf10 FLEET-ROUTE",

@@ -292,7 +292,13 @@ func Settle(rt Router, h owner.Holder, cell owner.Cell, w owner.Write) (Router, 
 // epoch at most once, after every step of the schedule, an owner's death
 // between the forward and the reply, a pause past the lease and an
 // idempotent retry included.
-law AppliedAtMostOnce(pick bool) {
+law AppliedAtMostOnce(seed int) { try onMemory(seed, appliedAtMostOnce, sent) == objstore.Held }
+
+// AForwardUnansweredAtALapsedLeaseIsAppliedAtMostOnce: the two schedules
+// of the walk that reach a forward unanswered at its owner's lapsed lease
+// (seeds 37 and 44; the OnDeadline -> Again mutant applies the write a
+// second time there), the request's id still once in the chain.
+law AForwardUnansweredAtALapsedLeaseIsAppliedAtMostOnce(pick bool) {
 	let seed = if pick { 44 } else { 37 }
 	try onMemory(seed, appliedAtMostOnce, sent) == objstore.Held
 }
