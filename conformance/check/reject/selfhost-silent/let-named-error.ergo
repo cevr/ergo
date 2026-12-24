@@ -1,0 +1,4 @@
+func f() string {
+	let error = "x" // want S108
+	error
+}

@@ -72,6 +72,7 @@ globalsinit=compiler/nb2/emit/testdata/globalsinit.ergo
 hello=examples/native-hello/hello/hello.ergo
 interporder=compiler/nb2/testdata/interporder.ergo
 hexrt=compiler/nb2/testdata/hexrt.ergo
+letmutmethodvalue=compiler/nb2/testdata/letmutmethodvalue.ergo
 litkeys=compiler/nb2/emit/testdata/litkeys.ergo
 localctx=compiler/nb2/testdata/localctx.ergo
 makeslicechain=compiler/nb2/testdata/makeslicechain.ergo
@@ -349,5 +350,9 @@ stoplive=compiler/nb2/testdata/stoplive.ergo
 waitforlive=compiler/nb2/testdata/waitforlive.ergo
 waitstop=compiler/nb2/testdata/waitstop.ergo
 alarmdeadlock=compiler/nb2/testdata/alarmdeadlock.ergo
+# NB2-FROMCHECK-AN-ASSIGNMENT-TO-A-LET-MUT-TASK-STOPS-THE-TASK-IT-REPLACES: an
+# assignment to a Task local ends the task it held; its block ends the new one.
+taskreassign=compiler/nb2/testdata/taskreassign.ergo
+consoleprintlnbuilt=compiler/nb2/testdata/consoleprintlnbuilt.ergo
 closeafterwrite=compiler/nb2/testdata/closeafterwrite.ergo
 withtry=compiler/nb2/testdata/withtry.ergo
