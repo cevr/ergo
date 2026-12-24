@@ -10879,6 +10879,90 @@
       "killers": [
         "modules/atlas/guard:law:WhatTheGuardCannotEvaluateIsUnknown"
       ]
+    },
+    {
+      "name": "guard-unknown-wrapper-admitted",
+      "origin": "ATLAS-GUARD-A-COMMAND-IT-DOES-NOT-KNOW-BEFORE-ANOTHER-COMMAND-IS-JUDGED-BY-A-WRITTEN-RULE",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBehindUnknown",
+      "from": "if shellLineWrapperOf(words[0].Text) != option.None || shellLineOnlyReads(words) {",
+      "to": "if true || shellLineOnlyReads(words) {",
+      "rule": "A command the guard has no name for does not hide the command it runs.",
+      "killers": [
+        "modules/atlas/guard:law:AnUnknownWrapperHidesNoRemoval"
+      ]
+    },
+    {
+      "name": "guard-unknown-wrapper-text-unread",
+      "origin": "ATLAS-GUARD-A-COMMAND-IT-DOES-NOT-KNOW-BEFORE-ANOTHER-COMMAND-IS-JUDGED-BY-A-WRITTEN-RULE",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBehindUnknown",
+      "from": "if strings.Fields(text).Len() > 1 {",
+      "to": "if false && strings.Fields(text).Len() > 1 {",
+      "rule": "A word that is text of several words may be a command line the unknown command runs.",
+      "killers": [
+        "modules/atlas/guard:law:AnUnknownWrapperHidesNoRemoval"
+      ]
+    },
+    {
+      "name": "guard-unknown-wrapper-script-unread",
+      "origin": "ATLAS-GUARD-A-COMMAND-IT-DOES-NOT-KNOW-BEFORE-ANOTHER-COMMAND-IS-JUDGED-BY-A-WRITTEN-RULE",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBehindUnknown",
+      "from": "} else if shellLineWrapperOf(w.Text) != option.None {",
+      "to": "} else if false && shellLineWrapperOf(w.Text) != option.None {",
+      "rule": "A shell behind an unknown command reads its script.",
+      "killers": [
+        "modules/atlas/guard:law:AnUnknownWrapperHidesNoRemoval"
+      ]
+    },
+    {
+      "name": "guard-unknown-wrapper-browser-name-refused",
+      "origin": "ATLAS-GUARD-A-COMMAND-IT-DOES-NOT-KNOW-BEFORE-ANOTHER-COMMAND-IS-JUDGED-BY-A-WRITTEN-RULE",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBehindUnknown",
+      "from": "!isChromeBinaryName(cmd.Words[0].Text) ||",
+      "to": "false ||",
+      "rule": "A browser's name in a text is no launch.",
+      "killers": [
+        "modules/atlas/guard:law:AnUnknownWrapperHidesNoRemoval"
+      ]
+    },
+    {
+      "name": "guard-unknown-wrapper-too-deep-admitted",
+      "origin": "ATLAS-GUARD-A-COMMAND-IT-DOES-NOT-KNOW-BEFORE-ANOTHER-COMMAND-IS-JUDGED-BY-A-WRITTEN-RULE",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineBehindUnknown",
+      "from": "if b.Reason == shellLineTooDeep && whole == w.Text {",
+      "to": "if false && b.Reason == shellLineTooDeep && whole == w.Text {",
+      "rule": "A text past the depth bound is refused.",
+      "killers": [
+        "modules/atlas/guard:law:AnUnknownWrapperHidesNoRemoval"
+      ]
+    },
+    {
+      "name": "guard-unknown-wrapper-reader-subcommand-unread",
+      "origin": "ATLAS-GUARD-A-COMMAND-IT-DOES-NOT-KNOW-BEFORE-ANOTHER-COMMAND-IS-JUDGED-BY-A-WRITTEN-RULE",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineOnlyReads",
+      "from": "row.Name == name || row.Name == sub",
+      "to": "row.Name == name || false && row.Name == sub",
+      "rule": "git commit only reads its words though git does not.",
+      "killers": [
+        "modules/atlas/guard:law:AnUnknownWrapperHidesNoRemoval"
+      ]
+    },
+    {
+      "name": "guard-unknown-wrapper-reader-flag-unread",
+      "origin": "ATLAS-GUARD-A-COMMAND-IT-DOES-NOT-KNOW-BEFORE-ANOTHER-COMMAND-IS-JUDGED-BY-A-WRITTEN-RULE",
+      "file": "modules/atlas/guard/shell_line.ergo",
+      "decl": "shellLineOnlyReads",
+      "from": "if row.shellLineRunsWord(w.Text) {",
+      "to": "if false && row.shellLineRunsWord(w.Text) {",
+      "rule": "A reader with a flag that runs a word is no reader.",
+      "killers": [
+        "modules/atlas/guard:law:AnUnknownWrapperHidesNoRemoval"
+      ]
     }
   ]
 }

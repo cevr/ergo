@@ -1,5 +1,6 @@
 import option
 import slices
+import strconv
 import strings
 
 // ShellWord represents one parsed shell token and whether it was quoted or bare at start.
@@ -58,6 +59,8 @@ type BadShellSyntax {
 }
 
 func maxExpandDepth() int { 4 }
+
+let shellLineTooDeep = "nested subshell expansion exceeded depth bound"
 
 func isSpaceByte(b byte) bool {
 	b == byte(' ') || b == byte('\t') || b == byte('\r')
@@ -1907,7 +1910,7 @@ func shellLineDefaulted(way shellLineWay, words []ShellWord) shellLineWay {
 
 // shellLineRead returns the text the shell makes of word on this way.
 func shellLineRead(way shellLineWay, word ShellWord) string fails BadShellSyntax {
-	try shellLineBody{Text: "", Dir: way.Dir, Env: way.Env, FromSubshell: false, Depth: 0, OwnList: false, Dirs: []TempDir{}, Input: []string{}, Exports: []string{}}.shellLineWordText(word.Raw)
+	try shellLineBody{Text: "", Dir: way.Dir, Env: way.Env, FromSubshell: false, Depth: 0, OwnList: false, Dirs: []TempDir{}, Input: []string{}, Exports: []string{}, Guessed: false}.shellLineWordText(word.Raw)
 }
 
 // shellLineNamed returns the words of a command without those that are one variable with shellLineMaybe: on this way the command has no such word.
@@ -2556,6 +2559,8 @@ type shellLineBody {
 	Input []string,
 	// Exports names the variables a child process sees.
 	Exports []string,
+	// Guessed: the command is one reading of the words after a command the guard does not know, and the other words get readings of their own; what its words expand is placed already.
+	Guessed bool,
 }
 
 // shellLinePlaced is the commands of one text. Here keeps the order of the pipelines, which the kill rule reads by neighbor; Late holds the commands that run while a word expands.
@@ -2630,12 +2635,171 @@ func shellLineArgumentRuns(words []ShellWord, from shellLineBody) shellLinePlace
 	out
 }
 
+// shellLineReader is a command that only reads its words: what they say is never run. Its name is one word, or a command and its subcommand. Runs lists the flags with which it does run a word.
+type shellLineReader {
+	Name string,
+	Runs string,
+}
+
+let shellLineReaders = []shellLineReader{
+	// They write their words, compare them, or read a line into the names they are.
+	shellLineReader{Name: "echo", Runs: ""},
+	shellLineReader{Name: "printf", Runs: ""},
+	shellLineReader{Name: ":", Runs: ""},
+	shellLineReader{Name: "test", Runs: ""},
+	shellLineReader{Name: "[", Runs: ""},
+	shellLineReader{Name: "[[", Runs: ""},
+	shellLineReader{Name: "read", Runs: ""},
+	// The words are the values of a loop's variable, or a value and its patterns.
+	shellLineReader{Name: "for", Runs: ""},
+	shellLineReader{Name: "select", Runs: ""},
+	shellLineReader{Name: "case", Runs: ""},
+	// The words are a pattern and the names of files, processes or commands.
+	shellLineReader{Name: "grep", Runs: ""},
+	shellLineReader{Name: "egrep", Runs: ""},
+	shellLineReader{Name: "fgrep", Runs: ""},
+	shellLineReader{Name: "rg", Runs: "--pre --hostname-bin"},
+	shellLineReader{Name: "pgrep", Runs: ""},
+	shellLineReader{Name: "pkill", Runs: ""},
+	shellLineReader{Name: "which", Runs: ""},
+	shellLineReader{Name: "type", Runs: ""},
+	// The words are a message, a revision, a pattern or a path of the repository; its rm removes what the history can bring back.
+	shellLineReader{Name: "git commit", Runs: ""},
+	shellLineReader{Name: "git tag", Runs: ""},
+	shellLineReader{Name: "git merge", Runs: ""},
+	shellLineReader{Name: "git notes", Runs: ""},
+	shellLineReader{Name: "git stash", Runs: ""},
+	shellLineReader{Name: "git log", Runs: ""},
+	shellLineReader{Name: "git show", Runs: ""},
+	shellLineReader{Name: "git diff", Runs: ""},
+	shellLineReader{Name: "git grep", Runs: "-O --open-files-in-pager"},
+	shellLineReader{Name: "git add", Runs: ""},
+	shellLineReader{Name: "git rm", Runs: ""},
+	// The words are the title and the text of a page, or an address and what is sent there.
+	shellLineReader{Name: "curl", Runs: ""},
+	shellLineReader{Name: "gh pr", Runs: ""},
+	shellLineReader{Name: "gh issue", Runs: ""},
+	shellLineReader{Name: "gh release", Runs: ""},
+}
+
+// shellLineRunsWord reports that text is one of the flags with which a reader runs a word: attached to its value or not, and a long one also when it is cut short.
+func shellLineRunsWord(row shellLineReader, text string) bool {
+	let name = match strings.Cut(text, "=") {
+	case option.Some[strings.Halves] as h:
+		h.Value.Before
+	case option.None:
+		text
+	}
+	for flag in strings.Fields(row.Runs) {
+		if strings.HasPrefix(flag, "--") {
+			if name.Len() > 2 && strings.HasPrefix(flag, name) {
+				return true
+			}
+		} else if strings.HasPrefix(text, flag) {
+			return true
+		}
+	}
+	false
+}
+
+// shellLineOnlyReads reports that the command words runs none of its words. eval is no unknown command either: its words are read as the shell joins them.
+func shellLineOnlyReads(words []ShellWord) bool {
+	let name = BasenamePosix(words[0].Text)
+	if name == "eval" || shellLineDeclares(name) {
+		return true
+	}
+	let mut at = 1
+	for name == "git" && at+2 < words.Len() && words[at].Text == "-C" {
+		at = at + 2
+	}
+	let sub = if at < words.Len() { name + " " + words[at].Text } else { name }
+	for row in shellLineReaders {
+		if row.Name == name || row.Name == sub {
+			for w in words[at:words.Len()] {
+				if row.shellLineRunsWord(w.Text) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	false
+}
+
+// shellLineGuarded reports the commands the guard has a rule for. A browser's name is not among them: it is as often the name of a package or a test project, and the launch flags are refused behind any command.
+func shellLineGuarded(name string) bool {
+	slices.Contains([]string{"rm", "git", "cp", "rsync", "work", "kill", "pkill", "killall", "sleep"}, name)
+}
+
+// shellLineBehindUnknown places each command that the words after a command the guard does not know may hold: from each word that names a guarded command or a wrapper on, and inside each word that is text of several words. The guard does not know which of them run, so each is judged as if it did. What does not read as a command is none, except past the depth bound.
+func shellLineBehindUnknown(run shellLineCommand, inner shellLineBody, piped bool) shellLinePlaced fails BadShellSyntax {
+	let mut out = shellLinePlaced{Here: []PlacedCommand{}, Late: []PlacedCommand{}}
+	if run.Words.Len() == 0 {
+		return out
+	}
+	let words = run.Words
+	if shellLineWrapperOf(words[0].Text) != option.None || shellLineOnlyReads(words) {
+		return out
+	}
+	for i, w in words {
+		if i == 0 {
+			continue
+		}
+		let rest = words[i:words.Len()]
+		let name = BasenamePosix(w.Text)
+		if shellLineGuarded(name) {
+			out.Late = out.Late.Append(PlacedCommand{Words: shellLineNamed(rest, run.Env), Dir: inner.Dir, Env: run.Env, FromSubshell: false, PrecededByPipe: piped, TempDirs: inner.Dirs})
+		} else if shellLineWrapperOf(w.Text) != option.None {
+			let started = shellLineUnwrap(rest, run.Env, inner.Dir).shellLinePlaceCommand(shellLineBody{..inner, Guessed: true}, false, inner.Dirs) catch {
+			case BadShellSyntax as b:
+				if b.Reason == shellLineTooDeep {
+					return b
+				}
+				shellLinePlaced{Here: []PlacedCommand{}, Late: []PlacedCommand{}}
+			}
+			out.Late = out.Late.Concat(started.shellLineAll())
+		}
+		// What a substitution writes is unknown here; what it runs is placed with the command itself.
+		if strings.HasPrefix(w.Raw, "<(") || strings.HasPrefix(w.Raw, ">(") {
+			continue
+		}
+		let whole = inner.shellLineWordText(w.Raw) catch {
+		case BadShellSyntax:
+			shellLineUnknown
+		}
+		let value = match strings.Cut(whole, "=") {
+		case option.Some[strings.Halves] as h:
+			if strings.HasPrefix(whole, "--") { h.Value.After } else { whole }
+		case option.None:
+			whole
+		}
+		let text = if value.Len() > 2 && strings.HasPrefix(value, "-") { strings.Slice(value, 2, value.Len()) } else { value }
+		if strings.Fields(text).Len() > 1 {
+			// The text is not known to run in a subshell, where the name of a server's process alone is refused.
+			let held = shellLineBody{..inner, Text: text, FromSubshell: false, OwnList: true, Dirs: []TempDir{}, Input: []string{}}.shellLinePlace() catch {
+			case BadShellSyntax as b:
+				// A value the line gave a variable was read where the line gave it.
+				if b.Reason == shellLineTooDeep && whole == w.Text {
+					return b
+				}
+				shellLinePlaced{Here: []PlacedCommand{}, Late: []PlacedCommand{}}
+			}
+			for cmd in held.shellLineAll() {
+				if cmd.Words.Len() == 0 || !isChromeBinaryName(cmd.Words[0].Text) || hasChromeLaunchTrigger(cmd.Words) {
+					out.Late = out.Late.Append(cmd)
+				}
+			}
+		}
+	}
+	out
+}
+
 // shellLinePlaceCommand places one command and everything it runs. from says where it runs and which facts hold for text of its own, shown which facts its words may name.
 func shellLinePlaceCommand(run shellLineCommand, from shellLineBody, piped bool, shown []TempDir) shellLinePlaced fails BadShellSyntax {
 	if from.Depth > maxExpandDepth() {
-		return BadShellSyntax{Reason: "nested subshell expansion exceeded depth bound"}
+		return BadShellSyntax{Reason: shellLineTooDeep}
 	}
-	let inner = shellLineBody{..from, Env: run.Env, Depth: from.Depth + 1, OwnList: false, Dirs: shown}
+	let inner = shellLineBody{..from, Env: run.Env, Depth: from.Depth + 1, OwnList: false, Dirs: shown, Guessed: false}
 	let mut out = shellLinePlaced{Here: []PlacedCommand{}, Late: []PlacedCommand{}}
 	let mut unread = run.Unread
 	let unfed = shellLineBody{..inner, Input: []string{}}
@@ -2648,7 +2812,9 @@ func shellLinePlaceCommand(run shellLineCommand, from shellLineBody, piped bool,
 			PrecededByPipe: piped,
 			TempDirs:       shown,
 		})
-		out = out.shellLineWith(try shellLineArgumentRuns(run.Words, shellLineBody{..unfed, FromSubshell: true, Dirs: []TempDir{}}))
+		if !from.Guessed {
+			out = out.shellLineWith(try shellLineArgumentRuns(run.Words, shellLineBody{..unfed, FromSubshell: true, Dirs: []TempDir{}}))
+		}
 		let wrapped = shellLineWrappedBy(run.Words)
 		unread = unread + wrapped.Unread
 		let text = if run.Words[0].Text == "trap" { shellLineBody{..unfed, Dirs: from.Dirs} } else if isShellInterpreter(run.Words[0].Text) { shellLineBody{..inner, FromSubshell: true, Dirs: []TempDir{}} } else { inner }
@@ -2658,7 +2824,7 @@ func shellLinePlaceCommand(run shellLineCommand, from shellLineBody, piped bool,
 		// What xargs reads is the arguments of its command, not its input.
 		let started = if BasenamePosix(run.Words[0].Text) == "xargs" { unfed } else { inner }
 		for rest in wrapped.Rests {
-			out = out.shellLineWith(try shellLineUnwrap(rest, run.Env, from.Dir).shellLinePlaceCommand(started, false, shown))
+			out = out.shellLineWith(try shellLineUnwrap(rest, run.Env, from.Dir).shellLinePlaceCommand(shellLineBody{..started, Guessed: from.Guessed}, false, shown))
 		}
 		if wrapped.Script {
 			let env = from.shellLineChildEnv(run.Env)
@@ -2667,6 +2833,9 @@ func shellLinePlaceCommand(run shellLineCommand, from shellLineBody, piped bool,
 			}
 		}
 	}
+	if !from.Guessed {
+		out = out.shellLineWith(try run.shellLineBehindUnknown(inner, piped))
+	}
 	if unread != "" {
 		return BadShellSyntax{Reason: "cannot read which command " + unread + " runs; failing closed"}
 	}
@@ -2674,7 +2843,7 @@ func shellLinePlaceCommand(run shellLineCommand, from shellLineBody, piped bool,
 		out = out.shellLineWith(try shellLineBody{..inner, Text: t, Dirs: []TempDir{}}.shellLinePlace())
 	}
 	for past in run.Past {
-		out = out.shellLineWith(try shellLineUnwrap(past, run.Env, from.Dir).shellLinePlaceCommand(inner, piped, shown))
+		out = out.shellLineWith(try shellLineUnwrap(past, run.Env, from.Dir).shellLinePlaceCommand(shellLineBody{..inner, Guessed: from.Guessed}, piped, shown))
 	}
 	out
 }
@@ -2988,7 +3157,7 @@ func shellLineOwnInput(from shellLineBody, input []shellLineInput) string fails 
 
 func shellLinePlace(body shellLineBody) shellLinePlaced fails BadShellSyntax {
 	if body.Depth > maxExpandDepth() {
-		return BadShellSyntax{Reason: "nested subshell expansion exceeded depth bound"}
+		return BadShellSyntax{Reason: shellLineTooDeep}
 	}
 	let stmts = try SplitStatements(body.Text)
 	let mut here = []PlacedCommand{}
@@ -3045,7 +3214,7 @@ func shellLinePlace(body shellLineBody) shellLinePlaced fails BadShellSyntax {
 		for n, way in track.Facts.Ways {
 			let command = shellLineUnwrap(st.Words[skip:st.Words.Len()], way.Env, way.Dir)
 			let words = command.Words
-			let outer = shellLineBody{Text: "", Dir: way.Dir, Env: way.Env, FromSubshell: true, Depth: body.Depth + 1, OwnList: false, Dirs: if facts.Nest > 0 { []TempDir{} } else { facts.shellLineDirs() }, Input: []string{}, Exports: body.Exports}
+			let outer = shellLineBody{Text: "", Dir: way.Dir, Env: way.Env, FromSubshell: true, Depth: body.Depth + 1, OwnList: false, Dirs: if facts.Nest > 0 { []TempDir{} } else { facts.shellLineDirs() }, Input: []string{}, Exports: body.Exports, Guessed: false}
 			let fed = shellLineBody{..outer, Input: if whole.Input.Len() > 0 { []string{try outer.shellLineOwnInput(whole.Input)} } else { handed }}
 			if starts {
 				if whole.Op == "|" {
@@ -3090,7 +3259,7 @@ func shellLinePlace(body shellLineBody) shellLinePlaced fails BadShellSyntax {
 
 // PlaceCommands splits and unwraps a shell line, tracking cd directories and nested sh -c / eval / $() invocations.
 func PlaceCommands(command string, initialDir string, initialEnv Map[string, string]) []PlacedCommand fails BadShellSyntax {
-	(try shellLineBody{Text: command, Dir: initialDir, Env: initialEnv, FromSubshell: false, Depth: 0, OwnList: true, Dirs: []TempDir{}, Input: []string{}, Exports: shellLineNames(initialEnv)}.shellLinePlace()).shellLineAll()
+	(try shellLineBody{Text: command, Dir: initialDir, Env: initialEnv, FromSubshell: false, Depth: 0, OwnList: true, Dirs: []TempDir{}, Input: []string{}, Exports: shellLineNames(initialEnv), Guessed: false}.shellLinePlace()).shellLineAll()
 }
 
 func shellLinePick(from []string, n int) string {
@@ -3792,6 +3961,62 @@ law WhatTheGuardCannotEvaluateIsUnknown(rowAt int, formAt int) {
 		return false
 	}
 	(shellLineRefusedAs(start+form.Head+row.Bad+form.Tail+"\n"+row.Remove) == "") == (form.After == "")
+}
+
+// shellLineBehind returns one line per form in which a command of its own, wrapper, gets command: as its last words, behind a wrapper of the table, as one word of text, and as the script of a shell it starts.
+func shellLineBehind(wrapper string, command string) []string {
+	[]string{
+		wrapper + " " + command,
+		wrapper + " -x 5 -- " + command,
+		wrapper + " timeout 5 " + command,
+		wrapper + " '" + command + "'",
+		wrapper + " -c 'ls; " + command + "'",
+		wrapper + " --run='" + command + "' a",
+		wrapper + " bash <<'E'\n" + command + "\nE",
+		"if true; then " + wrapper + " " + command + "; fi",
+		"v=$(" + wrapper + " " + command + ")",
+		"xargs " + wrapper + " " + command,
+		"sh -c '" + wrapper + " " + command + "'",
+	}
+}
+
+// AnUnknownWrapperHidesNoRemoval: behind a command the guard has no name for, a command gets the verdict the guard gives it alone, in each form its words may hold it. A command that only reads its words stays admitted with them, unless a flag makes it run one.
+law AnUnknownWrapperHidesNoRemoval(refusedAt int, admittedAt int, nameAt int, wrapperAt int) {
+	let refused = shellLinePick([]string{"rm -rf /repo", "rm -rf /", "rm -rf ..", "rm -rf \"$nowhere\"", "rm -r /repo/.git", "/bin/rm -rf /repo", "git reset --hard", "git -C /repo clean -fdx", "git worktree add ../dup main", "cp -r /repo /tmp/copy", "work gc", "kill -9 4242", "sleep 60"}, refusedAt)
+	let admitted = shellLinePick([]string{"echo hi", "ls /repo", "rm -rf out/build", "git status"}, admittedAt)
+	let made = "w" + strconv.Itoa(nameAt)
+	for wrapper in []string{made, "./" + made + ".sh -v", shellLinePick([]string{"flock /tmp/l", "systemd-run --user --scope -q", "caffeinate -i", "docker exec web", "git bisect run", "git submodule foreach", "su -", "set --"}, wrapperAt)} {
+		for line in shellLineBehind(wrapper, refused) {
+			if shellLineVerdict(line) != shellLineVerdict(refused) {
+				return false
+			}
+		}
+		for line in shellLineBehind(wrapper, admitted) {
+			if !shellLineVerdict(line).Allowed {
+				return false
+			}
+		}
+	}
+	for reader in []string{"echo", "printf '%s '", "grep -rn", "rg", "test", "git commit -m", "git -C /repo log --grep", "gh pr create --title t --body", "pgrep -f", "export"} {
+		if !shellLineVerdict(reader+" '"+refused+"'").Allowed || !shellLineVerdict(reader+" a "+refused).Allowed {
+			return false
+		}
+	}
+	for reader in []string{"rg --pre", "rg --pre=x", "git grep -O", "git grep --open-files"} {
+		if shellLineVerdict(reader + " '" + refused + "' a").Allowed {
+			return false
+		}
+	}
+	// The guard cannot tell where these words run: a host may be this machine and a container may hold its files.
+	for line in []string{"ssh host 'rm -rf /repo'", "timeout --foreground 20 ssh host 'rm -rf /repo'", "ssh host bash <<'EOF'\nrm -rf /repo\nEOF", "systemd-run bash <<'EOF'\nrm -rf /repo\nEOF", "docker exec web rm -rf /repo"} {
+		if shellLineVerdict(line) != shellLineVerdict("rm -rf /repo") {
+			return false
+		}
+	}
+	if shellLineRefusedAs("ls $(ls $(ls $(ls $("+made+" '"+refused+"'))))") != shellLineTooDeep {
+		return false
+	}
+	shellLineVerdict("for x in "+refused+"; do ls; done").Allowed && shellLineVerdict(made+" \"it's text\" watch --unknown-flag chromium 'chromium loads'").Allowed && shellLineVerdict("d=$(mktemp -d) && "+made+" rm -rf \"$d\"").Allowed && !shellLineVerdict("x='"+refused+"'; "+made+" \"$x\"").Allowed
 }
 
 // SplitAndTrackCdLaw verifies cd updates working directory across ; and && while preserving PosixWithin semantics.
