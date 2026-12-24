@@ -7,6 +7,7 @@ import github.com/cevr/ergo/modules/atlas/reconcile
 import github.com/cevr/ergo/modules/atlas/refusal
 import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/termstatus
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
 import github.com/cevr/ergo/modules/atlas/unitrun
@@ -18,6 +19,7 @@ import option
 import rand
 import strconv
 import strings
+import sync
 
 type cmdMeta {
 	id    string,
@@ -34,6 +36,7 @@ type Service {
 	desk   refusal.Desk,
 	caller string,
 	units  host.Host,
+	news   bool,
 } implements Api
 
 // NewService constructs an Api Service backed by store, cap, and auth with DefaultWellnessPolicy.
@@ -46,6 +49,7 @@ func NewService(store memory.Store, cap HostCapacity, auth McpAuthStore) Service
 		desk:   refusal.NewDesk(),
 		caller: refusal.Owner(),
 		units:  host.NoUnits,
+		news:   false,
 	}
 }
 
@@ -59,6 +63,7 @@ func NewServiceWithPolicy(store memory.Store, cap HostCapacity, auth McpAuthStor
 		desk:   refusal.NewDesk(),
 		caller: refusal.Owner(),
 		units:  host.NoUnits,
+		news:   false,
 	}
 }
 
@@ -67,6 +72,9 @@ func WithDesk(s Service, d refusal.Desk) Service { Service{..s, desk: d} }
 
 // WithUnits is s running units on h.
 func WithUnits(s Service, h host.Host) Service { Service{..s, units: h} }
+
+// WithNews is s answering DockNewsAfter, which waits for the store's next recorded event: for a service of a process that stays up and records. Without it the call fails and says so, for it could wait for ever.
+func WithNews(s Service) Service { Service{..s, news: true} }
 
 // UnitsOf is where s runs units: its worker drives the work s's calls leave.
 func UnitsOf(s Service) host.Host { s.units }
@@ -1395,6 +1403,19 @@ func PlanStatus(s Service, input PlanStatusInput) PlanRunOutput fails memory.Inv
 		if held.Held { PlanRunHeld{Who: held.Who, Why: held.Why, SinceMs: held.SinceMs, Next: ""} } else { PlanRunWorking{Handle: host.JobOf("plan-" + name)} }
 	}
 	PlanRunOutput{Plan: name, Status: status, Steps: lines}
+}
+
+// DockNewsAfter is termstatus.NewsAfter on s's store and its bell.
+func DockNewsAfter(s Service, input DockNewsAfterInput) DockNewsAfterOutput fails memory.InvalidInput | memory.StoreFailed {
+	if input.Seq < 0 {
+		return memory.InvalidInput{Field: "seq", Reason: "must be non-negative"}
+	}
+	if !s.news {
+		return memory.StoreFailed{Reason: "this service does not tell the dock's news: only a serving atlas does"}
+	}
+	let store = s.store
+	let news = try termstatus.NewsAfter(func() sync.Latch { store.Recorded().Next() }, func(seq int) []memory.StoredEvent fails memory.StoreFailed { try store.Events(seq) }, func(l sync.Latch) { l.Await() }, input.Seq)
+	DockNewsAfterOutput{Seq: news.Seq, Signals: news.Signals}
 }
 
 // ContextMeter reports input.Scope's context usage from s's ledger.

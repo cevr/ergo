@@ -79,7 +79,10 @@ func tuiResize(tty exec.PTY, cols int) fails DrillFailed {
 	}
 }
 
-func tuiStart(sessions exec.Sessions, r UnitRig) (exec.Running, exec.PTY) fails DrillFailed {
+func tuiStart(sessions exec.Sessions, r UnitRig, url string) (exec.Running, exec.PTY) fails DrillFailed { try tuiStartWith(sessions, r, []string{"--store", ":memory:", "tui", "--server", url}) }
+
+// tuiStartWith starts atlas with args on a terminal of 40 rows and 80 columns.
+func tuiStartWith(sessions exec.Sessions, r UnitRig, args []string) (exec.Running, exec.PTY) fails DrillFailed {
 	let tty = sessions.OpenPTY() catch {
 	case exec.Failed as e:
 		return startFailed("tui", "terminal: \(e.Reason)")
@@ -87,7 +90,7 @@ func tuiStart(sessions exec.Sessions, r UnitRig) (exec.Running, exec.PTY) fails 
 		return startFailed("tui", "terminal refused")
 	}
 	try tuiResize(tty, 80)
-	let running = sessions.StartWithPTY(exec.New(r.Exe, []string{"--store", r.StorePath, "tui"}), tty) catch {
+	let running = sessions.StartWithPTY(exec.New(r.Exe, args), tty) catch {
 	case exec.NotFound as e:
 		tty.Close()
 		return startFailed("tui", "not found: \(e.Name)")
@@ -136,7 +139,7 @@ func TuiDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, write func(
 	}
 	let url = "http://\(addr)/rpc"
 	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}
-	let (tui, tty) = try tuiStart(sessions, r)
+	let (tui, tty) = try tuiStart(sessions, r, url)
 	let buf = sync.NewRef("")
 	for _, u in tuiUnits() {
 		try tuiAsk(runner, steer, url, []string{"unit-run", "--brief", "\(r.Dir)/\(u).json"})

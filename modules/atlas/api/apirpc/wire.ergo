@@ -4,6 +4,7 @@ import github.com/cevr/ergo/modules/atlas/api
 import github.com/cevr/ergo/modules/atlas/api/apiapi
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/termstatus
 import github.com/cevr/ergo/modules/atlas/turn
 
 // Request is one call of api.Api: the hub's Request, a variant per
@@ -86,6 +87,8 @@ type HoldDownRequest = apiapi.HoldDownRequest
 type HoldReleaseRequest = apiapi.HoldReleaseRequest
 
 type ContextMeterRequest = apiapi.ContextMeterRequest
+
+type DockNewsAfterRequest = apiapi.DockNewsAfterRequest
 
 type PoolViewRequest = apiapi.PoolViewRequest
 
@@ -267,6 +270,13 @@ func exactPoolHoldOpenRequest(v PoolHoldOpenRequest) fails rpc.Unrepresentable {
 
 func exactPoolHoldTransitionRequest(v PoolHoldTransitionRequest) fails rpc.Unrepresentable {
 	exactApiPoolHoldTransitionInput(v.Input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("input", u)
+	}
+}
+
+func exactDockNewsAfterRequest(v DockNewsAfterRequest) fails rpc.Unrepresentable {
+	exactApiDockNewsAfterInput(v.Input) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("input", u)
 	}
@@ -569,6 +579,13 @@ func exactApiPoolHoldTransitionInput(v api.PoolHoldTransitionInput) fails rpc.Un
 	exactInt64(v.AtMs) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("atMs", u)
+	}
+}
+
+func exactApiDockNewsAfterInput(v api.DockNewsAfterInput) fails rpc.Unrepresentable {
+	exactInt(v.Seq) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("seq", u)
 	}
 }
 
@@ -1323,6 +1340,42 @@ func exactApiToolResultBytes(v api.ToolResultBytes) fails rpc.Unrepresentable {
 	exactInt(v.FullBytes) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("fullBytes", u)
+	}
+}
+
+func exactApiDockNewsAfterOutput(v api.DockNewsAfterOutput) fails rpc.Unrepresentable {
+	exactInt(v.Seq) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("seq", u)
+	}
+	exactSliceTermstatusFrameSignal(v.Signals) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("signals", u)
+	}
+}
+
+func exactSliceTermstatusFrameSignal(v []termstatus.FrameSignal) fails rpc.Unrepresentable {
+	for i, x in v {
+		exactTermstatusFrameSignal(x) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("\(i)", u)
+		}
+	}
+}
+
+func exactTermstatusFrameSignal(v termstatus.FrameSignal) fails rpc.Unrepresentable {
+	match v {
+	case termstatus.FrameMoved as x:
+		exactInt64(x.AtMs) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("atMs", u)
+		}
+	case termstatus.FrameAsks:
+	case termstatus.FrameAnswered:
+	case termstatus.FrameHeld:
+	case termstatus.FrameReleased:
+	case termstatus.FrameOpens:
+	case termstatus.FrameCloses:
 	}
 }
 
