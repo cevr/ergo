@@ -538,7 +538,7 @@ func ergo__ReadSource_1(env *ergo__Env, r config__reader) (code__Source, error) 
 	return out, nil
 }
 
-func ergo__ReadSlice_69(env *ergo__Env, r config__reader) ([]code__Source, error) {
+func ergo__ReadSlice_70(env *ergo__Env, r config__reader) ([]code__Source, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Source), err
 	}
@@ -569,7 +569,7 @@ func ergo__Readask_1(env *ergo__Env, r config__reader) (ask, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "sources":
-				f, err_2 := ergo__ReadSlice_69(env, r)
+				f, err_2 := ergo__ReadSlice_70(env, r)
 				if err_2 != nil {
 					return *new(ask), err_2
 				}
@@ -648,7 +648,7 @@ func ergo__ReadSource_2(env *ergo__Env, r http__queryReader) (code__Source, erro
 	return out, nil
 }
 
-func ergo__ReadSlice_109(env *ergo__Env, r http__queryReader) ([]code__Source, error) {
+func ergo__ReadSlice_111(env *ergo__Env, r http__queryReader) ([]code__Source, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Source), err
 	}
@@ -679,7 +679,7 @@ func ergo__Readask_2(env *ergo__Env, r http__queryReader) (ask, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "sources":
-				f, err_2 := ergo__ReadSlice_109(env, r)
+				f, err_2 := ergo__ReadSlice_111(env, r)
 				if err_2 != nil {
 					return *new(ask), err_2
 				}
@@ -758,7 +758,7 @@ func ergo__ReadSource_3(env *ergo__Env, r json__Reader_1) (code__Source, error) 
 	return out, nil
 }
 
-func ergo__ReadSlice_149(env *ergo__Env, r json__Reader_1) ([]code__Source, error) {
+func ergo__ReadSlice_152(env *ergo__Env, r json__Reader_1) ([]code__Source, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Source), err
 	}
@@ -789,7 +789,7 @@ func ergo__Readask_3(env *ergo__Env, r json__Reader_1) (ask, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "sources":
-				f, err_2 := ergo__ReadSlice_149(env, r)
+				f, err_2 := ergo__ReadSlice_152(env, r)
 				if err_2 != nil {
 					return *new(ask), err_2
 				}
@@ -868,7 +868,7 @@ func ergo__ReadSource_4(env *ergo__Env, r json__Stream) (code__Source, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_189(env *ergo__Env, r json__Stream) ([]code__Source, error) {
+func ergo__ReadSlice_193(env *ergo__Env, r json__Stream) ([]code__Source, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Source), err
 	}
@@ -899,7 +899,7 @@ func ergo__Readask_4(env *ergo__Env, r json__Stream) (ask, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "sources":
-				f, err_2 := ergo__ReadSlice_189(env, r)
+				f, err_2 := ergo__ReadSlice_193(env, r)
 				if err_2 != nil {
 					return *new(ask), err_2
 				}
@@ -1008,7 +1008,7 @@ func ergo__EncodeSlice_28(env *ergo__Env, w ergo__Writer, v []code__Site) {
 	w.EndList(env.task)
 }
 
-func ergo__EncodeSlice_40(env *ergo__Env, w ergo__Writer, v []string) {
+func ergo__EncodeSlice_41(env *ergo__Env, w ergo__Writer, v []string) {
 	w.BeginList(env.task, len(v))
 	for _, e := range v {
 		w.String(env.task, string(e))
@@ -1031,13 +1031,13 @@ func ergo__EncodeContract(env *ergo__Env, w ergo__Writer, v code__Contract) {
 	w.Key(env.task, "signature")
 	w.String(env.task, string(v.Signature))
 	w.Key(env.task, "typeParameters")
-	ergo__EncodeSlice_40(env, w, v.TypeParameters)
+	ergo__EncodeSlice_41(env, w, v.TypeParameters)
 	w.Key(env.task, "fails")
 	w.String(env.task, string(v.Fails))
 	w.Key(env.task, "needs")
 	w.String(env.task, string(v.Needs))
 	w.Key(env.task, "takes")
-	ergo__EncodeSlice_40(env, w, v.Takes)
+	ergo__EncodeSlice_41(env, w, v.Takes)
 	w.Key(env.task, "takesParameters")
 	ergo__EncodeSlice_34(env, w, v.TakesParameters)
 	w.Key(env.task, "takesSelf")
@@ -1045,7 +1045,7 @@ func ergo__EncodeContract(env *ergo__Env, w ergo__Writer, v code__Contract) {
 	w.Key(env.task, "takesInferred")
 	w.Bool(env.task, bool(v.TakesInferred))
 	w.Key(env.task, "own")
-	ergo__EncodeSlice_40(env, w, v.Own)
+	ergo__EncodeSlice_41(env, w, v.Own)
 	w.EndObject(env.task)
 }
 
@@ -1087,15 +1087,15 @@ func ergo__EncodeCall(env *ergo__Env, w ergo__Writer, v code__Call) {
 	w.Key(env.task, "column")
 	w.Int(env.task, int64(v.Column))
 	w.Key(env.task, "brings")
-	ergo__EncodeSlice_40(env, w, v.Brings)
+	ergo__EncodeSlice_41(env, w, v.Brings)
 	w.Key(env.task, "discharged")
-	ergo__EncodeSlice_40(env, w, v.Discharged)
+	ergo__EncodeSlice_41(env, w, v.Discharged)
 	w.Key(env.task, "bound")
 	ergo__EncodeSlice_7(env, w, v.Bound)
 	w.Key(env.task, "raises")
-	ergo__EncodeSlice_40(env, w, v.Raises)
+	ergo__EncodeSlice_41(env, w, v.Raises)
 	w.Key(env.task, "caught")
-	ergo__EncodeSlice_40(env, w, v.Caught)
+	ergo__EncodeSlice_41(env, w, v.Caught)
 	w.EndObject(env.task)
 }
 
@@ -1174,11 +1174,11 @@ func ergo__EncodeSlice_31(env *ergo__Env, w ergo__Writer, v []code__Transition) 
 func ergo__EncodeAlt(env *ergo__Env, w ergo__Writer, v code__Alt) {
 	w.BeginObject(env.task, 5)
 	w.Key(env.task, "states")
-	ergo__EncodeSlice_40(env, w, v.States)
+	ergo__EncodeSlice_41(env, w, v.States)
 	w.Key(env.task, "anyState")
 	w.Bool(env.task, bool(v.AnyState))
 	w.Key(env.task, "signals")
-	ergo__EncodeSlice_40(env, w, v.Signals)
+	ergo__EncodeSlice_41(env, w, v.Signals)
 	w.Key(env.task, "anySignal")
 	w.Bool(env.task, bool(v.AnySignal))
 	w.Key(env.task, "partial")
@@ -1199,11 +1199,11 @@ func ergo__EncodeArm(env *ergo__Env, w ergo__Writer, v code__Arm) {
 	w.Key(env.task, "at")
 	ergo__EncodePlace(env, w, v.At)
 	w.Key(env.task, "states")
-	ergo__EncodeSlice_40(env, w, v.States)
+	ergo__EncodeSlice_41(env, w, v.States)
 	w.Key(env.task, "anyState")
 	w.Bool(env.task, bool(v.AnyState))
 	w.Key(env.task, "signals")
-	ergo__EncodeSlice_40(env, w, v.Signals)
+	ergo__EncodeSlice_41(env, w, v.Signals)
 	w.Key(env.task, "anySignal")
 	w.Bool(env.task, bool(v.AnySignal))
 	w.Key(env.task, "partial")
@@ -1257,9 +1257,9 @@ func ergo__EncodeMachineGraph(env *ergo__Env, w ergo__Writer, v code__MachineGra
 	w.Key(env.task, "name")
 	w.String(env.task, string(v.Name))
 	w.Key(env.task, "states")
-	ergo__EncodeSlice_40(env, w, v.States)
+	ergo__EncodeSlice_41(env, w, v.States)
 	w.Key(env.task, "signals")
-	ergo__EncodeSlice_40(env, w, v.Signals)
+	ergo__EncodeSlice_41(env, w, v.Signals)
 	w.Key(env.task, "initial")
 	w.String(env.task, string(v.Initial))
 	w.Key(env.task, "arms")
@@ -1271,9 +1271,9 @@ func ergo__EncodeMachineGraph(env *ergo__Env, w ergo__Writer, v code__MachineGra
 	w.Key(env.task, "exit")
 	ergo__EncodeSlice_26(env, w, v.Exit)
 	w.Key(env.task, "unsure")
-	ergo__EncodeSlice_40(env, w, v.Unsure)
+	ergo__EncodeSlice_41(env, w, v.Unsure)
 	w.Key(env.task, "computed")
-	ergo__EncodeSlice_40(env, w, v.Computed)
+	ergo__EncodeSlice_41(env, w, v.Computed)
 	w.EndObject(env.task)
 }
 
@@ -1426,7 +1426,7 @@ func ergo__EncodeReport(env *ergo__Env, w ergo__Writer, v code__Report) {
 	w.Key(env.task, "binds")
 	ergo__EncodeSlice_6(env, w, v.Binds)
 	w.Key(env.task, "workspace")
-	ergo__EncodeSlice_40(env, w, v.Workspace)
+	ergo__EncodeSlice_41(env, w, v.Workspace)
 	w.EndObject(env.task)
 }
 
@@ -1704,7 +1704,7 @@ func ergo__DecodeSlice_28(env *ergo__Env, r ergo__Reader) ([]code__Site, error) 
 	return out, nil
 }
 
-func ergo__DecodeSlice_40(env *ergo__Env, r ergo__Reader) ([]string, error) {
+func ergo__DecodeSlice_41(env *ergo__Env, r ergo__Reader) ([]string, error) {
 	if err := r.BeginList(env.task); err != nil {
 		return *new([]string), err
 	}
@@ -1763,7 +1763,7 @@ func ergo__DecodeContract(env *ergo__Env, r ergo__Reader) (code__Contract, error
 			out.Signature = f_1
 			seen_1 = true
 		case "typeParameters":
-			f_2, err_3 := ergo__DecodeSlice_40(env, r)
+			f_2, err_3 := ergo__DecodeSlice_41(env, r)
 			if err_3 != nil {
 				return *new(code__Contract), err_3
 			}
@@ -1786,7 +1786,7 @@ func ergo__DecodeContract(env *ergo__Env, r ergo__Reader) (code__Contract, error
 			out.Needs = f_4
 			seen_4 = true
 		case "takes":
-			f_5, err_6 := ergo__DecodeSlice_40(env, r)
+			f_5, err_6 := ergo__DecodeSlice_41(env, r)
 			if err_6 != nil {
 				return *new(code__Contract), err_6
 			}
@@ -1816,7 +1816,7 @@ func ergo__DecodeContract(env *ergo__Env, r ergo__Reader) (code__Contract, error
 			out.TakesInferred = f_8
 			seen_8 = true
 		case "own":
-			f_9, err_10 := ergo__DecodeSlice_40(env, r)
+			f_9, err_10 := ergo__DecodeSlice_41(env, r)
 			if err_10 != nil {
 				return *new(code__Contract), err_10
 			}
@@ -1979,14 +1979,14 @@ func ergo__DecodeCall(env *ergo__Env, r ergo__Reader) (code__Call, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "brings":
-			f_5, err_6 := ergo__DecodeSlice_40(env, r)
+			f_5, err_6 := ergo__DecodeSlice_41(env, r)
 			if err_6 != nil {
 				return *new(code__Call), err_6
 			}
 			out.Brings = f_5
 			seen_5 = true
 		case "discharged":
-			f_6, err_7 := ergo__DecodeSlice_40(env, r)
+			f_6, err_7 := ergo__DecodeSlice_41(env, r)
 			if err_7 != nil {
 				return *new(code__Call), err_7
 			}
@@ -2000,14 +2000,14 @@ func ergo__DecodeCall(env *ergo__Env, r ergo__Reader) (code__Call, error) {
 			out.Bound = f_7
 			seen_7 = true
 		case "raises":
-			f_8, err_9 := ergo__DecodeSlice_40(env, r)
+			f_8, err_9 := ergo__DecodeSlice_41(env, r)
 			if err_9 != nil {
 				return *new(code__Call), err_9
 			}
 			out.Raises = f_8
 			seen_8 = true
 		case "caught":
-			f_9, err_10 := ergo__DecodeSlice_40(env, r)
+			f_9, err_10 := ergo__DecodeSlice_41(env, r)
 			if err_10 != nil {
 				return *new(code__Call), err_10
 			}
@@ -2297,7 +2297,7 @@ func ergo__DecodeAlt(env *ergo__Env, r ergo__Reader) (code__Alt, error) {
 	for r.More(env.task) {
 		switch r.Key(env.task) {
 		case "states":
-			f, err_1 := ergo__DecodeSlice_40(env, r)
+			f, err_1 := ergo__DecodeSlice_41(env, r)
 			if err_1 != nil {
 				return *new(code__Alt), err_1
 			}
@@ -2312,7 +2312,7 @@ func ergo__DecodeAlt(env *ergo__Env, r ergo__Reader) (code__Alt, error) {
 			out.AnyState = f_1
 			seen_1 = true
 		case "signals":
-			f_2, err_3 := ergo__DecodeSlice_40(env, r)
+			f_2, err_3 := ergo__DecodeSlice_41(env, r)
 			if err_3 != nil {
 				return *new(code__Alt), err_3
 			}
@@ -2389,7 +2389,7 @@ func ergo__DecodeArm(env *ergo__Env, r ergo__Reader) (code__Arm, error) {
 			out.At = f
 			seen = true
 		case "states":
-			f_1, err_2 := ergo__DecodeSlice_40(env, r)
+			f_1, err_2 := ergo__DecodeSlice_41(env, r)
 			if err_2 != nil {
 				return *new(code__Arm), err_2
 			}
@@ -2404,7 +2404,7 @@ func ergo__DecodeArm(env *ergo__Env, r ergo__Reader) (code__Arm, error) {
 			out.AnyState = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergo__DecodeSlice_40(env, r)
+			f_3, err_4 := ergo__DecodeSlice_41(env, r)
 			if err_4 != nil {
 				return *new(code__Arm), err_4
 			}
@@ -2593,14 +2593,14 @@ func ergo__DecodeMachineGraph(env *ergo__Env, r ergo__Reader) (code__MachineGrap
 			out.Name = f_1
 			seen_1 = true
 		case "states":
-			f_2, err_3 := ergo__DecodeSlice_40(env, r)
+			f_2, err_3 := ergo__DecodeSlice_41(env, r)
 			if err_3 != nil {
 				return *new(code__MachineGraph), err_3
 			}
 			out.States = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergo__DecodeSlice_40(env, r)
+			f_3, err_4 := ergo__DecodeSlice_41(env, r)
 			if err_4 != nil {
 				return *new(code__MachineGraph), err_4
 			}
@@ -2643,14 +2643,14 @@ func ergo__DecodeMachineGraph(env *ergo__Env, r ergo__Reader) (code__MachineGrap
 			out.Exit = f_8
 			seen_8 = true
 		case "unsure":
-			f_9, err_10 := ergo__DecodeSlice_40(env, r)
+			f_9, err_10 := ergo__DecodeSlice_41(env, r)
 			if err_10 != nil {
 				return *new(code__MachineGraph), err_10
 			}
 			out.Unsure = f_9
 			seen_9 = true
 		case "computed":
-			f_10, err_11 := ergo__DecodeSlice_40(env, r)
+			f_10, err_11 := ergo__DecodeSlice_41(env, r)
 			if err_11 != nil {
 				return *new(code__MachineGraph), err_11
 			}
@@ -3244,7 +3244,7 @@ func ergo__DecodeReport(env *ergo__Env, r ergo__Reader) (code__Report, error) {
 			out.Binds = f_4
 			seen_4 = true
 		case "workspace":
-			f_5, err_6 := ergo__DecodeSlice_40(env, r)
+			f_5, err_6 := ergo__DecodeSlice_41(env, r)
 			if err_6 != nil {
 				return *new(code__Report), err_6
 			}
@@ -3482,7 +3482,7 @@ func ergo__WriteSlice_27(env *ergo__Env, wv json__text, v []code__Site) json__te
 	return wv
 }
 
-func ergo__WriteSlice_39(env *ergo__Env, wv json__text, v []string) json__text {
+func ergo__WriteSlice_40(env *ergo__Env, wv json__text, v []string) json__text {
 	w := &wv
 	(w).sep()
 	(w).raw(string("["))
@@ -3514,7 +3514,7 @@ func ergo__WriteSlice_33(env *ergo__Env, wv json__text, v []int) json__text {
 	return wv
 }
 
-func ergo__WriteSlice_entry_39(env *ergo__Env, wv json__text, v []string) json__text {
+func ergo__WriteSlice_entry_40(env *ergo__Env, wv json__text, v []string) json__text {
 	w := &wv
 	(w).raw(string("["))
 	(w).setComma(bool(false))
@@ -3559,7 +3559,7 @@ func ergo__WriteContract(env *ergo__Env, wv json__text, v code__Contract) json__
 	(w).plainBody(string("typeParameters"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.TypeParameters)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.TypeParameters)
 	(w).sep()
 	(w).plainBody(string("fails"))
 	(w).raw(string(":"))
@@ -3574,7 +3574,7 @@ func ergo__WriteContract(env *ergo__Env, wv json__text, v code__Contract) json__
 	(w).plainBody(string("takes"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Takes)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Takes)
 	(w).sep()
 	(w).plainBody(string("takesParameters"))
 	(w).raw(string(":"))
@@ -3594,7 +3594,7 @@ func ergo__WriteContract(env *ergo__Env, wv json__text, v code__Contract) json__
 	(w).plainBody(string("own"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Own)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Own)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -3692,12 +3692,12 @@ func ergo__WriteCall(env *ergo__Env, wv json__text, v code__Call) json__text {
 	(w).plainBody(string("brings"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Brings)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Brings)
 	(w).sep()
 	(w).plainBody(string("discharged"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Discharged)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Discharged)
 	(w).sep()
 	(w).plainBody(string("bound"))
 	(w).raw(string(":"))
@@ -3707,12 +3707,12 @@ func ergo__WriteCall(env *ergo__Env, wv json__text, v code__Call) json__text {
 	(w).plainBody(string("raises"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Raises)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Raises)
 	(w).sep()
 	(w).plainBody(string("caught"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Caught)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Caught)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -3886,7 +3886,7 @@ func ergo__WriteAlt(env *ergo__Env, wv json__text, v code__Alt) json__text {
 	(w).raw(string("\"states\""))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.States)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.States)
 	(w).sep()
 	(w).plainBody(string("anyState"))
 	(w).raw(string(":"))
@@ -3896,7 +3896,7 @@ func ergo__WriteAlt(env *ergo__Env, wv json__text, v code__Alt) json__text {
 	(w).plainBody(string("signals"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Signals)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Signals)
 	(w).sep()
 	(w).plainBody(string("anySignal"))
 	(w).raw(string(":"))
@@ -3964,7 +3964,7 @@ func ergo__WriteArm(env *ergo__Env, wv json__text, v code__Arm) json__text {
 	(w).raw(string("\"states\""))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.States)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.States)
 	(w).sep()
 	(w).plainBody(string("anyState"))
 	(w).raw(string(":"))
@@ -3974,7 +3974,7 @@ func ergo__WriteArm(env *ergo__Env, wv json__text, v code__Arm) json__text {
 	(w).plainBody(string("signals"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Signals)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Signals)
 	(w).sep()
 	(w).plainBody(string("anySignal"))
 	(w).raw(string(":"))
@@ -4119,12 +4119,12 @@ func ergo__WriteMachineGraph(env *ergo__Env, wv json__text, v code__MachineGraph
 	(w).stringBody(string(v.Name))
 	(w).raw(string(",\"states\":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.States)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.States)
 	(w).sep()
 	(w).plainBody(string("signals"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Signals)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Signals)
 	(w).sep()
 	(w).plainBody(string("initial"))
 	(w).raw(string(":"))
@@ -4154,12 +4154,12 @@ func ergo__WriteMachineGraph(env *ergo__Env, wv json__text, v code__MachineGraph
 	(w).plainBody(string("unsure"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Unsure)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Unsure)
 	(w).sep()
 	(w).plainBody(string("computed"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Computed)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Computed)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -4657,7 +4657,7 @@ func ergo__WriteReport(env *ergo__Env, wv json__text, v code__Report) json__text
 	(w).plainBody(string("workspace"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Workspace)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Workspace)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -4695,7 +4695,7 @@ func ergo__WriteReport_entry(env *ergo__Env, wv json__text, v code__Report) json
 	(w).plainBody(string("workspace"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Workspace)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Workspace)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -4996,7 +4996,7 @@ func ergo__ReadSlice_28(env *ergo__Env, r codec__Replay) ([]code__Site, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_40(env *ergo__Env, r codec__Replay) ([]string, error) {
+func ergo__ReadSlice_41(env *ergo__Env, r codec__Replay) ([]string, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]string), err
 	}
@@ -5055,7 +5055,7 @@ func ergo__ReadContract(env *ergo__Env, r codec__Replay) (code__Contract, error)
 			out.Signature = f_1
 			seen_1 = true
 		case "typeParameters":
-			f_2, err_3 := ergo__ReadSlice_40(env, r)
+			f_2, err_3 := ergo__ReadSlice_41(env, r)
 			if err_3 != nil {
 				return *new(code__Contract), err_3
 			}
@@ -5078,7 +5078,7 @@ func ergo__ReadContract(env *ergo__Env, r codec__Replay) (code__Contract, error)
 			out.Needs = f_4
 			seen_4 = true
 		case "takes":
-			f_5, err_6 := ergo__ReadSlice_40(env, r)
+			f_5, err_6 := ergo__ReadSlice_41(env, r)
 			if err_6 != nil {
 				return *new(code__Contract), err_6
 			}
@@ -5108,7 +5108,7 @@ func ergo__ReadContract(env *ergo__Env, r codec__Replay) (code__Contract, error)
 			out.TakesInferred = f_8
 			seen_8 = true
 		case "own":
-			f_9, err_10 := ergo__ReadSlice_40(env, r)
+			f_9, err_10 := ergo__ReadSlice_41(env, r)
 			if err_10 != nil {
 				return *new(code__Contract), err_10
 			}
@@ -5271,14 +5271,14 @@ func ergo__ReadCall(env *ergo__Env, r codec__Replay) (code__Call, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "brings":
-			f_5, err_6 := ergo__ReadSlice_40(env, r)
+			f_5, err_6 := ergo__ReadSlice_41(env, r)
 			if err_6 != nil {
 				return *new(code__Call), err_6
 			}
 			out.Brings = f_5
 			seen_5 = true
 		case "discharged":
-			f_6, err_7 := ergo__ReadSlice_40(env, r)
+			f_6, err_7 := ergo__ReadSlice_41(env, r)
 			if err_7 != nil {
 				return *new(code__Call), err_7
 			}
@@ -5292,14 +5292,14 @@ func ergo__ReadCall(env *ergo__Env, r codec__Replay) (code__Call, error) {
 			out.Bound = f_7
 			seen_7 = true
 		case "raises":
-			f_8, err_9 := ergo__ReadSlice_40(env, r)
+			f_8, err_9 := ergo__ReadSlice_41(env, r)
 			if err_9 != nil {
 				return *new(code__Call), err_9
 			}
 			out.Raises = f_8
 			seen_8 = true
 		case "caught":
-			f_9, err_10 := ergo__ReadSlice_40(env, r)
+			f_9, err_10 := ergo__ReadSlice_41(env, r)
 			if err_10 != nil {
 				return *new(code__Call), err_10
 			}
@@ -5589,7 +5589,7 @@ func ergo__ReadAlt(env *ergo__Env, r codec__Replay) (code__Alt, error) {
 	for (r).More(env) {
 		switch (r).Key(env) {
 		case "states":
-			f, err_1 := ergo__ReadSlice_40(env, r)
+			f, err_1 := ergo__ReadSlice_41(env, r)
 			if err_1 != nil {
 				return *new(code__Alt), err_1
 			}
@@ -5604,7 +5604,7 @@ func ergo__ReadAlt(env *ergo__Env, r codec__Replay) (code__Alt, error) {
 			out.AnyState = f_1
 			seen_1 = true
 		case "signals":
-			f_2, err_3 := ergo__ReadSlice_40(env, r)
+			f_2, err_3 := ergo__ReadSlice_41(env, r)
 			if err_3 != nil {
 				return *new(code__Alt), err_3
 			}
@@ -5681,7 +5681,7 @@ func ergo__ReadArm(env *ergo__Env, r codec__Replay) (code__Arm, error) {
 			out.At = f
 			seen = true
 		case "states":
-			f_1, err_2 := ergo__ReadSlice_40(env, r)
+			f_1, err_2 := ergo__ReadSlice_41(env, r)
 			if err_2 != nil {
 				return *new(code__Arm), err_2
 			}
@@ -5696,7 +5696,7 @@ func ergo__ReadArm(env *ergo__Env, r codec__Replay) (code__Arm, error) {
 			out.AnyState = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergo__ReadSlice_40(env, r)
+			f_3, err_4 := ergo__ReadSlice_41(env, r)
 			if err_4 != nil {
 				return *new(code__Arm), err_4
 			}
@@ -5885,14 +5885,14 @@ func ergo__ReadMachineGraph(env *ergo__Env, r codec__Replay) (code__MachineGraph
 			out.Name = f_1
 			seen_1 = true
 		case "states":
-			f_2, err_3 := ergo__ReadSlice_40(env, r)
+			f_2, err_3 := ergo__ReadSlice_41(env, r)
 			if err_3 != nil {
 				return *new(code__MachineGraph), err_3
 			}
 			out.States = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergo__ReadSlice_40(env, r)
+			f_3, err_4 := ergo__ReadSlice_41(env, r)
 			if err_4 != nil {
 				return *new(code__MachineGraph), err_4
 			}
@@ -5935,14 +5935,14 @@ func ergo__ReadMachineGraph(env *ergo__Env, r codec__Replay) (code__MachineGraph
 			out.Exit = f_8
 			seen_8 = true
 		case "unsure":
-			f_9, err_10 := ergo__ReadSlice_40(env, r)
+			f_9, err_10 := ergo__ReadSlice_41(env, r)
 			if err_10 != nil {
 				return *new(code__MachineGraph), err_10
 			}
 			out.Unsure = f_9
 			seen_9 = true
 		case "computed":
-			f_10, err_11 := ergo__ReadSlice_40(env, r)
+			f_10, err_11 := ergo__ReadSlice_41(env, r)
 			if err_11 != nil {
 				return *new(code__MachineGraph), err_11
 			}
@@ -6536,7 +6536,7 @@ func ergo__ReadReport(env *ergo__Env, r codec__Replay) (code__Report, error) {
 			out.Binds = f_4
 			seen_4 = true
 		case "workspace":
-			f_5, err_6 := ergo__ReadSlice_40(env, r)
+			f_5, err_6 := ergo__ReadSlice_41(env, r)
 			if err_6 != nil {
 				return *new(code__Report), err_6
 			}
@@ -6772,7 +6772,7 @@ func ergo__ReadDecl_1(env *ergo__Env, r config__reader) (code__Decl, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_52(env *ergo__Env, r config__reader) ([]code__Decl, error) {
+func ergo__ReadSlice_53(env *ergo__Env, r config__reader) ([]code__Decl, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Decl), err
 	}
@@ -6881,7 +6881,7 @@ func ergo__ReadSite_1(env *ergo__Env, r config__reader) (code__Site, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_68(env *ergo__Env, r config__reader) ([]code__Site, error) {
+func ergo__ReadSlice_69(env *ergo__Env, r config__reader) ([]code__Site, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Site), err
 	}
@@ -6897,7 +6897,7 @@ func ergo__ReadSlice_68(env *ergo__Env, r config__reader) ([]code__Site, error) 
 	return out, nil
 }
 
-func ergo__ReadSlice_80(env *ergo__Env, r config__reader) ([]string, error) {
+func ergo__ReadSlice_82(env *ergo__Env, r config__reader) ([]string, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]string), err
 	}
@@ -6914,7 +6914,7 @@ func ergo__ReadSlice_80(env *ergo__Env, r config__reader) ([]string, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_74(env *ergo__Env, r config__reader) ([]int, error) {
+func ergo__ReadSlice_75(env *ergo__Env, r config__reader) ([]int, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]int), err
 	}
@@ -6956,7 +6956,7 @@ func ergo__ReadContract_1(env *ergo__Env, r config__reader) (code__Contract, err
 			out.Signature = f_1
 			seen_1 = true
 		case "typeParameters":
-			f_2, err_3 := ergo__ReadSlice_80(env, r)
+			f_2, err_3 := ergo__ReadSlice_82(env, r)
 			if err_3 != nil {
 				return *new(code__Contract), err_3
 			}
@@ -6979,14 +6979,14 @@ func ergo__ReadContract_1(env *ergo__Env, r config__reader) (code__Contract, err
 			out.Needs = f_4
 			seen_4 = true
 		case "takes":
-			f_5, err_6 := ergo__ReadSlice_80(env, r)
+			f_5, err_6 := ergo__ReadSlice_82(env, r)
 			if err_6 != nil {
 				return *new(code__Contract), err_6
 			}
 			out.Takes = f_5
 			seen_5 = true
 		case "takesParameters":
-			f_6, err_7 := ergo__ReadSlice_74(env, r)
+			f_6, err_7 := ergo__ReadSlice_75(env, r)
 			if err_7 != nil {
 				return *new(code__Contract), err_7
 			}
@@ -7009,7 +7009,7 @@ func ergo__ReadContract_1(env *ergo__Env, r config__reader) (code__Contract, err
 			out.TakesInferred = f_8
 			seen_8 = true
 		case "own":
-			f_9, err_10 := ergo__ReadSlice_80(env, r)
+			f_9, err_10 := ergo__ReadSlice_82(env, r)
 			if err_10 != nil {
 				return *new(code__Contract), err_10
 			}
@@ -7053,7 +7053,7 @@ func ergo__ReadContract_1(env *ergo__Env, r config__reader) (code__Contract, err
 	return out, nil
 }
 
-func ergo__ReadSlice_50(env *ergo__Env, r config__reader) ([]code__Contract, error) {
+func ergo__ReadSlice_51(env *ergo__Env, r config__reader) ([]code__Contract, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Contract), err
 	}
@@ -7107,7 +7107,7 @@ func ergo__ReadBinding_1(env *ergo__Env, r config__reader) (code__Binding, error
 	return out, nil
 }
 
-func ergo__ReadSlice_47(env *ergo__Env, r config__reader) ([]code__Binding, error) {
+func ergo__ReadSlice_48(env *ergo__Env, r config__reader) ([]code__Binding, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Binding), err
 	}
@@ -7172,35 +7172,35 @@ func ergo__ReadCall_1(env *ergo__Env, r config__reader) (code__Call, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "brings":
-			f_5, err_6 := ergo__ReadSlice_80(env, r)
+			f_5, err_6 := ergo__ReadSlice_82(env, r)
 			if err_6 != nil {
 				return *new(code__Call), err_6
 			}
 			out.Brings = f_5
 			seen_5 = true
 		case "discharged":
-			f_6, err_7 := ergo__ReadSlice_80(env, r)
+			f_6, err_7 := ergo__ReadSlice_82(env, r)
 			if err_7 != nil {
 				return *new(code__Call), err_7
 			}
 			out.Discharged = f_6
 			seen_6 = true
 		case "bound":
-			f_7, err_8 := ergo__ReadSlice_47(env, r)
+			f_7, err_8 := ergo__ReadSlice_48(env, r)
 			if err_8 != nil {
 				return *new(code__Call), err_8
 			}
 			out.Bound = f_7
 			seen_7 = true
 		case "raises":
-			f_8, err_9 := ergo__ReadSlice_80(env, r)
+			f_8, err_9 := ergo__ReadSlice_82(env, r)
 			if err_9 != nil {
 				return *new(code__Call), err_9
 			}
 			out.Raises = f_8
 			seen_8 = true
 		case "caught":
-			f_9, err_10 := ergo__ReadSlice_80(env, r)
+			f_9, err_10 := ergo__ReadSlice_82(env, r)
 			if err_10 != nil {
 				return *new(code__Call), err_10
 			}
@@ -7244,7 +7244,7 @@ func ergo__ReadCall_1(env *ergo__Env, r config__reader) (code__Call, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_48(env *ergo__Env, r config__reader) ([]code__Call, error) {
+func ergo__ReadSlice_49(env *ergo__Env, r config__reader) ([]code__Call, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Call), err
 	}
@@ -7298,7 +7298,7 @@ func ergo__ReadNeed_1(env *ergo__Env, r config__reader) (code__Need, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_63(env *ergo__Env, r config__reader) ([]code__Need, error) {
+func ergo__ReadSlice_64(env *ergo__Env, r config__reader) ([]code__Need, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Need), err
 	}
@@ -7352,7 +7352,7 @@ func ergo__ReadFailing_1(env *ergo__Env, r config__reader) (code__Failing, error
 	return out, nil
 }
 
-func ergo__ReadSlice_57(env *ergo__Env, r config__reader) ([]code__Failing, error) {
+func ergo__ReadSlice_58(env *ergo__Env, r config__reader) ([]code__Failing, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Failing), err
 	}
@@ -7465,7 +7465,7 @@ func ergo__ReadTransition_1(env *ergo__Env, r config__reader) (code__Transition,
 	return out, nil
 }
 
-func ergo__ReadSlice_71(env *ergo__Env, r config__reader) ([]code__Transition, error) {
+func ergo__ReadSlice_72(env *ergo__Env, r config__reader) ([]code__Transition, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Transition), err
 	}
@@ -7490,7 +7490,7 @@ func ergo__ReadAlt_1(env *ergo__Env, r config__reader) (code__Alt, error) {
 	for (r).More(env) {
 		switch (r).Key(env) {
 		case "states":
-			f, err_1 := ergo__ReadSlice_80(env, r)
+			f, err_1 := ergo__ReadSlice_82(env, r)
 			if err_1 != nil {
 				return *new(code__Alt), err_1
 			}
@@ -7505,7 +7505,7 @@ func ergo__ReadAlt_1(env *ergo__Env, r config__reader) (code__Alt, error) {
 			out.AnyState = f_1
 			seen_1 = true
 		case "signals":
-			f_2, err_3 := ergo__ReadSlice_80(env, r)
+			f_2, err_3 := ergo__ReadSlice_82(env, r)
 			if err_3 != nil {
 				return *new(code__Alt), err_3
 			}
@@ -7550,7 +7550,7 @@ func ergo__ReadAlt_1(env *ergo__Env, r config__reader) (code__Alt, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_43(env *ergo__Env, r config__reader) ([]code__Alt, error) {
+func ergo__ReadSlice_44(env *ergo__Env, r config__reader) ([]code__Alt, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Alt), err
 	}
@@ -7582,7 +7582,7 @@ func ergo__ReadArm_1(env *ergo__Env, r config__reader) (code__Arm, error) {
 			out.At = f
 			seen = true
 		case "states":
-			f_1, err_2 := ergo__ReadSlice_80(env, r)
+			f_1, err_2 := ergo__ReadSlice_82(env, r)
 			if err_2 != nil {
 				return *new(code__Arm), err_2
 			}
@@ -7597,7 +7597,7 @@ func ergo__ReadArm_1(env *ergo__Env, r config__reader) (code__Arm, error) {
 			out.AnyState = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergo__ReadSlice_80(env, r)
+			f_3, err_4 := ergo__ReadSlice_82(env, r)
 			if err_4 != nil {
 				return *new(code__Arm), err_4
 			}
@@ -7620,14 +7620,14 @@ func ergo__ReadArm_1(env *ergo__Env, r config__reader) (code__Arm, error) {
 			out.Partial = f_5
 			seen_5 = true
 		case "edges":
-			f_6, err_7 := ergo__ReadSlice_71(env, r)
+			f_6, err_7 := ergo__ReadSlice_72(env, r)
 			if err_7 != nil {
 				return *new(code__Arm), err_7
 			}
 			out.Edges = f_6
 			seen_6 = true
 		case "alts":
-			f_7, err_8 := ergo__ReadSlice_43(env, r)
+			f_7, err_8 := ergo__ReadSlice_44(env, r)
 			if err_8 != nil {
 				return *new(code__Arm), err_8
 			}
@@ -7665,7 +7665,7 @@ func ergo__ReadArm_1(env *ergo__Env, r config__reader) (code__Arm, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_45(env *ergo__Env, r config__reader) ([]code__Arm, error) {
+func ergo__ReadSlice_46(env *ergo__Env, r config__reader) ([]code__Arm, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Arm), err
 	}
@@ -7729,7 +7729,7 @@ func ergo__ReadTimer_1(env *ergo__Env, r config__reader) (code__Timer, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_70(env *ergo__Env, r config__reader) ([]code__Timer, error) {
+func ergo__ReadSlice_71(env *ergo__Env, r config__reader) ([]code__Timer, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Timer), err
 	}
@@ -7745,7 +7745,7 @@ func ergo__ReadSlice_70(env *ergo__Env, r config__reader) ([]code__Timer, error)
 	return out, nil
 }
 
-func ergo__ReadSlice_66(env *ergo__Env, r config__reader) ([]code__Place, error) {
+func ergo__ReadSlice_67(env *ergo__Env, r config__reader) ([]code__Place, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Place), err
 	}
@@ -7786,14 +7786,14 @@ func ergo__ReadMachineGraph_1(env *ergo__Env, r config__reader) (code__MachineGr
 			out.Name = f_1
 			seen_1 = true
 		case "states":
-			f_2, err_3 := ergo__ReadSlice_80(env, r)
+			f_2, err_3 := ergo__ReadSlice_82(env, r)
 			if err_3 != nil {
 				return *new(code__MachineGraph), err_3
 			}
 			out.States = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergo__ReadSlice_80(env, r)
+			f_3, err_4 := ergo__ReadSlice_82(env, r)
 			if err_4 != nil {
 				return *new(code__MachineGraph), err_4
 			}
@@ -7808,42 +7808,42 @@ func ergo__ReadMachineGraph_1(env *ergo__Env, r config__reader) (code__MachineGr
 			out.Initial = f_4
 			seen_4 = true
 		case "arms":
-			f_5, err_6 := ergo__ReadSlice_45(env, r)
+			f_5, err_6 := ergo__ReadSlice_46(env, r)
 			if err_6 != nil {
 				return *new(code__MachineGraph), err_6
 			}
 			out.Arms = f_5
 			seen_5 = true
 		case "timers":
-			f_6, err_7 := ergo__ReadSlice_70(env, r)
+			f_6, err_7 := ergo__ReadSlice_71(env, r)
 			if err_7 != nil {
 				return *new(code__MachineGraph), err_7
 			}
 			out.Timers = f_6
 			seen_6 = true
 		case "work":
-			f_7, err_8 := ergo__ReadSlice_66(env, r)
+			f_7, err_8 := ergo__ReadSlice_67(env, r)
 			if err_8 != nil {
 				return *new(code__MachineGraph), err_8
 			}
 			out.Work = f_7
 			seen_7 = true
 		case "exit":
-			f_8, err_9 := ergo__ReadSlice_66(env, r)
+			f_8, err_9 := ergo__ReadSlice_67(env, r)
 			if err_9 != nil {
 				return *new(code__MachineGraph), err_9
 			}
 			out.Exit = f_8
 			seen_8 = true
 		case "unsure":
-			f_9, err_10 := ergo__ReadSlice_80(env, r)
+			f_9, err_10 := ergo__ReadSlice_82(env, r)
 			if err_10 != nil {
 				return *new(code__MachineGraph), err_10
 			}
 			out.Unsure = f_9
 			seen_9 = true
 		case "computed":
-			f_10, err_11 := ergo__ReadSlice_80(env, r)
+			f_10, err_11 := ergo__ReadSlice_82(env, r)
 			if err_11 != nil {
 				return *new(code__MachineGraph), err_11
 			}
@@ -7890,7 +7890,7 @@ func ergo__ReadMachineGraph_1(env *ergo__Env, r config__reader) (code__MachineGr
 	return out, nil
 }
 
-func ergo__ReadSlice_61(env *ergo__Env, r config__reader) ([]code__MachineGraph, error) {
+func ergo__ReadSlice_62(env *ergo__Env, r config__reader) ([]code__MachineGraph, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__MachineGraph), err
 	}
@@ -7939,49 +7939,49 @@ func ergo__ReadPackage_1(env *ergo__Env, r config__reader) (code__Package, error
 			out.Diagnostics = f_2
 			seen_2 = true
 		case "decls":
-			f_3, err_4 := ergo__ReadSlice_52(env, r)
+			f_3, err_4 := ergo__ReadSlice_53(env, r)
 			if err_4 != nil {
 				return *new(code__Package), err_4
 			}
 			out.Decls = f_3
 			seen_3 = true
 		case "sites":
-			f_4, err_5 := ergo__ReadSlice_68(env, r)
+			f_4, err_5 := ergo__ReadSlice_69(env, r)
 			if err_5 != nil {
 				return *new(code__Package), err_5
 			}
 			out.Sites = f_4
 			seen_4 = true
 		case "contracts":
-			f_5, err_6 := ergo__ReadSlice_50(env, r)
+			f_5, err_6 := ergo__ReadSlice_51(env, r)
 			if err_6 != nil {
 				return *new(code__Package), err_6
 			}
 			out.Contracts = f_5
 			seen_5 = true
 		case "calls":
-			f_6, err_7 := ergo__ReadSlice_48(env, r)
+			f_6, err_7 := ergo__ReadSlice_49(env, r)
 			if err_7 != nil {
 				return *new(code__Package), err_7
 			}
 			out.Calls = f_6
 			seen_6 = true
 		case "needs":
-			f_7, err_8 := ergo__ReadSlice_63(env, r)
+			f_7, err_8 := ergo__ReadSlice_64(env, r)
 			if err_8 != nil {
 				return *new(code__Package), err_8
 			}
 			out.Needs = f_7
 			seen_7 = true
 		case "fails":
-			f_8, err_9 := ergo__ReadSlice_57(env, r)
+			f_8, err_9 := ergo__ReadSlice_58(env, r)
 			if err_9 != nil {
 				return *new(code__Package), err_9
 			}
 			out.Fails = f_8
 			seen_8 = true
 		case "machines":
-			f_9, err_10 := ergo__ReadSlice_61(env, r)
+			f_9, err_10 := ergo__ReadSlice_62(env, r)
 			if err_10 != nil {
 				return *new(code__Package), err_10
 			}
@@ -8025,7 +8025,7 @@ func ergo__ReadPackage_1(env *ergo__Env, r config__reader) (code__Package, error
 	return out, nil
 }
 
-func ergo__ReadSlice_64(env *ergo__Env, r config__reader) ([]code__Package, error) {
+func ergo__ReadSlice_65(env *ergo__Env, r config__reader) ([]code__Package, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Package), err
 	}
@@ -8066,7 +8066,7 @@ func ergo__ReadTables_1(env *ergo__Env, r config__reader) (code__Tables, error) 
 			out.Root = f_1
 			seen_1 = true
 		case "packages":
-			f_2, err_3 := ergo__ReadSlice_64(env, r)
+			f_2, err_3 := ergo__ReadSlice_65(env, r)
 			if err_3 != nil {
 				return *new(code__Tables), err_3
 			}
@@ -8149,7 +8149,7 @@ func ergo__ReadExtent_1(env *ergo__Env, r config__reader) (code__Extent, error) 
 	return out, nil
 }
 
-func ergo__ReadSlice_56(env *ergo__Env, r config__reader) ([]code__Extent, error) {
+func ergo__ReadSlice_57(env *ergo__Env, r config__reader) ([]code__Extent, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Extent), err
 	}
@@ -8225,7 +8225,7 @@ func ergo__ReadEdit_1(env *ergo__Env, r config__reader) (code__Edit, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_55(env *ergo__Env, r config__reader) ([]code__Edit, error) {
+func ergo__ReadSlice_56(env *ergo__Env, r config__reader) ([]code__Edit, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Edit), err
 	}
@@ -8290,7 +8290,7 @@ func ergo__ReadDiagnostic_1(env *ergo__Env, r config__reader) (code__Diagnostic,
 			out.Column = f_4
 			seen_4 = true
 		case "fix":
-			f_5, err_6 := ergo__ReadSlice_55(env, r)
+			f_5, err_6 := ergo__ReadSlice_56(env, r)
 			if err_6 != nil {
 				return *new(code__Diagnostic), err_6
 			}
@@ -8322,7 +8322,7 @@ func ergo__ReadDiagnostic_1(env *ergo__Env, r config__reader) (code__Diagnostic,
 	return out, nil
 }
 
-func ergo__ReadSlice_54(env *ergo__Env, r config__reader) ([]code__Diagnostic, error) {
+func ergo__ReadSlice_55(env *ergo__Env, r config__reader) ([]code__Diagnostic, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Diagnostic), err
 	}
@@ -8376,7 +8376,7 @@ func ergo__ReadBind_1(env *ergo__Env, r config__reader) (code__Bind, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_46(env *ergo__Env, r config__reader) ([]code__Bind, error) {
+func ergo__ReadSlice_47(env *ergo__Env, r config__reader) ([]code__Bind, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Bind), err
 	}
@@ -8408,14 +8408,14 @@ func ergo__ReadReport_1(env *ergo__Env, r config__reader) (code__Report, error) 
 			out.Tables = f
 			seen = true
 		case "extents":
-			f_1, err_2 := ergo__ReadSlice_56(env, r)
+			f_1, err_2 := ergo__ReadSlice_57(env, r)
 			if err_2 != nil {
 				return *new(code__Report), err_2
 			}
 			out.Extents = f_1
 			seen_1 = true
 		case "diagnostics":
-			f_2, err_3 := ergo__ReadSlice_54(env, r)
+			f_2, err_3 := ergo__ReadSlice_55(env, r)
 			if err_3 != nil {
 				return *new(code__Report), err_3
 			}
@@ -8430,14 +8430,14 @@ func ergo__ReadReport_1(env *ergo__Env, r config__reader) (code__Report, error) 
 			out.Code = f_3
 			seen_3 = true
 		case "binds":
-			f_4, err_5 := ergo__ReadSlice_46(env, r)
+			f_4, err_5 := ergo__ReadSlice_47(env, r)
 			if err_5 != nil {
 				return *new(code__Report), err_5
 			}
 			out.Binds = f_4
 			seen_4 = true
 		case "workspace":
-			f_5, err_6 := ergo__ReadSlice_80(env, r)
+			f_5, err_6 := ergo__ReadSlice_82(env, r)
 			if err_6 != nil {
 				return *new(code__Report), err_6
 			}
@@ -8673,7 +8673,7 @@ func ergo__ReadDecl_2(env *ergo__Env, r http__queryReader) (code__Decl, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_92(env *ergo__Env, r http__queryReader) ([]code__Decl, error) {
+func ergo__ReadSlice_94(env *ergo__Env, r http__queryReader) ([]code__Decl, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Decl), err
 	}
@@ -8782,7 +8782,7 @@ func ergo__ReadSite_2(env *ergo__Env, r http__queryReader) (code__Site, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_108(env *ergo__Env, r http__queryReader) ([]code__Site, error) {
+func ergo__ReadSlice_110(env *ergo__Env, r http__queryReader) ([]code__Site, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Site), err
 	}
@@ -8798,7 +8798,7 @@ func ergo__ReadSlice_108(env *ergo__Env, r http__queryReader) ([]code__Site, err
 	return out, nil
 }
 
-func ergo__ReadSlice_120(env *ergo__Env, r http__queryReader) ([]string, error) {
+func ergo__ReadSlice_123(env *ergo__Env, r http__queryReader) ([]string, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]string), err
 	}
@@ -8815,7 +8815,7 @@ func ergo__ReadSlice_120(env *ergo__Env, r http__queryReader) ([]string, error) 
 	return out, nil
 }
 
-func ergo__ReadSlice_114(env *ergo__Env, r http__queryReader) ([]int, error) {
+func ergo__ReadSlice_116(env *ergo__Env, r http__queryReader) ([]int, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]int), err
 	}
@@ -8857,7 +8857,7 @@ func ergo__ReadContract_2(env *ergo__Env, r http__queryReader) (code__Contract, 
 			out.Signature = f_1
 			seen_1 = true
 		case "typeParameters":
-			f_2, err_3 := ergo__ReadSlice_120(env, r)
+			f_2, err_3 := ergo__ReadSlice_123(env, r)
 			if err_3 != nil {
 				return *new(code__Contract), err_3
 			}
@@ -8880,14 +8880,14 @@ func ergo__ReadContract_2(env *ergo__Env, r http__queryReader) (code__Contract, 
 			out.Needs = f_4
 			seen_4 = true
 		case "takes":
-			f_5, err_6 := ergo__ReadSlice_120(env, r)
+			f_5, err_6 := ergo__ReadSlice_123(env, r)
 			if err_6 != nil {
 				return *new(code__Contract), err_6
 			}
 			out.Takes = f_5
 			seen_5 = true
 		case "takesParameters":
-			f_6, err_7 := ergo__ReadSlice_114(env, r)
+			f_6, err_7 := ergo__ReadSlice_116(env, r)
 			if err_7 != nil {
 				return *new(code__Contract), err_7
 			}
@@ -8910,7 +8910,7 @@ func ergo__ReadContract_2(env *ergo__Env, r http__queryReader) (code__Contract, 
 			out.TakesInferred = f_8
 			seen_8 = true
 		case "own":
-			f_9, err_10 := ergo__ReadSlice_120(env, r)
+			f_9, err_10 := ergo__ReadSlice_123(env, r)
 			if err_10 != nil {
 				return *new(code__Contract), err_10
 			}
@@ -8954,7 +8954,7 @@ func ergo__ReadContract_2(env *ergo__Env, r http__queryReader) (code__Contract, 
 	return out, nil
 }
 
-func ergo__ReadSlice_90(env *ergo__Env, r http__queryReader) ([]code__Contract, error) {
+func ergo__ReadSlice_92(env *ergo__Env, r http__queryReader) ([]code__Contract, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Contract), err
 	}
@@ -9008,7 +9008,7 @@ func ergo__ReadBinding_2(env *ergo__Env, r http__queryReader) (code__Binding, er
 	return out, nil
 }
 
-func ergo__ReadSlice_87(env *ergo__Env, r http__queryReader) ([]code__Binding, error) {
+func ergo__ReadSlice_89(env *ergo__Env, r http__queryReader) ([]code__Binding, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Binding), err
 	}
@@ -9073,35 +9073,35 @@ func ergo__ReadCall_2(env *ergo__Env, r http__queryReader) (code__Call, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "brings":
-			f_5, err_6 := ergo__ReadSlice_120(env, r)
+			f_5, err_6 := ergo__ReadSlice_123(env, r)
 			if err_6 != nil {
 				return *new(code__Call), err_6
 			}
 			out.Brings = f_5
 			seen_5 = true
 		case "discharged":
-			f_6, err_7 := ergo__ReadSlice_120(env, r)
+			f_6, err_7 := ergo__ReadSlice_123(env, r)
 			if err_7 != nil {
 				return *new(code__Call), err_7
 			}
 			out.Discharged = f_6
 			seen_6 = true
 		case "bound":
-			f_7, err_8 := ergo__ReadSlice_87(env, r)
+			f_7, err_8 := ergo__ReadSlice_89(env, r)
 			if err_8 != nil {
 				return *new(code__Call), err_8
 			}
 			out.Bound = f_7
 			seen_7 = true
 		case "raises":
-			f_8, err_9 := ergo__ReadSlice_120(env, r)
+			f_8, err_9 := ergo__ReadSlice_123(env, r)
 			if err_9 != nil {
 				return *new(code__Call), err_9
 			}
 			out.Raises = f_8
 			seen_8 = true
 		case "caught":
-			f_9, err_10 := ergo__ReadSlice_120(env, r)
+			f_9, err_10 := ergo__ReadSlice_123(env, r)
 			if err_10 != nil {
 				return *new(code__Call), err_10
 			}
@@ -9145,7 +9145,7 @@ func ergo__ReadCall_2(env *ergo__Env, r http__queryReader) (code__Call, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_88(env *ergo__Env, r http__queryReader) ([]code__Call, error) {
+func ergo__ReadSlice_90(env *ergo__Env, r http__queryReader) ([]code__Call, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Call), err
 	}
@@ -9199,7 +9199,7 @@ func ergo__ReadNeed_2(env *ergo__Env, r http__queryReader) (code__Need, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_103(env *ergo__Env, r http__queryReader) ([]code__Need, error) {
+func ergo__ReadSlice_105(env *ergo__Env, r http__queryReader) ([]code__Need, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Need), err
 	}
@@ -9253,7 +9253,7 @@ func ergo__ReadFailing_2(env *ergo__Env, r http__queryReader) (code__Failing, er
 	return out, nil
 }
 
-func ergo__ReadSlice_97(env *ergo__Env, r http__queryReader) ([]code__Failing, error) {
+func ergo__ReadSlice_99(env *ergo__Env, r http__queryReader) ([]code__Failing, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Failing), err
 	}
@@ -9366,7 +9366,7 @@ func ergo__ReadTransition_2(env *ergo__Env, r http__queryReader) (code__Transiti
 	return out, nil
 }
 
-func ergo__ReadSlice_111(env *ergo__Env, r http__queryReader) ([]code__Transition, error) {
+func ergo__ReadSlice_113(env *ergo__Env, r http__queryReader) ([]code__Transition, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Transition), err
 	}
@@ -9391,7 +9391,7 @@ func ergo__ReadAlt_2(env *ergo__Env, r http__queryReader) (code__Alt, error) {
 	for (r).More(env) {
 		switch (r).Key(env) {
 		case "states":
-			f, err_1 := ergo__ReadSlice_120(env, r)
+			f, err_1 := ergo__ReadSlice_123(env, r)
 			if err_1 != nil {
 				return *new(code__Alt), err_1
 			}
@@ -9406,7 +9406,7 @@ func ergo__ReadAlt_2(env *ergo__Env, r http__queryReader) (code__Alt, error) {
 			out.AnyState = f_1
 			seen_1 = true
 		case "signals":
-			f_2, err_3 := ergo__ReadSlice_120(env, r)
+			f_2, err_3 := ergo__ReadSlice_123(env, r)
 			if err_3 != nil {
 				return *new(code__Alt), err_3
 			}
@@ -9451,7 +9451,7 @@ func ergo__ReadAlt_2(env *ergo__Env, r http__queryReader) (code__Alt, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_83(env *ergo__Env, r http__queryReader) ([]code__Alt, error) {
+func ergo__ReadSlice_85(env *ergo__Env, r http__queryReader) ([]code__Alt, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Alt), err
 	}
@@ -9483,7 +9483,7 @@ func ergo__ReadArm_2(env *ergo__Env, r http__queryReader) (code__Arm, error) {
 			out.At = f
 			seen = true
 		case "states":
-			f_1, err_2 := ergo__ReadSlice_120(env, r)
+			f_1, err_2 := ergo__ReadSlice_123(env, r)
 			if err_2 != nil {
 				return *new(code__Arm), err_2
 			}
@@ -9498,7 +9498,7 @@ func ergo__ReadArm_2(env *ergo__Env, r http__queryReader) (code__Arm, error) {
 			out.AnyState = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergo__ReadSlice_120(env, r)
+			f_3, err_4 := ergo__ReadSlice_123(env, r)
 			if err_4 != nil {
 				return *new(code__Arm), err_4
 			}
@@ -9521,14 +9521,14 @@ func ergo__ReadArm_2(env *ergo__Env, r http__queryReader) (code__Arm, error) {
 			out.Partial = f_5
 			seen_5 = true
 		case "edges":
-			f_6, err_7 := ergo__ReadSlice_111(env, r)
+			f_6, err_7 := ergo__ReadSlice_113(env, r)
 			if err_7 != nil {
 				return *new(code__Arm), err_7
 			}
 			out.Edges = f_6
 			seen_6 = true
 		case "alts":
-			f_7, err_8 := ergo__ReadSlice_83(env, r)
+			f_7, err_8 := ergo__ReadSlice_85(env, r)
 			if err_8 != nil {
 				return *new(code__Arm), err_8
 			}
@@ -9566,7 +9566,7 @@ func ergo__ReadArm_2(env *ergo__Env, r http__queryReader) (code__Arm, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_85(env *ergo__Env, r http__queryReader) ([]code__Arm, error) {
+func ergo__ReadSlice_87(env *ergo__Env, r http__queryReader) ([]code__Arm, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Arm), err
 	}
@@ -9630,7 +9630,7 @@ func ergo__ReadTimer_2(env *ergo__Env, r http__queryReader) (code__Timer, error)
 	return out, nil
 }
 
-func ergo__ReadSlice_110(env *ergo__Env, r http__queryReader) ([]code__Timer, error) {
+func ergo__ReadSlice_112(env *ergo__Env, r http__queryReader) ([]code__Timer, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Timer), err
 	}
@@ -9646,7 +9646,7 @@ func ergo__ReadSlice_110(env *ergo__Env, r http__queryReader) ([]code__Timer, er
 	return out, nil
 }
 
-func ergo__ReadSlice_106(env *ergo__Env, r http__queryReader) ([]code__Place, error) {
+func ergo__ReadSlice_108(env *ergo__Env, r http__queryReader) ([]code__Place, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Place), err
 	}
@@ -9687,14 +9687,14 @@ func ergo__ReadMachineGraph_2(env *ergo__Env, r http__queryReader) (code__Machin
 			out.Name = f_1
 			seen_1 = true
 		case "states":
-			f_2, err_3 := ergo__ReadSlice_120(env, r)
+			f_2, err_3 := ergo__ReadSlice_123(env, r)
 			if err_3 != nil {
 				return *new(code__MachineGraph), err_3
 			}
 			out.States = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergo__ReadSlice_120(env, r)
+			f_3, err_4 := ergo__ReadSlice_123(env, r)
 			if err_4 != nil {
 				return *new(code__MachineGraph), err_4
 			}
@@ -9709,42 +9709,42 @@ func ergo__ReadMachineGraph_2(env *ergo__Env, r http__queryReader) (code__Machin
 			out.Initial = f_4
 			seen_4 = true
 		case "arms":
-			f_5, err_6 := ergo__ReadSlice_85(env, r)
+			f_5, err_6 := ergo__ReadSlice_87(env, r)
 			if err_6 != nil {
 				return *new(code__MachineGraph), err_6
 			}
 			out.Arms = f_5
 			seen_5 = true
 		case "timers":
-			f_6, err_7 := ergo__ReadSlice_110(env, r)
+			f_6, err_7 := ergo__ReadSlice_112(env, r)
 			if err_7 != nil {
 				return *new(code__MachineGraph), err_7
 			}
 			out.Timers = f_6
 			seen_6 = true
 		case "work":
-			f_7, err_8 := ergo__ReadSlice_106(env, r)
+			f_7, err_8 := ergo__ReadSlice_108(env, r)
 			if err_8 != nil {
 				return *new(code__MachineGraph), err_8
 			}
 			out.Work = f_7
 			seen_7 = true
 		case "exit":
-			f_8, err_9 := ergo__ReadSlice_106(env, r)
+			f_8, err_9 := ergo__ReadSlice_108(env, r)
 			if err_9 != nil {
 				return *new(code__MachineGraph), err_9
 			}
 			out.Exit = f_8
 			seen_8 = true
 		case "unsure":
-			f_9, err_10 := ergo__ReadSlice_120(env, r)
+			f_9, err_10 := ergo__ReadSlice_123(env, r)
 			if err_10 != nil {
 				return *new(code__MachineGraph), err_10
 			}
 			out.Unsure = f_9
 			seen_9 = true
 		case "computed":
-			f_10, err_11 := ergo__ReadSlice_120(env, r)
+			f_10, err_11 := ergo__ReadSlice_123(env, r)
 			if err_11 != nil {
 				return *new(code__MachineGraph), err_11
 			}
@@ -9791,7 +9791,7 @@ func ergo__ReadMachineGraph_2(env *ergo__Env, r http__queryReader) (code__Machin
 	return out, nil
 }
 
-func ergo__ReadSlice_101(env *ergo__Env, r http__queryReader) ([]code__MachineGraph, error) {
+func ergo__ReadSlice_103(env *ergo__Env, r http__queryReader) ([]code__MachineGraph, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__MachineGraph), err
 	}
@@ -9840,49 +9840,49 @@ func ergo__ReadPackage_2(env *ergo__Env, r http__queryReader) (code__Package, er
 			out.Diagnostics = f_2
 			seen_2 = true
 		case "decls":
-			f_3, err_4 := ergo__ReadSlice_92(env, r)
+			f_3, err_4 := ergo__ReadSlice_94(env, r)
 			if err_4 != nil {
 				return *new(code__Package), err_4
 			}
 			out.Decls = f_3
 			seen_3 = true
 		case "sites":
-			f_4, err_5 := ergo__ReadSlice_108(env, r)
+			f_4, err_5 := ergo__ReadSlice_110(env, r)
 			if err_5 != nil {
 				return *new(code__Package), err_5
 			}
 			out.Sites = f_4
 			seen_4 = true
 		case "contracts":
-			f_5, err_6 := ergo__ReadSlice_90(env, r)
+			f_5, err_6 := ergo__ReadSlice_92(env, r)
 			if err_6 != nil {
 				return *new(code__Package), err_6
 			}
 			out.Contracts = f_5
 			seen_5 = true
 		case "calls":
-			f_6, err_7 := ergo__ReadSlice_88(env, r)
+			f_6, err_7 := ergo__ReadSlice_90(env, r)
 			if err_7 != nil {
 				return *new(code__Package), err_7
 			}
 			out.Calls = f_6
 			seen_6 = true
 		case "needs":
-			f_7, err_8 := ergo__ReadSlice_103(env, r)
+			f_7, err_8 := ergo__ReadSlice_105(env, r)
 			if err_8 != nil {
 				return *new(code__Package), err_8
 			}
 			out.Needs = f_7
 			seen_7 = true
 		case "fails":
-			f_8, err_9 := ergo__ReadSlice_97(env, r)
+			f_8, err_9 := ergo__ReadSlice_99(env, r)
 			if err_9 != nil {
 				return *new(code__Package), err_9
 			}
 			out.Fails = f_8
 			seen_8 = true
 		case "machines":
-			f_9, err_10 := ergo__ReadSlice_101(env, r)
+			f_9, err_10 := ergo__ReadSlice_103(env, r)
 			if err_10 != nil {
 				return *new(code__Package), err_10
 			}
@@ -9926,7 +9926,7 @@ func ergo__ReadPackage_2(env *ergo__Env, r http__queryReader) (code__Package, er
 	return out, nil
 }
 
-func ergo__ReadSlice_104(env *ergo__Env, r http__queryReader) ([]code__Package, error) {
+func ergo__ReadSlice_106(env *ergo__Env, r http__queryReader) ([]code__Package, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Package), err
 	}
@@ -9967,7 +9967,7 @@ func ergo__ReadTables_2(env *ergo__Env, r http__queryReader) (code__Tables, erro
 			out.Root = f_1
 			seen_1 = true
 		case "packages":
-			f_2, err_3 := ergo__ReadSlice_104(env, r)
+			f_2, err_3 := ergo__ReadSlice_106(env, r)
 			if err_3 != nil {
 				return *new(code__Tables), err_3
 			}
@@ -10050,7 +10050,7 @@ func ergo__ReadExtent_2(env *ergo__Env, r http__queryReader) (code__Extent, erro
 	return out, nil
 }
 
-func ergo__ReadSlice_96(env *ergo__Env, r http__queryReader) ([]code__Extent, error) {
+func ergo__ReadSlice_98(env *ergo__Env, r http__queryReader) ([]code__Extent, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Extent), err
 	}
@@ -10126,7 +10126,7 @@ func ergo__ReadEdit_2(env *ergo__Env, r http__queryReader) (code__Edit, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_95(env *ergo__Env, r http__queryReader) ([]code__Edit, error) {
+func ergo__ReadSlice_97(env *ergo__Env, r http__queryReader) ([]code__Edit, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Edit), err
 	}
@@ -10191,7 +10191,7 @@ func ergo__ReadDiagnostic_2(env *ergo__Env, r http__queryReader) (code__Diagnost
 			out.Column = f_4
 			seen_4 = true
 		case "fix":
-			f_5, err_6 := ergo__ReadSlice_95(env, r)
+			f_5, err_6 := ergo__ReadSlice_97(env, r)
 			if err_6 != nil {
 				return *new(code__Diagnostic), err_6
 			}
@@ -10223,7 +10223,7 @@ func ergo__ReadDiagnostic_2(env *ergo__Env, r http__queryReader) (code__Diagnost
 	return out, nil
 }
 
-func ergo__ReadSlice_94(env *ergo__Env, r http__queryReader) ([]code__Diagnostic, error) {
+func ergo__ReadSlice_96(env *ergo__Env, r http__queryReader) ([]code__Diagnostic, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Diagnostic), err
 	}
@@ -10277,7 +10277,7 @@ func ergo__ReadBind_2(env *ergo__Env, r http__queryReader) (code__Bind, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_86(env *ergo__Env, r http__queryReader) ([]code__Bind, error) {
+func ergo__ReadSlice_88(env *ergo__Env, r http__queryReader) ([]code__Bind, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Bind), err
 	}
@@ -10309,14 +10309,14 @@ func ergo__ReadReport_2(env *ergo__Env, r http__queryReader) (code__Report, erro
 			out.Tables = f
 			seen = true
 		case "extents":
-			f_1, err_2 := ergo__ReadSlice_96(env, r)
+			f_1, err_2 := ergo__ReadSlice_98(env, r)
 			if err_2 != nil {
 				return *new(code__Report), err_2
 			}
 			out.Extents = f_1
 			seen_1 = true
 		case "diagnostics":
-			f_2, err_3 := ergo__ReadSlice_94(env, r)
+			f_2, err_3 := ergo__ReadSlice_96(env, r)
 			if err_3 != nil {
 				return *new(code__Report), err_3
 			}
@@ -10331,14 +10331,14 @@ func ergo__ReadReport_2(env *ergo__Env, r http__queryReader) (code__Report, erro
 			out.Code = f_3
 			seen_3 = true
 		case "binds":
-			f_4, err_5 := ergo__ReadSlice_86(env, r)
+			f_4, err_5 := ergo__ReadSlice_88(env, r)
 			if err_5 != nil {
 				return *new(code__Report), err_5
 			}
 			out.Binds = f_4
 			seen_4 = true
 		case "workspace":
-			f_5, err_6 := ergo__ReadSlice_120(env, r)
+			f_5, err_6 := ergo__ReadSlice_123(env, r)
 			if err_6 != nil {
 				return *new(code__Report), err_6
 			}
@@ -10574,7 +10574,7 @@ func ergo__ReadDecl_3(env *ergo__Env, r json__Reader_1) (code__Decl, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_132(env *ergo__Env, r json__Reader_1) ([]code__Decl, error) {
+func ergo__ReadSlice_135(env *ergo__Env, r json__Reader_1) ([]code__Decl, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Decl), err
 	}
@@ -10683,7 +10683,7 @@ func ergo__ReadSite_3(env *ergo__Env, r json__Reader_1) (code__Site, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_148(env *ergo__Env, r json__Reader_1) ([]code__Site, error) {
+func ergo__ReadSlice_151(env *ergo__Env, r json__Reader_1) ([]code__Site, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Site), err
 	}
@@ -10699,7 +10699,7 @@ func ergo__ReadSlice_148(env *ergo__Env, r json__Reader_1) ([]code__Site, error)
 	return out, nil
 }
 
-func ergo__ReadSlice_160(env *ergo__Env, r json__Reader_1) ([]string, error) {
+func ergo__ReadSlice_164(env *ergo__Env, r json__Reader_1) ([]string, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]string), err
 	}
@@ -10716,7 +10716,7 @@ func ergo__ReadSlice_160(env *ergo__Env, r json__Reader_1) ([]string, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_154(env *ergo__Env, r json__Reader_1) ([]int, error) {
+func ergo__ReadSlice_157(env *ergo__Env, r json__Reader_1) ([]int, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]int), err
 	}
@@ -10758,7 +10758,7 @@ func ergo__ReadContract_3(env *ergo__Env, r json__Reader_1) (code__Contract, err
 			out.Signature = f_1
 			seen_1 = true
 		case "typeParameters":
-			f_2, err_3 := ergo__ReadSlice_160(env, r)
+			f_2, err_3 := ergo__ReadSlice_164(env, r)
 			if err_3 != nil {
 				return *new(code__Contract), err_3
 			}
@@ -10781,14 +10781,14 @@ func ergo__ReadContract_3(env *ergo__Env, r json__Reader_1) (code__Contract, err
 			out.Needs = f_4
 			seen_4 = true
 		case "takes":
-			f_5, err_6 := ergo__ReadSlice_160(env, r)
+			f_5, err_6 := ergo__ReadSlice_164(env, r)
 			if err_6 != nil {
 				return *new(code__Contract), err_6
 			}
 			out.Takes = f_5
 			seen_5 = true
 		case "takesParameters":
-			f_6, err_7 := ergo__ReadSlice_154(env, r)
+			f_6, err_7 := ergo__ReadSlice_157(env, r)
 			if err_7 != nil {
 				return *new(code__Contract), err_7
 			}
@@ -10811,7 +10811,7 @@ func ergo__ReadContract_3(env *ergo__Env, r json__Reader_1) (code__Contract, err
 			out.TakesInferred = f_8
 			seen_8 = true
 		case "own":
-			f_9, err_10 := ergo__ReadSlice_160(env, r)
+			f_9, err_10 := ergo__ReadSlice_164(env, r)
 			if err_10 != nil {
 				return *new(code__Contract), err_10
 			}
@@ -10855,7 +10855,7 @@ func ergo__ReadContract_3(env *ergo__Env, r json__Reader_1) (code__Contract, err
 	return out, nil
 }
 
-func ergo__ReadSlice_130(env *ergo__Env, r json__Reader_1) ([]code__Contract, error) {
+func ergo__ReadSlice_133(env *ergo__Env, r json__Reader_1) ([]code__Contract, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Contract), err
 	}
@@ -10909,7 +10909,7 @@ func ergo__ReadBinding_3(env *ergo__Env, r json__Reader_1) (code__Binding, error
 	return out, nil
 }
 
-func ergo__ReadSlice_127(env *ergo__Env, r json__Reader_1) ([]code__Binding, error) {
+func ergo__ReadSlice_130(env *ergo__Env, r json__Reader_1) ([]code__Binding, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Binding), err
 	}
@@ -10974,35 +10974,35 @@ func ergo__ReadCall_3(env *ergo__Env, r json__Reader_1) (code__Call, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "brings":
-			f_5, err_6 := ergo__ReadSlice_160(env, r)
+			f_5, err_6 := ergo__ReadSlice_164(env, r)
 			if err_6 != nil {
 				return *new(code__Call), err_6
 			}
 			out.Brings = f_5
 			seen_5 = true
 		case "discharged":
-			f_6, err_7 := ergo__ReadSlice_160(env, r)
+			f_6, err_7 := ergo__ReadSlice_164(env, r)
 			if err_7 != nil {
 				return *new(code__Call), err_7
 			}
 			out.Discharged = f_6
 			seen_6 = true
 		case "bound":
-			f_7, err_8 := ergo__ReadSlice_127(env, r)
+			f_7, err_8 := ergo__ReadSlice_130(env, r)
 			if err_8 != nil {
 				return *new(code__Call), err_8
 			}
 			out.Bound = f_7
 			seen_7 = true
 		case "raises":
-			f_8, err_9 := ergo__ReadSlice_160(env, r)
+			f_8, err_9 := ergo__ReadSlice_164(env, r)
 			if err_9 != nil {
 				return *new(code__Call), err_9
 			}
 			out.Raises = f_8
 			seen_8 = true
 		case "caught":
-			f_9, err_10 := ergo__ReadSlice_160(env, r)
+			f_9, err_10 := ergo__ReadSlice_164(env, r)
 			if err_10 != nil {
 				return *new(code__Call), err_10
 			}
@@ -11046,7 +11046,7 @@ func ergo__ReadCall_3(env *ergo__Env, r json__Reader_1) (code__Call, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_128(env *ergo__Env, r json__Reader_1) ([]code__Call, error) {
+func ergo__ReadSlice_131(env *ergo__Env, r json__Reader_1) ([]code__Call, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Call), err
 	}
@@ -11100,7 +11100,7 @@ func ergo__ReadNeed_3(env *ergo__Env, r json__Reader_1) (code__Need, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_143(env *ergo__Env, r json__Reader_1) ([]code__Need, error) {
+func ergo__ReadSlice_146(env *ergo__Env, r json__Reader_1) ([]code__Need, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Need), err
 	}
@@ -11154,7 +11154,7 @@ func ergo__ReadFailing_3(env *ergo__Env, r json__Reader_1) (code__Failing, error
 	return out, nil
 }
 
-func ergo__ReadSlice_137(env *ergo__Env, r json__Reader_1) ([]code__Failing, error) {
+func ergo__ReadSlice_140(env *ergo__Env, r json__Reader_1) ([]code__Failing, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Failing), err
 	}
@@ -11267,7 +11267,7 @@ func ergo__ReadTransition_3(env *ergo__Env, r json__Reader_1) (code__Transition,
 	return out, nil
 }
 
-func ergo__ReadSlice_151(env *ergo__Env, r json__Reader_1) ([]code__Transition, error) {
+func ergo__ReadSlice_154(env *ergo__Env, r json__Reader_1) ([]code__Transition, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Transition), err
 	}
@@ -11292,7 +11292,7 @@ func ergo__ReadAlt_3(env *ergo__Env, r json__Reader_1) (code__Alt, error) {
 	for (r).More(env) {
 		switch (r).Key(env) {
 		case "states":
-			f, err_1 := ergo__ReadSlice_160(env, r)
+			f, err_1 := ergo__ReadSlice_164(env, r)
 			if err_1 != nil {
 				return *new(code__Alt), err_1
 			}
@@ -11307,7 +11307,7 @@ func ergo__ReadAlt_3(env *ergo__Env, r json__Reader_1) (code__Alt, error) {
 			out.AnyState = f_1
 			seen_1 = true
 		case "signals":
-			f_2, err_3 := ergo__ReadSlice_160(env, r)
+			f_2, err_3 := ergo__ReadSlice_164(env, r)
 			if err_3 != nil {
 				return *new(code__Alt), err_3
 			}
@@ -11352,7 +11352,7 @@ func ergo__ReadAlt_3(env *ergo__Env, r json__Reader_1) (code__Alt, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_123(env *ergo__Env, r json__Reader_1) ([]code__Alt, error) {
+func ergo__ReadSlice_126(env *ergo__Env, r json__Reader_1) ([]code__Alt, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Alt), err
 	}
@@ -11384,7 +11384,7 @@ func ergo__ReadArm_3(env *ergo__Env, r json__Reader_1) (code__Arm, error) {
 			out.At = f
 			seen = true
 		case "states":
-			f_1, err_2 := ergo__ReadSlice_160(env, r)
+			f_1, err_2 := ergo__ReadSlice_164(env, r)
 			if err_2 != nil {
 				return *new(code__Arm), err_2
 			}
@@ -11399,7 +11399,7 @@ func ergo__ReadArm_3(env *ergo__Env, r json__Reader_1) (code__Arm, error) {
 			out.AnyState = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergo__ReadSlice_160(env, r)
+			f_3, err_4 := ergo__ReadSlice_164(env, r)
 			if err_4 != nil {
 				return *new(code__Arm), err_4
 			}
@@ -11422,14 +11422,14 @@ func ergo__ReadArm_3(env *ergo__Env, r json__Reader_1) (code__Arm, error) {
 			out.Partial = f_5
 			seen_5 = true
 		case "edges":
-			f_6, err_7 := ergo__ReadSlice_151(env, r)
+			f_6, err_7 := ergo__ReadSlice_154(env, r)
 			if err_7 != nil {
 				return *new(code__Arm), err_7
 			}
 			out.Edges = f_6
 			seen_6 = true
 		case "alts":
-			f_7, err_8 := ergo__ReadSlice_123(env, r)
+			f_7, err_8 := ergo__ReadSlice_126(env, r)
 			if err_8 != nil {
 				return *new(code__Arm), err_8
 			}
@@ -11467,7 +11467,7 @@ func ergo__ReadArm_3(env *ergo__Env, r json__Reader_1) (code__Arm, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_125(env *ergo__Env, r json__Reader_1) ([]code__Arm, error) {
+func ergo__ReadSlice_128(env *ergo__Env, r json__Reader_1) ([]code__Arm, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Arm), err
 	}
@@ -11531,7 +11531,7 @@ func ergo__ReadTimer_3(env *ergo__Env, r json__Reader_1) (code__Timer, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_150(env *ergo__Env, r json__Reader_1) ([]code__Timer, error) {
+func ergo__ReadSlice_153(env *ergo__Env, r json__Reader_1) ([]code__Timer, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Timer), err
 	}
@@ -11547,7 +11547,7 @@ func ergo__ReadSlice_150(env *ergo__Env, r json__Reader_1) ([]code__Timer, error
 	return out, nil
 }
 
-func ergo__ReadSlice_146(env *ergo__Env, r json__Reader_1) ([]code__Place, error) {
+func ergo__ReadSlice_149(env *ergo__Env, r json__Reader_1) ([]code__Place, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Place), err
 	}
@@ -11588,14 +11588,14 @@ func ergo__ReadMachineGraph_3(env *ergo__Env, r json__Reader_1) (code__MachineGr
 			out.Name = f_1
 			seen_1 = true
 		case "states":
-			f_2, err_3 := ergo__ReadSlice_160(env, r)
+			f_2, err_3 := ergo__ReadSlice_164(env, r)
 			if err_3 != nil {
 				return *new(code__MachineGraph), err_3
 			}
 			out.States = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergo__ReadSlice_160(env, r)
+			f_3, err_4 := ergo__ReadSlice_164(env, r)
 			if err_4 != nil {
 				return *new(code__MachineGraph), err_4
 			}
@@ -11610,42 +11610,42 @@ func ergo__ReadMachineGraph_3(env *ergo__Env, r json__Reader_1) (code__MachineGr
 			out.Initial = f_4
 			seen_4 = true
 		case "arms":
-			f_5, err_6 := ergo__ReadSlice_125(env, r)
+			f_5, err_6 := ergo__ReadSlice_128(env, r)
 			if err_6 != nil {
 				return *new(code__MachineGraph), err_6
 			}
 			out.Arms = f_5
 			seen_5 = true
 		case "timers":
-			f_6, err_7 := ergo__ReadSlice_150(env, r)
+			f_6, err_7 := ergo__ReadSlice_153(env, r)
 			if err_7 != nil {
 				return *new(code__MachineGraph), err_7
 			}
 			out.Timers = f_6
 			seen_6 = true
 		case "work":
-			f_7, err_8 := ergo__ReadSlice_146(env, r)
+			f_7, err_8 := ergo__ReadSlice_149(env, r)
 			if err_8 != nil {
 				return *new(code__MachineGraph), err_8
 			}
 			out.Work = f_7
 			seen_7 = true
 		case "exit":
-			f_8, err_9 := ergo__ReadSlice_146(env, r)
+			f_8, err_9 := ergo__ReadSlice_149(env, r)
 			if err_9 != nil {
 				return *new(code__MachineGraph), err_9
 			}
 			out.Exit = f_8
 			seen_8 = true
 		case "unsure":
-			f_9, err_10 := ergo__ReadSlice_160(env, r)
+			f_9, err_10 := ergo__ReadSlice_164(env, r)
 			if err_10 != nil {
 				return *new(code__MachineGraph), err_10
 			}
 			out.Unsure = f_9
 			seen_9 = true
 		case "computed":
-			f_10, err_11 := ergo__ReadSlice_160(env, r)
+			f_10, err_11 := ergo__ReadSlice_164(env, r)
 			if err_11 != nil {
 				return *new(code__MachineGraph), err_11
 			}
@@ -11692,7 +11692,7 @@ func ergo__ReadMachineGraph_3(env *ergo__Env, r json__Reader_1) (code__MachineGr
 	return out, nil
 }
 
-func ergo__ReadSlice_141(env *ergo__Env, r json__Reader_1) ([]code__MachineGraph, error) {
+func ergo__ReadSlice_144(env *ergo__Env, r json__Reader_1) ([]code__MachineGraph, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__MachineGraph), err
 	}
@@ -11741,49 +11741,49 @@ func ergo__ReadPackage_3(env *ergo__Env, r json__Reader_1) (code__Package, error
 			out.Diagnostics = f_2
 			seen_2 = true
 		case "decls":
-			f_3, err_4 := ergo__ReadSlice_132(env, r)
+			f_3, err_4 := ergo__ReadSlice_135(env, r)
 			if err_4 != nil {
 				return *new(code__Package), err_4
 			}
 			out.Decls = f_3
 			seen_3 = true
 		case "sites":
-			f_4, err_5 := ergo__ReadSlice_148(env, r)
+			f_4, err_5 := ergo__ReadSlice_151(env, r)
 			if err_5 != nil {
 				return *new(code__Package), err_5
 			}
 			out.Sites = f_4
 			seen_4 = true
 		case "contracts":
-			f_5, err_6 := ergo__ReadSlice_130(env, r)
+			f_5, err_6 := ergo__ReadSlice_133(env, r)
 			if err_6 != nil {
 				return *new(code__Package), err_6
 			}
 			out.Contracts = f_5
 			seen_5 = true
 		case "calls":
-			f_6, err_7 := ergo__ReadSlice_128(env, r)
+			f_6, err_7 := ergo__ReadSlice_131(env, r)
 			if err_7 != nil {
 				return *new(code__Package), err_7
 			}
 			out.Calls = f_6
 			seen_6 = true
 		case "needs":
-			f_7, err_8 := ergo__ReadSlice_143(env, r)
+			f_7, err_8 := ergo__ReadSlice_146(env, r)
 			if err_8 != nil {
 				return *new(code__Package), err_8
 			}
 			out.Needs = f_7
 			seen_7 = true
 		case "fails":
-			f_8, err_9 := ergo__ReadSlice_137(env, r)
+			f_8, err_9 := ergo__ReadSlice_140(env, r)
 			if err_9 != nil {
 				return *new(code__Package), err_9
 			}
 			out.Fails = f_8
 			seen_8 = true
 		case "machines":
-			f_9, err_10 := ergo__ReadSlice_141(env, r)
+			f_9, err_10 := ergo__ReadSlice_144(env, r)
 			if err_10 != nil {
 				return *new(code__Package), err_10
 			}
@@ -11827,7 +11827,7 @@ func ergo__ReadPackage_3(env *ergo__Env, r json__Reader_1) (code__Package, error
 	return out, nil
 }
 
-func ergo__ReadSlice_144(env *ergo__Env, r json__Reader_1) ([]code__Package, error) {
+func ergo__ReadSlice_147(env *ergo__Env, r json__Reader_1) ([]code__Package, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Package), err
 	}
@@ -11868,7 +11868,7 @@ func ergo__ReadTables_3(env *ergo__Env, r json__Reader_1) (code__Tables, error) 
 			out.Root = f_1
 			seen_1 = true
 		case "packages":
-			f_2, err_3 := ergo__ReadSlice_144(env, r)
+			f_2, err_3 := ergo__ReadSlice_147(env, r)
 			if err_3 != nil {
 				return *new(code__Tables), err_3
 			}
@@ -11951,7 +11951,7 @@ func ergo__ReadExtent_3(env *ergo__Env, r json__Reader_1) (code__Extent, error) 
 	return out, nil
 }
 
-func ergo__ReadSlice_136(env *ergo__Env, r json__Reader_1) ([]code__Extent, error) {
+func ergo__ReadSlice_139(env *ergo__Env, r json__Reader_1) ([]code__Extent, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Extent), err
 	}
@@ -12027,7 +12027,7 @@ func ergo__ReadEdit_3(env *ergo__Env, r json__Reader_1) (code__Edit, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_135(env *ergo__Env, r json__Reader_1) ([]code__Edit, error) {
+func ergo__ReadSlice_138(env *ergo__Env, r json__Reader_1) ([]code__Edit, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Edit), err
 	}
@@ -12092,7 +12092,7 @@ func ergo__ReadDiagnostic_3(env *ergo__Env, r json__Reader_1) (code__Diagnostic,
 			out.Column = f_4
 			seen_4 = true
 		case "fix":
-			f_5, err_6 := ergo__ReadSlice_135(env, r)
+			f_5, err_6 := ergo__ReadSlice_138(env, r)
 			if err_6 != nil {
 				return *new(code__Diagnostic), err_6
 			}
@@ -12124,7 +12124,7 @@ func ergo__ReadDiagnostic_3(env *ergo__Env, r json__Reader_1) (code__Diagnostic,
 	return out, nil
 }
 
-func ergo__ReadSlice_134(env *ergo__Env, r json__Reader_1) ([]code__Diagnostic, error) {
+func ergo__ReadSlice_137(env *ergo__Env, r json__Reader_1) ([]code__Diagnostic, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Diagnostic), err
 	}
@@ -12178,7 +12178,7 @@ func ergo__ReadBind_3(env *ergo__Env, r json__Reader_1) (code__Bind, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_126(env *ergo__Env, r json__Reader_1) ([]code__Bind, error) {
+func ergo__ReadSlice_129(env *ergo__Env, r json__Reader_1) ([]code__Bind, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Bind), err
 	}
@@ -12210,14 +12210,14 @@ func ergo__ReadReport_3(env *ergo__Env, r json__Reader_1) (code__Report, error) 
 			out.Tables = f
 			seen = true
 		case "extents":
-			f_1, err_2 := ergo__ReadSlice_136(env, r)
+			f_1, err_2 := ergo__ReadSlice_139(env, r)
 			if err_2 != nil {
 				return *new(code__Report), err_2
 			}
 			out.Extents = f_1
 			seen_1 = true
 		case "diagnostics":
-			f_2, err_3 := ergo__ReadSlice_134(env, r)
+			f_2, err_3 := ergo__ReadSlice_137(env, r)
 			if err_3 != nil {
 				return *new(code__Report), err_3
 			}
@@ -12232,14 +12232,14 @@ func ergo__ReadReport_3(env *ergo__Env, r json__Reader_1) (code__Report, error) 
 			out.Code = f_3
 			seen_3 = true
 		case "binds":
-			f_4, err_5 := ergo__ReadSlice_126(env, r)
+			f_4, err_5 := ergo__ReadSlice_129(env, r)
 			if err_5 != nil {
 				return *new(code__Report), err_5
 			}
 			out.Binds = f_4
 			seen_4 = true
 		case "workspace":
-			f_5, err_6 := ergo__ReadSlice_160(env, r)
+			f_5, err_6 := ergo__ReadSlice_164(env, r)
 			if err_6 != nil {
 				return *new(code__Report), err_6
 			}
@@ -12475,7 +12475,7 @@ func ergo__ReadDecl_4(env *ergo__Env, r json__Stream) (code__Decl, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_172(env *ergo__Env, r json__Stream) ([]code__Decl, error) {
+func ergo__ReadSlice_176(env *ergo__Env, r json__Stream) ([]code__Decl, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Decl), err
 	}
@@ -12584,7 +12584,7 @@ func ergo__ReadSite_4(env *ergo__Env, r json__Stream) (code__Site, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_188(env *ergo__Env, r json__Stream) ([]code__Site, error) {
+func ergo__ReadSlice_192(env *ergo__Env, r json__Stream) ([]code__Site, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Site), err
 	}
@@ -12600,7 +12600,7 @@ func ergo__ReadSlice_188(env *ergo__Env, r json__Stream) ([]code__Site, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_200(env *ergo__Env, r json__Stream) ([]string, error) {
+func ergo__ReadSlice_205(env *ergo__Env, r json__Stream) ([]string, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]string), err
 	}
@@ -12617,7 +12617,7 @@ func ergo__ReadSlice_200(env *ergo__Env, r json__Stream) ([]string, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_194(env *ergo__Env, r json__Stream) ([]int, error) {
+func ergo__ReadSlice_198(env *ergo__Env, r json__Stream) ([]int, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]int), err
 	}
@@ -12659,7 +12659,7 @@ func ergo__ReadContract_4(env *ergo__Env, r json__Stream) (code__Contract, error
 			out.Signature = f_1
 			seen_1 = true
 		case "typeParameters":
-			f_2, err_3 := ergo__ReadSlice_200(env, r)
+			f_2, err_3 := ergo__ReadSlice_205(env, r)
 			if err_3 != nil {
 				return *new(code__Contract), err_3
 			}
@@ -12682,14 +12682,14 @@ func ergo__ReadContract_4(env *ergo__Env, r json__Stream) (code__Contract, error
 			out.Needs = f_4
 			seen_4 = true
 		case "takes":
-			f_5, err_6 := ergo__ReadSlice_200(env, r)
+			f_5, err_6 := ergo__ReadSlice_205(env, r)
 			if err_6 != nil {
 				return *new(code__Contract), err_6
 			}
 			out.Takes = f_5
 			seen_5 = true
 		case "takesParameters":
-			f_6, err_7 := ergo__ReadSlice_194(env, r)
+			f_6, err_7 := ergo__ReadSlice_198(env, r)
 			if err_7 != nil {
 				return *new(code__Contract), err_7
 			}
@@ -12712,7 +12712,7 @@ func ergo__ReadContract_4(env *ergo__Env, r json__Stream) (code__Contract, error
 			out.TakesInferred = f_8
 			seen_8 = true
 		case "own":
-			f_9, err_10 := ergo__ReadSlice_200(env, r)
+			f_9, err_10 := ergo__ReadSlice_205(env, r)
 			if err_10 != nil {
 				return *new(code__Contract), err_10
 			}
@@ -12756,7 +12756,7 @@ func ergo__ReadContract_4(env *ergo__Env, r json__Stream) (code__Contract, error
 	return out, nil
 }
 
-func ergo__ReadSlice_170(env *ergo__Env, r json__Stream) ([]code__Contract, error) {
+func ergo__ReadSlice_174(env *ergo__Env, r json__Stream) ([]code__Contract, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Contract), err
 	}
@@ -12810,7 +12810,7 @@ func ergo__ReadBinding_4(env *ergo__Env, r json__Stream) (code__Binding, error) 
 	return out, nil
 }
 
-func ergo__ReadSlice_167(env *ergo__Env, r json__Stream) ([]code__Binding, error) {
+func ergo__ReadSlice_171(env *ergo__Env, r json__Stream) ([]code__Binding, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Binding), err
 	}
@@ -12875,35 +12875,35 @@ func ergo__ReadCall_4(env *ergo__Env, r json__Stream) (code__Call, error) {
 			out.Column = f_4
 			seen_4 = true
 		case "brings":
-			f_5, err_6 := ergo__ReadSlice_200(env, r)
+			f_5, err_6 := ergo__ReadSlice_205(env, r)
 			if err_6 != nil {
 				return *new(code__Call), err_6
 			}
 			out.Brings = f_5
 			seen_5 = true
 		case "discharged":
-			f_6, err_7 := ergo__ReadSlice_200(env, r)
+			f_6, err_7 := ergo__ReadSlice_205(env, r)
 			if err_7 != nil {
 				return *new(code__Call), err_7
 			}
 			out.Discharged = f_6
 			seen_6 = true
 		case "bound":
-			f_7, err_8 := ergo__ReadSlice_167(env, r)
+			f_7, err_8 := ergo__ReadSlice_171(env, r)
 			if err_8 != nil {
 				return *new(code__Call), err_8
 			}
 			out.Bound = f_7
 			seen_7 = true
 		case "raises":
-			f_8, err_9 := ergo__ReadSlice_200(env, r)
+			f_8, err_9 := ergo__ReadSlice_205(env, r)
 			if err_9 != nil {
 				return *new(code__Call), err_9
 			}
 			out.Raises = f_8
 			seen_8 = true
 		case "caught":
-			f_9, err_10 := ergo__ReadSlice_200(env, r)
+			f_9, err_10 := ergo__ReadSlice_205(env, r)
 			if err_10 != nil {
 				return *new(code__Call), err_10
 			}
@@ -12947,7 +12947,7 @@ func ergo__ReadCall_4(env *ergo__Env, r json__Stream) (code__Call, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_168(env *ergo__Env, r json__Stream) ([]code__Call, error) {
+func ergo__ReadSlice_172(env *ergo__Env, r json__Stream) ([]code__Call, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Call), err
 	}
@@ -13001,7 +13001,7 @@ func ergo__ReadNeed_4(env *ergo__Env, r json__Stream) (code__Need, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_183(env *ergo__Env, r json__Stream) ([]code__Need, error) {
+func ergo__ReadSlice_187(env *ergo__Env, r json__Stream) ([]code__Need, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Need), err
 	}
@@ -13055,7 +13055,7 @@ func ergo__ReadFailing_4(env *ergo__Env, r json__Stream) (code__Failing, error) 
 	return out, nil
 }
 
-func ergo__ReadSlice_177(env *ergo__Env, r json__Stream) ([]code__Failing, error) {
+func ergo__ReadSlice_181(env *ergo__Env, r json__Stream) ([]code__Failing, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Failing), err
 	}
@@ -13168,7 +13168,7 @@ func ergo__ReadTransition_4(env *ergo__Env, r json__Stream) (code__Transition, e
 	return out, nil
 }
 
-func ergo__ReadSlice_191(env *ergo__Env, r json__Stream) ([]code__Transition, error) {
+func ergo__ReadSlice_195(env *ergo__Env, r json__Stream) ([]code__Transition, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Transition), err
 	}
@@ -13193,7 +13193,7 @@ func ergo__ReadAlt_4(env *ergo__Env, r json__Stream) (code__Alt, error) {
 	for (r).More(env) {
 		switch (r).Key(env) {
 		case "states":
-			f, err_1 := ergo__ReadSlice_200(env, r)
+			f, err_1 := ergo__ReadSlice_205(env, r)
 			if err_1 != nil {
 				return *new(code__Alt), err_1
 			}
@@ -13208,7 +13208,7 @@ func ergo__ReadAlt_4(env *ergo__Env, r json__Stream) (code__Alt, error) {
 			out.AnyState = f_1
 			seen_1 = true
 		case "signals":
-			f_2, err_3 := ergo__ReadSlice_200(env, r)
+			f_2, err_3 := ergo__ReadSlice_205(env, r)
 			if err_3 != nil {
 				return *new(code__Alt), err_3
 			}
@@ -13253,7 +13253,7 @@ func ergo__ReadAlt_4(env *ergo__Env, r json__Stream) (code__Alt, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_163(env *ergo__Env, r json__Stream) ([]code__Alt, error) {
+func ergo__ReadSlice_167(env *ergo__Env, r json__Stream) ([]code__Alt, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Alt), err
 	}
@@ -13285,7 +13285,7 @@ func ergo__ReadArm_4(env *ergo__Env, r json__Stream) (code__Arm, error) {
 			out.At = f
 			seen = true
 		case "states":
-			f_1, err_2 := ergo__ReadSlice_200(env, r)
+			f_1, err_2 := ergo__ReadSlice_205(env, r)
 			if err_2 != nil {
 				return *new(code__Arm), err_2
 			}
@@ -13300,7 +13300,7 @@ func ergo__ReadArm_4(env *ergo__Env, r json__Stream) (code__Arm, error) {
 			out.AnyState = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergo__ReadSlice_200(env, r)
+			f_3, err_4 := ergo__ReadSlice_205(env, r)
 			if err_4 != nil {
 				return *new(code__Arm), err_4
 			}
@@ -13323,14 +13323,14 @@ func ergo__ReadArm_4(env *ergo__Env, r json__Stream) (code__Arm, error) {
 			out.Partial = f_5
 			seen_5 = true
 		case "edges":
-			f_6, err_7 := ergo__ReadSlice_191(env, r)
+			f_6, err_7 := ergo__ReadSlice_195(env, r)
 			if err_7 != nil {
 				return *new(code__Arm), err_7
 			}
 			out.Edges = f_6
 			seen_6 = true
 		case "alts":
-			f_7, err_8 := ergo__ReadSlice_163(env, r)
+			f_7, err_8 := ergo__ReadSlice_167(env, r)
 			if err_8 != nil {
 				return *new(code__Arm), err_8
 			}
@@ -13368,7 +13368,7 @@ func ergo__ReadArm_4(env *ergo__Env, r json__Stream) (code__Arm, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_165(env *ergo__Env, r json__Stream) ([]code__Arm, error) {
+func ergo__ReadSlice_169(env *ergo__Env, r json__Stream) ([]code__Arm, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Arm), err
 	}
@@ -13432,7 +13432,7 @@ func ergo__ReadTimer_4(env *ergo__Env, r json__Stream) (code__Timer, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_190(env *ergo__Env, r json__Stream) ([]code__Timer, error) {
+func ergo__ReadSlice_194(env *ergo__Env, r json__Stream) ([]code__Timer, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Timer), err
 	}
@@ -13448,7 +13448,7 @@ func ergo__ReadSlice_190(env *ergo__Env, r json__Stream) ([]code__Timer, error) 
 	return out, nil
 }
 
-func ergo__ReadSlice_186(env *ergo__Env, r json__Stream) ([]code__Place, error) {
+func ergo__ReadSlice_190(env *ergo__Env, r json__Stream) ([]code__Place, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Place), err
 	}
@@ -13489,14 +13489,14 @@ func ergo__ReadMachineGraph_4(env *ergo__Env, r json__Stream) (code__MachineGrap
 			out.Name = f_1
 			seen_1 = true
 		case "states":
-			f_2, err_3 := ergo__ReadSlice_200(env, r)
+			f_2, err_3 := ergo__ReadSlice_205(env, r)
 			if err_3 != nil {
 				return *new(code__MachineGraph), err_3
 			}
 			out.States = f_2
 			seen_2 = true
 		case "signals":
-			f_3, err_4 := ergo__ReadSlice_200(env, r)
+			f_3, err_4 := ergo__ReadSlice_205(env, r)
 			if err_4 != nil {
 				return *new(code__MachineGraph), err_4
 			}
@@ -13511,42 +13511,42 @@ func ergo__ReadMachineGraph_4(env *ergo__Env, r json__Stream) (code__MachineGrap
 			out.Initial = f_4
 			seen_4 = true
 		case "arms":
-			f_5, err_6 := ergo__ReadSlice_165(env, r)
+			f_5, err_6 := ergo__ReadSlice_169(env, r)
 			if err_6 != nil {
 				return *new(code__MachineGraph), err_6
 			}
 			out.Arms = f_5
 			seen_5 = true
 		case "timers":
-			f_6, err_7 := ergo__ReadSlice_190(env, r)
+			f_6, err_7 := ergo__ReadSlice_194(env, r)
 			if err_7 != nil {
 				return *new(code__MachineGraph), err_7
 			}
 			out.Timers = f_6
 			seen_6 = true
 		case "work":
-			f_7, err_8 := ergo__ReadSlice_186(env, r)
+			f_7, err_8 := ergo__ReadSlice_190(env, r)
 			if err_8 != nil {
 				return *new(code__MachineGraph), err_8
 			}
 			out.Work = f_7
 			seen_7 = true
 		case "exit":
-			f_8, err_9 := ergo__ReadSlice_186(env, r)
+			f_8, err_9 := ergo__ReadSlice_190(env, r)
 			if err_9 != nil {
 				return *new(code__MachineGraph), err_9
 			}
 			out.Exit = f_8
 			seen_8 = true
 		case "unsure":
-			f_9, err_10 := ergo__ReadSlice_200(env, r)
+			f_9, err_10 := ergo__ReadSlice_205(env, r)
 			if err_10 != nil {
 				return *new(code__MachineGraph), err_10
 			}
 			out.Unsure = f_9
 			seen_9 = true
 		case "computed":
-			f_10, err_11 := ergo__ReadSlice_200(env, r)
+			f_10, err_11 := ergo__ReadSlice_205(env, r)
 			if err_11 != nil {
 				return *new(code__MachineGraph), err_11
 			}
@@ -13593,7 +13593,7 @@ func ergo__ReadMachineGraph_4(env *ergo__Env, r json__Stream) (code__MachineGrap
 	return out, nil
 }
 
-func ergo__ReadSlice_181(env *ergo__Env, r json__Stream) ([]code__MachineGraph, error) {
+func ergo__ReadSlice_185(env *ergo__Env, r json__Stream) ([]code__MachineGraph, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__MachineGraph), err
 	}
@@ -13642,49 +13642,49 @@ func ergo__ReadPackage_4(env *ergo__Env, r json__Stream) (code__Package, error) 
 			out.Diagnostics = f_2
 			seen_2 = true
 		case "decls":
-			f_3, err_4 := ergo__ReadSlice_172(env, r)
+			f_3, err_4 := ergo__ReadSlice_176(env, r)
 			if err_4 != nil {
 				return *new(code__Package), err_4
 			}
 			out.Decls = f_3
 			seen_3 = true
 		case "sites":
-			f_4, err_5 := ergo__ReadSlice_188(env, r)
+			f_4, err_5 := ergo__ReadSlice_192(env, r)
 			if err_5 != nil {
 				return *new(code__Package), err_5
 			}
 			out.Sites = f_4
 			seen_4 = true
 		case "contracts":
-			f_5, err_6 := ergo__ReadSlice_170(env, r)
+			f_5, err_6 := ergo__ReadSlice_174(env, r)
 			if err_6 != nil {
 				return *new(code__Package), err_6
 			}
 			out.Contracts = f_5
 			seen_5 = true
 		case "calls":
-			f_6, err_7 := ergo__ReadSlice_168(env, r)
+			f_6, err_7 := ergo__ReadSlice_172(env, r)
 			if err_7 != nil {
 				return *new(code__Package), err_7
 			}
 			out.Calls = f_6
 			seen_6 = true
 		case "needs":
-			f_7, err_8 := ergo__ReadSlice_183(env, r)
+			f_7, err_8 := ergo__ReadSlice_187(env, r)
 			if err_8 != nil {
 				return *new(code__Package), err_8
 			}
 			out.Needs = f_7
 			seen_7 = true
 		case "fails":
-			f_8, err_9 := ergo__ReadSlice_177(env, r)
+			f_8, err_9 := ergo__ReadSlice_181(env, r)
 			if err_9 != nil {
 				return *new(code__Package), err_9
 			}
 			out.Fails = f_8
 			seen_8 = true
 		case "machines":
-			f_9, err_10 := ergo__ReadSlice_181(env, r)
+			f_9, err_10 := ergo__ReadSlice_185(env, r)
 			if err_10 != nil {
 				return *new(code__Package), err_10
 			}
@@ -13728,7 +13728,7 @@ func ergo__ReadPackage_4(env *ergo__Env, r json__Stream) (code__Package, error) 
 	return out, nil
 }
 
-func ergo__ReadSlice_184(env *ergo__Env, r json__Stream) ([]code__Package, error) {
+func ergo__ReadSlice_188(env *ergo__Env, r json__Stream) ([]code__Package, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Package), err
 	}
@@ -13769,7 +13769,7 @@ func ergo__ReadTables_4(env *ergo__Env, r json__Stream) (code__Tables, error) {
 			out.Root = f_1
 			seen_1 = true
 		case "packages":
-			f_2, err_3 := ergo__ReadSlice_184(env, r)
+			f_2, err_3 := ergo__ReadSlice_188(env, r)
 			if err_3 != nil {
 				return *new(code__Tables), err_3
 			}
@@ -13852,7 +13852,7 @@ func ergo__ReadExtent_4(env *ergo__Env, r json__Stream) (code__Extent, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_176(env *ergo__Env, r json__Stream) ([]code__Extent, error) {
+func ergo__ReadSlice_180(env *ergo__Env, r json__Stream) ([]code__Extent, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Extent), err
 	}
@@ -13928,7 +13928,7 @@ func ergo__ReadEdit_4(env *ergo__Env, r json__Stream) (code__Edit, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_175(env *ergo__Env, r json__Stream) ([]code__Edit, error) {
+func ergo__ReadSlice_179(env *ergo__Env, r json__Stream) ([]code__Edit, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Edit), err
 	}
@@ -13993,7 +13993,7 @@ func ergo__ReadDiagnostic_4(env *ergo__Env, r json__Stream) (code__Diagnostic, e
 			out.Column = f_4
 			seen_4 = true
 		case "fix":
-			f_5, err_6 := ergo__ReadSlice_175(env, r)
+			f_5, err_6 := ergo__ReadSlice_179(env, r)
 			if err_6 != nil {
 				return *new(code__Diagnostic), err_6
 			}
@@ -14025,7 +14025,7 @@ func ergo__ReadDiagnostic_4(env *ergo__Env, r json__Stream) (code__Diagnostic, e
 	return out, nil
 }
 
-func ergo__ReadSlice_174(env *ergo__Env, r json__Stream) ([]code__Diagnostic, error) {
+func ergo__ReadSlice_178(env *ergo__Env, r json__Stream) ([]code__Diagnostic, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Diagnostic), err
 	}
@@ -14079,7 +14079,7 @@ func ergo__ReadBind_4(env *ergo__Env, r json__Stream) (code__Bind, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_166(env *ergo__Env, r json__Stream) ([]code__Bind, error) {
+func ergo__ReadSlice_170(env *ergo__Env, r json__Stream) ([]code__Bind, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Bind), err
 	}
@@ -14111,14 +14111,14 @@ func ergo__ReadReport_4(env *ergo__Env, r json__Stream) (code__Report, error) {
 			out.Tables = f
 			seen = true
 		case "extents":
-			f_1, err_2 := ergo__ReadSlice_176(env, r)
+			f_1, err_2 := ergo__ReadSlice_180(env, r)
 			if err_2 != nil {
 				return *new(code__Report), err_2
 			}
 			out.Extents = f_1
 			seen_1 = true
 		case "diagnostics":
-			f_2, err_3 := ergo__ReadSlice_174(env, r)
+			f_2, err_3 := ergo__ReadSlice_178(env, r)
 			if err_3 != nil {
 				return *new(code__Report), err_3
 			}
@@ -14133,14 +14133,14 @@ func ergo__ReadReport_4(env *ergo__Env, r json__Stream) (code__Report, error) {
 			out.Code = f_3
 			seen_3 = true
 		case "binds":
-			f_4, err_5 := ergo__ReadSlice_166(env, r)
+			f_4, err_5 := ergo__ReadSlice_170(env, r)
 			if err_5 != nil {
 				return *new(code__Report), err_5
 			}
 			out.Binds = f_4
 			seen_4 = true
 		case "workspace":
-			f_5, err_6 := ergo__ReadSlice_200(env, r)
+			f_5, err_6 := ergo__ReadSlice_205(env, r)
 			if err_6 != nil {
 				return *new(code__Report), err_6
 			}
@@ -15046,7 +15046,7 @@ func ergo__WriteContract_entry(env *ergo__Env, wv json__text, v code__Contract) 
 	(w).plainBody(string("typeParameters"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.TypeParameters)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.TypeParameters)
 	(w).sep()
 	(w).plainBody(string("fails"))
 	(w).raw(string(":"))
@@ -15061,7 +15061,7 @@ func ergo__WriteContract_entry(env *ergo__Env, wv json__text, v code__Contract) 
 	(w).plainBody(string("takes"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Takes)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Takes)
 	(w).sep()
 	(w).plainBody(string("takesParameters"))
 	(w).raw(string(":"))
@@ -15081,7 +15081,7 @@ func ergo__WriteContract_entry(env *ergo__Env, wv json__text, v code__Contract) 
 	(w).plainBody(string("own"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Own)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Own)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -15754,7 +15754,7 @@ func ergo__ReadFileRead_1(env *ergo__Env, r config__reader) (code__FileRead, err
 	return out, nil
 }
 
-func ergo__ReadSlice_59(env *ergo__Env, r config__reader) ([]code__FileRead, error) {
+func ergo__ReadSlice_60(env *ergo__Env, r config__reader) ([]code__FileRead, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__FileRead), err
 	}
@@ -15830,7 +15830,7 @@ func ergo__ReadFileChange_1(env *ergo__Env, r config__reader) (code__FileChange,
 	return out, nil
 }
 
-func ergo__ReadSlice_58(env *ergo__Env, r config__reader) ([]code__FileChange, error) {
+func ergo__ReadSlice_59(env *ergo__Env, r config__reader) ([]code__FileChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__FileChange), err
 	}
@@ -15925,7 +15925,7 @@ func ergo__ReadVerdict_1(env *ergo__Env, r config__reader) (code__Verdict, error
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "diagnostics":
-				f_1, err_3 := ergo__ReadSlice_54(env, r)
+				f_1, err_3 := ergo__ReadSlice_55(env, r)
 				if err_3 != nil {
 					return *new(code__Verdict), err_3
 				}
@@ -16046,7 +16046,7 @@ func ergo__ReadApiChange_1(env *ergo__Env, r config__reader) (code__ApiChange, e
 	return out, nil
 }
 
-func ergo__ReadSlice_44(env *ergo__Env, r config__reader) ([]code__ApiChange, error) {
+func ergo__ReadSlice_45(env *ergo__Env, r config__reader) ([]code__ApiChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__ApiChange), err
 	}
@@ -16087,14 +16087,14 @@ func ergo__ReadPlanned_1(env *ergo__Env, r config__reader) (code__Planned, error
 			out.Change = f_1
 			seen_1 = true
 		case "reads":
-			f_2, err_3 := ergo__ReadSlice_59(env, r)
+			f_2, err_3 := ergo__ReadSlice_60(env, r)
 			if err_3 != nil {
 				return *new(code__Planned), err_3
 			}
 			out.Reads = f_2
 			seen_2 = true
 		case "files":
-			f_3, err_4 := ergo__ReadSlice_58(env, r)
+			f_3, err_4 := ergo__ReadSlice_59(env, r)
 			if err_4 != nil {
 				return *new(code__Planned), err_4
 			}
@@ -16116,7 +16116,7 @@ func ergo__ReadPlanned_1(env *ergo__Env, r config__reader) (code__Planned, error
 			out.Verdict = f_5
 			seen_5 = true
 		case "impact":
-			f_6, err_7 := ergo__ReadSlice_44(env, r)
+			f_6, err_7 := ergo__ReadSlice_45(env, r)
 			if err_7 != nil {
 				return *new(code__Planned), err_7
 			}
@@ -16189,7 +16189,7 @@ func ergo__ReadFileRead_2(env *ergo__Env, r http__queryReader) (code__FileRead, 
 	return out, nil
 }
 
-func ergo__ReadSlice_99(env *ergo__Env, r http__queryReader) ([]code__FileRead, error) {
+func ergo__ReadSlice_101(env *ergo__Env, r http__queryReader) ([]code__FileRead, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__FileRead), err
 	}
@@ -16265,7 +16265,7 @@ func ergo__ReadFileChange_2(env *ergo__Env, r http__queryReader) (code__FileChan
 	return out, nil
 }
 
-func ergo__ReadSlice_98(env *ergo__Env, r http__queryReader) ([]code__FileChange, error) {
+func ergo__ReadSlice_100(env *ergo__Env, r http__queryReader) ([]code__FileChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__FileChange), err
 	}
@@ -16360,7 +16360,7 @@ func ergo__ReadVerdict_2(env *ergo__Env, r http__queryReader) (code__Verdict, er
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "diagnostics":
-				f_1, err_3 := ergo__ReadSlice_94(env, r)
+				f_1, err_3 := ergo__ReadSlice_96(env, r)
 				if err_3 != nil {
 					return *new(code__Verdict), err_3
 				}
@@ -16481,7 +16481,7 @@ func ergo__ReadApiChange_2(env *ergo__Env, r http__queryReader) (code__ApiChange
 	return out, nil
 }
 
-func ergo__ReadSlice_84(env *ergo__Env, r http__queryReader) ([]code__ApiChange, error) {
+func ergo__ReadSlice_86(env *ergo__Env, r http__queryReader) ([]code__ApiChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__ApiChange), err
 	}
@@ -16522,14 +16522,14 @@ func ergo__ReadPlanned_2(env *ergo__Env, r http__queryReader) (code__Planned, er
 			out.Change = f_1
 			seen_1 = true
 		case "reads":
-			f_2, err_3 := ergo__ReadSlice_99(env, r)
+			f_2, err_3 := ergo__ReadSlice_101(env, r)
 			if err_3 != nil {
 				return *new(code__Planned), err_3
 			}
 			out.Reads = f_2
 			seen_2 = true
 		case "files":
-			f_3, err_4 := ergo__ReadSlice_98(env, r)
+			f_3, err_4 := ergo__ReadSlice_100(env, r)
 			if err_4 != nil {
 				return *new(code__Planned), err_4
 			}
@@ -16551,7 +16551,7 @@ func ergo__ReadPlanned_2(env *ergo__Env, r http__queryReader) (code__Planned, er
 			out.Verdict = f_5
 			seen_5 = true
 		case "impact":
-			f_6, err_7 := ergo__ReadSlice_84(env, r)
+			f_6, err_7 := ergo__ReadSlice_86(env, r)
 			if err_7 != nil {
 				return *new(code__Planned), err_7
 			}
@@ -16624,7 +16624,7 @@ func ergo__ReadFileRead_3(env *ergo__Env, r json__Reader_1) (code__FileRead, err
 	return out, nil
 }
 
-func ergo__ReadSlice_139(env *ergo__Env, r json__Reader_1) ([]code__FileRead, error) {
+func ergo__ReadSlice_142(env *ergo__Env, r json__Reader_1) ([]code__FileRead, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__FileRead), err
 	}
@@ -16700,7 +16700,7 @@ func ergo__ReadFileChange_3(env *ergo__Env, r json__Reader_1) (code__FileChange,
 	return out, nil
 }
 
-func ergo__ReadSlice_138(env *ergo__Env, r json__Reader_1) ([]code__FileChange, error) {
+func ergo__ReadSlice_141(env *ergo__Env, r json__Reader_1) ([]code__FileChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__FileChange), err
 	}
@@ -16795,7 +16795,7 @@ func ergo__ReadVerdict_3(env *ergo__Env, r json__Reader_1) (code__Verdict, error
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "diagnostics":
-				f_1, err_3 := ergo__ReadSlice_134(env, r)
+				f_1, err_3 := ergo__ReadSlice_137(env, r)
 				if err_3 != nil {
 					return *new(code__Verdict), err_3
 				}
@@ -16916,7 +16916,7 @@ func ergo__ReadApiChange_3(env *ergo__Env, r json__Reader_1) (code__ApiChange, e
 	return out, nil
 }
 
-func ergo__ReadSlice_124(env *ergo__Env, r json__Reader_1) ([]code__ApiChange, error) {
+func ergo__ReadSlice_127(env *ergo__Env, r json__Reader_1) ([]code__ApiChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__ApiChange), err
 	}
@@ -16957,14 +16957,14 @@ func ergo__ReadPlanned_3(env *ergo__Env, r json__Reader_1) (code__Planned, error
 			out.Change = f_1
 			seen_1 = true
 		case "reads":
-			f_2, err_3 := ergo__ReadSlice_139(env, r)
+			f_2, err_3 := ergo__ReadSlice_142(env, r)
 			if err_3 != nil {
 				return *new(code__Planned), err_3
 			}
 			out.Reads = f_2
 			seen_2 = true
 		case "files":
-			f_3, err_4 := ergo__ReadSlice_138(env, r)
+			f_3, err_4 := ergo__ReadSlice_141(env, r)
 			if err_4 != nil {
 				return *new(code__Planned), err_4
 			}
@@ -16986,7 +16986,7 @@ func ergo__ReadPlanned_3(env *ergo__Env, r json__Reader_1) (code__Planned, error
 			out.Verdict = f_5
 			seen_5 = true
 		case "impact":
-			f_6, err_7 := ergo__ReadSlice_124(env, r)
+			f_6, err_7 := ergo__ReadSlice_127(env, r)
 			if err_7 != nil {
 				return *new(code__Planned), err_7
 			}
@@ -17059,7 +17059,7 @@ func ergo__ReadFileRead_4(env *ergo__Env, r json__Stream) (code__FileRead, error
 	return out, nil
 }
 
-func ergo__ReadSlice_179(env *ergo__Env, r json__Stream) ([]code__FileRead, error) {
+func ergo__ReadSlice_183(env *ergo__Env, r json__Stream) ([]code__FileRead, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__FileRead), err
 	}
@@ -17135,7 +17135,7 @@ func ergo__ReadFileChange_4(env *ergo__Env, r json__Stream) (code__FileChange, e
 	return out, nil
 }
 
-func ergo__ReadSlice_178(env *ergo__Env, r json__Stream) ([]code__FileChange, error) {
+func ergo__ReadSlice_182(env *ergo__Env, r json__Stream) ([]code__FileChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__FileChange), err
 	}
@@ -17230,7 +17230,7 @@ func ergo__ReadVerdict_4(env *ergo__Env, r json__Stream) (code__Verdict, error) 
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "diagnostics":
-				f_1, err_3 := ergo__ReadSlice_174(env, r)
+				f_1, err_3 := ergo__ReadSlice_178(env, r)
 				if err_3 != nil {
 					return *new(code__Verdict), err_3
 				}
@@ -17351,7 +17351,7 @@ func ergo__ReadApiChange_4(env *ergo__Env, r json__Stream) (code__ApiChange, err
 	return out, nil
 }
 
-func ergo__ReadSlice_164(env *ergo__Env, r json__Stream) ([]code__ApiChange, error) {
+func ergo__ReadSlice_168(env *ergo__Env, r json__Stream) ([]code__ApiChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__ApiChange), err
 	}
@@ -17392,14 +17392,14 @@ func ergo__ReadPlanned_4(env *ergo__Env, r json__Stream) (code__Planned, error) 
 			out.Change = f_1
 			seen_1 = true
 		case "reads":
-			f_2, err_3 := ergo__ReadSlice_179(env, r)
+			f_2, err_3 := ergo__ReadSlice_183(env, r)
 			if err_3 != nil {
 				return *new(code__Planned), err_3
 			}
 			out.Reads = f_2
 			seen_2 = true
 		case "files":
-			f_3, err_4 := ergo__ReadSlice_178(env, r)
+			f_3, err_4 := ergo__ReadSlice_182(env, r)
 			if err_4 != nil {
 				return *new(code__Planned), err_4
 			}
@@ -17421,7 +17421,7 @@ func ergo__ReadPlanned_4(env *ergo__Env, r json__Stream) (code__Planned, error) 
 			out.Verdict = f_5
 			seen_5 = true
 		case "impact":
-			f_6, err_7 := ergo__ReadSlice_164(env, r)
+			f_6, err_7 := ergo__ReadSlice_168(env, r)
 			if err_7 != nil {
 				return *new(code__Planned), err_7
 			}
@@ -17492,7 +17492,7 @@ func ergo__EncodeChange(env *ergo__Env, w ergo__Writer, v code__Change) {
 		w.BeginObject(env.task, 1)
 		w.Tag(env.task, "Fixes")
 		w.Key(env.task, "rules")
-		ergo__EncodeSlice_40(env, w, x.Rules)
+		ergo__EncodeSlice_41(env, w, x.Rules)
 		w.EndObject(env.task)
 	case code__Script:
 		w.BeginObject(env.task, 1)
@@ -17630,7 +17630,7 @@ func ergo__DecodeChange(env *ergo__Env, r ergo__Reader) (code__Change, error) {
 		for r.More(env.task) {
 			switch r.Key(env.task) {
 			case "rules":
-				f_5, err_7 := ergo__DecodeSlice_40(env, r)
+				f_5, err_7 := ergo__DecodeSlice_41(env, r)
 				if err_7 != nil {
 					return *new(code__Change), err_7
 				}
@@ -17789,7 +17789,7 @@ func ergo__WriteChange(env *ergo__Env, wv json__text, v code__Change) json__text
 		(w).plainBody(string("rules"))
 		(w).raw(string(":"))
 		(w).setComma(bool(false))
-		*w = ergo__WriteSlice_entry_39(env, *w, x.Rules)
+		*w = ergo__WriteSlice_entry_40(env, *w, x.Rules)
 		(w).raw(string("}"))
 		(w).setComma(bool(true))
 	case code__Script:
@@ -17945,7 +17945,7 @@ func ergo__ReadChange(env *ergo__Env, r codec__Replay) (code__Change, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "rules":
-				f_5, err_7 := ergo__ReadSlice_40(env, r)
+				f_5, err_7 := ergo__ReadSlice_41(env, r)
 				if err_7 != nil {
 					return *new(code__Change), err_7
 				}
@@ -18018,7 +18018,7 @@ func ergo__ReadChange(env *ergo__Env, r codec__Replay) (code__Change, error) {
 	return *new(code__Change), ergo__WireUnknownTag{Path: (r).Path(env), Tag: tag}
 }
 
-func ergo__ReadSlice_49(env *ergo__Env, r config__reader) ([]code__Change, error) {
+func ergo__ReadSlice_50(env *ergo__Env, r config__reader) ([]code__Change, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Change), err
 	}
@@ -18137,7 +18137,7 @@ func ergo__ReadChange_1(env *ergo__Env, r config__reader) (code__Change, error) 
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "rules":
-				f_5, err_7 := ergo__ReadSlice_80(env, r)
+				f_5, err_7 := ergo__ReadSlice_82(env, r)
 				if err_7 != nil {
 					return *new(code__Change), err_7
 				}
@@ -18158,7 +18158,7 @@ func ergo__ReadChange_1(env *ergo__Env, r config__reader) (code__Change, error) 
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "steps":
-				f_6, err_8 := ergo__ReadSlice_49(env, r)
+				f_6, err_8 := ergo__ReadSlice_50(env, r)
 				if err_8 != nil {
 					return *new(code__Change), err_8
 				}
@@ -18210,7 +18210,7 @@ func ergo__ReadChange_1(env *ergo__Env, r config__reader) (code__Change, error) 
 	return *new(code__Change), ergo__WireUnknownTag{Path: (r).Path(env), Tag: tag}
 }
 
-func ergo__ReadSlice_89(env *ergo__Env, r http__queryReader) ([]code__Change, error) {
+func ergo__ReadSlice_91(env *ergo__Env, r http__queryReader) ([]code__Change, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Change), err
 	}
@@ -18329,7 +18329,7 @@ func ergo__ReadChange_2(env *ergo__Env, r http__queryReader) (code__Change, erro
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "rules":
-				f_5, err_7 := ergo__ReadSlice_120(env, r)
+				f_5, err_7 := ergo__ReadSlice_123(env, r)
 				if err_7 != nil {
 					return *new(code__Change), err_7
 				}
@@ -18350,7 +18350,7 @@ func ergo__ReadChange_2(env *ergo__Env, r http__queryReader) (code__Change, erro
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "steps":
-				f_6, err_8 := ergo__ReadSlice_89(env, r)
+				f_6, err_8 := ergo__ReadSlice_91(env, r)
 				if err_8 != nil {
 					return *new(code__Change), err_8
 				}
@@ -18402,7 +18402,7 @@ func ergo__ReadChange_2(env *ergo__Env, r http__queryReader) (code__Change, erro
 	return *new(code__Change), ergo__WireUnknownTag{Path: (r).Path(env), Tag: tag}
 }
 
-func ergo__ReadSlice_129(env *ergo__Env, r json__Reader_1) ([]code__Change, error) {
+func ergo__ReadSlice_132(env *ergo__Env, r json__Reader_1) ([]code__Change, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Change), err
 	}
@@ -18521,7 +18521,7 @@ func ergo__ReadChange_3(env *ergo__Env, r json__Reader_1) (code__Change, error) 
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "rules":
-				f_5, err_7 := ergo__ReadSlice_160(env, r)
+				f_5, err_7 := ergo__ReadSlice_164(env, r)
 				if err_7 != nil {
 					return *new(code__Change), err_7
 				}
@@ -18542,7 +18542,7 @@ func ergo__ReadChange_3(env *ergo__Env, r json__Reader_1) (code__Change, error) 
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "steps":
-				f_6, err_8 := ergo__ReadSlice_129(env, r)
+				f_6, err_8 := ergo__ReadSlice_132(env, r)
 				if err_8 != nil {
 					return *new(code__Change), err_8
 				}
@@ -18594,7 +18594,7 @@ func ergo__ReadChange_3(env *ergo__Env, r json__Reader_1) (code__Change, error) 
 	return *new(code__Change), ergo__WireUnknownTag{Path: (r).Path(env), Tag: tag}
 }
 
-func ergo__ReadSlice_169(env *ergo__Env, r json__Stream) ([]code__Change, error) {
+func ergo__ReadSlice_173(env *ergo__Env, r json__Stream) ([]code__Change, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Change), err
 	}
@@ -18713,7 +18713,7 @@ func ergo__ReadChange_4(env *ergo__Env, r json__Stream) (code__Change, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "rules":
-				f_5, err_7 := ergo__ReadSlice_200(env, r)
+				f_5, err_7 := ergo__ReadSlice_205(env, r)
 				if err_7 != nil {
 					return *new(code__Change), err_7
 				}
@@ -18734,7 +18734,7 @@ func ergo__ReadChange_4(env *ergo__Env, r json__Stream) (code__Change, error) {
 		for (r).More(env) {
 			switch (r).Key(env) {
 			case "steps":
-				f_6, err_8 := ergo__ReadSlice_169(env, r)
+				f_6, err_8 := ergo__ReadSlice_173(env, r)
 				if err_8 != nil {
 					return *new(code__Change), err_8
 				}
@@ -19029,21 +19029,21 @@ func ergo__EncodeContractDiff(env *ergo__Env, w ergo__Writer, v code__ContractDi
 	w.Key(env.task, "handle")
 	w.String(env.task, string(v.Handle))
 	w.Key(env.task, "addedNeeds")
-	ergo__EncodeSlice_40(env, w, v.AddedNeeds)
+	ergo__EncodeSlice_41(env, w, v.AddedNeeds)
 	w.Key(env.task, "removedNeeds")
-	ergo__EncodeSlice_40(env, w, v.RemovedNeeds)
+	ergo__EncodeSlice_41(env, w, v.RemovedNeeds)
 	w.Key(env.task, "addedFails")
-	ergo__EncodeSlice_40(env, w, v.AddedFails)
+	ergo__EncodeSlice_41(env, w, v.AddedFails)
 	w.Key(env.task, "removedFails")
-	ergo__EncodeSlice_40(env, w, v.RemovedFails)
+	ergo__EncodeSlice_41(env, w, v.RemovedFails)
 	w.Key(env.task, "addedTakes")
-	ergo__EncodeSlice_40(env, w, v.AddedTakes)
+	ergo__EncodeSlice_41(env, w, v.AddedTakes)
 	w.Key(env.task, "removedTakes")
-	ergo__EncodeSlice_40(env, w, v.RemovedTakes)
+	ergo__EncodeSlice_41(env, w, v.RemovedTakes)
 	w.Key(env.task, "addedOwn")
-	ergo__EncodeSlice_40(env, w, v.AddedOwn)
+	ergo__EncodeSlice_41(env, w, v.AddedOwn)
 	w.Key(env.task, "removedOwn")
-	ergo__EncodeSlice_40(env, w, v.RemovedOwn)
+	ergo__EncodeSlice_41(env, w, v.RemovedOwn)
 	w.Key(env.task, "breaksResourceCallers")
 	w.Bool(env.task, bool(v.BreaksResourceCallers))
 	w.Key(env.task, "witnesses")
@@ -19066,7 +19066,7 @@ func ergo__EncodeAffectedLaw(env *ergo__Env, w ergo__Writer, v code__AffectedLaw
 	w.Key(env.task, "changed")
 	w.String(env.task, string(v.Changed))
 	w.Key(env.task, "chain")
-	ergo__EncodeSlice_40(env, w, v.Chain)
+	ergo__EncodeSlice_41(env, w, v.Chain)
 	w.EndObject(env.task)
 }
 
@@ -19367,56 +19367,56 @@ func ergo__DecodeContractDiff(env *ergo__Env, r ergo__Reader) (code__ContractDif
 			out.Handle = f
 			seen = true
 		case "addedNeeds":
-			f_1, err_2 := ergo__DecodeSlice_40(env, r)
+			f_1, err_2 := ergo__DecodeSlice_41(env, r)
 			if err_2 != nil {
 				return *new(code__ContractDiff), err_2
 			}
 			out.AddedNeeds = f_1
 			seen_1 = true
 		case "removedNeeds":
-			f_2, err_3 := ergo__DecodeSlice_40(env, r)
+			f_2, err_3 := ergo__DecodeSlice_41(env, r)
 			if err_3 != nil {
 				return *new(code__ContractDiff), err_3
 			}
 			out.RemovedNeeds = f_2
 			seen_2 = true
 		case "addedFails":
-			f_3, err_4 := ergo__DecodeSlice_40(env, r)
+			f_3, err_4 := ergo__DecodeSlice_41(env, r)
 			if err_4 != nil {
 				return *new(code__ContractDiff), err_4
 			}
 			out.AddedFails = f_3
 			seen_3 = true
 		case "removedFails":
-			f_4, err_5 := ergo__DecodeSlice_40(env, r)
+			f_4, err_5 := ergo__DecodeSlice_41(env, r)
 			if err_5 != nil {
 				return *new(code__ContractDiff), err_5
 			}
 			out.RemovedFails = f_4
 			seen_4 = true
 		case "addedTakes":
-			f_5, err_6 := ergo__DecodeSlice_40(env, r)
+			f_5, err_6 := ergo__DecodeSlice_41(env, r)
 			if err_6 != nil {
 				return *new(code__ContractDiff), err_6
 			}
 			out.AddedTakes = f_5
 			seen_5 = true
 		case "removedTakes":
-			f_6, err_7 := ergo__DecodeSlice_40(env, r)
+			f_6, err_7 := ergo__DecodeSlice_41(env, r)
 			if err_7 != nil {
 				return *new(code__ContractDiff), err_7
 			}
 			out.RemovedTakes = f_6
 			seen_6 = true
 		case "addedOwn":
-			f_7, err_8 := ergo__DecodeSlice_40(env, r)
+			f_7, err_8 := ergo__DecodeSlice_41(env, r)
 			if err_8 != nil {
 				return *new(code__ContractDiff), err_8
 			}
 			out.AddedOwn = f_7
 			seen_7 = true
 		case "removedOwn":
-			f_8, err_9 := ergo__DecodeSlice_40(env, r)
+			f_8, err_9 := ergo__DecodeSlice_41(env, r)
 			if err_9 != nil {
 				return *new(code__ContractDiff), err_9
 			}
@@ -19519,7 +19519,7 @@ func ergo__DecodeAffectedLaw(env *ergo__Env, r ergo__Reader) (code__AffectedLaw,
 			out.Changed = f_1
 			seen_1 = true
 		case "chain":
-			f_2, err_3 := ergo__DecodeSlice_40(env, r)
+			f_2, err_3 := ergo__DecodeSlice_41(env, r)
 			if err_3 != nil {
 				return *new(code__AffectedLaw), err_3
 			}
@@ -19854,42 +19854,42 @@ func ergo__WriteContractDiff(env *ergo__Env, wv json__text, v code__ContractDiff
 	(w).plainBody(string("addedNeeds"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.AddedNeeds)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.AddedNeeds)
 	(w).sep()
 	(w).plainBody(string("removedNeeds"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.RemovedNeeds)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.RemovedNeeds)
 	(w).sep()
 	(w).plainBody(string("addedFails"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.AddedFails)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.AddedFails)
 	(w).sep()
 	(w).plainBody(string("removedFails"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.RemovedFails)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.RemovedFails)
 	(w).sep()
 	(w).plainBody(string("addedTakes"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.AddedTakes)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.AddedTakes)
 	(w).sep()
 	(w).plainBody(string("removedTakes"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.RemovedTakes)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.RemovedTakes)
 	(w).sep()
 	(w).plainBody(string("addedOwn"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.AddedOwn)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.AddedOwn)
 	(w).sep()
 	(w).plainBody(string("removedOwn"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.RemovedOwn)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.RemovedOwn)
 	(w).sep()
 	(w).plainBody(string("breaksResourceCallers"))
 	(w).raw(string(":"))
@@ -19937,7 +19937,7 @@ func ergo__WriteAffectedLaw(env *ergo__Env, wv json__text, v code__AffectedLaw) 
 	(w).plainBody(string("chain"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Chain)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Chain)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -20300,56 +20300,56 @@ func ergo__ReadContractDiff(env *ergo__Env, r codec__Replay) (code__ContractDiff
 			out.Handle = f
 			seen = true
 		case "addedNeeds":
-			f_1, err_2 := ergo__ReadSlice_40(env, r)
+			f_1, err_2 := ergo__ReadSlice_41(env, r)
 			if err_2 != nil {
 				return *new(code__ContractDiff), err_2
 			}
 			out.AddedNeeds = f_1
 			seen_1 = true
 		case "removedNeeds":
-			f_2, err_3 := ergo__ReadSlice_40(env, r)
+			f_2, err_3 := ergo__ReadSlice_41(env, r)
 			if err_3 != nil {
 				return *new(code__ContractDiff), err_3
 			}
 			out.RemovedNeeds = f_2
 			seen_2 = true
 		case "addedFails":
-			f_3, err_4 := ergo__ReadSlice_40(env, r)
+			f_3, err_4 := ergo__ReadSlice_41(env, r)
 			if err_4 != nil {
 				return *new(code__ContractDiff), err_4
 			}
 			out.AddedFails = f_3
 			seen_3 = true
 		case "removedFails":
-			f_4, err_5 := ergo__ReadSlice_40(env, r)
+			f_4, err_5 := ergo__ReadSlice_41(env, r)
 			if err_5 != nil {
 				return *new(code__ContractDiff), err_5
 			}
 			out.RemovedFails = f_4
 			seen_4 = true
 		case "addedTakes":
-			f_5, err_6 := ergo__ReadSlice_40(env, r)
+			f_5, err_6 := ergo__ReadSlice_41(env, r)
 			if err_6 != nil {
 				return *new(code__ContractDiff), err_6
 			}
 			out.AddedTakes = f_5
 			seen_5 = true
 		case "removedTakes":
-			f_6, err_7 := ergo__ReadSlice_40(env, r)
+			f_6, err_7 := ergo__ReadSlice_41(env, r)
 			if err_7 != nil {
 				return *new(code__ContractDiff), err_7
 			}
 			out.RemovedTakes = f_6
 			seen_6 = true
 		case "addedOwn":
-			f_7, err_8 := ergo__ReadSlice_40(env, r)
+			f_7, err_8 := ergo__ReadSlice_41(env, r)
 			if err_8 != nil {
 				return *new(code__ContractDiff), err_8
 			}
 			out.AddedOwn = f_7
 			seen_7 = true
 		case "removedOwn":
-			f_8, err_9 := ergo__ReadSlice_40(env, r)
+			f_8, err_9 := ergo__ReadSlice_41(env, r)
 			if err_9 != nil {
 				return *new(code__ContractDiff), err_9
 			}
@@ -20452,7 +20452,7 @@ func ergo__ReadAffectedLaw(env *ergo__Env, r codec__Replay) (code__AffectedLaw, 
 			out.Changed = f_1
 			seen_1 = true
 		case "chain":
-			f_2, err_3 := ergo__ReadSlice_40(env, r)
+			f_2, err_3 := ergo__ReadSlice_41(env, r)
 			if err_3 != nil {
 				return *new(code__AffectedLaw), err_3
 			}
@@ -20727,7 +20727,7 @@ func ergo__ReadDeclChange_1(env *ergo__Env, r config__reader) (code__DeclChange,
 	return *new(code__DeclChange), ergo__WireUnknownTag{Path: (r).Path(env), Tag: tag}
 }
 
-func ergo__ReadSlice_53(env *ergo__Env, r config__reader) ([]code__DeclChange, error) {
+func ergo__ReadSlice_54(env *ergo__Env, r config__reader) ([]code__DeclChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__DeclChange), err
 	}
@@ -20768,7 +20768,7 @@ func ergo__ReadWitness_1(env *ergo__Env, r config__reader) (code__Witness, error
 			out.Failure = f_1
 			seen_1 = true
 		case "chain":
-			f_2, err_3 := ergo__ReadSlice_48(env, r)
+			f_2, err_3 := ergo__ReadSlice_49(env, r)
 			if err_3 != nil {
 				return *new(code__Witness), err_3
 			}
@@ -20791,7 +20791,7 @@ func ergo__ReadWitness_1(env *ergo__Env, r config__reader) (code__Witness, error
 	return out, nil
 }
 
-func ergo__ReadSlice_72(env *ergo__Env, r config__reader) ([]code__Witness, error) {
+func ergo__ReadSlice_73(env *ergo__Env, r config__reader) ([]code__Witness, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Witness), err
 	}
@@ -20824,56 +20824,56 @@ func ergo__ReadContractDiff_1(env *ergo__Env, r config__reader) (code__ContractD
 			out.Handle = f
 			seen = true
 		case "addedNeeds":
-			f_1, err_2 := ergo__ReadSlice_80(env, r)
+			f_1, err_2 := ergo__ReadSlice_82(env, r)
 			if err_2 != nil {
 				return *new(code__ContractDiff), err_2
 			}
 			out.AddedNeeds = f_1
 			seen_1 = true
 		case "removedNeeds":
-			f_2, err_3 := ergo__ReadSlice_80(env, r)
+			f_2, err_3 := ergo__ReadSlice_82(env, r)
 			if err_3 != nil {
 				return *new(code__ContractDiff), err_3
 			}
 			out.RemovedNeeds = f_2
 			seen_2 = true
 		case "addedFails":
-			f_3, err_4 := ergo__ReadSlice_80(env, r)
+			f_3, err_4 := ergo__ReadSlice_82(env, r)
 			if err_4 != nil {
 				return *new(code__ContractDiff), err_4
 			}
 			out.AddedFails = f_3
 			seen_3 = true
 		case "removedFails":
-			f_4, err_5 := ergo__ReadSlice_80(env, r)
+			f_4, err_5 := ergo__ReadSlice_82(env, r)
 			if err_5 != nil {
 				return *new(code__ContractDiff), err_5
 			}
 			out.RemovedFails = f_4
 			seen_4 = true
 		case "addedTakes":
-			f_5, err_6 := ergo__ReadSlice_80(env, r)
+			f_5, err_6 := ergo__ReadSlice_82(env, r)
 			if err_6 != nil {
 				return *new(code__ContractDiff), err_6
 			}
 			out.AddedTakes = f_5
 			seen_5 = true
 		case "removedTakes":
-			f_6, err_7 := ergo__ReadSlice_80(env, r)
+			f_6, err_7 := ergo__ReadSlice_82(env, r)
 			if err_7 != nil {
 				return *new(code__ContractDiff), err_7
 			}
 			out.RemovedTakes = f_6
 			seen_6 = true
 		case "addedOwn":
-			f_7, err_8 := ergo__ReadSlice_80(env, r)
+			f_7, err_8 := ergo__ReadSlice_82(env, r)
 			if err_8 != nil {
 				return *new(code__ContractDiff), err_8
 			}
 			out.AddedOwn = f_7
 			seen_7 = true
 		case "removedOwn":
-			f_8, err_9 := ergo__ReadSlice_80(env, r)
+			f_8, err_9 := ergo__ReadSlice_82(env, r)
 			if err_9 != nil {
 				return *new(code__ContractDiff), err_9
 			}
@@ -20888,7 +20888,7 @@ func ergo__ReadContractDiff_1(env *ergo__Env, r config__reader) (code__ContractD
 			out.BreaksResourceCallers = f_9
 			seen_9 = true
 		case "witnesses":
-			f_10, err_11 := ergo__ReadSlice_72(env, r)
+			f_10, err_11 := ergo__ReadSlice_73(env, r)
 			if err_11 != nil {
 				return *new(code__ContractDiff), err_11
 			}
@@ -20935,7 +20935,7 @@ func ergo__ReadContractDiff_1(env *ergo__Env, r config__reader) (code__ContractD
 	return out, nil
 }
 
-func ergo__ReadSlice_51(env *ergo__Env, r config__reader) ([]code__ContractDiff, error) {
+func ergo__ReadSlice_52(env *ergo__Env, r config__reader) ([]code__ContractDiff, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__ContractDiff), err
 	}
@@ -20976,7 +20976,7 @@ func ergo__ReadAffectedLaw_1(env *ergo__Env, r config__reader) (code__AffectedLa
 			out.Changed = f_1
 			seen_1 = true
 		case "chain":
-			f_2, err_3 := ergo__ReadSlice_80(env, r)
+			f_2, err_3 := ergo__ReadSlice_82(env, r)
 			if err_3 != nil {
 				return *new(code__AffectedLaw), err_3
 			}
@@ -20999,7 +20999,7 @@ func ergo__ReadAffectedLaw_1(env *ergo__Env, r config__reader) (code__AffectedLa
 	return out, nil
 }
 
-func ergo__ReadSlice_42(env *ergo__Env, r config__reader) ([]code__AffectedLaw, error) {
+func ergo__ReadSlice_43(env *ergo__Env, r config__reader) ([]code__AffectedLaw, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__AffectedLaw), err
 	}
@@ -21024,21 +21024,21 @@ func ergo__ReadSemanticDiff_1(env *ergo__Env, r config__reader) (code__SemanticD
 	for (r).More(env) {
 		switch (r).Key(env) {
 		case "declarations":
-			f, err_1 := ergo__ReadSlice_53(env, r)
+			f, err_1 := ergo__ReadSlice_54(env, r)
 			if err_1 != nil {
 				return *new(code__SemanticDiff), err_1
 			}
 			out.Declarations = f
 			seen = true
 		case "contracts":
-			f_1, err_2 := ergo__ReadSlice_51(env, r)
+			f_1, err_2 := ergo__ReadSlice_52(env, r)
 			if err_2 != nil {
 				return *new(code__SemanticDiff), err_2
 			}
 			out.Contracts = f_1
 			seen_1 = true
 		case "lawsAffected":
-			f_2, err_3 := ergo__ReadSlice_42(env, r)
+			f_2, err_3 := ergo__ReadSlice_43(env, r)
 			if err_3 != nil {
 				return *new(code__SemanticDiff), err_3
 			}
@@ -21251,7 +21251,7 @@ func ergo__ReadDeclChange_2(env *ergo__Env, r http__queryReader) (code__DeclChan
 	return *new(code__DeclChange), ergo__WireUnknownTag{Path: (r).Path(env), Tag: tag}
 }
 
-func ergo__ReadSlice_93(env *ergo__Env, r http__queryReader) ([]code__DeclChange, error) {
+func ergo__ReadSlice_95(env *ergo__Env, r http__queryReader) ([]code__DeclChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__DeclChange), err
 	}
@@ -21292,7 +21292,7 @@ func ergo__ReadWitness_2(env *ergo__Env, r http__queryReader) (code__Witness, er
 			out.Failure = f_1
 			seen_1 = true
 		case "chain":
-			f_2, err_3 := ergo__ReadSlice_88(env, r)
+			f_2, err_3 := ergo__ReadSlice_90(env, r)
 			if err_3 != nil {
 				return *new(code__Witness), err_3
 			}
@@ -21315,7 +21315,7 @@ func ergo__ReadWitness_2(env *ergo__Env, r http__queryReader) (code__Witness, er
 	return out, nil
 }
 
-func ergo__ReadSlice_112(env *ergo__Env, r http__queryReader) ([]code__Witness, error) {
+func ergo__ReadSlice_114(env *ergo__Env, r http__queryReader) ([]code__Witness, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Witness), err
 	}
@@ -21348,56 +21348,56 @@ func ergo__ReadContractDiff_2(env *ergo__Env, r http__queryReader) (code__Contra
 			out.Handle = f
 			seen = true
 		case "addedNeeds":
-			f_1, err_2 := ergo__ReadSlice_120(env, r)
+			f_1, err_2 := ergo__ReadSlice_123(env, r)
 			if err_2 != nil {
 				return *new(code__ContractDiff), err_2
 			}
 			out.AddedNeeds = f_1
 			seen_1 = true
 		case "removedNeeds":
-			f_2, err_3 := ergo__ReadSlice_120(env, r)
+			f_2, err_3 := ergo__ReadSlice_123(env, r)
 			if err_3 != nil {
 				return *new(code__ContractDiff), err_3
 			}
 			out.RemovedNeeds = f_2
 			seen_2 = true
 		case "addedFails":
-			f_3, err_4 := ergo__ReadSlice_120(env, r)
+			f_3, err_4 := ergo__ReadSlice_123(env, r)
 			if err_4 != nil {
 				return *new(code__ContractDiff), err_4
 			}
 			out.AddedFails = f_3
 			seen_3 = true
 		case "removedFails":
-			f_4, err_5 := ergo__ReadSlice_120(env, r)
+			f_4, err_5 := ergo__ReadSlice_123(env, r)
 			if err_5 != nil {
 				return *new(code__ContractDiff), err_5
 			}
 			out.RemovedFails = f_4
 			seen_4 = true
 		case "addedTakes":
-			f_5, err_6 := ergo__ReadSlice_120(env, r)
+			f_5, err_6 := ergo__ReadSlice_123(env, r)
 			if err_6 != nil {
 				return *new(code__ContractDiff), err_6
 			}
 			out.AddedTakes = f_5
 			seen_5 = true
 		case "removedTakes":
-			f_6, err_7 := ergo__ReadSlice_120(env, r)
+			f_6, err_7 := ergo__ReadSlice_123(env, r)
 			if err_7 != nil {
 				return *new(code__ContractDiff), err_7
 			}
 			out.RemovedTakes = f_6
 			seen_6 = true
 		case "addedOwn":
-			f_7, err_8 := ergo__ReadSlice_120(env, r)
+			f_7, err_8 := ergo__ReadSlice_123(env, r)
 			if err_8 != nil {
 				return *new(code__ContractDiff), err_8
 			}
 			out.AddedOwn = f_7
 			seen_7 = true
 		case "removedOwn":
-			f_8, err_9 := ergo__ReadSlice_120(env, r)
+			f_8, err_9 := ergo__ReadSlice_123(env, r)
 			if err_9 != nil {
 				return *new(code__ContractDiff), err_9
 			}
@@ -21412,7 +21412,7 @@ func ergo__ReadContractDiff_2(env *ergo__Env, r http__queryReader) (code__Contra
 			out.BreaksResourceCallers = f_9
 			seen_9 = true
 		case "witnesses":
-			f_10, err_11 := ergo__ReadSlice_112(env, r)
+			f_10, err_11 := ergo__ReadSlice_114(env, r)
 			if err_11 != nil {
 				return *new(code__ContractDiff), err_11
 			}
@@ -21459,7 +21459,7 @@ func ergo__ReadContractDiff_2(env *ergo__Env, r http__queryReader) (code__Contra
 	return out, nil
 }
 
-func ergo__ReadSlice_91(env *ergo__Env, r http__queryReader) ([]code__ContractDiff, error) {
+func ergo__ReadSlice_93(env *ergo__Env, r http__queryReader) ([]code__ContractDiff, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__ContractDiff), err
 	}
@@ -21500,7 +21500,7 @@ func ergo__ReadAffectedLaw_2(env *ergo__Env, r http__queryReader) (code__Affecte
 			out.Changed = f_1
 			seen_1 = true
 		case "chain":
-			f_2, err_3 := ergo__ReadSlice_120(env, r)
+			f_2, err_3 := ergo__ReadSlice_123(env, r)
 			if err_3 != nil {
 				return *new(code__AffectedLaw), err_3
 			}
@@ -21523,7 +21523,7 @@ func ergo__ReadAffectedLaw_2(env *ergo__Env, r http__queryReader) (code__Affecte
 	return out, nil
 }
 
-func ergo__ReadSlice_82(env *ergo__Env, r http__queryReader) ([]code__AffectedLaw, error) {
+func ergo__ReadSlice_84(env *ergo__Env, r http__queryReader) ([]code__AffectedLaw, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__AffectedLaw), err
 	}
@@ -21548,21 +21548,21 @@ func ergo__ReadSemanticDiff_2(env *ergo__Env, r http__queryReader) (code__Semant
 	for (r).More(env) {
 		switch (r).Key(env) {
 		case "declarations":
-			f, err_1 := ergo__ReadSlice_93(env, r)
+			f, err_1 := ergo__ReadSlice_95(env, r)
 			if err_1 != nil {
 				return *new(code__SemanticDiff), err_1
 			}
 			out.Declarations = f
 			seen = true
 		case "contracts":
-			f_1, err_2 := ergo__ReadSlice_91(env, r)
+			f_1, err_2 := ergo__ReadSlice_93(env, r)
 			if err_2 != nil {
 				return *new(code__SemanticDiff), err_2
 			}
 			out.Contracts = f_1
 			seen_1 = true
 		case "lawsAffected":
-			f_2, err_3 := ergo__ReadSlice_82(env, r)
+			f_2, err_3 := ergo__ReadSlice_84(env, r)
 			if err_3 != nil {
 				return *new(code__SemanticDiff), err_3
 			}
@@ -21775,7 +21775,7 @@ func ergo__ReadDeclChange_3(env *ergo__Env, r json__Reader_1) (code__DeclChange,
 	return *new(code__DeclChange), ergo__WireUnknownTag{Path: (r).Path(env), Tag: tag}
 }
 
-func ergo__ReadSlice_133(env *ergo__Env, r json__Reader_1) ([]code__DeclChange, error) {
+func ergo__ReadSlice_136(env *ergo__Env, r json__Reader_1) ([]code__DeclChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__DeclChange), err
 	}
@@ -21816,7 +21816,7 @@ func ergo__ReadWitness_3(env *ergo__Env, r json__Reader_1) (code__Witness, error
 			out.Failure = f_1
 			seen_1 = true
 		case "chain":
-			f_2, err_3 := ergo__ReadSlice_128(env, r)
+			f_2, err_3 := ergo__ReadSlice_131(env, r)
 			if err_3 != nil {
 				return *new(code__Witness), err_3
 			}
@@ -21839,7 +21839,7 @@ func ergo__ReadWitness_3(env *ergo__Env, r json__Reader_1) (code__Witness, error
 	return out, nil
 }
 
-func ergo__ReadSlice_152(env *ergo__Env, r json__Reader_1) ([]code__Witness, error) {
+func ergo__ReadSlice_155(env *ergo__Env, r json__Reader_1) ([]code__Witness, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Witness), err
 	}
@@ -21872,56 +21872,56 @@ func ergo__ReadContractDiff_3(env *ergo__Env, r json__Reader_1) (code__ContractD
 			out.Handle = f
 			seen = true
 		case "addedNeeds":
-			f_1, err_2 := ergo__ReadSlice_160(env, r)
+			f_1, err_2 := ergo__ReadSlice_164(env, r)
 			if err_2 != nil {
 				return *new(code__ContractDiff), err_2
 			}
 			out.AddedNeeds = f_1
 			seen_1 = true
 		case "removedNeeds":
-			f_2, err_3 := ergo__ReadSlice_160(env, r)
+			f_2, err_3 := ergo__ReadSlice_164(env, r)
 			if err_3 != nil {
 				return *new(code__ContractDiff), err_3
 			}
 			out.RemovedNeeds = f_2
 			seen_2 = true
 		case "addedFails":
-			f_3, err_4 := ergo__ReadSlice_160(env, r)
+			f_3, err_4 := ergo__ReadSlice_164(env, r)
 			if err_4 != nil {
 				return *new(code__ContractDiff), err_4
 			}
 			out.AddedFails = f_3
 			seen_3 = true
 		case "removedFails":
-			f_4, err_5 := ergo__ReadSlice_160(env, r)
+			f_4, err_5 := ergo__ReadSlice_164(env, r)
 			if err_5 != nil {
 				return *new(code__ContractDiff), err_5
 			}
 			out.RemovedFails = f_4
 			seen_4 = true
 		case "addedTakes":
-			f_5, err_6 := ergo__ReadSlice_160(env, r)
+			f_5, err_6 := ergo__ReadSlice_164(env, r)
 			if err_6 != nil {
 				return *new(code__ContractDiff), err_6
 			}
 			out.AddedTakes = f_5
 			seen_5 = true
 		case "removedTakes":
-			f_6, err_7 := ergo__ReadSlice_160(env, r)
+			f_6, err_7 := ergo__ReadSlice_164(env, r)
 			if err_7 != nil {
 				return *new(code__ContractDiff), err_7
 			}
 			out.RemovedTakes = f_6
 			seen_6 = true
 		case "addedOwn":
-			f_7, err_8 := ergo__ReadSlice_160(env, r)
+			f_7, err_8 := ergo__ReadSlice_164(env, r)
 			if err_8 != nil {
 				return *new(code__ContractDiff), err_8
 			}
 			out.AddedOwn = f_7
 			seen_7 = true
 		case "removedOwn":
-			f_8, err_9 := ergo__ReadSlice_160(env, r)
+			f_8, err_9 := ergo__ReadSlice_164(env, r)
 			if err_9 != nil {
 				return *new(code__ContractDiff), err_9
 			}
@@ -21936,7 +21936,7 @@ func ergo__ReadContractDiff_3(env *ergo__Env, r json__Reader_1) (code__ContractD
 			out.BreaksResourceCallers = f_9
 			seen_9 = true
 		case "witnesses":
-			f_10, err_11 := ergo__ReadSlice_152(env, r)
+			f_10, err_11 := ergo__ReadSlice_155(env, r)
 			if err_11 != nil {
 				return *new(code__ContractDiff), err_11
 			}
@@ -21983,7 +21983,7 @@ func ergo__ReadContractDiff_3(env *ergo__Env, r json__Reader_1) (code__ContractD
 	return out, nil
 }
 
-func ergo__ReadSlice_131(env *ergo__Env, r json__Reader_1) ([]code__ContractDiff, error) {
+func ergo__ReadSlice_134(env *ergo__Env, r json__Reader_1) ([]code__ContractDiff, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__ContractDiff), err
 	}
@@ -22024,7 +22024,7 @@ func ergo__ReadAffectedLaw_3(env *ergo__Env, r json__Reader_1) (code__AffectedLa
 			out.Changed = f_1
 			seen_1 = true
 		case "chain":
-			f_2, err_3 := ergo__ReadSlice_160(env, r)
+			f_2, err_3 := ergo__ReadSlice_164(env, r)
 			if err_3 != nil {
 				return *new(code__AffectedLaw), err_3
 			}
@@ -22047,7 +22047,7 @@ func ergo__ReadAffectedLaw_3(env *ergo__Env, r json__Reader_1) (code__AffectedLa
 	return out, nil
 }
 
-func ergo__ReadSlice_122(env *ergo__Env, r json__Reader_1) ([]code__AffectedLaw, error) {
+func ergo__ReadSlice_125(env *ergo__Env, r json__Reader_1) ([]code__AffectedLaw, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__AffectedLaw), err
 	}
@@ -22072,21 +22072,21 @@ func ergo__ReadSemanticDiff_3(env *ergo__Env, r json__Reader_1) (code__SemanticD
 	for (r).More(env) {
 		switch (r).Key(env) {
 		case "declarations":
-			f, err_1 := ergo__ReadSlice_133(env, r)
+			f, err_1 := ergo__ReadSlice_136(env, r)
 			if err_1 != nil {
 				return *new(code__SemanticDiff), err_1
 			}
 			out.Declarations = f
 			seen = true
 		case "contracts":
-			f_1, err_2 := ergo__ReadSlice_131(env, r)
+			f_1, err_2 := ergo__ReadSlice_134(env, r)
 			if err_2 != nil {
 				return *new(code__SemanticDiff), err_2
 			}
 			out.Contracts = f_1
 			seen_1 = true
 		case "lawsAffected":
-			f_2, err_3 := ergo__ReadSlice_122(env, r)
+			f_2, err_3 := ergo__ReadSlice_125(env, r)
 			if err_3 != nil {
 				return *new(code__SemanticDiff), err_3
 			}
@@ -22299,7 +22299,7 @@ func ergo__ReadDeclChange_4(env *ergo__Env, r json__Stream) (code__DeclChange, e
 	return *new(code__DeclChange), ergo__WireUnknownTag{Path: (r).Path(env), Tag: tag}
 }
 
-func ergo__ReadSlice_173(env *ergo__Env, r json__Stream) ([]code__DeclChange, error) {
+func ergo__ReadSlice_177(env *ergo__Env, r json__Stream) ([]code__DeclChange, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__DeclChange), err
 	}
@@ -22340,7 +22340,7 @@ func ergo__ReadWitness_4(env *ergo__Env, r json__Stream) (code__Witness, error) 
 			out.Failure = f_1
 			seen_1 = true
 		case "chain":
-			f_2, err_3 := ergo__ReadSlice_168(env, r)
+			f_2, err_3 := ergo__ReadSlice_172(env, r)
 			if err_3 != nil {
 				return *new(code__Witness), err_3
 			}
@@ -22363,7 +22363,7 @@ func ergo__ReadWitness_4(env *ergo__Env, r json__Stream) (code__Witness, error) 
 	return out, nil
 }
 
-func ergo__ReadSlice_192(env *ergo__Env, r json__Stream) ([]code__Witness, error) {
+func ergo__ReadSlice_196(env *ergo__Env, r json__Stream) ([]code__Witness, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Witness), err
 	}
@@ -22396,56 +22396,56 @@ func ergo__ReadContractDiff_4(env *ergo__Env, r json__Stream) (code__ContractDif
 			out.Handle = f
 			seen = true
 		case "addedNeeds":
-			f_1, err_2 := ergo__ReadSlice_200(env, r)
+			f_1, err_2 := ergo__ReadSlice_205(env, r)
 			if err_2 != nil {
 				return *new(code__ContractDiff), err_2
 			}
 			out.AddedNeeds = f_1
 			seen_1 = true
 		case "removedNeeds":
-			f_2, err_3 := ergo__ReadSlice_200(env, r)
+			f_2, err_3 := ergo__ReadSlice_205(env, r)
 			if err_3 != nil {
 				return *new(code__ContractDiff), err_3
 			}
 			out.RemovedNeeds = f_2
 			seen_2 = true
 		case "addedFails":
-			f_3, err_4 := ergo__ReadSlice_200(env, r)
+			f_3, err_4 := ergo__ReadSlice_205(env, r)
 			if err_4 != nil {
 				return *new(code__ContractDiff), err_4
 			}
 			out.AddedFails = f_3
 			seen_3 = true
 		case "removedFails":
-			f_4, err_5 := ergo__ReadSlice_200(env, r)
+			f_4, err_5 := ergo__ReadSlice_205(env, r)
 			if err_5 != nil {
 				return *new(code__ContractDiff), err_5
 			}
 			out.RemovedFails = f_4
 			seen_4 = true
 		case "addedTakes":
-			f_5, err_6 := ergo__ReadSlice_200(env, r)
+			f_5, err_6 := ergo__ReadSlice_205(env, r)
 			if err_6 != nil {
 				return *new(code__ContractDiff), err_6
 			}
 			out.AddedTakes = f_5
 			seen_5 = true
 		case "removedTakes":
-			f_6, err_7 := ergo__ReadSlice_200(env, r)
+			f_6, err_7 := ergo__ReadSlice_205(env, r)
 			if err_7 != nil {
 				return *new(code__ContractDiff), err_7
 			}
 			out.RemovedTakes = f_6
 			seen_6 = true
 		case "addedOwn":
-			f_7, err_8 := ergo__ReadSlice_200(env, r)
+			f_7, err_8 := ergo__ReadSlice_205(env, r)
 			if err_8 != nil {
 				return *new(code__ContractDiff), err_8
 			}
 			out.AddedOwn = f_7
 			seen_7 = true
 		case "removedOwn":
-			f_8, err_9 := ergo__ReadSlice_200(env, r)
+			f_8, err_9 := ergo__ReadSlice_205(env, r)
 			if err_9 != nil {
 				return *new(code__ContractDiff), err_9
 			}
@@ -22460,7 +22460,7 @@ func ergo__ReadContractDiff_4(env *ergo__Env, r json__Stream) (code__ContractDif
 			out.BreaksResourceCallers = f_9
 			seen_9 = true
 		case "witnesses":
-			f_10, err_11 := ergo__ReadSlice_192(env, r)
+			f_10, err_11 := ergo__ReadSlice_196(env, r)
 			if err_11 != nil {
 				return *new(code__ContractDiff), err_11
 			}
@@ -22507,7 +22507,7 @@ func ergo__ReadContractDiff_4(env *ergo__Env, r json__Stream) (code__ContractDif
 	return out, nil
 }
 
-func ergo__ReadSlice_171(env *ergo__Env, r json__Stream) ([]code__ContractDiff, error) {
+func ergo__ReadSlice_175(env *ergo__Env, r json__Stream) ([]code__ContractDiff, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__ContractDiff), err
 	}
@@ -22548,7 +22548,7 @@ func ergo__ReadAffectedLaw_4(env *ergo__Env, r json__Stream) (code__AffectedLaw,
 			out.Changed = f_1
 			seen_1 = true
 		case "chain":
-			f_2, err_3 := ergo__ReadSlice_200(env, r)
+			f_2, err_3 := ergo__ReadSlice_205(env, r)
 			if err_3 != nil {
 				return *new(code__AffectedLaw), err_3
 			}
@@ -22571,7 +22571,7 @@ func ergo__ReadAffectedLaw_4(env *ergo__Env, r json__Stream) (code__AffectedLaw,
 	return out, nil
 }
 
-func ergo__ReadSlice_162(env *ergo__Env, r json__Stream) ([]code__AffectedLaw, error) {
+func ergo__ReadSlice_166(env *ergo__Env, r json__Stream) ([]code__AffectedLaw, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__AffectedLaw), err
 	}
@@ -22596,21 +22596,21 @@ func ergo__ReadSemanticDiff_4(env *ergo__Env, r json__Stream) (code__SemanticDif
 	for (r).More(env) {
 		switch (r).Key(env) {
 		case "declarations":
-			f, err_1 := ergo__ReadSlice_173(env, r)
+			f, err_1 := ergo__ReadSlice_177(env, r)
 			if err_1 != nil {
 				return *new(code__SemanticDiff), err_1
 			}
 			out.Declarations = f
 			seen = true
 		case "contracts":
-			f_1, err_2 := ergo__ReadSlice_171(env, r)
+			f_1, err_2 := ergo__ReadSlice_175(env, r)
 			if err_2 != nil {
 				return *new(code__SemanticDiff), err_2
 			}
 			out.Contracts = f_1
 			seen_1 = true
 		case "lawsAffected":
-			f_2, err_3 := ergo__ReadSlice_162(env, r)
+			f_2, err_3 := ergo__ReadSlice_166(env, r)
 			if err_3 != nil {
 				return *new(code__SemanticDiff), err_3
 			}
@@ -22948,12 +22948,12 @@ func ergo__WriteMachineGraph_entry(env *ergo__Env, wv json__text, v code__Machin
 	(w).stringBody(string(v.Name))
 	(w).raw(string(",\"states\":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.States)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.States)
 	(w).sep()
 	(w).plainBody(string("signals"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Signals)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Signals)
 	(w).sep()
 	(w).plainBody(string("initial"))
 	(w).raw(string(":"))
@@ -22983,12 +22983,12 @@ func ergo__WriteMachineGraph_entry(env *ergo__Env, wv json__text, v code__Machin
 	(w).plainBody(string("unsure"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Unsure)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Unsure)
 	(w).sep()
 	(w).plainBody(string("computed"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Computed)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Computed)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -23213,7 +23213,7 @@ func ergo__ReadPair_1(env *ergo__Env, r config__reader) (code__Pair, error) {
 			out.Signal = f_1
 			seen_1 = true
 		case "arms":
-			f_2, err_3 := ergo__ReadSlice_66(env, r)
+			f_2, err_3 := ergo__ReadSlice_67(env, r)
 			if err_3 != nil {
 				return *new(code__Pair), err_3
 			}
@@ -23236,7 +23236,7 @@ func ergo__ReadPair_1(env *ergo__Env, r config__reader) (code__Pair, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_65(env *ergo__Env, r config__reader) ([]code__Pair, error) {
+func ergo__ReadSlice_66(env *ergo__Env, r config__reader) ([]code__Pair, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Pair), err
 	}
@@ -23284,7 +23284,7 @@ func ergo__ReadMachineView_1(env *ergo__Env, r config__reader) (code__MachineVie
 			out.Graph = f_2
 			seen_2 = true
 		case "reachable":
-			f_3, err_4 := ergo__ReadSlice_65(env, r)
+			f_3, err_4 := ergo__ReadSlice_66(env, r)
 			if err_4 != nil {
 				return *new(code__MachineView), err_4
 			}
@@ -23310,7 +23310,7 @@ func ergo__ReadMachineView_1(env *ergo__Env, r config__reader) (code__MachineVie
 	return out, nil
 }
 
-func ergo__ReadSlice_62(env *ergo__Env, r config__reader) ([]code__MachineView, error) {
+func ergo__ReadSlice_63(env *ergo__Env, r config__reader) ([]code__MachineView, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__MachineView), err
 	}
@@ -23351,7 +23351,7 @@ func ergo__ReadPair_2(env *ergo__Env, r http__queryReader) (code__Pair, error) {
 			out.Signal = f_1
 			seen_1 = true
 		case "arms":
-			f_2, err_3 := ergo__ReadSlice_106(env, r)
+			f_2, err_3 := ergo__ReadSlice_108(env, r)
 			if err_3 != nil {
 				return *new(code__Pair), err_3
 			}
@@ -23374,7 +23374,7 @@ func ergo__ReadPair_2(env *ergo__Env, r http__queryReader) (code__Pair, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_105(env *ergo__Env, r http__queryReader) ([]code__Pair, error) {
+func ergo__ReadSlice_107(env *ergo__Env, r http__queryReader) ([]code__Pair, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Pair), err
 	}
@@ -23422,7 +23422,7 @@ func ergo__ReadMachineView_2(env *ergo__Env, r http__queryReader) (code__Machine
 			out.Graph = f_2
 			seen_2 = true
 		case "reachable":
-			f_3, err_4 := ergo__ReadSlice_105(env, r)
+			f_3, err_4 := ergo__ReadSlice_107(env, r)
 			if err_4 != nil {
 				return *new(code__MachineView), err_4
 			}
@@ -23448,7 +23448,7 @@ func ergo__ReadMachineView_2(env *ergo__Env, r http__queryReader) (code__Machine
 	return out, nil
 }
 
-func ergo__ReadSlice_102(env *ergo__Env, r http__queryReader) ([]code__MachineView, error) {
+func ergo__ReadSlice_104(env *ergo__Env, r http__queryReader) ([]code__MachineView, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__MachineView), err
 	}
@@ -23489,7 +23489,7 @@ func ergo__ReadPair_3(env *ergo__Env, r json__Reader_1) (code__Pair, error) {
 			out.Signal = f_1
 			seen_1 = true
 		case "arms":
-			f_2, err_3 := ergo__ReadSlice_146(env, r)
+			f_2, err_3 := ergo__ReadSlice_149(env, r)
 			if err_3 != nil {
 				return *new(code__Pair), err_3
 			}
@@ -23512,7 +23512,7 @@ func ergo__ReadPair_3(env *ergo__Env, r json__Reader_1) (code__Pair, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_145(env *ergo__Env, r json__Reader_1) ([]code__Pair, error) {
+func ergo__ReadSlice_148(env *ergo__Env, r json__Reader_1) ([]code__Pair, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Pair), err
 	}
@@ -23560,7 +23560,7 @@ func ergo__ReadMachineView_3(env *ergo__Env, r json__Reader_1) (code__MachineVie
 			out.Graph = f_2
 			seen_2 = true
 		case "reachable":
-			f_3, err_4 := ergo__ReadSlice_145(env, r)
+			f_3, err_4 := ergo__ReadSlice_148(env, r)
 			if err_4 != nil {
 				return *new(code__MachineView), err_4
 			}
@@ -23586,7 +23586,7 @@ func ergo__ReadMachineView_3(env *ergo__Env, r json__Reader_1) (code__MachineVie
 	return out, nil
 }
 
-func ergo__ReadSlice_142(env *ergo__Env, r json__Reader_1) ([]code__MachineView, error) {
+func ergo__ReadSlice_145(env *ergo__Env, r json__Reader_1) ([]code__MachineView, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__MachineView), err
 	}
@@ -23627,7 +23627,7 @@ func ergo__ReadPair_4(env *ergo__Env, r json__Stream) (code__Pair, error) {
 			out.Signal = f_1
 			seen_1 = true
 		case "arms":
-			f_2, err_3 := ergo__ReadSlice_186(env, r)
+			f_2, err_3 := ergo__ReadSlice_190(env, r)
 			if err_3 != nil {
 				return *new(code__Pair), err_3
 			}
@@ -23650,7 +23650,7 @@ func ergo__ReadPair_4(env *ergo__Env, r json__Stream) (code__Pair, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_185(env *ergo__Env, r json__Stream) ([]code__Pair, error) {
+func ergo__ReadSlice_189(env *ergo__Env, r json__Stream) ([]code__Pair, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Pair), err
 	}
@@ -23698,7 +23698,7 @@ func ergo__ReadMachineView_4(env *ergo__Env, r json__Stream) (code__MachineView,
 			out.Graph = f_2
 			seen_2 = true
 		case "reachable":
-			f_3, err_4 := ergo__ReadSlice_185(env, r)
+			f_3, err_4 := ergo__ReadSlice_189(env, r)
 			if err_4 != nil {
 				return *new(code__MachineView), err_4
 			}
@@ -23724,7 +23724,7 @@ func ergo__ReadMachineView_4(env *ergo__Env, r json__Stream) (code__MachineView,
 	return out, nil
 }
 
-func ergo__ReadSlice_182(env *ergo__Env, r json__Stream) ([]code__MachineView, error) {
+func ergo__ReadSlice_186(env *ergo__Env, r json__Stream) ([]code__MachineView, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__MachineView), err
 	}
@@ -24609,6 +24609,7 @@ func ergo__Clonescan(v json__scan) json__scan {
 	c.ctx = slices.Clone(v.ctx)
 	c.q = slices.Clone(v.q)
 	c.frames = slices.Clone(v.frames)
+	c.keyCache = slices.Clone(v.keyCache)
 	return c
 }
 
@@ -24640,7 +24641,7 @@ func (r json__Stream) BeginObject(env *ergo__Env) error {
 						goto inl
 					}
 					(s).advance()
-					var f json__frame = json__frame{list: list, n: int(0), key: "", has: false}
+					var f json__frame = json__frame{list: list, n: int(0), key: "", keyStart: int(0), keyEnd: int(0), keySpan: false, has: false}
 					t := s.nf
 					v_5 := len(s.frames)
 					if t < v_5 {
@@ -24770,6 +24771,9 @@ func (r json__Stream) More(env *ergo__Env) bool {
 						(s).advance()
 						var f json__frame = s.frames[(n - int(1))]
 						f.key = v_2.text
+						f.keyStart = v_2.start
+						f.keyEnd = v_2.end
+						f.keySpan = v_2.span
 						f.has = true
 						s.frames[(n - int(1))] = f
 					}
@@ -24808,14 +24812,31 @@ func (r json__Stream) More(env *ergo__Env) bool {
 
 func (r json__Stream) Key(env *ergo__Env) string {
 	env.task.Check()
-	v_2 := ergo.RefModifyInPlace[json__scan, string](env.task, r.st, func(p_1 *json__scan) string {
+	v_3 := ergo.RefModifyInPlace[json__scan, string](env.task, r.st, func(p_1 *json__scan) string {
 		r_1, _ := func(env_1 *ergo__Env, p *json__scan) (string, error) {
-			v := (&(*p)).key()
+			var v string
+			{
+				var s *json__scan = (&(*p))
+				var n int = s.nf
+				if n <= int(0) {
+					v = ""
+					goto inl
+				}
+				var f json__frame = s.frames[(n - int(1))]
+				if f.keySpan {
+					v_1 := (s).streamInternSpan(f.keyStart, f.keyEnd)
+					v = v_1
+					goto inl
+				}
+				v = f.key
+			}
+		inl:
+			_ = 0
 			return v, nil
 		}(env, p_1)
 		return r_1
-	}, func(v_1 json__scan) json__scan { return ergo__Clonescan(v_1) }, true, true)
-	return v_2
+	}, func(v_2 json__scan) json__scan { return ergo__Clonescan(v_2) }, true, true)
+	return v_3
 }
 
 func (r json__Stream) BeginList(env *ergo__Env) error {
@@ -24846,7 +24867,7 @@ func (r json__Stream) BeginList(env *ergo__Env) error {
 						goto inl
 					}
 					(s).advance()
-					var f json__frame = json__frame{list: list, n: int(0), key: "", has: false}
+					var f json__frame = json__frame{list: list, n: int(0), key: "", keyStart: int(0), keyEnd: int(0), keySpan: false, has: false}
 					t := s.nf
 					v_5 := len(s.frames)
 					if t < v_5 {
@@ -24905,7 +24926,7 @@ func (r json__Stream) BeginList(env *ergo__Env) error {
 func (r json__Stream) String(env *ergo__Env) (string, error) {
 	env.task.Check()
 	for {
-		v_13 := ergo.RefModifyInPlace[json__scan, json__got[string]](env.task, r.st, func(p_1 *json__scan) json__got[string] {
+		v_14 := ergo.RefModifyInPlace[json__scan, json__got[string]](env.task, r.st, func(p_1 *json__scan) json__got[string] {
 			r_1, _ := func(env_1 *ergo__Env, p *json__scan) (json__got[string], error) {
 				v := (&(*p)).opening()
 				var v_1 string
@@ -24929,29 +24950,35 @@ func (r json__Stream) String(env *ergo__Env) (string, error) {
 						v_1 = ""
 						goto inl
 					} else {
-						if v_2.raw {
-							var v_5 string
-							{
-								var text_1 string = v_2.text
-								v_6 := strings__NewBuilder()
-								t := &v_6
-								v_7 := len(text_1)
-								(t).Grow(v_7)
-								(&v_6).WriteString(text_1)
-								v_5 = (v_6).ergo__strings__StringOwned(env_1)
-
-							}
+						if v_2.span {
+							v_5 := json__streamOwnSpan(env_1, s.buf, v_2.start, v_2.end)
 							v_1 = v_5
 							goto inl
 						} else {
-							v_1 = v_2.text
-							goto inl
+							if v_2.raw {
+								var v_6 string
+								{
+									var text_1 string = v_2.text
+									v_7 := strings__NewBuilder()
+									t := &v_7
+									v_8 := len(text_1)
+									(t).Grow(v_8)
+									(&v_7).WriteString(text_1)
+									v_6 = (v_7).ergo__strings__StringOwned(env_1)
+
+								}
+								v_1 = v_6
+								goto inl
+							} else {
+								v_1 = v_2.text
+								goto inl
+							}
 						}
 					}
 				}
 			inl:
 				_ = 0
-				var v_9 json__got[string]
+				var v_10 json__got[string]
 				{
 					var s_1 *json__scan = (&(*p))
 
@@ -24964,32 +24991,32 @@ func (r json__Stream) String(env *ergo__Env) (string, error) {
 							}
 							s_1.wrong = v.wrong
 							s_1.starved = false
-							v_9 = json__got[string]{v: v_1, wrong: false, path: "", starved: true}
+							v_10 = json__got[string]{v: v_1, wrong: false, path: "", starved: true}
 							goto inl_5
 						}
-						v_9 = json__got[string]{v: v_1, wrong: false, path: "", starved: false}
+						v_10 = json__got[string]{v: v_1, wrong: false, path: "", starved: false}
 					}
 				inl_5:
 					_ = 0
-					if (!v_9.starved) && s_1.wrong {
+					if (!v_10.starved) && s_1.wrong {
 						t_1 := v_1
-						v_11 := (s_1).path(env_1)
-						v_9 = json__got[string]{v: t_1, wrong: true, path: v_11, starved: false}
+						v_12 := (s_1).path(env_1)
+						v_10 = json__got[string]{v: t_1, wrong: true, path: v_12, starved: false}
 						goto inl_4
 					}
 
 				}
 			inl_4:
 				_ = 0
-				return v_9, nil
+				return v_10, nil
 			}(env, p_1)
 			return r_1
-		}, func(v_12 json__scan) json__scan { return ergo__Clonescan(v_12) }, true, true)
-		if v_13.wrong {
-			return "", ergo__WireWrongKind{Path: v_13.path, Want: "a string"}
+		}, func(v_13 json__scan) json__scan { return ergo__Clonescan(v_13) }, true, true)
+		if v_14.wrong {
+			return "", ergo__WireWrongKind{Path: v_14.path, Want: "a string"}
 		}
-		if !v_13.starved {
-			return v_13.v, nil
+		if !v_14.starved {
+			return v_14.v, nil
 		}
 		(r).refill(env)
 	}
@@ -25621,7 +25648,7 @@ func (r json__Stream) Bool(env *ergo__Env) (bool, error) {
 func (r json__Stream) Int(env *ergo__Env) (int64, error) {
 	env.task.Check()
 	for {
-		v_12 := ergo.RefModifyInPlace[json__scan, json__got[int64]](env.task, r.st, func(p_1 *json__scan) json__got[int64] {
+		v_15 := ergo.RefModifyInPlace[json__scan, json__got[int64]](env.task, r.st, func(p_1 *json__scan) json__got[int64] {
 			r_1, _ := func(env_1 *ergo__Env, p *json__scan) (json__got[int64], error) {
 				v := (&(*p)).opening()
 				var v_1 int64
@@ -25647,13 +25674,24 @@ func (r json__Stream) Int(env *ergo__Env) (int64, error) {
 					}
 					var small int64
 					var ok bool
-					v_5 := json__smallInt(v_2.text)
-					small, ok = v_5.F0, v_5.F1
+					if v_2.span {
+						v_5 := json__streamSmallIntSpan(s.buf, v_2.start, v_2.end)
+						small, ok = v_5.F0, v_5.F1
+					} else {
+						{
+							var text_1 string = v_2.text
+							t := text_1
+							v_6 := len(text_1)
+							v_7 := json__streamSmallIntSpan(t, int(0), v_6)
+							small, ok = v_7.F0, v_7.F1
+						}
+					}
 					if ok {
 						v_1 = small
 						goto inl
 					}
-					v_6, err := ergo.StrconvParseInt(v_2.text, int(10), int(64))
+					v_8 := json__streamTokText(s.buf, v_2)
+					v_9, err := ergo.StrconvParseInt(v_8, int(10), int(64))
 
 					if err != nil {
 						switch err.(type) {
@@ -25664,13 +25702,13 @@ func (r json__Stream) Int(env *ergo__Env) (int64, error) {
 							panic(err)
 						}
 					} else {
-						v_1 = v_6
+						v_1 = v_9
 					}
 
 				}
 			inl:
 				_ = 0
-				var v_8 json__got[int64]
+				var v_11 json__got[int64]
 				{
 					var s_1 *json__scan = (&(*p))
 
@@ -25683,32 +25721,32 @@ func (r json__Stream) Int(env *ergo__Env) (int64, error) {
 							}
 							s_1.wrong = v.wrong
 							s_1.starved = false
-							v_8 = json__got[int64]{v: v_1, wrong: false, path: "", starved: true}
-							goto inl_4
+							v_11 = json__got[int64]{v: v_1, wrong: false, path: "", starved: true}
+							goto inl_5
 						}
-						v_8 = json__got[int64]{v: v_1, wrong: false, path: "", starved: false}
+						v_11 = json__got[int64]{v: v_1, wrong: false, path: "", starved: false}
 					}
-				inl_4:
+				inl_5:
 					_ = 0
-					if (!v_8.starved) && s_1.wrong {
-						t := v_1
-						v_10 := (s_1).path(env_1)
-						v_8 = json__got[int64]{v: t, wrong: true, path: v_10, starved: false}
-						goto inl_3
+					if (!v_11.starved) && s_1.wrong {
+						t_1 := v_1
+						v_13 := (s_1).path(env_1)
+						v_11 = json__got[int64]{v: t_1, wrong: true, path: v_13, starved: false}
+						goto inl_4
 					}
 
 				}
-			inl_3:
+			inl_4:
 				_ = 0
-				return v_8, nil
+				return v_11, nil
 			}(env, p_1)
 			return r_1
-		}, func(v_11 json__scan) json__scan { return ergo__Clonescan(v_11) }, true, true)
-		if v_12.wrong {
-			return 0, ergo__WireWrongKind{Path: v_12.path, Want: "an integer"}
+		}, func(v_14 json__scan) json__scan { return ergo__Clonescan(v_14) }, true, true)
+		if v_15.wrong {
+			return 0, ergo__WireWrongKind{Path: v_15.path, Want: "an integer"}
 		}
-		if !v_12.starved {
-			return v_12.v, nil
+		if !v_15.starved {
+			return v_15.v, nil
 		}
 		(r).refill(env)
 	}
@@ -28869,6 +28907,7 @@ type json__scan struct {
 	q        []json__tok
 	frames   []json__frame
 	rare     json__rare
+	keyCache []string
 	i        int
 	mark     int
 	maxDepth int
@@ -28906,7 +28945,7 @@ func (s *json__scan) opening() json__place {
 	if s.nf > int(0) {
 		v = s.frames[(s.nf - int(1))]
 	} else {
-		v = json__frame{list: false, n: int(0), key: "", has: false}
+		v = json__frame{list: false, n: int(0), key: "", keyStart: int(0), keyEnd: int(0), keySpan: false, has: false}
 	}
 	var top json__frame = v
 	return json__place{qi: s.qi, nf: s.nf, top: top, wrong: s.wrong}
@@ -28929,9 +28968,12 @@ const json__kList int = int(4)
 const json__kObject int = int(5)
 
 type json__tok struct {
-	text string
-	kind int
-	raw  bool
+	text  string
+	kind  int
+	start int
+	end   int
+	raw   bool
+	span  bool
 }
 
 func (s *json__scan) peekAt(env *ergo__Env, k int) json__tok {
@@ -28978,10 +29020,13 @@ func (s *json__scan) advance() {
 }
 
 type json__frame struct {
-	key  string
-	n    int
-	list bool
-	has  bool
+	key      string
+	n        int
+	keyStart int
+	keyEnd   int
+	list     bool
+	keySpan  bool
+	has      bool
 }
 
 func (s *json__scan) path(env *ergo__Env) string {
@@ -29013,7 +29058,11 @@ func (s *json__scan) path(env *ergo__Env) string {
 		if v_6 > int(0) {
 			(&v).WriteByte_(uint8(46))
 		}
-		(&v).WriteString(f.key)
+		if f.keySpan {
+			json__streamWriteSpan((&v), s.buf, f.keyStart, f.keyEnd)
+		} else {
+			(&v).WriteString(f.key)
+		}
 	}
 	v_7 := (v).ergo__strings__StringOwned(env)
 	return v_7
@@ -29041,9 +29090,29 @@ func (s *json__scan) tag(env *ergo__Env) string {
 			return ""
 		}
 		v_1 := (s).peekAt(env, (k + int(1)))
-		if (v.text == "_tag") && (v_1.kind == json__kString) {
+		var v_2 bool
+		{
+			var b string = s.buf
+			var want string = "_tag"
+			if v.span {
+				v_3 := json__streamSpanEq(b, v.start, v.end, want)
+				v_2 = v_3
+				goto inl
+			}
+			v_2 = (v.text == want)
+		}
+	inl:
+		_ = 0
+		if v_2 && (v_1.kind == json__kString) {
 			s.wrong = false
-			return v_1.text
+			var v_4 string
+			if v_1.span {
+				v_5 := (s).streamInternSpan(v_1.start, v_1.end)
+				v_4 = v_5
+			} else {
+				v_4 = v_1.text
+			}
+			return v_4
 		}
 		k = (s).after(env, (k + int(1)))
 	}
@@ -29057,16 +29126,64 @@ const json__kBad int = int(9)
 
 const json__kKey int = int(7)
 
-func (s *json__scan) key() string {
-	var n int = s.nf
-	if n > int(0) {
-		return s.frames[(n - int(1))].key
-	} else {
+func (s *json__scan) streamInternSpan(start int, end_1 int) string {
+	var n int = (end_1 - start)
+	if n <= int(0) {
 		return ""
 	}
+	if n > int(64) {
+		return s.buf[start:end_1]
+	}
+	var b string = s.buf
+	var h uint64 = uint64(14695981039346656037)
+	t := (ergo__Range[int]{Start: start, End: end_1})
+	for i := t.Start; i < t.End; i++ {
+		var k int = i
+		h = ((h ^ uint64(b[k])) * uint64(1099511628211))
+	}
+	var slot int = int((h & uint64(63)))
+	v_1 := len(s.keyCache)
+	if v_1 == int(64) {
+		var cached string = s.keyCache[slot]
+		v_2 := len(cached)
+		b_1 := (v_2 == n)
+		if b_1 {
+			v_3 := json__streamSpanEq(b, start, end_1, cached)
+			b_1 = v_3
+		}
+		if b_1 {
+			return cached
+		}
+	} else {
+		v_4 := ergo.WithCapacity[string](int(64))
+		t_1 := (ergo__Range[int]{Start: int(0), End: int(64)})
+		v_4 = ergo.Reserve(v_4, max(int(t_1.End-t_1.Start), 0))
+		for i_1 := t_1.Start; i_1 < t_1.End; i_1++ {
+			v_4 = ergo__Append[string](v_4, "")
+		}
+		s.keyCache = v_4
+	}
+	var k_1 string = b[start:end_1]
+	s.keyCache[slot] = k_1
+	return k_1
 }
 
 const json__kString int = int(3)
+
+func json__streamOwnSpan(env *ergo__Env, b string, start int, end_1 int) string {
+	if end_1 <= start {
+		return ""
+	}
+	v := strings__NewBuilder()
+	(&v).Grow((end_1 - start))
+	t := (ergo__Range[int]{Start: start, End: end_1})
+	for i := t.Start; i < t.End; i++ {
+		var k int = i
+		(&v).WriteByte_(b[k])
+	}
+	v_2 := (v).ergo__strings__StringOwned(env)
+	return v_2
+}
 
 type strings__Builder struct {
 	buf []uint8
@@ -29125,6 +29242,9 @@ func (s *json__scan) end(env *ergo__Env) {
 				(s).advance()
 				var f json__frame = s.frames[(n - int(1))]
 				f.key = v_1.text
+				f.keyStart = v_1.start
+				f.keyEnd = v_1.end
+				f.keySpan = v_1.span
 				f.has = true
 				s.frames[(n - int(1))] = f
 			}
@@ -29177,35 +29297,26 @@ const json__kBool int = int(1)
 
 const json__kNumber int = int(2)
 
-func json__smallInt(text_1 string) struct {
+func json__streamSmallIntSpan(text_1 string, lo int, hi int) struct {
 	F0 int64
 	F1 bool
 } {
 	var v int
-	v_1 := len(text_1)
-	if (v_1 > int(0)) && (text_1[int(0)] == uint8(45)) {
+	if (hi > lo) && (text_1[lo] == uint8(45)) {
 		v = int(1)
 	} else {
 		v = int(0)
 	}
 	var start int = v
-	v_2 := len(text_1)
-	b := (v_2 == start)
-	if !b {
-		v_3 := len(text_1)
-		b = ((v_3 - start) > int(18))
-	}
-	if b {
+	if ((hi - lo) == start) || (((hi - lo) - start) > int(18)) {
 		return struct {
 			F0 int64
 			F1 bool
 		}{F0: int64(0), F1: false}
 	}
 	var n int64 = int64(0)
-	t := start
-	v_4 := len(text_1)
-	t_1 := (ergo__Range[int]{Start: t, End: v_4})
-	for i := t_1.Start; i < t_1.End; i++ {
+	t := (ergo__Range[int]{Start: (lo + start), End: hi})
+	for i := t.Start; i < t.End; i++ {
 		var i_1 int = i
 		var c_1 uint8 = text_1[i_1]
 		if (c_1 < uint8(48)) || (c_1 > uint8(57)) {
@@ -29216,16 +29327,23 @@ func json__smallInt(text_1 string) struct {
 		}
 		n = ((n * int64(10)) + int64((c_1 - uint8(48))))
 	}
-	var v_6 int64
+	var v_2 int64
 	if start == int(1) {
-		v_6 = (-n)
+		v_2 = (-n)
 	} else {
-		v_6 = n
+		v_2 = n
 	}
 	return struct {
 		F0 int64
 		F1 bool
-	}{F0: v_6, F1: true}
+	}{F0: v_2, F1: true}
+}
+
+func json__streamTokText(b string, t json__tok) string {
+	if t.span {
+		return b[t.start:t.end]
+	}
+	return t.text
 }
 
 func ergo__textergo__WireWrongKind(v ergo__WireWrongKind) string {
@@ -32426,97 +32544,100 @@ func (s *json__scan) token(env *ergo__Env) json__tok {
 		return json__badTok
 	}
 	if s.state == json__sEnd {
-		return json__tok{kind: json__kDone, text: "", raw: false}
+		v := json__streamTextTok(json__kDone, "", false)
+		return v
 	}
 	(s).ws()
 	if (s.seq && (s.nc == int(0))) && ((s.state == json__sRoot) || (s.state == json__sValue)) {
-		var v bool
+		var v_1 bool
 		{
 			var n int = int(1)
-			v_1 := len(s.buf)
-			if (v_1 - s.i) >= n {
-				v = true
+			v_2 := len(s.buf)
+			if (v_2 - s.i) >= n {
+				v_1 = true
 				goto inl
 			}
-			v = (s).needMore(n)
+			v_1 = (s).needMore(n)
 
 		}
 	inl:
 		_ = 0
-		if v {
+		if v_1 {
 			s.state = json__sValue
-			v_3 := (s).value(env)
-			return v_3
+			v_4 := (s).value(env)
+			return v_4
 		}
 		s.state = json__sRoot
 	}
 	if s.state == json__sRoot {
-		var v_4 bool
+		var v_5 bool
 		{
 			var n_1 int = int(1)
-			v_5 := len(s.buf)
-			if (v_5 - s.i) >= n_1 {
-				v_4 = true
+			v_6 := len(s.buf)
+			if (v_6 - s.i) >= n_1 {
+				v_5 = true
 				goto inl_1
 			}
-			v_4 = (s).needMore(n_1)
+			v_5 = (s).needMore(n_1)
 
 		}
 	inl_1:
 		_ = 0
-		if v_4 {
+		if v_5 {
 			t := s
-			v_7 := (s).pos()
-			(t).fail(v_7, "text after the value")
+			v_8 := (s).pos()
+			(t).fail(v_8, "text after the value")
 		}
 		b := s.bad
 		if !b {
-			v_8 := (s).failedRead()
-			b = v_8
+			v_9 := (s).failedRead()
+			b = v_9
 		}
 		if b {
 			t_1 := s
-			v_9 := (s).pos()
-			(t_1).fail(v_9, "the read failed")
+			v_10 := (s).pos()
+			(t_1).fail(v_10, "the read failed")
 			return json__badTok
 		}
 		s.state = json__sEnd
-		return json__tok{kind: json__kDone, text: "", raw: false}
+		v_11 := json__streamTextTok(json__kDone, "", false)
+		return v_11
 	}
 	if (s.state == json__sFirst) || (s.state == json__sAfter) {
 		var list bool = s.ctx[(s.nc - int(1))]
-		var v_10 bool
+		var v_12 bool
 		{
 			var n_2 int = int(1)
-			v_11 := len(s.buf)
-			if (v_11 - s.i) >= n_2 {
-				v_10 = true
+			v_13 := len(s.buf)
+			if (v_13 - s.i) >= n_2 {
+				v_12 = true
 				goto inl_2
 			}
-			v_10 = (s).needMore(n_2)
+			v_12 = (s).needMore(n_2)
 
 		}
 	inl_2:
 		_ = 0
-		if v_10 {
+		if v_12 {
 			var c_1 uint8 = s.buf[s.i]
 			if (list && (c_1 == uint8(93))) || ((!list) && (c_1 == uint8(125))) {
 				s.i = (s.i + int(1))
 				s.nc = (s.nc - int(1))
-				var v_13 int
+				var v_15 int
 				if s.nc == int(0) {
-					v_13 = json__sRoot
+					v_15 = json__sRoot
 				} else {
-					v_13 = json__sAfter
+					v_15 = json__sAfter
 				}
-				s.state = v_13
-				return json__tok{kind: json__kClose, text: "", raw: false}
+				s.state = v_15
+				v_16 := json__streamTextTok(json__kClose, "", false)
+				return v_16
 			}
 			if s.state == json__sAfter {
 				if c_1 != uint8(44) {
 					t_2 := s
-					v_14 := (s).pos()
-					(t_2).fail(v_14, "no comma or closing bracket")
+					v_17 := (s).pos()
+					(t_2).fail(v_17, "no comma or closing bracket")
 					return json__badTok
 				}
 				s.i = (s.i + int(1))
@@ -32525,70 +32646,70 @@ func (s *json__scan) token(env *ergo__Env) json__tok {
 		} else {
 			if s.state == json__sAfter {
 				t_3 := s
-				v_15 := (s).pos()
-				(t_3).fail(v_15, "the text ends inside a list or object")
+				v_18 := (s).pos()
+				(t_3).fail(v_18, "the text ends inside a list or object")
 				return json__badTok
 			}
 		}
-		var v_16 int
+		var v_19 int
 		if list {
-			v_16 = json__sValue
+			v_19 = json__sValue
 		} else {
-			v_16 = json__sKey
+			v_19 = json__sKey
 		}
-		s.state = v_16
+		s.state = v_19
 	}
 	if s.state == json__sKey {
-		var v_17 bool
+		var v_20 bool
 		{
 			var n_3 int = int(1)
-			v_18 := len(s.buf)
-			if (v_18 - s.i) >= n_3 {
-				v_17 = true
+			v_21 := len(s.buf)
+			if (v_21 - s.i) >= n_3 {
+				v_20 = true
 				goto inl_3
 			}
-			v_17 = (s).needMore(n_3)
+			v_20 = (s).needMore(n_3)
 
 		}
 	inl_3:
 		_ = 0
-		if (!v_17) || (s.buf[s.i] != uint8(34)) {
+		if (!v_20) || (s.buf[s.i] != uint8(34)) {
 			t_4 := s
-			v_20 := (s).pos()
-			(t_4).fail(v_20, "an object key that is not a string")
+			v_23 := (s).pos()
+			(t_4).fail(v_23, "an object key that is not a string")
 			return json__badTok
 		}
-		v_21 := (s).str(env)
+		v_24 := (s).str(env)
 		(s).ws()
 		if s.bad {
 			return json__badTok
 		}
-		var v_22 bool
+		var v_25 bool
 		{
 			var n_4 int = int(1)
-			v_23 := len(s.buf)
-			if (v_23 - s.i) >= n_4 {
-				v_22 = true
+			v_26 := len(s.buf)
+			if (v_26 - s.i) >= n_4 {
+				v_25 = true
 				goto inl_4
 			}
-			v_22 = (s).needMore(n_4)
+			v_25 = (s).needMore(n_4)
 
 		}
 	inl_4:
 		_ = 0
-		if (!v_22) || (s.buf[s.i] != uint8(58)) {
+		if (!v_25) || (s.buf[s.i] != uint8(58)) {
 			t_5 := s
-			v_25 := (s).pos()
-			(t_5).fail(v_25, "no colon after an object key")
+			v_28 := (s).pos()
+			(t_5).fail(v_28, "no colon after an object key")
 			return json__badTok
 		}
 		s.i = (s.i + int(1))
 		s.state = json__sValue
-		return json__tok{kind: json__kKey, text: v_21.text, raw: v_21.raw}
+		return json__tok{kind: json__kKey, text: v_24.text, start: v_24.start, end: v_24.end, raw: v_24.raw, span: v_24.span}
 	}
 	(s).ws()
-	v_26 := (s).value(env)
-	return v_26
+	v_29 := (s).value(env)
+	return v_29
 }
 
 func (s *json__scan) push(t json__tok) {
@@ -32614,6 +32735,14 @@ func (b strings__Builder) Len() int {
 
 func (b *strings__Builder) WriteByte_(c uint8) {
 	b.buf = ergo__Append[uint8](b.buf, c)
+}
+
+func json__streamWriteSpan(out *strings__Builder, b string, start int, end_1 int) {
+	t := (ergo__Range[int]{Start: start, End: end_1})
+	for i := t.Start; i < t.End; i++ {
+		var k int = i
+		(out).WriteByte_(b[k])
+	}
 }
 
 func (s *json__scan) readChunk(env *ergo__Env) {
@@ -32644,6 +32773,7 @@ func (s *json__scan) readChunk(env *ergo__Env) {
 		t := k.total
 		v_1 := len(c_1.Value)
 		k.total = (t + v_1)
+		(s).streamMaterializeSpans()
 		var v_2 int
 		if s.mark >= int(0) {
 			v_2 = s.mark
@@ -32687,7 +32817,7 @@ func (s *json__scan) readChunk(env *ergo__Env) {
 		k.eof = true
 		s.rare = k
 	default:
-		panic("ergo: defect: no case of the match at std/json/stream.ergo:304:2 matched")
+		panic("ergo: defect: no case of the match at std/json/stream.ergo:424:2 matched")
 	}
 }
 
@@ -32712,57 +32842,83 @@ func (s *json__scan) tagFirst() {
 	}
 	t_1 := (j + int(6))
 	v_2 := len(b)
-	if (t_1 > v_2) || (b[j:(j+int(6))] != "\"_tag\"") {
+	b_2 := (t_1 > v_2)
+	if !b_2 {
+		v_3 := json__streamSpanEq(b, j, (j + int(6)), "\"_tag\"")
+		b_2 = (!v_3)
+	}
+	if b_2 {
 		return
 	}
 	j = (j + int(6))
 	for {
 		t_2 := j
-		v_3 := len(b)
-		b_2 := (t_2 < v_3)
-		if b_2 {
-			v_4 := json__space(b[j])
-			b_2 = v_4
-		}
-		if !(b_2) {
-			break
-		}
-		j = (j + int(1))
-	}
-	t_3 := j
-	v_5 := len(b)
-	if (t_3 >= v_5) || (b[j] != uint8(58)) {
-		return
-	}
-	j = (j + int(1))
-	for {
-		t_4 := j
-		v_6 := len(b)
-		b_3 := (t_4 < v_6)
+		v_4 := len(b)
+		b_3 := (t_2 < v_4)
 		if b_3 {
-			v_7 := json__space(b[j])
-			b_3 = v_7
+			v_5 := json__space(b[j])
+			b_3 = v_5
 		}
 		if !(b_3) {
 			break
 		}
 		j = (j + int(1))
 	}
+	t_3 := j
+	v_6 := len(b)
+	if (t_3 >= v_6) || (b[j] != uint8(58)) {
+		return
+	}
+	j = (j + int(1))
+	for {
+		t_4 := j
+		v_7 := len(b)
+		b_4 := (t_4 < v_7)
+		if b_4 {
+			v_8 := json__space(b[j])
+			b_4 = v_8
+		}
+		if !(b_4) {
+			break
+		}
+		j = (j + int(1))
+	}
 	t_5 := j
-	v_8 := len(b)
-	if (t_5 >= v_8) || (b[j] != uint8(34)) {
+	v_9 := len(b)
+	if (t_5 >= v_9) || (b[j] != uint8(34)) {
 		return
 	}
-	v_9 := json__plainRun(b, (j + int(1)))
-	t_6 := v_9
-	v_10 := len(b)
-	if (t_6 >= v_10) || (b[v_9] != uint8(34)) {
+	v_10 := json__plainRun(b, (j + int(1)))
+	t_6 := v_10
+	v_11 := len(b)
+	if (t_6 >= v_11) || (b[v_10] != uint8(34)) {
 		return
 	}
-	(s).push(json__tok{kind: json__kKey, text: "_tag", raw: true})
-	(s).push(json__tok{kind: json__kString, text: b[(j + int(1)):v_9], raw: true})
-	s.i = (v_9 + int(1))
+	t_7 := s
+	v_12 := json__streamTextTok(json__kKey, "_tag", true)
+	(t_7).push(v_12)
+	t_8 := s
+	v_13 := json__streamSpanTok(json__kString, (j + int(1)), v_10)
+	(t_8).push(v_13)
+	s.i = (v_10 + int(1))
 	s.state = json__sAfter
+}
+
+func json__streamSpanEq(b string, start int, end_1 int, want string) bool {
+	t := (end_1 - start)
+	v := len(want)
+	if t != v {
+		return false
+	}
+	v_1 := len(want)
+	t_1 := (ergo__Range[int]{Start: int(0), End: v_1})
+	for i := t_1.Start; i < t_1.End; i++ {
+		var k int = i
+		if b[(start+k)] != want[k] {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *json__scan) after(env *ergo__Env, k int) int {
@@ -34256,7 +34412,7 @@ func ergo__EncodeAmbiguous(env *ergo__Env, w ergo__Writer, v code__Ambiguous) {
 	w.Key(env.task, "address")
 	w.String(env.task, string(v.Address))
 	w.Key(env.task, "candidates")
-	ergo__EncodeSlice_40(env, w, v.Candidates)
+	ergo__EncodeSlice_41(env, w, v.Candidates)
 	w.EndObject(env.task)
 }
 
@@ -34277,7 +34433,7 @@ func ergo__DecodeAmbiguous(env *ergo__Env, r ergo__Reader) (code__Ambiguous, err
 			out.Address = f
 			seen = true
 		case "candidates":
-			f_1, err_2 := ergo__DecodeSlice_40(env, r)
+			f_1, err_2 := ergo__DecodeSlice_41(env, r)
 			if err_2 != nil {
 				return *new(code__Ambiguous), err_2
 			}
@@ -34310,7 +34466,7 @@ func ergo__WriteAmbiguous(env *ergo__Env, wv json__text, v code__Ambiguous) json
 	(w).plainBody(string("candidates"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Candidates)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Candidates)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -34333,7 +34489,7 @@ func ergo__ReadAmbiguous(env *ergo__Env, r codec__Replay) (code__Ambiguous, erro
 			out.Address = f
 			seen = true
 		case "candidates":
-			f_1, err_2 := ergo__ReadSlice_40(env, r)
+			f_1, err_2 := ergo__ReadSlice_41(env, r)
 			if err_2 != nil {
 				return *new(code__Ambiguous), err_2
 			}
@@ -34370,7 +34526,7 @@ func ergo__ReadAmbiguous_1(env *ergo__Env, r config__reader) (code__Ambiguous, e
 			out.Address = f
 			seen = true
 		case "candidates":
-			f_1, err_2 := ergo__ReadSlice_80(env, r)
+			f_1, err_2 := ergo__ReadSlice_82(env, r)
 			if err_2 != nil {
 				return *new(code__Ambiguous), err_2
 			}
@@ -34407,7 +34563,7 @@ func ergo__ReadAmbiguous_2(env *ergo__Env, r http__queryReader) (code__Ambiguous
 			out.Address = f
 			seen = true
 		case "candidates":
-			f_1, err_2 := ergo__ReadSlice_120(env, r)
+			f_1, err_2 := ergo__ReadSlice_123(env, r)
 			if err_2 != nil {
 				return *new(code__Ambiguous), err_2
 			}
@@ -34444,7 +34600,7 @@ func ergo__ReadAmbiguous_3(env *ergo__Env, r json__Reader_1) (code__Ambiguous, e
 			out.Address = f
 			seen = true
 		case "candidates":
-			f_1, err_2 := ergo__ReadSlice_160(env, r)
+			f_1, err_2 := ergo__ReadSlice_164(env, r)
 			if err_2 != nil {
 				return *new(code__Ambiguous), err_2
 			}
@@ -34481,7 +34637,7 @@ func ergo__ReadAmbiguous_4(env *ergo__Env, r json__Stream) (code__Ambiguous, err
 			out.Address = f
 			seen = true
 		case "candidates":
-			f_1, err_2 := ergo__ReadSlice_200(env, r)
+			f_1, err_2 := ergo__ReadSlice_205(env, r)
 			if err_2 != nil {
 				return *new(code__Ambiguous), err_2
 			}
@@ -36182,6 +36338,10 @@ type io__Source interface {
 	Read(*rt.Task) (option__Option[string], error)
 }
 
+func json__streamTextTok(kind_1 int, text_1 string, raw_1 bool) json__tok {
+	return json__tok{kind: kind_1, text: text_1, start: int(0), end: int(0), raw: raw_1, span: false}
+}
+
 func json__space(c_1 uint8) bool {
 	return ((((c_1 == uint8(32)) || (c_1 == uint8(9))) || (c_1 == uint8(10))) || (c_1 == uint8(13)))
 }
@@ -36267,169 +36427,176 @@ inl:
 		} else {
 			v_11 = json__kObject
 		}
-		return json__tok{kind: v_11, text: "", raw: false}
+		v_12 := json__streamTextTok(v_11, "", false)
+		return v_12
 	}
 	var t_4 json__tok = json__badTok
 	if c_1 == uint8(34) {
 		t_4 = (s).str(env)
 	} else {
 		if c_1 == uint8(116) {
-			var v_13 json__tok
+			var v_14 json__tok
 			{
 				var word string = "true"
 				t_5 := s
-				v_14 := len(word)
-				var v_15 bool
+				v_15 := len(word)
+				var v_16 bool
 				{
-					var n_2 int = v_14
-					v_16 := len(t_5.buf)
-					if (v_16 - t_5.i) >= n_2 {
-						v_15 = true
+					var n_2 int = v_15
+					v_17 := len(t_5.buf)
+					if (v_17 - t_5.i) >= n_2 {
+						v_16 = true
 						goto inl_4
 					}
-					v_15 = (t_5).needMore(n_2)
+					v_16 = (t_5).needMore(n_2)
 
 				}
 			inl_4:
 				_ = 0
-				b := (!v_15)
+				b := (!v_16)
 				if !b {
 					t_6 := s.buf
 					t_7 := s.i
 					t_8 := s.i
-					v_18 := len(word)
-					b = (t_6[t_7:(t_8+v_18)] != word)
+					v_19 := len(word)
+					v_20 := json__streamSpanEq(t_6, t_7, (t_8 + v_19), word)
+					b = (!v_20)
 				}
 				if b {
 					t_9 := s
-					v_19 := (s).pos()
-					(t_9).fail(v_19, "an invalid literal")
-					v_13 = json__badTok
+					v_21 := (s).pos()
+					(t_9).fail(v_21, "an invalid literal")
+					v_14 = json__badTok
 					goto inl_3
 				}
 				t_10 := s.i
-				v_20 := len(word)
-				s.i = (t_10 + v_20)
-				v_13 = json__tok{kind: json__kBool, text: word, raw: true}
+				v_22 := len(word)
+				s.i = (t_10 + v_22)
+				v_14 = json__streamTextTok(json__kBool, word, true)
+
 			}
 		inl_3:
 			_ = 0
-			t_4 = v_13
+			t_4 = v_14
 		} else {
 			if c_1 == uint8(102) {
-				var v_21 json__tok
+				var v_24 json__tok
 				{
 					var word_1 string = "false"
 					t_11 := s
-					v_22 := len(word_1)
-					var v_23 bool
+					v_25 := len(word_1)
+					var v_26 bool
 					{
-						var n_3 int = v_22
-						v_24 := len(t_11.buf)
-						if (v_24 - t_11.i) >= n_3 {
-							v_23 = true
+						var n_3 int = v_25
+						v_27 := len(t_11.buf)
+						if (v_27 - t_11.i) >= n_3 {
+							v_26 = true
 							goto inl_6
 						}
-						v_23 = (t_11).needMore(n_3)
+						v_26 = (t_11).needMore(n_3)
 
 					}
 				inl_6:
 					_ = 0
-					b_1 := (!v_23)
+					b_1 := (!v_26)
 					if !b_1 {
 						t_12 := s.buf
 						t_13 := s.i
 						t_14 := s.i
-						v_26 := len(word_1)
-						b_1 = (t_12[t_13:(t_14+v_26)] != word_1)
+						v_29 := len(word_1)
+						v_30 := json__streamSpanEq(t_12, t_13, (t_14 + v_29), word_1)
+						b_1 = (!v_30)
 					}
 					if b_1 {
 						t_15 := s
-						v_27 := (s).pos()
-						(t_15).fail(v_27, "an invalid literal")
-						v_21 = json__badTok
+						v_31 := (s).pos()
+						(t_15).fail(v_31, "an invalid literal")
+						v_24 = json__badTok
 						goto inl_5
 					}
 					t_16 := s.i
-					v_28 := len(word_1)
-					s.i = (t_16 + v_28)
-					v_21 = json__tok{kind: json__kBool, text: word_1, raw: true}
+					v_32 := len(word_1)
+					s.i = (t_16 + v_32)
+					v_24 = json__streamTextTok(json__kBool, word_1, true)
+
 				}
 			inl_5:
 				_ = 0
-				t_4 = v_21
+				t_4 = v_24
 			} else {
 				if c_1 == uint8(110) {
-					var v_29 json__tok
+					var v_34 json__tok
 					{
 						var word_2 string = "null"
 						t_17 := s
-						v_30 := len(word_2)
-						var v_31 bool
+						v_35 := len(word_2)
+						var v_36 bool
 						{
-							var n_4 int = v_30
-							v_32 := len(t_17.buf)
-							if (v_32 - t_17.i) >= n_4 {
-								v_31 = true
+							var n_4 int = v_35
+							v_37 := len(t_17.buf)
+							if (v_37 - t_17.i) >= n_4 {
+								v_36 = true
 								goto inl_8
 							}
-							v_31 = (t_17).needMore(n_4)
+							v_36 = (t_17).needMore(n_4)
 
 						}
 					inl_8:
 						_ = 0
-						b_2 := (!v_31)
+						b_2 := (!v_36)
 						if !b_2 {
 							t_18 := s.buf
 							t_19 := s.i
 							t_20 := s.i
-							v_34 := len(word_2)
-							b_2 = (t_18[t_19:(t_20+v_34)] != word_2)
+							v_39 := len(word_2)
+							v_40 := json__streamSpanEq(t_18, t_19, (t_20 + v_39), word_2)
+							b_2 = (!v_40)
 						}
 						if b_2 {
 							t_21 := s
-							v_35 := (s).pos()
-							(t_21).fail(v_35, "an invalid literal")
-							v_29 = json__badTok
+							v_41 := (s).pos()
+							(t_21).fail(v_41, "an invalid literal")
+							v_34 = json__badTok
 							goto inl_7
 						}
 						t_22 := s.i
-						v_36 := len(word_2)
-						s.i = (t_22 + v_36)
-						v_29 = json__tok{kind: json__kNull, text: word_2, raw: true}
+						v_42 := len(word_2)
+						s.i = (t_22 + v_42)
+						v_34 = json__streamTextTok(json__kNull, word_2, true)
+
 					}
 				inl_7:
 					_ = 0
-					t_4 = v_29
+					t_4 = v_34
 				} else {
 					if (c_1 == uint8(45)) || ((c_1 >= uint8(48)) && (c_1 <= uint8(57))) {
 						t_4 = (s).num()
 					} else {
-						var v_38 bool
+						var v_45 bool
 						{
 							var n_5 int = int(4)
-							v_39 := len(s.buf)
-							if (v_39 - s.i) >= n_5 {
-								v_38 = true
+							v_46 := len(s.buf)
+							if (v_46 - s.i) >= n_5 {
+								v_45 = true
 								goto inl_9
 							}
-							v_38 = (s).needMore(n_5)
+							v_45 = (s).needMore(n_5)
 
 						}
 					inl_9:
 						_ = 0
-						_ = v_38
-						v_41 := ergo.UTF8DecodeRuneInString(s.buf[s.i:])
+						_ = v_45
+						v_48 := ergo.UTF8DecodeRuneInString(s.buf[s.i:])
 						t_23 := s
-						v_42 := (s).pos()
-						t_24 := v_42
-						var v_43 string
+						v_49 := (s).pos()
+						t_24 := v_49
+						var v_50 string
 						{
-							var s_1 string = s.buf[s.i:(s.i + v_41.Size)]
-							v_43 = strconv__quote(s_1)
+							var s_1 string = s.buf[s.i:(s.i + v_48.Size)]
+							v_50 = strconv__quote(s_1)
 
 						}
-						(t_23).fail(t_24, (("an unexpected " + v_43) + " where a value belongs"))
+						(t_23).fail(t_24, (("an unexpected " + v_50) + " where a value belongs"))
 					}
 				}
 			}
@@ -36438,13 +36605,13 @@ inl:
 	if s.bad {
 		return json__badTok
 	}
-	var v_45 int
+	var v_52 int
 	if s.nc == int(0) {
-		v_45 = json__sRoot
+		v_52 = json__sRoot
 	} else {
-		v_45 = json__sAfter
+		v_52 = json__sAfter
 	}
-	s.state = v_45
+	s.state = v_52
 	return t_4
 }
 
@@ -36503,27 +36670,29 @@ func (s *json__scan) str(env *ergo__Env) json__tok {
 		}
 	}
 	if s.buf[s.i] == uint8(34) {
-		var text_1 string = s.buf[s.mark:s.i]
+		var start int = s.mark
+		var end_1 int = s.i
 		s.mark = int(-1)
 		s.i = (s.i + int(1))
-		return json__tok{kind: json__kString, text: text_1, raw: true}
+		v_4 := json__streamSpanTok(json__kString, start, end_1)
+		return v_4
 	}
-	v_4 := strings__NewBuilder()
-	(&v_4).WriteString(s.buf[s.mark:s.i])
+	v_5 := strings__NewBuilder()
+	json__streamWriteSpan((&v_5), s.buf, s.mark, s.i)
 	s.mark = int(-1)
 	var raw_1 bool = true
 	for {
-		var start int = s.i
+		var start_1 int = s.i
 		s.i = json__plainRun(s.buf, s.i)
-		(&v_4).WriteString(s.buf[start:s.i])
+		json__streamWriteSpan((&v_5), s.buf, start_1, s.i)
 		t_2 := s.i
-		v_6 := len(s.buf)
-		if t_2 >= v_6 {
-			v_7 := (s).fill()
-			if !v_7 {
+		v_7 := len(s.buf)
+		if t_2 >= v_7 {
+			v_8 := (s).fill()
+			if !v_8 {
 				t_3 := s
-				v_8 := (s).pos()
-				(t_3).fail(v_8, "the text ends inside a string")
+				v_9 := (s).pos()
+				(t_3).fail(v_9, "the text ends inside a string")
 				return json__badTok
 			}
 			continue
@@ -36532,55 +36701,56 @@ func (s *json__scan) str(env *ergo__Env) json__tok {
 		if c_1 == uint8(34) {
 			s.i = (s.i + int(1))
 			t_4 := json__kString
-			v_9 := (ergo__CloneBuilder(v_4)).ergo__strings__StringOwned(env)
-			return json__tok{kind: t_4, text: v_9, raw: raw_1}
+			v_10 := (ergo__CloneBuilder(v_5)).ergo__strings__StringOwned(env)
+			v_11 := json__streamTextTok(t_4, v_10, raw_1)
+			return v_11
 		}
 		if c_1 < uint8(32) {
 			t_5 := s
-			v_10 := (s).pos()
-			(t_5).fail(v_10, "a control byte inside a string")
+			v_12 := (s).pos()
+			(t_5).fail(v_12, "a control byte inside a string")
 			return json__badTok
 		}
 		raw_1 = false
 		s.i = (s.i + int(1))
-		var v_11 bool
+		var v_13 bool
 		{
 			var n int = int(1)
-			v_12 := len(s.buf)
-			if (v_12 - s.i) >= n {
-				v_11 = true
+			v_14 := len(s.buf)
+			if (v_14 - s.i) >= n {
+				v_13 = true
 				goto inl
 			}
-			v_11 = (s).needMore(n)
+			v_13 = (s).needMore(n)
 
 		}
 	inl:
 		_ = 0
-		if !v_11 {
+		if !v_13 {
 			t_6 := s
-			v_14 := (s).pos()
-			(t_6).fail(v_14, "the text ends inside a string")
+			v_16 := (s).pos()
+			(t_6).fail(v_16, "the text ends inside a string")
 			return json__badTok
 		}
 		var e uint8 = s.buf[s.i]
 		if e == uint8(117) {
-			var v_15 bool
+			var v_17 bool
 			{
 				var n_1 int = int(5)
-				v_16 := len(s.buf)
-				if (v_16 - s.i) >= n_1 {
-					v_15 = true
+				v_18 := len(s.buf)
+				if (v_18 - s.i) >= n_1 {
+					v_17 = true
 					goto inl_1
 				}
-				v_15 = (s).needMore(n_1)
+				v_17 = (s).needMore(n_1)
 
 			}
 		inl_1:
 			_ = 0
-			if !v_15 {
+			if !v_17 {
 				t_7 := s
-				v_18 := (s).pos()
-				(t_7).fail(v_18, "a short \\u escape")
+				v_20 := (s).pos()
+				(t_7).fail(v_20, "a short \\u escape")
 				return json__badTok
 			}
 			t_8 := (ergo__Range[int]{Start: int(1), End: int(5)})
@@ -36589,87 +36759,87 @@ func (s *json__scan) str(env *ergo__Env) json__tok {
 				a := s.buf[(s.i + k)]
 				i_1 := 0
 				i_1 = i_1*256 + int(a)
-				var v_20 int
+				var v_22 int
 				if ergo__json__tabunhexK[i_1].Ready() {
-					v_20 = ergo__json__tabunhexV[i_1]
+					v_22 = ergo__json__tabunhexV[i_1]
 				} else {
-					v_20 = ergo__json__tabunhexFill(i_1, a)
+					v_22 = ergo__json__tabunhexFill(i_1, a)
 				}
-				v_21 := v_20
-				if v_21 < int(0) {
+				v_23 := v_22
+				if v_23 < int(0) {
 					t_9 := s
-					v_22 := (s).pos()
-					(t_9).fail((v_22 + k), "a \\u escape that is not hexadecimal")
+					v_24 := (s).pos()
+					(t_9).fail((v_24 + k), "a \\u escape that is not hexadecimal")
 					return json__badTok
 				}
 			}
-			v_23 := (s).hex4((s.i + int(1)))
+			v_25 := (s).hex4((s.i + int(1)))
 			s.i = (s.i + int(5))
-			b := ((v_23 >= int(55296)) && (v_23 < int(56320)))
+			b := ((v_25 >= int(55296)) && (v_25 < int(56320)))
 			if b {
-				var v_24 bool
+				var v_26 bool
 				{
 					var n_2 int = int(6)
-					v_25 := len(s.buf)
-					if (v_25 - s.i) >= n_2 {
-						v_24 = true
+					v_27 := len(s.buf)
+					if (v_27 - s.i) >= n_2 {
+						v_26 = true
 						goto inl_2
 					}
-					v_24 = (s).needMore(n_2)
+					v_26 = (s).needMore(n_2)
 
 				}
 			inl_2:
 				_ = 0
-				b = v_24
+				b = v_26
 			}
 			if (b && (s.buf[s.i] == uint8(92))) && (s.buf[(s.i+int(1))] == uint8(117)) {
-				v_27 := (s).hex4((s.i + int(2)))
-				if (v_27 >= int(56320)) && (v_27 < int(57344)) {
-					v_23 = ((((v_23 - int(55296)) * int(1024)) + (v_27 - int(56320))) + int(65536))
+				v_29 := (s).hex4((s.i + int(2)))
+				if (v_29 >= int(56320)) && (v_29 < int(57344)) {
+					v_25 = ((((v_25 - int(55296)) * int(1024)) + (v_29 - int(56320))) + int(65536))
 					s.i = (s.i + int(6))
 				}
 			}
-			if (v_23 >= int(56448)) && (v_23 <= int(56575)) {
-				(&v_4).WriteByte_(ergo.Narrow[uint8, int]((v_23 - int(56320)), "byte", "std/json/stream.ergo:760:17"))
+			if (v_25 >= int(56448)) && (v_25 <= int(56575)) {
+				(&v_5).WriteByte_(ergo.Narrow[uint8, int]((v_25 - int(56320)), "byte", "std/json/stream.ergo:882:17"))
 			} else {
-				if (v_23 >= int(55296)) && (v_23 < int(57344)) {
-					t_10 := &v_4
-					v_28 := utf8__RuneText_1(int32(65533))
-					(t_10).WriteString(v_28)
+				if (v_25 >= int(55296)) && (v_25 < int(57344)) {
+					t_10 := &v_5
+					v_30 := utf8__RuneText_1(int32(65533))
+					(t_10).WriteString(v_30)
 				} else {
-					t_11 := &v_4
-					v_29 := utf8__RuneText_1(ergo.Narrow[int32, int](v_23, "rune", "std/json/stream.ergo:764:33"))
-					(t_11).WriteString(v_29)
+					t_11 := &v_5
+					v_31 := utf8__RuneText_1(ergo.Narrow[int32, int](v_25, "rune", "std/json/stream.ergo:886:33"))
+					(t_11).WriteString(v_31)
 				}
 			}
 		} else {
 			if ((e == uint8(34)) || (e == uint8(92))) || (e == uint8(47)) {
-				(&v_4).WriteByte_(e)
+				(&v_5).WriteByte_(e)
 				s.i = (s.i + int(1))
 			} else {
 				if e == uint8(98) {
-					(&v_4).WriteByte_(uint8(8))
+					(&v_5).WriteByte_(uint8(8))
 					s.i = (s.i + int(1))
 				} else {
 					if e == uint8(102) {
-						(&v_4).WriteByte_(uint8(12))
+						(&v_5).WriteByte_(uint8(12))
 						s.i = (s.i + int(1))
 					} else {
 						if e == uint8(110) {
-							(&v_4).WriteByte_(uint8(10))
+							(&v_5).WriteByte_(uint8(10))
 							s.i = (s.i + int(1))
 						} else {
 							if e == uint8(114) {
-								(&v_4).WriteByte_(uint8(13))
+								(&v_5).WriteByte_(uint8(13))
 								s.i = (s.i + int(1))
 							} else {
 								if e == uint8(116) {
-									(&v_4).WriteByte_(uint8(9))
+									(&v_5).WriteByte_(uint8(9))
 									s.i = (s.i + int(1))
 								} else {
 									t_12 := s
-									v_30 := (s).pos()
-									(t_12).fail(v_30, "an invalid escape")
+									v_32 := (s).pos()
+									(t_12).fail(v_32, "an invalid escape")
 									return json__badTok
 								}
 							}
@@ -36677,6 +36847,29 @@ func (s *json__scan) str(env *ergo__Env) json__tok {
 					}
 				}
 			}
+		}
+	}
+}
+
+func (s *json__scan) streamMaterializeSpans() {
+	t := (ergo__Range[int]{Start: s.qi, End: s.nq})
+	for i := t.Start; i < t.End; i++ {
+		var k int = i
+		var t_1 json__tok = s.q[k]
+		if t_1.span {
+			t_1.text = s.buf[t_1.start:t_1.end]
+			t_1.span = false
+			s.q[k] = t_1
+		}
+	}
+	t_2 := (ergo__Range[int]{Start: int(0), End: s.nf})
+	for i_1 := t_2.Start; i_1 < t_2.End; i_1++ {
+		var k_1 int = i_1
+		var f json__frame = s.frames[k_1]
+		if f.keySpan {
+			f.key = (s).streamInternSpan(f.keyStart, f.keyEnd)
+			f.keySpan = false
+			s.frames[k_1] = f
 		}
 	}
 }
@@ -36692,6 +36885,10 @@ func json__plainRun(b string, j int) int {
 		k = (k + int(1))
 	}
 	return k
+}
+
+func json__streamSpanTok(kind_1 int, start int, end_1 int) json__tok {
+	return json__tok{kind: kind_1, text: "", start: start, end: end_1, raw: true, span: true}
 }
 
 func (report code__Report) extentAt(env *ergo__Env, a string) (code__Extent, error) {
@@ -37624,7 +37821,7 @@ func ergo__EncodeSummary(env *ergo__Env, w ergo__Writer, v code__Summary) {
 	w.Key(env.task, "revision")
 	w.String(env.task, string(v.Revision))
 	w.Key(env.task, "packages")
-	ergo__EncodeSlice_40(env, w, v.Packages)
+	ergo__EncodeSlice_41(env, w, v.Packages)
 	w.Key(env.task, "complete")
 	w.Bool(env.task, bool(v.Complete))
 	w.Key(env.task, "diagnostics")
@@ -37653,7 +37850,7 @@ func ergo__DecodeSummary(env *ergo__Env, r ergo__Reader) (code__Summary, error) 
 			out.Revision = f
 			seen = true
 		case "packages":
-			f_1, err_2 := ergo__DecodeSlice_40(env, r)
+			f_1, err_2 := ergo__DecodeSlice_41(env, r)
 			if err_2 != nil {
 				return *new(code__Summary), err_2
 			}
@@ -37730,7 +37927,7 @@ func ergo__WriteSummary(env *ergo__Env, wv json__text, v code__Summary) json__te
 	(w).plainBody(string("packages"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Packages)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Packages)
 	(w).sep()
 	(w).plainBody(string("complete"))
 	(w).raw(string(":"))
@@ -37772,7 +37969,7 @@ func ergo__ReadSummary(env *ergo__Env, r codec__Replay) (code__Summary, error) {
 			out.Revision = f
 			seen = true
 		case "packages":
-			f_1, err_2 := ergo__ReadSlice_40(env, r)
+			f_1, err_2 := ergo__ReadSlice_41(env, r)
 			if err_2 != nil {
 				return *new(code__Summary), err_2
 			}
@@ -37853,7 +38050,7 @@ func ergo__ReadSummary_1(env *ergo__Env, r config__reader) (code__Summary, error
 			out.Revision = f
 			seen = true
 		case "packages":
-			f_1, err_2 := ergo__ReadSlice_80(env, r)
+			f_1, err_2 := ergo__ReadSlice_82(env, r)
 			if err_2 != nil {
 				return *new(code__Summary), err_2
 			}
@@ -37934,7 +38131,7 @@ func ergo__ReadSummary_2(env *ergo__Env, r http__queryReader) (code__Summary, er
 			out.Revision = f
 			seen = true
 		case "packages":
-			f_1, err_2 := ergo__ReadSlice_120(env, r)
+			f_1, err_2 := ergo__ReadSlice_123(env, r)
 			if err_2 != nil {
 				return *new(code__Summary), err_2
 			}
@@ -38015,7 +38212,7 @@ func ergo__ReadSummary_3(env *ergo__Env, r json__Reader_1) (code__Summary, error
 			out.Revision = f
 			seen = true
 		case "packages":
-			f_1, err_2 := ergo__ReadSlice_160(env, r)
+			f_1, err_2 := ergo__ReadSlice_164(env, r)
 			if err_2 != nil {
 				return *new(code__Summary), err_2
 			}
@@ -38096,7 +38293,7 @@ func ergo__ReadSummary_4(env *ergo__Env, r json__Stream) (code__Summary, error) 
 			out.Revision = f
 			seen = true
 		case "packages":
-			f_1, err_2 := ergo__ReadSlice_200(env, r)
+			f_1, err_2 := ergo__ReadSlice_205(env, r)
 			if err_2 != nil {
 				return *new(code__Summary), err_2
 			}
@@ -38336,7 +38533,7 @@ func ergo__ReadSymbolPage_1(env *ergo__Env, r config__reader) (code__SymbolPage,
 			out.Revision = f
 			seen = true
 		case "decls":
-			f_1, err_2 := ergo__ReadSlice_52(env, r)
+			f_1, err_2 := ergo__ReadSlice_53(env, r)
 			if err_2 != nil {
 				return *new(code__SymbolPage), err_2
 			}
@@ -38395,7 +38592,7 @@ func ergo__ReadSymbolPage_2(env *ergo__Env, r http__queryReader) (code__SymbolPa
 			out.Revision = f
 			seen = true
 		case "decls":
-			f_1, err_2 := ergo__ReadSlice_92(env, r)
+			f_1, err_2 := ergo__ReadSlice_94(env, r)
 			if err_2 != nil {
 				return *new(code__SymbolPage), err_2
 			}
@@ -38454,7 +38651,7 @@ func ergo__ReadSymbolPage_3(env *ergo__Env, r json__Reader_1) (code__SymbolPage,
 			out.Revision = f
 			seen = true
 		case "decls":
-			f_1, err_2 := ergo__ReadSlice_132(env, r)
+			f_1, err_2 := ergo__ReadSlice_135(env, r)
 			if err_2 != nil {
 				return *new(code__SymbolPage), err_2
 			}
@@ -38513,7 +38710,7 @@ func ergo__ReadSymbolPage_4(env *ergo__Env, r json__Stream) (code__SymbolPage, e
 			out.Revision = f
 			seen = true
 		case "decls":
-			f_1, err_2 := ergo__ReadSlice_172(env, r)
+			f_1, err_2 := ergo__ReadSlice_176(env, r)
 			if err_2 != nil {
 				return *new(code__SymbolPage), err_2
 			}
@@ -38768,7 +38965,7 @@ func ergo__ReadSitePage_1(env *ergo__Env, r config__reader) (code__SitePage, err
 			out.Complete = f_1
 			seen_1 = true
 		case "sites":
-			f_2, err_3 := ergo__ReadSlice_68(env, r)
+			f_2, err_3 := ergo__ReadSlice_69(env, r)
 			if err_3 != nil {
 				return *new(code__SitePage), err_3
 			}
@@ -38838,7 +39035,7 @@ func ergo__ReadSitePage_2(env *ergo__Env, r http__queryReader) (code__SitePage, 
 			out.Complete = f_1
 			seen_1 = true
 		case "sites":
-			f_2, err_3 := ergo__ReadSlice_108(env, r)
+			f_2, err_3 := ergo__ReadSlice_110(env, r)
 			if err_3 != nil {
 				return *new(code__SitePage), err_3
 			}
@@ -38908,7 +39105,7 @@ func ergo__ReadSitePage_3(env *ergo__Env, r json__Reader_1) (code__SitePage, err
 			out.Complete = f_1
 			seen_1 = true
 		case "sites":
-			f_2, err_3 := ergo__ReadSlice_148(env, r)
+			f_2, err_3 := ergo__ReadSlice_151(env, r)
 			if err_3 != nil {
 				return *new(code__SitePage), err_3
 			}
@@ -38978,7 +39175,7 @@ func ergo__ReadSitePage_4(env *ergo__Env, r json__Stream) (code__SitePage, error
 			out.Complete = f_1
 			seen_1 = true
 		case "sites":
-			f_2, err_3 := ergo__ReadSlice_188(env, r)
+			f_2, err_3 := ergo__ReadSlice_192(env, r)
 			if err_3 != nil {
 				return *new(code__SitePage), err_3
 			}
@@ -39210,12 +39407,12 @@ func ergo__WriteCall_entry(env *ergo__Env, wv json__text, v code__Call) json__te
 	(w).plainBody(string("brings"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Brings)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Brings)
 	(w).sep()
 	(w).plainBody(string("discharged"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Discharged)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Discharged)
 	(w).sep()
 	(w).plainBody(string("bound"))
 	(w).raw(string(":"))
@@ -39225,12 +39422,12 @@ func ergo__WriteCall_entry(env *ergo__Env, wv json__text, v code__Call) json__te
 	(w).plainBody(string("raises"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Raises)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Raises)
 	(w).sep()
 	(w).plainBody(string("caught"))
 	(w).raw(string(":"))
 	(w).setComma(bool(false))
-	*w = ergo__WriteSlice_entry_39(env, *w, v.Caught)
+	*w = ergo__WriteSlice_entry_40(env, *w, v.Caught)
 	(w).raw(string("}"))
 	(w).setComma(bool(true))
 	return wv
@@ -39475,7 +39672,7 @@ func ergo__ReadHop_1(env *ergo__Env, r config__reader) (code__Hop, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_60(env *ergo__Env, r config__reader) ([]code__Hop, error) {
+func ergo__ReadSlice_61(env *ergo__Env, r config__reader) ([]code__Hop, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Hop), err
 	}
@@ -39516,7 +39713,7 @@ func ergo__ReadCallPage_1(env *ergo__Env, r config__reader) (code__CallPage, err
 			out.Complete = f_1
 			seen_1 = true
 		case "hops":
-			f_2, err_3 := ergo__ReadSlice_60(env, r)
+			f_2, err_3 := ergo__ReadSlice_61(env, r)
 			if err_3 != nil {
 				return *new(code__CallPage), err_3
 			}
@@ -39598,7 +39795,7 @@ func ergo__ReadHop_2(env *ergo__Env, r http__queryReader) (code__Hop, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_100(env *ergo__Env, r http__queryReader) ([]code__Hop, error) {
+func ergo__ReadSlice_102(env *ergo__Env, r http__queryReader) ([]code__Hop, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Hop), err
 	}
@@ -39639,7 +39836,7 @@ func ergo__ReadCallPage_2(env *ergo__Env, r http__queryReader) (code__CallPage, 
 			out.Complete = f_1
 			seen_1 = true
 		case "hops":
-			f_2, err_3 := ergo__ReadSlice_100(env, r)
+			f_2, err_3 := ergo__ReadSlice_102(env, r)
 			if err_3 != nil {
 				return *new(code__CallPage), err_3
 			}
@@ -39721,7 +39918,7 @@ func ergo__ReadHop_3(env *ergo__Env, r json__Reader_1) (code__Hop, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_140(env *ergo__Env, r json__Reader_1) ([]code__Hop, error) {
+func ergo__ReadSlice_143(env *ergo__Env, r json__Reader_1) ([]code__Hop, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Hop), err
 	}
@@ -39762,7 +39959,7 @@ func ergo__ReadCallPage_3(env *ergo__Env, r json__Reader_1) (code__CallPage, err
 			out.Complete = f_1
 			seen_1 = true
 		case "hops":
-			f_2, err_3 := ergo__ReadSlice_140(env, r)
+			f_2, err_3 := ergo__ReadSlice_143(env, r)
 			if err_3 != nil {
 				return *new(code__CallPage), err_3
 			}
@@ -39844,7 +40041,7 @@ func ergo__ReadHop_4(env *ergo__Env, r json__Stream) (code__Hop, error) {
 	return out, nil
 }
 
-func ergo__ReadSlice_180(env *ergo__Env, r json__Stream) ([]code__Hop, error) {
+func ergo__ReadSlice_184(env *ergo__Env, r json__Stream) ([]code__Hop, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Hop), err
 	}
@@ -39885,7 +40082,7 @@ func ergo__ReadCallPage_4(env *ergo__Env, r json__Stream) (code__CallPage, error
 			out.Complete = f_1
 			seen_1 = true
 		case "hops":
-			f_2, err_3 := ergo__ReadSlice_180(env, r)
+			f_2, err_3 := ergo__ReadSlice_184(env, r)
 			if err_3 != nil {
 				return *new(code__CallPage), err_3
 			}
@@ -40086,7 +40283,7 @@ func ergo__ReadApiView_1(env *ergo__Env, r config__reader) (code__ApiView, error
 			out.Package = f_1
 			seen_1 = true
 		case "functions":
-			f_2, err_3 := ergo__ReadSlice_50(env, r)
+			f_2, err_3 := ergo__ReadSlice_51(env, r)
 			if err_3 != nil {
 				return *new(code__ApiView), err_3
 			}
@@ -40134,7 +40331,7 @@ func ergo__ReadApiView_2(env *ergo__Env, r http__queryReader) (code__ApiView, er
 			out.Package = f_1
 			seen_1 = true
 		case "functions":
-			f_2, err_3 := ergo__ReadSlice_90(env, r)
+			f_2, err_3 := ergo__ReadSlice_92(env, r)
 			if err_3 != nil {
 				return *new(code__ApiView), err_3
 			}
@@ -40182,7 +40379,7 @@ func ergo__ReadApiView_3(env *ergo__Env, r json__Reader_1) (code__ApiView, error
 			out.Package = f_1
 			seen_1 = true
 		case "functions":
-			f_2, err_3 := ergo__ReadSlice_130(env, r)
+			f_2, err_3 := ergo__ReadSlice_133(env, r)
 			if err_3 != nil {
 				return *new(code__ApiView), err_3
 			}
@@ -40230,7 +40427,7 @@ func ergo__ReadApiView_4(env *ergo__Env, r json__Stream) (code__ApiView, error) 
 			out.Package = f_1
 			seen_1 = true
 		case "functions":
-			f_2, err_3 := ergo__ReadSlice_170(env, r)
+			f_2, err_3 := ergo__ReadSlice_174(env, r)
 			if err_3 != nil {
 				return *new(code__ApiView), err_3
 			}
@@ -40712,7 +40909,7 @@ func ergo__ReadReached_1(env *ergo__Env, r config__reader) (code__Reached, error
 			out.Function = f
 			seen = true
 		case "chain":
-			f_1, err_2 := ergo__ReadSlice_48(env, r)
+			f_1, err_2 := ergo__ReadSlice_49(env, r)
 			if err_2 != nil {
 				return *new(code__Reached), err_2
 			}
@@ -40732,7 +40929,7 @@ func ergo__ReadReached_1(env *ergo__Env, r config__reader) (code__Reached, error
 	return out, nil
 }
 
-func ergo__ReadSlice_67(env *ergo__Env, r config__reader) ([]code__Reached, error) {
+func ergo__ReadSlice_68(env *ergo__Env, r config__reader) ([]code__Reached, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Reached), err
 	}
@@ -40789,14 +40986,14 @@ func ergo__ReadReachPage_1(env *ergo__Env, r config__reader) (code__ReachPage, e
 			out.Kind = f_3
 			seen_3 = true
 		case "reached":
-			f_4, err_5 := ergo__ReadSlice_67(env, r)
+			f_4, err_5 := ergo__ReadSlice_68(env, r)
 			if err_5 != nil {
 				return *new(code__ReachPage), err_5
 			}
 			out.Reached = f_4
 			seen_4 = true
 		case "discharges":
-			f_5, err_6 := ergo__ReadSlice_48(env, r)
+			f_5, err_6 := ergo__ReadSlice_49(env, r)
 			if err_6 != nil {
 				return *new(code__ReachPage), err_6
 			}
@@ -40867,7 +41064,7 @@ func ergo__ReadReached_2(env *ergo__Env, r http__queryReader) (code__Reached, er
 			out.Function = f
 			seen = true
 		case "chain":
-			f_1, err_2 := ergo__ReadSlice_88(env, r)
+			f_1, err_2 := ergo__ReadSlice_90(env, r)
 			if err_2 != nil {
 				return *new(code__Reached), err_2
 			}
@@ -40887,7 +41084,7 @@ func ergo__ReadReached_2(env *ergo__Env, r http__queryReader) (code__Reached, er
 	return out, nil
 }
 
-func ergo__ReadSlice_107(env *ergo__Env, r http__queryReader) ([]code__Reached, error) {
+func ergo__ReadSlice_109(env *ergo__Env, r http__queryReader) ([]code__Reached, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Reached), err
 	}
@@ -40944,14 +41141,14 @@ func ergo__ReadReachPage_2(env *ergo__Env, r http__queryReader) (code__ReachPage
 			out.Kind = f_3
 			seen_3 = true
 		case "reached":
-			f_4, err_5 := ergo__ReadSlice_107(env, r)
+			f_4, err_5 := ergo__ReadSlice_109(env, r)
 			if err_5 != nil {
 				return *new(code__ReachPage), err_5
 			}
 			out.Reached = f_4
 			seen_4 = true
 		case "discharges":
-			f_5, err_6 := ergo__ReadSlice_88(env, r)
+			f_5, err_6 := ergo__ReadSlice_90(env, r)
 			if err_6 != nil {
 				return *new(code__ReachPage), err_6
 			}
@@ -41022,7 +41219,7 @@ func ergo__ReadReached_3(env *ergo__Env, r json__Reader_1) (code__Reached, error
 			out.Function = f
 			seen = true
 		case "chain":
-			f_1, err_2 := ergo__ReadSlice_128(env, r)
+			f_1, err_2 := ergo__ReadSlice_131(env, r)
 			if err_2 != nil {
 				return *new(code__Reached), err_2
 			}
@@ -41042,7 +41239,7 @@ func ergo__ReadReached_3(env *ergo__Env, r json__Reader_1) (code__Reached, error
 	return out, nil
 }
 
-func ergo__ReadSlice_147(env *ergo__Env, r json__Reader_1) ([]code__Reached, error) {
+func ergo__ReadSlice_150(env *ergo__Env, r json__Reader_1) ([]code__Reached, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Reached), err
 	}
@@ -41099,14 +41296,14 @@ func ergo__ReadReachPage_3(env *ergo__Env, r json__Reader_1) (code__ReachPage, e
 			out.Kind = f_3
 			seen_3 = true
 		case "reached":
-			f_4, err_5 := ergo__ReadSlice_147(env, r)
+			f_4, err_5 := ergo__ReadSlice_150(env, r)
 			if err_5 != nil {
 				return *new(code__ReachPage), err_5
 			}
 			out.Reached = f_4
 			seen_4 = true
 		case "discharges":
-			f_5, err_6 := ergo__ReadSlice_128(env, r)
+			f_5, err_6 := ergo__ReadSlice_131(env, r)
 			if err_6 != nil {
 				return *new(code__ReachPage), err_6
 			}
@@ -41177,7 +41374,7 @@ func ergo__ReadReached_4(env *ergo__Env, r json__Stream) (code__Reached, error) 
 			out.Function = f
 			seen = true
 		case "chain":
-			f_1, err_2 := ergo__ReadSlice_168(env, r)
+			f_1, err_2 := ergo__ReadSlice_172(env, r)
 			if err_2 != nil {
 				return *new(code__Reached), err_2
 			}
@@ -41197,7 +41394,7 @@ func ergo__ReadReached_4(env *ergo__Env, r json__Stream) (code__Reached, error) 
 	return out, nil
 }
 
-func ergo__ReadSlice_187(env *ergo__Env, r json__Stream) ([]code__Reached, error) {
+func ergo__ReadSlice_191(env *ergo__Env, r json__Stream) ([]code__Reached, error) {
 	if err := (r).BeginList(env); err != nil {
 		return *new([]code__Reached), err
 	}
@@ -41254,14 +41451,14 @@ func ergo__ReadReachPage_4(env *ergo__Env, r json__Stream) (code__ReachPage, err
 			out.Kind = f_3
 			seen_3 = true
 		case "reached":
-			f_4, err_5 := ergo__ReadSlice_187(env, r)
+			f_4, err_5 := ergo__ReadSlice_191(env, r)
 			if err_5 != nil {
 				return *new(code__ReachPage), err_5
 			}
 			out.Reached = f_4
 			seen_4 = true
 		case "discharges":
-			f_5, err_6 := ergo__ReadSlice_168(env, r)
+			f_5, err_6 := ergo__ReadSlice_172(env, r)
 			if err_6 != nil {
 				return *new(code__ReachPage), err_6
 			}
@@ -42281,9 +42478,10 @@ inl_2:
 			return json__badTok
 		}
 	}
-	var text_1 string = s.buf[s.mark:s.i]
+	var start int = s.mark
 	s.mark = int(-1)
-	return json__tok{kind: json__kNumber, text: text_1, raw: true}
+	v_18 := json__streamSpanTok(json__kNumber, start, s.i)
+	return v_18
 }
 
 func strconv__Quote(s string) string {
@@ -48926,7 +49124,7 @@ func ergo__Plan_1(env *ergo__Env, rw go__io.ReadWriter, sources string, change s
 		}
 		/*line plan.ergo:85:13*/ return x, nil
 		/*line plan.ergo:85:13*/
-	}, Direct0: ergo__WriteSlice_28, Read0: ergo__ReadSlice_29, Read1: ergo__ReadSlice_69, Read2: ergo__ReadSlice_109, Read3: ergo__ReadSlice_149, Read4: ergo__ReadSlice_189, Field: nil}, json__Codec[[]code__Source]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, sources)
+	}, Direct0: ergo__WriteSlice_28, Read0: ergo__ReadSlice_29, Read1: ergo__ReadSlice_70, Read2: ergo__ReadSlice_111, Read3: ergo__ReadSlice_152, Read4: ergo__ReadSlice_193, Field: nil}, json__Codec[[]code__Source]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, sources)
 //line plan.ergo:85:2
 	var v_3 []code__Source
 	/*line plan.ergo:85:2*/ if err_1 != nil {
@@ -49458,7 +49656,7 @@ func ergo__Rewrite_1(env *ergo__Env, root string, state string, before string, a
 		}
 		/*line plan.ergo:155:10*/ return x, nil
 		/*line plan.ergo:155:10*/
-	}, Direct0: ergo__WriteSlice_28, Read0: ergo__ReadSlice_29, Read1: ergo__ReadSlice_69, Read2: ergo__ReadSlice_109, Read3: ergo__ReadSlice_149, Read4: ergo__ReadSlice_189, Field: nil}, codec, before)
+	}, Direct0: ergo__WriteSlice_28, Read0: ergo__ReadSlice_29, Read1: ergo__ReadSlice_70, Read2: ergo__ReadSlice_111, Read3: ergo__ReadSlice_152, Read4: ergo__ReadSlice_193, Field: nil}, codec, before)
 //line plan.ergo:155:2
 	var v_3 []code__Source
 	/*line plan.ergo:155:2*/ if err_1 != nil {
@@ -49507,7 +49705,7 @@ func ergo__Rewrite_1(env *ergo__Env, root string, state string, before string, a
 		}
 		/*line plan.ergo:159:10*/ return x_1, nil
 		/*line plan.ergo:159:10*/
-	}, Direct0: ergo__WriteSlice_28, Read0: ergo__ReadSlice_29, Read1: ergo__ReadSlice_69, Read2: ergo__ReadSlice_109, Read3: ergo__ReadSlice_149, Read4: ergo__ReadSlice_189, Field: nil}, codec, after)
+	}, Direct0: ergo__WriteSlice_28, Read0: ergo__ReadSlice_29, Read1: ergo__ReadSlice_70, Read2: ergo__ReadSlice_111, Read3: ergo__ReadSlice_152, Read4: ergo__ReadSlice_193, Field: nil}, codec, after)
 //line plan.ergo:159:2
 	var v_7 []code__Source
 	/*line plan.ergo:159:2*/ if err_3 != nil {
@@ -49952,7 +50150,7 @@ func ergo__Api_1(env *ergo__Env, tables string, asJSON bool) []string {
 			}
 			/*line tool.ergo:75:28*/ return x, nil
 			/*line tool.ergo:75:28*/
-		}, Direct0: ergo__WriteSlice_9, Read0: ergo__ReadSlice_10, Read1: ergo__ReadSlice_50, Read2: ergo__ReadSlice_90, Read3: ergo__ReadSlice_130, Read4: ergo__ReadSlice_170, Field: nil}, json__Codec[[]code__Contract]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_1)
+		}, Direct0: ergo__WriteSlice_9, Read0: ergo__ReadSlice_10, Read1: ergo__ReadSlice_51, Read2: ergo__ReadSlice_92, Read3: ergo__ReadSlice_133, Read4: ergo__ReadSlice_174, Field: nil}, json__Codec[[]code__Contract]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_1)
 		/*line tool.ergo:75:28*/ v_2 = v_5
 		/*line tool.ergo:75:28*/
 	} else {
@@ -50056,7 +50254,7 @@ func ergo__ApiDiff_1(env *ergo__Env, old string, new_1 string, asJSON bool) []st
 			}
 			/*line tool.ergo:90:28*/ return x_1, nil
 			/*line tool.ergo:90:28*/
-		}, Direct0: ergo__WriteSlice_3, Read0: ergo__ReadSlice_4, Read1: ergo__ReadSlice_44, Read2: ergo__ReadSlice_84, Read3: ergo__ReadSlice_124, Read4: ergo__ReadSlice_164, Field: nil}, json__Codec[[]code__ApiChange]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_4)
+		}, Direct0: ergo__WriteSlice_3, Read0: ergo__ReadSlice_4, Read1: ergo__ReadSlice_45, Read2: ergo__ReadSlice_86, Read3: ergo__ReadSlice_127, Read4: ergo__ReadSlice_168, Field: nil}, json__Codec[[]code__ApiChange]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, v_4)
 		/*line tool.ergo:90:28*/ v_5 = v_8
 		/*line tool.ergo:90:28*/
 	} else {
@@ -50284,7 +50482,7 @@ func ergo__Machines_1(env *ergo__Env, tables string, asJSON bool) []string {
 			}
 			/*line tool.ergo:134:24*/ return x, nil
 			/*line tool.ergo:134:24*/
-		}, Direct0: ergo__WriteSlice_21, Read0: ergo__ReadSlice_22, Read1: ergo__ReadSlice_62, Read2: ergo__ReadSlice_102, Read3: ergo__ReadSlice_142, Read4: ergo__ReadSlice_182, Field: nil}, json__Codec[[]code__MachineView]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, views)
+		}, Direct0: ergo__WriteSlice_21, Read0: ergo__ReadSlice_22, Read1: ergo__ReadSlice_63, Read2: ergo__ReadSlice_104, Read3: ergo__ReadSlice_145, Read4: ergo__ReadSlice_186, Field: nil}, json__Codec[[]code__MachineView]{MaxBytes: int(1099511627776), MaxDepth: int(16)}, views)
 //line tool.ergo:134:3
 		return []string{"0", v_11, ""}
 		/*line tool.ergo:134:3*/
@@ -56772,10 +56970,11 @@ func (x codetool_scodeapi__Op) ErgoVariant() string {
 // inside the program's root task.
 /*line codeapi/api.ergo:13:104*/
 func ergoInit(env *ergo__Env) {
-//line std/json/stream.ergo:399:5
+//line std/json/stream.ergo:520:5
 	{
-		/*line std/json/stream.ergo:399:5*/ json__badTok = json__tok{kind: json__kBad, text: "", raw: false}
-		/*line std/json/stream.ergo:399:5*/
+		/*line std/json/stream.ergo:520:5*/ v := json__streamTextTok(json__kBad, "", false)
+		/*line std/json/stream.ergo:520:5*/ json__badTok = v
+		/*line std/json/stream.ergo:520:5*/
 	}
-	/*line std/json/stream.ergo:399:5*/
+	/*line std/json/stream.ergo:520:5*/
 }

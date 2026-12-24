@@ -1,0 +1,4 @@
+// Two package lets of one name that hold contexts: the later declaration
+// is S108, as stage 0 refuses it (types.md, Scope 1).
+let W = context {}
+let W = context {} // want S108
