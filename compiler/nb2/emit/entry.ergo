@@ -877,13 +877,19 @@ func entryNeedsHostConsole(p mir.Program) bool {
 // receiver is the interface box in the first argument register and its
 // line the string in the next two, as EmitIfaceCall passes them. It
 // writes the line and a line feed through the runtime's held standard
-// output (ergo_io_print), as io.Host's Println does on the Go route.
+// output (ergo_io_print), as io.Host's Println does on the Go route. An
+// interface call hands its arguments over (rc.Insert lends only the
+// receiver), so on the counted tier the thunk drops the line once it is
+// written.
 func hostConsolePrintln[E objfmt.Emitter](c mut Ctx, e mut E) {
 	linePos(e, c.P.Funcs[c.P.Entry].Pos)
 	let print = rtSym(c, "ergo_io_print")
 	let fp = c.regs.frame
 	let t = scratch(*c, 0)
 	e.Enter(uint32(16))
+	if c.rcMode {
+		e.Store(c.regs.args[1], fp, -16, 8)
+	}
 	e.Move(c.regs.args[0], c.regs.args[1])
 	e.Move(c.regs.args[1], c.regs.args[2])
 	e.Call(print)
@@ -892,7 +898,48 @@ func hostConsolePrintln[E objfmt.Emitter](c mut Ctx, e mut E) {
 	e.AddrOf(c.regs.args[0], fp, -8)
 	e.MoveImm(c.regs.args[1], uint64(1))
 	e.Call(print)
+	if c.rcMode {
+		e.Load(c.regs.args[0], fp, -16, 8, false)
+		e.MoveImm(c.regs.args[1], uint64(0))
+		e.Call(rtSym(c, "ergo_rc_drop"))
+	}
 	e.Leave(uint32(16))
+}
+
+// AHostPrintlnKeepsNoBlock: on linux/amd64 and linux/arm64 the host
+// Console's Println prints the line and its line feed and then, on the
+// counted tier, drops the line, once and last; the uncounted tier, whose
+// blocks hold no count, drops nothing. Mutant
+// emit-console-println-keeps-its-line.
+law AHostPrintlnKeepsNoBlock(arm64 bool, counted bool) {
+	if arm64 {
+		let mut a = objfmt.NewArm64Asm()
+		return entryPrintlnDropsLast(objfmt.ArchARM64, &a, counted)
+	}
+	let mut a = objfmt.NewAmd64Asm()
+	entryPrintlnDropsLast(objfmt.ArchX86_64, &a, counted)
+}
+
+// entryPrintlnDropsLast emits the host Println on arch into a and asks
+// whether its calls are the two prints, then the drop when counted.
+func entryPrintlnDropsLast[E objfmt.Emitter](arch objfmt.Arch, a mut E, counted bool) bool {
+	let f = mir.NewFunc("prog.main", 0, []int{}, mir.TUnit, []int{}, []mir.Ins{}, 0)
+	let mut c = newCtx(mir.Program{Types: mir.NewTable(), Funcs: []mir.Func{f}, Strs: []string{}, Entry: 0, Globals: []int{}, Inits: []int{}})
+	c.arch = arch
+	c.Obj.Arch = arch
+	c.regs = archRegs(arch)
+	c.rcMode = counted
+	hostConsolePrintln(&c, a)
+	let (_, rels) = a.Finish() catch {
+	case objfmt.UndefinedLabel | objfmt.Unencodable:
+		return false
+	}
+	let mut calls = []string{}
+	for r in rels {
+		calls = calls.Append(c.Obj.SymName(r.Sym))
+	}
+	let prints = []string{"ergo_io_print", "ergo_io_print"}
+	calls == if counted { prints.Append("ergo_rc_drop") } else { prints }
 }
 
 // hostConsoleDesc is the ErgoTypeDesc of the entry's host Console

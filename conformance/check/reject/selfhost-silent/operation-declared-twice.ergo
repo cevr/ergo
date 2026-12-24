@@ -1,0 +1,1 @@
+type Op { Get() int, Get() int } // want S108
