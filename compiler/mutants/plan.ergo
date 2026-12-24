@@ -110,7 +110,33 @@ func ObligationFullID(pkg string, kind uint8, name string) string {
 	}
 }
 
-// ParseKillerSpec parses DIR:TestName, DIR:law:LawName or make:DIR:TARGET,
+// SplitKillerBinding splits a law's label as ergo test prints it, "LAW
+// under CONTEXT" or "LAW for PROVIDER", into the law and the rest from its
+// space on (" under CONTEXT"); any other text is all law, with "" beside it.
+func SplitKillerBinding(text string) (string, string) {
+	let at = strings.IndexByte(text, ' ')
+	if at < 0 {
+		return (text, "")
+	}
+	let tail = text[at:text.Len()]
+	if strings.HasPrefix(tail, " under ") || strings.HasPrefix(tail, " for ") {
+		return (text[0:at], tail)
+	}
+	(text, "")
+}
+
+// Binding is what a law killer names after its law, " under CONTEXT" or
+// " for PROVIDER", or "" when it names neither; Name is the law alone.
+func Binding(t NamedKillerTarget) string {
+	if t.Kind != OblKindLaw {
+		return ""
+	}
+	let (_, tail) = SplitKillerBinding(t.Raw)
+	tail
+}
+
+// ParseKillerSpec parses DIR:TestName, DIR:law:LawName (which may end in
+// " under CONTEXT" or " for PROVIDER", its Binding) or make:DIR:TARGET,
 // rejecting empty fields and explicit DIR:test:Name spellings.
 func ParseKillerSpec(raw string) NamedKillerTarget fails KillerFormatError {
 	if raw == "" {
@@ -138,7 +164,11 @@ func ParseKillerSpec(raw string) NamedKillerTarget fails KillerFormatError {
 		if nm == "" || strings.IndexByte(nm, ':') >= 0 {
 			return KillerFormatError{Raw: raw, Reason: "invalid law name"}
 		}
-		return NamedKillerTarget{Raw: raw, Pkg: pkg, Kind: OblKindLaw, Name: nm}
+		let (lawName, tail) = SplitKillerBinding(nm)
+		if lawName == "" || (tail != "" && strings.HasSuffix(tail, " ")) {
+			return KillerFormatError{Raw: raw, Reason: "expected DIR:law:LawName under CONTEXT or for PROVIDER"}
+		}
+		return NamedKillerTarget{Raw: raw, Pkg: pkg, Kind: OblKindLaw, Name: lawName}
 	}
 	if strings.HasPrefix(rest, "test:") {
 		return KillerFormatError{Raw: raw, Reason: "omit test: prefix; write DIR:TestName"}
