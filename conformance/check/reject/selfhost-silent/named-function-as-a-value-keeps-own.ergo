@@ -1,6 +1,6 @@
 type Res { N int } implements Closer
 func Close(r own Res) {}
-func keep(r own Res) { r.Close() }
+func keep(r own Res)  { r.Close() }
 func a(r Res) {
 	let g = keep
 	g(r) // want S108 "r is lent to a, so it cannot hand r off (the function value takes r) ("
