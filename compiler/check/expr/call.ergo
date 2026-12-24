@@ -705,6 +705,9 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		if cf.Value.IntBits && t.record {
 			t.Narrows = t.Narrows.Append(Narrow{At: pnode(k, t.file, x), Proof: ProofBits})
 		}
+		if indexed && callWrapperListRefused(s, k, t, x, c, fun, cf.Value) {
+			return option.None
+		}
 		if indexed && callArgsRefused(s, k, t, x, c, fun, cf.Value) {
 			return option.None
 		}
@@ -2242,6 +2245,63 @@ func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 	case option.None:
 	}
 	true
+}
+
+// callWrapperListRefused is whether the call x writes a list of other than
+// one type argument on f, a builtin's wrapper (embed.File[string, int]). The
+// Go checker reads such a list as an index of the builtin, which is no value
+// (expr.go index, needValue), so the refusal is at the wrapper's name and
+// counts nothing. The names in the list and the call's arguments are typed
+// on their own.
+func callWrapperListRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, fun dense.ID[syntax.Node], f Fn) bool {
+	let p = k.Parsed[t.file]
+	let ie = syntax.IndexExprOf(p.Tree, unparen(p.Tree, c.Fun))
+	let n = syntax.Len(ie.Indices)
+	if f.Builtin == "" || n == 1 {
+		return false
+	}
+	let name = syntax.SourceOf(p)[syntax.NodePos(p, fun):syntax.NodeEnd(p, fun)]
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: ie.X, Code: "S108", Message: "\(name) is only called"})
+	for i in 0..n {
+		let arg = syntax.Item(p.Tree, ie.Indices, i)
+		if !namesType(s, k, *t, arg) {
+			expr(s, k, t, arg, Unsure)
+		}
+	}
+	markBadNode(k, t, x, uint8(1))
+	args(s, k, t, c, []dense.ID[store.TKey]{})
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: b}:
+		expr(s, k, t, b, Unsure)
+	case option.None:
+	}
+	true
+}
+
+// AWrapperOfABuiltinTakesOneTypeArgument: a call of a builtin's wrapper with
+// a longer list of type arguments is refused once, at the wrapper's name, as
+// the builtin it is and not by a count, and a name in the list that names
+// nothing is still reported; with one type argument it is a call.
+law AWrapperOfABuiltinTakesOneTypeArgument(list int, paren bool) {
+	let lists = []string{"string", "string, int", "string, int, bool", "string, Missing"}
+	let targs = lists[(list%4+4)%4]
+	let head = if paren { "(File)" } else { "File" }
+	let src = "// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\nlet a = \(head)[\(targs)](\"a.txt\")\n"
+	let p = syntax.Parse(src)
+	let mut got = []string{}
+	for d in embedDiags(src) {
+		got = got.Append("\(syntax.NodePos(p, d.At)) \(d.Code) \(d.Message)")
+	}
+	let refused = "\(strings.LastIndex(src, head)) S108 File is only called"
+	let want = match targs {
+	case "string":
+		""
+	case "string, Missing":
+		"\(refused); \(strings.LastIndex(src, "Missing")) S104 unknown name Missing"
+	case _:
+		refused
+	}
+	strings.Join(got, "; ") == want
 }
 
 // callArgName reports the bare name x, an element of the argument a call
