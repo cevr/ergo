@@ -577,8 +577,8 @@ func collectUnitDiagsForSketch(d load.Typed, srcs []string, miss []string, deps 
 	for g in rows.Rows(d.S, d.K, d.T) {
 		ds = ds.Append(g)
 	}
-	let mut s = d.S
-	for g in providing.Check(&s, d.K) {
+	let mut pool = d.S
+	for g in providing.Check(&pool, d.K) {
 		ds = ds.Append(g)
 	}
 	for g in diag.Dropped(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), deps) {
