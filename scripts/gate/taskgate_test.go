@@ -203,7 +203,6 @@ var taskGateExampleGoRun = map[string]string{
 	"lease-sync":      "test: FAIL law WindowIsTheListsWindow (case 1 of 100, seed 1, size 0: ops = []int{}): law refuted at window.ergo:89:",
 	"logstat":         "test: FAIL law FormatParses (case 1 of 100, seed 1, size 0: r = Request{Addr: \"b\", At: time.Time, Method: \" zZ",
 	"lookup":          "test: FAIL law AddressMapsResolvedNotFoundAndExpiredOnVirtualClock (hostPick=0, slow=true, hit=false): the law is fa",
-	"lru":             "test: FAIL EvictsInRecencyOrder: assert failed at tests.ergo:23:2: c.Get(\"a\") == option.Some{1}: left option.None, r",
 	"lzpack":          "test: FAIL lzpack/mapped (exit 2)",
 	"mdhtml":          "test: FAIL mdhtml/markdown (exit 2)",
 	"metrics":         "test: FAIL law BreachesAreAccounted (case 1 of 100, seed 1, size 0: seed = -8, l = -8, w = 0): defect: match failed:",
