@@ -1,0 +1,10 @@
+func pick[A, F](a A, g func() int fails F) int fails F { try g() }
+func outer[S, E](s S, g func() int fails E) int fails E {
+	_ = try pick[S, Never](s, g) // want S108 "Never is no error row: a function that never fails writes no fails (ty"
+	try pick[S, E](s, g)
+}
+func none() int fails Never { 1 } // want S108 "Never is no error row: a function that never fails writes no fails (ty"
+func taken(g func() int fails Never) int { 1 } // want S108 "Never is no error row: a function that never fails writes no fails (ty"
+type Bag[F] { G func() int fails F }
+type Held { B Bag[Never] } // want S108 "Never is no error row: a function that never fails writes no fails (ty"
+func main() {}
