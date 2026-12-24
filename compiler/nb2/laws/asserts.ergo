@@ -162,7 +162,7 @@ func runOneAssert(pb mut fromcheck.Pb, c assertCandidate, steps int, folder stri
 func assertsNamesakeLinks(loaded Loaded, report string) bool {
 	let mem = fstest.NewMemory()
 	let bin = "/native/assert_0"
-	let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", bin}).WithEnv("PATH", "/usr/bin:/bin")
+	let cmd = nativeDefaultBound.nodeCommand(bin, 1, 1)
 	let mut results = Map[string, exec.Result]{}
 	results[exec.Key(cmd)] = exec.Result{Status: 2, Stdout: "", Stderr: "panic: \(report)\n"}
 	let sum = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
@@ -482,11 +482,15 @@ law FailingAssertReportsFailLine() {
 // defect's "panic: ...") stops natively with exit status 2 and, as its
 // first line on standard error, that report after "panic: ", as the Go
 // route's panic of the assertion. A difference is a disagree; a native
-// refusal keeps the interpreter's result.
+// refusal keeps the interpreter's result. A run the runner's bound or
+// another's SIGKILL cut (nativeCut) judged nothing: a test the interpreter
+// passed is refused by that reason, as a law is (runnerLawNativeOutcome),
+// and one it failed keeps its failure.
 func RunAssertsNative(loaded Loaded, opts Options) AssertSummary needs fs.Files | fs.Writes | exec.Runner {
 	let s = RunAsserts(loaded, opts)
 	let mut out = []AssertResult{}
 	let mut disagree = s.Disagree
+	let mut refused = s.Refused
 	let mut passed = s.Passed
 	let mut failed = s.Failed
 	for i, r in s.Results {
@@ -500,10 +504,15 @@ func RunAssertsNative(loaded Loaded, opts Options) AssertSummary needs fs.Files 
 			-1
 		}
 		if pass >= 0 {
-			let why = assertNative(loaded, r, pass == 1, opts, "assert_\(i)")
-			if why != "" {
-				res = AssertResult{..r, Status: AssertDisagree, Msg: why}
+			res = r.assertsNativeVerdict(assertNative(loaded, r, pass == 1, opts, "assert_\(i)"))
+			match res.Status {
+			case AssertRefused:
+				refused = refused + 1
+			case AssertDisagree:
 				disagree = disagree + 1
+			case AssertPass | AssertFail:
+			}
+			if res.Status != r.Status {
 				if pass == 1 {
 					passed = passed - 1
 				} else {
@@ -513,12 +522,83 @@ func RunAssertsNative(loaded Loaded, opts Options) AssertSummary needs fs.Files 
 		}
 		out = out.Append(res)
 	}
-	AssertSummary{..s, Results: out, Passed: passed, Failed: failed, Disagree: disagree}
+	AssertSummary{..s, Results: out, Passed: passed, Failed: failed, Refused: refused, Disagree: disagree}
+}
+
+// assertsNativeVerdict is r, a test the interpreter passed or failed, after
+// a native run that differs by why ("" for none): RunAssertsNative's rule.
+func assertsNativeVerdict(r AssertResult, why string) AssertResult {
+	let cut = nativeCutOf(why, "") != ""
+	if why == "" || cut && r.Status == AssertFail {
+		return r
+	}
+	AssertResult{..r, Status: if cut { AssertRefused } else { AssertDisagree }, Msg: why}
+}
+
+// assertsNativeLine is the outcome the report prints of r.
+func assertsNativeLine(r AssertResult) string {
+	match r.Status {
+	case AssertPass:
+		"ok"
+	case AssertFail:
+		"FAIL " + r.Msg
+	case AssertRefused:
+		"REFUSED " + r.Msg
+	case AssertDisagree:
+		"DISAGREE " + r.Msg
+	}
+}
+
+// ATestAndALawEndByTheSameNamedBound: at each end of an image (held, the
+// CPU bound, the memory bound, another's SIGKILL, a crash, a defect, another
+// exit) a test and a law the interpreter held print the same word and the
+// same reason, so a cut run is refused by the bound's name in both, never a
+// disagreement or an ok. A test the interpreter failed keeps its failure
+// under a cut and at its own report, and disagrees at any other end. One
+// image is linked, for RunAssertsNative's own answer to a cut: a link is
+// most of the law's cost. Mutant: laws-asserts-own-limits.
+law ATestAndALawEndByTheSameNamedBound() {
+	let b = nativeDefaultBound
+	let cpu = exec.Result{Status: 128 + 24, Stdout: "", Stderr: ""}
+	let ends = [](exec.Result, bool){
+		(exec.Result{Status: 0, Stdout: "0\n", Stderr: ""}, false),
+		(cpu, true),
+		(exec.Result{Status: 2, Stdout: "", Stderr: "fatal error: nb2: cannot map a task's stack\n"}, true),
+		(exec.Result{Status: 128 + 9, Stdout: "", Stderr: ""}, true),
+		(exec.Result{Status: 128 + 11, Stdout: "", Stderr: "SIGSEGV\n"}, false),
+		(exec.Result{Status: 2, Stdout: "", Stderr: "panic: boom\n"}, false),
+		(exec.Result{Status: 3, Stdout: "", Stderr: "gone\n"}, false),
+	}
+	let held = AssertResult{Pkg: "p", Name: "N", Status: AssertPass, Msg: "", Folder: ""}
+	let fell = AssertResult{..held, Status: AssertFail, Msg: "assert failed at p.ergo:1"}
+	for (x, cut) in ends {
+		let judged = nativeCutLine(b.classifyNode(b.nativeSeconds(1), x, 1, false).Res)
+		let line = assertsNativeLine(held.assertsNativeVerdict(held.assertsNativeWhy(true, x)))
+		assert line == judged && strings.HasPrefix(line, "REFUSED native: ") == cut
+		let failing = fell.assertsNativeVerdict(fell.assertsNativeWhy(false, x))
+		assert failing.Status == (if cut { AssertFail } else { AssertDisagree })
+		assert !cut || failing.Msg == fell.Msg
+	}
+	assert fell.assertsNativeWhy(false, exec.Result{Status: 2, Stdout: "", Stderr: "panic: \(fell.Msg)\n"}) == ""
+	let loaded = match demoModule("test N {\n\tassert 1 == 1\n}\n") {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		return false
+	}
+	let mem = fstest.NewMemory()
+	let mut results = Map[string, exec.Result]{}
+	results[exec.Key(b.nodeCommand("/native/assert_0", 1, 1))] = cpu
+	let sum = with context { fs.Files: mem, fs.Writes: mem, exec.Runner: exec.Script{Results: results} } {
+		RunAssertsNative(loaded, Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()})
+	}
+	sum.Refused == 1 && sum.Passed == 0 && sum.Disagree == 0 && assertsNativeLine(sum.Results[0]) == nativeCutLine(b.classifyNode(b.nativeSeconds(1), cpu, 1, false).Res)
 }
 
 // assertNative runs test r natively: "" when it ends as the interpreter's
 // run did (pass: exit 0; else exit 2 with "panic: " and r.Msg's report)
-// or when it is refused natively, else the difference. A body that needs
+// or when it is refused natively, else the difference, in the words a law's
+// run has (assertsNativeWhy). A body that needs
 // the test's ambient gets its case folder afresh: the path the
 // interpreter's run had (r.Folder, so a report naming it reads the same
 // on both routes; opts.NativeDir/TAG.dir without one), made empty before
@@ -554,7 +634,7 @@ func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag st
 		return ""
 	}
 	let mut ran = true
-	let x = exec.Runner.Run(exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", bin}).WithEnv("PATH", "/usr/bin:/bin")) catch {
+	let x = exec.Runner.Run(nativeDefaultBound.nodeCommand(bin, 1, 1)) catch {
 	case exec.NotFound | exec.Denied | exec.Failed:
 		ran = false
 		exec.Result{Status: 0, Stdout: "", Stderr: ""}
@@ -566,9 +646,19 @@ func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag st
 	if !ran {
 		return ""
 	}
+	r.assertsNativeWhy(pass, x)
+}
+
+// assertsNativeWhy is how x, the end of r's image under nativeDefaultBound,
+// differs from the interpreter's run (pass: it held), or "" where it agrees.
+func assertsNativeWhy(r AssertResult, pass bool, x exec.Result) string {
 	let first, _ = strings.CutOrAll(x.Stderr, "\n")
+	if pass && x.Status == 0 {
+		return ""
+	}
+	let ended = if x.Status == 0 { "native exit 0" } else { nativeDefaultBound.classifyNode(nativeDefaultBound.nativeSeconds(1), x, 1, false).Res.Why }
 	if pass {
-		return if x.Status == 0 { "" } else { "native: exit \(x.Status): \(first); interp passed" }
+		return ended
 	}
 	let want = if strings.HasPrefix(r.Msg, "panic: ") { r.Msg } else { "panic: " + r.Msg }
 	// A harness's report runs over lines (gen.Property's shrunk case and
@@ -576,7 +666,7 @@ func assertNative(loaded Loaded, r AssertResult, pass bool, opts Options, tag st
 	if x.Status == 2 && (first == want || strings.HasPrefix(x.Stderr, want+"\n")) {
 		return ""
 	}
-	"native: exit \(x.Status): \(first); interp: \(r.Msg)"
+	ended + "; interp: \(r.Msg)"
 }
 
 // NativeAssertRunnerBindsAndRemovesCaseFolder: the native runner runs a
@@ -623,7 +713,7 @@ law NativeAssertRunnerBindsAndRemovesCaseFolder(seed int) {
 	let tag = "assert_\(n)"
 	let exits = n%2 == 0
 	let res = if exits { exec.Result{Status: 0, Stdout: "", Stderr: ""} } else { exec.Result{Status: 2, Stdout: "", Stderr: "panic: \(r.Msg)\n"} }
-	let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", dir + "/" + tag}).WithEnv("PATH", "/usr/bin:/bin")
+	let cmd = nativeDefaultBound.nodeCommand(dir+"/"+tag, 1, 1)
 	let mut results = Map[string, exec.Result]{}
 	results[exec.Key(cmd)] = res
 	let opts = Options{..DefaultOptions(dir), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
@@ -714,7 +804,7 @@ law HarnessedTestDrawsAndShrinksFailure(bound int where 2 <= bound && bound <= 2
 		}
 		let tag = "harness_\(i)"
 		let res = if pass { exec.Result{Status: 0, Stdout: "", Stderr: ""} } else { exec.Result{Status: 2, Stdout: "", Stderr: "panic: " + want + "\n"} }
-		let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", "/native/" + tag}).WithEnv("PATH", "/usr/bin:/bin")
+		let cmd = nativeDefaultBound.nodeCommand("/native/"+tag, 1, 1)
 		let mut results = Map[string, exec.Result]{}
 		results[exec.Key(cmd)] = res
 		let opts = Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
@@ -783,7 +873,7 @@ law UncaughtTryAndCustomHarnessFailureReportCleanly(code int where -50 <= code &
 				}
 				let tag = "harness_\(i)"
 				let res = exec.Result{Status: 2, Stdout: "", Stderr: "panic: " + r.Msg + "\n"}
-				let cmd = exec.New("/usr/bin/prlimit", []string{"--as=268435456", "--cpu=10", "--", "/native/" + tag}).WithEnv("PATH", "/usr/bin:/bin")
+				let cmd = nativeDefaultBound.nodeCommand("/native/"+tag, 1, 1)
 				let mut results = Map[string, exec.Result]{}
 				results[exec.Key(cmd)] = res
 				let opts = Options{..DefaultOptions("/native"), RuntimeObjs: nativert.PrebuiltLinuxAmd64()}
