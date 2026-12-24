@@ -1,0 +1,10 @@
+// An elided literal takes its element's type, so one of a refined type skips
+// the where as a written one does. The smallest repro of the self-hosted
+// checker admitting both where the Go checker refuses them
+// (compiler/check/diag refineUsesElided).
+
+type R []int where it.Len() > 0
+
+func f() []R { []R{{}} } // want S108 "a literal of R is not checked against its where"
+
+func g() Map[string, R] { Map[string, R]{"a": {}} } // want S108 "a literal of R is not checked against its where"

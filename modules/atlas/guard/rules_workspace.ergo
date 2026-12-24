@@ -123,13 +123,174 @@ func checkSingleRmOperand(op ShellWord, recursive bool, cmd PlacedCommand, ctx G
 	}
 	match ExpandWord(op, cmd.Dir, ctx.HomeDir, cmd.Env) {
 	case option.None:
-		if recursive {
-			return option.Some[GuardError]{Value: Destructive{Rule: RuleDestructiveRm, Reason: "cannot resolve recursive rm target safely; failing closed"}}
+		if !recursive {
+			return option.None
 		}
-		option.None
+		let paths = op.rulesWorkspaceMadeDir(cmd, ctx)
+		for p in paths {
+			match checkExpandedRmTarget(p, p, recursive, cmd, ctx) {
+			case option.Some[GuardError] as ge:
+				return option.Some[GuardError]{Value: ge.Value}
+			case option.None:
+			}
+		}
+		if paths.Len() > 0 {
+			return option.None
+		}
+		option.Some[GuardError]{Value: Destructive{Rule: RuleDestructiveRm, Reason: "cannot resolve recursive rm target safely; failing closed"}}
 	case option.Some[string] as expanded:
 		checkExpandedRmTarget(raw, expanded.Value, recursive, cmd, ctx)
 	}
+}
+
+// rulesWorkspaceTempRoot is the directory mktemp uses when no template names one: the context's TMPDIR, else /tmp.
+func rulesWorkspaceTempRoot(ctx GuardContext) string {
+	match ctx.DefaultEnv.Get("TMPDIR") {
+	case option.Some[string] as dir:
+		if shellLinePlainPath(dir.Value) {
+			return dir.Value
+		}
+	case option.None:
+	}
+	"/tmp"
+}
+
+func rulesWorkspaceStrictlyUnder(path string, root string) bool {
+	path != root && PosixWithin(path, root)
+}
+
+// rulesWorkspaceVarTail splits $v/tail or ${v}/tail into the name and the tail.
+func rulesWorkspaceVarTail(text string) (string, string) {
+	let slash = strings.Index(text, "/")
+	let cut = if slash < 0 { text.Len() } else { slash }
+	let head = strings.Slice(text, 0, cut)
+	let tail = strings.Slice(text, cut, text.Len())
+	if strings.HasPrefix(head, "${") && strings.HasSuffix(head, "}") {
+		return (strings.Slice(head, 2, head.Len()-1), tail)
+	}
+	if strings.HasPrefix(head, "$") {
+		return (strings.Slice(head, 1, head.Len()), tail)
+	}
+	("", tail)
+}
+
+// rulesWorkspaceMadeDir decides whether a recursive rm's operand is the directory its own command list made with mktemp -d, or a path below it. It returns the paths the rm can reach, with the template standing for the directory, and none when the operand is anything else. Without proof that mktemp succeeded the variable may be empty, so the bare tail is one of those paths too.
+func rulesWorkspaceMadeDir(op ShellWord, cmd PlacedCommand, ctx GuardContext) []string {
+	let (name, tail) = rulesWorkspaceVarTail(op.Text)
+	if !(tail == "" || shellLinePlainPath(tail)) {
+		return []string{}
+	}
+	let root = ctx.rulesWorkspaceTempRoot()
+	for made in cmd.TempDirs {
+		let dir = if made.Template == "" { root + "/tmp.XXXXXXXXXX" } else { made.Template }
+		if made.Name == name && (rulesWorkspaceStrictlyUnder(dir, "/tmp") || rulesWorkspaceStrictlyUnder(dir, root)) {
+			if made.Made || tail == "" {
+				return []string{dir + tail}
+			}
+			return []string{dir + tail, tail}
+		}
+	}
+	[]string{}
+}
+
+func rulesWorkspacePick(from []string, n int) string {
+	from[((n%from.Len())+from.Len())%from.Len()]
+}
+
+// rulesWorkspaceShape joins an assignment, the work between and a removal in one of the forms that keep all three in one shell.
+func rulesWorkspaceShape(shape int, assign string, mid string, rm string) string {
+	match ((shape % 7) + 7) % 7 {
+	case 0:
+		assign + " && " + mid + " && " + rm
+	case 1:
+		assign + "; " + mid + "; " + rm
+	case 2:
+		assign + " && { " + mid + "; " + rm + "; }"
+	case 3:
+		"{ " + assign + "; " + mid + "; " + rm + "; }"
+	case 4:
+		assign + " && { " + mid + " > /tmp/log 2>&1 < /dev/null; rc=0; grep -q ok /tmp/log || { echo no; rc=1; }; " + rm + "; [ $rc = 0 ]; }"
+	case 5:
+		assign + "\n" + mid + "\n" + rm
+	case _:
+		"{ " + assign + "; } && " + mid + "; " + rm
+	}
+}
+
+func rulesWorkspaceVerdict(line string) string {
+	let v = Evaluate(DefaultTestContext(), ShellCall{Command: line, Cwd: "/srv/lane", Background: false, Actor: ActorKnown{Role: ActorRoot}})
+	match v.Error {
+	case option.None:
+		"admitted"
+	case option.Some[GuardError] as ge:
+		match ge.Value {
+		case Destructive as d:
+			d.Reason
+		case FullCopy, Idle, KeychainPrompt:
+			"another rule"
+		}
+	}
+}
+
+// ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs: a list drawn from the one admitted form is admitted, and each single change to it that breaks the link between the mktemp -d and the rm is refused in the words every unresolved target gets.
+law ARecursiveRmOfTheDirectoryItsOwnCommandMadeIsAdmittedAndNoOtherVariableIs(shape int, nameAt int, templateAt int, operandAt int, midAt int) {
+	let v = rulesWorkspacePick([]string{"d", "tmp_dir", "D2"}, nameAt)
+	let template = rulesWorkspacePick([]string{"", " /tmp/j-x.XXXXXX", " \"/tmp/a/b.XXXXXX\""}, templateAt)
+	let made = "$(mktemp -d" + template + ")"
+	let assign = v + "=" + rulesWorkspacePick([]string{made, "\"" + made + "\""}, templateAt/3)
+	let operand = rulesWorkspacePick([]string{"$" + v, "\"$" + v + "\"", "${" + v + "}", "\"${" + v + "}\"", "\"$" + v + "/out\"", "${" + v + "}/a.b/c-1"}, operandAt)
+	let rm = "rm -rf " + operand
+	let mid = rulesWorkspacePick([]string{"true", "ls \"$" + v + "\"", "echo a | cat", "n=$(ls | wc -l)", "(cd sub && ls)", "if true; then ls; fi"}, midAt)
+	if rulesWorkspaceVerdict(rulesWorkspaceShape(shape, assign, mid, rm)) != "admitted" {
+		return false
+	}
+	let closed = "cannot resolve recursive rm target safely; failing closed"
+	let assigns = []string{
+		"(" + assign + ")",
+		"(" + assign + ";)",
+		assign + " | cat",
+		"echo a | " + assign,
+		"{ " + assign + "; } 2>&1 | cat",
+		assign + " & true",
+		"false && " + assign + "; true",
+		"if false; then " + assign + "; fi",
+		"make_dir() { " + assign + "; }; true",
+		assign + " true",
+		v + "='" + made + "'",
+		v + "=$(mktemp /tmp/j-x.XXXXXX)",
+		v + "=$(mktemp -d j-x.XXXXXX)",
+		v + "=$(mktemp -d /var/j-x.XXXXXX)",
+		v + "=$(mktemp -d /tmp/../var/j-x.XXXXXX)",
+		v + "=$(mktemp -d /tmp/$1.XXXXXX)",
+		v + "=$(mktemp -d /tmp/j-x.XXXXXX; echo /srv)",
+		v + "=$(cat /tmp/name)",
+		"TMPDIR=/srv; " + v + "=$(mktemp -d)",
+	}
+	for a in assigns {
+		if rulesWorkspaceVerdict(rulesWorkspaceShape(shape, a, mid, rm)) != closed {
+			return false
+		}
+	}
+	let mids = []string{v + "=$(pwd)", "read -r " + v, "for " + v + " in /srv; do true; done", "eval \"$1\""}
+	for m in mids {
+		if rulesWorkspaceVerdict(rulesWorkspaceShape(shape, assign, mid+"; "+m, rm)) != closed {
+			return false
+		}
+	}
+	let operands = []string{"\"$" + v + "/..\"", "$" + v + "/a/../../b", "$" + v + "/a?", "\"$" + v + "\"*", "\"$" + v + "/\"", "\"$other\"", "\"$" + v + "x\"", "\"${" + v + ":-/srv}\"", "\"\\$" + v + "\""}
+	for o in operands {
+		if rulesWorkspaceVerdict(rulesWorkspaceShape(shape, assign, mid, "rm -rf "+o)) != closed {
+			return false
+		}
+	}
+	let loop = assign + "; while true; do " + mid + "; " + rm + "; " + v + "=$(pwd); done"
+	let nested = "sh -c \"" + v + "=$(mktemp -d); rm -rf $" + v + "\""
+	let late = rulesWorkspaceShape(shape, "true", mid, rm) + "; " + assign
+	if rulesWorkspaceVerdict(loop) != closed || rulesWorkspaceVerdict(nested) != closed || rulesWorkspaceVerdict(late) != closed {
+		return false
+	}
+	let repo = "rm -rf \"$" + v + "/repo\""
+	rulesWorkspaceVerdict(assign+" && "+repo) == "admitted" && rulesWorkspaceVerdict(assign+"; "+repo) == "refusing rm on repository root or containing ancestor"
 }
 
 // CheckDestructiveRm inspects an rm command for dangerous root, home, repo root, .work, .git, or glob deletions.
