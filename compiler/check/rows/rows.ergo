@@ -1558,10 +1558,10 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		case option.Some[dense.ID[store.TKey]] as cap:
 			charge(w, s, x, cap.Value, "")
 		case option.None:
-			withfactsCharge(env, w, s, k, c.Fun)
+			withfactsCharge(env, w, s, k, x, c.Fun)
 		}
 	} else {
-		withfactsCharge(env, w, s, k, c.Fun)
+		withfactsCharge(env, w, s, k, x, c.Fun)
 	}
 	if dense.In(env.decs, n) && dense.Of(env.decs, n) >= 0 {
 		// decode[T](r): its row is the codec's (expr.DecodeRow).
