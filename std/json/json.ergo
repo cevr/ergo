@@ -619,6 +619,26 @@ func elementsRoundTrip(vs []up, cuts []int) bool {
 // so a copy of either shows in the count.
 type costEvent { Port int, Host string }
 
+// jsonNumEvent is the event StreamDecodesNumbersAndKeysWithoutSlicing reads:
+// two numbers, one bool literal and three repeated keys, with no string value
+// (isolating cause 4's token spans and key cache from owned string values and
+// per-element interface boxing).
+type jsonNumEvent { Port int, Code int, Active bool }
+
+func jsonNumLog(n int) string {
+	let c = Codec[[]jsonNumEvent]{MaxBytes: 0, MaxDepth: 0}
+	let mut vs = []jsonNumEvent{}
+	for i in 0..n {
+		vs = vs.Append(jsonNumEvent{Port: i, Code: -i, Active: i%2 == 0})
+	}
+	Encode(c, vs)
+}
+
+func jsonDecodeNumAll(text string) int {
+	let vs = DecodeStream(Codec[[]jsonNumEvent]{MaxBytes: 0, MaxDepth: 0}, io.Chunked(text, 4096)) catch { case _: return -1 }
+	vs.Len()
+}
+
 // costLog is n costEvents as a JSON array.
 func costLog(n int) string {
 	let c = Codec[[]costEvent]{MaxBytes: 0, MaxDepth: 0}
@@ -679,6 +699,296 @@ type counted {
 		b = perRun(1, func() { let _ = countAll(NewElements[costEvent](NewStream(io.Chunked(high, 4096), 0, 0))) })
 		b-a <= 1500
 	},
+
+	// StreamDecodesNumbersAndKeysWithoutSlicing: no allocation per token
+	// for its text, none per repeated key, measured as a slope over two
+	// sizes (n and n+1000 records of two numbers, a bool literal and three
+	// repeated keys, decoded through DecodeStream over 4 KiB chunks).
+	law StreamDecodesNumbersAndKeysWithoutSlicing(k int) {
+		let _ = perRun(1, func() {})
+		let n = 400 + nat(k)%200
+		let low = jsonNumLog(n)
+		let high = jsonNumLog(n + 1000)
+		let mut a = 0
+		let mut b = 0
+		a = perRun(1, func() { let _ = jsonDecodeNumAll(low) })
+		b = perRun(1, func() { let _ = jsonDecodeNumAll(high) })
+		b-a <= 500
+	},
+}
+
+type jsonWrapUp { Outer up }
+
+func jsonSpaces(n int) string {
+	let mut b = strings.NewBuilder()
+	b.Grow(n)
+	for _ in 0..n {
+		b.WriteByte(' ')
+	}
+	b.String()
+}
+
+func jsonChunkedValue(c Codec[Value], text string, size int) string {
+	let v = DecodeStream(c, io.Chunked(text, size)) catch {
+	case Malformed as m:
+		return said(m)
+	case io.ReadFailed:
+		return "read failed"
+	case stdcodec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case stdcodec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	case stdcodec.WireUnknownTag as e:
+		return "tag " + e.Path + " " + e.Tag
+	}
+	"ok " + Encode(c, v)
+}
+
+func jsonWholeState(c Codec[state], text string) string {
+	let v = Decode(c, text) catch {
+	case Malformed as m:
+		return said(m)
+	case stdcodec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case stdcodec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	case stdcodec.WireUnknownTag as e:
+		return "tag " + e.Path + " " + e.Tag
+	}
+	"ok " + Encode(c, v)
+}
+
+func jsonChunkedState(c Codec[state], text string, size int) string {
+	let v = DecodeStream(c, io.Chunked(text, size)) catch {
+	case Malformed as m:
+		return said(m)
+	case io.ReadFailed:
+		return "read failed"
+	case stdcodec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case stdcodec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	case stdcodec.WireUnknownTag as e:
+		return "tag " + e.Path + " " + e.Tag
+	}
+	"ok " + Encode(c, v)
+}
+
+func jsonWholeWrap(c Codec[jsonWrapUp], text string) string {
+	let v = Decode(c, text) catch {
+	case Malformed as m:
+		return said(m)
+	case stdcodec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case stdcodec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	}
+	"ok " + Encode(c, v)
+}
+
+func jsonChunkedWrap(c Codec[jsonWrapUp], text string, size int) string {
+	let v = DecodeStream(c, io.Chunked(text, size)) catch {
+	case Malformed as m:
+		return said(m)
+	case io.ReadFailed:
+		return "read failed"
+	case stdcodec.WireWrongKind as e:
+		return "kind " + e.Path + " " + e.Want
+	case stdcodec.WireMissingField as e:
+		return "missing " + e.Path + " " + e.Field
+	}
+	"ok " + Encode(c, v)
+}
+
+func jsonStreamRefillAgrees(d doc, chunk int, lead int, port int, host string) bool {
+	let cSize = nat(chunk)%13 + 1
+	let pad = jsonSpaces(nat(lead) % (cSize + 5))
+	let cv = Codec[Value]{MaxBytes: 0, MaxDepth: 0}
+	let paddedDoc = pad + spell(d, " ")
+	if wholeValue(cv, paddedDoc) != jsonChunkedValue(cv, paddedDoc, cSize) {
+		return false
+	}
+	let cs = Codec[state]{MaxBytes: 0, MaxDepth: 0}
+	let unionText = pad + "{\"host\":" + quoted(host) + ",\"port\":" + strconv.Itoa(port) + ",\"tags\":[" + quoted(host) + "],\"load\":1.25,\"_tag\":\"up\"}"
+	if jsonWholeState(cs, unionText) != jsonChunkedState(cs, unionText, cSize) {
+		return false
+	}
+	let cw = Codec[jsonWrapUp]{MaxBytes: 0, MaxDepth: 0}
+	let badText = pad + "{\"outer\":{\"host\":" + quoted(host) + ",\"port\":\"bad\",\"tags\":[],\"load\":0}}"
+	jsonWholeWrap(cw, badText) == jsonChunkedWrap(cw, badText, cSize)
+}
+
+// StreamSpansSurviveChunkRefill: a span is valid only until readChunk shifts
+// s.buf. Drawing the chunk size and leading padding forces a token, a key, a
+// number, queued Tag look-ahead tokens and an enclosing frame's key to each
+// straddle a refill, and every decoded value and error path agrees with the
+// uncached reference Decode over the same input.
+law StreamSpansSurviveChunkRefill(d doc, chunk int, lead int, port int, host string) { jsonStreamRefillAgrees(d, chunk, lead, port, host) }
+
+func jsonKeySlot(k string) int {
+	let mut h uint64 = 14695981039346656037
+	for i in 0..k.Len() {
+		h = (h ^ uint64(k[i])) * 1099511628211
+	}
+	int(h & uint64(63))
+}
+
+func jsonAsciiPrefix(s string) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..s.Len() {
+		let c = s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			b.WriteByte(c)
+			if b.Len() >= 20 {
+				break
+			}
+		}
+	}
+	if b.Len() == 0 {
+		return "pre"
+	}
+	b.String()
+}
+
+func jsonRepeatByte(c byte, n int) string {
+	let mut b = strings.NewBuilder()
+	b.Grow(n)
+	for _ in 0..n {
+		b.WriteByte(c)
+	}
+	b.String()
+}
+
+func jsonKeyText(seed int, base string) string {
+	let off = nat(seed) % 50
+	// Find two distinct 4-byte keys colliding in the same 64-slot bucket,
+	// and a different-length key colliding in that same slot.
+	let mut bySlot = MakeSlice[string](64)
+	for _ in 0..64 {
+		bySlot = bySlot.Append("")
+	}
+	let mut colA = ""
+	let mut colB = ""
+	for i in 0..65 {
+		let cand = "k" + strconv.Itoa(100+off+i)
+		let sl = jsonKeySlot(cand)
+		if bySlot[sl] != "" && bySlot[sl] != cand {
+			colA = bySlot[sl]
+			colB = cand
+			break
+		}
+		bySlot[sl] = cand
+	}
+	let targetSlot = jsonKeySlot(colA)
+	let mut colDiffLen = "z0"
+	for i in 0..128 {
+		let cand = "z" + strconv.Itoa(i)
+		if cand.Len() != colA.Len() && jsonKeySlot(cand) == targetSlot {
+			colDiffLen = cand
+			break
+		}
+	}
+	let pre = jsonAsciiPrefix(base)
+	let digit = byte(97 + nat(seed)%26)
+	let k64 = jsonRepeatByte(digit, 64)
+	let k65 = jsonRepeatByte(digit, 65)
+	let mut b = strings.NewBuilder()
+	b.WriteString("[{")
+	let mut val = 1
+	let mut first = true
+	// Same-slot collisions (same length and different length), prefix-equal
+	// keys, 64 B cap key and 65 B over-cap key.
+	let fixed = []string{colA, colB, colDiffLen, colA, colB, pre + "a", pre + "b", pre + "ab", pre + "aa", pre + "a", k64, k64, k65, k65}
+	for k in fixed {
+		if !first {
+			b.WriteByte(',')
+		}
+		first = false
+		b.WriteString(quoted(k))
+		b.WriteByte(':')
+		b.WriteString(strconv.Itoa(val))
+		val = val + 1
+	}
+	// Escaped key (raw=false).
+	b.WriteString(",\"esc\\n\\u0041")
+	b.WriteString(strconv.Itoa(off))
+	b.WriteString("\":")
+	b.WriteString(strconv.Itoa(val))
+	val = val + 1
+	// Over 64 distinct keys in one stream (56 more + 10 distinct above = 66+),
+	// forcing evictions across the 64-slot cache.
+	for i in 0..56 {
+		b.WriteByte(',')
+		b.WriteString(quoted("m" + strconv.Itoa(off+i)))
+		b.WriteByte(':')
+		b.WriteString(strconv.Itoa(val))
+		val = val + 1
+	}
+	// Second object revisits colliding, prefix, boundary and evicted keys.
+	b.WriteString("},{")
+	let revisit = []string{colB, colA, colDiffLen, pre + "b", pre + "a", k65, k64, "m" + strconv.Itoa(off), "m" + strconv.Itoa(off+55)}
+	for j, k in revisit {
+		if j > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(quoted(k))
+		b.WriteByte(':')
+		b.WriteString(strconv.Itoa(val))
+		val = val + 1
+	}
+	b.WriteString("}]")
+	b.String()
+}
+
+func jsonWalkOpenKeys(text string) string {
+	let r = Open(text, 0, 0) catch { case _: return "open-err" }
+	let mut b = strings.NewBuilder()
+	r.BeginList() catch { case _: return "list-err" }
+	for r.More() {
+		r.BeginObject() catch { case _: return "obj-err" }
+		for r.More() {
+			b.WriteString(r.Key())
+			b.WriteByte('=')
+			let n = r.Int() catch { case _: return "int-err" }
+			b.WriteString(strconv.Itoa(int(n)))
+			b.WriteByte(';')
+		}
+		r.End()
+		b.WriteByte('|')
+	}
+	r.End()
+	b.String()
+}
+
+func jsonWalkStreamKeys(text string, chunk int) string {
+	let r = NewStream(io.Chunked(text, nat(chunk)%31+17), 0, 0)
+	let mut b = strings.NewBuilder()
+	r.BeginList() catch { case _: return "list-err" }
+	for r.More() {
+		r.BeginObject() catch { case _: return "obj-err" }
+		for r.More() {
+			b.WriteString(r.Key())
+			b.WriteByte('=')
+			let n = r.Int() catch { case _: return "int-err" }
+			b.WriteString(strconv.Itoa(int(n)))
+			b.WriteByte(';')
+		}
+		r.End()
+		b.WriteByte('|')
+	}
+	r.End()
+	Settle(r) catch { case _: return "settle-err" }
+	b.String()
+}
+
+// StreamKeyCacheAgreesWithDecode: the per-Stream 64-slot key cache (keys of
+// at most 64 bytes) never changes an answer. Draws colliding same-length and
+// different-length keys, prefix-equal keys, 64-byte and 65-byte keys, an
+// escaped key, and over 64 distinct keys across objects, comparing every
+// Key() and value with the uncached reference reader Open.
+law StreamKeyCacheAgreesWithDecode(seed int, base string, chunk int) {
+	let text = jsonKeyText(seed, base)
+	jsonWalkOpenKeys(text) == jsonWalkStreamKeys(text, chunk)
 }
 
 // counter is allocs' counter as counted's provider: only allocs.New, under

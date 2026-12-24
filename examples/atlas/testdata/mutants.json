@@ -78,6 +78,116 @@
       "killers": [
         "examples/atlas:case:one-shot-cell-runs-in-a-worker"
       ]
+    },
+    {
+      "name": "atlas-entry-a-command-word-opens-the-tui",
+      "origin": "ATLAS-WITH-NO-SUBCOMMAND-OPENS-THE-TUI-ON-A-DAEMON-IT-ATTACHES-TO-OR-STARTS-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/entry.ergo",
+      "from": "(isCommand(rest[0]) || !isDir(rest[0]))",
+      "to": "!isDir(rest[0])",
+      "rule": "A known first word runs its command, also where a directory has its name (law NoSubcommandOpensTheTui).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:NoSubcommandOpensTheTui"
+      ]
+    },
+    {
+      "name": "atlas-entry-ignores-a-flag-it-does-not-honour",
+      "origin": "ATLAS-WITH-NO-SUBCOMMAND-OPENS-THE-TUI-ON-A-DAEMON-IT-ATTACHES-TO-OR-STARTS-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/entry.ergo",
+      "from": "\t\tif later != \"\" {\n",
+      "to": "\t\tif later != \"\" {\n\t\t\ti = i + 1\n\t\t\tcontinue\n\t\t}\n\t\tif false {\n",
+      "rule": "A flag of OpenCode's that atlas does not honour yet is refused by its name (law NoSubcommandOpensTheTui).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:NoSubcommandOpensTheTui"
+      ]
+    },
+    {
+      "name": "atlas-entry-server-starts-a-daemon",
+      "origin": "ATLAS-WITH-NO-SUBCOMMAND-OPENS-THE-TUI-ON-A-DAEMON-IT-ATTACHES-TO-OR-STARTS-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/entry.ergo",
+      "from": "\tentryAttach{URL: server}\n}\n\n// entryPiece",
+      "to": "\tentryOwn{Dir: \"\", StorePath: \"\", HasStoreFlag: false}\n}\n\n// entryPiece",
+      "rule": "--server URL attaches to that daemon and starts none (law NoSubcommandOpensTheTui).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:NoSubcommandOpensTheTui"
+      ]
+    },
+    {
+      "name": "atlas-tui-draws-before-its-daemon-serves",
+      "origin": "ATLAS-WITH-NO-SUBCOMMAND-OPENS-THE-TUI-ON-A-DAEMON-IT-ATTACHES-TO-OR-STARTS-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/tui.ergo",
+      "from": "\t\tif strings.HasPrefix(line.Text, \"serving epoch=\") {\n",
+      "to": "\t\tif true {\n",
+      "rule": "The TUI waits until the daemon it started serves, and draws that daemon (case bare-tui).",
+      "killers": [
+        "examples/atlas:case:bare-tui"
+      ]
+    },
+    {
+      "name": "atlas-tui-daemon-outlives-a-killed-tui",
+      "origin": "ATLAS-WITH-NO-SUBCOMMAND-OPENS-THE-TUI-ON-A-DAEMON-IT-ATTACHES-TO-OR-STARTS-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "from": "\t\t\tends.Raise(signal.Terminate)\n",
+      "to": "",
+      "rule": "The TUI's daemon ends when its standard input does, so a kill -9 of the TUI ends it (case bare-tui: the store's lock is free).",
+      "killers": [
+        "examples/atlas:case:bare-tui"
+      ]
+    },
+    {
+      "name": "atlas-daemon-goes-on-on-a-served-store",
+      "origin": "ATLAS-WITH-NO-SUBCOMMAND-OPENS-THE-TUI-ON-A-DAEMON-IT-ATTACHES-TO-OR-STARTS-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "from": "\tcase daemonServedAt as at:\n\t\tif tui {\n",
+      "to": "\tcase daemonServedAt as at:\n\t\tif !tui {\n",
+      "rule": "A second bare atlas on a served store is refused with the served daemon's URL (case bare-tui).",
+      "killers": [
+        "examples/atlas:case:bare-tui"
+      ]
+    },
+    {
+      "name": "atlas-daemon-reads-a-url-not-yet-written",
+      "origin": "ATLAS-WITH-NO-SUBCOMMAND-OPENS-THE-TUI-ON-A-DAEMON-IT-ATTACHES-TO-OR-STARTS-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "from": "\t\t\tdaemonClaimed[L]{Held: l, Next: next}\n\t\tcase option.None:",
+      "to": "\t\t\tmarks.Give(next)\n\t\t\tdaemonClaimed[L]{Held: l, Next: next}\n\t\tcase option.None:",
+      "rule": "A daemon that claimed the store and has not written its URL is told as starting, never by the dead URL in the file (law AStoreHasOneMarkedDaemonAndItsUrlIsLive).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:AStoreHasOneMarkedDaemonAndItsUrlIsLive"
+      ]
+    },
+    {
+      "name": "atlas-daemon-successor-does-not-hold-the-store",
+      "origin": "ATLAS-WITH-NO-SUBCOMMAND-OPENS-THE-TUI-ON-A-DAEMON-IT-ATTACHES-TO-OR-STARTS-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "from": "\t\t\tdaemonSucceed(daemonHostMarks(), mode.Store, next, daemonURL(ln.Addr()), daemonMarkWait) catch {\n",
+      "to": "\t\t\tdaemonSucceed(daemonHostMarks(), mode.Store, next, \"\", daemonMarkWait) catch {\n",
+      "rule": "A successor holds the store's lock once it serves, and its URL is its predecessor's (case bare-tui).",
+      "killers": [
+        "examples/atlas:case:bare-tui"
+      ]
+    },
+    {
+      "name": "atlas-daemon-successor-ends-the-change-early",
+      "origin": "ATLAS-WITH-NO-SUBCOMMAND-OPENS-THE-TUI-ON-A-DAEMON-IT-ATTACHES-TO-OR-STARTS-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "from": "\tlet mine = strings.TrimSpace(marks.Read(daemonURLPath(store))) == url\n",
+      "to": "\tlet mine = strings.TrimSpace(marks.Read(daemonURLPath(store))) == url\n\tmarks.Give(next)\n",
+      "rule": "No daemon can claim the store between a predecessor that gave it up and its successor (law AStoreHasOneMarkedDaemonAndItsUrlIsLive).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:AStoreHasOneMarkedDaemonAndItsUrlIsLive"
+      ]
+    },
+    {
+      "name": "atlas-daemon-url-written-over-its-lock",
+      "origin": "ATLAS-WITH-NO-SUBCOMMAND-OPENS-THE-TUI-ON-A-DAEMON-IT-ATTACHES-TO-OR-STARTS-AS-OPENCODES-COMMAND-LINE-DOES",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "from": "func daemonURLPath(store string) string { store + \".serving\" }",
+      "to": "func daemonURLPath(store string) string { store + \".serving.lock\" }",
+      "rule": "A daemon still holds the store's lock after it wrote its URL: a write replaces the file and with it the lock (law AStoreHasOneMarkedDaemonAndItsUrlIsLive).",
+      "killers": [
+        "examples/atlas/cmd/atlas:law:AStoreHasOneMarkedDaemonAndItsUrlIsLive"
+      ]
     }
   ]
 }

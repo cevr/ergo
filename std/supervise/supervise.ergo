@@ -36,6 +36,24 @@ func NextRestart(s Supervision, past sync.Ref[[]duration], now duration) Verdict
 	})
 }
 
+// NextRestartRecordsEachRestart: NextRestart keeps each restart it allows
+// in past, so of crashes at one instant it allows Max and gives up on the
+// next.
+law NextRestartRecordsEachRestart(k int, p int) {
+	let i = intensityOf(k, p)
+	let s = Supervision{Strategy: OneForOne, Intensity: i, Backoff: schedule.Forever()}
+	let past = sync.NewRef[[]duration]([]duration{})
+	let mut allowed = 0
+	for _ in 0..i.Max+1 {
+		match NextRestart(s, past, 1s) {
+		case RestartAfter:
+			allowed = allowed + 1
+		case GiveUp:
+		}
+	}
+	allowed == i.Max && past.Get().Len() == i.Max
+}
+
 func waitOrGiveUp(v Verdict) duration {
 	match v {
 	case RestartAfter as r:
@@ -653,6 +671,7 @@ test StaleExitIgnoredAfterGroupRestart {
 	let r1 = sync.NewRef[int](0)
 	let policy = Supervision{Strategy: AllForOne, Intensity: Intensity{Max: 1, Period: 1m}, Backoff: schedule.Forever()}
 	with context { time.Scheduler: c, time.Clock: c } {
+		let start = time.Clock.Now()
 		Supervise(policy, []func() fails supFailed needs time.Scheduler{
 			func() fails supFailed needs time.Scheduler {
 				let run = incRef(r0)
@@ -678,7 +697,7 @@ test StaleExitIgnoredAfterGroupRestart {
 		case _:
 			assert false
 		}
-		assert r0.Get() == 2 && r1.Get() == 2
+		assert r0.Get() == 2 && r1.Get() == 2 && time.Clock.Now().Sub(start) == 2s
 	}
 }
 
@@ -790,6 +809,65 @@ law StopWhileSpawningEnds() {
 		}
 		sync.Await(held)
 		t.Stop()
+		ran.Get() == 0
+	}
+}
+
+// superviseEndInSet moves a memberEnd into a member of set, as spawnMember
+// does: set outlives the call, so the member's task owns it. The member
+// waits for ever and records no exit.
+func superviseEndInSet(set tasks.Set[superviseNoFail], started sync.Latch, ended sync.Latch) {
+	let end = memberEnd{started: started, ended: ended, exit: sync.NewRef[option.Option[memberEvent]](option.None), box: newExitBox(), member: 0, inc: 1}
+	tasks.Go(set) {
+		sync.Await(sync.NewLatch())
+		record(end, memberEvent{member: 0, inc: 1, kind: 0, reason: "", failIdx: -1})
+	} catch {
+	case tasks.Closed:
+	}
+}
+
+// MemberEndOpensItsLatchesWhenItsTaskEnds: the end of a member's task opens
+// ended and started though its body recorded no exit, so no stop waits on
+// a member for ever. The law asks each latch whether it is open and never
+// waits on one: a release that leaves one shut makes the law false, where
+// a stop of the group would deadlock.
+law MemberEndOpensItsLatchesWhenItsTaskEnds() {
+	let started = sync.NewLatch()
+	let ended = sync.NewLatch()
+	let set = tasks.NewSet[superviseNoFail](tasks.FailFast)
+	superviseEndInSet(set, started, ended)
+	let before = ended.IsOpen()
+	set.Stop()
+	!before && started.IsOpen() && ended.IsOpen()
+}
+
+// MemberThatEndsUnbegunEndsTheGroup: a member whose task ends before its
+// block begins, which Supervise did not stop, ends Supervise at once and
+// its block never runs. The seam ends member 0's task by a defect; the
+// law looks one second later on the virtual clock, so a Supervise that
+// waits for a start or an exit that never comes makes the law false, where
+// joining it would deadlock.
+law MemberThatEndsUnbegunEndsTheGroup() {
+	let c = testing.NewVirtualClock(0)
+	let ran = sync.NewRef[int](0)
+	let over = sync.NewRef[int](0)
+	let policy = Supervision{Strategy: OneForOne, Intensity: Intensity{Max: 2, Period: 1m}, Backoff: schedule.Forever()}
+	with context { time.Scheduler: c, time.Clock: c } {
+		let t = task.Go() {
+			scope.OnExit() { let _ = incRef(over) }
+			superviseWith(policy, func(_ int) { triggerDefect() }, []func() fails supFailed needs time.Scheduler{
+				func() fails supFailed needs time.Scheduler { let _ = incRef(ran) },
+			}) catch {
+			case _:
+			}
+			0
+		}
+		time.Scheduler.Sleep(1s)
+		if over.Get() == 0 {
+			t.Stop()
+			return false
+		}
+		let _ = task.ExitOf(t)
 		ran.Get() == 0
 	}
 }
