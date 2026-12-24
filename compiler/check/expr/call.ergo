@@ -932,6 +932,9 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		}
 	}
 	if c.Trailing != dense.NoID[syntax.Node]() || !isSome(callee) {
+		if c.Trailing != dense.NoID[syntax.Node]() && !isSome(callee) {
+			methodsTrailingReceiver(s, k, t, fun)
+		}
 		if !isSome(callee) && syntax.KindOf(tr, fun) == syntax.KIdent && !isBuiltin(k, *t, fun, "with") && !isBuiltin(k, *t, fun, "within") && !isBuiltin(k, *t, fun, "encode") && !isBuiltin(k, *t, fun, "decode") && !isBuiltin(k, *t, fun, "wired") && !isBuiltin(k, *t, fun, "len") && !isBuiltin(k, *t, fun, "hash") {
 			match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, fun)) {
 			case bind.Outside:
