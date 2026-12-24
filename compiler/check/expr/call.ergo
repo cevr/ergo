@@ -2410,19 +2410,7 @@ func callArgsRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 		return false
 	}
 	markBadNode(k, t, x, uint8(1))
-	for i in 0..syntax.Len(c.Args) {
-		let a = syntax.Item(p.Tree, c.Args, i)
-		if syntax.KindOf(p.Tree, a) == syntax.KFuncLit {
-			callArgsRefusedLit(s, k, t, a)
-		} else {
-			expr(s, k, t, a, Unsure)
-		}
-	}
-	match dense.Unpack(c.Trailing) {
-	case option.Some{Value: b}:
-		callArgsRefusedLit(s, k, t, b)
-	case option.None:
-	}
+	callArgsRefusedAll(s, k, t, c)
 	true
 }
 
@@ -2448,12 +2436,7 @@ func callWrapperListRefused(s mut store.Store, k Pkg, t mut Typer, x dense.ID[sy
 		}
 	}
 	markBadNode(k, t, x, uint8(1))
-	args(s, k, t, c, []dense.ID[store.TKey]{})
-	match dense.Unpack(c.Trailing) {
-	case option.Some{Value: b}:
-		expr(s, k, t, b, Unsure)
-	case option.None:
-	}
+	callArgsRefusedAll(s, k, t, c)
 	true
 }
 
@@ -2483,6 +2466,26 @@ law AWrapperOfABuiltinTakesOneTypeArgument(list int, paren bool) {
 	strings.Join(got, "; ") == want
 }
 
+// callArgsRefusedAll types the arguments and the trailing block of c, a call
+// refused for its written type arguments, each on its own: a function literal
+// or a block adds no finding (callArgsRefusedLit), another argument its own.
+func callArgsRefusedAll(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr) {
+	let p = k.Parsed[t.file]
+	for i in 0..syntax.Len(c.Args) {
+		let a = syntax.Item(p.Tree, c.Args, i)
+		if syntax.KindOf(p.Tree, a) == syntax.KFuncLit {
+			callArgsRefusedLit(s, k, t, a)
+		} else {
+			expr(s, k, t, a, Unsure)
+		}
+	}
+	match dense.Unpack(c.Trailing) {
+	case option.Some{Value: b}:
+		callArgsRefusedLit(s, k, t, b)
+	case option.None:
+	}
+}
+
 // callArgsRefusedLit types b, a function literal or the trailing block of a
 // call refused for its written type arguments, on a copy of the typer: its
 // type is the refused parameter's, so stage 0 skips its frame (call.go
@@ -2502,6 +2505,7 @@ func callArgsRefusedLit(s mut store.Store, k Pkg, t mut Typer, b dense.ID[syntax
 // finding, as is the initializer of a package let only the literal has
 // reached (away), once. An import the literal alone reads stays read, so
 // S110 does not report it: stage 0 does, in the wake of the refused call.
+// A builtin's wrapper given two type arguments (File) is such a call too.
 law RefusedCallsLiteralAddsNoFinding(form int, unknown bool, stray bool) {
 	let targs = if unknown { "Missing" } else { "int, int" }
 	let refusal = if unknown { "S104 unknown type Missing" } else { "S108 block takes 1 type arguments, not 2" }
@@ -2528,7 +2532,13 @@ law RefusedCallsLiteralAddsNoFinding(form int, unknown bool, stray bool) {
 	let named = if stray { 3 } else { 1 }
 	let others = t.ExactDiags.Len() + t.SelfInference.Len() + t.BareSelfCalls.Len()
 	let read = at == 3 || t.UsedImports.Len() > 0 && t.UsedImports[0].Name == "coll"
-	strings.Join(got, "; ") == "\(one); S104 unknown name away; \(one)" && t.Diags.Len() == named && others == 0 && read
+	let lit = []string{"\"x\") { gone }", "func() string { gone })", "func(x) { x })", "func(x) { x.Foo })"}[at]
+	let mut wrapped = []string{}
+	for d in embedDiags("// ergo:builtin embedded\nfunc File[T](pattern string) T { embedded[T](pattern) }\n\nlet a = File[string, int](\(lit)\n") {
+		wrapped = wrapped.Append("\(d.Code) \(d.Message)")
+	}
+	let wrapper = strings.Join(wrapped, "; ") == "S108 File is only called"
+	strings.Join(got, "; ") == "\(one); S104 unknown name away; \(one)" && t.Diags.Len() == named && others == 0 && read && wrapper
 }
 
 // callArgName reports the bare name x, an element of the argument a call
