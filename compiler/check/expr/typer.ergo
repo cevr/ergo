@@ -3034,6 +3034,9 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			option.None
 		}
 	case syntax.CompositeLit as cl:
+		if literalTypesRefusesField(s, k, t, x, cl, w) {
+			return option.None
+		}
 		let res = composite(s, k, t, x, cl, w)
 		if !isSome(res) {
 			match dense.Unpack(cl.Type) {
