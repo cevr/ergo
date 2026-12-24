@@ -593,7 +593,7 @@ law NativeAssertRunnerBindsAndRemovesCaseFolder(seed int) {
 	let mem = fstest.NewMemory()
 	let prelude = "type TestAmbient {\n\tfolder() TestDirectory,\n}\n\nextern go github.com/cevr/ergo/runtime/v1.TestDirectory type TestDirectory {\n\tName() string,\n\tcaseFolderOnly(),\n}\n\nfunc TestFolder() string needs TestAmbient { TestAmbient.folder().Name() }\n"
 	let rows = "github.com/cevr/ergo/runtime/v1.TestDirectory\tt\ttestdir\ngithub.com/cevr/ergo/runtime/v1.TestDirectory.Name\tc\tergo_testdir_name\th\tstring\n"
-	let src = "type Folders {\n\tPath() string,\n}\n\ntype Probe { dir string } implements Folders\n\nfunc Path(p Probe) string { p.dir }\n\nfunc newProbe() Probe needs TestAmbient { Probe{dir: TestFolder()} }\n\nlet host = context needs TestAmbient {\n\tFolders: newProbe(),\n}\n\ntest Folder {\n\tlet d = with host {\n\t\tFolders.Path()\n\t}\n\tif d == \"\" {\n\t\tUnreachable(\"no folder\")\n\t}\n}\n"
+	let src = "type Folders {\n\tPath() string,\n}\n\ntype Probe { dir string } implements Folders\n\nfunc Path(p Probe) string { p.dir }\n\nfunc newProbe() Probe needs TestAmbient { Probe{dir: TestFolder()} }\n\nlet host = context needs TestAmbient {\n\tFolders: newProbe(),\n}\n\ntest Folder {\n\tlet d = with host {\n\t\tFolders.Path()\n\t}\n\tassert d != \"\"\n}\n"
 	let paths = []string{"/std/builtin.ergo", "/std/prelude.ergo", "/std/native.externs", "/ws/ergo.mod", "/ws/demo/demo.ergo"}
 	let bodies = []string{"", prelude, rows, "module demo\n", src}
 	for d in []string{"/std", "/ws/demo"} {
@@ -608,10 +608,9 @@ law NativeAssertRunnerBindsAndRemovesCaseFolder(seed int) {
 			return false
 		}
 	}
-	let loaded = with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		LoadPackages("/ws", "/std", []string{"./demo"})
-	} catch {
-	case LoadError:
+	let loaded = loadFixture("native-case-folder", mem, "/ws", "/std", []string{"./demo"}, "") catch {
+	case LoadError as e:
+		assert e.Why == ""
 		return false
 	}
 	let dir = "/native"
@@ -897,14 +896,14 @@ func assertsEnvSource(present string, absent string) string {
 // assertsEnvFixture is env (assertsEnvSource of present and absent) on
 // the mounted fixture std plus the task package and the rows of the
 // primitives its tests call.
-func assertsEnvFixture(present string, absent string) option.Option[Loaded] {
+func assertsEnvFixture(present string, absent string) Loaded fails LoadError {
 	let mem = fstest.NewMemory()
 	if !MountFixtureStd(mem) {
-		return option.None
+		return LoadError{Why: "fixture env: not mounted"}
 	}
 	let externs = mem.ReadFile("/std/native.externs") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return option.None
+		return LoadError{Why: "fixture env: not mounted"}
 	}
 	let rows = "github.com/cevr/ergo/runtime/v1.OSHasEnv\tc\tergo_os_has_env\tstring\tbool\n" +
 		"github.com/cevr/ergo/runtime/v1.OSGetenv\tc\tergo_os_getenv\tstring\tstring\n" +
@@ -912,38 +911,32 @@ func assertsEnvFixture(present string, absent string) option.Option[Loaded] {
 	let taskSrc = "extern go github.com/cevr/ergo/runtime/v1.Go func Go[T own, E, R](body own func() T fails E needs R) Task[T, E] needs R\n"
 	let prelude = mem.ReadFile("/std/prelude.ergo") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return option.None
+		return LoadError{Why: "fixture env: not mounted"}
 	}
 	let taskPrelude = "type Closer {\n\town Close(),\n}\n\nextern go github.com/cevr/ergo/runtime/v1.Task type Task[T own, E] {\n\truntimeOnly(),\n\town Wait() T fails E,\n\tStop(),\n\t..Closer,\n}\n"
 	for d in []string{"/std/task", "/std/env"} {
 		mem.MkdirAll(d) catch {
 		case fs.Denied | fs.Failed:
-			return option.None
+			return LoadError{Why: "fixture env: not mounted"}
 		}
 	}
 	mem.WriteFile("/std/native.externs", externs+rows) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return option.None
+		return LoadError{Why: "fixture env: not mounted"}
 	}
 	mem.WriteFile("/std/prelude.ergo", prelude+taskPrelude) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return option.None
+		return LoadError{Why: "fixture env: not mounted"}
 	}
 	mem.WriteFile("/std/task/task.ergo", taskSrc) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return option.None
+		return LoadError{Why: "fixture env: not mounted"}
 	}
 	mem.WriteFile("/std/env/env.ergo", assertsEnvSource(present, absent)) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
-		return option.None
+		return LoadError{Why: "fixture env: not mounted"}
 	}
-	with context { fs.Files: mem, modcheck.Expander: modcheck.NoDerives } {
-		let l = LoadPackages("/std", "/std", []string{"./env"}) catch {
-		case LoadError:
-			return option.None
-		}
-		option.Some[Loaded]{Value: l}
-	}
+	try loadFixture("env", mem, "/std", "/std", []string{"./env"}, "")
 }
 
 // assertsEnvPick is the law's drawn pair of environment names: one
@@ -998,10 +991,9 @@ type assertsEnvHost {
 		case assertsEnvPickPwdAbsB:
 			("PWD", "ERGO_ABSENT_B")
 		}
-		let loaded = match assertsEnvFixture(present, absent) {
-		case option.Some as l:
-			l.Value
-		case option.None:
+		let loaded = assertsEnvFixture(present, absent) catch {
+		case LoadError as e:
+			assert e.Why == ""
 			return false
 		}
 		let proc = assertsEnvProc()
