@@ -3175,11 +3175,10 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 		}
 		let en = syntax.Len(cl.Elts)
-		if en == 0 {
-			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
-		}
 		let ctor = if ctor0 < 0 { 0 } else { ctor0 }
 		let mut kids = []mcCell{}
+		// Each field is judged, so each refused one is a finding.
+		let mut fieldsOk = true
 		let first = syntax.Item(tr, cl.Elts, 0)
 		if syntax.KindOf(tr, first) != syntax.KKeyValueExpr {
 			if fs.Len() != 1 || en != 1 {
@@ -3188,7 +3187,7 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 			let cc = childCol(sp, s, k, colIdx, ctor, 0, fs[0].t)
 			let sub = resolvePatternOne(s, k, t, sp, first, fs[0].t, cc, letFor, nested+1)
 			if !sub.ok {
-				return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+				fieldsOk = false
 			}
 			if sub.has {
 				kids = kids.Append(mcCell{col: cc, pat: sub.pat})
@@ -3217,12 +3216,15 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 				let cc = childCol(sp, s, k, colIdx, ctor, fi, fs[fi].t)
 				let sub = resolvePatternOne(s, k, t, sp, kv.Value, fs[fi].t, cc, letFor, nested+1)
 				if !sub.ok {
-					return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+					fieldsOk = false
 				}
 				if sub.has {
 					kids = kids.Append(mcCell{col: cc, pat: sub.pat})
 				}
 			}
+		}
+		if !fieldsOk {
+			return mcResolved{pat: -1, more: []int{}, has: false, ok: false}
 		}
 		sortCells(&kids)
 		return mcResolved{pat: addPatNode(sp, ctor, kids), more: []int{}, has: true, ok: true}
@@ -3258,6 +3260,46 @@ func resolvePatternOne(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace,
 		return mcResolved{pat: addPatNode(sp, 0, kids), more: []int{}, has: true, ok: true}
 	}
 	mcResolved{pat: -1, more: []int{}, has: false, ok: false}
+}
+
+// EachWrongFieldOfARecordPatternIsRefused: every field of a record
+// pattern whose pattern does not fit its type is its own S108, at the
+// field's pattern, whether the record is the whole case or an alternative
+// inside a larger pattern (rows.md, Totality 1; match.go record). The
+// seed draws which of the three fields are wrong in each function and
+// which of the two forms it has.
+law EachWrongFieldOfARecordPatternIsRefused(n int) {
+	let from = (n%16 + 16) % 16
+	let mut src = "type R { A string, B string, C string }\n"
+	let mut want = []string{}
+	for i in 0..8 {
+		let wrong = (from + i) % 8
+		let alternatives = (from/8+i)%2 == 0
+		let of = if alternatives { "(R, int)" } else { "R" }
+		src = src + "func f\(i)(v \(of)) int { match v { case " + if alternatives { "(" } else { "" }
+		let recs = if alternatives { 2 } else { 1 }
+		for a in 0..recs {
+			src = src + if a == 0 { "R{" } else { " | R{" }
+			let mut left = wrong
+			for e in 0..3 {
+				if e > 0 {
+					src = src + ", "
+				}
+				let field = if e == 0 { "A" } else if e == 1 { "B" } else { "C" }
+				src = src + "\(field): "
+				if left%2 == 1 {
+					want = want.Append("\(src.Len()) S108 the constant \(a + 1) is int; the subject is string (rows.md, Totality 1)")
+					src = src + "\(a + 1)"
+				} else {
+					src = src + "\"\(a + 1)\""
+				}
+				left = left / 2
+			}
+			src = src + "}"
+		}
+		src = src + if alternatives { ", _)" } else { "" } + ": 1\ncase _: 0 } }\n"
+	}
+	typerDiags(src) == strings.Join(want, "\n")
 }
 
 // EachWrongElementOfATuplePatternIsRefused: every element of a tuple
@@ -3390,13 +3432,12 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 			return ([]mcResolved{}, false)
 		}
 		let en = syntax.Len(cl.Elts)
-		if en == 0 {
-			return ([]mcResolved{}, false)
-		}
 		let ctor = if ctor0 < 0 { 0 } else { ctor0 }
 		let first = syntax.Item(tr, cl.Elts, 0)
 		let mut fieldCols = []int{}
 		let mut fieldSubs = [][]mcResolved{}
+		// Each field is judged, so each refused one is a finding.
+		let mut fieldsOk = true
 		if syntax.KindOf(tr, first) != syntax.KKeyValueExpr {
 			if fs.Len() != 1 || en != 1 {
 				return ([]mcResolved{}, false)
@@ -3404,10 +3445,11 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 			let cc = childCol(sp, s, k, colIdx, ctor, 0, fs[0].t)
 			let (subs, okSub) = resolvePatternAlts(s, k, t, sp, first, fs[0].t, cc, letFor, nested+1)
 			if !okSub {
-				return ([]mcResolved{}, false)
+				fieldsOk = false
+			} else {
+				fieldCols = fieldCols.Append(cc)
+				fieldSubs = fieldSubs.Append(subs)
 			}
-			fieldCols = fieldCols.Append(cc)
-			fieldSubs = fieldSubs.Append(subs)
 		} else {
 			for i in 0..en {
 				let el = syntax.Item(tr, cl.Elts, i)
@@ -3433,11 +3475,17 @@ func resolvePatternAlts(s mut store.Store, k Pkg, t mut Typer, sp mut mcPatSpace
 				let cc = childCol(sp, s, k, colIdx, ctor, fi, fs[fi].t)
 				let (subs, okSub) = resolvePatternAlts(s, k, t, sp, kv.Value, fs[fi].t, cc, letFor, nested+1)
 				if !okSub {
-					return ([]mcResolved{}, false)
+					fieldsOk = false
+				}
+				if !fieldsOk {
+					continue
 				}
 				fieldCols = fieldCols.Append(cc)
 				fieldSubs = fieldSubs.Append(subs)
 			}
+		}
+		if !fieldsOk {
+			return ([]mcResolved{}, false)
 		}
 		let mut frows = [][]mcCell{[]mcCell{}}
 		for fi in 0..fieldCols.Len() {
