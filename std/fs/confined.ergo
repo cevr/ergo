@@ -142,9 +142,10 @@ let outsideTestRoot = context fails NotFound | Denied | Failed | Escapes needs T
 // Denied of the path as written, before anything is read. The folder is
 // the std at or above the source folder the test runner named: the
 // nearest folder named std whose ergo.mod names std's module, its links
-// resolved; with none above it, the std the runner itself resolved and
-// named in ERGO_STD (a compiled case knows no source, and a copy of a
-// package may lie under no std). With neither it is the case's empty
+// resolved; with none above it, the std the environment names in
+// ERGO_STD (a copy of a package may lie under no std, and a compiled case
+// knows no source: it falls back only when its runner passes the variable
+// on). With neither it is the case's empty
 // folder, so every read fails NotFound; it is never the unconfined host.
 // A test reads std through it, as a law fixture checks a program against the real std:
 // `context needs TestAmbient { fs.Files: fs.NewTestStd() }`.
@@ -153,8 +154,8 @@ func NewTestStd() Files needs TestAmbient {
 	Host{root: if found == "" { TestFolder() } else { found }}
 }
 
-// TestStdVariable is the environment variable in which the test runner
-// names the std it resolved to a case that knows no source folder.
+// TestStdVariable is the environment variable that names std to a test
+// with no std above its source folder.
 let TestStdVariable = "ERGO_STD"
 
 extern go github.com/cevr/ergo/runtime/v1.OSGetenv func confinedGetenv(key string) string
