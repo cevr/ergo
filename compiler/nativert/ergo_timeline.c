@@ -233,6 +233,56 @@ static void timeline_heap_remove(ErgoTimeline *l, TimelineWaiter *w) {
 /* The Advances that settle now, on any timeline of the run. */
 static _Atomic uint32_t timeline_advances;
 
+/* Whether an armed StopAfter alarm on l remains, and at *at its time. */
+static bool timeline_alarm_next(ErgoTimeline *l, int64_t *at) {
+    return ergo_task_alarm_next != NULL && ergo_task_alarm_next(l, at) != 0;
+}
+
+/* Whether the settle has a time to move to: a waiter's or an alarm's (l's
+   lock held). */
+static bool timeline_settle_needed(ErgoTimeline *l) {
+    int64_t at = 0;
+    return l->nwaiters > 0u || timeline_alarm_next(l, &at);
+}
+
+/* Whether l's settle came back from the scheduler, which it does when no
+   waiter and no alarm needs it: the caller then clears l->settle and frees
+   it (l's lock held). */
+static bool timeline_settle_taken(ErgoTimeline *l) {
+    return l->settle != NULL && !timeline_settle_needed(l) && ergo_timer_disarm_idle != NULL && ergo_timer_disarm_idle((ErgoIoOp *)(void *)l->settle->op);
+}
+
+/* One settle, every fiber of the run waiting: the alarms due now fire,
+   after the sleepers of this instant ran to their next wait. When none is
+   due the time moves to the earliest deadline, a waiter's or an alarm's
+   (rt.Virtual's move): the waiters due there wake; with none, the alarms
+   of that instant fire at once, since no fiber runs before them. */
+static void timeline_settle_step(ErgoTimeline *l) {
+    if (ergo_task_alarm_settle != NULL && ergo_task_alarm_settle(l, l->now) > 0) {
+        return;
+    }
+    ergo_lock(&l->lock);
+    bool sleeper = l->nwaiters > 0u;
+    int64_t at = sleeper ? l->waiters[0]->wake_at : 0;
+    int64_t alarm_at = 0;
+    bool alarm = timeline_alarm_next(l, &alarm_at) && (!sleeper || alarm_at < at);
+    if (alarm) {
+        at = alarm_at;
+    }
+    if ((sleeper || alarm) && at > l->now) {
+        l->now = at;
+    }
+    while (!alarm && l->nwaiters > 0u && l->waiters[0]->wake_at <= l->now) {
+        TimelineWaiter *w = timeline_heap_pop(l);
+        w->state = TIMELINE_DUE;
+        ergo_wake(w->fiber);
+    }
+    ergo_unlock(&l->lock);
+    if (alarm) {
+        ergo_task_alarm_settle(l, at);
+    }
+}
+
 static void timeline_settle_fire(ErgoIoOp *op, bool fired) {
     TimelineTimer *ts = (TimelineTimer *)(void *)op;
     ErgoTimeline *l = ts->tl;
@@ -240,39 +290,18 @@ static void timeline_settle_fire(ErgoIoOp *op, bool fired) {
         ergo_timer_arm_idle(op, timeline_settle_fire);
         return;
     }
-    if (fired && ergo_task_alarm_settle != NULL) {
-        /* Every fiber waits: the task alarms due at this instant fire,
-           after the sleepers it woke ran to their next wait. */
-        ergo_task_alarm_settle(l, l->now);
+    if (fired) {
+        timeline_settle_step(l);
     }
     ergo_lock(&l->lock);
-    if (l->settle == ts) {
+    bool again = fired && timeline_settle_needed(l);
+    if (!again && l->settle == ts) {
         l->settle = NULL;
     }
-    if (fired && l->nwaiters > 0u) {
-        TimelineWaiter *first = l->waiters[0];
-        if (first->wake_at > l->now) {
-            l->now = first->wake_at;
-        }
-        while (l->nwaiters > 0u && l->waiters[0]->wake_at <= l->now) {
-            TimelineWaiter *w = timeline_heap_pop(l);
-            w->state = TIMELINE_DUE;
-            ergo_wake(w->fiber);
-        }
-    }
-    TimelineTimer *rearm = NULL;
-    if (fired && l->nwaiters > 0u && l->settle == NULL && ergo_timer_arm_idle != NULL) {
-        TimelineTimer *nt = (TimelineTimer *)ergo_alloc(sizeof(TimelineTimer));
-        for (uint64_t i = 0; i < (uint64_t)sizeof(nt->op); i++) {
-            nt->op[i] = 0u;
-        }
-        nt->tl = (ErgoTimeline *)ergo_rc_dup(l);
-        l->settle = nt;
-        rearm = nt;
-    }
     ergo_unlock(&l->lock);
-    if (rearm != NULL) {
-        ergo_timer_arm_idle((ErgoIoOp *)(void *)rearm->op, timeline_settle_fire);
+    if (again) {
+        ergo_timer_arm_idle(op, timeline_settle_fire);
+        return;
     }
     ergo_handle_drop(l);
     ergo_free(ts);
@@ -295,6 +324,32 @@ static void timeline_arm_settle(ErgoTimeline *l) {
     ergo_unlock(&l->lock);
     if (ts != NULL) {
         ergo_timer_arm_idle((ErgoIoOp *)(void *)ts->op, timeline_settle_fire);
+    }
+}
+
+/* An alarm was armed on the timeline h, listed already, by a fiber: a
+   VirtualClock's time moves to it, also when nothing sleeps there. */
+void ergo_timeline_alarm_armed(void *h) {
+    ErgoTimeline *l = (ErgoTimeline *)h;
+    if (l->virtual != 0u) {
+        timeline_arm_settle(l);
+    }
+}
+
+/* An alarm on the timeline h was fired or canceled and is listed no more:
+   the settle it alone needed is taken back with its reference. */
+void ergo_timeline_alarm_left(void *h) {
+    ErgoTimeline *l = (ErgoTimeline *)h;
+    TimelineTimer *gone = NULL;
+    ergo_lock(&l->lock);
+    if (timeline_settle_taken(l)) {
+        gone = l->settle;
+        l->settle = NULL;
+    }
+    ergo_unlock(&l->lock);
+    if (gone != NULL) {
+        ergo_handle_drop(gone->tl);
+        ergo_free(gone);
     }
 }
 
@@ -352,7 +407,7 @@ void ergo_timeline_wait(void *h, int64_t d) {
             /* The last waiter gone, the settle has nothing to move: taken
                back, it holds the timeline no longer. */
             TimelineTimer *gone = NULL;
-            if (l->nwaiters == 0u && l->settle != NULL && ergo_timer_disarm_idle != NULL && ergo_timer_disarm_idle((ErgoIoOp *)(void *)l->settle->op)) {
+            if (timeline_settle_taken(l)) {
                 gone = l->settle;
                 l->settle = NULL;
             }
@@ -646,7 +701,7 @@ void ergo_deadline_pop(void *out, void *h, void *q, uint64_t t_off) {
     ergo_lock(&l->lock);
     if (pw.state == TIMELINE_WAITING) {
         timeline_heap_remove(l, &pw);
-        if (l->nwaiters == 0u && l->settle != NULL && ergo_timer_disarm_idle != NULL && ergo_timer_disarm_idle((ErgoIoOp *)(void *)l->settle->op)) {
+        if (timeline_settle_taken(l)) {
             gone = l->settle;
             l->settle = NULL;
         }
