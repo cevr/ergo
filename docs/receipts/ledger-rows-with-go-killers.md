@@ -1,6 +1,6 @@
 # Receipt: the ledger rows whose only killer is a Go test
 
-Tip `e8bbe7119e15dc01a37199e34b7a320fb822ed74`, read by a script over every `mutants.json` in the tree (539 tracked ledgers, 19180 rows).
+Checked tip `98c58ea3dea8bbd351b4e5462e3d5463c74a09a3` (`wf10-check/trial-tip`), merged into the lane at `0669f8db2c927c9cc38dd159f8820ba0179b0a26`, read by a script over every `mutants.json` in the tree (540 tracked ledgers, 19231 rows).
 
 Definition of a Go-test killer, as `bin/ergo-self` classifies them (`compiler/cmd/ergo/mutants_cmd.ergo:329` `mutantKillerPackageIsErgo`, `compiler/mutants/plan.ergo:154` `ParseKillerSpec`): a killer of the form `DIR:Name` (test) or `DIR:law:Name` whose package directory holds no `.ergo` file. This includes tagged Go package forms (`runtime/v1[ergoexplore]:Test...`) and the `ergo:TestCheckerFixtures` alias for `cmd/ergo`. A killer is not a Go test when it is `make:`, `command:`, `fixture:`, `refute:`, an `examples/...` program or case, or a test/law of a directory that holds an `.ergo` file. A row is in the census when it has at least one killer and every killer is a Go test; rows with no killers (gap rows) and rows with any Ergo killer are out.
 
@@ -8,8 +8,8 @@ The holder column is the `OFF-GO-...` unit row (grep of `wf10/units/OFF-GO-*`) w
 
 ## Summary
 
-ledgers read: 539
-rows whose only killer is a Go test: 7110
+ledgers read: 540
+rows whose only killer is a Go test: 7111
 of these, rows that mutate an Ergo source: 18
 
 ## The 18 rows that mutate an Ergo source
@@ -6714,6 +6714,7 @@ Read from `std/testing/script.ergo` and `runtime/v1/script.go`; no ledger is edi
 | scripts/examples/testdata/mutants.json | examples-layout-modules-skipped | scripts/examples/main.go | none |
 | scripts/examples/testdata/mutants.json | examples-layout-programs-skipped | scripts/examples/main.go | none |
 | scripts/examples/testdata/mutants.json | examples-native-only-case-built | scripts/examples/main.go | none |
+| scripts/examples/testdata/mutants.json | examples-native-only-embeds-dropped | scripts/examples/main.go | none |
 | scripts/examples/testdata/mutants.json | examples-package-testdata-unexpected | scripts/examples/main.go | none |
 | scripts/examples/testdata/mutants.json | examples-sometimes-witness-cases | scripts/examples/evaluation.go | none |
 | scripts/examples/testdata/mutants.json | examples-workload-folder-is-file | scripts/examples/main.go | none |
