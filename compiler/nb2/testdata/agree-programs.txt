@@ -357,5 +357,7 @@ taskreassign=compiler/nb2/testdata/taskreassign.ergo
 consoleprintlnbuilt=compiler/nb2/testdata/consoleprintlnbuilt.ergo
 closeafterwrite=compiler/nb2/testdata/closeafterwrite.ergo
 withtry=compiler/nb2/testdata/withtry.ergo
+nansharedbox=compiler/nb2/testdata/nansharedbox.ergo
+ifacemut=compiler/nb2/testdata/ifacemut.ergo
 netreadall=compiler/nb2/testdata/netreadall.ergo
 replacedproviderisreachable=compiler/nb2/testdata/replacedproviderisreachable.ergo

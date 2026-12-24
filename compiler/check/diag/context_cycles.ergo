@@ -1,13 +1,16 @@
 import compiler/check/bind
 import compiler/check/expr
 import compiler/check/infer
+import compiler/check/load
 import compiler/check/store
 import compiler/check/types
 import compiler/syntax
 import dense
 import option
+import os
 import slices
 import strings
+import testing
 
 // ContextCycles is S108 at each named context whose build can reach
 // itself (the Go checker's checkContextCycles; rows.md, Context 5): its
@@ -47,7 +50,7 @@ func ContextCycles(s store.Store, k expr.Pkg, t expr.Typer) []Diag {
 	let mut succ = [][]int{}
 	for i in 0..ctxs.Len() {
 		let c = overlapCtx{p: files[fileOf[i]].Parsed, f: fileOf[i], u: u, ps: ps, files: files}
-		succ = succ.Append(contextCyclesReached(c, &ops, ctxs, bodies[i]))
+		succ = succ.Append(contextCyclesReached(c, &ops, k, ctxs, bodies[i]))
 	}
 	let mut out = []Diag{}
 	for i in 0..ctxs.Len() {
@@ -125,13 +128,100 @@ law ContextCycleThroughProviderOperationRefused(n int) {
 	got == []Diag{Diag{File: 0, Offset: strings.Index(src, "let W =") + 4, Length: 1, Code: CodeType, Message: "context W can reach itself while it is built (a with or an embedding of W through its providers); a context's build may not enter itself (rows.md, Context 5)"}}
 }
 
+// contextCyclesSample builds a typed package with entries context entries
+// and a loaded dependency holding depFiles files, so any deep copy of
+// expr.Pkg per context entry allocates in proportion to entries * depFiles.
+func contextCyclesSample(entries int, depFiles int) load.Typed {
+	let mut deps = []bind.File{}
+	for i in 0..depFiles {
+		let dsrc = "type Dep\(i) { V int }\n\nfunc DepFn\(i)(d Dep\(i)) int { d.V }\n"
+		deps = deps.Append(bind.File{Name: "d\(i).ergo", Parsed: syntax.Parse(dsrc)})
+	}
+	let mut src = "import dep\n\nfunc useDep(d dep.Dep0) int { dep.DepFn0(d) }\n"
+	let mut body = ""
+	for i in 0..entries {
+		src = src + "type Op\(i) { Get\(i)() int }\ntype P\(i) {} implements Op\(i)\nfunc Get\(i)(_ P\(i)) int { \(i) }\n"
+		if i > 0 {
+			body = body + ", "
+		}
+		body = body + "Op\(i): P\(i)"
+	}
+	src = src + "let W = context { " + body + " }\n"
+	diag9WithDep("dep", deps, []bind.File{bind.File{Name: "main.ergo", Parsed: syntax.Parse(src)}})
+}
+
+// contextCyclesAllocs is the heap allocation counter read by
+// ContextCyclesCopiesNoPackagePerEntry, provided under os.TestAmbient.
+type contextCyclesAllocs {
+	contextCyclesPerRun(runs int, f func()) int,
+
+	// ContextCyclesCopiesNoPackagePerEntry: ContextCycles reads its
+	// package expr.Pkg as an immutable parameter instead of copying it
+	// from a mut record at every context entry. Across two dependency
+	// sizes (1 and 16 files), the marginal allocations of 16 additional
+	// context entries (2 -> 18) do not grow with the dependency's size.
+	law ContextCyclesCopiesNoPackagePerEntry() {
+		let _ = contextCyclesPerRun(1, func() {})
+		let s0 = contextCyclesSample(2, 1)
+		let l0 = contextCyclesSample(18, 1)
+		let s1 = contextCyclesSample(2, 16)
+		let l1 = contextCyclesSample(18, 16)
+		let mut ok = true
+		let mut d0 = 1000000
+		let mut d1 = 1000000
+		for _ in 0..3 {
+			let a0 = contextCyclesPerRun(3, func() {
+				if ContextCycles(s0.S, s0.K, s0.T).Len() != 0 {
+					ok = false
+				}
+			})
+			let b0 = contextCyclesPerRun(3, func() {
+				if ContextCycles(l0.S, l0.K, l0.T).Len() != 0 {
+					ok = false
+				}
+			})
+			let a1 = contextCyclesPerRun(3, func() {
+				if ContextCycles(s1.S, s1.K, s1.T).Len() != 0 {
+					ok = false
+				}
+			})
+			let b1 = contextCyclesPerRun(3, func() {
+				if ContextCycles(l1.S, l1.K, l1.T).Len() != 0 {
+					ok = false
+				}
+			})
+			if b0-a0 < d0 {
+				d0 = b0 - a0
+			}
+			if b1-a1 < d1 {
+				d1 = b1 - a1
+			}
+		}
+		assert d1 <= d0+16
+		ok && d0 >= 0 && d1 >= 0
+	},
+}
+
+type contextCyclesAllocHost { allocs testing.Allocs } implements contextCyclesAllocs
+
+func contextCyclesPerRun(h contextCyclesAllocHost, runs int, f func()) int {
+	h.allocs.PerRun(runs, f)
+}
+
+func contextCyclesNewAllocHost() contextCyclesAllocHost needs os.TestAmbient {
+	contextCyclesAllocHost{allocs: testing.NewAllocCounter()}
+}
+
+let contextCyclesOnAllocs = context needs os.TestAmbient {
+	contextCyclesAllocs: contextCyclesNewAllocHost(),
+}
+
 // contextCyclesOps is what a call of an operation on its type reaches:
 // the provider types the package's entries bind to each operation type
 // (its type's index, then their initCyclesTypeKey), and the package's
 // methods, by receiver key and name. s holds the types resolved for it.
 type contextCyclesOps {
 	s         store.Store,
-	k         expr.Pkg,
 	providers Map[int, []string],
 	methods   Map[string, dense.ID[store.PNode]],
 }
@@ -141,7 +231,7 @@ type contextCyclesOps {
 // of its own, or one that does not declare the operation type, binds none
 // (context.go contextEntry).
 func contextCyclesOpsOf(s store.Store, k expr.Pkg, t expr.Typer) contextCyclesOps {
-	let mut ops = contextCyclesOps{s: s, k: k, providers: Map[int, []string]{}, methods: Map[string, dense.ID[store.PNode]]{}}
+	let mut ops = contextCyclesOps{s: s, providers: Map[int, []string]{}, methods: Map[string, dense.ID[store.PNode]]{}}
 	for fun in k.Fns {
 		let recv = initCyclesReceiver(s, fun)
 		if recv != "" {
@@ -167,7 +257,7 @@ func contextCyclesOpsOf(s store.Store, k expr.Pkg, t expr.Typer) contextCyclesOp
 				}
 				let mut caps = []dense.ID[store.TKey]{}
 				for key in keys {
-					let cap = ops.contextCyclesType(f, key)
+					let cap = ops.contextCyclesType(k, f, key)
 					if store.KindOfType(ops.s, cap) != store.KBasic {
 						caps = caps.Append(cap) // a key that names no type resolves to the invalid basic
 					}
@@ -201,19 +291,18 @@ func contextCyclesOpsOf(s store.Store, k expr.Pkg, t expr.Typer) contextCyclesOp
 }
 
 // contextCyclesType is the type the type expression x of file f names.
-func contextCyclesType(ops mut contextCyclesOps, f int, x dense.ID[syntax.Node]) dense.ID[store.TKey] {
-	let k = ops.k
+func contextCyclesType(ops mut contextCyclesOps, k expr.Pkg, f int, x dense.ID[syntax.Node]) dense.ID[store.TKey] {
 	types.Resolve(&ops.s, types.NewEnv(ops.s, k.Parsed, k.Parsed[f], []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces), x)
 }
 
 // contextCyclesReached is the contexts of ctxs the build body reaches:
 // those reached finds from it, and from the body of each provider's
 // method that an operation called on the way reaches.
-func contextCyclesReached(c overlapCtx, ops mut contextCyclesOps, ctxs []dense.ID[store.PNode], body dense.ID[syntax.Node]) []int {
+func contextCyclesReached(c overlapCtx, ops mut contextCyclesOps, k expr.Pkg, ctxs []dense.ID[store.PNode], body dense.ID[syntax.Node]) []int {
 	let (first, called) = reached(c, ctxs, body, []dense.ID[store.PNode]{}, []int{})
 	let mut out = first
 	let mut seen = called
-	let mut todo = contextCyclesMethods(c, ops, body, []dense.ID[store.PNode]{})
+	let mut todo = contextCyclesMethods(c, ops, k, body, []dense.ID[store.PNode]{})
 	let mut next = 0
 	for {
 		for d in todo {
@@ -234,7 +323,7 @@ func contextCyclesReached(c overlapCtx, ops mut contextCyclesOps, ctxs []dense.I
 		}
 		todo = match contextCyclesBody(c, seen[next]) {
 		case option.Some{Value: (cd, b)}:
-			contextCyclesMethods(cd, ops, b, []dense.ID[store.PNode]{})
+			contextCyclesMethods(cd, ops, k, b, []dense.ID[store.PNode]{})
 		case option.None:
 			[]dense.ID[store.PNode]{}
 		}
@@ -268,12 +357,12 @@ func contextCyclesBody(c overlapCtx, d dense.ID[store.PNode]) option.Option[(ove
 
 // contextCyclesMethods adds to acc the provider methods the operations
 // named on their types under x reach (reach.go capCalls).
-func contextCyclesMethods(c overlapCtx, ops mut contextCyclesOps, x dense.ID[syntax.Node], acc []dense.ID[store.PNode]) []dense.ID[store.PNode] {
+func contextCyclesMethods(c overlapCtx, ops mut contextCyclesOps, k expr.Pkg, x dense.ID[syntax.Node], acc []dense.ID[store.PNode]) []dense.ID[store.PNode] {
 	let mut out = acc
 	match syntax.ViewOf(c.p.Tree, x) {
 	case syntax.SelectorExpr as se:
 		if contextCyclesNamesType(c, se.X) {
-			let cap = ops.contextCyclesType(c.f, se.X)
+			let cap = ops.contextCyclesType(k, c.f, se.X)
 			for key in option.GetOr(ops.providers.Get(dense.Index(cap)), []string{}) {
 				match ops.methods.Get(key + "." + syntax.NodeText(c.p, se.Sel)) {
 				case option.Some{Value: d}:
@@ -286,7 +375,7 @@ func contextCyclesMethods(c overlapCtx, ops mut contextCyclesOps, x dense.ID[syn
 	case _:
 	}
 	for ch in syntax.Children(c.p.Tree, x, []uint32{}) {
-		out = contextCyclesMethods(c, ops, syntax.NodeAt(c.p.Tree, int(ch)), out)
+		out = contextCyclesMethods(c, ops, k, syntax.NodeAt(c.p.Tree, int(ch)), out)
 	}
 	out
 }

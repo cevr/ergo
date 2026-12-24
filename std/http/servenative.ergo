@@ -54,6 +54,56 @@ func Begin(x exchangeBody, status int, header []Field) fails Started {
 	}
 }
 
+// SecondBeginFailsStarted: on one exchange, calls drawn from ops (0
+// Begin, 1 Write, 2 End) run in order: a second Begin fails Started and
+// writes nothing.
+law SecondBeginFailsStarted(ops []int, status int) {
+	let written = sync.NewRef[string]("")
+	let x = exchangeBody{state: sync.NewRef[int](0), wire: func(wireText string) fails WriteFailed {
+		written.Update(func(s string) string { s + wireText })
+	}}
+	let header = []Field{Field{Name: "Content-Type", Value: "text/plain"}}
+	let mut began = false
+	let mut ok = true
+	for call in ops {
+		let c = ((call % 3) + 3) % 3
+		if c == 0 {
+			let before = written.Get()
+			let mut refused = false
+			x.Begin(status, header) catch {
+			case Started:
+				refused = true
+			}
+			if began {
+				if !refused || written.Get() != before {
+					ok = false
+				}
+			} else if refused {
+				ok = false
+			} else {
+				began = true
+			}
+		} else if c == 1 {
+			x.Write("part") catch {
+			case WriteFailed:
+			}
+		} else {
+			x.End()
+			began = true
+		}
+	}
+	x.Begin(status, header) catch {
+	case Started:
+	}
+	let before = written.Get()
+	let mut refused = false
+	x.Begin(status, header) catch {
+	case Started:
+		refused = true
+	}
+	ok && refused && written.Get() == before
+}
+
 // Write sends text as the next chunk of a streamed body. An unwritten
 // part writes no chunk, a stream that ended fails WriteFailed, and a
 // connection that refuses the bytes fails WriteFailed with its reason.

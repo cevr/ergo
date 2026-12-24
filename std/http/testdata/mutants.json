@@ -11,8 +11,7 @@
       "rule": "A JSON response names its content type.",
       "killers": [
         "std/http:law:JSONSaysItsType"
-      ],
-      "gap": "not-run-crunch"
+      ]
     },
 {
       "name": "http-origin-ipv6-not-canonical",
@@ -108,7 +107,7 @@
       "to": "try fetchInto(n.origins, n.anyOrigin, n.loopback, n.limits, -1,",
       "rule": "The streamed provider keeps the Network's redirect policy.",
       "killers": [
-        "std/http:law:RemoteStreamKeepsRedirectPolicy"
+        "std/http:law:remoteCheck.RemoteStreamKeepsRedirectPolicy"
       ],
       "anchor": {
         "tests": [
@@ -124,7 +123,7 @@
       "to": "{}",
       "rule": "FetchFile writes every part of the body to its file.",
       "killers": [
-        "std/http:law:RemoteFetchFileWritesEveryPart"
+        "std/http:law:remoteCheck.RemoteFetchFileWritesEveryPart"
       ],
       "anchor": {
         "tests": [
@@ -156,7 +155,7 @@
       "to": "func(status int) bool { true }, put)",
       "rule": "Remote hands the caller's rule to the streamed exchange.",
       "killers": [
-        "std/http:law:RemoteStreamUsesThe2xxRule"
+        "std/http:law:remoteCheck.RemoteStreamUsesThe2xxRule"
       ],
       "anchor": {
         "tests": [
@@ -172,7 +171,7 @@
       "to": "func(status int) bool { true }, put)",
       "rule": "Client hands the caller's rule to the streamed exchange.",
       "killers": [
-        "std/http:law:ClientStreamUsesThe2xxRule"
+        "std/http:law:clientCheck.ClientStreamUsesThe2xxRule"
       ],
       "anchor": {
         "tests": [
@@ -188,7 +187,7 @@
       "to": "r.Query, r.Header, text) catch {",
       "rule": "stdlib.md http 10: Client's Send sends its credentials after the request's header.",
       "killers": [
-        "std/http:law:ClientSendsItsCredential"
+        "std/http:law:clientCheck.ClientSendsItsCredential"
       ],
       "anchor": {
         "tests": [
@@ -204,7 +203,7 @@
       "to": "r.Header, text, func(status int)",
       "rule": "stdlib.md http 10: Client's SendInto sends its credentials after the request's header.",
       "killers": [
-        "std/http:law:ClientStreamSendsItsCredential"
+        "std/http:law:clientCheck.ClientStreamSendsItsCredential"
       ],
       "anchor": {
         "tests": [
@@ -220,7 +219,7 @@
       "to": "{}",
       "rule": "DoFile writes every part of an accepted body to its file.",
       "killers": [
-        "std/http:law:ClientDoFileWritesEveryPart"
+        "std/http:law:clientCheck.ClientDoFileWritesEveryPart"
       ],
       "anchor": {
         "tests": [
@@ -236,7 +235,7 @@
       "to": "owners = owners.Append(r.URL)\n\t\tfields = fields.Append(revealed(c))\n\t}\n\ttry fetch(",
       "rule": "The std provider passes each credential's declared owner to the runtime, not the request URL.",
       "killers": [
-        "std/http:law:RemoteSendsEachCredentialToItsOwner"
+        "std/http:law:remoteCheck.RemoteSendsEachCredentialToItsOwner"
       ],
       "anchor": {
         "tests": [
@@ -367,7 +366,7 @@
       "to": "\t\treturn ListenFailed{Addr: \"\", Reason: f.Reason}",
       "rule": "Listen's failure names the address that could not be bound, as the Go binding's does.",
       "killers": [
-        "std/http:law:ListenAgreesWithGo"
+        "std/http:law:listenCheck.ListenAgreesWithGo"
       ]
     },
 {
@@ -403,7 +402,7 @@
       "to": "\tif x.state.Get() < 0 {\n\t\tfail Started\n\t}\n",
       "rule": "Begin answers once per response: a second Begin, or a Begin after Send, fails Started and writes nothing, so a double answer observes Started.",
       "killers": [
-        "std/http:law:serveNativeCheck.ServeAndExchangeAgreeWithGoOverLoopback"
+        "std/http:law:SecondBeginFailsStarted"
       ]
     },
 {
@@ -415,7 +414,7 @@
       "to": "\tlet mut b = strings.NewBuilder()\n\tfor i, f in query {\n\t\tif i > 0 {\n\t\t\tb.WriteByte('&')\n\t\t}\n\t\tb.WriteString(f.Name + \"=\" + f.Value)\n\t}\n\tb.String()\n",
       "rule": "Query names and values reach the request target escaped as Go's url.QueryEscape writes them (std http EncodeQuery); raw name=value leaves a space and '&' unescaped in the start line.",
       "killers": [
-        "std/http:law:SendAgreesWithGoOverLoopback"
+        "std/http:law:sendCheck.SendAgreesWithGoOverLoopback"
       ]
     },
 {
@@ -427,7 +426,7 @@
       "to": "\ttotal+size > limits.MaxBodyBytes+1000000",
       "rule": "A streamed body may total MaxBodyBytes bytes and no more: friOver is the one budget check every part goes through before put, so ignoring it streams an oversized body whole instead of failing TooLarge.",
       "killers": [
-        "std/http:law:FetchRemoteIntoStreamsAndRedirectsAsGo"
+        "std/http:law:friCheck.FetchRemoteIntoStreamsAndRedirectsAsGo"
       ]
     },
 {
@@ -439,7 +438,7 @@
       "to": "\t\tif loopback && followed == 0 && !fetchLiteralLoopback(url.Hostname(u)) {\n",
       "rule": "A loopback-confined fetch checks the literal-loopback confinement on every hop, the initial URL and every redirect target: a redirect off loopback is Denied, never dialed.",
       "killers": [
-        "std/http:law:FetchRemotePolicyAndRedirectsAgreeWithGo"
+        "std/http:law:fetchRemoteCheck.FetchRemotePolicyAndRedirectsAgreeWithGo"
       ]
     },
 {
@@ -475,7 +474,7 @@
       "to": "\tlet res = fetch(body) catch {\n\tcase err:\n\t\tlet st = body.state.Get()\n\t\twith body.held {\n\t\t\tfs.Writes.Rename(st.tmpAbs, st.targetAbs) catch {\n\t\t\tcase fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:\n\t\t\t}\n\t\t}\n",
       "rule": "A failed fetch leaves the target as it was and removes its new file: a failed fetch must not rename its new file over the target.",
       "killers": [
-        "std/http:law:IntoFileAgreesWithGo"
+        "std/http:law:bodyFileCheck.IntoFileAgreesWithGo"
       ]
     },
 {
@@ -487,7 +486,7 @@
       "to": "\tif !accepts(head.Status) && false {",
       "rule": "sendIntoVia checks accepts before it streams: a refused status fails StatusRefused without calling put, while skipping the check streams a 404 body into put and returns a success.",
       "killers": [
-        "std/http:law:SendIntoAgreesWithGoOverLoopback"
+        "std/http:law:sendIntoCheck.SendIntoAgreesWithGoOverLoopback"
       ]
     },
 {
@@ -499,7 +498,7 @@
       "to": "\tlet res = fetch(body) catch {\n\tcase err:\n\t\tlet st = body.state.Get()\n\t\tif st.failed {\n",
       "rule": "A streamed fetch whose sink fails SinkFailed after a part reached the new file removes that file: nothing of the body stays under the root.",
       "killers": [
-        "std/http:law:SendIntoDeliversTheBodyInOrderAsGo"
+        "std/http:law:nativeDeliverCheck.SendIntoDeliversTheBodyInOrderAsGo"
       ]
     },
 {
