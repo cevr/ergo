@@ -474,8 +474,8 @@
       "name": "sj2s-number-built",
       "origin": "wf10 SJ2s",
       "file": "std/json/stream.ergo",
-      "from": "\tlet text = s.buf[s.mark:s.i]\n\ts.mark = -1\n\ttok{kind: kNumber, text: text, raw: true}\n",
-      "to": "\tlet text = own(s.buf[s.mark:s.i])\n\ts.mark = -1\n\ttok{kind: kNumber, text: text, raw: true}\n",
+      "from": "\tlet start = s.mark\n\ts.mark = -1\n\tstreamSpanTok(kNumber, start, s.i)\n",
+      "to": "\tlet text = own(s.buf[s.mark:s.i])\n\ts.mark = -1\n\tstreamTextTok(kNumber, text, true)\n",
       "rule": "stdlib.md json 8: a number's spelling is a slice of the window, not a copy (law counted.StreamAllocatesAtMostPerEvent).",
       "killers": [
         "std/json:law:counted.StreamAllocatesAtMostPerEvent"
@@ -490,8 +490,8 @@
       "name": "sj2s-string-built",
       "origin": "wf10 SJ2s",
       "file": "std/json/stream.ergo",
-      "from": "\t\t// No escape: the text is a slice of the window.\n\t\tlet text = s.buf[s.mark:s.i]\n",
-      "to": "\t\t// No escape: the text is a slice of the window.\n\t\tlet text = own(s.buf[s.mark:s.i])\n",
+      "from": "\t\t// No escape: the text is a span of the window.\n\t\tlet start = s.mark\n\t\tlet end = s.i\n\t\ts.mark = -1\n\t\ts.i = s.i + 1\n\t\treturn streamSpanTok(kString, start, end)\n",
+      "to": "\t\t// No escape: the text is a span of the window.\n\t\tlet text = own(s.buf[s.mark:s.i])\n\t\ts.mark = -1\n\t\ts.i = s.i + 1\n\t\treturn streamTextTok(kString, text, true)\n",
       "rule": "stdlib.md json 8: a string with no escape is a slice of the window, not a copy (law counted.StreamAllocatesAtMostPerEvent).",
       "killers": [
         "std/json:law:counted.StreamAllocatesAtMostPerEvent"
@@ -570,8 +570,8 @@
       "name": "sj1-tag-first-only",
       "origin": "wf10 SJ1",
       "file": "std/json/stream.ergo",
-      "from": "\t\tif t.text == \"_tag\" && v.kind == kString {\n",
-      "to": "\t\tif k == 0 && t.text == \"_tag\" && v.kind == kString {\n",
+      "from": "\t\tif streamTokEq(s.buf, t, \"_tag\") && v.kind == kString {\n",
+      "to": "\t\tif k == 0 && streamTokEq(s.buf, t, \"_tag\") && v.kind == kString {\n",
       "rule": "stdlib.md json Stream: Tag finds \"_tag\" wherever it stands (StreamFindsTagAnywhere).",
       "killers": [
         "std/json:law:StreamFindsTagAnywhere"
@@ -762,8 +762,8 @@
       "name": "jt-tagfirst-text",
       "origin": "wf10 JSON-TAG",
       "file": "std/json/stream.ergo",
-      "from": "text: b[j+1 : end], raw: true}",
-      "to": "text: b[j:end], raw: true}",
+      "from": "streamSpanTok(kString, j+1, end)",
+      "to": "streamSpanTok(kString, j, end)",
       "rule": "stdlib.md json Stream: Tag's fast path gives the tag's text as str gives it (StreamRoundTrips).",
       "killers": [
         "std/json:law:StreamRoundTrips"
@@ -778,7 +778,7 @@
       "name": "jt-tagfirst-key-dropped",
       "origin": "wf10 JSON-TAG",
       "file": "std/json/stream.ergo",
-      "from": "\tpush(s, tok{kind: kKey, text: \"_tag\", raw: true})\n",
+      "from": "\tpush(s, streamTextTok(kKey, \"_tag\", true))\n",
       "to": "",
       "rule": "stdlib.md json Stream: Tag's fast path queues the key as well as its value, so the record's decode passes the member (StreamRoundTrips).",
       "killers": [
@@ -842,8 +842,8 @@
       "name": "sj2s-value-not-owned",
       "origin": "wf10 SJ2s",
       "file": "std/json/stream.ergo",
-      "from": "\tif s.wrong { \"\" } else if t.raw { own(t.text) } else { t.text }\n",
-      "to": "\tif s.wrong { \"\" } else if t.raw { t.text } else { t.text }\n",
+      "from": "\tif s.wrong { \"\" } else if t.span { streamOwnSpan(s.buf, t.start, t.end) } else if t.raw { own(t.text) } else { t.text }\n",
+      "to": "\tif s.wrong { \"\" } else if t.span { s.buf[t.start:t.end] } else if t.raw { t.text } else { t.text }\n",
       "rule": "stdlib.md json 8: a string value the Stream gives the caller is copied, so a kept value does not keep its window (TestStreamValuesKeepNoWindow).",
       "killers": [],
       "gap": "go-tree: cmd/ergo:TestStreamValuesKeepNoWindow; goes with the Go. The mutant (stream.ergo readString, line 906) gives the caller an equal string (same bytes, same length) that shares the window's heap block; only the Go binary's resident memory (VmHWM) of kept values tells it, and no Ergo program reads its live heap (testing/allocs counts allocations, which the mutant lowers). Checked: std/json's laws all pass with it applied (ergo test --fresh ./json, exit 0)."
@@ -955,6 +955,14 @@
     {"name":"json-indent-preserves-interior-tabs","origin":"wf10 PORT-E-JSONINDENT","file":"std/json/indent.ergo","from":"started && depth == 0 && !open","to":"started && ((depth == 0 && !open) || c == '\\t')","rule":"Indent drops interior layout whitespace, so formatting twice gives the same text.","anchor":{"tests":["std/json:law:IndentIsFixpoint"]},"killers":["std/json:law:IndentIsFixpoint"]},
     {"name":"json-indent-skips-validation","origin":"wf10 PORT-E-JSONINDENT","file":"std/json/indent.ergo","from":"\tlet _ = try Open(text, 0, 0)\n","to":"","rule":"Indent fails Malformed on incomplete JSON.","anchor":{"tests":["std/json:law:IndentRefusesMalformed"]},"killers":["std/json:law:IndentRefusesMalformed"]},
     {"name":"hoist-json-literal-not-null","origin":"wf10 STD-HOIST-DUPLICATES","file":"std/json/value.ergo","decl":"Literal","from":"\tcase _:\n\t\tNull\n","to":"\tcase _:\n\t\tBoolean{Value: false}\n","rule":"A text that is not one JSON value reads as Null: LiteralReadsJSONElseNull.","anchor":{"tests":["std/json:law:LiteralReadsJSONElseNull"]},"killers":["std/json:law:LiteralReadsJSONElseNull"]},
-    {"name":"hoist-json-omit-keeps-key","origin":"wf10 STD-HOIST-DUPLICATES","file":"std/json/value.ergo","decl":"Omit","from":"\t\t\tif m.Key != key {\n\t\t\t\tmembers = members.Append(m)","to":"\t\t\tif true {\n\t\t\t\tmembers = members.Append(m)","rule":"Omit leaves no member named key: OmitDropsOnlyTheKey.","anchor":{"tests":["std/json:law:OmitDropsOnlyTheKey"]},"killers":["std/json:law:OmitDropsOnlyTheKey"]}
+    {"name":"hoist-json-omit-keeps-key","origin":"wf10 STD-HOIST-DUPLICATES","file":"std/json/value.ergo","decl":"Omit","from":"\t\t\tif m.Key != key {\n\t\t\t\tmembers = members.Append(m)","to":"\t\t\tif true {\n\t\t\t\tmembers = members.Append(m)","rule":"Omit leaves no member named key: OmitDropsOnlyTheKey.","anchor":{"tests":["std/json:law:OmitDropsOnlyTheKey"]},"killers":["std/json:law:OmitDropsOnlyTheKey"]},
+    {"name":"stream-cause4-num-copies-span","origin":"wf10 NATIVE-STD-JSON-A-TOKENS-TEXT-SHARES-THE-SOURCE-BYTES-WHERE-ERGO-STR-SUB-COPIES-THEM r1","file":"std/json/stream.ergo","decl":"num","from":"\tstreamSpanTok(kNumber, start, s.i)\n","to":"\tstreamTextTok(kNumber, s.buf[start:s.i], true)\n","rule":"num holds a span into s.buf instead of slicing s.buf[start:s.i] via ergo_str_sub, avoiding one allocation per number token.","anchor":{"tests":["std/json:law:counted.StreamDecodesNumbersAndKeysWithoutSlicing"]},"killers":["std/json:law:counted.StreamDecodesNumbersAndKeysWithoutSlicing"]},
+    {"name":"stream-cause4-str-copies-span","origin":"wf10 NATIVE-STD-JSON-A-TOKENS-TEXT-SHARES-THE-SOURCE-BYTES-WHERE-ERGO-STR-SUB-COPIES-THEM r1","file":"std/json/stream.ergo","decl":"str","from":"\t\treturn streamSpanTok(kString, start, end)\n","to":"\t\treturn streamTextTok(kString, s.buf[start:end], true)\n","rule":"str holds a span into s.buf on the unescaped fast path instead of slicing s.buf[start:end] via ergo_str_sub, avoiding one allocation per key or string token.","anchor":{"tests":["std/json:law:counted.StreamDecodesNumbersAndKeysWithoutSlicing"]},"killers":["std/json:law:counted.StreamDecodesNumbersAndKeysWithoutSlicing"]},
+    {"name":"stream-cause4-lit-slices-window","origin":"wf10 NATIVE-STD-JSON-A-TOKENS-TEXT-SHARES-THE-SOURCE-BYTES-WHERE-ERGO-STR-SUB-COPIES-THEM r1","file":"std/json/stream.ergo","decl":"lit","from":"\tif !need(s, word.Len()) || !streamSpanEq(s.buf, s.i, s.i+word.Len(), word) {\n","to":"\tif !need(s, word.Len()) || s.buf[s.i:s.i+word.Len()] != word {\n","rule":"lit compares the window bytes in place with streamSpanEq instead of slicing s.buf[s.i:s.i+word.Len()], avoiding one allocation per boolean or null literal.","anchor":{"tests":["std/json:law:counted.StreamDecodesNumbersAndKeysWithoutSlicing"]},"killers":["std/json:law:counted.StreamDecodesNumbersAndKeysWithoutSlicing"]},
+    {"name":"stream-cause4-key-cache-disabled","origin":"wf10 NATIVE-STD-JSON-A-TOKENS-TEXT-SHARES-THE-SOURCE-BYTES-WHERE-ERGO-STR-SUB-COPIES-THEM r1","file":"std/json/stream.ergo","decl":"streamInternSpan","from":"\t\tif cached.Len() == n && streamSpanEq(b, start, end, cached) {\n","to":"\t\tif false && cached.Len() == n && streamSpanEq(b, start, end, cached) {\n","rule":"streamInternSpan reuses cached repeated short keys (<= 64 bytes) from scan.keyCache so repeated Key() calls allocate nothing.","anchor":{"tests":["std/json:law:counted.StreamDecodesNumbersAndKeysWithoutSlicing"]},"killers":["std/json:law:counted.StreamDecodesNumbersAndKeysWithoutSlicing"]},
+    {"name":"stream-cause4-key-cache-hash-only","origin":"wf10 NATIVE-STD-JSON-A-TOKENS-TEXT-SHARES-THE-SOURCE-BYTES-WHERE-ERGO-STR-SUB-COPIES-THEM r1","file":"std/json/stream.ergo","decl":"streamInternSpan","from":"\t\tif cached.Len() == n && streamSpanEq(b, start, end, cached) {\n","to":"\t\tif cached.Len() > 0 {\n","rule":"streamInternSpan must verify length and byte equality before returning a cached key; returning a slot's old key on hash/slot match alone corrupts colliding keys.","anchor":{"tests":["std/json:law:StreamKeyCacheAgreesWithDecode"]},"killers":["std/json:law:StreamKeyCacheAgreesWithDecode"]},
+    {"name":"stream-cause4-key-cache-len-only","origin":"wf10 NATIVE-STD-JSON-A-TOKENS-TEXT-SHARES-THE-SOURCE-BYTES-WHERE-ERGO-STR-SUB-COPIES-THEM r1","file":"std/json/stream.ergo","decl":"streamInternSpan","from":"\t\tif cached.Len() == n && streamSpanEq(b, start, end, cached) {\n","to":"\t\tif cached.Len() == n {\n","rule":"streamInternSpan must compare bytes on same-length slot collisions, not length alone.","anchor":{"tests":["std/json:law:StreamKeyCacheAgreesWithDecode"]},"killers":["std/json:law:StreamKeyCacheAgreesWithDecode"]},
+    {"name":"stream-cause4-refill-skips-queue-materialize","origin":"wf10 NATIVE-STD-JSON-A-TOKENS-TEXT-SHARES-THE-SOURCE-BYTES-WHERE-ERGO-STR-SUB-COPIES-THEM r1","file":"std/json/stream.ergo","decl":"streamMaterializeSpans","from":"\tfor k in s.qi..s.nq {\n","to":"\tfor k in 0..0 {\n","rule":"streamMaterializeSpans materializes queued raw token spans in s.q before readChunk shifts s.buf, so look-ahead tokens survive chunk refills.","anchor":{"tests":["std/json:law:StreamSpansSurviveChunkRefill"]},"killers":["std/json:law:StreamSpansSurviveChunkRefill"]},
+    {"name":"stream-cause4-refill-skips-frame-materialize","origin":"wf10 NATIVE-STD-JSON-A-TOKENS-TEXT-SHARES-THE-SOURCE-BYTES-WHERE-ERGO-STR-SUB-COPIES-THEM r1","file":"std/json/stream.ergo","decl":"streamMaterializeSpans","from":"\tfor k in 0..s.nf {\n","to":"\tfor k in 0..0 {\n","rule":"streamMaterializeSpans materializes open frame key spans in s.frames before readChunk shifts s.buf, so Key() and Path() survive chunk refills.","anchor":{"tests":["std/json:law:StreamSpansSurviveChunkRefill"]},"killers":["std/json:law:StreamSpansSurviveChunkRefill"]}
   ]
 }
