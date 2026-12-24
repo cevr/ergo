@@ -663,6 +663,48 @@ func nativeCutLine(r NativeResult) string {
 	}
 }
 
+// nativeModelEnd is how Linux ends an image under c's prlimit flags that
+// asks for cpu seconds, reserved bytes of address space and written bytes of
+// writable memory: SIGXCPU at a CPU limit's soft end, SIGKILL where that is
+// its hard end too, and a refused task's stack past a memory limit.
+func nativeModelEnd(c exec.Command, cpu int, reserved int, written int) exec.Result {
+	for a in c.Args {
+		let flag, val = strings.CutOrAll(a, "=")
+		let soft, hard = strings.CutOrAll(val, ":")
+		let lim = strconv.Atoi(soft) catch {
+		case strconv.Malformed | strconv.OutOfRange:
+			0
+		}
+		if flag == "--cpu" && cpu >= lim {
+			return exec.Result{Status: if hard == "" || hard == soft { 128 + 9 } else { 128 + 24 }, Stdout: "", Stderr: ""}
+		}
+		if flag == "--as" && reserved > lim || flag == "--data" && written > lim {
+			return exec.Result{Status: 2, Stdout: "", Stderr: "fatal error: nb2: cannot map a task's stack\n"}
+		}
+	}
+	exec.Result{Status: 0, Stdout: "0\n", Stderr: ""}
+}
+
+// ANativeRunIsCutOnlyWhereTheBoundEndedIt: over the kernel nativeModelEnd
+// models, a law is refused by the bound's name exactly where the bound ended
+// its image. Reserved address space ends none, and a crash or another's
+// SIGKILL is never called the bound. The images themselves run in
+// AnImageCutByTheRunnersBoundIsReportedAsTheBound.
+law ANativeRunIsCutOnlyWhereTheBoundEndedIt() {
+	let b = nativeDefaultBound
+	let c = b.nodeCommand("/law/bin", 1, 1)
+	let line = func(r exec.Result) string { nativeCutLine(b.classifyNode(b.nativeSeconds(1), r, 1, false).Res) }
+	let gib = 1073741824
+	let bound = "REFUSED native: the runner's bound of "
+	let grow = exec.Result{Status: 2, Stdout: "", Stderr: "runtime: out of memory: cannot grow a task's stack\nfatal error: out of memory\n"}
+	assert line(nativeModelEnd(c, 20, 50*gib, gib)) == "ok"
+	assert line(nativeModelEnd(c, 1000, gib, gib)) == bound+"120 s of CPU ended the image"
+	assert line(nativeModelEnd(c, 1, 3*gib, 3*gib)) == bound+"2048 MiB of writable memory ended the image: fatal error: nb2: cannot map a task's stack"
+	assert line(grow) == bound+"2048 MiB of writable memory ended the image: runtime: out of memory: cannot grow a task's stack"
+	assert line(exec.Result{Status: 128 + 11, Stdout: "", Stderr: ""}) == "DISAGREE native exit 139 (SIGSEGV): "
+	line(exec.Result{Status: 128 + 9, Stdout: "", Stderr: ""}) == "REFUSED native: killed from outside (SIGKILL), not by the runner's bound: the image"
+}
+
 // AnImageCutByTheRunnersBoundIsReportedAsTheBound: an image that spins past
 // its CPU seconds and one whose tasks' stacks pass its memory are each
 // refused by a line that names the bound, though the interpreter held the
@@ -706,9 +748,6 @@ test AnImageCutByTheRunnersBoundIsReportedAsTheBound {
 	}
 	assert nativeCutLine(spin) == "REFUSED native: the runner's bound of 1 s of CPU ended the image" && spin.FailCase == 0
 	assert nativeCutLine(tight) == "REFUSED native: the runner's bound of 1040 MiB of writable memory ended the image: fatal error: nb2: cannot map a task's stack"
-	// A task's stack the kernel refuses to grow has a report of its own.
-	let grow = exec.Result{Status: 2, Stdout: "", Stderr: "runtime: out of memory: cannot grow a task's stack\nfatal error: out of memory\n"}
-	assert small.nativeCut(1, grow, "image") == "native: the runner's bound of 1040 MiB of writable memory ended the image: runtime: out of memory: cannot grow a task's stack"
 	assert nativeCutLine(held) == "ok"
 	assert strings.HasPrefix(nativeCutLine(crash), "DISAGREE native exit 139 (SIGSEGV): ")
 }
