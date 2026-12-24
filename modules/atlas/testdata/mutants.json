@@ -9261,6 +9261,136 @@
       "killers": [
         "modules/atlas/unitrun:law:APassedChecksOutputKeepsItsEnd"
       ]
+    },
+    {
+      "name": "atlas-dock-news-answers-with-nothing",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/termstatus/news.ergo",
+      "decl": "NewsAfter",
+      "from": "\t\twait(latch)",
+      "to": "\t\tif !latch.IsOpen() {\n\t\t\treturn DockNews{Seq: seq, Signals: []FrameSignal{}}\n\t\t}",
+      "rule": "With nothing after seq the call waits; it never answers with nothing.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDocksNewsIsWhatWasRecordedAfterSeqAndWaitsForNews"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-reads-without-a-wake",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/termstatus/news.ergo",
+      "decl": "NewsAfter",
+      "from": "\t\twait(latch)",
+      "to": "\t\tlet _ = latch",
+      "rule": "The store is read once, and once more for each wake.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDocksNewsIsWhatWasRecordedAfterSeqAndWaitsForNews"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-drops-the-last-seq",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/termstatus/news.ergo",
+      "decl": "NewsAfter",
+      "from": "Seq: events[events.Len()-1].Seq",
+      "to": "Seq: seq",
+      "rule": "The answer carries the last event's Seq.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDocksNewsIsWhatWasRecordedAfterSeqAndWaitsForNews"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-reads-then-looks",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/termstatus/news.ergo",
+      "decl": "NewsAfter",
+      "from": "\t\tlet latch = look()\n\t\tlet events = try read(seq)",
+      "to": "\t\tlet events = try read(seq)\n\t\tlet latch = look()",
+      "rule": "An event recorded between the read and the wait is told.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheDocksNewsIsWhatWasRecordedAfterSeqAndWaitsForNews"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-failed-ask-ignored",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/termstatus/news.ergo",
+      "decl": "Next",
+      "from": "\t\t\treturn answer.Value",
+      "to": "\t\t\treturn match answer.Value {\n\t\t\tcase DockUnread:\n\t\t\t\tDockNews{Seq: seq, Signals: []FrameSignal{}}\n\t\t\tcase DockNews, DockPressed:\n\t\t\t\tanswer.Value\n\t\t\t}",
+      "rule": "A failed call is DockUnread with its reason.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheNewsSourceTellsAFailedAskAndEndsAnAskAtAKey"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-failed-ask-asked-for-ever",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/termstatus/news.ergo",
+      "decl": "Next",
+      "from": "s.missed.Update(func(n int) int { n + 1 })",
+      "to": "s.missed.Set(0)",
+      "rule": "After two failures in a row only a key asks again.",
+      "killers": [
+        "modules/atlas/termstatus:law:TheNewsSourceTellsAFailedAskAndEndsAnAskAtAKey"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-ring-opens-nothing",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/memory/recorded.ergo",
+      "decl": "Ring",
+      "from": "let _ = rung.Open()",
+      "to": "let _ = rung",
+      "rule": "A ring wakes every waiter that took its latch before it.",
+      "killers": [
+        "modules/atlas/memory:law:ARingWakesEveryWaiterThatLookedBeforeIt"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-memory-does-not-ring",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/memory/store.ergo",
+      "decl": "Execute",
+      "from": "\t\t\ts.recorded.Ring()",
+      "to": "\t\t\tlet _ = s.recorded",
+      "rule": "A store rings after an Execute that recorded.",
+      "killers": [
+        "modules/atlas/memory:law:Store.StoreRingsWhenItRecords"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-memory-rings-a-duplicate",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/memory/store.ergo",
+      "decl": "Execute",
+      "from": "if !ok.Res.Duplicate {",
+      "to": "if ok.Res.Seq >= 0 {",
+      "rule": "A Duplicate rings nothing.",
+      "killers": [
+        "modules/atlas/memory:law:Store.StoreRingsWhenItRecords"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-sqlite-does-not-ring",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/sqlite/store.ergo",
+      "from": "\t\ts.recorded.Ring()",
+      "to": "\t\tlet _ = s.recorded",
+      "rule": "A store rings after an Execute that recorded.",
+      "killers": [
+        "modules/atlas/sqlite:law:memory.Store.StoreRingsWhenItRecords"
+      ]
+    },
+    {
+      "name": "atlas-dock-news-sqlite-wal-does-not-ring",
+      "origin": "ATLAS-TUI-DOCK-IS-FED-BY-THE-DAEMONS-OWN-CALL-THAT-WAITS-FOR-NEWS-WHERE-IT-READS-THE-LEDGER-EVERY-500-MS",
+      "file": "modules/atlas/sqlite/store.ergo",
+      "from": "\t\tw.recorded.Ring()",
+      "to": "\t\tlet _ = w.recorded",
+      "rule": "A store rings after an Execute that recorded.",
+      "killers": [
+        "modules/atlas/sqlite:law:memory.Store.StoreRingsWhenItRecords"
+      ]
     }
   ]
 }
