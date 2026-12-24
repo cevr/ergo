@@ -1657,7 +1657,7 @@ law StatesTraceAndTapesReachTheirRun(n uint8) {
 	let k = int(n)%4 + 1
 	let size = k + 1
 	let kText = strconv.Itoa(k)
-	let src = "type Tick = Inc{}\n\ntype Pos { N uint8 }\n\ntype Decision = Enter{Next Pos} | Ignore{}\n\nfunc step(s Pos, e Tick) Decision {\n\tEnter{Next: Pos{N: if s.N >= uint8(" + kText + ") { uint8(0) } else { s.N + uint8(1) }}}\n}\n\n" +
+	let src = "import machines\n\ntype Tick = Inc{}\n\ntype Pos { N uint8 }\n\nfunc step(s Pos, e Tick) machines.Decision[Pos, int] {\n\tmachines.Enter[Pos]{Next: Pos{N: if s.N >= uint8(" + kText + ") { uint8(0) } else { s.N + uint8(1) }}}\n}\n\n" +
 		"func holds(s Pos) bool { s.N <= uint8(" + kText + ") }\n\n" +
 		"type Ring machine[Pos, Tick] {\n\tinitial: Pos{N: 0},\n\tstep:    step,\n\n\tlaw Holds always holds,\n}\n"
 	let mem = fstest.NewMemory()
@@ -1665,7 +1665,27 @@ law StatesTraceAndTapesReachTheirRun(n uint8) {
 	case fs.Denied | fs.Failed:
 		return false
 	}
+	mem.MkdirAll("/ws/std/machines") catch {
+	case fs.Denied | fs.Failed:
+		return false
+	}
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/std/ergo.mod", "module \(stdroot.Module)\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/std/builtin.ergo", "") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/std/prelude.ergo", inspectTestPrelude) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return false
+	}
+	mem.WriteFile("/ws/std/machines/types.ergo", inspectTestMachines) catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
@@ -1673,6 +1693,15 @@ law StatesTraceAndTapesReachTheirRun(n uint8) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
+	// The premise: the fixture itself has no finding.
+	let (premise, _, _, _) = with context { fs.Files: mem } {
+		inspectChecked([]string{"./pkg"}, "/ws", []string{}, "") catch {
+		case _:
+			return false
+		}
+	}
+	let findings = if premise.Diagnostics.Len() == 0 { "" } else { inspectDiagnosticsText(premise) }
+	assert findings == ""
 	let small = strconv.Itoa(k)
 	let big = strconv.Itoa(size)
 	let underLine = "ok law Ring.Holds (no counterexample in runs of at most " + strconv.Itoa(k-1) + " signals; " + small + " states; 100 runs; not proved)\n"

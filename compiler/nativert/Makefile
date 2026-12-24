@@ -57,7 +57,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-host-clock-tsan test-deadline-pop test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
+test: test-hosted test-freestanding test-unwind-freestanding test-stack test-map-asan test-map-freestanding test-shared-store test-ref-asan test-ref-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan test-task-tsan test-task-alarms-tsan test-task-alarms-join-tsan test-host-clock-tsan test-deadline-pop test-exec-running test-script-free test-exec-pipe-free test-exec-detach-free test-exec-waitfor-free test-exec-ptyproc-free
 
 # The freestanding-only runtime tests: every target above that links with no
 # libc (plus ergo_slots_test), named as one run.
@@ -108,7 +108,7 @@ test-sched-tsan: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	$(BOUND) ./sched_test_tsan_bin
 	rm -f sched_test_tsan_bin
 
-.PHONY: test-std test-std-asan test-std-freestanding test-std-compile test-map test-map-asan test-map-freestanding test-ref test-ref-asan test-ref-freestanding
+.PHONY: test-std test-std-asan test-std-freestanding test-std-compile test-map test-map-asan test-map-freestanding test-shared-store test-shared-store-c test-ref test-ref-asan test-ref-freestanding
 
 test-ref: test-ref-asan test-ref-freestanding
 
@@ -132,6 +132,23 @@ test-map-asan: $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c ergo_
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c -o ergo_map_test_asan_bin
 	$(BOUND) ./ergo_map_test_asan_bin
 	rm -f ergo_map_test_asan_bin
+
+# test-shared-store-c reads the mark in C (the ledger's rows name it: it
+# needs no bin/ergo). The index write is emitted code, so its line follows
+# the ok line of the emitter's own test, which runs on linux/amd64 only.
+test-shared-store-c: $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_shared_store_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_shared_store_test.c -o ergo_shared_store_test_bin
+	$(BOUND) ./ergo_shared_store_test_bin; s=$$?; rm -f ergo_shared_store_test_bin; exit $$s
+
+SHARED_STORE_TEST = AStoreByIndexIntoASharedSliceSharesTheValue
+test-shared-store: test-shared-store-c
+ifeq ($(shell uname -s -m),Linux x86_64)
+	cd .. && CI=1 ../bin/ergo test --fresh -k $(SHARED_STORE_TEST) ./nb2/emit > nativert/ergo_shared_store_test.out; s=$$?; \
+	cat nativert/ergo_shared_store_test.out; \
+	[ $$s -eq 0 ] && grep -q -x 'ok $(SHARED_STORE_TEST)' nativert/ergo_shared_store_test.out; s=$$?; \
+	rm -f nativert/ergo_shared_store_test.out; exit $$s
+	@echo 'stored by index into a shared slice: shared'
+endif
 
 test-map-freestanding: $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) ergo_map_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) $(MAP_SRCS) $(REF_SRCS) free_start.c ergo_map_test.c -o ergo_map_test_free_bin
@@ -189,6 +206,15 @@ test-actor: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR
 	$(CC) $(CFLAGS) -std=gnu11 -pthread $(TASK_SRCS) actor_clo_test.c -o actor_clo_test_bin
 	$(BOUND) ./actor_clo_test_bin
 	rm -f actor_clo_test_bin
+ifeq ($(shell uname -s),Linux)
+	rm -f actor_test_shared.out
+	$(CC) $(CFLAGS) -std=gnu11 -fPIE -pthread -shared -Wl,-Bsymbolic $(ACTOR_SRCS) -o libactor_test.so
+	$(CC) $(CFLAGS) -std=gnu11 -fPIE -pthread actor_test.c actor_surface_test.c ./libactor_test.so -o actor_test_shared_bin
+	$(BOUND) ./actor_test_shared_bin > actor_test_shared.out
+	grep -q -x 'actor_test: all checks passed' actor_test_shared.out
+	rm -f actor_test_shared_bin libactor_test.so actor_test_shared.out
+	@echo the_pool_is_found_without_local_exec=1
+endif
 
 test-actor-asan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS) $(CLO_FILES)
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_asan_bin
@@ -415,15 +441,16 @@ test-darwin-fs: $(DARWIN_SCHED_SRCS) ergo_sys_fs_darwin.c ergo_fs.c ergo_fs_darw
 	./ergo_fs_darwin_test_bin
 	rm -f ergo_fs_darwin_test_bin
 
-# ergo_exec_pipe_darwin.c and ergo_exec_detach_darwin.c call
-# ergo_exec_darwin.c's fork-locked pipe and close, so each links it.
+# ergo_exec_pipe_darwin.c, ergo_exec_detach_darwin.c and
+# ergo_exec_ptyproc_darwin.c call ergo_exec_darwin.c's fork-locked pipe,
+# fork and close, so each links it (ergo_exec_waitfor_darwin.c needs none).
 # ergo_exec_darwin_bound_child.c is the program the memory-bound laws run.
-test-darwin-exec: $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c ergo_exec_darwin_bound_child.c ergo_exec_pipe_darwin.c ergo_exec_pipe_darwin_test.c ergo_exec_detach_darwin.c ergo_exec_detach_darwin_test.c $(SCHED_HDRS)
+test-darwin-exec: $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c ergo_exec_darwin_bound_child.c ergo_exec_pipe_darwin.c ergo_exec_pipe_darwin_test.c ergo_exec_detach_darwin.c ergo_exec_detach_darwin_test.c ergo_exec_waitfor_darwin.c ergo_exec_waitfor_darwin_test.c ergo_exec_ptyproc_darwin.c ergo_exec_ptyproc_darwin_test.c $(SCHED_HDRS)
 	$(CC) $(CFLAGS) ergo_exec_darwin_bound_child.c -o ergo_exec_darwin_bound_child_bin
 	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c -o ergo_exec_darwin_test_bin
 	./ergo_exec_darwin_test_bin
 	rm -f ergo_exec_darwin_test_bin ergo_exec_darwin_bound_child_bin
-	for t in pipe detach; do \
+	for t in pipe detach waitfor ptyproc; do \
 		$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_$${t}_darwin.c ergo_exec_$${t}_darwin_test.c -o ergo_exec_$${t}_darwin_test_bin && ./ergo_exec_$${t}_darwin_test_bin || exit 1; \
 		rm -f ergo_exec_$${t}_darwin_test_bin; \
 	done

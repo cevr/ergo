@@ -1026,7 +1026,7 @@ let rcKindRoot = uint8(19)
 
 func rootExtern(m mut Machine, name string, args []V) V fails Defect {
 	if isRootHostOp(name) {
-		return hostValueIn(m, try hostTake(m, name, rootArgs(*m, name, args)))
+		return hostValueIn(m, try hostTake(m, name, rootArgs(m, name, args)))
 	}
 	let c = args[0].N - 1
 	if c < 0 || c >= m.cells.Len() {
