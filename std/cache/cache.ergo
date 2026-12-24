@@ -478,33 +478,26 @@ law FailureIsNotKept(k int, v int) {
 	ok
 }
 
-// FailedLookupIsOver: after a failed lookup, the next Get runs its
-// lookup again and ends (a loading kept behind would wait for ever).
+// FailedLookupIsOver: after a failed lookup nothing is kept for its key
+// and nothing is in flight, which is what a false Invalidate reports, so
+// the next Get runs its lookup and ends (behind a lookup left in flight it
+// would never end).
 law FailedLookupIsOver() {
 	let m = time.NewManual(0)
 	let c = New[int, int](Config{Capacity: 1, Life: 0s, Idle: 0s}) catch {
 	case BadConfig:
 		return false
 	}
-	let done = sync.NewRef[int](-1)
 	let ok = with context { time.Clock: m } {
 		let failed = Get(c, 7, func(key int) int fails BadConfig { BadConfig{Reason: "down"} }) catch {
 		case BadConfig:
 			-1
 		}
-		let t = task.Go() {
-			let got = Get(c, 7, func(key int) int { 42 })
-			done.Set(got)
+		if Invalidate(c, 7) {
+			return false
 		}
-		let mut spins = 0
-		for done.Get() == -1 && spins < 100000 {
-			spins += 1
-		}
-		let finished = done.Get() == 42
-		if finished {
-			t.Wait()
-		}
-		failed == -1 && finished && StatsOf(c).Size == 1
+		let got = Get(c, 7, func(key int) int { 42 })
+		failed == -1 && got == 42 && StatsOf(c).Size == 1
 	}
 	ok
 }
