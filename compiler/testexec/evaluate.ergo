@@ -280,7 +280,7 @@ func EvaluatePackageStates(prog mut eval.Program, pkgPath string, want []string,
 	if results.Len() == 0 && decided.Len() == 0 && undecided.Len() > 0 {
 		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: providerlessWeave("", want, noted, pless)}
 	}
-	let (lines0, stderr0, exit0, ok) = if results.Len() == 0 && skipLines.Len() > 0 && decided.Len() == 0 {
+	let (lines0, stderr0, exit0, ok) = if results.Len() == 0 && skipLines.Len()+noted.Len() > 0 && decided.Len() == 0 {
 		([]string{"PASS (0 tests)"}, "", 0, true)
 	} else if results.Len() == 0 && decided.Len() > 0 {
 		([]string{""}, "", 0, true)
@@ -468,6 +468,19 @@ law AVerdictDoesNotDependOnTheLawsBeforeIt(longer bool) {
 	let alone = evaluateVerdictOf(spend+lawB, []string{"law B"}, "law B")
 	let after = evaluateVerdictOf(spend+lawA+lawB, []string{"law A", "law B"}, "law B")
 	alone != "" && alone == after
+}
+
+// APackageOfLawsNoProviderRunsPasses: a package whose only obligation is a
+// member law no provider runs prints the Go route's line and "PASS (0
+// tests)"; it is not refused. Mutant:
+// testexec-only-providerless-laws-refused.
+law APackageOfLawsNoProviderRunsPasses() {
+	let src = "type Free {\n\tF() int,\n\n\tlaw Pos() { F() >= 0 },\n}\n"
+	let a = evaluateSource(src, []string{"law Free.Pos"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided:
+		return false
+	}
+	a.Stdout == ProviderlessLine("Free.Pos", "Free")+"\nPASS (0 tests)\n" && a.Exit == 0
 }
 
 // evaluateVerdictOf is the line of src's evaluated run that names name, or

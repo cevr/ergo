@@ -345,22 +345,14 @@ func isKnownRecord(s store.Store, k Pkg, base dense.ID[store.TKey]) bool {
 	false
 }
 
+// ownerHasSameNamed is whether the import that declares base's type
+// declares a function called name, which unknownMethodDiag leaves
+// unreported: methodOf misses one whose signature does not port. A
+// function of the package itself needs no such care: methodOf finds each
+// one a dot call reaches, and one on a single instance of a generic type is
+// not reached (types.md, Methods 1).
 func ownerHasSameNamed(s store.Store, k Pkg, base dense.ID[store.TKey], name string) bool {
 	let owner = ownerOf(s, k, base)
-	if owner == -1 {
-		let mut i = fnNamed(s, k, name)
-		for i >= 0 {
-			let ops = store.OperandsOf(s, k.Fns[i].Sig)
-			if ops.Len() > 3 {
-				let p = infer.ReceiverBase(s, ops[0])
-				if sameNamedHead(s, p, base) {
-					return true
-				}
-			}
-			i = k.sameName[i]
-		}
-		return false
-	}
 	if owner >= 0 {
 		let d = k.Deps[owner]
 		return fnNamed(d.S, d.K, name) >= 0
@@ -368,16 +360,19 @@ func ownerHasSameNamed(s store.Store, k Pkg, base dense.ID[store.TKey], name str
 	false
 }
 
-func sameNamedHead(s store.Store, p dense.ID[store.TKey], base dense.ID[store.TKey]) bool {
-	let pk = store.KindOfType(s, p)
-	let bk = store.KindOfType(s, base)
-	if pk == store.KNamed && bk == store.KNamed {
-		return p == base
-	}
-	if pk == store.KInstance && bk == store.KInstance {
-		return store.OriginOfType(s, p) == store.OriginOfType(s, base)
-	}
-	false
+// FunctionOnOneInstanceIsNoMethod: a dot call reaches a function on a
+// generic type only when its first parameter takes the function's own type
+// parameters (types.md, Methods 1). A function on Box[int] is S104 at its
+// name on every instance, called or not; the same function on Box[T] is
+// reached from each.
+law FunctionOnOneInstanceIsNoMethod(a int) {
+	let i = ((a % 8) + 8) % 8
+	let call = if i&1 == 0 { "" } else { "()" }
+	let (inst, value) = if i&2 == 0 { ("Box[int]", "1") } else { ("Box[string]", "\"v\"") }
+	let one = i&4 == 0
+	let get = if one { "func Get(b Box[int]) int { b.V }" } else { "func Get[T](b Box[T]) T { b.V }" }
+	let src = "type Box[T] { V T }\n\n\(get)\n\nfunc f() {\n\tlet x = \(inst){V: \(value)}\n\tlet _ = x.Get\(call)\n}\n"
+	typerDiags(src) == if one { "\(strings.Index(src, "x.Get") + 2) S104 \(inst) has no field or method Get" } else { "" }
 }
 
 // definedPreludeDiag is the message for name on a defined type whose
@@ -427,6 +422,51 @@ func boundBefore(p syntax.Parsed, name string, from int, pos int) bool {
 	false
 }
 
+// claimLookupReceiver is a value v of type of in the law below: open and
+// close stand around the selection on it, on is what the selection names,
+// typ the type the finding names, and has the one name typ has.
+type claimLookupReceiver {
+	of    string,
+	open  string,
+	on    string,
+	close string,
+	typ   string,
+	has   string,
+}
+
+// UnionValuesHaveNoVariantsFields: a selection on a value is S104 at the
+// name unless the value's own type has it: a union has the functions on it
+// and no field of a variant, and a match arm's variant has its own fields
+// (types.md, Methods 1). The reference is each receiver's one name, as the
+// Go checker answers; the seed draws the name each receiver is asked for.
+law UnionValuesHaveNoVariantsFields(n int) {
+	let receivers = []claimLookupReceiver{
+		claimLookupReceiver{of: "A", open: "", on: "v", close: "", typ: "A", has: "n"},
+		claimLookupReceiver{of: "St", open: "", on: "v", close: "", typ: "St", has: "size()"},
+		claimLookupReceiver{of: "Opt[int]", open: "", on: "v", close: "", typ: "Opt[int]", has: "width()"},
+		claimLookupReceiver{of: "St", open: "match v { case A as a: ", on: "a", close: "\ncase B: 0 }", typ: "A", has: "n"},
+	}
+	let names = []string{"n", "size()", "width()", "nope", "nope()"}
+	let mut src = "type St = A | B\ntype A { n int }\ntype B {}\ntype Opt[T] = Full[T] | Empty\ntype Full[T] { n T }\ntype Empty {}\nfunc size(s St) int { 1 }\nfunc width[T](o Opt[T]) int { 2 }\n"
+	let mut want = []string{}
+	let from = ((n % names.Len()) + names.Len()) % names.Len()
+	for i, r in receivers {
+		for j in 0..2 {
+			let name = names[(from+i+j)%names.Len()]
+			src = src + "func f\(i)x\(j)(v \(r.of)) int { \(r.open)\(r.on)."
+			if name != r.has {
+				want = want.Append("\(src.Len()) S104 \(r.typ) has no field or method \(strings.TrimSuffix(name, "()"))")
+			}
+			src = src + "\(name)\(r.close) }\n"
+		}
+	}
+	typerDiags(src) == strings.Join(want, "\n")
+}
+
+// unknownMethodDiag is the message for name on a value of type xt that has
+// no such field, method or function: a scalar, a slice, a map, an array, a
+// tuple, a function, a record or a union; none for a type the typer cannot
+// answer for.
 func unknownMethodDiag(s store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], name string) option.Option[string] {
 	let base = infer.ReceiverBase(s, xt)
 	let bk = store.KindOfType(s, base)
@@ -452,7 +492,7 @@ func unknownMethodDiag(s store.Store, k Pkg, t Typer, xt dense.ID[store.TKey], n
 				return option.None
 			}
 		}
-		if isOpType(s, k, base) || !isKnownRecord(s, k, base) || ownerHasSameNamed(s, k, base, name) {
+		if isOpType(s, k, base) || !isKnownRecord(s, k, base) && !isUnionTypeHint(s, k, k.facts, base) || ownerHasSameNamed(s, k, base, name) {
 			return option.None
 		}
 		return option.Some{Value: "\(typeText(s, k, t, xt)) has no field or method \(name)"}

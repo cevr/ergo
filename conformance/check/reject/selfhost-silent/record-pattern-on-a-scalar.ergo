@@ -1,0 +1,16 @@
+// A pattern with braces matches a record's fields, so its type is a record
+// (rows.md, Totality 1); int is not one, and the test of the type is the
+// bare name. The self-hosted checker once said nothing.
+
+func size(n int) string {
+	match n {
+	case int{}: // want S108 "int is not a record, so it has no fields to match; write case int:"
+		"an int"
+	case _:
+		"other"
+	}
+}
+
+func main() {
+	_ = size(1)
+}

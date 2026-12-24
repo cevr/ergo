@@ -1,0 +1,25 @@
+// An operation selected on a capability type is only called, whether the
+// type is an instance of a generic one or takes no type parameters: the
+// selection alone is no function value (types.md, Capabilities 2 and 7;
+// expr.go needValue).
+type Store[T comparable] {
+	Get(v T) T,
+}
+
+type Clock {
+	Now() int,
+}
+
+func ofAnInstance() {
+	let _ = Store[int].Get // want S108 "a capability method is only called (types.md, Capabilities 2)"
+}
+
+func inParentheses() {
+	let _ = (Store[string]).Get // want S108 "a capability method is only called (types.md, Capabilities 2)"
+}
+
+func ofAPlainType() {
+	let _ = Clock.Now // want S108 "a capability method is only called (types.md, Capabilities 2)"
+}
+
+func called() int needs Store[int] | Clock { Store[int].Get(1) + Clock.Now() }
