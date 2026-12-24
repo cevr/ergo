@@ -189,6 +189,15 @@ test-actor: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR
 	$(CC) $(CFLAGS) -std=gnu11 -pthread $(TASK_SRCS) actor_clo_test.c -o actor_clo_test_bin
 	$(BOUND) ./actor_clo_test_bin
 	rm -f actor_clo_test_bin
+ifeq ($(shell uname -s),Linux)
+	rm -f actor_test_shared.out
+	$(CC) $(CFLAGS) -std=gnu11 -fPIE -pthread -shared -Wl,-Bsymbolic $(ACTOR_SRCS) -o libactor_test.so
+	$(CC) $(CFLAGS) -std=gnu11 -fPIE -pthread actor_test.c actor_surface_test.c ./libactor_test.so -o actor_test_shared_bin
+	$(BOUND) ./actor_test_shared_bin > actor_test_shared.out
+	grep -q -x 'actor_test: all checks passed' actor_test_shared.out
+	rm -f actor_test_shared_bin libactor_test.so actor_test_shared.out
+	@echo the_pool_is_found_without_local_exec=1
+endif
 
 test-actor-asan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS) $(CLO_FILES)
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_asan_bin
@@ -415,15 +424,16 @@ test-darwin-fs: $(DARWIN_SCHED_SRCS) ergo_sys_fs_darwin.c ergo_fs.c ergo_fs_darw
 	./ergo_fs_darwin_test_bin
 	rm -f ergo_fs_darwin_test_bin
 
-# ergo_exec_pipe_darwin.c and ergo_exec_detach_darwin.c call
-# ergo_exec_darwin.c's fork-locked pipe and close, so each links it.
+# ergo_exec_pipe_darwin.c, ergo_exec_detach_darwin.c and
+# ergo_exec_ptyproc_darwin.c call ergo_exec_darwin.c's fork-locked pipe,
+# fork and close, so each links it (ergo_exec_waitfor_darwin.c needs none).
 # ergo_exec_darwin_bound_child.c is the program the memory-bound laws run.
-test-darwin-exec: $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c ergo_exec_darwin_bound_child.c ergo_exec_pipe_darwin.c ergo_exec_pipe_darwin_test.c ergo_exec_detach_darwin.c ergo_exec_detach_darwin_test.c $(SCHED_HDRS)
+test-darwin-exec: $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c ergo_exec_darwin_bound_child.c ergo_exec_pipe_darwin.c ergo_exec_pipe_darwin_test.c ergo_exec_detach_darwin.c ergo_exec_detach_darwin_test.c ergo_exec_waitfor_darwin.c ergo_exec_waitfor_darwin_test.c ergo_exec_ptyproc_darwin.c ergo_exec_ptyproc_darwin_test.c $(SCHED_HDRS)
 	$(CC) $(CFLAGS) ergo_exec_darwin_bound_child.c -o ergo_exec_darwin_bound_child_bin
 	$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_darwin_test.c -o ergo_exec_darwin_test_bin
 	./ergo_exec_darwin_test_bin
 	rm -f ergo_exec_darwin_test_bin ergo_exec_darwin_bound_child_bin
-	for t in pipe detach; do \
+	for t in pipe detach waitfor ptyproc; do \
 		$(DARWIN_TEST) $(DARWIN_SCHED_SRCS) ergo_exec_darwin.c ergo_exec_$${t}_darwin.c ergo_exec_$${t}_darwin_test.c -o ergo_exec_$${t}_darwin_test_bin && ./ergo_exec_$${t}_darwin_test_bin || exit 1; \
 		rm -f ergo_exec_$${t}_darwin_test_bin; \
 	done

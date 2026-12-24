@@ -1,0 +1,148 @@
+import exec
+import strings
+import sync
+
+// serviceAsk runs `atlas service WORD` on r's store, prints what it said and its exit code, with the daemon's URL and process id left out, and gives the URL it named, if any.
+func serviceAsk(runner exec.Runner, r UnitRig, words []string, what string, out func(line string)) string fails DrillFailed {
+	let res = runner.Run(exec.New(r.Exe, []string{"--store", r.StorePath, "service"}.Concat(words))) catch {
+	case exec.NotFound as e:
+		return startFailed("service", "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed("service", "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed("service", e.Reason)
+	}
+	let mut url = ""
+	let mut said = []string{}
+	for _, word in strings.Fields(res.Stdout + " " + res.Stderr) {
+		if strings.HasPrefix(word, "http://") {
+			url = word
+			said = said.Append("URL")
+		} else if said.Len() > 0 && said[said.Len()-1] == "process" {
+			said = said.Append(if strings.HasSuffix(word, ")") { "PID)" } else { "PID" })
+		} else {
+			said = said.Append(word)
+		}
+	}
+	out("service \(strings.Join(words, " "))\(what): exit \(res.Status) \(strings.Join(said, " "))")
+	url
+}
+
+// serviceSignal sends sig to the service, whose process id is beside its store.
+func serviceSignal(runner exec.Runner, world BareWorld, r UnitRig, sig string) fails DrillFailed {
+	let by = strings.Fields(world.Text("\(r.StorePath).serving.by"))
+	if by.Len() != 2 || by[0] != "service" || by[1].Len() < 2 {
+		return startFailed("service", "the store's holder is not its service: \(strings.Join(by, " "))")
+	}
+	let _ = runner.Run(exec.New("/bin/kill", []string{"-\(sig)", by[1]})) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return startFailed("service", "kill -\(sig) did not run")
+	}
+}
+
+// serviceKill ends the service with SIGKILL and waits until the kernel freed the store's lock.
+func serviceKill(runner exec.Runner, world BareWorld, r UnitRig) fails DrillFailed {
+	try serviceSignal(runner, world, r, "KILL")
+	if !world.Free("\(r.StorePath).serving.lock", 60s) {
+		return startFailed("service", "a killed service still holds its store")
+	}
+}
+
+// serviceBeside prints what each command says of a store the daemon at url holds that is not its service, and that the daemon still answers.
+func serviceBeside(sessions exec.Sessions, runner exec.Runner, world BareWorld, r UnitRig, url string, what string, out func(line string)) fails DrillFailed {
+	for _, word in []string{"status", "start", "restart", "stop"} {
+		if try serviceAsk(runner, r, []string{word}, " beside \(what)", out) != url {
+			return startFailed("service", "\(word) does not name \(what)'s URL")
+		}
+	}
+	if try bareRefused(sessions, r, "bare atlas beside \(what)", out) != url {
+		return startFailed("service", "bare atlas does not name \(what)'s URL")
+	}
+	out("\(what) \(serviceReplies(world, url))")
+}
+
+// serviceReplies says whether the daemon at url answers HTTP. Its status is not told: /healthz says 503 while the daemon's wellness is unhealthy, which a drill does not choose.
+func serviceReplies(world BareWorld, url string) string {
+	let _ = Status(world.Network, bareAddr(url)) catch {
+	case DrillFailed:
+		return "does not answer"
+	}
+	"answers"
+}
+
+func serviceSteps(sessions exec.Sessions, runner exec.Runner, world BareWorld, r UnitRig, write func(files Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	try write(tuiFiles(r))
+	let bare = []string{"--store", r.StorePath}
+	let lock = "\(r.StorePath).serving.lock"
+	let ask = func(word string, what string) string fails DrillFailed { try serviceAsk(runner, r, []string{word}, what, out) }
+	let _ = try ask("status", " on an empty store")
+	let _ = try ask("stop", " on an empty store")
+	let _ = try serviceAsk(runner, r, []string{"set", "port", "1"}, "", out)
+	let _ = try serviceAsk(runner, r, []string{}, "alone", out)
+
+	let url = try ask("start", "")
+	out("it \(serviceReplies(world, url))")
+	let again = try ask("start", " again")
+	let shown = try ask("status", "")
+	out("both name it: \(again == url && shown == url)")
+	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}
+	try tuiAsk(runner, steer, url, []string{"unit-run", "--brief", "\(r.Dir)/greet.json"})
+	let (tui, tty) = try tuiStartWith(sessions, r, bare)
+	let buf = sync.NewRef("")
+	try bareDrawn(tty, buf, "bare atlas beside the service", out)
+	try bareQuit(tty, buf, tui, "bare atlas", out)
+	out("the service \(serviceReplies(world, url)), store's lock free: \(world.Free(lock, 0s))")
+	let left = try ask("status", " after the TUI")
+	out("it is the same service: \(left == url)")
+	let (private, privateTTY) = try tuiStartWith(sessions, r, bare.Append("--standalone"))
+	let refused = strings.TrimSpace(bareText(privateTTY))
+	out("atlas --standalone: exit \(private.Wait()) \(strings.ReplaceAll(refused, url, "URL"))")
+	privateTTY.Close()
+
+	let next = try ask("restart", "")
+	out("it is a new service: \(next != url), the old one \(serviceReplies(world, url))")
+	let _ = try ask("stop", "")
+	out("store's lock free: \(world.Free(lock, 0s)), socket there: \(world.Exists("\(r.StorePath).service.sock"))")
+
+	let _ = try ask("start", "")
+	try serviceKill(runner, world, r)
+	out("the killed service's text stays: \(world.Text("\(r.StorePath).serving") != "")")
+	let _ = try ask("status", " after a kill -9")
+	let _ = try ask("start", " after a kill -9")
+	try serviceKill(runner, world, r)
+	let (served, servedURL) = try bareServe(sessions, r, "serve", []string{"--http", "127.0.0.1:0", "--control", r.Control})
+	try serviceBeside(sessions, runner, world, r, servedURL, "serve", out)
+	try signalDaemon(runner, "serve", served, "TERM")
+	out("serve: exit \(served.Wait())")
+
+	let (own, ownTTY) = try tuiStartWith(sessions, r, bare)
+	if !strings.Contains(bareText(ownTTY), bareScreen) {
+		return startFailed("bare atlas", "it did not open the TUI")
+	}
+	let ownURL = try ask("stop", " beside a TUI's own daemon")
+	let ownBuf = sync.NewRef("")
+	try bareQuit(ownTTY, ownBuf, own, "bare atlas with no service", out)
+	bareLeft(world, r, ownURL, 0s, out)
+
+	let taken = try ask("start", "")
+	let successor = try startServe(sessions, ServeRig{Exe: r.Exe, StorePath: r.StorePath, Control: "", Terminal: "", Abort: false, Spoil: false}, "new", []string{"--take-over", "\(r.StorePath).service.sock"})
+	let _ = echoUntil(successor, "new", "waiting for the handover", func(_ string) {})
+	try serviceSignal(runner, world, r, "USR1")
+	let _ = echoUntilPrefix(successor, "new", "serving epoch=", func(_ string) {})
+	try serviceBeside(sessions, runner, world, r, taken, "its successor", out)
+	try signalDaemon(runner, "new", successor, "TERM")
+	out("its successor: exit \(successor.Wait())")
+	let _ = try ask("status", " at the end")
+}
+
+// ServiceDrill runs the background service's commands on r's store, a bare atlas beside the service, and each of them beside daemons that are not the service: a plain serve that took the store of a killed service, a TUI's own, and a successor that took over from the service. A drill that fails ends the service first.
+func ServiceDrill(sessions exec.Sessions, runner exec.Runner, world BareWorld, r UnitRig, write func(files Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	serviceSteps(sessions, runner, world, r, write, out) catch {
+	case DrillFailed as f:
+		let _ = serviceAsk(runner, r, []string{"stop"}, " after a failure", out) catch {
+		case DrillFailed:
+			""
+		}
+		return f
+	}
+}
