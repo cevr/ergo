@@ -327,7 +327,7 @@ func joinInstance(s mut store.Store, e Env, i int, d dense.ID[store.Decl], ts []
 	case option.None:
 		return option.None
 	}
-	match bindArgs(*s, g.n, g.members, ts) {
+	match bindArgs(s, g.n, g.members, ts) {
 	case option.Some{Value: args}:
 		option.Some{Value: store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(i)}, args)}
 	case option.None:
@@ -338,7 +338,7 @@ func joinInstance(s mut store.Store, e Env, i int, d dense.ID[store.Decl], ts []
 // bindArgs is the type arguments of a generic union with n parameters
 // and members ms that the types ts bind, each through the members of
 // its head; none when one stays free.
-func bindArgs(s store.Store, n int, ms []dense.ID[store.TKey], ts []dense.ID[store.TKey]) option.Option[[]dense.ID[store.TKey]] {
+func bindArgs(s mut store.Store, n int, ms []dense.ID[store.TKey], ts []dense.ID[store.TKey]) option.Option[[]dense.ID[store.TKey]] {
 	let mut binds = []option.Option[dense.ID[store.TKey]]{}
 	for _ in 0..n {
 		binds = binds.Append(option.None)
@@ -390,7 +390,7 @@ func GenericUnions(s mut store.Store, e Env) []GenericUnion {
 // joinInstance, for an import\x27s union): none when one stays free or a
 // type of ts is no member at them.
 func JoinArgs(s mut store.Store, n int, ms []dense.ID[store.TKey], ts []dense.ID[store.TKey]) option.Option[[]dense.ID[store.TKey]] {
-	let args = match bindArgs(*s, n, ms, ts) {
+	let args = match bindArgs(s, n, ms, ts) {
 	case option.Some{Value: a}:
 		a
 	case option.None:
@@ -410,14 +410,14 @@ func JoinArgs(s mut store.Store, n int, ms []dense.ID[store.TKey], ts []dense.ID
 
 // sameHead is whether the member m and the type t are one declared type:
 // the same record, or instances of one origin.
-func sameHead(s store.Store, m dense.ID[store.TKey], t dense.ID[store.TKey]) bool {
-	let k = store.KindOfType(s, m)
-	if k != store.KindOfType(s, t) {
+func sameHead(s mut store.Store, m dense.ID[store.TKey], t dense.ID[store.TKey]) bool {
+	let k = store.KindOfType(*s, m)
+	if k != store.KindOfType(*s, t) {
 		return false
 	}
 	if k == store.KInstance {
-		let a = store.OriginOfType(s, m)
-		let b = store.OriginOfType(s, t)
+		let a = store.OriginOfType(*s, m)
+		let b = store.OriginOfType(*s, t)
 		return a.Import == b.Import && a.Decl == b.Decl
 	}
 	k == store.KNamed && m == t
@@ -425,25 +425,24 @@ func sameHead(s store.Store, m dense.ID[store.TKey], t dense.ID[store.TKey]) boo
 
 // bindParams binds each parameter m mentions to the part of t at its
 // place; a parameter bound already keeps its first binding.
-func bindParams(s store.Store, m dense.ID[store.TKey], t dense.ID[store.TKey], binds mut []option.Option[dense.ID[store.TKey]]) {
-	let k = store.KindOfType(s, m)
+func bindParams(s mut store.Store, m dense.ID[store.TKey], t dense.ID[store.TKey], binds mut []option.Option[dense.ID[store.TKey]]) {
+	let k = store.KindOfType(*s, m)
 	if k == store.KParam {
-		let i = store.ArgOf(s, m)
+		let i = store.ArgOf(*s, m)
 		if i < (*binds).Len() && !isSome((*binds)[i]) {
 			(*binds)[i] = option.Some{Value: t}
 		}
 		return
 	}
-	if k != store.KindOfType(s, t) {
+	if k != store.KindOfType(*s, t) {
 		return
 	}
-	let mo = store.OperandsOf(s, m)
-	let to = store.OperandsOf(s, t)
-	if mo.Len() != to.Len() || k == store.KInstance && !sameHead(s, m, t) {
+	let n = store.OperandsOf(*s, m).Len()
+	if n != store.OperandsOf(*s, t).Len() || k == store.KInstance && !sameHead(s, m, t) {
 		return
 	}
-	for j in 0..mo.Len() {
-		bindParams(s, mo[j], to[j], binds)
+	for j in 0..n {
+		bindParams(s, store.OperandsOf(*s, m)[j], store.OperandsOf(*s, t)[j], binds)
 	}
 }
 

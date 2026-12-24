@@ -5076,11 +5076,11 @@ func inferable(s mut store.Store, k Pkg, t Typer, cl syntax.CompositeLit, tx den
 	option.Some{Value: BareLit{b: b, values: values, fields: fields}}
 }
 
-// inferred types the bare generic literal g where no expected type fixes
-// its type arguments: its values bind them as a call's arguments bind a
+// inferred types the literal x, the bare generic g, where no expected type
+// fixes its type arguments: its values bind them as a call's arguments bind a
 // generic function's (infer.Infer; the Go checker's literal inference,
 // 196u rule 6). It types each value once, as generic does a call's.
-func inferred(s mut store.Store, k Pkg, t mut Typer, g BareLit) option.Option[dense.ID[store.TKey]] {
+func inferred(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], g BareLit) option.Option[dense.ID[store.TKey]] {
 	let base = ownParams(k, *t).Len()
 	let mut rename = []dense.ID[store.TKey]{}
 	for i in 0..g.b.Rows.Len() {
@@ -5117,7 +5117,11 @@ func inferred(s mut store.Store, k Pkg, t mut Typer, g BareLit) option.Option[de
 			}
 		}
 		let r = store.TInstance(s, g.b.Ref, targs)
-		if valid(*s, r) { some(r) } else { option.None }
+		if !valid(*s, r) {
+			return option.None
+		}
+		inferredCellFinding(s, k, t, x, g.values, targs)
+		some(r)
 	case option.None:
 		for v in g.values {
 			if isConst(k, t.file, v) {
@@ -5341,6 +5345,129 @@ law AnOpenTypeArgumentIsRefusedByItsName(second bool, named bool, misfit bool, u
 	strings.Contains(got, "\(head.Len()) S108 cannot infer the type argument \(if second { "B" } else { "A" }) of Two: write Two[…] (D6)")
 }
 
+// inferredCellFinding is S108 at the literal x when a type argument its
+// values bound (targs) holds a provider cell (types.md, Interface
+// assignability 6), as diag.Cells gives it for a call's and a written
+// type's. A bare generic literal that is itself one of the values takes
+// its arguments from x's field, so its own finding gives way to x's (the
+// Go checker types the values silently, then against the field's type,
+// expr.go).
+func inferredCellFinding(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], values []dense.ID[syntax.Node], targs []dense.ID[store.TKey]) {
+	for a in targs {
+		let h = HoldsCell(s, k, a)
+		if h == "" {
+			continue
+		}
+		let file = t.file
+		let mut nested = []dense.ID[syntax.Node]{}
+		for v in values {
+			nested = inferredCellLiterals(tree(k, file), v, nested)
+		}
+		t.LookupDiags = slices.Filter(t.LookupDiags, func(d LookupDiag) bool { d.File != file || !slices.Contains(nested, d.At) || !strings.Contains(d.Message, inferredCellText) })
+		t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: file, At: x, Code: "S108", Message: "\(typePrint(*s, k, *t, a)) holds the provider cell \(h)\(inferredCellText)"})
+		return
+	}
+}
+
+// inferredCellText ends the finding's message, the text of diag's
+// cellsArgText.
+let inferredCellText = ", which is confined to the task that made it, and a type argument may carry it to another task (a generic body, a queue, a Ref, a Task) (types.md, Interface assignability 6)"
+
+// inferredCellLiterals adds to out the composite literals that are the
+// value x: x itself, a tuple's elements, and the tails of an if's or a
+// match's branches. Each takes the type expected of x.
+func inferredCellLiterals(tr syntax.Tree, x dense.ID[syntax.Node], out []dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let mut all = out
+	match syntax.ViewOf(tr, x) {
+	case syntax.CompositeLit:
+		all = all.Append(x)
+	case syntax.ParenExpr as p:
+		all = inferredCellLiterals(tr, p.X, all)
+	case syntax.ExprStmt as e:
+		all = inferredCellLiterals(tr, e.X, all)
+	case syntax.TupleExpr as e:
+		for i in 0..syntax.Len(e.Elts) {
+			all = inferredCellLiterals(tr, syntax.Item(tr, e.Elts, i), all)
+		}
+	case syntax.BlockStmt as b:
+		all = inferredCellLast(tr, b.List, all)
+	case syntax.CaseClause as c:
+		all = inferredCellLast(tr, c.Body, all)
+	case syntax.IfStmt as i:
+		all = inferredCellLiterals(tr, i.Body, all)
+		match dense.Unpack(i.Else) {
+		case option.Some{Value: e}:
+			all = inferredCellLiterals(tr, e, all)
+		case option.None:
+		}
+	case syntax.SwitchStmt as m:
+		for i in 0..syntax.Len(m.Clauses) {
+			all = inferredCellLiterals(tr, syntax.Item(tr, m.Clauses, i), all)
+		}
+	case syntax.TypeSwitchStmt as m:
+		for i in 0..syntax.Len(m.Clauses) {
+			all = inferredCellLiterals(tr, syntax.Item(tr, m.Clauses, i), all)
+		}
+	case _:
+	}
+	all
+}
+
+// inferredCellLast is inferredCellLiterals of the last statement of l.
+func inferredCellLast(tr syntax.Tree, l syntax.List, out []dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let n = syntax.Len(l)
+	if n == 0 { out } else { inferredCellLiterals(tr, syntax.Item(tr, l, n-1), out) }
+}
+
+// AnInferredTypeArgumentHoldsNoCell: over an argument H (a cell, a record
+// that holds one, a provider's value, an int) and the form of its generic
+// literal (its argument written; inferred: alone, or in another's field
+// as its value, a tuple's element, a branch's tail or a call's argument),
+// the outer literal has the type its written form names, and an inferred
+// one is refused once, where it starts, exactly when H holds a cell. A
+// call's argument takes no type from the literal around the call, so it
+// is refused as well. A written argument is diag.Cells' to refuse.
+law AnInferredTypeArgumentHoldsNoCell(n int) {
+	let m = (n%24 + 24) % 24
+	let args = [][]string{[]string{"Bag", "h"}, []string{"Held", "w"}, []string{"Box", "b"}, []string{"int", "i"}}
+	let (typ, value) = (args[m%4][0], args[m%4][1])
+	let holds = m%4 < 2
+	let form = m / 4
+	let slot = "Slot{v: \(value)}"
+	let forms = [][]string{
+		[]string{"Slot[\(typ)]{v: \(value)}", "Slot[\(typ)]"},
+		[]string{slot, "Slot[\(typ)]"},
+		[]string{"Slot{v: \(slot)}", "Slot[Slot[\(typ)]]"},
+		[]string{"Slot{v: (\(slot), true)}", "Slot[(Slot[\(typ)], bool)]"},
+		[]string{"Slot{v: if c { \(slot) } else { (\(slot)) }}", "Slot[Slot[\(typ)]]"},
+		[]string{"Slot{v: id(\(slot))}", "Slot[Slot[\(typ)]]"},
+	}
+	let head = "type Bag {\n\tmut Add(n int),\n\tseal(),\n}\ntype Box { n int } implements Bag\nfunc Add(b mut Box, n int) { b.n = b.n + n }\nfunc seal(b Box) {}\ntype Held { c Bag }\ntype Slot[T] { v T }\nfunc id[T](x T) T { x }\nfunc f(h Bag, w Held, b Box, i int, c bool) {\n\tlet s = "
+	let src = head + forms[form][0] + "\n\t_ = s\n}\n"
+	let outer = head.Len()
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let k = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, k)
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut ty = "none"
+	for e in t.Entries {
+		let (_, row) = bind.RowOf(ps, e.At)
+		let x = syntax.NodeAt(files[0].Parsed.Tree, row)
+		if syntax.KindOf(files[0].Parsed.Tree, x) == syntax.KCompositeLit && syntax.NodePos(files[0].Parsed, x) == outer {
+			ty = types.Text(s, names, e.T)
+		}
+	}
+	let mut got = []int{}
+	for d in t.LookupDiags {
+		got = got.Append(syntax.NodePos(files[0].Parsed, d.At))
+	}
+	let want = if !holds || form == 0 { []int{} } else if form == 5 { []int{outer + "Slot{v: id(".Len(), outer} } else { []int{outer} }
+	ty == forms[form][1] && got == want && t.Diags.Len()+t.ExactDiags.Len() == 0
+}
+
 // composite types T{…}: T as written, or, for a generic record or
 // variant written without its type arguments, the type its expected type
 // fixes (types.Elided); a record's fields, a slice's elements and a map's
@@ -5388,7 +5515,7 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 					if open {
 						match inferable(s, k, *t, cl, tx) {
 						case option.Some{Value: g}:
-							let got = inferred(s, k, t, g)
+							let got = inferred(s, k, t, x, g)
 							if !isSome(got) {
 								callOpenArgRefuses(s, k, t, x, cl, tx, from)
 							}
