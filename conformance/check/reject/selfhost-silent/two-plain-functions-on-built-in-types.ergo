@@ -1,0 +1,24 @@
+type P {} implements Hashing[int]
+
+func Hash(_ P, k int) uint64 { uint64(k) }
+
+func Equal(_ P, a int, b int) bool { a == b }
+
+func NormalForm(_ P) bool { false }
+
+func NormalKey(_ P, k int) int { k }
+
+func Hash[K comparable](k K) uint64 { hash(k) } // want S108
+
+func Hash(k int) uint64 { hash(k) } // want S108
+
+// Admitted: one name on two types of the package, and one plain function.
+type Q {}
+
+type R {}
+
+func Pick(_ Q) int { 1 }
+
+func Pick(_ R) int { 2 }
+
+func Pick(k int) int { k }

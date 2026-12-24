@@ -403,7 +403,7 @@
       "to": "\tif x.state.Get() < 0 {\n\t\tfail Started\n\t}\n",
       "rule": "Begin answers once per response: a second Begin, or a Begin after Send, fails Started and writes nothing, so a double answer observes Started.",
       "killers": [
-        "std/http:law:serveNativeCheck.ServeAndExchangeAgreeWithGoOverLoopback"
+        "std/http:law:SecondBeginFailsStarted"
       ]
     },
 {
