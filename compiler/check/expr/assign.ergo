@@ -6180,7 +6180,7 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 			kids = kids.Append(astCheckItem{node: ue.X, mode: astModeExpr})
 		case syntax.IndexExpr as ie:
 			kids = kids.Append(astCheckItem{node: ie.X, mode: astModeExpr})
-			if !hasBadNode(k, *t, x, uint8(1)) {
+			if !hasBadNode(k, t, x, uint8(1)) {
 				let _ = assignTypeSetInArgument(s, k, t, p, env, pnames, x, false)
 			}
 			for i in 0..syntax.Len(ie.Indices) {
