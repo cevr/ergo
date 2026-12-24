@@ -84,9 +84,10 @@ let synthStartTuple = uint8(2)
 // machineOption does, None as None.
 let synthWorkStart = uint8(3)
 
-// synthRefuse is a field the evaluator does not build: calling it ends the
-// run as skipped with the refusal's reason (an every-timer After).
-let synthRefuse = uint8(4)
+// synthEvery is a Machine's After whose after function gives a
+// machines.Every: it makes the Timeout, as stage 0's everyTimeout does
+// (compileMachineEvery).
+let synthEvery = uint8(4)
 
 // compileMachineValue compiles the value id of the machine declaration
 // name of package pkg as the record the checker converted it to: the
@@ -144,7 +145,7 @@ func compileMachineValue(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 				} else if field == "Work" {
 					compileMachineSynth(prog, ctx, fb, ft, id, synthWorkStart, uint32(fnIdx), "")
 				} else if field == "After" && afterIsEvery(*prog, uint32(fnIdx)) {
-					compileMachineSynth(prog, ctx, fb, ft, id, synthRefuse, uint32(fnIdx), "machine "+name+": the evaluator does not build an after clause that gives a machines.Every timer")
+					compileMachineSynth(prog, ctx, fb, ft, id, synthEvery, uint32(fnIdx), "machine "+name+": a machine timer that is not positive, whose defect text the Go build formats")
 				} else {
 					EmitOp(prog, OpMakeClosure, uint8(0), uint32(fnIdx), allocEmptyClosureTpl(prog), uint32(0), fb.File, id)
 				}
@@ -254,10 +255,14 @@ func machineClauseFn(prog Program, pkg uint32, p syntax.Parsed, v dense.ID[synta
 
 // afterIsEvery is whether the after function fnIdx gives std machines'
 // Every (Option[machines.Every[E]]) rather than the prelude Timeout.
-func afterIsEvery(prog Program, fnIdx uint32) bool {
+func afterIsEvery(prog Program, fnIdx uint32) bool { machineEveryOf(prog, fnIdx) != TypeVoid }
+
+// machineEveryOf is the std machines.Every type the after function fnIdx
+// gives, TypeVoid when it gives the prelude Timeout.
+func machineEveryOf(prog Program, fnIdx uint32) uint32 {
 	let ret = UnwrapType(prog.Types, prog.Fns[int(fnIdx)].ReturnType)
 	if int(ret) >= prog.Types.Kind.Len() || prog.Types.Kind[int(ret)] != KindUnion {
-		return false
+		return TypeVoid
 	}
 	let start = int(prog.Types.Aux[int(ret)])
 	for i in 0..int(prog.Types.Count[int(ret)]) {
@@ -267,11 +272,11 @@ func afterIsEvery(prog Program, fnIdx uint32) bool {
 			let en = prog.Types.Name[int(et)]
 			let ep = int(prog.Types.Pkg[int(et)])
 			if (en == "Every" || strings.HasPrefix(en, "Every[")) && ep < prog.PkgPaths.Len() && prog.PkgPaths[ep] == "machines" {
-				return true
+				return et
 			}
 		}
 	}
-	false
+	TypeVoid
 }
 
 // compileMachineInitial compiles the initial clause v (in file of package
@@ -316,7 +321,8 @@ func findOptionSomeType(prog mut Program, want uint32) uint32 {
 
 // compileMachineSynth compiles a function of type ft the evaluator makes
 // for a machine value's field (synth: synthNone, synthStartTuple,
-// synthWorkStart or synthRefuse, calling callee, refusing with why); its
+// synthWorkStart or synthEvery, calling callee, skipping a timer that is
+// not positive with why); its
 // body is compileMachineSynthBody's.
 func compileMachineSynth(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, ft uint32, id dense.ID[syntax.Node], synth uint8, callee uint32, why string) {
 	let u = UnwrapType(prog.Types, ft)
@@ -339,7 +345,7 @@ func compileMachineSynth(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		ParamCount: uint32(pCount),
 		ParamStart: pStart,
 		CapCount:   uint32(0),
-		SlotCount:  uint32(pCount),
+		SlotCount:  uint32(if synth == synthEvery { pCount + 1 } else { pCount }),
 		CodeStart:  uint32(0),
 		CodeLen:    uint32(0),
 		FailsType:  TypeVoid,
@@ -358,7 +364,7 @@ func compileMachineSynth(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		HasGuard:   false,
 		HasParams:  false,
 	})
-	let isOption = synth == synthNone || synth == synthWorkStart
+	let isOption = synth == synthNone || synth == synthWorkStart || synth == synthEvery
 	ctx.PendingClosures = ctx.PendingClosures.Append(PendingClosure{
 		FnIdx:       fnIdx,
 		File:        fb.File,
@@ -371,7 +377,7 @@ func compileMachineSynth(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuil
 		Synth:       synth,
 		Callee:      callee,
 		NoneT:       if isOption { findOptionNoneType(prog, resT) } else { TypeVoid },
-		SomeT:       if synth == synthWorkStart { findOptionSomeType(prog, resT) } else { TypeVoid },
+		SomeT:       if synth == synthWorkStart || synth == synthEvery { findOptionSomeType(prog, resT) } else { TypeVoid },
 		Why:         if why != "" { AddConst(prog, AllocStrVal(&prog.Arena, TypeString, why)) } else { uint32(0) },
 	})
 	EmitOp(prog, OpMakeClosure, uint8(0), fnIdx, allocEmptyClosureTpl(prog), uint32(0), fb.File, id)
@@ -385,11 +391,6 @@ func compileMachineSynthBody(prog mut Program, ctx mut CompileUnitCtx, pc Pendin
 	if pc.Synth == synthNone {
 		EmitOp(prog, OpMakeRecord, uint8(0), pc.NoneT, uint32(0), uint32(0), f, at)
 		EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
-		return
-	}
-	if pc.Synth == synthRefuse {
-		EmitOp(prog, OpSkip, uint8(0), pc.Why, uint32(0), uint32(0), f, at)
-		EmitOp(prog, OpReturn, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
 		return
 	}
 	if pc.Synth == synthStartTuple {
@@ -410,7 +411,58 @@ func compileMachineSynthBody(prog mut Program, ctx mut CompileUnitCtx, pc Pendin
 	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
 	PatchJumpTarget(prog, some, CurrentPC(*prog))
 	EmitOp(prog, OpGetField, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
+	if pc.Synth == synthEvery {
+		compileMachineEvery(prog, pc, at)
+		return
+	}
 	EmitOp(prog, OpGetField, uint8(1), uint32(0), AllocStrVal(&prog.Arena, TypeString, "Start").Aux, uint32(0), f, at)
+	EmitOp(prog, OpMakeRecord, uint8(0), pc.SomeT, uint32(1), uint32(0), f, at)
+	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
+}
+
+// compileMachineEvery compiles the rest of an every-timer After, the
+// machines.Every the after function gave on the stack: the Timeout of its
+// In whose Signal is made from time.Clock's reading when the task's firing
+// mark is set (NatMachinesFiringNow), and from the zero time otherwise,
+// where the runner reads only In, as the Go route's After does
+// (internal/stage0/lower, everyAfter). A timer whose In is not positive
+// ends the run as skipped, as stage 0's evaluator does: its defect's text
+// is the Go build's.
+func compileMachineEvery(prog mut Program, pc PendingClosure, at dense.ID[syntax.Node]) {
+	let f = pc.File
+	let slot = uint32(1)
+	let inName = AllocStrVal(&prog.Arena, TypeString, "In").Aux
+	let sigName = AllocStrVal(&prog.Arena, TypeString, "Signal").Aux
+	let every = machineEveryOf(*prog, pc.Callee)
+	let sigT = UnwrapType(prog.Types, prog.Types.FieldType[int(prog.Types.Aux[int(UnwrapType(prog.Types, every))])+FieldIndexByName(prog.Types, every, "Signal")])
+	let timeT = prog.Types.FieldType[int(prog.Types.Aux[int(sigT)])]
+	let clockT = LookupTypeByKey(prog.Types, LookupDeclKey(prog.Types.Pkg[int(timeT)], "Clock", []uint32{}))
+
+	EmitOp(prog, OpStoreLocal, uint8(0), slot, uint32(0), uint32(0), f, at)
+	EmitOp(prog, OpLoadLocal, uint8(0), slot, uint32(0), uint32(0), f, at)
+	EmitOp(prog, OpGetField, uint8(1), uint32(0), inName, uint32(0), f, at)
+	EmitOp(prog, OpConst, uint8(0), AddConst(prog, MakeIntVal(prog.Types, TypeDuration, uint64(0))), uint32(0), uint32(0), f, at)
+	EmitOp(prog, OpBinary, syntax.Leq, TypeBool, uint32(0), uint32(0), f, at)
+	let positive = EmitJumpOp(prog, OpJumpIfFalse, f, at)
+	EmitOp(prog, OpSkip, uint8(0), pc.Why, uint32(0), uint32(0), f, at)
+	PatchJumpTarget(prog, positive, CurrentPC(*prog))
+
+	// The Timeout's fields, In then Signal (the prelude's order).
+	EmitOp(prog, OpLoadLocal, uint8(0), slot, uint32(0), uint32(0), f, at)
+	EmitOp(prog, OpGetField, uint8(1), uint32(0), inName, uint32(0), f, at)
+	EmitOp(prog, OpLoadLocal, uint8(0), slot, uint32(0), uint32(0), f, at)
+	EmitOp(prog, OpGetField, uint8(1), uint32(0), sigName, uint32(0), f, at)
+	EmitOp(prog, OpCallNative, uint8(0), NatMachinesFiringNow, uint32(0), uint32(0), f, at)
+	let still = EmitJumpOp(prog, OpJumpIfFalse, f, at)
+	EmitOp(prog, OpCtxCall, uint8(0), clockT, AllocStrVal(&prog.Arena, TypeString, "Now").Aux, uint32(0), f, at)
+	let read = EmitJumpOp(prog, OpJump, f, at)
+	PatchJumpTarget(prog, still, CurrentPC(*prog))
+	EmitOp(prog, OpConst, uint8(0), AddConst(prog, ZeroVal(&prog.Types, &prog.Arena, timeT)), uint32(0), uint32(0), f, at)
+	PatchJumpTarget(prog, read, CurrentPC(*prog))
+	EmitOp(prog, OpCallVal, uint8(0), uint32(0), uint32(1), uint32(0), f, at)
+
+	let timeoutT = prog.Types.FieldType[int(prog.Types.Aux[int(UnwrapType(prog.Types, pc.SomeT))])]
+	EmitOp(prog, OpMakeRecord, uint8(0), timeoutT, uint32(2), uint32(0), f, at)
 	EmitOp(prog, OpMakeRecord, uint8(0), pc.SomeT, uint32(1), uint32(0), f, at)
 	EmitOp(prog, OpReturnVal, uint8(0), uint32(0), uint32(0), uint32(0), f, at)
 }
@@ -474,10 +526,11 @@ let machineLawProgram = "type A {}\n\ntype B {}\n\ntype C {}\n\ntype D {}\n\ntyp
 // elements and a work clause gives its machines.Work's Start (a function,
 // None as None), as stage 0 builds them (the same programs pass under
 // bin/ergo test), as is an initial of another package that is not a bare
-// variant (computed in its declaring package); a machine of another
-// package's types and step (the checker records no conversion of it) and
-// an every-timer after are refused by name: the run ends as skipped with
-// the refusal's reason.
+// variant (computed in its declaring package) and an every-timer after
+// (the Timeout whose Signal is made from the zero time, outside a firing);
+// a machine of another package's types and step (the checker records no
+// conversion of it) is refused by name: the run ends as skipped with the
+// refusal's reason.
 // Mutants: eval-machine-refusal-builds-a-zero, eval-machine-work-keeps-the-work-record, eval-machine-start-passes-the-tuple, eval-machine-every-after-passes.
 law MachineFormsBuildOrRefuseAsStageZero(form uint8, n int) {
 	let k = if n < 0 { 0 - (n % 1000) } else { n % 1000 }
@@ -487,8 +540,6 @@ law MachineFormsBuildOrRefuseAsStageZero(form uint8, n int) {
 		got == "skipped: machine Borrowed: the checker recorded no conversion of its value to a Machine, so the evaluator does not build it"
 	} else if f == 3 {
 		got == (if k%2 == 0 { "passed: Some{Value: <func>}" } else { "passed: None" })
-	} else if f == 4 {
-		got == "skipped: machine Ticker: the evaluator does not build an after clause that gives a machines.Every timer"
 	} else {
 		got == "passed"
 	}
@@ -549,7 +600,7 @@ func machineFormRun(f int, k int) string {
 func machineFormSource(f int, k int) string {
 	let a = k % 3
 	let b = (k / 3) % 3
-	let head = "import lib\nimport machines\nimport time\n\ntype A {}\n\ntype B {}\n\ntype St = A | B\n\ntype X {}\n\ntype Ev = X\n\nfunc idx(s St) int {\n\tmatch s {\n\tcase A:\n\t\t0\n\tcase B:\n\t\t1\n\t}\n}\n\nfunc step(s St, e Ev) Decision[St, int] { Stay[St]{Next: s} }\n\nfunc initialOf[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) S { m.Initial }\n\nfunc start[I, S, E, O, F, R, W](m InputMachine[I, S, E, O, F, R, W], i I) S { m.Start(i) }\n\nfunc ticks[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) int {\n\tmatch m.After(m.Initial) {\n\tcase None:\n\t\t0\n\tcase Some:\n\t\t1\n\t}\n}\n\ntype Log {\n\tNote(s string),\n}\n\nfunc keep(t time.Time) int { t.At }\n\n"
+	let head = "import lib\nimport machines\nimport time\n\ntype A {}\n\ntype B {}\n\ntype St = A | B\n\ntype X {}\n\ntype Ev = X\n\nfunc idx(s St) int {\n\tmatch s {\n\tcase A:\n\t\t0\n\tcase B:\n\t\t1\n\t}\n}\n\nfunc step(s St, e Ev) Decision[St, int] { Stay[St]{Next: s} }\n\nfunc initialOf[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) S { m.Initial }\n\nfunc start[I, S, E, O, F, R, W](m InputMachine[I, S, E, O, F, R, W], i I) S { m.Start(i) }\n\ntype Log {\n\tNote(s string),\n}\n\nfunc keep(t time.Time) int { t.At }\n\n"
 	if f == 0 {
 		return head + "test T {\n\tassert initialOf(lib.M).Value == \(k)\n}\n"
 	}
@@ -563,5 +614,5 @@ func machineFormSource(f int, k int) string {
 		let init = if k%2 == 0 { "A" } else { "B" }
 		return head + "func work(s St) Option[machines.Work[Ev, Log]] {\n\tmatch s {\n\tcase A:\n\t\tSome{machines.Work[Ev, Log]{Start: func(send entry func(e Ev)) needs Log {}}}\n\tcase B:\n\t\tNone\n\t}\n}\n\ntype Worker machine[St, Ev] {\n\tinitial: " + init + ",\n\tstep:    step,\n\twork:    work,\n}\n\nfunc workOf[S, E, O, F, R, W](m Machine[S, E, O, F, R, W]) Option[func(send entry func(e E)) needs W] { m.Work(m.Initial) }\n\nfunc probe() Option[func(send entry func(e Ev)) needs Log] { workOf(Worker) }\n"
 	}
-	head + "func tick(s St) Option[machines.Every[Ev]] { Some{machines.Every[Ev]{In: 1s, Signal: func(at time.Time) Ev { X }}} }\n\ntype Ticker machine[St, Ev] {\n\tinitial: A,\n\tstep:    step,\n\tafter:   tick,\n}\n\ntest T {\n\tassert ticks(Ticker) == 1\n}\n"
+	head + "type Beat { N int }\n\ntype Pulse = Beat | X\n\nfunc pulse(s St, e Pulse) Decision[St, int] { Stay[St]{Next: s} }\n\nfunc tick(s St) Option[machines.Every[Pulse]] { Some{machines.Every[Pulse]{In: 1s, Signal: func(at time.Time) Pulse { Beat{N: at.At + \(k)} }}} }\n\ntype Ticker machine[St, Pulse] {\n\tinitial: A,\n\tstep:    pulse,\n\tafter:   tick,\n}\n\nfunc beat[S, O, F, R, W](m Machine[S, Pulse, O, F, R, W]) int {\n\tmatch m.After(m.Initial) {\n\tcase None:\n\t\t0 - 1\n\tcase Some as t:\n\t\tmatch t.Value.Signal {\n\t\tcase Beat as b:\n\t\t\tb.N\n\t\tcase X:\n\t\t\t0 - 2\n\t\t}\n\t}\n}\n\ntest T {\n\tassert beat(Ticker) == \(k)\n}\n"
 }
