@@ -10,6 +10,7 @@ import compiler/check/store
 import compiler/check/types
 import compiler/syntax
 import dense
+import embed
 import option
 import slices
 import strings
@@ -254,7 +255,7 @@ func markBadNode(k Pkg, t mut Typer, x dense.ID[syntax.Node], bit uint8) {
 	}
 }
 
-func hasBadNode(k Pkg, t Typer, x dense.ID[syntax.Node], bit uint8) bool {
+func hasBadNode(k Pkg, t mut Typer, x dense.ID[syntax.Node], bit uint8) bool {
 	if !t.record {
 		return false
 	}
@@ -285,7 +286,7 @@ func markPatBad(k Pkg, t mut Typer, x dense.ID[syntax.Node], bit uint8) {
 	}
 }
 
-func tailExprBad(k Pkg, t Typer, b dense.ID[syntax.Node]) bool {
+func tailExprBad(k Pkg, t mut Typer, b dense.ID[syntax.Node]) bool {
 	let tr = tree(k, t.file)
 	if syntax.KindOf(tr, b) != syntax.KBlockStmt {
 		return false
@@ -1550,7 +1551,7 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	}
 	let raised = closeTries(t)
 	let used = closeUses(t)
-	if (omitted || !ok) && tailExprBad(k, *t, fl.Body) {
+	if (omitted || !ok) && tailExprBad(k, t, fl.Body) {
 		markBadNode(k, t, at, uint8(1))
 	}
 	t.res = outer
@@ -1854,15 +1855,390 @@ func addUseElems(s store.Store, t mut Typer, r dense.ID[store.TKey], depth int) 
 	}
 }
 
-func addUsedSig(s store.Store, t mut Typer, sig dense.ID[store.TKey]) {
+func addUsedSig(s mut store.Store, t mut Typer, sig dense.ID[store.TKey]) {
 	if t.usesStack.Len() == 0 {
 		return
 	}
-	let ops = store.OperandsOf(s, sig)
-	if store.KindOfType(s, sig) != store.KSig || ops.Len() < 3 {
+	let ops = store.OperandsOf(*s, sig)
+	if store.KindOfType(*s, sig) != store.KSig || ops.Len() < 3 {
 		return
 	}
-	addUseElems(s, t, ops[ops.Len()-1], 0)
+	addUseElems(*s, t, ops[ops.Len()-1], 0)
+}
+
+let typerHotCheckSources = embed.File[embed.FS]("*.ergo")
+
+let typerHotCheckHelpers = []string{"sigParts", "dropsSite", "resultOf", "callNotError", "assignRefusal", "exprErrorRow", "hasBadNode", "addUsedSig", "wireNeedsEach"}
+
+func typerHotCheckIsIdentByte(b byte) bool {
+	(b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func typerHotCheckIsTargetType(p syntax.Parsed, ty0 dense.ID[syntax.Node]) bool {
+	let tr = p.Tree
+	let ty = unparenExpr(tr, ty0)
+	let kd = syntax.KindOf(tr, ty)
+	if kd == syntax.KIdent {
+		return types.NameText(p, ty) == "Typer"
+	}
+	if kd == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(tr, ty)
+		let x = unparenExpr(tr, se.X)
+		return syntax.KindOf(tr, x) == syntax.KIdent && types.NameText(p, x) == "store" && types.NameText(p, se.Sel) == "Store"
+	}
+	false
+}
+
+func typerHotCheckDeclCheck(line string, helper string) (int, int) {
+	let mut cut = line.Len()
+	let mut inStr = false
+	let mut esc = false
+	for i in 0..line.Len() {
+		let b = line[i]
+		if esc {
+			esc = false
+			continue
+		}
+		if inStr {
+			if b == '\\' {
+				esc = true
+			} else if b == '"' {
+				inStr = false
+			}
+			continue
+		}
+		if b == '"' {
+			inStr = true
+		} else if b == '{' {
+			cut = i
+			break
+		}
+	}
+	let p = syntax.Parse(line[0:cut] + " {}\n")
+	if p.Failed {
+		return (1, 0)
+	}
+	let tr = p.Tree
+	let mut byValue = 0
+	let mut mutCount = 0
+	let decls = syntax.FileOf(tr, syntax.Root(tr)).Decls
+	for di in 0..syntax.Len(decls) {
+		let d = syntax.Item(tr, decls, di)
+		if syntax.KindOf(tr, d) != syntax.KFuncDecl {
+			continue
+		}
+		let fd = syntax.FuncDeclOf(tr, d)
+		if types.NameText(p, fd.Name) != helper {
+			continue
+		}
+		let ft = syntax.FuncTypeOf(tr, fd.Type)
+		let fl = syntax.FieldListOf(tr, ft.Params)
+		for fi in 0..syntax.Len(fl.List) {
+			let fld = syntax.FieldOf(tr, syntax.Item(tr, fl.List, fi))
+			match dense.Unpack(fld.Type) {
+			case option.Some{Value: ty0}:
+				let ty = unparenExpr(tr, ty0)
+				if typerHotCheckIsTargetType(p, ty) {
+					byValue = byValue + 1
+				} else if syntax.KindOf(tr, ty) == syntax.KStarExpr {
+					let st = syntax.StarExprOf(tr, ty)
+					if syntax.TokKind(p, st.Star) == syntax.Mut && typerHotCheckIsTargetType(p, st.X) {
+						mutCount = mutCount + 1
+					}
+				}
+			case option.None:
+			}
+		}
+	}
+	(byValue, mutCount)
+}
+
+func typerHotCheckInStringOrComment(line string, col int) bool {
+	let mut inStr = false
+	let mut esc = false
+	let mut i = 0
+	for i < col && i < line.Len() {
+		let b = line[i]
+		if esc {
+			esc = false
+			i = i + 1
+			continue
+		}
+		if inStr {
+			if b == '\\' {
+				esc = true
+			} else if b == '"' {
+				inStr = false
+			}
+			i = i + 1
+			continue
+		}
+		if b == '"' {
+			inStr = true
+		} else if b == '/' && i+1 < line.Len() && line[i+1] == '/' {
+			return true
+		}
+		i = i + 1
+	}
+	inStr
+}
+
+func typerHotCheckCallSlice(line string, start int) string {
+	let mut depth = 0
+	let mut inStr = false
+	let mut esc = false
+	let mut seen = false
+	for i in start..line.Len() {
+		let b = line[i]
+		if esc {
+			esc = false
+			continue
+		}
+		if inStr {
+			if b == '\\' {
+				esc = true
+			} else if b == '"' {
+				inStr = false
+			}
+			continue
+		}
+		if b == '"' {
+			inStr = true
+		} else if b == '(' {
+			depth = depth + 1
+			seen = true
+		} else if b == ')' {
+			depth = depth - 1
+			if seen && depth == 0 {
+				return line[start : i+1]
+			}
+		}
+	}
+	""
+}
+
+func typerHotCheckLocalCopiedFromStar(src string, lineStart int, nm string) bool {
+	let mut end = lineStart
+	let mut checked = 0
+	for end > 0 && checked < 8 {
+		let prevEnd = end - 1
+		let mut start = prevEnd
+		for start > 0 && src[start-1] != '\n' {
+			start = start - 1
+		}
+		let line = strings.TrimSpace(src[start:prevEnd])
+		end = start
+		if line == "" || strings.HasPrefix(line, "//") {
+			continue
+		}
+		if strings.HasPrefix(line, "func ") {
+			break
+		}
+		checked = checked + 1
+		if !strings.HasPrefix(line, "let ") || !strings.Contains(line, nm) || !strings.Contains(line, "*") {
+			continue
+		}
+		let p = syntax.Parse("func _f() {\n\t" + line + "\n}\n")
+		if p.Failed {
+			continue
+		}
+		let tr = p.Tree
+		for ni in 0..syntax.NumNodes(tr) {
+			let nd = syntax.NodeAt(tr, ni)
+			if syntax.KindOf(tr, nd) != syntax.KVarSpec {
+				continue
+			}
+			let vs = syntax.VarSpecOf(tr, nd)
+			let mut bindsNm = false
+			for j in 0..syntax.Len(vs.Names) {
+				if types.NameText(p, syntax.Item(tr, vs.Names, j)) == nm {
+					bindsNm = true
+				}
+			}
+			if !bindsNm {
+				continue
+			}
+			match dense.Unpack(vs.Value) {
+			case option.Some{Value: v0}:
+				let v = unparenExpr(tr, v0)
+				if syntax.KindOf(tr, v) == syntax.KStarExpr {
+					let inner = unparenExpr(tr, syntax.StarExprOf(tr, v).X)
+					if syntax.KindOf(tr, inner) == syntax.KIdent {
+						let srcNm = types.NameText(p, inner)
+						if srcNm == "s" || srcNm == "t" {
+							return true
+						}
+					}
+				}
+			case option.None:
+			}
+		}
+	}
+	false
+}
+
+func typerHotCheckCallCopies(src string, lineStart int, callText string, helper string) int {
+	if callText == "" || (!strings.Contains(callText, "*") && !strings.Contains(callText, "&")) {
+		return 0
+	}
+	let p = syntax.Parse("func _f() {\n\t" + callText + "\n}\n")
+	if p.Failed {
+		return 0
+	}
+	let tr = p.Tree
+	let mut copies = 0
+	for ni in 0..syntax.NumNodes(tr) {
+		let nd = syntax.NodeAt(tr, ni)
+		if syntax.KindOf(tr, nd) != syntax.KCallExpr {
+			continue
+		}
+		let ce = syntax.CallExprOf(tr, nd)
+		let fnNode = unparenExpr(tr, ce.Fun)
+		if syntax.KindOf(tr, fnNode) != syntax.KIdent || types.NameText(p, fnNode) != helper {
+			continue
+		}
+		for ai in 0..syntax.Len(ce.Args) {
+			let arg = unparenExpr(tr, syntax.Item(tr, ce.Args, ai))
+			let ak = syntax.KindOf(tr, arg)
+			if ak == syntax.KStarExpr {
+				let inner = unparenExpr(tr, syntax.StarExprOf(tr, arg).X)
+				if syntax.KindOf(tr, inner) == syntax.KIdent {
+					let nm = types.NameText(p, inner)
+					if nm == "t" || nm == "s" {
+						copies = copies + 1
+					}
+				}
+			} else if ak == syntax.KUnaryExpr {
+				let ue = syntax.UnaryExprOf(tr, arg)
+				if syntax.TokKind(p, ue.Op) == syntax.And {
+					let inner = unparenExpr(tr, ue.X)
+					if syntax.KindOf(tr, inner) == syntax.KIdent && typerHotCheckLocalCopiedFromStar(src, lineStart, types.NameText(p, inner)) {
+						copies = copies + 1
+					}
+				}
+			}
+		}
+	}
+	copies
+}
+
+func typerHotCheckScanAll() string {
+	let names = typerHotCheckSources.ReadDir(".") catch {
+	case _:
+		return "ReadDir failed"
+	}
+	let mut found = []bool{}
+	for _ in 0..typerHotCheckHelpers.Len() {
+		found = found.Append(false)
+	}
+	let mut byValue = 0
+	let mut mutParams = 0
+	let mut copies = 0
+	let mut bad = ""
+	for name in names {
+		if !strings.HasSuffix(name, ".ergo") {
+			continue
+		}
+		let src = typerHotCheckSources.ReadFile(name) catch {
+		case _:
+			return "ReadFile failed: " + name
+		}
+		for hi, helper in typerHotCheckHelpers {
+			let mut pos = 0
+			for pos < src.Len() {
+				let rel = strings.Index(src[pos:src.Len()], helper)
+				if rel < 0 {
+					break
+				}
+				let off = pos + rel
+				let end = off + helper.Len()
+				pos = end
+				if (off > 0 && typerHotCheckIsIdentByte(src[off-1])) || (end < src.Len() && typerHotCheckIsIdentByte(src[end])) {
+					continue
+				}
+				let mut lineStart = off
+				for lineStart > 0 && src[lineStart-1] != '\n' {
+					lineStart = lineStart - 1
+				}
+				let mut lineEnd = end
+				for lineEnd < src.Len() && src[lineEnd] != '\n' {
+					lineEnd = lineEnd + 1
+				}
+				let line = src[lineStart:lineEnd]
+				let col = off - lineStart
+				if typerHotCheckInStringOrComment(line, col) {
+					continue
+				}
+				let trimmed = strings.TrimSpace(line)
+				if strings.HasPrefix(trimmed, "func "+helper+"(") && col >= 5 && line[col-5:col] == "func " {
+					let (bv, mc) = typerHotCheckDeclCheck(trimmed, helper)
+					byValue = byValue + bv
+					mutParams = mutParams + mc
+					if bv > 0 || mc == 0 {
+						bad = bad + "decl:" + name + ":" + helper + "(bv=\(bv),mc=\(mc)) "
+					}
+					found[hi] = true
+				} else if end < src.Len() && src[end] == '(' {
+					let callText = typerHotCheckCallSlice(line, col)
+					let c = typerHotCheckCallCopies(src, lineStart, callText, helper)
+					copies = copies + c
+					if c > 0 {
+						bad = bad + "call:" + name + ":" + callText + " "
+					}
+				}
+			}
+		}
+	}
+	let mut missing = ""
+	for hi, ok in found {
+		if !ok {
+			missing = missing + typerHotCheckHelpers[hi] + ","
+		}
+	}
+	if byValue != 0 || copies != 0 || mutParams < typerHotCheckHelpers.Len() || missing != "" {
+		return "files=\(names.Len()) bv=\(byValue) mp=\(mutParams) cp=\(copies) miss=" + missing + " " + bad
+	}
+	""
+}
+
+func typerHotCheckDrawnAgreement(n int) string {
+	let k = n & 7
+	let good = "type Clock {\n\tNow() int,\n}\n\ntype Boom { Code int }\n\ntype Host { name string }\n\ntype BadHost { Text string }\n\nfunc ParseHost(s string) Host fails BadHost needs Clock {\n\tif s == \"\" { return BadHost{Text: s} }\n\tHost{name: s}\n}\n\nfunc Wire(h Host) string { h.name }\n\ntype Up { At Host, Port int }\n\nfunc add(a int, b int) int { a + b }\n\nfunc id[T](x T) T { x }\n\nfunc fall(v int) int fails Boom {\n\tif v < 0 { return Boom{Code: v} }\n\tv\n}\n\nfunc wrap[T, E](f func() T fails E) T fails E { try f() }\n\nfunc wireCall[T wire](x int) []T needs wired[T] { []T{} }\n\nfunc run() int needs Clock {\n\tlet a = add(\(k), \(k + 1))\n\tlet b = id(a)\n\tlet c = wrap(func() int fails Boom { try fall(b) }) catch {\n\tcase Boom as e:\n\t\te.Code\n\t}\n\tlet _ = wireCall[Up](c)\n\tc\n}\n"
+	let badAssign = "func f() int {\n\tlet s string = \(k)\n\t0\n}\n"
+	let badCatch = "type E1 {}\ntype E2 {}\nfunc g(x int) int fails E1 | E2 {\n\tif x == 0 { return E1 }\n\tif x == 1 { return E2 }\n\tx\n}\nfunc f() int {\n\tg(\(k)) catch {\n\tcase E1:\n\t\t0\n\t}\n}\n"
+	let files = []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(good)}}
+	let ps = bind.BuildParents(files)
+	let (bound, u) = bind.Bind(bind.Collect("p", files), []store.Frozen{}, ps, files, 1)
+	let mut s = bound
+	let pkg = Load(&s, files, u, ps, []types.Ext{}, []types.Foreign{}, []types.Iface{}, false)
+	let t = Check(&s, pkg)
+	if t.Diags.Len() != 0 || t.LookupDiags.Len() != 0 || t.WiredNeeds.Len() == 0 {
+		return "good: diags=\(t.Diags.Len()) lookup=\(t.LookupDiags.Len()) wired=\(t.WiredNeeds.Len()) first=" + typerDiags(good)
+	}
+	let da = typerDiags(badAssign)
+	if !strings.Contains(da, "S108") {
+		return "badAssign: " + da
+	}
+	let dc = typerDiags(badCatch)
+	if !strings.Contains(dc, "S103") {
+		return "badCatch: " + dc
+	}
+	""
+}
+
+// HotCheckHelpersPassNoTyperOrStoreByValue: the 9 hot checker helpers
+// (sigParts, dropsSite, resultOf, callNotError, assignRefusal,
+// exprErrorRow, hasBadNode, addUsedSig, wireNeedsEach) take mut Typer
+// and mut store.Store rather than by value, no call site across
+// compiler/check/expr/ passes a *t/*s value copy to them, and
+// expr.Check produces the expected types and diagnostics on drawn
+// call/generic/catch/wired programs.
+law HotCheckHelpersPassNoTyperOrStoreByValue(n int) {
+	let scanErr = typerHotCheckScanAll()
+	assert scanErr == ""
+	let agreeErr = typerHotCheckDrawnAgreement(n)
+	assert agreeErr == ""
+	true
 }
 
 // noteTry adds the failures `try x` raises to the innermost body's: the
@@ -2445,7 +2821,7 @@ func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) 
 		let v = syntax.VarSpecOf(tr, spec)
 		let written = match dense.Unpack(v.Type) {
 		case option.Some[dense.ID[syntax.Node]] as ty:
-			if hasBadNode(k, *t, ty.Value, uint8(1)) {
+			if hasBadNode(k, t, ty.Value, uint8(1)) {
 				option.None
 			} else {
 				let r = types.Resolve(s, envOf(*s, k, *t), ty.Value)
@@ -2519,7 +2895,7 @@ func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) 
 		case option.None:
 			match dense.Unpack(v.Value) {
 			case option.Some{Value: vn}:
-				if hasBadNode(k, *t, unparenExpr(tr, vn), uint8(1)) {
+				if hasBadNode(k, t, unparenExpr(tr, vn), uint8(1)) {
 					match dense.Unpack(v.Pattern) {
 					case option.Some{Value: pat}:
 						markPatBad(k, t, pat, uint8(1))
@@ -3053,7 +3429,7 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		if !isSome(res) {
 			match dense.Unpack(cl.Type) {
 			case option.Some{Value: tx}:
-				if hasBadNode(k, *t, tx, uint8(1)) {
+				if hasBadNode(k, t, tx, uint8(1)) {
 					markBadNode(k, t, x, uint8(1))
 				}
 			case option.None:

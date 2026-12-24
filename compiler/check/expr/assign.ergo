@@ -2085,22 +2085,22 @@ func isRefusedType(s store.Store, t Typer, ty dense.ID[store.TKey]) bool {
 	false
 }
 
-func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) string {
+func assignRefusal(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) string {
 	let uw0 = infer.Unmarked(*s, want)
 	let ug0 = infer.Unmarked(*s, got)
 	if hasInvalidT(*s, uw0, 0) || hasInvalidT(*s, ug0, 0) {
 		return ""
 	}
-	if isRefusedType(*s, t, uw0) || isRefusedType(*s, t, ug0) {
+	if isRefusedType(*s, *t, uw0) || isRefusedType(*s, *t, ug0) {
 		return ""
 	}
 	if anyGoForeign(*s, k, ug0, 0) || anyGoForeign(*s, k, uw0, 0) {
 		return ""
 	}
 	if store.KindOfType(*s, want) == store.KEntry && store.KindOfType(*s, got) != store.KEntry {
-		return "cannot use \(typePrint(*s, k, t, got)) as \(typePrint(*s, k, t, want)) in \(assignWhat(t)): only an entry's send is one"
+		return "cannot use \(typePrint(*s, k, *t, got)) as \(typePrint(*s, k, *t, want)) in \(assignWhat(*t)): only an entry's send is one"
 	}
-	if identicalType(*s, k, ug0, uw0) || (hasImportAlias(*s, k, uw0, 0) || hasImportAlias(*s, k, ug0, 0)) && typePrint(*s, k, t, ug0) == typePrint(*s, k, t, uw0) {
+	if identicalType(*s, k, ug0, uw0) || (hasImportAlias(*s, k, uw0, 0) || hasImportAlias(*s, k, ug0, 0)) && typePrint(*s, k, *t, ug0) == typePrint(*s, k, *t, uw0) {
 		return ""
 	}
 	let uw = unwrapAlias(s, k, uw0)
@@ -2108,7 +2108,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	if identicalType(*s, k, ug, uw) {
 		return ""
 	}
-	if !isBodyLaw(k, t) && (t.what == "return" || t.what == "the body's tail value") && (failsReturnAllowed(s, k, t, ug0) || isErrorReturnType(s, k, ug0)) {
+	if !isBodyLaw(k, *t) && (t.what == "return" || t.what == "the body's tail value") && (failsReturnAllowed(s, k, *t, ug0) || isErrorReturnType(s, k, ug0)) {
 		return ""
 	}
 	let p = k.Parsed[t.file]
@@ -2124,7 +2124,7 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 	if (!hasName(*s, ug) || !hasName(*s, uw) || isAliasType(*s, k, ug) || isAliasType(*s, k, uw)) && store.KindOfType(*s, ug) != store.KParam && store.KindOfType(*s, uw) != store.KParam {
 		if identicalType(*s, k, underG, underW) {
 			if wRefined {
-				return "cannot use \(typePrint(*s, k, t, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t)): \(typePrint(*s, k, t, uw0)) is refined; write \(wParse)(…), which checks its where"
+				return "cannot use \(typePrint(*s, k, *t, ug0)) as \(typePrint(*s, k, *t, uw0)) in \(assignWhat(*t)): \(typePrint(*s, k, *t, uw0)) is refined; write \(wParse)(…), which checks its where"
 			}
 			return ""
 		}
@@ -2135,9 +2135,9 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 			return ""
 		}
 		if store.KindOfType(*s, ug0) == store.KParam {
-			let pcons = currentParamCons(k, t)
+			let pcons = currentParamCons(k, *t)
 			let pi = store.ArgOf(*s, ug0)
-			if pi >= 0 && pi < pcons.Len() && satisfiesConstraint(s, k, t, pcons, ug0, paramCons{name: "", text: role.Name, isComp: false, isWire: false, terms: []tsTerm{}, hasSet: false, set: "", role: dense.OptOf(uw0)}) == "" {
+			if pi >= 0 && pi < pcons.Len() && satisfiesConstraint(s, k, *t, pcons, ug0, paramCons{name: "", text: role.Name, isComp: false, isWire: false, terms: []tsTerm{}, hasSet: false, set: "", role: dense.OptOf(uw0)}) == "" {
 				return ""
 			}
 		}
@@ -2147,9 +2147,9 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 		if typeDeclImplements(s, k, k.facts, ug0, uw0) {
 			return ""
 		}
-		let gs = typePrint(*s, k, t, ug0)
-		let ws = typePrint(*s, k, t, uw0)
-		return "cannot use \(gs) as \(ws) in \(assignWhat(t)): \(gs) does not declare that it implements \(ws): write implements \(ws) after \(gs)'s body (types.md, Interface assignability 1)"
+		let gs = typePrint(*s, k, *t, ug0)
+		let ws = typePrint(*s, k, *t, uw0)
+		return "cannot use \(gs) as \(ws) in \(assignWhat(*t)): \(gs) does not declare that it implements \(ws): write implements \(ws) after \(gs)'s body (types.md, Interface assignability 1)"
 	case option.None:
 		if typeDeclImplements(s, k, k.facts, ug0, uw0) {
 			return ""
@@ -2255,22 +2255,22 @@ func assignRefusal(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], w
 		}
 	}
 	if (!hasName(*s, ug) || !hasName(*s, uw) || isAliasType(*s, k, ug) || isAliasType(*s, k, uw)) && store.KindOfType(*s, underG) == store.KSig && store.KindOfType(*s, underW) == store.KSig {
-		let why = sigAssignWhy(*s, k, t, underG, underW, typePrint(*s, k, t, uw0))
+		let why = sigAssignWhy(*s, k, *t, underG, underW, typePrint(*s, k, *t, uw0))
 		if why == "" {
 			return ""
 		}
-		return "cannot use \(typePrint(*s, k, t, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t)): \(why)"
+		return "cannot use \(typePrint(*s, k, *t, ug0)) as \(typePrint(*s, k, *t, uw0)) in \(assignWhat(*t)): \(why)"
 	}
 	if isMachineDeclType(*s, k, k.facts, ug0) && isPreludeMachineType(*s, k, uw0) {
 		return ""
 	}
-	let (isLet, letNm) = isLocalOrPkgInferredLet(*s, k, t, x)
-	if isLet && convertible(s, k, t, ug0, uw0) == "" {
-		let gs = typePrint(*s, k, t, ug0)
-		let ws = typePrint(*s, k, t, uw0)
+	let (isLet, letNm) = isLocalOrPkgInferredLet(*s, k, *t, x)
+	if isLet && convertible(s, k, *t, ug0, uw0) == "" {
+		let gs = typePrint(*s, k, *t, ug0)
+		let ws = typePrint(*s, k, *t, uw0)
 		return "\(letNm) is \(gs); write \(ws)(\(letNm)) or declare \(letNm) \(ws)"
 	}
-	"cannot use \(typePrint(*s, k, t, ug0)) as \(typePrint(*s, k, t, uw0)) in \(assignWhat(t))"
+	"cannot use \(typePrint(*s, k, *t, ug0)) as \(typePrint(*s, k, *t, uw0)) in \(assignWhat(*t))"
 }
 
 func assignWhat(t Typer) string { if t.what != "" { t.what } else { "value" } }
@@ -3261,13 +3261,13 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 		}
 		match ty {
 		case option.Some{Value: got}:
-			misfit(k, t, x, x, assignRefusal(s, k, *t, x, want, got))
+			misfit(k, t, x, x, assignRefusal(s, k, t, x, want, got))
 		case option.None:
 			let mut msg2 = ""
 			if isConst(k, t.file, x) {
 				match constType(s, k, *t, x, Free) {
 				case option.Some{Value: got}:
-					msg2 = assignRefusal(s, k, *t, x, want, got)
+					msg2 = assignRefusal(s, k, t, x, want, got)
 				case option.None:
 				}
 			}
@@ -3280,7 +3280,7 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 	}
 	match ty {
 	case option.Some{Value: got}:
-		let msg = assignRefusal(s, k, *t, x, want, got)
+		let msg = assignRefusal(s, k, t, x, want, got)
 		if msg != "" {
 			misfit(k, t, x, x, msg)
 		} else {
@@ -3296,7 +3296,7 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 		if isConst(k, t.file, x) && constKind(k, t.file, x) >= 0 {
 			match constType(s, k, *t, x, Free) {
 			case option.Some{got}:
-				let msg = assignRefusal(s, k, *t, x, want, got)
+				let msg = assignRefusal(s, k, t, x, want, got)
 				if msg != "" {
 					misfit(k, t, x, x, msg)
 				}
@@ -4142,7 +4142,7 @@ func checkInferFailure(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.
 	let tr = tree(k, t.file)
 	let n = syntax.Len(c.Args)
 	let mut paramArgsOk = true
-	let (params, _) = sigParts(*s, k, f.Sig, n)
+	let (params, _) = sigParts(s, k, f.Sig, n)
 	for p0 in params {
 		if hasInvalidT(*s, p0, 0) || anyGoForeign(*s, k, p0, 0) || anyRoleInType(*s, k, p0, 0) {
 			return
