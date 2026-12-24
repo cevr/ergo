@@ -359,7 +359,7 @@ func parseGitInvocation(cmd PlacedCommand, ctx GuardContext) parsedGit fails Gua
 			i = i + 1
 		} else if strings.HasPrefix(t, "-C") && t.Len() > 2 {
 			let arg = strings.Slice(t, 2, t.Len())
-			dir = expandGitDirFlag(ShellWord{Text: arg, BareStart: false, SingleQuoted: w.SingleQuoted}, dir, ctx.HomeDir, cmd.Env)
+			dir = expandGitDirFlag(ShellWord{Text: arg, BareStart: false, SingleQuoted: w.SingleQuoted, Runs: []string{}}, dir, ctx.HomeDir, cmd.Env)
 			i = i + 1
 		} else if isGitValueGlobalOpt(t) {
 			if i+1 >= words.Len() {
