@@ -1,13 +1,16 @@
 import compiler/check/bind
 import compiler/check/diag
+import compiler/check/expr
 import compiler/check/footprint
 import compiler/check/load
 import compiler/check/store
 import compiler/check/types
+import compiler/gofacts
 import compiler/syntax
 import dense
 import fs
 import io
+import option
 import os
 import slices
 import strings
@@ -45,6 +48,33 @@ func capName(s store.Store, t dense.ID[store.TKey]) string {
 	if store.KindOfType(s, t) == store.KNamed { store.TypeNameText(s, store.ArgOf(s, t)) } else { "?" }
 }
 
+// resolver answers a call out of a package from known, the facts of the
+// packages of p dumped before it, by path (at is each one's index in p), and a
+// Go member from the reviewed pure tier et. A function of any other package
+// is opaque.
+func resolver(p load.Program, known Map[string, footprint.Facts], at Map[string, int], et gofacts.EffectTable) footprint.DepResolver {
+	footprint.DepResolver{
+		Read: func(path string, f expr.Fn) footprint.DepFoot {
+			let unknown = footprint.DepFoot{Counts: true, Opaque: true, Dies: false}
+			match (known.Get(path), at.Get(path)) {
+			case (option.Some{facts}, option.Some{i}):
+				let k = p.Loaded[i].K
+				let j = expr.FnAt(k, bind.PNodeOf(k.Ps, f.File, f.Name))
+				if j < 0 { unknown } else { footprint.FootOf(facts, j) }
+			case _:
+				unknown
+			}
+		},
+		Go: func(path string, name string) bool { gofacts.IsPurePkg(et, path) && !slices.Contains(gofacts.PureExcept(et, path), name) && !option.IsSome(gofacts.EffectOf(et, path+"."+name)) },
+	}
+}
+
+// run writes, for each package of the manifest, "F NAME caps=[A,B]
+// opaque=BOOL poll=BOOL" for each function (poll is footprint.EntryPoll),
+// "L OFFSET opaque=BOOL poll=BOOL" for each function literal and trailing
+// block, sorted, "D OFFSET MESSAGE" for each dropped result, and "W OFFSET
+// MESSAGE" for each one that footprint.Of's facts give, the checker's. A
+// package reads the footprints of the packages the manifest lists before it.
 func run(argv []string) fails os.Exit needs fs.Files | io.Stdout {
 	if argv.Len() != 4 || argv[0] != "-std" || argv[2] != "-corpus" {
 		return os.Exit{Code: 2, Message: "usage: footdump -std DIR -corpus MANIFEST"}
@@ -75,9 +105,16 @@ func run(argv []string) fails os.Exit needs fs.Files | io.Stdout {
 		}
 	}
 	let mut b = strings.NewBuilder()
+	let et = gofacts.DefaultEffectTable()
+	let mut known = Map[string, footprint.Facts]{}
+	let mut at = Map[string, int]{}
 	for i in 0..p.Loaded.Len() {
 		let d = load.TypeAt(p, i)
-		let facts = footprint.Of(d.S, d.K, d.T)
+		let facts = footprint.OfDeps(d.S, d.K, d.T, resolver(p, known, at, et))
+		if p.Loaded[i].Path != "main" {
+			known[p.Loaded[i].Path] = facts
+			at[p.Loaded[i].Path] = i
+		}
 		b.WriteString("@pkg \(i)\n")
 		for j, f in d.K.Fns {
 			let parsed = d.K.Parsed[f.File]
@@ -89,10 +126,28 @@ func run(argv []string) fails os.Exit needs fs.Files | io.Stdout {
 				caps = caps.Append(capName(d.S, c))
 			}
 			let sorted = slices.Sort(caps)
-			b.WriteString("F \(types.NameText(parsed, f.Name)) caps=[\(strings.Join(sorted, ","))] opaque=\(footprint.Opaque(facts, j))\n")
+			b.WriteString("F \(types.NameText(parsed, f.Name)) caps=[\(strings.Join(sorted, ","))] opaque=\(footprint.Opaque(facts, j)) poll=\(footprint.EntryPoll(facts, j))\n")
+		}
+		for file, parsed in d.K.Parsed {
+			let mut lits = []string{}
+			if !parsed.Failed {
+				for n in 0..syntax.NumNodes(parsed.Tree) {
+					let x = syntax.NodeAt(parsed.Tree, n)
+					let l = footprint.LitFrame(facts, bind.PNodeOf(d.K.Ps, file, x))
+					if l >= 0 {
+						lits = lits.Append("L \(syntax.NodePos(parsed, x)) opaque=\(footprint.Opaque(facts, l)) poll=\(footprint.EntryPoll(facts, l))\n")
+					}
+				}
+			}
+			for l in slices.Sort(lits) {
+				b.WriteString(l)
+			}
 		}
 		for g in diag.Dropped(d.S, d.K, d.T, facts, deps) {
 			b.WriteString("D \(g.Offset) \(g.Message)\n")
+		}
+		for g in diag.Dropped(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), deps) {
+			b.WriteString("W \(g.Offset) \(g.Message)\n")
 		}
 	}
 	io.Stdout.Print(b.String())

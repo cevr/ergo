@@ -1154,7 +1154,16 @@ func taskGenArm(rest []string, opts taskOpts, workDir string, environ []string, 
 	}
 	let env = task.StatedEnv(environ, []string{}, []string{"GOMAXPROCS=" + strconv.Itoa(opts.Jobs)})
 	let cache = taskGenCacheOf(environ, tooling.Cache)
-	let (rep, genErr) = task.Gen(root, cache, nodes, env, opts.Check, opts.Fresh)
+	let mut owned = []string{}
+	if opts.Check && names.Len() == 0 {
+		let (folders, ownedErr) = task.OwnedFolders(root, wf.Skips)
+		if ownedErr != "" {
+			io.Stderr.Eprintln("ergo task: " + ownedErr)
+			return 1
+		}
+		owned = folders
+	}
+	let (rep, genErr) = task.Gen(root, cache, nodes, owned, env, opts.Check, opts.Fresh)
 	for line in rep.Lines {
 		io.Stdout.Println(line)
 	}
@@ -1162,8 +1171,14 @@ func taskGenArm(rest []string, opts taskOpts, workDir string, environ []string, 
 		io.Stderr.Eprintln("ergo task: " + genErr)
 		return 1
 	}
+	if rep.Strays.Len() > 0 {
+		io.Stderr.Eprintln("ergo task gen --check: no generator wrote: " + strings.Join(rep.Strays, ", ") + "; a folder with ergo.gen holds only its generator's files: move or remove them")
+	}
 	if rep.Stale.Len() > 0 {
 		io.Stderr.Eprintln("ergo task gen --check: stale: " + strings.Join(rep.Stale, ", ") + "; run ergo task gen")
+		return 1
+	}
+	if rep.Strays.Len() > 0 {
 		return 1
 	}
 	if rep.Contradicted.Len() > 0 {
@@ -1570,12 +1585,23 @@ func taskGenLawDispatch(mem fstest.Memory, runner taskGenLawRunner, args []strin
 // TaskGenCheckSeesAStaleOutput: ergo task gen --check exits 1 naming the
 // output file exactly when the generator's output differs from the file
 // on disk; without --check the file is written, and a second --check
-// then exits 0.
-law TaskGenCheckSeesAStaleOutput(stale bool) {
+// then exits 0. A folder whose ergo.gen does not hold a file in it is
+// refused by each --check, stale or not.
+law TaskGenCheckSeesAStaleOutput(stale bool, stray bool) {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/ws") catch {
+	mem.MkdirAll("/ws/api") catch {
 	case fs.Denied | fs.Failed:
 		return false
+	}
+	if stray {
+		mem.WriteFile("/ws/api/ergo.gen", "kind api\n") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
+		mem.WriteFile("/ws/api/stray.ergo", "import api\n") catch {
+		case fs.NotFound | fs.Denied | fs.Failed:
+			return false
+		}
 	}
 	mem.WriteFile("/ws/ergo.work", "version 3\ngen g tool in.txt\nreads g in.txt\n") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
@@ -1592,19 +1618,19 @@ law TaskGenCheckSeesAStaleOutput(stale bool) {
 	}
 	let runner = taskGenLawRunner{Mem: mem, Output: "fresh\n"}
 	let (code1, out1) = taskGenLawDispatch(mem, runner, []string{"task", "gen", "--check"})
-	let wantCode = if stale { 1 } else { 0 }
+	let wantCode = if stale || stray { 1 } else { 0 }
 	let disk1 = mem.ReadFile("/ws/out.txt") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let ok1 = code1 == wantCode && strings.Contains(out1, "out.txt") == stale && disk1 == initial
+	let ok1 = code1 == wantCode && strings.Contains(out1, "out.txt") == stale && strings.Contains(out1, "api/ergo.gen") == stray && disk1 == initial
 	let (code2, _) = taskGenLawDispatch(mem, runner, []string{"task", "gen"})
 	let disk2 = mem.ReadFile("/ws/out.txt") catch {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	let (code3, _) = taskGenLawDispatch(mem, runner, []string{"task", "gen", "--check"})
-	ok1 && code2 == 0 && disk2 == "fresh\n" && code3 == 0
+	ok1 && code2 == 0 && disk2 == "fresh\n" && code3 == (if stray { 1 } else { 0 })
 }
 
 // taskGenNamesRunner is TaskGenCheckNamesAGeneratedFileThatDiffers's

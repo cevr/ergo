@@ -1,0 +1,14 @@
+// Package lossy declares a transport named as one of wires is, with another
+// claim.
+
+import api
+import importedtransport/wires
+
+type Clean {} implements api.Transport[wires.Ask, wires.Said, wires.Lost]
+
+func Carry(_ Clean, c wires.Ask, answer own func(c wires.Ask) wires.Said) wires.Said fails wires.Lost {
+	if c.N < 0 {
+		fail wires.Lost
+	}
+	answer(c)
+}
