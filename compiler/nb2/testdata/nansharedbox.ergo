@@ -1,0 +1,36 @@
+// nansharedbox: two records that share a box are equal only when what the
+// box holds is equal to itself. A NaN is not, so a box that may hold a
+// float is walked, however deep the float lies; a box with no float in it
+// is equal to itself.
+import math
+import option
+
+type Node {
+	V    float64,
+	Next option.Option[Node],
+}
+
+type Count {
+	N    int,
+	Next option.Option[Count],
+}
+
+func line(name string, eq bool, ne bool) string { "\(name) \(eq) \(ne)\n" }
+
+func over(v float64, next Node) Node { Node{V: v, Next: option.Some{Value: next}} }
+
+func Main(argc int) string {
+	let nan = Node{V: math.NaN(), Next: option.None}
+	let a = over(1.0, nan)
+	let b = a
+	let mut out = line("a NaN in the shared box", a == b, a != b)
+	let deep = over(2.0, a)
+	let deeper = deep
+	out = out + line("a NaN two boxes down", deep == deeper, deep != deeper)
+	let c = over(1.0, Node{V: float64(argc), Next: option.None})
+	let d = c
+	out = out + line("a float equal to itself", c == d, c != d)
+	let e = Count{N: 1, Next: option.Some{Value: Count{N: argc, Next: option.None}}}
+	let f = e
+	out + line("no float", e == f, e != f)
+}
