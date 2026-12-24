@@ -498,6 +498,20 @@ func emitSetIndex[E objfmt.Emitter](c mut Ctx, e mut E, ins mir.Ins) fails NotEm
 	}
 	let ptr = c.regs.args[1]
 	let t = scratch(*c, 0)
+	if c.rcMode && et.Desc.Drop {
+		// A share walk stops at a block already marked shared, so the value
+		// stored into one is marked here, before the store.
+		let unshared = e.Label()
+		let flag = scratch(*c, 1)
+		loadTo(*c, e, ptr, ins.D, 0, 8, false)
+		e.Load(t, ptr, -12, 4, false)
+		e.MoveImm(flag, uint64(rcFlagShared))
+		e.Arith(objfmt.ArithAnd, t, flag)
+		e.CompareImm(t, 0)
+		e.JumpIf(objfmt.CondEq, unshared)
+		try callC(c, e, rtSym(c, "ergo_desc_share"), []CArg{ArgSym{Sym: elemDesc}, ArgAddr{V: ins.A}}, NoResult)
+		e.Place(unshared)
+	}
 	loadTo(*c, e, idx, ins.B, 0, 8, true)
 	loadTo(*c, e, ptr, ins.D, 0, 8, false)
 	if stride > 1 {
