@@ -213,7 +213,7 @@ let borrowUseMap = Map[uint8, string]{
 	mir.OFuncRef:     "forbid", mir.OTypeDesc: "forbid", mir.OGlobal: "forbid",
 	mir.OIfaceIs:     "read", mir.OIfaceData: "read", mir.OIfaceRef: "forbid",
 	mir.OMapHas:      "read", mir.OMapGet: "read", mir.OMapNext: "read", mir.OMapKeyAt: "read", mir.OMapValAt: "read",
-	mir.OSliceRepeat: "read", mir.OSliceClone: "read", mir.OSliceMake: "forbid", mir.OStringBytes: "read", mir.OBytesText: "read",
+	mir.OSliceRepeat: "read", mir.OSliceClone: "read", mir.OSliceMake: "forbid", mir.OStringBytes: "read", mir.OBytesText: "forbid",
 	mir.OMove:        "move", mir.OVariant: "forbid", mir.ORec: "forbid", mir.OSlice: "forbid", mir.OMapLit: "forbid",
 	mir.OAppend:      "forbid", mir.OClosure: "forbid", mir.OIfaceMake: "forbid", mir.OMapDelete: "slotB",
 	mir.OSliceTakeAt: "slotB", mir.OBytesAppendStr: "slotB", mir.OBytesAppendFrom: "slotBC", mir.OSliceGrow: "slotB",
