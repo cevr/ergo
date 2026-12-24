@@ -1,0 +1,48 @@
+import rejectselfhostimportedrefined/lib
+
+// A refined type of an import holds its where as one of the package does
+// (types.md, Refinements 6 and 7, Zero values 3). Smallest repro of the bug where the
+// self-hosted checker read these uses only for the package's own types.
+
+func add(a lib.Small, b lib.Small) lib.Small {
+	a + b // want S108 "operator + on lib.Small could leave its where; convert first: int(…) + …"
+}
+
+func addOne(a lib.Small) lib.Small {
+	1 + a // want S108 "operator + on lib.Small could leave its where"
+}
+
+func negated(a lib.Small) lib.Small {
+	-a // want S108 "operator - on lib.Small could leave its where"
+}
+
+func cut(n lib.Names) lib.Names {
+	n[0:1] // want S108 "a slice of lib.Names could leave its where; convert first: []string(…)[…]"
+}
+
+func outside() lib.Small {
+	20 // want S108 "20 is not a lib.Small: its where is 0 < it && it < 10"
+}
+
+func tooLong() lib.Word {
+	"abcde" // want S108 "is not a lib.Word: its where is 0 < it.Len() && it.Len() < 4"
+}
+
+func inside() lib.Small {
+	5
+}
+
+func written() lib.Names {
+	lib.Names{"a"} // want S108 "a literal of lib.Names is not checked against its where; write lib.ParseNames([]string{…})"
+}
+
+func elided() []lib.Names {
+	[]lib.Names{{"a"}} // want S108 "a literal of lib.Names is not checked against its where; write lib.ParseNames([]string{…})"
+}
+
+func unset() {
+	let x lib.Small // want S108 "let x of type lib.Small needs a value: lib.Small has no zero value"
+	let _ = x
+}
+
+func main() {}
