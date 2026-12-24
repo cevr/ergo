@@ -19,6 +19,7 @@ import fs
 import fstest
 import io
 import json
+import maps
 import option
 import slices
 import strconv
@@ -235,22 +236,103 @@ func ParseMutantsOptions(args []string) MutantsOptions fails FlagError {
 	}
 }
 
-// MutantScratchDir returns the deterministic isolated scratch directory for mutant idx under workDir.
-func MutantScratchDir(workDir string, idx int) string {
-	filepath.Join([]string{workDir, ".ergo-mutant-run", "m" + strconv.Itoa(idx)})
+// mutantsScratchRun is the scratch folder of one run, process proc, of a
+// work directory: it lies in the temporary folder of environ (TMPDIR, else
+// /tmp), never at or below tree, the work root, so a run that is cut leaves
+// nothing a walk of the tree reads. When the temporary folder lies in tree,
+// /tmp or /var/tmp holds it. Its name is the work directory's digest and
+// proc, so two runs of one work directory never share a folder.
+func mutantsScratchRun(tree string, workDir string, environ []string, proc string) string {
+	mutantsScratchPrefix(tree, workDir, environ) + proc
+}
+
+// mutantsScratchPrefix is mutantsScratchRun's path without the process: the
+// text every run of workDir shares.
+func mutantsScratchPrefix(tree string, workDir string, environ []string) string {
+	let mut base = "/var/tmp"
+	for tmp in []string{maps.GetOr(envListToMap(environ), "TMPDIR", ""), "/tmp"} {
+		if filepath.IsAbs(tmp) && !mutantsScratchWithin(tmp, tree) {
+			base = tmp
+			break
+		}
+	}
+	filepath.Join([]string{base, "ergo-mutant-run-" + report.Revision(workDir)[0:16] + "-"})
+}
+
+// mutantsScratchWithin reports whether path is dir or lies below it.
+func mutantsScratchWithin(path string, dir string) bool {
+	let at = filepath.Clean(path)
+	let top = filepath.Clean(dir)
+	at == top || strings.HasPrefix(at, strings.TrimSuffix(top, "/")+"/")
+}
+
+// mutantsScratchStart prints the process that runs it (above the shell and
+// the timeout of MutantBound.Wrap), then each folder $1PROC whose process
+// PROC no longer lives, and makes this process's folder new, with a link
+// std to the folder $2 when it names one.
+let mutantsScratchStart = `me=$(ps -o ppid= -p "$PPID" | tr -d ' '); [ -n "$me" ] || exit 1; rm -rf "$1$me" && mkdir -m 700 "$1$me" || exit 1; [ -z "$2" ] || ln -s "$2" "$1$me/std" || exit 1; printf '%s\n' "$me"; for d in "$1"*; do if [ -d "$d" ]; then ps -p "${d##*-}" >/dev/null 2>&1 || printf '%s\n' "$d"; fi; done`
+
+// mutantsScratchOpen is the scratch folder of this run (mutantsScratchRun),
+// which holds only the link std to stdDir, the std the run resolved: a
+// killer's run finds std at or above its work directory (stdroot.Find,
+// fs.NewTestStd), as it does in the tree. What an earlier run of the same
+// work directory left is removed when its process no longer lives. A runner
+// with no shell (a scripted one) runs as process 0, with no link.
+func mutantsScratchOpen(tree string, workDir string, environ []string, stdDir string, bound MutantBound) string fails mutantsFail needs exec.Runner | fs.Files | fs.Writes {
+	let prefix = mutantsScratchPrefix(tree, workDir, environ)
+	let said = exec.Runner.Run(bound.Wrap(exec.New("/bin/sh", []string{"-c", mutantsScratchStart, "sh", prefix, stdDir}))) catch {
+	case exec.NotFound:
+		exec.Result{Status: 0, Stdout: "0\n", Stderr: ""}
+	case exec.Denied as dn:
+		return mutantsFail{Code: 2, Message: dn.Name + ": execution denied"}
+	case exec.Failed as ff:
+		return mutantsFail{Code: 2, Message: ff.Name + ": " + ff.Reason}
+	}
+	let lines = strings.Split(strings.TrimSpace(said.Stdout), "\n")
+	if said.Status != 0 || lines[0] == "" {
+		return mutantsFail{Code: 2, Message: "cannot make the run's scratch folder: " + mutantRefusalReason(said.Stderr)}
+	}
+	for left in lines[1:lines.Len()] {
+		if strings.HasPrefix(left, prefix) {
+			cleanupMutantScratch(left)
+		}
+	}
+	mutantsScratchRun(tree, workDir, environ, lines[0])
+}
+
+// MutantScratchLiesOutsideTheModule: for any work root, any folder in it as
+// the work directory and any TMPDIR (none, relative, in the tree or
+// outside), every scratch path of a run lies outside the work root, and two
+// runs of one work directory have folders apart from each other.
+law MutantScratchLiesOutsideTheModule(root uint8, deep bool, tmp uint8, proc uint16, other uint16) {
+	let trees = []string{"/ws", "/tmp", "/tmp/m", "/var/tmp", "/var", "/home/u/m"}
+	let tree = trees[int(root)%trees.Len()]
+	let workDir = if deep { tree + "/compiler" } else { tree }
+	let tmps = []string{"", "t", tree, tree + "/tmp", "/scratch", "/tmp/", tree + "x"}
+	let environ = []string{"TMPDIR=" + tmps[int(tmp)%tmps.Len()]}
+	let run = mutantsScratchRun(tree, workDir, environ, "\(proc)")
+	let next = mutantsScratchRun(tree, workDir, environ, "\(other)")
+	let outside = !slices.Any([]string{run, MutantScratchDir(run, int(proc)), MutantScratchModuleDir(run, "std"), mutantCommandRepoDir(run)}, func(path string) bool { mutantsScratchWithin(path, tree) })
+	let apart = !mutantsScratchWithin(run, next) && !mutantsScratchWithin(next, run)
+	outside && apart == (proc != other)
+}
+
+// MutantScratchDir returns the deterministic isolated scratch directory for mutant idx of the run whose scratch folder is run.
+func MutantScratchDir(run string, idx int) string {
+	filepath.Join([]string{run, "m" + strconv.Itoa(idx)})
 }
 
 // MutantScratchModuleDir returns the scratch module root for the module
 // whose directory is moduleDirRel below the store root ("" or "." is the
-// root module itself): once per run under workDir/.ergo-mutant-run, so a
+// root module itself): once per run in run, the run's scratch folder, so a
 // killer in any package of the module runs against its own package.
-func MutantScratchModuleDir(workDir string, moduleDirRel string) string {
+func MutantScratchModuleDir(run string, moduleDirRel string) string {
 	let suffix = if moduleDirRel == "" || moduleDirRel == "." {
 		"mod"
 	} else {
 		"mod-" + strings.ReplaceAll(toSlashPath(moduleDirRel), "/", "-")
 	}
-	filepath.Join([]string{workDir, ".ergo-mutant-run", suffix})
+	filepath.Join([]string{run, suffix})
 }
 
 // MutantExecCommand builds the runner exec.Command used to judge one mutant:
@@ -267,8 +349,8 @@ func MutantExecCommand(exe string, scratchModuleDir string, pkgArg string, filte
 // scratchModuleDir: when that module is std itself, the run reads std there
 // (--std), as the test command on the real tree reads std where the package
 // lies, so the mutated package is the std every package imports and the
-// nb2 runner names it as std (otherwise std is found above the scratch, the
-// unmutated one, and the runner refuses "package <name> is not loaded").
+// nb2 runner names it as std (otherwise std is found through the link above
+// the scratch, the unmutated one, and the runner refuses "package <name> is not loaded").
 func mutantExecCommandFor(exe string, scratchModuleDir string, pkgArg string, filterPat string) exec.Command needs fs.Files {
 	if !stdroot.IsStd(scratchModuleDir) {
 		return MutantExecCommand(exe, scratchModuleDir, pkgArg, filterPat)
@@ -1214,11 +1296,18 @@ func RunMutantsExec(args []string, workDir string, environ []string, exe string)
 		return 1
 	}
 
-	let evals = executeMutantPlan(plan, loadedPkgs, store.Root, workDir, environ, exe, namedOnly, opts.Bound) catch {
+	let scratch = mutantsScratchOpen(store.Root, workDir, environ, stdDir, opts.Bound) catch {
 	case mutantsFail as mf:
 		emitMutantsError(opts.Json, mf.Message)
 		return mf.Code
 	}
+	let evals = executeMutantPlan(plan, loadedPkgs, store.Root, workDir, scratch, environ, exe, namedOnly, opts.Bound) catch {
+	case mutantsFail as mf:
+		cleanupMutantScratch(scratch)
+		emitMutantsError(opts.Json, mf.Message)
+		return mf.Code
+	}
+	cleanupMutantScratch(scratch)
 	let summary = mutants.AggregateReport(mutants.WithGapRows(evals, plan), opts.Strict)
 	if opts.Json {
 		io.Stdout.Println(mutants.FormatReportJSON(summary))
@@ -1977,6 +2066,7 @@ func executeMutantPlan(
 	loadedPkgs []loadedMutantPackage,
 	storeRoot string,
 	workDir string,
+	scratch string,
 	environ []string,
 	exe string,
 	namedOnly bool,
@@ -1987,7 +2077,6 @@ func executeMutantPlan(
 		pkgByRel = pkgByRel.Put(lp.PkgRel, i)
 	}
 	let mut evals = []mutants.MutantEvaluation{}
-	let mut stagedDirs = []string{mutantCommandRepoDir(workDir)}
 	let mut stagedModules = Map[string, bool]{}
 	let mut baselines = Map[string, string]{}
 
@@ -2007,17 +2096,13 @@ func executeMutantPlan(
 			lp.PkgDir
 		}
 		let moduleDirRel = mutantRelToBase(storeRoot, workDir, moduleAbs)
-		let scratchModuleDir = MutantScratchModuleDir(workDir, moduleDirRel)
+		let scratchModuleDir = MutantScratchModuleDir(scratch, moduleDirRel)
 		if stagedModules.Get(moduleAbs) == option.None {
 			stageMutantModuleScratch(scratchModuleDir, moduleAbs) catch {
 			case mutantsFail as mf:
-				for sd in stagedDirs {
-					cleanupMutantScratch(sd)
-				}
 				return mf
 			}
 			stagedModules = stagedModules.Put(moduleAbs, true)
-			stagedDirs = stagedDirs.Append(scratchModuleDir)
 		}
 		let mut handRows = Map[string, mutants.MutantRow]{}
 		if lp.HasLedger {
@@ -2055,9 +2140,6 @@ func executeMutantPlan(
 						&baselines,
 					) catch {
 					case mutantsFail as mf:
-						for sd in stagedDirs {
-							cleanupMutantScratch(sd)
-						}
 						return mf
 					}
 					evalOpt = option.Some[mutants.MutantEvaluation]{Value: ev}
@@ -2086,9 +2168,6 @@ func executeMutantPlan(
 						&baselines,
 					) catch {
 					case mutantsFail as mf:
-						for sd in stagedDirs {
-							cleanupMutantScratch(sd)
-						}
 						return mf
 					}
 					evalOpt = option.Some[mutants.MutantEvaluation]{Value: ev}
@@ -2101,9 +2180,6 @@ func executeMutantPlan(
 			case option.None:
 			}
 		}
-	}
-	for sd in stagedDirs {
-		cleanupMutantScratch(sd)
 	}
 	if !namedOnly {
 		for lp in loadedPkgs {
@@ -2286,7 +2362,7 @@ func evaluateOneMutation(
 				return invalidMutantEval(item, origin, relFile, decl, gap, "command "+killerSpec.Name+" names an unknown tool: "+badTool)
 			}
 			let realFile = mutantsRowPath(lp, relFile)
-			let res = mutantRunCommandKiller(workDir, lp.PkgDir, realFile, words, lp.Ledger.Env, mutatedSrc, origSrc, bound) catch {
+			let res = mutantRunCommandKiller(filepath.Dir(scratchModuleDir), lp.PkgDir, realFile, words, lp.Ledger.Env, mutatedSrc, origSrc, bound) catch {
 			case mutantsFail as mf:
 				restoreMutantScratchFile(scratchFile, origSrc)
 				return mf
@@ -2559,8 +2635,8 @@ func mutantCommandExpand(w string, root string, bin string) string {
 // copy of the repository with one commit (scripts/mutants' copyTree and
 // commitCopy), bin, the tools built from it, and cache, their ERGO_CACHE.
 // The run removes it with its other scratch.
-func mutantCommandRepoDir(workDir string) string {
-	filepath.Join([]string{workDir, ".ergo-mutant-run", "repo"})
+func mutantCommandRepoDir(run string) string {
+	filepath.Join([]string{run, "repo"})
 }
 
 // mutantCommandStage makes the copy once per run (the checkout's tracked
@@ -2609,8 +2685,8 @@ printf '%s\n%s\n%s\n' "$dst" "$bin" "$rel"
 // bound; the copy's file is restored after the run. A copy that cannot be
 // staged fails the run exit 2; a command that cannot start is a result
 // with a negative status, which judges nothing.
-func mutantRunCommandKiller(workDir string, pkgDir string, realFile string, words []string, env []string, mutatedSrc string, origSrc string, bound MutantBound) exec.Result fails mutantsFail needs exec.Runner | fs.Writes {
-	let repo = mutantCommandRepoDir(workDir)
+func mutantRunCommandKiller(run string, pkgDir string, realFile string, words []string, env []string, mutatedSrc string, origSrc string, bound MutantBound) exec.Result fails mutantsFail needs exec.Runner | fs.Writes {
+	let repo = mutantCommandRepoDir(run)
 	let stageArgs = []string{"-c", mutantCommandStage, "sh", pkgDir, filepath.Join([]string{repo, "tree"}), filepath.Join([]string{repo, "bin"}), realFile}
 	let staged = exec.Runner.Run(bound.Wrap(exec.New("/bin/sh", stageArgs.Concat(mutantCommandTools(words.Concat(env)))))) catch {
 	case exec.NotFound | exec.Denied:
@@ -2896,7 +2972,7 @@ func mutantsKillerHoldsUnmutated(killer string, lp loadedMutantPackage, relFile 
 			return ""
 		}
 		let realFile = mutantsRowPath(lp, relFile)
-		let res = mutantRunCommandKiller(workDir, lp.PkgDir, realFile, words, lp.Ledger.Env, origSrc, origSrc, bound) catch {
+		let res = mutantRunCommandKiller(filepath.Dir(scratchModuleDir), lp.PkgDir, realFile, words, lp.Ledger.Env, origSrc, origSrc, bound) catch {
 		case mutantsFail as mf:
 			return mf
 		}
@@ -3491,7 +3567,7 @@ test MutantsCmdListAndScriptedKillAndSurvive {
 	assert strings.Contains(recList.Text(), `"totalMutants":1`)
 	assert strings.Contains(recList.Text(), `"id":"flip-gt"`)
 
-	let scratch = MutantScratchModuleDir("/ws", "")
+	let scratch = MutantScratchModuleDir(mutantsScratchRun("/ws", "/ws", []string{}, "0"), "")
 	let cmd = DefaultMutantBound().Wrap(MutantExecCommand("", scratch, "./pkg", "^CheckPositive$"))
 	let mut killMap = Map[string, exec.Result]{}
 	let held = exec.Result{Status: 0, Stdout: "ok CheckPositive\nPASS (1 tests)\n", Stderr: ""}
@@ -3557,7 +3633,7 @@ test MutantsCmdListAndScriptedKillAndSurvive {
 test MutantsRunTheRunningExecutable {
 	let ledgerText = `{"about":"calc","mutants":[{"name":"flip-gt","file":"pkg/calc.ergo","decl":"Positive","from":"n > 0","to":"n >= 0","rule":"must stay strict","killers":["pkg:CheckPositive"]}]}`
 	let mem = sharedCmdFixture("", ledgerText)
-	let scratch = MutantScratchModuleDir("/ws", "")
+	let scratch = MutantScratchModuleDir(mutantsScratchRun("/ws", "/ws", []string{}, "0"), "")
 	let filter = "^CheckPositive$"
 
 	let exeKey = exec.Key(DefaultMutantBound().Wrap(exec.New("/opt/x/bin/ergo", []string{"test", "--fresh", "-k", filter, "./pkg"}).WithDir(scratch)))
@@ -3604,7 +3680,7 @@ law ARefusedKillerRunIsNotAKill(status uint8) {
 	let s = int(status) % 4
 	let ledgerText = `{"about":"calc","mutants":[{"name":"flip-gt","file":"pkg/calc.ergo","decl":"Positive","from":"n > 0","to":"n >= 0","rule":"must stay strict","killers":["pkg:CheckPositive"]}]}`
 	let mem = sharedCmdFixture("", ledgerText)
-	let cmd = DefaultMutantBound().Wrap(MutantExecCommand("", MutantScratchModuleDir("/ws", ""), "./pkg", "^CheckPositive$"))
+	let cmd = DefaultMutantBound().Wrap(MutantExecCommand("", MutantScratchModuleDir(mutantsScratchRun("/ws", "/ws", []string{}, "0"), ""), "./pkg", "^CheckPositive$"))
 	let mut results = Map[string, exec.Result]{}
 	let said = if s == 1 { "FAIL CheckPositive\nFAIL (1 of 1 tests)\n" } else if s == 0 { "ok CheckPositive\nPASS (1 tests)\n" } else { "PASS CheckPositive\n" }
 	results = results.Put(exec.Key(cmd), exec.Result{Status: s, Stdout: said, Stderr: "ergo test: --filter needs the compiled test runner\n"})
@@ -3643,7 +3719,7 @@ law MutantKillerRunIsBoundedAndAKilledRunIsUnjudged(pick uint8, mib uint16, secs
 	let ledgerText = `{"about":"calc","mutants":[{"name":"flip-gt","file":"pkg/calc.ergo","decl":"Positive","from":"n > 0","to":"n >= 0","rule":"must stay strict","killers":["pkg:CheckPositive"]}]}`
 	let mem = sharedCmdFixture("", ledgerText)
 	let bound = MutantBound{Memory: uint64(mibs) * uint64(1048576), DeadlineSecs: deadline}
-	let cmd = bound.Wrap(MutantExecCommand("", MutantScratchModuleDir("/ws", ""), "./pkg", "^CheckPositive$"))
+	let cmd = bound.Wrap(MutantExecCommand("", MutantScratchModuleDir(mutantsScratchRun("/ws", "/ws", []string{}, "0"), ""), "./pkg", "^CheckPositive$"))
 	let mut results = Map[string, exec.Result]{}
 	results = results.Put(exec.Key(cmd), exec.Result{Status: status, Stdout: if status == 1 { "FAIL CheckPositive\nFAIL (1 of 1 tests)\n" } else { "" }, Stderr: "boom\n"})
 	results = results.Put(mutantsUnmutatedKey(cmd), exec.Result{Status: 0, Stdout: "ok CheckPositive\nPASS (1 tests)\n", Stderr: ""})
@@ -4483,7 +4559,7 @@ law MutantsCheckTouchedJudgesOnlyRowsOfChangedFiles(seed int) {
 	} else {
 		0
 	}
-	let scratch = MutantScratchModuleDir("/ws", "")
+	let scratch = MutantScratchModuleDir(mutantsScratchRun("/ws", "/ws", []string{}, "0"), "")
 	let gitCmd = exec.New("git", []string{"--no-optional-locks", "diff", "--name-only", base, "HEAD"}).WithDir("/ws")
 	let cmdA = DefaultMutantBound().Wrap(MutantExecCommand("", scratch, "./pkg", "^CheckA$"))
 	let cmdB = DefaultMutantBound().Wrap(MutantExecCommand("", scratch, "./pkg", "^CheckB$"))
