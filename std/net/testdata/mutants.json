@@ -279,24 +279,24 @@
       "name": "net-shm-handoff-keeps-the-raw-duplicate",
       "origin": "wf10 STD-NET-A-SHM-DESCRIPTOR-IS-HANDED-ON-AS-A-NET-FD-AND-CLOSED-ONCE-WHERE-DUPFD-LEAKS-ONE-PER-POOL r1",
       "file": "std/net/shmfd.ergo",
-      "decl": "AdoptShm",
+      "decl": "shmfdTake",
       "from": "\tlet _ = rawClose(raw)\n\tf\n",
       "to": "\tf\n",
-      "rule": "AdoptShm closes the Shm's raw duplicate once hostAdoptFD has made the FD's own: the FD is the one descriptor the handoff leaves open.",
+      "rule": "shmfdTake (AdoptShm's step) closes the Shm's raw duplicate once hostAdoptFD has made the FD's own: the FD is the one descriptor the handoff leaves open.",
       "killers": [
-        "std/net:law:ShmHandoffLeavesNoDescriptorOpen"
+        "std/net:law:shmfdCase.ShmHandoffLeavesNoDescriptorOpen"
       ]
     },
     {
-      "name": "net-shm-handoff-on-a-host-without-unix-sockets",
+      "name": "net-shm-handoff-takes-the-shms-own-number",
       "origin": "wf10 STD-NET-A-SHM-DESCRIPTOR-IS-HANDED-ON-AS-A-NET-FD-AND-CLOSED-ONCE-WHERE-DUPFD-LEAKS-ONE-PER-POOL r1",
       "file": "std/net/shmfd.ergo",
       "decl": "AdoptShm",
-      "from": "\tif !h.unix {",
-      "to": "\tif false {",
-      "rule": "A host without Unix sockets denies AdoptShm, as it denies AdoptFD.",
+      "from": "\tlet raw = try shm.DupFD()\n",
+      "to": "\tlet dup = try shm.DupFD()\n\tlet _ = rawClose(dup)\n\tlet raw = dup - 1\n",
+      "rule": "AdoptShm hands on a duplicate, never the Shm's own number (the one below the duplicate's in the law's case): the Shm's Close after the handoff would close whatever descriptor has that number by then.",
       "killers": [
-        "std/net:law:ShmHandoffLeavesNoDescriptorOpen"
+        "std/net:law:shmfdCase.AShmHandedOnIsClosedOnce"
       ]
     }
   ]
