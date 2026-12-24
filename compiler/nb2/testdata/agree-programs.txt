@@ -349,3 +349,6 @@ stoplive=compiler/nb2/testdata/stoplive.ergo
 waitforlive=compiler/nb2/testdata/waitforlive.ergo
 waitstop=compiler/nb2/testdata/waitstop.ergo
 alarmdeadlock=compiler/nb2/testdata/alarmdeadlock.ergo
+# NB2-FROMCHECK-AN-ASSIGNMENT-TO-A-LET-MUT-TASK-STOPS-THE-TASK-IT-REPLACES: an
+# assignment to a Task local ends the task it held; its block ends the new one.
+taskreassign=compiler/nb2/testdata/taskreassign.ergo

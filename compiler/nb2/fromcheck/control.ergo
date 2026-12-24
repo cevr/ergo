@@ -799,9 +799,9 @@ func controlTaskUse(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) bool fails Re
 		case syntax.CallExpr as ce:
 			return try controlTaskArg(pb, fb, p, ce, kid)
 		case syntax.AssignStmt as a:
-			if a.Lhs != kid {
-				return true
-			}
+			// The target of an assignment is written, not read: the store
+			// ends the task it held (assignedTaskStore).
+			return a.Lhs != kid
 		case _:
 		}
 		let k = syntax.KindOf(tr, p)
@@ -1074,6 +1074,9 @@ func controlTaskOnFrame(pb mut Pb, fb mut Fb, block dense.ID[syntax.Node]) bool 
 // controlTaskRegister puts on the exit stack the release of the Task local
 // l, with its drop flag when a use in scope hands it on.
 func controlTaskRegister(pb mut Pb, fb mut Fb, scope dense.ID[syntax.Node], l int) fails Refused {
+	if try assignedTaskRegister(pb, fb, scope, l) {
+		return
+	}
 	if try controlTaskMoves(pb, fb, scope, l) {
 		let d = descOf(fb, mir.TInt)
 		let f = newLocal(fb, mir.Handle(&pb.tab, "cell:github.com/cevr/ergo/runtime/v1.Ref", mir.TInt))
@@ -1127,6 +1130,180 @@ func controlTaskRelease(pb mut Pb, fb mut Fb, l int) (int, []int) fails Refused 
 	pb.keys = pb.keys.Append(key)
 	pb.byKey = pb.byKey.Put(key, i)
 	(i, xs)
+}
+
+// assignedTaskWritten is whether an assignment in scope stores into the Task
+// local l: its frame then releases the task l holds as the block ends, not
+// the one its let bound.
+func assignedTaskWritten(pb mut Pb, fb mut Fb, scope dense.ID[syntax.Node], l int) bool fails Refused {
+	let d = try typedOf(pb, fb)
+	let tr = (try parsedOf(pb, fb)).Tree
+	let mut stack = []dense.ID[syntax.Node]{scope}
+	for stack.Len() > 0 {
+		let x = stack[stack.Len()-1]
+		stack = stack[0 : stack.Len()-1]
+		match syntax.ViewOf(tr, x) {
+		case syntax.AssignStmt as a:
+			let lhs = try unparen(pb, fb, a.Lhs)
+			match syntax.ViewOf(tr, lhs) {
+			case syntax.Name:
+				match bind.ResolutionOf(d.K.U, d.K.Ps, try pnode(pb, fb, lhs)) {
+				case bind.Declared as dc:
+					if fb.vars.Get(dense.Index(dc.At)) == (option.Some{Value: l}) {
+						return true
+					}
+				case _:
+				}
+			case _:
+			}
+		case _:
+		}
+		for kid in syntax.Children(tr, x, []uint32{}) {
+			stack = stack.Append(syntax.NodeAt(tr, int(kid)))
+		}
+	}
+	false
+}
+
+// assignedTaskCell is the fb.vars key of the cell of the assigned Task local
+// l, a Ref of the task l holds now: below every drop flag's (controlTaskFlag).
+func assignedTaskCell(l int) int { -4611686018427387905 - l }
+
+// assignedTaskRegister is controlTaskRegister of a Task local an assignment
+// in scope stores into, and whether l is one. The exit stack's closure
+// captures by value, so it holds l's cell and releases the task in it.
+func assignedTaskRegister(pb mut Pb, fb mut Fb, scope dense.ID[syntax.Node], l int) bool fails Refused {
+	if !(try assignedTaskWritten(pb, fb, scope, l)) {
+		return false
+	}
+	if try controlTaskMoves(pb, fb, scope, l) {
+		fb.vars = fb.vars.Put(controlTaskFlag(l), assignedTaskRef(pb, fb, constInt(fb, mir.TInt, 1)))
+	}
+	let cell = assignedTaskRef(pb, fb, l)
+	fb.vars = fb.vars.Put(assignedTaskCell(l), cell)
+	let (fi, held) = try controlTaskRelease(pb, fb, l)
+	let mut xs = held
+	xs[0] = cell
+	let a = newLocal(fb, mir.FuncOf(&pb.tab, []int{}, mir.TUnit, false))
+	emit(fb, mir.Ins{..ins(mir.OClosure, a, try assignedTaskRelease(pb, fb, fi, xs, fb.locals[l]), -1, -1), Xs: xs})
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{a}, S: "ergo_on_exit", K: 1})
+	true
+}
+
+// assignedTaskRef is a new Ref that holds the local v.
+func assignedTaskRef(pb mut Pb, fb mut Fb, v int) int {
+	let t = fb.locals[v]
+	let d = descOf(fb, t)
+	let r = newLocal(fb, mir.Handle(&pb.tab, "cell:github.com/cevr/ergo/runtime/v1.Ref", t))
+	emit(fb, mir.Ins{..ins(mir.OExt, r, -1, -1, -1), Xs: []int{d, v}, S: "ergo_ref_new"})
+	r
+}
+
+// assignedTaskRelease is the function that calls the release fi
+// (controlTaskRelease) on the task, of type t, in the cell that is the first
+// of its arguments xs.
+func assignedTaskRelease(pb mut Pb, fb mut Fb, fi int, xs []int, t int) int fails Refused {
+	let key = "nb2.assignedTaskRelease\(xs.Len())[" + pb.tab.Types[t].Key + "]"
+	match pb.byKey.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let mut af = try newFb(pb, fb.pkg, 0, []int{}, xs.Len())
+	af.pos = fb.pos
+	let mut muts = []bool{}
+	let mut args = []int{}
+	for x in xs {
+		args = args.Append(newLocal(&af, fb.locals[x]))
+		muts = muts.Append(false)
+	}
+	af.result = mir.TUnit
+	let now = newLocal(&af, t)
+	emit(&af, mir.Ins{..ins(mir.OExt, now, -1, -1, -1), Xs: []int{0}, S: "ergo_ref_get"})
+	args[0] = now
+	emit(&af, mir.Ins{..ins(mir.OCall, newLocal(&af, mir.TUnit), fi, -1, -1), Xs: args})
+	emit(&af, ins(mir.ORet, -1, -1, -1, -1))
+	let i = pb.funcs.Len()
+	pb.funcs = pb.funcs.Append(mir.Func{..mir.NewFunc(key, xs.Len(), af.locals, mir.TUnit, []int{}, af.code, af.labels), MutArgs: muts, Pos: af.pos})
+	pb.keys = pb.keys.Append(key)
+	pb.byKey = pb.byKey.Put(key, i)
+	i
+}
+
+// assignedTaskStore stores rhs in the Task local l and reports whether l is
+// one its block releases through a cell. In Go's order (stage 0's
+// reassignOwned): the right side, whose failure leaves the old task where it
+// was; the frame owns the new task; the old one, unless a use handed it on,
+// is stopped and joined, and a defect it ended by unwinds a frame that
+// releases the new one; the store.
+func assignedTaskStore(pb mut Pb, fb mut Fb, l int, rhs dense.ID[syntax.Node]) bool fails Refused {
+	let cell = match fb.vars.Get(assignedTaskCell(l)) {
+	case option.Some as c:
+		c.Value
+	case option.None:
+		return false
+	}
+	let v = try exprTo(pb, fb, rhs, fb.locals[l])
+	let flag = fb.vars.Get(controlTaskFlag(l))
+	let mine = match flag {
+	case option.Some as f:
+		let m = newLocal(fb, mir.TInt)
+		emit(fb, mir.Ins{..ins(mir.OExt, m, -1, -1, -1), Xs: []int{f.Value}, S: "ergo_ref_get"})
+		emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{f.Value, constInt(fb, mir.TInt, 1)}, S: "ergo_ref_set"})
+		m
+	case option.None:
+		constInt(fb, mir.TInt, 1)
+	}
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{cell, v}, S: "ergo_ref_set"})
+	let held = newLabel(fb)
+	let gone = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, cmpTo(fb, mine, constInt(fb, mir.TInt, 0), mir.BEq), gone, held))
+	label(fb, held)
+	emit(fb, mir.Ins{..ins(mir.OExt, -1, -1, -1, -1), Xs: []int{l}, S: "ergo_task_stop_join"})
+	jump(fb, gone)
+	label(fb, gone)
+	emit(fb, ins(mir.OMove, l, v, -1, -1))
+	true
+}
+
+// assignedTaskSrc is a /m/p.ergo for tasksStdRun: Main(how*4 + child) runs in
+// a task an owner that assigns a Task to a let mut whose first task ends by
+// its value (child 0), a defect (2) or whoever stops it (3). It gives the
+// digits logged (1 as the first task ends, 2 as one assigned does, 3 past the
+// last statement, 5 past an assignment, 4 by a loop block's own Task, 6 and 7
+// by the code that took the first, 8 by the failing right side, 9 past the
+// failure or by the function's own exit action), then how the owner ended (0
+// a value, 2 a defect).
+let assignedTaskSrc = "import queue\nimport scope\nimport sync\nimport task\n\ntype Fault { N int }\n\nfunc say(log sync.Ref[int], d int) { log.Update(func(v int) int { v*10 + d }) }\n\nfunc start(child int, q queue.Queue[int], log sync.Ref[int], d int) Task[int] {\n\tlet xs = []int{1}\n\tlet t = task.Go(func() int {\n\t\tscope.OnExit() { say(log, d) }\n\t\tif child == 2 {\n\t\t\treturn xs[child]\n\t\t}\n\t\tif child == 3 {\n\t\t\treturn q.Pop() catch {\n\t\t\tcase queue.Closed:\n\t\t\t\t-1\n\t\t\t}\n\t\t}\n\t\t5\n\t})\n\treturn t\n}\n\nfunc take(t own Task[int], log sync.Ref[int]) { say(log, 6) }\n\nfunc pass(t own Task[int], log sync.Ref[int]) Task[int] {\n\tsay(log, 7)\n\treturn t\n}\n\nfunc odd(log sync.Ref[int]) Task[int] fails Fault {\n\tsay(log, 8)\n\tfail Fault{N: 1}\n}\n\nfunc plain(child int, q queue.Queue[int], log sync.Ref[int]) {\n\tlet mut t = start(child, q, log, 1)\n\tt = start(3, q, log, 2)\n\tsay(log, 3)\n}\n\nfunc nested(child int, q queue.Queue[int], log sync.Ref[int]) {\n\tlet mut t = start(child, q, log, 1)\n\tfor _ in 0..2 {\n\t\tlet _u = start(3, q, log, 4)\n\t\tt = start(3, q, log, 2)\n\t\tsay(log, 5)\n\t}\n\tsay(log, 3)\n}\n\nfunc acted(child int, q queue.Queue[int], log sync.Ref[int]) {\n\tfor _ in 0..2 {\n\t\tlet mut t = start(child, q, log, 1)\n\t\tscope.OnExit() { say(log, 9) }\n\t\tt = start(3, q, log, 2)\n\t\tsay(log, 5)\n\t}\n\tsay(log, 3)\n}\n\nfunc given(child int, q queue.Queue[int], log sync.Ref[int]) {\n\tlet mut t = start(child, q, log, 1)\n\ttake(t, log)\n\tsay(log, 5)\n\tt = start(3, q, log, 2)\n\tsay(log, 3)\n}\n\nfunc itself(child int, q queue.Queue[int], log sync.Ref[int]) {\n\tlet mut t = start(child, q, log, 1)\n\tt = pass(t, log)\n\tsay(log, 3)\n}\n\nfunc kept(child int, q queue.Queue[int], log sync.Ref[int]) fails Fault {\n\tlet mut t = start(child, q, log, 1)\n\tt = try odd(log)\n\tsay(log, 3)\n}\n\nfunc owner(how int, child int, q queue.Queue[int], log sync.Ref[int]) int {\n\tif how == 0 {\n\t\tplain(child, q, log)\n\t} else if how == 1 {\n\t\tnested(child, q, log)\n\t} else if how == 2 {\n\t\tacted(child, q, log)\n\t} else if how == 3 {\n\t\tgiven(child, q, log)\n\t} else if how == 4 {\n\t\titself(child, q, log)\n\t} else {\n\t\tkept(child, q, log) catch {\n\t\tcase Fault:\n\t\t\tsay(log, 9)\n\t\t}\n\t}\n\t0\n}\n\nfunc cell(how int, child int) int {\n\tlet log = sync.NewRef[int](0)\n\tlet q = queue.New[int](1)\n\tlet o = task.Go() { owner(how, child, q, log) }\n\tlet s = task.Exit(o)\n\tlog.Get()*10 + s\n}\n\nfunc Main(n int) int { cell(n/4, n%4) }\n"
+
+// AnAssignedTaskEndsTheOneItReplaces: an assignment to a let mut Task ends
+// the task the local held before the next statement runs, and its block's end
+// ends the one it holds then (runtime/v1's Owning, stage 0's reassignOwned):
+// from a nested block, in a block that registers an exit action, and when the
+// old task's defect is raised at the assignment. A task handed on is not the
+// assignment's to stop, and a right side that fails leaves the old one to its
+// block. compiler/nb2/testdata/taskreassign.ergo holds the native tiers and
+// the Go route to the same rule. Mutants
+// 'fromcheck-task-assignment-keeps-the-old-task',
+// 'fromcheck-task-assignment-block-end-stops-the-task-the-let-held',
+// 'fromcheck-task-assignment-stops-a-task-handed-on' and
+// 'fromcheck-task-assignment-after-a-hand-off-is-never-released'.
+law AnAssignedTaskEndsTheOneItReplaces() {
+	let mut files = tasksStopStd[0 : tasksStopStd.Len()-1].Append(assignedTaskSrc)
+	for i, f in files {
+		if f == "/std/task/task.ergo" {
+			files[i+1] = files[i+1] + "\nextern go github.com/cevr/ergo/runtime/v1.TaskExit func Exit[T own, E](t Task[T, E]) int fails E\n"
+		}
+	}
+	let mut got = ""
+	for how in 0..6 {
+		for child in []int{0, 2, 3} {
+			got = got + tasksStdRun(files, how*4+child) + " "
+		}
+		got = got + "/ "
+	}
+	assert got == "1320 122 1320 / 154254320 1422 154254320 / 1521523990 1922 1521523990 / 165320 162 615320 / 1730 1732 7310 / 1890 182 8190 / "
+	true
 }
 
 // controlTaskJoined is whether the first statement of the body block reads
@@ -3701,6 +3878,9 @@ func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
 		let mark = fb.backs.Len()
 		let at = fb.code.Len()
 		let l = try varOf(pb, fb, lhs)
+		if try assignedTaskStore(pb, fb, l, a.Rhs) {
+			return
+		}
 		try assignPlace(pb, fb, l, lhs, a.Rhs, op, mark, at)
 		storeBacks(fb, mark)
 	case syntax.StarExpr:
