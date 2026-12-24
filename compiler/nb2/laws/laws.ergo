@@ -297,6 +297,10 @@ type Summary {
 	// Unlisted is each judged run the Go route lists no obligation for,
 	// with why (selflawsDropBuilt): in no total and no report line.
 	Unlisted []UnlistedRun,
+	// lawsCollectRuns counts collectCandidates calls made by this run.
+	lawsCollectRuns int,
+	// lawsInterpRuns counts judgeInterp executions made by this run.
+	lawsInterpRuns int,
 }
 
 // UnlistedRun is a run of package Pkg, by its name and label, that the Go
@@ -2619,6 +2623,8 @@ func summarize(results []LawResult) Summary {
 		Judged:            0,
 		Results:           results,
 		Unlisted:          []UnlistedRun{},
+		lawsCollectRuns:   0,
+		lawsInterpRuns:    0,
 	}
 }
 
@@ -2817,12 +2823,20 @@ func recordLawVerdict(opts Options, prog mir.Program, plan InputPlan, cand candi
 // may (a full run also needs its native and rc tiers), and otherwise judges
 // it on the interpreter and records the hold.
 func judgeCached(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Program, lastTrimPkg mut string, refs mut Map[string, RefinedType], cand candidate, opts Options, full bool) (LawResult, option.Option[judgedProgram]) {
+	let (r, jp, _) = lawsJudgeCached(&loaded, &pbCache, &trimmed, &lastTrimPkg, &refs, cand, opts, full)
+	(r, jp)
+}
+
+// lawsJudgeCached is judgeCached that also returns 1 when judgeInterp ran and 0
+// when lowering, planning, or the verdict cache ended the law before
+// interpretation.
+func lawsJudgeCached(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.Program, lastTrimPkg mut string, refs mut Map[string, RefinedType], cand candidate, opts Options, full bool) (LawResult, option.Option[judgedProgram], int) {
 	let (r0, lpOpt) = lowerLaw(&loaded, &pbCache, &trimmed, &lastTrimPkg, cand)
 	let lp = match lpOpt {
 	case option.Some as lpv:
 		lpv.Value
 	case option.None:
-		return (r0, option.None)
+		return (r0, option.None, 0)
 	}
 	let (planOpt, pr0) = match lawsPatternWhere(loaded.Program, *refs, cand) {
 	case option.Some as pw:
@@ -2834,19 +2848,19 @@ func judgeCached(loaded mut Loaded, pbCache mut fromcheck.Pb, trimmed mut load.P
 	case option.Some as pv:
 		pv.Value
 	case option.None:
-		return (pr0, option.None)
+		return (pr0, option.None, 0)
 	}
 	match lawCacheVerdict(opts, lp.prog, plan, cand, full) {
 	case option.Some as cv:
 		if full {
-			return (cachedFullResult(r0, cv.Value), option.None)
+			return (cachedFullResult(r0, cv.Value), option.None, 0)
 		}
-		return (cachedInterpResult(r0, cv.Value), option.None)
+		return (cachedInterpResult(r0, cv.Value), option.None, 0)
 	case option.None:
 	}
 	let (r, jp) = judgeInterp(lp.prog, plan, lp.paramTypes, *refs, cand, opts)
 	recordLawVerdict(opts, lp.prog, plan, cand, "interp", r)
-	(r, jp)
+	(r, jp, 1)
 }
 
 // judgeNative fills r's native and rc verdicts by running the counted native
@@ -3032,6 +3046,7 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 	let mut results = []LawResult{}
 	let mut unlisted = []UnlistedRun{}
 	let mut judged = 0
+	let mut interpRuns = 0
 	if selected.Len() > 0 {
 		let mut loadedMut = loaded
 		let mut refs = refs0
@@ -3042,7 +3057,8 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 		let imagePlan = lawsImagePlan(loaded, opts)
 		for i, c in selected {
 			judged = judged + 1
-			let (r1, jpOpt) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, opts.RunNative)
+			let (r1, jpOpt, ranInterp) = lawsJudgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, opts.RunNative)
+			interpRuns = interpRuns + ranInterp
 			let mut r = r1
 			if opts.RunNative && !r.Cached && r.InterpStatus == VRefused {
 				// A law whose case spent the step budget is judged by its
@@ -3073,32 +3089,85 @@ func RunLoaded(loaded Loaded, opts Options) Summary needs fs.Writes | exec.Runne
 		}
 		results = results.Append(refusedResult(lo))
 	}
-	Summary{..summarize(results), Judged: judged, Unlisted: unlisted}
+	Summary{..summarize(results), Judged: judged, Unlisted: unlisted, lawsCollectRuns: 1, lawsInterpRuns: interpRuns}
 }
 
-// RunLoadedInterp judges every eligible top-level law matching opts.Filter (""
-// for all) on mir-interp only (native counts as refused "no link"), requiring
-// no filesystem write or exec capability for in-memory law tests. With
-// opts.Store set, a pure law's held interp verdict is reused instead of
-// executed.
-func RunLoadedInterp(loaded Loaded, opts Options) Summary {
+// lawsWorkCounts counts collectCandidates and judgeInterp executions across
+// Tier-2 hand-on and Tier-3 native judging (HandedOnLawSkipsSecondCollectAndInterp).
+type lawsWorkCounts {
+	collectCandidates int,
+	judgeInterp       int,
+}
+
+// lawsHandedOnEntry holds the already-lowered program, candidate, and
+// interpreter result of one law the interpreter handed on to the compiled tier.
+type lawsHandedOnEntry {
+	res  LawResult,
+	jp   judgedProgram,
+	cand candidate,
+}
+
+// HandedOn is the batch of laws the interpreter handed on to the compiled tier
+// during JudgeNames or JudgeOnHost: Names holds each handed-on law's name in
+// order, while the unexported entries carry each law's already-lowered program,
+// input plan, candidate, and interpreter result so JudgeHandedOnNative runs
+// lawsBudgetNative directly without repeating collectCandidates, lowerLaw, or
+// judgeInterp.
+type HandedOn {
+	Names      []string,
+	entries    []lawsHandedOnEntry,
+	refs       Map[string, RefinedType],
+	seed       uint64,
+	stepBudget int,
+}
+
+// lawsRunLoadedInterp is RunLoadedInterp that also returns the handed-on laws'
+// already-lowered state (HandedOn) so the native tier can judge them directly
+// without repeating collectCandidates, lowerLaw, or judgeInterp.
+func lawsRunLoadedInterp(loaded Loaded, opts Options) (Summary, HandedOn) {
 	let (cands, refs0, left) = collectCandidates(loaded)
 	let sel = lawsSelect(opts)
 	let (selected, keep) = sel.selflawsSelect(cands)
 	let mut results = []LawResult{}
+	let mut jps = []option.Option[judgedProgram]{}
 	let mut unlisted = []UnlistedRun{}
 	let mut judged = 0
+	let mut interpRuns = 0
+	let mut handedNames = []string{}
+	let mut handedEntries = []lawsHandedOnEntry{}
+	let mut refs = refs0
 	if selected.Len() > 0 {
 		let mut loadedMut = loaded
-		let mut refs = refs0
 		let mut pbCache = fromcheck.NewPb(loadedMut.Program, false)
 		fromcheck.SetRows(&pbCache, loadedMut.Rows)
 		let mut lastTrimPkg = ""
 		let mut trimmed = load.EmptyProgram()
 		for c in selected {
 			judged = judged + 1
-			let (r, _) = judgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, false)
+			let (r, jpOpt, ranInterp) = lawsJudgeCached(&loadedMut, &pbCache, &trimmed, &lastTrimPkg, &refs, c, opts, false)
+			interpRuns = interpRuns + ranInterp
 			results = results.Append(r)
+			jps = jps.Append(jpOpt)
+		}
+		for i, r in results {
+			if i >= keep {
+				break
+			}
+			match selflawsUnlistedOf(selected[i]) {
+			case option.Some:
+				continue
+			case option.None:
+			}
+			match r.HandOn {
+			case option.Some:
+				match jps[i] {
+				case option.Some as jp:
+					handedNames = handedNames.Append(r.Name)
+					handedEntries = handedEntries.Append(lawsHandedOnEntry{res: r, jp: jp.Value, cand: selected[i]})
+				case option.None:
+				}
+			case option.None:
+			}
 		}
 		let (kept, dropped) = selflawsDropBuilt(selected, keep, results)
 		results = kept
@@ -3110,7 +3179,54 @@ func RunLoadedInterp(loaded Loaded, opts Options) Summary {
 		}
 		results = results.Append(refusedResult(lo))
 	}
-	Summary{..summarize(results), Judged: judged, Unlisted: unlisted}
+	let seed = if opts.Seed == uint64(0) { uint64(1) } else { opts.Seed }
+	let handedRefs = if handedEntries.Len() > 0 { refs } else { Map[string, RefinedType]{} }
+	let handed = HandedOn{Names: handedNames, entries: handedEntries, refs: handedRefs, seed: seed, stepBudget: opts.StepBudget}
+	(Summary{..summarize(results), Judged: judged, Unlisted: unlisted, lawsCollectRuns: 1, lawsInterpRuns: interpRuns}, handed)
+}
+
+// lawsRunHandedOnNative judges handed's already-lowered laws directly on the
+// native route via lawsBudgetNative, skipping collectCandidates, lowerLaw, and
+// judgeInterp. When opts.Seed differs from the seed that planned a
+// non-exhaustive law's cases, it replans only that law's inputs.
+func lawsRunHandedOnNative(loaded Loaded, handed HandedOn, opts Options) Summary needs fs.Writes | exec.Runner {
+	let mut results = []LawResult{}
+	if handed.entries.Len() > 0 {
+		let imagePlan = lawsImagePlan(loaded, opts)
+		let wantSeed = if opts.Seed == uint64(0) { uint64(1) } else { opts.Seed }
+		let replan = wantSeed != handed.seed
+		for i, e in handed.entries {
+			let mut jp = e.jp
+			if replan && !jp.plan.Exhaustive {
+				let (planOpt, pr0) = match lawsPatternWhere(loaded.Program, handed.refs, e.cand) {
+				case option.Some as pw:
+					lawsPlanPattern(pw.Value, e.cand, opts)
+				case option.None:
+					planLaw(loweredLaw{prog: jp.prog, paramTypes: jp.paramTypes}, handed.refs, e.cand, opts)
+				}
+				match planOpt {
+				case option.Some as pv:
+					jp = judgedProgram{..jp, plan: pv.Value}
+				case option.None:
+					results = results.Append(pr0)
+					continue
+				}
+			}
+			let r = lawsBudgetNative(e.res, jp, e.cand, opts, imagePlan, "law_\(i)")
+			results = results.Append(r)
+		}
+	}
+	Summary{..summarize(results), Judged: handed.entries.Len(), Unlisted: []UnlistedRun{}, lawsCollectRuns: 0, lawsInterpRuns: 0}
+}
+
+// RunLoadedInterp judges every eligible top-level law matching opts.Filter (""
+// for all) on mir-interp only (native counts as refused "no link"), requiring
+// no filesystem write or exec capability for in-memory law tests. With
+// opts.Store set, a pure law's held interp verdict is reused instead of
+// executed.
+func RunLoadedInterp(loaded Loaded, opts Options) Summary {
+	let (sum, _) = lawsRunLoadedInterp(loaded, opts)
+	sum
 }
 
 // warmLawSrc is the synthetic program of WarmLawVerdictsAgreeWithFresh: a pure
