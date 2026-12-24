@@ -1191,10 +1191,10 @@ func pkgimageJudge(loaded Loaded, opts Options, source string, said func(backend
 	let mut laws = []pkgimageLaw{}
 	if selected.Len() > 0 {
 		let mut own = loaded
-		let mut trimmed = load.EmptyProgram()
-		let mut last = ""
+		let mut memberCache = selflawsNewMemberCache()
+		let mut memberPb = fromcheck.NewPb(load.EmptyProgram(), true)
 		for c in selected {
-			let (r, planned) = shared.pkgimagePlan(&own, &pb, &trimmed, &last, refs0, c, opts)
+			let (r, planned) = shared.pkgimagePlan(&own, &pb, &memberCache, &memberPb, refs0, c, opts)
 			let none = pkgimageLaw{cand: c, r: r, body: -1, plan: InputPlan{Exhaustive: false, Cases: [][]interp.V{}}, types: []int{}, folders: option.None}
 			let jp = match planned {
 			case option.Some as p:
@@ -1282,8 +1282,8 @@ func pkgimageLawCase(r LawResult) backend.TestCase {
 
 // pkgimagePlan lowers the law cand and plans its cases as judgeCached does,
 // with no run; its result is the refusal when it has no plan.
-func pkgimagePlan(shared pkgimageShared, loaded mut Loaded, pb mut fromcheck.Pb, trimmed mut load.Program, last mut string, refs Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
-	let (r0, lowered) = shared.pkgimageLowerLaw(loaded, pb, trimmed, last, cand)
+func pkgimagePlan(shared pkgimageShared, loaded mut Loaded, pb mut fromcheck.Pb, memberCache mut selflawsMemberCache, memberPb mut fromcheck.Pb, refs Map[string, RefinedType], cand candidate, opts Options) (LawResult, option.Option[judgedProgram]) {
+	let (r0, lowered) = shared.pkgimageLowerLaw(loaded, pb, memberCache, memberPb, cand)
 	let lp = match lowered {
 	case option.Some as l:
 		l.Value
@@ -1306,7 +1306,7 @@ func pkgimagePlan(shared pkgimageShared, loaded mut Loaded, pb mut fromcheck.Pb,
 
 // pkgimageLowerLaw is lowerLaw for a law that may be lowered with the
 // others already.
-func pkgimageLowerLaw(shared pkgimageShared, loaded mut Loaded, pb mut fromcheck.Pb, trimmed mut load.Program, last mut string, cand candidate) (LawResult, option.Option[loweredLaw]) {
+func pkgimageLowerLaw(shared pkgimageShared, loaded mut Loaded, pb mut fromcheck.Pb, memberCache mut selflawsMemberCache, memberPb mut fromcheck.Pb, cand candidate) (LawResult, option.Option[loweredLaw]) {
 	if pkgimagePlain(cand) {
 		let prog = shared.pkgimageLowered(cand.pkg, cand.fnIdx) catch {
 		case fromcheck.Refused as rf:
@@ -1320,7 +1320,7 @@ func pkgimageLowerLaw(shared pkgimageShared, loaded mut Loaded, pb mut fromcheck
 		}
 		return (lawBase(cand), option.Some{loweredLaw{prog: prog, paramTypes: paramTypes}})
 	}
-	lowerLaw(loaded, pb, trimmed, last, cand)
+	lowerLaw(loaded, pb, memberCache, memberPb, cand)
 }
 
 // pkgimageBodyOf puts the wrapped program p in the merge as the body label,
