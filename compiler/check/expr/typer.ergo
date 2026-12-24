@@ -1888,6 +1888,15 @@ func noteTry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		t.tries[top].known = false
 		return
 	}
+	let ce = syntax.CallExprOf(tr, cx)
+	match dense.Unpack(ce.Trailing) {
+	case option.Some{Value: b}:
+		if syntax.KindOf(tr, ce.Fun) == syntax.KIdent && types.NameText(k.Parsed[t.file], ce.Fun) == "with" {
+			noteTryBlock(s, k, t, b)
+			return
+		}
+	case option.None:
+	}
 	let at = pnode(k, t.file, cx)
 	// A function value's call, or a generic call its trailing block
 	// instantiated: the signature recorded at the call.
@@ -1941,6 +1950,60 @@ func noteTry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		sig = store.TSubst(s, sig, t.Insts[inst].Args)
 	}
 	addTried(s, t, top, sig)
+}
+
+// noteTryBlock adds the failures of each call the block x of a tried with
+// runs, wherever it stands in the block: the try covers them all (rows.md,
+// With 6). A catch gets its operand's failures, and a function literal or
+// another call's trailing block is a body of its own.
+func noteTryBlock(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
+	let tr = tree(k, t.file)
+	let kd = syntax.KindOf(tr, x)
+	if kd == syntax.KFuncLit || !t.tries[t.tries.Len()-1].known {
+		return
+	}
+	if kd == syntax.KCatchExpr {
+		let arms = syntax.CatchExprOf(tr, x).Arms
+		for i in 0..syntax.Len(arms) {
+			noteTryBlock(s, k, t, syntax.Item(tr, arms, i))
+		}
+		return
+	}
+	if kd == syntax.KCallExpr {
+		noteTry(s, k, t, x)
+	}
+	for c in syntax.Children(tr, x, []uint32{}) {
+		let y = syntax.NodeAt(tr, int(c))
+		if kd != syntax.KCallExpr || syntax.KindOf(tr, y) != syntax.KBlockStmt {
+			noteTryBlock(s, k, t, y)
+		}
+	}
+}
+
+// LiteralFailsRowHoldsItsWiths: a function literal that ends in a tried
+// with infers the failures of the with's block, as it does a tried call's:
+// those of the block's last call, in a with inside it too, and of a call
+// before it, but none a catch or a literal in the block holds. A block that
+// cannot fail leaves the row empty, not unknown (noteTry; rows.md, With 6).
+law LiteralFailsRowHoldsItsWiths(tail int) {
+	let (body, row) = match (tail%7 + 7) % 7 {
+	case 0:
+		("d(1)", " fails D")
+	case 1:
+		("with L { d(1) }", " fails D")
+	case 2:
+		("with L { with L { d(1) } }", " fails D")
+	case 3:
+		("with L { let a = e(1); d(a) }", " fails D | E")
+	case 4:
+		("with L { let a = e(1) catch { case E: 2 }; d(a) }", " fails D")
+	case 5:
+		("with L { let h = func() int fails E { e(1) }; _ = h; d(1) }", " fails D")
+	case _:
+		("with L { ok(1) }", "")
+	}
+	let src = "type E {}\ntype D {}\ntype St { Get() int }\ntype Mem {} implements St\nfunc Get(_ Mem) int { 1 }\nlet L = context { St: Mem }\nfunc e(n int) int fails E { n }\nfunc d(n int) int fails D { n }\nfunc ok(n int) int { n }\nfunc g() int {\n\tlet k = func() int { try \(body) }\n\tk()\n}\n"
+	probeEntry(src, "k()", false) == "func() int\(row)"
 }
 
 // addTried adds the failures of the signature sig's fails row to the
