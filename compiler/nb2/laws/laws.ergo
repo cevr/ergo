@@ -2527,7 +2527,7 @@ func lawsBudgetNative(r0 LawResult, jp judgedProgram, cand candidate, opts Optio
 	if nr.Status == NativeDisagree && strings.HasPrefix(nr.Why, "native returned false") {
 		return LawResult{..r, NativeStatus: VDisagree, NativeWhy: "the law is false (native)", NativeInput: at}
 	}
-	if nr.Status == NativeDisagree && strings.HasPrefix(nr.Why, "native defect: ") {
+	if nr.Status == NativeDisagree && strings.HasPrefix(nr.Why, "native defect: panic: ") {
 		return LawResult{..r, NativeStatus: VDisagree, NativeWhy: nr.Why, NativeInput: at}
 	}
 	LawResult{..r, NativeStatus: VRefused, NativeWhy: CauseKey(nr.Why), NativeLane: LaneOfCause(nr.Why)}
