@@ -1,0 +1,12 @@
+// Package held holds the transports of packages its importer need not import.
+
+import importedtransport/lossy
+import importedtransport/wires
+
+type Held { Whole wires.Clean, Lossy lossy.Clean }
+
+func New() Held { Held{Whole: wires.Clean, Lossy: lossy.Clean} }
+
+func Asked(n int) wires.Ask { wires.Ask{n} }
+
+func Answer(r wires.Ask) wires.Said { wires.Said{r.N + 1} }
