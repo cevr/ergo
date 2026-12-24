@@ -1,0 +1,41 @@
+// netreadall: net.ReadAll over a loopback connection gives every byte its
+// peer wrote, and the counted image holds no block after it: a peer that
+// closes unwritten, one that writes once and one whose bytes take many reads.
+import io
+import net
+import strings
+
+func main() needs Ambient {
+	with context { net.Network: net.NewHost(), io.Stdout: io.NewHost() } {
+		for part in []string{"", "hi", strings.Repeat("0123456789abcdef", 6000)} {
+			io.Stdout.Print("\(received(part))\n")
+		}
+	}
+}
+
+// received is how many bytes ReadAll gave of data, or -1 when the exchange
+// failed or gave other bytes.
+func received(data string) int needs net.Network {
+	let l = net.Network.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed, net.Denied:
+		return -1
+	}
+	let c = net.Network.Dial(l.Addr()) catch {
+	case net.DialFailed, net.Denied:
+		return -1
+	}
+	let s = l.Accept() catch {
+	case net.Failed:
+		return -1
+	}
+	s.Write(data) catch {
+	case net.Failed:
+		return -1
+	}
+	s.Close()
+	let got = net.ReadAll(c) catch {
+	case net.Failed:
+		return -1
+	}
+	if got == data { got.Len() } else { -1 }
+}
