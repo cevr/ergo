@@ -9,7 +9,7 @@
       "to": "\t\tfolds[e.Row] = folds[e.Row]\n",
       "rule": "An edit refreshes its row's fold, so a filter matches the edited name.",
       "killers": [
-        "examples:stars-gui law catalog.Table.WholeIsOrder"
+        "examples/stars-gui/catalog:law:Table.WholeIsOrder"
       ]
     },
     {
@@ -20,7 +20,7 @@
       "to": "if strings.Contains(k.Name, f) || strings.Contains(k.Name, f+f) {",
       "rule": "A filter matches the constellation too, as Matches does.",
       "killers": [
-        "examples:stars-gui law catalog.Table.ViewIsOrder"
+        "examples/stars-gui/catalog:law:Table.ViewIsOrder"
       ]
     },
     {
@@ -108,7 +108,7 @@
       "to": "Some{Value: Do{Signal: catalog.Page{Down: true}}}",
       "rule": "The page-up key pages up.",
       "killers": [
-        "examples:stars-gui law screen.PageKeysPageTheWindow"
+        "examples/stars-gui/screen:law:PageKeysPageTheWindow"
       ]
     },
     {
@@ -273,7 +273,7 @@
       "to": "if at == g.Top { \">\" }",
       "rule": "A frame marks the row under the cursor.",
       "killers": [
-        "examples:stars-gui law catalog.FrameMarksTheCursor"
+        "examples/stars-gui/catalog:law:FrameMarksTheCursor"
       ]
     },
     {
@@ -284,7 +284,7 @@
       "to": "Cursor: g.Cursor",
       "rule": "After an edit moves a row, the cursor stays on that row.",
       "killers": [
-        "examples:stars-gui law catalog.Table.EditCursorFollows"
+        "examples/stars-gui/catalog:law:Table.EditCursorFollows"
       ]
     },
     {
@@ -295,7 +295,7 @@
       "to": "Enter[State]{Next: Browsing{G: refilter(g, \"\")}}",
       "rule": "Cancel of a filter restores the filter it started from.",
       "killers": [
-        "examples:stars-gui law catalog.Table.CancelRestoresTheFilter"
+        "examples/stars-gui/catalog:law:Table.CancelRestoresTheFilter"
       ]
     },
     {
@@ -306,7 +306,7 @@
       "to": "for i in lo..hi {",
       "rule": "A selection runs from the anchor to the cursor, both included.",
       "killers": [
-        "examples:stars-gui law catalog.Table.SelectionReachesTheCursor"
+        "examples/stars-gui/catalog:law:Table.SelectionReachesTheCursor"
       ]
     },
     {
@@ -317,7 +317,7 @@
       "to": "if n > 9999 {",
       "rule": "The planets column takes 0 to 999.",
       "killers": [
-        "examples:stars-gui law catalog.PlanetsTakeAtMost999"
+        "examples/stars-gui/catalog:law:PlanetsTakeAtMost999"
       ]
     }
   ]
