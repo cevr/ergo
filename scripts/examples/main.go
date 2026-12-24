@@ -857,11 +857,11 @@ func cBindingFiles(folder string) []string {
 
 // nativeOnlyCheck is the layout summary of a native-only package folder:
 // the files of its C binding, the files its source embeds, and the mapped
-// assets its imports select. The loader selects a mapped asset before the
-// check that refuses the package, so those are its own facts
-// (Analysis.MappedPaths); an embed is resolved by the check itself, which
-// a native-only package never finishes, so the embeds are read from the
-// source. The refusal is no error here: leaveNativeOnly names the package.
+// assets its imports select. The loader selects a mapped asset before any
+// check, so those are its own facts (Analysis.MappedPaths); an embed is
+// resolved by the check, which a package that imports a refused one never
+// gets, so the embeds are read from the source. The refusal is no error
+// here: leaveNativeOnly names the package.
 func nativeOnlyCheck(folder string) *folderCheck {
 	embeds, err := nativeOnlyEmbeds(folder)
 	if err != nil {
@@ -874,18 +874,19 @@ func nativeOnlyCheck(folder string) *folderCheck {
 	return &folderCheck{embedded: append(cBindingFiles(folder), embeds...), mapped: a.MappedPaths()}
 }
 
-// nativeOnlyEmbeds is the files the package folder's embed.File[T]("PATTERN")
-// calls select, by the rule of the loader's ResolveEmbed: a pattern matches
-// files and folders below the package, and a matched folder gives every file
-// below it but those under a name that starts with "." or "_", unless the
-// pattern starts with "all:". A pattern written as another constant than a
-// literal selects nothing here, so its files stay layout errors.
+// nativeOnlyEmbeds is the files the package folder's embeds select. An embed
+// is read by the place and form the checker holds it to (embedCall): the
+// whole initializer of an immutable package let, a call with one type and
+// one pattern. No function is named, so embedded[T] and any function that
+// wraps it read the same; a let of that form that is no embed admits a file
+// only when its text names one. A pattern that is not a literal selects
+// nothing here, so its files stay layout errors.
 func nativeOnlyEmbeds(folder string) ([]string, error) {
 	sources, err := filepath.Glob(filepath.Join(folder, "*.ergo"))
 	if err != nil {
 		return nil, err
 	}
-	var patterns []string
+	var files []string
 	for _, source := range sources {
 		text, err := os.ReadFile(source)
 		if err != nil {
@@ -895,76 +896,70 @@ func nativeOnlyEmbeds(folder string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", source, err)
 		}
-		local := ""
 		for _, decl := range file.Decls {
-			imports, ok := decl.(*syntax.ImportDecl)
-			if !ok {
+			let, ok := decl.(*syntax.VarDecl)
+			if !ok || let.Mut.IsValid() {
 				continue
 			}
-			for _, spec := range imports.Specs {
-				if spec.Kind == syntax.ImportGo || spec.Path == nil || strings.Trim(spec.Path.Value, "\"") != "embed" {
+			for _, spec := range let.Specs {
+				if len(spec.Values) != 1 {
 					continue
 				}
-				local = "embed"
-				if spec.Name != nil {
-					local = spec.Name.Name
-				}
-			}
-		}
-		if local == "" {
-			continue
-		}
-		for _, decl := range file.Decls {
-			syntax.Inspect(decl, func(n syntax.Node) bool {
-				call, ok := n.(*syntax.CallExpr)
+				call, ok := spec.Values[0].(*syntax.CallExpr)
 				if !ok || len(call.Args) != 1 {
-					return true
+					continue
 				}
 				typed, ok := call.Fun.(*syntax.IndexExpr)
-				if !ok {
-					return true
-				}
-				fn, ok := typed.X.(*syntax.SelectorExpr)
-				if !ok || fn.Sel.Name != "File" {
-					return true
-				}
-				pkg, ok := fn.X.(*syntax.Ident)
 				lit, isLit := call.Args[0].(*syntax.BasicLit)
-				if !ok || pkg.Name != local || !isLit {
-					return true
+				if !ok || !isLit || len(typed.Indices) != 1 {
+					continue
 				}
-				if pattern, err := strconv.Unquote(lit.Value); err == nil {
-					patterns = append(patterns, pattern)
+				pattern, err := strconv.Unquote(lit.Value)
+				if err != nil {
+					continue // a number
 				}
-				return true
-			})
+				selected, err := nativeOnlyEmbedded(folder, pattern)
+				if err != nil {
+					return nil, err
+				}
+				files = append(files, selected...)
+			}
 		}
 	}
-	var files []string
+	return files, nil
+}
+
+// nativeOnlyEmbedded is the files pattern selects below folder, by the rule
+// of the loader's ResolveEmbed: a match is a file or a folder, and a folder
+// gives every file below it but those under a name that starts with "." or
+// "_", unless the pattern starts with "all:".
+func nativeOnlyEmbedded(folder, pattern string) ([]string, error) {
+	pattern, all := strings.CutPrefix(pattern, "all:")
+	if !fs.ValidPath(pattern) || pattern == "." {
+		return nil, nil
+	}
 	tree := os.DirFS(folder)
-	for _, pattern := range patterns {
-		pattern, all := strings.CutPrefix(pattern, "all:")
-		matches, err := fs.Glob(tree, pattern)
-		if err != nil {
-			return nil, fmt.Errorf("%s: embed pattern %q: %w", folder, pattern, err)
-		}
-		for _, match := range matches {
-			err := fs.WalkDir(tree, match, func(name string, d fs.DirEntry, err error) error {
-				switch {
-				case err != nil:
-					return err
-				case name != match && !all && (strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_")):
-					if d.IsDir() {
-						return fs.SkipDir
-					}
-				case d.Type().IsRegular():
-					files = append(files, filepath.Join(folder, filepath.FromSlash(name)))
+	matches, err := fs.Glob(tree, pattern)
+	if err != nil {
+		return nil, nil // no pattern: it selects no file
+	}
+	var files []string
+	for _, match := range matches {
+		err := fs.WalkDir(tree, match, func(name string, d fs.DirEntry, err error) error {
+			switch {
+			case err != nil:
+				return err
+			case name != match && !all && (strings.HasPrefix(d.Name(), ".") || strings.HasPrefix(d.Name(), "_")):
+				if d.IsDir() {
+					return fs.SkipDir
 				}
-				return nil
-			})
-			if err != nil {
-				return nil, err
+			case d.Type().IsRegular():
+				files = append(files, filepath.Join(folder, filepath.FromSlash(name)))
 			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
 		}
 	}
 	return files, nil

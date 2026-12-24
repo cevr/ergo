@@ -26,9 +26,9 @@ func TestLayoutAdmitsMappedAssets(t *testing.T) {
 
 // TestNativeOnlyPackageEmbedsItsFiles: the layout admits the files that a
 // package the Go route leaves out reads: what an extern c package embeds
-// (db/help.txt, the folder db/steps), and the mapped asset and companion
-// (use/q/a.txt, schema/one.txt) of a package that imports it. A file neither
-// names, one an embedded folder leaves out included, stays a layout error.
+// (db/help.txt, the folder db/steps), and what a package that imports it
+// embeds (use/note.txt) and maps (use/q/a.txt and its companion
+// schema/one.txt). A file neither names, one an embedded folder leaves out included, stays a layout error.
 // It kills examples-native-only-embeds-dropped, whose summary of a
 // native-only folder holds the files of its C binding alone. It is a Go test
 // because it calls the runner's own layout load, which is Go.
