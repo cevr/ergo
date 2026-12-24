@@ -267,9 +267,11 @@ func consoleMain() mir.Program {
 // fs's capabilities (interp.RunHost's h and open): the Host its links and
 // locks go through, and the opening of a root, which calls use with the
 // root while it holds it (an acquired HostRoot closes when the frame that
-// opened it returns).
+// opened it returns); and the Host a program the run starts with an input
+// pipe runs on (interp.RunHost's x), which an entry with Ambient alone has.
 type interpDisk {
 	LinkHost() option.Option[fs.Host],
+	ExecHost() option.Option[exec.Host],
 	OpenDiskRoot(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed,
 }
 
@@ -279,6 +281,12 @@ type ambientDisk { amb Context[os.Ambient] } implements interpDisk
 func LinkHost(d ambientDisk) option.Option[fs.Host] {
 	with d.amb {
 		option.Some[fs.Host]{Value: fs.NewHost()}
+	}
+}
+
+func ExecHost(d ambientDisk) option.Option[exec.Host] {
+	with d.amb {
+		option.Some[exec.Host]{Value: exec.NewHost()}
 	}
 }
 
@@ -295,6 +303,8 @@ type noDisk {} implements interpDisk
 
 func LinkHost(_ noDisk) option.Option[fs.Host] { option.None }
 
+func ExecHost(_ noDisk) option.Option[exec.Host] { option.None }
+
 func OpenDiskRoot(_ noDisk, dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 	return fs.Failed{Path: dir, Reason: "function not implemented"}
 }
@@ -306,6 +316,8 @@ func OpenDiskRoot(_ noDisk, dir string, _ func(fs.HostRoot)) fails fs.NotFound |
 type testDisk { h fs.Host } implements interpDisk
 
 func LinkHost(d testDisk) option.Option[fs.Host] { option.Some[fs.Host]{Value: d.h} }
+
+func ExecHost(_ testDisk) option.Option[exec.Host] { option.None }
 
 func OpenDiskRoot(_ testDisk, dir string, _ func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 	return fs.Failed{Path: dir, Reason: "function not implemented"}
@@ -407,7 +419,7 @@ func run(prog mir.Program, result string, cores int) string needs fs.Files | fs.
 	// entries unit renamed it) performs fs.Writes, fs.Scans and fs.Entries
 	// from the context on the host tape.
 	let disk = InForce[interpDisk]()
-	let (m, r) = interp.RunHost(prog, args, 100000000, cores, interpDisk.LinkHost(), func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
+	let (m, r) = interp.RunHost(prog, args, 100000000, cores, interpDisk.LinkHost(), interpDisk.ExecHost(), func(dir string, use func(fs.HostRoot)) fails fs.NotFound | fs.Denied | fs.Failed {
 		with disk {
 			try interpDisk.OpenDiskRoot(dir, use)
 		}
